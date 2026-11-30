@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# #233 复跑：隔离 PG17 + 生产构建 + 真实 HTTP，验证两条边界缺陷。
+# #233 复跑：隔离 PG17 + 生产构建 + 真实 HTTP，验证两条边界缺陷 + #232 回归。
 #   1) 销售备注 1990 字 → 业主提交仍成功，摘要与预算更新，销售备注不丢失
 #   2) 首次提交响应丢失 → 同一 revision 重发返回同一 projectId，不报错，项目数仍为 1
+#   3) converted 需求单改答案后重提 → 新答案真的进项目（防 #243 的假阳性）
 # 证据只写到仓库之外，避免被 lint/tsc 扫描。
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -66,102 +67,171 @@ const pass = ({ status, body }) => {
   assert.equal(status, 200, JSON.stringify(body))
   return body.data
 }
-const answers = {
-  house: { type: 'flat', bedrooms: 3, livingRooms: 2, area: 120, stage: 'rough' },
+const answersFor = (bedrooms, area) => ({
+  house: { type: 'flat', bedrooms, livingRooms: 2, area, stage: 'rough' },
   lighting: { design: 'main' },
   level: { tier: 'light' },
   security: { camera: 'none', sensors: [] },
   sceneCards: ['lighting', 'security', 'curtain'],
-}
+})
 
-// 建一份需求单并提交，返回 token/revision/projectId
-async function submitOnce() {
+async function newDraft(answers) {
   const { token } = pass(await call('/need-leads'))
   const draft = pass(await call('/need-leads', { method: 'POST', body: { token, source: 'scene', answers } }))
-  const submitted = pass(await call(`/need-leads/${token}/submit`, { method: 'POST', body: { revision: draft.revision } }))
-  return { token, revision: draft.revision, ...submitted }
+  return { token, revision: draft.revision }
+}
+async function submit(draft) {
+  const res = await call(`/need-leads/${draft.token}/submit`, { method: 'POST', body: { revision: draft.revision } })
+  const ok = res.status === 200 && res.body?.ok !== false
+  if (ok && res.body.data?.revision) {
+    draft.retryRevision = draft.revision // 保留提交前的旧 revision，供「响应丢失重试」用例
+    draft.revision = res.body.data.revision
+  }
+  return { status: res.status, body: res.body, data: ok ? res.body.data : null }
+}
+/** 从接口重新读项目：断言必须基于落库后的真实记录，不能复用提交响应里的快照。 */
+async function readProject(projectId, salesToken) {
+  return pass(await call(`/projects/${projectId}`, { token: salesToken })).project
+}
+async function saveAnswers(draft, answers) {
+  // 任何对需求单的写（含提交本身）都会改版本号；保存前先取当前值，避免用过期 revision。
+  draft.revision = pass(await call(`/need-leads/${draft.token}`)).revision
+  const res = await call('/need-leads', {
+    method: 'POST',
+    body: { token: draft.token, revision: draft.revision, source: 'scene', answers },
+  })
+  if (res.status !== 200) {
+    console.error('saveAnswers failed', JSON.stringify({ status: res.status, body: res.body, sent: draft.revision }))
+  }
+  const data = pass(res)
+  draft.revision = data.revision // 保存同样会改版本号，后续提交必须用最新的
+  return data
 }
 
+const sales = pass(await call('/auth/password', {
+  method: 'POST',
+  body: { email: 'sales-a@qa.invalid', password: process.env.QA_SALES_PASSWORD },
+}))
+
 // ── 判据 1：销售备注 1990 字时业主仍能提交 ─────────────────
-const sales = pass(await call('/auth/password', { method: 'POST', body: { email: 'sales-a@qa.invalid', password: process.env.QA_SALES_PASSWORD } }))
-const first = await submitOnce()
-const longNotes = '备注'.repeat(995) // 1990 字
-const projectPath = `/projects/${first.projectId}`
-
-// 销售接手这份需求单（真实流程：公海领取后才有写权限）
+const first = await newDraft(answersFor(3, 120))
+const firstSubmit = pass(await submit(first)) // submit() 内已把新 revision 写回 first
+const projectId = firstSubmit.projectId
+const projectPath = `/projects/${projectId}`
 const pool = pass(await call(`${projectPath}?view=unassigned`, { token: sales.token }))
-const claimed = await call(`${projectPath}/claim`, {
+assert.equal((await call(`${projectPath}/claim`, {
   method: 'POST', token: sales.token, body: { ticket: pool.unassigned.claimTicket },
-})
-assert.equal(claimed.status, 200, JSON.stringify(claimed.body))
-const saved = await call(projectPath, {
+})).status, 200)
+
+const longNotes = '备注'.repeat(995) // 1990 字
+assert.equal((await call(projectPath, {
   method: 'PUT', token: sales.token,
-  body: {
-    name: '边界测试项目', community: '边界小区', customerPhone: '00012345678',
-    budget: first.total, notes: longNotes,
-  },
-})
-assert.equal(saved.status, 200, JSON.stringify(saved.body))
+  body: { name: '边界测试项目', community: '边界小区', customerPhone: '00012345678', budget: firstSubmit.total, notes: longNotes },
+})).status, 200)
 
-// 业主改答案后再提交（这就是原来会卡死的那一步）
-const draft2 = pass(await call('/need-leads', { method: 'POST', body: { token: first.token, revision: first.revision, source: 'scene', answers: { ...answers, house: { ...answers.house, bedrooms: 4 } } } }))
-const second = await call(`/need-leads/${first.token}/submit`, { method: 'POST', body: { revision: draft2.revision } })
-const secondData = pass(second)
-assert.equal(secondData.projectId, first.projectId)
+// 业主改成 4 室 / 160㎡ 再提交（converted 状态下的真实重提）
+const draft2 = await saveAnswers(first, answersFor(4, 160))
+const secondSubmit = await submit(draft2)
+const secondData = pass(secondSubmit)
+assert.equal(secondData.projectId, projectId)
 
-const detail = pass(await call(projectPath, { token: sales.token }))
-const storedNotes = detail.project.notes
-const storedSummary = detail.project.needSummary
-assert.equal(storedNotes, longNotes, '销售备注必须原样保留，不能被截断或丢失')
-assert.equal(storedNotes.length, 1990)
-assert.ok(/3室2厅|4室2厅/.test(storedSummary ?? ''), '摘要应随最新答案更新')
-assert.equal(detail.project.budget, secondData.total)
+const afterSecond = await readProject(projectId, sales.token)
+assert.equal(afterSecond.notes, longNotes, '销售备注必须原样保留')
+assert.equal(afterSecond.notes.length, 1990)
+// 必须断言「新」摘要内容，旧值 3室2厅 不能算通过
+assert.ok(afterSecond.needSummary?.includes('4室2厅'), `摘要未更新到 4室2厅：${afterSecond.needSummary}`)
+assert.ok(!afterSecond.needSummary?.includes('3室2厅'), '摘要不能还是旧的 3室2厅')
+assert.notEqual(afterSecond.budget, firstSubmit.total, '预算必须随新答案变化')
 
 const firstBoundary = {
-  salesNotesLength: storedNotes.length,
-  salesNotesPreserved: storedNotes === longNotes,
-  summaryUpdated: /3室2厅|4室2厅/.test(storedSummary ?? ''),
-  summaryStoredSeparately: Boolean(storedSummary) && !storedNotes.includes('业主需求单'),
-  budgetBefore: first.total,
-  budgetAfter: detail.project.budget,
-  resubmitStatus: second.status,
+  salesNotesLength: afterSecond.notes.length,
+  salesNotesPreserved: afterSecond.notes === longNotes,
+  summaryBefore: firstSubmit.total,
+  summaryAfter: afterSecond.needSummary,
+  summaryUpdatedToNewAnswers: afterSecond.needSummary.includes('4室2厅'),
+  summaryNoLongerOld: !afterSecond.needSummary.includes('3室2厅'),
+  budgetBefore: firstSubmit.total,
+  budgetAfter: afterSecond.budget,
+  budgetChanged: afterSecond.budget !== firstSubmit.total,
+  resubmitStatus: secondSubmit.status,
 }
 
 // ── 判据 2：首次提交响应丢失后重试 ────────────────────────
-const fresh = await submitOnce()
-const beforeCount = (await call('/projects?status=all&limit=50', { token: sales.token })).body.data.total
-// 模拟「响应丢失」：客户端只知道它发过提交，拿同一 revision 再发一次
-const retry = await call(`/need-leads/${fresh.token}/submit`, { method: 'POST', body: { revision: fresh.revision } })
+const fresh = await newDraft(answersFor(3, 120))
+const freshSubmit = pass(await submit(fresh))
+const countBefore = pass(await call('/projects?status=all&limit=50', { token: sales.token })).total
+// 响应丢失后的重试：客户端手里仍是**提交前**的 revision，所以这里用 firstSubmit 之前的那个值。
+const staleRevision = { token: fresh.token, revision: fresh.retryRevision }
+const retry = await submit(staleRevision)
 const retryData = pass(retry)
-const afterCount = (await call('/projects?status=all&limit=50', { token: sales.token })).body.data.total
+const countAfter = pass(await call('/projects?status=all&limit=50', { token: sales.token })).total
 assert.equal(retry.status, 200, '重试必须成功，不能报 DRAFT_CHANGED')
-assert.equal(retryData.projectId, fresh.projectId, '重试必须返回同一个 projectId')
-assert.equal(afterCount, beforeCount, '项目数不能增加')
+assert.equal(retryData.projectId, freshSubmit.projectId, '重试必须返回同一个 projectId')
+assert.equal(countAfter, countBefore, '项目数不能增加')
 
 const secondBoundary = {
-  firstSubmitProjectId: fresh.projectId,
+  firstSubmitProjectId: freshSubmit.projectId,
   retryStatus: retry.status,
   retryProjectId: retryData.projectId,
-  sameProject: retryData.projectId === fresh.projectId,
-  projectCountBefore: beforeCount,
-  projectCountAfter: afterCount,
+  sameProject: retryData.projectId === freshSubmit.projectId,
+  projectCountBefore: countBefore,
+  projectCountAfter: countAfter,
   errorCode: retry.body.error ?? null,
 }
 
-// 基线对照（静态推算，不跑旧代码）：旧实现把摘要与销售备注写同一个 notes 字段，
-// 1990 字备注 + 约 176 字摘要 = 2166 字 > 2000 上限，Payload 校验直接拒绝。
-const summaryLength = (storedSummary ?? '').length
-const baselineWouldExceed = 1990 + summaryLength > 2000
-const baselineBoundary = {
-  oldSharedFieldLimit: 2000,
-  salesNotesLength: 1990,
-  summaryLength,
-  combinedLength: 1990 + summaryLength,
-  baselineWouldFailValidation: baselineWouldExceed,
+// ── 判据 3（#232 回归）：converted 需求单改答案重提，报价与销售追加备注保留 ──
+const regression = await newDraft(answersFor(3, 120))
+const regressionSubmit = pass(await submit(regression)) // submit() 内已把新 revision 写回 regression
+const regressionId = regressionSubmit.projectId
+const regressionPath = `/projects/${regressionId}`
+const regressionPool = pass(await call(`${regressionPath}?view=unassigned`, { token: sales.token }))
+await call(`${regressionPath}/claim`, {
+  method: 'POST', token: sales.token, body: { ticket: regressionPool.unassigned.claimTicket },
+})
+await call(regressionPath, {
+  method: 'PUT', token: sales.token,
+  body: { name: '回归项目', community: '回归小区', budget: regressionSubmit.total, notes: '销售：客户要双控' },
+})
+const regressionDraft = await saveAnswers(regression, answersFor(5, 200))
+const regressionResubmit = pass(await submit(regressionDraft))
+assert.equal(regressionResubmit.projectId, regressionId)
+const afterRegression = await readProject(regressionId, sales.token)
+assert.equal(afterRegression.notes, '销售：客户要双控', '销售追加备注必须保留')
+assert.ok(afterRegression.needSummary.includes('5室2厅'), '新答案必须进摘要')
+assert.notEqual(afterRegression.budget, regressionSubmit.total, '预算必须同步新答案')
+
+// 老项目迁移：把摘要按旧格式写回 notes，再重提一次，验证剥离逻辑在生产流程里可达
+const legacyNotes = '【来自业主需求单 · 待销售接管】\n\n旧摘要\n—— 需求摘要结束 ——\n\n销售：C 追加文字'
+await call(regressionPath, {
+  method: 'PUT', token: sales.token,
+  body: { name: '回归项目', community: '回归小区', budget: afterRegression.budget, notes: legacyNotes },
+})
+const legacyDraft = await saveAnswers(regression, answersFor(6, 220))
+const legacySubmit = pass(await submit(legacyDraft))
+const afterLegacy = await readProject(regressionId, sales.token)
+assert.equal(legacySubmit.projectId, regressionId)
+assert.equal(afterLegacy.notes, '销售：C 追加文字', '旧摘要块必须被剥离，销售文字保留')
+assert.ok(afterLegacy.needSummary.includes('6室2厅'), '新摘要必须写入独立字段')
+
+const thirdBoundary = {
+  resubmitProjectId: afterRegression.projectId ?? regressionId,
+  salesAppendedNotesPreserved: afterRegression.notes === '销售：客户要双控',
+  newAnswersInSummary: afterRegression.needSummary.includes('5室2厅'),
+  budgetSynced: afterRegression.budget !== regressionSubmit.total,
+  legacyNotesStripped: afterLegacy.notes === '销售：C 追加文字',
+  legacySummaryMovedToField: afterLegacy.needSummary.includes('6室2厅'),
+  legacyNotesBefore: legacyNotes,
+  legacyNotesAfter: afterLegacy.notes,
 }
 
-const sha = readFileSync(`${out}/sha.txt`, 'utf8').trim()
-writeFileSync(`${out}/boundaries.json`, JSON.stringify({ sha, firstBoundary, secondBoundary, baselineBoundary }, null, 2) + '\n')
-console.log(JSON.stringify({ baselineBoundary }))
-console.log(JSON.stringify({ firstBoundary, secondBoundary }, null, 2))
+writeFileSync(
+  `${out}/boundaries.json`,
+  JSON.stringify({
+    sha: readFileSync(`${out}/sha.txt`, 'utf8').trim(),
+    firstBoundary,
+    secondBoundary,
+    thirdBoundary,
+  }, null, 2) + '\n',
+)
+console.log(JSON.stringify({ firstBoundary, secondBoundary, thirdBoundary }, null, 2))
 JS

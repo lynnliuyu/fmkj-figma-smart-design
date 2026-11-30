@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { decideNeedSubmit } from './need-submit-decision'
 import { stripLegacySummary, syncNeedProject } from './need-project'
 import type { NeedBuildResult } from './need-service'
 
 const PREFIX = '【来自业主需求单 · 待销售接管】'
 const END = '—— 需求摘要结束 ——'
 
-const built = (total: number) =>
+const built = (total: number, bedrooms = 3) =>
   ({
-    structured: { house: { bedrooms: 3 } },
+    structured: { house: { bedrooms } },
     pricing: { totals: { total } },
   }) as unknown as NeedBuildResult
 
@@ -103,5 +104,63 @@ describe('stripLegacySummary', () => {
     expect(stripLegacySummary(plain)).toBe(plain)
     expect(stripLegacySummary(`${PREFIX} 但没有结束标记`)).toBe(`${PREFIX} 但没有结束标记`)
     expect(stripLegacySummary('')).toBe('')
+  })
+})
+
+describe('converted 需求单的两种请求（#233 回归）', () => {
+  it('改答案后重提：revision 匹配 → 真的更新项目（新答案进 needSummary 与预算）', async () => {
+    const action = decideNeedSubmit({
+      status: 'converted',
+      revisionMatches: true,
+      projectExists: true,
+    })
+    expect(action).toBe('submit')
+
+    // 走真实同步函数：4 室、新预算必须落到项目上
+    const p = payload({ id: 'project-1', notes: '销售：已约周三' })
+    await syncNeedProject(
+      p as never,
+      { project: 'project-1', phone: null },
+      built(5200, 4),
+      '【业主需求单】平层 4室2厅',
+    )
+    const data = updateData(p)
+    expect(data.needSummary).toBe('【业主需求单】平层 4室2厅')
+    expect(data.budget).toBe(5200)
+    expect(data.notes).toBeUndefined() // 销售备注不被动
+  })
+
+  it('响应丢失后重试：旧 revision → 幂等返回，不重算也不写项目', () => {
+    const action = decideNeedSubmit({
+      status: 'converted',
+      revisionMatches: false,
+      projectExists: true,
+    })
+    expect(action).toBe('already-submitted')
+  })
+
+  it('两者判定必须相反，不能都短路', () => {
+    const retry = decideNeedSubmit({
+      status: 'converted',
+      revisionMatches: false,
+      projectExists: true,
+    })
+    const resubmit = decideNeedSubmit({
+      status: 'converted',
+      revisionMatches: true,
+      projectExists: true,
+    })
+    expect(retry).toBe('already-submitted')
+    expect(resubmit).toBe('submit')
+    expect(retry).not.toBe(resubmit)
+  })
+
+  it('converted 但项目已被删：回落重建，而不是假装成功', () => {
+    expect(
+      decideNeedSubmit({ status: 'converted', revisionMatches: false, projectExists: false }),
+    ).toBe('submit')
+    expect(
+      decideNeedSubmit({ status: 'converted', revisionMatches: true, projectExists: false }),
+    ).toBe('submit')
   })
 })

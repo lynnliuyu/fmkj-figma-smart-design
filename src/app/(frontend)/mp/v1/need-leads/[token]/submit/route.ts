@@ -3,10 +3,11 @@ import { fail, mpPublicRoute, ok, readJson, text } from '@/lib/mp/http'
 import { relId } from '@/lib/access'
 import { needAnswers, needRevision, withNeedDraft } from '@/lib/services/need-draft'
 import { syncNeedProject } from '@/lib/services/need-project'
+import { decideNeedSubmit } from '@/lib/services/need-submit-decision'
 import { buildNeedResult, needSummary } from '@/lib/services/need-service'
 import type { NeedLead } from '@/payload-types'
 
-/** 已提交过的需求单：用上次存下的快照直接回话，不重算也不重写（重试与「返回修改再提交」都走这里）。 */
+/** 响应丢失后的重试：用上次存下的快照直接回话，不重算也不重写。 */
 function alreadySubmitted(lead: NeedLead, projectId: string) {
   const pricing = (lead.pricing ?? {}) as { totals?: { total?: number }; pendingPrice?: unknown[] }
   return ok({
@@ -32,23 +33,30 @@ export const POST = mpPublicRoute(async (request) => {
   return withNeedDraft(payload, token, async (lead, req) => {
     if (!lead) return fail(404, '需求单不存在或已过期')
 
-    // 首次提交的响应在网络里丢了：客户端会用同一个 revision 重发。此时需求单已转换、
-    // 项目已建好，再报 DRAFT_CHANGED 会把业主挡在「已提交」门外（#233）。直接回既有项目。
+    const currentRevision = needRevision(lead)
+    const revisionMatches = body.revision === currentRevision
     const existingProjectId = lead.status === 'converted' ? relId(lead.project) : null
-    if (existingProjectId) {
-      const projectExists = await payload
-        .findByID({
-          collection: 'projects',
-          id: existingProjectId,
-          depth: 0,
-          overrideAccess: true,
-          req,
-        })
-        .catch(() => null)
-      if (projectExists) return alreadySubmitted(lead, existingProjectId)
-    }
+    const projectExists = existingProjectId
+      ? Boolean(
+          await payload
+            .findByID({
+              collection: 'projects',
+              id: existingProjectId,
+              depth: 0,
+              overrideAccess: true,
+              req,
+            })
+            .catch(() => null),
+        )
+      : false
 
-    if (body.revision !== needRevision(lead)) {
+    // 边界见 need-submit-decision.ts：只有「converted + 旧 revision + 项目还在」才是重试。
+    // revision 匹配（改答案后重提，见 #230）必须继续往下走，真的更新项目。
+    const action = decideNeedSubmit({ status: lead.status, revisionMatches, projectExists })
+    if (action === 'already-submitted' && existingProjectId) {
+      return alreadySubmitted(lead, existingProjectId)
+    }
+    if (action === 'stale') {
       return fail(409, '答案已更新，请重新生成清单再提交', 'DRAFT_CHANGED')
     }
 
