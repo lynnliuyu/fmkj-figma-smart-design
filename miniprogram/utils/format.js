@@ -9,6 +9,43 @@ function yuan(n, digits) {
   return (v < 0 ? '-¥' : '¥') + parts.join('.')
 }
 
+/**
+ * 费用区展示（#228）：设备缺参考价时，设备费不能写成 ¥0，纯人工费也不能叫「合计」。
+ * 只决定文案；金额仍来自 pricing，不参与计价，也不回填任何内部售价。
+ */
+function feeView(pricing) {
+  const p = pricing || {}
+  const totals = p.totals || {}
+  const pendingCount = (p.pendingPrice || []).length
+  const equipment = Number(totals.equipment) || 0
+  const total = Number(totals.total) || 0
+  if (!pendingCount) {
+    return {
+      hasPending: false,
+      pendingCount: 0,
+      equipmentText: yuan(equipment),
+      totalLabel: '合计',
+      totalText: yuan(total),
+      notice: '',
+    }
+  }
+  return {
+    hasPending: true,
+    pendingCount,
+    // 缺价时设备费一行本身就说明「待报价」，不再显示 ¥0
+    equipmentText:
+      equipment > 0
+        ? `${yuan(equipment)}（另有 ${pendingCount} 类待报价）`
+        : `待报价（${pendingCount} 类设备需现场核价）`,
+    totalLabel: equipment > 0 ? '合计（不含待查价设备）' : '人工费合计',
+    totalText: yuan(total),
+    notice:
+      equipment > 0
+        ? '合计不含待查价设备，补齐参考价后自动更新。'
+        : '以上为安装调试费，设备费需现场核价后补齐。',
+  }
+}
+
 function date(iso) {
   if (!iso) return '—'
   const d = new Date(iso)
@@ -37,4 +74,4 @@ function relTime(iso) {
 const quoteBadge = (status) => (status === 'accepted' ? 'badge-success' : status === 'sent' ? 'badge-warning' : '')
 const contractBadge = (status) => (status === 'signed' ? 'badge-success' : 'badge-warning')
 
-module.exports = { yuan, date, dateTime, relTime, quoteBadge, contractBadge, pad }
+module.exports = { yuan, date, dateTime, relTime, quoteBadge, contractBadge, pad, feeView }
