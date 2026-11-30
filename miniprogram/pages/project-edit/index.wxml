@@ -40,6 +40,8 @@
     <view class="field">
       <view class="field-label">备注</view>
       <textarea class="textarea" placeholder="户型、面积、客户需求等" placeholder-class="placeholder" value="{{form.notes}}" data-key="notes" bindinput="onInput" maxlength="2000" auto-height />
+      <view class="small muted mt-8">备注还剩 {{notesLeft}} 字（业主需求摘要单独保存，不占这里）</view>
+      <view wx:if="{{errors.notes}}" class="field-error">{{errors.notes}}</view>
     </view>
   </view>
 

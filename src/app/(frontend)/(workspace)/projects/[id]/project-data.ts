@@ -33,6 +33,7 @@ export const getProject = cache(async (id: string) => {
         owner: true,
         collaborators: true,
         notes: true,
+        needSummary: true,
         status: true,
         pointCount: true,
         archivedAt: true,

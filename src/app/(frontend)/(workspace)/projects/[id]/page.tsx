@@ -55,6 +55,7 @@ export default async function ProjectInfoPage({ params }: { params: Promise<{ id
     platform: project.platform ?? null,
     budget: project.budget ?? null,
     notes: project.notes ?? null,
+    needSummary: project.needSummary ?? null,
     updated: fmtLongDate(project.updatedAt),
     roleText:
       role === 'owner'

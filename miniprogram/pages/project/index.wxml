@@ -45,6 +45,10 @@
       <view class="kv"><text class="muted">预算</text><text class="num">{{p.budgetText || '—'}}</text></view>
       <view class="kv"><text class="muted">负责人</text><text>{{owner ? owner.name : '—'}}</text></view>
     </view>
+    <view wx:if="{{p.needSummary}}" class="notice mt-16">
+      <view class="small muted">业主需求摘要</view>
+      <view class="mt-8">{{p.needSummary}}</view>
+    </view>
     <view wx:if="{{p.notes}}" class="notice mt-16">{{p.notes}}</view>
     <view wx:if="{{!archived}}" class="ai-entry mt-24" hover-class="list-item-hover" bindtap="openAiWithProject">
       <image class="icon-sm" src="/assets/icons/sparkles.svg" />

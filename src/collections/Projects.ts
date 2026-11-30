@@ -245,6 +245,17 @@ export const Projects: CollectionConfig = {
     },
     { name: 'notes', label: '备注', type: 'textarea', maxLength: 2000 },
     {
+      // 需求小助手生成的摘要单独存：不占销售的 2000 字备注额度，销售备注写满也不会让业主提交失败（#233）
+      name: 'needSummary',
+      label: '业主需求摘要',
+      type: 'textarea',
+      maxLength: 6000,
+      admin: {
+        readOnly: true,
+        description: '需求小助手提交时自动写入，只读。销售自由备注请写在「备注」里。',
+      },
+    },
+    {
       type: 'collapsible',
       label: '交付资料',
       admin: {

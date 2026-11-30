@@ -9,6 +9,7 @@ Page({
     platformIndex: 0,
     errors: {},
     saving: false,
+    notesLeft: 2000,
   },
 
   async onLoad(query) {
@@ -32,11 +33,17 @@ Page({
         notes: p.notes || '',
       },
       platformIndex: Math.max(0, this.data.platforms.indexOf(p.platform)),
+      notesLeft: 2000 - String(p.notes || '').length,
     })
   },
 
   onInput(e) {
-    this.setData({ ['form.' + e.currentTarget.dataset.key]: e.detail.value })
+    const key = e.currentTarget.dataset.key
+    const value = e.detail.value
+    const patch = { ['form.' + key]: value }
+    // 备注有独立上限：提前显示还能写多少，别等保存或业主提交时才炸（#233）
+    if (key === 'notes') patch.notesLeft = 2000 - value.length
+    this.setData(patch)
   },
   onPlatform(e) {
     const i = Number(e.detail.value)
@@ -44,6 +51,11 @@ Page({
   },
 
   async save() {
+    if (this.data.form.notes.length > 2000) {
+      this.setData({ saving: false, errors: { notes: '备注最多 2000 字，请精简后再保存' } })
+      toast('备注最多 2000 字')
+      return
+    }
     this.setData({ saving: true, errors: {} })
     try {
       const res = this.data.id ? await api.put('/projects/' + this.data.id, this.data.form) : await api.post('/projects', this.data.form)
