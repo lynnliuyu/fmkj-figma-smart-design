@@ -33,7 +33,9 @@ button::after { border: none; }
 
 /* 布局 */
 .page { padding: 24rpx 28rpx 48rpx; }
-.page-pad-bottom { padding-bottom: calc(180rpx + env(safe-area-inset-bottom)); }
+/* 底部留白必须容得下悬浮按钮：.fab 的 bottom(140rpx) + height(96rpx) = 236rpx，再留 24rpx 余量。
+   项目名换行会抬高最后一行，旧值 180rpx 会在这种情况下被 .fab 压住（#237）。 */
+.page-pad-bottom { padding-bottom: calc(260rpx + env(safe-area-inset-bottom)); }
 .row { display: flex; align-items: center; }
 .col { display: flex; flex-direction: column; }
 .between { justify-content: space-between; }
