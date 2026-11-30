@@ -47,10 +47,10 @@
       <view class="section-title">费用估算</view>
       <view class="row between mt-8">
         <view class="title">① 设备费</view>
-        <view class="num">¥{{pricing.totals.equipment}}</view>
+        <view class="small {{fee.hasPending ? 'muted' : 'num'}}">{{fee.equipmentText}}</view>
       </view>
       <view wx:if="{{pricing.pendingPrice.length}}" class="small muted">
-        待查价（{{pricing.pendingPrice.length}} 类，未计入）：<text wx:for="{{pricing.pendingPrice}}" wx:key="deviceType">{{item.deviceType}} </text>
+        待查价类别：<text wx:for="{{pricing.pendingPrice}}" wx:key="deviceType">{{item.name}} </text>
       </view>
       <view class="divider mt-8"></view>
       <view class="title mt-8">② 安装调试费</view>
@@ -60,9 +60,10 @@
       </view>
       <view class="divider mt-8"></view>
       <view class="row between mt-8">
-        <view class="title">③ 合计</view>
-        <view class="num">¥{{pricing.totals.total}}</view>
+        <view class="title">③ {{fee.totalLabel}}</view>
+        <view class="num">{{fee.totalText}}</view>
       </view>
+      <view wx:if="{{fee.notice}}" class="notice notice-warning small mt-8">{{fee.notice}}</view>
       <view class="small muted mt-8">工期约 {{result.house.areaEstimated ? 5 : 5}}–7 个工作日（估算）</view>
       <view class="divider mt-8"></view>
       <view class="small muted mt-8">不含：<text wx:for="{{pricing.exclusions}}" wx:key="*this">{{item}} </text></view>

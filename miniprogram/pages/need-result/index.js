@@ -1,5 +1,6 @@
 const { request, toast } = require('../../utils/request')
 const { isOwner } = require('../../utils/identity')
+const { feeView } = require('../../utils/format')
 
 const SYNC_KEY = 'fmkj_need_draft_v2'
 
@@ -13,6 +14,7 @@ Page({
     needsSave: false,
     result: null,
     pricing: null,
+    fee: null,
     submitting: false,
     submitted: false,
     projectId: null,
@@ -40,6 +42,7 @@ Page({
       loading: false,
       result: null,
       pricing: null,
+      fee: null,
       needsSave: true,
       loadError: '请返回保存最新答案，再重新生成清单。',
     })
@@ -47,7 +50,7 @@ Page({
 
   async load() {
     if (!this.hasConfirmedAnswers()) return this.showStaleAnswers()
-    this.setData({ loading: true, loadError: '', needsSave: false, result: null, pricing: null })
+    this.setData({ loading: true, loadError: '', needsSave: false, result: null, pricing: null, fee: null })
     try {
       const data = await request('/need-leads/' + encodeURIComponent(this.data.token) + '/structure', {
         method: 'POST',
@@ -56,7 +59,7 @@ Page({
         data: { revision: this.data.revision },
       })
       if (!this.hasConfirmedAnswers()) return this.showStaleAnswers()
-      this.setData({ result: data.structured, pricing: data.pricing, loading: false })
+      this.setData({ result: data.structured, pricing: data.pricing, fee: feeView(data.pricing), loading: false })
     } catch (error) {
       if (error.code === 'DRAFT_CHANGED') return this.showStaleAnswers()
       this.setData({ loading: false, loadError: '清单生成失败，已保留你的答案，可重试。' })

@@ -27,6 +27,11 @@ function setup(
   handler: (path: string, opts: RequestOptions) => Reply | Promise<Reply> = () => ({}),
 ) {
   const storage = new Map<string, unknown>()
+  const format = { exports: {} as Record<string, any> }
+  runInNewContext(
+    readFileSync(new URL('../../miniprogram/utils/format.js', import.meta.url), 'utf8'),
+    { module: format, exports: format.exports },
+  )
   const request = vi.fn(async (path: string, opts: RequestOptions) => {
     if (path.endsWith('/catalog')) return { steps: [] }
     if (path === '/need-leads' && !opts.method) return { token: ticket }
@@ -44,7 +49,7 @@ function setup(
       Page: (config: typeof page) => {
         page = { ...config, setData: (patch: object) => Object.assign(page.data, patch) }
       },
-      require: () => ({ request, toast }),
+      require: () => ({ request, toast, feeView: format.exports.feeView }),
       clearTimeout,
       setTimeout,
       wx: {
