@@ -96,7 +96,8 @@ assert.ok(!/gateway|switch-2|curtain-track/.test(names.join(',')))
 const submit = pass(await call(`/need-leads/${token}/submit`, { method: 'POST', body: { revision: draft.revision } }))
 const projectA = pass(await call(`/owner/project/${submit.projectId}`, { token })).project
 const pendingA = structure.pricing.pendingPrice.length
-const metaA = planMetaText(projectA.community, projectA.budget, pendingA)
+const equipmentA = structure.pricing.totals.equipment
+const metaA = planMetaText(projectA.community, projectA.budget, pendingA, equipmentA)
 
 // 落库口径：需求单快照里的 pendingPrice 名字
 const lead = pass(await call(`/need-leads/${token}`))
@@ -137,7 +138,7 @@ const structure2 = pass(await call(`/need-leads/${token2}/structure`, { method: 
 assert.equal(structure2.pricing.pendingPrice.length, 0)
 const submit2 = pass(await call(`/need-leads/${token2}/submit`, { method: 'POST', body: { revision: draft2.revision } }))
 const projectB = pass(await call(`/owner/project/${submit2.projectId}`, { token: token2 })).project
-const metaB = planMetaText(projectB.community, projectB.budget, 0)
+const metaB = planMetaText(projectB.community, projectB.budget, 0, structure2.pricing.totals.equipment)
 const scenarioB = {
   pendingCount: 0,
   projectBudget: projectB.budget,
@@ -145,15 +146,75 @@ const scenarioB = {
   normalBudgetWording: metaB.includes('预算约') && !metaB.includes('人工费'),
 }
 
+// ── 场景 B2：混合（部分设备有价 + 另有待查价）──────────────
+// 独立验收 2026-12-01 用这个场景抓到「人工费约 ¥18,708」的误导文案。
+writeFileSync('scripts/.qa-242-partial.ts', `import { getPayload } from 'payload'
+import config from '../src/payload.selfhost.config'
+
+const payload = await getPayload({ config })
+try {
+  // 场景 B 已给三类都配了参考价；这里先把 gateway 的参考价清掉，制造「部分有价 + 另有待查价」
+  const all = await payload.find({ collection: 'products', overrideAccess: true, limit: 100, depth: 0 })
+  for (const doc of all.docs) {
+    if (doc.deviceType === 'gateway') {
+      await payload.update({ collection: 'products', id: doc.id, overrideAccess: true, data: { marketPrice: null } })
+    }
+  }
+  const brand = await payload.create({ collection: 'brands', overrideAccess: true, data: { name: 'QA 242b', slug: 'qa-242b' } })
+  for (const deviceType of ['switch-2', 'curtain-track'] as const) {
+    await payload.create({ collection: 'products', overrideAccess: true, data: {
+      name: 'QA 242b ' + deviceType, sku: 'QA242B-' + deviceType, deviceType,
+      brand: brand.id, status: 'active', price: 1, cost: 1, unit: '个', marketPrice: 500,
+    } })
+  }
+} finally {
+  await payload.db.destroy?.()
+}
+`)
+execFileSync('pnpm', ['exec', 'payload', 'run', '--input', '{"scriptPath":"scripts/.qa-242-partial.ts"}'], { stdio: 'ignore' })
+try { unlinkSync('scripts/.qa-242-partial.ts') } catch {}
+
+const { token: token3 } = pass(await call('/need-leads'))
+const draft3 = pass(await call('/need-leads', { method: 'POST', body: { token: token3, source: 'scene', answers } }))
+const structure3 = pass(await call(`/need-leads/${token3}/structure`, { method: 'POST', body: { revision: draft3.revision } }))
+const submit3 = pass(await call(`/need-leads/${token3}/submit`, { method: 'POST', body: { revision: draft3.revision } }))
+const projectC = pass(await call(`/owner/project/${submit3.projectId}`, { token: token3 })).project
+const pricing3 = structure3.pricing
+const pending3 = pricing3.pendingPrice.length
+const equipment3 = pricing3.totals.equipment
+const metaC = planMetaText(projectC.community, projectC.budget, pending3, equipment3)
+const feeC = format.exports.feeView(pricing3)
+assert.ok(pending3 > 0 && equipment3 > 0, '混合场景必须同时有已定价与待查价设备')
+assert.ok(metaC.includes('合计约'), `混合场景不能叫人工费：${metaC}`)
+assert.ok(!metaC.includes('人工费约'))
+assert.ok(metaC.includes('不含待查价设备'))
+// 页面与清单页口径一致：同一份数据，卡片与 feeView 指向同一状态
+assert.equal(feeC.totalLabel, '合计（不含待查价设备）')
+assert.ok(metaC.includes(feeC.totalText))
+const scenarioMixed = {
+  pendingCount: pending3,
+  equipment: equipment3,
+  install: pricing3.totals.install,
+  budget: projectC.budget,
+  cardText: metaC,
+  checklistLabel: feeC.totalLabel,
+  checklistTotalText: feeC.totalText,
+  sameState: feeC.kind === 'mixed' && metaC.includes('合计约'),
+  noManualWording: !metaC.includes('人工费约'),
+}
+
 // ── 场景 C：community 为空（两个项目都没写小区）────────────
 const scenarioC = {
   emptyCommunityA: projectA.community,
   emptyCommunityB: projectB.community,
-  metaWithPending: planMetaText('', 3708, 3),
-  metaWithoutPending: planMetaText('', 19208, 0),
+  metaWithPending: planMetaText('', 3708, 3, 0),
+  metaMixed: planMetaText('', 18708, 1, 15000),
+  metaWithoutPending: planMetaText('', 19208, 0, 15500),
   noLeadingSeparator:
-    !planMetaText('', 3708, 3).startsWith('·') && !planMetaText('', 19208, 0).startsWith('·'),
-  noLeadingSpace: !planMetaText('', 3708, 3).startsWith(' '),
+    !planMetaText('', 3708, 3, 0).startsWith('·') &&
+    !planMetaText('', 18708, 1, 15000).startsWith('·') &&
+    !planMetaText('', 19208, 0, 15500).startsWith('·'),
+  noLeadingSpace: !planMetaText('', 3708, 3, 0).startsWith(' '),
 }
 
 // ── #228 兼容：清单页费用区文案不受影响 ────────────────────
@@ -165,7 +226,7 @@ const compat228 = {
 }
 
 try { unlinkSync('scripts/.qa-242-prices.ts') } catch {}
-const result = { sha: readFileSync(`${out}/sha.txt`, 'utf8').trim(), scenarioA, scenarioB, scenarioC, compat228 }
+const result = { sha: readFileSync(`${out}/sha.txt`, 'utf8').trim(), scenarioA, scenarioB, scenarioMixed, scenarioC, compat228 }
 writeFileSync(`${out}/results.json`, JSON.stringify(result, null, 2) + '\n')
 console.log(JSON.stringify(result, null, 2))
 JS
