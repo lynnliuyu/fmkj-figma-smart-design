@@ -9,8 +9,10 @@
 # 模式：
 #   reverse <target>       未修复基线：只保留 <= target 的迁移，migrate 后 migrate:down 必须失败，
 #                          并顺带做「中断后半回滚状态」的取证
-#   recovery <target>      中断恢复演练：备份 → 全量 migrate → down（中断）→ 记录半回滚状态
-#                          → 前向 migrate（证明不能自愈）→ 用备份恢复 → 证明完全回到原状
+#   recovery -             中断恢复演练（**全量单批**场景）：备份 → 全量 migrate（一批 20 条）
+#                          → migrate:down（在旧代码下必在某条失败并中断）→ 记录半回滚状态
+#                          （含"失败的是哪条"和"此前已提交几条"）→ 前向 migrate 看能否恢复结构
+#                          → 用备份恢复并比对 schema。注意：必须在**未修复**的提交上跑才复现中断。
 #   isolated <target>      修复后：批次 1 = target 之前，批次 2 = 只有 target；只回滚批次 2 再重应用
 #   full                   修复后：全量 migrate → 整批 migrate:down → 重 migrate
 #   shape                  修复后：按生产形状分 5 次 migrate（真实批次）→ 逐批 down → 分批 up
@@ -164,38 +166,48 @@ case "$mode" in
     ;;
 
   recovery)
-    # 备份 → 全量 migrate → down（必失败）→ 半回滚取证 → 前向 migrate（证明不自愈）→ 恢复备份
-    run_step "rec-${target}-migrate" pnpm exec payload migrate
-    counts > "$out/rec-${target}-counts-original.txt"
-    snapshot "$out/rec-${target}-schema-original.txt"
-    ledger > "$out/rec-${target}-ledger-original.txt"
-    docker exec -i "$pg" pg_dump -U eevee -d eevee -Fc > "$out/rec-${target}-before-down.dump"
-    du -h "$out/rec-${target}-before-down.dump" | cut -f1 > "$out/rec-${target}-dump-size.txt"
+    # 全量单批：一次 migrate 把 20 条写成同一批。旧代码下 down 逆序执行，
+    # 到某条（本仓库是第 12 条 scenes_templates）失败，之前 11 条已经提交 → 半回滚。
+    # 必须在未修复的提交上跑，修复后这一批能整体回滚，不会中断。
+    t=fullbatch
+    run_step "rec-${t}-migrate" pnpm exec payload migrate
+    counts > "$out/rec-${t}-counts-original.txt"
+    snapshot "$out/rec-${t}-schema-original.txt"
+    ledger > "$out/rec-${t}-ledger-original.txt"
+    docker exec -i "$pg" pg_dump -U eevee -d eevee -Fc > "$out/rec-${t}-before-down.dump"
+    du -h "$out/rec-${t}-before-down.dump" | cut -f1 > "$out/rec-${t}-dump-size.txt"
 
-    run_step "rec-${target}-down" pnpm exec payload migrate:down
-    counts > "$out/rec-${target}-counts-half.txt"
-    ledger > "$out/rec-${target}-ledger-half.txt"
+    run_step "rec-${t}-down" pnpm exec payload migrate:down
+    counts > "$out/rec-${t}-counts-half.txt"
+    ledger > "$out/rec-${t}-ledger-half.txt"
+    # 中断细节：失败的是哪条迁移、此前已经提交了几条
+    {
+      echo "failedMigration=$(rg -o 'Migrating down: \S+' "$out/rec-${t}-down.log" | tail -1 | sed 's/.*: //' | tr -d '\033' | sed 's/\[39m//g')"
+      echo "committedBeforeFailure=$(rg -c 'Migrated down:' "$out/rec-${t}-down.log" || echo 0)"
+      rg 'caused by: error: constraint' "$out/rec-${t}-down.log" | head -1
+    } > "$out/rec-${t}-interrupt.txt"
+    cat "$out/rec-${t}-interrupt.txt"
 
     # 前向 migrate：能否自愈？
-    run_step "rec-${target}-forward-migrate" pnpm exec payload migrate
-    counts > "$out/rec-${target}-counts-after-forward.txt"
-    ledger > "$out/rec-${target}-ledger-after-forward.txt"
-    snapshot "$out/rec-${target}-schema-after-forward.txt"
+    run_step "rec-${t}-forward-migrate" pnpm exec payload migrate
+    counts > "$out/rec-${t}-counts-after-forward.txt"
+    ledger > "$out/rec-${t}-ledger-after-forward.txt"
+    snapshot "$out/rec-${t}-schema-after-forward.txt"
     # 前向 migrate 是否让 schema 回到原状？（表/列逐行 diff）
-    if diff -q "$out/rec-${target}-schema-original.txt" "$out/rec-${target}-schema-after-forward.txt" > /dev/null; then
-      echo "schema-recovered-by-forward-migrate=yes" > "$out/rec-${target}-forward-verdict.txt"
+    if diff -q "$out/rec-${t}-schema-original.txt" "$out/rec-${t}-schema-after-forward.txt" > /dev/null; then
+      echo "schema-recovered-by-forward-migrate=yes" > "$out/rec-${t}-forward-verdict.txt"
     else
-      echo "schema-recovered-by-forward-migrate=no" > "$out/rec-${target}-forward-verdict.txt"
-      diff "$out/rec-${target}-schema-original.txt" "$out/rec-${target}-schema-after-forward.txt" | head -40 \
-        > "$out/rec-${target}-forward-diff.txt" || true
+      echo "schema-recovered-by-forward-migrate=no" > "$out/rec-${t}-forward-verdict.txt"
+      diff "$out/rec-${t}-schema-original.txt" "$out/rec-${t}-schema-after-forward.txt" | head -40 \
+        > "$out/rec-${t}-forward-diff.txt" || true
     fi
-    cat "$out/rec-${target}-forward-verdict.txt"
+    cat "$out/rec-${t}-forward-verdict.txt"
 
     # 用备份恢复
     docker exec -i "$pg" dropdb -U eevee --if-exists eevee_restore
     docker exec -i "$pg" createdb -U eevee eevee_restore
     set +e
-    docker exec -i "$pg" pg_restore -U eevee -d eevee_restore < "$out/rec-${target}-before-down.dump" > "$out/rec-restore.log" 2>&1
+    docker exec -i "$pg" pg_restore -U eevee -d eevee_restore < "$out/rec-${t}-before-down.dump" > "$out/rec-restore.log" 2>&1
     echo $? > "$out/rec-restore.exit"
     set -e
     {
@@ -203,17 +215,17 @@ case "$mode" in
         -c "SELECT 'TABLE|' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"
       docker exec -i "$pg" psql -X -q -U eevee -d eevee_restore -At \
         -c "SELECT 'COL|' || c.relname || '|' || a.attname || '|' || format_type(a.atttypid, a.atttypmod) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"
-    } > "$out/rec-${target}-schema-restored.txt"
+    } > "$out/rec-${t}-schema-restored.txt"
     docker exec -i "$pg" psql -X -q -U eevee -d eevee_restore -At \
       -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r'" \
-      > "$out/rec-${target}-tables-restored.txt"
-    if diff -q "$out/rec-${target}-schema-original.txt" "$out/rec-${target}-schema-restored.txt" > /dev/null; then
-      echo "schema-identical-to-original=yes" > "$out/rec-${target}-restore-verdict.txt"
+      > "$out/rec-${t}-tables-restored.txt"
+    if diff -q "$out/rec-${t}-schema-original.txt" "$out/rec-${t}-schema-restored.txt" > /dev/null; then
+      echo "schema-identical-to-original=yes" > "$out/rec-${t}-restore-verdict.txt"
     else
-      echo "schema-identical-to-original=no" > "$out/rec-${target}-restore-verdict.txt"
+      echo "schema-identical-to-original=no" > "$out/rec-${t}-restore-verdict.txt"
     fi
-    cat "$out/rec-${target}-restore-verdict.txt"
-    echo "restore exit=$(cat "$out/rec-restore.exit") tables=$(cat "$out/rec-${target}-tables-restored.txt")"
+    cat "$out/rec-${t}-restore-verdict.txt"
+    echo "restore exit=$(cat "$out/rec-restore.exit") tables=$(cat "$out/rec-${t}-tables-restored.txt")"
     exit 0
     ;;
 

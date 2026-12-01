@@ -12,14 +12,31 @@
 - 因此一批里若有第 N 条失败，前 N-1 条**已经提交**，数据库停在「半回滚」状态，
   既不是回滚前，也不是回滚后。
 
-实测（把 `20261030_115036_dual_sync` 放进单独批次后回滚，故意让它在旧代码下失败）：
+实测有两条不同的路径，损失差得很远，必须分开说：
+
+**路径 A：整批回滚中断（损失大）** —— 一次 `migrate` 把 20 条迁移写成同一批，
+`migrate:down` 逆序执行，到第 12 条 `20261102_081320_scenes_templates_delivery_sync` 失败
+（`caused by: error: constraint "payload_locked_documents_rels_scenes_fk" … does not exist`），
+此前 11 条已经提交：
 
 | 阶段             | 表数    | 列数     | 账本条数 |
 | ---------------- | ------- | -------- | -------- |
 | 回滚前           | 157     | 1410     | 20       |
 | 中断后（exit 1） | **127** | **1100** | **9**    |
 
-这条与 #247 记录的现场数字一致（账本 9、表 127）。**数据是丢了的**：被回滚掉的那些
+**路径 B：目标迁移自己就是该批第一条（损失为零）** —— 把 `20261030_115036_dual_sync`
+单独放成一批（批次 1 = 它之前的迁移，批次 2 = 只有它），`migrate:down` 处理的第一条就是它，
+失败时**一条都没提交**：
+
+| 阶段             | 表数 | 列数 | 账本条数 |
+| ---------------- | ---- | ---- | -------- |
+| 回滚前           | 79   | 680  | 2        |
+| 中断后（exit 1） | 79   | 680  | 2        |
+
+也就是说：**半回滚的严重程度取决于失败的那条在批内排第几**。排在最后（逆序第一个）就什么都不丢；
+排在中间就要承担它之前那些迁移被回滚、数据被 DROP 的后果。
+
+路径 A 的数字与 #247 记录的现场一致（账本 9、表 127）。**数据是丢了的**：被回滚掉的那些
 迁移已把表 DROP 掉。
 
 ## 2. 中断后怎么恢复（两条路，都实测过）
@@ -30,8 +47,8 @@
 pnpm exec payload migrate     # 把账本里没有的迁移重新应用
 ```
 
-实测：表数 `127 → 157`、列数 `1100 → 1410`、账本 `9 → 20`，
-`rec-20261030_115036_dual_sync-forward-verdict.txt` = `schema-recovered-by-forward-migrate=yes`
+实测（路径 A 的中断现场）：表数 `127 → 157`、列数 `1100 → 1410`、账本 `9 → 20`，
+`recovery-baseline-fullbatch/rec-fullbatch-forward-verdict.txt` = `schema-recovered-by-forward-migrate=yes`
 （表/列快照与回滚前逐行相同）。
 
 **但只恢复结构**：那些被 DROP 又重建的表是空的。适用于「业务数据在其他表、
@@ -51,7 +68,7 @@ docker exec -i <pg> pg_restore -U <user> -d <newdb> < dump 文件
 ```
 
 实测：`pg_restore` 到新库后 exit 0、表数 157、
-`rec-20261030_115036_dual_sync-restore-verdict.txt` = `schema-identical-to-original=yes`。
+`recovery-baseline-fullbatch/rec-fullbatch-restore-verdict.txt` = `schema-identical-to-original=yes`。
 
 ## 3. 回滚前必做（硬性）
 
@@ -85,7 +102,7 @@ bash e2e/replay-247-migration-rollback.sh shape  - <证据目录> <端口>
 bash e2e/replay-247-migration-rollback.sh full   - <证据目录> <端口>
 bash e2e/replay-247-migration-rollback.sh isolated <迁移名> <证据目录> <端口>
 bash e2e/replay-247-migration-rollback.sh reverse  <迁移名> <证据目录> <端口>   # 未修复基线
-bash e2e/replay-247-migration-rollback.sh recovery <迁移名> <证据目录> <端口>   # 中断+恢复演练
+bash e2e/replay-247-migration-rollback.sh recovery - <证据目录> <端口>             # 整批中断+恢复演练（需在未修复提交上跑）
 ```
 
 脚本通过**移动迁移文件**构造批次（Payload CLI 读的是目录），跑完自动挪回并
