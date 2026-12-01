@@ -160,6 +160,9 @@ PAYLOAD_CONFIG_PATH=src/payload.selfhost.config.ts DATABASE_URI=<一个测试用
 
 并把 `src/migrations/` 下的新文件一起提交。服务器重启时会自动执行。
 
+回滚（`payload migrate:down`）要注意：它逐条提交事务，一批里某条失败会留下**半回滚**状态。
+回滚前必须备份，中断后的恢复步骤见 [`deploy/MIGRATION-ROLLBACK.md`](./MIGRATION-ROLLBACK.md)（含实测数字）。
+
 ## 8. 备份
 
 用 `deploy/backup.sh`，不要手敲 pg_dump —— 它多做两件事：写盘后立刻

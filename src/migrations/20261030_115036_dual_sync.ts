@@ -479,13 +479,16 @@ export async function down({ db, payload, req }: MigrateDownArgs): Promise<void>
   DROP TABLE "ai_credit_ledger_rels" CASCADE;
   DROP TABLE "_ai_credit_ledger_v" CASCADE;
   DROP TABLE "_ai_credit_ledger_v_rels" CASCADE;
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_contracts_fk";
+  -- 上面 DROP TABLE ... CASCADE 已把挂在 payload_locked_documents_rels 上的这些外键一并删掉；
+  -- 旧写法直接 DROP CONSTRAINT，等于级联删除后再删一次，报 constraint ... does not exist，
+  -- 整批回滚中断（#201 / #247）。加 IF EXISTS：约束已被 CASCADE 删除时跳过该语句。
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT IF EXISTS "payload_locked_documents_rels_contracts_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_ai_conversations_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT IF EXISTS "payload_locked_documents_rels_ai_conversations_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_ai_messages_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT IF EXISTS "payload_locked_documents_rels_ai_messages_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_ai_credit_ledger_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT IF EXISTS "payload_locked_documents_rels_ai_credit_ledger_fk";
   
   DROP INDEX "payload_locked_documents_rels_contracts_id_idx";
   DROP INDEX "payload_locked_documents_rels_ai_conversations_id_idx";
