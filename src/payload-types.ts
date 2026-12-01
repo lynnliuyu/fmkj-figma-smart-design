@@ -517,6 +517,10 @@ export interface Project {
    */
   isDemoTemplate?: boolean | null;
   notes?: string | null;
+  /**
+   * 需求小助手提交时自动写入，只读。销售自由备注请写在「备注」里。
+   */
+  needSummary?: string | null;
   finalQuote?: (string | null) | Quote;
   /**
    * 方案模板的标识，如 qixu、noir；留空使用默认模板
@@ -1956,6 +1960,7 @@ export interface ProjectsSelect<T extends boolean = true> {
   pointCount?: T;
   isDemoTemplate?: T;
   notes?: T;
+  needSummary?: T;
   finalQuote?: T;
   proposalTemplate?: T;
   pointMap?: T;

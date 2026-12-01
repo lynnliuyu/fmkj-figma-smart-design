@@ -285,6 +285,9 @@ export function ProjectForm({
                   isDisabled={readOnly}
                   placeholder="户型、装修进度、客户偏好等"
                 />
+                <p className="text-xs text-muted-foreground">
+                  还剩 {Math.max(0, 2000 - notes.length)} 字。业主需求摘要单独保存，不占这里。
+                </p>
               </Field>
             </div>,
           )}

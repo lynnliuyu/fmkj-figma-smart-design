@@ -23,6 +23,7 @@ export type ProjectOverviewData = {
   platform: string | null
   budget: number | null
   notes: string | null
+  needSummary: string | null
   updated: string
   roleText: string
   stage: { label: string; variant: 'neutral' | 'info' | 'warning' | 'success' }
@@ -167,6 +168,16 @@ export function ProjectOverview({
             <h3 id="overview-notes" className="border-b px-5 py-3 text-sm font-semibold">
               备注与需求
             </h3>
+            {data.needSummary ? (
+              <div className="border-b px-5 py-4">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground">
+                  业主需求摘要
+                </p>
+                <p className="mt-2 text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
+                  {data.needSummary}
+                </p>
+              </div>
+            ) : null}
             {data.notes ? (
               <p className="px-5 py-4 text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
                 {data.notes}

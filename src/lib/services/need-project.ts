@@ -10,8 +10,9 @@ import type { NeedBuildResult } from './need-service'
 
 type Syncable = Pick<NeedLead, 'project' | 'phone'>
 
+/** 摘要写入独立字段后的遗留前缀：老项目仍靠它定位旧的摘要块，新写入不再使用。 */
 const PREFIX = '【来自业主需求单 · 待销售接管】'
-/** 摘要结尾标记：有它才能确定性地只替换摘要，不碰销售在后面写的内容。 */
+/** 老项目里摘要块的结尾标记，只在迁移旧备注时用来切分。 */
 const END = '—— 需求摘要结束 ——'
 
 /**
@@ -58,7 +59,7 @@ export async function syncNeedProject(
         status: 'active',
         platform: '米家',
         budget,
-        notes: `${summary}\n${END}`,
+        needSummary: summary,
         customerPhone: phone || lead.phone || null,
         ...(community ? { community } : {}),
       },
@@ -69,21 +70,34 @@ export async function syncNeedProject(
     return String(created.id)
   }
 
+  // 摘要进独立字段后，销售备注完全不动：备注写满 2000 字也不会让这次提交失败（#233）。
+  // 老项目第一次重提时，把历史上写进备注的摘要块剥离出来，销售自己写的内容原样保留。
   const current = project.notes ?? ''
-  // 旧版摘要有结尾标记时整段替换，保留销售追加的文字；没有标记时把最新摘要放前面，旧内容留给人工核对。
-  const end = current.indexOf(END)
-  const tail =
-    current.startsWith(PREFIX) && end >= 0 ? current.slice(end + END.length).trim() : current
-  const block = `${summary}\n${END}`
-  const notes = tail ? `${block}\n\n${tail}` : block
+  const legacyTail = stripLegacySummary(current)
 
   await payload.update({
     collection: 'projects',
     id: projectId,
-    data: { budget, notes, ...(phone ? { customerPhone: phone } : {}) },
+    data: {
+      budget,
+      needSummary: summary,
+      ...(legacyTail === current ? {} : { notes: legacyTail }),
+      ...(phone ? { customerPhone: phone } : {}),
+    },
     overrideAccess: true,
     depth: 0,
     req,
   })
   return projectId
+}
+
+/**
+ * 旧版把摘要写进备注（`PREFIX…END`）。迁移到独立字段时只删这一段，保留销售追加的文字。
+ * 返回剥离后的备注；没有旧摘要块时原样返回。
+ */
+export function stripLegacySummary(notes: string): string {
+  if (!notes.startsWith(PREFIX)) return notes
+  const end = notes.indexOf(END)
+  if (end < 0) return notes
+  return notes.slice(end + END.length).trim()
 }

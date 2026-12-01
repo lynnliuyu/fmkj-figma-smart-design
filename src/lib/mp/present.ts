@@ -90,6 +90,7 @@ export function presentProject(
     platform: p.platform ?? null,
     budget: p.budget ?? null,
     notes: p.notes ?? null,
+    needSummary: p.needSummary ?? null,
     status: p.status ?? 'active',
     statusLabel: statusLabel(p.status),
     pointCount: extra.pointCount ?? p.pointCount ?? 0,
