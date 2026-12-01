@@ -1,7 +1,7 @@
 import { getPayloadClient } from '@/lib/payload'
 import { fail, mpPublicRoute, ok, readJson } from '@/lib/mp/http'
 import { findNeedDraft, needAnswers, needRevision } from '@/lib/services/need-draft'
-import { buildNeedResult, deviceName } from '@/lib/services/need-service'
+import { buildNeedResult } from '@/lib/services/need-service'
 
 /**
  * 归一化 + 默认值 + 计价预览（**不写库**）。
@@ -24,16 +24,6 @@ export const POST = mpPublicRoute(async (request) => {
   }
   const answers =
     body.revision === undefined ? (body.answers ?? needAnswers(lead)) : needAnswers(lead)
-  const result = await buildNeedResult(answers)
-  // 待查价列表给业主看，用中文设备类别名，不暴露内部代号（#228）
-  return ok({
-    ...result,
-    pricing: {
-      ...result.pricing,
-      pendingPrice: result.pricing.pendingPrice.map((item) => ({
-        ...item,
-        name: deviceName(item.deviceType),
-      })),
-    },
-  })
+  // 待查价设备的中文名在 buildNeedResult 里统一映射，这里直接返回（#242）
+  return ok(await buildNeedResult(answers))
 })

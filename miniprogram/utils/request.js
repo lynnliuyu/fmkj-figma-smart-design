@@ -39,13 +39,21 @@ function toLogin() {
 
 function request(path, opts) {
   const { method = 'GET', data, auth = true, silent = false } = opts || {}
+  // 调用方可以自带请求头（如业主令牌 `Authorization: Bearer <需求单 token>`）。
+  // 以前这里直接把 opts 丢掉，plans 页因此拿不到业主令牌，后端恒 401，
+  // 结果 metaText 永远算不出来（#242 二轮验收）。
+  const extraHeader = opts && (opts.headers || opts.header)
   return new Promise((resolve, reject) => {
     wx.request({
       url: apiUrl(path),
       method,
       data,
       timeout: 30000,
-      header: Object.assign({ 'Content-Type': 'application/json' }, auth ? authHeader() : {}),
+      header: Object.assign(
+        { 'Content-Type': 'application/json' },
+        auth ? authHeader() : {},
+        extraHeader || {},
+      ),
       success(res) {
         const body = res.data && typeof res.data === 'object' ? res.data : {}
         if (res.statusCode === 401 && auth) {
