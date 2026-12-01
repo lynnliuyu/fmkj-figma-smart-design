@@ -64,19 +64,15 @@ const STATUSES = [
 type Params = {
   q?: string
   cat?: string
-  type?: string
   brand?: string
-  platform?: string
-  min?: string
-  max?: string
   status?: string
-  img?: string
   sort?: string
   page?: string
 }
-// 只保留**有 UI** 的筛选参数（issue #199）：type/min/max/img 曾只有过滤分支、
+// 只保留**有 UI** 的筛选参数（issue #199）：type/min/max/img/platform 曾只有过滤分支、
 // 侧栏没有任何输入控件，只能靠手改 URL 触发，属死参数，已删除。
-const KEYS = ['q', 'cat', 'brand', 'platform', 'status', 'sort', 'page'] as const
+// 旧书签带这些参数仍能打开，只是不再筛掉商品。
+const KEYS = ['q', 'cat', 'brand', 'status', 'sort', 'page'] as const
 
 export default async function ProductsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const user = await appAuth.getCurrentUser()
@@ -97,7 +93,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         : p.status === 'active',
   )
   const keyword = f.q.toLowerCase()
-  const match = (p: (typeof catalog)[number], skip?: 'cat' | 'brand' | 'platform') =>
+  const match = (p: (typeof catalog)[number], skip?: 'cat' | 'brand') =>
     (!keyword ||
       (
         p.searchText ??
@@ -106,8 +102,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     (skip === 'cat' ||
       !f.cat ||
       (p.categorySlug ?? deviceTypeOf(p.deviceType)?.category) === f.cat) &&
-    (skip === 'brand' || brandSet.size === 0 || (p.brand && brandSet.has(p.brand.slug))) &&
-    (skip === 'platform' || !f.platform || p.platforms.includes(f.platform))
+    (skip === 'brand' || brandSet.size === 0 || (p.brand && brandSet.has(p.brand.slug)))
 
   const products = byStatus.filter((p) => match(p))
   products.sort((a, b) =>
