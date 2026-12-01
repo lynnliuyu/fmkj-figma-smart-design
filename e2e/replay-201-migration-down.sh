@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # #201 复跑：20261104_032108_after_sales_feedback_costs.down() 能否真正回滚并重新应用。
 #
-# 批次构造：本仓库用的 Payload 4.0.0-beta.4 里 `getMigrations()` 用
-# `existingMigrations[0].batch` 当作 latestBatch（不是 max），所以连续两次 `migrate`
-# 会把所有记录都写成 batch 1，`migrate:down` 会想回滚整库。
-# 为了只回滚目标迁移，这里在应用完所有迁移后把目标那条的 batch 显式提到最高值，
+# 批次构造：一次 `migrate` 调用会把本次应用的所有迁移写成同一个 batch
+# （本脚本单次全量应用 → 20 条记录全是 batch 1，见 ledger-before.txt）。
+# 为了只回滚目标迁移，这里在应用完后把目标那条的 batch 显式提到最高值，
 # 构造「只含该迁移的最近批次」，再执行 `migrate:down`。
+#
+# 更正（2026-12-01 独立验收核对）：本文件早期注释写过「getMigrations() 取 [0] 不是 max，
+# 因此连续两次 migrate 都会写 batch 1」——该说法不成立。`getMigrations()` 是按 `-batch`
+# 排序后取 `[0]`，本来就是最大值；新批次号由 `@payloadcms/drizzle/dist/migrate.js`
+# （按 `-name` 排序后首条）算出 `newBatch = latestBatch + 1`。隔离批次纯粹是本脚本
+# 为「单次空库全量迁移后只回滚目标迁移」做的构造，不是绕过 Payload 的批次逻辑。
 #
 # 用法：EXPECT_OK=1|0 bash e2e/replay-201-migration-down.sh <证据目录> <端口>
 #   EXPECT_OK=0：未修复版本，必须 exit 1 且报 constraint does not exist
