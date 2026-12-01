@@ -240,9 +240,12 @@ export async function down({ db, payload, req }: MigrateDownArgs): Promise<void>
   DROP TABLE "client_feedback_rels" CASCADE;
   DROP TABLE "_client_feedback_v" CASCADE;
   DROP TABLE "_client_feedback_v_rels" CASCADE;
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_service_records_fk";
-  
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_client_feedback_fk";
+  -- 上面 DROP TABLE ... CASCADE 会连带删掉这两条外键（它们挂在 payload_locked_documents_rels 上、
+  -- 指向 service_records / client_feedback）。旧写法直接 DROP CONSTRAINT，遇到已被级联删掉的情形
+  -- 就报 constraint ... does not exist，整批回滚中断（#201）。用 IF EXISTS 覆盖两种真实情形：
+  --   ① 级联已带走 → 直接跳过；② 约束仍在（例如表已被单独删过）→ 真正删掉。
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT IF EXISTS "payload_locked_documents_rels_service_records_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT IF EXISTS "payload_locked_documents_rels_client_feedback_fk";
   
   ALTER TABLE "proposal_templates" ALTER COLUMN "markers" SET DATA TYPE text;
   ALTER TABLE "proposal_templates" ALTER COLUMN "markers" SET DEFAULT 'number'::text;
