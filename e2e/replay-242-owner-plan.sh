@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# #242 复跑：隔离 PG17 + 生产构建 + 真实 HTTP，验证三个判据 + #228 兼容。
+#   1) 有/无待查价设备时，业主版「我的方案」摘要文案正确（人工费 vs 预算约）
+#   2) community 为空时没有前导「 · 」
+#   3) pendingPrice[].name 在 structure 接口、落库、详情三处口径一致（中文类别名）
+# 证据只写到仓库之外，避免被 lint/tsc 扫描。
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+out=${1:?Pass an evidence directory outside the repository}
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+[[ ! -e "$out/results.json" ]]
+port=${QA_APP_PORT:?Set QA_APP_PORT to a free loopback port}
+[[ $port =~ ^[1-9][0-9]{3,4}$ && $port != 55432 ]]
+lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null && { echo 'port busy' >&2; exit 1; }
+wcc=/Applications/wechatwebdevtools.app/Contents/Resources/app.asar.unpacked/node_modules/wcc-exec/wcc
+[[ -x $wcc ]]
+
+pg=eevee-242-$(openssl rand -hex 4)
+pg_password=$(openssl rand -hex 20)
+server_pid=
+cleanup() {
+  [[ -n $server_pid ]] && kill "$server_pid" 2>/dev/null || true
+  docker stop "$pg" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+docker run -d --rm --name "$pg" -e POSTGRES_USER=eevee -e POSTGRES_DB=eevee \
+  -e POSTGRES_PASSWORD="$pg_password" -p 127.0.0.1::5432 postgres:17-trixie >/dev/null
+pg_port=$(docker port "$pg" 5432/tcp | awk -F: '{print $NF}')
+[[ $pg_port != 55432 ]]
+export DATABASE_URI="postgres://eevee:$pg_password@127.0.0.1:$pg_port/eevee"
+export PAYLOAD_SECRET="$(openssl rand -hex 32)" PAYLOAD_CONFIG_PATH=src/payload.selfhost.config.ts
+export PAYLOAD_DB_PUSH=false NEXT_TELEMETRY_DISABLED=1 MEDIA_DIR="$out/media"
+export PUBLIC_URL="http://127.0.0.1:$port"
+for i in $(seq 1 20); do docker exec "$pg" pg_isready -U eevee -d eevee >/dev/null 2>&1 && break; sleep 1; done
+
+git rev-parse HEAD | tee "$out/sha.txt"
+pnpm exec payload migrate > "$out/migrate.log" 2>&1
+pnpm build > "$out/build.log" 2>&1
+cp -R .next/static .next/standalone/.next/
+cp -R public .next/standalone/
+PORT="$port" HOSTNAME=127.0.0.1 node .next/standalone/server.js > "$out/app.log" 2>&1 &
+server_pid=$!
+for i in $(seq 1 25); do
+  curl --max-time 2 -fsS -o /dev/null "$PUBLIC_URL/login" 2>/dev/null && break
+  kill -0 "$server_pid"
+  sleep 1
+done
+curl --max-time 2 -fsS -o /dev/null "$PUBLIC_URL/login"
+
+node --input-type=module - "$out" <<'JS'
+import assert from 'node:assert/strict'
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+
+const out = process.argv[2]
+const base = process.env.PUBLIC_URL + '/mp/v1'
+const call = async (path, { method = 'GET', body, token } = {}) => {
+  const res = await fetch(base + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  })
+  return { status: res.status, body: await res.json() }
+}
+const pass = ({ status, body }) => {
+  assert.equal(status, 200, JSON.stringify(body))
+  return body.data
+}
+const answers = {
+  house: { type: 'flat', bedrooms: 3, livingRooms: 2, area: 120, stage: 'rough' },
+  lighting: { design: 'main' },
+  level: { tier: 'light' },
+  security: { camera: 'none', sensors: [] },
+  sceneCards: ['lighting', 'security', 'curtain'],
+}
+
+// 页面实际使用的 format.js（真源码，不是重写）
+const format = { exports: {} }
+runInNewContext(readFileSync('miniprogram/utils/format.js', 'utf8'), {
+  module: format,
+  exports: format.exports,
+})
+const { planMetaText } = format.exports
+
+// ── 场景 A：有待查价设备（目录里没有参考价）────────────────
+const { token } = pass(await call('/need-leads'))
+const draft = pass(await call('/need-leads', { method: 'POST', body: { token, source: 'scene', answers } }))
+const structure = pass(await call(`/need-leads/${token}/structure`, { method: 'POST', body: { revision: draft.revision } }))
+assert.ok(structure.pricing.pendingPrice.length > 0)
+const names = structure.pricing.pendingPrice.map((p) => p.name)
+assert.deepEqual(names, ['智能网关', '双键开关', '窗帘电轨'])
+assert.ok(!/gateway|switch-2|curtain-track/.test(names.join(',')))
+
+const submit = pass(await call(`/need-leads/${token}/submit`, { method: 'POST', body: { revision: draft.revision } }))
+const projectA = pass(await call(`/owner/project/${submit.projectId}`, { token })).project
+const pendingA = structure.pricing.pendingPrice.length
+const metaA = planMetaText(projectA.community, projectA.budget, pendingA)
+
+// 落库口径：需求单快照里的 pendingPrice 名字
+const lead = pass(await call(`/need-leads/${token}`))
+const storedNames = (lead.pricing.pendingPrice ?? []).map((p) => p.name)
+
+const scenarioA = {
+  pendingCount: pendingA,
+  structureNames: names,
+  storedNames,
+  projectBudget: projectA.budget,
+  metaText: metaA,
+  labelsManualOnly: metaA.includes('人工费约') && metaA.includes('不含待查价设备'),
+  noBudgetWording: !metaA.includes('预算约'),
+}
+
+// ── 场景 B：无待查价设备（给三类设备补参考价）────────────────
+const { execFileSync } = await import('node:child_process')
+writeFileSync('scripts/.qa-242-prices.ts', `import { getPayload } from 'payload'
+import config from '../src/payload.selfhost.config'
+
+const payload = await getPayload({ config })
+try {
+  const brand = await payload.create({ collection: 'brands', overrideAccess: true, data: { name: 'QA 242', slug: 'qa-242' } })
+  for (const deviceType of ['gateway', 'switch-2', 'curtain-track'] as const) {
+    await payload.create({ collection: 'products', overrideAccess: true, data: {
+      name: 'QA 242 ' + deviceType, sku: 'QA242-' + deviceType, deviceType,
+      brand: brand.id, status: 'active', price: 1, cost: 1, unit: '个', marketPrice: 500,
+    } })
+  }
+} finally {
+  await payload.db.destroy?.()
+}
+`)
+execFileSync('pnpm', ['exec', 'payload', 'run', '--input', '{"scriptPath":"scripts/.qa-242-prices.ts"}'], { stdio: 'ignore' })
+const { token: token2 } = pass(await call('/need-leads'))
+const draft2 = pass(await call('/need-leads', { method: 'POST', body: { token: token2, source: 'scene', answers } }))
+const structure2 = pass(await call(`/need-leads/${token2}/structure`, { method: 'POST', body: { revision: draft2.revision } }))
+assert.equal(structure2.pricing.pendingPrice.length, 0)
+const submit2 = pass(await call(`/need-leads/${token2}/submit`, { method: 'POST', body: { revision: draft2.revision } }))
+const projectB = pass(await call(`/owner/project/${submit2.projectId}`, { token: token2 })).project
+const metaB = planMetaText(projectB.community, projectB.budget, 0)
+const scenarioB = {
+  pendingCount: 0,
+  projectBudget: projectB.budget,
+  metaText: metaB,
+  normalBudgetWording: metaB.includes('预算约') && !metaB.includes('人工费'),
+}
+
+// ── 场景 C：community 为空（两个项目都没写小区）────────────
+const scenarioC = {
+  emptyCommunityA: projectA.community,
+  emptyCommunityB: projectB.community,
+  metaWithPending: planMetaText('', 3708, 3),
+  metaWithoutPending: planMetaText('', 19208, 0),
+  noLeadingSeparator:
+    !planMetaText('', 3708, 3).startsWith('·') && !planMetaText('', 19208, 0).startsWith('·'),
+  noLeadingSpace: !planMetaText('', 3708, 3).startsWith(' '),
+}
+
+// ── #228 兼容：清单页费用区文案不受影响 ────────────────────
+const fee = format.exports.feeView(structure.pricing)
+const compat228 = {
+  equipmentText: fee.equipmentText,
+  totalLabel: fee.totalLabel,
+  stillMarksPending: fee.hasPending && fee.totalLabel === '人工费合计',
+}
+
+try { unlinkSync('scripts/.qa-242-prices.ts') } catch {}
+const result = { sha: readFileSync(`${out}/sha.txt`, 'utf8').trim(), scenarioA, scenarioB, scenarioC, compat228 }
+writeFileSync(`${out}/results.json`, JSON.stringify(result, null, 2) + '\n')
+console.log(JSON.stringify(result, null, 2))
+JS

@@ -12,7 +12,7 @@
   <block wx:elif="{{token}}">
     <view class="card mt-16">
       <view class="section-title">{{project ? project.name : '我的需求'}}</view>
-      <view wx:if="{{project}}" class="small muted mt-8">{{project.community || ''}}{{project.budget ? ' · 预算约 ' + project.budget + ' 元' : ''}}</view>
+      <view wx:if="{{metaText}}" class="small muted mt-8">{{metaText}}</view>
       <view class="small muted mt-8">{{status === 'converted' ? '已提交给顾问，可继续修改' : status === 'draft' ? '还在填写中' : '已提交'}}</view>
       <view class="btn btn-primary btn-block mt-16" bindtap="openList">看清单和估算</view>
       <view class="btn btn-outline btn-block mt-8" bindtap="startNeed">继续修改需求</view>

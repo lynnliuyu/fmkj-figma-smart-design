@@ -304,7 +304,15 @@ export async function buildNeedResult(
         basis: 'market' as const,
       },
     },
-    pricing,
+    pricing: {
+      ...pricing,
+      // 待查价设备对外一律用中文类别名，落库与各接口共用同一口径（#242）。
+      // 计价本身仍按 deviceType，这里只换展示名。
+      pendingPrice: pricing.pendingPrice.map((item) => ({
+        ...item,
+        name: deviceName(item.deviceType),
+      })),
+    },
   }
 }
 
@@ -346,7 +354,7 @@ export function needSummary(result: NeedBuildResult) {
     `估算：设备 ¥${pricing.totals.equipment} + 安装 ¥${pricing.totals.install} = ¥${pricing.totals.total}`,
     `不含：${pricing.exclusions.join('、')}`,
     ...(pricing.pendingPrice.length
-      ? [`待查价：${pricing.pendingPrice.map((p) => deviceName(p.deviceType)).join('、')}`]
+      ? [`待查价：${pricing.pendingPrice.map((p) => p.name).join('、')}`]
       : []),
     ...(pricing.commissioning.confirmed ? [] : ['调试费待确认，未计入合计']),
   ].join('\n')

@@ -46,6 +46,22 @@ function feeView(pricing) {
   }
 }
 
+/**
+ * 业主版「我的方案」卡片的一行摘要（#242）：
+ * - community 为空时不能留前导「 · 」
+ * - 有预算时标明是不是只含人工费，避免再被读成全包价
+ */
+function planMetaText(community, budget, pendingCount) {
+  const parts = []
+  const name = String(community || '').trim()
+  if (name) parts.push(name)
+  if (budget !== null && budget !== undefined && budget !== '') {
+    const amount = yuan(Number(budget) || 0)
+    parts.push(Number(pendingCount) > 0 ? `人工费约 ${amount}（不含待查价设备）` : `预算约 ${amount}`)
+  }
+  return parts.join(' · ')
+}
+
 function date(iso) {
   if (!iso) return '—'
   const d = new Date(iso)
@@ -74,4 +90,4 @@ function relTime(iso) {
 const quoteBadge = (status) => (status === 'accepted' ? 'badge-success' : status === 'sent' ? 'badge-warning' : '')
 const contractBadge = (status) => (status === 'signed' ? 'badge-success' : 'badge-warning')
 
-module.exports = { yuan, date, dateTime, relTime, quoteBadge, contractBadge, pad, feeView }
+module.exports = { yuan, date, dateTime, relTime, quoteBadge, contractBadge, pad, feeView, planMetaText }

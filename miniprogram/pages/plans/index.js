@@ -1,8 +1,9 @@
 const { request, toast } = require('../../utils/request')
 const { ownerNeedToken, ownerNeedRevision } = require('../../utils/identity')
+const { planMetaText } = require('../../utils/format')
 
 Page({
-  data: { loading: true, error: '', token: '', status: '', answers: null, project: null },
+  data: { loading: true, error: '', token: '', status: '', answers: null, project: null, metaText: '' },
   onShow() {
     // 自定义组件内的 pageLifetimes 不可靠，切页后由页面主动重算高亮。
     const bar = this.selectComponent && this.selectComponent('owner-tabbar')
@@ -12,7 +13,7 @@ Page({
   async load() {
     const token = ownerNeedToken()
     if (!token) {
-      this.setData({ loading: false, error: '', token: '', answers: null, project: null })
+      this.setData({ loading: false, error: '', token: '', answers: null, project: null, metaText: '' })
       return
     }
     this.setData({ loading: true, error: '' })
@@ -26,7 +27,12 @@ Page({
             headers: { Authorization: 'Bearer ' + token },
           }).then((r) => r.project).catch(() => null)
         : null
-      this.setData({ loading: false, token, status: data.status || '', answers: data.structured || data.answers || null, project })
+      // 待查价设备数：需求单里存了计价快照，取它判断预算是否只含人工费（#242）
+      const pendingCount = Array.isArray(data.pricing && data.pricing.pendingPrice)
+        ? data.pricing.pendingPrice.length
+        : 0
+      const metaText = project ? planMetaText(project.community, project.budget, pendingCount) : ''
+      this.setData({ loading: false, token, status: data.status || '', answers: data.structured || data.answers || null, project, metaText })
     } catch (error) {
       this.setData({ loading: false, error: error.message || '方案加载失败，请重试' })
     }
