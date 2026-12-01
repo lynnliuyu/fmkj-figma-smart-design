@@ -230,3 +230,118 @@ const result = { sha: readFileSync(`${out}/sha.txt`, 'utf8').trim(), scenarioA, 
 writeFileSync(`${out}/results.json`, JSON.stringify(result, null, 2) + '\n')
 console.log(JSON.stringify(result, null, 2))
 JS
+
+# ── 真实模块栈：miniprogram/pages/plans/index.js + utils/request.js → 真实后端 ──
+node --input-type=module - "$out" <<'JS'
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+
+const out = process.argv[2]
+const base = process.env.PUBLIC_URL + '/mp/v1'
+const read = (p) => readFileSync(`miniprogram/${p}`, 'utf8')
+const sent = []
+
+// 真实 request.js，只把 wx.request 接到真实后端（fetch）
+const requestModule = { exports: {} }
+const wx = {
+  getStorageSync: () => '',
+  setStorageSync: () => {},
+  removeStorageSync: () => {},
+  showToast: () => {},
+  reLaunch: () => {},
+  navigateTo: () => {},
+  navigateBack: () => {},
+  request(options) {
+    sent.push({ url: options.url, header: options.header })
+    fetch(options.url, {
+      method: options.method || 'GET',
+      headers: options.header,
+      body: options.data ? JSON.stringify(options.data) : undefined,
+      signal: AbortSignal.timeout(15_000),
+    })
+      .then(async (res) => options.success({ statusCode: res.status, data: await res.json() }))
+      .catch((error) => options.fail(error))
+  },
+}
+runInNewContext(read('utils/request.js'), {
+  module: requestModule,
+  exports: requestModule.exports,
+  require: (id) =>
+    id.endsWith('/config')
+      ? { BASE_URL: process.env.PUBLIC_URL, API_PREFIX: '/mp/v1' }
+      : {},
+  wx,
+  console,
+  setTimeout,
+  clearTimeout,
+})
+const formatModule = { exports: {} }
+runInNewContext(read('utils/format.js'), { module: formatModule, exports: formatModule.exports })
+
+async function runPlans(token) {
+  sent.length = 0
+  let page = {}
+  runInNewContext(read('pages/plans/index.js'), {
+    Page: (config) => {
+      page = { ...config, data: { ...(config.data ?? {}) } }
+      page.setData = (patch) => Object.assign(page.data, patch)
+    },
+    require: (id) => {
+      if (id.endsWith('/request')) return requestModule.exports
+      if (id.endsWith('/identity')) return { ownerNeedToken: () => token, ownerNeedRevision: () => 'rev' }
+      if (id.endsWith('/format')) return formatModule.exports
+      return {}
+    },
+    wx,
+    getApp: () => ({ globalData: {}, touchData: () => {} }),
+    console,
+    setTimeout,
+    clearTimeout,
+  })
+  await page.load()
+  return page
+}
+
+// 造一份真实需求单（有待查价）+ 提交，拿到业主 token 与项目
+const call = async (path, { method = 'GET', body, token } = {}) => {
+  const res = await fetch(base + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
+    body: body && JSON.stringify(body),
+  })
+  return { status: res.status, body: await res.json() }
+}
+const pass = ({ status, body }) => {
+  assert.equal(status, 200, JSON.stringify(body))
+  return body.data
+}
+const answers = {
+  house: { type: 'flat', bedrooms: 3, livingRooms: 2, area: 120, stage: 'rough' },
+  lighting: { design: 'main' },
+  level: { tier: 'light' },
+  security: { camera: 'none', sensors: [] },
+  sceneCards: ['lighting', 'security', 'curtain'],
+}
+const { token } = pass(await call('/need-leads'))
+const draft = pass(await call('/need-leads', { method: 'POST', body: { token, source: 'scene', answers } }))
+pass(await call(`/need-leads/${token}/submit`, { method: 'POST', body: { revision: draft.revision } }))
+
+const page = await runPlans(token)
+const ownerCall = sent.find((s) => s.url.includes('/owner/project/'))
+assert.ok(ownerCall, 'plans 页必须请求业主项目详情')
+assert.equal(ownerCall.header.Authorization, 'Bearer ' + token)
+assert.ok(page.data.project, '真实后端必须返回项目（否则就是 401）')
+assert.ok(page.data.metaText.length > 0, 'metaText 不能为空')
+assert.ok(page.data.metaText.includes('（不含待查价设备）'))
+
+const live = {
+  ownerRequestHeader: ownerCall.header.Authorization.replace(token, '<owner-token>'),
+  projectLoaded: Boolean(page.data.project),
+  projectName: page.data.project.name,
+  metaText: page.data.metaText,
+  status: page.data.status,
+}
+writeFileSync(`${out}/live-runtime.json`, JSON.stringify(live, null, 2) + '\n')
+console.log(JSON.stringify(live, null, 2))
+JS
