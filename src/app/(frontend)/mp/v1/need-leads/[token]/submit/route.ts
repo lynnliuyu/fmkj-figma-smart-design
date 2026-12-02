@@ -20,16 +20,17 @@ function alreadySubmitted(lead: NeedLead, projectId: string) {
 
 /** 提交后仍可再次提交：同一需求单更新同一个项目，不重复建。 */
 export const POST = mpPublicRoute(async (request) => {
-  const payload = await getPayloadClient()
   const url = new URL(request.url)
   const token = decodeURIComponent(url.pathname.split('/').slice(-2)[0] ?? '')
-  const body = await readJson<{ phone?: string; community?: string; revision?: string }>(request)
-  const phone = text(body.phone, 30)
+  const body = await readJson<{ phone?: unknown; community?: string; revision?: string }>(request)
+  const phone = typeof body.phone === 'string' ? body.phone.trim().replace(/^\+86\s*/, '') : ''
+  if (!/^1[3-9]\d{9}$/.test(phone)) return fail(400, '请输入有效的 11 位手机号')
   const community = text(body.community, 80)
   if (/\d(?:[\s-]*\d){6}/.test(community)) {
     return fail(400, '小区名称请勿填写联系电话')
   }
 
+  const payload = await getPayloadClient()
   return withNeedDraft(payload, token, async (lead, req) => {
     if (!lead) return fail(404, '需求单不存在或已过期')
 
@@ -68,7 +69,7 @@ export const POST = mpPublicRoute(async (request) => {
       result,
       needSummary(result),
       req,
-      phone || null,
+      phone,
       community,
     )
 
@@ -80,7 +81,7 @@ export const POST = mpPublicRoute(async (request) => {
         structured: result.structured,
         pricing: { ...pricing, at: new Date().toISOString() },
         project: projectId,
-        ...(phone ? { phone } : {}),
+        phone,
       },
       overrideAccess: true,
       req,
