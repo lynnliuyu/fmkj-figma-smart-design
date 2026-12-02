@@ -13,340 +13,133 @@ export const CARD_W = 1080
 export const CARD_H = 648
 export const CARD_MM = { w: 90, h: 54 }
 
-/** 导出倍率：3 倍 = 3240×1944，远超 300dpi 需要的 1063×638 */
+/** 3 倍渲染，同时写入和 90 × 54 mm 对应的物理像素密度。 */
 export const CARD_EXPORT_SCALE = 3
-/** 送印 dpi：写进 PNG 的 pHYs，印厂打开就是 90×54mm */
-export const CARD_DPI = 300
+export const CARD_DPI = Math.round((CARD_W * CARD_EXPORT_SCALE * 25.4) / CARD_MM.w)
 
-export type CardSide = 'front' | 'back'
+export const CARD_SIDES = ['front', 'back'] as const
+export type CardSide = (typeof CARD_SIDES)[number]
 
-export type CardStyle = {
-  /** 底色：实色或渐变 */
-  bg: string
-  /** 主文字色 */
-  ink: string
-  /** 次级文字色 */
-  sub: string
-  /** 细线 / 分割线 */
-  line: string
-  /** 强调色（图标、小标题） */
-  accent: string
-  /** 二维码托底（深色版用白块，否则透明） */
-  qrPlate: string
-  /** 合作品牌图标是否走白色版 */
-  logoWhite: boolean
-  /** 版式骨架 */
-  layout: 'split' | 'center' | 'minimal' | 'grid'
-  /** 背景装饰 */
-  decor: 'grid' | 'stars' | 'arc' | 'none'
-  /** 建筑/线框描边色（建筑风用） */
-  frame?: string
-  /** 数据/图元强调色（科技风数据条用） */
-  data?: string
-}
+export const CARD_FIELDS = [
+  { key: 'name', label: '姓名', maxLength: 24 },
+  { key: 'title', label: '职位', maxLength: 36 },
+  { key: 'company', label: '公司名称', maxLength: 40 },
+  { key: 'tagline', label: '标语', maxLength: 54 },
+  { key: 'phone', label: '电话', maxLength: 32 },
+  { key: 'wechat', label: '微信号', maxLength: 32 },
+  { key: 'email', label: '邮箱', maxLength: 64 },
+  { key: 'address', label: '地址', maxLength: 64 },
+  { key: 'site', label: '官网', maxLength: 64 },
+] as const
+export type CardField = (typeof CARD_FIELDS)[number]['key']
+export type CardInfo = Record<CardField, string> & { wechatQr: string; logo: string }
+export type CardImages = { logo: string; avatar: string; wechatQr: string }
 
-export type CardVariant = {
-  key: string
-  name: string
-  /** 一句话说明这套版式适合什么场合 */
-  note: string
-  front: CardStyle
-  back: CardStyle
-}
-
-export type CardInfo = {
-  company: string
-  name: string
-  title: string
-  phone: string
-  site: string
-  /** 微信二维码图片地址 */
-  wechatQr: string
-}
-
-const INK = '#14120F'
-const PAPER = '#F7F4EE'
-const GOLD = '#A8763C'
-const GOLD_L = '#D9AC63'
-const NIGHT = '#0F1226'
-const VIOLET = '#8B5CFF'
-const BLUE = '#3C6BFF'
-
-export type CardAssets = {
-  logoFull: string
-  logoFullWhite: string
-  /** 图形标（不带中文名） */
-  logo: string
-  logoWhite: string
-  mijia: string
-  mijiaWhite: string
-  appleHome: string
-  knx: string
-  qr: string
-}
-
-/**
- * 名片上出现的品牌资产。全部用主站 public/ 里已有的文件，
- * 不另存一份副本 —— 换了 logo 名片跟着换，不会出现「官网是新的、名片还是旧的」。
- */
-export const CARD_ASSETS: CardAssets = {
-  logoFull: '/brand/fmkj-logo.svg',
-  logoFullWhite: '/brand/fmkj-logo-full-white.svg',
+export const CARD_ASSETS = {
   logo: '/brand/fmkj-mark.svg',
   logoWhite: '/brand/fmkj-mark-mono-white.svg',
-  mijia: '/brands/xiaomi.webp',
-  /** 深色底用白色版，否则米家那个橙色块在深夜金上很扎眼 */
-  mijiaWhite: '/brands/xiaomi-mono.webp',
-  appleHome: '/ecosystem/apple-home.svg',
-  knx: '/ecosystem/knx.svg',
   qr: '/brand/wechat-qr.png',
 }
 
-/** 「合作生态」：只写平台/协议名，用它们的官方标志，不做「认证」暗示。 */
-export const CARD_ECOSYSTEM = [
-  { key: 'mijia', label: '米家' },
-  { key: 'apple', label: 'Apple Home' },
-  { key: 'knx', label: 'KNX' },
-] as const
+export type CardPalette = {
+  base: string
+  accent: string
+  ink: string
+  muted: string
+  lightMark?: boolean
+}
 
-export const CARD_VARIANTS: CardVariant[] = [
+export type CardVariant = {
+  key: 'night-gold' | 'stone' | 'paper' | 'glass' | 'forest'
+  name: string
+  front: CardPalette
+  back: CardPalette
+  material: CardFinish['material']
+}
+
+export type CardFinish = {
+  color: string
+  accent: string
+  material: 'template' | 'matte' | 'grain' | 'satin'
+  density: 'airy' | 'compact'
+  edge: 'square' | 'rounded' | 'framed'
+}
+
+export const DEFAULT_CARD_FINISH: CardFinish = {
+  color: '',
+  accent: '',
+  material: 'template',
+  density: 'airy',
+  edge: 'square',
+}
+
+export const CARD_VARIANTS = [
   {
     key: 'night-gold',
-    name: '深夜金 · 标准商务',
-    note: '正面深蓝黑压 logo，背面米白放二维码。最稳妥，印刷不挑纸。',
+    name: '深空黑金',
+    material: 'satin',
     front: {
-      bg: `linear-gradient(135deg, ${NIGHT} 0%, #161A3C 55%, #0B0D1A 100%)`,
-      ink: '#F5F0E6',
-      sub: '#A9A392',
-      line: 'rgba(217,172,99,0.28)',
-      accent: GOLD_L,
-      qrPlate: 'transparent',
-      logoWhite: true,
-      layout: 'split',
-      decor: 'grid',
+      base: '#161613',
+      accent: '#D7B378',
+      ink: '#FAF4E6',
+      muted: '#C6BEAC',
+      lightMark: true,
     },
-    back: {
-      bg: PAPER,
-      ink: INK,
-      sub: '#6F6659',
-      line: '#D8CDBB',
-      accent: GOLD,
-      qrPlate: 'transparent',
-      logoWhite: false,
-      layout: 'split',
-      decor: 'none',
-    },
+    back: { base: '#222018', accent: '#D7B378', ink: '#FAF4E6', muted: '#C6BEAC', lightMark: true },
   },
   {
-    key: 'paper-gold',
-    name: '米白纸 · 设计工作室',
-    note: '两面都用米白纸 + 金线，字少留白多。适合见设计师、甲方老板。',
-    front: {
-      bg: PAPER,
-      ink: INK,
-      sub: '#6F6659',
-      line: '#D8CDBB',
-      accent: GOLD,
-      qrPlate: 'transparent',
-      logoWhite: false,
-      layout: 'center',
-      decor: 'none',
-    },
-    back: {
-      bg: '#F2EEE5',
-      ink: INK,
-      sub: '#6F6659',
-      line: '#D8CDBB',
-      accent: GOLD,
-      qrPlate: 'transparent',
-      logoWhite: false,
-      layout: 'minimal',
-      decor: 'none',
-    },
+    key: 'stone',
+    name: '建筑暖灰',
+    material: 'grain',
+    front: { base: '#E4DDD1', accent: '#735847', ink: '#292620', muted: '#595248' },
+    back: { base: '#F0EAE0', accent: '#735847', ink: '#292620', muted: '#595248' },
   },
   {
-    key: 'violet-tech',
-    name: '星夜紫 · 科技感',
-    note: '两面深色 + 品牌蓝紫渐变，背景星光。适合展会、智能家居圈子。',
-    front: {
-      bg: `radial-gradient(120% 140% at 85% 0%, #2A2160 0%, ${NIGHT} 55%, #080A14 100%)`,
-      ink: '#FFFFFF',
-      sub: 'rgba(255,255,255,0.62)',
-      line: 'rgba(139,92,255,0.35)',
-      accent: '#B9A6FF',
-      qrPlate: '#FFFFFF',
-      logoWhite: true,
-      layout: 'grid',
-      decor: 'stars',
-    },
-    back: {
-      bg: `linear-gradient(160deg, #10132B 0%, #0A0C18 100%)`,
-      ink: '#FFFFFF',
-      sub: 'rgba(255,255,255,0.6)',
-      line: 'rgba(139,92,255,0.3)',
-      accent: '#B9A6FF',
-      qrPlate: '#FFFFFF',
-      logoWhite: true,
-      layout: 'minimal',
-      decor: 'arc',
-    },
+    key: 'paper',
+    name: '极简白',
+    material: 'matte',
+    front: { base: '#FAFAF8', accent: '#2448A6', ink: '#1B1C20', muted: '#51565F' },
+    back: { base: '#F2F3F6', accent: '#2448A6', ink: '#1B1C20', muted: '#51565F' },
   },
   {
-    key: 'ink-white',
-    name: '留白 · 极简黑白',
-    note: '黑白灰 + 一点品牌蓝。最百搭，也最省印厂沟通成本。',
-    front: {
-      bg: '#FFFFFF',
-      ink: '#1A1A1A',
-      sub: '#7A7A7A',
-      line: '#E2E2E2',
-      accent: BLUE,
-      qrPlate: 'transparent',
-      logoWhite: false,
-      layout: 'minimal',
-      decor: 'none',
-    },
-    back: {
-      bg: '#FAFAFA',
-      ink: '#1A1A1A',
-      sub: '#7A7A7A',
-      line: '#E2E2E2',
-      accent: VIOLET,
-      qrPlate: 'transparent',
-      logoWhite: false,
-      layout: 'split',
-      decor: 'arc',
-    },
+    key: 'glass',
+    name: '磨砂玻璃',
+    material: 'satin',
+    front: { base: '#CFDCF6', accent: '#303F81', ink: '#172343', muted: '#394E71' },
+    back: { base: '#E3EAF9', accent: '#303F81', ink: '#172343', muted: '#394E71' },
   },
   {
-    key: 'architecture-grid',
-    name: '建筑制图 · 细线网格',
-    note: '米白纸 + 蓝墨细线网格，像建筑图纸。适合设计师、工程与地产。',
+    key: 'forest',
+    name: '森林墨绿',
+    material: 'grain',
     front: {
-      bg: '#FBFAF6',
-      ink: '#18314F',
-      sub: '#50647B',
-      line: '#C9D6E4',
-      accent: '#2E6FDB',
-      qrPlate: 'transparent',
-      logoWhite: false,
-      layout: 'grid',
-      decor: 'grid',
-      frame: '#D7E3F0',
-      data: '#5B8DEF',
+      base: '#16332B',
+      accent: '#DDD09D',
+      ink: '#F3F2E8',
+      muted: '#C0CEC0',
+      lightMark: true,
     },
-    back: {
-      bg: '#F5F6F2',
-      ink: '#18314F',
-      sub: '#50647B',
-      line: '#C9D6E4',
-      accent: '#2E6FDB',
-      qrPlate: 'transparent',
-      logoWhite: false,
-      layout: 'split',
-      decor: 'none',
-      frame: '#D7E3F0',
-      data: '#5B8DEF',
-    },
+    back: { base: '#213D33', accent: '#DDD09D', ink: '#F3F2E8', muted: '#C0CEC0', lightMark: true },
   },
-  {
-    key: 'tech-panel',
-    name: '现代科技 · 数据面板',
-    note: '深蓝黑 + 青色数据细分，像设备面板。适合智能家居、软硬件与方案展台。',
-    front: {
-      bg: `linear-gradient(150deg, #0B1220 0%, #0E1B30 55%, #0A111E 100%)`,
-      ink: '#EAF4FF',
-      sub: '#90A6C0',
-      line: 'rgba(74,222,222,0.30)',
-      accent: '#4ADEDE',
-      qrPlate: '#FFFFFF',
-      logoWhite: true,
-      layout: 'minimal',
-      decor: 'none',
-      data: '#3FB9C9',
-    },
-    back: {
-      bg: '#0A111E',
-      ink: '#FFFFFF',
-      sub: '#8298B4',
-      line: 'rgba(74,222,222,0.34)',
-      accent: '#4ADEDE',
-      qrPlate: '#FFFFFF',
-      logoWhite: true,
-      layout: 'minimal',
-      decor: 'arc',
-      data: '#3FB9C9',
-    },
-  },
-  {
-    key: 'warm-luxe',
-    name: '暖色高端 · 香槟金',
-    note: '暖灰底 + 香槟金细线，克制的高端。适合建材、门窗、全屋定制与私宅接待。',
-    front: {
-      bg: `linear-gradient(160deg, #F4EEE6 0%, #EDE2D4 100%)`,
-      ink: '#3A2E22',
-      sub: '#8A7763',
-      line: '#D8C2A2',
-      accent: '#B07D3E',
-      qrPlate: 'transparent',
-      logoWhite: false,
-      layout: 'center',
-      decor: 'arc',
-      frame: '#C9AE87',
-      data: '#8A5A2B',
-    },
-    back: {
-      bg: '#F6F1E9',
-      ink: '#3A2E22',
-      sub: '#8A7763',
-      line: '#D8C2A2',
-      accent: '#B07D3E',
-      qrPlate: 'transparent',
-      logoWhite: false,
-      layout: 'split',
-      decor: 'none',
-      frame: '#C9AE87',
-      data: '#8A5A2B',
-    },
-  },
-  {
-    key: 'editorial-min',
-    name: '编辑排版 · 大字号极简',
-    note: '白底大黑字 + 一栏分割，杂志编辑感。适合个人品牌、顾问与摄影。',
-    front: {
-      bg: '#FFFFFF',
-      ink: '#111111',
-      sub: '#6B6B6B',
-      line: '#D8D8D8',
-      accent: '#E4572E',
-      qrPlate: 'transparent',
-      logoWhite: false,
-      layout: 'minimal',
-      decor: 'none',
-      frame: '#E8E8E8',
-      data: '#333333',
-    },
-    back: {
-      bg: '#FAFAFA',
-      ink: '#111111',
-      sub: '#6B6B6B',
-      line: '#D8D8D8',
-      accent: '#E4572E',
-      qrPlate: 'transparent',
-      logoWhite: false,
-      layout: 'minimal',
-      decor: 'none',
-      frame: '#E8E8E8',
-      data: '#333333',
-    },
-  },
-]
+] as const satisfies readonly CardVariant[]
+
+export function cardPalette(variant: CardVariant, side: CardSide, finish: CardFinish): CardPalette {
+  const palette = variant[side]
+  const accent = finish.accent || palette.accent
+  if (!finish.color) return { ...palette, accent }
+  const lightness = [1, 3, 5]
+    .map((index) => parseInt(finish.color.slice(index, index + 2), 16) / 255)
+    .map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
+  const dark = lightness[0]! * 0.2126 + lightness[1]! * 0.7152 + lightness[2]! * 0.0722 < 0.18
+  const ink = dark ? '#FFFFFF' : '#080808'
+  return { base: finish.color, accent, ink, muted: ink, lightMark: dark }
+}
 
 /** 头衔快捷选项（页面上可一键点选，也可以手填） */
 export const CARD_TITLE_PRESETS = ['主理人', '空间智能设计顾问', '全屋智能方案设计', '创始人']
 
 export const cardFileName = (variant: CardVariant, side: CardSide) =>
-  `繁梦空间-名片-${variant.name.split(' · ')[0]}-${side === 'front' ? '正面' : '背面'}.png`
+  `繁梦空间-名片-${variant.name}-${side === 'front' ? '正面' : '背面'}.png`
 
 /**
  * 从公司资料拼出名片默认值（在服务端调用，站点域名由调用方传进来）。
@@ -356,7 +149,15 @@ export const cardFileName = (variant: CardVariant, side: CardSide) =>
  * 原样印上去宽度不可控，会挤掉右边的品牌区。
  */
 export function cardInfoFromCompany(
-  company: { name?: string | null; phone?: string | null; qrCode?: { url: string } | null },
+  company: {
+    name?: string | null
+    phone?: string | null
+    slogan?: string | null
+    email?: string | null
+    address?: string | null
+    logo?: { url: string } | null
+    qrCode?: { url: string } | null
+  },
   siteUrl: string,
 ): CardInfo {
   const digits = (company.phone ?? '').replace(/\D/g, '')
@@ -364,6 +165,11 @@ export function cardInfoFromCompany(
   return {
     company: company.name?.trim() || '繁梦智能空间设计',
     name: '',
+    tagline: company.slogan?.trim() || '全屋智能 · 空间设计 · 落地交付',
+    wechat: '',
+    email: company.email ?? '',
+    address: company.address ?? '',
+    logo: company.logo?.url === '/brand/fmkj-logo.svg' ? '' : (company.logo?.url ?? ''),
     title: CARD_TITLE_PRESETS[0],
     phone: local.length === 11 ? local.replace(/(\d{3})(\d{4})(\d{4})/, '$1 $2 $3') : local,
     site: cardSiteHost(siteUrl),
@@ -416,6 +222,7 @@ export function pngWithDpi(bytes: Uint8Array, dpi = CARD_DPI): Uint8Array {
       view.setUint32(offset + 8, ppm)
       view.setUint32(offset + 12, ppm)
       out[offset + 16] = 1 // unit = metre
+      view.setUint32(offset + 17, pngChunkCrc(out.subarray(offset + 4, offset + 17)))
       return out
     }
     offset += 12 + length

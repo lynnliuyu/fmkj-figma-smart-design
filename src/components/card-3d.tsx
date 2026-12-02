@@ -70,11 +70,18 @@ export const Card3D = forwardRef<Card3DHandle, Card3DProps>(function Card3D(
   // 用 ref 同步工作台与画布的自转状态，不必重建场景。
   const spinRef = useRef(spinning)
   const resetRef = useRef<() => void>(() => {})
+  const updateFaces = useRef<(front: string | null, back: string | null) => void>(() => {})
+  const updateEdge = useRef<(color: string) => void>(() => {})
+  const reducedRef = useRef(reduceMotion)
   const flipRef = useRef<(side: 'front' | 'back') => void>(() => {})
 
   useEffect(() => {
     spinRef.current = spinning
   }, [spinning])
+
+  useEffect(() => {
+    reducedRef.current = reduceMotion
+  }, [reduceMotion])
 
   useEffect(() => {
     const host = hostRef.current
@@ -120,26 +127,35 @@ export const Card3D = forwardRef<Card3DHandle, Card3DProps>(function Card3D(
     //
     // 两面都**不要**翻转 UV：BoxGeometry 的 -Z 面本来就按「从外面看正立」铺图，
     // 再翻一次文字和二维码就成了镜像。
-    const faceMat = (src: string | null) => {
-      if (!src) return new THREE.MeshBasicMaterial({ color: '#EDE9E0' })
-      const tex = new THREE.TextureLoader().load(src)
-      tex.colorSpace = THREE.SRGBColorSpace
-      tex.anisotropy = renderer.capabilities.getMaxAnisotropy()
-      return new THREE.MeshBasicMaterial({ map: tex })
+    const frontMat = new THREE.MeshBasicMaterial({ color: '#EDE9E0', alphaTest: 0.5 })
+    const backMat = frontMat.clone()
+    const edgeMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.05 })
+    const materials = [edgeMat, edgeMat, edgeMat, edgeMat, frontMat, backMat]
+    const loader = new THREE.TextureLoader()
+    let revision = 0
+    updateEdge.current = (color) => edgeMat.color.set(color)
+    updateFaces.current = (front, back) => {
+      if (!front || !back) return
+      const current = ++revision
+      void Promise.allSettled([loader.loadAsync(front), loader.loadAsync(back)]).then((results) => {
+        if (current !== revision || results.some((result) => result.status === 'rejected')) {
+          for (const result of results) if (result.status === 'fulfilled') result.value.dispose()
+          if (current === revision) onError?.('三维贴图加载失败')
+          return
+        }
+        for (const [index, material] of [frontMat, backMat].entries()) {
+          const result = results[index]
+          if (result?.status !== 'fulfilled') continue
+          const texture = result.value
+          texture.colorSpace = THREE.SRGBColorSpace
+          texture.anisotropy = renderer.capabilities.getMaxAnisotropy()
+          material.map?.dispose()
+          material.map = texture
+          material.color.set('#FFFFFF')
+          material.needsUpdate = true
+        }
+      })
     }
-    const edgeMat = new THREE.MeshStandardMaterial({
-      color: edgeColor,
-      roughness: 0.55,
-      metalness: 0.05,
-    })
-    const materials = [
-      edgeMat,
-      edgeMat,
-      edgeMat,
-      edgeMat,
-      faceMat(frontSrc), // +Z 正面
-      faceMat(backSrc), // -Z 背面
-    ]
     const mesh = new THREE.Mesh(geometry, materials)
     card.add(mesh)
 
@@ -192,7 +208,14 @@ export const Card3D = forwardRef<Card3DHandle, Card3DProps>(function Card3D(
     }
     resetRef.current = reset
     flipRef.current = (side) => {
+      camera.position.set(0, 0.12, camera.position.length())
+      controls.target.set(0, 0, 0)
+      controls.update()
       targetY = side === 'front' ? 0 : Math.PI
+      if (reducedRef.current) {
+        card.rotation.y = targetY
+        targetY = null
+      }
       card.rotation.x = -0.055
       controls.autoRotate = false
       spinRef.current = false
@@ -201,14 +224,15 @@ export const Card3D = forwardRef<Card3DHandle, Card3DProps>(function Card3D(
 
     // 拖拽期间暂停自转，松手 1.6s 后恢复，避免「刚拖住就被转走」
     let resumeTimer: number | undefined
+    let interacting = false
     const pauseSpin = () => {
       clearTimeout(resumeTimer)
-      controls.autoRotate = false
+      interacting = true
     }
     const scheduleResume = () => {
       clearTimeout(resumeTimer)
       resumeTimer = window.setTimeout(() => {
-        controls.autoRotate = spinRef.current
+        interacting = false
       }, 1600)
     }
     controls.addEventListener('start', pauseSpin)
@@ -279,12 +303,13 @@ export const Card3D = forwardRef<Card3DHandle, Card3DProps>(function Card3D(
           card.rotation.y += diff * 0.22
         }
       }
-      controls.autoRotate = isSpinning
+      controls.autoRotate = isSpinning && !interacting
       controls.update(dt)
       renderer.render(scene, camera)
     })
 
     return () => {
+      revision++
       renderer.setAnimationLoop(null)
       clearTimeout(resumeTimer)
       ro.disconnect()
@@ -294,7 +319,7 @@ export const Card3D = forwardRef<Card3DHandle, Card3DProps>(function Card3D(
       controls.removeEventListener('end', scheduleResume)
       controls.dispose()
       geometry.dispose()
-      for (const m of materials) {
+      for (const m of [frontMat, backMat, edgeMat]) {
         if (m instanceof THREE.MeshBasicMaterial) m.map?.dispose()
         m.dispose()
       }
@@ -304,8 +329,15 @@ export const Card3D = forwardRef<Card3DHandle, Card3DProps>(function Card3D(
       renderer.dispose()
       renderer.domElement.remove()
     }
-    // 贴图变了要重建材质；场景很小，重建代价可忽略
-  }, [frontSrc, backSrc, edgeColor, onError, onSpinningChange])
+  }, [onError, onSpinningChange])
+
+  useEffect(() => {
+    updateFaces.current(frontSrc, backSrc)
+  }, [frontSrc, backSrc])
+
+  useEffect(() => {
+    updateEdge.current(edgeColor)
+  }, [edgeColor])
 
   useImperativeHandle(
     ref,

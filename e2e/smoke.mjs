@@ -42,7 +42,7 @@ const GATED = [
   { name: '能力中心', path: '/capabilities', expect: ['能力中心'] },
   { name: '模板中心', path: '/capabilities/templates', expect: ['模板中心', '文档风格'] },
   { name: '全部工具', path: '/capabilities/tools' },
-  { name: '名片', path: '/capabilities/business-card', expect: ['名片', '三维预览'] },
+  { name: '名片', path: '/capabilities/business-card', expect: ['名片工作室', '实时预览'] },
   { name: 'AI 能力', path: '/ai' },
   { name: 'AI 生图', path: '/ai/image' },
   { name: '设置', path: '/settings', expect: ['设置'] },
@@ -621,10 +621,10 @@ async function main() {
     const info = await page
       .evaluate(() => {
         // 离屏导出画布是唯一「真正会被打印」的那份，检查它
-        const stage = document.querySelector('[aria-hidden].fixed')
+        const stage = document.querySelector('[data-card-export-stage]')
         if (!stage) return { found: false }
         const faces = [...stage.children]
-        const qrs = [...stage.querySelectorAll('img')].filter((i) => i.alt === '微信二维码')
+        const qrs = [...stage.querySelectorAll('[data-card-image=wechatQr]')]
         const qr = qrs[0]
         const text = stage.innerText || ''
         return {
@@ -641,7 +641,7 @@ async function main() {
     if (!info.found) {
       problems.push('找不到名片离屏导出画布')
     } else {
-      if (info.faces < 8) problems.push(`导出画布只有 ${info.faces} 张卡面（4 版 × 正反面应为 8）`)
+      if (info.faces !== 2) problems.push(`当前版式应有两张导出卡面，实际为 ${info.faces}`)
       if (!info.qrs) problems.push('名片上没有微信二维码')
       // 二维码必须接近正方形；整张名片图是 0.79，方框里会被压扁
       if (info.qrs && Math.abs(info.qrRatio - 1) > 0.05) {

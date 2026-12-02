@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   CARD_ASSETS,
+  CARD_DPI,
+  CARD_EXPORT_SCALE,
+  DEFAULT_CARD_FINISH,
+  cardPalette,
   CARD_H,
   CARD_MM,
   CARD_VARIANTS,
@@ -50,12 +54,12 @@ describe('名片尺寸', () => {
     expect(CARD_H).toBeGreaterThanOrEqual(Math.ceil((CARD_MM.h / 25.4) * 300))
   })
 
-  it('全部版式都有正反面，文件名带版式和面（当前 8 套）', () => {
-    expect(CARD_VARIANTS.length).toBeGreaterThanOrEqual(4)
-    expect(CARD_VARIANTS.length).toBe(8)
+  it('全部版式都有正反面，文件名带版式和面', () => {
+    expect(CARD_VARIANTS).toHaveLength(5)
+    expect(new Set(CARD_VARIANTS.map((variant) => variant.key)).size).toBe(5)
     for (const v of CARD_VARIANTS) {
-      expect(v.front.layout).toBeTruthy()
-      expect(v.back.layout).toBeTruthy()
+      expect(v.front.base).toMatch(/^#[0-9a-f]{6}$/i)
+      expect(v.back.base).toMatch(/^#[0-9a-f]{6}$/i)
       expect(cardFileName(v, 'front')).toContain('正面')
       expect(cardFileName(v, 'back')).toContain('背面')
     }
@@ -129,5 +133,30 @@ describe('cardInfoFromCompany', () => {
       '188 7423 2381',
     )
     expect(cardInfoFromCompany({ ...base, phone: null }, 'x').phone).toBe('')
+  })
+})
+
+describe('名片外观与输出尺寸', () => {
+  it('自选主色在两面都应用，并依据亮度切换文字和默认标志', () => {
+    const variant = CARD_VARIANTS[0]
+    expect(cardPalette(variant, 'front', DEFAULT_CARD_FINISH)).toEqual(variant.front)
+    expect(
+      cardPalette(variant, 'back', { ...DEFAULT_CARD_FINISH, color: '#101010' }),
+    ).toMatchObject({ base: '#101010', ink: '#FFFFFF', lightMark: true })
+    expect(
+      cardPalette(variant, 'front', {
+        ...DEFAULT_CARD_FINISH,
+        color: '#F1F1F1',
+        accent: '#0000FF',
+      }),
+    ).toMatchObject({ ink: '#080808', accent: '#0000FF', lightMark: false })
+  })
+
+  it('高清像素与 PNG 的物理尺寸一致，替换 pHYs 后重算 CRC', () => {
+    const ppm = readPhys(pngWithDpi(tinyPng()))!.ppmX
+    expect(ppm).toBe(Math.round(CARD_DPI / 0.0254))
+    expect((CARD_W * CARD_EXPORT_SCALE * 1000) / ppm).toBeCloseTo(CARD_MM.w, 1)
+    expect((CARD_H * CARD_EXPORT_SCALE * 1000) / ppm).toBeCloseTo(CARD_MM.h, 1)
+    expect(pngWithDpi(pngWithDpi(tinyPng(), 72))).toEqual(pngWithDpi(tinyPng()))
   })
 })

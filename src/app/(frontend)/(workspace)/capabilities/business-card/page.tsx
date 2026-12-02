@@ -10,11 +10,11 @@ import { redirectToLogin } from '@/lib/login-redirect'
 
 import { CardStudio } from './card-studio'
 
-export const metadata: Metadata = { title: pageTitle('名片') }
+export const metadata: Metadata = { title: pageTitle('名片工作室') }
 
 /**
  * 名片（插件）：全站入口，和具体项目无关 —— 名片上放的是公司抬头、自己的电话和微信。
- * 公司名与二维码从「设置 → 公司资料」读，成员可以在页面上临时改姓名/头衔/电话。
+ * 公司名与二维码从「设置 → 公司资料」读，成员可在浏览器编辑卡面、替换素材并导出。
  */
 export default async function BusinessCardPage() {
   const user = await appAuth.getCurrentUser()
