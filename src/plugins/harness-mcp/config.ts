@@ -95,6 +95,8 @@ export const WHITELIST_TOOLS: ReadonlySet<string> = new Set([
   'get_project_details',
   // 布点位
   'add_floor_sheet',
+  'list_point_map',
+  'edit_point_map',
   'import_points_json',
   'setup_rooms_and_points',
   'plan_points_with_vision',

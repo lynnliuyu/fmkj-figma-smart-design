@@ -99,7 +99,9 @@ function pickSheet(
   raw: Record<string, unknown>,
   sheets: SheetInfo[],
   fallback: SheetInfo,
+  requireExactTarget: boolean,
 ): SheetInfo | null {
+  if (typeof raw.sheetId === 'string') return sheets.find((s) => s.id === raw.sheetId) ?? null
   const name =
     typeof raw.name === 'string'
       ? raw.name.trim()
@@ -107,6 +109,10 @@ function pickSheet(
         ? raw.sheet.trim()
         : ''
   if (name) {
+    if (requireExactTarget) {
+      const matches = sheets.filter((s) => s.name === name)
+      return matches.length === 1 ? matches[0] : null
+    }
     const hit =
       sheets.find((s) => s.name === name) ??
       sheets.find((s) => s.name.includes(name) || name.includes(s.name))
@@ -114,7 +120,7 @@ function pickSheet(
   }
   const index = num(raw.index ?? (typeof raw.sheet === 'number' ? raw.sheet : null))
   if (index !== null) return sheets[Math.round(index) - 1] ?? null
-  return name ? null : fallback
+  return name || (requireExactTarget && sheets.length > 1) ? null : fallback
 }
 
 /** 解析 AI 返回的内容，得到导入计划（还没有修改画布）。 */
@@ -122,6 +128,7 @@ export function parsePointImport(
   input: unknown,
   sheets: SheetInfo[],
   activeSheetId?: string | null,
+  requireExactTarget = false,
 ): { ok: true; plan: ImportPlan } | { ok: false; error: string } {
   if (!sheets.length) return { ok: false, error: '请先添加图纸，再导入识别结果' }
   let data: unknown = input
@@ -153,9 +160,14 @@ export function parsePointImport(
   const plan: ImportPlan = { sheets: [], warnings, pointCount: 0, areaCount: 0 }
   for (const raw of rawSheets) {
     if (!raw || typeof raw !== 'object') continue
-    const sheet = pickSheet(raw, sheets, fallback)
+    const sheet = pickSheet(raw, sheets, fallback, requireExactTarget)
     if (!sheet) {
-      warnings.push(`没有找到图纸「${String(raw.name ?? raw.sheet ?? raw.index)}」，这部分已跳过`)
+      const target = raw.sheetId ?? raw.name ?? raw.sheet ?? raw.index
+      warnings.push(
+        target == null
+          ? '请指定目标图纸 sheetId'
+          : `没有找到唯一图纸「${String(target)}」，这部分已跳过`,
+      )
       continue
     }
     const points = Array.isArray(raw.points) ? (raw.points as Record<string, unknown>[]) : []
@@ -182,11 +194,10 @@ export function parsePointImport(
         ruleSkipped++
         continue
       }
-      if (!resolved)
-        unknownTypes.set(
-          String(p.type ?? p.name ?? '未写类型'),
-          (unknownTypes.get(String(p.type ?? p.name ?? '未写类型')) ?? 0) + 1,
-        )
+      if (!resolved) {
+        const rawType = String(p.type ?? p.deviceType ?? p.name ?? '未写类型')
+        unknownTypes.set(rawType, (unknownTypes.get(rawType) ?? 0) + 1)
+      }
       entry.points.push({
         deviceType: resolved ?? 'other',
         rx: sx(x),
@@ -222,8 +233,6 @@ export function parsePointImport(
       }
       entry.areas.push({ name, areaType: isAreaType(a.type) ? a.type : inferAreaType(name), rect })
     }
-    plan.pointCount += entry.points.length
-    plan.areaCount += entry.areas.length
     // 设计规范：中控屏对照开关点位布置，这张图纸没有开关点位时，AI 设计的中控屏不导入
     if (!entry.points.some((p) => categoryOfType(p.deviceType)?.slug === 'switch')) {
       const before = entry.points.length
@@ -232,6 +241,8 @@ export function parsePointImport(
       )
       ruleSkipped += before - entry.points.length
     }
+    plan.pointCount += entry.points.length
+    plan.areaCount += entry.areas.length
     if (entry.points.length || entry.areas.length) plan.sheets.push(entry)
   }
   if (unknownTypes.size)

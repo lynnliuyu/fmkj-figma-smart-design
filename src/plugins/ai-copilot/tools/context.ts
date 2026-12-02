@@ -28,6 +28,8 @@ export type ToolContext = {
   projectId: string | null
   project: Awaited<ReturnType<typeof loadProjectDocs>> | null
   mcp?: boolean
+  /** 仅用于在同一服务内读取本项目的媒体文件。 */
+  mcpMediaAuthorization?: string
   onProjectChange?: (proj: ActiveProjectUpdate) => void
   mutated?: boolean
   /** 本轮对话可用的图片（生图参考、看图规划使用） */

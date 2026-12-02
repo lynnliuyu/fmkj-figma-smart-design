@@ -98,6 +98,10 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: '/api/media/file/:filename(mcp-floor-.*)',
+        headers: [{ key: 'Cache-Control', value: 'private, no-store' }],
+      },
+      {
         // 方案氛围图与校准场景底图：长效缓存 7 天 + 后台静默更新 30 天
         source: '/proposal/:path*',
         headers: [

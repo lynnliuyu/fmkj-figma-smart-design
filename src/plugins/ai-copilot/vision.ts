@@ -12,6 +12,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 
 import { getCompanyInfo } from '@/lib/cached-data'
+import { mcpFloorFilenameProject } from '@/lib/mcp-floor-media'
 import type { Pixels } from '@/lib/floor-plan-crop'
 import { getPayloadClient } from '@/lib/payload'
 
@@ -372,8 +373,13 @@ function localMediaFile(url: string): string | null {
 export async function loadImageBuffer(ref: {
   mediaId?: string | null
   url?: string | null
+  authorizedMedia?: boolean
+  mediaAuthorization?: string
 }): Promise<Buffer | null> {
-  const keys = [ref.mediaId, ref.url].filter((k): k is string => Boolean(k))
+  if (ref.authorizedMedia && !/^\/api\/media\/file\/[^/?#]+$/.test(ref.url ?? '')) return null
+  const keys = [ref.mediaId, ref.url]
+    .filter((key): key is string => Boolean(key))
+    .map((key) => (ref.authorizedMedia ? `authorized-media:${key}` : key))
   for (const key of keys) {
     const hit = imageBufferCache.get(key)
     if (hit) return hit
@@ -395,6 +401,16 @@ export async function loadImageBuffer(ref: {
       (media?.filename ? `/api/media/file/${media.filename}` : '')
   }
   if (!url) return null
+  if (!ref.authorizedMedia) {
+    try {
+      const filename = decodeURIComponent(
+        new URL(url, 'https://local.invalid').pathname.split('/').pop() ?? '',
+      )
+      if (mcpFloorFilenameProject(filename)) return null
+    } catch {
+      return null
+    }
+  }
   const localFile = localMediaFile(url)
   if (localFile) {
     const buf = readFileSync(localFile)
@@ -407,7 +423,7 @@ export async function loadImageBuffer(ref: {
   let targets: string[] = []
   if (url.startsWith('/')) {
     if (!SAFE_RELATIVE.test(url)) return null
-    targets = origins.map((o) => `${o}${url}`)
+    targets = (ref.authorizedMedia ? origins.slice(0, 1) : origins).map((o) => `${o}${url}`)
   } else {
     try {
       const parsed = new URL(url)
@@ -419,7 +435,18 @@ export async function loadImageBuffer(ref: {
   }
   for (const target of targets) {
     try {
-      const res = await fetch(target, { signal: AbortSignal.timeout(12_000) })
+      const res = await fetch(target, {
+        signal: AbortSignal.timeout(12_000),
+        ...(ref.authorizedMedia
+          ? {
+              redirect: 'error' as const,
+              cache: 'no-store' as const,
+              headers: ref.mediaAuthorization
+                ? { Authorization: ref.mediaAuthorization }
+                : undefined,
+            }
+          : {}),
+      })
       if (!res.ok) continue
       const buf = Buffer.from(await res.arrayBuffer())
       if (!buf.length) continue
@@ -433,7 +460,7 @@ export async function loadImageBuffer(ref: {
 }
 
 export async function loadImageDataUrlForVision(
-  ref: { mediaId?: string | null; url?: string | null },
+  ref: Parameters<typeof loadImageBuffer>[0],
   maxSide = 2048,
 ): Promise<string | null> {
   const buf = await loadImageBuffer(ref)

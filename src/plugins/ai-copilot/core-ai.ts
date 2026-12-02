@@ -244,6 +244,11 @@ export const coreAiSpec: PluginAiSpec = {
         type: 'object',
         properties: {
           jsonText: { type: 'string', description: '完整的点位 JSON 字符串' },
+          mode: {
+            type: 'string',
+            enum: ['append', 'replace'],
+            description: 'append（默认）追加点位与区域；replace 替换本次导入所针对图纸的点位与区域',
+          },
         },
         required: ['jsonText'],
       },

@@ -88,6 +88,8 @@ describe('whitelistTools 只泻白名单', () => {
       'create_quote_from_competitor',
       'create_or_update_contract',
       'plan_points_with_vision',
+      'list_point_map',
+      'edit_point_map',
     ])
     for (const n of names) expect(allowed.has(n), `未预期暴露：${n}`).toBe(true)
     // 清单里没有白名单外的工具（这是本层不泻全量的直接证据）。

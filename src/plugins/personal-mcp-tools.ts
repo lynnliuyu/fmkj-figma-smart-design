@@ -2,9 +2,11 @@ import type { mcpPlugin } from '@payloadcms/plugin-mcp'
 import type { PayloadRequest } from 'payload'
 
 import { relId } from '@/lib/access'
+import { MCP_FLOOR_MAX_BASE64 } from '@/lib/mcp-floor-media'
 import { sceneAreas, type StoredScene } from '@/lib/point-scene'
 import type { ProjectsSelect, User } from '@/payload-types'
 import { REGISTERED_AI_TOOLS, runTool } from '@/plugins/ai-copilot/registry'
+import { getVisionModels } from '@/plugins/ai-copilot/vision'
 import { isWhitelistedTool } from '@/plugins/harness-mcp/config'
 
 type PluginOptions = NonNullable<Parameters<typeof mcpPlugin>[0]>
@@ -132,7 +134,11 @@ const reused = {
   search_products: { readOnly: true, destructive: false },
   create_project: { readOnly: false, destructive: false },
   update_project: { readOnly: false, destructive: true },
-  import_points_json: { readOnly: false, destructive: false },
+  list_point_map: { readOnly: true, destructive: false },
+  edit_point_map: { readOnly: false, destructive: true },
+  add_floor_sheet: { readOnly: false, destructive: true },
+  plan_points_with_vision: { readOnly: false, destructive: true },
+  import_points_json: { readOnly: false, destructive: true },
   setup_rooms_and_points: { readOnly: false, destructive: true },
   create_or_update_quote: { readOnly: false, destructive: true },
   create_quote_from_competitor: { readOnly: false, destructive: false },
@@ -144,6 +150,7 @@ export type McpBusinessTool = {
   input: JsonSchemaType
   readOnly: boolean
   destructive: boolean
+  usesVision?: (input: Record<string, unknown>) => boolean
   run: ToolHandler
 }
 
@@ -171,6 +178,22 @@ export function getMcpBusinessTools(): Record<string, McpBusinessTool> {
     const properties = { ...parameters?.properties }
     const required = parameters?.required?.filter((key) => key !== 'projectId') ?? []
     delete properties.switchToProjectId
+    if (name === 'add_floor_sheet') {
+      delete properties.detectedPoints
+      properties.imageBase64 = {
+        type: 'string',
+        maxLength: MCP_FLOOR_MAX_BASE64,
+        description: '原始 Base64 图片（最大 10MB，不含 data URL 前缀）',
+      }
+      properties.mimeType = { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp'] }
+      properties.url = { type: 'string', description: '当前项目图纸的站内 /api/media/file/… 路径' }
+    }
+    const usesVision =
+      name === 'plan_points_with_vision'
+        ? () => true
+        : name === 'add_floor_sheet'
+          ? (input: Record<string, unknown>) => input.importMode !== 'none'
+          : undefined
     const projectScoped = spec.scope === 'project'
     if (projectScoped) {
       properties.projectId = projectId
@@ -178,10 +201,13 @@ export function getMcpBusinessTools(): Record<string, McpBusinessTool> {
     }
     tools[name] = {
       ...effects,
+      usesVision,
       description:
-        name === 'list_projects'
-          ? '列出本人负责或参与协作的项目，可按状态或关键词筛选'
-          : spec.description.replaceAll('get_project_details', 'get_quote_summary'),
+        name === 'add_floor_sheet'
+          ? '上传 PNG/JPG/WebP 或挂载项目已有户型图。指定 importMode=none 纯挂载，站内视觉模型调用为 0；其余模式尝试视觉识别。'
+          : name === 'list_projects'
+            ? '列出本人负责或参与协作的项目，可按状态或关键词筛选'
+            : spec.description.replaceAll('get_project_details', 'get_quote_summary'),
       input: {
         type: 'object',
         properties,
@@ -214,7 +240,18 @@ export function getMcpBusinessTools(): Record<string, McpBusinessTool> {
             type: 'function',
             function: { name, arguments: JSON.stringify(allowedArgs) },
           },
-          { user, projectId: id, project: null, mcp: true },
+          {
+            user,
+            projectId: id,
+            project: null,
+            mcp: true,
+            mcpMediaAuthorization: usesVision?.(allowedArgs)
+              ? (req.headers.get('authorization') ?? undefined)
+              : undefined,
+            visionModels: usesVision?.(allowedArgs)
+              ? await getVisionModels({ userId: user.id })
+              : undefined,
+          },
         )
         return result.output
       },
