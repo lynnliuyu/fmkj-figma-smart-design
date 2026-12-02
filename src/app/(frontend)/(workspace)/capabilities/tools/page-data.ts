@@ -10,6 +10,8 @@
  * 直接断言「喂 5 类工具 → 只剩 2 类」，避免被渲染层源码字符串敷衍过去。
  */
 
+import { CARD_DPI, CARD_VARIANTS } from '@/lib/business-card'
+
 /** 本页固定展示的工具 id（白名单，顺序即展示顺序）。 */
 export const FEATURED_TOOL_IDS = ['business-card', 'floor-plan-style'] as const
 
@@ -33,8 +35,8 @@ export const TOOL_CARD_META: Record<(typeof FEATURED_TOOL_IDS)[number], ToolCard
   'business-card': {
     cover: '/tool-covers/business-card.webp',
     coverAlt: '繁梦空间名片正面成品示例，米白纸版上的工具名与版式排版',
-    chip: '8 套版式 · 正反面',
-    footer: 'PNG · 300dpi 导出',
+    chip: `${CARD_VARIANTS.length} 套版式 · 正反面`,
+    footer: `PNG · ${CARD_DPI} dpi 导出`,
   },
   'floor-plan-style': {
     cover: '/tool-covers/floor-plan.webp',
