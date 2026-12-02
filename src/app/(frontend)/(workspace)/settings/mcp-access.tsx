@@ -12,6 +12,7 @@ import {
   TableRow,
 } from '@astryxdesign/core/Table'
 
+import { MCP_CLIENTS, mcpClientConfig } from '@/lib/mcp-client-config'
 import type { McpKeyScope, McpKeySummary } from '@/lib/mcp-keys'
 
 const keysEndpoint = '/settings/mcp/keys'
@@ -21,31 +22,6 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', {
   timeStyle: 'short',
   timeZone: 'Asia/Shanghai',
 })
-const clients = ['Claude Desktop', 'Cursor', 'Codex'] as const
-
-function clientConfig(client: (typeof clients)[number], token: string) {
-  const url = new URL('/api/mcp', window.location.origin).href
-  if (client === 'Codex') {
-    return (
-      '[mcp_servers.fmkj]\nurl = ' +
-      JSON.stringify(url) +
-      '\nhttp_headers = { Authorization = ' +
-      JSON.stringify('Bearer ' + token) +
-      ' }\n'
-    )
-  }
-  const headers = { Authorization: 'Bearer ' + token }
-  const server =
-    client === 'Claude Desktop'
-      ? {
-          command: 'npx',
-          args: ['-y', 'mcp-remote', url, '--header', 'Authorization: Bearer ${FMKJ_MCP_KEY}'],
-          env: { FMKJ_MCP_KEY: token },
-        }
-      : { url, headers }
-  return JSON.stringify({ mcpServers: { fmkj: server } }, null, 2)
-}
-
 export function McpAccess({ initialKeys }: { initialKeys: McpKeySummary[] | null }) {
   const [keys, setKeys] = useState(initialKeys)
   const [scope, setScope] = useState<McpKeyScope>('read')
@@ -141,12 +117,17 @@ export function McpAccess({ initialKeys }: { initialKeys: McpKeySummary[] | null
           </p>
           <footer className="flex flex-wrap gap-2">
             <Button size="sm" label="复制密钥" onClick={() => void copy(created.token, '密钥')} />
-            {clients.map((client) => (
+            {MCP_CLIENTS.map((client) => (
               <Button
                 key={client}
                 size="sm"
                 label={'复制 ' + client + ' 配置'}
-                onClick={() => void copy(clientConfig(client, created.token), client + ' 配置')}
+                onClick={() =>
+                  void copy(
+                    mcpClientConfig(client, window.location.origin, created.token),
+                    client + ' 配置',
+                  )
+                }
               />
             ))}
             <Button
