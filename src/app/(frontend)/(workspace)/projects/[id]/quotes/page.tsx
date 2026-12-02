@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { AlertCircle, FileText, MapPinned } from 'lucide-react'
 
+import { Panel } from '@/components/panel'
 import { EmptyState } from '@/components/empty-state'
 import { BetaDocLink } from '@/components/beta-doc-link'
 import { Badge } from '@astryxdesign/core/Badge'
@@ -109,50 +110,52 @@ export default async function ProjectQuotesPage({
           }
         />
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-background shadow-2xs">
-          {quotes.map((q) => {
-            const qid = String(q.id)
-            const usedByContract = qid === contractQuoteId
-            const isFinal = qid === finalId
-            return (
-              <li
-                key={qid}
-                className="group relative flex items-center gap-3 px-4 py-4 transition-colors hover:bg-subtle/80 sm:px-5"
-              >
-                <div className="min-w-0 flex-1">
-                  <Link
-                    href={`/projects/${pid}/quotes/${qid}`}
-                    className="block truncate text-sm font-semibold text-foreground after:absolute after:inset-0 group-hover:text-primary"
-                  >
-                    {quoteShortTitle(q.title, project.name)}
-                  </Link>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    {isFinal && quotes.length > 1 ? (
-                      <Badge className="bg-primary text-primary-foreground" label={'定稿'} />
-                    ) : null}
-                    <Badge
-                      variant={quoteStatusVariant(q.status)}
-                      label={quoteStatusLabel(q.status)}
-                    />
-                    {usedByContract ? <span>已用于合同 {contract?.number}</span> : null}
-                    <span className="tabular-nums">更新于 {fmtDate(q.updatedAt)}</span>
+        <Panel flush>
+          <ul className="divide-y divide-border/70">
+            {quotes.map((q) => {
+              const qid = String(q.id)
+              const usedByContract = qid === contractQuoteId
+              const isFinal = qid === finalId
+              return (
+                <li
+                  key={qid}
+                  className="group relative flex items-center gap-3 px-4 py-4 transition-colors hover:bg-subtle/80 sm:px-5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      href={`/projects/${pid}/quotes/${qid}`}
+                      className="block truncate text-sm font-semibold text-foreground after:absolute after:inset-0 group-hover:text-primary"
+                    >
+                      {quoteShortTitle(q.title, project.name)}
+                    </Link>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      {isFinal && quotes.length > 1 ? (
+                        <Badge className="bg-primary text-primary-foreground" label={'定稿'} />
+                      ) : null}
+                      <Badge
+                        variant={quoteStatusVariant(q.status)}
+                        label={quoteStatusLabel(q.status)}
+                      />
+                      {usedByContract ? <span>已用于合同 {contract?.number}</span> : null}
+                      <span className="tabular-nums">更新于 {fmtDate(q.updatedAt)}</span>
+                    </div>
                   </div>
-                </div>
-                <span className="text-right text-lg font-bold text-foreground tabular-nums">
-                  {yuan(q.total)}
-                </span>
-                {readOnly || usedByContract ? null : (
-                  <div className="relative z-10 flex items-center gap-1">
-                    {!isFinal && !contractQuoteId ? (
-                      <SetFinalQuoteButton projectId={pid} quoteId={qid} />
-                    ) : null}
-                    <DeleteQuoteButton quoteId={qid} title={q.title} />
-                  </div>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+                  <span className="text-right text-lg font-bold text-foreground tabular-nums">
+                    {yuan(q.total)}
+                  </span>
+                  {readOnly || usedByContract ? null : (
+                    <div className="relative z-10 flex items-center gap-1">
+                      {!isFinal && !contractQuoteId ? (
+                        <SetFinalQuoteButton projectId={pid} quoteId={qid} />
+                      ) : null}
+                      <DeleteQuoteButton quoteId={qid} title={q.title} />
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </Panel>
       )}
     </div>
   )

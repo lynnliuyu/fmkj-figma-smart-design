@@ -5,6 +5,7 @@ import { FileSignature, Lock, ReceiptText } from 'lucide-react'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { ContractDocument } from '@/documents/contract-document'
+import { ScaledStack } from '@/components/scaled-frame'
 import { resolveDocSetup } from '@/documents/registry'
 import { relId } from '@/lib/access'
 import {
@@ -201,27 +202,29 @@ export default async function ProjectContractPage({ params }: { params: Promise<
       )}
 
       <div className="rounded-xl border bg-muted/40 px-2 pb-6 sm:px-6">
-        <ContractDocument
-          contract={doc}
-          project={docProject}
-          quote={docQuote}
-          style={setup.style}
-          company={setup.company}
-          layout={setup.layout}
-          edit={
-            readOnly
-              ? undefined
-              : (section) =>
-                  signed && section !== 'payments' ? null : (
-                    <ContractSectionEdit
-                      section={section}
-                      values={values}
-                      quotes={options}
-                      signed={signed}
-                    />
-                  )
-          }
-        />
+        <ScaledStack width={794}>
+          <ContractDocument
+            contract={doc}
+            project={docProject}
+            quote={docQuote}
+            style={setup.style}
+            company={setup.company}
+            layout={setup.layout}
+            edit={
+              readOnly
+                ? undefined
+                : (section) =>
+                    signed && section !== 'payments' ? null : (
+                      <ContractSectionEdit
+                        section={section}
+                        values={values}
+                        quotes={options}
+                        signed={signed}
+                      />
+                    )
+            }
+          />
+        </ScaledStack>
       </div>
     </div>
   )

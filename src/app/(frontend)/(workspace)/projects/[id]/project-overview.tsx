@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 
 import { ProjectForm, type ProjectFormValues } from '../project-form'
 import { WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { Panel } from '@/components/panel'
 
 export type ProjectOverviewData = {
   id: string
@@ -121,17 +122,13 @@ export function ProjectOverview({
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
-          <section
-            aria-labelledby="overview-customer"
-            className="rounded-[var(--radius-container)] border bg-card shadow-xs"
+          <Panel
+            id="overview-customer"
+            title="客户与房屋"
+            flush
+            /* 现场勘测：目前只有一份勘测确认单（Beta），入口放在基础资料区 */
+            actions={<BetaDocLink label="现场勘测" href={`/print/projects/${data.id}/survey`} />}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
-              <h3 id="overview-customer" className="text-sm font-semibold">
-                客户与房屋
-              </h3>
-              {/* 现场勘测：目前只有一份勘测确认单（Beta），入口放在基础资料区 */}
-              <BetaDocLink label="现场勘测" href={`/print/projects/${data.id}/survey`} />
-            </div>
             <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 px-5 py-4">
               <div className="min-w-0">
                 <p className="text-xs text-muted-foreground">客户</p>
@@ -155,21 +152,15 @@ export function ProjectOverview({
                 <span className="text-sm text-muted-foreground">未填写电话</span>
               )}
             </div>
-            <dl className="grid gap-4 border-t px-5 py-4 sm:grid-cols-2">
+            <dl className="grid gap-4 border-t border-border/70 px-5 py-4 sm:grid-cols-2">
               <Field label="小区 / 楼盘" value={data.community} />
               <Field label="房号 / 详细地址" value={data.address} />
             </dl>
-          </section>
+          </Panel>
 
-          <section
-            aria-labelledby="overview-notes"
-            className="rounded-[var(--radius-container)] border bg-card shadow-xs"
-          >
-            <h3 id="overview-notes" className="border-b px-5 py-3 text-sm font-semibold">
-              备注与需求
-            </h3>
+          <Panel id="overview-notes" title="备注与需求" flush>
             {data.needSummary ? (
-              <div className="border-b px-5 py-4">
+              <div className="border-b border-border/70 px-5 py-4">
                 <p className="text-xs font-medium tracking-wide text-muted-foreground">
                   业主需求摘要
                 </p>
@@ -188,18 +179,12 @@ export function ProjectOverview({
                 {readOnly ? '' : '，点「编辑信息」添加'}。
               </p>
             )}
-          </section>
+          </Panel>
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
-          <section
-            aria-labelledby="overview-config"
-            className="rounded-[var(--radius-container)] border bg-card shadow-xs"
-          >
-            <h3 id="overview-config" className="border-b px-5 py-3 text-sm font-semibold">
-              方案配置
-            </h3>
-            <dl className="grid gap-4 px-5 py-4">
+          <Panel id="overview-config" title="方案配置">
+            <dl className="grid gap-4">
               <Field label="主平台" value={data.platform} />
               <Field label="预算">
                 {data.budget ? (
@@ -208,15 +193,9 @@ export function ProjectOverview({
               </Field>
               <Field label="项目名称" value={data.displayName} />
             </dl>
-          </section>
+          </Panel>
 
-          <section
-            aria-labelledby="overview-progress"
-            className="rounded-[var(--radius-container)] border bg-card shadow-xs"
-          >
-            <h3 id="overview-progress" className="border-b px-5 py-3 text-sm font-semibold">
-              交付进度
-            </h3>
+          <Panel id="overview-progress" title="交付进度" flush>
             <ol className="p-1.5">
               {data.progress.map((step) => (
                 <li key={step.key}>
@@ -247,7 +226,7 @@ export function ProjectOverview({
                 </li>
               ))}
             </ol>
-          </section>
+          </Panel>
         </div>
       </div>
     </div>

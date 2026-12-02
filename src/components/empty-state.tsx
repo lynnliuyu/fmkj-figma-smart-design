@@ -1,13 +1,15 @@
+import { EmptyState as AstryxEmptyState } from '@astryxdesign/core/EmptyState'
 import { VStack } from '@astryxdesign/core/Stack'
 import { Heading, Text } from '@astryxdesign/core/Text'
 
 import { cn } from '@/lib/utils'
 
 /**
- * 统一的空状态：图标 + 标题 + 一句说明 + 可选操作。
+ * 统一的空状态：图标 + 标题 + 一句说明 + 可选操作，外面套一圈虚线框。
  *
- * 之前全站有 30 多处各写各的空状态（`py-10 text-center text-xs`、带标题的、带图标的各不相同），
- * 观感散乱。这里收敛成一处，排版走 Astryx 的 Heading / Text，间距与颜色走设计系统 token。
+ * 排版交给官方 `EmptyState`（标题 / 说明 / 操作区的字号、间距、居中全部来自设计系统）。
+ * 官方只收字符串的 title / description；调用点里有少数传了富文本（带加粗的计数等），
+ * 那几处走下面的回退分支，视觉保持一致。
  *
  * 用法：
  *   <EmptyState title="还没有项目" description="创建第一个项目开始设计" action={<Button>新建</Button>} />
@@ -33,20 +35,41 @@ export function EmptyState({
   compact?: boolean
   className?: string
 }) {
+  const frame = cn(
+    'w-full rounded-[var(--radius-container)] border border-dashed border-border bg-card/40',
+    className,
+  )
+  const iconNode = icon ? (
+    <div className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
+      {icon}
+    </div>
+  ) : undefined
+  const plainText =
+    typeof title === 'string' && (description === undefined || typeof description === 'string')
+
+  if (plainText) {
+    return (
+      <div className={frame}>
+        <AstryxEmptyState
+          title={title}
+          description={description as string | undefined}
+          icon={iconNode}
+          actions={action}
+          isCompact={compact}
+          headingLevel={3}
+        />
+      </div>
+    )
+  }
+
   return (
-    <div
-      className={cn(
-        'flex w-full flex-col items-center justify-center rounded-[var(--radius-container)] border border-dashed border-border text-center',
-        compact ? 'px-4 py-6' : 'px-6 py-12',
-        className,
-      )}
-    >
-      <VStack gap={compact ? 1 : 2} hAlign="center">
-        {icon ? (
-          <div className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
-            {icon}
-          </div>
-        ) : null}
+    <div className={cn(frame, 'flex flex-col items-center justify-center text-center')}>
+      <VStack
+        gap={compact ? 1 : 2}
+        hAlign="center"
+        className={compact ? 'px-4 py-6' : 'px-6 py-12'}
+      >
+        {iconNode}
         <Heading level={compact ? 4 : 3}>{title}</Heading>
         {description ? (
           <Text type="supporting" className="max-w-sm text-pretty text-sm">

@@ -85,10 +85,7 @@ export function PageHeader({
 
   return (
     <header
-      className={cn(
-        'flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-border pb-4',
-        className,
-      )}
+      className={cn('flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-1', className)}
     >
       <VStack gap={1} className="min-w-0">
         {badge ? (

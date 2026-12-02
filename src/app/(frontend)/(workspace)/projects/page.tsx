@@ -18,6 +18,7 @@ import {
   TableRow,
 } from '@astryxdesign/core/Table'
 import { SearchField } from '@/components/search-field'
+import { projectStageIndex, StageProgress } from '@/components/stage-progress'
 import { SearchSubmit } from '@/components/search-submit'
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
@@ -296,8 +297,8 @@ export default async function ProjectsPage({
             <TableHeader>
               <TableRow isHeaderRow>
                 <TableHeaderCell className="pl-4 sm:pl-6">项目名称与客户</TableHeaderCell>
-                <TableHeaderCell className="hidden w-32 max-w-none md:table-cell">
-                  生态平台
+                <TableHeaderCell className="hidden w-36 max-w-none md:table-cell">
+                  交付阶段
                 </TableHeaderCell>
                 <TableHeaderCell className="w-24 max-w-none text-right">点位</TableHeaderCell>
                 <TableHeaderCell className="hidden text-right sm:table-cell">
@@ -333,16 +334,29 @@ export default async function ProjectsPage({
                         ) : null}
                       </div>
                       <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {[p.customerName, p.community].filter(Boolean).join(' · ') ||
+                        {[p.customerName, p.community, p.platform].filter(Boolean).join(' · ') ||
                           '未填写客户与楼盘'}
                       </div>
+                      {/* 手机上「交付阶段」列被隐藏，把同样的进度放到名称下面 */}
+                      <StageProgress
+                        className="mt-2 w-24 md:hidden"
+                        index={projectStageIndex({
+                          archived: p.status === 'archived',
+                          hasContract: contractOf.has(pid),
+                          hasQuote: quoteStats.has(pid),
+                          pointCount: p.pointCount ?? 0,
+                        })}
+                      />
                     </TableCell>
-                    <TableCell className="hidden w-32 max-w-none md:table-cell">
-                      {p.platform ? (
-                        <Badge variant="neutral" className="rounded-md" label={p.platform} />
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
+                    <TableCell className="hidden w-36 max-w-none md:table-cell">
+                      <StageProgress
+                        index={projectStageIndex({
+                          archived: p.status === 'archived',
+                          hasContract: contractOf.has(pid),
+                          hasQuote: quoteStats.has(pid),
+                          pointCount: p.pointCount ?? 0,
+                        })}
+                      />
                     </TableCell>
                     <TableCell className="w-28 max-w-none text-right tabular-nums">
                       {p.pointCount ? (
