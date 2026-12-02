@@ -729,14 +729,14 @@ html:has([data-landing]) {
 @media screen {
   /* DocArticle（A4 纵向文档：合同 / 报价单 / 交底 / 勘测单） */
   [data-export-page='flow'] {
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     box-shadow:
       0 1px 2px rgb(0 0 0 / 0.05),
       0 12px 32px -16px rgb(0 0 0 / 0.22);
   }
   /* 横向 A4 单页（点位图 / 布线图等 DocSheetPage） */
   section[data-export-page]:not([data-export-page='flow']) {
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     box-shadow:
       0 1px 2px rgb(0 0 0 / 0.05),
       0 12px 32px -16px rgb(0 0 0 / 0.22);

@@ -97,7 +97,7 @@ export function BoardLayersPanel({
       {/* 图层开关 */}
       <section className="space-y-1">
         <div className="flex items-center justify-between px-1 pb-1">
-          <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+          <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
             画布图层
           </span>
           {hiddenCount ? (
@@ -106,7 +106,7 @@ export function BoardLayersPanel({
               size="sm"
               onClick={showAll}
               label="全部显示"
-              className="h-6 px-1.5 text-[11px] text-primary hover:underline"
+              className="h-6 px-1.5 text-xs text-primary hover:underline"
             />
           ) : null}
         </div>
@@ -140,7 +140,7 @@ export function BoardLayersPanel({
       {/* 智能辅助图层 */}
       {overlays.length ? (
         <section className="space-y-1.5 border-t border-border pt-3">
-          <div className="px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+          <div className="px-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
             智能辅助层
           </div>
           <ul className="space-y-0.5">
@@ -684,7 +684,7 @@ function LayerRow({
       >
         {name}
       </span>
-      <span className="text-[11px] text-muted-foreground">{hint}</span>
+      <span className="text-xs text-muted-foreground">{hint}</span>
     </button>
   )
 }

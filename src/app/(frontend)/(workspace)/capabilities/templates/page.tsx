@@ -2,6 +2,7 @@ import Image from 'next/image'
 
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { PageHeader } from '@/components/page-header'
+import { Panel } from '@/components/panel'
 import { TemplateCard } from '@/components/proposal-template-card'
 import { pageTitle } from '@/lib/brand'
 import { allStyles } from '@/documents/registry'
@@ -79,20 +80,14 @@ export default function TemplateCenterPage() {
       </section>
 
       {/* 点位图显示方案 */}
-      <section className="flex flex-col gap-4">
-        <div>
-          <h2 className="text-base font-semibold">点位图显示</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            决定业主方案演示里点位图的底图浓淡、覆盖圈与灯光光晕怎么显示。点位坐标与报价数据不受影响。
-          </p>
-        </div>
-        {/* 显示方案已实现（src/lib/display-profile.ts），不再是「正在开发」。
-            选择入口在点位图页的「显示设置」浮层里，保存到当前项目，所以这里只做说明，
-            不重复放一套选择器。 */}
-        <p className="text-sm text-muted-foreground">
+      <Panel
+        title="点位图显示"
+        description="决定业主方案演示里点位图的底图浓淡、覆盖圈与灯光光晕怎么显示，点位坐标与报价数据不受影响。"
+      >
+        <p className="text-sm text-fg-secondary">
           在项目的点位图页打开「显示设置」即可切换；所选方案保存在当前项目，换项目互不影响。
         </p>
-      </section>
+      </Panel>
 
       {/* 文档风格 */}
       <section className="flex flex-col gap-4">
@@ -107,7 +102,7 @@ export default function TemplateCenterPage() {
             {docStyles.map((s) => (
               <div
                 key={s.id}
-                className="group flex flex-col overflow-hidden rounded-[var(--radius-container)] border bg-card"
+                className="group flex flex-col overflow-hidden rounded-[var(--radius-container)] bg-card shadow-2xs ring-1 ring-border transition-[box-shadow,transform] hover:-translate-y-0.5 hover:shadow-md hover:ring-foreground/20"
               >
                 {/* 真实样张：同一份报价内容在不同风格下的排版，用户能直接比字体与留白。
                     只有色块看不出差别——原来那样用户选不出来。 */}

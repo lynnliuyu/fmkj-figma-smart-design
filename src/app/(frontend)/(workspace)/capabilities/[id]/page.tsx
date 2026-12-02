@@ -256,7 +256,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
                             <Badge
                               key={perm}
                               variant="neutral"
-                              className="font-mono text-[10px] font-normal"
+                              className="font-mono text-xs font-normal"
                               aria-label={meta?.label}
                               label={perm}
                             />
@@ -273,11 +273,11 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
                               <span className="font-medium">{tool.title}</span>
                               <Badge
                                 variant="neutral"
-                                className="font-mono text-[10px]"
+                                className="font-mono text-xs"
                                 label={`+${tool.cost} 积分 · ${tool.mutates ? '写入' : '只读'}`}
                               />
                             </div>
-                            <code className="mt-0.5 block font-mono text-[11px] text-muted-foreground">
+                            <code className="mt-0.5 block font-mono text-xs text-muted-foreground">
                               {tool.name}
                             </code>
                             <p className="mt-1 text-muted-foreground">{tool.description}</p>

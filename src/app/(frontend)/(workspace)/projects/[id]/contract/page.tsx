@@ -201,30 +201,32 @@ export default async function ProjectContractPage({ params }: { params: Promise<
         </p>
       )}
 
-      <div className="rounded-xl border bg-muted/40 px-2 pb-6 sm:px-6">
-        <ScaledStack width={794}>
-          <ContractDocument
-            contract={doc}
-            project={docProject}
-            quote={docQuote}
-            style={setup.style}
-            company={setup.company}
-            layout={setup.layout}
-            edit={
-              readOnly
-                ? undefined
-                : (section) =>
-                    signed && section !== 'payments' ? null : (
-                      <ContractSectionEdit
-                        section={section}
-                        values={values}
-                        quotes={options}
-                        signed={signed}
-                      />
-                    )
-            }
-          />
-        </ScaledStack>
+      <div className="rounded-xl border border-border bg-muted/40 px-2 py-5 sm:px-6 sm:py-8">
+        <div className="mx-auto w-full max-w-[794px]">
+          <ScaledStack width={794}>
+            <ContractDocument
+              contract={doc}
+              project={docProject}
+              quote={docQuote}
+              style={setup.style}
+              company={setup.company}
+              layout={setup.layout}
+              edit={
+                readOnly
+                  ? undefined
+                  : (section) =>
+                      signed && section !== 'payments' ? null : (
+                        <ContractSectionEdit
+                          section={section}
+                          values={values}
+                          quotes={options}
+                          signed={signed}
+                        />
+                      )
+              }
+            />
+          </ScaledStack>
+        </div>
       </div>
     </div>
   )

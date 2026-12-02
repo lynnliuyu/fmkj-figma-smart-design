@@ -73,11 +73,11 @@ export function ShareSettings({ projectId, config }: { projectId: string; config
         <KeyRound className="size-4 text-muted-foreground" />
         <h3 className="text-sm font-semibold">分享链接的安全设置</h3>
         {expired ? (
-          <span className="ml-auto rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive-strong">
+          <span className="ml-auto rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive-strong">
             已过期
           </span>
         ) : hasPassword ? (
-          <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+          <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
             已设访问密码
           </span>
         ) : null}
@@ -133,6 +133,7 @@ export function ShareSettings({ projectId, config }: { projectId: string; config
               会被右侧说明文字压成「保存…」。 */}
           <Button
             type="button"
+            variant="primary"
             size="sm"
             className="shrink-0"
             isDisabled={saving}

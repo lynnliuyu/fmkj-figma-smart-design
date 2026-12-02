@@ -210,14 +210,12 @@ export function StyleTransfer({
               <>
                 <ImagePlus className="size-8 text-muted-foreground" />
                 <span className="text-sm font-medium">点击上传户型图</span>
-                <span className="text-[11px] text-muted-foreground">
-                  PNG / JPG / WebP，最多 12MB
-                </span>
+                <span className="text-xs text-muted-foreground">PNG / JPG / WebP，最多 12MB</span>
               </>
             )}
           </button>
           {sourceName ? (
-            <p className="mt-1 truncate text-[11px] text-muted-foreground">{sourceName}</p>
+            <p className="mt-1 truncate text-xs text-muted-foreground">{sourceName}</p>
           ) : null}
         </div>
 
@@ -246,8 +244,8 @@ export function StyleTransfer({
                   className={cn('w-full object-cover', compact ? 'h-16' : 'h-24')}
                 />
                 <span className="block px-2 py-1.5">
-                  <span className="block text-[11px] font-medium">{t.name}</span>
-                  <span className="mt-0.5 line-clamp-1 block text-[10px] text-muted-foreground">
+                  <span className="block text-xs font-medium">{t.name}</span>
+                  <span className="mt-0.5 line-clamp-1 block text-xs text-muted-foreground">
                     {t.description}
                   </span>
                 </span>
@@ -282,7 +280,7 @@ export function StyleTransfer({
           icon={<Palette />}
           label={busy ? `风格化生成中… ${elapsed}s` : `生成风格化户型图 · ${cost} 积分`}
         />
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
+        <p className="text-xs leading-relaxed text-muted-foreground">
           会保留原图墙体做 mask；通常 30–90 秒，成功后扣积分。
         </p>
       </div>

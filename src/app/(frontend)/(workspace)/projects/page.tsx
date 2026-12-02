@@ -216,7 +216,7 @@ export default async function ProjectsPage({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {showEmptyActions ? null : claimButton}
-            <Button href="/projects/new" icon={<Plus />} label="新建项目" />
+            <Button variant="primary" href="/projects/new" icon={<Plus />} label="新建项目" />
           </div>
         }
       />
@@ -245,13 +245,16 @@ export default async function ProjectsPage({
         <Form action="/projects" className="flex w-full items-center gap-2 sm:w-auto">
           {archived ? <input type="hidden" name="view" value="archived" /> : null}
           <div className="relative min-w-0 flex-1 sm:w-72 sm:flex-none">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-muted-foreground"
+            />
             <SearchField
               name="q"
               defaultValue={q}
               placeholder="搜索项目、客户、小区或电话"
               ariaLabel="搜索项目"
-              controlClassName="h-9 border-border bg-background pl-9 text-xs shadow-2xs"
+              controlClassName="h-9 border-border bg-background pl-9 text-sm shadow-2xs"
             />
           </div>
           <SearchSubmit />
@@ -294,17 +297,17 @@ export default async function ProjectsPage({
             所以每处固定列宽都补 max-w-none；行悬停交给官方 hasHover。
           */}
           <Table hasHover>
-            <TableHeader>
+            <TableHeader className="bg-subtle">
               <TableRow isHeaderRow>
                 <TableHeaderCell className="pl-4 sm:pl-6">项目名称与客户</TableHeaderCell>
                 <TableHeaderCell className="hidden w-36 max-w-none md:table-cell">
                   交付阶段
                 </TableHeaderCell>
-                <TableHeaderCell className="w-24 max-w-none text-right">点位</TableHeaderCell>
-                <TableHeaderCell className="hidden text-right sm:table-cell">
+                <TableHeaderCell className="w-28 max-w-none text-right">点位</TableHeaderCell>
+                <TableHeaderCell className="hidden w-40 max-w-none text-right sm:table-cell">
                   方案报价 / 合同
                 </TableHeaderCell>
-                <TableHeaderCell className="hidden pr-6 text-right md:table-cell">
+                <TableHeaderCell className="hidden w-28 max-w-none pr-6 text-right md:table-cell">
                   最近更新
                 </TableHeaderCell>
               </TableRow>
@@ -316,7 +319,7 @@ export default async function ProjectsPage({
                 const display = projectDisplayName(p.name)
                 return (
                   <TableRow key={pid} className="group relative">
-                    <TableCell className="max-w-0 py-3 pl-4 sm:pl-6">
+                    <TableCell className="max-w-0 py-3.5 pl-4 sm:pl-6">
                       <div className="flex min-w-0 items-center gap-2">
                         <Link
                           href={`/projects/${pid}`}
@@ -328,7 +331,7 @@ export default async function ProjectsPage({
                         {isDemo(p.name) ? (
                           <Badge
                             variant="info"
-                            className="h-4.5 shrink-0 px-1.5 text-[11px]"
+                            className="h-5 shrink-0 px-1.5 text-xs"
                             label={'示例'}
                           />
                         ) : null}
@@ -373,7 +376,7 @@ export default async function ProjectsPage({
                           <div className="text-sm font-semibold text-foreground tabular-nums">
                             {yuan(amount.value)}
                           </div>
-                          <div className="text-[11px] text-muted-foreground">{amount.caption}</div>
+                          <div className="text-xs text-muted-foreground">{amount.caption}</div>
                         </div>
                       ) : (
                         <span className="text-sm text-muted-foreground">—</span>

@@ -183,7 +183,7 @@ export default async function PublicCatalogPage() {
                             <p className="mt-1 line-clamp-2 text-xs leading-snug font-medium">
                               {p.name}
                             </p>
-                            <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                            <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                               {p.sku}
                             </p>
                           </div>

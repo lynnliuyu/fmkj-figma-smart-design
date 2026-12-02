@@ -221,7 +221,7 @@ export function ProjectOverview({
                       </span>
                     </span>
                     <span className="sr-only">{step.done ? '（已完成）' : '（未完成）'}</span>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100" />
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground opacity-60 transition-opacity duration-150 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100" />
                   </Link>
                 </li>
               ))}

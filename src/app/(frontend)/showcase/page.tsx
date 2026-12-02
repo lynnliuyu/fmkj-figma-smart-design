@@ -98,16 +98,16 @@ export default async function ShowcasePage() {
   const sheet = data.sheets[0]
   const shownCount = data.sheets.reduce((s, sh) => s + sh.points.length, 0)
   return (
-    <main className="flex min-h-dvh w-full items-center justify-center overflow-hidden p-8">
-      <div className="relative w-full max-w-[1920px] overflow-hidden rounded-2xl bg-background p-10 shadow-window ring-1 ring-border">
+    <main className="flex min-h-dvh w-full items-center justify-center bg-canvas p-4 sm:p-6 lg:p-8">
+      <div className="relative w-full max-w-[1920px] overflow-hidden rounded-2xl bg-background p-5 shadow-window ring-1 ring-border sm:p-8 lg:p-10">
         {/* 顶栏：品牌 + 项目名 */}
-        <header className="mb-8 flex items-center justify-between">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-border/70 pb-5 lg:mb-8">
           <div className="flex items-center gap-3">
             <BrandLogo className="h-5 w-auto text-foreground" />
             <span className="text-sm text-muted-foreground">全屋智能方案</span>
           </div>
-          <div className="text-right">
-            <p className="text-xl font-medium tracking-tight">{project.name}</p>
+          <div className="text-left sm:text-right">
+            <p className="text-lg font-semibold tracking-tight sm:text-xl">{project.name}</p>
             <p className="text-sm text-muted-foreground">
               {project.community && `${project.community} · `}
               {project.platform}
@@ -115,29 +115,33 @@ export default async function ShowcasePage() {
           </div>
         </header>
 
-        {/* 主体：左大数字 + 右点位图，底排报价摘要 */}
-        <div className="grid grid-cols-12 items-center gap-10">
-          <div className="col-span-3">
-            <h1 className="text-4xl font-semibold leading-tight tracking-tight">
+        {/* 主体：桌面 12 列（左大数字 + 中点位图 + 右报价摘要）；窄屏单列顺排无裁切 */}
+        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
+          <div className="lg:col-span-3">
+            <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl lg:text-4xl">
               一个点位图，
               <br />
               几分钟出报价。
             </h1>
-            <dl className="mt-8 space-y-5">
+            <dl className="mt-6 grid grid-cols-2 gap-6 lg:mt-8 lg:grid-cols-1 lg:space-y-5 lg:gap-0">
               <div>
-                <dt className="text-xs uppercase tracking-wide text-muted-foreground">设备点位</dt>
-                <dd className="text-5xl font-semibold tabular-nums text-foreground">
+                <dt className="text-xs font-medium tracking-wide text-muted-foreground">
+                  设备点位
+                </dt>
+                <dd className="mt-1 text-4xl font-semibold tabular-nums text-foreground lg:text-5xl">
                   {shownCount}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-muted-foreground">房间</dt>
-                <dd className="text-5xl font-semibold tabular-nums text-foreground">{roomCount}</dd>
+                <dt className="text-xs font-medium tracking-wide text-muted-foreground">房间</dt>
+                <dd className="mt-1 text-4xl font-semibold tabular-nums text-foreground lg:text-5xl">
+                  {roomCount}
+                </dd>
               </div>
             </dl>
           </div>
 
-          <div className="col-span-6">
+          <div className="min-w-0 lg:col-span-6">
             <ShowcaseSheet
               key={sheet?.url}
               constructionUrl={sheet?.url}
@@ -146,13 +150,13 @@ export default async function ShowcasePage() {
             />
           </div>
 
-          <div className="col-span-3">
-            <p className="mb-3 text-xs uppercase tracking-wide text-muted-foreground">报价摘要</p>
+          <div className="border-t border-border/70 pt-6 lg:col-span-3 lg:border-t-0 lg:pt-0">
+            <p className="mb-3 text-xs font-medium tracking-wide text-muted-foreground">报价摘要</p>
             <QuoteSummary data={data} />
           </div>
         </div>
 
-        <footer className="mt-8 flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
+        <footer className="mt-8 flex items-center justify-between border-t border-border/70 pt-4 text-xs text-muted-foreground">
           <span>{APP_NAME}</span>
           <span>{COMPANY_NAME}</span>
         </footer>

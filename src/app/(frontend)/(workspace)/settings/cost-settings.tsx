@@ -218,6 +218,7 @@ export function CostSettingsCard({
 
               <div className="flex justify-end">
                 <Button
+                  variant="primary"
                   onClick={save}
                   isDisabled={pending}
                   isLoading={pending}

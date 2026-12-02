@@ -392,7 +392,7 @@ export function LoginForm({
         <div className="space-y-2 rounded-xl border border-border/80 bg-muted/40 p-3 text-xs">
           <div className="flex items-center justify-between text-muted-foreground">
             <span>预览环境快捷体验账号</span>
-            <span className="font-mono text-[11px]">密码：demo1234</span>
+            <span className="font-mono text-xs">密码：demo1234</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Button

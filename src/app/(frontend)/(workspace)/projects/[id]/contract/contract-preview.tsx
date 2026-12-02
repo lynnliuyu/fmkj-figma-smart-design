@@ -416,7 +416,7 @@ export function ContractSectionEdit({
           setOpen(true)
         }}
         icon={<Pencil />}
-        label={'恢复默认条款'}
+        label={receiptOnly ? '登记收款' : '编辑'}
       />
       <Dialog
         isOpen={open}
@@ -524,7 +524,7 @@ export function ContractActions({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button
-        variant="secondary"
+        variant={signed || readOnly ? 'primary' : 'secondary'}
         size="sm"
         href={printHref}
         icon={<Printer />}
@@ -571,6 +571,7 @@ export function ContractActions({
                 />
                 <Button
                   type="submit"
+                  variant="primary"
                   size="sm"
                   isDisabled={busy !== null || !signDate}
                   isLoading={busy === 'sign'}
@@ -580,6 +581,7 @@ export function ContractActions({
             }
           >
             <Button
+              variant="primary"
               size="sm"
               isDisabled={busy !== null}
               icon={<FileSignature />}

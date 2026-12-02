@@ -80,7 +80,7 @@ export function DisplayProfilePicker({
           >
             <span className="min-w-0">
               <span className="block text-xs font-medium">{p.label}</span>
-              <span className="block text-[11px] leading-relaxed text-muted-foreground">
+              <span className="block text-xs leading-relaxed text-muted-foreground">
                 {p.description}
               </span>
             </span>
@@ -88,7 +88,7 @@ export function DisplayProfilePicker({
         ))}
       </div>
 
-      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
         只影响方案模板与导出 PDF 里的点位图；上面那组「显示设置」只改你自己屏幕上的预览。
       </p>
     </div>

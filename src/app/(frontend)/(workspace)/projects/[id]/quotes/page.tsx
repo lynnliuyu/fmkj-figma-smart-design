@@ -140,15 +140,15 @@ export default async function ProjectQuotesPage({
                       <span className="tabular-nums">更新于 {fmtDate(q.updatedAt)}</span>
                     </div>
                   </div>
-                  <span className="text-right text-lg font-bold text-foreground tabular-nums">
+                  <span className="shrink-0 text-right text-lg font-bold text-foreground tabular-nums">
                     {yuan(q.total)}
                   </span>
-                  {readOnly || usedByContract ? null : (
-                    <div className="relative z-10 flex items-center gap-1">
-                      {!isFinal && !contractQuoteId ? (
+                  {readOnly ? null : (
+                    <div className="relative z-10 flex w-20 shrink-0 items-center justify-end gap-1 sm:w-28">
+                      {!usedByContract && !isFinal && !contractQuoteId ? (
                         <SetFinalQuoteButton projectId={pid} quoteId={qid} />
                       ) : null}
-                      <DeleteQuoteButton quoteId={qid} title={q.title} />
+                      {usedByContract ? null : <DeleteQuoteButton quoteId={qid} title={q.title} />}
                     </div>
                   )}
                 </li>

@@ -17,6 +17,7 @@ function SubmitButton({ children }: { children: string }) {
   return (
     <Button
       type="submit"
+      variant="primary"
       isDisabled={pending}
       isLoading={pending}
       icon={<FilePlus2 />}
@@ -78,7 +79,7 @@ export function DeleteQuoteButton({ quoteId, title }: { quoteId: string; title: 
       variant={armed ? 'destructive' : 'ghost'}
       size="sm"
       isDisabled={pending}
-      label="删除"
+      label={armed ? '确认删除' : '删除'}
       className="relative z-10"
       onClick={() => {
         if (!armed) return setArmed(true)
