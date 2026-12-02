@@ -296,6 +296,8 @@ const categoryBySlug = new Map<string, DeviceCategory>(DEVICE_CATEGORIES.map((c)
 
 export const isDeviceType = (v: unknown): v is DeviceTypeValue =>
   typeof v === 'string' && typeByValue.has(v)
+export const isWifiApAlias = (v: unknown): boolean =>
+  typeof v === 'string' && /^(?:wi[\s-]?fi[\s-]?)?ap$/i.test(v.trim())
 export const deviceTypeOf = (v: string | null | undefined): DeviceType | undefined =>
   v ? typeByValue.get(v) : undefined
 export const categoryOf = (slug: string | null | undefined): DeviceCategory | undefined =>

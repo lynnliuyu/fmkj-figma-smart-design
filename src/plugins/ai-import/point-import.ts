@@ -21,6 +21,7 @@ import {
   deviceTypeOf,
   inferDeviceType,
   isDeviceType,
+  isWifiApAlias,
 } from '@/lib/device-types'
 import {
   buildAreaElements,
@@ -85,6 +86,7 @@ export function resolveDeviceType(raw: unknown): string | null {
   if (typeof raw !== 'string' || !raw.trim()) return null
   const s = raw.trim()
   if (isDeviceType(s)) return s
+  if (isWifiApAlias(s)) return 'ap-node'
   const lower = s.toLowerCase().replace(/\s+/g, '-')
   if (isDeviceType(lower)) return lower
   const byName = typeByName.get(s.replace(/\s+/g, ''))

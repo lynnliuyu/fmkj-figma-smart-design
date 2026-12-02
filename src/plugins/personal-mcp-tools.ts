@@ -2,7 +2,8 @@ import type { mcpPlugin } from '@payloadcms/plugin-mcp'
 import type { PayloadRequest } from 'payload'
 
 import { relId } from '@/lib/access'
-import type { User } from '@/payload-types'
+import { sceneAreas, type StoredScene } from '@/lib/point-scene'
+import type { ProjectsSelect, User } from '@/payload-types'
 import { REGISTERED_AI_TOOLS, runTool } from '@/plugins/ai-copilot/registry'
 import { isWhitelistedTool } from '@/plugins/harness-mcp/config'
 
@@ -36,26 +37,43 @@ const projectFields = {
   pointCount: true,
 } as const
 
-async function findProject(req: PayloadRequest, user: User, id: string) {
+async function findProject<Select extends ProjectsSelect>(
+  req: PayloadRequest,
+  user: User,
+  id: string,
+  select: Select,
+) {
   return req.payload.findByID({
     collection: 'projects',
     id,
     depth: 0,
     user,
     overrideAccess: false,
-    select: projectFields,
+    select,
     disableErrors: true,
   })
 }
 
 const projectDetails: ToolHandler = async (input, req, user) => {
-  const project = await findProject(req, user, String(input.projectId))
-  return project ? { project } : denied
+  const project = await findProject(req, user, String(input.projectId), {
+    ...projectFields,
+    pointMap: true,
+  })
+  if (!project) return denied
+  const { pointMap, ...fields } = project
+  const scene = pointMap as Partial<StoredScene> | null
+  return {
+    project: {
+      ...fields,
+      roomCount: Array.isArray(scene?.elements) ? sceneAreas(scene.elements, []).length : 0,
+      url: `/projects/${project.id}`,
+    },
+  }
 }
 
 const quoteSummary: ToolHandler = async (input, req, user) => {
   const id = String(input.projectId)
-  if (!(await findProject(req, user, id))) return denied
+  if (!(await findProject(req, user, id, projectFields))) return denied
   const { docs, totalDocs } = await req.payload.find({
     collection: 'quotes',
     where: { project: { equals: id } },
