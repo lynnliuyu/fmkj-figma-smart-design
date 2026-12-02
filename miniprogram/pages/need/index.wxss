@@ -1,5 +1,25 @@
-input { border: 1px solid #e5e7eb; border-radius: 10px; padding: 8px 10px; font-size: 15px; }
-
-.lighting-preview { margin: 0 0 16px; }
-.lighting-preview-image { display: block; width: 100%; border-radius: 8px; }
-.lighting-preview-caption { margin-top: 6px; line-height: 1.5; }
+.opt { display: flex; align-items: center; gap: 24rpx; padding: 28rpx; margin-top: 16rpx; border-radius: 28rpx; border: 2rpx solid var(--rule); background: var(--paper); }
+.opt:first-child { margin-top: 24rpx; }
+.opt-on { border-color: var(--ink-primary); background: var(--paper-muted); }
+.check { width: 44rpx; height: 44rpx; border-radius: 50%; border: 3rpx solid var(--rule-strong); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.check.on { background: var(--ink-primary); border-color: var(--ink-primary); }
+.lighting-preview { margin: 16rpx 0 8rpx; padding: 16rpx; border-radius: 28rpx; background: var(--paper-muted); }
+.lighting-preview-image { display: block; width: 100%; border-radius: 20rpx; }
+.lighting-preview-caption { margin-top: 12rpx; line-height: 1.6; padding: 0 8rpx; }
+.expl + .expl { margin-top: 8rpx; }
+.budget-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16rpx; }
+.budget { display: flex; align-items: baseline; justify-content: center; gap: 8rpx; padding: 44rpx 0; border-radius: 32rpx; border: 2rpx solid var(--rule); background: var(--paper); }
+.budget-on { border-color: var(--ink-primary); background: var(--ink-primary); color: #ffffff; box-shadow: 0 8rpx 24rpx rgba(21, 17, 12, 0.2); }
+.budget-label { font-size: 44rpx; font-weight: 700; letter-spacing: -1rpx; font-variant-numeric: tabular-nums; }
+.budget-unit { opacity: 0.6; }
+.wiz { padding: 0 8rpx; }
+.step { position: relative; height: 10rpx; }
+.step::before { content: ''; position: absolute; top: -40rpx; right: -4rpx; bottom: -40rpx; left: -4rpx; }
+.pc { display: flex; gap: 12rpx; line-height: 1.5; }
+.pc-tag { display: inline-flex; align-items: center; height: 36rpx; padding: 0 12rpx; border-radius: 10rpx; font-size: 20rpx; font-weight: 700; flex-shrink: 0; line-height: 1; }
+.pc-tag.pro { background: var(--green-bg); color: var(--green); }
+.pc-tag.con { background: var(--amber-bg); color: var(--amber); }
+.pc-tag.who { background: var(--brand-bg); color: var(--brand-ink); }
+.save-status { display: flex; align-items: center; gap: 14rpx; padding: 20rpx 28rpx; border-radius: 24rpx; background: var(--paper); border: 1rpx solid var(--rule); }
+.save-status.bad { background: var(--red-bg); border-color: transparent; color: var(--red-strong); }
+.bottom-bar .btn-primary { flex: 1; }

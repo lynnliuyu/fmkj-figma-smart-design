@@ -1,4 +1,5 @@
-<view class="page page-pad-bottom">
+<view class="page page-pad-bar">
+  <view class="group-label">客户</view>
   <view class="card">
     <view class="field">
       <view class="field-label">项目名称</view>
@@ -12,6 +13,10 @@
       <view class="field-label">客户电话</view>
       <input class="input" type="number" placeholder="手机号" placeholder-class="placeholder" value="{{form.customerPhone}}" data-key="customerPhone" bindinput="onInput" />
     </view>
+  </view>
+
+  <view class="group-label">房屋</view>
+  <view class="card">
     <view class="field">
       <view class="field-label">小区 / 楼盘</view>
       <input class="input" placeholder="例如：万科城" placeholder-class="placeholder" value="{{form.community}}" data-key="community" bindinput="onInput" />
@@ -22,6 +27,7 @@
     </view>
   </view>
 
+  <view class="group-label">方案</view>
   <view class="card">
     <view class="field">
       <view class="field-label">主平台</view>
@@ -40,13 +46,13 @@
     <view class="field">
       <view class="field-label">备注</view>
       <textarea class="textarea" placeholder="户型、面积、客户需求等" placeholder-class="placeholder" value="{{form.notes}}" data-key="notes" bindinput="onInput" maxlength="2000" auto-height />
-      <view class="small muted mt-8">备注还剩 {{notesLeft}} 字（业主需求摘要单独保存，不占这里）</view>
+      <view class="small {{notesLeft < 100 ? 'danger-text' : 'faint'}} mt-8">还可输入 {{notesLeft}} 字 · 业主需求摘要单独保存，不占这里</view>
       <view wx:if="{{errors.notes}}" class="field-error">{{errors.notes}}</view>
     </view>
   </view>
 
   <view class="bottom-bar">
-    <button class="btn btn-primary" hover-class="btn-hover" loading="{{saving}}" disabled="{{saving}}" bindtap="save">{{id ? '保存' : '创建项目'}}</button>
+    <button class="btn btn-primary" hover-class="btn-hover" loading="{{saving}}" disabled="{{saving}}" bindtap="save">{{id ? '保存修改' : '创建项目'}}</button>
   </view>
 </view>
 <privacy-popup id="privacy-popup" />

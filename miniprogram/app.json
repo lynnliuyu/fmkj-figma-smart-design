@@ -22,17 +22,17 @@
     "pages/need-result/index"
   ],
   "window": {
-    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarBackgroundColor": "#f7f4ee",
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "繁梦空间",
-    "backgroundColor": "#f4f4f5",
+    "backgroundColor": "#f7f4ee",
     "backgroundTextStyle": "dark"
   },
   "tabBar": {
     "custom": true,
-    "color": "#8a8a8a",
-    "selectedColor": "#171717",
-    "backgroundColor": "#ffffff",
+    "color": "#776f65",
+    "selectedColor": "#15110c",
+    "backgroundColor": "#f7f4ee",
     "borderStyle": "white",
     "list": [
       {

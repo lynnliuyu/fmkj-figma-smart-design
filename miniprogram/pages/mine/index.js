@@ -1,13 +1,18 @@
 const { api, toast } = require('../../utils/request')
-const { syncTabBar } = require('../../utils/tabbar-sync')
+const { syncTabBar, setTabBarHidden } = require('../../utils/tabbar-sync')
 const { requireLogin, logout } = require('../../utils/auth')
 const { getIdentity, isOwner } = require('../../utils/identity')
 const { captureLaunchTicket, consumePendingWebLogin, scanAndConfirmWebLogin } = require('../../utils/web-login')
 const { getMeta } = require('../../utils/meta')
 const config = require('../../config')
 
-Page({
+const pageDef = {
   data: { me: {}, guest: false, identityLabel: '', initial: '', companyName: '', pluginCount: 0, host: '', version: config.VERSION, editing: false, redeeming: false, redeemCode: '', form: { name: '', phone: '' }, saving: false },
+
+  /** 编辑资料 / 兑换抽屉打开时隐藏悬浮 Dock */
+  updateTabBar() {
+    setTabBarHidden(this, this.data.editing || this.data.redeeming)
+  },
 
   openNeed() {
     wx.navigateTo({ url: '/pages/need/index' })
@@ -142,4 +147,16 @@ Page({
   logout() {
     wx.showModal({ title: '退出登录', content: '确定退出当前账号？', success: (r) => r.confirm && logout() })
   },
+}
+
+// 这些方法会打开或关闭抽屉：执行后同步悬浮 Dock 的显隐
+;['onShow', 'openEdit', 'closeEdit', 'openRedeem', 'closeRedeem', 'saveProfile', 'submitRedeem'].forEach((name) => {
+  const fn = pageDef[name]
+  pageDef[name] = function (...args) {
+    const result = fn.apply(this, args)
+    this.updateTabBar()
+    return result
+  }
 })
+
+Page(pageDef)

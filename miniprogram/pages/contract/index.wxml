@@ -1,19 +1,23 @@
-<view wx:if="{{!loading}}" class="page page-pad-bottom">
+<view wx:if="{{!loading}}" class="page page-pad-bar">
   <block wx:if="{{!contract}}">
     <view class="card">
-      <view class="title">用一份报价生成合同</view>
+      <view class="h2">用一份报价生成合同</view>
       <view class="small muted mt-8">金额、客户信息、地址、付款方式、工期、质保和条款会带上默认值，生成后可以修改。</view>
     </view>
-    <view class="card card-flush">
+    <view class="card card-flush mt-16">
       <view wx:for="{{quotes}}" wx:key="id" class="list-item" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="selectQuote">
-        <view class="radio {{selectedQuote === item.id ? 'on' : ''}}"><image wx:if="{{selectedQuote === item.id}}" class="icon-sm" src="/assets/icons/check-white.svg" /></view>
-        <view class="grow truncate">{{item.title}}</view>
+        <view class="radio {{selectedQuote === item.id ? 'on' : ''}}"><image wx:if="{{selectedQuote === item.id}}" class="icon-xs" src="/assets/icons/check-white.svg" /></view>
+        <view class="grow truncate title">{{item.title}}</view>
         <view class="text-right shrink-0">
           <view class="num">{{item.totalText}}</view>
           <view class="badge {{item.badge}} mt-8">{{item.statusLabel}}</view>
         </view>
       </view>
-      <view wx:if="{{!quotes.length}}" class="empty small">这个项目还没有报价，先在项目里生成报价</view>
+      <view wx:if="{{!quotes.length}}" class="empty">
+        <view class="empty-ring"><image class="icon-lg" src="/assets/icons/receipt-muted.svg" /></view>
+        <text class="title">还没有报价</text>
+        <text class="small">先在项目里生成报价，再回来生成合同</text>
+      </view>
     </view>
     <view class="bottom-bar">
       <button class="btn btn-primary" hover-class="btn-hover" disabled="{{!selectedQuote || archived}}" loading="{{saving}}" bindtap="create">生成合同</button>
@@ -21,46 +25,42 @@
   </block>
 
   <block wx:else>
-    <view class="card doc-card">
+    <view class="hero">
       <view class="row between">
         <view>
-          <view class="small muted">智能家居工程合同</view>
-          <view class="num mt-4">{{form.number}}</view>
+          <view class="eyebrow doc-eyebrow">智能家居工程合同</view>
+          <view class="num mt-8 doc-no">{{form.number}}</view>
         </view>
-        <text class="badge {{signed ? 'badge-success' : 'badge-warning'}}">{{contract.statusLabel}}</text>
+        <text class="doc-status {{signed ? 'signed' : ''}}">{{contract.statusLabel}}</text>
       </view>
-      <view class="big-num mt-16">{{amountText}}</view>
+      <view class="doc-amount mt-24">{{amountText}}</view>
       <view class="small muted mt-8">大写：{{contract.amountUpper}}</view>
-      <view wx:if="{{signed}}" class="small muted mt-8">签订日期：{{signedText}} · 合同和依据的报价已锁定，只能登记收款</view>
-
-      <view class="doc-summary mt-24">
-        <view class="doc-kv"><text class="muted">甲方（客户）</text><text>{{form.customerName || '未填写'}}{{form.customerPhone ? ' · ' + form.customerPhone : ''}}</text></view>
-        <view class="doc-kv"><text class="muted">施工地址</text><text class="text-right grow">{{form.address || '未填写'}}</text></view>
-        <view class="doc-kv"><text class="muted">工期 / 质保</text><text>{{form.durationText ? form.durationText + ' 天' : '未填'}} · 质保 {{form.warrantyText ? form.warrantyText + ' 个月' : '未填'}}</text></view>
-      </view>
-
-      <view class="row between mt-16">
-        <text class="small muted">含正式条款与报价明细附件</text>
-        <button class="btn btn-primary btn-sm" hover-class="btn-hover" bindtap="print">
-          <image class="icon-sm" src="/assets/icons/printer-white.svg" />预览 / 导出 PDF
-        </button>
-      </view>
+      <view wx:if="{{signed}}" class="small muted mt-8">签订于 {{signedText}} · 合同与报价已锁定，只能登记收款</view>
     </view>
 
-    <view class="section-title"><text class="title">付款与收款</text><text class="small {{percentOk ? 'muted' : 'danger-text'}}">比例合计 {{percentTotal}}%</text></view>
+    <view class="card card-flush mt-16">
+      <view class="kv"><text class="muted shrink-0">甲方（客户）</text><text class="text-right grow">{{form.customerName || '未填写'}}{{form.customerPhone ? ' · ' + form.customerPhone : ''}}</text></view>
+      <view class="kv"><text class="muted shrink-0">施工地址</text><text class="text-right grow">{{form.address || '未填写'}}</text></view>
+      <view class="kv"><text class="muted shrink-0">工期 / 质保</text><text class="text-right grow">{{form.durationText ? form.durationText + ' 天' : '未填'}} · {{form.warrantyText ? form.warrantyText + ' 个月' : '未填'}}</text></view>
+    </view>
+    <button class="btn btn-outline btn-block mt-16" hover-class="btn-hover" bindtap="print">
+      <image class="icon-sm" src="/assets/icons/printer.svg" />预览 / 导出合同 PDF
+    </button>
+
+    <view class="section-title"><text class="title">付款与收款</text><text class="badge {{percentOk ? '' : 'badge-danger'}}">比例合计 {{percentTotal}}%</text></view>
     <view class="card card-flush">
       <view wx:for="{{form.payments}}" wx:key="key" class="pay">
-        <view class="row gap-16">
-          <input class="input grow" value="{{item.name}}" disabled="{{signed || readOnly}}" placeholder="款项名称" placeholder-class="placeholder" data-index="{{index}}" data-key="name" bindinput="onPayment" />
-          <input class="input pct" type="digit" value="{{item.percentText}}" disabled="{{signed || readOnly}}" data-index="{{index}}" data-key="percent" bindinput="onPayment" />
+        <view class="row gap-12">
+          <input class="input grow {{signed || readOnly ? 'is-locked' : ''}}" value="{{item.name}}" disabled="{{signed || readOnly}}" placeholder="款项名称" placeholder-class="placeholder" data-index="{{index}}" data-key="name" bindinput="onPayment" />
+          <input class="input pct {{signed || readOnly ? 'is-locked' : ''}}" type="digit" value="{{item.percentText}}" disabled="{{signed || readOnly}}" data-index="{{index}}" data-key="percent" bindinput="onPayment" />
           <text class="muted">%</text>
         </view>
         <view class="row between mt-16">
-          <text class="num">{{item.amountText}}</text>
+          <text class="num pay-amt">{{item.amountText}}</text>
           <view class="row gap-16">
-            <text class="small muted">{{item.received ? '已收款' : '未收款'}}</text>
-            <switch checked="{{item.received}}" disabled="{{readOnly}}" color="#171717" data-index="{{index}}" bindchange="onReceived" />
-            <image wx:if="{{!signed && !readOnly}}" class="icon" src="/assets/icons/x-muted.svg" data-index="{{index}}" bindtap="removePayment" />
+            <text class="small {{item.received ? 'recv' : 'muted'}}">{{item.received ? '已收款' : '未收款'}}</text>
+            <switch checked="{{item.received}}" disabled="{{readOnly}}" color="#15110c" data-index="{{index}}" bindchange="onReceived" />
+            <view wx:if="{{!signed && !readOnly}}" class="sheet-close" hover-class="btn-hover" data-index="{{index}}" bindtap="removePayment"><image class="icon-xs" src="/assets/icons/x-muted.svg" /></view>
           </view>
         </view>
       </view>
@@ -71,33 +71,36 @@
 
     <view class="section-title">
       <text class="title">合同信息与条款</text>
-      <view class="row gap-8 small" bindtap="toggleEditInfo">
-        <image class="icon-sm" src="/assets/icons/pencil.svg" />
-        <text>{{editingInfo ? '收起编辑' : (signed || readOnly ? '查看详情' : '编辑信息')}}</text>
+      <view class="section-link" hover-class="btn-hover" bindtap="toggleEditInfo">
+        <image class="icon-xs" src="/assets/icons/pencil-muted.svg" />
+        <text>{{editingInfo ? '收起' : (signed || readOnly ? '查看详情' : '编辑信息')}}</text>
       </view>
     </view>
     <view wx:if="{{editingInfo}}" class="card">
-      <view class="field"><view class="field-label">合同编号</view><input class="input" value="{{form.number}}" disabled="{{signed || readOnly}}" data-key="number" bindinput="onInput" /></view>
-      <view class="field"><view class="field-label">合同金额（元）</view><input class="input" type="digit" value="{{form.amountText}}" disabled="{{signed || readOnly}}" data-key="amountText" bindinput="onInput" /></view>
-      <view class="field"><view class="field-label">甲方（客户）</view><input class="input" value="{{form.customerName}}" disabled="{{signed || readOnly}}" data-key="customerName" bindinput="onInput" /></view>
-      <view class="field"><view class="field-label">甲方电话</view><input class="input" type="number" value="{{form.customerPhone}}" disabled="{{signed || readOnly}}" data-key="customerPhone" bindinput="onInput" /></view>
-      <view class="field"><view class="field-label">施工地址</view><input class="input" value="{{form.address}}" disabled="{{signed || readOnly}}" data-key="address" bindinput="onInput" /></view>
+      <view class="field"><view class="field-label">合同编号</view><input class="input {{signed || readOnly ? 'is-locked' : ''}}" value="{{form.number}}" disabled="{{signed || readOnly}}" data-key="number" bindinput="onInput" /></view>
+      <view class="field"><view class="field-label">合同金额（元）</view><input class="input {{signed || readOnly ? 'is-locked' : ''}}" type="digit" value="{{form.amountText}}" disabled="{{signed || readOnly}}" data-key="amountText" bindinput="onInput" /></view>
+      <view class="field"><view class="field-label">甲方（客户）</view><input class="input {{signed || readOnly ? 'is-locked' : ''}}" value="{{form.customerName}}" disabled="{{signed || readOnly}}" data-key="customerName" bindinput="onInput" /></view>
+      <view class="field"><view class="field-label">甲方电话</view><input class="input {{signed || readOnly ? 'is-locked' : ''}}" type="number" value="{{form.customerPhone}}" disabled="{{signed || readOnly}}" data-key="customerPhone" bindinput="onInput" /></view>
+      <view class="field"><view class="field-label">施工地址</view><input class="input {{signed || readOnly ? 'is-locked' : ''}}" value="{{form.address}}" disabled="{{signed || readOnly}}" data-key="address" bindinput="onInput" /></view>
       <view class="row gap-16">
-        <view class="field grow"><view class="field-label">工期（天）</view><input class="input" type="number" value="{{form.durationText}}" disabled="{{signed || readOnly}}" data-key="durationText" bindinput="onInput" /></view>
-        <view class="field grow"><view class="field-label">质保（月）</view><input class="input" type="number" value="{{form.warrantyText}}" disabled="{{signed || readOnly}}" data-key="warrantyText" bindinput="onInput" /></view>
+        <view class="field grow"><view class="field-label">工期（天）</view><input class="input {{signed || readOnly ? 'is-locked' : ''}}" type="number" value="{{form.durationText}}" disabled="{{signed || readOnly}}" data-key="durationText" bindinput="onInput" /></view>
+        <view class="field grow"><view class="field-label">质保（月）</view><input class="input {{signed || readOnly ? 'is-locked' : ''}}" type="number" value="{{form.warrantyText}}" disabled="{{signed || readOnly}}" data-key="warrantyText" bindinput="onInput" /></view>
       </view>
       <view class="field">
         <view class="row between" bindtap="toggleTerms"><text class="field-label">合同条款</text><image class="icon-sm" src="/assets/icons/chevron-down-muted.svg" /></view>
-        <textarea wx:if="{{showTerms}}" class="textarea terms" value="{{form.terms}}" disabled="{{signed || readOnly}}" maxlength="5000" auto-height data-key="terms" bindinput="onInput" />
+        <textarea wx:if="{{showTerms}}" class="textarea terms {{signed || readOnly ? 'is-locked' : ''}}" value="{{form.terms}}" disabled="{{signed || readOnly}}" maxlength="5000" auto-height data-key="terms" bindinput="onInput" />
       </view>
     </view>
 
     <view class="bottom-bar">
-      <button class="btn btn-outline" hover-class="btn-hover" bindtap="more"><image class="icon-sm" src="/assets/icons/layers.svg" />更多</button>
+      <button class="btn btn-outline more" hover-class="btn-hover" bindtap="more"><image class="icon-sm" src="/assets/icons/layers.svg" />更多</button>
       <button wx:if="{{!readOnly}}" class="btn btn-outline" hover-class="btn-hover" bindtap="toggleSign"><image class="icon-sm" src="/assets/icons/signature.svg" />{{signed ? '撤销签订' : '标记签订'}}</button>
       <button wx:if="{{!readOnly}}" class="btn btn-primary" hover-class="btn-hover" loading="{{saving}}" disabled="{{saving}}" bindtap="save">保存</button>
     </view>
   </block>
 </view>
-<view wx:else class="empty">加载中…</view>
+<view wx:else class="page">
+  <view class="hero" style="height: 360rpx" />
+  <view class="card mt-16"><view class="sk-card" style="padding: 0"><view class="skeleton sk-line" /><view class="skeleton sk-line" style="width: 70%" /></view></view>
+</view>
 <privacy-popup id="privacy-popup" />

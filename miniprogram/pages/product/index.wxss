@@ -1,5 +1,8 @@
-.hero { width: 100%; height: 560rpx; background: #ffffff; border-bottom: 1rpx solid var(--rule); }
-.info { padding: 28rpx; }
-.kv { display: flex; justify-content: space-between; gap: 24rpx; padding: 18rpx 0; border-top: 1rpx solid var(--rule); }
-.kv:first-child { border-top: none; padding-top: 0; }
-.desc { white-space: pre-wrap; line-height: 1.7; }
+.hero-img { display: block; width: 100%; height: 600rpx; background: #ffffff; padding: 24rpx; border-bottom: 1rpx solid var(--rule); }
+.info { padding: 36rpx; }
+.price-row { align-items: baseline; gap: 6rpx; }
+.unit { font-size: 28rpx; }
+.kv { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 24rpx; padding: 28rpx 32rpx; }
+.kv + .kv::before { content: ''; position: absolute; top: 0; left: 32rpx; right: 0; height: 1rpx; background: var(--rule); }
+.platforms { justify-content: flex-end; }
+.desc { white-space: pre-wrap; line-height: 1.8; color: var(--ink-secondary); }

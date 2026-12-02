@@ -182,7 +182,7 @@
       <view class="type-modal-head">
         <text class="type-modal-title">{{typeSheetFor === 'place' ? '选择要放置的设备' : '更换设备类型'}}</text>
         <view class="type-modal-close" bindtap="closeTypeSheet">
-          <image class="pm-icon-sm" src="/assets/icons/x-muted.svg" />
+          <image class="pm-icon-sm" src="/assets/icons/x.svg" />
         </view>
       </view>
       <scroll-view scroll-y class="type-modal-body">

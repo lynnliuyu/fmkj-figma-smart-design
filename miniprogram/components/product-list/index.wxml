@@ -2,7 +2,7 @@
   <view class="search">
     <image class="icon-sm" src="/assets/icons/search-muted.svg" />
     <input placeholder="{{deviceType ? '搜索同类型产品' : '搜索产品、品牌、型号'}}" placeholder-class="placeholder" value="{{q}}" confirm-type="search" bindinput="onQuery" />
-    <image wx:if="{{q}}" class="icon-sm" src="/assets/icons/x-muted.svg" bindtap="clearQuery" />
+    <view wx:if="{{q}}" class="clear" bindtap="clearQuery"><image class="icon-xs" src="/assets/icons/x-white.svg" /></view>
   </view>
   <scroll-view wx:if="{{!deviceType}}" scroll-x class="cats" enable-flex>
     <view class="chip {{category === '' ? 'active' : ''}}" data-slug="" bindtap="onCategory">全部</view>
@@ -10,34 +10,42 @@
       <view class="dot" style="background: {{item.color}}" />{{item.name}}
     </view>
   </scroll-view>
-  <view wx:else class="small muted mt-16">只显示「{{typeName}}」类型的在售产品</view>
+  <view wx:else class="notice notice-brand mt-16"><text>只显示「{{typeName}}」类型的在售产品</text></view>
 
-  <view class="row between mt-20">
+  <view class="row between mt-24">
     <text class="small muted">共 {{total}} 款在售产品</text>
     <view class="sort-bar">
       <view wx:for="{{sorts}}" wx:key="value" class="sort-item {{sort === item.value ? 'active' : ''}}" data-value="{{item.value}}" bindtap="onSort">{{item.label}}</view>
     </view>
   </view>
 
-  <view class="card card-flush mt-16">
-    <view wx:for="{{items}}" wx:key="id" class="list-item" hover-class="list-item-hover" data-index="{{index}}" bindtap="onTap">
-      <image class="thumb" src="{{item.imageUrl}}" mode="aspectFit" lazy-load />
-      <view class="grow">
-        <view class="truncate">{{item.name}}</view>
+  <view class="grid mt-16">
+    <view wx:for="{{items}}" wx:key="id" class="pcard" hover-class="list-item-hover" data-index="{{index}}" bindtap="onTap">
+      <view class="pimg"><image class="pimg-img" src="{{item.imageUrl}}" mode="aspectFit" lazy-load /></view>
+      <view class="pbody">
+        <view class="pname clamp-2">{{item.name}}</view>
         <view class="row gap-8 mt-8 small muted">
           <view class="dot" style="background: {{item.type.color}}" />
-          <text class="truncate">{{item.type.name}}{{item.brand ? ' · ' + item.brand : ''}}{{item.sku ? ' · ' + item.sku : ''}}</text>
+          <text class="truncate">{{item.brand || item.type.name}}</text>
+        </view>
+        <view class="row between mt-12">
+          <text class="num pprice">{{item.priceText}}</text>
+          <text wx:if="{{item.unit}}" class="small faint">/{{item.unit}}</text>
         </view>
       </view>
-      <view class="text-right shrink-0">
-        <view class="num">{{item.priceText}}</view>
-        <view wx:if="{{item.unit}}" class="small muted">/{{item.unit}}</view>
-      </view>
     </view>
-    <view wx:if="{{!loading && !items.length}}" class="empty">
-      <image class="icon-lg" src="/assets/icons/package-muted.svg" />
-      <text>没有找到产品</text>
-    </view>
-    <view wx:if="{{loading}}" class="empty small">加载中…</view>
   </view>
+
+  <view wx:if="{{loading && !items.length}}" class="grid mt-16">
+    <view wx:for="{{[1,2,3,4]}}" wx:key="*this" class="pcard"><view class="pimg skeleton" /><view class="pbody"><view class="skeleton sk-line" /><view class="skeleton sk-line mt-12" style="width: 50%" /></view></view>
+  </view>
+  <view wx:if="{{!loading && !items.length}}" class="card mt-16">
+    <view class="empty">
+      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/package-muted.svg" /></view>
+      <text class="title">没有找到产品</text>
+      <text class="small">换个关键词或类别试试</text>
+    </view>
+  </view>
+  <view wx:if="{{loading && items.length}}" class="small muted text-center mt-24">加载中…</view>
+  <view wx:elif="{{items.length && !hasMore}}" class="small faint text-center mt-24">已显示全部</view>
 </view>

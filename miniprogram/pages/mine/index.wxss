@@ -1,8 +1,16 @@
-.stats.two { grid-template-columns: repeat(2, 1fr); }
+.hero-eyebrow { color: rgba(255, 255, 255, 0.6); }
+.profile { display: flex; align-items: center; gap: 28rpx; padding: 8rpx 4rpx 0; }
+.wallet { display: grid; grid-template-columns: 1fr 1fr; gap: 16rpx; }
+.wallet-item { padding: 28rpx 32rpx; border-radius: 32rpx; background: var(--paper); border: 1rpx solid var(--rule); box-shadow: var(--shadow-sm); }
+.wallet-num { font-size: 64rpx; font-weight: 700; line-height: 1; letter-spacing: -2rpx; font-variant-numeric: tabular-nums; }
+.group-label { font-size: 22rpx; font-weight: 600; letter-spacing: 2rpx; color: var(--pencil); padding: 40rpx 8rpx 16rpx; }
+.name-col { max-width: 280rpx; }
+.foot { padding: 0 8rpx; line-height: 1.7; }
 .tier-sheet-body { max-height: 72vh; }
-.tier-list { display: flex; flex-direction: column; gap: 20rpx; margin-bottom: 24rpx; }
-.tier-card { border: 1rpx solid var(--rule); border-radius: 24rpx; padding: 24rpx; background: var(--paper); }
-.tier-pro { border-color: var(--ink-primary); background: #fafafa; }
-.tier-title { font-size: 28rpx; font-weight: 600; }
-.tier-perks { display: flex; flex-direction: column; gap: 8rpx; font-size: 24rpx; color: var(--ink); }
-.tier-perk { line-height: 1.45; }
+.tier-list { display: flex; flex-direction: column; gap: 20rpx; margin-bottom: 32rpx; }
+.tier-card { border: 2rpx solid var(--rule); border-radius: 32rpx; padding: 32rpx; background: var(--paper); }
+.tier-pro { border-color: var(--ink-primary); background: var(--paper-muted); }
+.tier-title { font-size: 32rpx; font-weight: 700; }
+.tier-perks { display: flex; flex-direction: column; gap: 14rpx; font-size: 25rpx; color: var(--ink); }
+.tier-perk { display: flex; gap: 14rpx; line-height: 1.5; align-items: flex-start; }
+.perk-icon { margin-top: 8rpx; }

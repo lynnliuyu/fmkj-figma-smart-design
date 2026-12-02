@@ -1,86 +1,99 @@
 <view class="page page-pad-bottom">
-  <view class="h1">需求清单</view>
-  <view class="small muted mt-8" wx:if="{{result}}">
-    {{result.house.type === 'villa' ? '别墅' : result.house.type === 'duplex' ? '复式' : '平层'}}
-    · {{result.house.bedrooms}}室{{result.house.livingRooms}}厅
-    · {{result.house.area}}㎡{{result.house.areaEstimated ? '（估算，可改）' : ''}}
+  <view wx:if="{{loading}}">
+    <view class="hero" style="height: 400rpx" />
+    <view class="card mt-16"><view class="sk-card" style="padding: 0"><view class="skeleton sk-line" style="width: 50%" /><view class="skeleton sk-line" /><view class="skeleton sk-line" style="width: 70%" /></view></view>
+    <view class="small muted text-center mt-24">正在生成清单…</view>
   </view>
 
-  <view wx:if="{{loading}}" class="card mt-16 small muted">正在生成清单…</view>
-  <view wx:if="{{loadError}}" class="card mt-16">
-    <view class="small muted">{{loadError}}</view>
-    <view wx:if="{{!needsSave}}" class="btn btn-outline btn-sm mt-8" bindtap="retryLoad">重试生成清单</view>
-    <view class="btn btn-outline btn-sm mt-8" bindtap="goBack">返回填写</view>
+  <view wx:if="{{loadError}}" class="card">
+    <view class="empty" style="padding: 24rpx 0">
+      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/alert-muted.svg" /></view>
+      <text class="title">{{needsSave ? '答案还没有保存' : '清单没能生成'}}</text>
+      <text class="small">{{loadError}}</text>
+      <view class="row gap-12 mt-8">
+        <button wx:if="{{!needsSave}}" class="btn btn-outline btn-sm" hover-class="btn-hover" bindtap="retryLoad">重试生成清单</button>
+        <button class="btn btn-primary btn-sm" hover-class="btn-hover" bindtap="goBack">返回填写</button>
+      </view>
+    </view>
   </view>
 
   <block wx:if="{{!loading && result}}">
-    <!-- 设备清单 -->
-    <view class="card card-flush mt-16">
-      <view class="section-title" style="padding:12px 16px 0">设备（{{result.devices.length}} 类）</view>
-      <view class="small muted" style="padding:4px 16px">型号待选的项目会由顾问核对兼容与现场条件后确认。</view>
-      <view wx:for="{{result.devices}}" wx:key="deviceType" class="list-item">
+    <view class="hero">
+      <view class="eyebrow hero-eyebrow">{{result.house.type === 'villa' ? '别墅' : result.house.type === 'duplex' ? '复式' : '平层'}} · {{result.house.bedrooms}} 室 {{result.house.livingRooms}} 厅 · {{result.house.area}}㎡{{result.house.areaEstimated ? '（估算）' : ''}}</view>
+      <view class="small muted mt-24">{{fee.totalLabel}}</view>
+      <view class="est-num mt-4">{{fee.totalText}}</view>
+      <view class="row wrap gap-12 mt-24">
+        <text class="glass-chip">{{result.devices.length}} 类设备</text>
+        <text class="glass-chip">工期约 5–7 个工作日</text>
+      </view>
+    </view>
+    <view wx:if="{{fee.notice}}" class="notice notice-warning mt-16"><image class="icon-sm" src="/assets/icons/alert.svg" /><text class="grow">{{fee.notice}}</text></view>
+
+    <view class="section-title">
+      <text class="title">设备清单</text>
+      <text class="small muted">型号待选的由顾问核对后确认</text>
+    </view>
+    <view class="card card-flush">
+      <view wx:for="{{result.devices}}" wx:key="deviceType" class="list-item dev">
+        <view class="qty-badge">×{{item.qty}}</view>
         <view class="grow">
-          <view class="title">{{item.name || '设备'}} × {{item.qty}}</view>
-          <view class="small muted">{{item.reason}}</view>
-          <view wx:if="{{item.recommendation}}" class="small mt-8">推荐型号：{{item.recommendation.brand}} · {{item.recommendation.name}}（{{item.recommendation.sku}}）</view>
-          <view wx:else class="small muted mt-8">待选型 · 由顾问核对兼容和现场条件</view>
+          <view class="title">{{item.name || '设备'}}</view>
+          <view class="small muted mt-4">{{item.reason}}</view>
+          <view wx:if="{{item.recommendation}}" class="small mt-8 rec">推荐 {{item.recommendation.brand}} · {{item.recommendation.name}}（{{item.recommendation.sku}}）</view>
+          <view wx:else class="small faint mt-8">待选型 · 由顾问核对兼容与现场条件</view>
         </view>
-        <view wx:if="{{!item.editable}}" class="small muted">必需</view>
+        <text wx:if="{{!item.editable}}" class="badge shrink-0">必需</text>
       </view>
     </view>
 
     <view wx:if="{{result.pendingScenes.length}}" class="card mt-16">
-      <view class="section-title">待确认场景</view>
-      <view wx:for="{{result.pendingScenes}}" wx:key="key" class="mt-8">
-        <view class="title">{{item.label}}待确认</view>
-        <view class="small muted">{{item.hint}}</view>
+      <view class="title">待确认场景</view>
+      <view wx:for="{{result.pendingScenes}}" wx:key="key" class="mt-16">
+        <view class="row gap-8"><view class="dot" style="background: #8a5a00" /><text class="title">{{item.label}}待确认</text></view>
+        <view class="small muted mt-4 ind">{{item.hint}}</view>
       </view>
-      <view class="btn btn-outline btn-sm mt-8" bindtap="goBack">返回补充需求</view>
+      <button class="btn btn-outline btn-sm mt-24" hover-class="btn-hover" bindtap="goBack">返回补充需求</button>
     </view>
 
-    <view wx:if="{{result.hints.length}}" class="card mt-16">
-      <view wx:for="{{result.hints}}" wx:key="*this" class="small muted">· {{item}}</view>
+    <view wx:if="{{result.hints.length}}" class="notice mt-16">
+      <view class="grow"><view wx:for="{{result.hints}}" wx:key="*this" class="small hint">{{item}}</view></view>
     </view>
 
-    <!-- 费用：三段 + 不含项 -->
-    <view class="card mt-16">
-      <view class="section-title">费用估算</view>
-      <view class="row between mt-8">
-        <view class="title">① 设备费</view>
-        <view class="small {{fee.hasPending ? 'muted' : 'num'}}">{{fee.equipmentText}}</view>
+    <view class="section-title"><text class="title">费用估算</text></view>
+    <view class="card">
+      <view class="row between">
+        <view class="title">设备费</view>
+        <view class="small {{fee.hasPending ? 'muted' : 'num'}} text-right grow ml-16">{{fee.equipmentText}}</view>
       </view>
-      <view wx:if="{{pricing.pendingPrice.length}}" class="small muted">
-        待查价类别：<text wx:for="{{pricing.pendingPrice}}" wx:key="deviceType">{{item.name}} </text>
+      <view wx:if="{{pricing.pendingPrice.length}}" class="small muted mt-8">待查价类别：<text wx:for="{{pricing.pendingPrice}}" wx:key="deviceType">{{item.name}} </text></view>
+      <view class="divider" />
+      <view class="title">安装调试费</view>
+      <view wx:for="{{pricing.install}}" wx:key="key" class="row between small mt-12">
+        <view class="muted grow">{{item.label}} {{item.qty}}{{item.unit}} × {{item.unitPrice}}</view>
+        <view class="num">¥{{item.subtotal}}</view>
       </view>
-      <view class="divider mt-8"></view>
-      <view class="title mt-8">② 安装调试费</view>
-      <view wx:for="{{pricing.install}}" wx:key="key" class="row between small mt-8">
-        <view class="muted">{{item.label}} {{item.qty}}{{item.unit}} × {{item.unitPrice}}</view>
-        <view>¥{{item.subtotal}}</view>
+      <view class="divider" />
+      <view class="row between">
+        <view class="title">{{fee.totalLabel}}</view>
+        <view class="num total">{{fee.totalText}}</view>
       </view>
-      <view class="divider mt-8"></view>
-      <view class="row between mt-8">
-        <view class="title">③ {{fee.totalLabel}}</view>
-        <view class="num">{{fee.totalText}}</view>
-      </view>
-      <view wx:if="{{fee.notice}}" class="notice notice-warning small mt-8">{{fee.notice}}</view>
-      <view class="small muted mt-8">工期约 {{result.house.areaEstimated ? 5 : 5}}–7 个工作日（估算）</view>
-      <view class="divider mt-8"></view>
-      <view class="small muted mt-8">不含：<text wx:for="{{pricing.exclusions}}" wx:key="*this">{{item}} </text></view>
+      <view class="small faint mt-16">不含：<text wx:for="{{pricing.exclusions}}" wx:key="*this">{{item}} </text></view>
     </view>
 
-    <!-- 提交 -->
     <view wx:if="{{!submitted}}" class="card mt-16">
-      <view class="section-title">留下手机号，顾问联系你（可选）</view>
-      <input class="mt-8" placeholder="小区名称（选填，销售领取前可见）" maxlength="80" value="{{community}}" bindinput="onCommunityInput" />
-      <input class="mt-8" type="number" placeholder="手机号" value="{{phone}}" bindinput="onPhoneInput" />
-      <view class="btn btn-primary btn-block mt-16" bindtap="submit">{{submitting ? '提交中…' : '提交，生成项目草稿'}}</view>
+      <view class="h2">让顾问联系你</view>
+      <view class="small muted mt-8">留下手机号即可，也可以不填，先自己看看。</view>
+      <view class="field mt-16"><input class="input" placeholder="小区名称（选填）" placeholder-class="placeholder" maxlength="80" value="{{community}}" bindinput="onCommunityInput" /></view>
+      <view class="field"><input class="input" type="number" placeholder="手机号" placeholder-class="placeholder" value="{{phone}}" bindinput="onPhoneInput" /></view>
+      <button class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">{{submitting ? '提交中…' : '提交，生成项目草稿'}}</button>
     </view>
-    <view wx:else class="card mt-16">
-      <view class="title">已提交 ✓</view>
-      <view class="small muted mt-8">顾问会在工作台打开这份需求并联系你。已提交，可继续修改，顾问看到的是最新版本。</view>
+    <view wx:else class="card mt-16 done">
+      <view class="row gap-16">
+        <view class="done-ico"><image class="icon" src="/assets/icons/check-white.svg" /></view>
+        <view class="grow"><view class="title">已提交</view><view class="small muted mt-4">顾问会在工作台打开这份需求并联系你，之后仍可修改。</view></view>
+      </view>
     </view>
 
-    <view class="btn btn-outline btn-block mt-16" bindtap="goBack">返回修改</view>
+    <button class="btn btn-outline btn-block mt-16" hover-class="btn-hover" bindtap="goBack">返回修改</button>
   </block>
 </view>

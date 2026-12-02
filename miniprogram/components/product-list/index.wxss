@@ -1,6 +1,15 @@
-.cats { white-space: nowrap; margin-top: 20rpx; display: flex; gap: 12rpx; }
-.cats .chip { margin-right: 12rpx; }
-.mt-20 { margin-top: 20rpx; }
-.sort-bar { display: inline-flex; align-items: center; gap: 4rpx; padding: 4rpx; border-radius: 14rpx; background: var(--paper-muted); }
-.sort-item { height: 48rpx; line-height: 48rpx; padding: 0 18rpx; border-radius: 10rpx; font-size: 22rpx; color: var(--pencil); }
-.sort-item.active { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: 0 1rpx 3rpx rgba(0, 0, 0, 0.08); }
+.cats { white-space: nowrap; margin-top: 24rpx; display: flex; }
+.cats .chip { margin-right: 16rpx; }
+.clear { position: relative; width: 40rpx; height: 40rpx; border-radius: 50%; background: var(--faint); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.sort-bar { display: inline-flex; align-items: center; padding: 6rpx; border-radius: 999rpx; background: var(--paper-sunken); }
+.sort-item { position: relative; height: 52rpx; line-height: 52rpx; padding: 0 22rpx; border-radius: 999rpx; font-size: 22rpx; color: var(--pencil); }
+.sort-item.active { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: 0 2rpx 6rpx rgba(21, 17, 12, 0.1); }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20rpx; }
+.pcard { background: var(--paper); border: 1rpx solid var(--rule); border-radius: 32rpx; overflow: hidden; box-shadow: var(--shadow-sm); }
+.pimg { height: 300rpx; background: #ffffff; display: flex; align-items: center; justify-content: center; border-bottom: 1rpx solid var(--rule); }
+.pimg-img { width: 100%; height: 100%; padding: 20rpx; }
+.pbody { padding: 24rpx; }
+.pname { font-size: 26rpx; font-weight: 500; line-height: 1.4; min-height: 72rpx; }
+.pprice { font-size: 32rpx; letter-spacing: -0.5rpx; }
+.clear::before { content: ''; position: absolute; top: -24rpx; right: -24rpx; bottom: -24rpx; left: -24rpx; }
+.sort-item::before { content: ''; position: absolute; top: -12rpx; right: -4rpx; bottom: -12rpx; left: -4rpx; }

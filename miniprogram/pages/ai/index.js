@@ -1,5 +1,5 @@
 const { api, upload, absUrl, toast } = require('../../utils/request')
-const { syncTabBar } = require('../../utils/tabbar-sync')
+const { syncTabBar, setTabBarHidden } = require('../../utils/tabbar-sync')
 const { requireLogin } = require('../../utils/auth')
 const { getMeta } = require('../../utils/meta')
 const { relTime } = require('../../utils/format')
@@ -90,7 +90,7 @@ function uploadSummary(r) {
   return counts
 }
 
-Page({
+const pageDef = {
   data: {
     messages: [],
     input: '',
@@ -121,6 +121,13 @@ Page({
   onLoad() {
     this.refreshMeta(false)
   },
+
+  /** 任一抽屉打开时隐藏悬浮 Dock，避免盖住抽屉里的内容 */
+  updateTabBar() {
+    const d = this.data
+    setTabBarHidden(this, d.showModelSheet || d.showProjectSheet || d.showTemplateSheet || d.showHistory)
+  },
+
 
   refreshMeta(force) {
     return getMeta(force)
@@ -562,4 +569,30 @@ Page({
       },
     })
   },
+}
+
+// 这些方法会打开或关闭抽屉：执行后同步悬浮 Dock 的显隐
+;[
+  'onShow',
+  'openModelSheet',
+  'closeModelSheet',
+  'selectModel',
+  'openTemplateSheet',
+  'closeTemplateSheet',
+  'selectTemplate',
+  'pickProject',
+  'closeProjectSheet',
+  'selectProject',
+  'openHistory',
+  'closeHistory',
+  'openConversation',
+].forEach((name) => {
+  const fn = pageDef[name]
+  pageDef[name] = function (...args) {
+    const result = fn.apply(this, args)
+    this.updateTabBar()
+    return result
+  }
 })
+
+Page(pageDef)

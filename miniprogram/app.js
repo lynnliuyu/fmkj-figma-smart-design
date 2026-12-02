@@ -1,6 +1,7 @@
 const { getToken } = require('./utils/request')
 const { getIdentity, isOwner } = require('./utils/identity')
 const { captureLaunchTicket, consumePendingWebLogin } = require('./utils/web-login')
+const { setTabBarHidden } = require('./utils/tabbar-sync')
 
 App({
   globalData: {
@@ -49,7 +50,12 @@ App({
       const page = pages[pages.length - 1]
       const popup = page && page.selectComponent && page.selectComponent('#privacy-popup')
       if (popup && popup.request) {
-        popup.request(resolve)
+        // 悬浮 Dock 在页面之上，遮罩盖不住它：弹窗期间先让 Dock 让位，用户选择后恢复
+        setTabBarHidden(page, true)
+        popup.request((result) => {
+          setTabBarHidden(page, false)
+          resolve(result)
+        })
         return
       }
       // 兜底：页面没有挂载组件时走微信原生隐私授权，避免接口被直接拒绝。

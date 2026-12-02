@@ -1,39 +1,41 @@
 <view class="login">
-  <view class="brand">
+  <view class="hero brand">
     <image class="logo" src="/assets/brand/app-icon.png" mode="aspectFit" />
-    <view class="h1 mt-32">繁梦空间</view>
-    <view class="muted mt-8">智能家居设计报价 · 点位图直接出报价，与网页版实时同步</view>
+    <view class="display mt-32 brand-name">繁梦空间</view>
+    <view class="small muted mt-12">智能家居设计报价。点位图直接出报价，与网页版实时同步。</view>
   </view>
 
-  <view wx:if="{{serverError}}" class="notice notice-warning mt-48">
+  <view wx:if="{{serverError}}" class="notice notice-warning mt-24">
     <image class="icon-sm" src="/assets/icons/alert.svg" />
-    <text>连不上服务器 {{host}}。请检查 config.js 里的地址，以及小程序后台的服务器域名配置。</text>
+    <text class="grow">连不上服务器 {{host}}。请检查 config.js 里的地址，以及小程序后台的服务器域名配置。</text>
   </view>
 
   <view wx:if="{{mode === 'wechat'}}" class="panel">
-    <button class="btn btn-primary btn-block" hover-class="btn-hover" loading="{{busy}}" disabled="{{busy}}" bindtap="onWechat">微信一键登录 / 注册</button>
-    <button class="btn btn-outline btn-block mt-16" hover-class="btn-hover" bindtap="toPassword">已有网页账号？邮箱密码登录</button>
-    <view class="small muted text-center mt-24">新用户点击「微信一键登录」将自动开通专属账号并赠送体验积分与示例项目</view>
+    <button class="btn btn-primary btn-lg btn-block" hover-class="btn-hover" loading="{{busy}}" disabled="{{busy}}" bindtap="onWechat">微信一键登录 / 注册</button>
+    <button class="btn btn-outline btn-lg btn-block mt-20" hover-class="btn-hover" bindtap="toPassword">已有网页账号？邮箱密码登录</button>
+    <view class="small muted text-center mt-24 tip">新用户点击「微信一键登录」将自动开通专属账号，并赠送体验积分与示例项目</view>
   </view>
 
   <view wx:else class="panel">
-    <view class="title">{{mode === 'bind' ? '绑定成员账号' : '账号密码登录'}}</view>
-    <view class="small muted mt-8">{{mode === 'bind' ? '输入网页版的成员账号完成绑定，之后即可微信一键登录。' : '使用网页版的成员账号登录，账号由管理员在后台开通。'}}</view>
-    <view class="mt-32">
-      <view class="field">
-        <view class="field-label">邮箱</view>
-        <input class="input" type="text" placeholder="name@company.com" placeholder-class="placeholder" value="{{email}}" bindinput="onEmail" />
+    <view class="card">
+      <view class="h2">{{mode === 'bind' ? '绑定成员账号' : '账号密码登录'}}</view>
+      <view class="small muted mt-8">{{mode === 'bind' ? '输入网页版的成员账号完成绑定，之后即可微信一键登录。' : '使用网页版的成员账号登录，账号由管理员在后台开通。'}}</view>
+      <view class="mt-24">
+        <view class="field">
+          <view class="field-label">邮箱</view>
+          <input class="input" type="text" placeholder="name@company.com" placeholder-class="placeholder" value="{{email}}" bindinput="onEmail" />
+        </view>
+        <view class="field">
+          <view class="field-label">密码</view>
+          <input class="input" password placeholder="请输入密码" placeholder-class="placeholder" value="{{password}}" bindinput="onPassword" confirm-type="done" bindconfirm="onSubmit" />
+        </view>
       </view>
-      <view class="field">
-        <view class="field-label">密码</view>
-        <input class="input" password placeholder="请输入密码" placeholder-class="placeholder" value="{{password}}" bindinput="onPassword" confirm-type="done" bindconfirm="onSubmit" />
-      </view>
+      <button class="btn btn-primary btn-lg btn-block mt-24" hover-class="btn-hover" loading="{{busy}}" disabled="{{busy}}" bindtap="onSubmit">{{mode === 'bind' ? '绑定并登录' : '登录'}}</button>
+      <button wx:if="{{wechatReady}}" class="btn btn-muted btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="toWechat">返回微信登录</button>
+      <view wx:else class="small muted text-center mt-24">服务器暂未开通微信登录（未配置小程序 AppID / AppSecret）</view>
     </view>
-    <button class="btn btn-primary btn-block mt-32" hover-class="btn-hover" loading="{{busy}}" disabled="{{busy}}" bindtap="onSubmit">{{mode === 'bind' ? '绑定并登录' : '登录'}}</button>
-    <button wx:if="{{wechatReady}}" class="btn btn-muted btn-block mt-16" hover-class="btn-hover" bindtap="toWechat">返回微信登录</button>
-    <view wx:else class="small muted text-center mt-24">服务器暂未开通微信登录（未配置小程序 AppID / AppSecret）</view>
   </view>
 
-  <view class="foot small muted">{{host}} · v{{version}}</view>
+  <view class="foot small faint">{{host}} · v{{version}}</view>
 </view>
 <privacy-popup id="privacy-popup" />

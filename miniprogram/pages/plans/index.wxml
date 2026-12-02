@@ -1,28 +1,36 @@
 <view class="page page-pad-bottom">
-  <view class="h1">我的方案</view>
+  <view class="h1">你的家，正在变聪明</view>
   <view class="small muted mt-8">你的需求只保存在这台手机上，凭需求单查看。</view>
 
-  <view wx:if="{{loading}}" class="card mt-16 small muted">正在读取…</view>
+  <view wx:if="{{loading}}" class="card mt-24"><view class="sk-card" style="padding: 0"><view class="skeleton sk-line" style="width: 50%" /><view class="skeleton sk-line" /><view class="skeleton" style="height: 92rpx; border-radius: 999rpx" /></view></view>
 
-  <view wx:elif="{{error}}" class="card mt-16">
-    <view class="small muted">{{error}}</view>
-    <view class="btn btn-outline btn-sm mt-8" bindtap="retry">重试</view>
+  <view wx:elif="{{error}}" class="card mt-24">
+    <view class="empty" style="padding: 24rpx 0">
+      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/alert-muted.svg" /></view>
+      <text class="title">方案没能加载出来</text>
+      <text class="small">{{error}}</text>
+      <button class="btn btn-outline btn-sm mt-8" hover-class="btn-hover" bindtap="retry">重试</button>
+    </view>
   </view>
 
   <block wx:elif="{{token}}">
-    <view class="card mt-16">
-      <view class="section-title">{{project ? project.name : '我的需求'}}</view>
+    <view class="hero mt-24">
+      <view class="eyebrow hero-eyebrow">我的需求</view>
+      <view class="h1 mt-8">{{project ? project.name : '我的需求'}}</view>
       <view wx:if="{{metaText}}" class="small muted mt-8">{{metaText}}</view>
-      <view class="small muted mt-8">{{status === 'converted' ? '已提交给顾问，可继续修改' : status === 'draft' ? '还在填写中' : '已提交'}}</view>
-      <view class="btn btn-primary btn-block mt-16" bindtap="openList">看清单和估算</view>
-      <view class="btn btn-outline btn-block mt-8" bindtap="startNeed">继续修改需求</view>
+      <view class="row mt-24"><text class="glass-chip">{{status === 'converted' ? '已提交给顾问，可继续修改' : status === 'draft' ? '还在填写中' : '已提交'}}</text></view>
     </view>
+    <button class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="openList"><image class="icon-sm" src="/assets/icons/list-checks-white.svg" />看清单和估算</button>
+    <button class="btn btn-outline btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="startNeed">继续修改需求</button>
   </block>
 
-  <view wx:else class="card mt-16">
-    <view class="section-title">还没有方案</view>
-    <view class="small muted mt-8">选几个问题，就能看到设备清单和大概预算。</view>
-    <view class="btn btn-primary btn-block mt-16" bindtap="startNeed">开始填写需求</view>
+  <view wx:else class="card mt-24">
+    <view class="empty">
+      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/clipboard-list-muted.svg" /></view>
+      <text class="title">还没有方案</text>
+      <text class="small">选几个问题，就能看到设备清单和大概预算</text>
+      <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" bindtap="startNeed">开始填写需求</button>
+    </view>
   </view>
 </view>
 <owner-tabbar />

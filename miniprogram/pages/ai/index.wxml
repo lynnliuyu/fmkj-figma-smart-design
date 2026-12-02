@@ -3,16 +3,16 @@
     <view class="chip project-chip {{project ? 'project-chip-active' : ''}}" hover-class="btn-hover" bindtap="pickProject">
       <image class="icon-sm" src="/assets/icons/folder.svg" />
       <text class="truncate">{{project ? project.name : '未关联项目'}}</text>
-      <image wx:if="{{project}}" class="icon-sm" src="/assets/icons/x-muted.svg" catchtap="clearProject" />
+      <view wx:if="{{project}}" class="hit-box" catchtap="clearProject"><image class="icon-sm" src="/assets/icons/x-muted.svg" /></view>
       <image wx:else class="icon-sm" src="/assets/icons/chevron-down-muted.svg" />
     </view>
     <view class="row gap-8">
       <view class="credits-pill">
-        <image class="icon-xs" src="/assets/icons/sparkles.svg" />
+        <image class="icon-xs" src="/assets/icons/sparkles-brand.svg" />
         <text class="num small">{{credits}}</text>
       </view>
-      <view class="icon-btn" hover-class="btn-hover" bindtap="openHistory"><image class="icon" src="/assets/icons/history.svg" /></view>
-      <view class="icon-btn" hover-class="btn-hover" bindtap="newChat"><image class="icon" src="/assets/icons/message-plus.svg" /></view>
+      <view class="icon-btn top-btn" hover-class="btn-hover" bindtap="openHistory"><image class="icon-sm" src="/assets/icons/history.svg" /></view>
+      <view class="icon-btn top-btn" hover-class="btn-hover" bindtap="newChat"><image class="icon-sm" src="/assets/icons/message-plus.svg" /></view>
     </view>
   </view>
 
@@ -24,9 +24,9 @@
   <view wx:if="{{!messages.length}}" class="welcome">
     <view class="welcome-head">
       <view class="welcome-icon">
-        <image class="icon" src="/assets/icons/sparkles.svg" />
+        <image class="icon" src="/assets/icons/sparkles-white.svg" />
       </view>
-      <view class="h2 mt-16">{{project ? '关于「' + project.name + '」，想做点什么？' : '全屋智能 AI 设计助手'}}</view>
+      <view class="display welcome-title mt-24">{{project ? '关于「' + project.name + '」，想做点什么？' : '全屋智能 AI 设计助手'}}</view>
       <view class="small muted mt-8">直接新建项目、上传户型图识图布点、智能配单、生成报价和合同，结果与电脑网页端实时同步。</view>
     </view>
 
@@ -34,14 +34,14 @@
       <view wx:for="{{quickTasks}}" wx:key="title" class="task-card" hover-class="list-item-hover" data-prompt="{{item.prompt}}" bindtap="useQuickTask">
         <view class="row between">
           <text class="task-tag">{{item.tag}}</text>
-          <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
+          <image class="icon-sm" src="/assets/icons/arrow-up-right-muted.svg" />
         </view>
         <view class="task-title mt-8">{{item.title}}</view>
         <view class="small muted mt-4">{{item.desc}}</view>
       </view>
     </view>
 
-    <view class="section-label mt-24">快捷指令</view>
+    <view class="eyebrow mt-32 section-label">快捷指令</view>
     <view class="prompts mt-12">
       <view wx:for="{{prompts}}" wx:key="*this" class="prompt" hover-class="list-item-hover" data-text="{{item}}" bindtap="usePrompt">{{item}}</view>
     </view>
@@ -79,7 +79,7 @@
         <view wx:if="{{item.pending && !item.html && !item.reasoning}}" class="small muted thinking">{{item.status || (item.tools.length ? '正在继续处理…' : '思考中…')}}</view>
         <view wx:elif="{{item.pending && item.status}}" class="small muted thinking">{{item.status}}</view>
         <view wx:if="{{!item.pending && item.text}}" class="row gap-16 msg-actions">
-          <text class="small muted" data-index="{{index}}" bindtap="copy">复制</text>
+          <text class="small muted copy-btn" data-index="{{index}}" bindtap="copy">复制</text>
           <text wx:if="{{item.cost}}" class="small muted">消耗 {{item.cost}} 积分</text>
         </view>
       </block>
@@ -139,10 +139,10 @@
     <view class="sheet">
       <view class="sheet-head">
         <view>
-          <text class="title">选择 AI 模型</text>
+          <text class="h2">选择 AI 模型</text>
           <view class="small muted mt-4">Go 基础 · Plus 视觉多模态 · Pro 深度推理</view>
         </view>
-        <image class="icon" src="/assets/icons/x-muted.svg" bindtap="closeModelSheet" />
+        <view class="sheet-close" hover-class="btn-hover" bindtap="closeModelSheet"><image class="icon-sm" src="/assets/icons/x.svg" /></view>
       </view>
       <scroll-view scroll-y class="sheet-body model-sheet-body">
         <view
@@ -178,10 +178,10 @@
     <view class="sheet">
       <view class="sheet-head">
         <view>
-          <text class="title">关联项目上下文</text>
+          <text class="h2">关联项目上下文</text>
           <view class="small muted mt-4">关联后 AI 可直接读取或修改该项目的点位、报价与合同</view>
         </view>
-        <image class="icon" src="/assets/icons/x-muted.svg" bindtap="closeProjectSheet" />
+        <view class="sheet-close" hover-class="btn-hover" bindtap="closeProjectSheet"><image class="icon-sm" src="/assets/icons/x.svg" /></view>
       </view>
       <scroll-view scroll-y class="sheet-body history">
         <view class="list-item" hover-class="list-item-hover" data-id="" bindtap="selectProject">
@@ -211,10 +211,10 @@
     <view class="sheet">
       <view class="sheet-head">
         <view>
-          <text class="title">AI 技能模板</text>
+          <text class="h2">AI 技能模板</text>
           <view class="small muted mt-4">点选填入指令并自动匹配推荐模型</view>
         </view>
-        <image class="icon" src="/assets/icons/x-muted.svg" bindtap="closeTemplateSheet" />
+        <view class="sheet-close" hover-class="btn-hover" bindtap="closeTemplateSheet"><image class="icon-sm" src="/assets/icons/x.svg" /></view>
       </view>
       <scroll-view scroll-y class="sheet-body model-sheet-body">
         <view wx:for="{{templates}}" wx:key="id" class="model-card" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="selectTemplate">
@@ -235,8 +235,8 @@
     <view class="mask" bindtap="closeHistory" />
     <view class="sheet">
       <view class="sheet-head">
-        <text class="title">最近对话</text>
-        <image class="icon" src="/assets/icons/x-muted.svg" bindtap="closeHistory" />
+        <text class="h2">最近对话</text>
+        <view class="sheet-close" hover-class="btn-hover" bindtap="closeHistory"><image class="icon-sm" src="/assets/icons/x.svg" /></view>
       </view>
       <scroll-view scroll-y class="sheet-body history">
         <view wx:for="{{conversations}}" wx:key="id" class="list-item" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="openConversation" bindlongpress="deleteConversation">

@@ -1,12 +1,20 @@
+<wxs module="u">
+var has = function (list, value) {
+  if (!list) return false
+  return list.indexOf(value) >= 0
+}
+module.exports = { has: has }
+</wxs>
+
 <template name="lighting-options">
   <block wx:for="{{options}}" wx:key="value">
-    <view class="list-item" hover-class="list-item-hover"
+    <view class="opt {{selected === item.value ? 'opt-on' : ''}}" hover-class="list-item-hover"
           data-field="{{field}}" data-value="{{item.value}}" bindtap="pickLighting">
       <view class="grow">
         <view class="title">{{item.label}}</view>
-        <view class="small muted">{{item.explain}}</view>
+        <view class="small muted mt-4">{{item.explain}}</view>
       </view>
-      <view wx:if="{{selected === item.value}}" class="small">✓</view>
+      <view class="check {{selected === item.value ? 'on' : ''}}"><image wx:if="{{selected === item.value}}" class="icon-xs" src="/assets/icons/check-white.svg" /></view>
     </view>
     <view wx:if="{{selected === item.value && item.assetUrl && !failedAssets[item.assetUrl]}}" class="lighting-preview">
       <image class="lighting-preview-image" mode="widthFix" src="{{item.assetUrl}}"
@@ -18,56 +26,59 @@
 
 <template name="security-options">
   <view class="small muted mt-8">按需选择，未确认的安防需求会留在清单里。</view>
-  <view class="label">监控</view>
-  <view class="row wrap gap-8">
+  <view class="label mt-24">监控</view>
+  <view class="row wrap gap-12 mt-12">
     <view wx:for="{{camerasView}}" wx:key="value"
-          class="btn btn-sm {{item.selected ? 'btn-primary' : 'btn-outline'}}"
+          class="chip {{item.selected ? 'active' : ''}}"
           data-value="{{item.value}}" bindtap="pickCamera">{{item.label}}</view>
   </view>
-  <view class="label mt-16">传感器（按需要选，不选就不配）</view>
-  <view class="row wrap gap-8">
+  <view class="label mt-24">传感器（按需要选，不选就不配）</view>
+  <view class="row wrap gap-12 mt-12">
     <view wx:for="{{sensorsView}}" wx:key="value"
-          class="btn btn-sm {{item.selected ? 'btn-primary' : 'btn-outline'}}"
+          class="chip {{item.selected ? 'active' : ''}}"
           data-value="{{item.value}}" bindtap="toggleSensor">{{item.label}}</view>
   </view>
-  <view wx:for="{{selectedSensors}}" wx:key="value"
-        class="small muted mt-8">· {{item.label}}：{{item.explain}}</view>
+  <view wx:if="{{selectedSensors.length}}" class="notice mt-16">
+    <view class="grow"><view wx:for="{{selectedSensors}}" wx:key="value" class="small expl">{{item.label}}：{{item.explain}}</view></view>
+  </view>
 </template>
 
-<view class="page page-pad-bottom">
+<view class="page page-pad-bar">
   <view class="h1">帮我出方案</view>
   <view class="small muted mt-8">说不清需求也没关系，选几个问题就能看到清单和大概预算。</view>
 
-  <!-- 三条入口 -->
-  <view class="row gap-8 mt-16">
-    <view class="btn {{entry === 'scene' ? 'btn-primary' : 'btn-outline'}} btn-sm grow" data-key="scene" bindtap="switchEntry">按场景选</view>
-    <view class="btn {{entry === 'budget' ? 'btn-primary' : 'btn-outline'}} btn-sm grow" data-key="budget" bindtap="switchEntry">按预算选</view>
-    <view class="btn {{entry === 'wizard' ? 'btn-primary' : 'btn-outline'}} btn-sm grow" data-key="wizard" bindtap="switchEntry">六步问卷</view>
+  <view class="seg mt-24">
+    <view class="seg-item {{entry === 'scene' ? 'active' : ''}}" data-key="scene" bindtap="switchEntry">按场景选</view>
+    <view class="seg-item {{entry === 'budget' ? 'active' : ''}}" data-key="budget" bindtap="switchEntry">按预算选</view>
+    <view class="seg-item {{entry === 'wizard' ? 'active' : ''}}" data-key="wizard" bindtap="switchEntry">分步问卷</view>
   </view>
+
+  <view wx:if="{{loading}}" class="card mt-16"><view class="sk-card" style="padding: 0"><view class="skeleton sk-line" style="width: 56%" /><view class="skeleton sk-line" /><view class="skeleton sk-line" style="width: 70%" /></view></view>
 
   <!-- ① 按场景选 -->
   <block wx:if="{{entry === 'scene'}}">
     <view class="card mt-16">
-      <view class="section-title">你最想要哪些能力？</view>
+      <view class="h2">你最想要哪些能力？</view>
       <view class="small muted mt-8">可多选，选完自动带出设备与数量，后面还能改。</view>
-      <view class="row wrap gap-8 mt-16">
+      <view class="row wrap gap-12 mt-24">
         <view wx:for="{{sceneCardsView}}" wx:key="value"
-              class="btn btn-sm {{item.selected ? 'btn-primary' : 'btn-outline'}}"
+              class="chip {{item.selected ? 'active' : ''}}"
               data-value="{{item.value}}" bindtap="toggleSceneCard">{{item.label}}</view>
       </view>
-      <view wx:for="{{selectedSceneCards}}" wx:key="value"
-            class="small muted mt-8">· {{item.label}}：{{item.explain}}</view>
+      <view wx:if="{{selectedSceneCards.length}}" class="notice mt-24">
+        <view class="grow"><view wx:for="{{selectedSceneCards}}" wx:key="value" class="small expl">{{item.label}}：{{item.explain}}</view></view>
+      </view>
     </view>
 
     <view wx:if="{{securitySceneSelected}}" class="card mt-16">
-      <view class="section-title">安防与传感</view>
+      <view class="h2">安防与传感</view>
       <template is="security-options" data="{{camerasView: camerasView, sensorsView: sensorsView, selectedSensors: selectedSensors}}" />
     </view>
 
     <view class="card mt-16">
-      <view class="section-title">灯光想怎么做？</view>
+      <view class="h2">灯光想怎么做？</view>
       <template is="lighting-options" data="{{options: catalog.options.lightingDesigns, field: 'design', selected: answers.lighting.design, failedAssets: failedAssets}}" />
-      <view class="section-title mt-16">光色</view>
+      <view class="label mt-32">光色</view>
       <template is="lighting-options" data="{{options: catalog.options.lightingColors, field: 'color', selected: answers.lighting.color, failedAssets: failedAssets}}" />
     </view>
   </block>
@@ -75,52 +86,55 @@
   <!-- ② 按预算选 -->
   <block wx:if="{{entry === 'budget'}}">
     <view class="card mt-16">
-      <view class="section-title">这套房子大概想花多少？</view>
+      <view class="h2">这套房子大概想花多少？</view>
       <view class="small muted mt-8">只是估算参考，不是报价；选完会反推能做到哪些场景。</view>
-      <view wx:for="{{catalog.options.budgetBands}}" wx:key="value"
-            class="list-item" hover-class="list-item-hover"
-            data-value="{{item.value}}" bindtap="pickBudget">
-        <view class="grow"><view class="title">{{item.label}}</view></view>
-        <view wx:if="{{answers.budgetBand === item.value}}" class="small">✓</view>
+      <view class="budget-grid mt-24">
+        <view wx:for="{{catalog.options.budgetBands}}" wx:key="value"
+              class="budget {{answers.budgetBand === item.value ? 'budget-on' : ''}}" hover-class="btn-hover"
+              data-value="{{item.value}}" bindtap="pickBudget">
+          <view class="budget-label">{{item.label}}</view>
+          <view class="small budget-unit">元</view>
+        </view>
       </view>
     </view>
   </block>
 
-  <!-- ③ 六步问卷 -->
+  <!-- ③ 分步问卷 -->
   <block wx:if="{{entry === 'wizard'}}">
-    <view class="row between mt-16">
-      <view class="small muted">第 {{step + 1}} / {{steps.length}} 步</view>
-    </view>
-    <view class="row wrap gap-8 mt-8">
-      <view wx:for="{{steps}}" wx:key="key"
-            class="btn btn-sm {{step === index ? 'btn-primary' : 'btn-outline'}}"
-            data-step="{{index}}" bindtap="jumpStep">{{index + 1}}</view>
+    <view class="wiz mt-16">
+      <view class="row between">
+        <text class="small muted">第 {{step + 1}} 步，共 {{steps.length}} 步</text>
+        <text class="small num">{{steps[step].title}}</text>
+      </view>
+      <view class="steps mt-12">
+        <view wx:for="{{steps}}" wx:key="key" class="step {{index <= step ? 'done' : ''}}" data-step="{{index}}" bindtap="jumpStep" />
+      </view>
     </view>
 
     <view class="card mt-16">
-      <view class="section-title">{{steps[step].title}}</view>
+      <view class="h2">{{steps[step].title}}</view>
       <view class="small muted mt-8">{{steps[step].hint}}</view>
 
       <!-- 0 房子 -->
       <block wx:if="{{steps[step].key === 'house'}}">
-        <view class="label mt-16">户型</view>
-        <view class="row wrap gap-8">
+        <view class="label mt-24">户型</view>
+        <view class="row wrap gap-12 mt-12">
           <view wx:for="{{catalog.options.houseTypes}}" wx:key="value"
-                class="btn btn-sm {{answers.house.type === item.value ? 'btn-primary' : 'btn-outline'}}"
+                class="chip {{answers.house.type === item.value ? 'active' : ''}}"
                 data-field="type" data-value="{{item.value}}" bindtap="pickHouse">{{item.label}}</view>
         </view>
-        <view class="label mt-16">几室（可改）</view>
-        <view class="row wrap gap-8">
+        <view class="label mt-24">几室（可改）</view>
+        <view class="row wrap gap-12 mt-12">
           <view wx:for="{{[2,3,4,5]}}" wx:key="*this"
-                class="btn btn-sm {{answers.house.bedrooms === item ? 'btn-primary' : 'btn-outline'}}"
+                class="chip {{answers.house.bedrooms === item ? 'active' : ''}}"
                 data-field="bedrooms" data-value="{{item}}" bindtap="pickHouse">{{item}} 室</view>
         </view>
-        <view class="label mt-16">建筑面积（㎡，可留空按户型估算）</view>
-        <input class="mt-8" type="number" placeholder="例如 120" value="{{answers.house.area}}" bindinput="onAreaInput" />
-        <view class="label mt-16">装修阶段</view>
-        <view class="row wrap gap-8">
+        <view class="label mt-24">建筑面积（㎡，可留空按户型估算）</view>
+        <input class="input mt-12" type="number" placeholder="例如 120" placeholder-class="placeholder" value="{{answers.house.area}}" bindinput="onAreaInput" />
+        <view class="label mt-24">装修阶段</view>
+        <view class="row wrap gap-12 mt-12">
           <view wx:for="{{catalog.options.stages}}" wx:key="value"
-                class="btn btn-sm {{answers.house.stage === item.value ? 'btn-primary' : 'btn-outline'}}"
+                class="chip {{answers.house.stage === item.value ? 'active' : ''}}"
                 data-field="stage" data-value="{{item.value}}" bindtap="pickHouse">{{item.label}}</view>
         </view>
       </block>
@@ -128,22 +142,22 @@
       <!-- 1 灯光 -->
       <block wx:if="{{steps[step].key === 'lighting'}}">
         <template is="lighting-options" data="{{options: catalog.options.lightingDesigns, field: 'design', selected: answers.lighting.design, failedAssets: failedAssets}}" />
-        <view class="section-title mt-16">光色</view>
+        <view class="label mt-32">光色</view>
         <template is="lighting-options" data="{{options: catalog.options.lightingColors, field: 'color', selected: answers.lighting.color, failedAssets: failedAssets}}" />
       </block>
 
       <!-- 2 智能程度 -->
       <block wx:if="{{steps[step].key === 'level'}}">
         <view wx:for="{{catalog.options.tiers}}" wx:key="value"
-              class="list-item" hover-class="list-item-hover"
+              class="opt {{answers.level.tier === item.value ? 'opt-on' : ''}}" hover-class="list-item-hover"
               data-value="{{item.value}}" bindtap="pickTier">
-          <view class="grow"><view class="title">{{item.label}}</view><view class="small muted">{{item.explain}}</view></view>
-          <view wx:if="{{answers.level.tier === item.value}}" class="small">✓</view>
+          <view class="grow"><view class="title">{{item.label}}</view><view class="small muted mt-4">{{item.explain}}</view></view>
+          <view class="check {{answers.level.tier === item.value ? 'on' : ''}}"><image wx:if="{{answers.level.tier === item.value}}" class="icon-xs" src="/assets/icons/check-white.svg" /></view>
         </view>
-        <view class="label mt-16">平时怎么用</view>
-        <view class="row wrap gap-8">
+        <view class="label mt-24">平时怎么用</view>
+        <view class="row wrap gap-12 mt-12">
           <view wx:for="{{catalog.options.habits}}" wx:key="value"
-                class="btn btn-sm {{answers.level.prefer === item.value ? 'btn-primary' : 'btn-outline'}}"
+                class="chip {{answers.level.prefer === item.value ? 'active' : ''}}"
                 data-value="{{item.value}}" bindtap="pickHabit">{{item.label}}</view>
         </view>
       </block>
@@ -155,18 +169,18 @@
 
       <!-- 4 面板 -->
       <block wx:if="{{steps[step].key === 'panels'}}">
-        <view class="list-item" hover-class="list-item-hover" data-value="screenSwitch" bindtap="togglePanel">
-          <view class="grow"><view class="title">开关带屏</view><view class="small muted">能看温湿度/场景，单价更贵</view></view>
-          <view wx:if="{{answers.panels.screenSwitch}}" class="small">✓</view>
+        <view class="opt {{answers.panels.screenSwitch ? 'opt-on' : ''}}" hover-class="list-item-hover" data-value="screenSwitch" bindtap="togglePanel">
+          <view class="grow"><view class="title">开关带屏</view><view class="small muted mt-4">能看温湿度和场景，单价更贵</view></view>
+          <view class="check {{answers.panels.screenSwitch ? 'on' : ''}}"><image wx:if="{{answers.panels.screenSwitch}}" class="icon-xs" src="/assets/icons/check-white.svg" /></view>
         </view>
-        <view class="list-item" hover-class="list-item-hover" data-value="lock" bindtap="togglePanel">
-          <view class="grow"><view class="title">智能门锁</view><view class="small muted">指纹开门，可触发回家模式</view></view>
-          <view wx:if="{{answers.panels.lock}}" class="small">✓</view>
+        <view class="opt {{answers.panels.lock ? 'opt-on' : ''}}" hover-class="list-item-hover" data-value="lock" bindtap="togglePanel">
+          <view class="grow"><view class="title">智能门锁</view><view class="small muted mt-4">指纹开门，可触发回家模式</view></view>
+          <view class="check {{answers.panels.lock ? 'on' : ''}}"><image wx:if="{{answers.panels.lock}}" class="icon-xs" src="/assets/icons/check-white.svg" /></view>
         </view>
-        <view class="label mt-16">中控屏</view>
-        <view class="row wrap gap-8">
+        <view class="label mt-24">中控屏</view>
+        <view class="row wrap gap-12 mt-12">
           <view wx:for="{{catalog.options.panelOptions.centralScreen}}" wx:key="value"
-                class="btn btn-sm {{answers.panels.centralScreen === item.value ? 'btn-primary' : 'btn-outline'}}"
+                class="chip {{answers.panels.centralScreen === item.value ? 'active' : ''}}"
                 data-value="{{item.value}}" bindtap="pickCentral">{{item.label}}</view>
         </view>
       </block>
@@ -174,39 +188,46 @@
       <!-- 5 场景 -->
       <block wx:if="{{steps[step].key === 'scenes'}}">
         <view wx:for="{{catalog.options.scenes}}" wx:key="value"
-              class="list-item" hover-class="list-item-hover"
+              class="opt {{u.has(answers.scenes, item.value) ? 'opt-on' : ''}}" hover-class="list-item-hover"
               data-value="{{item.value}}" bindtap="toggleScene">
-          <view class="grow"><view class="title">{{item.label}}</view><view class="small muted">{{item.explain}}</view></view>
-          <view wx:if="{{answers.scenes.indexOf(item.value) >= 0}}" class="small">✓</view>
+          <view class="grow"><view class="title">{{item.label}}</view><view class="small muted mt-4">{{item.explain}}</view></view>
+          <view class="check {{u.has(answers.scenes, item.value) ? 'on' : ''}}"><image wx:if="{{u.has(answers.scenes, item.value)}}" class="icon-xs" src="/assets/icons/check-white.svg" /></view>
         </view>
       </block>
 
       <!-- 6 生态 -->
       <block wx:if="{{steps[step].key === 'ecosystem'}}">
         <view wx:for="{{catalog.options.ecosystems}}" wx:key="value"
-              class="list-item" hover-class="list-item-hover"
+              class="opt {{answers.ecosystem.primary === item.value ? 'opt-on' : ''}}" hover-class="list-item-hover"
               data-value="{{item.value}}" bindtap="pickEcosystem">
           <view class="grow">
-            <view class="title">{{item.label}} · {{item.positioning}}</view>
-            <view class="small muted">优点：{{item.pros}}</view>
-            <view class="small muted">注意：{{item.cons}}</view>
-            <view class="small muted">适合：{{item.who}}</view>
+            <view class="title">{{item.label}}</view>
+            <view class="small muted mt-4">{{item.positioning}}</view>
+            <view class="small mt-12 pc"><text class="pc-tag pro">优点</text>{{item.pros}}</view>
+            <view class="small mt-8 pc"><text class="pc-tag con">注意</text>{{item.cons}}</view>
+            <view class="small mt-8 pc"><text class="pc-tag who">适合</text>{{item.who}}</view>
           </view>
-          <view wx:if="{{answers.ecosystem.primary === item.value}}" class="small">✓</view>
+          <view class="check {{answers.ecosystem.primary === item.value ? 'on' : ''}}"><image wx:if="{{answers.ecosystem.primary === item.value}}" class="icon-xs" src="/assets/icons/check-white.svg" /></view>
         </view>
-        <view class="small muted mt-16">{{catalog.options.ecosystemNotes.matter}}</view>
-        <view class="small muted mt-8">{{catalog.options.ecosystemNotes.hybrid}}</view>
+        <view class="notice notice-brand mt-16"><text class="grow">{{catalog.options.ecosystemNotes.matter}}</text></view>
+        <view class="notice mt-12"><text class="grow">{{catalog.options.ecosystemNotes.hybrid}}</text></view>
       </block>
 
-      <view class="row gap-8 mt-24">
-        <view class="btn btn-outline btn-sm grow" bindtap="prevStep" wx:if="{{step > 0}}">上一步</view>
-        <view class="btn btn-primary btn-sm grow" bindtap="nextStep" wx:if="{{step < steps.length - 1}}">下一步</view>
+      <view class="row gap-12 mt-32">
+        <button class="btn btn-outline grow" hover-class="btn-hover" bindtap="prevStep" wx:if="{{step > 0}}">上一步</button>
+        <button class="btn btn-muted grow" hover-class="btn-hover" bindtap="nextStep" wx:if="{{step < steps.length - 1}}">下一步</button>
       </view>
     </view>
   </block>
 
-  <view class="btn btn-primary btn-block mt-24" bindtap="openResult">{{opening ? '正在确认最新答案…' : '看清单和估算'}}</view>
-  <view class="small muted mt-8" wx:if="{{saving || saveMessage}}">{{saving ? '正在同步到服务器…' : saveMessage}}</view>
-  <view class="btn btn-outline btn-sm mt-8" wx:if="{{saveFailed}}" bindtap="retrySave">{{draftConflict ? '用本机答案重试' : '重试保存'}}</view>
-  <view class="small muted mt-8">不确定的都能跳过；看到清单后还能改数量。</view>
+  <view wx:if="{{saveMessage || saving}}" class="save-status mt-16 {{saveFailed ? 'bad' : ''}}">
+    <view class="dot" style="background: {{saveFailed ? '#b4232f' : saving ? '#8a5a00' : '#17713a'}}" />
+    <text class="small grow">{{saving ? '正在同步到服务器…' : saveMessage}}</text>
+    <view wx:if="{{saveFailed}}" class="text-btn" hover-class="btn-hover" bindtap="retrySave">{{draftConflict ? '用本机答案重试' : '重试保存'}}</view>
+  </view>
+  <view class="small faint mt-16 text-center">不确定的都能跳过，看到清单后还能改数量。</view>
+
+  <view class="bottom-bar">
+    <button class="btn btn-primary btn-lg" hover-class="btn-hover" loading="{{opening}}" disabled="{{opening}}" bindtap="openResult">{{opening ? '正在确认最新答案…' : '看清单和估算'}}</button>
+  </view>
 </view>

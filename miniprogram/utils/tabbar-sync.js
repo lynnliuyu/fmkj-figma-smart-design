@@ -37,4 +37,14 @@ function syncTabBar(page, isOwner) {
   bar.setData({ selected: index })
 }
 
-module.exports = { STAFF_TAB_INDEX, OWNER_TAB_INDEX, syncTabBar }
+/**
+ * 弹层（底部抽屉）打开时隐藏悬浮 Dock，关闭后恢复。
+ * Dock 在页面之上的独立层，页面里的 z-index 盖不住它，只能让它让位。
+ */
+function setTabBarHidden(page, hidden) {
+  if (!page || typeof page.getTabBar !== 'function') return
+  const bar = page.getTabBar()
+  if (bar && typeof bar.setCovered === 'function') bar.setCovered(Boolean(hidden))
+}
+
+module.exports = { STAFF_TAB_INDEX, OWNER_TAB_INDEX, syncTabBar, setTabBarHidden }

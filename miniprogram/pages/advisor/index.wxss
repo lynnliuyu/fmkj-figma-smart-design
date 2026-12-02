@@ -1,0 +1,2 @@
+.adv-icon { background: #ffffff; }
+.adv-phone { font-size: 48rpx; font-weight: 700; letter-spacing: -1rpx; font-variant-numeric: tabular-nums; }

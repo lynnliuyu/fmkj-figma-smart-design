@@ -1,15 +1,29 @@
-.credits { display: flex; align-items: baseline; gap: 6rpx; height: 44rpx; padding: 0 16rpx; border-radius: 999rpx; background: var(--paper-muted); }
-.credits-num { font-size: 24rpx; font-weight: 600; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
-.credits-label { font-size: 20rpx; color: var(--pencil); }
-.group-title { font-size: 24rpx; font-weight: 500; color: var(--pencil); padding: 0 4rpx 12rpx; }
-.stats-plain { gap: 0; border-top: 1rpx solid var(--rule); border-bottom: 1rpx solid var(--rule); }
-.stats-plain .stat { background: transparent; border: none; border-radius: 0; padding: 18rpx 0; text-align: left; }
-.stats-plain .stat + .stat { border-left: 1rpx solid var(--rule); padding-left: 20rpx; }
-.stats-plain .stat .num { font-size: 36rpx; font-weight: 600; }
-.mt-4 { margin-top: 4rpx; }
-.quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16rpx; }
-.quick-item { display: flex; flex-direction: column; align-items: center; gap: 12rpx; padding: 24rpx 0 20rpx; border-radius: 24rpx; background: var(--paper); border: 1rpx solid var(--rule); }
-.quick-icon { width: 72rpx; height: 72rpx; border-radius: 20rpx; background: var(--paper-muted); display: flex; align-items: center; justify-content: center; }
-.scan-banner { display: flex; align-items: center; gap: 16rpx; padding: 16rpx 20rpx; border-radius: 16rpx; background: var(--paper); border: 1rpx solid var(--rule); }
-.scan-icon { width: 64rpx; height: 64rpx; border-radius: 16rpx; background: var(--paper-muted); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.scan-title { font-size: 26rpx; font-weight: 500; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 24rpx; padding-top: 8rpx; }
+.credits { display: flex; align-items: center; gap: 8rpx; height: 64rpx; padding: 0 24rpx 0 20rpx; border-radius: 999rpx; background: var(--paper); border: 1rpx solid var(--rule); box-shadow: var(--shadow-sm); flex-shrink: 0; }
+.credits-num { font-size: 28rpx; font-weight: 700; font-variant-numeric: tabular-nums; }
+.credits-label { font-size: 22rpx; color: var(--pencil); }
+
+.hero-eyebrow { color: rgba(255, 255, 255, 0.6); }
+.hero-main { align-items: baseline; gap: 8rpx; margin-top: 8rpx; }
+.hero-num { font-size: 128rpx; font-weight: 700; line-height: 1; letter-spacing: -4rpx; font-variant-numeric: tabular-nums; }
+.hero-unit { font-size: 32rpx; color: rgba(255, 255, 255, 0.64); }
+.hero-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16rpx; margin-top: 40rpx; }
+.hero-stat { padding: 20rpx 22rpx; border-radius: 24rpx; background: rgba(255, 255, 255, 0.1); border: 1rpx solid rgba(255, 255, 255, 0.12); display: flex; flex-direction: column; gap: 6rpx; }
+.hero-stat-num { font-size: 40rpx; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.hero-stat-label { font-size: 22rpx; color: rgba(255, 255, 255, 0.64); }
+
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 16rpx; }
+.action { display: flex; flex-direction: column; gap: 6rpx; padding: 28rpx; border-radius: 32rpx; background: var(--paper); border: 1rpx solid var(--rule); box-shadow: var(--shadow-sm); }
+.action .icon-tile { margin-bottom: 16rpx; }
+.action-title { font-size: 30rpx; font-weight: 600; }
+.shortcuts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16rpx; }
+.shortcut { display: flex; align-items: center; justify-content: center; gap: 10rpx; height: 80rpx; border-radius: 999rpx; background: var(--paper-muted); font-size: 26rpx; font-weight: 500; }
+
+.scan-banner { display: flex; align-items: center; gap: 24rpx; padding: 24rpx 28rpx; border-radius: 32rpx; background: var(--paper); border: 1rpx dashed var(--rule-strong); }
+.scan-title { font-size: 28rpx; font-weight: 600; }
+
+.proj { align-items: flex-start; }
+.proj-side { display: flex; flex-direction: column; align-items: flex-end; gap: 12rpx; flex-shrink: 0; }
+.mini-steps { display: flex; gap: 6rpx; width: 220rpx; }
+.mini-step { flex: 1; height: 8rpx; border-radius: 8rpx; background: var(--rule-strong); }
+.mini-step.done { background: var(--ink-primary); }

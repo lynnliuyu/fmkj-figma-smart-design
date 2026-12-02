@@ -1,70 +1,13 @@
-.privacy-mask {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  z-index: 9999;
-  background: rgba(0, 0, 0, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 48rpx;
-}
-
-.privacy-panel {
-  width: 100%;
-  max-width: 620rpx;
-  background: #ffffff;
-  border-radius: 24rpx;
-  padding: 40rpx 36rpx 28rpx;
-  box-sizing: border-box;
-}
-
-.privacy-title {
-  font-size: 34rpx;
-  font-weight: 600;
-  color: #171717;
-  text-align: center;
-}
-
-.privacy-text {
-  margin-top: 24rpx;
-  font-size: 27rpx;
-  line-height: 1.7;
-  color: #52525b;
-}
-
-.privacy-link {
-  color: #2563eb;
-}
-
-.privacy-actions {
-  margin-top: 32rpx;
-  display: flex;
-  gap: 20rpx;
-}
-
-.privacy-btn {
-  flex: 1;
-  height: 84rpx;
-  line-height: 84rpx;
-  padding: 0;
-  margin: 0;
-  border-radius: 16rpx;
-  font-size: 30rpx;
-}
-
-.privacy-btn::after {
-  border: none;
-}
-
-.privacy-btn-ghost {
-  background: #f4f4f5;
-  color: #52525b;
-}
-
-.privacy-btn-primary {
-  background: #171717;
-  color: #ffffff;
-}
+.privacy-mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 9999; background: rgba(21, 17, 12, 0.5); display: flex; align-items: center; justify-content: center; padding: 48rpx; animation: fade-in 0.2s ease; }
+.privacy-panel { width: 100%; max-width: 640rpx; background: #ffffff; border-radius: 48rpx; padding: 48rpx 40rpx 32rpx; box-sizing: border-box; box-shadow: 0 32rpx 96rpx rgba(21, 17, 12, 0.3); animation: pop-in 0.3s cubic-bezier(0.24, 1, 0.4, 1); }
+.privacy-title { font-size: 38rpx; font-weight: 700; color: #15110c; text-align: center; letter-spacing: -0.5rpx; }
+.privacy-text { margin-top: 24rpx; font-size: 27rpx; line-height: 1.75; color: #5e574e; }
+.privacy-link { color: #225bff; }
+.privacy-actions { margin-top: 40rpx; display: flex; gap: 20rpx; }
+.privacy-btn { flex: 1; height: 96rpx; line-height: 96rpx; padding: 0; margin: 0; border-radius: 999rpx; font-size: 30rpx; font-weight: 600; width: auto; }
+.privacy-btn::after { border: none; }
+.btn-hover { opacity: 0.78; }
+.privacy-btn-ghost { background: #f1ede6; color: #5e574e; }
+.privacy-btn-primary { background: #15110c; color: #ffffff; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.94) translateY(24rpx); } to { opacity: 1; transform: scale(1) translateY(0); } }

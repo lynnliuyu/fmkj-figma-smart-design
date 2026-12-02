@@ -1,6 +1,8 @@
-page { background: #ffffff; }
-.login { min-height: 100vh; padding: 120rpx 56rpx 64rpx; display: flex; flex-direction: column; }
-.brand { display: flex; flex-direction: column; align-items: flex-start; }
-.logo { width: 104rpx; height: 104rpx; border-radius: 26rpx; box-shadow: 0 8rpx 24rpx rgba(63, 59, 219, 0.22); }
-.panel { margin-top: 72rpx; }
-.foot { margin-top: auto; padding-top: 48rpx; text-align: center; }
+page { background: var(--canvas); }
+.login { min-height: 100vh; padding: 16rpx 32rpx 64rpx; display: flex; flex-direction: column; }
+.brand { padding: 56rpx 48rpx 56rpx; }
+.logo { display: block; width: 120rpx; height: 120rpx; border-radius: 32rpx; box-shadow: 0 12rpx 36rpx rgba(0, 0, 0, 0.4); }
+.brand-name { letter-spacing: -1rpx; }
+.panel { margin-top: auto; padding-top: 48rpx; }
+.tip { padding: 0 24rpx; line-height: 1.7; }
+.foot { padding-top: 40rpx; text-align: center; }

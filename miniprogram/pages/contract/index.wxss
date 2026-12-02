@@ -1,12 +1,16 @@
-.radio { width: 40rpx; height: 40rpx; border-radius: 50%; border: 2rpx solid var(--rule); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.radio { width: 44rpx; height: 44rpx; border-radius: 50%; border: 3rpx solid var(--rule-strong); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .radio.on { background: var(--ink-primary); border-color: var(--ink-primary); }
-.mt-4 { margin-top: 4rpx; }
-.doc-card { border-top: 6rpx solid var(--ink-primary); }
-.doc-summary { padding: 16rpx 20rpx; border-radius: 16rpx; background: var(--paper-muted); font-size: 25rpx; }
-.doc-kv { display: flex; justify-content: space-between; align-items: center; gap: 16rpx; padding: 10rpx 0; border-top: 1rpx solid var(--rule); }
-.doc-kv:first-child { border-top: none; padding-top: 0; }
-.doc-kv:last-child { padding-bottom: 0; }
-.pay { padding: 24rpx 28rpx; border-top: 1rpx solid var(--rule); }
-.pay:first-child { border-top: none; }
-.pct { width: 140rpx; flex: none; text-align: right; }
+.doc-eyebrow { color: rgba(255, 255, 255, 0.6); }
+.doc-no { font-size: 32rpx; }
+.doc-status { display: inline-flex; align-items: center; height: 52rpx; padding: 0 22rpx; border-radius: 999rpx; background: rgba(255, 190, 70, 0.22); color: #ffd58a; font-size: 24rpx; font-weight: 600; line-height: 1; }
+.doc-status.signed { background: rgba(60, 200, 110, 0.22); color: #8ff0b4; }
+.doc-amount { font-size: 76rpx; font-weight: 700; letter-spacing: -2rpx; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.kv { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 24rpx; padding: 28rpx 32rpx; font-size: 28rpx; }
+.kv + .kv::before { content: ''; position: absolute; top: 0; left: 32rpx; right: 0; height: 1rpx; background: var(--rule); }
+.pay { position: relative; padding: 28rpx 32rpx; }
+.pay + .pay::before, .pay + .list-item::before { content: ''; position: absolute; top: 0; left: 32rpx; right: 0; height: 1rpx; background: var(--rule); }
+.pay-amt { font-size: 32rpx; }
+.recv { color: var(--green); font-weight: 600; }
+.pct { width: 148rpx; flex: none; text-align: right; }
 .terms { margin-top: 12rpx; font-size: 26rpx; line-height: 1.7; }
+.more { padding: 0 28rpx; flex: none; }

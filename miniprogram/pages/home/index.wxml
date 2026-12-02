@@ -1,5 +1,5 @@
 <view class="page page-pad-bottom">
-  <view class="row between">
+  <view class="top">
     <view class="grow">
       <view class="label">{{greeting}}</view>
       <view class="row gap-12 mt-4">
@@ -8,76 +8,91 @@
       </view>
     </view>
     <view class="credits" hover-class="btn-hover" bindtap="toAi">
+      <image class="icon-xs" src="/assets/icons/sparkles-brand.svg" />
       <text class="credits-num">{{me.aiCredits || 0}}</text>
       <text class="credits-label">积分</text>
     </view>
   </view>
 
-  <view class="group-title mt-24">概览</view>
-  <view class="stats stats-plain">
-    <view class="stat" hover-class="list-item-hover" bindtap="toProjects">
-      <text class="label">进行中项目</text>
-      <text class="num">{{stats.activeProjects || 0}}</text>
+  <view class="hero mt-24">
+    <view class="eyebrow hero-eyebrow">进行中项目</view>
+    <view class="row hero-main">
+      <text class="hero-num">{{stats.activeProjects || 0}}</text>
+      <text class="hero-unit">个</text>
     </view>
-    <view class="stat" hover-class="list-item-hover" bindtap="toProjects">
-      <text class="label">待确认报价</text>
-      <text class="num">{{stats.sentQuotes || 0}}</text>
-    </view>
-    <view class="stat" hover-class="list-item-hover" bindtap="toProjects">
-      <text class="label">待签合同</text>
-      <text class="num">{{stats.draftContracts || 0}}</text>
+    <view class="hero-stats">
+      <view class="hero-stat" hover-class="btn-hover" bindtap="toProjects">
+        <text class="hero-stat-num">{{stats.sentQuotes || 0}}</text>
+        <text class="hero-stat-label">待确认报价</text>
+      </view>
+      <view class="hero-stat" hover-class="btn-hover" bindtap="toProjects">
+        <text class="hero-stat-num">{{stats.draftContracts || 0}}</text>
+        <text class="hero-stat-label">待签合同</text>
+      </view>
+      <view class="hero-stat" hover-class="btn-hover" bindtap="toProjects">
+        <text class="hero-stat-num">{{stats.signedContracts || 0}}</text>
+        <text class="hero-stat-label">已签合同</text>
+      </view>
     </view>
   </view>
 
-  <view class="group-title mt-24">快捷操作</view>
-  <view class="quick">
-    <view class="quick-item" hover-class="list-item-hover" bindtap="newProject">
-      <view class="quick-icon"><image class="icon" src="/assets/icons/plus.svg" /></view>
-      <text class="small">新建项目</text>
+  <view class="actions mt-24">
+    <view class="action" hover-class="btn-hover" bindtap="newProject">
+      <view class="icon-tile icon-tile-ink"><image class="icon" src="/assets/icons/plus-white.svg" /></view>
+      <view class="action-title">新建项目</view>
+      <view class="small muted">录入客户与户型</view>
     </view>
-    <view class="quick-item" hover-class="list-item-hover" bindtap="aiFloorPlan">
-      <view class="quick-icon"><image class="icon" src="/assets/icons/image-plus.svg" /></view>
-      <text class="small">户型图识别</text>
+    <view class="action" hover-class="btn-hover" bindtap="aiFloorPlan">
+      <view class="icon-tile icon-tile-brand"><image class="icon" src="/assets/icons/scan-line-brand.svg" /></view>
+      <view class="action-title">AI 识图布点</view>
+      <view class="small muted">上传户型图自动识别</view>
     </view>
-    <view class="quick-item" hover-class="list-item-hover" bindtap="toAi">
-      <view class="quick-icon"><image class="icon" src="/assets/icons/sparkles.svg" /></view>
-      <text class="small">AI 助手</text>
-    </view>
-    <view class="quick-item" hover-class="list-item-hover" bindtap="toProducts">
-      <view class="quick-icon"><image class="icon" src="/assets/icons/package.svg" /></view>
-      <text class="small">产品库</text>
-    </view>
+  </view>
+
+  <view class="shortcuts mt-16">
+    <view class="shortcut" hover-class="btn-hover" bindtap="toAi"><image class="icon-sm" src="/assets/icons/sparkles.svg" /><text>AI 助手</text></view>
+    <view class="shortcut" hover-class="btn-hover" bindtap="toProducts"><image class="icon-sm" src="/assets/icons/package.svg" /><text>产品库</text></view>
+    <view class="shortcut" hover-class="btn-hover" bindtap="toProjects"><image class="icon-sm" src="/assets/icons/folder-kanban.svg" /><text>全部项目</text></view>
   </view>
 
   <view class="scan-banner mt-24" hover-class="list-item-hover" bindtap="scanWebLogin">
-    <view class="scan-icon"><image class="icon-sm" src="/assets/icons/maximize.svg" /></view>
+    <view class="icon-tile"><image class="icon" src="/assets/icons/monitor.svg" /></view>
     <view class="grow">
       <view class="scan-title">扫码登录电脑网页端</view>
-      <view class="small muted">在大屏编辑点位图、切换方案模板与导出合同 PDF</view>
+      <view class="small muted mt-4">大屏编辑点位图、切换方案模板、导出合同 PDF</view>
     </view>
     <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
   </view>
 
   <view class="section-title">
     <text class="title">最近项目</text>
-    <view class="row gap-8 small muted" bindtap="toProjects">全部<image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" /></view>
+    <view class="section-link" hover-class="btn-hover" bindtap="toProjects">全部<image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" /></view>
   </view>
-  <view class="card card-flush">
-    <view wx:for="{{recentProjects}}" wx:key="id" class="list-item" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="openProject">
+  <view wx:if="{{loading}}" class="card card-flush">
+    <view class="sk-card"><view class="skeleton sk-line" style="width: 56%" /><view class="skeleton sk-line" style="width: 84%" /><view class="skeleton sk-line" style="width: 40%" /></view>
+  </view>
+  <view wx:else class="card card-flush">
+    <view wx:for="{{recentProjects}}" wx:key="id" class="list-item proj" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="openProject">
       <view class="grow">
         <view class="row gap-8">
           <text class="title truncate">{{item.displayName}}</text>
           <text wx:if="{{item.isDemo}}" class="badge badge-brand shrink-0">示例</text>
-          <text class="badge {{item.stageBadge}} shrink-0">{{item.stageLabel}}</text>
         </view>
         <view class="small muted mt-8 truncate">{{item.metaLine}}</view>
+        <view class="mini-steps mt-16">
+          <view wx:for="{{item.steps}}" wx:for-item="done" wx:key="index" class="mini-step {{done ? 'done' : ''}}" />
+        </view>
       </view>
-      <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
+      <view class="proj-side">
+        <text class="badge {{item.stageBadge}}">{{item.stageLabel}}</text>
+        <text class="small faint">{{item.time}}</text>
+      </view>
     </view>
-    <view wx:if="{{!loading && !recentProjects.length}}" class="empty">
-      <image class="icon-lg" src="/assets/icons/folder-muted.svg" />
-      <text>还没有进行中的项目</text>
-      <button class="btn btn-primary btn-sm" hover-class="btn-hover" bindtap="newProject">新建项目</button>
+    <view wx:if="{{!recentProjects.length}}" class="empty">
+      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/folder-muted.svg" /></view>
+      <text class="title">还没有进行中的项目</text>
+      <text class="small">新建一个项目，开始布点与报价</text>
+      <button class="btn btn-primary btn-sm mt-8" hover-class="btn-hover" bindtap="newProject">新建项目</button>
     </view>
   </view>
 
@@ -85,9 +100,10 @@
     <view class="section-title"><text class="title">最近报价</text></view>
     <view class="card card-flush">
       <view wx:for="{{recentQuotes}}" wx:key="id" class="list-item" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="openQuote">
+        <view class="icon-tile"><image class="icon" src="/assets/icons/receipt.svg" /></view>
         <view class="grow">
-          <view class="truncate">{{item.title}}</view>
-          <view class="small muted mt-8 truncate">{{item.projectName || '未关联项目'}} · {{item.time}}</view>
+          <view class="truncate title">{{item.title}}</view>
+          <view class="small muted mt-4 truncate">{{item.projectName || '未关联项目'}} · {{item.time}}</view>
         </view>
         <view class="text-right shrink-0">
           <view class="num">{{item.totalText}}</view>

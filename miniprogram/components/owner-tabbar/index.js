@@ -1,15 +1,16 @@
 const { tabsFor } = require('../../utils/identity')
 
 const ICONS = {
-  home: '/assets/tab/home.png',
-  'home-active': '/assets/tab/home-active.png',
-  list: '/assets/tab/ai.png',
-  'list-active': '/assets/tab/ai-active.png',
-  chat: '/assets/tab/mine.png',
-  'chat-active': '/assets/tab/mine-active.png',
-  mine: '/assets/tab/mine.png',
-  'mine-active': '/assets/tab/mine-active.png',
+  'pages/home/index': 'grid-2x2',
+  'pages/projects/index': 'folder-kanban',
+  'pages/ai/index': 'sparkles',
+  'pages/products/index': 'package',
+  'pages/mine/index': 'user',
+  'pages/plans/index': 'house',
+  'pages/lists/index': 'list-checks',
+  'pages/advisor/index': 'headset',
 }
+const iconOf = (path, active) => `/assets/icons/${ICONS[path] || 'grid-2x2'}${active ? '-white' : '-muted'}.svg`
 
 /**
  * 业主版页面内导航。
@@ -36,8 +37,8 @@ Component({
       const path = current ? current.route : ''
       const list = tabsFor('owner').map((tab) => ({
         ...tab,
-        iconPath: ICONS[tab.icon],
-        selectedIconPath: ICONS[`${tab.icon}-active`],
+        iconPath: iconOf(tab.pagePath, false),
+        selectedIconPath: iconOf(tab.pagePath, true),
       }))
       this.setData({ list, selected: Math.max(0, list.findIndex((t) => t.pagePath === path)) })
     },

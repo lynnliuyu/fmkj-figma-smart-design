@@ -6,7 +6,7 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 const inline = (s) =>
   esc(s)
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/`([^`]+)`/g, '<span style="font-family:Menlo,monospace;background:#f5f5f5;padding:0 3px;border-radius:3px">$1</span>')
+    .replace(/`([^`]+)`/g, '<span style="font-family:Menlo,monospace;background:#f1ede6;padding:0 3px;border-radius:3px">$1</span>')
 const cells = (line) => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
 
 function toHtml(md) {
@@ -20,10 +20,10 @@ function toHtml(md) {
       const rows = []
       while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(cells(lines[i++]))
       i--
-      const td = 'padding:5px 8px;border-bottom:1px solid #e5e5e5;text-align:left'
+      const td = 'padding:5px 8px;border-bottom:1px solid #e6e0d6;text-align:left'
       html +=
         '<table style="width:100%;border-collapse:collapse;font-size:13px;margin:4px 0"><tr>' +
-        head.map((h) => '<th style="' + td + ';color:#737373;font-weight:500">' + inline(h) + '</th>').join('') +
+        head.map((h) => '<th style="' + td + ';color:#776f65;font-weight:500">' + inline(h) + '</th>').join('') +
         '</tr>' +
         rows.map((r) => '<tr>' + r.map((c) => '<td style="' + td + '">' + inline(c) + '</td>').join('') + '</tr>').join('') +
         '</table>'
@@ -40,7 +40,7 @@ function toHtml(md) {
       html += '<div>' + inline(line) + '</div>'
     }
   }
-  return '<div style="font-size:15px;line-height:1.65;color:#0a0a0a;word-break:break-all">' + html + '</div>'
+  return '<div style="font-size:15px;line-height:1.65;color:#15110c;word-break:break-all">' + html + '</div>'
 }
 
 module.exports = { toHtml }

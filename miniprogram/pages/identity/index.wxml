@@ -1,16 +1,19 @@
 <view class="page">
-  <view class="h1">你是哪一种用户？</view>
-  <view class="small muted mt-8">选择后可在「我的」里随时切换。</view>
+  <view class="eyebrow mt-16">欢迎使用繁梦空间</view>
+  <view class="display mt-12">你是哪一种用户？</view>
+  <view class="small muted mt-12">选择后可在「我的」里随时切换，不会丢失数据。</view>
 
-  <view class="card mt-24" hover-class="list-item-hover" data-identity="owner" bindtap="choose">
-    <view class="h2">我是业主</view>
-    <view class="small muted mt-8">想看看家里做智能家居大概多少钱。免登录，直接填需求、看清单、找顾问。</view>
-    <view class="btn btn-primary btn-block mt-16">以业主身份进入</view>
+  <view class="id-card id-owner mt-32" hover-class="btn-hover" data-identity="owner" bindtap="choose">
+    <view class="icon-tile id-icon"><image class="icon" src="/assets/icons/house-brand.svg" /></view>
+    <view class="h2 mt-24">我是业主</view>
+    <view class="small id-desc mt-8">想知道家里做智能家居大概多少钱。免登录，直接填需求、看清单、找顾问。</view>
+    <view class="id-go mt-24">以业主身份进入<image class="icon-sm" src="/assets/icons/arrow-right-white.svg" /></view>
   </view>
 
-  <view class="card mt-16" hover-class="list-item-hover" data-identity="vendor" bindtap="choose">
-    <view class="h2">我是集成商</view>
-    <view class="small muted mt-8">管理项目、报价、客户。需要员工账号登录。</view>
-    <view class="btn btn-outline btn-block mt-16">以集成商身份进入</view>
+  <view class="card mt-16 id-vendor" hover-class="btn-hover" data-identity="vendor" bindtap="choose">
+    <view class="icon-tile"><image class="icon" src="/assets/icons/folder-kanban.svg" /></view>
+    <view class="h2 mt-24">我是集成商</view>
+    <view class="small muted mt-8">管理项目、报价与客户。需要员工账号登录。</view>
+    <view class="id-go id-go-light mt-24">以集成商身份进入<image class="icon-sm" src="/assets/icons/arrow-right.svg" /></view>
   </view>
 </view>

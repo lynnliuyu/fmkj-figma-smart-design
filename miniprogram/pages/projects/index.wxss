@@ -1,1 +1,7 @@
-/* 使用全局样式 */
+.clear { position: relative; width: 40rpx; height: 40rpx; border-radius: 50%; background: var(--faint); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.proj { align-items: flex-start; }
+.proj-side { display: flex; flex-direction: column; align-items: flex-end; gap: 12rpx; flex-shrink: 0; }
+.mini-steps { display: flex; gap: 6rpx; width: 220rpx; }
+.mini-step { flex: 1; height: 8rpx; border-radius: 8rpx; background: var(--rule-strong); }
+.mini-step.done { background: var(--ink-primary); }
+.clear::before { content: ''; position: absolute; top: -24rpx; right: -24rpx; bottom: -24rpx; left: -24rpx; }

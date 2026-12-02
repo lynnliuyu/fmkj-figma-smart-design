@@ -1,84 +1,109 @@
 <view class="page page-pad-bottom">
-  <view wx:if="{{guest}}" class="card">
-    <view class="h2">业主版</view>
-    <view class="small muted mt-8">免登录使用。需求、清单和顾问都在底部导航里。</view>
+  <view wx:if="{{guest}}" class="hero">
+    <view class="eyebrow hero-eyebrow">{{identityLabel}}</view>
+    <view class="h1 mt-8">免登录使用</view>
+    <view class="small muted mt-8">需求、清单和顾问都在底部导航里，不用注册。</view>
   </view>
 
-  <view wx:if="{{!guest}}" class="card row gap-24">
+  <view wx:if="{{!guest}}" class="profile">
     <view class="avatar">{{initial}}</view>
     <view class="grow">
-      <view class="h2 truncate">{{me.name}}</view>
-      <view class="small muted mt-8 truncate">{{me.email}}</view>
+      <view class="row gap-8"><text class="h2 truncate">{{me.name}}</text><text wx:if="{{me.membershipBadge}}" class="tier-pill {{me.membershipBadge}}">{{me.membershipBadge}}</text></view>
+      <view class="small muted mt-4 truncate">{{me.email}}</view>
       <view class="small muted truncate">{{me.phone || '未填写手机号'}}</view>
     </view>
-    <view class="icon-btn" hover-class="btn-hover" bindtap="openEdit"><image class="icon" src="/assets/icons/pencil.svg" /></view>
+    <view class="icon-btn" hover-class="btn-hover" bindtap="openEdit"><image class="icon-sm" src="/assets/icons/pencil.svg" /></view>
   </view>
 
-  <view wx:if="{{!guest}}" class="stats two mt-24">
-    <view class="stat"><text class="label">AI 积分</text><text class="num">{{me.aiCredits || 0}}</text></view>
-    <view class="stat" bindtap="openRedeem"><text class="label">会员等级</text><text class="num">{{me.membershipBadge || 'Go'}}</text></view>
+  <view wx:if="{{!guest}}" class="wallet mt-24">
+    <view class="wallet-item" hover-class="btn-hover" bindtap="openRedeem">
+      <view class="label">AI 积分</view>
+      <view class="wallet-num mt-8">{{me.aiCredits || 0}}</view>
+      <view class="small link mt-4">兑换 / 充值</view>
+    </view>
+    <view class="wallet-item" hover-class="btn-hover" bindtap="openRedeem">
+      <view class="label">会员等级</view>
+      <view class="wallet-num mt-8">{{me.membershipBadge || 'Go'}}</view>
+      <view class="small link mt-4">查看权益</view>
+    </view>
   </view>
 
-  <view class="card card-flush mt-24">
+  <view class="group-label">功能</view>
+  <view class="card card-flush">
     <view class="list-item" hover-class="list-item-hover" bindtap="switchIdentity">
-      <image class="icon" src="/assets/icons/layers.svg" />
+      <view class="icon-tile"><image class="icon" src="/assets/icons/users.svg" /></view>
       <text class="grow">切换身份</text>
       <text class="small muted">{{identityLabel}}</text>
+      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
     <view class="list-item" hover-class="list-item-hover" bindtap="openNeed">
-      <image class="icon" src="/assets/icons/sparkles.svg" />
+      <view class="icon-tile icon-tile-brand"><image class="icon" src="/assets/icons/sparkles-brand.svg" /></view>
       <text class="grow">帮我出方案</text>
       <text class="small muted">选几个问题就有清单</text>
+      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
     <view wx:if="{{!guest}}" class="list-item" hover-class="list-item-hover" bindtap="openRedeem">
-      <image class="icon" src="/assets/icons/sparkles.svg" />
+      <view class="icon-tile"><image class="icon" src="/assets/icons/crown.svg" /></view>
       <text class="grow">兑换码激活 / 充积分</text>
       <text class="small muted">{{me.membershipLabel || '输入兑换码'}}</text>
+      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
     <view class="list-item" hover-class="list-item-hover" bindtap="scanWebLogin">
-      <image class="icon" src="/assets/icons/maximize.svg" />
+      <view class="icon-tile"><image class="icon" src="/assets/icons/scan-line.svg" /></view>
       <text class="grow">扫码登录电脑端</text>
       <text class="small muted">扫一扫电脑二维码</text>
+      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
-    <view wx:if="{{!guest}}" class="list-item" hover-class="list-item-hover" bindtap="wechat">
-      <image class="icon" src="/assets/icons/link.svg" />
+  </view>
+
+  <view wx:if="{{!guest}}" class="group-label">账号与公司</view>
+  <view wx:if="{{!guest}}" class="card card-flush">
+    <view class="list-item" hover-class="list-item-hover" bindtap="wechat">
+      <view class="icon-tile"><image class="icon" src="/assets/icons/link.svg" /></view>
       <text class="grow">微信绑定</text>
       <text class="small muted">{{me.wechatBound ? '解除绑定' : '用微信登录时绑定'}}</text>
+      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
-    <view wx:if="{{!guest}}" class="list-item" hover-class="list-item-hover" bindtap="company">
-      <image class="icon" src="/assets/icons/building.svg" />
+    <view class="list-item" hover-class="list-item-hover" bindtap="company">
+      <view class="icon-tile"><image class="icon" src="/assets/icons/building.svg" /></view>
       <text class="grow">公司信息</text>
-      <text class="small muted truncate">{{companyName}}</text>
+      <text class="small muted truncate name-col">{{companyName}}</text>
+      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
-    <view wx:if="{{!guest}}" class="list-item" hover-class="list-item-hover" bindtap="plugins">
-      <image class="icon" src="/assets/icons/layers.svg" />
+    <view class="list-item" hover-class="list-item-hover" bindtap="plugins">
+      <view class="icon-tile"><image class="icon" src="/assets/icons/layers.svg" /></view>
       <text class="grow">已启用插件</text>
       <text class="small muted">{{pluginCount}} 个</text>
+      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
+  </view>
+
+  <view class="group-label">关于</view>
+  <view class="card card-flush">
     <view class="list-item">
-      <image class="icon" src="/assets/icons/file.svg" />
+      <view class="icon-tile"><image class="icon" src="/assets/icons/file.svg" /></view>
       <text class="grow">服务器</text>
-      <text class="small muted truncate">{{host}}</text>
+      <text class="small muted truncate name-col">{{host}}</text>
     </view>
     <view class="list-item">
-      <image class="icon" src="/assets/icons/check.svg" />
+      <view class="icon-tile"><image class="icon" src="/assets/icons/badge-check.svg" /></view>
       <text class="grow">版本</text>
       <text class="small muted">v{{version}}</text>
     </view>
     <view class="list-item" hover-class="list-item-hover" bindtap="privacy">
-      <image class="icon" src="/assets/icons/lock.svg" />
+      <view class="icon-tile"><image class="icon" src="/assets/icons/shield-check.svg" /></view>
       <text class="grow">隐私保护指引</text>
-      <text class="small muted">查看</text>
+      <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
   </view>
-  <view class="small muted mt-24">账号、产品库和插件由管理员在网页版后台维护；小程序与网页版使用同一份数据。</view>
+  <view class="small faint mt-24 foot">账号、产品库和插件由管理员在网页版后台维护，小程序与网页版使用同一份数据。</view>
 
   <button wx:if="{{!guest}}" class="btn btn-danger btn-block mt-32" hover-class="btn-hover" bindtap="logout"><image class="icon-sm" src="/assets/icons/logout.svg" />退出登录</button>
 
   <block wx:if="{{editing}}">
     <view class="mask" bindtap="closeEdit" />
     <view class="sheet">
-      <view class="sheet-head"><text class="title">修改资料</text><image class="icon" src="/assets/icons/x-muted.svg" bindtap="closeEdit" /></view>
+      <view class="sheet-head"><text class="h2">修改资料</text><view class="sheet-close" hover-class="btn-hover" bindtap="closeEdit"><image class="icon-sm" src="/assets/icons/x.svg" /></view></view>
       <view class="sheet-body">
         <view class="field"><view class="field-label">姓名</view><input class="input" value="{{form.name}}" data-key="name" bindinput="onInput" /></view>
         <view class="field"><view class="field-label">手机号（作为联系人显示在报价单上）</view><input class="input" type="number" value="{{form.phone}}" data-key="phone" bindinput="onInput" /></view>
@@ -90,20 +115,20 @@
   <block wx:if="{{redeeming}}">
     <view class="mask" bindtap="closeRedeem" />
     <view class="sheet">
-      <view class="sheet-head"><text class="title">Go / Plus / Pro 会员权益与兑换</text><image class="icon" src="/assets/icons/x-muted.svg" bindtap="closeRedeem" /></view>
+      <view class="sheet-head"><text class="h2">会员权益与兑换</text><view class="sheet-close" hover-class="btn-hover" bindtap="closeRedeem"><image class="icon-sm" src="/assets/icons/x.svg" /></view></view>
       <scroll-view scroll-y class="sheet-body tier-sheet-body">
         <view class="tier-list">
           <view class="tier-card tier-pro">
             <view class="row between">
               <text class="tier-title">Plus 专业版</text>
-              <text class="badge badge-ink">推荐订阅</text>
+              <text class="badge badge-ink">推荐</text>
             </view>
-            <view class="small muted mt-8">独立设计师与工作室高定交付首选</view>
+            <view class="small muted mt-4">独立设计师与工作室高定交付首选</view>
             <view class="tier-perks mt-16">
-              <view class="tier-perk">✓ 每月赠 300 AI 积分 · 50 个项目 · 5 人协同</view>
-              <view class="tier-perk">✓ 解锁 Plus 高阶视觉多模态模型（Qwen-VL-Max / 豆包 Vision / GLM-4V-Plus）</view>
-              <view class="tier-perk">✓ 解锁墨金臻选、智域科技、晨曦暖调、素白极简模板 + 6 套报价风格</view>
-              <view class="tier-perk">✓ 解锁 DWG 导入、强弱电布线表、场景移交单与一键交付资料包</view>
+              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>每月赠 300 AI 积分 · 50 个项目 · 5 人协同</text></view>
+              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>解锁 Plus 高阶视觉多模态模型（Qwen-VL-Max / 豆包 Vision / GLM-4V-Plus）</text></view>
+              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>解锁墨金臻选、智域科技、晨曦暖调、素白极简模板与 6 套报价风格</text></view>
+              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>解锁 DWG 导入、强弱电布线表、场景移交单与一键交付资料包</text></view>
             </view>
           </view>
 
@@ -112,34 +137,34 @@
               <text class="tier-title">Pro 旗舰版</text>
               <text class="badge">旗舰尊享</text>
             </view>
-            <view class="small muted mt-8">适合全屋智能集成商与工程交付团队</view>
+            <view class="small muted mt-4">适合全屋智能集成商与工程交付团队</view>
             <view class="tier-perks mt-16">
-              <view class="tier-perk">✓ 每月赠 1,000 AI 积分 · 不限项目数 · 不限协作成员</view>
-              <view class="tier-perk">✓ 独占 Pro 满血深度推理模型（DeepSeek-R1 / 通义 QwQ-Plus / QVQ-Max）</view>
-              <view class="tier-perk">✓ 包含 Plus 全部特权 + 独占「东方雅韵」顶奢别墅模板与采购备货核验单</view>
+              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>每月赠 1,000 AI 积分 · 不限项目数 · 不限协作成员</text></view>
+              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>独占 Pro 满血深度推理模型（DeepSeek-R1 / 通义 QwQ-Plus / QVQ-Max）</text></view>
+              <view class="tier-perk"><image class="icon-xs perk-icon" src="/assets/icons/check.svg" /><text>包含 Plus 全部特权，并独占「东方雅韵」顶奢别墅模板与采购备货核验单</text></view>
             </view>
           </view>
         </view>
 
         <view class="field">
           <view class="field-label">兑换码（激活会员时长或充值 AI 积分）</view>
-          <input class="input" placeholder="如 FMKJ-XXXX-XXXX-XXXX" value="{{redeemCode}}" bindinput="onRedeemInput" />
+          <input class="input" placeholder="如 FMKJ-XXXX-XXXX-XXXX" placeholder-class="placeholder" value="{{redeemCode}}" bindinput="onRedeemInput" />
         </view>
         <button class="btn btn-primary btn-block mt-24" hover-class="btn-hover" loading="{{saving}}" bindtap="submitRedeem">立即兑换</button>
 
         <view wx:if="{{me.creditTasks && me.creditTasks.length}}" class="mt-32">
-          <view class="field-label">免费领积分 · 绑定与福利任务</view>
-          <view class="card card-flush mt-8">
+          <view class="eyebrow">免费领积分</view>
+          <view class="card card-flush mt-12">
             <view wx:for="{{me.creditTasks}}" wx:key="id" class="list-item">
               <view class="grow">
                 <view class="row gap-12">
                   <text>{{item.title}}</text>
-                  <text class="badge">+{{item.credits}}分</text>
+                  <text class="badge badge-brand">+{{item.credits}} 分</text>
                 </view>
                 <view class="small muted mt-4">{{item.description}}</view>
               </view>
               <text wx:if="{{item.claimed}}" class="small muted">已领取</text>
-              <button wx:elif="{{item.eligible}}" class="btn btn-primary btn-sm" data-id="{{item.id}}" bindtap="claimTask">领取</button>
+              <button wx:elif="{{item.eligible}}" class="btn btn-primary btn-sm" hover-class="btn-hover" data-id="{{item.id}}" bindtap="claimTask">领取</button>
               <text wx:else class="small muted">待完成</text>
             </view>
           </view>
