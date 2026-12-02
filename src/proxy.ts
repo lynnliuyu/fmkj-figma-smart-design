@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
+import { mcpFloorFilenameProject } from '@/lib/mcp-floor-media'
 import { decodePathSegment } from '@/lib/safe-path-decode'
 
 const AI_CHANNELS_PREFIX = '/api/ai/channels/'
+const MEDIA_FILE_PREFIX = '/api/media/file/'
 
 /**
  * 畸形百分号编码的渠道 key 必须在 Next 的路由匹配层之前拦掉。
@@ -34,16 +36,29 @@ function hasMalformedChannelSegment(pathname: string): boolean {
  *
  * 处理方式：转成一次内部 GET，只回传状态码与响应头，丢掉 body —— 这正是 HEAD 的语义。
  */
-async function handleMediaHead(request: NextRequest): Promise<Response> {
-  const res = await fetch(new URL(request.url), {
+async function handleMediaHead(request: NextRequest, privateFloor: boolean): Promise<Response> {
+  const target = new URL(request.url)
+  const probeHeaders = new Headers({ 'x-media-head-probe': '1' })
+  if (privateFloor) {
+    target.protocol = 'http:'
+    target.hostname = '127.0.0.1'
+    target.port = process.env.PORT || '3000'
+    for (const key of ['authorization', 'cookie']) {
+      const value = request.headers.get(key)
+      if (value) probeHeaders.set(key, value)
+    }
+  }
+  const res = await fetch(target, {
     method: 'GET',
-    headers: { 'x-media-head-probe': '1' },
+    headers: probeHeaders,
     cache: 'no-store',
+    ...(privateFloor ? { redirect: 'error' as const } : {}),
   })
   const headers = new Headers(res.headers)
   // 这两项与「没有 body」矛盾，按规范不该出现在 HEAD 响应里
   headers.delete('content-length')
   headers.delete('content-encoding')
+  if (privateFloor) headers.set('Cache-Control', 'private, no-store')
   return new Response(null, { status: res.status, headers })
 }
 
@@ -60,9 +75,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.json({ ok: false, error: '找不到这个渠道' }, { status: 404 })
   }
 
-  if (request.method === 'HEAD' && request.nextUrl.pathname.startsWith('/api/media/file/')) {
+  const mediaFilename = request.nextUrl.pathname.startsWith(MEDIA_FILE_PREFIX)
+    ? decodePathSegment(request.nextUrl.pathname.slice(MEDIA_FILE_PREFIX.length))
+    : null
+  const privateFloor = Boolean(mediaFilename && mcpFloorFilenameProject(mediaFilename))
+  if (request.method === 'HEAD' && request.nextUrl.pathname.startsWith(MEDIA_FILE_PREFIX)) {
     try {
-      return await handleMediaHead(request)
+      return await handleMediaHead(request, privateFloor)
     } catch {
       // 探测失败就放行，让下游按原样处理 —— 不能因为一个 HEAD 探测而影响正常请求
     }
@@ -70,7 +89,9 @@ export async function proxy(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set('x-pathname', request.nextUrl.pathname + request.nextUrl.search)
-  return NextResponse.next({ request: { headers: requestHeaders } })
+  const response = NextResponse.next({ request: { headers: requestHeaders } })
+  if (privateFloor) response.headers.set('Cache-Control', 'private, no-store')
+  return response
 }
 
 export const config = {

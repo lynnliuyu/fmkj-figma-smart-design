@@ -2,12 +2,13 @@ import { mcpPlugin } from '@payloadcms/plugin-mcp'
 import { APIError, definePlugin, type PayloadRequest } from 'payload'
 
 import { isMember } from '@/lib/access'
+import { MCP_FLOOR_MAX_BASE64 } from '@/lib/mcp-floor-media'
 import { authenticateMcpKey, markMcpKeyUsed, type McpKeyScope } from '@/lib/mcp-keys'
 import { isMcpSameOrigin } from '@/lib/mcp-origin'
 import { consumeRateLimit } from '@/lib/rate-limit'
 import { getMcpBusinessTools, type McpBusinessTool } from '@/plugins/personal-mcp-tools'
 
-const scopes = new WeakMap<PayloadRequest, McpKeyScope>()
+const identities = new WeakMap<PayloadRequest, { id: string; scope: McpKeyScope }>()
 const noStore = { 'Cache-Control': 'no-store' }
 const unauthorized = () =>
   Response.json(
@@ -27,10 +28,18 @@ async function callTool(
   input: Record<string, unknown>,
   req: PayloadRequest,
 ) {
-  const scope = scopes.get(req)
-  if (!scope || !req.user || !isMember(req)) return toolResult({ error: '未授权' }, true)
-  if (!tool.readOnly && scope !== 'read_write') {
+  const key = identities.get(req)
+  if (!key || !req.user || !isMember(req)) return toolResult({ error: '未授权' }, true)
+  if (!tool.readOnly && key.scope !== 'read_write') {
     return toolResult({ error: '此密钥为只读，写入操作需要读写密钥' }, true)
+  }
+  if (tool.usesVision?.(input)) {
+    const rate = consumeRateLimit('mcp-vision:' + key.id, 6, 5 * 60_000)
+    if (!rate.ok)
+      return toolResult(
+        { error: '视觉调用过于频繁', retryAfterSeconds: rate.retryAfterSeconds },
+        true,
+      )
   }
   try {
     const result = await tool.run(
@@ -47,7 +56,10 @@ async function callTool(
 export function personalMcpPlugin() {
   const tools = getMcpBusinessTools()
   return mcpPlugin({
-    mcp: { serverOptions: { serverInfo: { name: 'fmkj-mcp', version: '1.0.0' } } },
+    mcp: {
+      serverOptions: { serverInfo: { name: 'fmkj-mcp', version: '1.0.0' } },
+      maxRequestBodySize: MCP_FLOOR_MAX_BASE64 + 64 * 1024,
+    },
     tools: Object.fromEntries(
       Object.entries(tools).map(([name, tool]) => [
         name,
@@ -60,7 +72,7 @@ export function personalMcpPlugin() {
       ]),
     ),
     overrideGetAuthorizedMCP: ({ req, pluginConfig }) => {
-      if (!scopes.has(req) || !isMember(req)) throw new APIError('未授权', 401)
+      if (!identities.has(req) || !isMember(req)) throw new APIError('未授权', 401)
       return {
         items: pluginConfig.items.filter(
           (item) => item.type === 'tool' && Object.hasOwn(tools, item.configKey),
@@ -97,7 +109,7 @@ function withPersonalKey(handler: EndpointHandler): EndpointHandler {
       }
       if (!(await markMcpKeyUsed(req.payload, key, user))) return unauthorized()
       req.user = user
-      scopes.set(req, key.scope)
+      identities.set(req, { id: key.id, scope: key.scope })
       const response = await handler(req)
       response.headers.set('Cache-Control', 'no-store')
       return response

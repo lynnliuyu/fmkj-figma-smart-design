@@ -111,6 +111,10 @@ export function McpAccess({ initialKeys }: { initialKeys: McpKeySummary[] | null
         <p className="text-sm text-muted-foreground">
           使用个人密钥将 Claude Desktop、Cursor 或 Codex 连接到繁梦空间。
         </p>
+        <p className="text-sm text-muted-foreground">
+          只读密钥可查看项目、图纸、点位和坐标规范。读写密钥可上传户型图、导入和编辑点位，
+          也可启用站内视觉识别和自动布点。选择纯挂载时由外部客户端生成点位。
+        </p>
       </header>
       <form
         className="flex flex-wrap items-end gap-4"

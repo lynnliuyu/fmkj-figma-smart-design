@@ -4,10 +4,11 @@ import { s3Storage } from '@payloadcms/storage-s3'
 import { createHash } from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import { buildConfig } from 'payload'
+import { buildConfig, type PayloadRequest } from 'payload'
 import sharp from 'sharp'
 import { fileURLToPath } from 'url'
 
+import { canReadMcpFloorFile, mcpFloorFilenameProject } from './lib/mcp-floor-media'
 import { migrations } from './migrations'
 import { sharedConfig } from './payload.shared'
 
@@ -42,15 +43,20 @@ const collections = useS3
               {
                 path: '/file/:filename',
                 method: 'get' as const,
-                handler: async (req: {
-                  routeParams?: Record<string, unknown>
-                  url?: string
-                  headers: Headers
-                }) => {
+                handler: async (req: PayloadRequest) => {
                   const rawName =
                     typeof req.routeParams?.filename === 'string' ? req.routeParams.filename : ''
                   const filename = path.basename(decodeURIComponent(rawName))
                   if (!filename) return new Response('Not Found', { status: 404 })
+                  const floorProjectId = mcpFloorFilenameProject(filename)
+                  const mediaCache = floorProjectId
+                    ? 'private, no-store'
+                    : 'public, max-age=31536000, immutable'
+                  if (floorProjectId && !(await canReadMcpFloorFile(req, floorProjectId)))
+                    return new Response('Not Found', {
+                      status: 404,
+                      headers: { 'Cache-Control': mediaCache },
+                    })
 
                   const filePath = path.join(/*turbopackIgnore: true*/ mediaDir, filename)
                   if (!fs.existsSync(/*turbopackIgnore: true*/ filePath)) {
@@ -89,7 +95,7 @@ const collections = useS3
                       status: 304,
                       headers: {
                         ETag: etag,
-                        'Cache-Control': 'public, max-age=31536000, immutable',
+                        'Cache-Control': mediaCache,
                       },
                     })
                   }
@@ -115,7 +121,7 @@ const collections = useS3
                           'Content-Type': 'image/webp',
                           'Content-Length': String(outBuf.length),
                           ETag: etag,
-                          'Cache-Control': 'public, max-age=31536000, immutable',
+                          'Cache-Control': mediaCache,
                         },
                       })
                     } catch {
@@ -139,7 +145,7 @@ const collections = useS3
                       'Content-Type': mimeMap[ext] || 'application/octet-stream',
                       'Content-Length': String(rawBuf.length),
                       ETag: etag,
-                      'Cache-Control': 'public, max-age=31536000, immutable',
+                      'Cache-Control': mediaCache,
                     },
                   })
                 },

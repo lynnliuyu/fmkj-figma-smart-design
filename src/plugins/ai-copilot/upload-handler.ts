@@ -492,14 +492,25 @@ export async function redetectFloorPlanFromUrl(opts: {
   sheetName?: string
   userId?: string | number | null
   profile?: RecognitionProfile
+  models?: AiModelConfig[]
+  authorizedMedia?: boolean
+  mediaAuthorization?: string
 }): Promise<CachedDetectedBundle | null> {
   try {
     const cleanUrl = opts.url.trim()
-    const rawBuf = await loadImageBuffer({ mediaId: opts.mediaId, url: cleanUrl })
+    const rawBuf = await loadImageBuffer({
+      mediaId: opts.mediaId,
+      url: cleanUrl,
+      authorizedMedia: opts.authorizedMedia,
+      mediaAuthorization: opts.mediaAuthorization,
+    })
     if (!rawBuf?.length) return null
-    const normalized = await normalizeFloorPlan(rawBuf, { crop: false })
+    const normalized = await normalizeFloorPlan(rawBuf, {
+      crop: false,
+      padding: opts.authorizedMedia ? 0 : undefined,
+    })
     const local = detectCadSymbolsFromPixels(normalized.pixels, { sheetName: opts.sheetName })
-    const models = await getVisionModels({ userId: opts.userId })
+    const models = opts.models ?? (await getVisionModels({ userId: opts.userId }))
     const bundle = await runVisionFusion({
       png: normalized.png,
       pixels: normalized.pixels,
@@ -508,7 +519,7 @@ export async function redetectFloorPlanFromUrl(opts: {
       models,
       profile: opts.profile ?? 'devices',
     })
-    saveDetectedBundle(opts.mediaId ?? '', cleanUrl, bundle)
+    if (!opts.authorizedMedia) saveDetectedBundle(opts.mediaId ?? '', cleanUrl, bundle)
     return bundle
   } catch (error) {
     console.error('[redetect] failed', error)

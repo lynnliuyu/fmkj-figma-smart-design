@@ -9,6 +9,8 @@
  * - 单次编辑条数由 MAX_POINT_EDITS 限制，超过整批不执行；
  * - 保存沿用 data/route.ts 的规则：compactScene + 不再使用的图片文件显式写 null。
  */
+import { AREA_TYPES } from '@/lib/area-types'
+import { DEVICE_TYPES } from '@/lib/device-types'
 import { canEditProject } from '@/lib/project-access'
 import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
 import { getPayloadClient } from '@/lib/payload'
@@ -18,9 +20,34 @@ import {
   type PointMapEditResult,
   type PointMapEdits,
 } from '@/lib/point-map-edit'
-import type { SceneFile } from '@/lib/point-scene'
+import { analyzeScene, type SceneFile, type StoredScene } from '@/lib/point-scene'
 
 import { refreshContextProject, type AiToolHandler, type ToolContext } from './context'
+import { resolveMcpSheet } from './mcp-floor-plan'
+
+const pointMapSpec = {
+  deviceTypes: DEVICE_TYPES.map(({ value, name }) => ({ value, name })),
+  areaTypes: AREA_TYPES.map(({ value, label }) => ({ value, name: label })),
+  import_points_json: {
+    coordinates:
+      '图纸相对比例 0–1，左上角 (0,0)，右下角 (1,1)。点位使用中心坐标，rect 为 [左,上,右,下]。外部生成的智能设备点位标记 source=design；照图抄录的开关、插座及灯具标记 source=drawing。',
+    example: {
+      sheets: [
+        {
+          sheetId: '<sheets[].id>',
+          unit: 'ratio',
+          areas: [{ name: '客厅', type: 'living', rect: [0.1, 0.1, 0.8, 0.8] }],
+          points: [{ type: 'ap-node', x: 0.4, y: 0.35, source: 'design' }],
+        },
+      ],
+    },
+  },
+  edit_point_map: {
+    coordinates:
+      '场景坐标，以点位中心为准。绝对坐标 = 图纸 x/y + 相对比例 × 图纸 width/height。move 也可用 dx/dy。',
+    example: { move: [{ id: '<points[].id>', dx: 20, dy: 0 }] },
+  },
+}
 
 /** 与 point-map/data/route.ts 保持一致的单条项目记录上限（留出余量给项目其他字段）。 */
 const MAX_BYTES = 190 * 1024
@@ -111,15 +138,30 @@ export const pointMapToolHandlers: Record<string, AiToolHandler> = {
   async list_point_map(args, ctx) {
     const loaded = await loadProject(args, ctx)
     if (!loaded.ok) return { result: { error: loaded.error }, summary: loaded.summary }
-    const { project, projectId } = loaded.data
-
-    const summary = summarizePointMap(project.pointMap as never)
+    const { payload, project, projectId } = loaded.data
+    const scene = project.pointMap as Partial<StoredScene> | null
+    const summary = summarizePointMap(scene)
+    const sheets = ctx.mcp
+      ? await Promise.all(
+          analyzeScene(scene).sheets.map(async (sheet, i) => {
+            const media = await resolveMcpSheet({ payload, user: ctx.user, projectId }, sheet)
+            return {
+              ...summary.sheets[i],
+              url: media?.url ?? null,
+              mediaId: media?.mediaId ?? null,
+              pixelWidth: media?.width ?? null,
+              pixelHeight: media?.height ?? null,
+            }
+          }),
+        )
+      : summary.sheets
     return {
       result: {
         projectId,
         projectName: project.name ?? null,
         counts: summary.counts,
-        sheets: summary.sheets,
+        sheets,
+        ...(ctx.mcp ? { spec: pointMapSpec } : {}),
         areas: summary.areas,
         points: summary.points,
         truncated: summary.truncated,

@@ -67,6 +67,7 @@ import {
   redetectFloorPlanFromUrl,
 } from '../upload-handler'
 import { refreshContextProject, type AiToolHandler } from './context'
+import { resolveMcpFloorPlan, resolveMcpSheet, uploadMcpFloorPlan } from './mcp-floor-plan'
 
 const parseQuoteStatus = (v: unknown): QuoteStatus | null => {
   if (v === 'confirmed') return 'accepted'
@@ -277,8 +278,42 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     // 如果大模型没有传 url（例如用户说「重新生成 / 重新识别刚才的图」），自动从当前项目已有的最后一张真实图纸中提取 url 和 mediaId
     const existingRealSheets = analyzed.sheets.filter((s) => s.fileId !== 'blank-sheet' && s.url)
     const lastRealSheet = existingRealSheets[existingRealSheets.length - 1] ?? null
+    const skipRecognition = args.importMode === 'none'
+    let mcpMedia: Awaited<ReturnType<typeof resolveMcpFloorPlan>> = null
+    if (ctx.mcp) {
+      const access = { payload, user: ctx.user, projectId: ctx.projectId }
+      if (!skipRecognition && !ctx.visionModels?.length)
+        return {
+          result: { error: '后台尚未启用视觉模型，纯挂载请指定 importMode: none' },
+          summary: '未配置视觉模型',
+        }
+      if (args.imageBase64 !== undefined) {
+        if (args.url !== undefined || args.mediaId !== undefined)
+          return {
+            result: { error: '上传图纸时请勿同时提供 url 或 mediaId' },
+            summary: '图纸来源重复',
+          }
+        const uploaded = await uploadMcpFloorPlan(access, args)
+        if ('error' in uploaded) return { result: uploaded, summary: '图纸上传失败' }
+        mcpMedia = uploaded
+      } else {
+        mcpMedia =
+          args.url !== undefined || args.mediaId !== undefined
+            ? await resolveMcpFloorPlan(access, analyzed.sheets, args)
+            : lastRealSheet
+              ? await resolveMcpSheet(access, lastRealSheet)
+              : null
+      }
+      if (!mcpMedia)
+        return {
+          result: { error: '图纸不可访问，请上传图片或使用当前项目的 mediaId / 站内媒体路径' },
+          summary: '图纸不可用',
+        }
+    }
     const url =
-      (typeof args.url === 'string' && args.url.trim() ? args.url.trim() : lastRealSheet?.url) ?? ''
+      mcpMedia?.url ??
+      (typeof args.url === 'string' && args.url.trim() ? args.url.trim() : lastRealSheet?.url) ??
+      ''
     if (!url)
       return {
         result: { error: '当前项目还没有上传过户型图纸，请先拖入或上传户型图' },
@@ -289,9 +324,10 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       ? lastRealSheet.fileId.slice(6)
       : null
     const mediaId =
-      typeof args.mediaId === 'string' && args.mediaId.trim()
+      mcpMedia?.mediaId ??
+      (typeof args.mediaId === 'string' && args.mediaId.trim()
         ? args.mediaId.trim()
-        : inferredMediaId
+        : inferredMediaId)
     const name =
       typeof args.sheetName === 'string' && args.sheetName.trim()
         ? args.sheetName.trim().slice(0, 40)
@@ -302,9 +338,9 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
 
     // 检查是否已经存在同一张图纸（按 fileId 或 url 匹配），或者用户明确要求 replaceExisting
     const sameSheet = analyzed.sheets.find((s) => s.fileId === fileId || (s.url && s.url === url))
-    const shouldReplace = Boolean(sameSheet) || Boolean(args.replaceExisting)
+    const shouldReplace = !skipRecognition || args.replaceExisting === true
 
-    if (sameSheet && shouldReplace) {
+    if (sameSheet) {
       // 原地清理该图纸范围内的旧点位与旧区域，不重复新建第 2 张图纸
       const sx0 = sameSheet.x
       const sy0 = sameSheet.y
@@ -315,11 +351,13 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         const cy = el.y + (el.height ?? 0) / 2
         return cx >= sx0 && cx <= sx1 && cy >= sy0 && cy <= sy1
       }
-      elements = elements.filter((el) => {
-        const k = el.customData?.kind
-        if (k === 'sheet' || k === 'sheet-title') return true
-        return !inSheetRect(el)
-      })
+      if (shouldReplace) {
+        elements = elements.filter((el) => {
+          const k = el.customData?.kind
+          if (k === 'sheet' || k === 'sheet-title') return true
+          return !inSheetRect(el)
+        })
+      }
     } else if (
       analyzed.sheets.length === 1 &&
       analyzed.sheets[0].fileId === 'blank-sheet' &&
@@ -349,9 +387,9 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
             ? 'switches'
             : null
     // 上传后视觉复核在后台进行：落图前等待复核完成，保证写入的是「本地几何识别 + 视觉复核」后的结果
-    if (getRecognitionStatus(mediaId, url).status === 'pending')
+    if (!ctx.mcp && !skipRecognition && getRecognitionStatus(mediaId, url).status === 'pending')
       ctx.notify?.('正在等待视觉模型复核图纸点位…')
-    let bundle = await awaitRecognition(mediaId, url, 60_000)
+    let bundle = ctx.mcp || skipRecognition ? null : await awaitRecognition(mediaId, url, 60_000)
     if (bundle?.imageKind && bundle.imageKind !== 'floor-plan') {
       return {
         result: {
@@ -361,17 +399,20 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       }
     }
     // 用户要求重新识别（redetect=true）或缓存已失效：从图纸重新执行一次完整识别（本地几何识别 + 视觉复核）
-    if (
-      args.redetect === true ||
-      !bundle ||
-      (bundle.points.length === 0 && requestedMode !== 'none')
-    ) {
+    if (!skipRecognition && (args.redetect === true || !bundle || bundle.points.length === 0)) {
       ctx.notify?.('正在重新识别图纸（本地几何识别 + 视觉复核）…')
       const freshBundle = await redetectFloorPlanFromUrl({
         mediaId,
         url,
         sheetName: name,
         userId: ctx.user.id,
+        ...(ctx.mcp
+          ? {
+              models: ctx.visionModels,
+              authorizedMedia: true,
+              mediaAuthorization: ctx.mcpMediaAuthorization,
+            }
+          : {}),
       })
       if (freshBundle) bundle = freshBundle
     }
@@ -466,7 +507,12 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     await refreshContextProject(ctx, ctx.projectId)
     return {
       result: {
-        sheetName: name,
+        sheetId: targetSheet?.id ?? null,
+        sheetName: targetSheet?.name ?? name,
+        width: targetSheet?.width ?? null,
+        height: targetSheet?.height ?? null,
+        mediaId,
+        ...(mcpMedia ? { pixelWidth: mcpMedia.width, pixelHeight: mcpMedia.height } : {}),
         url,
         importMode,
         recognizedPoints: recognizedCount,
@@ -484,7 +530,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
             }
           : null,
         localBeforeVision: bundle?.local ?? null,
-        totalSheets: ctx.project?.sheets.length ?? 1,
+        totalSheets: analyzed.sheets.length,
         note: recognizedCount
           ? `已在图纸上生成 ${recognizedCount} 个点位（模式：${importMode === 'switches' ? '仅开关' : '全部'}）与 ${createdAreas} 个房间分区`
           : '图纸已添加（未检测到标准 CAD 点位符号，按规则保持 0 默认点位，可在画布手动放置或导入识别 JSON）',
@@ -518,7 +564,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       return { result: { error: '项目已归档，无法修改点位图' }, summary: '项目已归档' }
 
     const norm = normalizeScene(project.pointMap as Partial<StoredScene> | null)
-    const elements = [...norm.elements]
+    let elements = [...norm.elements]
     const files = { ...norm.files }
     let analyzed = analyzeScene({ elements, files })
     if (!analyzed.sheets.length) {
@@ -532,14 +578,39 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       analyzed = analyzeScene({ elements, files })
     }
 
-    const parsed = parsePointImport(jsonText, analyzed.sheets)
+    const mode = args.mode === 'replace' ? 'replace' : 'append'
+    const parsed = parsePointImport(jsonText, analyzed.sheets, null, mode === 'replace')
     if (!parsed.ok) return { result: { error: parsed.error }, summary: `导入失败：${parsed.error}` }
 
     const usedCodes = new Set(analyzed.points.map((p) => p.code).filter(Boolean))
+    if (mode === 'replace') {
+      const sheetIds = new Set(parsed.plan.sheets.map(({ sheet }) => sheet.id))
+      const removedIds = new Set(
+        [...analyzed.points, ...analyzed.areas]
+          .filter((item) => item.sheetId && sheetIds.has(item.sheetId))
+          .map((item) => item.id),
+      )
+      const groups = new Set(
+        elements.filter((el) => removedIds.has(el.id)).flatMap((el) => el.groupIds ?? []),
+      )
+      elements = elements.filter(
+        (el) =>
+          !removedIds.has(el.id) &&
+          !(
+            ['label', 'area-label'].includes(String(el.customData?.kind)) &&
+            el.groupIds?.some((id) => groups.has(id))
+          ),
+      )
+    }
     const built = planToElements(parsed.plan, usedCodes)
     elements.push(...built.areas, ...built.points)
 
     const compacted = compactScene(elements, files, norm.appState)
+    if (ctx.mcp && Buffer.byteLength(JSON.stringify(compacted)) > 190 * 1024)
+      return {
+        result: { error: '点位图超过 190KB 上限，请拆分图纸' },
+        summary: '点位图过大，未保存',
+      }
     await payload.update({
       collection: 'projects',
       id: ctx.projectId,
@@ -555,7 +626,14 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         addedAreas: parsed.plan.areaCount,
         addedPoints: parsed.plan.pointCount,
         warnings: parsed.plan.warnings,
-        totalPoints: ctx.project?.points.length ?? parsed.plan.pointCount,
+        mode,
+        sheets: parsed.plan.sheets.map(({ sheet, points, areas }) => ({
+          sheetId: sheet.id,
+          sheetName: sheet.name,
+          addedPoints: points.length,
+          addedAreas: areas.length,
+        })),
+        totalPoints: analyzeScene(compacted).points.length,
       },
       summary: `已导入 ${parsed.plan.areaCount} 个区域、${parsed.plan.pointCount} 个点位`,
       href: `/projects/${ctx.projectId}/point-map`,
@@ -1598,7 +1676,15 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
 
     for (const sheet of sheets) {
       ctx.notify?.(`视觉模型正在看图规划「${sheet.name}」的智能设备点位…`)
-      const dataUrl = await loadImageDataUrlForVision({ url: sheet.url }, 2048)
+      const source = ctx.mcp
+        ? await resolveMcpSheet({ payload, user: ctx.user, projectId: ctx.projectId }, sheet)
+        : { url: sheet.url }
+      const dataUrl = source
+        ? await loadImageDataUrlForVision(
+            { ...source, authorizedMedia: ctx.mcp, mediaAuthorization: ctx.mcpMediaAuthorization },
+            2048,
+          )
+        : null
       if (!dataUrl) {
         notes.push(`「${sheet.name}」图纸读取失败，已跳过`)
         continue

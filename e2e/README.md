@@ -62,6 +62,15 @@ pnpm smoke 项目 模板
 `payload migrate` → `seed-smoke.ts` → 装 Chromium → 起 dev server 等就绪 →
 `node e2e/smoke.mjs`。失败时把截图与 dev 日志作为 artifact 上传。
 
+## 个人 MCP 户型图复测
+
+在独立工作树内使用全新的本地 PostgreSQL 实例（独立数据目录和端口），配置 `DATABASE_URI`、`PAYLOAD_SECRET`、`PAYLOAD_CONFIG_PATH=src/payload.selfhost.config.ts`、`PUBLIC_URL` 和独立 `MEDIA_DIR`。运行 `pnpm exec payload migrate`、`pnpm exec payload generate:importmap` 和 `pnpm build`，将 `.next/static` 和 `public` 复制到 standalone 对应目录。
+
+- 服务和用例都设置 `MCP_TEST_DISPOSABLE_DB=1`、`MCP_TEST_BASE`（服务仅监听 `127.0.0.1`）、`HARNESS_MCP_ENABLED=1`。用临时本地测试密钥设置 `MCP_TEST_LEGACY_KEY`，服务端通过 `HARNESS_MCP_KEYS` 将同一密钥绑定一个合成用户 ID。
+- 验证两条路径时，设置 `MCP_TEST_VISION_LOG` 为新建空文件的绝对路径，给 `DASHSCOPE_API_KEY` 设置该隔离进程专用的随机测试值。使用 `node --import ./e2e/mcp-vision-mock.mjs .next/standalone/server.js` 启动服务。预加载拦截所有外部请求并计数，调用用例为 `node e2e/mcp.mjs`。
+- 单独复跑已获授权的真实视觉提供方时，使用隔离服务的真实模型配置启动标准 standalone，设置 `MCP_TEST_REAL_VISION=1`，省略预加载和 `MCP_TEST_VISION_LOG`。
+- 设置 `MCP_TEST_SCREENSHOTS` 为独立证据目录时，脚本用 Chromium 打开实际点位图和设置页。图纸采用仓库中的 `public/demo-plans/gy-1f-showcase.png`。
+
 ## 两个曾经踩过的坑
 
 1. **`fullPage: true` 截图对 lazy-load 图片不可靠。**

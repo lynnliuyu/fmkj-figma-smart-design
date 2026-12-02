@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
@@ -121,8 +121,8 @@ async function handshake(token) {
 async function call(token, name, args, shouldFail = false) {
   const { status, body } = await rpc(token, 'tools/call', { name, arguments: args })
   assert.equal(status, 200, name + ' HTTP status')
-  assert.equal(Boolean(body.result?.isError), shouldFail, name + ' tool result')
-  const content = body.result.content[0].text
+  const content = body.result?.content?.[0]?.text ?? JSON.stringify(body.error)
+  assert.equal(Boolean(body.result?.isError), shouldFail, name + ' tool result: ' + content)
   return content.startsWith('{') ? JSON.parse(content) : { error: content }
 }
 
@@ -239,9 +239,13 @@ try {
     get_project_details: [true, false],
     get_quote_summary: [true, false],
     list_proposal_templates: [true, false],
+    list_point_map: [true, false],
+    edit_point_map: [false, true],
+    add_floor_sheet: [false, true],
+    plan_points_with_vision: [false, true],
     create_project: [false, false],
     update_project: [false, true],
-    import_points_json: [false, false],
+    import_points_json: [false, true],
     setup_rooms_and_points: [false, true],
     create_or_update_quote: [false, true],
     create_quote_from_competitor: [false, false],
@@ -283,7 +287,7 @@ try {
       (template) => template.slug === 'mcp-' + suffix,
     ),
   )
-  console.log('PASS MCP handshake, verified annotations and allowlist, five read tools')
+  console.log('PASS MCP handshake, verified annotations and allowlist, six read tools')
 
   const snapshot = async () =>
     (
@@ -295,6 +299,9 @@ try {
     create_project: { name: 'Must not create' },
     update_project: { projectId: ownerProjectId, name: 'Must not update' },
     import_points_json: { projectId: ownerProjectId, jsonText: '{}' },
+    add_floor_sheet: { projectId: ownerProjectId, importMode: 'none' },
+    edit_point_map: { projectId: ownerProjectId, remove: [{ id: 'test' }] },
+    plan_points_with_vision: { projectId: ownerProjectId },
     setup_rooms_and_points: { projectId: ownerProjectId, rooms: [{ name: '客厅', devices: [] }] },
     create_or_update_quote: { projectId: ownerProjectId, quoteId, title: 'Must not update' },
     create_quote_from_competitor: {
@@ -443,6 +450,216 @@ try {
     'PASS all write tools rejected by read scope, zero rejected changes, permitted edit collaboration and writes',
   )
 
+  const floorKey = (await create(ownerCookie, 'read_write')).token
+  const floorRead = (await create(ownerCookie, 'read')).token
+  const guestWrite = (await create(guestCookie, 'read_write')).token
+  const visionLog = process.env.MCP_TEST_VISION_LOG
+  const visionCalls = async () =>
+    visionLog ? (await readFile(visionLog, 'utf8')).trim().split('\n').filter(Boolean) : []
+  const placedProject = created.projectId
+  const beforeMediaCount = async () =>
+    (await db.query('SELECT count(*)::int AS count FROM media')).rows[0].count
+  const beforeUpload = await beforeMediaCount()
+  const floorImage = await readFile(
+    new URL('../public/demo-plans/gy-1f-showcase.png', import.meta.url),
+    'base64',
+  )
+  const floorInput = {
+    projectId: placedProject,
+    importMode: 'none',
+    mimeType: 'image/png',
+    imageBase64: floorImage,
+  }
+  await call(guestWrite, 'add_floor_sheet', floorInput, true)
+  await call(floorKey, 'add_floor_sheet', { ...floorInput, projectId: readId }, true)
+  await call(read.token, 'add_floor_sheet', floorInput, true)
+  assert.equal(await beforeMediaCount(), beforeUpload)
+  const originalVisionCalls = await visionCalls()
+  assert.deepEqual(originalVisionCalls, [])
+  const first = await call(floorKey, 'add_floor_sheet', {
+    ...floorInput,
+    sheetName: '独立验收一层',
+    redetect: true,
+  })
+  assert.equal(first.recognizedPoints, 0)
+  assert.equal(first.vision, null)
+  assert.equal(first.pixelWidth, 2400)
+  assert.equal(first.pixelHeight, 1600)
+  const second = await call(floorKey, 'add_floor_sheet', {
+    ...floorInput,
+    sheetName: '独立验收二层',
+  })
+  assert.notEqual(first.sheetId, second.sheetId)
+  assert.deepEqual(await visionCalls(), originalVisionCalls)
+  const map = await call(floorRead, 'list_point_map', { projectId: placedProject })
+  assert(map.spec.deviceTypes.some((type) => type.value === 'ap-node'))
+  assert(map.spec.deviceTypes.some((type) => type.value === 'touch-panel'))
+  assert(map.spec.areaTypes.some((type) => type.value === 'living'))
+  assert.match(map.spec.import_points_json.coordinates, /0–1/)
+  assert.match(map.spec.edit_point_map.coordinates, /场景坐标/)
+  const found = map.sheets.find((sheet) => sheet.id === first.sheetId)
+  assert.deepEqual(found, {
+    id: first.sheetId,
+    name: first.sheetName,
+    x: found.x,
+    y: found.y,
+    width: first.width,
+    height: first.height,
+    url: first.url,
+    mediaId: first.mediaId,
+    pixelWidth: 2400,
+    pixelHeight: 1600,
+  })
+  const image = await fetchPath(first.url, { headers: { Authorization: 'Bearer ' + floorRead } })
+  assert.equal(image.status, 200)
+  assert.match(image.headers.get('cache-control'), /private, no-store/)
+  assert.match(image.headers.get('content-type'), /^image\//)
+  await image.arrayBuffer()
+  for (const opts of [{}, { headers: { Authorization: 'Bearer ' + guestWrite } }]) {
+    const deniedMedia = await fetchPath(first.url, opts)
+    assert.equal(deniedMedia.status, 404)
+    assert.match(deniedMedia.headers.get('cache-control'), /no-store/)
+  }
+  const beforeInvalidFloorCalls = await snapshot()
+  await call(guestWrite, 'list_point_map', { projectId: placedProject }, true)
+  for (const input of [{ mediaId: first.mediaId }, { url: first.url }]) {
+    await call(
+      guestWrite,
+      'add_floor_sheet',
+      { projectId: privateId, importMode: 'none', ...input },
+      true,
+    )
+  }
+  for (const url of [
+    'http://127.0.0.1:1/a.png',
+    'http://169.254.169.254/a.png',
+    'https://evil.example/a.png',
+    'file:///tmp/a.png',
+  ]) {
+    await call(
+      floorKey,
+      'add_floor_sheet',
+      { projectId: placedProject, importMode: 'none', url, mediaId: first.mediaId },
+      true,
+    )
+  }
+  assert.deepEqual(await snapshot(), beforeInvalidFloorCalls)
+  assert.deepEqual(await visionCalls(), originalVisionCalls)
+  const importArgs = {
+    projectId: placedProject,
+    jsonText: JSON.stringify({
+      sheets: [
+        {
+          sheetId: first.sheetId,
+          unit: 'ratio',
+          areas: [{ name: '客厅', type: 'living', rect: [0.1, 0.1, 0.85, 0.85] }],
+          points: [
+            { type: 'switch-2', source: 'drawing', x: 0.2, y: 0.3 },
+            { type: 'touch-panel', source: 'design', x: 0.23, y: 0.3 },
+            { type: 'ap-node', source: 'design', x: 0.5, y: 0.6 },
+          ],
+        },
+      ],
+    }),
+  }
+  const appended = await call(floorKey, 'import_points_json', importArgs)
+  assert.equal(appended.mode, 'append')
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await call(floorKey, 'import_points_json', { ...importArgs, mode: 'replace' })
+    assert.equal(result.addedPoints, 3)
+    assert.deepEqual(result.warnings, [])
+    assert.deepEqual(result.sheets, [
+      { sheetId: first.sheetId, sheetName: first.sheetName, addedPoints: 3, addedAreas: 1 },
+    ])
+  }
+  const afterImports = await call(floorRead, 'list_point_map', { projectId: placedProject })
+  const imported = afterImports.points.filter((p) => p.sheetId === first.sheetId)
+  assert.deepEqual(
+    imported.map(({ type }) => type),
+    ['switch-2', 'touch-panel', 'ap-node'],
+  )
+  const [sw, panel, ap] = imported
+  assert.equal(ap.x, found.x + 0.5 * found.width)
+  assert.equal(ap.y, found.y + 0.6 * found.height)
+  const edited = await call(floorKey, 'edit_point_map', {
+    projectId: placedProject,
+    move: [{ id: ap.id, dx: 20, dy: 0 }],
+    remove: [{ id: panel.id }],
+    add: [{ type: 'touch-panel', sheetId: first.sheetId, x: sw.x + 15, y: sw.y }],
+  })
+  assert.deepEqual(edited.counts, { added: 1, moved: 1, removed: 1, updated: 0, skipped: 0 })
+  const afterEdit = await call(floorRead, 'list_point_map', { projectId: placedProject })
+  assert.equal(afterEdit.points.find((p) => p.id === ap.id).x, ap.x + 20)
+  assert(!afterEdit.points.some((p) => p.id === panel.id))
+  const editorPage = await fetchPath(`/projects/${placedProject}/point-map`, {
+    headers: { Cookie: ownerCookie },
+  })
+  assert.equal(editorPage.status, 200)
+  assert.deepEqual(await visionCalls(), originalVisionCalls)
+  console.log(
+    'PASS #264 external mode: two real plan images; protected URL; 3 imported points; replace twice; added, moved, removed; zero vision calls',
+  )
+
+  if (visionLog || process.env.MCP_TEST_REAL_VISION === '1') {
+    const visionKey = (await create(ownerCookie, 'read_write')).token
+    const recognized = await call(visionKey, 'add_floor_sheet', {
+      projectId: placedProject,
+      mediaId: second.mediaId,
+      importMode: 'switches',
+      redetect: true,
+    })
+    assert.equal(recognized.vision.status, 'done')
+    assert(recognized.recognizedPoints > 0)
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const planned = await call(visionKey, 'plan_points_with_vision', {
+        projectId: placedProject,
+        sheetName: second.sheetName,
+        deviceTypes: ['ap-node'],
+      })
+      assert(planned.created > 0)
+      assert.deepEqual(planned.byType, { 'ap-node': visionLog ? 1 : planned.created })
+    }
+    const beforeLimitCalls = await visionCalls()
+    const rate = await call(
+      visionKey,
+      'plan_points_with_vision',
+      { projectId: placedProject },
+      true,
+    )
+    assert.match(rate.error, /视觉调用过于频繁/)
+    assert(rate.retryAfterSeconds > 0 && rate.retryAfterSeconds <= 300)
+    assert.deepEqual(await visionCalls(), beforeLimitCalls)
+    if (visionLog) {
+      assert.deepEqual(beforeLimitCalls, [
+        'recognition',
+        'recognition',
+        'plan',
+        'plan',
+        'plan',
+        'plan',
+        'plan',
+      ])
+    }
+    await call(visionKey, 'add_floor_sheet', {
+      projectId: placedProject,
+      mediaId: second.mediaId,
+      importMode: 'none',
+    })
+    assert.deepEqual(await visionCalls(), beforeLimitCalls)
+    const finalMap = await call(floorRead, 'list_point_map', { projectId: placedProject })
+    const placedAps = finalMap.points.filter(
+      (p) => p.sheetId === second.sheetId && p.type === 'ap-node',
+    ).length
+    assert(placedAps > 0)
+    if (visionLog) assert.equal(placedAps, 1)
+    console.log(
+      `PASS #264 ${visionLog ? 'mock' : 'configured'} vision provider: recognition, planning × 5, seventh tool blocked, pure mount still allowed`,
+    )
+  }
+  console.log(
+    'PASS #264 cross-tenant media and project denial, read-only denial, invalid URLs, zero unexpected outbound calls',
+  )
+
   const limit = await create(ownerCookie, 'read')
   for (let i = 0; i < 30; i++) assert.equal((await rpc(limit.token, 'ping')).status, 200)
   const throttled = await rpc(limit.token, 'ping')
@@ -464,7 +681,7 @@ try {
   )
   const legacy = await rpc(getLegacyKey(), 'tools/list', undefined, { path: '/api/harness-mcp' })
   assert.equal(legacy.status, 200)
-  assert.equal(legacy.body.result.tools.length, 12)
+  assert.equal(legacy.body.result.tools.length, 14)
   const legacySearch = await rpc(
     getLegacyKey(),
     'tools/call',
@@ -502,12 +719,39 @@ try {
     const page = await context.newPage()
     const pageErrors = []
     page.on('pageerror', (error) => pageErrors.push(error.name))
+    const floorLoaded = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === first.url && res.status() === 200,
+    )
+    assert.equal(
+      (await page.goto(new URL(`/projects/${placedProject}/point-map`, base).href))?.status(),
+      200,
+    )
+    assert.match((await floorLoaded).headers()['content-type'], /^image\//)
+    const board = page.getByRole('application', { name: '画板' })
+    await board.locator(`svg image[href="${first.url}"]`).waitFor({ state: 'visible' })
+    await page.getByRole('button', { name: '一层平面图', exact: true }).click()
+    await page.getByRole('menuitem', { name: new RegExp(first.sheetName) }).click()
+    await page.waitForFunction(
+      ({ x, y }) => {
+        const markers = document.querySelectorAll('[aria-label="画板"] svg image')
+        return Array.from(markers).some((image) => {
+          const width = Number(image.getAttribute('width'))
+          const height = Number(image.getAttribute('height'))
+          const cx = Number(image.getAttribute('x')) + width / 2
+          const cy = Number(image.getAttribute('y')) + height / 2
+          return width > 0 && width < 100 && Math.hypot(cx - x, cy - y) < 12
+        })
+      },
+      { x: ap.x + 20, y: ap.y },
+    )
+    await page.screenshot({ path: join(directory, 'mcp-floor-plan.png') })
     assert.equal((await page.goto(new URL('/settings', base).href))?.status(), 200)
     await page
       .getByRole('navigation', { name: '设置分区' })
       .getByRole('link', { name: 'MCP 接入' })
       .click()
     const section = page.locator('#settings-mcp')
+    await section.getByText(/只读密钥可查看项目、图纸、点位和坐标规范/).waitFor()
     await section.getByRole('button', { name: '创建密钥' }).click()
     const secret = section.locator('[data-mcp-secret]')
     await secret.waitFor()
