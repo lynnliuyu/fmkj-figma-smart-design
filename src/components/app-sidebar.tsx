@@ -29,8 +29,7 @@ import {
 import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav'
 import { BetaBadge } from '@/components/beta-badge'
 import { ClientAvailableBadge } from '@/components/client-available-badge'
-import { GuardedLink } from '@/components/guarded-link'
-import { LinkPending } from '@/components/link-pending'
+import { WorkspaceNavLink } from '@/components/guarded-link'
 import { MembershipDialog } from '@/components/workspace-dialogs'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
 import { hasLeaveGuard, runLeaveGuard } from '@/lib/leave-guard'
@@ -99,7 +98,7 @@ const ALL_NAV_URLS = [
 /**
  * 官方 SideNavItem 的导航项。
  *
- * 用 `as={GuardedLink}` 保留「页面有未保存修改时先确认再跳转」的行为；
+ * 用 `as={WorkspaceNavLink}` 保留「页面有未保存修改时先确认再跳转」的行为；
  * Beta / 客户端可用标记分别走 `endContent`（纯展示）与 `actions`
  * （可交互的独立下载链接），与官方对这两个插槽的约定一致。
  */
@@ -122,16 +121,10 @@ function NavItem({
     <SideNavItem
       label={label}
       href={url}
-      as={GuardedLink}
+      as={WorkspaceNavLink}
       icon={Icon}
       isSelected={active}
-      endContent={
-        beta ? (
-          <BetaBadge />
-        ) : desktopOnly ? (
-          <LinkPending className="size-3.5 opacity-60" />
-        ) : undefined
-      }
+      endContent={beta ? <BetaBadge /> : undefined}
       actions={desktopOnly ? <ClientAvailableBadge /> : undefined}
     />
   )
@@ -205,7 +198,7 @@ export function AppSidebar({
             label="新建项目"
             icon={<Plus />}
             href="/projects/new"
-            as={GuardedLink}
+            as={WorkspaceNavLink}
             variant="primary"
             size="sm"
           />
@@ -214,7 +207,7 @@ export function AppSidebar({
             label="新建项目"
             icon={<Plus />}
             href="/projects/new"
-            as={GuardedLink}
+            as={WorkspaceNavLink}
             variant="primary"
             size="sm"
             className="w-full"

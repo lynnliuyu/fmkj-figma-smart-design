@@ -63,6 +63,7 @@ export const getCatalog = memoize(
       collection: 'products',
       depth: 2,
       limit: 1000,
+      pagination: false,
       sort: 'name',
       overrideAccess: true,
       select: {
@@ -144,6 +145,7 @@ export const getBrands = memoize('catalog-brands-v3', [CACHE_TAGS.catalog], TTL,
   const r = await payload.find({
     collection: 'brands',
     limit: 200,
+    pagination: false,
     sort: 'name',
     depth: 1,
     overrideAccess: true,

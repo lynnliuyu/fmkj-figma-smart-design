@@ -48,6 +48,7 @@ export function SortToggle({
           <Tooltip key={it.value || 'name'} content={label} placement="below">
             <Link
               href={it.href}
+              prefetch={false}
               scroll={false}
               aria-label={label}
               aria-current={it.active ? 'true' : undefined}
