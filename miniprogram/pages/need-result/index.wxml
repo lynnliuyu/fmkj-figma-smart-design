@@ -27,6 +27,13 @@
         <text class="glass-chip">工期约 5–7 个工作日</text>
       </view>
     </view>
+    <view wx:if="{{result.budget}}" class="card mt-16">
+      <view class="title">预算 {{result.budget.label}}元</view>
+      <view class="small muted mt-8">{{result.budget.message}}</view>
+    </view>
+    <view wx:if="{{result.preferences.length}}" class="row wrap gap-12 mt-16">
+      <text class="glass-chip" wx:for="{{result.preferences}}" wx:key="*this">{{item}}</text>
+    </view>
     <view wx:if="{{fee.notice}}" class="notice notice-warning mt-16"><image class="icon-sm" src="/assets/icons/alert.svg" /><text class="grow">{{fee.notice}}</text></view>
 
     <view class="section-title">
@@ -40,9 +47,18 @@
           <view class="title">{{item.name || '设备'}}</view>
           <view class="small muted mt-4">{{item.reason}}</view>
           <view wx:if="{{item.recommendation}}" class="small mt-8 rec">推荐 {{item.recommendation.brand}} · {{item.recommendation.name}}（{{item.recommendation.sku}}）</view>
-          <view wx:else class="small faint mt-8">待选型 · 由顾问核对兼容与现场条件</view>
+          <view wx:elif="{{item.qty > 0}}" class="small faint mt-8">待选型 · 由顾问核对兼容与现场条件</view>
+          <view wx:if="{{item.editable}}" class="row gap-12 mt-12">
+            <button class="btn btn-outline btn-sm" aria-label="减少{{item.name}}数量" data-type="{{item.deviceType}}" data-delta="-1" disabled="{{savingQuantity || submitting || quantityError || item.qty <= 0}}" bindtap="adjustQuantity">−</button>
+            <text class="num">{{item.qty}}{{item.unit}}</text>
+            <button class="btn btn-outline btn-sm" aria-label="增加{{item.name}}数量" data-type="{{item.deviceType}}" data-delta="1" disabled="{{savingQuantity || submitting || quantityError || item.qty >= result.maxDeviceQuantity}}" bindtap="adjustQuantity">+</button>
+          </view>
         </view>
         <text wx:if="{{!item.editable}}" class="badge shrink-0">必需</text>
+      </view>
+      <view wx:if="{{savingQuantity || quantityError}}" class="list-item row gap-12">
+        <text class="small grow">{{savingQuantity ? '正在更新数量和估算…' : quantityError}}</text>
+        <button wx:if="{{quantityError}}" class="btn btn-outline btn-sm" bindtap="retryQuantity">重试更新</button>
       </view>
     </view>
 
@@ -85,7 +101,7 @@
       <view class="small muted mt-8">提交给顾问时需要填写有效手机号。</view>
       <view class="field mt-16"><input class="input" placeholder="小区名称（选填）" placeholder-class="placeholder" maxlength="80" value="{{community}}" bindinput="onCommunityInput" /></view>
       <view class="field"><input class="input" type="number" maxlength="11" placeholder="手机号" placeholder-class="placeholder" value="{{phone}}" bindinput="onPhoneInput" /></view>
-      <button class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">{{submitting ? '提交中…' : '提交给顾问'}}</button>
+      <button class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" loading="{{submitting}}" disabled="{{submitting || savingQuantity || quantityError}}" bindtap="submit">{{submitting ? '提交中…' : '提交给顾问'}}</button>
     </view>
     <view wx:else class="card mt-16 done">
       <view class="row gap-16">

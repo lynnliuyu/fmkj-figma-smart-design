@@ -16,6 +16,8 @@ Page({
     result: null,
     pricing: null,
     fee: null,
+    savingQuantity: false,
+    quantityError: '',
     submitting: false,
     submitted: false,
     editingSubmission: false,
@@ -77,6 +79,7 @@ Page({
         data: { revision: this.data.revision },
       })
       if (!this.hasConfirmedAnswers()) return this.showStaleAnswers()
+      this._deviceEdits = data.deviceEdits || {}
       const submitted = data.status === 'submitted' || (data.status === 'converted' && Boolean(data.projectId))
       this.setData({
         result: data.structured, pricing: data.pricing, fee: feeView(data.pricing), loading: false,
@@ -100,6 +103,50 @@ Page({
     if (!this.data.loading) return this.load()
   },
 
+  adjustQuantity(event) {
+    const { result, submitting, savingQuantity, quantityError } = this.data
+    if (!result || submitting || savingQuantity || quantityError) return
+    const { type, delta } = event.currentTarget.dataset
+    const row = result.devices.find((item) => item.deviceType === type && item.editable)
+    if (!row || (Number(delta) !== -1 && Number(delta) !== 1)) return
+    const qty = Math.max(0, Math.min(result.maxDeviceQuantity, row.qty + Number(delta)))
+    if (qty === row.qty) return
+    return this.saveQuantity(Object.assign({}, this._deviceEdits, { [type]: qty }))
+  },
+
+  retryQuantity() {
+    if (this._pendingEdits && !this.data.savingQuantity) return this.saveQuantity(this._pendingEdits)
+  },
+
+  async saveQuantity(deviceEdits) {
+    if (!this.hasConfirmedAnswers()) return this.showStaleAnswers()
+    const { token, revision } = this.data
+    this._pendingEdits = deviceEdits
+    this.setData({ savingQuantity: true, quantityError: '' })
+    try {
+      const saved = await request('/need-leads', {
+        method: 'POST', auth: false, silent: true,
+        data: { token, revision, includeEstimate: true, answers: { deviceEdits } },
+      })
+      if (!saved.revision || !saved.structured || !saved.pricing) throw new Error('未收到估算结果')
+      const draft = wx.getStorageSync(SYNC_KEY)
+      if (draft?.token === token && draft.revision === revision && !draft.pending && draft.confirmed === draft.change) {
+        wx.setStorageSync(SYNC_KEY, { ...draft, revision: saved.revision, answers: { ...draft.answers, deviceEdits } })
+      }
+      this._deviceEdits = deviceEdits
+      this._pendingEdits = null
+      this._draftChanged = true
+      this._submittedRevision = saved.revision
+      this.setData({ revision: saved.revision, result: saved.structured, pricing: saved.pricing, fee: feeView(saved.pricing) })
+    } catch (error) {
+      if (error.code === 'DRAFT_CHANGED') return this.showStaleAnswers()
+      if (error.status === 404) return this.showExpired()
+      this.setData({ quantityError: '数量更新未确认，请重试。' })
+    } finally {
+      this.setData({ savingQuantity: false })
+    }
+  },
+
   onCommunityInput(e) {
     this.setData({ community: e.detail.value })
   },
@@ -114,7 +161,7 @@ Page({
 
   async submit() {
     const { submitting, submitted, editingSubmission, result, token, revision, community } = this.data
-    if (submitting || (submitted && !editingSubmission) || !result) return
+    if (submitting || this.data.savingQuantity || this.data.quantityError || (submitted && !editingSubmission) || !result) return
     if (!this.hasConfirmedAnswers()) return this.showStaleAnswers()
     const phone = this.data.phone.trim()
     if (!/^1[3-9]\d{9}$/.test(phone)) return toast('请输入有效的 11 位手机号')

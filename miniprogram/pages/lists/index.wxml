@@ -5,7 +5,7 @@
     <view class="empty">
       <view class="empty-ring"><image class="icon-lg" src="/assets/icons/list-checks-muted.svg" /></view>
       <text class="title">你的设备清单</text>
-      <text class="small">查看设备、数量与估算费用</text>
+      <text class="small">查看设备、调整数量并更新估算</text>
       <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" bindtap="open">打开清单</button>
     </view>
   </view>

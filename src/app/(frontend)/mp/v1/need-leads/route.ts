@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { fail, mpPublicRoute, ok, readJson, text } from '@/lib/mp/http'
 import { getPayloadClient } from '@/lib/payload'
 import { consumeRateLimit, type RateLimitResult } from '@/lib/rate-limit'
+import { buildNeedResult } from '@/lib/services/need-service'
 import {
   isIssuedNeedToken,
   issueNeedToken,
@@ -50,6 +51,7 @@ export const POST = mpPublicRoute(async (request) => {
     revision?: string
     source?: string
     answers?: unknown
+    includeEstimate?: boolean
     phone?: string
   }>(request)
   if (Buffer.byteLength(JSON.stringify(body)) > MAX_BYTES)
@@ -106,6 +108,7 @@ export const POST = mpPublicRoute(async (request) => {
         id: String(created.id),
         status: created.status,
         revision: needRevision(created),
+        ...(body.includeEstimate === true ? await buildNeedResult(answers, req) : {}),
       })
     }
 
@@ -116,7 +119,14 @@ export const POST = mpPublicRoute(async (request) => {
       isDeepStrictEqual(merged, saved) &&
       (!source || source === lead.source) &&
       (!phone || phone === lead.phone)
-    if (sameWrite) return ok({ token, id: String(lead.id), status: lead.status, revision: current })
+    if (sameWrite)
+      return ok({
+        token,
+        id: String(lead.id),
+        status: lead.status,
+        revision: current,
+        ...(body.includeEstimate === true ? await buildNeedResult(saved, req) : {}),
+      })
     if (revision !== current) return fail(409, '需求单已更新，请确认后重试', 'DRAFT_CHANGED')
 
     const updated = await payload.update({
@@ -131,6 +141,7 @@ export const POST = mpPublicRoute(async (request) => {
       id: String(updated.id),
       status: updated.status,
       revision: needRevision(updated),
+      ...(body.includeEstimate === true ? await buildNeedResult(merged, req) : {}),
     })
   })
 })

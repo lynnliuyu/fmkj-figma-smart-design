@@ -85,7 +85,7 @@
   <block wx:if="{{entry === 'budget'}}">
     <view class="card mt-16">
       <view class="h2">这套房子大概想花多少？</view>
-      <view class="small muted mt-8">这里记录你的预算偏好。设备清单按已选需求生成。</view>
+      <view class="small muted mt-8">选择预算后，按目录参考价比较设备覆盖范围。已选需求与手动调整的数量会保留。</view>
       <view class="budget-grid mt-24">
         <view wx:for="{{catalog.options.budgetBands}}" wx:key="value"
               class="budget {{answers.budgetBand === item.value ? 'budget-on' : ''}}" hover-class="btn-hover"
