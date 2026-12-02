@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -124,6 +126,48 @@ async function call(token, name, args, shouldFail = false) {
   const content = body.result?.content?.[0]?.text ?? JSON.stringify(body.error)
   assert.equal(Boolean(body.result?.isError), shouldFail, name + ' tool result: ' + content)
   return content.startsWith('{') ? JSON.parse(content) : { error: content }
+}
+
+async function verifyClaudeBridge(config, directory) {
+  const { command, args, env } = config
+  const child = spawn(command, args, {
+    env: { ...process.env, ...env, MCP_REMOTE_CONFIG_DIR: join(directory, 'mcp-remote-cache') },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  })
+  const lines = createInterface({ input: child.stdout })
+  const replies = lines[Symbol.asyncIterator]()
+  const timer = setTimeout(() => child.kill(), 25_000)
+  const send = (message) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
+  async function receive(id) {
+    for (;;) {
+      const reply = await replies.next()
+      assert(!reply.done, 'mcp-remote exited before responding')
+      const parsed = JSON.parse(reply.value)
+      if (parsed.id === id) {
+        assert(parsed.result, 'mcp-remote must return a result')
+        return parsed.result
+      }
+    }
+  }
+  try {
+    send({
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: protocol,
+        capabilities: {},
+        clientInfo: { name: 'qa', version: '1' },
+      },
+    })
+    assert.equal((await receive(1)).serverInfo.name, 'fmkj-mcp')
+    send({ method: 'notifications/initialized' })
+    send({ id: 2, method: 'tools/list' })
+    assert.equal((await receive(2)).tools.length, 12)
+  } finally {
+    clearTimeout(timer)
+    lines.close()
+    child.kill()
+  }
 }
 
 try {
@@ -769,8 +813,37 @@ try {
         config.includes(token) && config.includes(base.origin + '/api/mcp'),
         name + ' clipboard config',
       )
-      if (name !== 'Codex') assert(JSON.parse(config).mcpServers.fmkj)
-      else assert(config.startsWith('[mcp_servers.fmkj]'))
+      const url = base.origin + '/api/mcp'
+      const authorization = 'Bearer ' + token
+      if (name === 'Claude Desktop') {
+        const server = JSON.parse(config).mcpServers.fmkj
+        assert(
+          server.command === 'npx' &&
+            server.args.join(' ') ===
+              ['-y', 'mcp-remote', url, '--header', 'Authorization:${FMKJ_MCP_AUTH_HEADER}'].join(
+                ' ',
+              ),
+        )
+        assert(
+          server.args.every((arg) => !/\s/.test(arg)) &&
+            server.env.FMKJ_MCP_AUTH_HEADER === authorization,
+        )
+        if (process.env.MCP_TEST_CLAUDE_BRIDGE === '1') await verifyClaudeBridge(server, directory)
+      } else if (name === 'Cursor') {
+        assert(
+          config ===
+            JSON.stringify(
+              { mcpServers: { fmkj: { url, headers: { Authorization: authorization } } } },
+              null,
+              2,
+            ),
+        )
+      } else {
+        assert(
+          config ===
+            `[mcp_servers.fmkj]\nurl = "${url}"\nhttp_headers = { Authorization = "${authorization}" }\n`,
+        )
+      }
     }
     await section
       .getByRole('heading', { name: 'MCP 接入' })
