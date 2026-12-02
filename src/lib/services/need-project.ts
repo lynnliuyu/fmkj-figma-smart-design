@@ -3,6 +3,7 @@ import type { Payload, PayloadRequest } from 'payload'
 
 import { relId } from '@/lib/access'
 import { lockRow } from '@/lib/pg-row-lock'
+import { DEFAULT_PLATFORM } from '@/lib/projects'
 
 import type { NeedLead } from '@/payload-types'
 
@@ -57,7 +58,7 @@ export async function syncNeedProject(
       data: {
         name: `需求单 ${new Date().toISOString().slice(0, 10)} ${result.structured.house.bedrooms}室`,
         status: 'active',
-        platform: '米家',
+        platform: result.platform ?? DEFAULT_PLATFORM,
         budget,
         needSummary: summary,
         customerPhone: phone || lead.phone || null,
@@ -83,6 +84,8 @@ export async function syncNeedProject(
       needSummary: summary,
       ...(legacyTail === current ? {} : { notes: legacyTail }),
       ...(phone ? { customerPhone: phone } : {}),
+      ...(community ? { community } : {}),
+      ...(result.platform ? { platform: result.platform } : {}),
     },
     overrideAccess: true,
     depth: 0,

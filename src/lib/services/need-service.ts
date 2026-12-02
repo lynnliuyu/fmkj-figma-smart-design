@@ -3,6 +3,7 @@ import type { PayloadRequest } from 'payload'
 import { deviceTypeOf } from '@/lib/device-types'
 import {
   CAMERA_CHOICES,
+  ECOSYSTEMS,
   LIGHTING_DESIGNS,
   SCENE_CARDS,
   SENSORS,
@@ -20,6 +21,7 @@ import {
 } from '@/lib/need-defaults'
 import { computePricing, QUANTITY_FACTORS, type PricingResult } from '@/lib/need-pricing'
 import { getPayloadClient } from '@/lib/payload'
+import type { ProjectPlatform } from '@/lib/projects'
 import { autoSelectProducts } from '@/plugins/smart-select/auto-select'
 
 /**
@@ -55,6 +57,7 @@ export const deviceName = (type: string) =>
       : (deviceTypeOf(type)?.name ?? '待确认设备')
 
 export type NeedBuildResult = {
+  platform?: ProjectPlatform
   structured: {
     house: NeedHouse & { areaEstimated: boolean }
     lighting: NeedLightingDesign
@@ -168,6 +171,9 @@ export function parseAnswers(answers: Record<string, unknown>) {
     ),
     lockRequested: (answers.panels as { lock?: unknown } | undefined)?.lock === true,
     platform,
+    projectPlatform:
+      platform?.project ??
+      (ECOSYSTEMS.some((choice) => choice.value === ecosystem) ? ('待定' as const) : undefined),
     edits: (answers.deviceEdits ?? {}) as Record<string, number>,
   }
 }
@@ -186,6 +192,7 @@ export async function buildNeedResult(
     sceneCards,
     lockRequested,
     platform,
+    projectPlatform,
     edits,
   } = parseAnswers(answers)
   const wantsCurtain = sceneCards.includes('curtain')
@@ -277,6 +284,7 @@ export async function buildNeedResult(
   const pricing = computePricing({ devices, marketPriceByType, profile, area })
 
   return {
+    platform: projectPlatform,
     structured: {
       house: { ...house, area, areaEstimated: house.area === null },
       lighting,

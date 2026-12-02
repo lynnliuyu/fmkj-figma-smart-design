@@ -36,6 +36,7 @@
     </view>
   </view>
 
+  <button class="btn btn-muted btn-lg btn-block mt-24" hover-class="btn-hover" disabled="{{busy}}" bindtap="enterOwner">我是业主，免登录使用</button>
   <view class="foot small faint">{{host}} · v{{version}}</view>
 </view>
 <privacy-popup id="privacy-popup" />

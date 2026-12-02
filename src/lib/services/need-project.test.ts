@@ -7,8 +7,9 @@ import type { NeedBuildResult } from './need-service'
 const PREFIX = '【来自业主需求单 · 待销售接管】'
 const END = '—— 需求摘要结束 ——'
 
-const built = (total: number, bedrooms = 3) =>
+const built = (total: number, bedrooms = 3, platform?: NeedBuildResult['platform']) =>
   ({
+    platform,
     structured: { house: { bedrooms } },
     pricing: { totals: { total } },
   }) as unknown as NeedBuildResult
@@ -31,10 +32,24 @@ const updateData = (p: ReturnType<typeof payload>) =>
 describe('需求单提交后的项目同步', () => {
   it('首次提交创建项目，摘要进独立字段而不是备注', async () => {
     const p = payload(null)
-    const id = await syncNeedProject(p as never, { project: null, phone: null }, built(100), 'A')
+    const id = await syncNeedProject(
+      p as never,
+      { project: null, phone: null },
+      built(100, 3, 'Apple Home'),
+      'A',
+      undefined,
+      '13812345678',
+      '松风花园',
+    )
     expect(id).toBe('new-project')
     const data = (p.create.mock.calls[0]![0] as { data: Record<string, unknown> }).data
-    expect(data).toMatchObject({ budget: 100, needSummary: 'A' })
+    expect(data).toMatchObject({
+      budget: 100,
+      needSummary: 'A',
+      platform: 'Apple Home',
+      community: '松风花园',
+      customerPhone: '13812345678',
+    })
     expect(data).not.toHaveProperty('notes')
     expect(p.update).not.toHaveBeenCalled()
   })
@@ -44,12 +59,21 @@ describe('需求单提交后的项目同步', () => {
     const id = await syncNeedProject(
       p as never,
       { project: 'project-1', phone: null },
-      built(100),
+      built(100, 3, '华为鸿蒙智家'),
       'A',
+      undefined,
+      '13912345678',
+      '青禾花园',
     )
     expect(id).toBe('project-1')
     expect(p.create).not.toHaveBeenCalled()
-    expect(updateData(p)).toMatchObject({ budget: 100, needSummary: 'A' })
+    expect(updateData(p)).toMatchObject({
+      budget: 100,
+      needSummary: 'A',
+      platform: '华为鸿蒙智家',
+      community: '青禾花园',
+      customerPhone: '13912345678',
+    })
   })
 
   it('销售备注写满 2000 字时，摘要与预算照常更新，备注一个字都不动（#233）', async () => {

@@ -11,7 +11,7 @@
       <text class="title">{{needsSave ? '答案还没有保存' : '清单没能生成'}}</text>
       <text class="small">{{loadError}}</text>
       <view class="row gap-12 mt-8">
-        <button wx:if="{{!needsSave}}" class="btn btn-outline btn-sm" hover-class="btn-hover" bindtap="retryLoad">重试生成清单</button>
+        <button wx:if="{{!needsSave && !expired}}" class="btn btn-outline btn-sm" hover-class="btn-hover" bindtap="retryLoad">重试生成清单</button>
         <button class="btn btn-primary btn-sm" hover-class="btn-hover" bindtap="goBack">返回填写</button>
       </view>
     </view>
@@ -80,18 +80,19 @@
       <view class="small faint mt-16">不含：<text wx:for="{{pricing.exclusions}}" wx:key="*this">{{item}} </text></view>
     </view>
 
-    <view wx:if="{{!submitted}}" class="card mt-16">
+    <view wx:if="{{!submitted || editingSubmission}}" class="card mt-16">
       <view class="h2">让顾问联系你</view>
-      <view class="small muted mt-8">留下手机号即可，也可以不填，先自己看看。</view>
+      <view class="small muted mt-8">提交给顾问时需要填写有效手机号。</view>
       <view class="field mt-16"><input class="input" placeholder="小区名称（选填）" placeholder-class="placeholder" maxlength="80" value="{{community}}" bindinput="onCommunityInput" /></view>
-      <view class="field"><input class="input" type="number" placeholder="手机号" placeholder-class="placeholder" value="{{phone}}" bindinput="onPhoneInput" /></view>
-      <button class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">{{submitting ? '提交中…' : '提交，生成项目草稿'}}</button>
+      <view class="field"><input class="input" type="number" maxlength="11" placeholder="手机号" placeholder-class="placeholder" value="{{phone}}" bindinput="onPhoneInput" /></view>
+      <button class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">{{submitting ? '提交中…' : '提交给顾问'}}</button>
     </view>
     <view wx:else class="card mt-16 done">
       <view class="row gap-16">
         <view class="done-ico"><image class="icon" src="/assets/icons/check-white.svg" /></view>
-        <view class="grow"><view class="title">已提交</view><view class="small muted mt-4">顾问会在工作台打开这份需求并联系你，之后仍可修改。</view></view>
+        <view class="grow"><view class="title">已提交</view><view class="small muted mt-4">可以返回修改需求，再将更新提交给顾问。</view></view>
       </view>
+      <button class="btn btn-outline btn-sm mt-16" hover-class="btn-hover" bindtap="editSubmission">重新提交给顾问</button>
     </view>
 
     <button class="btn btn-outline btn-block mt-16" hover-class="btn-hover" bindtap="goBack">返回修改</button>

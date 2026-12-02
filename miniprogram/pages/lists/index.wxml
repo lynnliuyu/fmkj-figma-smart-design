@@ -1,19 +1,10 @@
 <view class="page page-pad-bottom">
   <view class="h1">清单与预算</view>
   <view class="small muted mt-8">设备清单和大概预算，随你的需求实时更新。</view>
-  <view wx:if="{{loading}}" class="card mt-24"><view class="sk-card" style="padding: 0"><view class="skeleton sk-line" style="width: 50%" /><view class="skeleton sk-line" /></view></view>
-  <view wx:elif="{{error}}" class="card mt-24">
-    <view class="empty" style="padding: 24rpx 0">
-      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/alert-muted.svg" /></view>
-      <text class="title">清单暂时打不开</text>
-      <text class="small">{{error}}</text>
-      <button class="btn btn-outline btn-sm mt-8" hover-class="btn-hover" bindtap="retry">重试</button>
-    </view>
-  </view>
-  <view wx:elif="{{token}}" class="card mt-24">
+  <view wx:if="{{token}}" class="card mt-24">
     <view class="empty">
       <view class="empty-ring"><image class="icon-lg" src="/assets/icons/list-checks-muted.svg" /></view>
-      <text class="title">清单已准备好</text>
+      <text class="title">你的设备清单</text>
       <text class="small">查看设备、数量与估算费用</text>
       <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" bindtap="open">打开清单</button>
     </view>
@@ -27,4 +18,4 @@
     </view>
   </view>
 </view>
-<owner-tabbar />
+<owner-tabbar id="owner-tabbar" />

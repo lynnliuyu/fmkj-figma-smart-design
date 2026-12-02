@@ -19,11 +19,11 @@ Page({
   choose(e) {
     const identity = e.currentTarget.dataset.identity
     if (identity !== 'owner' && identity !== 'vendor') return
-    setIdentity(identity)
     if (identity === 'vendor' && !getToken()) {
-      wx.reLaunch({ url: '/pages/login/index' })
+      wx.navigateTo({ url: '/pages/login/index' })
       return
     }
+    setIdentity(identity)
     wx.reLaunch({ url: homeFor(identity) })
   },
 })

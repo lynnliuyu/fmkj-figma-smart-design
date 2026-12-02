@@ -1,4 +1,5 @@
 const { absUrl, request, toast } = require('../../utils/request')
+const { clearOwnerNeedToken, ownerShare } = require('../../utils/identity')
 
 const TOKEN_KEY = 'fmkj_need_token'
 const DRAFT_KEY = 'fmkj_need_answers'
@@ -29,15 +30,26 @@ Page({
     saveFailed: false,
     draftConflict: false,
     loading: true,
+    catalogError: false,
+    restoring: false,
   },
 
-  onLoad() {
+  onLoad(options) {
+    const token = typeof options?.token === 'string' ? options.token : ''
     const stored = wx.getStorageSync(SYNC_KEY)
     const legacy = wx.getStorageSync(DRAFT_KEY)
+    const localToken = stored ? stored.token : wx.getStorageSync(TOKEN_KEY)
     const hasLegacyAnswers = legacy && typeof legacy === 'object'
-    this._draft = stored || {
+    this._draft = token && token !== localToken ? {
+      answers: this.data.answers,
+      token,
+      revision: '',
+      change: 0,
+      confirmed: -1,
+      pending: null,
+    } : stored || {
       answers: Object.assign({}, this.data.answers, hasLegacyAnswers ? legacy : {}),
-      token: wx.getStorageSync(TOKEN_KEY) || '',
+      token: localToken || '',
       revision: '',
       change: hasLegacyAnswers ? 1 : 0,
       confirmed: -1,
@@ -45,10 +57,25 @@ Page({
     }
     this.setData({ answers: this._draft.answers })
     this.showSaveStatus()
-    if (this._draft.token && !this._draft.revision && !this._draft.pending) {
-      this._restoring = this.restoreFromServer().catch((error) => this.showSaveError(error))
+    if (this._draft.token && !this._draft.pending && (!this._draft.revision || (token && this.isSaved()))) {
+      this.startRestore()
     }
     this.loadCatalog()
+  },
+
+  onShareAppMessage: ownerShare,
+
+  startRestore() {
+    const draft = this._draft
+    const replaceAnswers = this.isSaved() || draft.change === 0
+    this.setData({ restoring: true })
+    this._restoring = this.restoreFromServer(replaceAnswers).catch((error) => {
+      if (this._closed) return
+      if (error.status === 404) this.resetExpiredDraft()
+      else this.showSaveError(error)
+    }).finally(() => {
+      if (!this._closed) this.setData({ restoring: false })
+    })
   },
 
   onUnload() {
@@ -73,6 +100,9 @@ Page({
   },
 
   async loadCatalog() {
+    if (this._loadingCatalog) return
+    this._loadingCatalog = true
+    this.setData({ loading: true, catalogError: false })
     try {
       const data = await request('/need-leads/catalog', { auth: false, silent: true })
       const options = data.options || {}
@@ -87,8 +117,9 @@ Page({
         this.buildView(this._draft.answers, { options }),
       ))
     } catch (e) {
-      this.setData({ loading: false })
-      toast('选项目录加载失败，请检查网络')
+      this.setData({ loading: false, catalogError: true })
+    } finally {
+      this._loadingCatalog = false
     }
   },
 
@@ -196,6 +227,7 @@ Page({
     return {
       sceneCardsView: mark(options.sceneCards || [], sceneCards),
       selectedSceneCards: (options.sceneCards || []).filter((item) => sceneCards.includes(item.value)),
+      scenesView: mark(options.scenes || [], answers.scenes || []),
       securitySceneSelected: sceneCards.includes('security'),
       camerasView: mark(options.cameras || [], cameraConfirmed && camera !== 'none' ? [camera] : (camera === 'none' && cameraConfirmed ? ['none'] : [])),
       sensorsView: mark(options.sensors || [], sensors),
@@ -221,6 +253,16 @@ Page({
 
   persistDraft() {
     wx.setStorageSync(SYNC_KEY, this._draft)
+  },
+
+  resetExpiredDraft() {
+    const draft = this._draft
+    const stored = wx.getStorageSync(SYNC_KEY)
+    const keepLocalDraft = stored?.token && stored.token !== draft.token && draft.change === 0
+    clearOwnerNeedToken(draft.token)
+    Object.assign(draft, { token: '', revision: '', pending: null, confirmed: -1 })
+    if (!keepLocalDraft) this.persistDraft()
+    this.showSaveStatus()
   },
 
   isSaved() {
@@ -252,7 +294,11 @@ Page({
     if (this._saving) return this._saving
     if (this.isSaved()) return Promise.resolve(true)
     this.setData({ saving: true })
-    this._saving = this.saveDraft().then(
+    this._saving = this.saveDraft().catch((error) => {
+      if (error.status !== 404 || this._closed) throw error
+      this.resetExpiredDraft()
+      return this.saveDraft()
+    }).then(
       () => {
         if (!this._closed) {
           this.showSaveStatus()
@@ -311,7 +357,10 @@ Page({
     this._retrying = true
     try {
       if (this.data.draftConflict) {
-        await this.restoreFromServer(false)
+        await this.restoreFromServer(false).catch((error) => {
+          if (error.status !== 404 || this._closed) throw error
+          this.resetExpiredDraft()
+        })
         if (this._closed) return
         this._draft.pending = null
         this._draft.confirmed = -1
@@ -325,13 +374,18 @@ Page({
     }
   },
 
-  refreshSavedDraft() {
-    if (!this.isSaved()) return
+  refreshSavedDraft(revision) {
+    if (this._closed || !this.isSaved()) return
+    if (revision) {
+      this._draft.revision = revision
+      this.persistDraft()
+      return
+    }
     this._draft.revision = ''
     this._draft.change = 0
     this._draft.confirmed = -1
     this.persistDraft()
-    this._restoring = this.restoreFromServer(true).catch((error) => this.showSaveError(error))
+    this.startRestore()
   },
 
   async openResult() {
@@ -350,7 +404,7 @@ Page({
       const { token, revision } = this._draft
       await new Promise((resolve) => wx.navigateTo({
         url: '/pages/need-result/index?token=' + encodeURIComponent(token) + '&revision=' + encodeURIComponent(revision),
-        events: { needDraftChanged: () => this.refreshSavedDraft() },
+        events: { needDraftChanged: (revision) => this.refreshSavedDraft(revision) },
         fail: () => toast('无法打开清单，请重试'),
         complete: resolve,
       }))

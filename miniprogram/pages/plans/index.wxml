@@ -1,8 +1,17 @@
 <view class="page page-pad-bottom">
   <view class="h1">你的家，正在变聪明</view>
-  <view class="small muted mt-8">你的需求只保存在这台手机上，凭需求单查看。</view>
+  <view class="small muted mt-8">在这台手机上继续查看和修改你的需求。</view>
 
   <view wx:if="{{loading}}" class="card mt-24"><view class="sk-card" style="padding: 0"><view class="skeleton sk-line" style="width: 50%" /><view class="skeleton sk-line" /><view class="skeleton" style="height: 92rpx; border-radius: 999rpx" /></view></view>
+
+  <view wx:elif="{{expired}}" class="card mt-24">
+    <view class="empty">
+      <view class="empty-ring"><image class="icon-lg" src="/assets/icons/clipboard-list-muted.svg" /></view>
+      <text class="title">需求单已失效</text>
+      <text class="small">本机保存的答案可继续使用。</text>
+      <button class="btn btn-primary btn-block mt-16" hover-class="btn-hover" bindtap="startNeed">重新填写需求</button>
+    </view>
+  </view>
 
   <view wx:elif="{{error}}" class="card mt-24">
     <view class="empty" style="padding: 24rpx 0">
@@ -15,8 +24,8 @@
 
   <block wx:elif="{{token}}">
     <view class="hero mt-24">
-      <view class="eyebrow hero-eyebrow">我的需求</view>
-      <view class="h1 mt-8">{{project ? project.name : '我的需求'}}</view>
+      <view class="h1">{{project ? project.name : '需求草稿'}}</view>
+      <view wx:if="{{houseText && !project}}" class="small muted mt-8">{{houseText}}</view>
       <view wx:if="{{metaText}}" class="small muted mt-8">{{metaText}}</view>
       <view class="row mt-24"><text class="glass-chip">{{status === 'converted' ? '已提交给顾问，可继续修改' : status === 'draft' ? '还在填写中' : '已提交'}}</text></view>
     </view>
@@ -33,4 +42,4 @@
     </view>
   </view>
 </view>
-<owner-tabbar />
+<owner-tabbar id="owner-tabbar" />

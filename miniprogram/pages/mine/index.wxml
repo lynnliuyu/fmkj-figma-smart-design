@@ -48,7 +48,7 @@
       <text class="small muted">{{me.membershipLabel || '输入兑换码'}}</text>
       <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
-    <view class="list-item" hover-class="list-item-hover" bindtap="scanWebLogin">
+    <view wx:if="{{!guest}}" class="list-item" hover-class="list-item-hover" bindtap="scanWebLogin">
       <view class="icon-tile"><image class="icon" src="/assets/icons/scan-line.svg" /></view>
       <text class="grow">扫码登录电脑端</text>
       <text class="small muted">扫一扫电脑二维码</text>
@@ -80,7 +80,7 @@
 
   <view class="group-label">关于</view>
   <view class="card card-flush">
-    <view class="list-item">
+    <view wx:if="{{!guest}}" class="list-item">
       <view class="icon-tile"><image class="icon" src="/assets/icons/file.svg" /></view>
       <text class="grow">服务器</text>
       <text class="small muted truncate name-col">{{host}}</text>
@@ -96,7 +96,7 @@
       <image class="icon-xs" src="/assets/icons/chevron-right-muted.svg" />
     </view>
   </view>
-  <view class="small faint mt-24 foot">账号、产品库和插件由管理员在网页版后台维护，小程序与网页版使用同一份数据。</view>
+  <view wx:if="{{!guest}}" class="small faint mt-24 foot">账号、产品库和插件由管理员在网页版后台维护，小程序与网页版使用同一份数据。</view>
 
   <button wx:if="{{!guest}}" class="btn btn-danger btn-block mt-32" hover-class="btn-hover" bindtap="logout"><image class="icon-sm" src="/assets/icons/logout.svg" />退出登录</button>
 

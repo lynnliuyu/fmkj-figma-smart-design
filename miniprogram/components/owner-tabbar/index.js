@@ -40,11 +40,11 @@ Component({
         iconPath: iconOf(tab.pagePath, false),
         selectedIconPath: iconOf(tab.pagePath, true),
       }))
-      this.setData({ list, selected: Math.max(0, list.findIndex((t) => t.pagePath === path)) })
+      this.setData({ list, selected: list.findIndex((t) => t.pagePath === path) })
     },
     switchTo(e) {
       const url = e.currentTarget.dataset.path
-      if (!url) return
+      if (!url || this.data.list[this.data.selected]?.pagePath === url) return
       // 目标页可能是也可能不是原生 tabBar 页，用 reLaunch 统一处理。
       wx.reLaunch({ url: `/${url}` })
     },

@@ -1,3 +1,4 @@
+import { relId } from '@/lib/access'
 import { getPayloadClient } from '@/lib/payload'
 import { fail, mpPublicRoute, ok, readJson } from '@/lib/mp/http'
 import { findNeedDraft, needAnswers, needRevision } from '@/lib/services/need-draft'
@@ -25,5 +26,6 @@ export const POST = mpPublicRoute(async (request) => {
   const answers =
     body.revision === undefined ? (body.answers ?? needAnswers(lead)) : needAnswers(lead)
   // 待查价设备的中文名在 buildNeedResult 里统一映射，这里直接返回（#242）
-  return ok(await buildNeedResult(answers))
+  const { structured, pricing } = await buildNeedResult(answers)
+  return ok({ structured, pricing, status: lead.status, projectId: relId(lead.project) })
 })

@@ -50,7 +50,11 @@ function loadPlans(wx: Record<string, unknown>, token = 'owner-token-123') {
     require: (id: string) => {
       if (id.endsWith('/request')) return requestModule
       if (id.endsWith('/identity')) {
-        return { ownerNeedToken: () => token, ownerNeedRevision: () => 'rev-1' }
+        return {
+          ownerNeedToken: () => token,
+          clearOwnerNeedToken: (old: string) =>
+            (wx.removeStorageSync as (key: string) => void)(old),
+        }
       }
       if (id.endsWith('/format')) return formatModule.exports
       return {}
@@ -192,6 +196,38 @@ describe('我的方案页真实运行时', () => {
       expect(page.data.project.name).toBe('需求单 2026-12-01 3室')
       expect(page.data.metaText).toBe(c.expected)
     }
+  })
+
+  it('项目预算被顾问修改后不再使用快照的人工费标签', async () => {
+    const { wx } = recorder((url) =>
+      url.includes('/need-leads/')
+        ? OK(needPayload(3, 0, 3708))
+        : OK({ project: { budget: 8000, community: '青禾花园' } }),
+    )
+    const page = loadPlans(wx)
+    await page.load()
+    expect(page.data.metaText).toBe('青禾花园 · 预算约 ¥8,000')
+  })
+
+  it('草稿显示户型概要，404 清理失效令牌并进入重填状态', async () => {
+    const { wx } = recorder(() =>
+      OK({
+        status: 'draft',
+        answers: { house: { type: 'flat', bedrooms: 1, livingRooms: 1, area: 60 } },
+      }),
+    )
+    const page = loadPlans(wx)
+    await page.load()
+    expect(page.data.houseText).toBe('平层 · 1 室 · 1 厅 · 60㎡')
+    const expired = recorder(() => ({ statusCode: 404, data: { ok: false } })).wx
+    const removed: string[] = []
+    const expiredPage = loadPlans({
+      ...expired,
+      removeStorageSync: (key: string) => removed.push(key),
+    })
+    await expiredPage.load()
+    expect(removed).toEqual(['owner-token-123'])
+    expect(expiredPage.data).toMatchObject({ expired: true, token: '', error: '' })
   })
 
   it('反向验证：业主详情 401 时 project 为 null、metaText 为空（旧行为）', async () => {

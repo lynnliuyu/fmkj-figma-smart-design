@@ -11,8 +11,8 @@
   padding: 0 12rpx;
   border-radius: 56rpx;
   background: rgba(255, 255, 255, 0.9);
-  backdrop-filter: blur(40rpx) saturate(1.6);
-  -webkit-backdrop-filter: blur(40rpx) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
   border: 1rpx solid rgba(21, 17, 12, 0.07);
   box-shadow: 0 8rpx 16rpx rgba(21, 17, 12, 0.06), 0 24rpx 64rpx rgba(21, 17, 12, 0.16);
 }
@@ -30,4 +30,4 @@
 }
 .tab.active { background: #15110c; color: #ffffff; }
 .tab-icon { width: 38rpx; height: 38rpx; }
-.tab-text { font-size: 20rpx; line-height: 1; font-weight: 600; letter-spacing: 0.4rpx; }
+.tab-text { font-size: 20rpx; line-height: 1; font-weight: bold; letter-spacing: 0.4rpx; }
