@@ -34,7 +34,9 @@ const validateFinalQuote: RelationshipFieldSingleValidation = async (value, { re
       collection: 'quotes',
       id: qid,
       depth: 0,
-      overrideAccess: true,
+      req,
+      user: req.user,
+      overrideAccess: !req.user,
       select: { project: true },
     })
     .catch(() => null)

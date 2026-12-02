@@ -1,7 +1,10 @@
+import { randomBytes } from 'node:crypto'
+
 import { relId } from '@/lib/access'
 import { inferAreaType, isAreaType } from '@/lib/area-types'
-import { getCatalog, getCompanyInfo } from '@/lib/cached-data'
+import { getCatalog, getCompanyInfo, loadCatalog } from '@/lib/cached-data'
 import {
+  contractNumberPrefix,
   DEFAULT_CONTRACT_TERMS,
   DEFAULT_DURATION_DAYS,
   DEFAULT_PAYMENTS,
@@ -68,6 +71,25 @@ import { refreshContextProject, type AiToolHandler } from './context'
 const parseQuoteStatus = (v: unknown): QuoteStatus | null => {
   if (v === 'confirmed') return 'accepted'
   return QUOTE_STATUSES.some((s) => s.value === v) ? (v as QuoteStatus) : null
+}
+
+async function loadDocumentDefaults(ctx: Parameters<AiToolHandler>[1]) {
+  if (!ctx.mcp) return getCompanyInfo(ctx.user.id)
+  const defaults = await (
+    await getPayloadClient()
+  ).findGlobal({
+    slug: 'company-settings',
+    depth: 0,
+    user: ctx.user,
+    overrideAccess: false,
+    select: { quoteNotes: true, contractTerms: true },
+  })
+  const profile = ctx.user.companyProfile
+  if (!profile?.name?.trim()) return defaults
+  return {
+    quoteNotes: profile.quoteNotes,
+    contractTerms: profile.contractTerms ?? defaults.contractTerms,
+  }
 }
 
 export const coreToolHandlers: Record<string, AiToolHandler> = {
@@ -714,8 +736,8 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       hrefLabel: '查看点位图',
     }
   },
-  async search_products(args) {
-    const catalog = await getCatalog()
+  async search_products(args, ctx) {
+    const catalog = await (ctx?.mcp ? loadCatalog(ctx.user) : getCatalog())
     const q = typeof args.query === 'string' ? args.query.trim().toLowerCase() : ''
     const dt = typeof args.deviceType === 'string' ? args.deviceType.trim() : ''
     const brand = typeof args.brand === 'string' ? args.brand.trim().toLowerCase() : ''
@@ -986,15 +1008,20 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         const nextFees =
           fees ?? (stored.fees ?? []).map((f) => ({ name: f.name ?? '', amount: f.amount ?? 0 }))
 
-        const saved = await saveQuoteInput(ctx.user, qid, {
-          title,
-          status,
-          discount,
-          notes,
-          fees: nextFees,
-          // 合并结果已含未改动的行；单价 / 数量 / 合计由 saveQuoteInput 与集合 hook 校验重算。
-          items: merged.items as never,
-        })
+        const saved = await saveQuoteInput(
+          ctx.user,
+          qid,
+          {
+            title,
+            status,
+            discount,
+            notes,
+            fees: nextFees,
+            // 合并结果已含未改动的行；单价 / 数量 / 合计由 saveQuoteInput 与集合 hook 校验重算。
+            items: merged.items as never,
+          },
+          { enforceCatalogAccess: ctx.mcp },
+        )
         if (!saved.ok) return { result: { error: saved.error }, summary: '明细修改未生效' }
 
         ctx.mutated = true
@@ -1071,7 +1098,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     const allPoints = elements
       .filter((el) => !el?.isDeleted && isPointData(el?.customData))
       .map((el) => el.customData!)
-    const catalog = await getCatalog()
+    const catalog = await (ctx.mcp ? loadCatalog(ctx.user) : getCatalog())
     const byId = new Map(catalog.map((p) => [p.id, p]))
     const points = allPoints.filter((cd) => inPointScope(pointDeviceType(cd, byId), 'all'))
     const summary = summarizePoints(
@@ -1109,7 +1136,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       }
     }
 
-    const company = await getCompanyInfo(ctx.user.id)
+    const company = await loadDocumentDefaults(ctx)
     const existing = await payload.count({
       collection: 'quotes',
       where: { project: { equals: ctx.projectId } },
@@ -1184,7 +1211,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         user: ctx.user,
         overrideAccess: false,
       }),
-      getCompanyInfo(ctx.user.id),
+      loadDocumentDefaults(ctx),
     ])
     if (!project) return { result: { error: '项目不存在或无权限' }, summary: '项目不可用' }
 
@@ -1209,6 +1236,10 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       contract = await payload.create({
         collection: 'contracts',
         data: {
+          // MCP contract numbers do not require reading other accounts' contract sequence.
+          ...(ctx.mcp
+            ? { number: contractNumberPrefix() + '-M' + randomBytes(10).toString('hex') }
+            : {}),
           project: project.id,
           quote: quote.id,
           status: 'draft',

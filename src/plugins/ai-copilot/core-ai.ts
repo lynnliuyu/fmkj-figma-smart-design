@@ -425,7 +425,7 @@ export const coreAiSpec: PluginAiSpec = {
               properties: {
                 id: {
                   type: 'string',
-                  description: '已有明细行 ID（来自 get_project_details；新增行不要传）',
+                  description: '报价明细中的已有行 ID（新增行不要传）',
                 },
                 productId: {
                   type: 'string',
@@ -446,7 +446,7 @@ export const coreAiSpec: PluginAiSpec = {
           removeItemIds: {
             type: 'array',
             items: { type: 'string' },
-            description: '要删除的明细行 ID 列表（来自 get_project_details）',
+            description: '要删除的报价明细行 ID 列表',
           },
         },
       },

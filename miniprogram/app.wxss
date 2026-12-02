@@ -44,7 +44,7 @@ button[disabled]:not([type]) { color: inherit; background: transparent; }
 /* 布局 */
 .page { padding: 16rpx 32rpx 48rpx; }
 /* 底部要让开悬浮 Tab（约 112rpx + 间距）和悬浮按钮 */
-.page-pad-bottom { padding-bottom: calc(260rpx + env(safe-area-inset-bottom)); }
+.page-pad-bottom { padding-bottom: calc(280rpx + env(safe-area-inset-bottom)); }
 .page-pad-bar { padding-bottom: calc(220rpx + env(safe-area-inset-bottom)); }
 .row { display: flex; align-items: center; }
 .col { display: flex; flex-direction: column; }

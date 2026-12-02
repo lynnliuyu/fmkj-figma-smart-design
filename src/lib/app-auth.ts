@@ -119,7 +119,7 @@ async function resolvePreviewFallbackUser(): Promise<User | null> {
  * 只读取 app-session，只认 `users` 集合的身份。
  */
 export function createAppAuth(appUserCollection: 'users') {
-  const getCurrentUser = cache(async (): Promise<User | null> => {
+  const getCurrentUser = cache(async (allowPreviewFallback = true): Promise<User | null> => {
     // 必须在第一行调用 cookies()，确保所有鉴权路由在 Next.js 构建中始终保持 Dynamic (ƒ)，绝不被静态缓存
     const jar = await cookies()
     // 浏览器中可能同时存在旧的非 Partitioned Cookie（如 signed-out）与新的 Partitioned JWT Cookie，遍历全部同名值优先取有效 JWT
@@ -130,7 +130,7 @@ export function createAppAuth(appUserCollection: 'users') {
     const jwtTokens = allTokens.filter((t) => t !== SIGNED_OUT_SENTINEL)
     const hasSignedOutCookie = allTokens.includes(SIGNED_OUT_SENTINEL)
 
-    if (previewDemoEnabled()) {
+    if (allowPreviewFallback && previewDemoEnabled()) {
       const previewState = readPreviewSession()
       if (previewState?.userId && previewState.userId !== SIGNED_OUT_SENTINEL) {
         const fallback = await resolvePreviewFallbackUser()
@@ -160,7 +160,7 @@ export function createAppAuth(appUserCollection: 'users') {
       const mpUser = await userFromToken(mpToken, 'web')
       if (mpUser) return mpUser
     }
-    if (hasSignedOutCookie) return null
+    if (hasSignedOutCookie || !allowPreviewFallback) return null
     return resolvePreviewFallbackUser()
   })
 

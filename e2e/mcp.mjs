@@ -1,0 +1,495 @@
+import assert from 'node:assert/strict'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { chromium } from 'playwright'
+
+// Run only with a fresh, migrated, disposable local database and a server connected to it.
+const base = new URL(process.env.MCP_TEST_BASE ?? 'http://127.0.0.1:35525')
+const database = new URL(process.env.DATABASE_URI ?? 'postgresql://127.0.0.1/invalid')
+assert.equal(process.env.MCP_TEST_DISPOSABLE_DB, '1')
+assert(base.hostname === '127.0.0.1' && database.hostname === '127.0.0.1')
+assert(base.port && database.port && database.port !== '55432' && database.pathname !== '/invalid')
+const password = 'Synthetic-' + randomBytes(16).toString('hex')
+const suffix = randomBytes(4).toString('hex')
+const users = ['owner', 'guest', 'disabled'].map((role) => ({
+  id: randomUUID(),
+  name: 'Synthetic ' + role,
+  email: `${role}-${suffix}@example.com`,
+  status: 'active',
+}))
+const [owner, guest, disabled] = users
+const getLegacyKey = () => process.env.MCP_TEST_LEGACY_KEY
+const require = createRequire(import.meta.resolve('@payloadcms/db-postgres'))
+const { Client } = require('pg')
+const db = new Client({ connectionString: database.href })
+// The app's member login verifies the same standard PBKDF2 credential as Payload.
+const { pbkdf2Sync } = await import('node:crypto')
+const salt = randomBytes(32).toString('hex')
+const hash = pbkdf2Sync(password, salt, 25_000, 512, 'sha256').toString('hex')
+const privateId = randomUUID()
+const readId = randomUUID()
+const editId = randomUUID()
+const ownerProjectId = randomUUID()
+const quoteId = randomUUID()
+const secrets = []
+let rpcId = 0
+let browser
+const protocol = '2025-11-25'
+const headers = {
+  'Content-Type': 'application/json',
+  Accept: 'application/json, text/event-stream',
+}
+
+const fetchPath = (path, options) => fetch(new URL(path, base), options)
+async function login(user) {
+  const res = await fetchPath('/auth/login', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ email: user.email, password }),
+  })
+  assert.equal(res.status, 200, 'synthetic member can sign in')
+  return res.headers
+    .getSetCookie()
+    .find((cookie) => cookie.startsWith('app-session='))
+    ?.split(';')[0]
+}
+async function manage(cookie, method, data, origin = base.origin) {
+  const res = await fetchPath('/settings/mcp/keys', {
+    method,
+    headers: { ...headers, Origin: origin, ...(cookie ? { Cookie: cookie } : {}) },
+    ...(data ? { body: JSON.stringify(data) } : {}),
+  })
+  assert.equal(res.headers.get('cache-control'), 'no-store')
+  return { status: res.status, body: await res.json() }
+}
+async function create(cookie, scope) {
+  const { status, body } = await manage(cookie, 'POST', { scope })
+  assert.equal(status, 201, 'personal key creation')
+  assert(/^fm_mcp_[\w-]{43}$/.test(body.token), 'correct token format')
+  assert.equal(body.key.scope, scope)
+  assert(body.token.startsWith(body.key.prefix) && body.key.prefix.length === 11)
+  assert(!JSON.stringify(body.key).includes(body.token))
+  secrets.push(body.token)
+  return body
+}
+async function rpc(token, method, params, options = {}) {
+  const { path = '/api/mcp', origin, notice = false, cookie } = options
+  const id = ++rpcId
+  const res = await fetchPath(path, {
+    method: 'POST',
+    headers: {
+      ...headers,
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      ...(origin ? { Origin: origin } : {}),
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(method !== 'initialize' && path === '/api/mcp'
+        ? { 'MCP-Protocol-Version': protocol }
+        : {}),
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      ...(notice ? {} : { id }),
+      method,
+      ...(params ? { params } : {}),
+    }),
+  })
+  const text = await res.text()
+  assert(!/\bat .+\(.+:[0-9]+:[0-9]+\)|"stack":/.test(text), 'no internal error stack')
+  const body = text ? JSON.parse(text) : null
+  if (res.ok && !notice) assert.equal(body?.id, id, 'JSON-RPC correlates request and reply')
+  return { status: res.status, body, headers: res.headers }
+}
+async function handshake(token) {
+  const init = await rpc(token, 'initialize', {
+    protocolVersion: protocol,
+    capabilities: {},
+    clientInfo: { name: 'eevee-integration', version: '1.0.0' },
+  })
+  assert.equal(init.status, 200, 'initialize HTTP status')
+  assert.equal(init.body?.result?.protocolVersion, protocol)
+  assert.equal(init.body.result.serverInfo.name, 'fmkj-mcp')
+  assert(init.body.result.capabilities.tools)
+  assert.equal(
+    (await rpc(token, 'notifications/initialized', undefined, { notice: true })).status,
+    202,
+  )
+  assert.deepEqual((await rpc(token, 'ping')).body.result, {})
+  return (await rpc(token, 'tools/list')).body.result.tools
+}
+async function call(token, name, args, shouldFail = false) {
+  const { status, body } = await rpc(token, 'tools/call', { name, arguments: args })
+  assert.equal(status, 200, name + ' HTTP status')
+  assert.equal(Boolean(body.result?.isError), shouldFail, name + ' tool result')
+  const content = body.result.content[0].text
+  return content.startsWith('{') ? JSON.parse(content) : { error: content }
+}
+
+try {
+  await db.connect()
+  for (const user of users) {
+    await db.query(
+      'INSERT INTO users (id, name, email, status, salt, hash) VALUES ($1,$2,$3,$4,$5,$6)',
+      [user.id, user.name, user.email, user.status, salt, hash],
+    )
+  }
+  assert.equal(
+    (await db.query('SELECT current_database() AS name')).rows[0].name,
+    database.pathname.slice(1),
+  )
+  await db.query(
+    "INSERT INTO projects (id, owner_id, name, status) VALUES ($1,$5,$6,'active'),($2,$5,$7,'active'),($3,$5,$8,'active'),($4,$9,$10,'active')",
+    [
+      privateId,
+      readId,
+      editId,
+      ownerProjectId,
+      guest.id,
+      'Synthetic private ' + suffix,
+      'Synthetic read collaboration',
+      'Synthetic edit collaboration',
+      owner.id,
+      'Synthetic owned project',
+    ],
+  )
+  await db.query(
+    "INSERT INTO projects_collaborators (_order, _parent_id, id, user_id, role) VALUES (1,$1,$4,$3,'read'),(1,$2,$5,$3,'edit')",
+    [readId, editId, owner.id, randomUUID(), randomUUID()],
+  )
+  await db.query(
+    "INSERT INTO quotes (id, project_id, title, status, total) VALUES ($1,$2,$3,'draft', 250)",
+    [quoteId, ownerProjectId, 'Synthetic test quote'],
+  )
+  const brandId = randomUUID()
+  await db.query('INSERT INTO brands (id, name, slug) VALUES ($1,$2,$3)', [
+    brandId,
+    'Synthetic brand',
+    'mcp-' + suffix,
+  ])
+  await db.query(
+    "INSERT INTO products (brand_id, name, sku, device_type, status, price, unit) VALUES ($1,$2,$3,'gateway','active',100,'个')",
+    [brandId, 'Synthetic product ' + suffix, 'SKU-' + suffix],
+  )
+  await db.query('INSERT INTO proposal_templates (name, slug, enabled) VALUES ($1,$2,true)', [
+    'Synthetic template',
+    'mcp-' + suffix,
+  ])
+  const ownerCookie = await login(owner)
+  const guestCookie = await login(guest)
+  const disabledCookie = await login(disabled)
+  assert.equal((await manage(null, 'GET')).status, 401)
+  assert.equal((await manage(ownerCookie, 'POST', { scope: 'write' })).status, 400)
+  assert.equal((await manage(ownerCookie, 'POST', { scope: 'read', user: guest.id })).status, 400)
+  assert.equal(
+    (await manage(ownerCookie, 'POST', { scope: 'read' }, 'https://unrelated.example')).status,
+    403,
+  )
+  const read = await create(ownerCookie, 'read')
+  const write = await create(ownerCookie, 'read_write')
+  const guestKey = await create(guestCookie, 'read')
+  const disabledKey = await create(disabledCookie, 'read')
+  await db.query("UPDATE users SET status = 'disabled' WHERE id = $1", [disabled.id])
+  const disabledReply = await rpc(disabledKey.token, 'ping')
+  assert.equal(disabledReply.status, 401, 'disabled member: ' + JSON.stringify(disabledReply.body))
+  const list = await manage(ownerCookie, 'GET')
+  assert.deepEqual(
+    new Set(list.body.keys.map((key) => key.id)),
+    new Set([read.key.id, write.key.id]),
+  )
+  assert(!JSON.stringify(list.body).includes(read.token))
+  assert.equal((await manage(ownerCookie, 'DELETE', { id: guestKey.key.id })).status, 404)
+  assert.equal((await rpc(guestKey.token, 'ping')).status, 200)
+  assert.equal(
+    (await fetchPath('/api/mcp-api-keys', { headers: { Cookie: ownerCookie } })).status,
+    403,
+  )
+  for (const token of [null, 'invalid', 'fm_mcp_' + 'A'.repeat(43)]) {
+    const reject = await rpc(token, 'ping', undefined, { cookie: ownerCookie })
+    assert.equal(reject.status, 401)
+    assert.equal(reject.headers.get('www-authenticate'), 'Bearer')
+  }
+  assert.equal((await fetchPath('/api/mcp')).status, 401)
+  const get = await fetchPath('/api/mcp', { headers: { Authorization: 'Bearer ' + read.token } })
+  assert.equal(get.status, 405)
+  assert.equal(get.headers.get('allow'), 'POST')
+  assert.equal(
+    (await rpc(read.token, 'ping', undefined, { origin: 'https://unrelated.example' })).status,
+    403,
+  )
+  assert.equal(
+    (await rpc(read.token, 'ping', undefined, { path: '/api/mcp?overrideAccess=true' })).status,
+    400,
+  )
+  console.log('PASS member authentication, management isolation, Origin and override refusals')
+
+  const tools = await handshake(read.token)
+  const effects = {
+    list_projects: [true, false],
+    search_products: [true, false],
+    get_project_details: [true, false],
+    get_quote_summary: [true, false],
+    list_proposal_templates: [true, false],
+    create_project: [false, false],
+    update_project: [false, true],
+    import_points_json: [false, false],
+    setup_rooms_and_points: [false, true],
+    create_or_update_quote: [false, true],
+    create_quote_from_competitor: [false, false],
+    create_or_update_contract: [false, true],
+  }
+  assert.deepEqual(
+    Object.fromEntries(
+      tools.map(({ name, annotations }) => [
+        name,
+        [annotations.readOnlyHint, annotations.destructiveHint],
+      ]),
+    ),
+    effects,
+  )
+  const legacyInit = await rpc(read.token, 'initialize', {
+    protocolVersion: '2024-11-05',
+    capabilities: {},
+    clientInfo: { name: 'legacy-client', version: '1.0.0' },
+  })
+  assert.equal(legacyInit.status, 200)
+  assert.equal(legacyInit.body.result.protocolVersion, '2024-11-05')
+  const forbidden = await rpc(read.token, 'tools/call', { name: 'getConfigInfo', arguments: {} })
+  assert(forbidden.body.error || forbidden.body.result.isError)
+  const projects = (await call(read.token, 'list_projects', { status: 'all' })).projects
+  assert(projects.some((project) => project.id === ownerProjectId))
+  assert(projects.some((project) => project.id === readId))
+  assert(!projects.some((project) => project.id === privateId))
+  assert.equal(
+    (await call(read.token, 'get_project_details', { projectId: ownerProjectId })).project.id,
+    ownerProjectId,
+  )
+  assert.equal(
+    (await call(read.token, 'get_quote_summary', { projectId: ownerProjectId })).quotes[0].id,
+    quoteId,
+  )
+  assert.equal((await call(read.token, 'search_products', { query: suffix })).products.length, 1)
+  assert(
+    (await call(read.token, 'list_proposal_templates', {})).templates.some(
+      (template) => template.slug === 'mcp-' + suffix,
+    ),
+  )
+  console.log('PASS MCP handshake, verified annotations and allowlist, five read tools')
+
+  const snapshot = async () =>
+    (
+      await db.query(`SELECT (SELECT json_agg(p ORDER BY id) FROM projects p) AS projects,
+    (SELECT json_agg(q ORDER BY id) FROM quotes q) AS quotes, (SELECT json_agg(c ORDER BY id) FROM contracts c) AS contracts`)
+    ).rows[0]
+  const beforeDenied = await snapshot()
+  const writeArgs = {
+    create_project: { name: 'Must not create' },
+    update_project: { projectId: ownerProjectId, name: 'Must not update' },
+    import_points_json: { projectId: ownerProjectId, jsonText: '{}' },
+    setup_rooms_and_points: { projectId: ownerProjectId, rooms: [{ name: '客厅', devices: [] }] },
+    create_or_update_quote: { projectId: ownerProjectId, quoteId, title: 'Must not update' },
+    create_quote_from_competitor: {
+      projectId: ownerProjectId,
+      items: [{ name: '测试', quantity: 1 }],
+    },
+    create_or_update_contract: { projectId: ownerProjectId },
+  }
+  for (const [name, args] of Object.entries(writeArgs)) {
+    assert.match((await call(read.token, name, args, true)).error, /只读/)
+  }
+  await call(write.token, 'get_project_details', { projectId: privateId }, true)
+  await call(write.token, 'get_quote_summary', { projectId: privateId }, true)
+  await call(write.token, 'update_project', { projectId: privateId, name: 'Must not write' }, true)
+  await call(write.token, 'update_project', { projectId: readId, name: 'Must not write' }, true)
+  await call(
+    write.token,
+    'create_or_update_quote',
+    { projectId: editId, quoteId, title: 'Wrong project' },
+    true,
+  )
+  assert.deepEqual(
+    await snapshot(),
+    beforeDenied,
+    'denied calls leave all three business tables unchanged',
+  )
+  const changed = await call(write.token, 'update_project', {
+    projectId: editId,
+    name: 'Synthetic edited collaboration',
+  })
+  assert.equal(changed.projectId, editId)
+  const beforeInvalid = await snapshot()
+  await call(write.token, 'create_project', { name: 'Rejected owner field', owner: guest.id }, true)
+  assert.deepEqual(await snapshot(), beforeInvalid)
+  const created = await call(write.token, 'create_project', { name: 'Synthetic MCP project' })
+  assert.equal(
+    (await db.query('SELECT owner_id FROM projects WHERE id = $1', [created.projectId])).rows[0]
+      .owner_id,
+    owner.id,
+  )
+  const placed = await call(write.token, 'setup_rooms_and_points', {
+    projectId: created.projectId,
+    rooms: [{ name: '客厅', devices: [{ deviceType: 'gateway', count: 1 }] }],
+  })
+  assert.equal(placed.addedPoints, 1)
+  const updatedQuote = await call(write.token, 'create_or_update_quote', {
+    projectId: ownerProjectId,
+    quoteId,
+    title: 'Synthetic quote revision',
+    items: [{ name: 'Synthetic quote line', quantity: 2, price: 125 }],
+  })
+  assert.equal(updatedQuote.title, 'Synthetic quote revision')
+  assert.equal(updatedQuote.total, 250)
+  const contract = await call(write.token, 'create_or_update_contract', {
+    projectId: ownerProjectId,
+  })
+  assert.equal(
+    (await db.query('SELECT project_id FROM contracts WHERE id = $1', [contract.contractId]))
+      .rows[0].project_id,
+    ownerProjectId,
+  )
+  console.log(
+    'PASS all write tools rejected by read scope, zero rejected changes, permitted edit collaboration and writes',
+  )
+
+  const limit = await create(ownerCookie, 'read')
+  for (let i = 0; i < 30; i++) assert.equal((await rpc(limit.token, 'ping')).status, 200)
+  const throttled = await rpc(limit.token, 'ping')
+  assert.equal(throttled.status, 429)
+  assert(
+    Number(throttled.headers.get('retry-after')) > 0 &&
+      Number(throttled.headers.get('retry-after')) <= 60,
+  )
+  assert.equal((await rpc(write.token, 'ping')).status, 200)
+  assert.equal((await manage(ownerCookie, 'DELETE', { id: limit.key.id })).status, 200)
+  assert.equal((await rpc(limit.token, 'ping')).status, 401)
+  assert.equal((await manage(ownerCookie, 'DELETE', { id: limit.key.id })).status, 200)
+  assert(
+    (await manage(ownerCookie, 'GET')).body.keys.find((key) => key.id === limit.key.id).lastUsedAt,
+  )
+  assert(
+    getLegacyKey(),
+    'set MCP_TEST_LEGACY_KEY and configure the test server with HARNESS_MCP_KEYS',
+  )
+  const legacy = await rpc(getLegacyKey(), 'tools/list', undefined, { path: '/api/harness-mcp' })
+  assert.equal(legacy.status, 200)
+  assert.equal(legacy.body.result.tools.length, 12)
+  const legacySearch = await rpc(
+    getLegacyKey(),
+    'tools/call',
+    {
+      name: 'search_products',
+      arguments: { query: 'Synthetic product' },
+    },
+    { path: '/api/harness-mcp' },
+  )
+  assert.equal(legacySearch.status, 200)
+  assert(JSON.parse(legacySearch.body.result.content[0].text).products.length > 0)
+  assert.equal(
+    (await rpc(read.token, 'tools/list', undefined, { path: '/api/harness-mcp' })).status,
+    401,
+  )
+  assert.equal((await rpc(getLegacyKey(), 'ping')).status, 401)
+  console.log('PASS per-key limits, Retry-After, immediate revocation, legacy endpoint retained')
+
+  if (process.env.MCP_TEST_SCREENSHOTS) {
+    const directory = process.env.MCP_TEST_SCREENSHOTS
+    await mkdir(directory, { recursive: true })
+    browser = await chromium.launch()
+    const context = await browser.newContext({
+      permissions: ['clipboard-read', 'clipboard-write'],
+      viewport: { width: 1366, height: 1024 },
+    })
+    await context.addCookies([
+      {
+        name: 'app-session',
+        value: ownerCookie.slice('app-session='.length),
+        url: base.origin,
+        httpOnly: true,
+      },
+    ])
+    const page = await context.newPage()
+    const pageErrors = []
+    page.on('pageerror', (error) => pageErrors.push(error.name))
+    assert.equal((await page.goto(new URL('/settings', base).href))?.status(), 200)
+    await page
+      .getByRole('navigation', { name: '设置分区' })
+      .getByRole('link', { name: 'MCP 接入' })
+      .click()
+    const section = page.locator('#settings-mcp')
+    await section.getByRole('button', { name: '创建密钥' }).click()
+    const secret = section.locator('[data-mcp-secret]')
+    await secret.waitFor()
+    const token = (await secret.textContent()).trim()
+    secrets.push(token)
+    assert(/^fm_mcp_[\w-]{43}$/.test(token))
+    const clip = () => page.evaluate(() => navigator.clipboard.readText())
+    await section.getByRole('button', { name: '复制密钥', exact: true }).click()
+    assert((await clip()) === token, 'clipboard holds just-created secret')
+    for (const name of ['Claude Desktop', 'Cursor', 'Codex']) {
+      await section.getByRole('button', { name: `复制 ${name} 配置` }).click()
+      await section.getByText(name + ' 配置已复制', { exact: true }).waitFor()
+      const config = await clip()
+      assert(
+        config.includes(token) && config.includes(base.origin + '/api/mcp'),
+        name + ' clipboard config',
+      )
+      if (name !== 'Codex') assert(JSON.parse(config).mcpServers.fmkj)
+      else assert(config.startsWith('[mcp_servers.fmkj]'))
+    }
+    await section
+      .getByRole('heading', { name: 'MCP 接入' })
+      .evaluate((element) => element.scrollIntoView({ block: 'start' }))
+    await page.screenshot({
+      path: join(directory, 'mcp-key-created.png'),
+      mask: [secret],
+      maskColor: '#253042',
+    })
+    await section.getByRole('button', { name: '关闭密钥展示' }).click()
+    await secret.waitFor({ state: 'detached' })
+    await page.reload()
+    await section.getByRole('heading', { name: 'MCP 接入' }).waitFor()
+    assert.equal(await secret.count(), 0, 'reload cannot retrieve a past key')
+    const row = section.getByRole('row').filter({ hasText: token.slice(0, 11) })
+    await row.getByRole('button', { name: '吊销' }).click()
+    await row.getByText('已吊销', { exact: true }).waitFor()
+    assert.equal((await rpc(token, 'ping')).status, 401)
+    await section
+      .getByRole('heading', { name: 'MCP 接入' })
+      .evaluate((element) => element.scrollIntoView({ block: 'start' }))
+    await page.screenshot({ path: join(directory, 'mcp-key-revoked.png') })
+    assert.deepEqual(pageErrors, [], 'no Chromium runtime errors')
+    console.log(
+      'PASS Chromium settings route, create, four clipboard actions, one-time display, revoke, redacted screenshots',
+    )
+  }
+
+  const persisted = (await db.query('SELECT * FROM mcp_api_keys')).rows
+  assert.deepEqual(
+    Object.keys(persisted[0]).sort(),
+    [
+      'id',
+      'key_hash',
+      'prefix',
+      'user_id',
+      'scope',
+      'revoked_at',
+      'last_used_at',
+      'updated_at',
+      'created_at',
+    ].sort(),
+    'only credential metadata columns are stored',
+  )
+  const stored = JSON.stringify(persisted)
+  for (const secret of secrets) {
+    assert(!stored.includes(secret), 'database contains no plaintext key')
+    const digest = createHash('sha256').update(secret).digest('hex')
+    assert(
+      persisted.some((key) => key.key_hash === digest && key.prefix === secret.slice(0, 11)),
+      'matching hash and prefix exist',
+    )
+  }
+  console.log('PASS PostgreSQL holds only the matching hashes and short prefixes')
+} finally {
+  await browser?.close()
+  await db.end()
+}

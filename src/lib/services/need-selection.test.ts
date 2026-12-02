@@ -234,11 +234,10 @@ describe('填写页模板与 WXML 表达式兼容性', () => {
   it('模板里不调用 indexOf —— WXML 表达式不支持方法调用，会永远得到 false', () => {
     // #229 首轮失败就栽在这：`answers.sceneCards.indexOf(item.value) >= 0` 编译后是函数调用，
     // 求值失败 → 勾了安防也永远不高亮、安防区永不渲染。
-    const withoutSceneStep = wxml.replace(
-      /<view wx:if="\{\{answers\.scenes\.indexOf[^"]*\}\}"[^>]*>✓<\/view>/g,
-      '',
-    )
-    expect(withoutSceneStep).not.toContain('indexOf')
+    const markup = wxml.replace(/<wxs\b[^>]*>[\s\S]*?<\/wxs>/g, '')
+    for (const expression of markup.matchAll(/\{\{([\s\S]*?)\}\}/g)) {
+      expect(expression[1]).not.toMatch(/\.indexOf\s*\(/)
+    }
   })
 
   it('安防细项由预计算字段驱动（camerasView / sensorsView / securitySceneSelected）', () => {

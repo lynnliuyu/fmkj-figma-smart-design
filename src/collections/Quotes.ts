@@ -39,7 +39,8 @@ async function contractUsing(req: PayloadRequest, quoteId: string, signedOnly: b
     limit: 1,
     depth: 0,
     req,
-    overrideAccess: true,
+    user: req.user,
+    overrideAccess: !req.user,
     select: { number: true },
   })
   return found.docs[0] ?? null

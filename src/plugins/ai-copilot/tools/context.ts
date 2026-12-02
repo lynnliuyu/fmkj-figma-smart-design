@@ -27,6 +27,7 @@ export type ToolContext = {
   user: User
   projectId: string | null
   project: Awaited<ReturnType<typeof loadProjectDocs>> | null
+  mcp?: boolean
   onProjectChange?: (proj: ActiveProjectUpdate) => void
   mutated?: boolean
   /** 本轮对话可用的图片（生图参考、看图规划使用） */
@@ -70,6 +71,7 @@ export type AiTool = {
 
 export async function refreshContextProject(ctx: ToolContext, targetProjectId: string) {
   ctx.projectId = targetProjectId
+  if (ctx.mcp) return
   ctx.project = await loadProjectDocs(targetProjectId, ctx.user).catch(() => null)
   if (ctx.project) {
     ctx.onProjectChange?.({

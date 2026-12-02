@@ -5,6 +5,7 @@ import { fieldCmsAdminOnly, isCmsAdmin, isMember } from '@/lib/access'
 import { DEFAULT_CONTRACT_TERMS } from '@/lib/contracts'
 import { cloneDemoProjectForUser } from '@/lib/demo-project'
 import { assertChannelBaseUrl } from '@/lib/ai-channels-url-guard'
+import { isMcpKeyOperation } from '@/lib/mcp-key-access'
 
 /** 成员只能读取和修改自己的账号资料，防止通过 /api/users 遍历其他用户的邮箱与手机号。 */
 const selfOrCmsAdmin: Access = ({ req }) => {
@@ -33,7 +34,14 @@ export const Users: CollectionConfig = {
   access: {
     admin: () => false,
     create: ({ req }) => isCmsAdmin(req),
-    read: selfOrCmsAdmin,
+    read: (args) => {
+      const { context } = args.req
+      const id = (context?.mcpKeyTarget as { userId?: string } | undefined)?.userId
+      if (isMcpKeyOperation(context, 'authenticate') && typeof id === 'string') {
+        return { and: [{ id: { equals: id } }, { status: { equals: 'active' } }] }
+      }
+      return selfOrCmsAdmin(args)
+    },
     update: selfOrCmsAdmin,
     delete: ({ req }) => isCmsAdmin(req),
   },
