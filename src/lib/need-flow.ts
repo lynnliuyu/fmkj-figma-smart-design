@@ -281,8 +281,8 @@ export const NEED_ENTRIES = [
   },
   {
     key: 'budget',
-    title: '按预算选',
-    desc: '给一个预算，看能做到哪些场景',
+    title: '预算偏好',
+    desc: '记录计划投入的预算档位',
     icon: 'wallet',
   },
   {

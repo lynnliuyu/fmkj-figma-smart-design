@@ -1,5 +1,6 @@
 const { loginWithWechat, bindAccount, loginWithPassword } = require('../../utils/auth')
 const { api, getToken, toast } = require('../../utils/request')
+const { setIdentity } = require('../../utils/identity')
 const config = require('../../config')
 
 Page({
@@ -8,7 +9,7 @@ Page({
   onLoad() {
     this.setData({ host: config.BASE_URL.replace(/^https?:\/\//, '') })
     if (getToken()) {
-      wx.switchTab({ url: '/pages/home/index' })
+      this.enterVendor()
       return
     }
     api
@@ -33,6 +34,7 @@ Page({
   },
 
   async onWechat() {
+    if (this.data.busy) return
     this.setData({ busy: true })
     try {
       const r = await loginWithWechat()
@@ -48,6 +50,7 @@ Page({
   },
 
   async onSubmit() {
+    if (this.data.busy) return
     const email = this.data.email.trim()
     const password = this.data.password
     if (!email || !password) return toast('请输入邮箱和密码')
@@ -63,8 +66,19 @@ Page({
     }
   },
 
+  enterOwner() {
+    if (this.data.busy) return
+    setIdentity('owner')
+    wx.reLaunch({ url: '/pages/plans/index' })
+  },
+
+  enterVendor() {
+    setIdentity('vendor')
+    wx.switchTab({ url: '/pages/home/index' })
+  },
+
   done() {
+    this.enterVendor()
     wx.showToast({ title: '登录成功', icon: 'success' })
-    setTimeout(() => wx.switchTab({ url: '/pages/home/index' }), 500)
   },
 })

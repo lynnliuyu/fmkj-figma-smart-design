@@ -36,6 +36,19 @@ beforeEach(() => {
 })
 
 describe('需求清单的选型与待确认状态', () => {
+  it.each([
+    ['mijia', '米家'],
+    ['apple', 'Apple Home'],
+    ['harmony', '华为鸿蒙智家'],
+    ['knx', 'KNX'],
+    ['orvibo', '待定'],
+    ['ha', '待定'],
+  ])('把选择的生态 %s 映射到项目主平台 %s', async (primary, platform) => {
+    catalog([])
+    const result = await buildNeedResult({ ecosystem: { primary } })
+    expect(result.platform).toBe(platform)
+  })
+
   it('显示中文设备名称与数量，并推荐库存和平台都满足的真实品牌型号', async () => {
     catalog([
       product(),

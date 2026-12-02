@@ -1,13 +1,13 @@
 const { api, toast } = require('../../utils/request')
 const { syncTabBar, setTabBarHidden } = require('../../utils/tabbar-sync')
 const { requireLogin, logout } = require('../../utils/auth')
-const { getIdentity, isOwner } = require('../../utils/identity')
+const { isOwner, ownerShare } = require('../../utils/identity')
 const { captureLaunchTicket, consumePendingWebLogin, scanAndConfirmWebLogin } = require('../../utils/web-login')
 const { getMeta } = require('../../utils/meta')
 const config = require('../../config')
 
 const pageDef = {
-  data: { me: {}, guest: false, identityLabel: '', initial: '', companyName: '', pluginCount: 0, host: '', version: config.VERSION, editing: false, redeeming: false, redeemCode: '', form: { name: '', phone: '' }, saving: false },
+  data: { me: {}, guest: true, identityLabel: '', initial: '', companyName: '', pluginCount: 0, host: '', version: config.VERSION, editing: false, redeeming: false, redeemCode: '', form: { name: '', phone: '' }, saving: false },
 
   /** 编辑资料 / 兑换抽屉打开时隐藏悬浮 Dock */
   updateTabBar() {
@@ -20,21 +20,23 @@ const pageDef = {
 
   switchIdentity() {
     // 带 switch=1：这是用户主动要换身份，身份页不能按「已存身份」把人送回去。
-    wx.reLaunch({ url: '/pages/identity/index?switch=1' })
+    wx.navigateTo({ url: '/pages/identity/index?switch=1' })
   },
 
   onLoad(options) {
+    this.setData({ guest: isOwner() })
     captureLaunchTicket(options)
   },
 
+  onShareAppMessage() {
+    return isOwner() ? ownerShare() : { title: '繁梦空间', path: '/pages/home/index' }
+  },
+
   onShow() {
-    syncTabBar(this, isOwner())
-    this.setData({ identityLabel: isOwner() ? '业主版' : '集成商版' })
-    // 业主版免登录：没有员工会话也能打开「我的」，只显示身份切换和公开入口。
-    if (isOwner()) {
-      this.setData({ host: config.BASE_URL.replace(/^https?:\/\//, ''), me: {}, guest: true })
-      return
-    }
+    const guest = isOwner()
+    syncTabBar(this, guest)
+    this.setData({ guest, identityLabel: guest ? '业主版' : '集成商版' })
+    if (guest) return
     if (!requireLogin()) return
     this.setData({ host: config.BASE_URL.replace(/^https?:\/\//, '') })
     this.load()
@@ -122,6 +124,7 @@ const pageDef = {
     })
   },
   scanWebLogin() {
+    if (isOwner()) return
     scanAndConfirmWebLogin()
   },
   company() {

@@ -43,9 +43,14 @@ const ownerNeedToken = () => {
   return typeof token === 'string' ? token : ''
 }
 
-const ownerNeedRevision = () => {
+const clearOwnerNeedToken = (token) => {
+  if (wx.getStorageSync(NEED_TOKEN_KEY) === token) wx.removeStorageSync(NEED_TOKEN_KEY)
   const draft = wx.getStorageSync(NEED_DRAFT_KEY)
-  return draft && typeof draft.revision === 'string' ? draft.revision : ''
+  if (draft?.token === token) {
+    wx.setStorageSync(NEED_DRAFT_KEY, { ...draft, token: '', revision: '', pending: null, confirmed: -1 })
+  }
 }
 
-module.exports = { IDENTITY_KEY, OWNER, VENDOR, getIdentity, setIdentity, isOwner, tabsFor, homeFor, ownerNeedToken, ownerNeedRevision }
+const ownerShare = () => ({ title: '繁梦空间 · 智能家居需求小助手', path: '/pages/need/index' })
+
+module.exports = { IDENTITY_KEY, OWNER, VENDOR, getIdentity, setIdentity, isOwner, tabsFor, homeFor, ownerNeedToken, clearOwnerNeedToken, ownerShare }

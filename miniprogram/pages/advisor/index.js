@@ -1,14 +1,25 @@
 const { request } = require('../../utils/request')
+const { ownerShare } = require('../../utils/identity')
 
 Page({
-  data: { company: null, error: '' },
+  data: { company: null, error: '', loading: false },
   onShow() {
-    // 自定义组件内的 pageLifetimes 不可靠，切页后由页面主动重算高亮。
-    const bar = this.selectComponent && this.selectComponent('owner-tabbar')
+    const bar = this.selectComponent && this.selectComponent('#owner-tabbar')
     if (bar && bar.sync) bar.sync()
-    request('/company', { auth: false, silent: true })
-      .then((data) => this.setData({ company: data.company || null, error: '' }))
-      .catch(() => this.setData({ error: '暂时读不到顾问信息，请稍后再试' }))
+    return this.load()
+  },
+  onShareAppMessage: ownerShare,
+  async load() {
+    if (this.data.loading) return
+    this.setData({ loading: true })
+    try {
+      const data = await request('/company', { auth: false, silent: true })
+      this.setData({ company: data.company || {}, error: '' })
+    } catch {
+      this.setData({ error: '暂时无法刷新顾问信息' })
+    } finally {
+      this.setData({ loading: false })
+    }
   },
   call() {
     const phone = this.data.company && this.data.company.phone

@@ -1,5 +1,5 @@
 const { request, toast } = require('../../utils/request')
-const { isOwner } = require('../../utils/identity')
+const { clearOwnerNeedToken, ownerShare } = require('../../utils/identity')
 const { feeView } = require('../../utils/format')
 
 const SYNC_KEY = 'fmkj_need_draft_v2'
@@ -12,11 +12,13 @@ Page({
     loading: true,
     loadError: '',
     needsSave: false,
+    expired: false,
     result: null,
     pricing: null,
     fee: null,
     submitting: false,
     submitted: false,
+    editingSubmission: false,
     projectId: null,
     phone: '',
     community: '',
@@ -24,8 +26,14 @@ Page({
 
   onLoad(options) {
     // Tokens and revisions use URL-safe characters and require no extra decoding.
-    this.setData({ token: options.token || '', revision: options.revision || '' })
+    this.setData({ token: options?.token || '', revision: options?.revision || '' })
     return this.load()
+  },
+
+  onShareAppMessage: ownerShare,
+
+  onUnload() {
+    if (this._draftChanged) this.getOpenerEventChannel?.()?.emit('needDraftChanged', this._submittedRevision)
   },
 
   hasConfirmedAnswers() {
@@ -38,6 +46,8 @@ Page({
   },
 
   showStaleAnswers() {
+    this._draftChanged = true
+    this._submittedRevision = ''
     this.setData({
       loading: false,
       result: null,
@@ -49,21 +59,41 @@ Page({
   },
 
   async load() {
-    if (!this.hasConfirmedAnswers()) return this.showStaleAnswers()
-    this.setData({ loading: true, loadError: '', needsSave: false, result: null, pricing: null, fee: null })
+    const { token } = this.data
+    if (!token) return this.showStaleAnswers()
+    this.setData({ loading: true, loadError: '', needsSave: false, expired: false, result: null, pricing: null, fee: null })
+    const path = '/need-leads/' + encodeURIComponent(token)
     try {
-      const data = await request('/need-leads/' + encodeURIComponent(this.data.token) + '/structure', {
+      if (!this.data.revision) {
+        const draft = await request(path, { auth: false, silent: true })
+        if (!draft.revision) throw new Error('服务器未返回草稿版本')
+        this.setData({ revision: draft.revision })
+      }
+      if (!this.hasConfirmedAnswers()) return this.showStaleAnswers()
+      const data = await request(path + '/structure', {
         method: 'POST',
         auth: false,
         silent: true,
         data: { revision: this.data.revision },
       })
       if (!this.hasConfirmedAnswers()) return this.showStaleAnswers()
-      this.setData({ result: data.structured, pricing: data.pricing, fee: feeView(data.pricing), loading: false })
+      const submitted = data.status === 'submitted' || (data.status === 'converted' && Boolean(data.projectId))
+      this.setData({
+        result: data.structured, pricing: data.pricing, fee: feeView(data.pricing), loading: false,
+        submitted, projectId: data.projectId || null, editingSubmission: false,
+      })
     } catch (error) {
       if (error.code === 'DRAFT_CHANGED') return this.showStaleAnswers()
+      if (error.status === 404) return this.showExpired()
       this.setData({ loading: false, loadError: '清单生成失败，已保留你的答案，可重试。' })
     }
+  },
+
+  showExpired() {
+    clearOwnerNeedToken(this.data.token)
+    this._draftChanged = true
+    this._submittedRevision = ''
+    this.setData({ loading: false, result: null, expired: true, loadError: '需求单已失效。返回填写后可以重新保存。' })
   },
 
   retryLoad() {
@@ -78,26 +108,35 @@ Page({
     this.setData({ phone: e.detail.value })
   },
 
+  editSubmission() {
+    this.setData({ editingSubmission: true })
+  },
+
   async submit() {
-    if (this.data.submitting || this.data.submitted || !this.data.result) return
+    const { submitting, submitted, editingSubmission, result, token, revision, community } = this.data
+    if (submitting || (submitted && !editingSubmission) || !result) return
     if (!this.hasConfirmedAnswers()) return this.showStaleAnswers()
+    const phone = this.data.phone.trim()
+    if (!/^1[3-9]\d{9}$/.test(phone)) return toast('请输入有效的 11 位手机号')
     this.setData({ submitting: true })
     try {
       const res = await request('/need-leads/' + encodeURIComponent(this.data.token) + '/submit', {
         method: 'POST',
         auth: false,
         silent: true,
-        data: { revision: this.data.revision, phone: this.data.phone, community: this.data.community },
+        data: { revision, phone, community },
       })
-      this.setData({ submitted: true, projectId: res.projectId })
-      // 提交后版本号已变：写回本机草稿，返回修改时不会被误判为冲突。
+      this._draftChanged = true
+      this._submittedRevision = res.revision
       const draft = wx.getStorageSync(SYNC_KEY)
-      if (draft && res.revision) {
-        wx.setStorageSync(SYNC_KEY, { ...draft, revision: res.revision, confirmed: draft.change })
+      if (draft?.token === token && draft.revision === revision && !draft.pending && res.revision) {
+        wx.setStorageSync(SYNC_KEY, { ...draft, revision: res.revision })
       }
-      toast('已提交，顾问会联系你')
+      this.setData({ submitted: true, editingSubmission: false, projectId: res.projectId, revision: res.revision || revision })
+      toast('已提交给顾问')
     } catch (error) {
       if (error.code === 'DRAFT_CHANGED') this.showStaleAnswers()
+      else if (error.status === 404) this.showExpired()
       else toast(error.message || '提交失败，请稍后再试')
     } finally {
       this.setData({ submitting: false })
@@ -105,8 +144,11 @@ Page({
   },
 
   goBack() {
-    // 提交后需求单状态变了，版本号也会变；回到采集页必须重新取一次，否则保存会报版本冲突。
-    this.getOpenerEventChannel?.()?.emit('needDraftChanged')
-    wx.navigateBack({ fail: () => wx.redirectTo({ url: '/pages/need/index' }) })
+    const pages = getCurrentPages()
+    const token = this.data.expired ? '' : this.data.token
+    const url = '/pages/need/index' + (token ? '?token=' + encodeURIComponent(token) : '')
+    const openNeed = () => wx.redirectTo({ url })
+    if (pages[pages.length - 2]?.route === 'pages/need/index') wx.navigateBack({ fail: openNeed })
+    else openNeed()
   },
 })

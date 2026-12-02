@@ -20,6 +20,7 @@ type Reply = {
   steps?: object[]
   structured?: object
   projectId?: string
+  status?: string
 }
 type RequestOptions = { method?: string; data?: { revision?: string; answers?: object } }
 
@@ -39,6 +40,22 @@ function setup(
   })
   const navigate = vi.fn((options: { url: string; complete: () => void }) => options.complete())
   const toast = vi.fn()
+  const redirectTo = vi.fn()
+  const navigateBack = vi.fn()
+  const previousPages: { route: string }[] = []
+  const wx = {
+    getStorageSync: (key: string) => structuredClone(storage.get(key)),
+    setStorageSync: (key: string, data: unknown) => storage.set(key, structuredClone(data)),
+    removeStorageSync: (key: string) => storage.delete(key),
+    navigateTo: navigate,
+    redirectTo,
+    navigateBack,
+  }
+  const identity = { exports: {} }
+  runInNewContext(
+    readFileSync(new URL('../../miniprogram/utils/identity.js', import.meta.url), 'utf8'),
+    { module: identity, wx },
+  )
   function load(name: 'need' | 'need-result') {
     let page: Record<string, any> = {}
     const code = readFileSync(
@@ -49,18 +66,18 @@ function setup(
       Page: (config: typeof page) => {
         page = { ...config, setData: (patch: object) => Object.assign(page.data, patch) }
       },
-      require: () => ({ request, toast, feeView: format.exports.feeView }),
+      require: (id: string) =>
+        id.endsWith('/identity')
+          ? identity.exports
+          : { request, toast, feeView: format.exports.feeView },
       clearTimeout,
       setTimeout,
-      wx: {
-        getStorageSync: (key: string) => structuredClone(storage.get(key)),
-        setStorageSync: (key: string, data: unknown) => storage.set(key, structuredClone(data)),
-        navigateTo: navigate,
-      },
+      wx,
+      getCurrentPages: () => [...previousPages, { route: 'pages/' + name + '/index' }],
     })
     return page
   }
-  return { load, request, navigate, storage }
+  return { load, request, navigate, storage, toast, redirectTo, navigateBack, previousPages }
 }
 
 const failed = (message: string, code = 'NETWORK') => Object.assign(new Error(message), { code })
@@ -171,9 +188,110 @@ describe('need draft pages', () => {
     const page = load('need-result')
     await page.onLoad({ token: ticket, revision: 'r1' })
     expect(page.data.result).not.toBeNull()
+    page.onPhoneInput({ detail: { value: '13812345678' } })
     await page.submit()
-    expect(request.mock.lastCall?.[1].data).toMatchObject({ revision: 'r1' })
+    expect(request.mock.lastCall?.[1].data).toMatchObject({ revision: 'r1', phone: '13812345678' })
     expect(page.data.result).toBeNull()
     expect(page.data.needsSave).toBe(true)
+  })
+
+  it('recovers a rejected save once with a new token and the latest local answers', async () => {
+    const { load, request, storage } = setup((_path, opts) => {
+      if (opts.data?.revision === 'expired')
+        throw Object.assign(new Error('需求单已过期'), { status: 404 })
+      return { revision: 'fresh' }
+    })
+    storage.set('fmkj_need_token', 'old-token')
+    storage.set(storageKey, {
+      token: 'old-token',
+      revision: 'expired',
+      change: 1,
+      confirmed: 0,
+      pending: null,
+      answers: { sceneCards: ['curtain'] },
+    })
+    const page = load('need')
+    page.onLoad()
+    expect(await page.save()).toBe(true)
+    expect(
+      request.mock.calls.filter(([, opts]) => opts.method === 'POST').map(([, opts]) => opts.data),
+    ).toEqual([
+      expect.objectContaining({ token: 'old-token', answers: { sceneCards: ['curtain'] } }),
+      expect.objectContaining({
+        token: ticket,
+        revision: '',
+        answers: { sceneCards: ['curtain'] },
+      }),
+    ])
+    expect(storage.has('fmkj_need_token')).toBe(false)
+    expect(storage.get(storageKey)).toMatchObject({ token: ticket, revision: 'fresh' })
+    page.onUnload()
+  })
+
+  it('loads the explicit token and restores the matching answers and revision', async () => {
+    const { load, request, storage } = setup(() => ({
+      revision: 'linked',
+      answers: { sceneCards: ['lighting'] },
+    }))
+    storage.set(storageKey, {
+      token: 'other',
+      revision: 'other-rev',
+      answers: { sceneCards: ['curtain'] },
+    })
+    const page = load('need')
+    page.onLoad({ token: 'linked-token' })
+    await page._restoring
+    expect(request).toHaveBeenCalledWith('/need-leads/linked-token', { auth: false, silent: true })
+    expect(page.data.answers.sceneCards).toEqual(['lighting'])
+    expect(page.isSaved()).toBe(true)
+    page.onUnload()
+  })
+
+  it('fetches the revision before previewing and hides the blank form when already submitted', async () => {
+    const { load, request, redirectTo } = setup((_path, opts) =>
+      opts.method === 'POST'
+        ? { structured: { house: {} }, status: 'converted', projectId: 'project-id' }
+        : { revision: 'current' },
+    )
+    const page = load('need-result')
+    await page.onLoad({ token: ticket })
+    expect(request.mock.calls.map(([path]) => path)).toEqual([
+      '/need-leads/' + ticket,
+      '/need-leads/' + ticket + '/structure',
+    ])
+    expect(request.mock.lastCall?.[1].data).toEqual({ revision: 'current' })
+    expect(page.data).toMatchObject({
+      submitted: true,
+      editingSubmission: false,
+      projectId: 'project-id',
+    })
+    await page.submit()
+    expect(request).toHaveBeenCalledTimes(2)
+    page.goBack()
+    expect(redirectTo).toHaveBeenCalledWith({ url: '/pages/need/index?token=' + ticket })
+  })
+
+  it('requires a valid phone before a new submission and keeps the old estimate on input error', async () => {
+    const { load, request, toast } = setup((path) =>
+      path.endsWith('/submit')
+        ? { projectId: 'project-id', revision: 'after-submit' }
+        : { structured: { house: {} } },
+    )
+    const page = load('need-result')
+    await page.onLoad({ token: ticket, revision: 'current' })
+    for (const value of ['', '123', '00012345678']) {
+      page.onPhoneInput({ detail: { value } })
+      await page.submit()
+    }
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(toast).toHaveBeenLastCalledWith('请输入有效的 11 位手机号')
+    expect(page.data.result).not.toBeNull()
+    page.onPhoneInput({ detail: { value: '13812345678' } })
+    await page.submit()
+    expect(page.data).toMatchObject({
+      submitted: true,
+      editingSubmission: false,
+      revision: 'after-submit',
+    })
   })
 })

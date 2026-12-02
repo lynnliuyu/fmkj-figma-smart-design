@@ -49,7 +49,7 @@ Component({
     },
     switchTab(e) {
       const url = e.currentTarget.dataset.path
-      if (!url) return
+      if (!url || this.data.list[this.data.selected]?.pagePath === url) return
       // 业主版页面不在原生 tabBar list 里（微信上限 5 项），只能用 reLaunch。
       if (this.data.native) wx.switchTab({ url: `/${url}` })
       else wx.reLaunch({ url: `/${url}` })

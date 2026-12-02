@@ -2,17 +2,21 @@
   <view class="h1">和顾问聊聊</view>
   <view class="small muted mt-8">需要上门测量、看样板或确认方案，可以直接联系我们。</view>
 
-  <view wx:if="{{error}}" class="card mt-24"><view class="empty" style="padding: 24rpx 0"><view class="empty-ring"><image class="icon-lg" src="/assets/icons/alert-muted.svg" /></view><text class="small">{{error}}</text></view></view>
-  <block wx:elif="{{company}}">
+  <block wx:if="{{company}}">
     <view class="hero mt-24">
       <view class="icon-tile adv-icon"><image class="icon" src="/assets/icons/headset.svg" /></view>
       <view class="h1 mt-24">{{company.name || '繁梦空间'}}</view>
       <view wx:if="{{company.phone}}" class="adv-phone mt-12">{{company.phone}}</view>
       <view wx:if="{{company.address}}" class="small muted mt-8 row gap-8"><image class="icon-xs" src="/assets/icons/map-pin-white.svg" /><text>{{company.address}}</text></view>
     </view>
-    <button wx:if="{{company.phone}}" class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="call"><image class="icon-sm" src="/assets/icons/phone-white.svg" />拨打电话</button>
-    <view wx:else class="notice mt-16"><text>顾问电话暂未配置，请在微信里联系我们。</text></view>
   </block>
-  <view wx:else class="card mt-24"><view class="sk-card" style="padding: 0"><view class="skeleton sk-line" style="width: 40%" /><view class="skeleton sk-line" /></view></view>
+  <view wx:elif="{{loading}}" class="card mt-24"><view class="sk-card" style="padding: 0"><view class="skeleton sk-line" style="width: 40%" /><view class="skeleton sk-line" /></view></view>
+
+  <view wx:if="{{error}}" class="notice mt-16">
+    <text class="grow">{{error}}</text>
+    <button class="btn btn-outline btn-sm" hover-class="btn-hover" disabled="{{loading}}" bindtap="load">重试</button>
+  </view>
+  <button wx:if="{{company.phone}}" class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="call"><image class="icon-sm" src="/assets/icons/phone-white.svg" />拨打电话</button>
+  <button wx:elif="{{company || error}}" class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" open-type="contact"><image class="icon-sm" src="/assets/icons/message-circle-white.svg" />微信客服</button>
 </view>
-<owner-tabbar />
+<owner-tabbar id="owner-tabbar" />

@@ -9,6 +9,11 @@ import { describe, expect, it, vi } from 'vitest'
 const IDENTITY_KEY = 'fmkj_mp_identity'
 
 function harness(storage = new Map<string, unknown>(), route = '') {
+  const requireLogin = vi.fn()
+  const scanAndConfirmWebLogin = vi.fn()
+  const loginWithWechat = vi.fn()
+  const toast = vi.fn()
+  const request = vi.fn()
   const wx = {
     getStorageSync: (key: string) => storage.get(key) ?? '',
     setStorageSync: (key: string, value: unknown) => storage.set(key, value),
@@ -38,24 +43,30 @@ function harness(storage = new Map<string, unknown>(), route = '') {
       },
       require: (id: string) => {
         if (id.endsWith('utils/identity')) {
-          return runInNewContext(
+          const identity = { exports: {} }
+          runInNewContext(
             readFileSync(
               new URL('../../../miniprogram/utils/identity.js', import.meta.url),
               'utf8',
             ),
-            { wx, module: {}, exports: {} },
+            { wx, module: identity },
           )
+          return identity.exports
         }
         return {
           getToken: () => '',
-          request: vi.fn(),
-          toast: vi.fn(),
+          request,
+          requireLogin,
+          loginWithWechat,
+          syncTabBar: vi.fn(),
+          setTabBarHidden: vi.fn(),
+          toast,
           captureLaunchTicket: vi.fn(),
           consumePendingWebLogin: vi.fn(),
-          scanAndConfirmWebLogin: vi.fn(),
+          scanAndConfirmWebLogin,
         }
       },
-      wx,
+      wx: { ...wx, showToast: toast },
       getCurrentPages: () => (route ? [{ route }] : []),
       console,
       module: mod,
@@ -63,7 +74,7 @@ function harness(storage = new Map<string, unknown>(), route = '') {
     })
     return Object.keys(mod.exports).length ? mod.exports : config
   }
-  return { wx, storage, load }
+  return { wx, storage, load, requireLogin, scanAndConfirmWebLogin, loginWithWechat, request }
 }
 
 describe('小程序双身份', () => {
@@ -124,8 +135,37 @@ describe('小程序双身份', () => {
     expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/plans/index' })
 
     page.choose({ currentTarget: { dataset: { identity: 'vendor' } } })
-    expect(storage.get(IDENTITY_KEY)).toBe('vendor')
-    expect(wx.reLaunch).toHaveBeenLastCalledWith({ url: '/pages/login/index' })
+    expect(storage.get(IDENTITY_KEY)).toBe('owner')
+    expect(wx.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/login/index' })
+  })
+
+  it('看清单只自动打开一次，系统返回后停留在 Tab', () => {
+    const { load, wx } = harness(new Map([['fmkj_need_token', 'ticket']]))
+    const page = load('pages/lists/index.js')
+    page.onLoad()
+    page.onShow()
+    page.onShow()
+    expect(wx.navigateTo).toHaveBeenCalledTimes(1)
+    expect(wx.navigateTo.mock.calls[0]?.[0].url).toBe('/pages/need-result/index?token=ticket')
+    wx.navigateTo.mock.calls[0]?.[0].complete()
+    page.open()
+    expect(wx.navigateTo).toHaveBeenCalledTimes(2)
+  })
+
+  it('顾问信息刷新失败时保留已加载电话，并可重试', async () => {
+    const { load, request } = harness()
+    request
+      .mockResolvedValueOnce({ company: { phone: '4008001234' } })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ company: {} })
+    const page = load('pages/advisor/index.js')
+    await page.onShow()
+    await page.onShow()
+    expect(page.data.company).toEqual({ phone: '4008001234' })
+    expect(page.data.error).toBeTruthy()
+    await page.load()
+    expect(page.data.company).toEqual({})
+    expect(page.data.error).toBe('')
   })
 
   it('自定义 tabBar 按身份渲染，未选身份时不显示', () => {
@@ -179,7 +219,7 @@ describe('界面绑定与业主侧可达性', () => {
       // 微信只在 tabBar.list 内注入原生 tabBar；不在名单里的页面必须有页面内导航。
       if (nativeList.has(tab.pagePath)) continue
       const wxml = read(`${tab.pagePath}.wxml`)
-      expect(wxml, `${tab.pagePath} 缺少页面内导航`).toContain('<owner-tabbar')
+      expect(wxml, `${tab.pagePath} 缺少页面内导航`).toContain('<owner-tabbar id="owner-tabbar"')
       const json = JSON.parse(read(`${tab.pagePath}.json`))
       expect(json.usingComponents?.['owner-tabbar']).toBe('/components/owner-tabbar/index')
     }
@@ -196,6 +236,61 @@ describe('界面绑定与业主侧可达性', () => {
     ])
     expect(bar.data.selected).toBe(2)
   })
+
+  it.each(['pages/need/index', 'pages/need-result/index'])('冷启动保留 %s 直达', (path) => {
+    const { load, wx } = harness(new Map([[IDENTITY_KEY, 'owner']]))
+    load('app.js').onLaunch({ path, query: { token: 'example' } })
+    expect(wx.reLaunch).not.toHaveBeenCalled()
+  })
+
+  it('业主和未选身份进入工作台时都不触发员工登录', () => {
+    for (const identity of ['', 'owner']) {
+      const { load, requireLogin } = harness(new Map([[IDENTITY_KEY, identity]]))
+      load('pages/home/index.js').onShow()
+      expect(requireLogin).not.toHaveBeenCalled()
+    }
+  })
+
+  it('登录失败和等待绑账号时保留业主身份，只有成功后写入集成商', async () => {
+    const { load, storage, wx, loginWithWechat } = harness(new Map([[IDENTITY_KEY, 'owner']]))
+    const login = load('pages/login/index.js')
+    loginWithWechat
+      .mockRejectedValueOnce(new Error('登录失败'))
+      .mockResolvedValueOnce({ needBind: true })
+      .mockResolvedValueOnce({ user: {} })
+    await login.onWechat()
+    await login.onWechat()
+    expect(storage.get(IDENTITY_KEY)).toBe('owner')
+    expect(wx.switchTab).not.toHaveBeenCalled()
+    await login.onWechat()
+    expect(storage.get(IDENTITY_KEY)).toBe('vendor')
+    expect(wx.switchTab).toHaveBeenCalledWith({ url: '/pages/home/index' })
+    login.enterOwner()
+    expect(storage.get(IDENTITY_KEY)).toBe('owner')
+    expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/plans/index' })
+  })
+
+  it('业主我的页立即显示访客态，扫码方法也被拦截', () => {
+    const { load, scanAndConfirmWebLogin } = harness(new Map([[IDENTITY_KEY, 'owner']]))
+    const mine = load('pages/mine/index.js')
+    mine.onLoad({})
+    expect(mine.data.guest).toBe(true)
+    mine.scanWebLogin()
+    expect(scanAndConfirmWebLogin).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['components/owner-tabbar/index.js', 'switchTo', 'pages/plans/index', 'pages/lists/index'],
+    ['custom-tab-bar/index.js', 'switchTab', 'pages/mine/index', 'pages/plans/index'],
+  ])('同一 Tab 不重载（%s）', (path, method, current, next) => {
+    const { load, wx } = harness(new Map([[IDENTITY_KEY, 'owner']]), current)
+    const component = load(path)
+    component.render()
+    component[method]({ currentTarget: { dataset: { path: current } } })
+    expect(wx.reLaunch).not.toHaveBeenCalled()
+    component[method]({ currentTarget: { dataset: { path: next } } })
+    expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/' + next })
+  })
 })
 
 /**
@@ -209,8 +304,8 @@ describe('身份切换不会被自动跳回', () => {
     const { wx, load } = harness(new Map([[IDENTITY_KEY, 'owner']]))
     const page = load('pages/mine/index.js')
     page.switchIdentity()
-    expect(wx.reLaunch).toHaveBeenCalledTimes(1)
-    const url = wx.reLaunch.mock.calls[0]![0].url as string
+    expect(wx.navigateTo).toHaveBeenCalledTimes(1)
+    const url = wx.navigateTo.mock.calls[0]![0].url as string
     expect(url).toContain('/pages/identity/index')
     expect(url).toContain('switch=1')
   })
@@ -232,14 +327,14 @@ describe('身份切换不会被自动跳回', () => {
     expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/plans/index' })
   })
 
-  it('手动切换后选择集成商：写 vendor，无员工令牌则进登录页', () => {
+  it('手动切换后选择集成商：保留 owner，无员工令牌则进登录页', () => {
     const storage = new Map<string, unknown>([[IDENTITY_KEY, 'owner']])
     const { wx, load } = harness(storage)
     const page = load('pages/identity/index.js')
     page.onLoad({ switch: '1' })
     page.choose({ currentTarget: { dataset: { identity: 'vendor' } } })
-    expect(storage.get(IDENTITY_KEY)).toBe('vendor')
-    expect(wx.reLaunch).toHaveBeenLastCalledWith({ url: '/pages/login/index' })
+    expect(storage.get(IDENTITY_KEY)).toBe('owner')
+    expect(wx.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/login/index' })
   })
 
   it('手动切换后选择业主：写 owner 并进业主首页', () => {
