@@ -22,6 +22,7 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
         where: { status: { not_equals: 'archived' } },
         sort: '-updatedAt',
         limit: 12,
+        pagination: false,
         depth: 0,
         user,
         overrideAccess: false,

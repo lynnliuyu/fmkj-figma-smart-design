@@ -45,6 +45,7 @@ export function FilterTabs({
           <Link
             key={it.key ?? i}
             href={it.href}
+            prefetch={false}
             scroll={false}
             role="tab"
             aria-selected={it.active ? 'true' : undefined}

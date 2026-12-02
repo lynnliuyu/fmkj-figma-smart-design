@@ -155,6 +155,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     <Link
       key={key}
       href={to}
+      prefetch={false}
       scroll={false}
       aria-current={active ? 'true' : undefined}
       className={cn(

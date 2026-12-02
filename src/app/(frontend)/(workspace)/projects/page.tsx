@@ -75,17 +75,18 @@ export default async function ProjectsPage({
   // 再由下面的 totalDocs 回落末页。必须夹，否则数据库会拼出溢出 offset 直接 500（#213 实测 1e18）。
   const requestedPage = clampPage(pageParam)
 
-  const [result, activeCount, archivedCount] = await Promise.all([
+  const findPage = (page: number) =>
     payload.find({
       collection: 'projects',
       where,
       depth: 0,
       limit: PAGE_SIZE,
-      page: requestedPage,
+      page,
+      // 总数复用状态页签计数，搜索时才另计匹配数。
+      pagination: false,
       sort: '-updatedAt',
       user,
       overrideAccess: false,
-      // 列表只取显示用的字段，不读取点位图
       select: {
         name: true,
         customerName: true,
@@ -95,84 +96,47 @@ export default async function ProjectsPage({
         pointCount: true,
         updatedAt: true,
       },
-    }),
-    payload.count({
-      collection: 'projects',
-      where: { status: { not_equals: 'archived' } },
-      user,
-      overrideAccess: false,
-    }),
-    payload.count({
-      collection: 'projects',
-      where: { status: { equals: 'archived' } },
-      user,
-      overrideAccess: false,
-    }),
-  ])
-  // 页码超过末页（例如手改 ?page=999）时，回落显示末页内容，而不是空白页。
-  // 越界页的 find 会返回空 docs 且 totalPages 不可信，所以按总数重新算末页。
-  let totalPages = Math.max(1, result.totalPages ?? 1)
-  let page = Math.min(requestedPage, totalPages)
-  if (requestedPage > 1 && result.docs.length === 0) {
-    const counted = await payload.count({
-      collection: 'projects',
-      where,
-      user,
-      overrideAccess: false,
     })
-    totalPages = Math.max(1, Math.ceil(counted.totalDocs / PAGE_SIZE))
-    page = Math.min(requestedPage, totalPages)
-  }
-  const listResult =
-    page === requestedPage
-      ? result
-      : await payload.find({
-          collection: 'projects',
-          where,
-          depth: 0,
-          limit: PAGE_SIZE,
-          page,
-          sort: '-updatedAt',
-          user,
-          overrideAccess: false,
-          select: {
-            name: true,
-            customerName: true,
-            community: true,
-            platform: true,
-            status: true,
-            pointCount: true,
-            updatedAt: true,
-          },
-        })
-
-  const projects = listResult.docs
+  const countProjects = (where: Where) =>
+    payload.count({ collection: 'projects', where, user, overrideAccess: false })
+  const activeCountPromise = countProjects({ status: { not_equals: 'archived' } })
+  const archivedCountPromise = countProjects({ status: { equals: 'archived' } })
+  const [result, activeCount, archivedCount, matchedCount, demoCount] = await Promise.all([
+    findPage(requestedPage),
+    activeCountPromise,
+    archivedCountPromise,
+    keyword ? countProjects(where) : archived ? archivedCountPromise : activeCountPromise,
+    countProjects({ and: [{ owner: { equals: user.id } }, { name: { like: '【示例】' } }] }),
+  ])
+  const totalPages = Math.max(1, Math.ceil(matchedCount.totalDocs / PAGE_SIZE))
+  const page = Math.min(requestedPage, totalPages)
+  const projects = (page === requestedPage ? result : await findPage(page)).docs
   const ids = projects.map((p) => p.id)
 
   // 还没有点位数统计的旧项目：一次查询补算（下次保存点位图时会写入）
   const legacy = projects.filter((p) => p.pointCount == null).map((p) => p.id)
-  if (legacy.length) {
-    const maps = await payload.find({
-      collection: 'projects',
-      where: { id: { in: legacy } },
-      depth: 0,
-      limit: legacy.length,
-      user,
-      overrideAccess: false,
-      select: { pointMap: true },
-    })
-    const counts = new Map(maps.docs.map((d) => [d.id, countScenePoints(d.pointMap)]))
-    for (const p of projects) if (p.pointCount == null) p.pointCount = counts.get(p.id) ?? 0
-  }
+  const legacyMaps = legacy.length
+    ? payload.find({
+        collection: 'projects',
+        where: { id: { in: legacy } },
+        depth: 0,
+        limit: legacy.length,
+        pagination: false,
+        user,
+        overrideAccess: false,
+        select: { pointMap: true },
+      })
+    : { docs: [] }
 
-  // 每个项目的报价数量、要展示的金额和合同状态：两次批量查询，不按项目逐个查
-  const [quotes, contracts] = ids.length
+  // 点位、报价和合同的批量读取互相独立。
+  const [quotes, contracts, maps] = ids.length
     ? await Promise.all([
         payload.find({
           collection: 'quotes',
           where: { project: { in: ids } },
           depth: 0,
           limit: 2000,
+          pagination: false,
           sort: '-updatedAt',
           user,
           overrideAccess: false,
@@ -183,12 +147,16 @@ export default async function ProjectsPage({
           where: { project: { in: ids } },
           depth: 0,
           limit: 500,
+          pagination: false,
           user,
           overrideAccess: false,
           select: { project: true, status: true, amount: true },
         }),
+        legacyMaps,
       ])
-    : [{ docs: [] }, { docs: [] }]
+    : [{ docs: [] }, { docs: [] }, { docs: [] }]
+  const counts = new Map(maps.docs.map((d) => [d.id, countScenePoints(d.pointMap)]))
+  for (const p of projects) if (p.pointCount == null) p.pointCount = counts.get(p.id) ?? 0
 
   // 只留每行「方案报价 / 合同」列真正显示的两种值；条数在表格里另有出处，不再计数。
   const quoteStats = new Map<string, { latest: number; accepted: number | null }>()
@@ -219,13 +187,6 @@ export default async function ProjectsPage({
     return s ? `/projects?${s}` : '/projects'
   }
 
-  // 账号名下（含已归档）没有示例项目时，提供「领取示例项目」
-  const demoCount = await payload.count({
-    collection: 'projects',
-    where: { and: [{ owner: { equals: user.id } }, { name: { like: '【示例】' } }] },
-    overrideAccess: false,
-    user,
-  })
   const canClaimDemo = demoCount.totalDocs === 0
   const showEmptyActions = projects.length === 0 && !keyword && !archived
   const claimButton = canClaimDemo ? (
@@ -242,7 +203,9 @@ export default async function ProjectsPage({
           keyword ? (
             <>
               匹配「{keyword}」共{' '}
-              <span className="font-medium text-foreground tabular-nums">{result.totalDocs}</span>{' '}
+              <span className="font-medium text-foreground tabular-nums">
+                {matchedCount.totalDocs}
+              </span>{' '}
               个
             </>
           ) : (
@@ -356,6 +319,7 @@ export default async function ProjectsPage({
                       <div className="flex min-w-0 items-center gap-2">
                         <Link
                           href={`/projects/${pid}`}
+                          prefetch={false}
                           className="truncate text-sm font-semibold text-foreground after:absolute after:inset-0"
                         >
                           {display}
