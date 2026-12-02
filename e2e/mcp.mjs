@@ -171,6 +171,15 @@ try {
     "INSERT INTO products (brand_id, name, sku, device_type, status, price, unit) VALUES ($1,$2,$3,'gateway','active',100,'个')",
     [brandId, 'Synthetic product ' + suffix, 'SKU-' + suffix],
   )
+  const {
+    rows: [apProduct, mislabeledLamp, panelProduct],
+  } = await db.query(
+    `INSERT INTO products (brand_id, name, sku, device_type, status, price, unit) VALUES
+    ($1,'TP-Link Wi-Fi AP','QA-AP','ap-node','active',250,'个'),
+    ($1,'Yeelight 客厅灯','QA-LAMP','ap-node','active',110,'个'),
+    ($1,'智能中控屏','QA-PANEL','touch-panel','active',700,'个') RETURNING id`,
+    [brandId],
+  )
   await db.query('INSERT INTO proposal_templates (name, slug, enabled) VALUES ($1,$2,true)', [
     'Synthetic template',
     'mcp-' + suffix,
@@ -326,11 +335,94 @@ try {
       .owner_id,
     owner.id,
   )
+  const projectId = created.projectId
+  const empty = (await call(read.token, 'get_project_details', { projectId })).project
+  assert.equal(empty.roomCount, 0)
+  await db.query('UPDATE projects SET default_products = $1 WHERE id = $2', [
+    { 'ap-node': mislabeledLamp.id },
+    projectId,
+  ])
   const placed = await call(write.token, 'setup_rooms_and_points', {
-    projectId: created.projectId,
-    rooms: [{ name: '客厅', devices: [{ deviceType: 'gateway', count: 1 }] }],
+    projectId,
+    rooms: [
+      {
+        name: '客厅',
+        devices: [
+          { deviceType: 'WiFi AP', count: 1 },
+          { deviceType: 'touch-panel', count: 1 },
+          { deviceType: 'switch-1', count: 1 },
+          { deviceType: 'ceiling-light', count: 1 },
+        ],
+      },
+      {
+        name: '玄关',
+        devices: [
+          { deviceType: 'wifi-ap', count: 1 },
+          { deviceType: 'touch-panel', count: 1 },
+        ],
+      },
+    ],
   })
-  assert.equal(placed.addedPoints, 1)
+  assert.equal(placed.addedAreas, 2)
+  assert.equal(placed.addedPoints, 4)
+  assert.equal(placed.skippedDrawingOnly, 2)
+  const details = (await call(read.token, 'get_project_details', { projectId })).project
+  assert.equal(details.roomCount, 2)
+  assert.equal(details.pointCount, 4)
+  assert.equal(details.url, `/projects/${projectId}`)
+  assert(!Object.hasOwn(details, 'pointMap'))
+  const {
+    rows: [savedProject],
+  } = await db.query('SELECT point_map FROM projects WHERE id = $1', [projectId])
+  assert.deepEqual(
+    savedProject.point_map.elements
+      .flatMap((element) => element.customData?.deviceType ?? [])
+      .sort(),
+    ['ap-node', 'ap-node', 'touch-panel', 'touch-panel'],
+  )
+  const generated = await call(write.token, 'create_or_update_quote', { projectId })
+  assert.equal(generated.pendingPoints, 0)
+  assert.equal(generated.total, 1900)
+  const {
+    quotes: [priced],
+  } = await call(read.token, 'get_quote_summary', { projectId })
+  assert.equal(priced.id, generated.quoteId)
+  assert.deepEqual(
+    priced.items.map(({ productId, quantity, price }) => ({ productId, quantity, price })),
+    [
+      { productId: panelProduct.id, quantity: 2, price: 700 },
+      { productId: apProduct.id, quantity: 2, price: 250 },
+    ],
+  )
+  const generatedContract = await call(write.token, 'create_or_update_contract', {
+    projectId,
+    quoteId: generated.quoteId,
+    durationDays: 7,
+    warrantyMonths: 24,
+  })
+  assert.equal(generatedContract.durationDays, 7)
+  assert.equal(generatedContract.warrantyMonths, 24)
+  assert.equal(generatedContract.amount, 1900)
+  const {
+    rows: [savedContract],
+  } = await db.query(
+    'SELECT duration_days::int, warranty_months::int FROM contracts WHERE id = $1',
+    [generatedContract.contractId],
+  )
+  assert.deepEqual(savedContract, { duration_days: 7, warranty_months: 24 })
+  const revisedContract = await call(write.token, 'create_or_update_contract', {
+    projectId,
+    warrantyMonths: 0,
+  })
+  assert.equal(revisedContract.contractId, generatedContract.contractId)
+  assert.equal(revisedContract.durationDays, 7)
+  assert.equal(revisedContract.warrantyMonths, 0)
+  console.log(
+    `PASS #263 project ${projectId}: ${details.roomCount} rooms, ${details.url}, ` +
+      `${placed.addedPoints} saved points, ${priced.items[1].name} × ${priced.items[1].quantity}, ` +
+      `no light line, quote ¥${generated.total}, contract ${generatedContract.durationDays} days / ` +
+      `${generatedContract.warrantyMonths} months (updated to ${revisedContract.warrantyMonths})`,
+  )
   const updatedQuote = await call(write.token, 'create_or_update_quote', {
     projectId: ownerProjectId,
     quoteId,

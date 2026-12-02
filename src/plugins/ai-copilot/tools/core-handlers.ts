@@ -670,10 +670,9 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
           (isDeviceType(d.deviceType) ? String(d.deviceType) : null)
         if (!dt) continue
         // 设计规范：没有图纸就没有准确的开关 / 灯光点位，这类设备不生成
-        // 空白图没有开关点位：中控屏不加入；音箱只放客厅、书房
+        // 空白示意图按房间标注中控屏需求；音箱只放客厅、书房
         if (
           isDrawingOnlyType(dt) ||
-          NEEDS_SWITCH_TYPES.has(dt) ||
           (dt === 'speaker' &&
             !isSpeakerArea(
               typeof r.type === 'string' ? r.type : null,
@@ -871,6 +870,8 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
           address: ctx.project.project.address,
           platform: ctx.project.project.platform,
           budget: ctx.project.project.budget,
+          roomCount: ctx.project.areas.length,
+          url: `/projects/${ctx.projectId}`,
           totalPoints: ctx.project.points.length,
           pendingPoints: ctx.project.pending,
           equipmentTotal: ctx.project.total,
@@ -1329,6 +1330,8 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         number: contract.number,
         status: contract.status,
         amount: contract.amount,
+        durationDays: contract.durationDays,
+        warrantyMonths: contract.warrantyMonths,
         payments: contract.payments ?? [],
       },
       summary: `合同「${contract.number}」（¥${contract.amount}，${contract.status === 'signed' ? '已签订' : '草稿'}）`,

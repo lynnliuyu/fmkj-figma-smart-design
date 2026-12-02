@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { analyzeScene, buildSheetElements } from '@/lib/point-scene'
 import { quoteTotals } from '@/lib/quotes'
 
 import { coreToolHandlers } from './core-handlers'
@@ -12,6 +13,7 @@ import { coreToolHandlers } from './core-handlers'
  */
 const mocks = vi.hoisted(() => ({
   findByID: vi.fn(),
+  create: vi.fn(),
   update: vi.fn(),
   find: vi.fn(),
   count: vi.fn(),
@@ -72,6 +74,8 @@ const product = (id: string, deviceType: string, price = 88) => ({
   unit: '个',
   price,
   image: null,
+  platforms: ['通用'],
+  brand: null,
 })
 
 const ctx = () => ({
@@ -87,6 +91,7 @@ const lastUpdateData = () =>
 
 beforeEach(() => {
   mocks.findByID.mockReset()
+  mocks.create.mockReset().mockResolvedValue({ id: 'new-quote', total: 588 })
   mocks.update.mockReset()
   mocks.find.mockReset().mockResolvedValue({ docs: [], totalDocs: 0 })
   mocks.count.mockReset().mockResolvedValue({ totalDocs: 0 })
@@ -101,6 +106,97 @@ beforeEach(() => {
       d.discount ?? 0,
     )
     return { ...(d as object), id: 'q1', total }
+  })
+})
+
+describe('create_or_update_quote 按点位新建', () => {
+  it.each([true, false])('按 AP 类型配单（存在合格 AP：%s）', async (hasAp) => {
+    const assignedLamp = { ...product('assigned-light', 'ceiling-light'), name: '普通吸顶灯' }
+    const mislabeledLamp = { ...product('wrong-ap', 'ap-node'), name: 'Yeelight 客厅灯' }
+    const ap = { ...product('real-ap', 'ap-node', 250), name: 'Wi-Fi AP' }
+    const gateway = product('hub', 'gateway')
+    mocks.getCatalog.mockResolvedValue([
+      assignedLamp,
+      mislabeledLamp,
+      gateway,
+      ...(hasAp ? [ap] : []),
+    ])
+    mocks.findByID.mockResolvedValue({
+      status: 'active',
+      platform: '米家',
+      defaultProducts: { 'ap-node': mislabeledLamp.id },
+      pointMap: {
+        elements: [
+          { customData: { deviceType: 'wifi-ap', productId: assignedLamp.id } },
+          { customData: { deviceType: 'ap', productId: mislabeledLamp.id } },
+          { customData: { deviceType: 'gateway' } },
+          { customData: { deviceType: 'ceiling-light', productId: assignedLamp.id } },
+        ],
+      },
+    })
+
+    const { result } = await coreToolHandlers.create_or_update_quote({}, ctx())
+    expect(result).toMatchObject({ pendingPoints: hasAp ? 0 : 2 })
+    const savedQuote = mocks.create.mock.calls.find(([request]) => request.collection === 'quotes')
+    expect(savedQuote?.[0].data.items).toEqual([
+      expect.objectContaining({
+        product: assignedLamp.id,
+        deviceType: 'ceiling-light',
+        quantity: 1,
+      }),
+      expect.objectContaining({ product: gateway.id, deviceType: 'gateway', quantity: 1 }),
+      ...(hasAp
+        ? [expect.objectContaining({ product: ap.id, deviceType: 'ap-node', quantity: 2 })]
+        : []),
+    ])
+  })
+})
+
+describe('setup_rooms_and_points', () => {
+  const rooms = [
+    {
+      name: '客厅',
+      devices: [
+        { deviceType: 'touch-panel', count: 2 },
+        { deviceType: 'switch-1', count: 1 },
+        { deviceType: 'ceiling-light', count: 1 },
+        { deviceType: 'socket', count: 1 },
+        { deviceType: 'wifiap', count: 1 },
+      ],
+    },
+    { name: '玄关', devices: [{ deviceType: 'touch-panel', count: 1 }] },
+  ]
+
+  it('保存纯文字中控屏与 WiFi AP 点位，开关、灯具、插座跳过', async () => {
+    mocks.findByID.mockResolvedValue({ status: 'active' })
+    const { result } = await coreToolHandlers.setup_rooms_and_points({ rooms }, ctx())
+    expect(result).toMatchObject({ addedAreas: 2, addedPoints: 3, skippedDrawingOnly: 3 })
+    const { areas, points } = analyzeScene(mocks.update.mock.lastCall?.[0].data.pointMap)
+    expect(
+      points.map((point) => [
+        point.deviceType,
+        areas.find((area) => area.id === point.areaId)?.name,
+      ]),
+    ).toEqual([
+      ['touch-panel', '客厅'],
+      ['ap-node', '客厅'],
+      ['touch-panel', '玄关'],
+    ])
+  })
+
+  it('真实户型图阻止网格布点，replace 也保留图纸', async () => {
+    mocks.findByID.mockResolvedValue({
+      status: 'active',
+      pointMap: {
+        elements: buildSheetElements({ index: 0, name: '上传的户型图', fileId: 'floor-plan' }),
+      },
+    })
+    const { result } = await coreToolHandlers.setup_rooms_and_points(
+      { rooms, mode: 'replace' },
+      ctx(),
+    )
+    expect(result).toMatchObject({ skipped: true })
+    expect(mocks.update).not.toHaveBeenCalled()
   })
 })
 

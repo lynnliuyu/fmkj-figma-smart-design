@@ -1,4 +1,4 @@
-import { DEVICE_TYPE_ORDER, isDeviceType } from '@/lib/device-types'
+import { DEVICE_TYPE_ORDER, isDeviceType, isWifiApAlias } from '@/lib/device-types'
 import {
   autoSelectProducts,
   type SelectableProduct,
@@ -27,11 +27,28 @@ export type PointCustomData = {
 export type ResolvableProduct = {
   id: string
   deviceType: string | null
+  name?: string
   status?: string
   price?: number
   image?: unknown
 }
 export type ProjectDefaults = Record<string, string>
+
+// Catalog entries can be mislabeled as an AP even when the name identifies a light.
+function isMislabeledAp(product: ResolvableProduct) {
+  return (
+    (product.deviceType === 'ap-node' || product.deviceType === 'ceiling-ap') &&
+    /灯|\b(?:lights?|lighting|lightbulbs?|lamps?)\b/i.test(product.name ?? '')
+  )
+}
+
+function matchesDeviceType(product: ResolvableProduct | undefined, deviceType: string) {
+  return (
+    product?.deviceType === deviceType &&
+    (product.status ?? 'active') === 'active' &&
+    !isMislabeledAp(product)
+  )
+}
 
 export function parseDefaults(value: unknown): ProjectDefaults {
   const out: ProjectDefaults = {}
@@ -56,20 +73,30 @@ export function fillDefaultProducts(
   const missing = DEVICE_TYPE_ORDER.filter((t) => {
     const id = out[t]
     const p = id ? byId.get(id) : undefined
-    return !p || (p.status ?? 'active') !== 'active' || p.deviceType !== t
+    return !matchesDeviceType(p, t)
   })
   if (!missing.length) return out
-  const { chosen } = autoSelectProducts(catalog, missing, { platform, tier })
+  const { chosen } = autoSelectProducts(
+    catalog.filter((product) => !isMislabeledAp(product)),
+    missing,
+    { platform, tier },
+  )
   for (const c of chosen) out[c.deviceType] = c.product.id
   return out
 }
 
 /** 是否是点位元素（新点位带 deviceType，旧点位带 productId） */
 export const isPointData = (cd: PointCustomData | undefined | null) =>
-  Boolean(cd && (isDeviceType(cd.deviceType) || (typeof cd.productId === 'string' && cd.productId)))
+  Boolean(
+    cd &&
+    (isDeviceType(cd.deviceType) ||
+      isWifiApAlias(cd.deviceType) ||
+      (typeof cd.productId === 'string' && cd.productId)),
+  )
 
 export function pointDeviceType(cd: PointCustomData, byId: Map<string, ResolvableProduct>): string {
   if (isDeviceType(cd.deviceType)) return cd.deviceType
+  if (isWifiApAlias(cd.deviceType)) return 'ap-node'
   const p = typeof cd.productId === 'string' ? byId.get(cd.productId) : undefined
   return p?.deviceType && isDeviceType(p.deviceType) ? p.deviceType : 'other'
 }
@@ -87,15 +114,15 @@ export function resolvePoint(
 ): ResolvedPoint {
   const deviceType = pointDeviceType(cd, byId)
   const own = typeof cd.productId === 'string' ? byId.get(cd.productId) : undefined
-  if (own && (own.status ?? 'active') === 'active' && own.deviceType === deviceType)
+  if (own && matchesDeviceType(own, deviceType))
     return { deviceType, productId: own.id, source: 'point' }
   const def = defaults[deviceType] ? byId.get(defaults[deviceType]) : undefined
-  if (def && (def.status ?? 'active') === 'active' && def.deviceType === deviceType)
+  if (def && matchesDeviceType(def, deviceType))
     return { deviceType, productId: def.id, source: 'default' }
   // 未配置项目默认型号时，自动兜底同设备类型的在售产品（优先有价格、有图片）
   let fallback: ResolvableProduct | undefined
   for (const p of byId.values()) {
-    if ((p.status ?? 'active') !== 'active' || p.deviceType !== deviceType) continue
+    if (!matchesDeviceType(p, deviceType)) continue
     if (!fallback) {
       fallback = p
       continue
