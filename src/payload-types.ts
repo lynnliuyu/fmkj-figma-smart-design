@@ -101,6 +101,7 @@ export interface Config {
     'redemption-codes': RedemptionCode;
     'wechat-accounts': WechatAccount;
     'mp-sessions': MpSession;
+    'mcp-api-keys': McpApiKey;
     'need-leads': NeedLead;
     'pricing-plans': PricingPlan;
     'pricing-versions': PricingVersion;
@@ -133,6 +134,7 @@ export interface Config {
     'redemption-codes': RedemptionCodesSelect<false> | RedemptionCodesSelect<true>;
     'wechat-accounts': WechatAccountsSelect<false> | WechatAccountsSelect<true>;
     'mp-sessions': MpSessionsSelect<false> | MpSessionsSelect<true>;
+    'mcp-api-keys': McpApiKeysSelect<false> | McpApiKeysSelect<true>;
     'need-leads': NeedLeadsSelect<false> | NeedLeadsSelect<true>;
     'pricing-plans': PricingPlansSelect<false> | PricingPlansSelect<true>;
     'pricing-versions': PricingVersionsSelect<false> | PricingVersionsSelect<true>;
@@ -1466,6 +1468,21 @@ export interface MpSession {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "mcp-api-keys".
+ */
+export interface McpApiKey {
+  id: string;
+  keyHash: string;
+  prefix: string;
+  user?: (string | null) | User;
+  scope: 'read' | 'read_write';
+  revokedAt?: string | null;
+  lastUsedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "need-leads".
  */
 export interface NeedLead {
@@ -2369,6 +2386,20 @@ export interface MpSessionsSelect<T extends boolean = true> {
   lastUsedAt?: T;
   createdBy?: T;
   updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "mcp-api-keys_select".
+ */
+export interface McpApiKeysSelect<T extends boolean = true> {
+  keyHash?: T;
+  prefix?: T;
+  user?: T;
+  scope?: T;
+  revokedAt?: T;
+  lastUsedAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }

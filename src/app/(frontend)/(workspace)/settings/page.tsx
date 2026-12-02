@@ -8,6 +8,8 @@ import { allStyles, availableStyles, DOC_KIND_LIST, DOC_KINDS } from '@/document
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
 import { getBrands, getCatalog, getCompanyInfo } from '@/lib/cached-data'
+import { listMcpKeys } from '@/lib/mcp-keys'
+import { getPayloadClient } from '@/lib/payload'
 import { DEFAULT_CONTRACT_TERMS } from '@/lib/contracts'
 import { isPlatformOperator } from '@/lib/platform-operator'
 import { loadCostSettings } from '@/lib/services/cost-settings-service'
@@ -17,6 +19,7 @@ import { getPluginFlags } from '@/plugins/state'
 import { AppearanceSettings } from './appearance-settings'
 import { CompanyForm } from './company-form'
 import { CostSettingsCard, type CostBrandOption } from './cost-settings'
+import { McpAccess } from './mcp-access'
 import { redirectToLogin } from '@/lib/login-redirect'
 
 export const metadata = { title: pageTitle('设置') }
@@ -24,13 +27,19 @@ export const metadata = { title: pageTitle('设置') }
 export default async function SettingsPage() {
   const user = await appAuth.getCurrentUser()
   if (!user) return redirectToLogin()
-  const [company, flags, costSettings, brands, catalog, operator] = await Promise.all([
+  const sessionUser = await appAuth.getCurrentUser(false)
+  const [company, flags, costSettings, brands, catalog, operator, mcpKeys] = await Promise.all([
     getCompanyInfo(user.id),
     getPluginFlags(user.id),
     loadCostSettings(user),
     getBrands(),
     getCatalog(),
     isPlatformOperator(user),
+    sessionUser
+      ? getPayloadClient()
+          .then((payload) => listMcpKeys(payload, sessionUser))
+          .catch(() => null)
+      : null,
   ])
   const enabledStyles = new Set(availableStyles(flags).map((s) => s.id))
   // 品牌按在售产品数排序：常用品牌排在前面
@@ -74,6 +83,7 @@ export default async function SettingsPage() {
           { href: '#settings-appearance', label: '外观' },
           { href: '#settings-brand', label: '品牌与联系' },
           { href: '#settings-cost', label: '成本与毛利' },
+          ...(sessionUser ? [{ href: '#settings-mcp', label: 'MCP 接入' }] : []),
         ].map((item) => (
           <Button
             key={item.href}
@@ -151,6 +161,11 @@ export default async function SettingsPage() {
       <Section id="settings-cost" variant="transparent" padding={0} className="scroll-mt-24">
         <CostSettingsCard initial={costSettings} brands={costBrands} />
       </Section>
+      {sessionUser ? (
+        <Section id="settings-mcp" variant="transparent" padding={0} className="scroll-mt-24">
+          <McpAccess initialKeys={mcpKeys} />
+        </Section>
+      ) : null}
     </section>
   )
 }

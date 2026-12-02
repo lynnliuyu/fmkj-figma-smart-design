@@ -1,4 +1,4 @@
-import { getCatalog, type CatalogProduct } from '@/lib/cached-data'
+import { getCatalog, loadCatalog, type CatalogProduct } from '@/lib/cached-data'
 import { inferDeviceType } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
 import { resolveDeviceType } from '@/plugins/ai-import/point-import'
@@ -143,7 +143,7 @@ export const competitorQuoteHandlers: Record<string, AiToolHandler> = {
     if (project.status === 'archived')
       return { result: { error: '项目已归档，不能新建报价' }, summary: '项目已归档' }
 
-    const catalog = await getCatalog()
+    const catalog = await (ctx.mcp ? loadCatalog(ctx.user) : getCatalog())
     const preferBrand = str(args.preferBrand, 40) || null
     const matches = lines.map((l) => matchCompetitorLine(l, catalog, { preferBrand }))
     const items = matches.map((m) =>

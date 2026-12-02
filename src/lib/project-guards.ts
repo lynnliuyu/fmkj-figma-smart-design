@@ -18,7 +18,8 @@ export async function assertProjectEditable(req: PayloadRequest, projectId: stri
       id: projectId,
       depth: 0,
       req,
-      overrideAccess: true,
+      user: req.user,
+      overrideAccess: false,
       select: { status: true, owner: true, collaborators: true },
     })
     .catch(() => null)

@@ -99,7 +99,8 @@ export const Contracts: CollectionConfig = {
             collection: 'contracts',
             where: { project: { equals: projectId } },
             req,
-            overrideAccess: true,
+            user: req.user,
+            overrideAccess: !req.user,
           })
           if (existing.totalDocs) throw new APIError('这个项目已经有合同了', 400)
         }
@@ -111,7 +112,8 @@ export const Contracts: CollectionConfig = {
               id: quoteId,
               depth: 0,
               req,
-              overrideAccess: true,
+              user: req.user,
+              overrideAccess: !req.user,
               select: { project: true },
             })
             .catch(() => null)

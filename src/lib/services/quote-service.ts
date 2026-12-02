@@ -1,7 +1,7 @@
 import { APIError, ValidationError } from 'payload'
 
 import { relId } from '@/lib/access'
-import { getCatalog, getCompanyInfo } from '@/lib/cached-data'
+import { getCatalog, getCompanyInfo, loadCatalog } from '@/lib/cached-data'
 import { DEVICE_TYPE_ORDER } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
 import {
@@ -286,6 +286,7 @@ export async function saveQuoteInput(
   user: User,
   id: string,
   input: QuoteInput,
+  options?: { enforceCatalogAccess?: boolean },
 ): Promise<SaveQuoteResult> {
   const title = text(input?.title, 120)
   if (!title) return { ok: false, error: '请填写报价名称' }
@@ -313,7 +314,8 @@ export async function saveQuoteInput(
     .catch(() => null)
   if (!stored) return { ok: false, error: '报价不存在或已被删除' }
   const storedRows = new Map((stored.items ?? []).filter((r) => r.id).map((r) => [r.id!, r]))
-  const catalog = new Map((await getCatalog()).map((p) => [p.id, p]))
+  const products = await (options?.enforceCatalogAccess ? loadCatalog(user) : getCatalog())
+  const catalog = new Map(products.map((p) => [p.id, p]))
 
   const items = []
   for (const [i, raw] of input.items.entries()) {

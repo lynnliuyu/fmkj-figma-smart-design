@@ -4,7 +4,7 @@ import { CACHE_TAGS } from '@/lib/cache-tags'
 import { deviceTypeOf } from '@/lib/device-types'
 import { memoize } from '@/lib/memo-cache'
 import { getPayloadClient } from '@/lib/payload'
-import type { Brand, Category, Media, Product } from '@/payload-types'
+import type { Brand, Category, Media, Product, User } from '@/payload-types'
 import {
   parseAiModels,
   parseCustomChannels,
@@ -53,75 +53,74 @@ export type CatalogProduct = {
   categorySlug?: string | null
 }
 
-export const getCatalog = memoize(
-  'catalog-products-v5',
-  [CACHE_TAGS.catalog],
-  TTL,
-  async (): Promise<CatalogProduct[]> => {
-    const payload = await getPayloadClient()
-    const result = await payload.find({
-      collection: 'products',
-      depth: 2,
-      limit: 1000,
-      pagination: false,
-      sort: 'name',
-      overrideAccess: true,
-      select: {
-        name: true,
-        shortName: true,
-        sku: true,
-        price: true,
-        cost: true,
-        unit: true,
-        stock: true,
-        description: true,
-        platforms: true,
-        status: true,
-        deviceType: true,
-        tags: true,
-        updatedAt: true,
-        brand: true,
-        category: true,
-        image: true,
-      },
-      populate: {
-        brands: { name: true, slug: true, logo: true },
-        categories: { name: true, slug: true },
-        media: { url: true, filename: true, alt: true },
-      },
-    })
-    return (result.docs as Product[]).map((p) => {
-      const b = typeof p.brand === 'object' ? (p.brand as Brand | null) : null
-      const c = typeof p.category === 'object' ? (p.category as Category | null) : null
-      const m = typeof p.image === 'object' ? (p.image as Media | null) : null
-      const logo = b && typeof b.logo === 'object' ? (b.logo as Media | null) : null
-      const imgUrl = resolveMediaUrl(m)
-      const logoUrl = resolveMediaUrl(logo)
-      const deviceType = p.deviceType ?? null
-      return {
-        id: String(p.id),
-        name: p.name,
-        shortName: p.shortName?.trim() || null,
-        sku: p.sku,
-        price: p.price,
-        cost: typeof p.cost === 'number' ? p.cost : null,
-        unit: p.unit,
-        stock: typeof p.stock === 'number' ? p.stock : null,
-        description: p.description ?? null,
-        platforms: (p.platforms ?? []) as string[],
-        status: p.status ?? 'active',
-        deviceType,
-        tags: (p.tags ?? []) as string[],
-        updatedAt: p.updatedAt,
-        brand: b ? { id: String(b.id), name: b.name, slug: b.slug, logo: logoUrl } : null,
-        category: c ? { id: String(c.id), name: c.name, slug: c.slug } : null,
-        image: m && imgUrl ? { id: String(m.id), url: imgUrl, alt: m.alt ?? p.name } : null,
-        searchText: `${p.name} ${p.sku} ${b?.name ?? ''} ${p.description ?? ''}`.toLowerCase(),
-        categorySlug: deviceTypeOf(deviceType)?.category ?? c?.slug ?? null,
-      }
-    })
-  },
+export const getCatalog = memoize('catalog-products-v5', [CACHE_TAGS.catalog], TTL, () =>
+  loadCatalog(),
 )
+
+export async function loadCatalog(user?: User): Promise<CatalogProduct[]> {
+  const payload = await getPayloadClient()
+  const result = await payload.find({
+    collection: 'products',
+    depth: 2,
+    limit: 1000,
+    pagination: false,
+    sort: 'name',
+    ...(user ? { user, overrideAccess: false } : { overrideAccess: true }),
+    select: {
+      name: true,
+      shortName: true,
+      sku: true,
+      price: true,
+      cost: true,
+      unit: true,
+      stock: true,
+      description: true,
+      platforms: true,
+      status: true,
+      deviceType: true,
+      tags: true,
+      updatedAt: true,
+      brand: true,
+      category: true,
+      image: true,
+    },
+    populate: {
+      brands: { name: true, slug: true, logo: true },
+      categories: { name: true, slug: true },
+      media: { url: true, filename: true, alt: true },
+    },
+  })
+  return (result.docs as Product[]).map((p) => {
+    const b = typeof p.brand === 'object' ? (p.brand as Brand | null) : null
+    const c = typeof p.category === 'object' ? (p.category as Category | null) : null
+    const m = typeof p.image === 'object' ? (p.image as Media | null) : null
+    const logo = b && typeof b.logo === 'object' ? (b.logo as Media | null) : null
+    const imgUrl = resolveMediaUrl(m)
+    const logoUrl = resolveMediaUrl(logo)
+    const deviceType = p.deviceType ?? null
+    return {
+      id: String(p.id),
+      name: p.name,
+      shortName: p.shortName?.trim() || null,
+      sku: p.sku,
+      price: p.price,
+      cost: typeof p.cost === 'number' ? p.cost : null,
+      unit: p.unit,
+      stock: typeof p.stock === 'number' ? p.stock : null,
+      description: p.description ?? null,
+      platforms: (p.platforms ?? []) as string[],
+      status: p.status ?? 'active',
+      deviceType,
+      tags: (p.tags ?? []) as string[],
+      updatedAt: p.updatedAt,
+      brand: b ? { id: String(b.id), name: b.name, slug: b.slug, logo: logoUrl } : null,
+      category: c ? { id: String(c.id), name: c.name, slug: c.slug } : null,
+      image: m && imgUrl ? { id: String(m.id), url: imgUrl, alt: m.alt ?? p.name } : null,
+      searchText: `${p.name} ${p.sku} ${b?.name ?? ''} ${p.description ?? ''}`.toLowerCase(),
+      categorySlug: deviceTypeOf(deviceType)?.category ?? c?.slug ?? null,
+    }
+  })
+}
 
 export const getCategories = memoize(
   'catalog-categories-v1',

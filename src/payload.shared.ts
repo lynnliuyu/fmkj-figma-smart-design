@@ -1,6 +1,5 @@
 import type { Config } from 'payload'
 import path from 'path'
-import { mcpPlugin } from '@payloadcms/plugin-mcp'
 import { en as adminLanguage } from '@payloadcms/translations/languages/en'
 import { fileURLToPath } from 'url'
 import { Admins } from './collections/Admins'
@@ -12,6 +11,7 @@ import { Categories } from './collections/Categories'
 import { ClientFeedback } from './collections/ClientFeedback'
 import { Contracts } from './collections/Contracts'
 import { Media } from './collections/Media'
+import { McpApiKeys } from './collections/McpApiKeys'
 import { Folders } from './collections/Folders'
 import { MpSessions } from './collections/MpSessions'
 import { NeedLeads } from './collections/NeedLeads'
@@ -31,6 +31,7 @@ import { AiSettings } from './globals/AiSettings'
 import { CompanySettings } from './globals/CompanySettings'
 import { MembershipSettings } from './globals/MembershipSettings'
 import { PLUGINS } from './plugins'
+import { personalMcpPlugin, protectPersonalMcpEndpoint } from './plugins/personal-mcp'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -84,6 +85,7 @@ export const sharedConfig = {
     RedemptionCodes,
     WechatAccounts,
     MpSessions,
+    McpApiKeys,
     NeedLeads,
     PricingPlans,
     PricingVersions,
@@ -98,7 +100,8 @@ export const sharedConfig = {
     defaultLocale: 'en',
   },
   plugins: [
-    mcpPlugin({}),
+    personalMcpPlugin(),
+    protectPersonalMcpEndpoint(),
     // 应用插件的 Payload 扩展（例如 DWG 转户型图），在 src/plugins/index.ts 登记
     ...PLUGINS.flatMap((p) => (p.payload ? [p.payload] : [])),
   ],

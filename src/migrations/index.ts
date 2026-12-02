@@ -18,6 +18,7 @@ import * as migration_20261119_091436_add_product_market_price from './20261119_
 import * as migration_20261119_115643_add_need_leads_pricing from './20261119_115643_add_need_leads_pricing'
 import * as migration_20261119_120615_add_product_market_price_for_need from './20261119_120615_add_product_market_price_for_need'
 import * as migration_20261130_171204_add_project_need_summary from './20261130_171204_add_project_need_summary'
+import * as migration_20261202_121844_add_mcp_api_keys from './20261202_121844_add_mcp_api_keys'
 
 export const migrations = [
   {
@@ -119,5 +120,10 @@ export const migrations = [
     up: migration_20261130_171204_add_project_need_summary.up,
     down: migration_20261130_171204_add_project_need_summary.down,
     name: '20261130_171204_add_project_need_summary',
+  },
+  {
+    up: migration_20261202_121844_add_mcp_api_keys.up,
+    down: migration_20261202_121844_add_mcp_api_keys.down,
+    name: '20261202_121844_add_mcp_api_keys',
   },
 ]

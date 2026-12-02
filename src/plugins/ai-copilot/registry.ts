@@ -148,7 +148,7 @@ export async function runTool(tools: AiTool[], call: LlmToolCall, ctx: ToolConte
         collection: 'projects',
         id: targetProjectId,
         depth: 0,
-        overrideAccess: true,
+        ...(ctx.mcp ? { user: ctx.user, overrideAccess: false } : { overrideAccess: true }),
         select: { status: true, owner: true, collaborators: true },
       })
       .catch(() => null)
@@ -167,6 +167,7 @@ export async function runTool(tools: AiTool[], call: LlmToolCall, ctx: ToolConte
     const { result, summary, href, hrefLabel, imageUrl } = await tool.run(args, ctx)
     return { tool, output: result, summary, href, hrefLabel, imageUrl }
   } catch (error) {
+    if (ctx.mcp) return { tool, output: { error: '工具执行失败' } }
     console.error('[ai] tool failed', call.function.name, error)
     return { tool, output: { error: `工具执行失败：${(error as Error)?.message ?? '未知错误'}` } }
   }
