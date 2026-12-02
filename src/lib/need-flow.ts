@@ -282,7 +282,7 @@ export const NEED_ENTRIES = [
   {
     key: 'budget',
     title: '预算偏好',
-    desc: '记录计划投入的预算档位',
+    desc: '按预算比较设备覆盖范围和已知费用',
     icon: 'wallet',
   },
   {

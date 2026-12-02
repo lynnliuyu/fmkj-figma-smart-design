@@ -377,6 +377,11 @@ Page({
   refreshSavedDraft(revision) {
     if (this._closed || !this.isSaved()) return
     if (revision) {
+      const saved = wx.getStorageSync(SYNC_KEY)
+      if (saved?.token === this._draft.token && saved.revision === revision && saved.answers?.deviceEdits) {
+        this._draft.answers = { ...this._draft.answers, deviceEdits: saved.answers.deviceEdits }
+        this.setData({ answers: this._draft.answers })
+      }
       this._draft.revision = revision
       this.persistDraft()
       return

@@ -159,6 +159,145 @@ describe('需求清单的选型与待确认状态', () => {
   })
 })
 
+describe('#259 按预算和问卷估算', () => {
+  const house = { bedrooms: 3, livingRooms: 2, area: 100 }
+  const standardCatalog = [
+    product({ marketPrice: 100, priceSource: 'https://example.com/mijia-switch' }),
+    product({
+      id: 'apple',
+      sku: 'APPLE-SW',
+      platforms: ['Apple Home'],
+      marketPrice: 360,
+      priceSource: 'https://example.com/apple-switch',
+    }),
+    product({ id: 'gw', deviceType: 'gateway', marketPrice: 400 }),
+    product({ id: 'apple-gw', deviceType: 'gateway', platforms: ['Apple Home'], marketPrice: 800 }),
+    product({ id: 'ceiling', deviceType: 'ceiling-light', name: '暖光主灯', marketPrice: 4300 }),
+    product({
+      id: 'tunable',
+      deviceType: 'ceiling-light',
+      name: '冷暖可调主灯',
+      marketPrice: 4500,
+    }),
+    product({ id: 'downlight', deviceType: 'downlight', name: '冷暖筒灯', marketPrice: 300 }),
+    product({
+      id: 'strip',
+      deviceType: 'light-strip',
+      name: 'RGB 灯带',
+      marketPrice: 80,
+      unit: '米',
+    }),
+    product({
+      id: 'tunable-strip',
+      deviceType: 'light-strip',
+      name: '冷暖灯带',
+      marketPrice: 100,
+      unit: '米',
+    }),
+    product({ id: 'screen', deviceType: 'touch-panel', name: '带屏开关', marketPrice: 350 }),
+    product({ id: 'wall', deviceType: 'touch-panel', name: '墙挂中控屏', marketPrice: 1200 }),
+    product({ id: 'desk', deviceType: 'touch-panel', name: '桌面中控屏', marketPrice: 600 }),
+    product({ id: 'curtain', deviceType: 'curtain-track', name: '电动窗帘', marketPrice: 350 }),
+    product({ id: 'speaker', deviceType: 'speaker', name: '语音音箱', marketPrice: 300 }),
+  ]
+  const basic = { house, ecosystem: { primary: 'mijia' } }
+  const qty = (result: Awaited<ReturnType<typeof buildNeedResult>>, type: string) =>
+    result.structured.devices.find((d) => d.deviceType === type)?.qty ?? 0
+
+  it('按已知参考价反推预算档覆盖，高预算增加主灯覆盖，显式超预算需求依然保留', async () => {
+    catalog(standardCatalog)
+    const low = await buildNeedResult({ ...basic, budgetBand: 'b1' })
+    const mid = await buildNeedResult({ ...basic, budgetBand: 'b2' })
+    const high = await buildNeedResult({ ...basic, budgetBand: 'b3' })
+    expect(qty(low, 'smart-ceiling-light')).toBe(3)
+    expect(qty(mid, 'smart-ceiling-light')).toBe(6)
+    expect(qty(high, 'smart-ceiling-light')).toBeGreaterThan(6)
+    expect(low.pricing.totals.total).toBeLessThan(mid.pricing.totals.total)
+    expect(mid.pricing.totals.total).toBeLessThan(high.pricing.totals.total)
+    expect(high.pricing.totals.total).toBeLessThanOrEqual(80000)
+    const over = await buildNeedResult({
+      ...basic,
+      budgetBand: 'b1',
+      deviceEdits: { 'smart-ceiling-light': 8 },
+    })
+    expect(qty(over, 'smart-ceiling-light')).toBe(8)
+    expect(over.structured.budget?.message).toContain('超出预算')
+    expect(needSummary(over)).toContain('预算：1–2 万元')
+    catalog(standardCatalog.filter(({ id }) => id !== 'ceiling'))
+    const unknown = await buildNeedResult({ ...basic, budgetBand: 'b4' })
+    expect(unknown.structured.budget?.message).toContain('待查价')
+  })
+
+  it('混合灯光覆盖介于主灯与无主灯，冷暖和 RGB 分别用目录对应价格', async () => {
+    catalog(standardCatalog)
+    const main = await buildNeedResult({ ...basic, lighting: { design: 'main', color: 'tunable' } })
+    const part = await buildNeedResult({
+      ...basic,
+      lighting: { design: 'partial', color: 'tunable' },
+    })
+    const none = await buildNeedResult({ ...basic, lighting: { design: 'none', color: 'tunable' } })
+    expect(qty(main, 'smart-downlight')).toBe(0)
+    expect(qty(part, 'smart-downlight')).toBeGreaterThan(0)
+    expect(qty(none, 'smart-downlight')).toBeGreaterThan(qty(part, 'smart-downlight'))
+    expect(qty(part, 'smart-ceiling-light')).toBeLessThan(qty(main, 'smart-ceiling-light'))
+    expect(part.pricing.install.find((line) => line.key === 'magnetic_track')?.qty).toBe(7.5)
+    const rgb = await buildNeedResult({ ...basic, lighting: { design: 'none', color: 'rgb' } })
+    expect(
+      rgb.pricing.equipment.find((line) => line.deviceType === 'ambient-light-strip'),
+    ).toMatchObject({ unitMarketPrice: 80 })
+    expect(rgb.pricing.pendingPrice).toContainEqual(
+      expect.objectContaining({ deviceType: 'smart-downlight' }),
+    )
+    expect(needSummary(part)).toContain('光色：冷暖可调')
+  })
+
+  it('生态影响实际参考价，带屏开关替换普通开关，两个中控屏形态分别估算', async () => {
+    catalog(standardCatalog)
+    const mijia = await buildNeedResult(basic)
+    const apple = await buildNeedResult({ ...basic, ecosystem: { primary: 'apple' } })
+    expect(apple.pricing.equipment.find((line) => line.deviceType === 'switch-2')).toMatchObject({
+      unitMarketPrice: 360,
+      priceSource: 'https://example.com/apple-switch',
+    })
+    expect(apple.pricing.totals.total).toBeGreaterThan(mijia.pricing.totals.total)
+    const wall = await buildNeedResult({
+      ...basic,
+      panels: { screenSwitch: true, centralScreen: 'wall' },
+    })
+    const desk = await buildNeedResult({
+      ...basic,
+      panels: { screenSwitch: true, centralScreen: 'desk' },
+    })
+    expect(qty(wall, 'screen-switch') + qty(wall, 'switch-2')).toBe(qty(mijia, 'switch-2'))
+    expect(wall.pricing.totals.total - desk.pricing.totals.total).toBe(600)
+    expect(needSummary(wall)).toContain('带屏开关')
+    expect(needSummary(wall)).toContain('客厅墙挂')
+  })
+
+  it('语音与场景按需增配，清单数量变更同步电机、轨道费和顾问摘要', async () => {
+    catalog(standardCatalog)
+    const answer = { ...basic, level: { prefer: 'voice' }, scenes: ['home', 'movie', 'unknown'] }
+    const before = await buildNeedResult(answer)
+    const after = await buildNeedResult({
+      ...answer,
+      deviceEdits: { 'curtain-track': 0, gateway: 0, 'switch-2': 2.3 },
+    })
+    expect(qty(before, 'smart-speaker')).toBe(1)
+    expect(qty(before, 'curtain-track')).toBeGreaterThan(0)
+    expect(before.structured.pendingScenes.map(({ key }) => key)).toContain('av')
+    expect(qty(after, 'curtain-track')).toBe(0)
+    expect(qty(after, 'gateway')).toBe(1)
+    expect(qty(after, 'switch-2')).toBe(qty(before, 'switch-2'))
+    expect(
+      after.pricing.install.some(({ key }) => key === 'curtain_track' || key === 'curtain_motor'),
+    ).toBe(false)
+    expect(after.pricing.totals.total).toBeLessThan(before.pricing.totals.total)
+    const summary = needSummary(after)
+    expect(summary).toContain('联动：回家、观影')
+    expect(summary).not.toMatch(/unknown|窗帘电机×0/)
+  })
+})
+
 describe('安防待确认的四种语义', () => {
   const base = {
     house: { type: 'flat', bedrooms: 3, livingRooms: 2, area: 100 },

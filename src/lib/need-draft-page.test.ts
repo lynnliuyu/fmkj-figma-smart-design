@@ -19,6 +19,8 @@ type Reply = {
   answers?: object
   steps?: object[]
   structured?: object
+  pricing?: object
+  deviceEdits?: object
   projectId?: string
   status?: string
 }
@@ -269,6 +271,60 @@ describe('need draft pages', () => {
     expect(request).toHaveBeenCalledTimes(2)
     page.goBack()
     expect(redirectTo).toHaveBeenCalledWith({ url: '/pages/need/index?token=' + ticket })
+  })
+
+  it('retries the exact quantity change, retains other quantities and updates the confirmed revision', async () => {
+    const pricing = { totals: { equipment: 100, total: 200 }, pendingPrice: [] }
+    const row = { deviceType: 'curtain-track', qty: 2, editable: true }
+    const pending = deferred<Reply>()
+    const { load, request, storage } = setup((path) => {
+      if (path.endsWith('/structure'))
+        return {
+          structured: { devices: [row], maxDeviceQuantity: 1000 },
+          pricing,
+          deviceEdits: { 'switch-2': 3 },
+        }
+      return pending.promise
+    })
+    storage.set(storageKey, {
+      token: ticket,
+      revision: 'current',
+      confirmed: 1,
+      change: 1,
+      answers: { house: {} },
+    })
+    const page = load('need-result')
+    await page.onLoad({ token: ticket, revision: 'current' })
+    const click = { currentTarget: { dataset: { type: row.deviceType, delta: -1 } } }
+    const save = page.adjustQuantity(click)
+    expect(page.adjustQuantity(click)).toBeUndefined()
+    expect(page.data.savingQuantity).toBe(true)
+    const firstReply = {
+      structured: { devices: [{ ...row, qty: 1 }], maxDeviceQuantity: 1000 },
+      pricing: { totals: { equipment: 50, total: 100 }, pendingPrice: [] },
+      revision: 'new-revision',
+    }
+    pending.resolve({})
+    await save
+    expect(page.data.quantityError).toBeTruthy()
+    const firstWrite = request.mock.lastCall
+    request.mockResolvedValueOnce(firstReply)
+    await page.retryQuantity()
+    expect(request.mock.lastCall).toEqual(firstWrite)
+    expect(request.mock.lastCall?.[1].data).toMatchObject({
+      revision: 'current',
+      includeEstimate: true,
+      answers: { deviceEdits: { 'switch-2': 3, 'curtain-track': 1 } },
+    })
+    expect(page.data).toMatchObject({
+      quantityError: '',
+      revision: 'new-revision',
+      fee: { totalText: '¥100' },
+    })
+    expect(storage.get(storageKey)).toMatchObject({
+      revision: 'new-revision',
+      answers: { house: {}, deviceEdits: { 'switch-2': 3, 'curtain-track': 1 } },
+    })
   })
 
   it('requires a valid phone before a new submission and keeps the old estimate on input error', async () => {

@@ -112,8 +112,13 @@ const INSTALL_KEY_BY_DEVICE: Record<string, string> = {
   'switch-3': 'switch_panel',
   'switch-4': 'switch_panel',
   'touch-panel': 'scene_panel',
+  'screen-switch': 'scene_panel',
+  'central-screen-wall': 'gateway_install',
+  'central-screen-desk': 'gateway_install',
+  'smart-speaker': 'gateway_install',
+  'smart-ceiling-light': 'downlight_install',
+  'smart-downlight': 'downlight_install',
   'curtain-track': 'curtain_motor',
-  'light-strip': 'light_strip',
   downlight: 'downlight_install',
   spotlight: 'downlight_install',
   'water-sensor': 'sensor_install',
@@ -150,6 +155,7 @@ export function computePricing(input: PricingInput): PricingResult {
   let equipmentTotal = 0
 
   for (const d of devices) {
+    if (d.qty <= 0) continue
     const info = marketPriceByType[d.deviceType]
     const unit = info?.price ?? null
     if (unit === null) {
@@ -178,18 +184,22 @@ export function computePricing(input: PricingInput): PricingResult {
   }
 
   const install: InstallLine[] = []
+  const unitsByInstallKey = new Map<string, number>()
   for (const d of devices) {
     const key = INSTALL_KEY_BY_DEVICE[d.deviceType]
-    if (!key) continue
+    if (!key || d.qty <= 0) continue
+    unitsByInstallKey.set(key, (unitsByInstallKey.get(key) ?? 0) + d.qty)
+  }
+  for (const [key, qty] of unitsByInstallKey) {
     const item = PRICING_ITEMS_V2.find((i) => i.key === key)!
     const unitPrice = unitPriceOf(key, priceOverrides)
     install.push({
       key,
       label: item.label,
       unit: item.unit,
-      qty: d.qty,
+      qty,
       unitPrice,
-      subtotal: unitPrice * d.qty,
+      subtotal: unitPrice * qty,
     })
   }
 

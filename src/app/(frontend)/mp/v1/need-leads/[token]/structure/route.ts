@@ -27,5 +27,11 @@ export const POST = mpPublicRoute(async (request) => {
     body.revision === undefined ? (body.answers ?? needAnswers(lead)) : needAnswers(lead)
   // 待查价设备的中文名在 buildNeedResult 里统一映射，这里直接返回（#242）
   const { structured, pricing } = await buildNeedResult(answers)
-  return ok({ structured, pricing, status: lead.status, projectId: relId(lead.project) })
+  return ok({
+    structured,
+    pricing,
+    deviceEdits: answers.deviceEdits ?? {},
+    status: lead.status,
+    projectId: relId(lead.project),
+  })
 })

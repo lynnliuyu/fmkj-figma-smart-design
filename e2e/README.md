@@ -71,6 +71,12 @@ pnpm smoke 项目 模板
 - 单独复跑已获授权的真实视觉提供方时，使用隔离服务的真实模型配置启动标准 standalone，设置 `MCP_TEST_REAL_VISION=1`，省略预加载和 `MCP_TEST_VISION_LOG`。
 - 设置 `MCP_TEST_SCREENSHOTS` 为独立证据目录时，脚本用 Chromium 打开实际点位图和设置页。图纸采用仓库中的 `public/demo-plans/gy-1f-showcase.png`。
 
+## 小程序需求估算复测
+
+将 `QA_BASE_URL` 和 `DATABASE_URI` 指向隔离的 loopback standalone 和全新 PostgreSQL 实例。完成迁移后设置 `QA_DISPOSABLE_DB=1`，运行 `node e2e/need-estimator.mjs <证据目录>`。脚本写入合成目录，检查档位、生态、设备与场景，验证数量保存、报价预览和顾问提交使用同一估算。
+
+用微信开发者工具复测时，将 `miniprogram/` 复制到独立目录，只在副本中将 `BASE_URL` 改成隔离服务，关闭域名校验。用开发者工具 CLI `auto --project <副本> --auto-port <独立端口> --trust-project`，运行脚本时传入 `QA_AUTOMATOR_WS=ws://127.0.0.1:<独立端口>` 和 `QA_AUTOMATOR_MODULE`（`miniprogram-automator` 的安装路径）。脚本会从清单入口实际点击数量按钮并保存整屏截图。
+
 ## 两个曾经踩过的坑
 
 1. **`fullPage: true` 截图对 lazy-load 图片不可靠。**

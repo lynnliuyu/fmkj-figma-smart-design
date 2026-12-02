@@ -2,9 +2,14 @@ import type { PayloadRequest } from 'payload'
 
 import { deviceTypeOf } from '@/lib/device-types'
 import {
+  BUDGET_BANDS,
   CAMERA_CHOICES,
   ECOSYSTEMS,
+  HABITS,
+  LIGHTING_COLORS,
   LIGHTING_DESIGNS,
+  PANEL_OPTIONS,
+  SCENES,
   SCENE_CARDS,
   SENSORS,
   STAGES,
@@ -32,6 +37,7 @@ import { autoSelectProducts } from '@/plugins/smart-select/auto-select'
  */
 type NeedDevice = DeviceDefault & {
   name: string
+  unit: string
   recommendation: { brand: string; name: string; sku: string } | null
 }
 
@@ -54,7 +60,18 @@ export const deviceName = (type: string) =>
     ? '双键开关'
     : type === 'gas-sensor'
       ? '燃气传感器'
-      : (deviceTypeOf(type)?.name ?? '待确认设备')
+      : (NEED_DEVICE_NAMES[type] ?? deviceTypeOf(type)?.name ?? '待确认设备')
+
+const NEED_DEVICE_NAMES: Record<string, string> = {
+  'screen-switch': '带屏开关',
+  'central-screen-wall': '墙挂中控屏',
+  'central-screen-desk': '桌面中控屏',
+  'smart-speaker': '语音音箱',
+  'smart-ceiling-light': '智能主灯',
+  'smart-downlight': '智能筒灯',
+  'ambient-light-strip': '智能氛围灯带',
+}
+const MAX_EDIT_QUANTITY = 1000
 
 export type NeedBuildResult = {
   platform?: ProjectPlatform
@@ -64,6 +81,9 @@ export type NeedBuildResult = {
     tier: NeedTier
     security: { camera: NeedCamera; sensors: string[] }
     sceneCards: string[]
+    preferences: string[]
+    budget: { label: string; min: number; max: number | null; message: string } | null
+    maxDeviceQuantity: number
     rooms: ReturnType<typeof computeDefaults>['rooms']
     devices: NeedDevice[]
     pendingScenes: { key: keyof typeof SCENE_CONFIRMATION; label: string; hint: string }[]
@@ -86,10 +106,12 @@ async function readNeedCatalog(req?: Partial<PayloadRequest>) {
       sku: true,
       status: true,
       deviceType: true,
+      tags: true,
       brand: true,
       platforms: true,
       price: true,
       stock: true,
+      unit: true,
       image: true,
       marketPrice: true,
       priceSource: true,
@@ -101,25 +123,21 @@ async function readNeedCatalog(req?: Partial<PayloadRequest>) {
 }
 
 /** 从在售目录取每类设备的京东日常价中位数。 */
-function marketPriceByDeviceType(catalog: Awaited<ReturnType<typeof readNeedCatalog>>) {
-  const byType = new Map<string, { prices: number[]; name: string; source: string | null }>()
+type Catalog = Awaited<ReturnType<typeof readNeedCatalog>>
+type NeedAnswers = ReturnType<typeof parseAnswers>
+
+function marketPriceByDeviceType(catalog: Catalog) {
+  const byType = new Map<string, { price: number; name: string; source: string | null }[]>()
   for (const p of catalog) {
-    const t = String(p.deviceType ?? '')
-    if (!t) continue
-    const mp = typeof p.marketPrice === 'number' ? p.marketPrice : null
-    const cur = byType.get(t) ?? { prices: [], name: String(p.name ?? t), source: null }
-    if (mp && mp > 0) cur.prices.push(mp)
-    if (!cur.source && typeof p.priceSource === 'string') cur.source = p.priceSource
-    byType.set(t, cur)
+    if (!p.deviceType || !p.marketPrice || p.marketPrice <= 0) continue
+    const quotes = byType.get(p.deviceType) ?? []
+    quotes.push({ price: p.marketPrice, name: p.name, source: p.priceSource ?? null })
+    byType.set(p.deviceType, quotes)
   }
   const out: Record<string, { price: number | null; name: string; source: string | null }> = {}
-  for (const [t, v] of byType) {
-    const sorted = v.prices.slice().sort((a, b) => a - b)
-    out[t] = {
-      price: sorted.length ? sorted[Math.floor(sorted.length / 2)]! : null,
-      name: v.name,
-      source: v.source,
-    }
+  for (const [type, quotes] of byType) {
+    quotes.sort((a, b) => a.price - b.price)
+    out[type] = quotes[Math.floor(quotes.length / 2)]!
   }
   return out
 }
@@ -143,7 +161,7 @@ export function parseAnswers(answers: Record<string, unknown>) {
     type: (houseRaw.type as NeedHouse['type']) ?? 'flat',
     bedrooms: roomCount(houseRaw.bedrooms, 3),
     livingRooms: roomCount(houseRaw.livingRooms, 2),
-    area: Number.isFinite(area) && area > 0 ? area : null,
+    area: Number.isFinite(area) && area > 0 ? Math.min(area, 10000) : null,
     stage: (houseRaw.stage as NeedHouse['stage']) ?? 'rough',
   }
   const security = answers.security as
@@ -151,14 +169,32 @@ export function parseAnswers(answers: Record<string, unknown>) {
     | undefined
   const cameraChoice = CAMERA_CHOICES.find((option) => option.value === security?.camera)
   const ecosystem = (answers.ecosystem as { primary?: unknown } | undefined)?.primary
+  const lighting = (answers.lighting ?? {}) as { design?: unknown; color?: unknown }
+  const level = (answers.level ?? {}) as { tier?: unknown; prefer?: unknown }
+  const panels = (answers.panels ?? {}) as {
+    screenSwitch?: unknown
+    centralScreen?: unknown
+    lock?: unknown
+  }
   const platform =
     typeof ecosystem === 'string' && Object.hasOwn(SELECTION_PLATFORM, ecosystem)
       ? SELECTION_PLATFORM[ecosystem as keyof typeof SELECTION_PLATFORM]
       : undefined
+  const selectedScenes = new Set(choices(answers.scenes))
   return {
     house,
-    lighting: ((answers.lighting as { design?: string })?.design ?? 'main') as NeedLightingDesign,
-    tier: ((answers.level as { tier?: string })?.tier ?? 'light') as NeedTier,
+    lighting: LIGHTING_DESIGNS.find(({ value }) => value === lighting.design)?.value ?? 'main',
+    color: LIGHTING_COLORS.find(({ value }) => value === lighting.color)?.value ?? 'warm',
+    colorSelected: LIGHTING_COLORS.some(({ value }) => value === lighting.color),
+    tier: TIERS.find(({ value }) => value === level.tier)?.value ?? 'light',
+    habit: HABITS.find(({ value }) => value === level.prefer)?.value ?? 'mixed',
+    screenSwitch: panels.screenSwitch === true,
+    centralScreen:
+      PANEL_OPTIONS.centralScreen.find(({ value }) => value === panels.centralScreen)?.value ??
+      'none',
+    scenes: SCENES.filter(({ value }) => selectedScenes.has(value)),
+    budgetBand: BUDGET_BANDS.find(({ value }) => value === answers.budgetBand),
+    ecosystem: ECOSYSTEMS.find(({ value }) => value === ecosystem),
     sensors: choices(security?.sensors).filter((value) =>
       SENSORS.some((option) => option.value === value),
     ),
@@ -169,7 +205,7 @@ export function parseAnswers(answers: Record<string, unknown>) {
     sceneCards: choices(answers.sceneCards).filter((value) =>
       SCENE_CARDS.some((option) => option.value === value),
     ),
-    lockRequested: (answers.panels as { lock?: unknown } | undefined)?.lock === true,
+    lockRequested: panels.lock === true,
     platform,
     projectPlatform:
       platform?.project ??
@@ -178,25 +214,50 @@ export function parseAnswers(answers: Record<string, unknown>) {
   }
 }
 
-export async function buildNeedResult(
-  answers: Record<string, unknown>,
-  req?: Partial<PayloadRequest>,
-): Promise<NeedBuildResult> {
-  const {
-    house,
-    lighting,
-    tier,
-    sensors,
-    camera,
-    cameraConfirmed,
-    sceneCards,
-    lockRequested,
-    platform,
-    projectPlatform,
-    edits,
-  } = parseAnswers(answers)
-  const wantsCurtain = sceneCards.includes('curtain')
+type NeedSku = { catalogTypes: string[]; feature: RegExp }
+const switchScreen = /带屏开关|屏显开关|开关.{0,8}(?:带屏|屏显)|screen[- ]?switch/i
+const colorFeatures = {
+  warm: /暖光|暖白|3000K|2700K|warm/i,
+  tunable: /冷暖|双色温|可调色温|tunable/i,
+  rgb: /RGB|多彩|彩光|全彩/i,
+}
 
+function needSku(type: string, input: NeedAnswers): NeedSku | undefined {
+  switch (type) {
+    case 'screen-switch':
+      return { catalogTypes: ['touch-panel', 'switch-2'], feature: switchScreen }
+    case 'central-screen-wall':
+      return { catalogTypes: ['touch-panel'], feature: /墙挂|壁挂|墙装|嵌墙|wall[- ]?mount/i }
+    case 'central-screen-desk':
+      return { catalogTypes: ['touch-panel'], feature: /桌面|座充|底座|desktop|tabletop/i }
+    case 'smart-speaker':
+      return { catalogTypes: ['speaker'], feature: /语音|voice|小爱|小度|天猫精灵|HomePod/i }
+    case 'smart-ceiling-light':
+      return {
+        catalogTypes: ['ceiling-light', 'pendant-light'],
+        feature: colorFeatures[input.color],
+      }
+    case 'smart-downlight':
+      return { catalogTypes: ['downlight', 'spotlight'], feature: colorFeatures[input.color] }
+    case 'ambient-light-strip':
+      return { catalogTypes: ['light-strip'], feature: colorFeatures[input.color] }
+    default:
+      return undefined
+  }
+}
+
+function estimateNeed(
+  input: NeedAnswers,
+  catalog: Catalog,
+  area: number,
+  tier: NeedTier,
+  coverage: 'essential' | 'balanced' | 'expanded',
+) {
+  const expanded = coverage === 'expanded'
+  const { house, lighting, sensors, camera, cameraConfirmed, sceneCards, scenes, edits, platform } =
+    input
+  const hasScene = (...keys: string[]) => scenes.some(({ value }) => keys.includes(value))
+  const wantsCurtain = sceneCards.includes('curtain') || hasScene('home', 'away', 'wake', 'movie')
   const defaults = computeDefaults({
     house,
     lighting,
@@ -205,84 +266,238 @@ export async function buildNeedResult(
     camera: cameraConfirmed ? camera : 'none',
     wantsCurtain,
   })
-  const devices = defaults.devices.map((d) => ({
-    deviceType: d.deviceType,
+  const living = defaults.rooms.filter((room) => room.key === 'living')
+  const windowRooms = defaults.rooms.filter((room) => room.hasWindow).length
+  const draftDevices = defaults.devices.map((device) => ({ ...device }))
+  const add = (deviceType: string, qty: number, reason: string) => {
+    if (qty > 0) draftDevices.push({ deviceType, qty, reason, editable: true })
+  }
+
+  if (wantsCurtain && input.budgetBand && !expanded && !sceneCards.includes('curtain')) {
+    const curtains = draftDevices.find((device) => device.deviceType === 'curtain-track')!
+    curtains.qty = Math.min(coverage === 'balanced' ? 4 : 2, windowRooms)
+    curtains.reason = '按预算优先覆盖常用房间的联动窗帘'
+  }
+  if (input.screenSwitch) {
+    const switches = draftDevices.find((device) => device.deviceType === 'switch-2')!
+    const screens = Math.min(
+      switches.qty,
+      expanded ? house.bedrooms + 2 : Math.max(1, living.length),
+    )
+    switches.qty -= screens
+    add('screen-switch', screens, '替换部分普通开关，保留总开关点位')
+  }
+  if (input.centralScreen !== 'none') {
+    add(
+      `central-screen-${input.centralScreen}`,
+      1,
+      input.centralScreen === 'wall' ? '客厅墙挂，家人共用' : '桌面摆放，确认供电和摆放位置',
+    )
+  }
+  if (input.habit === 'voice' || hasScene('wake'))
+    add('smart-speaker', expanded ? 2 : 1, '用于语音控制或起床播报')
+
+  const layeredArea = lighting === 'none' ? area : lighting === 'partial' ? area * 0.3 : 0
+  if (layeredArea)
+    add(
+      'smart-downlight',
+      Math.max(1, Math.ceil(layeredArea / (expanded ? 5 : 8))),
+      '按无主灯覆盖区域估算',
+    )
+  if (
+    lighting !== 'none' &&
+    (input.colorSelected || sceneCards.includes('lighting') || scenes.length || input.budgetBand)
+  ) {
+    const mainRooms = defaults.rooms.filter(({ key }) => lighting === 'main' || key !== 'living')
+    add(
+      'smart-ceiling-light',
+      input.budgetBand && !expanded
+        ? Math.min(coverage === 'balanced' ? 6 : 3, mainRooms.length)
+        : mainRooms.length,
+      '主灯区域按房间估算',
+    )
+  }
+  if (layeredArea || hasScene('sleep', 'movie', 'dining')) {
+    const stripArea = layeredArea || area * 0.15
+    add(
+      'ambient-light-strip',
+      Math.max(1, Math.round(Math.sqrt(stripArea) * 4 * QUANTITY_FACTORS.lightStripRatio)),
+      '按氛围照明区域估算灯带米数',
+    )
+  }
+
+  const editMap = edits && typeof edits === 'object' && !Array.isArray(edits) ? edits : {}
+  const devices = draftDevices.map((d) => ({
+    ...d,
     qty:
-      d.editable && Number.isFinite(edits[d.deviceType])
-        ? Math.max(0, Number(edits[d.deviceType]))
+      d.editable &&
+      Object.hasOwn(editMap, d.deviceType) &&
+      Number.isSafeInteger(editMap[d.deviceType])
+        ? Math.min(MAX_EDIT_QUANTITY, Math.max(0, editMap[d.deviceType]))
         : d.qty,
   }))
-
-  const catalog = await readNeedCatalog(req)
-  const marketPriceByType = marketPriceByDeviceType(catalog)
-  const quantities = new Map(devices.map((device) => [device.deviceType, device.qty]))
-  // 公共清单只推荐有明确兼容标注、库存可覆盖建议数量的型号。监控安装位置和人体传感方式需要细核。
-  const selectable = platform
-    ? catalog.flatMap((p) => {
-        const qty = quantities.get(p.deviceType ?? '') ?? 0
-        const brand = typeof p.brand === 'object' && p.brand?.name.trim() ? p.brand : null
-        if (
-          p.status !== 'active' ||
-          !brand ||
-          !p.sku.trim() ||
-          qty <= 0 ||
-          (p.stock ?? 0) < qty ||
-          !p.platforms?.includes(platform.catalog) ||
-          p.deviceType === 'camera' ||
-          p.deviceType === 'motion-sensor'
-        )
-          return []
-        return [
-          {
-            ...p,
-            brand,
-            platforms: p.platforms,
-            deviceType: p.deviceType ?? null,
-            image: p.image ?? null,
-          },
-        ]
-      })
-    : []
-  const { chosen } = autoSelectProducts(selectable, [...quantities.keys()], {
-    platform: platform?.project,
-    tier: tier === 'light' ? 'economy' : 'standard',
+  const selectable = devices.flatMap(({ deviceType, qty }) => {
+    if (!qty || ['camera', 'motion-sensor'].includes(deviceType) || !platform) return []
+    const sku = needSku(deviceType, input)
+    return catalog.flatMap((p) => {
+      const brand = typeof p.brand === 'object' && p.brand?.name.trim() ? p.brand : null
+      const attributes = [p.name, p.sku, ...(p.tags ?? [])].join(' ')
+      if (
+        !brand ||
+        !p.sku.trim() ||
+        p.status !== 'active' ||
+        (p.stock ?? 0) < qty ||
+        !p.platforms?.includes(platform.catalog)
+      )
+        return []
+      if (
+        sku
+          ? !sku.catalogTypes.includes(p.deviceType ?? '') || !sku.feature.test(attributes)
+          : p.deviceType !== deviceType
+      )
+        return []
+      if (deviceType === 'switch-2' && switchScreen.test(attributes)) return []
+      if (deviceType === 'ambient-light-strip' && p.unit !== '米' && !/每米|按米/.test(attributes))
+        return []
+      const price = p.marketPrice && p.marketPrice > 0 ? p.marketPrice : 0
+      return [{ ...p, brand, platforms: p.platforms, deviceType, image: p.image ?? null, price }]
+    })
   })
-  const available = new Map(selectable.map((product) => [product.id, product]))
-  const recommendations = new Map(
-    chosen.map(({ deviceType, product }) => [deviceType, available.get(product.id)!]),
+  const { chosen } = autoSelectProducts(
+    selectable,
+    devices.map((device) => device.deviceType),
+    {
+      platform: platform?.project,
+      tier: tier === 'light' ? 'economy' : expanded ? 'premium' : 'standard',
+    },
   )
+  const recommendations = new Map(
+    chosen.map(({ deviceType, product }) => [
+      deviceType,
+      selectable.find((item) => item.id === product.id && item.deviceType === deviceType)!,
+    ]),
+  )
+  const marketPriceByType = marketPriceByDeviceType(catalog)
+  for (const { deviceType } of devices) {
+    const item = recommendations.get(deviceType)
+    if (
+      item ||
+      needSku(deviceType, input) ||
+      (platform && !['camera', 'motion-sensor'].includes(deviceType))
+    ) {
+      marketPriceByType[deviceType] = {
+        name: deviceName(deviceType),
+        price: item?.price || null,
+        source: item?.priceSource ?? null,
+      }
+    }
+  }
+  const quantity = (type: string) => devices.find((d) => d.deviceType === type)?.qty ?? 0
+  const pricing = computePricing({
+    devices,
+    marketPriceByType,
+    area,
+    profile: {
+      curtainTrackMeters:
+        Math.round(quantity('curtain-track') * 3 * QUANTITY_FACTORS.curtainTrackPerWindow * 10) /
+        10,
+      lightStripMeters: quantity('ambient-light-strip'),
+      magneticTrackMeters: layeredArea / QUANTITY_FACTORS.magneticTrackDivisor,
+    },
+  })
+  return {
+    defaults,
+    tier,
+    pricing,
+    devices: devices.map((d) => {
+      const item = recommendations.get(d.deviceType)
+      return {
+        ...d,
+        name: deviceName(d.deviceType),
+        unit: d.deviceType === 'ambient-light-strip' ? '米' : '',
+        recommendation: item ? { brand: item.brand.name, name: item.name, sku: item.sku } : null,
+      }
+    }),
+  }
+}
+
+export async function buildNeedResult(
+  answers: Record<string, unknown>,
+  req?: Partial<PayloadRequest>,
+): Promise<NeedBuildResult> {
+  const input = parseAnswers(answers)
+  const {
+    house,
+    lighting,
+    color,
+    habit,
+    sceneCards,
+    scenes,
+    camera,
+    cameraConfirmed,
+    sensors,
+    lockRequested,
+    projectPlatform,
+    budgetBand,
+  } = input
+  const catalog = await readNeedCatalog(req)
+  const area = house.area ?? estimateArea(house)
+  const basic = estimateNeed(input, catalog, area, input.tier, 'essential')
+  const candidates = budgetBand
+    ? [
+        basic,
+        estimateNeed(input, catalog, area, 'full', 'balanced'),
+        estimateNeed(input, catalog, area, 'full', 'expanded'),
+      ]
+    : [basic]
+  const cap = budgetBand?.max ?? Infinity
+  // An unpriced optional upgrade cannot be judged against the budget.
+  const fit = candidates.filter(
+    ({ pricing }) => pricing.pendingPrice.length === 0 && pricing.totals.total <= cap,
+  )
+  const selected = fit.at(-1) ?? basic
+  const { defaults, devices, pricing, tier } = selected
+  const budget = budgetBand
+    ? {
+        label: budgetBand.label,
+        min: budgetBand.min,
+        max: budgetBand.max,
+        message:
+          pricing.totals.total > cap
+            ? '已知费用超出预算，保留已选需求，请和顾问调整。'
+            : pricing.pendingPrice.length
+              ? '有设备待查价，暂无法确认是否符合预算。'
+              : pricing.totals.total < budgetBand.min
+                ? '当前方案低于预算区间，可按需加配。'
+                : '已知费用符合预算区间。',
+      }
+    : null
+  const preferences = [
+    ...(input.ecosystem ? [`生态：${input.ecosystem.label}`] : []),
+    `光色：${LIGHTING_COLORS.find(({ value }) => value === color)!.label}`,
+    `交互：${HABITS.find(({ value }) => value === habit)!.label}`,
+    ...(input.screenSwitch ? ['带屏开关'] : []),
+    ...(input.centralScreen !== 'none'
+      ? [PANEL_OPTIONS.centralScreen.find(({ value }) => value === input.centralScreen)!.label]
+      : []),
+    ...(scenes.length ? [`联动：${scenes.map(({ label }) => label).join('、')}`] : []),
+  ]
+  const requestedScenes = new Set(sceneCards)
+  if (scenes.some(({ value }) => value === 'movie')) requestedScenes.add('av')
+  if (scenes.some(({ value }) => value === 'guest')) requestedScenes.add('lock')
+  if (scenes.some(({ value }) => value === 'eco' || value === 'sleep')) requestedScenes.add('hvac')
   const pendingScenes = SCENE_CARDS.flatMap(({ value, label }) => {
     if (!Object.hasOwn(SCENE_CONFIRMATION, value)) return []
     const key = value as keyof typeof SCENE_CONFIRMATION
     if (
       key === 'security'
-        ? sceneCards.includes(key) && !cameraConfirmed
-        : sceneCards.includes(key) || (key === 'lock' && lockRequested)
+        ? requestedScenes.has(key) && !cameraConfirmed
+        : requestedScenes.has(key) || (key === 'lock' && lockRequested)
     ) {
       return [{ key, label, hint: SCENE_CONFIRMATION[key] }]
     }
     return []
   })
-  const area = house.area ?? estimateArea(house)
-
-  // 型材（按米）：与默认值同一套系数，避免预览/提交两处漂移
-  const windowRooms = defaults.rooms.filter((r) => r.hasWindow).length
-  const profile = {
-    curtainTrackMeters: wantsCurtain
-      ? Math.round(windowRooms * 3 * QUANTITY_FACTORS.curtainTrackPerWindow * 10) / 10
-      : 0,
-    lightStripMeters:
-      lighting === 'none'
-        ? Math.round(Math.sqrt(area) * 4 * QUANTITY_FACTORS.lightStripRatio * 10) / 10
-        : 0,
-    magneticTrackMeters:
-      lighting === 'none'
-        ? Math.round((area / QUANTITY_FACTORS.magneticTrackDivisor) * 10) / 10
-        : 0,
-  }
-
-  const pricing = computePricing({ devices, marketPriceByType, profile, area })
-
   return {
     platform: projectPlatform,
     structured: {
@@ -291,19 +506,11 @@ export async function buildNeedResult(
       tier,
       security: { camera, sensors },
       sceneCards,
+      preferences,
+      budget,
+      maxDeviceQuantity: MAX_EDIT_QUANTITY,
       rooms: defaults.rooms,
-      // 对外展示的数量 = 用户改过的数量（否则「改了数量但清单不变」）
-      devices: defaults.devices.map((d, i) => {
-        const product = recommendations.get(d.deviceType)
-        return {
-          ...d,
-          qty: devices[i]!.qty,
-          name: deviceName(d.deviceType),
-          recommendation: product
-            ? { brand: product.brand.name, name: product.name, sku: product.sku }
-            : null,
-        }
-      }),
+      devices,
       pendingScenes,
       hints: defaults.hints,
       estimate: {
@@ -356,8 +563,18 @@ export function needSummary(result: NeedBuildResult) {
     `【业主需求单】${houseLabel} ${house.bedrooms}室${house.livingRooms}厅`,
     `面积：${house.area}㎡${house.areaEstimated ? '（估算，可改）' : ''}｜装修阶段：${stage}`,
     `灯光：${lighting}｜档次：${tier}`,
+    ...structured.preferences,
+    ...(structured.budget
+      ? [`预算：${structured.budget.label}元。${structured.budget.message}`]
+      : []),
     `场景：${scenes.join('、') || '未选'}`,
-    `设备：${structured.devices.map((d) => `${d.name}×${d.qty}${d.recommendation ? `（推荐 ${d.recommendation.brand} ${d.recommendation.sku}）` : '（待选型）'}`).join('、')}`,
+    `设备：${structured.devices
+      .filter((d) => d.qty > 0)
+      .map(
+        (d) =>
+          `${d.name}×${d.qty}${d.recommendation ? `（推荐 ${d.recommendation.brand} ${d.recommendation.sku}）` : '（待选型）'}`,
+      )
+      .join('、')}`,
     ...structured.pendingScenes.map((scene) => `${scene.label}待确认：${scene.hint}`),
     `估算：设备 ¥${pricing.totals.equipment} + 安装 ¥${pricing.totals.install} = ¥${pricing.totals.total}`,
     `不含：${pricing.exclusions.join('、')}`,
