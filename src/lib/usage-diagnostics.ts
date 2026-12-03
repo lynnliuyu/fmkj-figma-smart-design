@@ -15,6 +15,7 @@ export type UploadDiagnosticEvent = {
     | 'cad-color'
     | 'vision-snap'
     | 'vision-fusion'
+    | 'vision'
     | 'dxf-vector'
     | 'cad-bw'
     | 'empty'

@@ -100,7 +100,7 @@ const IMAGE_KIND_TEXT: Record<string, string> = {
   other: '图片',
 }
 
-/** 附件上的识别摘要：图纸显示识别数量与视觉复核进度，其他图片显示视觉判断的类型 */
+/** 附件上的识别摘要：图纸显示识别数量与视觉识别进度，其他图片显示视觉判断的类型 */
 function attachmentSummary(d: {
   imageKind?: string
   visionStatus?: string
@@ -119,9 +119,10 @@ function attachmentSummary(d: {
     (d.detectedPointCount ?? 0) > 0 || sw || lt
       ? `开关 ${sw}${lt ? ` · 灯具 ${lt}` : ''}`
       : '暂未识别到点位'
-  if (vs === 'pending') return `${counts} · 视觉复核中…`
-  if (vs === 'done') return `${counts} · 已视觉复核`
-  if (vs === 'failed') return `${counts} · 视觉复核未完成`
+  if (vs === 'pending') return '正在识别图纸…'
+  if (vs === 'done') return `${counts} · 已视觉识别`
+  if (vs === 'failed') return '图纸视觉识别失败'
+  if (vs === 'unavailable') return '图纸视觉识别暂不可用'
   return counts
 }
 
@@ -313,7 +314,7 @@ export function AiSidebarDock({
     setAttachments([])
   }
 
-  /** 轮询户型图的视觉复核结果，完成后更新附件上的识别摘要（最多约 75 秒） */
+  /** 轮询户型图的视觉识别结果，完成后更新附件上的识别摘要（最多约 75 秒） */
   const pollRecognition = useCallback(async (attId: string, mediaId: string) => {
     for (let i = 0; i < 25; i++) {
       await new Promise((r) => setTimeout(r, 3000))
@@ -542,9 +543,9 @@ export function AiSidebarDock({
           const pts = att.detectedPoints ?? []
           const pending =
             att.visionStatus === 'pending'
-              ? '，视觉复核进行中（工具会自动等待复核完成）'
+              ? '，视觉识别进行中（工具会自动等待识别完成）'
               : att.visionStatus === 'done'
-                ? '，已完成视觉复核'
+                ? '，已完成视觉识别'
                 : ''
           if (pts.length > 0) {
             return `- [图片] ${att.name} (已自动适配为标准图纸, mediaId: ${att.mediaId ?? ''}, URL: ${att.url ?? ''}, 建议图纸名: ${sheetTitle}, 平台已识别开关 ${att.detectedSwitchCount ?? 0} 个、灯具 ${att.detectedLightCount ?? 0} 个${pending}) —— 请调用 add_floor_sheet 工具并传入 url 与 mediaId（服务端按 mediaId 加载识别结果，无需传 detectedPoints）`

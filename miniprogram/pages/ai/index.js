@@ -44,7 +44,7 @@ const PROMPTS = [
 
 const KIND_TEXT = { 'floor-plan': '户型/点位图纸', 'quote-document': '报价单/清单截图', photo: '实景照片', rendering: '效果图', other: '图片' }
 
-/** 附件摘要：图纸显示识别数量与视觉复核进度，其他图片显示视觉判断的类型 */
+/** 附件摘要：图纸显示识别数量与视觉识别进度，其他图片显示视觉判断的类型 */
 function uploadSummary(r) {
   const kind = r.imageKind || 'floor-plan'
   if (kind !== 'floor-plan') return '已识别为' + (KIND_TEXT[kind] || '图片') + ' · 发送后视觉看图'
@@ -52,8 +52,10 @@ function uploadSummary(r) {
   const lt = r.detectedLightCount || 0
   const ar = r.detectedAreaCount || 0
   const counts = sw || lt ? '开关 ' + sw + (lt ? ' · 灯具 ' + lt : '') + (ar ? ' · ' + ar + ' 个房间' : '') : '图纸已就绪（无默认点位）'
-  if (r.visionStatus === 'pending') return counts + ' · 视觉复核中'
-  if (r.visionStatus === 'done') return counts + ' · 已视觉复核'
+  if (r.visionStatus === 'pending') return '正在识别图纸…'
+  if (r.visionStatus === 'done') return counts + ' · 已视觉识别'
+  if (r.visionStatus === 'failed') return '图纸视觉识别失败'
+  if (r.visionStatus === 'unavailable') return '图纸视觉识别暂不可用'
   return counts
 }
 
@@ -208,7 +210,7 @@ const pageDef = {
       this.setData({ attachments: this.data.attachments.filter((a) => a.id !== id) })
     }
   },
-  /** 轮询户型图视觉复核结果（每 3 秒，最多约 75 秒），完成后更新附件摘要 */
+  /** 轮询户型图视觉识别结果（每 3 秒，最多约 75 秒），完成后更新附件摘要 */
   pollRecognition(attId, mediaId, round) {
     if (round > 24) return
     setTimeout(() => {

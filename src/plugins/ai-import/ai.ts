@@ -10,9 +10,9 @@ export const aiImportSpec: PluginAiSpec = {
     {
       id: 'switch-plan-vision-first',
       title: '开关布置图视觉直读策略',
-      summary: '彩色铭牌开关图以视觉模型直读点位为主，本地几何识别只做吸附校验；插座只统计不落点',
+      summary: '视觉模型读取开关点位、图例和文字标注；插座只统计不落点',
       rules: [
-        '彩色底白字开关铭牌图优先让视觉模型直读点位，本地几何识别仅负责坐标吸附、去重与按图纸标注数量补缺。',
+        '按图例和引线末端定位开关，只记录能确认的点位，保留视觉模型输出的图纸比例坐标。',
         '插座（四孔/五孔/16A/网插）只统计 socketCount，不生成点位。',
         '图纸文字统计与实际点位数不一致时，在确认文案中提示差异，由人工核对。',
       ],
@@ -37,7 +37,7 @@ export const aiImportSpec: PluginAiSpec = {
       category: '图纸识图',
       description: '按视觉直读模式识别开关面板与智能屏，读取图例和插座数量，但不生成插座点位',
       modelHint: 'vision',
-      recommendedModelId: 'qwen3.7-plus',
+      recommendedModelId: 'gemini-4-neon',
       requiredPlugins: ['ai-import'],
       variables: [
         {
@@ -48,7 +48,7 @@ export const aiImportSpec: PluginAiSpec = {
         },
       ],
       promptTemplate:
-        '请按【{scope}】重新识别当前图纸：先读图例和房间文字统计，再让视觉模型直读开关面板/智能屏点位；本地几何识别只做坐标吸附与补缺。插座只统计数量，不生成点位。',
+        '请按【{scope}】重新识别当前图纸，结合图例和房间文字统计识别开关面板与智能屏。插座只统计数量。标注数量与点位数量不一致时，请指出差异。',
     },
     {
       id: 'tpl-blueprint-vision',
@@ -56,7 +56,7 @@ export const aiImportSpec: PluginAiSpec = {
       category: '图纸识图',
       description: '调用「AI 识别导入」插件，生成标准 3:2 户型图的房间与点位比例坐标识别指令',
       modelHint: 'vision',
-      recommendedModelId: 'qwen-vl-plus',
+      recommendedModelId: 'gemini-4-neon',
       requiredPlugins: ['ai-import'],
       variables: [
         {

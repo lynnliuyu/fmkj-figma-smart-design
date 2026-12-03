@@ -1,7 +1,7 @@
 /**
  * Run with: node --experimental-transform-types --no-warnings scripts/verify-ai-transport.mjs
  * Vision + chat streaming transport against a stubbed fetch (no network, fake process-local keys):
- * SSE aggregation across chunk boundaries, trailing usage lines, provider image formats, model fallback,
+ * SSE aggregation across chunk boundaries, trailing usage lines, data URLs, model fallback,
  * non-stream JSON gateways, DSML suppression and streamed tool-call assembly.
  */
 import assert from 'node:assert/strict'
@@ -17,7 +17,8 @@ const exts = ['', '.ts', '.tsx', '/index.ts', '.js'];
 export async function resolve(specifier, context, next) {
   let spec = specifier;
   if (spec.startsWith('@/')) spec = ROOT + 'src/' + spec.slice(2);
-  else if (spec === '@payload-config') spec = ROOT + 'src/payload.config.ts';
+  else if (spec === '@payload-config') return next('data:text/javascript,export default null', context);
+  if (spec === '.') spec = './index';
   if (spec.startsWith('file:') || /^\\.{1,2}\\//.test(spec)) {
     let lastErr;
     for (const e of exts) {
@@ -76,19 +77,11 @@ const qwen = {
   apiModel: 'qwen-vl-max',
   enabled: true,
 }
-const qwen38Flash = {
-  id: 'qwen3.8-flash',
-  name: 'Qwen 3.8 Flash',
-  channelId: 'dashscope',
-  apiModel: 'qwen3.8-flash',
-  enabled: true,
-}
-const qwen37Plus = {
-  id: 'qwen3.7-plus',
-  name: 'Qwen 3.7 Plus',
-  channelId: 'dashscope',
-  apiModel: 'qwen3.7-plus',
-  enabled: true,
+const neon = {
+  ...qwen,
+  id: 'gemini-4-neon',
+  name: 'Gemini 4 Neon',
+  apiModel: 'gemini-4-neon',
 }
 const glm = {
   id: 'm-glm',
@@ -132,13 +125,13 @@ n++
 assert.ok(calls.at(-1).url.includes('dashscope'), 'dashscope endpoint')
 n++
 
-// 2) Zhipu gets bare base64
+// 2) OpenAI-compatible channels receive a standard data URL
 handler = () => sse([{ choices: [{ delta: { content: 'ok' } }] }])
 r = await vision.callVision({ images: ['data:image/jpeg;base64,QUJD'], prompt: 'x', models: [glm] })
 assert.equal(
   calls.at(-1).body.messages.at(-1).content[0].image_url.url,
-  'QUJD',
-  'zhipu bare base64',
+  'data:image/jpeg;base64,QUJD',
+  'standard data URL',
 )
 n++
 
@@ -259,32 +252,27 @@ n++
 assert.ok(!deltas.join('').includes('DSML'))
 n++
 
-// 9) qwen3.8-flash outranks qwen3.7-plus in visionScore, sends enable_thinking=false when thinking is not requested, and respects highResolution=false
-assert.ok(
-  vision.visionScore(qwen38Flash) > vision.visionScore(qwen37Plus),
-  'qwen3.8-flash outranks qwen3.7-plus',
-)
+// 9) Keep model ranking and omit obsolete provider-specific fields
+assert.ok(vision.visionScore(neon) > vision.visionScore(qwen), 'Neon outranks Qwen VL')
 n++
 handler = () => sse([{ choices: [{ delta: { content: '{"kind":"floor-plan"}' } }] }])
 r = await vision.callVision({
   images: ['data:image/jpeg;base64,QUJD'],
   prompt: 'classify',
-  models: [qwen38Flash],
-  thinking: false,
-  highResolution: false,
+  models: [neon],
 })
-assert.equal(r?.model.id, 'qwen3.8-flash')
+assert.equal(r?.model.id, 'gemini-4-neon')
 n++
 assert.equal(
   calls.at(-1).body.enable_thinking,
-  false,
-  'enable_thinking disabled for fast structured vision',
+  undefined,
+  'no provider-specific enable_thinking field',
 )
 n++
 assert.equal(
   calls.at(-1).body.vl_high_resolution_images,
   undefined,
-  'vl_high_resolution_images omitted when highResolution=false',
+  'no provider-specific vl_high_resolution_images field',
 )
 n++
 

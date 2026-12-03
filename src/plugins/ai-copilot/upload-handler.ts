@@ -5,22 +5,16 @@ import { after } from 'next/server'
 import sharp from 'sharp'
 
 import {
-  buildCadDetectionSummary,
-  detectCadSymbolsFromPixels,
   isLightType,
-  snapPointToInk,
-  type CadDetectionResult,
   type DetectedCadArea,
   type DetectedCadSummary,
 } from '@/lib/cad-point-detector'
 import {
-  fuseDetections,
+  buildVisionDetection,
   isSwitchFamily,
   normalizeVisionAnalysis,
-  type FusionStats,
 } from '@/lib/cad-point-fusion'
 import { parseDxfAndRenderFloorPlan } from '@/lib/dxf-point-extractor'
-import type { Pixels } from '@/lib/floor-plan-crop'
 import { normalizeFloorPlan } from '@/lib/floor-plan-normalize'
 import { chargeAiCredits, isBusinessRejection } from '@/lib/credit-charge'
 import { getPayloadClient } from '@/lib/payload'
@@ -34,8 +28,6 @@ import {
   encodeImageForVision,
   DRAWING_TYPE_RULE,
   normalizeDrawingType,
-  pickPreferredVisionModel,
-  type DrawingType,
   extractJson,
   getVisionModels,
   isHeavyThinkingVisionModel,
@@ -64,10 +56,10 @@ export type VisionRecognitionMeta = {
   summary?: string
   issues?: string[]
   caption?: string
-  stats?: FusionStats
+  brief?: string
+  error?: string
   durationMs?: number
   profile?: RecognitionProfile
-  rounds?: number
 }
 
 export type DetectedPointItem = { type: string; x: number; y: number; room?: string }
@@ -79,14 +71,17 @@ export type CachedDetectedBundle = {
   summary?: DetectedCadSummary
   imageKind?: UploadImageKind
   vision?: VisionRecognitionMeta
-  /** 本地几何识别（视觉复核前）的数量，便于对比与排障 */
-  local?: { total: number; switches: number; lights: number }
   profile?: RecognitionProfile
 }
 
 const DETECTED_CACHE_FILE = '/tmp/fmkj-ai-detected-points-v2.json'
-const detectedMemoryCache = new Map<string, CachedDetectedBundle>()
-const visionJobs = new Map<string, Promise<CachedDetectedBundle | null>>()
+// Upload, status and chat can be bundled as separate route modules in the same Node process.
+const recognition = globalThis as typeof globalThis & {
+  __fmkjDetectedBundles?: Map<string, CachedDetectedBundle>
+  __fmkjRecognitionJobs?: Map<string, Promise<CachedDetectedBundle>>
+}
+const detectedMemoryCache = (recognition.__fmkjDetectedBundles ??= new Map())
+const visionJobs = (recognition.__fmkjRecognitionJobs ??= new Map())
 
 function toBundle(raw: unknown): CachedDetectedBundle | null {
   if (!raw) return null
@@ -113,7 +108,7 @@ function toBundle(raw: unknown): CachedDetectedBundle | null {
       summary: b.summary,
       imageKind: b.imageKind,
       vision: b.vision,
-      local: b.local,
+      profile: b.profile,
     }
   }
   return null
@@ -174,7 +169,7 @@ export function getCachedDetectedPoints(
   return getCachedDetectedBundle(mediaId, url)?.points ?? null
 }
 
-/** 识别进度：视觉复核任务进行中返回 pending */
+/** 识别进度：视觉识别任务进行中返回 pending */
 export function getRecognitionStatus(mediaId?: string | null, url?: string | null) {
   const bundle = getCachedDetectedBundle(mediaId, url)
   const pending = Boolean((mediaId && visionJobs.has(mediaId)) || (url && visionJobs.has(url)))
@@ -184,11 +179,11 @@ export function getRecognitionStatus(mediaId?: string | null, url?: string | nul
   }
 }
 
-/** 等待视觉复核完成（最多 timeoutMs），返回最新识别结果 */
+/** 等待视觉识别完成（最多 timeoutMs），返回最新识别结果 */
 export async function awaitRecognition(
   mediaId?: string | null,
   url?: string | null,
-  timeoutMs = 55_000,
+  timeoutMs = 150_000,
 ): Promise<CachedDetectedBundle | null> {
   const job = (mediaId && visionJobs.get(mediaId)) || (url && visionJobs.get(url)) || null
   if (job) {
@@ -245,42 +240,8 @@ async function heuristicKind(buf: Buffer): Promise<UploadImageKind> {
   return white / Math.max(1, total) >= 0.45 ? 'floor-plan' : 'photo'
 }
 
-const CLASSIFY_PROMPT =
-  '判断这张图片属于哪一类，只返回 JSON：{"kind":"floor-plan|quote-document|photo|rendering|other","caption":"20字以内的中文描述"}。' +
-  'floor-plan=户型图/平面图/CAD图纸/开关灯具点位图/水电图/彩平图；quote-document=报价单/设备清单/表格/合同截图；photo=实拍照片；rendering=效果图/渲染图；other=其他。'
-
-async function classifyUploadImage(
-  buf: Buffer,
-  models: AiModelConfig[],
-  recordUsage: Parameters<typeof callVision>[0]['recordUsage'],
-): Promise<{ kind: UploadImageKind; caption?: string; by: 'vision' | 'heuristic' }> {
-  const heuristic = await heuristicKind(buf).catch(() => 'floor-plan' as UploadImageKind)
-  const model = pickPreferredVisionModel(models)
-  if (!model) return { kind: heuristic, by: 'heuristic' }
-  const small = await encodeImageForVision(buf, { maxSide: 768, quality: 80 }).catch(() => null)
-  if (!small) return { kind: heuristic, by: 'heuristic' }
-  const res = await callVision({
-    images: [small],
-    prompt: CLASSIFY_PROMPT,
-    models: [model],
-    recordUsage,
-    maxTokens: 160,
-    timeoutMs: 20_000,
-    maxAttempts: 1,
-    thinking: false,
-    highResolution: false,
-  })
-  const parsed = extractJson<{ kind?: string; caption?: string }>(res?.text)
-  const kind = normalizeKind(parsed?.kind) ?? normalizeKind(res?.text)
-  if (!kind) return { kind: heuristic, by: 'heuristic' }
-  return {
-    kind,
-    caption: typeof parsed?.caption === 'string' ? parsed.caption.trim().slice(0, 40) : undefined,
-    by: 'vision',
-  }
-}
-
-/* ---------------- 视觉复核：整图理解 + 候选点放大拼图逐格核对 ---------------- */
+const IMAGE_KIND_RULE =
+  '先判断图片 kind：floor-plan=户型图/平面图/CAD图纸/点位图/水电图/彩平图；quote-document=报价单/设备清单/合同表格截图；photo=实拍照片；rendering=效果图；other=其他。非图纸只返回 kind 与 brief。图纸再按以下规则识别。'
 
 const FLOORPLAN_SYSTEM =
   '你是资深的全屋智能与建筑电气审图工程师，只陈述图中能确认的内容，看不清的不要编造。严格按要求只输出 JSON。'
@@ -317,11 +278,11 @@ const POINT_RULES = [
 ]
 
 const SCAN_JSON =
-  '只返回 JSON：{"drawingType":"pure_floor_plan|furniture_plan|switch_plan|lighting_plan|mixed_cad","legend":[],"annotatedCounts":{},"socketCount":0,"points":[{"type":"downlight","x":0.512,"y":0.341,"room":"Kitchen"}],"areas":[{"name":"Kitchen","type":"kitchen","rect":[0.6,0.1,0.3,0.3]}],"summary":"50字内概括","issues":[]}。'
+  '只返回 JSON：{"kind":"floor-plan","brief":"120字内概述图纸用途、主要空间与可确认的信息","drawingType":"pure_floor_plan|furniture_plan|switch_plan|lighting_plan|mixed_cad","legend":[],"annotatedCounts":{},"socketCount":0,"points":[{"type":"downlight","x":0.512,"y":0.341,"room":"Kitchen"}],"areas":[{"name":"Kitchen","type":"kitchen","rect":[0.6,0.1,0.3,0.3]}],"summary":"50字内概括","issues":[]}。'
 
-export function normalizeDrawingAnalysis(raw: unknown, knownType?: DrawingType) {
+export function normalizeDrawingAnalysis(raw: unknown) {
   const analysis = normalizeVisionAnalysis(raw)
-  const drawingType = knownType ?? normalizeDrawingType(analysis?.drawingType)
+  const drawingType = normalizeDrawingType(analysis?.drawingType)
   if (!analysis || !drawingType) return null
   const allowed = (type: string) => {
     if (drawingType === 'pure_floor_plan' || drawingType === 'furniture_plan')
@@ -348,145 +309,95 @@ export function normalizeDrawingAnalysis(raw: unknown, knownType?: DrawingType) 
 const shortModelName = (m: AiModelConfig) =>
   m.name.replace(/（[^）]*）|\([^)]*\)/g, '').trim() || m.name
 
-async function runVisionFusion(args: {
+function emptyBundle(
+  imageKind: UploadImageKind,
+  vision: VisionRecognitionMeta,
+): CachedDetectedBundle {
+  return { points: [], switchPoints: [], lightPoints: [], areas: [], imageKind, vision }
+}
+
+export const VISION_UNAVAILABLE = '图纸视觉识别暂不可用，请稍后重试或仅添加底图。'
+const VISION_FAILED = '图纸视觉识别失败，请稍后重试或仅添加底图。'
+
+async function recognizeImage(args: {
   png: Buffer
-  pixels: Pixels
-  sheetName?: string
   models: AiModelConfig[]
   profile: RecognitionProfile
+  classify?: boolean
   recordUsage?: Parameters<typeof callVision>[0]['recordUsage']
-  refine?: boolean
 }): Promise<CachedDetectedBundle> {
+  if (!args.models.length)
+    return emptyBundle('floor-plan', { status: 'unavailable', error: VISION_UNAVAILABLE })
   const t0 = Date.now()
-  const fullImage = args.models.length
-    ? await encodeImageForVision(args.png, { maxSide: 2400, quality: 88 }).catch(() => null)
-    : null
-  const callOpts = {
+  const fullImage = await encodeImageForVision(args.png, { maxSide: 2400, quality: 88 }).catch(
+    () => null,
+  )
+  const response = await callVision({
     images: fullImage ? [fullImage] : [],
     system: FLOORPLAN_SYSTEM,
     models: args.models,
     maxTokens: args.models.some(isHeavyThinkingVisionModel) ? 24_000 : 6000,
     timeoutMs: 150_000,
-    thinking: true,
+    maxAttempts: 1,
     recordUsage: args.recordUsage,
-  }
-  const extra = PROFILE_EXTRA[args.profile]
-  const first = await callVision({
-    ...callOpts,
-    prompt: [DRAWING_TYPE_RULE, ...extra, ...POINT_RULES, SCAN_JSON].join('\n'),
+    prompt: [
+      args.classify ? IMAGE_KIND_RULE : '这张上传图片是户型/点位图纸，kind 返回 floor-plan。',
+      DRAWING_TYPE_RULE,
+      ...PROFILE_EXTRA[args.profile],
+      ...POINT_RULES,
+      SCAN_JSON,
+    ].join('\n'),
   })
-  const initial = normalizeDrawingAnalysis(extractJson(first?.text))
-  const electrical =
-    initial && ['switch_plan', 'lighting_plan', 'mixed_cad'].includes(initial.drawingType)
-  const refined =
-    electrical && args.refine !== false
-      ? await callVision({
-          ...callOpts,
-          prompt: [
-            DRAWING_TYPE_RULE,
-            `图纸类型已判定为 ${initial.drawingType}，请对照原图复核以下点位，补漏并删除重复、图例和误报：${JSON.stringify(initial.points).slice(0, 12000)}`,
-            ...extra,
-            ...POINT_RULES,
-            SCAN_JSON,
-          ].join('\n'),
-        })
-      : null
-  const analysis =
-    normalizeDrawingAnalysis(extractJson(refined?.text), initial?.drawingType) ?? initial
-  const model = refined?.model ?? first?.model
-  if (!model || !analysis) {
-    const fallback = detectCadSymbolsFromPixels(args.pixels, { sheetName: args.sheetName })
-    return {
-      ...fallback,
-      imageKind: 'floor-plan',
-      profile: args.profile,
-      vision: {
-        status: args.models.length ? 'failed' : 'unavailable',
-        profile: args.profile,
-        durationMs: Date.now() - t0,
-      },
-    }
-  }
+  const raw = extractJson<{ kind?: unknown; brief?: unknown; points?: unknown }>(response?.text)
+  const kind = args.classify ? normalizeKind(raw?.kind) : 'floor-plan'
+  if (!response) return emptyBundle('floor-plan', { status: 'failed', error: VISION_FAILED })
 
-  const local: CadDetectionResult = {
-    points: [],
-    switchPoints: [],
-    lightPoints: [],
-    areas: [],
-    summary: buildCadDetectionSummary([], []),
+  const model = shortModelName(response.model)
+  const durationMs = Date.now() - t0
+  if (kind && kind !== 'floor-plan') {
+    const brief = typeof raw?.brief === 'string' ? raw.brief.trim().slice(0, 320) : undefined
+    return emptyBundle(kind, { status: 'skipped', model, brief, durationMs })
   }
-  const modelLabel = shortModelName(model)
-  const fused = fuseDetections({
-    local,
-    candidates: [],
-    verdicts: new Map(),
-    vision: analysis,
-    strategy: 'vision-only',
-    snap: (p) =>
-      isLightType(p.type) || p.type.startsWith('switch-')
-        ? snapPointToInk(args.pixels, p.x, p.y, isSwitchFamily(p.type))
-        : p,
-    modelLabel,
-  })
+  const analysis = Array.isArray(raw?.points) ? normalizeDrawingAnalysis(raw) : null
+  if (!analysis) return emptyBundle('floor-plan', { status: 'failed', error: VISION_FAILED })
   return {
-    ...fused.result,
+    ...buildVisionDetection(analysis, model),
     imageKind: 'floor-plan',
     profile: args.profile,
     vision: {
       status: 'done',
-      model: modelLabel,
+      model,
       profile: args.profile,
       drawingType: analysis.drawingType,
       legend: analysis.legend,
       annotatedCounts: analysis.annotatedCounts,
       socketCount: analysis.socketCount,
       summary: analysis.summary,
+      brief: analysis.brief,
       issues: analysis.issues,
-      stats: fused.stats,
-      durationMs: Date.now() - t0,
-      rounds: refined ? 2 : 1,
+      durationMs,
     },
   }
 }
 
-function startVisionFusionJob(args: {
-  mediaId: string
-  url: string
-  fileName: string
-  png: Buffer
-  pixels: Pixels
-  sheetName?: string
-  models: AiModelConfig[]
-  profile: RecognitionProfile
-  recordUsage?: Parameters<typeof callVision>[0]['recordUsage']
-  settleUsage: () => Promise<void>
-  refine?: boolean
-}) {
-  const job = runVisionFusion(args)
+function startRecognitionJob(
+  args: Parameters<typeof recognizeImage>[0] & {
+    mediaId: string
+    url: string
+    fileName: string
+    settleUsage: () => Promise<void>
+  },
+) {
+  const job = recognizeImage(args)
     .finally(args.settleUsage)
+    .catch((error) => {
+      console.error('[floor-plan-recognition] failed', error)
+      return emptyBundle('floor-plan', { status: 'failed', error: VISION_FAILED })
+    })
     .then((bundle) => {
       saveDetectedBundle(args.mediaId, args.url, bundle)
-      if (bundle.vision?.status === 'done') {
-        recordUploadDiagnostic({
-          fileName: args.fileName,
-          mediaId: args.mediaId,
-          url: args.url,
-          method: 'vision-fusion',
-          totalPoints: bundle.points.length,
-          switches: bundle.switchPoints.length,
-          lights: bundle.lightPoints.length,
-          areas: bundle.areas.length,
-          durationMs: bundle.vision.durationMs ?? 0,
-        })
-      }
+      recordRecognitionDiagnostic(args.fileName, args.mediaId, args.url, bundle)
       return bundle
-    })
-    .catch((error) => {
-      console.error('[vision-fusion] failed', error)
-      const current = getCachedDetectedBundle(args.mediaId, args.url)
-      if (current)
-        saveDetectedBundle(args.mediaId, args.url, { ...current, vision: { status: 'failed' } })
-      return current
     })
     .finally(() => {
       visionJobs.delete(args.mediaId)
@@ -497,7 +408,26 @@ function startVisionFusionJob(args: {
   return job
 }
 
-/** 让平台在响应返回后继续完成视觉复核（自托管 Node 服务直接后台执行） */
+function recordRecognitionDiagnostic(
+  fileName: string,
+  mediaId: string,
+  url: string,
+  bundle: CachedDetectedBundle,
+) {
+  recordUploadDiagnostic({
+    fileName,
+    mediaId,
+    url,
+    method: bundle.vision?.status === 'done' ? 'vision' : 'empty',
+    totalPoints: bundle.points.length,
+    switches: bundle.switchPoints.length,
+    lights: bundle.lightPoints.length,
+    areas: bundle.areas.length,
+    durationMs: bundle.vision?.durationMs ?? 0,
+  })
+}
+
+/** 让平台在响应返回后继续完成视觉识别（自托管 Node 服务直接后台执行） */
 function keepAlive(job: Promise<unknown>) {
   try {
     after(job)
@@ -507,13 +437,12 @@ function keepAlive(job: Promise<unknown>) {
 }
 
 /**
- * 对已经在项目或媒体库中的图纸重新执行一次完整识别（本地几何识别 + 视觉复核），
+ * 对已经在项目或媒体库中的图纸重新执行一次视觉识别，
  * 用户说「重新生成 / 重新识别点位」时无需再次上传图片。
  */
 export async function redetectFloorPlanFromUrl(opts: {
   mediaId?: string | null
   url: string
-  sheetName?: string
   userId?: string | number | null
   profile?: RecognitionProfile
   models?: AiModelConfig[]
@@ -535,11 +464,9 @@ export async function redetectFloorPlanFromUrl(opts: {
       padding: opts.authorizedMedia ? 0 : undefined,
     })
     const models = opts.models ?? (await getVisionModels({ userId: opts.userId }))
-    const bundle = await runVisionFusion({
+    const bundle = await recognizeImage({
       png: normalized.png,
-      pixels: normalized.pixels,
       recordUsage: opts.recordUsage,
-      sheetName: opts.sheetName,
       models,
       profile: opts.profile ?? 'devices',
     })
@@ -561,13 +488,14 @@ function uploadFields(bundle: CachedDetectedBundle) {
     detectedAreaCount: bundle.areas.length,
     detectedAreas: bundle.areas,
     detectedSummary: bundle.summary,
+    visionError: bundle.vision?.error,
   }
 }
 
 /**
  * 上传图片（AI 对话框、微信小程序共用）：
- * - 先由视觉模型判断图片类型（户型/点位图纸、报价单截图、实景照片、效果图）；
- * - 户型图纸：去掉图框标题栏放进 3:2 标准图纸 → 本地几何识别（秒出）→ 后台视觉复核（整图理解 + 逐点放大核对，工具调用前自动等待完成）；
+ * - 通用附件一次看图判断类型并识别图纸点位。
+ * - 已明确是图纸的入口可先返回标准图纸，再在后台识别点位。
  * - 其他图片：原图等比压缩后存入媒体库，供对话中的视觉模型看图，不进入点位识别；
  * - 支持 CAD .dxf 矢量文件（图块坐标 100% 精确）。
  */
@@ -730,15 +658,26 @@ async function prepareUpload(
     if ((member.aiCredits ?? 0) < 1) return { error: fail(402, '积分不足') }
   }
   const formKind = normalizeKind(form?.get('kind'))
-  const classified = opts.forceKind
-    ? { kind: opts.forceKind, by: 'heuristic' as const }
-    : formKind && formKind !== 'other'
-      ? { kind: formKind, by: 'heuristic' as const }
-      : await classifyUploadImage(rawBuffer, models, recordUsage)
+  const kindHint = opts.forceKind ?? (formKind !== 'other' ? formKind : null)
+  let normalized: Awaited<ReturnType<typeof normalizeFloorPlan>> | undefined
+  if (!kindHint || kindHint === 'floor-plan') {
+    try {
+      normalized = await normalizeFloorPlan(rawBuffer, { crop: form?.get('crop') !== '0' })
+    } catch {
+      return { error: fail(400, '图纸无法读取，支持 PNG、JPG、WebP 或 CAD .dxf 格式') }
+    }
+  }
+  const classified =
+    !kindHint && normalized && models.length
+      ? await recognizeImage({ png: normalized.png, models, profile, classify: true, recordUsage })
+      : null
+  const kind =
+    kindHint ??
+    (classified?.vision?.status !== 'failed' ? classified?.imageKind : null) ??
+    (await heuristicKind(rawBuffer).catch(() => 'floor-plan' as const))
 
-  // 非图纸图片：保留原图（等比压缩），只做视觉看图，不进入点位识别
-  if (classified.kind !== 'floor-plan') {
-    const isPhotoLike = classified.kind === 'photo' || classified.kind === 'rendering'
+  if (kind !== 'floor-plan') {
+    const isPhotoLike = kind === 'photo' || kind === 'rendering'
     const pipeline = sharp(rawBuffer, { failOn: 'none' })
       .rotate()
       .flatten({ background: '#ffffff' })
@@ -749,7 +688,7 @@ async function prepareUpload(
     const dims = await sharp(out).metadata()
     const media = await payload.create({
       collection: 'media',
-      data: { alt: `${IMAGE_KIND_LABEL[classified.kind]} · ${baseName}` },
+      data: { alt: `${IMAGE_KIND_LABEL[kind]} · ${baseName}` },
       file: {
         data: out,
         mimetype: isPhotoLike ? 'image/jpeg' : 'image/png',
@@ -760,14 +699,7 @@ async function prepareUpload(
       depth: 0,
     })
     if (!media.url) return { error: fail(500, '图片保存失败，请稍后重试') }
-    const bundle: CachedDetectedBundle = {
-      points: [],
-      switchPoints: [],
-      lightPoints: [],
-      areas: [],
-      imageKind: classified.kind,
-      vision: { status: 'skipped', caption: classified.caption },
-    }
+    const bundle = emptyBundle(kind, { ...classified?.vision, status: 'skipped', error: undefined })
     rememberImageBuffer([String(media.id), media.url], out)
     saveDetectedBundle(String(media.id), media.url, bundle)
     recordUploadDiagnostic({
@@ -789,24 +721,27 @@ async function prepareUpload(
         width: dims.width ?? 0,
         height: dims.height ?? 0,
         cropped: false,
-        imageKind: classified.kind,
-        caption: classified.caption,
+        imageKind: kind,
+        caption: bundle.vision?.brief,
         visionStatus: 'skipped',
         ...uploadFields(bundle),
       },
     }
   }
 
-  let normalized: Awaited<ReturnType<typeof normalizeFloorPlan>>
-  try {
-    normalized = await normalizeFloorPlan(rawBuffer, { crop: form?.get('crop') !== '0' })
-  } catch {
-    return { error: fail(400, '图纸无法读取，支持 PNG、JPG、WebP 或 CAD .dxf 格式') }
-  }
-  const local =
-    !models.length && opts.recognize !== false
-      ? detectCadSymbolsFromPixels(normalized.pixels, { sheetName: baseName })
-      : undefined
+  if (!normalized) return { error: fail(400, '图纸无法读取') }
+  const scan = { png: normalized.png, models, profile, recordUsage }
+  const bundle =
+    classified ??
+    (opts.awaitVision && opts.recognize !== false
+      ? await recognizeImage(scan)
+      : emptyBundle('floor-plan', {
+          status: opts.recognize === false ? 'skipped' : models.length ? 'pending' : 'unavailable',
+          ...(opts.recognize !== false && !models.length ? { error: VISION_UNAVAILABLE } : {}),
+        }))
+  if (opts.awaitVision && bundle.vision?.error)
+    return { error: fail(bundle.vision.status === 'unavailable' ? 503 : 502, bundle.vision.error) }
+
   const media = await payload.create({
     collection: 'media',
     data: { alt: `户型图 · ${baseName}` },
@@ -822,56 +757,20 @@ async function prepareUpload(
   if (!media.url) return { error: fail(500, '图片保存失败，请稍后重试') }
   const mediaId = String(media.id)
   rememberImageBuffer([mediaId, media.url], normalized.png)
-  const localCounts = {
-    total: local?.points.length ?? 0,
-    switches: local?.switchPoints.length ?? 0,
-    lights: local?.lightPoints.length ?? 0,
-  }
-  let bundle: CachedDetectedBundle = {
-    points: local?.points ?? [],
-    switchPoints: local?.switchPoints ?? [],
-    lightPoints: local?.lightPoints ?? [],
-    areas: local?.areas ?? [],
-    summary: local?.summary,
-    imageKind: 'floor-plan',
-    local: localCounts,
-    vision: {
-      status: models.length ? 'pending' : opts.recognize === false ? 'skipped' : 'unavailable',
-      caption: classified.caption,
-    },
-  }
   saveDetectedBundle(mediaId, media.url, bundle)
-  recordUploadDiagnostic({
-    fileName: file.name,
-    mediaId,
-    url: media.url,
-    method: local?.hasColorSymbols ? 'cad-color' : 'empty',
-    totalPoints: localCounts.total,
-    switches: localCounts.switches,
-    lights: localCounts.lights,
-    areas: local?.areas.length ?? 0,
-    durationMs: Date.now() - t0,
-  })
 
-  if (models.length) {
-    const job = startVisionFusionJob({
-      mediaId,
-      url: media.url,
-      fileName: file.name,
-      png: normalized.png,
-      pixels: normalized.pixels,
-      recordUsage,
-      settleUsage: deferSettlement(),
-      refine: !opts.awaitVision,
-      sheetName: baseName,
-      models,
-      profile,
-    })
-    if (opts.awaitVision) {
-      bundle = (await job) ?? bundle
-    } else {
-      keepAlive(job)
-    }
+  if (bundle.vision?.status === 'pending') {
+    keepAlive(
+      startRecognitionJob({
+        ...scan,
+        mediaId,
+        url: media.url,
+        fileName: file.name,
+        settleUsage: deferSettlement(),
+      }),
+    )
+  } else {
+    recordRecognitionDiagnostic(file.name, mediaId, media.url, bundle)
   }
 
   const status = getRecognitionStatus(mediaId, media.url).status
@@ -884,7 +783,7 @@ async function prepareUpload(
       height: SHEET.pixelHeight,
       cropped: normalized.cropped,
       imageKind: 'floor-plan' as UploadImageKind,
-      caption: classified.caption,
+      caption: bundle.vision?.brief,
       visionStatus: status,
       ...uploadFields(bundle),
     },
@@ -902,7 +801,7 @@ export async function handleAiUpload(request: Request, userId: string): Promise<
   }
 }
 
-/** 查询识别进度（前端轮询视觉复核结果）：GET ?mediaId=&url= */
+/** 查询识别进度（前端轮询视觉识别结果）：GET ?mediaId=&url= */
 export function recognitionStatusPayload(request: Request) {
   const sp = new URL(request.url).searchParams
   const mediaId = sp.get('mediaId')?.slice(0, 80) || null
@@ -916,6 +815,7 @@ export function recognitionStatusPayload(request: Request) {
     detectedLightCount: bundle?.lightPoints.length ?? 0,
     detectedAreaCount: bundle?.areas.length ?? 0,
     confirmText: bundle?.summary?.confirmText ?? null,
+    visionError: bundle?.vision?.error ?? null,
     profile: bundle?.profile ?? null,
     vision: bundle?.vision ?? null,
   }

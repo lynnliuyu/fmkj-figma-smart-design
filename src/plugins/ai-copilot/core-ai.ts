@@ -209,7 +209,7 @@ export const coreAiSpec: PluginAiSpec = {
           redetect: {
             type: 'boolean',
             description:
-              '是否强制重新读取图纸文件并调用 CAD 识别器与视觉大模型重新识别点位（当用户觉得识别不准或要求「重新识别」时设为 true）',
+              '仅当用户明确要求重新识别时设为 true。普通添加图纸或切换导入范围直接使用已完成的识别结果。',
           },
           detectedPoints: {
             type: 'array',

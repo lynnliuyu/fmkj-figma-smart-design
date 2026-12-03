@@ -403,10 +403,9 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
           : args.importMode === 'switches'
             ? 'switches'
             : null
-    // 上传后视觉复核在后台进行：落图前等待复核完成，保证写入的是「本地几何识别 + 视觉复核」后的结果
     if (!ctx.mcp && !skipRecognition && getRecognitionStatus(mediaId, url).status === 'pending')
-      ctx.notify?.('正在等待视觉模型复核图纸点位…')
-    let bundle = ctx.mcp || skipRecognition ? null : await awaitRecognition(mediaId, url, 120_000)
+      ctx.notify?.('正在等待图纸视觉识别完成…')
+    let bundle = ctx.mcp || skipRecognition ? null : await awaitRecognition(mediaId, url)
     if (bundle?.imageKind && bundle.imageKind !== 'floor-plan') {
       return {
         result: {
@@ -415,13 +414,12 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         summary: '非户型图纸，未添加',
       }
     }
-    // 用户要求重新识别（redetect=true）或缓存已失效：从图纸重新执行一次完整识别（本地几何识别 + 视觉复核）
-    if (!skipRecognition && (args.redetect === true || !bundle)) {
-      ctx.notify?.('正在重新识别图纸（本地几何识别 + 视觉复核）…')
-      const freshBundle = await redetectFloorPlanFromUrl({
+    const hasImportedPoints = Array.isArray(args.detectedPoints) && args.detectedPoints.length > 0
+    if (!skipRecognition && !hasImportedPoints && (args.redetect === true || !bundle)) {
+      ctx.notify?.('正在识别图纸点位…')
+      bundle = await redetectFloorPlanFromUrl({
         mediaId,
         url,
-        sheetName: name,
         userId: ctx.user.id,
         recordUsage: ctx.recordUsage,
         ...(ctx.mcp
@@ -432,7 +430,26 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
             }
           : {}),
       })
-      if (freshBundle) bundle = freshBundle
+    }
+    const visionStatus = bundle?.vision?.status
+    if (
+      !skipRecognition &&
+      !hasImportedPoints &&
+      (!bundle ||
+        visionStatus === 'failed' ||
+        visionStatus === 'unavailable' ||
+        visionStatus === 'pending')
+    ) {
+      return {
+        result: {
+          error:
+            bundle?.vision?.error ??
+            (visionStatus === 'pending'
+              ? '图纸仍在识别，请稍后重试。'
+              : '图纸视觉识别失败，请稍后重试或仅添加底图（importMode: none）。'),
+        },
+        summary: '图纸点位暂未导入',
+      }
     }
     // 未指定导入范围时：灯具布置图（或图上只有灯具）导入全部，其余默认只导入开关面板
     const importMode: 'switches' | 'all' | 'none' =
@@ -555,17 +572,15 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
               legend: bundle.vision.legend,
               annotatedCounts: bundle.vision.annotatedCounts,
               issues: bundle.vision.issues,
-              stats: bundle.vision.stats,
             }
           : null,
-        localBeforeVision: bundle?.local ?? null,
         totalSheets: analyzed.sheets.length,
         note: recognizedCount
           ? `已在图纸上生成 ${recognizedCount} 个点位（模式：${importMode === 'switches' ? '仅开关' : '全部'}）与 ${createdAreas} 个房间分区`
           : '图纸已添加（未检测到标准 CAD 点位符号，按规则保持 0 默认点位，可在画布手动放置或导入识别 JSON）',
       },
       summary: recognizedCount
-        ? `已添加图纸「${name}」（${recognizedCount} 个点位 · ${createdAreas} 个房间${bundle?.vision?.status === 'done' ? ' · 已视觉复核' : ''}）`
+        ? `已添加图纸「${name}」（${recognizedCount} 个点位 · ${createdAreas} 个房间${bundle?.vision?.status === 'done' ? ' · 已视觉识别' : ''}）`
         : `已添加户型图「${name}」（无默认点位）`,
       href: `/projects/${ctx.projectId}/point-map`,
       hrefLabel: '查看点位图',
