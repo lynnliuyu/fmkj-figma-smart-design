@@ -3,7 +3,6 @@
 import { AppShell } from '@astryxdesign/core/AppShell'
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav'
 
-import { AiPanelToggle } from '@/components/ai/ai-panel'
 import { AppearanceMenu } from '@/components/appearance-menu'
 import { AppSidebar } from '@/components/app-sidebar'
 import { BrandMark } from '@/components/brand/brand-mark'
@@ -25,7 +24,7 @@ export function WorkspaceShell({
   plugins,
   ai,
   showOperatorReports,
-  rightPanel,
+  floatingAi,
   children,
 }: {
   user: { name: string; email: string }
@@ -33,8 +32,12 @@ export function WorkspaceShell({
   plugins: import('@/components/app-sidebar').SidebarPlugin[]
   ai: { credits: number }
   showOperatorReports: boolean
-  /** 宽屏 AI 对话右栏（窄屏时它自己渲染成抽屉，不占位） */
-  rightPanel?: React.ReactNode
+  /**
+   * 全站悬浮 AI 气泡（#274）。
+   * 取代原来的常驻右侧 AI 列：它 fixed 定位、不参与布局，
+   * 因此主内容区（尤其点位工作台画布）拿回完整视野。
+   */
+  floatingAi?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
@@ -57,7 +60,6 @@ export function WorkspaceShell({
             startContent={<SiteHeader />}
             endContent={
               <div className="flex items-center gap-1">
-                <AiPanelToggle />
                 <AppearanceMenu />
               </div>
             }
@@ -81,8 +83,8 @@ export function WorkspaceShell({
           >
             {children}
           </div>
-          {rightPanel}
         </div>
+        {floatingAi}
       </AppShell>
     </WorkspaceChromeProvider>
   )

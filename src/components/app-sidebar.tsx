@@ -76,7 +76,7 @@ const settingsNav = [
 /**
  * 模板与工具入口：留在侧栏的两个能力功能（模板中心 / 全部工具）。
  * 原「能力中心」分组标题和「AI 能力」组都已从侧栏移除——
- * AI 对话挪到了右侧常驻一列（components/ai/ai-panel.tsx），
+ * AI 对话在右下角的悬浮气泡里，
  * 能力中心总览页 /capabilities 保留、可直接 URL 访问（帮助手册里已说明），
  * 但不再占侧栏：只把这两个高频能力功能作为独立组挂在侧栏主体。
  */
@@ -155,7 +155,7 @@ export function AppSidebar({
   user: SidebarUser
   brand: SidebarBrand
   plugins: SidebarPlugin[]
-  /** 会员与积分菜单里显示的剩余积分（AI 面板本身在右栏，由 layout 直接传参） */
+  /** 会员与积分菜单里显示的剩余积分（AI 会话在悬浮气泡里，由 layout 直接传参） */
   ai: { credits: number }
   /** 跨客户的使用报告只对平台运营人员显示入口 */
   showOperatorReports?: boolean

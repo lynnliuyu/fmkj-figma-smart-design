@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useTransition } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import {
@@ -85,6 +85,7 @@ import {
 import { cn } from '@/lib/utils'
 
 import { createContract } from '../../contract/actions'
+import { AI_PAGE_ACTION, type AiPageActionDetail } from '@/lib/ai-bridge'
 import { saveQuote, setQuoteProjectDefault, syncQuoteFromPointMap } from '../actions'
 import { SwapProductDialog, type SwapScope } from './swap-product-dialog'
 
@@ -667,6 +668,22 @@ export function QuoteEditor({
     if (dirty && !readOnly) save(() => void runSync())
     else await runSync()
   }
+
+  const syncFromAi = useEffectEvent(() => {
+    if (readOnly) return showToast({ body: '当前报价为只读', type: 'error' })
+    if (syncing || saving) return showToast({ body: '请等待当前操作完成', type: 'error' })
+    void syncFromPointMap()
+  })
+  useEffect(() => {
+    function handleAction(event: Event) {
+      const detail = (event as CustomEvent<AiPageActionDetail>).detail
+      if (detail?.projectId !== project.id || detail.action !== 'sync-quote') return
+      event.preventDefault()
+      syncFromAi()
+    }
+    window.addEventListener(AI_PAGE_ACTION, handleAction)
+    return () => window.removeEventListener(AI_PAGE_ACTION, handleAction)
+  }, [project.id])
 
   const numInput = (
     value: number,

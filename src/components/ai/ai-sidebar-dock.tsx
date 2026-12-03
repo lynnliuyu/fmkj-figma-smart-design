@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   AlertCircle,
@@ -8,12 +8,9 @@ import {
   ChevronDown,
   Coins,
   FileText,
-  History,
   Loader2,
   MessageSquareText,
   MoreHorizontal,
-  PanelLeftClose,
-  PanelLeftOpen,
   Ruler,
   Settings,
   Sparkles,
@@ -44,6 +41,9 @@ import {
 } from '@/components/ai/ai-elements'
 import { GuardedLink } from '@/components/guarded-link'
 import { ListItem } from '@astryxdesign/core/List'
+import { AiPageSuggestions } from '@/components/ai/ai-page-suggestions'
+import { dispatchAiPageAction } from '@/lib/ai-bridge'
+import { aiPageSuggestions, projectIdFromPath } from '@/lib/ai-page-context'
 import {
   aiDraftKey,
   draftOnKeyChange,
@@ -136,20 +136,10 @@ const toChat = (m: StoredMessage, modelList: AiModelOption[]): AiChatMessage => 
   toolCalls: m.toolCalls ?? undefined,
 })
 
-/** 侧边栏 AI 对话：真实调用服务端 /ai/chat（流式），会话和积分存在 Payload。 */
-export function AiSidebarDock({
-  plugins,
-  projects: initialProjects,
-  credits: initialCredits,
-  configured,
-  models: customModels,
-  initialInput,
-  userId,
-  collapsed = false,
-  onToggleCollapsed,
-  onClose,
-  transitionsEnabled = true,
-}: {
+export type AiDockProps = {
+  floating?: boolean
+  pageContext?: string
+  droppedFiles?: File[]
   plugins: AiConnectablePlugin[]
   projects: AiProjectContext[]
   credits: number
@@ -159,20 +149,26 @@ export function AiSidebarDock({
   initialInput?: string
   /** 当前登录用户：草稿按「用户 + 会话」隔离存储，换账号不会看到别人的草稿 */
   userId: string
-  /** 宽屏常驻列是否收起成图标栏；抽屉模式始终为 false */
-  collapsed?: boolean
-  /** 宽屏常驻列的收起/展开回调；抽屉模式不传（不显示收起按钮） */
-  onToggleCollapsed?: () => void
-  /** 抽屉模式的关闭回调；传入后 header 最右侧显示关闭按钮 */
   onClose?: () => void
-  /**
-   * 首帧先不开宽度/淡出过渡，等存储里的收起态落定后再启用，避免刷新时闪一下动画。
-   * 与 ai-panel.tsx 的 transitionsEnabled 同源。
-   */
-  transitionsEnabled?: boolean
-}) {
+}
+
+/** AI 对话：真实调用服务端 /ai/chat（流式），会话和积分存在 Payload。 */
+export function AiSidebarDock({
+  plugins,
+  projects: initialProjects,
+  credits: initialCredits,
+  configured,
+  models: customModels,
+  floating = false,
+  pageContext,
+  droppedFiles,
+  initialInput,
+  userId,
+  onClose,
+}: AiDockProps) {
   const availableModels = customModels?.length ? customModels : AI_MODELS
   const pathname = usePathname()
+  const suggestionsPath = pageContext ?? pathname
   const router = useRouter()
   const showToast = useToast()
   const [projectList, setProjectList] = useState<AiProjectContext[]>(initialProjects)
@@ -181,15 +177,15 @@ export function AiSidebarDock({
     setProjectList(initialProjects)
   }, [initialProjects])
 
-  const routeProjectId = useMemo(() => {
-    const id = pathname.match(/^\/projects\/([^/]+)/)?.[1]
-    return id && projectList.some((p) => p.id === id) ? id : null
-  }, [pathname, projectList])
+  const routeProjectId = projectIdFromPath(pathname)
+  const [selectedProjectId, setProjectId] = useState<string | null>(null)
+  const projectId = routeProjectId ?? selectedProjectId
+  const [pageActionsOpen, setPageActionsOpen] = useState(false)
+  const importedFiles = useRef<File[] | undefined>(undefined)
 
   const [connected, setConnected] = useState<string[]>(() =>
     plugins.filter((p) => p.status === 'ready' && p.enabled).map((p) => p.id),
   )
-  const [projectId, setProjectId] = useState<string | null>(routeProjectId)
   const [credits, setCredits] = useState(initialCredits)
   const [conversations, setConversations] = useState<ConvSummary[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -204,24 +200,11 @@ export function AiSidebarDock({
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => setCredits(initialCredits), [initialCredits])
-  useEffect(() => {
-    if (routeProjectId) setProjectId(routeProjectId)
-  }, [routeProjectId])
 
   const project = projectList.find((p) => p.id === projectId) ?? null
   const activeTitle = conversations.find((c) => c.id === activeId)?.title ?? '新对话'
 
-  /*
-   * 输入框草稿。
-   *
-   * 面板在 inline / drawer 之间切换、抽屉开关时整个 dock 会卸载，原来放在
-   * useState 里的 input 随之丢失（实测：1440 输入 → 1439 → 回 1440 变空；
-   * 抽屉输入 → Esc → 重开变空）。这里把草稿按「用户 + 会话」写进 sessionStorage，
-   * 重挂时读回来。注意这是**卸载丢 state**，不是发送后清空的顺序问题。
-   *
-   * 键随 activeId 变化：不同会话独立草稿；新对话用 'new'。发送成功后的
-   * `setInput('')`（见 send）会把这个键删掉，不会残留已发送内容。
-   */
+  // 草稿以用户和会话为键，重进页面时可恢复。
   const draftKey = aiDraftKey(userId, activeId)
   const [input, setInputState] = useState(() => {
     if (initialInput) return initialInput
@@ -289,7 +272,7 @@ export function AiSidebarDock({
   }, [loadConversations])
 
   useEffect(() => {
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight })
+    scroller.current?.scrollTo({ top: messages.length ? scroller.current.scrollHeight : 0 })
   }, [messages])
 
   async function openConversation(id: string) {
@@ -331,7 +314,7 @@ export function AiSidebarDock({
   }
 
   /** 轮询户型图的视觉复核结果，完成后更新附件上的识别摘要（最多约 75 秒） */
-  async function pollRecognition(attId: string, mediaId: string) {
+  const pollRecognition = useCallback(async (attId: string, mediaId: string) => {
     for (let i = 0; i < 25; i++) {
       await new Promise((r) => setTimeout(r, 3000))
       const res = await fetch(`/ai/upload?mediaId=${encodeURIComponent(mediaId)}`, {
@@ -365,144 +348,153 @@ export function AiSidebarDock({
       )
       return
     }
-  }
+  }, [])
 
-  async function handleAddFiles(fileList: FileList | File[]) {
-    const files = Array.from(fileList)
-    if (!files.length) return
+  const handleAddFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList)
+      if (!files.length) return
 
-    for (const file of files) {
-      const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-      const lower = file.name.toLowerCase()
-      const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|dxf)$/i.test(lower)
-      const isJson = file.type === 'application/json' || /\.(json|excalidraw)$/i.test(lower)
-      const isText = file.type.startsWith('text/') || /\.(csv|txt|md|tsv)$/i.test(lower)
+      for (const file of files) {
+        const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+        const lower = file.name.toLowerCase()
+        const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|dxf)$/i.test(lower)
+        const isJson = file.type === 'application/json' || /\.(json|excalidraw)$/i.test(lower)
+        const isText = file.type.startsWith('text/') || /\.(csv|txt|md|tsv)$/i.test(lower)
 
-      if (!isImage && !isJson && !isText) {
-        showToast({
-          body: `暂不支持「${file.name}」，请拖入 PNG/JPG 户型图、CAD .dxf 文件、JSON 点位文件或 CSV/TXT 清单`,
-          type: 'error',
-        })
-        continue
-      }
-
-      if (isImage) {
-        const isDxf = /\.dxf$/i.test(lower)
-        const previewUrl = isDxf ? undefined : URL.createObjectURL(file)
-        setAttachments((prev) => [
-          ...prev,
-          {
-            id,
-            name: file.name,
-            kind: 'image',
-            size: file.size,
-            status: 'uploading',
-            url: previewUrl,
-            summary: isDxf ? '解析 CAD 中…' : '上传识图中…',
-          },
-        ])
-        try {
-          const form = new FormData()
-          form.append('file', file)
-          const res = await fetch('/ai/upload', { method: 'POST', body: form })
-          const data = (await res.json().catch(() => ({}))) as {
-            ok?: boolean
-            url?: string
-            mediaId?: string
-            name?: string
-            imageKind?: string
-            caption?: string
-            visionStatus?: string
-            detectedPointCount?: number
-            detectedSwitchCount?: number
-            detectedLightCount?: number
-            detectedPoints?: { type: string; x: number; y: number }[]
-            error?: string
-          }
-          if (!res.ok || !data.ok || !data.url) {
-            throw new Error(data.error ?? '上传失败')
-          }
-          setAttachments((prev) =>
-            prev.map((a) =>
-              a.id === id
-                ? {
-                    ...a,
-                    status: 'ready',
-                    url: data.url,
-                    mediaId: data.mediaId,
-                    imageKind: data.imageKind ?? 'floor-plan',
-                    visionStatus: data.visionStatus,
-                    detectedPoints: data.detectedPoints ?? [],
-                    detectedSwitchCount: data.detectedSwitchCount ?? 0,
-                    detectedLightCount: data.detectedLightCount ?? 0,
-                    summary: attachmentSummary(data),
-                  }
-                : a,
-            ),
-          )
-          if (data.visionStatus === 'pending' && data.mediaId)
-            void pollRecognition(id, data.mediaId)
-        } catch (err) {
-          const msg = (err as Error).message || '上传失败'
-          showToast({ body: `${file.name}：${msg}`, type: 'error' })
-          setAttachments((prev) => prev.filter((a) => a.id !== id))
-        }
-        continue
-      }
-
-      // 读取 JSON 或文本文件
-      try {
-        const rawText = await file.text()
-        const trimmed = rawText.trim()
-        if (!trimmed) {
-          showToast({ body: `${file.name} 内容为空`, type: 'error' })
+        if (!isImage && !isJson && !isText) {
+          showToast({
+            body: `暂不支持「${file.name}」，请拖入 PNG/JPG 户型图、CAD .dxf 文件、JSON 点位文件或 CSV/TXT 清单`,
+            type: 'error',
+          })
           continue
         }
-        let summary = `${Math.max(1, Math.round(file.size / 1024))} KB`
-        if (isJson) {
+
+        if (isImage) {
+          const isDxf = /\.dxf$/i.test(lower)
+          const previewUrl = isDxf ? undefined : URL.createObjectURL(file)
+          setAttachments((prev) => [
+            ...prev,
+            {
+              id,
+              name: file.name,
+              kind: 'image',
+              size: file.size,
+              status: 'uploading',
+              url: previewUrl,
+              summary: isDxf ? '解析 CAD 中…' : '上传识图中…',
+            },
+          ])
           try {
-            const parsed = JSON.parse(trimmed) as Record<string, unknown>
-            const sheets = Array.isArray(parsed.sheets)
-              ? (parsed.sheets as Record<string, unknown>[])
-              : null
-            if (sheets) {
-              const pts = sheets.reduce(
-                (s, sh) => s + (Array.isArray(sh.points) ? sh.points.length : 0),
-                0,
-              )
-              const ars = sheets.reduce(
-                (s, sh) => s + (Array.isArray(sh.areas) ? sh.areas.length : 0),
-                0,
-              )
-              summary = `${sheets.length}图 · ${ars}区域 · ${pts}点位`
-            } else if (Array.isArray(parsed.points)) {
-              summary = `${parsed.points.length} 个点位`
+            const form = new FormData()
+            form.append('file', file)
+            const res = await fetch('/ai/upload', { method: 'POST', body: form })
+            const data = (await res.json().catch(() => ({}))) as {
+              ok?: boolean
+              url?: string
+              mediaId?: string
+              name?: string
+              imageKind?: string
+              caption?: string
+              visionStatus?: string
+              detectedPointCount?: number
+              detectedSwitchCount?: number
+              detectedLightCount?: number
+              detectedPoints?: { type: string; x: number; y: number }[]
+              error?: string
             }
-          } catch {
-            // 非标准点位 JSON 仍作为普通 JSON 文本传入
+            if (!res.ok || !data.ok || !data.url) {
+              throw new Error(data.error ?? '上传失败')
+            }
+            setAttachments((prev) =>
+              prev.map((a) =>
+                a.id === id
+                  ? {
+                      ...a,
+                      status: 'ready',
+                      url: data.url,
+                      mediaId: data.mediaId,
+                      imageKind: data.imageKind ?? 'floor-plan',
+                      visionStatus: data.visionStatus,
+                      detectedPoints: data.detectedPoints ?? [],
+                      detectedSwitchCount: data.detectedSwitchCount ?? 0,
+                      detectedLightCount: data.detectedLightCount ?? 0,
+                      summary: attachmentSummary(data),
+                    }
+                  : a,
+              ),
+            )
+            if (data.visionStatus === 'pending' && data.mediaId)
+              void pollRecognition(id, data.mediaId)
+          } catch (err) {
+            const msg = (err as Error).message || '上传失败'
+            showToast({ body: `${file.name}：${msg}`, type: 'error' })
+            setAttachments((prev) => prev.filter((a) => a.id !== id))
           }
-        } else {
-          const linesCount = trimmed.split(/\r?\n/).filter(Boolean).length
-          summary = `${linesCount} 行`
+          continue
         }
 
-        setAttachments((prev) => [
-          ...prev,
-          {
-            id,
-            name: file.name,
-            kind: isJson ? 'json' : 'text',
-            size: file.size,
-            status: 'ready',
-            textContent: trimmed.slice(0, 24000),
-            summary,
-          },
-        ])
-      } catch {
-        showToast({ body: `读取文件 ${file.name} 失败`, type: 'error' })
+        // 读取 JSON 或文本文件
+        try {
+          const rawText = await file.text()
+          const trimmed = rawText.trim()
+          if (!trimmed) {
+            showToast({ body: `${file.name} 内容为空`, type: 'error' })
+            continue
+          }
+          let summary = `${Math.max(1, Math.round(file.size / 1024))} KB`
+          if (isJson) {
+            try {
+              const parsed = JSON.parse(trimmed) as Record<string, unknown>
+              const sheets = Array.isArray(parsed.sheets)
+                ? (parsed.sheets as Record<string, unknown>[])
+                : null
+              if (sheets) {
+                const pts = sheets.reduce(
+                  (s, sh) => s + (Array.isArray(sh.points) ? sh.points.length : 0),
+                  0,
+                )
+                const ars = sheets.reduce(
+                  (s, sh) => s + (Array.isArray(sh.areas) ? sh.areas.length : 0),
+                  0,
+                )
+                summary = `${sheets.length}图 · ${ars}区域 · ${pts}点位`
+              } else if (Array.isArray(parsed.points)) {
+                summary = `${parsed.points.length} 个点位`
+              }
+            } catch {
+              // 非标准点位 JSON 仍作为普通 JSON 文本传入
+            }
+          } else {
+            const linesCount = trimmed.split(/\r?\n/).filter(Boolean).length
+            summary = `${linesCount} 行`
+          }
+
+          setAttachments((prev) => [
+            ...prev,
+            {
+              id,
+              name: file.name,
+              kind: isJson ? 'json' : 'text',
+              size: file.size,
+              status: 'ready',
+              textContent: trimmed.slice(0, 24000),
+              summary,
+            },
+          ])
+        } catch {
+          showToast({ body: `读取文件 ${file.name} 失败`, type: 'error' })
+        }
       }
-    }
-  }
+    },
+    [pollRecognition, showToast],
+  )
+
+  useEffect(() => {
+    if (!droppedFiles || importedFiles.current === droppedFiles) return
+    importedFiles.current = droppedFiles
+    void handleAddFiles(droppedFiles)
+  }, [droppedFiles, handleAddFiles])
 
   function pickTemplate(id: string) {
     const tpl = DEFAULT_AI_TEMPLATES.find((t) => t.id === id)
@@ -621,7 +613,7 @@ export function AiSidebarDock({
           modelId: 'auto',
           projectId,
           pluginIds: connected,
-          pagePath: pathname,
+          pagePath: suggestionsPath,
         }),
         signal: controller.signal,
       })
@@ -786,6 +778,44 @@ export function AiSidebarDock({
     }
   }
 
+  function submit(raw: string, fromComposer = false) {
+    if (streaming || attachments.some((attachment) => attachment.status === 'uploading')) return
+    const command = raw
+      .trim()
+      .replace(/^(?:请(?:帮我)?\s*)?(?:打开|查看)?\s*/, '')
+      .replace(/[。！!]$/, '')
+    const suggestion =
+      floating &&
+      aiPageSuggestions(suggestionsPath).find(
+        (item) =>
+          'action' in item &&
+          (item.label === command ||
+            (item.action === 'generate-points' && command === '生成点位') ||
+            (item.action === 'sync-quote' && /^(同步报价|生成报价)$/.test(command))),
+      )
+    if (suggestion && 'action' in suggestion && routeProjectId) {
+      if (dispatchAiPageAction(suggestion.action, routeProjectId)) {
+        if (fromComposer) setInput('')
+        onClose?.()
+      } else {
+        showToast({ body: '当前页面无法执行此操作', type: 'error' })
+      }
+      return
+    }
+    void send(raw)
+  }
+
+  const pageSuggestions = (
+    <AiPageSuggestions
+      pathname={suggestionsPath}
+      onPrompt={(prompt) => void send(prompt)}
+      onAction={submit}
+      compact={messages.length > 0}
+      sending={streaming || attachments.some((attachment) => attachment.status === 'uploading')}
+      onPick={() => setPageActionsOpen(false)}
+    />
+  )
+
   return (
     <div
       onDragOver={(e) => {
@@ -805,95 +835,25 @@ export function AiSidebarDock({
       }}
       className="relative flex h-full min-h-0 flex-col text-sidebar-foreground"
     >
-      {/*
-        顶部固定行：展开时是「标题 + 会话下拉 / 新对话 / 更多 / 收起」，
-        收起时同一批按钮在右侧排成一列图标（收起按钮仍是最先点到的那个节点）。
-        抽屉模式不传 onToggleCollapsed，因此不出现收起按钮与图标栏。
-      */}
-      <div
+      <header
         data-slot="ai-panel-header"
-        className={cn(
-          'shrink-0',
-          collapsed
-            ? 'ml-auto flex w-12 flex-col items-center gap-1 px-1.5 pt-4 pb-2'
-            : onToggleCollapsed
-              ? 'flex h-12 items-center gap-1 border-b border-sidebar-border px-2'
-              : 'flex h-12 items-center gap-1 border-b border-sidebar-border px-2',
-        )}
+        className="flex h-12 shrink-0 items-center gap-1 border-b border-sidebar-border px-2"
       >
-        {/* DOM 顺序与收起态视觉/Tab 顺序一致：展开 → 新对话 → 会话历史 → 更多。
-            展开态用 order 把这几个按钮排回「标题 / 新对话 / 更多 / 收起」。 */}
-        {onToggleCollapsed ? (
-          <IconButton
-            type="button"
-            variant="ghost"
-            size="sm"
-            label={collapsed ? '展开 AI 对话' : '收起 AI 对话'}
-            tooltip={collapsed ? '展开 AI 对话' : '收起 AI 对话'}
-            icon={collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-            aria-expanded={!collapsed}
-            onClick={onToggleCollapsed}
-            className={cn(!collapsed && 'order-4')}
-          />
-        ) : null}
-
-        <IconButton
-          type="button"
-          variant="ghost"
-          size="sm"
-          label="新对话"
-          tooltip="新对话"
-          onClick={startNew}
-          icon={<SquarePen />}
-          className={cn(!collapsed && 'order-2')}
-        />
-
         <DropdownMenu
           menuWidth="16rem"
-          // 收起时从图标栏向外展开（右侧没空间时浏览器会自动翻到左侧）。
-          placement={collapsed ? 'end' : 'below'}
-          renderTrigger={(props) =>
-            collapsed ? (
-              <IconButton
-                {...props}
-                type="button"
-                variant="ghost"
-                size="sm"
-                label="会话历史"
-                tooltip="会话历史"
-                icon={<History />}
-              />
-            ) : (
-              // 与左侧栏 header 的菜单行同一套尺寸/圆角/hover；renderTrigger 的
-              // ARIA 与 ref 原样透传，保证下拉的锚点和键盘行为不变。
-              <button
-                {...props}
-                type="button"
-                aria-label={`AI 对话：${activeTitle}`}
-                className="order-1 flex min-w-0 flex-1 items-center justify-start gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
-              >
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-sidebar-accent-foreground">
-                  <MessageSquareText className="size-4" />
-                </span>
-                <span className="grid min-w-0 flex-1 leading-tight">
-                  {onToggleCollapsed ? (
-                    <span className="truncate text-sm font-semibold tracking-wide">AI 对话</span>
-                  ) : null}
-                  <span
-                    className={cn(
-                      'truncate',
-                      onToggleCollapsed
-                        ? 'text-xs font-normal text-muted-foreground'
-                        : 'text-sm font-medium',
-                    )}
-                  >
-                    {activeTitle}
-                  </span>
-                </span>
-                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-              </button>
-            )
-          }
+          placement="below"
+          renderTrigger={(props) => (
+            <button
+              {...props}
+              type="button"
+              aria-label={`AI 对话：${activeTitle}`}
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+            >
+              <MessageSquareText className="size-4 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{activeTitle}</span>
+              <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+            </button>
+          )}
         >
           <DropdownMenuGroup title="最近对话">
             {conversations.length === 0 ? <DropdownMenuItem label="还没有对话" isDisabled /> : null}
@@ -911,8 +871,17 @@ export function AiSidebarDock({
           </DropdownMenuGroup>
         </DropdownMenu>
 
+        <IconButton
+          type="button"
+          variant="ghost"
+          size="sm"
+          label="新对话"
+          tooltip="新对话"
+          onClick={startNew}
+          icon={<SquarePen />}
+        />
         <DropdownMenu
-          placement={collapsed ? 'end' : 'below'}
+          placement="below"
           alignment="end"
           menuWidth="12rem"
           renderTrigger={(props) => (
@@ -924,7 +893,6 @@ export function AiSidebarDock({
               label="更多"
               tooltip="更多"
               icon={<MoreHorizontal />}
-              className={cn(!collapsed && 'order-3')}
             />
           )}
         >
@@ -948,25 +916,15 @@ export function AiSidebarDock({
             type="button"
             variant="ghost"
             size="sm"
-            label="关闭 AI 对话"
-            tooltip="关闭 AI 对话"
+            label="关闭 AI 会话"
+            tooltip="关闭 AI 会话"
             icon={<X />}
             onClick={onClose}
-            className="order-4"
           />
         ) : null}
-      </div>
+      </header>
 
-      <div
-        data-slot="ai-panel-content"
-        inert={collapsed}
-        className={cn(
-          'flex min-h-0 flex-1 flex-col',
-          transitionsEnabled &&
-            'transition-opacity duration-200 ease-linear motion-reduce:transition-none',
-          collapsed && 'pointer-events-none opacity-0',
-        )}
-      >
+      <section data-slot="ai-panel-content" className="flex min-h-0 flex-1 flex-col">
         {dockDragging ? (
           <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-background/95 p-6 text-center shadow-sm">
             <div className="flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -979,7 +937,7 @@ export function AiSidebarDock({
 
         <div
           ref={scroller}
-          className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-2"
+          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-2"
         >
           {!configured ? (
             <div className="flex items-start gap-2 rounded-xl border border-dashed p-3 text-xs text-muted-foreground">
@@ -990,38 +948,42 @@ export function AiSidebarDock({
           {loadingHistory ? (
             <Loader2 className="m-auto size-4 animate-spin text-muted-foreground" />
           ) : messages.length === 0 ? (
-            <div className="w-full py-2 animate-enter">
+            <div className="w-full animate-enter">
               <p className="px-3 pb-2 text-sm text-muted-foreground">
                 {project ? `关于「${project.name}」，` : ''}
-                选择一个常用任务，或直接描述需求、拖入户型图与清单。
+                描述需求，或拖入户型图与清单。
               </p>
               {/* ⚠️ 官方 ListItem 的根是 grid 项且 min-width:auto：在 320px 面板里
                   会被内容撑到 681px，把整栏内容裁掉（#182 验收 F1）。
                   这里给容器与每行都加 min-w-0，让它按面板宽度收缩。 */}
-              <div className="grid min-w-0 gap-1 px-2">
-                <p className="px-1 pb-1 text-xs font-medium text-muted-foreground">常用任务</p>
-                {DEFAULT_AI_TEMPLATES.slice(0, 3).map((t, index) => {
-                  const Icon = TASK_ICONS[index] ?? Sparkles
-                  return (
-                    <div key={t.id} className="min-w-0">
-                      <ListItem
-                        label={t.name}
-                        description={t.description || undefined}
-                        startContent={
-                          <span className="flex size-5 shrink-0 items-center justify-center text-sidebar-foreground/70">
-                            <Icon />
-                          </span>
-                        }
-                        endContent={
-                          <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
-                        }
-                        align="start"
-                        onClick={() => pickTemplate(t.id)}
-                      />
-                    </div>
-                  )
-                })}
-              </div>
+              {floating ? (
+                pageSuggestions
+              ) : (
+                <div className="grid min-w-0 gap-1 px-2">
+                  <p className="px-1 pb-1 text-xs font-medium text-muted-foreground">常用任务</p>
+                  {DEFAULT_AI_TEMPLATES.slice(0, 3).map((t, index) => {
+                    const Icon = TASK_ICONS[index] ?? Sparkles
+                    return (
+                      <div key={t.id} className="min-w-0">
+                        <ListItem
+                          label={t.name}
+                          description={t.description || undefined}
+                          startContent={
+                            <span className="flex size-5 shrink-0 items-center justify-center text-sidebar-foreground/70">
+                              <Icon />
+                            </span>
+                          }
+                          endContent={
+                            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
+                          }
+                          align="start"
+                          onClick={() => pickTemplate(t.id)}
+                        />
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           ) : (
             messages.map((m, idx) => {
@@ -1064,6 +1026,22 @@ export function AiSidebarDock({
         </div>
 
         <div className="p-3 pt-1.5 pb-3.5">
+          {floating && messages.length > 0 ? (
+            <section className="mb-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                label="本页功能"
+                aria-expanded={pageActionsOpen}
+                onClick={() => setPageActionsOpen(!pageActionsOpen)}
+                icon={<ChevronDown />}
+              />
+              {pageActionsOpen && (
+                <section className="max-h-32 overflow-y-auto">{pageSuggestions}</section>
+              )}
+            </section>
+          ) : null}
           {attachments.some(
             (a) =>
               a.status === 'ready' &&
@@ -1113,7 +1091,7 @@ export function AiSidebarDock({
           <AiPromptComposer
             value={input}
             onChange={setInput}
-            onSubmit={() => void send(input)}
+            onSubmit={() => submit(input, true)}
             streaming={streaming}
             onStop={() => abortRef.current?.abort()}
             plugins={plugins}
@@ -1125,7 +1103,7 @@ export function AiSidebarDock({
             }
             projects={projectList}
             selectedProjectId={projectId}
-            onSelectProject={setProjectId}
+            onSelectProject={routeProjectId ? undefined : setProjectId}
             templates={DEFAULT_AI_TEMPLATES.map((t) => ({ id: t.id, name: t.name }))}
             onPickTemplate={pickTemplate}
             attachments={attachments}
@@ -1165,7 +1143,7 @@ export function AiSidebarDock({
             <Settings className="size-4" />
           </GuardedLink>
         </footer>
-      </div>
+      </section>
     </div>
   )
 }

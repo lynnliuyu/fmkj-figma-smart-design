@@ -189,7 +189,7 @@ export async function syncQuoteWithPointMap(
 
   const storedItems = quote.items ?? []
   const byProductId = new Map<string, (typeof storedItems)[number]>()
-  const byDeviceType = new Map<string, (typeof storedItems)[number]>()
+  const unmatchedByType = new Map<string, (typeof storedItems)[number] | null>()
   const manualItems: typeof storedItems = []
   for (const row of storedItems) {
     const pid = mediaId(row.product)
@@ -198,7 +198,20 @@ export async function syncQuoteWithPointMap(
       continue
     }
     if (pid && !byProductId.has(pid)) byProductId.set(pid, row)
-    if (row.deviceType && !byDeviceType.has(row.deviceType)) byDeviceType.set(row.deviceType, row)
+    const type = row.deviceType ?? (pid ? byId.get(pid)?.deviceType : null)
+    if (type && (!pid || !summary.products.has(pid))) {
+      unmatchedByType.set(type, unmatchedByType.has(type) ? null : row)
+    }
+  }
+
+  // 先保留精确匹配。只在剩下一对同类型号时推断换型，避免把多个图纸型号合并到同一报价行。
+  const unmatchedProductsPerType = new Map<string, number>()
+  for (const [id, row] of summary.products) {
+    if (byProductId.has(id)) continue
+    unmatchedProductsPerType.set(
+      row.deviceType,
+      (unmatchedProductsPerType.get(row.deviceType) ?? 0) + 1,
+    )
   }
 
   const entries = [...summary.products.entries()].map(([id, row]) => ({ p: byId.get(id)!, row }))
@@ -208,12 +221,11 @@ export async function syncQuoteWithPointMap(
       DEVICE_TYPE_ORDER.indexOf(b.p.deviceType ?? b.row.deviceType),
   )
   const nextItems = entries.map(({ p, row }) => {
-    const exact = byProductId.get(p.id)
-    const sameType =
-      !exact && row.fromDefault === row.count && row.deviceType
-        ? byDeviceType.get(row.deviceType)
-        : undefined
-    const keep = exact ?? sameType
+    const keep =
+      byProductId.get(p.id) ??
+      (unmatchedProductsPerType.get(row.deviceType) === 1
+        ? unmatchedByType.get(row.deviceType)
+        : null)
     if (keep) {
       return {
         ...(keep.id ? { id: keep.id } : {}),

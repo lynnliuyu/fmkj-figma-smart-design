@@ -28,7 +28,7 @@ const TITLES: [RegExp, string][] = [
 /**
  * 页面级位置标（TopNav 的 startContent）：只显示当前板块标题。
  *
- * 产品标识与全局操作（AI 对话、外观切换）在 AppShell 的 TopNav；
+ * 产品标识与外观切换在 AppShell 的 TopNav；
  * 页面正文自己负责 h1。这里放在顶栏作为位置提示，避免与正文标题重复。
  */
 export function SiteHeader() {

@@ -809,7 +809,7 @@ function SectionQuickstart({ onNavigate }: { onNavigate: (id: DocSectionId) => v
             切换到「画区域」工具，沿着客厅、主卧、厨房、卫生间等房间轮廓点击描出区域。
           </li>
           <li>
-            您可以从右侧面板手动点选「智能设备」或「灯光设计」放置点位；也可以直接点击顶部的{' '}
+            从右侧面板手动放置设备或灯具。也可以打开右下角的 AI 会话，选择本页功能中的{' '}
             <strong>「智能生成点位」</strong> 按钮，一键按房间类型自动排布全屋点位（如不满意可按{' '}
             <kbd className="rounded border bg-muted px-1 font-mono">Ctrl/⌘ + Z</kbd> 一键撤销）。
           </li>
@@ -819,7 +819,7 @@ function SectionQuickstart({ onNavigate }: { onNavigate: (id: DocSectionId) => v
       <section id="qs-step3" className="scroll-mt-20 space-y-2">
         <h2 className="text-base font-semibold">步骤 3：生成报价单并导出客户提案</h2>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          点位布置完成后，点击点位图右上角 <strong>「生成报价」</strong>：
+          点位布置完成后，打开右下角的 AI 会话，点击 <strong>「同步点位到报价单」</strong>。
         </p>
         <ul className="list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-muted-foreground">
           <li>
@@ -1044,8 +1044,8 @@ function SectionAutoPoints() {
       <section id="ap-trigger" className="scroll-mt-20 space-y-2">
         <h2 className="text-base font-semibold">1. 按钮位置与覆盖确认提示</h2>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          在点位图工作台顶部操作栏（以及画布左上角浮动工具栏）点击带星光图标的{' '}
-          <strong>「智能生成点位」</strong> 按钮，系统会弹出确认对话框：
+          在点位工作台打开右下角的 AI 会话，选择本页功能中的 <strong>「智能生成点位」</strong>{' '}
+          按钮，系统会弹出确认对话框。
         </p>
         <Callout type="warning" title="覆盖提示与数据安全保证">
           弹窗会明确提示：
