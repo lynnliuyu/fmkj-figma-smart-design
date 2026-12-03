@@ -28,6 +28,7 @@ export async function syncNeedProject(
   req?: Partial<PayloadRequest>,
   phone?: string | null,
   community?: string,
+  existingOnly = false,
 ): Promise<string> {
   const budget = result.pricing.totals.total || null
   const projectId = relId(lead.project)
@@ -53,6 +54,7 @@ export async function syncNeedProject(
     : null
 
   if (!projectId || !project) {
+    if (existingOnly) throw new Error('需求单关联的项目已不存在，无法同步')
     const created = await payload.create({
       collection: 'projects',
       data: {

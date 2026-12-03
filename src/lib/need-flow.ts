@@ -38,15 +38,43 @@ export type NeedOption<T extends string = string> = {
   affectsDefaults?: boolean
 }
 
-/** 六步问卷（第 0 步是房子基础） */
+/** 分步问卷，先填写户型。 */
 export const NEED_STEPS = [
-  { key: 'house', title: '房子基本情况', hint: '决定默认配置，填得越准方案越贴合' },
-  { key: 'lighting', title: '灯光设计', hint: '有没有主灯、想要什么光色' },
-  { key: 'level', title: '智能程度与习惯', hint: '轻智能还是全屋智能，平时怎么用' },
-  { key: 'security', title: '安防与传感', hint: '要不要监控、哪些地方要报警' },
-  { key: 'panels', title: '面板与交互', hint: '开关要不要带屏、要不要中控屏' },
-  { key: 'scenes', title: '场景模式', hint: '回家、离家、睡眠…想一键做什么' },
-  { key: 'ecosystem', title: '生态与品牌', hint: '用哪个平台，能不能混着用' },
+  {
+    key: 'house',
+    title: '房子基本情况',
+    hint: '比如三间卧室和一个客厅。默认按 3 室 2 厅，面积不清楚可留空。',
+  },
+  {
+    key: 'lighting',
+    title: '灯光设计',
+    hint: '比如吃饭用明亮的主灯，晚上只开柔和的灯带。默认是主灯和暖光。',
+  },
+  {
+    key: 'level',
+    title: '智能程度与习惯',
+    hint: '只想一键关灯，可以选轻智能。默认按轻智能，保留手动和语音两种使用习惯。',
+  },
+  {
+    key: 'security',
+    title: '安防与传感',
+    hint: '比如门口有人时提醒，或厨房漏水时报警。可先跳过，未选监控会标为待确认。',
+  },
+  {
+    key: 'panels',
+    title: '面板与交互',
+    hint: '比如在门口的一块屏上看天气、关全屋灯。没想好可以跳过。',
+  },
+  {
+    key: 'scenes',
+    title: '场景模式',
+    hint: '比如出门时一键关灯，或睡前自动拉窗帘。不确定可以跳过。',
+  },
+  {
+    key: 'ecosystem',
+    title: '生态与品牌',
+    hint: '家里已有小米音箱或苹果设备，可以按习惯选。没决定时先用米家作参考。',
+  },
 ] as const
 
 export const HOUSE_TYPES: NeedOption<NeedHouseType>[] = [

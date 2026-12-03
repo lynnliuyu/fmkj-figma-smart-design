@@ -26,11 +26,12 @@
     <view class="hero mt-24">
       <view class="h1">{{project ? project.name : '需求草稿'}}</view>
       <view wx:if="{{houseText && !project}}" class="small muted mt-8">{{houseText}}</view>
-      <view wx:if="{{metaText}}" class="small muted mt-8">{{metaText}}</view>
+      <view wx:if="{{metaText}}" class="small muted mt-8">参考估算 · {{metaText}}</view>
       <view class="row mt-24"><text class="glass-chip">{{status === 'converted' ? '已提交给顾问，可继续修改' : status === 'draft' ? '还在填写中' : '已提交'}}</text></view>
     </view>
     <button class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="openList"><image class="icon-sm" src="/assets/icons/list-checks-white.svg" />看清单和估算</button>
-    <button class="btn btn-outline btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="startNeed">继续修改需求</button>
+    <button class="btn btn-outline btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="editNeed">修改需求</button>
+    <button wx:if="{{project}}" class="btn btn-outline btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="openQuote">查看正式报价</button>
   </block>
 
   <view wx:else class="card mt-24">

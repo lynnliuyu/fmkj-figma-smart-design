@@ -20,19 +20,21 @@
   <block wx:if="{{!loading && result}}">
     <view class="hero">
       <view class="eyebrow hero-eyebrow">{{result.house.type === 'villa' ? '别墅' : result.house.type === 'duplex' ? '复式' : '平层'}} · {{result.house.bedrooms}} 室 {{result.house.livingRooms}} 厅 · {{result.house.area}}㎡{{result.house.areaEstimated ? '（估算）' : ''}}</view>
-      <view class="small muted mt-24">{{fee.totalLabel}}</view>
+      <view class="small muted mt-24">初步参考估算 · {{fee.totalLabel}}</view>
       <view class="est-num mt-4">{{fee.totalText}}</view>
       <view class="row wrap gap-12 mt-24">
         <text class="glass-chip">{{result.devices.length}} 类设备</text>
         <text class="glass-chip">工期约 5–7 个工作日</text>
       </view>
+      <view wx:if="{{result.preferences.length}}" class="row wrap gap-12 mt-16">
+        <text class="glass-chip" wx:for="{{result.preferences}}" wx:key="*this">{{item}}</text>
+      </view>
+      <view class="small muted mt-16">正式报价由顾问确认。</view>
+      <button class="btn btn-outline btn-sm mt-16" hover-class="btn-hover" bindtap="modifyNeed" disabled="{{savingQuantity || submitting || quantityError}}">修改需求</button>
     </view>
     <view wx:if="{{result.budget}}" class="card mt-16">
       <view class="title">预算 {{result.budget.label}}元</view>
       <view class="small muted mt-8">{{result.budget.message}}</view>
-    </view>
-    <view wx:if="{{result.preferences.length}}" class="row wrap gap-12 mt-16">
-      <text class="glass-chip" wx:for="{{result.preferences}}" wx:key="*this">{{item}}</text>
     </view>
     <view wx:if="{{fee.notice}}" class="notice notice-warning mt-16"><image class="icon-sm" src="/assets/icons/alert.svg" /><text class="grow">{{fee.notice}}</text></view>
 
@@ -68,7 +70,7 @@
         <view class="row gap-8"><view class="dot" style="background: #8a5a00" /><text class="title">{{item.label}}待确认</text></view>
         <view class="small muted mt-4 ind">{{item.hint}}</view>
       </view>
-      <button class="btn btn-outline btn-sm mt-24" hover-class="btn-hover" bindtap="goBack">返回补充需求</button>
+      <button class="btn btn-outline btn-sm mt-24" hover-class="btn-hover" bindtap="modifyNeed">补充需求</button>
     </view>
 
     <view wx:if="{{result.hints.length}}" class="notice mt-16">
@@ -106,11 +108,11 @@
     <view wx:else class="card mt-16 done">
       <view class="row gap-16">
         <view class="done-ico"><image class="icon" src="/assets/icons/check-white.svg" /></view>
-        <view class="grow"><view class="title">已提交</view><view class="small muted mt-4">可以返回修改需求，再将更新提交给顾问。</view></view>
+        <view class="grow"><view class="title">已提交</view><view class="small muted mt-4">修改需求并保存后，最新估算会同步给顾问。</view></view>
       </view>
       <button class="btn btn-outline btn-sm mt-16" hover-class="btn-hover" bindtap="editSubmission">重新提交给顾问</button>
     </view>
 
-    <button class="btn btn-outline btn-block mt-16" hover-class="btn-hover" bindtap="goBack">返回修改</button>
+
   </block>
 </view>

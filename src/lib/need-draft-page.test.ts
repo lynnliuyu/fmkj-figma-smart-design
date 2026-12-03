@@ -40,7 +40,7 @@ function setup(
     if (path === '/need-leads' && !opts.method) return { token: ticket }
     return handler(path, opts)
   })
-  const navigate = vi.fn((options: { url: string; complete: () => void }) => options.complete())
+  const navigate = vi.fn((options: { url: string; complete?: () => void }) => options.complete?.())
   const toast = vi.fn()
   const redirectTo = vi.fn()
   const navigateBack = vi.fn()
@@ -52,6 +52,7 @@ function setup(
     navigateTo: navigate,
     redirectTo,
     navigateBack,
+    setNavigationBarTitle: vi.fn(),
   }
   const identity = { exports: {} }
   runInNewContext(
@@ -85,13 +86,55 @@ function setup(
 const failed = (message: string, code = 'NETWORK') => Object.assign(new Error(message), { code })
 
 describe('need draft pages', () => {
+  it('opens the entry chooser without fetching or expanding an input form', () => {
+    const { load, request, navigate } = setup()
+    const page = load('need')
+    page.onLoad()
+    expect(page.data.entry).toBe('')
+    expect(request).not.toHaveBeenCalled()
+    page.switchEntry({ currentTarget: { dataset: { key: 'budget' } } })
+    expect(navigate.mock.lastCall?.[0].url).toBe('/pages/need/index?entry=budget')
+  })
+
+  it('restores details and writes them explicitly to the existing converted demand', async () => {
+    const { load, request, redirectTo } = setup((path, opts) => {
+      if (path.endsWith('/structure'))
+        return { structured: { house: { bedrooms: 3, livingRooms: 2 }, devices: [] } }
+      if (opts.method === 'POST') return { revision: 'saved' }
+      return {
+        revision: 'current',
+        status: 'converted',
+        answers: { house: { bedrooms: 3, livingRooms: 2 } },
+      }
+    })
+    const page = load('need')
+    page.onLoad({ token: ticket, detail: '1' })
+    await page._restoring
+    expect(page.data.answers.house.bedrooms).toBe(3)
+    page.pickHouse({ currentTarget: { dataset: { field: 'bedrooms', value: 4 } } })
+    expect(request.mock.calls.filter(([path]) => path === '/need-leads')).toHaveLength(0)
+    await page.openResult()
+    expect(request.mock.lastCall).toMatchObject([
+      '/need-leads',
+      {
+        data: {
+          token: ticket,
+          revision: 'current',
+          syncProject: true,
+          answers: { house: { bedrooms: 4, livingRooms: 2 } },
+        },
+      },
+    ])
+    expect(redirectTo.mock.lastCall?.[0].url).toContain('&revision=saved')
+  })
+
   it('waits for the in-flight save and then confirms edits made during it before opening the result', async () => {
     const first = deferred<Reply>()
     const next = deferred<Reply>()
     const respond = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(next.promise)
     const { load, request, navigate } = setup(respond)
     const page = load('need')
-    page.onLoad()
+    page.onLoad({ entry: 'scene' })
     page.setAnswer('sceneCards', ['security'])
     const save = page.save()
     await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1))
@@ -122,7 +165,7 @@ describe('need draft pages', () => {
       .mockResolvedValueOnce({ revision: 'r2' })
     const { load, request, navigate } = setup(respond)
     const page = load('need')
-    page.onLoad()
+    page.onLoad({ entry: 'scene' })
     page.setAnswer('sceneCards', ['security'])
     const save = page.save()
     await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1))
@@ -132,7 +175,7 @@ describe('need draft pages', () => {
     await save
 
     const reopened = load('need')
-    reopened.onLoad()
+    reopened.onLoad({ entry: 'scene' })
     expect(reopened.data.answers.sceneCards).toEqual(['security', 'curtain'])
     await reopened.openResult()
     const writes = request.mock.calls.filter(([, opts]) => opts.method === 'POST')
@@ -154,7 +197,7 @@ describe('need draft pages', () => {
         .mockResolvedValueOnce({ revision: 'r1' })
       const { load, navigate, storage } = setup(respond)
       const page = load('need')
-      page.onLoad()
+      page.onLoad({ entry: 'scene' })
       page.setAnswer('sceneCards', ['curtain'])
       await page.openResult()
       expect(page.data.saveFailed).toBe(true)
@@ -173,7 +216,7 @@ describe('need draft pages', () => {
     const { load, storage } = setup(() => remote.promise)
     storage.set('fmkj_need_token', ticket)
     const page = load('need')
-    page.onLoad()
+    page.onLoad({ entry: 'scene' })
     page.setAnswer('sceneCards', ['curtain'])
     remote.resolve({ revision: 'r1', answers: { sceneCards: ['security'] } })
     await page._restoring
@@ -213,7 +256,7 @@ describe('need draft pages', () => {
       answers: { sceneCards: ['curtain'] },
     })
     const page = load('need')
-    page.onLoad()
+    page.onLoad({ entry: 'scene' })
     expect(await page.save()).toBe(true)
     expect(
       request.mock.calls.filter(([, opts]) => opts.method === 'POST').map(([, opts]) => opts.data),
@@ -241,7 +284,7 @@ describe('need draft pages', () => {
       answers: { sceneCards: ['curtain'] },
     })
     const page = load('need')
-    page.onLoad({ token: 'linked-token' })
+    page.onLoad({ entry: 'scene', token: 'linked-token' })
     await page._restoring
     expect(request).toHaveBeenCalledWith('/need-leads/linked-token', { auth: false, silent: true })
     expect(page.data.answers.sceneCards).toEqual(['lighting'])
@@ -270,7 +313,7 @@ describe('need draft pages', () => {
     await page.submit()
     expect(request).toHaveBeenCalledTimes(2)
     page.goBack()
-    expect(redirectTo).toHaveBeenCalledWith({ url: '/pages/need/index?token=' + ticket })
+    expect(redirectTo).toHaveBeenCalledWith({ url: '/pages/need/index?detail=1&token=' + ticket })
   })
 
   it('retries the exact quantity change, retains other quantities and updates the confirmed revision', async () => {

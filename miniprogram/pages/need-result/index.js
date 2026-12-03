@@ -20,6 +20,7 @@ Page({
     quantityError: '',
     submitting: false,
     submitted: false,
+    converted: false,
     editingSubmission: false,
     projectId: null,
     phone: '',
@@ -83,7 +84,7 @@ Page({
       const submitted = data.status === 'submitted' || (data.status === 'converted' && Boolean(data.projectId))
       this.setData({
         result: data.structured, pricing: data.pricing, fee: feeView(data.pricing), loading: false,
-        submitted, projectId: data.projectId || null, editingSubmission: false,
+        submitted, converted: data.status === 'converted', projectId: data.projectId || null, editingSubmission: false,
       })
     } catch (error) {
       if (error.code === 'DRAFT_CHANGED') return this.showStaleAnswers()
@@ -126,7 +127,7 @@ Page({
     try {
       const saved = await request('/need-leads', {
         method: 'POST', auth: false, silent: true,
-        data: { token, revision, includeEstimate: true, answers: { deviceEdits } },
+        data: { token, revision, includeEstimate: true, syncProject: this.data.converted, answers: { deviceEdits } },
       })
       if (!saved.revision || !saved.structured || !saved.pricing) throw new Error('未收到估算结果')
       const draft = wx.getStorageSync(SYNC_KEY)
@@ -179,7 +180,7 @@ Page({
       if (draft?.token === token && draft.revision === revision && !draft.pending && res.revision) {
         wx.setStorageSync(SYNC_KEY, { ...draft, revision: res.revision })
       }
-      this.setData({ submitted: true, editingSubmission: false, projectId: res.projectId, revision: res.revision || revision })
+      this.setData({ submitted: true, converted: true, editingSubmission: false, projectId: res.projectId, revision: res.revision || revision })
       toast('已提交给顾问')
     } catch (error) {
       if (error.code === 'DRAFT_CHANGED') this.showStaleAnswers()
@@ -190,10 +191,25 @@ Page({
     }
   },
 
+  modifyNeed() {
+    if (this.data.loading || this.data.submitting || this.data.savingQuantity || this.data.quantityError) return
+    const token = this.data.token
+    if (!token) return this.goBack()
+    wx.navigateTo({
+      url: '/pages/need/index?detail=1&from=result&token=' + encodeURIComponent(token),
+      events: { needDetailsSaved: (revision) => {
+        this._draftChanged = true
+        this._submittedRevision = revision
+        this.setData({ revision })
+        this.load()
+      } },
+    })
+  },
+
   goBack() {
     const pages = getCurrentPages()
     const token = this.data.expired ? '' : this.data.token
-    const url = '/pages/need/index' + (token ? '?token=' + encodeURIComponent(token) : '')
+    const url = '/pages/need/index' + (token ? '?detail=1&token=' + encodeURIComponent(token) : '')
     const openNeed = () => wx.redirectTo({ url })
     if (pages[pages.length - 2]?.route === 'pages/need/index') wx.navigateBack({ fail: openNeed })
     else openNeed()
