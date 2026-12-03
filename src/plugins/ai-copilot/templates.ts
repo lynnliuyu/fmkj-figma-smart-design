@@ -164,26 +164,46 @@ export function inferModelTier(
  * 涵盖千问 Qwen-3.6/3.7/3.8、智谱 GLM-5.3 / GLM-5.3-Flash，以及 Qwen-VL / QVQ / GLM-4V / 豆包 Vision 等。
  */
 export const VISION_MODEL_RE =
-  /vl|vision|glm-4v|qvq|omni|doubao.*vision|qwen-?3\.[5-9]|qwen-?4|glm-?5\.[0-9]|gpt-4o|claude-3|gemini/i
+  /vl|vision|glm-4v|qvq|omni|doubao.*vision|qwen-?3\.[5-9]|qwen-?4|glm-?5\.[0-9]|gpt-4o|claude-3|gemini|neon/i
 
 export function isVisionCapableModel(apiModelOrId: string | undefined | null): boolean {
   if (!apiModelOrId) return false
   return VISION_MODEL_RE.test(apiModelOrId)
 }
 
+/** 视觉能力评分（与 Auto 路由的视觉档一致） */
+export function visionScore(m: AiModelConfig): number {
+  const s = `${m.id} ${m.apiModel} ${m.name}`.toLowerCase()
+  if (!isVisionCapableModel(s)) return -1
+  if (/neon/.test(s)) return 400
+  if (/gemini-?4/.test(s)) return 390
+  if (/gemini/.test(s)) return 380
+  if (/qwen-?4/.test(s)) return 320
+  if (/qwen-?3\.7-plus/.test(s)) return 300
+  if (/qwen-?3\.8(?!.*flash)/.test(s)) return 100
+  if (/qwen-?3\.8.*flash/.test(s)) return 98
+  if (/glm-?5\.3(?!.*flash)/.test(s)) return 96
+  if (/qwen-?3\.7/.test(s)) return 94
+  if (/qwen-?3\.6/.test(s)) return 92
+  if (/qwen-vl-max/.test(s)) return 90
+  if (/qvq/.test(s)) return 88
+  if (/glm-?5\.3.*flash/.test(s)) return 86
+  if (/glm-4v|doubao.*vision|vl|vision/.test(s)) return 80
+  return 70
+}
+
 /**
  * Auto 智能路由虚拟模型：
- * 平常对话走 DeepSeek Flash 等极速模型；遇到图纸识图或复杂专业工具调用时自动切换到 Qwen-3.x / GLM-5.3 等高阶专业模型。
+ * 文字对话走 DeepSeek；实际需要看图时自动调用视觉模型。
  */
 export const AUTO_AI_MODEL: AiModelConfig = {
   id: 'auto',
   name: 'Auto（智能路由）',
   provider: '智能多模型调度',
   channelId: 'deepseek',
-  tag: '日常 DeepSeek · 识图与重工具自动切 Qwen/GLM',
+  tag: '文字 DeepSeek · 识图自动路由',
   cost: 1,
-  description:
-    '日常对话使用 DeepSeek Flash 高速响应；上传图纸或调用智能选型/审查/报价等专业工具时自动切换 Qwen-3.x / GLM-5.3 等强模型',
+  description: '文字对话使用 DeepSeek；上传图片或执行视觉工具时自动选择可用的视觉模型',
   apiModel: 'auto',
   baseUrl: AI_PROVIDER_CHANNELS.deepseek.baseUrl,
   apiKeyEnv: AI_PROVIDER_CHANNELS.deepseek.apiKeyEnv,

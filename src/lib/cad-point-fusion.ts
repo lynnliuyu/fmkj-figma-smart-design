@@ -206,7 +206,7 @@ export function fuseDetections(input: {
   modelLabel?: string
   minConfidence?: number
   /** vision-first：彩色铭牌图以视觉模型点位为主，本地只做吸附与按标注补缺 */
-  strategy?: 'hybrid' | 'vision-first'
+  strategy?: 'hybrid' | 'vision-first' | 'vision-only'
 }): { result: CadDetectionResult; stats: FusionStats; confirmText: string } {
   const candidates = input.candidates ?? collectLocalCandidates(input.local)
   const minConf = input.minConfidence ?? 0.6
@@ -225,8 +225,10 @@ export function fuseDetections(input: {
 
   // vision-first：模型直读点位为主；本地候选只在标注数量不足时按型号补缺，插座永不落点
   if (
-    input.strategy === 'vision-first' &&
-    input.vision?.points.some((p) => isSwitchFamily(p.type))
+    input.vision &&
+    (input.strategy === 'vision-only' ||
+      (input.strategy === 'vision-first' &&
+        input.vision.points.some((p) => isSwitchFamily(p.type))))
   ) {
     const seen = new Set<string>()
     for (const vp of input.vision.points) {
@@ -234,8 +236,12 @@ export function fuseDetections(input: {
       const pos = input.snap ? input.snap(vp) : { x: vp.x, y: vp.y }
       const x = round3(clamp01(pos.x))
       const y = round3(clamp01(pos.y))
-      const key = `${vp.type}:${Math.round(x * 100)}:${Math.round(y * 100)}`
-      if (seen.has(key) || kept.some((k) => Math.hypot(k.x - x, k.y - y) < 0.012)) continue
+      const key = `${vp.type}:${x}:${y}`
+      if (
+        seen.has(key) ||
+        kept.some((k) => k.type === vp.type && Math.hypot(k.x - x, k.y - y) < 0.006)
+      )
+        continue
       seen.add(key)
       kept.push({
         type: vp.type,
@@ -249,9 +255,12 @@ export function fuseDetections(input: {
     stats.baseFromVision = kept.length
     stats.verified = kept.length
     // 标注校准：开关家族内多出的型号转成缺的型号，再裁掉仍多出的点，保证与图纸文字统计一致
-    const annotatedSwitch = Object.entries(input.vision.annotatedCounts).filter(
-      ([t, n]) => isSwitchFamily(t) && n > 0,
-    )
+    const annotatedSwitch =
+      input.strategy === 'vision-only'
+        ? []
+        : Object.entries(input.vision.annotatedCounts).filter(
+            ([t, n]) => isSwitchFamily(t) && n > 0,
+          )
     if (annotatedSwitch.length) {
       const countType = (t: string) => kept.filter((k) => k.type === t).length
       for (let guard = 0; guard < 24; guard++) {
@@ -273,8 +282,7 @@ export function fuseDetections(input: {
       }
     }
     const deficit = new Map<string, number>()
-    for (const [t, n] of Object.entries(input.vision.annotatedCounts)) {
-      if (!isSwitchFamily(t)) continue
+    for (const [t, n] of annotatedSwitch) {
       const got = kept.filter((k) => k.type === t).length
       if (n > got) deficit.set(t, n - got)
     }
@@ -394,7 +402,7 @@ export function fuseDetections(input: {
   }
 
   // 3. 房间：视觉模型读出的房间优先
-  const areas = vision && vision.areas.length >= 2 ? vision.areas : input.local.areas
+  const areas = vision && vision.areas.length > 0 ? vision.areas : input.local.areas
   const points = kept.map((p) => {
     const area = areas.find((a) => inRect(a, p.x, p.y))
     return { ...p, room: area?.name ?? p.room }

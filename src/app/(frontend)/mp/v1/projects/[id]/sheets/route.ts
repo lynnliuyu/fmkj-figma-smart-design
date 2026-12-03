@@ -7,11 +7,11 @@ import {
 
 /**
  * 上传户型图（wx.uploadFile，字段 file，可带 name、mode=switches|all|none 或 recognize=1）：
- * 自动裁掉图框和标题栏，放进标准图纸；
+ * 裁紧外围空白并放进标准图纸；
  * - mode=switches（或 recognize=1）：仅导入识别出的开关点位 + 房间区域（推荐默认，避免将灯位误作开关）；
  * - mode=all：导入开关 + 筒灯/射灯全部识别点位 + 房间区域；
  * - mode=none（默认）：只添加干净图纸，不生成点位。
- * 需要导入点位时会等待视觉模型复核完成（整图理解 + 逐点放大核对），保证落图结果与网页 AI 对话一致。
+ * 需要导入点位时等待视觉识别，挂载模式只保存底图。
  */
 export const POST = mpRoute<{ id: string }>(async ({ request, user, params }) => {
   const sp = new URL(request.url).searchParams
@@ -19,7 +19,8 @@ export const POST = mpRoute<{ id: string }>(async ({ request, user, params }) =>
   const recognize = sp.get('recognize') === '1'
   const mode: 'switches' | 'all' | 'none' =
     rawMode === 'all' ? 'all' : rawMode === 'switches' || recognize ? 'switches' : 'none'
-  const prepared = await prepareFloorPlanUpload(request, {
+  const prepared = await prepareFloorPlanUpload(request, user.id, {
+    recognize: mode !== 'none',
     awaitVision: mode !== 'none',
     forceKind: 'floor-plan',
   })

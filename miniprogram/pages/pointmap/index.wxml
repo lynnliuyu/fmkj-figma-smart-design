@@ -111,7 +111,7 @@
       <view wx:elif="{{!loading}}" class="pm-empty">
         <image class="pm-icon-lg" src="/assets/icons/image-plus-muted.svg" />
         <text class="pm-empty-title">还没有户型图</text>
-        <text class="pm-empty-sub">上传后自动裁掉图框和标题栏，支持双指缩放与全屏点选布点</text>
+        <text class="pm-empty-sub">上传后自动收紧外围空白，支持双指缩放与全屏点选布点</text>
         <button wx:if="{{!readOnly}}" class="pm-btn pm-btn-primary" bindtap="onUpload">上传户型图</button>
       </view>
     </view>

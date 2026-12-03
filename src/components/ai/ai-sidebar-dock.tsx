@@ -186,7 +186,6 @@ export function AiSidebarDock({
     return id && projectList.some((p) => p.id === id) ? id : null
   }, [pathname, projectList])
 
-  const [modelId, setModelId] = useState(availableModels[0].id)
   const [connected, setConnected] = useState<string[]>(() =>
     plugins.filter((p) => p.status === 'ready' && p.enabled).map((p) => p.id),
   )
@@ -209,7 +208,6 @@ export function AiSidebarDock({
     if (routeProjectId) setProjectId(routeProjectId)
   }, [routeProjectId])
 
-  const model = availableModels.find((m) => m.id === modelId) ?? availableModels[0]
   const project = projectList.find((p) => p.id === projectId) ?? null
   const activeTitle = conversations.find((c) => c.id === activeId)?.title ?? '新对话'
 
@@ -509,9 +507,6 @@ export function AiSidebarDock({
   function pickTemplate(id: string) {
     const tpl = DEFAULT_AI_TEMPLATES.find((t) => t.id === id)
     if (!tpl) return
-    if (availableModels.some((m) => m.id === tpl.recommendedModelId)) {
-      setModelId(tpl.recommendedModelId)
-    }
     setConnected((prev) => Array.from(new Set([...prev, ...tpl.requiredPlugins])))
     setInput(fillPromptTemplate(tpl, {}))
   }
@@ -598,7 +593,7 @@ export function AiSidebarDock({
         role: 'assistant',
         content: '',
         createdAt: now,
-        modelName: model.name,
+        modelName: '智能自动',
         toolCalls: [],
       },
     ])
@@ -623,7 +618,7 @@ export function AiSidebarDock({
         body: JSON.stringify({
           conversationId: activeId,
           message: fullPayloadMessage,
-          modelId: model.id,
+          modelId: 'auto',
           projectId,
           pluginIds: connected,
           pagePath: pathname,
@@ -1041,7 +1036,7 @@ export function AiSidebarDock({
                     ))}
                     <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
                       <Loader2 className="size-3.5 animate-spin" />
-                      {statusText || (model.reasoning ? '思考中…' : '正在回复…')}
+                      {statusText || '正在回复…'}
                     </span>
                   </div>
                 )
@@ -1121,9 +1116,6 @@ export function AiSidebarDock({
             onSubmit={() => void send(input)}
             streaming={streaming}
             onStop={() => abortRef.current?.abort()}
-            models={availableModels}
-            selectedModel={model}
-            onSelectModel={setModelId}
             plugins={plugins}
             connectedPluginIds={connected}
             onTogglePlugin={(id) =>

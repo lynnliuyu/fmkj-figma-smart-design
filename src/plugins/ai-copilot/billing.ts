@@ -184,6 +184,10 @@ export class UsageLedger {
     return [...this.meters.values()].reduce((s, e) => s + e.meter.estimated, 0)
   }
 
+  get modelIds() {
+    return [...this.meters.keys()]
+  }
+
   credits(at: Date = new Date()): number {
     let tokens = 0
     for (const { model, meter } of this.meters.values()) tokens += meter.tokenCredits(model, at)
@@ -192,9 +196,9 @@ export class UsageLedger {
   }
 
   summary() {
-    const models = [...this.meters.values()].map((e) => e.model.name ?? e.model.id)
     const t = this.tools.length ? ` · 工具 ${this.tools.length} 次` : ''
-    const m = models.length > 1 ? ` · ${models.length} 个模型协作` : ''
-    return `输入 ${this.inputTokens.toLocaleString('en-US')} / 输出 ${this.outputTokens.toLocaleString('en-US')} tokens${t}${m}${this.estimated ? '（部分估算）' : ''}`
+    const m = this.modelIds.join(' + ')
+    const prefix = m ? `${m} · ` : ''
+    return `${prefix}输入 ${this.inputTokens.toLocaleString('en-US')} / 输出 ${this.outputTokens.toLocaleString('en-US')} tokens${t}${this.estimated ? '（部分估算）' : ''}`
   }
 }

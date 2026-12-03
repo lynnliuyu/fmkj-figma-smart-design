@@ -10,21 +10,6 @@ const { openHref } = require('../../utils/route')
 const { pickImage } = require('../../utils/pick')
 const decorate = require('../../utils/decorate')
 
-const MODEL_STORAGE_KEY = 'fmkj_mp_ai_model'
-
-const FALLBACK_MODEL = {
-  id: 'auto',
-  cleanName: 'Auto（智能路由）',
-  shortName: 'Auto',
-  tag: '日常 DeepSeek · 识图与重工具自动切 Qwen/GLM',
-  description: '日常对话使用 DeepSeek Flash 高速响应；上传图纸或调用专业工具时自动切换高阶模型',
-  cost: 1,
-  provider: '智能多模型调度',
-  tierBadge: 'Go',
-  reasoning: false,
-  locked: false,
-}
-
 /**
  * AI 助手：与网页侧栏共用同一个后端（/ai/chat 流式接口、会话记录、积分）。
  * AI 可以直接新建项目、添加户型图、识别导入点位、智能选型、生成报价和合同；工具结果点一下就能跳到对应页面。
@@ -57,24 +42,6 @@ const PROMPTS = [
   '客户觉得贵，把当前报价打九五折',
 ]
 
-function normalizeModel(m) {
-  const cleanName = m.cleanName || String(m.name || '').replace(/^\[[^\]]+\]\s*/, '') || 'AI 模型'
-  const shortName = m.shortName || cleanName.replace(/（[^）]*）|\([^)]*\)/g, '').trim() || cleanName
-  return {
-    id: m.id,
-    cleanName,
-    shortName,
-    tag: m.tag || '工具调用',
-    description: m.description || '',
-    cost: m.cost || 1,
-    provider: m.provider || '',
-    tierBadge: m.tierBadge || 'Go',
-    reasoning: Boolean(m.reasoning),
-    locked: Boolean(m.locked),
-    isDefault: Boolean(m.isDefault),
-  }
-}
-
 const KIND_TEXT = { 'floor-plan': '户型/点位图纸', 'quote-document': '报价单/清单截图', photo: '实景照片', rendering: '效果图', other: '图片' }
 
 /** 附件摘要：图纸显示识别数量与视觉复核进度，其他图片显示视觉判断的类型 */
@@ -102,18 +69,14 @@ const pageDef = {
     conversationId: '',
     conversations: [],
     showHistory: false,
-    showModelSheet: false,
     showProjectSheet: false,
     showTemplateSheet: false,
-    models: [FALLBACK_MODEL],
-    currentModel: FALLBACK_MODEL,
     templates: [],
     pluginCount: 0,
     quickTasks: QUICK_TASKS,
     prompts: PROMPTS,
     aiReady: true,
   },
-  modelId: 'auto',
   pluginIds: [],
   acc: '',
   reasonAcc: '',
@@ -125,28 +88,18 @@ const pageDef = {
   /** 任一抽屉打开时隐藏悬浮 Dock，避免盖住抽屉里的内容 */
   updateTabBar() {
     const d = this.data
-    setTabBarHidden(this, d.showModelSheet || d.showProjectSheet || d.showTemplateSheet || d.showHistory)
+    setTabBarHidden(this, d.showProjectSheet || d.showTemplateSheet || d.showHistory)
   },
 
 
   refreshMeta(force) {
     return getMeta(force)
       .then((m) => {
-        const rawModels = Array.isArray(m.aiModels) && m.aiModels.length ? m.aiModels.map(normalizeModel) : [FALLBACK_MODEL]
-        const savedId = wx.getStorageSync(MODEL_STORAGE_KEY) || this.modelId
-        const picked =
-          rawModels.find((x) => x.id === savedId && !x.locked) ||
-          rawModels.find((x) => x.isDefault && !x.locked) ||
-          rawModels.find((x) => !x.locked) ||
-          rawModels[0]
-        this.modelId = picked.id
         this.pluginIds = (m.plugins || []).map((p) => p.id)
         const templates = m.aiTemplates || []
         const extra = templates.slice(0, 2).map((t) => t.name)
         this.setData({
           aiReady: m.ai,
-          models: rawModels,
-          currentModel: picked,
           templates,
           pluginCount: this.pluginIds.length,
           prompts: PROMPTS.concat(extra),
@@ -196,38 +149,6 @@ const pageDef = {
     wx.pageScrollTo({ scrollTop: 1e6, duration: 120 })
   },
 
-  /* ---------- 模型选择与技能模板 ---------- */
-
-  openModelSheet() {
-    if (this.data.streaming) return
-    this.refreshMeta(true)
-    this.setData({ showModelSheet: true })
-  },
-  closeModelSheet() {
-    this.setData({ showModelSheet: false })
-  },
-  selectModel(e) {
-    const id = e.currentTarget.dataset.id
-    const target = this.data.models.find((m) => m.id === id)
-    if (!target) return
-    if (target.locked) {
-      this.setData({ showModelSheet: false })
-      wx.showModal({
-        title: target.tierBadge + ' 会员专属模型',
-        content: '「' + target.cleanName + '」为 ' + target.tierBadge + ' 会员专属高阶模型。是否前往「我的」页面激活兑换码或查看会员权益？',
-        confirmText: '去升级',
-        success: (r) => {
-          if (r.confirm) wx.switchTab({ url: '/pages/mine/index' })
-        },
-      })
-      return
-    }
-    this.modelId = target.id
-    wx.setStorageSync(MODEL_STORAGE_KEY, target.id)
-    this.setData({ currentModel: target, showModelSheet: false })
-    toast('已切换为 ' + target.shortName)
-  },
-
   openTemplateSheet() {
     if (this.data.streaming) return
     this.setData({ showTemplateSheet: true })
@@ -239,26 +160,8 @@ const pageDef = {
     const id = e.currentTarget.dataset.id
     const tpl = (this.data.templates || []).find((t) => t.id === id)
     if (!tpl) return
-    const next = { input: tpl.prompt, showTemplateSheet: false }
-    if (tpl.recommendedModelId) {
-      const recId = String(tpl.recommendedModelId).toLowerCase()
-      const unlocked = this.data.models.filter((m) => !m.locked)
-      const rec =
-        unlocked.find((m) => m.id === tpl.recommendedModelId) ||
-        (recId.indexOf('vl') >= 0 ? unlocked.find((m) => /vl|vision/i.test(m.cleanName)) : null) ||
-        (recId.indexOf('r1') >= 0 ? unlocked.find((m) => m.reasoning) : null)
-      if (rec && rec.id !== this.modelId) {
-        this.modelId = rec.id
-        wx.setStorageSync(MODEL_STORAGE_KEY, rec.id)
-        next.currentModel = rec
-        toast('已填入模板并切换至 ' + rec.shortName)
-      } else {
-        toast('已填入「' + tpl.name + '」模板')
-      }
-    } else {
-      toast('已填入「' + tpl.name + '」模板')
-    }
-    this.setData(next)
+    this.setData({ input: tpl.prompt, showTemplateSheet: false })
+    toast('已填入「' + tpl.name + '」模板')
   },
 
   toggleReasoning(e) {
@@ -361,8 +264,7 @@ const pageDef = {
     const reply = {
       id: 'r' + now,
       role: 'assistant',
-      modelName: this.data.currentModel.shortName,
-      tierBadge: this.data.currentModel.tierBadge,
+      modelName: '智能自动',
       reasoning: '',
       reasoningCollapsed: false,
       text: '',
@@ -381,7 +283,7 @@ const pageDef = {
       {
         conversationId: this.data.conversationId || null,
         message: buildMessage(prompt, ready),
-        modelId: this.modelId,
+        modelId: 'auto',
         projectId: this.data.project ? this.data.project.id : null,
         pluginIds: this.pluginIds,
       },
@@ -520,17 +422,11 @@ const pageDef = {
         const rawModelId = m.model ? String(m.model) : ''
         const isAutoRouted = rawModelId.indexOf('auto:') === 0
         const actualId = isAutoRouted ? rawModelId.slice(5) : rawModelId
-        const modelObj = actualId ? this.data.models.find((x) => x.id === actualId) : null
-        const displayModelName = isAutoRouted
-          ? 'Auto · ' + (modelObj ? modelObj.shortName : actualId)
-          : modelObj
-            ? modelObj.shortName
-            : actualId
+        const displayModelName = isAutoRouted ? 'Auto · ' + actualId : actualId
         return {
           id: m.id,
           role: 'assistant',
           modelName: displayModelName,
-          tierBadge: modelObj ? modelObj.tierBadge : '',
           text: m.content,
           html: toHtml(m.content),
           tools: (m.toolCalls || []).map((t) => ({ name: t.pluginName, summary: t.summary, href: t.href || '', label: t.hrefLabel || '' })),
@@ -541,13 +437,6 @@ const pageDef = {
       const next = { messages, conversationId: id }
       if (d.project && d.project.id) {
         next.project = { id: d.project.id, name: String(d.project.name || '').replace(/^\[示例\]\s*/, '') }
-      }
-      if (d.model) {
-        const convModel = this.data.models.find((x) => x.id === d.model && !x.locked)
-        if (convModel) {
-          this.modelId = convModel.id
-          next.currentModel = convModel
-        }
       }
       this.setData(next)
       setTimeout(() => this.scrollBottom(), 100)

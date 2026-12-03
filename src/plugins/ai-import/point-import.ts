@@ -129,6 +129,7 @@ export function parsePointImport(
   sheets: SheetInfo[],
   activeSheetId?: string | null,
   requireExactTarget = false,
+  coordSpace: 'sheet' | 'source' = 'sheet',
 ): { ok: true; plan: ImportPlan } | { ok: false; error: string } {
   if (!sheets.length) return { ok: false, error: '请先添加图纸，再导入识别结果' }
   let data: unknown = input
@@ -160,7 +161,7 @@ export function parsePointImport(
   const plan: ImportPlan = { sheets: [], warnings, pointCount: 0, areaCount: 0 }
   for (const raw of rawSheets) {
     if (!raw || typeof raw !== 'object') continue
-    const sheet = pickSheet(raw, sheets, fallback, requireExactTarget)
+    const sheet = pickSheet(raw, sheets, fallback, requireExactTarget || coordSpace === 'source')
     if (!sheet) {
       const target = raw.sheetId ?? raw.name ?? raw.sheet ?? raw.index
       warnings.push(
@@ -178,8 +179,16 @@ export function parsePointImport(
       ...areas.flatMap((a) => (Array.isArray(a?.rect) ? a.rect.map(num) : [])),
     ].filter((n): n is number => n !== null)
     const px = raw.unit === 'px' || (raw.unit !== 'ratio' && coords.some((n) => n > 1.5))
-    const sx = (n: number) => clamp01(px ? n / SHEET.pixelWidth : n)
-    const sy = (n: number) => clamp01(px ? n / SHEET.pixelHeight : n)
+    const box = coordSpace === 'source' ? sheet.contentBox : undefined
+    if (coordSpace === 'source' && (!box || !sheet.sourceWidth || !sheet.sourceHeight))
+      return {
+        ok: false,
+        error: `图纸「${sheet.name}」没有原图坐标信息，请用 sheet 坐标或重新上传原图`,
+      }
+    const pixelWidth = box ? sheet.sourceWidth! : SHEET.pixelWidth
+    const pixelHeight = box ? sheet.sourceHeight! : SHEET.pixelHeight
+    const sx = (n: number) => (box?.x ?? 0) + clamp01(px ? n / pixelWidth : n) * (box?.width ?? 1)
+    const sy = (n: number) => (box?.y ?? 0) + clamp01(px ? n / pixelHeight : n) * (box?.height ?? 1)
     const entry = { sheet, points: [] as PlanPoint[], areas: [] as PlanArea[] }
     for (const p of points) {
       const x = num(p?.x)
@@ -335,7 +344,7 @@ export function recognitionPrompt(sheetName: string) {
   const areas = AREA_TYPES.filter((a) => a.value !== 'other')
     .map((a) => `${a.value}（${a.label}）`)
     .join('、')
-  return `你是全屋智能设计助手。附图是一张已经裁掉图框和标题栏的户型图（标准图纸，宽高比 3:2，图名「${sheetName}」）。
+  return `你是全屋智能设计助手。附图是一张已适配标准画幅的户型图（标准图纸，宽高比 3:2，图名「${sheetName}」）。
 请划分房间区域并输出点位，只输出 JSON，不要其他文字。
 
 设计规范（必须遵守）：${DESIGN_RULE_TEXT}

@@ -9,7 +9,8 @@ import {
   mcpFloorFilenameProject,
 } from '@/lib/mcp-floor-media'
 import type { getPayloadClient } from '@/lib/payload'
-import type { SheetInfo } from '@/lib/point-scene'
+import { fitIntoSheet } from '@/lib/floor-plan-crop'
+import type { SheetInfo, SheetSourceGeometry } from '@/lib/point-scene'
 import { SHEET } from '@/lib/sheet-spec'
 import type { User } from '@/payload-types'
 
@@ -132,6 +133,7 @@ export async function uploadMcpFloorPlan(
     return { error: '户型图 Base64 无效或超过 10MB' }
 
   let data: Buffer
+  let sourceGeometry: SheetSourceGeometry
   try {
     const image = sharp(input, { limitInputPixels: maxInputPixels })
     const meta = await image.metadata()
@@ -142,10 +144,35 @@ export async function uploadMcpFloorPlan(
       (meta.pages ?? 1) !== 1
     )
       return { error: '图片内容与 MIME 不符，或图纸包含多帧' }
+    const { width: sourceWidth, height: sourceHeight } = meta.autoOrient
+    const sw = SHEET.pixelWidth
+    const sh = SHEET.pixelHeight
+    const { target } = fitIntoSheet(
+      { x: 0, y: 0, width: sourceWidth, height: sourceHeight },
+      sw,
+      sh,
+      0,
+    )
+    const width = Math.max(1, target.width)
+    const height = Math.max(1, target.height)
+    const left = Math.floor((sw - width) / 2)
+    const top = Math.floor((sh - height) / 2)
+    sourceGeometry = {
+      sourceWidth,
+      sourceHeight,
+      contentBox: { x: left / sw, y: top / sh, width: width / sw, height: height / sh },
+    }
     data = await image
-      .rotate()
-      .resize(SHEET.pixelWidth, SHEET.pixelHeight, { fit: 'contain', background: '#ffffff' })
+      .autoOrient()
       .flatten({ background: '#ffffff' })
+      .resize(width, height, { fit: 'fill' })
+      .extend({
+        left,
+        top,
+        right: sw - left - width,
+        bottom: sh - top - height,
+        background: '#ffffff',
+      })
       .png()
       .toBuffer()
   } catch {
@@ -170,5 +197,6 @@ export async function uploadMcpFloorPlan(
     url: MEDIA_PATH + encodeURIComponent(media.filename!),
     width: media.width ?? null,
     height: media.height ?? null,
+    sourceGeometry,
   }
 }

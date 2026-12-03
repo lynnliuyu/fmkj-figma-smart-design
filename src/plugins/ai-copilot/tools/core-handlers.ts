@@ -41,6 +41,7 @@ import {
   nextPointCode,
   normalizeScene,
   type StoredScene,
+  type SheetSourceGeometry,
 } from '@/lib/point-scene'
 import { inPointScope } from '@/lib/point-scopes'
 import { DEFAULT_PLATFORM, isProjectPlatform } from '@/lib/projects'
@@ -58,7 +59,13 @@ import {
   resolveDeviceType,
 } from '@/plugins/ai-import/point-import'
 import { IMAGE_MODELS, generateImage } from '../image-generation'
-import { callVision, encodeImageForVision, extractJson, loadImageDataUrlForVision } from '../vision'
+import {
+  callVision,
+  DRAWING_TYPE_RULE,
+  encodeImageForVision,
+  extractJson,
+  loadImageDataUrlForVision,
+} from '../vision'
 
 import {
   awaitRecognition,
@@ -280,6 +287,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     const lastRealSheet = existingRealSheets[existingRealSheets.length - 1] ?? null
     const skipRecognition = args.importMode === 'none'
     let mcpMedia: Awaited<ReturnType<typeof resolveMcpFloorPlan>> = null
+    let sourceGeometry: SheetSourceGeometry | undefined
     if (ctx.mcp) {
       const access = { payload, user: ctx.user, projectId: ctx.projectId }
       if (!skipRecognition && !ctx.visionModels?.length)
@@ -296,6 +304,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         const uploaded = await uploadMcpFloorPlan(access, args)
         if ('error' in uploaded) return { result: uploaded, summary: '图纸上传失败' }
         mcpMedia = uploaded
+        sourceGeometry = uploaded.sourceGeometry
       } else {
         mcpMedia =
           args.url !== undefined || args.mediaId !== undefined
@@ -365,13 +374,21 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       analyzed.areas.length === 0
     ) {
       elements = [
-        ...buildSheetElements({ index: 0, name, fileId, mediaId }),
+        ...buildSheetElements({ index: 0, name, fileId, mediaId, sourceGeometry }),
         ...elements.filter(
           (e) => e.customData?.kind !== 'sheet' && e.customData?.kind !== 'sheet-title',
         ),
       ]
     } else {
-      elements.push(...buildSheetElements({ index: analyzed.sheets.length, name, fileId, mediaId }))
+      elements.push(
+        ...buildSheetElements({
+          index: analyzed.sheets.length,
+          name,
+          fileId,
+          mediaId,
+          sourceGeometry,
+        }),
+      )
     }
 
     analyzed = analyzeScene({ elements, files })
@@ -389,7 +406,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     // 上传后视觉复核在后台进行：落图前等待复核完成，保证写入的是「本地几何识别 + 视觉复核」后的结果
     if (!ctx.mcp && !skipRecognition && getRecognitionStatus(mediaId, url).status === 'pending')
       ctx.notify?.('正在等待视觉模型复核图纸点位…')
-    let bundle = ctx.mcp || skipRecognition ? null : await awaitRecognition(mediaId, url, 60_000)
+    let bundle = ctx.mcp || skipRecognition ? null : await awaitRecognition(mediaId, url, 120_000)
     if (bundle?.imageKind && bundle.imageKind !== 'floor-plan') {
       return {
         result: {
@@ -399,13 +416,14 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       }
     }
     // 用户要求重新识别（redetect=true）或缓存已失效：从图纸重新执行一次完整识别（本地几何识别 + 视觉复核）
-    if (!skipRecognition && (args.redetect === true || !bundle || bundle.points.length === 0)) {
+    if (!skipRecognition && (args.redetect === true || !bundle)) {
       ctx.notify?.('正在重新识别图纸（本地几何识别 + 视觉复核）…')
       const freshBundle = await redetectFloorPlanFromUrl({
         mediaId,
         url,
         sheetName: name,
         userId: ctx.user.id,
+        recordUsage: ctx.recordUsage,
         ...(ctx.mcp
           ? {
               models: ctx.visionModels,
@@ -419,7 +437,14 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     // 未指定导入范围时：灯具布置图（或图上只有灯具）导入全部，其余默认只导入开关面板
     const importMode: 'switches' | 'all' | 'none' =
       requestedMode ??
-      (bundle?.vision?.drawingType === 'lighting-layout' ||
+      ([
+        'lighting-layout',
+        'lighting_plan',
+        'pure_floor_plan',
+        'furniture_plan',
+        'switch_plan',
+        'mixed_cad',
+      ].includes(bundle?.vision?.drawingType ?? '') ||
       (!bundle?.switchPoints.length && (bundle?.lightPoints.length ?? 0) > 0)
         ? 'all'
         : 'switches')
@@ -512,6 +537,9 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         width: targetSheet?.width ?? null,
         height: targetSheet?.height ?? null,
         mediaId,
+        contentBox: targetSheet?.contentBox ?? null,
+        sourceWidth: targetSheet?.sourceWidth ?? null,
+        sourceHeight: targetSheet?.sourceHeight ?? null,
         ...(mcpMedia ? { pixelWidth: mcpMedia.width, pixelHeight: mcpMedia.height } : {}),
         url,
         importMode,
@@ -523,6 +551,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
           ? {
               status: bundle.vision.status,
               model: bundle.vision.model,
+              drawingType: bundle.vision.drawingType,
               legend: bundle.vision.legend,
               annotatedCounts: bundle.vision.annotatedCounts,
               issues: bundle.vision.issues,
@@ -547,6 +576,12 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       return { result: { error: '没有关联项目，请先新建或关联项目' }, summary: '未关联项目' }
     const jsonText = typeof args.jsonText === 'string' ? args.jsonText.trim() : ''
     if (!jsonText) return { result: { error: '缺少 jsonText 内容' }, summary: '缺少 JSON 内容' }
+    if (
+      args.coordSpace !== undefined &&
+      args.coordSpace !== 'sheet' &&
+      args.coordSpace !== 'source'
+    )
+      return { result: { error: 'coordSpace 必须是 sheet 或 source' }, summary: '坐标空间无效' }
 
     const payload = await getPayloadClient()
     const project = await payload
@@ -579,7 +614,13 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     }
 
     const mode = args.mode === 'replace' ? 'replace' : 'append'
-    const parsed = parsePointImport(jsonText, analyzed.sheets, null, mode === 'replace')
+    const parsed = parsePointImport(
+      jsonText,
+      analyzed.sheets,
+      null,
+      mode === 'replace',
+      args.coordSpace,
+    )
     if (!parsed.ok) return { result: { error: parsed.error }, summary: `导入失败：${parsed.error}` }
 
     const usedCodes = new Set(analyzed.points.map((p) => p.code).filter(Boolean))
@@ -1484,11 +1525,11 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
           '只返回 JSON：{"prompt":"...","reference":"一句话概括参考图"}',
         ].join('\n'),
         models: ctx.visionModels,
+        recordUsage: ctx.recordUsage,
         maxTokens: 800,
         timeoutMs: 45_000,
       })
       if (res) {
-        ctx.recordUsage?.(res.model, res.usage, { input: userPrompt, output: res.text })
         const parsed = extractJson<{ prompt?: string; reference?: string }>(res.text)
         if (parsed?.prompt?.trim()) finalPrompt = parsed.prompt.trim().slice(0, 1800)
         referenceNote = parsed?.reference?.trim() || null
@@ -1524,12 +1565,12 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
             images: [generated],
             prompt: `请对照需求检查这张 AI 生成的图片。需求：「${userPrompt}」。只返回 JSON：{"score":0到10的整数,"caption":"30字以内描述画面","issues":["与需求不符或明显瑕疵（畸形、乱码文字、透视错误等），没有则为空数组"]}`,
             models: ctx.visionModels,
+            recordUsage: ctx.recordUsage,
             maxTokens: 400,
             timeoutMs: 40_000,
           })
         : null
       if (res) {
-        ctx.recordUsage?.(res.model, res.usage, { input: userPrompt, output: res.text })
         const parsed = extractJson<{ score?: unknown; caption?: unknown; issues?: unknown }>(
           res.text,
         )
@@ -1608,6 +1649,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       }
 
     const DEFAULT_TYPES = [
+      'smart-lock',
       'ap-node',
       'ceiling-ap',
       'network-panel',
@@ -1622,7 +1664,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       'water-sensor',
       'smoke-sensor',
     ]
-    const EXTRA_TYPES = ['temp-sensor', 'doorbell', 'smart-lock', 'ac-router']
+    const EXTRA_TYPES = ['temp-sensor', 'doorbell', 'ac-router']
     const requested = Array.isArray(args.deviceTypes)
       ? args.deviceTypes
           .map((t) => resolveDeviceType(t) ?? (isDeviceType(t) ? String(t) : ''))
@@ -1714,18 +1756,21 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
           '你是资深全屋智能方案设计师，熟悉弱电与智能设备的安装位置规范。只依据图纸能确认的空间布局规划，严格输出 JSON。',
         prompt: [
           `这是项目「${project.name}」的图纸「${sheet.name}」，坐标为 0~1 归一化（左上角 (0,0)，右下角 (1,1)）。`,
+          DRAWING_TYPE_RULE,
+          '纯户型和家具布置图按房间功能和家具实际位置建议核心设备。开关图和灯光图上的已有符号只用于判断落位，禁止将开关或灯具作为规划结果。',
           `已有房间：${areaList.length ? JSON.stringify(areaList) : '（图纸上还没有画房间区域，请根据图纸自行判断房间）'}`,
           `已有点位：${pointList.length ? JSON.stringify(pointList) : '（暂无）'}`,
           `平台设计规范：${DESIGN_RULE_TEXT}`,
           `本次只规划这些设备类型：${[...allowed].map((t) => `${t}（${typeName(t)}）`).join('、')}。`,
           roomFilter.length ? `只规划这些房间：${roomFilter.join('、')}。` : '规划范围：整张图纸。',
           requirements ? `客户额外要求：${requirements}` : '',
-          '安装位置常识：AP/吸顶 AP 放在客厅、走廊、卧室等区域顶面开阔处，保证全屋覆盖且不重复；网络面板靠电视墙或书桌墙面；窗帘电轨沿窗户内侧；人体传感器在玄关、走廊、卫生间入口或吊顶中部；门磁在入户门与外窗；水浸在厨房水槽下、卫生间地漏旁；烟感在厨房顶面；摄像头在入户门口与客厅角落；中控屏在入户或客厅开关旁；智能音箱在客厅或书房；VRF 控制器在客厅墙面；网关在客厅电视柜或弱电箱附近。已有同类点位的房间不要重复规划。',
-          '只返回 JSON：{"placements":[{"deviceType":"ap-node","x":0.452,"y":0.318,"room":"客厅","reason":"一句理由"}],"notes":"60 字以内的整体说明"}',
+          '安装位置常识：AP/吸顶 AP 放在客厅、走廊、卧室等区域顶面开阔处，保证全屋覆盖且不重复；网络面板靠电视墙或书桌墙面；窗帘电轨沿窗户内侧；人体传感器在玄关、走廊、卫生间入口或吊顶中部；智能门锁在入户门；门磁在入户门与外窗；水浸在厨房水槽下、卫生间地漏旁；烟感在厨房顶面；摄像头在入户门口与客厅角落；中控屏在入户或客厅开关旁；智能音箱在客厅或书房；VRF 控制器在客厅墙面；网关在客厅电视柜或弱电箱附近。已有同类点位的房间不要重复规划。',
+          '只返回 JSON：{"drawingType":"pure_floor_plan|furniture_plan|switch_plan|lighting_plan|mixed_cad","placements":[{"deviceType":"ap-node","x":0.452,"y":0.318,"room":"客厅","reason":"一句理由"}],"notes":"60 字以内的整体说明"}',
         ]
           .filter(Boolean)
           .join('\n'),
         models: ctx.visionModels,
+        recordUsage: ctx.recordUsage,
         maxTokens: 3000,
         timeoutMs: 75_000,
       })
@@ -1733,7 +1778,6 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         notes.push(`「${sheet.name}」视觉模型暂时不可用，未规划`)
         continue
       }
-      ctx.recordUsage?.(res.model, res.usage, { input: sheet.name, output: res.text })
       const parsed = extractJson<{ placements?: Array<Record<string, unknown>>; notes?: unknown }>(
         res.text,
       )

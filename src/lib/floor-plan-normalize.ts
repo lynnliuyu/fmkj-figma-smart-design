@@ -3,7 +3,7 @@ import { SHEET } from './sheet-spec'
 
 /**
  * 服务端户型图标准化（与点位图编辑器里的裁切算法一致）：
- * 自动去掉图框、标题栏和图名 → 等比放进 3:2 白底标准图纸（2400×1600）。
+ * 自动收紧外围空白 → 等比放进 3:2 白底标准图纸（2400×1600）。
  * 返回 PNG 和标准图纸的像素数据（供 CAD 符号识别使用）。
  */
 export async function normalizeFloorPlan(
@@ -63,6 +63,7 @@ export async function normalizeFloorPlan(
       height: raw.info.height,
       channels: raw.info.channels,
     } as Pixels,
+    crop,
     cropped: opts.crop !== false && (crop.width < info.width || crop.height < info.height),
   }
 }

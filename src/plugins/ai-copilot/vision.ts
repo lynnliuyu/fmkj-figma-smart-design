@@ -18,7 +18,7 @@ import { getPayloadClient } from '@/lib/payload'
 
 import type { TokenUsage } from './billing'
 import { resolveModelEndpoint } from './server'
-import { enabledAiModels, isVisionCapableModel, type AiModelConfig } from './templates'
+import { enabledAiModels, visionScore, type AiModelConfig } from './templates'
 
 export type VisionCallResult = {
   text: string
@@ -29,29 +29,15 @@ export type VisionCallResult = {
 
 const modelText = (m: AiModelConfig) => `${m.id} ${m.apiModel} ${m.name}`.toLowerCase()
 
-/** 视觉能力评分（与 Auto 路由的视觉档一致） */
-export function visionScore(m: AiModelConfig): number {
-  const s = modelText(m)
-  if (!isVisionCapableModel(s)) return -1
-  if (/qwen-?4/.test(s)) return 320
-  if (/qwen-?3\.7-plus/.test(s)) return 300
-  if (/qwen-?3\.8(?!.*flash)/.test(s)) return 100
-  if (/qwen-?3\.8.*flash/.test(s)) return 98
-  if (/glm-?5\.3(?!.*flash)/.test(s)) return 96
-  if (/qwen-?3\.7/.test(s)) return 94
-  if (/qwen-?3\.6/.test(s)) return 92
-  if (/qwen-vl-max/.test(s)) return 90
-  if (/qvq/.test(s)) return 88
-  if (/glm-?5\.3.*flash/.test(s)) return 86
-  if (/glm-4v|doubao.*vision|vl|vision/.test(s)) return 80
-  return 70
-}
+export { visionScore } from './templates'
 
 export const isReasoningOnlyModel = (m: AiModelConfig) =>
-  Boolean(m.reasoning) || /reasoner|deepseek-r1|\br1\b|qwq|qvq|thinking/.test(modelText(m))
+  Boolean(m.reasoning) ||
+  /reasoner|deepseek-r1|\br1\b|qwq|qvq|thinking|gemini-?4|neon/.test(modelText(m))
 
 /** 思考链很长的视觉模型：识图时需要更大的 max_tokens，否则 reasoning 吃满、正文为空。 */
-export const isHeavyThinkingVisionModel = (m: AiModelConfig) => /qwen-?4|qvq|qwq/.test(modelText(m))
+export const isHeavyThinkingVisionModel = (m: AiModelConfig) =>
+  /qwen-?4|qvq|qwq|gemini-?4|neon/i.test(modelText(m))
 
 /**
  * 可用的视觉模型（已启用、可识图、已配置密钥），按能力从高到低。
@@ -62,7 +48,7 @@ export function rankVisionModels(
   opts: { canAccessModel?: (m: AiModelConfig) => boolean } = {},
 ): AiModelConfig[] {
   const usable = enabledAiModels(models, { includeAuto: false }).filter(
-    (m) => visionScore(m) > 0 && Boolean(resolveModelEndpoint(m).apiKey),
+    (m) => m.enabled && visionScore(m) > 0 && Boolean(resolveModelEndpoint(m).apiKey),
   )
   const sorted = [...usable].sort((a, b) => visionScore(b) - visionScore(a))
   if (!opts.canAccessModel) return sorted
@@ -70,19 +56,8 @@ export function rankVisionModels(
   return [...accessible, ...sorted.filter((m) => !accessible.includes(m))]
 }
 
-/**
- * 两轮识别优先用 qwen3.8-flash：召回高、速度快；没有时退回排序第一个。
- *
- * ⚠️ 这里是**产品选择**，不是漏写的评分逻辑：2026-11-13 实测（qwen4-pointmap-test/README.md）
- * qwen4-max-preview 虽然 visionScore 更高（320），但 devices 档召回低于 flash
- * （33 点 vs 42 点，开关 13/17 vs 16/26）且单次 200s+。owner 2026-11-14 决定保持 flash 优先。
- * qwen4 仍参与其它看图任务（对话看图、质检）；要让它接管两轮识图，需显式改这里或在后台停用 flash。
- */
-export function pickPreferredVisionModel(
-  models: AiModelConfig[],
-  pattern = /qwen-?3\.8.*flash/i,
-): AiModelConfig | null {
-  return models.find((m) => pattern.test(modelText(m))) ?? models[0] ?? null
+export function pickPreferredVisionModel(models: AiModelConfig[]): AiModelConfig | null {
+  return rankVisionModels(models)[0] ?? null
 }
 
 export async function getVisionModels(
@@ -118,6 +93,11 @@ function messageText(content: unknown): string {
  * 依次尝试候选模型，任何一个成功即返回；全部失败返回 null，由调用方降级处理。
  */
 export async function callVision(opts: {
+  recordUsage?: (
+    model: AiModelConfig,
+    usage: TokenUsage | null,
+    fallback?: { input: string; output: string },
+  ) => void
   images: string[]
   prompt: string
   system?: string
@@ -132,6 +112,7 @@ export async function callVision(opts: {
   /** 是否开启百炼 vl_high_resolution_images；放大局部拼图等无需重复开启 */
   highResolution?: boolean
 }): Promise<VisionCallResult | null> {
+  if (!opts.images.length) return null
   const attempts = opts.models.slice(0, Math.max(1, opts.maxAttempts ?? 3))
   for (const model of attempts) {
     const { url, apiKey } = resolveModelEndpoint(model)
@@ -144,13 +125,14 @@ export async function callVision(opts: {
       })),
       { type: 'text', text: opts.prompt },
     ]
+    const heavy = isHeavyThinkingVisionModel(model)
     const body: Record<string, unknown> = {
       model: model.apiModel || model.id,
       messages: [
         ...(opts.system ? [{ role: 'system', content: opts.system }] : []),
         { role: 'user', content },
       ],
-      max_tokens: opts.maxTokens ?? 2000,
+      max_tokens: Math.max(opts.maxTokens ?? 2000, heavy ? 16_384 : 0),
       stream: true,
       stream_options: { include_usage: true },
     }
@@ -172,8 +154,10 @@ export async function callVision(opts: {
       body.vl_high_resolution_images = true
 
     // 首包等待 + 流式分片空闲续期：只要模型仍在持续吐字，就不会因为总时长满 60s 被强制掐断
-    const firstByteMs = opts.timeoutMs ?? 60_000
-    const idleMs = Math.min(Math.max(Math.round(firstByteMs * 0.6), 20_000), 45_000)
+    const firstByteMs = Math.max(opts.timeoutMs ?? 60_000, heavy ? 120_000 : 0)
+    const idleMs = heavy
+      ? firstByteMs
+      : Math.min(Math.max(Math.round(firstByteMs * 0.6), 20_000), 45_000)
     const hardCapMs = Math.max(firstByteMs * 3, 180_000)
     const abortCtrl = new AbortController()
     let timer: ReturnType<typeof setTimeout> | null = setTimeout(
@@ -206,6 +190,8 @@ export async function callVision(opts: {
       clearTimeout(hardTimer)
     }
     const signal = opts.signal ? AbortSignal.any([abortCtrl.signal, opts.signal]) : abortCtrl.signal
+    let text = ''
+    let usage: TokenUsage | null = null
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -220,8 +206,6 @@ export async function callVision(opts: {
         continue
       }
       const ctype = res.headers.get('content-type') ?? ''
-      let text = ''
-      let usage: TokenUsage | null = null
       if (ctype.includes('application/json')) {
         // 个别网关忽略 stream 参数直接返回整段 JSON
         const json = (await res.json().catch(() => null)) as {
@@ -274,9 +258,30 @@ export async function callVision(opts: {
       console.warn('[vision] call failed', model.id, (error as Error)?.message)
     } finally {
       clearTimers()
+      if (usage || text.trim())
+        opts.recordUsage?.(model, usage, {
+          input: [opts.system, opts.prompt].filter(Boolean).join('\n'),
+          output: text,
+        })
     }
   }
   return null
+}
+
+export const DRAWING_TYPE_RULE =
+  '先依据标题、图例、引线和符号把图纸分为 pure_floor_plan（纯户型）、furniture_plan（家具平面布置）、switch_plan（开关插座布置）、lighting_plan（天花灯光布置）或 mixed_cad（确实同时有多类电气符号）。家具尺寸和普通建筑线不能作为电气图的依据。'
+
+const DRAWING_TYPES = [
+  'pure_floor_plan',
+  'furniture_plan',
+  'switch_plan',
+  'lighting_plan',
+  'mixed_cad',
+] as const
+export type DrawingType = (typeof DRAWING_TYPES)[number]
+
+export function normalizeDrawingType(value: unknown): DrawingType | undefined {
+  return DRAWING_TYPES.find((type) => type === value)
 }
 
 /** 从模型输出中稳健地提取 JSON（兼容 ```json 代码块、前后解释文字与尾逗号）。 */

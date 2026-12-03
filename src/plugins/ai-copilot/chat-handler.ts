@@ -11,23 +11,18 @@ import {
   AiError,
   availableTools,
   complete,
-  findModel,
   inferRouteScene,
   rankModelsForScene,
-  resolveAutoRouteModel,
-  resolveModelApiKey,
   runTool,
   streamTurn,
   stripDsml,
   systemPrompt,
-  type LlmContentPart,
   type LlmMessage,
-  type RouteScene,
   type StreamTurnResult,
   type ToolContext,
 } from './server'
 import { saveAssistantReplyAndCharge } from './reply-billing'
-import { isVisionCapableModel, type AiModelConfig } from './templates'
+import type { AiModelConfig } from './templates'
 import type { ToolImage } from './tools/context'
 import {
   awaitRecognition,
@@ -35,17 +30,13 @@ import {
   IMAGE_KIND_LABEL,
   type UploadImageKind,
 } from './upload-handler'
-import { callVision, loadImageDataUrlForVision, providerImageUrl, rankVisionModels } from './vision'
+import { callVision, loadImageDataUrlForVision, rankVisionModels } from './vision'
 
 const MAX_INPUT = 32000
 const HISTORY = 24
 const MAX_STEPS = 10
 const BRIEF_MARKER = '\n\n【视觉识图结论】'
 const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status })
-
-/** 后续追问里出现这些说法时，自动把本会话最近一张图片带上（并重新走视觉看图） */
-const IMAGE_FOLLOWUP_RE =
-  /这张|那张|刚才|上传的|图纸|图片|照片|截图|效果图|户型|看图|识图|识别|看一下|看看|图上|图里|图中|参考图/
 
 type ImageRef = { name: string; mediaId: string; url: string }
 type ToolLogEntry = {
@@ -60,11 +51,14 @@ type ToolLogEntry = {
 
 /** 从消息文本的【已上传附件】段落中提取上传图片的元信息（name, mediaId, url） */
 function parseUploadedImageRefs(text: string): ImageRef[] {
+  const attachmentStart = text.indexOf('\n【已上传附件】\n')
+  if (attachmentStart < 0) return []
+  const attachments = text.slice(attachmentStart).split(BRIEF_MARKER, 1)[0]
   const refs: ImageRef[] = []
   const re =
     /- \[图片\]\s*([^\s(]+)[^\n]*?mediaId:\s*([^\s,)]*),\s*URL:\s*(\/api\/media\/file\/[^\s,)]+)/g
   let m: RegExpExecArray | null
-  while ((m = re.exec(text)) !== null) {
+  while ((m = re.exec(attachments)) !== null) {
     refs.push({
       name: m[1]?.trim() || '图片',
       mediaId: m[2]?.trim() || '',
@@ -169,7 +163,7 @@ function truncateToolOutput(json: string) {
  * AI 对话（网页侧栏和微信小程序共用）：{ conversationId?, message, modelId, projectId?, pluginIds?, pagePath? }
  * 返回 NDJSON 流：meta → status* → tool* → reasoning* / delta* → done | error。
  *
- * - 带图片的任务一律先由视觉模型看图（看图结论注入上下文并随消息保存），视觉模型本身也会直接收到图片；
+ * - 带图片的任务一律先由视觉模型看图（看图结论注入 DeepSeek 上下文并随消息保存）；
  * - 正文与思考过程流式输出，支持多步连续调用工具；
  * - 模型出错时自动切换到同场景的下一个可用模型；
  * - 按每个模型的真实价格分别计费后合计，调用成功后才扣费。
@@ -181,7 +175,6 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
   const body = (await request.json().catch(() => null)) as {
     conversationId?: unknown
     message?: unknown
-    modelId?: unknown
     projectId?: unknown
     pluginIds?: unknown
     pagePath?: unknown
@@ -195,9 +188,6 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
   if (text.length > MAX_INPUT) return fail(400, `单条消息最多 ${MAX_INPUT} 字`)
   const visibleText = visiblePart(text)
 
-  const requestedModel = findModel(body?.modelId, company.aiModels)
-  if (!requestedModel) return fail(400, '不支持的模型')
-  const isAutoMode = requestedModel.id === 'auto'
   const pluginIds = Array.isArray(body?.pluginIds)
     ? body.pluginIds.filter((v): v is string => typeof v === 'string')
     : []
@@ -267,13 +257,8 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
   const currentRefs = parseUploadedImageRefs(text)
   for (const ref of currentRefs)
     if (!sessionUploads.some((u) => u.url === ref.url)) sessionUploads.push(ref)
-  let imageRefs = currentRefs
-  if (!imageRefs.length && sessionUploads.length && IMAGE_FOLLOWUP_RE.test(visibleText))
-    imageRefs = [sessionUploads[sessionUploads.length - 1]]
-  imageRefs = imageRefs.slice(0, 3)
-  const hasImages = imageRefs.length > 0
+  const imageRefs = currentRefs.slice(0, 3)
 
-  // 若前端未显式传 projectId，自动从当前会话继承上一轮创建或关联的项目
   const projectId =
     (typeof body?.projectId === 'string' && body.projectId ? body.projectId : null) ?? convProjectId
   const [project, loadedImages] = await Promise.all([
@@ -292,35 +277,13 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
     ),
   ])
   const images = loadedImages.filter((i): i is ToolImage => Boolean(i))
-  // 平台已取消会员分级：所有已启用且配置了密钥的模型都对用户开放
+  const hasImages = images.length > 0
   const visionModels = rankVisionModels(company.aiModels)
-
-  // 选择本轮主模型：Auto 按场景路由；手动选择时尊重用户选择（出错时才自动切换）
-  const initialScene: RouteScene = inferRouteScene({ hasImage: hasImages, userText: visibleText })
-  const chainFor = (primary: AiModelConfig | null, scene: RouteScene): AiModelConfig[] => {
-    const out: AiModelConfig[] = []
-    const add = (m?: AiModelConfig | null) => {
-      if (m && m.id !== 'auto' && !out.some((x) => x.id === m.id) && resolveModelApiKey(m))
-        out.push(m)
-    }
-    add(primary)
-    for (const m of rankModelsForScene(company.aiModels, scene)) add(m)
-    if (scene !== 'fast') for (const m of rankModelsForScene(company.aiModels, 'expert')) add(m)
-    for (const m of rankModelsForScene(company.aiModels, 'fast')) add(m)
-    return out.slice(0, 3)
-  }
-  let activeModel: AiModelConfig = isAutoMode
-    ? resolveAutoRouteModel(company.aiModels, { hasImage: hasImages, userText: visibleText }).model
-    : requestedModel
-  if (!resolveModelApiKey(activeModel)) {
-    const alt = chainFor(null, initialScene)[0]
-    if (!alt)
-      return fail(
-        503,
-        `模型「${activeModel.name}」还没有配置密钥环境变量（${activeModel.apiKeyEnv}），请在设置或环境变量中添加`,
-      )
-    activeModel = alt
-  }
+  const textScene = inferRouteScene({ userText: visibleText })
+  const textModels = rankModelsForScene(company.aiModels, textScene).slice(0, 3)
+  const primary = textModels[0]
+  if (!primary) return fail(503, 'AI 暂时不可用，请在后台配置可用的 DeepSeek 模型')
+  let activeModel = primary
 
   if (!conversationId) {
     const cleanTitle = visibleText || (hasImages ? '图片识别与处理' : '新对话')
@@ -330,7 +293,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
         title: cleanTitle.slice(0, 30),
         owner: user.id,
         ...(project ? { project: projectId } : {}),
-        model: requestedModel.id,
+        model: 'auto',
       },
       user,
       overrideAccess: false,
@@ -364,22 +327,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
   const userIndex = messages.length - 1
   const encoder = new TextEncoder()
 
-  /** 视觉模型作为主模型时，同时把原图附在本轮用户消息里，让它自己再看一遍 */
-  const messagesFor = (m: AiModelConfig): LlmMessage[] => {
-    if (!images.length || !isVisionCapableModel(`${m.id} ${m.apiModel} ${m.name}`)) return messages
-    return messages.map((msg, idx) => {
-      if (idx !== userIndex || msg.role !== 'user' || typeof msg.content !== 'string') return msg
-      const parts: LlmContentPart[] = [
-        ...images.map((img) => ({
-          type: 'image_url' as const,
-          image_url: { url: providerImageUrl(m, img.dataUrl) },
-        })),
-        { type: 'text', text: msg.content },
-      ]
-      return { role: 'user', content: parts }
-    })
-  }
-  const displayModelLabel = (m: AiModelConfig) => (isAutoMode ? `Auto · ${shortName(m)}` : m.name)
+  const displayModelLabel = (m: AiModelConfig) => `Auto · ${shortName(m)}`
 
   const body$ = new ReadableStream({
     async start(controller) {
@@ -421,7 +369,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
 
       try {
         // 1) 带图任务：视觉模型先看图，结论注入上下文并随用户消息保存
-        if (hasImages) {
+        if (imageRefs.length) {
           let visionBrief = ''
           if (!images.length) {
             send({ type: 'status', text: '图片读取失败，请重新上传后再试' })
@@ -443,11 +391,11 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
                 maxTokens: 1800,
                 timeoutMs: 75_000,
                 signal: request.signal,
+                recordUsage: ctx.recordUsage,
               }),
               recognitionWait,
             ])
             if (brief) {
-              ledger.add(brief.model, brief.usage, { input: visibleText, output: brief.text })
               visionBrief = brief.text.trim()
               const entry: ToolLogEntry = {
                 pluginId: 'vision',
@@ -494,21 +442,17 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
           send({ type: 'delta', text: t })
         }
         const onReasoning = (t: string) => send({ type: 'reasoning', text: t })
-        const calledToolNames: string[] = []
-
         const runTurn = async (withTools: boolean): Promise<StreamTurnResult> => {
-          const scene = inferRouteScene({
-            hasImage: hasImages,
-            userText: visibleText,
-            calledToolNames,
-          })
           let lastError: unknown = null
-          for (const candidate of chainFor(activeModel, scene)) {
+          for (const candidate of [
+            activeModel,
+            ...textModels.filter((model) => model.id !== activeModel.id),
+          ]) {
             emittedThisTurn = false
             const input = promptText()
             let turn: StreamTurnResult | null = null
             try {
-              turn = await streamTurn(candidate, messagesFor(candidate), {
+              turn = await streamTurn(candidate, messages, {
                 tools: withTools ? toolDefs : undefined,
                 onDelta: pushDelta,
                 onReasoning,
@@ -518,11 +462,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
               lastError = error
               if (emittedThisTurn) throw error
               try {
-                const msg = await complete(
-                  candidate,
-                  messagesFor(candidate),
-                  withTools ? toolDefs : undefined,
-                )
+                const msg = await complete(candidate, messages, withTools ? toolDefs : undefined)
                 turn = {
                   content: msg.content ?? '',
                   reasoning: '',
@@ -562,22 +502,6 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
         let finished = false
         for (let step = 0; step < MAX_STEPS; step++) {
           if (request.signal.aborted) break
-          if (isAutoMode && calledToolNames.length) {
-            const routed = resolveAutoRouteModel(company.aiModels, {
-              hasImage: hasImages,
-              userText: visibleText,
-              calledToolNames,
-            }).model
-            if (routed.id !== activeModel.id && resolveModelApiKey(routed)) {
-              activeModel = routed
-              send({
-                type: 'meta',
-                conversationId,
-                modelId: activeModel.id,
-                modelName: displayModelLabel(activeModel),
-              })
-            }
-          }
           const turn = await runTurn(toolDefs.length > 0)
           if (!turn.tool_calls.length) {
             finished = true
@@ -589,7 +513,6 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
             tool_calls: turn.tool_calls,
           })
           for (const call of turn.tool_calls) {
-            calledToolNames.push(call.function.name)
             send({ type: 'status', text: `正在执行：${toolTitle(call.function.name)}…` })
             const r = await runTool(tools, call, ctx)
             if (r.tool) {
@@ -645,7 +568,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
           toolCalls: ledger.tools.length,
           estimated: ledger.estimated > 0,
         }
-        const savedModelId = isAutoMode ? `auto:${activeModel.id}` : activeModel.id
+        const savedModelId = `auto:${activeModel.id}`
         // 先以 cost=0 落库，扣费成功后再定稿；402 等业务拒绝会直接抛出（消息保持 0 = 未计费）。
         const billed = await saveAssistantReplyAndCharge(payload, {
           conversationId: conversationId!,
@@ -655,7 +578,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
           toolCalls: toolLog.length ? toolLog : undefined,
           cost,
           currentBalance: fresh.aiCredits ?? 0,
-          reason: `AI 对话 · ${displayModelLabel(activeModel)} · ${ledger.summary()}`,
+          reason: `AI 对话 · ${ledger.summary()}`,
           ledgerModel: activeModel.id,
         })
         await payload
@@ -663,7 +586,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
             collection: 'ai-conversations',
             id: conversationId!,
             data: {
-              model: requestedModel.id,
+              model: 'auto',
               ...(ctx.projectId ? { project: ctx.projectId } : {}),
             },
             overrideAccess: true,

@@ -7,7 +7,6 @@ import {
   ArrowUp,
   Blocks,
   Check,
-  ChevronDown,
   Copy,
   FileCode2,
   FileText,
@@ -27,7 +26,6 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuDivider,
-  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSubMenu,
 } from '@astryxdesign/core/DropdownMenu'
@@ -376,7 +374,7 @@ export function AiMessageBubble({
 }
 
 /**
- * 极简输入框：一个圆角容器，上面是自动增高的文本框，下面一行左侧「+」和模型名，右侧发送按钮。
+ * 极简输入框：一个圆角容器，上面是自动增高的文本框，下面一行左侧工具与上传按钮，右侧发送按钮。
  * 支持直接拖入文件上传（Drag & Drop）、Ctrl+V 粘贴上传或点击回形针上传。Enter 发送，Shift + Enter 换行。
  */
 export function AiPromptComposer({
@@ -386,9 +384,6 @@ export function AiPromptComposer({
   disabled,
   streaming,
   onStop,
-  models,
-  selectedModel,
-  onSelectModel,
   plugins,
   connectedPluginIds,
   onTogglePlugin,
@@ -407,9 +402,6 @@ export function AiPromptComposer({
   disabled?: boolean
   streaming?: boolean
   onStop?: () => void
-  models: AiModelOption[]
-  selectedModel: AiModelOption
-  onSelectModel: (modelId: string) => void
   plugins: AiConnectablePlugin[]
   connectedPluginIds: string[]
   onTogglePlugin: (pluginId: string) => void
@@ -644,68 +636,6 @@ export function AiPromptComposer({
             onClick={() => fileInputRef.current?.click()}
             icon={<Paperclip />}
           />
-
-          <DropdownMenu
-            placement="above"
-            menuWidth="18rem"
-            renderTrigger={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="sm"
-                label={`选择 AI 模型：${selectedModel.name}`}
-                className="text-xs text-muted-foreground"
-              >
-                {selectedModel.tierBadge ? (
-                  <span
-                    className={cn(
-                      'rounded px-1 py-0.2 text-[10px] font-semibold',
-                      selectedModel.tierBadge === 'Pro'
-                        ? 'bg-amber-500/12 text-amber-800 dark:text-amber-400'
-                        : selectedModel.tierBadge === 'Plus'
-                          ? 'bg-primary/15 text-primary'
-                          : 'bg-muted text-muted-foreground',
-                    )}
-                  >
-                    {selectedModel.tierBadge}
-                  </span>
-                ) : null}
-                {selectedModel.name}
-                <ChevronDown className="size-3" />
-              </Button>
-            )}
-          >
-            <DropdownMenuGroup title="选择 AI 模型（Go / Plus / Pro 分档）">
-              {models.map((m) => (
-                <DropdownMenuItem
-                  key={m.id}
-                  label={
-                    <span className="flex items-center gap-1.5">
-                      <span className="truncate font-medium">{m.name}</span>
-                      <span
-                        className={cn(
-                          'shrink-0 rounded px-1.5 py-0.2 text-[10px] font-semibold',
-                          m.tierBadge === 'Pro'
-                            ? 'bg-amber-500/12 text-amber-800 dark:text-amber-400'
-                            : m.tierBadge === 'Plus'
-                              ? 'bg-primary/15 text-primary'
-                              : 'bg-muted text-muted-foreground',
-                        )}
-                      >
-                        {m.tierBadge ?? 'Go'}
-                      </span>
-                    </span>
-                  }
-                  description={`${m.tag} · 按量计费${m.cost !== 1 ? ` ×${m.cost}` : ''}`}
-                  endContent={
-                    m.id === selectedModel.id ? <Check className="size-3.5 shrink-0" /> : null
-                  }
-                  onClick={() => onSelectModel(m.id)}
-                />
-              ))}
-            </DropdownMenuGroup>
-          </DropdownMenu>
         </div>
 
         {streaming ? (

@@ -186,7 +186,7 @@ Page({
     else if (section === 'archive') this.toggleArchive()
   },
 
-  /** 上传户型图：自动裁掉图框和标题栏，不会生成任何默认点位。 */
+  /** 上传户型图：自动收紧外围空白，无默认点位。 */
   async uploadSheet() {
     const img = await pickImage()
     if (!img) return
