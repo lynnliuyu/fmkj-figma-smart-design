@@ -44,6 +44,7 @@ import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { Kbd } from '@astryxdesign/core/Kbd'
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout'
+import { NumberInput } from '@astryxdesign/core/NumberInput'
 import type { StyleTransferHandoff } from '@/lib/style-templates'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { ScrollableArea } from '@astryxdesign/core/ScrollableArea'
@@ -60,7 +61,7 @@ import { useViewSettings } from '@/board/canvas/use-view-settings'
 import { fromDeg, toDeg, unionBox } from '@/board/core/geometry'
 import { useBoardHistory } from '@/board/core/history'
 import { moveObjects, rawBox, removeObjects, rotateSymbols, sheetsOf } from '@/board/core/ops'
-import type { CheckIssue } from '@/board/core/pack'
+import type { CheckIssue, CoveragePatch } from '@/board/core/pack'
 import type {
   BoardFile,
   BoardObj,
@@ -81,6 +82,7 @@ import {
   exportBoardJson,
   parseBoardJson,
 } from '@/board/packs/smart-home/codec'
+import { coverageChanged, pointCoverage } from '@/board/packs/smart-home/coverage'
 import { lightingVariant } from '@/board/packs/smart-home/look'
 import {
   autoGenerateSheetPoints,
@@ -98,6 +100,7 @@ import {
 import { AI_PAGE_ACTION, type AiPageActionDetail } from '@/lib/ai-bridge'
 import { analyzeAreas } from '@/lib/area-analysis'
 import { areaTypeLabel } from '@/lib/area-types'
+import { COVERAGE_ANGLE, COVERAGE_RADIUS } from '@/lib/device-coverage'
 import { DEVICE_GROUPS, DEVICE_TYPE_ORDER, deviceTypeLabel } from '@/lib/device-types'
 import { registerLeaveGuard } from '@/lib/leave-guard'
 import { summarizePoints, type ProjectDefaults } from '@/lib/point-map-items'
@@ -288,7 +291,7 @@ export function PointMapEditor({
   const { sidebarCollapsed, setSidebarCollapsed } = useWorkspaceChrome()
   const showToast = useToast()
   const board = useBoardHistory(() => decodeScene(initialScene))
-  const { doc, commit } = board
+  const { doc, commit, current: boardState } = board
   const [files, setFiles] = useState<Record<string, BoardFile>>(() => ({ ...initialScene.files }))
   const filesRef = useRef(files)
   filesRef.current = files
@@ -312,6 +315,9 @@ export function PointMapEditor({
   const [query, setQuery] = useState('')
   const [savedVersion, setSavedVersion] = useState<number | null>(needsSave ? -1 : 0)
   const [saving, setSaving] = useState(false)
+  const inFlightSave = useRef<{ version: number; result: Promise<boolean> } | null>(null)
+  const draftBase = useRef(serverUpdatedAt)
+  const coverageSave = useRef({ doc, pending: -1, attempted: -1 })
   const [converting, setConverting] = useState(false)
   const [notices, setNotices] = useState<string[]>(warnings)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
@@ -561,12 +567,13 @@ export function PointMapEditor({
     if (prevInitial.current === initialScene) return
     prevInitial.current = initialScene
     if (dirty) return
+    draftBase.current = serverUpdatedAt
     board.reset(decodeScene(initialScene))
     setFiles({ ...initialScene.files })
     setSelection(new Set())
     setSavedVersion(null)
     setTimeout(() => fitSheet(sheetsOf(decodeScene(initialScene))[0]?.sheetId ?? null), 60)
-  }, [initialScene, dirty, board, fitSheet])
+  }, [initialScene, dirty, board, fitSheet, serverUpdatedAt])
   // reset 后把当前版本记为已保存
   useEffect(() => {
     if (savedVersion === null) setSavedVersion(board.version)
@@ -588,11 +595,11 @@ export function PointMapEditor({
   const currentScene = useCallback(
     () =>
       compactScene(
-        encodeDoc(board.current.current.doc),
+        encodeDoc(boardState.current.doc),
         filesRef.current as Record<string, SceneFile>,
         { viewBackgroundColor: '#ffffff' },
       ),
-    [board],
+    [boardState],
   )
 
   useEffect(() => {
@@ -602,26 +609,28 @@ export function PointMapEditor({
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
+  const writeDraft = useCallback(() => {
+    try {
+      localStorage.setItem(
+        draftKey(projectId),
+        JSON.stringify({
+          v: 1,
+          base: draftBase.current,
+          at: Date.now(),
+          scene: currentScene(),
+        } satisfies Draft),
+      )
+    } catch {
+      /* 存储已满时跳过 */
+    }
+  }, [projectId, currentScene])
+
   // 有未保存修改时，停手 1 秒存一份本地草稿（浏览器崩溃、断网也不丢）
   useEffect(() => {
     if (!dirty) return
-    const t = setTimeout(() => {
-      try {
-        localStorage.setItem(
-          draftKey(projectId),
-          JSON.stringify({
-            v: 1,
-            base: serverUpdatedAt,
-            at: Date.now(),
-            scene: currentScene(),
-          } satisfies Draft),
-        )
-      } catch {
-        /* 存储已满时跳过 */
-      }
-    }, 1000)
+    const t = setTimeout(writeDraft, 1000)
     return () => clearTimeout(t)
-  }, [dirty, doc, projectId, serverUpdatedAt, currentScene])
+  }, [dirty, doc, writeDraft])
 
   // 打开时发现基于同一版本的草稿 → 提示恢复
   useEffect(() => {
@@ -667,48 +676,95 @@ export function PointMapEditor({
     [projectId],
   )
 
-  const save = useCallback(async () => {
-    if (saving || readOnly) return false
-    setSaving(true)
-    const version = board.current.current.version
-    try {
-      const scene = currentScene()
-      // 导入的 JSON 里内嵌的图片先存进媒体库，场景里只留地址
-      for (const id of inlineFileIds(scene)) {
-        const blob = await (await fetch(scene.files[id].dataURL)).blob()
-        const { url } = await uploadImage(blob, '画布图片', 'asset')
-        scene.files[id] = { ...scene.files[id], dataURL: url }
-        setFiles((f) => ({ ...f, [id]: { ...f[id], dataURL: url } }))
-      }
-      const res = await fetch(`/projects/${projectId}/point-map/data`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(scene),
-      })
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
-      if (!res.ok || !data.ok) throw new Error(data.error ?? '保存失败，请稍后重试')
-      setSavedVersion(version)
+  const persist = useCallback(
+    async (version: number, automatic: boolean) => {
       try {
-        localStorage.removeItem(draftKey(projectId))
-      } catch {
-        /* 忽略 */
+        const scene = currentScene()
+        // 导入的 JSON 里内嵌的图片先存进媒体库，场景里只留地址
+        for (const id of inlineFileIds(scene)) {
+          const blob = await (await fetch(scene.files[id].dataURL)).blob()
+          const { url } = await uploadImage(blob, '画布图片', 'asset')
+          scene.files[id] = { ...scene.files[id], dataURL: url }
+          setFiles((f) => ({ ...f, [id]: { ...f[id], dataURL: url } }))
+        }
+        const res = await fetch(`/projects/${projectId}/point-map/data`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(scene),
+        })
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean
+          error?: string
+          savedAt?: string
+        }
+        if (!res.ok || !data.ok) throw new Error(data.error ?? '保存失败，请稍后重试')
+        setSavedVersion(version)
+        if (data.savedAt) draftBase.current = data.savedAt
+        if (boardState.current.version === version) {
+          try {
+            localStorage.removeItem(draftKey(projectId))
+          } catch {
+            /* 忽略 */
+          }
+        } else writeDraft()
+        setDraft(null)
+        if (!automatic) showToast({ body: '点位图已保存' })
+        return true
+      } catch (error) {
+        showToast({
+          body: error instanceof Error ? error.message : '保存失败，请稍后重试',
+          type: 'error',
+        })
+        return false
       }
-      setDraft(null)
-      showToast({ body: '点位图已保存' })
-      return true
-    } catch (error) {
-      showToast({
-        body: error instanceof Error ? error.message : '保存失败，请稍后重试',
-        type: 'error',
-      })
-      return false
-    } finally {
-      setSaving(false)
-    }
-  }, [saving, readOnly, board, currentScene, uploadImage, projectId, showToast])
+    },
+    [boardState, currentScene, uploadImage, projectId, showToast, writeDraft],
+  )
+
+  const save = useCallback(
+    async (automatic = false) => {
+      if (readOnly) return false
+      // 报价同步和离开页面需要等到最新版本落盘。自动保存和手动保存共用单条写入队列。
+      while (true) {
+        if (!inFlightSave.current) {
+          const version = boardState.current.version
+          setSaving(true)
+          const result = persist(version, automatic).finally(() => {
+            inFlightSave.current = null
+            setSaving(false)
+          })
+          inFlightSave.current = { version, result }
+        }
+        const { version, result } = inFlightSave.current
+        if (!(await result)) return false
+        if (automatic || version === boardState.current.version) return true
+      }
+    },
+    [readOnly, boardState, persist],
+  )
 
   const saveRef = useRef(save)
   saveRef.current = save
+  useEffect(() => {
+    const state = coverageSave.current
+    if (state.doc !== doc) {
+      if (coverageChanged(state.doc, doc)) state.pending = board.version
+      state.doc = doc
+    }
+    if (
+      readOnly ||
+      saving ||
+      state.pending <= (savedVersion ?? -1) ||
+      state.attempted === board.version
+    )
+      return
+    const timer = setTimeout(() => {
+      state.attempted = board.version
+      void saveRef.current(true)
+    }, 450)
+    return () => clearTimeout(timer)
+  }, [doc, board.version, savedVersion, saving, readOnly])
+
   useEffect(() => {
     if (!dirty || readOnly) return
     return registerLeaveGuard(
@@ -1360,6 +1416,11 @@ export function PointMapEditor({
   const selectedArea =
     selectedIds.length === 1 ? snap.areas.find((a) => a.id === selectedIds[0]) : undefined
   const variant = selectedSymbol ? lightingVariant(selectedSymbol.symbolId) : undefined
+  const selectedCoverage = selectedSymbol ? pointCoverage(doc, selectedSymbol) : null
+  const changeCoverage = (patch: CoveragePatch) => {
+    if (selectedCoverage && !readOnly)
+      commit((d) => pack.coverage!.update(d, selectedCoverage.id, patch))
+  }
   /** 灯具尺寸下拉的选项：提到 useMemo，避免每次渲染重建数组导致 Selector 重算选项。 */
   const variantOptions = useMemo(
     () => variant?.family.variants.map((v) => ({ value: v.id, label: v.label })) ?? [],
@@ -2107,6 +2168,57 @@ export function PointMapEditor({
                 onDuplicate={() => duplicate([selectedPoint.id])}
                 onDelete={() => removeIds([selectedPoint.id])}
               />
+              {selectedCoverage ? (
+                <section
+                  aria-label="设备范围"
+                  className="grid gap-2 border-b border-border bg-subtle/80 px-3.5 py-2.5"
+                >
+                  <section className="flex items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      {selectedCoverage.estimated ? '估算 · 图纸未标定' : '按图纸标定比例'}
+                    </p>
+                    {!readOnly ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        label="恢复默认"
+                        onClick={() =>
+                          changeCoverage({ radiusM: null, angleDeg: null, direction: 0 })
+                        }
+                        isDisabled={
+                          selectedSymbol.data.coverageRadiusM === undefined &&
+                          selectedSymbol.data.coverageAngleDeg === undefined &&
+                          (!selectedCoverage.angleDeg || selectedCoverage.direction === 0)
+                        }
+                      />
+                    ) : null}
+                  </section>
+                  <NumberInput
+                    key={`${selectedCoverage.id}-radius`}
+                    label="覆盖半径（米）"
+                    size="sm"
+                    value={selectedCoverage.radiusM}
+                    {...COVERAGE_RADIUS}
+                    hasNumberSteppers
+                    isWheelEnabled={false}
+                    isReadOnly={readOnly}
+                    onChange={(radiusM) => changeCoverage({ radiusM })}
+                  />
+                  {selectedCoverage.angleDeg !== undefined ? (
+                    <NumberInput
+                      key={`${selectedCoverage.id}-angle`}
+                      label="感应角度（度）"
+                      size="sm"
+                      value={selectedCoverage.angleDeg}
+                      {...COVERAGE_ANGLE}
+                      hasNumberSteppers
+                      isWheelEnabled={false}
+                      isReadOnly={readOnly}
+                      onChange={(angleDeg) => changeCoverage({ angleDeg })}
+                    />
+                  ) : null}
+                </section>
+              ) : null}
               {readOnly ? null : (
                 <div className="space-y-2.5 border-b border-border bg-subtle/80 px-3.5 pb-3.5">
                   {variant ? (

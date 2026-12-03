@@ -3,6 +3,7 @@
 import { toDeg } from '../core/geometry'
 import { areaPoly, sheetAt } from '../core/ops'
 import { areaLabelAnchor } from './hit'
+import { coveragePath } from './coverage-geometry'
 import type { SystemPack } from '../core/pack'
 import { fittingScale, formatMm, PAPERS } from '../core/paper'
 import {
@@ -194,13 +195,21 @@ export async function exportSheetPng(opts: {
     const effects = (pack.overlays ?? [])
       .filter((o) => view.overlays?.[o.id])
       .flatMap((o) => o.build(visibleDoc).effects ?? [])
-    if (effects.length) {
+    const coverage = view.coverageMode === 'all' ? (pack.coverage?.build(visibleDoc) ?? []) : []
+    if (effects.length || coverage.length) {
       parts.push(
         `<defs><clipPath id="board-export-effects-clip"><rect x="${sheet.x}" y="${sheet.y}" width="${sheet.w}" height="${sheet.h}"/></clipPath></defs>`,
       )
       parts.push(
         `<g clip-path="url(#board-export-effects-clip)">${renderPointDisplayEffectsSvg(effects, 'board-export-effects')}</g>`,
       )
+      if (coverage.length) {
+        const paths = coverage.map((shape) => {
+          const dash = shape.estimated ? ' stroke-dasharray="5 4"' : ''
+          return `<path d="${coveragePath(shape)}" fill="${shape.color}" fill-opacity="0.025" stroke="${shape.color}" stroke-opacity="0.5" stroke-width="1" vector-effect="non-scaling-stroke"${dash}/>`
+        })
+        parts.push(`<g clip-path="url(#board-export-effects-clip)">${paths.join('')}</g>`)
+      }
     }
   }
   const used = new Set<string>()

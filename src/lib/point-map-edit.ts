@@ -244,6 +244,10 @@ function applyUpdate(
     const cd = { ...(point.customData ?? {}) }
     if (name) cd.pointCode = name
     if (typeRaw) {
+      if (typeRaw !== cd.deviceType) {
+        delete cd.coverageRadiusM
+        delete cd.coverageAngleDeg
+      }
       cd.deviceType = typeRaw
       // 设备类型变了但没重新指定型号时，清掉旧 productId，避免型号与类型不一致
       if (!hasProduct) delete cd.productId
