@@ -49,25 +49,9 @@ export const smartSelectAiSpec: PluginAiSpec = {
       name: '按平台与档次一键配单',
       category: '选型报价',
       description: '调用「智能选型」插件，按指定生态平台和预算档次匹配全屋默认设备型号',
-      modelHint: 'fast',
-      recommendedModelId: 'deepseek-flash',
       requiredPlugins: ['smart-select', 'room-insights'],
-      variables: [
-        {
-          key: 'platform',
-          label: '主平台',
-          defaultValue: '米家',
-          options: ['米家', 'Aqara Home', 'Apple Home', '华为鸿蒙智家', 'KNX'],
-        },
-        {
-          key: 'tier',
-          label: '配置档次',
-          defaultValue: '标准档',
-          options: ['经济档', '标准档', '高端档'],
-        },
-      ],
       promptTemplate:
-        '请调用「智能选型」插件，以【{platform}】为主平台、按【{tier}】预算标准，为当前项目的开关、窗帘、门锁、传感器与网关推荐默认型号组合，并说明选型理由。',
+        '请调用「智能选型」插件，以【当前项目的主平台】为主平台、按【标准档】预算标准，为当前项目的开关、窗帘、门锁、传感器与网关推荐默认型号组合，并说明选型理由。',
     },
   ],
 }

@@ -11,7 +11,6 @@ import {
   AiError,
   availableTools,
   complete,
-  inferRouteScene,
   rankModelsForScene,
   runTool,
   streamTurn,
@@ -74,6 +73,15 @@ const asksForVisualDetail = (text: string) =>
   /^(?:请(?:帮我)?)?看图[。！!？?]*$|看看.{0,8}(?:图片|照片)|图(?:纸)?[上中里].{0,30}(?:写了|尺寸|颜色|材质|朝向|什么|能否看到)|看得清|读出|转写|放大|仔细看|看清|这是什么图/.test(
     text,
   )
+
+function uploadedJson(text: string): string | undefined {
+  const start = text.indexOf('\n【已上传附件】\n')
+  if (start < 0) return undefined
+  return text
+    .slice(start)
+    .split(BRIEF_MARKER, 1)[0]
+    .match(/^- \[JSON\][^\n]+\n```json\n[\s\S]+?\n```(?=\n|$)/m)?.[0]
+}
 
 const visiblePart = (text: string) => text.replace(/\n*【已上传附件】[\s\S]*$/, '').trim()
 const shortName = (m: AiModelConfig) => m.name.replace(/（[^）]*）|\([^)]*\)/g, '').trim() || m.name
@@ -218,6 +226,8 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
     typeof body?.conversationId === 'string' && body.conversationId ? body.conversationId : null
   let history: LlmMessage[] = []
   let convProjectId: string | null = null
+  const currentJson = uploadedJson(text)
+  let jsonAttachment = currentJson
   const sessionUploads: ImageRef[] = []
   if (conversationId) {
     const conv = await payload
@@ -250,6 +260,27 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
       if (m.role !== 'user' || typeof m.content !== 'string') continue
       for (const ref of parseUploadedImageRefs(m.content))
         if (!sessionUploads.some((u) => u.url === ref.url)) sessionUploads.push(ref)
+    }
+    for (let index = chronological.length - 1; index >= 0 && !jsonAttachment; index--) {
+      const message = chronological[index]
+      if (message.role === 'user') jsonAttachment = uploadedJson(message.content ?? '')
+    }
+    if (!jsonAttachment && docs.length === HISTORY) {
+      const older = await payload.find({
+        collection: 'ai-messages',
+        where: {
+          conversation: { equals: conversationId },
+          role: { equals: 'user' },
+          content: { contains: '\n- [JSON] ' },
+        },
+        sort: '-createdAt',
+        limit: 1,
+        depth: 0,
+        user,
+        overrideAccess: false,
+        select: { content: true },
+      })
+      jsonAttachment = uploadedJson(older.docs[0]?.content ?? '')
     }
     history = chronological.map((m, idx) => {
       let msgContent = compactHistoryContent(m.content, idx >= chronological.length - 4)
@@ -294,8 +325,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
   const images = loadedImages.filter((i): i is ToolImage => Boolean(i))
   const hasImages = images.length > 0
   const visionModels = rankVisionModels(company.aiModels)
-  const textScene = inferRouteScene({ userText: visibleText })
-  const textModels = rankModelsForScene(company.aiModels, textScene).slice(0, 3)
+  const textModels = rankModelsForScene(company.aiModels, 'fast').slice(0, 3)
   const primary = textModels[0]
   if (!primary) return fail(503, 'AI 暂时不可用，请在后台配置可用的 DeepSeek 模型')
   let activeModel = primary
@@ -323,17 +353,32 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
     depth: 0,
   })
 
-  const tools = availableTools(activeModel.id, pluginIds, flags)
+  const tools = availableTools(pluginIds, flags, {
+    pagePath: body?.pagePath,
+    message: visibleText,
+    hasJsonAttachment: Boolean(jsonAttachment),
+  })
+  if (jsonAttachment && !currentJson) {
+    const previousAttachment = jsonAttachment
+    const inHistory = history.some(
+      (message) =>
+        message.role === 'user' &&
+        typeof message.content === 'string' &&
+        message.content.includes(previousAttachment),
+    )
+    if (!inHistory) {
+      history.push({ role: 'user', content: '【本会话之前上传的附件】\n' + previousAttachment })
+    }
+  }
   const toolDefs = tools.map((t) => t.definition)
   const toolTitle = (name: string) => tools.find((t) => t.spec.name === name)?.pluginName ?? name
   const messages: LlmMessage[] = [
     {
       role: 'system',
-      content: systemPrompt(project, pluginIds, flags, sessionUploads, {
+      content: systemPrompt(project, tools, pluginIds, flags, sessionUploads, {
         userName: user.name,
         credits: me.aiCredits ?? 0,
         pageLabel: describePage(body?.pagePath, project?.project.name),
-        hasImages,
       }),
     },
     ...history,

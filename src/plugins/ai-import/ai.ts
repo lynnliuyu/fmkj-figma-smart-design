@@ -30,50 +30,5 @@ export const aiImportSpec: PluginAiSpec = {
     },
   ],
   tools: [],
-  skills: [
-    {
-      id: 'tpl-switch-plan-recognition',
-      name: '开关布置图识别（插座不落点）',
-      category: '图纸识图',
-      description: '按视觉直读模式识别开关面板与智能屏，读取图例和插座数量，但不生成插座点位',
-      modelHint: 'vision',
-      recommendedModelId: 'gemini-4-neon',
-      requiredPlugins: ['ai-import'],
-      variables: [
-        {
-          key: 'scope',
-          label: '识别范围',
-          defaultValue: '仅开关面板与智能屏',
-          options: ['仅开关面板与智能屏', '开关面板 + 灯具'],
-        },
-      ],
-      promptTemplate:
-        '请按【{scope}】重新识别当前图纸，结合图例和房间文字统计识别开关面板与智能屏。插座只统计数量。标注数量与点位数量不一致时，请指出差异。',
-    },
-    {
-      id: 'tpl-blueprint-vision',
-      name: '户型图 AI 识图协议生成',
-      category: '图纸识图',
-      description: '调用「AI 识别导入」插件，生成标准 3:2 户型图的房间与点位比例坐标识别指令',
-      modelHint: 'vision',
-      recommendedModelId: 'gemini-4-neon',
-      requiredPlugins: ['ai-import'],
-      variables: [
-        {
-          key: 'sheetName',
-          label: '图纸楼层',
-          defaultValue: '一层平面图',
-          options: ['一层平面图', '二层平面图', '地下室平面图', '全套标准图'],
-        },
-        {
-          key: 'scope',
-          label: '布点范围',
-          defaultValue: '全屋点位（含灯光开关与传感）',
-          options: ['全屋点位（含灯光开关与传感）', '仅智能开关与插座', '不含灯具（后装改造）'],
-        },
-      ],
-      promptTemplate:
-        '请按「AI 识别导入」插件规范，针对【{sheetName}】按【{scope}】生成 fmkj-points JSON 识图提示词与导入校验清单。',
-    },
-  ],
+  skills: [],
 }

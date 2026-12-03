@@ -525,8 +525,7 @@ export function contractDeleteBlock(status: string | null | undefined): string |
 /* ------------------------------ 工具规格 ------------------------------ */
 
 export type AdminToolSpec = AiToolSpec & {
-  /** 核心工具：null（随 ai-copilot 始终启用） */
-  pluginId: null
+  pluginId: 'after-sales' | null
 }
 
 const projectIdParam = {
@@ -615,7 +614,6 @@ export const adminToolSpecs: AdminToolSpec[] = [
         sku: { type: 'string', description: '型号 / SKU（产品库内唯一）' },
         deviceType: {
           type: 'string',
-          enum: DEVICE_TYPE_OPTIONS.map((o) => o.value),
           description: '设备类型代号（如 switch-3、curtain-track、motion-sensor）',
         },
         brand: { type: 'string', description: '品牌名称或品牌 ID（如 Aqara）' },
@@ -663,7 +661,6 @@ export const adminToolSpecs: AdminToolSpec[] = [
         sku: { type: 'string', description: '型号 / SKU（可选）' },
         deviceType: {
           type: 'string',
-          enum: DEVICE_TYPE_OPTIONS.map((o) => o.value),
           description: '设备类型（可选）',
         },
         brand: { type: 'string', description: '品牌名称或品牌 ID（可选）' },
@@ -729,7 +726,7 @@ export const adminToolSpecs: AdminToolSpec[] = [
     },
   },
   {
-    pluginId: null,
+    pluginId: 'after-sales',
     name: 'list_after_sales',
     title: '查看售后维保记录',
     description:
@@ -745,11 +742,11 @@ export const adminToolSpecs: AdminToolSpec[] = [
     },
   },
   {
-    pluginId: null,
+    pluginId: 'after-sales',
     name: 'save_after_sales_record',
     title: '登记售后维保记录',
     description:
-      '新增或修改一条售后维保记录。当用户说「售后记录里加一条」「登记一次上门检修」「记录设备更换」「把这次远程调试记下来」时调用。type 可选 acceptance 交付验收 / inspection 定期巡检 / repair 上门检修 / replacement 设备更换 / remote 远程调试 / backup 配置备份（配置备份只能由系统生成，不要手动登记）。serviceDate 用 YYYY-MM-DD；billing=paid 时必须填 fee。传 recordId 表示修改已有记录。',
+      '当用户说「售后记录里加一条」「把检修标记完成」时调用。新增必须提供 title；传 recordId 时只改提供的字段，包括用 status 标记处理状态。记录 ID 可用 list_after_sales 查询。配置备份由系统生成。',
     cost: 0.5,
     permissions: ['projects:write'],
     scope: 'project',
@@ -767,7 +764,7 @@ export const adminToolSpecs: AdminToolSpec[] = [
           enum: ['acceptance', 'inspection', 'repair', 'replacement', 'remote'],
           description: '记录类型（默认 repair 上门检修）',
         },
-        title: { type: 'string', description: '摘要（如 更换主卧窗帘电机）' },
+        title: { type: 'string', description: '摘要（新增必填，修改可省略）' },
         serviceDate: {
           type: 'string',
           description: '服务日期 YYYY-MM-DD（默认今天）',
@@ -788,37 +785,10 @@ export const adminToolSpecs: AdminToolSpec[] = [
         technician: { type: 'string', description: '服务人员（可选）' },
         nextVisitAt: { type: 'string', description: '下次回访日期 YYYY-MM-DD（可选）' },
       },
-      required: ['title'],
     },
   },
   {
-    pluginId: null,
-    name: 'set_after_sales_status',
-    title: '更新售后记录状态',
-    description:
-      '修改一条售后维保记录的处理状态。当用户说「那条检修标记完成」「把售后记录改成已预约」「这条先设为待处理」时调用。需要 recordId；可先用 list_after_sales 找到记录 ID。',
-    cost: 0.3,
-    permissions: ['projects:write'],
-    scope: 'project',
-    mutates: true,
-    projectArg: 'projectId',
-    allowArchived: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        projectId: projectIdParam,
-        recordId: { type: 'string', description: '售后记录 ID' },
-        status: {
-          type: 'string',
-          enum: ['open', 'scheduled', 'done'],
-          description: '新状态：待处理 / 已预约 / 已完成',
-        },
-      },
-      required: ['recordId', 'status'],
-    },
-  },
-  {
-    pluginId: null,
+    pluginId: 'after-sales',
     name: 'delete_after_sales_record',
     title: '删除售后维保记录',
     description:

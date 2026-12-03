@@ -119,7 +119,7 @@
       "headline": "让家，懂你的生活。",
       "tagline": "RESIDENTIAL INTELLIGENCE",
       "coverTagline": "A HOME THAT UNDERSTANDS YOU",
-      "coverPhoto": "/proposal/photos/cover-qixu.jpg",
+      "coverPhoto": "/proposal/photos/cover-qixu.webp",
       "colors": {
         "paper": "#f8f7f4",
         "ink": "#252523",
@@ -144,7 +144,7 @@
       "headline": "静享不凡，智在无声。",
       "tagline": "PRIVATE RESIDENCE",
       "coverTagline": "PRIVATE RESIDENCE · SMART LIVING",
-      "coverPhoto": "/proposal/photos/cover-noir.jpg",
+      "coverPhoto": "/proposal/photos/cover-noir.webp",
       "colors": {
         "paper": "#141416",
         "ink": "#f1ebdf",
@@ -169,7 +169,7 @@
       "headline": "让家，回到自然的节奏。",
       "tagline": "NATURAL LIVING",
       "coverTagline": "LIVING WITH NATURE",
-      "coverPhoto": "/proposal/photos/cover-grove.jpg",
+      "coverPhoto": "/proposal/photos/cover-grove.webp",
       "colors": {
         "paper": "#f6f2ea",
         "ink": "#2e2b25",
@@ -194,7 +194,7 @@
       "headline": "清爽有序，一切刚刚好。",
       "tagline": "MODERN LIVING",
       "coverTagline": "CLEAR · CALM · CONNECTED",
-      "coverPhoto": "/proposal/photos/cover-azure.jpg",
+      "coverPhoto": "/proposal/photos/cover-azure.webp",
       "colors": {
         "paper": "#f8fafc",
         "ink": "#1b2230",
@@ -219,7 +219,7 @@
       "headline": "把时光的温度，留在家里。",
       "tagline": "TIMELESS LIVING",
       "coverTagline": "A HOME WITH CHARACTER",
-      "coverPhoto": "/proposal/photos/dining.jpg",
+      "coverPhoto": "/proposal/photos/dining.webp",
       "colors": {
         "paper": "#f5eee4",
         "ink": "#3e2d25",
@@ -244,7 +244,7 @@
       "headline": "少即是多，智能本应安静。",
       "tagline": "ESSENTIAL",
       "coverTagline": "LESS BUT BETTER",
-      "coverPhoto": "/proposal/photos/study.jpg",
+      "coverPhoto": "/proposal/photos/study.webp",
       "colors": {
         "paper": "#ffffff",
         "ink": "#111111",
@@ -269,7 +269,7 @@
       "headline": "每一个清晨，都被温柔唤醒。",
       "tagline": "WARM HOME",
       "coverTagline": "GOOD MORNING, HOME",
-      "coverPhoto": "/proposal/photos/cover-dawn.jpg",
+      "coverPhoto": "/proposal/photos/cover-dawn.webp",
       "colors": {
         "paper": "#f5eee4",
         "ink": "#3e2d25",
@@ -294,7 +294,7 @@
       "headline": "雅致如瓷，静享东方。",
       "tagline": "ORIENTAL LIVING",
       "coverTagline": "ORIENTAL SERENITY",
-      "coverPhoto": "/proposal/photos/cover-jade.jpg",
+      "coverPhoto": "/proposal/photos/cover-jade.webp",
       "colors": {
         "paper": "#f7f4ec",
         "ink": "#2e2b25",
@@ -319,7 +319,7 @@
       "headline": "让日常，轻柔而从容。",
       "tagline": "QUIET EVERYDAY",
       "coverTagline": "LIGHT, SPACE AND EVERYDAY LIFE",
-      "coverPhoto": "/proposal/photos/living.jpg",
+      "coverPhoto": "/proposal/photos/living.webp",
       "colors": {
         "paper": "#f3f7f6",
         "ink": "#293f45",
@@ -344,7 +344,7 @@
       "headline": "空间有序，生活自如。",
       "tagline": "SPACES IN ORDER",
       "coverTagline": "RESIDENTIAL DESIGN STUDY",
-      "coverPhoto": "/proposal/photos/stairs.jpg",
+      "coverPhoto": "/proposal/photos/stairs.webp",
       "colors": {
         "paper": "#eff0ed",
         "ink": "#252c30",
@@ -544,7 +544,7 @@
         "玄关灯先亮，客厅主灯随后亮起",
         "窗帘打开，需要时空调开启"
       ],
-      "photo": "/proposal/photos/scenes/arrive-home.jpg",
+      "photo": "/proposal/photos/scenes/arrive-home.webp",
       "credit": "Brian Babb / Unsplash"
     },
     {
@@ -559,7 +559,7 @@
       "requiredDevices": [],
       "anyDevices": ["touch-panel", "switch-1", "switch-2", "switch-3", "switch-4", "smart-lock"],
       "steps": ["玄关面板或手机按「离家」", "全屋灯光、窗帘关闭", "摄像头、门磁进入布防状态"],
-      "photo": "/proposal/photos/scenes/leave-home.jpg",
+      "photo": "/proposal/photos/scenes/leave-home.webp",
       "credit": "Felix Mulderrig / Unsplash"
     },
     {
@@ -574,7 +574,7 @@
       "requiredDevices": [],
       "anyDevices": ["downlight", "ceiling-light", "pendant-light", "spotlight", "panel-light"],
       "steps": ["客厅面板按「会客」", "主灯、筒灯全亮", "窗帘打开"],
-      "photo": "/proposal/photos/scenes/guest.jpg",
+      "photo": "/proposal/photos/scenes/guest.webp",
       "credit": "Zac Gudakov / Unsplash"
     },
     {
@@ -641,7 +641,7 @@
       "requiredDevices": [],
       "anyDevices": ["smoke-sensor"],
       "steps": ["烟感检测到异常", "本地声光报警", "手机收到推送"],
-      "photo": "/proposal/photos/scenes/kitchen-safety.jpg",
+      "photo": "/proposal/photos/scenes/kitchen-safety.webp",
       "credit": "Lotus Design N Print / Unsplash"
     },
     {
@@ -656,7 +656,7 @@
       "requiredDevices": ["water-sensor"],
       "anyDevices": [],
       "steps": ["水浸探头检测到积水", "手机立即收到推送"],
-      "photo": "/proposal/photos/scenes/bathroom-leak.jpg",
+      "photo": "/proposal/photos/scenes/bathroom-leak.webp",
       "credit": "Murad Kerimli / Unsplash"
     },
     {
@@ -671,7 +671,7 @@
       "requiredDevices": ["motion-sensor"],
       "anyDevices": [],
       "steps": ["人体传感器持续记录活动", "设定时间内无活动时提醒家人"],
-      "photo": "/proposal/photos/scenes/elder-care.jpg",
+      "photo": "/proposal/photos/scenes/elder-care.webp",
       "credit": "Keith Tanner / Unsplash"
     },
     {
@@ -686,7 +686,7 @@
       "requiredDevices": [],
       "anyDevices": ["camera", "contact-sensor", "doorbell", "smart-lock"],
       "steps": ["离家后自动布防", "门磁 / 摄像头发现异常", "推送提醒并保存录像"],
-      "photo": "/proposal/photos/scenes/security-alarm.jpg",
+      "photo": "/proposal/photos/scenes/security-alarm.webp",
       "credit": "Alan J. Hendry / Unsplash"
     },
     {
@@ -701,7 +701,7 @@
       "requiredDevices": [],
       "anyDevices": ["ap-node", "ceiling-ap", "ac-router"],
       "steps": ["AC 路由统一管理", "各房间 AP 覆盖，自动漫游"],
-      "photo": "/proposal/photos/scenes/whole-wifi.jpg",
+      "photo": "/proposal/photos/scenes/whole-wifi.webp",
       "credit": "User_Pascal / Unsplash"
     },
     {
@@ -716,7 +716,7 @@
       "requiredDevices": ["motion-sensor"],
       "anyDevices": [],
       "steps": ["人体传感器感应到有人", "灯光自动亮起，夜间自动降低亮度"],
-      "photo": "/proposal/photos/scenes/motion-on.jpg",
+      "photo": "/proposal/photos/scenes/motion-on.webp",
       "credit": "Franco Debartolo / Unsplash"
     },
     {
@@ -731,7 +731,7 @@
       "requiredDevices": ["motion-sensor"],
       "anyDevices": [],
       "steps": ["持续无人 3 分钟", "灯光自动关闭"],
-      "photo": "/proposal/photos/scenes/motion-off.jpg",
+      "photo": "/proposal/photos/scenes/motion-off.webp",
       "credit": "Spencer Plouzek / Unsplash"
     },
     {
@@ -746,7 +746,7 @@
       "requiredDevices": ["speaker"],
       "anyDevices": [],
       "steps": ["对音箱说「广播：开饭了」", "其他房间音箱同步播放"],
-      "photo": "/proposal/photos/scenes/intercom.jpg",
+      "photo": "/proposal/photos/scenes/intercom.webp",
       "credit": "Tim Schmidbauer / Unsplash"
     }
   ]

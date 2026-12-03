@@ -57,25 +57,9 @@ export const proposalAiSpec: PluginAiSpec = {
       category: '交付话术',
       description:
         '结合「方案演示」与「文档风格包」，生成客户汇报话术、三阶段付款说明与共同验收清单',
-      modelHint: 'fast',
-      recommendedModelId: 'deepseek-flash',
       requiredPlugins: ['proposal', 'doc-styles'],
-      variables: [
-        {
-          key: 'paymentSplit',
-          label: '付款比例',
-          defaultValue: '40% / 50% / 10%',
-          options: ['40% / 50% / 10%', '30% / 60% / 10%', '50% / 40% / 10%'],
-        },
-        {
-          key: 'warranty',
-          label: '质保与维护',
-          defaultValue: '设备质保 12 个月，含 1 年上门联调',
-          options: ['设备质保 12 个月，含 1 年上门联调', '设备质保 24 个月，含季度巡检'],
-        },
-      ],
       promptTemplate:
-        '请调用「方案演示」与「文档风格包」插件，按栖序提案「08 服务交付 · 付款与确认」结构，采用【{paymentSplit}】付款节点与【{warranty}】条款，生成给客户的方案汇报话术与现场验收确认要点。',
+        '请调用「方案演示」与「文档风格包」插件，按栖序提案「08 服务交付 · 付款与确认」结构，采用【40% / 50% / 10%】付款节点与【设备质保 12 个月，含 1 年上门联调】条款，生成给客户的方案汇报话术与现场验收确认要点。',
     },
     {
       id: 'tpl-proposal-pick',
@@ -83,30 +67,9 @@ export const proposalAiSpec: PluginAiSpec = {
       category: '交付话术',
       description:
         '根据业主装修风格与沟通阶段，从方案模板库中挑选最合适的提案模板并生成开场汇报要点',
-      modelHint: 'fast',
-      recommendedModelId: 'deepseek-flash',
       requiredPlugins: ['proposal'],
-      variables: [
-        {
-          key: 'clientProfile',
-          label: '业主与装修风格',
-          defaultValue: '改善型三房 · 现代原木风家庭',
-          options: [
-            '改善型三房 · 现代原木风家庭',
-            '别墅大宅 · 高净值业主',
-            '年轻科技控 · 极简现代风',
-            '新中式大平层 · 三代同堂',
-          ],
-        },
-        {
-          key: 'meetingStage',
-          label: '汇报时机',
-          defaultValue: '首次方案沟通',
-          options: ['首次方案沟通', '比价与预算速览', '深化定稿与签约汇报'],
-        },
-      ],
       promptTemplate:
-        '当前客户属于【{clientProfile}】，处于【{meetingStage}】阶段。请调用 recommend_proposal_template 工具推荐最合适的方案模板，并给出 3 条针对该客户的提案讲解建议。',
+        '当前客户属于【我提供的客户画像】，处于【当前沟通阶段】阶段。请调用 recommend_proposal_template 工具推荐最合适的方案模板，并给出 3 条针对该客户的提案讲解建议。',
     },
   ],
 }

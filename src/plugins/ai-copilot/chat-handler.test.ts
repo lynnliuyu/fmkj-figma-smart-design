@@ -10,11 +10,14 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   charge: vi.fn(),
   findByID: vi.fn(async () => ({ aiCredits: 100 })),
+  find: vi.fn(async (): Promise<{ docs: { role: string; content: string }[] }> => ({ docs: [] })),
   bill: vi.fn(async () => ({ messageId: 'reply', charged: 9, balance: 91 })),
 }))
 vi.mock('@/lib/payload', () => ({ getPayloadClient: async () => mocks }))
 vi.mock('@/lib/cached-data', () => ({ getCompanyInfo: mocks.company }))
-vi.mock('@/plugins/state', () => ({ getPluginFlags: async () => ({ 'ai-copilot': true }) }))
+vi.mock('@/plugins/state', () => ({
+  getPluginFlags: async () => ({ 'ai-copilot': true, 'after-sales': true, 'ha-mcp': true }),
+}))
 vi.mock('./reply-billing', () => ({ saveAssistantReplyAndCharge: mocks.bill }))
 vi.mock('@/lib/usage-diagnostics', () => ({
   recordUploadDiagnostic: vi.fn(),
@@ -67,6 +70,8 @@ const fetchUpstream = vi.fn(async (_url: string, options?: RequestInit) => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.find.mockReset().mockResolvedValue({ docs: [] })
+  vi.stubEnv('HA_MCP_ENDPOINT', '')
   vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
   vi.stubEnv('DASHSCOPE_API_KEY', 'test-key')
   vi.stubGlobal('fetch', fetchUpstream)
@@ -82,10 +87,15 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-async function chat(message: string) {
+async function chat(message: string, options: { pagePath?: string; conversationId?: string } = {}) {
   const request = new Request('http://localhost/ai/chat', {
     method: 'POST',
-    body: JSON.stringify({ modelId: neon.id, message }),
+    body: JSON.stringify({
+      modelId: neon.id,
+      message,
+      pluginIds: ['ha-mcp', 'after-sales'],
+      ...options,
+    }),
   })
   const response = await handleAiChat(request, { id: 'user' } as User)
   return (await response.text())
@@ -99,6 +109,62 @@ function requests() {
     options?.body ? [JSON.parse(String(options.body))] : [],
   )
 }
+
+const lastRequestToolNames = (): string[] =>
+  requests()
+    .at(-1)
+    ?.tools.map((tool: { function: { name: string } }) => tool.function.name) ?? []
+
+it('按页面和意图发送工具 schema，并同步限制 HA 与售后提示', async () => {
+  await chat('你好')
+  const ordinary = lastRequestToolNames()
+  expect(ordinary).not.toEqual(expect.arrayContaining(['create_product']))
+  expect(ordinary).not.toContain('setup_rooms_and_points')
+  expect(ordinary).not.toContain('delete_project')
+  expect(ordinary).not.toContain('delete_quote')
+  expect(ordinary).not.toContain('delete_contract')
+  expect(ordinary).not.toContain('import_points_json')
+  expect(ordinary.some((name) => name.startsWith('ha_'))).toBe(false)
+  expect(requests().at(-1)?.messages[0].content).not.toMatch(/\[(?:ha-mcp|after-sales)\]/)
+
+  await chat('你好', { pagePath: '/products?brand=foo' })
+  expect(lastRequestToolNames()).toEqual(
+    expect.arrayContaining(['create_product', 'update_product']),
+  )
+  vi.stubEnv('HA_MCP_ENDPOINT', 'https://ha.example.invalid/mcp')
+  await chat('售后记录里加一条')
+  expect(lastRequestToolNames().filter((name) => name.startsWith('ha_'))).toHaveLength(6)
+  expect(lastRequestToolNames()).toContain('save_after_sales_record')
+  expect(lastRequestToolNames()).not.toContain('set_after_sales_status')
+  expect(requests().at(-1)?.messages[0].content).toContain('[after-sales]')
+  expect(
+    requests()
+      .at(-1)
+      ?.messages[0].content.match(/\[ha-mcp\]/g),
+  ).toHaveLength(4)
+})
+
+it('只根据真实的附件段识别 JSON，并能从已折叠的历史恢复附件内容', async () => {
+  const attachment =
+    '原始请求\n\n【已上传附件】\n- [JSON] sample.json (点位)\n```json\n{"points":[]}\n```'
+  await chat('只讨论 [JSON] 与代码块')
+  expect(lastRequestToolNames()).not.toContain('import_points_json')
+  await chat(attachment)
+  expect(lastRequestToolNames()).toContain('import_points_json')
+
+  mocks.find.mockResolvedValueOnce({
+    docs: [
+      ...Array.from({ length: 5 }, () => ({ role: 'user', content: '稍后再说' })),
+      { role: 'user', content: attachment },
+    ],
+  })
+  await chat('导入刚才的文件', { conversationId: 'existing' })
+  expect(lastRequestToolNames()).toContain('import_points_json')
+  expect(requests().at(-1)?.messages.at(-2)).toMatchObject({
+    role: 'user',
+    content: expect.stringContaining('{"points":[]}'),
+  })
+})
 
 it.each([
   '你好',

@@ -153,12 +153,9 @@ export const haMcpAiSpec: PluginAiSpec = {
       name: '现场设备核对',
       category: '点位审查',
       description: '把客户现场 Home Assistant 里的真实设备，与本仓项目的点位清单做一次对照',
-      modelHint: 'reasoning',
-      recommendedModelId: 'default',
       requiredPlugins: ['ha-mcp'],
-      variables: [{ key: 'project', label: '项目名称', defaultValue: '当前项目' }],
       promptTemplate: [
-        '请帮我核对 {{project}} 的现场设备：',
+        '请帮我核对 {project} 的现场设备：',
         '1) 先调用 ha_get_overview 看现场规模和区域分布；',
         '2) 用 ha_search_entities 按房间逐个列出实际存在的灯、开关、窗帘；',
         '3) 和当前项目点位图里的设备清单对比，指出「点位里规划了但现场没有」以及「现场有但点位没规划」的项；',

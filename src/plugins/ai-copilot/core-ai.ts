@@ -28,13 +28,8 @@ export const coreAiSpec: PluginAiSpec = {
     'images:generate',
   ],
   guidance: [
-    '当用户提出创建或修改请求时，主动调用对应工具直接完成操作（可分多步连续调用，例如：新建项目 → 布置房间和点位 → 智能选型 → 生成报价单），不要只给口头步骤。',
-    '当用户上传了真实户型图图片时，严禁调用 setup_rooms_and_points 生成网格默认点位！按图型处理，开关、插座和灯具只照图识别，纯户型和家具布置图可规划智能核心设备。通过 add_floor_sheet 使用服务器识图结果，或通过 import_points_json 导入用户提供的坐标。',
-    '当用户要求生成图片、画效果图、方案配图、场景图时，必须调用 generate_image 工具；不要声称已生成图片但没有调用。用户上传了参考图时设置 useAttachedImage=true。生成后把视觉质检结论告诉用户，质检分低于 7 时主动提出重新生成。',
-    '项目已有户型图纸、用户要求规划或补齐 AP、窗帘、传感器、摄像头、中控屏、音箱、网关、VRF 等智能设备时，调用 plan_points_with_vision（视觉模型看图按规范布点），不要调用 setup_rooms_and_points。',
-    '当用户上传或粘贴别家的报价单 / 设备清单要求比价时：先逐行识别品名、品牌、型号、数量与单价（安装调试、布线辅材等服务项放入 fees），再调用 create_quote_from_competitor 生成对比报价单，最后按行总结匹配型号与差价，不要把外店的服务项当成设备。',
-    '用户要求移动、删除、新增单个点位，或修改房间名称/区域范围时：先调用 list_point_map 拿到真实 id，再调用 edit_point_map 直接改；不要回答「请你自己在点位图里拖动」。坐标是点位图场景坐标，用户说厘米等真实尺寸时按场景比例估算并说明依据，不确定就先确认。',
-    '用户要求删除项目/报价/合同、增改产品、登记售后维保、修改交付物或分享设置、修改公司抬头时，直接调用对应工具完成（delete_project / delete_quote / delete_contract / create_product / update_product / save_after_sales_record / update_project_archive_settings / update_company_settings）；工具拒绝时如实转述原因，不要改成让用户自己去操作。',
+    '开关、插座和灯具只照图识别。纯户型图或家具布置图可以规划智能设备。添加或重新识别户型图时读取服务端结果，复用已有图纸，禁止手填猜测坐标。',
+    '处理竞品报价时，先核对识图结论或用户提供的逐行数据，把安装、调试与辅材列为费用；有看不清的型号或单价先向用户确认。',
   ],
   knowledge: [
     {
@@ -64,25 +59,9 @@ export const coreAiSpec: PluginAiSpec = {
       category: '选型报价',
       description:
         '上传外店报价单截图或粘贴 Excel 表格，AI 逐行识别并匹配本平台同级型号，在当前项目生成对比报价单与差价分析',
-      modelHint: 'vision',
-      recommendedModelId: 'qwen-vl-plus',
       requiredPlugins: [],
-      variables: [
-        {
-          key: 'strategy',
-          label: '匹配策略',
-          defaultValue: '同级优先',
-          options: ['同级优先', '同品牌优先', '性价比优先'],
-        },
-        {
-          key: 'brand',
-          label: '优先品牌',
-          defaultValue: '不限',
-          options: ['不限', 'Aqara', '小米', '领普', '易来', '华为'],
-        },
-      ],
       promptTemplate:
-        '我上传了客户从别家拿来的报价单（截图或粘贴的表格）。请先逐行识别品名、品牌、型号、数量和单价，安装调试、线材辅材等服务项单独列为费用；然后按【{strategy}】策略（优先品牌：{brand}）调用「竞品报价单转配单」工具，在当前项目生成对比报价单。最后用表格列出每行匹配到的型号、单价差和整单差价，并给出 3 条向业主解释我们方案优势的话术。',
+        '我上传了客户从别家拿来的报价单（截图或粘贴的表格）。请先逐行识别品名、品牌、型号、数量和单价，安装调试、线材辅材等服务项单独列为费用；然后按【同级优先】策略（优先品牌：不限）调用「竞品报价单转配单」工具，在当前项目生成对比报价单。最后用表格列出每行匹配到的型号、单价差和整单差价，并给出 3 条向业主解释我们方案优势的话术。',
     },
   ],
   tools: [
@@ -177,7 +156,7 @@ export const coreAiSpec: PluginAiSpec = {
       name: 'add_floor_sheet',
       title: '添加户型图纸',
       description:
-        '将户型图纸添加或更新到当前关联项目的点位图中。当用户说「重新生成点位 / 重新识别刚才的图纸 / 改成导入全部点位」时，绝不要让用户重新上传图片！直接调用本工具（可省略 url 和 mediaId，服务端会自动复用当前项目已有的图纸或历史上传图纸），并设置 replaceExisting=true（及按需设置 redetect=true）即可原地重新识别并替换点位。',
+        '添加户型图及服务端识别结果。重新生成或切换导入范围时复用已有图纸，无需重传；按需传 replaceExisting 或 redetect。',
       cost: 1,
       permissions: ['point-map:write'],
       scope: 'project',
@@ -235,7 +214,7 @@ export const coreAiSpec: PluginAiSpec = {
       name: 'import_points_json',
       title: '导入点位JSON',
       description:
-        '将用户拖入上传或粘贴的 fmkj-points 格式点位识别 JSON（含 sheets / areas / points）直接导入到当前关联项目的点位图中。',
+        '将 fmkj-points 格式点位识别 JSON（含 sheets / areas / points）直接导入到当前关联项目的点位图中。',
       cost: 1,
       permissions: ['point-map:write'],
       scope: 'project',
@@ -263,7 +242,7 @@ export const coreAiSpec: PluginAiSpec = {
       name: 'setup_rooms_and_points',
       title: '点位图房间与布点',
       description:
-        '仅用于【没有上传户型图】的纯文字需求项目，在空白示意图上创建房间框和设备点位。只布置 WiFi AP、网络面板、窗帘电轨、网关、中控屏、VRF 控制器、人体传感器、音箱、摄像头；开关、插座、灯具没有图纸准确点位时不生成。如果项目已经上传了真实户型图（非空白图），严禁调用此工具生成网格默认点位！',
+        '仅用于【没有上传户型图】的纯文字需求项目，在空白示意图上创建房间框和设备点位。只布置 WiFi AP、网络面板、窗帘电轨、网关、中控屏、VRF 控制器、人体传感器、音箱、摄像头；开关、插座、灯具没有图纸准确点位时不生成。',
       cost: 2,
       permissions: ['point-map:write'],
       scope: 'project',
@@ -321,7 +300,7 @@ export const coreAiSpec: PluginAiSpec = {
       name: 'search_products',
       title: '产品库检索',
       description:
-        '搜索平台产品库（728 款在售产品）：可按关键词、设备类型、品牌名称、生态平台、最高价格筛选，返回产品 ID、型号、SKU、品牌、售价与成本。',
+        '搜索平台产品库：可按关键词、设备类型、品牌名称、生态平台、最高价格筛选，返回产品 ID、型号、SKU、品牌、售价与成本。',
       cost: 0.3,
       permissions: ['catalog:read'],
       scope: 'workspace',
@@ -658,6 +637,6 @@ export const coreAiSpec: PluginAiSpec = {
       },
     },
     ...pointMapToolSpecs,
-    ...adminToolSpecs,
+    ...adminToolSpecs.filter((tool) => tool.pluginId === null),
   ],
 }

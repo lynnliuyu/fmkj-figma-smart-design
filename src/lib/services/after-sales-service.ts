@@ -214,6 +214,7 @@ export async function saveServiceRecord(
   projectId: string,
   input: ServiceRecordInput,
   id?: string | null,
+  fields?: readonly string[],
 ): Promise<AfterSalesResult<{ id: string }>> {
   const payload = await getPayloadClient()
   let existingType: string | null = null
@@ -250,7 +251,11 @@ export async function saveServiceRecord(
       ? await payload.update({
           collection: 'service-records',
           id,
-          data: normalized.data,
+          data: fields
+            ? Object.fromEntries(
+                Object.entries(normalized.data).filter(([key]) => fields.includes(key)),
+              )
+            : normalized.data,
           user,
           overrideAccess: false,
           depth: 0,

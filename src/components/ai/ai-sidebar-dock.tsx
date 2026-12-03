@@ -55,7 +55,7 @@ import {
   type AiDraftState,
 } from '@/lib/ai-draft'
 import { cn } from '@/lib/utils'
-import { AI_MODELS, DEFAULT_AI_TEMPLATES, fillPromptTemplate } from '@/plugins/ai-copilot/templates'
+import { AI_MODELS, DEFAULT_AI_TEMPLATES } from '@/plugins/ai-copilot/templates'
 
 /** 空态「常用任务」三行的图标，顺序与 DEFAULT_AI_TEMPLATES.slice(0, 3) 对齐。 */
 const TASK_ICONS = [Sparkles, Ruler, FileText] as const
@@ -501,7 +501,7 @@ export function AiSidebarDock({
     const tpl = DEFAULT_AI_TEMPLATES.find((t) => t.id === id)
     if (!tpl) return
     setConnected((prev) => Array.from(new Set([...prev, ...tpl.requiredPlugins])))
-    setInput(fillPromptTemplate(tpl, {}))
+    setInput(tpl.promptTemplate)
   }
 
   async function send(raw: string) {
@@ -550,7 +550,7 @@ export function AiSidebarDock({
           if (pts.length > 0) {
             return `- [图片] ${att.name} (已自动适配为标准图纸, mediaId: ${att.mediaId ?? ''}, URL: ${att.url ?? ''}, 建议图纸名: ${sheetTitle}, 平台已识别开关 ${att.detectedSwitchCount ?? 0} 个、灯具 ${att.detectedLightCount ?? 0} 个${pending}) —— 请调用 add_floor_sheet 工具并传入 url 与 mediaId（服务端按 mediaId 加载识别结果，无需传 detectedPoints）`
           }
-          return `- [图片] ${att.name} (已自动适配为标准图纸, mediaId: ${att.mediaId ?? ''}, URL: ${att.url ?? ''}, 建议图纸名: ${sheetTitle}, 识别点位数: 0${pending}) —— 请调用 add_floor_sheet 工具添加图纸（不传 detectedPoints），严禁调用 setup_rooms_and_points 生成任何默认点位！`
+          return `- [图片] ${att.name} (已自动适配为标准图纸, mediaId: ${att.mediaId ?? ''}, URL: ${att.url ?? ''}, 建议图纸名: ${sheetTitle}, 识别点位数: 0${pending}) —— 请调用 add_floor_sheet 工具添加图纸（不传 detectedPoints）！`
         }
         if (att.kind === 'json') {
           return `- [JSON] ${att.name} (${att.summary ?? ''}) —— 可调用 import_points_json 工具直接导入，内容如下：\n\`\`\`json\n${att.textContent}\n\`\`\``
@@ -1058,9 +1058,7 @@ export function AiSidebarDock({
                 label="仅导入开关"
                 className="rounded-full text-xs"
                 onClick={() =>
-                  void send(
-                    '请将上传的户型图添加到当前项目点位图，仅导入识别到的开关点位（importMode=switches）',
-                  )
+                  void send('请将上传的户型图添加到当前项目点位图，仅导入识别到的开关点位')
                 }
               />
               <Button
@@ -1070,9 +1068,7 @@ export function AiSidebarDock({
                 label="导入全部（开关+灯具）"
                 className="rounded-full text-xs text-muted-foreground"
                 onClick={() =>
-                  void send(
-                    '请将上传的户型图添加到当前项目点位图，导入识别到的全部开关与灯具点位（importMode=all）',
-                  )
+                  void send('请将上传的户型图添加到当前项目点位图，导入识别到的全部开关与灯具点位')
                 }
               />
               <Button
@@ -1082,9 +1078,7 @@ export function AiSidebarDock({
                 label="仅添加干净底图"
                 className="rounded-full text-xs text-muted-foreground"
                 onClick={() =>
-                  void send(
-                    '请只将上传的户型图作为干净底图添加到点位图，不自动生成任何点位（importMode=none）',
-                  )
+                  void send('请只将上传的户型图作为干净底图添加到点位图，不自动生成任何点位')
                 }
               />
             </div>
@@ -1105,7 +1099,9 @@ export function AiSidebarDock({
             projects={projectList}
             selectedProjectId={projectId}
             onSelectProject={routeProjectId ? undefined : setProjectId}
-            templates={DEFAULT_AI_TEMPLATES.map((t) => ({ id: t.id, name: t.name }))}
+            templates={DEFAULT_AI_TEMPLATES.filter((t) =>
+              ['tpl-competitor-quote', 'tpl-wiring-deep', 'tpl-qixu-handover'].includes(t.id),
+            ).map((t) => ({ id: t.id, name: t.name }))}
             onPickTemplate={pickTemplate}
             attachments={attachments}
             onAddFiles={(files) => void handleAddFiles(files)}

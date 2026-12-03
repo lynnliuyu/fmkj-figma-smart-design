@@ -15,7 +15,7 @@ export const pointMapToolSpecs: AiToolSpec[] = [
     name: 'list_point_map',
     title: '查看点位图',
     description:
-      '读取当前项目点位图的紧凑摘要：图纸（sheetId）、房间/区域（id、名称、范围或多边形）和点位（id、代号、设备类型、场景坐标、所属图纸/房间、型号）。当用户要求移动、删除、新增或修改某个点位/房间，或询问「客厅有哪些点位」「这个点位在哪」时，先调用本工具拿到真实 id，再用 edit_point_map 执行；不要凭空编造 id。坐标是点位图场景坐标（点位中心，与编辑器一致），不是毫米或比例。',
+      '读取图纸、房间和点位摘要及真实 ID。修改前用本工具获取 ID；坐标为编辑器场景中的点位中心。',
     cost: 0.2,
     permissions: ['point-map:read'],
     scope: 'project',
@@ -35,7 +35,7 @@ export const pointMapToolSpecs: AiToolSpec[] = [
     name: 'edit_point_map',
     title: '编辑点位图',
     description:
-      '按 id 逐条修改当前项目的点位图，一次调用可组合多个 add / move / remove / update。适用场景：用户说「把客厅那个插座往右移 20 厘米」「删掉主卧的人体传感器」「在书房加一个双开」「把主卧改名为次卧并调一下区域范围」等。执行前先用 list_point_map 拿到点位/房间的真实 id（或用 add 新增后返回的 id）；不要编造 id。坐标使用点位图场景坐标（点位中心）：move 可用 x/y 绝对坐标或 dx/dy 相对偏移；add 可只给 sheetId/roomId 让点位落在图纸/房间中心。单次最多 50 条，超出时整批不执行。每条编辑都会返回成功或跳过原因，不会静默失败。',
+      '按 list_point_map 或新增结果的 ID 批量编辑点位或房间。坐标为点位中心。可组合新增、移动、删除、修改，最多 50 条，逐条返回结果。',
     cost: 1,
     permissions: ['point-map:write'],
     scope: 'project',
@@ -56,8 +56,7 @@ export const pointMapToolSpecs: AiToolSpec[] = [
             properties: {
               type: {
                 type: 'string',
-                description:
-                  '设备类型（字典值或中文名）：switch-1/2/3/4（单/双/三/四开）、socket、socket-double、socket-usb、downlight、spotlight、track-light、ceiling-light、light-strip、curtain-track、motion-sensor、contact-sensor、water-sensor、smoke-sensor、temp-sensor、camera、doorbell、smart-lock、gateway、touch-panel、speaker、ac-router、ap-node、network-panel、vrf-controller 等',
+                description: '设备类型字典值或中文名，例如 switch-2、人体传感器。',
               },
               label: {
                 type: 'string',

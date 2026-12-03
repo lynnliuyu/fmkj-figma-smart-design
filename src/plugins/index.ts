@@ -30,11 +30,11 @@ const RAW_PLUGINS: AppPlugin[] = [
     category: 'ai', // AI 能力：会话里做户型识别、风格化与智能布点
     stage: 'global',
     tagline: '在任何页面直接问 AI，让它帮你识图、选型、写说明',
-    name: 'AI 对话侧栏（高级）',
-    description: '侧边栏常驻 AI 助手，支持户型图识别、技能模板与跨插件自动执行。',
+    name: 'AI 助手',
+    description: '通过悬浮对话识别图纸、规划点位、选型和处理报价与合同。',
     status: 'ready',
-    where: '任何页面右侧常驻栏',
-    provides: ['侧边栏常驻对话', '对话技能模板', '多模型与积分', '跨插件联动'],
+    where: '工作台右下角 AI 气泡',
+    provides: ['悬浮对话', '技能模板', '识图与布点', '项目操作'],
   },
   {
     id: 'doc-styles',
@@ -164,7 +164,7 @@ const RAW_PLUGINS: AppPlugin[] = [
       '五套模板，均含正反面，标准尺寸 90 × 54 mm。改好姓名、头衔、电话和网站后，可导出约 914 dpi 的 PNG，也可勾选多套模板打包成 ZIP。',
     status: 'ready',
     where: '能力中心 → 全部工具、/capabilities/business-card',
-    provides: ['4 套版式', '正反面', '三维预览', '300dpi PNG 导出', '多版 ZIP 打包'],
+    provides: ['5 套版式', '正反面', '三维预览', '约 914 dpi PNG 导出', '多版 ZIP 打包'],
   },
 ]
 

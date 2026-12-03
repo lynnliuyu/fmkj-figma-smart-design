@@ -40,44 +40,18 @@ export const roomInsightsAiSpec: PluginAiSpec = {
       name: '房间点位完整度审查',
       category: '点位审查',
       description: '调用「房间智能分析」插件，按户型逐间检查必配点位、安防传感器与双控遗漏',
-      modelHint: 'fast',
-      recommendedModelId: 'deepseek-flash',
       requiredPlugins: ['room-insights'],
-      variables: [
-        {
-          key: 'layout',
-          label: '户型结构',
-          defaultValue: '三室两厅两卫',
-          options: ['两室两厅一卫', '三室两厅两卫', '四室两厅三卫', '复式 / 别墅'],
-        },
-        {
-          key: 'focus',
-          label: '审查重点',
-          defaultValue: '照明回路与安防传感器',
-          options: ['照明回路与安防传感器', '全屋无主灯调光', '老人与儿童看护', '精装房后装改造'],
-        },
-      ],
       promptTemplate:
-        '请按【{layout}】户型标准，调用「房间智能分析」插件审查当前项目的点位配置（重点关注：{focus}），列出缺失点位、原因及推荐联动场景。',
+        '请按【当前项目的实际户型】户型标准，调用「房间智能分析」插件审查当前项目的点位配置（重点关注：智能设备与控制开关），列出缺失点位、原因及推荐联动场景。',
     },
     {
       id: 'tpl-wiring-deep',
       name: '水电交底与零火线预留清单',
       category: '点位审查',
       description: '针对现场水电施工交底，按点位汇总零火线、窗帘盒电源、网口与网关位置要求',
-      modelHint: 'fast',
-      recommendedModelId: 'deepseek-flash',
       requiredPlugins: ['room-insights', 'proposal'],
-      variables: [
-        {
-          key: 'stage',
-          label: '施工阶段',
-          defaultValue: '水电开槽布管前',
-          options: ['水电开槽布管前', '吊顶木工封板前', '油漆完工安装前'],
-        },
-      ],
       promptTemplate:
-        '当前项目处于【{stage}】阶段，请结合项目点位生成一份给水电工与项目经理的强弱电预留交底注意事项（含零火线、底盒深度、窗帘电源与网关网口要求）。',
+        '当前项目处于【水电开槽布管前】阶段，请结合项目点位生成一份给水电工与项目经理的强弱电预留交底注意事项（含零火线、底盒深度、窗帘电源与网关网口要求）。',
     },
   ],
 }

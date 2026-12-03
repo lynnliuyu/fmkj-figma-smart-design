@@ -11,10 +11,9 @@ import { Layout, LayoutContent, LayoutHeader } from '@astryxdesign/core/Layout'
 
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
-import { getCompanyInfo } from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
 import { AI_PERMISSIONS, isPluginId, PLUGINS } from '@/plugins'
-import { DEFAULT_AI_TEMPLATES, enabledAiModels } from '@/plugins/ai-copilot/templates'
+import { DEFAULT_AI_TEMPLATES } from '@/plugins/ai-copilot/templates'
 import { PLUGIN_DOC_STYLES } from '@/plugins/doc-styles/styles'
 import { PLUGIN_STAGES } from '@/plugins'
 import { buildTemplateGallery, getTemplatePreviewDocs } from '@/plugins/proposal/preview'
@@ -39,8 +38,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
   if (!plugin) notFound()
 
   const payload = await getPayloadClient()
-  const [company, templates, projectsRes, previewDocs] = await Promise.all([
-    getCompanyInfo(user.id),
+  const [templates, projectsRes, previewDocs] = await Promise.all([
     plugin.id === 'proposal' ? loadProposalTemplates(user) : Promise.resolve([]),
     payload.find({
       collection: 'projects',
@@ -57,7 +55,6 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
 
   const pending = plugin.status === 'coming-soon'
   const stage = PLUGIN_STAGES.find((s) => s.key === plugin.stage)!
-  const activeAiModels = enabledAiModels(company.aiModels)
   const gallery = plugin.id === 'proposal' ? buildTemplateGallery(templates, previewDocs) : null
   const projects = projectsRes.docs.map((p) => ({
     id: String(p.id),
@@ -131,43 +128,11 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
                         内置对话技能模板（{DEFAULT_AI_TEMPLATES.length} 套）
                       </span>
                       <div className="grid gap-2 sm:grid-cols-2">
-                        {DEFAULT_AI_TEMPLATES.map((tpl) => {
-                          const m =
-                            activeAiModels.find((x) => x.id === tpl.recommendedModelId) ??
-                            activeAiModels[0]
-                          return (
-                            <div key={tpl.id} className="rounded-lg border p-3">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-sm font-medium">{tpl.name}</span>
-                                <Badge
-                                  variant="neutral"
-                                  className="h-4 px-1.5 text-xs"
-                                  label={tpl.category}
-                                />
-                              </div>
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                {tpl.description}
-                              </p>
-                              <div className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-                                推荐：{m?.name} · 连接 {tpl.requiredPlugins.length} 个插件
-                              </div>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2 border-t pt-3">
-                      <div className="text-xs font-medium text-muted-foreground">可用模型</div>
-                      <div className="grid gap-2 sm:grid-cols-3">
-                        {activeAiModels.map((m) => (
-                          <div key={m.id} className="rounded-lg border p-2.5 text-xs">
-                            <div className="flex items-center justify-between font-medium">
-                              <span>{m.name}</span>
-                              <span className="text-muted-foreground tabular-nums">×{m.cost}</span>
-                            </div>
-                            <div className="mt-0.5 text-xs text-muted-foreground">{m.tag}</div>
-                          </div>
+                        {DEFAULT_AI_TEMPLATES.map((tpl) => (
+                          <section key={tpl.id} className="rounded-lg border p-3">
+                            <p className="text-sm font-medium">{tpl.name}</p>
+                            <p className="mt-1 text-xs text-muted-foreground">{tpl.description}</p>
+                          </section>
                         ))}
                       </div>
                     </div>

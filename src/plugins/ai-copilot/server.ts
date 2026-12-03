@@ -157,24 +157,7 @@ export type LlmMessage =
   | { role: 'assistant'; content: string | null; tool_calls?: LlmToolCall[] }
   | { role: 'tool'; content: string; tool_call_id: string }
 
-/** 用于区分专业与日常文字场景，两者均使用 DeepSeek。 */
-export const PRO_EXPERT_TOOLS = new Set([
-  'add_floor_sheet',
-  'import_points_json',
-  'plan_points_with_vision',
-  'smart_select',
-  'set_project_defaults',
-  'room_insights',
-  'recommend_proposal_template',
-  'create_or_update_quote',
-  'create_or_update_contract',
-  'create_quote_from_competitor',
-])
-
-const EXPERT_INTENT_RE =
-  /已上传附件|\[图片\]|点位图|户型图|开关布置|识图|智能选型|一键选型|全屋选型|回路审查|完整度审查|生成报价|报价单|竞品|合同|方案模板|规划|布点|布置/i
-
-export type RouteScene = 'vision' | 'expert' | 'fast'
+export type RouteScene = 'vision' | 'fast'
 
 const routeText = (m: AiModelConfig) => `${m.id} ${m.apiModel} ${m.name}`.toLowerCase()
 
@@ -188,47 +171,14 @@ function sceneScore(m: AiModelConfig, scene: RouteScene): number {
   return 80
 }
 
-/** 按场景给可用模型排序（已启用、已配置密钥、会员档位允许），用于 Auto 路由与失败自动切换。 */
+/** 按场景为已启用且配置密钥的模型排序。 */
 export function rankModelsForScene(
   models: AiModelConfig[] = DEFAULT_AI_MODELS,
   scene: RouteScene,
-  opts: { canAccessModel?: (m: AiModelConfig) => boolean } = {},
 ): AiModelConfig[] {
-  const pool = enabledAiModels(models, { includeAuto: false }).filter(
-    (m) =>
-      m.enabled &&
-      Boolean(resolveModelApiKey(m)) &&
-      (opts.canAccessModel ? opts.canAccessModel(m) : true),
-  )
-  return [...pool]
-    .filter((m) => sceneScore(m, scene) >= 0)
+  return enabledAiModels(models, { includeAuto: false })
+    .filter((m) => m.enabled && Boolean(resolveModelApiKey(m)) && sceneScore(m, scene) >= 0)
     .sort((a, b) => sceneScore(b, scene) - sceneScore(a, scene))
-}
-
-export function inferRouteScene(opts: {
-  hasImage?: boolean
-  userText?: string
-  calledToolNames?: string[]
-}): RouteScene {
-  if (opts.hasImage) return 'vision'
-  if (
-    (opts.calledToolNames ?? []).some((n) => PRO_EXPERT_TOOLS.has(n)) ||
-    EXPERT_INTENT_RE.test(opts.userText ?? '')
-  )
-    return 'expert'
-  return 'fast'
-}
-
-export function resolveAutoRouteModel(
-  models: AiModelConfig[] = DEFAULT_AI_MODELS,
-  opts: Parameters<typeof inferRouteScene>[0] & {
-    canAccessModel?: (m: AiModelConfig) => boolean
-  } = {},
-): { model: AiModelConfig | null; reason: RouteScene } {
-  const scene = inferRouteScene(opts)
-  const model = rankModelsForScene(models, scene, opts)[0]
-  if (model) return { model, reason: scene }
-  return { model: rankModelsForScene(models, 'fast', opts)[0] ?? null, reason: 'fast' }
 }
 
 export class AiError extends Error {
@@ -616,15 +566,14 @@ export async function stream(
 
 export type PromptExtra = {
   userName?: string | null
-  membershipLabel?: string | null
   credits?: number | null
   pageLabel?: string | null
-  hasImages?: boolean
 }
 
 /** 系统提示词：身份、业务背景、看图与输出规范、已激活插件指导原则与当前项目概况。 */
 export function systemPrompt(
   project: Awaited<ReturnType<typeof loadProjectDocs>> | null,
+  tools: AiTool[],
   pluginIds: string[] = [],
   flags?: PluginFlags,
   sessionUploads: { name: string; mediaId: string; url: string }[] = [],
@@ -641,26 +590,13 @@ export function systemPrompt(
   })
   const lines = [
     '你是「繁梦空间」（FMKJ）全屋智能家居方案设计平台的 AI 助手，服务对象是方案设计师和安装团队。',
-    `现在是北京时间 ${now}。${extra.userName ? `当前用户：${extra.userName}${extra.membershipLabel ? `（${extra.membershipLabel}` : ''}${extra.credits != null ? `${extra.membershipLabel ? '，' : '（'}剩余 ${extra.credits} 积分）` : extra.membershipLabel ? '）' : ''}。` : ''}${extra.pageLabel ? `用户当前所在页面：${extra.pageLabel}。` : ''}`,
+    `现在是北京时间 ${now}。${extra.userName ? `当前用户：${extra.userName}${extra.credits != null ? `（剩余 ${extra.credits} 积分）` : ''}。` : ''}${extra.pageLabel ? `用户当前所在页面：${extra.pageLabel}。` : ''}`,
     '平台主流程：项目信息 → 点位图 → 报价 → 合同 → 归档。',
-    '你拥有完整的系统操作工具，可以直接替用户完成：',
-    '1. 查询/创建/修改项目与归档状态（list_projects, create_project, update_project）；',
-    '2. 将用户拖入上传的户型图添加为项目点位图图纸并写入真实识别到的点位（add_floor_sheet），或将拖入的 fmkj-points JSON 导入点位图（import_points_json）；',
-    '【重要规则】：当用户上传了户型图图片时，严禁调用 setup_rooms_and_points 生成网格默认点位！开关、插座和灯具只照图识别。纯户型图或家具布置图按识别出的空间规划智能核心设备，结果可与图纸一起导入。导入图纸时读取服务器的识图结果，禁止手填猜测坐标。',
-    '【防失忆规则】：当用户在后续对话中说「重新生成 / 重新识别刚才的图 / 把全部点位导进去 / 只导开关」时，绝不要让用户重新上传图片！直接调用 add_floor_sheet 工具（可直接使用下方「当前项目已有图纸」或「本会话已上传图纸」中的 url 和 mediaId，甚至省略 url 让服务端自动复用当前图纸），并设置 replaceExisting=true（若需重新调用识别器则同时设置 redetect=true）。',
-    '【看图规则】「【视觉识图结论】」包含图纸识别结果或附件分析。回答以其中的房间、数量、文字和型号为依据。「无法辨认/存疑」请提醒用户核对；识别进行中或失败时说明状态，不编造内容或坐标。普通图纸导入复用已有结果。非户型图片（实景照片、报价单截图、效果图）不要调用 add_floor_sheet。',
-    '【视觉布点】项目已上传户型图后，用户要求规划/补齐/布置 AP、网络面板、窗帘、网关、中控屏、传感器、摄像头、音箱、VRF 等智能设备时，调用 plan_points_with_vision（视觉模型看图按设计规范布点）；不要调用 setup_rooms_and_points。开关、插座、灯具只照图识别，不得凭空规划。',
-    '【生图】用户要求生成效果图、场景图、方案配图时调用 generate_image；用户上传了参考图（户型图、实景照片、效果图）并希望据此出图时设置 useAttachedImage=true，平台会先由视觉模型理解参考图再生成，并在生成后做视觉质检。',
-    '【竞品报价】用户上传别家报价单截图时，按「【视觉识图结论】」中的逐行转写调用 create_quote_from_competitor；转写里看不清的行要向用户确认，不要猜测型号和单价。',
-    '3. 检索 728 款产品库、按平台与档次一键选型或指定某类设备的默认产品（search_products, smart_select, set_project_defaults）；',
-    '4. 进行房间点位完整度审查（room_insights）与按业主画像推荐方案模板（recommend_proposal_template）；',
-    '5. 从点位图直接生成报价单草稿、修改报价单优惠/附加费/状态、以及增删改报价单里的单行产品明细（get_project_details, create_or_update_quote；改明细前先用 get_project_details 拿到行 id）；',
-    '6. 生成或修改项目合同、设置付款分期、标记签约与登记收款（create_or_update_contract）；',
-    '7. 生成各类打印与导出文档的直达链接（get_document_links）。',
-    '当用户提出创建或修改请求时，请主动调用对应工具直接完成操作（可分多步连续调用，例如：新建项目 → 添加户型图 → 智能选型 → 生成报价单），不要只给口头步骤；信息不足且无法合理默认时，只问最关键的一个问题。',
+    '用本轮提供的工具直接完成用户要求的操作，允许连续调用。信息不足又无法合理默认时，只问最关键的问题。需要撤下项目时可归档。',
+    '带图消息中的「【视觉识图结论】」是看图依据。引用可确认的房间、数量、文字和型号，提醒用户核对存疑内容；识别中或失败时说明状态。实景照片、报价单和效果图不能当作户型图导入。',
     '回答格式：简体中文 + Markdown（小标题、要点列表、表格），先给结论再给细节，数字与型号要准确；完成工具操作后用 2~4 句话总结结果（做了什么、数量/金额、需要用户核对的地方），再给 1~3 个可直接执行的下一步建议。',
   ]
-  const pluginLines = activePluginPromptLines(pluginIds, flags)
+  const pluginLines = activePluginPromptLines(pluginIds, flags, tools)
   if (pluginLines.length) {
     lines.push('', '已连接插件调用准则：', ...pluginLines)
   }
