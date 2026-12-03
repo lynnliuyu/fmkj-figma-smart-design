@@ -65,7 +65,7 @@ beforeEach(() => {
   mocks.getCompanyInfo.mockResolvedValue({ quoteNotes: '默认备注' })
 })
 
-type WriteArgs = { data: Record<string, any> }
+type WriteArgs = { data: Record<string, any>; id?: string }
 /** 让 mock 的参数有明确类型，断言才能安全地读到写库的 data（测试文件不参与 ESLint）。 */
 const write = <T>(result: T) => vi.fn(async (_args: WriteArgs) => result)
 
@@ -432,6 +432,171 @@ describe('syncQuoteWithPointMap：同步后保留人工改过的价格', () => {
       manualLine,
     ])
   })
+
+  // #279：点位显式关联产品时，手工换过的同类型号与单价不能被图纸型号覆盖。
+  it('点位显式关联产品时，按仅开关范围同步仍保留手工换过的型号与单价', async () => {
+    const a = product({
+      id: 'prod-a',
+      name: '三开开关 A',
+      sku: 'SW-3-A',
+      price: 259,
+      deviceType: 'switch-3',
+    })
+    const b = product({
+      id: 'prod-b',
+      name: '三开开关 B',
+      sku: 'SW-3-B',
+      price: 260,
+      deviceType: 'switch-3',
+    })
+    const light = product({
+      id: 'prod-light',
+      name: '主灯',
+      sku: 'L-1',
+      price: 430,
+      deviceType: 'ceiling-light',
+    })
+    const manual = manualProduct()
+    mocks.getCatalog.mockResolvedValue([a, b, light, manual])
+    const quote = {
+      id: 'q-1',
+      title: '项目报价（仅开关）',
+      project: 'p-1',
+      items: [
+        {
+          id: 'row-b',
+          product: 'prod-b',
+          deviceType: 'switch-3',
+          name: '三开开关 B',
+          sku: 'SW-3-B',
+          price: 260,
+          quantity: 7,
+        },
+        {
+          id: 'row-fee',
+          product: manual.id,
+          deviceType: 'switch-3',
+          name: '定制面板加工费',
+          price: 168,
+          quantity: 4,
+        },
+      ],
+      fees: [{ name: '强弱电布线技术交底', amount: 600 }],
+    }
+    const project = {
+      id: 'p-1',
+      platform: '米家',
+      defaultProducts: {},
+      pointMap: {
+        elements: [
+          ...Array.from({ length: 9 }, () => ({
+            customData: { deviceType: 'switch-3', productId: 'prod-a' },
+          })),
+          { customData: { deviceType: 'ceiling-light', productId: 'prod-light' } },
+        ],
+      },
+    }
+    const update = write({ total: 3612 })
+    mocks.getPayloadClient.mockResolvedValue({
+      findByID: vi.fn(async ({ collection }: { collection: string }) =>
+        collection === 'quotes' ? quote : project,
+      ),
+      update,
+    })
+
+    const r = await syncQuoteWithPointMap(user, 'q-1', 'switch')
+
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.scope).toBe('switch')
+    const data = update.mock.calls[0]![0].data
+    expect(data.items).toHaveLength(2)
+    expect(data.items[0]).toMatchObject({
+      id: 'row-b',
+      product: 'prod-b',
+      name: '三开开关 B',
+      sku: 'SW-3-B',
+      price: 260,
+      quantity: 9,
+    })
+    expect(data.items[1]).toMatchObject({
+      id: 'row-fee',
+      name: '定制面板加工费',
+      price: 168,
+      quantity: 4,
+    })
+    // 费用、优惠与备注不在同步范围内，只改标题与明细
+    expect(data).not.toHaveProperty('fees')
+    expect(update.mock.calls[0]![0].id).toBe('q-1')
+  })
+
+  it.each([false, true])(
+    '同类型有多个型号时分别同步，存在唯一的换型对应关系：%s',
+    async (swapped) => {
+      const a = product({
+        id: 'prod-a',
+        name: '三开开关 A',
+        sku: 'SW-3-A',
+        price: 259,
+        deviceType: 'switch-3',
+      })
+      const b = product({
+        id: 'prod-b',
+        name: '三开开关 B',
+        sku: 'SW-3-B',
+        price: 260,
+        deviceType: 'switch-3',
+      })
+      const c = product({ id: 'prod-c', price: 299, deviceType: 'switch-3' })
+      mocks.getCatalog.mockResolvedValue([a, b, c])
+      const quote = {
+        id: 'q-1',
+        title: '项目报价',
+        project: 'p-1',
+        items: [
+          {
+            id: 'row-a',
+            product: 'prod-a',
+            deviceType: 'switch-3',
+            name: '三开开关 A',
+            sku: 'SW-3-A',
+            price: 275,
+            quantity: 4,
+          },
+          ...(swapped
+            ? [{ id: 'row-c', product: 'prod-c', deviceType: 'switch-3', price: 285, quantity: 1 }]
+            : []),
+        ],
+      }
+      const project = {
+        id: 'p-1',
+        platform: '米家',
+        defaultProducts: {},
+        pointMap: {
+          elements: [
+            { customData: { deviceType: 'switch-3', productId: 'prod-a' } },
+            { customData: { deviceType: 'switch-3', productId: 'prod-b' } },
+            { customData: { deviceType: 'switch-3', productId: 'prod-b' } },
+          ],
+        },
+      }
+      const update = write({ total: 779 })
+      mocks.getPayloadClient.mockResolvedValue({
+        findByID: vi.fn(async ({ collection }: { collection: string }) =>
+          collection === 'quotes' ? quote : project,
+        ),
+        update,
+      })
+
+      expect((await syncQuoteWithPointMap(user, 'q-1')).ok).toBe(true)
+      const items = update.mock.calls[0]![0].data.items
+      expect(items).toEqual([
+        expect.objectContaining({ id: 'row-a', product: 'prod-a', price: 275, quantity: 1 }),
+        swapped
+          ? expect.objectContaining({ id: 'row-c', product: 'prod-c', price: 285, quantity: 2 })
+          : expect.objectContaining({ product: 'prod-b', price: 260, quantity: 2 }),
+      ])
+    },
+  )
 
   it('点位全部消失时明细随之清空（不留下幽灵条目）', async () => {
     const quote = {
