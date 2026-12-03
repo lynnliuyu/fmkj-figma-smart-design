@@ -84,9 +84,9 @@ export default async function TemplatesPage() {
                   <th className="px-4 py-3 text-right font-medium whitespace-nowrap">样张页数</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody className="divide-y divide-border/70">
                 {[...owner, ...construction].map((t) => (
-                  <tr key={t.value} className="align-top">
+                  <tr key={t.value} className="align-top transition-colors hover:bg-subtle/70">
                     <td className="px-4 py-3">
                       <Link
                         href={`/templates/${t.value}`}
@@ -164,12 +164,9 @@ export default async function TemplatesPage() {
                 所有模板（包括后台自定义的模板）都按同一套规则编排章节，内容只来自项目的真实数据。
               </p>
               <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_1.4fr]">
-                <ol className="space-y-3">
+                <ol className="divide-y divide-border/70 rounded-xl bg-subtle/60 px-4">
                   {ORCHESTRATION_RULES.map((r, i) => (
-                    <li
-                      key={r}
-                      className="flex gap-4 rounded-[var(--radius-container)] border bg-card p-4 text-sm leading-relaxed"
-                    >
+                    <li key={r} className="flex gap-4 py-3.5 text-sm leading-relaxed">
                       <span className="font-medium text-muted-foreground tabular-nums">
                         {String(i + 1).padStart(2, '0')}
                       </span>
@@ -177,24 +174,24 @@ export default async function TemplatesPage() {
                     </li>
                   ))}
                 </ol>
-                <div className="overflow-x-auto rounded-2xl border">
+                <div className="overflow-x-auto border-t border-border/70 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
                   <table className="w-full min-w-[520px] text-left text-sm">
-                    <thead className="bg-muted/50 text-xs text-muted-foreground">
+                    <thead className="border-b border-border/70 text-xs text-muted-foreground">
                       <tr>
-                        <th className="px-4 py-3 font-medium">章节</th>
-                        <th className="px-4 py-3 font-medium">内容</th>
-                        <th className="px-4 py-3 font-medium">页数</th>
+                        <th className="px-3 py-2.5 font-medium">章节</th>
+                        <th className="px-3 py-2.5 font-medium">内容</th>
+                        <th className="px-3 py-2.5 font-medium">页数</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y">
+                    <tbody className="divide-y divide-border/70">
                       {DECK_SECTIONS.map((s) => (
                         <tr key={s.value} className="align-top">
-                          <td className="px-4 py-3 font-medium whitespace-nowrap">{s.label}</td>
-                          <td className="px-4 py-3 text-muted-foreground">
+                          <td className="px-3 py-2.5 font-medium whitespace-nowrap">{s.label}</td>
+                          <td className="px-3 py-2.5 text-muted-foreground">
                             {s.description}
                             {s.needsPoints ? '（需要点位）' : ''}
                           </td>
-                          <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                          <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
                             {s.pages}
                           </td>
                         </tr>

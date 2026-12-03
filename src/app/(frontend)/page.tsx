@@ -1,6 +1,6 @@
 import Image from 'next/image'
 import type { Metadata } from 'next'
-import { ArrowRight, Gift, MessageCircle, Sparkles } from 'lucide-react'
+import { ArrowRight, Gift, MessageCircle } from 'lucide-react'
 
 import { CapabilityBand } from '@/components/landing/capability-band'
 import { DeliverySection } from '@/components/landing/delivery-section'
@@ -160,12 +160,8 @@ export default async function HomePage() {
           aria-labelledby="closing-title"
           className="border-t border-border/70 px-4 pt-24 pb-20 sm:px-6 sm:pt-32 sm:pb-28 lg:px-8"
         >
-          <div className="mx-auto grid max-w-5xl items-center gap-10 rounded-3xl border bg-card p-6 shadow-xs sm:p-10 lg:grid-cols-[1fr_auto]">
+          <div className="mx-auto grid max-w-5xl items-center gap-8 rounded-2xl border border-border bg-card p-6 sm:p-10 lg:grid-cols-[1fr_auto] lg:gap-12">
             <div className="space-y-5 text-left">
-              <div className="inline-flex items-center gap-1.5 rounded-full border bg-muted/50 px-3 py-1 text-xs font-medium text-muted-foreground">
-                <Sparkles className="size-3.5 text-primary" />
-                全屋智能设计师与集成商专属福利
-              </div>
               <h2 id="closing-title" className="text-headline font-medium">
                 下一个项目，从一张户型图开始
               </h2>
@@ -194,8 +190,8 @@ export default async function HomePage() {
               </div>
             </div>
 
-            <div className="flex flex-col items-center gap-3 rounded-2xl border bg-muted/30 p-5 text-center sm:min-w-56">
-              <div className="overflow-hidden rounded-xl border bg-white p-2 shadow-2xs">
+            <div className="flex flex-col items-center gap-3 border-t border-border pt-6 text-center sm:min-w-56 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-10">
+              <div className="overflow-hidden rounded-lg bg-white p-2 ring-1 ring-border">
                 <Image
                   src={wechatQrUrl}
                   alt={wechatQrCaption}

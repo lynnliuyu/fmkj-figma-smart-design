@@ -407,7 +407,7 @@ export function UsageReportsClient({ report }: { report: CustomerUsageReport }) 
             panelId="reports-panel"
             endContent={
               kpis.zeroPointSheets > 0 ? (
-                <span className="ml-1.5 rounded-full bg-amber-500/20 px-1.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                <span className="ml-1.5 rounded-full bg-amber-500/20 px-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
                   {kpis.zeroPointSheets} 待查
                 </span>
               ) : null
@@ -424,7 +424,7 @@ export function UsageReportsClient({ report }: { report: CustomerUsageReport }) 
             panelId="reports-panel"
             endContent={
               report.errorLogs.length > 0 ? (
-                <span className="ml-1.5 rounded-full bg-destructive/15 px-1.5 text-[10px] font-semibold text-destructive">
+                <span className="ml-1.5 rounded-full bg-destructive/15 px-1.5 text-xs font-semibold text-destructive">
                   {report.errorLogs.length}
                 </span>
               ) : null
@@ -514,7 +514,7 @@ export function UsageReportsClient({ report }: { report: CustomerUsageReport }) 
                                     <div className="truncate font-medium text-foreground">
                                       {c.name}
                                     </div>
-                                    <div className="truncate text-[11px] text-muted-foreground">
+                                    <div className="truncate text-xs text-muted-foreground">
                                       {c.email}
                                       {c.phone ? ` · ${c.phone}` : ''}
                                     </div>
@@ -642,7 +642,7 @@ export function UsageReportsClient({ report }: { report: CustomerUsageReport }) 
                                     </span>
                                     <span
                                       className={cn(
-                                        'shrink-0 rounded border px-1.5 py-0.2 text-[10px] font-medium',
+                                        'shrink-0 rounded border px-1.5 py-0.5 text-xs font-medium',
                                         mBadge.cls,
                                       )}
                                     >
@@ -672,7 +672,7 @@ export function UsageReportsClient({ report }: { report: CustomerUsageReport }) 
                                   </div>
                                 </div>
                               </div>
-                              <div className="mt-2.5 flex items-center justify-between border-t pt-2 text-[11px] text-muted-foreground">
+                              <div className="mt-2.5 flex items-center justify-between border-t pt-2 text-xs text-muted-foreground">
                                 <span>{formatDateTime(sh.updatedAt)}</span>
                                 <Link
                                   href={`/projects/${sh.projectId}/point-map`}
@@ -742,10 +742,7 @@ export function UsageReportsClient({ report }: { report: CustomerUsageReport }) 
                                   </TableCell>
                                   <TableCell className="w-32 max-w-none">
                                     <span
-                                      className={cn(
-                                        'rounded border px-1.5 py-0.2 text-[10px]',
-                                        mb.cls,
-                                      )}
+                                      className={cn('rounded border px-1.5 py-0.5 text-xs', mb.cls)}
                                     >
                                       {mb.text}
                                     </span>
@@ -808,7 +805,7 @@ export function UsageReportsClient({ report }: { report: CustomerUsageReport }) 
                               <div>
                                 <span className="font-medium text-foreground">{m.model}</span>
                                 {m.autoRoutedCount > 0 ? (
-                                  <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.2 text-[10px] text-primary">
+                                  <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
                                     Auto 路由 {m.autoRoutedCount} 次
                                   </span>
                                 ) : null}
@@ -935,13 +932,13 @@ export function UsageReportsClient({ report }: { report: CustomerUsageReport }) 
                                 <TableCell className="w-64 min-w-64 max-w-0">
                                   <div className="truncate font-medium">{c.title}</div>
                                   {c.projectName ? (
-                                    <div className="truncate text-[11px] text-muted-foreground">
+                                    <div className="truncate text-xs text-muted-foreground">
                                       项目：{c.projectName}
                                     </div>
                                   ) : null}
                                 </TableCell>
                                 <TableCell className="w-24 max-w-none text-center">
-                                  <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">
+                                  <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
                                     {c.model}
                                   </span>
                                 </TableCell>
@@ -1009,7 +1006,7 @@ export function UsageReportsClient({ report }: { report: CustomerUsageReport }) 
                                 <div className="flex items-center gap-2">
                                   <Badge
                                     variant="error"
-                                    className="px-1.5 py-0 text-[10px]"
+                                    className="px-1.5 py-0 text-xs"
                                     label={'异常'}
                                   />
                                   <span className="font-semibold text-foreground">
@@ -1021,7 +1018,7 @@ export function UsageReportsClient({ report }: { report: CustomerUsageReport }) 
                                   <Button
                                     variant="secondary"
                                     size="sm"
-                                    className="h-6 px-2 text-[11px]"
+                                    className="h-6 px-2 text-xs"
                                     onClick={() => {
                                       const text = `[排障日志] 时间: ${err.createdAt}\n客户: ${err.userName} (${err.userId})\n模型: ${err.modelName} (${err.modelId})\n项目ID: ${err.projectId ?? '无'}\n用户指令: ${err.promptPreview}\n报错信息: ${err.errorMessage}`
                                       void navigator.clipboard?.writeText(text)

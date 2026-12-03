@@ -77,7 +77,7 @@ export default async function SettingsPage() {
       */}
       <nav
         aria-label="设置分区"
-        className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-1 rounded-[var(--radius-container)] border bg-background/95 px-1 py-1 backdrop-blur supports-[backdrop-filter]:bg-background/80"
+        className="sticky top-0 z-10 flex flex-wrap items-center gap-1 rounded-[var(--radius-container)] bg-card px-1.5 py-1.5 shadow-2xs ring-1 ring-border"
       >
         {[
           { href: '#settings-appearance', label: '外观' },

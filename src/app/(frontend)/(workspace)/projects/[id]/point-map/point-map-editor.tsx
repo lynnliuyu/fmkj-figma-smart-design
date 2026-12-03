@@ -1478,7 +1478,7 @@ export function PointMapEditor({
                             <span className="flex min-w-0 items-center gap-2">
                               <span
                                 className={cn(
-                                  'inline-flex h-5 min-w-7 shrink-0 items-center justify-center rounded px-1 text-[10px] font-semibold tabular-nums',
+                                  'inline-flex h-5 min-w-7 shrink-0 items-center justify-center rounded px-1 text-xs font-semibold tabular-nums',
                                   active
                                     ? 'bg-primary text-primary-foreground'
                                     : 'bg-muted text-muted-foreground',
@@ -1774,10 +1774,10 @@ export function PointMapEditor({
             )}
             <section className="space-y-2 border-b border-border px-3 py-3 text-xs">
               <div className="flex items-center justify-between px-1">
-                <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                   显示范围
                 </span>
-                <span className="text-[11px] text-muted-foreground tabular-nums">
+                <span className="text-xs text-muted-foreground tabular-nums">
                   {scopedPoints.length} 个点位
                 </span>
               </div>
@@ -1795,7 +1795,7 @@ export function PointMapEditor({
                   <SegmentedControlItem key={v} value={v} label={label} />
                 ))}
               </SegmentedControl>
-              <p className="px-1 text-[11px] text-muted-foreground">
+              <p className="px-1 text-xs text-muted-foreground">
                 只显示所选专业的点位，同步报价也按这个范围。
               </p>
             </section>
@@ -1989,19 +1989,22 @@ export function PointMapEditor({
                 variant={dirty ? 'secondary' : 'ghost'}
                 isDisabled={saving || (!dirty && !saving)}
                 onClick={() => void save()}
-                className={cn('min-w-20', !dirty && 'text-muted-foreground disabled:opacity-100')}
-                tooltip={dirty ? '保存点位图（Ctrl/⌘ + S）' : '所有修改已保存'}
-                label={saving ? '保存中' : dirty ? '保存' : '已保存'}
-              >
-                {saving ? (
-                  <Loader2 className="animate-spin" />
-                ) : dirty ? (
-                  <span aria-hidden className="size-1.5 rounded-full bg-warning" />
-                ) : (
-                  <Check className="text-success" />
+                className={cn(
+                  'shrink-0 whitespace-nowrap',
+                  !dirty && 'text-muted-foreground disabled:opacity-100',
                 )}
-                {saving ? '保存中' : dirty ? '保存' : '已保存'}
-              </Button>
+                tooltip={dirty ? '保存点位图（Ctrl/⌘ + S）' : '所有修改已保存'}
+                icon={
+                  saving ? (
+                    <Loader2 className="animate-spin" />
+                  ) : dirty ? (
+                    <span aria-hidden className="size-1.5 rounded-full bg-warning" />
+                  ) : (
+                    <Check className="text-success" />
+                  )
+                }
+                label={saving ? '保存中' : dirty ? '保存' : '已保存'}
+              />
             </>
           )}
         </div>
@@ -2183,7 +2186,7 @@ export function PointMapEditor({
                 <div className="space-y-2.5 border-b border-border bg-subtle/80 px-3.5 pb-3.5">
                   {variant ? (
                     <div className="grid gap-1.5">
-                      <div className="text-[11px] font-medium text-muted-foreground">
+                      <div className="text-xs font-medium text-muted-foreground">
                         {variant.family.name} · 尺寸
                       </div>
                       <div className="flex gap-2">
@@ -2220,7 +2223,7 @@ export function PointMapEditor({
                     </div>
                   ) : null}
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-medium text-muted-foreground">旋转</span>
+                    <span className="text-xs font-medium text-muted-foreground">旋转</span>
                     <IconButton
                       variant="secondary"
 
@@ -2317,7 +2320,7 @@ export function PointMapEditor({
                   label="区域"
                   panelId="point-map-panel"
                   endContent={
-                    <span className="text-[11px] font-normal text-muted-foreground tabular-nums">
+                    <span className="text-xs font-normal text-muted-foreground tabular-nums">
                       {snap.areas.length}
                     </span>
                   }
@@ -2451,7 +2454,7 @@ export function PointMapEditor({
                       <h2 className="text-xs font-semibold text-fg-secondary">
                         设备统计{scope !== 'all' ? ` · ${pointScopeLabel(scope)}` : ''}
                       </h2>
-                      <span className="text-[11px] text-muted-foreground tabular-nums">
+                      <span className="text-xs text-muted-foreground tabular-nums">
                         共 {scopedPoints.length} 个点位
                       </span>
                     </div>
@@ -2650,7 +2653,7 @@ export function PointMapEditor({
                 <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2.5">
                   <div className="space-y-0.5 pr-3">
                     <div className="font-medium text-foreground">同时生成照明灯具点位</div>
-                    <div className="text-[11px] text-muted-foreground">
+                    <div className="text-xs text-muted-foreground">
                       开启后一并生成吸顶灯、筒射灯与灯带；关闭则仅生成智能开关、网关、AP、窗帘与传感器
                     </div>
                   </div>

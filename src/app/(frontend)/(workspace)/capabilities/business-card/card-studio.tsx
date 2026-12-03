@@ -48,7 +48,7 @@ const imageFields = [
   ['wechatQr', '微信二维码'],
 ] as const
 const selectClass =
-  'min-w-0 w-full rounded-md border border-border bg-background px-2 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring'
+  'h-9 min-w-0 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground shadow-2xs transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-ring'
 
 type View = 'flat' | '3d' | 'phone'
 
@@ -237,33 +237,35 @@ export function CardStudio({
   return (
     <section className="@container mx-auto w-full max-w-6xl min-w-0 pb-10">
       <VStack gap={5} width="100%">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="w-fit"
-          href="/capabilities/tools"
-          icon={<ArrowLeft />}
-          label="返回全部工具"
-        />
-        <PageHeader
-          title="名片工作室"
-          description={`${CARD_MM.w} × ${CARD_MM.h} mm · ${CARD_W * CARD_EXPORT_SCALE} × ${CARD_H * CARD_EXPORT_SCALE} px · ${CARD_DPI} dpi`}
-          actions={
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={reset}
-              icon={<RotateCcw />}
-              label="恢复默认"
-            />
-          }
-        />
+        <div className="flex w-full flex-col gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 w-fit text-muted-foreground hover:text-foreground"
+            href="/capabilities/tools"
+            icon={<ArrowLeft />}
+            label="返回全部工具"
+          />
+          <PageHeader
+            title="名片工作室"
+            description={`${CARD_MM.w} × ${CARD_MM.h} mm · ${CARD_W * CARD_EXPORT_SCALE} × ${CARD_H * CARD_EXPORT_SCALE} px · ${CARD_DPI} dpi`}
+            actions={
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={reset}
+                icon={<RotateCcw />}
+                label="恢复默认"
+              />
+            }
+          />
+        </div>
 
         <section className="grid w-full min-w-0 grid-cols-1 items-start gap-5 @2xl:grid-cols-[minmax(16rem,0.82fr)_minmax(0,1.18fr)]">
           <aside
             id="card-preview"
             aria-label="实时预览"
-            className="order-first min-w-0 scroll-mt-6 rounded-xl border border-border bg-card @2xl:sticky @2xl:top-4 @2xl:order-last"
+            className="order-first min-w-0 scroll-mt-6 overflow-hidden rounded-xl bg-card shadow-2xs ring-1 ring-border @2xl:sticky @2xl:top-4 @2xl:order-last"
           >
             <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3 sm:p-4">
               <h2 className="text-sm font-semibold">实时预览</h2>
@@ -445,7 +447,7 @@ export function CardStudio({
 
           <section
             aria-label="名片编辑"
-            className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-3 sm:p-4"
+            className="min-w-0 space-y-5 rounded-xl bg-card p-4 shadow-2xs ring-1 ring-border sm:p-5"
           >
             <fieldset className="min-w-0">
               <legend className="mb-3 text-sm font-semibold">模板</legend>
@@ -479,9 +481,9 @@ export function CardStudio({
               </Grid>
             </fieldset>
 
-            <fieldset className="min-w-0 border-t border-border pt-4">
+            <fieldset className="min-w-0 space-y-3 border-t border-border/70 pt-4">
               <legend className="sr-only">外观</legend>
-              <h2 className="mb-3 text-sm font-semibold">外观</h2>
+              <h2 className="text-sm font-semibold">外观</h2>
               <Grid columns={2} gap={2}>
                 {(
                   [
@@ -491,18 +493,20 @@ export function CardStudio({
                 ).map(([key, label, fallback]) => (
                   <label
                     key={key}
-                    className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border px-2 py-1 text-xs"
+                    className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 py-1.5 text-xs shadow-2xs"
                   >
-                    {label}
+                    <span className="font-medium text-fg-secondary">{label}</span>
                     <input
                       type="color"
                       value={finish[key] || fallback}
                       onChange={(event) => setFinishValue(key, event.target.value)}
-                      className="h-8 w-10 shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                      className="h-7 w-9 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-ring"
                     />
                   </label>
                 ))}
-                <label className="space-y-1 text-xs">
+              </Grid>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <label className="space-y-1 text-xs font-medium text-fg-secondary">
                   背景材质
                   <select
                     className={selectClass}
@@ -518,7 +522,7 @@ export function CardStudio({
                     <option value="satin">缎面</option>
                   </select>
                 </label>
-                <label className="space-y-1 text-xs">
+                <label className="space-y-1 text-xs font-medium text-fg-secondary">
                   排版密度
                   <select
                     className={selectClass}
@@ -532,7 +536,7 @@ export function CardStudio({
                     <option value="compact">紧凑</option>
                   </select>
                 </label>
-                <label className="space-y-1 text-xs">
+                <label className="space-y-1 text-xs font-medium text-fg-secondary">
                   边缘
                   <select
                     className={selectClass}
@@ -547,7 +551,7 @@ export function CardStudio({
                     <option value="framed">细边框</option>
                   </select>
                 </label>
-              </Grid>
+              </div>
             </fieldset>
 
             <fieldset className="min-w-0 border-t border-border pt-4">

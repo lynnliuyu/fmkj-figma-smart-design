@@ -78,7 +78,7 @@ export function ImageGenerator({ models, configured }: { models: Model[]; config
             className="mt-1.5 w-full resize-y rounded-xl border bg-background px-3.5 py-2.5 text-sm leading-relaxed outline-none focus:ring-3 focus:ring-ring/20"
             placeholder="描述空间、风格、材质、光线、镜头……"
           />
-          <p className="mt-1 text-right text-[11px] text-muted-foreground">{prompt.length}/2000</p>
+          <p className="mt-1 text-right text-xs text-muted-foreground">{prompt.length}/2000</p>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -120,7 +120,7 @@ export function ImageGenerator({ models, configured }: { models: Model[]; config
               key={i}
               type="button"
               onClick={() => setPrompt(ex)}
-              className="rounded-full border bg-background px-2.5 py-1 text-[11px] text-muted-foreground hover:bg-muted"
+              className="rounded-full border bg-background px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted"
             >
               示例 {i + 1}
             </button>
@@ -140,7 +140,7 @@ export function ImageGenerator({ models, configured }: { models: Model[]; config
           icon={<Sparkles />}
           label={busy ? `生成中… ${elapsed}s` : `生成图片 · ${model?.cost ?? 5} 积分`}
         />
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
+        <p className="text-xs leading-relaxed text-muted-foreground">
           生图通常需要 30–90 秒。生成成功后才扣积分，失败不扣。
         </p>
       </div>

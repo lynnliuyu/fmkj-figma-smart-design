@@ -167,7 +167,7 @@ export function PlacePanel({
                     {category.name}
                   </span>
                   {placed ? (
-                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
                       {placed}
                     </span>
                   ) : null}
@@ -208,12 +208,12 @@ export function PlacePanel({
                       >
                         <span className="flex w-full flex-col items-center gap-1">
                           <PointMarker type={t.value} className="size-6" />
-                          <span className="w-full truncate text-[11px] leading-tight">
+                          <span className="w-full truncate text-xs leading-tight">
                             {deviceTypeLabel(t.value)}
                           </span>
                         </span>
                         {n ? (
-                          <span className="absolute top-1 right-1 rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">
+                          <span className="absolute top-1 right-1 rounded-full bg-primary px-1.5 text-xs leading-4 font-semibold text-primary-foreground tabular-nums">
                             {n}
                           </span>
                         ) : null}
@@ -314,7 +314,7 @@ export function AreasPanel({
           ) : null}
           {groups.map((g) => (
             <section key={g.key} className="space-y-1.5">
-              <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+              <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                 {g.name}
               </h3>
               {g.items.map((a) => {
@@ -430,7 +430,7 @@ export function SelectedArea({
         />
       </div>
       {readOnly ? null : (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           拖动顶点改形状 · 拖动边中点加顶点 · 双击顶点删除
         </p>
       )}
@@ -441,7 +441,7 @@ export function SelectedArea({
               {analysis.devices.map((d) => (
                 <span
                   key={d.deviceType}
-                  className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-1.5 py-0.5 text-[11px]"
+                  className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-1.5 py-0.5 text-xs"
                 >
                   <PointMarker type={d.deviceType} className="size-3.5" />
                   {deviceTypeOf(d.deviceType)?.name}{' '}
@@ -508,7 +508,7 @@ export function TypeDefaultRow({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 px-1.5 text-[11px] text-primary hover:bg-primary/8 hover:text-primary"
+            className="h-6 px-1.5 text-xs text-primary hover:bg-primary/8 hover:text-primary"
             onClick={() => onArm(type)}
             icon={<Plus />}
             label="继续放"
@@ -574,14 +574,14 @@ export function SelectedPoint({
           <div className="text-xs font-semibold text-foreground">
             {code} · {deviceTypeOf(deviceType)?.name ?? '其他设备'}
           </div>
-          <div className="text-[11px] text-muted-foreground">
+          <div className="text-xs text-muted-foreground">
             {deviceTypeLabel(deviceType)}
             {areaName ? ` · ${areaName}` : ''}
           </div>
         </div>
       </div>
       <div className="grid gap-1.5">
-        <div className="text-[11px] font-medium text-muted-foreground">设备类型</div>
+        <div className="text-xs font-medium text-muted-foreground">设备类型</div>
         <Selector
           label="设备类型"
           isLabelHidden

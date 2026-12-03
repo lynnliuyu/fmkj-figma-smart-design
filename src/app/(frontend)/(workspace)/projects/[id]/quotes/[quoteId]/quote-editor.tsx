@@ -686,14 +686,7 @@ export function QuoteEditor({
   )
 
   return (
-    /*
-      pb-24：给右下角浮动的毛利胶囊留出安全区。
-      实测（1440×900）胶囊 264×40 停在 (1120,808)，而「报价备注」textarea 横向
-      289→1407、纵向 803→871，两者 bbox 相交 264×40 —— 滚到页面底部时胶囊正好
-      盖住备注框右下角的文字。底部留出 96px（胶囊 40 + 间距 32 + 再余 24），
-      备注框就永远滚不到胶囊下面。
-    */
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5 pb-24">
+    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5 pb-6">
       <SwapProductDialog
         open={Boolean(swapLine)}
         onOpenChange={(o) => !o && setSwapKey(null)}
@@ -795,8 +788,9 @@ export function QuoteEditor({
           />
           {readOnly ? null : (
             <Button
+              variant="primary"
               size="sm"
-              className="h-8 bg-primary text-xs font-medium text-primary-foreground shadow-xs hover:bg-primary/90"
+              className="h-8 text-xs font-medium shadow-xs"
               isDisabled={saving}
               isLoading={saving}
               onClick={() => save()}
@@ -815,15 +809,6 @@ export function QuoteEditor({
           <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <span>{lockReason}</span>
         </div>
-      ) : null}
-
-      {margin ? (
-        <MarginCapsule
-          margin={margin}
-          settings={costSettings}
-          hidden={hideInternal}
-          onToggle={toggleInternal}
-        />
       ) : null}
 
       {/* Untitled UI + IBM Carbon 顶部报价概览与 4 格 KPI 指标条 */}
@@ -1795,6 +1780,15 @@ export function QuoteEditor({
           </Field>
         </div>
       </AstryxCard>
+
+      {margin ? (
+        <MarginCapsule
+          margin={margin}
+          settings={costSettings}
+          hidden={hideInternal}
+          onToggle={toggleInternal}
+        />
+      ) : null}
     </section>
   )
 }
@@ -1822,7 +1816,7 @@ function CostCell({ cost }: { cost: UnitCost | null }) {
           {cost ? (
             <>
               {cost.source !== 'catalog' ? (
-                <span className="rounded bg-muted px-1 text-[10px] leading-4">
+                <span className="rounded bg-muted px-1 text-xs leading-4">
                   {cost.rate ? rateLabel(cost.rate) : '估'}
                 </span>
               ) : null}
@@ -1908,7 +1902,7 @@ function MarginBreakdown({
   )
 }
 
-/** 窄屏放在顶栏下方，避免覆盖编辑控件；桌面继续浮动显示。 */
+/** 内部毛利胶囊：粘性停靠在报价内容列右下角，不越界盖住右侧 AI 面板或底部备注。 */
 function MarginCapsule({
   margin,
   settings,
@@ -1926,9 +1920,8 @@ function MarginCapsule({
       <IconButton
         type="button"
         variant="secondary"
-
         onClick={onToggle}
-        className="size-10 self-start rounded-full bg-background shadow-lg md:fixed md:right-6 md:bottom-6 md:z-30 print:hidden"
+        className="sticky bottom-4 z-30 size-10 self-end rounded-full bg-background shadow-lg print:hidden"
         aria-label="显示内部成本与毛利"
         tooltip="显示内部成本与毛利"
         label="显示内部成本与毛利"
@@ -1938,7 +1931,7 @@ function MarginCapsule({
     )
   }
   return (
-    <div className="flex w-fit max-w-full items-center rounded-full bg-foreground text-background shadow-xl md:fixed md:right-6 md:bottom-6 md:z-30 print:hidden">
+    <div className="sticky bottom-4 z-30 flex w-fit max-w-full items-center self-end rounded-full bg-foreground text-background shadow-xl print:hidden">
       <Popover
         label="内部毛利核算"
         // 原 `side="top" align="end"` → 官方 `placement` / `alignment`。

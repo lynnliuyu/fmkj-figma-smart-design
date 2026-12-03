@@ -3,9 +3,7 @@
 import { useSelectedLayoutSegment } from 'next/navigation'
 import { Archive, ChevronRight } from 'lucide-react'
 
-import { AiPanelToggle } from '@/components/ai/ai-panel'
 import { GuardedLink } from '@/components/guarded-link'
-import { ThemeMenu } from '@/components/site-header'
 import { Badge } from '@astryxdesign/core/Badge'
 import type { ProjectRole } from '@/lib/project-access'
 import { PROJECT_SECTIONS, sectionHref } from '@/lib/projects'
@@ -47,7 +45,7 @@ export function ProjectHeader({
         <div className="flex h-12 min-w-0 flex-1 items-center gap-2 pl-3 md:flex-none md:pl-4">
           <GuardedLink
             href="/projects"
-            className="hidden shrink-0 text-[13px] text-muted-foreground transition-colors hover:text-foreground sm:inline"
+            className="hidden shrink-0 text-sm text-muted-foreground transition-colors hover:text-foreground sm:inline"
           >
             项目
           </GuardedLink>
@@ -64,22 +62,18 @@ export function ProjectHeader({
                 {name}
               </h1>
               {demo ? (
-                <Badge
-                  variant="info"
-                  className="h-4.5 shrink-0 px-1.5 text-[11px]"
-                  label={'示例'}
-                />
+                <Badge variant="info" className="h-5 shrink-0 px-1.5 text-xs" label={'示例'} />
               ) : null}
             </div>
             {subtitle ? (
-              <p className="truncate text-[11px] leading-tight text-muted-foreground">{subtitle}</p>
+              <p className="truncate text-xs leading-tight text-muted-foreground">{subtitle}</p>
             ) : null}
           </div>
         </div>
         <div className="flex h-12 items-center gap-1.5 pr-3 md:order-last md:ml-auto md:pr-4">
           {role !== 'owner' ? (
             <Badge
-              variant={role === 'edit' ? 'neutral' : 'neutral'}
+              variant="neutral"
               className="text-xs"
               label={role === 'edit' ? '协作 · 可编辑' : '协作 · 仅查看'}
             />
@@ -91,8 +85,6 @@ export function ProjectHeader({
             initialRole={role}
             initialCollaboratorCount={collaboratorCount}
           />
-          <AiPanelToggle />
-          <ThemeMenu />
         </div>
         <nav
           aria-label="项目板块"
@@ -106,16 +98,16 @@ export function ProjectHeader({
                 href={sectionHref(projectId, s.key)}
                 aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'relative inline-flex shrink-0 items-center gap-2 px-3 text-[13px] font-medium transition-colors duration-150',
+                  'relative inline-flex shrink-0 items-center gap-1.5 px-2 text-sm font-medium transition-colors duration-150 sm:gap-2 sm:px-3',
                   'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
                   isActive
-                    ? 'font-semibold text-primary after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
+                    ? 'font-semibold text-primary after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary sm:after:inset-x-2'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 <span
                   className={cn(
-                    'inline-flex size-[18px] items-center justify-center rounded-full text-[10px] font-semibold tabular-nums transition-colors duration-150',
+                    'inline-flex size-5 items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-colors duration-150',
                     isActive
                       ? 'bg-primary text-primary-foreground'
                       : 'bg-muted text-fg-secondary ring-1 ring-border ring-inset',

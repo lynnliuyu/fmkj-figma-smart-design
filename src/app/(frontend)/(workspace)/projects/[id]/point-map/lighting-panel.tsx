@@ -92,7 +92,7 @@ export function LightingPanel({
                     }}
                     aria-pressed={f.id === famId}
                     className={cn(
-                      'h-auto flex-col gap-1 rounded-lg border-border bg-background px-1 py-2 text-[11px] font-normal text-fg-secondary shadow-none hover:border-border-strong hover:bg-subtle',
+                      'h-auto flex-col gap-1 rounded-lg border-border bg-background px-1 py-2 text-xs font-normal text-fg-secondary shadow-none hover:border-border-strong hover:bg-subtle',
                       f.id === famId &&
                         'border-primary bg-primary/8 font-medium text-primary ring-2 ring-primary/20',
                     )}
@@ -132,7 +132,7 @@ export function LightingPanel({
               variant={armedId === v.id ? 'primary' : 'secondary'}
               isDisabled={disabled}
               className={cn(
-                'h-6.5 gap-1 px-2 text-[11px] shadow-none',
+                'h-6.5 gap-1 px-2 text-xs shadow-none',
                 armedId === v.id
                   ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                   : 'border-border bg-background text-fg-secondary hover:bg-subtle',
@@ -143,7 +143,7 @@ export function LightingPanel({
             />
           ))}
         </div>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {real && !calibrated
             ? '当前图纸未标定，按比例的灯具先按固定大小示意；标定后自动换成真实尺寸。'
             : `计入报价：按设备类型统计（${fam.variants.length} 个尺寸档）。`}

@@ -19,11 +19,11 @@ export function TemplateCard({
     <HoverPrefetchLink
       href={`/templates/${t.value}`}
       className={cn(
-        'group flex flex-col overflow-hidden rounded-[var(--radius-container)] border bg-card transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+        'group flex flex-col overflow-hidden rounded-[var(--radius-container)] bg-card shadow-2xs ring-1 ring-border transition-[box-shadow,transform] hover:-translate-y-0.5 hover:shadow-md hover:ring-foreground/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
         className,
       )}
     >
-      <div className="relative border-b bg-muted/40">{thumb}</div>
+      <div className="relative border-b border-border/70 bg-muted/40">{thumb}</div>
       <div className="flex flex-1 flex-col gap-2 p-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-base font-semibold tracking-tight">{t.label}</h3>
@@ -48,11 +48,11 @@ export function TemplateCard({
           </div>
         </dl>
         <div className="mt-auto flex items-end justify-between gap-3 pt-2">
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-1.5">
             {t.highlights.map((h) => (
               <span
                 key={h}
-                className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground"
               >
                 {h}
               </span>

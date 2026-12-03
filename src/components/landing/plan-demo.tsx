@@ -304,16 +304,16 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
                   >
                     <PointMarker type={r.type} className="mt-0.5 size-6 shrink-0" />
                     <span className="min-w-0 flex-1">
-                      <span className="line-clamp-2 text-[13px] leading-snug text-foreground">
+                      <span className="line-clamp-2 text-sm leading-snug text-foreground">
                         {r.line?.name ?? typeName(r.type)}
                       </span>
-                      <span className="mt-0.5 block text-[11px] text-muted-foreground tabular-nums">
+                      <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums">
                         {r.line
                           ? `${r.qty} ${r.line.unit} × ${money(r.line.price)}`
                           : `${r.qty} 个 · 未选型`}
                       </span>
                     </span>
-                    <span className="shrink-0 pt-0.5 text-right text-[13px] font-medium tabular-nums">
+                    <span className="shrink-0 pt-0.5 text-right text-sm font-medium tabular-nums">
                       {r.line ? money(r.subtotal) : '—'}
                     </span>
                   </button>

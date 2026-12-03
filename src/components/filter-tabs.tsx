@@ -51,7 +51,7 @@ export function FilterTabs({
             aria-selected={it.active ? 'true' : undefined}
             aria-current={it.active ? 'true' : undefined}
             className={cn(
-              'relative inline-flex h-full shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150 ease-out-quart',
+              'relative inline-flex h-full shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150 ease-out-quart',
               'focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
               it.active
                 ? 'bg-background text-foreground shadow-xs dark:bg-accent'
@@ -63,7 +63,7 @@ export function FilterTabs({
             {typeof it.count === 'number' ? (
               <span
                 className={cn(
-                  'min-w-5 rounded-full px-1.5 text-center text-[11px] leading-[18px] font-medium tabular-nums',
+                  'min-w-5 rounded-full px-1.5 text-center text-xs leading-5 font-medium tabular-nums',
                   it.active
                     ? 'bg-primary/10 text-primary'
                     : 'bg-foreground/[0.06] text-muted-foreground dark:bg-foreground/10',

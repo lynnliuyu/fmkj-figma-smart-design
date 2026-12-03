@@ -9,7 +9,6 @@ import { IconButton } from '@astryxdesign/core/IconButton'
 import { Field } from '@astryxdesign/core/Field'
 import { Card } from '@astryxdesign/core/Card'
 import { Layout, LayoutContent, LayoutHeader } from '@astryxdesign/core/Layout'
-import { Stack } from '@astryxdesign/core/Stack'
 import { Switch } from '@astryxdesign/core/Switch'
 import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
@@ -425,19 +424,20 @@ export function CompanyForm({
                     controlClassName="leading-relaxed"
                   />
                 </Field>
-                <Switch
-                  label="打印报价单时显示产品缩略图"
-                  value={printProductImages}
-                  onChange={(v) => {
-                    setPrintProductImages(v)
-                    setDirty(true)
-                  }}
-                  htmlName="printProductImages"
-                  labelPosition="start"
-                  labelSpacing="spread"
-                  width="100%"
-                  className="rounded-lg border p-3"
-                />
+                <div className="border-t border-border/70 pt-4">
+                  <Switch
+                    label="打印报价单时显示产品缩略图"
+                    value={printProductImages}
+                    onChange={(v) => {
+                      setPrintProductImages(v)
+                      setDirty(true)
+                    }}
+                    htmlName="printProductImages"
+                    labelPosition="start"
+                    labelSpacing="spread"
+                    width="100%"
+                  />
+                </div>
               </div>
             </LayoutContent>
           }
@@ -470,32 +470,32 @@ export function CompanyForm({
             <LayoutContent padding={5} isScrollable={false}>
               {/* 告诉服务端本次提交带插件开关；未勾选的插件会被记为关闭 */}
               <input type="hidden" name="plugins-present" value="1" />
-              <Stack gap={3}>
+              <div className="divide-y divide-border/70">
                 {plugins.map((plugin) => {
                   const isReady = plugin.status === 'ready'
                   return (
-                    <Switch
-                      key={plugin.id}
-                      label={plugin.name}
-                      description={`${plugin.categoryLabel} · ${plugin.description}${
-                        isReady ? '' : '（未就绪）'
-                      }`}
-                      value={pluginEnabled[plugin.id] ?? false}
-                      onChange={(checked) => {
-                        setPluginEnabled((s) => ({ ...s, [plugin.id]: checked }))
-                        setDirty(true)
-                      }}
-                      htmlName={`plugin-${plugin.id}`}
-                      isDisabled={!isReady}
-                      disabledMessage={isReady ? undefined : '功能尚未就绪，暂不可开启'}
-                      labelPosition="start"
-                      labelSpacing="spread"
-                      width="100%"
-                      className="rounded-lg border p-3"
-                    />
+                    <div key={plugin.id} className="py-3 first:pt-0 last:pb-0">
+                      <Switch
+                        label={plugin.name}
+                        description={`${plugin.categoryLabel} · ${plugin.description}${
+                          isReady ? '' : '（未就绪）'
+                        }`}
+                        value={pluginEnabled[plugin.id] ?? false}
+                        onChange={(checked) => {
+                          setPluginEnabled((s) => ({ ...s, [plugin.id]: checked }))
+                          setDirty(true)
+                        }}
+                        htmlName={`plugin-${plugin.id}`}
+                        isDisabled={!isReady}
+                        disabledMessage={isReady ? undefined : '功能尚未就绪，暂不可开启'}
+                        labelPosition="start"
+                        labelSpacing="spread"
+                        width="100%"
+                      />
+                    </div>
                   )
                 })}
-              </Stack>
+              </div>
             </LayoutContent>
           }
         />
@@ -506,7 +506,7 @@ export function CompanyForm({
         好几屏之外，所以有未保存修改时再出现一条固定的保存条。
       */}
       <div className="flex justify-end border-t border-border pt-4">
-        <Button type="submit" isLoading={saving} icon={<Save />} label="保存" />
+        <Button type="submit" variant="primary" isLoading={saving} icon={<Save />} label="保存" />
       </div>
 
       {/*
@@ -534,7 +534,13 @@ export function CompanyForm({
                 onClick={undo}
                 isDisabled={saving}
               />
-              <Button type="submit" isLoading={saving} icon={<Save />} label="保存" />
+              <Button
+                type="submit"
+                variant="primary"
+                isLoading={saving}
+                icon={<Save />}
+                label="保存"
+              />
             </div>
           </div>
         </div>

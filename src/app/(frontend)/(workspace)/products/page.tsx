@@ -234,7 +234,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
               <input key={k} type="hidden" name={k} value={f[k]} />
             ))}
             <div className="relative min-w-0 flex-1 sm:w-72 sm:flex-none">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Search
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-muted-foreground"
+              />
               <SearchField
                 name="q"
                 defaultValue={f.q}
@@ -356,7 +359,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 Card is for discrete items and dense data renders as rows. The product image stays
                 as the row's leading visual so the catalogue still reads visually. */}
             <Table hasHover>
-              <TableHeader>
+              <TableHeader className="bg-subtle">
                 <TableRow isHeaderRow>
                   <TableHeaderCell className="min-w-64 max-w-none pl-4 sm:pl-6">
                     产品

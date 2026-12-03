@@ -428,7 +428,7 @@ export default async function ClientSharePage({ params }: { params: Promise<{ to
                     className="size-24 object-contain"
                   />
                 </div>
-                <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
                   <MessageCircle className="size-3 text-primary" />
                   {company.qrCaption || '扫码添加微信'}
                 </span>
