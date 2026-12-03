@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { expect, it } from 'vitest'
-import { detectCadSymbolsFromPixels } from './cad-point-detector'
 import { normalizeFloorPlan } from './floor-plan-normalize'
 
 it('保留外围墙体、右侧阳台和南侧四盏灯，也支持关闭裁边', async () => {
@@ -18,6 +17,8 @@ it('保留外围墙体、右侧阳台和南侧四盏灯，也支持关闭裁边'
   const png = await sharp(Buffer.from(svg)).png().toBuffer()
   const normalized = await normalizeFloorPlan(png)
   expect(normalized.cropped).toBe(true)
+  expect(await sharp(normalized.png).metadata()).toMatchObject({ width: 2400, height: 1600 })
+  expect(normalized).not.toHaveProperty('pixels')
   expect(normalized.crop.x + normalized.crop.width).toBeGreaterThan(910)
   expect(normalized.crop.y + normalized.crop.height).toBeGreaterThan(594)
   expect((await normalizeFloorPlan(png, { crop: false })).crop).toEqual({
@@ -38,10 +39,10 @@ const folder = new URL('../../.artifacts/floor-test-4types/', import.meta.url)
 for (const sample of samples) {
   const file = new URL(sample, folder)
   it.skipIf(!existsSync(file))(
-    `客户样图保留外围墨迹及遵循本地降级约束（${sample}）`,
+    `客户样图保留外围墨迹（${sample}）`,
     async () => {
       const input = readFileSync(file)
-      const { crop, pixels } = await normalizeFloorPlan(input)
+      const { crop } = await normalizeFloorPlan(input)
       const { data, info } = await sharp(input)
         .flatten()
         .removeAlpha()
@@ -57,19 +58,10 @@ for (const sample of samples) {
         }
       }
       expect(discardedInk).toBe(0)
-      const detection = detectCadSymbolsFromPixels(pixels)
-      if (/^0[12]/.test(sample)) {
-        expect(detection.switchPoints).toEqual([])
-        expect(detection.lightPoints).toEqual([])
-      }
       if (sample.startsWith('04')) {
         expect(crop.x + crop.width).toBeGreaterThan(900)
         expect(crop.y + crop.height).toBeGreaterThan(600)
       }
-      console.info(sample, crop, {
-        switches: detection.switchPoints.length,
-        lights: detection.lightPoints.length,
-      })
     },
     10_000,
   )

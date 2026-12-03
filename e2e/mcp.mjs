@@ -6,6 +6,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
+import sharp from 'sharp'
 
 // Run only with a fresh, migrated, disposable local database and a server connected to it.
 const base = new URL(process.env.MCP_TEST_BASE ?? 'http://127.0.0.1:35525')
@@ -529,11 +530,19 @@ try {
   assert.equal(first.vision, null)
   assert.equal(first.pixelWidth, 2400)
   assert.equal(first.pixelHeight, 1600)
+  const squareImage = await sharp(Buffer.from(floorImage, 'base64'))
+    .resize(1000, 1000, { fit: 'cover' })
+    .png()
+    .toBuffer()
   const second = await call(floorKey, 'add_floor_sheet', {
     ...floorInput,
+    imageBase64: squareImage.toString('base64'),
     sheetName: '独立验收二层',
   })
   assert.notEqual(first.sheetId, second.sheetId)
+  assert.deepEqual(second.contentBox, { x: 1 / 6, y: 0, width: 2 / 3, height: 1 })
+  assert.equal(second.sourceWidth, 1000)
+  assert.equal(second.sourceHeight, 1000)
   assert.deepEqual(await visionCalls(), originalVisionCalls)
   const map = await call(floorRead, 'list_point_map', { projectId: placedProject })
   assert(map.spec.deviceTypes.some((type) => type.value === 'ap-node'))
@@ -553,7 +562,26 @@ try {
     mediaId: first.mediaId,
     pixelWidth: 2400,
     pixelHeight: 1600,
+    contentBox: { x: 0, y: 0, width: 1, height: 1 },
+    sourceWidth: 2400,
+    sourceHeight: 1600,
   })
+  const secondSheet = map.sheets.find((sheet) => sheet.id === second.sheetId)
+  assert.deepEqual(secondSheet.contentBox, second.contentBox)
+  const sourceImport = await call(floorKey, 'import_points_json', {
+    projectId: placedProject,
+    coordSpace: 'source',
+    jsonText: JSON.stringify({
+      sheetId: second.sheetId,
+      unit: 'px',
+      points: [{ type: 'switch-1', x: 200, y: 400 }],
+    }),
+  })
+  assert.equal(sourceImport.addedPoints, 1)
+  const sourceMap = await call(floorRead, 'list_point_map', { projectId: placedProject })
+  const sourcePoint = sourceMap.points.find((point) => point.sheetId === second.sheetId)
+  assert.equal(sourcePoint.x, secondSheet.x + 0.3 * secondSheet.width)
+  assert.equal(sourcePoint.y, secondSheet.y + 0.4 * secondSheet.height)
   const image = await fetchPath(first.url, { headers: { Authorization: 'Bearer ' + floorRead } })
   assert.equal(image.status, 200)
   assert.match(image.headers.get('cache-control'), /private, no-store/)
@@ -641,7 +669,7 @@ try {
   assert.equal(editorPage.status, 200)
   assert.deepEqual(await visionCalls(), originalVisionCalls)
   console.log(
-    'PASS #264 external mode: two real plan images; protected URL; 3 imported points; replace twice; added, moved, removed; zero vision calls',
+    'PASS #264 external mode: two plan images; protected URL; contentBox/source mapping; imported points; replace twice; added, moved, removed; zero vision calls',
   )
 
   if (visionLog || process.env.MCP_TEST_REAL_VISION === '1') {
@@ -674,15 +702,7 @@ try {
     assert(rate.retryAfterSeconds > 0 && rate.retryAfterSeconds <= 300)
     assert.deepEqual(await visionCalls(), beforeLimitCalls)
     if (visionLog) {
-      assert.deepEqual(beforeLimitCalls, [
-        'recognition',
-        'recognition',
-        'plan',
-        'plan',
-        'plan',
-        'plan',
-        'plan',
-      ])
+      assert.deepEqual(beforeLimitCalls, ['recognition', 'plan', 'plan', 'plan', 'plan', 'plan'])
     }
     await call(visionKey, 'add_floor_sheet', {
       projectId: placedProject,

@@ -71,6 +71,10 @@ pnpm smoke 项目 模板
 - 单独复跑已获授权的真实视觉提供方时，使用隔离服务的真实模型配置启动标准 standalone，设置 `MCP_TEST_REAL_VISION=1`，省略预加载和 `MCP_TEST_VISION_LOG`。
 - 设置 `MCP_TEST_SCREENSHOTS` 为独立证据目录时，脚本用 Chromium 打开实际点位图和设置页。图纸采用仓库中的 `public/demo-plans/gy-1f-showcase.png`。
 
+## 图纸上传与对话复测
+
+用全新、已迁移的本地 PostgreSQL 和 standalone，启动方式同上一节。服务和用例均设置 `MCP_TEST_DISPOSABLE_DB=1`、`AI_VISION_SMOKE=1`、`MCP_TEST_BASE`、`MCP_TEST_VISION_LOG` 和 `DATABASE_URI`。用新的空日志文件，服务端给 `DEEPSEEK_API_KEY` 与 `DASHSCOPE_API_KEY` 设置隔离测试值，并用 `node --import ./e2e/mcp-vision-mock.mjs .next/standalone/server.js` 启动。执行 `node e2e/vision-upload-chat.mjs`，检查通用附件与明确图纸入口各一次视觉请求、图纸正常落点，以及模拟上游返回 503 时的提示和持久化状态。
+
 ## 小程序需求估算复测
 
 将 `QA_BASE_URL` 和 `DATABASE_URI` 指向隔离的 loopback standalone 和全新 PostgreSQL 实例。完成迁移后设置 `QA_DISPOSABLE_DB=1`，运行 `node e2e/need-estimator.mjs <证据目录>`。脚本写入合成目录，检查档位、生态、设备与场景，验证数量保存、报价预览和顾问提交使用同一估算。

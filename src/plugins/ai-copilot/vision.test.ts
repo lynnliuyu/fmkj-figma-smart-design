@@ -10,8 +10,6 @@ import {
   callVision,
   extractJson,
   isHeavyThinkingVisionModel,
-  isReasoningOnlyModel,
-  pickPreferredVisionModel,
   rankVisionModels,
   visionScore,
 } from './vision'
@@ -81,45 +79,14 @@ describe('rankVisionModels', () => {
   })
 })
 
-describe('pickPreferredVisionModel', () => {
-  it('识图选择评分最高的可用视觉模型', () => {
-    const ranked = rankVisionModels([
-      model({ id: 'qwen4-max-preview' }),
-      model({ id: 'qwen3.8-flash' }),
-    ])
-    expect(ranked[0].id).toBe('qwen4-max-preview')
-    expect(pickPreferredVisionModel(ranked)?.id).toBe('qwen4-max-preview')
-  })
-
-  it('没有 flash 时退回排序第一个', () => {
-    const ranked = rankVisionModels([
-      model({ id: 'qwen4-max-preview' }),
-      model({ id: 'qwen3.8-max', apiModel: 'qwen3.8-max' }),
-    ])
-    expect(pickPreferredVisionModel(ranked)?.id).toBe('qwen4-max-preview')
-  })
-
-  it('空列表返回 null', () => {
-    expect(pickPreferredVisionModel([])).toBeNull()
-  })
-})
-
 describe('isHeavyThinkingVisionModel', () => {
-  it('qwen4 / qvq / qwq 需要更大的输出预算', () => {
-    expect(isHeavyThinkingVisionModel(model({ id: 'qwen4-max-preview' }))).toBe(true)
-    expect(isHeavyThinkingVisionModel(model({ id: 'qvq-max' }))).toBe(true)
-    expect(isHeavyThinkingVisionModel(model({ id: 'qwq-plus' }))).toBe(true)
+  it('标记 reasoning 的模型也需要更大的输出预算', () => {
+    expect(isHeavyThinkingVisionModel(model({ id: 'custom', reasoning: true }))).toBe(true)
   })
 
   it('普通视觉模型和 flash 不算', () => {
     expect(isHeavyThinkingVisionModel(model({ id: 'qwen3.8-flash' }))).toBe(false)
     expect(isHeavyThinkingVisionModel(model({ id: 'qwen-vl-max' }))).toBe(false)
-  })
-})
-
-describe('isReasoningOnlyModel', () => {
-  it('标了 reasoning 的模型一律视为推理型', () => {
-    expect(isReasoningOnlyModel(model({ id: 'whatever', reasoning: true }))).toBe(true)
   })
 })
 

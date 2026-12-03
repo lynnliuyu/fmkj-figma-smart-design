@@ -26,6 +26,7 @@ import type { AiModelConfig } from './templates'
 import type { ToolImage } from './tools/context'
 import {
   awaitRecognition,
+  type CachedDetectedBundle,
   getCachedDetectedBundle,
   IMAGE_KIND_LABEL,
   type UploadImageKind,
@@ -56,7 +57,7 @@ function parseUploadedImageRefs(text: string): ImageRef[] {
   const attachments = text.slice(attachmentStart).split(BRIEF_MARKER, 1)[0]
   const refs: ImageRef[] = []
   const re =
-    /- \[图片\]\s*([^\s(]+)[^\n]*?mediaId:\s*([^\s,)]*),\s*URL:\s*(\/api\/media\/file\/[^\s,)]+)/g
+    /- \[图片\]\s*([^\s(]+)[^\n]*?mediaId:\s*([^\s,)]*),\s*URL:\s*((?:https?:\/\/[^/\s,)]+)?\/api\/media\/file\/[^\s,)]+)/g
   let m: RegExpExecArray | null
   while ((m = re.exec(attachments)) !== null) {
     refs.push({
@@ -67,6 +68,12 @@ function parseUploadedImageRefs(text: string): ImageRef[] {
   }
   return refs
 }
+
+// Only questions that ask for fresh visual observation need the original pixels again.
+const asksForVisualDetail = (text: string) =>
+  /^(?:请(?:帮我)?)?看图[。！!？?]*$|看看.{0,8}(?:图片|照片)|图(?:纸)?[上中里].{0,30}(?:写了|尺寸|颜色|材质|朝向|什么|能否看到)|看得清|读出|转写|放大|仔细看|看清|这是什么图/.test(
+    text,
+  )
 
 const visiblePart = (text: string) => text.replace(/\n*【已上传附件】[\s\S]*$/, '').trim()
 const shortName = (m: AiModelConfig) => m.name.replace(/（[^）]*）|\([^)]*\)/g, '').trim() || m.name
@@ -122,20 +129,23 @@ function compactHistoryContent(content: string, keepFull: boolean): string {
 function imageFacts(
   img: { mediaId?: string | null; url?: string | null; kind?: string | null; name?: string },
   i: number,
+  bundle = getCachedDetectedBundle(img.mediaId, img.url),
 ) {
-  const bundle = getCachedDetectedBundle(img.mediaId, img.url)
   const kind = (bundle?.imageKind ?? img.kind ?? 'floor-plan') as UploadImageKind
   const parts = [`图${i + 1}「${img.name ?? '图片'}」：${IMAGE_KIND_LABEL[kind] ?? '图片'}`]
   if (kind === 'floor-plan' && bundle) {
     if (bundle.summary?.confirmText)
       parts.push(`平台识别结果：${bundle.summary.confirmText.replace(/\n/g, '；')}`)
-    if (bundle.vision?.status === 'pending')
-      parts.push('视觉复核仍在进行（add_floor_sheet 会自动等待复核完成后再落图）')
+    if (bundle.vision?.status === 'pending') parts.push('视觉识别仍在进行，请勿补写点位')
+    if (bundle.vision?.drawingType) parts.push(`图纸类型：${bundle.vision.drawingType}`)
+    if (bundle.areas.length) parts.push(`房间：${bundle.areas.map(({ name }) => name).join('、')}`)
     if (bundle.vision?.legend?.length)
       parts.push(`图例：${bundle.vision.legend.slice(0, 8).join('；')}`)
     if (bundle.vision?.issues?.length) parts.push(`识别存疑：${bundle.vision.issues.join('；')}`)
   }
-  if (bundle?.vision?.caption) parts.push(`概述：${bundle.vision.caption}`)
+  const overview = bundle?.vision?.brief || bundle?.vision?.summary || bundle?.vision?.caption
+  if (overview) parts.push(`概述：${overview}`)
+  if (bundle?.vision?.error) parts.push(bundle.vision.error)
   return `- ${parts.join('；')}`
 }
 
@@ -163,7 +173,7 @@ function truncateToolOutput(json: string) {
  * AI 对话（网页侧栏和微信小程序共用）：{ conversationId?, message, modelId, projectId?, pluginIds?, pagePath? }
  * 返回 NDJSON 流：meta → status* → tool* → reasoning* / delta* → done | error。
  *
- * - 带图片的任务一律先由视觉模型看图（看图结论注入 DeepSeek 上下文并随消息保存）；
+ * - 图纸复用上传识别结果，其他图片和开放式视觉追问按需看图，结论随消息保存；
  * - 正文与思考过程流式输出，支持多步连续调用工具；
  * - 模型出错时自动切换到同场景的下一个可用模型；
  * - 按每个模型的真实价格分别计费后合计，调用成功后才扣费。
@@ -179,7 +189,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
     pluginIds?: unknown
     pagePath?: unknown
   } | null
-  // 重新发送历史消息时，去掉上次保存的看图结论，本轮重新看图
+  // 重新发送历史消息时，去掉上次保存的看图结论
   const text =
     typeof body?.message === 'string'
       ? body.message.replace(/\n*【视觉识图结论】[\s\S]*$/, '').trim()
@@ -257,7 +267,12 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
   const currentRefs = parseUploadedImageRefs(text)
   for (const ref of currentRefs)
     if (!sessionUploads.some((u) => u.url === ref.url)) sessionUploads.push(ref)
-  const imageRefs = currentRefs.slice(0, 3)
+  const openVisualQuestion = asksForVisualDetail(visibleText)
+  const imageRefs = currentRefs.length
+    ? currentRefs.slice(0, 3)
+    : openVisualQuestion
+      ? sessionUploads.slice(-1)
+      : []
 
   const projectId =
     (typeof body?.projectId === 'string' && body.projectId ? body.projectId : null) ?? convProjectId
@@ -368,33 +383,42 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
         messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n')
 
       try {
-        // 1) 带图任务：视觉模型先看图，结论注入上下文并随用户消息保存
+        // 1) 带图任务：复用已识别图纸，按需分析其他图像或开放式问题。
         if (imageRefs.length) {
           let visionBrief = ''
+          let hasRecognition = false
+          const bundles = new Map<ToolImage, CachedDetectedBundle | null>()
+          const floorImages = images.filter((image) => image.kind === 'floor-plan')
+          if (floorImages.length) {
+            send({ type: 'status', text: '正在读取图纸识别结果…' })
+            await Promise.all(
+              floorImages.map(async (image) => {
+                const bundle = await awaitRecognition(image.mediaId, image.url)
+                bundles.set(image, bundle)
+                if (bundle?.summary || bundle?.vision?.status === 'done') hasRecognition = true
+                if (bundle?.vision?.error) send({ type: 'status', text: bundle.vision.error })
+              }),
+            )
+          }
+          const briefImages = images.filter(
+            (image) => image.kind !== 'floor-plan' || openVisualQuestion,
+          )
           if (!images.length) {
             send({ type: 'status', text: '图片读取失败，请重新上传后再试' })
-          } else if (!visionModels.length) {
-            send({ type: 'status', text: '后台尚未配置视觉模型，本轮只能参考平台识别结果' })
-          } else {
-            send({ type: 'status', text: `正在由视觉模型看图（${images.length} 张）…` })
-            const recognitionWait = Promise.all(
-              images
-                .filter((i) => i.kind === 'floor-plan')
-                .map((i) => awaitRecognition(i.mediaId, i.url, 35_000)),
-            )
-            const [brief] = await Promise.all([
-              callVision({
-                images: images.map((i) => i.dataUrl),
-                system: VISION_BRIEF_SYSTEM,
-                prompt: buildBriefPrompt(visibleText, images),
-                models: visionModels,
-                maxTokens: 1800,
-                timeoutMs: 75_000,
-                signal: request.signal,
-                recordUsage: ctx.recordUsage,
-              }),
-              recognitionWait,
-            ])
+          } else if (briefImages.length && !visionModels.length) {
+            send({ type: 'status', text: '后台尚未配置视觉模型，无法进一步看图' })
+          } else if (briefImages.length) {
+            send({ type: 'status', text: `正在由视觉模型看图（${briefImages.length} 张）…` })
+            const brief = await callVision({
+              images: briefImages.map((image) => image.dataUrl),
+              system: VISION_BRIEF_SYSTEM,
+              prompt: buildBriefPrompt(visibleText, briefImages),
+              models: visionModels,
+              maxTokens: 1800,
+              timeoutMs: 75_000,
+              signal: request.signal,
+              recordUsage: ctx.recordUsage,
+            })
             if (brief) {
               visionBrief = brief.text.trim()
               const entry: ToolLogEntry = {
@@ -406,13 +430,18 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
               toolLog.push(entry)
               send({ type: 'tool', ...entry })
             } else {
-              send({ type: 'status', text: '视觉模型暂时不可用，已改用平台识别结果作答' })
+              send({ type: 'status', text: '视觉模型暂时无法回答本次看图问题' })
             }
           }
           const facts = images.length
-            ? images.map((img, i) => imageFacts(img, i)).join('\n')
+            ? images.map((img, i) => imageFacts(img, i, bundles.get(img))).join('\n')
             : '- 图片读取失败，无法看图，请提示用户重新上传。'
-          const injected = `${BRIEF_MARKER}\n${facts}${visionBrief ? `\n\n${visionBrief}` : '\n（本轮没有视觉看图结论，请只依据上述平台识别结果回答，并提醒用户核对）'}`
+          const conclusion =
+            visionBrief ||
+            (hasRecognition
+              ? ''
+              : '（本轮没有可用的视觉识图结论，请说明状态，不要推测图纸内容或点位。）')
+          const injected = `${BRIEF_MARKER}\n${facts}${conclusion ? `\n\n${conclusion}` : ''}`
           messages[userIndex] = { role: 'user', content: `${text}${injected}` }
           ctx.visionBrief = visionBrief
           void payload

@@ -50,7 +50,8 @@ function methodLabel(m?: string) {
     case 'vision-snap':
       return { text: '视觉模型 + 磁吸', cls: 'border-primary/30 bg-primary/10 text-primary' }
     case 'vision-fusion':
-      return { text: '本地识别 + 视觉复核', cls: 'border-primary/30 bg-primary/10 text-primary' }
+    case 'vision':
+      return { text: '视觉识别', cls: 'border-primary/30 bg-primary/10 text-primary' }
     case 'non-plan':
       return {
         text: '非图纸图片（仅看图）',

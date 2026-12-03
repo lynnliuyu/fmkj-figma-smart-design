@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { normalizeDrawingAnalysis, prepareFloorPlanUpload } from './upload-handler'
@@ -85,45 +86,102 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-it('每个上传分类与点位识别请求记录真实 Neon 用量，上传完成后合扣一次', async () => {
-  const fetch = vi
-    .fn()
-    .mockResolvedValueOnce(
-      Response.json({
-        choices: [{ message: { content: '{"kind":"floor-plan"}' } }],
-        usage: { prompt_tokens: 100, completion_tokens: 450 },
-      }),
-    )
-    .mockResolvedValueOnce(
-      Response.json({
-        choices: [
-          { message: { content: JSON.stringify({ drawingType: 'pure_floor_plan', points }) } },
-        ],
-        usage: { prompt_tokens: 1000, completion_tokens: 3500 },
-      }),
-    )
-  vi.stubGlobal('fetch', fetch)
-  const png = await sharp({ create: { width: 160, height: 160, channels: 3, background: 'white' } })
+async function imageUpload(kind?: string) {
+  const png = await sharp(
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><rect width="160" height="160" fill="white"/><path d="M25 25H140V140H25Z" fill="none" stroke="black"/></svg>',
+    ),
+  )
     .png()
     .toBuffer()
   const form = new FormData()
   form.append('file', new File([new Uint8Array(png)], 'billing.png', { type: 'image/png' }))
+  if (kind) form.set('kind', kind)
+  return new Request('http://localhost/ai/upload', { method: 'POST', body: form })
+}
+
+it('上传分类与点位识别共用一次 Neon 请求，按真实用量扣费一次', async () => {
+  const modelPoint = { type: 'switch-4', x: 0.21876, y: 0.34567, room: '客厅' }
+  const fetch = vi.fn().mockResolvedValue(
+    Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              kind: 'floor-plan',
+              drawingType: 'switch_plan',
+              brief: '客厅开关布置',
+              points: [modelPoint],
+            }),
+          },
+        },
+      ],
+      usage: { prompt_tokens: 1000, completion_tokens: 3500 },
+    }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const result = await prepareFloorPlanUpload(await imageUpload(), 'member')
+  expect(result.error).toBeUndefined()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(result.upload).toMatchObject({
+    imageKind: 'floor-plan',
+    visionStatus: 'done',
+    caption: '客厅开关布置',
+    detectedPoints: [modelPoint],
+    detectedLightCount: 0,
+  })
+  expect(mocks.charge).toHaveBeenCalledExactlyOnceWith(
+    mocks,
+    expect.objectContaining({ user: 'member', delta: -8, model: 'gemini-4-neon' }),
+  )
+})
+
+it.each(['unavailable', 'failed'])('有墨迹的图纸识别 %s 时明确报错并保持零点位', async (status) => {
+  const fetch = vi.fn(async () => new Response(null, { status: 503 }))
+  vi.stubGlobal('fetch', fetch)
+  if (status === 'unavailable') mocks.getCompanyInfo.mockResolvedValue({ aiModels: [] })
+  const result = await prepareFloorPlanUpload(await imageUpload(), 'member')
+  expect(result.upload).toMatchObject({
+    visionStatus: status,
+    visionError: expect.stringContaining('图纸视觉识别'),
+    detectedPoints: [],
+    detectedAreas: [],
+  })
+  const direct = await prepareFloorPlanUpload(await imageUpload('floor-plan'), 'member', {
+    awaitVision: true,
+  })
+  expect(direct.error?.status).toBe(status === 'unavailable' ? 503 : 502)
+  expect(await direct.error?.json()).toMatchObject({
+    error: expect.stringContaining('图纸视觉识别'),
+  })
+  expect(mocks.create).toHaveBeenCalledTimes(1)
+  expect(fetch).toHaveBeenCalledTimes(status === 'unavailable' ? 0 : 2)
+  expect(mocks.charge).not.toHaveBeenCalled()
+})
+
+it('DXF 矢量路径直接提取坐标，视觉上游不调用', async () => {
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  const dxf = readFileSync(
+    new URL('../../../public/cad-data/samples/demo-plan.dxf', import.meta.url),
+    'utf8',
+  ).replace(
+    /0\nENDSEC\n0\nEOF/,
+    '0\nINSERT\n8\nA-ELEC\n2\nSW-2\n10\n3000\n20\n4000\n0\nENDSEC\n0\nEOF',
+  )
+  const form = new FormData()
+  form.append('file', new File([dxf], 'demo-plan.dxf'))
   const result = await prepareFloorPlanUpload(
     new Request('http://localhost/ai/upload', { method: 'POST', body: form }),
     'member',
-    { awaitVision: true },
   )
   expect(result.error).toBeUndefined()
-  expect(fetch.mock.calls).toHaveLength(2)
-  expect(result.upload?.detectedPoints.map(({ type }) => type)).toEqual([
-    'touch-panel',
-    'gateway',
-    'ap-node',
-    'smart-lock',
+  expect(result.upload).toMatchObject({ imageKind: 'floor-plan', visionStatus: 'skipped' })
+  expect(result.upload?.detectedPoints).toEqual([
+    expect.objectContaining({ type: 'switch-2', x: 0.278, y: 0.5 }),
   ])
-  expect(result.upload?.detectedLightCount).toBe(0)
-  expect(mocks.charge).toHaveBeenCalledExactlyOnceWith(
-    mocks,
-    expect.objectContaining({ user: 'member', delta: -9, model: 'gemini-4-neon' }),
+  expect(result.upload?.detectedAreas).toEqual(
+    expect.arrayContaining([expect.objectContaining({ name: '客厅' })]),
   )
+  expect(fetch).not.toHaveBeenCalled()
 })
