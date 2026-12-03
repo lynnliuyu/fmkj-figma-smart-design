@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import {
   AlertTriangle,
-  ArrowLeftRight,
   Check,
   ChevronDown,
   CircleAlert,
@@ -27,7 +26,6 @@ import {
   PencilLine,
   Plus,
   Presentation,
-  ReceiptText,
   Redo2,
   RotateCcw,
   RotateCw,
@@ -38,7 +36,6 @@ import {
   X,
 } from 'lucide-react'
 
-import { BetaDocLink } from '@/components/beta-doc-link'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
@@ -98,6 +95,7 @@ import {
   updateArea as updateAreaOp,
   updateSheet,
 } from '@/board/packs/smart-home/ops'
+import { AI_PAGE_ACTION, type AiPageActionDetail } from '@/lib/ai-bridge'
 import { analyzeAreas } from '@/lib/area-analysis'
 import { areaTypeLabel } from '@/lib/area-types'
 import { DEVICE_GROUPS, DEVICE_TYPE_ORDER, deviceTypeLabel } from '@/lib/device-types'
@@ -322,6 +320,7 @@ export function PointMapEditor({
   const [calib, setCalib] = useState<{ sheetId: string; units: number; value: string } | null>(null)
   const [autoGenOpen, setAutoGenOpen] = useState(false)
   const [aiStyleOpen, setAiStyleOpen] = useState(false)
+  const [quotePickerOpen, setQuotePickerOpen] = useState(false)
   const [autoGenScope, setAutoGenScope] = useState<'current' | 'all'>('current')
   const [autoGenIncludeLighting, setAutoGenIncludeLighting] = useState(true)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -337,6 +336,7 @@ export function PointMapEditor({
     () => initialFocus?.scope ?? (activeQuote ? inferScopeFromTitle(activeQuote.title) : 'all'),
   )
   const [syncingQuote, setSyncingQuote] = useState(false)
+  const quotePending = useRef(false)
   const fitState = useRef<{ sheetId: string | null } | null>(null)
   const anim = useRef<number | null>(null)
   const clipboard = useRef<BoardObj[]>([])
@@ -1029,31 +1029,35 @@ export function PointMapEditor({
 
   /* ---------------- 报价 ---------------- */
 
-  const createNewQuote = useCallback(async () => {
-    if (dirty && !(await save())) return
-    quoteForm.current?.requestSubmit()
-  }, [dirty, save])
-
-  /** 无缝切换到报价单：已有报价单时自动同步最新点位，没有则新建 */
-  const switchToQuote = useCallback(
-    async (targetQuoteId?: string) => {
-      if (syncingQuote || saving) return
-      if (dirty && !(await save())) return
-      const qid = targetQuoteId ?? activeQuote?.id
-      if (!qid) return quoteForm.current?.requestSubmit()
-      if (readOnly) return router.push(`/projects/${projectId}/quotes/${qid}`)
+  const syncQuote = useCallback(
+    async (quoteId: string | null) => {
+      if (readOnly || saving || quotePending.current) return
+      quotePending.current = true
       setSyncingQuote(true)
+      let submitted = false
       try {
-        const res = await syncQuoteFromPointMap(qid, scope)
-        if (!res.ok) return showToast({ body: res.error, type: 'error' })
+        if (dirty && !(await save())) return
+        if (quoteId === null) {
+          quoteForm.current?.requestSubmit()
+          submitted = true
+          return
+        }
+        const result = await syncQuoteFromPointMap(quoteId, scope)
+        if (!result.ok) return showToast({ body: result.error, type: 'error' })
+        setQuotePickerOpen(false)
         router.push(
-          `/projects/${projectId}/quotes/${qid}${res.pending ? `?pending=${res.pending}` : ''}`,
+          `/projects/${projectId}/quotes/${quoteId}${result.pending ? `?pending=${result.pending}` : ''}`,
         )
+      } catch {
+        showToast({ body: '同步报价失败，请重试', type: 'error' })
       } finally {
-        setSyncingQuote(false)
+        if (!submitted) {
+          quotePending.current = false
+          setSyncingQuote(false)
+        }
       }
     },
-    [syncingQuote, saving, dirty, save, activeQuote, readOnly, router, projectId, scope, showToast],
+    [saving, dirty, save, readOnly, router, projectId, scope, showToast],
   )
 
   /* ---------------- 导入导出 ---------------- */
@@ -1365,11 +1369,52 @@ export function PointMapEditor({
   const armedDevice =
     armed && armed.symbolId === armed.data.deviceType ? String(armed.data.deviceType) : null
   const armedLabel = armed ? pack.look({ symbolId: armed.symbolId, data: armed.data }).name : ''
-  /**
-   * 顶部主操作状态机：没有图纸时突出「上传户型图」，有图纸后突出「生成点位」。
-   * 本地渲染色「风格化」按钮组已下线，彩平统一走 AI 精装彩平弹窗。
-   */
-  const primaryAction: 'upload' | 'generate' = snap.sheets.length ? 'generate' : 'upload'
+  useEffect(() => {
+    function handleAction(event: Event) {
+      const detail = (event as CustomEvent<AiPageActionDetail>).detail
+      if (detail?.projectId !== projectId) return
+      const { action } = detail
+      if (action !== 'sync-quote' && action !== 'generate-points' && action !== 'open-ai-style')
+        return
+      event.preventDefault()
+      if (readOnly || cropFile) {
+        showToast({ body: '当前无法修改点位图，请检查项目权限或完成图纸裁切', type: 'error' })
+        return
+      }
+      if (action === 'sync-quote') {
+        if (!scopedPoints.length || saving || quotePending.current) {
+          showToast({
+            body: scopedPoints.length ? '请等待当前操作完成' : '当前显示范围内没有可同步的点位',
+            type: 'error',
+          })
+          return
+        }
+        if (quotes.length) setQuotePickerOpen(true)
+        else void syncQuote(null)
+      } else if (!snap.sheets.length) {
+        showToast({ body: '请先上传户型图', type: 'error' })
+      } else if (action === 'generate-points') {
+        setAutoGenOpen(true)
+      } else if (aiCopilot) {
+        setAiStyleOpen(true)
+      } else {
+        showToast({ body: '项目未启用 AI 精装彩平', type: 'error' })
+      }
+    }
+    window.addEventListener(AI_PAGE_ACTION, handleAction)
+    return () => window.removeEventListener(AI_PAGE_ACTION, handleAction)
+  }, [
+    aiCopilot,
+    cropFile,
+    projectId,
+    quotes.length,
+    readOnly,
+    saving,
+    scopedPoints.length,
+    showToast,
+    snap.sheets.length,
+    syncQuote,
+  ])
 
   /** 打开弹窗时把「当前楼层」底图带过去（原来带图跳转用的是 snap.sheets[0]，会带错楼层） */
   const aiStyleSource: StyleTransferHandoff | null = (() => {
@@ -1385,7 +1430,7 @@ export function PointMapEditor({
         'full-bleed-page flex flex-col bg-canvas text-foreground',
         isFullscreen
           ? 'fixed inset-0 z-50 m-0 h-svh w-screen'
-          : '-mx-4 -mt-6 -mb-5 h-[calc(100svh-5.5rem)] md:-mx-8 md:-mb-7 md:h-[calc(100svh-3rem)]',
+          : '-mx-4 -mt-6 -mb-5 h-[calc(100dvh-9.375rem)] md:-mx-8 md:-mb-7 md:h-[calc(100dvh-6.875rem)]',
       )}
     >
       <form ref={quoteForm} action={createQuoteFromProject} className="hidden">
@@ -1426,22 +1471,10 @@ export function PointMapEditor({
         }}
       />
 
-      {/* ==================== 顶部工具栏（唯一的操作入口）：左（楼层 · 工具 · 历史）｜中（当前步骤的主操作）｜右（显示 · 缩放 · 导出 · 报价 · 保存状态） ==================== */}
-      {/*
-工具条放不下时换行，而不是横向滚动：多出 AI 右栏后，1440 下画布只剩 1072px，
-        而这一排操作约需 1300px。原来的 overflow-x-auto 会把「生成报价」「已保存」
-        滚到视口外，用户看不到主操作；换行保证每个按钮始终可见。
-        高度用 min-h-12 而非固定 h-12，换行后画布 flex-1 自然少一点高度。
-
-        光给外层 flex-wrap 不够：内部三组如果各自不可收缩（min-w-max / shrink-0），
-        它们会作为一个整体溢出，外层根本没机会换行 —— 390 宽实测页面 scrollWidth
-        489（右侧组单独 479）。所以三组都改成 flex-wrap，让「放不下」先在组内解决；
-        组本身仍保持 min-width: auto，实在排不下时外层才把整组挪到下一行。
-        这样不需要给任何按钮固定像素宽度，窄屏用折行换取「每个按钮都在视口内」。
-        注意：组上**不要**加 min-w-0 —— 那会让组被压缩到小于内容宽度，两组的行
-        互相重叠（1440 实测重叠 66px，按钮点不到）。
-      */}
-      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-background px-2.5 py-1">
+      <header
+        data-slot="point-map-toolbar"
+        className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-background px-2.5 py-1"
+      >
         {/* 左侧组（楼层 · 工具 · 历史）：可折行，窄屏不再把右侧操作顶出视口 */}
         <div className="flex flex-1 flex-wrap items-center gap-1">
           {/* 楼层切换：切换 / 总览 / 当前图纸的重命名、清除标定、删除都在这一个菜单里；添加图纸用中间的「上传户型图」 */}
@@ -1642,7 +1675,6 @@ export function PointMapEditor({
           )}
         </div>
 
-        {/* 中：随当前状态只突出一个主操作——上传户型图 → 风格化 → 生成点位 */}
         {readOnly ? (
           <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
             <MapPinned className="size-3.5" />
@@ -1663,11 +1695,11 @@ export function PointMapEditor({
                 }
               >
                 <Button
-                  variant={primaryAction === 'upload' ? 'primary' : 'secondary'}
+                  variant={!snap.sheets.length ? 'primary' : 'secondary'}
                   size={snap.sheets.length ? 'sm' : 'md'}
                   isDisabled={!!cropFile}
                   onClick={() => fileInput.current?.click()}
-                  label={snap.sheets.length ? '上传户型图' : '上传户型图'}
+                  label={snap.sheets.length ? '添加楼层' : '上传户型图'}
                   className={cn(uploadMenuEnabled && 'rounded-r-none')}
                   icon={<ImagePlus />}
                 />
@@ -1679,13 +1711,13 @@ export function PointMapEditor({
                   renderTrigger={(triggerProps) => (
                     <IconButton
                       {...triggerProps}
-                      variant={primaryAction === 'upload' ? 'primary' : 'secondary'}
+                      variant={!snap.sheets.length ? 'primary' : 'secondary'}
                       isDisabled={converting || !!cropFile}
                       isLoading={converting}
                       label="更多图纸导入方式"
                       className={cn(
                         'w-7 rounded-l-none',
-                        primaryAction === 'upload' ? 'border-l-primary-foreground/20' : '-ml-px',
+                        !snap.sheets.length ? 'border-l-primary-foreground/20' : '-ml-px',
                       )}
                       icon={<ChevronDown />}
                       size="md"
@@ -1720,38 +1752,9 @@ export function PointMapEditor({
                 />
               ) : null}
             </div>
-
-            {/* 彩平统一走 AI 出图：就地开弹窗，不跳页、不丢画布上下文 */}
-            <Button
-              variant="secondary"
-              size="sm"
-              isDisabled={!snap.sheets.length || !!cropFile}
-              onClick={() => setAiStyleOpen(true)}
-              tooltip="用 AI 把当前楼层户型图生成精装彩平图（消耗积分）"
-              icon={<Sparkles />}
-              label="AI 精装彩平"
-            />
-
-            <Button
-              variant={primaryAction === 'generate' ? 'primary' : 'secondary'}
-              isDisabled={!snap.sheets.length || !!cropFile}
-              onClick={() => setAutoGenOpen(true)}
-              tooltip="根据房间区域智能生成全屋点位（会覆盖当前点位，支持一键撤销）"
-              icon={<Sparkles />}
-              label="生成点位"
-            />
           </div>
         )}
 
-        {/*
-          这一组含缩放/导出/生成报价，曾经是 min-w-0 flex-1，在窄画布下被压缩后内容
-          （justify-end）向左侧溢出，压在「生成点位」按钮上（1440 三列并排时实测重叠 74px）。
-          所以它不设 flex-1（不参与拉伸），也**不设 min-w-0**：min-width 保持 auto，
-          组的最小宽度就是内容的最小可换行宽度，外层 flex-wrap 才有机会把它整体
-          挪到下一行，而不是把它压缩到和左边组重叠（实测 1440 设 min-w-0 时两组
-          重叠 66px，按钮被压住点不到）。同时组自己开 flex-wrap：窄屏内部先折行，
-          390 宽时不会出现一整排 479px 溢出 —— 那正是 158da7f 想避免的情况。
-        */}
         <div className="flex flex-wrap items-center justify-end gap-0.5">
           {readOnly ? null : (
             <ToolbarIconButton
@@ -1795,9 +1798,7 @@ export function PointMapEditor({
                   <SegmentedControlItem key={v} value={v} label={label} />
                 ))}
               </SegmentedControl>
-              <p className="px-1 text-xs text-muted-foreground">
-                只显示所选专业的点位，同步报价也按这个范围。
-              </p>
+              <p className="px-1 text-xs text-muted-foreground">只显示所选专业的点位。</p>
             </section>
           </BoardViewPopover>
           <div className="hidden items-center rounded-lg bg-muted p-0.5 md:flex">
@@ -1903,112 +1904,30 @@ export function PointMapEditor({
                   ]),
             ]}
           />
-          {/* 强弱电布线：和「导出 / 导入」同属图纸输出，是给施工队交底的单据（Beta） */}
-          <BetaDocLink label="强弱电布线" href={`/print/projects/${projectId}/wiring`} />
-          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-          {readOnly ? (
-            activeQuote ? (
-              <Button
-                variant="secondary"
-                onClick={() => void switchToQuote()}
-                icon={<ReceiptText />}
-                label="查看报价"
-              />
-            ) : null
-          ) : (
-            <>
-              <div className="flex items-center">
-                <Button
-                  variant="secondary"
-                  className={cn(quotes.length && 'rounded-r-none')}
-                  isDisabled={saving || syncingQuote || !scopedPoints.length}
-                  onClick={() => void switchToQuote()}
-                  tooltip={
-                    activeQuote
-                      ? `把${scope === 'all' ? '全部' : `「${pointScopeLabel(scope)}」`}点位同步到「${activeQuote.title}」并打开`
-                      : '按当前点位生成报价'
-                  }
-                  isLoading={syncingQuote}
-                  icon={activeQuote ? <ArrowLeftRight /> : <FilePlus2 />}
-                  label={activeQuote ? '同步报价' : '生成报价'}
-                />
-                {quotes.length ? (
-                  <DropdownMenu
-                    placement="below"
-                    alignment="end"
-                    menuWidth="16.2rem"
-                    renderTrigger={(triggerProps) => (
-                      <IconButton
-                        {...triggerProps}
-                        variant="secondary"
-                        className="-ml-px w-7 rounded-l-none"
-                        isDisabled={saving || syncingQuote}
-                        label="选择要同步的报价，或新建报价"
-                        icon={<ChevronDown />}
-                        size="sm"
-                      />
-                    )}
-                    items={[
-                      ...quotes.map((q) => ({
-                        id: q.id,
-                        isDisabled: !scopedPoints.length,
-                        label: (
-                          <span
-                            className={cn(
-                              'min-w-0 truncate',
-                              q.id === activeQuote?.id && 'font-semibold',
-                            )}
-                          >
-                            同步到「{q.title}」
-                          </span>
-                        ),
-                        endContent: (
-                          <span className="text-xs text-muted-foreground tabular-nums">
-                            {yuan(q.total)}
-                          </span>
-                        ),
-                        onClick: () => void switchToQuote(q.id),
-                      })),
-                      { type: 'divider' as const },
-                      {
-                        id: 'new',
-                        isDisabled: !scopedPoints.length,
-                        label: (
-                          <span className="flex items-center gap-2">
-                            <FilePlus2 className="size-4" />
-                            新建一份报价（{pointScopeLabel(scope)}）
-                          </span>
-                        ),
-                        onClick: () => void createNewQuote(),
-                      },
-                    ]}
-                  />
-                ) : null}
-              </div>
-              <Button
-                variant={dirty ? 'secondary' : 'ghost'}
-                isDisabled={saving || (!dirty && !saving)}
-                onClick={() => void save()}
-                className={cn(
-                  'shrink-0 whitespace-nowrap',
-                  !dirty && 'text-muted-foreground disabled:opacity-100',
-                )}
-                tooltip={dirty ? '保存点位图（Ctrl/⌘ + S）' : '所有修改已保存'}
-                icon={
-                  saving ? (
-                    <Loader2 className="animate-spin" />
-                  ) : dirty ? (
-                    <span aria-hidden className="size-1.5 rounded-full bg-warning" />
-                  ) : (
-                    <Check className="text-success" />
-                  )
-                }
-                label={saving ? '保存中' : dirty ? '保存' : '已保存'}
-              />
-            </>
+          {!readOnly && (
+            <Button
+              variant={dirty ? 'secondary' : 'ghost'}
+              isDisabled={saving || (!dirty && !saving)}
+              onClick={() => void save()}
+              className={cn(
+                'shrink-0 whitespace-nowrap',
+                !dirty && 'text-muted-foreground disabled:opacity-100',
+              )}
+              tooltip={dirty ? '保存点位图（Ctrl/⌘ + S）' : '所有修改已保存'}
+              icon={
+                saving ? (
+                  <Loader2 className="animate-spin" />
+                ) : dirty ? (
+                  <span aria-hidden className="size-1.5 rounded-full bg-warning" />
+                ) : (
+                  <Check className="text-success" />
+                )
+              }
+              label={saving ? '保存中' : dirty ? '保存' : '已保存'}
+            />
           )}
         </div>
-      </div>
+      </header>
 
       {cropFile ? (
         <SheetCropper file={cropFile} onCancel={cancelCrop} onConfirm={addSheet} />
@@ -2142,6 +2061,11 @@ export function PointMapEditor({
                       点顶部的「上传户型图」添加 PNG / JPG 户型图
                       {dwgEnabled ? '，或从旁边的箭头导入 DWG 图纸' : ''}，会自动裁切适配标准图纸。
                     </p>
+                    {aiCopilot && (
+                      <p className="text-xs text-muted-foreground">
+                        也可以把户型图拖到右下角的 AI 会话。
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2153,6 +2077,7 @@ export function PointMapEditor({
         <aside
           className={cn(
             'point-map-aside flex w-full shrink-0 flex-col border-t border-border bg-background lg:max-h-none lg:w-72 lg:border-t-0 lg:border-l',
+            !isFullscreen && 'lg:pb-20',
             mobilePlaceOpen
               ? 'fixed inset-x-0 bottom-0 z-40 max-h-[70svh] rounded-t-2xl border shadow-xl lg:static lg:z-auto lg:rounded-none lg:shadow-none'
               : 'hidden lg:flex',
@@ -2293,7 +2218,7 @@ export function PointMapEditor({
             </div>
           ) : null}
 
-          {/* 右栏主体：一层分段（设备 / 灯光 / 区域 / 统计）；同步报价只在顶栏 */}
+          {/* 右栏主体：设备、灯光、区域与统计 */}
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="border-b border-border px-3 py-2.5">
               {/*
@@ -2598,6 +2523,47 @@ export function PointMapEditor({
                 <Button variant="secondary" onClick={() => setCalib(null)} label="取消" />
                 <Button onClick={applyCalibration} label="确定" />
               </div>
+            </LayoutFooter>
+          }
+        />
+      </Dialog>
+
+      <Dialog isOpen={quotePickerOpen} onOpenChange={setQuotePickerOpen} width={448}>
+        <Layout
+          header={
+            <DialogHeader
+              title="同步点位到报价单"
+              subtitle={`同步范围：${pointScopeLabel(scope)}`}
+              onOpenChange={setQuotePickerOpen}
+            />
+          }
+          content={
+            <LayoutContent padding={4}>
+              <ul className="grid max-h-64 gap-2 overflow-y-auto">
+                {quotes.map((quote) => (
+                  <li key={quote.id}>
+                    <Button
+                      variant={quote.id === activeQuote?.id ? 'primary' : 'secondary'}
+                      label={`同步到「${quote.title}」`}
+                      endContent={yuan(quote.total)}
+                      isDisabled={syncingQuote}
+                      onClick={() => void syncQuote(quote.id)}
+                      className="w-full justify-between"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </LayoutContent>
+          }
+          footer={
+            <LayoutFooter hasDivider>
+              <Button
+                variant="secondary"
+                icon={<FilePlus2 />}
+                label="新建一份报价"
+                isDisabled={syncingQuote}
+                onClick={() => void syncQuote(null)}
+              />
             </LayoutFooter>
           }
         />

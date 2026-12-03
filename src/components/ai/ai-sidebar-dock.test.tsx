@@ -24,18 +24,6 @@ const baseProps = {
   userId: 'user-1',
 }
 
-/** 受控的收起态：让测试像真实面板一样在展开/收起之间切换。 */
-function DockHarness({ initialCollapsed = false }: { initialCollapsed?: boolean }) {
-  const [collapsed, setCollapsed] = React.useState(initialCollapsed)
-  return (
-    <AiSidebarDock
-      {...baseProps}
-      collapsed={collapsed}
-      onToggleCollapsed={() => setCollapsed((value) => !value)}
-    />
-  )
-}
-
 let container: HTMLDivElement
 let root: Root
 
@@ -79,109 +67,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-describe('AiSidebarDock 收起态（右栏图标栏）', () => {
-  it('渲染一列图标按钮，每个都有 aria-label，内容区 inert', async () => {
-    await mount(<DockHarness initialCollapsed />)
-
-    const header = container.querySelector('[data-slot="ai-panel-header"]')
-    expect(header).toBeTruthy()
-    for (const label of ['展开 AI 对话', '新对话', '会话历史', '更多']) {
-      expect(header?.querySelector(`[aria-label="${label}"]`)).toBeTruthy()
-    }
-
-    const content = container.querySelector('[data-slot="ai-panel-content"]')
-    expect(content?.hasAttribute('inert')).toBe(true)
-  })
-
-  it('收起态点击「新对话」结束当前会话', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input)
-        if (url === '/ai/conversations') {
-          return new Response(JSON.stringify({ conversations: [{ id: 'c1', title: '旧对话' }] }), {
-            status: 200,
-          })
-        }
-        if (url === '/ai/conversations/c1') {
-          return new Response(JSON.stringify({ ok: true, messages: [] }), { status: 200 })
-        }
-        return new Response(JSON.stringify({}), { status: 200 })
-      }),
-    )
-
-    await mount(<DockHarness initialCollapsed />)
-
-    const historyButton = container.querySelector(
-      '[data-slot="ai-panel-header"] [aria-label="会话历史"]',
-    ) as HTMLButtonElement
-    await act(async () => {
-      historyButton.click()
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-
-    const conversationItem = Array.from(
-      document.querySelectorAll<HTMLElement>('[role="menuitem"], button'),
-    ).find((element) => element.textContent?.includes('旧对话'))
-    expect(conversationItem).toBeTruthy()
-
-    await act(async () => {
-      conversationItem?.click()
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-
-    // 展开后标题变成刚打开的会话，再点「新对话」应回到「新对话」。
-    const expandButton = container.querySelector(
-      '[data-slot="ai-panel-header"] [aria-label="展开 AI 对话"]',
-    ) as HTMLButtonElement
-    await act(async () => {
-      expandButton.click()
-      await Promise.resolve()
-    })
-    expect(
-      container.querySelector('[data-slot="ai-panel-header"] [aria-label="AI 对话：旧对话"]'),
-    ).toBeTruthy()
-
-    const newButton = container.querySelector(
-      '[data-slot="ai-panel-header"] [aria-label="新对话"]',
-    ) as HTMLButtonElement
-    await act(async () => {
-      newButton.click()
-      await Promise.resolve()
-    })
-    expect(
-      container.querySelector('[data-slot="ai-panel-header"] [aria-label="AI 对话：新对话"]'),
-    ).toBeTruthy()
-  })
-
-  it('展开/收起复用同一个按钮节点，焦点不丢', async () => {
-    await mount(<DockHarness initialCollapsed />)
-
-    const expandButton = container.querySelector(
-      '[data-slot="ai-panel-header"] [aria-label="展开 AI 对话"]',
-    ) as HTMLButtonElement
-    expect(expandButton).toBeTruthy()
-
-    await act(async () => {
-      expandButton.focus()
-      expandButton.click()
-      await Promise.resolve()
-    })
-
-    const collapseButton = container.querySelector(
-      '[data-slot="ai-panel-header"] [aria-label="收起 AI 对话"]',
-    ) as HTMLButtonElement
-    expect(collapseButton).toBe(expandButton)
-    expect(document.activeElement).toBe(expandButton)
-
-    const content = container.querySelector('[data-slot="ai-panel-content"]')
-    expect(content?.hasAttribute('inert')).toBe(false)
-  })
-})
-
-describe('AiSidebarDock 抽屉模式', () => {
+describe('AiSidebarDock 浮层模式', () => {
   it('只渲染一条 header：右侧是关闭按钮，点击触发 onClose', async () => {
     const onClose = vi.fn()
     await mount(<AiSidebarDock {...baseProps} onClose={onClose} />)
@@ -189,7 +75,7 @@ describe('AiSidebarDock 抽屉模式', () => {
     const header = container.querySelector('[data-slot="ai-panel-header"]')
     expect(header).toBeTruthy()
 
-    const closeButton = header?.querySelector('[aria-label="关闭 AI 对话"]') as HTMLButtonElement
+    const closeButton = header?.querySelector('[aria-label="关闭 AI 会话"]') as HTMLButtonElement
     expect(closeButton).toBeTruthy()
     await act(async () => {
       closeButton.click()
@@ -230,7 +116,7 @@ it('对话工具栏不提供模型选择，使用模板发送也固定 Auto', as
 
 describe('AiSidebarDock 空态（常用任务）', () => {
   it('渲染「常用任务」分组行，点选后把模板填进输入框', async () => {
-    await mount(<DockHarness />)
+    await mount(<AiSidebarDock {...baseProps} />)
 
     expect(container.textContent).toContain('常用任务')
 
@@ -258,7 +144,7 @@ describe('AiSidebarDock 空态（常用任务）', () => {
       }),
     )
 
-    await mount(<DockHarness />)
+    await mount(<AiSidebarDock {...baseProps} />)
     expect(container.querySelector('[data-slot="ai-panel-header"]')).toBeTruthy()
   })
 })

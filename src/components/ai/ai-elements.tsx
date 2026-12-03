@@ -407,7 +407,7 @@ export function AiPromptComposer({
   onTogglePlugin: (pluginId: string) => void
   projects: AiProjectContext[]
   selectedProjectId: string | null
-  onSelectProject: (projectId: string | null) => void
+  onSelectProject?: (projectId: string | null) => void
   templates?: { id: string; name: string }[]
   onPickTemplate?: (id: string) => void
   attachments?: AiAttachment[]
@@ -480,14 +480,16 @@ export function AiPromptComposer({
             <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
               <FolderKanban className="size-3" />
               {project.name}
-              <button
-                type="button"
-                aria-label="取消关联项目"
-                onClick={() => onSelectProject(null)}
-                className="hover:text-foreground"
-              >
-                <X className="size-3" />
-              </button>
+              {onSelectProject && (
+                <button
+                  type="button"
+                  aria-label="取消关联项目"
+                  onClick={() => onSelectProject(null)}
+                  className="hover:text-foreground"
+                >
+                  <X className="size-3" />
+                </button>
+              )}
             </span>
           ) : null}
           {attachments.map((att) => (
@@ -593,16 +595,18 @@ export function AiPromptComposer({
                 ))}
               </DropdownMenuSubMenu>
             ) : null}
-            <DropdownMenuSubMenu label="关联项目" menuWidth="14rem">
-              <DropdownMenuItem label="不关联" onClick={() => onSelectProject(null)} />
-              {projects.map((p) => (
-                <DropdownMenuItem
-                  key={p.id}
-                  label={<span className="truncate">{p.name}</span>}
-                  onClick={() => onSelectProject(p.id)}
-                />
-              ))}
-            </DropdownMenuSubMenu>
+            {onSelectProject && (
+              <DropdownMenuSubMenu label="关联项目" menuWidth="14rem">
+                <DropdownMenuItem label="不关联" onClick={() => onSelectProject(null)} />
+                {projects.map((p) => (
+                  <DropdownMenuItem
+                    key={p.id}
+                    label={<span className="truncate">{p.name}</span>}
+                    onClick={() => onSelectProject(p.id)}
+                  />
+                ))}
+              </DropdownMenuSubMenu>
+            )}
             <DropdownMenuSubMenu label="插件" menuWidth="14rem">
               {usable.map((p) => (
                 <DropdownMenuCheckboxItem

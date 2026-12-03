@@ -1,7 +1,13 @@
+import { Suspense } from 'react'
 import Image from 'next/image'
 import type { Metadata } from 'next'
 import { ArrowRight, Gift, MessageCircle } from 'lucide-react'
 
+import { AiFloatingBubble } from '@/components/ai/ai-floating-bubble'
+import { aiSessionPlugins, loadAiProjects } from '@/lib/ai-session'
+import { appAuth } from '@/lib/app-auth'
+import { aiConfigured } from '@/plugins/ai-copilot/server'
+import { enabledAiModels } from '@/plugins/ai-copilot/templates'
 import { CapabilityBand } from '@/components/landing/capability-band'
 import { DeliverySection } from '@/components/landing/delivery-section'
 import { LandingFooter, LandingNav } from '@/components/landing/landing-chrome'
@@ -213,6 +219,31 @@ export default async function HomePage() {
         </section>
       </main>
       <LandingFooter qrCodeUrl={wechatQrUrl} qrCaption={wechatQrCaption} />
+      <Suspense>
+        <HomeAiBubble />
+      </Suspense>
     </div>
+  )
+}
+
+async function HomeAiBubble() {
+  const user = await appAuth.getCurrentUser().catch(() => null)
+  if (!user) return <AiFloatingBubble />
+  const [company, projects] = await Promise.all([getCompanyInfo(user.id), loadAiProjects(user)])
+  if (company.disabledPlugins.includes('ai-copilot')) return null
+  const models = enabledAiModels(company.aiModels)
+  return (
+    <AiFloatingBubble
+      session={{
+        plugins: aiSessionPlugins(company.disabledPlugins).filter(
+          (plugin) => plugin.id !== 'ai-copilot',
+        ),
+        projects,
+        credits: user.aiCredits ?? 0,
+        configured: aiConfigured(models),
+        models,
+        userId: user.id,
+      }}
+    />
   )
 }

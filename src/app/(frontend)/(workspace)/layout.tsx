@@ -1,10 +1,9 @@
-import { AiPanel, AiPanelProvider } from '@/components/ai/ai-panel'
+import { AiFloatingBubble } from '@/components/ai/ai-floating-bubble'
 import { WorkspaceShell } from '@/components/workspace-shell'
 import { appAuth } from '@/lib/app-auth'
 import { getCompanyInfo } from '@/lib/cached-data'
-import { getPayloadClient } from '@/lib/payload'
+import { aiSessionPlugins, loadAiProjects } from '@/lib/ai-session'
 import { isPlatformOperator } from '@/lib/platform-operator'
-import { PLUGINS } from '@/plugins'
 import { aiConfigured } from '@/plugins/ai-copilot/server'
 import { enabledAiModels } from '@/plugins/ai-copilot/templates'
 import { redirectToLogin } from '@/lib/login-redirect'
@@ -13,43 +12,12 @@ import { redirectToLogin } from '@/lib/login-redirect'
 export default async function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   const user = await appAuth.getCurrentUser()
   if (!user) return redirectToLogin()
-  const payload = await getPayloadClient()
-  const [company, projectsRes, operator] = await Promise.all([
+  const [company, projects, operator] = await Promise.all([
     getCompanyInfo(user.id),
-    payload
-      .find({
-        collection: 'projects',
-        where: { status: { not_equals: 'archived' } },
-        sort: '-updatedAt',
-        limit: 12,
-        pagination: false,
-        depth: 0,
-        user,
-        overrideAccess: false,
-        select: { name: true, customerName: true, platform: true, pointCount: true },
-      })
-      .catch(() => ({ docs: [] })),
+    loadAiProjects(user),
     isPlatformOperator(user),
   ])
-
-  const disabled = new Set(company.disabledPlugins)
-  const plugins = PLUGINS.map((p) => ({
-    id: p.id,
-    name: p.name,
-    description: p.description,
-    status: p.status,
-    enabled: p.status === 'ready' && !disabled.has(p.id),
-    where: p.where,
-    provides: p.provides,
-  }))
-  const projects = projectsRes.docs.map((proj) => ({
-    id: String(proj.id),
-    name: proj.name,
-    customerName: proj.customerName ?? null,
-    platform: proj.platform ?? null,
-    pointCount: proj.pointCount ?? 0,
-  }))
-
+  const plugins = aiSessionPlugins(company.disabledPlugins)
   const activeAiModels = enabledAiModels(company.aiModels)
 
   const aiCopilotEnabled = plugins.some(
@@ -57,27 +25,32 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
   )
 
   return (
-    /* AI 对话右栏：宽屏常驻一列，窄屏收成抽屉（断点理由见 lib/ai-panel.ts） */
-    <AiPanelProvider enabled={aiCopilotEnabled}>
-      <WorkspaceShell
-        user={{ name: user.name, email: user.email }}
-        brand={{ name: company.name, logo: company.logo?.url ?? null }}
-        plugins={plugins}
-        ai={{ credits: user.aiCredits ?? 0 }}
-        showOperatorReports={operator}
-        rightPanel={
-          <AiPanel
-            plugins={plugins}
-            projects={projects}
-            credits={user.aiCredits ?? 0}
-            configured={aiConfigured(activeAiModels)}
-            models={activeAiModels}
-            userId={user.id}
-          />
-        }
-      >
-        {children}
-      </WorkspaceShell>
-    </AiPanelProvider>
+    /* #274：AI 会话不再常驻右侧挤占画布宽度，改为全站右下角悬浮气泡 + 浮层会话窗。 */
+    <WorkspaceShell
+      user={{ name: user.name, email: user.email }}
+      brand={{ name: company.name, logo: company.logo?.url ?? null }}
+      plugins={plugins}
+      ai={{ credits: user.aiCredits ?? 0 }}
+      showOperatorReports={operator}
+      floatingAi={
+        <AiFloatingBubble
+          localOnly={!aiCopilotEnabled}
+          session={
+            aiCopilotEnabled
+              ? {
+                  plugins: plugins.filter((plugin) => plugin.id !== 'ai-copilot'),
+                  projects,
+                  credits: user.aiCredits ?? 0,
+                  configured: aiConfigured(activeAiModels),
+                  models: activeAiModels,
+                  userId: user.id,
+                }
+              : undefined
+          }
+        />
+      }
+    >
+      {children}
+    </WorkspaceShell>
   )
 }
