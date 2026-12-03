@@ -131,6 +131,8 @@ export type LookOptions = { iconStyle?: IconStyle; productImage?: string | null 
 /** 户型底图彩平风格：cad = 原始图纸；warm = 暖木彩平；modern = 现代极简彩平；blueprint = 工程蓝图 */
 export type SheetStyle = 'cad' | 'warm' | 'modern' | 'blueprint'
 
+export type CoverageMode = 'all' | 'selected' | 'off'
+
 /** 视图设置：只影响显示，不写进图纸数据 */
 export type ViewSettings = {
   grid: boolean
@@ -147,7 +149,8 @@ export type ViewSettings = {
   /** 户型底图与房间分区的彩平风格化模式 */
   sheetStyle?: SheetStyle
   layers: Record<LayerId, boolean>
-  /** 系统包辅助图层的开关（按图层 ID，例如信号覆盖圈、开关控灯关联） */
+  coverageMode?: CoverageMode
+  /** 系统包辅助图层的开关（按图层 ID，例如开关控灯关联） */
   overlays: Record<string, boolean>
 }
 

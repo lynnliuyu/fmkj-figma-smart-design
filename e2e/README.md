@@ -81,6 +81,10 @@ pnpm smoke 项目 模板
 
 用微信开发者工具复测时，将 `miniprogram/` 复制到独立目录，只在副本中将 `BASE_URL` 改成隔离服务，关闭域名校验。用开发者工具 CLI `auto --project <副本> --auto-port <独立端口> --trust-project`，运行脚本时传入 `QA_AUTOMATOR_WS=ws://127.0.0.1:<独立端口>` 和 `QA_AUTOMATOR_MODULE`（`miniprogram-automator` 的安装路径）。脚本会从清单入口实际点击数量按钮并保存整屏截图。
 
+## 点位图设备范围复测（#287）
+
+在独立 PostgreSQL 实例上迁移并运行 `scripts/seed-smoke.ts`，以 loopback standalone 启动生产构建。使用种子脚本给出的 `SMOKE_PROJECT_ID`，明确指定 `SMOKE_BASE` 和 `QA_DISPOSABLE_DB=1`，运行 `node e2e/issue287-device-coverage.mjs <证据目录>`。脚本会替换这个合成项目的点位图并同步其报价，验证鼠标拖拽、数值输入、保存并刷新、比例标定、显示设置以及 PNG/PDF 导出。
+
 ## 两个曾经踩过的坑
 
 1. **`fullPage: true` 截图对 lazy-load 图片不可靠。**

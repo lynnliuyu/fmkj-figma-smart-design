@@ -16,7 +16,7 @@ import {
   toDeg,
 } from '../core/geometry'
 import { areaPoly, moveObjects, rawBox, rotateSymbols, setAreaPoly, sheetAt } from '../core/ops'
-import type { SystemPack } from '../core/pack'
+import type { CoverageShape, SystemPack } from '../core/pack'
 import { fittingScale, formatMm, gridSpec, niceStep, rulerStep } from '../core/paper'
 import {
   lookOptionsFor,
@@ -39,6 +39,7 @@ import type {
   ViewSettings,
 } from '../core/types'
 import { panBy, toScene, visibleBox, zoomAt, type Size } from '../core/viewport'
+import { coverageHandles, coveragePath, type CoverageHandle } from './coverage-geometry'
 import { edgeMidpoints, HANDLE_CURSOR, hitTest, rotateHandle, type Hit } from './hit'
 import { AreaView, OverlayView, RawView, SheetView, SymbolLabel, SymbolView } from './layers'
 
@@ -99,6 +100,7 @@ type Gesture =
     }
   | { t: 'insert'; id: string; index: number; orig: Vec[]; start: Vec }
   | { t: 'rotate'; id: string; center: Vec; origAngle: number; startAngle: number }
+  | { t: 'coverage'; shape: CoverageShape; handle: CoverageHandle; start: Vec; startLocal: Vec }
   | { t: 'area'; start: Vec; startLocal: Vec; drag: boolean }
   | { t: 'calibrate'; sheet: SheetObj; start: Vec }
 
@@ -219,6 +221,20 @@ export function BoardCanvas(props: BoardCanvasProps) {
       .map((o) => ({ id: o.id, shapes: o.build(visibleDoc) }))
   }, [pack, view.overlays, shown, hidden])
 
+  const coverageMode = view.coverageMode ?? 'selected'
+  const coverage = useMemo(() => {
+    if (!view.layers.symbol || coverageMode === 'off' || !pack.coverage) return []
+    if (coverageMode === 'selected' && !selection.size) return []
+    return pack.coverage
+      .build(shown, coverageMode === 'selected' ? selection : undefined)
+      .filter((shape) => !hidden.has(shape.id))
+  }, [coverageMode, view.layers.symbol, pack, shown, selection, hidden])
+  const editableCoverage =
+    !readOnly && props.tool === 'select' && !props.armed && !space && selection.size === 1
+      ? coverage.find((shape) => selection.has(shape.id))
+      : undefined
+  const coverageRotateId = editableCoverage?.angleDeg ? editableCoverage.id : undefined
+
   useEffect(() => {
     const el = wrapRef.current
     if (!el) return
@@ -235,18 +251,22 @@ export function BoardCanvas(props: BoardCanvasProps) {
     const r = wrapRef.current!.getBoundingClientRect()
     return { x: e.clientX - r.left, y: e.clientY - r.top }
   }
-  const hitAt = useCallback((p: Vec) => {
-    const c = latest.current
-    return hitTest(p, {
-      doc: c.doc,
-      geoms: geomsRef.current,
-      view: c.view,
-      zoom: c.viewport.zoom,
-      hidden: c.hidden ?? EMPTY,
-      selection: c.selection,
-      readOnly: !!c.readOnly,
-    })
-  }, [])
+  const hitAt = useCallback(
+    (p: Vec) => {
+      const c = latest.current
+      return hitTest(p, {
+        doc: c.doc,
+        geoms: geomsRef.current,
+        view: c.view,
+        zoom: c.viewport.zoom,
+        hidden: c.hidden ?? EMPTY,
+        selection: c.selection,
+        readOnly: !!c.readOnly,
+        coverageRotateId,
+      })
+    },
+    [coverageRotateId],
+  )
 
   /* ---------------- 点出区域轮廓 ---------------- */
 
@@ -382,6 +402,23 @@ export function BoardCanvas(props: BoardCanvasProps) {
     if (c.tool === 'calibrate' && !c.readOnly) {
       const sheet = sheetAt(c.doc, p.x, p.y)
       if (sheet) gesture.current = { t: 'calibrate', sheet, start: p }
+      return
+    }
+    const handle = (e.target as SVGElement).getAttribute('data-coverage-handle')
+    if (editableCoverage && (handle === 'radius' || handle === 'angle')) {
+      const handles = coverageHandles(
+        editableCoverage,
+        visibleBox(c.viewport, size),
+        c.viewport.zoom,
+      )
+      const target = handles.find((candidate) => candidate.kind === handle)!
+      gesture.current = {
+        t: 'coverage',
+        shape: editableCoverage,
+        handle: target,
+        start: p,
+        startLocal: l,
+      }
       return
     }
     const hit = hitAt(p)
@@ -522,6 +559,26 @@ export function BoardCanvas(props: BoardCanvasProps) {
         })
         break
       }
+      case 'coverage': {
+        if (!c.pack.coverage || c.readOnly) break
+        if (Math.hypot(l.x - g.startLocal.x, l.y - g.startLocal.y) < 2) {
+          setPreview(null)
+          break
+        }
+        const { shape, start, handle } = g
+        const radial = (q: Vec) => Math.hypot(q.x - shape.x, q.y - shape.y)
+        const bearing = (q: Vec) => Math.atan2(q.y - shape.y, q.x - shape.x)
+        const delta = normAngle(bearing(p) - bearing(start) + Math.PI) - Math.PI
+        const next =
+          handle.kind === 'radius'
+            ? {
+                radiusM:
+                  Math.round((1 + (radial(p) - radial(start)) / shape.r) * shape.radiusM * 10) / 10,
+              }
+            : { angleDeg: Math.round(shape.angleDeg! + (delta * handle.side * 360) / Math.PI) }
+        setPreview({ doc: c.pack.coverage.update(c.doc, shape.id, next) })
+        break
+      }
       case 'rotate': {
         let a = g.origAngle + Math.atan2(p.y - g.center.y, p.x - g.center.x) - g.startAngle
         a = e.altKey ? normAngle(a) : snapAngle(a)
@@ -568,7 +625,8 @@ export function BoardCanvas(props: BoardCanvasProps) {
       case 'vertex':
       case 'insert':
       case 'rotate':
-        if (pv?.doc && pv.doc !== c.doc) c.onCommit(pv.doc)
+      case 'coverage':
+        if (!c.readOnly && pv?.doc && pv.doc !== c.doc) c.onCommit(pv.doc)
         break
       case 'pan':
         if (!g.moved && g.clearOnTap) {
@@ -818,6 +876,22 @@ export function BoardCanvas(props: BoardCanvasProps) {
                 </g>
               ))
             : null}
+          {coverage.map((shape) => (
+            <path
+              key={shape.id}
+              data-device-coverage={shape.id}
+              data-coverage-estimated={shape.estimated}
+              d={coveragePath(shape)}
+              fill={shape.color}
+              fillOpacity={selection.has(shape.id) ? 0.055 : 0.025}
+              stroke={shape.color}
+              strokeOpacity={selection.has(shape.id) ? 0.85 : 0.5}
+              strokeWidth={selection.has(shape.id) ? 1.5 : 1}
+              strokeDasharray={shape.estimated ? '5 4' : undefined}
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
+          ))}
           {view.layers.symbol
             ? objs.map((o) => {
                 if (o.kind !== 'symbol' || hidden.has(o.id)) return null
@@ -847,7 +921,39 @@ export function BoardCanvas(props: BoardCanvasProps) {
             selection={selection}
             zoom={z}
             readOnly={readOnly}
+            coverageRotateId={coverageRotateId}
           />
+          {editableCoverage ? (
+            <g>
+              {coverageHandles(editableCoverage, vis, z).map(({ kind, x, y }) => (
+                <g key={kind} transform={`translate(${x} ${y}) scale(${1 / z})`}>
+                  {kind === 'radius' ? (
+                    <circle
+                      r={6}
+                      fill="var(--background)"
+                      stroke={editableCoverage.color}
+                      strokeWidth={2}
+                    />
+                  ) : (
+                    <path
+                      d="M0 -7L7 0L0 7L-7 0Z"
+                      fill="var(--background)"
+                      stroke={editableCoverage.color}
+                      strokeWidth={2}
+                    />
+                  )}
+                  <circle
+                    r={13}
+                    fill="transparent"
+                    className={kind === 'radius' ? 'cursor-grab' : 'cursor-crosshair'}
+                    data-coverage-handle={kind}
+                  >
+                    <title>{kind === 'radius' ? '拖拽调整覆盖半径' : '拖拽调整感应角度'}</title>
+                  </circle>
+                </g>
+              ))}
+            </g>
+          ) : null}
           {preview?.marquee ? (
             <rect
               {...rectOf(preview.marquee)}
@@ -863,6 +969,11 @@ export function BoardCanvas(props: BoardCanvasProps) {
           {ghost}
         </g>
       </svg>
+      {coverage.some((shape) => shape.estimated) ? (
+        <p className="pointer-events-none absolute right-4 bottom-4 rounded-md bg-background/90 px-2 py-1 text-xs text-muted-foreground shadow-sm">
+          虚线范围为估算
+        </p>
+      ) : null}
       {view.rulers && size.w ? (
         <Rulers
           viewport={viewport}
@@ -932,12 +1043,14 @@ function SelectionOverlay({
   selection,
   zoom,
   readOnly,
+  coverageRotateId,
 }: {
   doc: BoardDoc
   geoms: Map<string, SymbolGeom>
   selection: ReadonlySet<string>
   zoom: number
   readOnly: boolean
+  coverageRotateId?: string
 }) {
   if (!selection.size) return null
   const single = selection.size === 1
@@ -951,7 +1064,10 @@ function SelectionOverlay({
           if (!g) return null
           const pad = 3 / zoom + 1
           const a = g.marker ? 0 : o.angle
-          const rh = single && !readOnly && !g.marker ? rotateHandle(o, g, zoom) : null
+          const rh =
+            single && !readOnly && (!g.marker || coverageRotateId === o.id)
+              ? rotateHandle(o, g, zoom)
+              : null
           return (
             <g key={o.id}>
               <rect
@@ -982,6 +1098,7 @@ function SelectionOverlay({
                     cx={rh.x}
                     cy={rh.y}
                     r={4.5 / zoom}
+                    data-rotate-handle={o.id}
                     fill="#fff"
                     stroke="var(--board-accent)"
                     strokeWidth={1.5}

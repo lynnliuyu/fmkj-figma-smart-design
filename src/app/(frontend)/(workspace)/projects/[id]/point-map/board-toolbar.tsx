@@ -17,7 +17,6 @@ import {
   SlidersHorizontal,
   Sparkles,
   Undo2,
-  Wifi,
 } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
@@ -71,7 +70,36 @@ export const LAYER_ROWS: { id: LayerId; hint: string }[] = [
 ]
 
 /** 辅助图层的图标（按系统包里的图层 ID） */
-const OVERLAY_ICONS: Record<string, typeof Wifi> = { coverage: Wifi, 'light-links': Cable }
+const OVERLAY_ICONS: Record<string, typeof Cable> = { 'light-links': Cable }
+
+function CoverageModeControl({
+  view,
+  onView,
+}: {
+  view: ViewSettings
+  onView: (patch: Partial<ViewSettings>) => void
+}) {
+  return (
+    <section className="space-y-1.5 px-1">
+      <p className="text-xs font-medium text-muted-foreground">设备覆盖与感应范围</p>
+      <SegmentedControl
+        label="设备覆盖与感应范围"
+        value={view.coverageMode ?? 'selected'}
+        onChange={(mode) => {
+          if (mode === 'all' || mode === 'selected' || mode === 'off')
+            onView({ coverageMode: mode })
+        }}
+        isDisabled={!view.layers.symbol}
+        size="sm"
+        layout="fill"
+      >
+        <SegmentedControlItem value="all" label="全部显示" />
+        <SegmentedControlItem value="selected" label="仅选中时显示" />
+        <SegmentedControlItem value="off" label="关闭" />
+      </SegmentedControl>
+    </section>
+  )
+}
 
 /**
  * 「显示」弹窗里的图层与显示设置（Untitled UI 紧凑层级风格）。
@@ -136,6 +164,8 @@ export function BoardLayersPanel({
           })}
         </ul>
       </section>
+
+      {pack.coverage ? <CoverageModeControl view={view} onView={onView} /> : null}
 
       {/* 智能辅助图层 */}
       {overlays.length ? (
@@ -501,6 +531,7 @@ export function BoardToolbar(props: {
                 )
               })}
             </ul>
+            {props.pack.coverage ? <CoverageModeControl view={view} onView={onView} /> : null}
             {overlays.length ? (
               <div className="border-t px-1.5 py-1.5">
                 <p className="px-1.5 pt-1 pb-1 text-xs font-medium text-muted-foreground">

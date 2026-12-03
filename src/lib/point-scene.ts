@@ -14,6 +14,7 @@
  */
 import { areaTypeLabel, inferAreaType, isAreaType, type AreaType } from './area-types'
 import { BUILTIN_DEMO_SHEETS } from './builtin-demo-sheets'
+import { coverageOverrides } from './device-coverage'
 import { categoryOfType, deviceTypeOf, isDeviceType } from './device-types'
 import {
   BLANK_SHEET_FILE_ID,
@@ -735,6 +736,11 @@ export function compactScene(
         // 点位的 productId 为空、类别 slug 可由设备类型推出，都不存
         const { categorySlug: _slug, ...rest } = v as Record<string, unknown>
         if (rest.productId == null) delete rest.productId
+        if ('coverageRadiusM' in rest || 'coverageAngleDeg' in rest) {
+          const { coverageRadiusM, coverageAngleDeg } = coverageOverrides(rest)
+          if (coverageRadiusM === undefined) delete rest.coverageRadiusM
+          if (coverageAngleDeg === undefined) delete rest.coverageAngleDeg
+        }
         c.customData = rest
         continue
       }

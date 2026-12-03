@@ -51,7 +51,7 @@ export function changePointType(doc: BoardDoc, id: string, newType: string) {
       categoryOfType(oldType)?.code === categoryOfType(newType)?.code && o.code
         ? o.code
         : nextPointCode(newType, codesOf(doc))
-    const { productId: _p, ...rest } = o.data
+    const { productId: _p, coverageRadiusM: _radius, coverageAngleDeg: _angle, ...rest } = o.data
     const keep = lightingVariant(o.symbolId)?.family.deviceType === newType
     return {
       ...o,

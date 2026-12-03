@@ -32,6 +32,8 @@ export type HitCtx = {
   hidden: ReadonlySet<string>
   selection: ReadonlySet<string>
   readOnly: boolean
+  /** 方向性范围在标记模式仍可旋转。 */
+  coverageRotateId?: string
 }
 
 export const AREA_LABEL = 11
@@ -103,9 +105,9 @@ export function hitTest(p: Vec, c: HitCtx): Hit | null {
         if (Math.hypot(p.x - mids[i].x, p.y - mids[i].y) <= tol)
           return { kind: 'mid', id, index: i }
     }
-    if (o?.kind === 'symbol' && view.layers.symbol) {
+    if (o?.kind === 'symbol' && view.layers.symbol && !hidden.has(id)) {
       const g = geoms.get(id)
-      if (g && !g.marker) {
+      if (g && (!g.marker || id === c.coverageRotateId)) {
         const q = rotateHandle(o, g, zoom)
         if (Math.hypot(p.x - q.x, p.y - q.y) <= tol + 1 / zoom)
           return { kind: 'handle', id, handle: 'rotate' }

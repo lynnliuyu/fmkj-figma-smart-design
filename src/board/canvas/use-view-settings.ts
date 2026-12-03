@@ -18,7 +18,8 @@ export const DEFAULT_VIEW: ViewSettings = {
   sheetOpacity: 0.72,
   sheetStyle: 'cad',
   layers: { sheet: true, area: true, shape: true, symbol: true },
-  overlays: { 'display-effects': true, coverage: false },
+  coverageMode: 'selected',
+  overlays: { 'display-effects': true },
 }
 
 /** 视图设置存在本机（按浏览器记住），不写进图纸 */
@@ -28,14 +29,20 @@ export function useViewSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<ViewSettings> | null
       if (saved && typeof saved === 'object') {
-        const overlays = { ...DEFAULT_VIEW.overlays, ...saved.overlays }
-        // 旧视图升级时启用展示效果，关闭旧覆盖圈，避免两个默认效果叠在一起。
-        if (saved.overlays?.['display-effects'] === undefined) overlays.coverage = false
+        const { coverage: legacyCoverage, ...overlays } = saved.overlays ?? {}
+        const mode = saved.coverageMode
+        const coverageMode =
+          mode === 'all' || mode === 'selected' || mode === 'off'
+            ? mode
+            : legacyCoverage === true && overlays['display-effects'] !== undefined
+              ? 'all'
+              : DEFAULT_VIEW.coverageMode
         setView({
           ...DEFAULT_VIEW,
           ...saved,
           layers: { ...DEFAULT_VIEW.layers, ...saved.layers },
-          overlays,
+          coverageMode,
+          overlays: { ...DEFAULT_VIEW.overlays, ...overlays },
         })
       }
     } catch {

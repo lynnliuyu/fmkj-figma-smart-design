@@ -12,6 +12,7 @@ import type { BoardDoc, LookOptions } from '@/board/core/types'
 import { DEVICE_TYPE_ORDER, deviceTypeOf } from '@/lib/device-types'
 
 import { analyzeDoc } from './codec'
+import { smartHomeCoverage } from './coverage'
 import { lightingVariant, lookOf } from './look'
 import { SMART_HOME_OVERLAYS, unswitchedLights } from './overlays'
 
@@ -161,4 +162,5 @@ export const smartHomePack: SystemPack = {
   legend,
   export: { title: '智能家居点位图', note: '平面符号素材仅限内部使用，对外交付前请确认授权' },
   overlays: SMART_HOME_OVERLAYS,
+  coverage: smartHomeCoverage,
 }

@@ -18,20 +18,30 @@ export type CheckIssue = {
 export type LegendRow = { key: string; label: string; count: number; look: SymbolLook }
 
 /** 辅助图层的通用图形（场景坐标）：引擎只负责画，含义由系统包决定 */
-export type OverlayCircle = {
+export type CoverageShape = Vec & {
   id: string
-  x: number
-  y: number
   r: number
+  radiusM: number
+  angleDeg?: number
+  direction: number
   color: string
-  label?: string
-  estimated?: boolean
+  estimated: boolean
+}
+
+export type CoveragePatch = {
+  radiusM?: number | null
+  angleDeg?: number | null
+  direction?: number
+}
+
+export type PackCoverage = {
+  build: (doc: BoardDoc, ids?: ReadonlySet<string>) => CoverageShape[]
+  update: (doc: BoardDoc, id: string, patch: CoveragePatch) => BoardDoc
 }
 export type OverlayLink = { id: string; from: Vec; to: Vec; color: string }
 /** 需要关注的点（例如没有开关控制的灯具）：画一个醒目的提示圈 */
 export type OverlayMark = { id: string; x: number; y: number; color: string; title?: string }
 export type OverlayShapes = {
-  circles?: OverlayCircle[]
   links?: OverlayLink[]
   marks?: OverlayMark[]
   effects?: PointDisplayEffect[]
@@ -79,4 +89,5 @@ export type SystemPack = {
   export: { title: string; note: string }
   /** 智能辅助图层（可选） */
   overlays?: PackOverlay[]
+  coverage?: PackCoverage
 }

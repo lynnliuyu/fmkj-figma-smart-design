@@ -1,6 +1,7 @@
 import { inferAreaType, isAreaType } from '@/lib/area-types'
 import { getCatalog } from '@/lib/cached-data'
 import { categoryOfType, isDeviceType } from '@/lib/device-types'
+import { coverageOverrides } from '@/lib/device-coverage'
 import { getPayloadClient } from '@/lib/payload'
 import {
   analyzeScene,
@@ -222,6 +223,10 @@ export async function updatePoint(
 
   const built = buildPointElements({ deviceType: nextType, cx, cy, code, productId })
   built[0].id = el.id
+  if (nextType === currentType && el.customData) {
+    Object.assign(built[0].customData!, coverageOverrides(el.customData))
+    if (typeof el.angle === 'number' && Number.isFinite(el.angle)) built[0].angle = el.angle
+  }
   if (label) built[1].id = label.id
   if (group) for (const b of built) b.groupIds = [group]
   const drop = new Set([el.id, label?.id].filter(Boolean) as string[])

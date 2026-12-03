@@ -264,8 +264,7 @@ export const SymbolLabel = memo(function SymbolLabel({
 })
 
 /**
- * 系统包的辅助图层：覆盖圈（半透明填充 + 描边，估算时用虚线）、关联连线（虚线）、提示圈。
- * 线宽不随缩放变化；文字按缩放反向放大，保证任何缩放下都清楚。
+ * 系统包的辅助图层：关联连线（虚线）与提示圈。
  */
 export const OverlayView = memo(function OverlayView({
   shapes,
@@ -274,51 +273,8 @@ export const OverlayView = memo(function OverlayView({
   shapes: OverlayShapes
   zoom: number
 }) {
-  const fs = 11 / zoom
   return (
     <g pointerEvents="none">
-      {shapes.circles?.map((c) => (
-        <g key={`c-${c.id}`}>
-          <circle
-            cx={c.x}
-            cy={c.y}
-            r={c.r}
-            fill={c.color}
-            fillOpacity={0.07}
-            stroke={c.color}
-            strokeOpacity={0.55}
-            strokeWidth={1.4}
-            strokeDasharray={c.estimated ? '6 5' : undefined}
-            vectorEffect="non-scaling-stroke"
-          />
-          <circle
-            cx={c.x}
-            cy={c.y}
-            r={c.r * 0.5}
-            fill="none"
-            stroke={c.color}
-            strokeOpacity={0.25}
-            strokeWidth={1}
-            strokeDasharray="2 4"
-            vectorEffect="non-scaling-stroke"
-          />
-          {c.label ? (
-            <text
-              x={c.x}
-              y={c.y - c.r + fs * 1.4}
-              textAnchor="middle"
-              fontSize={fs}
-              fontWeight={600}
-              fill={c.color}
-              stroke="#ffffff"
-              strokeWidth={3 / zoom}
-              paintOrder="stroke"
-            >
-              {c.label}
-            </text>
-          ) : null}
-        </g>
-      ))}
       {shapes.links?.map((l) => (
         <line
           key={`l-${l.id}`}

@@ -1,34 +1,12 @@
-/**
- * 智能家居点位的辅助图层（只影响显示，不写进图纸）：
- * - 展示效果：按设备类型绘制无线波纹、人体扇形、传感器提示与灯光光晕，不表示实际覆盖或照度。
- * - 信号覆盖圈：吸顶 AP / 面板 AP / 路由 / 网关按理想无遮挡半径画圈，一眼看出大平层、别墅的信号盲区；
- * - 开关控灯关联：按房间自动推断，同一房间里的每盏灯连到最近的开关；有灯却没有开关（也没有人体传感器）的灯具标红提示。
- * 半径按图纸标定换算成真实米数；图纸未标定时按标准图纸（户型宽约 14 m）估算，并用虚线和「估算」标注。
- */
-import type {
-  OverlayCircle,
-  OverlayLink,
-  OverlayMark,
-  OverlayShapes,
-  PackOverlay,
-} from '@/board/core/pack'
+import type { OverlayLink, OverlayMark, OverlayShapes, PackOverlay } from '@/board/core/pack'
 import { pointInPolygon, polyArea } from '@/board/core/geometry'
 import { areaPoly, areasOf, sheetAt, symbolsOf } from '@/board/core/ops'
 import type { AreaObj, BoardDoc, SymbolObj } from '@/board/core/types'
 import { categoryOfType } from '@/lib/device-types'
 import { buildPointDisplayEffects } from '@/lib/point-display-effects'
-import { SHEET } from '@/lib/sheet-spec'
+import { coverageSpec } from '@/lib/device-coverage'
 
-/** 各类无线主控设备的理想覆盖半径（米，无遮挡；每穿一堵承重墙信号明显衰减，需按现场复核） */
-export const COVERAGE_SPECS: Record<string, { meters: number; color: string; label: string }> = {
-  'ceiling-ap': { meters: 8, color: '#0891b2', label: '吸顶 AP' },
-  'ap-node': { meters: 6, color: '#0891b2', label: '面板 AP' },
-  'ac-router': { meters: 6, color: '#0e7490', label: '路由' },
-  gateway: { meters: 10, color: '#7c3aed', label: '网关' },
-}
-
-/** 未标定图纸的估算比例：标准图纸 1200 单位宽、四周留白 3.5%，按户型宽约 14 m 计 */
-export const ESTIMATED_MM_PER_UNIT = 14_000 / (SHEET.width * (1 - 2 * SHEET.padding))
+import { ESTIMATED_MM_PER_UNIT } from './coverage'
 
 const deviceTypeOf = (o: SymbolObj) =>
   typeof o.data.deviceType === 'string' ? o.data.deviceType : ''
@@ -39,36 +17,18 @@ const dist2 = (a: { x: number; y: number }, b: { x: number; y: number }) =>
 function displayEffects(doc: BoardDoc): OverlayShapes {
   return {
     effects: buildPointDisplayEffects(
-      symbolsOf(doc).map((o) => ({
-        id: o.id,
-        deviceType: deviceTypeOf(o),
-        x: o.x,
-        y: o.y,
-        angle: o.angle,
-      })),
+      symbolsOf(doc)
+        .filter((o) => !coverageSpec(deviceTypeOf(o)))
+        .map((o) => ({
+          id: o.id,
+          deviceType: deviceTypeOf(o),
+          x: o.x,
+          y: o.y,
+          angle: o.angle,
+        })),
       24,
     ),
   }
-}
-
-function coverage(doc: BoardDoc): OverlayShapes {
-  const circles: OverlayCircle[] = []
-  for (const o of symbolsOf(doc)) {
-    const spec = COVERAGE_SPECS[deviceTypeOf(o)]
-    if (!spec) continue
-    const mm = sheetAt(doc, o.x, o.y)?.mmPerUnit ?? null
-    const r = (spec.meters * 1000) / (mm ?? ESTIMATED_MM_PER_UNIT)
-    circles.push({
-      id: o.id,
-      x: o.x,
-      y: o.y,
-      r,
-      color: spec.color,
-      label: `${o.code ? `${o.code} ` : ''}${spec.label} ≈${spec.meters}m${mm ? '' : '（估算）'}`,
-      estimated: !mm,
-    })
-  }
-  return { circles }
 }
 
 /** 每个符号所在的区域：多个区域重叠时取面积最小的那个（更具体的房间） */
@@ -193,14 +153,8 @@ export const SMART_HOME_OVERLAYS: PackOverlay[] = [
   {
     id: 'display-effects',
     name: '展示效果',
-    hint: '无线波纹、人体扇形、传感器提示与灯光光晕',
+    hint: '传感器提示与灯光光晕',
     build: displayEffects,
-  },
-  {
-    id: 'coverage',
-    name: '信号覆盖圈',
-    hint: '吸顶 AP 8m · 面板 AP / 路由 6m · 网关 10m',
-    build: coverage,
   },
   {
     id: 'light-links',
