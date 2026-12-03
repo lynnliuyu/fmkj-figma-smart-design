@@ -7,6 +7,8 @@ vi.mock('sharp', () => ({ default: vi.fn() }))
 
 import type { AiModelConfig } from './templates'
 import {
+  callVision,
+  extractJson,
   isHeavyThinkingVisionModel,
   isReasoningOnlyModel,
   pickPreferredVisionModel,
@@ -80,13 +82,13 @@ describe('rankVisionModels', () => {
 })
 
 describe('pickPreferredVisionModel', () => {
-  it('即使 qwen4 评分更高，两轮识图仍优先 qwen3.8-flash（owner 2026-11-14 决定）', () => {
+  it('识图选择评分最高的可用视觉模型', () => {
     const ranked = rankVisionModels([
       model({ id: 'qwen4-max-preview' }),
       model({ id: 'qwen3.8-flash' }),
     ])
     expect(ranked[0].id).toBe('qwen4-max-preview')
-    expect(pickPreferredVisionModel(ranked)?.id).toBe('qwen3.8-flash')
+    expect(pickPreferredVisionModel(ranked)?.id).toBe('qwen4-max-preview')
   })
 
   it('没有 flash 时退回排序第一个', () => {
@@ -134,4 +136,79 @@ describe('Auto 路由与视觉排序一致', () => {
     )
     expect(ranked[0]?.id).toBe('qwen4-max-preview')
   })
+})
+
+it('Neon 同时优先于 Gemini 4、Qwen 和 GLM，文字场景只选 DeepSeek', async () => {
+  const { rankModelsForScene, resolveAutoRouteModel } = await import('./server')
+  const neon = model({ id: 'gemini-4-neon' })
+  const deepseek = model({ id: 'deepseek-chat' })
+  const models = [
+    model({ id: 'glm-5.3' }),
+    model({ id: 'qwen4' }),
+    model({ id: 'gemini-4' }),
+    neon,
+    deepseek,
+  ]
+  expect(rankVisionModels(models)[0]).toBe(neon)
+  expect(rankModelsForScene(models, 'vision')[0]).toBe(neon)
+  expect(resolveAutoRouteModel(models, { hasImage: true }).model).toBe(neon)
+  for (const scene of ['fast', 'expert'] as const) {
+    expect(rankModelsForScene(models, scene)).toEqual([deepseek])
+    expect(rankModelsForScene([neon], scene)).toEqual([])
+  }
+  expect(resolveAutoRouteModel(models, { userText: '[图片] mediaId: fake 生成报价' }).model).toBe(
+    deepseek,
+  )
+  expect(resolveAutoRouteModel([neon], { userText: '问候' }).model).toBeNull()
+})
+
+it.each(['json', 'sse'])('Neon 给足思考预算并正确读取 %s 正文和真实用量', async (format) => {
+  const neon = model({ id: 'gemini-4-neon' })
+  const usage = { prompt_tokens: 550, completion_tokens: 3581 }
+  const content = '```json\n{"drawingType":"lighting_plan",}\n```'
+  const body =
+    format === 'json'
+      ? JSON.stringify({
+          choices: [{ message: { content: [{ text: content }], reasoning_content: '{bad}' } }],
+          usage,
+        })
+      : [
+          { choices: [{ delta: { reasoning_content: '{bad}' } }] },
+          { choices: [{ delta: { content } }] },
+          { choices: [], usage },
+        ]
+          .map((event) => 'data: ' + JSON.stringify(event))
+          .join('\n\n')
+  const fetch = vi.fn(
+    async (_url: string, _init: RequestInit) =>
+      new Response(body, {
+        headers: { 'content-type': format === 'json' ? 'application/json' : 'text/event-stream' },
+      }),
+  )
+  const timer = vi.spyOn(globalThis, 'setTimeout')
+  vi.stubGlobal('fetch', fetch)
+  try {
+    const recordUsage = vi.fn()
+    const result = await callVision({
+      models: [neon],
+      images: ['data:image/png;base64,AA=='],
+      prompt: '看图',
+      maxTokens: 160,
+      timeoutMs: 100,
+      recordUsage,
+    })
+    expect(isHeavyThinkingVisionModel(neon)).toBe(true)
+    expect(JSON.parse(String(fetch.mock.calls[0][1].body)).max_tokens).toBeGreaterThanOrEqual(
+      16_384,
+    )
+    expect(timer.mock.calls.some(([, delay]) => delay === 120_000)).toBe(true)
+    expect(extractJson(result?.text)).toEqual({ drawingType: 'lighting_plan' })
+    expect(recordUsage).toHaveBeenCalledExactlyOnceWith(neon, usage, {
+      input: '看图',
+      output: content,
+    })
+  } finally {
+    timer.mockRestore()
+    vi.unstubAllGlobals()
+  }
 })

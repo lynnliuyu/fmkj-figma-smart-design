@@ -46,7 +46,13 @@ export type StoredScene = {
   files: Record<string, SceneFile>
 }
 
-export type SheetInfo = {
+export type SheetSourceGeometry = {
+  sourceWidth: number
+  sourceHeight: number
+  contentBox: { x: number; y: number; width: number; height: number }
+}
+
+export type SheetInfo = Partial<SheetSourceGeometry> & {
   id: string
   elementId: string
   index: number
@@ -102,6 +108,40 @@ export const isPointElement = (el: SceneEl) =>
 export const randomId = (prefix = '') =>
   prefix + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6)
 
+function sheetSourceGeometry(data: SceneEl['customData']): SheetSourceGeometry | undefined {
+  const { sourceWidth, sourceHeight, contentBox } = data ?? {}
+  if (
+    typeof sourceWidth !== 'number' ||
+    !Number.isSafeInteger(sourceWidth) ||
+    sourceWidth < 1 ||
+    typeof sourceHeight !== 'number' ||
+    !Number.isSafeInteger(sourceHeight) ||
+    sourceHeight < 1 ||
+    !contentBox ||
+    typeof contentBox !== 'object'
+  )
+    return undefined
+  const { x, y, width, height } = contentBox as Partial<SheetSourceGeometry['contentBox']>
+  if (
+    typeof x !== 'number' ||
+    !Number.isFinite(x) ||
+    x < 0 ||
+    typeof y !== 'number' ||
+    !Number.isFinite(y) ||
+    y < 0 ||
+    typeof width !== 'number' ||
+    !Number.isFinite(width) ||
+    width <= 0 ||
+    x + width > 1 + 1e-9 ||
+    typeof height !== 'number' ||
+    !Number.isFinite(height) ||
+    height <= 0 ||
+    y + height > 1 + 1e-9
+  )
+    return undefined
+  return { sourceWidth, sourceHeight, contentBox: { x, y, width, height } }
+}
+
 /** 图纸：带 kind=sheet 的图片；旧版本上传的户型图（锁定的大图、没有 customData）也算。 */
 export function sceneSheets(
   elements: readonly SceneEl[],
@@ -130,6 +170,7 @@ export function sceneSheets(
         fileId,
         url: file?.dataURL ?? null,
         missing: !file,
+        ...sheetSourceGeometry(e.customData),
       }
     })
 }
@@ -420,6 +461,7 @@ export function buildSheetElements(opts: {
   fileId: string
   mediaId?: string | null
   sheetId?: string
+  sourceGeometry?: SheetSourceGeometry
 }): SceneEl[] {
   const { x, y } = sheetOrigin(opts.index)
   const sheetId = opts.sheetId ?? randomId('sh-')
@@ -440,6 +482,7 @@ export function buildSheetElements(opts: {
         sheetId,
         name: opts.name,
         ...(opts.mediaId ? { mediaId: opts.mediaId } : {}),
+        ...opts.sourceGeometry,
       },
     },
     {

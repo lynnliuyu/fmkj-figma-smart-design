@@ -51,7 +51,7 @@ export const CORE_WORKFLOW_GUIDES: WorkflowStepGuide[] = [
     summary:
       '支持多楼层图纸管理、DWG 转换导入、比例标定、多边形房间区域划分、标准化 SVG 设备/灯光图标放置与一键智能生成点位。',
     bullets: [
-      '上传图纸与比例标定：支持上传 PNG/JPG/WebP 户型图（自动裁切图框适配 3:2 标准图纸）或导入 DWG。点击工具栏「标定比例（C）」沿门洞或已知墙段拖一条线并输入实际米数，即可开启 25cm 真实比例网格与灯具按尺寸落图。',
+      '上传图纸与比例标定：支持上传 PNG/JPG/WebP 户型图（自动收紧外围空白并适配 3:2 标准图纸）或导入 DWG。点击工具栏「标定比例（C）」沿门洞或已知墙段拖一条线并输入实际米数，即可开启 25cm 真实比例网格与灯具按尺寸落图。',
       '多边形房间区域划分：点击工具栏「画区域（A）」，依次点击房间拐角可描出任意多边形轮廓（如 L 型走廊或异形客厅），也可直接拖拽画矩形区域。点位落入区域后自动按房间归类统计。',
       '智能设备与灯光设计：右侧面板分「智能设备」与「灯光设计」两栏，支持点击画布连续放置或拖拽放置；选中点位后可旋转角度、切换灯具款式尺寸、复制或切换设备类型。',
       '智能生成点位（覆盖提示 + 可撤销）：点击顶部或画布工具栏的「智能生成点位」按钮，系统会根据已划分的房间区域（未划区域时自动创建标准户型区域）自动排布全屋智能与照明点位。点击时会明确提示覆盖当前图纸已有点位，生成后可随时点击通知栏/工具栏「撤销」或按 Ctrl/Cmd + Z 一键恢复原有点位。',
@@ -176,14 +176,14 @@ export const AI_TOOL_BILLING_ITEMS: {
     label: '上传户型图并识别点位',
     category: '图纸与单据生成',
     cost: TOOL_COSTS.add_floor_sheet ?? DEFAULT_TOOL_COST,
-    description: '将上传的户型图添加为标准图纸，并写入真实识别到的点位符号坐标',
+    description: '将上传图纸转为标准画幅，按图纸类型导入真实电气符号或核心智能设备建议点位',
   },
   {
     toolName: 'import_points_json',
     label: '导入 fmkj-points 点位 JSON',
     category: '图纸与单据生成',
     cost: TOOL_COSTS.import_points_json ?? DEFAULT_TOOL_COST,
-    description: '将识别出的区域与点位比例坐标 JSON 批量导入项目点位图',
+    description: '批量导入点位和房间框。MCP 可使用原图或标准画布坐标',
   },
   {
     toolName: 'create_or_update_quote',

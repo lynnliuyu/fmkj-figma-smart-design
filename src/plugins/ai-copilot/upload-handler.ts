@@ -5,14 +5,15 @@ import { after } from 'next/server'
 import sharp from 'sharp'
 
 import {
+  buildCadDetectionSummary,
   detectCadSymbolsFromPixels,
+  isLightType,
   snapPointToInk,
   type CadDetectionResult,
   type DetectedCadArea,
   type DetectedCadSummary,
 } from '@/lib/cad-point-detector'
 import {
-  collectLocalCandidates,
   fuseDetections,
   isSwitchFamily,
   normalizeVisionAnalysis,
@@ -21,19 +22,23 @@ import {
 import { parseDxfAndRenderFloorPlan } from '@/lib/dxf-point-extractor'
 import type { Pixels } from '@/lib/floor-plan-crop'
 import { normalizeFloorPlan } from '@/lib/floor-plan-normalize'
+import { chargeAiCredits, isBusinessRejection } from '@/lib/credit-charge'
 import { getPayloadClient } from '@/lib/payload'
 import { SHEET } from '@/lib/sheet-spec'
 import { recordUploadDiagnostic } from '@/lib/usage-diagnostics'
 
+import { UsageLedger } from './billing'
 import type { AiModelConfig } from './templates'
 import {
   callVision,
   encodeImageForVision,
+  DRAWING_TYPE_RULE,
+  normalizeDrawingType,
   pickPreferredVisionModel,
+  type DrawingType,
   extractJson,
   getVisionModels,
   isHeavyThinkingVisionModel,
-  isReasoningOnlyModel,
   loadImageBuffer,
   rememberImageBuffer,
 } from './vision'
@@ -79,7 +84,7 @@ export type CachedDetectedBundle = {
   profile?: RecognitionProfile
 }
 
-const DETECTED_CACHE_FILE = '/tmp/fmkj-ai-detected-points.json'
+const DETECTED_CACHE_FILE = '/tmp/fmkj-ai-detected-points-v2.json'
 const detectedMemoryCache = new Map<string, CachedDetectedBundle>()
 const visionJobs = new Map<string, Promise<CachedDetectedBundle | null>>()
 
@@ -186,7 +191,19 @@ export async function awaitRecognition(
   timeoutMs = 55_000,
 ): Promise<CachedDetectedBundle | null> {
   const job = (mediaId && visionJobs.get(mediaId)) || (url && visionJobs.get(url)) || null
-  if (job) await Promise.race([job, new Promise((resolve) => setTimeout(resolve, timeoutMs))])
+  if (job) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        job,
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, timeoutMs)
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   return getCachedDetectedBundle(mediaId, url)
 }
 
@@ -235,22 +252,18 @@ const CLASSIFY_PROMPT =
 async function classifyUploadImage(
   buf: Buffer,
   models: AiModelConfig[],
+  recordUsage: Parameters<typeof callVision>[0]['recordUsage'],
 ): Promise<{ kind: UploadImageKind; caption?: string; by: 'vision' | 'heuristic' }> {
   const heuristic = await heuristicKind(buf).catch(() => 'floor-plan' as UploadImageKind)
-  if (!models.length) return { kind: heuristic, by: 'heuristic' }
-  // 分类要快：优先 flash 轻量视觉模型，其次非推理型视觉模型
-  const isFlash = (m: AiModelConfig) => /flash/i.test(`${m.id} ${m.apiModel} ${m.name}`)
-  const quick = [
-    ...models.filter((m) => !isReasoningOnlyModel(m) && isFlash(m)),
-    ...models.filter((m) => !isReasoningOnlyModel(m) && !isFlash(m)),
-    ...models.filter((m) => isReasoningOnlyModel(m)),
-  ]
+  const model = pickPreferredVisionModel(models)
+  if (!model) return { kind: heuristic, by: 'heuristic' }
   const small = await encodeImageForVision(buf, { maxSide: 768, quality: 80 }).catch(() => null)
   if (!small) return { kind: heuristic, by: 'heuristic' }
   const res = await callVision({
     images: [small],
     prompt: CLASSIFY_PROMPT,
-    models: quick,
+    models: [model],
+    recordUsage,
     maxTokens: 160,
     timeoutMs: 20_000,
     maxAttempts: 1,
@@ -283,33 +296,54 @@ const PROFILE_EXTRA: Record<RecognitionProfile, string[]> = {
   ],
 }
 
-const SCAN_RULES = [
-  '这是一张住宅户型/电气图纸，房间名可能是中文或英文。请先按房间逐个扫描，不要只看大符号；开关通常在门边并连着弧线，灯具符号分布在各房间和走道。',
-  '逐个房间列出所有真实点位——switch-1/2/3/4（开关面板）、touch-panel（智能屏）、downlight（筒灯）、spotlight（射灯）、ceiling-light（吸顶灯）、pendant-light（吊灯）、light-strip（灯带）、wall-light（壁灯）、curtain-track、motion-sensor、contact-sensor、water-sensor、smoke-sensor、smart-lock、camera、ap-node、gateway、vrf-controller。插座只统计数量写进 socketCount，不要列点。家具、文字、尺寸、图框、连线、图例不是点位。',
-  '坐标用 0~1 归一化（左上角 (0,0)，右下角 (1,1)，保留 3 位小数）；每个点给 room。看不清不要编造。',
+const CORE_PLAN_TYPES = new Set([
+  'smart-lock',
+  'touch-panel',
+  'gateway',
+  'ap-node',
+  'curtain-track',
+  'camera',
+  'motion-sensor',
+  'contact-sensor',
+  'water-sensor',
+  'smoke-sensor',
+])
+const POINT_RULES = [
+  'pure_floor_plan / furniture_plan：按房间功能和家具位置建议智能门锁、中控屏、网关、AP、窗帘和安防传感器，禁止输出开关、插座和灯具。',
+  'switch_plan：根据引线末端与标识逐个定位开关，按单开/双开/三开/四开分别用 switch-1/2/3/4 表示，只写能确认的极数；在合适位置补充 touch-panel / gateway。插座只计 socketCount。',
+  'lighting_plan：逐房间对照图例识别 ceiling-light、pendant-light、downlight、spotlight、light-strip、wall-light，纳入阳台与平面边缘；图例符号、家具、标高和尺寸线本身不是灯。',
+  'mixed_cad：按图分别识别开关与灯具，插座只计数量。低分辨率无法辨认的点位写进 issues。',
+  '坐标用整图 0~1（左上角为原点），每个点给 room。用 issues 区分原有点位与建议点位。',
 ]
 
-/** 第一轮：只负责尽可能全地列出点位。 */
-const pointScanPrompt = (profile: RecognitionProfile) =>
-  [
-    ...SCAN_RULES,
-    ...PROFILE_EXTRA[profile].filter((r) => !r.startsWith('补充的')),
-    '只返回 JSON：{"rooms":["Kitchen"],"points":[{"type":"downlight","x":0.512,"y":0.341,"room":"Kitchen"}]}',
-  ].join('\n')
+const SCAN_JSON =
+  '只返回 JSON：{"drawingType":"pure_floor_plan|furniture_plan|switch_plan|lighting_plan|mixed_cad","legend":[],"annotatedCounts":{},"socketCount":0,"points":[{"type":"downlight","x":0.512,"y":0.341,"room":"Kitchen"}],"areas":[{"name":"Kitchen","type":"kitchen","rect":[0.6,0.1,0.3,0.3]}],"summary":"50字内概括","issues":[]}。'
 
-/** 第二轮：拿第一轮点位复核、纠错、补漏，并读图例/文字汇总/房间。 */
-const refinePrompt = (profile: RecognitionProfile, points: unknown) =>
-  [
-    '下面是第一轮识别出的点位 JSON。请对照图纸逐条复核：',
-    '1. 删除重复点、误报点（灯位中心、连线端点、家具、文字、图例、尺寸都不算点位）；',
-    '2. 修正开关极数（单开/双开/三开/四开）和灯具类型；',
-    '3. 补上第一轮漏掉的点位；',
-    '4. 读出 drawingType、legend、annotatedCounts（图中文字汇总，如 {"switch-3":5,"switch-2":12}）、socketCount、areas 房间框。',
-    ...(profile === 'smart' ? PROFILE_EXTRA.smart : []),
-    '坐标保持整图 0~1 归一化，保留 3 位小数。',
-    `第一轮点位：${JSON.stringify(points).slice(0, 12000)}`,
-    '只返回 JSON：{"drawingType":"","legend":[],"annotatedCounts":{},"socketCount":0,"points":[{"type":"switch-2","x":0.512,"y":0.341,"room":"Kitchen"}],"areas":[{"name":"Kitchen","type":"kitchen","rect":[0.6,0.1,0.3,0.3]}],"summary":"50字内概括","issues":["存疑之处"]}',
-  ].join('\n')
+export function normalizeDrawingAnalysis(raw: unknown, knownType?: DrawingType) {
+  const analysis = normalizeVisionAnalysis(raw)
+  const drawingType = knownType ?? normalizeDrawingType(analysis?.drawingType)
+  if (!analysis || !drawingType) return null
+  const allowed = (type: string) => {
+    if (drawingType === 'pure_floor_plan' || drawingType === 'furniture_plan')
+      return CORE_PLAN_TYPES.has(type)
+    if (drawingType === 'switch_plan')
+      return /^switch-[1-4]$/.test(type) || type === 'touch-panel' || type === 'gateway'
+    if (drawingType === 'lighting_plan') return isLightType(type)
+    return true
+  }
+  return {
+    ...analysis,
+    drawingType,
+    points: analysis.points.filter(({ type }) => allowed(type)),
+    annotatedCounts: Object.fromEntries(
+      Object.entries(analysis.annotatedCounts).filter(([type]) => allowed(type)),
+    ),
+    socketCount:
+      drawingType === 'switch_plan' || drawingType === 'mixed_cad'
+        ? analysis.socketCount
+        : undefined,
+  }
+}
 
 const shortModelName = (m: AiModelConfig) =>
   m.name.replace(/（[^）]*）|\([^)]*\)/g, '').trim() || m.name
@@ -317,113 +351,100 @@ const shortModelName = (m: AiModelConfig) =>
 async function runVisionFusion(args: {
   png: Buffer
   pixels: Pixels
-  local: CadDetectionResult
   sheetName?: string
   models: AiModelConfig[]
   profile: RecognitionProfile
+  recordUsage?: Parameters<typeof callVision>[0]['recordUsage']
+  refine?: boolean
 }): Promise<CachedDetectedBundle> {
   const t0 = Date.now()
-  const localCounts = {
-    total: collectLocalCandidates(args.local).length,
-    switches: args.local.switchPoints.length,
-    lights: args.local.lightPoints.length,
-  }
-  // 本地识别只作模型失败时的兜底，不再参与主识别
-  const base: CachedDetectedBundle = {
-    points: args.local.points,
-    switchPoints: args.local.switchPoints,
-    lightPoints: args.local.lightPoints,
-    areas: args.local.areas,
-    summary: args.local.summary,
-    imageKind: 'floor-plan',
-    local: localCounts,
-    profile: args.profile,
-  }
-  if (!args.models.length)
-    return { ...base, vision: { status: 'unavailable', profile: args.profile } }
-
-  // 两轮直读：第一轮只求全量点位，第二轮复核纠错并读图例/文字统计
-  const picked = pickPreferredVisionModel(args.models)
-  const modelsForCall = picked ? [picked] : args.models
-  // 思考型模型（如 qwen4-preview）的 reasoning 会吃满 6000 token，正文为空 → 给足输出预算
-  const heavyThinking = modelsForCall.some((m) => isHeavyThinkingVisionModel(m))
-  const scanTokens = heavyThinking ? 24_000 : 6000
-  const fullImage = await encodeImageForVision(args.png, { maxSide: 2400, quality: 88 })
-  const round1 = await callVision({
-    images: [fullImage],
+  const fullImage = args.models.length
+    ? await encodeImageForVision(args.png, { maxSide: 2400, quality: 88 }).catch(() => null)
+    : null
+  const callOpts = {
+    images: fullImage ? [fullImage] : [],
     system: FLOORPLAN_SYSTEM,
-    prompt: pointScanPrompt(args.profile),
-    models: modelsForCall,
-    maxTokens: scanTokens,
+    models: args.models,
+    maxTokens: args.models.some(isHeavyThinkingVisionModel) ? 24_000 : 6000,
     timeoutMs: 150_000,
     thinking: true,
-    highResolution: true,
+    recordUsage: args.recordUsage,
+  }
+  const extra = PROFILE_EXTRA[args.profile]
+  const first = await callVision({
+    ...callOpts,
+    prompt: [DRAWING_TYPE_RULE, ...extra, ...POINT_RULES, SCAN_JSON].join('\n'),
   })
-  const firstRaw = extractJson<{ points?: unknown[] }>(round1?.text)
-  const firstPoints = Array.isArray(firstRaw?.points) ? firstRaw.points.slice(0, 240) : []
-  const round2 = firstPoints.length
-    ? await callVision({
-        images: [fullImage],
-        system: FLOORPLAN_SYSTEM,
-        prompt: refinePrompt(args.profile, firstPoints),
-        models: modelsForCall,
-        maxTokens: scanTokens,
-        timeoutMs: 150_000,
-        thinking: true,
-        highResolution: true,
-      })
-    : null
-  const vision =
-    normalizeVisionAnalysis(extractJson(round2?.text)) ??
-    (firstPoints.length
-      ? normalizeVisionAnalysis({ points: firstPoints })
-      : normalizeVisionAnalysis(extractJson(round1?.text)))
-  const used = round2?.model ?? round1?.model
-  if (!used || !vision || vision.points.length === 0) {
+  const initial = normalizeDrawingAnalysis(extractJson(first?.text))
+  const electrical =
+    initial && ['switch_plan', 'lighting_plan', 'mixed_cad'].includes(initial.drawingType)
+  const refined =
+    electrical && args.refine !== false
+      ? await callVision({
+          ...callOpts,
+          prompt: [
+            DRAWING_TYPE_RULE,
+            `图纸类型已判定为 ${initial.drawingType}，请对照原图复核以下点位，补漏并删除重复、图例和误报：${JSON.stringify(initial.points).slice(0, 12000)}`,
+            ...extra,
+            ...POINT_RULES,
+            SCAN_JSON,
+          ].join('\n'),
+        })
+      : null
+  const analysis =
+    normalizeDrawingAnalysis(extractJson(refined?.text), initial?.drawingType) ?? initial
+  const model = refined?.model ?? first?.model
+  if (!model || !analysis) {
+    const fallback = detectCadSymbolsFromPixels(args.pixels, { sheetName: args.sheetName })
     return {
-      ...base,
+      ...fallback,
+      imageKind: 'floor-plan',
+      profile: args.profile,
       vision: {
-        status: 'failed',
-        ...(used ? { model: shortModelName(used) } : {}),
+        status: args.models.length ? 'failed' : 'unavailable',
         profile: args.profile,
         durationMs: Date.now() - t0,
       },
     }
   }
-  const modelLabel = shortModelName(used)
+
+  const local: CadDetectionResult = {
+    points: [],
+    switchPoints: [],
+    lightPoints: [],
+    areas: [],
+    summary: buildCadDetectionSummary([], []),
+  }
+  const modelLabel = shortModelName(model)
   const fused = fuseDetections({
-    local: args.local,
-    // 本地候选只用于补齐模型自己读出的标注缺口，不参与点位主判断
-    candidates: collectLocalCandidates(args.local),
+    local,
+    candidates: [],
     verdicts: new Map(),
-    vision,
-    strategy: 'vision-first',
-    snap: (p) => snapPointToInk(args.pixels, p.x, p.y, isSwitchFamily(p.type)),
-    sheetName: args.sheetName,
+    vision: analysis,
+    strategy: 'vision-only',
+    snap: (p) =>
+      isLightType(p.type) || p.type.startsWith('switch-')
+        ? snapPointToInk(args.pixels, p.x, p.y, isSwitchFamily(p.type))
+        : p,
     modelLabel,
   })
   return {
-    points: fused.result.points,
-    switchPoints: fused.result.switchPoints,
-    lightPoints: fused.result.lightPoints,
-    areas: fused.result.areas,
-    summary: fused.result.summary,
+    ...fused.result,
     imageKind: 'floor-plan',
-    local: localCounts,
     profile: args.profile,
     vision: {
       status: 'done',
       model: modelLabel,
       profile: args.profile,
-      drawingType: vision.drawingType,
-      legend: vision.legend,
-      annotatedCounts: vision.annotatedCounts,
-      socketCount: vision.socketCount,
-      summary: vision.summary,
-      issues: vision.issues,
+      drawingType: analysis.drawingType,
+      legend: analysis.legend,
+      annotatedCounts: analysis.annotatedCounts,
+      socketCount: analysis.socketCount,
+      summary: analysis.summary,
+      issues: analysis.issues,
       stats: fused.stats,
       durationMs: Date.now() - t0,
-      rounds: 2,
+      rounds: refined ? 2 : 1,
     },
   }
 }
@@ -434,12 +455,15 @@ function startVisionFusionJob(args: {
   fileName: string
   png: Buffer
   pixels: Pixels
-  local: CadDetectionResult
   sheetName?: string
   models: AiModelConfig[]
   profile: RecognitionProfile
+  recordUsage?: Parameters<typeof callVision>[0]['recordUsage']
+  settleUsage: () => Promise<void>
+  refine?: boolean
 }) {
   const job = runVisionFusion(args)
+    .finally(args.settleUsage)
     .then((bundle) => {
       saveDetectedBundle(args.mediaId, args.url, bundle)
       if (bundle.vision?.status === 'done') {
@@ -495,6 +519,7 @@ export async function redetectFloorPlanFromUrl(opts: {
   models?: AiModelConfig[]
   authorizedMedia?: boolean
   mediaAuthorization?: string
+  recordUsage?: Parameters<typeof callVision>[0]['recordUsage']
 }): Promise<CachedDetectedBundle | null> {
   try {
     const cleanUrl = opts.url.trim()
@@ -509,12 +534,11 @@ export async function redetectFloorPlanFromUrl(opts: {
       crop: false,
       padding: opts.authorizedMedia ? 0 : undefined,
     })
-    const local = detectCadSymbolsFromPixels(normalized.pixels, { sheetName: opts.sheetName })
     const models = opts.models ?? (await getVisionModels({ userId: opts.userId }))
     const bundle = await runVisionFusion({
       png: normalized.png,
       pixels: normalized.pixels,
-      local,
+      recordUsage: opts.recordUsage,
       sheetName: opts.sheetName,
       models,
       profile: opts.profile ?? 'devices',
@@ -547,9 +571,62 @@ function uploadFields(bundle: CachedDetectedBundle) {
  * - 其他图片：原图等比压缩后存入媒体库，供对话中的视觉模型看图，不进入点位识别；
  * - 支持 CAD .dxf 矢量文件（图块坐标 100% 精确）。
  */
+type FloorUploadOptions = {
+  awaitVision?: boolean
+  forceKind?: UploadImageKind
+  profile?: RecognitionProfile
+  recognize?: boolean
+}
+
 export async function prepareFloorPlanUpload(
   request: Request,
-  opts: { awaitVision?: boolean; forceKind?: UploadImageKind; profile?: RecognitionProfile } = {},
+  userId: string,
+  opts: FloorUploadOptions = {},
+) {
+  const ledger = new UsageLedger()
+  let deferred = false
+  let settlement: Promise<void> | undefined
+  const settleUsage = () =>
+    (settlement ??= (async () => {
+      if (!ledger.modelIds.length) return
+      const payload = await getPayloadClient()
+      const user = await payload.findByID({
+        collection: 'users',
+        id: userId,
+        overrideAccess: true,
+        depth: 0,
+        select: { aiCredits: true },
+      })
+      const cost = Math.min(ledger.credits(), Math.max(0, user.aiCredits ?? 0))
+      if (cost > 0)
+        await chargeAiCredits(payload, {
+          user: userId,
+          delta: -cost,
+          reason: `AI 上传识图 · ${ledger.summary()}`,
+          ...(ledger.modelIds.length === 1 ? { model: ledger.modelIds[0] } : {}),
+        })
+    })())
+  try {
+    try {
+      return await prepareUpload(request, userId, opts, ledger.add.bind(ledger), () => {
+        deferred = true
+        return settleUsage
+      })
+    } finally {
+      if (!deferred) await settleUsage()
+    }
+  } catch (error) {
+    if (isBusinessRejection(error)) return { error: fail(error.status, error.message) }
+    throw error
+  }
+}
+
+async function prepareUpload(
+  request: Request,
+  userId: string,
+  opts: FloorUploadOptions,
+  recordUsage: NonNullable<Parameters<typeof callVision>[0]['recordUsage']>,
+  deferSettlement: () => () => Promise<void>,
 ) {
   const t0 = Date.now()
   const form = await request.formData().catch(() => null)
@@ -641,13 +718,23 @@ export async function prepareFloorPlanUpload(
     return { error: fail(400, '图片无法读取，支持 PNG、JPG、WebP 或 CAD .dxf 格式') }
   }
 
-  const models = await getVisionModels()
+  const models = opts.recognize === false ? [] : await getVisionModels({ userId })
+  if (models.length) {
+    const member = await payload.findByID({
+      collection: 'users',
+      id: userId,
+      overrideAccess: true,
+      depth: 0,
+      select: { aiCredits: true },
+    })
+    if ((member.aiCredits ?? 0) < 1) return { error: fail(402, '积分不足') }
+  }
   const formKind = normalizeKind(form?.get('kind'))
   const classified = opts.forceKind
     ? { kind: opts.forceKind, by: 'heuristic' as const }
     : formKind && formKind !== 'other'
       ? { kind: formKind, by: 'heuristic' as const }
-      : await classifyUploadImage(rawBuffer, models)
+      : await classifyUploadImage(rawBuffer, models, recordUsage)
 
   // 非图纸图片：保留原图（等比压缩），只做视觉看图，不进入点位识别
   if (classified.kind !== 'floor-plan') {
@@ -716,7 +803,10 @@ export async function prepareFloorPlanUpload(
   } catch {
     return { error: fail(400, '图纸无法读取，支持 PNG、JPG、WebP 或 CAD .dxf 格式') }
   }
-  const local = detectCadSymbolsFromPixels(normalized.pixels, { sheetName: baseName })
+  const local =
+    !models.length && opts.recognize !== false
+      ? detectCadSymbolsFromPixels(normalized.pixels, { sheetName: baseName })
+      : undefined
   const media = await payload.create({
     collection: 'media',
     data: { alt: `户型图 · ${baseName}` },
@@ -733,30 +823,33 @@ export async function prepareFloorPlanUpload(
   const mediaId = String(media.id)
   rememberImageBuffer([mediaId, media.url], normalized.png)
   const localCounts = {
-    total: collectLocalCandidates(local).length,
-    switches: local.switchPoints.length,
-    lights: local.lightPoints.length,
+    total: local?.points.length ?? 0,
+    switches: local?.switchPoints.length ?? 0,
+    lights: local?.lightPoints.length ?? 0,
   }
   let bundle: CachedDetectedBundle = {
-    points: local.points,
-    switchPoints: local.switchPoints,
-    lightPoints: local.lightPoints,
-    areas: local.areas,
-    summary: local.summary,
+    points: local?.points ?? [],
+    switchPoints: local?.switchPoints ?? [],
+    lightPoints: local?.lightPoints ?? [],
+    areas: local?.areas ?? [],
+    summary: local?.summary,
     imageKind: 'floor-plan',
     local: localCounts,
-    vision: { status: models.length ? 'pending' : 'unavailable', caption: classified.caption },
+    vision: {
+      status: models.length ? 'pending' : opts.recognize === false ? 'skipped' : 'unavailable',
+      caption: classified.caption,
+    },
   }
   saveDetectedBundle(mediaId, media.url, bundle)
   recordUploadDiagnostic({
     fileName: file.name,
     mediaId,
     url: media.url,
-    method: local.points.length === 0 ? 'empty' : local.hasColorSymbols ? 'cad-color' : 'cad-bw',
-    totalPoints: local.points.length,
-    switches: local.switchPoints.length,
-    lights: local.lightPoints.length,
-    areas: local.areas.length,
+    method: local?.hasColorSymbols ? 'cad-color' : 'empty',
+    totalPoints: localCounts.total,
+    switches: localCounts.switches,
+    lights: localCounts.lights,
+    areas: local?.areas.length ?? 0,
     durationMs: Date.now() - t0,
   })
 
@@ -767,13 +860,15 @@ export async function prepareFloorPlanUpload(
       fileName: file.name,
       png: normalized.png,
       pixels: normalized.pixels,
-      local,
+      recordUsage,
+      settleUsage: deferSettlement(),
+      refine: !opts.awaitVision,
       sheetName: baseName,
       models,
       profile,
     })
     if (opts.awaitVision) {
-      bundle = (await awaitRecognition(mediaId, media.url, 55_000)) ?? bundle
+      bundle = (await job) ?? bundle
     } else {
       keepAlive(job)
     }
@@ -796,9 +891,9 @@ export async function prepareFloorPlanUpload(
   }
 }
 
-export async function handleAiUpload(request: Request): Promise<Response> {
+export async function handleAiUpload(request: Request, userId: string): Promise<Response> {
   try {
-    const result = await prepareFloorPlanUpload(request)
+    const result = await prepareFloorPlanUpload(request, userId)
     if (result.error) return result.error
     return Response.json({ ok: true, ...result.upload })
   } catch (error) {

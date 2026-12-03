@@ -29,10 +29,10 @@ function buildMessage(prompt, attachments) {
         title +
         ', 图像已自动识别并缓存 ' +
         (sw || lt ? '开关 ' + sw + ' 个、筒灯/射灯 ' + lt + ' 个、房间分区 ' + ar + ' 个' : count + ' 个真实点位') +
-        ') —— 请调用 add_floor_sheet 工具并传入 url、mediaId 与 importMode（默认 switches 仅导入开关，若用户要求导入灯具则传 all，服务端会自动按 mediaId 加载已识别点位与房间区域，无需手动传 detectedPoints 数组）'
+        ') —— 请调用 add_floor_sheet 工具并传入 url、mediaId ，服务端会按图纸类型加载点位和房间区域。按用户明确要求可传 importMode，无需手动传 detectedPoints 数组'
       )
     }
-    return '- [图片] ' + a.name + ' (已自动适配为标准图纸, mediaId: ' + a.mediaId + ', URL: ' + a.url + ', 建议图纸名: ' + title + ', 识别点位数: 0) —— 请只调用 add_floor_sheet 工具添加干净图纸（不传 detectedPoints），严禁调用 setup_rooms_and_points 生成任何默认点位！'
+    return '- [图片] ' + a.name + ' (已自动适配为标准图纸, mediaId: ' + a.mediaId + ', URL: ' + a.url + ', 建议图纸名: ' + title + ', 识别点位数: 0) —— 请调用 add_floor_sheet 添加图纸，由服务端读取图型识别结果（不传 detectedPoints），严禁调用 setup_rooms_and_points 生成任何默认点位！'
   })
   return prompt + MARKER + '\n' + blocks.join('\n\n')
 }

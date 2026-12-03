@@ -57,7 +57,6 @@
       </block>
       <block wx:else>
         <view wx:if="{{item.modelName}}" class="row gap-8 msg-meta">
-          <text wx:if="{{item.tierBadge}}" class="tier-pill {{item.tierBadge}}">{{item.tierBadge}}</text>
           <text class="small muted">{{item.modelName}}</text>
         </view>
         <view wx:for="{{item.tools}}" wx:for-item="t" wx:key="index" class="tool" hover-class="btn-hover" data-href="{{t.href}}" bindtap="openTool">
@@ -100,11 +99,6 @@
     </view>
 
     <view class="composer-bar">
-      <view class="model-chip" hover-class="btn-hover" bindtap="openModelSheet">
-        <text class="tier-pill {{currentModel.tierBadge}}">{{currentModel.tierBadge || 'Go'}}</text>
-        <text class="model-chip-name truncate">{{currentModel.shortName}}</text>
-        <image class="icon-xs" src="/assets/icons/chevron-down-muted.svg" />
-      </view>
       <view wx:if="{{templates.length}}" class="tool-chip" hover-class="btn-hover" bindtap="openTemplateSheet">
         <image class="icon-xs" src="/assets/icons/wand.svg" />
         <text>技能模板</text>
@@ -132,45 +126,6 @@
       </view>
     </view>
   </view>
-
-  <!-- 选择 AI 模型抽屉 -->
-  <block wx:if="{{showModelSheet}}">
-    <view class="mask" bindtap="closeModelSheet" />
-    <view class="sheet">
-      <view class="sheet-head">
-        <view>
-          <text class="h2">选择 AI 模型</text>
-          <view class="small muted mt-4">Go 基础 · Plus 视觉多模态 · Pro 深度推理</view>
-        </view>
-        <view class="sheet-close" hover-class="btn-hover" bindtap="closeModelSheet"><image class="icon-sm" src="/assets/icons/x.svg" /></view>
-      </view>
-      <scroll-view scroll-y class="sheet-body model-sheet-body">
-        <view
-          wx:for="{{models}}"
-          wx:key="id"
-          class="model-card {{item.id === currentModel.id ? 'model-card-active' : ''}} {{item.locked ? 'model-card-locked' : ''}}"
-          hover-class="list-item-hover"
-          data-id="{{item.id}}"
-          bindtap="selectModel"
-        >
-          <view class="grow">
-            <view class="row gap-8 wrap">
-              <text class="model-name">{{item.cleanName}}</text>
-              <text class="tier-pill {{item.tierBadge}}">{{item.tierBadge}}</text>
-              <text wx:if="{{item.reasoning}}" class="badge">深度思考</text>
-              <view wx:if="{{item.locked}}" class="badge badge-warning row gap-8">
-                <image class="icon-xs" src="/assets/icons/lock-muted.svg" />
-                <text>需 {{item.tierBadge}} 会员</text>
-              </view>
-            </view>
-            <view class="small muted mt-8">{{item.provider ? item.provider + ' · ' : ''}}{{item.tag}} · {{item.cost > 1 ? '按量 ×' + item.cost : '标准计费'}}</view>
-            <view wx:if="{{item.description}}" class="small muted mt-4 clamp-2">{{item.description}}</view>
-          </view>
-          <image wx:if="{{item.id === currentModel.id}}" class="icon-sm shrink-0" src="/assets/icons/check.svg" />
-        </view>
-      </scroll-view>
-    </view>
-  </block>
 
   <!-- 选择关联项目抽屉 -->
   <block wx:if="{{showProjectSheet}}">

@@ -5,7 +5,7 @@ import { handleAiUpload, recognitionStatusPayload } from '@/plugins/ai-copilot/u
 export async function POST(request: Request) {
   const user = await appAuth.getCurrentUser()
   if (!user) return Response.json({ ok: false, error: '登录已过期，请重新登录' }, { status: 401 })
-  return handleAiUpload(request)
+  return handleAiUpload(request, user.id)
 }
 
 /** 查询上传图纸的视觉复核进度：GET /ai/upload?mediaId=xxx */

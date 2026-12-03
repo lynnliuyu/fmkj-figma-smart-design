@@ -269,9 +269,7 @@ export function SheetCropper({
               <Crop className="size-4" />
               裁切图纸
             </h2>
-            <p className="text-xs text-muted-foreground">
-              已自动去掉图框和标题栏，可拖动边框微调。
-            </p>
+            <p className="text-xs text-muted-foreground">已收紧外围空白，可拖动边框微调。</p>
           </div>
           <Field label="图纸名称" inputID="sheet-name">
             <TextInput

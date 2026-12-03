@@ -12,7 +12,7 @@ import { PLUGINS } from '@/plugins'
 import { aiConfigured } from '@/plugins/ai-copilot/server'
 import {
   DEFAULT_AI_TEMPLATES,
-  enabledAiModels,
+  AUTO_AI_MODEL,
   fillPromptTemplate,
 } from '@/plugins/ai-copilot/templates'
 import { SELECTION_TIERS } from '@/plugins/smart-select/auto-select'
@@ -21,7 +21,6 @@ import { getPluginFlags } from '@/plugins/state'
 /** 字典与配置：设备类别和类型、平台、状态、点位范围、AI 模型和模板、已启用插件、公司抬头。 */
 export const GET = mpRoute(async ({ user }) => {
   const [company, flags] = await Promise.all([getCompanyInfo(user.id), getPluginFlags(user.id)])
-  const activeAiModels = enabledAiModels(company.aiModels)
   return ok({
     categories: DEVICE_CATEGORIES.map((c) => ({
       slug: c.slug,
@@ -40,31 +39,24 @@ export const GET = mpRoute(async ({ user }) => {
     })),
     areaTypes: AREA_TYPES.map((a) => ({ value: a.value, label: a.label })),
     selectionTiers: SELECTION_TIERS.map((t) => ({ value: t.value, label: t.label })),
-    aiModels: activeAiModels.map((m) => {
-      const shortName = m.name.replace(/（[^）]*）|\([^)]*\)/g, '').trim() || m.name
-      return {
-        id: m.id,
-        name: m.name,
-        cleanName: m.name,
-        shortName,
-        tag: m.tag,
-        description: m.description ?? '',
-        cost: m.cost,
-        provider: m.provider,
-        reasoning: Boolean(m.reasoning),
-        isDefault: Boolean(m.isDefault),
-      }
-    }),
+    aiModels: [
+      {
+        id: AUTO_AI_MODEL.id,
+        name: '智能自动',
+        shortName: '智能自动',
+        isDefault: true,
+      },
+    ],
     aiTemplates: DEFAULT_AI_TEMPLATES.map((t) => ({
       id: t.id,
       name: t.name,
       category: t.category,
       description: t.description,
-      recommendedModelId: t.recommendedModelId,
+      recommendedModelId: 'auto',
       prompt: fillPromptTemplate(t, {}),
     })),
     plugins: PLUGINS.filter((p) => flags[p.id]).map((p) => ({ id: p.id, name: p.name })),
-    ai: aiConfigured(activeAiModels),
+    ai: aiConfigured(company.aiModels),
     wechatLogin: wechatConfigured(),
     company: {
       name: company.name,

@@ -190,7 +190,7 @@ const DOC_GROUPS: NavGroup[] = [
       },
       {
         id: 'ai-models',
-        title: '纯国产 AI 大模型矩阵',
+        title: 'AI 自动路由与可用模型',
         keywords: '国产模型 DeepSeek 通义千问 Qwen 豆包 智谱 GLM Kimi R1 QwQ QVQ',
         headings: [
           { id: 'am-policy', label: '模型分级与后台管控说明' },
@@ -802,7 +802,7 @@ function SectionQuickstart({ onNavigate }: { onNavigate: (id: DocSectionId) => v
         <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-muted-foreground">
           <li>
             点击右上角 <strong>「添加图纸」</strong> 上传 PNG/JPG
-            户型图（系统会自动识别并裁切图框适配标准画幅）。
+            户型图（系统会自动收紧外围空白并适配标准画幅）。
           </li>
           <li>
             按快捷键 <kbd className="rounded border bg-muted px-1 font-mono">A</kbd>{' '}
@@ -963,8 +963,8 @@ function SectionPointMap({ onNavigate }: { onNavigate: (id: DocSectionId) => voi
         <h2 className="text-base font-semibold">1. 上传户型图与 DWG 转换</h2>
         <p className="text-xs leading-relaxed text-muted-foreground">
           支持一个项目内添加多张楼层图纸（如「地下室」「一层平面图」「二层平面图」）。上传
-          PNG/JPG/WebP 图片时，内置裁剪器可自动去除 CAD 图框留白并归一化为 3:2 标准图纸；启用「DWG
-          转户型图」插件后可直接上传 <code className="font-mono">.dwg</code>{' '}
+          PNG/JPG/WebP 图片时，内置裁剪器可自动收紧 CAD 图纸外围空白并归一化为 3:2
+          标准图纸；启用「DWG 转户型图」插件后可直接上传 <code className="font-mono">.dwg</code>{' '}
           文件自动转换为高清底图。
         </p>
       </section>
@@ -1362,10 +1362,9 @@ function SectionAiModels({ manual }: { manual: ManualData }) {
   return (
     <article className="space-y-6">
       <div className="space-y-2 border-b pb-5">
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">纯国产 AI 大模型矩阵</h1>
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">AI 自动路由与可用模型</h1>
         <p className="text-sm text-muted-foreground">
-          全站仅选用国内合规优质大模型（DeepSeek、阿里通义千问 Qwen、字节豆包、智谱 GLM、月之暗面
-          Kimi），所有模型对所有账号开放，按计费倍率扣减 AI 积分。
+          Web 与小程序统一使用 Auto。文字对话使用 DeepSeek。识图按可用性优先调用 Gemini Neon。
         </p>
       </div>
 
@@ -1392,7 +1391,7 @@ function SectionAiModels({ manual }: { manual: ManualData }) {
       </section>
 
       <section id="am-table" className="scroll-mt-20 space-y-3">
-        <h2 className="text-base font-semibold">2. 当前可用国产模型与计费倍率表</h2>
+        <h2 className="text-base font-semibold">2. 后台模型配置与计费倍率</h2>
         <div className="overflow-hidden rounded-xl border">
           <table className="w-full text-left text-xs">
             <thead className="border-b bg-muted/40">
@@ -1445,26 +1444,24 @@ function SectionAiBilling({ manual }: { manual: ManualData }) {
         <h2 className="text-base font-semibold">1. Token 与模型倍率计费公式</h2>
         <div className="rounded-xl border border-primary/25 bg-primary/[0.03] p-4 space-y-3">
           <p className="font-mono text-xs font-semibold text-foreground">
-            单次对话扣除积分 = 向上取整( 模型计费倍率 × [ (输入 Tokens ÷ 1000) ×{' '}
-            {manual.billing.inputPer1k} + (输出 Tokens ÷ 1000) × {manual.billing.outputPer1k} ] + Σ
-            工具调用附加积分 )
+            单次对话扣除积分 = 向上取整（各模型用量费用之和 + 工具调用附加积分）
           </p>
           <div className="grid gap-2.5 sm:grid-cols-3 text-xs">
             <div className="rounded-lg border bg-background p-3">
-              <p className="text-muted-foreground">输入 Token 单价（1x 基准）</p>
+              <p className="text-muted-foreground">输入 Token 兼容费率（未配置单价时）</p>
               <p className="mt-1 text-sm font-bold tabular-nums">
                 {manual.billing.inputPer1k} 积分 / 1K Tokens
               </p>
             </div>
             <div className="rounded-lg border bg-background p-3">
-              <p className="text-muted-foreground">输出 Token 单价（含深度思考链）</p>
+              <p className="text-muted-foreground">输出 Token 兼容费率（未配置单价时）</p>
               <p className="mt-1 text-sm font-bold tabular-nums">
                 {manual.billing.outputPer1k} 积分 / 1K Tokens
               </p>
             </div>
             <div className="rounded-lg border bg-background p-3">
-              <p className="text-muted-foreground">最低扣费与失败保护</p>
-              <p className="mt-1 text-sm font-bold">单次最少 1 积分 · 失败 0 扣费</p>
+              <p className="text-muted-foreground">计费规则</p>
+              <p className="mt-1 text-sm font-bold">后台定价优先 · 单次最少 1 积分</p>
             </div>
           </div>
         </div>

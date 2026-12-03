@@ -49,6 +49,7 @@ async function mount(ui: React.ReactElement) {
 }
 
 beforeEach(() => {
+  sessionStorage.clear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -196,6 +197,35 @@ describe('AiSidebarDock 抽屉模式', () => {
     })
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+})
+
+it('对话工具栏不提供模型选择，使用模板发送也固定 Auto', async () => {
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) =>
+    url === '/ai/chat'
+      ? new Response(JSON.stringify({ type: 'done', cost: 1, balance: 10 }) + '\n')
+      : Response.json({ conversations: [] }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  await mount(
+    <AiSidebarDock
+      {...baseProps}
+      models={[
+        { id: 'gemini-4-neon', name: 'Neon', provider: 'test', tag: '', description: '', cost: 9 },
+      ]}
+    />,
+  )
+  expect(container.querySelector('textarea')).not.toBeNull()
+  expect(container.querySelector('[aria-label*="选择 AI 模型"]')).toBeNull()
+  expect(container.textContent).not.toContain('Neon')
+  const task = Array.from(container.querySelectorAll('button')).find((button) =>
+    button.textContent?.includes(DEFAULT_AI_TEMPLATES[0].name),
+  )
+  await act(async () => task?.click())
+  const send = container.querySelector<HTMLButtonElement>('[aria-label="发送"]')
+  await act(async () => send?.click())
+  const chat = fetch.mock.calls.find(([url]) => url === '/ai/chat')
+  expect(chat).toBeDefined()
+  expect(JSON.parse(String(chat?.[1]?.body))).toMatchObject({ modelId: 'auto' })
 })
 
 describe('AiSidebarDock 空态（常用任务）', () => {

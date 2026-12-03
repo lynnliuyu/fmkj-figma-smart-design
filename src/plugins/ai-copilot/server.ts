@@ -18,7 +18,7 @@ import {
   DEFAULT_AI_MODELS,
   enabledAiModels,
   isAiProviderChannelId,
-  isVisionCapableModel,
+  visionScore,
   normalizeCustomBaseUrl,
   type AiModelConfig,
 } from './templates'
@@ -135,11 +135,8 @@ export function stripDsml(text: string | null | undefined): string {
     .trim()
 }
 
-export const aiConfigured = (models?: AiModelConfig[]) => {
-  if (models?.length)
-    return models.some((m) => m.enabled && m.id !== 'auto' && Boolean(resolveModelApiKey(m)))
-  return Boolean(resolveModelApiKey({ channelId: 'deepseek' }))
-}
+export const aiConfigured = (models?: AiModelConfig[]) =>
+  rankModelsForScene(models, 'fast').length > 0
 
 export const findModel = (
   id: unknown,
@@ -160,7 +157,7 @@ export type LlmMessage =
   | { role: 'assistant'; content: string | null; tool_calls?: LlmToolCall[] }
   | { role: 'tool'; content: string; tool_call_id: string }
 
-/** 专业重型工具集合：调用这些工具或对这些工具结果做工程分析时，Auto 模式自动升级到 Qwen-3.x / GLM-5.3 等专业强模型 */
+/** 用于区分专业与日常文字场景，两者均使用 DeepSeek。 */
 export const PRO_EXPERT_TOOLS = new Set([
   'add_floor_sheet',
   'import_points_json',
@@ -182,42 +179,13 @@ export type RouteScene = 'vision' | 'expert' | 'fast'
 const routeText = (m: AiModelConfig) => `${m.id} ${m.apiModel} ${m.name}`.toLowerCase()
 
 function sceneScore(m: AiModelConfig, scene: RouteScene): number {
-  const s = routeText(m)
-  if (scene === 'vision') {
-    if (!isVisionCapableModel(s)) return -1
-    // qwen4 与 vision.ts 的 visionScore 保持同一档位（高于 3.7-plus），
-    // 否则 Auto 路由会与 rankVisionModels 选出不同的「最强视觉模型」。
-    if (/qwen-?4/.test(s)) return 104
-    if (/qwen-?3\.8(?!.*flash)/.test(s)) return 100
-    if (/qwen-?3\.8.*flash/.test(s)) return 98
-    if (/glm-?5\.3(?!.*flash)/.test(s)) return 96
-    if (/qwen-?3\.7/.test(s)) return 94
-    if (/qwen-?3\.6/.test(s)) return 92
-    if (/qwen-vl-max/.test(s)) return 90
-    if (/qvq/.test(s)) return 86
-    if (/glm-?5\.3.*flash/.test(s)) return 86
-    if (/glm-4v|doubao.*vision|vl|vision/.test(s)) return 80
-    return 70
-  }
-  if (scene === 'expert') {
-    if (/qwen-?3\.8(?!.*flash)/.test(s)) return 100
-    if (/glm-?5\.3(?!.*flash)/.test(s)) return 96
-    if (/qwen-?3\.8.*flash/.test(s)) return 95
-    if (/qwen-?3\.7/.test(s)) return 94
-    if (/qwen-?3\.6/.test(s)) return 92
-    if (/glm-?5\.3.*flash/.test(s)) return 88
-    if (/qwen-max|qwq/.test(s)) return 85
-    if (/deepseek-reasoner|deepseek-r1|\br1\b/.test(s)) return 82
-    if ((m.cost ?? 1) >= 2) return 75
-    return 50
-  }
-  if (/deepseek.*flash|1017/.test(s)) return 100
-  if (/deepseek-chat|deepseek-v3/.test(s)) return 95
-  if (/qwen-?3\.[5-9].*flash/.test(s)) return 92
-  if (/glm-?5\.3.*flash|glm-4-flash/.test(s)) return 90
-  if (/qwen-plus|doubao/.test(s)) return 85
-  if (!m.reasoning && (m.cost ?? 1) <= 1) return 80
-  return 40
+  if (scene === 'vision') return visionScore(m)
+  const apiModel = (m.apiModel || m.id).toLowerCase()
+  if (/gemini|neon/.test(routeText(m)) || !/deepseek/.test(apiModel)) return -1
+  if (/flash/.test(apiModel)) return 100
+  if (/deepseek-chat|deepseek-v3/.test(apiModel)) return 95
+  if (/reasoner|deepseek-r1/.test(apiModel)) return 70
+  return 80
 }
 
 /** 按场景给可用模型排序（已启用、已配置密钥、会员档位允许），用于 Auto 路由与失败自动切换。 */
@@ -227,7 +195,10 @@ export function rankModelsForScene(
   opts: { canAccessModel?: (m: AiModelConfig) => boolean } = {},
 ): AiModelConfig[] {
   const pool = enabledAiModels(models, { includeAuto: false }).filter(
-    (m) => Boolean(resolveModelApiKey(m)) && (opts.canAccessModel ? opts.canAccessModel(m) : true),
+    (m) =>
+      m.enabled &&
+      Boolean(resolveModelApiKey(m)) &&
+      (opts.canAccessModel ? opts.canAccessModel(m) : true),
   )
   return [...pool]
     .filter((m) => sceneScore(m, scene) >= 0)
@@ -248,39 +219,16 @@ export function inferRouteScene(opts: {
   return 'fast'
 }
 
-/**
- * Auto 模式智能路由：
- * - scene = 'vision'（含上传户型图/CAD图）：优先选择 qwen-3.8 / 3.7 / 3.6 / glm-5.3 / qwen-vl 等多模态视觉模型
- * - scene = 'expert'（专业重型工具调用或工程方案规划）：优先选择 qwen-3.8 / glm-5.3 / qwen-3.7 / qwen-3.6 / deepseek-r1 等强专业模型
- * - scene = 'fast'（日常对话与轻量项目查询）：优先选择 deepseek-flash (1017) / deepseek-chat / glm-5.3-flash 等高速低耗模型
- */
 export function resolveAutoRouteModel(
   models: AiModelConfig[] = DEFAULT_AI_MODELS,
-  opts: {
-    hasImage?: boolean
-    userText?: string
-    calledToolNames?: string[]
+  opts: Parameters<typeof inferRouteScene>[0] & {
     canAccessModel?: (m: AiModelConfig) => boolean
   } = {},
-): { model: AiModelConfig; reason: 'vision' | 'expert' | 'fast' } {
-  const accessOpts = { canAccessModel: opts.canAccessModel }
-  const wantsVision = Boolean(opts.hasImage) || /\[图片\]|mediaId:/i.test(opts.userText ?? '')
-  const scene = inferRouteScene({
-    hasImage: wantsVision,
-    userText: opts.userText,
-    calledToolNames: opts.calledToolNames,
-  })
-  if (scene === 'vision') {
-    const vision = rankModelsForScene(models, 'vision', accessOpts)[0]
-    if (vision) return { model: vision, reason: 'vision' }
-  }
-  if (scene === 'vision' || scene === 'expert') {
-    const expert = rankModelsForScene(models, 'expert', accessOpts)[0]
-    if (expert && sceneScore(expert, 'expert') >= 75) return { model: expert, reason: 'expert' }
-  }
-  const fast = rankModelsForScene(models, 'fast', accessOpts)[0]
-  const anyModel = enabledAiModels(models, { includeAuto: false })[0]
-  return { model: fast ?? anyModel ?? DEFAULT_AI_MODELS[0], reason: 'fast' }
+): { model: AiModelConfig | null; reason: RouteScene } {
+  const scene = inferRouteScene(opts)
+  const model = rankModelsForScene(models, scene, opts)[0]
+  if (model) return { model, reason: scene }
+  return { model: rankModelsForScene(models, 'fast', opts)[0] ?? null, reason: 'fast' }
 }
 
 export class AiError extends Error {
@@ -698,9 +646,9 @@ export function systemPrompt(
     '你拥有完整的系统操作工具，可以直接替用户完成：',
     '1. 查询/创建/修改项目与归档状态（list_projects, create_project, update_project）；',
     '2. 将用户拖入上传的户型图添加为项目点位图图纸并写入真实识别到的点位（add_floor_sheet），或将拖入的 fmkj-points JSON 导入点位图（import_points_json）；',
-    '【重要规则】：当用户上传了户型图图片时，严禁调用 setup_rooms_and_points 生成网格默认点位！点位图打开时绝不能有未识别的默认点位——只有图像真实识别出点位（通过 add_floor_sheet 的 detectedPoints）或用户提供了点位 JSON（import_points_json）时才生成点位图标；若未识别出点位，保持点位图为空（0 点位），绝不虚构默认点位。',
+    '【重要规则】：当用户上传了户型图图片时，严禁调用 setup_rooms_and_points 生成网格默认点位！开关、插座和灯具只照图识别。纯户型图或家具布置图按识别出的空间规划智能核心设备，结果可与图纸一起导入。导入图纸时读取服务器的识图结果，禁止手填猜测坐标。',
     '【防失忆规则】：当用户在后续对话中说「重新生成 / 重新识别刚才的图 / 把全部点位导进去 / 只导开关」时，绝不要让用户重新上传图片！直接调用 add_floor_sheet 工具（可直接使用下方「当前项目已有图纸」或「本会话已上传图纸」中的 url 和 mediaId，甚至省略 url 让服务端自动复用当前图纸），并设置 replaceExisting=true（若需重新调用识别器则同时设置 redetect=true）。',
-    '【看图规则】凡是带图片的消息，平台已先由视觉大模型看过图：看图结论附在用户消息末尾的「【视觉识图结论】」中，户型图另有「本地几何识别 + 视觉复核」的点位统计。回答必须以这些结论为依据，引用其中的具体房间、数量、文字和型号；看图结论里标注「无法辨认/存疑」的地方要提醒用户核对；不要编造图里没有的信息。非户型图片（实景照片、报价单截图、效果图）不要调用 add_floor_sheet。',
+    '【看图规则】凡是带图片的消息，平台已先由视觉大模型看过图：看图结论附在用户消息末尾的「【视觉识图结论】」中，户型图另有按图纸类型生成的点位统计。回答必须以这些结论为依据，引用其中的具体房间、数量、文字和型号；看图结论里标注「无法辨认/存疑」的地方要提醒用户核对；不要编造图里没有的信息。非户型图片（实景照片、报价单截图、效果图）不要调用 add_floor_sheet。',
     '【视觉布点】项目已上传户型图后，用户要求规划/补齐/布置 AP、网络面板、窗帘、网关、中控屏、传感器、摄像头、音箱、VRF 等智能设备时，调用 plan_points_with_vision（视觉模型看图按设计规范布点）；不要调用 setup_rooms_and_points。开关、插座、灯具只照图识别，不得凭空规划。',
     '【生图】用户要求生成效果图、场景图、方案配图时调用 generate_image；用户上传了参考图（户型图、实景照片、效果图）并希望据此出图时设置 useAttachedImage=true，平台会先由视觉模型理解参考图再生成，并在生成后做视觉质检。',
     '【竞品报价】用户上传别家报价单截图时，按「【视觉识图结论】」中的逐行转写调用 create_quote_from_competitor；转写里看不清的行要向用户确认，不要猜测型号和单价。',

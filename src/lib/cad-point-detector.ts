@@ -194,7 +194,11 @@ function partitionRoomsFromWalls(
  */
 export function detectCadSymbolsFromPixels(
   img: Pixels,
-  opts: { sheetName?: string; mode?: 'switches' | 'all' } = {},
+  opts: {
+    sheetName?: string
+    mode?: 'switches' | 'all'
+    drawingType?: 'switch_plan' | 'lighting_plan' | 'mixed_cad'
+  } = {},
 ): CadDetectionResult {
   const W = img.width
   const H = img.height
@@ -674,11 +678,14 @@ export function detectCadSymbolsFromPixels(
       }
     }
 
+  const hasColorSymbols = colorSwitches.length >= 2 || otherColorPoints.length >= 2
+  const scanSwitches = opts.drawingType === 'switch_plan' || opts.drawingType === 'mixed_cad'
+  const scanLights = opts.drawingType === 'lighting_plan' || opts.drawingType === 'mixed_cad'
   const bwSwitches: { x: number; y: number; type: string }[] = []
   const bwLights: { x: number; y: number; type: string }[] = []
 
   // 3. Pass 2：按图例几何特征扫描黑白 CAD 开关符号（实心圆核+斜杆旗齿 / 空心圆圈+T柄，且必须紧贴墙体）
-  if (colorSwitches.length < 3) {
+  if (scanSwitches && colorSwitches.length < 3) {
     for (let y = wy0; y <= wy1; y += 2) {
       for (let x = wx0; x <= wx1; x += 2) {
         if (visited[y * W + x] || inMaskedCorner(x, y)) continue
@@ -776,58 +783,60 @@ export function detectCadSymbolsFromPixels(
   }
 
   // 4. Pass 3：扫描圆圈灯具与回路上的小圆点灯位（全部归类为 downlight，绝不冒充开关）
-  for (let y = wy0; y <= wy1; y += 2) {
-    for (let x = wx0; x <= wx1; x += 2) {
-      if (visited[y * W + x] || inMaskedCorner(x, y)) continue
+  if (scanLights) {
+    for (let y = wy0; y <= wy1; y += 2) {
+      for (let x = wx0; x <= wx1; x += 2) {
+        if (visited[y * W + x] || inMaskedCorner(x, y)) continue
 
-      if (!isDark(x, y)) {
-        let hCore = 0
-        let hRing = 0
-        let hRingTot = 0
-        for (let dy = -7; dy <= 7; dy++) {
-          for (let dx = -7; dx <= 7; dx++) {
-            const r2 = dx * dx + dy * dy
-            const dk = isDark(x + dx, y + dy)
-            if (r2 <= 4 && dk) hCore++
-            else if (r2 >= 12 && r2 <= 42) {
-              hRingTot++
-              if (dk) hRing++
+        if (!isDark(x, y)) {
+          let hCore = 0
+          let hRing = 0
+          let hRingTot = 0
+          for (let dy = -7; dy <= 7; dy++) {
+            for (let dx = -7; dx <= 7; dx++) {
+              const r2 = dx * dx + dy * dy
+              const dk = isDark(x + dx, y + dy)
+              if (r2 <= 4 && dk) hCore++
+              else if (r2 >= 12 && r2 <= 42) {
+                hRingTot++
+                if (dk) hRing++
+              }
+            }
+          }
+          if (
+            hCore === 0 &&
+            hRing / hRingTot >= 0.45 &&
+            (isDark(x - 5, y) || isDark(x - 4, y)) &&
+            (isDark(x + 5, y) || isDark(x + 4, y)) &&
+            (isDark(x, y - 5) || isDark(x, y - 4)) &&
+            (isDark(x, y + 5) || isDark(x, y + 4))
+          ) {
+            const moat = analyzeSectors(x, y, 8, 12)
+            if (moat.emptySectors >= 6 && moat.ratio <= 0.22) {
+              bwLights.push({ x, y, type: 'downlight' })
+              markVisited(x, y, 18)
+              continue
             }
           }
         }
-        if (
-          hCore === 0 &&
-          hRing / hRingTot >= 0.45 &&
-          (isDark(x - 5, y) || isDark(x - 4, y)) &&
-          (isDark(x + 5, y) || isDark(x + 4, y)) &&
-          (isDark(x, y - 5) || isDark(x, y - 4)) &&
-          (isDark(x, y + 5) || isDark(x, y + 4))
-        ) {
-          const moat = analyzeSectors(x, y, 8, 12)
-          if (moat.emptySectors >= 6 && moat.ratio <= 0.22) {
-            bwLights.push({ x, y, type: 'downlight' })
-            markVisited(x, y, 18)
-            continue
-          }
-        }
-      }
 
-      const cs = coreScore(x, y)
-      if (cs >= 0.55 && !isThickWall(x, y)) {
-        const moat = analyzeSectors(x, y, 7, 12)
-        const outerMoat = analyzeSectors(x, y, 13, 20)
-        if (
-          moat.ratio >= 0.04 &&
-          moat.ratio <= 0.15 &&
-          moat.activeSectors >= 1 &&
-          moat.activeSectors <= 2 &&
-          moat.emptySectors >= 9 &&
-          outerMoat.ratio <= 0.16 &&
-          (isDark(x - 3, y) || isDark(x + 3, y)) &&
-          (isDark(x, y - 3) || isDark(x, y + 3))
-        ) {
-          bwLights.push({ x, y, type: 'downlight' })
-          markVisited(x, y, 16)
+        const cs = coreScore(x, y)
+        if (cs >= 0.55 && !isThickWall(x, y)) {
+          const moat = analyzeSectors(x, y, 7, 12)
+          const outerMoat = analyzeSectors(x, y, 13, 20)
+          if (
+            moat.ratio >= 0.04 &&
+            moat.ratio <= 0.15 &&
+            moat.activeSectors >= 1 &&
+            moat.activeSectors <= 2 &&
+            moat.emptySectors >= 9 &&
+            outerMoat.ratio <= 0.16 &&
+            (isDark(x - 3, y) || isDark(x + 3, y)) &&
+            (isDark(x, y - 3) || isDark(x, y + 3))
+          ) {
+            bwLights.push({ x, y, type: 'downlight' })
+            markVisited(x, y, 16)
+          }
         }
       }
     }
@@ -864,13 +873,13 @@ export function detectCadSymbolsFromPixels(
     }
   }
 
-  const switchPoints = finalSwitches.map(toPoint)
+  const switchPoints = (hasColorSymbols || scanSwitches ? finalSwitches : []).map(toPoint)
   const lightPoints = finalLights.map(toPoint)
-  const otherPoints = otherColorPoints.map(toPoint)
+  const otherPoints = hasColorSymbols ? otherColorPoints.map(toPoint) : []
   const allPoints = [...switchPoints, ...lightPoints, ...otherPoints]
 
   if (allPoints.length < 2 || allPoints.length > 300) {
-    return emptyResult()
+    return { ...emptyResult(), areas, summary: buildSummary([], areas), hasColorSymbols }
   }
 
   const summary = buildSummary(allPoints, areas)
@@ -888,7 +897,7 @@ export function detectCadSymbolsFromPixels(
     lightPoints,
     areas,
     summary,
-    hasColorSymbols: colorSwitches.length >= 2 || otherColorPoints.length >= 2,
+    hasColorSymbols,
   }
 }
 

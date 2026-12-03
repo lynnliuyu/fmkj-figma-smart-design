@@ -1,9 +1,11 @@
+import sharp from 'sharp'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { analyzeScene, buildSheetElements } from '@/lib/point-scene'
+import { analyzeScene, buildSheetElements, type StoredScene } from '@/lib/point-scene'
 import { quoteTotals } from '@/lib/quotes'
 
 import { coreToolHandlers } from './core-handlers'
+import { pointMapToolHandlers } from './point-map-handlers'
 
 /**
  * create_or_update_quote 的「改明细」分支：AI 只提交动过的行，handler 先读全量再合并，
@@ -277,4 +279,104 @@ describe('create_or_update_quote 改明细', () => {
     expect((r.result as { error?: string }).error).toContain('quoteId')
     expect(mocks.update).not.toHaveBeenCalled()
   })
+})
+
+it('MCP 上传方图后保存并列出内容框，按原图坐标导入点位与房间', async () => {
+  const projectId = '01234567-1234-5678-9abc-123456789abc'
+  const mediaId = '21234567-1234-5678-9abc-123456789abc'
+  let scene: StoredScene = { elements: [], files: {} }
+  let media:
+    | {
+        id: string
+        filename: string
+        mimeType: string
+        filesize: number
+        width: number
+        height: number
+      }
+    | undefined
+  const context = { ...ctx(), projectId, mcp: true }
+  mocks.findByID.mockImplementation(async ({ collection }) =>
+    collection === 'media' ? media : { id: projectId, status: 'active', pointMap: scene },
+  )
+  mocks.create.mockImplementation(async ({ file }) => {
+    const { width, height } = await sharp(file.data).metadata()
+    media = {
+      id: mediaId,
+      filename: file.name,
+      mimeType: file.mimetype,
+      filesize: file.size,
+      width,
+      height,
+    }
+    return media
+  })
+  mocks.update.mockImplementation(async ({ data }) => {
+    scene = data.pointMap
+    return { id: projectId, status: 'active', pointMap: scene }
+  })
+  const raw = await sharp({
+    create: { width: 1000, height: 1000, channels: 3, background: 'black' },
+  })
+    .png()
+    .toBuffer()
+  const added = await coreToolHandlers.add_floor_sheet(
+    {
+      imageBase64: raw.toString('base64'),
+      mimeType: 'image/png',
+      importMode: 'none',
+      sheetName: '方图',
+    },
+    context,
+  )
+  const { sheetId } = added.result as { sheetId: string }
+  const geometry = {
+    contentBox: { x: 1 / 6, y: 0, width: 2 / 3, height: 1 },
+    sourceWidth: 1000,
+    sourceHeight: 1000,
+  }
+  expect(added.result).toMatchObject({ pixelWidth: 2400, pixelHeight: 1600, ...geometry })
+  expect(analyzeScene(scene).sheets[0]).toMatchObject(geometry)
+  const listed = await pointMapToolHandlers.list_point_map({}, context)
+  expect(listed.result).toMatchObject({
+    sheets: [{ id: sheetId, ...geometry }],
+    spec: { import_points_json: { coordSpace: ['sheet', 'source'] } },
+  })
+
+  const payload = {
+    sheetId,
+    unit: 'ratio',
+    points: [{ type: 'switch-2', x: 0.2, y: 0.4 }],
+    areas: [{ name: '客厅', rect: [0.1, 0.2, 0.5, 0.7] }],
+  }
+  const result = await coreToolHandlers.import_points_json(
+    { jsonText: JSON.stringify(payload), coordSpace: 'source' },
+    context,
+  )
+  expect(result.result).toMatchObject({ addedPoints: 1, addedAreas: 1 })
+  const after = analyzeScene(scene)
+  const sheet = after.sheets[0]
+  expect(after.points[0].rx).toBeCloseTo(0.3)
+  expect(after.points[0].ry).toBeCloseTo(0.4)
+  expect((after.areas[0].x - sheet.x) / sheet.width).toBeCloseTo(1 / 6 + (0.1 * 2) / 3)
+  expect(after.areas[0].width / sheet.width).toBeCloseTo((0.4 * 2) / 3)
+
+  await coreToolHandlers.import_points_json(
+    {
+      jsonText: JSON.stringify({
+        ...payload,
+        unit: 'px',
+        points: [{ type: 'switch-1', x: 200, y: 400 }],
+        areas: [],
+      }),
+      coordSpace: 'source',
+    },
+    context,
+  )
+  expect(analyzeScene(scene).points.at(-1)?.rx).toBeCloseTo(0.3)
+  await coreToolHandlers.import_points_json(
+    { jsonText: JSON.stringify({ ...payload, areas: [] }) },
+    context,
+  )
+  expect(analyzeScene(scene).points.at(-1)?.rx).toBeCloseTo(0.2)
 })

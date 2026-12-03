@@ -30,7 +30,8 @@ const pointMapSpec = {
   areaTypes: AREA_TYPES.map(({ value, label }) => ({ value, name: label })),
   import_points_json: {
     coordinates:
-      '图纸相对比例 0–1，左上角 (0,0)，右下角 (1,1)。点位使用中心坐标，rect 为 [左,上,右,下]。外部生成的智能设备点位标记 source=design；照图抄录的开关、插座及灯具标记 source=drawing。',
+      '在工具参数传 coordSpace: source，jsonText 中给出 sheetId 和原图 0–1 坐标。服务端按 sheets[].contentBox 换算点位中心和房间框，例如 sheetX = contentBox.x + x * contentBox.width。原图像素用 unit: px；默认 coordSpace: sheet 以标准画布为准。rect 为 [左,上,右,下]。外部规划的点位标记 source=design，照图抄录的点位标记 source=drawing。',
+    coordSpace: ['sheet', 'source'],
     example: {
       sheets: [
         {
@@ -141,20 +142,25 @@ export const pointMapToolHandlers: Record<string, AiToolHandler> = {
     const { payload, project, projectId } = loaded.data
     const scene = project.pointMap as Partial<StoredScene> | null
     const summary = summarizePointMap(scene)
-    const sheets = ctx.mcp
-      ? await Promise.all(
-          analyzeScene(scene).sheets.map(async (sheet, i) => {
-            const media = await resolveMcpSheet({ payload, user: ctx.user, projectId }, sheet)
-            return {
-              ...summary.sheets[i],
-              url: media?.url ?? null,
-              mediaId: media?.mediaId ?? null,
-              pixelWidth: media?.width ?? null,
-              pixelHeight: media?.height ?? null,
-            }
-          }),
-        )
-      : summary.sheets
+    const sheets = await Promise.all(
+      analyzeScene(scene).sheets.map(async (sheet, i) => {
+        const geometry = {
+          ...summary.sheets[i],
+          contentBox: sheet.contentBox ?? null,
+          sourceWidth: sheet.sourceWidth ?? null,
+          sourceHeight: sheet.sourceHeight ?? null,
+        }
+        if (!ctx.mcp) return geometry
+        const media = await resolveMcpSheet({ payload, user: ctx.user, projectId }, sheet)
+        return {
+          ...geometry,
+          url: media?.url ?? null,
+          mediaId: media?.mediaId ?? null,
+          pixelWidth: media?.width ?? null,
+          pixelHeight: media?.height ?? null,
+        }
+      }),
+    )
     return {
       result: {
         projectId,

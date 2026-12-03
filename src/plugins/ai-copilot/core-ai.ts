@@ -29,7 +29,7 @@ export const coreAiSpec: PluginAiSpec = {
   ],
   guidance: [
     '当用户提出创建或修改请求时，主动调用对应工具直接完成操作（可分多步连续调用，例如：新建项目 → 布置房间和点位 → 智能选型 → 生成报价单），不要只给口头步骤。',
-    '当用户上传了真实户型图图片时，严禁调用 setup_rooms_and_points 生成网格默认点位！只有图像真实识别出点位（add_floor_sheet 的 detectedPoints）或用户提供了点位 JSON（import_points_json）时才生成点位图标；若未识别出点位，保持点位图为空（0 点位）。',
+    '当用户上传了真实户型图图片时，严禁调用 setup_rooms_and_points 生成网格默认点位！按图型处理，开关、插座和灯具只照图识别，纯户型和家具布置图可规划智能核心设备。通过 add_floor_sheet 使用服务器识图结果，或通过 import_points_json 导入用户提供的坐标。',
     '当用户要求生成图片、画效果图、方案配图、场景图时，必须调用 generate_image 工具；不要声称已生成图片但没有调用。用户上传了参考图时设置 useAttachedImage=true。生成后把视觉质检结论告诉用户，质检分低于 7 时主动提出重新生成。',
     '项目已有户型图纸、用户要求规划或补齐 AP、窗帘、传感器、摄像头、中控屏、音箱、网关、VRF 等智能设备时，调用 plan_points_with_vision（视觉模型看图按规范布点），不要调用 setup_rooms_and_points。',
     '当用户上传或粘贴别家的报价单 / 设备清单要求比价时：先逐行识别品名、品牌、型号、数量与单价（安装调试、布线辅材等服务项放入 fees），再调用 create_quote_from_competitor 生成对比报价单，最后按行总结匹配型号与差价，不要把外店的服务项当成设备。',
@@ -199,7 +199,7 @@ export const coreAiSpec: PluginAiSpec = {
             type: 'string',
             enum: ['switches', 'all', 'none'],
             description:
-              '点位导入范围：switches 仅导入开关（默认，避免将灯具圆圈混入开关图）；all 导入开关+筒灯/射灯全部识别点位；none 仅添加干净图纸不生成点位',
+              '点位导入范围：省略时由图纸类型决定；switches 仅导入开关与中控；all 导入识别与规划结果；none 仅挂载图纸',
           },
           replaceExisting: {
             type: 'boolean',
@@ -244,6 +244,12 @@ export const coreAiSpec: PluginAiSpec = {
         type: 'object',
         properties: {
           jsonText: { type: 'string', description: '完整的点位 JSON 字符串' },
+          coordSpace: {
+            type: 'string',
+            enum: ['sheet', 'source'],
+            description:
+              'sheet 默认，坐标基于标准画布；source 基于上传原图，由服务器按目标图纸的 contentBox 换算点位和房间框。',
+          },
           mode: {
             type: 'string',
             enum: ['append', 'replace'],
