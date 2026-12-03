@@ -29,14 +29,13 @@
       "create_product": 1,
       "update_product": 0.5,
       "update_project_archive_settings": 0.5,
-      "list_after_sales": 0.3,
-      "save_after_sales_record": 0.5,
-      "set_after_sales_status": 0.3,
-      "delete_after_sales_record": 0.5,
       "update_company_settings": 0.5,
       "room_insights": 0.5,
       "smart_select": 2,
       "recommend_proposal_template": 0.2,
+      "list_after_sales": 0.3,
+      "save_after_sales_record": 0.5,
+      "delete_after_sales_record": 0.5,
       "ha_get_overview": 0,
       "ha_search_entities": 0,
       "ha_list_areas": 0,
@@ -68,7 +67,7 @@
     },
     {
       "value": "catalog:read",
-      "label": "检索 728 款产品库与品牌价格",
+      "label": "检索产品库与品牌价格",
       "mutates": false
     },
     {
@@ -292,7 +291,7 @@
       "scope": "project",
       "mutates": true,
       "permissions": ["point-map:write"],
-      "description": "将户型图纸添加或更新到当前关联项目的点位图中。当用户说「重新生成点位 / 重新识别刚才的图纸 / 改成导入全部点位」时，绝不要让用户重新上传图片！直接调用本工具（可省略 url 和 mediaId，服务端会自动复用当前项目已有的图纸或历史上传图纸），并设置 replaceExisting=true（及按需设置 redetect=true）即可原地重新识别并替换点位。",
+      "description": "添加户型图及服务端识别结果。重新生成或切换导入范围时复用已有图纸，无需重传；按需传 replaceExisting 或 redetect。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -311,7 +310,7 @@
           "importMode": {
             "type": "string",
             "enum": ["switches", "all", "none"],
-            "description": "点位导入范围：switches 仅导入开关（默认，避免将灯具圆圈混入开关图）；all 导入开关+筒灯/射灯全部识别点位；none 仅添加干净图纸不生成点位"
+            "description": "点位导入范围：省略时由图纸类型决定；switches 仅导入开关与中控；all 导入识别与规划结果；none 仅挂载图纸"
           },
           "replaceExisting": {
             "type": "boolean",
@@ -354,13 +353,23 @@
       "scope": "project",
       "mutates": true,
       "permissions": ["point-map:write"],
-      "description": "将用户拖入上传或粘贴的 fmkj-points 格式点位识别 JSON（含 sheets / areas / points）直接导入到当前关联项目的点位图中。",
+      "description": "将 fmkj-points 格式点位识别 JSON（含 sheets / areas / points）直接导入到当前关联项目的点位图中。",
       "parameters": {
         "type": "object",
         "properties": {
           "jsonText": {
             "type": "string",
             "description": "完整的点位 JSON 字符串"
+          },
+          "coordSpace": {
+            "type": "string",
+            "enum": ["sheet", "source"],
+            "description": "sheet 默认，坐标基于标准画布；source 基于上传原图，由服务器按目标图纸的 contentBox 换算点位和房间框。"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["append", "replace"],
+            "description": "append（默认）追加点位与区域；replace 替换本次导入所针对图纸的点位与区域"
           }
         },
         "required": ["jsonText"]
@@ -374,7 +383,7 @@
       "scope": "project",
       "mutates": true,
       "permissions": ["point-map:write"],
-      "description": "仅用于【没有上传户型图】的纯文字需求项目，在空白示意图上创建房间框和设备点位。只布置 WiFi AP、网络面板、窗帘电轨、网关、中控屏、VRF 控制器、人体传感器、音箱、摄像头；开关、插座、灯具没有图纸准确点位时不生成。如果项目已经上传了真实户型图（非空白图），严禁调用此工具生成网格默认点位！",
+      "description": "仅用于【没有上传户型图】的纯文字需求项目，在空白示意图上创建房间框和设备点位。只布置 WiFi AP、网络面板、窗帘电轨、网关、中控屏、VRF 控制器、人体传感器、音箱、摄像头；开关、插座、灯具没有图纸准确点位时不生成。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -435,7 +444,7 @@
       "scope": "workspace",
       "mutates": false,
       "permissions": ["catalog:read"],
-      "description": "搜索平台产品库（728 款在售产品）：可按关键词、设备类型、品牌名称、生态平台、最高价格筛选，返回产品 ID、型号、SKU、品牌、售价与成本。",
+      "description": "搜索平台产品库：可按关键词、设备类型、品牌名称、生态平台、最高价格筛选，返回产品 ID、型号、SKU、品牌、售价与成本。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -568,7 +577,7 @@
               "properties": {
                 "id": {
                   "type": "string",
-                  "description": "已有明细行 ID（来自 get_project_details；新增行不要传）"
+                  "description": "报价明细中的已有行 ID（新增行不要传）"
                 },
                 "productId": {
                   "type": "string",
@@ -602,7 +611,7 @@
             "items": {
               "type": "string"
             },
-            "description": "要删除的明细行 ID 列表（来自 get_project_details）"
+            "description": "要删除的报价明细行 ID 列表"
           }
         }
       }
@@ -855,7 +864,7 @@
       "scope": "project",
       "mutates": false,
       "permissions": ["point-map:read"],
-      "description": "读取当前项目点位图的紧凑摘要：图纸（sheetId）、房间/区域（id、名称、范围或多边形）和点位（id、代号、设备类型、场景坐标、所属图纸/房间、型号）。当用户要求移动、删除、新增或修改某个点位/房间，或询问「客厅有哪些点位」「这个点位在哪」时，先调用本工具拿到真实 id，再用 edit_point_map 执行；不要凭空编造 id。坐标是点位图场景坐标（点位中心，与编辑器一致），不是毫米或比例。",
+      "description": "读取图纸、房间和点位摘要及真实 ID。修改前用本工具获取 ID；坐标为编辑器场景中的点位中心。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -874,7 +883,7 @@
       "scope": "project",
       "mutates": true,
       "permissions": ["point-map:write"],
-      "description": "按 id 逐条修改当前项目的点位图，一次调用可组合多个 add / move / remove / update。适用场景：用户说「把客厅那个插座往右移 20 厘米」「删掉主卧的人体传感器」「在书房加一个双开」「把主卧改名为次卧并调一下区域范围」等。执行前先用 list_point_map 拿到点位/房间的真实 id（或用 add 新增后返回的 id）；不要编造 id。坐标使用点位图场景坐标（点位中心）：move 可用 x/y 绝对坐标或 dx/dy 相对偏移；add 可只给 sheetId/roomId 让点位落在图纸/房间中心。单次最多 50 条，超出时整批不执行。每条编辑都会返回成功或跳过原因，不会静默失败。",
+      "description": "按 list_point_map 或新增结果的 ID 批量编辑点位或房间。坐标为点位中心。可组合新增、移动、删除、修改，最多 50 条，逐条返回结果。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -890,7 +899,7 @@
               "properties": {
                 "type": {
                   "type": "string",
-                  "description": "设备类型（字典值或中文名）：switch-1/2/3/4（单/双/三/四开）、socket、socket-double、socket-usb、downlight、spotlight、track-light、ceiling-light、light-strip、curtain-track、motion-sensor、contact-sensor、water-sensor、smoke-sensor、temp-sensor、camera、doorbell、smart-lock、gateway、touch-panel、speaker、ac-router、ap-node、network-panel、vrf-controller 等"
+                  "description": "设备类型字典值或中文名，例如 switch-2、人体传感器。"
                 },
                 "label": {
                   "type": "string",
@@ -1094,42 +1103,6 @@
           },
           "deviceType": {
             "type": "string",
-            "enum": [
-              "switch-1",
-              "switch-2",
-              "switch-3",
-              "switch-4",
-              "socket-usb",
-              "socket-double",
-              "socket",
-              "spotlight",
-              "track-light",
-              "downlight",
-              "ceiling-light",
-              "pendant-light",
-              "wall-light",
-              "panel-light",
-              "light-strip",
-              "other-light",
-              "motion-sensor",
-              "smoke-sensor",
-              "water-sensor",
-              "temp-sensor",
-              "contact-sensor",
-              "smart-lock",
-              "doorbell",
-              "camera",
-              "curtain-track",
-              "speaker",
-              "touch-panel",
-              "gateway",
-              "ac-router",
-              "ceiling-ap",
-              "ap-node",
-              "network-panel",
-              "vrf-controller",
-              "other"
-            ],
             "description": "设备类型代号（如 switch-3、curtain-track、motion-sensor）"
           },
           "brand": {
@@ -1218,42 +1191,6 @@
           },
           "deviceType": {
             "type": "string",
-            "enum": [
-              "switch-1",
-              "switch-2",
-              "switch-3",
-              "switch-4",
-              "socket-usb",
-              "socket-double",
-              "socket",
-              "spotlight",
-              "track-light",
-              "downlight",
-              "ceiling-light",
-              "pendant-light",
-              "wall-light",
-              "panel-light",
-              "light-strip",
-              "other-light",
-              "motion-sensor",
-              "smoke-sensor",
-              "water-sensor",
-              "temp-sensor",
-              "contact-sensor",
-              "smart-lock",
-              "doorbell",
-              "camera",
-              "curtain-track",
-              "speaker",
-              "touch-panel",
-              "gateway",
-              "ac-router",
-              "ceiling-ap",
-              "ap-node",
-              "network-panel",
-              "vrf-controller",
-              "other"
-            ],
             "description": "设备类型（可选）"
           },
           "brand": {
@@ -1342,145 +1279,6 @@
             "description": "访问密码（至少 4 位；传空字符串表示清除密码）"
           }
         }
-      }
-    },
-    {
-      "name": "list_after_sales",
-      "title": "查看售后维保记录",
-      "pluginId": null,
-      "cost": 0.3,
-      "scope": "project",
-      "mutates": false,
-      "permissions": ["projects:read", "contracts:read"],
-      "description": "读取项目的售后维保台账：全部维保记录、合同质保期、下次回访日期与统计。当用户问「这个项目质保到什么时候」「售后记录有哪些」「上次检修是什么时候」「下次回访是哪天」时调用。",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "projectId": {
-            "type": "string",
-            "description": "项目 ID（可选，不传则使用当前对话关联的项目）"
-          }
-        }
-      }
-    },
-    {
-      "name": "save_after_sales_record",
-      "title": "登记售后维保记录",
-      "pluginId": null,
-      "cost": 0.5,
-      "scope": "project",
-      "mutates": true,
-      "permissions": ["projects:write"],
-      "description": "新增或修改一条售后维保记录。当用户说「售后记录里加一条」「登记一次上门检修」「记录设备更换」「把这次远程调试记下来」时调用。type 可选 acceptance 交付验收 / inspection 定期巡检 / repair 上门检修 / replacement 设备更换 / remote 远程调试 / backup 配置备份（配置备份只能由系统生成，不要手动登记）。serviceDate 用 YYYY-MM-DD；billing=paid 时必须填 fee。传 recordId 表示修改已有记录。",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "projectId": {
-            "type": "string",
-            "description": "项目 ID（可选，不传则使用当前对话关联的项目）"
-          },
-          "recordId": {
-            "type": "string",
-            "description": "要修改的已有记录 ID（不传则新增）"
-          },
-          "type": {
-            "type": "string",
-            "enum": ["acceptance", "inspection", "repair", "replacement", "remote"],
-            "description": "记录类型（默认 repair 上门检修）"
-          },
-          "title": {
-            "type": "string",
-            "description": "摘要（如 更换主卧窗帘电机）"
-          },
-          "serviceDate": {
-            "type": "string",
-            "description": "服务日期 YYYY-MM-DD（默认今天）"
-          },
-          "status": {
-            "type": "string",
-            "enum": ["open", "scheduled", "done"],
-            "description": "状态：待处理 / 已预约 / 已完成（默认 done）"
-          },
-          "detail": {
-            "type": "string",
-            "description": "处理过程与结果（可选）"
-          },
-          "devices": {
-            "type": "string",
-            "description": "涉及设备 / 更换明细（可选）"
-          },
-          "billing": {
-            "type": "string",
-            "enum": ["warranty", "paid", "free"],
-            "description": "收费方式：质保内免费（默认）/ 保外收费 / 赠送服务"
-          },
-          "fee": {
-            "type": "number",
-            "description": "收费金额（元，billing=paid 时必填）"
-          },
-          "technician": {
-            "type": "string",
-            "description": "服务人员（可选）"
-          },
-          "nextVisitAt": {
-            "type": "string",
-            "description": "下次回访日期 YYYY-MM-DD（可选）"
-          }
-        },
-        "required": ["title"]
-      }
-    },
-    {
-      "name": "set_after_sales_status",
-      "title": "更新售后记录状态",
-      "pluginId": null,
-      "cost": 0.3,
-      "scope": "project",
-      "mutates": true,
-      "permissions": ["projects:write"],
-      "description": "修改一条售后维保记录的处理状态。当用户说「那条检修标记完成」「把售后记录改成已预约」「这条先设为待处理」时调用。需要 recordId；可先用 list_after_sales 找到记录 ID。",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "projectId": {
-            "type": "string",
-            "description": "项目 ID（可选，不传则使用当前对话关联的项目）"
-          },
-          "recordId": {
-            "type": "string",
-            "description": "售后记录 ID"
-          },
-          "status": {
-            "type": "string",
-            "enum": ["open", "scheduled", "done"],
-            "description": "新状态：待处理 / 已预约 / 已完成"
-          }
-        },
-        "required": ["recordId", "status"]
-      }
-    },
-    {
-      "name": "delete_after_sales_record",
-      "title": "删除售后维保记录",
-      "pluginId": null,
-      "cost": 0.5,
-      "scope": "project",
-      "mutates": true,
-      "permissions": ["projects:write"],
-      "description": "永久删除一条售后维保记录。当用户明确说「删掉那条售后记录」「这条巡检记录不要了」时调用。需要 recordId；可先用 list_after_sales 找到记录 ID。操作不可撤销。",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "projectId": {
-            "type": "string",
-            "description": "项目 ID（可选，不传则使用当前对话关联的项目）"
-          },
-          "recordId": {
-            "type": "string",
-            "description": "要删除的售后记录 ID"
-          }
-        },
-        "required": ["recordId"]
       }
     },
     {
@@ -1594,6 +1392,115 @@
             "description": "客户是否对预算非常敏感、只想先看总价（默认 false）"
           }
         }
+      }
+    },
+    {
+      "name": "list_after_sales",
+      "title": "查看售后维保记录",
+      "pluginId": "after-sales",
+      "cost": 0.3,
+      "scope": "project",
+      "mutates": false,
+      "permissions": ["projects:read", "contracts:read"],
+      "description": "读取项目的售后维保台账：全部维保记录、合同质保期、下次回访日期与统计。当用户问「这个项目质保到什么时候」「售后记录有哪些」「上次检修是什么时候」「下次回访是哪天」时调用。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "项目 ID（可选，不传则使用当前对话关联的项目）"
+          }
+        }
+      }
+    },
+    {
+      "name": "save_after_sales_record",
+      "title": "登记售后维保记录",
+      "pluginId": "after-sales",
+      "cost": 0.5,
+      "scope": "project",
+      "mutates": true,
+      "permissions": ["projects:write"],
+      "description": "当用户说「售后记录里加一条」「把检修标记完成」时调用。新增必须提供 title；传 recordId 时只改提供的字段，包括用 status 标记处理状态。记录 ID 可用 list_after_sales 查询。配置备份由系统生成。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "项目 ID（可选，不传则使用当前对话关联的项目）"
+          },
+          "recordId": {
+            "type": "string",
+            "description": "要修改的已有记录 ID（不传则新增）"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["acceptance", "inspection", "repair", "replacement", "remote"],
+            "description": "记录类型（默认 repair 上门检修）"
+          },
+          "title": {
+            "type": "string",
+            "description": "摘要（新增必填，修改可省略）"
+          },
+          "serviceDate": {
+            "type": "string",
+            "description": "服务日期 YYYY-MM-DD（默认今天）"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["open", "scheduled", "done"],
+            "description": "状态：待处理 / 已预约 / 已完成（默认 done）"
+          },
+          "detail": {
+            "type": "string",
+            "description": "处理过程与结果（可选）"
+          },
+          "devices": {
+            "type": "string",
+            "description": "涉及设备 / 更换明细（可选）"
+          },
+          "billing": {
+            "type": "string",
+            "enum": ["warranty", "paid", "free"],
+            "description": "收费方式：质保内免费（默认）/ 保外收费 / 赠送服务"
+          },
+          "fee": {
+            "type": "number",
+            "description": "收费金额（元，billing=paid 时必填）"
+          },
+          "technician": {
+            "type": "string",
+            "description": "服务人员（可选）"
+          },
+          "nextVisitAt": {
+            "type": "string",
+            "description": "下次回访日期 YYYY-MM-DD（可选）"
+          }
+        }
+      }
+    },
+    {
+      "name": "delete_after_sales_record",
+      "title": "删除售后维保记录",
+      "pluginId": "after-sales",
+      "cost": 0.5,
+      "scope": "project",
+      "mutates": true,
+      "permissions": ["projects:write"],
+      "description": "永久删除一条售后维保记录。当用户明确说「删掉那条售后记录」「这条巡检记录不要了」时调用。需要 recordId；可先用 list_after_sales 找到记录 ID。操作不可撤销。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "项目 ID（可选，不传则使用当前对话关联的项目）"
+          },
+          "recordId": {
+            "type": "string",
+            "description": "要删除的售后记录 ID"
+          }
+        },
+        "required": ["recordId"]
       }
     },
     {
@@ -1738,202 +1645,56 @@
       "name": "竞品报价单识图转配单",
       "category": "选型报价",
       "description": "上传外店报价单截图或粘贴 Excel 表格，AI 逐行识别并匹配本平台同级型号，在当前项目生成对比报价单与差价分析",
-      "modelHint": "vision",
-      "recommendedModelId": "qwen-vl-plus",
       "requiredPlugins": [],
-      "variables": [
-        {
-          "key": "strategy",
-          "label": "匹配策略",
-          "defaultValue": "同级优先",
-          "options": ["同级优先", "同品牌优先", "性价比优先"]
-        },
-        {
-          "key": "brand",
-          "label": "优先品牌",
-          "defaultValue": "不限",
-          "options": ["不限", "Aqara", "小米", "领普", "易来", "华为"]
-        }
-      ],
-      "promptTemplate": "我上传了客户从别家拿来的报价单（截图或粘贴的表格）。请先逐行识别品名、品牌、型号、数量和单价，安装调试、线材辅材等服务项单独列为费用；然后按【{strategy}】策略（优先品牌：{brand}）调用「竞品报价单转配单」工具，在当前项目生成对比报价单。最后用表格列出每行匹配到的型号、单价差和整单差价，并给出 3 条向业主解释我们方案优势的话术。"
+      "promptTemplate": "我上传了客户从别家拿来的报价单（截图或粘贴的表格）。请先逐行识别品名、品牌、型号、数量和单价，安装调试、线材辅材等服务项单独列为费用；然后按【同级优先】策略（优先品牌：不限）调用「竞品报价单转配单」工具，在当前项目生成对比报价单。最后用表格列出每行匹配到的型号、单价差和整单差价，并给出 3 条向业主解释我们方案优势的话术。"
     },
     {
       "id": "tpl-room-audit",
       "name": "房间点位完整度审查",
       "category": "点位审查",
       "description": "调用「房间智能分析」插件，按户型逐间检查必配点位、安防传感器与双控遗漏",
-      "modelHint": "fast",
-      "recommendedModelId": "deepseek-flash",
       "requiredPlugins": ["room-insights"],
-      "variables": [
-        {
-          "key": "layout",
-          "label": "户型结构",
-          "defaultValue": "三室两厅两卫",
-          "options": ["两室两厅一卫", "三室两厅两卫", "四室两厅三卫", "复式 / 别墅"]
-        },
-        {
-          "key": "focus",
-          "label": "审查重点",
-          "defaultValue": "照明回路与安防传感器",
-          "options": ["照明回路与安防传感器", "全屋无主灯调光", "老人与儿童看护", "精装房后装改造"]
-        }
-      ],
-      "promptTemplate": "请按【{layout}】户型标准，调用「房间智能分析」插件审查当前项目的点位配置（重点关注：{focus}），列出缺失点位、原因及推荐联动场景。"
+      "promptTemplate": "请按【当前项目的实际户型】户型标准，调用「房间智能分析」插件审查当前项目的点位配置（重点关注：智能设备与控制开关），列出缺失点位、原因及推荐联动场景。"
     },
     {
       "id": "tpl-wiring-deep",
       "name": "水电交底与零火线预留清单",
       "category": "点位审查",
       "description": "针对现场水电施工交底，按点位汇总零火线、窗帘盒电源、网口与网关位置要求",
-      "modelHint": "fast",
-      "recommendedModelId": "deepseek-flash",
       "requiredPlugins": ["room-insights", "proposal"],
-      "variables": [
-        {
-          "key": "stage",
-          "label": "施工阶段",
-          "defaultValue": "水电开槽布管前",
-          "options": ["水电开槽布管前", "吊顶木工封板前", "油漆完工安装前"]
-        }
-      ],
-      "promptTemplate": "当前项目处于【{stage}】阶段，请结合项目点位生成一份给水电工与项目经理的强弱电预留交底注意事项（含零火线、底盒深度、窗帘电源与网关网口要求）。"
+      "promptTemplate": "当前项目处于【水电开槽布管前】阶段，请结合项目点位生成一份给水电工与项目经理的强弱电预留交底注意事项（含零火线、底盒深度、窗帘电源与网关网口要求）。"
     },
     {
       "id": "tpl-smart-select",
       "name": "按平台与档次一键配单",
       "category": "选型报价",
       "description": "调用「智能选型」插件，按指定生态平台和预算档次匹配全屋默认设备型号",
-      "modelHint": "fast",
-      "recommendedModelId": "deepseek-flash",
       "requiredPlugins": ["smart-select", "room-insights"],
-      "variables": [
-        {
-          "key": "platform",
-          "label": "主平台",
-          "defaultValue": "米家",
-          "options": ["米家", "Aqara Home", "Apple Home", "华为鸿蒙智家", "KNX"]
-        },
-        {
-          "key": "tier",
-          "label": "配置档次",
-          "defaultValue": "标准档",
-          "options": ["经济档", "标准档", "高端档"]
-        }
-      ],
-      "promptTemplate": "请调用「智能选型」插件，以【{platform}】为主平台、按【{tier}】预算标准，为当前项目的开关、窗帘、门锁、传感器与网关推荐默认型号组合，并说明选型理由。"
+      "promptTemplate": "请调用「智能选型」插件，以【当前项目的主平台】为主平台、按【标准档】预算标准，为当前项目的开关、窗帘、门锁、传感器与网关推荐默认型号组合，并说明选型理由。"
     },
     {
       "id": "tpl-qixu-handover",
       "name": "栖序提案与付款验收说明",
       "category": "交付话术",
       "description": "结合「方案演示」与「文档风格包」，生成客户汇报话术、三阶段付款说明与共同验收清单",
-      "modelHint": "fast",
-      "recommendedModelId": "deepseek-flash",
       "requiredPlugins": ["proposal", "doc-styles"],
-      "variables": [
-        {
-          "key": "paymentSplit",
-          "label": "付款比例",
-          "defaultValue": "40% / 50% / 10%",
-          "options": ["40% / 50% / 10%", "30% / 60% / 10%", "50% / 40% / 10%"]
-        },
-        {
-          "key": "warranty",
-          "label": "质保与维护",
-          "defaultValue": "设备质保 12 个月，含 1 年上门联调",
-          "options": ["设备质保 12 个月，含 1 年上门联调", "设备质保 24 个月，含季度巡检"]
-        }
-      ],
-      "promptTemplate": "请调用「方案演示」与「文档风格包」插件，按栖序提案「08 服务交付 · 付款与确认」结构，采用【{paymentSplit}】付款节点与【{warranty}】条款，生成给客户的方案汇报话术与现场验收确认要点。"
+      "promptTemplate": "请调用「方案演示」与「文档风格包」插件，按栖序提案「08 服务交付 · 付款与确认」结构，采用【40% / 50% / 10%】付款节点与【设备质保 12 个月，含 1 年上门联调】条款，生成给客户的方案汇报话术与现场验收确认要点。"
     },
     {
       "id": "tpl-proposal-pick",
       "name": "按业主画像推荐提案模板",
       "category": "交付话术",
       "description": "根据业主装修风格与沟通阶段，从方案模板库中挑选最合适的提案模板并生成开场汇报要点",
-      "modelHint": "fast",
-      "recommendedModelId": "deepseek-flash",
       "requiredPlugins": ["proposal"],
-      "variables": [
-        {
-          "key": "clientProfile",
-          "label": "业主与装修风格",
-          "defaultValue": "改善型三房 · 现代原木风家庭",
-          "options": [
-            "改善型三房 · 现代原木风家庭",
-            "别墅大宅 · 高净值业主",
-            "年轻科技控 · 极简现代风",
-            "新中式大平层 · 三代同堂"
-          ]
-        },
-        {
-          "key": "meetingStage",
-          "label": "汇报时机",
-          "defaultValue": "首次方案沟通",
-          "options": ["首次方案沟通", "比价与预算速览", "深化定稿与签约汇报"]
-        }
-      ],
-      "promptTemplate": "当前客户属于【{clientProfile}】，处于【{meetingStage}】阶段。请调用 recommend_proposal_template 工具推荐最合适的方案模板，并给出 3 条针对该客户的提案讲解建议。"
-    },
-    {
-      "id": "tpl-switch-plan-recognition",
-      "name": "开关布置图识别（插座不落点）",
-      "category": "图纸识图",
-      "description": "按视觉直读模式识别开关面板与智能屏，读取图例和插座数量，但不生成插座点位",
-      "modelHint": "vision",
-      "recommendedModelId": "gemini-4-neon",
-      "requiredPlugins": ["ai-import"],
-      "variables": [
-        {
-          "key": "scope",
-          "label": "识别范围",
-          "defaultValue": "仅开关面板与智能屏",
-          "options": ["仅开关面板与智能屏", "开关面板 + 灯具"]
-        }
-      ],
-      "promptTemplate": "请按【{scope}】重新识别当前图纸，结合图例和房间文字统计识别开关面板与智能屏。插座只统计数量。标注数量与点位数量不一致时，请指出差异。"
-    },
-    {
-      "id": "tpl-blueprint-vision",
-      "name": "户型图 AI 识图协议生成",
-      "category": "图纸识图",
-      "description": "调用「AI 识别导入」插件，生成标准 3:2 户型图的房间与点位比例坐标识别指令",
-      "modelHint": "vision",
-      "recommendedModelId": "gemini-4-neon",
-      "requiredPlugins": ["ai-import"],
-      "variables": [
-        {
-          "key": "sheetName",
-          "label": "图纸楼层",
-          "defaultValue": "一层平面图",
-          "options": ["一层平面图", "二层平面图", "地下室平面图", "全套标准图"]
-        },
-        {
-          "key": "scope",
-          "label": "布点范围",
-          "defaultValue": "全屋点位（含灯光开关与传感）",
-          "options": ["全屋点位（含灯光开关与传感）", "仅智能开关与插座", "不含灯具（后装改造）"]
-        }
-      ],
-      "promptTemplate": "请按「AI 识别导入」插件规范，针对【{sheetName}】按【{scope}】生成 fmkj-points JSON 识图提示词与导入校验清单。"
+      "promptTemplate": "当前客户属于【我提供的客户画像】，处于【当前沟通阶段】阶段。请调用 recommend_proposal_template 工具推荐最合适的方案模板，并给出 3 条针对该客户的提案讲解建议。"
     },
     {
       "id": "tpl-ha-site-check",
       "name": "现场设备核对",
       "category": "点位审查",
       "description": "把客户现场 Home Assistant 里的真实设备，与本仓项目的点位清单做一次对照",
-      "modelHint": "reasoning",
-      "recommendedModelId": "default",
       "requiredPlugins": ["ha-mcp"],
-      "variables": [
-        {
-          "key": "project",
-          "label": "项目名称",
-          "defaultValue": "当前项目"
-        }
-      ],
-      "promptTemplate": "请帮我核对 {{project}} 的现场设备：\n1) 先调用 ha_get_overview 看现场规模和区域分布；\n2) 用 ha_search_entities 按房间逐个列出实际存在的灯、开关、窗帘；\n3) 和当前项目点位图里的设备清单对比，指出「点位里规划了但现场没有」以及「现场有但点位没规划」的项；\n4) 按房间给结论，不要笼统总结。"
+      "promptTemplate": "请帮我核对 {project} 的现场设备：\n1) 先调用 ha_get_overview 看现场规模和区域分布；\n2) 用 ha_search_entities 按房间逐个列出实际存在的灯、开关、窗帘；\n3) 和当前项目点位图里的设备清单对比，指出「点位里规划了但现场没有」以及「现场有但点位没规划」的项；\n4) 按房间给结论，不要笼统总结。"
     }
   ]
 }

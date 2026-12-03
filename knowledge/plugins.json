@@ -2,13 +2,13 @@
   "plugins": [
     {
       "id": "ai-copilot",
-      "name": "AI 对话侧栏（高级）",
+      "name": "AI 助手",
       "stage": "global",
       "status": "ready",
       "tagline": "在任何页面直接问 AI，让它帮你识图、选型、写说明",
-      "description": "侧边栏常驻 AI 助手，支持户型图识别、技能模板与跨插件自动执行。",
-      "where": "左侧边栏「对话」模式、独立页 /ai",
-      "provides": ["侧边栏常驻对话", "对话技能模板", "多模型与积分", "跨插件联动"],
+      "description": "通过悬浮对话识别图纸、规划点位、选型和处理报价与合同。",
+      "where": "工作台右下角 AI 气泡",
+      "provides": ["悬浮对话", "技能模板", "识图与布点", "项目操作"],
       "ai": {
         "permissions": [
           "projects:read",
@@ -27,13 +27,8 @@
           "images:generate"
         ],
         "guidance": [
-          "当用户提出创建或修改请求时，主动调用对应工具直接完成操作（可分多步连续调用，例如：新建项目 → 布置房间和点位 → 智能选型 → 生成报价单），不要只给口头步骤。",
-          "当用户上传了真实户型图图片时，严禁调用 setup_rooms_and_points 生成网格默认点位！只有图像真实识别出点位（add_floor_sheet 的 detectedPoints）或用户提供了点位 JSON（import_points_json）时才生成点位图标；若未识别出点位，保持点位图为空（0 点位）。",
-          "当用户要求生成图片、画效果图、方案配图、场景图时，必须调用 generate_image 工具；不要声称已生成图片但没有调用。用户上传了参考图时设置 useAttachedImage=true。生成后把视觉质检结论告诉用户，质检分低于 7 时主动提出重新生成。",
-          "项目已有户型图纸、用户要求规划或补齐 AP、窗帘、传感器、摄像头、中控屏、音箱、网关、VRF 等智能设备时，调用 plan_points_with_vision（视觉模型看图按规范布点），不要调用 setup_rooms_and_points。",
-          "当用户上传或粘贴别家的报价单 / 设备清单要求比价时：先逐行识别品名、品牌、型号、数量与单价（安装调试、布线辅材等服务项放入 fees），再调用 create_quote_from_competitor 生成对比报价单，最后按行总结匹配型号与差价，不要把外店的服务项当成设备。",
-          "用户要求移动、删除、新增单个点位，或修改房间名称/区域范围时：先调用 list_point_map 拿到真实 id，再调用 edit_point_map 直接改；不要回答「请你自己在点位图里拖动」。坐标是点位图场景坐标，用户说厘米等真实尺寸时按场景比例估算并说明依据，不确定就先确认。",
-          "用户要求删除项目/报价/合同、增改产品、登记售后维保、修改交付物或分享设置、修改公司抬头时，直接调用对应工具完成（delete_project / delete_quote / delete_contract / create_product / update_product / save_after_sales_record / update_project_archive_settings / update_company_settings）；工具拒绝时如实转述原因，不要改成让用户自己去操作。"
+          "开关、插座和灯具只照图识别。纯户型图或家具布置图可以规划智能设备。添加或重新识别户型图时读取服务端结果，复用已有图纸，禁止手填猜测坐标。",
+          "处理竞品报价时，先核对识图结论或用户提供的逐行数据，把安装、调试与辅材列为费用；有看不清的型号或单价先向用户确认。"
         ],
         "knowledge": [
           {
@@ -80,10 +75,6 @@
           "create_product",
           "update_product",
           "update_project_archive_settings",
-          "list_after_sales",
-          "save_after_sales_record",
-          "set_after_sales_status",
-          "delete_after_sales_record",
           "update_company_settings"
         ],
         "skills": ["tpl-competitor-quote"]
@@ -268,7 +259,7 @@
           }
         ],
         "tools": [],
-        "skills": ["tpl-switch-plan-recognition", "tpl-blueprint-vision"]
+        "skills": []
       }
     },
     {
@@ -309,10 +300,10 @@
       "where": "项目 → 归档 →「售后维保」、项目工具箱",
       "provides": ["质保倒计时", "维保记录", "配置备份", "售后维保卡"],
       "ai": {
-        "permissions": ["projects:read", "contracts:read"],
+        "permissions": ["projects:read", "contracts:read", "projects:write"],
         "guidance": [
           "解答售后质保问题时：质保起算日优先取项目「交付验收」维保记录的日期，没有时取合同签订日期；质保月数取合同 warrantyMonths（未填写按 12 个月）。",
-          "用户需要登记检修、设备更换或留存配置备份时，引导其打开项目的售后维保页（/projects/[id]/after-sales）；交付时可提供售后维保卡打印链接（/print/projects/[id]/after-sales）。"
+          "用户要求登记检修、设备更换或调整售后状态时，直接使用售后记录工具。配置备份由项目售后页生成；交付时可提供售后维保卡链接（/print/projects/[id]/after-sales）。"
         ],
         "knowledge": [
           {
@@ -326,7 +317,7 @@
             ]
           }
         ],
-        "tools": [],
+        "tools": ["list_after_sales", "save_after_sales_record", "delete_after_sales_record"],
         "skills": []
       }
     },
@@ -371,30 +362,49 @@
       }
     },
     {
+      "id": "cad-editor",
+      "name": "CAD 编辑（预览）",
+      "stage": "design",
+      "status": "ready",
+      "tagline": "在浏览器里打开 DXF、改几何、存一份可编辑副本",
+      "description": "基于 MLightCAD 的浏览器端 CAD 编辑预览：DXF 本地解析、图层开关、移动/删除几何、保存 DXF 副本并重新打开。图纸不上传、不外发。DWG 因上游解析器许可证（GPL-3.0 / 商业授权）暂未启用。",
+      "where": "能力中心 → 工具、/capabilities/cad",
+      "provides": ["DXF 打开/缩放", "图层查看", "移动/删除几何", "DXF 副本保存", "重开核对"],
+      "ai": {
+        "permissions": [],
+        "guidance": [
+          "用户要打开、查看或修改 CAD/DXF 图纸时，引导其打开 /capabilities/cad（预览版）。图纸只在浏览器本地处理，不上传、不外发。",
+          "DWG 暂不支持：上游 DWG 解析器要么是 GPL-3.0（libredwg），要么是商业授权；当前只开放 DXF 的打开、编辑与 DXF 副本保存。"
+        ],
+        "knowledge": [],
+        "tools": [],
+        "skills": []
+      }
+    },
+    {
       "id": "business-card",
       "name": "名片",
       "stage": "global",
       "status": "ready",
       "tagline": "改好文字直接导出能送印的名片",
-      "description": "四套版式 × 正反面，90×54mm 标准名片；改姓名、头衔、电话、网站后一键导出 300dpi PNG，也能勾选多版打包 ZIP。",
+      "description": "五套模板，均含正反面，标准尺寸 90 × 54 mm。改好姓名、头衔、电话和网站后，可导出约 914 dpi 的 PNG，也可勾选多套模板打包成 ZIP。",
       "where": "能力中心 → 全部工具、/capabilities/business-card",
-      "provides": ["4 套版式", "正反面", "三维预览", "300dpi PNG 导出", "多版 ZIP 打包"],
+      "provides": ["5 套版式", "正反面", "三维预览", "约 914 dpi PNG 导出", "多版 ZIP 打包"],
       "ai": {
         "permissions": ["settings:write"],
         "guidance": [
           "用户要名片、名片设计、印刷名片或更换名片版式时，引导其打开 /capabilities/business-card：可改姓名/头衔/电话/网站后直接导出 PNG。",
-          "名片尺寸固定 90×54mm（渲染 1080×648，3 倍导出 3240×1944 且写入 300dpi），可直接送印；需要多版时勾选后导出 ZIP。",
+          "名片尺寸 90×54mm，导出 3240×1944 PNG（约 914 dpi）；多版可打包 ZIP。",
           "名片信息来自「设置 → 公司资料」，导出前提醒用户核对电话与微信二维码是否为自己的。"
         ],
         "knowledge": [
           {
             "id": "business-card-spec",
             "title": "名片印刷规范",
-            "summary": "90×54mm 标准名片，4 套版式 × 正反面，导出 300dpi PNG",
+            "summary": "90×54mm 标准名片，5 套正反面版式，导出约 914 dpi PNG",
             "rules": [
               "成品尺寸 90×54mm，四边各留 3mm 出血给印厂；内容距裁切线 ≥3mm 安全边。",
-              "渲染基准 1080×648，导出按 3 倍 = 3240×1944 并写入 300dpi，印厂打开即为 90×54mm。",
-              "四套版式：深夜金（深色正面 + 米白背面，最稳妥）、米白纸（两面浅色、留白多）、星夜紫（两面深色带星光，展会场合）、留白（黑白灰极简，最百搭）。",
+              "版式：深空黑金、建筑暖灰、极简白、磨砂玻璃、森林墨绿。",
               "米家 / Apple Home / KNX 图标只表示「支持接入的平台与协议」，不得表述为官方认证。",
               "深色大面积实地建议 300g 以上纸并覆哑膜；浅色底建议覆哑膜防指纹。"
             ]

@@ -40,7 +40,11 @@ function testFetch(input, init) {
     return Promise.resolve(new Response(null, { status: 204 }))
   if (aiSmoke && url.hostname === 'api.deepseek.com' && url.pathname.endsWith('/chat/completions'))
     return fakeText(JSON.parse(init.body))
-  const visionHosts = ['dashscope.aliyuncs.com', 'token-plan.cn-beijing.maas.aliyuncs.com']
+  const visionHosts = [
+    'vision.test.invalid',
+    'dashscope.aliyuncs.com',
+    'token-plan.cn-beijing.maas.aliyuncs.com',
+  ]
   if (!visionHosts.includes(url.hostname) || !url.pathname.endsWith('/chat/completions')) {
     appendFileSync(log, `unexpected outbound request: ${url.hostname}\n`)
     throw new Error('Only the local app and the mock vision provider are available')

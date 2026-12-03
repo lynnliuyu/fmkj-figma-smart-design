@@ -1,3 +1,5 @@
+import { CARD_DPI, CARD_VARIANTS, CARD_W, CARD_H, CARD_EXPORT_SCALE } from '@/lib/business-card'
+import { adminToolSpecs } from './ai-copilot/tools/admin-ai'
 import type { PluginAiSpec } from './ai-types'
 import { PLUGIN_DOC_STYLES } from './doc-styles/styles'
 import type { PluginId } from './types'
@@ -37,10 +39,10 @@ export const EXTRA_PLUGIN_AI_SPECS: Partial<Record<PluginId, PluginAiSpec>> = {
     skills: [],
   },
   'after-sales': {
-    permissions: ['projects:read', 'contracts:read'],
+    permissions: ['projects:read', 'contracts:read', 'projects:write'],
     guidance: [
       '解答售后质保问题时：质保起算日优先取项目「交付验收」维保记录的日期，没有时取合同签订日期；质保月数取合同 warrantyMonths（未填写按 12 个月）。',
-      '用户需要登记检修、设备更换或留存配置备份时，引导其打开项目的售后维保页（/projects/[id]/after-sales）；交付时可提供售后维保卡打印链接（/print/projects/[id]/after-sales）。',
+      '用户要求登记检修、设备更换或调整售后状态时，直接使用售后记录工具。配置备份由项目售后页生成；交付时可提供售后维保卡链接（/print/projects/[id]/after-sales）。',
     ],
     knowledge: [
       {
@@ -54,7 +56,7 @@ export const EXTRA_PLUGIN_AI_SPECS: Partial<Record<PluginId, PluginAiSpec>> = {
         ],
       },
     ],
-    tools: [],
+    tools: adminToolSpecs.filter((tool) => tool.pluginId === 'after-sales'),
     skills: [],
   },
   'cad-editor': {
@@ -71,18 +73,17 @@ export const EXTRA_PLUGIN_AI_SPECS: Partial<Record<PluginId, PluginAiSpec>> = {
     permissions: ['settings:write'],
     guidance: [
       '用户要名片、名片设计、印刷名片或更换名片版式时，引导其打开 /capabilities/business-card：可改姓名/头衔/电话/网站后直接导出 PNG。',
-      '名片尺寸固定 90×54mm（渲染 1080×648，3 倍导出 3240×1944 且写入 300dpi），可直接送印；需要多版时勾选后导出 ZIP。',
+      `名片尺寸 90×54mm，导出 ${CARD_W * CARD_EXPORT_SCALE}×${CARD_H * CARD_EXPORT_SCALE} PNG（约 ${CARD_DPI} dpi）；多版可打包 ZIP。`,
       '名片信息来自「设置 → 公司资料」，导出前提醒用户核对电话与微信二维码是否为自己的。',
     ],
     knowledge: [
       {
         id: 'business-card-spec',
         title: '名片印刷规范',
-        summary: '90×54mm 标准名片，4 套版式 × 正反面，导出 300dpi PNG',
+        summary: `90×54mm 标准名片，${CARD_VARIANTS.length} 套正反面版式，导出约 ${CARD_DPI} dpi PNG`,
         rules: [
           '成品尺寸 90×54mm，四边各留 3mm 出血给印厂；内容距裁切线 ≥3mm 安全边。',
-          '渲染基准 1080×648，导出按 3 倍 = 3240×1944 并写入 300dpi，印厂打开即为 90×54mm。',
-          '四套版式：深夜金（深色正面 + 米白背面，最稳妥）、米白纸（两面浅色、留白多）、星夜紫（两面深色带星光，展会场合）、留白（黑白灰极简，最百搭）。',
+          `版式：${CARD_VARIANTS.map((variant) => variant.name).join('、')}。`,
           '米家 / Apple Home / KNX 图标只表示「支持接入的平台与协议」，不得表述为官方认证。',
           '深色大面积实地建议 300g 以上纸并覆哑膜；浅色底建议覆哑膜防指纹。',
         ],

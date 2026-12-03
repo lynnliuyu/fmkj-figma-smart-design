@@ -10,11 +10,7 @@ import { PROJECT_PLATFORMS } from '@/lib/projects'
 import { QUOTE_STATUSES } from '@/lib/quotes'
 import { PLUGINS } from '@/plugins'
 import { aiConfigured } from '@/plugins/ai-copilot/server'
-import {
-  DEFAULT_AI_TEMPLATES,
-  AUTO_AI_MODEL,
-  fillPromptTemplate,
-} from '@/plugins/ai-copilot/templates'
+import { DEFAULT_AI_TEMPLATES, AUTO_AI_MODEL } from '@/plugins/ai-copilot/templates'
 import { SELECTION_TIERS } from '@/plugins/smart-select/auto-select'
 import { getPluginFlags } from '@/plugins/state'
 
@@ -53,7 +49,7 @@ export const GET = mpRoute(async ({ user }) => {
       category: t.category,
       description: t.description,
       recommendedModelId: 'auto',
-      prompt: fillPromptTemplate(t, {}),
+      prompt: t.promptTemplate,
     })),
     plugins: PLUGINS.filter((p) => flags[p.id]).map((p) => ({ id: p.id, name: p.name })),
     ai: aiConfigured(company.aiModels),

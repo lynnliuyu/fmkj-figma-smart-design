@@ -133,32 +133,6 @@ export type AiModelConfig = AiModelOption & {
   pricing?: ModelPricing | null
 }
 
-export function inferModelTier(
-  apiModel: string,
-  reasoning?: boolean,
-  cost?: number,
-): { minTier: 'free' | 'pro' | 'team'; tierBadge: 'Go' | 'Plus' | 'Pro' } {
-  const m = apiModel.toLowerCase()
-  if (
-    reasoning ||
-    /reasoner|deepseek-r1|\br1\b|qwq|qvq|thinking|glm-zero|qwen-?3\.8(?!.*flash)|glm-?5\.3(?!.*flash)/i.test(
-      m,
-    ) ||
-    (cost ?? 1) >= 3
-  ) {
-    return { minTier: 'team', tierBadge: 'Pro' }
-  }
-  if (
-    /vl|vision|qwen-max|qwen-?3\.[5678]|glm-4v|glm-4-plus|glm-?5\.3.*flash|kimi|moonshot-v1-128k|doubao-1-5-vision/i.test(
-      m,
-    ) ||
-    (cost ?? 1) === 2
-  ) {
-    return { minTier: 'pro', tierBadge: 'Plus' }
-  }
-  return { minTier: 'free', tierBadge: 'Go' }
-}
-
 /**
  * 判断模型代号是否支持多模态视觉识图（image_url）：
  * 涵盖千问 Qwen-3.6/3.7/3.8、智谱 GLM-5.3 / GLM-5.3-Flash，以及 Qwen-VL / QVQ / GLM-4V / 豆包 Vision 等。
@@ -207,41 +181,23 @@ export const AUTO_AI_MODEL: AiModelConfig = {
   apiModel: 'auto',
   baseUrl: AI_PROVIDER_CHANNELS.deepseek.baseUrl,
   apiKeyEnv: AI_PROVIDER_CHANNELS.deepseek.apiKeyEnv,
-  minTier: 'free',
-  tierBadge: 'Go',
   enabled: true,
   isDefault: true,
 }
 
-export function resolveExplicitOrInferredTier(
-  explicitMinTier: unknown,
-  apiModel: string,
-  reasoning?: boolean,
-  cost?: number,
-): { minTier: 'free' | 'pro' | 'team'; tierBadge: 'Go' | 'Plus' | 'Pro' } {
-  if (explicitMinTier === 'free') return { minTier: 'free', tierBadge: 'Go' }
-  if (explicitMinTier === 'pro') return { minTier: 'pro', tierBadge: 'Plus' }
-  if (explicitMinTier === 'team') return { minTier: 'team', tierBadge: 'Pro' }
-  return inferModelTier(apiModel, reasoning, cost)
-}
-
-/**
- * 系统内置默认模型（未在后台自定义时使用）。
- */
+/** 系统内置默认模型及后台可添加的主力配置。 */
 export const DEFAULT_AI_MODELS: AiModelConfig[] = [
   {
     id: 'deepseek-flash',
-    name: 'DeepSeek V3（高速标准）',
+    name: 'DeepSeek V4.1-Flash',
     provider: AI_PROVIDER_CHANNELS.deepseek.label,
     channelId: 'deepseek',
-    tag: 'Go 基础 · 高速工具调用',
+    tag: '文本主力',
     cost: 1,
-    description: '高速长上下文模型（1M 上下文），支持多步调用系统工具与已启用插件',
+    description: '文字对话、业务查询与多步工具调用。',
     apiModel: 'deepseek-flash',
     baseUrl: AI_PROVIDER_CHANNELS.deepseek.baseUrl,
     apiKeyEnv: AI_PROVIDER_CHANNELS.deepseek.apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
     enabled: true,
     isDefault: true,
     pricing: {
@@ -250,426 +206,21 @@ export const DEFAULT_AI_MODELS: AiModelConfig[] = [
     },
   },
   {
-    id: 'qwen-vl-plus',
-    name: '通义千问 Qwen-VL-Max（高阶视觉多模态）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: 'Plus 专属 · 视觉识图与高定方案',
-    cost: 2,
-    description: 'Plus 会员高阶视觉与多模态模型，支持复杂 CAD/户型图点位识别与高定方案润色',
-    apiModel: 'qwen-vl-max',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'pro',
-    tierBadge: 'Plus',
-    enabled: true,
-    isDefault: false,
-    pricing: {
-      peak: { input: 3, output: 9, cachedInput: 1.2 },
-      offPeak: { input: 3, output: 9, cachedInput: 1.2 },
-    },
-  },
-  {
-    id: 'qwen-plus',
-    name: '通义千问 Qwen-Plus（百炼文本与工具）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: '日常对话 · 工具调用',
-    cost: 1,
-    description: '阿里云百炼文本与工具调用主力模型，适合日常问答、项目查询与多步工具操作',
-    apiModel: 'qwen-plus',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    enabled: true,
-    isDefault: false,
-  },
-  {
-    id: 'qwen3.8-max',
-    name: '通义千问 Qwen3.8-Max（Token Plan）',
-    provider: AI_PROVIDER_CHANNELS['dashscope-token-plan'].label,
-    channelId: 'dashscope-token-plan',
-    tag: '套餐 · 复杂方案与工具',
-    cost: 2,
-    description: '百炼 Token Plan 旗舰文本/多模态模型，适合复杂方案、图纸理解与多步工具调用',
-    apiModel: 'qwen3.8-max',
-    baseUrl: AI_PROVIDER_CHANNELS['dashscope-token-plan'].baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS['dashscope-token-plan'].apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    enabled: true,
-    isDefault: false,
-  },
-  {
-    id: 'qwen4-max-preview',
-    name: '通义千问 Qwen4-Max（预览版）',
-    provider: AI_PROVIDER_CHANNELS['dashscope-token-plan'].label,
-    channelId: 'dashscope-token-plan',
-    tag: '预览 · 复杂方案与工具',
-    cost: 2,
-    description: '百炼 Token Plan 最新预览模型，用于复杂方案、图纸理解与多步工具调用',
-    apiModel: 'qwen4-max-preview',
-    baseUrl: AI_PROVIDER_CHANNELS['dashscope-token-plan'].baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS['dashscope-token-plan'].apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    enabled: true,
-    isDefault: false,
-  },
-  {
-    id: 'qwen3.8-flash',
-    name: '通义千问 Qwen3.8-Flash（Token Plan）',
-    provider: AI_PROVIDER_CHANNELS['dashscope-token-plan'].label,
-    channelId: 'dashscope-token-plan',
-    tag: '套餐 · 日常对话',
-    cost: 1,
-    description: '百炼 Token Plan 高速模型，适合日常问答与轻量工具调用',
-    apiModel: 'qwen3.8-flash',
-    baseUrl: AI_PROVIDER_CHANNELS['dashscope-token-plan'].baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS['dashscope-token-plan'].apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    enabled: true,
-    isDefault: false,
-  },
-  {
-    id: 'deepseek-r1-pro',
-    name: 'DeepSeek-R1（满血深度推理）',
-    provider: AI_PROVIDER_CHANNELS.deepseek.label,
-    channelId: 'deepseek',
-    tag: 'Pro 旗舰 · 别墅全案深度审查',
+    id: 'gemini-4-neon',
+    name: 'Gemini 4 Neon',
+    provider: AI_PROVIDER_CHANNELS.newapi.label,
+    channelId: 'newapi',
+    tag: '视觉主力',
     cost: 3,
-    reasoning: true,
-    description: 'Pro 旗舰深度推理大模型，适合多层别墅回路审查、跨平台协议规划与整案预算优化',
-    apiModel: 'deepseek-reasoner',
-    baseUrl: AI_PROVIDER_CHANNELS.deepseek.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.deepseek.apiKeyEnv,
-    minTier: 'team',
-    tierBadge: 'Pro',
+    description: '通过 NewAPI 识别户型图、报价单与场景参考图。',
+    apiModel: 'gemini-4-neon',
+    baseUrl: AI_PROVIDER_CHANNELS.newapi.baseUrl,
+    apiKeyEnv: AI_PROVIDER_CHANNELS.newapi.apiKeyEnv,
     enabled: true,
-    isDefault: false,
-    pricing: {
-      peak: { input: 4, output: 16, cachedInput: 1 },
-      offPeak: { input: 1, output: 4, cachedInput: 0.25 },
-    },
   },
 ]
 
 export const AI_MODELS: AiModelOption[] = DEFAULT_AI_MODELS
-
-/** 后台「设置 → AI 模型与接口」里可一键添加的常用官方 API 与 NewAPI 聚合网关预设 */
-export const AI_PROVIDER_PRESETS: Omit<AiModelConfig, 'id' | 'enabled' | 'isDefault'>[] = [
-  {
-    name: 'DeepSeek Flash 1017（日常极速对话）',
-    provider: AI_PROVIDER_CHANNELS.deepseek.label,
-    channelId: 'deepseek',
-    tag: 'Go 基础 · Auto 日常对话默认',
-    cost: 1,
-    description: 'DeepSeek V4.1-Flash-1017 极速对话模型，Auto 模式下日常问答与轻量查询的默认引擎',
-    apiModel: 'deepseek-flash',
-    baseUrl: AI_PROVIDER_CHANNELS.deepseek.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.deepseek.apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    reasoning: false,
-  },
-  {
-    name: '通义千问 Qwen3.8-Max（Token Plan）',
-    provider: AI_PROVIDER_CHANNELS['dashscope-token-plan'].label,
-    channelId: 'dashscope-token-plan',
-    tag: '套餐 · 复杂方案与工具',
-    cost: 2,
-    description: '百炼 Token Plan 旗舰文本/多模态模型，适合复杂方案、图纸理解与多步工具调用',
-    apiModel: 'qwen3.8-max',
-    baseUrl: AI_PROVIDER_CHANNELS['dashscope-token-plan'].baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS['dashscope-token-plan'].apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    reasoning: false,
-  },
-  {
-    name: '通义千问 Qwen3.8-Flash（Token Plan）',
-    provider: AI_PROVIDER_CHANNELS['dashscope-token-plan'].label,
-    channelId: 'dashscope-token-plan',
-    tag: '套餐 · 日常对话',
-    cost: 1,
-    description: '百炼 Token Plan 高速模型，适合日常问答与轻量工具调用',
-    apiModel: 'qwen3.8-flash',
-    baseUrl: AI_PROVIDER_CHANNELS['dashscope-token-plan'].baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS['dashscope-token-plan'].apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    reasoning: false,
-  },
-  {
-    name: '通义千问 Qwen-Plus（百炼文本与工具）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: '日常对话 · 工具调用',
-    cost: 1,
-    description: '阿里云百炼文本与工具调用主力模型，兼容 OpenAI 接口，适合日常问答与多步工具操作',
-    apiModel: 'qwen-plus',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    reasoning: false,
-  },
-  {
-    name: '通义千问 Qwen-3.6（高阶多模态与工具）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: 'Plus 专属 · 多模态识图与配单',
-    cost: 2,
-    description: '千问 3.6 多模态与工具调用主力模型，支持户型图纸识别与方案选型',
-    apiModel: 'qwen-3.6',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'pro',
-    tierBadge: 'Plus',
-    reasoning: false,
-  },
-  {
-    name: '通义千问 Qwen-3.7（专业工程与多模态）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: 'Plus 专属 · 复杂图纸与选型',
-    cost: 2,
-    description: '千问 3.7 增强版多模态模型，适合非标黑白 CAD 开关图识别与多步工程工具编排',
-    apiModel: 'qwen-3.7',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'pro',
-    tierBadge: 'Plus',
-    reasoning: false,
-  },
-  {
-    name: '通义千问 Qwen-3.8-Flash（高速视觉与多模态）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: 'Plus 专属 · 极速图纸视觉识别',
-    cost: 2,
-    description: '千问 3.8 Flash 高速多模态模型，首包快、吞吐高，适合户型图点位识别与日常看图问答',
-    apiModel: 'qwen3.8-flash',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'pro',
-    tierBadge: 'Plus',
-    reasoning: false,
-  },
-  {
-    name: '通义千问 Qwen-3.8（旗舰视觉与工程大脑）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: 'Pro 旗舰 · Auto 识图与重工具首选',
-    cost: 3,
-    description:
-      '千问 3.8 旗舰多模态与深度工程模型，Auto 模式下遇到复杂 CAD 识图与全屋选型/审查时自动优先调度',
-    apiModel: 'qwen-3.8',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'team',
-    tierBadge: 'Pro',
-    reasoning: true,
-  },
-  {
-    name: '智谱清言 GLM-5.3-Flash（高速多模态）',
-    provider: AI_PROVIDER_CHANNELS.zhipu.label,
-    channelId: 'zhipu',
-    tag: 'Plus 专属 · 高速视觉与工具',
-    cost: 2,
-    description: '智谱 GLM-5.3 Flash 高速多模态模型，兼顾图纸视觉识别与快速工具执行',
-    apiModel: 'glm-5.3-flash',
-    baseUrl: AI_PROVIDER_CHANNELS.zhipu.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.zhipu.apiKeyEnv,
-    minTier: 'pro',
-    tierBadge: 'Plus',
-    reasoning: false,
-  },
-  {
-    name: '智谱清言 GLM-5.3（旗舰多模态与工程推演）',
-    provider: AI_PROVIDER_CHANNELS.zhipu.label,
-    channelId: 'zhipu',
-    tag: 'Pro 旗舰 · 复杂图纸与全案精算',
-    cost: 3,
-    description: '智谱 GLM-5.3 旗舰多模态大模型，擅长复杂电气图纸理解、竞品报价拆解与合同审查',
-    apiModel: 'glm-5.3',
-    baseUrl: AI_PROVIDER_CHANNELS.zhipu.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.zhipu.apiKeyEnv,
-    minTier: 'team',
-    tierBadge: 'Pro',
-    reasoning: true,
-  },
-  {
-    name: 'DeepSeek-V3（高速标准）',
-    provider: AI_PROVIDER_CHANNELS.deepseek.label,
-    channelId: 'deepseek',
-    tag: 'Go 基础 · 高速工具调用',
-    cost: 1,
-    description: 'DeepSeek 官方主力高速对话模型，擅长全屋智能点位规划、选型与报价工具调用',
-    apiModel: 'deepseek-chat',
-    baseUrl: AI_PROVIDER_CHANNELS.deepseek.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.deepseek.apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    reasoning: false,
-  },
-  {
-    name: '通义千问 Qwen-Plus（日常主力）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: 'Go 基础 · 稳定均衡',
-    cost: 1,
-    description: '阿里云百炼均衡主力模型，响应稳定，适合常规报价生成与产品库检索',
-    apiModel: 'qwen-plus',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    reasoning: false,
-  },
-  {
-    name: '豆包 Doubao-1.5-Pro（高速响应）',
-    provider: AI_PROVIDER_CHANNELS.ark.label,
-    channelId: 'ark',
-    tag: 'Go 基础 · 火山方舟',
-    cost: 1,
-    description: '字节跳动火山方舟高速对话模型，适合高频日常问答与基础配置生成',
-    apiModel: 'doubao-1-5-pro-32k-250115',
-    baseUrl: AI_PROVIDER_CHANNELS.ark.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.ark.apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    reasoning: false,
-  },
-  {
-    name: '智谱清言 GLM-4-Flash（轻量极速）',
-    provider: AI_PROVIDER_CHANNELS.zhipu.label,
-    channelId: 'zhipu',
-    tag: 'Go 基础 · 极速响应',
-    cost: 1,
-    description: '智谱开放平台高性价比极速模型，适合快速检索与简单指令执行',
-    apiModel: 'glm-4-flash',
-    baseUrl: AI_PROVIDER_CHANNELS.zhipu.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.zhipu.apiKeyEnv,
-    minTier: 'free',
-    tierBadge: 'Go',
-    reasoning: false,
-  },
-  {
-    name: '通义千问 Qwen-VL-Max（高阶视觉多模态）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: 'Plus 专属 · 户型图视觉识别',
-    cost: 2,
-    description: '阿里视觉多模态旗舰，支持上传 CAD/户型图识别开关、灯具点位与空间结构',
-    apiModel: 'qwen-vl-max',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'pro',
-    tierBadge: 'Plus',
-    reasoning: false,
-  },
-  {
-    name: '豆包 Doubao-1.5-Vision-Pro（视觉多模态）',
-    provider: AI_PROVIDER_CHANNELS.ark.label,
-    channelId: 'ark',
-    tag: 'Plus 专属 · 图纸视觉理解',
-    cost: 2,
-    description: '火山方舟高阶视觉理解大模型，支持建筑平面图区域划分与图例识别',
-    apiModel: 'doubao-1-5-vision-pro-32k-250115',
-    baseUrl: AI_PROVIDER_CHANNELS.ark.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.ark.apiKeyEnv,
-    minTier: 'pro',
-    tierBadge: 'Plus',
-    reasoning: false,
-  },
-  {
-    name: '智谱清言 GLM-4V-Plus（高清图纸视觉）',
-    provider: AI_PROVIDER_CHANNELS.zhipu.label,
-    channelId: 'zhipu',
-    tag: 'Plus 专属 · 多模态识图',
-    cost: 2,
-    description: '智谱高阶多模态视觉模型，擅长高分辨率户型图与电气图例识别',
-    apiModel: 'glm-4v-plus',
-    baseUrl: AI_PROVIDER_CHANNELS.zhipu.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.zhipu.apiKeyEnv,
-    minTier: 'pro',
-    tierBadge: 'Plus',
-    reasoning: false,
-  },
-  {
-    name: '通义千问 Qwen-Max（高定文本旗舰）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: 'Plus 专属 · 复杂工具编排',
-    cost: 2,
-    description: '通义千问文本旗舰模型，适合复杂多步工具连续调用与高定提案话术润色',
-    apiModel: 'qwen-max',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'pro',
-    tierBadge: 'Plus',
-    reasoning: false,
-  },
-  {
-    name: '月之暗面 Kimi K2（超长清单与合同）',
-    provider: AI_PROVIDER_CHANNELS.moonshot.label,
-    channelId: 'moonshot',
-    tag: 'Plus 专属 · 超长上下文',
-    cost: 2,
-    description: 'Moonshot 旗舰长文本模型，适合超长工程采购清单核对、合同条款审查与方案润色',
-    apiModel: 'kimi-k2-0711-preview',
-    baseUrl: AI_PROVIDER_CHANNELS.moonshot.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.moonshot.apiKeyEnv,
-    minTier: 'pro',
-    tierBadge: 'Plus',
-    reasoning: false,
-  },
-  {
-    name: 'DeepSeek-R1（满血深度推理）',
-    provider: AI_PROVIDER_CHANNELS.deepseek.label,
-    channelId: 'deepseek',
-    tag: 'Pro 旗舰 · 别墅全案深度审查',
-    cost: 3,
-    description: 'DeepSeek 满血深度推理模型，适合多层别墅回路审查、跨平台协议规划与整案预算精算',
-    apiModel: 'deepseek-reasoner',
-    baseUrl: AI_PROVIDER_CHANNELS.deepseek.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.deepseek.apiKeyEnv,
-    minTier: 'team',
-    tierBadge: 'Pro',
-    reasoning: true,
-  },
-  {
-    name: '通义千问 QwQ-Plus（复杂工程逻辑推理）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: 'Pro 旗舰 · 深度逻辑思考',
-    cost: 3,
-    description: '阿里深度思考推理模型，擅长水电交底严密核验、多回路配电计算与预算优化推演',
-    apiModel: 'qwq-plus',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'team',
-    tierBadge: 'Pro',
-    reasoning: true,
-  },
-  {
-    name: '通义千问 QVQ-Max（视觉深度思考推理）',
-    provider: AI_PROVIDER_CHANNELS.dashscope.label,
-    channelId: 'dashscope',
-    tag: 'Pro 旗舰 · 视觉思维链推理',
-    cost: 3,
-    description: '阿里视觉深度推理旗舰，支持边看复杂别墅户型图边做深度工程点位推演',
-    apiModel: 'qvq-max',
-    baseUrl: AI_PROVIDER_CHANNELS.dashscope.baseUrl,
-    apiKeyEnv: AI_PROVIDER_CHANNELS.dashscope.apiKeyEnv,
-    minTier: 'team',
-    tierBadge: 'Pro',
-    reasoning: true,
-  },
-]
 
 const cleanStr = (v: unknown, max: number, fallback = '') =>
   typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : fallback
@@ -706,7 +257,6 @@ export function parseAiModels(
     const costNum = Number(r.cost)
     const validCost = Number.isInteger(costNum) && costNum >= 0 && costNum <= 100 ? costNum : 1
     const isReasoning = Boolean(r.reasoning)
-    const tierInfo = resolveExplicitOrInferredTier(r.minTier, apiModel, isReasoning, validCost)
     const num = (v: unknown) => {
       const n = Number(v)
       return Number.isFinite(n) && n >= 0 ? n : 0
@@ -738,8 +288,6 @@ export function parseAiModels(
       // 内置渠道用固定 baseUrl 与 apiKeyEnv；自定义渠道用后台已校验的地址与 AI_ 前缀变量名
       baseUrl: channel.baseUrl,
       apiKeyEnv: channel.apiKeyEnv,
-      minTier: tierInfo.minTier,
-      tierBadge: tierInfo.tierBadge,
       enabled: r.enabled !== false,
       isDefault: Boolean(r.isDefault),
       pricing,
@@ -766,25 +314,12 @@ export function enabledAiModels(
   return [AUTO_AI_MODEL, ...sorted]
 }
 
-export type AiTemplateVariable = {
-  key: string
-  label: string
-  defaultValue: string
-  options?: string[]
-}
-
-/**
- * 面向高级用户的可复用 AI 对话技能模板：
- * 每个模板绑定推荐模型、自动挂载的插件、结构化变量槽位与提示词正文。
- */
 export type AiPromptTemplate = {
   id: string
   name: string
   category: '点位审查' | '选型报价' | '图纸识图' | '交付话术' | '自定义'
   description: string
-  recommendedModelId: string
   requiredPlugins: PluginId[]
-  variables: AiTemplateVariable[]
   promptTemplate: string
 }
 
@@ -794,17 +329,6 @@ export const DEFAULT_AI_TEMPLATES: AiPromptTemplate[] = allAiSkillSpecs().map((s
   name: s.name,
   category: s.category,
   description: s.description,
-  recommendedModelId: s.recommendedModelId,
   requiredPlugins: s.requiredPlugins as PluginId[],
-  variables: s.variables,
-  promptTemplate: s.promptTemplate,
+  promptTemplate: s.promptTemplate.replaceAll('{project}', '当前项目'),
 }))
-
-export function fillPromptTemplate(tpl: AiPromptTemplate, values: Record<string, string>): string {
-  let out = tpl.promptTemplate
-  for (const v of tpl.variables) {
-    const val = values[v.key] ?? v.defaultValue
-    out = out.replaceAll(`{${v.key}}`, val)
-  }
-  return out
-}

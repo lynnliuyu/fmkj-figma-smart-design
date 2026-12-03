@@ -4,7 +4,7 @@ import type { Endpoint, PayloadRequest } from 'payload'
 import { isCmsAdmin } from '@/lib/access'
 import {
   AI_PROVIDER_CHANNELS,
-  AI_PROVIDER_PRESETS,
+  DEFAULT_AI_MODELS,
   isAiProviderChannelId,
   parseCustomChannels,
 } from '@/plugins/ai-copilot/templates'
@@ -352,7 +352,6 @@ export const aiSettingsEndpoints: Endpoint[] = [
         channelId: String(r.channelId ?? 'deepseek'),
         customChannel: r.customChannel ? String(r.customChannel) : undefined,
         apiModel: String(r.apiModel ?? ''),
-        minTier: String(r.minTier ?? 'auto'),
         cost: Number(r.cost ?? 1),
         enabled: r.enabled !== false,
         isDefault: Boolean(r.isDefault),
@@ -395,8 +394,6 @@ export const aiSettingsEndpoints: Endpoint[] = [
           for (const r of rows) r.isDefault = false
         }
         const target = rows[body.index]
-        if (typeof p.minTier === 'string' && ['auto', 'free', 'pro', 'team'].includes(p.minTier))
-          target.minTier = p.minTier
         if (typeof p.cost === 'number' && Number.isFinite(p.cost) && p.cost >= 0 && p.cost <= 100)
           target.cost = Math.round(p.cost)
         if (typeof p.enabled === 'boolean') target.enabled = p.enabled
@@ -420,7 +417,7 @@ export const aiSettingsEndpoints: Endpoint[] = [
     },
   },
   {
-    // 一键导入精选国产模型预设（可传单个或多个 presetKeys = `${channelId}:${apiModel}`，不传则导入推荐的 Go/Plus/Pro 核心国产套件）
+    // 导入文本与视觉主力配置，或通过 presetKeys 指定其中一个。
     path: '/presets',
     method: 'post',
     handler: async (req) => {
@@ -428,8 +425,8 @@ export const aiSettingsEndpoints: Endpoint[] = [
       const body = await readBody(req)
       const requestedKeys = Array.isArray(body.presetKeys) ? body.presetKeys.map(String) : null
       const selectedPresets = requestedKeys?.length
-        ? AI_PROVIDER_PRESETS.filter((p) => requestedKeys.includes(`${p.channelId}:${p.apiModel}`))
-        : AI_PROVIDER_PRESETS
+        ? DEFAULT_AI_MODELS.filter((p) => requestedKeys.includes(`${p.channelId}:${p.apiModel}`))
+        : DEFAULT_AI_MODELS
 
       if (!selectedPresets.length) return json({ error: '未找到匹配的预设模型' }, 400)
 
@@ -455,12 +452,19 @@ export const aiSettingsEndpoints: Endpoint[] = [
           name: p.name,
           channelId: p.channelId,
           apiModel: p.apiModel,
-          minTier: p.minTier ?? 'auto',
           cost: p.cost,
           tag: p.tag,
           description: p.description,
           enabled: true,
-          isDefault: !hasDefault && added === 0 && p.minTier === 'free',
+          isDefault: !hasDefault && Boolean(p.isDefault),
+          ...(p.pricing && {
+            peakInputPrice: p.pricing.peak.input,
+            peakOutputPrice: p.pricing.peak.output,
+            peakCachedInputPrice: p.pricing.peak.cachedInput,
+            offPeakInputPrice: p.pricing.offPeak.input,
+            offPeakOutputPrice: p.pricing.offPeak.output,
+            offPeakCachedInputPrice: p.pricing.offPeak.cachedInput,
+          }),
           reasoning: Boolean(p.reasoning),
         })
         added++
@@ -489,7 +493,7 @@ export const aiSettingsEndpoints: Endpoint[] = [
       if (!ch.apiKey) return json({ error: `尚未配置密钥环境变量 ${ch.envKey}` }, 400)
 
       const testModel =
-        (typeof body.testModel === 'string' && body.testModel.trim()) || 'deepseek-chat'
+        (typeof body.testModel === 'string' && body.testModel.trim()) || 'deepseek-flash'
       const t0 = Date.now()
       try {
         const res = await fetch(ch.url, {
@@ -601,7 +605,6 @@ export const aiSettingsEndpoints: Endpoint[] = [
           channelId: body.channelId,
           ...(ch.customChannel ? { customChannel: ch.customChannel } : {}),
           apiModel: m,
-          minTier: isPro ? 'team' : isPlus ? 'pro' : 'free',
           cost: isPro ? 3 : isPlus ? 2 : 1,
           tag: ch.label,
           enabled: true,

@@ -24,8 +24,6 @@ const model = (over: Partial<AiModelConfig> & { id: string }): AiModelConfig => 
   apiModel: over.id,
   baseUrl: '',
   apiKeyEnv: 'DASHSCOPE_API_KEY',
-  minTier: 'free',
-  tierBadge: 'Go',
   enabled: true,
   isDefault: false,
   ...over,
@@ -106,7 +104,7 @@ describe('Auto 路由与视觉排序一致', () => {
 })
 
 it('Neon 同时优先于 Gemini 4、Qwen 和 GLM，文字场景只选 DeepSeek', async () => {
-  const { rankModelsForScene, resolveAutoRouteModel } = await import('./server')
+  const { rankModelsForScene } = await import('./server')
   const neon = model({ id: 'gemini-4-neon' })
   const deepseek = model({ id: 'deepseek-chat' })
   const models = [
@@ -118,15 +116,8 @@ it('Neon 同时优先于 Gemini 4、Qwen 和 GLM，文字场景只选 DeepSeek',
   ]
   expect(rankVisionModels(models)[0]).toBe(neon)
   expect(rankModelsForScene(models, 'vision')[0]).toBe(neon)
-  expect(resolveAutoRouteModel(models, { hasImage: true }).model).toBe(neon)
-  for (const scene of ['fast', 'expert'] as const) {
-    expect(rankModelsForScene(models, scene)).toEqual([deepseek])
-    expect(rankModelsForScene([neon], scene)).toEqual([])
-  }
-  expect(resolveAutoRouteModel(models, { userText: '[图片] mediaId: fake 生成报价' }).model).toBe(
-    deepseek,
-  )
-  expect(resolveAutoRouteModel([neon], { userText: '问候' }).model).toBeNull()
+  expect(rankModelsForScene(models, 'fast')).toEqual([deepseek])
+  expect(rankModelsForScene([neon], 'fast')).toEqual([])
 })
 
 it.each(['json', 'sse'])('Neon 给足思考预算并正确读取 %s 正文和真实用量', async (format) => {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
-import { AI_PROVIDER_CHANNEL_LIST, AI_PROVIDER_PRESETS } from '@/plugins/ai-copilot/templates'
+import { AI_PROVIDER_CHANNEL_LIST, DEFAULT_AI_MODELS } from '@/plugins/ai-copilot/templates'
 
 type Custom = { key: string; label?: string }
 type ChannelStatus = {
@@ -17,7 +17,6 @@ type ExistingModel = {
   channelId: string
   customChannel?: string
   apiModel: string
-  minTier: string
   cost: number
   enabled: boolean
   isDefault: boolean
@@ -54,33 +53,16 @@ const primaryBtn: React.CSSProperties = {
   fontWeight: 500,
 }
 
-const CORE_STARTER_KEYS = [
-  'deepseek:deepseek-chat',
-  'dashscope:qwen-plus',
-  'dashscope:qwen-vl-max',
-  'zhipu:glm-4v-plus',
-  'deepseek:deepseek-reasoner',
-  'dashscope:qwq-plus',
-]
-
-const TIER_STYLE: Record<string, { label: string; bg: string; color: string }> = {
-  free: { label: 'Go 基础版 · 1x', bg: 'rgba(16, 185, 129, 0.12)', color: '#059669' },
-  pro: { label: 'Plus 专业版 · 2x', bg: 'rgba(59, 130, 246, 0.12)', color: '#2563eb' },
-  team: { label: 'Pro 旗舰版 · 3x', bg: 'rgba(168, 85, 247, 0.14)', color: '#7c3aed' },
-}
-
-/** 后台「AI 设置」里的国产模型快捷配置工作台：密钥状态监控 + Go/Plus/Pro 精选国产模型一键导入 + 远端模型拉取与连通性测试 */
 export function AiModelFetcher() {
   const [customs, setCustoms] = useState<Custom[]>([])
   const [channelStatuses, setChannelStatuses] = useState<ChannelStatus[]>([])
   const [existingModels, setExistingModels] = useState<ExistingModel[]>([])
   const [channel, setChannel] = useState('deepseek')
-  const [testModel, setTestModel] = useState('deepseek-chat')
+  const [testModel, setTestModel] = useState('deepseek-flash')
   const [models, setModels] = useState<string[]>([])
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [filter, setFilter] = useState('')
   const [manual, setManual] = useState('')
-  const [tierFilter, setTierFilter] = useState<'all' | 'free' | 'pro' | 'team'>('all')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -109,7 +91,7 @@ export function AiModelFetcher() {
       ? { channelId: 'custom', customChannel: channel.slice(7) }
       : { channelId: channel }
 
-  const addPresets = async (presetKeys?: string[]) => {
+  const addPresets = async () => {
     setBusy(true)
     setMsg(null)
     try {
@@ -117,7 +99,7 @@ export function AiModelFetcher() {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(presetKeys ? { presetKeys } : {}),
+        body: JSON.stringify({}),
       })
       const d = (await r.json()) as { added?: number; skipped?: number; error?: string }
       if (!r.ok || d.error) {
@@ -127,7 +109,7 @@ export function AiModelFetcher() {
       }
       setMsg({
         ok: true,
-        text: `已导入 ${d.added ?? 0} 个国产模型${d.skipped ? `（${d.skipped} 个已在列表中，自动跳过）` : ''}，正在刷新下方模型列表…`,
+        text: `已导入 ${d.added ?? 0} 个模型${d.skipped ? `（${d.skipped} 个已在列表中，自动跳过）` : ''}，正在刷新下方模型列表…`,
       })
       setTimeout(() => window.location.reload(), 700)
     } catch {
@@ -230,9 +212,6 @@ export function AiModelFetcher() {
       return n
     })
 
-  const filteredPresets = AI_PROVIDER_PRESETS.filter((p) =>
-    tierFilter === 'all' ? true : p.minTier === tierFilter,
-  )
   const isPresetAdded = (channelId: string, apiModel: string) =>
     existingModels.some((m) => m.channelId === channelId && m.apiModel === apiModel)
 
@@ -310,27 +289,11 @@ export function AiModelFetcher() {
         }}
       >
         <div>
-          <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>
-            国产 AI 大模型快捷配置工作台（Go / Plus / Pro）
-          </div>
+          <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>AI 模型配置</div>
           <div style={{ fontSize: 12, color: 'var(--theme-elevation-500)' }}>
-            一键载入精选国产模型或从渠道拉取模型。添加后可在下方「AI
-            模型」列表中随时修改显示名称、计费倍率、所需会员等级（Go / Plus /
-            Pro）及默认模型，点击右上角 <strong>Save</strong> 即刻对全站与小程序生效。
+            配置文本主力 DeepSeek 和视觉主力 Gemini 4
+            Neon。可从渠道拉取其他模型、测试连通性并调整计费。
           </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            style={primaryBtn}
-            disabled={busy}
-            onClick={() => addPresets(CORE_STARTER_KEYS)}
-          >
-            一键载入推荐 6 款国产核心套件
-          </button>
-          <button type="button" style={btn} disabled={busy} onClick={() => addPresets()}>
-            导入全部 {AI_PROVIDER_PRESETS.length} 款国产预设
-          </button>
         </div>
       </div>
 
@@ -354,7 +317,7 @@ export function AiModelFetcher() {
         <div style={sectionCard}>
           <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
             当前开放给客户使用的 AI 模型（共 {existingModels.length} 个 ·
-            可直接切换会员档位、计费倍率或启停，详细字段可在页面最下方表单编辑）
+            可直接调整计费倍率或启停，详细字段可在页面最下方表单编辑）
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {existingModels.map((m, idx) => (
@@ -412,23 +375,6 @@ export function AiModelFetcher() {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <span style={{ color: 'var(--theme-elevation-500)' }}>会员档位:</span>
-                    <select
-                      value={m.minTier}
-                      disabled={busy}
-                      onChange={(e) =>
-                        void quickUpdateRow({ index: idx, patch: { minTier: e.target.value } })
-                      }
-                      style={{ ...btn, padding: '3px 8px', fontSize: 12 }}
-                    >
-                      <option value="free">Go 基础版（全员可用）</option>
-                      <option value="pro">Plus 专业版</option>
-                      <option value="team">Pro 旗舰版</option>
-                      <option value="auto">自动推断</option>
-                    </select>
-                  </label>
-
                   <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                     <span style={{ color: 'var(--theme-elevation-500)' }}>倍率:</span>
                     <select
@@ -565,7 +511,7 @@ export function AiModelFetcher() {
         </div>
       ) : null}
 
-      {/* 2. 精选国产大模型库（按 Go / Plus / Pro 分档一键添加） */}
+      {/* 文本与视觉主力配置 */}
       <div style={sectionCard}>
         <div
           style={{
@@ -577,37 +523,18 @@ export function AiModelFetcher() {
             marginBottom: 10,
           }}
         >
-          <div style={{ fontWeight: 600, fontSize: 13 }}>
-            2. 精选国产大模型库（点击即可加入下方模型列表）
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {(
-              [
-                { k: 'all', l: '全部档位' },
-                { k: 'free', l: 'Go 基础高速 (1x)' },
-                { k: 'pro', l: 'Plus 视觉/长文本 (2x)' },
-                { k: 'team', l: 'Pro 满血推理 (3x)' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.k}
-                type="button"
-                onClick={() => setTierFilter(tab.k)}
-                style={{
-                  ...btn,
-                  padding: '4px 10px',
-                  fontSize: 12,
-                  background:
-                    tierFilter === tab.k
-                      ? 'var(--theme-elevation-800)'
-                      : 'var(--theme-elevation-0)',
-                  color: tierFilter === tab.k ? 'var(--theme-elevation-0)' : 'inherit',
-                }}
-              >
-                {tab.l}
-              </button>
-            ))}
-          </div>
+          <div style={{ fontWeight: 600, fontSize: 13 }}>文本与视觉主力</div>
+          <button
+            type="button"
+            style={btn}
+            disabled={
+              busy ||
+              DEFAULT_AI_MODELS.every((model) => isPresetAdded(model.channelId, model.apiModel))
+            }
+            onClick={addPresets}
+          >
+            添加主力模型
+          </button>
         </div>
 
         <div
@@ -617,10 +544,9 @@ export function AiModelFetcher() {
             gap: 10,
           }}
         >
-          {filteredPresets.map((p) => {
+          {DEFAULT_AI_MODELS.map((p) => {
             const key = `${p.channelId}:${p.apiModel}`
             const added = isPresetAdded(p.channelId, p.apiModel)
-            const tierMeta = TIER_STYLE[p.minTier ?? 'free'] ?? TIER_STYLE.free
             return (
               <div
                 key={key}
@@ -645,19 +571,7 @@ export function AiModelFetcher() {
                     }}
                   >
                     <span style={{ fontWeight: 600, fontSize: 13 }}>{p.name}</span>
-                    <span
-                      style={{
-                        flexShrink: 0,
-                        padding: '2px 7px',
-                        borderRadius: 4,
-                        fontSize: 11,
-                        fontWeight: 600,
-                        background: tierMeta.bg,
-                        color: tierMeta.color,
-                      }}
-                    >
-                      {tierMeta.label}
-                    </span>
+                    <span>{p.tag}</span>
                   </div>
                   <div
                     style={{
@@ -688,23 +602,7 @@ export function AiModelFetcher() {
                     marginTop: 4,
                   }}
                 >
-                  <span style={{ fontSize: 11, color: 'var(--theme-elevation-500)' }}>
-                    {p.reasoning ? '支持深度思考链' : '标准对话/工具调用'}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={busy || added}
-                    onClick={() => addPresets([key])}
-                    style={{
-                      ...btn,
-                      padding: '4px 10px',
-                      fontSize: 12,
-                      opacity: added ? 0.6 : 1,
-                      cursor: added ? 'default' : 'pointer',
-                    }}
-                  >
-                    {added ? '✓ 已在列表中' : '+ 加入模型列表'}
-                  </button>
+                  {added ? <span style={{ fontSize: 11 }}>已在模型列表中</span> : null}
                 </div>
               </div>
             )
@@ -723,7 +621,8 @@ export function AiModelFetcher() {
             onChange={(e) => {
               const v = e.target.value
               setChannel(v)
-              if (v === 'deepseek') setTestModel('deepseek-chat')
+              if (v === 'deepseek') setTestModel('deepseek-flash')
+              else if (v === 'newapi') setTestModel('gemini-4-neon')
               else if (v === 'dashscope') setTestModel('qwen-plus')
               else if (v === 'ark') setTestModel('doubao-1-5-pro-32k-250115')
               else if (v === 'zhipu') setTestModel('glm-4-flash')
@@ -747,7 +646,7 @@ export function AiModelFetcher() {
             {busy ? '处理中…' : '从接口拉取 /models 列表'}
           </button>
           <input
-            placeholder="测试用模型名（如 deepseek-chat）"
+            placeholder="测试用模型名（如 deepseek-flash）"
             value={testModel}
             onChange={(e) => setTestModel(e.target.value)}
             style={{ ...btn, width: 200, cursor: 'text', fontFamily: 'monospace', fontSize: 12 }}
@@ -872,12 +771,9 @@ export function AdminAiQuickBanner() {
       }}
     >
       <div>
-        <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>
-          国产 AI 大模型与会员权益配置中心（Go / Plus / Pro）
-        </div>
+        <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>AI 模型与积分配置</div>
         <div style={{ fontSize: 12, color: 'var(--theme-elevation-500)' }}>
-          在这里随时增删国产大模型（DeepSeek / 通义千问 / 豆包 / 智谱 /
-          Kimi）、修改模型会员等级与计费倍率，或管理会员限制模式与兑换码。
+          配置文本和视觉模型、调整计费，或管理积分兑换码。
         </div>
         {syncMsg ? (
           <div style={{ marginTop: 6, fontSize: 12, color: syncMsg.ok ? '#16a34a' : '#dc2626' }}>

@@ -9,7 +9,8 @@ vi.mock('@/lib/payload', () => ({ getPayloadClient: mocks.getPayloadClient }))
 import { allAiToolSpecs } from '@/plugins/ai-catalog'
 import type { AiTool, ToolContext } from './tools/context'
 
-import { REGISTERED_AI_TOOLS, runTool } from './registry'
+import { availableTools, REGISTERED_AI_TOOLS, runTool } from './registry'
+import type { PluginFlags } from '@/plugins/state'
 
 /**
  * `REGISTERED_AI_TOOLS` 用 `Boolean(HANDLER_MAP[spec.name])` 过滤工具：
@@ -39,6 +40,43 @@ describe('REGISTERED_AI_TOOLS', () => {
       ]),
     )
   })
+})
+
+it('默认提供 16 个主链路工具，并按场景解锁业务设置', () => {
+  const flags = {
+    'ai-copilot': true,
+    'smart-select': true,
+    'room-insights': true,
+    proposal: true,
+    'after-sales': true,
+  } as PluginFlags
+  const names = (pagePath: string, message = '') =>
+    availableTools(Object.keys(flags), flags, { pagePath, message, hasJsonAttachment: false }).map(
+      (t) => t.spec.name,
+    )
+  expect(names('/projects')).toHaveLength(16)
+  expect(names('/projects')).toEqual(
+    expect.arrayContaining([
+      'edit_point_map',
+      'smart_select',
+      'room_insights',
+      'create_or_update_quote',
+      'create_quote_from_competitor',
+      'create_or_update_contract',
+      'get_document_links',
+      'generate_image',
+    ]),
+  )
+  expect(names('/projects', '修改产品')).toEqual(
+    expect.arrayContaining(['create_product', 'update_product']),
+  )
+  expect(names('/projects/p1/archive')).toEqual(
+    expect.arrayContaining(['update_project_archive_settings', 'recommend_proposal_template']),
+  )
+  expect(names('/settings')).toContain('update_company_settings')
+  expect(names('/projects/p1/after-sales')).toContain('save_after_sales_record')
+  flags['after-sales'] = false
+  expect(names('/projects/p1/after-sales')).not.toContain('save_after_sales_record')
 })
 
 /** 用真实 spec，但把执行体换成 spy，只测守卫。 */

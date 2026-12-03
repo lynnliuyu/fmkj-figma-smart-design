@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 
+import { allStyles } from '@/documents/registry'
 import { relId } from '@/lib/access'
 import { inferAreaType, isAreaType } from '@/lib/area-types'
 import { getCatalog, getCompanyInfo, loadCatalog } from '@/lib/cached-data'
@@ -1264,7 +1265,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       return {
         result: {
           error:
-            '当前项目还没有已选型的点位。请先调用 setup_rooms_and_points 布置点位，并调用 smart_select(apply=true) 配好默认型号后再生成报价。',
+            '当前项目还没有已选型的点位。请先添加图纸或规划点位，再用智能选型配置型号后生成报价。',
         },
         summary: '点位尚未选型',
         href: `/projects/${ctx.projectId}/point-map`,
@@ -1476,18 +1477,17 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
   async get_document_links(args, ctx) {
     if (!ctx.projectId || !ctx.project)
       return { result: { error: '没有关联项目' }, summary: '未关联项目' }
-    const style =
-      typeof args.style === 'string' &&
-      ['qixu', 'business', 'oriental', 'tech', 'minimal'].includes(args.style)
-        ? args.style
-        : 'qixu'
+    const style = allStyles().find((item) => item.id === args.style)?.id ?? 'qixu'
+    const template =
+      typeof args.template === 'string' && args.template.trim() ? args.template.trim() : 'qixu'
+    const proposalSearch = new URLSearchParams({ template })
     const pid = ctx.projectId
     const qid = ctx.project.quote ? String(ctx.project.quote.id) : null
     const cid = ctx.project.contract ? String(ctx.project.contract.id) : null
     const links = {
       plans: `/print/projects/${pid}/plans?style=${style}`,
       checklist: `/print/projects/${pid}/checklist?style=${style}`,
-      proposalQixu: `/print/projects/${pid}/proposal?template=qixu`,
+      proposalQixu: `/print/projects/${pid}/proposal?${proposalSearch}`,
       quote: qid ? `/print/quotes/${qid}?style=${style}` : null,
       contract: cid ? `/print/contracts/${cid}?style=${style}` : null,
       archive: `/projects/${pid}/archive`,

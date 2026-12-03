@@ -19,7 +19,7 @@ import {
   loadAfterSales,
   normalizeServiceInput,
   saveServiceRecord,
-  setServiceRecordStatus,
+  presentServiceRecord,
   type ServiceRecordInput,
 } from '@/lib/services/after-sales-service'
 import { saveShareSettings } from '@/lib/services/share-settings-service'
@@ -96,15 +96,16 @@ export type AfterSalesToolData = { input: ServiceRecordInput; recordId: string |
 export function normalizeAfterSalesToolInput(
   args: Record<string, unknown>,
   today: string = toShanghaiDay(new Date()) ?? '',
+  previous?: ServiceRecordInput,
 ): Normalized<AfterSalesToolData> {
   // normalizeServiceInput 对非法 status / billing 会静默回落到默认值；
   // 工具参数必须显式报错，不能把模型传错的值悄悄改掉。
   const explicitStatus = text(args.status, 20)
   const explicitBilling = text(args.billing, 20)
   const fieldErrors: AdminFieldErrors = {}
-  if (explicitStatus && !isServiceRecordStatus(explicitStatus))
+  if (args.status !== undefined && !isServiceRecordStatus(explicitStatus))
     fieldErrors.status = '状态只能是 open / scheduled / done'
-  if (explicitBilling && !isServiceBilling(explicitBilling))
+  if (args.billing !== undefined && !isServiceBilling(explicitBilling))
     fieldErrors.billing = '收费方式只能是 warranty / paid / free'
   if (Object.keys(fieldErrors).length)
     return {
@@ -114,21 +115,27 @@ export function normalizeAfterSalesToolInput(
     }
 
   const input: ServiceRecordInput = {
-    type: text(args.type, 30) || 'repair',
-    title: text(args.title, 120),
-    serviceDate: text(args.serviceDate, 10) || today,
-    status: text(args.status, 20) || 'done',
-    detail: text(args.detail, 2000),
-    devices: text(args.devices, 500),
-    billing: text(args.billing, 20) || 'warranty',
+    type: args.type === undefined ? (previous?.type ?? 'repair') : text(args.type, 30),
+    title: args.title === undefined ? (previous?.title ?? '') : text(args.title, 120),
+    serviceDate:
+      args.serviceDate === undefined
+        ? (previous?.serviceDate ?? today)
+        : text(args.serviceDate, 10),
+    status: explicitStatus || previous?.status || 'done',
+    detail: args.detail === undefined ? previous?.detail : text(args.detail, 2000),
+    devices: args.devices === undefined ? previous?.devices : text(args.devices, 500),
+    billing: explicitBilling || previous?.billing || 'warranty',
     fee:
-      typeof args.fee === 'number' || typeof args.fee === 'string' || args.fee == null
-        ? (args.fee as number | string | null)
-        : null,
-    technician: text(args.technician, 40),
-    nextVisitAt: text(args.nextVisitAt, 10) || null,
+      args.fee === undefined
+        ? previous?.fee
+        : typeof args.fee === 'number' || typeof args.fee === 'string'
+          ? args.fee
+          : null,
+    technician: args.technician === undefined ? previous?.technician : text(args.technician, 40),
+    nextVisitAt:
+      args.nextVisitAt === undefined ? previous?.nextVisitAt : text(args.nextVisitAt, 10) || null,
   }
-  const normalized = normalizeServiceInput(input)
+  const normalized = normalizeServiceInput(input, { allowBackup: previous?.type === 'backup' })
   if (!normalized.ok) {
     return {
       ok: false,
@@ -149,7 +156,20 @@ async function findOwnedServiceRecord(user: User, projectId: string, recordId: s
       depth: 0,
       user,
       overrideAccess: false,
-      select: { project: true, title: true },
+      select: {
+        project: true,
+        type: true,
+        title: true,
+        serviceDate: true,
+        status: true,
+        detail: true,
+        devices: true,
+        billing: true,
+        fee: true,
+        technician: true,
+        nextVisitAt: true,
+        createdAt: true,
+      },
     })
     .catch(() => null)
   if (!record) return { ok: false as const, error: '记录不存在或已被删除' }
@@ -520,53 +540,38 @@ export const adminToolHandlers: Record<string, AiToolHandler> = {
     const projectId = text(args.projectId, 64) || text(ctx.projectId, 64)
     if (!projectId) return failure('没有指定或关联项目')
 
-    const normalized = normalizeAfterSalesToolInput(args)
-    if (!normalized.ok) return failure(normalized.error, normalized.fieldErrors)
-
     const gate = await afterSalesGate(ctx.user, projectId)
     if (gate) return failure(gate)
 
+    const recordId = text(args.recordId, 64) || null
+    let previous: ServiceRecordInput | undefined
+    if (recordId) {
+      const found = await findOwnedServiceRecord(ctx.user, projectId, recordId)
+      if (!found.ok) return failure(found.error)
+      previous = presentServiceRecord(found.record)
+    } else if (args.recordId !== undefined) {
+      return failure('请提供有效的售后记录 ID', { recordId: '售后记录 ID 无效' })
+    }
+    const normalized = normalizeAfterSalesToolInput(args, undefined, previous)
+    if (!normalized.ok) return failure(normalized.error, normalized.fieldErrors)
+    const fields = recordId
+      ? Object.keys(normalized.data.input).filter((field) => args[field] !== undefined)
+      : undefined
+    if (fields?.includes('billing')) fields.push('fee')
+    if (fields?.length === 0) return failure('请提供要修改的售后记录内容')
     const result = await saveServiceRecord(
       ctx.user,
       projectId,
       normalized.data.input,
-      normalized.data.recordId,
+      recordId,
+      fields,
     )
     if (!result.ok) return failure(result.error, result.fieldErrors)
 
     ctx.mutated = true
     return {
-      result: { projectId, recordId: result.id, updated: Boolean(normalized.data.recordId) },
-      summary: normalized.data.recordId ? '已更新售后维保记录' : '已新增售后维保记录',
-      href: `/projects/${projectId}/after-sales`,
-      hrefLabel: '打开售后维保',
-    }
-  },
-
-  async set_after_sales_status(args, ctx) {
-    const projectId = text(args.projectId, 64) || text(ctx.projectId, 64)
-    const recordId = text(args.recordId, 64)
-    const status = text(args.status, 20)
-    if (!projectId) return failure('没有指定或关联项目')
-    if (!recordId) return failure('请提供售后记录 ID')
-    if (!['open', 'scheduled', 'done'].includes(status))
-      return failure('状态无效，只能是 open（待处理）/ scheduled（已预约）/ done（已完成）', {
-        status: '状态无效',
-      })
-
-    const gate = await afterSalesGate(ctx.user, projectId)
-    if (gate) return failure(gate)
-
-    const found = await findOwnedServiceRecord(ctx.user, projectId, recordId)
-    if (!found.ok) return failure(found.error)
-
-    const result = await setServiceRecordStatus(ctx.user, recordId, status)
-    if (!result.ok) return failure(result.error)
-
-    ctx.mutated = true
-    return {
-      result: { projectId, recordId, status },
-      summary: `已把售后记录「${found.record.title}」标记为 ${status}`,
+      result: { projectId, recordId: result.id, updated: Boolean(recordId) },
+      summary: recordId ? '已更新售后维保记录' : '已新增售后维保记录',
       href: `/projects/${projectId}/after-sales`,
       hrefLabel: '打开售后维保',
     }

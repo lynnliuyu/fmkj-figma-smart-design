@@ -16,7 +16,7 @@ import {
   OUTPUT_PER_1K,
   TOOL_COSTS,
 } from '@/plugins/ai-copilot/billing'
-import { AI_PROVIDER_PRESETS, type AiModelConfig } from '@/plugins/ai-copilot/templates'
+import { DEFAULT_AI_MODELS, type AiModelConfig } from '@/plugins/ai-copilot/templates'
 import { PROPOSAL_TEMPLATES } from '@/plugins/proposal/templates'
 
 export const MANUAL_LAST_UPDATED = '2026-11'
@@ -67,7 +67,7 @@ export const CORE_WORKFLOW_GUIDES: WorkflowStepGuide[] = [
       '点位图画完即可一键生成或同步到报价单；在报价台可按系统或按房间核对明细、替换品牌型号、修改单价、设置优惠与附加服务费。',
     bullets: [
       '一键生成与增量同步：在点位图右下角的 AI 会话中选择「同步点位到报价单」，系统自动按点位数量汇总并匹配产品库默认型号；已手动在报价单改过的型号与单价在同步时会智能保留。',
-      '替换产品与改价：点击任意报价行可从 728 款产品库中按品牌/平台搜索替换型号，或直接修改单价、数量、备注；支持设置整单抹零优惠与安装调试费、辅材费等附加项。',
+      '替换产品与改价：点击任意报价行可从 产品库中按品牌/平台搜索替换型号，或直接修改单价、数量、备注；支持设置整单抹零优惠与安装调试费、辅材费等附加项。',
       '双向定位：在报价单中点击任意房间或设备点位代号，可一键跳回点位图画布并自动聚焦放大到对应点位或区域。',
       '多套报价版式与风格：支持切换 6 种版式（系统分类明细、按房间分组、预算速览、含图清单等）与 7 套视觉风格。',
       '内部毛利核算（仅自己可见）：在「设置 → 报价成本与毛利」里填写各品牌拿货折扣（如 Aqara 6.5 折）、附加费用成本占比与毛利率底线；报价台右下角的毛利胶囊实时显示成本、毛利率、底线价与还能让利的空间，一键隐藏防止业主看到，打印与分享页不含任何成本。',
@@ -138,7 +138,7 @@ export const AI_TOOL_BILLING_ITEMS: {
   },
   {
     toolName: 'search_products',
-    label: '检索 728 款产品库',
+    label: '检索 产品库',
     category: '查询与检索',
     cost: TOOL_COSTS.search_products ?? DEFAULT_TOOL_COST,
     description: '按设备类型、品牌、生态平台、最高单价检索在售产品型号与价格',
@@ -207,13 +207,6 @@ export const AI_TOOL_BILLING_ITEMS: {
     description: '创建合同、设置分期付款比例、修改工期质保或登记分期收款状态',
   },
   {
-    toolName: 'setup_rooms_and_points',
-    label: '无图纸项目自动创建房间与点位',
-    category: '图纸与单据生成',
-    cost: TOOL_COSTS.setup_rooms_and_points ?? DEFAULT_TOOL_COST,
-    description: '针对未上传户型图的纯文字需求项目，在空白示意图上自动生成房间框与智能点位',
-  },
-  {
     toolName: 'smart_select',
     label: '按生态平台与预算档次一键选型',
     category: '项目与选型修改',
@@ -258,7 +251,7 @@ export const BOARD_SHORTCUTS: { keys: string; action: string; scope: string }[] 
 
 /** 汇总当前系统实时配置，供用户手册页面直接渲染 */
 export function getManualSnapshot(activeModels?: AiModelConfig[]) {
-  const models = (activeModels?.length ? activeModels : AI_PROVIDER_PRESETS).map((m) => ({
+  const models = (activeModels?.length ? activeModels : DEFAULT_AI_MODELS).map((m) => ({
     name: m.name,
     provider: m.provider,
     apiModel: m.apiModel,

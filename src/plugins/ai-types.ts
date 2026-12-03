@@ -3,7 +3,7 @@
  *
  * 每个插件通过 `ai` 字段声明自己向 AI 助手贡献的：
  * - `tools`：工具规格（名称、标题、参数 JSON Schema、积分费用、所需权限、是否修改数据）；
- * - `skills`：可复用的对话技能模板（带变量槽位与推荐模型类型）；
+ * - `skills`：可复用的对话技能模板；
  * - `knowledge`：注入系统提示词与导出到知识库 JSON 的领域规则条目；
  * - `guidance`：指导模型何时、如何调用该插件工具的简短准则；
  * - `permissions`：该插件声明拥有的权限范围（运行时会校验工具权限必须包含在插件声明权限内）。
@@ -14,7 +14,7 @@ export const AI_PERMISSIONS = [
   { value: 'projects:write', label: '创建、修改项目或归档状态', mutates: true },
   { value: 'point-map:read', label: '读取点位图、房间区域与设备统计', mutates: false },
   { value: 'point-map:write', label: '添加户型图、布置房间区域与设备点位', mutates: true },
-  { value: 'catalog:read', label: '检索 728 款产品库与品牌价格', mutates: false },
+  { value: 'catalog:read', label: '检索产品库与品牌价格', mutates: false },
   { value: 'catalog:write', label: '新增产品、修改产品资料与售价', mutates: true },
   { value: 'defaults:write', label: '设置项目默认选型型号', mutates: true },
   { value: 'quotes:read', label: '读取项目报价单与金额明细', mutates: false },
@@ -54,23 +54,12 @@ export type AiToolSpec = {
   allowArchived?: boolean
 }
 
-export type AiSkillVariable = {
-  key: string
-  label: string
-  defaultValue: string
-  options?: string[]
-}
-
 export type AiSkillSpec = {
   id: string
   name: string
   category: '点位审查' | '选型报价' | '图纸识图' | '交付话术' | '自定义'
   description: string
-  /** 推荐的模型能力类型：fast（日常高速）、vision（视觉多模态）、reasoning（深度思考） */
-  modelHint?: 'fast' | 'vision' | 'reasoning'
-  recommendedModelId: string
   requiredPlugins: string[]
-  variables: AiSkillVariable[]
   promptTemplate: string
 }
 

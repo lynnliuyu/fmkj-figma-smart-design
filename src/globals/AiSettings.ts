@@ -23,7 +23,7 @@ export const aiModelsField = {
   },
   admin: {
     description:
-      '仅超级管理员在 /admin 后台配置，对全局所有网页与小程序用户生效。留空时使用内置模型（DeepSeek / 通义千问，密钥分别来自 DEEPSEEK_API_KEY、DASHSCOPE_API_KEY）。使用 NewAPI 聚合网关时请在环境变量配置 NEWAPI_BASE_URL 与 NEWAPI_API_KEY。',
+      '仅超级管理员在 /admin 后台配置，对全局所有网页与小程序用户生效。留空时使用文本主力 DeepSeek V4.1-Flash 和视觉主力 Gemini 4 Neon。文本需配置 DEEPSEEK_API_KEY，视觉走 NewAPI，需配置 NEWAPI_BASE_URL 与 NEWAPI_API_KEY。',
   },
   fields: [
     {
@@ -35,7 +35,7 @@ export const aiModelsField = {
           type: 'text',
           required: true,
           maxLength: 80,
-          admin: { placeholder: '如：DeepSeek V3 / 通义千问 Qwen-VL-Max / 智谱 GLM-4V-Plus' },
+          admin: { placeholder: '如：DeepSeek V4.1-Flash / Gemini 4 Neon' },
         },
         {
           name: 'channelId',
@@ -68,7 +68,7 @@ export const aiModelsField = {
           type: 'text',
           required: true,
           maxLength: 120,
-          admin: { placeholder: '如：deepseek-chat / qwen-vl-max / deepseek-reasoner' },
+          admin: { placeholder: '如：deepseek-flash / gemini-4-neon' },
         },
       ],
     },

@@ -21,6 +21,7 @@ import {
 } from './admin-ai'
 import { adminToolHandlers, normalizeAfterSalesToolInput } from './admin-handlers'
 import { adminToolSpecs } from './admin-ai'
+import { EXTRA_PLUGIN_AI_SPECS } from '@/plugins/plugin-ai-specs'
 import type { ToolContext } from './context'
 
 const spec = (name: string) =>
@@ -35,7 +36,7 @@ const memberCtx = {
 const fail = (result: unknown) => result as { result: { error?: string; fieldErrors?: unknown } }
 
 describe('adminToolSpecs', () => {
-  it('导出 11 个日常管理工具，名称唯一且都有 handler', () => {
+  it('导出 10 个日常管理工具，名称唯一且都有 handler', () => {
     const names = adminToolSpecs.map((s) => s.name)
     expect(names.sort()).toEqual(
       [
@@ -47,7 +48,6 @@ describe('adminToolSpecs', () => {
         'update_project_archive_settings',
         'list_after_sales',
         'save_after_sales_record',
-        'set_after_sales_status',
         'delete_after_sales_record',
         'update_company_settings',
       ].sort(),
@@ -56,9 +56,13 @@ describe('adminToolSpecs', () => {
     expect(Object.keys(adminToolHandlers).sort()).toEqual(names.sort())
   })
 
-  it('声明的权限都在 ai-copilot 插件权限白名单内', () => {
-    const allowed = new Set(coreAiSpec.permissions)
+  it('声明的权限都在各自插件的权限白名单内', () => {
     for (const tool of adminToolSpecs) {
+      const allowed = new Set(
+        tool.pluginId === 'after-sales'
+          ? EXTRA_PLUGIN_AI_SPECS['after-sales']?.permissions
+          : coreAiSpec.permissions,
+      )
       for (const permission of tool.permissions) {
         expect(allowed.has(permission), `${tool.name} 缺少权限声明 ${permission}`).toBe(true)
       }
@@ -352,12 +356,19 @@ describe('危险操作与权限拦截', () => {
     expect(mocks.getPayloadClient).not.toHaveBeenCalled()
   })
 
-  it('售后状态只接受三个合法值', async () => {
-    const res = await adminToolHandlers.set_after_sales_status(
-      { projectId: 'p1', recordId: 'r1', status: 'closed' },
-      memberCtx,
-    )
-    expect(fail(res).result.error).toContain('状态无效')
-    expect(fail(res).result.fieldErrors).toEqual({ status: '状态无效' })
+  it('修改售后状态时可省略标题，并保留其余记录字段', () => {
+    const previous = {
+      title: '更换窗帘电机',
+      type: 'replacement',
+      serviceDate: '2026-11-13',
+      billing: 'paid',
+      fee: 180,
+    }
+    expect(
+      normalizeAfterSalesToolInput({ recordId: 'r1', status: 'scheduled' }, '2026-12-03', previous),
+    ).toMatchObject({
+      ok: true,
+      data: { recordId: 'r1', input: { ...previous, status: 'scheduled' } },
+    })
   })
 })

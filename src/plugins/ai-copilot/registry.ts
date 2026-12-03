@@ -60,25 +60,88 @@ export const REGISTERED_AI_TOOLS: AiTool[] = allAiToolSpecs()
     run: HANDLER_MAP[spec.name]!,
   }))
 
-/** 本次对话可用的工具：核心工具始终可用，插件工具需对应插件已开启且已勾选 */
+// MCP uses the full registry. Chat advertises and executes only the selected tools.
+const chatExcluded = new Set([
+  'setup_rooms_and_points',
+  'delete_project',
+  'delete_quote',
+  'delete_contract',
+])
+
+type ChatToolContext = {
+  pagePath: unknown
+  message: string
+  hasJsonAttachment: boolean
+}
 export function availableTools(
-  _modelId: string,
   pluginIds: string[],
   flags: PluginFlags,
+  { pagePath, message, hasJsonAttachment }: ChatToolContext,
 ): AiTool[] {
-  return REGISTERED_AI_TOOLS.filter(
-    (t) => t.pluginId === null || (flags[t.pluginId] && pluginIds.includes(t.pluginId)),
-  )
+  const path = typeof pagePath === 'string' ? pagePath.split(/[?#]/, 1)[0] : ''
+  const projectSection = path.match(/^\/projects\/[^/]+\/([^/]+)/)?.[1]
+  const products = /^\/products(?:\/|$)/.test(path) || /产品库|新增产品|改价|修改产品/.test(message)
+  const afterSales =
+    projectSection === 'after-sales' ||
+    /售后|维保|质保|检修|巡检|设备更换|更换.{0,12}(?:设备|电机|传感器)|远程调试|回访|配置备份|交付验收/.test(
+      message,
+    )
+  const archive =
+    projectSection === 'archive' ||
+    projectSection === 'delivery' ||
+    /交付物|交付资料|交付包|分享设置|分享链接|归档设置/.test(message)
+  const company =
+    /^\/settings(?:\/|$)/.test(path) ||
+    /公司(?:设置|资料|信息|抬头|名称|电话|地址)|报价抬头|合同抬头/.test(message)
+  const defaults =
+    products ||
+    projectSection === 'point-map' ||
+    /默认.{0,8}(?:型号|产品|选型)|指定.{0,8}(?:型号|产品)/.test(message)
+  const proposal =
+    projectSection === 'archive' ||
+    projectSection === 'delivery' ||
+    /^\/capabilities\/(?:proposal|templates)(?:\/|$)/.test(path) ||
+    /方案|提案|模板/.test(message)
+  const ha = Boolean(process.env.HA_MCP_ENDPOINT?.trim())
+
+  return REGISTERED_AI_TOOLS.filter(({ pluginId, spec: { name } }) => {
+    if (chatExcluded.has(name)) return false
+    if (pluginId && (!flags[pluginId] || !pluginIds.includes(pluginId))) return false
+    if (pluginId === 'ha-mcp') return ha
+    if (pluginId === 'after-sales') return afterSales
+    switch (name) {
+      case 'import_points_json':
+        return hasJsonAttachment
+      case 'create_product':
+      case 'update_product':
+        return products
+      case 'update_project_archive_settings':
+        return archive
+      case 'update_company_settings':
+        return company
+      case 'set_project_defaults':
+        return defaults
+      case 'recommend_proposal_template':
+        return proposal
+      default:
+        return true
+    }
+  })
 }
 
 /** 获取当前对话已激活插件的 AI 指导原则与知识条目（用于动态拼装系统提示词） */
-export function activePluginPromptLines(pluginIds: string[], flags?: PluginFlags): string[] {
+export function activePluginPromptLines(
+  pluginIds: string[],
+  flags: PluginFlags | undefined,
+  tools: AiTool[],
+): string[] {
   const lines: string[] = []
   const activeIds = new Set<PluginId>(['ai-copilot'])
   for (const id of pluginIds) {
-    if (id in PLUGIN_AI_SPECS && (!flags || flags[id as PluginId])) {
+    if (!Object.hasOwn(PLUGIN_AI_SPECS, id) || (flags && !flags[id as PluginId])) continue
+    const spec = PLUGIN_AI_SPECS[id as PluginId]
+    if (!spec.tools.length || tools.some((tool) => tool.pluginId === id))
       activeIds.add(id as PluginId)
-    }
   }
   for (const id of activeIds) {
     const spec = PLUGIN_AI_SPECS[id]

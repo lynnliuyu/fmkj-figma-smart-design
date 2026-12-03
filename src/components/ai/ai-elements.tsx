@@ -42,8 +42,6 @@ export type AiModelOption = {
   cost: number
   reasoning?: boolean
   description: string
-  minTier?: 'free' | 'pro' | 'team'
-  tierBadge?: 'Go' | 'Plus' | 'Pro'
 }
 export type AiConnectablePlugin = {
   id: string
@@ -147,13 +145,11 @@ export function followUpSuggestions(message: AiChatMessage): Suggestion[] {
     return [
       {
         label: '仅导入开关',
-        prompt:
-          '请对当前项目的户型图重新生成点位，仅导入开关面板（importMode=switches, replaceExisting=true）',
+        prompt: '请对当前项目的户型图重新生成点位，仅导入开关面板，替换该图纸上的旧点位',
       },
       {
         label: '导入全部（含灯具）',
-        prompt:
-          '请对当前项目的户型图重新生成点位，导入全部开关与灯具点位（importMode=all, replaceExisting=true）',
+        prompt: '请对当前项目的户型图重新生成点位，导入全部开关与灯具点位，替换该图纸上的旧点位',
       },
       {
         label: '视觉智能布点',
@@ -211,7 +207,7 @@ export function followUpSuggestions(message: AiChatMessage): Suggestion[] {
     return [
       {
         label: '据此生成效果图',
-        prompt: '请参考这张图片生成一张全屋智能场景效果图（useAttachedImage=true）',
+        prompt: '请参考这张图片生成一张全屋智能场景效果图',
       },
     ]
   }

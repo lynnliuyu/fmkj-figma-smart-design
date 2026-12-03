@@ -154,6 +154,27 @@ describe('create_or_update_quote 按点位新建', () => {
   })
 })
 
+it.each(['noir', 'grove'])('打印链接保留文档风格 %s 与方案模板', async (style) => {
+  const context = {
+    ...ctx(),
+    projectId: 'p1',
+    project: { project: { name: '示例项目' }, quote: { id: 'q1' }, contract: { id: 'c1' } },
+  } as unknown as Parameters<typeof coreToolHandlers.get_document_links>[1]
+  const { result } = await coreToolHandlers.get_document_links(
+    { style, template: 'custom&scope=all' },
+    context,
+  )
+  expect(result).toMatchObject({
+    style,
+    links: {
+      plans: '/print/projects/p1/plans?style=' + style,
+      proposalQixu: '/print/projects/p1/proposal?template=custom%26scope%3Dall',
+      quote: '/print/quotes/q1?style=' + style,
+      contract: '/print/contracts/c1?style=' + style,
+    },
+  })
+})
+
 describe('setup_rooms_and_points', () => {
   const rooms = [
     {

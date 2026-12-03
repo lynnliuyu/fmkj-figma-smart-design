@@ -72,8 +72,8 @@ export function aiPageSuggestions(pathname: string): AiPageSuggestion[] {
       },
       {
         label: '核查房间漏点',
-        description: '逐间检查缺少的设备与灯具',
-        prompt: '请逐个房间检查当前项目的点位图，指出漏排的设备与灯具并给出补点建议。',
+        description: '逐间检查缺少的智能设备与控制开关',
+        prompt: '请逐个房间检查当前项目的点位图，指出漏排的智能设备与控制开关并给出补点建议。',
       },
     ]
   }
