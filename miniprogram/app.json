@@ -19,7 +19,8 @@
     "pages/picker/index",
     "pages/webview/index",
     "pages/need/index",
-    "pages/need-result/index"
+    "pages/need-result/index",
+    "pages/owner-quote/index"
   ],
   "window": {
     "navigationBarBackgroundColor": "#f7f4ee",

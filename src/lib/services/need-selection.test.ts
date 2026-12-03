@@ -130,6 +130,43 @@ describe('需求清单的选型与待确认状态', () => {
     expect(pricing.totals.equipment).toBe(0)
   })
 
+  it('用详细选择重算厅数、灯带、筒灯和开关，并保留真实待查价', async () => {
+    catalog([])
+    const original = await buildNeedResult({
+      house: { bedrooms: 2, livingRooms: 1 },
+      scenes: ['wake'],
+    })
+    const updated = await buildNeedResult({
+      house: { bedrooms: 3, livingRooms: 2 },
+      scenes: ['wake'],
+      controls: { hvac: 'both', voice: false, curtain: false },
+      deviceEdits: { 'switch-2': 11, 'ambient-light-strip': 6, 'smart-downlight': 4 },
+    })
+    expect(updated.structured.rooms.length).toBe(original.structured.rooms.length + 2)
+    const quantities = Object.fromEntries(
+      updated.structured.devices.map((item) => [item.deviceType, item.qty]),
+    )
+    expect(quantities).toMatchObject({
+      'switch-2': 11,
+      'ambient-light-strip': 6,
+      'smart-downlight': 4,
+    })
+    expect(quantities).not.toHaveProperty('smart-speaker')
+    expect(quantities).not.toHaveProperty('curtain-track')
+    expect(updated.pricing.pendingPrice.map((item) => item.name)).toEqual(
+      expect.arrayContaining(['空调控制', '地暖控制']),
+    )
+    expect(updated.pricing.install).toContainEqual(
+      expect.objectContaining({ key: 'light_strip', qty: 6 }),
+    )
+    expect(updated.pricing.install).toContainEqual(
+      expect.objectContaining({
+        key: 'downlight_install',
+        qty: 4 + (quantities['smart-ceiling-light'] ?? 0),
+      }),
+    )
+  })
+
   it('销售备注用中文名称、推荐型号或待选型，不再出现内部 deviceType', async () => {
     catalog([product({ deviceType: 'gateway', id: 'g-1', sku: 'MJ-GW', stock: 10 })])
     const result = await buildNeedResult({
@@ -392,14 +429,8 @@ describe('填写页模板与 WXML 表达式兼容性', () => {
     }
   })
 
-  it('安防细项由预计算字段驱动（camerasView / sensorsView / securitySceneSelected）', () => {
-    for (const field of [
-      'securitySceneSelected',
-      'camerasView',
-      'sensorsView',
-      'selectedSensors',
-      'sceneCardsView',
-    ]) {
+  it('安防细项由预计算字段驱动（camerasView / sensorsView）', () => {
+    for (const field of ['camerasView', 'sensorsView', 'selectedSensors', 'sceneCardsView']) {
       expect(wxml).toContain(field)
     }
     // 模板必须把这三个字段传进去，否则模板内部拿不到

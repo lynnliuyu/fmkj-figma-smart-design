@@ -57,6 +57,13 @@ Page({
   startNeed() {
     wx.navigateTo({ url: '/pages/need/index' })
   },
+  editNeed() {
+    const token = ownerNeedToken()
+    if (token) wx.navigateTo({ url: '/pages/need/index?detail=1&token=' + encodeURIComponent(token) })
+  },
+  openQuote() {
+    wx.navigateTo({ url: '/pages/owner-quote/index' })
+  },
   openList() {
     const token = ownerNeedToken()
     if (!token) return toast('先填写一次需求')

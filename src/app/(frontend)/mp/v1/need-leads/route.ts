@@ -3,7 +3,9 @@ import { isDeepStrictEqual } from 'node:util'
 import { fail, mpPublicRoute, ok, readJson, text } from '@/lib/mp/http'
 import { getPayloadClient } from '@/lib/payload'
 import { consumeRateLimit, type RateLimitResult } from '@/lib/rate-limit'
-import { buildNeedResult } from '@/lib/services/need-service'
+import { buildNeedResult, needSummary, parseNeedControls } from '@/lib/services/need-service'
+import { syncNeedProject } from '@/lib/services/need-project'
+import { relId } from '@/lib/access'
 import {
   isIssuedNeedToken,
   issueNeedToken,
@@ -52,6 +54,7 @@ export const POST = mpPublicRoute(async (request) => {
     source?: string
     answers?: unknown
     includeEstimate?: boolean
+    syncProject?: boolean
     phone?: string
   }>(request)
   if (Buffer.byteLength(JSON.stringify(body)) > MAX_BYTES)
@@ -77,6 +80,8 @@ export const POST = mpPublicRoute(async (request) => {
       rawAnswers[key],
     ]),
   )
+  if (Object.hasOwn(rawAnswers, 'controls'))
+    answers.controls = parseNeedControls(rawAnswers.controls)
   const source =
     body.source === 'scene' || body.source === 'budget' || body.source === 'wizard'
       ? body.source
@@ -119,20 +124,59 @@ export const POST = mpPublicRoute(async (request) => {
       isDeepStrictEqual(merged, saved) &&
       (!source || source === lead.source) &&
       (!phone || phone === lead.phone)
-    if (sameWrite)
+    const sync = body.syncProject === true && lead.status === 'converted'
+    if (sync && !relId(lead.project)) return fail(409, '需求单尚未关联项目，无法同步')
+    if (!sameWrite && revision !== current)
+      return fail(409, '需求单已更新，请确认后重试', 'DRAFT_CHANGED')
+
+    const estimate =
+      sync || body.includeEstimate === true ? await buildNeedResult(merged, req) : undefined
+    const snapshot = lead.pricing as Record<string, unknown> | null | undefined
+    const previousPricing = { ...snapshot }
+    delete previousPricing.at
+    const syncNeeded =
+      sync &&
+      estimate &&
+      (!sameWrite ||
+        !isDeepStrictEqual(lead.structured, estimate.structured) ||
+        !isDeepStrictEqual(previousPricing, estimate.pricing))
+
+    if (sameWrite && !syncNeeded)
       return ok({
         token,
         id: String(lead.id),
         status: lead.status,
         revision: current,
-        ...(body.includeEstimate === true ? await buildNeedResult(saved, req) : {}),
+        ...(body.includeEstimate === true ? estimate : {}),
       })
-    if (revision !== current) return fail(409, '需求单已更新，请确认后重试', 'DRAFT_CHANGED')
+    if (revision !== current && syncNeeded)
+      return fail(409, '需求单已更新，请确认后重试', 'DRAFT_CHANGED')
 
+    if (syncNeeded)
+      await syncNeedProject(
+        payload,
+        lead,
+        estimate,
+        needSummary(estimate),
+        req,
+        undefined,
+        undefined,
+        true,
+      )
     const updated = await payload.update({
       collection: 'need-leads',
       id: lead.id,
-      data: { answers: merged, ...(source ? { source } : {}), ...(phone ? { phone } : {}) },
+      data: {
+        answers: merged,
+        ...(source ? { source } : {}),
+        ...(phone ? { phone } : {}),
+        ...(syncNeeded
+          ? {
+              structured: estimate.structured,
+              pricing: { ...estimate.pricing, at: new Date().toISOString() },
+            }
+          : {}),
+      },
       overrideAccess: true,
       req,
     })
@@ -141,7 +185,7 @@ export const POST = mpPublicRoute(async (request) => {
       id: String(updated.id),
       status: updated.status,
       revision: needRevision(updated),
-      ...(body.includeEstimate === true ? await buildNeedResult(merged, req) : {}),
+      ...(body.includeEstimate === true ? estimate : {}),
     })
   })
 })

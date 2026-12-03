@@ -6,6 +6,7 @@ import {
   CAMERA_CHOICES,
   ECOSYSTEMS,
   HABITS,
+  HOUSE_TYPES,
   LIGHTING_COLORS,
   LIGHTING_DESIGNS,
   PANEL_OPTIONS,
@@ -70,6 +71,8 @@ const NEED_DEVICE_NAMES: Record<string, string> = {
   'smart-ceiling-light': '智能主灯',
   'smart-downlight': '智能筒灯',
   'ambient-light-strip': '智能氛围灯带',
+  'air-conditioning-control': '空调控制',
+  'floor-heating-control': '地暖控制',
 }
 const MAX_EDIT_QUANTITY = 1000
 
@@ -81,6 +84,11 @@ export type NeedBuildResult = {
     tier: NeedTier
     security: { camera: NeedCamera; sensors: string[] }
     sceneCards: string[]
+    controlBasis: {
+      curtain: boolean
+      voice: boolean
+      hvac: NonNullable<NeedControls['hvac']> | null
+    }
     preferences: string[]
     budget: { label: string; min: number; max: number | null; message: string } | null
     maxDeviceQuantity: number
@@ -154,15 +162,31 @@ function choices(value: unknown): string[] {
     : []
 }
 
+export type NeedControls = {
+  curtain?: boolean
+  voice?: boolean
+  hvac?: 'none' | 'ac' | 'heating' | 'both'
+}
+
+export function parseNeedControls(value: unknown): NeedControls {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const { curtain, voice, hvac } = value as Record<string, unknown>
+  return {
+    ...(typeof curtain === 'boolean' ? { curtain } : {}),
+    ...(typeof voice === 'boolean' ? { voice } : {}),
+    ...(hvac === 'none' || hvac === 'ac' || hvac === 'heating' || hvac === 'both' ? { hvac } : {}),
+  }
+}
+
 export function parseAnswers(answers: Record<string, unknown>) {
   const houseRaw = (answers.house ?? {}) as Partial<NeedHouse>
   const area = Number(houseRaw.area)
   const house: NeedHouse = {
-    type: (houseRaw.type as NeedHouse['type']) ?? 'flat',
+    type: HOUSE_TYPES.find(({ value }) => value === houseRaw.type)?.value ?? 'flat',
     bedrooms: roomCount(houseRaw.bedrooms, 3),
     livingRooms: roomCount(houseRaw.livingRooms, 2),
     area: Number.isFinite(area) && area > 0 ? Math.min(area, 10000) : null,
-    stage: (houseRaw.stage as NeedHouse['stage']) ?? 'rough',
+    stage: STAGES.find(({ value }) => value === houseRaw.stage)?.value ?? 'rough',
   }
   const security = answers.security as
     | { camera?: unknown; cameraConfirmed?: unknown; sensors?: unknown }
@@ -210,6 +234,7 @@ export function parseAnswers(answers: Record<string, unknown>) {
     projectPlatform:
       platform?.project ??
       (ECOSYSTEMS.some((choice) => choice.value === ecosystem) ? ('待定' as const) : undefined),
+    controls: parseNeedControls(answers.controls),
     edits: (answers.deviceEdits ?? {}) as Record<string, number>,
   }
 }
@@ -257,7 +282,11 @@ function estimateNeed(
   const { house, lighting, sensors, camera, cameraConfirmed, sceneCards, scenes, edits, platform } =
     input
   const hasScene = (...keys: string[]) => scenes.some(({ value }) => keys.includes(value))
-  const wantsCurtain = sceneCards.includes('curtain') || hasScene('home', 'away', 'wake', 'movie')
+  const wantsCurtain =
+    input.controls.curtain ??
+    (sceneCards.includes('curtain') ||
+      hasScene('home', 'away', 'wake', 'movie') ||
+      (Number.isSafeInteger(edits?.['curtain-track']) && edits['curtain-track'] > 0))
   const defaults = computeDefaults({
     house,
     lighting,
@@ -273,7 +302,13 @@ function estimateNeed(
     if (qty > 0) draftDevices.push({ deviceType, qty, reason, editable: true })
   }
 
-  if (wantsCurtain && input.budgetBand && !expanded && !sceneCards.includes('curtain')) {
+  if (
+    wantsCurtain &&
+    input.budgetBand &&
+    !expanded &&
+    input.controls.curtain !== true &&
+    !sceneCards.includes('curtain')
+  ) {
     const curtains = draftDevices.find((device) => device.deviceType === 'curtain-track')!
     curtains.qty = Math.min(coverage === 'balanced' ? 4 : 2, windowRooms)
     curtains.reason = '按预算优先覆盖常用房间的联动窗帘'
@@ -294,7 +329,7 @@ function estimateNeed(
       input.centralScreen === 'wall' ? '客厅墙挂，家人共用' : '桌面摆放，确认供电和摆放位置',
     )
   }
-  if (input.habit === 'voice' || hasScene('wake'))
+  if (input.controls.voice ?? (input.habit === 'voice' || hasScene('wake')))
     add('smart-speaker', expanded ? 2 : 1, '用于语音控制或起床播报')
 
   const layeredArea = lighting === 'none' ? area : lighting === 'partial' ? area * 0.3 : 0
@@ -326,16 +361,29 @@ function estimateNeed(
     )
   }
 
+  if (input.controls.hvac === 'ac' || input.controls.hvac === 'both')
+    add('air-conditioning-control', 1, '按一套控制需求暂列，匹配设备前请确认空调类型与协议')
+  if (input.controls.hvac === 'heating' || input.controls.hvac === 'both')
+    add('floor-heating-control', 1, '按一套控制需求暂列，匹配设备前请确认回路与温控器')
+
   const editMap = edits && typeof edits === 'object' && !Array.isArray(edits) ? edits : {}
-  const devices = draftDevices.map((d) => ({
-    ...d,
-    qty:
+  for (const deviceType of ['smart-downlight', 'ambient-light-strip', 'screen-switch']) {
+    if (
+      !draftDevices.some((device) => device.deviceType === deviceType) &&
+      Number.isSafeInteger(editMap[deviceType])
+    ) {
+      add(deviceType, editMap[deviceType], '按业主确认的数量')
+    }
+  }
+  const devices = draftDevices.map((d) => {
+    const edited =
       d.editable &&
       Object.hasOwn(editMap, d.deviceType) &&
       Number.isSafeInteger(editMap[d.deviceType])
-        ? Math.min(MAX_EDIT_QUANTITY, Math.max(0, editMap[d.deviceType]))
-        : d.qty,
-  }))
+    const qty = edited ? Math.min(MAX_EDIT_QUANTITY, Math.max(0, editMap[d.deviceType])) : d.qty
+    // 业主在详细需求里改过数量时，说明文字必须与显示的数量一致，不能继续说「默认几间」。
+    return { ...d, qty, reason: edited ? `按你填写的数量（推荐 ${d.qty}）` : d.reason }
+  })
   const selectable = devices.flatMap(({ deviceType, qty }) => {
     if (!qty || ['camera', 'motion-sensor'].includes(deviceType) || !platform) return []
     const sku = needSku(deviceType, input)
@@ -476,6 +524,13 @@ export async function buildNeedResult(
     ...(input.ecosystem ? [`生态：${input.ecosystem.label}`] : []),
     `光色：${LIGHTING_COLORS.find(({ value }) => value === color)!.label}`,
     `交互：${HABITS.find(({ value }) => value === habit)!.label}`,
+    ...(input.controls.voice === undefined
+      ? []
+      : [input.controls.voice ? '语音：需要语音控制' : '语音：暂不需要']),
+    ...(input.controls.curtain === undefined
+      ? []
+      : [input.controls.curtain ? '窗帘：需要智能控制' : '窗帘：暂不需要']),
+    ...(input.controls.hvac === 'none' ? ['暖通：暂不需要'] : []),
     ...(input.screenSwitch ? ['带屏开关'] : []),
     ...(input.centralScreen !== 'none'
       ? [PANEL_OPTIONS.centralScreen.find(({ value }) => value === input.centralScreen)!.label]
@@ -492,7 +547,10 @@ export async function buildNeedResult(
     if (
       key === 'security'
         ? requestedScenes.has(key) && !cameraConfirmed
-        : requestedScenes.has(key) || (key === 'lock' && lockRequested)
+        : key === 'hvac'
+          ? input.controls.hvac !== 'none' &&
+            (requestedScenes.has(key) || Boolean(input.controls.hvac))
+          : requestedScenes.has(key) || (key === 'lock' && lockRequested)
     ) {
       return [{ key, label, hint: SCENE_CONFIRMATION[key] }]
     }
@@ -506,6 +564,11 @@ export async function buildNeedResult(
       tier,
       security: { camera, sensors },
       sceneCards,
+      controlBasis: {
+        curtain: devices.some((device) => device.deviceType === 'curtain-track' && device.qty > 0),
+        voice: devices.some((device) => device.deviceType === 'smart-speaker' && device.qty > 0),
+        hvac: input.controls.hvac ?? null,
+      },
       preferences,
       budget,
       maxDeviceQuantity: MAX_EDIT_QUANTITY,

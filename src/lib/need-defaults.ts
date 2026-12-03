@@ -110,9 +110,13 @@ export function defaultSwitchCount(room: RoomKey, tier: NeedTier): number {
 
 /** 房间清单：按几室几厅推算（可改） */
 export function buildRooms(house: NeedHouse): RoomKey[] {
-  const rooms: RoomKey[] = ['entrance', 'living', 'dining', 'kitchen', 'bathroom']
-  for (let i = 0; i < Math.max(1, house.bedrooms - 1); i++) rooms.push('bedroom')
-  rooms.push('kids', 'study', 'balcony')
+  const rooms: RoomKey[] = ['entrance', 'kitchen', 'bathroom']
+  if (house.livingRooms > 0) rooms.push('living')
+  if (house.livingRooms > 1) rooms.push('dining')
+  for (let i = 2; i < house.livingRooms; i++) rooms.push('living')
+  for (let i = 1; i < house.bedrooms; i++) rooms.push('bedroom')
+  if (house.bedrooms > 0) rooms.push('kids')
+  rooms.push('study', 'balcony')
   if (house.type !== 'flat') rooms.push('corridor')
   return rooms
 }
