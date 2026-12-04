@@ -23,7 +23,9 @@ type Bucket = { count: number; resetAt: number }
 /** 同时跟踪的 key 上限。超出后按最老条目淘汰，**不清空**。 */
 const MAX_ENTRIES = 5000
 
-const buckets = new Map<string, Bucket>()
+// Next.js may load separate route bundles in one process. Share login limits across them.
+const app = globalThis as typeof globalThis & { __fmkjRateLimitBuckets?: Map<string, Bucket> }
+const buckets = (app.__fmkjRateLimitBuckets ??= new Map())
 
 export type RateLimitResult = { ok: true } | { ok: false; retryAfterSeconds: number }
 

@@ -33,7 +33,7 @@ function safeFileName(raw: string | null): string {
 }
 
 async function canExport(request: Request) {
-  if (await appAuth.getCurrentUser()) return true
+  if (await appAuth.getCurrentUser(false)) return true
   const token = request.headers.get('x-share-token')?.trim() ?? ''
   const id = request.headers.get('x-share-project') ?? ''
   if (token.length < 12 || token.length > 80 || !id || id.length > 80) return false

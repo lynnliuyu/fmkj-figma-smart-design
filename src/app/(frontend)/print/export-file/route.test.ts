@@ -54,6 +54,7 @@ beforeEach(() => {
 it('匿名需要有效分享凭证，受密码保护的分享需要解锁', async () => {
   mocks.user.mockResolvedValue(null)
   expect((await POST(req('%PDF-'))).status).toBe(401)
+  expect(mocks.user).toHaveBeenCalledWith(false)
   const token = 'share-token-for-test'
   const headers = { 'x-share-token': token, 'x-share-project': 'project' }
   mocks.project.mockResolvedValue({
