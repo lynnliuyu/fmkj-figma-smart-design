@@ -1,6 +1,7 @@
 import { appAuth } from '@/lib/app-auth'
 import { readableError } from '@/lib/project-guards'
 import { getPayloadClient } from '@/lib/payload'
+import { pointMapRevision, withPointMapWrite } from '@/lib/point-map-write'
 import { compactScene, type SceneEl, type SceneFile } from '@/lib/point-scene'
 
 /**
@@ -11,6 +12,29 @@ const MAX_BYTES = 190 * 1024
 /** 内嵌在场景里的小图（例如旧版本的符号）允许的最大长度 */
 const MAX_INLINE = 24 * 1024
 const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status })
+
+/** 返回已授权项目当前的场景版本，供编辑器以外的保存调用方取预条件。 */
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const user = await appAuth.getCurrentUser()
+  if (!user) return fail(401, '登录已过期，请重新登录')
+  const { id } = await params
+  const payload = await getPayloadClient()
+  const project = await payload
+    .findByID({
+      collection: 'projects',
+      id,
+      depth: 0,
+      user,
+      overrideAccess: false,
+      select: { pointMap: true },
+    })
+    .catch(() => null)
+  if (!project) return fail(404, '项目不存在或已被删除')
+  return Response.json(
+    { ok: true, revision: pointMapRevision(project.pointMap) },
+    { headers: { 'Cache-Control': 'private, no-store' } },
+  )
+}
 
 /** 保存点位图（压缩后的 Excalidraw 场景）。只接受 elements / appState / files 三部分。 */
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -60,36 +84,36 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
   const { id } = await params
   const payload = await getPayloadClient()
-  // 托管数据库更新 JSON 时会合并对象：不再使用的图片键显式写成 null，避免旧文件一直留在场景里
-  const stored = await payload
-    .findByID({
-      collection: 'projects',
-      id,
-      depth: 0,
-      user,
-      overrideAccess: false,
-      select: { pointMap: true },
-    })
-    .catch(() => null)
-  const oldFiles = (stored?.pointMap as { files?: Record<string, unknown> } | null)?.files
-  const filesToSave: Record<string, SceneFile | null> = { ...pointMap.files }
-  if (oldFiles && typeof oldFiles === 'object')
-    for (const key of Object.keys(oldFiles)) if (!(key in filesToSave)) filesToSave[key] = null
+  const revision = request.headers.get('if-match')?.replace(/^"|"$/g, '') ?? ''
+  if (!/^[a-f0-9]{64}$/.test(revision)) return fail(428, '请刷新页面后再保存点位图')
   try {
-    const doc = await payload.update({
-      collection: 'projects',
-      id,
-      data: { pointMap: { ...pointMap, files: filesToSave } as never },
-      user,
-      overrideAccess: false,
-      depth: 0,
-      select: { updatedAt: true },
+    return await withPointMapWrite(payload, id, user, revision, async (stored, req) => {
+      // 托管数据库合并 JSON 对象，删除的图片键显式写成 null。
+      const oldFiles = (stored as { files?: Record<string, unknown> } | null)?.files ?? {}
+      const filesToSave: Record<string, SceneFile | null> = { ...pointMap.files }
+      for (const key of Object.keys(oldFiles)) if (!(key in filesToSave)) filesToSave[key] = null
+      const doc = await payload.update({
+        collection: 'projects',
+        id,
+        data: { pointMap: { ...pointMap, files: filesToSave } as never },
+        user,
+        overrideAccess: false,
+        depth: 0,
+        req,
+        select: { updatedAt: true, pointMap: true },
+      })
+      return Response.json({
+        ok: true,
+        savedAt: doc.updatedAt,
+        revision: pointMapRevision(doc.pointMap),
+        bytes,
+      })
     })
-    return Response.json({ ok: true, savedAt: doc.updatedAt, bytes })
   } catch (error) {
     const status = (error as { status?: number })?.status
     if (status === 404) return fail(404, '项目不存在或已被删除')
-    if (status === 403) return fail(403, readableError(error, '没有权限修改该项目'))
+    if (status === 403 || status === 409)
+      return fail(status, readableError(error, '没有权限修改该项目'))
     console.error('[point-map] save failed', error)
     return fail(500, '保存失败，请稍后重试')
   }

@@ -20,12 +20,23 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/app-auth', () => ({ appAuth: { getCurrentUser: mocks.getCurrentUser } }))
 vi.mock('@/lib/payload', () => ({ getPayloadClient: mocks.getPayloadClient }))
 
+vi.mock('@/lib/pg-row-lock', () => ({
+  lockRow: vi.fn(async () => [{ id: 'p-1' }]),
+  withPostgresTransaction: (_payload: unknown, run: (req: object) => unknown) =>
+    run({ transactionID: 'test' }),
+}))
+
+import { pointMapRevision } from '@/lib/point-map-write'
 import { PUT } from './route'
 
-const req = (body: unknown) =>
+const empty = { files: {} }
+const withFile = { files: { 'old-file-1': { dataURL: 'x', mimeType: 'image/png' } } }
+const stored = (pointMap: unknown) => ({ owner: 'u-1', pointMap })
+
+const req = (body: unknown, revision = pointMapRevision(empty)) =>
   new Request('http://127.0.0.1:3000/projects/p-1/point-map/data', {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'if-match': revision },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   })
 
@@ -45,7 +56,7 @@ describe('点位图保存（PUT /point-map/data）', () => {
   it('保存要素与点位 → 重新打开读回，点位仍可用（rx/ry/deviceType 保留）', async () => {
     const update = fakedUpdate()
     mocks.getPayloadClient.mockResolvedValue({
-      findByID: vi.fn(async () => ({ pointMap: { files: {} } })),
+      findByID: vi.fn(async () => stored(empty)),
       update,
     })
 
@@ -130,12 +141,21 @@ describe('点位图保存（PUT /point-map/data）', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it('客户端版本已过期时返回冲突并保留数据库场景', async () => {
+    const update = fakedUpdate()
+    mocks.getPayloadClient.mockResolvedValue({
+      findByID: vi.fn(async () => stored(withFile)),
+      update,
+    })
+    const res = await PUT(req({ elements: [] }), { params: Promise.resolve({ id: 'p-1' }) })
+    expect(res.status).toBe(409)
+    expect(update).not.toHaveBeenCalled()
+  })
+
   it('保存时清掉场景里已删图片的旧键（files 显式置 null，避免残留）', async () => {
     const update = fakedUpdate()
     mocks.getPayloadClient.mockResolvedValue({
-      findByID: vi.fn(async () => ({
-        pointMap: { files: { 'old-file-1': { dataURL: 'x', mimeType: 'image/png' } } },
-      })),
+      findByID: vi.fn(async () => stored(withFile)),
       update,
     })
 
@@ -152,11 +172,14 @@ describe('点位图保存（PUT /point-map/data）', () => {
       },
     ]
     const res = await PUT(
-      req({
-        elements,
-        appState: {},
-        files: { 'new-file-1': { dataURL: 'data:image/png;base64,AAA', mimeType: 'image/png' } },
-      }),
+      req(
+        {
+          elements,
+          appState: {},
+          files: { 'new-file-1': { dataURL: 'data:image/png;base64,AAA', mimeType: 'image/png' } },
+        },
+        pointMapRevision(withFile),
+      ),
       { params: Promise.resolve({ id: 'p-1' }) },
     )
     expect(res.status).toBe(200)

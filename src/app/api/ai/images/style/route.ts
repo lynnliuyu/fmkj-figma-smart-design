@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { appAuth } from '@/lib/app-auth'
-import { chargeAiCredits, isBusinessRejection } from '@/lib/credit-charge'
+import { isBusinessRejection, withPrepaidAi } from '@/lib/credit-charge'
 import { getPayloadClient } from '@/lib/payload'
 import { STYLE_TEMPLATES } from '@/lib/style-templates'
 import { getPluginFlags } from '@/plugins/state'
@@ -53,33 +53,16 @@ export async function POST(request: Request) {
   if (!styleId) return NextResponse.json({ ok: false, error: '请选择风格模板' }, { status: 400 })
 
   const payload = await getPayloadClient()
-  const fresh = await payload.findByID({
-    collection: 'users',
-    id: user.id,
-    depth: 0,
-    overrideAccess: true,
-    select: { aiCredits: true },
-  })
-  if ((fresh.aiCredits ?? 0) < STYLE_TRANSFER_COST) {
-    return NextResponse.json(
-      { ok: false, error: `积分不足，户型风格化需要 ${STYLE_TRANSFER_COST} 积分` },
-      { status: 402 },
-    )
-  }
-
   try {
-    const image = await generateStyledFloorPlan({
-      sourceImage,
-      styleId,
-      note,
-      userId: user.id,
-    })
-    // 记账失败不让风格化失败；重试一次并留下结构化记录（见 chargeAiCredits）。
-    const balance = await chargeAiCredits(payload, {
-      user: user.id,
-      delta: -STYLE_TRANSFER_COST,
-      reason: 'AI 户型图风格化 · 风格模板',
-    })
+    const { result: image, balance } = await withPrepaidAi(
+      payload,
+      {
+        user: user.id,
+        delta: -STYLE_TRANSFER_COST,
+        reason: 'AI 户型图风格化 · 风格模板',
+      },
+      () => generateStyledFloorPlan({ sourceImage, styleId, note, userId: user.id }),
+    )
     return NextResponse.json({ ok: true, ...image, cost: STYLE_TRANSFER_COST, balance })
   } catch (error) {
     const status = isBusinessRejection(error)

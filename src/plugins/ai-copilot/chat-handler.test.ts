@@ -25,17 +25,17 @@ vi.mock('@/lib/usage-diagnostics', () => ({
 }))
 vi.mock('@/lib/credit-charge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/credit-charge')>()),
-  chargeAiCredits: mocks.charge,
+  reserveAiUsage: vi.fn(async () => async (cost: number) => {
+    await mocks.charge(cost)
+    return { charged: cost, balance: 100 - cost }
+  }),
 }))
-vi.mock('node:fs', async (importOriginal) => {
-  const fs = await importOriginal<typeof import('node:fs')>()
-  return {
-    ...fs,
-    writeFileSync: vi.fn(),
-    existsSync: (path: string) =>
-      path === '/tmp/fmkj-ai-detected-points-v2.json' ? false : fs.existsSync(path),
-  }
-})
+vi.mock('node:fs/promises', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:fs/promises')>()),
+  readFile: vi.fn().mockRejectedValue(new Error('empty test cache')),
+  writeFile: vi.fn(),
+  rename: vi.fn(),
+}))
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/y4sAAAAASUVORK5CYII=',

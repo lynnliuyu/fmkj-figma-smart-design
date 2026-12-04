@@ -238,6 +238,7 @@ export const Projects: CollectionConfig = {
       type: 'checkbox',
       defaultValue: false,
       access: {
+        create: fieldCmsAdminOnly,
         update: fieldCmsAdminOnly,
       },
       admin: {

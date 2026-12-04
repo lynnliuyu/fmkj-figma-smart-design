@@ -1,4 +1,8 @@
+import { randomUUID } from 'node:crypto'
+import sharp from 'sharp'
+
 import { relId } from '@/lib/access'
+import { rejectCrossOrigin } from '@/lib/ai-channels-http'
 import { allStyles, DOC_KIND_LIST, DOC_KINDS } from '@/documents/registry'
 import { appAuth } from '@/lib/app-auth'
 import { getPayloadClient } from '@/lib/payload'
@@ -20,6 +24,8 @@ const fail = (status: number, error: string, field?: string) =>
 
 /** 保存当前登录账号自己的抬头、默认内容、文档模板和插件开关（每个账号独立保存，互不覆盖）。 */
 export async function POST(request: Request) {
+  const crossOrigin = rejectCrossOrigin(request)
+  if (crossOrigin) return crossOrigin
   const user = await appAuth.getCurrentUser()
   if (!user) return fail(401, '登录已过期，请重新登录')
 
@@ -38,27 +44,36 @@ export async function POST(request: Request) {
   }
   if (!data.name) return fail(400, '请填写名称', 'name')
 
-  const payload = await getPayloadClient()
   const images: Record<string, string | null> = {}
+  const uploads = []
   for (const key of ['logo', 'qrCode'] as const) {
-    if (form.get(`${key}Remove`) === '1') images[key] = null
+    if (form.get(key + 'Remove') === '1') images[key] = null
     const file = form.get(key)
     if (!(file instanceof File) || file.size === 0) continue
-    if (!['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'].includes(file.type))
-      return fail(400, '图片仅支持 PNG、JPG、WebP、SVG', key)
+    const format = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/webp': 'webp' } as const
+    if (!Object.hasOwn(format, file.type)) return fail(400, '图片仅支持 PNG、JPG、WebP', key)
     if (file.size > MAX_IMAGE) return fail(400, '图片不能超过 3MB', key)
+    const data = Buffer.from(await file.arrayBuffer())
+    const extension = format[file.type as keyof typeof format]
+    const metadata = await sharp(data)
+      .metadata()
+      .catch(() => null)
+    if (metadata?.format !== extension) return fail(400, '图片内容与格式不符', key)
+    uploads.push({
+      key,
+      file: { data, mimetype: file.type, name: randomUUID() + '.' + extension, size: data.length },
+    })
+  }
+
+  const payload = await getPayloadClient()
+  for (const { key, file } of uploads) {
     try {
       const media = await payload.create({
         collection: 'media',
-        data: { alt: `${data.name} ${key === 'logo' ? 'Logo' : '二维码'}` },
-        file: {
-          data: Buffer.from(await file.arrayBuffer()),
-          mimetype: file.type,
-          name: file.name,
-          size: file.size,
-        },
+        data: { alt: data.name + (key === 'logo' ? ' Logo' : ' 二维码') },
+        file,
         user,
-        // Media 默认只允许 CMS 管理员上传；此处已校验成员登录，且只写入受限类型和大小的图片。
+        // 此入口只允许成员为自己的抬头上传经过校验的图片。
         overrideAccess: true,
       })
       images[key] = String(media.id)

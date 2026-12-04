@@ -1,9 +1,12 @@
 import type { User } from '@/payload-types'
 import { getPayloadClient } from '@/lib/payload'
+import { withProjectLock } from '@/lib/project-lock'
 import {
+  canManageProject,
   hashSharePassword,
   isShareExpired,
   parseShareConfig,
+  presentShareConfig,
   type ShareConfig,
 } from '@/lib/project-access'
 
@@ -23,7 +26,9 @@ export type ShareSettingsPatch = {
   password?: string | null
 }
 
-export type ShareSettingsResult = { ok: true; config: ShareConfig } | { ok: false; error: string }
+export type ShareSettingsResult =
+  | { ok: true; config: ReturnType<typeof presentShareConfig> }
+  | { ok: false; error: string }
 
 const MAX_PASSWORD_LEN = 64
 
@@ -44,63 +49,67 @@ export async function saveShareSettings(
 ): Promise<ShareSettingsResult> {
   const payload = await getPayloadClient()
 
-  // 读现有配置：shareConfig 只有 CMS 管理员有字段读权限，成员身份读不到，
-  // 所以这里必须以系统身份读一次（与归档页的做法一致）。
-  const doc = await payload
-    .findByID({
-      collection: 'projects',
-      id: projectId,
-      depth: 0,
-      overrideAccess: true,
-      select: { shareConfig: true } as never,
-    })
-    .catch(() => null)
-  if (!doc) return { ok: false, error: '项目不存在或无权访问' }
-
-  const current = parseShareConfig((doc as unknown as { shareConfig?: unknown }).shareConfig)
-  const next: ShareConfig = { ...current }
-
-  if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled
-  if (patch.role === 'edit' || patch.role === 'read') next.role = patch.role
-
-  if ('expiresAt' in patch) {
-    if (patch.expiresAt == null || patch.expiresAt === '') {
-      next.expiresAt = null
-    } else {
-      const t = Date.parse(String(patch.expiresAt))
-      if (!Number.isFinite(t)) return { ok: false, error: '过期时间格式不正确' }
-      next.expiresAt = new Date(t).toISOString()
-    }
-  }
-
-  if ('password' in patch) {
-    if (patch.password == null || patch.password === '') {
-      next.passwordHash = null
-    } else {
-      const pw = String(patch.password)
-      if (pw.length < 4) return { ok: false, error: '访问密码至少 4 位' }
-      if (pw.length > MAX_PASSWORD_LEN)
-        return { ok: false, error: `访问密码不超过 ${MAX_PASSWORD_LEN} 位` }
-      next.passwordHash = hashSharePassword(pw)
-    }
-  }
-
-  // 交互层面的防呆：开着一个已经过期的链接没有意义，直接拒绝更容易发现问题。
-  if (next.enabled && isShareExpired(next)) {
-    return { ok: false, error: '过期时间早于当前时间，链接开启后立刻就会失效' }
-  }
-
   try {
-    await payload.update({
-      collection: 'projects',
-      id: projectId,
-      data: { shareConfig: next } as never,
-      user,
-      overrideAccess: false,
-      depth: 0,
-      select: { shareConfig: true } as never,
+    return await withProjectLock(payload, projectId, async (req) => {
+      // 读现有配置：shareConfig 只有 CMS 管理员有字段读权限，成员身份读不到，
+      // 所以这里必须以系统身份读一次（与归档页的做法一致）。
+      const doc = await payload
+        .findByID({
+          collection: 'projects',
+          id: projectId,
+          depth: 0,
+          req,
+          overrideAccess: true,
+          select: { owner: true, collaborators: true, shareConfig: true },
+        })
+        .catch(() => null)
+      if (!doc || !canManageProject(doc as never, user.id))
+        return { ok: false, error: '只有项目负责人可以修改分享设置' }
+
+      const current = parseShareConfig((doc as unknown as { shareConfig?: unknown }).shareConfig)
+      const next: ShareConfig = { ...current }
+
+      if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled
+      if (patch.role === 'edit' || patch.role === 'read') next.role = patch.role
+
+      if (patch.expiresAt !== undefined) {
+        if (patch.expiresAt == null || patch.expiresAt === '') {
+          next.expiresAt = null
+        } else {
+          const t = Date.parse(String(patch.expiresAt))
+          if (!Number.isFinite(t)) return { ok: false, error: '过期时间格式不正确' }
+          next.expiresAt = new Date(t).toISOString()
+        }
+      }
+
+      if (patch.password !== undefined) {
+        if (patch.password == null || patch.password === '') {
+          next.passwordHash = null
+        } else {
+          const pw = String(patch.password)
+          if (pw.length < 4) return { ok: false, error: '访问密码至少 4 位' }
+          if (pw.length > MAX_PASSWORD_LEN)
+            return { ok: false, error: `访问密码不超过 ${MAX_PASSWORD_LEN} 位` }
+          next.passwordHash = hashSharePassword(pw)
+        }
+      }
+
+      // 交互层面的防呆：开着一个已经过期的链接没有意义，直接拒绝更容易发现问题。
+      if (next.enabled && isShareExpired(next)) {
+        return { ok: false, error: '过期时间早于当前时间，链接开启后立刻就会失效' }
+      }
+
+      await payload.update({
+        collection: 'projects',
+        id: projectId,
+        data: { shareConfig: next } as never,
+        user,
+        overrideAccess: true,
+        depth: 0,
+        req,
+      })
+      return { ok: true, config: presentShareConfig(next) }
     })
-    return { ok: true, config: next }
   } catch (error) {
     console.error('[projects] save share settings failed', error)
     return { ok: false, error: '保存失败，请稍后重试' }

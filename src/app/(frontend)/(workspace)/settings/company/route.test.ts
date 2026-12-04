@@ -1,3 +1,4 @@
+import sharp from 'sharp'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -194,14 +195,49 @@ describe('POST /settings/company', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
-  it('上传合法图片时创建 media 并写入关系 id', async () => {
-    const form = makeForm({ name: '新公司名' })
-    form.set('logo', new File([new Uint8Array(16)], 'logo.png', { type: 'image/png' }))
-    const res = await POST(request(form))
-    expect(res.status).toBe(200)
-    expect(mediaCreate).toHaveBeenCalledTimes(1)
-    const data = update.mock.calls[0]![0].data as { companyProfile: Record<string, unknown> }
-    expect(data.companyProfile.logo).toBe('media-new')
+  it.each(['png', 'jpeg', 'webp'] as const)(
+    '上传合法 %s 时创建 media 并写入关系 id',
+    async (format) => {
+      const form = makeForm({ name: '新公司名' })
+      const image = await sharp({
+        create: { width: 2, height: 2, channels: 3, background: '#fff' },
+      })
+        .toFormat(format)
+        .toBuffer()
+      form.set(
+        'logo',
+        new File([new Uint8Array(image)], 'logo.' + format, { type: 'image/' + format }),
+      )
+      const res = await POST(request(form))
+      expect(res.status).toBe(200)
+      expect(mediaCreate).toHaveBeenCalledTimes(1)
+      const data = update.mock.calls[0]![0].data as { companyProfile: Record<string, unknown> }
+      expect(data.companyProfile.logo).toBe('media-new')
+    },
+  )
+
+  it.each(['image/svg+xml', 'image/png'])('拒绝 SVG 内容或标错类型的上传（%s）', async (type) => {
+    const form = makeForm()
+    form.set(
+      'logo',
+      new File(['<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'], 'logo.svg', {
+        type,
+      }),
+    )
+    expect((await POST(request(form))).status).toBe(400)
+    expect(mediaCreate).not.toHaveBeenCalled()
+  })
+
+  it('跨站提交在读取会话和表单前被拒绝', async () => {
+    const res = await POST(
+      new Request('http://localhost/settings/company', {
+        method: 'POST',
+        headers: { host: 'localhost', origin: 'https://other.example' },
+        body: makeForm(),
+      }),
+    )
+    expect(res.status).toBe(403)
+    expect(mocks.getCurrentUser).not.toHaveBeenCalled()
   })
 
   it('logoRemove=1 时清空已有 logo', async () => {

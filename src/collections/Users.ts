@@ -1,6 +1,12 @@
 import type { Access, CollectionConfig } from 'payload'
 
-import { CACHE_TAGS, expireOnChange, expireOnDelete } from '@/lib/cache-tags'
+import {
+  CACHE_TAGS,
+  companyUserTag,
+  expireOnChange,
+  expireOnDelete,
+  expireTag,
+} from '@/lib/cache-tags'
 import { fieldCmsAdminOnly, isCmsAdmin, isMember } from '@/lib/access'
 import { DEFAULT_CONTRACT_TERMS } from '@/lib/contracts'
 import { cloneDemoProjectForUser } from '@/lib/demo-project'
@@ -29,7 +35,8 @@ export const Users: CollectionConfig = {
   },
   auth: {
     tokenExpiration: 60 * 60 * 24 * 7,
-    maxLoginAttempts: 0,
+    maxLoginAttempts: 8,
+    lockTime: 15 * 60 * 1000,
   },
   access: {
     admin: () => false,
@@ -49,13 +56,20 @@ export const Users: CollectionConfig = {
     afterChange: [
       expireOnChange(CACHE_TAGS.staff),
       async ({ doc, operation, req }) => {
+        expireTag(companyUserTag(doc.id))
         if (operation === 'create' && doc?.id) {
           await cloneDemoProjectForUser(doc.id, req)
         }
         return doc
       },
     ],
-    afterDelete: [expireOnDelete(CACHE_TAGS.staff)],
+    afterDelete: [
+      expireOnDelete(CACHE_TAGS.staff),
+      ({ doc }) => {
+        expireTag(companyUserTag(doc.id))
+        return doc
+      },
+    ],
   },
   fields: [
     { name: 'name', label: '姓名', type: 'text', required: true },

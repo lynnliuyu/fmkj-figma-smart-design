@@ -1,6 +1,6 @@
 import { APIError, type CollectionConfig, type Where } from 'payload'
 
-import { isCmsAdmin, isMember } from '@/lib/access'
+import { cmsAdminOnly, isCmsAdmin, isMember } from '@/lib/access'
 import { CACHE_TAGS, expireOnChange, expireOnDelete } from '@/lib/cache-tags'
 import {
   canReadMcpFloorFile,
@@ -33,8 +33,8 @@ export const Media: CollectionConfig = {
         return { or: [publicMedia, { filename: { like: MCP_FLOOR_PREFIX + scopedProject + '-' } }] }
       return isMember(req) || id || filename ? publicMedia : false
     },
-    update: ({ req }) => isCmsAdmin(req) || (req.user ? publicMedia : false),
-    delete: ({ req }) => isCmsAdmin(req) || (req.user ? publicMedia : false),
+    update: cmsAdminOnly,
+    delete: cmsAdminOnly,
   },
   hooks: {
     beforeChange: [

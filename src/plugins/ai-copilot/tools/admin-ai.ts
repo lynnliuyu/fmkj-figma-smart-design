@@ -506,22 +506,6 @@ export function normalizeArchiveSettings(
 
 /* ------------------------------ 危险操作拦截 ------------------------------ */
 
-/** 删除项目的前置规则（与 projects/actions.ts 的 deleteProject 一致）。 */
-export function projectDeleteBlock(input: {
-  isOwner: boolean
-  signedContracts: number
-}): string | null {
-  if (!input.isOwner) return '只有项目负责人可以删除项目'
-  if (input.signedContracts > 0) return '项目已有签订的合同，不能删除。可以在「归档」中归档项目。'
-  return null
-}
-
-/** 已签订的合同不能删除（与 Contracts 集合的 beforeDelete 一致）。 */
-export function contractDeleteBlock(status: string | null | undefined): string | null {
-  if (status === 'signed') return '已签订的合同不能删除，请先撤销签订（改为草稿）后再删除。'
-  return null
-}
-
 /* ------------------------------ 工具规格 ------------------------------ */
 
 export type AdminToolSpec = AiToolSpec & {
@@ -534,68 +518,6 @@ const projectIdParam = {
 }
 
 export const adminToolSpecs: AdminToolSpec[] = [
-  {
-    pluginId: null,
-    name: 'delete_project',
-    title: '删除项目',
-    description:
-      '永久删除一个项目。当用户明确说「把这个项目删了」「这个项目不要了」「删掉项目 XX」时调用。只有项目负责人（owner）可以删除；项目下已有已签订的合同时会被拒绝，此时应提示用户改用「归档」。删除时会级联删除项目下的报价单和未签合同，AI 对话保留但解除项目关联，操作不可撤销。',
-    cost: 1,
-    permissions: ['projects:write'],
-    scope: 'project',
-    mutates: true,
-    projectArg: 'projectId',
-    // 归档后的项目仍然允许负责人删除（与网页删除入口一致）
-    allowArchived: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        projectId: projectIdParam,
-      },
-    },
-  },
-  {
-    pluginId: null,
-    name: 'delete_quote',
-    title: '删除报价单',
-    description:
-      '永久删除一份报价单。当用户说「这份报价删掉」「第二版报价不要了」「把旧报价清掉」时调用。只能删除自己有权访问的项目里的报价；已用于任何合同（尤其是已签订合同）的报价不能删除，此时应提示用户先删除/撤销合同。操作不可撤销。',
-    cost: 0.5,
-    permissions: ['quotes:write'],
-    scope: 'workspace',
-    mutates: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        quoteId: {
-          type: 'string',
-          description: '要删除的报价单 ID（可通过 get_project_details 查询）',
-        },
-      },
-      required: ['quoteId'],
-    },
-  },
-  {
-    pluginId: null,
-    name: 'delete_contract',
-    title: '删除合同',
-    description:
-      '永久删除一份施工合同。当用户说「合同删了重做」「这份合同不要了」时调用。只能删除自己有权访问的项目里的合同；已签订的合同严禁删除，必须先撤销签订（改回草稿）才能删除。操作不可撤销。',
-    cost: 0.5,
-    permissions: ['contracts:write'],
-    scope: 'workspace',
-    mutates: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        contractId: {
-          type: 'string',
-          description: '要删除的合同 ID（可通过 get_project_details 查询）',
-        },
-      },
-      required: ['contractId'],
-    },
-  },
   {
     pluginId: null,
     name: 'create_product',

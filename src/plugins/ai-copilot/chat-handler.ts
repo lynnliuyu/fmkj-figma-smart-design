@@ -1,5 +1,5 @@
 import { getCompanyInfo } from '@/lib/cached-data'
-import { isBusinessRejection } from '@/lib/credit-charge'
+import { isBusinessRejection, reserveAiUsage } from '@/lib/credit-charge'
 import { getPayloadClient } from '@/lib/payload'
 import { loadProjectDocs } from '@/lib/project-docs'
 import { recordAiErrorDiagnostic } from '@/lib/usage-diagnostics'
@@ -137,7 +137,7 @@ function compactHistoryContent(content: string, keepFull: boolean): string {
 function imageFacts(
   img: { mediaId?: string | null; url?: string | null; kind?: string | null; name?: string },
   i: number,
-  bundle = getCachedDetectedBundle(img.mediaId, img.url),
+  bundle: CachedDetectedBundle | null = null,
 ) {
   const kind = (bundle?.imageKind ?? img.kind ?? 'floor-plan') as UploadImageKind
   const parts = [`图${i + 1}「${img.name ?? '图片'}」：${IMAGE_KIND_LABEL[kind] ?? '图片'}`]
@@ -311,7 +311,8 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
     projectId ? loadProjectDocs(projectId, user).catch(() => null) : Promise.resolve(null),
     Promise.all(
       imageRefs.map(async (ref): Promise<ToolImage | null> => {
-        const kind = getCachedDetectedBundle(ref.mediaId, ref.url)?.imageKind ?? 'floor-plan'
+        const kind =
+          (await getCachedDetectedBundle(ref.mediaId, ref.url))?.imageKind ?? 'floor-plan'
         const dataUrl = await loadImageDataUrlForVision(
           { mediaId: ref.mediaId, url: ref.url },
           kind === 'floor-plan' ? 2048 : 1600,
@@ -388,6 +389,13 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
   const encoder = new TextEncoder()
 
   const displayModelLabel = (m: AiModelConfig) => `Auto · ${shortName(m)}`
+
+  const settle = await reserveAiUsage(payload, user.id, 'AI 对话').catch((error: unknown) => {
+    if (isBusinessRejection(error)) return fail(error.status, error.message)
+    console.error('[ai] chat reservation failed', error)
+    return fail(503, '积分服务暂不可用，请稍后重试')
+  })
+  if (settle instanceof Response) return settle
 
   const body$ = new ReadableStream({
     async start(controller) {
@@ -627,15 +635,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
         }
         if (!content.trim()) throw new AiError('AI 没有返回内容，请重试')
 
-        // 3) 计费与保存：余额不够本次实际用量时扣到 0 为止（调用前已确认余额 ≥ 1）
-        const fresh = await payload.findByID({
-          collection: 'users',
-          id: user.id,
-          depth: 0,
-          overrideAccess: true,
-          select: { aiCredits: true },
-        })
-        const cost = Math.min(ledger.credits(), Math.max(0, fresh.aiCredits ?? 0))
+        const cost = ledger.credits()
         const usage = {
           inputTokens: ledger.inputTokens,
           outputTokens: ledger.outputTokens,
@@ -651,7 +651,8 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
           model: savedModelId,
           toolCalls: toolLog.length ? toolLog : undefined,
           cost,
-          currentBalance: fresh.aiCredits ?? 0,
+          currentBalance: me.aiCredits ?? 0,
+          settle,
           reason: `AI 对话 · ${ledger.summary()}`,
           ledgerModel: activeModel.id,
         })
@@ -702,6 +703,10 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
         send({ type: 'error', error: errMsg, ...(rejected ? { code: 'billing_rejected' } : {}) })
         if (!(error instanceof AiError) && !rejected) console.error('[ai] chat failed', error)
       } finally {
+        const used = ledger.modelIds.length > 0 || ledger.tools.length > 0
+        await settle(used ? ledger.credits() : 0).catch((error: unknown) => {
+          console.error('[ai] chat settlement failed', error)
+        })
         clearInterval(heartbeat)
         closed = true
         try {

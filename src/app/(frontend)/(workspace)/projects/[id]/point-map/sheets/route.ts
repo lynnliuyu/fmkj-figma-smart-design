@@ -1,5 +1,6 @@
 import { appAuth } from '@/lib/app-auth'
 import { getPayloadClient } from '@/lib/payload'
+import { loadEditableProject, readableError } from '@/lib/project-guards'
 import { SHEET } from '@/lib/sheet-spec'
 
 const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status })
@@ -21,17 +22,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const { id } = await params
   const payload = await getPayloadClient()
-  const project = await payload
-    .findByID({
-      collection: 'projects',
-      id,
-      depth: 0,
-      user,
-      overrideAccess: false,
-      select: { name: true },
-    })
-    .catch(() => null)
-  if (!project) return fail(404, '项目不存在或已被删除')
+  const project = await loadEditableProject(payload, id, user).catch((error: unknown) => {
+    const status = (error as { status?: number })?.status ?? 500
+    return fail(status, readableError(error, '无法读取项目'))
+  })
+  if (project instanceof Response) return project
 
   const form = await request.formData().catch(() => null)
   const file = form?.get('file')

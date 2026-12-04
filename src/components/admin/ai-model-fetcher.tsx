@@ -735,26 +735,6 @@ export function AiModelFetcher() {
 
 /** 挂载在 /admin 首页顶部的快捷配置入口卡片，方便管理员一进后台就能直接点进「AI 设置」与「会员设置」 */
 export function AdminAiQuickBanner() {
-  const [syncing, setSyncing] = useState(false)
-  const [syncMsg, setSyncMsg] = useState<{ ok: boolean; text: string } | null>(null)
-
-  const syncGithub = async () => {
-    setSyncing(true)
-    setSyncMsg(null)
-    try {
-      const r = await fetch(`${API}/github-sync`, { method: 'POST', credentials: 'include' })
-      const d = (await r.json()) as { ok?: boolean; commit?: string; repo?: string; error?: string }
-      if (!r.ok || !d.ok) {
-        setSyncMsg({ ok: false, text: d.error ?? '推送失败' })
-      } else {
-        setSyncMsg({ ok: true, text: `已同步至 GitHub ${d.repo} (${d.commit})` })
-      }
-    } catch {
-      setSyncMsg({ ok: false, text: '网络错误' })
-    }
-    setSyncing(false)
-  }
-
   return (
     <div
       style={{
@@ -775,11 +755,6 @@ export function AdminAiQuickBanner() {
         <div style={{ fontSize: 12, color: 'var(--theme-elevation-500)' }}>
           配置文本和视觉模型、调整计费，或管理积分兑换码。
         </div>
-        {syncMsg ? (
-          <div style={{ marginTop: 6, fontSize: 12, color: syncMsg.ok ? '#16a34a' : '#dc2626' }}>
-            {syncMsg.text}
-          </div>
-        ) : null}
       </div>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <a
@@ -816,14 +791,6 @@ export function AdminAiQuickBanner() {
         >
           会员/积分兑换码
         </a>
-        <button
-          type="button"
-          disabled={syncing}
-          onClick={() => void syncGithub()}
-          style={{ ...btn, opacity: syncing ? 0.6 : 1 }}
-        >
-          {syncing ? '推送 GitHub 中…' : '推送更新至 GitHub'}
-        </button>
       </div>
     </div>
   )

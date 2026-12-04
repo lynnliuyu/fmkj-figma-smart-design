@@ -16,6 +16,10 @@ export type ShareConfig = {
   passwordHash?: string | null
 }
 
+export function presentShareConfig({ passwordHash, ...config }: ShareConfig) {
+  return { ...config, hasPassword: Boolean(passwordHash) }
+}
+
 export type CollaboratorItem = {
   id?: string | null
   user: string | number | User
@@ -52,7 +56,7 @@ export function parseShareConfig(raw: unknown): ShareConfig {
 export function isShareExpired(cfg: Pick<ShareConfig, 'expiresAt'>): boolean {
   if (!cfg.expiresAt) return false
   const t = Date.parse(cfg.expiresAt)
-  return Number.isFinite(t) && t < Date.now()
+  return !Number.isFinite(t) || t <= Date.now()
 }
 
 /** 生成访问密码的存储摘要（与校验共用，避免两处算法漂移）。 */

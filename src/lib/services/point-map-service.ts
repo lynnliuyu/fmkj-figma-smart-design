@@ -3,6 +3,7 @@ import { getCatalog } from '@/lib/cached-data'
 import { categoryOfType, isDeviceType } from '@/lib/device-types'
 import { coverageOverrides } from '@/lib/device-coverage'
 import { getPayloadClient } from '@/lib/payload'
+import { pointMapRevision, withPointMapWrite } from '@/lib/point-map-write'
 import {
   analyzeScene,
   buildAreaElements,
@@ -22,7 +23,7 @@ import type { User } from '@/payload-types'
 /**
  * 点位图的服务端编辑（微信小程序、AI 工具共用）。
  * 保存规则与网页编辑器的 /point-map/data 接口一致：压缩场景、不再使用的图片键写成 null、限制 190KB。
- * 注意：网页编辑器打开期间保存会覆盖服务端的修改，多端同时编辑同一项目时以最后保存的为准。
+ * 保存时核对读取场景的版本，出现其他修改时返回冲突。
  */
 const MAX_BYTES = 190 * 1024
 
@@ -62,6 +63,7 @@ async function loadScene(user: User, projectId: string) {
       appState: norm.appState,
     } as Scene,
     storedFiles,
+    revision: pointMapRevision(project.pointMap),
   }
 }
 
@@ -70,6 +72,7 @@ async function persistScene(
   projectId: string,
   scene: Scene,
   storedFiles: Record<string, unknown>,
+  revision: string,
 ): Promise<PointMapResult> {
   const pointMap = compactScene(scene.elements, scene.files, scene.appState)
   const bytes = Buffer.byteLength(JSON.stringify(pointMap))
@@ -83,15 +86,18 @@ async function persistScene(
   for (const key of Object.keys(storedFiles)) if (!(key in filesToSave)) filesToSave[key] = null
   try {
     const payload = await getPayloadClient()
-    await payload.update({
-      collection: 'projects',
-      id: projectId,
-      data: { pointMap: { ...pointMap, files: filesToSave } as never },
-      user,
-      overrideAccess: false,
-      depth: 0,
-      select: { updatedAt: true },
-    })
+    await withPointMapWrite(payload, projectId, user, revision, (_stored, req) =>
+      payload.update({
+        collection: 'projects',
+        id: projectId,
+        data: { pointMap: { ...pointMap, files: filesToSave } as never },
+        user,
+        overrideAccess: false,
+        depth: 0,
+        req,
+        select: { updatedAt: true },
+      }),
+    )
     return { ok: true }
   } catch (error) {
     const status = (error as { status?: number })?.status
@@ -156,7 +162,13 @@ export async function addPoint(
     productId: product.id,
   })
   loaded.scene.elements.push(...built)
-  const saved = await persistScene(user, projectId, loaded.scene, loaded.storedFiles)
+  const saved = await persistScene(
+    user,
+    projectId,
+    loaded.scene,
+    loaded.storedFiles,
+    loaded.revision,
+  )
   return saved.ok ? { ok: true, pointId: built[0].id, code } : saved
 }
 
@@ -231,7 +243,13 @@ export async function updatePoint(
   if (group) for (const b of built) b.groupIds = [group]
   const drop = new Set([el.id, label?.id].filter(Boolean) as string[])
   loaded.scene.elements = [...loaded.scene.elements.filter((e) => !drop.has(e.id)), ...built]
-  const saved = await persistScene(user, projectId, loaded.scene, loaded.storedFiles)
+  const saved = await persistScene(
+    user,
+    projectId,
+    loaded.scene,
+    loaded.storedFiles,
+    loaded.revision,
+  )
   return saved.ok ? { ok: true, pointId: el.id, code } : saved
 }
 
@@ -246,7 +264,7 @@ export async function deletePoint(
   if (!found) return { ok: false, error: '点位不存在或已被删除', status: 404 }
   const drop = new Set([found.el.id, found.label?.id].filter(Boolean) as string[])
   loaded.scene.elements = loaded.scene.elements.filter((e) => !drop.has(e.id))
-  return persistScene(user, projectId, loaded.scene, loaded.storedFiles)
+  return persistScene(user, projectId, loaded.scene, loaded.storedFiles, loaded.revision)
 }
 
 /**
@@ -342,7 +360,7 @@ export async function addSheetImage(
     )
     recognized++
   }
-  const saved = await persistScene(user, projectId, scene, loaded.storedFiles)
+  const saved = await persistScene(user, projectId, scene, loaded.storedFiles, loaded.revision)
   return saved.ok
     ? { ok: true, sheetId, sheetName: name, recognizedPoints: recognized, recognizedAreas }
     : saved

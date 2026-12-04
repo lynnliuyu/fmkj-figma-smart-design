@@ -66,6 +66,7 @@ const nextConfig: NextConfig = {
       },
     ]
     return [
+      { source: '/:path*', headers: securityHeaders },
       {
         // 带版本号（?v=）或文件名固定不变的静态图标：长期缓存
         source:
@@ -90,7 +91,7 @@ const nextConfig: NextConfig = {
         // 命中时仍走强缓存，未命中/出错时浏览器会回源确认，404 不会被钉死。
         source: '/api/media/file/:path*',
         headers: [
-          ...securityHeaders,
+          { key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" },
           {
             key: 'Cache-Control',
             value: 'public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400',
@@ -108,10 +109,6 @@ const nextConfig: NextConfig = {
           ...securityHeaders,
           { key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=2592000' },
         ],
-      },
-      {
-        source: '/:path*',
-        headers: securityHeaders,
       },
     ]
   },

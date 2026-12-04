@@ -12,6 +12,9 @@ vi.mock('@/lib/project-guards', () => ({
   readableError: () => 'x',
 }))
 
+vi.mock('@/lib/pg-row-lock', () => ({ lockRow: vi.fn() }))
+
+import { lockRow } from '@/lib/pg-row-lock'
 import { Contracts } from './Contracts'
 
 type Hook = (args: Record<string, unknown>) => Promise<Record<string, unknown>>
@@ -209,14 +212,11 @@ describe('合同金额与归属校验', () => {
 
 describe('合同编号与删除', () => {
   it('留空编号时自动生成当天流水号（取已有最大号 + 1）', async () => {
-    const find = vi.fn(async () => ({
-      docs: [{ number: 'HT20261030-01' }, { number: 'HT20261030-07' }, { number: 'x' }],
-    }))
-    const out = await beforeValidate({
-      data: { number: '' },
-      operation: 'create',
-      req: req({ find }),
-    })
+    vi.mocked(lockRow)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ max: '7' }])
+    const out = await beforeValidate({ data: { number: '' }, operation: 'create', req: req() })
+    expect(lockRow).toHaveBeenCalledTimes(2)
     expect(out.number).toMatch(/^HT\d{8}-08$/)
   })
 

@@ -9,12 +9,10 @@ vi.mock('@/lib/payload', () => ({ getPayloadClient: mocks.getPayloadClient }))
 
 import { coreAiSpec } from '../core-ai'
 import {
-  contractDeleteBlock,
   normalizeArchiveSettings,
   normalizeCompanySettings,
   normalizeCreateProduct,
   normalizeUpdateProduct,
-  projectDeleteBlock,
   toBoolean,
   toNumber,
   type AdminToolSpec,
@@ -36,13 +34,10 @@ const memberCtx = {
 const fail = (result: unknown) => result as { result: { error?: string; fieldErrors?: unknown } }
 
 describe('adminToolSpecs', () => {
-  it('导出 10 个日常管理工具，名称唯一且都有 handler', () => {
+  it('导出 7 个日常管理工具，名称唯一且都有 handler', () => {
     const names = adminToolSpecs.map((s) => s.name)
     expect(names.sort()).toEqual(
       [
-        'delete_project',
-        'delete_quote',
-        'delete_contract',
         'create_product',
         'update_product',
         'update_project_archive_settings',
@@ -70,14 +65,10 @@ describe('adminToolSpecs', () => {
   })
 
   it('危险操作带有正确的守卫元数据', () => {
-    expect(spec('delete_project')).toMatchObject({
-      mutates: true,
-      scope: 'project',
-      projectArg: 'projectId',
-      allowArchived: true,
-    })
-    expect(spec('delete_contract')).toMatchObject({ mutates: true })
-    expect(spec('delete_quote')).toMatchObject({ mutates: true })
+    for (const name of ['delete_project', 'delete_quote', 'delete_contract']) {
+      expect(spec(name)).toBeUndefined()
+      expect(adminToolHandlers[name]).toBeUndefined()
+    }
     expect(spec('update_project_archive_settings')).toMatchObject({
       mutates: true,
       scope: 'project',
@@ -88,7 +79,6 @@ describe('adminToolSpecs', () => {
   })
 
   it('工具描述包含触发场景，模型能据此直接调用', () => {
-    expect(spec('delete_project')?.description).toContain('把这个项目删了')
     expect(spec('update_product')?.description).toContain('涨到 399')
     expect(spec('save_after_sales_record')?.description).toContain('售后记录里加一条')
     expect(spec('update_project_archive_settings')?.description).toContain('分享链接')
@@ -315,18 +305,6 @@ describe('参数归一化', () => {
 })
 
 describe('危险操作与权限拦截', () => {
-  it('删除项目：只有负责人可删，有已签合同必须改为归档', () => {
-    expect(projectDeleteBlock({ isOwner: false, signedContracts: 0 })).toContain('负责人')
-    expect(projectDeleteBlock({ isOwner: true, signedContracts: 1 })).toContain('归档')
-    expect(projectDeleteBlock({ isOwner: true, signedContracts: 0 })).toBeNull()
-  })
-
-  it('删除合同：已签订必须拒绝并提示先撤销签订', () => {
-    expect(contractDeleteBlock('signed')).toContain('撤销签订')
-    expect(contractDeleteBlock('draft')).toBeNull()
-    expect(contractDeleteBlock(undefined)).toBeNull()
-  })
-
   it('公司设置的敏感字段在进库前被拒绝', async () => {
     mocks.getPayloadClient.mockClear()
     const res = await adminToolHandlers.update_company_settings(
@@ -339,9 +317,6 @@ describe('危险操作与权限拦截', () => {
 
   it('缺少必要参数时返回结构化错误而不是静默吞掉', async () => {
     const cases = [
-      adminToolHandlers.delete_project({}, memberCtx),
-      adminToolHandlers.delete_quote({}, memberCtx),
-      adminToolHandlers.delete_contract({}, memberCtx),
       adminToolHandlers.update_project_archive_settings({}, memberCtx),
       adminToolHandlers.list_after_sales({}, memberCtx),
       adminToolHandlers.save_after_sales_record({ title: '检修' }, memberCtx),

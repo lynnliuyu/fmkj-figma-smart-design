@@ -1,6 +1,6 @@
 import { relId } from '@/lib/access'
 import { APP_NAME } from '@/lib/brand'
-import { CACHE_TAGS } from '@/lib/cache-tags'
+import { CACHE_TAGS, companyUserTag } from '@/lib/cache-tags'
 import { deviceTypeOf } from '@/lib/device-types'
 import { memoize } from '@/lib/memo-cache'
 import { getPayloadClient } from '@/lib/payload'
@@ -327,7 +327,7 @@ export async function getCompanyInfo(userId?: string | number | null): Promise<C
   const uid = String(userId)
   return memoize(
     `company-user-v2:${uid}`,
-    [CACHE_TAGS.company, CACHE_TAGS.staff],
+    [CACHE_TAGS.company, companyUserTag(uid)],
     TTL,
     async (): Promise<CompanyInfo> => {
       const [base, payload] = await Promise.all([getBaseCompanyInfo(), getPayloadClient()])

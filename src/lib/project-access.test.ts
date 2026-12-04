@@ -59,8 +59,8 @@ describe('isShareExpired', () => {
     expect(isShareExpired({ expiresAt: '2999-01-01T00:00:00.000Z' })).toBe(false)
   })
 
-  it('无法解析的时间串不判为过期（宁可放行，不误锁客户）', () => {
-    expect(isShareExpired({ expiresAt: '不是时间' })).toBe(false)
+  it('拒绝无法解析的过期时间', () => {
+    expect(isShareExpired({ expiresAt: '不是时间' })).toBe(true)
   })
 })
 

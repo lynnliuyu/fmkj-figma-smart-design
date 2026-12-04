@@ -164,6 +164,9 @@ jobs:
           SMOKE_PROJECT_ID: ${{ steps.seed.outputs.project_id }}
         run: node e2e/smoke.mjs
 
+      - name: 后端权限与并发冒烟测试
+        run: node e2e/issue289-backend.mjs
+
       - name: 失败时上传证据
         if: failure()
         uses: actions/upload-artifact@v4

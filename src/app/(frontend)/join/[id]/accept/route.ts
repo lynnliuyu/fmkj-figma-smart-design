@@ -1,7 +1,10 @@
 import { relId } from '@/lib/access'
+import { authRateLimit } from '@/lib/rate-limit'
 import { appAuth } from '@/lib/app-auth'
 import { getPayloadClient } from '@/lib/payload'
-import { parseShareConfig, type CollaboratorItem } from '@/lib/project-access'
+import { withProjectLock } from '@/lib/project-lock'
+import { rejectCrossOrigin } from '@/lib/ai-channels-http'
+import { parseShareConfig, shareLinkState, type CollaboratorItem } from '@/lib/project-access'
 
 const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status })
 
@@ -11,12 +14,15 @@ const fail = (status: number, error: string) => Response.json({ ok: false, error
  * 不开放陌生访客自助注册，防止通过分享链接越权进入工作区。
  */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+  const crossOrigin = rejectCrossOrigin(request)
+  if (crossOrigin) return crossOrigin
   const { id } = await context.params
   const body = (await request.json().catch(() => ({}))) as {
     token?: string
     mode?: 'current' | 'login'
     email?: string
     password?: string
+    sharePassword?: string
   }
   const token = typeof body.token === 'string' ? body.token.trim() : ''
   if (!token) return fail(400, '协作邀请链接缺少凭证')
@@ -38,15 +44,17 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     collaborators?: CollaboratorItem[] | null
     shareConfig?: unknown
   }
-  const shareConfig = parseShareConfig(rawProj.shareConfig)
-  if (!shareConfig.enabled || shareConfig.token !== token) {
-    return fail(403, '该协作链接已失效或已被项目管理员关闭')
-  }
+  const state = shareLinkState(rawProj.shareConfig, token, body.sharePassword)
+  if (state.status === 'password-required') return fail(403, '请输入正确的协作访问密码')
+  if (state.status === 'expired') return fail(403, '该协作链接已过期')
+  if (state.status !== 'ok') return fail(403, '该协作链接已失效或已被项目管理员关闭')
 
   let user = await appAuth.getCurrentUser()
   if (body.mode === 'login') {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
     const password = typeof body.password === 'string' ? body.password : ''
+    const limited = authRateLimit(request, 'password', email)
+    if (limited) return limited
     if (!email || !password) return fail(400, '请输入邮箱和密码')
     const res = await appAuth.login(email, password)
     if (!res.ok) return fail(401, res.error)
@@ -56,38 +64,36 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (!user) return fail(401, '请先使用已有成员账号登录以加入项目协作')
 
   const uid = String(user.id)
-  const ownerId = relId(project.owner)
-  if (ownerId && ownerId !== uid) {
-    const currentCollabs = (rawProj.collaborators ?? []).map((c) => ({
-      user: relId(c.user)!,
-      role: c.role,
-      joinedAt: c.joinedAt ?? new Date().toISOString(),
-    }))
-    const existingIdx = currentCollabs.findIndex((c) => c.user === uid)
-    if (existingIdx >= 0) {
-      // 如果新链接是 edit 权限，升级已有 read 协作者的权限
-      if (shareConfig.role === 'edit' && currentCollabs[existingIdx].role !== 'edit') {
-        currentCollabs[existingIdx].role = 'edit'
-      }
-    } else {
-      currentCollabs.push({
-        user: uid,
-        role: shareConfig.role,
-        joinedAt: new Date().toISOString(),
-      })
-    }
-    await payload.update({
+  return withProjectLock(payload, id, async (req) => {
+    const latest = await payload.findByID({
       collection: 'projects',
-      id: project.id,
-      data: { collaborators: currentCollabs } as never,
-      overrideAccess: true,
+      id,
       depth: 0,
+      overrideAccess: true,
+      req,
+      select: { owner: true, collaborators: true, shareConfig: true },
     })
-  }
-
-  return Response.json({
-    ok: true,
-    projectId: String(project.id),
-    role: !ownerId || ownerId === uid ? 'owner' : shareConfig.role,
+    if (shareLinkState(latest.shareConfig, token, body.sharePassword).status !== 'ok')
+      return fail(403, '该协作链接已变更，请重新打开邀请链接')
+    const shareConfig = parseShareConfig(latest.shareConfig)
+    const ownerId = relId(latest.owner)
+    if (ownerId && ownerId !== uid) {
+      const current = (latest.collaborators ?? []).map((c) => ({ ...c, user: relId(c.user)! }))
+      const existing = current.find((entry) => entry.user === uid)
+      if (!existing)
+        current.push({ user: uid, role: shareConfig.role, joinedAt: new Date().toISOString() })
+      if (existing && shareConfig.role === 'edit') existing.role = 'edit'
+      if (!existing || shareConfig.role === 'edit')
+        await payload.update({
+          collection: 'projects',
+          id,
+          req,
+          data: { collaborators: current },
+          overrideAccess: true,
+          depth: 0,
+        })
+      return Response.json({ ok: true, projectId: id, role: existing?.role ?? shareConfig.role })
+    }
+    return Response.json({ ok: true, projectId: id, role: 'owner' })
   })
 }

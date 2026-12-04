@@ -1,6 +1,7 @@
 import type { TokenUsage } from './billing'
 import type { loadProjectDocs } from '@/lib/project-docs'
 import type { PluginFlags } from '@/plugins/state'
+import { assertChannelBaseUrl, resolveAndAssertPublicHost } from '@/lib/ai-channels-url-guard'
 
 import {
   activePluginPromptLines,
@@ -19,7 +20,6 @@ import {
   enabledAiModels,
   isAiProviderChannelId,
   visionScore,
-  normalizeCustomBaseUrl,
   type AiModelConfig,
 } from './templates'
 
@@ -32,22 +32,12 @@ export {
   type ToolContext,
 }
 
-function isPrivateOrLocalHost(hostname: string): boolean {
-  const h = hostname.toLowerCase()
-  if (
-    h === 'localhost' ||
-    h === '0.0.0.0' ||
-    h === '[::1]' ||
-    h.endsWith('.local') ||
-    h.endsWith('.internal') ||
-    h.endsWith('.localhost')
-  ) {
-    return true
+function validatedChannelEndpoint(raw: unknown) {
+  try {
+    return assertChannelBaseUrl(raw) + '/chat/completions'
+  } catch {
+    return ''
   }
-  if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(h)) return true
-  const m172 = /^172\.(\d+)\./.exec(h)
-  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true
-  return false
 }
 
 /**
@@ -66,11 +56,11 @@ export function resolveModelEndpoint(
 } {
   // 自定义渠道：地址与变量名已在 parseAiModels 中校验（公网 HTTPS、AI_ 前缀），这里再校验一次
   if (model?.channelId === 'custom') {
-    const base = normalizeCustomBaseUrl(model.baseUrl)
+    const url = validatedChannelEndpoint(model.baseUrl)
     const envKey = model.apiKeyEnv && CUSTOM_KEY_ENV_RE.test(model.apiKeyEnv) ? model.apiKeyEnv : ''
     return {
-      url: base ? `${base}/chat/completions` : '',
-      apiKey: base && envKey ? process.env[envKey]?.trim() || null : null,
+      url,
+      apiKey: url && envKey ? process.env[envKey]?.trim() || null : null,
       envKey,
     }
   }
@@ -78,22 +68,9 @@ export function resolveModelEndpoint(
   const channel = AI_PROVIDER_CHANNELS[channelId]
 
   if (channelId === 'newapi') {
-    const rawBase = (process.env.NEWAPI_BASE_URL || process.env.APP_OPENAI_BASE_URL || '')
-      .trim()
-      .replace(/\/+$/, '')
-    let validUrl = ''
-    if (rawBase) {
-      try {
-        const parsed = new URL(
-          rawBase.endsWith('/chat/completions') ? rawBase : `${rawBase}/chat/completions`,
-        )
-        if (parsed.protocol === 'https:' && !isPrivateOrLocalHost(parsed.hostname)) {
-          validUrl = parsed.toString()
-        }
-      } catch {
-        validUrl = ''
-      }
-    }
+    const validUrl = validatedChannelEndpoint(
+      process.env.NEWAPI_BASE_URL || process.env.APP_OPENAI_BASE_URL,
+    )
     const apiKey = (process.env.NEWAPI_API_KEY || process.env.ONEAPI_KEY || '').trim() || null
     return {
       url: validUrl,
@@ -203,6 +180,7 @@ async function postOnce(
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'error',
     })
   } catch (error) {
     throw new AiError(
@@ -212,6 +190,14 @@ async function postOnce(
     )
   }
   return res
+}
+
+export async function assertModelDestination(model: AiModelConfig, url: string) {
+  if (model.channelId === 'custom' || model.channelId === 'newapi') {
+    await resolveAndAssertPublicHost(new URL(url).hostname).catch(() => {
+      throw new AiError('AI 渠道地址无法安全连接')
+    })
+  }
 }
 
 function toModelConfig(modelOrId: AiModelConfig | string): AiModelConfig {
@@ -232,6 +218,7 @@ async function post(
       503,
     )
   }
+  await assertModelDestination(model, url)
   const apiModel = model.apiModel || model.id
   const payloadBody: Record<string, unknown> = { ...body, model: apiModel }
   let res = await postOnce(url, apiKey, payloadBody, timeoutMs)

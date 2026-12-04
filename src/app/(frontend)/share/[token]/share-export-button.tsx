@@ -19,7 +19,15 @@ type ExportState = {
   previewImages: string[]
 }
 
-export function ShareExportButton({ projectName }: { projectName: string }) {
+export function ShareExportButton({
+  projectName,
+  shareToken,
+  projectId,
+}: {
+  projectName: string
+  shareToken: string
+  projectId: string
+}) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<ExportState | null>(null)
   const [copied, setCopied] = useState(false)
@@ -49,7 +57,11 @@ export function ShareExportButton({ projectName }: { projectName: string }) {
       try {
         const res = await fetch(`/print/export-file?name=${encodeURIComponent(fullFileName)}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/pdf' },
+          headers: {
+            'Content-Type': 'application/pdf',
+            'x-share-token': shareToken,
+            'x-share-project': projectId,
+          },
           body: bundle.blob,
         })
         const data = (await res.json().catch(() => null)) as {

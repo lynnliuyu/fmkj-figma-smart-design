@@ -202,11 +202,16 @@ export async function setContractStatusFor(
   signedAt?: unknown,
 ): Promise<ContractResult> {
   if (!isContractStatus(status)) return { ok: false, error: '状态无效' }
-  const date =
-    status === 'signed' && typeof signedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(signedAt)
-      ? new Date(`${signedAt}T12:00:00+08:00`).toISOString()
-      : undefined
   try {
+    let date: string | undefined
+    if (status === 'signed' && signedAt != null && signedAt !== '') {
+      if (typeof signedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(signedAt))
+        return { ok: false, error: '签订日期无效' }
+      const parsed = new Date(`${signedAt}T12:00:00+08:00`)
+      if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== signedAt)
+        return { ok: false, error: '签订日期无效' }
+      date = parsed.toISOString()
+    }
     const payload = await getPayloadClient()
     await payload.update({
       collection: 'contracts',

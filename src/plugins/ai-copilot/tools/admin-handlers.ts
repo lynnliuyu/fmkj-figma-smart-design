@@ -11,9 +11,7 @@ import { readableError } from '@/lib/project-guards'
 import { getPluginFlags } from '@/plugins/state'
 import type { User } from '@/payload-types'
 
-import { deleteContractById } from '@/lib/services/contract-service'
 import { saveDeliverables } from '@/lib/services/deliverables-service'
-import { deleteQuoteById } from '@/lib/services/quote-service'
 import {
   deleteServiceRecord,
   loadAfterSales,
@@ -25,12 +23,10 @@ import {
 import { saveShareSettings } from '@/lib/services/share-settings-service'
 
 import {
-  contractDeleteBlock,
   normalizeArchiveSettings,
   normalizeCompanySettings,
   normalizeCreateProduct,
   normalizeUpdateProduct,
-  projectDeleteBlock,
   type AdminFieldErrors,
   type Normalized,
 } from './admin-ai'
@@ -41,7 +37,6 @@ import type { AiToolHandler, ToolContext } from './context'
  *
  * 约束：
  * - 所有写入都带 `user` 且 `overrideAccess: false`，权限与业务规则由集合 access / hook 再兜底；
- * - 危险操作（删项目、删已签合同）在 handler 里先按网页规则预检，给出可读的中文原因；
  * - 校验失败返回 `{ error, fieldErrors }`，不静默吞掉。
  */
 
@@ -192,144 +187,6 @@ const COMPANY_FIELD_LABELS: Record<string, string> = {
 }
 
 export const adminToolHandlers: Record<string, AiToolHandler> = {
-  async delete_project(args, ctx) {
-    const projectId = text(args.projectId, 64) || text(ctx.projectId, 64)
-    if (!projectId) return failure('没有指定要删除的项目')
-
-    const payload = await getPayloadClient()
-    const project = await payload
-      .findByID({
-        collection: 'projects',
-        id: projectId,
-        depth: 0,
-        user: ctx.user,
-        overrideAccess: false,
-        select: { name: true, owner: true, status: true },
-      })
-      .catch(() => null)
-    if (!project) return failure('项目不存在或无权访问')
-
-    const isOwner = relId(project.owner) === String(ctx.user.id)
-    let signedContracts = 0
-    try {
-      const signed = await payload.count({
-        collection: 'contracts',
-        where: {
-          and: [{ project: { equals: projectId } }, { status: { equals: 'signed' } }],
-        },
-        user: ctx.user,
-        overrideAccess: false,
-      })
-      signedContracts = signed.totalDocs
-    } catch (error) {
-      console.error('[ai] count signed contracts failed', error)
-      return failure('检查项目合同时失败，请稍后重试')
-    }
-
-    const blocked = projectDeleteBlock({ isOwner, signedContracts })
-    if (blocked) return failure(blocked)
-
-    const byProject = { project: { equals: projectId } }
-    try {
-      // owner 校验在前，级联清理与 web action（projects/actions.ts::deleteProject）保持一致：
-      // 合同/报价/对话清理使用 overrideAccess:true，最后删除项目仍按当前成员权限执行。
-      // 这样既能把其他协作成员的 AI 对话解除关联，也能删除已归档项目（集合 beforeDelete 会按归档拦截成员）。
-      await payload.delete({ collection: 'contracts', where: byProject, overrideAccess: true })
-      await payload.delete({ collection: 'quotes', where: byProject, overrideAccess: true })
-      // 对话保留，只解除项目关联。
-      await payload.update({
-        collection: 'ai-conversations',
-        where: byProject,
-        data: { project: null } as never,
-        overrideAccess: true,
-      })
-      await payload.delete({
-        collection: 'projects',
-        id: projectId,
-        user: ctx.user,
-        overrideAccess: false,
-      })
-    } catch (error) {
-      console.error('[ai] delete project failed', error)
-      return failure(readableError(error, '删除失败，请稍后再试'))
-    }
-
-    ctx.mutated = true
-    // 删掉的正是当前对话关联的项目时，解除上下文，避免后续工具继续指向已删除 ID。
-    if (ctx.projectId === projectId) {
-      ctx.projectId = null
-      ctx.project = null
-    }
-    return {
-      result: { deleted: true, projectId, name: project.name },
-      summary: `已删除项目「${project.name}」，并清理了报价与未签合同`,
-      href: '/projects',
-      hrefLabel: '返回项目列表',
-    }
-  },
-
-  async delete_quote(args, ctx) {
-    const quoteId = text(args.quoteId, 64) || text(args.id, 64)
-    if (!quoteId) return failure('请提供要删除的报价单 ID')
-
-    const payload = await getPayloadClient()
-    const quote = await payload
-      .findByID({
-        collection: 'quotes',
-        id: quoteId,
-        depth: 0,
-        user: ctx.user,
-        overrideAccess: false,
-        select: { title: true, project: true },
-      })
-      .catch(() => null)
-    if (!quote) return failure('报价不存在或无权访问')
-
-    const result = await deleteQuoteById(ctx.user, quoteId)
-    if (!result.ok) return failure(result.error)
-
-    ctx.mutated = true
-    const projectId = relId(quote.project)
-    return {
-      result: { deleted: true, quoteId, title: quote.title },
-      summary: `已删除报价「${quote.title}」`,
-      ...(projectId ? { href: `/projects/${projectId}/quotes`, hrefLabel: '查看项目报价' } : {}),
-    }
-  },
-
-  async delete_contract(args, ctx) {
-    const contractId = text(args.contractId, 64) || text(args.id, 64)
-    if (!contractId) return failure('请提供要删除的合同 ID')
-
-    const payload = await getPayloadClient()
-    const contract = await payload
-      .findByID({
-        collection: 'contracts',
-        id: contractId,
-        depth: 0,
-        user: ctx.user,
-        overrideAccess: false,
-        select: { number: true, status: true, project: true },
-      })
-      .catch(() => null)
-    if (!contract) return failure('合同不存在或无权访问')
-
-    // 与 Contracts 集合 beforeDelete 相同的危险操作拦截，先给出明确提示。
-    const blocked = contractDeleteBlock(contract.status)
-    if (blocked) return failure(blocked)
-
-    const result = await deleteContractById(ctx.user, contractId)
-    if (!result.ok) return failure(result.error)
-
-    ctx.mutated = true
-    const projectId = relId(contract.project)
-    return {
-      result: { deleted: true, contractId, number: contract.number },
-      summary: `已删除合同「${contract.number}」`,
-      ...(projectId ? { href: `/projects/${projectId}/contract`, hrefLabel: '查看项目合同' } : {}),
-    }
-  },
-
   async create_product(args, ctx) {
     // 新增/改价已放开给所有 active 成员（2026-11-13 owner 批准），
     // 真正的权限由 Products 集合 access + user + overrideAccess:false 裁决。

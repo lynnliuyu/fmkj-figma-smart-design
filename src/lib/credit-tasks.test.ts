@@ -14,7 +14,12 @@ const mocks = vi.hoisted(() => ({ getPayloadClient: vi.fn(), lockRow: vi.fn() })
 vi.mock('@/lib/payload', () => ({ getPayloadClient: mocks.getPayloadClient }))
 vi.mock('@/lib/pg-row-lock', () => ({ lockRow: mocks.lockRow }))
 
-import { CREDIT_TASKS, grantTaskCreditIfEligible, isRealUserEmail } from './credit-tasks'
+import {
+  CREDIT_TASKS,
+  grantTaskCreditIfEligible,
+  isRealUserEmail,
+  loadAndSyncUserCreditTasks,
+} from './credit-tasks'
 import { redeemCodeForUser } from './services/membership-service'
 
 type FindArgs = { where: { reason: { equals: string } } }
@@ -35,6 +40,28 @@ describe('isRealUserEmail', () => {
     expect(isRealUserEmail('')).toBe(false)
     expect(isRealUserEmail(null)).toBe(false)
   })
+})
+
+it('消费流水超过 200 条时仍读取旧奖励，空项目跳过报价统计', async () => {
+  const reason = '任务奖励 · 生成首份报价单'
+  const recent = Array.from({ length: 201 }, () => ({ reason: 'AI 对话' }))
+  const count = vi.fn()
+  const find = vi.fn(async ({ collection, where }: { collection: string; where?: unknown }) => {
+    if (collection !== 'ai-credit-ledger') return { docs: [] }
+    const filters = (where as { and?: { reason?: { like: string } }[] })?.and
+    return {
+      docs: filters?.some((filter) => filter.reason?.like === '任务奖励 · %')
+        ? [{ reason }]
+        : recent.slice(0, 200),
+    }
+  })
+  mocks.getPayloadClient.mockResolvedValue({ find, count })
+  const result = await loadAndSyncUserCreditTasks({
+    id: 'u-1',
+    email: 'account@wx.fmkj.local',
+  } as never)
+  expect(result.tasks.find((task) => task.id === 'first_quote')).toMatchObject({ claimed: true })
+  expect(count).not.toHaveBeenCalled()
 })
 
 describe('grantTaskCreditIfEligible：每项任务终生只发一次', () => {

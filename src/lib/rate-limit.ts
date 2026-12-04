@@ -1,3 +1,5 @@
+import { isIP } from 'node:net'
+
 /**
  * 最小内存限流（按 key 计窗口内次数）。
  *
@@ -21,7 +23,9 @@ type Bucket = { count: number; resetAt: number }
 /** 同时跟踪的 key 上限。超出后按最老条目淘汰，**不清空**。 */
 const MAX_ENTRIES = 5000
 
-const buckets = new Map<string, Bucket>()
+// Next.js may load separate route bundles in one process. Share login limits across them.
+const app = globalThis as typeof globalThis & { __fmkjRateLimitBuckets?: Map<string, Bucket> }
+const buckets = (app.__fmkjRateLimitBuckets ??= new Map())
 
 export type RateLimitResult = { ok: true } | { ok: false; retryAfterSeconds: number }
 
@@ -78,6 +82,44 @@ export function consumeRateLimit(key: string, limit: number, windowMs: number): 
   }
   bucket.count += 1
   return { ok: true }
+}
+
+/** Caddy 重写 X-Forwarded-For，Nginx 则在末尾追加当前连接地址。 */
+export function requestIp(request: Request): string {
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() ?? ''
+  const real = request.headers.get('x-real-ip')?.trim() ?? ''
+  return isIP(forwarded) ? forwarded : isIP(real) ? real : 'unknown'
+}
+
+export function authRateLimit(
+  request: Request,
+  action: 'password' | 'send-code' | 'reset' | 'register',
+  email: string,
+) {
+  const window = 10 * 60 * 1000
+  const ipLimit = { password: 30, 'send-code': 10, reset: 20, register: 10 }
+  const accountLimit = { password: 10, 'send-code': 3, reset: 10, register: 10 }
+  const ip = consumeRateLimit(
+    'auth:' + action + ':ip:' + requestIp(request),
+    ipLimit[action],
+    window,
+  )
+  const result =
+    !ip.ok || !email
+      ? ip
+      : consumeRateLimit(
+          'auth:' + action + ':email:' + email.trim().toLowerCase().slice(0, 254),
+          accountLimit[action],
+          window,
+        )
+  if (result.ok) return null
+  return Response.json(
+    { ok: false, error: '请求过于频繁，请稍后再试' },
+    {
+      status: 429,
+      headers: { 'Retry-After': String(result.retryAfterSeconds) },
+    },
+  )
 }
 
 /** 测试用：清空所有计数。 */

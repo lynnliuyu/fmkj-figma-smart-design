@@ -2,6 +2,7 @@ import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
 import { getPluginFlags } from '@/plugins/state'
 import { getPayloadClient } from '@/lib/payload'
+import { loadEditableProject, readableError } from '@/lib/project-guards'
 import { convertDwg, DwgConvertError, getDwgSettings } from '@/plugins/dwg-converter'
 
 const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status })
@@ -12,21 +13,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!user) return fail(401, '登录已过期，请重新登录')
 
   const payload = await getPayloadClient()
+  const { id } = await params
+  const project = await loadEditableProject(payload, id, user).catch((error: unknown) => {
+    const status = (error as { status?: number })?.status ?? 500
+    return fail(status, readableError(error, '无法读取项目'))
+  })
+  if (project instanceof Response) return project
   const settings = getDwgSettings(payload.config)
   if (!settings) return fail(503, 'DWG 转换服务未配置')
-
-  const { id } = await params
-  const project = await payload
-    .findByID({
-      collection: 'projects',
-      id,
-      depth: 0,
-      user,
-      overrideAccess: false,
-      select: { name: true, owner: true },
-    })
-    .catch(() => null)
-  if (!project) return fail(404, '项目不存在或已被删除')
   if (!(await getPluginFlags(relId(project.owner) || user.id))['dwg-import'])
     return fail(404, '「DWG 导入」插件已关闭')
 

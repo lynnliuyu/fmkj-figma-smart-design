@@ -1,4 +1,6 @@
 import { fail, mpRoute, ok } from '@/lib/mp/http'
+import { getPayloadClient } from '@/lib/payload'
+import { loadEditableProject } from '@/lib/project-guards'
 import { addSheetImage } from '@/lib/services/point-map-service'
 import {
   getCachedDetectedBundle,
@@ -14,6 +16,7 @@ import {
  * 需要导入点位时等待视觉识别，挂载模式只保存底图。
  */
 export const POST = mpRoute<{ id: string }>(async ({ request, user, params }) => {
+  await loadEditableProject(await getPayloadClient(), params.id, user)
   const sp = new URL(request.url).searchParams
   const rawMode = sp.get('mode')
   const recognize = sp.get('recognize') === '1'
@@ -26,7 +29,7 @@ export const POST = mpRoute<{ id: string }>(async ({ request, user, params }) =>
   })
   if (prepared.error) return prepared.error
   const up = prepared.upload!
-  const bundle = getCachedDetectedBundle(up.mediaId, up.url)
+  const bundle = await getCachedDetectedBundle(up.mediaId, up.url)
   const pointsToImport =
     mode === 'none'
       ? []

@@ -1,3 +1,4 @@
+import { authRateLimit } from '@/lib/rate-limit'
 import { getPayloadClient } from '@/lib/payload'
 import {
   bindOpenid,
@@ -15,6 +16,8 @@ export const POST = mpPublicRoute(async (request: Request) => {
   const body = await readJson(request)
   const email = text(body.email, 120).toLowerCase()
   const password = typeof body.password === 'string' ? body.password : ''
+  const limited = authRateLimit(request, 'password', email)
+  if (limited) return limited
   if (!email || !password) return fail(400, '请输入邮箱和密码')
   const rawTicket = text(body.ticket, 200)
   const ticket = await readToken(rawTicket, 'bind')
@@ -34,6 +37,9 @@ export const POST = mpPublicRoute(async (request: Request) => {
   if (existing && relId(existing.user) !== String(user.id))
     return fail(409, '这个微信已绑定其他账号，请先在后台解绑')
 
+  if (!(await readToken(rawTicket, 'bind', { consume: true })))
+    return fail(400, '绑定已超时，请重新点击微信登录', 'BIND_EXPIRED')
+
   try {
     await bindOpenid(
       String(user.id),
@@ -47,7 +53,6 @@ export const POST = mpPublicRoute(async (request: Request) => {
       return fail(409, '这个微信已绑定其他账号，请先在后台解绑')
     if (!latest) throw err
   }
-  await readToken(rawTicket, 'bind', { consume: true })
   const { token, expiresAt } = await issueToken('session', {
     userId: String(user.id),
     openid: ticket.openid,

@@ -1,3 +1,4 @@
+import { sql } from '@payloadcms/db-postgres'
 import {
   APIError,
   type Access,
@@ -9,6 +10,7 @@ import {
 import { cmsAdminOrMember, isCmsAdmin, isMember, relId } from '@/lib/access'
 import { CONTRACT_STATUSES, contractNumberPrefix, paymentPercentTotal } from '@/lib/contracts'
 import { assertProjectEditable } from '@/lib/project-guards'
+import { lockRow } from '@/lib/pg-row-lock'
 
 const readContractAccess: Access = ({ req }) => {
   if (isCmsAdmin(req)) return true
@@ -25,20 +27,19 @@ const readContractAccess: Access = ({ req }) => {
 /** 当天的下一个合同编号：HT20261030-01、-02 … */
 async function nextContractNumber(req: PayloadRequest) {
   const prefix = contractNumberPrefix()
-  const existing = await req.payload.find({
-    collection: 'contracts',
-    where: { number: { like: prefix } },
-    limit: 500,
-    depth: 0,
-    req,
-    overrideAccess: true,
-    select: { number: true },
-  })
-  const max = existing.docs.reduce((m, d) => {
-    const n = Number(String(d.number ?? '').split('-')[1])
-    return Number.isFinite(n) ? Math.max(m, n) : m
-  }, 0)
-  return `${prefix}-${String(max + 1).padStart(2, '0')}`
+  await lockRow(
+    req.payload,
+    req.transactionID,
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${'contract-number:' + prefix}, 0))`,
+  )
+  const [row] = await lockRow(
+    req.payload,
+    req.transactionID,
+    sql`SELECT max(split_part(number, '-', 2)::numeric) AS max
+        FROM contracts WHERE number ~ ${'^' + prefix + '-[0-9]+$'}`,
+  )
+  const max = BigInt(String(row?.max ?? 0))
+  return `${prefix}-${String(max + 1n).padStart(2, '0')}`
 }
 
 /** 签订后锁定的内容（收款登记除外）。 */
@@ -95,6 +96,11 @@ export const Contracts: CollectionConfig = {
         await assertProjectEditable(req, projectId)
 
         if (operation === 'create') {
+          await lockRow(
+            req.payload,
+            req.transactionID,
+            sql`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`,
+          )
           const existing = await req.payload.count({
             collection: 'contracts',
             where: { project: { equals: projectId } },

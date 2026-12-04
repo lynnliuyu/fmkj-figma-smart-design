@@ -15,6 +15,7 @@ type Entry = {
 
 const g = globalThis as unknown as { __fmkjMemoCache?: Map<string, Entry> }
 const store = (g.__fmkjMemoCache ??= new Map())
+const MAX_ENTRIES = 1000
 
 export function memoize<T>(
   key: string,
@@ -31,6 +32,7 @@ export function memoize<T>(
       refreshing: false,
     }
     store.set(key, entry)
+    if (store.size > MAX_ENTRIES) store.delete(store.keys().next().value!)
     entry.value.then(
       () => {
         entry.settled = true
@@ -46,6 +48,8 @@ export function memoize<T>(
   return (): Promise<T> => {
     const hit = store.get(key)
     if (!hit) return start().value as Promise<T>
+    store.delete(key)
+    store.set(key, hit)
     if (hit.expires <= Date.now() && hit.settled && !hit.refreshing) {
       hit.refreshing = true
       load().then(

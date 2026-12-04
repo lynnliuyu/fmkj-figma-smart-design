@@ -1,6 +1,5 @@
-import { hashToken } from '@/lib/mp/auth'
+import { confirmQrToken, readToken } from '@/lib/mp/auth'
 import { fail, mpRoute, ok, readJson, text } from '@/lib/mp/http'
-import { getPayloadClient } from '@/lib/payload'
 
 function extractTicket(raw: string): string {
   const trimmed = raw.trim()
@@ -34,20 +33,8 @@ export const GET = mpRoute(async ({ request }) => {
   if (!ticket || ticket.length < 20 || ticket.length > 60) {
     return fail(400, '无效的电脑端登录二维码')
   }
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'mp-sessions',
-    where: {
-      and: [{ tokenHash: { equals: hashToken(ticket) } }, { kind: { equals: 'web-ticket' } }],
-    },
-    limit: 1,
-    depth: 0,
-    overrideAccess: true,
-  })
-  const doc = docs[0]
-  if (!doc || new Date(doc.expiresAt).getTime() < Date.now()) {
-    return fail(400, '二维码已过期，请在电脑上点击刷新后重新扫码')
-  }
+  const doc = await readToken(ticket, 'web-ticket', { client: 'qr-pending' })
+  if (!doc) return fail(400, '二维码已过期，请在电脑上点击刷新后重新扫码')
   return ok({
     valid: true,
     issuedAt: doc.lastUsedAt || doc.createdAt,
@@ -63,32 +50,8 @@ export const POST = mpRoute(async ({ request, user }) => {
     return fail(400, '无效的电脑端登录二维码')
   }
 
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'mp-sessions',
-    where: {
-      and: [{ tokenHash: { equals: hashToken(ticket) } }, { kind: { equals: 'web-ticket' } }],
-    },
-    limit: 1,
-    depth: 0,
-    overrideAccess: true,
-  })
-  const doc = docs[0]
-  if (!doc || new Date(doc.expiresAt).getTime() < Date.now()) {
-    return fail(400, '二维码已过期，请在电脑上点击刷新后重新扫码')
-  }
-
-  await payload.update({
-    collection: 'mp-sessions',
-    id: doc.id,
-    data: {
-      user: user.id,
-      client: 'qr-confirmed',
-      lastUsedAt: new Date().toISOString(),
-    },
-    overrideAccess: true,
-    depth: 0,
-  })
+  if (!(await confirmQrToken(ticket, user.id)))
+    return fail(400, '二维码已被确认或已过期，请在电脑上刷新后重新扫码')
 
   return ok({ confirmed: true, name: user.name })
 })
