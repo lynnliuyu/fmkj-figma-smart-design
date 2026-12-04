@@ -1,4 +1,5 @@
 import { appAuth } from '@/lib/app-auth'
+import { authRateLimit } from '@/lib/rate-limit'
 import { verifyAndConsumeEmailOtp } from '@/lib/email-otp'
 import { getPayloadClient } from '@/lib/payload'
 
@@ -11,6 +12,8 @@ export async function POST(request: Request) {
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
   const code = typeof body.code === 'string' ? body.code.trim() : ''
   const password = typeof body.password === 'string' ? body.password : ''
+  const limited = authRateLimit(request, 'reset', email)
+  if (limited) return limited
 
   if (!email) return Response.json({ error: '请输入注册邮箱' }, { status: 400 })
   if (!password || password.length < 8) {

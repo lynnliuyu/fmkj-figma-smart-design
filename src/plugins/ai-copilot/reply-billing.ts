@@ -1,6 +1,6 @@
 import type { Payload } from 'payload'
 
-import { chargeAiCredits } from '@/lib/credit-charge'
+import { chargeAiCredits, type SettleAiUsage } from '@/lib/credit-charge'
 
 export type AssistantReplyBilling = {
   conversationId: string
@@ -17,6 +17,7 @@ export type AssistantReplyBilling = {
   reason: string
   /** 流水里记录的模型 id */
   ledgerModel: string
+  settle?: SettleAiUsage
 }
 
 export type AssistantReplyBillingResult = {
@@ -56,17 +57,23 @@ export async function saveAssistantReplyAndCharge(
     depth: 0,
   })
 
-  if (data.cost <= 0) {
+  if (!data.settle && data.cost <= 0) {
     return { messageId: reply.id, charged: 0, balance: data.currentBalance }
   }
 
-  const balanceAfter = await chargeAiCredits(payload, {
-    user: data.ownerId,
-    delta: -data.cost,
-    reason: data.reason,
-    model: data.ledgerModel,
-    message: reply.id,
-  })
+  const billed = data.settle
+    ? await data.settle(data.cost, { model: data.ledgerModel, message: String(reply.id) })
+    : {
+        charged: data.cost,
+        balance: await chargeAiCredits(payload, {
+          user: data.ownerId,
+          delta: -data.cost,
+          reason: data.reason,
+          model: data.ledgerModel,
+          message: reply.id,
+        }),
+      }
+  const balanceAfter = billed.balance
 
   if (balanceAfter === null) {
     // 基础设施连续失败：流水没落库，消息保持 cost=0（未计费），用户请求照常成功。
@@ -77,7 +84,7 @@ export async function saveAssistantReplyAndCharge(
     await payload.update({
       collection: 'ai-messages',
       id: reply.id,
-      data: { cost: data.cost },
+      data: { cost: billed.charged },
       overrideAccess: true,
       depth: 0,
     })
@@ -88,11 +95,11 @@ export async function saveAssistantReplyAndCharge(
       JSON.stringify({
         userId: String(data.ownerId),
         messageId: String(reply.id),
-        cost: data.cost,
+        cost: billed.charged,
         error: error instanceof Error ? error.message : String(error),
       }),
     )
   }
 
-  return { messageId: reply.id, charged: data.cost, balance: balanceAfter }
+  return { messageId: reply.id, charged: billed.charged, balance: balanceAfter }
 }

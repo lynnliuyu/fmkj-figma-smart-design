@@ -9,7 +9,7 @@ import { Layout, LayoutContent, LayoutHeader } from '@astryxdesign/core/Layout'
 import { appAuth } from '@/lib/app-auth'
 import { APP_NAME, pageTitle } from '@/lib/brand'
 import { getPayloadClient } from '@/lib/payload'
-import { parseShareConfig } from '@/lib/project-access'
+import { parseShareConfig, shareLinkState } from '@/lib/project-access'
 import type { User } from '@/payload-types'
 
 import { JoinCard } from './join-card'
@@ -41,9 +41,8 @@ export default async function JoinProjectPage({
 
   const rawProj = project as unknown as { shareConfig?: unknown } | null
   const shareConfig = rawProj ? parseShareConfig(rawProj.shareConfig) : null
-  const valid = Boolean(
-    project && shareConfig && shareConfig.enabled && token && shareConfig.token === token,
-  )
+  const state = shareLinkState(rawProj?.shareConfig, token)
+  const valid = state.status === 'ok' || state.status === 'password-required'
 
   if (!valid || !project || !shareConfig) {
     return (
@@ -125,6 +124,7 @@ export default async function JoinProjectPage({
                 projectId={String(project.id)}
                 token={token}
                 role={shareConfig.role}
+                hasPassword={state.status === 'password-required'}
                 currentUser={user ? { name: user.name, email: user.email } : null}
               />
             </LayoutContent>

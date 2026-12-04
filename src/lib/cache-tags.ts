@@ -12,6 +12,8 @@ export const CACHE_TAGS = {
   company: 'company-settings',
 } as const
 
+export const companyUserTag = (id: string | number) => `company-user:${id}`
+
 /** 立即清除缓存，保证后台改完下一次打开页面就是新数据。 */
 export function expireTag(tag: string) {
   invalidateTag(tag)

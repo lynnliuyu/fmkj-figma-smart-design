@@ -1,4 +1,7 @@
-import type { Payload } from 'payload'
+import { sql } from '@payloadcms/db-postgres'
+import { APIError, type Payload, type PayloadRequest } from 'payload'
+
+import { lockRow, withPostgresTransaction } from '@/lib/pg-row-lock'
 
 /** 写一条积分流水要用的字段（与 `ai-credit-ledger` 集合一致）。 */
 export type CreditChargeData = {
@@ -11,6 +14,78 @@ export type CreditChargeData = {
   /** 对应消息 id */
   message?: string | null
 }
+
+async function writeCredit(
+  payload: Payload,
+  data: CreditChargeData,
+  req?: Partial<PayloadRequest>,
+) {
+  const entry = await payload.create({
+    collection: 'ai-credit-ledger',
+    data: { ...data, reason: data.reason.slice(0, 120) },
+    overrideAccess: true,
+    depth: 0,
+    req,
+  })
+  return entry.balanceAfter ?? null
+}
+
+export async function withPrepaidAi<T>(
+  payload: Payload,
+  data: CreditChargeData,
+  run: () => Promise<T>,
+) {
+  const balance = await writeCredit(payload, data)
+  try {
+    return { result: await run(), balance }
+  } catch (error) {
+    await writeCredit(payload, {
+      user: data.user,
+      delta: -data.delta,
+      reason: '失败退款 · ' + data.reason,
+    })
+    throw error
+  }
+}
+
+const billing = globalThis as typeof globalThis & { __fmkjAiUsageInFlight?: Set<string> }
+const activeUsage = (billing.__fmkjAiUsageInFlight ??= new Set())
+
+/** 预扣至少 1 积分；最终调整在余额行锁内进行。上传和对话共用成员并发限制。 */
+export async function reserveAiUsage(payload: Payload, user: string, reason: string) {
+  if (activeUsage.has(user)) throw new APIError('当前有 AI 请求正在处理，请稍后再试', 429)
+  activeUsage.add(user)
+  try {
+    await writeCredit(payload, { user, delta: -1, reason: reason + ' · 预扣' })
+  } catch (error) {
+    activeUsage.delete(user)
+    throw error
+  }
+
+  let settled: Promise<{ charged: number; balance: number | null }> | undefined
+  return (cost: number, details?: Pick<CreditChargeData, 'model' | 'message'>) =>
+    (settled ??= withPostgresTransaction(payload, async (req) => {
+      const [row] = await lockRow(
+        payload,
+        req.transactionID,
+        sql`SELECT ai_credits FROM users WHERE id = ${user} FOR UPDATE`,
+      )
+      if (!row) throw new APIError('成员不存在', 404)
+      const current = Number(row.ai_credits ?? 0)
+      const charged = Math.min(cost, current + 1)
+      const delta = 1 - charged
+      const balance = delta
+        ? await writeCredit(
+            payload,
+            { user, delta, reason: reason + (delta > 0 ? ' · 退款' : ' · 补扣'), ...details },
+            req,
+          )
+        : current
+      return { charged, balance }
+    }).finally(() => activeUsage.delete(user)))
+}
+
+export type SettleAiUsage = Awaited<ReturnType<typeof reserveAiUsage>>
 
 /**
  * 4xx 是**确定性业务拒绝**（402 积分不足、400 参数非法……）：重试不会变好，
@@ -43,19 +118,13 @@ export async function chargeAiCredits(
 ): Promise<number | null> {
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      const entry = await payload.create({
-        collection: 'ai-credit-ledger',
-        data: {
-          user: data.user,
-          delta: data.delta,
-          reason: data.reason.slice(0, 120),
-          ...(data.model ? { model: data.model } : {}),
-          ...(data.message !== null && data.message !== undefined ? { message: data.message } : {}),
-        },
-        overrideAccess: true,
-        depth: 0,
+      return await writeCredit(payload, {
+        user: data.user,
+        delta: data.delta,
+        reason: data.reason,
+        ...(data.model ? { model: data.model } : {}),
+        ...(data.message !== null && data.message !== undefined ? { message: data.message } : {}),
       })
-      return entry.balanceAfter ?? null
     } catch (error) {
       // 确定性业务拒绝：只尝试一次，交给调用方。
       if (isBusinessRejection(error)) throw error

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { appAuth } from '@/lib/app-auth'
-import { chargeAiCredits, isBusinessRejection } from '@/lib/credit-charge'
+import { isBusinessRejection, withPrepaidAi } from '@/lib/credit-charge'
 import { getPayloadClient } from '@/lib/payload'
 import { getPluginFlags } from '@/plugins/state'
 
@@ -59,28 +59,16 @@ export async function POST(request: Request) {
       ? body.size
       : model.sizes[0]
   const payload = await getPayloadClient()
-  const fresh = await payload.findByID({
-    collection: 'users',
-    id: user.id,
-    depth: 0,
-    overrideAccess: true,
-    select: { aiCredits: true },
-  })
-  if ((fresh.aiCredits ?? 0) < model.cost) {
-    return NextResponse.json(
-      { ok: false, error: `积分不足，本模型需要 ${model.cost} 积分` },
-      { status: 402 },
-    )
-  }
-
   try {
-    const image = await generateImage({ prompt, model: model.id as never, size, userId: user.id })
-    // 记账失败不让生图失败；重试一次并留下结构化记录（见 chargeAiCredits）。
-    const balance = await chargeAiCredits(payload, {
-      user: user.id,
-      delta: -model.cost,
-      reason: `AI 生图 · ${model.name} · ${prompt.slice(0, 40)}`,
-    })
+    const { result: image, balance } = await withPrepaidAi(
+      payload,
+      {
+        user: user.id,
+        delta: -model.cost,
+        reason: `AI 生图 · ${model.name} · ${prompt.slice(0, 40)}`,
+      },
+      () => generateImage({ prompt, model: model.id as never, size, userId: user.id }),
+    )
     return NextResponse.json({ ok: true, ...image, size, cost: model.cost, balance })
   } catch (error) {
     // 积分不足等业务拒绝必须原样返回 4xx，不能伪装成服务端故障。

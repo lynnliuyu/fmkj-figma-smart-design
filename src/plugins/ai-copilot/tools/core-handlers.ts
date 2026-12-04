@@ -25,6 +25,7 @@ import {
 } from '@/lib/design-rules'
 import { DEVICE_TYPE_ORDER, deviceTypeOf, isDeviceType } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
+import { pointMapRevision, withPointMapWrite } from '@/lib/point-map-write'
 import {
   fillDefaultProducts,
   isPointData,
@@ -404,7 +405,11 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
           : args.importMode === 'switches'
             ? 'switches'
             : null
-    if (!ctx.mcp && !skipRecognition && getRecognitionStatus(mediaId, url).status === 'pending')
+    if (
+      !ctx.mcp &&
+      !skipRecognition &&
+      (await getRecognitionStatus(mediaId, url)).status === 'pending'
+    )
       ctx.notify?.('正在等待图纸视觉识别完成…')
     let bundle = ctx.mcp || skipRecognition ? null : await awaitRecognition(mediaId, url)
     if (bundle?.imageKind && bundle.imageKind !== 'floor-plan') {
@@ -538,14 +543,22 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     }
 
     const compacted = compactScene(elements, files, norm.appState)
-    await payload.update({
-      collection: 'projects',
-      id: ctx.projectId,
-      data: { pointMap: compacted as never },
-      user: ctx.user,
-      overrideAccess: false,
-      depth: 0,
-    })
+    await withPointMapWrite(
+      payload,
+      ctx.projectId,
+      ctx.user,
+      pointMapRevision(project.pointMap),
+      (_stored, req) =>
+        payload.update({
+          collection: 'projects',
+          id: ctx.projectId!,
+          data: { pointMap: compacted as never },
+          user: ctx.user,
+          req,
+          overrideAccess: false,
+          depth: 0,
+        }),
+    )
     ctx.mutated = true
     await refreshContextProject(ctx, ctx.projectId)
     return {
@@ -668,14 +681,22 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         result: { error: '点位图超过 190KB 上限，请拆分图纸' },
         summary: '点位图过大，未保存',
       }
-    await payload.update({
-      collection: 'projects',
-      id: ctx.projectId,
-      data: { pointMap: compacted as never },
-      user: ctx.user,
-      overrideAccess: false,
-      depth: 0,
-    })
+    await withPointMapWrite(
+      payload,
+      ctx.projectId,
+      ctx.user,
+      pointMapRevision(project.pointMap),
+      (_stored, req) =>
+        payload.update({
+          collection: 'projects',
+          id: ctx.projectId!,
+          data: { pointMap: compacted as never },
+          user: ctx.user,
+          req,
+          overrideAccess: false,
+          depth: 0,
+        }),
+    )
     ctx.mutated = true
     await refreshContextProject(ctx, ctx.projectId)
     return {
@@ -847,14 +868,22 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     }
 
     const compacted = compactScene(elements, files, norm.appState)
-    await payload.update({
-      collection: 'projects',
-      id: ctx.projectId,
-      data: { pointMap: compacted as never },
-      user: ctx.user,
-      overrideAccess: false,
-      depth: 0,
-    })
+    await withPointMapWrite(
+      payload,
+      ctx.projectId,
+      ctx.user,
+      pointMapRevision(project.pointMap),
+      (_stored, req) =>
+        payload.update({
+          collection: 'projects',
+          id: ctx.projectId!,
+          data: { pointMap: compacted as never },
+          user: ctx.user,
+          req,
+          overrideAccess: false,
+          depth: 0,
+        }),
+    )
     ctx.mutated = true
     await refreshContextProject(ctx, ctx.projectId)
     return {
@@ -1875,14 +1904,22 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
 
     if (created.length) {
       const compacted = compactScene(elements, files, norm.appState)
-      await payload.update({
-        collection: 'projects',
-        id: ctx.projectId,
-        data: { pointMap: compacted as never },
-        user: ctx.user,
-        overrideAccess: false,
-        depth: 0,
-      })
+      await withPointMapWrite(
+        payload,
+        ctx.projectId,
+        ctx.user,
+        pointMapRevision(project.pointMap),
+        (_stored, req) =>
+          payload.update({
+            collection: 'projects',
+            id: ctx.projectId!,
+            data: { pointMap: compacted as never },
+            user: ctx.user,
+            req,
+            overrideAccess: false,
+            depth: 0,
+          }),
+      )
       ctx.mutated = true
       await refreshContextProject(ctx, ctx.projectId)
     }

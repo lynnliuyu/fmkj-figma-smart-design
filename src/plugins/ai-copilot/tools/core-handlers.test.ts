@@ -22,6 +22,11 @@ const mocks = vi.hoisted(() => ({
   getCatalog: vi.fn(),
 }))
 
+vi.mock('@/lib/pg-row-lock', () => ({
+  lockRow: vi.fn(async () => [{ id: 'project' }]),
+  withPostgresTransaction: (_payload: unknown, run: (req: object) => unknown) =>
+    run({ transactionID: 'test' }),
+}))
 vi.mock('@/lib/payload', () => ({
   getPayloadClient: vi.fn(async () => mocks),
 }))
@@ -80,8 +85,9 @@ const product = (id: string, deviceType: string, price = 88) => ({
   brand: null,
 })
 
+const userId = 'u1'
 const ctx = () => ({
-  user: { id: 'u1' } as never,
+  user: { id: userId } as never,
   projectId: 'proj1',
   project: null,
   mutated: false,
@@ -191,7 +197,7 @@ describe('setup_rooms_and_points', () => {
   ]
 
   it('保存纯文字中控屏与 WiFi AP 点位，开关、灯具、插座跳过', async () => {
-    mocks.findByID.mockResolvedValue({ status: 'active' })
+    mocks.findByID.mockResolvedValue({ status: 'active', owner: userId })
     const { result } = await coreToolHandlers.setup_rooms_and_points({ rooms }, ctx())
     expect(result).toMatchObject({ addedAreas: 2, addedPoints: 3, skippedDrawingOnly: 3 })
     const { areas, points } = analyzeScene(mocks.update.mock.lastCall?.[0].data.pointMap)
@@ -318,7 +324,9 @@ it('MCP 上传方图后保存并列出内容框，按原图坐标导入点位与
     | undefined
   const context = { ...ctx(), projectId, mcp: true }
   mocks.findByID.mockImplementation(async ({ collection }) =>
-    collection === 'media' ? media : { id: projectId, status: 'active', pointMap: scene },
+    collection === 'media'
+      ? media
+      : { id: projectId, status: 'active', owner: userId, pointMap: scene },
   )
   mocks.create.mockImplementation(async ({ file }) => {
     const { width, height } = await sharp(file.data).metadata()

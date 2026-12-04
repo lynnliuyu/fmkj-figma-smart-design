@@ -10,7 +10,7 @@ import type { ISODateTimeString } from '@astryxdesign/core/DateTimeInput'
 import { Field } from '@astryxdesign/core/Field'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useToast } from '@astryxdesign/core/Toast'
-import type { ShareConfig } from '@/lib/project-access'
+import type { presentShareConfig } from '@/lib/project-access'
 
 import { setShareSettings } from './actions'
 
@@ -29,14 +29,20 @@ function toLocalInput(iso: string | null | undefined): string {
  * 三态跟用户讲清楚：不填 = 永不过期 / 不需要密码；填了才生效。
  * 密码只存摘要，保存后无法回显，所以密码框永远是空的，placeholder 说明当前状态。
  */
-export function ShareSettings({ projectId, config }: { projectId: string; config: ShareConfig }) {
+export function ShareSettings({
+  projectId,
+  config,
+}: {
+  projectId: string
+  config: ReturnType<typeof presentShareConfig>
+}) {
   const [expiresAt, setExpiresAt] = useState(toLocalInput(config.expiresAt))
   const [password, setPassword] = useState('')
   const [clearPassword, setClearPassword] = useState(false)
   const [saving, startSave] = useTransition()
   const showToast = useToast()
 
-  const hasPassword = Boolean(config.passwordHash)
+  const [hasPassword, setHasPassword] = useState(config.hasPassword)
   const expired = Boolean(config.expiresAt) && Date.parse(config.expiresAt as string) < Date.now()
 
   function save() {
@@ -52,6 +58,7 @@ export function ShareSettings({ projectId, config }: { projectId: string; config
       }
       setPassword('')
       setClearPassword(false)
+      setHasPassword(res.config.hasPassword)
       showToast({
         body: (
           <>

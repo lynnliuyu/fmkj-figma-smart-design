@@ -370,6 +370,8 @@ export interface User {
   salt?: string | null;
   hash?: string | null;
   resetPasswordRequestedAt?: string | null;
+  loginAttempts?: number | null;
+  lockUntil?: string | null;
   sessions?:
     | {
         id: string;
@@ -1443,6 +1445,7 @@ export interface MpSession {
   unionid?: string | null;
   redirect?: string | null;
   client?: string | null;
+  otpFailures?: number | null;
   expiresAt: string;
   lastUsedAt?: string | null;
   createdBy?:
@@ -1951,6 +1954,8 @@ export interface UsersSelect<T extends boolean = true> {
   salt?: T;
   hash?: T;
   resetPasswordRequestedAt?: T;
+  loginAttempts?: T;
+  lockUntil?: T;
   sessions?:
     | T
     | {
@@ -2382,6 +2387,7 @@ export interface MpSessionsSelect<T extends boolean = true> {
   unionid?: T;
   redirect?: T;
   client?: T;
+  otpFailures?: T;
   expiresAt?: T;
   lastUsedAt?: T;
   createdBy?: T;

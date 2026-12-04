@@ -1,5 +1,21 @@
 import { type PostgresAdapter } from '@payloadcms/db-postgres'
-import type { Payload } from 'payload'
+import type { Payload, PayloadRequest } from 'payload'
+
+export async function withPostgresTransaction<T>(
+  payload: Payload,
+  run: (req: Pick<PayloadRequest, 'transactionID'>) => Promise<T>,
+): Promise<T> {
+  const transactionID = await payload.db.beginTransaction()
+  if (transactionID == null) throw new RowLockTransactionError('缺少数据库事务')
+  try {
+    const result = await run({ transactionID })
+    await payload.db.commitTransaction(transactionID)
+    return result
+  } catch (error) {
+    await payload.db.rollbackTransaction(transactionID).catch(() => undefined)
+    throw error
+  }
+}
 
 type LockQuery = Parameters<PostgresAdapter['drizzle']['execute']>[0]
 type TransactionID =

@@ -20,6 +20,8 @@ import * as migration_20261119_120615_add_product_market_price_for_need from './
 import * as migration_20261130_171204_add_project_need_summary from './20261130_171204_add_project_need_summary'
 import * as migration_20261202_121844_add_mcp_api_keys from './20261202_121844_add_mcp_api_keys'
 
+import * as restoreAuthLimits from './20261204_020000_restore_auth_limits'
+
 export const migrations = [
   {
     up: migration_20261029_075429_initial.up,
@@ -126,4 +128,5 @@ export const migrations = [
     down: migration_20261202_121844_add_mcp_api_keys.down,
     name: '20261202_121844_add_mcp_api_keys',
   },
+  { ...restoreAuthLimits, name: '20261204_020000_restore_auth_limits' },
 ]

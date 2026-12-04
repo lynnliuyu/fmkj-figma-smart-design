@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
 
 import { after } from 'next/server'
 import sharp from 'sharp'
@@ -16,7 +16,7 @@ import {
 } from '@/lib/cad-point-fusion'
 import { parseDxfAndRenderFloorPlan } from '@/lib/dxf-point-extractor'
 import { normalizeFloorPlan } from '@/lib/floor-plan-normalize'
-import { chargeAiCredits, isBusinessRejection } from '@/lib/credit-charge'
+import { isBusinessRejection, reserveAiUsage, type SettleAiUsage } from '@/lib/credit-charge'
 import { getPayloadClient } from '@/lib/payload'
 import { SHEET } from '@/lib/sheet-spec'
 import { recordUploadDiagnostic } from '@/lib/usage-diagnostics'
@@ -79,6 +79,8 @@ const DETECTED_CACHE_FILE = '/tmp/fmkj-ai-detected-points-v2.json'
 const recognition = globalThis as typeof globalThis & {
   __fmkjDetectedBundles?: Map<string, CachedDetectedBundle>
   __fmkjRecognitionJobs?: Map<string, Promise<CachedDetectedBundle>>
+  __fmkjDetectedCacheReady?: Promise<void>
+  __fmkjDetectedCacheWrite?: Promise<void>
 }
 const detectedMemoryCache = (recognition.__fmkjDetectedBundles ??= new Map())
 const visionJobs = (recognition.__fmkjRecognitionJobs ??= new Map())
@@ -114,64 +116,62 @@ function toBundle(raw: unknown): CachedDetectedBundle | null {
   return null
 }
 
-function saveDetectedBundle(mediaId: string, url: string, bundle: CachedDetectedBundle) {
-  if (mediaId) detectedMemoryCache.set(mediaId, bundle)
-  if (url) detectedMemoryCache.set(url, bundle)
-  try {
-    mkdirSync(path.dirname(DETECTED_CACHE_FILE), { recursive: true })
-    const existing = existsSync(DETECTED_CACHE_FILE)
-      ? (JSON.parse(readFileSync(DETECTED_CACHE_FILE, 'utf8')) as Record<string, unknown>)
-      : {}
-    if (mediaId) existing[mediaId] = bundle
-    if (url) existing[url] = bundle
-    const keys = Object.keys(existing)
-    if (keys.length > 300) {
-      for (const k of keys.slice(0, keys.length - 300)) delete existing[k]
-    }
-    writeFileSync(DETECTED_CACHE_FILE, JSON.stringify(existing))
-  } catch {
-    // ignore disk cache write errors
-  }
+const MAX_DETECTED_ENTRIES = 300
+
+function cacheDetected(key: string, bundle: CachedDetectedBundle) {
+  detectedMemoryCache.delete(key)
+  detectedMemoryCache.set(key, bundle)
+  if (detectedMemoryCache.size > MAX_DETECTED_ENTRIES)
+    detectedMemoryCache.delete(detectedMemoryCache.keys().next().value!)
 }
 
-export function getCachedDetectedBundle(
+const loadDetectedCache = () =>
+  (recognition.__fmkjDetectedCacheReady ??= readFile(DETECTED_CACHE_FILE, 'utf8')
+    .then((data) => {
+      for (const [key, raw] of Object.entries(JSON.parse(data) as Record<string, unknown>)) {
+        const bundle = toBundle(raw)
+        if (bundle) cacheDetected(key, bundle)
+      }
+    })
+    .catch(() => undefined))
+
+function saveDetectedBundle(mediaId: string, url: string, bundle: CachedDetectedBundle) {
+  const job = (recognition.__fmkjDetectedCacheWrite ?? Promise.resolve()).then(async () => {
+    await loadDetectedCache()
+    if (mediaId) cacheDetected(mediaId, bundle)
+    if (url) cacheDetected(url, bundle)
+    const temp = DETECTED_CACHE_FILE + '.' + randomUUID() + '.tmp'
+    try {
+      await writeFile(temp, JSON.stringify(Object.fromEntries(detectedMemoryCache)), {
+        mode: 0o600,
+        flag: 'wx',
+      })
+      await rename(temp, DETECTED_CACHE_FILE)
+    } catch {
+      await unlink(temp).catch(() => undefined)
+    }
+  })
+  recognition.__fmkjDetectedCacheWrite = job
+  return job
+}
+
+export async function getCachedDetectedBundle(
   mediaId?: string | null,
   url?: string | null,
-): CachedDetectedBundle | null {
-  if (mediaId && detectedMemoryCache.has(mediaId)) return detectedMemoryCache.get(mediaId)!
-  if (url && detectedMemoryCache.has(url)) return detectedMemoryCache.get(url)!
-  try {
-    if (existsSync(DETECTED_CACHE_FILE)) {
-      const stored = JSON.parse(readFileSync(DETECTED_CACHE_FILE, 'utf8')) as Record<
-        string,
-        unknown
-      >
-      for (const key of [mediaId, url]) {
-        if (!key || !stored[key]) continue
-        const b = toBundle(stored[key])
-        if (b) {
-          detectedMemoryCache.set(key, b)
-          return b
-        }
-      }
-    }
-  } catch {
-    // ignore disk cache read errors
+): Promise<CachedDetectedBundle | null> {
+  await (recognition.__fmkjDetectedCacheWrite ?? loadDetectedCache())
+  for (const key of [mediaId, url]) {
+    const hit = key && detectedMemoryCache.get(key)
+    if (!key || !hit) continue
+    cacheDetected(key, hit)
+    return hit
   }
   return null
 }
 
-/** 根据上传返回的 mediaId 或图片 url 读取已识别出的点位 */
-export function getCachedDetectedPoints(
-  mediaId?: string | null,
-  url?: string | null,
-): DetectedPointItem[] | null {
-  return getCachedDetectedBundle(mediaId, url)?.points ?? null
-}
-
 /** 识别进度：视觉识别任务进行中返回 pending */
-export function getRecognitionStatus(mediaId?: string | null, url?: string | null) {
-  const bundle = getCachedDetectedBundle(mediaId, url)
+export async function getRecognitionStatus(mediaId?: string | null, url?: string | null) {
+  const bundle = await getCachedDetectedBundle(mediaId, url)
   const pending = Boolean((mediaId && visionJobs.has(mediaId)) || (url && visionJobs.has(url)))
   return {
     status: pending ? 'pending' : (bundle?.vision?.status ?? (bundle ? 'done' : 'unknown')),
@@ -394,8 +394,8 @@ function startRecognitionJob(
       console.error('[floor-plan-recognition] failed', error)
       return emptyBundle('floor-plan', { status: 'failed', error: VISION_FAILED })
     })
-    .then((bundle) => {
-      saveDetectedBundle(args.mediaId, args.url, bundle)
+    .then(async (bundle) => {
+      await saveDetectedBundle(args.mediaId, args.url, bundle)
       recordRecognitionDiagnostic(args.fileName, args.mediaId, args.url, bundle)
       return bundle
     })
@@ -470,7 +470,7 @@ export async function redetectFloorPlanFromUrl(opts: {
       models,
       profile: opts.profile ?? 'devices',
     })
-    if (!opts.authorizedMedia) saveDetectedBundle(opts.mediaId ?? '', cleanUrl, bundle)
+    if (!opts.authorizedMedia) await saveDetectedBundle(opts.mediaId ?? '', cleanUrl, bundle)
     return bundle
   } catch (error) {
     console.error('[redetect] failed', error)
@@ -513,30 +513,19 @@ export async function prepareFloorPlanUpload(
 ) {
   const ledger = new UsageLedger()
   let deferred = false
-  let settlement: Promise<void> | undefined
-  const settleUsage = () =>
-    (settlement ??= (async () => {
-      if (!ledger.modelIds.length) return
-      const payload = await getPayloadClient()
-      const user = await payload.findByID({
-        collection: 'users',
-        id: userId,
-        overrideAccess: true,
-        depth: 0,
-        select: { aiCredits: true },
+  let reservation: SettleAiUsage | undefined
+  const reserve = async () => {
+    reservation = await reserveAiUsage(await getPayloadClient(), userId, 'AI 上传识图')
+  }
+  const settleUsage = async () => {
+    if (reservation)
+      await reservation(ledger.modelIds.length ? ledger.credits() : 0, {
+        model: ledger.modelIds.length === 1 ? ledger.modelIds[0] : undefined,
       })
-      const cost = Math.min(ledger.credits(), Math.max(0, user.aiCredits ?? 0))
-      if (cost > 0)
-        await chargeAiCredits(payload, {
-          user: userId,
-          delta: -cost,
-          reason: `AI 上传识图 · ${ledger.summary()}`,
-          ...(ledger.modelIds.length === 1 ? { model: ledger.modelIds[0] } : {}),
-        })
-    })())
+  }
   try {
     try {
-      return await prepareUpload(request, userId, opts, ledger.add.bind(ledger), () => {
+      return await prepareUpload(request, userId, opts, ledger.add.bind(ledger), reserve, () => {
         deferred = true
         return settleUsage
       })
@@ -554,6 +543,7 @@ async function prepareUpload(
   userId: string,
   opts: FloorUploadOptions,
   recordUsage: NonNullable<Parameters<typeof callVision>[0]['recordUsage']>,
+  reserve: () => Promise<void>,
   deferSettlement: () => () => Promise<void>,
 ) {
   const t0 = Date.now()
@@ -608,7 +598,7 @@ async function prepareUpload(
       vision: { status: 'skipped', summary: 'DXF 矢量图块精确提取' },
     }
     rememberImageBuffer([String(media.id), media.url], dxfParsed.png)
-    saveDetectedBundle(String(media.id), media.url, bundle)
+    await saveDetectedBundle(String(media.id), media.url, bundle)
     recordUploadDiagnostic({
       fileName: file.name,
       mediaId: String(media.id),
@@ -647,16 +637,7 @@ async function prepareUpload(
   }
 
   const models = opts.recognize === false ? [] : await getVisionModels({ userId })
-  if (models.length) {
-    const member = await payload.findByID({
-      collection: 'users',
-      id: userId,
-      overrideAccess: true,
-      depth: 0,
-      select: { aiCredits: true },
-    })
-    if ((member.aiCredits ?? 0) < 1) return { error: fail(402, '积分不足') }
-  }
+  if (models.length) await reserve()
   const formKind = normalizeKind(form?.get('kind'))
   const kindHint = opts.forceKind ?? (formKind !== 'other' ? formKind : null)
   let normalized: Awaited<ReturnType<typeof normalizeFloorPlan>> | undefined
@@ -701,7 +682,7 @@ async function prepareUpload(
     if (!media.url) return { error: fail(500, '图片保存失败，请稍后重试') }
     const bundle = emptyBundle(kind, { ...classified?.vision, status: 'skipped', error: undefined })
     rememberImageBuffer([String(media.id), media.url], out)
-    saveDetectedBundle(String(media.id), media.url, bundle)
+    await saveDetectedBundle(String(media.id), media.url, bundle)
     recordUploadDiagnostic({
       fileName: file.name,
       mediaId: String(media.id),
@@ -757,7 +738,7 @@ async function prepareUpload(
   if (!media.url) return { error: fail(500, '图片保存失败，请稍后重试') }
   const mediaId = String(media.id)
   rememberImageBuffer([mediaId, media.url], normalized.png)
-  saveDetectedBundle(mediaId, media.url, bundle)
+  await saveDetectedBundle(mediaId, media.url, bundle)
 
   if (bundle.vision?.status === 'pending') {
     keepAlive(
@@ -773,7 +754,7 @@ async function prepareUpload(
     recordRecognitionDiagnostic(file.name, mediaId, media.url, bundle)
   }
 
-  const status = getRecognitionStatus(mediaId, media.url).status
+  const { status } = await getRecognitionStatus(mediaId, media.url)
   return {
     upload: {
       mediaId,
@@ -802,11 +783,11 @@ export async function handleAiUpload(request: Request, userId: string): Promise<
 }
 
 /** 查询识别进度（前端轮询视觉识别结果）：GET ?mediaId=&url= */
-export function recognitionStatusPayload(request: Request) {
+export async function recognitionStatusPayload(request: Request) {
   const sp = new URL(request.url).searchParams
   const mediaId = sp.get('mediaId')?.slice(0, 80) || null
   const url = sp.get('url')?.slice(0, 300) || null
-  const { status, bundle } = getRecognitionStatus(mediaId, url)
+  const { status, bundle } = await getRecognitionStatus(mediaId, url)
   return {
     status,
     imageKind: bundle?.imageKind ?? null,

@@ -54,6 +54,7 @@ export const MpSessions: CollectionConfig = {
     { name: 'unionid', label: 'UnionID', type: 'text', admin: { readOnly: true } },
     { name: 'redirect', label: '跳转页面', type: 'text', admin: { readOnly: true } },
     { name: 'client', label: '登录方式', type: 'text', admin: { readOnly: true } },
+    { name: 'otpFailures', type: 'number', admin: { hidden: true } },
     {
       name: 'expiresAt',
       label: '过期时间',

@@ -1,15 +1,34 @@
 import { randomInt } from 'node:crypto'
+import { sql } from '@payloadcms/db-postgres'
 import net from 'node:net'
 import tls from 'node:tls'
+import type { Payload, PayloadRequest } from 'payload'
 
 import { APP_NAME } from '@/lib/brand'
 import { hashToken } from '@/lib/mp/auth'
 import { getPayloadClient } from '@/lib/payload'
+import { lockRow, withPostgresTransaction } from '@/lib/pg-row-lock'
 
 export type OtpPurpose = 'register' | 'reset'
 
 const OTP_TTL_MS = 10 * 60 * 1000
 const OTP_COOLDOWN_MS = 60 * 1000
+const OTP_MAX_FAILURES = 5
+
+async function withEmailOtp<T>(
+  tag: string,
+  run: (payload: Payload, req: Pick<PayloadRequest, 'transactionID'>) => Promise<T>,
+) {
+  const payload = await getPayloadClient()
+  return withPostgresTransaction(payload, async (req) => {
+    await lockRow(
+      payload,
+      req.transactionID,
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${tag}, 0))`,
+    )
+    return run(payload, req)
+  })
+}
 
 export function emailOtpConfigured(): boolean {
   return Boolean(
@@ -57,48 +76,44 @@ export async function issueAndSendEmailOtp(
   }
 
   const tag = clientTag(purpose, email)
-  const recent = await payload
-    .find({
+  const code = await withEmailOtp(tag, async (payload, req) => {
+    const {
+      docs: [prev],
+    } = await payload.find({
       collection: 'mp-sessions',
-      where: { and: [{ kind: { equals: 'bind' } }, { client: { equals: tag } }] },
+      where: { kind: { equals: 'bind' }, client: { equals: tag } },
       sort: '-createdAt',
       limit: 1,
       depth: 0,
       overrideAccess: true,
+      req,
     })
-    .catch(() => null)
-
-  const prev = recent?.docs[0]
-  if (prev?.lastUsedAt && Date.now() - new Date(prev.lastUsedAt).getTime() < OTP_COOLDOWN_MS) {
-    return { ok: false, error: '验证码发送过于频繁，请 60 秒后再试' }
-  }
-
-  const code = String(randomInt(100000, 1000000))
-  const nowIso = new Date().toISOString()
-  const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString()
-
-  // 清理该邮箱同用途的旧验证码
-  await payload
-    .delete({
+    const now = Date.now()
+    if (prev?.lastUsedAt && now - Date.parse(prev.lastUsedAt) < OTP_COOLDOWN_MS) return null
+    const otp = String(randomInt(100000, 1000000))
+    await payload.delete({
       collection: 'mp-sessions',
-      where: { and: [{ kind: { equals: 'bind' } }, { client: { equals: tag } }] },
+      where: { kind: { equals: 'bind' }, client: { equals: tag } },
       overrideAccess: true,
       depth: 0,
+      req,
     })
-    .catch(() => null)
-
-  await payload.create({
-    collection: 'mp-sessions',
-    data: {
-      tokenHash: otpHash(purpose, email, code),
-      kind: 'bind',
-      client: tag,
-      expiresAt,
-      lastUsedAt: nowIso,
-    },
-    overrideAccess: true,
-    depth: 0,
+    await payload.create({
+      collection: 'mp-sessions',
+      data: {
+        tokenHash: otpHash(purpose, email, otp),
+        kind: 'bind',
+        client: tag,
+        expiresAt: new Date(now + OTP_TTL_MS).toISOString(),
+        lastUsedAt: new Date(now).toISOString(),
+      },
+      overrideAccess: true,
+      depth: 0,
+      req,
+    })
+    return otp
   })
+  if (!code) return { ok: false, error: '验证码发送过于频繁，请 60 秒后再试' }
 
   const subject = `【${APP_NAME}】你的${purpose === 'register' ? '注册' : '重置密码'}验证码：${code}`
   const html = `
@@ -134,34 +149,49 @@ export async function verifyAndConsumeEmailOtp(
   if (!/^\d{6}$/.test(code)) {
     return { ok: false, error: '请输入 6 位数字邮箱验证码' }
   }
-  const payload = await getPayloadClient()
-  const found = await payload
-    .find({
+  const tag = clientTag(purpose, email)
+  return withEmailOtp(tag, async (payload, req) => {
+    const {
+      docs: [doc],
+    } = await payload.find({
       collection: 'mp-sessions',
-      where: {
-        and: [
-          { tokenHash: { equals: otpHash(purpose, email, code) } },
-          { kind: { equals: 'bind' } },
-          { client: { equals: clientTag(purpose, email) } },
-        ],
-      },
+      where: { kind: { equals: 'bind' }, client: { equals: tag } },
+      sort: '-createdAt',
       limit: 1,
       depth: 0,
       overrideAccess: true,
+      req,
     })
-    .catch(() => null)
-
-  const doc = found?.docs[0]
-  if (!doc) {
-    return { ok: false, error: '验证码不正确，请核对后重试' }
-  }
-  await payload
-    .delete({ collection: 'mp-sessions', id: doc.id, overrideAccess: true, depth: 0 })
-    .catch(() => null)
-  if (new Date(doc.expiresAt).getTime() < Date.now()) {
-    return { ok: false, error: '验证码已过期，请重新发送' }
-  }
-  return { ok: true }
+    if (!doc || Date.parse(doc.expiresAt) <= Date.now())
+      return { ok: false, error: '验证码已过期，请重新发送' }
+    const failures = doc.otpFailures ?? 0
+    if (failures >= OTP_MAX_FAILURES) return { ok: false, error: '验证码已作废，请重新发送' }
+    if (doc.tokenHash !== otpHash(purpose, email, code)) {
+      await payload.update({
+        collection: 'mp-sessions',
+        id: doc.id,
+        data: { otpFailures: failures + 1 },
+        depth: 0,
+        overrideAccess: true,
+        req,
+      })
+      return {
+        ok: false,
+        error:
+          failures + 1 >= OTP_MAX_FAILURES
+            ? '验证码已作废，请重新发送'
+            : '验证码不正确，请核对后重试',
+      }
+    }
+    await payload.delete({
+      collection: 'mp-sessions',
+      id: doc.id,
+      overrideAccess: true,
+      depth: 0,
+      req,
+    })
+    return { ok: true }
+  })
 }
 
 async function sendMail({
@@ -235,7 +265,14 @@ function sendViaSmtp({
   return new Promise((resolve) => {
     const useTls = port === 465
     const socket: net.Socket | tls.TLSSocket = useTls
-      ? tls.connect({ host, port, servername: host, rejectUnauthorized: false })
+      ? tls.connect({
+          host,
+          port,
+          servername: host,
+          rejectUnauthorized: !(
+            process.env.NODE_ENV === 'development' && process.env.SMTP_ALLOW_INVALID_CERT === '1'
+          ),
+        })
       : net.connect({ host, port })
 
     let settled = false

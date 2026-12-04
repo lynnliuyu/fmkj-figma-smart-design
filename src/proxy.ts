@@ -38,11 +38,11 @@ function hasMalformedChannelSegment(pathname: string): boolean {
  */
 async function handleMediaHead(request: NextRequest, privateFloor: boolean): Promise<Response> {
   const target = new URL(request.url)
+  target.protocol = 'http:'
+  target.hostname = '127.0.0.1'
+  target.port = process.env.PORT || '3000'
   const probeHeaders = new Headers({ 'x-media-head-probe': '1' })
   if (privateFloor) {
-    target.protocol = 'http:'
-    target.hostname = '127.0.0.1'
-    target.port = process.env.PORT || '3000'
     for (const key of ['authorization', 'cookie']) {
       const value = request.headers.get(key)
       if (value) probeHeaders.set(key, value)
@@ -52,8 +52,10 @@ async function handleMediaHead(request: NextRequest, privateFloor: boolean): Pro
     method: 'GET',
     headers: probeHeaders,
     cache: 'no-store',
-    ...(privateFloor ? { redirect: 'error' as const } : {}),
+    redirect: 'manual',
+    signal: AbortSignal.timeout(3000),
   })
+  void res.body?.cancel().catch(() => undefined)
   const headers = new Headers(res.headers)
   // 这两项与「没有 body」矛盾，按规范不该出现在 HEAD 响应里
   headers.delete('content-length')

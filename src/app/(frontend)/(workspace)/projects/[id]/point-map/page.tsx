@@ -1,5 +1,7 @@
 import { notFound } from 'next/navigation'
 
+import { pointMapRevision } from '@/lib/point-map-write'
+
 import { relId } from '@/lib/access'
 import { getCatalog } from '@/lib/cached-data'
 import { parseDefaults } from '@/lib/point-map-items'
@@ -75,6 +77,7 @@ export default async function PointMapPage({
       projectName={project.name}
       platform={project.platform ?? null}
       initialScene={initialScene}
+      serverRevision={pointMapRevision(scene.pointMap)}
       serverUpdatedAt={typeof scene.updatedAt === 'string' ? scene.updatedAt : null}
       warnings={warnings}
       needsSave={repaired > 0 && !readOnly}

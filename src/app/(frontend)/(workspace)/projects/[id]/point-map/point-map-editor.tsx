@@ -252,6 +252,7 @@ export function PointMapEditor({
   platform,
   initialScene,
   serverUpdatedAt = null,
+  serverRevision,
   warnings,
   needsSave,
   products,
@@ -268,6 +269,7 @@ export function PointMapEditor({
   platform: string | null
   initialScene: StoredScene
   serverUpdatedAt?: string | null
+  serverRevision: string
   warnings: string[]
   needsSave: boolean
   products: PointProduct[]
@@ -317,6 +319,7 @@ export function PointMapEditor({
   const [saving, setSaving] = useState(false)
   const inFlightSave = useRef<{ version: number; result: Promise<boolean> } | null>(null)
   const draftBase = useRef(serverUpdatedAt)
+  const sceneRevision = useRef(serverRevision)
   const coverageSave = useRef({ doc, pending: -1, attempted: -1 })
   const [converting, setConverting] = useState(false)
   const [notices, setNotices] = useState<string[]>(warnings)
@@ -568,12 +571,13 @@ export function PointMapEditor({
     prevInitial.current = initialScene
     if (dirty) return
     draftBase.current = serverUpdatedAt
+    sceneRevision.current = serverRevision
     board.reset(decodeScene(initialScene))
     setFiles({ ...initialScene.files })
     setSelection(new Set())
     setSavedVersion(null)
     setTimeout(() => fitSheet(sheetsOf(decodeScene(initialScene))[0]?.sheetId ?? null), 60)
-  }, [initialScene, dirty, board, fitSheet, serverUpdatedAt])
+  }, [initialScene, dirty, board, fitSheet, serverUpdatedAt, serverRevision])
   // reset 后把当前版本记为已保存
   useEffect(() => {
     if (savedVersion === null) setSavedVersion(board.version)
@@ -639,9 +643,8 @@ export function PointMapEditor({
       const d = JSON.parse(localStorage.getItem(draftKey(projectId)) ?? 'null') as Draft | null
       if (!d || d.v !== 1 || !d.scene) return
       if (
-        d.base !== serverUpdatedAt ||
         JSON.stringify(d.scene.elements) ===
-          JSON.stringify(compactScene(initialScene.elements, initialScene.files).elements)
+        JSON.stringify(compactScene(initialScene.elements, initialScene.files).elements)
       ) {
         localStorage.removeItem(draftKey(projectId))
         return
@@ -689,17 +692,20 @@ export function PointMapEditor({
         }
         const res = await fetch(`/projects/${projectId}/point-map/data`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'If-Match': sceneRevision.current },
           body: JSON.stringify(scene),
         })
         const data = (await res.json().catch(() => ({}))) as {
           ok?: boolean
           error?: string
           savedAt?: string
+          revision?: string
         }
+        if (res.status === 409) writeDraft()
         if (!res.ok || !data.ok) throw new Error(data.error ?? '保存失败，请稍后重试')
         setSavedVersion(version)
         if (data.savedAt) draftBase.current = data.savedAt
+        if (data.revision) sceneRevision.current = data.revision
         if (boardState.current.version === version) {
           try {
             localStorage.removeItem(draftKey(projectId))
@@ -2068,7 +2074,10 @@ export function PointMapEditor({
             {draft ? (
               <div className="absolute top-16 left-1/2 z-10 flex max-w-xl -translate-x-1/2 items-center gap-2 rounded-lg border border-primary/30 bg-background px-3 py-2 text-xs shadow-sm">
                 <Info className="size-4 shrink-0 text-primary" />
-                <span>发现 {new Date(draft.at).toLocaleString('zh-CN')} 未保存的本地草稿</span>
+                <span>
+                  发现 {new Date(draft.at).toLocaleString('zh-CN')} 未保存的本地草稿
+                  {draft.base !== serverUpdatedAt ? '。项目已有较新版本，恢复会替换当前画布。' : ''}
+                </span>
                 <Button
                   size="sm"
                   onClick={() => {

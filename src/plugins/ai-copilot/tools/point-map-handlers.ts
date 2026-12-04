@@ -14,6 +14,7 @@ import { DEVICE_TYPES } from '@/lib/device-types'
 import { canEditProject } from '@/lib/project-access'
 import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
 import { getPayloadClient } from '@/lib/payload'
+import { pointMapRevision, withPointMapWrite } from '@/lib/point-map-write'
 import {
   applyPointEdits,
   summarizePointMap,
@@ -231,15 +232,23 @@ export const pointMapToolHandlers: Record<string, AiToolHandler> = {
     if (oldFiles && typeof oldFiles === 'object')
       for (const key of Object.keys(oldFiles)) if (!(key in filesToSave)) filesToSave[key] = null
 
-    await payload.update({
-      collection: 'projects',
-      id: projectId,
-      data: { pointMap: { ...applied.scene, files: filesToSave } as never },
-      user: ctx.user,
-      overrideAccess: false,
-      depth: 0,
-      select: { updatedAt: true },
-    })
+    await withPointMapWrite(
+      payload,
+      projectId,
+      ctx.user,
+      pointMapRevision(project.pointMap),
+      (_stored, req) =>
+        payload.update({
+          collection: 'projects',
+          id: projectId,
+          data: { pointMap: { ...applied.scene, files: filesToSave } as never },
+          user: ctx.user,
+          req,
+          overrideAccess: false,
+          depth: 0,
+          select: { updatedAt: true },
+        }),
+    )
 
     ctx.mutated = true
     await refreshContextProject(ctx, projectId)

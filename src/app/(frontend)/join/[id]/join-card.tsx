@@ -14,17 +14,20 @@ export function JoinCard({
   projectId,
   token,
   role,
+  hasPassword,
   currentUser,
 }: {
   projectId: string
   token: string
   role: CollaboratorRole
+  hasPassword: boolean
   currentUser: { name: string; email: string } | null
 }) {
   const router = useRouter()
   const showToast = useToast()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [sharePassword, setSharePassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -36,7 +39,7 @@ export function JoinCard({
       const res = await fetch(`/join/${projectId}/accept`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, mode, email, password }),
+        body: JSON.stringify({ token, mode, email, password, sharePassword }),
       })
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
       if (!res.ok || !data.ok) {
@@ -55,6 +58,20 @@ export function JoinCard({
     }
   }
 
+  const sharePasswordField = hasPassword ? (
+    <Field label="协作访问密码" inputID="join-share-password">
+      <TextInput
+        id="join-share-password"
+        label="协作访问密码"
+        isLabelHidden
+        type="password"
+        isRequired
+        value={sharePassword}
+        onChange={setSharePassword}
+      />
+    </Field>
+  ) : null
+
   if (currentUser) {
     return (
       <div className="space-y-4">
@@ -64,6 +81,7 @@ export function JoinCard({
             {currentUser.name}（{currentUser.email}）
           </div>
         </div>
+        {sharePasswordField}
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
         <Button
           className="w-full"
@@ -110,6 +128,7 @@ export function JoinCard({
             placeholder="••••••"
           />
         </Field>
+        {sharePasswordField}
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
         <Button
           type="submit"

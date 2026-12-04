@@ -33,7 +33,7 @@ import { SocialPosterDialog, type SocialPosterData } from './social-poster-dialo
 import { ArchiveTemplatePicker } from './template-picker-field'
 import { AfterSalesSummary } from './after-sales-summary'
 import { loadAfterSales } from '@/lib/services/after-sales-service'
-import { parseShareConfig } from '@/lib/project-access'
+import { parseShareConfig, presentShareConfig } from '@/lib/project-access'
 import { WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 
 /** 归档：核对资料 → 确认定稿（一份报价、一份方案）→ 打包交付资料 → 归档（项目转为只读）。 */
@@ -375,7 +375,9 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
 
       {afterSales ? <AfterSalesSummary projectId={pid} data={afterSales} /> : null}
 
-      {role !== 'read' ? <ShareSettings projectId={pid} config={shareConfig} /> : null}
+      {role === 'owner' ? (
+        <ShareSettings projectId={pid} config={presentShareConfig(shareConfig)} />
+      ) : null}
 
       {role !== 'read' ? (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-5 py-4">

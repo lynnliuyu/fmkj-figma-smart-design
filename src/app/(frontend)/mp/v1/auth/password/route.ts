@@ -1,4 +1,5 @@
 import { getPayloadClient } from '@/lib/payload'
+import { authRateLimit } from '@/lib/rate-limit'
 import { bindOpenid, code2Session, issueToken, loadActiveUser, presentMe } from '@/lib/mp/auth'
 import { fail, mpPublicRoute, ok, readJson, text } from '@/lib/mp/http'
 
@@ -7,6 +8,8 @@ export const POST = mpPublicRoute(async (request: Request) => {
   const body = await readJson(request)
   const email = text(body.email, 120).toLowerCase()
   const password = typeof body.password === 'string' ? body.password : ''
+  const limited = authRateLimit(request, 'password', email)
+  if (limited) return limited
   if (!email || !password) return fail(400, '请输入邮箱和密码')
   const payload = await getPayloadClient()
   let userId: string | null = null

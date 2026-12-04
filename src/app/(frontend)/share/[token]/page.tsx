@@ -269,6 +269,7 @@ async function loadSharedShowcase(token: string) {
     data,
     company,
     compare,
+    projectId: String(project.id),
     canSubmit: trimmed !== 'demo',
     state,
     passwordHash: shareCfg.passwordHash ?? null,
@@ -281,7 +282,7 @@ export default async function ClientSharePage({ params }: { params: Promise<{ to
   const { token } = await params
   const shared = await loadSharedShowcase(token)
   if (!shared) notFound()
-  const { data, company, compare, canSubmit, state, passwordHash, preset } = shared
+  const { data, company, compare, canSubmit, state, passwordHash, preset, projectId } = shared
 
   // 链接已过期：给出明确说明，而不是 404——客户看到「链接已过期」才知道该找谁重发。
   if (state.status === 'expired') {
@@ -324,7 +325,11 @@ export default async function ClientSharePage({ params }: { params: Promise<{ to
               </span>
             ) : null}
             <Badge variant="neutral" className="hidden sm:inline-flex" label={'业主方案预览'} />
-            <ShareExportButton projectName={data.project.name} />
+            <ShareExportButton
+              projectName={data.project.name}
+              shareToken={token}
+              projectId={projectId}
+            />
             {compare.length ? (
               <Button size="sm" className="rounded-full" href="#decide" label="确认意向" />
             ) : null}

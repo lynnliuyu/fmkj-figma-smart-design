@@ -137,7 +137,11 @@ try {
     locked: true,
     customData: { kind: 'sheet', sheetId: 'fixture-sheet', name: '范围验收图纸' },
   }
+  const current = await page.request.get(saveUrl)
+  assert.equal(current.ok(), true, `Revision read returned ${current.status()}`)
+  const { revision } = await current.json()
   const fixture = await page.request.put(saveUrl, {
+    headers: { 'If-Match': revision },
     data: {
       elements: [sheet, ...fixtures],
       files: { 'fixture-bg': { dataURL: '/demo-plans/gy-1f-showcase.png', mimeType: 'image/png' } },

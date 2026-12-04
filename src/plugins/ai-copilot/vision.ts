@@ -9,7 +9,7 @@ import { mcpFloorFilenameProject } from '@/lib/mcp-floor-media'
 import { getPayloadClient } from '@/lib/payload'
 
 import type { TokenUsage } from './billing'
-import { resolveModelEndpoint } from './server'
+import { assertModelDestination, resolveModelEndpoint } from './server'
 import { enabledAiModels, visionScore, type AiModelConfig } from './templates'
 
 export type VisionCallResult = {
@@ -151,8 +151,10 @@ export async function callVision(opts: {
     let text = ''
     let usage: TokenUsage | null = null
     try {
+      await assertModelDestination(model, url)
       const res = await fetch(url, {
         method: 'POST',
+        redirect: 'error',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         signal,

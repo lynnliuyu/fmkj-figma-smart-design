@@ -1,9 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { sql } from '@payloadcms/db-postgres'
+import type { Payload, PayloadRequest } from 'payload'
 
 import { relId } from '@/lib/access'
 import { grantTaskCreditIfEligible, loadAndSyncUserCreditTasks } from '@/lib/credit-tasks'
 import { getPayloadClient } from '@/lib/payload'
-import type { User } from '@/payload-types'
+import { lockRow, withPostgresTransaction } from '@/lib/pg-row-lock'
+import type { MpSession, User } from '@/payload-types'
 
 /**
  * 微信小程序登录：不依赖 Cookie，小程序在请求头里带 `Authorization: Bearer <令牌>`。
@@ -17,7 +20,7 @@ const TTL: Record<MpTokenKind, number> = {
   session: 30 * 24 * HOUR,
   bind: 10 * 60 * 1000,
   'web-ticket': 2 * 60 * 1000,
-  web: 7 * 24 * HOUR,
+  web: 2 * HOUR,
 }
 
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -62,29 +65,79 @@ export async function issueToken(kind: MpTokenKind, data: TokenData) {
   return { token, expiresAt }
 }
 
-/** 读取令牌记录；过期的直接删除。consume=true 时读取后立即删除（一次性票据）。 */
-export async function readToken(
-  token: string | null | undefined,
+async function findActiveToken(
+  payload: Payload,
+  token: string,
   kind: MpTokenKind,
-  opts: { consume?: boolean } = {},
+  req?: Pick<PayloadRequest, 'transactionID'>,
 ) {
-  if (!token || token.length < 20 || token.length > 200) return null
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
+  const {
+    docs: [doc],
+  } = await payload.find({
     collection: 'mp-sessions',
-    where: { and: [{ tokenHash: { equals: hashToken(token) } }, { kind: { equals: kind } }] },
+    where: { tokenHash: { equals: hashToken(token) }, kind: { equals: kind } },
     limit: 1,
     depth: 0,
     overrideAccess: true,
+    req,
   })
-  const doc = docs[0]
-  if (!doc) return null
-  const expired = new Date(doc.expiresAt).getTime() < Date.now()
-  if (expired || opts.consume)
-    await payload
-      .delete({ collection: 'mp-sessions', id: doc.id, overrideAccess: true, depth: 0 })
-      .catch(() => null)
-  return expired ? null : doc
+  return doc && Date.parse(doc.expiresAt) > Date.now() ? doc : null
+}
+
+async function withLockedToken<T>(
+  token: string,
+  kind: MpTokenKind,
+  run: (doc: MpSession, payload: Payload, req: Pick<PayloadRequest, 'transactionID'>) => Promise<T>,
+): Promise<T | null> {
+  const payload = await getPayloadClient()
+  return withPostgresTransaction(payload, async (req) => {
+    const hits = await lockRow(
+      payload,
+      req.transactionID,
+      sql`SELECT id FROM mp_sessions WHERE token_hash = ${hashToken(token)} AND kind = ${kind} FOR UPDATE`,
+    )
+    if (!hits.length) return null
+    const doc = await findActiveToken(payload, token, kind, req)
+    return doc ? run(doc, payload, req) : null
+  })
+}
+
+export async function readToken(
+  token: string | null | undefined,
+  kind: MpTokenKind,
+  opts: { consume?: boolean; client?: string } = {},
+) {
+  if (!token || token.length < 20 || token.length > 200) return null
+  if (opts.consume) {
+    return withLockedToken(token, kind, async (doc, payload, req) => {
+      if (opts.client && doc.client !== opts.client) return null
+      await payload.delete({
+        collection: 'mp-sessions',
+        id: doc.id,
+        overrideAccess: true,
+        depth: 0,
+        req,
+      })
+      return doc
+    })
+  }
+  const doc = await findActiveToken(await getPayloadClient(), token, kind)
+  return !opts.client || doc?.client === opts.client ? doc : null
+}
+
+export async function confirmQrToken(token: string, userId: MpUser['id']) {
+  return withLockedToken(token, 'web-ticket', async (doc, payload, req) => {
+    if (doc.client !== 'qr-pending') return false
+    await payload.update({
+      collection: 'mp-sessions',
+      id: doc.id,
+      data: { user: userId, client: 'qr-confirmed', lastUsedAt: new Date().toISOString() },
+      overrideAccess: true,
+      depth: 0,
+      req,
+    })
+    return true
+  })
 }
 
 export async function revokeToken(token: string | null | undefined) {
@@ -117,7 +170,7 @@ export function bearerToken(request: Request) {
   return match?.[1]?.trim() || request.headers.get('x-mp-token')?.trim() || null
 }
 
-/** 用会话令牌换成员；超过一天未用的会话刷新有效期（滑动续期）。 */
+/** 小程序会话滑动续期，网页会话签发后固定两小时。 */
 export async function userFromToken(
   token: string | null | undefined,
   kind: 'session' | 'web' = 'session',
@@ -127,7 +180,7 @@ export async function userFromToken(
   const user = await loadActiveUser(relId(session.user))
   if (!user) return null
   if (
-    (kind === 'session' || kind === 'web') &&
+    kind === 'session' &&
     (!session.lastUsedAt || Date.now() - new Date(session.lastUsedAt).getTime() > 24 * HOUR)
   ) {
     const payload = await getPayloadClient()

@@ -90,7 +90,7 @@ function ImageField({
             name={name}
             type="file"
             className="peer sr-only"
-            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+            accept="image/png,image/jpeg,image/webp"
             onChange={(e) => {
               const f = e.target.files?.[0]
               if (!f) return
@@ -326,7 +326,7 @@ export function CompanyForm({
                     name="logo"
                     label="Logo"
                     url={initial.logoUrl}
-                    hint="PNG 或 SVG，透明背景，≤ 3MB"
+                    hint="PNG、JPG 或 WebP，≤ 3MB"
                     onChange={() => setDirty(true)}
                   />
                 </div>

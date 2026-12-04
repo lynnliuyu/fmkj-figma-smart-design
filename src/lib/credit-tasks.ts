@@ -193,15 +193,19 @@ export async function loadAndSyncUserCreditTasks(user: User): Promise<{
       overrideAccess: true,
       select: { openid: true },
     }),
-    payload.count({
-      collection: 'quotes',
-      where: { project: { in: await getUserProjectIds(userId) } },
-      overrideAccess: true,
-    }),
+    getUserProjectIds(userId).then((projectIds) =>
+      projectIds.length
+        ? payload.count({
+            collection: 'quotes',
+            where: { project: { in: projectIds } },
+            overrideAccess: true,
+          })
+        : { totalDocs: 0 },
+    ),
     payload.find({
       collection: 'ai-credit-ledger',
-      where: { user: { equals: userId } },
-      limit: 200,
+      where: { and: [{ user: { equals: userId } }, { reason: { like: '任务奖励 · %' } }] },
+      pagination: false,
       depth: 0,
       overrideAccess: true,
       select: { reason: true, delta: true },

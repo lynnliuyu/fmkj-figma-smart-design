@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto'
 
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
-import { hashToken, issueToken, loadActiveUser, wechatConfigured } from '@/lib/mp/auth'
+import { hashToken, issueToken, loadActiveUser, readToken, wechatConfigured } from '@/lib/mp/auth'
 import { getPayloadClient } from '@/lib/payload'
+import { consumeRateLimit, requestIp } from '@/lib/rate-limit'
 import { renderQrSvgDataUrl } from '@/lib/qr-svg'
 import { safeRedirectPath } from '@/lib/safe-redirect'
 
@@ -11,23 +12,29 @@ const QR_TTL_MS = 3 * 60 * 1000
 
 const QR_RATE_WINDOW_MS = 60 * 1000
 const QR_RATE_MAX = 20
-const qrRateMap = new Map<string, { count: number; resetAt: number }>()
+let accessToken: { value: string; expiresAt: number } | undefined
+let accessTokenRequest: Promise<string | null> | undefined
 
-function checkQrRateLimit(ip: string): boolean {
-  const now = Date.now()
-  if (qrRateMap.size > 500) {
-    for (const [k, v] of qrRateMap) {
-      if (v.resetAt < now) qrRateMap.delete(k)
-    }
-  }
-  const cur = qrRateMap.get(ip)
-  if (!cur || cur.resetAt < now) {
-    qrRateMap.set(ip, { count: 1, resetAt: now + QR_RATE_WINDOW_MS })
-    return true
-  }
-  if (cur.count >= QR_RATE_MAX) return false
-  cur.count += 1
-  return true
+async function getWechatAccessToken(): Promise<string | null> {
+  if (accessToken && accessToken.expiresAt > Date.now()) return accessToken.value
+  return (accessTokenRequest ??= (async () => {
+    const params = new URLSearchParams({
+      grant_type: 'client_credential',
+      appid: process.env.WECHAT_MP_APPID!,
+      secret: process.env.WECHAT_MP_SECRET!,
+    })
+    const res = await fetch('https://api.weixin.qq.com/cgi-bin/token?' + params, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    })
+    const json = (await res.json()) as { access_token?: string; expires_in?: number }
+    if (!res.ok || !json.access_token) return null
+    const ttl = Math.max(0, Math.min(7000, (json.expires_in ?? 7200) - 60))
+    accessToken = { value: json.access_token, expiresAt: Date.now() + ttl * 1000 }
+    return accessToken.value
+  })().finally(() => {
+    accessTokenRequest = undefined
+  }))
 }
 
 /** 尝试调用微信官方 getwxacodeunlimit 生成小程序码；若未配置或小程序尚未发布正式版则返回 null，自动降级为标准 QR 码。 */
@@ -37,24 +44,13 @@ async function tryCreateWxacodeDataUrl(
 ): Promise<string | null> {
   if (!wechatConfigured()) return null
   try {
-    const tokenParams = new URLSearchParams({
-      grant_type: 'client_credential',
-      appid: process.env.WECHAT_MP_APPID!,
-      secret: process.env.WECHAT_MP_SECRET!,
-    })
-    const tokenRes = await fetch(
-      `https://api.weixin.qq.com/cgi-bin/token?${tokenParams.toString()}`,
-      {
-        signal: AbortSignal.timeout(5000),
-      },
-    )
-    const tokenJson = (await tokenRes.json().catch(() => null)) as { access_token?: string } | null
-    if (!tokenJson?.access_token) return null
+    const token = await getWechatAccessToken()
+    if (!token) return null
 
     const rawEnv = (requestedEnv || process.env.WECHAT_MP_ENV_VERSION || '').trim()
     const envVersion = rawEnv === 'trial' || rawEnv === 'develop' ? rawEnv : 'release'
     const codeRes = await fetch(
-      `https://api.weixin.qq.com/wxa/getwxacodeunlimit?access_token=${encodeURIComponent(tokenJson.access_token)}`,
+      `https://api.weixin.qq.com/wxa/getwxacodeunlimit?access_token=${encodeURIComponent(token)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -83,11 +79,7 @@ async function tryCreateWxacodeDataUrl(
  * ticket 固定 24 位（满足微信 getwxacodeunlimit scene <= 32 位的限制）。
  */
 export async function POST(request: Request) {
-  const ip =
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    request.headers.get('x-real-ip')?.trim() ||
-    'local'
-  if (!checkQrRateLimit(ip)) {
+  if (!consumeRateLimit('wechat-qr:' + requestIp(request), QR_RATE_MAX, QR_RATE_WINDOW_MS).ok) {
     return Response.json({ ok: false, error: '生成二维码太频繁，请稍后再试' }, { status: 429 })
   }
 
@@ -150,44 +142,23 @@ export async function GET(request: Request) {
     return Response.json({ ok: true, status: 'expired' })
   }
 
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'mp-sessions',
-    where: {
-      and: [{ tokenHash: { equals: hashToken(ticket) } }, { kind: { equals: 'web-ticket' } }],
-    },
-    limit: 1,
-    depth: 0,
-    overrideAccess: true,
+  const doc = await readToken(ticket, 'web-ticket')
+  if (doc?.client === 'qr-pending') return Response.json({ ok: true, status: 'pending' })
+  if (doc?.client !== 'qr-confirmed') return Response.json({ ok: true, status: 'expired' })
+
+  const consumed = await readToken(ticket, 'web-ticket', { client: 'qr-confirmed', consume: true })
+  if (!consumed) return Response.json({ ok: true, status: 'expired' })
+  const user = await loadActiveUser(relId(consumed.user))
+  if (!user) return Response.json({ ok: false, status: 'expired', error: '该账号已停用' })
+
+  const { token: webToken, expiresAt } = await issueToken('web', {
+    userId: String(user.id),
+    client: 'mp-qr-web',
   })
-  const doc = docs[0]
-  if (!doc) return Response.json({ ok: true, status: 'expired' })
-
-  if (new Date(doc.expiresAt).getTime() < Date.now()) {
-    await payload
-      .delete({ collection: 'mp-sessions', id: doc.id, overrideAccess: true, depth: 0 })
-      .catch(() => null)
-    return Response.json({ ok: true, status: 'expired' })
-  }
-
-  if (doc.client === 'qr-confirmed' && relId(doc.user)) {
-    const user = await loadActiveUser(relId(doc.user))
-    await payload
-      .delete({ collection: 'mp-sessions', id: doc.id, overrideAccess: true, depth: 0 })
-      .catch(() => null)
-    if (!user) return Response.json({ ok: false, status: 'expired', error: '该账号已停用' })
-
-    const { token: webToken, expiresAt } = await issueToken('web', {
-      userId: String(user.id),
-      client: 'mp-qr-web',
-    })
-    await appAuth.startMpWebSession(webToken, expiresAt)
-    return Response.json({
-      ok: true,
-      status: 'confirmed',
-      redirectTo: safeRedirectPath(doc.redirect, '/projects'),
-    })
-  }
-
-  return Response.json({ ok: true, status: 'pending' })
+  await appAuth.startMpWebSession(webToken, expiresAt)
+  return Response.json({
+    ok: true,
+    status: 'confirmed',
+    redirectTo: safeRedirectPath(consumed.redirect, '/projects'),
+  })
 }

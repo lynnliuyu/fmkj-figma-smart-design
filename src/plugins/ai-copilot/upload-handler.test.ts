@@ -14,18 +14,18 @@ vi.mock('@/lib/cached-data', () => ({ getCompanyInfo: mocks.getCompanyInfo }))
 vi.mock('@/lib/payload', () => ({ getPayloadClient: async () => mocks }))
 vi.mock('@/lib/credit-charge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/credit-charge')>()),
-  chargeAiCredits: mocks.charge,
+  reserveAiUsage: vi.fn(async () => async (cost: number) => {
+    await mocks.charge(cost)
+    return { charged: cost, balance: 100 - cost }
+  }),
 }))
 vi.mock('@/lib/usage-diagnostics', () => ({ recordUploadDiagnostic: vi.fn() }))
-vi.mock('node:fs', async (importOriginal) => {
-  const fs = await importOriginal<typeof import('node:fs')>()
-  return {
-    ...fs,
-    writeFileSync: vi.fn(),
-    existsSync: (path: string) =>
-      path === '/tmp/fmkj-ai-detected-points-v2.json' ? false : fs.existsSync(path),
-  }
-})
+vi.mock('node:fs/promises', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:fs/promises')>()),
+  readFile: vi.fn().mockRejectedValue(new Error('empty test cache')),
+  writeFile: vi.fn(),
+  rename: vi.fn(),
+}))
 
 const points = [
   'switch-4',
@@ -130,10 +130,7 @@ it('上传分类与点位识别共用一次 Neon 请求，按真实用量扣费�
     detectedPoints: [modelPoint],
     detectedLightCount: 0,
   })
-  expect(mocks.charge).toHaveBeenCalledExactlyOnceWith(
-    mocks,
-    expect.objectContaining({ user: 'member', delta: -8, model: 'gemini-4-neon' }),
-  )
+  expect(mocks.charge).toHaveBeenCalledExactlyOnceWith(8)
 })
 
 it.each(['unavailable', 'failed'])('有墨迹的图纸识别 %s 时明确报错并保持零点位', async (status) => {
@@ -156,7 +153,7 @@ it.each(['unavailable', 'failed'])('有墨迹的图纸识别 %s 时明确报错�
   })
   expect(mocks.create).toHaveBeenCalledTimes(1)
   expect(fetch).toHaveBeenCalledTimes(status === 'unavailable' ? 0 : 2)
-  expect(mocks.charge).not.toHaveBeenCalled()
+  expect(mocks.charge.mock.calls.every(([amount]) => amount === 0)).toBe(true)
 })
 
 it('DXF 矢量路径直接提取坐标，视觉上游不调用', async () => {

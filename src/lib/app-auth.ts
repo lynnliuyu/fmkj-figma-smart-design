@@ -170,32 +170,6 @@ export function createAppAuth(appUserCollection: 'users') {
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     const payload = await getPayloadClient()
     try {
-      // 若账号此前因输错密码被锁定，登录前自动解除锁定计数
-      const existing = await payload
-        .find({
-          collection: appUserCollection,
-          where: { email: { equals: email } },
-          limit: 1,
-          depth: 0,
-          overrideAccess: true,
-          showHiddenFields: true,
-        })
-        .catch(() => null)
-      const doc = existing?.docs[0] as
-        | (User & { lockUntil?: string | null; loginAttempts?: number | null })
-        | undefined
-      if (doc && (doc.lockUntil || (doc.loginAttempts && doc.loginAttempts > 0))) {
-        await payload
-          .update({
-            collection: appUserCollection,
-            id: doc.id,
-            data: { lockUntil: null, loginAttempts: 0 } as never,
-            overrideAccess: true,
-            depth: 0,
-          })
-          .catch(() => null)
-      }
-
       const result = await payload.login({
         collection: appUserCollection,
         data: { email, password },

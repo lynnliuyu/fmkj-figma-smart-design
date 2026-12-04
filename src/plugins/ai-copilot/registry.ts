@@ -61,12 +61,7 @@ export const REGISTERED_AI_TOOLS: AiTool[] = allAiToolSpecs()
   }))
 
 // MCP uses the full registry. Chat advertises and executes only the selected tools.
-const chatExcluded = new Set([
-  'setup_rooms_and_points',
-  'delete_project',
-  'delete_quote',
-  'delete_contract',
-])
+const chatExcluded = new Set(['setup_rooms_and_points'])
 
 type ChatToolContext = {
   pagePath: unknown
