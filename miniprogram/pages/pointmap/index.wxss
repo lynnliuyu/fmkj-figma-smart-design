@@ -202,9 +202,9 @@
 .pm-zoom-btn {
   flex-shrink: 0;
   position: relative;
-  height: 36px;
-  min-width: 36px;
-  padding: 0 11px;
+  min-height: 88rpx;
+  min-width: 88rpx;
+  padding: 0 8px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid var(--rule);
@@ -215,6 +215,8 @@
   gap: 4px;
   font-size: 11px;
 }
+.pm-fullscreen .pm-zoom-bar { bottom: calc(10px + env(safe-area-inset-bottom)); }
+.pm-image-error { position: absolute; color: var(--pencil); }
 .pm-zoom-btn.on,
 .pm-zoom-primary {
   background: var(--ink-primary);
@@ -229,7 +231,7 @@
 
 /* 右侧面板（横屏时固定在右侧，竖屏时在下方） */
 .pm-side {
-  padding: 16px 14px 20px;
+  padding: 16px 14px calc(20px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -260,6 +262,7 @@
 }
 .pm-quote-link {
   display: inline-flex;
+  min-height: 88rpx;
   align-items: center;
   gap: 4px;
   font-size: 12px;
@@ -276,8 +279,8 @@
 }
 .pm-seg-item {
   flex: 1;
-  height: 30px;
-  line-height: 30px;
+  min-height: 88rpx;
+  line-height: 88rpx;
   text-align: center;
   border-radius: 999px;
   font-size: 12px;
@@ -302,6 +305,7 @@
 }
 .pm-list-item {
   display: flex;
+  min-height: 88rpx;
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
@@ -348,7 +352,7 @@
 }
 .pm-btn {
   flex: 1;
-  height: 44px;
+  min-height: 88rpx;
   padding: 0 14px;
   border-radius: 999px;
   font-size: 14px;
@@ -443,8 +447,8 @@
   font-weight: 700;
 }
 .type-modal-close {
-  width: 32px;
-  height: 32px;
+  width: 88rpx;
+  height: 88rpx;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -500,6 +504,3 @@
   line-height: 1.25;
   color: var(--ink);
 }
-.pm-zoom-btn::before { content: ''; position: absolute; top: -4px; right: -2px; bottom: -4px; left: -2px; }
-.type-modal-close { position: relative; }
-.type-modal-close::before { content: ''; position: absolute; top: -8px; right: -8px; bottom: -8px; left: -8px; }

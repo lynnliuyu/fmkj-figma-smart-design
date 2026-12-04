@@ -1,4 +1,5 @@
-const { api, absUrl } = require('../../utils/request')
+const { api, absUrl, getToken } = require('../../utils/request')
+const { isOwner } = require('../../utils/identity')
 const { yuan } = require('../../utils/format')
 const { getMeta } = require('../../utils/meta')
 
@@ -14,9 +15,10 @@ Component({
   properties: {
     deviceType: { type: String, value: '' },
   },
-  data: { q: '', category: '', sort: '', sorts: SORTS, categories: [], typeName: '', items: [], page: 1, hasMore: false, total: 0, loading: false },
+  data: { q: '', category: '', sort: '', sorts: SORTS, categories: [], typeName: '', items: [], page: 1, hasMore: false, total: 0, loading: false, loadError: '', failedPage: 1 },
   lifetimes: {
     attached() {
+      if (!getToken() || isOwner()) return
       getMeta()
         .then((m) => {
           const t = m.deviceTypes.find((x) => x.value === this.properties.deviceType)
@@ -25,20 +27,35 @@ Component({
         .catch(() => null)
       this.load(1)
     },
+    detached() {
+      clearTimeout(this.timer)
+      this.requestId = (this.requestId || 0) + 1
+    },
   },
   methods: {
     async load(page) {
-      this.setData({ loading: true })
+      if (!getToken() || isOwner()) return
+      clearTimeout(this.timer)
+      this.timer = null
+      const requestId = (this.requestId || 0) + 1
+      this.requestId = requestId
+      this.setData({ loading: true, loadError: '' })
       try {
-        const d = await api.get('/products', { q: this.data.q, category: this.data.category, deviceType: this.properties.deviceType, sort: this.data.sort, page, limit: 20 })
+        const d = await api.get('/products', { q: this.data.q, category: this.data.category, deviceType: this.properties.deviceType, sort: this.data.sort, page, limit: 20 }, { silent: true })
+        if (this.requestId !== requestId) return
         const items = d.items.map((p) => Object.assign({}, p, { imageUrl: absUrl(p.image), priceText: yuan(p.price) }))
         this.setData({ items: page === 1 ? items : this.data.items.concat(items), page, hasMore: d.hasMore, total: d.total })
+      } catch (error) {
+        if (this.requestId === requestId) this.setData({ loadError: error.message || '产品加载失败，请重试', failedPage: page })
       } finally {
-        this.setData({ loading: false })
+        if (this.requestId === requestId) this.setData({ loading: false })
       }
     },
+    retry() {
+      return this.load(this.data.failedPage)
+    },
     loadMore() {
-      if (this.data.hasMore && !this.data.loading) this.load(this.data.page + 1)
+      if (this.data.hasMore && !this.data.loading && !this.data.loadError && !this.timer) this.load(this.data.page + 1)
     },
     reload() {
       return this.load(1)
@@ -46,7 +63,10 @@ Component({
     onQuery(e) {
       this.setData({ q: e.detail.value })
       clearTimeout(this.timer)
-      this.timer = setTimeout(() => this.load(1), 350)
+      this.timer = setTimeout(() => {
+        this.timer = null
+        this.load(1)
+      }, 350)
     },
     clearQuery() {
       this.setData({ q: '' })

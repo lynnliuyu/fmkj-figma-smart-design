@@ -9,7 +9,9 @@ import { describe, expect, it, vi } from 'vitest'
 const IDENTITY_KEY = 'fmkj_mp_identity'
 
 function harness(storage = new Map<string, unknown>(), route = '') {
-  const requireLogin = vi.fn()
+  const guardVendorPage = vi.fn(
+    () => storage.get(IDENTITY_KEY) === 'vendor' && Boolean(storage.get('fmkj_mp_token')),
+  )
   const scanAndConfirmWebLogin = vi.fn()
   const loginWithWechat = vi.fn()
   const toast = vi.fn()
@@ -56,7 +58,7 @@ function harness(storage = new Map<string, unknown>(), route = '') {
         return {
           getToken: () => '',
           request,
-          requireLogin,
+          guardVendorPage,
           loginWithWechat,
           syncTabBar: vi.fn(),
           setTabBarHidden: vi.fn(),
@@ -74,7 +76,7 @@ function harness(storage = new Map<string, unknown>(), route = '') {
     })
     return Object.keys(mod.exports).length ? mod.exports : config
   }
-  return { wx, storage, load, requireLogin, scanAndConfirmWebLogin, loginWithWechat, request }
+  return { wx, storage, load, guardVendorPage, scanAndConfirmWebLogin, loginWithWechat, request }
 }
 
 describe('小程序双身份', () => {
@@ -139,17 +141,19 @@ describe('小程序双身份', () => {
     expect(wx.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/login/index' })
   })
 
-  it('看清单只自动打开一次，系统返回后停留在 Tab', () => {
-    const { load, wx } = harness(new Map([['fmkj_need_token', 'ticket']]))
-    const page = load('pages/lists/index.js')
-    page.onLoad()
-    page.onShow()
-    page.onShow()
-    expect(wx.navigateTo).toHaveBeenCalledTimes(1)
-    expect(wx.navigateTo.mock.calls[0]?.[0].url).toBe('/pages/need-result/index?token=ticket')
-    wx.navigateTo.mock.calls[0]?.[0].complete()
-    page.open()
-    expect(wx.navigateTo).toHaveBeenCalledTimes(2)
+  it('看清单直接打开结果页，按当前需求选择空状态或回填令牌', () => {
+    const { load, wx, storage } = harness(new Map([[IDENTITY_KEY, 'owner']]), 'pages/plans/index')
+    const bar = load('custom-tab-bar/index.js')
+    bar.render()
+    const event = { currentTarget: { dataset: { path: 'pages/need-result/index' } } }
+    bar.switchTab(event)
+    expect(wx.reLaunch).toHaveBeenLastCalledWith({ url: '/pages/need-result/index?tab=1' })
+    storage.set('fmkj_need_token', 'ticket')
+    bar.switchTab(event)
+    expect(wx.reLaunch).toHaveBeenLastCalledWith({
+      url: '/pages/need-result/index?tab=1&token=ticket',
+    })
+    expect(wx.navigateTo).not.toHaveBeenCalled()
   })
 
   it('顾问信息刷新失败时保留已加载电话，并可重试', async () => {
@@ -219,18 +223,20 @@ describe('界面绑定与业主侧可达性', () => {
       // 微信只在 tabBar.list 内注入原生 tabBar；不在名单里的页面必须有页面内导航。
       if (nativeList.has(tab.pagePath)) continue
       const wxml = read(`${tab.pagePath}.wxml`)
-      expect(wxml, `${tab.pagePath} 缺少页面内导航`).toContain('<owner-tabbar id="owner-tabbar"')
+      expect(wxml, `${tab.pagePath} 缺少页面内导航`).toMatch(/<owner-tabbar[^>]*id="owner-tabbar"/)
       const json = JSON.parse(read(`${tab.pagePath}.json`))
-      expect(json.usingComponents?.['owner-tabbar']).toBe('/components/owner-tabbar/index')
+      expect(json.usingComponents?.['owner-tabbar']).toBe('/custom-tab-bar/index')
     }
   })
 
   it('业主页面内导航能跳到四个业主页，且当前项高亮正确', () => {
-    const bar = harness(new Map(), 'pages/advisor/index').load('components/owner-tabbar/index.js')
+    const bar = harness(new Map([[IDENTITY_KEY, 'owner']]), 'pages/advisor/index').load(
+      'custom-tab-bar/index.js',
+    )
     bar.render()
     expect(bar.data.list.map((t: { pagePath: string }) => t.pagePath)).toEqual([
       'pages/plans/index',
-      'pages/lists/index',
+      'pages/need-result/index',
       'pages/advisor/index',
       'pages/mine/index',
     ])
@@ -243,12 +249,17 @@ describe('界面绑定与业主侧可达性', () => {
     expect(wx.reLaunch).not.toHaveBeenCalled()
   })
 
-  it('业主和未选身份进入工作台时都不触发员工登录', () => {
-    for (const identity of ['', 'owner']) {
-      const { load, requireLogin } = harness(new Map([[IDENTITY_KEY, identity]]))
-      load('pages/home/index.js').onShow()
-      expect(requireLogin).not.toHaveBeenCalled()
-    }
+  it('产品库挂载列表前必须通过集成商守卫', () => {
+    const { load, storage } = harness(new Map([[IDENTITY_KEY, 'vendor']]))
+    const page = load('pages/products/index.js')
+    page.onShow()
+    expect(page.data.authorized).toBe(false)
+    storage.set('fmkj_mp_token', 'member-token')
+    page.onShow()
+    expect(page.data.authorized).toBe(true)
+    storage.set(IDENTITY_KEY, 'owner')
+    page.onShow()
+    expect(page.data.authorized).toBe(false)
   })
 
   it('登录失败和等待绑账号时保留业主身份，只有成功后写入集成商', async () => {
@@ -264,7 +275,7 @@ describe('界面绑定与业主侧可达性', () => {
     expect(wx.switchTab).not.toHaveBeenCalled()
     await login.onWechat()
     expect(storage.get(IDENTITY_KEY)).toBe('vendor')
-    expect(wx.switchTab).toHaveBeenCalledWith({ url: '/pages/home/index' })
+    expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/home/index' })
     login.enterOwner()
     expect(storage.get(IDENTITY_KEY)).toBe('owner')
     expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/plans/index' })
@@ -279,17 +290,19 @@ describe('界面绑定与业主侧可达性', () => {
     expect(scanAndConfirmWebLogin).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['components/owner-tabbar/index.js', 'switchTo', 'pages/plans/index', 'pages/lists/index'],
-    ['custom-tab-bar/index.js', 'switchTab', 'pages/mine/index', 'pages/plans/index'],
-  ])('同一 Tab 不重载（%s）', (path, method, current, next) => {
-    const { load, wx } = harness(new Map([[IDENTITY_KEY, 'owner']]), current)
-    const component = load(path)
-    component.render()
-    component[method]({ currentTarget: { dataset: { path: current } } })
+  it('共享底栏在身份变化时重渲染，重复点当前页时保持原地', () => {
+    const { load, wx, storage } = harness(new Map([[IDENTITY_KEY, 'owner']]), 'pages/mine/index')
+    const bar = load('custom-tab-bar/index.js')
+    bar.sync('pages/mine/index')
+    expect(bar.data.selected).toBe(3)
+    bar.switchTab({ currentTarget: { dataset: { path: 'pages/mine/index' } } })
     expect(wx.reLaunch).not.toHaveBeenCalled()
-    component[method]({ currentTarget: { dataset: { path: next } } })
-    expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/' + next })
+    bar.setCovered(true)
+    storage.set(IDENTITY_KEY, 'vendor')
+    bar.sync('pages/mine/index')
+    expect(bar.data.selected).toBe(4)
+    expect(bar.data.covered).toBe(false)
+    expect(bar.data.list.length).toBe(5)
   })
 })
 

@@ -1,18 +1,19 @@
-const { requireLogin } = require('../../utils/auth')
+const { guardVendorPage } = require('../../utils/auth')
 const { syncTabBar } = require('../../utils/tabbar-sync')
 
 Page({
+  data: { authorized: false },
   onShow() {
-    syncTabBar(this, false)
-    requireLogin()
+    this.setData({ authorized: guardVendorPage() })
+    if (this.data.authorized) syncTabBar(this)
   },
   onReachBottom() {
-    this.selectComponent('#list').loadMore()
+    this.selectComponent('#list')?.loadMore()
   },
   onPullDownRefresh() {
-    this.selectComponent('#list')
-      .reload()
-      .finally(() => wx.stopPullDownRefresh())
+    const list = this.selectComponent('#list')
+    if (!list) return wx.stopPullDownRefresh()
+    list.reload().finally(() => wx.stopPullDownRefresh())
   },
   open(e) {
     wx.navigateTo({ url: '/pages/product/index?id=' + e.detail.id })

@@ -39,7 +39,11 @@
   <view wx:if="{{loading && !items.length}}" class="grid mt-16">
     <view wx:for="{{[1,2,3,4]}}" wx:key="*this" class="pcard"><view class="pimg skeleton" /><view class="pbody"><view class="skeleton sk-line" /><view class="skeleton sk-line mt-12" style="width: 50%" /></view></view>
   </view>
-  <view wx:if="{{!loading && !items.length}}" class="card mt-16">
+  <view wx:if="{{loadError}}" class="card mt-16">
+    <view class="title">产品加载失败</view><view class="small muted mt-8">{{loadError}}</view>
+    <button class="btn btn-outline mt-16" bindtap="retry">重试</button>
+  </view>
+  <view wx:elif="{{!loading && !items.length}}" class="card mt-16">
     <view class="empty">
       <view class="empty-ring"><image class="icon-lg" src="/assets/icons/package-muted.svg" /></view>
       <text class="title">没有找到产品</text>
@@ -47,5 +51,5 @@
     </view>
   </view>
   <view wx:if="{{loading && items.length}}" class="small muted text-center mt-24">加载中…</view>
-  <view wx:elif="{{items.length && !hasMore}}" class="small faint text-center mt-24">已显示全部</view>
+  <view wx:elif="{{items.length && !hasMore && !loadError}}" class="small faint text-center mt-24">已显示全部</view>
 </view>

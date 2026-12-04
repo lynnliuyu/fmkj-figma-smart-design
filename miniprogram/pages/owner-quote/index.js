@@ -1,5 +1,6 @@
 const { request } = require('../../utils/request')
 const { ownerNeedToken, ownerShare } = require('../../utils/identity')
+const { date, yuan } = require('../../utils/format')
 
 Page({
   data: { loading: true, quote: null, error: '' },
@@ -23,10 +24,24 @@ Page({
       const { quote } = await request('/owner/project/' + encodeURIComponent(draft.projectId) + '/quote', {
         auth: false, silent: true, headers: { Authorization: 'Bearer ' + token },
       })
-      this.setData({ loading: false, quote: quote ? { ...quote, date: quote.updatedAt.slice(0, 10) } : null })
+      this.setData({
+        loading: false,
+        quote: quote ? {
+          ...quote,
+          date: quote.updatedAt ? date(quote.updatedAt) : '',
+          totalText: yuan(quote.total),
+          discountText: yuan(-quote.discount),
+          items: (quote.items || []).map((item) => ({ ...item, priceText: yuan(item.price) })),
+          fees: (quote.fees || []).map((item) => ({ ...item, amountText: yuan(item.amount) })),
+        } : null,
+      })
     } catch (error) {
       this.setData({ loading: false, error: error.message || '报价加载失败，请重试。' })
     }
+  },
+  openList() {
+    const token = ownerNeedToken()
+    if (token) wx.navigateTo({ url: '/pages/need-result/index?token=' + encodeURIComponent(token) })
   },
   editNeed() {
     const token = ownerNeedToken()

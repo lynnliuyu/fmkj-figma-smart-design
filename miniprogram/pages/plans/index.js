@@ -1,13 +1,12 @@
 const { request, toast } = require('../../utils/request')
 const { ownerNeedToken, clearOwnerNeedToken, ownerShare } = require('../../utils/identity')
 const { planMetaText } = require('../../utils/format')
+const { syncTabBar } = require('../../utils/tabbar-sync')
 
 Page({
   data: { loading: true, error: '', expired: false, token: '', status: '', houseText: '', project: null, metaText: '' },
   onShow() {
-    // 自定义组件内的 pageLifetimes 不可靠，切页后由页面主动重算高亮。
-    const bar = this.selectComponent && this.selectComponent('#owner-tabbar')
-    if (bar && bar.sync) bar.sync()
+    syncTabBar(this)
     this.load()
   },
   onShareAppMessage: ownerShare,

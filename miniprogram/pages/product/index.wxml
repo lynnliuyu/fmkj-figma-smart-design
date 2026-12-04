@@ -1,4 +1,7 @@
-<view wx:if="{{p}}" class="page page-pad-bar">
+<view wx:if="{{loadError}}" class="page">
+  <view class="card"><view class="title">产品加载失败</view><view class="small muted mt-8">{{loadError}}</view><button class="btn btn-outline mt-16" bindtap="load">重试</button></view>
+</view>
+<view wx:elif="{{p && !loading}}" class="page page-pad-bar">
   <view class="card card-flush">
     <image class="hero-img" src="{{p.imageUrl}}" mode="aspectFit" />
     <view class="info">

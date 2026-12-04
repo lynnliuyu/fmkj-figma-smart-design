@@ -1,7 +1,7 @@
 const { api } = require('../../utils/request')
 const { syncTabBar } = require('../../utils/tabbar-sync')
 const { getIdentity } = require('../../utils/identity')
-const { requireLogin } = require('../../utils/auth')
+const { guardVendorPage } = require('../../utils/auth')
 const { captureLaunchTicket, consumePendingWebLogin, scanAndConfirmWebLogin } = require('../../utils/web-login')
 const decorate = require('../../utils/decorate')
 
@@ -12,9 +12,8 @@ Page({
     captureLaunchTicket(options)
   },
   onShow() {
-    if (getIdentity() !== 'vendor') return
-    syncTabBar(this, false)
-    if (!requireLogin()) return
+    if (!getIdentity() || !guardVendorPage()) return
+    syncTabBar(this)
     this.load()
     consumePendingWebLogin()
   },
@@ -45,9 +44,6 @@ Page({
   },
   toProjects() {
     wx.switchTab({ url: '/pages/projects/index' })
-  },
-  toProducts() {
-    wx.switchTab({ url: '/pages/products/index' })
   },
   toAi() {
     wx.switchTab({ url: '/pages/ai/index' })

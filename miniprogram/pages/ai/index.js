@@ -1,6 +1,6 @@
 const { api, upload, absUrl, toast } = require('../../utils/request')
 const { syncTabBar, setTabBarHidden } = require('../../utils/tabbar-sync')
-const { requireLogin } = require('../../utils/auth')
+const { guardVendorPage } = require('../../utils/auth')
 const { getMeta } = require('../../utils/meta')
 const { relTime } = require('../../utils/format')
 const { toHtml } = require('../../utils/markdown')
@@ -16,30 +16,20 @@ const decorate = require('../../utils/decorate')
  */
 const QUICK_TASKS = [
   {
-    tag: '新建与识图',
     title: '新建项目并配置户型',
     desc: '自动创建项目档案，或上传户型图识别房间与点位',
     prompt: '帮我新建一个项目：万科城 3-1201，米家，客户张先生',
   },
   {
-    tag: '点位审查',
     title: '检查全屋点位完整性',
     desc: '逐房间核查开关、灯光、传感器与网关覆盖是否遗漏',
     prompt: '检查当前项目每个房间的点位配置是否完整，列出缺失项和优化建议',
   },
   {
-    tag: '智能配单',
     title: '智能选型并生成报价单',
     desc: '按客户预算档位匹配在售产品型号，直接生成报价',
     prompt: '按标准档为当前项目智能选型，然后生成报价单',
   },
-]
-
-const PROMPTS = [
-  '帮我新建一个项目：万科城 3-1201，米家，客户张先生',
-  '检查当前项目每个房间的点位配置是否完整',
-  '按标准档为当前项目智能选型，然后生成报价单',
-  '客户觉得贵，把当前报价打九五折',
 ]
 
 const KIND_TEXT = { 'floor-plan': '户型/点位图纸', 'quote-document': '报价单/清单截图', photo: '实景照片', rendering: '效果图', other: '图片' }
@@ -70,27 +60,26 @@ const pageDef = {
     projects: [],
     conversationId: '',
     conversations: [],
+    historyLoading: false,
+    historyError: '',
+    historyRetryId: '',
+    keyboardHeight: 0,
     showHistory: false,
     showProjectSheet: false,
     showTemplateSheet: false,
     templates: [],
     pluginCount: 0,
     quickTasks: QUICK_TASKS,
-    prompts: PROMPTS,
     aiReady: true,
   },
   pluginIds: [],
   acc: '',
   reasonAcc: '',
 
-  onLoad() {
-    this.refreshMeta(false)
-  },
-
   /** 任一抽屉打开时隐藏悬浮 Dock，避免盖住抽屉里的内容 */
   updateTabBar() {
     const d = this.data
-    setTabBarHidden(this, d.showProjectSheet || d.showTemplateSheet || d.showHistory)
+    setTabBarHidden(this, d.keyboardHeight > 0 || d.showProjectSheet || d.showTemplateSheet || d.showHistory)
   },
 
 
@@ -99,12 +88,10 @@ const pageDef = {
       .then((m) => {
         this.pluginIds = (m.plugins || []).map((p) => p.id)
         const templates = m.aiTemplates || []
-        const extra = templates.slice(0, 2).map((t) => t.name)
         this.setData({
           aiReady: m.ai,
           templates,
           pluginCount: this.pluginIds.length,
-          prompts: PROMPTS.concat(extra),
         })
         this.templates = templates
       })
@@ -112,8 +99,15 @@ const pageDef = {
   },
 
   onShow() {
-    syncTabBar(this, false)
-    if (!requireLogin()) return
+    if (!guardVendorPage()) return
+    syncTabBar(this)
+    this._visible = true
+    if (!this.templates) this.refreshMeta(false)
+    for (const attachment of this.data.attachments) {
+      if (attachment.visionStatus === 'pending' && attachment.mediaId) {
+        this.pollRecognition(attachment.id, attachment.mediaId)
+      }
+    }
     const me = getApp().globalData.me
     if (me) this.setData({ credits: me.aiCredits })
     api
@@ -135,13 +129,25 @@ const pageDef = {
     }
   },
 
+  onHide() {
+    this._visible = false
+    this.stopRecognition()
+    this.setData({ keyboardHeight: 0 })
+    this.updateTabBar()
+  },
+
+  onUnload() {
+    this._visible = false
+    this.stopRecognition()
+  },
+
+  onKeyboardHeight(e) {
+    this.setData({ keyboardHeight: Math.max(0, Number(e.detail.height) || 0) })
+    this.updateTabBar()
+  },
+
   onInput(e) {
     this.setData({ input: e.detail.value })
-  },
-  usePrompt(e) {
-    const text = e.currentTarget.dataset.text
-    const tpl = (this.templates || []).find((t) => t.name === text)
-    this.setData({ input: tpl ? tpl.prompt : text })
   },
   useQuickTask(e) {
     const prompt = e.currentTarget.dataset.prompt
@@ -205,37 +211,57 @@ const pageDef = {
             : a,
         ),
       })
-      if (r.visionStatus === 'pending' && r.mediaId) this.pollRecognition(id, r.mediaId, 0)
+      if (r.visionStatus === 'pending' && r.mediaId) this.pollRecognition(id, r.mediaId)
     } catch (e) {
       this.setData({ attachments: this.data.attachments.filter((a) => a.id !== id) })
     }
   },
-  /** 轮询户型图视觉识别结果（每 3 秒，最多约 75 秒），完成后更新附件摘要 */
-  pollRecognition(attId, mediaId, round) {
-    if (round > 24) return
-    setTimeout(() => {
-      api
-        .get('/ai/upload', { mediaId }, { silent: true })
-        .then((d) => {
-          if (!d || d.status === 'pending') return this.pollRecognition(attId, mediaId, round + 1)
-          this.setData({
-            attachments: this.data.attachments.map((a) =>
-              a.id === attId
-                ? Object.assign({}, a, {
-                    visionStatus: d.status,
-                    detectedSwitchCount: d.detectedSwitchCount || 0,
-                    detectedLightCount: d.detectedLightCount || 0,
-                    summary: uploadSummary(Object.assign({}, d, { visionStatus: d.status, imageKind: d.imageKind || a.imageKind })),
-                  })
-                : a,
-            ),
-          })
+  /** 页面隐藏时暂停，重新进入后继续等待仍保留的附件。 */
+  pollRecognition(attId, mediaId) {
+    if (!this._visible || !this.data.attachments.some((a) => a.id === attId)) return
+    this._recognition ||= new Map()
+    if (this._recognition.has(attId)) return
+    const poll = { timer: null, rounds: 0 }
+    this._recognition.set(attId, poll)
+    const schedule = () => {
+      poll.timer = setTimeout(async () => {
+        let result
+        try {
+          result = await api.get('/ai/upload', { mediaId }, { silent: true })
+        } catch {
+          // 短暂网络故障仍在轮询次数内重试。
+        }
+        if (this._recognition.get(attId) !== poll) return
+        if ((!result || result.status === 'pending') && ++poll.rounds < 25) return schedule()
+        this.stopRecognition(attId)
+        const status = !result || result.status === 'pending' ? 'failed' : result.status
+        this.setData({
+          attachments: this.data.attachments.map((a) => a.id === attId ? {
+            ...a,
+            visionStatus: status,
+            detectedSwitchCount: result?.detectedSwitchCount || 0,
+            detectedLightCount: result?.detectedLightCount || 0,
+            summary: uploadSummary({ ...result, visionStatus: status, imageKind: result?.imageKind || a.imageKind }),
+          } : a),
         })
-        .catch(() => this.pollRecognition(attId, mediaId, round + 1))
-    }, 3000)
+      }, 3000)
+    }
+    schedule()
+  },
+  stopRecognition(attId) {
+    if (!this._recognition) return
+    if (attId) {
+      clearTimeout(this._recognition.get(attId)?.timer)
+      this._recognition.delete(attId)
+    } else {
+      for (const poll of this._recognition.values()) clearTimeout(poll.timer)
+      this._recognition.clear()
+    }
   },
   removeAttachment(e) {
-    this.setData({ attachments: this.data.attachments.filter((a) => a.id !== e.currentTarget.dataset.id) })
+    const id = e.currentTarget.dataset.id
+    this.stopRecognition(id)
+    this.setData({ attachments: this.data.attachments.filter((a) => a.id !== id) })
   },
   preview(e) {
     wx.previewImage({ urls: [e.currentTarget.dataset.url] })
@@ -262,6 +288,7 @@ const pageDef = {
         ? '请将上传的户型图（' + names + '）添加到' + (this.data.project ? '当前项目' : '新项目') + '的点位图中。'
         : '请帮我看看上传的图片（' + names + '），说明图片内容并给出建议。')
     const now = Date.now()
+    this.stopRecognition()
     const userMsg = { id: 'u' + now, role: 'user', text: prompt, images: ready.map((a) => ({ url: a.preview || absUrl(a.url) })) }
     const reply = {
       id: 'r' + now,
@@ -399,23 +426,38 @@ const pageDef = {
   },
   newChat() {
     if (this.data.streaming) return
+    this.stopRecognition()
     this.setData({ messages: [], conversationId: '', attachments: [] })
   },
   async openHistory() {
-    this.setData({ showHistory: true })
-    const d = await api.get('/ai/conversations')
-    this.setData({ conversations: d.items.map((c) => Object.assign({}, c, { time: relTime(c.updatedAt) })) })
+    if (this.data.historyLoading) return
+    this.setData({ showHistory: true, historyLoading: true, historyError: '', historyRetryId: '' })
+    this.updateTabBar()
+    try {
+      const d = await api.get('/ai/conversations', null, { silent: true })
+      this.setData({ conversations: d.items.map((c) => ({ ...c, time: relTime(c.updatedAt) })) })
+    } catch (error) {
+      this.setData({ historyError: error.message || '对话列表加载失败' })
+    } finally {
+      this.setData({ historyLoading: false })
+    }
   },
   closeHistory() {
     this.setData({ showHistory: false })
   },
-  async openConversation(e) {
-    if (this.data.streaming) return
-    const id = e.currentTarget.dataset.id
-    this.setData({ showHistory: false })
-    wx.showLoading({ title: '加载中' })
+  retryHistory() {
+    const id = this.data.historyRetryId
+    return id ? this.loadConversation(id) : this.openHistory()
+  },
+  openConversation(e) {
+    return this.loadConversation(e.currentTarget.dataset.id)
+  },
+  async loadConversation(id) {
+    if (this.data.streaming || this.data.historyLoading) return
+    this.setData({ historyLoading: true, historyError: '', historyRetryId: id })
     try {
-      const d = await api.get('/ai/conversations/' + id)
+      const d = await api.get('/ai/conversations/' + id, null, { silent: true })
+      if (!this.data.showHistory) return
       const messages = d.messages.map((m) => {
         if (m.role === 'user') {
           const parsed = parseStored(m.content)
@@ -436,14 +478,17 @@ const pageDef = {
           cost: m.cost || 0,
         }
       })
-      const next = { messages, conversationId: id }
+      const next = { messages, conversationId: id, showHistory: false }
       if (d.project && d.project.id) {
         next.project = { id: d.project.id, name: String(d.project.name || '').replace(/^\[示例\]\s*/, '') }
       }
       this.setData(next)
+      this.updateTabBar()
       setTimeout(() => this.scrollBottom(), 100)
+    } catch (error) {
+      this.setData({ historyError: error.message || '对话加载失败' })
     } finally {
-      wx.hideLoading()
+      this.setData({ historyLoading: false })
     }
   },
   deleteConversation(e) {
@@ -465,18 +510,13 @@ const pageDef = {
 // 这些方法会打开或关闭抽屉：执行后同步悬浮 Dock 的显隐
 ;[
   'onShow',
-  'openModelSheet',
-  'closeModelSheet',
-  'selectModel',
   'openTemplateSheet',
   'closeTemplateSheet',
   'selectTemplate',
   'pickProject',
   'closeProjectSheet',
   'selectProject',
-  'openHistory',
   'closeHistory',
-  'openConversation',
 ].forEach((name) => {
   const fn = pageDef[name]
   pageDef[name] = function (...args) {

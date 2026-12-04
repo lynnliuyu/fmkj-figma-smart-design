@@ -74,7 +74,7 @@ Page({
 
   enterVendor() {
     setIdentity('vendor')
-    wx.switchTab({ url: '/pages/home/index' })
+    wx.reLaunch({ url: '/pages/home/index' })
   },
 
   done() {

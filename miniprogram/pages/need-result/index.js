@@ -1,13 +1,20 @@
 const { request, toast } = require('../../utils/request')
-const { clearOwnerNeedToken, ownerShare } = require('../../utils/identity')
-const { feeView } = require('../../utils/format')
+const { clearOwnerNeedToken, ownerNeedToken, ownerShare, isOwner } = require('../../utils/identity')
+const { feeView, yuan } = require('../../utils/format')
+const { syncTabBar } = require('../../utils/tabbar-sync')
 
 const SYNC_KEY = 'fmkj_need_draft_v2'
+const installRows = (pricing) => (pricing?.install || []).map((item) => ({
+  ...item, unitPriceText: yuan(item.unitPrice), amountText: yuan(item.subtotal),
+}))
 
 /** 需求清单 + 估算 + 提交草稿（issue #194） */
 Page({
   data: {
     token: '',
+    ownerTab: false,
+    noDraft: false,
+    install: [],
     revision: '',
     loading: true,
     loadError: '',
@@ -22,6 +29,7 @@ Page({
     submitted: false,
     converted: false,
     editingSubmission: false,
+    loadingContact: false,
     projectId: null,
     phone: '',
     community: '',
@@ -29,8 +37,24 @@ Page({
 
   onLoad(options) {
     // Tokens and revisions use URL-safe characters and require no extra decoding.
-    this.setData({ token: options?.token || '', revision: options?.revision || '' })
+    const token = options?.token || ''
+    const ownerTab = options?.tab === '1' && isOwner()
+    this.setData({ token, revision: options?.revision || '', ownerTab })
+    if (ownerTab && !token) {
+      this.setData({ loading: false, noDraft: true })
+      return
+    }
     return this.load()
+  },
+
+  onShow() {
+    if (!this.data.ownerTab) return
+    syncTabBar(this)
+    const token = ownerNeedToken()
+    if (token && token !== this.data.token) {
+      this.setData({ token, revision: '', noDraft: false })
+      return this.load()
+    }
   },
 
   onShareAppMessage: ownerShare,
@@ -84,6 +108,7 @@ Page({
       const submitted = data.status === 'submitted' || (data.status === 'converted' && Boolean(data.projectId))
       this.setData({
         result: data.structured, pricing: data.pricing, fee: feeView(data.pricing), loading: false,
+        install: installRows(data.pricing),
         submitted, converted: data.status === 'converted', projectId: data.projectId || null, editingSubmission: false,
       })
     } catch (error) {
@@ -138,7 +163,9 @@ Page({
       this._pendingEdits = null
       this._draftChanged = true
       this._submittedRevision = saved.revision
-      this.setData({ revision: saved.revision, result: saved.structured, pricing: saved.pricing, fee: feeView(saved.pricing) })
+      this.setData({ revision: saved.revision, result: saved.structured, pricing: saved.pricing, fee: feeView(saved.pricing),
+        install: installRows(saved.pricing),
+      })
     } catch (error) {
       if (error.code === 'DRAFT_CHANGED') return this.showStaleAnswers()
       if (error.status === 404) return this.showExpired()
@@ -156,8 +183,24 @@ Page({
     this.setData({ phone: e.detail.value })
   },
 
-  editSubmission() {
-    this.setData({ editingSubmission: true })
+  async editSubmission() {
+    const { projectId, token, loadingContact } = this.data
+    if (loadingContact) return
+    if (!projectId) {
+      this.setData({ editingSubmission: true })
+      return
+    }
+    this.setData({ loadingContact: true })
+    try {
+      const { contact } = await request('/owner/project/' + encodeURIComponent(projectId) + '?contact=1', {
+        auth: false, silent: true, headers: { Authorization: 'Bearer ' + token },
+      })
+      this.setData({ phone: contact?.phone || '', community: contact?.community || '', editingSubmission: true })
+    } catch (error) {
+      toast(error.message || '未能读取联系方式，请重试')
+    } finally {
+      this.setData({ loadingContact: false })
+    }
   },
 
   async submit() {
@@ -210,6 +253,7 @@ Page({
     const pages = getCurrentPages()
     const token = this.data.expired ? '' : this.data.token
     const url = '/pages/need/index' + (token ? '?detail=1&token=' + encodeURIComponent(token) : '')
+    if (this.data.ownerTab) return wx.navigateTo({ url })
     const openNeed = () => wx.redirectTo({ url })
     if (pages[pages.length - 2]?.route === 'pages/need/index') wx.navigateBack({ fail: openNeed })
     else openNeed()

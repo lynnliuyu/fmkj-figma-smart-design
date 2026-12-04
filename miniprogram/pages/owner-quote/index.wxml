@@ -8,20 +8,23 @@
   <block wx:elif="{{quote}}">
     <view class="hero mt-16">
       <view class="h2">{{quote.title}}</view>
-      <view class="small muted mt-8">{{quote.date}} · {{quote.status === 'accepted' ? '已确认' : '顾问已发送'}}</view>
-      <view class="h1 mt-16">¥{{quote.total}}</view>
+      <view class="small muted mt-8">{{quote.date && quote.date !== '—' ? quote.date + ' · ' : ''}}{{quote.status === 'accepted' ? '已确认' : '顾问已发送'}}</view>
+      <view class="h1 mt-16">{{quote.totalText}}</view>
     </view>
     <view class="card mt-16">
       <view class="title">报价明细</view>
       <view wx:for="{{quote.items}}" wx:key="index" class="row between mt-16">
         <view class="grow"><view class="title">{{item.name}}</view><view class="small muted">{{item.sku}} · {{item.quantity}} {{item.unit}}</view></view>
-        <text class="num">¥{{item.price}} / {{item.unit}}</text>
+        <text class="num">{{item.priceText}} / {{item.unit}}</text>
       </view>
-      <view wx:for="{{quote.fees}}" wx:key="index" class="row between mt-16"><text>{{item.name}}</text><text class="num">¥{{item.amount}}</text></view>
-      <view wx:if="{{quote.discount}}" class="row between mt-16"><text>优惠</text><text class="num">−¥{{quote.discount}}</text></view>
+      <view wx:for="{{quote.fees}}" wx:key="index" class="row between mt-16"><text>{{item.name}}</text><text class="num">{{item.amountText}}</text></view>
+      <view wx:if="{{quote.discount}}" class="row between mt-16"><text>优惠</text><text class="num">{{quote.discountText}}</text></view>
     </view>
     <view class="small muted mt-16">修改需求会更新参考估算。正式报价由顾问确认后另行更新。</view>
   </block>
   <view wx:else class="card mt-16 small muted">顾问还没有发送正式报价。你可以先修改需求或回到我的方案查看参考估算。</view>
-  <button wx:if="{{!loading && !error}}" class="btn btn-primary btn-lg btn-block mt-16" hover-class="btn-hover" bindtap="editNeed">修改需求</button>
+  <view wx:if="{{!loading && !error}}" class="row gap-12 mt-16">
+    <button class="btn btn-outline grow" hover-class="btn-hover" bindtap="openList">查看需求清单</button>
+    <button class="btn btn-primary grow" hover-class="btn-hover" bindtap="editNeed">修改需求</button>
+  </view>
 </view>

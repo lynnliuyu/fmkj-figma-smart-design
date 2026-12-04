@@ -1,4 +1,5 @@
 const { api, toast } = require('../../utils/request')
+const { guardVendorPage } = require('../../utils/auth')
 const { getMeta } = require('../../utils/meta')
 
 Page({
@@ -10,31 +11,47 @@ Page({
     errors: {},
     saving: false,
     notesLeft: 2000,
+    ready: false,
+    loading: false,
+    loadError: '',
   },
 
-  async onLoad(query) {
+  onLoad(query) {
+    if (!guardVendorPage()) return
+    this.setData({ ready: true })
     getMeta()
       .then((m) => this.setData({ platforms: m.platforms, platformIndex: Math.max(0, m.platforms.indexOf(this.data.form.platform)) }))
       .catch(() => null)
     if (!query.id) return
     wx.setNavigationBarTitle({ title: '编辑项目' })
     this.setData({ id: query.id })
-    const d = await api.get('/projects/' + query.id)
-    const p = d.project
-    this.setData({
-      form: {
-        name: p.name || '',
-        customerName: p.customerName || '',
-        customerPhone: p.customerPhone || '',
-        community: p.community || '',
-        address: p.address || '',
-        platform: p.platform || '待定',
-        budget: p.budget === null || p.budget === undefined ? '' : String(p.budget),
-        notes: p.notes || '',
-      },
-      platformIndex: Math.max(0, this.data.platforms.indexOf(p.platform)),
-      notesLeft: 2000 - String(p.notes || '').length,
-    })
+    return this.load()
+  },
+
+  async load() {
+    this.setData({ loading: true, loadError: '' })
+    try {
+      const d = await api.get('/projects/' + this.data.id, null, { silent: true })
+      const p = d.project
+      this.setData({
+        form: {
+          name: p.name || '',
+          customerName: p.customerName || '',
+          customerPhone: p.customerPhone || '',
+          community: p.community || '',
+          address: p.address || '',
+          platform: p.platform || '待定',
+          budget: p.budget === null || p.budget === undefined ? '' : String(p.budget),
+          notes: p.notes || '',
+        },
+        platformIndex: Math.max(0, this.data.platforms.indexOf(p.platform)),
+        notesLeft: 2000 - String(p.notes || '').length,
+      })
+    } catch (error) {
+      this.setData({ loadError: error.message || '项目资料加载失败，请重试' })
+    } finally {
+      this.setData({ loading: false })
+    }
   },
 
   onInput(e) {

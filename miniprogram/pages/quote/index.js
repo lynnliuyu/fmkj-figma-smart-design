@@ -1,4 +1,5 @@
 const { api, absUrl, toast } = require('../../utils/request')
+const { guardVendorPage } = require('../../utils/auth')
 const { yuan } = require('../../utils/format')
 const { getMeta } = require('../../utils/meta')
 const { openDocument } = require('../../utils/route')
@@ -18,6 +19,7 @@ Page({
   data: {
     id: '',
     loading: true,
+    loadError: '',
     title: '',
     status: 'draft',
     statuses: [
@@ -41,6 +43,7 @@ Page({
   },
 
   onLoad(query) {
+    if (!guardVendorPage()) return
     this.setData({ id: query.id })
     getMeta()
       .then((m) => this.setData({ statuses: m.quoteStatuses }))
@@ -49,24 +52,31 @@ Page({
   },
 
   async load() {
-    const d = await api.get('/quotes/' + this.data.id)
-    const q = d.quote
-    wx.setNavigationBarTitle({ title: q.title })
-    this.setData({
-      loading: false,
-      title: q.title,
-      status: q.status,
-      items: q.items.map((i) => this.decorateItem(Object.assign({ key: key() }, i))),
-      fees: q.fees.map((f) => ({ key: key(), name: f.name, amount: f.amount, amountText: String(f.amount) })),
-      discountText: String(q.discount || 0),
-      notes: q.notes || '',
-      project: d.project,
-      contract: d.contract,
-      readOnly: d.readOnly,
-      lockReason: d.lockReason || '',
-      printPath: d.printPath,
-    })
-    this.markDirty(false)
+    if (!guardVendorPage()) return
+    this.setData({ loading: true, loadError: '' })
+    try {
+      const d = await api.get('/quotes/' + this.data.id, null, { silent: true })
+      const q = d.quote
+      wx.setNavigationBarTitle({ title: q.title })
+      this.setData({
+        title: q.title,
+        status: q.status,
+        items: q.items.map((i) => this.decorateItem(Object.assign({ key: key() }, i))),
+        fees: q.fees.map((f) => ({ key: key(), name: f.name, amount: f.amount, amountText: String(f.amount) })),
+        discountText: String(q.discount || 0),
+        notes: q.notes || '',
+        project: d.project,
+        contract: d.contract,
+        readOnly: d.readOnly,
+        lockReason: d.lockReason || '',
+        printPath: d.printPath,
+      })
+      this.markDirty(false)
+    } catch (error) {
+      this.setData({ loadError: error.message || '报价加载失败，请重试' })
+    } finally {
+      this.setData({ loading: false })
+    }
   },
 
   decorateItem(i) {

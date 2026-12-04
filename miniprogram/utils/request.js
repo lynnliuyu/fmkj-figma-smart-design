@@ -65,7 +65,9 @@ function request(path, opts) {
           resolve(body.data !== undefined ? body.data : body)
           return
         }
-        const err = new ApiError(body.error || '请求失败（' + res.statusCode + '）', res.statusCode, body.code)
+        const retryAfter = Number(res.header?.['Retry-After'] || res.header?.['retry-after'])
+        const retryHint = res.statusCode === 429 && retryAfter > 0 ? '，请在 ' + retryAfter + ' 秒后重试' : ''
+        const err = new ApiError((body.error || '请求失败（' + res.statusCode + '）') + retryHint, res.statusCode, body.code)
         err.fieldErrors = body.fieldErrors || null
         if (!silent) toast(err.message)
         reject(err)

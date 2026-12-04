@@ -1,4 +1,5 @@
 const { api, setToken, clearToken, getToken } = require('./request')
+const { getIdentity, homeFor, OWNER } = require('./identity')
 
 /**
  * 登录流程：
@@ -59,4 +60,13 @@ function requireLogin() {
   return false
 }
 
-module.exports = { loginWithWechat, bindAccount, loginWithPassword, logout, requireLogin }
+function guardVendorPage() {
+  const identity = getIdentity()
+  if (!identity || identity === OWNER) {
+    wx.reLaunch({ url: identity === OWNER ? homeFor(OWNER) : '/pages/identity/index' })
+    return false
+  }
+  return requireLogin()
+}
+
+module.exports = { loginWithWechat, bindAccount, loginWithPassword, logout, requireLogin, guardVendorPage }

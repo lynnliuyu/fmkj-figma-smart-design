@@ -1,4 +1,7 @@
-<view class="page page-pad-bar">
+<view wx:if="{{loadError}}" class="page">
+  <view class="card"><view class="title">项目资料加载失败</view><view class="small muted mt-8">{{loadError}}</view><button class="btn btn-outline mt-16" bindtap="load">重试</button></view>
+</view>
+<view wx:elif="{{!loading && ready}}" class="page page-pad-bar">
   <view class="group-label">客户</view>
   <view class="card">
     <view class="field">
@@ -55,4 +58,5 @@
     <button class="btn btn-primary" hover-class="btn-hover" loading="{{saving}}" disabled="{{saving}}" bindtap="save">{{id ? '保存修改' : '创建项目'}}</button>
   </view>
 </view>
+<view wx:elif="{{loading}}" class="page"><view class="card small muted">正在读取项目资料…</view></view>
 <privacy-popup id="privacy-popup" />

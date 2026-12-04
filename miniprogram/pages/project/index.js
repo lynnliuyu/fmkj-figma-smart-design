@@ -4,6 +4,7 @@ const { openDocument } = require('../../utils/route')
 const { pickImage } = require('../../utils/pick')
 const { getMeta } = require('../../utils/meta')
 const decorate = require('../../utils/decorate')
+const { guardVendorPage } = require('../../utils/auth')
 
 Page({
   data: {
@@ -18,6 +19,7 @@ Page({
     contract: null,
     documents: [],
     archived: false,
+    sections: {},
     stepLabels: ['信息', '点位', '报价', '合同', '归档'],
     // 交付方案模板：当前模板卡片 + 底部抽屉
     proposal: null,
@@ -34,6 +36,7 @@ Page({
     this.setData({ id: query.id })
   },
   onShow() {
+    if (!guardVendorPage()) return
     const v = getApp().globalData.dataVersion
     if (v !== this.version) {
       this.version = v
@@ -101,6 +104,11 @@ Page({
     } finally {
       this.setData({ claiming: false })
     }
+  },
+
+  toggleSection(e) {
+    const key = e.currentTarget.dataset.key
+    this.setData({ ['sections.' + key]: !this.data.sections[key] })
   },
 
   call() {
@@ -196,7 +204,7 @@ Page({
     if (name === null) return
     wx.showLoading({ title: '正在处理图纸', mask: true })
     try {
-      const r = await upload('/projects/' + this.data.id + '/sheets', img.path, { name })
+      const r = await upload('/projects/' + this.data.id + '/sheets?mode=none', img.path, { name })
       wx.hideLoading()
       toast('已添加图纸「' + r.sheetName + '」')
       getApp().touchData()
