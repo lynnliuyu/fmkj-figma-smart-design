@@ -46,7 +46,8 @@
           style="width: {{sheetW}}px; height: {{sheetH}}px; transform: translate3d({{panX}}px, {{panY}}px, 0) scale({{scale}})"
           bindtap="onCanvasTap"
         >
-          <image class="plan-sheet-img" src="{{sheetUrl}}" mode="aspectFit" />
+          <image wx:if="{{sheetUrl}}" class="plan-sheet-img" src="{{sheetUrl}}" mode="aspectFit" data-url="{{sheetUrl}}" bindload="onImageLoad" binderror="onImageError" />
+          <block wx:if="{{imageReady}}">
           <view
             wx:for="{{areasOnSheet}}"
             wx:key="id"
@@ -72,6 +73,7 @@
               {{item.name}}
             </text>
           </view>
+          </block>
         </view>
 
         <!-- 全屏时左上角悬浮图纸切换 -->
@@ -90,10 +92,11 @@
         </view>
 
         <!-- 右下角悬浮缩放、全屏与快捷放置工具条 -->
-        <view class="pm-zoom-bar">
-          <view wx:if="{{!readOnly}}" class="pm-zoom-btn pm-zoom-primary" catchtap="openTypeSheet">
+        <view wx:if="{{imageError}}" class="pm-image-error">图纸图片加载失败</view>
+        <view wx:if="{{imageReady}}" class="pm-zoom-bar">
+          <view wx:if="{{!readOnly && fullscreen}}" class="pm-zoom-btn pm-zoom-primary" catchtap="openTypeSheet">
             <image class="pm-icon-xs" src="/assets/icons/plus-white.svg" />
-            <text class="pm-zoom-text">放置设备</text>
+            <text class="pm-zoom-text">放置</text>
           </view>
           <view class="pm-zoom-btn" catchtap="zoomOut"><image class="pm-icon-xs" src="/assets/icons/zoom-out.svg" /></view>
           <view class="pm-zoom-btn" catchtap="zoomFit"><text class="pm-zoom-text">{{scaleText}}</text></view>
@@ -102,8 +105,7 @@
             <text class="pm-zoom-text">名称</text>
           </view>
           <view class="pm-zoom-btn {{fullscreen ? 'on' : ''}}" catchtap="toggleFullscreen">
-            <image class="pm-icon-xs" src="/assets/icons/{{fullscreen ? 'maximize-white' : 'maximize'}}.svg" />
-            <text class="pm-zoom-text">{{fullscreen ? '退出全屏' : '全屏'}}</text>
+            <image class="pm-icon-xs" aria-label="{{fullscreen ? '退出全屏' : '全屏'}}" src="/assets/icons/{{fullscreen ? 'maximize-white' : 'maximize'}}.svg" />
           </view>
         </view>
       </view>
@@ -169,10 +171,11 @@
       <button class="pm-btn pm-btn-outline" bindtap="onUpload">
         <image class="pm-icon-xs" src="/assets/icons/image-plus.svg" />户型图
       </button>
-      <button class="pm-btn pm-btn-primary" bindtap="openTypeSheet">
+      <button class="pm-btn pm-btn-primary" disabled="{{!imageReady}}" bindtap="openTypeSheet">
         <image class="pm-icon-xs" src="/assets/icons/plus-white.svg" />放置设备
       </button>
     </view>
+    <button wx:if="{{!readOnly && smartSelect && summary.points}}" class="pm-btn pm-btn-outline" bindtap="onSmartSelect">按预算智能选型</button>
   </view>
 
   <!-- 放置 / 更换设备弹层：独立类名，彻底避免与图纸 .sheet 样式冲突，并适配横竖屏 -->

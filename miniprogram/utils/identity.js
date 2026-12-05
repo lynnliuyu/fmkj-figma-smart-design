@@ -18,7 +18,7 @@ const isOwner = () => getIdentity() === OWNER
 const TABS = {
   [OWNER]: [
     { pagePath: 'pages/plans/index', text: '我的方案', icon: 'home' },
-    { pagePath: 'pages/lists/index', text: '看清单', icon: 'list' },
+    { pagePath: 'pages/need-result/index', text: '看清单', icon: 'list' },
     { pagePath: 'pages/advisor/index', text: '找顾问', icon: 'chat' },
     { pagePath: 'pages/mine/index', text: '我的', icon: 'mine' },
   ],

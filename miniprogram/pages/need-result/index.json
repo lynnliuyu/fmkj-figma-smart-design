@@ -1,1 +1,5 @@
-{ "navigationBarTitleText": "需求清单", "navigationBarBackgroundColor": "#f7f4ee" }
+{
+  "navigationBarTitleText": "需求清单",
+  "navigationBarBackgroundColor": "#f7f4ee",
+  "usingComponents": { "owner-tabbar": "/custom-tab-bar/index" }
+}

@@ -77,12 +77,17 @@ Page({
   },
 
   onLoad(options) {
+    this._fromChooser = !options?.entry && options?.detail !== '1'
+    this.startFlow(options)
+  },
+
+  startFlow(options) {
     const entry = ENTRIES.find((item) => item.key === options?.entry)
     const detail = options?.detail === '1' && Boolean(options?.token)
     if (!detail && !entry) return
     this._detail = detail
     this._returnToResult = options?.from === 'result'
-    this.setData({ entry: entry?.key || '', detail })
+    this.setData({ entry: entry?.key || '', detail, step: 0, fromChooser: Boolean(this._fromChooser) })
     if (detail) wx.setNavigationBarTitle({ title: '修改需求' })
     const token = typeof options?.token === 'string' ? options.token : ''
     const stored = wx.getStorageSync(SYNC_KEY)
@@ -188,8 +193,15 @@ Page({
   },
 
   switchEntry(e) {
+    if (this.data.entry) return
     const entry = ENTRIES.find((item) => item.key === e.currentTarget.dataset.key)
-    if (entry) wx.navigateTo({ url: '/pages/need/index?entry=' + entry.key })
+    if (!entry) return
+    if (!this._draft) this.startFlow({ entry: entry.key })
+    else {
+      this._source = entry.key
+      this.setData({ entry: entry.key, step: 0 })
+      this.loadCatalog()
+    }
   },
 
   // ── 场景入口 ───────────────────────────────────────────────
@@ -224,7 +236,9 @@ Page({
     this.setData({ step: Math.min(this.data.step + 1, last) }, () => wx.pageScrollTo({ scrollTop: 0, duration: 0 }))
   },
   prevStep() {
-    this.setData({ step: Math.max(this.data.step - 1, 0) }, () => wx.pageScrollTo({ scrollTop: 0, duration: 0 }))
+    const { step, fromChooser } = this.data
+    const next = step === 0 && fromChooser ? { entry: '' } : { step: Math.max(step - 1, 0) }
+    this.setData(next, () => wx.pageScrollTo({ scrollTop: 0, duration: 0 }))
   },
   pickHouse(e) {
     const { field, value } = e.currentTarget.dataset

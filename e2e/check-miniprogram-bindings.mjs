@@ -63,18 +63,17 @@ for (const file of files.filter((path) => path.endsWith('.wxml'))) {
 
 for (const identity of ['owner', 'vendor']) {
   wx.getStorageSync = () => identity
-  for (const file of ['custom-tab-bar/index.js', 'components/owner-tabbar/index.js']) {
-    load(resolve(root, file), {
-      Component: ({ methods }) =>
-        methods.render.call({
-          setData: ({ list }) =>
-            list.forEach(({ iconPath, selectedIconPath }) => {
-              assertIcon(iconPath)
-              assertIcon(selectedIconPath)
-            }),
-        }),
-    })
-  }
+  load(resolve(root, 'custom-tab-bar/index.js'), {
+    Component: ({ methods, data }) =>
+      methods.render.call({
+        data,
+        setData: ({ list }) =>
+          list.forEach(({ iconPath, selectedIconPath }) => {
+            assertIcon(iconPath)
+            assertIcon(selectedIconPath)
+          }),
+      }),
+  })
 }
 console.log(
   `PASS ${templates} WXML 模板，${bindings}/${bindings} 事件绑定存在，${icons.size} 个引用的 SVG 全部存在`,

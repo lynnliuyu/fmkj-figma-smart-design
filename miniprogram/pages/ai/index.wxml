@@ -27,24 +27,20 @@
         <image class="icon" src="/assets/icons/sparkles-white.svg" />
       </view>
       <view class="display welcome-title mt-24">{{project ? '关于「' + project.name + '」，想做点什么？' : '全屋智能 AI 设计助手'}}</view>
-      <view class="small muted mt-8">直接新建项目、上传户型图识图布点、智能配单、生成报价和合同，结果与电脑网页端实时同步。</view>
+      <view class="small muted mt-8">项目修改会同步到电脑端。</view>
     </view>
 
     <view class="task-grid mt-24">
-      <view wx:for="{{quickTasks}}" wx:key="title" class="task-card" hover-class="list-item-hover" data-prompt="{{item.prompt}}" bindtap="useQuickTask">
-        <view class="row between">
-          <text class="task-tag">{{item.tag}}</text>
-          <image class="icon-sm" src="/assets/icons/arrow-up-right-muted.svg" />
+      <view wx:for="{{quickTasks}}" wx:key="title" class="task-row list-item" hover-class="list-item-hover" data-prompt="{{item.prompt}}" bindtap="useQuickTask">
+        <view class="grow">
+          <view class="title">{{item.title}}</view>
+          <view class="small muted mt-4">{{item.desc}}</view>
         </view>
-        <view class="task-title mt-8">{{item.title}}</view>
-        <view class="small muted mt-4">{{item.desc}}</view>
+        <image class="icon-sm shrink-0" src="/assets/icons/arrow-up-right-muted.svg" />
       </view>
     </view>
 
-    <view class="eyebrow mt-32 section-label">快捷指令</view>
-    <view class="prompts mt-12">
-      <view wx:for="{{prompts}}" wx:key="*this" class="prompt" hover-class="list-item-hover" data-text="{{item}}" bindtap="usePrompt">{{item}}</view>
-    </view>
+
   </view>
 
   <view class="msgs">
@@ -84,9 +80,9 @@
       </block>
     </view>
   </view>
-  <view class="composer-spacer" />
+  <view class="composer-spacer" style="margin-bottom: {{keyboardHeight}}px" />
 
-  <view class="composer">
+  <view class="composer" style="{{keyboardHeight ? 'bottom: ' + keyboardHeight + 'px' : ''}}">
     <view wx:if="{{attachments.length}}" class="row wrap gap-8 att-row">
       <view wx:for="{{attachments}}" wx:key="id" class="att">
         <image class="att-thumb" src="{{item.preview}}" mode="aspectFill" />
@@ -94,7 +90,7 @@
           <view class="small truncate">{{item.name}}</view>
           <view class="small muted">{{item.summary}}</view>
         </view>
-        <image class="icon-sm" src="/assets/icons/x-muted.svg" data-id="{{item.id}}" bindtap="removeAttachment" />
+        <view class="att-remove" data-id="{{item.id}}" bindtap="removeAttachment" aria-label="移除图片"><image class="icon-sm" src="/assets/icons/x-muted.svg" /></view>
       </view>
     </view>
 
@@ -115,7 +111,8 @@
         value="{{input}}"
         auto-height
         maxlength="4000"
-        cursor-spacing="24"
+        adjust-position="{{false}}"
+        bindkeyboardheightchange="onKeyboardHeight"
         show-confirm-bar="{{false}}"
         placeholder="{{attachments.length ? '补充说明，或直接发送让 AI 处理图纸' : '输入指令，例如：新建项目并生成报价'}}"
         placeholder-class="placeholder"
@@ -194,7 +191,13 @@
         <view class="sheet-close" hover-class="btn-hover" bindtap="closeHistory"><image class="icon-sm" src="/assets/icons/x.svg" /></view>
       </view>
       <scroll-view scroll-y class="sheet-body history">
-        <view wx:for="{{conversations}}" wx:key="id" class="list-item" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="openConversation" bindlongpress="deleteConversation">
+        <view wx:if="{{historyLoading}}" class="empty small">正在加载对话…</view>
+        <view wx:elif="{{historyError}}" class="card mt-16">
+          <view class="title">对话加载失败</view><view class="small muted mt-8">{{historyError}}</view>
+          <button class="btn btn-outline mt-16" bindtap="retryHistory">重试</button>
+        </view>
+        <view wx:elif="{{!conversations.length}}" class="empty small">还没有对话</view>
+        <view wx:for="{{historyLoading || historyError ? [] : conversations}}" wx:key="id" class="list-item" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="openConversation" bindlongpress="deleteConversation">
           <view class="grow">
             <view class="truncate {{item.id === conversationId ? 'num' : ''}}">{{item.title}}</view>
             <view class="small muted">{{item.time}}</view>
@@ -203,7 +206,6 @@
             <image class="icon-sm" src="/assets/icons/trash-muted.svg" />
           </view>
         </view>
-        <view wx:if="{{!conversations.length}}" class="empty small">还没有对话</view>
       </scroll-view>
     </view>
   </block>

@@ -1,4 +1,7 @@
-<view wx:if="{{!loading}}" class="page page-pad-bar">
+<view wx:if="{{loadError}}" class="page">
+  <view class="card"><view class="title">合同加载失败</view><view class="small muted mt-8">{{loadError}}</view><button class="btn btn-outline mt-16" bindtap="load">重试</button></view>
+</view>
+<view wx:elif="{{!loading}}" class="page page-pad-bar">
   <block wx:if="{{!contract}}">
     <view class="card">
       <view class="h2">用一份报价生成合同</view>
@@ -59,7 +62,7 @@
           <text class="num pay-amt">{{item.amountText}}</text>
           <view class="row gap-16">
             <text class="small {{item.received ? 'recv' : 'muted'}}">{{item.received ? '已收款' : '未收款'}}</text>
-            <switch checked="{{item.received}}" disabled="{{readOnly}}" color="#15110c" data-index="{{index}}" bindchange="onReceived" />
+            <switch checked="{{item.received}}" disabled="{{readOnly || saving}}" color="#15110c" data-index="{{index}}" bindchange="onReceived" />
             <view wx:if="{{!signed && !readOnly}}" class="sheet-close" hover-class="btn-hover" data-index="{{index}}" bindtap="removePayment"><image class="icon-xs" src="/assets/icons/x-muted.svg" /></view>
           </view>
         </view>
@@ -95,7 +98,7 @@
     <view class="bottom-bar">
       <button class="btn btn-outline more" hover-class="btn-hover" bindtap="more"><image class="icon-sm" src="/assets/icons/layers.svg" />更多</button>
       <button wx:if="{{!readOnly}}" class="btn btn-outline" hover-class="btn-hover" bindtap="toggleSign"><image class="icon-sm" src="/assets/icons/signature.svg" />{{signed ? '撤销签订' : '标记签订'}}</button>
-      <button wx:if="{{!readOnly}}" class="btn btn-primary" hover-class="btn-hover" loading="{{saving}}" disabled="{{saving}}" bindtap="save">保存</button>
+      <button wx:if="{{!readOnly}}" class="btn btn-primary" hover-class="btn-hover" loading="{{saving}}" disabled="{{saving || !percentOk}}" bindtap="save">保存</button>
     </view>
   </block>
 </view>

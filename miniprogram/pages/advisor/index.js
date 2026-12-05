@@ -1,11 +1,11 @@
 const { request } = require('../../utils/request')
 const { ownerShare } = require('../../utils/identity')
+const { syncTabBar } = require('../../utils/tabbar-sync')
 
 Page({
   data: { company: null, error: '', loading: false },
   onShow() {
-    const bar = this.selectComponent && this.selectComponent('#owner-tabbar')
-    if (bar && bar.sync) bar.sync()
+    syncTabBar(this)
     return this.load()
   },
   onShareAppMessage: ownerShare,

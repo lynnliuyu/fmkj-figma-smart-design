@@ -249,7 +249,7 @@
   <view wx:if="{{!detail}}" class="small faint mt-16 text-center">不确定的选项可直接跳过。有选中的推荐值会用于估算，可在清单里修改。</view>
 
   <view wx:if="{{!detailUnavailable}}" class="bottom-bar row gap-12">
-    <button wx:if="{{!detail && step > 0}}" class="btn btn-outline btn-lg" hover-class="btn-hover" bindtap="prevStep">上一页</button>
+    <button wx:if="{{!detail && (step > 0 || fromChooser)}}" class="btn btn-outline btn-lg" hover-class="btn-hover" bindtap="prevStep">{{step > 0 ? '上一页' : '选择方式'}}</button>
     <button wx:if="{{!detail && step < steps.length - 1}}" class="btn btn-primary btn-lg grow" hover-class="btn-hover" bindtap="nextStep">下一页</button>
     <button wx:else class="btn btn-primary btn-lg grow" hover-class="btn-hover" loading="{{opening}}" disabled="{{opening || draftConflict}}" bindtap="openResult">{{opening ? '正在保存…' : detail ? '保存并重算' : '看清单和估算'}}</button>
   </view>

@@ -8,12 +8,14 @@
 <view wx:elif="{{failed}}" class="fallback">
   <view class="empty-ring"><image class="icon-lg" src="/assets/icons/file-text-muted.svg" /></view>
   <view class="fallback-title">文档页面打不开</view>
-  <view class="fallback-desc">请检查网络，或确认已在微信公众平台配置业务域名。票据有效期 2 分钟，过期后请重新打开。</view>
+  <view class="fallback-desc">请检查网络，或确认微信公众平台已配置业务域名 {{host}}。重试会重新获取文档访问票据。</view>
   <view class="fallback-actions">
     <button class="btn btn-primary" hover-class="btn-hover" bindtap="retry">重试</button>
     <button class="btn btn-outline" hover-class="btn-hover" bindtap="copyLink"><image class="icon-sm" src="/assets/icons/copy.svg" />复制链接</button>
   </view>
 </view>
+
+<view wx:elif="{{loading}}" class="fallback"><view class="fallback-title">正在打开文档…</view></view>
 
 <view wx:else class="fallback">
   <view class="empty-ring"><image class="icon-lg" src="/assets/icons/file-text-muted.svg" /></view>

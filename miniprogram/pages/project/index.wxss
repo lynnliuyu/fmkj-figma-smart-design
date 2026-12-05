@@ -37,3 +37,6 @@
 .tpl-tag { display: inline-flex; align-items: center; height: 40rpx; padding: 0 16rpx; border-radius: 999rpx; background: var(--paper-muted); color: var(--pencil); font-size: 22rpx; }
 .tpl-preview { position: absolute; z-index: 1; right: 24rpx; bottom: 24rpx; height: 64rpx; line-height: 64rpx; padding: 0 32rpx; border-radius: 999rpx; background: var(--ink-primary); color: #ffffff; font-size: 24rpx; font-weight: 600; }
 .tpl-preview::before { content: ''; position: absolute; top: -16rpx; right: -16rpx; bottom: -16rpx; left: -16rpx; }
+.project-section { margin-top: 16rpx; }
+.section-toggle { min-height: 88rpx; padding: 0 24rpx; gap: 12rpx; border-bottom: 1rpx solid var(--rule); }
+.section-open { transform: rotate(180deg); }

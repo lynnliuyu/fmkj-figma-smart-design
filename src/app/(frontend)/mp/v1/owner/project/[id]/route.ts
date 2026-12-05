@@ -7,6 +7,7 @@ import { presentProject } from '@/lib/mp/present'
 export const GET = mpPublicRoute(async (request) => {
   const url = new URL(request.url)
   const id = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() ?? '')
+  const includeContact = url.searchParams.get('contact') === '1'
   const lead = await getOwnerLead(request)
   if (!lead) return fail(401, '需求单凭证无效，请重新打开清单', 'UNAUTHORIZED')
   const projectId = ownerProjectId(lead)
@@ -31,7 +32,12 @@ export const GET = mpPublicRoute(async (request) => {
     .catch(() => null)
   if (!project) return fail(404, '项目不存在或无权查看')
   return ok(
-    { project: presentProject(project as never, { quoteCount: 0 }) },
+    {
+      project: presentProject(project as never, { quoteCount: 0 }),
+      ...(includeContact
+        ? { contact: { phone: lead.phone ?? '', community: project.community ?? '' } }
+        : {}),
+    },
     { headers: { 'Cache-Control': 'no-store' } },
   )
 })

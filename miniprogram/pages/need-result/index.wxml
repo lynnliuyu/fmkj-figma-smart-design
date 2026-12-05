@@ -5,7 +5,14 @@
     <view class="small muted text-center mt-24">正在生成清单…</view>
   </view>
 
-  <view wx:if="{{loadError}}" class="card">
+  <view wx:if="{{noDraft}}" class="card">
+    <view class="empty">
+      <text class="title">还没有需求清单</text>
+      <text class="small">填写需求后可查看设备清单和参考估算。</text>
+      <button class="btn btn-primary mt-16" bindtap="goBack">填写需求</button>
+    </view>
+  </view>
+  <view wx:elif="{{loadError}}" class="card">
     <view class="empty" style="padding: 24rpx 0">
       <view class="empty-ring"><image class="icon-lg" src="/assets/icons/alert-muted.svg" /></view>
       <text class="title">{{needsSave ? '答案还没有保存' : '清单没能生成'}}</text>
@@ -86,9 +93,9 @@
       <view wx:if="{{pricing.pendingPrice.length}}" class="small muted mt-8">待查价类别：<text wx:for="{{pricing.pendingPrice}}" wx:key="deviceType">{{item.name}} </text></view>
       <view class="divider" />
       <view class="title">安装调试费</view>
-      <view wx:for="{{pricing.install}}" wx:key="key" class="row between small mt-12">
-        <view class="muted grow">{{item.label}} {{item.qty}}{{item.unit}} × {{item.unitPrice}}</view>
-        <view class="num">¥{{item.subtotal}}</view>
+      <view wx:for="{{install}}" wx:key="key" class="row between small mt-12">
+        <view class="muted grow">{{item.label}} {{item.qty}}{{item.unit}} × {{item.unitPriceText}}</view>
+        <view class="num">{{item.amountText}}</view>
       </view>
       <view class="divider" />
       <view class="row between">
@@ -110,9 +117,10 @@
         <view class="done-ico"><image class="icon" src="/assets/icons/check-white.svg" /></view>
         <view class="grow"><view class="title">已提交</view><view class="small muted mt-4">修改需求并保存后，最新估算会同步给顾问。</view></view>
       </view>
-      <button class="btn btn-outline btn-sm mt-16" hover-class="btn-hover" bindtap="editSubmission">重新提交给顾问</button>
+      <button class="btn btn-outline btn-sm mt-16" hover-class="btn-hover" loading="{{loadingContact}}" disabled="{{loadingContact}}" bindtap="editSubmission">重新提交给顾问</button>
     </view>
 
 
   </block>
 </view>
+<owner-tabbar wx:if="{{ownerTab}}" id="owner-tabbar" />

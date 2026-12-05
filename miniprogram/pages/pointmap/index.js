@@ -2,6 +2,7 @@ const { api, absUrl, upload, toast } = require('../../utils/request')
 const { yuan } = require('../../utils/format')
 const { getMeta, typeGroups } = require('../../utils/meta')
 const { pickImage } = require('../../utils/pick')
+const { guardVendorPage } = require('../../utils/auth')
 
 const MIN_SCALE = 1
 const MAX_SCALE = 5
@@ -18,6 +19,8 @@ Page({
     sheets: [],
     sheetIndex: 0,
     sheetUrl: '',
+    imageReady: false,
+    imageError: false,
     areasOnSheet: [],
     pointsOnSheet: [],
     legend: [],
@@ -46,10 +49,12 @@ Page({
     groups: [],
   },
   map: null,
+  ratio: 1,
   gesture: null,
   justDragged: false,
 
   onLoad(query) {
+    if (!guardVendorPage()) return
     this.setData({ id: query.id })
     this.computeViewport(false)
     getMeta()
@@ -73,15 +78,11 @@ Page({
     const winW = customW || win.windowWidth || 390
     const winH = customH || win.windowHeight || 780
     const isLandscape = false
-    const availW = fullscreen ? winW : Math.max(280, winW - 24)
+    const availW = fullscreen ? winW : Math.max(1, winW - 26)
     // 竖版下大幅拉高画布工作区上下高度（约占可视高度 68%，至少 480px；全屏时占满 100% 屏幕高度）
     const availH = fullscreen ? winH : Math.max(480, Math.round(winH * 0.68))
-    let sheetW = availW
-    let sheetH = Math.round((sheetW * 2) / 3)
-    if (sheetH > availH) {
-      sheetH = availH
-      sheetW = Math.round((sheetH * 3) / 2)
-    }
+    const sheetW = Math.min(availW, availH * this.ratio)
+    const sheetH = sheetW / this.ratio
     this.setData({
       isLandscape,
       fullscreen,
@@ -121,12 +122,23 @@ Page({
   showSheet(i) {
     const s = this.map && this.map.sheets[i]
     if (!s) {
-      this.setData({ sheetIndex: 0, sheetUrl: '', areasOnSheet: [], pointsOnSheet: [] })
+      this.sheetId = ''
+      this.setData({ sheetIndex: 0, sheetUrl: '', imageReady: false, imageError: false, areasOnSheet: [], pointsOnSheet: [] })
       return
+    }
+    const sheetUrl = absUrl(s.url)
+    const changedSheet = s.id !== this.sheetId
+    const changedImage = sheetUrl !== this.data.sheetUrl
+    this.sheetId = s.id
+    if ((changedSheet || changedImage) && !sheetUrl) {
+      this.ratio = 3 / 2
+      this.computeViewport(this.data.fullscreen)
     }
     this.setData({
       sheetIndex: i,
-      sheetUrl: absUrl(s.url),
+      sheetUrl,
+      ...(changedImage || !sheetUrl ? { imageReady: !sheetUrl, imageError: false } : {}),
+      ...(changedSheet ? { selectedId: '', placeType: null, mode: 'view' } : {}),
       areasOnSheet: this.map.areas
         .filter((a) => a.sheetId === s.id)
         .map((a) => ({ id: a.id, name: a.name, left: a.x0 * 100, top: a.y0 * 100, width: (a.x1 - a.x0) * 100, height: (a.y1 - a.y0) * 100 })),
@@ -134,6 +146,20 @@ Page({
         .filter((p) => p.sheetId === s.id && p.rx !== null && p.ry !== null)
         .map((p) => ({ id: p.id, left: p.rx * 100, top: p.ry * 100, color: p.type.color, name: p.type.name, icon: absUrl(p.type.marker) })),
     })
+  },
+
+  onImageLoad(e) {
+    if (e.currentTarget.dataset.url !== this.data.sheetUrl) return
+    const { width, height } = e.detail
+    if (!(width > 0 && height > 0)) return this.onImageError(e)
+    this.ratio = width / height
+    this.computeViewport(this.data.fullscreen)
+    this.setData({ imageReady: true, imageError: false })
+  },
+
+  onImageError(e) {
+    if (e.currentTarget.dataset.url !== this.data.sheetUrl) return
+    this.setData({ imageReady: false, imageError: true })
   },
 
   applyScale(nextScale, nextPanX, nextPanY) {
@@ -269,7 +295,7 @@ Page({
   },
 
   onCanvasTap(e) {
-    if (this.justDragged) return
+    if (this.justDragged || !this.data.imageReady || this._writingPoint) return
     if (this.data.mode === 'view') {
       if (this.data.selectedId) this.setData({ selectedId: '' })
       return
@@ -281,7 +307,7 @@ Page({
       .in(this)
       .select('#plan-sheet')
       .boundingClientRect((rect) => {
-        if (!rect) return
+        if (!rect || !rect.width || !rect.height || !this.data.imageReady || this._writingPoint || this.data.mode === 'view') return
         const rx = (x - rect.left) / rect.width
         const ry = (y - rect.top) / rect.height
         if (rx < 0 || rx > 1 || ry < 0 || ry > 1) return
@@ -291,25 +317,44 @@ Page({
       .exec()
   },
 
+  async writePoint(write) {
+    if (this._writingPoint) return false
+    this._writingPoint = true
+    try {
+      await write()
+      getApp().touchData()
+      return true
+    } catch (error) {
+      if (error.status === 409) {
+        this.exitMode()
+        toast('图纸已更新，刷新后请重新操作')
+        await this.load()
+      } else toast(error.message)
+      return false
+    } finally {
+      this._writingPoint = false
+    }
+  },
+
+  onUnload() {
+    clearTimeout(this.reloadTimer)
+  },
+
   async placeAt(rx, ry) {
     const t = this.data.placeType
     const sheet = this.map.sheets[this.data.sheetIndex]
     const temp = { id: 'tmp-' + Date.now(), left: rx * 100, top: ry * 100, color: t.color, name: t.name, icon: t.icon || absUrl(t.marker), pending: true }
     this.setData({ pointsOnSheet: this.data.pointsOnSheet.concat(temp) })
-    try {
-      await api.post('/projects/' + this.data.id + '/points', { sheetId: sheet.id, rx, ry, deviceType: t.value })
-      getApp().touchData()
-      this.reloadSoon()
-    } catch (e) {
-      this.setData({ pointsOnSheet: this.data.pointsOnSheet.filter((p) => p.id !== temp.id) })
-    }
+    const saved = await this.writePoint(() => api.post('/projects/' + this.data.id + '/points', { sheetId: sheet.id, rx, ry, deviceType: t.value }, { silent: true }))
+    if (saved) this.reloadSoon()
+    else this.setData({ pointsOnSheet: this.data.pointsOnSheet.filter((p) => p.id !== temp.id) })
   },
   async moveTo(rx, ry) {
     const id = this.data.selectedId
     this.setData({ mode: 'view', pointsOnSheet: this.data.pointsOnSheet.map((p) => (p.id === id ? Object.assign({}, p, { left: rx * 100, top: ry * 100 }) : p)) })
-    await api.put('/projects/' + this.data.id + '/points/' + id, { rx, ry }).catch(() => null)
-    getApp().touchData()
-    this.load()
+    const saved = await this.writePoint(() => api.put('/projects/' + this.data.id + '/points/' + id, { rx, ry }, { silent: true }))
+    if (saved) await this.load()
+    else this.showSheet(this.data.sheetIndex)
   },
   /** 连续放置时合并刷新 */
   reloadSoon() {
@@ -320,6 +365,7 @@ Page({
   /* ---------- 点位操作 ---------- */
 
   onMarkerTap(e) {
+    if (this._writingPoint) return
     const id = e.currentTarget.dataset.id
     if (id.indexOf('tmp-') === 0 || this.data.mode !== 'view') return
     const p = this.map.points.find((x) => x.id === id)
@@ -332,10 +378,11 @@ Page({
     }
     wx.showActionSheet({
       alertText: title,
-      itemList: ['更换设备类型', '移动位置', '删除点位'],
+      itemList: ['指定产品型号', '更换设备类型', '移动位置', '删除点位'],
       success: (r) => {
-        if (r.tapIndex === 0) this.setData({ typeSheet: true, typeSheetFor: 'change' })
-        else if (r.tapIndex === 1) {
+        if (r.tapIndex === 0) this.pickProductForPoint(p)
+        else if (r.tapIndex === 1) this.setData({ typeSheet: true, typeSheetFor: 'change' })
+        else if (r.tapIndex === 2) {
           this.setData({ mode: 'move' })
           toast('点击图纸上的新位置')
         }
@@ -346,9 +393,8 @@ Page({
   },
   async changeType(t) {
     this.setData({ typeSheet: false })
-    await api.put('/projects/' + this.data.id + '/points/' + this.data.selectedId, { deviceType: t.value })
+    if (!(await this.writePoint(() => api.put('/projects/' + this.data.id + '/points/' + this.data.selectedId, { deviceType: t.value }, { silent: true })))) return
     toast('已更换为' + t.name)
-    getApp().touchData()
     this.setData({ selectedId: '' })
     this.load()
   },
@@ -357,9 +403,8 @@ Page({
       url: '/pages/picker/index?deviceType=' + p.type.value + '&title=' + encodeURIComponent('为 ' + (p.code || p.type.name) + ' 选择型号'),
       events: {
         picked: async (prod) => {
-          await api.put('/projects/' + this.data.id + '/points/' + p.id, { productId: prod.id })
+          if (!(await this.writePoint(() => api.put('/projects/' + this.data.id + '/points/' + p.id, { productId: prod.id }, { silent: true })))) return
           toast('已指定型号')
-          getApp().touchData()
           this.load()
         },
       },
@@ -372,8 +417,7 @@ Page({
       confirmColor: '#a51d24',
       success: async (r) => {
         if (!r.confirm) return this.setData({ selectedId: '' })
-        await api.del('/projects/' + this.data.id + '/points/' + p.id)
-        getApp().touchData()
+        if (!(await this.writePoint(() => api.del('/projects/' + this.data.id + '/points/' + p.id, null, { silent: true })))) return
         this.setData({ selectedId: '' })
         this.load()
       },
@@ -382,7 +426,7 @@ Page({
 
   /** 图例：点击直接开始在图纸上放置这类设备 */
   onLegendTap(e) {
-    if (this.data.readOnly) return
+    if (this.data.readOnly || !this.data.imageReady) return
     const item = this.data.legend[Number(e.currentTarget.dataset.index)]
     if (!item) return
     this.setData({ mode: 'place', placeType: item })
@@ -395,7 +439,7 @@ Page({
     const img = await pickImage()
     if (!img) return
     const name = await new Promise((resolve) =>
-      wx.showModal({ title: '图纸名称', editable: true, placeholderText: '例如：一层开关布置图', success: (r) => resolve(r.confirm ? (r.content || '').trim() : null) }),
+      wx.showModal({ title: '图纸名称', editable: true, placeholderText: '例如：一层开关布置图', success: (r) => resolve(r.confirm ? (r.content || '').trim() : null), fail: () => resolve(null) }),
     )
     if (name === null) return
     const mode = await new Promise((resolve) =>
@@ -423,6 +467,10 @@ Page({
       this.load()
     } catch (e) {
       wx.hideLoading()
+      if (e.status === 409) {
+        toast('图纸已更新，刷新后可重新上传')
+        this.load()
+      }
     }
   },
 

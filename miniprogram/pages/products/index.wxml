@@ -1,4 +1,4 @@
 <view class="page page-pad-bottom">
-  <product-list id="list" bind:select="open" />
+  <product-list wx:if="{{authorized}}" id="list" bind:select="open" />
 </view>
 <privacy-popup id="privacy-popup" />

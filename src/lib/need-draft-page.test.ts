@@ -23,6 +23,7 @@ type Reply = {
   deviceEdits?: object
   projectId?: string
   status?: string
+  contact?: { phone: string; community: string }
 }
 type RequestOptions = { method?: string; data?: { revision?: string; answers?: object } }
 
@@ -48,6 +49,7 @@ function setup(
   const wx = {
     getStorageSync: (key: string) => structuredClone(storage.get(key)),
     setStorageSync: (key: string, data: unknown) => storage.set(key, structuredClone(data)),
+    pageScrollTo: vi.fn(),
     removeStorageSync: (key: string) => storage.delete(key),
     navigateTo: navigate,
     redirectTo,
@@ -67,12 +69,16 @@ function setup(
     )
     runInNewContext(code, {
       Page: (config: typeof page) => {
-        page = { ...config, setData: (patch: object) => Object.assign(page.data, patch) }
+        page = {
+          ...config,
+          setData: (patch: object, done?: () => void) => {
+            Object.assign(page.data, patch)
+            done?.()
+          },
+        }
       },
       require: (id: string) =>
-        id.endsWith('/identity')
-          ? identity.exports
-          : { request, toast, feeView: format.exports.feeView },
+        id.endsWith('/identity') ? identity.exports : { request, toast, ...format.exports },
       clearTimeout,
       setTimeout,
       wx,
@@ -86,6 +92,25 @@ function setup(
 const failed = (message: string, code = 'NETWORK') => Object.assign(new Error(message), { code })
 
 describe('need draft pages', () => {
+  it('loads prior contact details for resubmission under the current owner ticket', async () => {
+    const { load, request } = setup(() => ({
+      contact: { phone: '13812345678', community: '青禾花园' },
+    }))
+    const page = load('need-result')
+    page.setData({ token: ticket, projectId: 'project-1', submitted: true })
+    await page.editSubmission()
+    expect(request).toHaveBeenCalledWith('/owner/project/project-1?contact=1', {
+      auth: false,
+      silent: true,
+      headers: { Authorization: 'Bearer ' + ticket },
+    })
+    expect(page.data).toMatchObject({
+      phone: '13812345678',
+      community: '青禾花园',
+      editingSubmission: true,
+    })
+  })
+
   it('opens the entry chooser without fetching or expanding an input form', () => {
     const { load, request, navigate } = setup()
     const page = load('need')
@@ -93,7 +118,10 @@ describe('need draft pages', () => {
     expect(page.data.entry).toBe('')
     expect(request).not.toHaveBeenCalled()
     page.switchEntry({ currentTarget: { dataset: { key: 'budget' } } })
-    expect(navigate.mock.lastCall?.[0].url).toBe('/pages/need/index?entry=budget')
+    expect(page.data.entry).toBe('budget')
+    expect(navigate).not.toHaveBeenCalled()
+    page.prevStep()
+    expect(page.data.entry).toBe('')
   })
 
   it('restores details and writes them explicitly to the existing converted demand', async () => {

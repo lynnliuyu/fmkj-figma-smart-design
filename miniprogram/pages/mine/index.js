@@ -6,7 +6,7 @@ const { captureLaunchTicket, consumePendingWebLogin, scanAndConfirmWebLogin } = 
 const { getMeta } = require('../../utils/meta')
 const config = require('../../config')
 
-const pageDef = {
+Page({
   data: { me: {}, guest: true, identityLabel: '', initial: '', companyName: '', pluginCount: 0, host: '', version: config.VERSION, editing: false, redeeming: false, redeemCode: '', form: { name: '', phone: '' }, saving: false },
 
   /** 编辑资料 / 兑换抽屉打开时隐藏悬浮 Dock */
@@ -34,12 +34,13 @@ const pageDef = {
 
   onShow() {
     const guest = isOwner()
-    syncTabBar(this, guest)
+    syncTabBar(this)
+    this.updateTabBar()
     this.setData({ guest, identityLabel: guest ? '业主版' : '集成商版' })
     if (guest) return
     if (!requireLogin()) return
     this.setData({ host: config.BASE_URL.replace(/^https?:\/\//, '') })
-    this.load()
+    this.load().catch(() => null)
     consumePendingWebLogin()
   },
 
@@ -57,28 +58,36 @@ const pageDef = {
 
   openEdit() {
     this.setData({ editing: true, form: { name: this.data.me.name || '', phone: this.data.me.phone || '' } })
+    this.updateTabBar()
   },
   closeEdit() {
     this.setData({ editing: false })
+    this.updateTabBar()
   },
   openRedeem() {
     this.setData({ redeeming: true, redeemCode: '' })
+    this.updateTabBar()
   },
   closeRedeem() {
     this.setData({ redeeming: false })
+    this.updateTabBar()
   },
   onRedeemInput(e) {
     this.setData({ redeemCode: (e.detail.value || '').toUpperCase() })
   },
   async submitRedeem() {
     const code = (this.data.redeemCode || '').trim()
+    if (this.data.saving) return
     if (!code) return toast('请输入兑换码')
     this.setData({ saving: true })
     try {
       const res = await api.post('/me/redeem', { code })
       toast(res.message || '兑换成功')
       this.setData({ redeeming: false, redeemCode: '' })
-      this.load()
+      this.updateTabBar()
+      await this.load()
+    } catch {
+      // 请求层已提示失败，保留兑换抽屉供重试。
     } finally {
       this.setData({ saving: false })
     }
@@ -99,11 +108,16 @@ const pageDef = {
     this.setData({ ['form.' + e.currentTarget.dataset.key]: e.detail.value })
   },
   async saveProfile() {
+    if (this.data.saving) return
     this.setData({ saving: true })
     try {
       const me = await api.put('/me', this.data.form)
-      this.setData({ me, initial: me.name.slice(0, 1), editing: false })
+      getApp().globalData.me = me
+      this.setData({ me, initial: (me.name || '?').slice(0, 1), editing: false })
+      this.updateTabBar()
       toast('已保存')
+    } catch {
+      // 请求层已提示失败，保留表单供重试。
     } finally {
       this.setData({ saving: false })
     }
@@ -150,16 +164,4 @@ const pageDef = {
   logout() {
     wx.showModal({ title: '退出登录', content: '确定退出当前账号？', success: (r) => r.confirm && logout() })
   },
-}
-
-// 这些方法会打开或关闭抽屉：执行后同步悬浮 Dock 的显隐
-;['onShow', 'openEdit', 'closeEdit', 'openRedeem', 'closeRedeem', 'saveProfile', 'submitRedeem'].forEach((name) => {
-  const fn = pageDef[name]
-  pageDef[name] = function (...args) {
-    const result = fn.apply(this, args)
-    this.updateTabBar()
-    return result
-  }
 })
-
-Page(pageDef)

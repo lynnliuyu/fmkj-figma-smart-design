@@ -47,143 +47,196 @@
     <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
   </view>
 
-  <view class="card card-flush mt-16">
-    <view class="kv">
-      <text class="muted">客户</text>
-      <view class="row gap-16">
-        <text>{{p.customerName || '未填写'}}</text>
-        <view wx:if="{{p.customerPhone}}" class="call" hover-class="btn-hover" bindtap="call">
-          <image class="icon-xs" src="/assets/icons/phone-white.svg" />
-          <text class="num">{{p.customerPhone}}</text>
+  <view class="project-section">
+    <view class="section-toggle row between" data-key="details" bindtap="toggleSection" hover-class="list-item-hover" aria-expanded="{{sections.details}}">
+      <text class="title grow">项目资料</text>
+      <image class="icon-sm {{sections.details ? 'section-open' : ''}}" src="/assets/icons/chevron-down.svg" />
+    </view>
+    <block wx:if="{{sections.details}}">
+      <view class="card card-flush mt-16">
+        <view class="kv">
+          <text class="muted">客户</text>
+          <view class="row gap-16">
+            <text>{{p.customerName || '未填写'}}</text>
+            <view wx:if="{{p.customerPhone}}" class="call" hover-class="btn-hover" bindtap="call">
+              <image class="icon-xs" src="/assets/icons/phone-white.svg" />
+              <text class="num">{{p.customerPhone}}</text>
+            </view>
+          </view>
         </view>
+        <view class="kv"><text class="muted shrink-0">地址</text><text class="text-right grow">{{p.place || '—'}}</text></view>
+        <view class="kv"><text class="muted">主平台</text><text>{{p.platform || '待定'}}</text></view>
+        <view class="kv"><text class="muted">预算</text><text class="num">{{p.budgetText || '—'}}</text></view>
+        <view class="kv"><text class="muted">负责人</text><text>{{owner ? owner.name : '—'}}</text></view>
       </view>
-    </view>
-    <view class="kv"><text class="muted shrink-0">地址</text><text class="text-right grow">{{p.place || '—'}}</text></view>
-    <view class="kv"><text class="muted">主平台</text><text>{{p.platform || '待定'}}</text></view>
-    <view class="kv"><text class="muted">预算</text><text class="num">{{p.budgetText || '—'}}</text></view>
-    <view class="kv"><text class="muted">负责人</text><text>{{owner ? owner.name : '—'}}</text></view>
-  </view>
-  <view wx:if="{{p.needSummary}}" class="notice notice-brand mt-16">
-    <view class="grow"><view class="small">业主需求摘要</view><view class="mt-8">{{p.needSummary}}</view></view>
-  </view>
-  <view wx:if="{{p.notes}}" class="notice mt-16"><text class="grow">{{p.notes}}</text></view>
-
-  <view wx:if="{{!archived}}" class="ai-entry mt-16" hover-class="btn-hover" bindtap="openAiWithProject">
-    <view class="ai-orb"><image class="icon-sm" src="/assets/icons/sparkles-white.svg" /></view>
-    <view class="grow">
-      <view class="title">在 AI 助手中处理此项目</view>
-      <view class="small muted mt-4">点位审查 · 智能选型 · 一键改价</view>
-    </view>
-    <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
+    </block>
   </view>
 
-  <view class="section-title"><text class="title">点位与预算</text></view>
-  <view class="card">
-    <view class="mini-stats">
-      <view><text class="label">点位</text><text class="num block">{{summary.points}}</text></view>
-      <view><text class="label">房间</text><text class="num block">{{summary.rooms}}</text></view>
-      <view><text class="label">图纸</text><text class="num block">{{summary.sheets}}</text></view>
+  <view class="project-section" wx:if="{{p.needSummary || p.notes}}">
+    <view class="section-toggle row between" data-key="notes" bindtap="toggleSection" hover-class="list-item-hover" aria-expanded="{{sections.notes}}">
+      <text class="title grow">业主需求与备注</text>
+      <image class="icon-sm {{sections.notes ? 'section-open' : ''}}" src="/assets/icons/chevron-down.svg" />
     </view>
-    <view class="row between mt-24">
-      <text class="label">设备预算</text>
-      <text class="big-num budget">{{summary.totalText}}</text>
-    </view>
-    <view wx:if="{{summary.pending}}" class="notice notice-warning mt-24">
-      <image class="icon-sm" src="/assets/icons/alert.svg" />
-      <text class="grow">{{summary.pending}} 个点位待选型，未计入预算</text>
-    </view>
-    <block wx:if="{{summary.categories.length}}">
-      <view class="mix mt-24">
-        <view wx:for="{{summary.categories}}" wx:key="slug" class="mix-seg" style="flex: {{item.count}}; background: {{item.color}}" />
+    <block wx:if="{{sections.notes}}">
+      <view wx:if="{{p.needSummary}}" class="notice notice-brand mt-16">
+        <view class="grow"><view class="small">业主需求摘要</view><view class="mt-8">{{p.needSummary}}</view></view>
       </view>
-      <view class="row wrap mix-legend mt-16">
-        <view wx:for="{{summary.categories}}" wx:key="slug" class="mix-item">
-          <view class="dot" style="background: {{item.color}}" />
-          <text class="small">{{item.name}}</text>
-          <text class="small num">{{item.count}}</text>
+      <view wx:if="{{p.notes}}" class="notice mt-16"><text class="grow">{{p.notes}}</text></view>
+    </block>
+  </view>
+
+  <view class="project-section" wx:if="{{!archived}}">
+    <view class="section-toggle row between" data-key="assistant" bindtap="toggleSection" hover-class="list-item-hover" aria-expanded="{{sections.assistant}}">
+      <text class="title grow">AI 助手</text>
+      <image class="icon-sm {{sections.assistant ? 'section-open' : ''}}" src="/assets/icons/chevron-down.svg" />
+    </view>
+    <block wx:if="{{sections.assistant}}">
+      <view wx:if="{{!archived}}" class="ai-entry mt-16" hover-class="btn-hover" bindtap="openAiWithProject">
+        <view class="ai-orb"><image class="icon-sm" src="/assets/icons/sparkles-white.svg" /></view>
+        <view class="grow">
+          <view class="title">在 AI 助手中处理此项目</view>
+          <view class="small muted mt-4">点位审查 · 智能选型 · 一键改价</view>
+        </view>
+        <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
+      </view>
+    </block>
+  </view>
+
+  <view class="project-section">
+    <view class="section-toggle row between" data-key="points" bindtap="toggleSection" hover-class="list-item-hover" aria-expanded="{{sections.points}}">
+      <text class="title grow">点位与预算</text><text class="small muted">{{summary.points}} 个点位</text>
+      <image class="icon-sm {{sections.points ? 'section-open' : ''}}" src="/assets/icons/chevron-down.svg" />
+    </view>
+    <block wx:if="{{sections.points}}">
+      <view class="card">
+        <view class="mini-stats">
+          <view><text class="label">点位</text><text class="num block">{{summary.points}}</text></view>
+          <view><text class="label">房间</text><text class="num block">{{summary.rooms}}</text></view>
+          <view><text class="label">图纸</text><text class="num block">{{summary.sheets}}</text></view>
+        </view>
+        <view class="row between mt-24">
+          <text class="label">设备预算</text>
+          <text class="big-num budget">{{summary.totalText}}</text>
+        </view>
+        <view wx:if="{{summary.pending}}" class="notice notice-warning mt-24">
+          <image class="icon-sm" src="/assets/icons/alert.svg" />
+          <text class="grow">{{summary.pending}} 个点位待选型，未计入预算</text>
+        </view>
+        <block wx:if="{{summary.categories.length}}">
+          <view class="mix mt-24">
+            <view wx:for="{{summary.categories}}" wx:key="slug" class="mix-seg" style="flex: {{item.count}}; background: {{item.color}}" />
+          </view>
+          <view class="row wrap mix-legend mt-16">
+            <view wx:for="{{summary.categories}}" wx:key="slug" class="mix-item">
+              <view class="dot" style="background: {{item.color}}" />
+              <text class="small">{{item.name}}</text>
+              <text class="small num">{{item.count}}</text>
+            </view>
+          </view>
+        </block>
+        <view class="row gap-16 mt-32">
+          <button wx:if="{{!archived}}" class="btn btn-outline grow" hover-class="btn-hover" bindtap="uploadSheet">
+            <image class="icon-sm" src="/assets/icons/image-plus.svg" />上传户型图
+          </button>
+          <button class="btn btn-primary grow" hover-class="btn-hover" bindtap="openPointMap">
+            <image class="icon-sm" src="/assets/icons/map-pin-white.svg" />打开点位图
+          </button>
         </view>
       </view>
     </block>
-    <view class="row gap-16 mt-32">
-      <button wx:if="{{!archived}}" class="btn btn-outline grow" hover-class="btn-hover" bindtap="uploadSheet">
-        <image class="icon-sm" src="/assets/icons/image-plus.svg" />上传户型图
-      </button>
-      <button class="btn btn-primary grow" hover-class="btn-hover" bindtap="openPointMap">
-        <image class="icon-sm" src="/assets/icons/map-pin-white.svg" />打开点位图
-      </button>
-    </view>
   </view>
 
-  <view class="section-title">
-    <text class="title">报价</text>
-    <view wx:if="{{!archived && summary.points}}" class="section-link" hover-class="btn-hover" bindtap="generateQuote">
-      <image class="icon-xs" src="/assets/icons/plus.svg" />从点位图生成
+  <view class="project-section">
+    <view class="section-toggle row between" data-key="quotes" bindtap="toggleSection" hover-class="list-item-hover" aria-expanded="{{sections.quotes}}">
+      <text class="title grow">报价</text><text class="small muted">{{quotes.length}} 份</text>
+      <image class="icon-sm {{sections.quotes ? 'section-open' : ''}}" src="/assets/icons/chevron-down.svg" />
     </view>
-  </view>
-  <view class="card card-flush">
-    <view wx:for="{{quotes}}" wx:key="id" class="list-item" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="openQuote">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/receipt.svg" /></view>
-      <view class="grow truncate title">{{item.title}}</view>
-      <view class="text-right shrink-0">
-        <view class="num">{{item.totalText}}</view>
-        <view class="badge {{item.badge}} mt-8">{{item.statusLabel}}</view>
-      </view>
-    </view>
-    <view wx:if="{{!quotes.length}}" class="empty">
-      <text>{{summary.points ? '还没有报价，点右上角从点位图生成' : '布置点位后可以自动生成报价'}}</text>
-    </view>
-  </view>
-
-  <view class="section-title"><text class="title">合同</text></view>
-  <view class="card card-flush">
-    <view wx:if="{{contract}}" class="contract" hover-class="list-item-hover" bindtap="openContract">
-      <view class="row between">
-        <text class="num">{{contract.number}}</text>
-        <text class="badge {{contract.badge}}">{{contract.statusLabel}}</text>
-      </view>
-      <view class="row between mt-16">
-        <text class="big-num">{{contract.amountText}}</text>
-        <text class="small muted">收款 {{contract.received}}/{{contract.payments.length}} 期</text>
-      </view>
-    </view>
-    <view wx:else class="list-item" hover-class="list-item-hover" bindtap="openContract">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/signature.svg" /></view>
-      <text class="grow muted">{{quotes.length ? '用一份报价生成合同' : '生成报价后可以生成合同'}}</text>
-      <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
-    </view>
-  </view>
-
-  <view class="section-title"><text class="title">资料导出</text></view>
-  <block wx:if="{{proposal}}">
-    <view class="card card-flush tpl-card" hover-class="list-item-hover" bindtap="openTemplates">
-      <image class="tpl-cover" src="{{proposal.thumbUrl}}" mode="aspectFill" />
-      <view class="tpl-info">
-        <view class="row gap-8">
-          <text class="title truncate">{{proposal.label}}</text>
-          <text wx:if="{{proposal.tierBadge}}" class="tier-pill {{proposal.tierBadge}}">{{proposal.tierBadge}}</text>
+    <block wx:if="{{sections.quotes}}">
+      <view class="section-title">
+        <view wx:if="{{!archived && summary.points}}" class="section-link" hover-class="btn-hover" bindtap="generateQuote">
+          <image class="icon-xs" src="/assets/icons/plus.svg" />从点位图生成
         </view>
-        <view class="small muted mt-8 clamp-2">适合：{{proposal.audience}}</view>
-        <view class="small faint mt-8">{{proposal.chosen ? '已设为交付方案模板' : '默认模板 · 共 ' + proposal.count + ' 套可选'}}</view>
       </view>
-    </view>
-    <view class="row gap-16 mt-16">
-      <button class="btn btn-outline grow" hover-class="btn-hover" bindtap="openTemplates">
-        <image class="icon-sm" src="/assets/icons/layers.svg" />切换模板
-      </button>
-      <button class="btn btn-primary grow" hover-class="btn-hover" bindtap="previewProposal">
-        <image class="icon-sm" src="/assets/icons/file-white.svg" />预览方案
-      </button>
-    </view>
-  </block>
-  <view class="card card-flush mt-16">
-    <view wx:for="{{documents}}" wx:key="key" class="list-item" hover-class="list-item-hover" data-path="{{item.path}}" data-title="{{item.title}}" bindtap="openDoc">
-      <view class="icon-tile"><image class="icon" src="/assets/icons/printer.svg" /></view>
-      <view class="grow">
-        <view class="title">{{item.title}}</view>
-        <view class="small muted mt-4 truncate">{{item.note}}</view>
+      <view class="card card-flush">
+        <view wx:for="{{quotes}}" wx:key="id" class="list-item" hover-class="list-item-hover" data-id="{{item.id}}" bindtap="openQuote">
+          <view class="icon-tile"><image class="icon" src="/assets/icons/receipt.svg" /></view>
+          <view class="grow truncate title">{{item.title}}</view>
+          <view class="text-right shrink-0">
+            <view class="num">{{item.totalText}}</view>
+            <view class="badge {{item.badge}} mt-8">{{item.statusLabel}}</view>
+          </view>
+        </view>
+        <view wx:if="{{!quotes.length}}" class="empty">
+          <text>{{summary.points ? '还没有报价，可从点位图生成' : '布置点位后可以自动生成报价'}}</text>
+        </view>
       </view>
-      <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
+    </block>
+  </view>
+
+  <view class="project-section">
+    <view class="section-toggle row between" data-key="contract" bindtap="toggleSection" hover-class="list-item-hover" aria-expanded="{{sections.contract}}">
+      <text class="title grow">合同</text><text wx:if="{{contract}}" class="small muted">{{contract.statusLabel}}</text>
+      <image class="icon-sm {{sections.contract ? 'section-open' : ''}}" src="/assets/icons/chevron-down.svg" />
     </view>
+    <block wx:if="{{sections.contract}}">
+      <view class="card card-flush">
+        <view wx:if="{{contract}}" class="contract" hover-class="list-item-hover" bindtap="openContract">
+          <view class="row between">
+            <text class="num">{{contract.number}}</text>
+            <text class="badge {{contract.badge}}">{{contract.statusLabel}}</text>
+          </view>
+          <view class="row between mt-16">
+            <text class="big-num">{{contract.amountText}}</text>
+            <text class="small muted">收款 {{contract.received}}/{{contract.payments.length}} 期</text>
+          </view>
+        </view>
+        <view wx:else class="list-item" hover-class="list-item-hover" bindtap="openContract">
+          <view class="icon-tile"><image class="icon" src="/assets/icons/signature.svg" /></view>
+          <text class="grow muted">{{quotes.length ? '用一份报价生成合同' : '生成报价后可以生成合同'}}</text>
+          <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
+        </view>
+      </view>
+    </block>
+  </view>
+
+  <view class="project-section">
+    <view class="section-toggle row between" data-key="documents" bindtap="toggleSection" hover-class="list-item-hover" aria-expanded="{{sections.documents}}">
+      <text class="title grow">资料导出</text>
+      <image class="icon-sm {{sections.documents ? 'section-open' : ''}}" src="/assets/icons/chevron-down.svg" />
+    </view>
+    <block wx:if="{{sections.documents}}">
+      <block wx:if="{{proposal}}">
+        <view class="card card-flush tpl-card" hover-class="list-item-hover" bindtap="openTemplates">
+          <image class="tpl-cover" src="{{proposal.thumbUrl}}" mode="aspectFill" />
+          <view class="tpl-info">
+            <view class="row gap-8">
+              <text class="title truncate">{{proposal.label}}</text>
+              <text wx:if="{{proposal.tierBadge}}" class="tier-pill {{proposal.tierBadge}}">{{proposal.tierBadge}}</text>
+            </view>
+            <view class="small muted mt-8 clamp-2">适合：{{proposal.audience}}</view>
+            <view class="small faint mt-8">{{proposal.chosen ? '已设为交付方案模板' : '默认模板 · 共 ' + proposal.count + ' 套可选'}}</view>
+          </view>
+        </view>
+        <view class="row gap-16 mt-16">
+          <button class="btn btn-outline grow" hover-class="btn-hover" bindtap="openTemplates">
+            <image class="icon-sm" src="/assets/icons/layers.svg" />切换模板
+          </button>
+          <button class="btn btn-primary grow" hover-class="btn-hover" bindtap="previewProposal">
+            <image class="icon-sm" src="/assets/icons/file-white.svg" />预览方案
+          </button>
+        </view>
+      </block>
+      <view class="card card-flush mt-16">
+        <view wx:for="{{documents}}" wx:key="key" class="list-item" hover-class="list-item-hover" data-path="{{item.path}}" data-title="{{item.title}}" bindtap="openDoc">
+          <view class="icon-tile"><image class="icon" src="/assets/icons/printer.svg" /></view>
+          <view class="grow">
+            <view class="title">{{item.title}}</view>
+            <view class="small muted mt-4 truncate">{{item.note}}</view>
+          </view>
+          <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
+        </view>
+      </view>
+    </block>
   </view>
 
   <view class="bottom-bar">

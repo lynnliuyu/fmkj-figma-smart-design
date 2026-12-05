@@ -14,28 +14,6 @@
     </view>
   </view>
 
-  <view class="hero mt-24">
-    <view class="eyebrow hero-eyebrow">进行中项目</view>
-    <view class="row hero-main">
-      <text class="hero-num">{{stats.activeProjects || 0}}</text>
-      <text class="hero-unit">个</text>
-    </view>
-    <view class="hero-stats">
-      <view class="hero-stat" hover-class="btn-hover" bindtap="toProjects">
-        <text class="hero-stat-num">{{stats.sentQuotes || 0}}</text>
-        <text class="hero-stat-label">待确认报价</text>
-      </view>
-      <view class="hero-stat" hover-class="btn-hover" bindtap="toProjects">
-        <text class="hero-stat-num">{{stats.draftContracts || 0}}</text>
-        <text class="hero-stat-label">待签合同</text>
-      </view>
-      <view class="hero-stat" hover-class="btn-hover" bindtap="toProjects">
-        <text class="hero-stat-num">{{stats.signedContracts || 0}}</text>
-        <text class="hero-stat-label">已签合同</text>
-      </view>
-    </view>
-  </view>
-
   <view class="actions mt-24">
     <view class="action" hover-class="btn-hover" bindtap="newProject">
       <view class="icon-tile icon-tile-ink"><image class="icon" src="/assets/icons/plus-white.svg" /></view>
@@ -47,21 +25,6 @@
       <view class="action-title">AI 识图布点</view>
       <view class="small muted">上传户型图自动识别</view>
     </view>
-  </view>
-
-  <view class="shortcuts mt-16">
-    <view class="shortcut" hover-class="btn-hover" bindtap="toAi"><image class="icon-sm" src="/assets/icons/sparkles.svg" /><text>AI 助手</text></view>
-    <view class="shortcut" hover-class="btn-hover" bindtap="toProducts"><image class="icon-sm" src="/assets/icons/package.svg" /><text>产品库</text></view>
-    <view class="shortcut" hover-class="btn-hover" bindtap="toProjects"><image class="icon-sm" src="/assets/icons/folder-kanban.svg" /><text>全部项目</text></view>
-  </view>
-
-  <view class="scan-banner mt-24" hover-class="list-item-hover" bindtap="scanWebLogin">
-    <view class="icon-tile"><image class="icon" src="/assets/icons/monitor.svg" /></view>
-    <view class="grow">
-      <view class="scan-title">扫码登录电脑网页端</view>
-      <view class="small muted mt-4">大屏编辑点位图、切换方案模板、导出合同 PDF</view>
-    </view>
-    <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
   </view>
 
   <view class="section-title">
@@ -94,6 +57,37 @@
       <text class="small">新建一个项目，开始布点与报价</text>
       <button class="btn btn-primary btn-sm mt-8" hover-class="btn-hover" bindtap="newProject">新建项目</button>
     </view>
+  </view>
+
+  <view class="hero mt-24">
+    <view class="eyebrow hero-eyebrow">进行中项目</view>
+    <view class="row hero-main">
+      <text class="hero-num">{{stats.activeProjects || 0}}</text>
+      <text class="hero-unit">个</text>
+    </view>
+    <view class="hero-stats">
+      <view class="hero-stat" hover-class="btn-hover" bindtap="toProjects">
+        <text class="hero-stat-num">{{stats.sentQuotes || 0}}</text>
+        <text class="hero-stat-label">待确认报价</text>
+      </view>
+      <view class="hero-stat" hover-class="btn-hover" bindtap="toProjects">
+        <text class="hero-stat-num">{{stats.draftContracts || 0}}</text>
+        <text class="hero-stat-label">待签合同</text>
+      </view>
+      <view class="hero-stat" hover-class="btn-hover" bindtap="toProjects">
+        <text class="hero-stat-num">{{stats.signedContracts || 0}}</text>
+        <text class="hero-stat-label">已签合同</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="scan-banner mt-24" hover-class="list-item-hover" bindtap="scanWebLogin">
+    <view class="icon-tile"><image class="icon" src="/assets/icons/monitor.svg" /></view>
+    <view class="grow">
+      <view class="scan-title">扫码登录电脑网页端</view>
+      <view class="small muted mt-4">大屏编辑点位图、切换方案模板、导出合同 PDF</view>
+    </view>
+    <image class="icon-sm" src="/assets/icons/chevron-right-muted.svg" />
   </view>
 
   <block wx:if="{{recentQuotes.length}}">

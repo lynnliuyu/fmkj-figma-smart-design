@@ -31,15 +31,15 @@ function cleanTicket(raw) {
   return s
 }
 
+const isQrTicket = (ticket) => ticket.length >= 20 && ticket.length <= 60
+
 /** 从 App.onLaunch / App.onShow / Page.onLoad 的参数中提取电脑端扫码登录票据 */
 function extractTicketFromOptions(options) {
   if (!options || typeof options !== 'object') return ''
   const q = options.query || options
   const raw = q.scene || q.ticket || q.q || options.scene || options.ticket || ''
   const ticket = cleanTicket(String(raw || ''))
-  // 过滤无效短字符串（如普通数字场景值），正常登录票据为 24 位
-  if (ticket.length >= 16 && ticket.length <= 80) return ticket
-  return ''
+  return isQrTicket(ticket) ? ticket : ''
 }
 
 /** 记录扫码进入小程序时携带的登录票据（冷启动、热启动、未登录先跳登录页均可保留） */
@@ -61,7 +61,7 @@ function captureLaunchTicket(options, appInstance) {
 /** 弹出电脑端登录确认框并完成授权 */
 async function confirmWebLogin(rawTicket) {
   const ticket = cleanTicket(rawTicket)
-  if (!ticket || ticket.length < 16) {
+  if (!isQrTicket(ticket)) {
     toast('未识别到有效的电脑端登录二维码')
     return
   }

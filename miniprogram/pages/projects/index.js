@@ -1,6 +1,6 @@
 const { api } = require('../../utils/request')
 const { syncTabBar } = require('../../utils/tabbar-sync')
-const { requireLogin } = require('../../utils/auth')
+const { guardVendorPage } = require('../../utils/auth')
 const decorate = require('../../utils/decorate')
 const { dateTime, yuan } = require('../../utils/format')
 
@@ -23,8 +23,8 @@ Page({
   version: -1,
 
   onShow() {
-    syncTabBar(this, false)
-    if (!requireLogin()) return
+    if (!guardVendorPage()) return
+    syncTabBar(this)
     const v = getApp().globalData.dataVersion
     if (v !== this.version || this.data.status === 'unassigned') {
       this.version = v
