@@ -27,14 +27,21 @@ export async function readCardUpload(file: File): Promise<string> {
   return src
 }
 
-/** 冻结当前内容，让异步加载图片期间的编辑留在下一次导出。 */
+/**
+ * 冻结当前内容，让异步加载图片期间的编辑留在下一次导出。
+ *
+ * 克隆节点必须挂到 `document.body`（而不是原节点旁边）：原节点现在位于 portal 到
+ * body 的离屏画布里，但它**也可能**被别的页面复用到带 transform/container 的容器里，
+ * 那会让 fixed 定位的克隆舞台换个包含块、跑到视口里闪一下（#295）。body 是唯一
+ * 不受祖先影响的选择。
+ */
 export async function snapshotCard(nodes: HTMLElement[]) {
   const stage = document.createElement('section')
-  stage.className = 'pointer-events-none fixed top-0 right-full'
+  stage.className = 'pointer-events-none fixed top-0 left-0 -translate-x-[200%] -translate-y-[200%]'
   stage.setAttribute('aria-hidden', 'true')
   const copies = nodes.map((node) => node.cloneNode(true) as HTMLElement)
   stage.append(...copies)
-  nodes[0]!.parentElement!.append(stage)
+  document.body.append(stage)
 
   try {
     const images = [...stage.querySelectorAll('img')]

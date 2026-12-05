@@ -6,9 +6,11 @@ import {
   CARD_EXPORT_SCALE,
   DEFAULT_CARD_FINISH,
   cardPalette,
+  CARD_FIELDS,
   CARD_H,
+  CARD_LAYOUTS,
   CARD_MM,
-  CARD_VARIANTS,
+  CARD_TONES,
   CARD_W,
   cardFileName,
   cardInfoFromCompany,
@@ -54,17 +56,72 @@ describe('名片尺寸', () => {
     expect(CARD_H).toBeGreaterThanOrEqual(Math.ceil((CARD_MM.h / 25.4) * 300))
   })
 
-  it('全部版式都有正反面，文件名带版式和面', () => {
-    expect(CARD_VARIANTS).toHaveLength(5)
-    expect(new Set(CARD_VARIANTS.map((variant) => variant.key)).size).toBe(5)
-    for (const v of CARD_VARIANTS) {
-      expect(v.front.base).toMatch(/^#[0-9a-f]{6}$/i)
-      expect(v.back.base).toMatch(/^#[0-9a-f]{6}$/i)
-      expect(cardFileName(v, 'front')).toContain('正面')
-      expect(cardFileName(v, 'back')).toContain('背面')
+  it('至少 6 套版面，key 与名称都不重复，文件名带版面和面', () => {
+    expect(CARD_LAYOUTS.length).toBeGreaterThanOrEqual(6)
+    expect(new Set(CARD_LAYOUTS.map((layout) => layout.key)).size).toBe(CARD_LAYOUTS.length)
+    expect(new Set(CARD_LAYOUTS.map((layout) => layout.name)).size).toBe(CARD_LAYOUTS.length)
+    for (const layout of CARD_LAYOUTS) {
+      expect(cardFileName(layout, 'front')).toContain('正面')
+      expect(cardFileName(layout, 'back')).toContain('背面')
+      // 文件名不能带「 · 」，印厂和压缩包都不爱这种字符
+      expect(cardFileName(layout, 'front')).not.toContain('·')
     }
-    // 文件名不能带「 · 」，印厂和压缩包都不爱这种字符
-    expect(cardFileName(CARD_VARIANTS[0]!, 'front')).not.toContain('·')
+  })
+
+  // #295：旧版 5 套「模板」其实是 5 套配色，背面排版全都一模一样。
+  // 现在版面与色系是两条独立的轴，正反面各套必须有各自的结构说明。
+  it('每套版面都单独描述正反面结构，且彼此不重复', () => {
+    const fronts = new Set<string>()
+    const backs = new Set<string>()
+    for (const layout of CARD_LAYOUTS) {
+      expect(layout.front.trim().length).toBeGreaterThan(0)
+      expect(layout.back.trim().length).toBeGreaterThan(0)
+      expect(layout.summary.trim().length).toBeGreaterThan(0)
+      fronts.add(layout.front)
+      backs.add(layout.back)
+    }
+    expect(fronts.size).toBe(CARD_LAYOUTS.length)
+    expect(backs.size).toBe(CARD_LAYOUTS.length)
+  })
+
+  it('3~4 套克制色系，任何一套版面都能配任何一套色系', () => {
+    expect(CARD_TONES.length).toBeGreaterThanOrEqual(3)
+    expect(CARD_TONES.length).toBeLessThanOrEqual(4)
+    expect(new Set(CARD_TONES.map((tone) => tone.key)).size).toBe(CARD_TONES.length)
+    for (const tone of CARD_TONES) {
+      expect(tone.swatch).toMatch(/^#[0-9a-f]{6}$/i)
+      for (const side of ['front', 'back'] as const) {
+        const palette = cardPalette(tone, side, DEFAULT_CARD_FINISH)
+        expect(palette.base).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(palette.accent).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(palette.ink).toMatch(/^#[0-9a-f]{6}$/i)
+      }
+    }
+    // 色点必须和正面底色一致，否则选择器上的小圆点会「说的不是同一个颜色」
+    for (const tone of CARD_TONES) expect(tone.swatch).toBe(tone.front.base)
+  })
+
+  it('色系里深浅各有一套，深色系自带浅色标志', () => {
+    // `as const` 让浅色系没有 lightMark 这个键，用 `in` 判断而不是读值
+    const dark = CARD_TONES.filter((tone) => 'lightMark' in tone.front && tone.front.lightMark)
+    const light = CARD_TONES.filter((tone) => !('lightMark' in tone.front))
+    expect(dark.length).toBeGreaterThanOrEqual(1)
+    expect(light.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('9 个文字字段 + 3 个图片位都能单独隐藏', () => {
+    expect(CARD_FIELDS).toHaveLength(9)
+    expect(CARD_FIELDS.map((field) => field.key)).toEqual([
+      'name',
+      'title',
+      'company',
+      'tagline',
+      'phone',
+      'wechat',
+      'email',
+      'address',
+      'site',
+    ])
   })
 })
 
@@ -138,13 +195,15 @@ describe('cardInfoFromCompany', () => {
 
 describe('名片外观与输出尺寸', () => {
   it('自选主色在两面都应用，并依据亮度切换文字和默认标志', () => {
-    const variant = CARD_VARIANTS[0]
-    expect(cardPalette(variant, 'front', DEFAULT_CARD_FINISH)).toEqual(variant.front)
+    const tone = CARD_TONES[0]
+    expect(cardPalette(tone, 'front', DEFAULT_CARD_FINISH)).toEqual(tone.front)
+    expect(cardPalette(tone, 'back', { ...DEFAULT_CARD_FINISH, color: '#101010' })).toMatchObject({
+      base: '#101010',
+      ink: '#FFFFFF',
+      lightMark: true,
+    })
     expect(
-      cardPalette(variant, 'back', { ...DEFAULT_CARD_FINISH, color: '#101010' }),
-    ).toMatchObject({ base: '#101010', ink: '#FFFFFF', lightMark: true })
-    expect(
-      cardPalette(variant, 'front', {
+      cardPalette(tone, 'front', {
         ...DEFAULT_CARD_FINISH,
         color: '#F1F1F1',
         accent: '#0000FF',

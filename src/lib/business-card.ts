@@ -8,6 +8,14 @@
  * 真实排版，页面里用 ScaledFrame 缩小显示，导出时直接截这张原始节点。
  * 所以画布内部一律写死 px（text-[58px] 这种），别换成 rem —— 换 rem 会跟着
  * 用户浏览器字号变，印出来就和预览不一样了。
+ *
+ * ## 「版面」与「色系」是两条独立的轴（#295）
+ *
+ * 旧版把两件事绑在一起：5 套「模板」其实是 5 套配色，背面排版全都一样。
+ * 现在拆开：
+ *   - `CARD_LAYOUTS`：6 套印刷版面，**正反面各自有独立的网格与信息层级**；
+ *   - `CARD_TONES`：4 套克制的建筑/设计工作室色系，任何版面都能配任何色系。
+ * 想加一套风格时先问自己：这是换了「怎么排」还是换了「什么颜色」？
  */
 export const CARD_W = 1080
 export const CARD_H = 648
@@ -35,6 +43,9 @@ export type CardField = (typeof CARD_FIELDS)[number]['key']
 export type CardInfo = Record<CardField, string> & { wechatQr: string; logo: string }
 export type CardImages = { logo: string; avatar: string; wechatQr: string }
 
+/** 逐项显示开关：9 个文字字段 + 三个图片位都能单独关掉。 */
+export type CardHidden = Partial<Record<CardField | keyof CardImages, boolean>>
+
 export const CARD_ASSETS = {
   logo: '/brand/fmkj-mark.svg',
   logoWhite: '/brand/fmkj-mark-mono-white.svg',
@@ -47,14 +58,6 @@ export type CardPalette = {
   ink: string
   muted: string
   lightMark?: boolean
-}
-
-export type CardVariant = {
-  key: 'night-gold' | 'stone' | 'paper' | 'glass' | 'forest'
-  name: string
-  front: CardPalette
-  back: CardPalette
-  material: CardFinish['material']
 }
 
 export type CardFinish = {
@@ -73,58 +76,136 @@ export const DEFAULT_CARD_FINISH: CardFinish = {
   edge: 'square',
 }
 
-export const CARD_VARIANTS = [
+/* ────────────────────────────── 版面（怎么排） ────────────────────────────── */
+
+export type CardLayoutKey = 'axis' | 'grid' | 'split' | 'editorial' | 'masthead' | 'minimal'
+
+export type CardLayout = {
+  key: CardLayoutKey
+  name: string
+  /** 一句话说清这套版面的排版逻辑（编辑器里显示在缩略图下方） */
+  summary: string
+  /** 正面结构要点 */
+  front: string
+  /** 背面结构要点 —— 每套都必须和正面、和其它套都不一样 */
+  back: string
+  /** 默认印刷质感；用户在「素材与导出」里可以覆盖 */
+  material: CardFinish['material']
+}
+
+export const CARD_LAYOUTS = [
   {
-    key: 'night-gold',
-    name: '深空黑金',
+    key: 'axis',
+    name: '经典轴线',
+    summary: '居中礼序，细线分节',
+    front: '居中标志 · 细线 · 公司名与标语层层收束',
+    back: '姓名头衔居中压轴 · 底部双列联络与二维码',
+    material: 'matte',
+  },
+  {
+    key: 'grid',
+    name: '瑞士网格',
+    summary: '建筑分栏，参考线立骨',
+    front: '左上标志 · 右下大字号公司名 · 极细参考线',
+    back: '左右严格分栏 · 竖线隔开扫码区',
+    material: 'matte',
+  },
+  {
+    key: 'split',
+    name: '双栏色带',
+    summary: '撞色分屏，色带承托',
+    front: '左侧色带承托标志 · 右侧留白排公司名与标语',
+    back: '左宽信息区 · 右侧竖色带放二维码',
     material: 'satin',
-    front: {
-      base: '#161613',
-      accent: '#D7B378',
-      ink: '#FAF4E6',
-      muted: '#C6BEAC',
-      lightMark: true,
-    },
-    back: { base: '#222018', accent: '#D7B378', ink: '#FAF4E6', muted: '#C6BEAC', lightMark: true },
+  },
+  {
+    key: 'editorial',
+    name: '杂志留白',
+    summary: '编辑排版，强字号层级',
+    front: '左上角标 · 右下大标语对角平衡',
+    back: '顶部通栏姓名职位 · 细横线 · 底部左右分置联络与扫码',
+    material: 'matte',
+  },
+  {
+    key: 'masthead',
+    name: '眉栏名录',
+    summary: '顶部眉栏，上下分层',
+    front: '细眉栏同排标志与公司名 · 中部大字标语',
+    back: '上方头像姓名职位横排 · 下方浅底分隔条承载联络与二维码',
+    material: 'grain',
+  },
+  {
+    key: 'minimal',
+    name: '极简纯印',
+    summary: '无装饰线，靠字重与间距',
+    front: '大留白 · 精炼标语 · 只留标志与公司名',
+    back: '大字号核心联系方式 · 紧凑右侧扫码块',
+    material: 'matte',
+  },
+] as const satisfies readonly CardLayout[]
+
+/* ────────────────────────────── 色系（什么颜色） ────────────────────────────── */
+
+export type CardToneKey = 'paper' | 'stone' | 'ink' | 'teal'
+
+export type CardTone = {
+  key: CardToneKey
+  name: string
+  /** 选择器上的小色点取这个值（正面底色） */
+  swatch: string
+  front: CardPalette
+  back: CardPalette
+}
+
+/**
+ * 4 套克制的建筑/设计工作室色系。深浅各两套，保证任何版面在两种明度下都成立：
+ * 浅色系靠深墨压住字重，深色系靠暖白提亮，不靠花哨的强调色撑场面。
+ */
+export const CARD_TONES = [
+  {
+    key: 'paper',
+    name: '纸白',
+    swatch: '#FAF9F6',
+    front: { base: '#FAF9F6', accent: '#8A7454', ink: '#1A1A17', muted: '#5B584F' },
+    back: { base: '#F2F0EA', accent: '#8A7454', ink: '#1A1A17', muted: '#5B584F' },
   },
   {
     key: 'stone',
-    name: '建筑暖灰',
-    material: 'grain',
-    front: { base: '#E4DDD1', accent: '#735847', ink: '#292620', muted: '#595248' },
-    back: { base: '#F0EAE0', accent: '#735847', ink: '#292620', muted: '#595248' },
+    name: '暖石',
+    swatch: '#E7DFD2',
+    front: { base: '#E7DFD2', accent: '#6E5B45', ink: '#26221C', muted: '#58503F' },
+    back: { base: '#F1EBE0', accent: '#6E5B45', ink: '#26221C', muted: '#58503F' },
   },
   {
-    key: 'paper',
-    name: '极简白',
-    material: 'matte',
-    front: { base: '#FAFAF8', accent: '#2448A6', ink: '#1B1C20', muted: '#51565F' },
-    back: { base: '#F2F3F6', accent: '#2448A6', ink: '#1B1C20', muted: '#51565F' },
-  },
-  {
-    key: 'glass',
-    name: '磨砂玻璃',
-    material: 'satin',
-    front: { base: '#CFDCF6', accent: '#303F81', ink: '#172343', muted: '#394E71' },
-    back: { base: '#E3EAF9', accent: '#303F81', ink: '#172343', muted: '#394E71' },
-  },
-  {
-    key: 'forest',
-    name: '森林墨绿',
-    material: 'grain',
+    key: 'ink',
+    name: '墨黑',
+    swatch: '#171613',
     front: {
-      base: '#16332B',
-      accent: '#DDD09D',
-      ink: '#F3F2E8',
-      muted: '#C0CEC0',
+      base: '#171613',
+      accent: '#C8A97A',
+      ink: '#F7F3E8',
+      muted: '#BDB5A4',
       lightMark: true,
     },
-    back: { base: '#213D33', accent: '#DDD09D', ink: '#F3F2E8', muted: '#C0CEC0', lightMark: true },
+    back: { base: '#201F1A', accent: '#C8A97A', ink: '#F7F3E8', muted: '#BDB5A4', lightMark: true },
   },
-] as const satisfies readonly CardVariant[]
+  {
+    key: 'teal',
+    name: '深青',
+    swatch: '#123029',
+    front: {
+      base: '#123029',
+      accent: '#D8C79B',
+      ink: '#F1F3EC',
+      muted: '#B7C6BE',
+      lightMark: true,
+    },
+    back: { base: '#1A3A32', accent: '#D8C79B', ink: '#F1F3EC', muted: '#B7C6BE', lightMark: true },
+  },
+] as const satisfies readonly CardTone[]
 
-export function cardPalette(variant: CardVariant, side: CardSide, finish: CardFinish): CardPalette {
-  const palette = variant[side]
+export function cardPalette(tone: CardTone, side: CardSide, finish: CardFinish): CardPalette {
+  const palette = tone[side]
   const accent = finish.accent || palette.accent
   if (!finish.color) return { ...palette, accent }
   const lightness = [1, 3, 5]
@@ -138,8 +219,8 @@ export function cardPalette(variant: CardVariant, side: CardSide, finish: CardFi
 /** 头衔快捷选项（页面上可一键点选，也可以手填） */
 export const CARD_TITLE_PRESETS = ['主理人', '空间智能设计顾问', '全屋智能方案设计', '创始人']
 
-export const cardFileName = (variant: CardVariant, side: CardSide) =>
-  `繁梦空间-名片-${variant.name}-${side === 'front' ? '正面' : '背面'}.png`
+export const cardFileName = (layout: CardLayout, side: CardSide) =>
+  `繁梦空间-名片-${layout.name}-${side === 'front' ? '正面' : '背面'}.png`
 
 /**
  * 从公司资料拼出名片默认值（在服务端调用，站点域名由调用方传进来）。
@@ -181,7 +262,7 @@ export function cardInfoFromCompany(
  * 名片上的网址：去掉协议和尾部斜杠，**本机地址一律换成正式域名**。
  *
  * 公司资料的二维码默认是整张「加我为朋友」的名片图（888×1131，上面有头像和
- * 一句提示语），塞进名片 218×218 的方框会被压变形 —— 打印出来是糊的。
+ * 一句提示语），塞进 218×218 的方框会被压变形 —— 打印出来是糊的。
  * 所以这里只认「专门裁好的纯二维码」：src/lib/business-card 的 /brand/wechat-qr.png。
  * 成员在设置里传了自己的二维码图就照用，只是那张默认名片图要替换掉。
  */

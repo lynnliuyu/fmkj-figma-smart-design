@@ -42,7 +42,13 @@ const GATED = [
   { name: '能力中心', path: '/capabilities', expect: ['能力中心'] },
   { name: '模板中心', path: '/capabilities/templates', expect: ['模板中心', '文档风格'] },
   { name: '全部工具', path: '/capabilities/tools' },
-  { name: '名片', path: '/capabilities/business-card', expect: ['名片工作室', '实时预览'] },
+  // #295 把两栏工作室重排成「左预览舞台 + 右三组编辑 Tab」：舞台标题不再是「实时预览」，
+  // 断言改成新版面上真实存在的三处标记（页面标题 / 默认编辑分区 / 主导出动作）。
+  {
+    name: '名片',
+    path: '/capabilities/business-card',
+    expect: ['名片工作室', '版面与风格', '双面 ZIP'],
+  },
   { name: 'AI 能力', path: '/ai' },
   { name: 'AI 生图', path: '/ai/image' },
   { name: '设置', path: '/settings', expect: ['设置'] },

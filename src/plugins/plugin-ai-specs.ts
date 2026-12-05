@@ -1,4 +1,11 @@
-import { CARD_DPI, CARD_VARIANTS, CARD_W, CARD_H, CARD_EXPORT_SCALE } from '@/lib/business-card'
+import {
+  CARD_DPI,
+  CARD_EXPORT_SCALE,
+  CARD_H,
+  CARD_LAYOUTS,
+  CARD_TONES,
+  CARD_W,
+} from '@/lib/business-card'
 import { adminToolSpecs } from './ai-copilot/tools/admin-ai'
 import type { PluginAiSpec } from './ai-types'
 import { PLUGIN_DOC_STYLES } from './doc-styles/styles'
@@ -73,6 +80,7 @@ export const EXTRA_PLUGIN_AI_SPECS: Partial<Record<PluginId, PluginAiSpec>> = {
     permissions: ['settings:write'],
     guidance: [
       '用户要名片、名片设计、印刷名片或更换名片版式时，引导其打开 /capabilities/business-card：可改姓名/头衔/电话/网站后直接导出 PNG。',
+      '名片的「版面布局」与「色系」是两条独立的轴：先挑版面（决定正反面怎么排），再挑色系（决定印什么颜色），任意组合都成立。',
       `名片尺寸 90×54mm，导出 ${CARD_W * CARD_EXPORT_SCALE}×${CARD_H * CARD_EXPORT_SCALE} PNG（约 ${CARD_DPI} dpi）；多版可打包 ZIP。`,
       '名片信息来自「设置 → 公司资料」，导出前提醒用户核对电话与微信二维码是否为自己的。',
     ],
@@ -80,10 +88,11 @@ export const EXTRA_PLUGIN_AI_SPECS: Partial<Record<PluginId, PluginAiSpec>> = {
       {
         id: 'business-card-spec',
         title: '名片印刷规范',
-        summary: `90×54mm 标准名片，${CARD_VARIANTS.length} 套正反面版式，导出约 ${CARD_DPI} dpi PNG`,
+        summary: `90×54mm 标准名片，${CARD_LAYOUTS.length} 套正反面版面 × ${CARD_TONES.length} 套克制色系，导出约 ${CARD_DPI} dpi PNG`,
         rules: [
           '成品尺寸 90×54mm，四边各留 3mm 出血给印厂；内容距裁切线 ≥3mm 安全边。',
-          `版式：${CARD_VARIANTS.map((variant) => variant.name).join('、')}。`,
+          `版面（正反面各自排版）：${CARD_LAYOUTS.map((layout) => `${layout.name}（${layout.summary}）`).join('、')}。`,
+          `色系（任何版面都能配）：${CARD_TONES.map((tone) => tone.name).join('、')}。`,
           '米家 / Apple Home / KNX 图标只表示「支持接入的平台与协议」，不得表述为官方认证。',
           '深色大面积实地建议 300g 以上纸并覆哑膜；浅色底建议覆哑膜防指纹。',
         ],
