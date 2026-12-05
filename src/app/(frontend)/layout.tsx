@@ -6,6 +6,7 @@ import React from 'react'
 import type { Metadata } from 'next'
 import Script from 'next/script'
 import { ThemeProvider } from '@/components/theme-provider'
+import { DesktopChromeBridge } from '@/components/desktop-chrome'
 import { AstryxThemeProvider } from '@/components/astryx-theme-provider'
 import { BROWSER_WARN_INIT_SCRIPT } from '@/lib/browser-check'
 import { BANNER_OFFSET_CSS } from '@/lib/browser-warn-style'
@@ -99,6 +100,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               next-themes 的 resolvedTheme，包在外面 useTheme() 拿不到值，
               组件 token 会永远停在浅色（暗色下深底深字）。 */}
           <ThemeProvider>
+            {/* #296：只在 Eevee 桌面端里启用顶栏融合/主题同步；浏览器里是空组件。 */}
+            <DesktopChromeBridge />
             <AstryxThemeProvider>{children}</AstryxThemeProvider>
           </ThemeProvider>
         </div>

@@ -146,9 +146,44 @@ check('主进程安全选项', () => {
   for (const needle of required) assert.ok(main.includes(needle), `缺少 ${needle}`)
 })
 
+check('无边框窗口壳（#296）：无老式菜单栏、覆盖层主题同步、受信任 IPC', () => {
+  const main = readFileSync(path.join(root, 'src/main.js'), 'utf8')
+  const required = [
+    'chromeOptionsFor(process.platform)',
+    'setMenuBarVisibility(false)',
+    'setAutoHideMenuBar(true)',
+    'setTitleBarOverlay',
+    'registerDesktopIpc({',
+    'Menu.setApplicationMenu(isMac ? buildAppMenu(menuContext) : null)',
+    "contents.on('did-create-window'",
+  ]
+  for (const needle of required) assert.ok(main.includes(needle), `main.js 缺少 ${needle}`)
+
+  const preload = readFileSync(path.join(root, 'src/preload.js'), 'utf8')
+  for (const channel of ['desktop:set-theme', 'desktop:new-window', 'desktop:clear-cache', 'desktop:show-about', 'desktop:open-in-browser', 'desktop:copy-link']) {
+    assert.ok(preload.includes(channel), `preload.js 未暴露 ${channel}`)
+  }
+
+  const pages = readFileSync(path.join(root, 'src/renderer/pages.css'), 'utf8')
+  assert.ok(pages.includes('-webkit-app-region: drag'), '本地页缺少窗口拖动条')
+})
+
 check('用户数据目录迁移行为', () => {
   execFileSync(process.execPath, [path.join(root, 'scripts/test-migrate-user-data.mjs')], { stdio: 'pipe' })
 })
+
+// 3.1 无边框窗口壳（#296 / LYN-57）
+const chromeTests = ['test-window-chrome.mjs', 'test-shortcuts.mjs', 'test-desktop-ipc.mjs']
+for (const name of chromeTests) {
+  check(`桌面壳 ${name}`, () => {
+    try {
+      execFileSync(process.execPath, [path.join(root, 'scripts', name)], { stdio: 'pipe' })
+    } catch (error) {
+      const output = [error.stdout, error.stderr].filter(Boolean).map(String).join('\n')
+      throw new Error(`\n${output}`)
+    }
+  })
+}
 
 // 4. Home Assistant 主进程桥（HC-1/HC-2）
 const haTests = [

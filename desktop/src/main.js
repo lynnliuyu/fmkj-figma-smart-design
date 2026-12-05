@@ -4,7 +4,7 @@
 
 const path = require('node:path')
 const { fileURLToPath, pathToFileURL } = require('node:url')
-const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, net, safeStorage, session } = require('electron')
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeTheme, net, safeStorage, session } = require('electron')
 
 // 客户端显示名从「繁梦空间」改成 Eevee 后，Electron 的默认 userData 目录也会跟着变。
 // 必须在 app.whenReady() 之前、任何 config/store 读写之前迁移，否则新版会先在新目录
@@ -21,6 +21,9 @@ const config = require('./config')
 const { readJson, writeJson } = require('./store')
 const { MIN_SIZE, loadWindowState, trackWindowState } = require('./window-state')
 const { buildAppMenu } = require('./menu')
+const { chromeOptionsFor, normalizeTheme, titleBarOverlayFor } = require('./window-chrome')
+const { matchShortcut } = require('./shortcuts')
+const { registerDesktopIpc } = require('./desktop-ipc')
 const { attachContextMenu } = require('./context-menu')
 const { setupDownloads } = require('./downloads')
 const { createUpdater } = require('./updater')
@@ -42,6 +45,12 @@ const START_PATH = '/projects'
 const SESSION_FILE = 'session.json'
 const isMac = process.platform === 'darwin'
 const isDev = !app.isPackaged
+/**
+ * 网页最近一次同步的主题（#296）。
+ * Windows 的 titleBarOverlay 配色与 nativeTheme 都以它为准；
+ * 新开的窗口创建后立刻套用，避免深色模式下先闪一帧白底。
+ */
+let currentTheme = 'light'
 
 /** 工作台窗口（不含设置窗口和网页里 window.open 打开的子窗口） */
 const appWindows = new Set()
@@ -141,9 +150,45 @@ function showMessage(win, options) {
   return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)
 }
 
+/**
+ * 无边框窗口的菜单栏与覆盖层收敛（#296 / LYN-57）。
+ * Windows / Linux 不再挂应用菜单（见 refreshMenu），这里再显式隐藏一次，
+ * 保证「文件/编辑/视图…」不会露出来；macOS 保留系统原生菜单栏。
+ */
+function applyWindowChrome(win) {
+  if (!win || win.isDestroyed()) return
+  if (!isMac) {
+    if (typeof win.setMenuBarVisibility === 'function') win.setMenuBarVisibility(false)
+    if (typeof win.setAutoHideMenuBar === 'function') win.setAutoHideMenuBar(true)
+    if (typeof win.setMenu === 'function') win.setMenu(null)
+  }
+  applyTitleBarTheme(win)
+}
+
+/** Windows：让覆盖层按钮的底色 / 图标色跟随网页浅色、深色主题。 */
+function applyTitleBarTheme(win) {
+  if (!win || win.isDestroyed() || process.platform !== 'win32') return
+  if (typeof win.setTitleBarOverlay !== 'function') return
+  const overlay = titleBarOverlayFor(currentTheme)
+  if (overlay) win.setTitleBarOverlay(overlay)
+}
+
+/** 网页通过受信任 IPC 同步主题；返回给网页当前实际生效的主题。 */
+function applyTheme(theme, source = 'system') {
+  const next = normalizeTheme(theme)
+  if (!next) return { ok: false, theme: currentTheme }
+  currentTheme = next
+  // source 是网页的偏好：只有显式 light / dark 时才固定 nativeTheme；
+  // 「跟随系统」必须把 themeSource 还给 'system'，否则 OS 切主题后网页不再跟随。
+  nativeTheme.themeSource = normalizeTheme(source) || 'system'
+  for (const win of BrowserWindow.getAllWindows()) applyTitleBarTheme(win)
+  return { ok: true, theme: next }
+}
+
 function createAppWindow(url = startUrl(), { restoreState = false } = {}) {
   const state = restoreState ? loadWindowState() : null
   const win = new BrowserWindow({
+    ...chromeOptionsFor(process.platform),
     ...(state ? state.bounds : { width: 1280, height: 820 }),
     minWidth: MIN_SIZE.width,
     minHeight: MIN_SIZE.height,
@@ -153,6 +198,7 @@ function createAppWindow(url = startUrl(), { restoreState = false } = {}) {
     webPreferences: webPreferences(),
   })
   appWindows.add(win)
+  applyWindowChrome(win)
   if (state) trackWindowState(win)
 
   let shown = false
@@ -197,12 +243,15 @@ function wireAppWindow(win) {
     if (details.reason === 'clean-exit' || win.isDestroyed()) return
     showOfflinePage(win, failedUrls.get(contents) || contents.getURL(), 'crashed')
   })
-  contents.on('before-input-event', (event, input) => {
-    if (input.type === 'keyDown' && input.key === 'F5') {
+  // Windows / Linux 没有应用菜单，快捷键由主进程接管；macOS 仍走系统原生菜单。
+  if (!isMac) {
+    contents.on('before-input-event', (event, input) => {
+      const action = matchShortcut(input, process.platform)
+      if (!action) return
       event.preventDefault()
-      reloadWindow(win, input.control || input.shift)
-    }
-  })
+      runShortcut(action)
+    })
+  }
 
   let askingUnresponsive = false
   win.on('unresponsive', async () => {
@@ -279,6 +328,7 @@ function openSettingsWindow() {
   }
   const parent = focusedAppWindow() || undefined
   settingsWindow = new BrowserWindow({
+    ...chromeOptionsFor(process.platform),
     parent,
     modal: Boolean(parent),
     width: 560,
@@ -296,6 +346,7 @@ function openSettingsWindow() {
     webPreferences: webPreferences(),
   })
   settingsWindow.setMenu(null)
+  applyWindowChrome(settingsWindow)
   settingsWindow.once('ready-to-show', () => settingsWindow && settingsWindow.show())
   settingsWindow.on('closed', () => {
     settingsWindow = null
@@ -331,6 +382,7 @@ function hardenWebContents(contents) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
+          ...chromeOptionsFor(process.platform),
           width: 1200,
           height: 860,
           minWidth: 800,
@@ -343,6 +395,9 @@ function hardenWebContents(contents) {
     openExternal(url)
     return { action: 'deny' }
   })
+
+  // 同源子窗口（打印预览等）继承无边框壳：不露老式菜单栏、覆盖层配色跟随主题。
+  contents.on('did-create-window', (child) => applyWindowChrome(child))
 
   attachContextMenu(contents, { openExternal, isDev })
 }
@@ -408,10 +463,23 @@ function registerIpc() {
     return handler(event, ...args)
   }
 
-  ipcMain.handle('desktop:check-updates', guard(fromTrusted, () => updater.check({ manual: true })))
-  ipcMain.handle('desktop:open-settings', guard(fromTrusted, () => openSettingsWindow()))
-  ipcMain.handle('desktop:open-external', guard(fromTrusted, (_event, url) => openExternal(String(url))))
-  ipcMain.handle('desktop:retry', guard(fromTrusted, (event) => retryContents(event.sender)))
+  // 网页可见的桌面动作统一在 desktop-ipc.js 注册：每个通道都过 fromTrusted。
+  registerDesktopIpc({
+    ipcMain,
+    fromTrusted,
+    actions: {
+      checkForUpdates: () => updater.check({ manual: true }),
+      openSettings: () => openSettingsWindow(),
+      openExternal: (url) => openExternal(url),
+      retry: (event) => retryContents(event.sender),
+      setTheme: applyTheme,
+      newWindow: () => createAppWindow(),
+      clearCache: () => menuContext.clearCache(),
+      showAbout: () => menuContext.showAbout(),
+      openInBrowser: () => openExternal(currentPageUrl()),
+      copyLink: () => clipboard.writeText(currentPageUrl()),
+    },
+  })
 
   ipcMain.handle(
     'settings:get',
@@ -487,6 +555,13 @@ const menuContext = {
     if (win) reloadWindow(win, true)
   },
   print: () => focusedAppWindow()?.webContents.print({ printBackground: true }),
+  zoom: (delta) => {
+    const contents = focusedAppWindow()?.webContents
+    if (!contents) return
+    const next = delta === 0 ? 1 : Math.min(3, Math.max(0.5, contents.getZoomFactor() + delta))
+    contents.setZoomFactor(next)
+  },
+  toggleDevTools: () => focusedAppWindow()?.webContents.toggleDevTools(),
   openInBrowser: () => openExternal(currentPageUrl()),
   copyLink: () => clipboard.writeText(currentPageUrl()),
   openWebsite: () => openExternal(config.getServerUrl()),
@@ -521,7 +596,61 @@ const menuContext = {
 }
 
 function refreshMenu() {
-  Menu.setApplicationMenu(buildAppMenu(menuContext))
+  // macOS：保留系统顶部原生菜单（符合平台习惯）。
+  // Windows / Linux：不挂应用菜单，老式「文件/编辑/视图…」连按 Alt 都弹不出来；
+  // 快捷键改由 shortcuts.js + before-input-event 接管。
+  Menu.setApplicationMenu(isMac ? buildAppMenu(menuContext) : null)
+}
+
+/** 把 shortcuts.js 的动作名映射到具体实现（与旧菜单 accelerator 的行为一致）。 */
+function runShortcut(action) {
+  if (action.startsWith('navigate:')) {
+    menuContext.navigate(action.slice('navigate:'.length))
+    return
+  }
+  switch (action) {
+    case 'reload':
+      menuContext.reload()
+      break
+    case 'forceReload':
+      menuContext.forceReload()
+      break
+    case 'back':
+      menuContext.goBack()
+      break
+    case 'forward':
+      menuContext.goForward()
+      break
+    case 'newWindow':
+      menuContext.newWindow()
+      break
+    case 'print':
+      menuContext.print()
+      break
+    case 'openSettings':
+      menuContext.openSettings()
+      break
+    case 'openInBrowser':
+      menuContext.openInBrowser()
+      break
+    case 'copyLink':
+      menuContext.copyLink()
+      break
+    case 'zoomIn':
+      menuContext.zoom(0.1)
+      break
+    case 'zoomOut':
+      menuContext.zoom(-0.1)
+      break
+    case 'zoomReset':
+      menuContext.zoom(0)
+      break
+    case 'toggleDevTools':
+      menuContext.toggleDevTools()
+      break
+    default:
+      break
+  }
 }
 
 // ---------------------------------------------------------------------------

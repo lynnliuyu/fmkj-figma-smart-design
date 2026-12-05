@@ -39,12 +39,25 @@ body {
     radial-gradient(900px 520px at 50% -12%, rgba(143, 114, 255, 0.14), transparent 62%),
     var(--paper);
   -webkit-font-smoothing: antialiased;
+  /* 无边框窗口（#296）：顶部 40px 为窗口拖动条，内容下移，
+     不与 Windows 右上角窗口按钮 / macOS 左上角红黄绿重叠。 */
+  padding-top: 40px;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 40px;
+  -webkit-app-region: drag;
+  app-region: drag;
+  z-index: 10;
 }
 
 body.center {
   display: grid;
   place-items: center;
-  padding: 32px;
+  padding: 72px 32px 32px;
   user-select: none;
 }
 
@@ -168,13 +181,13 @@ button.link:hover:not(:disabled) {
 
 /* 服务器设置窗口 */
 body.settings {
-  padding: 24px;
+  padding: 64px 24px 24px;
 }
 
 .form-panel {
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - 48px);
+  min-height: calc(100vh - 88px);
 }
 
 .form-header {
