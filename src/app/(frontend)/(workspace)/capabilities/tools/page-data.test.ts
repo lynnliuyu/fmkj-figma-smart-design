@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { CARD_VARIANTS } from '@/lib/business-card'
+import { CARD_LAYOUTS } from '@/lib/business-card'
 import { STYLE_TEMPLATES } from '@/lib/style-templates'
 import { FEATURED_TOOL_IDS, filterFeaturedTools, TOOL_CARD_META } from './page-data'
 
@@ -91,8 +91,17 @@ describe('展示范围静态约束', () => {
       return Number(matched![0])
     }
 
-    expect(chipNumber(TOOL_CARD_META['business-card'].chip)).toBe(CARD_VARIANTS.length)
+    expect(chipNumber(TOOL_CARD_META['business-card'].chip)).toBe(CARD_LAYOUTS.length)
     expect(chipNumber(TOOL_CARD_META['floor-plan-style'].chip)).toBe(STYLE_TEMPLATES.length)
+  })
+
+  // #295：名片改成「版面 × 色系」两条轴，卡片文案必须说清是版面而不是模板配色
+  it('名片卡片说的是版面数量，底部同时标注 dpi 与色系套数', () => {
+    const meta = TOOL_CARD_META['business-card']
+    expect(meta.chip).toContain('版面')
+    expect(meta.chip).not.toContain('模板')
+    expect(meta.footer).toMatch(/dpi/)
+    expect(meta.footer).toMatch(/色系/)
   })
 
   it('每张卡的封面标签和底部规格都非空', () => {
