@@ -1,0 +1,59 @@
+// 无边框窗口壳配置测试（#296 / LYN-57）：不启动 Electron，纯函数断言。
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import test from 'node:test'
+
+const require = createRequire(import.meta.url)
+const { TITLE_BAR_HEIGHT, chromeOptionsFor, normalizeTheme, titleBarOverlayFor } = require('../src/window-chrome.js')
+
+test('Windows 使用 hidden 标题栏 + 覆盖层，并隐藏老式菜单栏', () => {
+  const options = chromeOptionsFor('win32')
+  assert.equal(options.titleBarStyle, 'hidden')
+  assert.equal(options.autoHideMenuBar, true)
+  assert.equal(options.titleBarOverlay.height, TITLE_BAR_HEIGHT)
+  assert.ok(TITLE_BAR_HEIGHT >= 38 && TITLE_BAR_HEIGHT <= 40, '覆盖层高度应在 38–40px')
+  assert.equal(options.titleBarOverlay.color, '#f7f4ee', '默认暖纸底')
+  assert.equal(options.titleBarOverlay.symbolColor, '#15110c', '默认墨色图标')
+})
+
+test('macOS 使用 hiddenInset，红黄绿三点落在顶栏内', () => {
+  const options = chromeOptionsFor('darwin')
+  assert.equal(options.titleBarStyle, 'hiddenInset')
+  assert.deepEqual(options.trafficLightPosition, { x: 14, y: 12 })
+  assert.equal(options.titleBarOverlay, undefined, 'macOS 没有覆盖层')
+  assert.notEqual(options.autoHideMenuBar, true, 'macOS 保留系统原生菜单栏')
+})
+
+test('其它平台只隐藏菜单栏，不介入标题栏', () => {
+  const options = chromeOptionsFor('linux')
+  assert.equal(options.autoHideMenuBar, true)
+  assert.equal(options.titleBarStyle, undefined)
+})
+
+test('覆盖层配色跟随网页浅色 / 深色主题', () => {
+  const light = titleBarOverlayFor('light')
+  const dark = titleBarOverlayFor('dark')
+  assert.equal(light.height, TITLE_BAR_HEIGHT)
+  assert.equal(dark.height, TITLE_BAR_HEIGHT)
+  assert.notEqual(light.color, dark.color, '深色模式不能沿用浅色底')
+  assert.notEqual(light.symbolColor, dark.symbolColor)
+  // 深色底必须够暗、图标必须够亮，否则右上角窗口按钮会发白 / 刺眼。
+  const luminance = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+  }
+  assert.ok(luminance(dark.color) < 0.2, `深色底 ${dark.color} 太亮`)
+  assert.ok(luminance(dark.symbolColor) > 0.7, `深色图标 ${dark.symbolColor} 太暗`)
+  assert.ok(luminance(light.symbolColor) < 0.1, '浅色图标应为墨色')
+})
+
+test('主题取值只接受 light / dark', () => {
+  assert.equal(normalizeTheme('dark'), 'dark')
+  assert.equal(normalizeTheme('light'), 'light')
+  assert.equal(normalizeTheme('system'), null)
+  assert.equal(normalizeTheme(''), null)
+  assert.equal(normalizeTheme(null), null)
+  assert.equal(normalizeTheme({ theme: 'dark' }), null)
+  assert.equal(titleBarOverlayFor('javascript:alert(1)'), null)
+})

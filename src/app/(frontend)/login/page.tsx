@@ -47,7 +47,7 @@ export default async function LoginPage({
 
   return (
     <div className="flex min-h-svh flex-col bg-background text-foreground">
-      <header className="flex h-16 shrink-0 items-center justify-between px-4 sm:px-6 lg:px-10">
+      <header className="desktop-login-header desktop-drag-region flex h-16 shrink-0 items-center justify-between px-4 sm:px-6 lg:px-10">
         <Link href="/" aria-label={`${APP_NAME} 首页`} className="rounded-md">
           <BrandLogo className="h-8 w-auto" />
         </Link>

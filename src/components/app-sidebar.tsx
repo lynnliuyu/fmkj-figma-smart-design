@@ -28,6 +28,7 @@ import {
 import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav'
 import { BetaBadge } from '@/components/beta-badge'
 import { ClientAvailableBadge } from '@/components/client-available-badge'
+import { DesktopClientMenu } from '@/components/desktop-client-menu'
 import { WorkspaceNavLink } from '@/components/guarded-link'
 import { MembershipDialog } from '@/components/workspace-dialogs'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
@@ -317,6 +318,9 @@ export function AppSidebar({
               onClick={() => void handleLogout()}
             />
           </DropdownMenu>
+
+          {/* 桌面客户端菜单（#296）：仅 Eevee 桌面端渲染，收纳旧菜单栏动作。 */}
+          <DesktopClientMenu />
 
           {/* 设置菜单 */}
           <DropdownMenu

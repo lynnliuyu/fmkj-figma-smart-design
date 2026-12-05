@@ -17,6 +17,21 @@ const api = {
   openSettings: () => ipcRenderer.invoke('desktop:open-settings'),
   openExternal: (url) => ipcRenderer.invoke('desktop:open-external', String(url)),
   retry: () => ipcRenderer.invoke('desktop:retry'),
+  // 网页切换浅色/深色时同步 Windows 覆盖层配色（主进程会再校验取值）。
+  // 第二个参数是网页的「偏好」：system 时主进程恢复 nativeTheme.themeSource = 'system'，
+  // 不会把「跟随系统」锁死在当前颜色上。
+  setTheme: (theme, source) =>
+    ipcRenderer.invoke(
+      'desktop:set-theme',
+      theme === 'dark' ? 'dark' : 'light',
+      source === 'light' || source === 'dark' ? source : 'system',
+    ),
+  // 「桌面客户端菜单」收纳的旧菜单栏动作（#296）。
+  newWindow: () => ipcRenderer.invoke('desktop:new-window'),
+  clearCache: () => ipcRenderer.invoke('desktop:clear-cache'),
+  showAbout: () => ipcRenderer.invoke('desktop:show-about'),
+  openInBrowser: () => ipcRenderer.invoke('desktop:open-in-browser'),
+  copyLink: () => ipcRenderer.invoke('desktop:copy-link'),
 }
 
 // 智能家居桥（提案 §3）。渲染进程只能看到聚合结果，令牌始终留在主进程。
