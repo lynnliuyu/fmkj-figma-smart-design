@@ -153,7 +153,7 @@ describe('SmartHomeClient 桌面桥分支', () => {
     await render()
 
     expect(container.textContent).toContain('此功能需在桌面客户端使用')
-    expect(container.textContent).toContain('网页版仅展示说明，不读取你的 Home Assistant 数据。')
+    expect(container.textContent).not.toContain('网页版')
     expect(container.querySelector('a[href="/download"]')?.textContent).toContain('下载客户端')
     expect(container.textContent).not.toContain('还没有连接 Home Assistant')
     expect(container.querySelector('[data-testid="ha-open-settings"]')).toBeNull()

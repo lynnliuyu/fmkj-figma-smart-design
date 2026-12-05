@@ -1,9 +1,9 @@
 /*
  * 客户端本地页面（离线页、服务器设置）共用 Linear 样式。
- * 与 DESIGN.md / window-chrome.js 的 Linear 浅色表面（#f6f7f7 / #ffffff / #5e6ad2）保持一致。
+ * 与 DESIGN.md / window-chrome.js 的 Linear 浅/深双主题严格对齐。
  */
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --paper: #f6f7f7;
   --paper-2: #eceef2;
   --surface: #ffffff;
@@ -20,6 +20,21 @@
   font-family: Inter, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #08090a;
+    --paper-2: #0f1011;
+    --surface: #141516;
+    --surface-hover: #18191a;
+    --border: #23252a;
+    --text: #f7f8f8;
+    --muted: #8a8f98;
+    --ink: #5e6ad2;
+    --indigo: #5e6ad2;
+    --violet: #6f7be0;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -33,9 +48,7 @@ body {
 body {
   min-height: 100vh;
   color: var(--text);
-  background:
-    radial-gradient(900px 520px at 50% -12%, rgba(143, 114, 255, 0.14), transparent 62%),
-    var(--paper);
+  background: var(--paper);
   -webkit-font-smoothing: antialiased;
   /* 无边框窗口（#296）：顶部 40px 为窗口拖动条，内容下移，
      不与 Windows 右上角窗口按钮 / macOS 左上角红黄绿重叠。 */
@@ -103,19 +116,19 @@ p {
 
 button {
   appearance: none;
-  height: 38px;
-  padding: 0 18px;
+  height: 34px;
+  padding: 0 14px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition:
     background-color 0.15s ease,
-    filter 0.15s ease,
+    border-color 0.15s ease,
     transform 0.15s ease;
 }
 
@@ -172,7 +185,7 @@ button.link:hover:not(:disabled) {
 
 .meta {
   margin-top: 24px;
-  color: rgba(163, 163, 184, 0.7);
+  color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -218,14 +231,14 @@ label {
 
 input {
   width: 100%;
-  height: 38px;
+  height: 36px;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.25);
+  border-radius: 8px;
+  background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 input:disabled {

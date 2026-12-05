@@ -35,11 +35,8 @@ export function CreateContractPanel({
   const [pending, startTransition] = useTransition()
   return (
     <div className="rounded-[var(--radius-container)] bg-card shadow-xs ring-1 ring-border">
-      <div className="border-b px-5 py-4">
+      <div className="border-b border-border px-5 py-4">
         <h3 className="text-base font-semibold">选择报价生成合同</h3>
-        <p className="text-sm text-muted-foreground">
-          自动带入报价金额、客户资料与默认条款，生成后可修改。
-        </p>
       </div>
       <RadioList
         label="合同依据的报价"

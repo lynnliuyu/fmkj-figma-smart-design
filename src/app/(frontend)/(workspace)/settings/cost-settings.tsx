@@ -76,7 +76,7 @@ export function CostSettingsCard({
     <Card
       id="cost"
       padding={0}
-      className="border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
+      className="border border-border bg-card text-sm text-card-foreground shadow-none"
     >
       <Layout
         height="auto"
@@ -88,7 +88,7 @@ export function CostSettingsCard({
                 <Badge variant="neutral" label={'仅自己可见'} icon={<EyeOff />} />
               </div>
               <div className="text-sm text-muted-foreground">
-                设置你的拿货折扣后，报价台会实时估算成本、毛利率和最低成交价。打印的报价单、合同和业主分享页都不会出现任何成本信息。
+                配置品牌拿货折扣与毛利率底线，仅用于本人报价台内部核算。
               </div>
             </div>
           </LayoutHeader>

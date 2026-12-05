@@ -11,7 +11,7 @@ import { yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 
 import { ProjectForm, type ProjectFormValues } from '../project-form'
-import { WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 import { Panel } from '@/components/panel'
 
 export type ProjectOverviewData = {
@@ -85,7 +85,7 @@ export function ProjectOverview({
 
   if (editing) {
     return (
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+      <div className={WORKBENCH_PAGE_CLASS}>
         <ProjectForm initial={form} owners={owners} onSaved={closeEditor} onCancel={closeEditor} />
         {danger}
       </div>
@@ -93,7 +93,7 @@ export function ProjectOverview({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <div className={WORKBENCH_PAGE_CLASS}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

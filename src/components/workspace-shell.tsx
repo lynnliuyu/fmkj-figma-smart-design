@@ -233,7 +233,11 @@ function WorkspaceShellInner({
                       {projectChrome.name}
                     </span>
                     {projectChrome.demo ? (
-                      <Badge variant="info" className="h-4 px-1 text-[10px]" label="示例" />
+                      <Badge
+                        variant="neutral"
+                        className="h-4 px-1 text-[10px] font-normal text-muted-foreground"
+                        label="示例"
+                      />
                     ) : null}
                     {projectChrome.archived ? (
                       <Badge variant="neutral" className="h-4 px-1 text-[10px]" label="归档" />

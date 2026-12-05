@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
 import { cardInfoFromCompany } from '@/lib/business-card'
@@ -23,7 +24,7 @@ export default async function BusinessCardPage() {
   const flags = await getPluginFlags(user.id)
   if (!flags['business-card']) {
     return (
-      <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+      <section className={WORKBENCH_PAGE_CLASS}>
         <h1 className="font-heading text-xl font-semibold">名片</h1>
         <p className="text-sm text-muted-foreground">
           「名片」能力已在「设置 → 能力开关」里关闭。重新启用后即可导出名片。

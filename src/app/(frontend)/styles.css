@@ -35,6 +35,22 @@
   [data-astryx-theme='fanmeng'] {
     --astryx-theme-neutral-color-status-fill-accent: light-dark(#5e6ad2, #828fff);
   }
+  /* Soften status pills in both Light & Dark to subtle Linear hairline-tinted pills */
+  [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='warning'] {
+    background-color: light-dark(rgba(217, 119, 6, 0.1), rgba(245, 158, 11, 0.14));
+    color: light-dark(#92400e, #fbbf24);
+    box-shadow: inset 0 0 0 1px light-dark(rgba(217, 119, 6, 0.22), rgba(245, 158, 11, 0.28));
+  }
+  [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='success'] {
+    background-color: light-dark(rgba(5, 150, 105, 0.1), rgba(16, 185, 129, 0.14));
+    color: light-dark(#065f46, #34d399);
+    box-shadow: inset 0 0 0 1px light-dark(rgba(5, 150, 105, 0.22), rgba(16, 185, 129, 0.28));
+  }
+  [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='info'] {
+    background-color: light-dark(rgba(94, 106, 210, 0.1), rgba(130, 143, 255, 0.16));
+    color: light-dark(#434bb8, #a5b0ff);
+    box-shadow: inset 0 0 0 1px light-dark(rgba(94, 106, 210, 0.22), rgba(130, 143, 255, 0.3));
+  }
 }
 
 @custom-variant dark (&:is(.dark *));

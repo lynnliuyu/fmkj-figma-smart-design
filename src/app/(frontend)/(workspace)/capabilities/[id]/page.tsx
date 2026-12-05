@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowLeft, Clock, ExternalLink, FolderKanban, Settings } from 'lucide-react'
 
-import { PageHeader } from '@/components/page-header'
+import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
@@ -71,7 +71,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
   }))
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <section className={WORKBENCH_PAGE_CLASS}>
       <div className="flex items-center justify-between gap-2">
         <Button
           variant="ghost"

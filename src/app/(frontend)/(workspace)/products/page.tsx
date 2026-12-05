@@ -16,7 +16,6 @@ import { FilterTabs } from '@/components/filter-tabs'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@astryxdesign/core/Button'
 import { SearchField } from '@/components/search-field'
-import { SearchSubmit } from '@/components/search-submit'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
 import { getBrands, getCatalog, type CatalogProduct } from '@/lib/cached-data'
@@ -211,11 +210,11 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
 
   const chipClass = (active: boolean) =>
     cn(
-      'inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
+      'inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors',
       'focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
       active
         ? 'border-primary/40 bg-primary/10 text-primary'
-        : 'bg-background text-muted-foreground hover:text-foreground',
+        : 'border-border bg-background text-muted-foreground hover:text-foreground',
     )
 
   return (
@@ -230,7 +229,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           </>
         }
         actions={
-          <Form action="/products" className="flex w-full items-center gap-2 sm:w-auto">
+          <Form action="/products" className="flex w-full items-center sm:w-auto">
             {KEYS.filter((k) => !['q', 'page'].includes(k) && f[k]).map((k) => (
               <input key={k} type="hidden" name={k} value={f[k]} />
             ))}
@@ -242,136 +241,57 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
               <SearchField
                 name="q"
                 defaultValue={f.q}
-                placeholder="搜索名称、SKU、型号、品牌"
+                placeholder="搜索名称、SKU、型号、品牌…"
                 ariaLabel="搜索产品"
-                controlClassName="pl-9"
+                controlClassName="h-9 border-border bg-background pl-9 text-sm"
               />
             </div>
-            <SearchSubmit />
           </Form>
         }
       />
 
-      {/* 顶部横排筛选：取代原来常驻的 208px 可拖拽左栏，产品图拿回整屏宽度 */}
-      <div className="flex flex-col gap-2.5 rounded-xl border bg-card p-3 shadow-2xs">
+      {/* 顶部收敛筛选区：缺项与品牌收拢到下拉，保持清爽行高 */}
+      <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {seg(STATUSES, f.status, 'status', '销售状态')}
-          <div className="ml-auto flex min-w-0 items-center gap-2">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1.5">
             {activeCount ? (
               <Button variant="ghost" size="sm" href={clearHref} icon={<X />} label="清除筛选" />
             ) : null}
-            <nav
-              aria-label="视图"
-              className="inline-flex h-8 items-center gap-0.5 rounded-lg bg-muted p-0.5"
-            >
-              {VIEW_MODES.map((mode) => {
-                const active = view === mode.value
-                const Icon = mode.value === 'list' ? List : LayoutGrid
-                return (
-                  <Link
-                    key={mode.value}
-                    href={href({ view: mode.value === 'gallery' ? '' : mode.value })}
-                    prefetch={false}
-                    scroll={false}
-                    aria-label={mode.label}
-                    title={mode.label}
-                    aria-current={active ? 'true' : undefined}
-                    className={cn(
-                      'inline-flex size-7 items-center justify-center rounded-md transition-colors',
-                      'focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
-                      active
-                        ? 'bg-background text-foreground shadow-xs dark:bg-accent'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    <Icon className="size-4" aria-hidden />
-                  </Link>
-                )
-              })}
-            </nav>
-            <SortToggle
-              items={SORTS.map((it) => ({
-                value: it.value,
-                label: it.label,
-                href: href({ sort: it.value }),
-                active: f.sort === it.value,
-              }))}
-            />
-          </div>
-        </div>
-
-        <div className="flex min-w-0 items-center gap-2 border-t pt-2.5">
-          <FilterTabs
-            label="设备大类"
-            // 宽屏允许换行：11 个类别在 1280 上一行放不下，横向裁掉一半反而看不出还有什么
-            className="sm:overflow-visible"
-            trackClassName="sm:h-auto sm:min-w-0 sm:flex-wrap sm:py-0.5"
-            items={[
-              {
-                key: 'all',
-                label: '全部',
-                href: href({ cat: '' }),
-                active: !f.cat,
-                count: byStatus.filter((p) => match(p, 'cat')).length,
-              },
-              ...DEVICE_GROUPS.map(({ category }) => ({
-                key: category.slug,
-                label: (
-                  <span className="flex items-center gap-1.5">
-                    <span
-                      className="size-2 shrink-0 rounded-full"
-                      style={{ background: category.color }}
-                    />
-                    {category.name}
-                  </span>
-                ),
-                href: href({ cat: f.cat === category.slug ? '' : category.slug }),
-                active: f.cat === category.slug,
-                count: catCounts.get(category.slug) ?? 0,
-              })),
-            ]}
-          />
-        </div>
-
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-t pt-2.5">
-          <FilterTabs
-            label="适用生态"
-            items={[
-              {
-                key: 'all',
-                label: '全部生态',
-                href: href({ platform: '' }),
-                active: !platform,
-                count: byStatus.filter((p) => match(p, 'platform')).length,
-              },
-              ...PRODUCT_PLATFORMS.map((value) => ({
-                key: value,
-                label: value,
-                href: href({ platform: platform === value ? '' : value }),
-                active: platform === value,
-                count: platformCounts.get(value) ?? 0,
-              })),
-            ]}
-          />
-
-          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1.5">
-            {MISSING_FILTERS.map((m) => {
-              const active = missing.includes(m.value)
-              return (
-                <Link
-                  key={m.value}
-                  href={toggleMissing(m.value)}
-                  prefetch={false}
-                  scroll={false}
-                  aria-pressed={active}
-                  className={chipClass(active)}
-                >
-                  {m.label}
-                  <span className="tabular-nums opacity-70">{missingCounts[m.value]}</span>
-                </Link>
-              )
-            })}
-
+            <details className="relative">
+              <summary
+                className={cn(
+                  chipClass(missing.length > 0),
+                  'cursor-pointer list-none',
+                  '[&::-webkit-details-marker]:hidden',
+                )}
+              >
+                缺项
+                {missing.length ? <span className="tabular-nums">{missing.length}</span> : null}
+                <ChevronDown className="size-3" aria-hidden />
+              </summary>
+              <div className="absolute right-0 z-30 mt-1 flex w-44 flex-col gap-1 rounded-lg border border-border bg-popover p-1.5 shadow-lg">
+                {MISSING_FILTERS.map((m) => {
+                  const active = missing.includes(m.value)
+                  return (
+                    <Link
+                      key={m.value}
+                      href={toggleMissing(m.value)}
+                      prefetch={false}
+                      scroll={false}
+                      aria-pressed={active}
+                      className={cn(
+                        'flex h-8 items-center justify-between rounded-md px-2 text-xs hover:bg-accent',
+                        active ? 'font-medium text-foreground' : 'text-muted-foreground',
+                      )}
+                    >
+                      <span>{m.label}</span>
+                      <span className="tabular-nums opacity-70">{missingCounts[m.value]}</span>
+                    </Link>
+                  )
+                })}
+              </div>
+            </details>
             <details className="relative">
               <summary
                 className={cn(
@@ -384,7 +304,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 {brandSet.size ? <span className="tabular-nums">{brandSet.size}</span> : null}
                 <ChevronDown className="size-3" aria-hidden />
               </summary>
-              <div className="absolute right-0 z-30 mt-1 flex max-h-80 w-64 max-w-[calc(100vw-2.5rem)] flex-col overflow-y-auto rounded-lg border bg-popover p-1.5 shadow-lg">
+              <div className="absolute right-0 z-30 mt-1 flex max-h-80 w-64 max-w-[calc(100vw-2.5rem)] flex-col overflow-y-auto rounded-lg border border-border bg-popover p-1.5 shadow-lg">
                 {brandSet.size ? (
                   <Link
                     href={href({ brand: '' })}
@@ -443,7 +363,98 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 )}
               </div>
             </details>
+            <nav
+              aria-label="视图"
+              className="inline-flex h-8 items-center gap-0.5 rounded-lg bg-muted p-0.5"
+            >
+              {VIEW_MODES.map((mode) => {
+                const active = view === mode.value
+                const Icon = mode.value === 'list' ? List : LayoutGrid
+                return (
+                  <Link
+                    key={mode.value}
+                    href={href({ view: mode.value === 'gallery' ? '' : mode.value })}
+                    prefetch={false}
+                    scroll={false}
+                    aria-label={mode.label}
+                    title={mode.label}
+                    aria-current={active ? 'true' : undefined}
+                    className={cn(
+                      'inline-flex size-7 items-center justify-center rounded-md transition-colors',
+                      'focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
+                      active
+                        ? 'bg-background text-foreground shadow-xs dark:bg-accent'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    <Icon className="size-4" aria-hidden />
+                  </Link>
+                )
+              })}
+            </nav>
+            <SortToggle
+              items={SORTS.map((it) => ({
+                value: it.value,
+                label: it.label,
+                href: href({ sort: it.value }),
+                active: f.sort === it.value,
+              }))}
+            />
           </div>
+        </div>
+
+        <div className="flex min-w-0 items-center gap-2 border-t border-border/80 pt-2.5">
+          <FilterTabs
+            label="设备大类"
+            className="sm:overflow-visible"
+            trackClassName="sm:h-auto sm:min-w-0 sm:flex-wrap sm:py-0.5"
+            items={[
+              {
+                key: 'all',
+                label: '全部',
+                href: href({ cat: '' }),
+                active: !f.cat,
+                count: byStatus.filter((p) => match(p, 'cat')).length,
+              },
+              ...DEVICE_GROUPS.map(({ category }) => ({
+                key: category.slug,
+                label: (
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="size-2 shrink-0 rounded-full"
+                      style={{ background: category.color }}
+                    />
+                    {category.name}
+                  </span>
+                ),
+                href: href({ cat: f.cat === category.slug ? '' : category.slug }),
+                active: f.cat === category.slug,
+                count: catCounts.get(category.slug) ?? 0,
+              })),
+            ]}
+          />
+        </div>
+
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border/80 pt-2.5">
+          <FilterTabs
+            label="适用生态"
+            items={[
+              {
+                key: 'all',
+                label: '全部生态',
+                href: href({ platform: '' }),
+                active: !platform,
+                count: byStatus.filter((p) => match(p, 'platform')).length,
+              },
+              ...PRODUCT_PLATFORMS.map((value) => ({
+                key: value,
+                label: value,
+                href: href({ platform: platform === value ? '' : value }),
+                active: platform === value,
+                count: platformCounts.get(value) ?? 0,
+              })),
+            ]}
+          />
         </div>
       </div>
 

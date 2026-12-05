@@ -17,7 +17,7 @@ import { ClientFeedbackList, type FeedbackItem } from './client-feedback-list'
 import { DeleteQuoteButton, GenerateQuoteForm } from './quote-controls'
 import { SetFinalQuoteButton } from './set-final-button'
 import { quoteShortTitle } from '@/lib/project-name'
-import { WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 
 /** 报价：项目里的全部报价。从点位图生成，逐行换型号、改价后打印给客户。 */
 export default async function ProjectQuotesPage({
@@ -56,7 +56,7 @@ export default async function ProjectQuotesPage({
   const finalId = final.quote ? String(final.quote.id) : null
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <div className={WORKBENCH_PAGE_CLASS}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
           <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>报价</h2>

@@ -19,7 +19,6 @@ import {
 } from '@astryxdesign/core/Table'
 import { SearchField } from '@/components/search-field'
 import { projectStageIndex, StageProgress } from '@/components/stage-progress'
-import { SearchSubmit } from '@/components/search-submit'
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
@@ -240,7 +239,7 @@ export default async function ProjectsPage({
             },
           ]}
         />
-        <Form action="/projects" className="flex w-full items-center gap-2 sm:w-auto">
+        <Form action="/projects" className="flex w-full items-center sm:w-auto">
           {archived ? <input type="hidden" name="view" value="archived" /> : null}
           <div className="relative min-w-0 flex-1 sm:w-72 sm:flex-none">
             <Search
@@ -250,12 +249,11 @@ export default async function ProjectsPage({
             <SearchField
               name="q"
               defaultValue={q}
-              placeholder="搜索项目、客户、小区或电话"
+              placeholder="搜索项目、客户或楼盘…"
               ariaLabel="搜索项目"
-              controlClassName="h-9 border-border bg-background pl-9 text-sm shadow-2xs"
+              controlClassName="h-9 border-border bg-background pl-9 text-sm"
             />
           </div>
-          <SearchSubmit />
         </Form>
       </div>
 
@@ -328,8 +326,8 @@ export default async function ProjectsPage({
                         </Link>
                         {isDemo(p.name) ? (
                           <Badge
-                            variant="info"
-                            className="h-5 shrink-0 px-1.5 text-xs"
+                            variant="neutral"
+                            className="h-4.5 shrink-0 px-1.5 text-[11px] font-normal text-muted-foreground"
                             label={'示例'}
                           />
                         ) : null}

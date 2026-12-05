@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { ChevronLeft } from 'lucide-react'
 
-import { PageHeader } from '@/components/page-header'
+import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Button } from '@astryxdesign/core/Button'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
@@ -33,7 +33,7 @@ export default async function NewProjectPage() {
     isProjectPlatform(lastPlatform) && lastPlatform !== '待定' ? lastPlatform : DEFAULT_PLATFORM
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <section className={WORKBENCH_PAGE_CLASS}>
       <Button
         variant="ghost"
         size="sm"

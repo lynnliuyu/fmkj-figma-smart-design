@@ -42,12 +42,10 @@ const GATED = [
   { name: '能力中心', path: '/capabilities', expect: ['能力中心'] },
   { name: '模板中心', path: '/capabilities/templates', expect: ['模板中心', '文档风格'] },
   { name: '全部工具', path: '/capabilities/tools' },
-  // #295 把两栏工作室重排成「左预览舞台 + 右三组编辑 Tab」：舞台标题不再是「实时预览」，
-  // 断言改成新版面上真实存在的三处标记（页面标题 / 默认编辑分区 / 主导出动作）。
+  // #301：名片页断言与具体按钮/标题文案解耦，改为结构化的 [data-card-*] 与 role 选择器。
   {
     name: '名片',
     path: '/capabilities/business-card',
-    expect: ['名片工作室', '版面与风格', '双面 ZIP'],
   },
   { name: 'AI 能力', path: '/ai' },
   { name: 'AI 生图', path: '/ai/image' },
@@ -626,15 +624,27 @@ async function main() {
     await sleep(6000)
     const info = await page
       .evaluate(() => {
-        // 离屏导出画布是唯一「真正会被打印」的那份，检查它
+        // 离屏导出画布是唯一「真正会被打印」的那份，检查它，同时断言工作室结构与导出入口在位
+        const studio = document.querySelector('[data-card-studio]')
+        const tabCount = studio ? studio.querySelectorAll('[role="tab"]').length : 0
+        const exportActions = studio
+          ? [...studio.querySelectorAll('[data-card-export-actions] button[data-card-export]')]
+          : []
+        const hasZipExport = exportActions.some(
+          (b) => b.getAttribute('data-card-export') === 'zip' && !b.hasAttribute('disabled'),
+        )
         const stage = document.querySelector('[data-card-export-stage]')
-        if (!stage) return { found: false }
+        if (!stage) return { found: false, studio: Boolean(studio), tabCount, hasZipExport }
         const faces = [...stage.children]
         const qrs = [...stage.querySelectorAll('[data-card-image=wechatQr]')]
         const qr = qrs[0]
         const text = stage.innerText || ''
         return {
           found: true,
+          studio: Boolean(studio),
+          tabCount,
+          exportCount: exportActions.length,
+          hasZipExport,
           faces: faces.length,
           qrs: qrs.length,
           qrRatio: qr && qr.naturalWidth ? qr.naturalWidth / qr.naturalHeight : 0,
@@ -647,6 +657,10 @@ async function main() {
     if (!info.found) {
       problems.push('找不到名片离屏导出画布')
     } else {
+      if (!info.studio) problems.push('找不到名片工作室主容器 [data-card-studio]')
+      if (info.tabCount < 3) problems.push(`编辑分区 Tab 数量不足：${info.tabCount}`)
+      if (!info.hasZipExport || info.exportCount < 2)
+        problems.push(`导出入口按钮缺失或不可用（count=${info.exportCount}）`)
       if (info.faces !== 2) problems.push(`当前版式应有两张导出卡面，实际为 ${info.faces}`)
       if (!info.qrs) problems.push('名片上没有微信二维码')
       // 二维码必须接近正方形；整张名片图是 0.79，方框里会被压扁

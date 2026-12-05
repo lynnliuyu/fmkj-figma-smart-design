@@ -157,7 +157,12 @@ function ProductGalleryView({
                 'focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
               )}
             >
-              <span className="relative block aspect-[4/3] w-full overflow-hidden bg-white">
+              <span
+                className={cn(
+                  'relative block aspect-[4/3] w-full overflow-hidden',
+                  p.image ? 'bg-white' : 'bg-muted/50',
+                )}
+              >
                 {p.image ? (
                   <Image
                     src={p.image.url}

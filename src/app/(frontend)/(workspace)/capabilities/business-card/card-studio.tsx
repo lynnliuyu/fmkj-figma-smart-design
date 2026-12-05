@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import dynamic from 'next/dynamic'
-import { ArrowLeft, Download, ImagePlus, RotateCcw, Upload } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Download, ImagePlus, RotateCcw, Upload } from 'lucide-react'
 import { Button } from '@astryxdesign/core/Button'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
@@ -11,11 +11,10 @@ import { useToast } from '@astryxdesign/core/Toast'
 
 import { BusinessCard } from '@/components/business-card'
 import type { Card3DHandle } from '@/components/card-3d'
-import { PageHeader } from '@/components/page-header'
+import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { ScaledFrame } from '@/components/scaled-frame'
 import {
   CARD_DPI,
-  CARD_EXPORT_SCALE,
   CARD_FIELDS,
   CARD_H,
   CARD_LAYOUTS,
@@ -54,7 +53,7 @@ const imageFields = [
 ] as const
 
 const selectClass =
-  'h-8 min-w-0 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground shadow-2xs transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-ring'
+  'h-8 min-w-0 w-full appearance-none rounded-md border border-input bg-background pr-6 pl-2 text-xs font-normal text-foreground transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-ring'
 
 const fieldClass =
   'h-8 min-w-0 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground shadow-2xs transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-ring'
@@ -262,7 +261,7 @@ export function CardStudio({
   const soloSide: CardSide = face === 'back' ? 'back' : 'front'
 
   return (
-    <section className="mx-auto w-full max-w-6xl min-w-0 pb-10">
+    <section data-card-studio="" className={cn(WORKBENCH_PAGE_CLASS, 'min-w-0 pb-10')}>
       <div className="flex w-full flex-col gap-2">
         <Button
           variant="ghost"
@@ -273,8 +272,8 @@ export function CardStudio({
           label="返回全部工具"
         />
         <PageHeader
-          title="名片工作室"
-          description={`${layout.name} · ${tone.name} — ${CARD_MM.w} × ${CARD_MM.h} mm / ${CARD_W * CARD_EXPORT_SCALE} × ${CARD_H * CARD_EXPORT_SCALE} px / ${CARD_DPI} dpi`}
+          title="名片"
+          description={`${layout.name} · ${tone.name} · ${CARD_MM.w}×${CARD_MM.h}mm`}
           actions={
             <Button
               variant="ghost"
@@ -437,10 +436,14 @@ export function CardStudio({
             )}
           </section>
 
-          <footer className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2.5 sm:px-4">
+          <footer
+            data-card-export-actions=""
+            className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2.5 sm:px-4"
+          >
             <Button
               size="sm"
               variant="secondary"
+              data-card-export="front"
               icon={<ImagePlus />}
               label="正面 PNG"
               isDisabled={exporting !== null}
@@ -450,6 +453,7 @@ export function CardStudio({
             <Button
               size="sm"
               variant="secondary"
+              data-card-export="back"
               label="背面 PNG"
               isDisabled={exporting !== null}
               isLoading={exporting === 'back'}
@@ -458,6 +462,7 @@ export function CardStudio({
             <Button
               size="sm"
               variant="primary"
+              data-card-export="zip"
               icon={<Download />}
               label="双面 ZIP"
               isDisabled={exporting !== null}
@@ -465,7 +470,7 @@ export function CardStudio({
               onClick={() => void exportCard('zip')}
             />
             <p className="ml-auto text-[11px] text-muted-foreground">
-              300 dpi · 含物理尺寸（pHYs）
+              {CARD_DPI} dpi · 4 套色系 · {CARD_LAYOUTS.length} 套版面
             </p>
           </footer>
         </section>
@@ -475,20 +480,21 @@ export function CardStudio({
           className="min-w-0 rounded-xl bg-card shadow-2xs ring-1 ring-border"
         >
           <TabList
+            role="tablist"
             value={panel}
             onChange={(value: string) => setPanel(value as Panel)}
             layout="fill"
             aria-label="编辑分区"
             className="rounded-t-xl border-b border-border p-1.5"
           >
-            <Tab value="design" label="版面与风格" />
-            <Tab value="content" label="名片内容" />
-            <Tab value="assets" label="素材与导出" />
+            <Tab value="design" panelId="card-panel-design" label="版面与风格" />
+            <Tab value="content" panelId="card-panel-content" label="名片内容" />
+            <Tab value="assets" panelId="card-panel-assets" label="素材与导出" />
           </TabList>
 
           <div className="p-3 sm:p-4">
             {panel === 'design' ? (
-              <section className="space-y-4">
+              <section id="card-panel-design" role="tabpanel" className="space-y-4">
                 <fieldset className="min-w-0">
                   <legend className="mb-2 flex w-full items-baseline justify-between gap-2 text-xs font-semibold">
                     版面布局
@@ -540,7 +546,9 @@ export function CardStudio({
                 <fieldset className="min-w-0 border-t border-border/70 pt-3">
                   <legend className="mb-2 flex w-full items-baseline justify-between gap-2 text-xs font-semibold">
                     色系
-                    <span className="font-normal text-muted-foreground">克制经典 · 任意搭配</span>
+                    <span className="font-normal text-muted-foreground">
+                      {CARD_TONES.length} 套
+                    </span>
                   </legend>
                   <ul className="flex flex-wrap items-center gap-2">
                     {CARD_TONES.map((item) => {
@@ -576,48 +584,66 @@ export function CardStudio({
                   <section className="grid grid-cols-3 gap-2">
                     <label className="space-y-1 text-[11px] font-medium text-fg-secondary">
                       材质
-                      <select
-                        className={selectClass}
-                        aria-label="背景材质"
-                        value={finish.material}
-                        onChange={(event) =>
-                          setFinishValue('material', event.target.value as CardFinish['material'])
-                        }
-                      >
-                        <option value="template">版面默认</option>
-                        <option value="matte">哑面</option>
-                        <option value="grain">细纹</option>
-                        <option value="satin">缎面</option>
-                      </select>
+                      <span className="relative block">
+                        <select
+                          className={selectClass}
+                          aria-label="背景材质"
+                          value={finish.material}
+                          onChange={(event) =>
+                            setFinishValue('material', event.target.value as CardFinish['material'])
+                          }
+                        >
+                          <option value="template">版面默认</option>
+                          <option value="matte">哑面</option>
+                          <option value="grain">细纹</option>
+                          <option value="satin">缎面</option>
+                        </select>
+                        <ChevronDown
+                          className="pointer-events-none absolute top-1/2 right-1.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                          aria-hidden
+                        />
+                      </span>
                     </label>
                     <label className="space-y-1 text-[11px] font-medium text-fg-secondary">
                       密度
-                      <select
-                        className={selectClass}
-                        aria-label="排版密度"
-                        value={finish.density}
-                        onChange={(event) =>
-                          setFinishValue('density', event.target.value as CardFinish['density'])
-                        }
-                      >
-                        <option value="airy">舒展</option>
-                        <option value="compact">紧凑</option>
-                      </select>
+                      <span className="relative block">
+                        <select
+                          className={selectClass}
+                          aria-label="排版密度"
+                          value={finish.density}
+                          onChange={(event) =>
+                            setFinishValue('density', event.target.value as CardFinish['density'])
+                          }
+                        >
+                          <option value="airy">舒展</option>
+                          <option value="compact">紧凑</option>
+                        </select>
+                        <ChevronDown
+                          className="pointer-events-none absolute top-1/2 right-1.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                          aria-hidden
+                        />
+                      </span>
                     </label>
                     <label className="space-y-1 text-[11px] font-medium text-fg-secondary">
                       边缘
-                      <select
-                        className={selectClass}
-                        aria-label="边缘"
-                        value={finish.edge}
-                        onChange={(event) =>
-                          setFinishValue('edge', event.target.value as CardFinish['edge'])
-                        }
-                      >
-                        <option value="square">直角</option>
-                        <option value="rounded">圆角</option>
-                        <option value="framed">细边框</option>
-                      </select>
+                      <span className="relative block">
+                        <select
+                          className={selectClass}
+                          aria-label="边缘"
+                          value={finish.edge}
+                          onChange={(event) =>
+                            setFinishValue('edge', event.target.value as CardFinish['edge'])
+                          }
+                        >
+                          <option value="square">直角</option>
+                          <option value="rounded">圆角</option>
+                          <option value="framed">细边框</option>
+                        </select>
+                        <ChevronDown
+                          className="pointer-events-none absolute top-1/2 right-1.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                          aria-hidden
+                        />
+                      </span>
                     </label>
                   </section>
 
@@ -652,7 +678,7 @@ export function CardStudio({
             ) : null}
 
             {panel === 'content' ? (
-              <section className="space-y-3">
+              <section id="card-panel-content" role="tabpanel" className="space-y-3">
                 <ul className="grid grid-cols-2 gap-x-2 gap-y-2.5">
                   {CARD_FIELDS.map(({ key, label, maxLength }) => {
                     const on = !hidden[key]
@@ -676,7 +702,7 @@ export function CardStudio({
                             className={cn(
                               'flex-none rounded-full px-1 text-[10px] leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-ring',
                               on
-                                ? 'bg-foreground/85 text-background'
+                                ? 'bg-primary/12 text-primary font-medium'
                                 : 'bg-muted text-muted-foreground',
                             )}
                           >
@@ -715,7 +741,7 @@ export function CardStudio({
             ) : null}
 
             {panel === 'assets' ? (
-              <section className="space-y-4">
+              <section id="card-panel-assets" role="tabpanel" className="space-y-4">
                 <fieldset className="min-w-0">
                   <legend className="mb-2 text-xs font-semibold">图片素材</legend>
                   <ul className="space-y-1.5">
@@ -745,7 +771,7 @@ export function CardStudio({
                             'flex-none rounded-full px-1.5 text-[10px] leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-ring',
                             hidden[key]
                               ? 'bg-muted text-muted-foreground'
-                              : 'bg-foreground/85 text-background',
+                              : 'bg-primary/12 text-primary font-medium',
                           )}
                         >
                           {hidden[key] ? '已隐藏' : '显示'}

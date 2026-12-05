@@ -21,7 +21,7 @@ import type { Project, Quote } from '@/payload-types'
 import { getProject, getProjectDeals } from '../project-data'
 import { CreateContractPanel, type ContractValues, type QuoteOption } from './contract-editor'
 import { ContractActions, ContractSectionEdit } from './contract-preview'
-import { WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 
 /**
  * 合同：每个项目一份，由报价生成。默认显示与导出完全一致的合同预览（和打印页共用 ContractDocument），
@@ -42,7 +42,7 @@ export default async function ProjectContractPage({ params }: { params: Promise<
   if (!contract) {
     const defaultQuote = options.find((q) => q.status === 'accepted') ?? options[0]
     return (
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+      <div className={WORKBENCH_PAGE_CLASS}>
         <header>
           <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>合同</h2>
         </header>
@@ -144,7 +144,7 @@ export default async function ProjectContractPage({ params }: { params: Promise<
         : null
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <div className={WORKBENCH_PAGE_CLASS}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -194,14 +194,9 @@ export default async function ProjectContractPage({ params }: { params: Promise<
           <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           {notice}
         </p>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          下面就是导出给客户的合同。把鼠标移到要改的部分，点右上角「编辑」；版式与风格在「打印 /
-          导出 PDF」里切换。
-        </p>
-      )}
+      ) : null}
 
-      <div className="rounded-xl border border-border bg-muted/40 px-2 py-5 sm:px-6 sm:py-8">
+      <div className="py-1 sm:py-2">
         <div className="mx-auto w-full max-w-[794px]">
           <ScaledStack width={794}>
             <ContractDocument

@@ -1,8 +1,7 @@
 import Image from 'next/image'
 
 import { EmptyState } from '@astryxdesign/core/EmptyState'
-import { PageHeader } from '@/components/page-header'
-import { Panel } from '@/components/panel'
+import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { TemplateCard } from '@/components/proposal-template-card'
 import { pageTitle } from '@/lib/brand'
 import { allStyles } from '@/documents/registry'
@@ -33,19 +32,13 @@ export default function TemplateCenterPage() {
   const docStyles = allStyles()
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
-      <PageHeader
-        title="模板中心"
-        description="方案模板、点位图显示方案与文档风格，集中在这里查看。"
-      />
+    <section className={WORKBENCH_PAGE_CLASS}>
+      <PageHeader title="模板中心" />
 
       {/* 方案模板 */}
       <section className="flex flex-col gap-4">
         <div>
           <h2 className="text-base font-semibold">方案模板</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            方案演示的章节编排、版式与主题色。在项目里选用后，方案会按所选模板生成。
-          </p>
         </div>
         {ownerTemplates.length === 0 && constructionTemplates.length === 0 ? (
           <EmptyState
@@ -80,14 +73,10 @@ export default function TemplateCenterPage() {
       </section>
 
       {/* 点位图显示方案 */}
-      <Panel
-        title="点位图显示"
-        description="决定业主方案演示里点位图的底图浓淡、覆盖圈与灯光光晕怎么显示，点位坐标与报价数据不受影响。"
-      >
-        <p className="text-sm text-fg-secondary">
-          在项目的点位图页打开「显示设置」即可切换；所选方案保存在当前项目，换项目互不影响。
-        </p>
-      </Panel>
+      <div className="flex items-center justify-between rounded-lg border border-border bg-card px-4 py-3 text-sm">
+        <span className="font-medium text-foreground">点位图显示</span>
+        <span className="text-muted-foreground">在项目点位图页「显示设置」切换</span>
+      </div>
 
       {/* 文档风格 */}
       <section className="flex flex-col gap-4">
@@ -102,7 +91,7 @@ export default function TemplateCenterPage() {
             {docStyles.map((s) => (
               <div
                 key={s.id}
-                className="group flex flex-col overflow-hidden rounded-[var(--radius-container)] bg-card shadow-2xs ring-1 ring-border transition-[box-shadow,transform] hover:-translate-y-0.5 hover:shadow-md hover:ring-foreground/20"
+                className="group flex flex-col overflow-hidden rounded-[var(--radius-container)] border border-border bg-card transition-colors hover:border-foreground/20"
               >
                 {/* 真实样张：同一份报价内容在不同风格下的排版，用户能直接比字体与留白。
                     只有色块看不出差别——原来那样用户选不出来。 */}

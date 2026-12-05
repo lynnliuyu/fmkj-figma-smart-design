@@ -33,7 +33,7 @@ export function BetaDocLink({
         target="_blank"
         rel="noopener noreferrer"
         className={className}
-        endContent={<Badge variant="warning" label={'Beta'} />}
+        endContent={<Badge variant="neutral" label={'Beta'} />}
       />
     </Tooltip>
   )

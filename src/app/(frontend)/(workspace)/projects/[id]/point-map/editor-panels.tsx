@@ -141,7 +141,7 @@ export function PlacePanel({
             isLabelHidden
             value={query}
             onChange={(v) => onQuery(v)}
-            placeholder="搜索设备（点击或拖拽放置）"
+            placeholder="搜索设备..."
             aria-label="搜索设备"
             controlClassName="h-8 border-border bg-subtle/70 pl-8 text-xs"
           />
@@ -213,7 +213,7 @@ export function PlacePanel({
                           </span>
                         </span>
                         {n ? (
-                          <span className="absolute top-1 right-1 rounded-full bg-primary px-1.5 text-xs leading-4 font-semibold text-primary-foreground tabular-nums">
+                          <span className="absolute top-1 right-1 rounded border border-border/80 bg-muted px-1 text-[10px] leading-4 font-medium text-fg-secondary tabular-nums">
                             {n}
                           </span>
                         ) : null}

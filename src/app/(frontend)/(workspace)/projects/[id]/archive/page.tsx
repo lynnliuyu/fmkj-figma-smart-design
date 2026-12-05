@@ -34,7 +34,7 @@ import { ArchiveTemplatePicker } from './template-picker-field'
 import { AfterSalesSummary } from './after-sales-summary'
 import { loadAfterSales } from '@/lib/services/after-sales-service'
 import { parseShareConfig, presentShareConfig } from '@/lib/project-access'
-import { WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 
 /** 归档：核对资料 → 确认定稿（一份报价、一份方案）→ 打包交付资料 → 归档（项目转为只读）。 */
 export default async function ProjectArchivePage({ params }: { params: Promise<{ id: string }> }) {
@@ -317,7 +317,7 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
   )
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <div className={WORKBENCH_PAGE_CLASS}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>归档</h2>
