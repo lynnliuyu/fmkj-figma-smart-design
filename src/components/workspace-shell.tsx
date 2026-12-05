@@ -117,7 +117,9 @@ function WorkspaceShellInner({
     if (!aiToggleVisible) return
     function handleKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.isComposing) return
-      if (document.querySelector('dialog[open]')) return
+      // 只在阻塞性模态确认框（如删除确认、成员弹窗、⌘K 命令面板）打开时暂停全局 AI 快捷键；
+      // 产品详情抽屉等非模态检查器不拦 ⌘I，直接切换关抽屉并开 AI。
+      if (document.querySelector('dialog[open][aria-modal="true"]')) return
       const isModifier = event.metaKey || event.ctrlKey
       const toggleAiChord =
         (isModifier && !event.shiftKey && event.key.toLowerCase() === 'i') ||

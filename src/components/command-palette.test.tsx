@@ -158,4 +158,52 @@ describe('CommandPalette (⌘K)', () => {
     })
     expect(container.querySelector('[data-testid="right-panel-state"]')?.textContent).toBe('ai')
   })
+
+  it('非模态详情抽屉开启时 ⌘K 仍可呼出命令面板，阻塞性 aria-modal 弹窗则暂停 ⌘K', async () => {
+    await act(async () => {
+      root.render(
+        <WorkspaceChromeProvider>
+          <Harness />
+        </WorkspaceChromeProvider>,
+      )
+    })
+
+    const detailDrawer = document.createElement('dialog')
+    detailDrawer.className = 'astryx-drawer product-detail-drawer'
+    detailDrawer.setAttribute('open', '')
+    document.body.append(detailDrawer)
+
+    try {
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }),
+        )
+      })
+      expect(document.body.querySelector('input[placeholder*="搜索"]')).not.toBeNull()
+
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }),
+        )
+      })
+      expect(document.body.querySelector('input[placeholder*="搜索"]')).toBeNull()
+
+      const blockingModal = document.createElement('dialog')
+      blockingModal.setAttribute('open', '')
+      blockingModal.setAttribute('aria-modal', 'true')
+      document.body.append(blockingModal)
+      try {
+        await act(async () => {
+          window.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }),
+          )
+        })
+        expect(document.body.querySelector('input[placeholder*="搜索"]')).toBeNull()
+      } finally {
+        blockingModal.remove()
+      }
+    } finally {
+      detailDrawer.remove()
+    }
+  })
 })

@@ -137,4 +137,43 @@ describe('WorkspaceShell (Linear 融合壳)', () => {
       true,
     )
   })
+
+  it('非模态详情抽屉开启时按 Cmd+I 仍切换到 AI 副驾，阻塞型 aria-modal 弹窗开启时则跳过', async () => {
+    await renderShell()
+
+    const detailBtn = container.querySelector<HTMLButtonElement>('[data-testid="open-detail"]')!
+    await act(async () => detailBtn.click())
+    expect(container.querySelector('[data-testid="active-panel"]')?.textContent).toBe('detail')
+
+    const nonModalDrawer = document.createElement('dialog')
+    nonModalDrawer.className = 'astryx-drawer product-detail-drawer'
+    nonModalDrawer.setAttribute('open', '')
+    document.body.append(nonModalDrawer)
+
+    try {
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'i', metaKey: true, bubbles: true }),
+        )
+      })
+      expect(container.querySelector('[data-testid="active-panel"]')?.textContent).toBe('ai')
+
+      const blockingModal = document.createElement('dialog')
+      blockingModal.setAttribute('open', '')
+      blockingModal.setAttribute('aria-modal', 'true')
+      document.body.append(blockingModal)
+      try {
+        await act(async () => {
+          window.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'i', metaKey: true, bubbles: true }),
+          )
+        })
+        expect(container.querySelector('[data-testid="active-panel"]')?.textContent).toBe('ai')
+      } finally {
+        blockingModal.remove()
+      }
+    } finally {
+      nonModalDrawer.remove()
+    }
+  })
 })

@@ -845,3 +845,19 @@ html:has([data-landing]) {
   padding-block: 0;
   border-bottom: 1px solid var(--border);
 }
+
+/* 产品详情抽屉从 40px 融合顶栏下方展开，确保顶栏 AI / 命令面板入口永不被遮挡。 */
+dialog.product-detail-drawer {
+  top: 2.5rem !important;
+  height: calc(100dvh - 2.5rem) !important;
+  max-height: calc(100dvh - 2.5rem) !important;
+}
+
+/* ⌘K 命令面板采用顶层模态 dialog 居上弹出，可覆盖非模态详情抽屉且不遮挡主视野。 */
+dialog.command-palette-dialog {
+  margin-top: 15vh !important;
+  margin-bottom: auto !important;
+  border: 1px solid var(--border) !important;
+  background: var(--popover) !important;
+  color: var(--popover-foreground) !important;
+}
