@@ -49,7 +49,13 @@ const GATED = [
   },
   { name: 'AI 能力', path: '/ai' },
   { name: 'AI 生图', path: '/ai/image' },
-  { name: '设置', path: '/settings', expect: ['设置'] },
+  {
+    name: '设置',
+    path: '/settings',
+    expect: ['设置'],
+    minText: 80,
+    selectors: ['[role="tablist"]', '[role="tab"]', '[role="tabpanel"]'],
+  },
   { name: '产品库', path: '/products' },
   { name: '报价中心', path: '/quotes' },
 ]
@@ -698,7 +704,7 @@ async function main() {
 }
 
 async function check(page, spec, { gated, loggedIn, errs }) {
-  const { name, path, expect: expects = [] } = spec
+  const { name, path, expect: expects = [], minText = 150, selectors = [] } = spec
   errs.list = []
   const problems = []
 
@@ -717,7 +723,7 @@ async function check(page, spec, { gated, loggedIn, errs }) {
     .catch(() => {})
   await sleep(1200)
 
-  const m = await page.evaluate(() => {
+  const m = await page.evaluate((sels) => {
     const visibleImgs = [...document.images].filter((i) => {
       const cs = getComputedStyle(i)
       return cs.display !== 'none' && cs.visibility !== 'hidden'
@@ -732,8 +738,9 @@ async function check(page, spec, { gated, loggedIn, errs }) {
       brokenImgs: visibleImgs
         .filter((i) => i.complete && i.naturalWidth === 0)
         .map((i) => i.src.split('/').pop()),
+      missingSelectors: sels.filter((sel) => !document.querySelector(sel)),
     }
-  })
+  }, selectors)
 
   const shot = join(OUT, `${name.replace(/[/\\]/g, '_')}.png`)
   await page.screenshot({ path: shot, fullPage: false }).catch(() => {})
@@ -750,16 +757,20 @@ async function check(page, spec, { gated, loggedIn, errs }) {
   // 2. 骨架屏卡住
   if (m.skel > 0) problems.push(`有 ${m.skel} 个骨架块未消失`)
   // 3. 内容为空
-  if (m.textLen < 150) problems.push(`页面文字只有 ${m.textLen} 字，可能没渲染`)
-  // 4. 横向溢出
+  if (m.textLen < minText) problems.push(`页面文字只有 ${m.textLen} 字，可能没渲染`)
+  // 4. 结构元素缺失
+  for (const sel of m.missingSelectors) {
+    problems.push(`缺少结构元素「${sel}」`)
+  }
+  // 5. 横向溢出
   if (m.hScroll) problems.push('出现横向滚动条')
-  // 5. 坏图
+  // 6. 坏图
   if (m.brokenImgs.length) problems.push(`图片加载失败：${m.brokenImgs.slice(0, 3).join(', ')}`)
-  // 6. 关键文案
+  // 7. 关键文案
   for (const e of expects) {
     if (!m.innerText.includes(e)) problems.push(`缺少预期内容「${e}」`)
   }
-  // 7. 内部标识泄漏（客户可见处）
+  // 8. 内部标识泄漏（客户可见处）
   for (const { re, why } of LEAK_PATTERNS) {
     const hit = re.exec(m.innerText)
     if (hit) problems.push(`内部标识泄漏：${why}（命中「${hit[0]}」）`)
