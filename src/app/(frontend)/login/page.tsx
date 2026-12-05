@@ -26,10 +26,19 @@ export const metadata = { title: pageTitle('登录') }
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; switch?: string; mode?: string; code?: string }>
+  searchParams: Promise<{
+    from?: string
+    /** 历史链接用过的参数名；与 `from` 等价（#291 统一为 from） */
+    next?: string
+    switch?: string
+    mode?: string
+    code?: string
+  }>
 }) {
-  const { from, switch: switchAccount, mode, code } = await searchParams
-  const redirectTo = safeRedirectPath(from, '/projects')
+  const { from, next, switch: switchAccount, mode, code } = await searchParams
+  // 2026-12-05（#291）：站内曾同时存在 `?next=` 与 `?from=`，而本页只读 `from`，
+  // 用 `?next=` 的入口登录后会被丢到默认页。这里把 `next` 当 `from` 的别名兼容。
+  const redirectTo = safeRedirectPath(from ?? next, '/projects')
   if (!switchAccount && mode !== 'register' && (await appAuth.getCurrentUser()))
     redirect(redirectTo)
   const previewDemo = previewDemoEnabled()

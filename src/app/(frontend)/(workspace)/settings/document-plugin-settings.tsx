@@ -74,7 +74,7 @@ export function DocumentTemplateSettings({
     value: s.id,
     label: s.name,
     icon: <Swatch colors={s.swatch} />,
-    description: s.enabled ? undefined : '（插件已关闭，暂用简约）',
+    description: s.enabled ? undefined : '（该风格所属能力已关闭，暂用简约）',
   }))
 
   return (

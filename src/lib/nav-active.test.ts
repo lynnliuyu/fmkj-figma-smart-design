@@ -7,7 +7,6 @@ const NAV = [
   '/projects',
   '/products',
   '/smart-home',
-  '/knx',
   '/capabilities/business-card',
   '/settings',
   '/settings/reports',
@@ -29,8 +28,8 @@ describe('activeNavUrl', () => {
     expect(activeNavUrl('/projects', NAV)).toBe('/projects')
   })
 
-  it('KNX 与名片按自身条目精确高亮', () => {
-    expect(activeNavUrl('/knx', NAV)).toBe('/knx')
+  it('名片按自身条目精确高亮', () => {
+    // 2026-12-05（#291）：KNX 已从侧栏移除（/knx 301 到 /smart-home），不再有入口可亮。
     expect(activeNavUrl('/capabilities/business-card', NAV)).toBe('/capabilities/business-card')
   })
 
@@ -58,14 +57,14 @@ describe('activeNavUrl', () => {
   })
 
   it('边界按 / 切，不做裸前缀匹配', () => {
-    // `/knx` 不能匹配 `/knxx`；`/capabilities/business-card` 不能匹配其后的裸字符
-    expect(activeNavUrl('/knxx', ['/knx'])).toBeNull()
+    // `/docs` 不能匹配 `/docsx`；`/capabilities/business-card` 不能匹配其后的裸字符
+    expect(activeNavUrl('/docsx', ['/docs'])).toBeNull()
     expect(activeNavUrl('/capabilities/business-cardx', ['/capabilities/business-card'])).toBeNull()
   })
 
   it('尾部斜杠不会误判', () => {
     // 真实 pathname 不带尾部斜杠；带进来也要认回同一条
-    expect(activeNavUrl('/knx/', NAV)).toBe('/knx')
+    expect(activeNavUrl('/docs/', NAV)).toBe('/docs')
     expect(activeNavUrl('/capabilities/business-card/', NAV)).toBe('/capabilities/business-card')
   })
 })

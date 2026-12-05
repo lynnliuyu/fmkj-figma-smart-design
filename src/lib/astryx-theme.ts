@@ -1,13 +1,9 @@
 /**
- * Astryx 组件主题（5 套官方主题；繁梦紫定制主题已从默认位置摘除）。
+ * Astryx 组件主题：只保留一套本地主题（繁梦紫），由 `src/themes/fanmeng` 编译产物提供。
  *
- * 与「主题风格」（`lib/appearance.ts` 的 accent）是**两套独立的东西**，别混：
- *
- * | | 主题风格 (accent) | 组件主题 (Astryx theme) |
- * |---|---|---|
- * | 写在哪 | `<html data-accent>` | `<Theme>` 渲染出的 `data-astryx-theme` |
- * | 管什么 | 页面级 Tailwind 变量（`--primary` 等） | 官方组件的 token（按钮圆角、强调色…） |
- * | 选项 | 官网 / 繁梦紫 / 青碧 / 经典 | 6 套（见 `astryx-themes.ts`）|
+ * 2026-12-05（#291）：原来前置打包 5 套官方主题，其中 每套主题的 fonts.css 会
+ * `@import` Google Fonts 外链，5 套 `theme.css` 也全部进主包。现在只留一套本地主题，
+ * 字体统一走本仓自托管（见 `styles.css` 的 `@layer astryx-theme`）。
  *
  * 为什么不能只改 `<html>` 属性：`<Theme>` 会在**内层 `<div>`** 上再写一份
  * `data-astryx-theme`，而主题 CSS 是 `@scope ([data-astryx-theme="X"])` ——
@@ -19,22 +15,14 @@ import { themes, defaultThemeSlug, type ThemeSlug } from '@/astryx-themes'
 
 export type AstryxThemeId = ThemeSlug
 
-/** 展示用的元数据。顺序 = 设置页里的排列顺序。 */
+/** 展示用的元数据。只有一套主题，所以设置页与顶栏都不再需要主题选择器。 */
 export const ASTRYX_THEMES = [
-  { id: 'neutral', label: '中性', description: '默认：官方标准后台配色，纯灰阶' },
-  { id: 'stone', label: '石灰', description: '近黑强调，圆角克制' },
-  { id: 'butter', label: '黄油', description: '亮蓝强调，明快' },
-  { id: 'matcha', label: '抹茶', description: '橄榄绿，沉稳' },
-  { id: 'chocolate', label: '可可', description: '暖棕，厚重' },
+  { id: 'fanmeng', label: '繁梦紫', description: '本仓品牌主题：暖纸底 + 星夜紫强调' },
 ] as const satisfies ReadonlyArray<{ id: AstryxThemeId; label: string; description: string }>
 
-/** 每套主题的浅色强调色（从各主题编译产物 theme.css 的 `--color-accent` 读出），用于缩略图色块。 */
+/** 主题强调色，用于色块预览（来自 `src/themes/fanmeng/fanmeng.css` 的 `--color-accent`）。 */
 export const ASTRYX_SWATCH: Record<AstryxThemeId, string> = {
-  neutral: '#1b1b1b',
-  stone: '#25252a',
-  butter: '#225bff',
-  matcha: '#3e481d',
-  chocolate: '#8c5927',
+  fanmeng: '#8f72ff',
 }
 
 export const DEFAULT_ASTRYX_THEME: AstryxThemeId = defaultThemeSlug
@@ -48,7 +36,10 @@ export const isAstryxTheme = (v: unknown): v is AstryxThemeId =>
  *
  * 这一句能**消除首屏闪烁**：SSR 渲染的 `<Theme>` 用的是默认主题，
  * 若等 hydration 后才换，用户会先看到默认主题闪一下。
- * 之所以敢写 `<html>`（虽然内层 `<div>` 会遮蔽它），是因为hydration 后
+ * 之所以敢写 `<html>`（虽然内层 `<div>` 会遮蔽它），是因为 hydration 后
  * `<Theme theme={…}>` 会立刻把两处都改成同一个值，两者不冲突。
+ *
+ * 只有一套主题时，仍写这个属性：老用户 localStorage 里可能残留已删除的主题 id，
+ * 这里统一回落到默认主题，避免组件停留在不存在的主题上（等于没有 token）。
  */
-export const ASTRYX_THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('${ASTRYX_THEME_STORAGE_KEY}');var v=['neutral','stone','butter','matcha','chocolate'];document.documentElement.setAttribute('data-astryx-theme',v.indexOf(t)>-1?t:'${defaultThemeSlug}');var m=localStorage.getItem('theme');var d=m==='dark'||(m!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light')}catch(e){}})()`
+export const ASTRYX_THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('${ASTRYX_THEME_STORAGE_KEY}');var v=['fanmeng'];var id=v.indexOf(t)>-1?t:'${defaultThemeSlug}';document.documentElement.setAttribute('data-astryx-theme',id);if(t&&t!==id){localStorage.setItem('${ASTRYX_THEME_STORAGE_KEY}',id)}var m=localStorage.getItem('theme');var d=m==='dark'||(m!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light')}catch(e){}})()`

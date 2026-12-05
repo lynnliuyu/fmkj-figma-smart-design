@@ -312,7 +312,7 @@ export function AiMessageBubble({
         </div>
       ))}
       {message.error ? (
-        <div className="rounded-xl border border-dashed px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
           {message.content}
         </div>
       ) : message.content ? (
@@ -603,7 +603,7 @@ export function AiPromptComposer({
                 ))}
               </DropdownMenuSubMenu>
             )}
-            <DropdownMenuSubMenu label="插件" menuWidth="14rem">
+            <DropdownMenuSubMenu label="能力" menuWidth="14rem">
               {usable.map((p) => (
                 <DropdownMenuCheckboxItem
                   key={p.id}
@@ -617,7 +617,7 @@ export function AiPromptComposer({
                   这里用 preventDefault + router.push 保持原来的客户端导航，
                   修饰键点击仍交给浏览器（官方在 href 行上会跳过 onClick）。 */}
               <DropdownMenuItem
-                label="管理插件"
+                label="管理能力"
                 href="/capabilities"
                 onClick={(e) => {
                   e.preventDefault()

@@ -39,7 +39,7 @@ export function AiPageSuggestions({
             'href' in item ? <ExternalLink className="size-4" /> : <ArrowRight className="size-4" />
           }
           {...(signIn
-            ? { href: '/login?next=%2Fprojects' }
+            ? { href: '/login?from=%2Fprojects' }
             : 'href' in item
               ? { href: item.href, target: '_blank' }
               : {

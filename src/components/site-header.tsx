@@ -11,7 +11,6 @@ const TITLES: [RegExp, string][] = [
   [/^\/projects/, '项目'],
   [/^\/quotes/, '报价'],
   [/^\/products/, '产品库'],
-  [/^\/knx/, 'KNX / ETS'],
   [/^\/smart-home/, '智能家居'],
   // 2026-11-09 起 URL 从 /plugins 改名 /capabilities（旧路径 301）。
   // 细分路由必须排在通配前面：/capabilities/templates 的顶栏应显示「模板中心」，
@@ -21,7 +20,7 @@ const TITLES: [RegExp, string][] = [
   [/^\/capabilities\/tools/, '全部工具'],
   [/^\/capabilities/, '能力中心'],
   [/^\/ai/, 'AI 对话'],
-  [/^\/membership/, '会员与积分'],
+  [/^\/membership/, '积分与账单'],
   [/^\/settings/, '设置'],
 ]
 

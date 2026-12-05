@@ -23,6 +23,9 @@ import { Field, FieldLabel } from '@astryxdesign/core/Field'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
 
+/** 邮箱格式：够用的严格校验（本地部分非空、单个 @、域名带点且无空白）。 */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+
 const LOGIN_METHOD_KEY = 'fmkj-login-method'
 const rememberMethod = (method: 'wechat' | 'password') => {
   try {
@@ -80,6 +83,10 @@ export function LoginForm({
   async function handleSendOtp(purpose: 'register' | 'reset') {
     if (!email.trim()) {
       setError('请先输入邮箱地址')
+      return
+    }
+    if (!EMAIL_RE.test(email.trim())) {
+      setError('邮箱格式不正确，请检查后重试')
       return
     }
     setSendingOtp(true)
@@ -181,6 +188,10 @@ export function LoginForm({
       setError('请输入邮箱和密码')
       return
     }
+    if (!EMAIL_RE.test(targetEmail.trim())) {
+      setError('邮箱格式不正确，请检查后重试')
+      return
+    }
     setLoading(true)
     setError('')
     try {
@@ -226,6 +237,10 @@ export function LoginForm({
     }
     if (!email.trim()) {
       setError('请输入邮箱地址')
+      return
+    }
+    if (!EMAIL_RE.test(email.trim())) {
+      setError('邮箱格式不正确，请检查后重试')
       return
     }
     if (otpRequired && !/^\d{6}$/.test(otpCode.trim())) {
@@ -278,6 +293,10 @@ export function LoginForm({
     event.preventDefault()
     if (!email.trim()) {
       setError('请输入注册邮箱')
+      return
+    }
+    if (!EMAIL_RE.test(email.trim())) {
+      setError('邮箱格式不正确，请检查后重试')
       return
     }
     if (!/^\d{6}$/.test(otpCode.trim())) {
@@ -334,6 +353,7 @@ export function LoginForm({
               controlClassName="h-10 rounded-lg pl-9"
               placeholder="name@example.com"
               autoComplete="email"
+              inputMode="email"
               hasAutoFocus={!qrAvailable}
               value={email}
               onChange={(v) => {
@@ -394,7 +414,7 @@ export function LoginForm({
             <span>预览环境快捷体验账号</span>
             <span className="font-mono text-xs">密码：demo1234</span>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Button
               type="button"
               variant="secondary"
@@ -527,7 +547,8 @@ export function LoginForm({
           </div>
         </Field>
       </div>
-      <div className="grid grid-cols-2 gap-2.5">
+      {/* 375px 窄屏单列（#291）：原来固定两列，手机上一格只有 ~150px，输入内容被截断 */}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <div className="grid gap-2">
           <Field label="手机号（选填）" inputID="reg-phone">
             <div className="relative">

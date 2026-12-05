@@ -12,6 +12,8 @@ import { Layout, LayoutContent, LayoutHeader } from '@astryxdesign/core/Layout'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
 import { getPayloadClient } from '@/lib/payload'
+import { getPluginFlags } from '@/plugins/state'
+import { relId } from '@/lib/access'
 import { AI_PERMISSIONS, isPluginId, PLUGINS } from '@/plugins'
 import { DEFAULT_AI_TEMPLATES } from '@/plugins/ai-copilot/templates'
 import { PLUGIN_DOC_STYLES } from '@/plugins/doc-styles/styles'
@@ -38,6 +40,10 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
   if (!plugin) notFound()
 
   const payload = await getPayloadClient()
+  // 这个能力是否在当前账号上开启：关闭时不再只显示「详情」，而是给出开回去的入口。
+  // 原来详情页没有任何开关，用户只能自己猜开关在设置里（#291）。
+  const enabled = (await getPluginFlags(relId(user) || user.id))[plugin.id]
+
   const [templates, projectsRes, previewDocs] = await Promise.all([
     plugin.id === 'proposal' ? loadProposalTemplates(user) : Promise.resolve([]),
     payload.find({
@@ -92,6 +98,24 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
         <span>{plugin.tagline}</span>
       </div>
 
+      {!enabled && !pending ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-3 rounded-xl border bg-muted/40 px-4 py-3 text-sm"
+        >
+          <span className="grow">
+            这个能力当前在你的账号上处于关闭状态，页面里的大部分入口都不会出现。
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            href="/settings#settings-capabilities"
+            icon={<Settings />}
+            label="去设置开启"
+          />
+        </div>
+      ) : null}
+
       <Card
         padding={0}
         className="border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
@@ -102,7 +126,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
             <LayoutHeader padding={5} paddingBlockEnd={0}>
               <div className="grid gap-1.5">
                 <div className="font-heading text-base font-semibold tracking-tight">
-                  插件能力与接入位置
+                  能力与接入位置
                 </div>
                 <div className="text-sm text-muted-foreground">
                   {pending
@@ -211,7 +235,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
                   <div className="space-y-3 border-t pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-medium text-muted-foreground">
-                        插件 AI 元数据（工具 {plugin.ai.tools.length} · 技能{' '}
+                        能力 AI 元数据（工具 {plugin.ai.tools.length} · 技能{' '}
                         {plugin.ai.skills.length} · 知识条目 {plugin.ai.knowledge.length}）
                       </span>
                       <div className="flex flex-wrap gap-1">

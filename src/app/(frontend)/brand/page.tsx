@@ -3,7 +3,8 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { Check, Download, X } from 'lucide-react'
 
-import { BrandLogo, LandingFooter, LandingNav } from '@/components/landing/landing-chrome'
+import { BrandLogo, LandingFooter } from '@/components/landing/landing-chrome'
+import { LandingNav } from '@/components/landing/landing-nav'
 import { SectionHeading } from '@/components/landing/section-heading'
 import { Button } from '@astryxdesign/core/Button'
 import { APP_NAME, COMPANY_NAME } from '@/lib/brand'
@@ -149,7 +150,7 @@ const COLORS = [
     en: 'Starlight',
     hex: '#8F72FF',
     rgb: '143 114 255',
-    swatch: 'bg-brand-indigo',
+    swatch: 'bg-brand-starlight',
     use: '品牌强调色，星夜渐变的起点',
   },
   {
@@ -157,7 +158,7 @@ const COLORS = [
     en: 'Tech Blue',
     hex: '#4F86FF',
     rgb: '79 134 255',
-    swatch: 'bg-brand-violet',
+    swatch: 'bg-brand-techblue',
     use: '品牌强调色，星夜渐变的终点',
   },
   {
@@ -165,7 +166,7 @@ const COLORS = [
     en: 'Dawn Blue',
     hex: '#3C6BFF',
     rgb: '60 107 255',
-    swatch: 'bg-brand-moon',
+    swatch: 'bg-brand-dawn',
     use: '浅色版 Dream 起点、交互强调',
   },
   {
@@ -428,7 +429,7 @@ export default function BrandPage() {
                   key={c.hex}
                   className="overflow-hidden rounded-2xl border border-border bg-card/50"
                 >
-                  <div className={cn('h-28', c.swatch)} />
+                  <div className="h-28" style={{ backgroundColor: c.hex }} />
                   <div className="space-y-1 p-5">
                     <div className="flex items-baseline justify-between gap-2">
                       <h3 className="font-semibold">{c.name}</h3>
@@ -444,7 +445,7 @@ export default function BrandPage() {
             </div>
             <div
               role="img"
-              className="mt-4 h-16 rounded-2xl bg-linear-to-r from-brand-indigo to-brand-violet"
+              className="mt-4 h-16 rounded-2xl bg-linear-to-r from-brand-starlight to-brand-techblue"
               aria-label="标准渐变：繁梦蓝到星夜紫，135°"
             />
             <p className="mt-2 text-xs text-muted-foreground">
@@ -497,7 +498,7 @@ export default function BrandPage() {
             <div className="mt-12 grid gap-4 md:grid-cols-2">
               <div className="rounded-2xl border border-border bg-card/50 p-6">
                 <Surface dark={false} className="h-48">
-                  <div className="relative border border-dashed border-brand-indigo/60 p-8">
+                  <div className="relative border border-brand-starlight/60 p-8">
                     <Image
                       src={`${B}/fmkj-logo.svg`}
                       alt=""
@@ -506,7 +507,7 @@ export default function BrandPage() {
                       unoptimized
                       className="h-12 w-auto"
                     />
-                    <span className="absolute top-1 left-1 text-xs text-brand-indigo">X</span>
+                    <span className="absolute top-1 left-1 text-xs text-brand-starlight">X</span>
                   </div>
                 </Surface>
                 <h3 className="mt-4 text-sm font-semibold">安全空间与最小尺寸</h3>

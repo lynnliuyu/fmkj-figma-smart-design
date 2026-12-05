@@ -195,7 +195,7 @@ export function StyleTransfer({
             type="button"
             onClick={() => inputRef.current?.click()}
             className={cn(
-              'mt-1.5 flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border border-dashed bg-background p-3 text-center hover:bg-muted/40',
+              'mt-1.5 flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border bg-background p-3 text-center hover:bg-muted/40',
               compact ? 'min-h-[120px]' : 'min-h-[180px]',
             )}
           >

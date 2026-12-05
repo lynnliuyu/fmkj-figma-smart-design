@@ -1,20 +1,10 @@
 import Image from 'next/image'
 import Link from 'next/link'
 
-import { Button } from '@astryxdesign/core/Button'
 import { APP_DESCRIPTION, APP_NAME, COMPANY_NAME } from '@/lib/brand'
 import { cn } from '@/lib/utils'
 
-// 带上首页路径，品牌页、下载页也能直接跳到首页对应分区
-const NAV = [
-  { label: '点位图', href: '/#plan' },
-  { label: '方案模板库', href: '/templates' },
-  { label: '报价单', href: '/#quote' },
-  { label: '合同与文档', href: '/#delivery' },
-  { label: '图例与产品库', href: '/catalog' },
-  { label: '文档', href: '/docs' },
-  { label: '下载', href: '/download' },
-]
+import { NAV } from '@/lib/landing-nav'
 
 /** 横版标识：浅色主题用标准版，深色主题用反白版（文件见 public/brand） */
 export function BrandLogo({ className }: { className?: string }) {
@@ -39,43 +29,6 @@ export function BrandLogo({ className }: { className?: string }) {
         className={cn('hidden dark:block', className)}
       />
     </>
-  )
-}
-
-/** 公开页顶部导航：实色底 + 发丝线，吸顶 */
-export function LandingNav() {
-  return (
-    <header className="sticky top-0 z-40 border-b border-border/70 bg-background">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-8 px-4 sm:px-6 lg:px-8">
-        <Link href="/" aria-label={`${APP_NAME} 首页`} className="shrink-0 rounded-md">
-          <BrandLogo className="h-8 w-auto" />
-        </Link>
-        <nav aria-label="首页导航" className="hidden items-center gap-0.5 md:flex">
-          {NAV.map((item) => (
-            <Button
-              key={item.href}
-              variant="ghost"
-              className="rounded-full px-3 font-normal text-muted-foreground hover:text-foreground"
-              href={item.href}
-              label={item.label}
-            />
-          ))}
-        </nav>
-        <div className="ml-auto flex items-center gap-1.5">
-          <Button
-            variant="ghost"
-            className="rounded-full px-3 font-normal"
-            href="/login"
-            label="登录"
-          />
-          <Button
-            className="rounded-full bg-foreground px-4 text-background hover:bg-foreground/85"
-            href="/projects"
-            label="进入工作台"
-          />
-        </div>
-      </div>
-    </header>
   )
 }
 

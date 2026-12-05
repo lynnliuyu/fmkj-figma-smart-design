@@ -6,22 +6,14 @@ import { InternationalizationProvider } from '@astryxdesign/core/i18n'
 import zhCN from '@astryxdesign/core/locales/zh-CN.generated.js'
 import { useTheme } from 'next-themes'
 
-import { themes } from '@/astryx-themes'
-import {
-  ASTRYX_THEME_STORAGE_KEY,
-  DEFAULT_ASTRYX_THEME,
-  isAstryxTheme,
-  type AstryxThemeId,
-} from '@/lib/astryx-theme'
+import { themes, defaultThemeSlug } from '@/astryx-themes'
 
 type AstryxThemeContextValue = {
-  themeId: AstryxThemeId
-  setThemeId: (id: AstryxThemeId) => void
+  themeId: typeof defaultThemeSlug
 }
 
 const AstryxThemeContext = React.createContext<AstryxThemeContextValue>({
-  themeId: DEFAULT_ASTRYX_THEME,
-  setThemeId: () => {},
+  themeId: defaultThemeSlug,
 })
 
 export function useAstryxTheme() {
@@ -36,12 +28,11 @@ export function useAstryxTheme() {
  * `@scope ([data-astryx-theme="X"])` —— 内层离组件更近，会遮蔽 `<html>`。
  * （实测：只改 `<html>` → 组件不变；两处都改 → 才生效。）
  *
- * 首屏不闪：`<head>` 里的 `ASTRYX_THEME_INIT_SCRIPT` 先把值写到 `<html>`，
- * 这里 hydration 后立刻用同一个值渲染 `<Theme>`，两处保持一致。
+ * 2026-12-05（#291）：只剩一套本地主题，不再提供切换。
+ * 老用户 localStorage 里可能残留已删除的主题 id，`<head>` 的首屏脚本会把它改回默认值；
+ * 这里也直接渲染默认主题，两处一致，不会 hydration mismatch。
  */
 export function AstryxThemeProvider({ children }: { children: React.ReactNode }) {
-  const [themeId, setThemeIdState] = React.useState<AstryxThemeId>(DEFAULT_ASTRYX_THEME)
-
   // ⚠️ 必须把明暗模式传给 `<Theme mode>`，否则组件 token 永远取浅色那一侧。
   // 主题 CSS 里的 `light-dark()` 被 Lightning CSS 编译成
   // `var(--lightningcss-light, 浅色) var(--lightningcss-dark, 深色)`，
@@ -61,29 +52,11 @@ export function AstryxThemeProvider({ children }: { children: React.ReactNode })
         ? 'light'
         : 'system'
 
-  React.useEffect(() => {
-    try {
-      const saved = localStorage.getItem(ASTRYX_THEME_STORAGE_KEY)
-      if (isAstryxTheme(saved)) setThemeIdState(saved)
-    } catch {
-      // 隐私模式下读不到，保持默认主题
-    }
-  }, [])
-
-  const setThemeId = React.useCallback((next: AstryxThemeId) => {
-    setThemeIdState(next)
-    try {
-      localStorage.setItem(ASTRYX_THEME_STORAGE_KEY, next)
-    } catch {
-      // 隐私模式下无法写入时，本次会话内仍然生效
-    }
-  }, [])
-
-  const value = React.useMemo(() => ({ themeId, setThemeId }), [themeId, setThemeId])
+  const value = React.useMemo(() => ({ themeId: defaultThemeSlug }), [])
 
   return (
     <AstryxThemeContext.Provider value={value}>
-      <Theme theme={themes[themeId]} mode={mode}>
+      <Theme theme={themes[defaultThemeSlug]} mode={mode}>
         {/* 组件内置文案（日历「选择日期 / 选择时间」、对话框「关闭」等）默认是英文。
             产品是全中文的，所以固定中文目录；日期控件此前在归档页显示英文占位符
             （Select a date / Select a time），2026-11-14 修复。

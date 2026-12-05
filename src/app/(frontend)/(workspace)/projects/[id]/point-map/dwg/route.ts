@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const settings = getDwgSettings(payload.config)
   if (!settings) return fail(503, 'DWG 转换服务未配置')
   if (!(await getPluginFlags(relId(project.owner) || user.id))['dwg-import'])
-    return fail(404, '「DWG 导入」插件已关闭')
+    return fail(404, '「DWG 导入」能力已关闭')
 
   const form = await request.formData().catch(() => null)
   const file = form?.get('file')

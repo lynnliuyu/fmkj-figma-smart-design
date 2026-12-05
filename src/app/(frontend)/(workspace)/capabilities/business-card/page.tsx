@@ -26,7 +26,7 @@ export default async function BusinessCardPage() {
       <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
         <h1 className="font-heading text-xl font-semibold">名片</h1>
         <p className="text-sm text-muted-foreground">
-          「名片」插件已在「设置 → 插件」里关闭。重新启用后即可导出名片。
+          「名片」能力已在「设置 → 能力开关」里关闭。重新启用后即可导出名片。
         </p>
       </section>
     )

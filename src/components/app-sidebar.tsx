@@ -5,7 +5,6 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   Activity,
   BookOpen,
-  Cable,
   Crown,
   FolderKanban,
   Home,
@@ -49,29 +48,50 @@ export type SidebarPlugin = {
   provides: string[]
 }
 
+/**
+ * 侧栏入口的统一形态。
+ * `requires` 指向提供该入口的能力 id（见 `plugins/types.ts` 的 PluginId）：
+ * 账号关闭该能力后，这条入口连同分组一起隐藏，不会点进去才发现是关的（#291）。
+ */
+export type SidebarNavEntry = {
+  icon: React.ComponentType<React.SVGProps<SVGSVGElement>>
+  label: string
+  url: string
+  beta?: boolean
+  desktopOnly?: boolean
+  requires?: PluginId
+}
+
 /** 空间设计工作台：项目 + 产品库 */
-const workNav = [
+const workNav: readonly SidebarNavEntry[] = [
   { icon: FolderKanban, label: '项目', url: '/projects' },
   { icon: PackageSearch, label: '产品库', url: '/products' },
 ] as const
 
-/** HA 助手：只读查看已连接现场 Home Assistant（客户端可用 → 下载桌面客户端） */
-export const homeNav = [
-  { icon: Home, label: '智能家居', url: '/smart-home', desktopOnly: true },
-] as const
+/**
+ * HA 助手：只读查看已连接现场 Home Assistant（客户端可用 → 下载桌面客户端）。
+ * `requires` 指向提供该入口的能力：能力被账号关闭时入口一起隐藏（见 #291）。
+ */
+export const homeNav: readonly SidebarNavEntry[] = [
+  { icon: Home, label: '智能家居', url: '/smart-home', desktopOnly: true, requires: 'ha-mcp' },
+]
 
-/** KNX / ETS：第一期只留模块位，点进去是空态页（开发中） */
-export const knxNav = [{ icon: Cable, label: 'KNX 工程', url: '/knx', beta: true }] as const
+/**
+ * 2026-12-05（#291）：KNX 还是空占位页，侧栏不再给入口；
+ * `/knx` 直接重定向到 `/smart-home`（见 next.config.ts），避免点进去只有「建设中」。
+ */
 
 /** 营销工具：第一期只放名片（页面与 URL 沿用现有的能力页） */
-const marketingNav = [{ icon: IdCard, label: '名片', url: '/capabilities/business-card' }] as const
+const marketingNav: readonly SidebarNavEntry[] = [
+  { icon: IdCard, label: '名片', url: '/capabilities/business-card', requires: 'business-card' },
+]
 
 /** 低频入口不占侧栏：收在左下角齿轮的「设置」菜单里 */
-const settingsNav = [
+const settingsNav: readonly SidebarNavEntry[] = [
   { icon: Settings, label: '公司与报价设置', url: '/settings' },
   { icon: Activity, label: '客户使用报告', url: '/settings/reports' },
   { icon: BookOpen, label: '使用文档', url: '/docs' },
-] as const
+]
 
 /**
  * 模板与工具入口：留在侧栏的两个能力功能（模板中心 / 全部工具）。
@@ -80,16 +100,31 @@ const settingsNav = [
  * 能力中心总览页 /capabilities 保留、可直接 URL 访问（帮助手册里已说明），
  * 但不再占侧栏：只把这两个高频能力功能作为独立组挂在侧栏主体。
  */
-const toolNav = [
-  { icon: LayoutTemplate, label: '模板中心', url: '/capabilities/templates' },
+const toolNav: readonly SidebarNavEntry[] = [
+  {
+    icon: LayoutTemplate,
+    label: '模板中心',
+    url: '/capabilities/templates',
+    requires: 'proposal',
+  },
   { icon: Wrench, label: '全部工具', url: '/capabilities/tools' },
-] as const
+]
+
+/**
+ * 侧栏分组的数据形态：渲染与测试共用同一份，避免测试去猜组件内部结构。
+ * `requires` 指向提供该入口的能力 id；能力被关闭时整条入口隐藏。
+ */
+export const sidebarSections: readonly { title: string; items: readonly SidebarNavEntry[] }[] = [
+  { title: '空间设计工作台', items: workNav },
+  { title: 'HA 助手', items: homeNav },
+  { title: '营销工具', items: marketingNav },
+  { title: '模板与工具', items: toolNav },
+]
 
 /** 侧边栏所有可点入口 —— 判定当前页要看全集，见 activeNavUrl */
 const ALL_NAV_URLS = [
   ...workNav.map((i) => i.url),
   ...homeNav.map((i) => i.url),
-  ...knxNav.map((i) => i.url),
   ...marketingNav.map((i) => i.url),
   ...settingsNav.map((i) => i.url),
   ...toolNav.map((i) => i.url),
@@ -155,7 +190,7 @@ export function AppSidebar({
   user: SidebarUser
   brand: SidebarBrand
   plugins: SidebarPlugin[]
-  /** 会员与积分菜单里显示的剩余积分（AI 会话在悬浮气泡里，由 layout 直接传参） */
+  /** 积分与账单菜单里显示的剩余积分（AI 会话在悬浮气泡里，由 layout 直接传参） */
   ai: { credits: number }
   /** 跨客户的使用报告只对平台运营人员显示入口 */
   showOperatorReports?: boolean
@@ -163,6 +198,23 @@ export function AppSidebar({
 }) {
   const pathname = usePathname()
   const navigate = useGuardedNavigate()
+  /**
+   * 账号关闭某个能力后，侧栏里由它提供的入口必须一起消失（#291）。
+   * 以前 `plugins` 传进来只用于 AI 会话，侧栏照旧显示全部入口，
+   * 点进去才发现功能是关的。
+   */
+  const enabledCapabilities = useMemo(
+    () =>
+      new Set(plugins.filter((p) => p.status === 'ready' && p.enabled).map((p) => String(p.id))),
+    [plugins],
+  )
+  const available = (items: readonly SidebarNavEntry[]): SidebarNavEntry[] =>
+    items
+      .filter((item) => !item.requires || enabledCapabilities.has(item.requires))
+      .map(({ requires: _requires, ...rest }) => rest)
+  const visibleHomeNav = available(homeNav)
+  const visibleMarketingNav = available(marketingNav)
+  const visibleToolNav = available(toolNav)
   const { sidebarCollapsed, setSidebarCollapsed } = useWorkspaceChrome()
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [membershipOpen, setMembershipOpen] = useState(false)
@@ -248,7 +300,7 @@ export function AppSidebar({
             </div>
             <DropdownMenuDivider />
             <DropdownMenuItem
-              label="会员与积分"
+              label="积分与账单"
               icon={Crown}
               endContent={
                 <span className="text-xs tabular-nums text-muted-foreground">
@@ -312,34 +364,33 @@ export function AppSidebar({
         ))}
       </SideNavSection>
 
-      {/* HA 助手：只读查看已连接现场 Home Assistant（第一期只读模组） */}
-      <SideNavSection title="HA 助手">
-        {homeNav.map((item) => (
-          <NavItem key={item.url} {...item} active={isActive(item.url)} />
-        ))}
-      </SideNavSection>
-
-      {/* KNX / ETS：第一期只留模块位，点进去是「建设中」空态页 */}
-      <SideNavSection title="KNX / ETS">
-        {knxNav.map((item) => (
-          <NavItem key={item.url} {...item} active={isActive(item.url)} />
-        ))}
-      </SideNavSection>
+      {/* HA 助手：能力（ha-mcp）被关闭时整组不渲染 */}
+      {visibleHomeNav.length ? (
+        <SideNavSection title="HA 助手">
+          {visibleHomeNav.map((item) => (
+            <NavItem key={item.url} {...item} active={isActive(item.url)} />
+          ))}
+        </SideNavSection>
+      ) : null}
 
       {/* 营销工具：第一期只放名片，页面与 URL 不动 */}
-      <SideNavSection title="营销工具">
-        {marketingNav.map((item) => (
-          <NavItem key={item.url} {...item} active={isActive(item.url)} />
-        ))}
-      </SideNavSection>
+      {visibleMarketingNav.length ? (
+        <SideNavSection title="营销工具">
+          {visibleMarketingNav.map((item) => (
+            <NavItem key={item.url} {...item} active={isActive(item.url)} />
+          ))}
+        </SideNavSection>
+      ) : null}
 
       {/* 模板与工具：独立成组挂在侧栏主体。原「能力中心」分组标题入口
           与「AI 能力」组都已移除；/capabilities 总览页保留、可直接 URL 访问。 */}
-      <SideNavSection title="模板与工具">
-        {toolNav.map((item) => (
-          <NavItem key={item.url} {...item} active={isActive(item.url)} />
-        ))}
-      </SideNavSection>
+      {visibleToolNav.length ? (
+        <SideNavSection title="模板与工具">
+          {visibleToolNav.map((item) => (
+            <NavItem key={item.url} {...item} active={isActive(item.url)} />
+          ))}
+        </SideNavSection>
+      ) : null}
 
       <MembershipDialog
         open={membershipOpen}

@@ -217,7 +217,7 @@ describe('设置页品牌表单的保存条', () => {
     expect(bar()).not.toBeNull()
   })
 
-  it('切换插件开关也会让保存条出现', async () => {
+  it('切换能力开关也会让保存条出现', async () => {
     await mount()
     const pluginSwitch = container.querySelector(
       'input[name="plugin-ai-copilot"]',

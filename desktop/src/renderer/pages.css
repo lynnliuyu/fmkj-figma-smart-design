@@ -1,18 +1,24 @@
-/* 客户端本地页面（离线页、服务器设置）共用样式，配色取自品牌规范 */
+/*
+ * 客户端本地页面（离线页、服务器设置）共用样式。
+ *
+ * 2026-12-05（#291）：改成与网页一致的暖纸底 + 墨色字，窗口底色也是 #f7f4ee。
+ * 原来是深蓝夜空底，网页是浅暖纸，进出本地页时会整屏闪一下黑。
+ */
 :root {
-  color-scheme: dark;
-  --night: #0b0c1e;
-  --night-2: #1b1847;
-  --surface: rgba(255, 255, 255, 0.04);
-  --surface-hover: rgba(255, 255, 255, 0.08);
-  --border: rgba(255, 255, 255, 0.12);
-  --text: #f4f4f8;
-  --muted: #a3a3b8;
-  --indigo: #4f46e5;
-  --violet: #7c3aed;
-  --ok: #6ee7b7;
-  --warn: #fcd34d;
-  --error: #fca5a5;
+  color-scheme: light;
+  --paper: #f7f4ee;
+  --paper-2: #efe9e0;
+  --surface: rgba(21, 17, 12, 0.03);
+  --surface-hover: rgba(21, 17, 12, 0.06);
+  --border: rgba(21, 17, 12, 0.12);
+  --text: #15110c;
+  --muted: #6f675d;
+  --ink: #15110c;
+  --indigo: #8f72ff;
+  --violet: #4f86ff;
+  --ok: #157347;
+  --warn: #a16207;
+  --error: #a51d24;
   font-family: Inter, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
 }
 
@@ -30,8 +36,8 @@ body {
   min-height: 100vh;
   color: var(--text);
   background:
-    radial-gradient(900px 520px at 50% -12%, rgba(79, 70, 229, 0.38), transparent 62%),
-    linear-gradient(180deg, var(--night-2), var(--night) 72%);
+    radial-gradient(900px 520px at 50% -12%, rgba(143, 114, 255, 0.14), transparent 62%),
+    var(--paper);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -50,14 +56,14 @@ body.center {
 .logo {
   width: 88px;
   height: 88px;
-  filter: drop-shadow(0 14px 32px rgba(79, 70, 229, 0.45));
+  filter: drop-shadow(0 14px 32px rgba(21, 17, 12, 0.16));
 }
 
 .logo.small {
   width: 44px;
   height: 44px;
   flex: none;
-  filter: drop-shadow(0 8px 18px rgba(79, 70, 229, 0.4));
+  filter: drop-shadow(0 8px 18px rgba(21, 17, 12, 0.14));
 }
 
 h1 {
@@ -112,7 +118,7 @@ button:active:not(:disabled) {
 
 button:focus-visible,
 input:focus-visible {
-  outline: 2px solid #a5b4fc;
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -123,8 +129,9 @@ button:disabled {
 
 button.primary {
   border-color: transparent;
-  background: linear-gradient(135deg, var(--indigo), var(--violet));
-  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.35);
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: 0 8px 24px rgba(21, 17, 12, 0.18);
 }
 
 button.primary:hover:not(:disabled) {

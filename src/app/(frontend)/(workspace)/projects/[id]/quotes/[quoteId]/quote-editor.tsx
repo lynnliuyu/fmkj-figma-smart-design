@@ -718,18 +718,11 @@ export function QuoteEditor({
         onConfirm={applySwap}
       />
       {/*
-        页面标题：本页原来没有任何 h1/h2（视觉审计里是唯一一个「没有页面标题」的工作台页）。
-        项目条已给出「这是哪个项目」，这里补上这一页是什么 + 一句话说明，
-        字号与 `PageHeader` 的一级标题同级，左边缘与其他工作台页对齐。
+        头部只留两层（#291 视觉统一）：
+        ① 本页标题 + 一句说明 + 面包屑 + 主次按钮（一行）；
+        ② 下面的报价概览卡（名称 / 状态 / 4 格指标）。
+        以前是「项目条 + 标题块 + 操作行 + 概览卡」四层，首屏被吃掉一半。
       */}
-      <div className="min-w-0">
-        <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>报价</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          调整设备清单、附加费用与备注；保存后可在业主版报价单里导出 PDF。
-        </p>
-      </div>
-
-      {/* 顶栏操作区（Untitled UI 面包屑 + 主次按钮） */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <Button
@@ -741,6 +734,10 @@ export function QuoteEditor({
             icon={<ChevronLeft />}
             label="全部报价"
           />
+          <h2 className={cn(WORKBENCH_SECTION_HEADING_CLASS, 'truncate')}>报价</h2>
+          <span className="hidden truncate text-xs text-muted-foreground lg:inline">
+            调整清单、费用与备注；保存后可导出 PDF
+          </span>
           {projectQuotes.length > 1 ? (
             <DropdownMenu
               alignment="start"

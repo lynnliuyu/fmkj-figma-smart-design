@@ -26,7 +26,7 @@ export const GET = mpRoute<{ id: string }>(async ({ user, params }) => {
   const project = await loadProject(user, params.id)
   if (!project) return fail(404, '项目不存在或已被删除')
   const flags = await getPluginFlags(relId(project.owner) ?? user.id)
-  if (!flags.proposal) return fail(403, '「方案演示」插件未启用')
+  if (!flags.proposal) return fail(403, '「方案演示」能力未启用')
   const data = await presentProjectTemplates(user, project.proposalTemplate)
   const editable =
     project.status !== 'archived' &&
@@ -49,7 +49,7 @@ export const PUT = mpRoute<{ id: string }>(async ({ request, user, params }) => 
   const project = await loadProject(user, params.id)
   if (!project) return fail(404, '项目不存在或已被删除')
   const flags = await getPluginFlags(relId(project.owner) ?? user.id)
-  if (!flags.proposal) return fail(403, '「方案演示」插件未启用')
+  if (!flags.proposal) return fail(403, '「方案演示」能力未启用')
   const result = await saveDeliverables(user, params.id, {
     proposalTemplate: text(body.template, 60) || null,
   })

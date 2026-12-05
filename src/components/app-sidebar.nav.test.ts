@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { homeNav, knxNav } from './app-sidebar'
+import { homeNav, sidebarSections } from './app-sidebar'
 
 /**
- * 侧边栏入口配置的纯数据回归：HA「智能家居」条目改用「客户端可用」标记后
- * 不应再被标成 beta；同时 KNX 的 Beta 显示保持不变（同一组件两种标记并存）。
+ * 侧边栏入口配置的纯数据回归。
+ *
+ * 2026-12-05（#291）：KNX 空占位页从侧栏移除（`/knx` 301 到 `/smart-home`）；
+ * 每个入口可以声明 `requires`（提供它的能力 id），能力被关闭时入口随之隐藏。
  * 这些断言只在 nav 常量层面，避免为测试硬改组件结构与渲染。
  */
 describe('侧边栏导航配置', () => {
@@ -16,9 +18,17 @@ describe('侧边栏导航配置', () => {
     expect('beta' in ha!).toBe(false)
   })
 
-  it('KNX 工程入口仍保留 Beta 标记', () => {
-    const knx = knxNav.find((i) => i.url === '/knx')
-    expect(knx).toBeDefined()
-    expect(knx!.beta).toBe(true)
+  it('KNX 不再作为侧栏入口', () => {
+    const urls = sidebarSections.flatMap((s) => s.items.map((i) => i.url))
+    expect(urls).not.toContain('/knx')
+  })
+
+  it('依赖能力的入口都声明了 requires，且 id 属于真实能力', () => {
+    const requires = sidebarSections
+      .flatMap((s) => s.items)
+      .map((i) => i.requires)
+      .filter((id): id is NonNullable<typeof id> => Boolean(id))
+    // 智能家居（ha-mcp）、名片（business-card）、模板中心（proposal）
+    expect(new Set(requires)).toEqual(new Set(['ha-mcp', 'business-card', 'proposal']))
   })
 })

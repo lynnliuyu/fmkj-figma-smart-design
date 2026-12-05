@@ -215,7 +215,7 @@ const DOC_GROUPS: NavGroup[] = [
         id: 'plugins',
         title: '能力中心全览（12 项能力）',
         keywords: '能力中心 房间分析 智能选型 AI识图 DWG 勘测 布线 采购 移交 售后',
-        headings: [{ id: 'pl-list', label: '全平台插件功能与挂载位置' }],
+        headings: [{ id: 'pl-list', label: '全平台能力与挂载位置' }],
       },
       {
         id: 'templates',
@@ -751,7 +751,7 @@ function SectionOverview({
           <li className="flex items-start gap-2">
             <Check className="mt-0.5 size-3.5 shrink-0 text-primary" />
             <span>
-              <strong className="text-foreground">核心极简 + 外围插件化：</strong>
+              <strong className="text-foreground">核心极简 + 外围能力化：</strong>
               主导航只保留最核心的「信息 → 点位 → 报价 → 合同 → 归档」五步，DWG
               转换、强弱电布线表、采购核验单等进阶工具全部收录在「能力中心」（共{' '}
               {manual.plugins.length} 项）里，点开即用。
@@ -916,7 +916,7 @@ function SectionProjects() {
           </li>
           <li>
             <strong>主平台与预算：</strong>选定主平台（米家 / Aqara Home / Apple Home / 华为鸿蒙智家
-            / KNX / Control4 / 网络弱电）后，智能选型插件会以此为依据自动过滤兼容型号。
+            / KNX / Control4 / 网络弱电）后，智能选型会以此为依据自动过滤兼容型号。
           </li>
           <li>
             <strong>归档与检索：</strong>
@@ -964,7 +964,7 @@ function SectionPointMap({ onNavigate }: { onNavigate: (id: DocSectionId) => voi
         <p className="text-xs leading-relaxed text-muted-foreground">
           支持一个项目内添加多张楼层图纸（如「地下室」「一层平面图」「二层平面图」）。上传
           PNG/JPG/WebP 图片时，内置裁剪器可自动收紧 CAD 图纸外围空白并归一化为 3:2
-          标准图纸；启用「DWG 转户型图」插件后可直接上传 <code className="font-mono">.dwg</code>{' '}
+          标准图纸；启用「DWG 转户型图」能力后可直接上传 <code className="font-mono">.dwg</code>{' '}
           文件自动转换为高清底图。
         </p>
       </section>
@@ -1294,7 +1294,7 @@ function SectionArchive() {
             ，仅保留房间、点位代号、型号规格與安装打勾核对栏。
           </li>
           <li>
-            <strong>工程扩展单据（需开启对应插件）：</strong>
+            <strong>工程扩展单据（需开启对应能力）：</strong>
             现场勘测单、强弱电布线与空开回路表、采购与备货核验单、场景与账号移交单。
           </li>
         </ul>
@@ -1318,7 +1318,7 @@ function SectionMembership() {
       <div className="space-y-2 border-b pb-5">
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">AI 积分与充值</h1>
         <p className="text-sm text-muted-foreground">
-          平台已取消会员分级：项目数、协作成员、AI 模型、方案模板与插件全部对所有账号开放，使用 AI
+          平台已取消会员分级：项目数、协作成员、AI 模型、方案模板与能力全部对所有账号开放，使用 AI
           能力时统一按积分扣除。
         </p>
       </div>
@@ -1531,7 +1531,7 @@ function SectionPlugins({ manual }: { manual: ManualData }) {
           <table className="w-full text-left text-xs">
             <thead className="border-b bg-muted/40">
               <tr>
-                <th className="px-4 py-2.5 font-semibold">插件名称</th>
+                <th className="px-4 py-2.5 font-semibold">能力名称</th>
                 <th className="px-3 py-2.5 font-semibold">挂载位置</th>
                 <th className="px-4 py-2.5 font-semibold">功能说明</th>
               </tr>

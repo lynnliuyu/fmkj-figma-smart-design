@@ -40,7 +40,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .catch(() => null)
   if (!project) return fail(404, '项目不存在或已被删除')
   if (!(await getPluginFlags(relId(project.owner) || user.id))['smart-select'])
-    return fail(404, '「智能选型」插件已关闭')
+    return fail(404, '「智能选型」能力已关闭')
 
   const catalog = await getCatalog()
   const byId = new Map(catalog.map((p) => [p.id, p]))

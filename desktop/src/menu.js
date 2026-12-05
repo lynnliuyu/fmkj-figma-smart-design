@@ -81,8 +81,8 @@ function buildAppMenu(ctx) {
       { label: '项目', accelerator: 'CmdOrCtrl+1', click: () => ctx.navigate('/projects') },
       { label: '产品库', accelerator: 'CmdOrCtrl+2', click: () => ctx.navigate('/products') },
       separator,
-      { label: '插件市场', accelerator: 'CmdOrCtrl+3', click: () => ctx.navigate('/plugins') },
-      { label: '会员与积分', accelerator: 'CmdOrCtrl+4', click: () => ctx.navigate('/membership') },
+      { label: '能力中心', accelerator: 'CmdOrCtrl+3', click: () => ctx.navigate('/capabilities') },
+      { label: '积分与账单', accelerator: 'CmdOrCtrl+4', click: () => ctx.navigate('/membership') },
       { label: '设置', accelerator: 'CmdOrCtrl+5', click: () => ctx.navigate('/settings') },
     ],
   }

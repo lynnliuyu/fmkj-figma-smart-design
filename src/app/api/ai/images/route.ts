@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ ok: false, error: '请先登录' }, { status: 401 })
   const flags = await getPluginFlags(user.id)
   if (!flags['ai-copilot'])
-    return NextResponse.json({ ok: false, error: 'AI 插件已关闭' }, { status: 404 })
+    return NextResponse.json({ ok: false, error: 'AI 能力已关闭' }, { status: 404 })
   if (!imageGenerationConfigured()) {
     return NextResponse.json(
       { ok: false, error: '服务器尚未配置 AI_BAILIAN_TOKEN_PLAN_KEY' },
