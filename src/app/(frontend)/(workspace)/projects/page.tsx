@@ -5,7 +5,7 @@ import type { Where } from 'payload'
 
 import { EmptyState } from '@/components/empty-state'
 import { FilterTabs } from '@/components/filter-tabs'
-import { PageHeader } from '@/components/page-header'
+import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
@@ -197,7 +197,7 @@ export default async function ProjectsPage({
   ) : null
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <section className={WORKBENCH_PAGE_CLASS}>
       <PageHeader
         title="项目工作台"
         description={
@@ -209,9 +209,7 @@ export default async function ProjectsPage({
               </span>{' '}
               个
             </>
-          ) : (
-            '管理全屋智能设计项目、户型彩平点位图、多版本报价与交付归档'
-          )
+          ) : undefined
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">

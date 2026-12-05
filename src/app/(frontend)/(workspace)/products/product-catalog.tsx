@@ -1,12 +1,13 @@
 'use client'
 
 import Image from 'next/image'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ImageIcon } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 
 import { DeviceSymbol } from '@/components/device-symbol'
+import { useWorkspaceChrome } from '@/components/workspace-chrome'
 import type { CatalogProduct } from '@/lib/cached-data'
 import { categoryOf, deviceTypeOf } from '@/lib/device-types'
 import { PRICE_PENDING_LABEL, formatYuan, type ProductView } from '@/lib/product-display'
@@ -33,23 +34,47 @@ export function ProductCatalog({
   /** 成员（启用中）才显示快捷编辑。服务端仍会再校验一次。 */
   canEdit: boolean
 }) {
+  const { activeRightPanel, setActiveRightPanel } = useWorkspaceChrome()
   const [openId, setOpenId] = useState<string | null>(null)
   // 保存成功后覆盖单个产品：抽屉关闭前列表立刻反映新价格，不必等整页刷新。
   const [patched, setPatched] = useState<Record<string, CatalogProduct>>({})
   const items = products.map((p) => patched[p.id] ?? p)
   const selected = openId ? (items.find((p) => p.id === openId) ?? null) : null
 
+  // 右侧抽屉与 AI 副驾互斥：AI 展开时自动收起详情，避免两栏并开
+  useEffect(() => {
+    if (activeRightPanel === 'ai' && openId !== null) {
+      setOpenId(null)
+    }
+  }, [activeRightPanel, openId])
+
+  useEffect(() => {
+    return () => {
+      setActiveRightPanel((prev) => (prev === 'detail' ? 'none' : prev))
+    }
+  }, [setActiveRightPanel])
+
+  const openDetail = (id: string) => {
+    setOpenId(id)
+    setActiveRightPanel('detail')
+  }
+
+  const closeDetail = () => {
+    setOpenId(null)
+    setActiveRightPanel((prev) => (prev === 'detail' ? 'none' : prev))
+  }
+
   return (
     <>
       {view === 'list' ? (
-        <ProductListView items={items} showStatus={showStatus} onOpen={setOpenId} />
+        <ProductListView items={items} showStatus={showStatus} onOpen={openDetail} />
       ) : (
-        <ProductGalleryView items={items} showStatus={showStatus} onOpen={setOpenId} />
+        <ProductGalleryView items={items} showStatus={showStatus} onOpen={openDetail} />
       )}
       <ProductDetailDrawer
         product={selected}
         canEdit={canEdit}
-        onClose={() => setOpenId(null)}
+        onClose={closeDetail}
         onSaved={(next) => setPatched((prev) => ({ ...prev, [next.id]: next }))}
       />
     </>

@@ -1945,14 +1945,11 @@ function MarginCapsule({
     )
   }
   return (
-    <div className="sticky bottom-4 z-30 flex w-fit max-w-full items-center self-end rounded-full bg-foreground text-background shadow-xl print:hidden">
+    <div className="sticky bottom-4 z-30 flex w-fit max-w-full items-center self-end rounded-lg border border-border bg-card text-foreground shadow-sm print:hidden">
       <Popover
         label="内部毛利核算"
-        // 原 `side="top" align="end"` → 官方 `placement` / `alignment`。
         placement="above"
         alignment="end"
-        // 原 `PopupContent className="w-80"`：`w-80` = 320。padding 保持官方默认 3 —— 原浮层
-        // 有内边距（内容直接贴 PopoverContent，没有 p-0），转官方后默认 12px 与之相当。
         width={320}
         content={
           <>
@@ -1973,7 +1970,7 @@ function MarginCapsule({
               ]
                 .filter(Boolean)
                 .join(' · ') || '暂无'}
-              。仅你自己可见，不会打印或出现在分享页。
+              。仅自己可见，不会出现在打印与分享页。
             </p>
             <GuardedLink
               href="/settings#cost"
@@ -1986,7 +1983,7 @@ function MarginCapsule({
       >
         <button
           type="button"
-          className="flex h-10 items-center gap-2.5 rounded-l-full pr-2 pl-4 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="flex h-9 items-center gap-2 rounded-l-lg pr-2 pl-3 text-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           aria-label="查看内部毛利核算"
         >
           <span
@@ -1996,20 +1993,20 @@ function MarginCapsule({
               tone === 'below' ? 'bg-destructive' : tone === 'near' ? 'bg-warning' : 'bg-success',
             )}
           />
-          <span className="text-background/70">毛利</span>
+          <span className="text-muted-foreground">毛利</span>
           <span className="font-semibold tabular-nums">{yuan(margin.profit)}</span>
-          <span className="tabular-nums text-background/80">{pct(margin.rate)}</span>
+          <span className="tabular-nums text-muted-foreground">{pct(margin.rate)}</span>
         </button>
       </Popover>
-      <span aria-hidden className="h-5 w-px bg-background/20" />
+      <span aria-hidden className="h-4 w-px bg-border" />
       <button
         type="button"
         onClick={onToggle}
-        className="flex h-10 items-center rounded-r-full pr-3.5 pl-2.5 text-background/70 transition-colors hover:text-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="flex h-9 items-center rounded-r-lg pr-3 pl-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         aria-label="隐藏内部成本（防止业主看到）"
         title="隐藏内部成本（防止业主看到）"
       >
-        <Eye className="size-4" />
+        <Eye className="size-3.5" />
       </button>
     </div>
   )

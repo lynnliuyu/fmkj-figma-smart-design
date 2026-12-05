@@ -23,6 +23,10 @@ describe('侧边栏导航配置', () => {
     expect(urls).not.toContain('/knx')
   })
 
+  it('侧栏收敛为「工作区 / 工具」两组', () => {
+    expect(sidebarSections.map((s) => s.title)).toEqual(['工作区', '工具'])
+  })
+
   it('依赖能力的入口都声明了 requires，且 id 属于真实能力', () => {
     const requires = sidebarSections
       .flatMap((s) => s.items)

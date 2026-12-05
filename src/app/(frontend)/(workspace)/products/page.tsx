@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Download,
   LayoutGrid,
   List,
   PackageSearch,
@@ -227,40 +226,29 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           <>
             <span className="tabular-nums">{byStatus.length}</span> 个
             {f.status === 'inactive' ? '下架' : f.status === 'all' ? '' : '在售'}产品 ·{' '}
-            <span className="tabular-nums">{brands.length}</span>{' '}
-            个品牌，点位与报价共用同一套设备分类
+            <span className="tabular-nums">{brands.length}</span> 个品牌
           </>
         }
         actions={
-          <>
-            <Form action="/products" className="flex w-full items-center gap-2 sm:w-auto">
-              {KEYS.filter((k) => !['q', 'page'].includes(k) && f[k]).map((k) => (
-                <input key={k} type="hidden" name={k} value={f[k]} />
-              ))}
-              <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
-                <Search
-                  aria-hidden
-                  className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-muted-foreground"
-                />
-                <SearchField
-                  name="q"
-                  defaultValue={f.q}
-                  placeholder="搜索名称、SKU、型号、品牌"
-                  ariaLabel="搜索产品"
-                  controlClassName="pl-9"
-                />
-              </div>
-              <SearchSubmit />
-            </Form>
-            <Button
-              variant="secondary"
-              size="sm"
-              isDisabled
-              icon={<Download />}
-              label="从京东导入（即将接通）"
-              tooltip="京东商品接口接通后，可按商品编号自动拉取图片与参考价；现在可先在产品详情里录入商品编号"
-            />
-          </>
+          <Form action="/products" className="flex w-full items-center gap-2 sm:w-auto">
+            {KEYS.filter((k) => !['q', 'page'].includes(k) && f[k]).map((k) => (
+              <input key={k} type="hidden" name={k} value={f[k]} />
+            ))}
+            <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+              <Search
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <SearchField
+                name="q"
+                defaultValue={f.q}
+                placeholder="搜索名称、SKU、型号、品牌"
+                ariaLabel="搜索产品"
+                controlClassName="pl-9"
+              />
+            </div>
+            <SearchSubmit />
+          </Form>
         }
       />
 

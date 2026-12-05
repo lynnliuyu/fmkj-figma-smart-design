@@ -15,10 +15,7 @@ const MODES = [
 ] as const
 
 /**
- * 外观：颜色模式。
- *
- * 2026-12-05（#291）：多套彩色「组件主题」下线，只保留本地品牌主题（繁梦紫），
- * 所以这里只留浅色 / 深色 / 跟随系统三项，和顶栏外观菜单完全一致。
+ * 外观：颜色模式（Linear 极简浅色 / 深色 / 跟随系统）。
  */
 export function AppearanceSettings() {
   const { theme, setTheme } = useTheme()
@@ -27,7 +24,11 @@ export function AppearanceSettings() {
   useEffect(() => setMounted(true), [])
 
   return (
-    <Panel id="appearance" title="外观" description="颜色模式，仅保存在当前浏览器">
+    <Panel
+      id="appearance"
+      title="外观与界面风格"
+      description="选择工作台配色模式，配置仅保存在当前浏览器并同步到桌面端窗口外壳"
+    >
       <div className="flex flex-col gap-2.5">
         <p id="appearance-mode" className="text-sm font-medium text-foreground">
           颜色模式
@@ -50,7 +51,8 @@ export function AppearanceSettings() {
           ))}
         </Grid>
         <p className="text-xs text-muted-foreground">
-          全站统一使用繁梦紫品牌主题，不再提供多套彩色主题切换。
+          工作台采用 Linear 极简双主题体系（浅色 / 深色 /
+          跟随系统），切换后即时作用于所有工作区页面。
         </p>
       </div>
     </Panel>
