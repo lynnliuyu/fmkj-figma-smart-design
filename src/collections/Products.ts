@@ -4,16 +4,11 @@ import { CACHE_TAGS, expireOnChange, expireOnDelete } from '@/lib/cache-tags'
 import { categoryOfType, DEVICE_TYPE_OPTIONS, isDeviceType } from '@/lib/device-types'
 
 import { cmsAdminOnly, cmsAdminOrMember } from '@/lib/access'
+import { isValidJdSku, isValidJdUrl, resolveJdFields } from '@/lib/product-jd'
+import { PRODUCT_PLATFORMS } from '@/lib/product-platforms'
 
-export const PRODUCT_PLATFORMS = [
-  'Apple Home',
-  '米家',
-  '华为',
-  '涂鸦',
-  'Matter',
-  'KNX',
-  '通用',
-] as const
+// 适用生态字典的唯一来源在 lib（服务端校验与单测共用），这里继续导出以兼容既有引用。
+export { PRODUCT_PLATFORMS }
 
 export const Products: CollectionConfig = {
   slug: 'products',
@@ -35,9 +30,20 @@ export const Products: CollectionConfig = {
   },
   hooks: {
     beforeValidate: [
-      // 分类由设备类型自动带出，保证产品库只有字典里的 11 个类别。
+      // 分类由设备类型自动带出，保证产品库只有字典里的 11 个类别；
+      // 京东商品编号 / 链接也在这里归一（后台表单与抽屉快捷编辑走同一条路径）：
+      // 粘贴完整商品链接会抽出纯数字编号，只填编号会补出标准商品链接。
       async ({ data, originalDoc, req }) => {
         if (!data) return data
+        const rawSku = data.jdSkuId === undefined ? originalDoc?.jdSkuId : data.jdSkuId
+        const rawUrl = data.jdUrl === undefined ? originalDoc?.jdUrl : data.jdUrl
+        if (rawSku || rawUrl) {
+          const jd = resolveJdFields(rawSku, rawUrl)
+          if (jd.ok) {
+            data.jdSkuId = jd.jdSkuId
+            data.jdUrl = jd.jdUrl
+          }
+        }
         const type = data.deviceType ?? originalDoc?.deviceType
         const slug = categoryOfType(type)?.slug
         if (!slug) return data
@@ -150,6 +156,45 @@ export const Products: CollectionConfig = {
           label: '核对时间',
           type: 'date',
           admin: { description: '写入参考价的时间；留空表示未核对。' },
+        },
+      ],
+    },
+    // ── 京东商品信息（issue #297 预留，纯增量可空列）──────────────────
+    // 现在只做人工录入与展示；后续接京东接口时用它自动拉图拉价，
+    // `jdPriceSyncedAt` 由同步任务写入（后台与快捷编辑都只读）。
+    {
+      type: 'collapsible',
+      label: '京东商品（为后续自动拉图 / 拉价预留）',
+      admin: { initCollapsed: true },
+      fields: [
+        {
+          name: 'jdSkuId',
+          label: '京东商品编号',
+          type: 'text',
+          index: true,
+          validate: (value: unknown) =>
+            isValidJdSku(value) || '京东商品编号只能是 5~20 位数字，或直接粘贴京东商品链接',
+          admin: {
+            description:
+              '纯数字商品号（如 100012345678）。直接粘贴 https://item.jd.com/100012345678.html 会自动提取编号并补出链接。',
+          },
+        },
+        {
+          name: 'jdUrl',
+          label: '京东商品链接',
+          type: 'text',
+          validate: (value: unknown) =>
+            isValidJdUrl(value) || '只能填写 https://*.jd.com 的京东商品链接',
+          admin: { description: '只接受 https://*.jd.com 的链接；留空时按商品编号自动生成。' },
+        },
+        {
+          name: 'jdPriceSyncedAt',
+          label: '京东价格同步时间',
+          type: 'date',
+          admin: {
+            readOnly: true,
+            description: '接京东接口后由同步任务自动写入；人工录入不影响对外售价。',
+          },
         },
       ],
     },

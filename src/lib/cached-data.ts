@@ -36,6 +36,9 @@ export type CatalogProduct = {
   shortName?: string | null
   sku: string
   price: number
+  /** 参考价（电商到手价），留空表示未核对；「缺参考价」筛选就看它 */
+  marketPrice?: number | null
+  priceCheckedAt?: string | null
   cost: number | null
   unit: string
   stock: number | null
@@ -43,6 +46,10 @@ export type CatalogProduct = {
   platforms: string[]
   status: string
   deviceType: string | null
+  /** 京东商品编号 / 链接：人工录入，后续接京东接口时自动拉图拉价（issue #297） */
+  jdSkuId?: string | null
+  jdUrl?: string | null
+  jdPriceSyncedAt?: string | null
   tags: string[]
   updatedAt: string
   brand: { id: string; name: string; slug: string; logo: string | null } | null
@@ -53,7 +60,47 @@ export type CatalogProduct = {
   categorySlug?: string | null
 }
 
-export const getCatalog = memoize('catalog-products-v5', [CACHE_TAGS.catalog], TTL, () =>
+/**
+ * Payload 产品文档 → 列表用的 CatalogProduct。
+ * 列表读取与抽屉保存后的回传都走这里，避免两套映射把字段越改越偏。
+ */
+export function toCatalogProduct(p: Product): CatalogProduct {
+  const b = typeof p.brand === 'object' ? (p.brand as Brand | null) : null
+  const c = typeof p.category === 'object' ? (p.category as Category | null) : null
+  const m = typeof p.image === 'object' ? (p.image as Media | null) : null
+  const logo = b && typeof b.logo === 'object' ? (b.logo as Media | null) : null
+  const imgUrl = resolveMediaUrl(m)
+  const logoUrl = resolveMediaUrl(logo)
+  const deviceType = p.deviceType ?? null
+  return {
+    id: String(p.id),
+    name: p.name,
+    shortName: p.shortName?.trim() || null,
+    sku: p.sku,
+    price: p.price,
+    marketPrice: typeof p.marketPrice === 'number' ? p.marketPrice : null,
+    priceCheckedAt: p.priceCheckedAt ?? null,
+    cost: typeof p.cost === 'number' ? p.cost : null,
+    unit: p.unit,
+    stock: typeof p.stock === 'number' ? p.stock : null,
+    description: p.description ?? null,
+    platforms: (p.platforms ?? []) as string[],
+    status: p.status ?? 'active',
+    deviceType,
+    jdSkuId: p.jdSkuId ?? null,
+    jdUrl: p.jdUrl ?? null,
+    jdPriceSyncedAt: p.jdPriceSyncedAt ?? null,
+    tags: (p.tags ?? []) as string[],
+    updatedAt: p.updatedAt,
+    brand: b ? { id: String(b.id), name: b.name, slug: b.slug, logo: logoUrl } : null,
+    category: c ? { id: String(c.id), name: c.name, slug: c.slug } : null,
+    image: m && imgUrl ? { id: String(m.id), url: imgUrl, alt: m.alt ?? p.name } : null,
+    searchText: `${p.name} ${p.sku} ${b?.name ?? ''} ${p.description ?? ''}`.toLowerCase(),
+    categorySlug: deviceTypeOf(deviceType)?.category ?? c?.slug ?? null,
+  }
+}
+
+export const getCatalog = memoize('catalog-products-v6', [CACHE_TAGS.catalog], TTL, () =>
   loadCatalog(),
 )
 
@@ -71,6 +118,8 @@ export async function loadCatalog(user?: User): Promise<CatalogProduct[]> {
       shortName: true,
       sku: true,
       price: true,
+      marketPrice: true,
+      priceCheckedAt: true,
       cost: true,
       unit: true,
       stock: true,
@@ -78,6 +127,9 @@ export async function loadCatalog(user?: User): Promise<CatalogProduct[]> {
       platforms: true,
       status: true,
       deviceType: true,
+      jdSkuId: true,
+      jdUrl: true,
+      jdPriceSyncedAt: true,
       tags: true,
       updatedAt: true,
       brand: true,
@@ -90,36 +142,7 @@ export async function loadCatalog(user?: User): Promise<CatalogProduct[]> {
       media: { url: true, filename: true, alt: true },
     },
   })
-  return (result.docs as Product[]).map((p) => {
-    const b = typeof p.brand === 'object' ? (p.brand as Brand | null) : null
-    const c = typeof p.category === 'object' ? (p.category as Category | null) : null
-    const m = typeof p.image === 'object' ? (p.image as Media | null) : null
-    const logo = b && typeof b.logo === 'object' ? (b.logo as Media | null) : null
-    const imgUrl = resolveMediaUrl(m)
-    const logoUrl = resolveMediaUrl(logo)
-    const deviceType = p.deviceType ?? null
-    return {
-      id: String(p.id),
-      name: p.name,
-      shortName: p.shortName?.trim() || null,
-      sku: p.sku,
-      price: p.price,
-      cost: typeof p.cost === 'number' ? p.cost : null,
-      unit: p.unit,
-      stock: typeof p.stock === 'number' ? p.stock : null,
-      description: p.description ?? null,
-      platforms: (p.platforms ?? []) as string[],
-      status: p.status ?? 'active',
-      deviceType,
-      tags: (p.tags ?? []) as string[],
-      updatedAt: p.updatedAt,
-      brand: b ? { id: String(b.id), name: b.name, slug: b.slug, logo: logoUrl } : null,
-      category: c ? { id: String(c.id), name: c.name, slug: c.slug } : null,
-      image: m && imgUrl ? { id: String(m.id), url: imgUrl, alt: m.alt ?? p.name } : null,
-      searchText: `${p.name} ${p.sku} ${b?.name ?? ''} ${p.description ?? ''}`.toLowerCase(),
-      categorySlug: deviceTypeOf(deviceType)?.category ?? c?.slug ?? null,
-    }
-  })
+  return (result.docs as Product[]).map(toCatalogProduct)
 }
 
 export const getCategories = memoize(

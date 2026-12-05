@@ -25,6 +25,10 @@ export default tseslint.config(
       'src/payload-types.ts', // Payload 生成
       'src/themes/**', // Astryx theme build 产物
       'scripts/**', // 一次性脚本，不进产品代码质量门禁
+      // 证据目录（截图脚本 / 夹具），本地存在且不进 git；
+      // 忽略它，`pnpm verify` 才能在任何有证据残留的工作区里复跑。
+      '.artifacts/**',
+      '.export-artifacts/**',
       'public/workers/**', // 上游 MLightCAD worker（vendored，未改写）
       'public/cad-data/**', // 上游字体/模板/合成样例（vendored/生成）
       '**/*.test.ts',
