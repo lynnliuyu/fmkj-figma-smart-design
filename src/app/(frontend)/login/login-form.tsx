@@ -402,7 +402,7 @@ export function LoginForm({
       </div>
       <Button
         type="submit"
-        className="h-10 w-full rounded-full bg-foreground text-background hover:bg-foreground/85"
+        className="h-10 w-full rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
         isDisabled={loading}
         isLoading={loading}
         icon={<LogIn />}
@@ -587,7 +587,7 @@ export function LoginForm({
       </div>
       <Button
         type="submit"
-        className="h-10 w-full rounded-full bg-foreground text-background hover:bg-foreground/85"
+        className="h-10 w-full rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
         isDisabled={loading}
         isLoading={loading}
         icon={<UserPlus />}
@@ -687,7 +687,7 @@ export function LoginForm({
           </div>
           <Button
             type="submit"
-            className="h-10 w-full rounded-full bg-foreground text-background hover:bg-foreground/85"
+            className="h-10 w-full rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
             isDisabled={loading}
             isLoading={loading}
             label={loading ? '正在重置密码…' : '重置密码并登录'}

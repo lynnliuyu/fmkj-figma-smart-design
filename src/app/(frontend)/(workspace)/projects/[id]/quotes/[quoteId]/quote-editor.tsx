@@ -57,7 +57,7 @@ import {
 import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useToast } from '@astryxdesign/core/Toast'
-import { WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 import { Tooltip } from '@astryxdesign/core/Tooltip'
 import { contractStatusLabel } from '@/lib/contracts'
 import { DEVICE_TYPE_ORDER, deviceTypeLabel } from '@/lib/device-types'
@@ -703,7 +703,7 @@ export function QuoteEditor({
   )
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5 pb-6">
+    <section className={cn(WORKBENCH_PAGE_CLASS, 'pb-6')}>
       <SwapProductDialog
         open={Boolean(swapLine)}
         onOpenChange={(o) => !o && setSwapKey(null)}
@@ -735,9 +735,6 @@ export function QuoteEditor({
             label="全部报价"
           />
           <h2 className={cn(WORKBENCH_SECTION_HEADING_CLASS, 'truncate')}>报价</h2>
-          <span className="hidden truncate text-xs text-muted-foreground lg:inline">
-            调整清单、费用与备注；保存后可导出 PDF
-          </span>
           {projectQuotes.length > 1 ? (
             <DropdownMenu
               alignment="start"
@@ -789,6 +786,14 @@ export function QuoteEditor({
               variant="neutral"
               className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
               label={'未保存修改'}
+            />
+          ) : null}
+          {margin ? (
+            <MarginCapsule
+              margin={margin}
+              settings={costSettings}
+              hidden={hideInternal}
+              onToggle={toggleInternal}
             />
           ) : null}
           <Button
@@ -1340,10 +1345,12 @@ export function QuoteEditor({
                       </span>
                       <div className="min-w-0 flex-1">
                         <QuoteItemName item={l} className="text-sm font-medium leading-snug" />
-                        <div className="mt-0.5 flex min-w-0 items-center gap-x-2 text-xs text-muted-foreground">
-                          <span className="min-w-0 flex-1 truncate">
+                        <div className="mt-0.5 flex min-w-0 items-center gap-x-2.5 text-xs text-muted-foreground">
+                          <span className="min-w-0 truncate">
                             {[
-                              l.deviceType ? deviceTypeLabel(l.deviceType) : null,
+                              l.deviceType && deviceTypeLabel(l.deviceType) !== l.name
+                                ? deviceTypeLabel(l.deviceType)
+                                : null,
                               l.sku,
                               l.unit && `单位：${l.unit}`,
                             ]
@@ -1508,10 +1515,12 @@ export function QuoteEditor({
                               </span>
                               <div className="min-w-0 flex-1">
                                 <QuoteItemName item={l} className="font-medium" />
-                                <div className="mt-0.5 flex min-w-0 items-center gap-x-2 text-xs text-muted-foreground">
-                                  <span className="min-w-0 flex-1 truncate">
+                                <div className="mt-0.5 flex min-w-0 items-center gap-x-2.5 text-xs text-muted-foreground">
+                                  <span className="min-w-0 truncate">
                                     {[
-                                      l.deviceType ? deviceTypeLabel(l.deviceType) : null,
+                                      l.deviceType && deviceTypeLabel(l.deviceType) !== l.name
+                                        ? deviceTypeLabel(l.deviceType)
+                                        : null,
                                       l.sku,
                                       l.unit && `单位：${l.unit}`,
                                     ]
@@ -1794,15 +1803,6 @@ export function QuoteEditor({
           </Field>
         </div>
       </AstryxCard>
-
-      {margin ? (
-        <MarginCapsule
-          margin={margin}
-          settings={costSettings}
-          hidden={hideInternal}
-          onToggle={toggleInternal}
-        />
-      ) : null}
     </section>
   )
 }
@@ -1916,7 +1916,7 @@ function MarginBreakdown({
   )
 }
 
-/** 内部毛利胶囊：粘性停靠在报价内容列右下角，不越界盖住右侧 AI 面板或底部备注。 */
+/** 内部毛利摘要条：嵌入顶栏操作组，不再悬浮遮挡表格或页尾表单。 */
 function MarginCapsule({
   margin,
   settings,
@@ -1935,20 +1935,20 @@ function MarginCapsule({
         type="button"
         variant="secondary"
         onClick={onToggle}
-        className="sticky bottom-4 z-30 size-10 self-end rounded-full bg-background shadow-lg print:hidden"
+        className="h-8 w-8 border-border bg-background print:hidden"
         aria-label="显示内部成本与毛利"
         tooltip="显示内部成本与毛利"
         label="显示内部成本与毛利"
         icon={<EyeOff />}
-        size="md"
+        size="sm"
       />
     )
   }
   return (
-    <div className="sticky bottom-4 z-30 flex w-fit max-w-full items-center self-end rounded-lg border border-border bg-card text-foreground shadow-sm print:hidden">
+    <div className="flex h-8 w-fit max-w-full items-center rounded-md border border-border bg-background text-foreground print:hidden">
       <Popover
         label="内部毛利核算"
-        placement="above"
+        placement="below"
         alignment="end"
         width={320}
         content={
@@ -1983,7 +1983,7 @@ function MarginCapsule({
       >
         <button
           type="button"
-          className="flex h-9 items-center gap-2 rounded-l-lg pr-2 pl-3 text-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="flex h-full items-center gap-1.5 rounded-l-md px-2.5 text-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           aria-label="查看内部毛利核算"
         >
           <span
@@ -2002,7 +2002,7 @@ function MarginCapsule({
       <button
         type="button"
         onClick={onToggle}
-        className="flex h-9 items-center rounded-r-lg pr-3 pl-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="flex h-full items-center rounded-r-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         aria-label="隐藏内部成本（防止业主看到）"
         title="隐藏内部成本（防止业主看到）"
       >

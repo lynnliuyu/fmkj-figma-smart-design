@@ -9,9 +9,14 @@ import { Grid } from '@astryxdesign/core/Grid'
 import { SelectableCard } from '@astryxdesign/core/SelectableCard'
 
 const MODES = [
-  { value: 'light', label: '浅色', icon: Sun },
-  { value: 'dark', label: '深色', icon: Moon },
-  { value: 'system', label: '跟随系统', icon: Monitor },
+  { value: 'light', label: '浅色', desc: '高对比日间亮色画布，同步桌面窗口', icon: Sun },
+  { value: 'dark', label: '深色', desc: '低眩光线性暗黑画布，专注长时间画图', icon: Moon },
+  {
+    value: 'system',
+    label: '跟随系统',
+    desc: '随 macOS / Windows 系统外观自动切换',
+    icon: Monitor,
+  },
 ] as const
 
 /**
@@ -24,37 +29,23 @@ export function AppearanceSettings() {
   useEffect(() => setMounted(true), [])
 
   return (
-    <Panel
-      id="appearance"
-      title="外观与界面风格"
-      description="选择工作台配色模式，配置仅保存在当前浏览器并同步到桌面端窗口外壳"
-    >
-      <div className="flex flex-col gap-2.5">
-        <p id="appearance-mode" className="text-sm font-medium text-foreground">
-          颜色模式
-        </p>
-        {/* 官方 SelectableCard 的选中态是整卡内描边，没有角落圆点；
-            单选互斥由受控 state 保证（点已选项不改变选择）。 */}
-        <Grid columns={3} gap={2} role="group" aria-labelledby="appearance-mode">
-          {MODES.map(({ value, label, icon: Icon }) => (
-            <SelectableCard
-              key={value}
-              label={label}
-              isSelected={mounted && (theme ?? 'system') === value}
-              onChange={() => setTheme(value)}
-              padding={3}
-              className="flex flex-col items-start gap-2"
-            >
-              <Icon className="size-4 text-muted-foreground" />
-              <span className="text-sm">{label}</span>
-            </SelectableCard>
-          ))}
-        </Grid>
-        <p className="text-xs text-muted-foreground">
-          工作台采用 Linear 极简双主题体系（浅色 / 深色 /
-          跟随系统），切换后即时作用于所有工作区页面。
-        </p>
-      </div>
+    <Panel id="appearance" title="主题外观">
+      <Grid columns={3} gap={2} role="group" aria-label="主题外观模式">
+        {MODES.map(({ value, label, desc, icon: Icon }) => (
+          <SelectableCard
+            key={value}
+            label={label}
+            isSelected={mounted && (theme ?? 'system') === value}
+            onChange={() => setTheme(value)}
+            padding={3}
+            className="flex flex-col items-start gap-1.5"
+          >
+            <Icon className="size-4 text-muted-foreground" />
+            <span className="text-sm font-medium">{label}</span>
+            <span className="text-xs leading-snug text-muted-foreground">{desc}</span>
+          </SelectableCard>
+        ))}
+      </Grid>
     </Panel>
   )
 }

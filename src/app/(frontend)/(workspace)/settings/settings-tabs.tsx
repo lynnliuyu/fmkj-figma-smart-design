@@ -69,20 +69,27 @@ export function SettingsTabs({ tabs }: { tabs: SettingsTab[] }) {
   return (
     <div className="flex flex-col gap-4">
       <TabList
+        role="tablist"
         value={active}
         onChange={(v: string) => select(v)}
         layout="fill"
         aria-label="设置分区"
-        className="sticky top-12 z-10 rounded-[var(--radius-container)] bg-card p-1.5 shadow-2xs ring-1 ring-border"
+        className="sticky top-0 z-10 rounded-[var(--radius-container)] border border-border bg-card p-1"
       >
         {tabs.map((tab) => (
-          <Tab key={tab.id} value={tab.id} label={tab.label} />
+          <Tab key={tab.id} value={tab.id} panelId={tab.id} label={tab.label} />
         ))}
       </TabList>
       {/* 每个面板都保留自己的 id：老链接 `/settings#settings-cost`、
           e2e 里的锚点跳转与 `scrollIntoView` 都靠它定位。 */}
       {tabs.map((tab) => (
-        <div key={tab.id} id={tab.id} hidden={tab.id !== active} className="scroll-mt-24">
+        <div
+          key={tab.id}
+          id={tab.id}
+          role="tabpanel"
+          hidden={tab.id !== active}
+          className="scroll-mt-24"
+        >
           {tab.panel}
         </div>
       ))}

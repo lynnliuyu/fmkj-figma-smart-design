@@ -1,4 +1,4 @@
-import { PageHeader } from '@/components/page-header'
+import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
 import {
@@ -54,10 +54,9 @@ export default async function PluginsPage({
   })).filter((s) => s.items.length > 0)
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <section className={WORKBENCH_PAGE_CLASS}>
       <PageHeader
         title="能力中心"
-        description="点开即用，按 AI 积分计费。"
         actions={
           <StageFilterTabs
             label="阶段"

@@ -47,7 +47,7 @@ export function PluginList({
       <ListItem
         key={p.id}
         id={p.id}
-        href={`/plugins/${p.id}`}
+        href={`/capabilities/${p.id}`}
         isSelected={selected}
         startContent={
           <span
@@ -62,16 +62,7 @@ export function PluginList({
           </span>
         }
         label={p.name}
-        description={
-          <span className="block">
-            {p.tagline}
-            {p.entry ? (
-              <span className={cn('block text-xs', pending ? 'text-muted-foreground' : '')}>
-                入口：{p.entry}
-              </span>
-            ) : null}
-          </span>
-        }
+        description={p.tagline}
         endContent={
           pending ? (
             <Badge variant="neutral" className="shrink-0 text-xs" label="规划中" />

@@ -5,7 +5,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { BookOpen, Check, Coins, Gift, History } from 'lucide-react'
 
-import { PageHeader } from '@/components/page-header'
+import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Card as AstryxCard } from '@astryxdesign/core/Card'
@@ -104,10 +104,10 @@ export function MembershipClient({
   }
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <section className={WORKBENCH_PAGE_CLASS}>
       <PageHeader
-        title="会员与积分"
-        description="平台所有功能统一按 AI 积分扣除，不再区分会员等级。可用兑换码充值积分，完成绑定与成长任务也可领取积分。"
+        title="积分与账单"
+        description="AI 积分按次扣费，支持兑换码充值"
         actions={
           <Button
             variant="secondary"
@@ -115,16 +115,16 @@ export function MembershipClient({
             href="/docs#ai-billing"
             as={Link}
             icon={<BookOpen />}
-            label="使用文档与计费规则"
+            label="计费说明"
           />
         }
       />
 
       <AstryxCard
         padding={0}
-        className="overflow-hidden border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
+        className="overflow-hidden border border-border bg-card text-sm text-card-foreground shadow-none"
       >
-        <div className="flex flex-wrap items-start justify-between gap-4 bg-linear-to-br from-primary/10 via-transparent to-transparent px-6 py-5">
+        <div className="flex flex-wrap items-start justify-between gap-4 px-6 py-5">
           <div className="space-y-1">
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Coins className="size-3.5" />
@@ -133,15 +133,13 @@ export function MembershipClient({
             <p className="text-3xl font-semibold tabular-nums">
               {initial.aiCredits.toLocaleString('zh-CN')}
             </p>
-            <p className="text-xs text-muted-foreground">{initial.upgradeHint}</p>
           </div>
         </div>
       </AstryxCard>
 
-      {/* py-4 反推：block 16px → padding={4}，槽的块向坍缩不影响（无 header） */}
       <AstryxCard
         padding={0}
-        className="border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
+        className="border border-border bg-card text-sm text-card-foreground shadow-none"
       >
         <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-2 text-sm font-medium">
@@ -179,36 +177,28 @@ export function MembershipClient({
         // py-5 反推：block 20px；header 到 content 再 12px → pb-3（pb-5 的 header 与 content 的 pt-5 取 max）
         <AstryxCard
           padding={0}
-          className="border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
+          className="overflow-hidden border border-border bg-card text-sm text-card-foreground shadow-none"
         >
-          <div className="px-5 pt-5 pb-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2 font-heading text-base font-semibold tracking-tight">
-                  <Gift className="size-4 text-primary" />
-                  积分任务与绑定奖励
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  绑定邮箱赠 10 积分、绑定微信小程序赠 10 积分、关注公众号赠 5
-                  积分；每项任务每个账号限领一次，自动记入积分流水。
-                </p>
-              </div>
-              <Badge
-                variant="neutral"
-                className="text-xs"
-                label={`已完成 ${initial.creditTasks.filter((t) => t.claimed).length} /${' '}${initial.creditTasks.length}`}
-              />
+          <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+            <div className="flex items-center gap-2 font-heading text-sm font-semibold tracking-tight">
+              <Gift className="size-4 text-primary" />
+              积分任务
             </div>
+            <Badge
+              variant="neutral"
+              className="text-xs"
+              label={`已完成 ${initial.creditTasks.filter((t) => t.claimed).length} /${' '}${initial.creditTasks.length}`}
+            />
           </div>
-          <div className="grid gap-2.5 px-5 pt-3 pb-5 sm:grid-cols-2">
+          <div className="divide-y divide-border">
             {initial.creditTasks.map((task) => {
               const isBusy = claimingTaskId === task.id && pending
               return (
                 <div
                   key={task.id}
                   className={cn(
-                    'flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors',
-                    task.claimed ? 'bg-muted/30' : 'bg-card hover:border-primary/35',
+                    'flex items-center justify-between gap-4 px-5 py-3.5 transition-colors',
+                    task.claimed ? 'bg-muted/20' : 'hover:bg-subtle/60',
                   )}
                 >
                   <div className="min-w-0 flex-1 space-y-0.5">
@@ -216,11 +206,11 @@ export function MembershipClient({
                       <span className="truncate text-sm font-medium text-foreground">
                         {task.title}
                       </span>
-                      <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.2 text-xs font-semibold text-primary tabular-nums">
+                      <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary tabular-nums">
                         +{task.credits} 积分
                       </span>
                     </div>
-                    <p className="line-clamp-2 text-xs text-muted-foreground">{task.description}</p>
+                    <p className="line-clamp-1 text-xs text-muted-foreground">{task.description}</p>
                   </div>
                   <div className="shrink-0">
                     {task.claimed ? (

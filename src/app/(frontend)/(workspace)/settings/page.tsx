@@ -60,7 +60,7 @@ export default async function SettingsPage() {
 
   return (
     <section className={WORKBENCH_PAGE_CLASS}>
-      <PageHeader title="设置" description="外观模式、公司抬头与报价规则配置" />
+      <PageHeader title="设置" />
 
       {operator ? (
         <Link

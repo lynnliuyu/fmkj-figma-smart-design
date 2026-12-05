@@ -546,7 +546,7 @@ export function CompanyForm({
           aria-label="未保存的修改"
           className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background shadow-[0_-4px_16px_rgba(0,0,0,0.12)]"
         >
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-2 px-4 py-3">
             <span className="text-sm font-medium text-foreground">有未保存的修改</span>
             <div className="flex items-center gap-2">
               <Button

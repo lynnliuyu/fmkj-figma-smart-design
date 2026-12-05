@@ -65,7 +65,13 @@ export function ProjectHeader({
           <h1 className="truncate text-sm font-medium text-foreground" title={name}>
             {name}
           </h1>
-          {demo ? <Badge variant="info" className="h-4 px-1 text-[10px]" label="示例" /> : null}
+          {demo ? (
+            <Badge
+              variant="neutral"
+              className="h-4 px-1 text-[10px] font-normal text-muted-foreground"
+              label="示例"
+            />
+          ) : null}
           {archived ? <Badge variant="neutral" label="归档" icon={<Archive />} /> : null}
         </div>
         <ProjectShareDialog

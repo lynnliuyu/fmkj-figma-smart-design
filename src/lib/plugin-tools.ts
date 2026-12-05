@@ -57,7 +57,7 @@ export const PLUGIN_TOOLS: PluginTool[] = [
     pluginId: 'business-card',
     category: 'tool',
     name: '名片',
-    description: '五套模板，均含正反面。改好姓名和电话即可导出送印。',
+    description: '6 套版面 × 4 套色系，均含正反面。改好姓名和电话即可导出送印。',
     href: '/capabilities/business-card',
   },
 ]

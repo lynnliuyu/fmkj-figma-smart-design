@@ -161,10 +161,17 @@ const RAW_PLUGINS: AppPlugin[] = [
     entry: { label: '打开名片', href: () => '/capabilities/business-card' },
     name: '名片',
     description:
-      '五套模板，均含正反面，标准尺寸 90 × 54 mm。改好姓名、头衔、电话和网站后，可导出约 914 dpi 的 PNG，也可勾选多套模板打包成 ZIP。',
+      '6 套版面 × 4 套色系，均含正反面，标准尺寸 90 × 54 mm。改好姓名、头衔、电话和网站后，可导出约 914 dpi 的 PNG，也可勾选多套模板打包成 ZIP。',
     status: 'ready',
     where: '能力中心 → 全部工具、/capabilities/business-card',
-    provides: ['5 套版式', '正反面', '三维预览', '约 914 dpi PNG 导出', '多版 ZIP 打包'],
+    provides: [
+      '6 套版面',
+      '4 套色系',
+      '正反面',
+      '三维预览',
+      '约 914 dpi PNG 导出',
+      '多版 ZIP 打包',
+    ],
   },
 ]
 

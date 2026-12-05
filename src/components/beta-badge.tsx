@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils'
 export function BetaBadge({ className }: { className?: string }) {
   return (
     <Tooltip content={BETA_DOC_HINT} placement="below">
-      <Badge variant="warning" label="Beta" className={cn('shrink-0', className)} />
+      <Badge variant="neutral" label="Beta" className={cn('shrink-0', className)} />
     </Tooltip>
   )
 }

@@ -262,13 +262,7 @@ function DesktopRequiredView({ canOpenClient }: { canOpenClient: boolean }) {
     <EmptyState
       icon={<Home className="size-5" />}
       title="此功能需在桌面客户端使用"
-      description={
-        <>
-          智能家居控制需要在桌面客户端内使用，网页版不提供。
-          <br />
-          网页版仅展示说明，不读取你的 Home Assistant 数据。
-        </>
-      }
+      description="在 Eevee 桌面端中连接局域网 Home Assistant。"
       action={
         canOpenClient ? (
           <Button label="打开客户端" href="fanmeng://open/smart-home" />
