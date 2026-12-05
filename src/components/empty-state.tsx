@@ -35,8 +35,10 @@ export function EmptyState({
   compact?: boolean
   className?: string
 }) {
+  // 2026-12-05（#291）：统一成实线发丝框。虚线框原本还常被页面再包一层虚线，
+  // 出现「双层虚线」，与工作台其它卡片（实线 + ring）也不一致。
   const frame = cn(
-    'w-full rounded-[var(--radius-container)] border border-dashed border-border bg-card/40',
+    'w-full rounded-[var(--radius-container)] border border-border bg-card/40',
     className,
   )
   const iconNode = icon ? (

@@ -23,17 +23,17 @@ export default async function StyleTransferPage() {
     return (
       <PageShell>
         <PageHeader title="户型图风格化" />
-        <section className="flex w-full flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-14">
+        <section className="flex w-full flex-col items-center gap-3 py-10">
           <EmptyState
             icon={<Palette className="size-5" />}
-            title="「AI 对话侧栏（高级）」插件已关闭"
-            description="户型图风格化依赖 AI 插件，请先在插件中心开启。"
+            title="「AI 助手」能力已关闭"
+            description="户型图风格化依赖「AI 助手」能力，请在设置里重新开启。"
             action={
               <Button
                 size="sm"
                 variant="secondary"
-                href="/capabilities/ai-copilot"
-                label="去插件页开启"
+                href="/settings#settings-capabilities"
+                label="去设置开启"
               />
             }
           />

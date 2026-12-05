@@ -9,7 +9,7 @@
   const $ = (id) => document.getElementById(id)
 
   const num = Number(code)
-  let title = '暂时无法连接到繁梦空间'
+  let title = '暂时无法连接到 Eevee'
   let detail = '服务器暂时无法访问，请稍后重试。'
   let autoRetry = true
   if (code === 'crashed') {
@@ -32,7 +32,7 @@
   $('title').textContent = title
   $('detail').textContent = detail
   $('meta').textContent = [host && `服务器 ${host}`, code && `错误代码 ${code}`].filter(Boolean).join(' · ')
-  document.title = `${title} · 繁梦空间`
+  document.title = `${title} · Eevee`
 
   let retrying = false
   const retry = () => {

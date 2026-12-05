@@ -65,10 +65,35 @@ function ImageField({
   const [fileName, setFileName] = useState<string | null>(null)
   const [cropping, setCropping] = useState<File | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  // 自己创建的对象 URL 必须自己回收：否则每次换图都留一份 blob 到页面关闭（#291）。
+  const objectUrlRef = useRef<string | null>(null)
+  const releaseObjectUrl = () => {
+    if (!objectUrlRef.current) return
+    URL.revokeObjectURL(objectUrlRef.current)
+    objectUrlRef.current = null
+  }
+  // 卸载时回收最后一个预览 URL（依赖为空：只在挂载/卸载时跑一次）
+  useEffect(() => () => releaseObjectUrl(), [])
   const apply = (f: File) => {
-    setPreview(URL.createObjectURL(f))
+    releaseObjectUrl()
+    const next = URL.createObjectURL(f)
+    objectUrlRef.current = next
+    setPreview(next)
     setFileName(f.name)
     setRemoved(false)
+    onChange?.()
+  }
+  /**
+   * 移除图片时必须同时清空 `<input type="file">` 的 value（#291）：
+   * 不清空时，用户再选同一个文件浏览器不会触发 change，图片永远传不上去；
+   * 同时回收预览用的对象 URL。
+   */
+  const clearSelection = () => {
+    if (inputRef.current) inputRef.current.value = ''
+    releaseObjectUrl()
+    setPreview(null)
+    setFileName(null)
+    setRemoved(true)
     onChange?.()
   }
   return (
@@ -118,12 +143,7 @@ function ImageField({
             variant="ghost"
 
             aria-label={`移除${label}`}
-            onClick={() => {
-              setPreview(null)
-              setFileName(null)
-              setRemoved(true)
-              onChange?.()
-            }}
+            onClick={clearSelection}
             label={`移除${label}`}
             icon={<X />}
             size="sm"
@@ -135,7 +155,7 @@ function ImageField({
         <SquareCropDialog
           file={cropping}
           onCancel={() => {
-            // 放弃裁剪：清空本次选择，保留原来的图片
+            // 放弃裁剪：清空本次选择（否则重选同一文件不触发 change），保留原来的图片
             if (inputRef.current) inputRef.current.value = ''
             setCropping(null)
           }}
@@ -180,7 +200,7 @@ export function CompanyForm({
   const router = useRouter()
   const showToast = useToast()
   const [saving, setSaving] = useState(false)
-  // 未保存修改：任一字段（含图片、文档模板、插件开关）变动时置 true；
+  // 未保存修改：任一字段（含图片、文档模板、能力开关）变动时置 true；
   // 保存成功或点「撤销」后清除。保存条、beforeunload 和站内跳转守卫都看它。
   const [dirty, setDirty] = useState(false)
   // 撤销时 +1：图片和文档模板是子组件自己的 state，用 key 强制回到初始值
@@ -198,7 +218,7 @@ export function CompanyForm({
     qrCaption: initial.qrCaption,
   })
   const [printProductImages, setPrintProductImages] = useState(initial.printProductImages)
-  // 插件开关：默认全开（disabledPlugins 里没有即开启），未就绪的插件始终关闭且不提交
+  // 能力开关：默认全开（disabledPlugins 里没有即开启），未就绪的能力始终关闭且不提交
   const [pluginEnabled, setPluginEnabled] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(plugins.map((p) => [p.id, p.enabled])),
   )
@@ -450,25 +470,27 @@ export function CompanyForm({
         defaults={documents.defaults}
         onChange={() => setDirty(true)}
       />
+      {/* 能力开关：对外统一叫「能力」，不出现「插件」字样（#291） */}
       <Card
+        id="settings-capabilities"
         padding={0}
-        className="border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
+        className="scroll-mt-24 border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
       >
         <Layout
           height="auto"
           header={
             <LayoutHeader padding={5} paddingBlockEnd={0}>
               <div className="grid gap-1.5">
-                <div className="font-heading text-base font-semibold tracking-tight">插件</div>
+                <div className="font-heading text-base font-semibold tracking-tight">能力开关</div>
                 <div className="text-sm text-muted-foreground">
-                  关闭后侧边栏与页面入口会隐藏，随时可以重新打开；改动随底部「保存」生效
+                  关闭后侧边栏与页面入口会一起隐藏，随时可以重新打开；改动随底部「保存」生效
                 </div>
               </div>
             </LayoutHeader>
           }
           content={
             <LayoutContent padding={5} isScrollable={false}>
-              {/* 告诉服务端本次提交带插件开关；未勾选的插件会被记为关闭 */}
+              {/* 告诉服务端本次提交带能力开关；未勾选的能力会被记为关闭 */}
               <input type="hidden" name="plugins-present" value="1" />
               <div className="divide-y divide-border/70">
                 {plugins.map((plugin) => {
@@ -502,7 +524,7 @@ export function CompanyForm({
       </Card>
       {/*
         表单末尾的保存按钮保留：用户滚到底仍可保存。
-        但设置页很长（外观 / 品牌 / 文档模板 / 插件 / 成本），改完名称时它可能在
+        但设置页很长（外观 / 品牌 / 文档模板 / 能力开关 / 成本），改完名称时它可能在
         好几屏之外，所以有未保存修改时再出现一条固定的保存条。
       */}
       <div className="flex justify-end border-t border-border pt-4">

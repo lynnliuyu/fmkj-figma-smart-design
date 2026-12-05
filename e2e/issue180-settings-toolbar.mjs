@@ -96,20 +96,23 @@ await step('设置页：锚点吸顶可用 + 键盘焦点', async () => {
   return `navY=${Math.round(box.y)} mainY=${Math.round(mainBox.y)} focus=${focus.text}/${focus.outline}`
 })
 
-await step('设置页：锚点跳转', async () => {
+await step('设置页：分区 Tab 切换与 hash', async () => {
+  // 2026-12-05（#291）：设置页由「吸顶锚点」改成 Tab（一次只显示一块）；
+  // 断言相应改成「点 tab → hash 变化 → 该分区可见、其它分区隐藏」。
   const nav = p.locator('nav[aria-label="设置分区"]')
-  const target = nav
-    .locator('a.astryx-button, button.astryx-button')
-    .filter({ hasText: '成本与毛利' })
-    .first()
+  const target = nav.locator('button[data-tab-value="settings-cost"]').first()
   await target.click()
   await sleep(700)
-  const hash = await p.evaluate(() => location.hash)
-  const y = await p.evaluate(
-    () => document.getElementById('settings-cost')?.getBoundingClientRect().top ?? null,
-  )
-  if (hash !== '#settings-cost') throw new Error(`hash=${hash}`)
-  return `hash=${hash} sectionTop=${Math.round(y)}`
+  const state = await p.evaluate(() => ({
+    hash: location.hash,
+    visible: (document.getElementById('settings-cost')?.getBoundingClientRect().height ?? 0) > 0,
+    appearanceHidden:
+      (document.getElementById('settings-appearance')?.getBoundingClientRect().height ?? 1) === 0,
+  }))
+  if (state.hash !== '#settings-cost') throw new Error(`hash=${state.hash}`)
+  if (!state.visible) throw new Error('成本分区未显示')
+  if (!state.appearanceHidden) throw new Error('切换后旧分区仍然可见')
+  return `hash=${state.hash} visible=${state.visible}`
 })
 
 // ── 点位图工具栏 ───────────────────────────────────────────────

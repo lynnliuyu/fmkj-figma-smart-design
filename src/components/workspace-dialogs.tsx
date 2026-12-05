@@ -11,7 +11,10 @@ import { Layout, LayoutContent } from '@astryxdesign/core/Layout'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useToast } from '@astryxdesign/core/Toast'
 
-/** 兑换码充值弹窗：不再有会员等级卡片，只保留「输入兑换码充值 AI 积分」 */
+/**
+ * 「积分与账单」弹窗（与 /membership 页同名同义，不再叫「会员与积分」）：
+ * 只保留「输入兑换码充值 AI 积分」+ 进入明细页的入口。
+ */
 export function MembershipDialog({
   open,
   onOpenChange,
@@ -65,8 +68,8 @@ export function MembershipDialog({
       <Layout
         header={
           <DialogHeader
-            title="兑换码充值 AI 积分"
-            subtitle="全站功能统一按 AI 积分计费，输入兑换码即可充值积分"
+            title="积分与账单"
+            subtitle="全站功能统一按 AI 积分计费。输入兑换码即可充值，明细见「积分与账单」页。"
             onOpenChange={onOpenChange}
             endContent={
               <div className="flex items-center gap-1.5 rounded-xl border bg-muted/40 px-3 py-1.5 text-xs">
@@ -110,7 +113,7 @@ export function MembershipDialog({
                 href="/membership"
                 as={Link}
                 icon={<ArrowRight />}
-                label="查看积分任务与明细"
+                label="打开积分与账单"
               />
             </div>
           </LayoutContent>

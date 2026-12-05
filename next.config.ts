@@ -28,6 +28,11 @@ const nextConfig: NextConfig = {
     return [
       { source: '/plugins', destination: '/capabilities', permanent: true },
       { source: '/plugins/:path*', destination: '/capabilities/:path*', permanent: true },
+      // 2026-12-05（#291）：
+      // - KNX 还是空占位页，Web 端不再保留独立入口，统一收敛到「智能家居」（桌面客户端）。
+      // - 旧 /quotes 壳页删除，报价都在各项目的「报价」里，统一跳项目列表的报价视图。
+      { source: '/knx', destination: '/smart-home', permanent: true },
+      { source: '/quotes', destination: '/projects?context=quotes', permanent: true },
     ]
   },
   async headers() {

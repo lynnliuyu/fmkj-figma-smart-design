@@ -25,7 +25,7 @@ export const POST = mpRoute<{ id: string }>(async ({ request, user, params }) =>
     .catch(() => null)
   if (!project) return fail(404, '项目不存在或已被删除')
   if (!(await getPluginFlags(relId(project.owner) || user.id))['smart-select'])
-    return fail(404, '「智能选型」插件已关闭')
+    return fail(404, '「智能选型」能力已关闭')
   if (project.status === 'archived') return fail(403, '项目已归档，恢复项目后才能修改')
   const { points } = analyzeScene(project.pointMap as Partial<StoredScene> | null)
   const types = [...new Set(points.map((p) => p.deviceType))].filter(

@@ -19,15 +19,13 @@
    连带把 astryx.css 自带的层序声明 `@layer reset, astryx-base, astryx-theme;` 也提前，
    从而让上面那条层序语句失效（见 astryx-themes.ts 的说明）。 */
 @import '@astryxdesign/core/astryx.css';
-@import '@astryxdesign/theme-neutral/theme.css';
-@import '@astryxdesign/theme-stone/theme.css';
-@import '@astryxdesign/theme-butter/theme.css';
-@import '@astryxdesign/theme-matcha/theme.css';
-@import '@astryxdesign/theme-chocolate/theme.css';
-/* 本地品牌主题（繁梦紫）源码保留在 src/themes/fanmeng/，但不再作为默认主题，也不全局导入。 */
+/* 2026-12-05（#291）：只保留本地品牌主题（繁梦紫）。官方 5 套主题的 theme.css / fonts.css
+   不再前置打包：fonts.css 会 @import Google Fonts 外链，5 套主题 CSS 也全部进主包。
+   主题由 src/astryx-themes.ts 统一登记。 */
+@import '../../themes/fanmeng/fanmeng.css';
 
-/* Astryx 的 neutral 主题用 Figtree（其 fonts.css 会拉 Google Fonts 外链，本仓不走第三方 CDN）。
-   这里把 Astryx 的字体 token 指到本仓自托管字体，保证中文也有正确回退。 */
+/* 主题 token 的字体指到本仓自托管字体（不再依赖任何第三方 CDN 的 fonts.css），
+   中文按 --font-sans 的顺序回退到苹方 / 冬青黑 / 微软雅黑 / 思源黑体。 */
 @layer astryx-theme {
   :root {
     --font-family-body: var(--font-sans);
@@ -546,10 +544,12 @@
 
 /* 繁梦空间品牌色（标志、品牌规范页使用；与 public/brand 下的标识文件一致） */
 @theme {
-  --color-brand-indigo: #8f72ff;
-  --color-brand-violet: #4f86ff;
-  --color-brand-moon: #3c6bff;
-  --color-brand-moon-light: #c3b6ff;
+  /* 2026-12-05（#291）：token 名改成与色名一致。原来 `brand-indigo` 装的是星光紫（紫），
+     `brand-violet` 装的是科技蓝（蓝），品牌页色卡按名字选类，读代码时完全是反的。 */
+  --color-brand-starlight: #8f72ff;
+  --color-brand-techblue: #4f86ff;
+  --color-brand-dawn: #3c6bff;
+  --color-brand-dawn-light: #c3b6ff;
   --color-brand-night: #17123f;
   --color-brand-ink: #141b3e;
   --color-brand-paper: #ffffff;

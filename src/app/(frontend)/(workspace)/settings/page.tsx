@@ -19,6 +19,7 @@ import { getPluginFlags } from '@/plugins/state'
 import { AppearanceSettings } from './appearance-settings'
 import { CompanyForm } from './company-form'
 import { CostSettingsCard, type CostBrandOption } from './cost-settings'
+import { SettingsTabs } from './settings-tabs'
 import { McpAccess } from './mcp-access'
 import { redirectToLogin } from '@/lib/login-redirect'
 
@@ -64,37 +65,6 @@ export default async function SettingsPage() {
         description="外观主题、报价单与合同抬头、联系方式，以及报价内部成本与毛利规则"
       />
 
-      {/*
-        页内分区导航：设置页把外观、品牌与联系、成本串成一条长表单，
-        首屏只能看到主题选择，后面的业务设置要靠滚动找。吸顶的一排锚点
-        让三块内容一眼可见（纯文本链接，不做 Tab——Tab 会打断浏览的连续性）。
-
-        **top 必须是全局顶栏的高度（h-12 = 48px），不能用 top-0**：
-        全局顶栏（site-header）是 `sticky top-0 z-50`，这里原来是 `top-0 z-10`，
-        吸顶后整条导航被顶栏压在下面 —— 实测滚动后 elementFromPoint 在「外观」链接
-        位置取到的是 HEADER，「外观 / 品牌与联系 / 成本与毛利」三个链接全部点不到。
-        改用 top-12 让导航停在顶栏下沿；z-index 保持 10 不动，否则会盖住顶栏的下拉菜单。
-      */}
-      <nav
-        aria-label="设置分区"
-        className="sticky top-0 z-10 flex flex-wrap items-center gap-1 rounded-[var(--radius-container)] bg-card px-1.5 py-1.5 shadow-2xs ring-1 ring-border"
-      >
-        {[
-          { href: '#settings-appearance', label: '外观' },
-          { href: '#settings-brand', label: '品牌与联系' },
-          { href: '#settings-cost', label: '成本与毛利' },
-          ...(sessionUser ? [{ href: '#settings-mcp', label: 'MCP 接入' }] : []),
-        ].map((item) => (
-          <Button
-            key={item.href}
-            href={item.href}
-            variant="ghost"
-            size="sm"
-            label={item.label}
-            className="text-muted-foreground hover:text-foreground"
-          />
-        ))}
-      </nav>
       {operator ? (
         <Link
           href="/settings/reports"
@@ -114,58 +84,93 @@ export default async function SettingsPage() {
           <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
         </Link>
       ) : null}
-      {/* 三个设置分组用官方 Section（页面区域），不再自己拼 div + Card。 */}
-      <Section id="settings-appearance" variant="transparent" padding={0} className="scroll-mt-24">
-        <AppearanceSettings />
-      </Section>
-      <Section id="settings-brand" variant="transparent" padding={0} className="scroll-mt-24">
-        <CompanyForm
-          initial={{
-            name: company.name ?? '',
-            slogan: company.slogan ?? '',
-            phone: company.phone ?? '',
-            email: company.email ?? '',
-            address: company.address ?? '',
-            qrCaption: company.qrCaption ?? '',
-            quoteNotes: company.quoteNotes ?? '',
-            contractTerms: company.contractTerms ?? DEFAULT_CONTRACT_TERMS,
-            printProductImages: company.printProductImages !== false,
-            logoUrl: company.logo?.url ?? null,
-            qrCodeUrl: company.qrCode?.url ?? null,
-          }}
-          plugins={PLUGINS.map((p) => ({
-            id: p.id,
-            name: p.name,
-            description: p.description,
-            categoryLabel: PLUGIN_CATEGORIES.find((c) => c.key === p.category)?.label ?? '其他',
-            status: p.status,
-            enabled: flags[p.id],
-          }))}
-          documents={{
-            kinds: DOC_KIND_LIST.map((kind) => ({
-              kind,
-              label: DOC_KINDS[kind].label,
-              layouts: DOC_KINDS[kind].layouts.map((l) => ({ value: l.value, label: l.label })),
-            })),
-            styles: allStyles().map((s) => ({
-              id: s.id,
-              name: s.name,
-              description: s.description,
-              swatch: [s.colors.paper, s.colors.accent, s.colors.headBg],
-              enabled: enabledStyles.has(s.id),
-            })),
-            defaults: company.documentDefaults,
-          }}
-        />
-      </Section>
-      <Section id="settings-cost" variant="transparent" padding={0} className="scroll-mt-24">
-        <CostSettingsCard initial={costSettings} brands={costBrands} />
-      </Section>
-      {sessionUser ? (
-        <Section id="settings-mcp" variant="transparent" padding={0} className="scroll-mt-24">
-          <McpAccess initialKeys={mcpKeys} />
-        </Section>
-      ) : null}
+      {/* 长表单拆成 Tab（#291）：一次只显示一块，切 Tab 不再划过好几屏；
+          所有面板保持挂载，同属 CompanyForm 的字段切 Tab 后仍能提交。 */}
+      <SettingsTabs
+        tabs={[
+          {
+            id: 'settings-appearance',
+            label: '外观',
+            panel: (
+              <Section variant="transparent" padding={0}>
+                <AppearanceSettings />
+              </Section>
+            ),
+          },
+          {
+            id: 'settings-brand',
+            label: '公司与报价',
+            panel: (
+              <Section variant="transparent" padding={0}>
+                <CompanyForm
+                  initial={{
+                    name: company.name ?? '',
+                    slogan: company.slogan ?? '',
+                    phone: company.phone ?? '',
+                    email: company.email ?? '',
+                    address: company.address ?? '',
+                    qrCaption: company.qrCaption ?? '',
+                    quoteNotes: company.quoteNotes ?? '',
+                    contractTerms: company.contractTerms ?? DEFAULT_CONTRACT_TERMS,
+                    printProductImages: company.printProductImages !== false,
+                    logoUrl: company.logo?.url ?? null,
+                    qrCodeUrl: company.qrCode?.url ?? null,
+                  }}
+                  plugins={PLUGINS.map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    description: p.description,
+                    categoryLabel:
+                      PLUGIN_CATEGORIES.find((c) => c.key === p.category)?.label ?? '其他',
+                    status: p.status,
+                    enabled: flags[p.id],
+                  }))}
+                  documents={{
+                    kinds: DOC_KIND_LIST.map((kind) => ({
+                      kind,
+                      label: DOC_KINDS[kind].label,
+                      layouts: DOC_KINDS[kind].layouts.map((l) => ({
+                        value: l.value,
+                        label: l.label,
+                      })),
+                    })),
+                    styles: allStyles().map((s) => ({
+                      id: s.id,
+                      name: s.name,
+                      description: s.description,
+                      swatch: [s.colors.paper, s.colors.accent, s.colors.headBg],
+                      enabled: enabledStyles.has(s.id),
+                    })),
+                    defaults: company.documentDefaults,
+                  }}
+                />
+              </Section>
+            ),
+          },
+          {
+            id: 'settings-cost',
+            label: '成本与毛利',
+            panel: (
+              <Section variant="transparent" padding={0}>
+                <CostSettingsCard initial={costSettings} brands={costBrands} />
+              </Section>
+            ),
+          },
+          ...(sessionUser
+            ? [
+                {
+                  id: 'settings-mcp',
+                  label: 'MCP 接入',
+                  panel: (
+                    <Section variant="transparent" padding={0}>
+                      <McpAccess initialKeys={mcpKeys} />
+                    </Section>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
     </section>
   )
 }

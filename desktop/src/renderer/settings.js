@@ -198,9 +198,11 @@
       }
     })
 
+    // 按钮文案是「保存并测试」：保存后立刻读一次连接状态，把结果直接写在状态行，
+    // 不再需要用户先点「保存」再点「测试连接」两步（#291）。
     $('ha-save').addEventListener('click', async () => {
       setHaBusy(true)
-      setHaStatus('正在连接…（令牌有误时 Home Assistant 约 10 秒才返回）')
+      setHaStatus('正在保存并测试连接…（令牌有误时 Home Assistant 约 10 秒才返回）')
       try {
         const result = await saveConfig()
         if (!result.ok) {
@@ -209,7 +211,11 @@
         }
         clearDeviceList()
         setDiscoverStatus('')
-        await refreshStatus()
+        const state = await refreshStatus()
+        if (state && state.connected) setHaStatus(`保存成功，已连接 ${state.baseUrl}`, 'ok')
+        else if (state && state.configured) {
+          setHaStatus(`已保存 ${state.baseUrl}，但当前无法连接${state.error ? `：${state.error}` : ''}`, 'error')
+        }
       } catch {
         setHaStatus('保存失败，请重试', 'error')
       } finally {

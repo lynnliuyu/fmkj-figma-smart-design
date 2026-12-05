@@ -33,8 +33,7 @@ async function gate(projectId: string): Promise<Gate> {
     .catch(() => null)
   if (!project) return { ok: false, error: '项目不存在或无权访问' }
   const flags = await getPluginFlags(relId(project.owner) ?? user.id)
-  if (!flags['after-sales'])
-    return { ok: false, error: '「售后维保记录」插件未启用或当前会员等级不可用' }
+  if (!flags['after-sales']) return { ok: false, error: '「售后维保记录」能力未启用' }
   return { ok: true, user }
 }
 

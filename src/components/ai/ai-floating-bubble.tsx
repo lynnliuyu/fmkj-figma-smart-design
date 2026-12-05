@@ -138,7 +138,7 @@ export function AiFloatingBubble({
               {!localOnly && (
                 <footer className="border-t border-border p-4 text-sm">
                   <GuardedLink
-                    href="/login?next=%2Fprojects"
+                    href="/login?from=%2Fprojects"
                     className="font-medium text-primary underline-offset-4 hover:underline"
                   >
                     登录以使用 AI 会话

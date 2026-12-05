@@ -12,7 +12,8 @@ import {
 } from 'lucide-react'
 
 import { DesktopHeroActions, DesktopPlatformCards } from '@/components/download/desktop-downloads'
-import { LandingFooter, LandingNav } from '@/components/landing/landing-chrome'
+import { LandingFooter } from '@/components/landing/landing-chrome'
+import { LandingNav } from '@/components/landing/landing-nav'
 import { SectionHeading } from '@/components/landing/section-heading'
 import { Button } from '@astryxdesign/core/Button'
 import { Kbd } from '@astryxdesign/core/Kbd'

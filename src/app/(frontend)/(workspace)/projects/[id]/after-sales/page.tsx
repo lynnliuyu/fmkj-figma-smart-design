@@ -26,7 +26,7 @@ export default async function ProjectAfterSalesPage({
   if (!flags['after-sales'] || !plugin) {
     return (
       <section className={WORKBENCH_PAGE_CLASS}>
-        <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed px-6 py-16 text-center">
+        <div className="flex flex-col items-center gap-4 py-14 text-center">
           <span className="flex size-12 items-center justify-center rounded-full bg-muted">
             <Wrench className="size-5 text-muted-foreground" />
           </span>
@@ -36,7 +36,8 @@ export default async function ProjectAfterSalesPage({
               这项能力目前不可用。可用时可以按合同质保期追踪检修、设备更换与配置备份。
             </p>
           </div>
-          <Button size="sm" href="/capabilities/after-sales" label="去能力中心查看" />
+          {/* 开关在「设置 → 能力开关」里，不在能力详情页（#291） */}
+          <Button size="sm" href="/settings#settings-capabilities" label="去设置开启" />
         </div>
       </section>
     )

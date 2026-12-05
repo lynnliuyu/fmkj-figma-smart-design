@@ -88,8 +88,8 @@ export function AiStyleDialog({
               {!enabled ? (
                 <EmptyState
                   icon={<Palette className="size-5" />}
-                  title="「AI 对话侧栏（高级）」插件已关闭"
-                  description="AI 精装彩平依赖 AI 插件，请先在插件中心开启。"
+                  title="「AI 助手」能力已关闭"
+                  description="AI 精装彩平依赖「AI 助手」能力，请在设置里重新开启。"
                 />
               ) : metaError ? (
                 <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">

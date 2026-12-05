@@ -7,7 +7,7 @@ import { getPayloadClient } from '@/lib/payload'
 import { MembershipClient } from './membership-client'
 import { redirectToLogin } from '@/lib/login-redirect'
 
-export const metadata = { title: pageTitle('会员与积分') }
+export const metadata = { title: pageTitle('积分与账单') }
 
 export default async function MembershipPage() {
   const user = await appAuth.getCurrentUser()

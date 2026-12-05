@@ -32,7 +32,12 @@ const { createTokenStore } = require('./ha/token-store')
 const PROTOCOL = config.appConfig.protocol
 const RENDERER_DIR = path.join(__dirname, 'renderer')
 const PRELOAD = path.join(__dirname, 'preload.js')
-const BACKGROUND = '#0b0c1e'
+/**
+ * 窗口底色 = 网页的暖纸色（与 src/app/(frontend)/styles.css 的 --canvas #f7f4ee 一致）。
+ * 2026-12-05（#291）：原来是深蓝夜空色 #0b0c1e，网页是浅暖纸底，
+ * 冷启动/切页时会先闪一下黑底再变白，观感像闪屏。
+ */
+const BACKGROUND = '#f7f4ee'
 const START_PATH = '/projects'
 const SESSION_FILE = 'session.json'
 const isMac = process.platform === 'darwin'

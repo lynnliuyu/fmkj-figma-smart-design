@@ -1538,12 +1538,19 @@ export function PointMapEditor({
         }}
       />
 
+      {/*
+        顶栏压薄（#291）：原来 min-h-12 + py-1 + 两层 gap 在 390 宽时会折成 3 行，
+        画布可用高度被吃掉一截。现在统一 44px 高、gap 收到 1/1.5，
+        窄屏时次要动作（全屏 / 导出导入）收进「更多」菜单，不再挤成第三行。
+      */}
       <header
         data-slot="point-map-toolbar"
-        className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-background px-2.5 py-1"
+        className="flex min-h-11 shrink-0 flex-nowrap items-center gap-x-1.5 border-b border-border bg-background px-2 py-1"
       >
         {/* 左侧组（楼层 · 工具 · 历史）：可折行，窄屏不再把右侧操作顶出视口 */}
-        <div className="flex flex-1 flex-wrap items-center gap-1">
+        {/* 左侧组自己横向滚动：楼层菜单与工具很多，窄屏放不下；
+            右侧的主操作（添加楼层 / 保存）保持可见，不被滚出视口。 */}
+        <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {/* 楼层切换：切换 / 总览 / 当前图纸的重命名、清除标定、删除都在这一个菜单里；添加图纸用中间的「上传户型图」 */}
           {snap.sheets.length ? (
             <>
@@ -1749,8 +1756,8 @@ export function PointMapEditor({
             <Badge variant="neutral" label={'只读'} />
           </div>
         ) : (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {/* 中间组（当前步骤的主操作）：同样允许折行，390 宽时单独 386px 也会顶出视口 */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {/* 中间组（当前步骤的主操作） */}
             <div className="flex items-center">
               {/* 还没有图纸时它是主操作，带文字；有图纸后退为图标（新增楼层），只让当前步骤带文字 */}
               <Tooltip
@@ -1822,7 +1829,7 @@ export function PointMapEditor({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-0.5">
+        <div className="flex shrink-0 items-center justify-end gap-0.5">
           {readOnly ? null : (
             <ToolbarIconButton
               label={mobilePlaceOpen ? '收起设备面板' : '放置设备'}
@@ -1899,6 +1906,7 @@ export function PointMapEditor({
           </div>
           <ToolbarIconButton
             label={isFullscreen ? '退出全屏' : '全屏画布'}
+            className="hidden sm:inline-flex"
             onClick={() => void toggleFullscreen()}
           >
             {isFullscreen ? <Minimize2 /> : <Maximize2 />}
