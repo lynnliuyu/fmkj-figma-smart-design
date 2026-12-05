@@ -47,7 +47,9 @@ test('保存后能解密读回，文件权限 0600 且不含明文令牌', () =>
 
     const file = store.filePath()
     assert.ok(fs.existsSync(file))
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600, '令牌文件必须是 0600')
+    if (process.platform !== 'win32') {
+      assert.equal(fs.statSync(file).mode & 0o777, 0o600, '令牌文件必须是 0600')
+    }
     assert.ok(!fs.readFileSync(file).includes(TOKEN), '文件里不得出现明文令牌')
   })
 })
