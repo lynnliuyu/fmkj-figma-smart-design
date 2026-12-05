@@ -52,7 +52,27 @@ function cleanupPartialCopy(legacyPath, currentPath, targetExisted, log) {
  *
  * @returns {'unchanged' | 'renamed' | 'copied' | 'failed'}
  */
-function migrateLegacyUserData({ appDataPath, userDataPath, log = console.warn }) {
+/**
+ * 递归复制目录内容（不调用 fs.cpSync：Windows 下 Node 22/24 对中文目录名会触发 0xC0000409 崩溃）。
+ */
+function copyDirSync(src, dest) {
+  fs.mkdirSync(dest, { recursive: true })
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const srcPath = path.join(src, entry.name)
+    const destPath = path.join(dest, entry.name)
+    if (entry.isDirectory()) {
+      copyDirSync(srcPath, destPath)
+    } else if (entry.isSymbolicLink()) {
+      const linkTarget = fs.readlinkSync(srcPath)
+      fs.rmSync(destPath, { force: true })
+      fs.symlinkSync(linkTarget, destPath)
+    } else {
+      fs.copyFileSync(srcPath, destPath)
+    }
+  }
+}
+
+function migrateLegacyUserData({ appDataPath, userDataPath, log = console.warn, copyDir = copyDirSync }) {
   const legacyPath = path.resolve(path.join(appDataPath, '繁梦空间'))
   const currentPath = path.resolve(userDataPath)
   if (legacyPath === currentPath) return 'unchanged'
@@ -72,7 +92,7 @@ function migrateLegacyUserData({ appDataPath, userDataPath, log = console.warn }
   }
 
   try {
-    fs.cpSync(legacyPath, currentPath, { recursive: true, force: true })
+    copyDir(legacyPath, currentPath)
   } catch (error) {
     log('[desktop] 复制旧用户数据目录失败，继续使用新目录：', error.message)
     cleanupPartialCopy(legacyPath, currentPath, targetExisted, log)

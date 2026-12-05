@@ -89,17 +89,15 @@ test('复制失败不阻塞，清理写了一半的目标内容并保留旧目�
   const legacy = createLegacy(appDataPath, { 'settings.json': '{"serverUrl":"https://keep.example"}' })
   const target = createTarget(appDataPath, { 'GPUCache/data_0': 'cache' })
 
-  const originalCp = fs.cpSync
-  fs.cpSync = (src, dest) => {
-    fs.writeFileSync(path.join(dest, 'settings.json'), '{"partial":true}')
-    throw new Error('EACCES: permission denied')
-  }
-  let result
-  try {
-    result = migrateLegacyUserData({ appDataPath, userDataPath: target, log: () => {} })
-  } finally {
-    fs.cpSync = originalCp
-  }
+  const result = migrateLegacyUserData({
+    appDataPath,
+    userDataPath: target,
+    log: () => {},
+    copyDir: (_src, dest) => {
+      fs.writeFileSync(path.join(dest, 'settings.json'), '{"partial":true}')
+      throw new Error('EACCES: permission denied')
+    },
+  })
 
   assert.equal(result, 'failed')
   assert.equal(read(path.join(legacy, 'settings.json')), '{"serverUrl":"https://keep.example"}', '旧数据必须保留')
@@ -148,24 +146,26 @@ test('并发：旧目录在复制前被另一实例移走时不得清理目标�
   const target = targetPath(appDataPath)
 
   const originalRename = fs.renameSync
-  const originalCp = fs.cpSync
   fs.renameSync = () => {
     const error = new Error('EXDEV: cross-device link not permitted')
     error.code = 'EXDEV'
     throw error
   }
-  fs.cpSync = () => {
-    // 模拟另一个实例在本次 cpSync 之前赢下了 rename
-    originalRename(legacy, target)
-    fs.writeFileSync(path.join(target, 'winner.txt'), 'winner')
-    throw new Error('ENOENT: no such file or directory')
-  }
   let result
   try {
-    result = migrateLegacyUserData({ appDataPath, userDataPath: target, log: () => {} })
+    result = migrateLegacyUserData({
+      appDataPath,
+      userDataPath: target,
+      log: () => {},
+      copyDir: () => {
+        // 模拟另一个实例在本次复制之前赢下了 rename
+        originalRename(legacy, target)
+        fs.writeFileSync(path.join(target, 'winner.txt'), 'winner')
+        throw new Error('ENOENT: no such file or directory')
+      },
+    })
   } finally {
     fs.renameSync = originalRename
-    fs.cpSync = originalCp
   }
 
   assert.equal(result, 'failed')
