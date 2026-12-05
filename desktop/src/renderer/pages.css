@@ -1,24 +1,22 @@
 /*
- * 客户端本地页面（离线页、服务器设置）共用样式。
- *
- * 2026-12-05（#291）：改成与网页一致的暖纸底 + 墨色字，窗口底色也是 #f7f4ee。
- * 原来是深蓝夜空底，网页是浅暖纸，进出本地页时会整屏闪一下黑。
+ * 客户端本地页面（离线页、服务器设置）共用 Linear 样式。
+ * 与 DESIGN.md / window-chrome.js 的 Linear 浅色表面（#f6f7f7 / #ffffff / #5e6ad2）保持一致。
  */
 :root {
   color-scheme: light;
-  --paper: #f7f4ee;
-  --paper-2: #efe9e0;
-  --surface: rgba(21, 17, 12, 0.03);
-  --surface-hover: rgba(21, 17, 12, 0.06);
-  --border: rgba(21, 17, 12, 0.12);
-  --text: #15110c;
-  --muted: #6f675d;
-  --ink: #15110c;
-  --indigo: #8f72ff;
-  --violet: #4f86ff;
-  --ok: #157347;
-  --warn: #a16207;
-  --error: #a51d24;
+  --paper: #f6f7f7;
+  --paper-2: #eceef2;
+  --surface: #ffffff;
+  --surface-hover: #f5f6f6;
+  --border: #e4e6eb;
+  --text: #111318;
+  --muted: #6c727f;
+  --ink: #5e6ad2;
+  --indigo: #5e6ad2;
+  --violet: #4e5ac2;
+  --ok: #27a644;
+  --warn: #d9822b;
+  --error: #e5484d;
   font-family: Inter, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
 }
 
@@ -143,13 +141,13 @@ button:disabled {
 button.primary {
   border-color: transparent;
   background: var(--ink);
-  color: var(--paper);
-  box-shadow: 0 8px 24px rgba(21, 17, 12, 0.18);
+  color: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(17, 19, 24, 0.08);
 }
 
 button.primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--indigo), var(--violet));
-  filter: brightness(1.1);
+  background: var(--violet);
 }
 
 button.link {

@@ -290,7 +290,7 @@ export function PointMapEditor({
   const { resolvedTheme } = useTheme()
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
-  const { sidebarCollapsed, setSidebarCollapsed } = useWorkspaceChrome()
+  const { sidebarCollapsed, setSidebarCollapsed, activeRightPanel } = useWorkspaceChrome()
   const showToast = useToast()
   const board = useBoardHistory(() => decodeScene(initialScene))
   const { doc, commit, current: boardState } = board
@@ -1497,7 +1497,7 @@ export function PointMapEditor({
         'full-bleed-page flex flex-col bg-canvas text-foreground',
         isFullscreen
           ? 'fixed inset-0 z-50 m-0 h-svh w-screen'
-          : '-mx-4 -mt-6 -mb-5 h-[calc(100dvh-9.375rem)] md:-mx-8 md:-mb-7 md:h-[calc(100dvh-6.875rem)]',
+          : 'h-[calc(100dvh-5.25rem)] md:h-[calc(100dvh-2.5rem)]',
       )}
     >
       <form ref={quoteForm} action={createQuoteFromProject} className="hidden">
@@ -2141,7 +2141,7 @@ export function PointMapEditor({
                     </p>
                     {aiCopilot && (
                       <p className="text-xs text-muted-foreground">
-                        也可以把户型图拖到右下角的 AI 会话。
+                        也可以按 ⌘I 打开右侧 AI 副驾助手。
                       </p>
                     )}
                   </div>
@@ -2151,14 +2151,16 @@ export function PointMapEditor({
           </div>
         </div>
 
-        {/* 右栏：设备与属性检查器 */}
+        {/* 右栏：设备与属性检查器（与停靠式 AI 副驾互斥，AI 打开时自动让位） */}
         <aside
           className={cn(
             'point-map-aside flex w-full shrink-0 flex-col border-t border-border bg-background lg:max-h-none lg:w-72 lg:border-t-0 lg:border-l',
-            !isFullscreen && 'lg:pb-20',
-            mobilePlaceOpen
-              ? 'fixed inset-x-0 bottom-0 z-40 max-h-[70svh] rounded-t-2xl border shadow-xl lg:static lg:z-auto lg:rounded-none lg:shadow-none'
-              : 'hidden lg:flex',
+            !isFullscreen && 'lg:pb-4',
+            activeRightPanel === 'ai'
+              ? 'hidden'
+              : mobilePlaceOpen
+                ? 'fixed inset-x-0 bottom-0 z-40 max-h-[70svh] rounded-t-2xl border shadow-xl lg:static lg:z-auto lg:rounded-none lg:shadow-none'
+                : 'hidden lg:flex',
           )}
         >
           <div className="flex items-center justify-between border-b border-border px-4 py-2 lg:hidden">

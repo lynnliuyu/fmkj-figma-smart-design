@@ -40,10 +40,10 @@ export const WORKBENCH_SECTION_HEADING_CLASS =
   'text-[length:var(--text-heading-1-size)] leading-[1.3333] font-semibold text-foreground'
 
 /**
- * 工作台页面统一外框：1024px 内容栏 + 纵向 20px 间距。
+ * 工作台页面统一外框：1360px 宽桌面内容栏 + 纵向 20px 间距（见 DESIGN.md）。
  * 直接加在各页最外层元素上；不要在调用处再写 `mx-auto max-w-*`。
  */
-export const WORKBENCH_PAGE_CLASS = 'mx-auto flex w-full max-w-5xl flex-col gap-5'
+export const WORKBENCH_PAGE_CLASS = 'mx-auto flex w-full max-w-[1360px] flex-col gap-5'
 
 /** 统一外框的组件写法（与 WORKBENCH_PAGE_CLASS 等价）。 */
 export function PageShell({

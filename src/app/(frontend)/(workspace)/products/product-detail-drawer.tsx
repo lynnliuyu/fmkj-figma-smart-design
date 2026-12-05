@@ -81,6 +81,8 @@ export function ProductDetailDrawer({
       }}
       label={product ? `产品详情：${product.name}` : '产品详情'}
       width={460}
+      hasScrim={false}
+      className="product-detail-drawer"
       experimental={{ isFullWidthOnMobile: true }}
     >
       {product ? (

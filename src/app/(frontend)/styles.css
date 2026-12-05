@@ -25,11 +25,15 @@
 @import '../../themes/fanmeng/fanmeng.css';
 
 /* 主题 token 的字体指到本仓自托管字体（不再依赖任何第三方 CDN 的 fonts.css），
-   中文按 --font-sans 的顺序回退到苹方 / 冬青黑 / 微软雅黑 / 思源黑体。 */
+   中文按 --font-sans 的顺序回退到苹方 / 冬青黑 / 微软雅黑 / 思源黑体。
+   同时覆写 neutral 继承下来的状态高亮默认亮蓝（#0074e2 → Linear #5E6AD2）。 */
 @layer astryx-theme {
   :root {
     --font-family-body: var(--font-sans);
     --font-family-heading: var(--font-sans);
+  }
+  [data-astryx-theme='fanmeng'] {
+    --astryx-theme-neutral-color-status-fill-accent: light-dark(#5e6ad2, #828fff);
   }
 }
 
@@ -181,21 +185,18 @@
   --color-workspace-paper: var(--card);
   --color-workspace-canvas-dark: var(--background);
   --color-workspace-panel-dark: var(--card);
-  --color-workspace-outline: oklch(0.616 0.006 260);
-  --color-workspace-outline-dark: oklch(0.58 0.006 260);
+  --color-workspace-outline: #838793;
+  --color-workspace-outline-dark: #5e636e;
   --color-workspace-icon-surface: var(--muted);
   --color-workspace-icon-surface-dark: var(--muted);
-  --shadow-2xs: 0 1px 1px 0 oklch(0.25 0.02 270 / 0.05);
-  --shadow-xs: 0 1px 2px 0 oklch(0.25 0.02 270 / 0.06);
-  --shadow-sm: 0 1px 3px 0 oklch(0.25 0.02 270 / 0.08), 0 1px 2px -1px oklch(0.25 0.02 270 / 0.06);
-  --shadow-md:
-    0 4px 8px -2px oklch(0.25 0.02 270 / 0.08), 0 2px 4px -2px oklch(0.25 0.02 270 / 0.05);
-  --shadow-lg:
-    0 12px 16px -4px oklch(0.25 0.02 270 / 0.08), 0 4px 6px -2px oklch(0.25 0.02 270 / 0.03);
-  --shadow-xl:
-    0 20px 24px -4px oklch(0.25 0.02 270 / 0.09), 0 8px 8px -4px oklch(0.25 0.02 270 / 0.03);
-  --inset-shadow-btn: inset 0 1px 0 0 oklch(1 0 0 / 0.14), inset 0 -1px 0 0 oklch(0 0 0 / 0.12);
-  --inset-shadow-btn-neutral: inset 0 -1px 0 0 oklch(0.25 0.02 270 / 0.05);
+  --shadow-2xs: 0 1px 1px 0 rgb(17 19 24 / 0.03);
+  --shadow-xs: 0 1px 2px 0 rgb(17 19 24 / 0.04);
+  --shadow-sm: 0 1px 3px 0 rgb(17 19 24 / 0.06), 0 1px 2px -1px rgb(17 19 24 / 0.04);
+  --shadow-md: 0 4px 10px -2px rgb(17 19 24 / 0.08), 0 2px 4px -2px rgb(17 19 24 / 0.04);
+  --shadow-lg: 0 12px 20px -4px rgb(17 19 24 / 0.1), 0 4px 8px -2px rgb(17 19 24 / 0.04);
+  --shadow-xl: 0 20px 28px -4px rgb(17 19 24 / 0.14), 0 8px 10px -4px rgb(17 19 24 / 0.05);
+  --inset-shadow-btn: inset 0 1px 0 0 rgb(255 255 255 / 0.18), inset 0 -1px 0 0 rgb(0 0 0 / 0.14);
+  --inset-shadow-btn-neutral: inset 0 -1px 0 0 rgb(17 19 24 / 0.05);
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   /* 必须指向独立关键帧 workspace-enter（避开 tw-animate-css 的同名 enter），
@@ -223,100 +224,98 @@
 }
 
 /*
- * 颜色变量。浅色 / 深色各定义完整的一组，互不依赖：
- * - 中性色全部带一点色相（不用纯灰），文字分三级：foreground / fg-secondary / muted-foreground；
- * - 面分四层：canvas（工作区底）< background（顶栏、侧栏）≈ card（卡片）< popover（浮层）；深色里越靠上越亮。
- *
- * 2026-11-21：用户拍板「全站统一官方灰调，不要自写品牌色」。原先还有
- * 「主题风格」这一层（data-accent：官网 / 繁梦紫 / 青碧 / 经典，共 6 段变体、
- * 约 120 个自写色值），现已整套删除，本组就是唯一的页面配色来源。
- * 组件层的配色由 Astryx 官方主题（默认 neutral）提供。
+ * Linear 浅/深双主题语义变量（#303 / LYN-60，见根目录 DESIGN.md）。
+ * Light: #F6F7F7 canvas · #F5F6F6 topbar/rail · #FFFFFF card · #E4E6EB hairline · #5E6AD2 primary
+ * Dark:  #08090A canvas · #0F1011 surface-1   · #141516 card · #23252A hairline · #5E6AD2 primary
  */
 :root {
+  color-scheme: light;
   --font-sans:
     var(--font-inter), 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC',
     ui-sans-serif, sans-serif;
-  --background: oklch(1 0 0);
-  --canvas: oklch(0.9788 0.001 260);
-  --foreground: oklch(0.205 0.012 265);
-  --fg-secondary: oklch(0.37 0.012 265);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.205 0.012 265);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.205 0.012 265);
-  --primary: oklch(0.205 0.012 265);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.968 0.003 265);
-  --secondary-foreground: oklch(0.24 0.012 265);
-  --muted: oklch(0.968 0.003 265);
-  --muted-foreground: oklch(0.51 0.012 265);
-  --subtle: oklch(0.982 0.002 265);
-  --accent: oklch(0.958 0.003 265);
-  --accent-foreground: oklch(0.205 0.012 265);
-  --border: oklch(0.912 0.004 265);
-  --border-strong: oklch(0.862 0.006 265);
-  --input: oklch(0.878 0.006 265);
-  --ring: oklch(0.35 0.01 265);
-  --sidebar: oklch(0.992 0.001 265);
-  --sidebar-foreground: oklch(0.205 0.012 265);
-  --sidebar-primary: oklch(0.205 0.012 265);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.915 0.005 265);
-  --sidebar-accent-foreground: oklch(0.18 0.012 265);
-  --sidebar-border: oklch(0.912 0.004 265);
-  --sidebar-ring: oklch(0.35 0.01 265);
-  --destructive: oklch(0.577 0.245 27.325);
-  /* 浅色警示底（--destructive/10）上的文字。直接用 --destructive 只有 4.0:1。 */
-  --destructive-strong: oklch(0.47 0.2 27.325);
-  --success: oklch(0.49 0.12 155);
-  --warning: oklch(0.52 0.11 75);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --radius: 0.625rem;
+  --background: #ffffff;
+  --canvas: #f6f7f7;
+  --foreground: #111318;
+  --fg-secondary: #3c414b;
+  --card: #ffffff;
+  --card-foreground: #111318;
+  --popover: #ffffff;
+  --popover-foreground: #111318;
+  --primary: #5e6ad2;
+  --primary-foreground: #ffffff;
+  --secondary: #f5f6f6;
+  --secondary-foreground: #111318;
+  --muted: #eceef2;
+  --muted-foreground: #6c727f;
+  --subtle: #f5f6f6;
+  --accent: #eceef2;
+  --accent-foreground: #111318;
+  --border: #e4e6eb;
+  --border-strong: #d0d4df;
+  --input: #d0d4df;
+  --ring: #5e6ad2;
+  --sidebar: #f5f6f6;
+  --sidebar-foreground: #111318;
+  --sidebar-primary: #5e6ad2;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ffffff;
+  --sidebar-active-bg: #ffffff;
+  --sidebar-accent-foreground: #111318;
+  --sidebar-border: #e4e6eb;
+  --sidebar-ring: #5e6ad2;
+  --destructive: #e5484d;
+  --destructive-strong: #c92a30;
+  --success: #27a644;
+  --warning: #d9822b;
+  --chart-1: #5e6ad2;
+  --chart-2: #27a644;
+  --chart-3: #828fff;
+  --chart-4: #d9822b;
+  --chart-5: #e5484d;
+  --radius: 0.5rem;
 }
 
 .dark {
-  --background: oklch(0.165 0.006 265);
-  --canvas: oklch(0.14 0.005 265);
-  --foreground: oklch(0.97 0.002 265);
-  --fg-secondary: oklch(0.86 0.005 265);
-  --card: oklch(0.196 0.007 265);
-  --card-foreground: oklch(0.97 0.002 265);
-  --popover: oklch(0.215 0.008 265);
-  --popover-foreground: oklch(0.97 0.002 265);
-  --primary: oklch(0.955 0.002 265);
-  --primary-foreground: oklch(0.17 0.008 265);
-  --secondary: oklch(0.25 0.008 265);
-  --secondary-foreground: oklch(0.97 0.002 265);
-  --muted: oklch(0.25 0.008 265);
-  --muted-foreground: oklch(0.71 0.008 265);
-  --subtle: oklch(0.215 0.007 265);
-  --accent: oklch(0.272 0.01 265);
-  --accent-foreground: oklch(0.97 0.002 265);
-  --border: oklch(1 0 0 / 10%);
-  --border-strong: oklch(1 0 0 / 17%);
-  --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.78 0.006 265);
-  --sidebar: oklch(0.165 0.006 265);
-  --sidebar-foreground: oklch(0.97 0.002 265);
-  --sidebar-primary: oklch(0.955 0.002 265);
-  --sidebar-primary-foreground: oklch(0.17 0.008 265);
-  --sidebar-accent: oklch(0.255 0.009 265);
-  --sidebar-accent-foreground: oklch(0.97 0.002 265);
-  --sidebar-border: oklch(1 0 0 / 9%);
-  --sidebar-ring: oklch(0.78 0.006 265);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-strong: oklch(0.78 0.15 22.216);
-  --success: oklch(0.74 0.12 155);
-  --warning: oklch(0.8 0.11 75);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
+  color-scheme: dark;
+  --background: #08090a;
+  --canvas: #08090a;
+  --foreground: #f7f8f8;
+  --fg-secondary: #d0d6e0;
+  --card: #141516;
+  --card-foreground: #f7f8f8;
+  --popover: #18191a;
+  --popover-foreground: #f7f8f8;
+  --primary: #5e6ad2;
+  --primary-foreground: #ffffff;
+  --secondary: #18191a;
+  --secondary-foreground: #f7f8f8;
+  --muted: #18191a;
+  --muted-foreground: #8a8f98;
+  --subtle: #141516;
+  --accent: #191a1b;
+  --accent-foreground: #f7f8f8;
+  --border: #23252a;
+  --border-strong: #34343a;
+  --input: #34343a;
+  --ring: #828fff;
+  --sidebar: #0f1011;
+  --sidebar-foreground: #f7f8f8;
+  --sidebar-primary: #5e6ad2;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #18191a;
+  --sidebar-active-bg: #18191a;
+  --sidebar-accent-foreground: #f7f8f8;
+  --sidebar-border: #23252a;
+  --sidebar-ring: #828fff;
+  --destructive: #f26368;
+  --destructive-strong: #ff8a8e;
+  --success: #27a644;
+  --warning: #e5a93c;
+  --chart-1: #828fff;
+  --chart-2: #27a644;
+  --chart-3: #5e6ad2;
+  --chart-4: #e5a93c;
+  --chart-5: #f26368;
 }
 
 /*
@@ -415,9 +414,13 @@
   transform: translateY(0);
 }
 
-/* 画布类页面（点位图）和项目详情铺满内容区，不受页面最大宽度限制（项目各板块自己控制内容宽度）。
-   页面容器见 (workspace)/layout.tsx 的 data-slot="workspace-page"。 */
-[data-slot='workspace-page']:has(> .full-bleed-page),
+/* 画布类页面（点位图）铺满内容区且不留额外外边距；项目详情流页由页面自己决定流式容器。
+   页面容器见 (workspace)/layout.tsx / workspace-shell.tsx 的 data-slot="workspace-page"。 */
+[data-slot='workspace-page']:has(> .full-bleed-page) {
+  max-width: none;
+  padding: 0;
+}
+
 [data-slot='workspace-page']:has(> .project-header) {
   max-width: none;
 }
@@ -485,14 +488,14 @@
   --radius-doc: var(--doc-radius);
 }
 
-/* The two view switches share an opaque selected state across page surfaces. */
+/* The two view switches share a subtle Linear elevated selected state across page surfaces. */
 @utility workspace-view-tabs {
   & .astryx-tab {
     @apply h-8 rounded-md;
   }
 
   & .astryx-tab[data-selected='selected'] {
-    @apply bg-workspace-ink text-workspace-paper dark:bg-workspace-ink-dark dark:text-workspace-canvas-dark;
+    @apply bg-card text-foreground shadow-2xs ring-1 ring-border dark:bg-accent dark:ring-border-strong;
   }
 
   & .astryx-tab-indicator {
@@ -758,17 +761,21 @@ html:has([data-landing]) {
 }
 
 /*
- * ─────────────────────────────────────────────────────────────────────────
- * 桌面客户端一体式顶栏（#296 / LYN-57，方案 A「现代一体式无边框」）
- *
- * DesktopChromeBridge 只在 Eevee 桌面端给 <html> 写 data-desktop-platform。
- * 浏览器里没有这个属性，下面每条规则都不生效 —— 网页版外观与导航不受影响。
- *
- * 顶栏结构：Windows 用 titleBarOverlay（40px）把窗口按钮叠在网页顶栏右侧，
- * macOS 用 hiddenInset 把红黄绿三点叠在左侧。网页这里只负责留出安全边距、
- * 把空白区设成拖动条，并给所有交互元素标 no-drag。
- * ─────────────────────────────────────────────────────────────────────────
+ * 桌面融合顶栏与可折叠细侧栏（#303 / LYN-60，见 DESIGN.md）。
+ * 工作台统一为 40px 单层顶栏 + 220px/52px 侧栏 + 1px 发丝边界；
+ * DesktopChromeBridge 在桌面端写入 data-desktop-platform，按平台自动让出窗口按钮安全区。
  */
+
+.desktop-sidebar {
+  width: 220px;
+  min-width: 220px;
+  background: var(--sidebar);
+}
+
+.desktop-sidebar[data-collapsed='true'] {
+  width: 52px;
+  min-width: 52px;
+}
 
 /* 拖动条：空白处拖动窗口，双击最大化 / 还原由系统按 app-region 处理。 */
 [data-desktop-platform] .desktop-drag-region {
@@ -797,22 +804,22 @@ html:has([data-landing]) {
   app-region: no-drag;
 }
 
-/* 工作台顶栏收敛为 40px 一体式拖动条，与系统窗口按钮同高对齐。 */
-[data-desktop-platform] .desktop-topbar {
+/* 工作台融合顶栏：全端统一 40px 单层高度与 1px Linear 发丝底线。 */
+.desktop-topbar {
   height: 40px;
   min-height: 40px;
   padding-block: 0;
   padding-inline: 12px;
-  /* 去掉顶栏与内容区之间的硬实线，改用底色层次自然区分。 */
-  border-bottom-color: transparent;
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
 }
 
-/* 40px 高度里只留产品名；品牌副标题会让标题区变成两行，挤不进一体式顶栏。 */
-[data-desktop-platform] .desktop-topbar-heading > span > span + span {
+/* 40px 高度里不堆副标题行。 */
+.desktop-topbar-heading > span > span + span {
   display: none;
 }
 
-/* macOS：左侧给红黄绿三点留 78px；Windows：右侧给最小化/最大化/关闭留 138px。 */
+/* macOS：左侧给红黄绿三点留 78px（>=76px）；Windows：右侧给最小化/最大化/关闭留 138px。 */
 [data-desktop-platform='darwin'] .desktop-topbar,
 [data-desktop-platform='darwin'] .desktop-login-header {
   padding-inline-start: 78px;
@@ -823,24 +830,34 @@ html:has([data-landing]) {
   padding-inline-end: 138px;
 }
 
-/* 侧边栏不再画硬边界线。 */
-[data-desktop-platform] .desktop-sidebar {
-  border-right-color: transparent;
+.desktop-sidebar {
+  border-right: 1px solid var(--sidebar-border);
 }
 
-/* AppShell 的 header 包裹层可能带分隔线；桌面端顶栏自己就是层次，不再叠一条线。 */
-[data-desktop-platform] [role='banner'] {
-  border-bottom-color: transparent;
-}
-
-/* 项目详情顶栏（/projects/[id]…）：淡到只作层次提示，不再像一条硬分割。 */
-[data-desktop-platform] .project-header {
-  border-bottom-color: color-mix(in oklch, var(--border) 45%, transparent);
+/* 深色模式下卡片顶部微画素高光 edge（Linear 特征，不加多余渐变/大投影）。 */
+.dark [data-slot='workspace-page'] .astryx-card {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045);
 }
 
 /* 登录页没有工作台外壳，页头自身就是拖动条，同样按平台留出安全边距。 */
 [data-desktop-platform] .desktop-login-header {
   height: 40px;
   padding-block: 0;
-  border-bottom-color: transparent;
+  border-bottom: 1px solid var(--border);
+}
+
+/* 产品详情抽屉从 40px 融合顶栏下方展开，确保顶栏 AI / 命令面板入口永不被遮挡。 */
+dialog.product-detail-drawer {
+  top: 2.5rem !important;
+  height: calc(100dvh - 2.5rem) !important;
+  max-height: calc(100dvh - 2.5rem) !important;
+}
+
+/* ⌘K 命令面板采用顶层模态 dialog 居上弹出，可覆盖非模态详情抽屉且不遮挡主视野。 */
+dialog.command-palette-dialog {
+  margin-top: 15vh !important;
+  margin-bottom: auto !important;
+  border: 1px solid var(--border) !important;
+  background: var(--popover) !important;
+  color: var(--popover-foreground) !important;
 }

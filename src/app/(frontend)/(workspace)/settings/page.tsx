@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Activity, ArrowRight } from 'lucide-react'
 
-import { PageHeader } from '@/components/page-header'
+import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Button } from '@astryxdesign/core/Button'
 import { Section } from '@astryxdesign/core/Section'
 import { allStyles, availableStyles, DOC_KIND_LIST, DOC_KINDS } from '@/documents/registry'
@@ -59,11 +59,8 @@ export default async function SettingsPage() {
     .sort((a, b) => b.products - a.products || a.name.localeCompare(b.name, 'zh'))
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
-      <PageHeader
-        title="设置"
-        description="外观主题、报价单与合同抬头、联系方式，以及报价内部成本与毛利规则"
-      />
+    <section className={WORKBENCH_PAGE_CLASS}>
+      <PageHeader title="设置" description="外观模式、公司抬头与报价规则配置" />
 
       {operator ? (
         <Link
@@ -76,9 +73,7 @@ export default async function SettingsPage() {
             </span>
             <div>
               <div className="text-sm font-semibold text-foreground">客户使用与运维诊断报告</div>
-              <div className="text-xs text-muted-foreground">
-                查看客户活跃漏斗、户型图 CAD 识别复盘、AI 模型 Auto 路由统计与异常排障日志
-              </div>
+              <div className="text-xs text-muted-foreground">活跃漏斗 · 识别复盘 · 模型统计</div>
             </div>
           </div>
           <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />

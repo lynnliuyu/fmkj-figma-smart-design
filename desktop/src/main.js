@@ -21,7 +21,7 @@ const config = require('./config')
 const { readJson, writeJson } = require('./store')
 const { MIN_SIZE, loadWindowState, trackWindowState } = require('./window-state')
 const { buildAppMenu } = require('./menu')
-const { chromeOptionsFor, normalizeTheme, titleBarOverlayFor } = require('./window-chrome')
+const { chromeOptionsFor, normalizeTheme, titleBarOverlayFor, windowBackgroundFor } = require('./window-chrome')
 const { matchShortcut } = require('./shortcuts')
 const { registerDesktopIpc } = require('./desktop-ipc')
 const { attachContextMenu } = require('./context-menu')
@@ -36,11 +36,10 @@ const PROTOCOL = config.appConfig.protocol
 const RENDERER_DIR = path.join(__dirname, 'renderer')
 const PRELOAD = path.join(__dirname, 'preload.js')
 /**
- * 窗口底色 = 网页的暖纸色（与 src/app/(frontend)/styles.css 的 --canvas #f7f4ee 一致）。
- * 2026-12-05（#291）：原来是深蓝夜空色 #0b0c1e，网页是浅暖纸底，
- * 冷启动/切页时会先闪一下黑底再变白，观感像闪屏。
+ * 窗口底色跟随 Linear 双主题（与 DESIGN.md / styles.css 的 --canvas #f6f7f7 / #08090a 一致），
+ * 冷启动 / 切页时避免闪屏。
  */
-const BACKGROUND = '#f7f4ee'
+const BACKGROUND = windowBackgroundFor('light')
 const START_PATH = '/projects'
 const SESSION_FILE = 'session.json'
 const isMac = process.platform === 'darwin'
@@ -165,10 +164,13 @@ function applyWindowChrome(win) {
   applyTitleBarTheme(win)
 }
 
-/** Windows：让覆盖层按钮的底色 / 图标色跟随网页浅色、深色主题。 */
+/** Windows / 窗口背景：让覆盖层按钮与窗口背景跟随网页浅色、深色主题。 */
 function applyTitleBarTheme(win) {
-  if (!win || win.isDestroyed() || process.platform !== 'win32') return
-  if (typeof win.setTitleBarOverlay !== 'function') return
+  if (!win || win.isDestroyed()) return
+  if (typeof win.setBackgroundColor === 'function') {
+    win.setBackgroundColor(windowBackgroundFor(currentTheme))
+  }
+  if (process.platform !== 'win32' || typeof win.setTitleBarOverlay !== 'function') return
   const overlay = titleBarOverlayFor(currentTheme)
   if (overlay) win.setTitleBarOverlay(overlay)
 }

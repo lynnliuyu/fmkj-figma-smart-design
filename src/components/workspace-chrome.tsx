@@ -2,27 +2,53 @@
 
 import * as React from 'react'
 
+import type { ProjectRole } from '@/lib/project-access'
+
+export type RightPanelMode = 'none' | 'ai' | 'detail'
+
+export type ProjectChromeInfo = {
+  projectId: string
+  name: string
+  demo?: boolean
+  archived?: boolean
+  role?: ProjectRole
+  collaboratorCount?: number
+}
+
 /**
- * 工作区外壳的共享状态（当前只有侧栏折叠态）。
+ * 工作区外壳的共享状态（侧栏折叠态 + 右侧互斥面板 + 融合顶栏项目上下文）。
  *
- * AppShell / SideNav 是受控折叠（controlled collapsible），把状态放在这里
- * 是为了让页面（点位图画布）也能主动收起侧栏、离开时恢复——原来的
- * shadcn sidebar 用 Provider 暴露 `open/setOpen`，迁移后行为保持一致。
+ * 右侧详情面板与 AI 副驾严格互斥（同屏最多展开 1 个，默认均为 'none' 关闭），
+ * 避免四栏并开或文字塞满屏幕（见 DESIGN.md）。
  */
 type WorkspaceChromeValue = {
   sidebarCollapsed: boolean
   setSidebarCollapsed: (collapsed: boolean) => void
+  activeRightPanel: RightPanelMode
+  setActiveRightPanel: React.Dispatch<React.SetStateAction<RightPanelMode>>
+  toggleRightPanel: (panel: Exclude<RightPanelMode, 'none'>) => void
+  closeRightPanel: () => void
+  projectChrome: ProjectChromeInfo | null
+  setProjectChrome: React.Dispatch<React.SetStateAction<ProjectChromeInfo | null>>
 }
 
 const WorkspaceChromeContext = React.createContext<WorkspaceChromeValue>({
   sidebarCollapsed: false,
   setSidebarCollapsed: () => {},
+  activeRightPanel: 'none',
+  setActiveRightPanel: () => {},
+  toggleRightPanel: () => {},
+  closeRightPanel: () => {},
+  projectChrome: null,
+  setProjectChrome: () => {},
 })
 
 const STORAGE_KEY = 'fmkj:sidebar-collapsed'
 
 export function WorkspaceChromeProvider({ children }: { children: React.ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false)
+  const [activeRightPanel, setActiveRightPanel] = React.useState<RightPanelMode>('none')
+  const [projectChrome, setProjectChrome] = React.useState<ProjectChromeInfo | null>(null)
 
   // 首帧固定展开（SSR 一致），挂载后读回上次选择。
   React.useEffect(() => {
@@ -42,9 +68,33 @@ export function WorkspaceChromeProvider({ children }: { children: React.ReactNod
     }
   }, [])
 
+  const toggleRightPanel = React.useCallback((panel: Exclude<RightPanelMode, 'none'>) => {
+    setActiveRightPanel((prev) => (prev === panel ? 'none' : panel))
+  }, [])
+
+  const closeRightPanel = React.useCallback(() => {
+    setActiveRightPanel('none')
+  }, [])
+
   const value = React.useMemo(
-    () => ({ sidebarCollapsed, setSidebarCollapsed: setSidebarCollapsedPersisted }),
-    [sidebarCollapsed, setSidebarCollapsedPersisted],
+    () => ({
+      sidebarCollapsed,
+      setSidebarCollapsed: setSidebarCollapsedPersisted,
+      activeRightPanel,
+      setActiveRightPanel,
+      toggleRightPanel,
+      closeRightPanel,
+      projectChrome,
+      setProjectChrome,
+    }),
+    [
+      sidebarCollapsed,
+      setSidebarCollapsedPersisted,
+      activeRightPanel,
+      toggleRightPanel,
+      closeRightPanel,
+      projectChrome,
+    ],
   )
   return <WorkspaceChromeContext.Provider value={value}>{children}</WorkspaceChromeContext.Provider>
 }

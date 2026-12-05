@@ -1,10 +1,10 @@
 'use strict'
 
-// 无边框窗口壳的配置（#296 / LYN-57）。
+// 无边框窗口壳的配置（#296 / LYN-57 + #303 Linear 双主题同步）。
 //
 // 纯函数、不 require('electron')，脚本测试可以直接跑：
 //   - Windows：隐藏老式标题栏（titleBarStyle: 'hidden'）+ 原生窗口按钮覆盖层
-//     （titleBarOverlay），高度 40px，配色跟随网页浅色/深色主题；
+//     （titleBarOverlay），高度 40px，配色跟随 Linear 浅/深双主题；
 //   - macOS：hiddenInset + trafficLightPosition，红黄绿三点落在 40px 顶栏里；
 //   - 其它平台：只隐藏菜单栏，保留系统默认标题栏。
 
@@ -12,13 +12,19 @@
 const TITLE_BAR_HEIGHT = 40
 
 /**
- * 暖纸浅色与深色两套覆盖层配色。
- * 浅色对齐网页 --canvas / --foreground 的实测值，深色对齐 --sidebar（深色下顶栏底色），
- * 两者都保证按钮图标对比度足够，不会出现深色模式右上角发白的问题。
+ * Linear 浅色与深色两套原生覆盖层配色（与根 DESIGN.md / styles.css 严格一致）。
+ * Light: topbar/sidebar #f5f6f6 + ink #111318
+ * Dark:  topbar/sidebar #0f1011 + ink #f7f8f8
  */
 const TITLE_BAR_THEMES = Object.freeze({
-  light: Object.freeze({ color: '#f7f4ee', symbolColor: '#15110c' }),
-  dark: Object.freeze({ color: '#17191e', symbolColor: '#eceef1' }),
+  light: Object.freeze({ color: '#f5f6f6', symbolColor: '#111318' }),
+  dark: Object.freeze({ color: '#0f1011', symbolColor: '#f7f8f8' }),
+})
+
+/** 窗口启动/创建底色（与 Light --canvas / Dark --canvas 一致，消除切屏闪黑/闪白）。 */
+const WINDOW_BACKGROUNDS = Object.freeze({
+  light: '#f6f7f7',
+  dark: '#08090a',
 })
 
 /** 只接受 light / dark，其它一律 null（IPC 边界不信任网页传值）。 */
@@ -33,12 +39,18 @@ function titleBarOverlayFor(theme) {
   return { ...TITLE_BAR_THEMES[key], height: TITLE_BAR_HEIGHT }
 }
 
+/** BrowserWindow 背景底色；默认跟随 light。 */
+function windowBackgroundFor(theme) {
+  const key = normalizeTheme(theme) ?? 'light'
+  return WINDOW_BACKGROUNDS[key]
+}
+
 /** 各平台的 BrowserWindow 无边框选项。 */
 function chromeOptionsFor(platform) {
   if (platform === 'darwin') {
     return {
       titleBarStyle: 'hiddenInset',
-      // 三点中心落在 40px 顶栏的垂直中线上，左侧留出的拖动区在 CSS 里是 78px。
+      // 三点中心落在 40px 顶栏的垂直中线上，左侧留出的拖动区在 CSS 里是 78px（>=76px）。
       trafficLightPosition: { x: 14, y: 12 },
     }
   }
@@ -56,7 +68,9 @@ function chromeOptionsFor(platform) {
 module.exports = {
   TITLE_BAR_HEIGHT,
   TITLE_BAR_THEMES,
+  WINDOW_BACKGROUNDS,
   chromeOptionsFor,
   normalizeTheme,
   titleBarOverlayFor,
+  windowBackgroundFor,
 }

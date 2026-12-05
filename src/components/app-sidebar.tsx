@@ -12,14 +12,11 @@ import {
   LayoutTemplate,
   LogOut,
   PackageSearch,
-  Plus,
   Settings,
   Wrench,
 } from 'lucide-react'
 
 import { Avatar } from '@astryxdesign/core/Avatar'
-import { Button } from '@astryxdesign/core/Button'
-import { IconButton } from '@astryxdesign/core/IconButton'
 import {
   DropdownMenu,
   DropdownMenuDivider,
@@ -27,7 +24,6 @@ import {
 } from '@astryxdesign/core/DropdownMenu'
 import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav'
 import { BetaBadge } from '@/components/beta-badge'
-import { ClientAvailableBadge } from '@/components/client-available-badge'
 import { DesktopClientMenu } from '@/components/desktop-client-menu'
 import { WorkspaceNavLink } from '@/components/guarded-link'
 import { MembershipDialog } from '@/components/workspace-dialogs'
@@ -63,28 +59,28 @@ export type SidebarNavEntry = {
   requires?: PluginId
 }
 
-/** 空间设计工作台：项目 + 产品库 */
+/** 组 1 · 工作区核心：项目 + 产品库 + 模板中心 */
 const workNav: readonly SidebarNavEntry[] = [
   { icon: FolderKanban, label: '项目', url: '/projects' },
   { icon: PackageSearch, label: '产品库', url: '/products' },
+  {
+    icon: LayoutTemplate,
+    label: '模板中心',
+    url: '/capabilities/templates',
+    requires: 'proposal',
+  },
 ] as const
 
-/**
- * HA 助手：只读查看已连接现场 Home Assistant（客户端可用 → 下载桌面客户端）。
- * `requires` 指向提供该入口的能力：能力被账号关闭时入口一起隐藏（见 #291）。
- */
+/** HA 智能家居入口元数据（供能力检测与导航单测复用） */
 export const homeNav: readonly SidebarNavEntry[] = [
   { icon: Home, label: '智能家居', url: '/smart-home', desktopOnly: true, requires: 'ha-mcp' },
 ]
 
-/**
- * 2026-12-05（#291）：KNX 还是空占位页，侧栏不再给入口；
- * `/knx` 直接重定向到 `/smart-home`（见 next.config.ts），避免点进去只有「建设中」。
- */
-
-/** 营销工具：第一期只放名片（页面与 URL 沿用现有的能力页） */
-const marketingNav: readonly SidebarNavEntry[] = [
+/** 组 2 · 工具与交付辅助 */
+const toolNav: readonly SidebarNavEntry[] = [
+  ...homeNav,
   { icon: IdCard, label: '名片', url: '/capabilities/business-card', requires: 'business-card' },
+  { icon: Wrench, label: '全部工具', url: '/capabilities/tools' },
 ]
 
 /** 低频入口不占侧栏：收在左下角齿轮的「设置」菜单里 */
@@ -95,63 +91,33 @@ const settingsNav: readonly SidebarNavEntry[] = [
 ]
 
 /**
- * 模板与工具入口：留在侧栏的两个能力功能（模板中心 / 全部工具）。
- * 原「能力中心」分组标题和「AI 能力」组都已从侧栏移除——
- * AI 对话在右下角的悬浮气泡里，
- * 能力中心总览页 /capabilities 保留、可直接 URL 访问（帮助手册里已说明），
- * 但不再占侧栏：只把这两个高频能力功能作为独立组挂在侧栏主体。
- */
-const toolNav: readonly SidebarNavEntry[] = [
-  {
-    icon: LayoutTemplate,
-    label: '模板中心',
-    url: '/capabilities/templates',
-    requires: 'proposal',
-  },
-  { icon: Wrench, label: '全部工具', url: '/capabilities/tools' },
-]
-
-/**
- * 侧栏分组的数据形态：渲染与测试共用同一份，避免测试去猜组件内部结构。
- * `requires` 指向提供该入口的能力 id；能力被关闭时整条入口隐藏。
+ * 侧栏分组收敛为 2 组（工作区 / 工具），减少分隔标题与视觉噪点（见 DESIGN.md）。
+ * `requires` 指向提供该入口的能力 id；能力被关闭时入口隐藏。
  */
 export const sidebarSections: readonly { title: string; items: readonly SidebarNavEntry[] }[] = [
-  { title: '空间设计工作台', items: workNav },
-  { title: 'HA 助手', items: homeNav },
-  { title: '营销工具', items: marketingNav },
-  { title: '模板与工具', items: toolNav },
+  { title: '工作区', items: workNav },
+  { title: '工具', items: toolNav },
 ]
 
 /** 侧边栏所有可点入口 —— 判定当前页要看全集，见 activeNavUrl */
 const ALL_NAV_URLS = [
   ...workNav.map((i) => i.url),
-  ...homeNav.map((i) => i.url),
-  ...marketingNav.map((i) => i.url),
-  ...settingsNav.map((i) => i.url),
   ...toolNav.map((i) => i.url),
+  ...settingsNav.map((i) => i.url),
 ] as const
 
-/**
- * 官方 SideNavItem 的导航项。
- *
- * 用 `as={WorkspaceNavLink}` 保留「页面有未保存修改时先确认再跳转」的行为；
- * Beta / 客户端可用标记分别走 `endContent`（纯展示）与 `actions`
- * （可交互的独立下载链接），与官方对这两个插槽的约定一致。
- */
 function NavItem({
   icon: Icon,
   label,
   url,
   active,
   beta = false,
-  desktopOnly = false,
 }: {
   icon: React.ComponentType<React.SVGProps<SVGSVGElement>>
   label: string
   url: string
   active: boolean
   beta?: boolean
-  desktopOnly?: boolean
 }) {
   return (
     <SideNavItem
@@ -161,7 +127,6 @@ function NavItem({
       icon={Icon}
       isSelected={active}
       endContent={beta ? <BetaBadge /> : undefined}
-      actions={desktopOnly ? <ClientAvailableBadge /> : undefined}
     />
   )
 }
@@ -182,7 +147,7 @@ function useGuardedNavigate() {
 
 export function AppSidebar({
   user,
-  brand,
+  brand: _brand,
   plugins,
   ai,
   showOperatorReports = false,
@@ -191,39 +156,34 @@ export function AppSidebar({
   user: SidebarUser
   brand: SidebarBrand
   plugins: SidebarPlugin[]
-  /** 积分与账单菜单里显示的剩余积分（AI 会话在悬浮气泡里，由 layout 直接传参） */
   ai: { credits: number }
-  /** 跨客户的使用报告只对平台运营人员显示入口 */
   showOperatorReports?: boolean
   className?: string
 }) {
   const pathname = usePathname()
   const navigate = useGuardedNavigate()
-  /**
-   * 账号关闭某个能力后，侧栏里由它提供的入口必须一起消失（#291）。
-   * 以前 `plugins` 传进来只用于 AI 会话，侧栏照旧显示全部入口，
-   * 点进去才发现功能是关的。
-   */
   const enabledCapabilities = useMemo(
     () =>
       new Set(plugins.filter((p) => p.status === 'ready' && p.enabled).map((p) => String(p.id))),
     [plugins],
   )
-  const available = (items: readonly SidebarNavEntry[]): SidebarNavEntry[] =>
-    items
-      .filter((item) => !item.requires || enabledCapabilities.has(item.requires))
-      .map(({ requires: _requires, ...rest }) => rest)
-  const visibleHomeNav = available(homeNav)
-  const visibleMarketingNav = available(marketingNav)
-  const visibleToolNav = available(toolNav)
+  const visibleSections = useMemo(
+    () =>
+      sidebarSections
+        .map((section) => ({
+          title: section.title,
+          items: section.items
+            .filter((item) => !item.requires || enabledCapabilities.has(item.requires))
+            .map(({ requires: _requires, ...rest }) => rest),
+        }))
+        .filter((section) => section.items.length > 0),
+    [enabledCapabilities],
+  )
+
   const { sidebarCollapsed, setSidebarCollapsed } = useWorkspaceChrome()
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [membershipOpen, setMembershipOpen] = useState(false)
 
-  // ⚠️ 只让**最长匹配**的那条亮，否则父级入口会跟子路由一起亮
-  //（`/ai` 是 `/ai/image` 的前缀、`/capabilities` 是 `/capabilities/templates` 的前缀）。
-  // 2026-11-14 用户报「点了能力中心的选项一直是点击状态，切换也还是」就是这个。
-  // 判定逻辑在 lib/nav-active.ts，有单测盯住。
   const activeUrl = useMemo(() => activeNavUrl(pathname, ALL_NAV_URLS), [pathname])
   const isActive = (url: string) => activeUrl === url
   const visibleSettingsNav = settingsNav.filter(
@@ -241,35 +201,21 @@ export function AppSidebar({
     }
   }
 
+  const collapsedProps = {
+    'data-collapsed': sidebarCollapsed ? 'true' : 'false',
+  } as Record<string, string>
+
   return (
     <SideNav
-      className={className}
-      collapsible={{ isCollapsed: sidebarCollapsed, onCollapsedChange: setSidebarCollapsed }}
-      topContent={
-        sidebarCollapsed ? (
-          <IconButton
-            label="新建项目"
-            icon={<Plus />}
-            href="/projects/new"
-            as={WorkspaceNavLink}
-            variant="primary"
-            size="sm"
-          />
-        ) : (
-          <Button
-            label="新建项目"
-            icon={<Plus />}
-            href="/projects/new"
-            as={WorkspaceNavLink}
-            variant="primary"
-            size="sm"
-            className="w-full"
-          />
-        )
-      }
+      className={cn(sidebarCollapsed && 'is-collapsed', className)}
+      {...collapsedProps}
+      collapsible={{
+        isCollapsed: sidebarCollapsed,
+        onCollapsedChange: setSidebarCollapsed,
+        hasButton: false,
+      }}
       footer={
         <div className={cn('flex items-center gap-1.5 px-1 pb-1', sidebarCollapsed && 'flex-col')}>
-          {/* 账户菜单 */}
           <DropdownMenu
             placement="above"
             alignment="start"
@@ -285,9 +231,11 @@ export function AppSidebar({
                   sidebarCollapsed && 'justify-center px-1',
                 )}
               >
-                <Avatar name={user.name} size={32} className="text-xs font-semibold" />
+                <Avatar name={user.name} size={24} className="text-xs font-semibold" />
                 {sidebarCollapsed ? null : (
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{user.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                    {user.name}
+                  </span>
                 )}
               </button>
             )}
@@ -319,10 +267,8 @@ export function AppSidebar({
             />
           </DropdownMenu>
 
-          {/* 桌面客户端菜单（#296）：仅 Eevee 桌面端渲染，收纳旧菜单栏动作。 */}
           <DesktopClientMenu />
 
-          {/* 设置菜单 */}
           <DropdownMenu
             placement="above"
             alignment="end"
@@ -358,43 +304,17 @@ export function AppSidebar({
         </div>
       }
     >
-      <SideNavSection title="空间设计工作台">
-        {workNav.map((item) => (
-          <NavItem
-            key={item.url}
-            {...item}
-            active={isActive(item.url) && pathname !== '/projects/new'}
-          />
-        ))}
-      </SideNavSection>
-
-      {/* HA 助手：能力（ha-mcp）被关闭时整组不渲染 */}
-      {visibleHomeNav.length ? (
-        <SideNavSection title="HA 助手">
-          {visibleHomeNav.map((item) => (
-            <NavItem key={item.url} {...item} active={isActive(item.url)} />
+      {visibleSections.map((section) => (
+        <SideNavSection key={section.title} title={section.title}>
+          {section.items.map((item) => (
+            <NavItem
+              key={item.url}
+              {...item}
+              active={isActive(item.url) && pathname !== '/projects/new'}
+            />
           ))}
         </SideNavSection>
-      ) : null}
-
-      {/* 营销工具：第一期只放名片，页面与 URL 不动 */}
-      {visibleMarketingNav.length ? (
-        <SideNavSection title="营销工具">
-          {visibleMarketingNav.map((item) => (
-            <NavItem key={item.url} {...item} active={isActive(item.url)} />
-          ))}
-        </SideNavSection>
-      ) : null}
-
-      {/* 模板与工具：独立成组挂在侧栏主体。原「能力中心」分组标题入口
-          与「AI 能力」组都已移除；/capabilities 总览页保留、可直接 URL 访问。 */}
-      {visibleToolNav.length ? (
-        <SideNavSection title="模板与工具">
-          {visibleToolNav.map((item) => (
-            <NavItem key={item.url} {...item} active={isActive(item.url)} />
-          ))}
-        </SideNavSection>
-      ) : null}
+      ))}
 
       <MembershipDialog
         open={membershipOpen}

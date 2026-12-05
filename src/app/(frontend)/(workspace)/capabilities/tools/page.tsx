@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowUpRight, Blocks } from 'lucide-react'
 import { Center } from '@astryxdesign/core/Center'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { HoverPrefetchLink } from '@/components/hover-prefetch-link'
-import { PageHeader } from '@/components/page-header'
+import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Button } from '@astryxdesign/core/Button'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
@@ -23,7 +23,7 @@ export default async function PluginToolsPage() {
   const tools = filterFeaturedTools(available)
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <section className={WORKBENCH_PAGE_CLASS}>
       <Button
         variant="ghost"
         size="sm"
@@ -32,7 +32,7 @@ export default async function PluginToolsPage() {
         icon={<ArrowLeft />}
         label="返回能力中心"
       />
-      <PageHeader title="工具" description="点开即用的工具，无需项目上下文，直接打开就能用。" />
+      <PageHeader title="工具" />
       <div className="grid gap-4 sm:grid-cols-2">
         {tools.map((tool) => {
           const meta = TOOL_CARD_META[tool.id as keyof typeof TOOL_CARD_META]
