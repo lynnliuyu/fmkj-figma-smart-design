@@ -742,3 +742,17 @@ html:has([data-landing]) {
       0 12px 32px -16px rgb(0 0 0 / 0.22);
   }
 }
+
+/*
+ * 产品库画廊的列宽（issue #297）：1440 桌面 4 列、1280 笔记本 3 列、手机 2 列。
+ *
+ * 为什么不用 `xl:grid-cols-4`：1280 就已经是 xl，卡片会被压到 240px 以下，
+ * 产品图看不清；为什么不用自定义 breakpoint 变体（`@theme` 的 `--breakpoint-*`）：
+ * 实测它会被排在 `md:` 之前，同权重下 `md:grid-cols-3` 反而赢。
+ * 这段是未分层（unlayered）CSS，稳定盖在 Tailwind 的 utilities 层之上。
+ */
+@media (min-width: 1360px) {
+  .product-gallery-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

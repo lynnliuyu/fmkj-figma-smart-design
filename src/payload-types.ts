@@ -760,6 +760,18 @@ export interface Product {
    * 写入参考价的时间；留空表示未核对。
    */
   priceCheckedAt?: string | null;
+  /**
+   * 纯数字商品号（如 100012345678）。直接粘贴 https://item.jd.com/100012345678.html 会自动提取编号并补出链接。
+   */
+  jdSkuId?: string | null;
+  /**
+   * 只接受 https://*.jd.com 的链接；留空时按商品编号自动生成。
+   */
+  jdUrl?: string | null;
+  /**
+   * 接京东接口后由同步任务自动写入；人工录入不影响对外售价。
+   */
+  jdPriceSyncedAt?: string | null;
   tags?: string[] | null;
   status: 'active' | 'inactive';
   createdBy?:
@@ -2138,6 +2150,9 @@ export interface ProductsSelect<T extends boolean = true> {
   marketPrice?: T;
   priceSource?: T;
   priceCheckedAt?: T;
+  jdSkuId?: T;
+  jdUrl?: T;
+  jdPriceSyncedAt?: T;
   tags?: T;
   status?: T;
   createdBy?: T;
