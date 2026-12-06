@@ -1,17 +1,13 @@
 /**
  * 判断请求是否来自「繁梦空间」桌面客户端。
  *
- * 客户端在 `desktop/src/main.js` 里给自己追加了 UA 标记：
+ * 自 `desktop-v1.0.0` 起客户端在 `desktop/src/main.js` 末尾固定追加标准三段式 UA 标记：
  *   app.userAgentFallback = `${app.userAgentFallback} FanmengSpaceDesktop/${app.getVersion()}`
  *
- * ⚠️ 这不是安全边界。
- * UA 是客户端**自己声明的**，任何人都能伪造（浏览器插件、curl、改一行代码都行）。
- * 它的唯一用途是产品口径：桌面客户端里显示「我的 AI 配置」入口，网页/小程序里不显示。
- *
- * 真正的权限来自「这个账号里有没有配好合法的加密渠道」——服务端只认
- * `req.user` 与库里的记录，**绝不**用 UA 决定谁能用自填 key。
+ * 严格要求：区分大小写、三段数字版本号（X.Y.Z）、位于 UA 末尾、前无前导孤立空格或词内粘连。
+ * 用于工作台桌面客户端门禁拦截与桌面专属功能入口判断；账号数据隔离仍严格依赖 `req.user`。
  */
-const DESKTOP_UA_RE = /\bFanmengSpaceDesktop\/(\d+(?:\.\d+)*)/i
+const DESKTOP_UA_RE = /^(?:.*\S )?FanmengSpaceDesktop\/(\d+\.\d+\.\d+)$/
 
 /** 从 User-Agent 提取客户端版本号；不是桌面客户端返回 null。 */
 export function desktopClientVersion(userAgent: string | null | undefined): string | null {
@@ -20,7 +16,7 @@ export function desktopClientVersion(userAgent: string | null | undefined): stri
   return m ? m[1] : null
 }
 
-/** 是否桌面客户端（只用于隐藏/显示入口，不用于权限判断）。 */
+/** 是否合法的繁梦空间桌面客户端。 */
 export function isDesktopClient(userAgent: string | null | undefined): boolean {
   return desktopClientVersion(userAgent) !== null
 }

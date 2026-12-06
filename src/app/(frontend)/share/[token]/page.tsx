@@ -480,9 +480,9 @@ export default async function ClientSharePage({ params }: { params: Promise<{ to
               <Button
                 size="sm"
                 className="rounded-full"
-                href="/login?mode=register"
+                href="/download"
                 icon={<Gift />}
-                label="设计师免费体验（送 20 AI 积分）"
+                label="下载桌面客户端体验工作台"
               />
               <Button
                 variant="secondary"

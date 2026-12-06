@@ -2,6 +2,12 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 import { mcpFloorFilenameProject } from '@/lib/mcp-floor-media'
 import { decodePathSegment } from '@/lib/safe-path-decode'
+import {
+  canAccessWorkspace,
+  DESKTOP_ONLY_ERROR,
+  isWorkspacePagePath,
+  isWorkspaceProtectedPath,
+} from '@/lib/workspace-access'
 
 const AI_CHANNELS_PREFIX = '/api/ai/channels/'
 const MEDIA_FILE_PREFIX = '/api/media/file/'
@@ -89,6 +95,35 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  const pathname = request.nextUrl.pathname
+
+  if (
+    isWorkspaceProtectedPath(pathname) &&
+    !canAccessWorkspace({
+      userAgent: request.headers.get('user-agent'),
+      allowWebWorkspace: process.env.EEVEE_ALLOW_WEB_WORKSPACE,
+    })
+  ) {
+    const isGetOrHead = request.method === 'GET' || request.method === 'HEAD'
+    if (isGetOrHead && (isWorkspacePagePath(pathname) || pathname === '/login')) {
+      const targetPath = pathname === '/login' ? '/desktop-only?variant=login' : '/desktop-only'
+      const response = NextResponse.rewrite(new URL(targetPath, request.url))
+      response.headers.set('Cache-Control', 'private, no-store')
+      response.headers.set('Vary', 'User-Agent')
+      return response
+    }
+    return NextResponse.json(
+      { ok: false, error: DESKTOP_ONLY_ERROR },
+      {
+        status: 403,
+        headers: {
+          'Cache-Control': 'private, no-store',
+          Vary: 'User-Agent',
+        },
+      },
+    )
+  }
+
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set('x-pathname', request.nextUrl.pathname + request.nextUrl.search)
   const response = NextResponse.next({ request: { headers: requestHeaders } })
@@ -98,6 +133,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    '/login',
+    '/auth/login',
     '/projects/:path*',
     '/products/:path*',
     '/capabilities/:path*',
@@ -105,6 +142,7 @@ export const config = {
     '/settings/:path*',
     '/ai/:path*',
     '/quotes/:path*',
+    '/smart-home/:path*',
     // 渠道 key 的畸形编码要在 Next 路由匹配抛 DecodeError 之前拦掉
     '/api/ai/channels/:path*',
     // HEAD 探测：只影响 HEAD 请求（GET 仍由 Payload 直接处理，不走这里）

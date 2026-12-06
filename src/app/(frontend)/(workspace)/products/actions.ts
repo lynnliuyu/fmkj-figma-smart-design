@@ -5,6 +5,7 @@ import { updateProductQuick } from '@/lib/services/product-service'
 import type { QuickEditInput } from '@/lib/product-quick-edit'
 import type { CatalogProduct } from '@/lib/cached-data'
 import type { QuickEditResult } from '@/lib/product-quick-edit'
+import { checkWorkspaceAccess } from '@/lib/workspace-access-server'
 
 /**
  * 产品库详情抽屉的快捷保存。
@@ -15,6 +16,8 @@ import type { QuickEditResult } from '@/lib/product-quick-edit'
 export async function saveProductQuick(
   input: QuickEditInput,
 ): Promise<QuickEditResult<CatalogProduct>> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   return updateProductQuick(user, input)
 }

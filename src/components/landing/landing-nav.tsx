@@ -1,12 +1,13 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Menu, X } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { APP_NAME } from '@/lib/brand'
+import { isDesktopClient } from '@/lib/desktop-client'
 import { NAV } from '@/lib/landing-nav'
 
 import { BrandLogo } from './landing-chrome'
@@ -17,9 +18,19 @@ import { BrandLogo } from './landing-chrome'
  *
  * `<768px` 时导航链接折进一个可展开的面板（#291）：原来这些链接直接 `hidden md:flex`，
  * 手机上既看不到「方案模板库 / 文档 / 下载」，也没有任何替代入口。
+ * 非桌面客户端默认展示「下载客户端」入口（#323），避免将普通网页访客导向桌面端专属门禁。
  */
-export function LandingNav() {
+export function LandingNav({ desktopAllowed }: { desktopAllowed?: boolean } = {}) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [isDesktop, setIsDesktop] = useState(Boolean(desktopAllowed))
+
+  useEffect(() => {
+    if (desktopAllowed !== undefined) {
+      setIsDesktop(desktopAllowed)
+      return
+    }
+    setIsDesktop(isDesktopClient(navigator.userAgent))
+  }, [desktopAllowed])
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/70 bg-background">
@@ -39,17 +50,27 @@ export function LandingNav() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-1.5">
-          <Button
-            variant="ghost"
-            className="hidden rounded-full px-3 font-normal sm:inline-flex"
-            href="/login"
-            label="登录"
-          />
-          <Button
-            className="rounded-full bg-foreground px-4 text-background hover:bg-foreground/85"
-            href="/projects"
-            label="进入工作台"
-          />
+          {isDesktop ? (
+            <>
+              <Button
+                variant="ghost"
+                className="hidden rounded-full px-3 font-normal sm:inline-flex"
+                href="/login"
+                label="登录"
+              />
+              <Button
+                className="rounded-full bg-foreground px-4 text-background hover:bg-foreground/85"
+                href="/projects"
+                label="进入工作台"
+              />
+            </>
+          ) : (
+            <Button
+              className="rounded-full bg-foreground px-4 text-background hover:bg-foreground/85"
+              href="/download"
+              label="下载客户端"
+            />
+          )}
           <IconButton
             variant="ghost"
             className="text-muted-foreground hover:text-foreground md:hidden"
@@ -84,11 +105,11 @@ export function LandingNav() {
             ))}
             <li className="mt-1 border-t border-border/70 pt-1">
               <Link
-                href="/login"
+                href={isDesktop ? '/login' : '/download'}
                 onClick={() => setMenuOpen(false)}
                 className="flex min-h-11 items-center rounded-lg px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
-                登录
+                {isDesktop ? '登录' : '下载桌面客户端'}
               </Link>
             </li>
           </ul>

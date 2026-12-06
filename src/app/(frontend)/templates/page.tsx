@@ -8,6 +8,7 @@ import { Section, SectionHeader } from '@/components/landing/section'
 import { Button } from '@astryxdesign/core/Button'
 import { APP_NAME } from '@/lib/brand'
 import { getCompanyInfo } from '@/lib/cached-data'
+import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 import {
   DECK_SECTIONS,
   ORCHESTRATION_RULES,
@@ -30,10 +31,11 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic'
 
 export default async function TemplatesPage() {
-  const [templates, docs, company] = await Promise.all([
+  const [templates, docs, company, desktopAllowed] = await Promise.all([
     loadPublicProposalTemplates(),
     getTemplatePreviewDocs().catch(() => null),
     getCompanyInfo().catch(() => null),
+    canRequestAccessWorkspace(),
   ])
   const { items, thumbs } = buildTemplateGallery(templates, docs)
   const owner = items.filter((t) => t.kind === 'owner')
@@ -42,7 +44,7 @@ export default async function TemplatesPage() {
 
   return (
     <div data-landing className="min-h-svh overflow-x-clip bg-background text-foreground">
-      <LandingNav />
+      <LandingNav desktopAllowed={desktopAllowed} />
       <main>
         <section aria-labelledby="templates-title" className="px-4 pt-20 sm:px-6 sm:pt-28 lg:px-8">
           <div className="mx-auto max-w-6xl">
@@ -221,9 +223,9 @@ export default async function TemplatesPage() {
             <Button
               size="lg"
               className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
-              href="/projects"
+              href={desktopAllowed ? '/projects' : '/download'}
               icon={<ArrowRight />}
-              label="进入工作台"
+              label={desktopAllowed ? '进入工作台' : '下载桌面客户端'}
             />
           </div>
         </section>

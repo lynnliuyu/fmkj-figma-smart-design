@@ -7,6 +7,7 @@ import {
   loadAndSyncUserCreditTasks,
   type CreditTaskId,
 } from '@/lib/credit-tasks'
+import { checkWorkspaceAccess } from '@/lib/workspace-access-server'
 
 /**
  * 领取成长/绑定任务奖励积分（绑定邮箱 +10、绑定微信 +10、关注公众号 +5、完善抬头 +5、首份报价 +5）。
@@ -14,6 +15,8 @@ import {
 export async function claimTaskCredit(
   taskId: CreditTaskId,
 ): Promise<{ ok: true; credits: number; message: string } | { ok: false; error: string }> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   const spec = CREDIT_TASKS.find((t) => t.id === taskId)

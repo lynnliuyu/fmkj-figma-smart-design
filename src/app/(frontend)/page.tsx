@@ -23,6 +23,7 @@ import { APP_NAME, COMPANY_NAME } from '@/lib/brand'
 import { getCompanyInfo } from '@/lib/cached-data'
 import { getLandingShowcase } from '@/lib/landing-showcase'
 import { siteUrl } from '@/lib/site-url'
+import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 import { PLUGIN_DOC_STYLES } from '@/plugins/doc-styles/styles'
 
 export const metadata: Metadata = {
@@ -41,9 +42,10 @@ const DOC_STYLES = [MINIMAL_STYLE, ...PLUGIN_DOC_STYLES]
 export const dynamic = 'force-dynamic'
 
 export default async function HomePage() {
-  const [data, company] = await Promise.all([
+  const [data, company, desktopAllowed] = await Promise.all([
     getLandingShowcase().catch(() => null),
     getCompanyInfo().catch(() => null),
+    canRequestAccessWorkspace(),
   ])
   const hasDemo = Boolean(data?.sheets.length)
   const wechatQrUrl = company?.qrCode?.url ?? '/brand/wechat-contact-qr.jpg'
@@ -104,7 +106,7 @@ export default async function HomePage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <LandingNav />
+      <LandingNav desktopAllowed={desktopAllowed} />
       <main>
         <section aria-labelledby="hero-title" className="px-4 pt-20 sm:px-6 sm:pt-28 lg:px-8">
           <div className="mx-auto max-w-3xl text-center">
@@ -120,9 +122,9 @@ export default async function HomePage() {
               <Button
                 size="lg"
                 className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
-                href="/projects"
+                href={desktopAllowed ? '/projects' : '/download'}
                 icon={<ArrowRight />}
-                label="进入工作台"
+                label={desktopAllowed ? '进入工作台' : '下载桌面客户端'}
               />
               {data?.quote ? (
                 <Button
@@ -182,18 +184,29 @@ export default async function HomePage() {
                 <Button
                   size="lg"
                   className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
-                  href="/projects"
+                  href={desktopAllowed ? '/projects' : '/download'}
                   icon={<ArrowRight />}
-                  label="进入工作台"
+                  label={desktopAllowed ? '进入工作台' : '下载桌面客户端'}
                 />
-                <Button
-                  size="lg"
-                  variant="secondary"
-                  className="h-11 rounded-full px-6 text-base"
-                  href="/login?mode=register"
-                  icon={<Gift />}
-                  label="免费注册领 20 积分"
-                />
+                {desktopAllowed ? (
+                  <Button
+                    size="lg"
+                    variant="secondary"
+                    className="h-11 rounded-full px-6 text-base"
+                    href="/login?mode=register"
+                    icon={<Gift />}
+                    label="免费注册领 20 积分"
+                  />
+                ) : (
+                  <Button
+                    size="lg"
+                    variant="secondary"
+                    className="h-11 rounded-full px-6 text-base"
+                    href="/showcase"
+                    icon={<Gift />}
+                    label="查看示范方案"
+                  />
+                )}
               </div>
             </div>
 

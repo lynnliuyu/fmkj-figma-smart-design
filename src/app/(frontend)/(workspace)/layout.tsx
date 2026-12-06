@@ -1,3 +1,4 @@
+import { DesktopOnlyGate } from '@/components/desktop-only-gate'
 import { WorkspaceShell } from '@/components/workspace-shell'
 import { appAuth } from '@/lib/app-auth'
 import { getCompanyInfo } from '@/lib/cached-data'
@@ -6,9 +7,13 @@ import { isPlatformOperator } from '@/lib/platform-operator'
 import { aiConfigured } from '@/plugins/ai-copilot/server'
 import { enabledAiModels } from '@/plugins/ai-copilot/templates'
 import { redirectToLogin } from '@/lib/login-redirect'
+import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 
-/** 需要成员登录的系统页面。 */
+/** 需要成员登录的系统页面（前置收口为桌面客户端专属）。 */
 export default async function WorkspaceLayout({ children }: { children: React.ReactNode }) {
+  if (!(await canRequestAccessWorkspace())) {
+    return <DesktopOnlyGate variant="workspace" />
+  }
   const user = await appAuth.getCurrentUser()
   if (!user) return redirectToLogin()
   const [company, projects, operator] = await Promise.all([

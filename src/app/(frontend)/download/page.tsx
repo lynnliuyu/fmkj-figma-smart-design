@@ -81,16 +81,16 @@ const INSTALL_STEPS = [
     ],
   },
   {
-    title: '网页安装版',
+    title: '业主免下载看方案',
     steps: [
-      '用 Chrome 或 Edge 打开网页版并登录。',
-      '点地址栏右侧的「安装」图标，把繁梦空间添加为应用。',
-      'Safari 用户：在菜单栏选择「文件 → 添加到程序坞」。',
+      '仅设计师与集成商在工作台作业需下载桌面客户端。',
+      '客户打开您发送的 /share/... 专属分享链接，手机或电脑浏览器即可直接浏览。',
+      '支持查看点位平面图、3D 智控空间漫游、方案报价与在线确认。',
     ],
   },
 ]
 
-/** 下载页：Windows / macOS 桌面客户端与网页安装版 */
+/** 下载页：Windows / macOS 桌面客户端与安装指南 */
 export default function DownloadPage() {
   return (
     <div data-landing className="min-h-svh overflow-x-clip bg-background text-foreground">
@@ -157,7 +157,7 @@ export default function DownloadPage() {
               id="platforms-title"
               eyebrow="选择你的平台"
               title="一个账号，所有电脑通用"
-              description="一个账号，客户端、网页版和小程序的项目与报价实时同步。"
+              description="一个账号，多台电脑的桌面客户端与手机小程序项目数据实时同步。"
               className="max-w-2xl"
             />
             <DesktopPlatformCards />
@@ -226,16 +226,16 @@ export default function DownloadPage() {
               <Button
                 size="lg"
                 className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
-                href="/projects"
+                href="#platforms"
                 icon={<ArrowRight />}
-                label="先用网页版"
+                label="选择系统立即下载"
               />
               <Button
                 size="lg"
                 variant="secondary"
                 className="h-11 rounded-full px-6 text-base"
-                href="/login"
-                label="登录账号"
+                href="/showcase"
+                label="浏览示范客户方案"
               />
             </div>
           </div>

@@ -13,11 +13,14 @@ import {
 } from '@/lib/services/after-sales-service'
 import type { User } from '@/payload-types'
 import { getPluginFlags } from '@/plugins/state'
+import { checkWorkspaceAccess } from '@/lib/workspace-access-server'
 
 /** 售后维保的业务规则在 src/lib/services/after-sales-service.ts；这里只做登录与插件开关（含会员等级）检查。 */
 type Gate = { ok: true; user: User } | { ok: false; error: string }
 
 async function gate(projectId: string): Promise<Gate> {
+  const access = await checkWorkspaceAccess()
+  if (!access.ok) return access
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   const payload = await getPayloadClient()

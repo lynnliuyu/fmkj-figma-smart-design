@@ -5,6 +5,7 @@ import { APIError } from 'payload'
 import { appAuth } from '@/lib/app-auth'
 import { isDisplayProfileId } from '@/lib/display-profile'
 import { getPayloadClient } from '@/lib/payload'
+import { checkWorkspaceAccess } from '@/lib/workspace-access-server'
 
 /**
  * 保存项目的点位图显示方案。
@@ -16,6 +17,8 @@ export async function setDisplayProfile(
   projectId: string,
   profileId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   if (!isDisplayProfileId(profileId)) return { ok: false, error: '未知的显示方案' }
 
   const user = await appAuth.getCurrentUser()

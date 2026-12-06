@@ -54,7 +54,7 @@ afterEach(async () => {
 })
 
 describe('首页能力带 · 桌面端入口（没有安装包）', () => {
-  it('退化为「使用网页版」，不留安装包死链', async () => {
+  it('退化为「下载桌面客户端」(/download)，不指向已停用的网页版工作台或安装包死链', async () => {
     await mount()
 
     const section = container.querySelector('#desktop')
@@ -66,9 +66,10 @@ describe('首页能力带 · 桌面端入口（没有安装包）', () => {
     }))
 
     expect(links.some((link) => link.href.includes('/downloads/desktop/'))).toBe(false)
-    const fallback = links.find((link) => link.href === '/projects')
+    expect(links.some((link) => link.href === '/projects')).toBe(false)
+    const fallback = links.find((link) => link.href === '/download')
     expect(fallback).toBeDefined()
-    expect(fallback!.text).toContain('使用网页版')
+    expect(fallback!.text).toContain('下载桌面客户端')
     expect(fallback!.nextLink).toBe(true)
     expect(section!.textContent).not.toContain('即将上线')
   })

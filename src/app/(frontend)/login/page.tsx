@@ -2,12 +2,14 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
 
+import { DesktopOnlyGate } from '@/components/desktop-only-gate'
 import { BrandLogo } from '@/components/landing/landing-chrome'
 import { appAuth, previewDemoEnabled } from '@/lib/app-auth'
 import { APP_DESCRIPTION, APP_NAME, APP_TAGLINE, COMPANY_NAME, pageTitle } from '@/lib/brand'
 import { emailOtpConfigured } from '@/lib/email-otp'
 import { qrLoginAvailable } from '@/lib/mp/auth'
 import { safeRedirectPath } from '@/lib/safe-redirect'
+import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 
 import { LoginForm } from './login-form'
 
@@ -15,6 +17,7 @@ export const metadata = { title: pageTitle('登录') }
 
 /**
  * 登录页：Linear 极简居中单列登录视图。
+ * 桌面客户端正常展示登录表单；普通网页访问返回 HTTP 200 与桌面端引导页。
  */
 export default async function LoginPage({
   searchParams,
@@ -28,6 +31,10 @@ export default async function LoginPage({
     code?: string
   }>
 }) {
+  if (!(await canRequestAccessWorkspace())) {
+    return <DesktopOnlyGate variant="login" />
+  }
+
   const { from, next, switch: switchAccount, mode, code } = await searchParams
   // 2026-12-05（#291）：站内曾同时存在 `?next=` 与 `?from=`，而本页只读 `from`，
   // 用 `?next=` 的入口登录后会被丢到默认页。这里把 `next` 当 `from` 的别名兼容。
