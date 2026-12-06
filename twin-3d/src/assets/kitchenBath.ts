@@ -1,0 +1,2240 @@
+import * as THREE from 'three';
+import {
+  addEdgeLines,
+  addEmbeddedLedChannel,
+  addFourLegs,
+  makeBoxPart,
+  makeCylinderPart,
+  mm,
+} from '../core/geometryUtils';
+import type {
+  AssetDefinition,
+  WhiteMaterialRole,
+  WhiteModelMaterials,
+} from '../core/types';
+
+interface KitchenBaseShellOpts {
+  w: number;
+  d: number;
+  h: number;
+  materials: WhiteModelMaterials;
+  edges: boolean;
+  backsplash?: boolean;
+  counterCutout?: {
+    cutW: number;
+    cutD: number;
+    centerZ: number;
+  };
+}
+
+/** 构造厨房地柜公共骨架（内退踢脚线、细分门板、悬挑台面及 50mm 后挡水条） */
+function buildKitchenBaseShell(group: THREE.Group, opts: KitchenBaseShellOpts): {
+  counterT: number;
+  carcassD: number;
+} {
+  const { w, d, h, materials, edges } = opts;
+  const toeH = Math.min(100, h * 0.12);
+  const counterT = 36;
+  const carcassD = Math.max(200, d - 42);
+  const bodyH = Math.max(200, h - toeH - counterT);
+
+  // 1. 底部内退踢脚线
+  const toeD = Math.max(120, d - 72);
+  group.add(
+    makeBoxPart({
+      w: w - 6,
+      h: toeH,
+      d: toeD,
+      x: 0,
+      y: toeH / 2,
+      z: toeD / 2,
+      role: 'furnitureAccent',
+      materials,
+      edges,
+      subtleEdges: true,
+    })
+  );
+
+  // 2. 主柜体箱体
+  group.add(
+    makeBoxPart({
+      w,
+      h: bodyH,
+      d: carcassD,
+      x: 0,
+      y: toeH + bodyH / 2,
+      z: carcassD / 2,
+      role: 'woodLight',
+      materials,
+      edges,
+    })
+  );
+
+  // 3. 细分橱柜门板 + 顶部隐藏式 G 型金属扣手槽
+  const doorCount = w <= 550 ? 1 : Math.max(2, Math.round(w / 450));
+  const gap = 4;
+  const doorW = (w - gap * (doorCount - 1)) / doorCount;
+  const doorH = Math.max(120, bodyH - 10);
+  const doorY = toeH + 2 + doorH / 2;
+
+  for (let i = 0; i < doorCount; i++) {
+    const dx = -w / 2 + doorW / 2 + i * (doorW + gap);
+    group.add(
+      makeBoxPart({
+        w: doorW,
+        h: doorH,
+        d: 18,
+        x: dx,
+        y: doorY,
+        z: carcassD + 9,
+        role: 'furniture',
+        materials,
+        edges,
+      })
+    );
+    group.add(
+      makeBoxPart({
+        w: doorW - 4,
+        h: 10,
+        d: 12,
+        x: dx,
+        y: toeH + bodyH - 5,
+        z: carcassD + 6,
+        role: 'metal',
+        materials,
+        edges,
+        subtleEdges: true,
+      })
+    );
+  }
+
+  // 4. 悬挑台面（整体净深严格贴合 d，门板前悬挑约 24mm）
+  const counterY = h - counterT / 2;
+  if (!opts.counterCutout) {
+    group.add(
+      makeBoxPart({
+        w,
+        h: counterT,
+        d,
+        x: 0,
+        y: counterY,
+        z: d / 2,
+        role: 'furniture',
+        materials,
+        edges,
+      })
+    );
+  } else {
+    const { cutW, cutD, centerZ } = opts.counterCutout;
+    const zBackEnd = Math.max(24, centerZ - cutD / 2);
+    const zFrontStart = Math.min(d - 24, centerZ + cutD / 2);
+    const sideW = Math.max(30, (w - cutW) / 2);
+
+    // 左/右台面翼
+    for (const sign of [-1, 1]) {
+      group.add(
+        makeBoxPart({
+          w: sideW,
+          h: counterT,
+          d,
+          x: sign * (w / 2 - sideW / 2),
+          y: counterY,
+          z: d / 2,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+    }
+    // 水槽后侧台面桥
+    group.add(
+      makeBoxPart({
+        w: cutW,
+        h: counterT,
+        d: zBackEnd,
+        x: 0,
+        y: counterY,
+        z: zBackEnd / 2,
+        role: 'furniture',
+        materials,
+        edges,
+      })
+    );
+    // 水槽前侧台面桥
+    const frontBridgeD = Math.max(24, d - zFrontStart);
+    group.add(
+      makeBoxPart({
+        w: cutW,
+        h: counterT,
+        d: frontBridgeD,
+        x: 0,
+        y: counterY,
+        z: d - frontBridgeD / 2,
+        role: 'furniture',
+        materials,
+        edges,
+      })
+    );
+  }
+
+  // 5. 50mm 后沿挡水条
+  if (opts.backsplash !== false) {
+    group.add(
+      makeBoxPart({
+        w,
+        h: 50,
+        d: 18,
+        x: 0,
+        y: h + 25,
+        z: 9,
+        role: 'furnitureAccent',
+        materials,
+        edges,
+      })
+    );
+  }
+
+  return { counterT, carcassD };
+}
+
+/** 创建带凹槽下沉盆体的台面内胆（供厨房水槽柜和浴室洗手台柜复用） */
+function addRecessedBasin(
+  group: THREE.Group,
+  opts: {
+    basinW: number;
+    basinD: number;
+    basinDepth: number;
+    counterTopY: number;
+    centerZ: number;
+    wallRole: WhiteMaterialRole;
+    materials: WhiteModelMaterials;
+    edges: boolean;
+  }
+): void {
+  const { basinW, basinD, basinDepth, counterTopY, centerZ, wallRole, materials, edges } = opts;
+  const wallT = 10;
+  const rimH = 4;
+
+  // 盆口微凸压边
+  for (const sign of [-1, 1]) {
+    group.add(
+      makeBoxPart({
+        w: wallT,
+        h: basinDepth + rimH,
+        d: basinD,
+        x: sign * (basinW / 2 - wallT / 2),
+        y: counterTopY - basinDepth / 2 + rimH / 2,
+        z: centerZ,
+        role: wallRole,
+        materials,
+        edges,
+        subtleEdges: true,
+      })
+    );
+    group.add(
+      makeBoxPart({
+        w: basinW - wallT * 2,
+        h: basinDepth + rimH,
+        d: wallT,
+        x: 0,
+        y: counterTopY - basinDepth / 2 + rimH / 2,
+        z: centerZ + sign * (basinD / 2 - wallT / 2),
+        role: wallRole,
+        materials,
+        edges,
+        subtleEdges: true,
+      })
+    );
+  }
+
+  // 盆底与下水滤网盖
+  group.add(
+    makeBoxPart({
+      w: basinW - wallT * 2,
+      h: 12,
+      d: basinD - wallT * 2,
+      x: 0,
+      y: counterTopY - basinDepth + 6,
+      z: centerZ,
+      role: wallRole,
+      materials,
+      edges,
+      subtleEdges: true,
+    })
+  );
+  group.add(
+    makeCylinderPart({
+      radiusTop: 26,
+      radiusBottom: 26,
+      height: 4,
+      radialSegments: 12,
+      x: 0,
+      y: counterTopY - basinDepth + 14,
+      z: centerZ - basinD * 0.14,
+      role: 'metal',
+      materials,
+      edges,
+      subtleEdges: true,
+    })
+  );
+}
+
+/** 创建极简 L 型/弧形水龙头 */
+function addMinimalistFaucet(
+  group: THREE.Group,
+  opts: {
+    baseY: number;
+    baseZ: number;
+    heightMm: number;
+    reachMm: number;
+    materials: WhiteModelMaterials;
+    edges: boolean;
+  }
+): void {
+  const { baseY, baseZ, heightMm, reachMm, materials, edges } = opts;
+
+  // 底座法兰
+  group.add(
+    makeCylinderPart({
+      radiusTop: 20,
+      radiusBottom: 23,
+      height: 14,
+      radialSegments: 12,
+      x: 0,
+      y: baseY + 7,
+      z: baseZ,
+      role: 'metal',
+      materials,
+      edges,
+      subtleEdges: true,
+    })
+  );
+  // 竖直立管
+  group.add(
+    makeCylinderPart({
+      radiusTop: 10,
+      radiusBottom: 10,
+      height: heightMm,
+      radialSegments: 10,
+      x: 0,
+      y: baseY + heightMm / 2 + 6,
+      z: baseZ,
+      role: 'metal',
+      materials,
+      edges,
+      subtleEdges: true,
+    })
+  );
+  // 水平前伸出水管
+  group.add(
+    makeCylinderPart({
+      radiusTop: 9,
+      radiusBottom: 9,
+      height: reachMm,
+      radialSegments: 10,
+      x: 0,
+      y: baseY + heightMm + 2,
+      z: baseZ + reachMm / 2 - 4,
+      rotX: Math.PI / 2,
+      role: 'metal',
+      materials,
+      edges,
+      subtleEdges: true,
+    })
+  );
+  // 下倾出水口
+  group.add(
+    makeCylinderPart({
+      radiusTop: 9,
+      radiusBottom: 11,
+      height: 30,
+      radialSegments: 10,
+      x: 0,
+      y: baseY + heightMm - 11,
+      z: baseZ + reachMm - 8,
+      role: 'metal',
+      materials,
+      edges,
+      subtleEdges: true,
+    })
+  );
+  // 侧边启闭拨杆
+  group.add(
+    makeBoxPart({
+      w: 10,
+      h: 10,
+      d: 46,
+      x: 20,
+      y: baseY + 38,
+      z: baseZ + 12,
+      role: 'metal',
+      materials,
+      edges,
+      subtleEdges: true,
+    })
+  );
+}
+
+/** 创建低多边形椭圆锥台 Mesh（供坐便器底座与陶瓷缸体使用） */
+function makeEllipticalCylinderPart(opts: {
+  radiusTop: number;
+  radiusBottom: number;
+  height: number;
+  widthTop: number;
+  depthTop: number;
+  radialSegments?: number;
+  x?: number;
+  y: number;
+  z: number;
+  role: WhiteMaterialRole;
+  materials: WhiteModelMaterials;
+  edges: boolean;
+  subtleEdges?: boolean;
+}): THREE.Mesh {
+  const rTop = opts.radiusTop;
+  const geo = new THREE.CylinderGeometry(
+    mm(rTop),
+    mm(opts.radiusBottom),
+    mm(opts.height),
+    opts.radialSegments ?? 16
+  );
+  const mesh = new THREE.Mesh(geo, opts.materials.get(opts.role));
+  mesh.scale.set(opts.widthTop / (rTop * 2), 1, opts.depthTop / (rTop * 2));
+  mesh.position.set(mm(opts.x ?? 0), mm(opts.y), mm(opts.z));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  if (opts.edges) {
+    addEdgeLines(
+      mesh,
+      opts.subtleEdges ? opts.materials.edgeLineSubtle : opts.materials.edgeLine,
+      32
+    );
+  }
+  return mesh;
+}
+
+export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
+  {
+    id: 'kitchen_base_cabinet',
+    nameZh: '厨房地柜+台面',
+    nameEn: 'Kitchen Base Cabinet',
+    category: 'kitchen',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 1200, depth: 600, height: 850 },
+    minSize: { width: 400, depth: 480, height: 750 },
+    maxSize: { width: 3600, depth: 800, height: 950 },
+    clearance: { front: 900 },
+    tags: ['地柜', '橱柜', '厨房台面', '操作台', 'kitchen cabinet', 'base cabinet', 'countertop'],
+    description: '标准厨房地柜及操作台面，含内退踢脚线、模数细分柜门、悬挑台面与 50mm 后沿挡水条',
+    build: ({ size, materials, showEdges }) => {
+      const group = new THREE.Group();
+      buildKitchenBaseShell(group, {
+        w: size.width,
+        d: size.depth,
+        h: size.height,
+        materials,
+        edges: showEdges !== false,
+        backsplash: true,
+      });
+      return group;
+    },
+  },
+
+  {
+    id: 'kitchen_sink_cabinet',
+    nameZh: '厨房水槽柜',
+    nameEn: 'Kitchen Sink Cabinet',
+    category: 'kitchen',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 900, depth: 600, height: 850 },
+    minSize: { width: 600, depth: 500, height: 750 },
+    maxSize: { width: 1600, depth: 750, height: 950 },
+    clearance: { front: 900 },
+    tags: ['水槽柜', '洗菜盆', '厨房水槽', '橱柜', 'sink cabinet', 'kitchen sink'],
+    description: '厨房水槽地柜，含下沉式不锈钢质感洗菜盆槽与高抛 L 型极简龙头',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const basinW = Math.min(w - 140, 680);
+      const basinD = Math.min(d - 180, 410);
+      const basinZ = Math.min(d - 55 - basinD / 2, Math.max(125 + basinD / 2, d * 0.56));
+
+      buildKitchenBaseShell(group, {
+        w,
+        d,
+        h,
+        materials,
+        edges,
+        backsplash: true,
+        counterCutout: {
+          cutW: basinW,
+          cutD: basinD,
+          centerZ: basinZ,
+        },
+      });
+
+      addRecessedBasin(group, {
+        basinW,
+        basinD,
+        basinDepth: 170,
+        counterTopY: h,
+        centerZ: basinZ,
+        wallRole: 'metal',
+        materials,
+        edges,
+      });
+
+      const faucetZ = Math.max(58, basinZ - basinD / 2 - 42);
+      addMinimalistFaucet(group, {
+        baseY: h,
+        baseZ: faucetZ,
+        heightMm: 215,
+        reachMm: Math.min(165, basinZ - faucetZ + 20),
+        materials,
+        edges,
+      });
+
+      return group;
+    },
+  },
+
+  {
+    id: 'kitchen_stove_cabinet',
+    nameZh: '厨房灶具柜',
+    nameEn: 'Kitchen Stove Cabinet',
+    category: 'kitchen',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 900, depth: 600, height: 850 },
+    minSize: { width: 600, depth: 500, height: 750 },
+    maxSize: { width: 1400, depth: 750, height: 950 },
+    clearance: { front: 900 },
+    tags: ['灶台柜', '燃气灶', '灶具柜', '厨房灶台', 'stove cabinet', 'cooktop', 'hob'],
+    description: '嵌入式双眼灶地柜，含台面玻璃面板双头燃气灶与低多边形锅架炉头',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      buildKitchenBaseShell(group, {
+        w,
+        d,
+        h,
+        materials,
+        edges,
+        backsplash: true,
+      });
+
+      const hobW = Math.min(w - 110, 740);
+      const hobD = Math.min(d - 160, 420);
+      const hobZ = Math.min(d - 52 - hobD / 2, Math.max(70 + hobD / 2, d * 0.54));
+
+      // 灶具金属边框 + 玻璃面板
+      group.add(
+        makeBoxPart({
+          w: hobW + 12,
+          h: 6,
+          d: hobD + 12,
+          x: 0,
+          y: h + 3,
+          z: hobZ,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: hobW,
+          h: 8,
+          d: hobD,
+          x: 0,
+          y: h + 4,
+          z: hobZ,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: hobW - 8,
+          h: 2,
+          d: hobD - 8,
+          x: 0,
+          y: h + 9,
+          z: hobZ,
+          role: 'glass',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 左右双眼炉头及十字锅架
+      const burnerOffsetX = hobW * 0.25;
+      const ringR = Math.min(96, hobW * 0.16, hobD * 0.25);
+      for (const sign of [-1, 1]) {
+        const bx = sign * burnerOffsetX;
+        group.add(
+          makeCylinderPart({
+            radiusTop: ringR,
+            radiusBottom: ringR + 6,
+            height: 12,
+            radialSegments: 12,
+            x: bx,
+            y: h + 14,
+            z: hobZ - 8,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+        group.add(
+          makeCylinderPart({
+            radiusTop: ringR * 0.48,
+            radiusBottom: ringR * 0.54,
+            height: 10,
+            radialSegments: 10,
+            x: bx,
+            y: h + 13,
+            z: hobZ - 8,
+            role: 'furnitureAccent',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: ringR * 2.15,
+            h: 12,
+            d: 10,
+            x: bx,
+            y: h + 15,
+            z: hobZ - 8,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: 10,
+            h: 12,
+            d: ringR * 2.15,
+            x: bx,
+            y: h + 15,
+            z: hobZ - 8,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+        // 灶具前侧旋钮
+        group.add(
+          makeCylinderPart({
+            radiusTop: 15,
+            radiusBottom: 17,
+            height: 10,
+            radialSegments: 10,
+            x: sign * hobW * 0.16,
+            y: h + 13,
+            z: hobZ + hobD * 0.37,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+
+      return group;
+    },
+  },
+
+  {
+    id: 'kitchen_wall_cabinet',
+    nameZh: '厨房吊柜',
+    nameEn: 'Kitchen Wall Cabinet',
+    category: 'kitchen',
+    mountType: 'wall',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 1200, depth: 350, height: 750 },
+    minSize: { width: 400, depth: 280, height: 450 },
+    maxSize: { width: 3200, depth: 450, height: 1100 },
+    defaultElevationKey: 'ergonomics.kitchenWallCabinetBottom',
+    defaultElevationMm: 1550,
+    tags: ['吊柜', '厨房吊柜', '壁柜', '上柜', 'wall cabinet', 'upper cabinet'],
+    description: '厨房上吊柜白模，按宽度模数细分为双门或多门，底部带下延免拉手扣槽',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const doorT = 18;
+      const carcassD = Math.max(120, d - doorT - 2);
+      const underPullDrop = 14;
+
+      // 吊柜箱体（底面留出 14mm 门板下延隐形拉手空间）
+      group.add(
+        makeBoxPart({
+          w,
+          h: h - underPullDrop,
+          d: carcassD,
+          x: 0,
+          y: underPullDrop + (h - underPullDrop) / 2,
+          z: carcassD / 2,
+          role: 'woodLight',
+          materials,
+          edges,
+        })
+      );
+
+      // 吊柜底部原位内嵌铝槽灯带（贴合下延免拉手扣槽，直接照明下方操作台面）
+      addEmbeddedLedChannel(group, {
+        length: Math.max(160, w - 28),
+        x: 0,
+        y: underPullDrop - 2,
+        z: Math.min(carcassD - 28, Math.max(46, carcassD * 0.36)),
+        facing: 'down',
+        channelWidthMm: 16,
+        channelDepthMm: 9,
+        zone: 'cabinet_under',
+        materials,
+      });
+
+      // 细分上柜门板
+      const doorCount = w <= 550 ? 1 : Math.max(2, Math.round(w / 450));
+      const gap = 4;
+      const doorW = (w - gap * (doorCount - 1)) / doorCount;
+      for (let i = 0; i < doorCount; i++) {
+        const dx = -w / 2 + doorW / 2 + i * (doorW + gap);
+        group.add(
+          makeBoxPart({
+            w: doorW,
+            h,
+            d: doorT,
+            x: dx,
+            y: h / 2,
+            z: d - doorT / 2,
+            role: 'furniture',
+            materials,
+            edges,
+          })
+        );
+      }
+
+      return group;
+    },
+  },
+
+  {
+    id: 'kitchen_tall_cabinet',
+    nameZh: '厨房高柜/电器柜',
+    nameEn: 'Kitchen Tall Appliance Cabinet',
+    category: 'kitchen',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 600, depth: 600, height: 2200 },
+    minSize: { width: 500, depth: 500, height: 1800 },
+    maxSize: { width: 1200, depth: 750, height: 2800 },
+    clearance: { front: 900 },
+    tags: ['高柜', '电器柜', '蒸烤箱柜', '高立柜', 'tall cabinet', 'oven tower', 'pantry'],
+    description: '通顶厨房高柜与中段嵌入式蒸烤一体机/微波炉电器龛位白模',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const toeH = Math.min(90, h * 0.045);
+      const sideT = 18;
+      const innerW = w - sideT * 2;
+      const carcassD = Math.max(200, d - 24);
+
+      // 踢脚线 + 左右侧板 + 后背主箱体
+      group.add(
+        makeBoxPart({
+          w: w - 6,
+          h: toeH,
+          d: Math.max(120, d - 42),
+          x: 0,
+          y: toeH / 2,
+          z: Math.max(120, d - 42) / 2,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      for (const sign of [-1, 1]) {
+        group.add(
+          makeBoxPart({
+            w: sideT,
+            h: h - toeH,
+            d,
+            x: sign * (w / 2 - sideT / 2),
+            y: toeH + (h - toeH) / 2,
+            z: d / 2,
+            role: 'woodLight',
+            materials,
+            edges,
+          })
+        );
+      }
+      group.add(
+        makeBoxPart({
+          w: innerW,
+          h: h - toeH,
+          d: carcassD,
+          x: 0,
+          y: toeH + (h - toeH) / 2,
+          z: carcassD / 2,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 下段双抽屉存储区
+      const nicheBottom = Math.min(760, h * 0.35);
+      const nicheTop = Math.min(h - 360, h * 0.7);
+      const lowerH = Math.max(200, nicheBottom - toeH);
+      const drawerGap = 6;
+      const drawerH = (lowerH - drawerGap * 2) / 2;
+      for (let i = 0; i < 2; i++) {
+        const dy = toeH + drawerH / 2 + i * (drawerH + drawerGap);
+        group.add(
+          makeBoxPart({
+            w: innerW - 4,
+            h: drawerH,
+            d: 18,
+            x: 0,
+            y: dy,
+            z: d - 9,
+            role: 'furniture',
+            materials,
+            edges,
+          })
+        );
+      }
+
+      // 中段内凹嵌入电器龛位（下置大烤箱 + 上置微蒸烤）
+      const nicheH = Math.max(360, nicheTop - nicheBottom);
+      const ovenH = Math.min(460, nicheH * 0.56);
+      const ovenY = nicheBottom + 10 + ovenH / 2;
+      const appFrontZ = d - 26;
+
+      group.add(
+        makeBoxPart({
+          w: innerW - 6,
+          h: ovenH,
+          d: 26,
+          x: 0,
+          y: ovenY,
+          z: appFrontZ,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+      // 烤箱视窗与金属门把手
+      group.add(
+        makeBoxPart({
+          w: innerW - 48,
+          h: ovenH * 0.56,
+          d: 8,
+          x: 0,
+          y: ovenY - ovenH * 0.08,
+          z: appFrontZ + 12,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: innerW - 52,
+          h: ovenH * 0.52,
+          d: 4,
+          x: 0,
+          y: ovenY - ovenH * 0.08,
+          z: appFrontZ + 16,
+          role: 'glass',
+          materials,
+          edges: false,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: innerW - 68,
+          h: 12,
+          d: 14,
+          x: 0,
+          y: ovenY + ovenH * 0.25,
+          z: appFrontZ + 18,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 上层嵌入式微波炉/蒸箱
+      const microH = nicheH - ovenH - 36;
+      if (microH >= 180) {
+        const microY = nicheBottom + 24 + ovenH + microH / 2;
+        group.add(
+          makeBoxPart({
+            w: innerW - 6,
+            h: microH,
+            d: 26,
+            x: 0,
+            y: microY,
+            z: appFrontZ,
+            role: 'furniture',
+            materials,
+            edges,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: innerW - 54,
+            h: microH * 0.58,
+            d: 6,
+            x: 0,
+            y: microY - microH * 0.06,
+            z: appFrontZ + 12,
+            role: 'furnitureAccent',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: innerW - 58,
+            h: microH * 0.54,
+            d: 4,
+            x: 0,
+            y: microY - microH * 0.06,
+            z: appFrontZ + 15,
+            role: 'glass',
+            materials,
+            edges: false,
+          })
+        );
+      }
+
+      // 龛位上下层板收口 + 顶部嵌入式补光灯槽
+      for (const shelfY of [nicheBottom + 5, nicheTop - 5]) {
+        group.add(
+          makeBoxPart({
+            w: innerW,
+            h: 10,
+            d: d - 4,
+            x: 0,
+            y: shelfY,
+            z: (d - 4) / 2,
+            role: 'woodLight',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+      addEmbeddedLedChannel(group, {
+        length: Math.max(160, innerW - 24),
+        x: 0,
+        y: nicheTop - 13,
+        z: d - 22,
+        facing: 'down',
+        channelWidthMm: 14,
+        channelDepthMm: 8,
+        zone: 'cabinet_under',
+        materials,
+      });
+
+      // 上段通顶储物柜门
+      const upperH = Math.max(120, h - nicheTop - 6);
+      const upperDoors = w >= 760 ? Math.max(2, Math.round(w / 420)) : 1;
+      const uGap = 4;
+      const uDoorW = (innerW - 4 - uGap * (upperDoors - 1)) / upperDoors;
+      for (let i = 0; i < upperDoors; i++) {
+        const ux = -(innerW - 4) / 2 + uDoorW / 2 + i * (uDoorW + uGap);
+        group.add(
+          makeBoxPart({
+            w: uDoorW,
+            h: upperH,
+            d: 18,
+            x: ux,
+            y: nicheTop + 6 + upperH / 2,
+            z: d - 9,
+            role: 'furniture',
+            materials,
+            edges,
+          })
+        );
+      }
+
+      return group;
+    },
+  },
+
+  {
+    id: 'range_hood',
+    nameZh: '抽油烟机',
+    nameEn: 'Range Hood',
+    category: 'kitchen',
+    mountType: 'wall',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 900, depth: 480, height: 650 },
+    minSize: { width: 600, depth: 380, height: 450 },
+    maxSize: { width: 1200, depth: 600, height: 1000 },
+    defaultElevationKey: 'mep.rangeHoodBottomHeight',
+    defaultElevationMm: 1550,
+    tags: ['油烟机', '抽油烟机', '烟机', '吸油烟机', 'T型烟机', 'range hood', 'extractor hood'],
+    description: '欧式/T 型顶吸抽油烟机白模，含宽幅集烟罩、前部触控饰条、底部滤网及双段伸缩烟道',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const canopyH = Math.min(74, h * 0.14);
+      const collarH = Math.min(34, h * 0.08);
+      const chimneyH = Math.max(120, h - canopyH - collarH);
+      const chimneyW = Math.min(w * 0.36, 310);
+      const chimneyD = Math.min(d * 0.56, 260);
+
+      // 1. 集烟罩水平主体
+      group.add(
+        makeBoxPart({
+          w,
+          h: canopyH,
+          d,
+          x: 0,
+          y: canopyH / 2,
+          z: d / 2,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+      // 底部内凹油网面板
+      group.add(
+        makeBoxPart({
+          w: w * 0.78,
+          h: 8,
+          d: d * 0.72,
+          x: 0,
+          y: 4,
+          z: d * 0.48,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      // 前沿触控条
+      group.add(
+        makeBoxPart({
+          w: Math.min(360, w * 0.48),
+          h: Math.min(26, canopyH * 0.45),
+          d: 6,
+          x: 0,
+          y: canopyH * 0.5,
+          z: d - 3,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 2. 过渡底座与双节T型垂直烟道
+      group.add(
+        makeBoxPart({
+          w: chimneyW + 64,
+          h: collarH,
+          d: chimneyD + 44,
+          x: 0,
+          y: canopyH + collarH / 2,
+          z: (chimneyD + 44) / 2,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      const lowerChimneyH = chimneyH * 0.55;
+      const upperChimneyH = chimneyH - lowerChimneyH;
+      group.add(
+        makeBoxPart({
+          w: chimneyW,
+          h: lowerChimneyH,
+          d: chimneyD,
+          x: 0,
+          y: canopyH + collarH + lowerChimneyH / 2,
+          z: chimneyD / 2,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: chimneyW - 12,
+          h: upperChimneyH,
+          d: chimneyD - 8,
+          x: 0,
+          y: h - upperChimneyH / 2,
+          z: (chimneyD - 8) / 2,
+          role: 'furnitureSoft',
+          materials,
+          edges,
+        })
+      );
+
+      return group;
+    },
+  },
+
+  {
+    id: 'fridge_double',
+    nameZh: '双开门冰箱',
+    nameEn: 'Double-Door Refrigerator',
+    category: 'kitchen',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 900, depth: 680, height: 1850 },
+    minSize: { width: 650, depth: 580, height: 1600 },
+    maxSize: { width: 1150, depth: 850, height: 2150 },
+    clearance: { front: 850 },
+    tags: ['冰箱', '双开门冰箱', '对开门冰箱', '十字门冰箱', 'fridge', 'refrigerator', 'double door fridge'],
+    description: '现代嵌入式双开门冰箱白模，含竖向对开门缝、内凹扣手槽及上下分层显影缝',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const toeH = 38;
+      const topCapH = 26;
+      const doorT = 54;
+      const bodyD = Math.max(200, d - doorT - 6);
+      const bodyH = h - toeH;
+
+      // 底部散热踢脚与主箱体
+      group.add(
+        makeBoxPart({
+          w: w - 12,
+          h: toeH,
+          d: bodyD - 20,
+          x: 0,
+          y: toeH / 2,
+          z: (bodyD - 20) / 2,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w,
+          h: bodyH,
+          d: bodyD,
+          x: 0,
+          y: toeH + bodyH / 2,
+          z: bodyD / 2,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w,
+          h: topCapH,
+          d: doorT,
+          x: 0,
+          y: h - topCapH / 2,
+          z: bodyD + doorT / 2,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 中央竖向扣手暗槽衬底 + 上下分缝（十字对开暗线层次）
+      const doorAreaBottom = toeH + 4;
+      const doorAreaTop = h - topCapH - 4;
+      const doorAreaH = doorAreaTop - doorAreaBottom;
+      const hSplitY = doorAreaBottom + doorAreaH * 0.36;
+      const hGap = 10;
+      const vGap = 14;
+      const leafW = (w - vGap) / 2;
+
+      // 中央内凹金属扣手阴影背衬
+      group.add(
+        makeBoxPart({
+          w: 28,
+          h: doorAreaH,
+          d: 14,
+          x: 0,
+          y: doorAreaBottom + doorAreaH / 2,
+          z: d - doorT + 8,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      const lowerH = hSplitY - doorAreaBottom - hGap / 2;
+      const upperH = doorAreaTop - hSplitY - hGap / 2;
+      const lowerY = doorAreaBottom + lowerH / 2;
+      const upperY = hSplitY + hGap / 2 + upperH / 2;
+
+      for (const sign of [-1, 1]) {
+        const lx = sign * (leafW / 2 + vGap / 2);
+        // 上下门扇面板
+        for (const [cy, ch] of [
+          [lowerY, lowerH],
+          [upperY, upperH],
+        ]) {
+          group.add(
+            makeBoxPart({
+              w: leafW,
+              h: ch,
+              d: doorT,
+              x: lx,
+              y: cy,
+              z: d - doorT / 2,
+              role: 'furniture',
+              materials,
+              edges,
+            })
+          );
+        }
+        // 内侧隐形垂直拉手金属槽条
+        group.add(
+          makeBoxPart({
+            w: 8,
+            h: doorAreaH * 0.72,
+            d: 10,
+            x: sign * (vGap / 2 + 2),
+            y: doorAreaBottom + doorAreaH * 0.5,
+            z: d - 12,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+
+      // 左侧门极简数显控制区
+      group.add(
+        makeBoxPart({
+          w: 68,
+          h: 22,
+          d: 4,
+          x: -(leafW / 2 + vGap / 2),
+          y: upperY + upperH * 0.14,
+          z: d - 2,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      return group;
+    },
+  },
+
+  {
+    id: 'bathroom_vanity',
+    nameZh: '浴室洗手台柜',
+    nameEn: 'Bathroom Vanity',
+    category: 'bathroom',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 900, depth: 500, height: 830 },
+    minSize: { width: 550, depth: 400, height: 740 },
+    maxSize: { width: 1800, depth: 600, height: 900 },
+    clearance: { front: 750 },
+    tags: ['浴室柜', '洗手台', '洗脸盆', '台盆柜', 'vanity', 'bathroom vanity', 'washbasin'],
+    description: '极简浴室洗手台柜，含金属高脚/悬浮柜体、一体下沉台盆与极简柱状水龙头',
+    build: ({ size, materials, params, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const legH = Math.min(250, h * 0.31);
+      const counterT = 40;
+      const bodyH = Math.max(220, h - legH - counterT);
+      const bodyD = d - 18;
+
+      if (params?.floating !== true) {
+        addFourLegs(group, w, d - 10, legH, 22, 42, materials, {
+          zOrigin: 'back',
+          role: 'metal',
+          round: true,
+        });
+      }
+
+      // 柜体主箱 + 双层抽屉面板
+      group.add(
+        makeBoxPart({
+          w,
+          h: bodyH,
+          d: bodyD - 16,
+          x: 0,
+          y: legH + bodyH / 2,
+          z: (bodyD - 16) / 2,
+          role: 'woodLight',
+          materials,
+          edges,
+        })
+      );
+      const drawerGap = 10;
+      const drawerH = (bodyH - drawerGap - 8) / 2;
+      for (let i = 0; i < 2; i++) {
+        const dy = legH + 4 + drawerH / 2 + i * (drawerH + drawerGap);
+        group.add(
+          makeBoxPart({
+            w: w - 8,
+            h: drawerH,
+            d: 14,
+            x: 0,
+            y: dy,
+            z: bodyD - 7,
+            role: 'furniture',
+            materials,
+            edges,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: Math.min(180, w * 0.25),
+            h: 8,
+            d: 8,
+            x: 0,
+            y: dy + drawerH * 0.28,
+            z: bodyD + 1,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+
+      // 一体陶瓷台面围绕下沉盆开孔
+      const basinW = Math.min(w * 0.58, 520);
+      const basinD = Math.min(d - 140, 310);
+      const basinZ = Math.min(d - 42 - basinD / 2, Math.max(96 + basinD / 2, d * 0.57));
+      const sideW = Math.max(24, (w - basinW) / 2);
+      const counterY = h - counterT / 2;
+
+      for (const sign of [-1, 1]) {
+        group.add(
+          makeBoxPart({
+            w: sideW,
+            h: counterT,
+            d,
+            x: sign * (w / 2 - sideW / 2),
+            y: counterY,
+            z: d / 2,
+            role: 'furniture',
+            materials,
+            edges,
+          })
+        );
+      }
+      const backBridgeD = Math.max(20, basinZ - basinD / 2);
+      const frontBridgeD = Math.max(20, d - (basinZ + basinD / 2));
+      group.add(
+        makeBoxPart({
+          w: basinW,
+          h: counterT,
+          d: backBridgeD,
+          x: 0,
+          y: counterY,
+          z: backBridgeD / 2,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: basinW,
+          h: counterT,
+          d: frontBridgeD,
+          x: 0,
+          y: counterY,
+          z: d - frontBridgeD / 2,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+      // 20mm 微档水背条
+      group.add(
+        makeBoxPart({
+          w,
+          h: 20,
+          d: 14,
+          x: 0,
+          y: h + 10,
+          z: 7,
+          role: 'furniture',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      addRecessedBasin(group, {
+        basinW,
+        basinD,
+        basinDepth: 112,
+        counterTopY: h,
+        centerZ: basinZ,
+        wallRole: 'furnitureSoft',
+        materials,
+        edges,
+      });
+
+      const faucetZ = Math.max(46, basinZ - basinD / 2 - 32);
+      addMinimalistFaucet(group, {
+        baseY: h,
+        baseZ: faucetZ,
+        heightMm: 145,
+        reachMm: Math.min(125, basinZ - faucetZ + 18),
+        materials,
+        edges,
+      });
+
+      return group;
+    },
+  },
+
+  {
+    id: 'mirror_cabinet',
+    nameZh: '浴室镜柜',
+    nameEn: 'Bathroom Mirror Cabinet',
+    category: 'bathroom',
+    mountType: 'wall',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 900, depth: 160, height: 750 },
+    minSize: { width: 500, depth: 120, height: 550 },
+    maxSize: { width: 1800, depth: 220, height: 1000 },
+    defaultElevationKey: 'ergonomics.mirrorCabinetBottom',
+    defaultElevationMm: 1320,
+    tags: ['镜柜', '浴室镜', '化妆镜柜', 'mirror cabinet', 'medicine cabinet'],
+    description: '浴室收纳镜柜，含主体柜箱、金属质感镜面底层与玻璃前镜面分缝门板',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const doorT = 20;
+      const boxD = Math.max(60, d - doorT);
+
+      // 主体收纳柜箱 + 底部/顶部内嵌补光灯槽（模型本体原生发光）
+      group.add(
+        makeBoxPart({
+          w,
+          h: h - 16,
+          d: boxD,
+          x: 0,
+          y: 16 + (h - 16) / 2,
+          z: boxD / 2,
+          role: 'woodLight',
+          materials,
+          edges,
+        })
+      );
+      addEmbeddedLedChannel(group, {
+        length: Math.max(180, w - 28),
+        x: 0,
+        y: 12,
+        z: Math.min(44, boxD * 0.42),
+        facing: 'down',
+        channelWidthMm: 15,
+        channelDepthMm: 9,
+        zone: 'cabinet_under',
+        materials,
+      });
+      addEmbeddedLedChannel(group, {
+        length: Math.max(180, w - 28),
+        x: 0,
+        y: h - 5,
+        z: 16,
+        facing: 'up',
+        channelWidthMm: 15,
+        channelDepthMm: 9,
+        zone: 'cabinet_under',
+        materials,
+      });
+
+      // 细分镜面柜门（金属反光基底 + 玻璃镀层）
+      const doorCount = w <= 560 ? 1 : Math.max(2, Math.round(w / 440));
+      const gap = 4;
+      const doorW = (w - gap * (doorCount - 1)) / doorCount;
+      for (let i = 0; i < doorCount; i++) {
+        const dx = -w / 2 + doorW / 2 + i * (doorW + gap);
+        group.add(
+          makeBoxPart({
+            w: doorW,
+            h,
+            d: 10,
+            x: dx,
+            y: h / 2,
+            z: boxD + 5,
+            role: 'furnitureAccent',
+            materials,
+            edges,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: doorW - 6,
+            h: h - 6,
+            d: 6,
+            x: dx,
+            y: h / 2,
+            z: d - 7,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: doorW - 6,
+            h: h - 6,
+            d: 4,
+            x: dx,
+            y: h / 2,
+            z: d - 2,
+            role: 'glass',
+            materials,
+            edges: false,
+          })
+        );
+      }
+
+      return group;
+    },
+  },
+
+  {
+    id: 'toilet_standard',
+    nameZh: '坐便器/智能马桶',
+    nameEn: 'Standard / Smart Toilet',
+    category: 'bathroom',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 400, depth: 680, height: 740 },
+    minSize: { width: 340, depth: 560, height: 420 },
+    maxSize: { width: 480, depth: 780, height: 850 },
+    clearance: { front: 600, left: 200, right: 200 },
+    tags: ['马桶', '坐便器', '智能马桶', '卫浴', 'toilet', 'wc', 'smart toilet'],
+    description: '建筑化雕塑感坐便器白模，含后置水箱/主机、曲面底座、低多边形椭圆形陶瓷缸体及盖板',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const tankD = Math.min(180, d * 0.27);
+      const seatH = Math.min(410, h * 0.56);
+      const hasTallTank = h > seatH + 90;
+
+      // 1. 后置水箱（高度降为 <=500mm 时自适应为无水箱智能一体机样式）
+      if (hasTallTank) {
+        const lidH = 18;
+        group.add(
+          makeBoxPart({
+            w: w * 0.92,
+            h: h - lidH,
+            d: tankD,
+            x: 0,
+            y: (h - lidH) / 2,
+            z: tankD / 2,
+            role: 'furniture',
+            materials,
+            edges,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: w * 0.96,
+            h: lidH,
+            d: tankD + 8,
+            x: 0,
+            y: h - lidH / 2,
+            z: (tankD + 8) / 2,
+            role: 'furnitureSoft',
+            materials,
+            edges,
+          })
+        );
+        group.add(
+          makeCylinderPart({
+            radiusTop: 22,
+            radiusBottom: 22,
+            height: 4,
+            radialSegments: 12,
+            x: 0,
+            y: h - 2,
+            z: tankD / 2,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      } else {
+        group.add(
+          makeBoxPart({
+            w: w * 0.88,
+            h: seatH - 12,
+            d: tankD,
+            x: 0,
+            y: (seatH - 12) / 2,
+            z: tankD / 2,
+            role: 'furniture',
+            materials,
+            edges,
+          })
+        );
+      }
+
+      // 2. 雕塑感底座与后裙边
+      const pedH = Math.max(120, seatH - 140);
+      group.add(
+        makeBoxPart({
+          w: w * 0.66,
+          h: pedH,
+          d: d * 0.34,
+          x: 0,
+          y: pedH / 2,
+          z: tankD * 0.48 + d * 0.17,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+
+      const bowlD = d - tankD + 16;
+      const bowlZ = (tankD + d - 16) / 2;
+      group.add(
+        makeEllipticalCylinderPart({
+          radiusTop: 112,
+          radiusBottom: 88,
+          height: pedH,
+          widthTop: w * 0.72,
+          depthTop: bowlD * 0.74,
+          radialSegments: 14,
+          y: pedH / 2,
+          z: bowlZ - 14,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+
+      // 3. 椭圆低多边形陶瓷缸体 + 内凹沿口
+      const bowlH = Math.max(100, seatH - pedH - 22);
+      const bowlY = pedH + bowlH / 2;
+      group.add(
+        makeEllipticalCylinderPart({
+          radiusTop: 100,
+          radiusBottom: 78,
+          height: bowlH,
+          widthTop: w * 0.92,
+          depthTop: bowlD,
+          radialSegments: 16,
+          y: bowlY,
+          z: bowlZ,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+      group.add(
+        makeEllipticalCylinderPart({
+          radiusTop: 100,
+          radiusBottom: 98,
+          height: 6,
+          widthTop: w * 0.72,
+          depthTop: bowlD * 0.78,
+          radialSegments: 16,
+          y: seatH - 23,
+          z: bowlZ + 4,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 4. 坐圈与闭合盖板 + 右侧智能旋钮
+      group.add(
+        makeEllipticalCylinderPart({
+          radiusTop: 100,
+          radiusBottom: 100,
+          height: 12,
+          widthTop: w * 0.88,
+          depthTop: bowlD - 10,
+          radialSegments: 16,
+          y: seatH - 16,
+          z: bowlZ - 2,
+          role: 'furnitureSoft',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeEllipticalCylinderPart({
+          radiusTop: 100,
+          radiusBottom: 100,
+          height: 10,
+          widthTop: w * 0.85,
+          depthTop: bowlD - 16,
+          radialSegments: 16,
+          y: seatH - 5,
+          z: bowlZ - 4,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: 14,
+          h: 16,
+          d: 36,
+          x: w * 0.44,
+          y: seatH - 20,
+          z: tankD + 55,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      return group;
+    },
+  },
+
+  {
+    id: 'shower_enclosure',
+    nameZh: '玻璃淋浴房',
+    nameEn: 'Glass Shower Enclosure',
+    category: 'bathroom',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 950, depth: 950, height: 2100 },
+    minSize: { width: 800, depth: 800, height: 1900 },
+    maxSize: { width: 1600, depth: 1400, height: 2400 },
+    clearance: { front: 650 },
+    tags: ['淋浴房', '玻璃隔断', '淋浴间', '干湿分离', 'shower enclosure', 'shower cabin', 'glass shower'],
+    description: '直角转角玻璃淋浴房，含低矮石材挡水基座、纤细金属框、半透明玻璃门及长条拉手',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const curbH = 52;
+      const curbW = 48;
+      const frameT = 24;
+      const glassH = Math.max(400, h - curbH - 46);
+      const glassY = curbH + 20 + glassH / 2;
+
+      // 1. 底部淋浴盘与地漏 + 四周石材挡水条
+      group.add(
+        makeBoxPart({
+          w: w - 8,
+          h: 22,
+          d: d - 8,
+          x: 0,
+          y: 11,
+          z: d / 2,
+          role: 'furnitureSoft',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: 90,
+          h: 3,
+          d: 90,
+          x: 0,
+          y: 23.5,
+          z: d / 2,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      // 前沿、右侧及靠墙微挡水基座
+      group.add(
+        makeBoxPart({
+          w,
+          h: curbH,
+          d: curbW,
+          x: 0,
+          y: curbH / 2,
+          z: d - curbW / 2,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: curbW,
+          h: curbH,
+          d: d - curbW,
+          x: w / 2 - curbW / 2,
+          y: curbH / 2,
+          z: (d - curbW) / 2,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+        })
+      );
+
+      // 2. 纤细金属框架（底槽、顶框及四角竖挺）
+      const cornerX = w / 2 - curbW / 2;
+      const frontZ = d - curbW / 2;
+      const framePosts: Array<[number, number]> = [
+        [-w / 2 + frameT / 2, frontZ],
+        [cornerX, frontZ],
+        [cornerX, frameT / 2],
+      ];
+      for (const [px, pz] of framePosts) {
+        group.add(
+          makeBoxPart({
+            w: frameT,
+            h: h - curbH,
+            d: frameT,
+            x: px,
+            y: curbH + (h - curbH) / 2,
+            z: pz,
+            role: 'metal',
+            materials,
+            edges,
+          })
+        );
+      }
+
+      // 前侧与右侧底/顶水平型材
+      const frontSpan = cornerX + w / 2 - frameT / 2;
+      const frontMidX = (-w / 2 + frameT + cornerX - frameT / 2) / 2;
+      for (const barY of [curbH + 10, h - 13]) {
+        const barH = barY < h / 2 ? 20 : 26;
+        group.add(
+          makeBoxPart({
+            w: frontSpan,
+            h: barH,
+            d: frameT,
+            x: frontMidX,
+            y: barY,
+            z: frontZ,
+            role: 'metal',
+            materials,
+            edges,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: frameT,
+            h: barH,
+            d: frontZ - frameT / 2,
+            x: cornerX,
+            y: barY,
+            z: (frontZ + frameT / 2) / 2,
+            role: 'metal',
+            materials,
+            edges,
+          })
+        );
+      }
+
+      // 3. 前侧固定玻璃 + 玻璃移门/平开门 + 长拉手
+      const clearFrontW = Math.max(200, frontSpan - frameT);
+      const fixedW = clearFrontW * 0.38;
+      const doorW = clearFrontW - fixedW - 8;
+      const frontStart = -w / 2 + frameT;
+
+      group.add(
+        makeBoxPart({
+          w: fixedW,
+          h: glassH,
+          d: 10,
+          x: frontStart + fixedW / 2,
+          y: glassY,
+          z: frontZ,
+          role: 'glass',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: doorW,
+          h: glassH,
+          d: 10,
+          x: frontStart + fixedW + 8 + doorW / 2,
+          y: glassY,
+          z: frontZ,
+          role: 'glass',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      // 玻璃门竖向金属条形拉手
+      const handleX = frontStart + fixedW + 46;
+      const handleY = Math.min(h - 240, 1100);
+      group.add(
+        makeCylinderPart({
+          radiusTop: 10,
+          radiusBottom: 10,
+          height: 320,
+          radialSegments: 10,
+          x: handleX,
+          y: handleY,
+          z: frontZ + 14,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 4. 右侧整面透明玻璃隔断
+      const sideGlassD = Math.max(200, frontZ - frameT);
+      group.add(
+        makeBoxPart({
+          w: 10,
+          h: glassH,
+          d: sideGlassD,
+          x: cornerX,
+          y: glassY,
+          z: frameT + sideGlassD / 2,
+          role: 'glass',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      return group;
+    },
+  },
+
+  {
+    id: 'shower_set',
+    nameZh: '淋浴花洒套装',
+    nameEn: 'Rain Shower Set',
+    category: 'bathroom',
+    mountType: 'wall',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 280, depth: 360, height: 1150 },
+    minSize: { width: 200, depth: 280, height: 900 },
+    maxSize: { width: 400, depth: 500, height: 1400 },
+    defaultElevationKey: 'ergonomics.showerValveHeight',
+    defaultElevationMm: 1050,
+    tags: ['花洒', '淋浴花洒', '雨淋花洒', '混水阀', 'shower', 'shower set', 'rain shower'],
+    description: '壁挂恒温淋浴花洒套装，含底部恒温混水阀杠（Y=0）、立管、手持花洒及顶部大顶喷圆盘（Y≈1100）',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const valveY = 25;
+      const valveZ = 54;
+      const valveSpan = Math.min(w, 250);
+      const escX = Math.min(75, valveSpan * 0.34);
+
+      // 1. 底部贴墙装饰盖与恒温混水阀横杠（最低沿严格对齐 Y=0）
+      for (const sign of [-1, 1]) {
+        group.add(
+          makeCylinderPart({
+            radiusTop: 25,
+            radiusBottom: 25,
+            height: 28,
+            radialSegments: 12,
+            x: sign * escX,
+            y: valveY,
+            z: 14,
+            rotX: Math.PI / 2,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+        group.add(
+          makeCylinderPart({
+            radiusTop: 12,
+            radiusBottom: 12,
+            height: 30,
+            radialSegments: 10,
+            x: sign * escX,
+            y: valveY,
+            z: 36,
+            rotX: Math.PI / 2,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+      group.add(
+        makeCylinderPart({
+          radiusTop: 18,
+          radiusBottom: 18,
+          height: valveSpan,
+          radialSegments: 12,
+          x: 0,
+          y: valveY,
+          z: valveZ,
+          rotZ: Math.PI / 2,
+          role: 'metal',
+          materials,
+          edges,
+        })
+      );
+      // 阀体下出水嘴
+      group.add(
+        makeBoxPart({
+          w: 22,
+          h: 22,
+          d: 32,
+          x: 0,
+          y: 12,
+          z: valveZ + 18,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 2. 垂直淋浴立管与墙面固定支架
+      const topArmY = h - 22;
+      const riserH = Math.max(400, topArmY - valveY);
+      group.add(
+        makeCylinderPart({
+          radiusTop: 10,
+          radiusBottom: 10,
+          height: riserH,
+          radialSegments: 10,
+          x: 0,
+          y: valveY + riserH / 2,
+          z: valveZ,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: 22,
+          h: 22,
+          d: valveZ,
+          x: 0,
+          y: h * 0.72,
+          z: valveZ / 2,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 手持花洒滑座与花洒头
+      const handY = h * 0.38;
+      group.add(
+        makeBoxPart({
+          w: 58,
+          h: 26,
+          d: 26,
+          x: -24,
+          y: handY,
+          z: valveZ,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: 9,
+          radiusBottom: 7,
+          height: 150,
+          radialSegments: 8,
+          x: -48,
+          y: handY - 25,
+          z: valveZ + 14,
+          rotX: 0.2,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: 28,
+          radiusBottom: 16,
+          height: 18,
+          radialSegments: 12,
+          x: -48,
+          y: handY + 52,
+          z: valveZ + 28,
+          rotX: Math.PI * 0.38,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 3. 顶部水平伸出臂与雨淋大顶喷圆盘（Y ≈ 1100mm）
+      const showerR = Math.min(w * 0.4, d * 0.31, 108);
+      const showerZ = Math.min(d - showerR, Math.max(valveZ + showerR + 30, 240));
+      const armLen = Math.max(80, showerZ - valveZ);
+
+      group.add(
+        makeCylinderPart({
+          radiusTop: 10,
+          radiusBottom: 10,
+          height: armLen,
+          radialSegments: 10,
+          x: 0,
+          y: topArmY,
+          z: valveZ + armLen / 2,
+          rotX: Math.PI / 2,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: 9,
+          radiusBottom: 9,
+          height: 36,
+          radialSegments: 10,
+          x: 0,
+          y: topArmY - 18,
+          z: showerZ,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      const discY = topArmY - 40;
+      group.add(
+        makeCylinderPart({
+          radiusTop: showerR,
+          radiusBottom: showerR,
+          height: 14,
+          radialSegments: 18,
+          x: 0,
+          y: discY,
+          z: showerZ,
+          role: 'metal',
+          materials,
+          edges,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: showerR * 0.88,
+          radiusBottom: showerR * 0.88,
+          height: 4,
+          radialSegments: 18,
+          x: 0,
+          y: discY - 8,
+          z: showerZ,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      return group;
+    },
+  },
+];

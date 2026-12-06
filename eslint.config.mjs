@@ -21,6 +21,8 @@ export default tseslint.config(
       'build/**',
       'miniprogram/**', // 小程序独立运行时，不在 CI 覆盖范围
       'desktop/**', // Electron 独立运行时，同上
+      'twin-3d/**', // 3D 智控空间引擎独立子应用，自带 typecheck 与 vitest
+      'public/twin-3d/**', // twin-3d Vite 构建产物（同源静态资源）
       'src/app/(payload)/**', // Payload 生成文件，不要改
       'src/payload-types.ts', // Payload 生成
       'src/themes/**', // Astryx theme build 产物

@@ -1,0 +1,641 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { ALL_ASSETS, getAssetDefinition } from '../src/assets/registry';
+import { createWhiteModelMaterials } from '../src/core/materials';
+import {
+  buildThreeFloorPlan,
+  classifyAssetMaterialGroup,
+  compileFloorPlan,
+  isInteractiveDeviceAsset,
+} from '../src/core/sceneCompiler';
+import { buildCompactAiManifest, parseFloorPlanJson } from '../src/core/schema';
+import { DEFAULT_RESIDENTIAL_STANDARDS, lookupStandardValue, resolveStandards } from '../src/core/standards';
+import { DEMO_FLOOR_PLANS } from '../src/demos';
+import { ALL_ZONE_PRESETS, getZonePreset } from '../src/presets';
+import { createBlueprintMorphController } from '../src/smart/blueprintMorph3D';
+import { createSmartEffectsController } from '../src/smart/smartEffects3D';
+import { applyEeveeCommand } from '../src/smart/eeveeBridge';
+import { applySmartScene, deriveSmartHomeState } from '../src/smart/smartHomeEngine';
+
+describe('Architectural White-Model 3D Engine', () => {
+  it('registers all standard assets with unique IDs and valid non-empty 3D geometry', () => {
+    expect(ALL_ASSETS.length).toBeGreaterThanOrEqual(48);
+
+    const ids = new Set<string>();
+    const materials = createWhiteModelMaterials('night');
+
+    try {
+      for (const asset of ALL_ASSETS) {
+        expect(ids.has(asset.id)).toBe(false);
+        ids.add(asset.id);
+
+        const group = asset.build({
+          size: asset.defaultSize,
+          materials,
+          showEdges: true,
+        });
+
+        expect(group).toBeInstanceOf(THREE.Group);
+        expect(group.children.length).toBeGreaterThan(0);
+
+        const box = new THREE.Box3().setFromObject(group);
+        expect(box.isEmpty()).toBe(false);
+        expect(Number.isFinite(box.min.x)).toBe(true);
+        expect(Number.isFinite(box.max.y)).toBe(true);
+        expect(Number.isFinite(box.max.z)).toBe(true);
+
+        // 验证 pivotY 约定（允许 25mm 几何造型微调余量）
+        if (asset.pivotY === 'bottom') {
+          expect(box.min.y).toBeGreaterThanOrEqual(-0.03);
+        } else if (asset.pivotY === 'top') {
+          expect(box.max.y).toBeLessThanOrEqual(0.03);
+        }
+
+        // 验证 pivotZ === 'back' 贴墙背面约定
+        if (asset.pivotZ === 'back') {
+          expect(box.min.z).toBeGreaterThanOrEqual(-0.04);
+        }
+      }
+    } finally {
+      materials.dispose();
+    }
+  });
+
+  it('resolves China residential standards and overrides accurately', () => {
+    const std = resolveStandards({
+      architecture: { ceilingHeight: 3000 },
+      mep: { switchHeight: 1350 },
+    });
+    expect(std.architecture.ceilingHeight).toBe(3000);
+    expect(std.mep.switchHeight).toBe(1350);
+    expect(std.mep.generalSocketHeight).toBe(DEFAULT_RESIDENTIAL_STANDARDS.mep.generalSocketHeight);
+
+    const looked = lookupStandardValue(std, 'mep.switchHeight');
+    expect(looked?.value).toBe(1350);
+  });
+
+  it('compiles all demo floor plans cleanly with valid schema, solved anchors, and Three.js scene', () => {
+    const materials = createWhiteModelMaterials('night');
+    try {
+      for (const plan of DEMO_FLOOR_PLANS) {
+        const parsed = parseFloorPlanJson(JSON.stringify(plan));
+        expect(parsed.ok).toBe(true);
+
+        const compiled = compileFloorPlan(plan, {
+          getAsset: getAssetDefinition,
+          getPreset: getZonePreset,
+        });
+
+        expect(compiled.resolvedItems.length).toBeGreaterThan(15);
+        expect(compiled.roomMetrics.length).toBe(plan.rooms.length);
+
+        const unknownErrors = compiled.issues.filter((i) => i.code === 'UNKNOWN_ASSET');
+        expect(unknownErrors).toEqual([]);
+
+        const fallbackWarnings = compiled.issues.filter((i) => i.code === 'PLACEMENT_FALLBACK');
+        expect(fallbackWarnings).toEqual([]);
+
+        // 示范户型本身应当达到 0 穿模、0 规范告警标准
+        expect(compiled.issues).toEqual([]);
+
+        const built = buildThreeFloorPlan(compiled, materials);
+        expect(built.itemGroups.size).toBe(compiled.resolvedItems.length);
+        expect(built.architecture.wallHandles.length).toBe(plan.walls.length);
+
+        // 验证智能剖切和低墙模式切换无异常
+        const cutLow = built.architecture.setWallDisplayMode('low');
+        expect(cutLow.size).toBe(plan.walls.length);
+        const cutFull = built.architecture.setWallDisplayMode('full');
+        expect(cutFull.size).toBe(0);
+      }
+    } finally {
+      materials.dispose();
+    }
+  });
+
+  it('places door latch-side switches automatically at standard 1300mm height', () => {
+    const plan = DEMO_FLOOR_PLANS[0];
+    const compiled = compileFloorPlan(plan, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const entrySwitch = compiled.resolvedItems.find((i) => i.spec.id === 'mep_entry_switch');
+    expect(entrySwitch).toBeDefined();
+    expect(entrySwitch?.elevationMm).toBe(1300);
+    expect(entrySwitch?.elevationSource).toContain('mep.switchHeight');
+  });
+
+  it('exports compact AI manifest covering all assets and zone presets', () => {
+    const manifest = buildCompactAiManifest(ALL_ASSETS, ALL_ZONE_PRESETS);
+    expect(manifest.assets.length).toBe(ALL_ASSETS.length);
+    expect(manifest.zonePresets.length).toBe(ALL_ZONE_PRESETS.length);
+    expect(manifest.unit).toBe('mm');
+  });
+
+  it('auto-derives smart home entities, scene power telemetry, and 3D smart effects from any floor plan', () => {
+    for (const plan of DEMO_FLOOR_PLANS) {
+      const compiled = compileFloorPlan(plan, {
+        getAsset: getAssetDefinition,
+        getPreset: getZonePreset,
+      });
+      const homeState = deriveSmartHomeState(compiled, 'home');
+      expect(homeState.lights.length).toBe(plan.rooms.length);
+      expect(homeState.curtains.length).toBeGreaterThan(0);
+      expect(homeState.acs.length).toBeGreaterThan(0);
+      expect(homeState.totalPowerW).toBeGreaterThan(100);
+
+      const awayState = applySmartScene(homeState, 'away', compiled);
+      expect(awayState.totalPowerW).toBeLessThan(homeState.totalPowerW);
+      expect(awayState.lights.every((l) => !l.on)).toBe(true);
+
+      const cinemaState = applySmartScene(homeState, 'cinema', compiled);
+      expect(cinemaState.curtains.every((c) => c.openPercent === 0)).toBe(true);
+      expect(cinemaState.baseboardStrip.on).toBe(false);
+      expect(cinemaState.lightStrips.some((s) => s.zone === 'tv_backdrop' && s.on)).toBe(true);
+      expect(cinemaState.lightStrips.some((s) => s.zone === 'cabinet_under' && s.on)).toBe(true);
+
+      // 安防体系派生 + Eevee 指令告警联动验证
+      expect(homeState.security.locks.length).toBeGreaterThan(0);
+      expect(homeState.security.cameras.length).toBeGreaterThan(0);
+      expect(homeState.security.contacts.length).toBeGreaterThan(0);
+      expect(homeState.security.activeAlert).toBeNull();
+
+      const armedAway = applyEeveeCommand(
+        homeState,
+        { type: 'security.arm', armMode: 'away_armed' },
+        compiled
+      );
+      expect(armedAway.security.cameras.every((c) => c.on)).toBe(true);
+
+      const firstContact = armedAway.security.contacts[0];
+      const intrusionAlert = applyEeveeCommand(
+        armedAway,
+        { type: 'security.contact', id: firstContact.id, open: true },
+        compiled
+      );
+      expect(intrusionAlert.security.activeAlert?.kind).toBe('intrusion');
+
+      // Node/Vitest 无 DOM 环境下 3D 智能特效控制器（含安防实体与全设备点击拾取）可安全构建、更新并释放
+      const fx = createSmartEffectsController(compiled);
+      fx.update(homeState, 0.016, 1.2, 'night', new Set());
+      const pickables = fx.getInteractivePickables();
+      expect(pickables.length).toBeGreaterThanOrEqual(
+        homeState.curtains.length +
+          homeState.security.cameras.length +
+          homeState.security.locks.length
+      );
+      if (homeState.security.cameras[0]) {
+        expect(fx.getDeviceObject('camera', homeState.security.cameras[0].id)).not.toBeNull();
+      }
+      if (homeState.security.locks[0]) {
+        expect(fx.getDeviceObject('lock', homeState.security.locks[0].id)).not.toBeNull();
+      }
+      fx.update(intrusionAlert, 0.016, 2.4, 'night', new Set(['W_S_MULTI']));
+      fx.dispose();
+    }
+  });
+
+  it('differentiates wall, cabinet (high-translucency), furniture (lightly translucent), and device (solid tech) materials by category', () => {
+    const materials = createWhiteModelMaterials('night');
+    try {
+      materials.setTranslucentMode(true);
+      const wallMat = materials.get('wall') as THREE.MeshPhysicalMaterial;
+      const cabMat = materials.get('cabinet') as THREE.MeshPhysicalMaterial;
+      const furnMat = materials.get('furniture') as THREE.MeshPhysicalMaterial;
+      const softMat = materials.get('furnitureSoft') as THREE.MeshPhysicalMaterial;
+      const devMat = materials.get('device') as THREE.MeshPhysicalMaterial;
+      const mepMat = materials.get('mep') as THREE.MeshPhysicalMaterial;
+
+      // 微磨砂建筑玻璃墙（较高实体感同时保持通透）
+      expect(wallMat.transparent).toBe(true);
+      expect(wallMat.opacity).toBeGreaterThanOrEqual(0.4);
+      expect(wallMat.opacity).toBeLessThanOrEqual(0.55);
+      expect(wallMat.depthWrite).toBe(false);
+
+      // 柜体品类：高通透冷雾亚克力，不挡视野
+      expect(cabMat.transparent).toBe(true);
+      expect(cabMat.opacity).toBeLessThan(0.42);
+      expect(cabMat.depthWrite).toBe(false);
+
+      // 家居品类：纯净奶白仅带一点点通透感（0.82 ~ 0.94）+ depthWrite 防穿帮
+      expect(furnMat.transparent).toBe(true);
+      expect(furnMat.opacity).toBeGreaterThanOrEqual(0.82);
+      expect(furnMat.opacity).toBeLessThanOrEqual(0.94);
+      expect(furnMat.depthWrite).toBe(true);
+      expect(softMat.opacity).toBeGreaterThanOrEqual(0.85);
+
+      // 设备/卫浴/窗框/灯具：100% 实心且默认无蓝色自发光（仅在开启机电高亮时才亮蓝）
+      const devAccentMat = materials.get('deviceAccent') as THREE.MeshPhysicalMaterial;
+      expect(devMat.transparent).toBe(false);
+      expect(devMat.opacity).toBe(1);
+      expect(devMat.emissiveIntensity).toBe(0);
+      expect(devAccentMat.emissiveIntensity).toBe(0);
+      expect(mepMat.transparent).toBe(false);
+      expect(mepMat.opacity).toBe(1);
+      expect(mepMat.emissiveIntensity).toBe(0);
+
+      materials.setMepHighlight(true);
+      expect(mepMat.emissiveIntensity).toBeGreaterThan(0.5);
+      materials.setMepHighlight(false);
+      expect(mepMat.emissiveIntensity).toBe(0);
+
+      // 全屋多品类独立材质槽位（窗框双色 / 吸顶吊灯 / 卫浴瓷+五金 / 冰箱 / 洗烘 / 油烟机 / 床品主次卧 / 沙发 / 抱枕 / 地毯 / 岩板 / 浅胡桃 / 分区柜体）
+      const categoryRoles = [
+        'windowFrame',
+        'windowFrameUtility',
+        'lightingMetal',
+        'sanitaryCeramic',
+        'sanitaryMetal',
+        'fridgeBody',
+        'applianceMist',
+        'applianceGunmetal',
+        'deviceAccent',
+        'bedFrame',
+        'bedLinens',
+        'bedThrowMaster',
+        'bedThrowGuest',
+        'sofaFabric',
+        'sofaPillow',
+        'rugFabric',
+        'stoneCounter',
+        'woodLight',
+        'woodWalnut',
+        'cabinetKitchen',
+        'cabinetWardrobe',
+        'cabinetWood',
+      ] as const;
+      const distinctColors = new Set(
+        categoryRoles.map((r) => (materials.get(r) as THREE.MeshPhysicalMaterial).color.getHex())
+      );
+      expect(distinctColors.size).toBe(categoryRoles.length);
+
+      // 验证每盏灯按房间独立亮灭 + 单件自定义颜色覆写与恢复
+      const compiled = compileFloorPlan(DEMO_FLOOR_PLANS[0], {
+        getAsset: getAssetDefinition,
+        getPreset: getZonePreset,
+      });
+      const built = buildThreeFloorPlan(compiled, materials);
+      try {
+        const homeState = deriveSmartHomeState(compiled, 'home');
+        built.syncFixtureLights(homeState.lights, 'night', false);
+
+        // 单件配色覆写 + 恢复默认
+        const firstBed = compiled.resolvedItems.find((i) => i.asset.id === 'bed_double');
+        expect(firstBed).toBeDefined();
+        built.setItemColorOverride(firstBed!.spec.id, '#a86f58');
+        let matchedOverride = false;
+        built.itemGroups.get(firstBed!.spec.id)!.group.traverse((obj) => {
+          if (
+            obj instanceof THREE.Mesh &&
+            obj.material instanceof THREE.MeshStandardMaterial &&
+            obj.material.color.getHex() === 0xa86f58
+          ) {
+            matchedOverride = true;
+          }
+        });
+        expect(matchedOverride).toBe(true);
+        built.setItemColorOverride(firstBed!.spec.id, null);
+      } finally {
+        built.disposeDynamicMaterials();
+      }
+
+      // 品类归类校验
+      expect(classifyAssetMaterialGroup(getAssetDefinition('wardrobe')!)).toBe('cabinet');
+      expect(classifyAssetMaterialGroup(getAssetDefinition('entry_cabinet')!)).toBe('cabinet');
+      expect(classifyAssetMaterialGroup(getAssetDefinition('tv_wall')!)).toBe('device');
+      expect(classifyAssetMaterialGroup(getAssetDefinition('ac_wall_indoor')!)).toBe('device');
+      expect(classifyAssetMaterialGroup(getAssetDefinition('fridge_double')!)).toBe('device');
+      expect(classifyAssetMaterialGroup(getAssetDefinition('sofa_curved')!)).toBe('furniture');
+      expect(classifyAssetMaterialGroup(getAssetDefinition('bed_double')!)).toBe('furniture');
+
+      materials.setTranslucentMode(false);
+      expect(wallMat.transparent).toBe(false);
+      expect(wallMat.opacity).toBe(1);
+      expect(furnMat.transparent).toBe(false);
+      expect(furnMat.opacity).toBe(1);
+    } finally {
+      materials.dispose();
+    }
+  });
+
+  it('restricts 3D clickability to smart devices only and supports architectural LED strips + main/no-main lighting modes', () => {
+    // 非智能家具/柜体/静态玻璃不可点击
+    for (const nonDeviceId of [
+      'bed_double',
+      'sofa_curved',
+      'dining_table',
+      'wardrobe',
+      'entry_cabinet',
+      'kitchen_base_cabinet',
+      'tv_console',
+      'shower_enclosure',
+    ]) {
+      const asset = getAssetDefinition(nonDeviceId);
+      expect(asset).toBeDefined();
+      expect(isInteractiveDeviceAsset(asset!)).toBe(false);
+    }
+
+    // 智能硬件/照明/暖通/家电可点击
+    for (const deviceId of [
+      'ceiling_light',
+      'pendant_light',
+      'ac_wall_indoor',
+      'tv_wall',
+      'fridge_double',
+      'washer_dryer',
+      'range_hood',
+      'toilet_standard',
+      'shower_set',
+      'switch_double',
+    ]) {
+      const asset = getAssetDefinition(deviceId);
+      expect(asset).toBeDefined();
+      expect(isInteractiveDeviceAsset(asset!)).toBe(true);
+    }
+
+    const compiled = compileFloorPlan(DEMO_FLOOR_PLANS[0], {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const materials = createWhiteModelMaterials('night');
+    const built = buildThreeFloorPlan(compiled, materials);
+    const fx = createSmartEffectsController(compiled);
+
+    try {
+      const homeState = deriveSmartHomeState(compiled, 'home');
+      expect(homeState.lightingDesignMode).toBe('main_light');
+      expect(homeState.lightStrips.length).toBeGreaterThanOrEqual(4);
+
+      // 主灯模式：传统吸顶主灯可见，无主灯具组不可拾取
+      built.setLightingDesignMode('main_light');
+      const masterLightEntry = Array.from(built.itemGroups.values()).find(
+        (e) => e.resolved.asset.id === 'ceiling_light'
+      );
+      expect(masterLightEntry).toBeDefined();
+      expect(masterLightEntry!.group.visible).toBe(true);
+
+      fx.update(homeState, 0.016, 1.0, 'night', new Set());
+      const mainPickables = fx.getInteractivePickables();
+      expect(mainPickables.some((o) => o.userData?.deviceKind === 'light_strip')).toBe(true);
+      expect(mainPickables.some((o) => o.userData?.deviceKind === 'no_main_light')).toBe(false);
+
+      // 切换无主灯方案：隐藏吸顶/吊灯主灯，激活可点击 3D 防眩筒射灯与磁吸轨道
+      const noMainState = applyEeveeCommand(
+        homeState,
+        { type: 'lighting_design', mode: 'no_main_light' },
+        compiled
+      );
+      expect(noMainState.lightingDesignMode).toBe('no_main_light');
+      built.setLightingDesignMode('no_main_light');
+      expect(masterLightEntry!.group.visible).toBe(false);
+
+      fx.update(noMainState, 0.016, 2.0, 'night', new Set());
+      const noMainPickables = fx.getInteractivePickables();
+      expect(noMainPickables.some((o) => o.userData?.deviceKind === 'no_main_light')).toBe(true);
+      expect(fx.getDeviceObject('light_strip', 'strip_tv_backdrop')).not.toBeNull();
+      expect(fx.getDeviceObject('no_main_light', compiled.roomMetrics[0].id)).not.toBeNull();
+
+      // 灯带独立开关与调光/色温控制
+      const dimmedStrip = applyEeveeCommand(
+        noMainState,
+        { type: 'light_strip', id: 'strip_tv_backdrop', on: true, brightness: 45, kelvin: 2700 },
+        compiled
+      );
+      const tvStrip = dimmedStrip.lightStrips.find((s) => s.id === 'strip_tv_backdrop');
+      expect(tvStrip?.brightness).toBe(45);
+      expect(tvStrip?.kelvin).toBe(2700);
+
+      // 暖光（暖居 2700K + 地暖采暖）与柔光（柔光 3200K~3500K）两个氛围场景验证
+      const warmVibe = applySmartScene(noMainState, 'warm_vibe', compiled);
+      expect(warmVibe.activeScene).toBe('warm_vibe');
+      expect(warmVibe.lights.filter((l) => l.on).every((l) => l.kelvin <= 2800)).toBe(true);
+      expect(warmVibe.lightStrips.every((s) => s.on && s.kelvin <= 2900)).toBe(true);
+      expect(warmVibe.floorHeating.some((f) => f.on && f.waterTempC >= 36)).toBe(true);
+
+      // 全屋水地暖独立控制、透视开关与 3D 盘管/温控器可拾取验证
+      const fhZone = warmVibe.floorHeating[0];
+      expect(fhZone).toBeDefined();
+      const fhAdjusted = applyEeveeCommand(
+        warmVibe,
+        { type: 'floor_heating', id: fhZone.id, on: true, targetTemp: 27 },
+        compiled
+      );
+      const fhUpdated = fhAdjusted.floorHeating.find((f) => f.id === fhZone.id);
+      expect(fhUpdated?.targetTemp).toBe(27);
+      expect(fhUpdated?.waterTempC).toBeGreaterThanOrEqual(42);
+      const fhXray = applyEeveeCommand(
+        fhAdjusted,
+        { type: 'floor_heating_xray', visible: true },
+        compiled
+      );
+      expect(fhXray.floorHeatingPipeVisible).toBe(true);
+      fx.update(fhXray, 0.016, 2.5, 'night', new Set());
+      expect(fx.getInteractivePickables().some((o) => o.userData?.deviceKind === 'floor_heating')).toBe(
+        true
+      );
+      expect(fx.getDeviceObject('floor_heating', fhZone.id)).not.toBeNull();
+
+      const softGlow = applySmartScene(noMainState, 'soft_glow', compiled);
+      expect(softGlow.activeScene).toBe('soft_glow');
+      expect(softGlow.lights.filter((l) => l.on).every((l) => l.kelvin >= 3100 && l.kelvin <= 3600)).toBe(true);
+      expect(softGlow.lightStrips.every((s) => s.on)).toBe(true);
+
+      // 中央空调 / 挂机空调配置方案切换验证
+      expect(homeState.acDesignMode).toBe('central');
+      const wallAcEntry = Array.from(built.itemGroups.values()).find(
+        (e) => e.resolved.asset.id === 'ac_wall_indoor'
+      );
+      expect(wallAcEntry).toBeDefined();
+      built.setAcDesignMode('central');
+      expect(wallAcEntry!.group.visible).toBe(false);
+      fx.update(homeState, 0.016, 2.4, 'night', new Set());
+      expect(fx.getInteractivePickables().some((o) => o.userData?.deviceKind === 'ac_unit')).toBe(true);
+
+      const splitState = applyEeveeCommand(homeState, { type: 'ac_design', mode: 'wall_split' }, compiled);
+      expect(splitState.acDesignMode).toBe('wall_split');
+      built.setAcDesignMode('wall_split');
+      expect(wallAcEntry!.group.visible).toBe(true);
+      fx.update(splitState, 0.016, 2.8, 'night', new Set());
+      expect(fx.getDeviceObject('ac_unit', 'living_room')).not.toBeNull();
+    } finally {
+      fx.dispose();
+      built.disposeDynamicMaterials();
+      materials.dispose();
+    }
+  });
+
+  it('animates bidirectional 2D architectural plan <-> 3D residence smoothly and restores exact transforms on finish/skip', () => {
+    const compiled = compileFloorPlan(DEMO_FLOOR_PLANS[0], {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const materials = createWhiteModelMaterials('night');
+    const built = buildThreeFloorPlan(compiled, materials);
+    const morph = createBlueprintMorphController(compiled);
+    const cam = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 100);
+    const target = new THREE.Vector3();
+    const finalCamPos = new THREE.Vector3(16, 14, 18);
+    const finalTarget = new THREE.Vector3(5, 0.12, 5.5);
+
+    try {
+      built.setLightingDesignMode('no_main_light');
+      built.setAcDesignMode('central');
+
+      const hiddenCeiling = Array.from(built.itemGroups.values()).find(
+        (e) => e.resolved.asset.id === 'ceiling_light'
+      );
+      expect(hiddenCeiling?.group.visible).toBe(false);
+
+      // 1. 2D → 3D 升维（含开场图纸停顿与球坐标环绕运镜）
+      morph.enter3D('night', { durationSec: 2.0, holdPlanSec: 0.4 });
+      expect(morph.isActive()).toBe(true);
+      expect(morph.root.visible).toBe(true);
+
+      const s1 = morph.update(0.05, 'night', built, cam, target, finalCamPos, finalTarget, 32);
+      expect(s1.stageId).toBe('blueprint');
+      expect(s1.smartIgnition).toBe(0);
+      expect(built.architecture.wallHandles.every((w) => w.fullGroup.scale.y <= 0.02)).toBe(true);
+
+      let sMid = s1;
+      for (let i = 0; i < 24; i++) {
+        sMid = morph.update(0.05, 'night', built, cam, target, finalCamPos, finalTarget, 32);
+      }
+      expect(sMid.progress).toBeGreaterThan(0.4);
+      expect(built.architecture.wallHandles.some((w) => w.fullGroup.scale.y > 0.5)).toBe(true);
+      expect(hiddenCeiling?.group.visible).toBe(false);
+
+      let sEnd = sMid;
+      for (let i = 0; i < 40; i++) {
+        sEnd = morph.update(0.05, 'night', built, cam, target, finalCamPos, finalTarget, 32);
+      }
+      expect(sEnd.active).toBe(false);
+      expect(sEnd.viewMode).toBe('3d');
+      expect(sEnd.stageId).toBe('complete');
+      expect(morph.root.visible).toBe(false);
+      expect(built.architecture.wallHandles.every((w) => w.fullGroup.scale.y === 1)).toBe(true);
+      for (const rec of built.itemGroups.values()) {
+        expect(rec.group.scale.x).toBe(1);
+        expect(rec.group.scale.y).toBe(1);
+        expect(rec.group.scale.z).toBe(1);
+      }
+      expect(hiddenCeiling?.group.visible).toBe(false);
+
+      // 2. 3D → 2D 反向折叠降维至静态建筑平面图纸
+      morph.exitTo2D('sunny', finalCamPos, finalTarget, 32, { durationSec: 1.4 });
+      expect(morph.isActive()).toBe(true);
+      expect(morph.getViewMode()).toBe('2d');
+      let sBack = morph.update(0.05, 'sunny', built, cam, target, finalCamPos, finalTarget, 32);
+      expect(sBack.direction).toBe('to_2d');
+      for (let i = 0; i < 36; i++) {
+        sBack = morph.update(0.05, 'sunny', built, cam, target, finalCamPos, finalTarget, 32);
+      }
+      expect(sBack.active).toBe(false);
+      expect(sBack.viewMode).toBe('2d');
+      expect(sBack.stageId).toBe('plan_2d');
+      expect(morph.root.visible).toBe(true);
+      expect(built.architecture.wallHandles.every((w) => w.fullGroup.scale.y <= 0.01)).toBe(true);
+
+      // 3. 随时跳过回到 3D 精确复位
+      morph.enter3D('night', { durationSec: 2.0 });
+      morph.update(0.05, 'night', built, cam, target, finalCamPos, finalTarget, 32);
+      morph.skip(built, '3d');
+      expect(morph.isActive()).toBe(false);
+      expect(morph.getViewMode()).toBe('3d');
+      expect(morph.root.visible).toBe(false);
+      expect(built.architecture.wallHandles.every((w) => w.fullGroup.scale.y === 1)).toBe(true);
+    } finally {
+      morph.dispose();
+      built.disposeDynamicMaterials();
+      materials.dispose();
+    }
+  });
+
+  it('床体、玻璃展柜、玄关柜、端景台与厨卫柜模型自带原生嵌入式灯槽，且可与智能灯带实时联动并不受换色覆写影响', () => {
+    const compiled = compileFloorPlan(DEMO_FLOOR_PLANS[0], {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const materials = createWhiteModelMaterials('night');
+    const built = buildThreeFloorPlan(compiled, materials);
+    const smartFx = createSmartEffectsController(compiled);
+
+    const collectEmbeddedStrips = (itemId: string) => {
+      const group = built.itemGroups.get(itemId)?.group;
+      const strips: THREE.Mesh[] = [];
+      group?.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.userData?.isEmbeddedLightStrip) {
+          strips.push(obj);
+        }
+      });
+      return strips;
+    };
+
+    const findItemIdByAsset = (assetId: string) =>
+      Array.from(built.itemGroups.values()).find((e) => e.resolved.asset.id === assetId)?.resolved.spec.id;
+
+    try {
+      // 床、带 showcase 的玻璃展柜、电视柜、餐边柜、玄关柜、端景台、厨房吊柜/高柜、浴室镜柜均应自带嵌入式灯槽
+      expect(collectEmbeddedStrips('master_bed').length).toBeGreaterThanOrEqual(4);
+      expect(collectEmbeddedStrips('bed2_bed').length).toBeGreaterThanOrEqual(4);
+      expect(collectEmbeddedStrips('master_wardrobe').length).toBeGreaterThanOrEqual(4);
+      expect(collectEmbeddedStrips('master_closet_l').length).toBeGreaterThanOrEqual(4);
+      expect(collectEmbeddedStrips('multi_storage_wall').length).toBeGreaterThanOrEqual(4);
+      expect(collectEmbeddedStrips('cloak_cab_s').length).toBeGreaterThanOrEqual(2);
+      expect(collectEmbeddedStrips('entry_pedestal').length).toBeGreaterThanOrEqual(4);
+
+      for (const assetId of ['tv_console', 'sideboard', 'kitchen_wall_cabinet', 'mirror_cabinet']) {
+        const id = findItemIdByAsset(assetId);
+        if (id) {
+          expect(collectEmbeddedStrips(id).length).toBeGreaterThanOrEqual(1);
+        }
+      }
+
+      // 封闭式普通衣柜不应强行塞入展柜灯带
+      expect(collectEmbeddedStrips('bed2_wardrobe_s').length).toBe(0);
+      expect(collectEmbeddedStrips('bed2_wardrobe_e').length).toBe(0);
+      expect(collectEmbeddedStrips('cloak_cab_n').length).toBe(0);
+
+      // 实时同步开关/亮度：开启时自发光 > 0，关闭时归零
+      built.syncEmbeddedLightStrips(
+        [
+          { zone: 'bed_headboard', on: true, brightness: 80, kelvin: 2800 },
+          { zone: 'cabinet_under', on: true, brightness: 85, kelvin: 3200 },
+          { zone: 'tv_backdrop', on: true, brightness: 75, kelvin: 3000 },
+        ],
+        'night'
+      );
+      const masterBedStripMat = collectEmbeddedStrips('master_bed')[0]
+        .material as THREE.MeshStandardMaterial;
+      const showcaseStripMat = collectEmbeddedStrips('master_wardrobe')[0]
+        .material as THREE.MeshStandardMaterial;
+      expect(masterBedStripMat.emissiveIntensity).toBeGreaterThan(1.0);
+      expect(showcaseStripMat.emissiveIntensity).toBeGreaterThan(1.0);
+
+      // 单件换色不应覆盖模型内置 LED 灯芯材质
+      built.setItemColorOverride('master_bed', '#3b82f6');
+      expect(collectEmbeddedStrips('master_bed')[0].material).toBe(masterBedStripMat);
+
+      // 关闭对应分区灯带时，模型内置灯槽熄灭归零
+      built.syncEmbeddedLightStrips(
+        [
+          { zone: 'bed_headboard', on: false, brightness: 0, kelvin: 2800 },
+          { zone: 'cabinet_under', on: false, brightness: 0, kelvin: 3200 },
+          { zone: 'tv_backdrop', on: false, brightness: 0, kelvin: 3000 },
+        ],
+        'night'
+      );
+      expect(masterBedStripMat.emissiveIntensity).toBe(0);
+      expect(showcaseStripMat.emissiveIntensity).toBe(0);
+
+      // 智能灯带点击交互热区与光晕层依旧正常可检索
+      expect(smartFx.getDeviceObject('light_strip', 'strip_bed_headboard')).not.toBeNull();
+      expect(smartFx.getDeviceObject('light_strip', 'strip_cabinet_under')).not.toBeNull();
+      expect(smartFx.getDeviceObject('light_strip', 'strip_tv_backdrop')).not.toBeNull();
+      expect(smartFx.getDeviceObject('light_strip', 'strip_ceiling_cove')).not.toBeNull();
+    } finally {
+      smartFx.dispose();
+      built.disposeDynamicMaterials();
+      materials.dispose();
+    }
+  });
+});

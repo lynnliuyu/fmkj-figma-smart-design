@@ -42,11 +42,23 @@ ENV PUBLIC_URL=${PUBLIC_URL} NEXT_TELEMETRY_DISABLED=1 NODE_ENV=production \
     PAYLOAD_SECRET=${PAYLOAD_SECRET} DATABASE_URI=${DATABASE_URI}
 RUN pnpm exec payload generate:importmap && pnpm build
 
+FROM ${NODE_IMAGE} AS twin3d-builder
+WORKDIR /app/twin-3d
+RUN corepack enable && corepack prepare pnpm@10.34.3 --activate
+ARG NPM_REGISTRY=https://registry.npmjs.org
+COPY twin-3d/package.json twin-3d/pnpm-lock.yaml twin-3d/pnpm-workspace.yaml ./
+ENV NODE_OPTIONS=--max-old-space-size=2048
+RUN pnpm config set registry ${NPM_REGISTRY} \
+ && pnpm install --frozen-lockfile --child-concurrency=2
+COPY twin-3d/ ./
+RUN pnpm run build
+
 FROM ${NODE_IMAGE} AS runner
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 MEDIA_DIR=/data/media DESKTOP_RELEASES_DIR=/data/desktop
 RUN mkdir -p /data/media /data/desktop && chown -R node:node /data
 COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=twin3d-builder --chown=node:node /app/twin-3d/dist ./public/twin-3d
 COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 USER node
