@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Box,
   Camera,
   CheckCircle2,
   Clock,
@@ -14,7 +13,6 @@ import {
   Eye,
   Gauge,
   Grid,
-  Layers,
   Lock,
   MoreHorizontal,
   Ruler,
@@ -25,6 +23,7 @@ import {
   Sparkles,
   Sun,
   Thermometer,
+  Wifi,
   X,
   Zap,
 } from 'lucide-react';
@@ -42,7 +41,11 @@ import type {
   WallDisplayMode,
   WeatherType,
 } from '../core/types';
-import type { EeveeCompiledPointMeta, EeveeEmbedMode } from '../eevee';
+import type {
+  EeveeCompiledPointMeta,
+  EeveeEmbedMode,
+  EeveeQuoteContext,
+} from '../eevee';
 import { ALL_ZONE_PRESETS } from '../presets';
 import type { CommandNotice } from '../sdk/FloorPlanStudioEngine';
 import type { ViewDimensionMode } from '../smart/blueprintMorph3D';
@@ -77,8 +80,6 @@ export interface DirectDeviceControls {
 }
 
 export interface HudOverlayProps {
-  mode: 'floorplan' | 'catalog';
-  onModeChange: (mode: 'floorplan' | 'catalog') => void;
   demos: FloorPlanSpec[];
   activeDemoId: string;
   onSelectDemo: (id: string) => void;
@@ -113,8 +114,15 @@ export interface HudOverlayProps {
   shareTitle?: string;
   /** Eevee 嵌入模式：standalone(独立站) | design(项目工作台) | share(客户分享/展示) | live(桌面端真机控屏) */
   embedMode?: EeveeEmbedMode;
-  /** 若当前选中的 3D 设备来自 Eevee 真实点位图，携带其点位编号与商品信息（墙/门窗/软装家具不绑定商品） */
+  /** 若当前选中的 3D 设备来自 Eevee 真实点位图，携带其点位编号与报价商品信息 */
   selectedEeveePoint?: EeveeCompiledPointMeta | null;
+  /** Eevee 报价阶段上下文（控制有/无主灯及空调方案锁定状态） */
+  quoteContext?: EeveeQuoteContext | null;
+  /** 是否显示 Wi-Fi 信号覆盖波纹层 */
+  showWifiCoverage?: boolean;
+  onToggleWifiCoverage?: () => void;
+  /** 点击「查看报价单对应项」回传宿主跳转 */
+  onOpenQuoteItem?: (meta: EeveeCompiledPointMeta) => void;
   qualityProfile?: RenderQualityProfile;
   onQualityProfileChange?: (q: RenderQualityProfile) => void;
   pendingCount?: number;
@@ -129,8 +137,6 @@ export interface HudOverlayProps {
 type ModalKind = null | 'json' | 'manifest' | 'standards' | 'share';
 
 export const HudOverlay: React.FC<HudOverlayProps> = ({
-  mode,
-  onModeChange,
   demos,
   activeDemoId,
   onSelectDemo,
@@ -165,6 +171,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   shareTitle,
   embedMode = 'standalone',
   selectedEeveePoint = null,
+  quoteContext = null,
+  showWifiCoverage = true,
+  onToggleWifiCoverage,
+  onOpenQuoteItem,
   qualityProfile = 'auto',
   onQualityProfileChange,
   pendingCount = 0,
@@ -177,6 +187,71 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 }) => {
   const isShareView = shareMode !== 'none' || embedMode === 'share';
   const isHostEmbedded = embedMode !== 'standalone';
+  const designModesLocked = Boolean(isShareView || quoteContext?.lockDesignModes);
+  const designStageHint = quoteContext?.isFinalized
+    ? quoteContext.lockReason || '已按定稿报价锁定，如需调整请先修改点位图与报价单'
+    : quoteContext && !isShareView
+      ? '方案对比预览，最终以点位图与定稿报价为准'
+      : null;
+
+  const renderEeveePointQuoteCard = (meta: EeveeCompiledPointMeta) => {
+    const typeDisplay =
+      meta.categoryName && meta.categoryName !== meta.deviceLabel
+        ? `${meta.categoryName} · ${meta.deviceLabel}`
+        : meta.deviceLabel;
+    return (
+      <div className="inspector-device-ctrl" data-slot="twin3d-eevee-quote-card">
+        <div className="eevee-product-thumb-row">
+          {meta.productImageUrl && (
+            <img
+              src={meta.productImageUrl}
+              alt={meta.productName ?? meta.deviceLabel}
+              className="eevee-product-thumb"
+            />
+          )}
+          <div className="eevee-product-meta">
+            <div className="eevee-product-brand">
+              {[meta.brandName, typeDisplay].filter(Boolean).join(' · ')}
+            </div>
+            <strong>{meta.productName ?? '待在报价单选配'}</strong>
+            {meta.productModel && (
+              <div className="eevee-product-sku">型号：{meta.productModel}</div>
+            )}
+          </div>
+        </div>
+        {meta.roomName && (
+          <div className="ctrl-status-row">
+            <span>所属区域</span>
+            <strong>{meta.roomName}</strong>
+          </div>
+        )}
+        {typeof meta.unitPrice === 'number' && (
+          <div className="ctrl-status-row">
+            <span>报价单价</span>
+            <strong className="accent-text">
+              ¥{meta.unitPrice.toLocaleString('zh-CN')}
+            </strong>
+          </div>
+        )}
+        {typeof meta.quoteQty === 'number' && meta.quoteQty > 0 && (
+          <div className="ctrl-status-row">
+            <span>报价数量</span>
+            <strong>共 {meta.quoteQty} 件</strong>
+          </div>
+        )}
+        {!isShareView && embedMode === 'design' && meta.quoteId && onOpenQuoteItem && (
+          <button
+            type="button"
+            className="ctrl-primary-btn"
+            data-slot="twin3d-open-quote-item"
+            onClick={() => onOpenQuoteItem(meta)}
+          >
+            定位报价单对应项
+          </button>
+        )}
+      </div>
+    );
+  };
   const [modal, setModal] = useState<ModalKind>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [solarPopoverOpen, setSolarPopoverOpen] = useState(false);
@@ -261,33 +336,22 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             )}
           </div>
 
-          {mode === 'floorplan' && (
-            <div className="live-telemetry-strip glass-pill">
-              <span className="tele-item" title="实时总功率">
-                <Zap size={13} className="tele-amber" />
-                <strong>{powerDisplay}</strong>
-              </span>
-              <span className="tele-sep" />
-              <span className="tele-item" title="室内平均温度">
-                <Thermometer size={13} className="tele-cyan" />
-                <strong>{avgTemp}°C</strong>
-              </span>
-              <span className="tele-sep" />
-              <span className={`tele-item ${securityBadge.cls}`} title="当前安防态势">
-                {securityBadge.alert ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
-                <strong>{securityBadge.text}</strong>
-              </span>
-            </div>
-          )}
-
-          {mode === 'catalog' && (
-            <button
-              className="glass-pill action-pill active"
-              onClick={() => onModeChange('floorplan')}
-            >
-              <Layers size={14} /> 返回 3D 智控沙盘
-            </button>
-          )}
+          <div className="live-telemetry-strip glass-pill">
+            <span className="tele-item" title="实时总功率">
+              <Zap size={13} className="tele-amber" />
+              <strong>{powerDisplay}</strong>
+            </span>
+            <span className="tele-sep" />
+            <span className="tele-item" title="室内平均温度">
+              <Thermometer size={13} className="tele-cyan" />
+              <strong>{avgTemp}°C</strong>
+            </span>
+            <span className="tele-sep" />
+            <span className={`tele-item ${securityBadge.cls}`} title="当前安防态势">
+              {securityBadge.alert ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
+              <strong>{securityBadge.text}</strong>
+            </span>
+          </div>
         </div>
 
         <div className="top-right-cluster">
@@ -374,57 +438,65 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             ))}
           </div>
 
-          {mode === 'floorplan' && (
-            <>
-              {onViewDimensionChange && (
-                <div
-                  className={`glass-pill dim-seg-switch ${viewDimension === '3d' ? 'is-3d' : 'is-2d'}`}
-                  role="group"
-                  aria-label="切换 2D 建筑平面图与 3D 空间"
-                  title="平滑切换 2D 建筑平面图与 3D 智控空间（快捷键 T）"
-                >
-                  <span className="dim-seg-pill" aria-hidden="true" />
-                  <button
-                    type="button"
-                    className={`dim-seg-btn ${viewDimension === '2d' ? 'active' : ''}`}
-                    onClick={() => onViewDimensionChange('2d')}
-                  >
-                    <Grid size={12} /> 2D
-                  </button>
-                  <button
-                    type="button"
-                    className={`dim-seg-btn ${viewDimension === '3d' ? 'active' : ''}`}
-                    onClick={() => {
-                      if (viewDimension === '3d') onReplayMorph?.();
-                      else onViewDimensionChange('3d');
-                    }}
-                  >
-                    <Compass size={12} /> 3D
-                  </button>
-                </div>
-              )}
-
+          {onViewDimensionChange && (
+            <div
+              className={`glass-pill dim-seg-switch ${viewDimension === '3d' ? 'is-3d' : 'is-2d'}`}
+              role="group"
+              aria-label="切换 2D 建筑平面图与 3D 空间"
+              title="平滑切换 2D 建筑平面图与 3D 智控空间（快捷键 T）"
+            >
+              <span className="dim-seg-pill" aria-hidden="true" />
               <button
-                className={`glass-pill action-pill ${translucentMode ? 'active-cyan' : ''}`}
-                onClick={onToggleTranslucent}
-                title="磨砂玻璃墙体 / 实体白模墙体"
+                type="button"
+                className={`dim-seg-btn ${viewDimension === '2d' ? 'active' : ''}`}
+                onClick={() => onViewDimensionChange('2d')}
               >
-                <Eye size={13} /> {translucentMode ? '玻璃墙' : '实体墙'}
+                <Grid size={12} /> 2D
               </button>
-
-              {onExportRenderPng && (
-                <button
-                  className="glass-pill action-pill"
-                  onClick={onExportRenderPng}
-                  title="一键导出 2K 无 UI 高清 3D 渲染效果图（PNG）"
-                >
-                  <Camera size={13} /> 出图
-                </button>
-              )}
-            </>
+              <button
+                type="button"
+                className={`dim-seg-btn ${viewDimension === '3d' ? 'active' : ''}`}
+                onClick={() => {
+                  if (viewDimension === '3d') onReplayMorph?.();
+                  else onViewDimensionChange('3d');
+                }}
+              >
+                <Compass size={12} /> 3D
+              </button>
+            </div>
           )}
 
-          {!isShareView && !isHostEmbedded && mode === 'floorplan' && (
+          <button
+            className={`glass-pill action-pill ${translucentMode ? 'active-cyan' : ''}`}
+            onClick={onToggleTranslucent}
+            title="磨砂玻璃墙体 / 实体白模墙体"
+          >
+            <Eye size={13} /> {translucentMode ? '玻璃墙' : '实体墙'}
+          </button>
+
+          {onToggleWifiCoverage && (
+            <button
+              type="button"
+              data-slot="twin3d-wifi-toggle"
+              className={`glass-pill action-pill ${showWifiCoverage ? 'active-cyan' : ''}`}
+              onClick={onToggleWifiCoverage}
+              title="显示/隐藏全屋 Wi-Fi 信号覆盖范围与墙体衰减波纹"
+            >
+              <Wifi size={13} /> Wi-Fi 覆盖
+            </button>
+          )}
+
+          {onExportRenderPng && (
+            <button
+              className="glass-pill action-pill"
+              onClick={onExportRenderPng}
+              title="一键导出 2K 无 UI 高清 3D 渲染效果图（PNG）"
+            >
+              <Camera size={13} /> 出图
+            </button>
+          )}
+
+          {!isShareView && !isHostEmbedded && (
             <button
               className="glass-pill action-pill"
               onClick={() => {
@@ -442,7 +514,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               className={`glass-pill action-pill ${menuOpen ? 'active' : ''}`}
               onClick={() => setMenuOpen((v) => !v)}
-              title="切换户型、资产展厅、墙体剖切、性能与 JSON 工具"
+              title="切换户型、墙体剖切、性能与 JSON 工具"
             >
               <MoreHorizontal size={15} /> 更多
             </button>
@@ -459,7 +531,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                           className={`pop-item ${d.meta.id === activeDemoId ? 'active' : ''}`}
                           onClick={() => {
                             onSelectDemo(d.meta.id);
-                            onModeChange('floorplan');
                             setMenuOpen(false);
                           }}
                         >
@@ -499,41 +570,65 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
                 {deviceControls && (
                   <div className="pop-section">
-                    <div className="pop-label">照明方案参数</div>
+                    <div className="pop-label">
+                      照明方案参数{' '}
+                      {quoteContext?.lockDesignModes && (
+                        <span className="pop-lock-badge">
+                          <Lock size={10} /> 已锁定
+                        </span>
+                      )}
+                    </div>
                     <div className="pop-seg">
                       <button
+                        type="button"
+                        disabled={designModesLocked}
                         className={smartState.lightingDesignMode === 'main_light' ? 'active' : ''}
                         onClick={() => deviceControls.onChangeLightingDesignMode('main_light')}
                       >
                         有主灯
                       </button>
                       <button
+                        type="button"
+                        disabled={designModesLocked}
                         className={smartState.lightingDesignMode === 'no_main_light' ? 'active' : ''}
                         onClick={() => deviceControls.onChangeLightingDesignMode('no_main_light')}
                       >
                         无主灯
                       </button>
                     </div>
+                    {designStageHint && <div className="pop-stage-hint">{designStageHint}</div>}
                   </div>
                 )}
 
                 {deviceControls && (
                   <div className="pop-section">
-                    <div className="pop-label">空调配置方案</div>
+                    <div className="pop-label">
+                      空调配置方案{' '}
+                      {quoteContext?.lockDesignModes && (
+                        <span className="pop-lock-badge">
+                          <Lock size={10} /> 已锁定
+                        </span>
+                      )}
+                    </div>
                     <div className="pop-seg">
                       <button
+                        type="button"
+                        disabled={designModesLocked}
                         className={smartState.acDesignMode === 'central' ? 'active' : ''}
                         onClick={() => deviceControls.onChangeAcDesignMode('central')}
                       >
                         中央空调
                       </button>
                       <button
+                        type="button"
+                        disabled={designModesLocked}
                         className={smartState.acDesignMode === 'wall_split' ? 'active' : ''}
                         onClick={() => deviceControls.onChangeAcDesignMode('wall_split')}
                       >
                         挂机空调
                       </button>
                     </div>
+                    {designStageHint && <div className="pop-stage-hint">{designStageHint}</div>}
                   </div>
                 )}
 
@@ -611,17 +706,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     >
                       强弱电标高
                     </button>
-                    {!isHostEmbedded && (
-                      <button
-                        className={mode === 'catalog' ? 'active' : ''}
-                        onClick={() => {
-                          onModeChange(mode === 'catalog' ? 'floorplan' : 'catalog');
-                          setMenuOpen(false);
-                        }}
-                      >
-                        <Box size={12} /> 资产展厅 ({ALL_ASSETS.length})
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -647,7 +731,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                         setModal('manifest');
                       }}
                     >
-                      <Sparkles size={13} /> 导出 AI 极简资产字典
+                      <Sparkles size={13} /> 导出 AI 极简模型字典
                     </button>
                   </div>
                 </div>
@@ -689,7 +773,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       )}
 
       {/* 右下交互式智能设备直控卡（仅针对可控制/有状态的智能硬件、灯具、灯带、无主灯具、窗帘、暖通与安防设备） */}
-      {mode === 'floorplan' && selectedSmartDevice && deviceControls && (() => {
+      {selectedSmartDevice && (deviceControls || selectedEeveePoint) && (() => {
         const { kind, entityId } = selectedSmartDevice;
         const curtain =
           kind === 'curtain'
@@ -774,14 +858,24 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <div className="hud-inspector-compact glass-card">
             <div className="inspector-head">
               <div>
-                <div className="inspector-cat">{subCat}</div>
-                <div className="inspector-title">{title}</div>
+                <div className="inspector-cat">
+                  {selectedEeveePoint
+                    ? `点位编号 · ${selectedEeveePoint.pointCode || selectedEeveePoint.pointId}`
+                    : subCat}
+                </div>
+                <div className="inspector-title">
+                  {selectedEeveePoint?.productName ?? title}
+                </div>
               </div>
               <button className="close-mini" onClick={onClearSelection} aria-label="关闭">
                 <X size={15} />
               </button>
             </div>
 
+            {selectedEeveePoint && renderEeveePointQuoteCard(selectedEeveePoint)}
+
+            {deviceControls && (
+              <>
             {curtain && (
               <div className="inspector-device-ctrl">
                 <div className="ctrl-status-row">
@@ -1049,18 +1143,23 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}
                 >
                   <button
+                    type="button"
+                    disabled={designModesLocked}
                     className={`ctrl-chip ${smartState.acDesignMode === 'central' ? 'active' : ''}`}
                     onClick={() => deviceControls.onChangeAcDesignMode('central')}
                   >
                     中央空调
                   </button>
                   <button
+                    type="button"
+                    disabled={designModesLocked}
                     className={`ctrl-chip ${smartState.acDesignMode === 'wall_split' ? 'active' : ''}`}
                     onClick={() => deviceControls.onChangeAcDesignMode('wall_split')}
                   >
                     挂机空调
                   </button>
                 </div>
+                {designStageHint && <div className="pop-stage-hint">{designStageHint}</div>}
               </div>
             )}
 
@@ -1123,23 +1222,32 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 </div>
               </div>
             )}
+              </>
+            )}
           </div>
         );
       })()}
 
-      {mode === 'floorplan' && selectedItem && (() => {
+      {selectedItem && (() => {
         const assetId = selectedItem.asset.id;
         const roomId = selectedItem.spec.roomId;
         const isLightOrSwitch =
           assetId === 'ceiling_light' ||
           assetId === 'pendant_light' ||
+          assetId === 'panel_light_fixture' ||
+          assetId === 'downlight_fixture' ||
+          assetId === 'spotlight_fixture' ||
+          assetId === 'track_light_bar' ||
+          assetId === 'wall_light_fixture' ||
           assetId === 'switch_single' ||
-          assetId === 'switch_double';
+          assetId === 'switch_double' ||
+          assetId === 'switch_triple' ||
+          assetId === 'switch_quad';
         const roomLight = isLightOrSwitch
           ? smartState.lights.find((l) => l.roomId === roomId) ?? smartState.lights[0]
           : undefined;
         const roomAc =
-          assetId === 'ac_wall_indoor'
+          assetId === 'ac_wall_indoor' || assetId === 'vrf_thermostat'
             ? smartState.acs.find((a) => a.roomId === roomId) ?? smartState.acs[0]
             : undefined;
         const roomTv =
@@ -1165,13 +1273,25 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           if (assetId === 'shower_set') {
             return { label: '恒温花洒', value: '预置水温 38°C · 顶喷就绪' };
           }
-          if (assetId === 'distribution_box' || assetId === 'weak_current_box') {
+          if (assetId === 'smart_control_panel') {
+            return { label: '全屋中控枢纽', value: '触控屏在线 · 情景直控' };
+          }
+          if (assetId === 'smart_gateway' || assetId === 'weak_current_box') {
+            return { label: '网关与中枢', value: 'Zigbee / Matter 在线' };
+          }
+          if (assetId === 'smart_speaker') {
+            return { label: '语音助手', value: '远场拾音待命' };
+          }
+          if (assetId.startsWith('wifi_') || assetId === 'network_panel') {
             return {
-              label: assetId === 'weak_current_box' ? '网关与网络' : '全屋总回路',
-              value:
-                assetId === 'weak_current_box'
-                  ? 'Eevee / HA 在线'
-                  : `实时总功率 ${(smartState.totalPowerW / 1000).toFixed(2)} kW`,
+              label: '全屋网络节点',
+              value: assetId === 'network_panel' ? '超六类千兆链路就绪' : 'Wi-Fi 信号覆盖在线',
+            };
+          }
+          if (assetId === 'distribution_box') {
+            return {
+              label: '全屋总回路',
+              value: `实时总功率 ${(smartState.totalPowerW / 1000).toFixed(2)} kW`,
             };
           }
           if (assetId.startsWith('socket_')) {
@@ -1186,7 +1306,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <div>
                 <div className="inspector-cat">
                   {selectedEeveePoint
-                    ? `Eevee 点位 · ${selectedEeveePoint.pointCode ?? selectedEeveePoint.pointId}`
+                    ? `点位编号 · ${selectedEeveePoint.pointCode || selectedEeveePoint.pointId}`
                     : `${CATEGORY_LABELS[selectedItem.asset.category]} · ${
                         isHostEmbedded ? '白模空间配景' : selectedItem.asset.id
                       }`}
@@ -1203,30 +1323,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
 
             {/* 来自 Eevee 点位图/报价单的真实设备档案（墙体/门窗/家具不匹配商品） */}
-            {selectedEeveePoint && (
-              <div className="inspector-device-ctrl">
-                <div className="ctrl-status-row">
-                  <span>Eevee 设备类型</span>
-                  <strong className="accent-text">{selectedEeveePoint.deviceType}</strong>
-                </div>
-                <div className="ctrl-status-row">
-                  <span>绑定方案商品</span>
-                  <strong>
-                    {selectedEeveePoint.productName
-                      ? `${selectedEeveePoint.brandName ? `${selectedEeveePoint.brandName} · ` : ''}${selectedEeveePoint.productName}`
-                      : '待在报价单选配'}
-                  </strong>
-                </div>
-                {typeof selectedEeveePoint.unitPrice === 'number' && (
-                  <div className="ctrl-status-row">
-                    <span>参考单价</span>
-                    <strong className="accent-text">
-                      ¥{selectedEeveePoint.unitPrice.toLocaleString('zh-CN')}
-                    </strong>
-                  </div>
-                )}
-              </div>
-            )}
+            {selectedEeveePoint && renderEeveePointQuoteCard(selectedEeveePoint)}
 
             {/* 吸顶灯 / 吊灯 / 开关直控面板 */}
             {roomLight && deviceControls && (
@@ -1323,18 +1420,23 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}
                 >
                   <button
+                    type="button"
+                    disabled={designModesLocked}
                     className={`ctrl-chip ${smartState.acDesignMode === 'central' ? 'active' : ''}`}
                     onClick={() => deviceControls.onChangeAcDesignMode('central')}
                   >
                     中央空调
                   </button>
                   <button
+                    type="button"
+                    disabled={designModesLocked}
                     className={`ctrl-chip ${smartState.acDesignMode === 'wall_split' ? 'active' : ''}`}
                     onClick={() => deviceControls.onChangeAcDesignMode('wall_split')}
                   >
                     挂机空调
                   </button>
                 </div>
+                {designStageHint && <div className="pop-stage-hint">{designStageHint}</div>}
               </div>
             )}
 
@@ -1453,13 +1555,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <div>
                 <div className="modal-title">
                   {modal === 'json' && '户型声明式 JSON 实时编辑（Zod 校验）'}
-                  {modal === 'manifest' && '面向识图 AI 的极简资产与标准字典'}
+                  {modal === 'manifest' && '面向识图 AI 的极简模型与标准字典'}
                   {modal === 'standards' && '中国住宅室内 & 强弱电常用规范库（mm）'}
                 </div>
                 <div className="modal-sub">
                   {modal === 'json' && '修改任意墙体、门窗或标准件，点击应用即刻重建 3D 智控沙盘'}
                   {modal === 'manifest' &&
-                    `共 ${ALL_ASSETS.length} 个标准资产 + ${ALL_ZONE_PRESETS.length} 个房间套组 · 约 ${Math.round(aiManifestText.length / 3.2)} tokens`}
+                    `共 ${ALL_ASSETS.length} 个标准模型 + ${ALL_ZONE_PRESETS.length} 个房间套组 · 约 ${Math.round(aiManifestText.length / 3.2)} tokens`}
                   {modal === 'standards' && '所有构件默认自动应用以下国标标高与尺寸'}
                 </div>
               </div>

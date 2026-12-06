@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AcDesignMode,
   CameraPreset,
@@ -33,14 +33,12 @@ import type {
 } from './smart/smartHomeTypes';
 import {
   FloorPlanViewport,
+  type FocusTargetMm,
   type RenderQualityProfile,
   type SnapshotCaptureResult,
 } from './viewer/FloorPlanViewport';
 import { HudOverlay, type ShareViewMode } from './viewer/HudOverlay';
 import { SmartControlPanel } from './viewer/SmartControlPanel';
-
-// 资产展厅按需懒加载：客户独立分享链接永远不会下载展厅调试代码
-const LazyCatalogWorkspace = lazy(() => import('./viewer/CatalogWorkspace'));
 
 declare global {
   interface Window {
@@ -181,7 +179,6 @@ export const App: React.FC = () => {
   const { shareMode, shareTitle } = urlConfig;
   const isReadOnlyShare = shareMode === 'view';
 
-  const [mode, setMode] = useState<'floorplan' | 'catalog'>('floorplan');
   const [plans, setPlans] = useState<FloorPlanSpec[]>(DEMO_FLOOR_PLANS);
   const [qualityProfile, setQualityProfile] = useState<RenderQualityProfile>(
     urlConfig.initialQuality
@@ -215,9 +212,7 @@ export const App: React.FC = () => {
   const [selectedItem, setSelectedItem] = useState<ResolvedItem | null>(null);
   const [selectedSmartDevice, setSelectedSmartDevice] = useState<SelectedSmartDevice | null>(null);
   const [itemColorOverrides, setItemColorOverrides] = useState<Record<string, string>>({});
-  const [focusPointMm, setFocusPointMm] = useState<{ x: number; y: number; z: number } | null>(
-    null
-  );
+  const [focusPointMm, setFocusPointMm] = useState<FocusTargetMm | null>(null);
   const [smartCollapsed, setSmartCollapsed] = useState(false);
   const [viewDimension, setViewDimension] = useState<ViewDimensionMode>(
     urlConfig.initialViewDimension
@@ -363,21 +358,49 @@ export const App: React.FC = () => {
     }
   }, [snapshot.snapshotRequest, engine]);
 
-  // 响应 Eevee 宿主下发的点位高亮联动（2D 点位图 / 报价行 → 3D 选中与聚焦）
+  // 响应 Eevee 宿主下发的点位高亮联动（2D 点位图 / 报价行 → 3D 选中与产品特写聚焦）
   useEffect(() => {
     const ids = snapshot.highlightedPointIds;
     if (!ids.length) return;
     const firstMeta = snapshot.eeveePointMetaByPointId[ids[0]];
     if (!firstMeta) return;
-    if (firstMeta.itemId) {
-      const found = snapshot.compiled.resolvedItems.find((i) => i.spec.id === firstMeta.itemId);
-      if (found) {
+    const found = firstMeta.itemId
+      ? snapshot.compiled.resolvedItems.find((i) => i.spec.id === firstMeta.itemId)
+      : undefined;
+    if (found) {
+      const matchedCam =
+        found.asset.id === 'smart_camera'
+          ? snapshot.smartState.security.cameras.find((c) => c.itemId === found.spec.id)
+          : undefined;
+      if (matchedCam) {
+        setSelectedSmartDevice({
+          kind: 'camera',
+          entityId: matchedCam.id,
+          itemId: found.spec.id,
+        });
+        setSelectedItem(null);
+      } else {
         setSelectedItem(found);
         setSelectedSmartDevice(null);
       }
     }
-    setFocusPointMm({ x: firstMeta.xMm, y: 800, z: firstMeta.yMm });
-  }, [snapshot.highlightedPointIds, snapshot.eeveePointMetaByPointId, snapshot.compiled]);
+    if (snapshot.highlightedPointFocus) {
+      setFocusPointMm({
+        x: found ? found.worldCenterMm.x : firstMeta.xMm,
+        y: found ? found.worldCenterMm.y : 1200,
+        z: found ? found.worldCenterMm.z : firstMeta.yMm,
+        closeUp: true,
+        rotationRad: found?.rotationRad,
+      });
+    }
+  }, [
+    snapshot.highlightSeq,
+    snapshot.highlightedPointIds,
+    snapshot.highlightedPointFocus,
+    snapshot.eeveePointMetaByPointId,
+    snapshot.compiled,
+    snapshot.smartState.security.cameras,
+  ]);
 
   // 响应 Eevee 项目壳下发的软装单件配色覆写
   useEffect(() => {
@@ -387,7 +410,9 @@ export const App: React.FC = () => {
   const effectiveEmbedMode: EeveeEmbedMode = snapshot.embedModeOverride ?? urlConfig.embedMode;
   const selectedEeveePoint = selectedItem
     ? (snapshot.eeveePointMetaByItemId[selectedItem.spec.id] ?? null)
-    : null;
+    : selectedSmartDevice?.itemId
+      ? (snapshot.eeveePointMetaByItemId[selectedSmartDevice.itemId] ?? null)
+      : null;
 
   const {
     plan: activePlan,
@@ -397,11 +422,13 @@ export const App: React.FC = () => {
     weather,
     solarHour,
     translucentMode,
+    wifiCoverageVisible,
     activeRoomId,
     cameraPreset,
     cameraRequestSeq,
     pendingCount,
     lastCommandNotice,
+    quoteContext,
   } = snapshot;
 
   const dispatchIfAllowed = (cmd: EeveeDeviceCommand) => {
@@ -433,18 +460,66 @@ export const App: React.FC = () => {
   };
 
   const handleSelectItem = (item: ResolvedItem | null) => {
-    setSelectedItem(item);
-    if (item) setSelectedSmartDevice(null);
+    if (!item) {
+      setSelectedItem(null);
+      setSelectedSmartDevice(null);
+      engine.notifyItemSelected(null, null, null);
+      return;
+    }
+
+    const matchedCam =
+      item.asset.id === 'smart_camera'
+        ? smartState.security.cameras.find((c) => c.itemId === item.spec.id)
+        : undefined;
+    if (matchedCam) {
+      setSelectedSmartDevice({
+        kind: 'camera',
+        entityId: matchedCam.id,
+        itemId: item.spec.id,
+      });
+      setSelectedItem(null);
+    } else {
+      setSelectedItem(item);
+      setSelectedSmartDevice(null);
+    }
+
+    setFocusPointMm({
+      x: item.worldCenterMm.x,
+      y: item.worldCenterMm.y,
+      z: item.worldCenterMm.z,
+      closeUp: true,
+      rotationRad: item.rotationRad,
+    });
+
     engine.notifyItemSelected(
-      item?.spec.id ?? null,
-      item?.asset.id ?? null,
-      item?.spec.roomId ?? null
+      item.spec.id,
+      item.asset.id,
+      item.spec.roomId ?? null
     );
   };
 
   const handleSelectSmartDevice = (device: SelectedSmartDevice | null) => {
     setSelectedSmartDevice(device);
-    if (device) setSelectedItem(null);
+    if (device) {
+      setSelectedItem(null);
+      if (device.itemId) {
+        const found = compiled.resolvedItems.find((i) => i.spec.id === device.itemId);
+        if (found) {
+          setFocusPointMm({
+            x: found.worldCenterMm.x,
+            y: found.worldCenterMm.y,
+            z: found.worldCenterMm.z,
+            closeUp: true,
+            rotationRad: found.rotationRad,
+          });
+        }
+        engine.notifyItemSelected(
+          device.itemId,
+          found?.asset.id ?? null,
+          found?.spec.roomId ?? null
+        );
+      }
+    }
   };
 
   const handleChangeItemColor = (itemId: string, hex: string | null) => {
@@ -715,98 +790,84 @@ export const App: React.FC = () => {
 
   return (
     <div className={`app-shell theme-${theme} weather-${weather}`}>
-      {mode === 'floorplan' || shareMode !== 'none' ? (
-        <>
-          <FloorPlanViewport
-            compiled={compiled}
-            smartState={smartState}
-            theme={theme}
-            weather={weather}
-            solarHour={solarHour}
-            translucentMode={translucentMode}
-            wallMode={wallMode}
-            cameraPreset={cameraPreset}
-            cameraTrigger={cameraRequestSeq}
-            showEdges={showEdges}
-            showAnnotations={showAnnotations}
-            mepHighlight={mepHighlight}
-            qualityProfile={qualityProfile}
-            layers={{ architecture: true, furniture: true, mep: true }}
-            selectedItemId={!isReadOnlyShare ? (selectedItem?.spec.id ?? null) : null}
-            selectedSmartDevice={!isReadOnlyShare ? selectedSmartDevice : null}
-            itemColorOverrides={itemColorOverrides}
-            focusPointMm={focusPointMm}
-            onSelectItem={!isReadOnlyShare ? handleSelectItem : () => {}}
-            onSelectSmartDevice={!isReadOnlyShare ? handleSelectSmartDevice : () => {}}
-            onSelectRoom={handleSelectRoom}
-            viewDimension={viewDimension}
-            onViewDimensionChange={(nextDim) => {
-              setMorphDurationSec(undefined);
-              setViewDimension(nextDim);
-              engine.notifyViewModeChanged(nextDim);
-            }}
-            morphTrigger={morphSeq}
-            morphDurationSec={morphDurationSec}
-            autoPlayMorph={urlConfig.autoPlayMorph}
-            onRegisterExportPng={(fn) => {
-              exportRenderRef.current = fn;
-            }}
-            onRegisterCaptureSnapshot={(fn) => {
-              captureSnapshotRef.current = fn;
-            }}
-          />
-          <SmartControlPanel
-            compiled={compiled}
-            smartState={smartState}
-            activeRoomId={activeRoomId}
-            onSelectRoom={handleSelectRoom}
-            onApplyScene={handleApplyScene}
-            onChangeLightingDesignMode={handleChangeLightingDesignMode}
-            onChangeAcDesignMode={handleChangeAcDesignMode}
-            onToggleLightStrip={handleToggleLightStrip}
-            onChangeLightStrip={handleChangeLightStrip}
-            onToggleBaseboard={handleToggleBaseboard}
-            onChangeBaseboardBrightness={handleChangeBaseboardBrightness}
-            onToggleAllLights={handleToggleAllLights}
-            onToggleLight={handleToggleLight}
-            onChangeLight={handleChangeLight}
-            onChangeCurtain={handleChangeCurtain}
-            onToggleAllCurtains={handleToggleAllCurtains}
-            onToggleAc={handleToggleAc}
-            onChangeAc={handleChangeAc}
-            onToggleFloorHeating={handleToggleFloorHeating}
-            onChangeFloorHeatingTemp={handleChangeFloorHeatingTemp}
-            onToggleAllFloorHeating={handleToggleAllFloorHeating}
-            onToggleFloorHeatingPipeVisible={handleToggleFloorHeatingPipeVisible}
-            onToggleTv={handleToggleTv}
-            onSetArmMode={handleSetArmMode}
-            onToggleLock={handleToggleLock}
-            onToggleContact={handleToggleContact}
-            onToggleCamera={handleToggleCamera}
-            onTogglePresence={handleTogglePresence}
-            onToggleHazardAlert={handleToggleHazardAlert}
-            onClearAlert={handleClearAlert}
-            collapsed={smartCollapsed}
-            onToggleCollapsed={() => setSmartCollapsed((v) => !v)}
-            readOnly={isReadOnlyShare}
-            pendingCount={pendingCount}
-          />
-        </>
-      ) : (
-        <Suspense
-          fallback={
-            <div className="lazy-loading-overlay">
-              <div className="glass-pill">正在加载 3D 资产展厅…</div>
-            </div>
-          }
-        >
-          <LazyCatalogWorkspace theme={theme} mepHighlight={mepHighlight} />
-        </Suspense>
-      )}
+      <FloorPlanViewport
+        compiled={compiled}
+        smartState={smartState}
+        theme={theme}
+        weather={weather}
+        solarHour={solarHour}
+        translucentMode={translucentMode}
+        wallMode={wallMode}
+        cameraPreset={cameraPreset}
+        cameraTrigger={cameraRequestSeq}
+        showEdges={showEdges}
+        showAnnotations={showAnnotations}
+        mepHighlight={mepHighlight}
+        showWifiCoverage={wifiCoverageVisible}
+        qualityProfile={qualityProfile}
+        layers={{ architecture: true, furniture: true, mep: true }}
+        selectedItemId={selectedItem?.spec.id ?? selectedSmartDevice?.itemId ?? null}
+        selectedSmartDevice={selectedSmartDevice}
+        itemColorOverrides={itemColorOverrides}
+        focusPointMm={focusPointMm}
+        onSelectItem={handleSelectItem}
+        onSelectSmartDevice={handleSelectSmartDevice}
+        onSelectRoom={handleSelectRoom}
+        viewDimension={viewDimension}
+        onViewDimensionChange={(nextDim) => {
+          setMorphDurationSec(undefined);
+          setViewDimension(nextDim);
+          engine.notifyViewModeChanged(nextDim);
+        }}
+        morphTrigger={morphSeq}
+        morphDurationSec={morphDurationSec}
+        autoPlayMorph={urlConfig.autoPlayMorph}
+        onRegisterExportPng={(fn) => {
+          exportRenderRef.current = fn;
+        }}
+        onRegisterCaptureSnapshot={(fn) => {
+          captureSnapshotRef.current = fn;
+        }}
+      />
+      <SmartControlPanel
+        compiled={compiled}
+        smartState={smartState}
+        activeRoomId={activeRoomId}
+        onSelectRoom={handleSelectRoom}
+        onApplyScene={handleApplyScene}
+        onChangeLightingDesignMode={handleChangeLightingDesignMode}
+        onChangeAcDesignMode={handleChangeAcDesignMode}
+        onToggleLightStrip={handleToggleLightStrip}
+        onChangeLightStrip={handleChangeLightStrip}
+        onToggleBaseboard={handleToggleBaseboard}
+        onChangeBaseboardBrightness={handleChangeBaseboardBrightness}
+        onToggleAllLights={handleToggleAllLights}
+        onToggleLight={handleToggleLight}
+        onChangeLight={handleChangeLight}
+        onChangeCurtain={handleChangeCurtain}
+        onToggleAllCurtains={handleToggleAllCurtains}
+        onToggleAc={handleToggleAc}
+        onChangeAc={handleChangeAc}
+        onToggleFloorHeating={handleToggleFloorHeating}
+        onChangeFloorHeatingTemp={handleChangeFloorHeatingTemp}
+        onToggleAllFloorHeating={handleToggleAllFloorHeating}
+        onToggleFloorHeatingPipeVisible={handleToggleFloorHeatingPipeVisible}
+        onToggleTv={handleToggleTv}
+        onSetArmMode={handleSetArmMode}
+        onToggleLock={handleToggleLock}
+        onToggleContact={handleToggleContact}
+        onToggleCamera={handleToggleCamera}
+        onTogglePresence={handleTogglePresence}
+        onToggleHazardAlert={handleToggleHazardAlert}
+        onClearAlert={handleClearAlert}
+        collapsed={smartCollapsed}
+        onToggleCollapsed={() => setSmartCollapsed((v) => !v)}
+        readOnly={isReadOnlyShare}
+        quoteContext={quoteContext}
+        pendingCount={pendingCount}
+      />
 
       <HudOverlay
-        mode={shareMode === 'none' ? mode : 'floorplan'}
-        onModeChange={setMode}
         demos={plans}
         activeDemoId={activePlan.meta.id}
         onSelectDemo={handleSelectDemo}
@@ -830,15 +891,17 @@ export const App: React.FC = () => {
         onToggleAnnotations={() => setShowAnnotations((v) => !v)}
         mepHighlight={mepHighlight}
         onToggleMepHighlight={() => setMepHighlight((v) => !v)}
-        selectedItem={!isReadOnlyShare ? selectedItem : null}
-        selectedSmartDevice={!isReadOnlyShare ? selectedSmartDevice : null}
+        showWifiCoverage={wifiCoverageVisible}
+        onToggleWifiCoverage={() => engine.setWifiCoverageVisible(!wifiCoverageVisible)}
+        selectedItem={selectedItem}
+        selectedSmartDevice={selectedSmartDevice}
         selectedItemColor={selectedItem ? (itemColorOverrides[selectedItem.spec.id] ?? null) : null}
         onChangeItemColor={handleChangeItemColor}
         onClearSelection={() => {
           handleSelectItem(null);
           handleSelectSmartDevice(null);
         }}
-        deviceControls={{
+        deviceControls={!isReadOnlyShare ? {
           onToggleLight: handleToggleLight,
           onChangeLight: handleChangeLight,
           onToggleLightStrip: handleToggleLightStrip,
@@ -858,12 +921,14 @@ export const App: React.FC = () => {
           onToggleCamera: handleToggleCamera,
           onToggleContact: handleToggleContact,
           onToggleHazardAlert: handleToggleHazardAlert,
-        }}
+        } : undefined}
         onApplyCustomPlan={handleApplyCustomPlan}
         shareMode={shareMode}
         shareTitle={shareTitle}
         embedMode={effectiveEmbedMode}
         selectedEeveePoint={selectedEeveePoint}
+        quoteContext={quoteContext}
+        onOpenQuoteItem={(meta) => engine.notifyOpenQuoteItem(meta)}
         qualityProfile={qualityProfile}
         onQualityProfileChange={setQualityProfile}
         pendingCount={pendingCount}

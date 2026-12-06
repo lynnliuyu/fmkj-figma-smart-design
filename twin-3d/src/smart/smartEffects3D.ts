@@ -18,6 +18,10 @@ import type {
   WallSpec,
 } from '../core/types';
 import { kelvinToHex } from './smartHomeEngine';
+import {
+  buildWifiCoveragePolygonToWalls,
+  clipCameraFovPolygonToWalls,
+} from './visibilityGeometry';
 import type {
   AcMode,
   DoorWindowSensorState,
@@ -56,6 +60,7 @@ export interface SelectedSmartDevice {
   kind: SmartInteractiveKind;
   entityId: string;
   segmentName?: string;
+  itemId?: string;
 }
 
 export interface SmartEffectsController {
@@ -66,7 +71,8 @@ export interface SmartEffectsController {
     elapsedSec: number,
     theme: StudioTheme,
     cutWallIds: Set<string>,
-    solar?: SolarBeamContext
+    solar?: SolarBeamContext,
+    wifiCoverageVisible?: boolean
   ) => void;
   /** 返回所有可在 3D 视口直接点击交互的智能设备实体（窗帘 / 摄像头 / 智能门锁 / 门窗磁 / 烟感水浸 / 暗藏灯带 / 无主灯具） */
   getInteractivePickables: () => THREE.Object3D[];
@@ -809,54 +815,127 @@ function setQuadPositions(
   attr.needsUpdate = true;
 }
 
-function buildCameraSectorGeometry(fovDeg: number, rangeMm: number): THREE.ShapeGeometry {
-  const halfFov = THREE.MathUtils.degToRad(clamp(fovDeg, 10, 170)) * 0.5;
-  const rangeM = Math.max(0.3, mm(rangeMm));
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0);
-  shape.absarc(0, 0, rangeM, -Math.PI / 2 - halfFov, -Math.PI / 2 + halfFov, false);
-  shape.closePath();
-  const geo = new THREE.ShapeGeometry(shape, 24);
-  geo.rotateX(-Math.PI / 2);
+function buildClippedCameraSectorGeometry(
+  polygonMm: readonly Vec2Mm[],
+  originMm: Vec2Mm
+): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const boundary = polygonMm.slice(1);
+  if (boundary.length < 2) {
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+    return geo;
+  }
+  const verts: number[] = [];
+  const [ox, oy] = originMm;
+  for (let i = 0; i < boundary.length - 1; i++) {
+    const a = boundary[i];
+    const b = boundary[i + 1];
+    verts.push(0, 0, 0, mm(a[0] - ox), 0, mm(a[1] - oy), mm(b[0] - ox), 0, mm(b[1] - oy));
+  }
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.computeVertexNormals();
   return geo;
 }
 
-function buildCameraConeLinesGeometry(
-  fovDeg: number,
-  rangeMm: number,
+function buildClippedCameraConeLinesGeometry(
+  polygonMm: readonly Vec2Mm[],
+  originMm: Vec2Mm,
   podY: number,
   sectorY: number
 ): THREE.BufferGeometry {
-  const fovRad = THREE.MathUtils.degToRad(clamp(fovDeg, 10, 170));
-  const halfFov = fovRad * 0.5;
-  const rangeM = Math.max(0.3, mm(rangeMm));
+  const geo = new THREE.BufferGeometry();
+  const boundary = polygonMm.slice(1);
+  if (boundary.length < 2) {
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+    return geo;
+  }
   const verts: number[] = [];
+  const [ox, oy] = originMm;
 
-  const rayCount = 5;
-  for (let i = 0; i < rayCount; i++) {
-    const angle = -halfFov + (fovRad * i) / (rayCount - 1);
-    const ax = Math.sin(angle) * rangeM;
-    const az = Math.cos(angle) * rangeM;
+  const ribCount = Math.min(5, boundary.length);
+  for (let r = 0; r < ribCount; r++) {
+    const idx =
+      ribCount === 1
+        ? 0
+        : Math.round((r / (ribCount - 1)) * (boundary.length - 1));
+    const pt = boundary[idx];
+    const ax = mm(pt[0] - ox);
+    const az = mm(pt[1] - oy);
     verts.push(0, podY, 0, ax, sectorY, az);
-    if (i === 0 || i === rayCount - 1) {
+    if (r === 0 || r === ribCount - 1) {
       verts.push(0, sectorY, 0, ax, sectorY, az);
     }
   }
 
-  const arcSegs = 24;
-  for (let i = 0; i < arcSegs; i++) {
-    const a0 = -halfFov + (fovRad * i) / arcSegs;
-    const a1 = -halfFov + (fovRad * (i + 1)) / arcSegs;
+  for (let i = 0; i < boundary.length - 1; i++) {
+    const a = boundary[i];
+    const b = boundary[i + 1];
     verts.push(
-      Math.sin(a0) * rangeM,
+      mm(a[0] - ox),
       sectorY + 0.001,
-      Math.cos(a0) * rangeM,
-      Math.sin(a1) * rangeM,
+      mm(a[1] - oy),
+      mm(b[0] - ox),
       sectorY + 0.001,
-      Math.cos(a1) * rangeM
+      mm(b[1] - oy)
     );
   }
 
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  return geo;
+}
+
+function buildWifiFanHeatGeometry(
+  polygonMm: readonly Vec2Mm[],
+  originMm: Vec2Mm,
+  rangeMm: number
+): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  if (polygonMm.length < 3) {
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute([], 3));
+    return geo;
+  }
+  const [ox, oy] = originMm;
+  const maxR = Math.max(500, rangeMm);
+  const verts: number[] = [];
+  const colors: number[] = [];
+
+  for (let i = 0; i < polygonMm.length; i++) {
+    const a = polygonMm[i];
+    const b = polygonMm[(i + 1) % polygonMm.length];
+    const da = Math.hypot(a[0] - ox, a[1] - oy);
+    const db = Math.hypot(b[0] - ox, b[1] - oy);
+    const fa = clamp(1 - da / (maxR * 1.08), 0.14, 0.85);
+    const fb = clamp(1 - db / (maxR * 1.08), 0.14, 0.85);
+
+    verts.push(0, 0, 0, mm(a[0] - ox), 0, mm(a[1] - oy), mm(b[0] - ox), 0, mm(b[1] - oy));
+    colors.push(
+      0.08,
+      0.55,
+      0.72,
+      0.04 * fa,
+      0.34 * fa,
+      0.48 * fa,
+      0.04 * fb,
+      0.34 * fb,
+      0.48 * fb
+    );
+  }
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  return geo;
+}
+
+function buildScaledLoopGeometry(
+  polygonMm: readonly Vec2Mm[],
+  originMm: Vec2Mm,
+  scale: number
+): THREE.BufferGeometry {
+  const verts: number[] = [];
+  const [ox, oy] = originMm;
+  for (const pt of polygonMm) {
+    verts.push(mm((pt[0] - ox) * scale), 0, mm((pt[1] - oy) * scale));
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
   return geo;
@@ -1033,6 +1112,7 @@ interface EntryChevronItem {
 
 interface SecurityCameraRig {
   id: string;
+  itemId?: string;
   group: THREE.Group;
   panGroup: THREE.Group;
   podMat: THREE.MeshBasicMaterial;
@@ -1043,8 +1123,20 @@ interface SecurityCameraRig {
   fovDeg: number;
   rangeMm: number;
   sectorY: number;
+  podY: number;
+  lastClippedYawKey: string;
   currentPower: number;
   currentColor: THREE.Color;
+}
+
+interface WifiCoverageRig {
+  group: THREE.Group;
+  heatMat: THREE.MeshBasicMaterial;
+  rings: Array<{
+    loop: THREE.LineLoop;
+    material: THREE.LineBasicMaterial;
+    phaseOffset: number;
+  }>;
 }
 
 interface SecurityLockRig {
@@ -3050,7 +3142,7 @@ export function createSmartEffectsController(
     const existing = cameraRigs.get(cam.id);
     const floorY = mm(roomMap.get(cam.roomId)?.floorElevationMm ?? 0);
     const sectorY = floorY + 0.045;
-    const podY = 2.05;
+    const podY = cam.itemId ? 2.25 : 2.05;
 
     if (existing) {
       if (
@@ -3058,20 +3150,11 @@ export function createSmartEffectsController(
         existing.rangeMm !== cam.rangeMm ||
         existing.sectorY !== sectorY
       ) {
-        const oldSector = existing.sectorMesh.geometry;
-        const oldCone = existing.coneLines.geometry;
-        existing.sectorMesh.geometry = trackGeo(
-          buildCameraSectorGeometry(cam.fovDeg, cam.rangeMm)
-        );
-        existing.sectorMesh.position.y = sectorY;
-        existing.coneLines.geometry = trackGeo(
-          buildCameraConeLinesGeometry(cam.fovDeg, cam.rangeMm, podY, sectorY)
-        );
-        untrackAndDisposeGeo(oldSector);
-        untrackAndDisposeGeo(oldCone);
         existing.fovDeg = cam.fovDeg;
         existing.rangeMm = cam.rangeMm;
         existing.sectorY = sectorY;
+        existing.sectorMesh.position.y = sectorY;
+        existing.lastClippedYawKey = '';
       }
       return existing;
     }
@@ -3083,24 +3166,27 @@ export function createSmartEffectsController(
       selectableType: 'smart_device',
       deviceKind: 'camera' as SmartInteractiveKind,
       entityId: cam.id,
+      ...(cam.itemId ? { itemId: cam.itemId } : {}),
     };
 
     const panGroup = new THREE.Group();
     panGroup.rotation.y = THREE.MathUtils.degToRad(cam.facingDeg);
     g.add(panGroup);
 
-    // 悬空摄像头旗舰三色机身（珠光白机身 + 黑曜镜头 + 拉丝钛银镜头环 + 极克制指示微灯）
-    const collarMesh = new THREE.Mesh(camPodCollarGeo, camPodBodyMat);
-    collarMesh.position.set(0, podY + 0.03, 0);
-    panGroup.add(collarMesh);
+    if (!cam.itemId) {
+      // 示范户型自带独立摄像头机身；真实点位投影时由 sceneCompiler 的 smart_camera 呈现机身
+      const collarMesh = new THREE.Mesh(camPodCollarGeo, camPodBodyMat);
+      collarMesh.position.set(0, podY + 0.03, 0);
+      panGroup.add(collarMesh);
 
-    const lensBodyMesh = new THREE.Mesh(camPodLensGeo, camPodLensMat);
-    lensBodyMesh.position.set(0, podY, 0.024);
-    panGroup.add(lensBodyMesh);
+      const lensBodyMesh = new THREE.Mesh(camPodLensGeo, camPodLensMat);
+      lensBodyMesh.position.set(0, podY, 0.024);
+      panGroup.add(lensBodyMesh);
 
-    const accentRingMesh = new THREE.Mesh(camPodAccentRingGeo, camPodAccentMat);
-    accentRingMesh.position.set(0, podY, 0.062);
-    panGroup.add(accentRingMesh);
+      const accentRingMesh = new THREE.Mesh(camPodAccentRingGeo, camPodAccentMat);
+      accentRingMesh.position.set(0, podY, 0.062);
+      panGroup.add(accentRingMesh);
+    }
 
     // 隐形点击热球，保证俯视全景下也能一击即中
     const camHitMesh = new THREE.Mesh(camHitGeo, invisibleHitMat);
@@ -3129,8 +3215,17 @@ export function createSmartEffectsController(
     podRingMesh.renderOrder = 8;
     panGroup.add(podRingMesh);
 
-    // 地面半透明 3D 巡航扇区（常态使用极克制中性银白，告警时切鲜红；不阻挡下方家具点击）
-    const sectorGeo = trackGeo(buildCameraSectorGeometry(cam.fovDeg, cam.rangeMm));
+    // 地面半透明 3D 巡航扇区（挂载在 g 世界原点上，实时按实墙射线裁切）
+    const initialPoly = clipCameraFovPolygonToWalls({
+      originMm: cam.positionMm,
+      facingDeg: cam.facingDeg,
+      fovDeg: cam.fovDeg,
+      rangeMm: cam.rangeMm,
+      walls: compiled.spec.walls,
+      openings: compiled.spec.openings,
+      standards: compiled.standards,
+    });
+    const sectorGeo = trackGeo(buildClippedCameraSectorGeometry(initialPoly, cam.positionMm));
     const sectorMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: 0xdbe0e6,
@@ -3149,10 +3244,12 @@ export function createSmartEffectsController(
     sectorMesh.renderOrder = 8;
     sectorMesh.visible = false;
     sectorMesh.raycast = () => {};
-    panGroup.add(sectorMesh);
+    g.add(sectorMesh);
 
-    // 机头 (y=2.05) 下投到地面扇区弧线的细线框视锥边界
-    const coneGeo = trackGeo(buildCameraConeLinesGeometry(cam.fovDeg, cam.rangeMm, podY, sectorY));
+    // 机头 (y=podY) 下投到地面实墙裁切边界的细线框视锥边界
+    const coneGeo = trackGeo(
+      buildClippedCameraConeLinesGeometry(initialPoly, cam.positionMm, podY, sectorY)
+    );
     const coneLineMat = trackMat(
       new THREE.LineBasicMaterial({
         color: 0xd0d6de,
@@ -3165,11 +3262,12 @@ export function createSmartEffectsController(
     coneLines.renderOrder = 8;
     coneLines.visible = false;
     coneLines.raycast = () => {};
-    panGroup.add(coneLines);
+    g.add(coneLines);
 
     securityGroup.add(g);
     const rig: SecurityCameraRig = {
       id: cam.id,
+      itemId: cam.itemId,
       group: g,
       panGroup,
       podMat,
@@ -3180,6 +3278,8 @@ export function createSmartEffectsController(
       fovDeg: cam.fovDeg,
       rangeMm: cam.rangeMm,
       sectorY,
+      podY,
+      lastClippedYawKey: `${Math.round(cam.facingDeg)}:${cam.positionMm[0]}:${cam.positionMm[1]}`,
       currentPower: initialPower,
       currentColor: new THREE.Color(0xdbe0e6),
     };
@@ -5627,6 +5727,88 @@ export function createSmartEffectsController(
   }
 
   // =========================================================================
+  // 15. 全屋 Wi-Fi 信号覆盖柔和同心波纹与墙体衰减热力层 (fx_wifi_coverage)
+  // =========================================================================
+  const wifiCoverageGroup = new THREE.Group();
+  wifiCoverageGroup.name = 'fx_wifi_coverage';
+  const wifiRigs: WifiCoverageRig[] = [];
+  const wifiHeatMatBase = trackMat(
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    })
+  );
+
+  for (const item of compiled.resolvedItems) {
+    const isWifi =
+      item.asset.id === 'wifi_ac_router' ||
+      item.asset.id === 'wifi_ceiling_ap' ||
+      item.asset.id === 'wifi_ap_panel' ||
+      Boolean(item.spec.params?.eeveeWifiSource);
+    if (!isWifi) continue;
+
+    const originMm: Vec2Mm = [item.xMm, item.yMm];
+    const defaultRange =
+      item.asset.id === 'wifi_ac_router'
+        ? 6500
+        : item.asset.id === 'wifi_ceiling_ap'
+          ? 5800
+          : 4200;
+    const rangeMm =
+      typeof item.spec.params?.eeveeCoverageRadiusMm === 'number' &&
+      item.spec.params.eeveeCoverageRadiusMm >= 800
+        ? item.spec.params.eeveeCoverageRadiusMm
+        : defaultRange;
+    const roomFloorY = mm(roomMap.get(item.spec.roomId ?? '')?.floorElevationMm ?? 0) + 0.024;
+    const clippedPoly = buildWifiCoveragePolygonToWalls({
+      originMm,
+      rangeMm,
+      walls: compiled.spec.walls,
+      standards: compiled.standards,
+    });
+
+    const wg = new THREE.Group();
+    wg.position.set(mm(originMm[0]), roomFloorY, mm(originMm[1]));
+
+    const heatGeo = trackGeo(buildWifiFanHeatGeometry(clippedPoly, originMm, rangeMm));
+    const heatMesh = new THREE.Mesh(heatGeo, wifiHeatMatBase);
+    heatMesh.renderOrder = 6;
+    heatMesh.raycast = () => {};
+    wg.add(heatMesh);
+
+    const rings: WifiCoverageRig['rings'] = [];
+    const ringScales = [0.28, 0.56, 0.88];
+    for (let i = 0; i < ringScales.length; i++) {
+      const loopGeo = trackGeo(buildScaledLoopGeometry(clippedPoly, originMm, ringScales[i]));
+      const loopMat = trackMat(
+        new THREE.LineBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.14,
+          depthWrite: false,
+        })
+      );
+      const loop = new THREE.LineLoop(loopGeo, loopMat);
+      loop.position.y = 0.002 + i * 0.0005;
+      loop.renderOrder = 6;
+      loop.raycast = () => {};
+      wg.add(loop);
+      rings.push({ loop, material: loopMat, phaseOffset: i * 0.33 });
+    }
+
+    wifiCoverageGroup.add(wg);
+    wifiRigs.push({ group: wg, heatMat: wifiHeatMatBase, rings });
+  }
+  root.add(wifiCoverageGroup);
+
+  // =========================================================================
   // 状态更新辅助色对象（零每帧 GC 分配）
   // =========================================================================
   const tmpColorA = new THREE.Color();
@@ -5650,7 +5832,8 @@ export function createSmartEffectsController(
     elapsedSec: number,
     theme: StudioTheme,
     cutWallIds: Set<string>,
-    solar?: SolarBeamContext
+    solar?: SolarBeamContext,
+    wifiCoverageVisible = true
   ): void => {
     const isFirstFrame = !initialized;
     const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
@@ -5953,7 +6136,31 @@ export function createSmartEffectsController(
       const targetPower = cam.on ? 1 : 0;
       rig.currentPower = THREE.MathUtils.lerp(rig.currentPower, targetPower, lerpSmooth);
       const panRad = cam.on ? Math.sin(safeElapsed * 0.85 + idx) * 0.36 : 0;
-      rig.panGroup.rotation.y = THREE.MathUtils.degToRad(cam.facingDeg) + panRad;
+      const worldYawRad = THREE.MathUtils.degToRad(cam.facingDeg) + panRad;
+      rig.panGroup.rotation.y = worldYawRad;
+
+      const worldYawDeg = THREE.MathUtils.radToDeg(worldYawRad);
+      const yawKey = `${Math.round(worldYawDeg)}:${cam.positionMm[0]}:${cam.positionMm[1]}`;
+      if (rig.lastClippedYawKey !== yawKey) {
+        rig.lastClippedYawKey = yawKey;
+        const poly = clipCameraFovPolygonToWalls({
+          originMm: cam.positionMm,
+          facingDeg: worldYawDeg,
+          fovDeg: cam.fovDeg,
+          rangeMm: cam.rangeMm,
+          walls: compiled.spec.walls,
+          openings: compiled.spec.openings,
+          standards: compiled.standards,
+        });
+        const oldSector = rig.sectorMesh.geometry;
+        const oldCone = rig.coneLines.geometry;
+        rig.sectorMesh.geometry = trackGeo(buildClippedCameraSectorGeometry(poly, cam.positionMm));
+        rig.coneLines.geometry = trackGeo(
+          buildClippedCameraConeLinesGeometry(poly, cam.positionMm, rig.podY, rig.sectorY)
+        );
+        untrackAndDisposeGeo(oldSector);
+        untrackAndDisposeGeo(oldCone);
+      }
 
       const isCamAlert = hasSecurityAlert || cam.motionDetected;
       if (rig.currentPower < 0.01) {
@@ -5997,6 +6204,19 @@ export function createSmartEffectsController(
     }
     for (const [id, rig] of cameraRigs.entries()) {
       if (!seenCamIds.has(id)) rig.group.visible = false;
+    }
+
+    // 9.15 全屋 Wi-Fi 覆盖柔和同心波纹层更新
+    wifiCoverageGroup.visible = wifiCoverageVisible && wifiRigs.length > 0;
+    if (wifiCoverageGroup.visible) {
+      wifiHeatMatBase.opacity = isNight ? 0.44 : isDark ? 0.36 : 0.26;
+      for (const wr of wifiRigs) {
+        for (const ring of wr.rings) {
+          const wave = 0.5 + 0.5 * Math.sin(safeElapsed * 1.65 - ring.phaseOffset * Math.PI * 2);
+          ring.material.color.setHex(isSunny || isMist ? 0x0284c7 : 0x38bdf8);
+          ring.material.opacity = (isNight ? 0.08 : 0.05) + wave * (isNight ? 0.1 : 0.07);
+        }
+      }
     }
 
     // 9.2 智能门锁实体状态（固定贴门安装，常态柔白微灯，未锁琥珀橙，告警鲜红脉冲；绝无浮空绿环！）
@@ -6858,6 +7078,7 @@ export function createSmartEffectsController(
     centralAcRigsByRoomId.clear();
     splitFallbackAcRigsByRoomId.clear();
     floorHeatingRigsByZoneId.clear();
+    wifiRigs.length = 0;
     deviceSpecialRigs.length = 0;
     solarBeamRigs.length = 0;
     root.clear();

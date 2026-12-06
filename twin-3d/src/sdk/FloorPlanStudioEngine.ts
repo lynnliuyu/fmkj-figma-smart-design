@@ -17,6 +17,7 @@ import {
   type CompiledEeveeProjectResult,
   type EeveeCompiledPointMeta,
   type EeveeProjectTwinPayload,
+  type EeveeQuoteContext,
 } from '../eevee/pointMapCompiler';
 import {
   EEVEE_PROTOCOL_VERSION,
@@ -63,6 +64,7 @@ export interface StudioEngineSnapshot {
   weather: WeatherType;
   solarHour: number;
   translucentMode: boolean;
+  wifiCoverageVisible: boolean;
   activeRoomId: string | 'all';
   cameraPreset: CameraPreset;
   cameraRequestSeq: number;
@@ -74,8 +76,12 @@ export interface StudioEngineSnapshot {
   /** 来自 Eevee 项目载荷的真实点位元信息索引（纯展示家具不在其中） */
   eeveePointMetaByPointId: Record<string, EeveeCompiledPointMeta>;
   eeveePointMetaByItemId: Record<string, EeveeCompiledPointMeta>;
-  /** 宿主下发高亮的 Eevee 点位 ID 列表 */
+  /** 报价阶段与方案模式锁定上下文（定稿报价阶段锁定无主灯与空调方案） */
+  quoteContext: EeveeQuoteContext | null;
+  /** 宿主下发高亮的 Eevee 点位 ID 列表与触发序列 */
   highlightedPointIds: string[];
+  highlightedPointFocus: boolean;
+  highlightSeq: number;
   /** 宿主下发切换 2D/3D 视图请求 */
   viewModeRequest: {
     seq: number;
@@ -296,6 +302,7 @@ export class FloorPlanStudioEngine {
   private weather: WeatherType;
   private solarHour: number;
   private translucentMode: boolean;
+  private wifiCoverageVisible = true;
   private activeRoomId: string | 'all' = 'all';
   private cameraPreset: CameraPreset = 'iso';
   private cameraRequestSeq = 0;
@@ -309,7 +316,10 @@ export class FloorPlanStudioEngine {
   private lastCommandNotice: CommandNotice | null = null;
   private eeveePointMetaByPointId: Record<string, EeveeCompiledPointMeta> = {};
   private eeveePointMetaByItemId: Record<string, EeveeCompiledPointMeta> = {};
+  private quoteContext: EeveeQuoteContext | null = null;
   private highlightedPointIds: string[] = [];
+  private highlightedPointFocus = true;
+  private highlightSeq = 0;
   private viewModeRequestSeq = 0;
   private viewModeRequest: StudioEngineSnapshot['viewModeRequest'] = null;
   private snapshotRequestSeq = 0;
@@ -356,6 +366,7 @@ export class FloorPlanStudioEngine {
       weather: this.weather,
       solarHour: this.solarHour,
       translucentMode: this.translucentMode,
+      wifiCoverageVisible: this.wifiCoverageVisible,
       activeRoomId: this.activeRoomId,
       cameraPreset: this.cameraPreset,
       cameraRequestSeq: this.cameraRequestSeq,
@@ -366,7 +377,10 @@ export class FloorPlanStudioEngine {
       lastCommandNotice: this.lastCommandNotice,
       eeveePointMetaByPointId: this.eeveePointMetaByPointId,
       eeveePointMetaByItemId: this.eeveePointMetaByItemId,
+      quoteContext: this.quoteContext,
       highlightedPointIds: this.highlightedPointIds,
+      highlightedPointFocus: this.highlightedPointFocus,
+      highlightSeq: this.highlightSeq,
       viewModeRequest: this.viewModeRequest,
       snapshotRequest: this.snapshotRequest,
       shellItemColorOverrides: this.shellItemColorOverrides,
@@ -512,6 +526,7 @@ export class FloorPlanStudioEngine {
     if (!opts?.keepEeveePointMeta) {
       this.eeveePointMetaByPointId = {};
       this.eeveePointMetaByItemId = {};
+      this.quoteContext = null;
       this.highlightedPointIds = [];
       this.shellItemColorOverrides = {};
     }
@@ -547,6 +562,7 @@ export class FloorPlanStudioEngine {
     const result = compileEeveeProjectToFloorPlan(payload);
     this.eeveePointMetaByPointId = result.pointMetaByPointId;
     this.eeveePointMetaByItemId = result.pointMetaByItemId;
+    this.quoteContext = result.quoteContext;
     this.highlightedPointIds = [];
     this.shellItemColorOverrides = { ...(payload.shell.itemColorOverrides ?? {}) };
     if (opts?.embedMode) {
@@ -586,7 +602,33 @@ export class FloorPlanStudioEngine {
    * - optimistic_confirmed: 立即触发 3D 动效 + 上报 Eevee，等待 eevee:command_ack / state_patch 确认，失败或超时自动回滚
    * - authoritative: 仅上报 Eevee，等待下发真实状态
    */
+  isDesignModeLocked(): boolean {
+    return Boolean(this.quoteContext?.lockDesignModes || this.embedModeOverride === 'share');
+  }
+
+  getDesignModeLockReason(): string {
+    return (
+      this.quoteContext?.lockReason ??
+      '已按定稿报价锁定，如需调整请先修改点位图与报价单'
+    );
+  }
+
+  private rejectIfLockedDesignMode(cmd: EeveeDeviceCommand): boolean {
+    if (cmd.type !== 'lighting_design' && cmd.type !== 'ac_design') return false;
+    if (!this.isDesignModeLocked()) return false;
+    this.lastCommandNotice = {
+      type: 'info',
+      message: this.getDesignModeLockReason(),
+      timestamp: Date.now(),
+    };
+    this.notify();
+    return true;
+  }
+
   dispatchUserIntent(cmd: EeveeDeviceCommand): string {
+    if (this.rejectIfLockedDesignMode(cmd)) {
+      return '';
+    }
     const requestId = `req_${this.intentSeq++}`;
     const outbound = this.bindings.toOutboundCommand(cmd);
     const normalized = this.bindings.normalizeInboundCommand(cmd);
@@ -663,6 +705,17 @@ export class FloorPlanStudioEngine {
   applyAuthoritativeCommands(commands: EeveeDeviceCommand[]): void {
     let next = this.smartState;
     for (const cmd of commands) {
+      if (
+        this.isDesignModeLocked() &&
+        (cmd.type === 'lighting_design' || cmd.type === 'ac_design')
+      ) {
+        this.lastCommandNotice = {
+          type: 'info',
+          message: this.getDesignModeLockReason(),
+          timestamp: Date.now(),
+        };
+        continue;
+      }
       const normalized = this.bindings.normalizeInboundCommand(cmd);
       this.settlePendingByEntityKey(getCommandEntityKey(normalized));
       next = applyEeveeCommand(next, normalized, this.compiled);
@@ -705,13 +758,19 @@ export class FloorPlanStudioEngine {
 
       case 'eevee:highlight_points':
         this.highlightedPointIds = [...msg.pointIds];
-        if (msg.focus && msg.pointIds.length > 0) {
+        this.highlightedPointFocus = msg.focus ?? true;
+        this.highlightSeq += 1;
+        if (msg.pointIds.length > 0) {
           const meta = this.eeveePointMetaByPointId[msg.pointIds[0]];
           if (meta?.roomId) {
             this.activeRoomId = meta.roomId;
-            this.cameraRequestSeq += 1;
           }
         }
+        this.notify();
+        return;
+
+      case 'eevee:set_wifi_coverage':
+        this.wifiCoverageVisible = msg.visible;
         this.notify();
         return;
 
@@ -781,14 +840,14 @@ export class FloorPlanStudioEngine {
         if (msg.translucentMode !== undefined) {
           this.translucentMode = msg.translucentMode;
         }
-        if (msg.lightingDesignMode !== undefined) {
+        if (msg.lightingDesignMode !== undefined && !this.isDesignModeLocked()) {
           this.smartState = applyEeveeCommand(
             this.smartState,
             { type: 'lighting_design', mode: msg.lightingDesignMode },
             this.compiled
           );
         }
-        if (msg.acDesignMode !== undefined) {
+        if (msg.acDesignMode !== undefined && !this.isDesignModeLocked()) {
           this.smartState = applyEeveeCommand(
             this.smartState,
             { type: 'ac_design', mode: msg.acDesignMode },
@@ -833,6 +892,7 @@ export class FloorPlanStudioEngine {
   }
 
   setLightingDesignMode(mode: LightingDesignMode): void {
+    if (this.rejectIfLockedDesignMode({ type: 'lighting_design', mode })) return;
     this.smartState = applyEeveeCommand(
       this.smartState,
       { type: 'lighting_design', mode },
@@ -842,6 +902,7 @@ export class FloorPlanStudioEngine {
   }
 
   setAcDesignMode(mode: AcDesignMode): void {
+    if (this.rejectIfLockedDesignMode({ type: 'ac_design', mode })) return;
     this.smartState = applyEeveeCommand(
       this.smartState,
       { type: 'ac_design', mode },
@@ -852,6 +913,11 @@ export class FloorPlanStudioEngine {
 
   setTranslucentMode(enabled: boolean): void {
     this.translucentMode = enabled;
+    this.notify();
+  }
+
+  setWifiCoverageVisible(enabled: boolean): void {
+    this.wifiCoverageVisible = enabled;
     this.notify();
   }
 
@@ -877,10 +943,20 @@ export class FloorPlanStudioEngine {
         pointId: ptMeta.pointId,
         pointCode: ptMeta.pointCode,
         deviceType: ptMeta.deviceType,
+        deviceLabel: ptMeta.deviceLabel,
+        categoryName: ptMeta.categoryName ?? null,
         productId: ptMeta.productId ?? null,
         productName: ptMeta.productName ?? null,
+        productModel: ptMeta.productModel ?? null,
+        brandName: ptMeta.brandName ?? null,
+        productImageUrl: ptMeta.productImageUrl ?? null,
+        unitPrice: ptMeta.unitPrice ?? null,
+        quoteId: ptMeta.quoteId ?? null,
+        quoteItemId: ptMeta.quoteItemId ?? null,
+        quoteQty: ptMeta.quoteQty ?? null,
         itemId: ptMeta.itemId ?? itemId,
         roomId: ptMeta.roomId,
+        roomName: ptMeta.roomName ?? null,
       });
     } else if (itemId === null && Object.keys(this.eeveePointMetaByPointId).length > 0) {
       this.emitOutbound({
@@ -889,6 +965,17 @@ export class FloorPlanStudioEngine {
         pointId: null,
       });
     }
+  }
+
+  notifyOpenQuoteItem(meta: EeveeCompiledPointMeta): void {
+    this.emitOutbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'twin:open_quote_item',
+      pointId: meta.pointId,
+      quoteId: meta.quoteId ?? null,
+      quoteItemId: meta.quoteItemId ?? null,
+      productId: meta.productId ?? null,
+    });
   }
 
   notifyViewModeChanged(viewMode: '2d' | '3d'): void {

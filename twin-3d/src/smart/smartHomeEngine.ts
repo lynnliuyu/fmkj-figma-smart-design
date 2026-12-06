@@ -1,4 +1,5 @@
 import { getOpeningDimensions, getWallGeometry } from '../core/placementSolver';
+import { clipRayToWallsMm, prepareWallBoxes } from './visibilityGeometry';
 import type { CompiledFloorPlan, RoomSpec } from '../core/types';
 import type {
   AcDesignMode,
@@ -253,7 +254,13 @@ export function deriveSmartHomeState(
     }
   });
 
-  // 2. 扫描门窗：自动绑定电动窗帘 + 智能入户门锁 + 门窗磁 + 玄关监控摄像头
+  const isEeveeProject =
+    compiled.spec.meta.id.startsWith('eevee_') ||
+    compiled.resolvedItems.some((i) => typeof i.spec.params?.eeveePointId === 'string');
+  const preparedWallBoxes = prepareWallBoxes(compiled.spec.walls, compiled.standards);
+  const roomMetricMap = new Map(compiled.roomMetrics.map((m) => [m.id, m]));
+
+  // 2. 扫描门窗：自动绑定电动窗帘 + 智能入户门锁 + 门窗磁（仅非真实点位示范户型附带玄关演示摄像头）
   const wallMap = new Map(compiled.spec.walls.map((w) => [w.id, w]));
   for (const opening of compiled.spec.openings) {
     const wall = wallMap.get(opening.wallId);
@@ -282,23 +289,25 @@ export function deriveSmartHomeState(
         open: false,
       });
 
-      // 玄关广角摄像头（对准入户区域）
-      const cx = compiled.boundsMm.centerX;
-      const cy = compiled.boundsMm.centerY;
-      const dx = cx - ox;
-      const dy = cy - oy;
-      const camFacing = (Math.atan2(dx, dy) * 180) / Math.PI;
-      cameras.push({
-        id: `cam_entry_${opening.id}`,
-        roomId,
-        name: '玄关看护云台',
-        on: true,
-        positionMm: [ox + (dx / (Math.hypot(dx, dy) || 1)) * 420, oy + (dy / (Math.hypot(dx, dy) || 1)) * 420],
-        facingDeg: camFacing,
-        fovDeg: 68,
-        rangeMm: 2700,
-        motionDetected: false,
-      });
+      if (!isEeveeProject) {
+        // 仅示范户型保留玄关默认广角摄像头（对准入户区域）
+        const cx = compiled.boundsMm.centerX;
+        const cy = compiled.boundsMm.centerY;
+        const dx = cx - ox;
+        const dy = cy - oy;
+        const camFacing = (Math.atan2(dx, dy) * 180) / Math.PI;
+        cameras.push({
+          id: `cam_entry_${opening.id}`,
+          roomId,
+          name: '玄关看护云台',
+          on: true,
+          positionMm: [ox + (dx / (Math.hypot(dx, dy) || 1)) * 420, oy + (dy / (Math.hypot(dx, dy) || 1)) * 420],
+          facingDeg: camFacing,
+          fovDeg: 68,
+          rangeMm: 2700,
+          motionDetected: false,
+        });
+      }
       continue;
     }
 
@@ -332,22 +341,86 @@ export function deriveSmartHomeState(
     }
   }
 
-  // 客厅全景监控摄像头
-  const livingMetric = compiled.roomMetrics.find(
-    (r) => r.type === 'living' || r.type === 'living_dining'
-  );
-  if (livingMetric) {
+  // 2.5 优先读取 Eevee pointMap 真实 `camera` 点位驱动安防摄像头（有真实点位时不叠加假 demo 摄像头）
+  for (const item of compiled.resolvedItems) {
+    const isRealCam =
+      item.asset.id === 'smart_camera' || item.spec.params?.eeveeDeviceType === 'camera';
+    if (!isRealCam) continue;
+
+    const originMm: [number, number] = [item.xMm, item.yMm];
+    const roomId = item.spec.roomId ?? compiled.spec.rooms[0]?.id ?? 'living_room';
+    const roomMetric = roomMetricMap.get(roomId);
+    const rawAngle = item.spec.params?.eeveeAngleRad;
+    const fovDeg =
+      typeof item.spec.params?.eeveeCoverageAngleDeg === 'number' &&
+      item.spec.params.eeveeCoverageAngleDeg >= 10
+        ? item.spec.params.eeveeCoverageAngleDeg
+        : 84;
+    const rangeMm =
+      typeof item.spec.params?.eeveeCoverageRadiusMm === 'number' &&
+      item.spec.params.eeveeCoverageRadiusMm >= 300
+        ? item.spec.params.eeveeCoverageRadiusMm
+        : 5500;
+
+    let facingDeg = 0;
+    if (typeof rawAngle === 'number' && Number.isFinite(rawAngle)) {
+      const dxBoard = Math.cos(rawAngle);
+      const dyBoard = Math.sin(rawAngle);
+      facingDeg = (Math.atan2(dxBoard, dyBoard) * 180) / Math.PI;
+      if (Math.abs(rawAngle) < 0.001 && roomMetric) {
+        const hitDist = clipRayToWallsMm(
+          originMm,
+          dxBoard,
+          dyBoard,
+          1200,
+          compiled.spec.walls,
+          compiled.standards,
+          preparedWallBoxes
+        );
+        const cdx = roomMetric.centroidMm[0] - originMm[0];
+        const cdy = roomMetric.centroidMm[1] - originMm[1];
+        if (hitDist < 480 && Math.hypot(cdx, cdy) > 250) {
+          facingDeg = (Math.atan2(cdx, cdy) * 180) / Math.PI;
+        }
+      }
+    } else if (roomMetric) {
+      const cdx = roomMetric.centroidMm[0] - originMm[0];
+      const cdy = roomMetric.centroidMm[1] - originMm[1];
+      facingDeg = Math.hypot(cdx, cdy) > 10 ? (Math.atan2(cdx, cdy) * 180) / Math.PI : 0;
+    }
+
     cameras.push({
-      id: `cam_living`,
-      roomId: livingMetric.id,
-      name: '客厅全景摄像头',
-      on: false,
-      positionMm: [livingMetric.centroidMm[0] + 1350, livingMetric.centroidMm[1] - 1150],
-      facingDeg: -50,
-      fovDeg: 74,
-      rangeMm: 3200,
+      id: `cam_${item.spec.id}`,
+      roomId,
+      name: item.spec.label ?? '智能摄像头',
+      on: true,
+      positionMm: originMm,
+      facingDeg,
+      fovDeg,
+      rangeMm,
       motionDetected: false,
+      itemId: item.spec.id,
     });
+  }
+
+  // 仅非 Eevee 真实点位项目的无真实点位示范户型保留默认客厅全景 demo 摄像头
+  if (!isEeveeProject) {
+    const livingMetric = compiled.roomMetrics.find(
+      (r) => r.type === 'living' || r.type === 'living_dining'
+    );
+    if (livingMetric) {
+      cameras.push({
+        id: `cam_living`,
+        roomId: livingMetric.id,
+        name: '客厅全景摄像头',
+        on: false,
+        positionMm: [livingMetric.centroidMm[0] + 1350, livingMetric.centroidMm[1] - 1150],
+        facingDeg: -50,
+        fovDeg: 74,
+        rangeMm: 3200,
+        motionDetected: false,
+      });
+    }
   }
 
   // 3. 空调自动发现
@@ -539,7 +612,7 @@ export function applySecurityArmMode(
   }));
   const nextCameras = state.security.cameras.map((cam) => {
     if (armMode === 'away_armed') return { ...cam, on: true };
-    if (armMode === 'home_armed') return { ...cam, on: cam.id.startsWith('cam_entry') };
+    if (armMode === 'home_armed') return { ...cam, on: Boolean(cam.itemId) || cam.id.startsWith('cam_entry') };
     return { ...cam, on: false };
   });
   const nextContacts =

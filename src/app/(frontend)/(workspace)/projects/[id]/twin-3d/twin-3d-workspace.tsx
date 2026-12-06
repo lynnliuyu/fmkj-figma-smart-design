@@ -1,8 +1,20 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
+import Image from 'next/image'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Box, Camera, CheckCircle2, Eye, Loader2, Sparkles } from 'lucide-react'
+import {
+  ArrowLeft,
+  Box,
+  Camera,
+  CheckCircle2,
+  ExternalLink,
+  Eye,
+  Loader2,
+  Lock,
+  Sparkles,
+  Wifi,
+} from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
@@ -43,6 +55,7 @@ export function Twin3dWorkspace({
   const [payload, setPayload] = useState<EeveeProjectTwinPayload | null>(initialPayload)
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d')
+  const [wifiVisible, setWifiVisible] = useState(true)
   const [loadingDemo, setLoadingDemo] = useState(false)
   const [capturing, setCapturing] = useState(false)
   const [iframeReady, setIframeReady] = useState(false)
@@ -53,7 +66,11 @@ export function Twin3dWorkspace({
     [payload],
   )
 
-  const points = payload?.points ?? []
+  const points = useMemo(() => payload?.points ?? [], [payload])
+  const selectedPoint = useMemo(
+    () => (selectedPointId ? (points.find((p) => p.id === selectedPointId) ?? null) : null),
+    [points, selectedPointId],
+  )
 
   if (!pluginEnabled) {
     return (
@@ -132,6 +149,12 @@ export function Twin3dWorkspace({
   const handleSelectPoint = (pointId: string) => {
     setSelectedPointId(pointId)
     hostRef.current?.highlightPoints([pointId], true)
+  }
+
+  const handleToggleWifi = () => {
+    const next = !wifiVisible
+    setWifiVisible(next)
+    hostRef.current?.setWifiCoverage(next)
   }
 
   const handleCaptureSnapshot = async () => {
@@ -240,6 +263,15 @@ export function Twin3dWorkspace({
           ) : (
             <Badge variant="neutral" label="初始化中…" />
           )}
+          {payload.quoteContext?.isFinalized ? (
+            <Badge
+              variant="neutral"
+              icon={<Lock className="size-3" />}
+              label={`定稿报价锁定 · ${payload.quoteContext.quoteName || '已定稿'}`}
+            />
+          ) : payload.quoteContext?.hasQuote ? (
+            <Badge variant="neutral" label="方案对比预览（未定稿）" />
+          ) : null}
           {readOnly ? (
             <Badge variant="neutral" label={archived ? '已归档只读' : '只读权限'} />
           ) : null}
@@ -278,6 +310,16 @@ export function Twin3dWorkspace({
               3D 立体
             </button>
           </div>
+
+          <Button
+            variant={wifiVisible ? 'primary' : 'secondary'}
+            size="sm"
+            data-slot="twin3d-host-wifi-toggle"
+            isDisabled={!iframeReady}
+            onClick={handleToggleWifi}
+            icon={<Wifi />}
+            label="Wi-Fi 覆盖"
+          />
 
           <Button
             variant="secondary"
@@ -322,6 +364,14 @@ export function Twin3dWorkspace({
             initialViewMode="3d"
             onReady={() => setIframeReady(true)}
             onPointSelected={(msg) => setSelectedPointId(msg.pointId ?? null)}
+            onOpenQuoteItem={(msg) => {
+              const targetQuoteId = msg.quoteId ?? payload.quoteContext?.quoteId
+              router.push(
+                targetQuoteId
+                  ? `/projects/${projectId}/quotes/${targetQuoteId}`
+                  : `/projects/${projectId}/quotes`,
+              )
+            }}
             onViewModeChanged={(vm) => setViewMode(vm)}
           />
         </div>
@@ -333,10 +383,92 @@ export function Twin3dWorkspace({
           <div className="border-b border-border px-4 py-3">
             <p className="text-sm font-semibold">设备点位联动（单源映射）</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              点击列表在 3D 中高亮定位；点击 3D 设备同步选中此行
+              {payload.quoteContext?.isFinalized
+                ? '已按定稿报价锁定，如需调整请先修改点位图与报价单'
+                : '方案对比预览，最终以点位图与定稿报价为准 · 点击联动 3D 特写'}
             </p>
           </div>
-          <div className="max-h-[620px] flex-1 divide-y divide-border overflow-y-auto p-2">
+
+          {selectedPoint ? (
+            <div
+              data-slot="twin3d-selected-product-card"
+              className="border-b border-border bg-muted/30 p-3.5 text-xs"
+            >
+              <div className="flex items-start gap-2.5">
+                {selectedPoint.productImageUrl ? (
+                  <Image
+                    src={selectedPoint.productImageUrl}
+                    alt={selectedPoint.productName || selectedPoint.code}
+                    width={48}
+                    height={48}
+                    className="size-12 shrink-0 rounded-lg border border-border bg-background object-cover"
+                  />
+                ) : (
+                  <div className="grid size-12 shrink-0 place-items-center rounded-lg border border-border bg-background text-muted-foreground">
+                    <Box className="size-5" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary">
+                      {selectedPoint.code || '点位'}
+                    </span>
+                    <span className="truncate font-medium text-foreground">
+                      {deviceTypeOf(selectedPoint.deviceType)?.name ?? '智能设备'}
+                    </span>
+                  </div>
+                  <p className="truncate font-medium text-foreground">
+                    {selectedPoint.productName
+                      ? `${selectedPoint.brandName ? `${selectedPoint.brandName} · ` : ''}${selectedPoint.productName}`
+                      : '待在报价单选配型号'}
+                  </p>
+                  {selectedPoint.productModel ? (
+                    <p className="truncate font-mono text-[11px] text-muted-foreground">
+                      型号：{selectedPoint.productModel}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span>
+                  {selectedPoint.areaId
+                    ? (areaNameById.get(selectedPoint.areaId) ?? '全屋')
+                    : '全屋'}
+                  {typeof selectedPoint.quoteQty === 'number' && selectedPoint.quoteQty > 0
+                    ? ` · 方案共 ${selectedPoint.quoteQty} 件`
+                    : ''}
+                </span>
+                <span className="font-semibold tabular-nums text-foreground">
+                  {typeof selectedPoint.unitPrice === 'number'
+                    ? `¥${selectedPoint.unitPrice}`
+                    : '—'}
+                </span>
+              </div>
+
+              <div className="mt-2.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-slot="twin3d-jump-to-quote"
+                  className="w-full justify-center"
+                  href={
+                    (selectedPoint.quoteId ?? payload.quoteContext?.quoteId)
+                      ? `/projects/${projectId}/quotes/${selectedPoint.quoteId ?? payload.quoteContext?.quoteId}`
+                      : `/projects/${projectId}/quotes`
+                  }
+                  icon={<ExternalLink />}
+                  label={
+                    (selectedPoint.quoteId ?? payload.quoteContext?.quoteId)
+                      ? '跳转到报价单对应条目'
+                      : '查看项目报价单'
+                  }
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <div className="max-h-[540px] flex-1 divide-y divide-border overflow-y-auto p-2">
             {points.length === 0 ? (
               <p className="px-3 py-8 text-center text-xs text-muted-foreground">
                 2D 点位图暂无已布置设备点位。可先在点位图中布点后再回到此处联动预览。
@@ -372,9 +504,17 @@ export function Twin3dWorkspace({
                           ? `${pt.brandName ? `${pt.brandName} · ` : ''}${pt.productName}`
                           : '待选型'}
                       </p>
-                      {areaLabel ? (
-                        <p className="text-[11px] text-muted-foreground/80">{areaLabel}</p>
-                      ) : null}
+                      <p className="truncate text-[11px] text-muted-foreground/80">
+                        {[
+                          areaLabel,
+                          pt.productModel ? pt.productModel : null,
+                          typeof pt.quoteQty === 'number' && pt.quoteQty > 0
+                            ? `×${pt.quoteQty}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || '全屋点位'}
+                      </p>
                     </div>
                     <span className="shrink-0 text-xs font-medium tabular-nums text-foreground">
                       {typeof pt.unitPrice === 'number' ? `¥${pt.unitPrice}` : '—'}

@@ -38,6 +38,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AcDesignMode, CompiledFloorPlan, LightingDesignMode } from '../core/types';
+import type { EeveeQuoteContext } from '../eevee';
 import { SMART_SCENE_PRESETS } from '../smart/smartHomeEngine';
 import type {
   AcMode,
@@ -82,6 +83,8 @@ export interface SmartControlPanelProps {
   onToggleCollapsed?: () => void;
   /** 客户只读分享链接模式：可浏览各标签实时态势，屏蔽设备下发操作 */
   readOnly?: boolean;
+  /** 报价阶段与方案锁定上下文 */
+  quoteContext?: EeveeQuoteContext | null;
   /** 当前等待 Home Assistant 确认回执的指令数量 */
   pendingCount?: number;
 }
@@ -352,8 +355,15 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
   collapsed,
   onToggleCollapsed,
   readOnly = false,
+  quoteContext = null,
   pendingCount = 0,
 }) => {
+  const designModesLocked = Boolean(readOnly || quoteContext?.lockDesignModes);
+  const designStageHint = quoteContext?.isFinalized
+    ? quoteContext.lockReason || '已按定稿报价锁定，如需调整请先修改点位图与报价单'
+    : quoteContext && !readOnly
+      ? '方案对比预览，最终以点位图与定稿报价为准'
+      : null;
   const [internalCollapsed, setInternalCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<ControlDomainTab>('lighting');
   const [focusedLightId, setFocusedLightId] = useState<string | null>(null);
@@ -716,13 +726,25 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
                 <div className="sh-lighting-mode-card" role="group" aria-label="照明设计方案">
                   <div className="sh-lighting-mode-head">
                     <span className="sh-section-title">照明设计方案</span>
-                    <span className="sh-lighting-mode-badge">
-                      {smartState.lightingDesignMode === 'no_main_light' ? '无主灯' : '有主灯'}
-                    </span>
+                    <div className="sh-lighting-mode-badges">
+                      {quoteContext?.lockDesignModes && (
+                        <span
+                          className="sh-lighting-lock-chip"
+                          data-slot="lighting-design-locked"
+                          title={designStageHint ?? undefined}
+                        >
+                          <Lock size={10} /> 已锁定
+                        </span>
+                      )}
+                      <span className="sh-lighting-mode-badge">
+                        {smartState.lightingDesignMode === 'no_main_light' ? '无主灯' : '有主灯'}
+                      </span>
+                    </div>
                   </div>
                   <div className="sh-lighting-mode-seg">
                     <button
                       type="button"
+                      disabled={designModesLocked}
                       className={`sh-lighting-mode-btn ${
                         smartState.lightingDesignMode === 'main_light' ? 'active' : ''
                       }`}
@@ -733,6 +755,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
                     </button>
                     <button
                       type="button"
+                      disabled={designModesLocked}
                       className={`sh-lighting-mode-btn ${
                         smartState.lightingDesignMode === 'no_main_light' ? 'active' : ''
                       }`}
@@ -743,9 +766,10 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
                     </button>
                   </div>
                   <div className="sh-lighting-mode-hint">
-                    {smartState.lightingDesignMode === 'no_main_light'
-                      ? '隐藏传统吸顶主灯 · 启用防眩深杯筒射灯 + 嵌入式磁吸轨道 + 暗藏灯带'
-                      : '保留传统吸顶/吊灯主照明 + 分区暗藏线性辅助灯带'}
+                    {designStageHint ??
+                      (smartState.lightingDesignMode === 'no_main_light'
+                        ? '隐藏传统吸顶主灯 · 启用防眩深杯筒射灯 + 嵌入式磁吸轨道 + 暗藏灯带'
+                        : '保留传统吸顶/吊灯主照明 + 分区暗藏线性辅助灯带')}
                   </div>
                 </div>
 
@@ -1071,13 +1095,25 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
                 <div className="sh-lighting-mode-card" role="group" aria-label="空调配置方案">
                   <div className="sh-lighting-mode-head">
                     <span className="sh-section-title">空调配置方案</span>
-                    <span className="sh-lighting-mode-badge">
-                      {smartState.acDesignMode === 'central' ? '中央空调' : '挂机空调'}
-                    </span>
+                    <div className="sh-lighting-mode-badges">
+                      {quoteContext?.lockDesignModes && (
+                        <span
+                          className="sh-lighting-lock-chip"
+                          data-slot="ac-design-locked"
+                          title={designStageHint ?? undefined}
+                        >
+                          <Lock size={10} /> 已锁定
+                        </span>
+                      )}
+                      <span className="sh-lighting-mode-badge">
+                        {smartState.acDesignMode === 'central' ? '中央空调' : '挂机空调'}
+                      </span>
+                    </div>
                   </div>
                   <div className="sh-lighting-mode-seg">
                     <button
                       type="button"
+                      disabled={designModesLocked}
                       className={`sh-lighting-mode-btn ${
                         smartState.acDesignMode === 'central' ? 'active' : ''
                       }`}
@@ -1088,6 +1124,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
                     </button>
                     <button
                       type="button"
+                      disabled={designModesLocked}
                       className={`sh-lighting-mode-btn ${
                         smartState.acDesignMode === 'wall_split' ? 'active' : ''
                       }`}
@@ -1098,9 +1135,10 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
                     </button>
                   </div>
                   <div className="sh-lighting-mode-hint">
-                    {smartState.acDesignMode === 'central'
-                      ? '隐藏壁挂内机 · 启用超薄嵌入式无边框线性风口（自动避让吊顶灯带）'
-                      : '客卧实体墙面高位挂装极简流线瓷白分体壁挂室内机'}
+                    {designStageHint ??
+                      (smartState.acDesignMode === 'central'
+                        ? '隐藏壁挂内机 · 启用超薄嵌入式无边框线性风口（自动避让吊顶灯带）'
+                        : '客卧实体墙面高位挂装极简流线瓷白分体壁挂室内机')}
                   </div>
                 </div>
                 {/* 空调控制 */}

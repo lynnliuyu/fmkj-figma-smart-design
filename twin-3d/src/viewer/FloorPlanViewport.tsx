@@ -77,6 +77,14 @@ function resolveRenderQuality(profile: RenderQualityProfile): ResolvedQualityCon
   return { tier: 'balanced', maxDpr: 1.75, shadowMapSize: 1024, idleFps: 36, overlaySkipFrames: 1 };
 }
 
+export interface FocusTargetMm {
+  x: number;
+  y: number;
+  z: number;
+  closeUp?: boolean;
+  rotationRad?: number;
+}
+
 export interface FloorPlanViewportProps {
   compiled: CompiledFloorPlan;
   smartState: SmartHomeState;
@@ -90,6 +98,7 @@ export interface FloorPlanViewportProps {
   showEdges: boolean;
   showAnnotations: boolean;
   mepHighlight: boolean;
+  showWifiCoverage?: boolean;
   qualityProfile?: RenderQualityProfile;
   layers: {
     architecture: boolean;
@@ -99,7 +108,7 @@ export interface FloorPlanViewportProps {
   selectedItemId: string | null;
   selectedSmartDevice?: SelectedSmartDevice | null;
   itemColorOverrides?: Record<string, string>;
-  focusPointMm?: { x: number; y: number; z: number } | null;
+  focusPointMm?: FocusTargetMm | null;
   onSelectItem: (item: ResolvedItem | null) => void;
   onSelectSmartDevice?: (device: SelectedSmartDevice | null) => void;
   onSelectRoom?: (roomId: string) => void;
@@ -174,6 +183,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   showEdges,
   showAnnotations,
   mepHighlight,
+  showWifiCoverage = true,
   qualityProfile = 'auto',
   layers,
   selectedItemId,
@@ -272,6 +282,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     showEdges,
     showAnnotations,
     mepHighlight,
+    showWifiCoverage,
     layers,
     selectedItemId,
     selectedSmartDevice,
@@ -291,6 +302,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     showEdges,
     showAnnotations,
     mepHighlight,
+    showWifiCoverage,
     layers,
     selectedItemId,
     selectedSmartDevice,
@@ -355,7 +367,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI / 2 - 0.05;
     controls.minPolarAngle = 0.08;
-    controls.minDistance = 3.2;
+    controls.minDistance = 0.75;
     controls.maxDistance = 42;
     controlsRef.current = controls;
 
@@ -472,6 +484,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
                 kind: cur.userData.deviceKind as SmartInteractiveKind,
                 entityId: cur.userData.entityId as string,
                 segmentName: cur.userData.segmentName as string | undefined,
+                itemId: cur.userData.itemId as string | undefined,
               },
             };
           }
@@ -1026,7 +1039,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           elapsed,
           curState.theme,
           cutWallIdsRef.current,
-          solarBeamCtx
+          solarBeamCtx,
+          curState.showWifiCoverage
         );
 
         // 按各房间真实开关状态与色温同步每盏吸顶灯 / 餐厅吊灯灯罩，以及家具/展柜模型本体自带的嵌入式灯槽
@@ -1434,12 +1448,24 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const tx = mm(focusPointMm.x);
     const ty = mm(focusPointMm.y);
     const tz = mm(focusPointMm.z);
-    camAnimRef.current = {
-      active: true,
-      pos: new THREE.Vector3(tx + 3.6, Math.max(3.0, ty + 3.2), tz + 3.8),
-      target: new THREE.Vector3(tx, ty, tz),
-      fov: 34,
-    };
+    if (focusPointMm.closeUp) {
+      const rot = focusPointMm.rotationRad;
+      const dx = rot !== undefined ? Math.sin(rot) * 1.15 + Math.cos(rot) * 0.55 : 0.95;
+      const dz = rot !== undefined ? Math.cos(rot) * 1.15 - Math.sin(rot) * 0.55 : 1.05;
+      camAnimRef.current = {
+        active: true,
+        pos: new THREE.Vector3(tx + dx, Math.max(1.05, ty + 0.98), tz + dz),
+        target: new THREE.Vector3(tx, ty, tz),
+        fov: 28,
+      };
+    } else {
+      camAnimRef.current = {
+        active: true,
+        pos: new THREE.Vector3(tx + 3.6, Math.max(3.0, ty + 3.2), tz + 3.8),
+        target: new THREE.Vector3(tx, ty, tz),
+        fov: 34,
+      };
+    }
     bumpActivity(2400);
   }, [focusPointMm]);
 

@@ -1,9 +1,8 @@
 import { notFound } from 'next/navigation'
 
 import { relId } from '@/lib/access'
-import { getCatalog } from '@/lib/cached-data'
 import { projectDisplayName } from '@/lib/project-name'
-import { buildEeveeProjectTwinPayload } from '@/lib/twin3d-payload'
+import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
 import { getPluginFlags } from '@/plugins/state'
 
 import { getProject } from '../project-data'
@@ -13,7 +12,7 @@ export default async function ProjectTwin3dPage({ params }: { params: Promise<{ 
   const { id } = await params
   const { user, payload, project, archived, readOnly } = await getProject(id)
 
-  const [doc, catalog, flags] = await Promise.all([
+  const [doc, flags] = await Promise.all([
     payload
       .findByID({
         collection: 'projects',
@@ -27,17 +26,17 @@ export default async function ProjectTwin3dPage({ params }: { params: Promise<{ 
           platform: true,
           pointMap: true,
           defaultProducts: true,
+          finalQuote: true,
           twin3d: true,
         },
       })
       .catch(() => null),
-    getCatalog(),
     getPluginFlags(relId(project.owner) || user.id),
   ])
 
   if (!doc) notFound()
 
-  const initialPayload = buildEeveeProjectTwinPayload({
+  const initialPayload = await assembleProjectTwinPayload({
     project: {
       id: String(project.id),
       name: doc.name,
@@ -45,17 +44,9 @@ export default async function ProjectTwin3dPage({ params }: { params: Promise<{ 
       platform: doc.platform,
       pointMap: doc.pointMap,
       defaultProducts: doc.defaultProducts,
+      finalQuote: doc.finalQuote,
       twin3d: (doc as unknown as { twin3d?: unknown }).twin3d ?? null,
     },
-    products: catalog.map((p) => ({
-      id: p.id,
-      name: p.name,
-      deviceType: p.deviceType,
-      status: p.status,
-      price: p.price,
-      brand: p.brand ? { name: p.brand.name } : null,
-      image: p.image,
-    })),
     redactForShare: false,
   })
 

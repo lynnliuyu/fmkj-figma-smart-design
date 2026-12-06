@@ -1,8 +1,7 @@
 import { isShareUnlocked } from '@/app/(frontend)/share/[token]/actions'
-import { getCatalog } from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
 import { parseShareConfig, shareLinkState, type ShareLinkState } from '@/lib/project-access'
-import { buildEeveeProjectTwinPayload } from '@/lib/twin3d-payload'
+import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
 
 const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status })
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
@@ -79,6 +78,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
         platform: true,
         pointMap: true,
         defaultProducts: true,
+        finalQuote: true,
         twin3d: true,
       },
     })
@@ -86,8 +86,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
 
   if (!project) return fail(404, '分享方案不存在')
 
-  const catalog = await getCatalog()
-  const safePayload = buildEeveeProjectTwinPayload({
+  const safePayload = await assembleProjectTwinPayload({
     project: {
       id: String(project.id),
       name: project.name,
@@ -95,17 +94,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
       platform: project.platform,
       pointMap: project.pointMap,
       defaultProducts: project.defaultProducts,
+      finalQuote: project.finalQuote,
       twin3d: (project as unknown as { twin3d?: unknown }).twin3d ?? null,
     },
-    products: catalog.map((p) => ({
-      id: p.id,
-      name: p.name,
-      deviceType: p.deviceType,
-      status: p.status,
-      price: p.price,
-      brand: p.brand ? { name: p.brand.name } : null,
-      image: p.image,
-    })),
     redactForShare: true,
   })
 

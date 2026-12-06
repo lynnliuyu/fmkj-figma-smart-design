@@ -74,6 +74,7 @@ const PUBLIC = [
 const TWIN3D_PAGES = [
   { name: '3D 引擎(设计)', path: '/twin-3d/index.html?embed=design' },
   { name: '3D 引擎(分享)', path: '/twin-3d/index.html?embed=share' },
+  { name: '3D 引擎(防展厅)', path: '/twin-3d/index.html?mode=catalog' },
 ]
 
 /** 客户可见处不该出现的内部标识（2026-11-08 的真实事故） */
@@ -769,12 +770,14 @@ async function checkTwin3d(ctx, spec) {
         const brokenImgs = [...document.images]
           .filter((i) => i.complete && i.naturalWidth === 0)
           .map((i) => i.src.split('/').pop())
+        const text = document.body.innerText || ''
         return {
           url: location.pathname,
           hasCanvas: Boolean(canvas),
           width: Math.round(rect?.width || 0),
           height: Math.round(rect?.height || 0),
-          textLen: (document.body.innerText || '').trim().length,
+          textLen: text.trim().length,
+          hasCatalogUi: /资产展厅|资产库/.test(text),
           brokenImgs,
         }
       })
@@ -784,6 +787,7 @@ async function checkTwin3d(ctx, spec) {
         width: 0,
         height: 0,
         textLen: 0,
+        hasCatalogUi: false,
         brokenImgs: [],
       }))
 
@@ -796,6 +800,7 @@ async function checkTwin3d(ctx, spec) {
     if (!m.hasCanvas || m.width < 200 || m.height < 200) {
       problems.push(`3D Canvas 未正常渲染（${m.width}×${m.height}）`)
     }
+    if (m.hasCatalogUi) problems.push('twin-3d 暴露了内部资产展厅/资产库入口')
     if (m.textLen < 10) problems.push(`HUD 文案过少（${m.textLen} 字）`)
     if (m.brokenImgs.length) problems.push(`图片加载失败：${m.brokenImgs.slice(0, 3).join(', ')}`)
 

@@ -13,6 +13,8 @@ import type {
   ZonePresetInvocation,
 } from '../core/types';
 
+import { resolveEeveeDeviceSpec, type EeveeSmartKind } from './deviceSpec';
+
 /**
  * Eevee 点位图图纸描述（字段口径与 Eevee `src/lib/point-scene.ts` 的 `SheetInfo` / `SheetObj` 一致）
  */
@@ -58,8 +60,21 @@ export interface EeveePointPayload {
   deviceType: string;
   productId?: string | null;
   productName?: string | null;
+  /** 报价单 / 产品库匹配的真实型号（SKU） */
+  productModel?: string | null;
   brandName?: string | null;
+  /** 报价单 / 产品库商品图 URL */
+  productImageUrl?: string | null;
+  /** 中文设备品类名称 */
+  categoryName?: string | null;
   unitPrice?: number | null;
+  /** 匹配的当前有效报价单上下文与数量 */
+  quoteId?: string | null;
+  quoteItemId?: string | null;
+  quoteQty?: number | null;
+  /** 可选覆盖半径（mm）与角度（度），来自 Eevee 点位覆盖编辑 */
+  coverageRadiusMm?: number | null;
+  coverageAngleDeg?: number | null;
   areaId?: string | null;
   /** 场景坐标中心 */
   cx?: number;
@@ -70,6 +85,18 @@ export interface EeveePointPayload {
   /** 图标旋转弧度 */
   angle?: number;
   customData?: Record<string, unknown>;
+}
+
+/** 报价阶段与方案锁定上下文（用于有主灯/无主灯、中央空调/挂机空调阶段性控制） */
+export interface EeveeQuoteContext {
+  hasQuote: boolean;
+  quoteId?: string | null;
+  quoteName?: string | null;
+  isFinalized: boolean;
+  lockDesignModes: boolean;
+  lockReason?: string | null;
+  derivedLightingMode: LightingDesignMode;
+  derivedAcMode: AcDesignMode;
 }
 
 /**
@@ -104,6 +131,7 @@ export interface EeveeProjectTwinPayload {
   sheet?: EeveeSheetPayload | null;
   areas?: EeveeAreaPayload[];
   points?: EeveePointPayload[];
+  quoteContext?: EeveeQuoteContext | null;
   shell: EeveeTwin3dShell;
 }
 
@@ -112,30 +140,29 @@ export interface EeveeCompiledPointMeta {
   pointId: string;
   pointCode: string;
   deviceType: string;
+  /** 中文设备类型名（用于前端可读展示） */
+  deviceLabel: string;
+  categoryName?: string | null;
   roomId: string;
+  roomName?: string | null;
   xMm: number;
   yMm: number;
   /** 若映射为 3D ItemSpec，此处记录对应 item.id */
   itemId?: string;
   /** 对应的智能域分类 */
-  smartKind:
-    | 'switch'
-    | 'socket'
-    | 'light_main'
-    | 'light_no_main'
-    | 'light_strip'
-    | 'curtain'
-    | 'ac'
-    | 'sensor'
-    | 'lock'
-    | 'camera'
-    | 'gateway'
-    | 'network'
-    | 'other';
+  smartKind: EeveeSmartKind;
   productId?: string | null;
   productName?: string | null;
+  productModel?: string | null;
   brandName?: string | null;
+  productImageUrl?: string | null;
   unitPrice?: number | null;
+  quoteId?: string | null;
+  quoteItemId?: string | null;
+  quoteQty?: number | null;
+  coverageRadiusMm?: number | null;
+  coverageAngleDeg?: number | null;
+  angleRad?: number;
 }
 
 export interface CompiledEeveeProjectResult {
@@ -144,6 +171,7 @@ export interface CompiledEeveeProjectResult {
   pointMetaByPointId: Record<string, EeveeCompiledPointMeta>;
   /** 按 3D itemId 索引的 Eevee 点位元数据（仅真实点位有记录，纯展示家具不在其中） */
   pointMetaByItemId: Record<string, EeveeCompiledPointMeta>;
+  quoteContext: EeveeQuoteContext | null;
   /** 从点位图统计与推断出的摘要信息 */
   summary: {
     totalPoints: number;
@@ -289,62 +317,8 @@ function createSheetProjector(
   return { projectSceneXY, projectRelativeXY };
 }
 
-function classifyEeveeDeviceType(deviceType: string): {
-  smartKind: EeveeCompiledPointMeta['smartKind'];
-  assetId?: string;
-  elevationMm?: number;
-} {
-  switch (deviceType) {
-    case 'switch-1':
-      return { smartKind: 'switch', assetId: 'switch_single', elevationMm: 1300 };
-    case 'switch-2':
-    case 'switch-3':
-    case 'switch-4':
-    case 'touch-panel':
-      return { smartKind: 'switch', assetId: 'switch_double', elevationMm: 1300 };
-    case 'socket':
-    case 'socket-double':
-    case 'socket-usb':
-    case 'network-panel':
-      return { smartKind: 'socket', assetId: 'socket_general', elevationMm: 350 };
-    case 'ceiling-light':
-    case 'panel-light':
-      return { smartKind: 'light_main', assetId: 'ceiling_light' };
-    case 'pendant-light':
-      return { smartKind: 'light_main', assetId: 'pendant_light' };
-    case 'downlight':
-    case 'spotlight':
-    case 'track-light':
-    case 'wall-light':
-    case 'other-light':
-      return { smartKind: 'light_no_main' };
-    case 'light-strip':
-      return { smartKind: 'light_strip' };
-    case 'curtain-track':
-      return { smartKind: 'curtain' };
-    case 'vrf-controller':
-      return { smartKind: 'ac' };
-    case 'motion-sensor':
-    case 'contact-sensor':
-    case 'smoke-sensor':
-    case 'water-sensor':
-    case 'temp-sensor':
-      return { smartKind: 'sensor' };
-    case 'smart-lock':
-    case 'doorbell':
-      return { smartKind: 'lock' };
-    case 'camera':
-      return { smartKind: 'camera' };
-    case 'gateway':
-    case 'speaker':
-      return { smartKind: 'gateway' };
-    case 'ac-router':
-    case 'ceiling-ap':
-    case 'ap-node':
-      return { smartKind: 'network' };
-    default:
-      return { smartKind: 'other' };
-  }
+function classifyEeveeDeviceType(deviceType: string) {
+  return resolveEeveeDeviceSpec(deviceType);
 }
 
 function pointInPolygon(x: number, y: number, poly: Vec2Mm[]): boolean {
@@ -401,22 +375,30 @@ export function compileEeveeProjectToFloorPlan(
 
   const roomById = new Map(rooms.map((r) => [r.id, r]));
 
-  // 2. 根据 Eevee 真实点位智能推断照明与空调设计方案（若 shell 已显式指定则尊重显式配置）
-  const hasNoMainLights = points.some(
-    (p) => p.deviceType === 'downlight' || p.deviceType === 'spotlight' || p.deviceType === 'track-light'
-  );
-  const hasMainCeilingLights = points.some(
-    (p) => p.deviceType === 'ceiling-light' || p.deviceType === 'panel-light'
-  );
+  // 2. 根据 Eevee 真实点位与报价阶段推导照明/空调设计方案（定稿报价阶段强制以报价结论为准）
+  const hasNoMainLights = points.some((p) => {
+    const spec = classifyEeveeDeviceType(p.deviceType);
+    return spec.lightingHint === 'no_main_light';
+  });
+  const hasMainCeilingLights = points.some((p) => {
+    const spec = classifyEeveeDeviceType(p.deviceType);
+    return spec.lightingHint === 'main_light';
+  });
   const hasVrf = points.some((p) => p.deviceType === 'vrf-controller');
 
-  const inferredLightingMode: LightingDesignMode =
-    shell.lightingDesignMode ??
-    (hasNoMainLights && !hasMainCeilingLights ? 'no_main_light' : 'main_light');
-  const inferredAcMode: AcDesignMode =
-    shell.acDesignMode ?? (hasVrf ? 'central' : 'central');
+  const fallbackLightingMode: LightingDesignMode =
+    hasNoMainLights && !hasMainCeilingLights ? 'no_main_light' : 'main_light';
+  const fallbackAcMode: AcDesignMode = hasVrf ? 'central' : shell.acDesignMode ?? 'central';
 
-  // 3. 保留纯展示软装家具（不绑定真实商品）+ 投影真实 Eevee 设备点位
+  const quoteContext = payload.quoteContext ?? null;
+  const inferredLightingMode: LightingDesignMode = quoteContext?.isFinalized
+    ? quoteContext.derivedLightingMode
+    : shell.lightingDesignMode ?? quoteContext?.derivedLightingMode ?? fallbackLightingMode;
+  const inferredAcMode: AcDesignMode = quoteContext?.isFinalized
+    ? quoteContext.derivedAcMode
+    : shell.acDesignMode ?? quoteContext?.derivedAcMode ?? fallbackAcMode;
+
+  // 3. 保留纯展示软装家具（不绑定真实商品）+ 投影全量 34 类真实 Eevee 设备点位
   const items: ItemSpec[] = [...(shell.furniture ?? [])];
   const pointMetaByPointId: Record<string, EeveeCompiledPointMeta> = {};
   const pointMetaByItemId: Record<string, EeveeCompiledPointMeta> = {};
@@ -434,57 +416,66 @@ export function compileEeveeProjectToFloorPlan(
       const hit = rooms.find((r) => r.polygon.length >= 3 && pointInPolygon(xMm, yMm, r.polygon));
       roomId = hit?.id ?? rooms[0]?.id ?? 'default_room';
     }
+    const room = roomById.get(roomId);
 
     const mapped = classifyEeveeDeviceType(pt.deviceType);
+    const hasAngle = typeof pt.angle === 'number' && Number.isFinite(pt.angle);
     const meta: EeveeCompiledPointMeta = {
       pointId: pt.id,
       pointCode: pt.code,
       deviceType: pt.deviceType,
+      deviceLabel: mapped.labelZh,
+      categoryName: pt.categoryName ?? mapped.categoryName,
       roomId,
+      roomName: room?.name ?? null,
       xMm,
       yMm,
       smartKind: mapped.smartKind,
       productId: pt.productId ?? null,
       productName: pt.productName ?? null,
+      productModel: pt.productModel ?? null,
       brandName: pt.brandName ?? null,
+      productImageUrl: pt.productImageUrl ?? null,
       unitPrice: pt.unitPrice ?? null,
+      quoteId: pt.quoteId ?? quoteContext?.quoteId ?? null,
+      quoteItemId: pt.quoteItemId ?? null,
+      quoteQty: pt.quoteQty ?? null,
+      coverageRadiusMm: pt.coverageRadiusMm ?? mapped.defaultCoverageRangeMm ?? null,
+      coverageAngleDeg: pt.coverageAngleDeg ?? mapped.defaultCoverageFovDeg ?? null,
+      angleRad: hasAngle ? pt.angle : undefined,
     };
 
-    // 将有对应 3D 机电模型的真实点位投影到 items（如吸顶灯/吊灯/开关/插座）
-    if (mapped.assetId) {
-      const itemId = `eevee_pt_${pt.id}`;
-      const room = roomById.get(roomId);
-      const assetId =
-        mapped.assetId === 'socket_general' && room?.isWetArea
-          ? 'socket_splash'
-          : mapped.assetId;
-      const rotDeg =
-        typeof pt.angle === 'number' && Number.isFinite(pt.angle)
-          ? Math.round((-pt.angle * 180) / Math.PI)
-          : 0;
+    const itemId = `eevee_pt_${pt.id}`;
+    const assetId =
+      room?.isWetArea && mapped.wetAssetId ? mapped.wetAssetId : mapped.assetId;
+    const rotDeg = hasAngle ? Math.round((-pt.angle! * 180) / Math.PI) : 0;
 
-      items.push({
-        id: itemId,
-        assetId,
-        label: pt.productName ? `${pt.code} · ${pt.productName}` : `${pt.code} (${pt.deviceType})`,
-        roomId,
-        placement: {
-          mode: 'world',
-          position: [xMm, yMm],
-          rotationDeg: rotDeg,
-          ...(mapped.elevationMm !== undefined ? { elevation: mapped.elevationMm } : {}),
-        },
-        params: {
-          eeveePointId: pt.id,
-          eeveePointCode: pt.code,
-          eeveeDeviceType: pt.deviceType,
-          ...(pt.productId ? { eeveeProductId: pt.productId } : {}),
-        },
-      });
-      meta.itemId = itemId;
-      pointMetaByItemId[itemId] = meta;
-      projectedItemCount += 1;
-    }
+    items.push({
+      id: itemId,
+      assetId,
+      label: pt.productName ? `${pt.code} · ${pt.productName}` : `${pt.code} · ${mapped.labelZh}`,
+      roomId,
+      placement: {
+        mode: 'world',
+        position: [xMm, yMm],
+        rotationDeg: rotDeg,
+        ...(mapped.elevationMm !== undefined ? { elevation: mapped.elevationMm } : {}),
+      },
+      params: {
+        eeveePointId: pt.id,
+        eeveePointCode: pt.code,
+        eeveeDeviceType: pt.deviceType,
+        eeveeDeviceLabel: mapped.labelZh,
+        ...(pt.productId ? { eeveeProductId: pt.productId } : {}),
+        ...(hasAngle ? { eeveeAngleRad: pt.angle! } : {}),
+        ...(meta.coverageRadiusMm ? { eeveeCoverageRadiusMm: meta.coverageRadiusMm } : {}),
+        ...(meta.coverageAngleDeg ? { eeveeCoverageAngleDeg: meta.coverageAngleDeg } : {}),
+        ...(mapped.isWifiSource ? { eeveeWifiSource: true } : {}),
+      },
+    });
+    meta.itemId = itemId;
+    pointMetaByItemId[itemId] = meta;
+    projectedItemCount += 1;
 
     pointMetaByPointId[pt.id] = meta;
   }
@@ -511,6 +502,7 @@ export function compileEeveeProjectToFloorPlan(
     plan,
     pointMetaByPointId,
     pointMetaByItemId,
+    quoteContext,
     summary: {
       totalPoints: points.length,
       projectedItemCount,

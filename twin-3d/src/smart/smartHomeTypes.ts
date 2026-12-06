@@ -126,6 +126,8 @@ export interface SecurityCameraState {
   fovDeg: number;
   rangeMm: number;
   motionDetected: boolean;
+  /** 若由 Eevee pointMap 投影创建，关联对应的 3D ItemSpec ID */
+  itemId?: string;
 }
 
 /** 毫米波人体存在传感器 */
