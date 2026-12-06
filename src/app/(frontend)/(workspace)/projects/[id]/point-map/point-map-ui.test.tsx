@@ -1,0 +1,446 @@
+// @vitest-environment happy-dom
+import * as React from 'react'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const pushMock = vi.fn()
+const refreshMock = vi.fn()
+const toastMock = vi.fn()
+const setDisplayProfileMock = vi.fn(async () => ({ ok: true as const }))
+const syncQuoteMock = vi.fn(async () => ({
+  ok: true as const,
+  quoteId: 'q2',
+  pending: 0,
+  total: 1200,
+  scope: 'all' as const,
+}))
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: pushMock, refresh: refreshMock, replace: vi.fn() }),
+}))
+
+vi.mock('next-themes', () => ({
+  useTheme: () => ({ resolvedTheme: 'light', theme: 'light', setTheme: vi.fn() }),
+}))
+
+vi.mock('@astryxdesign/core/Toast', () => ({
+  useToast: () => toastMock,
+}))
+
+vi.mock('@/components/workspace-chrome', () => ({
+  useWorkspaceChrome: () => ({
+    sidebarCollapsed: false,
+    setSidebarCollapsed: vi.fn(),
+    activeRightPanel: 'none',
+  }),
+}))
+
+vi.mock('@/board/canvas/board-canvas', () => ({
+  BoardCanvas: () => <div data-testid="mock-board-canvas" />,
+}))
+
+vi.mock('./display-profile-action', () => ({
+  setDisplayProfile: (...args: unknown[]) =>
+    (setDisplayProfileMock as (...a: unknown[]) => unknown)(...args),
+}))
+
+vi.mock('../quotes/actions', () => ({
+  createQuoteFromProject: vi.fn(),
+  syncQuoteFromPointMap: (...args: unknown[]) =>
+    (syncQuoteMock as (...a: unknown[]) => unknown)(...args),
+}))
+
+import { ProposalDisplayProfileSwitcher } from '@/app/(frontend)/print/projects/[id]/proposal/display-profile-switcher'
+import { encodeDoc } from '@/board/packs/smart-home/codec'
+import { createPoint, createSheet } from '@/board/packs/smart-home/ops'
+import { compactScene, type StoredScene } from '@/lib/point-scene'
+
+import { PointMapStatusBar } from './editor-status-bar'
+import { PointMapEditor } from './point-map-editor'
+
+function buildTestScene(): StoredScene {
+  const sheetRes = createSheet(
+    { objects: [] },
+    { name: '一层平面', fileId: 'sheet-1', mediaId: 'm1' },
+  )
+  const p1 = createPoint(
+    sheetRes.doc,
+    { symbolId: 'switch-2', sizeCm: null, real: false, data: { deviceType: 'switch-2' } },
+    { x: 120, y: 120 },
+  )
+  const p2 = createPoint(
+    p1.doc,
+    { symbolId: 'downlight', sizeCm: null, real: false, data: { deviceType: 'downlight' } },
+    { x: 240, y: 200 },
+  )
+  return compactScene(encodeDoc(p2.doc), {
+    'sheet-1': {
+      id: 'sheet-1',
+      dataURL: '/sample-floor.png',
+      mimeType: 'image/png',
+      created: 1,
+    },
+  })
+}
+
+const SCENE: StoredScene = buildTestScene()
+
+let container: HTMLDivElement
+let root: Root
+
+async function mount(ui: React.ReactElement) {
+  await act(async () => {
+    root.render(ui)
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+}
+
+async function click(el: Element) {
+  await act(async () => {
+    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+}
+
+beforeEach(() => {
+  if (!globalThis.ResizeObserver) {
+    globalThis.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+  pushMock.mockReset()
+  refreshMock.mockReset()
+  toastMock.mockReset()
+  setDisplayProfileMock.mockReset().mockResolvedValue({ ok: true })
+  syncQuoteMock.mockReset().mockResolvedValue({
+    ok: true,
+    quoteId: 'q2',
+    pending: 0,
+    total: 1200,
+    scope: 'all',
+  })
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+  vi.restoreAllMocks()
+})
+
+describe('PointMapStatusBar', () => {
+  it('展示画布状态、常用快捷键 kbd 提示并可展开全部快捷键速查', async () => {
+    const onCalibrate = vi.fn()
+    await mount(
+      <PointMapStatusBar
+        sheetName="一层平面"
+        sheetIndex={0}
+        totalSheets={1}
+        scope="switch"
+        scopedPointCount={4}
+        totalPointCount={12}
+        calibrated={false}
+        readOnly={false}
+        onCalibrateClick={onCalibrate}
+      />,
+    )
+
+    const footer = container.querySelector('[data-slot="point-map-statusbar"]')
+    expect(footer).not.toBeNull()
+    expect(footer?.textContent).toContain('1F · 一层平面')
+    expect(footer?.textContent).toContain('仅开关 · 4/12 点位')
+    expect(footer?.textContent).toContain('未标定比例')
+    expect(footer?.querySelectorAll('kbd').length).toBeGreaterThanOrEqual(8)
+
+    const calibBtn = Array.from(footer?.querySelectorAll('button') ?? []).find((b) =>
+      b.textContent?.includes('未标定比例'),
+    )
+    expect(calibBtn).toBeTruthy()
+    await click(calibBtn!)
+    expect(onCalibrate).toHaveBeenCalledTimes(1)
+
+    const allBtn = container.querySelector('button[aria-label="全部快捷键"]') as HTMLButtonElement
+    expect(allBtn).not.toBeNull()
+    await click(allBtn)
+
+    const cheatSheet = document.querySelector('[data-slot="point-map-shortcuts-popover"]')
+    expect(cheatSheet).not.toBeNull()
+    expect(cheatSheet?.textContent).toContain('适配当前图纸')
+    expect(cheatSheet?.textContent).toContain('原位复制副本')
+    expect(cheatSheet?.textContent).toContain('微调移动 1px / 10px')
+    expect(cheatSheet?.textContent).toContain('删除选中对象')
+  })
+
+  it('只读模式隐藏编辑类快捷键', async () => {
+    await mount(
+      <PointMapStatusBar
+        sheetName="一层平面"
+        sheetIndex={0}
+        totalSheets={1}
+        scope="all"
+        scopedPointCount={12}
+        totalPointCount={12}
+        calibrated={true}
+        readOnly={true}
+      />,
+    )
+
+    const footer = container.querySelector('[data-slot="point-map-statusbar"]')
+    expect(footer?.textContent).toContain('比例已标定')
+    expect(footer?.textContent).not.toContain('撤销')
+    expect(footer?.textContent).not.toContain('保存')
+  })
+})
+
+describe('ProposalDisplayProfileSwitcher', () => {
+  it('可在方案演示页切换显示方案并触发 router.refresh() 刷新实时渲染', async () => {
+    await mount(<ProposalDisplayProfileSwitcher projectId="proj-1" initial="construction" />)
+
+    const trigger = container.querySelector('button') as HTMLButtonElement
+    expect(trigger.textContent).toContain('显示：施工图')
+    await click(trigger)
+
+    const pop = document.querySelector('[data-slot="proposal-display-profile-popover"]')
+    expect(pop).not.toBeNull()
+    expect(pop?.textContent).toContain('业主展示')
+    expect(pop?.textContent).toContain('技术交底')
+    expect(pop?.textContent).toContain('汇报演示')
+
+    const ownerOption = Array.from(pop?.querySelectorAll('input,button,[role="radio"]') ?? []).find(
+      (el) =>
+        el.getAttribute('aria-label')?.includes('业主展示') || el.textContent?.includes('业主展示'),
+    )
+    expect(ownerOption).toBeTruthy()
+    await click(ownerOption!)
+
+    expect(setDisplayProfileMock).toHaveBeenCalledWith('proj-1', 'owner')
+    expect(refreshMock).toHaveBeenCalledTimes(1)
+    expect(trigger.textContent).toContain('显示：业主展示')
+  })
+})
+
+describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳转', () => {
+  const findButton = (rootEl: Element | null, name: string) =>
+    Array.from(rootEl?.querySelectorAll('button') ?? []).find(
+      (b) => b.getAttribute('aria-label')?.includes(name) || b.textContent?.includes(name),
+    ) ?? null
+
+  it('缩放/显示设置/导出导入并入左侧工具栏，显示弹窗无显示方案且 4 个范围全部可见', async () => {
+    await mount(
+      <PointMapEditor
+        projectId="proj-1"
+        projectName="湖山赋"
+        platform={null}
+        initialScene={SCENE}
+        serverRevision="rev-1"
+        warnings={[]}
+        needsSave={false}
+        products={[]}
+        initialDefaults={{}}
+        quotes={[]}
+        readOnly={false}
+        plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
+      />,
+    )
+
+    const leftGroup = container.querySelector('[data-slot="point-map-canvas-tools"]')
+    const rightGroup = container.querySelector('[data-slot="point-map-workflow-actions"]')
+    expect(leftGroup).not.toBeNull()
+    expect(rightGroup).not.toBeNull()
+
+    // 缩放、显示设置、导出导入、全屏全部在左侧工具组内
+    expect(findButton(leftGroup, '缩小')).not.toBeNull()
+    expect(findButton(leftGroup, '放大')).not.toBeNull()
+    const viewBtn = findButton(leftGroup, '显示设置')
+    expect(viewBtn).not.toBeNull()
+    expect(findButton(leftGroup, '导出 / 导入')).not.toBeNull()
+    expect(findButton(leftGroup, '全屏画布')).not.toBeNull()
+
+    // 无报价时右侧显示「生成报价」
+    expect(rightGroup?.textContent).toContain('生成报价')
+
+    // 打开显示设置：确认没有「显示方案（方案模板中）」，4 个范围选项全部清晰渲染
+    await click(viewBtn!)
+    const viewPopover = document.querySelector('[data-slot="point-map-view-popover"]')
+    expect(viewPopover).not.toBeNull()
+    expect(viewPopover?.textContent).not.toContain('显示方案（方案模板中）')
+
+    const scopeGroup = viewPopover?.querySelector('[role="radiogroup"][aria-label="显示范围"]')
+    expect(scopeGroup).not.toBeNull()
+    const radios = Array.from(scopeGroup?.querySelectorAll('[role="radio"]') ?? [])
+    expect(radios.map((r) => r.textContent?.replace(/\d+$/, '').trim())).toEqual([
+      '全部',
+      '不含灯具',
+      '仅开关',
+      '开关+灯光',
+    ])
+
+    // 点击「仅开关」，画布状态栏立即从 2 点位变为 1/2 点位
+    await click(radios[2]!)
+    const status = container.querySelector('[data-slot="point-map-statusbar"]')
+    expect(status?.textContent).toContain('仅开关 · 1/2 点位')
+  })
+
+  it('有未保存改动时点击「打开报价」自动静默保存并直达目标报价（不弹确认框）', async () => {
+    const confirmMock = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirmMock)
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, savedAt: '2026-12-06T00:00:00.000Z', revision: 'rev-2' }),
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await mount(
+      <PointMapEditor
+        projectId="proj-1"
+        projectName="湖山赋"
+        platform={null}
+        initialScene={SCENE}
+        serverRevision="rev-1"
+        warnings={[]}
+        needsSave={true}
+        products={[]}
+        initialDefaults={{}}
+        quotes={[
+          { id: 'q1', title: '湖山赋 方案一', status: 'draft', total: 1000 },
+          { id: 'q2', title: '湖山赋 仅开关版', status: 'draft', total: 600 },
+        ]}
+        initialFocus={{ quoteId: 'q2', sheet: null, area: null, point: null, scope: 'switch' }}
+        readOnly={false}
+        plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
+      />,
+    )
+
+    const rightGroup = container.querySelector('[data-slot="point-map-workflow-actions"]')
+    const openQuoteBtn = findButton(rightGroup, '打开报价')
+    expect(openQuoteBtn).toBeTruthy()
+    await click(openQuoteBtn!)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/projects/proj-1/point-map/data',
+      expect.objectContaining({ method: 'PUT' }),
+    )
+    expect(confirmMock).not.toHaveBeenCalled()
+    expect(pushMock).toHaveBeenCalledWith('/projects/proj-1/quotes/q2')
+  })
+
+  it('隐藏的 dialog/menu 不应拦截 H/V/G 快捷键，真实可见浮层打开时应拦截', async () => {
+    // 模拟页面常驻的未打开 Astryx 浮层/菜单 DOM
+    const hiddenDialog = document.createElement('div')
+    hiddenDialog.setAttribute('role', 'dialog')
+    hiddenDialog.style.display = 'none'
+    const hiddenMenu = document.createElement('div')
+    hiddenMenu.setAttribute('role', 'menu')
+    hiddenMenu.setAttribute('aria-hidden', 'true')
+    document.body.append(hiddenDialog, hiddenMenu)
+
+    let visibleDialog: HTMLDialogElement | null = null
+    try {
+      await mount(
+        <PointMapEditor
+          projectId="proj-1"
+          projectName="湖山赋"
+          platform={null}
+          initialScene={SCENE}
+          serverRevision="rev-1"
+          warnings={[]}
+          needsSave={false}
+          products={[]}
+          initialDefaults={{}}
+          quotes={[]}
+          readOnly={false}
+          plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
+        />,
+      )
+
+      const selectBtn = container.querySelector('button[aria-label="选择与移动"]')
+      const panBtn = container.querySelector('button[aria-label="平移画布"]')
+      expect(selectBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(panBtn?.getAttribute('aria-pressed')).toBe('false')
+
+      // 仅存在隐藏浮层时，H / V / G 正常生效
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
+        await Promise.resolve()
+      })
+      expect(panBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(selectBtn?.getAttribute('aria-pressed')).toBe('false')
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true }))
+        await Promise.resolve()
+      })
+      expect(selectBtn?.getAttribute('aria-pressed')).toBe('true')
+
+      // 按 G 切换网格，打开显示设置确认网格按钮状态已变化
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true }))
+        await Promise.resolve()
+      })
+      const viewBtn = findButton(
+        container.querySelector('[data-slot="point-map-canvas-tools"]'),
+        '显示设置',
+      )
+      await click(viewBtn!)
+      const popover = document.querySelector('[data-slot="point-map-view-popover"]')
+      const gridBtn = findButton(popover, '网格')
+      const gridAfterFirstG = gridBtn?.getAttribute('aria-pressed')
+      expect(gridAfterFirstG).toBe('false')
+      // 关闭弹窗（再次点击触发器）
+      await click(viewBtn!)
+
+      // 挂载真正可见的打开 dialog 时，H 与 G 应被拦截
+      visibleDialog = document.createElement('dialog')
+      visibleDialog.setAttribute('open', '')
+      visibleDialog.setAttribute('role', 'dialog')
+      Object.defineProperty(visibleDialog, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({
+          width: 320,
+          height: 200,
+          top: 20,
+          left: 20,
+          right: 340,
+          bottom: 220,
+          x: 20,
+          y: 20,
+          toJSON: () => ({}),
+        }),
+      })
+      document.body.append(visibleDialog)
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true }))
+        await Promise.resolve()
+      })
+      expect(selectBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(panBtn?.getAttribute('aria-pressed')).toBe('false')
+
+      // 移除可见弹窗后恢复快捷键响应
+      visibleDialog.remove()
+      visibleDialog = null
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
+        await Promise.resolve()
+      })
+      expect(panBtn?.getAttribute('aria-pressed')).toBe('true')
+    } finally {
+      hiddenDialog.remove()
+      hiddenMenu.remove()
+      visibleDialog?.remove()
+    }
+  })
+})

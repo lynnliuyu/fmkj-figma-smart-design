@@ -121,10 +121,10 @@ export function BoardLayersPanel({
     onView({ labels: true, layers: { sheet: true, area: true, shape: true, symbol: true } })
 
   return (
-    <div className="space-y-4 px-3 py-3 text-xs">
+    <div className="space-y-2.5 px-3 py-2.5 text-xs">
       {/* 图层开关 */}
-      <section className="space-y-1">
-        <div className="flex items-center justify-between px-1 pb-1">
+      <section className="space-y-0.5">
+        <div className="flex items-center justify-between px-1 pb-0.5">
           <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
             画布图层
           </span>
@@ -169,7 +169,7 @@ export function BoardLayersPanel({
 
       {/* 智能辅助图层 */}
       {overlays.length ? (
-        <section className="space-y-1.5 border-t border-border pt-3">
+        <section className="space-y-1 border-t border-border pt-2.5">
           <div className="px-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
             智能辅助层
           </div>
@@ -220,7 +220,7 @@ export function BoardLayersPanel({
       ) : null}
 
       {/* 底图浓度 */}
-      <section className="space-y-2 border-t border-border px-1 pt-3">
+      <section className="space-y-1.5 border-t border-border px-1 pt-2.5">
         <Slider
           label="底图浓度"
           min={15}
@@ -234,7 +234,7 @@ export function BoardLayersPanel({
       </section>
 
       {/* 符号外观与辅助线 */}
-      <section className="space-y-2.5 border-t border-border pt-3">
+      <section className="space-y-2 border-t border-border pt-2.5">
         <Segmented
           label="符号样式"
           value={view.symbolStyle}
@@ -296,12 +296,14 @@ export function BoardViewPopover({
   onView,
   pack,
   highlighted = false,
+  alignment = 'start',
   children,
 }: {
   view: ViewSettings
   onView: (patch: Partial<ViewSettings>) => void
   pack: SystemPack
   highlighted?: boolean
+  alignment?: 'start' | 'end'
   children?: React.ReactNode
 }) {
   const hiddenCount = LAYER_ROWS.filter((l) => !view.layers[l.id]).length + (view.labels ? 0 : 1)
@@ -313,15 +315,15 @@ export function BoardViewPopover({
     <Popover
       label={label}
       placement="below"
-      alignment="end"
-      // 调用点原来用 `w-72`；官方的 `width` 才是浮层外框的宽度（挂内层 div 会被外框裁掉）。
-      width={288}
+      alignment={alignment}
+      width={328}
       padding={0}
       hasLightDismiss
       hasEscapeDismiss
       content={
         <div
-          className="max-h-[min(40rem,calc(100svh-7rem))] overflow-y-auto"
+          data-slot="point-map-view-popover"
+          className="max-h-[min(46rem,calc(100svh-5.5rem))] overflow-y-auto"
           onPointerDown={(e) => e.stopPropagation()}
         >
           {children}
@@ -700,7 +702,7 @@ function LayerRow({
       disabled={disabled}
       onClick={onToggle}
       className={cn(
-        'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted disabled:opacity-40',
+        'flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs transition-colors hover:bg-muted disabled:opacity-40',
         indent && 'pl-6',
         on ? 'text-foreground' : 'text-muted-foreground',
       )}

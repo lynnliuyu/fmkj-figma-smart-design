@@ -42,7 +42,6 @@ export default async function PointMapPage({
           pointMap: true,
           defaultProducts: true,
           updatedAt: true,
-          displayProfile: true,
         },
       })
       .catch(() => null),
@@ -83,9 +82,6 @@ export default async function PointMapPage({
       needsSave={repaired > 0 && !readOnly}
       products={products}
       initialDefaults={parseDefaults(scene.defaultProducts)}
-      displayProfile={
-        (scene as unknown as { displayProfile?: string | null }).displayProfile ?? null
-      }
       quotes={deals.quotes.map((q) => ({
         id: String(q.id),
         title: q.title,

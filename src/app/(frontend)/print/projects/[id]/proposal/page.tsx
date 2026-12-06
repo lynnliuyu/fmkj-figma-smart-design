@@ -25,6 +25,7 @@ import {
 } from '@/plugins/proposal/templates'
 import { getPluginFlags } from '@/plugins/state'
 
+import { ProposalDisplayProfileSwitcher } from './display-profile-switcher'
 import { ProposalTemplateSwitcher } from './template-switcher'
 
 export const metadata = { title: '智能家居方案', robots: { index: false, follow: false } }
@@ -170,6 +171,12 @@ export default async function ProposalPage({
                 Object.entries(templateLinks).map(([k, v]) => [k, `${v}&embed=1`]),
               )}
               pageNote="按本项目计算"
+            />
+          }
+          extra={
+            <ProposalDisplayProfileSwitcher
+              projectId={id}
+              initial={(docs.project as { displayProfile?: unknown }).displayProfile}
             />
           }
           groups={[

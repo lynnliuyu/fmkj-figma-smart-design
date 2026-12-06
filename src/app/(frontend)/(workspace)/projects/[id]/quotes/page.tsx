@@ -65,6 +65,15 @@ export default async function ProjectQuotesPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {/* 无论项目是否已有报价，都在页头保留直达「编辑点位图」入口 */}
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-8"
+            href={`/projects/${pid}/point-map${finalId ? `?quoteId=${finalId}` : ''}`}
+            icon={<MapPinned />}
+            label="编辑点位图"
+          />
           {/* 采购备货：按定稿报价汇总采购清单（Beta 单据），放在报价主操作旁边 */}
           <BetaDocLink label="采购备货" href={`/print/projects/${pid}/procurement`} />
           {readOnly ? null : <GenerateQuoteForm projectId={pid} hasPoints={points > 0} />}

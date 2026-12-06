@@ -995,7 +995,7 @@
       "w": 168,
       "h": 48,
       "origin": "agent",
-      "note": "随项目保存的交付形态，决定方案模板里点位图有没有网格、覆盖圈和光晕；不要和只存浏览器的临时「显示设置」混用。display-profile-picker.tsx:25；src/lib/display-profile.ts:32-45；src/collections/Projects.ts:328-340"
+      "note": "随项目保存的交付形态，决定方案模板里点位图有没有网格、覆盖圈和光晕；不要和只存浏览器的临时「显示设置」混用。src/app/(frontend)/print/projects/[id]/proposal/display-profile-switcher.tsx:23；src/lib/display-profile.ts:32-45；src/collections/Projects.ts:328-340"
     },
     {
       "id": "a2-main-pm-default-1",
