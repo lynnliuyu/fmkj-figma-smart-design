@@ -41,6 +41,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
+      - name: 安装并校验 twin-3d（lint + typecheck + test + build）
+        run: |
+          pnpm --dir twin-3d install --frozen-lockfile
+          pnpm run twin3d:verify
+
       # CI 里没有 Figma Make 环境（FIGMA_EID），默认的 src/payload.config.ts
       # （buildFigmaConfig）会让任何 payload 命令直接抛 "Environment ID could not be resolved"。
       # 按 Dockerfile 的做法把 @payload-config 指向自托管配置，只在 runner 内改写，不提交。
@@ -133,6 +138,12 @@ jobs:
         run: |
           pnpm exec payload run --input '{"scriptPath":"scripts/seed-smoke.ts"}' | tee /tmp/seed.log
           echo "project_id=$(grep -oE 'SMOKE_PROJECT_ID=\S+' /tmp/seed.log | tail -1 | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: 安装并构建 twin-3d 到 public/twin-3d
+        run: |
+          pnpm --dir twin-3d install --frozen-lockfile
+          pnpm run twin3d:build
+          test -f public/twin-3d/index.html || { echo "❌ 缺少 public/twin-3d/index.html"; exit 1; }
 
       - name: 装 Chromium
         run: pnpm exec playwright install --with-deps chromium

@@ -27,7 +27,7 @@
     "assets:library": "node scripts/asset-library/build.mjs",
     "assets:verify": "node scripts/asset-library/verify.mjs",
     "twin3d:build": "pnpm --dir twin-3d build && node -e \"const fs=require('node:fs');fs.rmSync('public/twin-3d',{recursive:true,force:true});fs.cpSync('twin-3d/dist','public/twin-3d',{recursive:true})\"",
-    "twin3d:verify": "pnpm --dir twin-3d typecheck && pnpm --dir twin-3d test && pnpm --dir twin-3d build"
+    "twin3d:verify": "pnpm --dir twin-3d lint && pnpm --dir twin-3d typecheck && pnpm --dir twin-3d test && pnpm --dir twin-3d build"
   },
   "dependencies": {
     "@astryxdesign/core": "0.7.11",

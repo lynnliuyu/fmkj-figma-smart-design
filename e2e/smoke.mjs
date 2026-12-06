@@ -69,6 +69,12 @@ const PUBLIC = [
   { name: '下载页', path: '/download' },
 ]
 
+// 3D 智控空间引擎（同源静态子应用，需校验 HTTP 200、安全头、静态资源零 404 与 Canvas 渲染）
+const TWIN3D_PAGES = [
+  { name: '3D 引擎(设计)', path: '/twin-3d/index.html?embed=design' },
+  { name: '3D 引擎(分享)', path: '/twin-3d/index.html?embed=share' },
+]
+
 /** 客户可见处不该出现的内部标识（2026-11-08 的真实事故） */
 const LEAK_PATTERNS = [
   { re: /智能[a-z][a-z0-9-]*设备/i, why: '内部设备枚举名被拼进产品名' },
@@ -156,7 +162,10 @@ async function probeInstaller(path, headType) {
 
 async function main() {
   mkdirSync(OUT, { recursive: true })
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--enable-webgl', '--ignore-gpu-blocklist'],
+  })
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     locale: 'zh-CN',
@@ -475,6 +484,10 @@ async function main() {
   for (const p of picked(PUBLIC)) {
     await check(page, p, { gated: false, errs })
   }
+  // ── 3D 智控空间引擎（/twin-3d/index.html）────────────
+  for (const p of picked(TWIN3D_PAGES)) {
+    await checkTwin3d(ctx, p)
+  }
   // ── 需登录页 ──────────────────────────────────────────
   for (const p of picked(GATED)) {
     if (!p.path) continue
@@ -701,6 +714,106 @@ async function main() {
     process.exit(1)
   }
   console.log('全部通过 ✅\n')
+}
+
+async function checkTwin3d(ctx, spec) {
+  const { name, path } = spec
+  const twinPage = await ctx.newPage()
+  const problems = []
+  const badResponses = []
+  const failedReqs = []
+  const pageErrs = []
+
+  const onConsole = (m) => {
+    if (m.type() !== 'error') return
+    const t = m.text()
+    if (/Failed to load resource.*favicon/i.test(t)) return
+    pageErrs.push(t.slice(0, 160))
+  }
+  const onPageError = (e) => pageErrs.push(`PAGEERROR ${e.message.slice(0, 160)}`)
+  const onRequestFailed = (req) =>
+    failedReqs.push(`${req.method()} ${req.url().replace(BASE, '').slice(0, 80)}`)
+  const onResponse = (r) => {
+    if (r.status() >= 400) badResponses.push(`HTTP ${r.status()} ${r.url().replace(BASE, '')}`)
+  }
+
+  twinPage.on('console', onConsole)
+  twinPage.on('pageerror', onPageError)
+  twinPage.on('requestfailed', onRequestFailed)
+  twinPage.on('response', onResponse)
+
+  try {
+    const res = await twinPage
+      .goto(`${BASE}${path}`, { waitUntil: 'load', timeout: 25000 })
+      .catch(() => null)
+    if (!res) {
+      problems.push('请求无响应')
+    } else {
+      if (res.status() !== 200) problems.push(`HTTP ${res.status()}（期望 200）`)
+      const headers = res.headers()
+      const xfo = (headers['x-frame-options'] || '').toUpperCase()
+      const csp = headers['content-security-policy'] || ''
+      if (xfo !== 'SAMEORIGIN')
+        problems.push(`X-Frame-Options 期望 SAMEORIGIN，实际「${xfo || '无'}」`)
+      if (!csp.includes("frame-ancestors 'self'")) problems.push(`CSP 缺少 frame-ancestors 'self'`)
+    }
+
+    await twinPage.waitForSelector('canvas', { timeout: 15000 }).catch(() => {})
+    await sleep(1500)
+
+    const m = await twinPage
+      .evaluate(() => {
+        const canvas = document.querySelector('canvas')
+        const rect = canvas ? canvas.getBoundingClientRect() : null
+        const brokenImgs = [...document.images]
+          .filter((i) => i.complete && i.naturalWidth === 0)
+          .map((i) => i.src.split('/').pop())
+        return {
+          url: location.pathname,
+          hasCanvas: Boolean(canvas),
+          width: Math.round(rect?.width || 0),
+          height: Math.round(rect?.height || 0),
+          textLen: (document.body.innerText || '').trim().length,
+          brokenImgs,
+        }
+      })
+      .catch(() => ({
+        url: path,
+        hasCanvas: false,
+        width: 0,
+        height: 0,
+        textLen: 0,
+        brokenImgs: [],
+      }))
+
+    const shot = join(OUT, `${name.replace(/[/\\]/g, '_')}.png`)
+    await twinPage.screenshot({ path: shot, fullPage: false }).catch(() => {})
+
+    if (pageErrs.length) problems.push(...pageErrs.slice(0, 3))
+    if (badResponses.length) problems.push(...badResponses.slice(0, 3))
+    if (failedReqs.length) problems.push(`请求失败：${failedReqs.slice(0, 3).join(', ')}`)
+    if (!m.hasCanvas || m.width < 200 || m.height < 200) {
+      problems.push(`3D Canvas 未正常渲染（${m.width}×${m.height}）`)
+    }
+    if (m.textLen < 10) problems.push(`HUD 文案过少（${m.textLen} 字）`)
+    if (m.brokenImgs.length) problems.push(`图片加载失败：${m.brokenImgs.slice(0, 3).join(', ')}`)
+
+    results.push({ name, path, url: m.url, problems })
+    if (problems.length) {
+      console.log(`  ❌ ${name.padEnd(12)} ${problems.length} 个问题`)
+      for (const p of problems) fail(name, '断言', p)
+    } else {
+      console.log(
+        `  ✅ ${name.padEnd(12)} HTTP 200 · SAMEORIGIN · Canvas ${m.width}×${m.height} · 无错误`,
+      )
+    }
+  } finally {
+    twinPage.off('console', onConsole)
+    twinPage.off('pageerror', onPageError)
+    twinPage.off('requestfailed', onRequestFailed)
+    twinPage.off('response', onResponse)
+    await twinPage.close().catch(() => {})
+  }
 }
 
 async function check(page, spec, { gated, loggedIn, errs }) {
