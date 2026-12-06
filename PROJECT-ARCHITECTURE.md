@@ -67,6 +67,19 @@
 
 现有需求单保存摘要数据，现有项目保存小区、预算、联系方式和负责人。无需数据库迁移或回填，已有负责人或协作者的项目保留现有权限。可以回滚应用版本，已完成的领取仍作为有效负责人关系保留。
 
+### 0.5 3D 智控空间引擎融合（`twin-3d` 可选插件，#315 / #316，已批准）
+
+- **修改前**：Eevee 项目仅保存 `Projects.pointMap`（2D 画布）、报价单与方案文本；3D 智控空间引擎停留在独立实验目录，尚未纳入主仓或同源静态构建链路，无 3D 预览或客户 3D 漫游入口。
+- **修改后**：
+  - 将 3D 引擎以同仓独立子应用落地为 `twin-3d/`（对齐 `desktop/`、`miniprogram/`），通过 `base: './'` Vite 构建同步到 `public/twin-3d/`（同源路径 `/twin-3d/index.html`），并纳入 `Dockerfile` `twin3d-builder` 构建阶段；无需削弱 `next.config.ts` 的 `X-Frame-Options: SAMEORIGIN` 与 CSP `frame-ancestors 'self'` 即可同源 iframe 加载。
+  - 注册可选增量插件 `twin-3d`，**黄金数据边界**：白模空间壳 `Projects.twin3d`（墙体/门窗/白模软装家具）**永不绑定真实商品 SKU**；智能设备点位与选品报价唯一真源仍在 `Projects.pointMap` + 报价，3D 引擎通过 `compileEeveeProjectToFloorPlan()` 实时只读投影。核心 2D 点位图与报价主链路对 `twin-3d` 零反向依赖。
+- **影响范围与实施分期**：
+  - **Phase 1A（#315，本期）**：仅落地 `twin-3d/` 子应用源码、提案归档、`package.json` 构建脚本、`eslint/oxfmt/tsconfig/.gitignore` 隔离配置与 `Dockerfile` `twin3d-builder` 集成，不动 `Projects` Schema、`src/plugins/index.ts` 与业务路由。
+  - **Phase 1B（#316，下期）**：落地 `src/plugins/index.ts` 注册 `twin-3d`、`Projects.twin3d`（可选 JSONB）、`GET /api/projects/[id]/twin-3d/data`、`GET /api/share/[token]/twin-3d/data`、`/projects/[id]/twin-3d` 与 `/share/[token]` / `/showcase` 3D Tab。
+- **数据迁移 / 兼容**：Phase 1A 无数据库变更；Phase 1B 仅追加可空 `projects.twin3d` JSONB 列，历史项目 `null` 自动隐藏 3D 入口，不改变原有 2D 点位图、报价、PDF 与桌面端 HA 配对逻辑。
+- **回滚方式**：Phase 1A 可直接 `git revert` 且无数据残余；Phase 1B 可通过插件开关或清空 URL 配置秒级关闭入口，或直接回退代码并保留可选冗余列。
+- **批准记录**：老板于 2026-12-06 19:42 批准，提案见 [eevee-twin3d-phase1-proposal.md](./docs/proposals/eevee-twin3d-phase1-proposal.md)。
+
 ## 1. 总体模型
 
 ### 1.1 三大类
@@ -944,6 +957,12 @@ users（个人账号）
 ---
 
 ## 12. 架构变更记录
+
+### 2026-12-06 · v2.7
+
+- 批准引入 3D 智控空间引擎融合方案（`twin-3d` 可选插件，见 §0.5 与 [eevee-twin3d-phase1-proposal.md](./docs/proposals/eevee-twin3d-phase1-proposal.md)）
+- 明确单一真源黄金边界：白模空间壳 `Projects.twin3d` 永不绑定真实商品 SKU，设备点位与选品唯一真源仍在 `Projects.pointMap` + 报价
+- 分两期推进：Phase 1A（#315）完成 `twin-3d/` 引擎入仓、同源 `/twin-3d/` 构建链路与 `Dockerfile` 集成；Phase 1B（#316）接入 Eevee Schema、插件注册、预览页与客户分享 3D 漫游
 
 ### 2026-11-08 · v2.6
 

@@ -43,3 +43,8 @@ logs/
 
 # PLAN-MAP.md 的渲染产物（本地查看用，不入库）
 /plan-map.html
+
+# 3D 智控空间引擎（twin-3d）依赖与构建产物（由 twin3d:build / Dockerfile 生成，不提交进 Git）
+/twin-3d/node_modules/
+/twin-3d/dist/
+/public/twin-3d/

@@ -11,3 +11,6 @@ import-xlsx/
 # 桌面客户端源码与安装包不进入网站镜像
 desktop
 desktop-releases
+# 3D 引擎本地构建产物（由 Dockerfile twin3d-builder 阶段干净生成）
+twin-3d/dist
+public/twin-3d

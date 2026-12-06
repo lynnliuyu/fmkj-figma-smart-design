@@ -1,0 +1,963 @@
+import * as THREE from 'three';
+import { GLB_ASSET_OVERRIDES, loadNormalizedGlbAsset } from './glbAdapter';
+import { mm, type EmbeddedStripZone } from './geometryUtils';
+import { getPolygonAreaSqm, getPolygonCentroid, solvePlacements } from './placementSolver';
+import { resolveStandards } from './standards';
+import { validateFloorPlan } from './validator';
+import { buildArchitecture, type ArchitectureBuildResult } from './wallBuilder';
+import type {
+  AcDesignMode,
+  AssetDefinition,
+  CompiledFloorPlan,
+  FloorPlanSpec,
+  ItemSpec,
+  LightingDesignMode,
+  ResolvedItem,
+  StudioTheme,
+  WhiteModelMaterials,
+  ZonePresetDefinition,
+} from './types';
+
+export interface SceneBuildContext {
+  getAsset: (assetId: string) => AssetDefinition | undefined;
+  getPreset: (presetId: string) => ZonePresetDefinition | undefined;
+}
+
+/** 第一阶段（纯数据）：合并规范 -> 展开场景套组 -> 锚点求解 -> 规范校验 -> 计算统计边界 */
+export function compileFloorPlan(
+  spec: FloorPlanSpec,
+  ctx: SceneBuildContext
+): CompiledFloorPlan {
+  const standards = resolveStandards(spec.meta.standards);
+
+  // 展开所有 Zone 组合场景套组
+  const expandedItems: ItemSpec[] = [];
+  for (const zone of spec.zones ?? []) {
+    const preset = ctx.getPreset(zone.presetId);
+    if (!preset) continue;
+    const generated = preset.expand(zone, spec, standards).map((item) => ({
+      ...item,
+      sourceZoneId: zone.id,
+      roomId: item.roomId ?? zone.roomId,
+    }));
+    expandedItems.push(...generated);
+  }
+
+  // 合并套组生成的物品与显式单体物品（显式同 ID 覆盖套组项）
+  const mergedMap = new Map<string, ItemSpec>();
+  for (const item of expandedItems) mergedMap.set(item.id, item);
+  for (const item of spec.items) mergedMap.set(item.id, item);
+  const allItems = Array.from(mergedMap.values());
+
+  const { resolved, missingAssetItems } = solvePlacements(
+    spec,
+    allItems,
+    standards,
+    ctx.getAsset
+  );
+  const issues = validateFloorPlan(spec, resolved, missingAssetItems, standards);
+
+  // 计算房间面积与质心
+  const roomMetrics = spec.rooms.map((r) => ({
+    id: r.id,
+    name: r.name,
+    type: r.type,
+    areaSqm: Number(getPolygonAreaSqm(r.polygon).toFixed(1)),
+    centroidMm: getPolygonCentroid(r.polygon),
+    ceilingHeightMm:
+      r.ceilingHeight ??
+      (r.isWetArea || r.type === 'kitchen' || r.type === 'bathroom'
+        ? standards.architecture.wetAreaCeilingHeight
+        : standards.architecture.ceilingHeight),
+  }));
+
+  // 计算总体包围盒
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const w of spec.walls) {
+    minX = Math.min(minX, w.start[0], w.end[0]);
+    maxX = Math.max(maxX, w.start[0], w.end[0]);
+    minY = Math.min(minY, w.start[1], w.end[1]);
+    maxY = Math.max(maxY, w.start[1], w.end[1]);
+  }
+  for (const r of spec.rooms) {
+    for (const [px, py] of r.polygon) {
+      minX = Math.min(minX, px);
+      maxX = Math.max(maxX, px);
+      minY = Math.min(minY, py);
+      maxY = Math.max(maxY, py);
+    }
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    maxX = 6000;
+    minY = 0;
+    maxY = 6000;
+  }
+
+  return {
+    spec,
+    standards,
+    resolvedItems: resolved,
+    issues,
+    roomMetrics,
+    boundsMm: {
+      minX,
+      maxX,
+      minY,
+      maxY,
+      width: maxX - minX,
+      depth: maxY - minY,
+      centerX: (minX + maxX) / 2,
+      centerY: (minY + maxY) / 2,
+    },
+  };
+}
+
+export interface FixtureLightStateSample {
+  roomId: string;
+  on: boolean;
+  brightness: number;
+  kelvin: number;
+}
+
+export interface EmbeddedLightStripStateSample {
+  zone: EmbeddedStripZone | string;
+  on: boolean;
+  brightness: number;
+  kelvin: number;
+}
+
+export interface BuiltThreeFloorPlan {
+  root: THREE.Group;
+  architecture: ArchitectureBuildResult;
+  itemGroups: Map<string, { group: THREE.Group; resolved: ResolvedItem }>;
+  /** 根据当前被剖切的墙体集合，自动隐藏高处墙面件避免空中悬浮 */
+  syncCutawayWallAttachments: (cutWallIds: Set<string>, cutHeightMm: number) => void;
+  /** 按层过滤可见性 */
+  setLayerVisibility: (layers: {
+    architecture: boolean;
+    furniture: boolean;
+    mep: boolean;
+    edges: boolean;
+  }) => void;
+  /** 切换有主灯 / 无主灯方案：无主灯模式下自动隐藏传统吸顶主灯与主吊灯 */
+  setLightingDesignMode: (mode: LightingDesignMode) => void;
+  /** 切换中央空调 / 挂机空调方案：中央空调模式下自动隐藏壁挂分体空调内机 */
+  setAcDesignMode: (mode: AcDesignMode) => void;
+  /** 按各房间真实灯光开关/亮度/色温，实时驱动每盏吸顶灯与吊灯的独立发光灯罩 */
+  syncFixtureLights: (
+    lights: FixtureLightStateSample[],
+    theme: StudioTheme,
+    mepHighlight: boolean
+  ) => void;
+  /** 按智能灯带分区开关/亮度/色温，实时驱动床体、展柜、玄关柜、镜柜、电视柜等模型自带的嵌入式灯槽发光 */
+  syncEmbeddedLightStrips: (
+    strips: EmbeddedLightStripStateSample[],
+    theme: StudioTheme
+  ) => void;
+  /** 单件资产配色覆写（传入 null 恢复该品类默认材质） */
+  setItemColorOverride: (itemId: string, colorHex: string | null) => void;
+  /** 释放每盏灯独立克隆灯罩、家具嵌入式灯带材质与单件换色克隆材质 */
+  disposeDynamicMaterials: () => void;
+}
+
+export type AssetMaterialGroup = 'device' | 'cabinet' | 'furniture';
+
+const DEVICE_ASSET_IDS = new Set([
+  'tv_wall',
+  'fridge_double',
+  'washer_dryer',
+  'range_hood',
+  'toilet_standard',
+  'shower_set',
+  'shower_enclosure',
+]);
+
+const INTERACTIVE_SMART_APPLIANCE_IDS = new Set([
+  'tv_wall',
+  'fridge_double',
+  'washer_dryer',
+  'range_hood',
+  'toilet_standard',
+  'shower_set',
+]);
+
+/** 仅允许真正有状态/可控制的智能硬件与机电设备在 3D 视口可点击，家具床桌柜子等软装不可点击 */
+export function isInteractiveDeviceAsset(asset: AssetDefinition): boolean {
+  return asset.category === 'mep' || INTERACTIVE_SMART_APPLIANCE_IDS.has(asset.id);
+}
+
+const LIGHTING_ASSET_IDS = new Set(['ceiling_light', 'pendant_light']);
+const SANITARY_ASSET_IDS = new Set(['toilet_standard', 'shower_set', 'shower_enclosure']);
+const BED_ASSET_IDS = new Set(['bed_double', 'bed_single']);
+const SOFA_ASSET_IDS = new Set(['sofa_curved', 'sofa_3seat', 'sofa_l_shape', 'armchair', 'bed_bench']);
+const RUG_ASSET_IDS = new Set(['rug_rect', 'rug_round']);
+const TABLE_STONE_ASSET_IDS = new Set([
+  'dining_table',
+  'island_dining_combo',
+  'coffee_table_round_set',
+  'coffee_table_rect',
+  'side_table_round',
+]);
+const WOOD_CASE_ASSET_IDS = new Set(['desk_study', 'nightstand']);
+const PLANT_ASSET_IDS = new Set(['indoor_planter', 'potted_plant']);
+
+const KITCHEN_CABINET_IDS = new Set([
+  'kitchen_tall_cabinet',
+  'kitchen_wall_cabinet',
+  'kitchen_base_cabinet',
+  'kitchen_sink_cabinet',
+  'kitchen_stove_cabinet',
+]);
+const WARDROBE_CABINET_IDS = new Set(['wardrobe', 'wardrobe_l_corner']);
+const WOOD_CABINET_IDS = new Set(['tv_console', 'bathroom_vanity', 'sideboard']);
+
+const CABINET_ASSET_IDS = new Set([
+  ...KITCHEN_CABINET_IDS,
+  ...WARDROBE_CABINET_IDS,
+  ...WOOD_CABINET_IDS,
+  'entry_cabinet',
+  'bookshelf',
+  'mirror_cabinet',
+]);
+
+function fixtureKelvinToHex(kelvin: number): number {
+  if (kelvin <= 2900) return 0xffcc88;
+  if (kelvin <= 3900) return 0xffe8c6;
+  return 0xf7fafc;
+}
+
+function embeddedStripKelvinToHex(kelvin: number): number {
+  if (kelvin <= 2850) return 0xffab4c;
+  if (kelvin <= 3350) return 0xffc06a;
+  if (kelvin <= 4000) return 0xffdca4;
+  return 0xeef6ff;
+}
+
+/** 按品类将全量资产归入三大材质体系：设备/卫浴/灯具(分品类专属质感) / 柜体(分区高通透) / 软装家居(分品类独立材质) */
+export function classifyAssetMaterialGroup(asset: AssetDefinition): AssetMaterialGroup {
+  if (asset.category === 'mep' || DEVICE_ASSET_IDS.has(asset.id)) {
+    return 'device';
+  }
+  if (CABINET_ASSET_IDS.has(asset.id)) {
+    return 'cabinet';
+  }
+  return 'furniture';
+}
+
+interface FixtureDiffuserEntry {
+  itemId: string;
+  roomId: string;
+  material: THREE.MeshPhysicalMaterial;
+}
+
+interface EmbeddedLightStripEntry {
+  itemId: string;
+  zone: EmbeddedStripZone;
+  material: THREE.MeshStandardMaterial;
+}
+
+interface EmbeddedHardwareMats {
+  housing: THREE.MeshStandardMaterial;
+  showcaseFrame: THREE.MeshStandardMaterial;
+}
+
+function isProtectedEmbeddedMesh(obj: THREE.Mesh): boolean {
+  return Boolean(
+    obj.userData?.isEmbeddedLightStrip ||
+      obj.userData?.isEmbeddedLightHousing ||
+      obj.userData?.isShowcaseFrame
+  );
+}
+
+function bindEmbeddedStripMeshes(
+  root: THREE.Object3D,
+  itemId: string,
+  embeddedStrips: EmbeddedLightStripEntry[],
+  hardwareMats: EmbeddedHardwareMats
+): void {
+  const zoneMats = new Map<EmbeddedStripZone, THREE.MeshStandardMaterial>();
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData?.isEmbeddedLightStrip) {
+      const zone = (obj.userData.embeddedStripZone as EmbeddedStripZone | undefined) ?? 'cabinet_under';
+      let stripMat = zoneMats.get(zone);
+      if (!stripMat) {
+        stripMat = new THREE.MeshStandardMaterial({
+          color: 0x454a54,
+          emissive: 0xffd79b,
+          emissiveIntensity: 0,
+          roughness: 0.22,
+          metalness: 0.04,
+        });
+        zoneMats.set(zone, stripMat);
+        embeddedStrips.push({ itemId, zone, material: stripMat });
+      }
+      obj.material = stripMat;
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+      obj.renderOrder = 3;
+    } else if (obj.userData?.isEmbeddedLightHousing) {
+      obj.material = hardwareMats.housing;
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+      obj.renderOrder = 3;
+    } else if (obj.userData?.isShowcaseFrame) {
+      obj.material = hardwareMats.showcaseFrame;
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+      obj.renderOrder = 3;
+    }
+  });
+}
+
+function applyCategoryMaterialTheme(
+  root: THREE.Object3D,
+  resolved: ResolvedItem,
+  materials: WhiteModelMaterials,
+  fixtureDiffusers: FixtureDiffuserEntry[],
+  embeddedStrips: EmbeddedLightStripEntry[],
+  hardwareMats: EmbeddedHardwareMats
+): AssetMaterialGroup {
+  const asset = resolved.asset;
+  const group = classifyAssetMaterialGroup(asset);
+
+  // 先行绑定家具/展柜模型本体自带的嵌入式 LED 灯芯、阳极铝槽与极窄玻璃展柜铝框，避免被品类材质覆写
+  bindEmbeddedStripMeshes(root, resolved.spec.id, embeddedStrips, hardwareMats);
+
+  const glassMat = materials.get('glass');
+  const mepMat = materials.get('mep');
+  const mepHiMat = materials.get('mepHighlight');
+  const metalMat = materials.get('metal');
+  const furnMat = materials.get('furniture');
+  const furnSoftMat = materials.get('furnitureSoft');
+  const furnAccentMat = materials.get('furnitureAccent');
+  const woodLightMat = materials.get('woodLight');
+  const plantMat = materials.get('plant');
+  const accentSrc = new Set<THREE.Material>([furnAccentMat, metalMat]);
+
+  // =========================================================================
+  // A. 软装家居品类（彻底拆开床品 / 沙发 / 地毯 / 岩板台面 / 原木 / 绿植，拒绝一池复用）
+  // =========================================================================
+  if (group === 'furniture') {
+    if (BED_ASSET_IDS.has(asset.id)) {
+      const roomIdLower = (resolved.spec.roomId ?? '').toLowerCase();
+      const isMasterBed =
+        asset.id === 'bed_double' ||
+        roomIdLower.includes('master') ||
+        roomIdLower.includes('主卧');
+      const frameMat = materials.get('bedFrame');
+      const linensMat = materials.get('bedLinens');
+      const throwMat = materials.get(isMasterBed ? 'bedThrowMaster' : 'bedThrowGuest');
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        if (obj.material === woodLightMat) return; // 保留温润白橡木圆脚
+        if (obj.material === furnAccentMat) {
+          obj.material = throwMat;
+        } else if (obj.material === furnSoftMat) {
+          obj.material = linensMat;
+        } else if (obj.material === furnMat) {
+          obj.material = frameMat;
+        }
+      });
+      return group;
+    }
+
+    if (SOFA_ASSET_IDS.has(asset.id)) {
+      const sofaMat = materials.get('sofaFabric');
+      const pillowMat = materials.get('sofaPillow');
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        if (obj.material === woodLightMat || obj.material === metalMat) return;
+        if (obj.material === furnAccentMat) {
+          obj.material = pillowMat;
+        } else if (obj.material === furnSoftMat || obj.material === furnMat) {
+          obj.material = sofaMat;
+        }
+      });
+      return group;
+    }
+
+    if (RUG_ASSET_IDS.has(asset.id)) {
+      const rugMat = materials.get('rugFabric');
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        obj.material = rugMat;
+      });
+      return group;
+    }
+
+    if (TABLE_STONE_ASSET_IDS.has(asset.id)) {
+      const stoneMat = materials.get('stoneCounter');
+      const walnutMat = materials.get('woodWalnut');
+      const chromeMat = materials.get('sanitaryMetal');
+      const isIsland = asset.id === 'island_dining_combo';
+      const isRoundTable =
+        asset.id === 'coffee_table_round_set' || asset.id === 'side_table_round';
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        if (obj.material === glassMat) return;
+        if (obj.material === metalMat) {
+          obj.material = chromeMat;
+        } else if (isIsland && obj.material === furnAccentMat) {
+          // 岛台石材包框台面 -> 哑光雪花白岩板
+          obj.material = stoneMat;
+        } else if (isRoundTable && obj.material === furnAccentMat) {
+          // 圆形茶几撞色层 -> 浅胡桃实木
+          obj.material = walnutMat;
+        } else if (obj.material === furnMat) {
+          obj.material = isIsland ? materials.get('cabinetKitchen') : stoneMat;
+        } else if (isRoundTable && obj.material === woodLightMat) {
+          obj.material = walnutMat;
+        }
+      });
+      return group;
+    }
+
+    if (WOOD_CASE_ASSET_IDS.has(asset.id)) {
+      const walnutMat = materials.get('woodWalnut');
+      const chromeMat = materials.get('sanitaryMetal');
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        if (obj.material === metalMat) {
+          obj.material = chromeMat;
+        } else if (obj.material === furnAccentMat || obj.material === furnMat) {
+          obj.material = walnutMat;
+        }
+      });
+      return group;
+    }
+
+    if (asset.id === 'office_chair' || asset.id === 'dining_chair') {
+      const fabricMat = materials.get('sofaFabric');
+      const walnutMat = materials.get('woodWalnut');
+      const chromeMat = materials.get('sanitaryMetal');
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        if (obj.material === metalMat) {
+          obj.material = chromeMat;
+        } else if (obj.material === furnSoftMat) {
+          obj.material = fabricMat;
+        } else if (obj.material === furnAccentMat) {
+          obj.material = walnutMat;
+        }
+      });
+      return group;
+    }
+
+    if (PLANT_ASSET_IDS.has(asset.id)) {
+      const potStoneMat = materials.get('stoneCounter');
+      const soilWalnutMat = materials.get('woodWalnut');
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        if (obj.material === plantMat) return; // 保留莫兰迪灰鼠尾草绿叶
+        if (obj.material === furnAccentMat) {
+          obj.material = soilWalnutMat;
+        } else if (obj.material === furnMat || obj.material === furnSoftMat) {
+          obj.material = potStoneMat;
+        }
+      });
+      return group;
+    }
+
+    return group;
+  }
+
+  // =========================================================================
+  // B. 柜体品类（按空间微区分高通透亚克力：厨柜冷岩灰 / 衣柜暖雾杏 / 电视浴室胡桃 / 玄关暖灰）
+  // =========================================================================
+  if (group === 'cabinet') {
+    const cabMat = KITCHEN_CABINET_IDS.has(asset.id)
+      ? materials.get('cabinetKitchen')
+      : WARDROBE_CABINET_IDS.has(asset.id)
+        ? materials.get('cabinetWardrobe')
+        : WOOD_CABINET_IDS.has(asset.id)
+          ? materials.get('cabinetWood')
+          : materials.get('cabinet');
+    const cabAccentMat = materials.get('cabinetAccent');
+    const sanitaryMetalMat = materials.get('sanitaryMetal');
+    const sanitaryCeramicMat = materials.get('sanitaryCeramic');
+    const isBathVanity = asset.id === 'bathroom_vanity';
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+      if (obj.material === glassMat) return;
+      if (isBathVanity && obj.material === metalMat) {
+        obj.material = sanitaryMetalMat;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        return;
+      }
+      if (isBathVanity && obj.material === furnSoftMat) {
+        obj.material = sanitaryCeramicMat;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        return;
+      }
+      obj.material = accentSrc.has(obj.material as THREE.Material) ? cabAccentMat : cabMat;
+      // 高通透柜体不投厚重实影，并延后渲染顺序确保背后床/灯光/地毯清晰可见
+      obj.castShadow = false;
+      obj.receiveShadow = true;
+      obj.renderOrder = 2;
+    });
+    return group;
+  }
+
+  // =========================================================================
+  // C. 设备/灯具/卫浴品类（按具体产品品类分配完全独立材质；灯具灯罩按房间克隆独立发光实例）
+  // =========================================================================
+  if (LIGHTING_ASSET_IDS.has(asset.id)) {
+    // 顶面主灯轻量化微透处理：避免在无顶板鸟瞰剖切视角下过于抢眼或投下硬影
+    const lightMetal =
+      asset.id === 'pendant_light' ? materials.get('lightingMetal') : materials.get('metal');
+    const baseDiffuser = materials.get('lightingDiffuser') as THREE.MeshPhysicalMaterial;
+    const instanceDiffuser = baseDiffuser.clone();
+    instanceDiffuser.transparent = true;
+    instanceDiffuser.opacity = 0.45;
+    instanceDiffuser.depthWrite = false;
+    fixtureDiffusers.push({
+      itemId: resolved.spec.id,
+      roomId: resolved.spec.roomId ?? '',
+      material: instanceDiffuser,
+    });
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.material === glassMat || obj.material === mepHiMat) return;
+      obj.material = obj.material === mepMat ? instanceDiffuser : lightMetal;
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+    });
+    return group;
+  }
+
+  if (SANITARY_ASSET_IDS.has(asset.id)) {
+    const ceramicMat = materials.get('sanitaryCeramic');
+    const chromeMat = materials.get('sanitaryMetal');
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.material === glassMat) return;
+      obj.material = accentSrc.has(obj.material as THREE.Material) ? chromeMat : ceramicMat;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    });
+    return group;
+  }
+
+  if (asset.id === 'fridge_double') {
+    const fridgeBody = materials.get('fridgeBody');
+    const fridgeTrim = materials.get('fridgeTrim');
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.material === glassMat) return;
+      obj.material = accentSrc.has(obj.material as THREE.Material) ? fridgeTrim : fridgeBody;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    });
+    return group;
+  }
+
+  if (asset.id === 'washer_dryer') {
+    const mistMat = materials.get('applianceMist');
+    const gunmetalMat = materials.get('applianceGunmetal');
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.material === glassMat) return;
+      obj.material = accentSrc.has(obj.material as THREE.Material) ? gunmetalMat : mistMat;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    });
+    return group;
+  }
+
+  if (asset.id === 'range_hood') {
+    const gunmetalMat = materials.get('applianceGunmetal');
+    const chromeMat = materials.get('sanitaryMetal');
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.material === glassMat) return;
+      obj.material = accentSrc.has(obj.material as THREE.Material) ? chromeMat : gunmetalMat;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    });
+    return group;
+  }
+
+  if (asset.id === 'tv_wall') {
+    const screenMat = materials.get('deviceAccent');
+    const frameMat = materials.get('applianceGunmetal');
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.material === glassMat) return;
+      obj.material = obj.material === metalMat ? frameMat : screenMat;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    });
+    return group;
+  }
+
+  if (asset.id === 'ac_wall_indoor') {
+    const devMat = materials.get('device');
+    const trimMat = materials.get('metal');
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.material === glassMat || obj.material === mepHiMat) return;
+      obj.material = accentSrc.has(obj.material as THREE.Material) ? trimMat : devMat;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    });
+    return group;
+  }
+
+  // 其余机电面板（开关/插座/配电箱）：哑光白面板 + 拉丝银灰细微饰件（零金色堆砌）
+  const devMat = materials.get('device');
+  const trimMat = materials.get('metal');
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.material === glassMat || obj.material === mepMat || obj.material === mepHiMat) {
+      return;
+    }
+    obj.material = accentSrc.has(obj.material as THREE.Material) ? trimMat : devMat;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+  });
+  return group;
+}
+
+/** 第二阶段（Three.js）：构建完整 3D 白模场景树，并按「设备 / 柜体 / 家居」三类自动分配材质 */
+export function buildThreeFloorPlan(
+  compiled: CompiledFloorPlan,
+  materials: WhiteModelMaterials
+): BuiltThreeFloorPlan {
+  const root = new THREE.Group();
+  root.name = `floorplan_${compiled.spec.meta.id}`;
+
+  const architecture = buildArchitecture(
+    compiled.spec,
+    compiled.standards,
+    compiled.boundsMm,
+    materials
+  );
+  root.add(architecture.group);
+
+  const itemsRoot = new THREE.Group();
+  itemsRoot.name = 'items_root';
+  const itemGroups = new Map<string, { group: THREE.Group; resolved: ResolvedItem }>();
+  const fixtureDiffusers: FixtureDiffuserEntry[] = [];
+  const embeddedStrips: EmbeddedLightStripEntry[] = [];
+  const embeddedHardwareMats: EmbeddedHardwareMats = {
+    housing: new THREE.MeshStandardMaterial({
+      color: 0x343942,
+      roughness: 0.44,
+      metalness: 0.56,
+    }),
+    showcaseFrame: new THREE.MeshStandardMaterial({
+      color: 0x3b4049,
+      roughness: 0.34,
+      metalness: 0.68,
+    }),
+  };
+  const itemOverrideMaterials = new Map<string, THREE.Material[]>();
+  const glassMat = materials.get('glass');
+  const sanitaryMetalMat = materials.get('sanitaryMetal');
+  const woodLightMat = materials.get('woodLight');
+
+  const applyItemColorOverrideInternal = (itemId: string, colorHex: string | null) => {
+    const entry = itemGroups.get(itemId);
+    if (!entry) return;
+
+    const prevClones = itemOverrideMaterials.get(itemId);
+    if (prevClones) {
+      prevClones.forEach((m) => m.dispose());
+      itemOverrideMaterials.delete(itemId);
+    }
+
+    const diffuserSet = new Set<THREE.Material>(
+      fixtureDiffusers.filter((f) => f.itemId === itemId).map((f) => f.material)
+    );
+
+    if (!colorHex) {
+      entry.group.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        const base = obj.userData.__baseMaterial as THREE.Material | undefined;
+        if (base) {
+          obj.material = base;
+        }
+      });
+      return;
+    }
+
+    const nextClones: THREE.Material[] = [];
+    const targetColor = new THREE.Color(colorHex);
+    const isLightFixture = LIGHTING_ASSET_IDS.has(entry.resolved.asset.id);
+    const isBed = BED_ASSET_IDS.has(entry.resolved.asset.id);
+
+    entry.group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+      if (!obj.userData.__baseMaterial) {
+        obj.userData.__baseMaterial = obj.material;
+      }
+      const base = obj.userData.__baseMaterial as THREE.Material;
+      if (base === glassMat) return;
+      // 灯具换色只换灯体金属色，不覆盖实时发光灯罩；床品换色保留白橡木圆脚；通用资产保留铬五金
+      if (isLightFixture && diffuserSet.has(base)) return;
+      if (isBed && base === woodLightMat) return;
+      if (!isLightFixture && base === sanitaryMetalMat && !SANITARY_ASSET_IDS.has(entry.resolved.asset.id)) {
+        return;
+      }
+
+      if (base instanceof THREE.MeshStandardMaterial) {
+        const cloned = base.clone();
+        cloned.color.copy(targetColor);
+        cloned.needsUpdate = true;
+        obj.material = cloned;
+        nextClones.push(cloned);
+      }
+    });
+
+    if (nextClones.length > 0) {
+      itemOverrideMaterials.set(itemId, nextClones);
+    }
+  };
+
+  for (const resolved of compiled.resolvedItems) {
+    const materialGroup = classifyAssetMaterialGroup(resolved.asset);
+    const interactiveDevice = isInteractiveDeviceAsset(resolved.asset);
+    const holder = new THREE.Group();
+    holder.name = `item_${resolved.spec.id}`;
+    holder.position.set(mm(resolved.xMm), mm(resolved.elevationMm), mm(resolved.yMm));
+    holder.rotation.y = resolved.rotationRad;
+    holder.userData = {
+      selectableType: 'item',
+      itemId: resolved.spec.id,
+      assetId: resolved.asset.id,
+      category: resolved.asset.category,
+      materialGroup,
+      interactiveDevice,
+    };
+
+    // 先同步构建程序化低多边形白模（保证 0ms 首帧即刻渲染）并按品类赋专属材质
+    const proceduralModel = resolved.asset.build({
+      size: resolved.size,
+      materials,
+      params: resolved.spec.params,
+      showEdges: true,
+    });
+    applyCategoryMaterialTheme(
+      proceduralModel,
+      resolved,
+      materials,
+      fixtureDiffusers,
+      embeddedStrips,
+      embeddedHardwareMats
+    );
+    holder.add(proceduralModel);
+
+    // 若在 GLB_ASSET_OVERRIDES 中配置了外部 .glb，则异步加载归一化并热替换
+    const glbMapping = GLB_ASSET_OVERRIDES[resolved.asset.id];
+    if (glbMapping) {
+      loadNormalizedGlbAsset(
+        glbMapping,
+        resolved.size,
+        resolved.asset.pivotY,
+        resolved.asset.pivotZ,
+        materials
+      )
+        .then((glbGroup) => {
+          applyCategoryMaterialTheme(
+            glbGroup,
+            resolved,
+            materials,
+            fixtureDiffusers,
+            embeddedStrips,
+            embeddedHardwareMats
+          );
+          holder.remove(proceduralModel);
+          holder.add(glbGroup);
+        })
+        .catch(() => {
+          // 加载失败时静默保留程序化白模占位体
+        });
+    }
+
+    itemsRoot.add(holder);
+    itemGroups.set(resolved.spec.id, { group: holder, resolved });
+
+    // 支持 JSON 中按单件 params.customColor 持久化自定义配色
+    const presetHex = resolved.spec.params?.customColor;
+    if (typeof presetHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(presetHex)) {
+      applyItemColorOverrideInternal(resolved.spec.id, presetHex);
+    }
+  }
+
+  root.add(itemsRoot);
+
+  const layerState = {
+    architecture: true,
+    furniture: true,
+    mep: true,
+    edges: true,
+  };
+  let lastCutWalls = new Set<string>();
+  let lastCutHeight = compiled.standards.architecture.cutawayWallHeight;
+  let lightingDesignMode: LightingDesignMode =
+    compiled.spec.meta.lightingDesignMode ?? 'main_light';
+  let acDesignMode: AcDesignMode = compiled.spec.meta.acDesignMode ?? 'central';
+
+  const applyVisibility = () => {
+    architecture.group.visible = layerState.architecture;
+    for (const { group, resolved } of itemGroups.values()) {
+      const isMep = resolved.asset.category === 'mep';
+      let visible = isMep ? layerState.mep : layerState.furniture;
+
+      // 无主灯模式下隐藏传统吸顶主灯与主吊灯，由 3D 防眩筒射灯 + 磁吸轨道 + 线性灯带接管
+      if (visible && lightingDesignMode === 'no_main_light' && LIGHTING_ASSET_IDS.has(resolved.asset.id)) {
+        visible = false;
+      }
+
+      // 中央空调模式下隐藏壁挂分体式空调室内机，由 3D 吊顶嵌入式加长线性出风口接管
+      if (visible && acDesignMode === 'central' && resolved.asset.id === 'ac_wall_indoor') {
+        visible = false;
+      }
+
+      // 若挂接在当前已剖切压低的前墙上且高出剖切线，则隐藏防悬空
+      if (
+        visible &&
+        resolved.asset.mountType === 'wall' &&
+        resolved.spec.placement.mode === 'wall_attach' &&
+        lastCutWalls.has(resolved.spec.placement.wallId)
+      ) {
+        const bottomMm =
+          resolved.asset.pivotY === 'center'
+            ? resolved.elevationMm - resolved.size.height / 2
+            : resolved.elevationMm;
+        if (bottomMm >= lastCutHeight - 40) {
+          visible = false;
+        }
+      }
+
+      // 顶面灯具在智能剖切/低墙模式下适当隐藏以免遮挡俯视构图（保留餐吊灯低垂感除外，或由图层控制）
+      group.visible = visible;
+    }
+
+    root.traverse((obj) => {
+      if (obj.userData?.isEdgeLine) {
+        obj.visible = layerState.edges;
+      }
+    });
+  };
+
+  return {
+    root,
+    architecture,
+    itemGroups,
+    syncCutawayWallAttachments(cutWallIds, cutHeightMm) {
+      lastCutWalls = cutWallIds;
+      lastCutHeight = cutHeightMm;
+      applyVisibility();
+    },
+    setLayerVisibility(layers) {
+      layerState.architecture = layers.architecture;
+      layerState.furniture = layers.furniture;
+      layerState.mep = layers.mep;
+      layerState.edges = layers.edges;
+      applyVisibility();
+    },
+    setLightingDesignMode(mode) {
+      lightingDesignMode = mode;
+      applyVisibility();
+    },
+    setAcDesignMode(mode) {
+      acDesignMode = mode;
+      applyVisibility();
+    },
+    syncFixtureLights(lights, theme, mepHighlight) {
+      const isNight = theme === 'night';
+      const isSunset = theme === 'sunset';
+      for (const entry of fixtureDiffusers) {
+        const mat = entry.material;
+        if (mepHighlight) {
+          mat.color.setHex(0x38bdf8);
+          mat.emissive.setHex(0x0284c7);
+          mat.emissiveIntensity = 0.68;
+          mat.opacity = 0.85;
+          continue;
+        }
+        const roomLights = lights.filter((l) => l.roomId === entry.roomId);
+        const active = roomLights.filter((l) => l.on);
+        if (active.length > 0) {
+          const avgBrightness =
+            active.reduce((acc, l) => acc + Math.max(10, Math.min(100, l.brightness)), 0) /
+            active.length;
+          const avgKelvin = active.reduce((acc, l) => acc + l.kelvin, 0) / active.length;
+          const kHex = fixtureKelvinToHex(avgKelvin);
+          const factor = avgBrightness / 100;
+          const themeGain = isNight ? 0.78 : isSunset ? 0.56 : 0.32;
+          mat.color.setHex(kHex);
+          mat.emissive.setHex(kHex);
+          mat.emissiveIntensity = (0.3 + 0.58 * factor) * themeGain;
+          mat.opacity = 0.56 + 0.2 * factor;
+        } else {
+          mat.color.setHex(isNight ? 0xb4b6bc : 0xdadce0);
+          mat.emissive.setHex(0x000000);
+          mat.emissiveIntensity = 0;
+          mat.opacity = isNight ? 0.34 : 0.42;
+        }
+      }
+    },
+    syncEmbeddedLightStrips(strips, theme) {
+      const isNight = theme === 'night';
+      const isSunset = theme === 'sunset';
+      const isMist = theme === 'mist';
+      const themeGain = isNight ? 2.25 : isSunset ? 1.42 : isMist ? 0.78 : 0.56;
+
+      embeddedHardwareMats.housing.color.setHex(isNight ? 0x2c313a : 0x454b55);
+      embeddedHardwareMats.showcaseFrame.color.setHex(isNight ? 0x353b45 : 0x525864);
+
+      const stripByZone = new Map<string, EmbeddedLightStripStateSample>();
+      for (const s of strips) {
+        stripByZone.set(s.zone, s);
+      }
+
+      for (const entry of embeddedStrips) {
+        const mat = entry.material;
+        const s = stripByZone.get(entry.zone);
+        if (s && s.on && s.brightness > 0) {
+          const factor = Math.max(0.1, Math.min(1, s.brightness / 100));
+          const kHex = embeddedStripKelvinToHex(s.kelvin);
+          const zoneBoost =
+            entry.zone === 'cabinet_under' ? 1.18 : entry.zone === 'bed_headboard' ? 1.15 : 1.12;
+          mat.color.setHex(kHex);
+          mat.emissive.setHex(kHex);
+          mat.emissiveIntensity = (0.45 + 0.72 * factor) * zoneBoost * themeGain;
+        } else {
+          // 熄灭时呈现深灰铝槽内嵌的微烟熏乳白硅胶条质感，零塑料高亮感
+          mat.color.setHex(isNight ? 0x3a3f48 : 0xc6cad2);
+          mat.emissive.setHex(0x000000);
+          mat.emissiveIntensity = 0;
+        }
+      }
+    },
+    setItemColorOverride(itemId, colorHex) {
+      applyItemColorOverrideInternal(itemId, colorHex);
+    },
+    disposeDynamicMaterials() {
+      for (const entry of fixtureDiffusers) {
+        entry.material.dispose();
+      }
+      fixtureDiffusers.length = 0;
+      for (const entry of embeddedStrips) {
+        entry.material.dispose();
+      }
+      embeddedStrips.length = 0;
+      embeddedHardwareMats.housing.dispose();
+      embeddedHardwareMats.showcaseFrame.dispose();
+      for (const list of itemOverrideMaterials.values()) {
+        list.forEach((m) => m.dispose());
+      }
+      itemOverrideMaterials.clear();
+    },
+  };
+}
