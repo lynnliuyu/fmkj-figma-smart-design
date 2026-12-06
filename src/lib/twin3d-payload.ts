@@ -1,4 +1,7 @@
-import { isDeviceType } from '@/lib/device-types'
+import { relId } from '@/lib/access'
+import { resolveFinalQuote } from '@/lib/deliverables'
+import { coverageOverrides } from '@/lib/device-coverage'
+import { categoryOfType, deviceTypeOf, isDeviceType } from '@/lib/device-types'
 import { resolvePoint, parseDefaults, type ResolvableProduct } from '@/lib/point-map-items'
 import {
   normalizeScene,
@@ -186,14 +189,33 @@ export type EeveePointPayload = {
   deviceType: string
   productId?: string | null
   productName?: string | null
+  productModel?: string | null
   brandName?: string | null
+  productImageUrl?: string | null
+  categoryName?: string | null
   unitPrice?: number | null
+  quoteId?: string | null
+  quoteItemId?: string | null
+  quoteQty?: number | null
+  coverageRadiusMm?: number | null
+  coverageAngleDeg?: number | null
   areaId?: string | null
   cx?: number
   cy?: number
   rx?: number | null
   ry?: number | null
   angle?: number
+}
+
+export type Twin3dQuoteContext = {
+  hasQuote: boolean
+  quoteId: string | null
+  quoteName: string | null
+  isFinalized: boolean
+  lockDesignModes: boolean
+  lockReason: string | null
+  derivedLightingMode: 'main_light' | 'no_main_light'
+  derivedAcMode: 'central' | 'wall_split'
 }
 
 export type EeveeProjectTwinPayload = {
@@ -204,6 +226,7 @@ export type EeveeProjectTwinPayload = {
   sheet?: EeveeSheetPayload | null
   areas?: EeveeAreaPayload[]
   points?: EeveePointPayload[]
+  quoteContext?: Twin3dQuoteContext | null
   shell: Twin3dShell
 }
 
@@ -213,10 +236,29 @@ export type Twin3dOutboundPointSelected = {
   pointId: string | null
   pointCode?: string
   deviceType?: string
+  deviceLabel?: string | null
+  categoryName?: string | null
   productId?: string | null
   productName?: string | null
+  productModel?: string | null
+  brandName?: string | null
+  productImageUrl?: string | null
+  unitPrice?: number | null
+  quoteId?: string | null
+  quoteItemId?: string | null
+  quoteQty?: number | null
   itemId?: string | null
   roomId?: string | null
+  roomName?: string | null
+}
+
+export type Twin3dOutboundOpenQuoteItem = {
+  protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+  kind: 'twin:open_quote_item'
+  pointId: string
+  quoteId?: string | null
+  quoteItemId?: string | null
+  productId?: string | null
 }
 
 export type Twin3dOutboundSnapshotReady = {
@@ -243,6 +285,7 @@ export type Twin3dOutboundMessage =
       viewMode: '2d' | '3d'
     }
   | Twin3dOutboundPointSelected
+  | Twin3dOutboundOpenQuoteItem
   | Twin3dOutboundSnapshotReady
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
@@ -271,6 +314,11 @@ export type Twin3dInboundMessage =
       viewMode: '2d' | '3d'
       animate?: boolean
       durationSec?: number
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:set_wifi_coverage'
+      visible: boolean
     }
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
@@ -528,33 +576,84 @@ export type Twin3dProjectSource = {
   platform?: string | null
   pointMap?: unknown
   defaultProducts?: unknown
+  finalQuote?: unknown
   twin3d?: unknown
 }
 
 export type Twin3dCatalogProduct = ResolvableProduct & {
+  sku?: string | null
   brand?: { name?: string | null } | null
+}
+
+export type Twin3dQuoteItemSource = {
+  id?: string | null
+  product?: unknown
+  deviceType?: string | null
+  image?: unknown
+  name?: string | null
+  shortName?: string | null
+  sku?: string | null
+  price?: number | null
+  quantity?: number | null
+}
+
+export type Twin3dQuoteSource = {
+  id: string | number
+  title?: string | null
+  status?: string | null
+  updatedAt?: string | null
+  items?: Twin3dQuoteItemSource[] | null
+}
+
+function safePublicImageUrl(rawUrl: string | null | undefined): string | null {
+  if (typeof rawUrl !== 'string') return null
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith('/') || trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+    return trimmed
+  }
+  return null
+}
+
+function resolvePublicMediaUrl(
+  m: { url?: string | null; filename?: string | null } | null | undefined,
+): string | null {
+  if (!m || typeof m !== 'object') return null
+  if (typeof m.url === 'string' && m.url) return safePublicImageUrl(m.url)
+  if (typeof m.filename === 'string' && m.filename) {
+    return `/api/media/file/${encodeURIComponent(m.filename)}`
+  }
+  return null
+}
+
+function catalogProductImageUrl(prod: Twin3dCatalogProduct | undefined): string | null {
+  if (!prod?.image || typeof prod.image !== 'object') return null
+  return resolvePublicMediaUrl(prod.image as { url?: string | null; filename?: string | null })
 }
 
 /**
  * 黄金单源映射：
- * 将 Eevee `Projects.pointMap` + `Products` + `Projects.twin3d` 实时组装为 `EeveeProjectTwinPayload`。
- * - 所有智能设备点位与零售单价均来自 `pointMap` 与 `Products`；
- * - 分享视图严格脱敏：屏蔽 `cost`/`costPrice`/`customerPhone`/`notes`/`shareConfig`/`entityBindings`。
+ * 将 Eevee `Projects.pointMap` + `Products` + `Quotes` + `Projects.twin3d` 实时组装为 `EeveeProjectTwinPayload`。
+ * - 所有智能设备点位与报价单规格/零售单价均来自 `pointMap`、`Products` 与有效报价单；
+ * - 分享视图严格脱敏：屏蔽 `cost`/`costPrice`/`customerPhone`/`notes`/`needSummary`/`shareConfig`/`entityBindings`。
  */
 export function buildEeveeProjectTwinPayload(opts: {
   project: Twin3dProjectSource
   products: readonly Twin3dCatalogProduct[]
+  quotes?: readonly Twin3dQuoteSource[]
+  contractQuoteId?: string | null
   redactForShare?: boolean
 }): EeveeProjectTwinPayload | null {
   const redact = opts.redactForShare === true
-  const shell = normalizeTwin3dShell(opts.project.twin3d, { redactForShare: redact })
-  if (!shell) return null
+  const baseShell = normalizeTwin3dShell(opts.project.twin3d, { redactForShare: redact })
+  if (!baseShell) return null
 
   const rawScene = opts.project.pointMap as Partial<StoredScene> | null | undefined
   const scene = normalizeScene(rawScene)
   const sheets = sceneSheets(scene.elements, scene.files)
   const areas = sceneAreas(scene.elements, sheets)
   const points = scenePoints(scene.elements, sheets, areas)
+  const elById = new Map(scene.elements.map((e) => [e.id, e]))
 
   const primarySheet = sheets.find((s) => s.url) ?? sheets[0] ?? null
   let sheetPayload: EeveeSheetPayload | null = null
@@ -609,6 +708,43 @@ export function buildEeveeProjectTwinPayload(opts: {
   const byId = new Map<string, Twin3dCatalogProduct>(opts.products.map((p) => [String(p.id), p]))
   const defaults = parseDefaults(opts.project.defaultProducts)
 
+  const quoteList = opts.quotes ?? []
+  const finalQuoteId = relId(opts.project.finalQuote)
+  const finalResolved = resolveFinalQuote([...quoteList], {
+    contractQuoteId: opts.contractQuoteId ?? null,
+    finalQuoteId,
+  })
+  const activeQuote = finalResolved.quote ?? null
+  const activeQuoteId = activeQuote ? String(activeQuote.id) : null
+  const isFinalized = Boolean(
+    activeQuote &&
+    (finalResolved.source === 'contract' ||
+      finalResolved.source === 'chosen' ||
+      finalResolved.source === 'accepted' ||
+      activeQuote.status === 'accepted'),
+  )
+
+  const quoteItems = activeQuote?.items ?? []
+  const quoteItemByProductId = new Map<string, Twin3dQuoteItemSource>()
+  const quoteItemByDeviceType = new Map<string, Twin3dQuoteItemSource>()
+  const quoteQtyByProductId = new Map<string, number>()
+  const quoteQtyByDeviceType = new Map<string, number>()
+
+  for (const qi of quoteItems) {
+    const qty = typeof qi.quantity === 'number' && Number.isFinite(qi.quantity) ? qi.quantity : 0
+    const pid = relId(qi.product)
+    if (pid) {
+      if (!quoteItemByProductId.has(pid)) quoteItemByProductId.set(pid, qi)
+      quoteQtyByProductId.set(pid, (quoteQtyByProductId.get(pid) ?? 0) + qty)
+    }
+    const dt =
+      typeof qi.deviceType === 'string' && isDeviceType(qi.deviceType) ? qi.deviceType : null
+    if (dt) {
+      if (!quoteItemByDeviceType.has(dt)) quoteItemByDeviceType.set(dt, qi)
+      quoteQtyByDeviceType.set(dt, (quoteQtyByDeviceType.get(dt) ?? 0) + qty)
+    }
+  }
+
   const pointsPayload: EeveePointPayload[] = sheetPoints.map((pt) => {
     const resolved = resolvePoint(
       {
@@ -619,18 +755,63 @@ export function buildEeveeProjectTwinPayload(opts: {
       byId,
       defaults,
     )
-    const prod = resolved.productId ? byId.get(resolved.productId) : undefined
+    const matchedQuoteItem =
+      (resolved.productId ? quoteItemByProductId.get(resolved.productId) : undefined) ??
+      quoteItemByDeviceType.get(resolved.deviceType)
+    const quoteProdId = relId(matchedQuoteItem?.product)
+    const effectiveProductId = resolved.productId ?? quoteProdId ?? null
+    const prod = effectiveProductId ? byId.get(effectiveProductId) : undefined
+
+    const quoteImageUrl =
+      matchedQuoteItem?.image && typeof matchedQuoteItem.image === 'object'
+        ? resolvePublicMediaUrl(
+            matchedQuoteItem.image as { url?: string | null; filename?: string | null },
+          )
+        : null
+    const productImageUrl = quoteImageUrl ?? catalogProductImageUrl(prod)
+
     const retailPrice =
-      prod && typeof prod.price === 'number' && Number.isFinite(prod.price) ? prod.price : null
+      typeof matchedQuoteItem?.price === 'number' && Number.isFinite(matchedQuoteItem.price)
+        ? matchedQuoteItem.price
+        : prod && typeof prod.price === 'number' && Number.isFinite(prod.price)
+          ? prod.price
+          : null
+
+    const totalQty = effectiveProductId
+      ? (quoteQtyByProductId.get(effectiveProductId) ??
+        quoteQtyByDeviceType.get(resolved.deviceType) ??
+        null)
+      : (quoteQtyByDeviceType.get(resolved.deviceType) ?? null)
+
+    const rawEl = elById.get(pt.id)
+    const cov =
+      rawEl?.customData && typeof rawEl.customData === 'object'
+        ? coverageOverrides(rawEl.customData as Record<string, unknown>)
+        : { coverageRadiusM: undefined, coverageAngleDeg: undefined }
+
+    const categoryName =
+      categoryOfType(resolved.deviceType)?.name ?? deviceTypeOf(resolved.deviceType)?.name ?? null
 
     return {
       id: pt.id,
       code: pt.code,
       deviceType: resolved.deviceType,
-      productId: resolved.productId,
-      productName: prod?.name ?? null,
+      productId: effectiveProductId,
+      productName: matchedQuoteItem?.name?.trim() || prod?.name || null,
+      productModel: matchedQuoteItem?.sku?.trim() || prod?.sku?.trim() || null,
       brandName: prod?.brand?.name ?? null,
+      productImageUrl,
+      categoryName,
       unitPrice: retailPrice,
+      quoteId: activeQuoteId,
+      quoteItemId: matchedQuoteItem?.id ? String(matchedQuoteItem.id) : null,
+      quoteQty: totalQty,
+      ...(typeof cov.coverageRadiusM === 'number'
+        ? { coverageRadiusMm: Math.round(cov.coverageRadiusM * 1000) }
+        : {}),
+      ...(typeof cov.coverageAngleDeg === 'number'
+        ? { coverageAngleDeg: cov.coverageAngleDeg }
+        : {}),
       areaId: pt.areaId ?? null,
       cx: pt.cx,
       cy: pt.cy,
@@ -639,6 +820,66 @@ export function buildEeveeProjectTwinPayload(opts: {
       ...(typeof pt.angle === 'number' && Number.isFinite(pt.angle) ? { angle: pt.angle } : {}),
     }
   })
+
+  const hasNoMainLights =
+    pointsPayload.some(
+      (p) =>
+        p.deviceType === 'downlight' ||
+        p.deviceType === 'spotlight' ||
+        p.deviceType === 'track-light',
+    ) ||
+    quoteItems.some(
+      (qi) =>
+        qi.deviceType === 'downlight' ||
+        qi.deviceType === 'spotlight' ||
+        qi.deviceType === 'track-light',
+    )
+  const hasMainCeilingLights =
+    pointsPayload.some((p) => p.deviceType === 'ceiling-light' || p.deviceType === 'panel-light') ||
+    quoteItems.some((qi) => qi.deviceType === 'ceiling-light' || qi.deviceType === 'panel-light')
+  const hasVrf =
+    pointsPayload.some((p) => p.deviceType === 'vrf-controller') ||
+    quoteItems.some(
+      (qi) =>
+        qi.deviceType === 'vrf-controller' ||
+        /vrf|中央空调|多联机|风管机/i.test(String(qi.name ?? '')),
+    )
+
+  const derivedLightingMode: 'main_light' | 'no_main_light' =
+    hasNoMainLights && !hasMainCeilingLights
+      ? 'no_main_light'
+      : hasMainCeilingLights
+        ? 'main_light'
+        : (baseShell.lightingDesignMode ?? 'main_light')
+  const derivedAcMode: 'central' | 'wall_split' = hasVrf
+    ? 'central'
+    : (baseShell.acDesignMode ?? 'central')
+
+  const lockDesignModes = Boolean(isFinalized || redact)
+  const lockReason = isFinalized
+    ? '已按定稿报价锁定，如需调整请先修改点位图与报价单'
+    : redact
+      ? '当前方案为只读分享模式'
+      : null
+
+  const shell: Twin3dShell = isFinalized
+    ? {
+        ...baseShell,
+        lightingDesignMode: derivedLightingMode,
+        acDesignMode: derivedAcMode,
+      }
+    : baseShell
+
+  const quoteContext: Twin3dQuoteContext = {
+    hasQuote: Boolean(activeQuote),
+    quoteId: activeQuoteId,
+    quoteName: activeQuote?.title?.trim() || null,
+    isFinalized,
+    lockDesignModes,
+    lockReason,
+    derivedLightingMode,
+    derivedAcMode,
+  }
 
   const community = opts.project.community?.trim()
   const platform = opts.project.platform?.trim()
@@ -651,6 +892,7 @@ export function buildEeveeProjectTwinPayload(opts: {
     sheet: sheetPayload,
     areas: areasPayload,
     points: pointsPayload,
+    quoteContext,
     shell,
   }
 }

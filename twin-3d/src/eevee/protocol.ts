@@ -149,8 +149,16 @@ const eeveePointPayloadSchema = z.object({
   deviceType: z.string().min(1),
   productId: z.string().nullable().optional(),
   productName: z.string().nullable().optional(),
+  productModel: z.string().nullable().optional(),
   brandName: z.string().nullable().optional(),
+  productImageUrl: z.string().nullable().optional(),
+  categoryName: z.string().nullable().optional(),
   unitPrice: z.number().finite().nullable().optional(),
+  quoteId: z.string().nullable().optional(),
+  quoteItemId: z.string().nullable().optional(),
+  quoteQty: z.number().finite().nullable().optional(),
+  coverageRadiusMm: z.number().positive().nullable().optional(),
+  coverageAngleDeg: z.number().min(10).max(350).nullable().optional(),
   areaId: z.string().nullable().optional(),
   cx: z.number().finite().optional(),
   cy: z.number().finite().optional(),
@@ -158,6 +166,17 @@ const eeveePointPayloadSchema = z.object({
   ry: z.number().finite().nullable().optional(),
   angle: z.number().finite().optional(),
   customData: z.record(z.unknown()).optional(),
+});
+
+const eeveeQuoteContextSchema = z.object({
+  hasQuote: z.boolean(),
+  quoteId: z.string().nullable().optional(),
+  quoteName: z.string().nullable().optional(),
+  isFinalized: z.boolean(),
+  lockDesignModes: z.boolean(),
+  lockReason: z.string().nullable().optional(),
+  derivedLightingMode: z.enum(['main_light', 'no_main_light']),
+  derivedAcMode: z.enum(['central', 'wall_split']),
 });
 
 const eeveeProjectTwinPayloadSchema = z.object({
@@ -168,6 +187,7 @@ const eeveeProjectTwinPayloadSchema = z.object({
   sheet: eeveeSheetPayloadSchema.nullable().optional(),
   areas: z.array(eeveeAreaPayloadSchema).optional(),
   points: z.array(eeveePointPayloadSchema).optional(),
+  quoteContext: eeveeQuoteContextSchema.nullable().optional(),
   shell: z.object({
     backdrop2d: floorPlanSchema.shape.meta.shape.backdrop2d,
     walls: floorPlanSchema.shape.walls,
@@ -265,6 +285,11 @@ export const eeveeInboundMessageSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
+    kind: z.literal('eevee:set_wifi_coverage'),
+    visible: z.boolean(),
+  }),
+  z.object({
+    protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
     kind: z.literal('eevee:command_ack'),
     requestId: z.string().min(1),
     ok: z.boolean(),
@@ -342,6 +367,11 @@ export type EeveeInboundMessage =
     }
   | {
       protocol?: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'eevee:set_wifi_coverage';
+      visible: boolean;
+    }
+  | {
+      protocol?: typeof EEVEE_PROTOCOL_VERSION;
       kind: 'eevee:command_ack';
       requestId: string;
       ok: boolean;
@@ -390,10 +420,28 @@ export type EeveeOutboundMessage =
       pointId: string | null;
       pointCode?: string;
       deviceType?: string;
+      deviceLabel?: string | null;
+      categoryName?: string | null;
       productId?: string | null;
       productName?: string | null;
+      productModel?: string | null;
+      brandName?: string | null;
+      productImageUrl?: string | null;
+      unitPrice?: number | null;
+      quoteId?: string | null;
+      quoteItemId?: string | null;
+      quoteQty?: number | null;
       itemId?: string | null;
       roomId?: string | null;
+      roomName?: string | null;
+    }
+  | {
+      protocol: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'twin:open_quote_item';
+      pointId: string;
+      quoteId?: string | null;
+      quoteItemId?: string | null;
+      productId?: string | null;
     }
   | {
       protocol: typeof EEVEE_PROTOCOL_VERSION;

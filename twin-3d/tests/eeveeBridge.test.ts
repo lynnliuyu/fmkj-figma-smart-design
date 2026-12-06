@@ -1123,11 +1123,20 @@ describe('Eevee Phase 1 point-map compiler & iframe bridge protocol', () => {
     expect(compiledResult.summary.inferredLightingMode).toBe('no_main_light');
     expect(compiledResult.summary.inferredAcMode).toBe('central');
     expect(compiledResult.summary.totalPoints).toBe(4);
-    expect(compiledResult.summary.projectedItemCount).toBe(2); // switch-3 + bathroom socket
+    expect(compiledResult.summary.projectedItemCount).toBe(4); // 全量设备点位均物化为可点选 3D 硬件实体
 
     // Wet-area socket automatically upgrades to splash-proof socket asset
     const bathSocketItem = compiledResult.plan.items.find((i) => i.id === 'eevee_pt_pt_sock_bath');
     expect(bathSocketItem?.assetId).toBe('socket_splash');
+    expect(compiledResult.plan.items.find((i) => i.id === 'eevee_pt_pt_sw_1')?.assetId).toBe(
+      'switch_triple'
+    );
+    expect(compiledResult.plan.items.find((i) => i.id === 'eevee_pt_pt_dl_1')?.assetId).toBe(
+      'downlight_fixture'
+    );
+    expect(compiledResult.plan.items.find((i) => i.id === 'eevee_pt_pt_vrf_1')?.assetId).toBe(
+      'vrf_thermostat'
+    );
 
     // Pure white-model staging furniture MUST NOT appear in pointMetaByItemId (never bound to real SKUs)
     expect(compiledResult.pointMetaByItemId['staging_sofa_1']).toBeUndefined();

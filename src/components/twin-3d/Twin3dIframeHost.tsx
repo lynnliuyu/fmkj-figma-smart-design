@@ -18,6 +18,7 @@ import {
   type EeveeProjectTwinPayload,
   type Twin3dInboundMessage,
   type Twin3dOutboundMessage,
+  type Twin3dOutboundOpenQuoteItem,
   type Twin3dOutboundPointSelected,
   type Twin3dOutboundSnapshotReady,
 } from '@/lib/twin3d-payload'
@@ -26,6 +27,7 @@ import { cn } from '@/lib/utils'
 export type Twin3dIframeHandle = {
   highlightPoints: (pointIds: string[], focus?: boolean) => void
   setViewMode: (viewMode: '2d' | '3d', animate?: boolean) => void
+  setWifiCoverage: (visible: boolean) => void
   requestSnapshot: (maxWidth?: number) => Promise<Twin3dOutboundSnapshotReady>
   isReady: () => boolean
 }
@@ -46,6 +48,7 @@ export const Twin3dIframeHost = forwardRef<
     iframeClassName?: string
     onReady?: () => void
     onPointSelected?: (msg: Twin3dOutboundPointSelected) => void
+    onOpenQuoteItem?: (msg: Twin3dOutboundOpenQuoteItem) => void
     onViewModeChanged?: (viewMode: '2d' | '3d') => void
   }
 >(function Twin3dIframeHost(
@@ -58,6 +61,7 @@ export const Twin3dIframeHost = forwardRef<
     iframeClassName,
     onReady,
     onPointSelected,
+    onOpenQuoteItem,
     onViewModeChanged,
   },
   ref,
@@ -74,6 +78,7 @@ export const Twin3dIframeHost = forwardRef<
   const modeRef = useRef(mode)
   const onReadyRef = useRef(onReady)
   const onPointSelectedRef = useRef(onPointSelected)
+  const onOpenQuoteItemRef = useRef(onOpenQuoteItem)
   const onViewModeChangedRef = useRef(onViewModeChanged)
   const snapshotWaitersRef = useRef<Map<string, SnapshotWaiter>>(new Map())
 
@@ -87,8 +92,9 @@ export const Twin3dIframeHost = forwardRef<
     modeRef.current = mode
     onReadyRef.current = onReady
     onPointSelectedRef.current = onPointSelected
+    onOpenQuoteItemRef.current = onOpenQuoteItem
     onViewModeChangedRef.current = onViewModeChanged
-  }, [initialViewMode, mode, onReady, onPointSelected, onViewModeChanged])
+  }, [initialViewMode, mode, onReady, onPointSelected, onOpenQuoteItem, onViewModeChanged])
 
   useEffect(() => {
     setHostOrigin(window.location.origin)
@@ -135,6 +141,13 @@ export const Twin3dIframeHost = forwardRef<
           kind: 'eevee:set_view_mode',
           viewMode,
           animate,
+        })
+      },
+      setWifiCoverage: (visible) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:set_wifi_coverage',
+          visible,
         })
       },
       requestSnapshot: (maxWidth = 2048) => {
@@ -222,6 +235,11 @@ export const Twin3dIframeHost = forwardRef<
 
       if (msg.kind === 'twin:point_selected') {
         onPointSelectedRef.current?.(msg as Twin3dOutboundPointSelected)
+        return
+      }
+
+      if (msg.kind === 'twin:open_quote_item') {
+        onOpenQuoteItemRef.current?.(msg as Twin3dOutboundOpenQuoteItem)
         return
       }
 

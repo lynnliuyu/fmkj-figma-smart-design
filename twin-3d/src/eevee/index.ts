@@ -1,4 +1,5 @@
 export * from './protocol';
+export * from './deviceSpec';
 export * from './pointMapCompiler';
 export * from './entityBinding';
 export * from './transports';

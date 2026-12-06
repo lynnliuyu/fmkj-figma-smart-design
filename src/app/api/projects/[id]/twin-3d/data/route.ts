@@ -1,13 +1,10 @@
 import { appAuth } from '@/lib/app-auth'
-import { getCatalog, resolveMediaUrl } from '@/lib/cached-data'
+import { resolveMediaUrl } from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
 import { getProjectRole, type CollaboratorItem } from '@/lib/project-access'
 import { loadEditableProject, readableError } from '@/lib/project-guards'
-import {
-  buildEeveeProjectTwinPayload,
-  hasForbiddenShellCommerceData,
-  normalizeTwin3dShell,
-} from '@/lib/twin3d-payload'
+import { hasForbiddenShellCommerceData, normalizeTwin3dShell } from '@/lib/twin3d-payload'
+import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
 import { createDemoTwin3dShell } from '@/plugins/twin-3d'
 
 const MAX_SNAPSHOT_BYTES = 12 * 1024 * 1024
@@ -37,6 +34,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         platform: true,
         pointMap: true,
         defaultProducts: true,
+        finalQuote: true,
         twin3d: true,
         status: true,
         owner: true,
@@ -52,8 +50,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!role) return fail(403, '无权访问该项目')
 
   const readOnly = project.status === 'archived' || role === 'read'
-  const catalog = await getCatalog()
-  const twinPayload = buildEeveeProjectTwinPayload({
+  const twinPayload = await assembleProjectTwinPayload({
     project: {
       id: String(project.id),
       name: project.name,
@@ -61,17 +58,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       platform: project.platform,
       pointMap: project.pointMap,
       defaultProducts: project.defaultProducts,
+      finalQuote: project.finalQuote,
       twin3d: (project as unknown as { twin3d?: unknown }).twin3d ?? null,
     },
-    products: catalog.map((p) => ({
-      id: p.id,
-      name: p.name,
-      deviceType: p.deviceType,
-      status: p.status,
-      price: p.price,
-      brand: p.brand ? { name: p.brand.name } : null,
-      image: p.image,
-    })),
     redactForShare: false,
   })
 

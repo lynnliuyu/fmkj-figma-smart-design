@@ -1286,4 +1286,1526 @@ export const MEP_ASSETS: AssetDefinition[] = [
       return group;
     },
   },
+  {
+    id: 'switch_triple',
+    nameZh: '86型三联开关',
+    nameEn: 'Triple-Gang Wall Switch',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 86, depth: 24, height: 86 },
+    minSize: { width: 70, depth: 16, height: 70 },
+    maxSize: { width: 110, depth: 36, height: 110 },
+    defaultElevationKey: 'mep.switchHeight',
+    defaultElevationMm: 1300,
+    ignoreFloorCollision: true,
+    tags: ['三开', '三联开关', '照明开关', 'switch'],
+    description: '标准86型三联照明开关面板，含三枚独立纤薄跷板按键与状态灯条。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      const baseD = d * 0.56;
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d: baseD,
+          x: 0,
+          y: 0,
+          z: baseD / 2,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      const count = 3;
+      const rockerW = w * 0.22;
+      const pitch = w * 0.27;
+      for (let i = 0; i < count; i++) {
+        addRockerButton(group, {
+          w: rockerW,
+          h: h * 0.74,
+          x: (i - (count - 1) / 2) * pitch,
+          y: 0,
+          zBase: baseD,
+          depth: d - baseD,
+          materials,
+          edges,
+          withIndicator: true,
+        });
+      }
+      return group;
+    },
+  },
+  {
+    id: 'switch_quad',
+    nameZh: '86型四联开关',
+    nameEn: 'Quad-Gang Wall Switch',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 86, depth: 24, height: 86 },
+    minSize: { width: 70, depth: 16, height: 70 },
+    maxSize: { width: 110, depth: 36, height: 110 },
+    defaultElevationKey: 'mep.switchHeight',
+    defaultElevationMm: 1300,
+    ignoreFloorCollision: true,
+    tags: ['四开', '四联开关', '场景开关', 'switch'],
+    description: '标准86型四联智能场景开关面板，含2×2四键微翘矩阵与背光指示。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      const baseD = d * 0.56;
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d: baseD,
+          x: 0,
+          y: 0,
+          z: baseD / 2,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      for (const sx of [-w * 0.2, w * 0.2]) {
+        for (const sy of [h * 0.2, -h * 0.2]) {
+          addRockerButton(group, {
+            w: w * 0.34,
+            h: h * 0.34,
+            x: sx,
+            y: sy,
+            zBase: baseD,
+            depth: d - baseD,
+            materials,
+            edges,
+            withIndicator: true,
+          });
+        }
+      }
+      return group;
+    },
+  },
+  {
+    id: 'socket_usb',
+    nameZh: 'USB 智能插座面板',
+    nameEn: 'USB Smart Wall Socket',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 86, depth: 22, height: 86 },
+    minSize: { width: 70, depth: 14, height: 70 },
+    maxSize: { width: 110, depth: 34, height: 110 },
+    defaultElevationKey: 'mep.socketHeight',
+    defaultElevationMm: 350,
+    ignoreFloorCollision: true,
+    tags: ['USB插座', '快充插座', 'Type-C'],
+    description: '86型五孔+双USB快充墙面插座。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d,
+          x: 0,
+          y: 0,
+          z: d / 2,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      addFivePinSocketDetail(group, {
+        cx: -w * 0.12,
+        cy: 0,
+        moduleW: w * 0.56,
+        moduleH: h * 0.72,
+        zFront: d,
+        recessDepth: Math.min(6, d * 0.32),
+        materials,
+        edges,
+      });
+      for (const py of [h * 0.16, -h * 0.14]) {
+        group.add(
+          makeBoxPart({
+            w: 11,
+            h: 5.5,
+            d: 2,
+            x: w * 0.29,
+            y: py,
+            z: d - 0.5,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+      return group;
+    },
+  },
+  {
+    id: 'socket_double_panel',
+    nameZh: '146型双联插座',
+    nameEn: 'Dual-Gang Wall Socket',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 146, depth: 22, height: 86 },
+    minSize: { width: 120, depth: 14, height: 70 },
+    maxSize: { width: 180, depth: 34, height: 110 },
+    defaultElevationKey: 'mep.socketHeight',
+    defaultElevationMm: 350,
+    ignoreFloorCollision: true,
+    tags: ['双插', '双联插座', '146面板'],
+    description: '146型双联五孔墙面电源插座。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d,
+          x: 0,
+          y: 0,
+          z: d / 2,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      for (const sx of [-w * 0.24, w * 0.24]) {
+        addFivePinSocketDetail(group, {
+          cx: sx,
+          cy: 0,
+          moduleW: w * 0.36,
+          moduleH: h * 0.72,
+          zFront: d,
+          recessDepth: Math.min(6, d * 0.32),
+          materials,
+          edges,
+        });
+      }
+      return group;
+    },
+  },
+  {
+    id: 'smart_control_panel',
+    nameZh: '智能中控屏',
+    nameEn: 'Smart Wall Control Panel',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 118, depth: 22, height: 118 },
+    minSize: { width: 86, depth: 14, height: 86 },
+    maxSize: { width: 220, depth: 36, height: 180 },
+    defaultElevationMm: 1350,
+    ignoreFloorCollision: true,
+    tags: ['中控屏', '超级面板', '智能触控屏', 'touch-panel'],
+    description: '金属倒角边框全面屏壁挂智能中控面板，内置微光UI视窗与语音麦克风开孔。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      const baseD = d * 0.52;
+      // 阳极金属暗底壳
+      group.add(
+        makeBoxPart({
+          w: w * 0.94,
+          h: h * 0.94,
+          d: baseD,
+          x: 0,
+          y: 0,
+          z: baseD / 2,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      // 倒角金属外框
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d: d - baseD,
+          x: 0,
+          y: 0,
+          z: baseD + (d - baseD) / 2,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      // 全面屏玻璃内嵌框 + 屏显微光面板
+      group.add(
+        makeBoxPart({
+          w: w * 0.88,
+          h: h * 0.88,
+          d: 2.5,
+          x: 0,
+          y: 0,
+          z: d + 0.6,
+          role: 'applianceGunmetal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.78,
+          h: h * 0.76,
+          d: 1.4,
+          x: 0,
+          y: h * 0.02,
+          z: d + 1.8,
+          role: 'mep',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      // 屏幕UI装饰横条（时间 / 状态卡片微光质感）
+      group.add(
+        makeBoxPart({
+          w: w * 0.42,
+          h: 4.5,
+          d: 1,
+          x: -w * 0.14,
+          y: h * 0.24,
+          z: d + 2.4,
+          role: 'metal',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.64,
+          h: h * 0.18,
+          d: 1,
+          x: 0,
+          y: -h * 0.14,
+          z: d + 2.4,
+          role: 'glass',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'smart_gateway',
+    nameZh: '智能主机网关',
+    nameEn: 'Smart Home Zigbee/Matter Hub',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 120, depth: 32, height: 120 },
+    minSize: { width: 86, depth: 20, height: 86 },
+    maxSize: { width: 180, depth: 50, height: 180 },
+    defaultElevationMm: 1250,
+    ignoreFloorCollision: true,
+    tags: ['网关', '智能网关', '中枢', 'Matter', 'gateway'],
+    description: '极简圆角方形多模智能网关主机，配阳极中框与柔和运行指示灯带。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w: w * 0.94,
+          h: h * 0.94,
+          d: d * 0.6,
+          x: 0,
+          y: 0,
+          z: d * 0.3,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d: d * 0.4,
+          x: 0,
+          y: 0,
+          z: d * 0.8,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.34,
+          h: 3.5,
+          d: 2,
+          x: 0,
+          y: -h * 0.28,
+          z: d + 0.8,
+          role: 'mep',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'smart_speaker',
+    nameZh: '智能音箱',
+    nameEn: 'Smart Voice Speaker',
+    category: 'mep',
+    mountType: 'surface',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 112, depth: 112, height: 168 },
+    minSize: { width: 80, depth: 80, height: 90 },
+    maxSize: { width: 180, depth: 180, height: 280 },
+    defaultElevationMm: 820,
+    ignoreFloorCollision: true,
+    tags: ['智能音箱', '语音音箱', 'speaker'],
+    description: '柱状声学织物网智能语音音箱，带顶部环形交互光圈。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      const radius = w * 0.46;
+      group.add(
+        makeCylinderPart({
+          radiusTop: radius * 0.92,
+          radiusBottom: radius,
+          height: h * 0.92,
+          radialSegments: 24,
+          x: 0,
+          y: h * 0.46,
+          z: 0,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: radius * 0.88,
+          radiusBottom: radius * 0.9,
+          height: h * 0.08,
+          radialSegments: 24,
+          x: 0,
+          y: h * 0.96,
+          z: 0,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'wifi_ac_router',
+    nameZh: 'AC 主路由',
+    nameEn: 'AC Core Router',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 240, depth: 56, height: 140 },
+    minSize: { width: 160, depth: 36, height: 90 },
+    maxSize: { width: 340, depth: 180, height: 200 },
+    defaultElevationMm: 500,
+    ignoreFloorCollision: true,
+    tags: ['AC路由', '主路由器', 'Wi-Fi', 'ac-router'],
+    description: '企业级多天翼全屋主路由主机，带散热格栅、金属口条与双天线。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h: h * 0.68,
+          d,
+          x: 0,
+          y: -h * 0.1,
+          z: d / 2,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.86,
+          h: 6,
+          d: 2,
+          x: 0,
+          y: -h * 0.12,
+          z: d + 0.5,
+          role: 'metal',
+          materials,
+          edges: false,
+        })
+      );
+      for (const ax of [-w * 0.34, w * 0.34]) {
+        group.add(
+          makeBoxPart({
+            w: 10,
+            h: h * 0.48,
+            d: 10,
+            x: ax,
+            y: h * 0.34,
+            z: d * 0.35,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+      return group;
+    },
+  },
+  {
+    id: 'wifi_ceiling_ap',
+    nameZh: '吸顶 Wi-Fi AP',
+    nameEn: 'Ceiling Wi-Fi Access Point',
+    category: 'mep',
+    mountType: 'ceiling',
+    pivotY: 'top',
+    pivotZ: 'center',
+    defaultSize: { width: 190, depth: 190, height: 34 },
+    minSize: { width: 140, depth: 140, height: 24 },
+    maxSize: { width: 260, depth: 260, height: 56 },
+    ignoreFloorCollision: true,
+    tags: ['吸顶AP', 'Wi-Fi', '无线覆盖', 'ceiling-ap'],
+    description: '超薄飞碟型吸顶 Wi-Fi AP，紧贴吊顶并带同心环形呼吸灯圈。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      const radius = w * 0.48;
+      group.add(
+        makeCylinderPart({
+          radiusTop: radius * 0.94,
+          radiusBottom: radius * 0.72,
+          height: h,
+          radialSegments: 28,
+          x: 0,
+          y: -h / 2,
+          z: 0,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: radius * 0.24,
+          radiusBottom: radius * 0.24,
+          height: 3,
+          radialSegments: 20,
+          x: 0,
+          y: -h - 1,
+          z: 0,
+          role: 'metal',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'wifi_ap_panel',
+    nameZh: '86 面板 AP',
+    nameEn: 'In-Wall Wi-Fi AP Panel',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 86, depth: 24, height: 86 },
+    minSize: { width: 70, depth: 16, height: 70 },
+    maxSize: { width: 110, depth: 36, height: 110 },
+    defaultElevationKey: 'mep.socketHeight',
+    defaultElevationMm: 350,
+    ignoreFloorCollision: true,
+    tags: ['AP节点', '面板AP', '无线AP', 'ap-node'],
+    description: '86型嵌入式墙面千兆面板 AP，含底部网口凹槽与顶部信号指示灯槽。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d: d * 0.85,
+          x: 0,
+          y: 0,
+          z: d * 0.425,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.72,
+          h: 4,
+          d: 2,
+          x: 0,
+          y: h * 0.34,
+          z: d * 0.88,
+          role: 'metal',
+          materials,
+          edges: false,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: 14,
+          h: 12,
+          d: 2.5,
+          x: 0,
+          y: -h * 0.25,
+          z: d * 0.88,
+          role: 'applianceGunmetal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'network_panel',
+    nameZh: '千兆信息面板',
+    nameEn: 'Gigabit RJ45 Network Panel',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 86, depth: 20, height: 86 },
+    minSize: { width: 70, depth: 14, height: 70 },
+    maxSize: { width: 110, depth: 32, height: 110 },
+    defaultElevationKey: 'mep.socketHeight',
+    defaultElevationMm: 350,
+    ignoreFloorCollision: true,
+    tags: ['网络面板', 'RJ45', '网口', 'network-panel'],
+    description: '86型双口超六类屏蔽网线信息插座面板。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d,
+          x: 0,
+          y: 0,
+          z: d / 2,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      for (const px of [-w * 0.16, w * 0.16]) {
+        group.add(
+          makeBoxPart({
+            w: 15,
+            h: 18,
+            d: 2,
+            x: px,
+            y: 0,
+            z: d + 0.3,
+            role: 'applianceGunmetal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+      return group;
+    },
+  },
+  {
+    id: 'vrf_thermostat',
+    nameZh: '中央空调温控器',
+    nameEn: 'VRF Smart Thermostat',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 86, depth: 18, height: 86 },
+    minSize: { width: 70, depth: 14, height: 70 },
+    maxSize: { width: 110, depth: 30, height: 110 },
+    defaultElevationMm: 1350,
+    ignoreFloorCollision: true,
+    tags: ['VRF', '温控器', '中央空调面板', 'vrf-controller'],
+    description: '黑曜玻璃镜面中央空调 VRF 温控面板。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d: d * 0.72,
+          x: 0,
+          y: 0,
+          z: d * 0.36,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.84,
+          h: h * 0.84,
+          d: 3,
+          x: 0,
+          y: 0,
+          z: d * 0.86,
+          role: 'applianceGunmetal',
+          materials,
+          edges: false,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.42,
+          h: 4,
+          d: 1,
+          x: 0,
+          y: 0,
+          z: d + 0.6,
+          role: 'mep',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'panel_light_fixture',
+    nameZh: '嵌入式平板灯',
+    nameEn: 'Recessed LED Panel Light',
+    category: 'mep',
+    mountType: 'ceiling',
+    pivotY: 'top',
+    pivotZ: 'center',
+    defaultSize: { width: 600, depth: 300, height: 28 },
+    minSize: { width: 300, depth: 300, height: 18 },
+    maxSize: { width: 1200, depth: 600, height: 60 },
+    ignoreFloorCollision: true,
+    tags: ['面板灯', '平板灯', '铝扣板灯'],
+    description: '超薄铝框厨卫集成吊顶平板照明灯。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h: h * 0.65,
+          d,
+          x: 0,
+          y: -h * 0.325,
+          z: 0,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.9,
+          h: h * 0.35,
+          d: d * 0.9,
+          x: 0,
+          y: -h * 0.82,
+          z: 0,
+          role: 'mep',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'downlight_fixture',
+    nameZh: '防眩深杯筒灯',
+    nameEn: 'Anti-Glare Recessed Downlight',
+    category: 'mep',
+    mountType: 'ceiling',
+    pivotY: 'top',
+    pivotZ: 'center',
+    defaultSize: { width: 96, depth: 96, height: 55 },
+    minSize: { width: 65, depth: 65, height: 30 },
+    maxSize: { width: 160, depth: 160, height: 90 },
+    ignoreFloorCollision: true,
+    tags: ['筒灯', '防眩筒灯', '无主灯', 'downlight'],
+    description: '无主灯嵌入式防眩光深杯筒灯，含铝合金面环与内杯光芯。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeCylinderPart({
+          radiusTop: w * 0.48,
+          radiusBottom: w * 0.45,
+          height: h * 0.25,
+          radialSegments: 20,
+          x: 0,
+          y: -h * 0.125,
+          z: 0,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: w * 0.34,
+          radiusBottom: w * 0.26,
+          height: h * 0.65,
+          radialSegments: 20,
+          x: 0,
+          y: -h * 0.55,
+          z: 0,
+          role: 'mep',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'spotlight_fixture',
+    nameZh: '明装防眩射灯',
+    nameEn: 'Architectural Spotlight',
+    category: 'mep',
+    mountType: 'ceiling',
+    pivotY: 'top',
+    pivotZ: 'center',
+    defaultSize: { width: 96, depth: 96, height: 92 },
+    minSize: { width: 65, depth: 65, height: 55 },
+    maxSize: { width: 150, depth: 150, height: 150 },
+    ignoreFloorCollision: true,
+    tags: ['射灯', '重点照明', 'spotlight'],
+    description: '建筑明装铝合金可调角筒射灯灯头。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeCylinderPart({
+          radiusTop: w * 0.46,
+          radiusBottom: w * 0.46,
+          height: h * 0.18,
+          radialSegments: 20,
+          x: 0,
+          y: -h * 0.09,
+          z: 0,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: w * 0.36,
+          radiusBottom: w * 0.32,
+          height: h * 0.78,
+          radialSegments: 20,
+          x: 0,
+          y: -h * 0.58,
+          z: 0,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'track_light_bar',
+    nameZh: '嵌入式磁吸轨道灯',
+    nameEn: 'Magnetic Track Light System',
+    category: 'mep',
+    mountType: 'ceiling',
+    pivotY: 'top',
+    pivotZ: 'center',
+    defaultSize: { width: 900, depth: 56, height: 78 },
+    minSize: { width: 400, depth: 36, height: 48 },
+    maxSize: { width: 2000, depth: 90, height: 120 },
+    ignoreFloorCollision: true,
+    tags: ['轨道灯', '磁吸轨道', '无主灯', 'track-light'],
+    description: '超薄铝合金磁吸导轨配双可调聚光射灯模组。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h: h * 0.35,
+          d,
+          x: 0,
+          y: -h * 0.175,
+          z: 0,
+          role: 'applianceGunmetal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      for (const sx of [-w * 0.24, w * 0.24]) {
+        group.add(
+          makeCylinderPart({
+            radiusTop: d * 0.42,
+            radiusBottom: d * 0.38,
+            height: h * 0.6,
+            radialSegments: 16,
+            x: sx,
+            y: -h * 0.65,
+            z: 0,
+            role: 'mep',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+      return group;
+    },
+  },
+  {
+    id: 'wall_light_fixture',
+    nameZh: '建筑氛围壁灯',
+    nameEn: 'Architectural Wall Sconce',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 180, depth: 75, height: 68 },
+    minSize: { width: 90, depth: 45, height: 45 },
+    maxSize: { width: 320, depth: 140, height: 180 },
+    defaultElevationMm: 1850,
+    ignoreFloorCollision: true,
+    tags: ['壁灯', '床头壁灯', '走廊灯', 'wall-light'],
+    description: '上下洗墙式极简金属壁灯。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w: w * 0.45,
+          h: h * 0.72,
+          d: d * 0.28,
+          x: 0,
+          y: 0,
+          z: d * 0.14,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d: d * 0.68,
+          x: 0,
+          y: 0,
+          z: d * 0.62,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'light_strip_bar',
+    nameZh: '线性暗藏灯带',
+    nameEn: 'Linear LED Strip Channel',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'center',
+    defaultSize: { width: 760, depth: 24, height: 18 },
+    minSize: { width: 240, depth: 14, height: 12 },
+    maxSize: { width: 2000, depth: 50, height: 40 },
+    defaultElevationMm: 2520,
+    ignoreFloorCollision: true,
+    tags: ['灯带', '线性灯', '灯槽', 'light-strip'],
+    description: '嵌入式铝合金线型灯槽与均光 PC 灯罩。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h: h * 0.52,
+          d,
+          x: 0,
+          y: h * 0.24,
+          z: 0,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.98,
+          h: h * 0.48,
+          d: d * 0.78,
+          x: 0,
+          y: -h * 0.24,
+          z: 0,
+          role: 'mep',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'curtain_motor',
+    nameZh: '电动窗帘轨电机',
+    nameEn: 'Smart Curtain Track Motor',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'top',
+    pivotZ: 'center',
+    defaultSize: { width: 220, depth: 64, height: 240 },
+    minSize: { width: 120, depth: 42, height: 160 },
+    maxSize: { width: 500, depth: 110, height: 360 },
+    defaultElevationMm: 2520,
+    ignoreFloorCollision: true,
+    tags: ['窗帘电轨', '智能窗帘电机', 'curtain-track'],
+    description: '静音智能窗帘顶轨短段与立式电驱马达机身。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h: 28,
+          d: d * 0.72,
+          x: 0,
+          y: -14,
+          z: 0,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: d * 0.42,
+          radiusBottom: d * 0.4,
+          height: h * 0.82,
+          radialSegments: 18,
+          x: -w * 0.34,
+          y: -h * 0.5,
+          z: 0,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'smart_camera',
+    nameZh: '智能监控摄像头',
+    nameEn: 'Smart Security PTZ Camera',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'center',
+    defaultSize: { width: 92, depth: 108, height: 118 },
+    minSize: { width: 64, depth: 72, height: 80 },
+    maxSize: { width: 160, depth: 180, height: 200 },
+    defaultElevationMm: 2250,
+    ignoreFloorCollision: true,
+    tags: ['摄像头', '安防监控', '云台摄像机', 'camera'],
+    description: '旗舰双轴云台监控摄像机，含底座云环与黑曜广角镜头模组。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeCylinderPart({
+          radiusTop: w * 0.38,
+          radiusBottom: w * 0.44,
+          height: h * 0.24,
+          radialSegments: 20,
+          x: 0,
+          y: h * 0.34,
+          z: 0,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: w * 0.34,
+          radiusBottom: w * 0.34,
+          height: d * 0.65,
+          radialSegments: 20,
+          x: 0,
+          y: 0,
+          z: d * 0.08,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.46,
+          h: h * 0.32,
+          d: 16,
+          x: 0,
+          y: -h * 0.04,
+          z: d * 0.38,
+          role: 'applianceGunmetal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'smart_doorbell',
+    nameZh: '可视智能门铃',
+    nameEn: 'Smart Video Doorbell',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 48, depth: 24, height: 132 },
+    minSize: { width: 36, depth: 16, height: 90 },
+    maxSize: { width: 80, depth: 40, height: 180 },
+    defaultElevationMm: 1450,
+    ignoreFloorCollision: true,
+    tags: ['门铃', '可视猫眼', 'doorbell'],
+    description: '超广角高清可视门铃面板，上嵌广角镜头、下置门铃背光圆键。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d,
+          x: 0,
+          y: 0,
+          z: d / 2,
+          role: 'applianceGunmetal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.64,
+          h: h * 0.24,
+          d: 3,
+          x: 0,
+          y: h * 0.24,
+          z: d + 1,
+          role: 'metal',
+          materials,
+          edges: false,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.52,
+          h: w * 0.52,
+          d: 2.5,
+          x: 0,
+          y: -h * 0.26,
+          z: d + 1,
+          role: 'mep',
+          materials,
+          edges: false,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'smart_lock_hardware',
+    nameZh: '智能门锁',
+    nameEn: 'Smart Biometric Door Lock',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 76, depth: 46, height: 340 },
+    minSize: { width: 56, depth: 28, height: 220 },
+    maxSize: { width: 110, depth: 75, height: 460 },
+    defaultElevationMm: 1050,
+    ignoreFloorCollision: true,
+    tags: ['智能门锁', '指纹锁', '人脸识别锁', 'smart-lock'],
+    description: '全自动推拉式智能门锁内外面板，含广角猫眼上窗与把手。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d: d * 0.54,
+          x: 0,
+          y: 0,
+          z: d * 0.27,
+          role: 'applianceGunmetal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.45,
+          h: h * 0.46,
+          d: d * 0.46,
+          x: 0,
+          y: -h * 0.08,
+          z: d * 0.77,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'sensor_motion',
+    nameZh: '人体存在传感器',
+    nameEn: 'mmWave Presence Sensor',
+    category: 'mep',
+    mountType: 'ceiling',
+    pivotY: 'top',
+    pivotZ: 'center',
+    defaultSize: { width: 58, depth: 58, height: 28 },
+    minSize: { width: 38, depth: 38, height: 18 },
+    maxSize: { width: 100, depth: 100, height: 60 },
+    defaultElevationMm: 2480,
+    ignoreFloorCollision: true,
+    tags: ['人体传感器', '存在传感器', '毫米波', 'motion-sensor'],
+    description: '顶装毫米波人体存在感应器模组。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeCylinderPart({
+          radiusTop: w * 0.48,
+          radiusBottom: w * 0.36,
+          height: h,
+          radialSegments: 18,
+          x: 0,
+          y: -h / 2,
+          z: 0,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'sensor_smoke',
+    nameZh: '烟雾报警传感器',
+    nameEn: 'Optical Smoke Sensor',
+    category: 'mep',
+    mountType: 'ceiling',
+    pivotY: 'top',
+    pivotZ: 'center',
+    defaultSize: { width: 105, depth: 105, height: 34 },
+    minSize: { width: 70, depth: 70, height: 22 },
+    maxSize: { width: 150, depth: 150, height: 60 },
+    ignoreFloorCollision: true,
+    tags: ['烟感', '烟雾传感器', '消防', 'smoke-sensor'],
+    description: '吸顶式光电火灾烟雾报警传感器圆盘。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeCylinderPart({
+          radiusTop: w * 0.48,
+          radiusBottom: w * 0.4,
+          height: h,
+          radialSegments: 20,
+          x: 0,
+          y: -h / 2,
+          z: 0,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'sensor_water',
+    nameZh: '水浸漏水传感器',
+    nameEn: 'Water Leak Sensor',
+    category: 'mep',
+    mountType: 'surface',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 55, depth: 55, height: 18 },
+    minSize: { width: 36, depth: 36, height: 12 },
+    maxSize: { width: 90, depth: 90, height: 36 },
+    defaultElevationMm: 15,
+    ignoreFloorCollision: true,
+    tags: ['水浸传感器', '漏水报警', 'water-sensor'],
+    description: '贴地防水圆饼水浸漏水探测器，带双镀金探针边环。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeCylinderPart({
+          radiusTop: w * 0.45,
+          radiusBottom: w * 0.48,
+          height: h,
+          radialSegments: 20,
+          x: 0,
+          y: h / 2,
+          z: 0,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'sensor_climate',
+    nameZh: '温湿度传感器',
+    nameEn: 'Temperature & Humidity Sensor',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 56, depth: 16, height: 56 },
+    minSize: { width: 40, depth: 10, height: 40 },
+    maxSize: { width: 90, depth: 28, height: 90 },
+    defaultElevationMm: 1450,
+    ignoreFloorCollision: true,
+    tags: ['温湿度', '空气传感器', 'temp-sensor'],
+    description: '极简墨水屏壁挂温湿度监测小方块。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d,
+          x: 0,
+          y: 0,
+          z: d / 2,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.68,
+          h: h * 0.56,
+          d: 1.5,
+          x: 0,
+          y: 0,
+          z: d + 0.5,
+          role: 'glass',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'sensor_contact',
+    nameZh: '门窗磁传感器',
+    nameEn: 'Door/Window Contact Sensor',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 62, depth: 14, height: 22 },
+    minSize: { width: 40, depth: 10, height: 14 },
+    maxSize: { width: 96, depth: 24, height: 38 },
+    defaultElevationMm: 2020,
+    ignoreFloorCollision: true,
+    tags: ['门磁', '窗磁', '开合传感器', 'contact-sensor'],
+    description: '分体式超薄门窗开关状态磁力传感器。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w: w * 0.56,
+          h,
+          d,
+          x: -w * 0.2,
+          y: 0,
+          z: d / 2,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w * 0.28,
+          h: h * 0.8,
+          d: d * 0.85,
+          x: w * 0.3,
+          y: 0,
+          z: d * 0.425,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
+  {
+    id: 'smart_generic_node',
+    nameZh: '智能通用设备节点',
+    nameEn: 'Generic Smart Device Node',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 76, depth: 22, height: 76 },
+    minSize: { width: 50, depth: 14, height: 50 },
+    maxSize: { width: 120, depth: 40, height: 120 },
+    defaultElevationMm: 1200,
+    ignoreFloorCollision: true,
+    tags: ['其他设备', '智能设备', 'other'],
+    description: '通用标准化智能控制终端节点模型。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d,
+          x: 0,
+          y: 0,
+          z: d / 2,
+          role: 'mep',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      return group;
+    },
+  },
 ];

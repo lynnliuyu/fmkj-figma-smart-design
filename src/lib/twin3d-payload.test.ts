@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import { encodeDoc } from '@/board/packs/smart-home/codec'
 import { createArea, createPoint, createSheet } from '@/board/packs/smart-home/ops'
+import { DEVICE_TYPES } from '@/lib/device-types'
 import { countScenePoints } from '@/lib/point-count'
+import { EEVEE_DEVICE_TYPE_VALUES } from '../../twin-3d/src/eevee/deviceSpec'
 import { isPointData, summarizePoints, type PointCustomData } from '@/lib/point-map-items'
 import { compactScene, normalizeScene, type StoredScene } from '@/lib/point-scene'
 import { createDemoTwin3dShell } from '@/plugins/twin-3d'
@@ -304,5 +306,150 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
         iframeWin,
       ),
     ).toBe(false)
+  })
+
+  it('34/34 跨模块唯一规范守卫：Eevee DEVICE_TYPES 与 twin-3d deviceSpec 1:1 零遗漏同步', () => {
+    const eeveeValues = DEVICE_TYPES.map((t) => t.value).sort()
+    const twinValues = [...EEVEE_DEVICE_TYPE_VALUES].sort()
+    expect(eeveeValues).toHaveLength(34)
+    expect(twinValues).toEqual(eeveeValues)
+  })
+
+  it('报价单与 3D 联动物料映射及定稿阶段锁定（草稿可切换 vs 定稿锁定 + 分享严格脱敏）', () => {
+    const s = createSheet({ objects: [] }, { name: '一层平面', fileId: 'sheet-file-1' })
+    const a = createArea(s.doc, { x: 100, y: 100, w: 600, h: 420 }, 'living', '客厅')
+    const p1 = createPoint(
+      a.doc,
+      {
+        symbolId: 'downlight',
+        sizeCm: null,
+        real: false,
+        data: { deviceType: 'downlight', productId: 'prod-dl-1' },
+      },
+      { x: 260, y: 220 },
+    )
+    const p2 = createPoint(
+      p1.doc,
+      {
+        symbolId: 'ac-wall',
+        sizeCm: null,
+        real: false,
+        data: { deviceType: 'vrf-controller' },
+      },
+      { x: 380, y: 280 },
+    )
+    const pointMap = compactScene(encodeDoc(p2.doc), {
+      'sheet-file-1': {
+        id: 'sheet-file-1',
+        dataURL: '/api/media/file/demo-floor-plan.png',
+        mimeType: 'image/png',
+      },
+    })
+
+    const shell = createDemoTwin3dShell()
+    shell.lightingDesignMode = 'main_light'
+
+    const productsWithImg: (Twin3dCatalogProduct & { cost?: number })[] = [
+      ...SAMPLE_PRODUCTS,
+      {
+        id: 'prod-dl-1',
+        name: 'Yeelight 见光不见灯防眩筒灯',
+        sku: 'YLTD-M2-10W',
+        deviceType: 'downlight',
+        status: 'active',
+        price: 189,
+        cost: 92,
+        brand: { name: 'Yeelight' },
+        image: { url: '/api/media/file/dl-m2.jpg' },
+      },
+    ]
+
+    // 1. 草稿未定稿报价阶段：允许设计方案切换对比，同时注入报价产品图与型号
+    const draftPayload = buildEeveeProjectTwinPayload({
+      project: {
+        id: 'proj-q-draft',
+        name: '天玺 1-801',
+        pointMap,
+        twin3d: shell,
+      },
+      products: productsWithImg,
+      quotes: [
+        {
+          id: 'q-draft',
+          title: '初版预算单',
+          status: 'draft',
+          items: [
+            {
+              id: 'qi-1',
+              product: 'prod-dl-1',
+              deviceType: 'downlight',
+              name: 'Yeelight M2 射灯版',
+              sku: 'YLTD-PRO-M2',
+              price: 218,
+              quantity: 8,
+              image: { url: '/api/media/file/quote-override.jpg' },
+            },
+          ],
+        },
+      ],
+      redactForShare: false,
+    })
+
+    expect(draftPayload?.quoteContext?.hasQuote).toBe(true)
+    expect(draftPayload?.quoteContext?.isFinalized).toBe(false)
+    expect(draftPayload?.quoteContext?.lockDesignModes).toBe(false)
+    const dlDraft = draftPayload?.points?.find((p) => p.deviceType === 'downlight')
+    expect(dlDraft?.productName).toBe('Yeelight M2 射灯版')
+    expect(dlDraft?.productModel).toBe('YLTD-PRO-M2')
+    expect(dlDraft?.unitPrice).toBe(218)
+    expect(dlDraft?.quoteQty).toBe(8)
+    expect(dlDraft?.quoteId).toBe('q-draft')
+    expect(dlDraft?.quoteItemId).toBe('qi-1')
+    expect(dlDraft?.productImageUrl).toBe('/api/media/file/quote-override.jpg')
+    expect(draftPayload?.shell.lightingDesignMode).toBe('main_light')
+
+    // 2. 已定稿报价阶段（finalQuote 选定或 status === 'accepted'）：锁定并收敛为无主灯 + 中央空调，且分享下严格脱敏
+    const finalSharePayload = buildEeveeProjectTwinPayload({
+      project: {
+        id: 'proj-q-final',
+        name: '天玺 1-801',
+        pointMap,
+        finalQuote: 'q-final',
+        twin3d: shell,
+      },
+      products: productsWithImg,
+      quotes: [
+        {
+          id: 'q-final',
+          title: '2026定稿清单',
+          status: 'accepted',
+          items: [
+            {
+              id: 'qi-final-1',
+              product: 'prod-dl-1',
+              deviceType: 'downlight',
+              name: 'Yeelight M2 定稿款',
+              sku: 'YLTD-FINAL',
+              price: 199,
+              quantity: 12,
+            },
+          ],
+        },
+      ],
+      redactForShare: true,
+    })
+
+    expect(finalSharePayload?.quoteContext?.isFinalized).toBe(true)
+    expect(finalSharePayload?.quoteContext?.lockDesignModes).toBe(true)
+    expect(finalSharePayload?.quoteContext?.lockReason).toBe(
+      '已按定稿报价锁定，如需调整请先修改点位图与报价单',
+    )
+    expect(finalSharePayload?.quoteContext?.derivedLightingMode).toBe('no_main_light')
+    expect(finalSharePayload?.quoteContext?.derivedAcMode).toBe('central')
+    expect(finalSharePayload?.shell.lightingDesignMode).toBe('no_main_light')
+    expect(finalSharePayload?.shell.acDesignMode).toBe('central')
+    const json = JSON.stringify(finalSharePayload)
+    expect(json).not.toContain('"cost"')
+    expect(json).not.toContain('92')
   })
 })
