@@ -358,7 +358,9 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
                               ? '预览风格'
                               : plugin.id === 'ai-copilot'
                                 ? '打开 AI 对话'
-                                : '打开点位图'
+                                : plugin.id === 'twin-3d'
+                                  ? '打开 3D 空间'
+                                  : '打开点位图'
                         return (
                           <div
                             key={proj.id}

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react'
 import Link from 'next/link'
-import { Check, ChevronRight, Pencil } from 'lucide-react'
+import { Box, Check, ChevronRight, Pencil } from 'lucide-react'
 
 import { BetaDocLink } from '@/components/beta-doc-link'
 import { Badge } from '@astryxdesign/core/Badge'
@@ -68,12 +68,14 @@ export function ProjectOverview({
   form,
   owners,
   readOnly,
+  twin3dEnabled = false,
   danger,
 }: {
   data: ProjectOverviewData
   form: ProjectFormValues
   owners?: { value: string; label: string }[]
   readOnly: boolean
+  twin3dEnabled?: boolean
   danger?: React.ReactNode
 }) {
   const [editing, setEditing] = useState(false)
@@ -108,16 +110,27 @@ export function ProjectOverview({
             <span>{data.roleText}</span>
           </p>
         </div>
-        {readOnly ? null : (
-          <Button
-            ref={editButton}
-            variant="secondary"
-            size="sm"
-            onClick={() => setEditing(true)}
-            icon={<Pencil />}
-            label="编辑信息"
-          />
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {twin3dEnabled ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              href={`/projects/${data.id}/twin-3d`}
+              icon={<Box />}
+              label="3D 空间"
+            />
+          ) : null}
+          {readOnly ? null : (
+            <Button
+              ref={editButton}
+              variant="secondary"
+              size="sm"
+              onClick={() => setEditing(true)}
+              icon={<Pencil />}
+              label="编辑信息"
+            />
+          )}
+        </div>
       </header>
 
       <div className="grid gap-4 lg:grid-cols-3">

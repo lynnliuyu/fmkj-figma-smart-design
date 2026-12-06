@@ -5,6 +5,7 @@ import { FINAL_QUOTE_SOURCE_LABEL, resolveFinalQuote } from '@/lib/deliverables'
 import { roleLabel } from '@/lib/project-access'
 import { projectDisplayName } from '@/lib/project-name'
 import { yuan } from '@/lib/quotes'
+import { getPluginFlags } from '@/plugins/state'
 
 import { DeleteProject } from './delete-project'
 import { getProject, getProjectDeals } from './project-data'
@@ -13,12 +14,14 @@ import { ProjectOverview, type ProjectOverviewData } from './project-overview'
 /** 项目信息页：默认展示项目档案与交付进度，点「编辑信息」才进入表单；删除项目在编辑视图底部。 */
 export default async function ProjectInfoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const [{ project, role, readOnly, archived, collaboratorCount }, deals] = await Promise.all([
-    getProject(id),
-    getProjectDeals(id),
-  ])
+  const [{ user, project, role, readOnly, archived, collaboratorCount }, deals] = await Promise.all(
+    [getProject(id), getProjectDeals(id)],
+  )
   const pid = String(project.id)
-  const ownerOptions = role === 'owner' ? await getProjectOwnerOptions(project as never) : undefined
+  const [ownerOptions, flags] = await Promise.all([
+    role === 'owner' ? getProjectOwnerOptions(project as never) : Promise.resolve(undefined),
+    getPluginFlags(relId(project.owner) || user.id),
+  ])
 
   const { contract, quotes } = deals
   const final = resolveFinalQuote(quotes, {
@@ -112,6 +115,7 @@ export default async function ProjectInfoPage({ params }: { params: Promise<{ id
       data={data}
       owners={ownerOptions}
       readOnly={readOnly}
+      twin3dEnabled={Boolean(flags['twin-3d'])}
       form={{
         id: pid,
         name: project.name,

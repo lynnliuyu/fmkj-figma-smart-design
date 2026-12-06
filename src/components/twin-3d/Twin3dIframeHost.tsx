@@ -1,0 +1,296 @@
+'use client'
+
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+
+import {
+  buildTwin3dIframeSrc,
+  EEVEE_TWIN3D_PROTOCOL_VERSION,
+  isTrustedTwinMessageEvent,
+  resolveTwin3dExpectedOrigin,
+  type EeveeProjectTwinPayload,
+  type Twin3dInboundMessage,
+  type Twin3dOutboundMessage,
+  type Twin3dOutboundPointSelected,
+  type Twin3dOutboundSnapshotReady,
+} from '@/lib/twin3d-payload'
+import { cn } from '@/lib/utils'
+
+export type Twin3dIframeHandle = {
+  highlightPoints: (pointIds: string[], focus?: boolean) => void
+  setViewMode: (viewMode: '2d' | '3d', animate?: boolean) => void
+  requestSnapshot: (maxWidth?: number) => Promise<Twin3dOutboundSnapshotReady>
+  isReady: () => boolean
+}
+
+type SnapshotWaiter = {
+  resolve: (result: Twin3dOutboundSnapshotReady) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
+export const Twin3dIframeHost = forwardRef<
+  Twin3dIframeHandle,
+  {
+    mode: 'design' | 'share'
+    payload: EeveeProjectTwinPayload | null
+    shareTitle?: string
+    initialViewMode?: '2d' | '3d'
+    className?: string
+    iframeClassName?: string
+    onReady?: () => void
+    onPointSelected?: (msg: Twin3dOutboundPointSelected) => void
+    onViewModeChanged?: (viewMode: '2d' | '3d') => void
+  }
+>(function Twin3dIframeHost(
+  {
+    mode,
+    payload,
+    shareTitle,
+    initialViewMode = '3d',
+    className,
+    iframeClassName,
+    onReady,
+    onPointSelected,
+    onViewModeChanged,
+  },
+  ref,
+) {
+  const iframeRef = useRef<HTMLIFrameElement>(null)
+  const [hostOrigin, setHostOrigin] = useState('')
+  const [ready, setReady] = useState(false)
+  const readyRef = useRef(false)
+  const payloadRef = useRef(payload)
+  const payloadDigest = useMemo(() => (payload ? JSON.stringify(payload) : null), [payload])
+  const payloadDigestRef = useRef<string | null>(payloadDigest)
+  const sentInitKeyRef = useRef<string | null>(null)
+  const initialViewModeRef = useRef(initialViewMode)
+  const modeRef = useRef(mode)
+  const onReadyRef = useRef(onReady)
+  const onPointSelectedRef = useRef(onPointSelected)
+  const onViewModeChangedRef = useRef(onViewModeChanged)
+  const snapshotWaitersRef = useRef<Map<string, SnapshotWaiter>>(new Map())
+
+  useEffect(() => {
+    payloadRef.current = payload
+    payloadDigestRef.current = payloadDigest
+  }, [payload, payloadDigest])
+
+  useEffect(() => {
+    initialViewModeRef.current = initialViewMode
+    modeRef.current = mode
+    onReadyRef.current = onReady
+    onPointSelectedRef.current = onPointSelected
+    onViewModeChangedRef.current = onViewModeChanged
+  }, [initialViewMode, mode, onReady, onPointSelected, onViewModeChanged])
+
+  useEffect(() => {
+    setHostOrigin(window.location.origin)
+  }, [])
+
+  const configuredUrl = process.env.NEXT_PUBLIC_TWIN_3D_URL || undefined
+
+  const iframeSrc = useMemo(() => {
+    if (!hostOrigin) return null
+    return buildTwin3dIframeSrc({
+      mode,
+      hostOrigin,
+      title: shareTitle,
+      configuredUrl,
+    })
+  }, [hostOrigin, mode, shareTitle, configuredUrl])
+
+  const expectedOrigin = useMemo(() => {
+    if (!hostOrigin || !iframeSrc) return ''
+    return resolveTwin3dExpectedOrigin(iframeSrc, hostOrigin)
+  }, [hostOrigin, iframeSrc])
+
+  const postToTwin = (msg: Twin3dInboundMessage) => {
+    const win = iframeRef.current?.contentWindow
+    if (!win || !expectedOrigin) return false
+    win.postMessage(msg, expectedOrigin)
+    return true
+  }
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      highlightPoints: (pointIds, focus = true) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:highlight_points',
+          pointIds,
+          focus,
+        })
+      },
+      setViewMode: (viewMode, animate = true) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:set_view_mode',
+          viewMode,
+          animate,
+        })
+      },
+      requestSnapshot: (maxWidth = 2048) => {
+        const requestId = `snap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+        return new Promise<Twin3dOutboundSnapshotReady>((resolve) => {
+          const timer = setTimeout(() => {
+            snapshotWaitersRef.current.delete(requestId)
+            resolve({
+              protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+              kind: 'twin:snapshot_ready',
+              requestId,
+              ok: false,
+              error: '3D 渲染截图响应超时，请稍后重试',
+            })
+          }, 15_000)
+
+          snapshotWaitersRef.current.set(requestId, { resolve, timer })
+          const sent = postToTwin({
+            protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+            kind: 'eevee:request_snapshot',
+            requestId,
+            maxWidth,
+          })
+          if (!sent) {
+            clearTimeout(timer)
+            snapshotWaitersRef.current.delete(requestId)
+            resolve({
+              protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+              kind: 'twin:snapshot_ready',
+              requestId,
+              ok: false,
+              error: '3D 视口尚未就绪',
+            })
+          }
+        })
+      },
+      isReady: () => readyRef.current,
+    }),
+    // expectedOrigin 更新后重新暴露最新 targetOrigin
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [expectedOrigin],
+  )
+
+  const sendInitOnce = useCallback(() => {
+    const currentPayload = payloadRef.current
+    const digest = payloadDigestRef.current
+    const win = iframeRef.current?.contentWindow
+    if (!readyRef.current || !currentPayload || !digest || !expectedOrigin || !win) return
+    const key = `${modeRef.current}:${digest}`
+    if (sentInitKeyRef.current === key) return
+    sentInitKeyRef.current = key
+    win.postMessage(
+      {
+        protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+        kind: 'eevee:init_from_project',
+        project: currentPayload,
+        embedMode: modeRef.current,
+        initialViewMode: initialViewModeRef.current,
+      } satisfies Twin3dInboundMessage,
+      expectedOrigin,
+    )
+  }, [expectedOrigin])
+
+  useEffect(() => {
+    if (!expectedOrigin) return
+    const waiters = snapshotWaitersRef.current
+
+    const handleMessage = (event: MessageEvent) => {
+      if (!isTrustedTwinMessageEvent(event, expectedOrigin, iframeRef.current?.contentWindow)) {
+        return
+      }
+      const msg = event.data as Twin3dOutboundMessage | null
+      if (!msg || typeof msg !== 'object' || msg.protocol !== EEVEE_TWIN3D_PROTOCOL_VERSION) {
+        return
+      }
+
+      if (msg.kind === 'twin:ready') {
+        // loadEeveeProject/loadFloorPlan 完成后引擎会再次广播 twin:ready，需去重防止死循环与高亮状态被清空
+        readyRef.current = true
+        setReady(true)
+        onReadyRef.current?.()
+        sendInitOnce()
+        return
+      }
+
+      if (msg.kind === 'twin:point_selected') {
+        onPointSelectedRef.current?.(msg as Twin3dOutboundPointSelected)
+        return
+      }
+
+      if (msg.kind === 'twin:view_mode_changed') {
+        const vm = (msg as { viewMode?: unknown }).viewMode
+        if (vm === '2d' || vm === '3d') {
+          onViewModeChangedRef.current?.(vm)
+        }
+        return
+      }
+
+      if (msg.kind === 'twin:snapshot_ready') {
+        const snapMsg = msg as Twin3dOutboundSnapshotReady
+        const waiter = waiters.get(snapMsg.requestId)
+        if (waiter) {
+          clearTimeout(waiter.timer)
+          waiters.delete(snapMsg.requestId)
+          waiter.resolve(snapMsg)
+        }
+      }
+    }
+
+    window.addEventListener('message', handleMessage)
+    return () => {
+      window.removeEventListener('message', handleMessage)
+    }
+  }, [expectedOrigin, sendInitOnce])
+
+  useEffect(() => {
+    const waiters = snapshotWaitersRef.current
+    return () => {
+      for (const w of waiters.values()) clearTimeout(w.timer)
+      waiters.clear()
+    }
+  }, [])
+
+  // 引擎已 ready 后，若项目载荷本身发生实质变化（如刚载入示范壳或更新点位），单次同步新载荷
+  useEffect(() => {
+    if (!ready) return
+    sendInitOnce()
+  }, [ready, payloadDigest, expectedOrigin, mode, sendInitOnce])
+
+  return (
+    <div
+      data-slot="twin3d-iframe-host"
+      data-ready={ready ? 'true' : 'false'}
+      className={cn(
+        'relative w-full overflow-hidden rounded-xl border border-border bg-muted/20',
+        className,
+      )}
+    >
+      {iframeSrc ? (
+        <iframe
+          ref={iframeRef}
+          src={iframeSrc}
+          title={shareTitle ? `${shareTitle} · 3D 空间漫游` : 'Eevee 3D 智控空间'}
+          className={cn('block h-[560px] w-full border-0 lg:h-[680px]', iframeClassName)}
+          allow="fullscreen"
+        />
+      ) : (
+        <div
+          className={cn(
+            'grid h-[560px] place-items-center text-sm text-muted-foreground lg:h-[680px]',
+            iframeClassName,
+          )}
+        >
+          正在准备 3D 空间视口…
+        </div>
+      )}
+    </div>
+  )
+})

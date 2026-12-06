@@ -23,9 +23,6 @@
       "generate_image": 0,
       "list_point_map": 0.2,
       "edit_point_map": 1,
-      "delete_project": 1,
-      "delete_quote": 0.5,
-      "delete_contract": 0.5,
       "create_product": 1,
       "update_product": 0.5,
       "update_project_archive_settings": 0.5,
@@ -1020,65 +1017,6 @@
             }
           }
         }
-      }
-    },
-    {
-      "name": "delete_project",
-      "title": "删除项目",
-      "pluginId": null,
-      "cost": 1,
-      "scope": "project",
-      "mutates": true,
-      "permissions": ["projects:write"],
-      "description": "永久删除一个项目。当用户明确说「把这个项目删了」「这个项目不要了」「删掉项目 XX」时调用。只有项目负责人（owner）可以删除；项目下已有已签订的合同时会被拒绝，此时应提示用户改用「归档」。删除时会级联删除项目下的报价单和未签合同，AI 对话保留但解除项目关联，操作不可撤销。",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "projectId": {
-            "type": "string",
-            "description": "项目 ID（可选，不传则使用当前对话关联的项目）"
-          }
-        }
-      }
-    },
-    {
-      "name": "delete_quote",
-      "title": "删除报价单",
-      "pluginId": null,
-      "cost": 0.5,
-      "scope": "workspace",
-      "mutates": true,
-      "permissions": ["quotes:write"],
-      "description": "永久删除一份报价单。当用户说「这份报价删掉」「第二版报价不要了」「把旧报价清掉」时调用。只能删除自己有权访问的项目里的报价；已用于任何合同（尤其是已签订合同）的报价不能删除，此时应提示用户先删除/撤销合同。操作不可撤销。",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "quoteId": {
-            "type": "string",
-            "description": "要删除的报价单 ID（可通过 get_project_details 查询）"
-          }
-        },
-        "required": ["quoteId"]
-      }
-    },
-    {
-      "name": "delete_contract",
-      "title": "删除合同",
-      "pluginId": null,
-      "cost": 0.5,
-      "scope": "workspace",
-      "mutates": true,
-      "permissions": ["contracts:write"],
-      "description": "永久删除一份施工合同。当用户说「合同删了重做」「这份合同不要了」时调用。只能删除自己有权访问的项目里的合同；已签订的合同严禁删除，必须先撤销签订（改回草稿）才能删除。操作不可撤销。",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "contractId": {
-            "type": "string",
-            "description": "要删除的合同 ID（可通过 get_project_details 查询）"
-          }
-        },
-        "required": ["contractId"]
       }
     },
     {

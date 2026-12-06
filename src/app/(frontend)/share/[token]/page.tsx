@@ -8,6 +8,7 @@ import { PlanDemo } from '@/components/landing/plan-demo'
 import { ProposalShowcase } from '@/components/landing/proposal-showcase'
 import { QuoteShowcase } from '@/components/landing/quote-showcase'
 import { money, Section } from '@/components/landing/section'
+import { ShareTwin3dTabs } from '@/components/twin-3d/ShareTwin3dTabs'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { MINIMAL_STYLE } from '@/documents/minimal'
@@ -33,6 +34,7 @@ import { SharedLinkExpired } from './share-gate'
 import { UnlockForm } from './unlock-form'
 import { isShareUnlocked } from './actions'
 import { parseShareConfig, shareLinkState, type ShareLinkState } from '@/lib/project-access'
+import { isValidTwin3dShell } from '@/lib/twin3d-payload'
 
 export const metadata: Metadata = {
   title: `方案与报价预览 · ${APP_NAME}`,
@@ -265,6 +267,7 @@ async function loadSharedShowcase(token: string) {
 
   // 演示链接（/share/demo）只能浏览，不能提交意向
   const shareCfg = parseShareConfig((project as unknown as { shareConfig?: unknown }).shareConfig)
+  const hasTwin3d = isValidTwin3dShell((project as unknown as { twin3d?: unknown }).twin3d)
   return {
     data,
     company,
@@ -274,6 +277,7 @@ async function loadSharedShowcase(token: string) {
     state,
     passwordHash: shareCfg.passwordHash ?? null,
     preset,
+    hasTwin3d,
   }
 }
 
@@ -366,7 +370,23 @@ export default async function ClientSharePage({ params }: { params: Promise<{ to
               ) : null}
             </div>
 
-            {data.sheets.length > 0 ? (
+            {shared.hasTwin3d ? (
+              <div className="mt-8">
+                <ShareTwin3dTabs
+                  shareToken={token}
+                  shareTitle={data.project.name}
+                  planeSlot={
+                    data.sheets.length > 0 ? (
+                      <PlanDemo data={data} />
+                    ) : (
+                      <div className="grid h-64 place-items-center rounded-xl border border-border bg-muted/20 p-6 text-sm text-muted-foreground">
+                        当前方案暂无 2D 点位图，可切换到「3D 空间漫游」查看立体效果。
+                      </div>
+                    )
+                  }
+                />
+              </div>
+            ) : data.sheets.length > 0 ? (
               <div className="mt-8">
                 <PlanDemo data={data} />
               </div>

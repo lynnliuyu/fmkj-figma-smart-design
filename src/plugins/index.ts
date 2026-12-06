@@ -1,6 +1,7 @@
 import { dwgConverterPlugin } from './dwg-converter'
 import { PLUGIN_AI_SPECS } from './ai-catalog'
 import { PLUGIN_DOC_STYLES } from './doc-styles/styles'
+import { TWIN_3D_PLUGIN_META } from './twin-3d'
 import type { AppPlugin, PluginId } from './types'
 
 export type { AppPlugin, PluginCategory, PluginId, PluginStage } from './types'
@@ -173,6 +174,7 @@ const RAW_PLUGINS: AppPlugin[] = [
       '多版 ZIP 打包',
     ],
   },
+  TWIN_3D_PLUGIN_META,
 ]
 
 export const PLUGINS: AppPlugin[] = RAW_PLUGINS.map((p) => ({

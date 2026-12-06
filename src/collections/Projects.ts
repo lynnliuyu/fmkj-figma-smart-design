@@ -7,6 +7,7 @@ import {
 } from 'payload'
 
 import { cmsAdminOrMember, fieldCmsAdminOnly, isCmsAdmin, isMember, relId } from '@/lib/access'
+import { CACHE_TAGS, expireTag } from '@/lib/cache-tags'
 import { countScenePoints } from '@/lib/point-count'
 import { canEditProject, canManageProject, type CollaboratorItem } from '@/lib/project-access'
 import { ARCHIVED_MESSAGE } from '@/lib/project-guards'
@@ -156,6 +157,22 @@ export const Projects: CollectionConfig = {
         return data
       },
     ],
+    afterChange: [
+      ({ doc }) => {
+        if ((doc as { isDemoTemplate?: boolean } | null)?.isDemoTemplate) {
+          expireTag(CACHE_TAGS.showcase)
+        }
+        return doc
+      },
+    ],
+    afterDelete: [
+      ({ doc }) => {
+        if ((doc as { isDemoTemplate?: boolean } | null)?.isDemoTemplate) {
+          expireTag(CACHE_TAGS.showcase)
+        }
+        return doc
+      },
+    ],
   },
   fields: [
     {
@@ -289,6 +306,14 @@ export const Projects: CollectionConfig = {
       name: 'pointMap',
       label: '点位图',
       type: 'json',
+      admin: { hidden: true },
+    },
+    {
+      // 纯 3D 建筑与氛围软装壳（墙体、门窗、纯白模家具）；不存储商品 SKU 或价格。
+      name: 'twin3d',
+      label: '3D 空间模型壳',
+      type: 'json',
+      defaultValue: () => null,
       admin: { hidden: true },
     },
     {

@@ -1,0 +1,656 @@
+import { isDeviceType } from '@/lib/device-types'
+import { resolvePoint, parseDefaults, type ResolvableProduct } from '@/lib/point-map-items'
+import {
+  normalizeScene,
+  sceneAreas,
+  scenePoints,
+  sceneSheets,
+  type StoredScene,
+} from '@/lib/point-scene'
+import { projectDisplayName } from '@/lib/project-name'
+
+export const EEVEE_TWIN3D_PROTOCOL_VERSION = '1.0' as const
+
+export type Twin3dEmbedMode = 'standalone' | 'design' | 'share' | 'live'
+
+export type Twin3dVec2Mm = [number, number]
+
+export type Twin3dWallSpec = {
+  id: string
+  start: Twin3dVec2Mm
+  end: Twin3dVec2Mm
+  type?: 'exterior' | 'interior' | 'partition' | 'half'
+  thickness?: number
+  height?: number
+  cutawayPriority?: 'auto' | 'always_cut' | 'never_cut'
+}
+
+export type Twin3dOpeningSpec = {
+  id: string
+  wallId: string
+  type:
+    | 'entry_door'
+    | 'interior_door'
+    | 'sliding_door'
+    | 'archway'
+    | 'standard_window'
+    | 'bay_window'
+    | 'floor_window'
+  offsetAlongWall: number
+  width?: number
+  height?: number
+  sillHeight?: number
+  swingSide?: 'left' | 'right'
+  hingeAt?: 'start' | 'end'
+  openAngleDeg?: number
+}
+
+export type Twin3dRoomSpec = {
+  id: string
+  name: string
+  type:
+    | 'living'
+    | 'dining'
+    | 'living_dining'
+    | 'bedroom'
+    | 'master_bedroom'
+    | 'study'
+    | 'kitchen'
+    | 'bathroom'
+    | 'entry'
+    | 'balcony'
+    | 'hallway'
+  polygon: Twin3dVec2Mm[]
+  ceilingHeight?: number
+  floorElevationMm?: number
+  isWetArea?: boolean
+}
+
+export type Twin3dPlacementSpec =
+  | {
+      mode: 'wall_attach'
+      wallId: string
+      side?: 'left' | 'right'
+      roomId?: string
+      anchor?: 'start' | 'end' | 'center' | 'opening_latch' | 'opening_hinge' | 'opening_center'
+      openingId?: string
+      offsetAlongWall?: number
+      wallGap?: number
+      elevation?: number
+      extraRotationDeg?: number
+    }
+  | {
+      mode: 'corner_attach'
+      wallAId: string
+      wallBId: string
+      primaryWall?: 'A' | 'B'
+      roomId?: string
+      offsetAlongPrimary?: number
+      offsetFromSecondary?: number
+      elevation?: number
+    }
+  | {
+      mode: 'relative_to'
+      targetItemId: string
+      relation: 'front' | 'back' | 'left' | 'right' | 'above' | 'on_top' | 'center_above'
+      gap?: number
+      lateralOffset?: number
+      rotationOffsetDeg?: number
+      elevation?: number
+    }
+  | {
+      mode: 'world'
+      position: Twin3dVec2Mm
+      rotationDeg?: number
+      elevation?: number
+    }
+
+export type Twin3dFurnitureSpec = {
+  id: string
+  assetId: string
+  label?: string
+  roomId?: string
+  placement: Twin3dPlacementSpec
+  size?: { width?: number; depth?: number; height?: number }
+  params?: Record<string, number | string | boolean>
+  sourceZoneId?: string
+}
+
+export type Twin3dZoneInvocation = {
+  id: string
+  presetId: string
+  roomId: string
+  primaryWallId: string
+  secondaryWallId?: string
+  oppositeWallId?: string
+  offsetAlongWall?: number
+  mirror?: boolean
+  options?: Record<string, number | string | boolean>
+}
+
+export type Twin3dBackdrop2d = {
+  imageUrl: string
+  sourceWidth: number
+  sourceHeight: number
+  cropPx?: { left: number; top: number; right: number; bottom: number }
+  wallBoundsPx?: { west: number; east: number; north: number; south: number }
+  wallBoundsMm?: { minX: number; maxX: number; minY: number; maxY: number }
+}
+
+export type Twin3dShell = {
+  backdrop2d?: Twin3dBackdrop2d
+  walls: Twin3dWallSpec[]
+  openings: Twin3dOpeningSpec[]
+  rooms?: Twin3dRoomSpec[]
+  furniture?: Twin3dFurnitureSpec[]
+  zones?: Twin3dZoneInvocation[]
+  lightingDesignMode?: 'main_light' | 'no_main_light'
+  acDesignMode?: 'central' | 'wall_split'
+  standards?: {
+    architecture?: Record<string, number>
+    mep?: Record<string, number>
+    ergonomics?: Record<string, number>
+  }
+  itemColorOverrides?: Record<string, string>
+  entityBindings?: Record<string, string>
+}
+
+export type EeveeSheetPayload = {
+  id: string
+  name: string
+  imageUrl?: string | null
+  width: number
+  height: number
+  x?: number
+  y?: number
+  mmPerUnit?: number | null
+  sourceWidth?: number
+  sourceHeight?: number
+  contentBox?: { x: number; y: number; width: number; height: number }
+}
+
+export type EeveeAreaPayload = {
+  id: string
+  name: string
+  areaType: string
+  x: number
+  y: number
+  width: number
+  height: number
+  poly?: Array<[number, number]>
+}
+
+export type EeveePointPayload = {
+  id: string
+  code: string
+  deviceType: string
+  productId?: string | null
+  productName?: string | null
+  brandName?: string | null
+  unitPrice?: number | null
+  areaId?: string | null
+  cx?: number
+  cy?: number
+  rx?: number | null
+  ry?: number | null
+  angle?: number
+}
+
+export type EeveeProjectTwinPayload = {
+  projectId: string
+  projectName: string
+  community?: string
+  platform?: string
+  sheet?: EeveeSheetPayload | null
+  areas?: EeveeAreaPayload[]
+  points?: EeveePointPayload[]
+  shell: Twin3dShell
+}
+
+export type Twin3dOutboundPointSelected = {
+  protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+  kind: 'twin:point_selected'
+  pointId: string | null
+  pointCode?: string
+  deviceType?: string
+  productId?: string | null
+  productName?: string | null
+  itemId?: string | null
+  roomId?: string | null
+}
+
+export type Twin3dOutboundSnapshotReady = {
+  protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+  kind: 'twin:snapshot_ready'
+  requestId: string
+  ok: boolean
+  dataUrl?: string
+  width?: number
+  height?: number
+  error?: string
+}
+
+export type Twin3dOutboundMessage =
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'twin:ready'
+      planId: string
+      entityCount: number
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'twin:view_mode_changed'
+      viewMode: '2d' | '3d'
+    }
+  | Twin3dOutboundPointSelected
+  | Twin3dOutboundSnapshotReady
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: string
+      [key: string]: unknown
+    }
+
+export type Twin3dInboundMessage =
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:init_from_project'
+      project: EeveeProjectTwinPayload
+      embedMode?: Twin3dEmbedMode
+      initialViewMode?: '2d' | '3d'
+      autoPlayMorph?: boolean
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:highlight_points'
+      pointIds: string[]
+      focus?: boolean
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:set_view_mode'
+      viewMode: '2d' | '3d'
+      animate?: boolean
+      durationSec?: number
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:request_snapshot'
+      requestId: string
+      maxWidth?: number
+    }
+
+const FORBIDDEN_TOP_KEYS = new Set([
+  'points',
+  'pointMap',
+  'quotes',
+  'quote',
+  'productId',
+  'sku',
+  'price',
+  'unitPrice',
+  'cost',
+  'costPrice',
+  'smartDevices',
+  'products',
+])
+
+const FORBIDDEN_FURNITURE_KEYS = new Set([
+  'productId',
+  'sku',
+  'price',
+  'unitPrice',
+  'cost',
+  'costPrice',
+  'deviceType',
+])
+
+function isVec2(v: unknown): v is Twin3dVec2Mm {
+  return (
+    Array.isArray(v) &&
+    v.length === 2 &&
+    typeof v[0] === 'number' &&
+    Number.isFinite(v[0]) &&
+    typeof v[1] === 'number' &&
+    Number.isFinite(v[1])
+  )
+}
+
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v && typeof v === 'object' && !Array.isArray(v))
+}
+
+/** 禁止把 SKU、单价、成本或点位集合塞进 Projects.twin3d 纯空间白模壳 */
+export function hasForbiddenShellCommerceData(raw: unknown): boolean {
+  if (!isPlainRecord(raw)) return false
+  for (const key of Object.keys(raw)) {
+    if (FORBIDDEN_TOP_KEYS.has(key)) return true
+  }
+  if (Array.isArray(raw.furniture)) {
+    for (const item of raw.furniture) {
+      if (!isPlainRecord(item)) return true
+      for (const k of Object.keys(item)) {
+        if (FORBIDDEN_FURNITURE_KEYS.has(k)) return true
+      }
+    }
+  }
+  return false
+}
+
+export function isValidTwin3dShell(raw: unknown): raw is Twin3dShell {
+  if (!isPlainRecord(raw)) return false
+  if (hasForbiddenShellCommerceData(raw)) return false
+  if (!Array.isArray(raw.walls) || raw.walls.length === 0) return false
+  if (!Array.isArray(raw.openings)) return false
+
+  for (const w of raw.walls) {
+    if (!isPlainRecord(w)) return false
+    if (typeof w.id !== 'string' || !w.id.trim()) return false
+    if (!isVec2(w.start) || !isVec2(w.end)) return false
+  }
+  for (const o of raw.openings) {
+    if (!isPlainRecord(o)) return false
+    if (typeof o.id !== 'string' || !o.id.trim()) return false
+    if (typeof o.wallId !== 'string' || !o.wallId.trim()) return false
+    if (typeof o.type !== 'string' || !o.type.trim()) return false
+    if (typeof o.offsetAlongWall !== 'number' || !Number.isFinite(o.offsetAlongWall)) return false
+  }
+  if (raw.rooms !== undefined) {
+    if (!Array.isArray(raw.rooms)) return false
+    for (const r of raw.rooms) {
+      if (!isPlainRecord(r)) return false
+      if (typeof r.id !== 'string' || !r.id.trim()) return false
+      if (typeof r.name !== 'string' || !r.name.trim()) return false
+      if (typeof r.type !== 'string' || !r.type.trim()) return false
+      if (!Array.isArray(r.polygon) || r.polygon.length < 3 || !r.polygon.every(isVec2)) {
+        return false
+      }
+    }
+  }
+  if (raw.furniture !== undefined) {
+    if (!Array.isArray(raw.furniture)) return false
+    for (const item of raw.furniture) {
+      if (!isPlainRecord(item)) return false
+      if (typeof item.id !== 'string' || !item.id.trim()) return false
+      if (typeof item.assetId !== 'string' || !item.assetId.trim()) return false
+      if (!isPlainRecord(item.placement) || typeof item.placement.mode !== 'string') return false
+    }
+  }
+  return true
+}
+
+/**
+ * 清洗并规范化存入 / 读出的纯空间 3D 壳：
+ * - 白名单抽取建筑与白模软装字段；
+ * - 分享模式下额外剥离 entityBindings（HA 内部实体绑定）。
+ */
+export function normalizeTwin3dShell(
+  raw: unknown,
+  opts?: { redactForShare?: boolean },
+): Twin3dShell | null {
+  if (!isValidTwin3dShell(raw)) return null
+  const r = raw as Twin3dShell
+  const shell: Twin3dShell = {
+    walls: r.walls.map((w) => ({
+      id: w.id,
+      start: [w.start[0], w.start[1]],
+      end: [w.end[0], w.end[1]],
+      ...(w.type ? { type: w.type } : {}),
+      ...(typeof w.thickness === 'number' && w.thickness > 0 ? { thickness: w.thickness } : {}),
+      ...(typeof w.height === 'number' && w.height > 0 ? { height: w.height } : {}),
+      ...(w.cutawayPriority ? { cutawayPriority: w.cutawayPriority } : {}),
+    })),
+    openings: r.openings.map((o) => ({
+      id: o.id,
+      wallId: o.wallId,
+      type: o.type,
+      offsetAlongWall: o.offsetAlongWall,
+      ...(typeof o.width === 'number' && o.width > 0 ? { width: o.width } : {}),
+      ...(typeof o.height === 'number' && o.height > 0 ? { height: o.height } : {}),
+      ...(typeof o.sillHeight === 'number' && o.sillHeight >= 0
+        ? { sillHeight: o.sillHeight }
+        : {}),
+      ...(o.swingSide ? { swingSide: o.swingSide } : {}),
+      ...(o.hingeAt ? { hingeAt: o.hingeAt } : {}),
+      ...(typeof o.openAngleDeg === 'number' ? { openAngleDeg: o.openAngleDeg } : {}),
+    })),
+  }
+
+  if (r.backdrop2d && isPlainRecord(r.backdrop2d) && typeof r.backdrop2d.imageUrl === 'string') {
+    shell.backdrop2d = { ...r.backdrop2d }
+  }
+  if (Array.isArray(r.rooms) && r.rooms.length > 0) {
+    shell.rooms = r.rooms.map((rm) => ({
+      id: rm.id,
+      name: rm.name,
+      type: rm.type,
+      polygon: rm.polygon.map(([px, py]) => [px, py]),
+      ...(typeof rm.ceilingHeight === 'number' && rm.ceilingHeight > 0
+        ? { ceilingHeight: rm.ceilingHeight }
+        : {}),
+      ...(typeof rm.floorElevationMm === 'number' && rm.floorElevationMm >= 0
+        ? { floorElevationMm: rm.floorElevationMm }
+        : {}),
+      ...(typeof rm.isWetArea === 'boolean' ? { isWetArea: rm.isWetArea } : {}),
+    }))
+  }
+  if (Array.isArray(r.furniture) && r.furniture.length > 0) {
+    shell.furniture = r.furniture.map((item) => ({
+      id: item.id,
+      assetId: item.assetId,
+      ...(typeof item.label === 'string' && item.label ? { label: item.label } : {}),
+      ...(typeof item.roomId === 'string' && item.roomId ? { roomId: item.roomId } : {}),
+      placement: { ...item.placement },
+      ...(item.size && isPlainRecord(item.size) ? { size: { ...item.size } } : {}),
+      ...(item.params && isPlainRecord(item.params) ? { params: { ...item.params } } : {}),
+      ...(typeof item.sourceZoneId === 'string' && item.sourceZoneId
+        ? { sourceZoneId: item.sourceZoneId }
+        : {}),
+    }))
+  }
+  if (Array.isArray(r.zones) && r.zones.length > 0) {
+    shell.zones = r.zones.map((z) => ({ ...z }))
+  }
+  if (r.lightingDesignMode === 'main_light' || r.lightingDesignMode === 'no_main_light') {
+    shell.lightingDesignMode = r.lightingDesignMode
+  }
+  if (r.acDesignMode === 'central' || r.acDesignMode === 'wall_split') {
+    shell.acDesignMode = r.acDesignMode
+  }
+  if (r.standards && isPlainRecord(r.standards)) {
+    shell.standards = { ...r.standards }
+  }
+  if (r.itemColorOverrides && isPlainRecord(r.itemColorOverrides)) {
+    const cleanColors: Record<string, string> = {}
+    for (const [k, v] of Object.entries(r.itemColorOverrides)) {
+      if (typeof v === 'string' && v.trim()) cleanColors[k] = v.trim()
+    }
+    if (Object.keys(cleanColors).length > 0) shell.itemColorOverrides = cleanColors
+  }
+  if (!opts?.redactForShare && r.entityBindings && isPlainRecord(r.entityBindings)) {
+    const cleanBindings: Record<string, string> = {}
+    for (const [k, v] of Object.entries(r.entityBindings)) {
+      if (typeof v === 'string' && v.trim()) cleanBindings[k] = v.trim()
+    }
+    if (Object.keys(cleanBindings).length > 0) shell.entityBindings = cleanBindings
+  }
+  return shell
+}
+
+export function resolveTwin3dEmbedBase(configuredUrl?: string | null): string {
+  const trimmed = configuredUrl?.trim()
+  return trimmed ? trimmed : '/twin-3d/index.html'
+}
+
+export function buildTwin3dIframeSrc(opts: {
+  mode: 'design' | 'share'
+  hostOrigin: string
+  title?: string
+  configuredUrl?: string | null
+}): string {
+  const base = resolveTwin3dEmbedBase(opts.configuredUrl)
+  const params = new URLSearchParams()
+  params.set('embed', opts.mode)
+  if (opts.hostOrigin) {
+    params.set('origin', opts.hostOrigin)
+  }
+  if (opts.mode === 'share') {
+    params.set('share', '1')
+    params.set('perm', 'view')
+    if (opts.title?.trim()) {
+      params.set('title', opts.title.trim())
+    }
+  }
+  const sep = base.includes('?') ? '&' : '?'
+  return `${base}${sep}${params.toString()}`
+}
+
+export function resolveTwin3dExpectedOrigin(iframeSrc: string, hostOrigin: string): string {
+  return new URL(iframeSrc, hostOrigin).origin
+}
+
+/** 严格校验证件：仅接受 origin 精确匹配（且非 'null'）并与 iframe contentWindow 一致的消息 */
+export function isTrustedTwinMessageEvent(
+  event: { origin: string; source?: unknown },
+  expectedOrigin: string,
+  iframeWindow?: unknown,
+): boolean {
+  if (!expectedOrigin || expectedOrigin === 'null') return false
+  if (!event.origin || event.origin === 'null') return false
+  if (event.origin !== expectedOrigin) return false
+  if (iframeWindow != null && event.source !== iframeWindow) return false
+  return true
+}
+
+export type Twin3dProjectSource = {
+  id: string | number
+  name: string
+  community?: string | null
+  platform?: string | null
+  pointMap?: unknown
+  defaultProducts?: unknown
+  twin3d?: unknown
+}
+
+export type Twin3dCatalogProduct = ResolvableProduct & {
+  brand?: { name?: string | null } | null
+}
+
+/**
+ * 黄金单源映射：
+ * 将 Eevee `Projects.pointMap` + `Products` + `Projects.twin3d` 实时组装为 `EeveeProjectTwinPayload`。
+ * - 所有智能设备点位与零售单价均来自 `pointMap` 与 `Products`；
+ * - 分享视图严格脱敏：屏蔽 `cost`/`costPrice`/`customerPhone`/`notes`/`shareConfig`/`entityBindings`。
+ */
+export function buildEeveeProjectTwinPayload(opts: {
+  project: Twin3dProjectSource
+  products: readonly Twin3dCatalogProduct[]
+  redactForShare?: boolean
+}): EeveeProjectTwinPayload | null {
+  const redact = opts.redactForShare === true
+  const shell = normalizeTwin3dShell(opts.project.twin3d, { redactForShare: redact })
+  if (!shell) return null
+
+  const rawScene = opts.project.pointMap as Partial<StoredScene> | null | undefined
+  const scene = normalizeScene(rawScene)
+  const sheets = sceneSheets(scene.elements, scene.files)
+  const areas = sceneAreas(scene.elements, sheets)
+  const points = scenePoints(scene.elements, sheets, areas)
+
+  const primarySheet = sheets.find((s) => s.url) ?? sheets[0] ?? null
+  let sheetPayload: EeveeSheetPayload | null = null
+  if (primarySheet) {
+    const rawSheetEl = scene.elements.find((e) => e.id === primarySheet.elementId)
+    const rawMmPerUnit = rawSheetEl?.customData?.mmPerUnit
+    const mmPerUnit =
+      typeof rawMmPerUnit === 'number' && Number.isFinite(rawMmPerUnit) && rawMmPerUnit > 0
+        ? rawMmPerUnit
+        : null
+    const safeUrl =
+      typeof primarySheet.url === 'string' &&
+      (primarySheet.url.startsWith('/') ||
+        primarySheet.url.startsWith('https://') ||
+        primarySheet.url.startsWith('http://'))
+        ? primarySheet.url
+        : null
+
+    sheetPayload = {
+      id: primarySheet.id,
+      name: primarySheet.name || '一层平面图',
+      imageUrl: safeUrl,
+      width: primarySheet.width > 0 ? primarySheet.width : 1200,
+      height: primarySheet.height > 0 ? primarySheet.height : 800,
+      x: primarySheet.x,
+      y: primarySheet.y,
+      mmPerUnit,
+      ...(primarySheet.sourceWidth ? { sourceWidth: primarySheet.sourceWidth } : {}),
+      ...(primarySheet.sourceHeight ? { sourceHeight: primarySheet.sourceHeight } : {}),
+      ...(primarySheet.contentBox ? { contentBox: primarySheet.contentBox } : {}),
+    }
+  }
+
+  const sheetAreas = primarySheet
+    ? areas.filter((a) => !a.sheetId || a.sheetId === primarySheet.id)
+    : areas
+  const sheetPoints = primarySheet
+    ? points.filter((p) => !p.sheetId || p.sheetId === primarySheet.id)
+    : points
+
+  const areasPayload: EeveeAreaPayload[] = sheetAreas.map((a) => ({
+    id: a.id,
+    name: a.name,
+    areaType: a.areaType,
+    x: a.x,
+    y: a.y,
+    width: a.width > 0 ? a.width : 1,
+    height: a.height > 0 ? a.height : 1,
+    ...(a.poly && a.poly.length >= 3 ? { poly: a.poly } : {}),
+  }))
+
+  const byId = new Map<string, Twin3dCatalogProduct>(opts.products.map((p) => [String(p.id), p]))
+  const defaults = parseDefaults(opts.project.defaultProducts)
+
+  const pointsPayload: EeveePointPayload[] = sheetPoints.map((pt) => {
+    const resolved = resolvePoint(
+      {
+        deviceType: isDeviceType(pt.deviceType) ? pt.deviceType : undefined,
+        productId: pt.productId ?? undefined,
+        pointCode: pt.code,
+      },
+      byId,
+      defaults,
+    )
+    const prod = resolved.productId ? byId.get(resolved.productId) : undefined
+    const retailPrice =
+      prod && typeof prod.price === 'number' && Number.isFinite(prod.price) ? prod.price : null
+
+    return {
+      id: pt.id,
+      code: pt.code,
+      deviceType: resolved.deviceType,
+      productId: resolved.productId,
+      productName: prod?.name ?? null,
+      brandName: prod?.brand?.name ?? null,
+      unitPrice: retailPrice,
+      areaId: pt.areaId ?? null,
+      cx: pt.cx,
+      cy: pt.cy,
+      rx: pt.rx,
+      ry: pt.ry,
+      ...(typeof pt.angle === 'number' && Number.isFinite(pt.angle) ? { angle: pt.angle } : {}),
+    }
+  })
+
+  const community = opts.project.community?.trim()
+  const platform = opts.project.platform?.trim()
+
+  return {
+    projectId: String(opts.project.id),
+    projectName: projectDisplayName(opts.project.name) || '智能家居项目',
+    ...(community ? { community } : {}),
+    ...(platform ? { platform } : {}),
+    sheet: sheetPayload,
+    areas: areasPayload,
+    points: pointsPayload,
+    shell,
+  }
+}

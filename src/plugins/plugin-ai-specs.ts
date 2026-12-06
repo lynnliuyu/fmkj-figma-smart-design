@@ -9,6 +9,7 @@ import {
 import { adminToolSpecs } from './ai-copilot/tools/admin-ai'
 import type { PluginAiSpec } from './ai-types'
 import { PLUGIN_DOC_STYLES } from './doc-styles/styles'
+import { TWIN_3D_AI_SPEC } from './twin-3d'
 import type { PluginId } from './types'
 
 /** 其余工程与文档插件的 AI 元数据声明（知识、指导与权限） */
@@ -101,4 +102,5 @@ export const EXTRA_PLUGIN_AI_SPECS: Partial<Record<PluginId, PluginAiSpec>> = {
     tools: [],
     skills: [],
   },
+  'twin-3d': TWIN_3D_AI_SPEC,
 }
