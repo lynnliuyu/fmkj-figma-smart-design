@@ -1,6 +1,6 @@
 'use client'
 
-import { cloneElement, isValidElement, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, cloneElement, isValidElement, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronLeft, Columns3, ExternalLink, Eye, Loader2 } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
@@ -30,7 +30,7 @@ export function Swatches({ colors, className }: { colors: string[]; className?: 
       )}
     >
       {colors.map((c, i) => (
-        <span key={i} className="size-3" style={{ backgroundColor: c }} />
+        <span key={`${c}-${i}`} className="size-3" style={{ backgroundColor: c }} />
       ))}
     </span>
   )
@@ -474,15 +474,17 @@ export function TemplatePicker({
                               )}
                             >
                               <div className="relative border-b bg-muted/40">
-                                {thumbs[t.value]}
+                                <Fragment key={`thumb-${t.value}`}>{thumbs[t.value]}</Fragment>
                                 {t.value === value ? (
                                   <Badge
+                                    key="current"
                                     className="absolute top-2 left-2 shadow-sm"
                                     label={'当前使用'}
                                   />
                                 ) : null}
                                 {compareMode ? (
                                   <span
+                                    key="compare"
                                     className={cn(
                                       'absolute top-2 right-2 flex size-5 items-center justify-center rounded-md border-2 bg-background shadow-sm',
                                       checked
