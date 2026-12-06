@@ -60,6 +60,7 @@ export function PrintToolbar({
   locked,
   note,
   picker,
+  extra,
 }: {
   back: { href: string; label: string }
   groups: { label: string; value: string; options: Option[] }[]
@@ -70,6 +71,8 @@ export function PrintToolbar({
   note?: string
   /** 放在「版式与选项」前面的选择器（例如带缩略图的方案模板选择器） */
   picker?: React.ReactNode
+  /** 紧邻模板选择器展示的附加操作控件（例如方案显示方案切换） */
+  extra?: React.ReactNode
 }) {
   const [busy, setBusy] = useState<'pdf' | 'img' | null>(null)
   const [exportResult, setExportResult] = useState<ExportResultState | null>(null)
@@ -378,6 +381,8 @@ export function PrintToolbar({
           ) : null}
 
           {picker}
+
+          {extra}
 
           {groups.length > 0 ? (
             <Popover
