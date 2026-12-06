@@ -46,10 +46,9 @@ export function LandingFooter({
       title: '开始使用',
       links: [
         { label: '用户文档 (Docs)', href: '/docs' },
-        { label: '登录', href: '/login' },
-        { label: '免费注册领积分', href: '/login?mode=register' },
-        { label: '进入工作台', href: '/projects' },
-        { label: '下载客户端', href: '/download' },
+        { label: '下载桌面客户端', href: '/download' },
+        { label: '示范方案案例', href: '/showcase' },
+        { label: '方案模板展示', href: '/templates' },
       ],
     },
     { title: '关于', links: [{ label: '品牌资源', href: '/brand' }] },

@@ -155,6 +155,14 @@ export function DesktopHeroActions() {
         />
         <Button
           size="lg"
+          className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
+          href="/projects"
+          as={Link}
+          icon={<ArrowRight />}
+          label="进入工作台"
+        />
+        <Button
+          size="lg"
           variant="secondary"
           className="h-11 rounded-full px-6 text-base"
           onClick={() => void bridge.checkForUpdates()}
@@ -215,18 +223,10 @@ export function DesktopHeroActions() {
         <Button
           size="lg"
           className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
-          href="/projects"
-          as={Link}
-          icon={<ArrowRight />}
-          label="使用网页版"
-        />
-        <Button
-          size="lg"
-          variant="ghost"
-          className="h-11 rounded-full px-5 text-base"
           href="#platforms"
           as={Link}
-          label="查看全部平台"
+          icon={<ArrowRight />}
+          label="查看全部平台与版本说明"
         />
       </div>
     </div>
@@ -279,8 +279,8 @@ export function DesktopInlineDownload() {
   }
 
   return (
-    <Link href="/projects" className={inlineLinkClass}>
-      使用网页版
+    <Link href="/download" className={inlineLinkClass}>
+      下载桌面客户端
       <ArrowRight
         aria-hidden
         className="size-3.5 transition-transform group-hover:translate-x-0.5"

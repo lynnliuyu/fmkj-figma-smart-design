@@ -13,6 +13,7 @@ import { pageTitle } from '@/lib/brand'
 import { getCatalog } from '@/lib/cached-data'
 import { categoryOfType, DEVICE_GROUPS } from '@/lib/device-types'
 import { yuan } from '@/lib/quotes'
+import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 import { wiringSpecOf } from '@/app/(frontend)/print/projects/[id]/wiring/page'
 
 /**
@@ -36,7 +37,10 @@ export const metadata: Metadata = {
 }
 
 export default async function PublicCatalogPage() {
-  const catalog = await getCatalog().catch(() => [])
+  const [catalog, desktopAllowed] = await Promise.all([
+    getCatalog().catch(() => []),
+    canRequestAccessWorkspace(),
+  ])
   const active = catalog.filter((p) => p.status === 'active')
   const brandNames = [
     ...new Set(active.map((p) => p.brand?.name).filter((v): v is string => Boolean(v))),
@@ -44,7 +48,7 @@ export default async function PublicCatalogPage() {
 
   return (
     <div data-landing className="min-h-svh overflow-x-clip bg-background text-foreground">
-      <LandingNav />
+      <LandingNav desktopAllowed={desktopAllowed} />
       <main className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
         <div className="max-w-3xl">
           <h1 className="text-display font-medium">点位图例与产品选型库</h1>
@@ -59,9 +63,9 @@ export default async function PublicCatalogPage() {
             <Button
               size="lg"
               className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
-              href="/projects"
+              href={desktopAllowed ? '/projects' : '/download'}
               icon={<ArrowRight />}
-              label="用这些设备画点位出报价"
+              label={desktopAllowed ? '用这些设备画点位出报价' : '下载桌面客户端画点位出报价'}
             />
             <Button
               size="lg"

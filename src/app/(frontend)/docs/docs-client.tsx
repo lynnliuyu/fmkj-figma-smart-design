@@ -39,6 +39,7 @@ import { List, ListItem } from '@astryxdesign/core/List'
 import { Layout, LayoutContent } from '@astryxdesign/core/Layout'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import type { getManualSnapshot } from '@/lib/user-manual'
+import { isDesktopClient } from '@/lib/desktop-client'
 import { cn } from '@/lib/utils'
 
 type ManualData = ReturnType<typeof getManualSnapshot>
@@ -280,6 +281,11 @@ export function DocsClient({ manual }: { manual: ManualData }) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [isDesktop, setIsDesktop] = useState(false)
+
+  useEffect(() => {
+    setIsDesktop(isDesktopClient(navigator.userAgent))
+  }, [])
 
   // 支持 URL hash 定位章节（如 /docs#ai-billing）
   useEffect(() => {
@@ -402,14 +408,16 @@ export function DocsClient({ manual }: { manual: ManualData }) {
               as={Link}
               label="产品与图例库"
             />
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-xs"
-              href="/membership"
-              as={Link}
-              label="会员与积分"
-            />
+            {isDesktop ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-xs"
+                href="/membership"
+                as={Link}
+                label="会员与积分"
+              />
+            ) : null}
             <DropdownMenu
               alignment="end"
               menuWidth={160}
@@ -422,10 +430,10 @@ export function DocsClient({ manual }: { manual: ManualData }) {
             <Button
               size="sm"
               className="ml-1 h-8 rounded-lg text-xs"
-              href="/projects"
+              href={isDesktop ? '/projects' : '/download'}
               as={Link}
               icon={<ArrowRight />}
-              label="进入工作台"
+              label={isDesktop ? '进入工作台' : '下载客户端'}
             />
           </nav>
         </div>

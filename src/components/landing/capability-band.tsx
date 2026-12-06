@@ -45,12 +45,9 @@ export function CapabilityBand({ products, brands }: { products: number; brands:
     {
       icon: Smartphone,
       title: '多端同步',
-      text: '网页、桌面客户端、手机小程序三端实时同步，现场也能改点位、发报价。',
+      text: '桌面客户端、手机小程序与业主分享链接实时同步，现场也能查点位、发报价。',
       id: 'apps',
-      links: [
-        { href: '/projects', label: '网页版 · 进入工作台' },
-        { href: '/login', label: '手机扫码登录' },
-      ],
+      links: [{ href: '/download', label: '下载桌面客户端' }],
     },
   ]
 
