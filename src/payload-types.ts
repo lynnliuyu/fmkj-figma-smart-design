@@ -539,6 +539,15 @@ export interface Project {
     | number
     | boolean
     | null;
+  twin3d?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   defaultProducts?:
     | {
         [k: string]: unknown;
@@ -1998,6 +2007,7 @@ export interface ProjectsSelect<T extends boolean = true> {
   finalQuote?: T;
   proposalTemplate?: T;
   pointMap?: T;
+  twin3d?: T;
   defaultProducts?: T;
   collaborators?:
     | T

@@ -3,10 +3,12 @@ import { Button } from '@astryxdesign/core/Button'
 
 import { BrandLogo } from '@/components/landing/landing-chrome'
 import { PointMarker } from '@/components/point-marker'
+import { ShareTwin3dTabs } from '@/components/twin-3d/ShareTwin3dTabs'
 import { deviceLook } from '@/board/packs/smart-home/look'
 import { categoryOfType, DEVICE_CATEGORIES, deviceTypeOf } from '@/lib/device-types'
 import { APP_NAME, COMPANY_NAME } from '@/lib/brand'
 import {
+  getDemoTemplateHasTwin3d,
   getLandingShowcase,
   type LandingShowcase,
   type ShowcaseSheet as SheetData,
@@ -79,10 +81,13 @@ function QuoteSummary({ data }: { data: LandingShowcase }) {
 }
 
 export default async function ShowcasePage() {
-  const data = await getLandingShowcase().catch((error: unknown) => {
-    console.error('[showcase] failed to load demo data', error)
-    return null
-  })
+  const [data, hasTwin3d] = await Promise.all([
+    getLandingShowcase().catch((error: unknown) => {
+      console.error('[showcase] failed to load demo data', error)
+      return null
+    }),
+    getDemoTemplateHasTwin3d().catch(() => false),
+  ])
   if (!data) {
     return (
       <main className="grid min-h-dvh place-items-center bg-background p-8 text-foreground">
@@ -142,12 +147,28 @@ export default async function ShowcasePage() {
           </div>
 
           <div className="min-w-0 lg:col-span-6">
-            <ShowcaseSheet
-              key={sheet?.url}
-              constructionUrl={sheet?.url}
-              alt={`${project.name} 点位图`}
-              markers={sheet ? <SheetMarkers sheet={sheet} /> : null}
-            />
+            {hasTwin3d || data.hasTwin3d ? (
+              <ShareTwin3dTabs
+                shareToken="demo"
+                shareTitle={project.name}
+                iframeClassName="h-[460px] lg:h-[520px]"
+                planeSlot={
+                  <ShowcaseSheet
+                    key={sheet?.url}
+                    constructionUrl={sheet?.url}
+                    alt={`${project.name} 点位图`}
+                    markers={sheet ? <SheetMarkers sheet={sheet} /> : null}
+                  />
+                }
+              />
+            ) : (
+              <ShowcaseSheet
+                key={sheet?.url}
+                constructionUrl={sheet?.url}
+                alt={`${project.name} 点位图`}
+                markers={sheet ? <SheetMarkers sheet={sheet} /> : null}
+              />
+            )}
           </div>
 
           <div className="border-t border-border/70 pt-6 lg:col-span-3 lg:border-t-0 lg:pt-0">

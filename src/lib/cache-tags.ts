@@ -10,6 +10,7 @@ export const CACHE_TAGS = {
   catalog: 'catalog',
   staff: 'staff',
   company: 'company-settings',
+  showcase: 'landing-showcase',
 } as const
 
 export const companyUserTag = (id: string | number) => `company-user:${id}`

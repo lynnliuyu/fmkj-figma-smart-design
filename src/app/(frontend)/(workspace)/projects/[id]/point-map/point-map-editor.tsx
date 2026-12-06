@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import {
   AlertTriangle,
+  Box as BoxIcon,
   Check,
   ChevronDown,
   CircleAlert,
@@ -212,6 +213,7 @@ export type PointMapPlugins = {
   dwg: boolean
   roomInsights: boolean
   proposal: boolean
+  twin3d?: boolean
 }
 type InitialFocus = {
   quoteId: string | null
@@ -1942,6 +1944,16 @@ export function PointMapEditor({
             <span className="hidden font-medium text-fg-secondary sm:inline">
               {activeSheet?.name ?? '点位图'}
             </span>
+            {plugins.twin3d ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 shrink-0 gap-1 px-2 text-xs whitespace-nowrap"
+                onClick={() => void openLinkedPage(`/projects/${projectId}/twin-3d`)}
+                icon={<BoxIcon className="size-3.5" />}
+                label="3D 空间"
+              />
+            ) : null}
             <Badge variant="neutral" label={'只读'} />
           </div>
         ) : (
@@ -2152,6 +2164,19 @@ export function PointMapEditor({
               }
               label={saving ? '保存中' : dirty ? '保存' : '已保存'}
             />
+            {plugins.twin3d ? (
+              <Tooltip placement="below" content="进入 3D 智控空间联动预览">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-8 shrink-0 gap-1.5 px-2.5 text-xs whitespace-nowrap"
+                  isDisabled={saving || openingQuote || syncingQuote}
+                  onClick={() => void openLinkedPage(`/projects/${projectId}/twin-3d`)}
+                  icon={<BoxIcon className="size-3.5" />}
+                  label="3D 空间"
+                />
+              </Tooltip>
+            ) : null}
           </div>
         )}
       </header>

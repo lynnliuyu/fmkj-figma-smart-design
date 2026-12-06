@@ -5,10 +5,12 @@
  */
 import { floorTagFromSheetName } from '@/lib/area-analysis'
 import { BUILTIN_DEMO_SHEETS } from '@/lib/builtin-demo-sheets'
+import { CACHE_TAGS } from '@/lib/cache-tags'
 import { getCatalog, resolveMediaUrl } from '@/lib/cached-data'
 import { ensureDemoTemplateProject } from '@/lib/demo-project'
 import { memoize } from '@/lib/memo-cache'
 import { getPayloadClient } from '@/lib/payload'
+import { isValidTwin3dShell } from '@/lib/twin3d-payload'
 import {
   normalizeScene,
   sceneAreas,
@@ -63,6 +65,7 @@ export type LandingShowcase = {
   roomCount: number
   quote: ShowcaseQuote | null
   library: { products: number; brands: number }
+  hasTwin3d?: boolean
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
@@ -75,8 +78,8 @@ const STATIC_SHEET_URL_MAP: Record<string, string> = {
 }
 
 export const getLandingShowcase = memoize<LandingShowcase | null>(
-  'landing-showcase-v3',
-  [],
+  'landing-showcase-v4',
+  [CACHE_TAGS.showcase],
   10 * 60_000,
   async () => {
     const payload = await getPayloadClient()
@@ -94,6 +97,7 @@ export const getLandingShowcase = memoize<LandingShowcase | null>(
         address: true,
         platform: true,
         pointMap: true,
+        twin3d: true,
       } as never,
     })
     const project = res.docs[0] as unknown as Record<string, unknown> | undefined
@@ -111,6 +115,7 @@ export const getLandingShowcase = memoize<LandingShowcase | null>(
         roomCount: BUILTIN_DEMO_SHEETS.reduce((s, sh) => s + sh.areas.length, 0),
         quote: null,
         library: { products: 0, brands: 0 },
+        hasTwin3d: false,
       }
     }
 
@@ -244,6 +249,23 @@ export const getLandingShowcase = memoize<LandingShowcase | null>(
       roomCount: totalRooms,
       quote,
       library: { products: products.totalDocs, brands: brands.totalDocs },
+      hasTwin3d: isValidTwin3dShell(project.twin3d),
     }
   },
 )
+
+/** 轻量读取示例母版是否启用了 3D 空间壳（用于 /showcase 动态切换 Tab，不受 10 分钟缓存延迟影响） */
+export async function getDemoTemplateHasTwin3d(): Promise<boolean> {
+  const payload = await getPayloadClient()
+  const res = await payload
+    .find({
+      collection: 'projects',
+      where: { isDemoTemplate: { equals: true } },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+      select: { twin3d: true },
+    })
+    .catch(() => null)
+  return isValidTwin3dShell((res?.docs?.[0] as { twin3d?: unknown } | undefined)?.twin3d)
+}

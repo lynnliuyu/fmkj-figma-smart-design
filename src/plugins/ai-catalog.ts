@@ -23,6 +23,7 @@ export const PLUGIN_AI_SPECS: Record<PluginId, PluginAiSpec> = {
   'ha-mcp': haMcpAiSpec,
   'business-card': EXTRA_PLUGIN_AI_SPECS['business-card']!,
   'cad-editor': EXTRA_PLUGIN_AI_SPECS['cad-editor']!,
+  'twin-3d': EXTRA_PLUGIN_AI_SPECS['twin-3d']!,
 }
 
 export type RegisteredToolSpec = AiToolSpec & {

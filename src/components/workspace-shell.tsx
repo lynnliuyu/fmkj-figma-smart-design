@@ -48,6 +48,7 @@ export type WorkspaceShellProps = {
 function activeProjectPhaseKey(pathname: string): string {
   if (/\/after-sales(?:\/|$)/.test(pathname) || /\/archive(?:\/|$)/.test(pathname)) return 'archive'
   if (/\/quotes?(?:\/|$)/.test(pathname)) return 'quotes'
+  if (/\/twin-3d(?:\/|$)/.test(pathname)) return 'points'
   if (/\/point-map(?:\/|$)/.test(pathname)) return 'point-map'
   if (/\/contract(?:\/|$)/.test(pathname)) return 'contract'
   return 'info'

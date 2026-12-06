@@ -1,5 +1,6 @@
 import {
   Bot,
+  Box,
   DraftingCompass,
   Contact,
   HousePlug,
@@ -28,4 +29,5 @@ export const PLUGIN_ICONS: Record<PluginId, LucideIcon> = {
   'ha-mcp': HousePlug,
   'business-card': Contact,
   'cad-editor': DraftingCompass,
+  'twin-3d': Box,
 }

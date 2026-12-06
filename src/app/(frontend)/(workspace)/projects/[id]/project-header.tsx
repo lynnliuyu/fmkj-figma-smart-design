@@ -41,7 +41,7 @@ export function ProjectHeader({
 
   const active =
     PROJECT_SECTIONS.find((s) => s.segment === segment)?.key ??
-    (segment === 'after-sales' ? 'archive' : 'info')
+    (segment === 'after-sales' ? 'archive' : segment === 'twin-3d' ? 'points' : 'info')
 
   useEffect(() => {
     setProjectChrome({

@@ -101,6 +101,7 @@ export default async function PointMapPage({
         dwg: flags['dwg-import'] && Boolean(getDwgSettings(payload.config)),
         roomInsights: flags['room-insights'],
         proposal: flags.proposal,
+        twin3d: flags['twin-3d'],
       }}
       aiCopilot={flags['ai-copilot']}
     />
