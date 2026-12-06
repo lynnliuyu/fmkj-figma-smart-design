@@ -10,6 +10,7 @@ import {
   type ContractInput,
   type ContractResult,
 } from '@/lib/services/contract-service'
+import { checkWorkspaceAccess } from '@/lib/workspace-access-server'
 
 export type { ContractInput }
 
@@ -20,11 +21,15 @@ export async function createContract(
   projectId: string,
   quoteId: string,
 ): Promise<ContractResult<{ id: string }>> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   return user ? createContractFromQuote(user, projectId, quoteId) : expired
 }
 
 export async function saveContract(id: string, input: ContractInput): Promise<ContractResult> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   return user ? saveContractInput(user, id, input) : expired
 }
@@ -34,11 +39,15 @@ export async function setContractStatus(
   status: ContractStatus,
   signedAt?: string,
 ): Promise<ContractResult> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   return user ? setContractStatusFor(user, id, status, signedAt) : expired
 }
 
 export async function deleteContract(id: string): Promise<ContractResult> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   return user ? deleteContractById(user, id) : expired
 }

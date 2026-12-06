@@ -30,7 +30,7 @@ const PASS = process.env.SMOKE_PASS || 'demo12345'
 const PID = process.env.SMOKE_PROJECT_ID || ''
 const OUT = process.env.SMOKE_OUT || '/tmp/fmkj-smoke'
 const DESKTOP_UA =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 FanmengSpaceDesktop/1.5.1 Safari/537.36'
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36 FanmengSpaceDesktop/1.5.1'
 
 // 桌面客户端 UA 下可登录访问的工作台页面
 const GATED = [
@@ -567,6 +567,183 @@ async function main() {
   for (const p of picked(GATED)) {
     if (!p.path) continue
     await check(desktopPage, p, { gated: true, loggedIn, errs: desktopErrs })
+  }
+
+  // ── 网页端写接口、同 Cookie 回放、畸形 UA 与后台放行校验 ──
+  if (
+    !only.length ||
+    only.some((o) => '网页封堵'.includes(o) || o === '/projects' || o === '/login')
+  ) {
+    const problems = []
+    const CHROME_UA =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36'
+    const EXPECT_ERR = '工作台仅支持 Eevee 桌面客户端'
+
+    const checkForbiddenJson = async (label, path, init = {}) => {
+      const res = await fetch(`${BASE}${path}`, {
+        method: 'POST',
+        redirect: 'manual',
+        ...init,
+        headers: {
+          'user-agent': CHROME_UA,
+          ...(init.headers || {}),
+        },
+      }).catch(() => null)
+      if (!res) {
+        problems.push(`${label} 请求失败`)
+        return
+      }
+      if (res.status !== 403) {
+        problems.push(`${label} 返回 HTTP ${res.status}（期望 403）`)
+      }
+      if (res.headers.get('set-cookie')) {
+        problems.push(`${label} 被拒绝时意外下发了 Set-Cookie`)
+      }
+      const data = await res.json().catch(() => null)
+      if (!data || data.ok !== false || data.error !== EXPECT_ERR) {
+        problems.push(`${label} 响应体不是预期的 403 JSON：${JSON.stringify(data)}`)
+      }
+    }
+
+    await checkForbiddenJson('POST /auth/login (网页 UA)', '/auth/login', {
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: EMAIL, password: PASS }),
+    })
+    await checkForbiddenJson('POST /auth/register (网页 UA)', '/auth/register', {
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    await checkForbiddenJson('POST /auth/reset-password (网页 UA)', '/auth/reset-password', {
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+
+    const cookies = loggedIn ? await desktopPage.context().cookies() : []
+    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join('; ')
+    const cookieHeaders = cookieHeader ? { cookie: cookieHeader } : {}
+
+    if (loggedIn && !cookieHeader) {
+      problems.push('桌面端已登录但未读到 session cookie，无法完成同 Cookie 回放测试')
+    }
+
+    for (const gatePath of ['/projects', '/login']) {
+      const res = await fetch(`${BASE}${gatePath}`, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: { 'user-agent': CHROME_UA, ...cookieHeaders },
+      }).catch(() => null)
+      if (!res || res.status !== 200) {
+        problems.push(
+          `携带桌面端 Cookie 的浏览器 GET ${gatePath} 返回 HTTP ${res?.status ?? 0}（期望 200）`,
+        )
+        continue
+      }
+      const html = await res.text()
+      if (!html.includes('data-slot="desktop-only-gate"')) {
+        problems.push(`携带 Cookie 访问 ${gatePath} 未命中 desktop-only-gate`)
+      }
+      if (gatePath === '/login' && html.includes('id="email"')) {
+        problems.push('携带 Cookie 访问 /login 仍暴露登录表单')
+      }
+      if (/新建项目|退出登录/.test(html)) {
+        problems.push(`携带 Cookie 访问 ${gatePath} 疑似泄漏工作台内容`)
+      }
+    }
+
+    await checkForbiddenJson('POST /projects Server Action (携带 Cookie)', '/projects', {
+      headers: {
+        ...cookieHeaders,
+        'content-type': 'text/plain;charset=UTF-8',
+        'next-action': 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
+      },
+      body: '[]',
+    })
+    await checkForbiddenJson('POST /ai/chat (携带 Cookie)', '/ai/chat', {
+      headers: { ...cookieHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    await checkForbiddenJson(
+      `POST /projects/${PID || 'demo'}/point-map/ai (携带 Cookie)`,
+      `/projects/${PID || 'demo'}/point-map/ai`,
+      {
+        headers: { ...cookieHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      },
+    )
+
+    const malformedUAs = [
+      ['全小写 token', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) fanmengspacedesktop/1.5.1'],
+      [
+        '旧格式中间 token',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 FanmengSpaceDesktop/1.5.1 Safari/537.36',
+      ],
+      [
+        '末尾夹带后缀',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) FanmengSpaceDesktop/1.5.1 Evil',
+      ],
+      ['不完整版本号', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) FanmengSpaceDesktop/1.5'],
+    ]
+    for (const [uaLabel, ua] of malformedUAs) {
+      const getRes = await fetch(`${BASE}/projects`, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: { 'user-agent': ua, ...cookieHeaders },
+      }).catch(() => null)
+      const getHtml = getRes ? await getRes.text() : ''
+      if (!getRes || getRes.status !== 200 || !getHtml.includes('data-slot="desktop-only-gate"')) {
+        problems.push(
+          `畸形 UA（${uaLabel}）GET /projects 绕过了引导页（HTTP ${getRes?.status ?? 0}）`,
+        )
+      }
+      const postRes = await fetch(`${BASE}/auth/login`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'user-agent': ua, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: EMAIL, password: PASS }),
+      }).catch(() => null)
+      if (!postRes || postRes.status !== 403) {
+        problems.push(
+          `畸形 UA（${uaLabel}）POST /auth/login 未返回 403（实际 ${postRes?.status ?? 0}）`,
+        )
+      }
+    }
+
+    const meRes = await fetch(`${BASE}/api/users/me`, {
+      headers: { 'user-agent': CHROME_UA },
+    }).catch(() => null)
+    if (!meRes || meRes.status !== 200) {
+      problems.push(`/api/users/me 被误拦（HTTP ${meRes?.status ?? 0}）`)
+    }
+    const adminRes = await fetch(`${BASE}/admin`, {
+      redirect: 'manual',
+      headers: { 'user-agent': CHROME_UA },
+    }).catch(() => null)
+    const adminBody = adminRes ? await adminRes.text() : ''
+    if (
+      !adminRes ||
+      adminRes.status === 403 ||
+      adminRes.status >= 400 ||
+      adminBody.includes('data-slot="desktop-only-gate"')
+    ) {
+      problems.push(`/admin 被误拦或异常（HTTP ${adminRes?.status ?? 0}）`)
+    }
+    const dlRes = await fetch(`${BASE}/download`, {
+      headers: { 'user-agent': CHROME_UA },
+    }).catch(() => null)
+    const dlHtml = dlRes ? await dlRes.text() : ''
+    if (!dlRes || dlRes.status !== 200) {
+      problems.push(`/download HTTP ${dlRes?.status ?? 0}`)
+    } else if (/先用网页版|登录账号/.test(dlHtml)) {
+      problems.push('/download 页面仍残留「先用网页版」或「登录账号」过时入口')
+    }
+
+    results.push({ name: '网页写接口与畸形UA封堵', path: '/auth/login', problems })
+    if (problems.length) {
+      console.log(`  ❌ 网页封堵校验   ${problems.length} 个问题`)
+      for (const p of problems) fail('网页写接口与畸形UA封堵', '断言', p)
+    } else {
+      console.log('  ✅ 网页封堵校验   403 JSON · Cookie回放 · 畸形UA · /api与/admin放行全部通过')
+    }
   }
 
   // ── 归档页的交付方案弹窗：几何与本地化 ──────────────────

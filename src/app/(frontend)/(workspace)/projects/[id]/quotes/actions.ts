@@ -13,6 +13,7 @@ import {
   type QuoteInput,
   type SaveQuoteResult,
 } from '@/lib/services/quote-service'
+import { assertWorkspaceAccess, checkWorkspaceAccess } from '@/lib/workspace-access-server'
 
 export type { QuoteInput, SaveQuoteResult }
 
@@ -23,6 +24,7 @@ const quoteHref = (projectId: string, quoteId: string, pending?: number) =>
 
 /** 从项目点位图生成草稿报价，生成后打开报价单。 */
 export async function createQuoteFromProject(form: FormData) {
+  await assertWorkspaceAccess()
   const user = await appAuth.getCurrentUser()
   if (!user) redirect('/login')
   const projectId = String(form.get('projectId') ?? '')
@@ -42,6 +44,8 @@ export async function syncQuoteFromPointMap(
   | { ok: true; quoteId: string; pending: number; total: number; scope: PointScope }
   | { ok: false; error: string }
 > {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   return syncQuoteWithPointMap(user, quoteId, explicitScope)
@@ -53,6 +57,8 @@ export async function setQuoteProjectDefault(
   deviceType: string,
   productId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   const result = await setProjectDefault(user, projectId, deviceType, productId)
@@ -60,6 +66,8 @@ export async function setQuoteProjectDefault(
 }
 
 export async function saveQuote(id: string, input: QuoteInput): Promise<SaveQuoteResult> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   return saveQuoteInput(user, id, input)
@@ -68,6 +76,8 @@ export async function saveQuote(id: string, input: QuoteInput): Promise<SaveQuot
 export async function deleteQuote(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   return deleteQuoteById(user, id)

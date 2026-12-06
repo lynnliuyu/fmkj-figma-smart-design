@@ -10,12 +10,15 @@ import {
   type ShareSettingsPatch,
   type ShareSettingsResult,
 } from '@/lib/services/share-settings-service'
+import { checkWorkspaceAccess } from '@/lib/workspace-access-server'
 
 /** 归档 / 恢复项目。归档后项目、报价、合同都只读，并从「进行中」列表移到「已归档」。 */
 export async function setProjectArchived(
   projectId: string,
   archived: boolean,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   try {
@@ -44,6 +47,8 @@ export async function setDeliverables(
   projectId: string,
   patch: DeliverablesPatch,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   return saveDeliverables(user, projectId, patch)
@@ -54,6 +59,8 @@ export async function setShareSettings(
   projectId: string,
   patch: ShareSettingsPatch,
 ): Promise<ShareSettingsResult> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   try {

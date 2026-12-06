@@ -7,6 +7,7 @@ import { relId } from '@/lib/access'
 import { cloneDemoProjectForUser } from '@/lib/demo-project'
 import { getPayloadClient } from '@/lib/payload'
 import { saveProjectInput } from '@/lib/services/project-service'
+import { assertWorkspaceAccess, checkWorkspaceAccess } from '@/lib/workspace-access-server'
 
 export type ProjectFormState =
   | { ok: true; id: string; savedAt: number }
@@ -18,6 +19,8 @@ export async function saveProject(
   _prev: ProjectFormState,
   form: FormData,
 ): Promise<ProjectFormState> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   const input: Record<string, unknown> = {}
@@ -30,6 +33,7 @@ export async function saveProject(
 
 /** 领取示例项目：没有示例项目的账号复制一份到自己名下（已有则不重复发放），完成后打开它。 */
 export async function claimDemoProject() {
+  await assertWorkspaceAccess()
   const user = await appAuth.getCurrentUser()
   if (!user) redirect('/login')
   const id = await cloneDemoProjectForUser(user.id)
@@ -43,6 +47,8 @@ export type DeleteProjectResult = { ok: true } | { ok: false; error: string }
  * 同时删除项目下的报价单和未签合同，AI 对话保留但解除关联。
  */
 export async function deleteProject(projectId: string): Promise<DeleteProjectResult> {
+  const gate = await checkWorkspaceAccess()
+  if (!gate.ok) return gate
   const user = await appAuth.getCurrentUser()
   if (!user) return { ok: false, error: '登录已过期，请重新登录' }
   const id = String(projectId ?? '')

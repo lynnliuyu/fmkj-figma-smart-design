@@ -10,6 +10,11 @@ export const metadata: Metadata = {
 
 export const dynamic = 'force-dynamic'
 
-export default function DesktopOnlyPage() {
-  return <DesktopOnlyGate variant="workspace" />
+export default async function DesktopOnlyPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ variant?: string }>
+}) {
+  const { variant } = await searchParams
+  return <DesktopOnlyGate variant={variant === 'login' ? 'login' : 'workspace'} />
 }

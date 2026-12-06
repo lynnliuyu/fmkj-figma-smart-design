@@ -226,16 +226,16 @@ export default function DownloadPage() {
               <Button
                 size="lg"
                 className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
-                href="/projects"
+                href="#platforms"
                 icon={<ArrowRight />}
-                label="先用网页版"
+                label="选择系统立即下载"
               />
               <Button
                 size="lg"
                 variant="secondary"
                 className="h-11 rounded-full px-6 text-base"
-                href="/login"
-                label="登录账号"
+                href="/showcase"
+                label="浏览示范客户方案"
               />
             </div>
           </div>

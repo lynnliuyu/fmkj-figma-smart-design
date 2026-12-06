@@ -2,7 +2,12 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 import { mcpFloorFilenameProject } from '@/lib/mcp-floor-media'
 import { decodePathSegment } from '@/lib/safe-path-decode'
-import { canAccessWorkspace, isWorkspacePagePath } from '@/lib/workspace-access'
+import {
+  canAccessWorkspace,
+  DESKTOP_ONLY_ERROR,
+  isWorkspacePagePath,
+  isWorkspaceProtectedPath,
+} from '@/lib/workspace-access'
 
 const AI_CHANNELS_PREFIX = '/api/ai/channels/'
 const MEDIA_FILE_PREFIX = '/api/media/file/'
@@ -90,18 +95,33 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  const pathname = request.nextUrl.pathname
+
   if (
-    (request.method === 'GET' || request.method === 'HEAD') &&
-    isWorkspacePagePath(request.nextUrl.pathname) &&
+    isWorkspaceProtectedPath(pathname) &&
     !canAccessWorkspace({
       userAgent: request.headers.get('user-agent'),
       allowWebWorkspace: process.env.EEVEE_ALLOW_WEB_WORKSPACE,
     })
   ) {
-    const response = NextResponse.rewrite(new URL('/desktop-only', request.url))
-    response.headers.set('Cache-Control', 'private, no-store')
-    response.headers.set('Vary', 'User-Agent')
-    return response
+    const isGetOrHead = request.method === 'GET' || request.method === 'HEAD'
+    if (isGetOrHead && (isWorkspacePagePath(pathname) || pathname === '/login')) {
+      const targetPath = pathname === '/login' ? '/desktop-only?variant=login' : '/desktop-only'
+      const response = NextResponse.rewrite(new URL(targetPath, request.url))
+      response.headers.set('Cache-Control', 'private, no-store')
+      response.headers.set('Vary', 'User-Agent')
+      return response
+    }
+    return NextResponse.json(
+      { ok: false, error: DESKTOP_ONLY_ERROR },
+      {
+        status: 403,
+        headers: {
+          'Cache-Control': 'private, no-store',
+          Vary: 'User-Agent',
+        },
+      },
+    )
   }
 
   const requestHeaders = new Headers(request.headers)
@@ -113,6 +133,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    '/login',
+    '/auth/login',
     '/projects/:path*',
     '/products/:path*',
     '/capabilities/:path*',
