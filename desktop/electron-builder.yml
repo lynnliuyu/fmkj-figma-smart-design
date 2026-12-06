@@ -30,6 +30,8 @@ publish:
   - provider: generic
     url: https://fmkj.top/downloads/desktop
 
+# 每次打包完成后解包 app.asar，校验 electron-updater 传递依赖（#302）
+afterPack: scripts/after-pack.cjs
 # 没有 Apple 开发者证书时做 ad-hoc 签名，避免 Apple 芯片提示「已损坏」
 afterSign: scripts/after-sign.cjs
 
