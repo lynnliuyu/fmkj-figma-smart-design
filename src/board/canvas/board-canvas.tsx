@@ -39,6 +39,7 @@ import type {
   ViewSettings,
 } from '../core/types'
 import { panBy, toScene, visibleBox, zoomAt, type Size } from '../core/viewport'
+import { hasVisibleOverlay } from '../core/visible-overlay'
 import { coverageHandles, coveragePath, type CoverageHandle } from './coverage-geometry'
 import { edgeMidpoints, HANDLE_CURSOR, hitTest, rotateHandle, type Hit } from './hit'
 import { AreaView, OverlayView, RawView, SheetView, SymbolLabel, SymbolView } from './layers'
@@ -345,7 +346,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
   // 按住空格临时平移
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || isTyping() || document.querySelector('[role=dialog]')) return
+      if (e.code !== 'Space' || isTyping() || hasVisibleOverlay()) return
       if (!wrapRef.current?.matches(':hover')) return
       e.preventDefault()
       if (!spaceRef.current) {

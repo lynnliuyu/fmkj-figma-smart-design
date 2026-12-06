@@ -75,6 +75,7 @@ import type {
   Viewport,
 } from '@/board/core/types'
 import { fitBox, lerpViewport, toScene, zoomAt, type Size } from '@/board/core/viewport'
+import { hasVisibleOverlay } from '@/board/core/visible-overlay'
 import { smartHomePack } from '@/board/packs/smart-home'
 import {
   analyzeDoc,
@@ -1263,7 +1264,7 @@ export function PointMapEditor({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping() || document.querySelector('[role=dialog],[role=menu]')) return
+      if (isTyping() || hasVisibleOverlay()) return
       const mod = e.metaKey || e.ctrlKey
       const key = e.key.toLowerCase()
       const sel = [...selection]

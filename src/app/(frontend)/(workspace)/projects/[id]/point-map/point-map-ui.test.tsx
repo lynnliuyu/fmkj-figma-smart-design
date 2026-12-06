@@ -334,4 +334,113 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
     expect(confirmMock).not.toHaveBeenCalled()
     expect(pushMock).toHaveBeenCalledWith('/projects/proj-1/quotes/q2')
   })
+
+  it('隐藏的 dialog/menu 不应拦截 H/V/G 快捷键，真实可见浮层打开时应拦截', async () => {
+    // 模拟页面常驻的未打开 Astryx 浮层/菜单 DOM
+    const hiddenDialog = document.createElement('div')
+    hiddenDialog.setAttribute('role', 'dialog')
+    hiddenDialog.style.display = 'none'
+    const hiddenMenu = document.createElement('div')
+    hiddenMenu.setAttribute('role', 'menu')
+    hiddenMenu.setAttribute('aria-hidden', 'true')
+    document.body.append(hiddenDialog, hiddenMenu)
+
+    let visibleDialog: HTMLDialogElement | null = null
+    try {
+      await mount(
+        <PointMapEditor
+          projectId="proj-1"
+          projectName="湖山赋"
+          platform={null}
+          initialScene={SCENE}
+          serverRevision="rev-1"
+          warnings={[]}
+          needsSave={false}
+          products={[]}
+          initialDefaults={{}}
+          quotes={[]}
+          readOnly={false}
+          plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
+        />,
+      )
+
+      const selectBtn = container.querySelector('button[aria-label="选择与移动"]')
+      const panBtn = container.querySelector('button[aria-label="平移画布"]')
+      expect(selectBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(panBtn?.getAttribute('aria-pressed')).toBe('false')
+
+      // 仅存在隐藏浮层时，H / V / G 正常生效
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
+        await Promise.resolve()
+      })
+      expect(panBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(selectBtn?.getAttribute('aria-pressed')).toBe('false')
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true }))
+        await Promise.resolve()
+      })
+      expect(selectBtn?.getAttribute('aria-pressed')).toBe('true')
+
+      // 按 G 切换网格，打开显示设置确认网格按钮状态已变化
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true }))
+        await Promise.resolve()
+      })
+      const viewBtn = findButton(
+        container.querySelector('[data-slot="point-map-canvas-tools"]'),
+        '显示设置',
+      )
+      await click(viewBtn!)
+      const popover = document.querySelector('[data-slot="point-map-view-popover"]')
+      const gridBtn = findButton(popover, '网格')
+      const gridAfterFirstG = gridBtn?.getAttribute('aria-pressed')
+      expect(gridAfterFirstG).toBe('false')
+      // 关闭弹窗（再次点击触发器）
+      await click(viewBtn!)
+
+      // 挂载真正可见的打开 dialog 时，H 与 G 应被拦截
+      visibleDialog = document.createElement('dialog')
+      visibleDialog.setAttribute('open', '')
+      visibleDialog.setAttribute('role', 'dialog')
+      Object.defineProperty(visibleDialog, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({
+          width: 320,
+          height: 200,
+          top: 20,
+          left: 20,
+          right: 340,
+          bottom: 220,
+          x: 20,
+          y: 20,
+          toJSON: () => ({}),
+        }),
+      })
+      document.body.append(visibleDialog)
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true }))
+        await Promise.resolve()
+      })
+      expect(selectBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(panBtn?.getAttribute('aria-pressed')).toBe('false')
+
+      // 移除可见弹窗后恢复快捷键响应
+      visibleDialog.remove()
+      visibleDialog = null
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
+        await Promise.resolve()
+      })
+      expect(panBtn?.getAttribute('aria-pressed')).toBe('true')
+    } finally {
+      hiddenDialog.remove()
+      hiddenMenu.remove()
+      visibleDialog?.remove()
+    }
+  })
 })

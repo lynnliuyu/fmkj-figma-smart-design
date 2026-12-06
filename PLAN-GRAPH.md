@@ -30,7 +30,7 @@
     - [功能] 标定图纸比例 `a2-main-pm-calib-1`〔AI 补〕 — 画布工具「标定比例（C）」沿已知墙段拖线并输入实际米数得到 mmPerUnit；未标定时网格是中性网格、符号按固定尺寸落图。board-toolbar.tsx:53；src/board/core/paper.ts:20-36；src/board/core/types.ts:75
     - [功能] 智能生成点位 `a2-main-pm-gen-1`〔AI 补〕 — 按房间区域一键排布全屋智能与照明点位，会覆盖当前图纸已有点位并自动补齐房间区域，推入历史栈可撤销。point-map-editor.tsx:818；board-toolbar.tsx:425-426；src/board/packs/smart-home/ops.ts:352-355
     - [功能] 图纸裁切上传 `a2-main-pm-sheet-1`〔AI 补〕 — 上传户型图后在 SheetCropper 里裁掉图框和标题栏，等比放进 3:2 白底标准图纸（2400×1600）再存媒体库，场景只记图片地址。sheet-cropper.tsx:65；src/lib/sheet-spec.ts:5-10；point-map/sheets/route.ts:13-15,66
-    - [功能] 显示方案（施工图 / 业主展示 / 技术交底 / 汇报演示） `a2-main-pm-display-1`〔AI 补〕 — 随项目保存的交付形态，决定方案模板里点位图有没有网格、覆盖圈和光晕；不要和只存浏览器的临时「显示设置」混用。display-profile-picker.tsx:25；src/lib/display-profile.ts:32-45；src/collections/Projects.ts:328-340
+    - [功能] 显示方案（施工图 / 业主展示 / 技术交底 / 汇报演示） `a2-main-pm-display-1`〔AI 补〕 — 随项目保存的交付形态，决定方案模板里点位图有没有网格、覆盖圈和光晕；不要和只存浏览器的临时「显示设置」混用。src/app/(frontend)/print/projects/[id]/proposal/display-profile-switcher.tsx:23；src/lib/display-profile.ts:32-45；src/collections/Projects.ts:328-340
     - [功能] 项目默认型号 `a2-main-pm-default-1`〔AI 补〕 — 按设备类型给项目设默认产品，点位未指定产品时报价按它取型号；服务端校验类型在字典内、产品在售且类型一致。editor-panels.tsx:485；src/lib/project-defaults.ts:16-31；point-map/defaults/route.ts:6-17
     - [功能] 导出当前图纸 PNG / 画板 JSON `a2-main-pm-export-1`〔AI 补〕 — 画布工具栏两条前端导出：PNG 带图例与设备图标（含纸张尺寸），JSON 是整张画板数据；都不走后端打印路由。board-toolbar.tsx:365,375；point-map-editor.tsx:1057,1084
     - [功能] 点位图保存上限（190KB） `a2-main-pm-savecap-1`〔AI 补〕 — 保存时后端再压缩一次场景；内嵌 data: 图片超过 24KB 直接拒绝（要求先上传媒体库），整张点位图超过 190KB 也拒绝并提示拆楼层到新项目。point-map/data/route.ts:10-12,42,54-58
