@@ -278,6 +278,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     onSelectItem,
     onSelectSmartDevice,
     onSelectRoom,
+    onViewDimensionChange,
   });
   stateRef.current = {
     compiled,
@@ -296,6 +297,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     onSelectItem,
     onSelectSmartDevice,
     onSelectRoom,
+    onViewDimensionChange,
   };
 
   const camAnimRef = useRef<{
@@ -1242,12 +1244,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     camera.updateProjectionMatrix();
     controls.update();
 
-    const cutWalls = built.architecture.setWallDisplayMode(wallMode, camera.position);
+    const cutWalls = built.architecture.setWallDisplayMode(stateRef.current.wallMode, camera.position);
     cutWallIdsRef.current = cutWalls;
     built.syncCutawayWallAttachments(cutWalls, compiled.standards.architecture.cutawayWallHeight);
     built.setLightingDesignMode(stateRef.current.smartState.lightingDesignMode);
     built.setAcDesignMode(stateRef.current.smartState.acDesignMode);
-    built.setLayerVisibility({ ...layers, edges: showEdges });
+    built.setLayerVisibility({ ...stateRef.current.layers, edges: stateRef.current.showEdges });
     built.syncFixtureLights(stateRef.current.smartState.lights, stateRef.current.theme, stateRef.current.mepHighlight);
     built.syncEmbeddedLightStrips(stateRef.current.smartState.lightStrips, stateRef.current.theme);
     bumpActivity(autoPlayMorphRef.current ? 3200 : 2500);
@@ -1387,7 +1389,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     }
     if (userTriggered && (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d')) {
       blueprintMorphRef.current?.skip(builtRef.current, '3d');
-      onViewDimensionChange?.('3d');
+      stateRef.current.onViewDimensionChange?.('3d');
     }
 
     const cx = mm(compiled.boundsMm.centerX);
@@ -1427,7 +1429,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     if (!focusPointMm || !cameraRef.current) return;
     if (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d') {
       blueprintMorphRef.current?.skip(builtRef.current, '3d');
-      onViewDimensionChange?.('3d');
+      stateRef.current.onViewDimensionChange?.('3d');
     }
     const tx = mm(focusPointMm.x);
     const ty = mm(focusPointMm.y);

@@ -30,6 +30,7 @@ export const CatalogViewport: React.FC<CatalogViewportProps> = ({
   const materialsRef = useRef<ReturnType<typeof createWhiteModelMaterials> | null>(null);
   const previewGroupRef = useRef<THREE.Group | null>(null);
   const gridRef = useRef<THREE.GridHelper | null>(null);
+  const initialThemeRef = useRef<StudioTheme>(theme);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -87,7 +88,7 @@ export const CatalogViewport: React.FC<CatalogViewportProps> = ({
     disc.receiveShadow = true;
     scene.add(disc);
 
-    const materials = createWhiteModelMaterials(theme);
+    const materials = createWhiteModelMaterials(initialThemeRef.current);
     materialsRef.current = materials;
 
     const ro = new ResizeObserver(() => {

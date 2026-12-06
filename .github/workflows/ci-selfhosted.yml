@@ -65,17 +65,22 @@ jobs:
       # 否则 .next 缓存会让「生产构建」这一步变成空跑（实测 18 秒就"成功"）。
       - name: 清理上一轮残留
         run: |
-          rm -rf .next node_modules/.cache tsconfig.tsbuildinfo
+          rm -rf .next node_modules/.cache tsconfig.tsbuildinfo twin-3d/dist public/twin-3d
           git checkout -- src/payload.config.ts 2>/dev/null || true
           echo "已清理"
 
       # CI 里没有 Figma Make 环境（FIGMA_EID），默认的 src/payload.config.ts
-      # 会让任何 payload 命令直接抛 "Environment ID could not be resolved"。
+      # （buildFigmaConfig）会让任何 payload 命令直接抛 "Environment ID could not be resolved"。
       - name: 切换到自托管构建配置
         run: printf "export { default } from './payload.selfhost.config'\n" > src/payload.config.ts
 
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
+
+      - name: 安装与校验 twin-3d（lint + typecheck + test + build）
+        run: |
+          pnpm --dir twin-3d install --frozen-lockfile
+          pnpm run twin3d:verify
 
       - name: 代码格式检查
         run: pnpm exec oxfmt --check
@@ -140,7 +145,7 @@ jobs:
       - name: 清理上一轮残留
         run: |
           pkill -f "standalone/server.js" 2>/dev/null || true
-          rm -rf .next tsconfig.tsbuildinfo
+          rm -rf .next tsconfig.tsbuildinfo twin-3d/dist public/twin-3d
           git checkout -- src/payload.config.ts 2>/dev/null || true
 
       - name: 切换到自托管构建配置
@@ -148,6 +153,12 @@ jobs:
 
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
+
+      - name: 安装并构建 twin-3d 到 public/twin-3d
+        run: |
+          pnpm --dir twin-3d install --frozen-lockfile
+          pnpm run twin3d:build
+          test -f public/twin-3d/index.html || { echo "❌ 缺少 public/twin-3d/index.html"; exit 1; }
 
       - name: 重建 CI 专用库
         run: |
@@ -207,6 +218,7 @@ jobs:
           chunks=$(find .next/standalone/.next/static -name '*.js' -o -name '*.css' | wc -l | tr -d ' ')
           echo "  static 里的 js/css 文件数: $chunks"
           [ "$chunks" -gt 10 ] || { echo "❌ static 内容过少，拷贝可能失败"; exit 1; }
+          test -f .next/standalone/public/twin-3d/index.html || { echo "❌ standalone 缺少 public/twin-3d/index.html"; exit 1; }
           ls .next/standalone/server.js
 
       - name: 启动服务并等待就绪
