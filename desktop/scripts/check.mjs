@@ -173,7 +173,12 @@ check('用户数据目录迁移行为', () => {
 })
 
 // 3.1 无边框窗口壳（#296 / LYN-57）
-const chromeTests = ['test-window-chrome.mjs', 'test-shortcuts.mjs', 'test-desktop-ipc.mjs']
+const chromeTests = [
+  'test-window-chrome.mjs',
+  'test-shortcuts.mjs',
+  'test-desktop-ipc.mjs',
+  'test-asar-updater-deps.mjs',
+]
 for (const name of chromeTests) {
   check(`桌面壳 ${name}`, () => {
     try {
