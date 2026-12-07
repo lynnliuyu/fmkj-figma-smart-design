@@ -1,0 +1,549 @@
+import sharp from 'sharp'
+
+import { relId } from '@/lib/access'
+import { withPrepaidAi } from '@/lib/credit-charge'
+import {
+  applyStandardizedSheetToStoredScene,
+  FLOORPLAN_STANDARDIZE_DEFAULT_COST,
+  FLOORPLAN_STANDARDIZE_REASON,
+  readSheetBackdropMeta,
+  type SheetBackdropMode,
+} from '@/lib/floorplan-backdrop'
+import { getPayloadClient } from '@/lib/payload'
+import { pointMapRevision } from '@/lib/point-map-write'
+import { normalizeScene, sceneSheets, type StoredScene } from '@/lib/point-scene'
+import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
+import { canEditProject, type CollaboratorItem } from '@/lib/project-access'
+import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
+import { withProjectLock } from '@/lib/project-lock'
+import { loadProjectFloorplanImage, Twin3dGenerateError } from '@/lib/twin3d-vision'
+import type { InspectedFloorplan } from '@/lib/twin3d-vision-core'
+import type { User } from '@/payload-types'
+import {
+  buildWallMask,
+  downloadImage,
+  STYLE_TRANSFER_BASE_URL,
+  STYLE_TRANSFER_IMAGE_MODEL,
+  STYLE_TRANSFER_IMAGE_SIZE,
+} from '@/plugins/ai-copilot/style-transfer'
+
+export { FLOORPLAN_STANDARDIZE_DEFAULT_COST, FLOORPLAN_STANDARDIZE_REASON }
+
+export function getFloorplanStandardizeCost(): number {
+  const raw = process.env.FLOORPLAN_STANDARDIZE_CREDITS?.trim()
+  if (!raw) return FLOORPLAN_STANDARDIZE_DEFAULT_COST
+  const parsed = Number(raw)
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 10_000) {
+    return FLOORPLAN_STANDARDIZE_DEFAULT_COST
+  }
+  return parsed
+}
+
+export const floorplanStandardizeConfigured = (): boolean =>
+  Boolean(process.env.AI_APIKEY_FAN_KEY?.trim())
+
+export class FloorplanStandardizeError extends Error {
+  status: number
+  code?: string
+  constructor(message: string, status = 502, code?: string) {
+    super(message)
+    this.name = 'FloorplanStandardizeError'
+    this.status = status
+    this.code = code
+  }
+}
+
+export const STANDARDIZE_FLOORPLAN_PROMPT = [
+  '请将第一张客户户型图重绘复刻为「繁梦设计院规范建筑白底图」正交俯视平面图（严格配合 mask 锁定原图全部墙体轮廓、墙厚比例、房间数量与分隔、门窗位置与开启方向，绝对不要重新设计户型或平移缩放画面）。',
+  '画风与视觉规范要求：',
+  '1. 背景必须为纯净均匀的纯白底（#FFFFFF），彻底清除扫描纸纹、拍照阴影、透视色偏、角标水印、网址与图片边框；',
+  '2. 主承重外墙与内隔墙统一使用锐利均匀的深炭灰实墙填充（#2B2E33），半墙/阳台矮墙用清晰轮廓线表现；',
+  '3. 所有房门与窗户保持原位，统一使用标准建筑 CAD 细线门扇开启弧线与双线窗台轮廓；',
+  '4. 仅保留干净克制的浅灰极细线建筑家具平面轮廓（#B8BEC8~#D1D5DB：床、沙发、餐桌椅、厨卫台盆、洁具等，不涂大块重彩与纹理）；',
+  '5. 使用简洁端正的深灰中文黑体标注各房间功能名称（如客厅、餐厅、厨房、主卧、次卧、主卫、公卫、阳台、玄关、楼梯、车库等，外文空间名可规整译为简明中文）；',
+  '6. 彻底清除原图中的电气开关插座符号、灯具布线、红蓝施工飞线（弧形导线）、杂乱尺寸标注链与标高杂字；',
+  '7. 完整保留原图四周边距构图比例，不做裁切或局部放大，确保与原画布坐标像素严格重合。',
+].join('\n')
+
+/** 将复刻生成图规范化对齐至原 sheet 像素宽高（纯白底、无坐标偏移）。 */
+export async function alignStandardizedFloorplanBuffer(
+  generated: Buffer,
+  targetWidth: number,
+  targetHeight: number,
+): Promise<Buffer> {
+  const safeW = Math.max(64, Math.round(targetWidth))
+  const safeH = Math.max(64, Math.round(targetHeight))
+  const flat = await sharp(generated, { failOn: 'none' })
+    .rotate()
+    .flatten({ background: '#ffffff' })
+  const meta = await flat.metadata()
+  const genW = meta.width ?? safeW
+  const genH = meta.height ?? safeH
+  const targetRatio = safeW / safeH
+  const genRatio = genW / Math.max(1, genH)
+  const fit: 'fill' | 'contain' = Math.abs(targetRatio - genRatio) <= 0.025 ? 'fill' : 'contain'
+
+  return flat.resize(safeW, safeH, { fit, background: '#ffffff' }).png().toBuffer()
+}
+
+export async function runStandardizeFloorplanImageEdit(opts: {
+  sourceBuffer: Buffer
+  targetWidth: number
+  targetHeight: number
+  fetchFn?: typeof fetch
+}): Promise<{ buffer: Buffer; model: string; durationMs: number }> {
+  const key = process.env.AI_APIKEY_FAN_KEY?.trim()
+  if (!key) {
+    throw new FloorplanStandardizeError(
+      '服务器尚未配置生图密钥，暂无法进行规范复刻',
+      503,
+      'CONFIG_MISSING',
+    )
+  }
+
+  const startedAt = Date.now()
+  const normalizedSource = await sharp(opts.sourceBuffer, { failOn: 'none' })
+    .rotate()
+    .flatten({ background: '#ffffff' })
+    .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
+    .png()
+    .toBuffer()
+  const wallMask = await buildWallMask(normalizedSource)
+
+  const form = new FormData()
+  form.append('model', STYLE_TRANSFER_IMAGE_MODEL)
+  form.append('prompt', STANDARDIZE_FLOORPLAN_PROMPT)
+  form.append('size', STYLE_TRANSFER_IMAGE_SIZE)
+  form.append(
+    'image[]',
+    new Blob([new Uint8Array(normalizedSource)], { type: 'image/png' }),
+    'source-plan.png',
+  )
+  form.append('mask', new Blob([new Uint8Array(wallMask)], { type: 'image/png' }), 'wall-mask.png')
+
+  const fetchImpl = opts.fetchFn ?? fetch
+  let res: Response
+  try {
+    res = await fetchImpl(`${STYLE_TRANSFER_BASE_URL}/images/edits`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+      signal: AbortSignal.timeout(300_000),
+    })
+  } catch (error) {
+    throw new FloorplanStandardizeError(
+      `规范复刻生图请求失败：${(error as Error).message}`,
+      502,
+      'UPSTREAM_TIMEOUT',
+    )
+  }
+
+  const raw = await res.text()
+  if (!res.ok) {
+    throw new FloorplanStandardizeError(
+      `规范复刻接口返回 ${res.status}：${raw.slice(0, 240)}`,
+      502,
+      'UPSTREAM_HTTP_ERROR',
+    )
+  }
+
+  let parsed: { data?: Array<{ b64_json?: string; url?: string }> }
+  try {
+    parsed = JSON.parse(raw) as { data?: Array<{ b64_json?: string; url?: string }> }
+  } catch {
+    throw new FloorplanStandardizeError('规范复刻接口响应格式无法解析', 502, 'UPSTREAM_PARSE_ERROR')
+  }
+
+  const item = parsed.data?.[0]
+  const rawBuffer = item?.b64_json
+    ? Buffer.from(item.b64_json, 'base64')
+    : item?.url
+      ? await downloadImage(item.url)
+      : null
+  if (!rawBuffer?.length) {
+    throw new FloorplanStandardizeError('规范复刻接口未返回有效图片', 502, 'EMPTY_IMAGE')
+  }
+
+  const aligned = await alignStandardizedFloorplanBuffer(
+    rawBuffer,
+    opts.targetWidth,
+    opts.targetHeight,
+  )
+  return {
+    buffer: aligned,
+    model: STYLE_TRANSFER_IMAGE_MODEL,
+    durationMs: Date.now() - startedAt,
+  }
+}
+
+const lockGlobal = globalThis as typeof globalThis & {
+  __fmkjFloorplanStandardizeProjects?: Set<string>
+}
+const activeStandardizeProjects = (lockGlobal.__fmkjFloorplanStandardizeProjects ??=
+  new Set<string>())
+
+export type StandardizeProjectDeps = {
+  loadImage?: typeof loadProjectFloorplanImage
+  runImageEdit?: typeof runStandardizeFloorplanImageEdit
+}
+
+export type StandardizeProjectResponse =
+  | {
+      status: 200
+      body: {
+        ok: true
+        charged: number
+        balanceAfter: number | null
+        model: string
+        durationMs: number
+        sheetId: string
+        fileId: string
+        mediaId: string
+        url: string
+        width: number
+        height: number
+        originalImageUrl: string
+        originalMediaId: string | null
+        standardizedImageUrl: string
+        standardizedMediaId: string
+        activeBackdrop: SheetBackdropMode
+        revision: string
+        savedAt: string | null
+      }
+    }
+  | {
+      status: number
+      body: {
+        ok: false
+        error: string
+        code?: string
+        requiredCredits?: number
+        currentBalance?: number
+        refunded?: boolean
+        refundedCredits?: number
+      }
+    }
+
+function findTargetSheetForStandardize(pointMap: unknown, requestedSheetId?: string | null) {
+  const scene = normalizeScene(pointMap as Partial<StoredScene> | null | undefined)
+  const sheets = sceneSheets(scene.elements, scene.files)
+  const candidate = requestedSheetId
+    ? (sheets.find((s) => s.id === requestedSheetId) ?? null)
+    : (sheets.find((s) => s.url && s.url !== BLANK_SHEET_URL && s.fileId !== BLANK_SHEET_FILE_ID) ??
+      sheets[0] ??
+      null)
+
+  if (
+    !candidate ||
+    candidate.missing ||
+    !candidate.url ||
+    candidate.url === BLANK_SHEET_URL ||
+    candidate.fileId === BLANK_SHEET_FILE_ID
+  ) {
+    return null
+  }
+
+  const rawEl = scene.elements.find((e) => e.id === candidate.elementId)
+  const rawMediaId =
+    typeof rawEl?.customData?.mediaId === 'string' ? rawEl.customData.mediaId : null
+  const backdrop = readSheetBackdropMeta(rawEl?.customData, {
+    url: candidate.url,
+    mediaId: rawMediaId,
+  })
+  const sourceImageUrl = backdrop.originalImageUrl || candidate.url
+  const sourceMediaId = backdrop.originalMediaId ?? rawMediaId
+
+  const sheetPayload: NonNullable<InspectedFloorplan['sheet']> = {
+    id: candidate.id,
+    name: candidate.name || '一层平面图',
+    imageUrl: sourceImageUrl,
+    fileId: candidate.fileId,
+    mediaId: sourceMediaId,
+    width: candidate.width,
+    height: candidate.height,
+    x: candidate.x,
+    y: candidate.y,
+    mmPerUnit:
+      typeof rawEl?.customData?.mmPerUnit === 'number' && rawEl.customData.mmPerUnit > 0
+        ? rawEl.customData.mmPerUnit
+        : null,
+    sourceWidth: candidate.sourceWidth ?? null,
+    sourceHeight: candidate.sourceHeight ?? null,
+    contentBox: candidate.contentBox ?? null,
+  }
+
+  return {
+    candidate,
+    sheetPayload,
+    originalImageUrl: sourceImageUrl,
+    originalMediaId: sourceMediaId,
+  }
+}
+
+/**
+ * 将项目当前户型图一键规范复刻为繁梦标准建筑白底图：
+ * - 严格鉴权（403 非成员/只读/归档）、无图拦截（400）、余额不足（402 不扣费）、同项目并发锁（409）；
+ * - 使用 `withPrepaidAi` 原子预扣 2 积分（失败全额自动退还 `+2` 并在文案中明示）；
+ * - 将原图路径保留在 `sheet.customData` 永不丢失，同时将当前激活底图切换为规范白底图并落库。
+ */
+export async function standardizeProjectFloorplan(opts: {
+  projectId: string
+  user: User
+  sheetId?: string | null
+  mediaAuthorization?: string
+  deps?: StandardizeProjectDeps
+}): Promise<StandardizeProjectResponse> {
+  const payload = await getPayloadClient()
+  const projectId = String(opts.projectId).trim()
+  const userId = String(opts.user.id)
+
+  const rawProject = await payload
+    .findByID({
+      collection: 'projects',
+      id: projectId,
+      depth: 0,
+      overrideAccess: true,
+      select: {
+        name: true,
+        status: true,
+        owner: true,
+        collaborators: true,
+        pointMap: true,
+      },
+    })
+    .catch(() => null)
+
+  if (!rawProject) {
+    return { status: 404, body: { ok: false, error: '项目不存在或已被删除' } }
+  }
+
+  const collabs =
+    (rawProject as unknown as { collaborators?: CollaboratorItem[] | null }).collaborators ?? []
+  const accessTarget = { owner: rawProject.owner, collaborators: collabs }
+  const ownerId = relId(rawProject.owner)
+  const isMember = ownerId === userId || collabs.some((c) => relId(c.user) === userId)
+
+  if (!isMember) {
+    return { status: 403, body: { ok: false, error: '无权操作该项目' } }
+  }
+  if (!canEditProject(accessTarget, userId)) {
+    return { status: 403, body: { ok: false, error: READONLY_COLLAB_MESSAGE } }
+  }
+  if (rawProject.status === 'archived') {
+    return { status: 403, body: { ok: false, error: ARCHIVED_MESSAGE } }
+  }
+
+  const target = findTargetSheetForStandardize(rawProject.pointMap, opts.sheetId)
+  if (!target) {
+    return {
+      status: 400,
+      body: {
+        ok: false,
+        code: 'FLOORPLAN_MISSING',
+        error: '项目尚未上传真实户型图，请先上传户型图后再进行规范复刻（本次未扣费）',
+      },
+    }
+  }
+
+  const loadImage = opts.deps?.loadImage ?? loadProjectFloorplanImage
+  let loadedImage: Awaited<ReturnType<typeof loadProjectFloorplanImage>>
+  try {
+    loadedImage = await loadImage({
+      projectId: String(rawProject.id),
+      sheet: target.sheetPayload,
+      mediaAuthorization: opts.mediaAuthorization,
+    })
+  } catch (err) {
+    if (err instanceof Twin3dGenerateError) {
+      return { status: err.status, body: { ok: false, error: err.message, code: err.code } }
+    }
+    return {
+      status: 400,
+      body: {
+        ok: false,
+        error: '无法读取项目户型图纸文件，请先重新上传后再试（本次未扣费）',
+      },
+    }
+  }
+
+  if (!opts.deps?.runImageEdit && !floorplanStandardizeConfigured()) {
+    return {
+      status: 503,
+      body: {
+        ok: false,
+        code: 'CONFIG_MISSING',
+        error: '服务器尚未配置规范复刻生图能力（本次未扣费）',
+      },
+    }
+  }
+
+  if (activeStandardizeProjects.has(projectId)) {
+    return {
+      status: 409,
+      body: {
+        ok: false,
+        code: 'STANDARDIZE_IN_PROGRESS',
+        error: '当前项目正在进行户型图规范复刻，请等待完成后再试',
+      },
+    }
+  }
+  activeStandardizeProjects.add(projectId)
+
+  const cost = getFloorplanStandardizeCost()
+  const runImageEdit = opts.deps?.runImageEdit ?? runStandardizeFloorplanImageEdit
+  let enteredRun = false
+
+  try {
+    const { result, balance } = await withPrepaidAi(
+      payload,
+      {
+        user: userId,
+        delta: -cost,
+        reason: `${FLOORPLAN_STANDARDIZE_REASON} · ${rawProject.name.slice(0, 40)}`,
+      },
+      async () => {
+        enteredRun = true
+        const edited = await runImageEdit({
+          sourceBuffer: loadedImage.buffer,
+          targetWidth: loadedImage.sourceWidth,
+          targetHeight: loadedImage.sourceHeight,
+        })
+
+        const media = await payload.create({
+          collection: 'media',
+          data: { alt: `${rawProject.name} · ${target.sheetPayload.name}（规范白底图）` },
+          file: {
+            data: edited.buffer,
+            mimetype: 'image/png',
+            name: `std-sheet-${Date.now().toString(36)}.png`,
+            size: edited.buffer.length,
+          },
+          overrideAccess: true,
+          depth: 0,
+        })
+        const standardizedMediaId = String(media.id)
+        const standardizedUrl =
+          (typeof media.url === 'string' && media.url) ||
+          (media.filename ? `/api/media/file/${encodeURIComponent(String(media.filename))}` : '')
+        if (!standardizedUrl) {
+          throw new FloorplanStandardizeError('规范白底图存储失败', 500, 'MEDIA_SAVE_FAILED')
+        }
+
+        const saved = await withProjectLock(payload, projectId, async (req) => {
+          const latest = await payload.findByID({
+            collection: 'projects',
+            id: projectId,
+            depth: 0,
+            user: opts.user,
+            overrideAccess: false,
+            req,
+            select: { pointMap: true },
+          })
+          const applied = applyStandardizedSheetToStoredScene({
+            stored: latest.pointMap,
+            sheetId: target.sheetPayload.id,
+            standardizedUrl,
+            standardizedMediaId,
+            originalImageUrl: target.originalImageUrl,
+            originalMediaId: target.originalMediaId,
+          })
+          if (!applied) {
+            throw new FloorplanStandardizeError(
+              '未找到目标户型图纸，无法保存规范白底图',
+              400,
+              'FLOORPLAN_MISSING',
+            )
+          }
+
+          const updated = await payload.update({
+            collection: 'projects',
+            id: projectId,
+            data: { pointMap: applied.pointMap as never },
+            user: opts.user,
+            overrideAccess: false,
+            depth: 0,
+            req,
+          })
+          return {
+            fileId: applied.fileId,
+            revision: pointMapRevision(updated.pointMap),
+            savedAt: typeof updated.updatedAt === 'string' ? updated.updatedAt : null,
+          }
+        })
+
+        return {
+          model: edited.model,
+          durationMs: edited.durationMs,
+          sheetId: target.sheetPayload.id,
+          fileId: saved.fileId,
+          mediaId: standardizedMediaId,
+          url: standardizedUrl,
+          width: loadedImage.sourceWidth,
+          height: loadedImage.sourceHeight,
+          originalImageUrl: target.originalImageUrl,
+          originalMediaId: target.originalMediaId,
+          standardizedImageUrl: standardizedUrl,
+          standardizedMediaId,
+          activeBackdrop: 'standardized' as const,
+          revision: saved.revision,
+          savedAt: saved.savedAt,
+        }
+      },
+    )
+
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        charged: cost,
+        balanceAfter: balance,
+        ...result,
+      },
+    }
+  } catch (error) {
+    const errStatus = (error as { status?: unknown } | null | undefined)?.status
+    if (errStatus === 402 && !enteredRun) {
+      const freshUser = await payload
+        .findByID({
+          collection: 'users',
+          id: userId,
+          depth: 0,
+          overrideAccess: true,
+          select: { aiCredits: true },
+        })
+        .catch(() => null)
+      const currentBalance = Number(
+        (freshUser as { aiCredits?: number | null } | null)?.aiCredits ?? opts.user.aiCredits ?? 0,
+      )
+      return {
+        status: 402,
+        body: {
+          ok: false,
+          code: 'INSUFFICIENT_CREDITS',
+          requiredCredits: cost,
+          currentBalance,
+          error: `积分不足：规范复刻户型图需要 ${cost} 积分，当前可用余额 ${currentBalance} 积分`,
+        },
+      }
+    }
+
+    const status =
+      typeof errStatus === 'number' && errStatus >= 400 && errStatus < 600 ? errStatus : 500
+    const baseMsg =
+      error instanceof Error && /[\u4e00-\u9fff]/.test(error.message)
+        ? error.message
+        : '户型图规范复刻失败'
+    const refundSuffix = enteredRun ? `（本次扣除的 ${cost} 积分已全额退还）` : ''
+    return {
+      status,
+      body: {
+        ok: false,
+        code: error instanceof FloorplanStandardizeError ? error.code : undefined,
+        error: baseMsg.includes('已全额退还') ? baseMsg : `${baseMsg}${refundSuffix}`,
+        ...(enteredRun ? { refunded: true, refundedCredits: cost } : {}),
+      },
+    }
+  } finally {
+    activeStandardizeProjects.delete(projectId)
+  }
+}

@@ -1,3 +1,4 @@
+import { readSheetBackdropMeta } from '@/lib/floorplan-backdrop'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import {
   normalizeScene,
@@ -153,6 +154,22 @@ export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
   const rawEl = scene.elements.find((e) => e.id === candidate.elementId)
   const rawMediaId = rawEl?.customData?.mediaId
   const mediaId = typeof rawMediaId === 'string' && rawMediaId.trim() ? rawMediaId.trim() : null
+  const backdrop = readSheetBackdropMeta(rawEl?.customData, {
+    url: candidate.url,
+    mediaId,
+  })
+  const activeImageUrl =
+    backdrop.activeBackdrop === 'standardized' && backdrop.standardizedImageUrl
+      ? backdrop.standardizedImageUrl
+      : backdrop.activeBackdrop === 'original' && backdrop.originalImageUrl
+        ? backdrop.originalImageUrl
+        : candidate.url
+  const activeMediaId =
+    backdrop.activeBackdrop === 'standardized' && backdrop.standardizedImageUrl
+      ? (backdrop.standardizedMediaId ?? mediaId)
+      : backdrop.activeBackdrop === 'original' && backdrop.originalImageUrl
+        ? (backdrop.originalMediaId ?? mediaId)
+        : mediaId
   const rawMmPerUnit = rawEl?.customData?.mmPerUnit
   const mmPerUnit =
     typeof rawMmPerUnit === 'number' && Number.isFinite(rawMmPerUnit) && rawMmPerUnit > 0
@@ -194,9 +211,9 @@ export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
     sheet: {
       id: candidate.id,
       name: candidate.name || '一层平面图',
-      imageUrl: candidate.url,
+      imageUrl: activeImageUrl,
       fileId: candidate.fileId,
-      mediaId,
+      mediaId: activeMediaId,
       width: sheetW,
       height: sheetH,
       x: candidate.x,

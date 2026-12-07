@@ -4,6 +4,7 @@ import { pointMapRevision } from '@/lib/point-map-write'
 
 import { relId } from '@/lib/access'
 import { getCatalog } from '@/lib/cached-data'
+import { getFloorplanStandardizeCost } from '@/lib/floorplan-standardize'
 import { parseDefaults } from '@/lib/point-map-items'
 import { isPointScope, type PointScope } from '@/lib/point-scopes'
 import { normalizeScene, type StoredScene } from '@/lib/point-scene'
@@ -104,6 +105,7 @@ export default async function PointMapPage({
         twin3d: flags['twin-3d'],
       }}
       aiCopilot={flags['ai-copilot']}
+      standardizeCost={getFloorplanStandardizeCost()}
     />
   )
 }

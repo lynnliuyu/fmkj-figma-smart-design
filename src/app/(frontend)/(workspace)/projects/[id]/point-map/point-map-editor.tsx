@@ -36,6 +36,7 @@ import {
   Sparkles,
   Trash2,
   Undo2,
+  Wand2,
   X,
 } from 'lucide-react'
 
@@ -105,7 +106,14 @@ import { analyzeAreas } from '@/lib/area-analysis'
 import { areaTypeLabel } from '@/lib/area-types'
 import { COVERAGE_ANGLE, COVERAGE_RADIUS } from '@/lib/device-coverage'
 import { DEVICE_GROUPS, DEVICE_TYPE_ORDER, deviceTypeLabel } from '@/lib/device-types'
+import {
+  applyBackdropUpdateToBoard,
+  FLOORPLAN_STANDARDIZE_DEFAULT_COST,
+  getSheetBackdropFromObj,
+  type SheetBackdropMode,
+} from '@/lib/floorplan-backdrop'
 import { registerLeaveGuard } from '@/lib/leave-guard'
+import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import { summarizePoints, type ProjectDefaults } from '@/lib/point-map-items'
 import {
   inferScopeFromTitle,
@@ -267,6 +275,7 @@ export function PointMapEditor({
   readOnly,
   plugins,
   aiCopilot = false,
+  standardizeCost = FLOORPLAN_STANDARDIZE_DEFAULT_COST,
 }: {
   projectId: string
   projectName: string
@@ -284,6 +293,8 @@ export function PointMapEditor({
   plugins: PointMapPlugins
   /** 「AI 对话侧栏（高级）」插件是否开启：决定 AI 精装彩平弹窗是否可用 */
   aiCopilot?: boolean
+  /** 单次「规范复刻」消耗的积分定额（默认 2） */
+  standardizeCost?: number
 }) {
   const dwgEnabled = plugins.dwg
   // 上传按钮右侧的下拉菜单：DWG 导入启用时显示
@@ -331,6 +342,13 @@ export function PointMapEditor({
   const [calib, setCalib] = useState<{ sheetId: string; units: number; value: string } | null>(null)
   const [autoGenOpen, setAutoGenOpen] = useState(false)
   const [aiStyleOpen, setAiStyleOpen] = useState(false)
+  const [standardizeConfirmSheetId, setStandardizeConfirmSheetId] = useState<string | null>(null)
+  const [standardizing, setStandardizing] = useState(false)
+  const [standardizeError, setStandardizeError] = useState<string | null>(null)
+  const [standardizeBannerSheet, setStandardizeBannerSheet] = useState<{
+    sheetId: string
+    name: string
+  } | null>(null)
   const [quotePickerOpen, setQuotePickerOpen] = useState(false)
   const [autoGenScope, setAutoGenScope] = useState<'current' | 'all'>('current')
   const [autoGenIncludeLighting, setAutoGenIncludeLighting] = useState(true)
@@ -936,6 +954,7 @@ export function PointMapEditor({
       setCropFile(null)
       setTimeout(() => fitSheet(r.obj.sheetId), 80)
       showToast({ body: `已添加图纸「${name}」` })
+      setStandardizeBannerSheet({ sheetId: r.obj.sheetId, name })
       // 图纸已经存进媒体库，立即保存，避免离开页面后丢失
       setTimeout(() => void saveRef.current(), 200)
     },
@@ -1519,6 +1538,127 @@ export function PointMapEditor({
     return image ? { image, name: activeSheet?.name || '户型图' } : null
   })()
 
+  const activeSheetIsBlank =
+    !activeSheet?.fileId ||
+    activeSheet.fileId === BLANK_SHEET_FILE_ID ||
+    files[activeSheet.fileId]?.dataURL === BLANK_SHEET_URL
+  const activeBackdrop = getSheetBackdropFromObj(activeSheet, files)
+
+  const openStandardizeConfirm = useCallback((sheetId: string) => {
+    setStandardizeError(null)
+    setStandardizeConfirmSheetId(sheetId)
+  }, [])
+
+  const runStandardize = useCallback(async () => {
+    const targetId = standardizeConfirmSheetId
+    if (!targetId || standardizing || readOnly) return
+    setStandardizeError(null)
+    if (dirty && !(await save(true))) {
+      setStandardizeError('规范复刻前自动保存点位图失败，请先保存后重试')
+      return
+    }
+    setStandardizing(true)
+    try {
+      const res = await fetch(`/api/projects/${projectId}/point-map/standardize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sheetId: targetId }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        error?: string
+        sheetId?: string
+        mediaId?: string
+        url?: string
+        originalImageUrl?: string | null
+        originalMediaId?: string | null
+        standardizedImageUrl?: string | null
+        standardizedMediaId?: string | null
+        revision?: string
+        savedAt?: string | null
+      }
+      if (!res.ok || !data.ok || !data.url || !data.sheetId) {
+        throw new Error(data.error ?? '户型图规范复刻失败，请稍后重试')
+      }
+      const next = applyBackdropUpdateToBoard({
+        doc: boardState.current.doc,
+        files: filesRef.current,
+        sheetId: data.sheetId,
+        mode: 'standardized',
+        url: data.url,
+        mediaId: data.mediaId ?? null,
+        originalImageUrl: data.originalImageUrl ?? null,
+        originalMediaId: data.originalMediaId ?? null,
+        standardizedImageUrl: data.standardizedImageUrl ?? data.url,
+        standardizedMediaId: data.standardizedMediaId ?? data.mediaId ?? null,
+      })
+      if (next) {
+        setFiles(next.files)
+        const nextVersion = boardState.current.version + 1
+        board.reset(next.doc)
+        setSavedVersion(nextVersion)
+      }
+      if (data.revision) sceneRevision.current = data.revision
+      if (data.savedAt) draftBase.current = data.savedAt
+      setStandardizeConfirmSheetId(null)
+      setStandardizeBannerSheet(null)
+      showToast({ body: '已规范复刻为繁梦标准建筑白底图，可随时 0 扣费切回原图' })
+    } catch (error) {
+      setStandardizeError(error instanceof Error ? error.message : '户型图规范复刻失败，请稍后重试')
+    } finally {
+      setStandardizing(false)
+    }
+  }, [
+    standardizeConfirmSheetId,
+    standardizing,
+    readOnly,
+    dirty,
+    save,
+    projectId,
+    board,
+    boardState,
+    showToast,
+  ])
+
+  const switchSheetBackdrop = useCallback(
+    (mode: SheetBackdropMode) => {
+      if (readOnly || !activeSheet || !activeBackdrop) return
+      if (activeBackdrop.activeBackdrop === mode) return
+      const nextUrl =
+        mode === 'standardized'
+          ? activeBackdrop.standardizedImageUrl
+          : activeBackdrop.originalImageUrl
+      const nextMediaId =
+        mode === 'standardized'
+          ? activeBackdrop.standardizedMediaId
+          : activeBackdrop.originalMediaId
+      if (!nextUrl) return
+      const next = applyBackdropUpdateToBoard({
+        doc: boardState.current.doc,
+        files: filesRef.current,
+        sheetId: activeSheet.sheetId,
+        mode,
+        url: nextUrl,
+        mediaId: nextMediaId,
+        originalImageUrl: activeBackdrop.originalImageUrl,
+        originalMediaId: activeBackdrop.originalMediaId,
+        standardizedImageUrl: activeBackdrop.standardizedImageUrl,
+        standardizedMediaId: activeBackdrop.standardizedMediaId,
+      })
+      if (!next) return
+      setFiles(next.files)
+      commit(next.doc)
+      setTimeout(() => void saveRef.current(true), 120)
+      showToast({
+        body:
+          mode === 'standardized'
+            ? '已切换为规范建筑白底图（0 扣费）'
+            : '已切回原上传户型图（0 扣费）',
+      })
+    },
+    [readOnly, activeSheet, activeBackdrop, boardState, commit, showToast],
+  )
+
   return (
     <div
       ref={editorRootRef}
@@ -1716,6 +1856,66 @@ export function PointMapEditor({
                   return items
                 })()}
               />
+              {!readOnly && activeSheet && !activeSheetIsBlank ? (
+                <div className="flex shrink-0 items-center gap-1">
+                  {activeBackdrop?.standardizedImageUrl ? (
+                    <div
+                      data-slot="point-map-backdrop-toggle"
+                      role="group"
+                      aria-label="底图版本"
+                      className="flex shrink-0 items-center rounded-lg bg-muted p-0.5"
+                    >
+                      <button
+                        type="button"
+                        data-slot="point-map-backdrop-standardized"
+                        aria-pressed={activeBackdrop.activeBackdrop === 'standardized'}
+                        onClick={() => switchSheetBackdrop('standardized')}
+                        className={cn(
+                          'h-7 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors',
+                          activeBackdrop.activeBackdrop === 'standardized'
+                            ? 'bg-background text-foreground shadow-xs dark:bg-accent'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        规范底图
+                      </button>
+                      <button
+                        type="button"
+                        data-slot="point-map-backdrop-original"
+                        aria-pressed={activeBackdrop.activeBackdrop === 'original'}
+                        onClick={() => switchSheetBackdrop('original')}
+                        className={cn(
+                          'h-7 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors',
+                          activeBackdrop.activeBackdrop === 'original'
+                            ? 'bg-background text-foreground shadow-xs dark:bg-accent'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        原图
+                      </button>
+                    </div>
+                  ) : null}
+                  <Tooltip
+                    placement="below"
+                    content={`消耗 ${standardizeCost} 积分：一键复刻为繁梦标准建筑白底图（保留原图可随时切回，失败全额退还）`}
+                  >
+                    <Button
+                      data-slot="point-map-standardize-button"
+                      variant="ghost"
+                      size="sm"
+                      isDisabled={standardizing}
+                      onClick={() => openStandardizeConfirm(activeSheet.sheetId)}
+                      className="h-8 shrink-0 gap-1 px-2 text-xs font-medium whitespace-nowrap text-foreground"
+                      icon={<Wand2 className="size-3.5 text-primary" />}
+                      label={
+                        activeBackdrop?.standardizedImageUrl
+                          ? '重新复刻'
+                          : `规范复刻（${standardizeCost} 积分）`
+                      }
+                    />
+                  </Tooltip>
+                </div>
+              ) : null}
               <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-border" />
             </>
           ) : null}
@@ -2238,6 +2438,35 @@ export function PointMapEditor({
                   }}
                   label="结束"
                 />
+              </div>
+            ) : !readOnly &&
+              standardizeBannerSheet &&
+              activeSheet &&
+              activeSheet.sheetId === standardizeBannerSheet.sheetId &&
+              !activeBackdrop?.standardizedImageUrl ? (
+              <div
+                data-slot="point-map-standardize-banner"
+                className="absolute top-3 left-1/2 z-10 flex max-w-2xl -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-sm backdrop-blur-sm"
+              >
+                <Wand2 className="size-3.5 shrink-0 text-primary" />
+                <span className="text-foreground">
+                  已添加「{standardizeBannerSheet.name}」，建议一键「规范复刻（{standardizeCost}{' '}
+                  积分）」转为设计院标准建筑白底图，原图永久保留可随时切回
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    data-slot="point-map-standardize-banner-cta"
+                    size="sm"
+                    onClick={() => openStandardizeConfirm(standardizeBannerSheet.sheetId)}
+                    label={`立即复刻（${standardizeCost} 积分）`}
+                  />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setStandardizeBannerSheet(null)}
+                    label="暂不"
+                  />
+                </div>
               </div>
             ) : null}
             {ctxMenu ? (
@@ -2984,6 +3213,93 @@ export function PointMapEditor({
                   onClick={runAutoGeneratePoints}
                   icon={<Sparkles />}
                   label="确认覆盖并生成（可撤销）"
+                />
+              </div>
+            </LayoutFooter>
+          }
+        />
+      </Dialog>
+
+      <Dialog
+        isOpen={Boolean(standardizeConfirmSheetId)}
+        onOpenChange={(open) => {
+          if (!open && !standardizing) setStandardizeConfirmSheetId(null)
+        }}
+        width={460}
+      >
+        <Layout
+          header={
+            <DialogHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <Wand2 className="size-4 text-primary" />
+                  规范复刻户型图（{standardizeCost} 积分）
+                </span>
+              }
+              subtitle="一键重绘为繁梦设计院规范建筑白底图，大幅提升 2D 与 3D 识图质量"
+              onOpenChange={(open) => {
+                if (!open && !standardizing) setStandardizeConfirmSheetId(null)
+              }}
+            />
+          }
+          content={
+            <LayoutContent padding={5}>
+              <div className="space-y-3 text-xs leading-relaxed text-muted-foreground">
+                <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3 text-foreground">
+                  <p>
+                    <strong className="font-medium">积分与退款保障：</strong>
+                    本次将从账户扣除{' '}
+                    <strong className="text-primary">{standardizeCost} 积分</strong>
+                    ，预计耗时约 20 秒；若生成超时或失败，积分将自动全额退还。
+                  </p>
+                  <p>
+                    <strong className="font-medium">锁墙复刻标准：</strong>
+                    转为纯白底（#FFFFFF）、深炭灰实墙、标准门窗弧线与淡灰家具轮廓，清除水印、色偏与施工飞线，严格对齐原画布不偏移已有坐标点位。
+                  </p>
+                  <p>
+                    <strong className="font-medium">原图永久保留：</strong>
+                    复刻后可在顶部工具栏随时 <strong className="text-success">0 扣费</strong>{' '}
+                    在「规范底图 / 原图」之间自由切换，后续 3D 生成自动使用当前激活底图。
+                  </p>
+                </div>
+
+                {standardizing ? (
+                  <div
+                    data-slot="point-map-standardize-status"
+                    className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5 text-foreground"
+                  >
+                    <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
+                    <span>正在规范复刻为设计院标准白底图，通常需要约 20 秒，请勿关闭页面…</span>
+                  </div>
+                ) : null}
+
+                {standardizeError ? (
+                  <p
+                    data-slot="point-map-standardize-error"
+                    className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive"
+                  >
+                    {standardizeError}
+                  </p>
+                ) : null}
+              </div>
+            </LayoutContent>
+          }
+          footer={
+            <LayoutFooter hasDivider>
+              <div className="flex w-full justify-end gap-2">
+                <Button
+                  variant="secondary"
+                  isDisabled={standardizing}
+                  onClick={() => setStandardizeConfirmSheetId(null)}
+                  label="取消"
+                />
+                <Button
+                  data-slot="point-map-confirm-standardize"
+                  isDisabled={standardizing}
+                  isLoading={standardizing}
+                  onClick={() => void runStandardize()}
+                  icon={<Wand2 />}
+                  label={standardizing ? '正在复刻…' : `确认规范复刻（扣 ${standardizeCost} 积分）`}
                 />
               </div>
             </LayoutFooter>

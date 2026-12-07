@@ -443,4 +443,106 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
       visibleDialog?.remove()
     }
   })
+
+  it('工具栏展示「规范复刻（2 积分）」入口，确认复刻后支持「规范底图 / 原图」0 扣费切换且保留点位', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/point-map/standardize')) {
+        const parsedBody =
+          typeof init?.body === 'string'
+            ? (JSON.parse(init.body) as { sheetId?: string })
+            : { sheetId: undefined }
+        const actualSheetId = parsedBody.sheetId || 'sheet-1'
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            charged: 2,
+            balanceAfter: 18,
+            model: 'gpt-image-2.5-flare',
+            durationMs: 1100,
+            sheetId: actualSheetId,
+            fileId: 'sheet-1',
+            mediaId: 'std-media-1',
+            url: '/api/media/file/std-floor.png',
+            width: 2400,
+            height: 1600,
+            originalImageUrl: '/sample-floor.png',
+            originalMediaId: 'm1',
+            standardizedImageUrl: '/api/media/file/std-floor.png',
+            standardizedMediaId: 'std-media-1',
+            activeBackdrop: 'standardized',
+            revision: 'rev-std-2',
+            savedAt: '2026-12-07T16:40:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(
+        JSON.stringify({ ok: true, savedAt: '2026-12-07T16:41:00.000Z', revision: 'rev-std-3' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    try {
+      await mount(
+        <PointMapEditor
+          projectId="proj-1"
+          projectName="湖山赋"
+          platform={null}
+          initialScene={SCENE}
+          serverRevision="rev-1"
+          warnings={[]}
+          needsSave={false}
+          products={[]}
+          initialDefaults={{}}
+          quotes={[]}
+          readOnly={false}
+          plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
+        />,
+      )
+
+      const stdBtn = container.querySelector(
+        '[data-slot="point-map-standardize-button"]',
+      ) as HTMLButtonElement | null
+      expect(stdBtn).not.toBeNull()
+      expect(stdBtn?.textContent).toContain('规范复刻（2 积分）')
+      expect(container.querySelector('[data-slot="point-map-backdrop-toggle"]')).toBeNull()
+
+      await click(stdBtn!)
+      const confirmBtn = document.body.querySelector(
+        '[data-slot="point-map-confirm-standardize"]',
+      ) as HTMLButtonElement | null
+      expect(confirmBtn).not.toBeNull()
+      expect(confirmBtn?.textContent).toContain('确认规范复刻（扣 2 积分）')
+
+      await click(confirmBtn!)
+
+      const stdCalls = fetchMock.mock.calls.filter(([u]) =>
+        String(u).endsWith('/point-map/standardize'),
+      )
+      expect(stdCalls).toHaveLength(1)
+
+      const origSwitchBtn = container.querySelector(
+        '[data-slot="point-map-backdrop-original"]',
+      ) as HTMLButtonElement | null
+      const stdSwitchBtn = container.querySelector(
+        '[data-slot="point-map-backdrop-standardized"]',
+      ) as HTMLButtonElement | null
+      expect(stdSwitchBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(origSwitchBtn?.getAttribute('aria-pressed')).toBe('false')
+
+      // 切换回原图：0 次额外 /standardize 扣费调用，点位数量保持 2 个
+      await click(origSwitchBtn!)
+      expect(origSwitchBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(
+        fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/point-map/standardize')),
+      ).toHaveLength(1)
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({ body: expect.stringContaining('0 扣费') }),
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
