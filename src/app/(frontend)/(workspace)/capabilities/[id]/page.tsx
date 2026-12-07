@@ -275,6 +275,27 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
                       </div>
                     ) : null}
 
+                    {plugin.id === 'twin-3d' ? (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/25 px-4 py-3 text-xs">
+                        <div className="space-y-0.5">
+                          <p className="font-medium text-foreground">
+                            示范白模交互演示（仅作能力体验，不消耗积分）
+                          </p>
+                          <p className="text-muted-foreground">
+                            实际客户项目请在项目内从已上传户型图主动点击「生成本项目 3D 空间（消耗
+                            80 积分）」，失败自动全额退还。
+                          </p>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          href="/twin-3d/index.html"
+                          icon={<ExternalLink />}
+                          label="打开示范白模演示"
+                        />
+                      </div>
+                    ) : null}
+
                     {plugin.ai.knowledge.length > 0 ? (
                       <div className="space-y-1.5">
                         {plugin.ai.knowledge.map((k) => (

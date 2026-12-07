@@ -244,26 +244,9 @@ export function normalizeDrawingType(value: unknown): DrawingType | undefined {
   return DRAWING_TYPES.find((type) => type === value)
 }
 
-/** 从模型输出中稳健地提取 JSON（兼容 ```json 代码块、前后解释文字与尾逗号）。 */
-export function extractJson<T = unknown>(text: string | null | undefined): T | null {
-  if (!text) return null
-  let s = text.trim()
-  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(s)
-  if (fence) s = fence[1].trim()
-  const start = s.indexOf('{')
-  const end = s.lastIndexOf('}')
-  if (start < 0 || end <= start) return null
-  const body = s.slice(start, end + 1)
-  try {
-    return JSON.parse(body) as T
-  } catch {
-    try {
-      return JSON.parse(body.replace(/,\s*([}\]])/g, '$1')) as T
-    } catch {
-      return null
-    }
-  }
-}
+import { extractJson } from '@/lib/vision-json'
+
+export { extractJson }
 
 /** 压成视觉模型友好的 JPEG data URL（自动旋正、透明底转白、等比限制最长边）。 */
 export async function encodeImageForVision(
