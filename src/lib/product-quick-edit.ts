@@ -1,22 +1,14 @@
 /**
  * 产品库「详情抽屉里的快捷编辑」的服务端校验（纯函数，单测直接驱动）。
  *
- * 为什么单独一层：抽屉只暴露 5 个常用字段，但调用方是浏览器。
- * 服务端必须自己重新校验一遍，并且**只接受**这 5 个字段 ——
- * 客户端多塞一个 `price` 之外的 `cost` / `status` / `category` 都要被拒绝，
+ * 为什么单独一层：抽屉只暴露 4 个常用字段，但调用方是浏览器。
+ * 服务端必须自己重新校验一遍，并且**只接受**这 4 个字段 ——
+ * 客户端多塞一个 `price` 之外的 `cost` / `status` / `category` / `jdSkuId` / `jdUrl` 都要被拒绝，
  * 不能指望「界面上没有这个输入框」这种前端约束。
  */
 import { isProductPlatform, PRODUCT_PLATFORMS, type ProductPlatform } from '@/lib/product-platforms'
-import { resolveJdFields } from '@/lib/product-jd'
 
-export type QuickEditField =
-  | 'id'
-  | 'shortName'
-  | 'price'
-  | 'platforms'
-  | 'description'
-  | 'jdSkuId'
-  | 'jdUrl'
+export type QuickEditField = 'id' | 'shortName' | 'price' | 'platforms' | 'description'
 
 export type QuickEditInput = {
   id: string
@@ -24,8 +16,6 @@ export type QuickEditInput = {
   price?: number | null
   platforms?: string[] | null
   description?: string | null
-  jdSkuId?: string | null
-  jdUrl?: string | null
 }
 
 /** 真正交给 Payload 的字段（全部在 allowlist 内）。 */
@@ -34,8 +24,6 @@ export type QuickEditData = {
   price?: number
   platforms?: ProductPlatform[]
   description?: string | null
-  jdSkuId?: string | null
-  jdUrl?: string | null
 }
 
 export type QuickEditValidation =
@@ -110,8 +98,8 @@ function parsePlatforms(
 /**
  * 校验并收窄一次抽屉内的快捷更新。
  * - 未提交的字段不写（避免把没改的字段覆盖成默认值）；
- * - 提交了空值（短名 / 说明 / 京东信息）表示清空，允许；
- * - 出现 allowlist 之外的键直接报错，不做静默丢弃。
+ * - 提交了空值（短名 / 说明）表示清空，允许；
+ * - 出现 allowlist 之外的键（含仅管理员可改的 jdSkuId / jdUrl）直接报错，不做静默丢弃。
  */
 export function validateQuickEdit(raw: unknown): QuickEditValidation {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -121,15 +109,7 @@ export function validateQuickEdit(raw: unknown): QuickEditValidation {
   const id = typeof input.id === 'string' ? input.id.trim() : ''
   if (!id) return { ok: false, error: '缺少产品 ID' }
 
-  const allowed: QuickEditField[] = [
-    'id',
-    'shortName',
-    'price',
-    'platforms',
-    'description',
-    'jdSkuId',
-    'jdUrl',
-  ]
+  const allowed: QuickEditField[] = ['id', 'shortName', 'price', 'platforms', 'description']
   const extra = Object.keys(input).filter((k) => !allowed.includes(k as QuickEditField))
   if (extra.length) {
     return { ok: false, error: `不能通过产品库快捷编辑修改：${extra.join('、')}` }
@@ -160,13 +140,6 @@ export function validateQuickEdit(raw: unknown): QuickEditValidation {
     const parsed = parseDescription(input.description)
     if (!parsed.ok) return parsed
     data.description = parsed.value
-  }
-
-  if ('jdSkuId' in input || 'jdUrl' in input) {
-    const jd = resolveJdFields(input.jdSkuId, input.jdUrl)
-    if (!jd.ok) return { ok: false, error: jd.error }
-    data.jdSkuId = jd.jdSkuId
-    data.jdUrl = jd.jdUrl
   }
 
   if (Object.keys(data).length === 0) {

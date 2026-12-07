@@ -12,7 +12,7 @@ const expectOk = (result: QuickEditValidation) => {
 }
 
 describe('validateQuickEdit · 字段 allowlist', () => {
-  it('接受抽屉暴露的 5 个字段', () => {
+  it('接受抽屉暴露的 4 个字段', () => {
     const { data } = expectOk(
       validateQuickEdit({
         id: 'p1',
@@ -20,7 +20,6 @@ describe('validateQuickEdit · 字段 allowlist', () => {
         price: '199.5',
         platforms: ['米家', 'Apple Home', '米家'],
         description: '  双键智能开关  ',
-        jdSkuId: 'https://item.jd.com/100012345678.html',
       }),
     )
     expect(data).toEqual({
@@ -28,16 +27,27 @@ describe('validateQuickEdit · 字段 allowlist', () => {
       price: 199.5,
       platforms: ['米家', 'Apple Home'],
       description: '双键智能开关',
-      jdSkuId: '100012345678',
-      jdUrl: 'https://item.jd.com/100012345678.html',
     })
   })
 
-  it('拒绝未在 allowlist 里的字段（成本、状态、分类、库存…）', () => {
-    for (const key of ['cost', 'status', 'category', 'stock', 'sku', 'name', 'jdPriceSyncedAt']) {
+  it('拒绝未在 allowlist 里的字段（含成本、状态、分类、库存与仅管理员可改的 jdSkuId / jdUrl）', () => {
+    for (const key of [
+      'cost',
+      'status',
+      'category',
+      'stock',
+      'sku',
+      'name',
+      'jdPriceSyncedAt',
+      'jdSkuId',
+      'jdUrl',
+    ]) {
       const result = validateQuickEdit({ id: 'p1', price: 100, [key]: 1 })
       expect(result.ok, key).toBe(false)
-      if (!result.ok) expect(result.error).toContain(key)
+      if (!result.ok) {
+        expect(result.error).toContain('不能通过产品库快捷编辑修改：')
+        expect(result.error).toContain(key)
+      }
     }
   })
 
@@ -81,23 +91,18 @@ describe('validateQuickEdit · 取值校验', () => {
     expect(expectOk(validateQuickEdit({ id: 'p1', description: '' })).data.description).toBeNull()
   })
 
-  it('京东链接：非法主机被拒，且不会写进数据', () => {
-    for (const bad of [
-      'javascript:alert(1)',
-      'https://evil.com/100012345678.html',
-      'http://item.jd.com/100012345678.html',
+  it('单独传入 jdSkuId 或 jdUrl 也直接拒绝，绝不静默丢弃并假成功 (#347)', () => {
+    for (const payload of [
+      { id: 'p1', jdSkuId: '100012345678' },
+      { id: 'p1', jdUrl: 'https://item.jd.com/100012345678.html' },
+      { id: 'p1', jdSkuId: '', jdUrl: '' },
     ]) {
-      const result = validateQuickEdit({ id: 'p1', jdUrl: bad })
-      expect(result.ok, bad).toBe(false)
-      if (!result.ok) expect(result.error).toContain('jd.com')
+      const result = validateQuickEdit(payload)
+      expect(result.ok).toBe(false)
+      if (!result.ok) {
+        expect(result.error).toContain('不能通过产品库快捷编辑修改：')
+      }
     }
-  })
-
-  it('清理京东信息：两个字段都送空 → 清空', () => {
-    expect(expectOk(validateQuickEdit({ id: 'p1', jdSkuId: '', jdUrl: '' })).data).toEqual({
-      jdSkuId: null,
-      jdUrl: null,
-    })
   })
 })
 
