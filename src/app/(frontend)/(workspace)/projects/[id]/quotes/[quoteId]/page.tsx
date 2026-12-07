@@ -62,6 +62,7 @@ export default async function QuotePage({
     brand: p.brand ? { slug: p.brand.slug, name: p.brand.name, logo: p.brand.logo } : null,
     platforms: p.platforms,
     image: p.image?.url ?? null,
+    hasJdLink: Boolean(p.hasJdLink),
   }))
   const costs: Record<string, number> = {}
   for (const p of catalog) if (p.cost !== null) costs[p.id] = p.cost

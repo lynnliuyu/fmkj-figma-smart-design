@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  deriveHasJdLink,
+  isAffiliateJdHost,
+  isAffiliateJdUrl,
   isJdHost,
+  isSafeJdImageUrl,
+  isValidJdItemId,
   isValidJdSku,
   isValidJdUrl,
   jdUrlFromSku,
+  normalizeJdImageUrl,
   normalizeJdUrl,
   parseJdSkuId,
+  parseJdSyncInput,
   resolveJdFields,
+  resolveSafeJdTargetUrl,
 } from './product-jd'
 
 describe('parseJdSkuId', () => {
@@ -143,5 +151,112 @@ describe('字段校验（后台表单用）', () => {
   it('jdUrlFromSku 只对合法编号生成链接', () => {
     expect(jdUrlFromSku('100012345678')).toBe('https://item.jd.com/100012345678.html')
     expect(jdUrlFromSku('abc')).toBeNull()
+  })
+})
+
+describe('parseJdSyncInput · 联盟链接 / 短链 / itemId 解析', () => {
+  it('解析 jingfen.jd.com/detail/<itemId>.html 并剥离 hash', () => {
+    expect(parseJdSyncInput('https://jingfen.jd.com/detail/q8v_Demo123.html#top')).toEqual({
+      ok: true,
+      kind: 'jingfen',
+      itemId: 'q8v_Demo123',
+      jdSkuId: null,
+      materialId: 'https://jingfen.jd.com/detail/q8v_Demo123.html',
+    })
+    expect(parseJdSyncInput('https://jingfen.jd.com/detail/100012345678.html')).toEqual({
+      ok: true,
+      kind: 'jingfen',
+      itemId: '100012345678',
+      jdSkuId: '100012345678',
+      materialId: 'https://jingfen.jd.com/detail/100012345678.html',
+    })
+  })
+
+  it('解析 u.jd.com / union-click.jd.com 现成短链', () => {
+    expect(parseJdSyncInput('https://u.jd.com/aBcDeF')).toEqual({
+      ok: true,
+      kind: 'affiliate-url',
+      itemId: null,
+      jdSkuId: null,
+      affiliateUrl: 'https://u.jd.com/aBcDeF',
+      materialId: 'https://u.jd.com/aBcDeF',
+    })
+    expect(parseJdSyncInput('https://union-click.jd.com/jdc?wareId=100012345678')).toEqual({
+      ok: true,
+      kind: 'affiliate-url',
+      itemId: '100012345678',
+      jdSkuId: '100012345678',
+      affiliateUrl: 'https://union-click.jd.com/jdc?wareId=100012345678',
+      materialId: 'https://union-click.jd.com/jdc?wareId=100012345678',
+    })
+  })
+
+  it('解析纯联盟 itemId 并构造 jingfen materialId', () => {
+    expect(parseJdSyncInput('q8v_Demo123')).toEqual({
+      ok: true,
+      kind: 'item-id',
+      itemId: 'q8v_Demo123',
+      jdSkuId: null,
+      materialId: 'https://jingfen.jd.com/detail/q8v_Demo123.html',
+    })
+    expect(parseJdSyncInput('100012345678')).toEqual({
+      ok: true,
+      kind: 'item-id',
+      itemId: '100012345678',
+      jdSkuId: '100012345678',
+      materialId: 'https://jingfen.jd.com/detail/100012345678.html',
+    })
+  })
+
+  it('拒绝非京东域名、http 协议与无效串', () => {
+    for (const bad of [
+      '',
+      '   ',
+      'http://jingfen.jd.com/detail/1234.html',
+      'https://evil.com/detail/1234.html',
+      'javascript:alert(1)',
+      'invalid with spaces',
+    ]) {
+      expect(parseJdSyncInput(bad).ok, bad).toBe(false)
+    }
+  })
+})
+
+describe('图片 SSRF 白名单与私密跳转解析', () => {
+  it('isSafeJdImageUrl / normalizeJdImageUrl 仅放行 https://*.360buyimg.com', () => {
+    expect(isSafeJdImageUrl('https://img14.360buyimg.com/n0/1.jpg')).toBe(true)
+    expect(normalizeJdImageUrl('//m.360buyimg.com/mobilecms/s750_jfs/1.webp')).toBe(
+      'https://m.360buyimg.com/mobilecms/s750_jfs/1.webp',
+    )
+    for (const bad of [
+      'https://360buyimg.com/1.jpg',
+      'http://img14.360buyimg.com/1.jpg',
+      'https://127.0.0.1/1.jpg',
+      'https://img14.360buyimg.com.evil.com/1.jpg',
+      'https://user:pass@img14.360buyimg.com/1.jpg',
+      'https://[::1]/1.jpg',
+    ]) {
+      expect(isSafeJdImageUrl(bad), bad).toBe(false)
+      expect(normalizeJdImageUrl(bad), bad).toBeNull()
+    }
+  })
+
+  it('识别联盟域名并按优先级派生 hasJdLink 与跳转目标', () => {
+    expect(isAffiliateJdHost('u.jd.com')).toBe(true)
+    expect(isAffiliateJdHost('item.jd.com')).toBe(false)
+    expect(isAffiliateJdUrl('https://union-click.jd.com/jdc?e=1')).toBe(true)
+    expect(isAffiliateJdUrl('https://item.jd.com/100012345678.html')).toBe(false)
+    expect(isValidJdItemId('q8v_Demo123')).toBe(true)
+    expect(isValidJdItemId('bad/item')).toBe(false)
+
+    expect(
+      resolveSafeJdTargetUrl({
+        jdAffiliateUrl: 'https://u.jd.com/Aff123',
+        jdUrl: 'https://item.jd.com/100012345678.html',
+        jdSkuId: '100012345678',
+      }),
+    ).toBe('https://u.jd.com/Aff123')
+    expect(deriveHasJdLink({ jdAffiliateUrl: 'https://u.jd.com/Aff123' })).toBe(true)
+    expect(deriveHasJdLink({ jdAffiliateUrl: 'https://evil.com/x' })).toBe(false)
   })
 })

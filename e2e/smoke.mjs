@@ -746,6 +746,138 @@ async function main() {
     }
   }
 
+  // ── 京东联盟权限隔离、零暴露与 /go/p/[id] 校验 ────────────
+  if (
+    !only.length ||
+    only.some((o) => '京东隔离'.includes(o) || o === '/products' || o === '/go/p')
+  ) {
+    const problems = []
+    const CHROME_UA =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36'
+    const BANNED = [
+      'union-click',
+      'u.jd.com',
+      'jingfen',
+      'jdAffiliateUrl',
+      'jdItemId',
+      '返佣',
+      '联盟',
+      '佣金',
+      '推广',
+    ]
+
+    // 1. /go/p/[id] 不受桌面端门禁拦截，且必带防引荐/禁缓存/禁收录响应头
+    const goRes = await fetch(`${BASE}/go/p/nonexistent-jd-probe`, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: { 'user-agent': CHROME_UA },
+    }).catch(() => null)
+    const goHtml = goRes ? await goRes.text() : ''
+    if (!goRes || goRes.status !== 404 || goHtml.includes('data-slot="desktop-only-gate"')) {
+      problems.push(`/go/p/[id] 异常或被桌面门禁误拦（HTTP ${goRes?.status ?? 0}）`)
+    } else {
+      if (goRes.headers.get('referrer-policy') !== 'no-referrer') {
+        problems.push('/go/p/[id] 缺少 Referrer-Policy: no-referrer')
+      }
+      if (goRes.headers.get('cache-control') !== 'private, no-store') {
+        problems.push('/go/p/[id] 缺少 Cache-Control: private, no-store')
+      }
+      if (goRes.headers.get('x-robots-tag') !== 'noindex, nofollow') {
+        problems.push('/go/p/[id] 缺少 X-Robots-Tag: noindex, nofollow')
+      }
+    }
+
+    // 2. 管理员同步接口未登录必返 401；普通成员登录态必返 403
+    const anonSync = await fetch(`${BASE}/api/admin/products/nonexistent-id/jd-sync`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ input: '100012345678' }),
+    }).catch(() => null)
+    if (!anonSync || anonSync.status !== 401) {
+      problems.push(`未登录调 jd-sync 返回 HTTP ${anonSync?.status ?? 0}（期望 401）`)
+    }
+
+    const cookies = loggedIn ? await desktopPage.context().cookies() : []
+    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join('; ')
+    const appToken = cookies.find((c) => c.name === 'app-session')?.value ?? ''
+    if (loggedIn && cookieHeader) {
+      const memberSync = await fetch(`${BASE}/api/admin/products/nonexistent-id/jd-sync`, {
+        method: 'POST',
+        headers: { cookie: cookieHeader, 'content-type': 'application/json' },
+        body: JSON.stringify({ input: '100012345678' }),
+      }).catch(() => null)
+      if (!memberSync || memberSync.status !== 403) {
+        problems.push(`普通 member 调 jd-sync 返回 HTTP ${memberSync?.status ?? 0}（期望 403）`)
+      }
+
+      const memberProductsApi = await fetch(`${BASE}/api/products?limit=5`, {
+        headers: {
+          cookie: cookieHeader,
+          ...(appToken ? { authorization: `JWT ${appToken}` } : {}),
+        },
+      }).catch(() => null)
+      const memberApiText = memberProductsApi ? await memberProductsApi.text() : ''
+      if (!memberProductsApi || memberProductsApi.status !== 200) {
+        problems.push(`普通 member 请求 /api/products 返回 HTTP ${memberProductsApi?.status ?? 0}`)
+      }
+      for (const word of BANNED) {
+        if (memberApiText.includes(word)) {
+          problems.push(`普通 member 请求 /api/products 泄漏敏感字样：${word}`)
+        }
+      }
+
+      // 3. 普通成员打开 /products 与详情抽屉：不得渲染管理员区，HTML/DOM 零敏感字
+      await desktopPage
+        .goto(`${BASE}/products`, { waitUntil: 'load', timeout: 20000 })
+        .catch(() => {})
+      await sleep(1500)
+      const firstCard = desktopPage.locator('button[aria-label*="详情"]').first()
+      if (await firstCard.count()) {
+        await firstCard.click().catch(() => {})
+        await sleep(800)
+      }
+      const drawerState = await desktopPage
+        .evaluate((banned) => {
+          const hasAdminSync = Boolean(document.querySelector('[data-slot="admin-jd-sync"]'))
+          const html = document.documentElement.innerHTML
+          const hits = banned.filter((w) => html.includes(w))
+          return { hasAdminSync, hits }
+        }, BANNED)
+        .catch(() => ({ hasAdminSync: false, hits: [] }))
+      if (drawerState.hasAdminSync) {
+        problems.push('普通 member 打开产品详情抽屉时不应渲染管理员同步区')
+      }
+      for (const hit of drawerState.hits) {
+        problems.push(`普通 member 的 /products 页面 DOM 泄漏敏感字样：${hit}`)
+      }
+    }
+
+    // 4. 匿名访问 /share/demo 与 /catalog：零敏感字
+    for (const pubPath of ['/share/demo', '/catalog']) {
+      const pubRes = await fetch(`${BASE}${pubPath}`, {
+        headers: { 'user-agent': CHROME_UA },
+      }).catch(() => null)
+      const pubHtml = pubRes ? await pubRes.text() : ''
+      if (!pubRes || pubRes.status !== 200) {
+        problems.push(`${pubPath} 访问异常（HTTP ${pubRes?.status ?? 0}）`)
+        continue
+      }
+      for (const word of BANNED) {
+        if (pubHtml.includes(word)) {
+          problems.push(`公开页 ${pubPath} HTML 泄漏敏感字样：${word}`)
+        }
+      }
+    }
+
+    results.push({ name: '京东权限隔离与隐蔽跳转', path: '/products', problems })
+    if (problems.length) {
+      console.log(`  ❌ 京东隔离校验   ${problems.length} 个问题`)
+      for (const p of problems) fail('京东权限隔离与隐蔽跳转', '断言', p)
+    } else {
+      console.log('  ✅ 京东隔离校验   401/403鉴权 · 抽屉/分享零暴露 · /go/p 隐私响应头全通过')
+    }
+  }
+
   // ── 归档页的交付方案弹窗：几何与本地化 ──────────────────
   // 2026-11-14 用户报「归档页面显示有问题 / 更换方案的弹窗显示有问题」，
   // 三个缺陷都只在**看截图**时才暴露，页面不报错、文字也存在：

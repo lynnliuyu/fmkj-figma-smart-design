@@ -35,6 +35,8 @@ export type CompareLine = {
   qty: number
   amount: number
   brandName: string | null
+  productId?: string | null
+  hasJdLink?: boolean
 }
 export type CompareQuote = {
   id: string
@@ -302,10 +304,13 @@ export function ClientDecisionPanel({
               {selected.lines.map((l) => {
                 const off = deferredSet.has(l.itemId)
                 return (
-                  <li key={l.itemId}>
+                  <li
+                    key={l.itemId}
+                    className="flex items-center gap-2 pr-5 transition-colors hover:bg-muted/40"
+                  >
                     <label
                       className={cn(
-                        'flex cursor-pointer items-center gap-3 px-5 py-3 transition-colors hover:bg-muted/40',
+                        'flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pl-5',
                         (done || !canSubmit) && 'cursor-default',
                       )}
                     >
@@ -342,6 +347,16 @@ export function ClientDecisionPanel({
                         {money(l.amount)}
                       </span>
                     </label>
+                    {l.productId && l.hasJdLink ? (
+                      <a
+                        href={`/go/p/${l.productId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 text-xs font-medium text-primary hover:underline"
+                      >
+                        去京东查看
+                      </a>
+                    ) : null}
                   </li>
                 )
               })}

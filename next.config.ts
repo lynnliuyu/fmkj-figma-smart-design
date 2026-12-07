@@ -108,6 +108,15 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Cache-Control', value: 'private, no-store' }],
       },
       {
+        // 同域隐蔽跳转：覆盖全局 Referrer-Policy，确保零引荐、零缓存与搜索引擎不收录
+        source: '/go/p/:path*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      {
         // 方案氛围图与校准场景底图：长效缓存 7 天 + 后台静默更新 30 天
         source: '/proposal/:path*',
         headers: [

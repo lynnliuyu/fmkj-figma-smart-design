@@ -1,5 +1,6 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { useTransition, useState } from 'react'
@@ -22,7 +23,12 @@ import { cn } from '@/lib/utils'
 
 import { saveProductQuick } from './actions'
 
-/** 只允许把服务端归一过的 jd.com 链接渲染成外链（再挡一次 javascript: 之类）。 */
+const AdminJdSyncPanel = dynamic(
+  () => import('./admin-jd-sync-panel').then((mod) => mod.AdminJdSyncPanel),
+  { ssr: false },
+)
+
+/** 只允许把服务端归一过的 jd.com 链接作为是否有京东关联的辅助判定。 */
 const safeJdHref = (url: string | null | undefined): string | null =>
   url && /^https:\/\/(?:[a-z0-9-]+\.)*jd\.com(?::\d+)?\//i.test(url) ? url : null
 
@@ -64,11 +70,13 @@ function PlatformTags({ platforms }: { platforms: string[] }) {
 export function ProductDetailDrawer({
   product,
   canEdit,
+  isAdmin = false,
   onClose,
   onSaved,
 }: {
   product: CatalogProduct | null
   canEdit: boolean
+  isAdmin?: boolean
   onClose: () => void
   onSaved: (product: CatalogProduct) => void
 }) {
@@ -96,7 +104,13 @@ export function ProductDetailDrawer({
           }
         >
           <LayoutContent padding={5}>
-            <ProductDetail key={product.id} product={product} canEdit={canEdit} onSaved={onSaved} />
+            <ProductDetail
+              key={product.id}
+              product={product}
+              canEdit={canEdit}
+              isAdmin={isAdmin}
+              onSaved={onSaved}
+            />
           </LayoutContent>
         </Layout>
       ) : null}
@@ -107,15 +121,17 @@ export function ProductDetailDrawer({
 function ProductDetail({
   product,
   canEdit,
+  isAdmin,
   onSaved,
 }: {
   product: CatalogProduct
   canEdit: boolean
+  isAdmin: boolean
   onSaved: (product: CatalogProduct) => void
 }) {
   const type = deviceTypeOf(product.deviceType)
   const category = categoryOf(type?.category)
-  const jdHref = safeJdHref(product.jdUrl)
+  const hasJdLink = Boolean(product.hasJdLink || safeJdHref(product.jdUrl))
   const price = formatYuan(product.price > 0 ? product.price : null)
   const market = formatYuan(product.marketPrice)
 
@@ -217,14 +233,14 @@ function ProductDetail({
           <span className="text-xs font-semibold tracking-wide text-muted-foreground">
             京东商品
           </span>
-          {jdHref ? (
+          {hasJdLink ? (
             <a
-              href={jdHref}
+              href={`/go/p/${product.id}`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
             >
-              在京东查看
+              去京东查看
               <ExternalLink className="size-3" aria-hidden />
             </a>
           ) : null}
@@ -237,13 +253,15 @@ function ProductDetail({
             <span className="tabular-nums">{formatStamp(product.jdPriceSyncedAt)}</span>
           </MetaRow>
         </dl>
-        {!product.jdSkuId && !jdHref ? (
+        {!product.jdSkuId && !hasJdLink ? (
           <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
             <PackageSearch className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            粘贴京东商品链接即可记录编号；自动拉图 / 拉价待接通，接通前不影响售价与报价。
+            暂未关联外部商品链接；录入商品编号后可直接在方案与详情中点击查看，不影响对外售价。
           </p>
         ) : null}
       </div>
+
+      {isAdmin ? <AdminJdSyncPanel product={product} onSynced={onSaved} /> : null}
 
       <div className="flex items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
         <span className="tabular-nums">更新于 {formatStamp(product.updatedAt)}</span>

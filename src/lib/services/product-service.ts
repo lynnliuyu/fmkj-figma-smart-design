@@ -12,6 +12,7 @@ import { APIError, ValidationError } from 'payload'
 import type { CatalogProduct } from '@/lib/cached-data'
 import { toCatalogProduct } from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
+import { deriveHasJdLink } from '@/lib/product-jd'
 import {
   canQuickEditProduct,
   validateQuickEdit,
@@ -84,7 +85,21 @@ export async function updateProductQuick(
         media: { url: true, filename: true, alt: true },
       },
     })
-    return { ok: true, product: toCatalogProduct(updated as Product) }
+    const catalogProduct = toCatalogProduct(updated as Product)
+    // 成员调用时 overrideAccess: false 会隐藏 jdAffiliateUrl；这里仅派生纯布尔 hasJdLink，绝不回传私密字段
+    const linkDoc = await payload
+      .findByID({
+        collection: 'products',
+        id: parsed.id,
+        depth: 0,
+        overrideAccess: true,
+        select: { jdAffiliateUrl: true, jdUrl: true, jdSkuId: true },
+      })
+      .catch(() => null)
+    if (linkDoc) {
+      catalogProduct.hasJdLink = deriveHasJdLink(linkDoc)
+    }
+    return { ok: true, product: catalogProduct }
   } catch (error) {
     return { ok: false, error: productFailure(error) }
   }

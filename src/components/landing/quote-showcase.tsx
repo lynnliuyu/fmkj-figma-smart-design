@@ -700,12 +700,25 @@ function QuoteSheet({
                             {item.name}
                           </div>
                           <div className="truncate text-[10px] text-doc-muted">{item.sku}</div>
-                          <div className="mt-auto flex justify-between pt-1 tabular-nums">
+                          <div className="mt-auto flex items-baseline justify-between gap-2 pt-1 tabular-nums">
                             <span className="text-doc-muted">
                               {yuan(item.price)} × {item.qty}
                               {item.unit}
                             </span>
-                            <span className="doc-strong">{yuan(item.price * item.qty)}</span>
+                            <span className="flex items-center gap-2">
+                              {!exportPage && item.productId && item.hasJdLink ? (
+                                <a
+                                  href={`/go/p/${item.productId}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="text-[10px] font-medium text-doc-accent hover:underline"
+                                >
+                                  去京东查看
+                                </a>
+                              ) : null}
+                              <span className="doc-strong">{yuan(item.price * item.qty)}</span>
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -843,6 +856,17 @@ function QuoteSheet({
                       >
                         <PointMarker type={item.type} className="size-4 shrink-0" />
                         <span className={expanded ? undefined : 'truncate'}>{item.name}</span>
+                        {!exportPage && item.productId && item.hasJdLink ? (
+                          <a
+                            href={`/go/p/${item.productId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="ml-auto shrink-0 text-[10.5px] font-medium text-doc-accent hover:underline"
+                          >
+                            去京东查看
+                          </a>
+                        ) : null}
                       </span>
                     </td>
                     {expanded ? (

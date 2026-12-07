@@ -23,6 +23,7 @@ import * as migration_20261202_121844_add_mcp_api_keys from './20261202_121844_a
 import * as restoreAuthLimits from './20261204_020000_restore_auth_limits'
 import * as migration_20261205_120000_add_product_jd_fields from './20261205_120000_add_product_jd_fields'
 import * as migration_20261206_120000_add_project_twin3d from './20261206_120000_add_project_twin3d'
+import * as migration_20261207_120000_add_product_jd_union_fields from './20261207_120000_add_product_jd_union_fields'
 
 export const migrations = [
   {
@@ -140,5 +141,10 @@ export const migrations = [
     up: migration_20261206_120000_add_project_twin3d.up,
     down: migration_20261206_120000_add_project_twin3d.down,
     name: '20261206_120000_add_project_twin3d',
+  },
+  {
+    up: migration_20261207_120000_add_product_jd_union_fields.up,
+    down: migration_20261207_120000_add_product_jd_union_fields.down,
+    name: '20261207_120000_add_product_jd_union_fields',
   },
 ]

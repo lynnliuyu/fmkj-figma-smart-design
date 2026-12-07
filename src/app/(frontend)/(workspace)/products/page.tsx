@@ -32,6 +32,7 @@ import {
 } from '@/lib/product-display'
 import { cn } from '@/lib/utils'
 import { redirectToLogin } from '@/lib/login-redirect'
+import { isPlatformOperator } from '@/lib/platform-operator'
 
 import { ProductCatalog } from './product-catalog'
 import { SortToggle } from './sort-toggle'
@@ -89,7 +90,11 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const missing = parseMissing(f.missing)
   const platform = PRODUCT_PLATFORMS.includes(f.platform as never) ? f.platform : ''
   const view = productViewOf(f.view)
-  const [catalog, brands] = await Promise.all([getCatalog(), getBrands()])
+  const [catalog, brands, isAdmin] = await Promise.all([
+    getCatalog(),
+    getBrands(),
+    isPlatformOperator(user),
+  ])
 
   // 状态之外的条件先算一遍：一边给各筛选项计数，一边得到最终列表。
   const byStatus = catalog.filter((p) =>
@@ -471,6 +476,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           view={view}
           showStatus={f.status !== ''}
           canEdit={canQuickEditProduct(user)}
+          isAdmin={isAdmin}
         />
       )}
 

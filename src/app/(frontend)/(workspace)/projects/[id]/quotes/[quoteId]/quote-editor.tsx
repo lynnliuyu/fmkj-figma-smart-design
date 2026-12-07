@@ -103,6 +103,7 @@ export type ProductOption = {
   brand: { slug: string; name: string; logo: string | null } | null
   platforms: string[]
   image: string | null
+  hasJdLink?: boolean
 }
 type Line = {
   key: string
@@ -338,6 +339,10 @@ export function QuoteEditor({
     [products],
   )
   const catalogPriceById = useMemo(() => new Map(products.map((p) => [p.id, p.price])), [products])
+  const jdLinkedIds = useMemo(
+    () => new Set(products.filter((p) => p.hasJdLink).map((p) => p.id)),
+    [products],
+  )
   // 产品库未定价（0 元）时没有可参照的原价，不提示「已改价」
   const catalogPriceOf = (productId: string | null) => {
     if (productId && manualPriceIds.has(productId)) return undefined
@@ -1263,6 +1268,16 @@ export function QuoteEditor({
                                           icon={<ArrowLeftRight />}
                                           label="更换型号"
                                         />
+                                      ) : null}
+                                      {line.productId && jdLinkedIds.has(line.productId) ? (
+                                        <a
+                                          href={`/go/p/${line.productId}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-xs font-medium text-primary hover:underline"
+                                        >
+                                          去京东查看
+                                        </a>
                                       ) : null}
                                     </div>
                                   </div>

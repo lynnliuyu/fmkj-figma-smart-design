@@ -17,6 +17,8 @@ export const isMember = (req: PayloadRequest) => {
 export const cmsAdminOrMember: Access = ({ req }) => isCmsAdmin(req) || isMember(req)
 export const cmsAdminOnly: Access = ({ req }) => isCmsAdmin(req)
 export const fieldCmsAdminOnly: FieldAccess = ({ req }) => isCmsAdmin(req)
+/** 字段级系统管理员权限别名：仅 Payload admins 集合账号可读写。 */
+export const isAdminField: FieldAccess = fieldCmsAdminOnly
 
 /** 关系字段的值可能是 ID，也可能是展开后的文档，统一取 ID。 */
 export const relId = (v: unknown): string | null =>
