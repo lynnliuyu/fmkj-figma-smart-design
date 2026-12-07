@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
-import Link from 'next/link'
 import {
   AppWindow,
   ArrowRight,
@@ -14,7 +13,6 @@ import {
 import { DesktopHeroActions, DesktopPlatformCards } from '@/components/download/desktop-downloads'
 import { LandingFooter } from '@/components/landing/landing-chrome'
 import { LandingNav } from '@/components/landing/landing-nav'
-import { SectionHeading } from '@/components/landing/section-heading'
 import { Button } from '@astryxdesign/core/Button'
 import { Kbd } from '@astryxdesign/core/Kbd'
 import { APP_NAME, pageTitle } from '@/lib/brand'
@@ -90,56 +88,103 @@ const INSTALL_STEPS = [
   },
 ]
 
-/** 下载页：Windows / macOS 桌面客户端与安装指南 */
+function ArchitecturalHeading({
+  index,
+  eyebrow,
+  id,
+  title,
+  description,
+}: {
+  index: string
+  eyebrow: string
+  id: string
+  title: string
+  description?: string
+}) {
+  return (
+    <div className="max-w-2xl">
+      <div className="inline-flex items-center gap-2 font-mono text-xs tracking-wider text-[#9E3820] uppercase">
+        <span>{index}</span>
+        <span aria-hidden className="h-px w-4 bg-[#9E3820]/50" />
+        <span>{eyebrow}</span>
+      </div>
+      <h2 id={id} className="mt-3 text-headline font-medium text-[#1D1D1F]">
+        {title}
+      </h2>
+      {description ? (
+        <p className="mt-4 text-lead text-balance text-[#57534E]">{description}</p>
+      ) : null}
+    </div>
+  )
+}
+
+/** 下载页：暖白建筑图纸美学 · Windows / macOS 桌面客户端与安装指南 */
 export default function DownloadPage() {
   return (
-    <div data-landing className="min-h-svh overflow-x-clip bg-background text-foreground">
-      <LandingNav />
+    <div
+      data-landing
+      data-warm-blueprint
+      className="min-h-svh overflow-x-clip bg-[#EFEBE2] text-[#1D1D1F]"
+    >
+      <LandingNav tone="warm-blueprint" />
       <main>
-        <section aria-labelledby="download-title">
-          <div className="mx-auto grid max-w-6xl items-center gap-14 px-4 pt-20 pb-16 sm:px-6 sm:pt-28 sm:pb-24 lg:grid-cols-2 lg:px-8">
+        <section
+          aria-labelledby="download-title"
+          className="border-b border-[#1D1D1F]/12 bg-[linear-gradient(to_right,rgba(29,29,31,0.035)_1px,transparent_1px),linear-gradient(to_bottom,rgba(29,29,31,0.035)_1px,transparent_1px)] bg-[size:32px_32px]"
+        >
+          <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 pt-16 pb-16 sm:px-6 sm:pt-24 sm:pb-24 lg:grid-cols-2 lg:gap-14 lg:px-8">
             <div>
-              <h1 id="download-title" className="text-display font-semibold">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#1D1D1F]/14 bg-[#FAF8F4] px-3 py-1 font-mono text-[11px] tracking-wider text-[#57534E] uppercase">
+                <span aria-hidden className="size-1.5 rounded-full bg-[#9E3820]" />
+                DESKTOP WORKBENCH · WIN / MAC
+              </div>
+              <h1 id="download-title" className="mt-5 text-display font-semibold text-[#1D1D1F]">
                 {/* 按词组换行，避免窄屏断在「装 / 进」中间 */}
                 <span className="inline-block">把{APP_NAME}</span>
                 <span className="inline-block">装进你的电脑</span>
               </h1>
-              <p className="mt-6 max-w-2xl text-lead text-balance text-muted-foreground">
-                独立窗口打开工作台，设计、报价、合同一气呵成。登录一次长期有效，新版本自动送达。
+              <p className="mt-6 max-w-2xl text-lead text-balance text-[#57534E]">
+                独立窗口打开工作台，点位设计、3D
+                智控空间、报价与合同一气呵成。登录一次长期有效，新版本自动送达。
               </p>
               <DesktopHeroActions />
             </div>
 
             <div aria-hidden className="relative mx-auto w-full max-w-lg">
-              <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-window">
-                <div className="flex items-center gap-2 border-b border-border bg-muted/50 px-4 py-3">
-                  <span className="size-2.5 rounded-full bg-muted-foreground/30" />
-                  <span className="size-2.5 rounded-full bg-muted-foreground/30" />
-                  <span className="size-2.5 rounded-full bg-muted-foreground/30" />
-                  <span className="ml-3 text-xs text-muted-foreground">{APP_NAME}</span>
+              <div className="overflow-hidden rounded-2xl border border-[#1D1D1F]/16 bg-[#FAF8F4] shadow-window">
+                <div className="flex items-center justify-between border-b border-[#1D1D1F]/12 bg-[#EFEBE2]/85 px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <span className="size-2.5 rounded-full bg-[#9E3820]/75" />
+                    <span className="size-2.5 rounded-full bg-[#1D1D1F]/22" />
+                    <span className="size-2.5 rounded-full bg-[#1D1D1F]/22" />
+                    <span className="ml-2 text-xs font-medium text-[#57534E]">{APP_NAME}</span>
+                  </div>
+                  <span className="font-mono text-[10px] tracking-wider text-[#57534E]">
+                    WORKBENCH · 1440×900
+                  </span>
                 </div>
                 <div className="grid grid-cols-4">
-                  <div className="col-span-1 space-y-3 border-r border-border p-4">
-                    <div className="h-2 w-3/4 rounded-full bg-primary/60" />
-                    <div className="h-2 w-2/3 rounded-full bg-muted" />
-                    <div className="h-2 w-1/2 rounded-full bg-muted" />
-                    <div className="h-2 w-2/3 rounded-full bg-muted" />
+                  <div className="col-span-1 space-y-3 border-r border-[#1D1D1F]/12 bg-[#EFEBE2]/45 p-4">
+                    <div className="h-2 w-3/4 rounded-full bg-[#B8452A]" />
+                    <div className="h-2 w-2/3 rounded-full bg-[#1D1D1F]/15" />
+                    <div className="h-2 w-1/2 rounded-full bg-[#1D1D1F]/15" />
+                    <div className="h-2 w-2/3 rounded-full bg-[#1D1D1F]/15" />
                   </div>
-                  <div className="col-span-3 flex flex-col items-center gap-5 p-8">
+                  <div className="col-span-3 flex flex-col items-center gap-5 bg-[linear-gradient(to_right,rgba(29,29,31,0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgba(29,29,31,0.04)_1px,transparent_1px)] bg-[size:20px_20px] p-8">
                     <Image
                       src="/brand/fmkj-app-icon-512.png"
                       alt=""
                       width={512}
                       height={512}
                       unoptimized
-                      className="size-28 drop-shadow-lg"
+                      className="size-28 drop-shadow-md"
                     />
                     <div className="grid w-full grid-cols-3 gap-2">
-                      <div className="h-12 rounded-lg bg-muted/70" />
-                      <div className="h-12 rounded-lg bg-muted/70" />
-                      <div className="h-12 rounded-lg bg-primary/15" />
+                      <div className="h-12 rounded-lg border border-[#1D1D1F]/10 bg-[#EFEBE2]/80" />
+                      <div className="h-12 rounded-lg border border-[#1D1D1F]/10 bg-[#EFEBE2]/80" />
+                      <div className="h-12 rounded-lg border border-[#B8452A]/35 bg-[#B8452A]/10" />
                     </div>
-                    <div className="h-2 w-2/3 rounded-full bg-muted" />
+                    <div className="h-2 w-2/3 rounded-full bg-[#1D1D1F]/12" />
                   </div>
                 </div>
               </div>
@@ -153,35 +198,36 @@ export default function DownloadPage() {
           className="scroll-mt-20 py-16 sm:py-24"
         >
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <SectionHeading
-              id="platforms-title"
+            <ArchitecturalHeading
+              index="01"
               eyebrow="选择你的平台"
+              id="platforms-title"
               title="一个账号，所有电脑通用"
               description="一个账号，多台电脑的桌面客户端与手机小程序项目数据实时同步。"
-              className="max-w-2xl"
             />
             <DesktopPlatformCards />
           </div>
         </section>
 
-        <section aria-labelledby="features-title" className="py-16 sm:py-24">
+        <section
+          aria-labelledby="features-title"
+          className="border-t border-[#1D1D1F]/10 py-16 sm:py-24"
+        >
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <SectionHeading
-              id="features-title"
+            <ArchitecturalHeading
+              index="02"
               eyebrow="为桌面而生"
+              id="features-title"
               title="比浏览器更顺手的工作台"
-              className="max-w-2xl"
             />
-            <div className="mt-12 grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-12 grid gap-px overflow-hidden rounded-2xl border border-[#1D1D1F]/14 bg-[#1D1D1F]/14 sm:grid-cols-2 lg:grid-cols-3">
               {FEATURES.map((feature) => (
-                <div key={feature.title} className="bg-card p-6 sm:p-8">
-                  <feature.icon aria-hidden className="size-5 text-muted-foreground" />
-                  <h3 className="mt-6 font-medium">{feature.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                    {feature.text}
-                  </p>
+                <div key={feature.title} className="bg-[#FAF8F4] p-6 sm:p-8">
+                  <feature.icon aria-hidden className="size-5 text-[#9E3820]" />
+                  <h3 className="mt-6 font-medium text-[#1D1D1F]">{feature.title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[#57534E]">{feature.text}</p>
                   {feature.icon === Keyboard ? (
-                    <ul className="mt-4 grid grid-cols-2 gap-2 text-xs text-muted-foreground">
+                    <ul className="mt-4 grid grid-cols-2 gap-2 text-xs text-[#57534E]">
                       {SHORTCUTS.map((shortcut) => (
                         <li key={shortcut.label} className="flex items-center gap-2">
                           <Kbd keys={shortcut.keys} />
@@ -196,23 +242,29 @@ export default function DownloadPage() {
           </div>
         </section>
 
-        <section aria-labelledby="install-title" className="py-16 sm:py-24">
+        <section
+          aria-labelledby="install-title"
+          className="border-t border-[#1D1D1F]/10 py-16 sm:py-24"
+        >
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <SectionHeading
-              id="install-title"
+            <ArchitecturalHeading
+              index="03"
               eyebrow="安装说明"
+              id="install-title"
               title="三步装好，马上开工"
               description="客户端暂未购买代码签名证书，首次安装可能提示风险，按下面步骤确认即可。"
-              className="max-w-2xl"
             />
             <div className="mt-12 grid gap-4 md:grid-cols-3">
               {INSTALL_STEPS.map((group) => (
-                <div key={group.title} className="rounded-2xl border border-border bg-card p-6">
-                  <h3 className="font-medium">{group.title}</h3>
-                  <ol className="mt-4 space-y-3 text-sm text-muted-foreground">
+                <div
+                  key={group.title}
+                  className="rounded-2xl border border-[#1D1D1F]/14 bg-[#FAF8F4] p-6"
+                >
+                  <h3 className="font-medium text-[#1D1D1F]">{group.title}</h3>
+                  <ol className="mt-4 space-y-3 text-sm text-[#57534E]">
                     {group.steps.map((step, index) => (
                       <li key={step} className="flex gap-3">
-                        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-foreground tabular-nums">
+                        <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-[#9E3820]/30 bg-[#9E3820]/10 font-mono text-xs font-medium text-[#9E3820] tabular-nums">
                           {index + 1}
                         </span>
                         <span>{step}</span>
@@ -225,7 +277,7 @@ export default function DownloadPage() {
             <div className="mt-12 flex flex-wrap items-center justify-center gap-3">
               <Button
                 size="lg"
-                className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
+                className="h-11 rounded-full bg-[#1D1D1F] px-6 text-base text-[#EFEBE2] hover:bg-[#9E3820] hover:text-[#FAF8F4]"
                 href="#platforms"
                 icon={<ArrowRight />}
                 label="选择系统立即下载"
@@ -233,15 +285,22 @@ export default function DownloadPage() {
               <Button
                 size="lg"
                 variant="secondary"
-                className="h-11 rounded-full px-6 text-base"
-                href="/showcase"
-                label="浏览示范客户方案"
+                className="h-11 rounded-full border border-[#1D1D1F]/18 bg-[#FAF8F4] px-6 text-base text-[#1D1D1F] hover:bg-[#E5E0D5]"
+                href="/demo"
+                label="体验示例 3D 空间"
+              />
+              <Button
+                size="lg"
+                variant="ghost"
+                className="h-11 rounded-full px-6 text-base text-[#1D1D1F] hover:bg-[#1D1D1F]/6"
+                href="/express"
+                label="网页创建项目"
               />
             </div>
           </div>
         </section>
       </main>
-      <LandingFooter />
+      <LandingFooter tone="warm-blueprint" />
     </div>
   )
 }

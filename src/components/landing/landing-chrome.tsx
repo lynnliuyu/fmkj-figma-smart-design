@@ -2,12 +2,34 @@ import Image from 'next/image'
 import Link from 'next/link'
 
 import { APP_DESCRIPTION, APP_NAME, COMPANY_NAME } from '@/lib/brand'
+import { NAV } from '@/lib/landing-nav'
 import { cn } from '@/lib/utils'
 
-import { NAV } from '@/lib/landing-nav'
-
-/** 横版标识：浅色主题用标准版，深色主题用反白版（文件见 public/brand） */
-export function BrandLogo({ className }: { className?: string }) {
+/**
+ * 横版标识：
+ * - `tone="auto"`：浅色主题用标准墨色版，深色主题用反白版（文件见 public/brand）；
+ * - `tone="light-surface"`：用于固定暖白纸面（`#EFEBE2`）的公开页，始终保持炭墨标识。
+ */
+export function BrandLogo({
+  className,
+  tone = 'auto',
+}: {
+  className?: string
+  tone?: 'auto' | 'light-surface'
+}) {
+  if (tone === 'light-surface') {
+    return (
+      <Image
+        src="/brand/fmkj-logo.svg"
+        alt={APP_NAME}
+        width={436}
+        height={120}
+        unoptimized
+        loading="eager"
+        className={className}
+      />
+    )
+  }
   return (
     <>
       <Image
@@ -32,45 +54,100 @@ export function BrandLogo({ className }: { className?: string }) {
   )
 }
 
+export type LandingSurfaceTone = 'default' | 'warm-blueprint'
+
+/**
+ * 公开页页脚：
+ * - `tone="default"`（默认）：跟随站点浅/深色系统主题令牌，不串染未 opt-in 页面；
+ * - `tone="warm-blueprint"`：用于显式采用暖白建筑图纸美学的公开页（`/catalog`、`/download`）。
+ */
 export function LandingFooter({
   qrCodeUrl = '/brand/wechat-contact-qr.jpg',
   qrCaption = '扫码添加微信',
+  tone = 'default',
 }: {
   qrCodeUrl?: string | null
   qrCaption?: string | null
+  tone?: LandingSurfaceTone
 } = {}) {
   const year = new Date().getFullYear()
+  const isWarm = tone === 'warm-blueprint'
   const groups = [
-    { title: '产品', links: NAV.slice(0, 4) },
     {
-      title: '开始使用',
+      title: '核心闭环',
+      links: NAV.map((item) => ({ label: item.label, href: item.href })),
+    },
+    {
+      title: '工作台入口',
       links: [
-        { label: '用户文档 (Docs)', href: '/docs' },
-        { label: '下载桌面客户端', href: '/download' },
-        { label: '示范方案案例', href: '/showcase' },
-        { label: '方案模板展示', href: '/templates' },
+        { label: '创建我的项目', href: '/express' },
+        { label: '产品目录', href: '/catalog' },
+        { label: '桌面客户端下载', href: '/download' },
+        { label: '桌面端账号登录', href: '/login' },
       ],
     },
-    { title: '关于', links: [{ label: '品牌资源', href: '/brand' }] },
   ]
+
   return (
-    <footer className="border-t border-border/70">
+    <footer
+      data-warm-blueprint-chrome={isWarm ? '' : undefined}
+      className={cn(
+        'border-t',
+        isWarm
+          ? 'border-[#1D1D1F]/12 bg-[#EFEBE2] text-[#1D1D1F]'
+          : 'border-border/70 bg-background text-foreground',
+      )}
+    >
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-12 lg:px-8">
-        <div className="md:col-span-4">
-          <BrandLogo className="h-8 w-auto" />
-          <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted-foreground">
+        <div className="md:col-span-5">
+          <div className="flex items-center gap-2.5">
+            <BrandLogo tone={isWarm ? 'light-surface' : 'auto'} className="h-8 w-auto" />
+            {isWarm ? (
+              <span
+                aria-hidden
+                className="inline-flex items-center gap-1 rounded-full border border-[#9E3820]/30 bg-[#9E3820]/8 px-2 py-0.5 font-mono text-[10px] tracking-wider text-[#9E3820] uppercase"
+              >
+                <span className="size-1.5 rounded-full bg-[#9E3820]" />
+                2D → 3D
+              </span>
+            ) : null}
+          </div>
+          <p
+            className={cn(
+              'mt-4 max-w-sm text-sm leading-relaxed',
+              isWarm ? 'text-[#57534E]' : 'text-muted-foreground',
+            )}
+          >
             {APP_DESCRIPTION}
           </p>
         </div>
+
         {groups.map((group) => (
           <nav key={group.title} aria-label={group.title} className="md:col-span-2">
-            <p className="text-sm font-medium">{group.title}</p>
-            <ul className="mt-4 space-y-2.5 text-sm text-muted-foreground">
+            <p
+              className={cn(
+                isWarm
+                  ? 'font-mono text-[11px] font-medium tracking-wider text-[#57534E] uppercase'
+                  : 'text-sm font-medium text-foreground',
+              )}
+            >
+              {group.title}
+            </p>
+            <ul
+              className={cn(
+                'mt-4 space-y-2.5 text-sm',
+                isWarm ? 'text-[#1D1D1F]' : 'text-muted-foreground',
+              )}
+            >
               {group.links.map((link) => (
-                <li key={link.href}>
+                <li key={`${group.title}-${link.href}`}>
                   <Link
                     href={link.href}
-                    className="rounded-sm transition-colors hover:text-foreground"
+                    prefetch={link.href === '/demo' || link.href === '/express' ? false : undefined}
+                    className={cn(
+                      'rounded-sm transition-colors',
+                      isWarm ? 'hover:text-[#9E3820]' : 'hover:text-foreground',
+                    )}
                   >
                     {link.label}
                   </Link>
@@ -79,9 +156,15 @@ export function LandingFooter({
             </ul>
           </nav>
         ))}
+
         {qrCodeUrl ? (
-          <div className="flex flex-col items-start gap-2.5 md:col-span-2 md:items-end">
-            <div className="overflow-hidden rounded-xl border bg-white p-1.5 shadow-2xs">
+          <div className="flex flex-col items-start gap-2.5 md:col-span-3 md:items-end">
+            <div
+              className={cn(
+                'overflow-hidden rounded-xl border p-2',
+                isWarm ? 'border-[#1D1D1F]/15 bg-[#FAF8F4]' : 'border-border bg-white shadow-2xs',
+              )}
+            >
               <Image
                 src={qrCodeUrl}
                 alt={qrCaption || '微信联系二维码'}
@@ -91,16 +174,34 @@ export function LandingFooter({
                 className="size-24 object-contain"
               />
             </div>
-            <p className="text-xs text-muted-foreground">{qrCaption || '扫码添加微信'}</p>
+            <p className={cn('text-xs', isWarm ? 'text-[#57534E]' : 'text-muted-foreground')}>
+              {qrCaption || '扫码添加微信'}
+            </p>
           </div>
         ) : null}
       </div>
-      <div className="border-t border-border/70">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-6 text-xs text-muted-foreground sm:px-6 lg:px-8">
-          <p>
+
+      <div className={cn('border-t', isWarm ? 'border-[#1D1D1F]/12' : 'border-border/70')}>
+        <div
+          className={cn(
+            'mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-6 text-xs sm:px-6 lg:px-8',
+            isWarm ? 'text-[#57534E]' : 'text-muted-foreground',
+          )}
+        >
+          <p className={isWarm ? 'text-[#57534E]' : 'text-muted-foreground'}>
             © {year} {COMPANY_NAME}
           </p>
-          <p>文中品牌名称与标识归各自权利人所有</p>
+          <p
+            className={cn(
+              isWarm
+                ? 'font-mono text-[11px] tracking-wide text-[#57534E]'
+                : 'text-muted-foreground',
+            )}
+          >
+            {isWarm
+              ? `WARM ARCHITECTURAL BLUEPRINT · ${APP_NAME}`
+              : '文中品牌名称与标识归各自权利人所有'}
+          </p>
         </div>
       </div>
     </footer>

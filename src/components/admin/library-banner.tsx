@@ -90,8 +90,8 @@ export function TemplatesLibraryBanner() {
         ) : null}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-        <a href="/templates" target="_blank" rel="noreferrer" style={link}>
-          打开模板库 ↗
+        <a href="/capabilities/templates" target="_blank" rel="noreferrer" style={link}>
+          打开模板中心 ↗
         </a>
         <button
           type="button"

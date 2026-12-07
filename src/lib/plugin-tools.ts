@@ -34,7 +34,7 @@ export const PLUGIN_TOOLS: PluginTool[] = [
     category: 'template',
     name: '方案模板库',
     description: '浏览业主方案与施工交底模板',
-    href: '/templates',
+    href: '/capabilities/templates',
   },
   {
     id: 'doc-styles',

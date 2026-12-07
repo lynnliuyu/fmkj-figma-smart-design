@@ -601,6 +601,66 @@ html:has([data-landing]) {
 }
 
 /*
+ * 暖白建筑图纸公开页（/catalog、/download、LandingNav/Footer）：
+ * 1. 页面级 [data-warm-blueprint] 通过 html:has(...) 同步覆写根元素变量、caret-color、
+ *    scrollbar-color 与 ::selection，防止 html.dark / data-theme="dark" 下光标、滚动条、
+ *    选区及 bg-subtle 等语义令牌继续读取暗色值；
+ * 2. 导航/页脚 [data-warm-blueprint-chrome] 局部锁定暖白令牌，不提前劫持未改版旧首页的根级变量；
+ * 3. 覆盖 Astryx 主题 @layer reset 中 `:where(h1-h6, p) { color: var(--color-text-primary) }`。
+ */
+html:has([data-warm-blueprint]),
+html.dark:has([data-warm-blueprint]),
+html[data-theme='dark']:has([data-warm-blueprint]),
+[data-warm-blueprint],
+[data-warm-blueprint-chrome] {
+  color-scheme: light;
+  --background: #efebe2;
+  --canvas: #efebe2;
+  --foreground: #1d1d1f;
+  --fg-secondary: #57534e;
+  --card: #faf8f4;
+  --card-foreground: #1d1d1f;
+  --popover: #faf8f4;
+  --popover-foreground: #1d1d1f;
+  --primary: #9e3820;
+  --primary-foreground: #faf8f4;
+  --secondary: #e5e0d5;
+  --secondary-foreground: #1d1d1f;
+  --muted: #e5e0d5;
+  --muted-foreground: #57534e;
+  --subtle: #f2ede3;
+  --accent: #e5e0d5;
+  --accent-foreground: #1d1d1f;
+  --border: rgb(29 29 31 / 0.14);
+  --border-strong: rgb(29 29 31 / 0.24);
+  --input: rgb(29 29 31 / 0.24);
+  --ring: #9e3820;
+  --color-text-primary: #1d1d1f;
+  --color-text-secondary: #57534e;
+  --color-text-tertiary: #57534e;
+  --color-background-primary: #faf8f4;
+  --color-background-secondary: #efebe2;
+  --color-background-card: #faf8f4;
+  --color-background-muted: #e5e0d5;
+  --color-neutral: rgb(29 29 31 / 0.06);
+  --color-border-primary: rgb(29 29 31 / 0.14);
+}
+
+html:has([data-warm-blueprint]),
+html.dark:has([data-warm-blueprint]),
+html[data-theme='dark']:has([data-warm-blueprint]) {
+  scrollbar-color: #6b6760 transparent;
+  caret-color: #1d1d1f;
+}
+
+html:has([data-warm-blueprint]) ::selection,
+[data-warm-blueprint] ::selection,
+[data-warm-blueprint-chrome] ::selection {
+  background: #d4cdc0;
+  color: #1d1d1f;
+}
+
+/*
  * 工作区页面入场：页面主体逐块淡入上移 6px（指数缓出），全屏画布与项目顶栏不参与。
  *
  * ⚠️ 关键帧名字必须**避开 tw-animate-css 的 `enter`**。那个库（styles.css 第 6 行

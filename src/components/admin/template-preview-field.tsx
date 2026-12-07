@@ -72,7 +72,7 @@ export function TemplatePreviewField() {
               刷新预览
             </button>
             <a
-              href={`/templates/${encodeURIComponent(slug)}`}
+              href={`/templates/${encodeURIComponent(slug)}/slides`}
               target="_blank"
               rel="noreferrer"
               style={link}
