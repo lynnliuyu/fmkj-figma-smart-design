@@ -704,7 +704,7 @@ export function Twin3dWorkspace({
                   icon={<Sparkles />}
                   label={
                     needsStandardize
-                      ? '先规范复刻后再生成 3D'
+                      ? `生成本项目 3D 空间（${generateCost} 积分 · 需先规范复刻）`
                       : `生成本项目 3D 空间（消耗 ${generateCost} 积分）`
                   }
                 />
