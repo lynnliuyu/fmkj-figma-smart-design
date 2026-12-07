@@ -545,4 +545,31 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
       vi.unstubAllGlobals()
     }
   })
+
+  it('根容器采用 flex-1 min-h-0 自适应剩余视口高度，不再硬编码 calc(100dvh-5.25rem) (#314)', async () => {
+    await mount(
+      <PointMapEditor
+        projectId="proj-1"
+        projectName="湖山赋"
+        platform={null}
+        initialScene={SCENE}
+        serverRevision="rev-1"
+        warnings={[]}
+        needsSave={false}
+        products={[]}
+        initialDefaults={{}}
+        quotes={[]}
+        readOnly={false}
+        plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
+      />,
+    )
+
+    const rootEl = container.querySelector('.full-bleed-page') as HTMLElement | null
+    expect(rootEl).not.toBeNull()
+    expect(rootEl?.className).toContain('min-h-0')
+    expect(rootEl?.className).toContain('flex-1')
+    expect(rootEl?.className).toContain('overflow-hidden')
+    expect(rootEl?.className).not.toContain('calc(100dvh-5.25rem)')
+    expect(rootEl?.className).not.toContain('calc(100dvh-2.5rem)')
+  })
 })

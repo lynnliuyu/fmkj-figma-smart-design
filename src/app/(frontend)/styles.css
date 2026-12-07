@@ -430,11 +430,26 @@
   transform: translateY(0);
 }
 
-/* 画布类页面（点位图）铺满内容区且不留额外外边距；项目详情流页由页面自己决定流式容器。
-   页面容器见 (workspace)/layout.tsx / workspace-shell.tsx 的 data-slot="workspace-page"。 */
+/* 画布类页面（点位图）铺满内容区且不留额外外边距或 Flex 间距；
+   当同级存在窄屏二级头（.project-header）时同步清除其负外边距，避免左右/顶部被裁切，
+   并锁死内容区高度与 AppShell 主区一致，让底栏始终贴合视口底边而不出现双滚动条。 */
+[data-slot='workspace-body']:has(> [data-slot='workspace-page'] > .full-bleed-page) {
+  height: 100%;
+  overflow: hidden;
+}
+
 [data-slot='workspace-page']:has(> .full-bleed-page) {
   max-width: none;
+  height: 100%;
+  min-height: 0;
+  gap: 0;
   padding: 0;
+  overflow: hidden;
+}
+
+[data-slot='workspace-page']:has(> .full-bleed-page) > .project-header {
+  margin: 0;
+  flex-shrink: 0;
 }
 
 [data-slot='workspace-page']:has(> .project-header) {

@@ -1007,6 +1007,91 @@ async function main() {
       console.log(`  ✅ 点位图图标     ${info.cards} 张卡片 · ${info.distinct} 种图标 · 无溢出`)
     }
     results.push({ name: '点位图图标', path: `/projects/${PID}/point-map`, problems })
+
+    // ── #314：窄屏（<768px）与桌面屏点位图底栏必须完整落在视口内、零双滚动条 ──
+    const vpProblems = []
+    try {
+      for (const vp of [
+        { width: 390, height: 844 },
+        { width: 640, height: 900 },
+        { width: 720, height: 900 },
+        { width: 1280, height: 820 },
+        { width: 1440, height: 900 },
+      ]) {
+        await desktopPage.setViewportSize(vp)
+        await sleep(250)
+        const m = await desktopPage.evaluate(() => {
+          const footer = document.querySelector('[data-slot="point-map-statusbar"]')
+          const header = document.querySelector('.project-header')
+          const main = document.getElementById('astryx-app-shell-main')
+          const fr = footer?.getBoundingClientRect()
+          const hr = header?.getBoundingClientRect()
+          return {
+            innerW: window.innerWidth,
+            innerH: window.innerHeight,
+            docScrollH: document.documentElement.scrollHeight,
+            docScrollW: document.documentElement.scrollWidth,
+            mainScrollH: main ? main.scrollHeight : null,
+            mainClientH: main ? main.clientHeight : null,
+            footer: fr
+              ? {
+                  top: Math.round(fr.top),
+                  bottom: Math.round(fr.bottom),
+                  height: Math.round(fr.height),
+                }
+              : null,
+            header: hr
+              ? {
+                  top: Math.round(hr.top),
+                  left: Math.round(hr.left),
+                  right: Math.round(hr.right),
+                  display: getComputedStyle(header).display,
+                }
+              : null,
+          }
+        })
+        const tag = `${vp.width}x${vp.height}`
+        if (!m.footer || m.footer.height < 24) {
+          vpProblems.push(`${tag} 缺少点位图底栏`)
+        } else if (m.footer.top < 0 || m.footer.bottom > m.innerH) {
+          vpProblems.push(
+            `${tag} 点位图底栏超出视口（y=${m.footer.top}..${m.footer.bottom} > ${m.innerH}）`,
+          )
+        }
+        if (m.docScrollH > m.innerH + 1 || m.docScrollW > m.innerW + 1) {
+          vpProblems.push(
+            `${tag} 出现文档级滚动条（${m.docScrollW}x${m.docScrollH} vs ${m.innerW}x${m.innerH}）`,
+          )
+        }
+        if (m.mainScrollH !== null && m.mainClientH !== null && m.mainScrollH > m.mainClientH + 1) {
+          vpProblems.push(
+            `${tag} AppShell 主区内容溢出产生双滚动条（${m.mainScrollH} > ${m.mainClientH}）`,
+          )
+        }
+        if (vp.width < 768 && m.header) {
+          if (m.header.display === 'none') {
+            vpProblems.push(`${tag} 窄屏二级项目头被意外隐藏`)
+          } else if (m.header.left < 0 || m.header.right > m.innerW || m.header.top < 40) {
+            vpProblems.push(
+              `${tag} 窄屏二级项目头被负外边距裁切（left=${m.header.left}, right=${m.header.right}, top=${m.header.top}）`,
+            )
+          }
+        }
+      }
+    } finally {
+      await desktopPage.setViewportSize({ width: 1440, height: 900 }).catch(() => {})
+    }
+    if (vpProblems.length) {
+      console.log(`  ❌ 点位图视口     ${vpProblems.length} 个问题`)
+      for (const p of vpProblems) fail('点位图视口', '布局', p)
+    } else {
+      console.log('  ✅ 点位图视口     390/640/720/1280/1440 底栏均在视口内且无双滚动条')
+    }
+    results.push({
+      name: '点位图视口',
+      path: `/projects/${PID}/point-map`,
+      problems: vpProblems,
+    })
   }
 
   // ── 名片：素材必须是纯二维码 + 网址必须是正式域名 ──────

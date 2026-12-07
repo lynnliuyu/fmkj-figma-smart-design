@@ -357,6 +357,7 @@ function WorkspaceShellInner({
         }
       >
         <div
+          data-slot="workspace-body"
           className={cn(
             'flex w-full items-stretch',
             immersiveFullscreen ? 'h-dvh overflow-hidden' : 'min-h-full',
