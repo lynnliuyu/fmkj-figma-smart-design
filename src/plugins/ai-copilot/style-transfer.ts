@@ -10,9 +10,15 @@ import sharp from 'sharp'
 import { getPayloadClient } from '@/lib/payload'
 import { styleTemplateById } from '@/lib/style-templates'
 
-const BASE_URL = process.env.AI_APIKEY_FAN_BASE_URL || 'https://api.apikey.fan/v1'
-const MODEL = process.env.AI_APIKEY_FAN_IMAGE_MODEL || 'gpt-image-2.5-flare'
-const SIZE = '1536*1024'
+export const STYLE_TRANSFER_BASE_URL =
+  process.env.AI_APIKEY_FAN_BASE_URL || 'https://api.apikey.fan/v1'
+export const STYLE_TRANSFER_IMAGE_MODEL =
+  process.env.AI_APIKEY_FAN_IMAGE_MODEL || 'gpt-image-2.5-flare'
+export const STYLE_TRANSFER_IMAGE_SIZE = '1536*1024'
+
+const BASE_URL = STYLE_TRANSFER_BASE_URL
+const MODEL = STYLE_TRANSFER_IMAGE_MODEL
+const SIZE = STYLE_TRANSFER_IMAGE_SIZE
 
 export const STYLE_TRANSFER_COST = 8
 
@@ -30,7 +36,7 @@ function decodeDataUrl(image: string): Buffer {
 }
 
 /** 把墙线做成 mask：墙线不透明（保留），其余透明（可编辑）。 */
-async function buildWallMask(source: Buffer): Promise<Buffer> {
+export async function buildWallMask(source: Buffer): Promise<Buffer> {
   const { data, info } = await sharp(source, { failOn: 'none' })
     .rotate()
     .flatten({ background: '#ffffff' })
@@ -54,7 +60,7 @@ async function buildWallMask(source: Buffer): Promise<Buffer> {
     .toBuffer()
 }
 
-async function downloadImage(url: string): Promise<Buffer> {
+export async function downloadImage(url: string): Promise<Buffer> {
   const res = await fetch(url, { signal: AbortSignal.timeout(60_000) })
   if (!res.ok) throw new StyleTransferError(`下载生成图失败：HTTP ${res.status}`)
   return Buffer.from(await res.arrayBuffer())

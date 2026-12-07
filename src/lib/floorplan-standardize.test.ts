@@ -1,0 +1,441 @@
+import sharp from 'sharp'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const state = vi.hoisted(() => ({
+  balance: 20,
+  ledger: [] as Array<{ user: string; delta: number; reason: string; balanceAfter: number }>,
+  projects: new Map<string, Record<string, unknown>>(),
+  mediaSeq: 1,
+  updateShouldThrow: false,
+  currentUser: null as Record<string, unknown> | null,
+}))
+
+vi.mock('@/lib/app-auth', () => ({
+  appAuth: {
+    getCurrentUser: vi.fn(async () => state.currentUser),
+  },
+}))
+
+vi.mock('@/lib/project-lock', () => ({
+  withProjectLock: vi.fn(
+    async (_payload: unknown, _id: string, run: (req: { transactionID: string }) => unknown) =>
+      run({ transactionID: 'tx-lock-1' }),
+  ),
+}))
+
+vi.mock('@/lib/payload', () => ({
+  getPayloadClient: vi.fn(async () => ({
+    findByID: vi.fn(async ({ collection, id }: { collection: string; id: string }) => {
+      if (collection === 'users') return { id, aiCredits: state.balance }
+      if (collection === 'projects') return state.projects.get(String(id)) ?? null
+      return null
+    }),
+    create: vi.fn(
+      async ({ collection, data }: { collection: string; data: Record<string, unknown> }) => {
+        if (collection === 'media') {
+          const id = `std-media-${state.mediaSeq++}`
+          return {
+            id,
+            filename: `${id}.png`,
+            url: `/api/media/file/${id}.png`,
+          }
+        }
+        if (collection !== 'ai-credit-ledger') return { id: 'x' }
+        const creditData = data as { user: string; delta: number; reason: string }
+        const next = state.balance + creditData.delta
+        if (next < 0) {
+          throw Object.assign(new Error('积分不足'), { status: 402 })
+        }
+        state.balance = next
+        const entry = { ...creditData, balanceAfter: next }
+        state.ledger.push(entry)
+        return entry
+      },
+    ),
+    update: vi.fn(
+      async ({
+        collection,
+        id,
+        data,
+      }: {
+        collection: string
+        id: string
+        data: Record<string, unknown>
+      }) => {
+        if (state.updateShouldThrow) throw new Error('DB write failed')
+        if (collection === 'projects') {
+          const existing = state.projects.get(String(id))
+          if (!existing) throw new Error('Not Found')
+          const next = { ...existing, ...data, updatedAt: '2026-12-07T16:40:00.000Z' }
+          state.projects.set(String(id), next)
+          return next
+        }
+        return data
+      },
+    ),
+  })),
+}))
+
+import { POST } from '@/app/api/projects/[id]/point-map/standardize/route'
+import { createArea, createPoint, createSheet } from '@/board/packs/smart-home/ops'
+import {
+  alignStandardizedFloorplanBuffer,
+  getFloorplanStandardizeCost,
+  standardizeProjectFloorplan,
+} from '@/lib/floorplan-standardize'
+import { applyBackdropUpdateToBoard } from '@/lib/floorplan-backdrop'
+import { decodeScene, encodeDoc } from '@/board/packs/smart-home/codec'
+import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
+import { compactScene, type StoredScene } from '@/lib/point-scene'
+import { inspectProjectFloorplan } from '@/lib/twin3d-vision-core'
+import type { User } from '@/payload-types'
+import { buildWallMask } from '@/plugins/ai-copilot/style-transfer'
+
+function makeUser(id = 'user-1', balance = 20): User {
+  state.balance = balance
+  return {
+    id,
+    email: `${id}@example.com`,
+    aiCredits: balance,
+  } as unknown as User
+}
+
+function makeScene(opts?: { blank?: boolean }): StoredScene {
+  if (opts?.blank) {
+    return compactScene(
+      [
+        {
+          id: 'blank-el',
+          type: 'image',
+          x: 0,
+          y: 0,
+          width: 1200,
+          height: 800,
+          fileId: BLANK_SHEET_FILE_ID,
+          customData: { kind: 'sheet', sheetId: 'sh-blank', name: '空白' },
+        },
+      ],
+      {
+        [BLANK_SHEET_FILE_ID]: {
+          id: BLANK_SHEET_FILE_ID,
+          dataURL: BLANK_SHEET_URL,
+          mimeType: 'image/svg+xml',
+        },
+      },
+    )
+  }
+
+  let doc = createSheet(
+    { objects: [] },
+    { name: '1F 平面图', fileId: 'file-sheet-1', mediaId: 'orig-media-1' },
+  ).doc
+  doc = createArea(doc, { x: 80, y: 80, w: 460, h: 360 }, 'living', '客厅').doc
+  doc = createPoint(
+    doc,
+    { symbolId: 'switch-2', sizeCm: null, real: false, data: { deviceType: 'switch-2' } },
+    { x: 240, y: 200 },
+  ).doc
+  return compactScene(encodeDoc(doc), {
+    'file-sheet-1': {
+      id: 'file-sheet-1',
+      dataURL: '/api/media/file/orig-plan.png',
+      mimeType: 'image/png',
+    },
+  })
+}
+
+async function makePngBuffer(width: number, height: number, drawWall = false): Promise<Buffer> {
+  const buf = Buffer.alloc(width * height * 3, 255)
+  if (drawWall) {
+    for (let x = 10; x < 40; x++) {
+      for (let y = 10; y < 40; y++) {
+        const idx = (y * width + x) * 3
+        buf[idx] = 20
+        buf[idx + 1] = 20
+        buf[idx + 2] = 20
+      }
+    }
+  }
+  return sharp(buf, { raw: { width, height, channels: 3 } })
+    .png()
+    .toBuffer()
+}
+
+describe('floorplan-standardize 计费、权限、并发、画布对齐与双底图切回', () => {
+  beforeEach(() => {
+    state.balance = 20
+    state.ledger = []
+    state.projects.clear()
+    state.mediaSeq = 1
+    state.updateShouldThrow = false
+    state.currentUser = null
+    delete process.env.FLOORPLAN_STANDARDIZE_CREDITS
+    delete process.env.AI_APIKEY_FAN_KEY
+  })
+
+  afterEach(() => {
+    delete process.env.FLOORPLAN_STANDARDIZE_CREDITS
+    delete process.env.AI_APIKEY_FAN_KEY
+  })
+
+  it('默认规范复刻消耗 2 积分，支持正整数环境变量覆盖并忽略非法值', () => {
+    expect(getFloorplanStandardizeCost()).toBe(2)
+    process.env.FLOORPLAN_STANDARDIZE_CREDITS = '5'
+    expect(getFloorplanStandardizeCost()).toBe(5)
+    process.env.FLOORPLAN_STANDARDIZE_CREDITS = '-1'
+    expect(getFloorplanStandardizeCost()).toBe(2)
+    process.env.FLOORPLAN_STANDARDIZE_CREDITS = 'abc'
+    expect(getFloorplanStandardizeCost()).toBe(2)
+  })
+
+  it('alignStandardizedFloorplanBuffer 严格对齐原画布尺寸，buildWallMask 保留深色墙线', async () => {
+    const generated = await makePngBuffer(1536, 1024, false)
+    const aligned = await alignStandardizedFloorplanBuffer(generated, 2400, 1600)
+    const meta = await sharp(aligned).metadata()
+    expect(meta.width).toBe(2400)
+    expect(meta.height).toBe(1600)
+
+    const wallSrc = await makePngBuffer(100, 100, true)
+    const mask = await buildWallMask(wallSrc)
+    const rawMask = await sharp(mask).raw().toBuffer({ resolveWithObject: true })
+    const wallAlpha = rawMask.data[(20 * 100 + 20) * 4 + 3]
+    const bgAlpha = rawMask.data[(80 * 100 + 80) * 4 + 3]
+    expect(wallAlpha).toBe(255)
+    expect(bgAlpha).toBe(0)
+  })
+
+  it('路由拦截未登录 (401)，权限/只读/归档返回 403，无图纸 (400) 与余额<2 (402) 均 0 扣费', async () => {
+    // 401
+    const res401 = await POST(
+      new Request('http://localhost:3000/api/projects/p1/point-map/standardize', {
+        method: 'POST',
+        headers: { origin: 'http://localhost:3000' },
+      }),
+      { params: Promise.resolve({ id: 'p1' }) },
+    )
+    expect(res401.status).toBe(401)
+    expect(state.ledger).toHaveLength(0)
+
+    const user = makeUser('u-owner', 20)
+    // Non-member 403
+    state.projects.set('p-other', {
+      id: 'p-other',
+      name: '他人项目',
+      status: 'active',
+      owner: 'u-someone-else',
+      collaborators: [],
+      pointMap: makeScene(),
+    })
+    const resForeign = await standardizeProjectFloorplan({
+      projectId: 'p-other',
+      user,
+    })
+    expect(resForeign.status).toBe(403)
+    expect(state.balance).toBe(20)
+
+    // Readonly collaborator 403
+    state.projects.set('p-ro', {
+      id: 'p-ro',
+      name: '只读协作项目',
+      status: 'active',
+      owner: 'u-someone-else',
+      collaborators: [{ user: 'u-owner', role: 'viewer' }],
+      pointMap: makeScene(),
+    })
+    const resRo = await standardizeProjectFloorplan({ projectId: 'p-ro', user })
+    expect(resRo.status).toBe(403)
+
+    // Archived 403
+    state.projects.set('p-arch', {
+      id: 'p-arch',
+      name: '归档项目',
+      status: 'archived',
+      owner: 'u-owner',
+      collaborators: [],
+      pointMap: makeScene(),
+    })
+    const resArch = await standardizeProjectFloorplan({ projectId: 'p-arch', user })
+    expect(resArch.status).toBe(403)
+
+    // Blank sheet / missing image -> 400 with 0 charge
+    state.projects.set('p-blank', {
+      id: 'p-blank',
+      name: '无图项目',
+      status: 'active',
+      owner: 'u-owner',
+      collaborators: [],
+      pointMap: makeScene({ blank: true }),
+    })
+    const resBlank = await standardizeProjectFloorplan({ projectId: 'p-blank', user })
+    expect(resBlank.status).toBe(400)
+    expect(state.ledger).toHaveLength(0)
+
+    // Balance < 2 -> 402 with 0 charge
+    const poorUser = makeUser('u-poor', 1)
+    state.projects.set('p-ok', {
+      id: 'p-ok',
+      name: '规范项目',
+      status: 'active',
+      owner: 'u-poor',
+      collaborators: [],
+      pointMap: makeScene(),
+    })
+    const res402 = await standardizeProjectFloorplan({
+      projectId: 'p-ok',
+      user: poorUser,
+      deps: {
+        loadImage: async () => ({
+          buffer: await makePngBuffer(240, 160),
+          sourceWidth: 2400,
+          sourceHeight: 1600,
+        }),
+        runImageEdit: async () => ({
+          buffer: await makePngBuffer(240, 160),
+          model: 'gpt-image-2.5-flare',
+          durationMs: 1200,
+        }),
+      },
+    })
+    expect(res402.status).toBe(402)
+    expect(state.balance).toBe(1)
+    expect(state.ledger).toHaveLength(0)
+  })
+
+  it('同项目并发返回 409，生图失败自动全额退还 +2 积分，成功写入双底图且 3D 自动读取当前激活底图', async () => {
+    const user = makeUser('u-main', 10)
+    state.projects.set('p-concurrent', {
+      id: 'p-concurrent',
+      name: '并发与退款项目',
+      status: 'active',
+      owner: 'u-main',
+      collaborators: [],
+      pointMap: makeScene(),
+    })
+
+    const fakeBuf = await makePngBuffer(240, 160)
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+
+    const firstCall = standardizeProjectFloorplan({
+      projectId: 'p-concurrent',
+      user,
+      deps: {
+        loadImage: async () => ({ buffer: fakeBuf, sourceWidth: 2400, sourceHeight: 1600 }),
+        runImageEdit: async () => {
+          await firstGate
+          throw new Error('模拟上游超时')
+        },
+      },
+    })
+
+    // 等待进入生图锁定阶段
+    await new Promise((r) => setTimeout(r, 15))
+    const secondCall = await standardizeProjectFloorplan({
+      projectId: 'p-concurrent',
+      user,
+      deps: {
+        loadImage: async () => ({ buffer: fakeBuf, sourceWidth: 2400, sourceHeight: 1600 }),
+        runImageEdit: async () => ({
+          buffer: fakeBuf,
+          model: 'gpt-image-2.5-flare',
+          durationMs: 100,
+        }),
+      },
+    })
+    expect(secondCall.status).toBe(409)
+
+    releaseFirst()
+    const failedFirst = await firstCall
+    expect(failedFirst.status).toBe(500)
+    expect(failedFirst.body).toMatchObject({
+      ok: false,
+      refunded: true,
+      refundedCredits: 2,
+    })
+    if (!failedFirst.body.ok) {
+      expect(failedFirst.body.error).toContain('2 积分已全额退还')
+    }
+    expect(state.balance).toBe(10)
+    expect(state.ledger.map((l) => l.delta)).toEqual([-2, 2])
+
+    // 真实成功路径：从原图复刻 -> 余额 10 -> 8 -> customData 保存双底图且不丢点位与区域
+    const loadedUrls: string[] = []
+    const okRes = await standardizeProjectFloorplan({
+      projectId: 'p-concurrent',
+      user,
+      deps: {
+        loadImage: async ({ sheet }) => {
+          loadedUrls.push(sheet.imageUrl)
+          return { buffer: fakeBuf, sourceWidth: 2400, sourceHeight: 1600 }
+        },
+        runImageEdit: async () => ({
+          buffer: fakeBuf,
+          model: 'gpt-image-2.5-flare',
+          durationMs: 1850,
+        }),
+      },
+    })
+    expect(okRes.status).toBe(200)
+    expect(state.balance).toBe(8)
+    expect(loadedUrls).toEqual(['/api/media/file/orig-plan.png'])
+    if (!okRes.body.ok) throw new Error('expected ok response')
+    expect(okRes.body.charged).toBe(2)
+    expect(okRes.body.originalImageUrl).toBe('/api/media/file/orig-plan.png')
+    expect(okRes.body.originalMediaId).toBe('orig-media-1')
+    expect(okRes.body.standardizedImageUrl).toBe('/api/media/file/std-media-1.png')
+    expect(okRes.body.activeBackdrop).toBe('standardized')
+
+    const savedProject = state.projects.get('p-concurrent')!
+    const inspectedStd = inspectProjectFloorplan(savedProject.pointMap)
+    expect(inspectedStd.sheet?.imageUrl).toBe('/api/media/file/std-media-1.png')
+    expect(inspectedStd.pointCount).toBe(1)
+    expect(inspectedStd.areaCount).toBe(1)
+
+    // 再次点击「重新复刻」应仍读取 originalImageUrl 作为底图，永不覆盖原图
+    const rerunRes = await standardizeProjectFloorplan({
+      projectId: 'p-concurrent',
+      user,
+      deps: {
+        loadImage: async ({ sheet }) => {
+          loadedUrls.push(sheet.imageUrl)
+          return { buffer: fakeBuf, sourceWidth: 2400, sourceHeight: 1600 }
+        },
+        runImageEdit: async () => ({
+          buffer: fakeBuf,
+          model: 'gpt-image-2.5-flare',
+          durationMs: 1200,
+        }),
+      },
+    })
+    expect(rerunRes.status).toBe(200)
+    expect(loadedUrls[1]).toBe('/api/media/file/orig-plan.png')
+    if (!rerunRes.body.ok) throw new Error('expected rerun ok')
+    expect(rerunRes.body.originalImageUrl).toBe('/api/media/file/orig-plan.png')
+    expect(rerunRes.body.standardizedImageUrl).toBe('/api/media/file/std-media-2.png')
+    expect(state.balance).toBe(6)
+
+    // 切回原图 (0 扣费)，3D 检测随之自动使用原图
+    const savedScene = state.projects.get('p-concurrent')!.pointMap as StoredScene
+    const boardDoc = decodeScene(savedScene)
+    const sheetObj = boardDoc.objects.find((o) => o.kind === 'sheet')!
+    const switched = applyBackdropUpdateToBoard({
+      doc: boardDoc,
+      files: savedScene.files,
+      sheetId: sheetObj.sheetId,
+      mode: 'original',
+      url: '/api/media/file/orig-plan.png',
+      mediaId: 'orig-media-1',
+      originalImageUrl: '/api/media/file/orig-plan.png',
+      originalMediaId: 'orig-media-1',
+      standardizedImageUrl: '/api/media/file/std-media-2.png',
+      standardizedMediaId: 'std-media-2',
+    })!
+    const toggledScene = compactScene(encodeDoc(switched.doc), switched.files)
+    const inspectedOrig = inspectProjectFloorplan(toggledScene)
+    expect(inspectedOrig.sheet?.imageUrl).toBe('/api/media/file/orig-plan.png')
+    expect(inspectedOrig.pointCount).toBe(1)
+    expect(state.balance).toBe(6)
+  })
+})
