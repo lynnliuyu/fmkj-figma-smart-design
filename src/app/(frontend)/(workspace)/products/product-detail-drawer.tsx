@@ -28,10 +28,6 @@ const AdminJdSyncPanel = dynamic(
   { ssr: false },
 )
 
-/** 只允许把服务端归一过的 jd.com 链接作为是否有京东关联的辅助判定。 */
-const safeJdHref = (url: string | null | undefined): string | null =>
-  url && /^https:\/\/(?:[a-z0-9-]+\.)*jd\.com(?::\d+)?\//i.test(url) ? url : null
-
 function MetaRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex min-w-0 items-baseline justify-between gap-3">
@@ -63,7 +59,7 @@ function PlatformTags({ platforms }: { platforms: string[] }) {
  * 产品详情抽屉：只读信息 + 成员快捷编辑。
  *
  * 保存走 Server Action（`saveProductQuick`），成功后：
- *   1. 用服务端返回的规范文档覆盖本地卡片（JD 编号被自动补全等情况立刻可见）；
+ *   1. 用服务端返回的规范文档覆盖本地卡片；
  *   2. `router.refresh()` 重新取列表 —— 缓存由 products 的 afterChange hook 清，
  *      所以这里不需要（也不该）在 action 里 revalidatePath。
  */
@@ -131,7 +127,7 @@ function ProductDetail({
 }) {
   const type = deviceTypeOf(product.deviceType)
   const category = categoryOf(type?.category)
-  const hasJdLink = Boolean(product.hasJdLink || safeJdHref(product.jdUrl))
+  const hasJdLink = Boolean(product.hasJdLink)
   const price = formatYuan(product.price > 0 ? product.price : null)
   const market = formatYuan(product.marketPrice)
 
@@ -246,17 +242,17 @@ function ProductDetail({
           ) : null}
         </div>
         <dl className="flex flex-col gap-1">
-          <MetaRow label="商品编号">
-            <span className="tabular-nums">{product.jdSkuId ?? '未填写'}</span>
+          <MetaRow label="京东跳转">
+            <span>{hasJdLink ? '已关联（点击右上角去京东查看）' : '暂未关联'}</span>
           </MetaRow>
           <MetaRow label="同步时间">
             <span className="tabular-nums">{formatStamp(product.jdPriceSyncedAt)}</span>
           </MetaRow>
         </dl>
-        {!product.jdSkuId && !hasJdLink ? (
+        {!hasJdLink ? (
           <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
             <PackageSearch className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            暂未关联外部商品链接；录入商品编号后可直接在方案与详情中点击查看，不影响对外售价。
+            暂未关联外部商品链接；管理员完成京东同步后可直接在方案与详情中点击查看，不影响对外售价。
           </p>
         ) : null}
       </div>
@@ -288,8 +284,6 @@ function QuickEditForm({
   const [price, setPrice] = useState(product.price > 0 ? String(product.price) : '')
   const [platforms, setPlatforms] = useState<string[]>(product.platforms)
   const [description, setDescription] = useState(product.description ?? '')
-  const [jdSkuId, setJdSkuId] = useState(product.jdSkuId ?? '')
-  const [jdUrl, setJdUrl] = useState(product.jdUrl ?? '')
 
   const togglePlatform = (value: string) =>
     setPlatforms((prev) =>
@@ -306,17 +300,12 @@ function QuickEditForm({
         price: price.trim() === '' ? undefined : Number(price),
         platforms,
         description,
-        jdSkuId,
-        jdUrl,
       })
       if (!result.ok) {
         setError(result.error)
         return
       }
       const next = result.product
-      // 服务端会把「粘贴链接」归一成编号 + 标准链接，直接把归一结果写回表单
-      setJdSkuId(next.jdSkuId ?? '')
-      setJdUrl(next.jdUrl ?? '')
       setShortName(next.shortName ?? '')
       setPrice(next.price > 0 ? String(next.price) : '')
       setPlatforms(next.platforms)
@@ -385,24 +374,6 @@ function QuickEditForm({
         onChange={setDescription}
         rows={4}
         placeholder="特点、安装方式、配套要求…"
-      />
-
-      <TextInput
-        label="京东商品编号"
-        isOptional
-        value={jdSkuId}
-        onChange={setJdSkuId}
-        placeholder="100012345678，或粘贴京东商品链接"
-        hasClear
-      />
-
-      <TextInput
-        label="京东商品链接"
-        isOptional
-        value={jdUrl}
-        onChange={setJdUrl}
-        placeholder="https://item.jd.com/100012345678.html"
-        hasClear
       />
 
       {error ? (
