@@ -183,6 +183,8 @@ async function loadSharedShowcase(token: string) {
           image: customImg ?? catProd?.image?.url ?? null,
           brandName: catProd?.brand?.name ?? null,
           brandLogo: catProd?.brand?.logo ?? null,
+          productId: pid || null,
+          hasJdLink: Boolean(catProd?.hasJdLink),
         }
       }),
       fees: ((Array.isArray(main.fees) ? main.fees : []) as Record<string, unknown>[]).map((f) => ({
@@ -239,6 +241,8 @@ async function loadSharedShowcase(token: string) {
               qty: num(i.quantity),
               amount: Math.round(num(i.price) * num(i.quantity) * 100) / 100,
               brandName: catProd?.brand?.name ?? null,
+              productId: pid || null,
+              hasJdLink: Boolean(catProd?.hasJdLink),
             }
           }),
       }

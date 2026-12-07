@@ -14,6 +14,13 @@
 /** 京东商品编号：纯数字，5~20 位（实测长编号为 12 位，这里留足增量空间）。 */
 const SKU_RE = /^\d{5,20}$/
 
+/** 京东联盟专属商品 ID（2024-12 起不限纯数字，允许字母/数字/下划线/短横线）。 */
+const ITEM_ID_RE = /^[A-Za-z0-9_-]{4,128}$/
+
+const AFFILIATE_JD_HOSTS = new Set(['u.jd.com', 'union-click.jd.com', 'jingfen.jd.com'])
+
+const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/
+
 /** 京东商品页的固定形态：https://item.jd.com/<编号>.html */
 export const jdUrlFromSku = (sku: string): string | null =>
   SKU_RE.test(sku) ? `https://item.jd.com/${sku}.html` : null
@@ -22,6 +29,52 @@ export const jdUrlFromSku = (sku: string): string | null =>
 export function isJdHost(hostname: string): boolean {
   const host = hostname.trim().toLowerCase().replace(/\.$/, '')
   return host === 'jd.com' || host.endsWith('.jd.com')
+}
+
+/** 是否为京东联盟推广/选品域，绝不可暴露给非管理员界面。 */
+export function isAffiliateJdHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/\.$/, '')
+  return AFFILIATE_JD_HOSTS.has(host)
+}
+
+/** 判断 URL 是否指向敏感的联盟/返佣域名。 */
+export function isAffiliateJdUrl(input: unknown): boolean {
+  if (typeof input !== 'string' || !input.trim()) return false
+  const normalized = normalizeJdUrl(input)
+  if (!normalized) return false
+  return isAffiliateJdHost(new URL(normalized).hostname)
+}
+
+/** 是否为合法京东联盟 itemId。 */
+export function isValidJdItemId(value: unknown): boolean {
+  if (value == null || value === '') return true
+  return typeof value === 'string' && ITEM_ID_RE.test(value.trim())
+}
+
+/** 主图下载域名严格限制在 `*.360buyimg.com`，防 SSRF 与内网探测。 */
+export function isSafeJdImageUrl(input: string): boolean {
+  const raw = input.trim()
+  if (!raw || !/^https:\/\//i.test(raw)) return false
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return false
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) return false
+  const host = url.hostname.trim().toLowerCase().replace(/\.$/, '')
+  if (!host || IPV4_RE.test(host) || host.includes(':')) return false
+  return host.endsWith('.360buyimg.com') && host.length > '.360buyimg.com'.length
+}
+
+/** 把京东接口返回的主图地址（含 `//img*.360buyimg.com/...`）归一化并验证白名单。 */
+export function normalizeJdImageUrl(input: unknown): string | null {
+  if (typeof input !== 'string') return null
+  let raw = input.trim()
+  if (!raw) return null
+  if (raw.startsWith('//')) raw = `https:${raw}`
+  if (!isSafeJdImageUrl(raw)) return null
+  return new URL(raw).toString()
 }
 
 /**
@@ -123,4 +176,109 @@ export function isValidJdSku(value: unknown): boolean {
 export function isValidJdUrl(value: unknown): boolean {
   if (value == null || value === '') return true
   return typeof value === 'string' && normalizeJdUrl(value) !== null
+}
+
+export type JdSyncParsedInput =
+  | {
+      ok: true
+      kind: 'jingfen' | 'jd-url' | 'item-id'
+      itemId: string | null
+      jdSkuId: string | null
+      materialId: string
+    }
+  | {
+      ok: true
+      kind: 'affiliate-url'
+      itemId: string | null
+      jdSkuId: string | null
+      affiliateUrl: string
+      materialId: string
+    }
+  | { ok: false; error: string }
+
+function extractItemIdFromUrl(url: URL): string | null {
+  for (const key of ['itemId', 'skuId', 'sku', 'wareId'] as const) {
+    const val = url.searchParams.get(key)?.trim()
+    if (val && ITEM_ID_RE.test(val)) return val
+  }
+  const jingfenMatch = url.pathname.match(/\/detail\/([A-Za-z0-9_-]{4,128})(?:\.html)?\/?$/)
+  if (jingfenMatch?.[1]) return jingfenMatch[1]
+  const sku = parseJdSkuId(url.toString())
+  return sku
+}
+
+/**
+ * 解析管理员粘贴的京东联盟同步输入：
+ * - `https://jingfen.jd.com/detail/<itemId>.html`
+ * - `https://u.jd.com/...` / `https://union-click.jd.com/...` 现成返佣短链
+ * - 合法 `https://*.jd.com/...` 商品链接
+ * - 纯联盟 `itemId`（支持字母数字/下划线/短横线或 5~20 位纯数字）
+ */
+export function parseJdSyncInput(input: unknown): JdSyncParsedInput {
+  const raw = typeof input === 'string' ? input.trim() : ''
+  if (!raw) {
+    return { ok: false, error: '请粘贴京东联盟链接、u.jd.com 短链或 itemId' }
+  }
+  if (/^https?:\/\//i.test(raw) || raw.startsWith('//') || /^[a-z]+:/i.test(raw)) {
+    const normalized = normalizeJdUrl(raw)
+    if (!normalized) {
+      return {
+        ok: false,
+        error: '仅支持以 https:// 开头的 jd.com（如 jingfen.jd.com / u.jd.com）链接',
+      }
+    }
+    const url = new URL(normalized)
+    const host = url.hostname.toLowerCase().replace(/\.$/, '')
+    const extracted = extractItemIdFromUrl(url)
+    const numericSku = extracted && SKU_RE.test(extracted) ? extracted : parseJdSkuId(normalized)
+    if (host === 'u.jd.com' || host === 'union-click.jd.com') {
+      return {
+        ok: true,
+        kind: 'affiliate-url',
+        itemId: extracted,
+        jdSkuId: numericSku,
+        affiliateUrl: normalized,
+        materialId: normalized,
+      }
+    }
+    return {
+      ok: true,
+      kind: host === 'jingfen.jd.com' ? 'jingfen' : 'jd-url',
+      itemId: extracted,
+      jdSkuId: numericSku,
+      materialId: normalized,
+    }
+  }
+  if (/\s/.test(raw) || !ITEM_ID_RE.test(raw)) {
+    return { ok: false, error: '输入格式无效，请粘贴合法的 jingfen / u.jd.com 链接或纯 itemId' }
+  }
+  return {
+    ok: true,
+    kind: 'item-id',
+    itemId: raw,
+    jdSkuId: SKU_RE.test(raw) ? raw : null,
+    materialId: `https://jingfen.jd.com/detail/${raw}.html`,
+  }
+}
+
+export type ProductJdRedirectSource = {
+  jdAffiliateUrl?: string | null
+  jdUrl?: string | null
+  jdSkuId?: string | null
+}
+
+/** 解析 `/go/p/[id]` 的唯一可信跳转目标（严格限制 `https://*.jd.com`）。 */
+export function resolveSafeJdTargetUrl(product: ProductJdRedirectSource): string | null {
+  const affiliate =
+    typeof product.jdAffiliateUrl === 'string' ? normalizeJdUrl(product.jdAffiliateUrl) : null
+  if (affiliate) return affiliate
+  const standard = typeof product.jdUrl === 'string' ? normalizeJdUrl(product.jdUrl) : null
+  if (standard) return standard
+  const sku = typeof product.jdSkuId === 'string' ? product.jdSkuId.trim() : ''
+  return sku ? jdUrlFromSku(sku) : null
+}
+
+/** 序列化层派生纯布尔标记：有可信京东跳转目标即为 true，绝不泄漏原链接。 */
+export function deriveHasJdLink(product: ProductJdRedirectSource): boolean {
+  return resolveSafeJdTargetUrl(product) !== null
 }

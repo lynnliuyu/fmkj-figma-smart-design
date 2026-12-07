@@ -48,6 +48,8 @@ export type ShowcaseLine = {
   image: string | null
   brandName?: string | null
   brandLogo?: string | null
+  productId?: string | null
+  hasJdLink?: boolean
 }
 export type ShowcaseQuote = {
   title: string
@@ -224,6 +226,8 @@ export const getLandingShowcase = memoize<LandingShowcase | null>(
             image: customImg ?? catProd?.image?.url ?? null,
             brandName: catProd?.brand?.name ?? null,
             brandLogo: catProd?.brand?.logo ?? null,
+            productId: pid || null,
+            hasJdLink: Boolean(catProd?.hasJdLink),
           }
         }),
         fees: ((Array.isArray(main.fees) ? main.fees : []) as Record<string, unknown>[]).map(

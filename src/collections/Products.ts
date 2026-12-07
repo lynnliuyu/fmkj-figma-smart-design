@@ -3,8 +3,8 @@ import type { CollectionConfig } from 'payload'
 import { CACHE_TAGS, expireOnChange, expireOnDelete } from '@/lib/cache-tags'
 import { categoryOfType, DEVICE_TYPE_OPTIONS, isDeviceType } from '@/lib/device-types'
 
-import { cmsAdminOnly, cmsAdminOrMember } from '@/lib/access'
-import { isValidJdSku, isValidJdUrl, resolveJdFields } from '@/lib/product-jd'
+import { cmsAdminOnly, cmsAdminOrMember, isAdminField } from '@/lib/access'
+import { isValidJdItemId, isValidJdSku, isValidJdUrl, resolveJdFields } from '@/lib/product-jd'
 import { PRODUCT_PLATFORMS } from '@/lib/product-platforms'
 
 // 适用生态字典的唯一来源在 lib（服务端校验与单测共用），这里继续导出以兼容既有引用。
@@ -194,6 +194,36 @@ export const Products: CollectionConfig = {
           admin: {
             readOnly: true,
             description: '接京东接口后由同步任务自动写入；人工录入不影响对外售价。',
+          },
+        },
+        {
+          name: 'jdItemId',
+          label: '联盟专属商品 ID（仅管理员）',
+          type: 'text',
+          index: true,
+          access: {
+            read: isAdminField,
+            create: isAdminField,
+            update: isAdminField,
+          },
+          validate: (value: unknown) =>
+            isValidJdItemId(value) || '联盟 itemId 格式无效（仅允许 4~128 位字母、数字、-、_）',
+          admin: {
+            description: '2024-12 起京东联盟推广与大图拉取使用的专属 itemId；普通成员不可读写。',
+          },
+        },
+        {
+          name: 'jdAffiliateUrl',
+          label: '私有跳转链接（仅管理员）',
+          type: 'text',
+          access: {
+            read: isAdminField,
+            create: isAdminField,
+            update: isAdminField,
+          },
+          validate: (value: unknown) => isValidJdUrl(value) || '只能填写 https://*.jd.com 的链接',
+          admin: {
+            description: '仅系统管理员与 /go/p/[id] 服务端跳转可见，绝不出现在成员或业主响应中。',
           },
         },
       ],

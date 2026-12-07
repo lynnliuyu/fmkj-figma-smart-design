@@ -26,6 +26,7 @@ export function ProductCatalog({
   view,
   showStatus,
   canEdit,
+  isAdmin = false,
 }: {
   products: CatalogProduct[]
   view: ProductView
@@ -33,6 +34,8 @@ export function ProductCatalog({
   showStatus: boolean
   /** 成员（启用中）才显示快捷编辑。服务端仍会再校验一次。 */
   canEdit: boolean
+  /** 仅系统管理员可见扩展操作区；普通成员绝不渲染。 */
+  isAdmin?: boolean
 }) {
   const { activeRightPanel, setActiveRightPanel } = useWorkspaceChrome()
   const [openId, setOpenId] = useState<string | null>(null)
@@ -74,6 +77,7 @@ export function ProductCatalog({
       <ProductDetailDrawer
         product={selected}
         canEdit={canEdit}
+        isAdmin={isAdmin}
         onClose={closeDetail}
         onSaved={(next) => setPatched((prev) => ({ ...prev, [next.id]: next }))}
       />

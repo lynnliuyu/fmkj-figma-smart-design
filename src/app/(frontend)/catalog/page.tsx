@@ -193,14 +193,26 @@ export default async function PublicCatalogPage() {
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-baseline justify-between border-t border-border/60 pt-2 text-xs">
+                        <div className="flex items-baseline justify-between gap-2 border-t border-border/60 pt-2 text-xs">
                           <span className="truncate text-muted-foreground">
                             {p.platforms.length ? p.platforms.slice(0, 2).join(' / ') : '通用'}
                           </span>
-                          <span className="shrink-0 font-semibold tabular-nums">
-                            {yuan(p.price)}
-                            <span className="font-normal text-muted-foreground">
-                              /{p.unit || '个'}
+                          <span className="flex shrink-0 items-baseline gap-2">
+                            {p.hasJdLink ? (
+                              <a
+                                href={`/go/p/${p.id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[11px] font-medium text-primary hover:underline"
+                              >
+                                去京东查看
+                              </a>
+                            ) : null}
+                            <span className="font-semibold tabular-nums">
+                              {yuan(p.price)}
+                              <span className="font-normal text-muted-foreground">
+                                /{p.unit || '个'}
+                              </span>
                             </span>
                           </span>
                         </div>

@@ -781,6 +781,14 @@ export interface Product {
    * 接京东接口后由同步任务自动写入；人工录入不影响对外售价。
    */
   jdPriceSyncedAt?: string | null;
+  /**
+   * 2024-12 起京东联盟推广与大图拉取使用的专属 itemId；普通成员不可读写。
+   */
+  jdItemId?: string | null;
+  /**
+   * 仅系统管理员与 /go/p/[id] 服务端跳转可见，绝不出现在成员或业主响应中。
+   */
+  jdAffiliateUrl?: string | null;
   tags?: string[] | null;
   status: 'active' | 'inactive';
   createdBy?:
@@ -2163,6 +2171,8 @@ export interface ProductsSelect<T extends boolean = true> {
   jdSkuId?: T;
   jdUrl?: T;
   jdPriceSyncedAt?: T;
+  jdItemId?: T;
+  jdAffiliateUrl?: T;
   tags?: T;
   status?: T;
   createdBy?: T;
