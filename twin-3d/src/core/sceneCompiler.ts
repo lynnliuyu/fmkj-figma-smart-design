@@ -193,17 +193,28 @@ export function isInteractiveDeviceAsset(asset: AssetDefinition): boolean {
 const LIGHTING_ASSET_IDS = new Set(['ceiling_light', 'pendant_light']);
 const SANITARY_ASSET_IDS = new Set(['toilet_standard', 'shower_set', 'shower_enclosure']);
 const BED_ASSET_IDS = new Set(['bed_double', 'bed_single']);
-const SOFA_ASSET_IDS = new Set(['sofa_curved', 'sofa_3seat', 'sofa_l_shape', 'armchair', 'bed_bench']);
+const SOFA_ASSET_IDS = new Set([
+  'sofa_curved',
+  'sofa_3seat',
+  'sofa_l_shape',
+  'armchair',
+  'bed_bench',
+  'patio_lounge_chair',
+  'shoe_bench',
+]);
 const RUG_ASSET_IDS = new Set(['rug_rect', 'rug_round']);
 const TABLE_STONE_ASSET_IDS = new Set([
   'dining_table',
+  'dining_table_round',
   'island_dining_combo',
+  'kitchen_island',
   'coffee_table_round_set',
   'coffee_table_rect',
   'side_table_round',
+  'outdoor_table_round',
 ]);
-const WOOD_CASE_ASSET_IDS = new Set(['desk_study', 'nightstand']);
-const PLANT_ASSET_IDS = new Set(['indoor_planter', 'potted_plant']);
+const WOOD_CASE_ASSET_IDS = new Set(['desk_study', 'nightstand', 'tea_table', 'dressing_table']);
+const PLANT_ASSET_IDS = new Set(['indoor_planter', 'potted_plant', 'courtyard_tree']);
 
 const KITCHEN_CABINET_IDS = new Set([
   'kitchen_tall_cabinet',
@@ -213,7 +224,7 @@ const KITCHEN_CABINET_IDS = new Set([
   'kitchen_stove_cabinet',
 ]);
 const WARDROBE_CABINET_IDS = new Set(['wardrobe', 'wardrobe_l_corner']);
-const WOOD_CABINET_IDS = new Set(['tv_console', 'bathroom_vanity', 'sideboard']);
+const WOOD_CABINET_IDS = new Set(['tv_console', 'bathroom_vanity', 'double_vanity', 'sideboard']);
 
 const CABINET_ASSET_IDS = new Set([
   ...KITCHEN_CABINET_IDS,
@@ -395,9 +406,12 @@ function applyCategoryMaterialTheme(
       const stoneMat = materials.get('stoneCounter');
       const walnutMat = materials.get('woodWalnut');
       const chromeMat = materials.get('sanitaryMetal');
-      const isIsland = asset.id === 'island_dining_combo';
+      const isIsland = asset.id === 'island_dining_combo' || asset.id === 'kitchen_island';
       const isRoundTable =
-        asset.id === 'coffee_table_round_set' || asset.id === 'side_table_round';
+        asset.id === 'coffee_table_round_set' ||
+        asset.id === 'side_table_round' ||
+        asset.id === 'dining_table_round' ||
+        asset.id === 'outdoor_table_round';
       root.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
         if (obj.material === glassMat) return;
@@ -432,7 +446,7 @@ function applyCategoryMaterialTheme(
       return group;
     }
 
-    if (asset.id === 'office_chair' || asset.id === 'dining_chair') {
+    if (asset.id === 'office_chair' || asset.id === 'dining_chair' || asset.id === 'bar_stool') {
       const fabricMat = materials.get('sofaFabric');
       const walnutMat = materials.get('woodWalnut');
       const chromeMat = materials.get('sanitaryMetal');
@@ -464,6 +478,33 @@ function applyCategoryMaterialTheme(
       return group;
     }
 
+    if (asset.id === 'bathtub') {
+      const ceramicMat = materials.get('sanitaryCeramic');
+      const chromeMat = materials.get('sanitaryMetal');
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        obj.material = accentSrc.has(obj.material as THREE.Material) ? chromeMat : ceramicMat;
+      });
+      return group;
+    }
+
+    if (asset.id === 'floor_lamp') {
+      const stoneMat = materials.get('stoneCounter');
+      const lampMetalMat = materials.get('lightingMetal');
+      const diffuserMat = materials.get('lightingDiffuser');
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        if (obj.material === metalMat) {
+          obj.material = lampMetalMat;
+        } else if (obj.material === furnMat) {
+          obj.material = stoneMat;
+        } else if (obj.material === furnSoftMat) {
+          obj.material = diffuserMat;
+        }
+      });
+      return group;
+    }
+
     return group;
   }
 
@@ -481,7 +522,7 @@ function applyCategoryMaterialTheme(
     const cabAccentMat = materials.get('cabinetAccent');
     const sanitaryMetalMat = materials.get('sanitaryMetal');
     const sanitaryCeramicMat = materials.get('sanitaryCeramic');
-    const isBathVanity = asset.id === 'bathroom_vanity';
+    const isBathVanity = asset.id === 'bathroom_vanity' || asset.id === 'double_vanity';
     root.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
       if (obj.material === glassMat) return;

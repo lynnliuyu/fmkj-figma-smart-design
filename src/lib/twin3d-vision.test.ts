@@ -17,6 +17,10 @@ import { encodeDoc } from '@/board/packs/smart-home/codec'
 import { createArea, createPoint, createSheet } from '@/board/packs/smart-home/ops'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import { compactScene, type StoredScene } from '@/lib/point-scene'
+import {
+  resolveTwin3dFurnitureAssetId,
+  SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS,
+} from '@/lib/twin3d-assets'
 import { getTwin3dGenerateCost, TWIN_3D_GENERATE_DEFAULT_COST } from '@/lib/twin3d-credits'
 import {
   buildEeveeProjectTwinPayload,
@@ -1000,5 +1004,217 @@ describe('twin3d-credits & twin3d-vision', () => {
         )
       }
     }
+  })
+
+  it('扩展后的 58 种白模资产白名单、中英文关键词映射及竖屏/庭院半墙 outer_bounds_norm 容错全部生效', () => {
+    const new16Ids = [
+      'staircase_straight',
+      'staircase_u_shape',
+      'pergola_slatted',
+      'courtyard_tree',
+      'outdoor_table_round',
+      'patio_lounge_chair',
+      'car_sedan',
+      'kitchen_island',
+      'bar_stool',
+      'bathtub',
+      'double_vanity',
+      'dining_table_round',
+      'floor_lamp',
+      'tea_table',
+      'shoe_bench',
+      'dressing_table',
+    ] as const
+
+    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(58)
+    for (const id of new16Ids) {
+      expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toContain(id)
+      expect(resolveTwin3dFurnitureAssetId({ assetId: id })).toBe(id)
+    }
+
+    // 中英文关键词精确区分与无歧义路由
+    const keywordCases: ReadonlyArray<readonly [string, string]> = [
+      ['直跑楼梯', 'staircase_straight'],
+      ['U型双跑楼梯', 'staircase_u_shape'],
+      ['u-shaped staircase', 'staircase_u_shape'],
+      ['庭院廊架', 'pergola_slatted'],
+      ['slatted pergola', 'pergola_slatted'],
+      ['庭院景观树', 'courtyard_tree'],
+      ['courtyard tree', 'courtyard_tree'],
+      ['户外圆桌', 'outdoor_table_round'],
+      ['patio round table', 'outdoor_table_round'],
+      ['户外休闲躺椅', 'patio_lounge_chair'],
+      ['sun lounger', 'patio_lounge_chair'],
+      ['车库轿车', 'car_sedan'],
+      ['sedan', 'car_sedan'],
+      ['厨房中岛', 'kitchen_island'],
+      ['吧台', 'kitchen_island'],
+      ['岛台餐桌', 'island_dining_combo'],
+      ['高脚吧台椅', 'bar_stool'],
+      ['bar stool', 'bar_stool'],
+      ['独立浴缸', 'bathtub'],
+      ['bathtub', 'bathtub'],
+      ['双盆浴室柜', 'double_vanity'],
+      ['double vanity', 'double_vanity'],
+      ['圆形餐桌', 'dining_table_round'],
+      ['标准餐桌', 'dining_table'],
+      ['客厅落地灯', 'floor_lamp'],
+      ['floor lamp', 'floor_lamp'],
+      ['功夫茶台', 'tea_table'],
+      ['tea table', 'tea_table'],
+      ['长方形茶几', 'coffee_table_rect'],
+      ['入户换鞋凳', 'shoe_bench'],
+      ['玄关鞋柜', 'entry_cabinet'],
+      ['卧室梳妆台', 'dressing_table'],
+      ['dressing table', 'dressing_table'],
+    ]
+    for (const [label, expectedId] of keywordCases) {
+      expect(resolveTwin3dFurnitureAssetId({ label }), label).toBe(expectedId)
+    }
+    expect(resolveTwin3dFurnitureAssetId({ assetId: 'flying_car_3000' })).toBeNull()
+    expect(resolveTwin3dFurnitureAssetId({ label: 'scarf' })).toBeNull()
+
+    // Prompt 含全量 58 资产 + 竖长画幅 outerBoundsNorm + half 矮墙与内部隔墙指导
+    const prompt = buildTwin3dVisionPrompt({
+      sheet: {
+        id: 'sheet-villa',
+        name: '一层庭院别墅',
+        imageUrl: '/demo-plans/villa.png',
+        fileId: 'f-villa',
+        mediaId: 'm-villa',
+        x: 0,
+        y: 0,
+        width: 2400,
+        height: 1600,
+        mmPerUnit: null,
+        sourceWidth: 2400,
+        sourceHeight: 1600,
+        contentBox: null,
+      },
+      areas: [],
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+    })
+    for (const id of new16Ids) {
+      expect(prompt).toContain(id)
+    }
+    expect(prompt).toContain('type="half"')
+    expect(prompt).toContain('outerBoundsNorm')
+
+    // 竖长狭长户型嵌入 2400x1600 横图 + snake_case outer_bounds_norm + half 矮围墙 (220mm) + 16 资产全量编译
+    const villaRaw = JSON.stringify({
+      outer_bounds_norm: { west: 0.34, east: 0.44, north: 0.05, south: 0.95 },
+      walls: [
+        { id: 'W_YARD', start: [0, 0], end: [8200, 0], type: 'half', thickness: 200, height: 220 },
+        {
+          id: 'W_EXT_E',
+          start: [8200, 0],
+          end: [8200, 17500],
+          type: 'exterior',
+          thickness: 240,
+          height: 2800,
+        },
+        {
+          id: 'W_EXT_S',
+          start: [8200, 17500],
+          end: [0, 17500],
+          type: 'exterior',
+          thickness: 240,
+          height: 2800,
+        },
+        {
+          id: 'W_EXT_W',
+          start: [0, 17500],
+          end: [0, 0],
+          type: 'exterior',
+          thickness: 240,
+          height: 2800,
+        },
+        {
+          id: 'W_BATH',
+          start: [4600, 8000],
+          end: [8200, 8000],
+          type: 'partition',
+          thickness: 120,
+          height: 2800,
+        },
+      ],
+      openings: [
+        {
+          id: 'D_GARAGE',
+          wallId: 'W_EXT_S',
+          type: 'sliding_door',
+          offsetAlongWall: 3000,
+          width: 2600,
+        },
+      ],
+      rooms: [
+        {
+          id: 'R_YARD',
+          name: '南庭院',
+          type: 'balcony',
+          polygon: [
+            [0, 0],
+            [8200, 0],
+            [8200, 6000],
+            [0, 6000],
+          ],
+        },
+        {
+          id: 'R_MAIN',
+          name: '餐厨客厅与车库',
+          type: 'living',
+          polygon: [
+            [0, 6000],
+            [8200, 6000],
+            [8200, 17500],
+            [0, 17500],
+          ],
+        },
+      ],
+      furniture: new16Ids.map((assetId, idx) => ({
+        id: `F_${idx + 1}`,
+        assetId,
+        label: assetId,
+        roomId: idx < 5 ? 'R_YARD' : 'R_MAIN',
+        placement: {
+          mode: 'world',
+          position: [1200 + (idx % 3) * 2400, 1600 + Math.floor(idx / 3) * 2600],
+          rotationDeg: 0,
+        },
+      })),
+    })
+
+    const shell = parseAndAlignTwin3dVisionResult(villaRaw, {
+      imageUrl: '/demo-plans/villa.png',
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+      areas: [],
+    })
+    expect(shell.backdrop2d?.wallBoundsPx).toEqual({
+      west: Math.round(0.34 * 2400),
+      east: Math.round(0.44 * 2400),
+      north: Math.round(0.05 * 1600),
+      south: Math.round(0.95 * 1600),
+    })
+    const halfWall = shell.walls.find((w) => w.id === 'W_YARD')
+    expect(halfWall?.type).toBe('half')
+    expect(halfWall?.height).toBe(220)
+    expect(shell.furniture?.map((f) => f.assetId)).toEqual([...new16Ids])
+    expect(hasForbiddenShellCommerceData(shell)).toBe(false)
+    expect(normalizeTwin3dShell(shell, { redactForShare: false })).not.toBeNull()
+
+    const compiled = compileEeveeProjectToFloorPlan(
+      buildEeveeProjectTwinPayload({
+        project: {
+          id: 'proj-villa-16',
+          name: 'Villa 16 Assets',
+          pointMap: makeRealFloorplanScene(),
+          twin3d: shell,
+        },
+        products: [],
+      })!,
+    )
+    expect(compiled.plan.items.filter((i) => !i.params?.eeveePointId)).toHaveLength(16)
   })
 })

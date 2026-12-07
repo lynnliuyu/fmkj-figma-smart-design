@@ -747,14 +747,41 @@ function drawArchitecturalItemFootprint(
   ctx.lineWidth = isDevice ? 2.4 : 1.8;
 
   const id = item.asset.id;
-  if (id.includes('round') || id === 'plant_potted') {
+  if (
+    id.includes('round') ||
+    id === 'plant_potted' ||
+    id === 'potted_plant' ||
+    id === 'courtyard_tree' ||
+    id === 'bar_stool' ||
+    id === 'floor_lamp'
+  ) {
     ctx.beginPath();
     ctx.ellipse(0, 0, wPx * 0.5, dPx * 0.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    if (id === 'plant_potted') {
+    if (id === 'plant_potted' || id === 'potted_plant' || id === 'courtyard_tree') {
       ctx.beginPath();
       ctx.ellipse(0, 0, wPx * 0.28, dPx * 0.28, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (id === 'bathtub') {
+    const r = Math.min(wPx, dPx) * 0.46;
+    ctx.beginPath();
+    ctx.roundRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx, r);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, wPx * 0.38, dPx * 0.34, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (id.startsWith('staircase_')) {
+    ctx.fillRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
+    ctx.strokeRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
+    const treadCount = 8;
+    for (let i = 1; i < treadCount; i++) {
+      const y = -dPx * 0.5 + (dPx / treadCount) * i;
+      ctx.beginPath();
+      ctx.moveTo(-wPx * 0.5, y);
+      ctx.lineTo(wPx * 0.5, y);
       ctx.stroke();
     }
   } else {

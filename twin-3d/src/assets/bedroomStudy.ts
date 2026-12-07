@@ -2678,4 +2678,161 @@ export const BEDROOM_STUDY_ASSETS: AssetDefinition[] = [
       return group;
     },
   },
+
+  {
+    id: 'dressing_table',
+    nameZh: '卧室梳妆台',
+    nameEn: 'Dressing Vanity Table',
+    category: 'bedroom',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 1050, depth: 450, height: 1260 },
+    minSize: { width: 700, depth: 380, height: 1020 },
+    maxSize: { width: 1600, depth: 600, height: 1550 },
+    clearance: { front: 650 },
+    tags: ['梳妆台', '化妆台', '化妆桌', '妆台', 'dressing table', 'vanity table', 'makeup desk'],
+    description: '极简轻法式卧室梳妆台，含四条金属高脚细腿、双联收纳薄抽屉、温润桌面及背立式圆形金属框妆镜',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const tableH = clamp(h * 0.6, 680, 770);
+      const topT = 26;
+      const drawerH = clamp(tableH * 0.175, 110, 145);
+      const legH = Math.max(300, tableH - topT - drawerH);
+
+      addFourLegs(group, w - 36, d - 28, legH, 22, 34, materials, {
+        zOrigin: 'back',
+        role: 'metal',
+        round: true,
+      });
+
+      // 双格抽屉盒箱 + 双抽屉门板与拉手
+      const boxD = d - 20;
+      group.add(
+        makeBoxPart({
+          w: w - 16,
+          h: drawerH,
+          d: boxD,
+          x: 0,
+          y: legH + drawerH * 0.5,
+          z: boxD * 0.5,
+          role: 'woodLight',
+          materials,
+          edges,
+        })
+      );
+
+      const drwW = (w - 30) * 0.5;
+      for (const sx of [-1, 1] as const) {
+        const dx = sx * (drwW * 0.5 + 4);
+        group.add(
+          makeBoxPart({
+            w: drwW,
+            h: drawerH - 12,
+            d: 14,
+            x: dx,
+            y: legH + drawerH * 0.5,
+            z: boxD + 6,
+            role: 'furniture',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: clamp(drwW * 0.24, 52, 96),
+            h: 8,
+            d: 8,
+            x: dx,
+            y: legH + drawerH * 0.5,
+            z: boxD + 16,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+
+      // 微倒角梳妆桌面
+      group.add(
+        makeBoxPart({
+          w,
+          h: topT,
+          d,
+          x: 0,
+          y: tableH - topT * 0.5,
+          z: d * 0.5,
+          role: 'woodLight',
+          materials,
+          edges,
+          radiusMm: 10,
+        })
+      );
+
+      // 背立式圆镜金属底座支杆 + 圆形金属外框镜面
+      const mirrorMaxSpace = Math.max(240, h - tableH);
+      const mirrorR = clamp(Math.min(w * 0.26, mirrorMaxSpace * 0.44), 115, 250);
+      const mirrorCenterY = Math.min(h - mirrorR - 12, tableH + mirrorMaxSpace * 0.52);
+      const mirrorZ = 44;
+
+      for (const sx of [-1, 1] as const) {
+        const stemH = Math.max(40, mirrorCenterY - tableH);
+        group.add(
+          makeCylinderPart({
+            radiusTop: 8,
+            radiusBottom: 9,
+            height: stemH,
+            radialSegments: 10,
+            x: sx * (mirrorR * 0.56),
+            y: tableH + stemH * 0.5,
+            z: mirrorZ - 8,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+
+      group.add(
+        makeCylinderPart({
+          radiusTop: mirrorR,
+          radiusBottom: mirrorR,
+          height: 22,
+          radialSegments: 28,
+          x: 0,
+          y: mirrorCenterY,
+          z: mirrorZ,
+          rotX: Math.PI * 0.5,
+          role: 'metal',
+          materials,
+          edges,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: Math.max(60, mirrorR - 14),
+          radiusBottom: Math.max(60, mirrorR - 14),
+          height: 24,
+          radialSegments: 28,
+          x: 0,
+          y: mirrorCenterY,
+          z: mirrorZ + 2,
+          rotX: Math.PI * 0.5,
+          role: 'glass',
+          materials,
+          edges: false,
+        })
+      );
+
+      return group;
+    },
+  },
 ];

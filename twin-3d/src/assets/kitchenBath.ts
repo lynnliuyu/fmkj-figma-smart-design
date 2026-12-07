@@ -3,6 +3,7 @@ import {
   addEdgeLines,
   addEmbeddedLedChannel,
   addFourLegs,
+  clamp,
   makeBoxPart,
   makeCylinderPart,
   mm,
@@ -2228,6 +2229,641 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
           y: discY - 8,
           z: showerZ,
           role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      return group;
+    },
+  },
+
+  {
+    id: 'kitchen_island',
+    nameZh: '独立厨房中岛',
+    nameEn: 'Kitchen Island',
+    category: 'kitchen',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 2200, depth: 950, height: 900 },
+    minSize: { width: 1200, depth: 650, height: 800 },
+    maxSize: { width: 3800, depth: 1400, height: 1050 },
+    clearance: { front: 900, back: 900, left: 800, right: 800 },
+    tags: ['中岛', '中岛台', '厨房中岛', '岛台', '吧台', 'kitchen island', 'bar counter', 'breakfast bar'],
+    description: '现代极简瀑布式岩板中岛吧台，含内退踢脚底座、双面收纳柜体、前缘吧椅悬挑膝部空间与嵌入式备菜槽',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const kickH = clamp(h * 0.09, 60, 90);
+      const topT = clamp(h * 0.05, 34, 48);
+      const sideSlabT = clamp(w * 0.022, 34, 48);
+      const overhang = clamp(d * 0.24, 180, 270);
+      const cabD = Math.max(360, d - overhang);
+      const cabH = Math.max(260, h - kickH - topT);
+      const cabZ = -overhang * 0.42;
+
+      // 内退踢脚底台（严格落在 y = 0）
+      group.add(
+        makeBoxPart({
+          w: Math.max(200, w - sideSlabT * 2 - 40),
+          h: kickH,
+          d: Math.max(200, cabD - 64),
+          x: 0,
+          y: kickH * 0.5,
+          z: cabZ + 12,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 主体岛台柜箱
+      const innerCabW = Math.max(240, w - sideSlabT * 2);
+      group.add(
+        makeBoxPart({
+          w: innerCabW,
+          h: cabH,
+          d: cabD,
+          x: 0,
+          y: kickH + cabH * 0.5,
+          z: cabZ,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+
+      // 操作侧抽屉/门板分隔缝 + 吧台侧垂直木饰面格栅
+      const bayCount = Math.max(2, Math.min(4, Math.round(innerCabW / 620)));
+      const bayW = (innerCabW - (bayCount - 1) * 10 - 16) / bayCount;
+      for (let i = 0; i < bayCount; i++) {
+        const bx = -innerCabW * 0.5 + 8 + bayW * 0.5 + i * (bayW + 10);
+        group.add(
+          makeBoxPart({
+            w: bayW,
+            h: cabH - 18,
+            d: 14,
+            x: bx,
+            y: kickH + cabH * 0.5,
+            z: cabZ - cabD * 0.5 - 7,
+            role: 'furniture',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: Math.min(180, bayW * 0.36),
+            h: 8,
+            d: 8,
+            x: bx,
+            y: kickH + cabH - 44,
+            z: cabZ - cabD * 0.5 - 15,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+      group.add(
+        makeBoxPart({
+          w: innerCabW - 12,
+          h: cabH - 12,
+          d: 16,
+          x: 0,
+          y: kickH + cabH * 0.5,
+          z: cabZ + cabD * 0.5 + 8,
+          role: 'woodLight',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 两侧岩板瀑布落地侧护板
+      for (const sx of [-1, 1] as const) {
+        group.add(
+          makeBoxPart({
+            w: sideSlabT,
+            h: h - topT,
+            d,
+            x: sx * (w * 0.5 - sideSlabT * 0.5),
+            y: (h - topT) * 0.5,
+            z: 0,
+            role: 'furnitureAccent',
+            materials,
+            edges,
+          })
+        );
+      }
+
+      // 整块厚岩板台面 + 微内凹备菜区
+      group.add(
+        makeBoxPart({
+          w,
+          h: topT,
+          d,
+          x: 0,
+          y: h - topT * 0.5,
+          z: 0,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+        })
+      );
+
+      const prepGroup = new THREE.Group();
+      prepGroup.position.x = mm(Math.min(w * 0.24, 420));
+      addRecessedBasin(prepGroup, {
+        basinW: clamp(w * 0.2, 340, 460),
+        basinD: clamp(d * 0.38, 280, 360),
+        basinDepth: 90,
+        counterTopY: h,
+        centerZ: cabZ,
+        wallRole: 'metal',
+        materials,
+        edges,
+      });
+      addMinimalistFaucet(prepGroup, {
+        baseY: h,
+        baseZ: cabZ - clamp(d * 0.19, 140, 180) - 34,
+        heightMm: 185,
+        reachMm: 135,
+        materials,
+        edges,
+      });
+      group.add(prepGroup);
+
+      return group;
+    },
+  },
+
+  {
+    id: 'bar_stool',
+    nameZh: '高脚吧台椅',
+    nameEn: 'Counter Bar Stool',
+    category: 'dining',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 420, depth: 440, height: 760 },
+    minSize: { width: 340, depth: 360, height: 620 },
+    maxSize: { width: 560, depth: 560, height: 920 },
+    clearance: { back: 500 },
+    tags: ['吧台椅', '高脚凳', '吧凳', 'bar stool', 'high stool', 'counter stool'],
+    description: '细钢架高脚吧台椅，含哑光金属外倾细腿与四向踩脚横档、微弧实木托座、厚软座垫及低矮包裹腰靠',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const seatY = clamp(h * 0.855, 560, h - 75);
+      const padH = clamp(h * 0.082, 48, 68);
+      const legH = Math.max(280, seatY - padH + 6);
+      const legR = clamp(Math.min(w, d) * 0.032, 11, 15);
+      const xHalf = w * 0.5 - 48;
+      const zHalf = d * 0.5 - 48;
+
+      // 四根落地细金属圆腿
+      for (const sx of [-1, 1] as const) {
+        for (const sz of [-1, 1] as const) {
+          group.add(
+            makeCylinderPart({
+              radiusTop: legR * 1.12,
+              radiusBottom: legR * 0.86,
+              height: legH,
+              radialSegments: 12,
+              x: sx * xHalf,
+              y: legH * 0.5,
+              z: sz * zHalf,
+              role: 'metal',
+              materials,
+              edges,
+              subtleEdges: true,
+            })
+          );
+        }
+      }
+
+      // 四向踩脚横撑圈
+      const footY = clamp(legH * 0.36, 180, 265);
+      for (const sz of [-1, 1] as const) {
+        group.add(
+          makeBoxPart({
+            w: xHalf * 2,
+            h: 16,
+            d: 16,
+            x: 0,
+            y: footY,
+            z: sz * zHalf,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+      for (const sx of [-1, 1] as const) {
+        group.add(
+          makeBoxPart({
+            w: 16,
+            h: 16,
+            d: zHalf * 2,
+            x: sx * xHalf,
+            y: footY,
+            z: 0,
+            role: 'metal',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+
+      // 实木座托与羊羔绒软坐垫
+      group.add(
+        makeBoxPart({
+          w: w - 42,
+          h: 22,
+          d: d - 42,
+          x: 0,
+          y: seatY - padH - 8,
+          z: 0,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          radiusMm: 16,
+        })
+      );
+      group.add(
+        makeBoxPart({
+          w: w - 16,
+          h: padH,
+          d: d - 18,
+          x: 0,
+          y: seatY - padH * 0.5,
+          z: 8,
+          role: 'furnitureSoft',
+          materials,
+          edges,
+          radiusMm: 28,
+        })
+      );
+
+      // 低矮弧形腰靠背
+      const backH = Math.max(70, h - seatY + 24);
+      group.add(
+        makeBoxPart({
+          w: w - 24,
+          h: backH,
+          d: 62,
+          x: 0,
+          y: h - backH * 0.5,
+          z: -d * 0.5 + 42,
+          role: 'furnitureSoft',
+          materials,
+          edges,
+          radiusMm: 26,
+        })
+      );
+
+      return group;
+    },
+  },
+
+  {
+    id: 'bathtub',
+    nameZh: '独立式蛋形浴缸',
+    nameEn: 'Freestanding Soaking Bathtub',
+    category: 'bathroom',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 1650, depth: 780, height: 580 },
+    minSize: { width: 1200, depth: 680, height: 480 },
+    maxSize: { width: 2000, depth: 980, height: 700 },
+    clearance: { front: 650, left: 200, right: 200 },
+    tags: ['浴缸', '独立浴缸', '泡澡缸', '蛋形浴缸', 'bathtub', 'tub', 'soaking tub'],
+    description: '建筑白模极简蛋形独立式浴缸，含流畅椭圆陶瓷外裙缸体、微收口光滑边缘、内凹缸盆与落地柱式出水龙头',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const rimH = 44;
+      const shellH = h - rimH;
+
+      // 椭圆微外张陶瓷缸体外裙（底部落在 y = 0）
+      group.add(
+        makeEllipticalCylinderPart({
+          radiusTop: w * 0.5,
+          radiusBottom: w * 0.43,
+          height: shellH,
+          widthTop: w,
+          depthTop: d,
+          radialSegments: 32,
+          x: 0,
+          y: shellH * 0.5,
+          z: 0,
+          role: 'furniture',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 缸口圆润收边台唇（用外围加厚圈+内凹浅底呈现浴缸内部空间感）
+      group.add(
+        makeEllipticalCylinderPart({
+          radiusTop: w * 0.5,
+          radiusBottom: w * 0.5,
+          height: rimH,
+          widthTop: w,
+          depthTop: d,
+          radialSegments: 32,
+          x: 0,
+          y: h - rimH * 0.5,
+          z: 0,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+      group.add(
+        makeEllipticalCylinderPart({
+          radiusTop: w * 0.42,
+          radiusBottom: w * 0.36,
+          height: 36,
+          widthTop: w * 0.84,
+          depthTop: d * 0.78,
+          radialSegments: 28,
+          x: 0,
+          y: h - 18,
+          z: 0,
+          role: 'furnitureSoft',
+          materials,
+          edges: false,
+        })
+      );
+
+      // 中央金属地漏盖与溢水口片
+      group.add(
+        makeCylinderPart({
+          radiusTop: 32,
+          radiusBottom: 32,
+          height: 6,
+          radialSegments: 14,
+          x: 0,
+          y: h - 3,
+          z: 0,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 侧面落地立式浴缸龙头柱
+      const fillerH = h + 210;
+      const fillerX = w * 0.5 - 110;
+      const fillerZ = -d * 0.5 + 32;
+      group.add(
+        makeCylinderPart({
+          radiusTop: 16,
+          radiusBottom: 22,
+          height: fillerH,
+          radialSegments: 12,
+          x: fillerX,
+          y: fillerH * 0.5,
+          z: fillerZ,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: 11,
+          radiusBottom: 11,
+          height: 155,
+          radialSegments: 10,
+          x: fillerX,
+          y: fillerH - 12,
+          z: fillerZ + 68,
+          rotX: Math.PI * 0.5,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      return group;
+    },
+  },
+
+  {
+    id: 'double_vanity',
+    nameZh: '双盆浴室洗手台',
+    nameEn: 'Double Bathroom Vanity',
+    category: 'bathroom',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 1500, depth: 520, height: 830 },
+    minSize: { width: 1150, depth: 440, height: 740 },
+    maxSize: { width: 2400, depth: 620, height: 900 },
+    clearance: { front: 750 },
+    tags: ['双盆浴室柜', '双台盆', '双人洗手台', '主卫洗手台', 'double vanity', 'double sink'],
+    description: '宽幅双人主卫浴室洗手台柜，含双联金属高脚实木吊柜体、一体双下沉陶瓷台盆及双极简龙头',
+    build: ({ size, materials, params, showEdges }) => {
+      const edges = showEdges !== false;
+      const w = size.width;
+      const d = size.depth;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      const legH = Math.min(250, h * 0.31);
+      const counterT = 40;
+      const bodyH = Math.max(220, h - legH - counterT);
+      const bodyD = d - 18;
+
+      if (params?.floating !== true) {
+        addFourLegs(group, w, d - 10, legH, 22, 42, materials, {
+          zOrigin: 'back',
+          role: 'metal',
+          round: true,
+        });
+      }
+
+      // 主体双门抽屉木质柜箱
+      group.add(
+        makeBoxPart({
+          w,
+          h: bodyH,
+          d: bodyD - 16,
+          x: 0,
+          y: legH + bodyH * 0.5,
+          z: (bodyD - 16) * 0.5,
+          role: 'woodLight',
+          materials,
+          edges,
+        })
+      );
+
+      const drawerW = (w - 20) * 0.5;
+      const drawerH = (bodyH - 18) * 0.5;
+      for (const sx of [-1, 1] as const) {
+        const dx = sx * (drawerW * 0.5 + 4);
+        for (let row = 0; row < 2; row++) {
+          const dy = legH + 4 + drawerH * 0.5 + row * (drawerH + 10);
+          group.add(
+            makeBoxPart({
+              w: drawerW,
+              h: drawerH,
+              d: 14,
+              x: dx,
+              y: dy,
+              z: bodyD - 7,
+              role: 'furniture',
+              materials,
+              edges,
+            })
+          );
+          group.add(
+            makeBoxPart({
+              w: Math.min(180, drawerW * 0.3),
+              h: 8,
+              d: 8,
+              x: dx,
+              y: dy + drawerH * 0.28,
+              z: bodyD + 1,
+              role: 'metal',
+              materials,
+              edges,
+              subtleEdges: true,
+            })
+          );
+        }
+      }
+
+      // 一体陶瓷大台面与双内凹台盆 + 双极简水龙头
+      const basinW = clamp(w * 0.3, 360, 500);
+      const basinD = clamp(d - 145, 220, 310);
+      const basinZ = Math.min(d - 42 - basinD * 0.5, Math.max(96 + basinD * 0.5, d * 0.57));
+      const basinOffsetX = w * 0.245;
+      const counterY = h - counterT * 0.5;
+
+      // 左右外沿 + 中央桥板 + 前后沿桥板完整包裹双盆开孔
+      const outerStripW = Math.max(24, w * 0.5 - basinOffsetX - basinW * 0.5);
+      const centerBridgeW = Math.max(30, basinOffsetX * 2 - basinW);
+      for (const sx of [-1, 1] as const) {
+        group.add(
+          makeBoxPart({
+            w: outerStripW,
+            h: counterT,
+            d,
+            x: sx * (w * 0.5 - outerStripW * 0.5),
+            y: counterY,
+            z: d * 0.5,
+            role: 'furniture',
+            materials,
+            edges,
+          })
+        );
+      }
+      group.add(
+        makeBoxPart({
+          w: centerBridgeW,
+          h: counterT,
+          d,
+          x: 0,
+          y: counterY,
+          z: d * 0.5,
+          role: 'furniture',
+          materials,
+          edges,
+        })
+      );
+
+      const backBridgeD = Math.max(20, basinZ - basinD * 0.5);
+      const frontBridgeD = Math.max(20, d - (basinZ + basinD * 0.5));
+      for (const sx of [-1, 1] as const) {
+        group.add(
+          makeBoxPart({
+            w: basinW,
+            h: counterT,
+            d: backBridgeD,
+            x: sx * basinOffsetX,
+            y: counterY,
+            z: backBridgeD * 0.5,
+            role: 'furniture',
+            materials,
+            edges,
+          })
+        );
+        group.add(
+          makeBoxPart({
+            w: basinW,
+            h: counterT,
+            d: frontBridgeD,
+            x: sx * basinOffsetX,
+            y: counterY,
+            z: d - frontBridgeD * 0.5,
+            role: 'furniture',
+            materials,
+            edges,
+          })
+        );
+
+        const subBasin = new THREE.Group();
+        subBasin.position.x = mm(sx * basinOffsetX);
+        addRecessedBasin(subBasin, {
+          basinW,
+          basinD,
+          basinDepth: 112,
+          counterTopY: h,
+          centerZ: basinZ,
+          wallRole: 'furnitureSoft',
+          materials,
+          edges,
+        });
+        const faucetZ = Math.max(46, basinZ - basinD * 0.5 - 32);
+        addMinimalistFaucet(subBasin, {
+          baseY: h,
+          baseZ: faucetZ,
+          heightMm: 145,
+          reachMm: Math.min(125, basinZ - faucetZ + 18),
+          materials,
+          edges,
+        });
+        group.add(subBasin);
+      }
+
+      // 20mm 微档水背条
+      group.add(
+        makeBoxPart({
+          w,
+          h: 20,
+          d: 14,
+          x: 0,
+          y: h + 10,
+          z: 7,
+          role: 'furniture',
           materials,
           edges,
           subtleEdges: true,

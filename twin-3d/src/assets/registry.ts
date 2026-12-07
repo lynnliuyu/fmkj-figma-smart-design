@@ -2,12 +2,14 @@ import { BEDROOM_STUDY_ASSETS } from './bedroomStudy';
 import { KITCHEN_BATH_ASSETS } from './kitchenBath';
 import { LIVING_DINING_ASSETS } from './livingDining';
 import { MEP_ASSETS } from './mep';
+import { OUTDOOR_ARCH_ASSETS } from './outdoorArch';
 import type { AssetCategory, AssetDefinition } from '../core/types';
 
 export const ALL_ASSETS: AssetDefinition[] = [
   ...LIVING_DINING_ASSETS,
   ...BEDROOM_STUDY_ASSETS,
   ...KITCHEN_BATH_ASSETS,
+  ...OUTDOOR_ARCH_ASSETS,
   ...MEP_ASSETS,
 ];
 
