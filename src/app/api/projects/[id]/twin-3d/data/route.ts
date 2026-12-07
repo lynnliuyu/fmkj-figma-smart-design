@@ -96,6 +96,21 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
   let nextShell: ReturnType<typeof normalizeTwin3dShell> | null = null
   if (body.mode === 'demo') {
+    const templateDoc = await payload
+      .findByID({
+        collection: 'projects',
+        id,
+        depth: 0,
+        overrideAccess: true,
+        select: { isDemoTemplate: true },
+      })
+      .catch(() => null)
+    if (!(templateDoc as { isDemoTemplate?: boolean } | null)?.isDemoTemplate) {
+      return fail(
+        400,
+        '真实客户项目请点击「生成本项目 3D 空间」从已上传户型图构建，不再载入示范白模壳',
+      )
+    }
     nextShell = createDemoTwin3dShell()
   } else if ('shell' in body) {
     if (body.shell === null) {

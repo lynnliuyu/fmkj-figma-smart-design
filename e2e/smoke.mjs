@@ -1073,6 +1073,70 @@ async function main() {
     results.push({ name: '名片', path: '/capabilities/business-card', problems })
   }
 
+  // ── 3D 空间真实生成门禁：不自动触发、移除假样板壳、80 积分确认入口 ──
+  if (PID && (!only.length || only.some((o) => '3D'.includes(o) || 'twin-3d'.includes(o)))) {
+    const problems = []
+    let autoGenerateRequests = 0
+    const trackGen = (req) => {
+      if (req.url().includes(`/api/projects/${PID}/twin-3d/generate`)) autoGenerateRequests += 1
+    }
+    desktopPage.on('request', trackGen)
+    try {
+      await desktopPage
+        .goto(`${BASE}/projects/${PID}/twin-3d`, { waitUntil: 'load', timeout: 20000 })
+        .catch(() => {})
+      await sleep(2000)
+
+      const state = await desktopPage
+        .evaluate(() => {
+          const text = document.body.innerText || ''
+          const genBtn = document.querySelector('[data-slot="twin3d-generate-button"]')
+          const regenBtn = document.querySelector('[data-slot="twin3d-regenerate-button"]')
+          return {
+            hasDemoBtn: text.includes('载入示范白模壳'),
+            hasGenerateBtn: Boolean(genBtn),
+            generateLabel: genBtn?.textContent || '',
+            hasRegenBtn: Boolean(regenBtn),
+          }
+        })
+        .catch(() => ({
+          hasDemoBtn: false,
+          hasGenerateBtn: false,
+          generateLabel: '',
+          hasRegenBtn: false,
+        }))
+
+      if (autoGenerateRequests > 0) {
+        problems.push(`打开 /twin-3d 自动触发了 ${autoGenerateRequests} 次生成请求`)
+      }
+      if (state.hasDemoBtn) {
+        problems.push('真实项目 /twin-3d 页面仍残留「载入示范白模壳」按钮')
+      }
+      if (!state.hasGenerateBtn && !state.hasRegenBtn) {
+        problems.push('未找到「生成本项目 3D 空间（消耗 80 积分）」触发按钮')
+      } else if (state.hasGenerateBtn && !state.generateLabel.includes('80 积分')) {
+        problems.push(`生成按钮未明确标注 80 积分：${state.generateLabel}`)
+      }
+
+      const unauthGen = await fetch(`${BASE}/api/projects/${PID}/twin-3d/generate`, {
+        method: 'POST',
+      }).catch(() => null)
+      if (!unauthGen || unauthGen.status !== 401) {
+        problems.push(`未登录 POST /twin-3d/generate 返回 ${unauthGen?.status ?? 0}（期望 401）`)
+      }
+    } finally {
+      desktopPage.off('request', trackGen)
+    }
+
+    if (problems.length) {
+      console.log(`  ❌ 3D空间门禁     ${problems.length} 个问题`)
+      for (const p of problems) fail('3D空间门禁', '断言', p)
+    } else {
+      console.log('  ✅ 3D空间门禁     0 自动扣费生成 · 移除假样板壳 · 未登录 401')
+    }
+    results.push({ name: '3D空间门禁', path: `/projects/${PID}/twin-3d`, problems })
+  }
+
   await browser.close()
 
   const bad = results.filter((r) => r.problems.length)

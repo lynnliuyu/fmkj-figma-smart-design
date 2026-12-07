@@ -4,27 +4,42 @@ import { useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import {
+  AlertTriangle,
   ArrowLeft,
   Box,
   Camera,
   CheckCircle2,
+  Coins,
   ExternalLink,
   Eye,
   Loader2,
   Lock,
+  RefreshCw,
+  ShieldCheck,
   Sparkles,
   Wifi,
 } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
+import { Layout, LayoutContent } from '@astryxdesign/core/Layout'
 import { useToast } from '@astryxdesign/core/Toast'
 import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/Twin3dIframeHost'
 import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { deviceTypeOf } from '@/lib/device-types'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
+
+export type FloorplanPreviewSummary = {
+  hasSheet: boolean
+  sheetName: string | null
+  imageUrl: string | null
+  areaCount: number
+  pointCount: number
+  areaNames: string[]
+}
 
 type SavedSnapshotInfo = {
   mediaId: string
@@ -40,6 +55,9 @@ export function Twin3dWorkspace({
   archived,
   pluginEnabled,
   initialPayload,
+  sheetPreview,
+  generateCost,
+  initialCredits,
 }: {
   projectId: string
   projectName: string
@@ -47,16 +65,24 @@ export function Twin3dWorkspace({
   archived: boolean
   pluginEnabled: boolean
   initialPayload: EeveeProjectTwinPayload | null
+  sheetPreview: FloorplanPreviewSummary
+  generateCost: number
+  initialCredits: number
 }) {
   const router = useRouter()
   const showToast = useToast()
   const hostRef = useRef<Twin3dIframeHandle>(null)
+  const generatingRef = useRef(false)
 
   const [payload, setPayload] = useState<EeveeProjectTwinPayload | null>(initialPayload)
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d')
   const [wifiVisible, setWifiVisible] = useState(true)
-  const [loadingDemo, setLoadingDemo] = useState(false)
+  const [credits, setCredits] = useState<number>(initialCredits)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirmMode, setConfirmMode] = useState<'create' | 'regenerate'>('create')
+  const [generating, setGenerating] = useState(false)
+  const [generateError, setGenerateError] = useState<string | null>(null)
   const [capturing, setCapturing] = useState(false)
   const [iframeReady, setIframeReady] = useState(false)
   const [lastSnapshot, setLastSnapshot] = useState<SavedSnapshotInfo | null>(null)
@@ -101,43 +127,62 @@ export function Twin3dWorkspace({
     )
   }
 
-  const handleLoadDemoShell = async () => {
-    if (readOnly || loadingDemo) return
-    setLoadingDemo(true)
-    try {
-      const saveRes = await fetch(`/api/projects/${projectId}/twin-3d/data`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'demo' }),
-      })
-      const saveJson = (await saveRes.json().catch(() => null)) as {
-        ok?: boolean
-        error?: string
-      } | null
-      if (!saveRes.ok || !saveJson?.ok) {
-        throw new Error(saveJson?.error || '载入示范白模壳失败')
-      }
+  const openGenerateConfirm = (mode: 'create' | 'regenerate') => {
+    if (readOnly || generating || !sheetPreview.hasSheet) return
+    setConfirmMode(mode)
+    setGenerateError(null)
+    setConfirmOpen(true)
+  }
 
-      const dataRes = await fetch(`/api/projects/${projectId}/twin-3d/data`, { cache: 'no-store' })
-      const dataJson = (await dataRes.json().catch(() => null)) as {
+  const handleConfirmGenerate = async () => {
+    if (readOnly || generatingRef.current || !sheetPreview.hasSheet) return
+    generatingRef.current = true
+    setGenerating(true)
+    setGenerateError(null)
+    try {
+      const res = await fetch(`/api/projects/${projectId}/twin-3d/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      })
+      const json = (await res.json().catch(() => null)) as {
         ok?: boolean
         error?: string
+        charged?: number
+        balanceAfter?: number | null
+        currentBalance?: number
         project?: EeveeProjectTwinPayload | null
       } | null
-      if (!dataRes.ok || !dataJson?.ok || !dataJson.project) {
-        throw new Error(dataJson?.error || '读取项目 3D 载荷失败')
+
+      if (!res.ok || !json?.ok || !json.project) {
+        if (typeof json?.currentBalance === 'number') {
+          setCredits(json.currentBalance)
+        }
+        const errMsg = json?.error || '生成 3D 空间失败，请稍后重试'
+        setGenerateError(errMsg)
+        showToast({ body: errMsg, type: 'error' })
+        return
       }
-      setPayload(dataJson.project)
+
+      if (typeof json.balanceAfter === 'number') {
+        setCredits(json.balanceAfter)
+      } else {
+        setCredits((prev) => Math.max(0, prev - (json.charged ?? generateCost)))
+      }
+      setPayload(json.project)
       setSelectedPointId(null)
-      showToast({ body: '已载入示范白模壳，设备点位与价格保持点位图单源映射' })
-      router.refresh()
-    } catch (err) {
+      setConfirmOpen(false)
       showToast({
-        body: err instanceof Error ? err.message : '载入示范白模壳失败',
-        type: 'error',
+        body: `已从本项目户型图生成 3D 空间，扣除 ${json.charged ?? generateCost} 积分（后续查看与分享不另扣费）`,
       })
+      router.refresh()
+    } catch {
+      const errMsg = '网络异常，3D 空间生成未完成（若已预扣将自动退还）'
+      setGenerateError(errMsg)
+      showToast({ body: errMsg, type: 'error' })
     } finally {
-      setLoadingDemo(false)
+      generatingRef.current = false
+      setGenerating(false)
     }
   }
 
@@ -190,7 +235,7 @@ export function Twin3dWorkspace({
         width: json.width ?? null,
         height: json.height ?? null,
       })
-      showToast({ body: '2K 渲染快照已存入媒体库' })
+      showToast({ body: '2K 渲染快照已存入媒体库（0 扣费）' })
     } catch (err) {
       showToast({
         body: err instanceof Error ? err.message : '保存 3D 快照失败',
@@ -201,51 +246,249 @@ export function Twin3dWorkspace({
     }
   }
 
+  const generateConfirmModal = (
+    <Dialog
+      isOpen={confirmOpen}
+      onOpenChange={(open) => {
+        if (!generating) setConfirmOpen(open)
+      }}
+      width={480}
+    >
+      <Layout
+        header={
+          <DialogHeader
+            title={confirmMode === 'regenerate' ? '确认重新生成 3D 空间' : '确认生成本项目 3D 空间'}
+            subtitle={`基于「${sheetPreview.sheetName || '本项目户型图'}」AI 重建真实墙体、门窗与房间布局`}
+            onOpenChange={(open) => {
+              if (!generating) setConfirmOpen(open)
+            }}
+            endContent={
+              <div className="flex items-center gap-1.5 rounded-xl border bg-muted/40 px-3 py-1.5 text-xs">
+                <Coins className="size-3.5 text-primary" />
+                <span className="font-medium tabular-nums">
+                  余额 {credits.toLocaleString('zh-CN')} 积分
+                </span>
+              </div>
+            }
+          />
+        }
+        content={
+          <LayoutContent padding={5}>
+            <div data-slot="twin3d-generate-confirm-dialog" className="space-y-4 text-sm">
+              <div className="rounded-xl border border-border bg-muted/30 p-3.5 text-xs leading-relaxed text-muted-foreground space-y-2">
+                <div className="flex items-start gap-2 text-foreground font-medium">
+                  <Coins className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span>
+                    本次操作将消耗 <strong className="tabular-nums">{generateCost} 积分</strong>
+                    （从当前账户余额预扣）
+                  </span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
+                  <span>
+                    <strong>失败自动全额退还：</strong>
+                    若视觉识别超时、解析异常或几何校验未通过，系统将自动全额退还 {generateCost}{' '}
+                    积分，原项目数据保持不变。
+                  </span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span>
+                    <strong>后续使用 0 扣费：</strong>
+                    生成完成后，反复查看 3D 模型、切换 2D/3D、保存 2K
+                    渲染图与业主分享漫游均不额外扣费；智能点位与报价始终与 2D 点位图单源同步。
+                  </span>
+                </div>
+              </div>
+
+              {credits < generateCost ? (
+                <div
+                  data-slot="twin3d-insufficient-credits-warning"
+                  className="flex items-start gap-2.5 rounded-xl border border-destructive/40 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <div className="space-y-1">
+                    <p className="font-medium">
+                      当前余额 {credits} 积分，不足本次所需 {generateCost} 积分
+                    </p>
+                    <p className="text-muted-foreground">
+                      可前往「积分与账单」充值兑换码后再生成。
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
+              {generateError ? (
+                <div
+                  data-slot="twin3d-generate-error"
+                  role="alert"
+                  className="rounded-xl border border-destructive/40 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive"
+                >
+                  {generateError}
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {credits < generateCost ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    href="/membership"
+                    label="前往积分与账单充值"
+                  />
+                ) : null}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  isDisabled={generating}
+                  onClick={() => setConfirmOpen(false)}
+                  label="取消"
+                />
+                <Button
+                  variant="primary"
+                  size="sm"
+                  data-slot="twin3d-confirm-generate"
+                  isDisabled={readOnly || generating}
+                  isLoading={generating}
+                  onClick={() => void handleConfirmGenerate()}
+                  icon={generating ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                  label={
+                    generating ? '正在识别户型并生成 3D…' : `确认生成（扣 ${generateCost} 积分）`
+                  }
+                />
+              </div>
+            </div>
+          </LayoutContent>
+        }
+      />
+    </Dialog>
+  )
+
   if (!payload) {
     return (
       <div className={WORKBENCH_PAGE_CLASS}>
+        {generateConfirmModal}
         <div className="mb-4 flex items-center justify-between gap-3">
           <Button
             variant="ghost"
             size="sm"
             href={`/projects/${projectId}/point-map`}
             icon={<ArrowLeft />}
-            label="返回点位图"
+            label="返回 2D 点位图"
           />
-          {readOnly ? (
-            <Badge variant="neutral" label={archived ? '已归档只读' : '只读权限'} />
-          ) : null}
+          <div className="flex items-center gap-2">
+            <Badge
+              variant="neutral"
+              icon={<Coins className="size-3" />}
+              label={`余额 ${credits.toLocaleString('zh-CN')} 积分`}
+            />
+            {readOnly ? (
+              <Badge variant="neutral" label={archived ? '已归档只读' : '只读权限'} />
+            ) : null}
+          </div>
         </div>
-        <EmptyState
-          icon={<Box className="size-6" />}
-          title="尚未配置 3D 空间白模壳"
-          description="Projects.twin3d 仅存储户型墙体、门窗与纯白模软装；所有智能设备点位与单价继续由 2D 点位图与产品库实时单源驱动，互不重复计数。"
-          actions={
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <Button
-                variant="primary"
-                size="sm"
-                isDisabled={readOnly || loadingDemo}
-                isLoading={loadingDemo}
-                onClick={() => void handleLoadDemoShell()}
-                icon={<Sparkles />}
-                label="载入示范白模壳（试用）"
-              />
-              <Button
-                variant="secondary"
-                size="sm"
-                href={`/projects/${projectId}/point-map`}
-                label="回到 2D 点位图"
-              />
+
+        <div
+          data-slot="twin3d-empty-real-generate"
+          className="rounded-2xl border border-border bg-card p-6 sm:p-8"
+        >
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-center">
+            <div className="space-y-4">
+              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-medium text-muted-foreground">
+                <Box className="size-3.5 text-primary" />
+                <span>真实户型 3D 空间建模 · 需主动触发，不自动扣费</span>
+              </div>
+              <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
+                {sheetPreview.hasSheet
+                  ? `${projectName} · 准备就绪，点击生成真实 3D 空间`
+                  : '请先在 2D 点位图上传户型图'}
+              </h2>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                {sheetPreview.hasSheet
+                  ? `系统将依据当前项目已上传的「${sheetPreview.sheetName || '户型平面图'}」及 ${sheetPreview.areaCount} 个房间区域，识别真实墙体、门窗洞口与纯白模家具。Projects.twin3d 仅存储空间几何，${sheetPreview.pointCount} 个智能设备点位与报价继续由 2D 点位图和产品库单源实时驱动。`
+                  : '当前项目尚未上传真实户型底图（未上传时不会消耗积分）。请先前往 2D 点位图上传户型图并划分房间区域，再回到此处点击生成本项目 3D 空间。'}
+              </p>
+
+              <div className="rounded-xl border border-border/80 bg-muted/25 px-4 py-3 text-xs text-muted-foreground space-y-1">
+                <p className="font-medium text-foreground">
+                  生成本项目 3D 空间（消耗 {generateCost} 积分）
+                </p>
+                <p>
+                  失败或校验未通过自动全额退还 {generateCost} 积分；生成成功后再次查看、2D⇄3D
+                  切换、保存 2K 图与业主分享均 0 扣费。
+                </p>
+              </div>
+
+              {sheetPreview.areaNames.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {sheetPreview.areaNames.slice(0, 8).map((areaName) => (
+                    <Badge key={areaName} variant="neutral" label={areaName} />
+                  ))}
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  data-slot="twin3d-generate-button"
+                  isDisabled={readOnly || generating || !sheetPreview.hasSheet}
+                  isLoading={generating}
+                  onClick={() => openGenerateConfirm('create')}
+                  icon={<Sparkles />}
+                  label={`生成本项目 3D 空间（消耗 ${generateCost} 积分）`}
+                />
+                <Button
+                  variant={sheetPreview.hasSheet ? 'secondary' : 'primary'}
+                  size="sm"
+                  data-slot="twin3d-goto-point-map"
+                  href={`/projects/${projectId}/point-map`}
+                  label={sheetPreview.hasSheet ? '回到 2D 点位图' : '去 2D 点位图上传户型图'}
+                />
+              </div>
             </div>
-          }
-        />
+
+            <div className="overflow-hidden rounded-xl border border-border bg-muted/20 p-3">
+              {sheetPreview.hasSheet && sheetPreview.imageUrl ? (
+                <div className="space-y-2">
+                  <div className="relative aspect-3/2 w-full overflow-hidden rounded-lg border border-border/70 bg-white">
+                    <Image
+                      src={sheetPreview.imageUrl}
+                      alt={`${projectName} 户型图预览`}
+                      fill
+                      sizes="(max-width: 1024px) 100vw, 45vw"
+                      className="object-contain"
+                      unoptimized={sheetPreview.imageUrl.startsWith('data:')}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span className="truncate font-medium text-foreground">
+                      {sheetPreview.sheetName || '项目户型图纸'}
+                    </span>
+                    <span className="tabular-nums shrink-0">
+                      {sheetPreview.areaCount} 房间 · {sheetPreview.pointCount} 点位
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid aspect-3/2 place-items-center rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+                  <div className="space-y-2">
+                    <Box className="mx-auto size-8 text-muted-foreground/60" />
+                    <p className="font-medium text-foreground">尚未上传真实户型图</p>
+                    <p>请先到 2D 点位图上传平面图，此按钮未启用且不会扣费</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
     )
   }
 
   return (
     <div className={WORKBENCH_PAGE_CLASS}>
+      {generateConfirmModal}
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
@@ -331,6 +574,19 @@ export function Twin3dWorkspace({
             icon={capturing ? <Loader2 className="animate-spin" /> : <Camera />}
             label="2K 快照存媒体库"
           />
+
+          {!readOnly ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-slot="twin3d-regenerate-button"
+              isDisabled={generating || !sheetPreview.hasSheet}
+              isLoading={generating}
+              onClick={() => openGenerateConfirm('regenerate')}
+              icon={<RefreshCw />}
+              label={`重新生成 3D（消耗 ${generateCost} 积分）`}
+            />
+          ) : null}
         </div>
       </header>
 

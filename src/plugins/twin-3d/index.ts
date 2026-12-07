@@ -241,7 +241,7 @@ export const TWIN_3D_PLUGIN_META: Omit<AppPlugin, 'ai'> = {
 export const TWIN_3D_AI_SPEC: PluginAiSpec = {
   permissions: ['projects:read', 'projects:write', 'point-map:read'],
   guidance: [
-    '用户要打开项目 3D 空间模型或切换 2D/3D 漫游预览时，引导其进入 /projects/[id]/twin-3d。若项目尚未建 3D 壳，可在页面一键载入示范白模壳试用。',
+    '用户要打开项目 3D 空间模型或切换 2D/3D 漫游预览时，引导其进入 /projects/[id]/twin-3d。若项目尚未生成 3D 空间，可提示用户在页面主动点击「生成本项目 3D 空间（消耗 80 积分）」从已上传的真实户型图与点位区域一键构建（不会默认自动生成；失败自动全额退还；生成后查看、2K 导出与业主分享不再额外扣费）。',
     'Projects.twin3d 只保存纯白模建筑与软装壳，智能设备与报价始终由点位图和产品库实时投影，不会重复计数或改变报价金额。',
   ],
   knowledge: [
