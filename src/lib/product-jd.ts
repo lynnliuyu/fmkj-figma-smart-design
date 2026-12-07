@@ -19,6 +19,19 @@ const ITEM_ID_RE = /^[A-Za-z0-9_-]{4,128}$/
 
 const AFFILIATE_JD_HOSTS = new Set(['u.jd.com', 'union-click.jd.com', 'jingfen.jd.com'])
 
+const DIRECT_JD_HOSTS = new Set([
+  'item.jd.com',
+  'item.m.jd.com',
+  'npcitem.jd.hk',
+  'u.jd.com',
+  'union-click.jd.com',
+  'jingfen.jd.com',
+])
+
+const SEARCH_JD_HOSTS = new Set(['search.jd.com', 'so.m.jd.com', 'sou.jd.com'])
+
+const SEARCH_JD_PATH_RE = /(?:^|\/)search(?:\/|\.html|$)/i
+
 const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/
 
 /** 京东商品页的固定形态：https://item.jd.com/<编号>.html */
@@ -77,11 +90,7 @@ export function normalizeJdImageUrl(input: unknown): string | null {
   return new URL(raw).toString()
 }
 
-/**
- * 把用户输入规范成京东商品链接；不是合法的京东链接时返回 null（调用方据此报错）。
- * 只保留 https + 京东主机，去掉 hash（京东的商品页锚点无意义，留着反而干扰去重）。
- */
-export function normalizeJdUrl(input: string): string | null {
+function parseSafeJdHttpsUrl(input: string): { url: URL; host: string } | null {
   const raw = input.trim()
   if (!raw || !/^https:\/\//i.test(raw)) return null
   let url: URL
@@ -94,23 +103,34 @@ export function normalizeJdUrl(input: string): string | null {
   // `https://jd.com@evil.com/` 的 hostname 是 evil.com，已被下面的主机判断挡住；
   // 这里再显式拒绝带凭据的 URL，避免看起来像京东的怪链接。
   if (url.username || url.password) return null
-  if (!isJdHost(url.hostname)) return null
-  url.hash = ''
-  return url.toString()
+  const host = url.hostname.trim().toLowerCase().replace(/\.$/, '')
+  if (!host || SEARCH_JD_HOSTS.has(host) || SEARCH_JD_PATH_RE.test(url.pathname)) return null
+  return { url, host }
+}
+
+/**
+ * 把用户输入规范成可直达的京东单品或推广链接；拒绝搜索页与非白名单域名。
+ * 只保留 https + 直达白名单主机，去掉 hash（商品页锚点无意义，留着干扰去重）。
+ */
+export function normalizeJdUrl(input: string): string | null {
+  const parsed = parseSafeJdHttpsUrl(input)
+  if (!parsed || !DIRECT_JD_HOSTS.has(parsed.host)) return null
+  parsed.url.hash = ''
+  return parsed.url.toString()
 }
 
 /**
  * 从「纯数字编号」或「京东商品链接」中取出商品编号。
  * 支持 `https://item.jd.com/100012345678.html`、`https://item.m.jd.com/product/100012345678.html`、
- * 以及带 `?sku=` / `?skuId=` / `?wareId=` 的分享链接。
+ * 以及非搜索页的 `?sku=` / `?skuId=` / `?wareId=` 链接。
  */
 export function parseJdSkuId(input: string): string | null {
   const raw = input.trim()
   if (!raw) return null
   if (SKU_RE.test(raw)) return raw
-  const url = normalizeJdUrl(raw)
-  if (!url) return null
-  const u = new URL(url)
+  const parsed = parseSafeJdHttpsUrl(raw)
+  if (!parsed || (!DIRECT_JD_HOSTS.has(parsed.host) && !isJdHost(parsed.host))) return null
+  const u = parsed.url
   for (const key of ['sku', 'skuId', 'wareId'] as const) {
     const value = u.searchParams.get(key)?.trim()
     if (value && SKU_RE.test(value)) return value
