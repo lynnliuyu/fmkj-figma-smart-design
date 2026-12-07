@@ -340,6 +340,8 @@ const FORBIDDEN_TOP_KEYS = new Set([
   'costPrice',
   'smartDevices',
   'products',
+  'mep',
+  'circuit',
 ])
 
 const FORBIDDEN_FURNITURE_KEYS = new Set([
@@ -350,6 +352,8 @@ const FORBIDDEN_FURNITURE_KEYS = new Set([
   'cost',
   'costPrice',
   'deviceType',
+  'mep',
+  'circuit',
 ])
 
 function isVec2(v: unknown): v is Twin3dVec2Mm {

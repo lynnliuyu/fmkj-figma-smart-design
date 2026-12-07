@@ -231,7 +231,7 @@ export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
 }
 
 const COMPACT_SCHEMA_EXAMPLE = JSON.stringify({
-  outerBoundsNorm: { west: 0.06, east: 0.94, north: 0.1, south: 0.9 },
+  outerBoundsNorm: { west: 0.24, east: 0.78, north: 0.11, south: 0.86 },
   lightingDesignMode: 'no_main_light',
   acDesignMode: 'central',
   walls: [

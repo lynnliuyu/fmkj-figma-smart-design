@@ -132,6 +132,11 @@ export async function loadProjectFloorplanImage(opts: {
 const TWIN3D_VISION_SYSTEM =
   '你是资深住宅建筑 CAD 空间建模工程师与全屋智能设计师。请严格根据真实户型图纸抽取与原图几何一致的建筑墙体、门窗洞口、房间轮廓与纯白模家具，严格只输出一个 JSON 对象，不附带 Markdown 说明，不编造图上不存在的商品价格、SKU 或智能开关点位。'
 
+/** 单次 3D 识图总超时上限（270s，低于路由 maxDuration=300s，留出解析落库与失败退款安全余量）。 */
+export const TWIN3D_VISION_TIMEOUT_MS = 270_000
+/** 已耗时超过总超时一半（135s）时不再盲目重试第二个候选模型，避免拖爆 300s 路由边界。 */
+export const TWIN3D_VISION_RETRY_CUTOFF_MS = Math.floor(TWIN3D_VISION_TIMEOUT_MS / 2)
+
 export type ExtractTwin3dResult = {
   shell: Twin3dShell
   modelId: string
@@ -173,21 +178,48 @@ export async function extractTwin3dShellFromFloorplan(opts: {
     sourceHeight: opts.sourceHeight,
   })
 
-  const response = await callVision({
-    images: [encoded],
-    system: TWIN3D_VISION_SYSTEM,
-    prompt,
-    models,
-    maxTokens: models.some(isHeavyThinkingVisionModel) ? 24_000 : 8192,
-    temperature: 0.1,
-    timeoutMs: 210_000,
-    maxAttempts: 2,
-  })
+  const candidates = models.slice(0, 2)
+  const startedAt = Date.now()
+  const totalAbortCtrl = new AbortController()
+  const totalTimer = setTimeout(
+    () =>
+      totalAbortCtrl.abort(
+        new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+      ),
+    TWIN3D_VISION_TIMEOUT_MS,
+  )
+
+  let response: Awaited<ReturnType<typeof callVision>> = null
+  try {
+    for (let i = 0; i < candidates.length; i++) {
+      const elapsedMs = Date.now() - startedAt
+      if (i > 0 && elapsedMs >= TWIN3D_VISION_RETRY_CUTOFF_MS) {
+        break
+      }
+      const attemptTimeoutMs =
+        i === 0 ? TWIN3D_VISION_TIMEOUT_MS : Math.max(10_000, TWIN3D_VISION_TIMEOUT_MS - elapsedMs)
+      const candidate = candidates[i]
+      response = await callVision({
+        images: [encoded],
+        system: TWIN3D_VISION_SYSTEM,
+        prompt,
+        models: [candidate],
+        maxTokens: isHeavyThinkingVisionModel(candidate) ? 24_000 : 8192,
+        temperature: 0.1,
+        timeoutMs: attemptTimeoutMs,
+        maxAttempts: 1,
+        signal: totalAbortCtrl.signal,
+      })
+      if (response?.text) break
+    }
+  } finally {
+    clearTimeout(totalTimer)
+  }
 
   if (!response?.text) {
     console.warn('[twin3d-vision] empty response', {
-      models: models.map((m) => m.id),
-      durationMs: response?.durationMs ?? null,
+      models: candidates.map((m) => m.id),
+      durationMs: response?.durationMs ?? Date.now() - startedAt,
     })
     throw new Twin3dGenerateError(
       `视觉模型识别超时或暂不可用，本次扣除的 ${getTwin3dGenerateCost()} 积分已全额退还，请稍后重试`,
@@ -219,6 +251,17 @@ export async function extractTwin3dShellFromFloorplan(opts: {
     })
     throw err
   }
+
+  console.info('[twin3d-vision] ok', {
+    modelId: response.model.id,
+    durationMs: response.durationMs,
+    walls: shell.walls.length,
+    openings: shell.openings.length,
+    rooms: shell.rooms?.length ?? 0,
+    furniture: shell.furniture?.length ?? 0,
+    sourceWidth: opts.sourceWidth,
+    sourceHeight: opts.sourceHeight,
+  })
 
   return {
     shell,

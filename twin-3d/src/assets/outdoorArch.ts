@@ -65,6 +65,8 @@ function addStairFlight(
     edges: boolean;
     addLeftRail?: boolean;
     addRightRail?: boolean;
+    railHeightMm?: number;
+    maxTopYMm?: number;
   }
 ): void {
   const { widthMm, xCenter, zStart, zEnd, yStart, yEnd, stepCount, materials, edges } = opts;
@@ -119,8 +121,11 @@ function addStairFlight(
     );
   }
 
-  // 两侧极简金属立柱 + 倾斜连续扶手
-  const railH = clamp(totalRise * 0.29, 680, 860);
+  // 两侧极简金属立柱 + 倾斜连续扶手（扶手收尾与顶柱严格收束在 maxTopYMm 层高上限内）
+  const railBeamH = 28;
+  const railH = opts.railHeightMm ?? clamp(totalRise * 0.29, 560, 720);
+  const railCapY =
+    opts.maxTopYMm !== undefined ? opts.maxTopYMm - railBeamH * 0.6 : Number.POSITIVE_INFINITY;
   const sides: number[] = [];
   if (opts.addLeftRail !== false) sides.push(-1);
   if (opts.addRightRail !== false) sides.push(1);
@@ -130,15 +135,17 @@ function addStairFlight(
     const postPositions = [0, Math.floor(stepCount * 0.5), stepCount - 1];
     for (const idx of postPositions) {
       const pyBottom = yStart + (idx + 0.85) * stepH;
+      const postTopY = Math.min(pyBottom + railH, railCapY);
+      const postH = Math.max(80, postTopY - pyBottom);
       const pz = zStart + dirZ * (idx + 0.5) * stepD;
       group.add(
         makeCylinderPart({
           radiusTop: 12,
           radiusBottom: 12,
-          height: railH,
+          height: postH,
           radialSegments: 10,
           x: rx,
-          y: pyBottom + railH * 0.5,
+          y: pyBottom + postH * 0.5,
           z: pz,
           role: 'metal',
           materials,
@@ -148,12 +155,14 @@ function addStairFlight(
       );
     }
 
+    const railStartY = Math.min(yStart + stepH * 0.85 + railH, railCapY);
+    const railEndY = Math.min(yEnd - stepH * 0.15 + railH, railCapY);
     group.add(
       makeSlopedBeamPart({
-        start: [rx, yStart + stepH * 0.85 + railH, zStart + dirZ * stepD * 0.5],
-        end: [rx, yEnd + railH, zEnd - dirZ * stepD * 0.5],
+        start: [rx, railStartY, zStart + dirZ * stepD * 0.5],
+        end: [rx, railEndY, zEnd - dirZ * stepD * 0.5],
         w: 34,
-        h: 28,
+        h: railBeamH,
         role: 'metal',
         materials,
         edges,
@@ -185,17 +194,22 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
       const edges = ctx.showEdges !== false;
       const g = new THREE.Group();
 
-      const stepCount = clamp(Math.round(h / 180), 8, 22);
+      // 单层白模将扶手收尾一并计入层高 h（2800mm 下踏步至 2100mm + 672mm 扶手，总包围盒严格 <= 2.80m 不穿顶）
+      const railH = clamp(h * 0.24, 480, 680);
+      const stairTopY = Math.max(h * 0.62, h - railH - 28);
+      const stepCount = clamp(Math.round(stairTopY / 175), 8, 18);
       addStairFlight(g, {
         widthMm: w,
         xCenter: 0,
         zStart: -d * 0.5,
         zEnd: d * 0.5,
         yStart: 0,
-        yEnd: h,
+        yEnd: stairTopY,
         stepCount,
         materials,
         edges,
+        railHeightMm: railH,
+        maxTopYMm: h,
       });
       return g;
     },
@@ -221,15 +235,17 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
       const edges = ctx.showEdges !== false;
       const g = new THREE.Group();
 
+      const railH = clamp(h * 0.24, 480, 680);
+      const stairTopY = Math.max(h * 0.62, h - railH - 28);
       const wellGap = clamp(w * 0.08, 90, 220);
       const flightW = Math.max(420, (w - wellGap) * 0.5);
       const landingD = clamp(d * 0.34, 720, 1200);
-      const landingY = h * 0.5;
-      const landingSlabH = clamp(h * 0.055, 110, 160);
+      const landingY = stairTopY * 0.5;
+      const landingSlabH = clamp(stairTopY * 0.065, 100, 150);
       const flightZEnd = d * 0.5 - landingD;
       const flightZStart = -d * 0.5;
       const flightX = wellGap * 0.5 + flightW * 0.5;
-      const perFlightSteps = clamp(Math.round(landingY / 180), 5, 13);
+      const perFlightSteps = clamp(Math.round(landingY / 175), 5, 11);
 
       // 休息平台板及下方建筑立柱支墩（确保最小包围盒接地）
       g.add(
@@ -287,29 +303,34 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
         stepCount: perFlightSteps,
         materials,
         edges,
+        railHeightMm: railH,
+        maxTopYMm: h,
       });
 
-      // 上跑：右侧从休息平台折返升向 -d/2
+      // 上跑：右侧从休息平台折返升向 -d/2（顶部扶手收尾严格不超 h）
       addStairFlight(g, {
         widthMm: flightW,
         xCenter: flightX,
         zStart: flightZEnd,
         zEnd: flightZStart,
         yStart: landingY,
-        yEnd: h,
+        yEnd: stairTopY,
         stepCount: perFlightSteps,
         materials,
         edges,
+        railHeightMm: railH,
+        maxTopYMm: h,
       });
 
       // 中央楼梯井矮隔墙
+      const wellWallH = Math.min(h - 40, landingY + railH);
       g.add(
         makeBoxPart({
           w: Math.max(40, wellGap - 24),
-          h: landingY + 620,
+          h: wellWallH,
           d: Math.max(200, flightZEnd - flightZStart - 80),
           x: 0,
-          y: (landingY + 620) * 0.5,
+          y: wellWallH * 0.5,
           z: (flightZStart + flightZEnd) * 0.5,
           role: 'furnitureAccent',
           materials,
@@ -319,17 +340,18 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
       );
 
       // 休息平台后缘防护栏杆
-      const railH = clamp(landingY * 0.56, 680, 860);
+      const backRailTop = Math.min(landingY + railH, h - 20);
+      const backRailH = Math.max(120, backRailTop - landingY);
       const backZ = d * 0.5 - 24;
       for (const px of [-w * 0.45, 0, w * 0.45]) {
         g.add(
           makeCylinderPart({
             radiusTop: 12,
             radiusBottom: 12,
-            height: railH,
+            height: backRailH,
             radialSegments: 10,
             x: px,
-            y: landingY + railH * 0.5,
+            y: landingY + backRailH * 0.5,
             z: backZ,
             role: 'metal',
             materials,
@@ -344,7 +366,7 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
           h: 28,
           d: 34,
           x: 0,
-          y: landingY + railH,
+          y: backRailTop,
           z: backZ,
           role: 'metal',
           materials,

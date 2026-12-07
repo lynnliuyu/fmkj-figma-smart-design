@@ -259,6 +259,30 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
     const dirtyTop = { ...base, points: [{ id: 'fake-pt' }], costPrice: 123 }
     expect(hasForbiddenShellCommerceData(dirtyTop)).toBe(true)
     expect(isValidTwin3dShell(dirtyTop)).toBe(false)
+
+    // 防御纵深：即使不依赖 normalize 剥离，也直接拦截顶层及家具条目中的 mep / circuit 弱电回路字段
+    for (const dirtyKey of ['mep', 'circuit'] as const) {
+      const topDirty = { ...base, [dirtyKey]: [{ id: 'x1' }] }
+      expect(hasForbiddenShellCommerceData(topDirty), `top ${dirtyKey}`).toBe(true)
+      expect(isValidTwin3dShell(topDirty), `top valid ${dirtyKey}`).toBe(false)
+      expect(normalizeTwin3dShell(topDirty), `top normalize ${dirtyKey}`).toBeNull()
+
+      const furnDirty = {
+        ...base,
+        furniture: [
+          ...(base.furniture ?? []),
+          {
+            id: `bad-${dirtyKey}`,
+            assetId: 'sofa_3seat',
+            placement: { mode: 'world', position: [1000, 1000] },
+            [dirtyKey]: 'L1',
+          },
+        ],
+      }
+      expect(hasForbiddenShellCommerceData(furnDirty), `furniture ${dirtyKey}`).toBe(true)
+      expect(isValidTwin3dShell(furnDirty), `furniture valid ${dirtyKey}`).toBe(false)
+      expect(normalizeTwin3dShell(furnDirty), `furniture normalize ${dirtyKey}`).toBeNull()
+    }
   })
 
   it('向 Projects.twin3d 增删纯白模家具，对 pointMap 点位数量与报价台计价结果 0 影响', () => {

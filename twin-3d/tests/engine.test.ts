@@ -673,6 +673,24 @@ describe('Architectural White-Model 3D Engine', () => {
         const box = new THREE.Box3().setFromObject(builtGroup);
         expect(box.isEmpty()).toBe(false);
         expect(box.min.y).toBeGreaterThanOrEqual(-0.03);
+        if (assetId === 'staircase_straight' || assetId === 'staircase_u_shape') {
+          expect(box.min.y, `${assetId} bottom must sit flush on floor`).toBeGreaterThanOrEqual(
+            -0.005
+          );
+          expect(box.min.y, `${assetId} bottom must sit flush on floor`).toBeLessThanOrEqual(0.01);
+          expect(box.max.y, `${assetId} must not pierce 2.8m ceiling`).toBeLessThanOrEqual(2.805);
+          // 额外验证自定义层高（如 minSize / 2400mm）同样严禁穿顶
+          for (const customHeight of [asset!.minSize?.height ?? 1600, 2400]) {
+            const customGroup = asset!.build({
+              size: { ...asset!.defaultSize, height: customHeight },
+              materials,
+              showEdges: true,
+            });
+            const customBox = new THREE.Box3().setFromObject(customGroup);
+            expect(customBox.min.y).toBeGreaterThanOrEqual(-0.005);
+            expect(customBox.max.y).toBeLessThanOrEqual(customHeight / 1000 + 0.005);
+          }
+        }
       }
 
       expect(getAssetDefinition('pergola_slatted')?.ignoreFloorCollision).toBe(true);
