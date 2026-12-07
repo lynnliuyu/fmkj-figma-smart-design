@@ -108,6 +108,8 @@ describe('isWorkspacePagePath & isWorkspaceProtectedPath', () => {
   it('never intercepts public, client share, print, mp, admin, twin-3d, or /api routes', () => {
     for (const p of [
       '/',
+      '/demo',
+      '/express',
       '/download',
       '/downloads/desktop/manifest',
       '/express',

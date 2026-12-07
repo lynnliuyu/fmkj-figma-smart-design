@@ -81,12 +81,8 @@ const WEB_BLOCKED = [
 // 公开页，普通浏览器不必登录即可完整访问
 const PUBLIC = [
   { name: '首页', path: '/', expect: ['繁梦空间'] },
-  { name: '模板介绍', path: '/templates' },
   { name: '产品目录', path: '/catalog' },
-  { name: '文档中心', path: '/docs' },
   { name: '下载页', path: '/download' },
-  { name: '案例展示', path: '/showcase' },
-  { name: '品牌资源', path: '/brand', minText: 60 },
   ...(PID ? [{ name: '业主分享页', path: '/share/demo', minText: 120 }] : []),
 ]
 
@@ -308,7 +304,7 @@ async function main() {
     await anonCtx.close()
   }
 
-  // ── 旧 URL 与外部链路兼容（/plugins*、/knx、/quotes、/admin、/mp/v1/meta）────────
+  // ── 旧 URL 与外部链路兼容（/plugins*、/knx、/quotes、下线营销路由 308、/templates/*/slides 预览、/admin、/mp/v1/meta）────────
   if (!only.length || only.some((o) => '旧URL'.includes(o) || 'plugins'.includes(o))) {
     const legacy = [
       ['/plugins', '/capabilities'],
@@ -316,17 +312,42 @@ async function main() {
       ['/plugins/tools', '/capabilities/tools'],
       ['/knx', '/smart-home'],
       ['/quotes', '/projects?context=quotes'],
+      // #362：下线旧营销页永久重定向契约（/catalog 保留）
+      ['/templates', '/'],
+      ['/templates/modern', '/'],
+      ['/docs', '/'],
+      ['/brand', '/'],
+      ['/showcase', '/demo'],
     ]
     const problems = []
     for (const [from, to] of legacy) {
       const res = await ctx.request.get(`${BASE}${from}`, { maxRedirects: 0 }).catch(() => null)
       const status = res ? res.status() : 0
       const loc = res ? res.headers()['location'] || '' : ''
+      const resolved = loc
+        ? (() => {
+            try {
+              const u = new URL(loc, BASE)
+              return u.pathname + u.search
+            } catch {
+              return loc
+            }
+          })()
+        : ''
       const okStatus = status === 301 || status === 308
-      const okTarget = loc.includes(to)
+      const okTarget = resolved === to
       if (!okStatus || !okTarget) {
         problems.push(`${from} → 期望 301/308 到 ${to}，实际 ${status} ${loc || '(无 Location)'}`)
       }
+    }
+    // 后台与工作台模板卡片使用的 /templates/[slug]/slides 保持 200（不可被重定向回首页）
+    const slidesRes = await ctx.request
+      .get(`${BASE}/templates/qixu/slides`, { maxRedirects: 0 })
+      .catch(() => null)
+    if (!slidesRes || slidesRes.status() !== 200) {
+      problems.push(
+        `/templates/qixu/slides 期望 200（供后台与工作台样张预览），实际 ${slidesRes?.status() || 0}`,
+      )
     }
     const adminRes = await ctx.request.get(`${BASE}/admin`, { maxRedirects: 5 }).catch(() => null)
     const adminHtml = adminRes ? await adminRes.text().catch(() => '') : ''

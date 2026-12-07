@@ -150,12 +150,12 @@ export function DesktopHeroActions() {
       <div className="mt-8 flex flex-wrap items-center gap-3">
         <Badge
           variant="neutral"
-          className="h-9 rounded-full bg-card px-4 text-sm"
+          className="h-9 rounded-full border border-[#1D1D1F]/15 bg-[#FAF8F4] px-4 text-sm text-[#1D1D1F]"
           label={`你正在使用桌面客户端 v${bridge.version}`}
         />
         <Button
           size="lg"
-          className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
+          className="h-11 rounded-full bg-[#1D1D1F] px-6 text-base text-[#EFEBE2] hover:bg-[#B8452A] hover:text-[#FAF8F4]"
           href="/projects"
           as={Link}
           icon={<ArrowRight />}
@@ -164,7 +164,7 @@ export function DesktopHeroActions() {
         <Button
           size="lg"
           variant="secondary"
-          className="h-11 rounded-full px-6 text-base"
+          className="h-11 rounded-full border border-[#1D1D1F]/18 bg-[#FAF8F4] px-6 text-base text-[#1D1D1F] hover:bg-[#E5E0D5]"
           onClick={() => void bridge.checkForUpdates()}
           icon={<RefreshCw />}
           label="检查更新"
@@ -176,8 +176,8 @@ export function DesktopHeroActions() {
   if (loading || !detected) {
     return (
       <div className="mt-8 flex flex-col gap-3" aria-hidden>
-        <Skeleton data-slot="skeleton" className="block h-11 w-56 rounded-full" />
-        <Skeleton data-slot="skeleton" className="block h-4 w-72" />
+        <Skeleton data-slot="skeleton" className="block h-11 w-56 rounded-full bg-[#1D1D1F]/10" />
+        <Skeleton data-slot="skeleton" className="block h-4 w-72 bg-[#1D1D1F]/10" />
       </div>
     )
   }
@@ -196,7 +196,7 @@ export function DesktopHeroActions() {
               不会预取。2026-11-14 Windows 客户端「切换很卡」就是这个。 */}
           <Button
             size="lg"
-            className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
+            className="h-11 rounded-full bg-[#1D1D1F] px-6 text-base text-[#EFEBE2] hover:bg-[#B8452A] hover:text-[#FAF8F4]"
             href={asset.url}
             icon={<Download />}
             label={target.cta}
@@ -204,13 +204,13 @@ export function DesktopHeroActions() {
           <Button
             size="lg"
             variant="ghost"
-            className="h-11 rounded-full px-5 text-base"
+            className="h-11 rounded-full border border-[#1D1D1F]/18 bg-[#FAF8F4]/70 px-5 text-base text-[#1D1D1F] hover:bg-[#FAF8F4]"
             href="#platforms"
             as={Link}
             label="其他平台"
           />
         </div>
-        <p className="mt-3 text-sm text-muted-foreground">
+        <p className="mt-3 font-mono text-xs text-[#57534E]">
           v{version} · {formatBytes(asset.size)} · {target.note}
         </p>
       </div>
@@ -222,7 +222,7 @@ export function DesktopHeroActions() {
       <div className="flex flex-wrap items-center gap-3">
         <Button
           size="lg"
-          className="h-11 rounded-full bg-foreground px-6 text-base text-background hover:bg-foreground/85"
+          className="h-11 rounded-full bg-[#1D1D1F] px-6 text-base text-[#EFEBE2] hover:bg-[#B8452A] hover:text-[#FAF8F4]"
           href="#platforms"
           as={Link}
           icon={<ArrowRight />}
@@ -305,44 +305,67 @@ export function DesktopPlatformCards() {
           <div
             key={target.id}
             className={cn(
-              'flex flex-col rounded-2xl border border-border bg-card p-6',
-              isRecommended && 'border-primary/60 ring-1 ring-primary/40',
+              'flex flex-col rounded-2xl border bg-[#FAF8F4] p-6 transition-colors',
+              isRecommended
+                ? 'border-[#B8452A]/65 ring-1 ring-[#B8452A]/25'
+                : 'border-[#1D1D1F]/14',
             )}
           >
             <div className="flex items-center justify-between gap-3">
-              <Icon aria-hidden className="size-5 text-muted-foreground" />
+              <Icon
+                aria-hidden
+                className={cn('size-5', isRecommended ? 'text-[#9E3820]' : 'text-[#57534E]')}
+              />
               {isRecommended ? (
-                <Badge variant="neutral" className="rounded-full" label={'推荐你的电脑'} />
+                <Badge
+                  variant="neutral"
+                  className="rounded-full border border-[#9E3820]/30 bg-[#9E3820]/10 text-[#9E3820]"
+                  label={'推荐你的电脑'}
+                />
               ) : null}
             </div>
-            <h3 className="mt-6 font-medium">{target.title}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">{target.note}</p>
+            <h3 className="mt-6 font-medium text-[#1D1D1F]">{target.title}</h3>
+            <p className="mt-1 text-sm text-[#57534E]">{target.note}</p>
 
             {loading ? (
               <div className="mt-6 flex flex-1 flex-col justify-end gap-3" aria-hidden>
-                <Skeleton data-slot="skeleton" className="block h-4 w-2/3" />
-                <Skeleton data-slot="skeleton" className="block h-9 w-full rounded-full" />
+                <Skeleton data-slot="skeleton" className="block h-4 w-2/3 bg-[#1D1D1F]/10" />
+                <Skeleton
+                  data-slot="skeleton"
+                  className="block h-9 w-full rounded-full bg-[#1D1D1F]/10"
+                />
               </div>
             ) : asset && release ? (
               <div className="mt-6 flex flex-1 flex-col justify-end gap-4">
-                <dl className="grid grid-cols-3 gap-2 text-xs">
+                <dl className="grid grid-cols-3 gap-2 border-t border-[#1D1D1F]/10 pt-4 text-xs">
                   <div>
-                    <dt className="text-muted-foreground">版本</dt>
-                    <dd className="mt-1 font-medium tabular-nums">v{release.version}</dd>
+                    <dt className="text-[#57534E]">版本</dt>
+                    <dd className="mt-1 font-mono font-medium text-[#1D1D1F] tabular-nums">
+                      v{release.version}
+                    </dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">大小</dt>
-                    <dd className="mt-1 font-medium tabular-nums">{formatBytes(asset.size)}</dd>
+                    <dt className="text-[#57534E]">大小</dt>
+                    <dd className="mt-1 font-mono font-medium text-[#1D1D1F] tabular-nums">
+                      {formatBytes(asset.size)}
+                    </dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">格式</dt>
-                    <dd className="mt-1 font-medium">{DESKTOP_FORMAT_LABELS[asset.format]}</dd>
+                    <dt className="text-[#57534E]">格式</dt>
+                    <dd className="mt-1 font-mono font-medium text-[#1D1D1F]">
+                      {DESKTOP_FORMAT_LABELS[asset.format]}
+                    </dd>
                   </div>
                 </dl>
                 <Button
                   size="lg"
                   variant={isRecommended ? 'primary' : 'secondary'}
-                  className="w-full rounded-full"
+                  className={cn(
+                    'w-full rounded-full',
+                    isRecommended
+                      ? 'border-transparent bg-[#1D1D1F] text-[#EFEBE2] hover:bg-[#9E3820] hover:text-[#FAF8F4]'
+                      : 'border border-[#1D1D1F]/18 bg-[#EFEBE2]/75 text-[#1D1D1F] hover:bg-[#E5E0D5]',
+                  )}
                   href={asset.url}
                   icon={<Download />}
                   label="下载"
@@ -353,7 +376,7 @@ export function DesktopPlatformCards() {
                 <Button
                   size="lg"
                   variant="secondary"
-                  className="w-full rounded-full"
+                  className="w-full rounded-full border border-[#1D1D1F]/14 bg-[#EFEBE2]/60 text-[#57534E]"
                   isDisabled
                   label="即将上线"
                 />

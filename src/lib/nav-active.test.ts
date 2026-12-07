@@ -10,7 +10,6 @@ const NAV = [
   '/capabilities/business-card',
   '/settings',
   '/settings/reports',
-  '/docs',
   '/capabilities/templates',
   '/capabilities/tools',
 ] as const
@@ -57,14 +56,14 @@ describe('activeNavUrl', () => {
   })
 
   it('边界按 / 切，不做裸前缀匹配', () => {
-    // `/docs` 不能匹配 `/docsx`；`/capabilities/business-card` 不能匹配其后的裸字符
-    expect(activeNavUrl('/docsx', ['/docs'])).toBeNull()
+    // `/settings` 不能匹配 `/settingsx`；`/capabilities/business-card` 不能匹配其后的裸字符
+    expect(activeNavUrl('/settingsx', ['/settings'])).toBeNull()
     expect(activeNavUrl('/capabilities/business-cardx', ['/capabilities/business-card'])).toBeNull()
   })
 
   it('尾部斜杠不会误判', () => {
     // 真实 pathname 不带尾部斜杠；带进来也要认回同一条
-    expect(activeNavUrl('/docs/', NAV)).toBe('/docs')
+    expect(activeNavUrl('/settings/', NAV)).toBe('/settings')
     expect(activeNavUrl('/capabilities/business-card/', NAV)).toBe('/capabilities/business-card')
   })
 })

@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   Activity,
-  BookOpen,
   Crown,
   FolderKanban,
   Home,
@@ -87,7 +86,6 @@ const toolNav: readonly SidebarNavEntry[] = [
 const settingsNav: readonly SidebarNavEntry[] = [
   { icon: Settings, label: '公司与报价设置', url: '/settings' },
   { icon: Activity, label: '客户使用报告', url: '/settings/reports' },
-  { icon: BookOpen, label: '使用文档', url: '/docs' },
 ]
 
 /**

@@ -17,7 +17,9 @@ export function TemplateCard({
 }) {
   return (
     <HoverPrefetchLink
-      href={`/templates/${t.value}`}
+      href={`/templates/${t.value}/slides`}
+      target="_blank"
+      rel="noreferrer"
       className={cn(
         'group flex flex-col overflow-hidden rounded-[var(--radius-container)] border border-border bg-card transition-colors hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
         className,

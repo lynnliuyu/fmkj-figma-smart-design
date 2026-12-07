@@ -218,7 +218,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
                       <Button
                         variant="secondary"
                         size="sm"
-                        href="/templates"
+                        href="/capabilities/templates"
                         icon={<ExternalLink />}
                         label="打开模板库"
                       />

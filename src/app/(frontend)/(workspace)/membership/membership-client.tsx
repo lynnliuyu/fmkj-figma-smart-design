@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { BookOpen, Check, Coins, Gift, History } from 'lucide-react'
+import { Check, Coins, Gift, History } from 'lucide-react'
 
 import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Badge } from '@astryxdesign/core/Badge'
@@ -105,20 +105,7 @@ export function MembershipClient({
 
   return (
     <section className={WORKBENCH_PAGE_CLASS}>
-      <PageHeader
-        title="积分与账单"
-        description="AI 积分按次扣费，支持兑换码充值"
-        actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            href="/docs#ai-billing"
-            as={Link}
-            icon={<BookOpen />}
-            label="计费说明"
-          />
-        }
-      />
+      <PageHeader title="积分与账单" description="AI 积分按次扣费，支持兑换码充值" />
 
       <AstryxCard
         padding={0}

@@ -13,9 +13,7 @@ export const proposalHandlers: Record<string, AiToolHandler> = {
     const previewHref =
       ctx.projectId && top
         ? `/print/projects/${ctx.projectId}/proposal?template=${encodeURIComponent(top.value)}`
-        : top
-          ? `/templates/${top.value}`
-          : '/templates'
+        : '/capabilities/templates'
     return {
       result: {
         recommendations: picks.map(({ template: t, reasons }) => ({
@@ -26,7 +24,7 @@ export const proposalHandlers: Record<string, AiToolHandler> = {
           occasion: t.occasion,
           highlights: t.highlights,
           reasons,
-          sampleUrl: `/templates/${t.value}`,
+          sampleUrl: '/capabilities/templates',
           projectPreviewUrl: ctx.projectId
             ? `/print/projects/${ctx.projectId}/proposal?template=${encodeURIComponent(t.value)}`
             : null,

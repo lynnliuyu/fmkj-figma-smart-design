@@ -34,10 +34,11 @@ export function DesktopOnlyGate({ variant = 'workspace' }: { variant?: DesktopOn
           </Link>
           <div className="flex items-center gap-3">
             <Link
-              href="/showcase"
+              href="/demo"
+              prefetch={false}
               className="hidden text-xs text-muted-foreground transition-colors hover:text-foreground sm:inline-flex"
             >
-              案例展示
+              示例 3D 项目
             </Link>
             <Link
               href="/"
@@ -103,10 +104,11 @@ export function DesktopOnlyGate({ variant = 'workspace' }: { variant?: DesktopOn
                 </p>
                 <div className="pt-1">
                   <Link
-                    href="/showcase"
+                    href="/demo"
+                    prefetch={false}
                     className="text-xs font-medium text-primary underline-offset-4 hover:underline"
                   >
-                    先看看示范客户方案 →
+                    先体验示例 3D 空间 →
                   </Link>
                 </div>
               </div>
@@ -115,8 +117,12 @@ export function DesktopOnlyGate({ variant = 'workspace' }: { variant?: DesktopOn
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-4 text-xs text-muted-foreground">
             <span>已安装桌面客户端？请在「{APP_NAME}」客户端应用内打开工作台。</span>
-            <Link href="/docs" className="font-medium text-foreground hover:underline">
-              查看使用文档
+            <Link
+              href="/express"
+              prefetch={false}
+              className="font-medium text-foreground hover:underline"
+            >
+              或先在网页创建项目
             </Link>
           </div>
         </div>
