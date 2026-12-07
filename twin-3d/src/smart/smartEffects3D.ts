@@ -63,6 +63,47 @@ export interface SelectedSmartDevice {
   itemId?: string;
 }
 
+export type RoomShadowQualityTier = 'auto' | 'high' | 'balanced' | 'lite';
+
+export interface RoomShadowBudget {
+  tier: 'high' | 'balanced' | 'lite';
+  maxShadowLights: number;
+  shadowMapSize: number;
+}
+
+export interface SmartEffectsControllerOptions {
+  qualityTier?: RoomShadowQualityTier;
+}
+
+/**
+ * 解析房间主光源受控阴影池预算：
+ * - high：最多 4 盏亮灯主房间同步投射 512² 阴影贴图；
+ * - balanced（默认桌面端）：最多 2 盏 × 256²，兼顾单/双房亮灯零跨墙泛光与高帧率；
+ * - lite（移动/低核/窄屏）：最多 1 盏 × 256²，防止低端 WebGL GPU 爆显存或掉帧。
+ */
+export function resolveRoomShadowBudget(
+  qualityTier: RoomShadowQualityTier = 'auto'
+): RoomShadowBudget {
+  const effective: 'high' | 'balanced' | 'lite' = (() => {
+    if (qualityTier !== 'auto') return qualityTier;
+    if (typeof window === 'undefined') return 'balanced';
+    const narrow = window.innerWidth <= 900;
+    const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency ?? 8) : 8;
+    const touch =
+      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    if (narrow || touch || cores <= 4) return 'lite';
+    return 'balanced';
+  })();
+
+  if (effective === 'high') {
+    return { tier: 'high', maxShadowLights: 4, shadowMapSize: 512 };
+  }
+  if (effective === 'lite') {
+    return { tier: 'lite', maxShadowLights: 1, shadowMapSize: 256 };
+  }
+  return { tier: 'balanced', maxShadowLights: 2, shadowMapSize: 256 };
+}
+
 export interface SmartEffectsController {
   root: THREE.Group;
   update: (
@@ -72,7 +113,8 @@ export interface SmartEffectsController {
     theme: StudioTheme,
     cutWallIds: Set<string>,
     solar?: SolarBeamContext,
-    wifiCoverageVisible?: boolean
+    wifiCoverageVisible?: boolean,
+    qualityTier?: RoomShadowQualityTier
   ) => void;
   /** 返回所有可在 3D 视口直接点击交互的智能设备实体（窗帘 / 摄像头 / 智能门锁 / 门窗磁 / 烟感水浸 / 暗藏灯带 / 无主灯具） */
   getInteractivePickables: () => THREE.Object3D[];
@@ -1030,13 +1072,48 @@ function buildCurvedAirflowGeometry(
   return geo;
 }
 
+/**
+ * 按房间真实多边形裁剪地面柔光光池（局部坐标系以 centroidMm 为原点、经 rotation.x=-PI/2 映射至世界 XZ 平面），
+ * 防止 AdditiveBlending 光池越过隔墙溢散到相邻未开灯的暗房地面。
+ */
+function buildRoomClippedFloorPoolGeometry(
+  polygon: Vec2Mm[] | undefined,
+  centroidMm: Vec2Mm,
+  poolRadiusM: number
+): THREE.BufferGeometry {
+  if (!polygon || polygon.length < 3) {
+    return new THREE.PlaneGeometry(poolRadiusM * 2, poolRadiusM * 2);
+  }
+  const shape = new THREE.Shape();
+  polygon.forEach(([px, py], idx) => {
+    const lx = mm(px - centroidMm[0]);
+    const ly = -mm(py - centroidMm[1]);
+    if (idx === 0) shape.moveTo(lx, ly);
+    else shape.lineTo(lx, ly);
+  });
+  shape.closePath();
+
+  const geo = new THREE.ShapeGeometry(shape);
+  const pos = geo.getAttribute('position');
+  const uvs = new Float32Array(pos.count * 2);
+  const invSpan = 1 / Math.max(0.2, poolRadiusM * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uvs[i * 2] = 0.5 + pos.getX(i) * invSpan;
+    uvs[i * 2 + 1] = 0.5 + pos.getY(i) * invSpan;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return geo;
+}
+
 interface RoomLightRig {
   roomId: string;
+  areaSqm: number;
   pointLight: THREE.PointLight;
   floorPoolMesh: THREE.Mesh | null;
   floorPoolMat: THREE.MeshBasicMaterial | null;
   ceilingHaloMesh: THREE.Mesh | null;
   ceilingHaloMat: THREE.MeshBasicMaterial | null;
+  targetFactor: number;
   currentIntensity: number;
   currentPoolOpacity: number;
   currentHaloOpacity: number;
@@ -1640,10 +1717,12 @@ function buildSubFloorThermalRibbonGeometry(
 }
 
 export function createSmartEffectsController(
-  compiled: CompiledFloorPlan
+  compiled: CompiledFloorPlan,
+  options?: SmartEffectsControllerOptions
 ): SmartEffectsController {
   const root = new THREE.Group();
   root.name = 'smart_effects_root';
+  let activeShadowBudget = resolveRoomShadowBudget(options?.qualityTier ?? 'auto');
 
   const trackedGeos: THREE.BufferGeometry[] = [];
   const trackedMats: THREE.Material[] = [];
@@ -2123,14 +2202,21 @@ export function createSmartEffectsController(
   for (const rm of compiled.roomMetrics) {
     const roomSpec = roomMap.get(rm.id);
     const floorElevMm = roomSpec?.floorElevationMm ?? 0;
+    const lightDistance = clamp(Math.sqrt(rm.areaSqm) * 1.62, 3.8, 6.2);
 
-    const pointLight = new THREE.PointLight(
-      0xffcf94,
-      0,
-      clamp(Math.sqrt(rm.areaSqm) * 1.62, 3.8, 6.2),
-      1.65
-    );
+    const pointLight = new THREE.PointLight(0xffcf94, 0, lightDistance, 1.65);
+    pointLight.name = `room_light_${rm.id}`;
+    pointLight.userData = { roomId: rm.id, areaSqm: rm.areaSqm };
     pointLight.castShadow = false;
+    pointLight.shadow.mapSize.set(
+      activeShadowBudget.shadowMapSize,
+      activeShadowBudget.shadowMapSize
+    );
+    pointLight.shadow.camera.near = 0.15;
+    pointLight.shadow.camera.far = lightDistance;
+    pointLight.shadow.bias = -0.0015;
+    pointLight.shadow.normalBias = 0.018;
+    pointLight.shadow.radius = 2;
     pointLight.visible = false;
     pointLight.position.set(
       mm(rm.centroidMm[0]),
@@ -2143,7 +2229,9 @@ export function createSmartEffectsController(
     let floorPoolMat: THREE.MeshBasicMaterial | null = null;
     if (radialGlowTex) {
       const poolRadius = Math.max(1.3, Math.sqrt(rm.areaSqm) * 0.72);
-      const poolGeo = trackGeo(new THREE.PlaneGeometry(poolRadius * 2, poolRadius * 2));
+      const poolGeo = trackGeo(
+        buildRoomClippedFloorPoolGeometry(roomSpec?.polygon, rm.centroidMm, poolRadius)
+      );
       floorPoolMat = trackMat(
         new THREE.MeshBasicMaterial({
           map: radialGlowTex,
@@ -2205,11 +2293,13 @@ export function createSmartEffectsController(
 
     roomLightRigs.push({
       roomId: rm.id,
+      areaSqm: rm.areaSqm,
       pointLight,
       floorPoolMesh,
       floorPoolMat,
       ceilingHaloMesh,
       ceilingHaloMat,
+      targetFactor: 0,
       currentIntensity: 0,
       currentPoolOpacity: 0,
       currentHaloOpacity: 0,
@@ -5833,8 +5923,29 @@ export function createSmartEffectsController(
     theme: StudioTheme,
     cutWallIds: Set<string>,
     solar?: SolarBeamContext,
-    wifiCoverageVisible = true
+    wifiCoverageVisible = true,
+    qualityTier?: RoomShadowQualityTier
   ): void => {
+    if (qualityTier !== undefined) {
+      const nextBudget = resolveRoomShadowBudget(qualityTier);
+      if (
+        nextBudget.maxShadowLights !== activeShadowBudget.maxShadowLights ||
+        nextBudget.shadowMapSize !== activeShadowBudget.shadowMapSize
+      ) {
+        const sizeChanged = nextBudget.shadowMapSize !== activeShadowBudget.shadowMapSize;
+        activeShadowBudget = nextBudget;
+        if (sizeChanged) {
+          for (const rig of roomLightRigs) {
+            rig.pointLight.shadow.mapSize.set(
+              activeShadowBudget.shadowMapSize,
+              activeShadowBudget.shadowMapSize
+            );
+            rig.pointLight.shadow.map?.dispose();
+            rig.pointLight.shadow.map = null;
+          }
+        }
+      }
+    }
     const isFirstFrame = !initialized;
     const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
     const lerpFast = initialized ? expLerpFactor(10, dtSec) : 1;
@@ -5919,6 +6030,7 @@ export function createSmartEffectsController(
       tmpColorA.setHex(targetHex);
       rig.currentColor.lerp(tmpColorA, lerpSmooth);
 
+      rig.targetFactor = targetFactor;
       rig.pointLight.intensity = rig.currentIntensity;
       rig.pointLight.color.copy(rig.currentColor);
       rig.pointLight.visible = rig.currentIntensity > 0.01;
@@ -5932,6 +6044,32 @@ export function createSmartEffectsController(
         rig.ceilingHaloMat.color.copy(rig.currentColor);
         rig.ceilingHaloMat.opacity = rig.currentHaloOpacity;
         rig.ceilingHaloMesh.visible = rig.currentHaloOpacity > 0.004;
+      }
+    }
+
+    // 受控房间主光阴影池：在暗夜/黄昏室内照明起主导作用时，按画质档位上限（lite=1 / balanced=2 / high=4）
+    // 仅为主要亮灯房间开启 PointLight 阴影，配合墙体 shadowSide=DoubleSide 防止单房开灯穿墙泛光至相邻暗房，
+    // 日间强自然光下自动跳过室内点光阴影节省 GPU 开销。
+    const shadowCandidates = isDark
+      ? roomLightRigs
+          .filter((rig) => rig.pointLight.visible && rig.currentIntensity > 0.05)
+          .sort((a, b) => {
+            const activeDiff = (b.targetFactor > 0 ? 1 : 0) - (a.targetFactor > 0 ? 1 : 0);
+            if (activeDiff !== 0) return activeDiff;
+            if (Math.abs(b.areaSqm - a.areaSqm) > 0.01) return b.areaSqm - a.areaSqm;
+            if (Math.abs(b.targetFactor - a.targetFactor) > 0.001) {
+              return b.targetFactor - a.targetFactor;
+            }
+            return a.roomId.localeCompare(b.roomId);
+          })
+      : [];
+    const shadowWinnerIds = new Set(
+      shadowCandidates.slice(0, activeShadowBudget.maxShadowLights).map((r) => r.roomId)
+    );
+    for (const rig of roomLightRigs) {
+      const shouldCast = shadowWinnerIds.has(rig.roomId);
+      if (rig.pointLight.castShadow !== shouldCast) {
+        rig.pointLight.castShadow = shouldCast;
       }
     }
 
@@ -7061,6 +7199,10 @@ export function createSmartEffectsController(
     if (tvBlockbusterImg) {
       tvBlockbusterImg.onload = null;
       tvBlockbusterImg = null;
+    }
+    for (const rig of roomLightRigs) {
+      rig.pointLight.shadow.map?.dispose();
+      rig.pointLight.shadow.map = null;
     }
     for (const g of trackedGeos) g.dispose();
     for (const m of trackedMats) m.dispose();

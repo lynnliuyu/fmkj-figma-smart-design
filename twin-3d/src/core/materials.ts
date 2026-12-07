@@ -478,21 +478,21 @@ export function createWhiteModelMaterials(
       metalness,
     });
 
-  // 1. 建筑墙体：微磨砂建筑玻璃墙（更高实体感，同时保持通透阅读性与单面真实建筑阴影）
+  // 1. 建筑墙体：默认实墙、可切换微磨砂建筑玻璃墙；两种模式均启用双面阻光阴影（shadowSide=DoubleSide）
   const wallMat = new THREE.MeshPhysicalMaterial({
     color: p.wallGlass,
     roughness: 0.24,
     metalness: 0.06,
-    clearcoat: 0.72,
+    clearcoat: initialTheme === 'night' ? 0.36 : 0.72,
     clearcoatRoughness: 0.18,
-    sheen: 0.5,
+    sheen: initialTheme === 'night' ? 0.22 : 0.5,
     sheenColor: new THREE.Color(p.wallSheen),
     sheenRoughness: 0.36,
     transparent: true,
     opacity: 0.46,
     depthWrite: false,
     side: THREE.FrontSide,
-    shadowSide: THREE.FrontSide,
+    shadowSide: THREE.DoubleSide,
   });
 
   // 2. 分区高通透亚克力柜体（玄关暖灰 / 厨柜冷岩灰 / 衣柜暖雾杏 / 电视浴室胡桃，不挡视野）
@@ -930,13 +930,15 @@ export function createWhiteModelMaterials(
         mat.transparent = true;
         mat.opacity = transOp;
         mat.roughness = 0.22;
-        mat.clearcoat = 0.65;
+        mat.clearcoat = isNight ? 0.36 : 0.65;
+        mat.sheen = isNight ? 0.2 : 0.4;
         mat.depthWrite = false;
       } else {
-        mat.transparent = true;
-        mat.opacity = 0.92;
+        mat.transparent = false;
+        mat.opacity = 1;
         mat.roughness = 0.48;
         mat.clearcoat = 0.22;
+        mat.sheen = 0;
         mat.depthWrite = true;
       }
       mat.needsUpdate = true;
@@ -948,10 +950,12 @@ export function createWhiteModelMaterials(
       wallMat.transparent = true;
       wallMat.opacity = isNight ? 0.46 : 0.48;
       wallMat.roughness = isNight ? 0.24 : 0.26;
-      wallMat.clearcoat = 0.72;
-      wallMat.sheen = 0.5;
+      // 夜间玻璃墙收敛 clearcoat / sheen，避免高光雾气感；日间保留通透建筑层次
+      wallMat.clearcoat = isNight ? 0.36 : 0.72;
+      wallMat.sheen = isNight ? 0.22 : 0.5;
       wallMat.depthWrite = false;
       wallMat.side = THREE.FrontSide;
+      wallMat.shadowSide = THREE.DoubleSide;
 
       setCabinetStyle(cabinetMat, palette.cabinet, isNight ? 0.23 : 0.27);
       setCabinetStyle(cabinetKitchenMat, palette.cabinetKitchen, isNight ? 0.24 : 0.28);
@@ -986,15 +990,16 @@ export function createWhiteModelMaterials(
       wallMat.sheen = 0;
       wallMat.depthWrite = true;
       wallMat.side = THREE.FrontSide;
+      wallMat.shadowSide = THREE.DoubleSide;
 
-      setCabinetStyle(cabinetMat, palette.cabinet, 0.92);
-      setCabinetStyle(cabinetKitchenMat, palette.cabinetKitchen, 0.92);
-      setCabinetStyle(cabinetWardrobeMat, palette.cabinetWardrobe, 0.92);
-      setCabinetStyle(cabinetWoodMat, palette.cabinetWood, 0.92);
+      setCabinetStyle(cabinetMat, palette.cabinet, 1);
+      setCabinetStyle(cabinetKitchenMat, palette.cabinetKitchen, 1);
+      setCabinetStyle(cabinetWardrobeMat, palette.cabinetWardrobe, 1);
+      setCabinetStyle(cabinetWoodMat, palette.cabinetWood, 1);
 
       cabinetAccentMat.color.setHex(palette.cabinetAccent);
-      cabinetAccentMat.transparent = true;
-      cabinetAccentMat.opacity = 0.92;
+      cabinetAccentMat.transparent = false;
+      cabinetAccentMat.opacity = 1;
       cabinetAccentMat.depthWrite = true;
 
       setFurnitureTranslucency('furniture', 1);
