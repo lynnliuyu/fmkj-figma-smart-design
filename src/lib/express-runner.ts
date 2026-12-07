@@ -10,6 +10,7 @@ import { getCatalog, resolveMediaUrl, type CatalogProduct } from '@/lib/cached-d
 import {
   buildExpressQuoteDraft,
   computeExpressCreditEstimate,
+  expressSubsystemForDeviceType,
   extractExpressFloorplanSummary,
   isDeviceTypeInExpressSubsystems,
   resolveExpressPlanConfig,
@@ -34,6 +35,11 @@ import {
   buildSheetElements,
   compactScene,
   normalizeScene,
+  planAreaOf,
+  sceneAreas,
+  scenePoints,
+  sceneSheets,
+  type PlanAreaShape,
   type SceneEl,
   type SheetSourceGeometry,
   type StoredScene,
@@ -76,6 +82,20 @@ export type PersistedExpressRun = {
   completedAt: string | null
 }
 
+export type ExpressFloorplanAreaView = PlanAreaShape & {
+  areaType: string
+}
+
+export type ExpressFloorplanPointView = {
+  id: string
+  type: string
+  code: string | null
+  subsystem: ExpressSubsystem | null
+  rx: number
+  ry: number
+  room: string | null
+}
+
 export type ExpressRunSnapshot = {
   projectId: string
   projectName: string
@@ -92,6 +112,8 @@ export type ExpressRunSnapshot = {
     areaCount: number
     pointCount: number
     countsBySubsystem: Record<ExpressSubsystem, number>
+    areas: ExpressFloorplanAreaView[]
+    points: ExpressFloorplanPointView[]
   }
   quote: ExpressQuoteView | null
   twin3d: EeveeProjectTwinPayload | null
@@ -229,6 +251,45 @@ function inspectExpressFloorplanState(pointMap: unknown) {
     isStandardized: Boolean(backdrop.standardizedImageUrl),
     previewImageUrl: backdrop.standardizedImageUrl ?? inspected.sheet.imageUrl ?? null,
     standardizedImageUrl: backdrop.standardizedImageUrl,
+  }
+}
+
+function extractExpressFloorplanGeometry(
+  pointMap: unknown,
+  sheetId: string | null,
+): { areas: ExpressFloorplanAreaView[]; points: ExpressFloorplanPointView[] } {
+  const scene = normalizeScene(pointMap as Partial<StoredScene> | null)
+  const sheets = sceneSheets(scene.elements, scene.files)
+  const targetSheet =
+    (sheetId ? sheets.find((s) => s.id === sheetId) : undefined) ??
+    sheets.find((s) => s.url) ??
+    sheets[0] ??
+    null
+  if (!targetSheet || targetSheet.width <= 0 || targetSheet.height <= 0) {
+    return { areas: [], points: [] }
+  }
+  const areas = sceneAreas(scene.elements, sheets).filter(
+    (a) => !a.sheetId || a.sheetId === targetSheet.id,
+  )
+  const areaNameById = new Map(areas.map((a) => [a.id, a.name]))
+  const points = scenePoints(scene.elements, sheets, areas).filter(
+    (p) => (!p.sheetId || p.sheetId === targetSheet.id) && p.rx != null && p.ry != null,
+  )
+
+  return {
+    areas: areas.map((a) => ({
+      ...planAreaOf(a, targetSheet),
+      areaType: a.areaType,
+    })),
+    points: points.map((p) => ({
+      id: p.id,
+      type: p.deviceType,
+      code: p.code ?? null,
+      subsystem: expressSubsystemForDeviceType(p.deviceType),
+      rx: p.rx!,
+      ry: p.ry!,
+      room: p.areaId ? (areaNameById.get(p.areaId) ?? null) : null,
+    })),
   }
 }
 
@@ -508,7 +569,7 @@ export async function buildExpressRunSnapshot(opts: {
   }
 
   const assembleTwin = opts.deps?.assembleTwin3d ?? assembleProjectTwinPayload
-  const twin3d =
+  const rawTwin3d =
     opts.project.twin3d && typeof opts.project.twin3d === 'object'
       ? await assembleTwin({
           project: {
@@ -518,10 +579,23 @@ export async function buildExpressRunSnapshot(opts: {
             twin3d: opts.project.twin3d,
             defaultProducts: opts.project.defaultProducts,
           },
-          redactForShare: false,
+          redactForShare: true,
         }).catch(() => null)
       : null
+  const twin3d =
+    rawTwin3d && role === 'integrator'
+      ? {
+          ...rawTwin3d,
+          points: Array.isArray(rawTwin3d.points)
+            ? rawTwin3d.points.map((pt) => ({ ...pt, unitPrice: null }))
+            : [],
+        }
+      : rawTwin3d
 
+  const geometry = extractExpressFloorplanGeometry(
+    opts.project.pointMap,
+    inspected.sheet?.id ?? null,
+  )
   const currentBalance = await fetchUserBalance(opts.payload, String(opts.user.id))
   const estimate = computeExpressCreditEstimate({
     include3d: Boolean(meta?.include3d),
@@ -545,6 +619,8 @@ export async function buildExpressRunSnapshot(opts: {
       areaCount: summary.areaCount || inspected.areaCount,
       pointCount: summary.pointCount || inspected.pointCount,
       countsBySubsystem: summary.countsBySubsystem,
+      areas: geometry.areas,
+      points: geometry.points,
     },
     quote,
     twin3d,

@@ -22,15 +22,14 @@ import { Button } from '@astryxdesign/core/Button'
 import { Field, FieldLabel } from '@astryxdesign/core/Field'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
+import { isExpressRoutePath } from '@/lib/workspace-access'
 
 /** 邮箱格式：够用的严格校验（本地部分非空、单个 @、域名带点且无空白）。 */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 const LOGIN_METHOD_KEY = 'fmkj-login-method'
 const authEndpoint = (base: string, redirectTo: string) =>
-  redirectTo === '/express' || redirectTo.startsWith('/express/')
-    ? `${base}?from=${encodeURIComponent(redirectTo)}`
-    : base
+  isExpressRoutePath(redirectTo) ? `${base}?from=${encodeURIComponent(redirectTo)}` : base
 const rememberMethod = (method: 'wechat' | 'password') => {
   try {
     window.localStorage.setItem(LOGIN_METHOD_KEY, method)
@@ -605,20 +604,40 @@ export function LoginForm({
         isDisabled={loading}
         isLoading={loading}
         icon={<UserPlus />}
-        label={loading ? '正在创建工作台…' : '注册并进入工作台'}
+        label={
+          loading
+            ? '正在创建账号…'
+            : isExpressRoutePath(redirectTo)
+              ? '注册并继续极速出方案'
+              : '注册并进入工作台'
+        }
       />
     </form>
   )
 
+  const isExpressLogin = isExpressRoutePath(redirectTo)
+
   return (
-    <div className="space-y-7">
-      <h1 className="text-center text-3xl font-medium tracking-tight">
-        {authMode === 'register'
-          ? '注册繁梦空间'
-          : authMode === 'reset'
-            ? '重置登录密码'
-            : '登录繁梦空间'}
-      </h1>
+    <div className="space-y-6">
+      <div className="space-y-2 text-center">
+        <h1 className="text-3xl font-medium tracking-tight">
+          {authMode === 'register'
+            ? '注册繁梦空间'
+            : authMode === 'reset'
+              ? '重置登录密码'
+              : isExpressLogin
+                ? '网页极速出方案'
+                : '登录繁梦空间'}
+        </h1>
+        {isExpressLogin ? (
+          <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            无需下载桌面端 · 登录后自动继续。新邮箱注册赠送{' '}
+            <strong className="font-semibold text-foreground">10 积分</strong>
+            ，跑通首套 2D 方案与报价仅需{' '}
+            <strong className="font-semibold text-foreground">2 积分</strong>。
+          </p>
+        ) : null}
+      </div>
 
       {authMode === 'register' ? (
         registerForm
