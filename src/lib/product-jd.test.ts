@@ -45,17 +45,29 @@ describe('parseJdSkuId', () => {
 })
 
 describe('normalizeJdUrl', () => {
-  it('保留合法的京东 https 链接并去掉 hash', () => {
+  it('仅放行直达单品与推广白名单域名并去掉 hash', () => {
     expect(normalizeJdUrl('https://item.jd.com/100012345678.html#comment')).toBe(
       'https://item.jd.com/100012345678.html',
     )
     expect(normalizeJdUrl(' HTTPS://ITEM.JD.COM/100012345678.html ')).toBe(
       'https://item.jd.com/100012345678.html',
     )
-    expect(normalizeJdUrl('https://jd.com/')).toBe('https://jd.com/')
+    expect(normalizeJdUrl('https://item.m.jd.com/product/100012345678.html#detail')).toBe(
+      'https://item.m.jd.com/product/100012345678.html',
+    )
+    expect(normalizeJdUrl('https://npcitem.jd.hk/100012345678.html')).toBe(
+      'https://npcitem.jd.hk/100012345678.html',
+    )
+    expect(normalizeJdUrl('https://u.jd.com/AbCdEf#top')).toBe('https://u.jd.com/AbCdEf')
+    expect(normalizeJdUrl('https://union-click.jd.com/jdc?e=demo')).toBe(
+      'https://union-click.jd.com/jdc?e=demo',
+    )
+    expect(normalizeJdUrl('https://jingfen.jd.com/detail/q8v_Demo123.html')).toBe(
+      'https://jingfen.jd.com/detail/q8v_Demo123.html',
+    )
   })
 
-  it('拒绝注入与伪装域名', () => {
+  it('拒绝注入、伪装域名与搜索页/泛首页链接', () => {
     for (const bad of [
       'javascript:alert(1)',
       'data:text/html,<script>alert(1)</script>',
@@ -66,6 +78,11 @@ describe('normalizeJdUrl', () => {
       'https://jd.com@evil.com/100012345678.html',
       'https://item.jd.com.evil.com/1.html',
       'https://item-taobao.com/1.html',
+      'https://jd.com/',
+      'https://search.jd.com/Search?keyword=%E5%B0%8F%E7%B1%B3',
+      'https://so.m.jd.com/ware/search.action?keyword=%E5%BC%80%E5%85%B3',
+      'https://item.jd.com/search?keyword=test',
+      'https://pro.jd.com/mall/active/demo/index.html',
       'not a url',
       '',
     ]) {
@@ -257,6 +274,19 @@ describe('图片 SSRF 白名单与私密跳转解析', () => {
       }),
     ).toBe('https://u.jd.com/Aff123')
     expect(deriveHasJdLink({ jdAffiliateUrl: 'https://u.jd.com/Aff123' })).toBe(true)
+    expect(deriveHasJdLink({ jdUrl: 'https://npcitem.jd.hk/100012345678.html' })).toBe(true)
     expect(deriveHasJdLink({ jdAffiliateUrl: 'https://evil.com/x' })).toBe(false)
+    expect(
+      resolveSafeJdTargetUrl({ jdUrl: 'https://search.jd.com/Search?keyword=aqara' }),
+    ).toBeNull()
+    expect(
+      resolveSafeJdTargetUrl({ jdUrl: 'https://so.m.jd.com/ware/search.action?keyword=aqara' }),
+    ).toBeNull()
+    expect(
+      deriveHasJdLink({
+        jdAffiliateUrl: 'https://search.jd.com/Search?keyword=aqara',
+        jdUrl: 'https://so.m.jd.com/ware/search.action?keyword=aqara',
+      }),
+    ).toBe(false)
   })
 })
