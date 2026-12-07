@@ -85,6 +85,61 @@ const SAMPLE_PRODUCTS: (Twin3dCatalogProduct & { cost?: number })[] = [
   },
 ]
 
+const FORBIDDEN_PAYLOAD_KEYS = new Set([
+  'cost',
+  'costPrice',
+  'customerPhone',
+  'notes',
+  'shareConfig',
+  'passwordHash',
+  'token',
+  'entityBindings',
+])
+
+function assertNoSensitivePayloadData(
+  value: unknown,
+  opts: { forbiddenNumbers?: number[]; forbiddenStrings?: string[] } = {},
+): void {
+  const keys = new Set<string>()
+  const numbers = new Set<number>()
+  const strings: string[] = []
+
+  const visit = (node: unknown): void => {
+    if (node == null) return
+    if (typeof node === 'number') {
+      numbers.add(node)
+      return
+    }
+    if (typeof node === 'string') {
+      strings.push(node)
+      return
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item)
+      return
+    }
+    if (typeof node === 'object') {
+      for (const [k, v] of Object.entries(node)) {
+        keys.add(k)
+        visit(v)
+      }
+    }
+  }
+
+  visit(JSON.parse(JSON.stringify(value)))
+
+  for (const forbiddenKey of FORBIDDEN_PAYLOAD_KEYS) {
+    expect(keys.has(forbiddenKey)).toBe(false)
+  }
+  for (const num of opts.forbiddenNumbers ?? []) {
+    expect(numbers.has(num)).toBe(false)
+  }
+  const combinedStrings = strings.join('\n')
+  for (const text of opts.forbiddenStrings ?? []) {
+    expect(combinedStrings).not.toContain(text)
+  }
+}
+
 describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏）', () => {
   it('正常将 Projects.pointMap + Products + Projects.twin3d 合并投影为 EeveeProjectTwinPayload', () => {
     const pointMap = makeSampleScene()
@@ -158,15 +213,15 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
     expect(payload).not.toBeNull()
     expect(payload?.shell.entityBindings).toBeUndefined()
 
-    const json = JSON.stringify(payload)
-    expect(json).not.toContain('13800138000')
-    expect(json).not.toContain('底价 55 折')
-    expect(json).not.toContain('secret-token-value')
-    expect(json).not.toContain('switch.internal_secret')
-    expect(json).not.toContain('costPrice')
-    expect(json).not.toContain('"cost"')
-    expect(json).not.toContain('155')
-    expect(json).not.toContain('410')
+    assertNoSensitivePayloadData(payload, {
+      forbiddenNumbers: [155, 410],
+      forbiddenStrings: [
+        '13800138000',
+        '底价 55 折',
+        'secret-token-value',
+        'switch.internal_secret',
+      ],
+    })
   })
 
   it('Projects.twin3d === null 或损坏时安全容错为 null，不报错', () => {
@@ -448,8 +503,8 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
     expect(finalSharePayload?.quoteContext?.derivedAcMode).toBe('central')
     expect(finalSharePayload?.shell.lightingDesignMode).toBe('no_main_light')
     expect(finalSharePayload?.shell.acDesignMode).toBe('central')
-    const json = JSON.stringify(finalSharePayload)
-    expect(json).not.toContain('"cost"')
-    expect(json).not.toContain('92')
+    assertNoSensitivePayloadData(finalSharePayload, {
+      forbiddenNumbers: [92, 155, 410],
+    })
   })
 })

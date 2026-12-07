@@ -177,6 +177,8 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(host.querySelector('img[src="/demo-plans/gy-1f-light.png"]')).not.toBeNull()
+    expect(host.textContent).not.toContain('Projects.twin3d')
+    expect(host.textContent).toContain('3D 空间仅用于呈现户型立体结构')
 
     const genBtn = host.querySelector('[data-slot="twin3d-generate-button"]') as HTMLButtonElement
     act(() => {
@@ -214,5 +216,72 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
       view2dBtn.click()
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('生成进行中在确认弹窗展示清晰等待文案与可见按钮文字，不再空白转圈', async () => {
+    let resolveResponse!: (value: Response) => void
+    const pendingFetch = new Promise<Response>((resolve) => {
+      resolveResponse = resolve
+    })
+    const fetchMock = vi.fn(() => pendingFetch)
+    vi.stubGlobal('fetch', fetchMock)
+
+    act(() => {
+      root.render(
+        React.createElement(Twin3dWorkspace, {
+          projectId: 'proj-loading',
+          projectName: '汤臣一品 1201',
+          readOnly: false,
+          archived: false,
+          pluginEnabled: true,
+          initialPayload: null,
+          sheetPreview: {
+            hasSheet: true,
+            sheetName: '一层户型图',
+            imageUrl: '/demo-plans/gy-1f-light.png',
+            areaCount: 5,
+            pointCount: 12,
+            areaNames: ['客厅'],
+          },
+          generateCost: 80,
+          initialCredits: 200,
+        }),
+      )
+    })
+
+    const genBtn = host.querySelector('[data-slot="twin3d-generate-button"]') as HTMLButtonElement
+    act(() => {
+      genBtn.click()
+    })
+
+    const confirmBtn = document.body.querySelector(
+      '[data-slot="twin3d-confirm-generate"]',
+    ) as HTMLButtonElement
+    act(() => {
+      confirmBtn.click()
+    })
+
+    const statusBanner = document.body.querySelector('[data-slot="twin3d-generating-status"]')
+    expect(statusBanner?.textContent).toContain(
+      '正在识别户型并生成 3D，通常需要 1–2 分钟，请勿关闭页面',
+    )
+    expect(confirmBtn.textContent).toContain('正在生成 3D…')
+
+    await act(async () => {
+      resolveResponse(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            charged: 80,
+            balanceAfter: 120,
+            project: SAMPLE_SHELL_PAYLOAD,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      await Promise.resolve()
+    })
+
+    expect(host.querySelector('[data-slot="twin3d-iframe-host"]')).not.toBeNull()
   })
 })
