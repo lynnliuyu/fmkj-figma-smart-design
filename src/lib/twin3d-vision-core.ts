@@ -1,4 +1,8 @@
-import { readSheetBackdropMeta } from '@/lib/floorplan-backdrop'
+import {
+  isSheetBackdropStandardized,
+  readSheetBackdropMeta,
+  type SheetBackdropMode,
+} from '@/lib/floorplan-backdrop'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import {
   normalizeScene,
@@ -55,10 +59,15 @@ export type InspectedSheetArea = {
 
 export type InspectedFloorplan = {
   hasSheet: boolean
+  isStandardized: boolean
   sheet: {
     id: string
     name: string
     imageUrl: string
+    previewImageUrl?: string
+    standardizedImageUrl?: string | null
+    standardizedMediaId?: string | null
+    activeBackdrop?: SheetBackdropMode
     fileId: string | null
     mediaId: string | null
     width: number
@@ -123,7 +132,15 @@ const WET_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['bathroom', 'kitchen', '
 export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
   const rawScene = pointMap as Partial<StoredScene> | null | undefined
   if (!rawScene || typeof rawScene !== 'object') {
-    return { hasSheet: false, sheet: null, areas: [], pointCount: 0, areaCount: 0, areaNames: [] }
+    return {
+      hasSheet: false,
+      isStandardized: false,
+      sheet: null,
+      areas: [],
+      pointCount: 0,
+      areaCount: 0,
+      areaNames: [],
+    }
   }
 
   const scene = normalizeScene(rawScene)
@@ -141,6 +158,7 @@ export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
   ) {
     return {
       hasSheet: false,
+      isStandardized: false,
       sheet: null,
       areas: [],
       pointCount: points.length,
@@ -154,22 +172,40 @@ export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
   const rawEl = scene.elements.find((e) => e.id === candidate.elementId)
   const rawMediaId = rawEl?.customData?.mediaId
   const mediaId = typeof rawMediaId === 'string' && rawMediaId.trim() ? rawMediaId.trim() : null
+  const rawStandardizedFileId = rawEl?.customData?.standardizedFileId
+  const standardizedFileId =
+    typeof rawStandardizedFileId === 'string' && rawStandardizedFileId.trim()
+      ? rawStandardizedFileId.trim()
+      : null
+  const standardizedFileUrl =
+    standardizedFileId &&
+    typeof scene.files?.[standardizedFileId]?.dataURL === 'string' &&
+    scene.files[standardizedFileId]!.dataURL.trim()
+      ? scene.files[standardizedFileId]!.dataURL.trim()
+      : null
   const backdrop = readSheetBackdropMeta(rawEl?.customData, {
     url: candidate.url,
     mediaId,
   })
+  const standardizedImageUrl = backdrop.standardizedImageUrl ?? standardizedFileUrl
+  const standardized = isSheetBackdropStandardized({ standardizedImageUrl }, standardizedFileId)
   const activeImageUrl =
-    backdrop.activeBackdrop === 'standardized' && backdrop.standardizedImageUrl
-      ? backdrop.standardizedImageUrl
+    backdrop.activeBackdrop === 'standardized' && standardizedImageUrl
+      ? standardizedImageUrl
       : backdrop.activeBackdrop === 'original' && backdrop.originalImageUrl
         ? backdrop.originalImageUrl
         : candidate.url
   const activeMediaId =
-    backdrop.activeBackdrop === 'standardized' && backdrop.standardizedImageUrl
+    backdrop.activeBackdrop === 'standardized' && standardizedImageUrl
       ? (backdrop.standardizedMediaId ?? mediaId)
       : backdrop.activeBackdrop === 'original' && backdrop.originalImageUrl
         ? (backdrop.originalMediaId ?? mediaId)
         : mediaId
+  // 3D 空间识别与重建强制采用规范化底图：即使 2D 画布切回查看原图，也不回落到带噪原图
+  const resolvedImageUrl = standardizedImageUrl ?? activeImageUrl
+  const resolvedMediaId = standardizedImageUrl
+    ? (backdrop.standardizedMediaId ?? mediaId)
+    : activeMediaId
   const rawMmPerUnit = rawEl?.customData?.mmPerUnit
   const mmPerUnit =
     typeof rawMmPerUnit === 'number' && Number.isFinite(rawMmPerUnit) && rawMmPerUnit > 0
@@ -208,12 +244,17 @@ export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
 
   return {
     hasSheet: true,
+    isStandardized: standardized,
     sheet: {
       id: candidate.id,
       name: candidate.name || '一层平面图',
-      imageUrl: activeImageUrl,
+      imageUrl: resolvedImageUrl,
+      previewImageUrl: activeImageUrl,
+      standardizedImageUrl,
+      standardizedMediaId: backdrop.standardizedMediaId,
+      activeBackdrop: backdrop.activeBackdrop,
       fileId: candidate.fileId,
-      mediaId: activeMediaId,
+      mediaId: resolvedMediaId,
       width: sheetW,
       height: sheetH,
       x: candidate.x,

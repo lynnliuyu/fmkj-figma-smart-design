@@ -88,6 +88,7 @@ vi.mock('@/lib/twin3d-server', () => ({
 
 import { encodeDoc } from '@/board/packs/smart-home/codec'
 import { createArea, createPoint, createSheet } from '@/board/packs/smart-home/ops'
+import { applyBackdropUpdateToBoard } from '@/lib/floorplan-backdrop'
 import { compactScene } from '@/lib/point-scene'
 import { POST as postGenerate } from '@/app/api/projects/[id]/twin-3d/generate/route'
 import { PUT as putData } from '@/app/api/projects/[id]/twin-3d/data/route'
@@ -98,7 +99,7 @@ import {
   Twin3dGenerateError,
 } from '@/lib/twin3d-vision'
 
-function buildRealScene() {
+function buildRealScene(standardized = true) {
   let doc = createSheet({ objects: [] }, { name: '一层图', fileId: 'sh-1' }).doc
   doc = createArea(doc, { x: 100, y: 100, w: 600, h: 420 }, 'living', '客厅').doc
   doc = createPoint(
@@ -106,9 +107,26 @@ function buildRealScene() {
     { symbolId: 'downlight', sizeCm: null, real: false, data: { deviceType: 'downlight' } },
     { x: 350, y: 280 },
   ).doc
-  return compactScene(encodeDoc(doc), {
+  const files = {
     'sh-1': { id: 'sh-1', dataURL: '/demo-plans/gy-1f-light.png', mimeType: 'image/png' },
-  })
+  }
+  if (!standardized) {
+    return compactScene(encodeDoc(doc), files)
+  }
+  const sheetObj = doc.objects.find((o) => o.kind === 'sheet')!
+  const updated = applyBackdropUpdateToBoard({
+    doc,
+    files,
+    sheetId: sheetObj.sheetId,
+    mode: 'standardized',
+    url: '/api/media/file/std-plan.png',
+    mediaId: 'std-1',
+    originalImageUrl: '/demo-plans/gy-1f-light.png',
+    originalMediaId: null,
+    standardizedImageUrl: '/api/media/file/std-plan.png',
+    standardizedMediaId: 'std-1',
+  })!
+  return compactScene(encodeDoc(updated.doc), updated.files)
 }
 
 const VALID_VISION_JSON = JSON.stringify({
@@ -148,11 +166,16 @@ const ONE_PIXEL_PNG = Buffer.from(
   'base64',
 )
 
-const makeImageLoader = () => async () => ({
-  buffer: ONE_PIXEL_PNG,
-  sourceWidth: 2400,
-  sourceHeight: 1600,
-})
+const makeImageLoader =
+  () =>
+  async (_opts?: {
+    sheet: { imageUrl: string; mediaId: string | null }
+    mediaAuthorization?: string
+  }) => ({
+    buffer: ONE_PIXEL_PNG,
+    sourceWidth: 2400,
+    sourceHeight: 1600,
+  })
 
 const makeExtractor =
   (opts: { delayMs?: number } = {}) =>
@@ -403,5 +426,86 @@ describe('POST /api/projects/[id]/twin-3d/generate 与积分/权限契约', () =
     )
     expect(res.status).toBe(400)
     expect(state.projects.get('proj-1')?.twin3d).toBeNull()
+  })
+
+  it('未完成规范复刻返回 400 FLOORPLAN_NOT_STANDARDIZED 且 0 扣费；切回原图仍强制使用规范化底图', async () => {
+    state.projects.set('proj-unstd', {
+      id: 'proj-unstd',
+      name: '未规范复刻项目',
+      status: 'active',
+      owner: 'user-owner',
+      collaborators: [],
+      pointMap: buildRealScene(false),
+      twin3d: null,
+      isDemoTemplate: false,
+    })
+
+    const loadSpy = vi.fn(makeImageLoader())
+    const extractSpy = vi.fn(makeExtractor())
+    const blocked = await generateProjectTwin3d({
+      projectId: 'proj-unstd',
+      user: { id: 'user-owner', aiCredits: 200 } as never,
+      deps: { loadImage: loadSpy, extractShell: extractSpy },
+    })
+    expect(blocked.status).toBe(400)
+    expect(blocked.body.ok).toBe(false)
+    if (!blocked.body.ok) {
+      expect(blocked.body.code).toBe('FLOORPLAN_NOT_STANDARDIZED')
+      expect(blocked.body.error).toContain('规范复刻')
+    }
+    expect(state.balance).toBe(200)
+    expect(state.ledger).toHaveLength(0)
+    expect(loadSpy).not.toHaveBeenCalled()
+    expect(extractSpy).not.toHaveBeenCalled()
+
+    // 已规范复刻但 2D 画布切回查看原图时，3D 识图依然强制使用规范化底图
+    let doc = createSheet({ objects: [] }, { name: '一层图', fileId: 'sh-raw' }).doc
+    doc = createArea(doc, { x: 100, y: 100, w: 600, h: 420 }, 'living', '客厅').doc
+    const baseFiles = {
+      'sh-raw': { id: 'sh-raw', dataURL: '/demo-plans/raw-noisy.png', mimeType: 'image/png' },
+    }
+    const sheetObj = doc.objects.find((o) => o.kind === 'sheet')!
+    const toggled = applyBackdropUpdateToBoard({
+      doc,
+      files: baseFiles,
+      sheetId: sheetObj.sheetId,
+      mode: 'original',
+      url: '/demo-plans/raw-noisy.png',
+      mediaId: 'orig-1',
+      originalImageUrl: '/demo-plans/raw-noisy.png',
+      originalMediaId: 'orig-1',
+      standardizedImageUrl: '/api/media/file/std-forced.png',
+      standardizedMediaId: 'std-forced-1',
+    })!
+    state.projects.set('proj-toggled', {
+      id: 'proj-toggled',
+      name: '切回原图但已复刻项目',
+      status: 'active',
+      owner: 'user-owner',
+      collaborators: [],
+      pointMap: compactScene(encodeDoc(toggled.doc), toggled.files),
+      twin3d: null,
+      isDemoTemplate: false,
+    })
+
+    const loadToggled = vi.fn(makeImageLoader())
+    const extractToggled = vi.fn(makeExtractor())
+    const okRes = await generateProjectTwin3d({
+      projectId: 'proj-toggled',
+      user: { id: 'user-owner', aiCredits: 200 } as never,
+      deps: { loadImage: loadToggled, extractShell: extractToggled },
+    })
+    expect(okRes.status).toBe(200)
+    expect(okRes.body.ok).toBe(true)
+    expect(loadToggled).toHaveBeenCalledTimes(1)
+    expect(loadToggled.mock.calls[0]?.[0]?.sheet).toMatchObject({
+      imageUrl: '/api/media/file/std-forced.png',
+      mediaId: 'std-forced-1',
+    })
+    expect(extractToggled).toHaveBeenCalledTimes(1)
+    expect(extractToggled.mock.calls[0]?.[0]?.backdropImageUrl).toBe(
+      '/api/media/file/std-forced.png',
+    )
+    expect(state.balance).toBe(120)
   })
 })

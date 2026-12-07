@@ -1,6 +1,7 @@
 import sharp from 'sharp'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { applyStandardizedSheetToStoredScene } from '@/lib/floorplan-backdrop'
 import { analyzeScene, buildSheetElements, type StoredScene } from '@/lib/point-scene'
 import { quoteTotals } from '@/lib/quotes'
 
@@ -20,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   find: vi.fn(),
   count: vi.fn(),
   getCatalog: vi.fn(),
+  loadImageDataUrlForVision: vi.fn(),
+  callVision: vi.fn(),
 }))
 
 vi.mock('@/lib/pg-row-lock', () => ({
@@ -36,6 +39,15 @@ vi.mock('@/lib/cached-data', () => ({
   getCompanyInfo: vi.fn(async () => ({ quoteNotes: null })),
   resolveMediaUrl: vi.fn((v: unknown) => (typeof v === 'string' ? v : null)),
 }))
+
+vi.mock('../vision', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('../vision')>()
+  return {
+    ...orig,
+    loadImageDataUrlForVision: mocks.loadImageDataUrlForVision,
+    callVision: mocks.callVision,
+  }
+})
 
 const storedQuote = () => ({
   id: 'q1',
@@ -104,6 +116,8 @@ beforeEach(() => {
   mocks.find.mockReset().mockResolvedValue({ docs: [], totalDocs: 0 })
   mocks.count.mockReset().mockResolvedValue({ totalDocs: 0 })
   mocks.getCatalog.mockReset().mockResolvedValue([product('p1', 'switch-3', 100)])
+  mocks.loadImageDataUrlForVision.mockReset().mockResolvedValue('data:image/png;base64,ZmFrZQ==')
+  mocks.callVision.mockReset()
   mocks.findByID.mockResolvedValue(storedQuote())
   // 假集合 hook：按写库的明细重算合计，模拟 Quotes.beforeChange 的行为
   mocks.update.mockImplementation(async ({ data }: { data: never }) => {
@@ -378,6 +392,27 @@ it('MCP 上传方图后保存并列出内容框，按原图坐标导入点位与
     points: [{ type: 'switch-2', x: 0.2, y: 0.4 }],
     areas: [{ name: '客厅', rect: [0.1, 0.2, 0.5, 0.7] }],
   }
+
+  // 未规范复刻前：import_points_json 必须拦截并拒绝写入 AI 点位
+  const blockedBeforeStd = await coreToolHandlers.import_points_json(
+    { jsonText: JSON.stringify(payload), coordSpace: 'source' },
+    context,
+  )
+  expect(blockedBeforeStd.result).toMatchObject({
+    ok: false,
+    code: 'FLOORPLAN_NOT_STANDARDIZED',
+  })
+  expect(analyzeScene(scene).points).toHaveLength(0)
+
+  // 完成规范复刻后：按原图与画布坐标导入均放行
+  scene = applyStandardizedSheetToStoredScene({
+    stored: scene,
+    sheetId,
+    standardizedUrl: '/api/media/file/std-square.png',
+    standardizedMediaId: mediaId,
+    originalImageUrl: `/api/media/file/${media!.filename}`,
+    originalMediaId: mediaId,
+  })!.pointMap
   const result = await coreToolHandlers.import_points_json(
     { jsonText: JSON.stringify(payload), coordSpace: 'source' },
     context,
@@ -408,4 +443,108 @@ it('MCP 上传方图后保存并列出内容框，按原图坐标导入点位与
     context,
   )
   expect(analyzeScene(scene).points.at(-1)?.rx).toBeCloseTo(0.2)
+})
+
+describe('底图规范复刻前置门禁：AI 点位生成拦截 vs 人工手动改点放行', () => {
+  it('未规范复刻时 plan_points_with_vision 与 add_floor_sheet AI 导入均拦截且 0 调视觉模型；人工 edit_point_map 不受限', async () => {
+    const projectId = 'proj-ai-gate'
+    let scene: StoredScene = {
+      elements: buildSheetElements({
+        index: 0,
+        name: '一层原图',
+        fileId: 'sh-raw',
+        mediaId: 'm-raw',
+      }),
+      files: {
+        'sh-raw': { id: 'sh-raw', dataURL: '/api/media/file/raw.png', mimeType: 'image/png' },
+      },
+    }
+    const rawSheet = analyzeScene(scene).sheets[0]!
+    const rawSheetId = rawSheet.id
+    mocks.findByID.mockImplementation(async () => ({
+      id: projectId,
+      name: '规范门槛测试',
+      status: 'active',
+      owner: userId,
+      pointMap: scene,
+    }))
+    mocks.update.mockImplementation(async ({ data }) => {
+      scene = data.pointMap
+      return { id: projectId, status: 'active', pointMap: scene }
+    })
+
+    const visionCtx = {
+      ...ctx(),
+      projectId,
+      visionModels: [{ id: 'mock-vision', name: 'MockVision', cost: 0 }] as never,
+    }
+
+    // 1. plan_points_with_vision 对未规范复刻底图直接返回 FLOORPLAN_NOT_STANDARDIZED，不调用视觉模型
+    const blockedVision = await coreToolHandlers.plan_points_with_vision({}, visionCtx)
+    expect(blockedVision.result).toMatchObject({
+      ok: false,
+      code: 'FLOORPLAN_NOT_STANDARDIZED',
+    })
+    expect(mocks.callVision).not.toHaveBeenCalled()
+    expect(analyzeScene(scene).points).toHaveLength(0)
+
+    // 2. add_floor_sheet 对已有未规范图纸执行 AI 点位导入同样拦截，0 改库
+    const blockedAdd = await coreToolHandlers.add_floor_sheet(
+      {
+        url: '/api/media/file/raw.png',
+        mediaId: 'm-raw',
+        importMode: 'all',
+        detectedPoints: [{ type: 'switch-2', x: 0.3, y: 0.4 }],
+      },
+      visionCtx,
+    )
+    expect(blockedAdd.result).toMatchObject({
+      ok: false,
+      code: 'FLOORPLAN_NOT_STANDARDIZED',
+    })
+    expect(mocks.update).not.toHaveBeenCalled()
+
+    // 3. 人工手动添加点位（edit_point_map）对未规范化底图完全不受限
+    const manualRes = await pointMapToolHandlers.edit_point_map(
+      {
+        add: [{ type: 'touch-panel', sheetId: rawSheetId }],
+      },
+      visionCtx,
+    )
+    expect(manualRes.result).not.toHaveProperty('error')
+    expect(analyzeScene(scene).points).toHaveLength(1)
+
+    // 4. 完成规范复刻后哪怕 2D 画布切回原图，视觉布点也放行且强制读取 standardizedImageUrl
+    scene = applyStandardizedSheetToStoredScene({
+      stored: scene,
+      sheetId: rawSheetId,
+      standardizedUrl: '/api/media/file/std-plan.png',
+      standardizedMediaId: 'm-std',
+      originalImageUrl: '/api/media/file/raw.png',
+      originalMediaId: 'm-raw',
+    })!.pointMap
+    const rawSheetEl = scene.elements.find((e) => e.id === rawSheet.elementId)!
+    rawSheetEl.customData = { ...(rawSheetEl.customData ?? {}), activeBackdrop: 'original' }
+    scene.files['sh-raw'] = {
+      id: 'sh-raw',
+      dataURL: '/api/media/file/raw.png',
+      mimeType: 'image/png',
+    }
+
+    mocks.callVision.mockResolvedValue({
+      text: JSON.stringify({
+        drawingType: 'pure_floor_plan',
+        placements: [{ deviceType: 'ap-node', x: 0.45, y: 0.35, room: '客厅', reason: '覆盖全屋' }],
+        notes: 'ok',
+      }),
+      model: 'mock-vision',
+    })
+
+    const allowedVision = await coreToolHandlers.plan_points_with_vision({}, visionCtx)
+    expect(allowedVision.result).toMatchObject({ created: 1 })
+    expect(mocks.loadImageDataUrlForVision).toHaveBeenCalledWith(
+      expect.objectContaining({ url: '/api/media/file/std-plan.png' }),
+      2048,
+    )
+  })
 })

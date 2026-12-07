@@ -1,5 +1,9 @@
 import { relId } from '@/lib/access'
 import { withPrepaidAi } from '@/lib/credit-charge'
+import {
+  FLOORPLAN_NOT_STANDARDIZED_CODE,
+  FLOORPLAN_STANDARDIZE_REQUIRED_FOR_3D_ERROR,
+} from '@/lib/floorplan-backdrop'
 import { getPayloadClient } from '@/lib/payload'
 import { canEditProject, type CollaboratorItem } from '@/lib/project-access'
 import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
@@ -129,6 +133,16 @@ export async function generateProjectTwin3d(opts: {
         ok: false,
         code: 'FLOORPLAN_MISSING',
         error: '项目尚未上传户型图，请先在 2D 点位图上传真实户型图后再生成 3D 空间（本次未扣费）',
+      },
+    }
+  }
+  if (!inspected.isStandardized) {
+    return {
+      status: 400,
+      body: {
+        ok: false,
+        code: FLOORPLAN_NOT_STANDARDIZED_CODE,
+        error: FLOORPLAN_STANDARDIZE_REQUIRED_FOR_3D_ERROR,
       },
     }
   }

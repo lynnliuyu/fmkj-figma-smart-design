@@ -56,6 +56,7 @@ vi.mock('../quotes/actions', () => ({
 import { ProposalDisplayProfileSwitcher } from '@/app/(frontend)/print/projects/[id]/proposal/display-profile-switcher'
 import { encodeDoc } from '@/board/packs/smart-home/codec'
 import { createPoint, createSheet } from '@/board/packs/smart-home/ops'
+import { AI_PAGE_ACTION } from '@/lib/ai-bridge'
 import { compactScene, type StoredScene } from '@/lib/point-scene'
 
 import { PointMapStatusBar } from './editor-status-bar'
@@ -571,5 +572,171 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
     expect(rootEl?.className).toContain('overflow-hidden')
     expect(rootEl?.className).not.toContain('calc(100dvh-5.25rem)')
     expect(rootEl?.className).not.toContain('calc(100dvh-2.5rem)')
+  })
+
+  it('未完成规范复刻时工具栏「智能生成点位」与 AI generate-points 均拦截并弹出复刻确认，复刻后放行生成且不限手工操作', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/point-map/standardize')) {
+        const parsedBody =
+          typeof init?.body === 'string'
+            ? (JSON.parse(init.body) as { sheetId?: string })
+            : { sheetId: undefined }
+        const actualSheetId = parsedBody.sheetId || 'sheet-1'
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            charged: 2,
+            balanceAfter: 198,
+            sheetId: actualSheetId,
+            mediaId: 'std-media-1',
+            url: '/api/media/file/std-floor.png',
+            originalImageUrl: '/sample-floor.png',
+            originalMediaId: 'm1',
+            standardizedImageUrl: '/api/media/file/std-floor.png',
+            standardizedMediaId: 'std-media-1',
+            revision: 'rev-std-2',
+            savedAt: '2026-12-07T12:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(
+        JSON.stringify({ ok: true, savedAt: '2026-12-07T12:00:00.000Z', revision: 'rev-save' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    try {
+      await mount(
+        <PointMapEditor
+          projectId="proj-1"
+          projectName="湖山赋"
+          platform={null}
+          initialScene={SCENE}
+          serverRevision="rev-1"
+          warnings={[]}
+          needsSave={false}
+          products={[]}
+          initialDefaults={{}}
+          quotes={[]}
+          readOnly={false}
+          plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
+        />,
+      )
+
+      const autoGenBtn = container.querySelector(
+        '[data-slot="point-map-auto-generate-button"]',
+      ) as HTMLButtonElement | null
+      expect(autoGenBtn).not.toBeNull()
+
+      // 1. 未规范复刻时点击工具栏「智能生成点位」：拦截自动布点并弹出规范复刻弹窗，原 2 个点位保持不变
+      await click(autoGenBtn!)
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.stringContaining('请先规范复刻底图'),
+        }),
+      )
+      expect(
+        document.body.querySelector('dialog[open] [data-slot="point-map-confirm-standardize"]'),
+      ).not.toBeNull()
+      expect(container.querySelector('[data-slot="point-map-statusbar"]')?.textContent).toContain(
+        '2 点位',
+      )
+
+      // 取消弹窗后通过 AI 侧栏事件 generate-points 触发：同样被拦截并打开规范复刻弹窗
+      const cancelStdBtn = Array.from(document.body.querySelectorAll('dialog[open] button')).find(
+        (b) => b.textContent?.trim() === '取消',
+      )
+      expect(cancelStdBtn).toBeTruthy()
+      await click(cancelStdBtn!)
+      expect(
+        document.body.querySelector('dialog[open] [data-slot="point-map-confirm-standardize"]'),
+      ).toBeNull()
+
+      toastMock.mockClear()
+      await act(async () => {
+        window.dispatchEvent(
+          new CustomEvent(AI_PAGE_ACTION, {
+            detail: { action: 'generate-points', projectId: 'proj-1' },
+          }),
+        )
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.stringContaining('请先规范复刻底图'),
+        }),
+      )
+      const confirmStdBtn = document.body.querySelector(
+        'dialog[open] [data-slot="point-map-confirm-standardize"]',
+      ) as HTMLButtonElement | null
+      expect(confirmStdBtn).not.toBeNull()
+
+      // 手工切换绘制工具等交互依然不受限
+      const selectBtn = container.querySelector('button[aria-label="选择与移动"]')
+      expect(selectBtn?.getAttribute('aria-pressed')).toBe('true')
+
+      // 2. 确认完成规范复刻（扣 2 积分）
+      await click(confirmStdBtn!)
+      expect(
+        fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/point-map/standardize')),
+      ).toHaveLength(1)
+
+      // 3. 复刻完成后再次点「智能生成点位」：放行打开确认生成点位弹窗并可成功生成点位
+      await click(autoGenBtn!)
+      expect(
+        document.body.querySelector('dialog[open] [data-slot="point-map-confirm-standardize"]'),
+      ).toBeNull()
+      const confirmAutoGenBtn = Array.from(
+        document.body.querySelectorAll('dialog[open] button'),
+      ).find((b) => b.textContent?.includes('确认覆盖并生成'))
+      expect(confirmAutoGenBtn).toBeTruthy()
+      await click(confirmAutoGenBtn!)
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.anything(),
+        }),
+      )
+      // 状态栏点位数已从 2 变为智能生成后的点位数
+      expect(
+        container.querySelector('[data-slot="point-map-statusbar"]')?.textContent,
+      ).not.toContain('全部 · 2 点位')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('携带 action=standardize 参数打开未规范项目时自动弹出规范复刻确认', async () => {
+    await mount(
+      <PointMapEditor
+        projectId="proj-1"
+        projectName="湖山赋"
+        platform={null}
+        initialScene={SCENE}
+        serverRevision="rev-1"
+        warnings={[]}
+        needsSave={false}
+        products={[]}
+        initialDefaults={{}}
+        quotes={[]}
+        initialFocus={{
+          quoteId: null,
+          sheet: null,
+          area: null,
+          point: null,
+          scope: null,
+          action: 'standardize',
+        }}
+        readOnly={false}
+        plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
+      />,
+    )
+
+    expect(
+      document.body.querySelector('[data-slot="point-map-confirm-standardize"]'),
+    ).not.toBeNull()
   })
 })
