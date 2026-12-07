@@ -15,8 +15,9 @@ on:
   # 只保留手动触发 —— 不再跟着每次 push 自动跑，那正是烧额度的原因。
   workflow_dispatch:
 
+# 与 ci-selfhosted.yml 对齐同一 group 键 —— 同一分支只跑一条，避免两边同时消耗。
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
