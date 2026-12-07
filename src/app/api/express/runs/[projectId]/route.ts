@@ -46,6 +46,17 @@ export async function POST(
   }
 
   const body = (await request.json().catch(() => null)) as { action?: unknown } | null
+  if (
+    body?.action !== undefined &&
+    body.action !== null &&
+    body.action !== 'retry' &&
+    body.action !== 'generate3d'
+  ) {
+    return Response.json(
+      { ok: false, error: '不支持的操作类型，仅支持 retry 或 generate3d' },
+      { status: 400, headers: NO_STORE },
+    )
+  }
   const action = body?.action === 'generate3d' ? 'generate3d' : 'retry'
   const { projectId } = await params
   const res = await continueExpressRun({

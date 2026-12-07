@@ -199,6 +199,7 @@ export async function generateProjectTwin3d(opts: {
   const cost = getTwin3dGenerateCost()
   const extractShell = opts.deps?.extractShell ?? extractTwin3dShellFromFloorplan
   const assemblePayload = opts.deps?.assemblePayload ?? assembleProjectTwinPayload
+  let enteredRun = false
 
   try {
     const { result, balance } = await withPrepaidAi(
@@ -209,6 +210,7 @@ export async function generateProjectTwin3d(opts: {
         reason: `${TWIN_3D_GENERATE_REASON} · ${rawProject.name.slice(0, 40)}`,
       },
       async () => {
+        enteredRun = true
         const extracted = await extractShell({
           userId,
           sheet: inspected.sheet!,
@@ -289,18 +291,19 @@ export async function generateProjectTwin3d(opts: {
 
     const status =
       typeof errStatus === 'number' && errStatus >= 400 && errStatus < 600 ? errStatus : 500
-    const message =
+    const baseMessage =
       error instanceof Error && /[\u4e00-\u9fff]/.test(error.message)
         ? error.message
-        : '3D 空间生成失败，扣除的积分已自动退还'
+        : enteredRun
+          ? '3D 空间生成失败，扣除的积分已自动退还'
+          : '3D 空间生成失败，本次未扣除积分'
     return {
       status,
       body: {
         ok: false,
         code: error instanceof Twin3dGenerateError ? error.code : undefined,
-        error: message,
-        refunded: true,
-        refundedCredits: cost,
+        error: baseMessage,
+        ...(enteredRun ? { refunded: true, refundedCredits: cost } : {}),
       },
     }
   } finally {

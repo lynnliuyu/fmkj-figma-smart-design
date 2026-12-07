@@ -8,11 +8,51 @@ export type WorkspaceAccessInput = {
 
 export const DESKTOP_ONLY_ERROR = '工作台仅支持 Eevee 桌面客户端'
 
+/** 将站内路径先去除 query/hash、安全解码再做 POSIX 段归一化，防止 `/express/../projects` 或 `/express/%2e%2e/projects` 绕过门禁。 */
+function normalizeExpressCandidatePath(pathname: unknown): string | null {
+  if (typeof pathname !== 'string' || !pathname.startsWith('/') || pathname.startsWith('//')) {
+    return null
+  }
+  if (/[\\\u0000-\u001f\u007f]/.test(pathname)) return null
+  const rawPath = pathname.split(/[?#]/)[0] || '/'
+
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(rawPath)
+  } catch {
+    return null
+  }
+  if (!decoded.startsWith('/') || decoded.startsWith('//')) return null
+  if (/[\\\u0000-\u001f\u007f]/.test(decoded)) return null
+
+  const segments: string[] = []
+  for (const seg of decoded.split('/')) {
+    if (!seg || seg === '.') continue
+    if (seg === '..') {
+      segments.pop()
+      continue
+    }
+    // 拒绝双重 URL 编码夹带的路径穿越/分隔符（如 %252e%252e 或 %252f）
+    if (seg.includes('%')) {
+      try {
+        const nested = decodeURIComponent(seg)
+        if (nested === '.' || nested === '..' || nested.includes('/') || nested.includes('\\')) {
+          return null
+        }
+      } catch {
+        return null
+      }
+    }
+    segments.push(seg)
+  }
+  return `/${segments.join('/')}`
+}
+
 /** 判断路径是否属于网页极速全自动出方案入口（`/express` 及 `/express/*`）。 */
 export function isExpressRoutePath(pathname: unknown): boolean {
-  if (typeof pathname !== 'string') return false
-  const cleanPath = pathname.split(/[?#]/)[0] || '/'
-  return cleanPath === '/express' || cleanPath.startsWith('/express/')
+  const normalized = normalizeExpressCandidatePath(pathname)
+  if (!normalized) return false
+  return normalized === '/express' || normalized.startsWith('/express/')
 }
 
 /** 从 URL search 参数判断登录/注册后的目标是否为站内极速方案路由（防开放重定向及工作台越权）。 */

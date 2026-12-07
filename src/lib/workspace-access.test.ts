@@ -134,15 +134,33 @@ describe('isWorkspacePagePath & isWorkspaceProtectedPath', () => {
     }
 
     expect(isExpressRoutePath('/express')).toBe(true)
+    expect(isExpressRoutePath('/express/')).toBe(true)
     expect(isExpressRoutePath('/express/proj-1')).toBe(true)
+    expect(isExpressRoutePath('/express/proj-1?step=2#preview')).toBe(true)
+    expect(isExpressRoutePath('/express/./proj-1')).toBe(true)
+    expect(isExpressRoutePath('/express/../projects')).toBe(false)
+    expect(isExpressRoutePath('/express/%2e%2e/projects')).toBe(false)
+    expect(isExpressRoutePath('/express/%2E%2E/projects')).toBe(false)
+    expect(isExpressRoutePath('/express/%252e%252e/projects')).toBe(false)
+    expect(isExpressRoutePath('/express/%2e%2e')).toBe(false)
+    expect(isExpressRoutePath('/express-fake')).toBe(false)
+    expect(isExpressRoutePath('//evil.com/express')).toBe(false)
+    expect(isExpressRoutePath('/\\evil.com/express')).toBe(false)
     expect(isExpressRoutePath('/projects')).toBe(false)
     expect(hasExpressLoginTarget('?from=/express')).toBe(true)
     expect(hasExpressLoginTarget('?next=/express/p1')).toBe(true)
+    expect(hasExpressLoginTarget('?from=/express/../projects')).toBe(false)
+    expect(hasExpressLoginTarget('?from=/express/%2e%2e/projects')).toBe(false)
+    expect(hasExpressLoginTarget('?next=/express/%252e%252e/projects')).toBe(false)
     expect(hasExpressLoginTarget('?from=/projects')).toBe(false)
     expect(hasExpressLoginTarget('?from=//evil.com')).toBe(false)
     expect(isWorkspaceProtectedPath('/login', '?from=/express')).toBe(false)
+    expect(isWorkspaceProtectedPath('/login', '?from=/express/../projects')).toBe(true)
+    expect(isWorkspaceProtectedPath('/login', '?from=/express/%2e%2e/projects')).toBe(true)
     expect(isWorkspaceProtectedPath('/login', '?from=/projects')).toBe(true)
     expect(isWorkspaceProtectedPath('/auth/login', '?from=/express')).toBe(false)
+    expect(isWorkspaceProtectedPath('/auth/login', '?from=/express/../projects')).toBe(true)
+    expect(isWorkspaceProtectedPath('/auth/login', '?from=/express/%2e%2e/projects')).toBe(true)
     expect(isWorkspaceProtectedPath('/auth/login', '?from=/projects/p1/quotes')).toBe(true)
   })
 })
@@ -206,6 +224,30 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     )
     expect(desktopOk.status).toBe(200)
     expect(desktopOk.headers.get('x-middleware-rewrite')).toBeNull()
+
+    for (const traversalFrom of ['/express/../projects', '/express/%2e%2e/projects']) {
+      const blockedLogin = await proxy(
+        new NextRequest(`http://127.0.0.1:3000/login?from=${encodeURIComponent(traversalFrom)}`, {
+          method: 'GET',
+          headers: { 'user-agent': CHROME_UA },
+        }),
+      )
+      expect(blockedLogin.status).toBe(200)
+      expect(blockedLogin.headers.get('x-middleware-rewrite')).toContain(
+        '/desktop-only?variant=login',
+      )
+
+      const blockedAuthPost = await proxy(
+        new NextRequest(
+          `http://127.0.0.1:3000/auth/login?from=${encodeURIComponent(traversalFrom)}`,
+          {
+            method: 'POST',
+            headers: { 'user-agent': CHROME_UA },
+          },
+        ),
+      )
+      expect(blockedAuthPost.status).toBe(403)
+    }
   })
 
   it('/auth/login POST rejects non-desktop UA with HTTP 403 before touching appAuth.login', async () => {

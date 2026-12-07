@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import { APIError } from 'payload'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { applyStandardizedSheetToStoredScene } from '@/lib/floorplan-backdrop'
@@ -30,16 +31,20 @@ const mockPayload = vi.hoisted(() => ({
       overrideAccess?: boolean
     }) => {
       if (collection === 'users') {
-        return id === 'u-owner'
-          ? { id: 'u-owner', aiCredits: state.balance, status: 'active' }
-          : id === 'u-other'
-            ? { id: 'u-other', aiCredits: 50, status: 'active' }
-            : null
+        if (id === 'u-owner') return { id: 'u-owner', aiCredits: state.balance, status: 'active' }
+        if (id === 'u-reader') return { id: 'u-reader', aiCredits: 50, status: 'active' }
+        if (id === 'u-other') return { id: 'u-other', aiCredits: 50, status: 'active' }
+        return null
       }
       if (collection === 'projects') {
         const doc = state.projects.get(id) ?? null
         if (!doc) return null
-        if (!overrideAccess && user?.id !== doc.owner) return null
+        if (!overrideAccess) {
+          const collabs = (doc.collaborators as { user: string; role: string }[] | undefined) ?? []
+          const isMember =
+            user?.id === doc.owner || collabs.some((c) => String(c.user) === String(user?.id))
+          if (!isMember) return null
+        }
         return structuredClone(doc)
       }
       if (collection === 'quotes') {
@@ -103,13 +108,24 @@ const mockPayload = vi.hoisted(() => ({
       collection,
       id,
       data,
+      user,
+      overrideAccess,
     }: {
       collection: string
       id: string
       data: Record<string, unknown>
+      user?: { id?: string }
+      overrideAccess?: boolean
     }) => {
       if (collection === 'projects') {
         const prev = state.projects.get(id) ?? { id }
+        if (!overrideAccess && user?.id && prev.owner && user.id !== prev.owner) {
+          const collabs = (prev.collaborators as { user: string; role: string }[] | undefined) ?? []
+          const match = collabs.find((c) => String(c.user) === String(user.id))
+          if (!match || match.role !== 'edit') {
+            throw new APIError('你对该项目仅有查看权限，无法修改', 403)
+          }
+        }
         const merged = { ...prev, ...data, updatedAt: '2026-12-07T00:05:00.000Z' }
         state.projects.set(id, merged)
         return structuredClone(merged)
@@ -150,7 +166,10 @@ vi.mock('@/lib/twin3d-server', () => ({
 }))
 
 import { POST as postCreateRun } from '@/app/api/express/runs/route'
-import { GET as getRunRoute } from '@/app/api/express/runs/[projectId]/route'
+import {
+  GET as getRunRoute,
+  POST as postContinueRun,
+} from '@/app/api/express/runs/[projectId]/route'
 import {
   continueExpressRun,
   createAndRunExpressPlan,
@@ -502,11 +521,20 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
     state.balance = 200
     const buffer = await makePngBuffer()
 
-    // 1. Step 1 失败 -> 不创建报价，不调 3D
-    const failStd = vi.fn(async () => ({
-      status: 502,
-      body: { ok: false as const, error: '复刻模型超时（已全额退还 2 积分）' },
-    }))
+    // 1. Step 1 失败 -> 不创建报价，不调 3D（模拟 withPrepaidAi 先扣 2 再全额退 2）
+    const failStd = vi.fn(async () => {
+      state.ledger.push({ user: 'u-owner', delta: -2, reason: '户型图规范复刻' })
+      state.ledger.push({ user: 'u-owner', delta: 2, reason: '失败退款 · 户型图规范复刻' })
+      return {
+        status: 502,
+        body: {
+          ok: false as const,
+          error: '复刻模型超时（已全额退还 2 积分）',
+          refunded: true,
+          refundedCredits: 2,
+        },
+      }
+    })
     const twinSpy = makeTwin3dSuccess(80)
     const r1 = await createAndRunExpressPlan({
       user: { id: 'u-owner' } as never,
@@ -521,6 +549,8 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
     if (!r1.body.ok) {
       expect(r1.body.snapshot?.run?.failedStep).toBe('standardize')
       expect(r1.body.snapshot?.run?.retryable).toBe(true)
+      expect(r1.body.snapshot?.run?.chargedCredits).toBe(2)
+      expect(r1.body.snapshot?.run?.refundedCredits).toBe(2)
     }
     expect(state.quotes.size).toBe(0)
     expect(twinSpy).not.toHaveBeenCalled()
@@ -547,11 +577,20 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       expect(r2.body.snapshot?.run?.refundedCredits).toBe(2)
     }
 
-    // 3. Step 3 失败 -> 保留 2D + 报价，3D 失败且不扣 80，然后断点 retry 成功
-    const failTwin = vi.fn(async () => ({
-      status: 503,
-      body: { ok: false as const, error: '3D 视觉模型忙（已全额退还 80 积分）' },
-    }))
+    // 3. Step 3 失败 -> 保留 2D + 报价，3D 失败且实际退还 80，然后断点 retry 成功
+    const failTwin = vi.fn(async () => {
+      state.ledger.push({ user: 'u-owner', delta: -80, reason: '生成 3D 空间' })
+      state.ledger.push({ user: 'u-owner', delta: 80, reason: '失败退款 · 生成 3D 空间' })
+      return {
+        status: 503,
+        body: {
+          ok: false as const,
+          error: '3D 视觉模型忙（已全额退还 80 积分）',
+          refunded: true,
+          refundedCredits: 80,
+        },
+      }
+    })
     const r3 = await createAndRunExpressPlan({
       user: { id: 'u-owner' } as never,
       role: 'owner',
@@ -572,6 +611,8 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       expect(snap.run?.status).toBe('partial_failed')
       expect(snap.run?.failedStep).toBe('twin3d')
       expect(snap.run?.retryable).toBe(true)
+      expect(snap.run?.chargedCredits).toBe(82)
+      expect(snap.run?.refundedCredits).toBe(80)
       expect(snap.quote).not.toBeNull()
 
       const retried = await continueExpressRun({
@@ -586,6 +627,10 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       expect(retried.status).toBe(200)
       expect(retried.body.ok).toBe(true)
       expect(state.balance).toBe(118)
+      if (retried.body.ok) {
+        expect(retried.body.snapshot.run?.chargedCredits).toBe(162)
+        expect(retried.body.snapshot.run?.refundedCredits).toBe(80)
+      }
     }
   })
 
@@ -614,5 +659,226 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       }),
     )
     expect(csrfPost.status).toBe(403)
+
+    const badActionPost = await postContinueRun(
+      new Request('http://127.0.0.1:3000/api/express/runs/p1', {
+        method: 'POST',
+        headers: { origin: 'http://127.0.0.1:3000', 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'unknown' }),
+      }),
+      { params: Promise.resolve({ projectId: 'p1' }) },
+    )
+    expect(badActionPost.status).toBe(400)
+  })
+
+  it('F1 只读协作者可 GET 查看结果，但 POST retry / generate3d 必须返回 403 且 0 改动 0 扣费', async () => {
+    state.balance = 100
+    const buffer = await makePngBuffer()
+    const stdSpy = makeStandardizeSuccess(2)
+    const twinSpy = makeTwin3dSuccess(80)
+
+    const created = await createAndRunExpressPlan({
+      user: { id: 'u-owner' } as never,
+      role: 'owner',
+      preset: 'light',
+      include3d: false,
+      image: { kind: 'buffer', buffer, mimeType: 'image/png' },
+      deps: {
+        standardize: stdSpy,
+        generateTwin3d: twinSpy,
+        getCatalog: async () => SAMPLE_CATALOG,
+      },
+    })
+    expect(created.status).toBe(200)
+    if (!created.body.ok) return
+    const { projectId } = created.body.snapshot
+    const stored = state.projects.get(projectId)!
+    state.projects.set(projectId, {
+      ...stored,
+      collaborators: [{ user: 'u-reader', role: 'read' }],
+    })
+
+    const ledgerCountBefore = state.ledger.length
+    state.currentUser = { id: 'u-reader', aiCredits: 50, status: 'active' }
+
+    const readerGet = await getRunRoute(
+      new Request(`http://127.0.0.1:3000/api/express/runs/${projectId}`),
+      { params: Promise.resolve({ projectId }) },
+    )
+    expect(readerGet.status).toBe(200)
+
+    for (const action of ['retry', 'generate3d'] as const) {
+      const readerPost = await postContinueRun(
+        new Request(`http://127.0.0.1:3000/api/express/runs/${projectId}`, {
+          method: 'POST',
+          headers: { origin: 'http://127.0.0.1:3000', 'content-type': 'application/json' },
+          body: JSON.stringify({ action }),
+        }),
+        { params: Promise.resolve({ projectId }) },
+      )
+      expect(readerPost.status).toBe(403)
+      const json = (await readerPost.json()) as { ok: boolean; error: string }
+      expect(json.ok).toBe(false)
+      expect(json.error).toContain('查看权限')
+    }
+    expect(state.ledger).toHaveLength(ledgerCountBefore)
+    expect(twinSpy).not.toHaveBeenCalled()
+  })
+
+  it('F2 幂等与 retry 边界：2D-only 已完成项目点 retry 不得补生 3D；已完成 3D 项目再点 retry/generate3d 均短路返回 409 且 0 扣费', async () => {
+    state.balance = 300
+    const buffer = await makePngBuffer()
+    const stdSpy = makeStandardizeSuccess(2)
+    const twinSpy = makeTwin3dSuccess(80)
+
+    const res2d = await createAndRunExpressPlan({
+      user: { id: 'u-owner' } as never,
+      role: 'owner',
+      preset: 'light',
+      include3d: false,
+      image: { kind: 'buffer', buffer, mimeType: 'image/png' },
+      deps: {
+        standardize: stdSpy,
+        generateTwin3d: twinSpy,
+        getCatalog: async () => SAMPLE_CATALOG,
+      },
+    })
+    expect(res2d.status).toBe(200)
+    if (!res2d.body.ok) return
+    const projectId = res2d.body.snapshot.projectId
+    expect(state.balance).toBe(298)
+
+    // 2D-only 已完成项目点 retry -> 409 NO_FAILED_STEP，不得自动补生 3D 或扣 80
+    const retryOn2dDone = await continueExpressRun({
+      projectId,
+      user: { id: 'u-owner' } as never,
+      action: 'retry',
+      deps: { generateTwin3d: twinSpy, getCatalog: async () => SAMPLE_CATALOG },
+    })
+    expect(retryOn2dDone.status).toBe(409)
+    expect(retryOn2dDone.body.ok).toBe(false)
+    if (!retryOn2dDone.body.ok) {
+      expect(retryOn2dDone.body.code).toBe('NO_FAILED_STEP')
+      expect(retryOn2dDone.body.snapshot?.run?.steps.twin3d).toBe('skipped')
+      expect(retryOn2dDone.body.snapshot?.twin3d).toBeNull()
+    }
+    expect(state.balance).toBe(298)
+    expect(twinSpy).not.toHaveBeenCalled()
+
+    // 显式 generate3d 成功一次（298 -> 218）
+    const add3dFirst = await continueExpressRun({
+      projectId,
+      user: { id: 'u-owner' } as never,
+      action: 'generate3d',
+      deps: { generateTwin3d: twinSpy, getCatalog: async () => SAMPLE_CATALOG },
+    })
+    expect(add3dFirst.status).toBe(200)
+    expect(state.balance).toBe(218)
+    expect(twinSpy).toHaveBeenCalledTimes(1)
+
+    // 已完成 3D 后再调 retry 与 generate3d 均强制短路返回 409，0 扣费
+    const retryAfterAllDone = await continueExpressRun({
+      projectId,
+      user: { id: 'u-owner' } as never,
+      action: 'retry',
+      deps: { generateTwin3d: twinSpy, getCatalog: async () => SAMPLE_CATALOG },
+    })
+    expect(retryAfterAllDone.status).toBe(409)
+    expect(state.balance).toBe(218)
+
+    const gen3dAgain = await continueExpressRun({
+      projectId,
+      user: { id: 'u-owner' } as never,
+      action: 'generate3d',
+      deps: { generateTwin3d: twinSpy, getCatalog: async () => SAMPLE_CATALOG },
+    })
+    expect(gen3dAgain.status).toBe(409)
+    if (!gen3dAgain.body.ok) {
+      expect(gen3dAgain.body.code).toBe('TWIN3D_ALREADY_COMPLETED')
+    }
+    expect(state.balance).toBe(218)
+    expect(twinSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('F3 同用户并发只执行一次（409 拒绝并发、0 建冗余项目）且 429 预扣前失败绝不记幻影退款', async () => {
+    state.balance = 300
+    const buffer = await makePngBuffer()
+    const twinSpy = makeTwin3dSuccess(80)
+
+    let releaseStd!: () => void
+    const gateStd = new Promise<void>((resolve) => {
+      releaseStd = resolve
+    })
+    const slowStd = vi.fn(
+      async ({ projectId }: { projectId: string }): Promise<StandardizeProjectResponse> => {
+        await gateStd
+        return makeStandardizeSuccess(2)({ projectId } as never)
+      },
+    )
+
+    const reqA = createAndRunExpressPlan({
+      user: { id: 'u-owner' } as never,
+      role: 'owner',
+      preset: 'light',
+      include3d: true,
+      image: { kind: 'buffer', buffer, mimeType: 'image/png' },
+      deps: {
+        standardize: slowStd,
+        generateTwin3d: twinSpy,
+        getCatalog: async () => SAMPLE_CATALOG,
+      },
+    })
+    const reqB = createAndRunExpressPlan({
+      user: { id: 'u-owner' } as never,
+      role: 'owner',
+      preset: 'light',
+      include3d: true,
+      image: { kind: 'buffer', buffer, mimeType: 'image/png' },
+      deps: {
+        standardize: slowStd,
+        generateTwin3d: twinSpy,
+        getCatalog: async () => SAMPLE_CATALOG,
+      },
+    })
+
+    // 释放并发门闩后，恰好一单成功（-82），另一单 409 并发拦截（0 项目、0 媒体、0 扣费）
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    releaseStd()
+    const [resA, resB] = await Promise.all([reqA, reqB])
+    expect(resA.status).toBe(200)
+    expect(resB.status).toBe(409)
+    expect(state.projects.size).toBe(1)
+    expect(state.balance).toBe(218)
+    expect(state.ledger.map((e) => e.delta)).toEqual([-2, -80])
+
+    // 验证当 Step 3 遇到未预扣的 429 拒绝时，refundedCredits 严格为 0（绝不出现幻影退款）
+    const okStd = makeStandardizeSuccess(2)
+    const reject429Twin = vi.fn(async () => ({
+      status: 429,
+      body: {
+        ok: false as const,
+        code: 'USER_GENERATION_IN_PROGRESS',
+        error: '你有其他 3D 空间正在生成中，请稍后再试',
+      },
+    }))
+    const res429 = await createAndRunExpressPlan({
+      user: { id: 'u-owner' } as never,
+      role: 'owner',
+      preset: 'light',
+      include3d: true,
+      image: { kind: 'buffer', buffer, mimeType: 'image/png' },
+      deps: {
+        standardize: okStd,
+        generateTwin3d: reject429Twin,
+        getCatalog: async () => SAMPLE_CATALOG,
+      },
+    })
+    expect(res429.status).toBe(429)
+    expect(state.balance).toBe(216)
+    if (!res429.body.ok) {
+      expect(res429.body.snapshot?.run?.chargedCredits).toBe(2)
+      expect(res429.body.snapshot?.run?.refundedCredits).toBe(0)
+      expect(res429.body.snapshot?.credits.refundedCredits).toBe(0)
+    }
   })
 })
