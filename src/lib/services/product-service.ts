@@ -70,8 +70,6 @@ export async function updateProductQuick(
         platforms: true,
         status: true,
         deviceType: true,
-        jdSkuId: true,
-        jdUrl: true,
         jdPriceSyncedAt: true,
         tags: true,
         updatedAt: true,

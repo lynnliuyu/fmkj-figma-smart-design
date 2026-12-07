@@ -8,7 +8,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const setActiveRightPanelMock = vi.fn()
-const BANNED_LEAKS = ['u.jd.com', 'union-click', 'jingfen', '返佣', '联盟', '推广']
+const BANNED_LEAKS = [
+  'u.jd.com',
+  'union-click',
+  'search.jd.com',
+  'jingfen',
+  'jdSkuId',
+  'jdUrl',
+  '返佣',
+  '联盟',
+  '佣金',
+  '推广',
+]
 
 vi.mock('@/lib/payload', () => ({
   getPayloadClient: vi.fn(),
@@ -73,7 +84,6 @@ const SAMPLE_PRODUCTS: CatalogProduct[] = [
     platforms: ['米家', 'Apple Home'],
     status: 'active',
     image: { id: 'img-1', url: '/media/switch.png', alt: '开关主图' },
-    jdUrl: null,
     hasJdLink: true,
     tags: [],
     description: null,
@@ -95,7 +105,6 @@ const SAMPLE_PRODUCTS: CatalogProduct[] = [
     platforms: ['米家'],
     status: 'active',
     image: null,
-    jdUrl: null,
     hasJdLink: false,
     tags: [],
     description: null,
@@ -266,5 +275,32 @@ describe('ProductCatalog & /catalog jd.com 直达按钮', () => {
     expect(html).toContain('rel="noopener noreferrer"')
     expect(html).toContain('aria-label="在京东查看 测试单品"')
     expect(html).toContain('jd.com')
+  })
+
+  it('工作区列表与公开图录序列化及 HTML 不包含任何京东直连字段或外链', async () => {
+    const serializedPayload = JSON.stringify(SAMPLE_PRODUCTS)
+    expect(serializedPayload).not.toContain('search.jd.com')
+    assertZeroLeaks(serializedPayload)
+
+    const listHtml = renderToStaticMarkup(
+      React.createElement(ProductListView, {
+        items: SAMPLE_PRODUCTS,
+        showStatus: true,
+        onOpen: () => {},
+      }),
+    )
+    const galleryHtml = renderToStaticMarkup(
+      React.createElement(ProductGalleryView, {
+        items: SAMPLE_PRODUCTS,
+        showStatus: false,
+        onOpen: () => {},
+      }),
+    )
+    assertZeroLeaks(listHtml)
+    assertZeroLeaks(galleryHtml)
+
+    vi.mocked(getCatalog).mockResolvedValueOnce(SAMPLE_PRODUCTS)
+    const publicHtml = renderToStaticMarkup(await PublicCatalogPage())
+    assertZeroLeaks(publicHtml)
   })
 })

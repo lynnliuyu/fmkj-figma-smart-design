@@ -4,7 +4,7 @@ import { CACHE_TAGS, companyUserTag } from '@/lib/cache-tags'
 import { deviceTypeOf } from '@/lib/device-types'
 import { memoize } from '@/lib/memo-cache'
 import { getPayloadClient } from '@/lib/payload'
-import { deriveHasJdLink, isAffiliateJdUrl } from '@/lib/product-jd'
+import { deriveHasJdLink } from '@/lib/product-jd'
 import type { Brand, Category, Media, Product, User } from '@/payload-types'
 import {
   parseAiModels,
@@ -47,11 +47,8 @@ export type CatalogProduct = {
   platforms: string[]
   status: string
   deviceType: string | null
-  /** 京东商品编号 / 链接：人工录入；私密返佣链接与 itemId 绝不进入缓存结构 */
-  jdSkuId?: string | null
-  jdUrl?: string | null
   jdPriceSyncedAt?: string | null
-  /** 是否配置了有效京东跳转目标（派生布尔标记，前端统一走 /go/p/[id]） */
+  /** 是否配置了有效京东跳转目标（派生布尔标记，成员侧绝不下发 jdSkuId / jdUrl，统一走 /go/p/[id]） */
   hasJdLink?: boolean
   tags: string[]
   updatedAt: string
@@ -75,7 +72,6 @@ export function toCatalogProduct(p: Product): CatalogProduct {
   const imgUrl = resolveMediaUrl(m)
   const logoUrl = resolveMediaUrl(logo)
   const deviceType = p.deviceType ?? null
-  const safeJdUrl = typeof p.jdUrl === 'string' && !isAffiliateJdUrl(p.jdUrl) ? p.jdUrl : null
   const hasJdLink = deriveHasJdLink({
     jdAffiliateUrl: p.jdAffiliateUrl,
     jdUrl: p.jdUrl,
@@ -96,8 +92,6 @@ export function toCatalogProduct(p: Product): CatalogProduct {
     platforms: (p.platforms ?? []) as string[],
     status: p.status ?? 'active',
     deviceType,
-    jdSkuId: p.jdSkuId ?? null,
-    jdUrl: safeJdUrl,
     jdPriceSyncedAt: p.jdPriceSyncedAt ?? null,
     hasJdLink,
     tags: (p.tags ?? []) as string[],
@@ -110,7 +104,7 @@ export function toCatalogProduct(p: Product): CatalogProduct {
   }
 }
 
-export const getCatalog = memoize('catalog-products-v7', [CACHE_TAGS.catalog], TTL, () =>
+export const getCatalog = memoize('catalog-products-v8', [CACHE_TAGS.catalog], TTL, () =>
   loadCatalog(),
 )
 

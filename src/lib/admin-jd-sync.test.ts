@@ -23,9 +23,12 @@ vi.mock('@astryxdesign/core/Toast', () => ({
 const BANNED_KEYWORDS = [
   'union-click',
   'u.jd.com',
+  'search.jd.com',
   'jingfen',
   'jdAffiliateUrl',
   'jdItemId',
+  'jdSkuId',
+  'jdUrl',
   '返佣',
   '联盟',
   '佣金',
@@ -237,7 +240,8 @@ describe('双角色与全链路零暴露校验', () => {
     }
   })
 
-  it('toCatalogProduct 与 presentProduct 绝不下发 jdItemId / jdAffiliateUrl 明文，只派生 hasJdLink', () => {
+  it('toCatalogProduct 与 presentProduct 绝不下发 jdSkuId / jdUrl / jdItemId / jdAffiliateUrl 明文，只派生 hasJdLink', () => {
+    const sampleSkuId = '100088899900'
     const rawDoc = {
       id: 'prod-1',
       name: '示例智能调光灯',
@@ -246,29 +250,33 @@ describe('双角色与全链路零暴露校验', () => {
       unit: '个',
       status: 'active',
       deviceType: 'light-dim',
+      jdSkuId: sampleSkuId,
+      jdUrl: 'https://search.jd.com/Search?keyword=%E7%A4%BA%E4%BE%8B%E7%81%AF',
       jdItemId: 'secret_item_abc',
       jdAffiliateUrl: 'https://union-click.jd.com/jdc?e=secret',
-      jdUrl: 'https://u.jd.com/accidental',
       updatedAt: '2026-12-07T00:00:00.000Z',
       createdAt: '2026-12-07T00:00:00.000Z',
     } as unknown as Product
 
     const cat = toCatalogProduct(rawDoc)
     expect(cat.hasJdLink).toBe(true)
+    expect('jdSkuId' in cat).toBe(false)
+    expect('jdUrl' in cat).toBe(false)
     expect('jdItemId' in cat).toBe(false)
     expect('jdAffiliateUrl' in cat).toBe(false)
-    expect(cat.jdUrl).toBeNull()
 
     const mpJson = JSON.stringify(presentProduct(cat, true))
     const catJson = JSON.stringify(cat)
     for (const text of [catJson, mpJson]) {
+      expect(text).not.toContain(sampleSkuId)
       for (const word of BANNED_KEYWORDS) {
         expect(text).not.toContain(word)
       }
     }
   })
 
-  it('ProductDetailDrawer 对普通成员不渲染管理员同步区，外链统一指去 /go/p/[id]', () => {
+  it('ProductDetailDrawer 对普通成员不渲染管理员同步区与京东直连明文，外链统一指去 /go/p/[id]', () => {
+    const sampleSkuId = '100088899900'
     const sample = toCatalogProduct({
       id: 'prod-99',
       name: '网关 Pro',
@@ -276,6 +284,8 @@ describe('双角色与全链路零暴露校验', () => {
       price: 599,
       unit: '个',
       status: 'active',
+      jdSkuId: sampleSkuId,
+      jdUrl: 'https://search.jd.com/Search?keyword=gw99',
       jdAffiliateUrl: 'https://u.jd.com/MustNotAppear',
       updatedAt: '2026-12-07T00:00:00.000Z',
       createdAt: '2026-12-07T00:00:00.000Z',
@@ -294,6 +304,7 @@ describe('双角色与全链路零暴露校验', () => {
     expect(html).toContain('href="/go/p/prod-99"')
     expect(html).toContain('去京东查看')
     expect(html).not.toContain('admin-jd-sync')
+    expect(html).not.toContain(sampleSkuId)
     for (const word of BANNED_KEYWORDS) {
       expect(html).not.toContain(word)
     }
