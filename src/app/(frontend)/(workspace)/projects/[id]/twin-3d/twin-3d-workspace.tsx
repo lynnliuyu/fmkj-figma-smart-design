@@ -31,11 +31,18 @@ import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/
 import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
 import { deviceTypeOf } from '@/lib/device-types'
+import {
+  FLOORPLAN_NOT_STANDARDIZED_CODE,
+  FLOORPLAN_STANDARDIZE_DEFAULT_COST,
+  FLOORPLAN_STANDARDIZE_REQUIRED_FOR_3D_ERROR,
+} from '@/lib/floorplan-backdrop'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
 
 export type FloorplanPreviewSummary = {
   hasSheet: boolean
+  isStandardized?: boolean
+  sheetId?: string | null
   sheetName: string | null
   imageUrl: string | null
   areaCount: number
@@ -59,6 +66,7 @@ export function Twin3dWorkspace({
   initialPayload,
   sheetPreview,
   generateCost,
+  standardizeCost = FLOORPLAN_STANDARDIZE_DEFAULT_COST,
   initialCredits,
 }: {
   projectId: string
@@ -69,15 +77,18 @@ export function Twin3dWorkspace({
   initialPayload: EeveeProjectTwinPayload | null
   sheetPreview: FloorplanPreviewSummary
   generateCost: number
+  standardizeCost?: number
   initialCredits: number
 }) {
   const router = useRouter()
   const showToast = useToast()
   const hostRef = useRef<Twin3dIframeHandle>(null)
   const generatingRef = useRef(false)
+  const standardizingRef = useRef(false)
   const { setImmersiveFullscreen } = useWorkspaceChrome()
 
   const [payload, setPayload] = useState<EeveeProjectTwinPayload | null>(initialPayload)
+  const [preview, setPreview] = useState<FloorplanPreviewSummary>(sheetPreview)
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d')
   const [pointsDrawerOpen, setPointsDrawerOpen] = useState(false)
@@ -86,9 +97,19 @@ export function Twin3dWorkspace({
   const [confirmMode, setConfirmMode] = useState<'create' | 'regenerate'>('create')
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState<string | null>(null)
+  const [standardizeOpen, setStandardizeOpen] = useState(false)
+  const [standardizing, setStandardizing] = useState(false)
+  const [standardizeError, setStandardizeError] = useState<string | null>(null)
   const [capturing, setCapturing] = useState(false)
   const [iframeReady, setIframeReady] = useState(false)
   const [lastSnapshot, setLastSnapshot] = useState<SavedSnapshotInfo | null>(null)
+
+  useEffect(() => {
+    setPreview(sheetPreview)
+  }, [sheetPreview])
+
+  const isStandardized = Boolean(preview.isStandardized)
+  const needsStandardize = preview.hasSheet && !isStandardized
 
   const areaNameById = useMemo(
     () => new Map((payload?.areas ?? []).map((a) => [a.id, a.name])),
@@ -138,15 +159,88 @@ export function Twin3dWorkspace({
     )
   }
 
+  const openStandardizeConfirm = () => {
+    if (readOnly || generating || standardizing || !preview.hasSheet) return
+    setStandardizeError(null)
+    setStandardizeOpen(true)
+  }
+
+  const handleConfirmStandardize = async () => {
+    if (readOnly || standardizingRef.current || !preview.hasSheet) return
+    standardizingRef.current = true
+    setStandardizing(true)
+    setStandardizeError(null)
+    try {
+      const res = await fetch(`/api/projects/${projectId}/point-map/standardize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(preview.sheetId ? { sheetId: preview.sheetId } : {}),
+      })
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        error?: string
+        standardizedImageUrl?: string | null
+        url?: string | null
+        balanceAfter?: number | null
+        currentBalance?: number
+        charged?: number
+      } | null
+
+      if (!res.ok || !json?.ok || !(json.standardizedImageUrl ?? json.url)) {
+        if (typeof json?.currentBalance === 'number') {
+          setCredits(json.currentBalance)
+        }
+        const errMsg = json?.error || '底图规范复刻失败，请稍后重试'
+        setStandardizeError(errMsg)
+        showToast({ body: errMsg, type: 'error' })
+        return
+      }
+
+      if (typeof json.balanceAfter === 'number') {
+        setCredits(json.balanceAfter)
+      } else {
+        setCredits((prev) => Math.max(0, prev - (json.charged ?? standardizeCost)))
+      }
+      const nextUrl = json.standardizedImageUrl ?? json.url ?? preview.imageUrl
+      setPreview((prev) => ({
+        ...prev,
+        isStandardized: true,
+        imageUrl: nextUrl,
+      }))
+      setStandardizeOpen(false)
+      showToast({
+        body: `底图规范复刻完成（已扣 ${json.charged ?? standardizeCost} 积分），现在可以直接生成 3D 空间`,
+      })
+      router.refresh()
+    } catch {
+      const errMsg = '网络异常，规范复刻未完成（若已预扣将自动退还）'
+      setStandardizeError(errMsg)
+      showToast({ body: errMsg, type: 'error' })
+    } finally {
+      standardizingRef.current = false
+      setStandardizing(false)
+    }
+  }
+
   const openGenerateConfirm = (mode: 'create' | 'regenerate') => {
-    if (readOnly || generating || !sheetPreview.hasSheet) return
+    if (readOnly || generating || !preview.hasSheet) return
+    if (needsStandardize) {
+      showToast({ body: FLOORPLAN_STANDARDIZE_REQUIRED_FOR_3D_ERROR, type: 'info' })
+      openStandardizeConfirm()
+      return
+    }
     setConfirmMode(mode)
     setGenerateError(null)
     setConfirmOpen(true)
   }
 
   const handleConfirmGenerate = async () => {
-    if (readOnly || generatingRef.current || !sheetPreview.hasSheet) return
+    if (readOnly || generatingRef.current || !preview.hasSheet) return
+    if (needsStandardize) {
+      setConfirmOpen(false)
+      openStandardizeConfirm()
+      return
+    }
     generatingRef.current = true
     setGenerating(true)
     setGenerateError(null)
@@ -158,6 +252,7 @@ export function Twin3dWorkspace({
       })
       const json = (await res.json().catch(() => null)) as {
         ok?: boolean
+        code?: string
         error?: string
         charged?: number
         balanceAfter?: number | null
@@ -170,6 +265,12 @@ export function Twin3dWorkspace({
           setCredits(json.currentBalance)
         }
         const errMsg = json?.error || '生成 3D 空间失败，请稍后重试'
+        if (json?.code === FLOORPLAN_NOT_STANDARDIZED_CODE) {
+          setPreview((prev) => ({ ...prev, isStandardized: false }))
+          setConfirmOpen(false)
+          setStandardizeError(null)
+          setStandardizeOpen(true)
+        }
         setGenerateError(errMsg)
         showToast({ body: errMsg, type: 'error' })
         return
@@ -258,7 +359,7 @@ export function Twin3dWorkspace({
         header={
           <DialogHeader
             title={confirmMode === 'regenerate' ? '确认重新生成 3D 空间' : '确认生成本项目 3D 空间'}
-            subtitle={`基于「${sheetPreview.sheetName || '本项目户型图'}」AI 重建真实墙体、门窗与房间布局`}
+            subtitle={`基于「${preview.sheetName || '本项目户型图'}」（已规范复刻）AI 重建真实墙体、门窗与房间布局`}
             onOpenChange={(open) => {
               if (!generating) setConfirmOpen(open)
             }}
@@ -381,10 +482,125 @@ export function Twin3dWorkspace({
     </Dialog>
   )
 
+  const standardizeConfirmModal = (
+    <Dialog
+      isOpen={standardizeOpen}
+      onOpenChange={(open) => {
+        if (!standardizing) setStandardizeOpen(open)
+      }}
+      width={460}
+    >
+      <Layout
+        header={
+          <DialogHeader
+            title="请先规范复刻底图"
+            subtitle={`对「${preview.sheetName || '本项目户型图'}」重绘繁梦标准建筑白底图（保留原图不覆盖）`}
+            onOpenChange={(open) => {
+              if (!standardizing) setStandardizeOpen(open)
+            }}
+            endContent={
+              <div className="flex items-center gap-1.5 rounded-xl border bg-muted/40 px-3 py-1.5 text-xs">
+                <Coins className="size-3.5 text-primary" />
+                <span className="font-medium tabular-nums">
+                  余额 {credits.toLocaleString('zh-CN')} 积分
+                </span>
+              </div>
+            }
+          />
+        }
+        content={
+          <LayoutContent padding={5}>
+            <div data-slot="twin3d-standardize-confirm-dialog" className="space-y-4 text-sm">
+              <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3.5 text-xs leading-relaxed text-muted-foreground">
+                <div className="flex items-start gap-2 font-medium text-foreground">
+                  <Coins className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span>
+                    本次规范复刻将消耗{' '}
+                    <strong className="tabular-nums">{standardizeCost} 积分</strong>
+                    （完成后立即可点击生成 {generateCost} 积分 3D 空间）
+                  </span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
+                  <span>
+                    <strong>失败自动全额退还：</strong>
+                    若生成异常系统将自动全额退还 {standardizeCost} 积分；原底图完整保留，可随时在 2D
+                    点位图切换查看。
+                  </span>
+                </div>
+              </div>
+
+              {standardizeError ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <span>{standardizeError}</span>
+                </div>
+              ) : null}
+
+              {standardizing ? (
+                <div
+                  aria-live="polite"
+                  className="flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-xs text-foreground"
+                >
+                  <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
+                  <div className="space-y-0.5">
+                    <p className="font-medium">正在执行底图规范复刻，请稍候…</p>
+                    <p className="text-muted-foreground">
+                      完成后将自动同步为标准建筑白底图，并解锁「生成本项目 3D 空间」。
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {credits < standardizeCost ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    href="/membership"
+                    label="前往积分与账单充值"
+                  />
+                ) : null}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  href={`/projects/${projectId}/point-map?action=standardize`}
+                  label="去 2D 点位图复刻"
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  isDisabled={standardizing}
+                  onClick={() => setStandardizeOpen(false)}
+                  label="取消"
+                />
+                <Button
+                  variant="primary"
+                  size="sm"
+                  data-slot="twin3d-confirm-standardize"
+                  isDisabled={readOnly || standardizing}
+                  onClick={() => void handleConfirmStandardize()}
+                  icon={standardizing ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                  label={
+                    standardizing ? '正在复刻底图…' : `确认规范复刻（扣 ${standardizeCost} 积分）`
+                  }
+                />
+              </div>
+            </div>
+          </LayoutContent>
+        }
+      />
+    </Dialog>
+  )
+
   if (!payload) {
     return (
       <div className={WORKBENCH_PAGE_CLASS}>
         {generateConfirmModal}
+        {standardizeConfirmModal}
         <div className="mb-4 flex items-center justify-between gap-3">
           <Button
             variant="ghost"
@@ -416,74 +632,121 @@ export function Twin3dWorkspace({
                 <span>真实户型 3D 空间建模 · 需主动触发，不自动扣费</span>
               </div>
               <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
-                {sheetPreview.hasSheet
-                  ? `${projectName} · 准备就绪，点击生成真实 3D 空间`
-                  : '请先在 2D 点位图上传户型图'}
+                {needsStandardize
+                  ? `${projectName} · 请先完成底图「规范复刻」再生成 3D`
+                  : preview.hasSheet
+                    ? `${projectName} · 准备就绪，点击生成真实 3D 空间`
+                    : '请先在 2D 点位图上传户型图'}
               </h2>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                {sheetPreview.hasSheet
-                  ? `系统将依据当前项目已上传的「${sheetPreview.sheetName || '户型平面图'}」及 ${sheetPreview.areaCount} 个房间区域，识别真实墙体、门窗洞口与纯白模家具。3D 空间仅用于呈现户型立体结构，${sheetPreview.pointCount} 个智能设备点位与报价继续由 2D 点位图和产品库单源实时驱动。`
-                  : '当前项目尚未上传真实户型底图（未上传时不会消耗积分）。请先前往 2D 点位图上传户型图并划分房间区域，再回到此处点击生成本项目 3D 空间。'}
+                {needsStandardize
+                  ? `当前图纸「${preview.sheetName || '户型平面图'}」尚未经过繁梦建筑白底「规范复刻」。请先消耗 ${standardizeCost} 积分完成规范复刻消除拍照畸变与水印杂线，再执行 3D 识图建模，避免误扣 ${generateCost} 积分。`
+                  : preview.hasSheet
+                    ? `系统将依据当前项目已规范复刻的「${preview.sheetName || '户型平面图'}」及 ${preview.areaCount} 个房间区域，识别真实墙体、门窗洞口与纯白模家具。3D 空间仅用于呈现户型立体结构，${preview.pointCount} 个智能设备点位与报价继续由 2D 点位图和产品库单源实时驱动。`
+                    : '当前项目尚未上传真实户型底图（未上传时不会消耗积分）。请先前往 2D 点位图上传户型图并完成「规范复刻」，再回到此处点击生成本项目 3D 空间。'}
               </p>
 
-              <div className="rounded-xl border border-border/80 bg-muted/25 px-4 py-3 text-xs text-muted-foreground space-y-1">
-                <p className="font-medium text-foreground">
-                  生成本项目 3D 空间（消耗 {generateCost} 积分）
-                </p>
-                <p>
-                  失败或校验未通过自动全额退还 {generateCost} 积分；生成成功后再次查看、2D⇄3D
-                  切换、保存 2K 图与业主分享均 0 扣费。
-                </p>
-              </div>
+              {needsStandardize ? (
+                <div
+                  data-slot="twin3d-standardize-required-banner"
+                  className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-foreground space-y-1"
+                >
+                  <p className="font-medium flex items-center gap-1.5">
+                    <AlertTriangle className="size-3.5 shrink-0 text-warning" />
+                    <span>前置门禁：底图必须先完成「规范复刻（{standardizeCost} 积分）」</span>
+                  </p>
+                  <p className="text-muted-foreground">
+                    未规范复刻前不会发起 3D 识图，也不会扣 {generateCost}{' '}
+                    积分；可在此页直接一键完成规范复刻，完成后立即放行生成 3D。
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-border/80 bg-muted/25 px-4 py-3 text-xs text-muted-foreground space-y-1">
+                  <p className="font-medium text-foreground">
+                    生成本项目 3D 空间（消耗 {generateCost} 积分）
+                  </p>
+                  <p>
+                    失败或校验未通过自动全额退还 {generateCost} 积分；生成成功后再次查看、2D⇄3D
+                    切换、保存 2K 图与业主分享均 0 扣费。
+                  </p>
+                </div>
+              )}
 
-              {sheetPreview.areaNames.length > 0 ? (
+              {preview.areaNames.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {sheetPreview.areaNames.slice(0, 8).map((areaName) => (
+                  {preview.areaNames.slice(0, 8).map((areaName) => (
                     <Badge key={areaName} variant="neutral" label={areaName} />
                   ))}
                 </div>
               ) : null}
 
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                {needsStandardize ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    data-slot="twin3d-standardize-button"
+                    isDisabled={readOnly || standardizing}
+                    isLoading={standardizing}
+                    onClick={openStandardizeConfirm}
+                    icon={<Sparkles />}
+                    label={`一键规范复刻（${standardizeCost} 积分）`}
+                  />
+                ) : null}
                 <Button
-                  variant="primary"
+                  variant={needsStandardize ? 'secondary' : 'primary'}
                   size="sm"
                   data-slot="twin3d-generate-button"
-                  isDisabled={readOnly || generating || !sheetPreview.hasSheet}
+                  data-standardized={isStandardized ? 'true' : 'false'}
+                  isDisabled={readOnly || generating || !preview.hasSheet}
                   isLoading={generating}
                   onClick={() => openGenerateConfirm('create')}
                   icon={<Sparkles />}
-                  label={`生成本项目 3D 空间（消耗 ${generateCost} 积分）`}
+                  label={
+                    needsStandardize
+                      ? `生成本项目 3D 空间（${generateCost} 积分 · 需先规范复刻）`
+                      : `生成本项目 3D 空间（消耗 ${generateCost} 积分）`
+                  }
                 />
                 <Button
-                  variant={sheetPreview.hasSheet ? 'secondary' : 'primary'}
+                  variant={preview.hasSheet ? 'secondary' : 'primary'}
                   size="sm"
                   data-slot="twin3d-goto-point-map"
-                  href={`/projects/${projectId}/point-map`}
-                  label={sheetPreview.hasSheet ? '回到 2D 点位图' : '去 2D 点位图上传户型图'}
+                  href={
+                    needsStandardize
+                      ? `/projects/${projectId}/point-map?action=standardize`
+                      : `/projects/${projectId}/point-map`
+                  }
+                  label={
+                    needsStandardize
+                      ? '去 2D 点位图规范复刻'
+                      : preview.hasSheet
+                        ? '回到 2D 点位图'
+                        : '去 2D 点位图上传户型图'
+                  }
                 />
               </div>
             </div>
 
             <div className="overflow-hidden rounded-xl border border-border bg-muted/20 p-3">
-              {sheetPreview.hasSheet && sheetPreview.imageUrl ? (
+              {preview.hasSheet && preview.imageUrl ? (
                 <div className="space-y-2">
                   <div className="relative aspect-3/2 w-full overflow-hidden rounded-lg border border-border/70 bg-white">
                     <Image
-                      src={sheetPreview.imageUrl}
+                      src={preview.imageUrl}
                       alt={`${projectName} 户型图预览`}
                       fill
                       sizes="(max-width: 1024px) 100vw, 45vw"
                       className="object-contain"
-                      unoptimized={sheetPreview.imageUrl.startsWith('data:')}
+                      unoptimized={preview.imageUrl.startsWith('data:')}
                     />
                   </div>
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span className="truncate font-medium text-foreground">
-                      {sheetPreview.sheetName || '项目户型图纸'}
+                      {preview.sheetName || '项目户型图纸'}
                     </span>
                     <span className="tabular-nums shrink-0">
-                      {sheetPreview.areaCount} 房间 · {sheetPreview.pointCount} 点位
+                      {preview.areaCount} 房间 · {preview.pointCount} 点位
                     </span>
                   </div>
                 </div>
@@ -512,6 +775,7 @@ export function Twin3dWorkspace({
       className="fixed inset-0 z-40 h-dvh w-screen overflow-hidden bg-background"
     >
       {generateConfirmModal}
+      {standardizeConfirmModal}
 
       <Twin3dIframeHost
         ref={hostRef}
@@ -580,7 +844,7 @@ export function Twin3dWorkspace({
             <button
               type="button"
               data-slot="twin3d-regenerate-button"
-              disabled={generating || !sheetPreview.hasSheet}
+              disabled={generating || !preview.hasSheet}
               onClick={() => openGenerateConfirm('regenerate')}
               className={pillBaseClass}
             >

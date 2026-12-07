@@ -109,7 +109,9 @@ import { DEVICE_GROUPS, DEVICE_TYPE_ORDER, deviceTypeLabel } from '@/lib/device-
 import {
   applyBackdropUpdateToBoard,
   FLOORPLAN_STANDARDIZE_DEFAULT_COST,
+  FLOORPLAN_STANDARDIZE_REQUIRED_FOR_AI_ERROR,
   getSheetBackdropFromObj,
+  isSheetObjStandardized,
   type SheetBackdropMode,
 } from '@/lib/floorplan-backdrop'
 import { registerLeaveGuard } from '@/lib/leave-guard'
@@ -229,6 +231,7 @@ type InitialFocus = {
   area: string | null
   point: string | null
   scope: PointScope | null
+  action?: string | null
 }
 type Draft = { v: 1; base: string | null; at: number; scene: StoredScene }
 /** 右栏只有一层分段：设备 / 灯光 / 区域 / 统计（只读时只有区域与统计） */
@@ -909,10 +912,73 @@ export function PointMapEditor({
     [commit],
   )
 
+  const openStandardizeConfirm = useCallback((sheetId: string) => {
+    setStandardizeError(null)
+    setStandardizeConfirmSheetId(sheetId)
+  }, [])
+
+  const isBlankSheetObj = useCallback((sheet: SheetObj) => {
+    if (!sheet.fileId || sheet.fileId === BLANK_SHEET_FILE_ID) return true
+    return filesRef.current[sheet.fileId]?.dataURL === BLANK_SHEET_URL
+  }, [])
+
+  const ensureStandardizedForAutoGen = useCallback(
+    (targetSheetId: string | null) => {
+      const sheets = sheetsOf(board.current.current.doc)
+      const targets = targetSheetId ? sheets.filter((s) => s.sheetId === targetSheetId) : sheets
+      const realTargets = targets.filter((s) => !isBlankSheetObj(s))
+      if (!realTargets.length) {
+        setAutoGenOpen(false)
+        showToast({
+          body: '请先上传真实户型图并完成「规范复刻」后再使用 AI 点位生成',
+          type: 'info',
+        })
+        return false
+      }
+      const unstandardized = realTargets.find((s) => !isSheetObjStandardized(s, filesRef.current))
+      if (unstandardized) {
+        setAutoGenOpen(false)
+        showToast({
+          body: FLOORPLAN_STANDARDIZE_REQUIRED_FOR_AI_ERROR.includes(`${standardizeCost}`)
+            ? FLOORPLAN_STANDARDIZE_REQUIRED_FOR_AI_ERROR
+            : `请先规范复刻底图（${standardizeCost} 积分）再使用 AI 点位生成`,
+          type: 'info',
+        })
+        openStandardizeConfirm(unstandardized.sheetId)
+        return false
+      }
+      return true
+    },
+    [board, isBlankSheetObj, openStandardizeConfirm, showToast, standardizeCost],
+  )
+
+  const openAutoGeneratePoints = useCallback(() => {
+    if (readOnly) return
+    if (!snap.sheets.length) {
+      showToast({ body: '请先上传户型图', type: 'error' })
+      return
+    }
+    if (!ensureStandardizedForAutoGen(activeSheetId)) return
+    setAutoGenOpen(true)
+  }, [activeSheetId, ensureStandardizedForAutoGen, readOnly, showToast, snap.sheets.length])
+
+  const didAutoStandardize = useRef(false)
+  useEffect(() => {
+    if (didAutoStandardize.current || readOnly || initialFocus?.action !== 'standardize') return
+    const sheets = sheetsOf(board.current.current.doc)
+    const candidate = sheets.find(
+      (s) => !isBlankSheetObj(s) && !isSheetObjStandardized(s, filesRef.current),
+    )
+    if (!candidate) return
+    didAutoStandardize.current = true
+    openStandardizeConfirm(candidate.sheetId)
+  }, [board, initialFocus?.action, isBlankSheetObj, openStandardizeConfirm, readOnly])
+
   /** 智能生成点位：覆盖目标图纸上的当前点位，推入 board 历史栈，支持一键撤销 */
   const runAutoGeneratePoints = useCallback(() => {
     if (readOnly) return
     const targetSheetId = autoGenScope === 'current' ? activeSheetId : null
+    if (!ensureStandardizedForAutoGen(targetSheetId)) return
     const res = autoGenerateSheetPoints(board.current.current.doc, {
       sheetId: targetSheetId,
       includeLighting: autoGenIncludeLighting,
@@ -937,7 +1003,16 @@ export function PointMapEditor({
         <Button size="sm" variant="secondary" label="撤销" onClick={() => board.undo()} />
       ),
     })
-  }, [readOnly, autoGenScope, activeSheetId, autoGenIncludeLighting, board, commit, showToast])
+  }, [
+    readOnly,
+    autoGenScope,
+    activeSheetId,
+    ensureStandardizedForAutoGen,
+    autoGenIncludeLighting,
+    board,
+    commit,
+    showToast,
+  ])
 
   /* ---------------- 图纸 ---------------- */
 
@@ -1509,7 +1584,7 @@ export function PointMapEditor({
       } else if (!snap.sheets.length) {
         showToast({ body: '请先上传户型图', type: 'error' })
       } else if (action === 'generate-points') {
-        setAutoGenOpen(true)
+        openAutoGeneratePoints()
       } else if (aiCopilot) {
         setAiStyleOpen(true)
       } else {
@@ -1521,6 +1596,7 @@ export function PointMapEditor({
   }, [
     aiCopilot,
     cropFile,
+    openAutoGeneratePoints,
     projectId,
     quotes.length,
     readOnly,
@@ -1543,11 +1619,6 @@ export function PointMapEditor({
     activeSheet.fileId === BLANK_SHEET_FILE_ID ||
     files[activeSheet.fileId]?.dataURL === BLANK_SHEET_URL
   const activeBackdrop = getSheetBackdropFromObj(activeSheet, files)
-
-  const openStandardizeConfirm = useCallback((sheetId: string) => {
-    setStandardizeError(null)
-    setStandardizeConfirmSheetId(sheetId)
-  }, [])
 
   const runStandardize = useCallback(async () => {
     const targetId = standardizeConfirmSheetId
@@ -1913,6 +1984,26 @@ export function PointMapEditor({
                     />
                   </Tooltip>
                 </div>
+              ) : null}
+              {!readOnly ? (
+                <Tooltip
+                  placement="below"
+                  content={
+                    activeSheet && !activeSheetIsBlank && !activeBackdrop?.standardizedImageUrl
+                      ? `请先规范复刻底图（${standardizeCost} 积分）再使用 AI 点位生成`
+                      : '根据房间区域一键智能生成点位（覆盖当前点位，支持撤销）'
+                  }
+                >
+                  <Button
+                    data-slot="point-map-auto-generate-button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={openAutoGeneratePoints}
+                    className="h-8 shrink-0 gap-1 px-2 text-xs font-medium whitespace-nowrap text-foreground"
+                    icon={<Sparkles className="size-3.5 text-primary" />}
+                    label="智能生成点位"
+                  />
+                </Tooltip>
               ) : null}
               <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-border" />
             </>

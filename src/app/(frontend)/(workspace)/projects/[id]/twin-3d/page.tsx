@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 
 import { relId } from '@/lib/access'
+import { getFloorplanStandardizeCost } from '@/lib/floorplan-standardize'
 import { projectDisplayName } from '@/lib/project-name'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
@@ -50,8 +51,10 @@ export default async function ProjectTwin3dPage({ params }: { params: Promise<{ 
   const inspected = inspectProjectFloorplan(doc.pointMap)
   const sheetPreview: FloorplanPreviewSummary = {
     hasSheet: inspected.hasSheet,
+    isStandardized: inspected.isStandardized,
+    sheetId: inspected.sheet?.id ?? null,
     sheetName: inspected.sheet?.name ?? null,
-    imageUrl: inspected.sheet?.imageUrl ?? null,
+    imageUrl: inspected.sheet?.previewImageUrl ?? inspected.sheet?.imageUrl ?? null,
     areaCount: inspected.areaCount,
     pointCount: inspected.pointCount,
     areaNames: inspected.areaNames,
@@ -86,6 +89,7 @@ export default async function ProjectTwin3dPage({ params }: { params: Promise<{ 
       initialPayload={initialPayload}
       sheetPreview={sheetPreview}
       generateCost={getTwin3dGenerateCost()}
+      standardizeCost={getFloorplanStandardizeCost()}
       initialCredits={userCredits}
     />
   )

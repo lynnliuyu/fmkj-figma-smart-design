@@ -24,6 +24,13 @@ import {
   VRF_PER_FLOOR,
 } from '@/lib/design-rules'
 import { DEVICE_TYPE_ORDER, deviceTypeOf, isDeviceType } from '@/lib/device-types'
+import {
+  FLOORPLAN_NOT_STANDARDIZED_CODE,
+  FLOORPLAN_STANDARDIZE_REQUIRED_FOR_AI_ERROR,
+  isSheetBackdropStandardized,
+  readSheetBackdropMeta,
+} from '@/lib/floorplan-backdrop'
+import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import { getPayloadClient } from '@/lib/payload'
 import { pointMapRevision, withPointMapWrite } from '@/lib/point-map-write'
 import {
@@ -345,10 +352,50 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         : lastRealSheet?.name || '一层平面图'
 
     const fileId = mediaId ? `sheet-${mediaId}` : `sheet-${Date.now().toString(36)}`
-    files[fileId] = { id: fileId, dataURL: url, mimeType: 'image/png' }
 
     // 检查是否已经存在同一张图纸（按 fileId 或 url 匹配），或者用户明确要求 replaceExisting
     const sameSheet = analyzed.sheets.find((s) => s.fileId === fileId || (s.url && s.url === url))
+    const existingSheetEl = sameSheet
+      ? elements.find((e) => e.id === sameSheet.elementId)
+      : undefined
+    const existingBackdrop = sameSheet
+      ? readSheetBackdropMeta(existingSheetEl?.customData, { url: sameSheet.url, mediaId })
+      : null
+    const targetBackdropStandardized = sameSheet
+      ? isSheetBackdropStandardized(
+          existingBackdrop,
+          existingSheetEl?.customData?.standardizedFileId,
+        )
+      : false
+
+    // AI 智能导入/识别前强制校验：已有未规范复刻底图时直接拦截（0 修改、0 调视觉、0 点位写入）
+    if (!skipRecognition && sameSheet && !targetBackdropStandardized) {
+      return {
+        result: {
+          ok: false,
+          code: FLOORPLAN_NOT_STANDARDIZED_CODE,
+          error: FLOORPLAN_STANDARDIZE_REQUIRED_FOR_AI_ERROR,
+          sheetId: sameSheet.id,
+          sheetName: sameSheet.name,
+        },
+        summary: '请先在点位图完成底图「规范复刻（2 积分）」后再使用 AI 点位生成',
+        href: `/projects/${ctx.projectId}/point-map?action=standardize`,
+        hrefLabel: '去点位图规范复刻',
+      }
+    }
+
+    const effectiveRecognitionUrl =
+      targetBackdropStandardized && existingBackdrop?.standardizedImageUrl
+        ? existingBackdrop.standardizedImageUrl
+        : url
+    const effectiveRecognitionMediaId =
+      targetBackdropStandardized && existingBackdrop?.standardizedMediaId
+        ? existingBackdrop.standardizedMediaId
+        : mediaId
+
+    if (!sameSheet) {
+      files[fileId] = { id: fileId, dataURL: url, mimeType: 'image/png' }
+    }
     const shouldReplace = !skipRecognition || args.replaceExisting === true
 
     if (sameSheet) {
@@ -397,6 +444,47 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     const targetSheet =
       analyzed.sheets.find((s) => s.fileId === fileId || (s.url && s.url === url)) ??
       analyzed.sheets[analyzed.sheets.length - 1]
+
+    // 新上传的未规范复刻底图：若未指定 importMode: 'none'，仅挂载干净底图，绝不运行 AI 点位生成
+    if (!skipRecognition && !targetBackdropStandardized) {
+      const compacted = compactScene(elements, files, norm.appState)
+      await withPointMapWrite(
+        payload,
+        ctx.projectId,
+        ctx.user,
+        pointMapRevision(project.pointMap),
+        (_stored, req) =>
+          payload.update({
+            collection: 'projects',
+            id: ctx.projectId!,
+            data: { pointMap: compacted as never },
+            user: ctx.user,
+            req,
+            overrideAccess: false,
+            depth: 0,
+          }),
+      )
+      ctx.mutated = true
+      await refreshContextProject(ctx, ctx.projectId)
+      return {
+        result: {
+          ok: false,
+          code: FLOORPLAN_NOT_STANDARDIZED_CODE,
+          sheetAdded: true,
+          sheetId: targetSheet?.id ?? null,
+          sheetName: targetSheet?.name ?? name,
+          url,
+          mediaId,
+          recognizedPoints: 0,
+          recognizedAreas: 0,
+          error: `已挂载原始户型底图「${targetSheet?.name ?? name}」，${FLOORPLAN_STANDARDIZE_REQUIRED_FOR_AI_ERROR}`,
+        },
+        summary: `已添加底图「${targetSheet?.name ?? name}」，请先完成「规范复刻（2 积分）」后再使用 AI 点位生成`,
+        href: `/projects/${ctx.projectId}/point-map?action=standardize`,
+        hrefLabel: '去点位图规范复刻',
+      }
+    }
+
     const requestedMode =
       args.importMode === 'all'
         ? 'all'
@@ -408,10 +496,14 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     if (
       !ctx.mcp &&
       !skipRecognition &&
-      (await getRecognitionStatus(mediaId, url)).status === 'pending'
+      (await getRecognitionStatus(effectiveRecognitionMediaId, effectiveRecognitionUrl)).status ===
+        'pending'
     )
       ctx.notify?.('正在等待图纸视觉识别完成…')
-    let bundle = ctx.mcp || skipRecognition ? null : await awaitRecognition(mediaId, url)
+    let bundle =
+      ctx.mcp || skipRecognition
+        ? null
+        : await awaitRecognition(effectiveRecognitionMediaId, effectiveRecognitionUrl)
     if (bundle?.imageKind && bundle.imageKind !== 'floor-plan') {
       return {
         result: {
@@ -424,8 +516,8 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     if (!skipRecognition && !hasImportedPoints && (args.redetect === true || !bundle)) {
       ctx.notify?.('正在识别图纸点位…')
       bundle = await redetectFloorPlanFromUrl({
-        mediaId,
-        url,
+        mediaId: effectiveRecognitionMediaId,
+        url: effectiveRecognitionUrl,
         userId: ctx.user.id,
         recordUsage: ctx.recordUsage,
         ...(ctx.mcp
@@ -651,6 +743,35 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       args.coordSpace,
     )
     if (!parsed.ok) return { result: { error: parsed.error }, summary: `导入失败：${parsed.error}` }
+
+    const unstandardizedTargets = parsed.plan.sheets.filter(({ sheet }) => {
+      const sheetEl = elements.find((e) => e.id === sheet.elementId)
+      const isBlank =
+        !sheet.fileId || sheet.fileId === BLANK_SHEET_FILE_ID || sheet.url === BLANK_SHEET_URL
+      if (isBlank) return true
+      const rawMediaId =
+        typeof sheetEl?.customData?.mediaId === 'string' && sheetEl.customData.mediaId.trim()
+          ? sheetEl.customData.mediaId.trim()
+          : null
+      const meta = readSheetBackdropMeta(sheetEl?.customData, {
+        url: sheet.url,
+        mediaId: rawMediaId,
+      })
+      return !isSheetBackdropStandardized(meta, sheetEl?.customData?.standardizedFileId)
+    })
+    if (unstandardizedTargets.length) {
+      return {
+        result: {
+          ok: false,
+          code: FLOORPLAN_NOT_STANDARDIZED_CODE,
+          error: FLOORPLAN_STANDARDIZE_REQUIRED_FOR_AI_ERROR,
+          sheetNames: unstandardizedTargets.map(({ sheet }) => sheet.name),
+        },
+        summary: '请先在点位图完成底图「规范复刻（2 积分）」后再使用 AI 点位生成',
+        href: `/projects/${ctx.projectId}/point-map?action=standardize`,
+        hrefLabel: '去点位图规范复刻',
+      }
+    }
 
     const usedCodes = new Set(analyzed.points.map((p) => p.code).filter(Boolean))
     if (mode === 'replace') {
@@ -1691,6 +1812,54 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         summary: '缺少户型图纸',
       }
 
+    const sheetMetaMap = new Map(
+      sheets.map((sheet) => {
+        const rawEl = elements.find((e) => e.id === sheet.elementId)
+        const rawMediaId =
+          typeof rawEl?.customData?.mediaId === 'string' && rawEl.customData.mediaId.trim()
+            ? rawEl.customData.mediaId.trim()
+            : null
+        const rawStdFileId = rawEl?.customData?.standardizedFileId
+        const stdFileId =
+          typeof rawStdFileId === 'string' && rawStdFileId.trim() ? rawStdFileId.trim() : null
+        const stdFileUrl =
+          stdFileId &&
+          typeof files[stdFileId]?.dataURL === 'string' &&
+          files[stdFileId]!.dataURL.trim()
+            ? files[stdFileId]!.dataURL.trim()
+            : null
+        const backdrop = readSheetBackdropMeta(rawEl?.customData, {
+          url: sheet.url,
+          mediaId: rawMediaId,
+        })
+        const standardizedImageUrl = backdrop.standardizedImageUrl ?? stdFileUrl
+        const standardized = isSheetBackdropStandardized({ standardizedImageUrl }, stdFileId)
+        return [
+          sheet.id,
+          {
+            sheet,
+            backdrop: { ...backdrop, standardizedImageUrl },
+            standardized,
+          },
+        ] as const
+      }),
+    )
+    const unstandardizedSheets = sheets.filter((s) => !sheetMetaMap.get(s.id)?.standardized)
+    const standardizedSheets = sheets.filter((s) => sheetMetaMap.get(s.id)?.standardized)
+    if (unstandardizedSheets.length && (sheetFilter || !standardizedSheets.length)) {
+      return {
+        result: {
+          ok: false,
+          code: FLOORPLAN_NOT_STANDARDIZED_CODE,
+          error: FLOORPLAN_STANDARDIZE_REQUIRED_FOR_AI_ERROR,
+          sheetNames: unstandardizedSheets.map((s) => s.name),
+        },
+        summary: '请先在点位图完成底图「规范复刻（2 积分）」后再使用视觉智能布点',
+        href: `/projects/${ctx.projectId}/point-map?action=standardize`,
+        hrefLabel: '去点位图规范复刻',
+      }
+    }
+
     const DEFAULT_TYPES = [
       'smart-lock',
       'ap-node',
@@ -1735,9 +1904,9 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       typeof args.requirements === 'string' ? args.requirements.trim().slice(0, 500) : ''
     const replacePlanned = args.replacePlanned !== false
 
-    // 先移除之前由本工具规划的点位（同组的代号文字一起移除），再重新规划
+    // 先移除之前由本工具规划的点位（仅限通过规范复刻校验的目标图纸），再重新规划
     if (replacePlanned) {
-      const sheetIds = new Set(sheets.map((s) => s.id))
+      const sheetIds = new Set(standardizedSheets.map((s) => s.id))
       const plannedGroups = new Set<string>()
       for (const p of analyzed.points) {
         if (!p.sheetId || !sheetIds.has(p.sheetId)) continue
@@ -1754,16 +1923,31 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
     const typeName = (t: string) => deviceTypeOf(t)?.name ?? t
     const usedCodes = new Set(analyzed.points.map((p) => p.code).filter(Boolean))
     const created: { deviceType: string; room: string; reason: string; sheet: string }[] = []
-    const notes: string[] = []
+    const notes: string[] = unstandardizedSheets.map(
+      (s) => `「${s.name}」尚未完成底图规范复刻，已跳过 AI 视觉布点`,
+    )
     const cameraCap = /摄像|监控/.test(requirements) ? 8 : CAMERA_PER_FLOOR
     // 智能音箱默认只放客厅和书房；客户明确提出音箱需求时按要求放
     const speakerAnywhere = /音箱|音响|背景音乐/.test(requirements)
 
-    for (const sheet of sheets) {
+    for (const sheet of standardizedSheets) {
       ctx.notify?.(`视觉模型正在看图规划「${sheet.name}」的智能设备点位…`)
+      const sheetMeta = sheetMetaMap.get(sheet.id)!
+      const standardizedUrl = sheetMeta.backdrop.standardizedImageUrl!
+      const standardizedMediaId = sheetMeta.backdrop.standardizedMediaId
+      const standardizedFileId =
+        standardizedMediaId &&
+        /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(standardizedMediaId)
+          ? `sheet-${standardizedMediaId}`
+          : sheet.fileId
+      const visionSheet = {
+        ...sheet,
+        url: standardizedUrl,
+        fileId: standardizedFileId,
+      }
       const source = ctx.mcp
-        ? await resolveMcpSheet({ payload, user: ctx.user, projectId: ctx.projectId }, sheet)
-        : { url: sheet.url }
+        ? await resolveMcpSheet({ payload, user: ctx.user, projectId: ctx.projectId }, visionSheet)
+        : { url: standardizedUrl }
       const dataUrl = source
         ? await loadImageDataUrlForVision(
             { ...source, authorizedMedia: ctx.mcp, mediaAuthorization: ctx.mcpMediaAuthorization },

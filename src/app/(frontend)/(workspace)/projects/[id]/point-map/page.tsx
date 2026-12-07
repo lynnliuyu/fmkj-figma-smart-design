@@ -25,6 +25,7 @@ export default async function PointMapPage({
     area?: string
     point?: string
     scope?: string
+    action?: string
   }>
 }) {
   const { id } = await params
@@ -95,6 +96,7 @@ export default async function PointMapPage({
         area: typeof sp.area === 'string' ? sp.area : null,
         point: typeof sp.point === 'string' ? sp.point : null,
         scope: isPointScope(sp.scope) ? (sp.scope as PointScope) : null,
+        action: sp.action === 'standardize' ? 'standardize' : null,
       }}
       readOnly={readOnly}
       plugins={{

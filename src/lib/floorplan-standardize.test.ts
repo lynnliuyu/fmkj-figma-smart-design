@@ -416,7 +416,7 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     expect(rerunRes.body.standardizedImageUrl).toBe('/api/media/file/std-media-2.png')
     expect(state.balance).toBe(6)
 
-    // 切回原图 (0 扣费)，3D 检测随之自动使用原图
+    // 切回原图 (0 扣费)：3D 预览字段保留原图路径，但 3D 识图主图 imageUrl 仍强制锁定为规范化底图
     const savedScene = state.projects.get('p-concurrent')!.pointMap as StoredScene
     const boardDoc = decodeScene(savedScene)
     const sheetObj = boardDoc.objects.find((o) => o.kind === 'sheet')!
@@ -434,7 +434,11 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     })!
     const toggledScene = compactScene(encodeDoc(switched.doc), switched.files)
     const inspectedOrig = inspectProjectFloorplan(toggledScene)
-    expect(inspectedOrig.sheet?.imageUrl).toBe('/api/media/file/orig-plan.png')
+    expect(inspectedOrig.isStandardized).toBe(true)
+    expect(inspectedOrig.sheet?.activeBackdrop).toBe('original')
+    expect(inspectedOrig.sheet?.previewImageUrl).toBe('/api/media/file/orig-plan.png')
+    expect(inspectedOrig.sheet?.imageUrl).toBe('/api/media/file/std-media-2.png')
+    expect(inspectedOrig.sheet?.mediaId).toBe('std-media-2')
     expect(inspectedOrig.pointCount).toBe(1)
     expect(state.balance).toBe(6)
   })

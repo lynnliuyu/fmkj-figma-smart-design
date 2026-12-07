@@ -167,6 +167,8 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
           initialPayload: null,
           sheetPreview: {
             hasSheet: true,
+            isStandardized: true,
+            sheetId: 'sh-1',
             sheetName: '一层户型图',
             imageUrl: '/demo-plans/gy-1f-light.png',
             areaCount: 5,
@@ -251,6 +253,8 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
           initialPayload: null,
           sheetPreview: {
             hasSheet: true,
+            isStandardized: true,
+            sheetId: 'sh-1',
             sheetName: '一层户型图',
             imageUrl: '/demo-plans/gy-1f-light.png',
             areaCount: 5,
@@ -377,5 +381,158 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
       drawer?.querySelector('[data-slot="twin3d-selected-product-card"]')?.textContent,
     ).toContain('Aqara H1 开关')
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('未规范复刻底图拦截 3D 生成入口（0 扣 80 积分），支持就地一键规范复刻（2 积分）后立即放行，存量 twin3d 正常查看但重生成仍需规范复刻', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/point-map/standardize')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            charged: 2,
+            balanceAfter: 198,
+            sheetId: 'sh-raw',
+            standardizedImageUrl: '/api/media/file/std-plan.png',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.endsWith('/twin-3d/generate')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            charged: 80,
+            balanceAfter: 118,
+            project: SAMPLE_SHELL_PAYLOAD,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    act(() => {
+      root.render(
+        React.createElement(Twin3dWorkspace, {
+          projectId: 'proj-unstd',
+          projectName: '未复刻新项目',
+          readOnly: false,
+          archived: false,
+          pluginEnabled: true,
+          initialPayload: null,
+          sheetPreview: {
+            hasSheet: true,
+            isStandardized: false,
+            sheetId: 'sh-raw',
+            sheetName: '原始户型图',
+            imageUrl: '/api/media/file/raw-plan.png',
+            areaCount: 3,
+            pointCount: 4,
+            areaNames: ['客厅'],
+          },
+          generateCost: 80,
+          standardizeCost: 2,
+          initialCredits: 200,
+        }),
+      )
+    })
+
+    expect(host.querySelector('[data-slot="twin3d-standardize-required-banner"]')).not.toBeNull()
+    expect(host.querySelector('[data-slot="twin3d-standardize-button"]')).not.toBeNull()
+
+    // 未规范化时点生成 3D 按钮：拦截、绝不打开 80 积分弹窗、绝不调用 /twin-3d/generate，改为打开复刻确认弹窗
+    const genBtn = host.querySelector('[data-slot="twin3d-generate-button"]') as HTMLButtonElement
+    act(() => {
+      genBtn.click()
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(
+      document.body.querySelector('dialog[open] [data-slot="twin3d-confirm-generate"]'),
+    ).toBeNull()
+    expect(
+      document.body.querySelector('dialog[open] [data-slot="twin3d-confirm-standardize"]'),
+    ).not.toBeNull()
+
+    // 确认就地规范复刻（扣 2 积分）
+    const confirmStdBtn = document.body.querySelector(
+      'dialog[open] [data-slot="twin3d-confirm-standardize"]',
+    ) as HTMLButtonElement
+    await act(async () => {
+      confirmStdBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/point-map/standardize')
+    expect(host.textContent).toContain('余额 198 积分')
+    expect(host.querySelector('img[src="/api/media/file/std-plan.png"]')).not.toBeNull()
+    expect(host.querySelector('[data-slot="twin3d-standardize-required-banner"]')).toBeNull()
+
+    // 复刻完成后立即放行：再次点生成 3D 按钮打开 80 积分确认框并可成功生成
+    const genBtnAfter = host.querySelector(
+      '[data-slot="twin3d-generate-button"]',
+    ) as HTMLButtonElement
+    act(() => {
+      genBtnAfter.click()
+    })
+    const confirmGenBtn = document.body.querySelector(
+      'dialog[open] [data-slot="twin3d-confirm-generate"]',
+    ) as HTMLButtonElement
+    expect(confirmGenBtn).not.toBeNull()
+    await act(async () => {
+      confirmGenBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/twin-3d/generate')
+    expect(host.querySelector('[data-slot="twin3d-fullscreen-shell"]')).not.toBeNull()
+  })
+
+  it('存量已有 twin3d 的项目（未规范复刻）仍可正常查看/交互，仅在触发重新生成 3D 时拦截引导复刻', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    act(() => {
+      root.render(
+        React.createElement(Twin3dWorkspace, {
+          projectId: 'proj-legacy',
+          projectName: '存量 3D 项目',
+          readOnly: false,
+          archived: false,
+          pluginEnabled: true,
+          initialPayload: SAMPLE_SHELL_PAYLOAD,
+          sheetPreview: {
+            hasSheet: true,
+            isStandardized: false,
+            sheetId: 'sh-legacy',
+            sheetName: '旧项目原图',
+            imageUrl: '/api/media/file/legacy.png',
+            areaCount: 2,
+            pointCount: 1,
+            areaNames: ['客厅'],
+          },
+          generateCost: 80,
+          standardizeCost: 2,
+          initialCredits: 200,
+        }),
+      )
+    })
+    expect(host.querySelector('[data-slot="twin3d-fullscreen-shell"]')).not.toBeNull()
+    const regenBtn = host.querySelector(
+      '[data-slot="twin3d-regenerate-button"]',
+    ) as HTMLButtonElement
+    act(() => {
+      regenBtn.click()
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(
+      document.body.querySelector('dialog[open] [data-slot="twin3d-confirm-generate"]'),
+    ).toBeNull()
+    expect(
+      document.body.querySelector('dialog[open] [data-slot="twin3d-confirm-standardize"]'),
+    ).not.toBeNull()
   })
 })

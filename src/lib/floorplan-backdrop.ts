@@ -4,6 +4,11 @@ import type { SceneEl, SceneFile, StoredScene } from '@/lib/point-scene'
 
 export const FLOORPLAN_STANDARDIZE_DEFAULT_COST = 2
 export const FLOORPLAN_STANDARDIZE_REASON = '户型图规范复刻'
+export const FLOORPLAN_NOT_STANDARDIZED_CODE = 'FLOORPLAN_NOT_STANDARDIZED' as const
+export const FLOORPLAN_STANDARDIZE_REQUIRED_FOR_3D_ERROR =
+  '生成 3D 空间前必须先完成底图「规范复刻」（2 积分），消除拍照畸变与杂线后再识别墙体结构（本次未扣费）'
+export const FLOORPLAN_STANDARDIZE_REQUIRED_FOR_AI_ERROR =
+  '请先规范复刻底图（2 积分）再使用 AI 点位生成（人工手动放点、拖拽与编辑不受影响）'
 
 export type SheetBackdropMode = 'standardized' | 'original'
 
@@ -13,6 +18,16 @@ export type SheetBackdropMeta = {
   standardizedImageUrl: string | null
   standardizedMediaId: string | null
   activeBackdrop: SheetBackdropMode
+}
+
+export function isSheetBackdropStandardized(
+  meta: Pick<SheetBackdropMeta, 'standardizedImageUrl'> | null | undefined,
+  standardizedFileId?: unknown,
+): boolean {
+  if (typeof meta?.standardizedImageUrl === 'string' && meta.standardizedImageUrl.trim()) {
+    return true
+  }
+  return typeof standardizedFileId === 'string' && Boolean(standardizedFileId.trim())
 }
 
 const strOrNull = (value: unknown): string | null =>
@@ -56,6 +71,16 @@ export function getSheetBackdropFromObj(
   const cd = (sheet.meta?.el as { customData?: Record<string, unknown> } | undefined)?.customData
   const currentUrl = sheet.fileId ? (files[sheet.fileId]?.dataURL ?? null) : null
   return readSheetBackdropMeta(cd, { url: currentUrl, mediaId: sheet.mediaId ?? null })
+}
+
+/** Returns whether a client `SheetObj` has a valid standardized architectural backdrop. */
+export function isSheetObjStandardized(
+  sheet: SheetObj | null | undefined,
+  files: Record<string, BoardFile | SceneFile>,
+): boolean {
+  if (!sheet) return false
+  const cd = (sheet.meta?.el as { customData?: Record<string, unknown> } | undefined)?.customData
+  return isSheetBackdropStandardized(getSheetBackdropFromObj(sheet, files), cd?.standardizedFileId)
 }
 
 /** Updates a `BoardDoc` sheet object & its `files` map cleanly after standardization or backdrop toggle (0 credits, preserves points/areas). */
