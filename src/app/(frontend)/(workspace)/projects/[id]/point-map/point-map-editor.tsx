@@ -1664,9 +1664,7 @@ export function PointMapEditor({
       ref={editorRootRef}
       className={cn(
         'full-bleed-page flex flex-col bg-canvas text-foreground',
-        isFullscreen
-          ? 'fixed inset-0 z-50 m-0 h-svh w-screen'
-          : 'h-[calc(100dvh-5.25rem)] md:h-[calc(100dvh-2.5rem)]',
+        isFullscreen ? 'fixed inset-0 z-50 m-0 h-svh w-screen' : 'min-h-0 flex-1 overflow-hidden',
       )}
     >
       <form ref={quoteForm} action={createQuoteFromProject} className="hidden">
@@ -2446,7 +2444,7 @@ export function PointMapEditor({
               !activeBackdrop?.standardizedImageUrl ? (
               <div
                 data-slot="point-map-standardize-banner"
-                className="absolute top-3 left-1/2 z-10 flex max-w-2xl -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-sm backdrop-blur-sm"
+                className="absolute top-3 left-1/2 z-10 flex w-max max-w-[min(42rem,calc(100%-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-sm backdrop-blur-sm"
               >
                 <Wand2 className="size-3.5 shrink-0 text-primary" />
                 <span className="text-foreground">
