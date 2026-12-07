@@ -96,9 +96,14 @@ export async function proxy(request: NextRequest) {
   }
 
   const pathname = request.nextUrl.pathname
+  const allowExpressAuthQuery =
+    pathname === '/login' || (pathname === '/auth/login' && request.method === 'POST')
 
   if (
-    isWorkspaceProtectedPath(pathname) &&
+    isWorkspaceProtectedPath(
+      pathname,
+      allowExpressAuthQuery ? request.nextUrl.searchParams : null,
+    ) &&
     !canAccessWorkspace({
       userAgent: request.headers.get('user-agent'),
       allowWebWorkspace: process.env.EEVEE_ALLOW_WEB_WORKSPACE,
@@ -135,6 +140,8 @@ export const config = {
   matcher: [
     '/login',
     '/auth/login',
+    '/express',
+    '/express/:path*',
     '/projects/:path*',
     '/products/:path*',
     '/capabilities/:path*',

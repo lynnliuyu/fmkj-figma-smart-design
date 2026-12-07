@@ -27,6 +27,10 @@ import { Tab, TabList } from '@astryxdesign/core/TabList'
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 const LOGIN_METHOD_KEY = 'fmkj-login-method'
+const authEndpoint = (base: string, redirectTo: string) =>
+  redirectTo === '/express' || redirectTo.startsWith('/express/')
+    ? `${base}?from=${encodeURIComponent(redirectTo)}`
+    : base
 const rememberMethod = (method: 'wechat' | 'password') => {
   try {
     window.localStorage.setItem(LOGIN_METHOD_KEY, method)
@@ -204,11 +208,15 @@ export function LoginForm({
           .requestStorageAccess?.()
           .catch(() => {})
       }
-      const response = await fetch('/auth/login', {
+      const response = await fetch(authEndpoint('/auth/login', redirectTo), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetEmail.trim(), password: targetPassword }),
+        body: JSON.stringify({
+          email: targetEmail.trim(),
+          password: targetPassword,
+          redirectTo,
+        }),
       })
       const data = (await response.json().catch(() => ({}))) as { error?: string }
       if (!response.ok) {
@@ -263,7 +271,7 @@ export function LoginForm({
           .requestStorageAccess?.()
           .catch(() => {})
       }
-      const response = await fetch('/auth/register', {
+      const response = await fetch(authEndpoint('/auth/register', redirectTo), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -273,6 +281,7 @@ export function LoginForm({
           password,
           phone: phone.trim() || undefined,
           redeemCode: redeemCode.trim() || undefined,
+          redirectTo,
         }),
       })
       const data = (await response.json().catch(() => ({}))) as { error?: string }
@@ -310,10 +319,15 @@ export function LoginForm({
     setLoading(true)
     setError('')
     try {
-      const res = await fetch('/auth/reset-password', {
+      const res = await fetch(authEndpoint('/auth/reset-password', redirectTo), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), code: otpCode.trim(), password }),
+        body: JSON.stringify({
+          email: email.trim(),
+          code: otpCode.trim(),
+          password,
+          redirectTo,
+        }),
       })
       const data = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) {

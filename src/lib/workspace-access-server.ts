@@ -1,6 +1,12 @@
 import { headers } from 'next/headers'
 
-import { canAccessWorkspace, DESKTOP_ONLY_ERROR } from '@/lib/workspace-access'
+import { safeRedirectPath } from '@/lib/safe-redirect'
+import {
+  canAccessWorkspace,
+  DESKTOP_ONLY_ERROR,
+  hasExpressLoginTarget,
+  isExpressRoutePath,
+} from '@/lib/workspace-access'
 
 /**
  * 在服务端组件、Route Handler 或 Server Action 中读取 User-Agent 与环境变量，
@@ -33,4 +39,29 @@ export async function assertWorkspaceAccess(request?: Request): Promise<void> {
   if (!(await isWorkspaceRequestAllowed(request))) {
     throw new Error(DESKTOP_ONLY_ERROR)
   }
+}
+
+/**
+ * 校验登录/注册/重置密码请求准入：
+ * - 桌面客户端（或开发开关）全量放行；
+ * - 普通网页浏览器仅当明确跳转到 `/express`（含 `/express/*`）时放行，绝不放开工作台登录。
+ */
+export async function isAuthRequestAllowed(
+  request: Request,
+  bodyRedirectTo?: unknown,
+): Promise<boolean> {
+  if (await isWorkspaceRequestAllowed(request)) return true
+  let queryExpress = false
+  try {
+    const url = new URL(request.url, 'http://127.0.0.1:3000')
+    queryExpress = hasExpressLoginTarget(url.searchParams)
+  } catch {
+    queryExpress = false
+  }
+  if (bodyRedirectTo !== undefined && bodyRedirectTo !== null && bodyRedirectTo !== '') {
+    const safeBody = safeRedirectPath(bodyRedirectTo, '')
+    if (!isExpressRoutePath(safeBody)) return false
+    return true
+  }
+  return queryExpress
 }

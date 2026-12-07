@@ -353,7 +353,11 @@ function roomDevicesForType(
  */
 export function autoGenerateSheetPoints(
   doc: BoardDoc,
-  opts: { sheetId?: string | null; includeLighting?: boolean } = {},
+  opts: {
+    sheetId?: string | null
+    includeLighting?: boolean
+    filterDeviceType?: (deviceType: string) => boolean
+  } = {},
 ): { doc: BoardDoc; addedPoints: number; removedPoints: number; addedAreas: number } {
   const sheets = sheetsOf(doc)
   const targetSheets = opts.sheetId ? sheets.filter((s) => s.sheetId === opts.sheetId) : sheets
@@ -432,7 +436,10 @@ export function autoGenerateSheetPoints(
     )
 
     for (const area of sortedAreas) {
-      const devTypes = roomDevicesForType(area.areaType, includeLighting, floorState)
+      const rawDevTypes = roomDevicesForType(area.areaType, includeLighting, floorState)
+      const devTypes = opts.filterDeviceType
+        ? rawDevTypes.filter(opts.filterDeviceType)
+        : rawDevTypes
       if (!devTypes.length) continue
 
       const cols = Math.min(4, Math.max(2, Math.ceil(Math.sqrt(devTypes.length))))
