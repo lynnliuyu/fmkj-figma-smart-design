@@ -282,10 +282,12 @@ export function buildTwin3dVisionPrompt(opts: {
   lines.push(
     '硬性单位与字段规范（严格遵守，保持极简输出以缩短耗时）：',
     '1. 统一使用整数毫米（mm）与 camelCase 字段：例如 [0, 0] 到 [10500, 0]、wall thickness=240、height=2800，严禁使用米（m）或小数坐标。',
-    '2. outerBoundsNorm 为外墙最外轴线在图片中的 0~1 边界；所有毫米坐标以该外框西北角为 [0, 0]，X 向东增大，Y 向南增大。',
-    '3. openings 必须用 wallId（指向 walls[].id）与 offsetAlongWall（洞口中心距墙 start 的 mm 距离），勿写 start/end 或 wall_id；type 只能取 entry_door|interior_door|sliding_door|archway|standard_window|bay_window|floor_window。',
-    `4. rooms[].type 只能取 ${Array.from(ALLOWED_ROOM_TYPES).join('|')}；furniture[].assetId 只能取 ${SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS.join(', ')}，且必须使用 placement 对象（不要扁平写 position）。`,
-    '5. 严禁输出 metadata、structural_columns、ceiling_features、smart_devices_observed、points、products、sku、unitPrice 或任何解释文本。',
+    '2. outerBoundsNorm（{west, east, north, south} 0~1 比例）必须严格贴合原图有效建筑与庭院外边界的真实像素占框：即使横屏图纸上画的是竖长狭窄别墅或周围存在较大留白，也必须如实给出实际偏窄跨度（如 west=0.31, east=0.69），严禁使用 0.06~0.94 等粗略默认框；所有毫米坐标以该外框西北角为 [0, 0]，X 向东增大，Y 向南增大。',
+    '3. 墙体完整性要求：外墙与承重分隔墙完整闭合（exterior/interior/partition）；庭院围墙、露台栏板与矮隔断必须用 type="half" 并给出合理矮墙高度（height=900~1200）；切勿漏掉卫生间（主卫/公卫）、书房、衣帽间、储藏室、楼梯间与车库的内部隔墙。',
+    '4. openings 必须用 wallId（指向 walls[].id）与 offsetAlongWall（洞口中心距墙 start 的 mm 距离），勿写 start/end 或 wall_id；type 只能取 entry_door|interior_door|sliding_door|archway|standard_window|bay_window|floor_window。',
+    `5. rooms[].type 只能取 ${Array.from(ALLOWED_ROOM_TYPES).join('|')}；furniture[].assetId 只能取 ${SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS.join(', ')}，且必须使用 placement 对象（不要扁平写 position）。`,
+    '6. 场景空间硬软装按图纸真实放置：楼梯间优先放 staircase_straight / staircase_u_shape；庭院或露台摆放 courtyard_tree、pergola_slatted、outdoor_table_round、patio_lounge_chair；车库放置 car_sedan；厨房中岛/吧台用 kitchen_island 配 bar_stool；圆桌餐厅放 dining_table_round；卫浴按图放 bathtub、double_vanity；卧室放 dressing_table；客厅茶室可补充 floor_lamp、tea_table；玄关放置 shoe_bench。',
+    '7. 严禁输出 metadata、structural_columns、ceiling_features、smart_devices_observed、points、products、sku、unitPrice 或任何解释文本。',
     `唯一允许的返回 JSON 结构示例（请保持同样精简的 camelCase 格式）：${COMPACT_SCHEMA_EXAMPLE}`,
   )
   return lines.join('\n')
@@ -542,23 +544,27 @@ function resolveOuterBoundsNorm(
 ): { west: number; east: number; north: number; south: number } {
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     const b = raw as Record<string, unknown>
-    const west = finiteNum(b.west)
-    const east = finiteNum(b.east)
-    const north = finiteNum(b.north)
-    const south = finiteNum(b.south)
+    const westRaw = finiteNum(b.west)
+    const eastRaw = finiteNum(b.east)
+    const northRaw = finiteNum(b.north)
+    const southRaw = finiteNum(b.south)
     if (
-      west !== null &&
-      east !== null &&
-      north !== null &&
-      south !== null &&
-      west >= 0 &&
-      east <= 1 &&
-      north >= 0 &&
-      south <= 1 &&
-      east - west >= 0.15 &&
-      south - north >= 0.15
+      westRaw !== null &&
+      eastRaw !== null &&
+      northRaw !== null &&
+      southRaw !== null &&
+      westRaw >= -0.05 &&
+      eastRaw <= 1.05 &&
+      northRaw >= -0.05 &&
+      southRaw <= 1.05
     ) {
-      return { west, east, north, south }
+      const west = clamp01(westRaw)
+      const east = clamp01(eastRaw)
+      const north = clamp01(northRaw)
+      const south = clamp01(southRaw)
+      if (east - west >= 0.06 && south - north >= 0.06) {
+        return { west, east, north, south }
+      }
     }
   }
   if (areas.length > 0) {
@@ -608,7 +614,7 @@ function parseWallSpecs(rawWalls: unknown[], unitScale: number): Twin3dWallSpec[
       ...(thickness !== null && thickness >= 40 && thickness <= 600
         ? { thickness: Math.round(thickness) }
         : {}),
-      ...(height !== null && height >= 400 && height <= 6000 ? { height: Math.round(height) } : {}),
+      ...(height !== null && height >= 150 && height <= 6000 ? { height: Math.round(height) } : {}),
     })
   }
   return parsed
@@ -784,7 +790,7 @@ export function parseAndAlignTwin3dVisionResult(
   )
   const wallIds = new Set(wallMeasureMap.keys())
 
-  const normBounds = resolveOuterBoundsNorm(raw.outerBoundsNorm, ctx.areas)
+  const normBounds = resolveOuterBoundsNorm(raw.outerBoundsNorm ?? raw.outer_bounds_norm, ctx.areas)
   const backdrop2d: Twin3dBackdrop2d = {
     imageUrl: ctx.imageUrl,
     sourceWidth: ctx.sourceWidth,

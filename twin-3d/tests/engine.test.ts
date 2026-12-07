@@ -638,4 +638,119 @@ describe('Architectural White-Model 3D Engine', () => {
       materials.dispose();
     }
   });
+
+  it('registers, compiles, and renders all 16 villa/courtyard/kitchen-bath white-model assets cleanly without interactive MEP coupling', () => {
+    const newAssetIds = [
+      'staircase_straight',
+      'staircase_u_shape',
+      'pergola_slatted',
+      'courtyard_tree',
+      'outdoor_table_round',
+      'patio_lounge_chair',
+      'car_sedan',
+      'kitchen_island',
+      'bar_stool',
+      'bathtub',
+      'double_vanity',
+      'dining_table_round',
+      'floor_lamp',
+      'tea_table',
+      'shoe_bench',
+      'dressing_table',
+    ] as const;
+
+    const materials = createWhiteModelMaterials('night');
+    try {
+      for (const assetId of newAssetIds) {
+        const asset = getAssetDefinition(assetId);
+        expect(asset, `missing asset ${assetId}`).toBeDefined();
+        expect(isInteractiveDeviceAsset(asset!)).toBe(false);
+        const builtGroup = asset!.build({
+          size: asset!.defaultSize,
+          materials,
+          showEdges: true,
+        });
+        const box = new THREE.Box3().setFromObject(builtGroup);
+        expect(box.isEmpty()).toBe(false);
+        expect(box.min.y).toBeGreaterThanOrEqual(-0.03);
+      }
+
+      expect(getAssetDefinition('pergola_slatted')?.ignoreFloorCollision).toBe(true);
+
+      const compiled = compileFloorPlan(
+        {
+          meta: {
+            id: 'test-16-assets',
+            name: '16 New Assets Villa Test',
+            unit: 'mm',
+          },
+          rooms: [
+            {
+              id: 'yard',
+              name: '庭院',
+              type: 'balcony',
+              polygon: [
+                [0, 0],
+                [12000, 0],
+                [12000, 9000],
+                [0, 9000],
+              ],
+            },
+          ],
+          walls: [
+            { id: 'w1', start: [0, 0], end: [12000, 0], type: 'half', thickness: 200, height: 1100 },
+            { id: 'w2', start: [12000, 0], end: [12000, 9000], type: 'half', thickness: 200, height: 1100 },
+            { id: 'w3', start: [12000, 9000], end: [0, 9000], type: 'exterior', thickness: 240, height: 2800 },
+            { id: 'w4', start: [0, 9000], end: [0, 0], type: 'exterior', thickness: 240, height: 2800 },
+          ],
+          openings: [],
+          items: [
+            {
+              id: 'pergola_1',
+              assetId: 'pergola_slatted',
+              roomId: 'yard',
+              placement: { mode: 'world', position: [3200, 2600], rotationDeg: 0 },
+            },
+            {
+              id: 'outdoor_tbl_1',
+              assetId: 'outdoor_table_round',
+              roomId: 'yard',
+              placement: { mode: 'world', position: [3200, 2600], rotationDeg: 0 },
+            },
+            {
+              id: 'car_1',
+              assetId: 'car_sedan',
+              roomId: 'yard',
+              placement: { mode: 'world', position: [8500, 3000], rotationDeg: 0 },
+            },
+            ...newAssetIds
+              .filter((id) => id !== 'pergola_slatted' && id !== 'outdoor_table_round' && id !== 'car_sedan')
+              .map((assetId, idx) => ({
+                id: `item_${assetId}`,
+                assetId,
+                roomId: 'yard',
+                placement: {
+                  mode: 'world' as const,
+                  position: [1500 + (idx % 4) * 2400, 5500 + Math.floor(idx / 4) * 1800] as [number, number],
+                  rotationDeg: 0,
+                },
+              })),
+          ],
+        },
+        {
+          getAsset: getAssetDefinition,
+          getPreset: getZonePreset,
+        }
+      );
+
+      expect(compiled.resolvedItems.length).toBe(newAssetIds.length);
+      expect(compiled.issues.some((i) => i.message.includes('pergola_1'))).toBe(false);
+
+      const built = buildThreeFloorPlan(compiled, materials);
+      expect(built.itemGroups.size).toBe(newAssetIds.length);
+      built.disposeDynamicMaterials();
+    } finally {
+      materials.dispose();
+    }
+  });
 });

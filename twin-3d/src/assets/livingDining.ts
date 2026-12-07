@@ -407,7 +407,7 @@ function makeBeveledArcSegmentMesh(opts: {
 }
 
 /** 创建带精确贴地与外倾几何约束的 Q 版圆润实木锥腿（底部精确落在 Y = 0） */
-function addSplayedLeg(
+export function addSplayedLeg(
   group: THREE.Group,
   opts: {
     x: number;
@@ -453,7 +453,7 @@ function addSplayedLeg(
 }
 
 /** 沿二次贝塞尔曲线构建自然渐变弧形枝干（低面数平滑收尖） */
-function addOrganicCurvedTrunk(
+export function addOrganicCurvedTrunk(
   group: THREE.Group,
   opts: {
     p0: [number, number, number];
@@ -547,7 +547,7 @@ function addOrganicCurvedTrunk(
 }
 
 /** 创建限定在三维包围盒内的 Q 版云朵/棉花糖蓬松叶冠团，确保任何顶点都不越界 */
-function addBoundedCloudCluster(
+export function addBoundedCloudCluster(
   group: THREE.Group,
   opts: {
     cx: number;
@@ -3951,6 +3951,440 @@ export const LIVING_DINING_ASSETS: AssetDefinition[] = [
           })
         );
       }
+
+      return g;
+    },
+  },
+
+  {
+    id: 'dining_table_round',
+    nameZh: '圆形餐桌',
+    nameEn: 'Round Dining Table',
+    category: 'dining',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 1350, depth: 1350, height: 750 },
+    minSize: { width: 900, depth: 900, height: 680 },
+    maxSize: { width: 2000, depth: 2000, height: 820 },
+    clearance: { front: 750, back: 750, left: 750, right: 750 },
+    tags: ['圆餐桌', '圆形餐桌', '大圆桌', '转盘餐桌', 'round dining table', 'dining table round'],
+    description: '现代岩板雕塑底座圆餐桌，配斜边微倒角圆形石材桌面、中心微凸转盘及罗马柱比例实木/石材收腰墩柱底座。',
+    build(ctx: AssetBuildContext): THREE.Group {
+      const { width: w, depth: d, height: h } = ctx.size;
+      const { materials } = ctx;
+      const edges = ctx.showEdges !== false;
+      const g = new THREE.Group();
+
+      const rx = w * 0.5;
+      const rz = d * 0.5;
+      const rBase = Math.min(rx, rz);
+      const sx = rx / rBase;
+      const sz = rz / rBase;
+      const topT = clamp(h * 0.048, 28, 38);
+      const bevelT = clamp(h * 0.022, 12, 18);
+      const colTopY = h - topT - bevelT + 6;
+      const baseFootR = clamp(rBase * 0.44, 180, 340);
+      const waistR = clamp(rBase * 0.165, 76, 130);
+      const neckR = clamp(rBase * 0.25, 115, 195);
+
+      // 中心罗马柱收腰柱脚（严格落于 y = 0）
+      const col = makeLathePart({
+        pointsMm: [
+          [0, 0],
+          [baseFootR, 0],
+          [baseFootR * 0.98, 28],
+          [baseFootR * 0.72, 68],
+          [waistR * 1.05, colTopY * 0.28],
+          [waistR, colTopY * 0.54],
+          [waistR * 1.15, colTopY * 0.78],
+          [neckR, colTopY],
+          [0, colTopY],
+        ],
+        radialSegments: 28,
+        role: 'woodLight',
+        materials,
+        edges,
+        subtleEdges: true,
+        thresholdDeg: 40,
+      });
+      col.scale.set(sx, 1, sz);
+      g.add(col);
+
+      // 桌面倒角底托 + 圆形厚岩板桌面
+      const top = makeLathePart({
+        pointsMm: [
+          [0, h - topT - bevelT],
+          [rBase * 0.91, h - topT - bevelT],
+          [rBase * 0.99, h - topT],
+          [rBase, h - topT * 0.35],
+          [rBase * 0.985, h],
+          [0, h],
+        ],
+        radialSegments: 32,
+        role: 'furniture',
+        materials,
+        edges,
+        subtleEdges: true,
+        thresholdDeg: 40,
+      });
+      top.scale.set(sx, 1, sz);
+      g.add(top);
+
+      // 中央实木底座 + 石材托盘转盘（实体白模叠层，避免半透产生镂空错觉）
+      const lazyR = clamp(rBase * 0.42, 220, 420);
+      const lazyRim = makeCylinderPart({
+        radiusTop: lazyR * 0.62,
+        radiusBottom: lazyR * 0.68,
+        height: 10,
+        radialSegments: 24,
+        y: h + 5,
+        role: 'furnitureAccent',
+        materials,
+        edges,
+        subtleEdges: true,
+      });
+      lazyRim.scale.set(sx, 1, sz);
+      g.add(lazyRim);
+
+      const lazyTop = makeCylinderPart({
+        radiusTop: lazyR,
+        radiusBottom: lazyR * 0.96,
+        height: 16,
+        radialSegments: 28,
+        y: h + 18,
+        role: 'furniture',
+        materials,
+        edges,
+        subtleEdges: true,
+      });
+      lazyTop.scale.set(sx, 1, sz);
+      g.add(lazyTop);
+
+      return g;
+    },
+  },
+
+  {
+    id: 'floor_lamp',
+    nameZh: '极简落地灯',
+    nameEn: 'Minimalist Floor Lamp',
+    category: 'living',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 380, depth: 380, height: 1620 },
+    minSize: { width: 260, depth: 260, height: 1200 },
+    maxSize: { width: 650, depth: 650, height: 2100 },
+    tags: ['落地灯', '客厅落地灯', '角几灯', '立式灯', '阅读灯', 'floor lamp', 'standing lamp'],
+    description: '设计师级哑光落地灯白模，含厚重洞石圆柱底座、纤细香槟金属立杆、微前探悬臂及暖柔布艺锥形灯罩',
+    build(ctx: AssetBuildContext): THREE.Group {
+      const { width: w, depth: d, height: h } = ctx.size;
+      const { materials } = ctx;
+      const edges = ctx.showEdges !== false;
+      const g = new THREE.Group();
+
+      const minR = Math.min(w, d) * 0.5;
+      const baseR = clamp(minR * 0.86, 105, 195);
+      const baseH = clamp(h * 0.025, 28, 44);
+      const shadeH = clamp(h * 0.19, 210, 320);
+      const shadeBotR = clamp(minR * 0.94, 120, 210);
+      const shadeTopR = shadeBotR * 0.72;
+      const stemX = -minR * 0.12;
+      const shadeZ = minR * 0.12;
+      const stemTopY = h - shadeH * 0.55;
+
+      // 厚实圆洞石配重底座（严格接地 y = 0）
+      g.add(
+        makeCylinderPart({
+          radiusTop: baseR * 0.96,
+          radiusBottom: baseR,
+          height: baseH,
+          radialSegments: 24,
+          y: baseH * 0.5,
+          role: 'furniture',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 纤细立杆 + 顶部小悬挑支臂
+      const stemH = Math.max(400, stemTopY - baseH);
+      g.add(
+        makeCylinderPart({
+          radiusTop: 10,
+          radiusBottom: 11,
+          height: stemH,
+          radialSegments: 12,
+          x: stemX,
+          y: baseH + stemH * 0.5,
+          z: -shadeZ * 0.4,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      const armSpan = Math.max(40, Math.hypot(-stemX, shadeZ * 1.4));
+      const armBar = makeBoxPart({
+        w: 18,
+        h: 18,
+        d: armSpan,
+        x: stemX * 0.5,
+        y: stemTopY,
+        z: shadeZ * 0.3,
+        role: 'metal',
+        materials,
+        edges,
+        subtleEdges: true,
+        radiusMm: 6,
+      });
+      armBar.rotation.y = Math.atan2(-stemX, shadeZ * 1.4);
+      g.add(armBar);
+
+      // 柔光布艺锥筒灯罩 + 顶部金属收口顶帽
+      const shadeBotY = Math.max(baseH + 200, h - shadeH - 16);
+      g.add(
+        makeLathePart({
+          pointsMm: [
+            [shadeBotR * 0.88, 0],
+            [shadeBotR, 14],
+            [shadeTopR, shadeH],
+            [shadeTopR * 0.86, shadeH],
+            [shadeBotR * 0.88, 0],
+          ],
+          radialSegments: 26,
+          x: 0,
+          y: shadeBotY,
+          z: shadeZ,
+          role: 'lightingDiffuser',
+          materials,
+          edges,
+          subtleEdges: true,
+          thresholdDeg: 42,
+        })
+      );
+      g.add(
+        makeCylinderPart({
+          radiusTop: 18,
+          radiusBottom: 22,
+          height: 18,
+          radialSegments: 14,
+          x: 0,
+          y: h - 9,
+          z: shadeZ,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      return g;
+    },
+  },
+
+  {
+    id: 'tea_table',
+    nameZh: '禅意功夫茶台',
+    nameEn: 'Zen Tea Table',
+    category: 'living',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 1800, depth: 850, height: 720 },
+    minSize: { width: 1200, depth: 650, height: 420 },
+    maxSize: { width: 2800, depth: 1200, height: 780 },
+    clearance: { front: 650, back: 650, left: 500, right: 500 },
+    tags: ['茶台', '茶桌', '功夫茶桌', '泡茶桌', '禅意茶桌', 'tea table', 'gongfu tea table'],
+    description: '新中式实木大板禅意功夫茶台，含厚实整木桌面、块面墩柱式桌腿与横拉枨、下沉乌金石茶盘位与茶壶茶杯白模点缀',
+    build(ctx: AssetBuildContext): THREE.Group {
+      const { width: w, depth: d, height: h } = ctx.size;
+      const { materials } = ctx;
+      const edges = ctx.showEdges !== false;
+      const g = new THREE.Group();
+
+      const topT = clamp(h * 0.08, 38, 62);
+      const legH = Math.max(180, h - topT);
+      const legW = clamp(w * 0.052, 65, 110);
+      const legD = clamp(d * 0.7, 360, 640);
+      const legX = w * 0.5 - clamp(w * 0.125, 160, 260);
+
+      // 左右厚块面实木桌腿 + 下部实木穿带拉枨（底部严格在 y = 0）
+      for (const sx of [-1, 1] as const) {
+        g.add(
+          makeBoxPart({
+            w: legW,
+            h: legH,
+            d: legD,
+            x: sx * legX,
+            y: legH * 0.5,
+            z: 0,
+            role: 'furniture',
+            materials,
+            edges,
+            radiusMm: 10,
+          })
+        );
+      }
+      g.add(
+        makeBoxPart({
+          w: Math.max(200, legX * 2 - legW),
+          h: 48,
+          d: 68,
+          x: 0,
+          y: clamp(legH * 0.28, 90, 190),
+          z: 0,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      // 厚实整板茶桌面
+      g.add(
+        makeBoxPart({
+          w,
+          h: topT,
+          d,
+          x: 0,
+          y: h - topT * 0.5,
+          z: 0,
+          role: 'woodLight',
+          materials,
+          edges,
+          radiusMm: 14,
+        })
+      );
+
+      // 嵌入式乌金石功夫茶盘槽板 + 茶壶白模点缀
+      const trayW = clamp(w * 0.36, 420, 760);
+      const trayD = clamp(d * 0.54, 300, 460);
+      g.add(
+        makeBoxPart({
+          w: trayW,
+          h: 10,
+          d: trayD,
+          x: -w * 0.08,
+          y: h + 5,
+          z: 0,
+          role: 'furnitureAccent',
+          materials,
+          edges,
+          subtleEdges: true,
+          radiusMm: 8,
+        })
+      );
+      g.add(
+        makeLathePart({
+          pointsMm: [
+            [0, 0],
+            [42, 0],
+            [58, 38],
+            [52, 74],
+            [30, 88],
+            [36, 102],
+            [0, 106],
+          ],
+          radialSegments: 16,
+          x: -w * 0.08 - trayW * 0.2,
+          y: h + 10,
+          z: -trayD * 0.14,
+          role: 'metal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+
+      return g;
+    },
+  },
+
+  {
+    id: 'shoe_bench',
+    nameZh: '入户换鞋凳',
+    nameEn: 'Entryway Shoe Bench',
+    category: 'entry',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 950, depth: 400, height: 450 },
+    minSize: { width: 600, depth: 320, height: 380 },
+    maxSize: { width: 1600, depth: 500, height: 540 },
+    clearance: { front: 500 },
+    tags: ['换鞋凳', '穿鞋凳', '玄关凳', '玄关长凳', 'shoe bench', 'entry bench', 'entryway bench'],
+    description: '玄关贴墙原木软包换鞋凳，含四条实木支撑腿、底部镂空放鞋格栅层板与微倒角软包坐垫',
+    build(ctx: AssetBuildContext): THREE.Group {
+      const { width: w, depth: d, height: h } = ctx.size;
+      const { materials } = ctx;
+      const edges = ctx.showEdges !== false;
+      const g = new THREE.Group();
+
+      const cushionH = clamp(h * 0.22, 68, 96);
+      const frameH = 34;
+      const legH = Math.max(160, h - cushionH - frameH);
+      const inset = 36;
+
+      addFourLegs(g, w, d, legH, 32, inset, materials, {
+        zOrigin: 'back',
+        role: 'woodLight',
+        round: true,
+      });
+
+      // 下层镂空换鞋格栅条（共 4 根）
+      const rackY = clamp(legH * 0.42, 95, 145);
+      const rackW = Math.max(200, w - inset * 2 - 20);
+      const slatCount = 4;
+      const rackSpan = Math.max(120, d - inset * 2 - 36);
+      for (let i = 0; i < slatCount; i++) {
+        const sz = inset + 18 + (rackSpan / (slatCount - 1)) * i;
+        g.add(
+          makeBoxPart({
+            w: rackW,
+            h: 16,
+            d: 32,
+            x: 0,
+            y: rackY,
+            z: sz,
+            role: 'woodLight',
+            materials,
+            edges,
+            subtleEdges: true,
+          })
+        );
+      }
+
+      // 坐垫下实木承托框 + 软包长坐垫
+      g.add(
+        makeBoxPart({
+          w: w - inset * 1.4,
+          h: frameH,
+          d: d - inset * 1.2,
+          x: 0,
+          y: legH + frameH * 0.5,
+          z: d * 0.5,
+          role: 'woodLight',
+          materials,
+          edges,
+        })
+      );
+      g.add(
+        makeBoxPart({
+          w,
+          h: cushionH,
+          d,
+          x: 0,
+          y: legH + frameH + cushionH * 0.5,
+          z: d * 0.5,
+          role: 'furnitureSoft',
+          materials,
+          edges,
+          radiusMm: 24,
+        })
+      );
 
       return g;
     },

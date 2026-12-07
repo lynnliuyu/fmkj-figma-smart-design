@@ -9,6 +9,11 @@ export function mm(value: number): number {
   return value * MM_TO_M;
 }
 
+/** 将数值限制在 [min, max] 闭区间内 */
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 export interface BoxPartOptions {
   /** 宽 X、高 Y、深 Z（单位：mm） */
   w: number;
