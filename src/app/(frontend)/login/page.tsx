@@ -9,6 +9,7 @@ import { APP_DESCRIPTION, APP_NAME, APP_TAGLINE, COMPANY_NAME, pageTitle } from 
 import { emailOtpConfigured } from '@/lib/email-otp'
 import { qrLoginAvailable } from '@/lib/mp/auth'
 import { safeRedirectPath } from '@/lib/safe-redirect'
+import { isExpressRoutePath } from '@/lib/workspace-access'
 import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 
 import { LoginForm } from './login-form'
@@ -31,14 +32,13 @@ export default async function LoginPage({
     code?: string
   }>
 }) {
-  if (!(await canRequestAccessWorkspace())) {
-    return <DesktopOnlyGate variant="login" />
-  }
-
   const { from, next, switch: switchAccount, mode, code } = await searchParams
   // 2026-12-05（#291）：站内曾同时存在 `?next=` 与 `?from=`，而本页只读 `from`，
   // 用 `?next=` 的入口登录后会被丢到默认页。这里把 `next` 当 `from` 的别名兼容。
   const redirectTo = safeRedirectPath(from ?? next, '/projects')
+  if (!isExpressRoutePath(redirectTo) && !(await canRequestAccessWorkspace())) {
+    return <DesktopOnlyGate variant="login" />
+  }
   if (!switchAccount && mode !== 'register' && (await appAuth.getCurrentUser()))
     redirect(redirectTo)
   const previewDemo = previewDemoEnabled()

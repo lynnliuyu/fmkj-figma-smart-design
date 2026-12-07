@@ -1,0 +1,1097 @@
+import { randomUUID } from 'node:crypto'
+
+import sharp from 'sharp'
+import { APIError, type Payload } from 'payload'
+
+import { decodeScene, encodeDoc } from '@/board/packs/smart-home/codec'
+import { autoGenerateSheetPoints } from '@/board/packs/smart-home/ops'
+import { relId } from '@/lib/access'
+import { getCatalog, resolveMediaUrl, type CatalogProduct } from '@/lib/cached-data'
+import {
+  buildExpressQuoteDraft,
+  computeExpressCreditEstimate,
+  extractExpressFloorplanSummary,
+  isDeviceTypeInExpressSubsystems,
+  resolveExpressPlanConfig,
+  serializeExpressQuoteView,
+  type ExpressPreset,
+  type ExpressQuoteView,
+  type ExpressRole,
+  type ExpressSubsystem,
+  type SerializableQuoteSource,
+} from '@/lib/express-plan'
+import { detectPlanBounds, fitIntoSheet } from '@/lib/floor-plan-crop'
+import { readSheetBackdropMeta } from '@/lib/floorplan-backdrop'
+import {
+  getFloorplanStandardizeCost,
+  standardizeProjectFloorplan,
+  type StandardizeProjectResponse,
+} from '@/lib/floorplan-standardize'
+import { getPayloadClient } from '@/lib/payload'
+import {
+  buildSheetElements,
+  compactScene,
+  normalizeScene,
+  type SceneEl,
+  type SheetSourceGeometry,
+  type StoredScene,
+} from '@/lib/point-scene'
+import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
+import { generateProjectTwin3d } from '@/lib/twin3d-generate'
+import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
+import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
+import { inspectProjectFloorplan } from '@/lib/twin3d-vision-core'
+import { SHEET } from '@/lib/sheet-spec'
+import type { User } from '@/payload-types'
+
+export type ExpressStepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped'
+export type ExpressStepName = 'standardize' | 'pointsAndQuote' | 'twin3d'
+
+export type ExpressRunSteps = {
+  standardize: ExpressStepStatus
+  pointsAndQuote: ExpressStepStatus
+  twin3d: ExpressStepStatus
+}
+
+export type PersistedExpressRun = {
+  runId: string
+  role: ExpressRole
+  preset: ExpressPreset
+  subsystems: ExpressSubsystem[]
+  include3d: boolean
+  status: 'running' | 'completed' | 'partial_failed' | 'failed'
+  currentStep: ExpressStepName | 'done'
+  steps: ExpressRunSteps
+  quoteId: string | null
+  pendingSelectionCount: number
+  chargedCredits: number
+  refundedCredits: number
+  retryable: boolean
+  failedStep: ExpressStepName | null
+  error: string | null
+  startedAt: string
+  updatedAt: string
+  completedAt: string | null
+}
+
+export type ExpressRunSnapshot = {
+  projectId: string
+  projectName: string
+  platform: string | null
+  needSummary: string | null
+  run: PersistedExpressRun | null
+  floorplan: {
+    hasSheet: boolean
+    isStandardized: boolean
+    sheetId: string | null
+    sheetName: string | null
+    previewImageUrl: string | null
+    standardizedImageUrl: string | null
+    areaCount: number
+    pointCount: number
+    countsBySubsystem: Record<ExpressSubsystem, number>
+  }
+  quote: ExpressQuoteView | null
+  twin3d: EeveeProjectTwinPayload | null
+  credits: {
+    estimate: ReturnType<typeof computeExpressCreditEstimate>
+    chargedCredits: number
+    refundedCredits: number
+    currentBalance: number | null
+  }
+}
+
+export type ExpressRunnerDeps = {
+  standardize?: typeof standardizeProjectFloorplan
+  generateTwin3d?: typeof generateProjectTwin3d
+  getCatalog?: () => Promise<CatalogProduct[]>
+  autoGeneratePoints?: typeof autoGenerateSheetPoints
+  assembleTwin3d?: typeof assembleProjectTwinPayload
+}
+
+export type ExpressImageInput =
+  | { kind: 'buffer'; buffer: Buffer; mimeType: string; fileName?: string }
+  | { kind: 'media'; mediaId: string }
+
+export type StartExpressRunInput = {
+  user: User
+  projectName?: string
+  role?: unknown
+  preset?: unknown
+  subsystems?: unknown
+  include3d?: unknown
+  platform?: unknown
+  needAnswers?: unknown
+  image: ExpressImageInput
+  mediaAuthorization?: string
+  deps?: ExpressRunnerDeps
+}
+
+export type ExpressRunResponse = {
+  status: number
+  body:
+    | { ok: true; snapshot: ExpressRunSnapshot }
+    | {
+        ok: false
+        code?: string
+        error: string
+        requiredCredits?: number
+        currentBalance?: number
+        snapshot?: ExpressRunSnapshot
+      }
+}
+
+const MIME_FORMATS: Record<string, 'png' | 'jpeg' | 'webp'> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpeg',
+  'image/webp': 'webp',
+}
+const MAX_INPUT_PIXELS = 24_000_000
+const EXPRESS_FLOORPLAN_NOT_STANDARDIZED_CODE = 'FLOORPLAN_NOT_STANDARDIZED'
+const expressLocks = ((
+  globalThis as typeof globalThis & { __fmkjExpressLocks?: Set<string> }
+).__fmkjExpressLocks ??= new Set<string>())
+
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+
+function inspectExpressFloorplanState(pointMap: unknown) {
+  const inspected = inspectProjectFloorplan(pointMap)
+  if (!inspected.hasSheet || !inspected.sheet) {
+    return {
+      inspected,
+      isStandardized: false,
+      previewImageUrl: null as string | null,
+      standardizedImageUrl: null as string | null,
+    }
+  }
+  const scene = normalizeScene(pointMap as Partial<StoredScene> | null)
+  const rawEl = scene.elements.find((e) => {
+    if (!e || e.isDeleted || e.type !== 'image') return false
+    const sid = str(e.customData?.sheetId) || e.id
+    return sid === inspected.sheet?.id
+  })
+  const backdrop = readSheetBackdropMeta(rawEl?.customData, {
+    url: inspected.sheet.imageUrl,
+    mediaId: inspected.sheet.mediaId,
+  })
+  return {
+    inspected,
+    isStandardized: Boolean(backdrop.standardizedImageUrl),
+    previewImageUrl: backdrop.standardizedImageUrl ?? inspected.sheet.imageUrl ?? null,
+    standardizedImageUrl: backdrop.standardizedImageUrl,
+  }
+}
+
+/** 从主户型图纸元素 `customData.expressRun` 读取持久化的流水线状态 */
+export function readExpressRunMeta(pointMap: unknown): PersistedExpressRun | null {
+  const elements = ((pointMap as { elements?: unknown[] } | null)?.elements ?? []) as SceneEl[]
+  for (const el of elements) {
+    if (!el || el.isDeleted || el.type !== 'image') continue
+    const raw = el.customData?.expressRun
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const candidate = raw as Partial<PersistedExpressRun>
+      if (typeof candidate.runId === 'string' && candidate.steps) {
+        return candidate as PersistedExpressRun
+      }
+    }
+  }
+  return null
+}
+
+/** 将 `expressRun` 元数据写入目标主图纸的 `customData`（随 `compactScene` 持久保存） */
+export function writeExpressRunMetaToScene(
+  pointMap: unknown,
+  meta: PersistedExpressRun,
+): StoredScene {
+  const norm = normalizeScene(pointMap as Partial<StoredScene> | null)
+  let updated = false
+  const nextElements = norm.elements.map((el) => {
+    if (updated || !el || el.isDeleted || el.type !== 'image') return el
+    const cd = (el.customData ?? {}) as Record<string, unknown>
+    const isSheetEl =
+      cd.kind === 'sheet' ||
+      (!cd.kind &&
+        typeof el.width === 'number' &&
+        el.width >= 400 &&
+        !cd.deviceType &&
+        !cd.productId)
+    if (!isSheetEl) return el
+    updated = true
+    return {
+      ...el,
+      customData: {
+        ...cd,
+        expressRun: meta,
+      },
+    }
+  })
+  return compactScene(nextElements, norm.files, norm.appState)
+}
+
+async function persistExpressRunMeta(
+  payload: Payload,
+  projectId: string,
+  user: User,
+  meta: PersistedExpressRun,
+) {
+  const latest = await payload
+    .findByID({
+      collection: 'projects',
+      id: projectId,
+      depth: 0,
+      user,
+      overrideAccess: false,
+      select: { pointMap: true },
+    })
+    .catch(() => null)
+  if (!latest) return
+  const nextPointMap = writeExpressRunMetaToScene(latest.pointMap, meta)
+  await payload.update({
+    collection: 'projects',
+    id: projectId,
+    data: { pointMap: nextPointMap as never },
+    user,
+    overrideAccess: false,
+    depth: 0,
+  })
+}
+
+async function fetchUserBalance(payload: Payload, userId: string): Promise<number | null> {
+  const doc = await payload
+    .findByID({
+      collection: 'users',
+      id: userId,
+      depth: 0,
+      overrideAccess: true,
+      select: { aiCredits: true, status: true },
+    })
+    .catch(() => null)
+  const raw = (doc as { aiCredits?: unknown } | null)?.aiCredits
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : null
+}
+
+async function refundCredits(payload: Payload, userId: string, amount: number, reason: string) {
+  if (!(amount > 0)) return null
+  const entry = await payload.create({
+    collection: 'ai-credit-ledger',
+    data: {
+      user: userId,
+      delta: amount,
+      reason: `失败退款 · ${reason}`.slice(0, 120),
+    },
+    overrideAccess: true,
+    depth: 0,
+  })
+  return (entry as { balanceAfter?: number | null }).balanceAfter ?? null
+}
+
+async function normalizeAndUploadFloorplan(opts: {
+  payload: Payload
+  projectName: string
+  image: ExpressImageInput
+  user: User
+}): Promise<
+  | {
+      ok: true
+      mediaId: string
+      url: string
+      sourceGeometry?: SheetSourceGeometry
+    }
+  | { ok: false; status: number; error: string }
+> {
+  if (opts.image.kind === 'media') {
+    const media = await opts.payload
+      .findByID({
+        collection: 'media',
+        id: opts.image.mediaId,
+        depth: 0,
+        user: opts.user,
+        overrideAccess: false,
+        select: { filename: true, url: true, width: true, height: true },
+      })
+      .catch(() => null)
+    const url = media ? resolveMediaUrl(media as never) : null
+    if (!media || !url) {
+      return { ok: false, status: 400, error: '所选户型图片不可用或无访问权限，请重新上传' }
+    }
+    return { ok: true, mediaId: String(media.id), url }
+  }
+
+  const { buffer, mimeType } = opts.image
+  if (!buffer.length) {
+    return { ok: false, status: 400, error: '请先上传有效的户型图片文件' }
+  }
+  if (buffer.length > SHEET.maxUploadBytes) {
+    return {
+      ok: false,
+      status: 413,
+      error: `图片超过 ${Math.round(SHEET.maxUploadBytes / 1024 / 1024)}MB 限制`,
+    }
+  }
+  if (!Object.hasOwn(MIME_FORMATS, mimeType)) {
+    return { ok: false, status: 400, error: '只支持 PNG、JPG 或 WebP 格式的户型图片' }
+  }
+
+  let normalizedPng: Buffer
+  let sourceGeometry: SheetSourceGeometry | undefined
+  try {
+    const oriented = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
+      .autoOrient()
+      .flatten({ background: '#ffffff' })
+    const rawResult = await oriented.raw().toBuffer({ resolveWithObject: true })
+    const sourceWidth = rawResult.info.width
+    const sourceHeight = rawResult.info.height
+    if (!sourceWidth || !sourceHeight) {
+      return { ok: false, status: 400, error: '无法读取图片尺寸，请换一张清晰户型图' }
+    }
+    const bounds = detectPlanBounds({
+      data: rawResult.data,
+      width: sourceWidth,
+      height: sourceHeight,
+      channels: rawResult.info.channels,
+    })
+    const sw = SHEET.pixelWidth
+    const sh = SHEET.pixelHeight
+    const { target } = fitIntoSheet(bounds, sw, sh, 0.035)
+    const width = Math.max(1, target.width)
+    const height = Math.max(1, target.height)
+    const left = Math.max(0, Math.floor((sw - width) / 2))
+    const top = Math.max(0, Math.floor((sh - height) / 2))
+    sourceGeometry = {
+      sourceWidth,
+      sourceHeight,
+      contentBox: { x: left / sw, y: top / sh, width: width / sw, height: height / sh },
+    }
+    normalizedPng = await sharp(rawResult.data, {
+      raw: {
+        width: sourceWidth,
+        height: sourceHeight,
+        channels: rawResult.info.channels,
+      },
+    })
+      .extract({ left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height })
+      .resize(width, height, { fit: 'fill' })
+      .extend({
+        left,
+        top,
+        right: Math.max(0, sw - left - width),
+        bottom: Math.max(0, sh - top - height),
+        background: '#ffffff',
+      })
+      .png()
+      .toBuffer()
+  } catch {
+    return { ok: false, status: 400, error: '图片无法解析或像素过大，请重新上传 PNG/JPG 户型图' }
+  }
+
+  const media = await opts.payload.create({
+    collection: 'media',
+    data: { alt: `${opts.projectName} · 极速方案原始户型图` },
+    file: {
+      data: normalizedPng,
+      mimetype: 'image/png',
+      name: `express-${Date.now().toString(36)}.png`,
+      size: normalizedPng.length,
+    },
+    overrideAccess: true,
+    depth: 0,
+  })
+  const url = resolveMediaUrl(media as never)
+  if (!url) {
+    return { ok: false, status: 500, error: '户型图保存失败，请稍后重试' }
+  }
+  return { ok: true, mediaId: String(media.id), url, sourceGeometry }
+}
+
+/** 构造对外只读极速方案完整快照（含 2D 规范底图+点位统计、身份定制报价单与 3D 壳） */
+export async function buildExpressRunSnapshot(opts: {
+  payload: Payload
+  project: Record<string, unknown>
+  user: User
+  deps?: ExpressRunnerDeps
+}): Promise<ExpressRunSnapshot> {
+  const projectId = String(opts.project.id)
+  const { inspected, isStandardized, previewImageUrl, standardizedImageUrl } =
+    inspectExpressFloorplanState(opts.project.pointMap)
+  const meta = readExpressRunMeta(opts.project.pointMap)
+  const role: ExpressRole = meta?.role ?? 'owner'
+  const summary = extractExpressFloorplanSummary(opts.project.pointMap)
+
+  let quoteDoc: SerializableQuoteSource | null = null
+  if (meta?.quoteId) {
+    quoteDoc = (await opts.payload
+      .findByID({
+        collection: 'quotes',
+        id: meta.quoteId,
+        depth: 0,
+        user: opts.user,
+        overrideAccess: false,
+      })
+      .catch(() => null)) as SerializableQuoteSource | null
+  }
+  if (!quoteDoc) {
+    const foundQuotes = await opts.payload
+      .find({
+        collection: 'quotes',
+        where: { project: { equals: projectId } },
+        sort: '-updatedAt',
+        limit: 1,
+        depth: 0,
+        user: opts.user,
+        overrideAccess: false,
+      })
+      .catch(() => ({ docs: [] }))
+    quoteDoc = (foundQuotes.docs[0] as SerializableQuoteSource | undefined) ?? null
+  }
+
+  let quote: ExpressQuoteView | null = null
+  if (quoteDoc) {
+    const getCatalogFn = opts.deps?.getCatalog ?? getCatalog
+    const catalog = await getCatalogFn().catch(() => [] as CatalogProduct[])
+    const catalogById = new Map(catalog.map((p) => [p.id, p]))
+    quote = serializeExpressQuoteView({
+      role,
+      quote: quoteDoc,
+      catalogById,
+      pendingSelectionCount: meta?.pendingSelectionCount ?? 0,
+    })
+  }
+
+  const assembleTwin = opts.deps?.assembleTwin3d ?? assembleProjectTwinPayload
+  const twin3d =
+    opts.project.twin3d && typeof opts.project.twin3d === 'object'
+      ? await assembleTwin({
+          project: {
+            id: projectId,
+            name: String(opts.project.name || '极速方案'),
+            pointMap: opts.project.pointMap,
+            twin3d: opts.project.twin3d,
+            defaultProducts: opts.project.defaultProducts,
+          },
+          redactForShare: false,
+        }).catch(() => null)
+      : null
+
+  const currentBalance = await fetchUserBalance(opts.payload, String(opts.user.id))
+  const estimate = computeExpressCreditEstimate({
+    include3d: Boolean(meta?.include3d),
+    standardizeCost: getFloorplanStandardizeCost(),
+    twin3dGenerateCost: getTwin3dGenerateCost(),
+  })
+
+  return {
+    projectId,
+    projectName: String(opts.project.name || '极速方案'),
+    platform: str(opts.project.platform),
+    needSummary: str(opts.project.needSummary),
+    run: meta,
+    floorplan: {
+      hasSheet: inspected.hasSheet,
+      isStandardized,
+      sheetId: inspected.sheet?.id ?? null,
+      sheetName: inspected.sheet?.name ?? null,
+      previewImageUrl,
+      standardizedImageUrl,
+      areaCount: summary.areaCount || inspected.areaCount,
+      pointCount: summary.pointCount || inspected.pointCount,
+      countsBySubsystem: summary.countsBySubsystem,
+    },
+    quote,
+    twin3d,
+    credits: {
+      estimate,
+      chargedCredits: meta?.chargedCredits ?? 0,
+      refundedCredits: meta?.refundedCredits ?? 0,
+      currentBalance,
+    },
+  }
+}
+
+async function runPipelineFromStep(opts: {
+  payload: Payload
+  projectId: string
+  user: User
+  startAt: ExpressStepName
+  plan: ReturnType<typeof resolveExpressPlanConfig>
+  meta: PersistedExpressRun
+  mediaAuthorization?: string
+  deps?: ExpressRunnerDeps
+}): Promise<ExpressRunResponse> {
+  const { payload, projectId, user, plan, meta } = opts
+  const userId = String(user.id)
+  const standardizeFn = opts.deps?.standardize ?? standardizeProjectFloorplan
+  const generateTwinFn = opts.deps?.generateTwin3d ?? generateProjectTwin3d
+  const getCatalogFn = opts.deps?.getCatalog ?? getCatalog
+  const autoGenFn = opts.deps?.autoGeneratePoints ?? autoGenerateSheetPoints
+  const standardizeCost = getFloorplanStandardizeCost()
+  const twin3dCost = getTwin3dGenerateCost()
+
+  const loadSnapshot = async () => {
+    const projectDoc = (await payload
+      .findByID({
+        collection: 'projects',
+        id: projectId,
+        depth: 0,
+        user,
+        overrideAccess: false,
+      })
+      .catch(() => null)) as Record<string, unknown> | null
+    if (!projectDoc) return undefined
+    return buildExpressRunSnapshot({ payload, project: projectDoc, user, deps: opts.deps })
+  }
+
+  let currentMeta: PersistedExpressRun = { ...meta, steps: { ...meta.steps } }
+  const touch = async (patch: Partial<PersistedExpressRun>) => {
+    currentMeta = {
+      ...currentMeta,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    }
+    await persistExpressRunMeta(payload, projectId, user, currentMeta)
+  }
+
+  // ───────── Step 1: 强制底图规范复刻 ─────────
+  if (opts.startAt === 'standardize') {
+    await touch({
+      status: 'running',
+      currentStep: 'standardize',
+      failedStep: null,
+      error: null,
+      retryable: false,
+      steps: { ...currentMeta.steps, standardize: 'running' },
+    })
+
+    let stdRes: StandardizeProjectResponse
+    try {
+      stdRes = await standardizeFn({
+        projectId,
+        user,
+        mediaAuthorization: opts.mediaAuthorization,
+      })
+    } catch (error) {
+      stdRes = {
+        status: 500,
+        body: { ok: false, error: (error as Error).message || '底图规范复刻异常' },
+      }
+    }
+
+    if (stdRes.status !== 200 || !stdRes.body.ok) {
+      // `standardizeProjectFloorplan` 内部经 `withPrepaidAi` 自动全额退款，此处记录 0 净扣费与失败原因
+      const refunded =
+        stdRes.status !== 402 &&
+        stdRes.status !== 400 &&
+        stdRes.status !== 403 &&
+        stdRes.status !== 503
+          ? standardizeCost
+          : 0
+      const stdErr =
+        (!stdRes.body.ok && stdRes.body.error) || '底图规范复刻失败（如有预扣已自动退还）'
+      await touch({
+        status: 'failed',
+        failedStep: 'standardize',
+        retryable: true,
+        error: stdErr,
+        refundedCredits: currentMeta.refundedCredits + refunded,
+        steps: { ...currentMeta.steps, standardize: 'failed' },
+      })
+      return {
+        status: stdRes.status >= 400 ? stdRes.status : 500,
+        body: {
+          ok: false,
+          code: !stdRes.body.ok && 'code' in stdRes.body ? stdRes.body.code : undefined,
+          error: stdErr,
+          snapshot: await loadSnapshot(),
+        },
+      }
+    }
+
+    currentMeta = {
+      ...currentMeta,
+      chargedCredits: currentMeta.chargedCredits + (stdRes.body.charged ?? standardizeCost),
+      steps: { ...currentMeta.steps, standardize: 'completed' },
+    }
+  }
+
+  // ───────── Step 2: AI 点位生成（按所选子系统）+ 身份定制报价单 ─────────
+  if (opts.startAt === 'standardize' || opts.startAt === 'pointsAndQuote') {
+    await touch({
+      status: 'running',
+      currentStep: 'pointsAndQuote',
+      failedStep: null,
+      error: null,
+      retryable: false,
+      steps: {
+        ...currentMeta.steps,
+        standardize: 'completed',
+        pointsAndQuote: 'running',
+      },
+    })
+
+    try {
+      const projectDoc = (await payload.findByID({
+        collection: 'projects',
+        id: projectId,
+        depth: 0,
+        user,
+        overrideAccess: false,
+        select: { name: true, platform: true, pointMap: true, defaultProducts: true },
+      })) as {
+        id: string
+        name: string
+        platform?: string | null
+        pointMap?: unknown
+        defaultProducts?: unknown
+      }
+      const { inspected, isStandardized } = inspectExpressFloorplanState(projectDoc.pointMap)
+      if (!inspected.hasSheet || !isStandardized || !inspected.sheet) {
+        throw new APIError('底图尚未完成规范复刻，禁止执行 AI 点位生成与报价', 400)
+      }
+
+      const normScene = normalizeScene(projectDoc.pointMap as Partial<StoredScene> | null)
+      const boardDoc = decodeScene(normScene)
+      const genResult = autoGenFn(boardDoc, {
+        sheetId: inspected.sheet.id,
+        includeLighting: plan.subsystems.includes('lighting'),
+        filterDeviceType: (dt) => isDeviceTypeInExpressSubsystems(dt, plan.subsystems),
+      })
+      if (!genResult.addedPoints) {
+        throw new APIError('未能生成任何设备点位，请至少勾选 1 个智能化子系统后重试', 400)
+      }
+
+      const nextPointMapRaw = compactScene(
+        encodeDoc(genResult.doc),
+        normScene.files,
+        normScene.appState,
+      )
+      const catalog = await getCatalogFn()
+      const { draft, defaults } = buildExpressQuoteDraft({
+        role: plan.role,
+        projectName: projectDoc.name,
+        pointMap: nextPointMapRaw,
+        defaultProducts: projectDoc.defaultProducts,
+        platform: plan.platform ?? projectDoc.platform ?? null,
+        catalog,
+        selectionTier: plan.selectionTier,
+      })
+
+      const createdQuote = (await payload.create({
+        collection: 'quotes',
+        data: {
+          title: draft.title,
+          project: projectId,
+          status: 'draft',
+          items: draft.items as never,
+          fees: [],
+          discount: 0,
+          notes: draft.notes,
+        },
+        user,
+        overrideAccess: false,
+        depth: 0,
+      })) as { id: string }
+
+      currentMeta = {
+        ...currentMeta,
+        quoteId: String(createdQuote.id),
+        pendingSelectionCount: draft.pendingSelectionCount,
+        steps: { ...currentMeta.steps, pointsAndQuote: 'completed' },
+        updatedAt: new Date().toISOString(),
+      }
+      const persistedPointMap = writeExpressRunMetaToScene(nextPointMapRaw, currentMeta)
+      await payload.update({
+        collection: 'projects',
+        id: projectId,
+        data: {
+          pointMap: persistedPointMap as never,
+          defaultProducts: defaults as never,
+          finalQuote: String(createdQuote.id),
+        } as never,
+        user,
+        overrideAccess: false,
+        depth: 0,
+      })
+    } catch (error) {
+      const stepRefund =
+        currentMeta.chargedCredits > currentMeta.refundedCredits ? standardizeCost : 0
+      if (stepRefund > 0) {
+        await refundCredits(payload, userId, stepRefund, '极速方案自动布点报价失败')
+      }
+      await touch({
+        status: 'failed',
+        failedStep: 'pointsAndQuote',
+        retryable: true,
+        refundedCredits: currentMeta.refundedCredits + stepRefund,
+        error:
+          (error instanceof Error ? error.message : '智能布点或生成报价失败') +
+          (stepRefund > 0 ? `（已自动退还 ${stepRefund} 积分）` : ''),
+        steps: { ...currentMeta.steps, pointsAndQuote: 'failed' },
+      })
+      const status = error instanceof APIError && error.status < 500 ? error.status : 500
+      return {
+        status,
+        body: {
+          ok: false,
+          code: status === 400 ? EXPRESS_FLOORPLAN_NOT_STANDARDIZED_CODE : 'EXPRESS_STEP2_FAILED',
+          error: currentMeta.error || '智能布点或生成报价失败',
+          snapshot: await loadSnapshot(),
+        },
+      }
+    }
+  }
+
+  // ───────── Step 3: 可选 3D 实景空间生成 ─────────
+  if (plan.include3d || opts.startAt === 'twin3d') {
+    await touch({
+      status: 'running',
+      currentStep: 'twin3d',
+      failedStep: null,
+      error: null,
+      retryable: false,
+      include3d: true,
+      steps: { ...currentMeta.steps, twin3d: 'running' },
+    })
+
+    let twinRes: Awaited<ReturnType<typeof generateProjectTwin3d>>
+    try {
+      twinRes = await generateTwinFn({
+        projectId,
+        user,
+        mediaAuthorization: opts.mediaAuthorization,
+      })
+    } catch (error) {
+      twinRes = {
+        status: 500,
+        body: { ok: false, error: (error as Error).message || '3D 空间生成异常' },
+      }
+    }
+
+    if (twinRes.status !== 200 || !twinRes.body.ok) {
+      const twinRefunded =
+        twinRes.status !== 402 && twinRes.status !== 400 && twinRes.status !== 403 ? twin3dCost : 0
+      const twinErr =
+        (!twinRes.body.ok && twinRes.body.error) ||
+        '3D 空间生成失败（已保留 2D 方案与报价，可随时重试补生 3D）'
+      await touch({
+        status: 'partial_failed',
+        failedStep: 'twin3d',
+        retryable: true,
+        refundedCredits: currentMeta.refundedCredits + twinRefunded,
+        error: twinErr,
+        steps: { ...currentMeta.steps, twin3d: 'failed' },
+      })
+      return {
+        status: twinRes.status >= 400 ? twinRes.status : 500,
+        body: {
+          ok: false,
+          code:
+            !twinRes.body.ok && 'code' in twinRes.body ? twinRes.body.code : 'EXPRESS_STEP3_FAILED',
+          error: currentMeta.error || twinErr,
+          snapshot: await loadSnapshot(),
+        },
+      }
+    }
+
+    currentMeta = {
+      ...currentMeta,
+      chargedCredits: currentMeta.chargedCredits + (twinRes.body.charged ?? twin3dCost),
+      steps: { ...currentMeta.steps, twin3d: 'completed' },
+    }
+  } else {
+    currentMeta = {
+      ...currentMeta,
+      steps: { ...currentMeta.steps, twin3d: 'skipped' },
+    }
+  }
+
+  await touch({
+    status: 'completed',
+    currentStep: 'done',
+    failedStep: null,
+    retryable: false,
+    error: null,
+    completedAt: new Date().toISOString(),
+  })
+
+  const snapshot = await loadSnapshot()
+  if (!snapshot) {
+    return {
+      status: 500,
+      body: { ok: false, error: '极速方案已完成但读取结果失败，请刷新页面查看' },
+    }
+  }
+  return { status: 200, body: { ok: true, snapshot } }
+}
+
+/**
+ * 网页极速全自动出方案全流程编排：
+ * - 前置校验登录用户余额（选项 A：2D+报价默认 2 积分；叠加 3D 再加 `getTwin3dGenerateCost()`），不足返回 402（0 扣费、0 建空项目）；
+ * - 自动建项目并保存规范裁切后的原始户型图；
+ * - Step 1 强制调用 `standardizeProjectFloorplan`；
+ * - Step 2 按所选子系统自动 AI 布点并按身份定制报价单（业主含公开参考价 + `hasJdLink`；集成商单价留空）；
+ * - Step 3 仅当勾选 `include3d: true` 调用 `generateProjectTwin3d`。
+ */
+export async function createAndRunExpressPlan(
+  input: StartExpressRunInput,
+): Promise<ExpressRunResponse> {
+  const payload = await getPayloadClient()
+  const userId = String(input.user.id)
+  const plan = resolveExpressPlanConfig({
+    role: input.role,
+    preset: input.preset,
+    subsystems: input.subsystems,
+    include3d: input.include3d,
+    platform: input.platform,
+    needAnswers: input.needAnswers,
+  })
+
+  if (!plan.subsystems.length) {
+    return {
+      status: 400,
+      body: { ok: false, error: '请至少勾选 1 个智能化子系统后再生成方案' },
+    }
+  }
+
+  const estimate = computeExpressCreditEstimate({
+    include3d: plan.include3d,
+    standardizeCost: getFloorplanStandardizeCost(),
+    twin3dGenerateCost: getTwin3dGenerateCost(),
+  })
+  const freshBalance = await fetchUserBalance(payload, userId)
+  if (freshBalance === null || freshBalance < estimate.totalCost) {
+    return {
+      status: 402,
+      body: {
+        ok: false,
+        code: 'INSUFFICIENT_CREDITS',
+        error: `当前账户余额 ${freshBalance ?? 0} 积分，本次极速出方案需要 ${estimate.totalCost} 积分（本次未扣费）`,
+        requiredCredits: estimate.totalCost,
+        currentBalance: freshBalance ?? 0,
+      },
+    }
+  }
+
+  const rawName = typeof input.projectName === 'string' ? input.projectName.trim().slice(0, 80) : ''
+  const projectName =
+    rawName ||
+    `${plan.role === 'owner' ? '极速智能家居方案' : '集成商极速方案'} · ${new Date().toLocaleDateString('zh-CN')}`
+
+  const uploaded = await normalizeAndUploadFloorplan({
+    payload,
+    projectName,
+    image: input.image,
+    user: input.user,
+  })
+  if (!uploaded.ok) {
+    return { status: uploaded.status, body: { ok: false, error: uploaded.error } }
+  }
+
+  const now = new Date().toISOString()
+  const sheetId = `sh-${randomUUID().slice(0, 8)}`
+  const fileId = `sheet-${uploaded.mediaId}`
+  const initialMeta: PersistedExpressRun = {
+    runId: randomUUID(),
+    role: plan.role,
+    preset: plan.preset,
+    subsystems: plan.subsystems,
+    include3d: plan.include3d,
+    status: 'running',
+    currentStep: 'standardize',
+    steps: {
+      standardize: 'running',
+      pointsAndQuote: 'pending',
+      twin3d: plan.include3d ? 'pending' : 'skipped',
+    },
+    quoteId: null,
+    pendingSelectionCount: 0,
+    chargedCredits: 0,
+    refundedCredits: 0,
+    retryable: false,
+    failedStep: null,
+    error: null,
+    startedAt: now,
+    updatedAt: now,
+    completedAt: null,
+  }
+
+  const sheetElements = buildSheetElements({
+    index: 0,
+    name: '一层平面图',
+    fileId,
+    mediaId: uploaded.mediaId,
+    sheetId,
+    sourceGeometry: uploaded.sourceGeometry,
+  })
+  sheetElements[0] = {
+    ...sheetElements[0]!,
+    customData: {
+      ...(sheetElements[0]!.customData ?? {}),
+      originalImageUrl: uploaded.url,
+      originalMediaId: uploaded.mediaId,
+      activeBackdrop: 'original',
+      expressRun: initialMeta,
+    },
+  }
+  const initialScene = compactScene(sheetElements, {
+    [fileId]: { id: fileId, dataURL: uploaded.url, mimeType: 'image/png' },
+  })
+
+  const project = (await payload.create({
+    collection: 'projects',
+    data: {
+      name: projectName,
+      status: 'active',
+      owner: userId,
+      ...(plan.platform ? { platform: plan.platform } : {}),
+      ...(plan.needSummary ? { needSummary: plan.needSummary } : {}),
+      pointMap: initialScene as never,
+      displayProfile: plan.role === 'owner' ? 'owner' : 'construction',
+    } as never,
+    user: input.user,
+    overrideAccess: false,
+    depth: 0,
+  })) as { id: string }
+
+  const projectId = String(project.id)
+  if (expressLocks.has(projectId)) {
+    return { status: 409, body: { ok: false, error: '当前极速方案正在执行，请勿重复提交' } }
+  }
+  expressLocks.add(projectId)
+  try {
+    return await runPipelineFromStep({
+      payload,
+      projectId,
+      user: input.user,
+      startAt: 'standardize',
+      plan,
+      meta: initialMeta,
+      mediaAuthorization: input.mediaAuthorization,
+      deps: input.deps,
+    })
+  } finally {
+    expressLocks.delete(projectId)
+  }
+}
+
+/** 只读查询某项目的极速方案进度与结果（严格校验成员归属权，刷新页面可续看） */
+export async function getExpressRunByProject(opts: {
+  projectId: string
+  user: User
+  deps?: ExpressRunnerDeps
+}): Promise<ExpressRunResponse> {
+  const payload = await getPayloadClient()
+  const project = (await payload
+    .findByID({
+      collection: 'projects',
+      id: opts.projectId,
+      depth: 0,
+      user: opts.user,
+      overrideAccess: false,
+    })
+    .catch(() => null)) as Record<string, unknown> | null
+
+  if (!project) {
+    return { status: 404, body: { ok: false, error: '未找到该项目或你无权查看' } }
+  }
+
+  const snapshot = await buildExpressRunSnapshot({
+    payload,
+    project,
+    user: opts.user,
+    deps: opts.deps,
+  })
+  return { status: 200, body: { ok: true, snapshot } }
+}
+
+/** 对已存在的极速方案项目执行断点重试（`retry`）或结果页一键补生 3D（`generate3d`） */
+export async function continueExpressRun(opts: {
+  projectId: string
+  user: User
+  action: 'retry' | 'generate3d'
+  mediaAuthorization?: string
+  deps?: ExpressRunnerDeps
+}): Promise<ExpressRunResponse> {
+  const payload = await getPayloadClient()
+  const project = (await payload
+    .findByID({
+      collection: 'projects',
+      id: opts.projectId,
+      depth: 0,
+      user: opts.user,
+      overrideAccess: false,
+    })
+    .catch(() => null)) as Record<string, unknown> | null
+
+  if (!project) {
+    return { status: 404, body: { ok: false, error: '未找到该项目或你无权操作' } }
+  }
+  if (project.status === 'archived') {
+    return { status: 403, body: { ok: false, error: '项目已归档，无法继续执行' } }
+  }
+
+  const meta = readExpressRunMeta(project.pointMap)
+  if (!meta) {
+    return { status: 400, body: { ok: false, error: '该项目不是极速方案流水线项目' } }
+  }
+  const projectId = String(project.id)
+  if (expressLocks.has(projectId)) {
+    return { status: 409, body: { ok: false, error: '该项目正在执行极速生成，请稍候' } }
+  }
+
+  const startAt: ExpressStepName =
+    opts.action === 'generate3d'
+      ? 'twin3d'
+      : (meta.failedStep ?? (meta.currentStep === 'done' ? 'twin3d' : meta.currentStep))
+  const include3d = opts.action === 'generate3d' ? true : meta.include3d
+
+  if (startAt === 'twin3d') {
+    const { inspected, isStandardized } = inspectExpressFloorplanState(project.pointMap)
+    if (!inspected.hasSheet || !isStandardized) {
+      return {
+        status: 400,
+        body: {
+          ok: false,
+          code: EXPRESS_FLOORPLAN_NOT_STANDARDIZED_CODE,
+          error: '底图尚未完成规范复刻，不能补生 3D 空间',
+        },
+      }
+    }
+    const cost = getTwin3dGenerateCost()
+    const bal = await fetchUserBalance(payload, String(opts.user.id))
+    if (bal === null || bal < cost) {
+      return {
+        status: 402,
+        body: {
+          ok: false,
+          code: 'INSUFFICIENT_CREDITS',
+          error: `当前余额 ${bal ?? 0} 积分，补生 3D 空间需要 ${cost} 积分（本次未扣费）`,
+          requiredCredits: cost,
+          currentBalance: bal ?? 0,
+        },
+      }
+    }
+  }
+
+  const plan = resolveExpressPlanConfig({
+    role: meta.role,
+    preset: meta.preset,
+    subsystems: meta.subsystems,
+    include3d,
+    platform: relId(project.platform) ?? (project.platform as string | null) ?? undefined,
+  })
+
+  expressLocks.add(projectId)
+  try {
+    return await runPipelineFromStep({
+      payload,
+      projectId,
+      user: opts.user,
+      startAt,
+      plan,
+      meta: { ...meta, include3d },
+      mediaAuthorization: opts.mediaAuthorization,
+      deps: opts.deps,
+    })
+  } finally {
+    expressLocks.delete(projectId)
+  }
+}

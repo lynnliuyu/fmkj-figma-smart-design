@@ -1,4 +1,5 @@
 import { isDesktopClient } from '@/lib/desktop-client'
+import { safeRedirectPath } from '@/lib/safe-redirect'
 
 export type WorkspaceAccessInput = {
   userAgent?: string | null
@@ -6,6 +7,24 @@ export type WorkspaceAccessInput = {
 }
 
 export const DESKTOP_ONLY_ERROR = '工作台仅支持 Eevee 桌面客户端'
+
+/** 判断路径是否属于网页极速全自动出方案入口（`/express` 及 `/express/*`）。 */
+export function isExpressRoutePath(pathname: unknown): boolean {
+  if (typeof pathname !== 'string') return false
+  const cleanPath = pathname.split(/[?#]/)[0] || '/'
+  return cleanPath === '/express' || cleanPath.startsWith('/express/')
+}
+
+/** 从 URL search 参数判断登录/注册后的目标是否为站内极速方案路由（防开放重定向及工作台越权）。 */
+export function hasExpressLoginTarget(search?: string | URLSearchParams | null): boolean {
+  if (!search) return false
+  const params =
+    typeof search === 'string'
+      ? new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
+      : search
+  const candidate = safeRedirectPath(params.get('from') ?? params.get('next'), '')
+  return isExpressRoutePath(candidate)
+}
 
 const WORKSPACE_PAGE_PREFIXES = [
   '/projects',
@@ -63,11 +82,18 @@ export function isWorkspacePagePath(pathname: string): boolean {
 
 /**
  * 识别所有受桌面端门禁保护的路径（包含 `(workspace)` 全量路由 + `/login` + `/auth/login`），
- * 绝不误命中 `/api/*`、`/mp/*`、`/admin`、`/share/*`、`/showcase`、`/download`、`/twin-3d/*`、`/print/*` 或 `/` 等公开及外部链路。
+ * 仅当明确跳转到 `/express`（或 `/express/*`）时放行网页登录流程；
+ * 绝不误命中 `/api/*`、`/mp/*`、`/admin`、`/share/*`、`/showcase`、`/download`、`/twin-3d/*`、`/print/*`、`/express/*` 或 `/` 等路由。
  */
-export function isWorkspaceProtectedPath(pathname: string): boolean {
+export function isWorkspaceProtectedPath(
+  pathname: string,
+  search?: string | URLSearchParams | null,
+): boolean {
   const cleanPath = pathname.split('?')[0] || '/'
-  if (cleanPath === '/login' || cleanPath === '/auth/login') return true
+  if (isExpressRoutePath(cleanPath)) return false
+  if (cleanPath === '/login' || cleanPath === '/auth/login') {
+    return !hasExpressLoginTarget(search)
+  }
   return WORKSPACE_PAGE_PREFIXES.some(
     (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`),
   )

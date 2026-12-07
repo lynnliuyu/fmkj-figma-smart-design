@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   canAccessWorkspace,
   DESKTOP_ONLY_ERROR,
+  hasExpressLoginTarget,
+  isExpressRoutePath,
   isWorkspacePagePath,
   isWorkspaceProtectedPath,
 } from './workspace-access'
@@ -108,6 +110,8 @@ describe('isWorkspacePagePath & isWorkspaceProtectedPath', () => {
       '/',
       '/download',
       '/downloads/desktop/manifest',
+      '/express',
+      '/express/proj-1',
       '/share/demo',
       '/showcase',
       '/brand',
@@ -119,6 +123,8 @@ describe('isWorkspacePagePath & isWorkspaceProtectedPath', () => {
       '/twin-3d/index.html',
       '/mp/v1/projects',
       '/api/projects/p1/twin-3d/data',
+      '/api/express/runs',
+      '/api/express/runs/proj-1',
       '/api/users/login',
       '/admin',
       '/print/quotes/q1',
@@ -126,6 +132,18 @@ describe('isWorkspacePagePath & isWorkspaceProtectedPath', () => {
       expect(isWorkspacePagePath(p)).toBe(false)
       expect(isWorkspaceProtectedPath(p)).toBe(false)
     }
+
+    expect(isExpressRoutePath('/express')).toBe(true)
+    expect(isExpressRoutePath('/express/proj-1')).toBe(true)
+    expect(isExpressRoutePath('/projects')).toBe(false)
+    expect(hasExpressLoginTarget('?from=/express')).toBe(true)
+    expect(hasExpressLoginTarget('?next=/express/p1')).toBe(true)
+    expect(hasExpressLoginTarget('?from=/projects')).toBe(false)
+    expect(hasExpressLoginTarget('?from=//evil.com')).toBe(false)
+    expect(isWorkspaceProtectedPath('/login', '?from=/express')).toBe(false)
+    expect(isWorkspaceProtectedPath('/login', '?from=/projects')).toBe(true)
+    expect(isWorkspaceProtectedPath('/auth/login', '?from=/express')).toBe(false)
+    expect(isWorkspaceProtectedPath('/auth/login', '?from=/projects/p1/quotes')).toBe(true)
   })
 })
 
@@ -297,5 +315,153 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     expect(html).toContain('工作台仅支持桌面客户端')
     expect(getCurrentUser).not.toHaveBeenCalled()
     expect(redirect).not.toHaveBeenCalled()
+  })
+
+  it('web browsers can access /express, /login?from=/express, /auth/login?from=/express, and /auth/register?from=/express while /projects remains blocked (#358)', async () => {
+    vi.doMock('@/lib/mcp-floor-media', () => ({ mcpFloorFilenameProject: () => null }))
+    const { proxy } = await import('@/proxy')
+
+    const expressRes = await proxy(
+      new NextRequest('http://127.0.0.1:3000/express/proj-1', {
+        method: 'GET',
+        headers: { 'user-agent': CHROME_UA },
+      }),
+    )
+    expect(expressRes.status).toBe(200)
+    expect(expressRes.headers.get('x-middleware-rewrite')).toBeNull()
+
+    const loginExpressRes = await proxy(
+      new NextRequest('http://127.0.0.1:3000/login?from=%2Fexpress', {
+        method: 'GET',
+        headers: { 'user-agent': CHROME_UA },
+      }),
+    )
+    expect(loginExpressRes.status).toBe(200)
+    expect(loginExpressRes.headers.get('x-middleware-rewrite')).toBeNull()
+
+    const getAuthWithFrom = await proxy(
+      new NextRequest('http://127.0.0.1:3000/auth/login?from=%2Fexpress', {
+        method: 'GET',
+        headers: { 'user-agent': CHROME_UA },
+      }),
+    )
+    expect(getAuthWithFrom.status).toBe(403)
+
+    const postAuthProjects = await proxy(
+      new NextRequest('http://127.0.0.1:3000/auth/login?from=%2Fprojects', {
+        method: 'POST',
+        headers: { 'user-agent': CHROME_UA },
+      }),
+    )
+    expect(postAuthProjects.status).toBe(403)
+
+    const loginExpressPost = await proxy(
+      new NextRequest('http://127.0.0.1:3000/auth/login?from=%2Fexpress', {
+        method: 'POST',
+        headers: { 'user-agent': CHROME_UA },
+      }),
+    )
+    expect(loginExpressPost.status).toBe(200)
+    expect(loginExpressPost.headers.get('x-middleware-rewrite')).toBeNull()
+
+    // Heavy editors remain strictly gated on non-desktop browser
+    const pointMapRes = await proxy(
+      new NextRequest('http://127.0.0.1:3000/projects/p1/point-map', {
+        method: 'GET',
+        headers: { 'user-agent': CHROME_UA },
+      }),
+    )
+    expect(pointMapRes.headers.get('x-middleware-rewrite')).toContain('/desktop-only')
+
+    vi.resetModules()
+    const loginFn = vi.fn(async () => ({ ok: true as const }))
+    const registerFn = vi.fn(async () => ({ ok: true as const, user: { id: 'u-web' } }))
+    vi.doMock('@/lib/app-auth', () => ({ appAuth: { login: loginFn, register: registerFn } }))
+    vi.doMock('@/lib/rate-limit', () => ({ authRateLimit: () => null }))
+    vi.doMock('@/lib/email-otp', () => ({ emailOtpConfigured: () => false }))
+    vi.doMock('@/lib/services/membership-service', () => ({ redeemCodeForUser: vi.fn() }))
+
+    const { POST: postLogin } = await import('@/app/(frontend)/auth/login/route')
+    const okLogin = await postLogin(
+      new Request('http://127.0.0.1:3000/auth/login?from=%2Fexpress', {
+        method: 'POST',
+        headers: { 'user-agent': CHROME_UA, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: 'owner@example.com',
+          password: 'secret-password',
+          redirectTo: '/express',
+        }),
+      }),
+    )
+    expect(okLogin.status).toBe(200)
+    expect(loginFn).toHaveBeenCalledWith('owner@example.com', 'secret-password')
+
+    const { POST: postRegister } = await import('@/app/(frontend)/auth/register/route')
+    const okRegister = await postRegister(
+      new Request('http://127.0.0.1:3000/auth/register?from=%2Fexpress', {
+        method: 'POST',
+        headers: { 'user-agent': CHROME_UA, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: '新业主',
+          email: 'new-owner@example.com',
+          password: 'password123',
+          redirectTo: '/express',
+        }),
+      }),
+    )
+    expect(okRegister.status).toBe(200)
+    expect(registerFn).toHaveBeenCalled()
+
+    const blockedReg = await postRegister(
+      new Request('http://127.0.0.1:3000/auth/register', {
+        method: 'POST',
+        headers: { 'user-agent': CHROME_UA, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: '越权用户',
+          email: 'bad@example.com',
+          password: 'password123',
+        }),
+      }),
+    )
+    expect(blockedReg.status).toBe(403)
+  })
+
+  it('LoginPage allows web form rendering when from targets /express while keeping /projects and bare /login gated', async () => {
+    const getCurrentUser = vi.fn(async () => null)
+    const redirect = vi.fn()
+
+    vi.doMock('next/headers', () => ({
+      headers: async () => new Headers({ 'user-agent': CHROME_UA }),
+    }))
+    vi.doMock('next/navigation', () => ({ redirect }))
+    vi.doMock('@payload-config', () => ({ default: {} }))
+    vi.doMock('next/link', () => ({
+      default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) =>
+        React.createElement('a', { href, ...rest }, children),
+    }))
+    vi.doMock('next/image', () => ({
+      default: ({ alt, src }: { alt: string; src: string }) =>
+        React.createElement('img', { alt, src }),
+    }))
+    vi.doMock('@/lib/app-auth', () => ({
+      appAuth: { getCurrentUser },
+      previewDemoEnabled: () => false,
+    }))
+    vi.doMock('@/lib/email-otp', () => ({ emailOtpConfigured: () => false }))
+    vi.doMock('@/lib/mp/auth', () => ({ qrLoginAvailable: () => false }))
+
+    const { default: LoginPage } = await import('@/app/(frontend)/login/page')
+    const okElement = await LoginPage({
+      searchParams: Promise.resolve({ from: '/express', mode: 'register' }),
+    })
+    const okHtml = renderToStaticMarkup(okElement)
+    expect(okHtml).not.toContain('data-slot="desktop-only-gate"')
+    expect(okHtml).toContain('邮箱')
+
+    const blockedElement = await LoginPage({
+      searchParams: Promise.resolve({ from: '/projects/p1/point-map' }),
+    })
+    const blockedHtml = renderToStaticMarkup(blockedElement)
+    expect(blockedHtml).toContain('data-slot="desktop-only-gate"')
   })
 })

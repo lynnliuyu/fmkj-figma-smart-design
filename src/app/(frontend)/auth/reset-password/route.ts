@@ -3,19 +3,20 @@ import { authRateLimit } from '@/lib/rate-limit'
 import { verifyAndConsumeEmailOtp } from '@/lib/email-otp'
 import { getPayloadClient } from '@/lib/payload'
 import { DESKTOP_ONLY_ERROR } from '@/lib/workspace-access'
-import { isWorkspaceRequestAllowed } from '@/lib/workspace-access-server'
+import { isAuthRequestAllowed } from '@/lib/workspace-access-server'
 
 export async function POST(request: Request) {
-  if (!(await isWorkspaceRequestAllowed(request))) {
-    return Response.json(
-      { ok: false, error: DESKTOP_ONLY_ERROR },
-      { status: 403, headers: { 'Cache-Control': 'private, no-store', Vary: 'User-Agent' } },
-    )
-  }
   const body = (await request.json().catch(() => ({}))) as {
     email?: unknown
     code?: unknown
     password?: unknown
+    redirectTo?: unknown
+  }
+  if (!(await isAuthRequestAllowed(request, body.redirectTo))) {
+    return Response.json(
+      { ok: false, error: DESKTOP_ONLY_ERROR },
+      { status: 403, headers: { 'Cache-Control': 'private, no-store', Vary: 'User-Agent' } },
+    )
   }
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
   const code = typeof body.code === 'string' ? body.code.trim() : ''
