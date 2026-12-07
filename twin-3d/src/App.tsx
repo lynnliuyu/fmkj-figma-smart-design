@@ -195,7 +195,7 @@ export const App: React.FC = () => {
       initialTheme: urlConfig.initialTheme,
       initialWeather: urlConfig.initialWeather,
       initialSolarHour: urlConfig.initialSolarHour,
-      initialTranslucent: true,
+      initialTranslucent: false,
       syncMode: urlConfig.syncMode,
       ackTimeoutMs: 5000,
     });
@@ -213,7 +213,7 @@ export const App: React.FC = () => {
   const [selectedSmartDevice, setSelectedSmartDevice] = useState<SelectedSmartDevice | null>(null);
   const [itemColorOverrides, setItemColorOverrides] = useState<Record<string, string>>({});
   const [focusPointMm, setFocusPointMm] = useState<FocusTargetMm | null>(null);
-  const [smartCollapsed, setSmartCollapsed] = useState(false);
+  const [smartCollapsed, setSmartCollapsed] = useState(() => urlConfig.embedMode === 'design');
   const [viewDimension, setViewDimension] = useState<ViewDimensionMode>(
     urlConfig.initialViewDimension
   );
@@ -789,7 +789,9 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className={`app-shell theme-${theme} weather-${weather}`}>
+    <div
+      className={`app-shell theme-${theme} weather-${weather}${effectiveEmbedMode === 'design' ? ' embed-design' : ''}`}
+    >
       <FloorPlanViewport
         compiled={compiled}
         smartState={smartState}

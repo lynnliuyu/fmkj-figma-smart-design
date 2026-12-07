@@ -89,6 +89,7 @@ function WorkspaceShellInner({
     toggleRightPanel,
     closeRightPanel,
     projectChrome,
+    immersiveFullscreen,
   } = useWorkspaceChrome()
 
   const [cmdOpen, setCmdOpen] = useState(false)
@@ -100,7 +101,9 @@ function WorkspaceShellInner({
   const activePhase = activeProjectPhaseKey(pathname)
   const localOnly = !aiSession
   const aiToggleVisible =
-    !isAiRoute && (!localOnly || /^\/projects\/[^/]+\/point-map\/?$/.test(pathname))
+    !immersiveFullscreen &&
+    !isAiRoute &&
+    (!localOnly || /^\/projects\/[^/]+\/point-map\/?$/.test(pathname))
 
   useEffect(() => {
     if (aiOpen && !aiOpenedOnce) {
@@ -172,187 +175,201 @@ function WorkspaceShellInner({
         height="fill"
         contentPadding={0}
         topNav={
-          <TopNav
-            label="工作台导航"
-            className="desktop-topbar desktop-drag-region border-b border-border bg-sidebar"
-            heading={
-              <TopNavHeading
-                className="desktop-topbar-heading"
-                logo={<BrandMark decorative className="size-5" />}
-                heading={APP_NAME}
-                headingHref="/projects"
-              />
-            }
-            startContent={
-              <div className="flex min-w-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-                  aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-                  title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                >
-                  <PanelLeft className="size-3.5" />
-                </button>
-                <div className="hidden items-center gap-0.5 sm:flex">
+          immersiveFullscreen ? undefined : (
+            <TopNav
+              label="工作台导航"
+              className="desktop-topbar desktop-drag-region border-b border-border bg-sidebar"
+              heading={
+                <TopNavHeading
+                  className="desktop-topbar-heading"
+                  logo={<BrandMark decorative className="size-5" />}
+                  heading={APP_NAME}
+                  headingHref="/projects"
+                />
+              }
+              startContent={
+                <div className="flex min-w-0 items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => navigateHistory('back')}
-                    aria-label="后退"
-                    title="后退"
-                    className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                    aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+                    title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
-                    <ArrowLeft className="size-3.5" />
+                    <PanelLeft className="size-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => navigateHistory('forward')}
-                    aria-label="前进"
-                    title="前进"
-                    className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                  >
-                    <ArrowRight className="size-3.5" />
-                  </button>
-                </div>
-                <span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
-                {inProject ? (
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <GuardedLink
-                      href="/projects"
-                      className="hidden shrink-0 text-xs text-muted-foreground transition-colors hover:text-foreground lg:inline"
-                    >
-                      项目
-                    </GuardedLink>
-                    <ChevronRight
-                      aria-hidden
-                      className="hidden size-3 shrink-0 text-muted-foreground/70 lg:block"
-                    />
-                    <span
-                      className="max-w-36 truncate text-xs font-medium text-foreground xl:max-w-52"
-                      title={projectChrome.name}
-                    >
-                      {projectChrome.name}
-                    </span>
-                    {projectChrome.demo ? (
-                      <Badge
-                        variant="neutral"
-                        className="h-4 px-1 text-[10px] font-normal text-muted-foreground"
-                        label="示例"
-                      />
-                    ) : null}
-                    {projectChrome.archived ? (
-                      <Badge variant="neutral" className="h-4 px-1 text-[10px]" label="归档" />
-                    ) : null}
-                    <nav aria-label="项目阶段" className="ml-2 flex items-center gap-0.5">
-                      {PROJECT_SECTIONS.map((section) => {
-                        const isActive = section.key === activePhase
-                        return (
-                          <GuardedLink
-                            key={section.key}
-                            href={sectionHref(projectChrome.projectId, section.key)}
-                            aria-current={isActive ? 'page' : undefined}
-                            className={cn(
-                              'rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors',
-                              isActive
-                                ? 'bg-background text-foreground shadow-2xs ring-1 ring-border/75'
-                                : 'text-muted-foreground hover:bg-accent/70 hover:text-foreground',
-                            )}
-                          >
-                            {section.label}
-                          </GuardedLink>
-                        )
-                      })}
-                    </nav>
-                  </div>
-                ) : (
-                  <SiteHeader />
-                )}
-              </div>
-            }
-            centerContent={
-              inProject ? undefined : (
-                <button
-                  type="button"
-                  onClick={() => setCmdOpen(true)}
-                  aria-label="打开命令面板"
-                  data-slot="cmdk-trigger"
-                  className="flex h-7 w-56 items-center justify-between gap-2 rounded-md border border-border bg-background/85 px-2.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground lg:w-64"
-                >
-                  <span className="flex items-center gap-1.5 truncate">
-                    <Search aria-hidden className="size-3.5 shrink-0" />
-                    <span>搜索或跳转…</span>
-                  </span>
-                  <kbd className="rounded border border-border bg-secondary px-1 py-0.5 font-mono text-[10px] leading-none">
-                    ⌘K
-                  </kbd>
-                </button>
-              )
-            }
-            endContent={
-              <div className="flex items-center gap-1">
-                {inProject ? (
-                  <>
-                    <ProjectShareDialog
-                      projectId={projectChrome.projectId}
-                      projectName={projectChrome.name}
-                      initialRole={projectChrome.role ?? 'owner'}
-                      initialCollaboratorCount={projectChrome.collaboratorCount ?? 0}
-                    />
+                  <div className="hidden items-center gap-0.5 sm:flex">
                     <button
                       type="button"
-                      onClick={() => setCmdOpen(true)}
-                      aria-label="打开命令面板"
-                      data-slot="cmdk-trigger"
-                      className="hidden h-7 items-center gap-1 rounded-md border border-border bg-background/85 px-2 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground sm:inline-flex"
+                      onClick={() => navigateHistory('back')}
+                      aria-label="后退"
+                      title="后退"
+                      className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     >
-                      <Search aria-hidden className="size-3" />
-                      <kbd className="font-mono text-[10px] leading-none">⌘K</kbd>
+                      <ArrowLeft className="size-3.5" />
                     </button>
-                  </>
-                ) : null}
-                {aiToggleVisible ? (
+                    <button
+                      type="button"
+                      onClick={() => navigateHistory('forward')}
+                      aria-label="前进"
+                      title="前进"
+                      className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                      <ArrowRight className="size-3.5" />
+                    </button>
+                  </div>
+                  <span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
+                  {inProject ? (
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <GuardedLink
+                        href="/projects"
+                        className="hidden shrink-0 text-xs text-muted-foreground transition-colors hover:text-foreground lg:inline"
+                      >
+                        项目
+                      </GuardedLink>
+                      <ChevronRight
+                        aria-hidden
+                        className="hidden size-3 shrink-0 text-muted-foreground/70 lg:block"
+                      />
+                      <span
+                        className="max-w-36 truncate text-xs font-medium text-foreground xl:max-w-52"
+                        title={projectChrome.name}
+                      >
+                        {projectChrome.name}
+                      </span>
+                      {projectChrome.demo ? (
+                        <Badge
+                          variant="neutral"
+                          className="h-4 px-1 text-[10px] font-normal text-muted-foreground"
+                          label="示例"
+                        />
+                      ) : null}
+                      {projectChrome.archived ? (
+                        <Badge variant="neutral" className="h-4 px-1 text-[10px]" label="归档" />
+                      ) : null}
+                      <nav aria-label="项目阶段" className="ml-2 flex items-center gap-0.5">
+                        {PROJECT_SECTIONS.map((section) => {
+                          const isActive = section.key === activePhase
+                          return (
+                            <GuardedLink
+                              key={section.key}
+                              href={sectionHref(projectChrome.projectId, section.key)}
+                              aria-current={isActive ? 'page' : undefined}
+                              className={cn(
+                                'rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors',
+                                isActive
+                                  ? 'bg-background text-foreground shadow-2xs ring-1 ring-border/75'
+                                  : 'text-muted-foreground hover:bg-accent/70 hover:text-foreground',
+                              )}
+                            >
+                              {section.label}
+                            </GuardedLink>
+                          )
+                        })}
+                      </nav>
+                    </div>
+                  ) : (
+                    <SiteHeader />
+                  )}
+                </div>
+              }
+              centerContent={
+                inProject ? undefined : (
                   <button
                     type="button"
-                    data-slot="ai-dock-toggle"
-                    aria-expanded={aiOpen}
-                    aria-controls={aiPanelId}
-                    aria-keyshortcuts="Meta+I Control+I Meta+Shift+K Control+Shift+K"
-                    title={localOnly ? '快捷操作 (⌘I)' : 'AI 副驾 (⌘I)'}
-                    onClick={() => {
-                      setAiOpenedOnce(true)
-                      toggleRightPanel('ai')
-                    }}
-                    className={cn(
-                      'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium whitespace-nowrap transition-colors',
-                      aiOpen
-                        ? 'border-border-strong bg-accent text-foreground'
-                        : 'border-border bg-background/80 text-muted-foreground hover:border-border-strong hover:text-foreground',
-                    )}
+                    onClick={() => setCmdOpen(true)}
+                    aria-label="打开命令面板"
+                    data-slot="cmdk-trigger"
+                    className="flex h-7 w-56 items-center justify-between gap-2 rounded-md border border-border bg-background/85 px-2.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground lg:w-64"
                   >
-                    <Sparkles aria-hidden className="size-3.5 text-primary" />
-                    <span>{localOnly ? '操作' : 'AI'}</span>
+                    <span className="flex items-center gap-1.5 truncate">
+                      <Search aria-hidden className="size-3.5 shrink-0" />
+                      <span>搜索或跳转…</span>
+                    </span>
+                    <kbd className="rounded border border-border bg-secondary px-1 py-0.5 font-mono text-[10px] leading-none">
+                      ⌘K
+                    </kbd>
                   </button>
-                ) : null}
-                <AppearanceMenu />
-              </div>
-            }
-          />
+                )
+              }
+              endContent={
+                <div className="flex items-center gap-1">
+                  {inProject ? (
+                    <>
+                      <ProjectShareDialog
+                        projectId={projectChrome.projectId}
+                        projectName={projectChrome.name}
+                        initialRole={projectChrome.role ?? 'owner'}
+                        initialCollaboratorCount={projectChrome.collaboratorCount ?? 0}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setCmdOpen(true)}
+                        aria-label="打开命令面板"
+                        data-slot="cmdk-trigger"
+                        className="hidden h-7 items-center gap-1 rounded-md border border-border bg-background/85 px-2 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground sm:inline-flex"
+                      >
+                        <Search aria-hidden className="size-3" />
+                        <kbd className="font-mono text-[10px] leading-none">⌘K</kbd>
+                      </button>
+                    </>
+                  ) : null}
+                  {aiToggleVisible ? (
+                    <button
+                      type="button"
+                      data-slot="ai-dock-toggle"
+                      aria-expanded={aiOpen}
+                      aria-controls={aiPanelId}
+                      aria-keyshortcuts="Meta+I Control+I Meta+Shift+K Control+Shift+K"
+                      title={localOnly ? '快捷操作 (⌘I)' : 'AI 副驾 (⌘I)'}
+                      onClick={() => {
+                        setAiOpenedOnce(true)
+                        toggleRightPanel('ai')
+                      }}
+                      className={cn(
+                        'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium whitespace-nowrap transition-colors',
+                        aiOpen
+                          ? 'border-border-strong bg-accent text-foreground'
+                          : 'border-border bg-background/80 text-muted-foreground hover:border-border-strong hover:text-foreground',
+                      )}
+                    >
+                      <Sparkles aria-hidden className="size-3.5 text-primary" />
+                      <span>{localOnly ? '操作' : 'AI'}</span>
+                    </button>
+                  ) : null}
+                  <AppearanceMenu />
+                </div>
+              }
+            />
+          )
         }
         sideNav={
-          <AppSidebar
-            className="desktop-sidebar bg-sidebar md:border-r md:border-sidebar-border"
-            user={user}
-            brand={brand}
-            plugins={plugins}
-            ai={ai}
-            showOperatorReports={showOperatorReports}
-          />
+          immersiveFullscreen ? undefined : (
+            <AppSidebar
+              className="desktop-sidebar bg-sidebar md:border-r md:border-sidebar-border"
+              user={user}
+              brand={brand}
+              plugins={plugins}
+              ai={ai}
+              showOperatorReports={showOperatorReports}
+            />
+          )
         }
       >
-        <div className="flex min-h-full w-full items-stretch">
+        <div
+          className={cn(
+            'flex w-full items-stretch',
+            immersiveFullscreen ? 'h-dvh overflow-hidden' : 'min-h-full',
+          )}
+        >
           <div
             data-slot="workspace-page"
-            className="mx-auto flex w-full max-w-[1360px] min-w-0 flex-1 flex-col gap-5 px-5 py-5 md:px-7 md:py-6"
+            className={cn(
+              'flex min-w-0 flex-1 flex-col',
+              immersiveFullscreen
+                ? 'h-full w-full overflow-hidden p-0'
+                : 'mx-auto w-full max-w-[1360px] gap-5 px-5 py-5 md:px-7 md:py-6',
+            )}
           >
             {children}
           </div>

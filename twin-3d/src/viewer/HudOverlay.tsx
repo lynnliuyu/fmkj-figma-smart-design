@@ -187,6 +187,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 }) => {
   const isShareView = shareMode !== 'none' || embedMode === 'share';
   const isHostEmbedded = embedMode !== 'standalone';
+  const isDesignEmbed = embedMode === 'design';
   const designModesLocked = Boolean(isShareView || quoteContext?.lockDesignModes);
   const designStageHint = quoteContext?.isFinalized
     ? quoteContext.lockReason || '已按定稿报价锁定，如需调整请先修改点位图与报价单'
@@ -315,44 +316,46 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
   return (
     <>
-      {/* 极简单一顶部悬浮栏：左侧品牌 + 3 项核心态势；右侧 4 枚高频开关 + 收纳式工程工具菜单 */}
-      <header className="top-minimal-bar">
-        <div className="top-left-cluster">
-          <div className="eevee-brand glass-pill">
-            <span className={`eevee-dot ${pendingCount > 0 ? 'is-syncing' : ''}`} />
-            <strong>EEVEE</strong>
-            <span className="eevee-sub">
-              {isShareView ? (shareTitle || compiled.spec.meta.name) : '3D 智控空间'}
-            </span>
-            {shareMode === 'view' && (
-              <span className="share-readonly-badge" title="当前分享链接为只读查看权限">
-                <Lock size={11} /> 只读
+      {/* 极简单一顶部悬浮栏（design 嵌入模式改停靠底部中央，避让宿主左上返回与右上极简操作胶囊） */}
+      <header className={`top-minimal-bar ${isDesignEmbed ? 'is-design-embed' : ''}`}>
+        {!isDesignEmbed && (
+          <div className="top-left-cluster">
+            <div className="eevee-brand glass-pill">
+              <span className={`eevee-dot ${pendingCount > 0 ? 'is-syncing' : ''}`} />
+              <strong>EEVEE</strong>
+              <span className="eevee-sub">
+                {isShareView ? (shareTitle || compiled.spec.meta.name) : '3D 智控空间'}
               </span>
-            )}
-            {pendingCount > 0 && (
-              <span className="sync-pending-badge" title="已触发动效，等待 Home Assistant 确认回执">
-                同步中…
-              </span>
-            )}
-          </div>
+              {shareMode === 'view' && (
+                <span className="share-readonly-badge" title="当前分享链接为只读查看权限">
+                  <Lock size={11} /> 只读
+                </span>
+              )}
+              {pendingCount > 0 && (
+                <span className="sync-pending-badge" title="已触发动效，等待 Home Assistant 确认回执">
+                  同步中…
+                </span>
+              )}
+            </div>
 
-          <div className="live-telemetry-strip glass-pill">
-            <span className="tele-item" title="实时总功率">
-              <Zap size={13} className="tele-amber" />
-              <strong>{powerDisplay}</strong>
-            </span>
-            <span className="tele-sep" />
-            <span className="tele-item" title="室内平均温度">
-              <Thermometer size={13} className="tele-cyan" />
-              <strong>{avgTemp}°C</strong>
-            </span>
-            <span className="tele-sep" />
-            <span className={`tele-item ${securityBadge.cls}`} title="当前安防态势">
-              {securityBadge.alert ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
-              <strong>{securityBadge.text}</strong>
-            </span>
+            <div className="live-telemetry-strip glass-pill">
+              <span className="tele-item" title="实时总功率">
+                <Zap size={13} className="tele-amber" />
+                <strong>{powerDisplay}</strong>
+              </span>
+              <span className="tele-sep" />
+              <span className="tele-item" title="室内平均温度">
+                <Thermometer size={13} className="tele-cyan" />
+                <strong>{avgTemp}°C</strong>
+              </span>
+              <span className="tele-sep" />
+              <span className={`tele-item ${securityBadge.cls}`} title="当前安防态势">
+                {securityBadge.alert ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
+                <strong>{securityBadge.text}</strong>
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="top-right-cluster">
           {/* 真实日照时段切换（日间 / 黄昏 / 夜晚 / 晨曦）+ 实时太阳时刻滑条 */}
@@ -486,7 +489,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </button>
           )}
 
-          {onExportRenderPng && (
+          {onExportRenderPng && !isDesignEmbed && (
             <button
               className="glass-pill action-pill"
               onClick={onExportRenderPng}

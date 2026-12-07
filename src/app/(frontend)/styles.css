@@ -846,6 +846,15 @@ html:has([data-landing]) {
   padding-inline-end: 138px;
 }
 
+/* 3D 全屏沉浸顶部胶囊条：在桌面无边框窗口下主动避让红黄绿与右上窗口按钮 */
+[data-desktop-platform='darwin'] .twin3d-fullscreen-top {
+  padding-inline-start: 84px;
+}
+
+[data-desktop-platform='win32'] .twin3d-fullscreen-top {
+  padding-inline-end: 144px;
+}
+
 .desktop-sidebar {
   border-right: 1px solid var(--sidebar-border);
 }
