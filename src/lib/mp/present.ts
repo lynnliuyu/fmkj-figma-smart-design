@@ -34,7 +34,6 @@ export function presentProduct(p: CatalogProduct, detail = false) {
     shortName: p.shortName ?? null,
     sku: p.sku,
     price: p.price,
-    cost: p.cost,
     unit: p.unit,
     status: p.status,
     type: presentType(p.deviceType),

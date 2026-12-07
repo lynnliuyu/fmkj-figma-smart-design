@@ -40,7 +40,6 @@ export type CatalogProduct = {
   /** 参考价（电商到手价），留空表示未核对；「缺参考价」筛选就看它 */
   marketPrice?: number | null
   priceCheckedAt?: string | null
-  cost: number | null
   unit: string
   stock: number | null
   description: string | null
@@ -85,7 +84,6 @@ export function toCatalogProduct(p: Product): CatalogProduct {
     price: p.price,
     marketPrice: typeof p.marketPrice === 'number' ? p.marketPrice : null,
     priceCheckedAt: p.priceCheckedAt ?? null,
-    cost: typeof p.cost === 'number' ? p.cost : null,
     unit: p.unit,
     stock: typeof p.stock === 'number' ? p.stock : null,
     description: p.description ?? null,
@@ -104,7 +102,7 @@ export function toCatalogProduct(p: Product): CatalogProduct {
   }
 }
 
-export const getCatalog = memoize('catalog-products-v8', [CACHE_TAGS.catalog], TTL, () =>
+export const getCatalog = memoize('catalog-products-v9', [CACHE_TAGS.catalog], TTL, () =>
   loadCatalog(),
 )
 
@@ -124,7 +122,6 @@ export async function loadCatalog(user?: User): Promise<CatalogProduct[]> {
       price: true,
       marketPrice: true,
       priceCheckedAt: true,
-      cost: true,
       unit: true,
       stock: true,
       description: true,

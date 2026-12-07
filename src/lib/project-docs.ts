@@ -287,7 +287,6 @@ async function loadDocs(
           name: item.name,
           sku: item.sku ?? '',
           price: item.price,
-          cost: null,
           unit: item.unit ?? '个',
           stock: null,
           description: null,

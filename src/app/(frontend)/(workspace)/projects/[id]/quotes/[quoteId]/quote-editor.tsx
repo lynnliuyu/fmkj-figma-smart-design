@@ -10,8 +10,6 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronLeft,
-  Eye,
-  EyeOff,
   FileSignature,
   ImageIcon,
   Layers,
@@ -41,7 +39,6 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
 import { Field } from '@astryxdesign/core/Field'
 import { Link } from '@astryxdesign/core/Link'
-import { Popover } from '@astryxdesign/core/Popover'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { Selector } from '@astryxdesign/core/Selector'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
@@ -58,23 +55,12 @@ import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useToast } from '@astryxdesign/core/Toast'
 import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
-import { Tooltip } from '@astryxdesign/core/Tooltip'
 import { contractStatusLabel } from '@/lib/contracts'
 import { DEVICE_TYPE_ORDER, deviceTypeLabel } from '@/lib/device-types'
 import { registerLeaveGuard } from '@/lib/leave-guard'
 import { inferScopeFromTitle, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
 import type { StoredScene } from '@/lib/point-scene'
 import { buildQuoteFloorGroups } from '@/lib/quote-areas'
-import {
-  DEFAULT_COST_SETTINGS,
-  marginSummary,
-  rateLabel,
-  unitCostOf,
-  type CostProduct,
-  type CostSettings,
-  type MarginSummary,
-  type UnitCost,
-} from '@/lib/quote-costs'
 import {
   isPositiveQuotePrice,
   QUOTE_STATUSES,
@@ -258,8 +244,6 @@ export function QuoteEditor({
   projectScene,
   projectDefaults,
   products,
-  costs,
-  costSettings = DEFAULT_COST_SETTINGS,
   readOnly,
   lockReason = null,
   contract = null,
@@ -271,10 +255,6 @@ export function QuoteEditor({
   projectScene?: Partial<StoredScene> | null
   projectDefaults?: unknown
   products: ProductOption[]
-  /** 产品成本（内部参考，不会打印）；为 null 时不显示成本与毛利。 */
-  costs: Record<string, number> | null
-  /** 查看者自己的拿货折扣与毛利率底线（设置 → 报价成本与毛利） */
-  costSettings?: CostSettings
   readOnly: boolean
   /** 只读原因：项目已归档，或报价已用于已签订的合同 */
   lockReason?: string | null
@@ -520,51 +500,6 @@ export function QuoteEditor({
     showToast({ body: `已自动抹零至 ${yuan(target)}（优惠 ${yuan(nextDiscount)}）` })
   }
 
-  // 内部成本：品牌拿货折扣 → 产品库成本价 → 默认折扣（见 src/lib/quote-costs.ts）；只在报价台显示，不打印
-  const costProducts = useMemo(
-    () =>
-      new Map<string, CostProduct>(
-        products.map((p) => [
-          p.id,
-          {
-            id: p.id,
-            price: p.price,
-            cost: costs?.[p.id] ?? null,
-            brandSlug: p.brand?.slug ?? null,
-          },
-        ]),
-      ),
-    [products, costs],
-  )
-  const unitCost = (l: Line): UnitCost | null =>
-    costs && l.product ? unitCostOf(costProducts.get(l.product), costSettings) : null
-  const margin = useMemo(
-    () =>
-      costs
-        ? marginSummary(quote.items, costProducts, totals.feeTotal, totals.total, costSettings)
-        : null,
-    [costs, quote.items, costProducts, totals.feeTotal, totals.total, costSettings],
-  )
-  // 防窥：当着业主的面打开报价台时，一键隐藏全部内部成本信息（按浏览器记住）
-  const [hideInternal, setHideInternal] = useState(false)
-  useEffect(() => {
-    try {
-      setHideInternal(localStorage.getItem('fmkj:quote:hide-internal') === '1')
-    } catch {
-      /* 存储不可用时默认显示 */
-    }
-  }, [])
-  const toggleInternal = () =>
-    setHideInternal((v) => {
-      try {
-        localStorage.setItem('fmkj:quote:hide-internal', v ? '0' : '1')
-      } catch {
-        /* 忽略 */
-      }
-      return !v
-    })
-  const showCosts = Boolean(costs) && !hideInternal
-
   useEffect(() => {
     if (!dirty) return
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
@@ -791,14 +726,6 @@ export function QuoteEditor({
               variant="neutral"
               className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
               label={'未保存修改'}
-            />
-          ) : null}
-          {margin ? (
-            <MarginCapsule
-              margin={margin}
-              settings={costSettings}
-              hidden={hideInternal}
-              onToggle={toggleInternal}
             />
           ) : null}
           <Button
@@ -1474,11 +1401,6 @@ export function QuoteEditor({
                       >
                         设备型号与规格
                       </TableHeaderCell>
-                      {showCosts ? (
-                        <TableHeaderCell className="max-w-none text-right">
-                          内部成本
-                        </TableHeaderCell>
-                      ) : null}
                       <TableHeaderCell className="max-w-none text-right">零售单价</TableHeaderCell>
                       <TableHeaderCell className="max-w-none text-right">数量</TableHeaderCell>
                       <TableHeaderCell className="max-w-none text-right">小计金额</TableHeaderCell>
@@ -1556,7 +1478,6 @@ export function QuoteEditor({
                               </div>
                             </div>
                           </TableCell>
-                          {showCosts ? <CostCell cost={unitCost(l)} /> : null}
                           <TableCell className="max-w-none text-right">
                             <div className="flex flex-col items-end gap-0.5">
                               {numInput(
@@ -1626,7 +1547,7 @@ export function QuoteEditor({
                     <TableRow>
                       <TableCell
                         className="max-w-none pl-6 font-medium"
-                        colSpan={(showCosts ? 4 : 3) + (readOnly ? 0 : 1)}
+                        colSpan={3 + (readOnly ? 0 : 1)}
                       >
                         产品小计
                       </TableCell>
@@ -1788,13 +1709,6 @@ export function QuoteEditor({
               <span className="font-medium">报价总额</span>
               <span className="text-2xl font-bold tabular-nums">{yuan(totals.total)}</span>
             </div>
-            {margin && !hideInternal ? (
-              <MarginBreakdown
-                margin={margin}
-                settings={costSettings}
-                className="mt-3 rounded-lg bg-muted/60 p-3"
-              />
-            ) : null}
           </div>
         </AstryxCard>
       </div>
@@ -1819,210 +1733,5 @@ export function QuoteEditor({
         </div>
       </AstryxCard>
     </section>
-  )
-}
-
-const pct = (r: number) => `${(r * 100).toFixed(1)}%`
-type MarginTone = 'ok' | 'near' | 'below'
-const toneOf = (m: MarginSummary, s: CostSettings): MarginTone =>
-  m.belowFloor || m.profit < 0 ? 'below' : m.rate * 100 < s.minMarginPercent + 5 ? 'near' : 'ok'
-const COST_SOURCE: Record<UnitCost['source'], string> = {
-  brand: '品牌拿货折扣',
-  catalog: '产品库成本价',
-  default: '默认拿货折扣',
-}
-
-/** 单价成本单元格：鼠标悬停显示成本依据 */
-function CostCell({ cost }: { cost: UnitCost | null }) {
-  // 官方的 TableCell 不收原生 title，成本依据改用官方 Tooltip 承载（默认 200ms 延迟）。
-  const detail = cost
-    ? `${COST_SOURCE[cost.source]}${cost.rate ? ` · ${rateLabel(cost.rate)}` : ''}`
-    : '未设置成本：在「设置 → 报价成本与毛利」里填写品牌折扣'
-  return (
-    <TableCell className="max-w-none text-right text-sm text-muted-foreground tabular-nums">
-      <Tooltip content={detail} placement="below">
-        <span className="inline-flex items-center gap-1">
-          {cost ? (
-            <>
-              {cost.source !== 'catalog' ? (
-                <span className="rounded bg-muted px-1 text-xs leading-4">
-                  {cost.rate ? rateLabel(cost.rate) : '估'}
-                </span>
-              ) : null}
-              {yuan(cost.cost)}
-            </>
-          ) : (
-            '—'
-          )}
-        </span>
-      </Tooltip>
-    </TableCell>
-  )
-}
-
-/** 内部核算明细：成本构成、毛利、底线价与还能让利的空间 */
-function MarginBreakdown({
-  margin,
-  settings,
-  className,
-}: {
-  margin: MarginSummary
-  settings: CostSettings
-  className?: string
-}) {
-  const tone = toneOf(margin, settings)
-  return (
-    <div className={cn('space-y-1.5 text-sm', className)}>
-      <div className="flex justify-between">
-        <span className="text-muted-foreground">产品成本</span>
-        <span className="tabular-nums">{yuan(margin.productCost)}</span>
-      </div>
-      {margin.feeCost ? (
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">附加费用成本（{settings.feeCostPercent}%）</span>
-          <span className="tabular-nums">{yuan(margin.feeCost)}</span>
-        </div>
-      ) : null}
-      <div className="flex justify-between">
-        <span className="text-muted-foreground">内部成本合计（不打印）</span>
-        <span className="tabular-nums">{yuan(margin.cost)}</span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-muted-foreground">毛利</span>
-        <span
-          className={cn(
-            'font-semibold tabular-nums',
-            tone === 'below'
-              ? 'text-destructive-strong'
-              : tone === 'near'
-                ? 'text-warning'
-                : 'text-success',
-          )}
-        >
-          {yuan(margin.profit)}（{pct(margin.rate)}）
-        </span>
-      </div>
-      <div className="flex justify-between border-t border-border/70 pt-1.5">
-        <span className="text-muted-foreground">底线价（毛利率 {settings.minMarginPercent}%）</span>
-        <span className="tabular-nums">{yuan(margin.floorPrice)}</span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-muted-foreground">
-          {margin.headroom >= 0 ? '还可让利' : '已低于底线'}
-        </span>
-        <span
-          className={cn(
-            'font-medium tabular-nums',
-            margin.headroom >= 0 ? 'text-foreground' : 'text-destructive-strong',
-          )}
-        >
-          {yuan(Math.abs(margin.headroom))}
-        </span>
-      </div>
-      {margin.missing ? (
-        <p className="text-xs text-warning">
-          {margin.missing} 行未设置成本，未计入合计。
-          <GuardedLink href="/settings#cost" className="ml-1 underline underline-offset-2">
-            设置品牌折扣
-          </GuardedLink>
-        </p>
-      ) : null}
-    </div>
-  )
-}
-
-/** 内部毛利摘要条：嵌入顶栏操作组，不再悬浮遮挡表格或页尾表单。 */
-function MarginCapsule({
-  margin,
-  settings,
-  hidden,
-  onToggle,
-}: {
-  margin: MarginSummary
-  settings: CostSettings
-  hidden: boolean
-  onToggle: () => void
-}) {
-  const tone = toneOf(margin, settings)
-  if (hidden) {
-    return (
-      <IconButton
-        type="button"
-        variant="secondary"
-        onClick={onToggle}
-        className="h-8 w-8 border-border bg-background print:hidden"
-        aria-label="显示内部成本与毛利"
-        tooltip="显示内部成本与毛利"
-        label="显示内部成本与毛利"
-        icon={<EyeOff />}
-        size="sm"
-      />
-    )
-  }
-  return (
-    <div className="flex h-8 w-fit max-w-full items-center rounded-md border border-border bg-background text-foreground print:hidden">
-      <Popover
-        label="内部毛利核算"
-        placement="below"
-        alignment="end"
-        width={320}
-        content={
-          <>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-sm font-medium">内部毛利核算</p>
-              <Badge
-                variant={tone === 'below' ? 'error' : tone === 'near' ? 'warning' : 'success'}
-                label={tone === 'below' ? '低于底线' : tone === 'near' ? '接近底线' : '毛利健康'}
-              />
-            </div>
-            <MarginBreakdown margin={margin} settings={settings} />
-            <p className="mt-3 text-xs text-muted-foreground">
-              成本依据：
-              {[
-                margin.sources.brand ? `品牌折扣 ${margin.sources.brand} 行` : null,
-                margin.sources.catalog ? `产品库成本 ${margin.sources.catalog} 行` : null,
-                margin.sources.default ? `默认折扣 ${margin.sources.default} 行` : null,
-              ]
-                .filter(Boolean)
-                .join(' · ') || '暂无'}
-              。仅自己可见，不会出现在打印与分享页。
-            </p>
-            <GuardedLink
-              href="/settings#cost"
-              className="mt-2 inline-flex text-xs font-medium underline-offset-4 hover:underline"
-            >
-              调整拿货折扣与毛利率底线 →
-            </GuardedLink>
-          </>
-        }
-      >
-        <button
-          type="button"
-          className="flex h-full items-center gap-1.5 rounded-l-md px-2.5 text-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          aria-label="查看内部毛利核算"
-        >
-          <span
-            aria-hidden
-            className={cn(
-              'size-2 rounded-full',
-              tone === 'below' ? 'bg-destructive' : tone === 'near' ? 'bg-warning' : 'bg-success',
-            )}
-          />
-          <span className="text-muted-foreground">毛利</span>
-          <span className="font-semibold tabular-nums">{yuan(margin.profit)}</span>
-          <span className="tabular-nums text-muted-foreground">{pct(margin.rate)}</span>
-        </button>
-      </Popover>
-      <span aria-hidden className="h-4 w-px bg-border" />
-      <button
-        type="button"
-        onClick={onToggle}
-        className="flex h-full items-center rounded-r-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        aria-label="隐藏内部成本（防止业主看到）"
-        title="隐藏内部成本（防止业主看到）"
-      >
-        <Eye className="size-3.5" />
-      </button>
-    </div>
   )
 }

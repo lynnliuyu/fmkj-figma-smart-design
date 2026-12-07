@@ -524,7 +524,7 @@ export function CompanyForm({
       </Card>
       {/*
         表单末尾的保存按钮保留：用户滚到底仍可保存。
-        但设置页很长（外观 / 品牌 / 文档模板 / 能力开关 / 成本），改完名称时它可能在
+        但设置页很长（外观 / 品牌 / 文档模板 / 能力开关），改完名称时它可能在
         好几屏之外，所以有未保存修改时再出现一条固定的保存条。
       */}
       <div className="flex justify-end border-t border-border pt-4">
