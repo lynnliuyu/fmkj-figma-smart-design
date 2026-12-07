@@ -932,7 +932,6 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         deviceTypeLabel: deviceTypeOf(p.deviceType ?? '')?.name ?? p.deviceType,
         platforms: p.platforms,
         price: p.price,
-        cost: p.cost,
         unit: p.unit,
       }))
 

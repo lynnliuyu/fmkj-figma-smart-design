@@ -104,9 +104,9 @@ export function aiPageSuggestions(pathname: string): AiPageSuggestion[] {
         prompt: `请对照项目点位核查${quote}的漏项、重复行与数量异常，并给出修改建议。`,
       },
       {
-        label: '利润与竞品对标分析',
-        description: '根据成本与竞品资料评估报价',
-        prompt: `请基于实际成本和我提供的竞品资料分析${quote}的利润与让利空间。请向我确认缺少的数据。`,
+        label: '竞品配置与报价对标',
+        description: '对照竞品资料评估配置与定价差异',
+        prompt: `请对照我提供的竞品资料分析${quote}的设备配置与分项定价差异。请向我确认缺少的数据。`,
       },
     ]
   }

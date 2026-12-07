@@ -5,7 +5,7 @@ import * as React from 'react'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
 
 export type SettingsTab = {
-  /** 同时也是 URL hash，例如 settings-cost */
+  /** 同时也是 URL hash，例如 settings-brand */
   id: string
   label: string
   panel: React.ReactNode
@@ -14,15 +14,15 @@ export type SettingsTab = {
 /**
  * 设置页分区（#291）。
  *
- * 设置页原来是「外观 + 公司与报价 + 能力开关 + 成本与毛利 + MCP」串成的一条长表单，
- * 滚到成本设置要划过好几屏。这里拆成 Tab，一次只显示一块。
+ * 设置页原来是「外观 + 公司与报价 + 能力开关 + MCP」串成的一条长表单，
+ * 拆成 Tab 后一次只显示一块。
  *
  * 关键约束：**所有面板都保持挂载，只用 `hidden` 隐藏**。
  * 因为「公司与报价 / 文档模板 / 能力开关」在同一个 `<form>` 里提交，
  * 卸载非当前面板会让未提交的字段直接消失——切一次 Tab 再保存就把数据写丢。
  * 隐藏不会丢表单状态，也不会让隐藏面板参与布局。
  *
- * 与 URL hash 双向同步：老链接 `/settings#settings-cost` 直接打开对应分区；
+ * 与 URL hash 双向同步：老链接 `/settings#settings-capabilities` 直接打开对应分区；
  * 面板自身的 id 由调用方保证（见 page.tsx 的 Section id）。
  */
 export function SettingsTabs({ tabs }: { tabs: SettingsTab[] }) {
@@ -80,8 +80,7 @@ export function SettingsTabs({ tabs }: { tabs: SettingsTab[] }) {
           <Tab key={tab.id} value={tab.id} panelId={tab.id} label={tab.label} />
         ))}
       </TabList>
-      {/* 每个面板都保留自己的 id：老链接 `/settings#settings-cost`、
-          e2e 里的锚点跳转与 `scrollIntoView` 都靠它定位。 */}
+      {/* 每个面板都保留自己的 id：锚点跳转与 `scrollIntoView` 都靠它定位。 */}
       {tabs.map((tab) => (
         <div
           key={tab.id}

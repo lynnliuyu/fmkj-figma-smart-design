@@ -33,7 +33,7 @@ describe('Products 京东敏感字段字段级访问控制 (#347)', () => {
   } as never
   const anonArg = { req: { user: null } } as never
 
-  it.each(['jdSkuId', 'jdUrl', 'jdItemId', 'jdAffiliateUrl'] as const)(
+  it.each(['jdSkuId', 'jdUrl', 'jdItemId', 'jdAffiliateUrl', 'cost'] as const)(
     '%s 必须配置 isAdminField 读写控制：管理员 true，普通成员/禁用账号/匿名 false',
     (fieldName) => {
       const field = flatFields.find((f) => f.name === fieldName)
@@ -54,8 +54,8 @@ describe('Products 京东敏感字段字段级访问控制 (#347)', () => {
     },
   )
 
-  it('保留 cost 与 marketPrice 不加 isAdminField 限制（供集成商报价/采购核算毛利）', () => {
-    for (const fieldName of ['cost', 'marketPrice'] as const) {
+  it('保留 marketPrice 不加 isAdminField 限制（供集成商报价/产品参考价展示）', () => {
+    for (const fieldName of ['marketPrice'] as const) {
       const field = flatFields.find((f) => f.name === fieldName)
       expect(field, `缺少字段 ${fieldName}`).toBeDefined()
       const access = field && 'access' in field ? field.access : undefined

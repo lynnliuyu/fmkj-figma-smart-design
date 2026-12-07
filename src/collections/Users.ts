@@ -158,13 +158,13 @@ export const Users: CollectionConfig = {
           type: 'json',
         },
         {
-          // { brandRates: [{ brand: 品牌标识, rate: 0.65 }], defaultRate, feeCostPercent, minMarginPercent }，见 src/lib/quote-costs.ts
+          // 历史预留 JSON 字段：保留库列不做破坏性迁移，前台「成本与毛利」已停用（#349）
           name: 'costSettings',
-          label: '报价成本与毛利设置',
+          label: '历史成本设置（已停用）',
           type: 'json',
           admin: {
-            description:
-              '在系统「设置 → 报价成本与毛利」里修改：品牌拿货折扣、附加费用成本占比与毛利率底线，仅本人在报价台可见',
+            readOnly: true,
+            description: '历史预留字段（已停用，保留库列不删）',
           },
         },
         {

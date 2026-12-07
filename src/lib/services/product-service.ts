@@ -63,7 +63,6 @@ export async function updateProductQuick(
         price: true,
         marketPrice: true,
         priceCheckedAt: true,
-        cost: true,
         unit: true,
         stock: true,
         description: true,

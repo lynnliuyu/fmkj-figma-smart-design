@@ -20,8 +20,8 @@ export const Products: CollectionConfig = {
     group: '产品库',
   },
   defaultSort: 'name',
-  // 所有成员都可以查看（包括成本）；2026-11-13 owner 批准：新增/改价放开给所有成员，
-  // 删除产品仍只允许后台 CMS 管理员。
+  // 所有常规字段成员可查看与新增/改价（2026-11-13 owner 批准），删除仅允许后台 CMS 管理员；
+  // 内部 cost 字段仅管理员可读写，不向普通成员及接口开放（#349）。
   access: {
     read: cmsAdminOrMember,
     create: cmsAdminOrMember,
@@ -123,6 +123,7 @@ export const Products: CollectionConfig = {
           label: '成本（元）',
           type: 'number',
           min: 0,
+          access: { read: isAdminField, create: isAdminField, update: isAdminField },
         },
         { name: 'unit', label: '单位', type: 'text', required: true, defaultValue: '个' },
         { name: 'stock', label: '库存', type: 'number', min: 0, defaultValue: 0 },

@@ -31,7 +31,6 @@ const product = (over: Partial<CatalogProduct> = {}): CatalogProduct => ({
   shortName: '双键开关',
   sku: 'SW-2',
   price: 199,
-  cost: null,
   unit: '只',
   stock: null,
   description: null,

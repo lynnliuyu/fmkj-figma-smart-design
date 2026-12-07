@@ -6,9 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-// 报价台是客户端组件，但会 import Server Actions；测试只验证列表渲染，换成空桩。
-vi.mock('../actions', () => ({
+const quoteMocks = vi.hoisted(() => ({
   saveQuote: vi.fn(async () => ({ ok: true, total: 0 })),
+}))
+
+// 报价台是客户端组件，但会 import Server Actions；测试验证渲染与改单价保存参数。
+vi.mock('../actions', () => ({
+  saveQuote: quoteMocks.saveQuote,
   syncQuoteFromPointMap: vi.fn(async () => ({ ok: true })),
   setQuoteProjectDefault: vi.fn(async () => ({ ok: true })),
 }))
@@ -66,6 +70,7 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   window.localStorage.clear()
+  quoteMocks.saveQuote.mockClear()
 })
 
 afterEach(async () => {
@@ -141,7 +146,6 @@ describe('报价明细行的名称显示', () => {
         }}
         project={{ id: 'p-1', name: '示例项目', customerName: '林先生' }}
         products={[product()]}
-        costs={null}
         readOnly={false}
       />,
     )
@@ -197,5 +201,144 @@ describe('添加 / 更换产品时复制短名', () => {
       price: 88,
       quantity: 3,
     })
+  })
+})
+
+describe('只保留定价与报价改单价保存（#349）', () => {
+  it('界面不展示内部成本、毛利、底线价、让利或防窥开关', async () => {
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-349',
+          title: '全屋定价方案',
+          status: 'draft',
+          discount: 0,
+          notes: '',
+          items: [
+            {
+              key: 'line-1',
+              id: 'row-1',
+              product: 'prod-1',
+              deviceType: 'downlight',
+              image: null,
+              name: LONG_NAME,
+              shortName: SHORT_NAME,
+              sku: 'YL-T3',
+              unit: '个',
+              price: 129,
+              quantity: 2,
+            },
+          ],
+          fees: [],
+        }}
+        project={{ id: 'p-1', name: '示例项目', customerName: '林先生' }}
+        products={[product()]}
+        readOnly={false}
+      />,
+    )
+
+    const text = container.textContent ?? ''
+    const html = container.innerHTML
+    for (const forbidden of [
+      '内部成本',
+      '毛利',
+      '底线价',
+      '让利',
+      '隐藏内部成本',
+      '显示内部成本与毛利',
+      '内部核算',
+    ]) {
+      expect(text).not.toContain(forbidden)
+      expect(html).not.toContain(forbidden)
+    }
+  })
+
+  it('修改商品单价后实时重算总额并点击保存持久化新单价', async () => {
+    quoteMocks.saveQuote.mockResolvedValueOnce({ ok: true, total: 359 })
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-price-edit',
+          title: '客厅报价',
+          status: 'draft',
+          discount: 0,
+          notes: '',
+          items: [
+            {
+              key: 'line-1',
+              id: 'row-1',
+              product: 'prod-1',
+              deviceType: 'downlight',
+              image: null,
+              name: LONG_NAME,
+              shortName: SHORT_NAME,
+              sku: 'YL-T3',
+              unit: '个',
+              price: 129,
+              quantity: 2,
+            },
+            {
+              key: 'line-2',
+              id: 'row-2',
+              product: null,
+              deviceType: null,
+              image: null,
+              name: '辅材开关',
+              shortName: '',
+              sku: 'OLD-1',
+              unit: '个',
+              price: 59,
+              quantity: 1,
+            },
+          ],
+          fees: [],
+        }}
+        project={{ id: 'p-1', name: '示例项目', customerName: '林先生' }}
+        products={[product()]}
+        readOnly={false}
+      />,
+    )
+
+    const priceInput = container.querySelector(
+      `input[aria-label="${LONG_NAME} 单价"]`,
+    ) as HTMLInputElement | null
+    expect(priceInput).not.toBeNull()
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      priceInput!.focus()
+      setter?.call(priceInput!, '150')
+      priceInput!.dispatchEvent(new Event('input', { bubbles: true }))
+      priceInput!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await act(async () => {
+      priceInput!.blur()
+    })
+
+    // 150 * 2 + 59 * 1 = 359
+    expect(container.textContent).toContain('¥300')
+    expect(container.textContent).toContain('¥359')
+
+    const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('保存报价'),
+    ) as HTMLButtonElement | undefined
+    expect(saveBtn).toBeDefined()
+
+    await act(async () => {
+      saveBtn!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(quoteMocks.saveQuote).toHaveBeenCalledTimes(1)
+    expect(quoteMocks.saveQuote).toHaveBeenCalledWith(
+      'q-price-edit',
+      expect.objectContaining({
+        items: expect.arrayContaining([
+          expect.objectContaining({ id: 'row-1', product: 'prod-1', price: 150, quantity: 2 }),
+          expect.objectContaining({ id: 'row-2', price: 59, quantity: 1 }),
+        ]),
+      }),
+    )
   })
 })
