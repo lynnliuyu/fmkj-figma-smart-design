@@ -29,8 +29,12 @@ import {
   inspectProjectFloorplan,
   parseAndAlignTwin3dVisionResult,
   Twin3dGenerateError,
+  type InspectedSheetArea,
 } from '@/lib/twin3d-vision'
 import { compileEeveeProjectToFloorPlan } from '../../twin-3d/src/eevee/pointMapCompiler'
+import respPlan1 from './__fixtures__/twin3d-real-gemini/resp-plan1-3br.json'
+import respPlan2 from './__fixtures__/twin3d-real-gemini/resp-plan2-gy1f.json'
+import respPlan3 from './__fixtures__/twin3d-real-gemini/resp-plan3-gy2f.json'
 
 function makeRealFloorplanScene(): StoredScene {
   let doc = createSheet({ objects: [] }, { name: '一层平面图', fileId: 'sheet-media-1' }).doc
@@ -827,11 +831,12 @@ describe('twin3d-credits & twin3d-vision', () => {
     })
   })
 
-  it('extractTwin3dShellFromFloorplan 使用 210s 超时且解析失败时打印结构化诊断日志并返回全额退款文案', async () => {
+  it('extractTwin3dShellFromFloorplan 使用 210s 超时且解析失败时仅记录脱敏诊断摘要并保留全额退款文案', async () => {
     const inspected = inspectProjectFloorplan(makeRealFloorplanScene())
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const badJsonText = '{"walls":[{"id":"only_one","start":[0,0],"end":[1,0]}]}'
     callVisionMock.mockResolvedValueOnce({
-      text: '{"walls":[{"id":"only_one","start":[0,0],"end":[1,0]}]}',
+      text: badJsonText,
       usage: null,
       model: { id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true },
       durationMs: 12_345,
@@ -860,9 +865,140 @@ describe('twin3d-credits & twin3d-vision', () => {
         modelId: 'gemini-4-neon',
         durationMs: 12_345,
         reason: expect.stringContaining('80 积分已全额退还'),
-        preview: expect.stringContaining('only_one'),
+        responseChars: badJsonText.length,
+        topLevelKeys: ['walls'],
       }),
     )
+    expect(warnSpy.mock.calls[0]?.[1]).not.toHaveProperty('preview')
+
+    // 无法解析成 JSON 时 topLevelKeys 应安全回退为空数组且无任何原始内容输出
+    warnSpy.mockClear()
+    const plainText = 'non-json sensitive customer text'
+    callVisionMock.mockResolvedValueOnce({
+      text: plainText,
+      usage: null,
+      model: { id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true },
+      durationMs: 4321,
+    })
+
+    await expect(
+      extractTwin3dShellFromFloorplan({
+        userId: 'u1',
+        sheet: inspected.sheet!,
+        areas: inspected.areas,
+        imageBuffer: Buffer.from('fake-png'),
+        sourceWidth: 2400,
+        sourceHeight: 1600,
+        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
+        models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true } as never],
+      }),
+    ).rejects.toMatchObject({ status: 502 })
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[twin3d-vision] parse failed',
+      expect.objectContaining({
+        modelId: 'gemini-4-neon',
+        durationMs: 4321,
+        responseChars: plainText.length,
+        topLevelKeys: [],
+      }),
+    )
+    expect(warnSpy.mock.calls[0]?.[1]).not.toHaveProperty('preview')
     warnSpy.mockRestore()
+  })
+
+  it('固化 3 份线上真实 gemini-4-neon 响应夹具（有/无 2D areas 均零丢失通过解析、校验与 3D 编译）', () => {
+    const toAreas = (
+      specs: Array<{
+        id: string
+        name: string
+        areaType: string
+        x: number
+        y: number
+        w: number
+        h: number
+      }>,
+    ): InspectedSheetArea[] =>
+      specs.map((a) => ({
+        id: a.id,
+        name: a.name,
+        areaType: a.areaType,
+        rx0: a.x / 100,
+        ry0: a.y / 100,
+        rx1: (a.x + a.w) / 100,
+        ry1: (a.y + a.h) / 100,
+      }))
+
+    const cases = [
+      {
+        fixture: respPlan1,
+        imageUrl: '/demo-plans/plan1-3br.png',
+        areas: toAreas([
+          { id: 'area-living', name: '客厅', areaType: 'living', x: 35, y: 55, w: 30, h: 30 },
+          { id: 'area-master', name: '主卧', areaType: 'bedroom', x: 65, y: 55, w: 28, h: 30 },
+          { id: 'area-kitchen', name: '厨房', areaType: 'kitchen', x: 10, y: 15, w: 22, h: 25 },
+          { id: 'area-bath', name: '卫生间', areaType: 'bathroom', x: 40, y: 15, w: 18, h: 22 },
+        ]),
+        expected: { walls: 24, openings: 17, rooms: 10, furniture: 47 },
+      },
+      {
+        fixture: respPlan2,
+        imageUrl: '/demo-plans/gy-1f-light.png',
+        areas: toAreas([
+          { id: 'area-1f-living', name: '客厅', areaType: 'living', x: 45, y: 55, w: 30, h: 28 },
+          { id: 'area-1f-dining', name: '餐厅', areaType: 'dining', x: 45, y: 25, w: 25, h: 22 },
+          { id: 'area-1f-kitchen', name: '厨房', areaType: 'kitchen', x: 18, y: 22, w: 22, h: 22 },
+          { id: 'area-1f-elder', name: '长辈房', areaType: 'bedroom', x: 15, y: 55, w: 24, h: 26 },
+        ]),
+        expected: { walls: 16, openings: 13, rooms: 8, furniture: 25 },
+      },
+      {
+        fixture: respPlan3,
+        imageUrl: '/demo-plans/gy-2f-light.png',
+        areas: toAreas([
+          { id: 'area-2f-master', name: '主卧', areaType: 'bedroom', x: 55, y: 55, w: 32, h: 32 },
+          { id: 'area-2f-study', name: '书房', areaType: 'study', x: 55, y: 18, w: 26, h: 26 },
+          { id: 'area-2f-bed2', name: '次卧', areaType: 'bedroom', x: 18, y: 18, w: 28, h: 28 },
+          { id: 'area-2f-bath', name: '主卫', areaType: 'bathroom', x: 25, y: 55, w: 20, h: 22 },
+        ]),
+        expected: { walls: 25, openings: 15, rooms: 10, furniture: 19 },
+      },
+    ]
+
+    for (const c of cases) {
+      for (const areaSet of [c.areas, [] as InspectedSheetArea[]]) {
+        const shell = parseAndAlignTwin3dVisionResult(c.fixture.text, {
+          imageUrl: c.imageUrl,
+          sourceWidth: c.fixture.sourceWidth,
+          sourceHeight: c.fixture.sourceHeight,
+          areas: areaSet,
+        })
+        expect(hasForbiddenShellCommerceData(shell)).toBe(false)
+        expect(normalizeTwin3dShell(shell, { redactForShare: false })).not.toBeNull()
+        expect(shell.walls).toHaveLength(c.expected.walls)
+        expect(shell.openings).toHaveLength(c.expected.openings)
+        expect(shell.rooms).toHaveLength(c.expected.rooms)
+        expect(shell.furniture ?? []).toHaveLength(c.expected.furniture)
+
+        const scene = makeRealFloorplanScene()
+        const payload = buildEeveeProjectTwinPayload({
+          project: {
+            id: `fixture-${c.fixture.id}`,
+            name: c.fixture.id,
+            pointMap: scene,
+            twin3d: shell,
+          },
+          products: [],
+        })
+        expect(payload).not.toBeNull()
+        const compiled = compileEeveeProjectToFloorPlan(payload!)
+        expect(compiled.plan.walls).toHaveLength(c.expected.walls)
+        expect(compiled.plan.openings).toHaveLength(c.expected.openings)
+        expect(compiled.plan.rooms).toHaveLength(c.expected.rooms)
+        expect(compiled.plan.items.filter((i) => !i.params?.eeveePointId)).toHaveLength(
+          c.expected.furniture,
+        )
+      }
+    }
   })
 })

@@ -16,6 +16,7 @@ import {
   type InspectedFloorplan,
   type InspectedSheetArea,
 } from '@/lib/twin3d-vision-core'
+import { extractJson } from '@/lib/vision-json'
 import type { AiModelConfig } from '@/plugins/ai-copilot/templates'
 import {
   callVision,
@@ -204,11 +205,17 @@ export async function extractTwin3dShellFromFloorplan(opts: {
       areas: opts.areas,
     })
   } catch (err) {
+    const parsedTop = extractJson<Record<string, unknown>>(response.text)
+    const topLevelKeys =
+      parsedTop && typeof parsedTop === 'object' && !Array.isArray(parsedTop)
+        ? Object.keys(parsedTop).slice(0, 20)
+        : []
     console.warn('[twin3d-vision] parse failed', {
       modelId: response.model.id,
       durationMs: response.durationMs,
       reason: err instanceof Error ? err.message : String(err),
-      preview: response.text.slice(0, 400),
+      responseChars: response.text.length,
+      topLevelKeys,
     })
     throw err
   }
