@@ -328,6 +328,26 @@ export function Twin3dWorkspace({
                 </div>
               ) : null}
 
+              {generating ? (
+                <div
+                  data-slot="twin3d-generating-status"
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-xs text-foreground"
+                >
+                  <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
+                  <div className="space-y-0.5">
+                    <p className="font-medium">
+                      正在识别户型并生成 3D，通常需要 1–2 分钟，请勿关闭页面
+                    </p>
+                    <p className="text-muted-foreground">
+                      正在提取墙体、门窗洞口与房间布局；生成完成后将自动进入 3D 空间，失败会全额退还{' '}
+                      {generateCost} 积分。
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 {credits < generateCost ? (
                   <Button
@@ -349,12 +369,9 @@ export function Twin3dWorkspace({
                   size="sm"
                   data-slot="twin3d-confirm-generate"
                   isDisabled={readOnly || generating}
-                  isLoading={generating}
                   onClick={() => void handleConfirmGenerate()}
                   icon={generating ? <Loader2 className="animate-spin" /> : <Sparkles />}
-                  label={
-                    generating ? '正在识别户型并生成 3D…' : `确认生成（扣 ${generateCost} 积分）`
-                  }
+                  label={generating ? '正在生成 3D…' : `确认生成（扣 ${generateCost} 积分）`}
                 />
               </div>
             </div>
@@ -405,7 +422,7 @@ export function Twin3dWorkspace({
               </h2>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 {sheetPreview.hasSheet
-                  ? `系统将依据当前项目已上传的「${sheetPreview.sheetName || '户型平面图'}」及 ${sheetPreview.areaCount} 个房间区域，识别真实墙体、门窗洞口与纯白模家具。Projects.twin3d 仅存储空间几何，${sheetPreview.pointCount} 个智能设备点位与报价继续由 2D 点位图和产品库单源实时驱动。`
+                  ? `系统将依据当前项目已上传的「${sheetPreview.sheetName || '户型平面图'}」及 ${sheetPreview.areaCount} 个房间区域，识别真实墙体、门窗洞口与纯白模家具。3D 空间仅用于呈现户型立体结构，${sheetPreview.pointCount} 个智能设备点位与报价继续由 2D 点位图和产品库单源实时驱动。`
                   : '当前项目尚未上传真实户型底图（未上传时不会消耗积分）。请先前往 2D 点位图上传户型图并划分房间区域，再回到此处点击生成本项目 3D 空间。'}
               </p>
 
