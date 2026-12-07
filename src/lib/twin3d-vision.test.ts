@@ -1,17 +1,35 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const { callVisionMock, encodeImageForVisionMock } = vi.hoisted(() => ({
+  callVisionMock: vi.fn(),
+  encodeImageForVisionMock: vi.fn(async () => 'data:image/jpeg;base64,fake'),
+}))
+
+vi.mock('@/plugins/ai-copilot/vision', () => ({
+  callVision: callVisionMock,
+  encodeImageForVision: encodeImageForVisionMock,
+  getVisionModels: vi.fn(async () => []),
+  isHeavyThinkingVisionModel: vi.fn(() => true),
+  loadImageBuffer: vi.fn(async () => null),
+}))
 
 import { encodeDoc } from '@/board/packs/smart-home/codec'
 import { createArea, createPoint, createSheet } from '@/board/packs/smart-home/ops'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import { compactScene, type StoredScene } from '@/lib/point-scene'
 import { getTwin3dGenerateCost, TWIN_3D_GENERATE_DEFAULT_COST } from '@/lib/twin3d-credits'
-import { buildEeveeProjectTwinPayload } from '@/lib/twin3d-payload'
+import {
+  buildEeveeProjectTwinPayload,
+  hasForbiddenShellCommerceData,
+  normalizeTwin3dShell,
+} from '@/lib/twin3d-payload'
 import {
   buildTwin3dVisionPrompt,
+  extractTwin3dShellFromFloorplan,
   inspectProjectFloorplan,
   parseAndAlignTwin3dVisionResult,
   Twin3dGenerateError,
-} from '@/lib/twin3d-vision-core'
+} from '@/lib/twin3d-vision'
 import { compileEeveeProjectToFloorPlan } from '../../twin-3d/src/eevee/pointMapCompiler'
 
 function makeRealFloorplanScene(): StoredScene {
@@ -274,5 +292,577 @@ describe('twin3d-credits & twin3d-vision', () => {
         areas: [],
       }),
     ).toThrow(Twin3dGenerateError)
+  })
+
+  it('Prompt 给出紧凑毫米示例并禁止多余字段；兼容真实 gemini-4-neon 米制+snake_case+门窗线段+扁平家具输出', () => {
+    const inspected = inspectProjectFloorplan(makeRealFloorplanScene())
+    const prompt = buildTwin3dVisionPrompt({
+      sheet: inspected.sheet!,
+      areas: inspected.areas,
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+    })
+    expect(prompt).toContain('"W_1"')
+    expect(prompt).toContain('"OP_1"')
+    expect(prompt).toContain('"R_1"')
+    expect(prompt).toContain('"F_1"')
+    expect(prompt).toContain('"placement":{"mode":"world","position":[2600,2200],"rotationDeg":0}')
+    expect(prompt).toContain('metadata')
+    expect(prompt).toContain('structural_columns')
+    expect(prompt).toContain('ceiling_features')
+    expect(prompt).toContain('smart_devices_observed')
+    expect(prompt).toContain('严禁使用米')
+
+    // 完全复现真实线上 gemini-4-neon 在 public/demo-plans/gy-1f-light.png 上的输出结构
+    const realGeminiOutput = {
+      metadata: {
+        drawing_type: '住宅照明与全屋智能平面布置图',
+        unit: 'm',
+        bounding_box: { width: 12.4, depth: 8.2, default_ceiling_height: 2.8 },
+      },
+      structural_columns: [
+        {
+          id: 'col_top_left',
+          type: 'shear_wall_column',
+          polygon: [
+            [0.0, 0.0],
+            [0.59, 0.0],
+            [0.59, 0.28],
+            [0.0, 0.28],
+          ],
+          height: 2.8,
+        },
+      ],
+      walls: [
+        {
+          id: 'wall_ext_north',
+          type: 'exterior',
+          start: [0.0, 0.14],
+          end: [10.5, 0.14],
+          thickness: 0.24,
+          height: 2.8,
+        },
+        {
+          id: 'wall_ext_west',
+          type: 'exterior',
+          start: [0.12, 0.0],
+          end: [0.12, 7.02],
+          thickness: 0.24,
+          height: 2.8,
+        },
+        {
+          id: 'wall_ext_living_east',
+          type: 'exterior',
+          start: [10.34, 0.14],
+          end: [10.34, 2.53],
+          thickness: 0.24,
+          height: 2.8,
+        },
+        {
+          id: 'wall_ext_foyer_north',
+          type: 'exterior',
+          start: [10.34, 2.41],
+          end: [12.4, 2.41],
+          thickness: 0.24,
+          height: 2.8,
+        },
+        {
+          id: 'wall_ext_foyer_east',
+          type: 'exterior',
+          start: [12.28, 2.29],
+          end: [12.28, 4.95],
+          thickness: 0.24,
+          height: 2.8,
+        },
+        {
+          id: 'wall_ext_foyer_south',
+          type: 'exterior',
+          start: [10.9, 4.82],
+          end: [12.4, 4.82],
+          thickness: 0.24,
+          height: 2.8,
+        },
+        {
+          id: 'wall_ext_bedroom_east',
+          type: 'exterior',
+          start: [11.02, 4.82],
+          end: [11.02, 7.98],
+          thickness: 0.24,
+          height: 2.8,
+        },
+        {
+          id: 'wall_ext_south_east',
+          type: 'exterior',
+          start: [5.54, 7.98],
+          end: [11.65, 7.98],
+          thickness: 0.24,
+          height: 2.8,
+        },
+        {
+          id: 'wall_ext_bathroom_west',
+          type: 'exterior',
+          start: [5.66, 6.9],
+          end: [5.66, 7.98],
+          thickness: 0.24,
+          height: 2.8,
+        },
+        {
+          id: 'wall_ext_south_west',
+          type: 'exterior',
+          start: [0.0, 7.02],
+          end: [5.66, 7.02],
+          thickness: 0.24,
+          height: 2.8,
+        },
+        {
+          id: 'wall_int_living_south_west',
+          type: 'interior',
+          start: [0.12, 4.75],
+          end: [5.54, 4.75],
+          thickness: 0.18,
+          height: 2.8,
+        },
+        {
+          id: 'wall_int_tv_partition',
+          type: 'interior',
+          start: [5.54, 4.9],
+          end: [10.9, 4.9],
+          thickness: 0.24,
+          height: 2.8,
+        },
+        {
+          id: 'wall_int_utility_east',
+          type: 'interior',
+          start: [1.17, 4.75],
+          end: [1.17, 7.02],
+          thickness: 0.14,
+          height: 2.8,
+        },
+        {
+          id: 'wall_int_bathroom_north',
+          type: 'interior',
+          start: [5.66, 6.06],
+          end: [7.6, 6.06],
+          thickness: 0.12,
+          height: 2.8,
+        },
+        {
+          id: 'wall_int_bedroom_west',
+          type: 'interior',
+          start: [7.61, 4.9],
+          end: [7.61, 7.98],
+          thickness: 0.14,
+          height: 2.8,
+        },
+      ],
+      openings: [
+        {
+          id: 'win_north_west',
+          wall_id: 'wall_ext_north',
+          type: 'window',
+          start: [2.0, 0.14],
+          end: [5.54, 0.14],
+          sill_height: 0.45,
+          height: 2.05,
+        },
+        {
+          id: 'win_north_east',
+          wall_id: 'wall_ext_north',
+          type: 'window',
+          start: [5.88, 0.14],
+          end: [10.18, 0.14],
+          sill_height: 0.45,
+          height: 2.05,
+        },
+        {
+          id: 'win_west_north',
+          wall_id: 'wall_ext_west',
+          type: 'window',
+          start: [0.12, 0.53],
+          end: [0.12, 2.34],
+          sill_height: 0.45,
+          height: 2.05,
+        },
+        {
+          id: 'win_west_south',
+          wall_id: 'wall_ext_west',
+          type: 'window',
+          start: [0.12, 2.78],
+          end: [0.12, 4.65],
+          sill_height: 0.45,
+          height: 2.05,
+        },
+        {
+          id: 'win_living_east',
+          wall_id: 'wall_ext_living_east',
+          type: 'window',
+          start: [10.34, 0.4],
+          end: [10.34, 2.29],
+          sill_height: 0.45,
+          height: 2.05,
+        },
+        {
+          id: 'door_main_entry',
+          wall_id: 'wall_ext_foyer_north',
+          type: 'entry_door',
+          start: [10.6, 2.41],
+          end: [11.6, 2.41],
+          sill_height: 0.0,
+          height: 2.2,
+        },
+        {
+          id: 'win_bedroom_east',
+          wall_id: 'wall_ext_bedroom_east',
+          type: 'window',
+          start: [11.02, 5.25],
+          end: [11.02, 7.7],
+          sill_height: 0.45,
+          height: 2.05,
+        },
+        {
+          id: 'door_corridor_west',
+          wall_id: 'wall_int_living_south_west',
+          type: 'door_opening',
+          start: [1.48, 4.75],
+          end: [2.3, 4.75],
+          sill_height: 0.0,
+          height: 2.2,
+        },
+        {
+          id: 'door_utility_west',
+          wall_id: 'wall_int_utility_east',
+          type: 'door_opening',
+          start: [1.17, 4.95],
+          end: [1.17, 5.75],
+          sill_height: 0.0,
+          height: 2.1,
+        },
+        {
+          id: 'door_bathroom',
+          wall_id: 'wall_int_bathroom_north',
+          type: 'interior_door',
+          start: [5.85, 6.06],
+          end: [6.6, 6.06],
+          sill_height: 0.0,
+          height: 2.1,
+        },
+        {
+          id: 'door_bedroom_se',
+          wall_id: 'wall_int_bedroom_west',
+          type: 'interior_door',
+          start: [7.61, 5.15],
+          end: [7.61, 6.0],
+          sill_height: 0.0,
+          height: 2.1,
+        },
+      ],
+      rooms: [
+        {
+          id: 'room_living_dining',
+          name: '客餐厅',
+          type: 'living_dining',
+          polygon: [
+            [0.24, 0.26],
+            [10.22, 0.26],
+            [10.22, 4.35],
+            [5.54, 4.35],
+            [5.54, 4.65],
+            [0.24, 4.65],
+          ],
+          ceiling_height: 2.8,
+        },
+        {
+          id: 'room_entry_porch',
+          name: '入户外廊',
+          type: 'entry_porch',
+          polygon: [
+            [10.46, 0.26],
+            [12.4, 0.26],
+            [12.4, 2.29],
+            [10.46, 2.29],
+          ],
+          ceiling_height: 2.7,
+        },
+        {
+          id: 'room_entry_foyer',
+          name: '入户玄关',
+          type: 'entry_foyer',
+          polygon: [
+            [10.22, 2.53],
+            [12.16, 2.53],
+            [12.16, 4.65],
+            [10.22, 4.65],
+          ],
+          ceiling_height: 2.65,
+        },
+        {
+          id: 'room_utility_west',
+          name: '西南功能间',
+          type: 'utility',
+          polygon: [
+            [0.24, 4.85],
+            [1.09, 4.85],
+            [1.09, 6.9],
+            [0.24, 6.9],
+          ],
+          ceiling_height: 2.6,
+        },
+        {
+          id: 'room_corridor_west',
+          name: '西侧过道',
+          type: 'corridor',
+          polygon: [
+            [1.25, 4.85],
+            [5.54, 4.85],
+            [5.54, 6.9],
+            [1.25, 6.9],
+          ],
+          ceiling_height: 2.65,
+        },
+        {
+          id: 'room_hallway_center',
+          name: '中部过厅',
+          type: 'hallway',
+          polygon: [
+            [5.54, 5.07],
+            [7.54, 5.07],
+            [7.54, 6.0],
+            [5.54, 6.0],
+          ],
+          ceiling_height: 2.6,
+        },
+        {
+          id: 'room_bathroom',
+          name: '卫生间',
+          type: 'bathroom',
+          polygon: [
+            [5.78, 6.12],
+            [7.54, 6.12],
+            [7.54, 7.86],
+            [5.78, 7.86],
+          ],
+          ceiling_height: 2.4,
+        },
+        {
+          id: 'room_bedroom_se',
+          name: '东南卧室',
+          type: 'bedroom',
+          polygon: [
+            [7.68, 5.07],
+            [10.9, 5.07],
+            [10.9, 7.86],
+            [7.68, 7.86],
+          ],
+          ceiling_height: 2.7,
+        },
+      ],
+      furniture: [
+        {
+          id: 'furn_living_south_console',
+          room_id: 'room_living_dining',
+          name: '客厅南侧矮柜',
+          category: 'cabinet',
+          position: [3.55, 4.5],
+          size: [1.5, 0.3, 0.6],
+          rotation_deg: 0,
+        },
+        {
+          id: 'furn_tv_wall_cabinet',
+          room_id: 'room_living_dining',
+          name: '电视背景墙及组合柜',
+          category: 'tv_wall_cabinet',
+          position: [8.1, 4.52],
+          size: [3.8, 0.45, 2.4],
+          rotation_deg: 0,
+        },
+        {
+          id: 'furn_foyer_cabinet',
+          room_id: 'room_entry_foyer',
+          name: '玄关收纳柜',
+          category: 'built_in_cabinet',
+          position: [11.15, 4.46],
+          size: [1.4, 0.42, 2.5],
+          rotation_deg: 0,
+        },
+        {
+          id: 'furn_utility_block',
+          room_id: 'room_utility_west',
+          name: '西南功能间底部设备柜',
+          category: 'utility_cabinet',
+          position: [0.66, 6.62],
+          size: [0.72, 0.56, 0.85],
+          rotation_deg: 0,
+        },
+        {
+          id: 'furn_bathroom_vanity',
+          room_id: 'room_bathroom',
+          name: '卫生间南侧台盆/设备区',
+          category: 'bathroom_vanity',
+          position: [7.1, 7.68],
+          size: [0.85, 0.35, 0.82],
+          rotation_deg: 0,
+        },
+      ],
+      ceiling_features: [{ id: 'ceil_living_main_cove', room_id: 'room_living_dining' }],
+      smart_devices_observed: [{ id: 'dev_porch_panel_light', label: '人体感应平板灯' }],
+    }
+
+    const shell = parseAndAlignTwin3dVisionResult(JSON.stringify(realGeminiOutput), {
+      imageUrl: '/demo-plans/gy-1f-light.png',
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+      areas: [],
+    })
+
+    expect(hasForbiddenShellCommerceData(shell)).toBe(false)
+    expect(normalizeTwin3dShell(shell, { redactForShare: false })).not.toBeNull()
+    expect(shell.walls).toHaveLength(15)
+    expect(shell.walls[0]).toMatchObject({
+      id: 'wall_ext_north',
+      start: [0, 140],
+      end: [10500, 140],
+      thickness: 240,
+      height: 2800,
+    })
+    expect(shell.backdrop2d?.wallBoundsMm).toEqual({ minX: 0, maxX: 12400, minY: 0, maxY: 7980 })
+
+    expect(shell.openings).toHaveLength(11)
+    expect(shell.openings.find((o) => o.id === 'win_north_west')).toEqual({
+      id: 'win_north_west',
+      wallId: 'wall_ext_north',
+      type: 'standard_window',
+      offsetAlongWall: 3770,
+      width: 3540,
+      height: 2050,
+      sillHeight: 450,
+    })
+    expect(shell.openings.find((o) => o.id === 'door_corridor_west')).toMatchObject({
+      wallId: 'wall_int_living_south_west',
+      type: 'interior_door',
+      offsetAlongWall: 1770,
+      width: 820,
+    })
+
+    expect(shell.rooms).toHaveLength(8)
+    expect(shell.rooms?.find((r) => r.id === 'room_living_dining')).toMatchObject({
+      type: 'living_dining',
+      ceilingHeight: 2800,
+    })
+    expect(shell.rooms?.find((r) => r.id === 'room_entry_porch')?.type).toBe('entry')
+
+    expect(shell.furniture?.map((f) => f.assetId)).toEqual([
+      'sideboard',
+      'tv_wall',
+      'entry_cabinet',
+      'bathroom_vanity',
+    ])
+    expect(shell.furniture?.[1]).toEqual({
+      id: 'furn_tv_wall_cabinet',
+      assetId: 'tv_wall',
+      label: '电视背景墙及组合柜',
+      roomId: 'room_living_dining',
+      placement: { mode: 'world', position: [8100, 4520], rotationDeg: 0 },
+      size: { width: 3800, depth: 450, height: 2400 },
+    })
+
+    const realPayload = buildEeveeProjectTwinPayload({
+      project: {
+        id: 'p-gemini',
+        name: '线上实测样本',
+        pointMap: makeRealFloorplanScene(),
+        twin3d: shell,
+      },
+      products: [],
+    })
+    expect(realPayload).not.toBeNull()
+    const realCompiled = compileEeveeProjectToFloorPlan(realPayload!)
+    expect(realCompiled.plan.walls).toHaveLength(15)
+    expect(realCompiled.plan.openings).toHaveLength(11)
+    expect(realCompiled.plan.rooms).toHaveLength(8)
+    expect(realCompiled.plan.items.filter((i) => !i.params?.eeveePointId)).toHaveLength(4)
+
+    const cmShell = parseAndAlignTwin3dVisionResult(
+      JSON.stringify({
+        metadata: { unit: 'cm' },
+        walls: [
+          { id: 'w1', start: [0, 0], end: [600, 0], type: 'exterior', thickness: 24, height: 280 },
+          { id: 'w2', start: [600, 0], end: [600, 400], type: 'exterior' },
+          { id: 'w3', start: [600, 400], end: [0, 400], type: 'exterior' },
+          { id: 'w4', start: [0, 400], end: [0, 0], type: 'exterior' },
+        ],
+        openings: [{ id: 'd1', wall_id: 'w3', type: 'door', start: [200, 400], end: [300, 400] }],
+        rooms: [
+          {
+            id: 'r1',
+            name: '客厅',
+            type: 'living',
+            polygon: [
+              [20, 20],
+              [580, 20],
+              [580, 380],
+              [20, 380],
+            ],
+            ceiling_height: 280,
+          },
+        ],
+      }),
+      {
+        imageUrl: '/demo-plans/gy-1f-light.png',
+        sourceWidth: 2400,
+        sourceHeight: 1600,
+        areas: [],
+      },
+    )
+    expect(cmShell.walls[0]).toMatchObject({
+      start: [0, 0],
+      end: [6000, 0],
+      thickness: 240,
+      height: 2800,
+    })
+    expect(cmShell.openings[0]).toMatchObject({
+      wallId: 'w3',
+      type: 'interior_door',
+      offsetAlongWall: 3500,
+      width: 1000,
+    })
+  })
+
+  it('extractTwin3dShellFromFloorplan 使用 210s 超时且解析失败时打印结构化诊断日志并返回全额退款文案', async () => {
+    const inspected = inspectProjectFloorplan(makeRealFloorplanScene())
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    callVisionMock.mockResolvedValueOnce({
+      text: '{"walls":[{"id":"only_one","start":[0,0],"end":[1,0]}]}',
+      usage: null,
+      model: { id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true },
+      durationMs: 12_345,
+    })
+
+    await expect(
+      extractTwin3dShellFromFloorplan({
+        userId: 'u1',
+        sheet: inspected.sheet!,
+        areas: inspected.areas,
+        imageBuffer: Buffer.from('fake-png'),
+        sourceWidth: 2400,
+        sourceHeight: 1600,
+        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
+        models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true } as never],
+      }),
+    ).rejects.toMatchObject({
+      status: 502,
+      message: expect.stringContaining('80 积分已全额退还'),
+    })
+
+    expect(callVisionMock).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 210_000 }))
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[twin3d-vision] parse failed',
+      expect.objectContaining({
+        modelId: 'gemini-4-neon',
+        durationMs: 12_345,
+        reason: expect.stringContaining('80 积分已全额退还'),
+        preview: expect.stringContaining('only_one'),
+      }),
+    )
+    warnSpy.mockRestore()
   })
 })

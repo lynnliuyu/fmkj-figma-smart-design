@@ -8,12 +8,13 @@ import {
   type StoredScene,
 } from '@/lib/point-scene'
 import { SHEET } from '@/lib/sheet-spec'
+import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import {
-  SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS,
-  SUPPORTED_TWIN3D_FURNITURE_ASSET_SET,
-  ALLOWED_OPENING_TYPES,
   ALLOWED_ROOM_TYPES,
-  ALLOWED_WALL_TYPES,
+  resolveTwin3dFurnitureAssetId,
+  resolveTwin3dOpeningType,
+  resolveTwin3dWallType,
+  SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS,
 } from '@/lib/twin3d-assets'
 import {
   hasForbiddenShellCommerceData,
@@ -76,24 +77,42 @@ export type InspectedFloorplan = {
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n))
 
-/** Maps Eevee 17 area types to Twin3D `RoomType` (aligned with `pointMapCompiler.ts`). */
+/** Maps Eevee area types or alternative vision room type labels to Twin3D `RoomType`. */
 export function mapEeveeAreaTypeToTwinRoomType(
   areaType: string,
   roomName = '',
 ): Twin3dRoomSpec['type'] {
-  const lower = areaType.toLowerCase()
-  if (lower === 'entrance') return 'entry'
+  const lower = areaType.trim().toLowerCase()
+  if (lower === 'living_dining') return 'living_dining'
+  if (lower === 'master_bedroom') return 'master_bedroom'
+  if (lower === 'entrance' || lower === 'entry' || lower === 'foyer' || lower === 'porch') {
+    return 'entry'
+  }
   if (lower === 'living') return 'living'
   if (lower === 'dining') return 'dining'
   if (lower === 'kitchen') return 'kitchen'
   if (lower === 'bathroom') return 'bathroom'
   if (lower === 'balcony' || lower === 'utility') return 'balcony'
-  if (lower === 'corridor' || lower === 'stairs' || lower === 'closet') return 'hallway'
+  if (lower === 'corridor' || lower === 'hallway' || lower === 'stairs' || lower === 'closet') {
+    return 'hallway'
+  }
   if (lower === 'study' || lower === 'theater' || lower === 'leisure') return 'study'
   if (lower === 'bedroom') {
     return /主卧|套房|master/i.test(roomName) ? 'master_bedroom' : 'bedroom'
   }
   if (lower === 'kids') return 'bedroom'
+
+  const hint = `${lower} ${roomName}`.trim()
+  if (/living.*dining|客餐/i.test(hint)) return 'living_dining'
+  if (/entry|foyer|porch|玄关|入户|门厅|外廊/i.test(hint)) return 'entry'
+  if (/corridor|hallway|aisle|过道|走廊|过厅/i.test(hint)) return 'hallway'
+  if (/bath|toilet|wc|卫/i.test(hint)) return 'bathroom'
+  if (/kitchen|厨/i.test(hint)) return 'kitchen'
+  if (/utility|laundry|balcony|阳台|功能间|家政|洗衣/i.test(hint)) return 'balcony'
+  if (/dining|餐/i.test(hint)) return 'dining'
+  if (/study|书房|办公/i.test(hint)) return 'study'
+  if (/master|主卧/i.test(hint)) return 'master_bedroom'
+  if (/bed|卧/i.test(hint)) return 'bedroom'
   return 'living'
 }
 
@@ -194,6 +213,40 @@ export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
   }
 }
 
+const COMPACT_SCHEMA_EXAMPLE = JSON.stringify({
+  outerBoundsNorm: { west: 0.06, east: 0.94, north: 0.1, south: 0.9 },
+  lightingDesignMode: 'no_main_light',
+  acDesignMode: 'central',
+  walls: [
+    { id: 'W_1', start: [0, 0], end: [10500, 0], type: 'exterior', thickness: 240, height: 2800 },
+  ],
+  openings: [
+    { id: 'OP_1', wallId: 'W_1', type: 'standard_window', offsetAlongWall: 2400, width: 1800 },
+  ],
+  rooms: [
+    {
+      id: 'R_1',
+      name: '客厅',
+      type: 'living',
+      polygon: [
+        [240, 240],
+        [6200, 240],
+        [6200, 4500],
+        [240, 4500],
+      ],
+    },
+  ],
+  furniture: [
+    {
+      id: 'F_1',
+      assetId: 'sofa_3seat',
+      label: '沙发',
+      roomId: 'R_1',
+      placement: { mode: 'world', position: [2600, 2200], rotationDeg: 0 },
+    },
+  ],
+})
+
 /** Builds the deterministic geometric extraction prompt for the vision model. */
 export function buildTwin3dVisionPrompt(opts: {
   sheet: NonNullable<InspectedFloorplan['sheet']>
@@ -202,15 +255,15 @@ export function buildTwin3dVisionPrompt(opts: {
   sourceHeight: number
 }): string {
   const lines = [
-    `请解析这张住宅户型图（图纸名：${opts.sheet.name}，图片尺寸：${opts.sourceWidth}×${opts.sourceHeight} px），输出可直接用于 3D 白模重建的纯空间几何 JSON。`,
+    `请解析这张住宅户型图（图纸名：${opts.sheet.name}，图片尺寸：${opts.sourceWidth}×${opts.sourceHeight} px），输出可直接用于 3D 白模重建的紧凑纯空间几何 JSON。`,
   ]
   if (opts.sheet.mmPerUnit && opts.sheet.mmPerUnit > 0) {
     lines.push(
-      `比例提示：图纸标定约 ${opts.sheet.mmPerUnit} mm/单位，整张图覆盖宽度约 ${Math.round(opts.sheet.width * opts.sheet.mmPerUnit)} mm × 深度约 ${Math.round(opts.sheet.height * opts.sheet.mmPerUnit)} mm，请按真实住宅尺度标注毫米（mm）。`,
+      `比例提示：图纸标定约 ${opts.sheet.mmPerUnit} mm/单位，整张图覆盖宽度约 ${Math.round(opts.sheet.width * opts.sheet.mmPerUnit)} mm × 深度约 ${Math.round(opts.sheet.height * opts.sheet.mmPerUnit)} mm。`,
     )
   } else {
     lines.push(
-      '尺度参考：常规室内房门宽 800-900 mm、入户门 950-1050 mm、卧室净深 3000-4200 mm、外墙厚 240 mm、内墙厚 120 mm。若图上有尺寸标注请优先按标注计算毫米。',
+      '尺度参考：常规房门宽 800-900 mm、入户门 950-1050 mm、外墙厚 240 mm、内墙厚 120 mm、层高 2800 mm。',
     )
   }
 
@@ -227,14 +280,13 @@ export function buildTwin3dVisionPrompt(opts: {
   }
 
   lines.push(
-    '坐标系与几何规范：',
-    '1. outerBoundsNorm: { "west": 0~1, "east": 0~1, "north": 0~1, "south": 0~1 } 表示整套户型外墙最外轴线在图片中的 0~1 相对边界；所有毫米坐标以该外框西北角 (west, north) 为 [0, 0]，X 向东增大，Y 向南增大。',
-    '2. walls: 至少包含闭合外墙（推荐顺时针串联）与主要内隔墙；字段 { id, start: [xMm, yMm], end: [xMm, yMm], type: "exterior"|"interior"|"partition"|"half" }。',
-    '3. openings: 门窗必须落在已定义的 wallId 上，offsetAlongWall 为洞口中心距该墙 start 点的毫米距离；type 只能取 entry_door|interior_door|sliding_door|archway|standard_window|bay_window|floor_window。',
-    `4. rooms: { id, name, type, polygon: [[xMm,yMm], ...] }，type 只能取 ${Array.from(ALLOWED_ROOM_TYPES).join('|')}。`,
-    `5. furniture: 仅放体现空间尺度的纯白模家具，贴墙或放室内不穿墙，assetId 只能取：${SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS.join(', ')}。`,
-    '6. 严禁输出智能开关、灯具点位、传感器、SKU、productId、price、unitPrice 或 points 字段。',
-    '只返回 JSON 对象：{"outerBoundsNorm":{"west":0.06,"east":0.94,"north":0.1,"south":0.9},"lightingDesignMode":"main_light|no_main_light","acDesignMode":"central|wall_split","walls":[...],"openings":[...],"rooms":[...],"furniture":[...]}。',
+    '硬性单位与字段规范（严格遵守，保持极简输出以缩短耗时）：',
+    '1. 统一使用整数毫米（mm）与 camelCase 字段：例如 [0, 0] 到 [10500, 0]、wall thickness=240、height=2800，严禁使用米（m）或小数坐标。',
+    '2. outerBoundsNorm 为外墙最外轴线在图片中的 0~1 边界；所有毫米坐标以该外框西北角为 [0, 0]，X 向东增大，Y 向南增大。',
+    '3. openings 必须用 wallId（指向 walls[].id）与 offsetAlongWall（洞口中心距墙 start 的 mm 距离），勿写 start/end 或 wall_id；type 只能取 entry_door|interior_door|sliding_door|archway|standard_window|bay_window|floor_window。',
+    `4. rooms[].type 只能取 ${Array.from(ALLOWED_ROOM_TYPES).join('|')}；furniture[].assetId 只能取 ${SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS.join(', ')}，且必须使用 placement 对象（不要扁平写 position）。`,
+    '5. 严禁输出 metadata、structural_columns、ceiling_features、smart_devices_observed、points、products、sku、unitPrice 或任何解释文本。',
+    `唯一允许的返回 JSON 结构示例（请保持同样精简的 camelCase 格式）：${COMPACT_SCHEMA_EXAMPLE}`,
   )
   return lines.join('\n')
 }
@@ -243,12 +295,22 @@ function finiteNum(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 }
 
-function parsePoint2Mm(raw: unknown): Twin3dVec2Mm | null {
-  if (!Array.isArray(raw) || raw.length !== 2) return null
+function parsePoint2Raw(raw: unknown): [number, number] | null {
+  if (!Array.isArray(raw) || raw.length < 2) return null
   const x = finiteNum(raw[0])
   const y = finiteNum(raw[1])
   if (x === null || y === null) return null
-  return [Math.round(x), Math.round(y)]
+  return [x, y]
+}
+
+function parsePoint2Mm(raw: unknown, unitScale = 1): Twin3dVec2Mm | null {
+  const pt = parsePoint2Raw(raw)
+  if (!pt) return null
+  return [Math.round(pt[0] * unitScale), Math.round(pt[1] * unitScale)]
+}
+
+function scaleDim(val: number | null, unitScale: number): number | null {
+  return val === null ? null : val * unitScale
 }
 
 function pointInPolygon(x: number, y: number, poly: readonly Twin3dVec2Mm[]): boolean {
@@ -267,25 +329,93 @@ type WallMeasure = {
   length: number
 }
 
+function detectUnitScale(raw: Record<string, unknown>, rawWalls: unknown[]): number {
+  const meta =
+    raw.metadata && typeof raw.metadata === 'object' && !Array.isArray(raw.metadata)
+      ? (raw.metadata as Record<string, unknown>)
+      : null
+  const metaUnit =
+    typeof meta?.unit === 'string'
+      ? meta.unit.trim().toLowerCase()
+      : typeof raw.unit === 'string'
+        ? raw.unit.trim().toLowerCase()
+        : ''
+
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const item of rawWalls) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const w = item as Record<string, unknown>
+    for (const rawPt of [w.start, w.end]) {
+      const pt = parsePoint2Raw(rawPt)
+      if (!pt) continue
+      minX = Math.min(minX, pt[0])
+      maxX = Math.max(maxX, pt[0])
+      minY = Math.min(minY, pt[1])
+      maxY = Math.max(maxY, pt[1])
+    }
+  }
+  const maxSpan = Number.isFinite(minX) ? Math.max(maxX - minX, maxY - minY) : 0
+
+  if ((metaUnit === 'm' || metaUnit === 'meter' || metaUnit === 'meters') && maxSpan < 200) {
+    return 1000
+  }
+  if (
+    (metaUnit === 'cm' || metaUnit === 'centimeter' || metaUnit === 'centimeters') &&
+    maxSpan < 15_000
+  ) {
+    return 10
+  }
+  if (metaUnit !== 'mm') {
+    if (maxSpan >= 1.5 && maxSpan < 120) return 1000
+    if (!metaUnit && maxSpan >= 300 && maxSpan < 1200) return 10
+  }
+  return 1
+}
+
+function resolveRoomRef(
+  rawRoomId: unknown,
+  roomIdRemap: Map<string, string>,
+  roomIds: Set<string>,
+) {
+  if (typeof rawRoomId !== 'string' || !rawRoomId.trim()) return undefined
+  const mapped = roomIdRemap.get(rawRoomId.trim()) ?? rawRoomId.trim()
+  return roomIds.has(mapped) ? mapped : undefined
+}
+
 function sanitizePlacement(
-  raw: unknown,
+  rawEntry: Record<string, unknown>,
+  unitScale: number,
   shiftX: number,
   shiftY: number,
   wallIds: Set<string>,
   openingIds: Set<string>,
   roomIds: Set<string>,
+  roomIdRemap: Map<string, string>,
 ): Twin3dPlacementSpec | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const raw = rawEntry.placement
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    const pos = parsePoint2Mm(rawEntry.position, unitScale)
+    if (!pos) return null
+    const rotationDeg = finiteNum(rawEntry.rotationDeg ?? rawEntry.rotation_deg)
+    const elevation = scaleDim(finiteNum(rawEntry.elevation), unitScale)
+    return {
+      mode: 'world',
+      position: [pos[0] + shiftX, pos[1] + shiftY],
+      ...(rotationDeg !== null ? { rotationDeg: Math.round(rotationDeg) } : {}),
+      ...(elevation !== null ? { elevation: Math.round(elevation) } : {}),
+    }
+  }
+
   const r = raw as Record<string, unknown>
   if (r.mode === 'wall_attach') {
-    const wallId = typeof r.wallId === 'string' ? r.wallId.trim() : ''
+    const wallId = String(r.wallId ?? r.wall_id ?? '').trim()
     if (!wallId || !wallIds.has(wallId)) return null
-    const roomId =
-      typeof r.roomId === 'string' && roomIds.has(r.roomId.trim()) ? r.roomId.trim() : undefined
-    const openingId =
-      typeof r.openingId === 'string' && openingIds.has(r.openingId.trim())
-        ? r.openingId.trim()
-        : undefined
+    const roomId = resolveRoomRef(r.roomId ?? r.room_id, roomIdRemap, roomIds)
+    const rawOpeningId = String(r.openingId ?? r.opening_id ?? '').trim()
+    const openingId = rawOpeningId && openingIds.has(rawOpeningId) ? rawOpeningId : undefined
     const anchor =
       r.anchor === 'start' ||
       r.anchor === 'end' ||
@@ -295,6 +425,10 @@ function sanitizePlacement(
       r.anchor === 'opening_center'
         ? r.anchor
         : undefined
+    const offsetAlongWall = scaleDim(finiteNum(r.offsetAlongWall ?? r.offset_along_wall), unitScale)
+    const wallGap = scaleDim(finiteNum(r.wallGap ?? r.wall_gap), unitScale)
+    const elevation = scaleDim(finiteNum(r.elevation), unitScale)
+    const extraRotationDeg = finiteNum(r.extraRotationDeg ?? r.extra_rotation_deg)
     return {
       mode: 'wall_attach',
       wallId,
@@ -302,39 +436,44 @@ function sanitizePlacement(
       ...(roomId ? { roomId } : {}),
       ...(anchor ? { anchor } : {}),
       ...(openingId && anchor?.startsWith('opening_') ? { openingId } : {}),
-      ...(finiteNum(r.offsetAlongWall) !== null
-        ? { offsetAlongWall: Math.round(r.offsetAlongWall as number) }
-        : {}),
-      ...(finiteNum(r.wallGap) !== null ? { wallGap: Math.round(r.wallGap as number) } : {}),
-      ...(finiteNum(r.elevation) !== null ? { elevation: Math.round(r.elevation as number) } : {}),
-      ...(finiteNum(r.extraRotationDeg) !== null
-        ? { extraRotationDeg: Math.round(r.extraRotationDeg as number) }
-        : {}),
+      ...(offsetAlongWall !== null ? { offsetAlongWall: Math.round(offsetAlongWall) } : {}),
+      ...(wallGap !== null ? { wallGap: Math.round(wallGap) } : {}),
+      ...(elevation !== null ? { elevation: Math.round(elevation) } : {}),
+      ...(extraRotationDeg !== null ? { extraRotationDeg: Math.round(extraRotationDeg) } : {}),
     }
   }
   if (r.mode === 'corner_attach') {
-    const wallAId = typeof r.wallAId === 'string' ? r.wallAId.trim() : ''
-    const wallBId = typeof r.wallBId === 'string' ? r.wallBId.trim() : ''
+    const wallAId = String(r.wallAId ?? r.wall_a_id ?? '').trim()
+    const wallBId = String(r.wallBId ?? r.wall_b_id ?? '').trim()
     if (!wallAId || !wallBId || !wallIds.has(wallAId) || !wallIds.has(wallBId)) return null
-    const roomId =
-      typeof r.roomId === 'string' && roomIds.has(r.roomId.trim()) ? r.roomId.trim() : undefined
+    const roomId = resolveRoomRef(r.roomId ?? r.room_id, roomIdRemap, roomIds)
+    const primaryWall = r.primaryWall ?? r.primary_wall
+    const offsetAlongPrimary = scaleDim(
+      finiteNum(r.offsetAlongPrimary ?? r.offset_along_primary),
+      unitScale,
+    )
+    const offsetFromSecondary = scaleDim(
+      finiteNum(r.offsetFromSecondary ?? r.offset_from_secondary),
+      unitScale,
+    )
+    const elevation = scaleDim(finiteNum(r.elevation), unitScale)
     return {
       mode: 'corner_attach',
       wallAId,
       wallBId,
-      ...(r.primaryWall === 'A' || r.primaryWall === 'B' ? { primaryWall: r.primaryWall } : {}),
+      ...(primaryWall === 'A' || primaryWall === 'B' ? { primaryWall } : {}),
       ...(roomId ? { roomId } : {}),
-      ...(finiteNum(r.offsetAlongPrimary) !== null
-        ? { offsetAlongPrimary: Math.round(r.offsetAlongPrimary as number) }
+      ...(offsetAlongPrimary !== null
+        ? { offsetAlongPrimary: Math.round(offsetAlongPrimary) }
         : {}),
-      ...(finiteNum(r.offsetFromSecondary) !== null
-        ? { offsetFromSecondary: Math.round(r.offsetFromSecondary as number) }
+      ...(offsetFromSecondary !== null
+        ? { offsetFromSecondary: Math.round(offsetFromSecondary) }
         : {}),
-      ...(finiteNum(r.elevation) !== null ? { elevation: Math.round(r.elevation as number) } : {}),
+      ...(elevation !== null ? { elevation: Math.round(elevation) } : {}),
     }
   }
   if (r.mode === 'relative_to') {
-    const targetItemId = typeof r.targetItemId === 'string' ? r.targetItemId.trim() : ''
+    const targetItemId = String(r.targetItemId ?? r.target_item_id ?? '').trim()
     const relation =
       r.relation === 'front' ||
       r.relation === 'back' ||
@@ -346,33 +485,55 @@ function sanitizePlacement(
         ? r.relation
         : null
     if (!targetItemId || !relation) return null
+    const gap = scaleDim(finiteNum(r.gap), unitScale)
+    const lateralOffset = scaleDim(finiteNum(r.lateralOffset ?? r.lateral_offset), unitScale)
+    const rotationOffsetDeg = finiteNum(r.rotationOffsetDeg ?? r.rotation_offset_deg)
+    const elevation = scaleDim(finiteNum(r.elevation), unitScale)
     return {
       mode: 'relative_to',
       targetItemId,
       relation,
-      ...(finiteNum(r.gap) !== null ? { gap: Math.round(r.gap as number) } : {}),
-      ...(finiteNum(r.lateralOffset) !== null
-        ? { lateralOffset: Math.round(r.lateralOffset as number) }
-        : {}),
-      ...(finiteNum(r.rotationOffsetDeg) !== null
-        ? { rotationOffsetDeg: Math.round(r.rotationOffsetDeg as number) }
-        : {}),
-      ...(finiteNum(r.elevation) !== null ? { elevation: Math.round(r.elevation as number) } : {}),
+      ...(gap !== null ? { gap: Math.round(gap) } : {}),
+      ...(lateralOffset !== null ? { lateralOffset: Math.round(lateralOffset) } : {}),
+      ...(rotationOffsetDeg !== null ? { rotationOffsetDeg: Math.round(rotationOffsetDeg) } : {}),
+      ...(elevation !== null ? { elevation: Math.round(elevation) } : {}),
     }
   }
   if (r.mode === 'world') {
-    const pos = parsePoint2Mm(r.position)
+    const pos = parsePoint2Mm(r.position, unitScale)
     if (!pos) return null
+    const rotationDeg = finiteNum(r.rotationDeg ?? r.rotation_deg)
+    const elevation = scaleDim(finiteNum(r.elevation), unitScale)
     return {
       mode: 'world',
       position: [pos[0] + shiftX, pos[1] + shiftY],
-      ...(finiteNum(r.rotationDeg) !== null
-        ? { rotationDeg: Math.round(r.rotationDeg as number) }
-        : {}),
-      ...(finiteNum(r.elevation) !== null ? { elevation: Math.round(r.elevation as number) } : {}),
+      ...(rotationDeg !== null ? { rotationDeg: Math.round(rotationDeg) } : {}),
+      ...(elevation !== null ? { elevation: Math.round(elevation) } : {}),
     }
   }
   return null
+}
+
+function parseFurnitureSize(rawSizeInput: unknown, unitScale: number) {
+  let w: number | null = null
+  let d: number | null = null
+  let h: number | null = null
+  if (Array.isArray(rawSizeInput) && rawSizeInput.length >= 2) {
+    w = scaleDim(finiteNum(rawSizeInput[0]), unitScale)
+    d = scaleDim(finiteNum(rawSizeInput[1]), unitScale)
+    h = scaleDim(finiteNum(rawSizeInput[2]), unitScale)
+  } else if (rawSizeInput && typeof rawSizeInput === 'object') {
+    const s = rawSizeInput as Record<string, unknown>
+    w = scaleDim(finiteNum(s.width), unitScale)
+    d = scaleDim(finiteNum(s.depth), unitScale)
+    h = scaleDim(finiteNum(s.height), unitScale)
+  }
+  const out = {
+    ...(w !== null && w > 20 && w <= 10_000 ? { width: Math.round(w) } : {}),
+    ...(d !== null && d > 20 && d <= 10_000 ? { depth: Math.round(d) } : {}),
+    ...(h !== null && h > 10 && h <= 5_000 ? { height: Math.round(h) } : {}),
+  }
+  return Object.keys(out).length > 0 ? out : undefined
 }
 
 function resolveOuterBoundsNorm(
@@ -423,6 +584,125 @@ function resolveOuterBoundsNorm(
   }
 }
 
+function parseWallSpecs(rawWalls: unknown[], unitScale: number): Twin3dWallSpec[] {
+  const parsed: Twin3dWallSpec[] = []
+  const usedIds = new Set<string>()
+  for (let i = 0; i < rawWalls.length; i++) {
+    const item = rawWalls[i]
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const w = item as Record<string, unknown>
+    const start = parsePoint2Mm(w.start, unitScale)
+    const end = parsePoint2Mm(w.end, unitScale)
+    if (!start || !end) continue
+    if (Math.hypot(end[0] - start[0], end[1] - start[1]) < 100) continue
+    let id = typeof w.id === 'string' && w.id.trim() ? w.id.trim().slice(0, 48) : `W_${i + 1}`
+    if (usedIds.has(id)) id = `${id}_${i + 1}`
+    usedIds.add(id)
+    const thickness = scaleDim(finiteNum(w.thickness), unitScale)
+    const height = scaleDim(finiteNum(w.height), unitScale)
+    parsed.push({
+      id,
+      start,
+      end,
+      type: resolveTwin3dWallType(w.type),
+      ...(thickness !== null && thickness >= 40 && thickness <= 600
+        ? { thickness: Math.round(thickness) }
+        : {}),
+      ...(height !== null && height >= 400 && height <= 6000 ? { height: Math.round(height) } : {}),
+    })
+  }
+  return parsed
+}
+
+function projectOpeningAlongWall(
+  wm: WallMeasure,
+  opStart: Twin3dVec2Mm,
+  opEnd: Twin3dVec2Mm,
+): { offsetAlongWall: number; width: number } | null {
+  if (wm.length <= 0) return null
+  const tx = (wm.wall.end[0] - wm.wall.start[0]) / wm.length
+  const ty = (wm.wall.end[1] - wm.wall.start[1]) / wm.length
+  const t0 = (opStart[0] - wm.wall.start[0]) * tx + (opStart[1] - wm.wall.start[1]) * ty
+  const t1 = (opEnd[0] - wm.wall.start[0]) * tx + (opEnd[1] - wm.wall.start[1]) * ty
+  const offsetAlongWall = Math.max(0, Math.min(Math.round(wm.length), Math.round((t0 + t1) / 2)))
+  const width = Math.round(
+    Math.max(Math.abs(t1 - t0), Math.hypot(opEnd[0] - opStart[0], opEnd[1] - opStart[1])),
+  )
+  return { offsetAlongWall, width }
+}
+
+function parseOpeningSpecs(
+  rawOpenings: unknown[],
+  unitScale: number,
+  shiftX: number,
+  shiftY: number,
+  wallMeasureMap: Map<string, WallMeasure>,
+): Twin3dOpeningSpec[] {
+  const openings: Twin3dOpeningSpec[] = []
+  const usedIds = new Set<string>()
+  for (let i = 0; i < rawOpenings.length; i++) {
+    const item = rawOpenings[i]
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const o = item as Record<string, unknown>
+    const wallId = String(o.wallId ?? o.wall_id ?? '').trim()
+    const wm = wallMeasureMap.get(wallId)
+    if (!wm) continue
+    const type = resolveTwin3dOpeningType(o.type)
+    if (!type) continue
+
+    let rawOffset = scaleDim(finiteNum(o.offsetAlongWall ?? o.offset_along_wall), unitScale)
+    let rawWidth = scaleDim(finiteNum(o.width), unitScale)
+    if (rawOffset === null) {
+      const opStart = parsePoint2Mm(o.start, unitScale)
+      const opEnd = parsePoint2Mm(o.end, unitScale)
+      if (!opStart || !opEnd) continue
+      const projected = projectOpeningAlongWall(
+        wm,
+        [opStart[0] + shiftX, opStart[1] + shiftY],
+        [opEnd[0] + shiftX, opEnd[1] + shiftY],
+      )
+      if (!projected) continue
+      rawOffset = projected.offsetAlongWall
+      if (rawWidth === null) rawWidth = projected.width
+    }
+
+    let id = typeof o.id === 'string' && o.id.trim() ? o.id.trim().slice(0, 48) : `OP_${i + 1}`
+    if (usedIds.has(id)) id = `${id}_${i + 1}`
+    usedIds.add(id)
+    const offsetAlongWall = Math.max(0, Math.min(Math.round(wm.length), Math.round(rawOffset)))
+    const clampedWidth =
+      rawWidth !== null && rawWidth > 100
+        ? rawWidth <= wm.length
+          ? Math.round(rawWidth)
+          : rawWidth <= wm.length + 120 && wm.length > 200
+            ? Math.max(120, Math.round(wm.length) - 40)
+            : null
+        : null
+    const height = scaleDim(finiteNum(o.height), unitScale)
+    const sillHeight = scaleDim(finiteNum(o.sillHeight ?? o.sill_height), unitScale)
+    const swingSide = o.swingSide ?? o.swing_side
+    const hingeAt = o.hingeAt ?? o.hinge_at
+    const openAngleDeg = finiteNum(o.openAngleDeg ?? o.open_angle_deg)
+    openings.push({
+      id,
+      wallId,
+      type,
+      offsetAlongWall,
+      ...(clampedWidth !== null ? { width: clampedWidth } : {}),
+      ...(height !== null && height > 100 && height <= 4000 ? { height: Math.round(height) } : {}),
+      ...(sillHeight !== null && sillHeight >= 0 && sillHeight <= 2500
+        ? { sillHeight: Math.round(sillHeight) }
+        : {}),
+      ...(swingSide === 'left' || swingSide === 'right' ? { swingSide } : {}),
+      ...(hingeAt === 'start' || hingeAt === 'end' ? { hingeAt } : {}),
+      ...(openAngleDeg !== null && openAngleDeg >= 0 && openAngleDeg <= 160
+        ? { openAngleDeg: Math.round(openAngleDeg) }
+        : {}),
+    })
+  }
+  return openings
+}
+
 /**
  * Parses vision JSON output into a verified, calibrated `Twin3dShell` aligned with
  * the project's 2D sheet (`backdrop2d`) and room areas (`sceneAreas`).
@@ -436,48 +716,27 @@ export function parseAndAlignTwin3dVisionResult(
     areas: InspectedSheetArea[]
   },
 ): Twin3dShell {
+  const refundText = () => `本次扣除的 ${getTwin3dGenerateCost()} 积分已全额退还`
   const raw = extractJson<Record<string, unknown>>(rawText)
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Twin3dGenerateError('视觉模型返回结果格式无效，未能提取 3D 户型结构', 502)
+    throw new Twin3dGenerateError(
+      `视觉模型返回结果格式无效，${refundText()}，可换一张更清晰的户型图重试`,
+      502,
+    )
   }
   if (hasForbiddenShellCommerceData(raw)) {
-    throw new Twin3dGenerateError('视觉识别输出越界包含商品或点位字段，已中止保存', 502)
+    throw new Twin3dGenerateError(
+      `视觉识别输出越界包含商品或点位字段，${refundText()}，已中止保存`,
+      502,
+    )
   }
 
   const rawWalls = Array.isArray(raw.walls) ? raw.walls : []
-  const parsedWalls: Twin3dWallSpec[] = []
-  const usedWallIds = new Set<string>()
-  for (let i = 0; i < rawWalls.length; i++) {
-    const item = rawWalls[i]
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-    const w = item as Record<string, unknown>
-    const start = parsePoint2Mm(w.start)
-    const end = parsePoint2Mm(w.end)
-    if (!start || !end) continue
-    if (Math.hypot(end[0] - start[0], end[1] - start[1]) < 100) continue
-    let id = typeof w.id === 'string' && w.id.trim() ? w.id.trim().slice(0, 48) : `W_${i + 1}`
-    if (usedWallIds.has(id)) id = `${id}_${i + 1}`
-    usedWallIds.add(id)
-    const rawType = typeof w.type === 'string' ? w.type.trim() : ''
-    const type = ALLOWED_WALL_TYPES.has(rawType as NonNullable<Twin3dWallSpec['type']>)
-      ? (rawType as NonNullable<Twin3dWallSpec['type']>)
-      : 'interior'
-    const thickness = finiteNum(w.thickness)
-    const height = finiteNum(w.height)
-    parsedWalls.push({
-      id,
-      start,
-      end,
-      type,
-      ...(thickness !== null && thickness >= 40 && thickness <= 600
-        ? { thickness: Math.round(thickness) }
-        : {}),
-      ...(height !== null && height >= 400 && height <= 6000 ? { height: Math.round(height) } : {}),
-    })
-  }
+  const unitScale = detectUnitScale(raw, rawWalls)
+  const parsedWalls = parseWallSpecs(rawWalls, unitScale)
   if (parsedWalls.length < 3) {
     throw new Twin3dGenerateError(
-      '视觉模型未能识别出有效的建筑外墙轮廓，请重试或换更清晰的户型图',
+      `这张图纸暂未能识别出完整空间结构，${refundText()}，可换一张更清晰的户型图重试`,
       502,
     )
   }
@@ -504,7 +763,10 @@ export function parseAndAlignTwin3dVisionResult(
     spanX > 80_000 ||
     spanY > 80_000
   ) {
-    throw new Twin3dGenerateError('识别到的户型尺寸超出合理住宅范围，请确认图纸比例后重试', 502)
+    throw new Twin3dGenerateError(
+      `识别到的户型尺寸超出合理住宅范围，${refundText()}，请确认图纸比例后重试`,
+      502,
+    )
   }
 
   const shiftX = -minX
@@ -523,20 +785,17 @@ export function parseAndAlignTwin3dVisionResult(
   const wallIds = new Set(wallMeasureMap.keys())
 
   const normBounds = resolveOuterBoundsNorm(raw.outerBoundsNorm, ctx.areas)
-  const wallBoundsPx = {
-    west: Math.round(normBounds.west * ctx.sourceWidth),
-    east: Math.round(normBounds.east * ctx.sourceWidth),
-    north: Math.round(normBounds.north * ctx.sourceHeight),
-    south: Math.round(normBounds.south * ctx.sourceHeight),
-  }
-  const wallBoundsMm = { minX: 0, maxX: Math.round(spanX), minY: 0, maxY: Math.round(spanY) }
-
   const backdrop2d: Twin3dBackdrop2d = {
     imageUrl: ctx.imageUrl,
     sourceWidth: ctx.sourceWidth,
     sourceHeight: ctx.sourceHeight,
-    wallBoundsPx,
-    wallBoundsMm,
+    wallBoundsPx: {
+      west: Math.round(normBounds.west * ctx.sourceWidth),
+      east: Math.round(normBounds.east * ctx.sourceWidth),
+      north: Math.round(normBounds.north * ctx.sourceHeight),
+      south: Math.round(normBounds.south * ctx.sourceHeight),
+    },
+    wallBoundsMm: { minX: 0, maxX: Math.round(spanX), minY: 0, maxY: Math.round(spanY) },
   }
 
   const projectNormToMm = (rx: number, ry: number): Twin3dVec2Mm => [
@@ -545,44 +804,7 @@ export function parseAndAlignTwin3dVisionResult(
   ]
 
   const rawOpenings = Array.isArray(raw.openings) ? raw.openings : []
-  const openings: Twin3dOpeningSpec[] = []
-  const usedOpeningIds = new Set<string>()
-  for (let i = 0; i < rawOpenings.length; i++) {
-    const item = rawOpenings[i]
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-    const o = item as Record<string, unknown>
-    const wallId = typeof o.wallId === 'string' ? o.wallId.trim() : ''
-    const wm = wallMeasureMap.get(wallId)
-    if (!wm) continue
-    const rawType = typeof o.type === 'string' ? o.type.trim() : ''
-    if (!ALLOWED_OPENING_TYPES.has(rawType as Twin3dOpeningSpec['type'])) continue
-    const rawOffset = finiteNum(o.offsetAlongWall)
-    if (rawOffset === null) continue
-    let id = typeof o.id === 'string' && o.id.trim() ? o.id.trim().slice(0, 48) : `OP_${i + 1}`
-    if (usedOpeningIds.has(id)) id = `${id}_${i + 1}`
-    usedOpeningIds.add(id)
-    const offsetAlongWall = Math.max(0, Math.min(Math.round(wm.length), Math.round(rawOffset)))
-    const width = finiteNum(o.width)
-    const height = finiteNum(o.height)
-    const sillHeight = finiteNum(o.sillHeight)
-    const openAngleDeg = finiteNum(o.openAngleDeg)
-    openings.push({
-      id,
-      wallId,
-      type: rawType as Twin3dOpeningSpec['type'],
-      offsetAlongWall,
-      ...(width !== null && width > 100 && width <= wm.length ? { width: Math.round(width) } : {}),
-      ...(height !== null && height > 100 && height <= 4000 ? { height: Math.round(height) } : {}),
-      ...(sillHeight !== null && sillHeight >= 0 && sillHeight <= 2500
-        ? { sillHeight: Math.round(sillHeight) }
-        : {}),
-      ...(o.swingSide === 'left' || o.swingSide === 'right' ? { swingSide: o.swingSide } : {}),
-      ...(o.hingeAt === 'start' || o.hingeAt === 'end' ? { hingeAt: o.hingeAt } : {}),
-      ...(openAngleDeg !== null && openAngleDeg >= 0 && openAngleDeg <= 160
-        ? { openAngleDeg: Math.round(openAngleDeg) }
-        : {}),
-    })
-  }
+  const openings = parseOpeningSpecs(rawOpenings, unitScale, shiftX, shiftY, wallMeasureMap)
   const openingIds = new Set(openings.map((o) => o.id))
 
   const rawRooms = Array.isArray(raw.rooms) ? raw.rooms : []
@@ -600,19 +822,20 @@ export function parseAndAlignTwin3dVisionResult(
       : mapEeveeAreaTypeToTwinRoomType(rawType || 'living', name)
     const rawPoly = Array.isArray(rm.polygon) ? rm.polygon : []
     const poly = rawPoly
-      .map(parsePoint2Mm)
+      .map((pt) => parsePoint2Mm(pt, unitScale))
       .filter((pt): pt is Twin3dVec2Mm => pt !== null)
       .map(([px, py]) => [px + shiftX, py + shiftY] as Twin3dVec2Mm)
     if (!name || poly.length < 3) continue
-    const ceilingHeight = finiteNum(rm.ceilingHeight)
+    const ceilingHeight = scaleDim(finiteNum(rm.ceilingHeight ?? rm.ceiling_height), unitScale)
     const floorElevationMm = finiteNum(rm.floorElevationMm)
+    const isWetArea = rm.isWetArea ?? rm.is_wet_area
     visionRooms.push({
       id: rawId,
       name,
       type,
       polygon: poly,
-      ...(typeof rm.isWetArea === 'boolean'
-        ? { isWetArea: rm.isWetArea }
+      ...(typeof isWetArea === 'boolean'
+        ? { isWetArea }
         : WET_ROOM_TYPES.has(type)
           ? { isWetArea: true }
           : {}),
@@ -628,6 +851,7 @@ export function parseAndAlignTwin3dVisionResult(
   const rooms: Twin3dRoomSpec[] = []
   const matchedVisionIndices = new Set<number>()
   const usedRoomIds = new Set<string>()
+  const roomIdRemap = new Map<string, string>()
 
   for (const area of ctx.areas) {
     const expectedCenter = projectNormToMm((area.rx0 + area.rx1) / 2, (area.ry0 + area.ry1) / 2)
@@ -657,6 +881,7 @@ export function parseAndAlignTwin3dVisionResult(
       const matched = visionRooms[idx]
       const containsExpected = pointInPolygon(expectedCenter[0], expectedCenter[1], matched.polygon)
       usedRoomIds.add(area.id)
+      roomIdRemap.set(matched.id, area.id)
       rooms.push({
         ...matched,
         id: area.id,
@@ -682,12 +907,13 @@ export function parseAndAlignTwin3dVisionResult(
     let id = vr.id
     if (usedRoomIds.has(id)) id = `${id}_${i + 1}`
     usedRoomIds.add(id)
+    roomIdRemap.set(vr.id, id)
     rooms.push({ ...vr, id })
   }
 
   if (rooms.length === 0) {
     throw new Twin3dGenerateError(
-      '视觉模型未识别到有效房间多边形，请确保图纸包含完整房间布局后重试',
+      `这张图纸暂未能识别出完整空间结构，${refundText()}，可换一张更清晰的户型图重试`,
       502,
     )
   }
@@ -700,46 +926,41 @@ export function parseAndAlignTwin3dVisionResult(
     const entry = rawFurniture[i]
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
     const f = entry as Record<string, unknown>
-    const assetId = typeof f.assetId === 'string' ? f.assetId.trim() : ''
-    if (!SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(assetId)) continue
-    const placement = sanitizePlacement(f.placement, shiftX, shiftY, wallIds, openingIds, roomIds)
+    const assetId = resolveTwin3dFurnitureAssetId({
+      assetId: f.assetId,
+      asset_id: f.asset_id,
+      category: f.category,
+      label: f.label,
+      name: f.name,
+    })
+    if (!assetId) continue
+    const placement = sanitizePlacement(
+      f,
+      unitScale,
+      shiftX,
+      shiftY,
+      wallIds,
+      openingIds,
+      roomIds,
+      roomIdRemap,
+    )
     if (!placement) continue
     let id = typeof f.id === 'string' && f.id.trim() ? f.id.trim().slice(0, 48) : `F_${i + 1}`
     if (acceptedItemIds.has(id)) id = `${id}_${i + 1}`
     acceptedItemIds.add(id)
-    const rawSize =
-      f.size && typeof f.size === 'object' && !Array.isArray(f.size)
-        ? (f.size as Record<string, unknown>)
-        : null
-    const sizeW = rawSize ? finiteNum(rawSize.width) : null
-    const sizeD = rawSize ? finiteNum(rawSize.depth) : null
-    const sizeH = rawSize ? finiteNum(rawSize.height) : null
-    const roomId =
-      typeof f.roomId === 'string' && roomIds.has(f.roomId.trim()) ? f.roomId.trim() : undefined
+    const rawLabel = f.label ?? f.name
+    const label =
+      typeof rawLabel === 'string' && rawLabel.trim() ? rawLabel.trim().slice(0, 48) : undefined
+    const roomId = resolveRoomRef(f.roomId ?? f.room_id, roomIdRemap, roomIds)
+    const size = parseFurnitureSize(f.size, unitScale)
     stagedFurniture.push({
       item: {
         id,
         assetId,
-        ...(typeof f.label === 'string' && f.label.trim()
-          ? { label: f.label.trim().slice(0, 48) }
-          : {}),
+        ...(label ? { label } : {}),
         ...(roomId ? { roomId } : {}),
         placement,
-        ...(sizeW || sizeD || sizeH
-          ? {
-              size: {
-                ...(sizeW !== null && sizeW > 20 && sizeW <= 10_000
-                  ? { width: Math.round(sizeW) }
-                  : {}),
-                ...(sizeD !== null && sizeD > 20 && sizeD <= 10_000
-                  ? { depth: Math.round(sizeD) }
-                  : {}),
-                ...(sizeH !== null && sizeH > 10 && sizeH <= 5_000
-                  ? { height: Math.round(sizeH) }
-                  : {}),
-              },
-            }
-          : {}),
+        ...(size ? { size } : {}),
       },
       dependsOn: placement.mode === 'relative_to' ? placement.targetItemId : undefined,
     })
@@ -771,11 +992,14 @@ export function parseAndAlignTwin3dVisionResult(
   }
 
   if (hasForbiddenShellCommerceData(candidate)) {
-    throw new Twin3dGenerateError('生成的 3D 壳存在非法业务字段，已中止保存', 502)
+    throw new Twin3dGenerateError(`生成的 3D 壳存在非法业务字段，${refundText()}，已中止保存`, 502)
   }
   const normalized = normalizeTwin3dShell(candidate, { redactForShare: false })
   if (!normalized) {
-    throw new Twin3dGenerateError('生成的 3D 空间壳未能通过几何校验，已自动退还积分', 502)
+    throw new Twin3dGenerateError(
+      `生成的 3D 空间壳未能通过几何校验，${refundText()}，可换一张更清晰的户型图重试`,
+      502,
+    )
   }
   return normalized
 }

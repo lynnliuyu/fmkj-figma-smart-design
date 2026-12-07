@@ -5,6 +5,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 
 import { mcpFloorFilenameProject } from '@/lib/mcp-floor-media'
+import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import { type Twin3dShell } from '@/lib/twin3d-payload'
 import {
   buildTwin3dVisionPrompt,
@@ -178,24 +179,39 @@ export async function extractTwin3dShellFromFloorplan(opts: {
     models,
     maxTokens: models.some(isHeavyThinkingVisionModel) ? 24_000 : 8192,
     temperature: 0.1,
-    timeoutMs: 150_000,
+    timeoutMs: 210_000,
     maxAttempts: 2,
   })
 
   if (!response?.text) {
+    console.warn('[twin3d-vision] empty response', {
+      models: models.map((m) => m.id),
+      durationMs: response?.durationMs ?? null,
+    })
     throw new Twin3dGenerateError(
-      '视觉模型识别超时或暂不可用，请稍后重试，本次扣除积分已自动退还',
+      `视觉模型识别超时或暂不可用，本次扣除的 ${getTwin3dGenerateCost()} 积分已全额退还，请稍后重试`,
       502,
       'VISION_FAILED',
     )
   }
 
-  const shell = parseAndAlignTwin3dVisionResult(response.text, {
-    imageUrl: opts.backdropImageUrl,
-    sourceWidth: opts.sourceWidth,
-    sourceHeight: opts.sourceHeight,
-    areas: opts.areas,
-  })
+  let shell: Twin3dShell
+  try {
+    shell = parseAndAlignTwin3dVisionResult(response.text, {
+      imageUrl: opts.backdropImageUrl,
+      sourceWidth: opts.sourceWidth,
+      sourceHeight: opts.sourceHeight,
+      areas: opts.areas,
+    })
+  } catch (err) {
+    console.warn('[twin3d-vision] parse failed', {
+      modelId: response.model.id,
+      durationMs: response.durationMs,
+      reason: err instanceof Error ? err.message : String(err),
+      preview: response.text.slice(0, 400),
+    })
+    throw err
+  }
 
   return {
     shell,
