@@ -30,6 +30,8 @@ type WorkspaceChromeValue = {
   closeRightPanel: () => void
   projectChrome: ProjectChromeInfo | null
   setProjectChrome: React.Dispatch<React.SetStateAction<ProjectChromeInfo | null>>
+  immersiveFullscreen: boolean
+  setImmersiveFullscreen: React.Dispatch<React.SetStateAction<boolean>>
 }
 
 const WorkspaceChromeContext = React.createContext<WorkspaceChromeValue>({
@@ -41,6 +43,8 @@ const WorkspaceChromeContext = React.createContext<WorkspaceChromeValue>({
   closeRightPanel: () => {},
   projectChrome: null,
   setProjectChrome: () => {},
+  immersiveFullscreen: false,
+  setImmersiveFullscreen: () => {},
 })
 
 const STORAGE_KEY = 'fmkj:sidebar-collapsed'
@@ -49,6 +53,7 @@ export function WorkspaceChromeProvider({ children }: { children: React.ReactNod
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false)
   const [activeRightPanel, setActiveRightPanel] = React.useState<RightPanelMode>('none')
   const [projectChrome, setProjectChrome] = React.useState<ProjectChromeInfo | null>(null)
+  const [immersiveFullscreen, setImmersiveFullscreen] = React.useState(false)
 
   // 首帧固定展开（SSR 一致），挂载后读回上次选择。
   React.useEffect(() => {
@@ -86,6 +91,8 @@ export function WorkspaceChromeProvider({ children }: { children: React.ReactNod
       closeRightPanel,
       projectChrome,
       setProjectChrome,
+      immersiveFullscreen,
+      setImmersiveFullscreen,
     }),
     [
       sidebarCollapsed,
@@ -94,6 +101,7 @@ export function WorkspaceChromeProvider({ children }: { children: React.ReactNod
       toggleRightPanel,
       closeRightPanel,
       projectChrome,
+      immersiveFullscreen,
     ],
   )
   return <WorkspaceChromeContext.Provider value={value}>{children}</WorkspaceChromeContext.Provider>

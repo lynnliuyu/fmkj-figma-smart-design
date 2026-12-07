@@ -4,7 +4,7 @@
 
 const path = require('node:path')
 const { fileURLToPath, pathToFileURL } = require('node:url')
-const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeTheme, net, safeStorage, session } = require('electron')
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeTheme, net, safeStorage, screen, session } = require('electron')
 
 // 客户端显示名从「繁梦空间」改成 Eevee 后，Electron 的默认 userData 目录也会跟着变。
 // 必须在 app.whenReady() 之前、任何 config/store 读写之前迁移，否则新版会先在新目录
@@ -19,7 +19,7 @@ migrateLegacyUserData({
 
 const config = require('./config')
 const { readJson, writeJson } = require('./store')
-const { MIN_SIZE, loadWindowState, trackWindowState } = require('./window-state')
+const { MIN_SIZE, defaultWindowBounds, loadWindowState, trackWindowState } = require('./window-state')
 const { buildAppMenu } = require('./menu')
 const { chromeOptionsFor, normalizeTheme, titleBarOverlayFor, windowBackgroundFor } = require('./window-chrome')
 const { matchShortcut } = require('./shortcuts')
@@ -189,9 +189,11 @@ function applyTheme(theme, source = 'system') {
 
 function createAppWindow(url = startUrl(), { restoreState = false } = {}) {
   const state = restoreState ? loadWindowState() : null
+  const primary = screen.getPrimaryDisplay()
+  const fallbackBounds = defaultWindowBounds(primary.workArea || { x: 0, y: 0, ...primary.workAreaSize })
   const win = new BrowserWindow({
     ...chromeOptionsFor(process.platform),
-    ...(state ? state.bounds : { width: 1280, height: 820 }),
+    ...(state ? state.bounds : fallbackBounds),
     minWidth: MIN_SIZE.width,
     minHeight: MIN_SIZE.height,
     title: app.name,

@@ -464,7 +464,7 @@ export function createWhiteModelMaterials(
 ): WhiteModelMaterials {
   let currentTheme = initialTheme;
   let mepHighlighted = false;
-  let translucentMode = true;
+  let translucentMode = false;
   const p = PALETTES[currentTheme];
 
   const makeStd = (

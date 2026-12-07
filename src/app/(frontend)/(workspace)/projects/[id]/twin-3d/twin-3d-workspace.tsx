@@ -1,7 +1,8 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   AlertTriangle,
@@ -12,12 +13,12 @@ import {
   Coins,
   ExternalLink,
   Eye,
+  List,
   Loader2,
-  Lock,
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  Wifi,
+  X,
 } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'
@@ -28,6 +29,7 @@ import { Layout, LayoutContent } from '@astryxdesign/core/Layout'
 import { useToast } from '@astryxdesign/core/Toast'
 import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/Twin3dIframeHost'
 import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
+import { useWorkspaceChrome } from '@/components/workspace-chrome'
 import { deviceTypeOf } from '@/lib/device-types'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
@@ -73,11 +75,12 @@ export function Twin3dWorkspace({
   const showToast = useToast()
   const hostRef = useRef<Twin3dIframeHandle>(null)
   const generatingRef = useRef(false)
+  const { setImmersiveFullscreen } = useWorkspaceChrome()
 
   const [payload, setPayload] = useState<EeveeProjectTwinPayload | null>(initialPayload)
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d')
-  const [wifiVisible, setWifiVisible] = useState(true)
+  const [pointsDrawerOpen, setPointsDrawerOpen] = useState(false)
   const [credits, setCredits] = useState<number>(initialCredits)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [confirmMode, setConfirmMode] = useState<'create' | 'regenerate'>('create')
@@ -97,6 +100,14 @@ export function Twin3dWorkspace({
     () => (selectedPointId ? (points.find((p) => p.id === selectedPointId) ?? null) : null),
     [points, selectedPointId],
   )
+
+  const isFullscreen3d = pluginEnabled && payload !== null
+  useEffect(() => {
+    setImmersiveFullscreen(isFullscreen3d)
+    return () => {
+      setImmersiveFullscreen(false)
+    }
+  }, [isFullscreen3d, setImmersiveFullscreen])
 
   if (!pluginEnabled) {
     return (
@@ -186,20 +197,9 @@ export function Twin3dWorkspace({
     }
   }
 
-  const handleToggleViewMode = (nextMode: '2d' | '3d') => {
-    setViewMode(nextMode)
-    hostRef.current?.setViewMode(nextMode, true)
-  }
-
   const handleSelectPoint = (pointId: string) => {
     setSelectedPointId(pointId)
     hostRef.current?.highlightPoints([pointId], true)
-  }
-
-  const handleToggleWifi = () => {
-    const next = !wifiVisible
-    setWifiVisible(next)
-    hostRef.current?.setWifiCoverage(next)
   }
 
   const handleCaptureSnapshot = async () => {
@@ -503,163 +503,148 @@ export function Twin3dWorkspace({
     )
   }
 
+  const pillBaseClass =
+    'inline-flex h-8 items-center gap-1.5 rounded-full border border-white/18 bg-neutral-900/65 px-3 text-xs font-medium text-white/95 shadow-lg backdrop-blur-xl transition-colors hover:bg-neutral-900/80 disabled:pointer-events-none disabled:opacity-50'
+
   return (
-    <div className={WORKBENCH_PAGE_CLASS}>
+    <div
+      data-slot="twin3d-fullscreen-shell"
+      className="fixed inset-0 z-40 h-dvh w-screen overflow-hidden bg-background"
+    >
       {generateConfirmModal}
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            variant="ghost"
-            size="sm"
+
+      <Twin3dIframeHost
+        ref={hostRef}
+        mode="design"
+        payload={payload}
+        initialViewMode="3d"
+        className="h-full w-full rounded-none border-0"
+        iframeClassName="block h-full w-full border-0 lg:h-full"
+        onReady={() => setIframeReady(true)}
+        onPointSelected={(msg) => setSelectedPointId(msg.pointId ?? null)}
+        onOpenQuoteItem={(msg) => {
+          const targetQuoteId = msg.quoteId ?? payload.quoteContext?.quoteId
+          router.push(
+            targetQuoteId
+              ? `/projects/${projectId}/quotes/${targetQuoteId}`
+              : `/projects/${projectId}/quotes`,
+          )
+        }}
+        onViewModeChanged={(vm) => setViewMode(vm)}
+      />
+
+      {/* 极简悬浮半透明顶部操作胶囊：左上返回点位图，右上点位/快照/重生成 */}
+      <div className="twin3d-fullscreen-top pointer-events-none fixed inset-x-0 top-0 z-50 flex items-center justify-between gap-3 px-4 pt-3.5">
+        <div className="pointer-events-auto flex items-center gap-2">
+          <Link
             href={`/projects/${projectId}/point-map`}
-            icon={<ArrowLeft />}
-            label="2D 点位图"
-          />
-          <span aria-hidden className="h-4 w-px bg-border" />
-          <h2 className="text-sm font-semibold">{projectName} · 3D 智控空间</h2>
-          <Badge variant="neutral" label={`${points.length} 个映射点位`} />
-          {iframeReady ? (
-            <Badge variant="success" label="视口已联动" />
-          ) : (
-            <Badge variant="neutral" label="初始化中…" />
-          )}
-          {payload.quoteContext?.isFinalized ? (
-            <Badge
-              variant="neutral"
-              icon={<Lock className="size-3" />}
-              label={`定稿报价锁定 · ${payload.quoteContext.quoteName || '已定稿'}`}
-            />
-          ) : payload.quoteContext?.hasQuote ? (
-            <Badge variant="neutral" label="方案对比预览（未定稿）" />
-          ) : null}
-          {readOnly ? (
-            <Badge variant="neutral" label={archived ? '已归档只读' : '只读权限'} />
-          ) : null}
+            data-slot="twin3d-back-point-map"
+            className={pillBaseClass}
+          >
+            <ArrowLeft className="size-3.5" />
+            <span>返回点位图</span>
+          </Link>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="切换 2D 与 3D 视角"
-            className="inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
+        <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
+          <button
+            type="button"
+            data-slot="twin3d-points-drawer-toggle"
+            aria-expanded={pointsDrawerOpen}
+            onClick={() => setPointsDrawerOpen((open) => !open)}
+            className={cn(
+              pillBaseClass,
+              pointsDrawerOpen && 'border-white/40 bg-white/20 text-white',
+            )}
           >
-            <button
-              type="button"
-              data-slot="twin3d-view-2d"
-              onClick={() => handleToggleViewMode('2d')}
-              className={cn(
-                'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                viewMode === '2d'
-                  ? 'bg-background text-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              2D 平面
-            </button>
-            <button
-              type="button"
-              data-slot="twin3d-view-3d"
-              onClick={() => handleToggleViewMode('3d')}
-              className={cn(
-                'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                viewMode === '3d'
-                  ? 'bg-background text-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              3D 立体
-            </button>
-          </div>
+            <List className="size-3.5" />
+            <span className="tabular-nums">点位({points.length})</span>
+          </button>
 
-          <Button
-            variant={wifiVisible ? 'primary' : 'secondary'}
-            size="sm"
-            data-slot="twin3d-host-wifi-toggle"
-            isDisabled={!iframeReady}
-            onClick={handleToggleWifi}
-            icon={<Wifi />}
-            label="Wi-Fi 覆盖"
-          />
-
-          <Button
-            variant="secondary"
-            size="sm"
+          <button
+            type="button"
             data-slot="twin3d-capture-snapshot"
-            isDisabled={readOnly || !iframeReady || capturing}
-            isLoading={capturing}
+            disabled={readOnly || !iframeReady || capturing}
             onClick={() => void handleCaptureSnapshot()}
-            icon={capturing ? <Loader2 className="animate-spin" /> : <Camera />}
-            label="2K 快照存媒体库"
-          />
+            className={pillBaseClass}
+          >
+            {capturing ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Camera className="size-3.5" />
+            )}
+            <span>{capturing ? '保存中…' : '存 2K 图'}</span>
+          </button>
 
           {!readOnly ? (
-            <Button
-              variant="ghost"
-              size="sm"
+            <button
+              type="button"
               data-slot="twin3d-regenerate-button"
-              isDisabled={generating || !sheetPreview.hasSheet}
-              isLoading={generating}
+              disabled={generating || !sheetPreview.hasSheet}
               onClick={() => openGenerateConfirm('regenerate')}
-              icon={<RefreshCw />}
-              label={`重新生成 3D（消耗 ${generateCost} 积分）`}
-            />
+              className={pillBaseClass}
+            >
+              <RefreshCw className={cn('size-3.5', generating && 'animate-spin')} />
+              <span>重新生成 3D</span>
+            </button>
           ) : null}
         </div>
-      </header>
+      </div>
 
       {lastSnapshot ? (
         <div
           data-slot="twin3d-snapshot-banner"
-          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/40 bg-success/5 px-4 py-2.5 text-xs"
+          className="fixed top-14 right-4 z-50 flex items-center gap-2.5 rounded-full border border-white/20 bg-neutral-900/75 px-3.5 py-1.5 text-xs text-white shadow-xl backdrop-blur-xl"
         >
-          <span className="flex items-center gap-2 font-medium text-foreground">
-            <CheckCircle2 className="size-4 text-success" />
-            已保存 3D 渲染快照到媒体库（{lastSnapshot.width ?? '—'} × {lastSnapshot.height ?? '—'}）
+          <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
+          <span className="tabular-nums">
+            已存媒体库（{lastSnapshot.width ?? '—'}×{lastSnapshot.height ?? '—'}）
           </span>
           <a
             href={lastSnapshot.url}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-4"
+            className="inline-flex items-center gap-1 font-medium text-sky-300 underline underline-offset-4"
           >
-            <Eye className="size-3.5" />
+            <Eye className="size-3" />
             查看原图
           </a>
+          <button
+            type="button"
+            aria-label="关闭快照提示"
+            onClick={() => setLastSnapshot(null)}
+            className="inline-flex size-5 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"
+          >
+            <X className="size-3" />
+          </button>
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0">
-          <Twin3dIframeHost
-            ref={hostRef}
-            mode="design"
-            payload={payload}
-            initialViewMode="3d"
-            onReady={() => setIframeReady(true)}
-            onPointSelected={(msg) => setSelectedPointId(msg.pointId ?? null)}
-            onOpenQuoteItem={(msg) => {
-              const targetQuoteId = msg.quoteId ?? payload.quoteContext?.quoteId
-              router.push(
-                targetQuoteId
-                  ? `/projects/${projectId}/quotes/${targetQuoteId}`
-                  : `/projects/${projectId}/quotes`,
-              )
-            }}
-            onViewModeChanged={(vm) => setViewMode(vm)}
-          />
-        </div>
-
+      {pointsDrawerOpen ? (
         <aside
-          aria-label="项目点位联动列表"
-          className="flex flex-col overflow-hidden rounded-xl border border-border bg-card"
+          data-slot="twin3d-points-drawer"
+          aria-label="项目点位联动浮层"
+          className="fixed top-14 right-4 bottom-20 z-50 flex w-[min(21rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-2xl backdrop-blur-xl"
         >
-          <div className="border-b border-border px-4 py-3">
-            <p className="text-sm font-semibold">设备点位联动（单源映射）</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {payload.quoteContext?.isFinalized
-                ? '已按定稿报价锁定，如需调整请先修改点位图与报价单'
-                : '方案对比预览，最终以点位图与定稿报价为准 · 点击联动 3D 特写'}
-            </p>
+          <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">
+                设备点位联动（{points.length}）
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {payload.quoteContext?.isFinalized
+                  ? '已按定稿报价锁定，如需调整请先修改点位图与报价单'
+                  : '与 2D 点位图单源同步 · 点击联动 3D 特写'}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="关闭点位浮层"
+              onClick={() => setPointsDrawerOpen(false)}
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
           </div>
 
           {selectedPoint ? (
@@ -741,7 +726,7 @@ export function Twin3dWorkspace({
             </div>
           ) : null}
 
-          <div className="max-h-[540px] flex-1 divide-y divide-border overflow-y-auto p-2">
+          <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto p-2">
             {points.length === 0 ? (
               <p className="px-3 py-8 text-center text-xs text-muted-foreground">
                 2D 点位图暂无已布置设备点位。可先在点位图中布点后再回到此处联动预览。
@@ -798,7 +783,7 @@ export function Twin3dWorkspace({
             )}
           </div>
         </aside>
-      </div>
+      ) : null}
     </div>
   )
 }

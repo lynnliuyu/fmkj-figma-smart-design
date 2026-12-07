@@ -37,7 +37,11 @@ const GATED = [
   { name: '项目列表', path: '/projects', expect: ['项目工作台'] },
   { name: '项目详情', path: PID ? `/projects/${PID}` : null },
   { name: '点位图', path: PID ? `/projects/${PID}/point-map` : null },
-  { name: '3D 空间', path: PID ? `/projects/${PID}/twin-3d` : null },
+  {
+    name: '3D 空间',
+    path: PID ? `/projects/${PID}/twin-3d` : null,
+    minText: 15,
+  },
   { name: '报价单', path: PID ? `/projects/${PID}/quotes` : null },
   { name: '合同', path: PID ? `/projects/${PID}/contract` : null },
   { name: '归档分享', path: PID ? `/projects/${PID}/archive` : null },

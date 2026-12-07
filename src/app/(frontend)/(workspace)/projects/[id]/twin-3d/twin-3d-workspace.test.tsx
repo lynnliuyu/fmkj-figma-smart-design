@@ -23,6 +23,8 @@ vi.mock('@astryxdesign/core/Toast', () => ({
   useToast: () => toastMock,
 }))
 
+const highlightPointsMock = vi.fn()
+
 vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
   Twin3dIframeHost: React.forwardRef(function MockTwin3dIframeHost(
     props: {
@@ -32,7 +34,7 @@ vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
     ref,
   ) {
     React.useImperativeHandle(ref, () => ({
-      highlightPoints: vi.fn(),
+      highlightPoints: highlightPointsMock,
       setViewMode: vi.fn(),
       setWifiCoverage: vi.fn(),
       requestSnapshot: vi.fn(),
@@ -49,6 +51,7 @@ vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
   }),
 }))
 
+import { WorkspaceChromeProvider, useWorkspaceChrome } from '@/components/workspace-chrome'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 import { Twin3dWorkspace } from './twin-3d-workspace'
 
@@ -89,6 +92,7 @@ beforeEach(() => {
   root = createRoot(host)
   toastMock.mockReset()
   refreshMock.mockReset()
+  highlightPointsMock.mockReset()
 })
 
 afterEach(() => {
@@ -205,16 +209,26 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
       '/api/projects/proj-1/twin-3d/generate',
       expect.objectContaining({ method: 'POST' }),
     )
+    expect(host.querySelector('[data-slot="twin3d-fullscreen-shell"]')).not.toBeNull()
     expect(host.querySelector('[data-slot="twin3d-iframe-host"]')).not.toBeNull()
+    expect(host.querySelector('[data-slot="twin3d-view-2d"]')).toBeNull()
+    expect(host.querySelector('[data-slot="twin3d-host-wifi-toggle"]')).toBeNull()
+    expect(host.querySelector('[data-slot="twin3d-back-point-map"]')?.getAttribute('href')).toBe(
+      '/projects/proj-1/point-map',
+    )
     expect(host.querySelector('[data-slot="twin3d-regenerate-button"]')?.textContent).toContain(
-      '重新生成 3D（消耗 80 积分）',
+      '重新生成 3D',
     )
 
-    // 切换 2D/3D 绝不再触发额外扣费请求
-    const view2dBtn = host.querySelector('[data-slot="twin3d-view-2d"]') as HTMLButtonElement
+    // 默认收起点位浮层，展开后联动高亮点位且 0 额外扣费请求
+    expect(host.querySelector('[data-slot="twin3d-points-drawer"]')).toBeNull()
+    const drawerBtn = host.querySelector(
+      '[data-slot="twin3d-points-drawer-toggle"]',
+    ) as HTMLButtonElement
     act(() => {
-      view2dBtn.click()
+      drawerBtn.click()
     })
+    expect(host.querySelector('[data-slot="twin3d-points-drawer"]')).not.toBeNull()
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
@@ -283,5 +297,85 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
     })
 
     expect(host.querySelector('[data-slot="twin3d-iframe-host"]')).not.toBeNull()
+  })
+
+  it('全屏态同步打开工作区沉浸标记并支持点位浮层联动，空态与卸载自动恢复', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const Probe = ({ payload }: { payload: EeveeProjectTwinPayload | null }) => {
+      const { immersiveFullscreen } = useWorkspaceChrome()
+      return React.createElement(
+        'div',
+        { 'data-immersive': immersiveFullscreen ? 'true' : 'false' },
+        React.createElement(Twin3dWorkspace, {
+          projectId: 'proj-fs',
+          projectName: '海珀外滩',
+          readOnly: false,
+          archived: false,
+          pluginEnabled: true,
+          initialPayload: payload,
+          sheetPreview: {
+            hasSheet: true,
+            sheetName: '平面图',
+            imageUrl: '/demo-plans/gy-1f-light.png',
+            areaCount: 1,
+            pointCount: 1,
+            areaNames: ['客厅'],
+          },
+          generateCost: 80,
+          initialCredits: 200,
+        }),
+      )
+    }
+
+    const withPoint: EeveeProjectTwinPayload = {
+      ...SAMPLE_SHELL_PAYLOAD,
+      projectId: 'proj-fs',
+      points: [
+        {
+          id: 'pt-1',
+          code: 'K1',
+          deviceType: 'switch-2',
+          productName: 'Aqara H1 开关',
+          brandName: 'Aqara',
+          unitPrice: 199,
+          areaId: 'a1',
+        },
+      ],
+    }
+
+    act(() => {
+      root.render(
+        React.createElement(
+          WorkspaceChromeProvider,
+          null,
+          React.createElement(Probe, { payload: withPoint }),
+        ),
+      )
+    })
+
+    expect(host.querySelector('[data-immersive="true"]')).not.toBeNull()
+    expect(host.querySelector('[data-slot="twin3d-points-drawer"]')).toBeNull()
+
+    const toggleBtn = host.querySelector(
+      '[data-slot="twin3d-points-drawer-toggle"]',
+    ) as HTMLButtonElement
+    expect(toggleBtn.textContent).toContain('点位(1)')
+    act(() => {
+      toggleBtn.click()
+    })
+    const drawer = host.querySelector('[data-slot="twin3d-points-drawer"]')
+    expect(drawer).not.toBeNull()
+
+    const ptBtn = drawer?.querySelector('button[data-point-id="pt-1"]') as HTMLButtonElement
+    act(() => {
+      ptBtn.click()
+    })
+    expect(highlightPointsMock).toHaveBeenCalledWith(['pt-1'], true)
+    expect(
+      drawer?.querySelector('[data-slot="twin3d-selected-product-card"]')?.textContent,
+    ).toContain('Aqara H1 开关')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

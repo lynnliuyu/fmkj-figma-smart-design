@@ -1485,6 +1485,42 @@ body,
   }
 }
 
+/* design 嵌入全屏模式下：场景工具栏停靠底部居中，留空左上/右上给宿主导航与操作胶囊 */
+.top-minimal-bar.is-design-embed {
+  top: auto;
+  bottom: 18px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  justify-content: center;
+}
+
+.top-minimal-bar.is-design-embed .top-right-cluster {
+  margin-left: 0;
+  flex-wrap: nowrap;
+  justify-content: center;
+}
+
+.top-minimal-bar.is-design-embed .solar-popover,
+.top-minimal-bar.is-design-embed .more-popover {
+  top: auto;
+  bottom: 46px;
+}
+
+.top-minimal-bar.is-design-embed ~ .command-notice-toast {
+  bottom: 68px;
+}
+
+.app-shell.embed-design .morph-stage-hud {
+  bottom: 66px;
+}
+
+.app-shell.embed-design .hud-inspector-compact {
+  bottom: 68px;
+}
+
 .share-url-box {
   border-radius: 12px;
   border: 1px solid var(--glass-border);
