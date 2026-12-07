@@ -11,13 +11,20 @@
 #   · 不消耗 GitHub 额度
 #   · 速度更快（M4 上冷构建 11.5 秒，GitHub runner 要 6 分钟一轮）
 #
-# 与另一个 workflow 的分工
-# ------------------------
+# 与另一个 workflow 的分工及防重复机制
+# ------------------------------------
 # · `ci.yml`          —— 保留 GitHub 托管 runner（`ubuntu-latest`），作为**兜底**：
 #                        自己的机器关机/离线时，至少还有一条能跑的路径。
 # · `ci-selfhosted.yml` —— 本文件，机器在线时优先走这条（快且免费）。
 #
-# 两者靠 concurrency group 互斥：同一个分支只会有一个在跑，避免重复消耗。
+# 防重复触发与并发去重：
+# · `on.push.branches` 收窄为 `['main']`，配合 `on.pull_request.branches: ['main']`
+#   与 `workflow_dispatch`：功能分支提 PR / 更新 PR 时仅由 `pull_request` 触发 1 遍，
+#   合入 `main` 时仅由 `push` 触发 1 遍，避免同一提交在单台本地 runner 上跑两遍。
+# · `concurrency.group` 统一使用 `ci-${{ github.head_ref || github.ref_name }}`
+#   （与 `ci.yml` 保持一致）：PR 事件下 `github.ref` 为 `refs/pull/<n>/merge`、
+#   push/手动触发下为 `refs/heads/<branch>`，改用分支短名后同一分支在任意触发方式下
+#   都能命中同一个并发组并互斥/取消旧队列，也避免与 `ci.yml` 同时消耗。
 #
 # 自托管与托管环境的差异（踩过的坑）
 # --------------------------------
@@ -32,14 +39,14 @@ name: CI (self-hosted)
 
 on:
   push:
-    branches: ['**']
+    branches: ['main']
   pull_request:
     branches: ['main']
   workflow_dispatch:
 
-# 与 ci.yml 用同一个 group 前缀 —— 同一分支只跑一条，避免两边同时消耗。
+# 与 ci.yml 对齐同一 group 键 —— 同一分支只跑一条，新提交取消旧队列并避免两边同时消耗。
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
