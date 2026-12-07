@@ -835,9 +835,11 @@ describe('twin3d-credits & twin3d-vision', () => {
     })
   })
 
-  it('extractTwin3dShellFromFloorplan 使用 210s 超时且解析失败时仅记录脱敏诊断摘要并保留全额退款文案', async () => {
+  it('extractTwin3dShellFromFloorplan 使用 270s 超时、成功记录结构化耗时日志、过半耗时不盲目重试且失败脱敏', async () => {
     const inspected = inspectProjectFloorplan(makeRealFloorplanScene())
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    callVisionMock.mockReset()
     const badJsonText = '{"walls":[{"id":"only_one","start":[0,0],"end":[1,0]}]}'
     callVisionMock.mockResolvedValueOnce({
       text: badJsonText,
@@ -862,7 +864,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       message: expect.stringContaining('80 积分已全额退还'),
     })
 
-    expect(callVisionMock).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 210_000 }))
+    expect(callVisionMock).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 270_000 }))
     expect(warnSpy).toHaveBeenCalledWith(
       '[twin3d-vision] parse failed',
       expect.objectContaining({
@@ -908,6 +910,137 @@ describe('twin3d-credits & twin3d-vision', () => {
       }),
     )
     expect(warnSpy.mock.calls[0]?.[1]).not.toHaveProperty('preview')
+
+    // 识图成功时通过 console.info('[twin3d-vision] ok', ...) 输出耗时与几何计数（零隐私/图片/密钥）
+    callVisionMock.mockReset()
+    infoSpy.mockClear()
+    const validVisionText = JSON.stringify({
+      outerBoundsNorm: { west: 0.24, east: 0.78, north: 0.11, south: 0.86 },
+      walls: [
+        { id: 'W1', start: [0, 0], end: [8000, 0], type: 'exterior' },
+        { id: 'W2', start: [8000, 0], end: [8000, 6000], type: 'exterior' },
+        { id: 'W3', start: [8000, 6000], end: [0, 6000], type: 'exterior' },
+        { id: 'W4', start: [0, 6000], end: [0, 0], type: 'exterior' },
+      ],
+      openings: [{ id: 'OP1', wallId: 'W1', type: 'standard_window', offsetAlongWall: 3000 }],
+      rooms: [
+        {
+          id: 'R1',
+          name: '客厅',
+          type: 'living',
+          polygon: [
+            [200, 200],
+            [7800, 200],
+            [7800, 5800],
+            [200, 5800],
+          ],
+        },
+      ],
+      furniture: [
+        {
+          id: 'F1',
+          assetId: 'sofa_3seat',
+          roomId: 'R1',
+          placement: { mode: 'world', position: [3000, 2400], rotationDeg: 0 },
+        },
+      ],
+    })
+    callVisionMock.mockResolvedValueOnce({
+      text: validVisionText,
+      usage: null,
+      model: { id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true },
+      durationMs: 188_400,
+    })
+
+    const okResult = await extractTwin3dShellFromFloorplan({
+      userId: 'u1',
+      sheet: inspected.sheet!,
+      areas: [],
+      imageBuffer: Buffer.from('fake-png'),
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+      backdropImageUrl: '/api/media/file/sheet-real-apt.png',
+      models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon', enabled: true } as never],
+    })
+    expect(okResult.durationMs).toBe(188_400)
+    expect(infoSpy).toHaveBeenCalledWith('[twin3d-vision] ok', {
+      modelId: 'gemini-4-neon',
+      durationMs: 188_400,
+      walls: 4,
+      openings: 1,
+      rooms: 1,
+      furniture: 1,
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+    })
+    const loggedObj = infoSpy.mock.calls[0]?.[1] as Record<string, unknown>
+    expect(Object.keys(loggedObj).sort()).toEqual([
+      'durationMs',
+      'furniture',
+      'modelId',
+      'openings',
+      'rooms',
+      'sourceHeight',
+      'sourceWidth',
+      'walls',
+    ])
+
+    // 快速失败（如 502 耗时 2s）会回退到第二个候选模型；首次已耗时 >= 135s 则停止重试避免拖爆 300s
+    const twoModels = [
+      { id: 'model-primary', name: 'Primary', enabled: true },
+      { id: 'model-backup', name: 'Backup', enabled: true },
+    ] as never[]
+
+    callVisionMock.mockReset()
+    let fakeNow = 1_000_000
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow)
+    callVisionMock
+      .mockImplementationOnce(async () => {
+        fakeNow += 2_000
+        return null
+      })
+      .mockResolvedValueOnce({
+        text: validVisionText,
+        usage: null,
+        model: { id: 'model-backup', name: 'Backup', enabled: true },
+        durationMs: 15_000,
+      })
+    const fallbackRes = await extractTwin3dShellFromFloorplan({
+      userId: 'u1',
+      sheet: inspected.sheet!,
+      areas: [],
+      imageBuffer: Buffer.from('fake-png'),
+      sourceWidth: 2400,
+      sourceHeight: 1600,
+      backdropImageUrl: '/api/media/file/sheet-real-apt.png',
+      models: twoModels,
+    })
+    expect(fallbackRes.modelId).toBe('model-backup')
+    expect(callVisionMock).toHaveBeenCalledTimes(2)
+    expect(callVisionMock.mock.calls[0]?.[0]).toMatchObject({ timeoutMs: 270_000, maxAttempts: 1 })
+    expect(callVisionMock.mock.calls[1]?.[0]).toMatchObject({ timeoutMs: 268_000, maxAttempts: 1 })
+
+    callVisionMock.mockReset()
+    callVisionMock.mockImplementationOnce(async () => {
+      fakeNow += 180_000
+      return null
+    })
+    await expect(
+      extractTwin3dShellFromFloorplan({
+        userId: 'u1',
+        sheet: inspected.sheet!,
+        areas: [],
+        imageBuffer: Buffer.from('fake-png'),
+        sourceWidth: 2400,
+        sourceHeight: 1600,
+        backdropImageUrl: '/api/media/file/sheet-real-apt.png',
+        models: twoModels,
+      }),
+    ).rejects.toMatchObject({ status: 502, code: 'VISION_FAILED' })
+    expect(callVisionMock).toHaveBeenCalledTimes(1)
+
+    nowSpy.mockRestore()
+    infoSpy.mockRestore()
     warnSpy.mockRestore()
   })
 
@@ -1100,6 +1233,10 @@ describe('twin3d-credits & twin3d-vision', () => {
     }
     expect(prompt).toContain('type="half"')
     expect(prompt).toContain('outerBoundsNorm')
+    expect(prompt).toContain(
+      '"outerBoundsNorm":{"west":0.24,"east":0.78,"north":0.11,"south":0.86}',
+    )
+    expect(prompt).not.toContain('"west":0.06')
 
     // 竖长狭长户型嵌入 2400x1600 横图 + snake_case outer_bounds_norm + half 矮围墙 (220mm) + 16 资产全量编译
     const villaRaw = JSON.stringify({
