@@ -172,6 +172,11 @@ export const Products: CollectionConfig = {
           label: '京东商品编号',
           type: 'text',
           index: true,
+          access: {
+            read: isAdminField,
+            create: isAdminField,
+            update: isAdminField,
+          },
           validate: (value: unknown) =>
             isValidJdSku(value) || '京东商品编号只能是 5~20 位数字，或直接粘贴京东商品链接',
           admin: {
@@ -183,6 +188,11 @@ export const Products: CollectionConfig = {
           name: 'jdUrl',
           label: '京东商品链接',
           type: 'text',
+          access: {
+            read: isAdminField,
+            create: isAdminField,
+            update: isAdminField,
+          },
           validate: (value: unknown) =>
             isValidJdUrl(value) || '只能填写 https://*.jd.com 的京东商品链接',
           admin: { description: '只接受 https://*.jd.com 的链接；留空时按商品编号自动生成。' },
