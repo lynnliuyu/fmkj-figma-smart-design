@@ -877,7 +877,10 @@ describe('公开载荷默认拒绝键白名单 + 3 组差分无干涉（Non-Inte
           grossMargin: s.grossMargin,
           jdSkuId: s.jdSkuId,
           jdUrl: s.jdUrl,
+          jdItemId: s.jdItemId,
           jdAffiliateUrl: s.jdAffiliateUrl,
+          customerPhone: s.customerPhone,
+          notes: s.notes,
         }) as unknown as cachedData.CatalogProduct,
     )
 

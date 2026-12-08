@@ -46,7 +46,7 @@ const PRIVATE_ONLY_PREFIXES = [
   'src/app/(frontend)/mp/v1/projects/[id]/sheets/route.ts', // 由 mpRoute( 校验小程序登录会话与项目编辑权限的图纸上传端点
   'src/app/(payload)/', // 受 Payload Admin 独立 admins 集合鉴权保护的后台与控制面
   'src/app/api/admin/', // 仅限 admins 集合管理员调用的运营接口（入口显式校验 admins）
-  'src/app/api/ai/', // 仅限已登录工作台成员调用（AST 机械校验全部 route.ts 的所有 HTTP handler 必先 appAuth.getCurrentUser + 401）
+  'src/app/api/ai/', // 仅限已登录工作台成员调用（AST 机械校验全部 route.ts 的 GET/POST/PUT/DELETE/PATCH/HEAD/OPTIONS 均先纯判空鉴权并返回 401）
   'src/app/api/harness-mcp/', // 内部 Harness MCP 工具调试端点
   'src/app/api/projects/', // 仅限有权限项目成员调用的项目数据/3D 生成接口（免登录分享走 /api/share/）
 ]
@@ -616,6 +616,8 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
     )
   }
 
+  const HTTP_METHODS_RE = /^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)$/
+
   // 机械校验纳入 PRIVATE_ONLY_PREFIXES 的全部 mp/v1 私有端点均真实由 mpRoute( 鉴权包裹（非免登录公开接口）
   const mpPrivateFiles = walkFiles(
     path.join(ROOT, 'src/app/(frontend)/mp/v1'),
@@ -636,7 +638,7 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
         for (const decl of stmt.declarationList.declarations) {
           if (
             ts.isIdentifier(decl.name) &&
-            /^(GET|POST|PUT|DELETE|PATCH)$/.test(decl.name.text) &&
+            HTTP_METHODS_RE.test(decl.name.text) &&
             decl.initializer
           ) {
             exportedHandlers.push({ method: decl.name.text, init: decl.initializer })
@@ -648,7 +650,7 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
           ts.isFunctionDeclaration(stmt) &&
           stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) &&
           stmt.name &&
-          /^(GET|POST|PUT|DELETE|PATCH)$/.test(stmt.name.text)
+          HTTP_METHODS_RE.test(stmt.name.text)
         ),
         `mp/v1 私有路由禁止导出未套 mpRoute( 的裸函数 handler：${rel(mpFile)}`,
       )
@@ -665,84 +667,136 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
     }
   }
 
-  // 机械校验纳入 PRIVATE_ONLY_PREFIXES 的全部 src/app/api/ai/**/route.ts HTTP handler（GET/POST/PUT/PATCH/DELETE）
-  // 均真实执行 appAuth.getCurrentUser() 鉴权并先以 401 拒绝未登录访问（绝不允许 GET 免登录泄露模型/成本）
+  // 机械校验纳入 PRIVATE_ONLY_PREFIXES 的全部 src/app/api/ai/**/route.ts 导出 HTTP handler
+  // （覆盖 GET/POST/PUT/DELETE/PATCH/HEAD/OPTIONS）：
+  // 1) 必须导入 '@/lib/app-auth' 并绑定 appAuth.getCurrentUser() 返回变量；
+  // 2) 必须紧跟单一纯粹判空哨兵 `if (!user)`（或等价 `user === null` / `user == null`，严禁 `&&` / `||` 等复合假门条件）；
+  // 3) 守卫 then 分支必须无条件 `return` 含 `status: 401` 的 JSON 响应，且排在任何业务/数据库/非 401 JSON 响应之前。
+  // 注：静态 AST 守卫仅保证接口导出面与 `401` 拦截分支结构严谨，实际运行时 401 响应由对应单测（images/channels route.test.ts）实证兜底。
   const apiAiRoutes = walkFiles(
     path.join(ROOT, 'src/app/api/ai'),
     (f) => f.endsWith('/route.ts') || path.basename(f) === 'route.ts',
   )
   assert(apiAiRoutes.length >= 5, `src/app/api/ai 路由数量异常：${apiAiRoutes.length}`)
+  const isAuthCallExpr = (expr, extraHelperNames = new Set()) => {
+    const inner = unwrapExpr(expr)
+    if (!inner || !ts.isCallExpression(inner)) return false
+    const callee = inner.expression
+    if (
+      ts.isPropertyAccessExpression(callee) &&
+      ts.isIdentifier(callee.expression) &&
+      callee.expression.text === 'appAuth' &&
+      callee.name.text === 'getCurrentUser'
+    ) {
+      return true
+    }
+    return ts.isIdentifier(callee) && extraHelperNames.has(callee.text)
+  }
+  const unwrapAwaitAndParens = (node) => {
+    let cur = node
+    while (cur && (ts.isParenthesizedExpression(cur) || ts.isAwaitExpression(cur))) {
+      cur = cur.expression
+    }
+    return cur
+  }
   const hasAppAuthCallInAst = (node, extraHelperNames = new Set()) => {
     let found = false
     const visit = (cur) => {
       if (!cur || found) return
-      if (ts.isCallExpression(cur)) {
-        const expr = cur.expression
-        if (
-          ts.isPropertyAccessExpression(expr) &&
-          ts.isIdentifier(expr.expression) &&
-          expr.expression.text === 'appAuth' &&
-          expr.name.text === 'getCurrentUser'
-        ) {
-          found = true
-          return
-        }
-        if (ts.isIdentifier(expr) && extraHelperNames.has(expr.text)) {
-          found = true
-          return
-        }
+      if (ts.isCallExpression(cur) && isAuthCallExpr(cur, extraHelperNames)) {
+        found = true
+        return
       }
       ts.forEachChild(cur, visit)
     }
     visit(node)
     return found
   }
-  const findFirstAuthCallPos = (node, extraHelperNames) => {
-    let minPos = Number.POSITIVE_INFINITY
-    const visit = (cur) => {
-      if (!cur) return
-      if (ts.isCallExpression(cur)) {
-        const expr = cur.expression
-        const isDirect =
-          ts.isPropertyAccessExpression(expr) &&
-          ts.isIdentifier(expr.expression) &&
-          expr.expression.text === 'appAuth' &&
-          expr.name.text === 'getCurrentUser'
-        const isHelper = ts.isIdentifier(expr) && extraHelperNames.has(expr.text)
-        if (isDirect || isHelper) minPos = Math.min(minPos, cur.getStart())
-      }
-      ts.forEachChild(cur, visit)
+  const isStrictNullishGuardCond = (expr, varName) => {
+    const cond = unwrapExpr(expr)
+    if (!cond) return false
+    if (ts.isPrefixUnaryExpression(cond) && cond.operator === ts.SyntaxKind.ExclamationToken) {
+      const inner = unwrapExpr(cond.operand)
+      return ts.isIdentifier(inner) && inner.text === varName
     }
-    visit(node)
-    return minPos
+    if (
+      ts.isBinaryExpression(cond) &&
+      (cond.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+        cond.operatorToken.kind === ts.SyntaxKind.EqualsEqualsToken)
+    ) {
+      const l = unwrapExpr(cond.left)
+      const r = unwrapExpr(cond.right)
+      const isUserIdent = (n) => ts.isIdentifier(n) && n.text === varName
+      const isNullishLit = (n) =>
+        n.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(n) && n.text === 'undefined')
+      return (isUserIdent(l) && isNullishLit(r)) || (isNullishLit(l) && isUserIdent(r))
+    }
+    return false
   }
-  const findFirst401ReturnPos = (node) => {
-    let minPos = Number.POSITIVE_INFINITY
-    const visit = (cur) => {
-      if (!cur) return
-      if (ts.isReturnStatement(cur) && cur.expression) {
-        let has401 = false
-        const scanLit = (x) => {
-          if (!x || has401) return
-          if (
-            ts.isPropertyAssignment(x) &&
-            ts.isIdentifier(x.name) &&
-            x.name.text === 'status' &&
-            ts.isNumericLiteral(x.initializer) &&
-            x.initializer.text === '401'
-          ) {
-            has401 = true
-            return
-          }
-          ts.forEachChild(x, scanLit)
-        }
-        scanLit(cur.expression)
-        if (has401) minPos = Math.min(minPos, cur.getStart())
-      }
-      ts.forEachChild(cur, visit)
+  const extract401ReturnFromThen = (thenStmt) => {
+    let ret = null
+    if (ts.isReturnStatement(thenStmt)) {
+      ret = thenStmt
+    } else if (ts.isBlock(thenStmt) && thenStmt.statements.length === 1) {
+      if (ts.isReturnStatement(thenStmt.statements[0])) ret = thenStmt.statements[0]
     }
-    visit(node)
-    return minPos
+    if (!ret || !ret.expression) return null
+    let has401Status = false
+    const scanLit = (x) => {
+      if (!x || has401Status) return
+      if (
+        ts.isPropertyAssignment(x) &&
+        ts.isIdentifier(x.name) &&
+        x.name.text === 'status' &&
+        ts.isNumericLiteral(x.initializer) &&
+        x.initializer.text === '401'
+      ) {
+        has401Status = true
+        return
+      }
+      ts.forEachChild(x, scanLit)
+    }
+    scanLit(ret.expression)
+    return has401Status ? ret : null
+  }
+  const findStrictAuthGuard401 = (fnBody, authHelpers) => {
+    if (!fnBody || !ts.isBlock(fnBody)) return null
+    let sessionVar = null
+    let authAssignPos = -1
+    for (const stmt of fnBody.statements) {
+      if (sessionVar === null) {
+        if (ts.isVariableStatement(stmt)) {
+          for (const decl of stmt.declarationList.declarations) {
+            if (
+              ts.isIdentifier(decl.name) &&
+              decl.initializer &&
+              isAuthCallExpr(unwrapAwaitAndParens(decl.initializer), authHelpers)
+            ) {
+              sessionVar = decl.name.text
+              authAssignPos = decl.getStart()
+              break
+            }
+          }
+        }
+        continue
+      }
+      if (
+        ts.isIfStatement(stmt) &&
+        stmt.getStart() > authAssignPos &&
+        isStrictNullishGuardCond(stmt.expression, sessionVar)
+      ) {
+        const ret401 = extract401ReturnFromThen(stmt.thenStatement)
+        if (ret401) {
+          return {
+            authAssignPos,
+            guardStart: stmt.getStart(),
+            guardEnd: stmt.getEnd(),
+            return401Start: ret401.getStart(),
+          }
+        }
+      }
+    }
+    return null
   }
   const findFirstPre401JsonPos = (node, first401Start) => {
     let minPos = Number.POSITIVE_INFINITY
@@ -756,7 +810,6 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
           cur.expression.expression.text === 'NextResponse') &&
         cur.expression.name.text === 'json'
       ) {
-        // 允许 401 return 语句内部的 Response.json / NextResponse.json
         if (cur.getStart() < first401Start) {
           minPos = Math.min(minPos, cur.getStart())
         }
@@ -830,7 +883,7 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
         stmt.exportClause &&
         ts.isNamedExports(stmt.exportClause) &&
         stmt.exportClause.elements.some((el) =>
-          /^(GET|POST|PUT|DELETE|PATCH)$/.test((el.name ?? el.propertyName).text),
+          HTTP_METHODS_RE.test((el.name ?? el.propertyName).text),
         )
       ) {
         assert(false, `api/ai 私有路由禁止 re-export HTTP handler（必须显式本地鉴权）：${relAi}`)
@@ -839,17 +892,13 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
         stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword),
       )
       if (!isExported) continue
-      if (
-        ts.isFunctionDeclaration(stmt) &&
-        stmt.name &&
-        /^(GET|POST|PUT|DELETE|PATCH)$/.test(stmt.name.text)
-      ) {
+      if (ts.isFunctionDeclaration(stmt) && stmt.name && HTTP_METHODS_RE.test(stmt.name.text)) {
         aiHandlers.push({ method: stmt.name.text, body: stmt.body })
       } else if (ts.isVariableStatement(stmt)) {
         for (const decl of stmt.declarationList.declarations) {
           if (
             ts.isIdentifier(decl.name) &&
-            /^(GET|POST|PUT|DELETE|PATCH)$/.test(decl.name.text) &&
+            HTTP_METHODS_RE.test(decl.name.text) &&
             decl.initializer
           ) {
             const unwrapped = unwrapExpr(decl.initializer)
@@ -868,24 +917,19 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
     assert(aiHandlers.length > 0, `api/ai 私有路由未导出任何 HTTP handler：${relAi}`)
     for (const { method, body } of aiHandlers) {
       assert(body, `api/ai 私有路由 ${relAi} 的 ${method} 缺少函数体`)
-      const authPos = findFirstAuthCallPos(body, authHelpers)
+      const guard = findStrictAuthGuard401(body, authHelpers)
       assert(
-        Number.isFinite(authPos),
-        `api/ai 私有路由 ${relAi} 的 ${method} 未调用 appAuth.getCurrentUser() 鉴权`,
+        guard,
+        `api/ai 私有路由 ${relAi} 的 ${method} 必须绑定 appAuth.getCurrentUser() 并紧跟单一纯净判空守卫（如 if (!user) return ...401，禁止复合假门条件）`,
       )
-      const return401Pos = findFirst401ReturnPos(body)
-      assert(
-        Number.isFinite(return401Pos) && authPos < return401Pos,
-        `api/ai 私有路由 ${relAi} 的 ${method} 必须在鉴权后显式返回 401`,
-      )
-      const pre401JsonPos = findFirstPre401JsonPos(body, return401Pos)
+      const pre401JsonPos = findFirstPre401JsonPos(body, guard.return401Start)
       assert(
         !Number.isFinite(pre401JsonPos),
         `api/ai 私有路由 ${relAi} 的 ${method} 禁止在 401 鉴权前构造 JSON 响应`,
       )
       const sideEffectPos = findFirstSideEffectPos(body)
       assert(
-        return401Pos < sideEffectPos,
+        guard.guardEnd < sideEffectPos,
         `api/ai 私有路由 ${relAi} 的 ${method} 禁止在 401 鉴权拦截前调用业务/数据库函数`,
       )
     }
