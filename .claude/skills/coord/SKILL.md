@@ -70,10 +70,12 @@ noone 只看到两处：提要求、收汇报。
 ## 读什么
 
 ```text
-读：  PLAN-GRAPH.md        图的结构（不含坐标）
-      PLAN.md             待办队列
+读：  GitHub Issues          当前待办与任务队列（主真源）
+      AGENTS.md              规则、红线与园丁原则
+      PROJECT-ARCHITECTURE.md 架构基线
+      docs/archive/PLAN-GRAPH.md 历史规划图快照（仅供背景参考）
       memory/learnings.jsonl 最近踩过的坑
-      alma plan status    机器任务图（起得来才读）
+      alma plan status       机器任务图（起得来才读）
 
 不读：src/** 的任何代码
       各分支的 diff
@@ -84,7 +86,7 @@ noone 只看到两处：提要求、收汇报。
 
 ## 开工第一句
 
-每次开场先判断现在是开发阶段还是维护阶段，标在汇报开头，规则见 `PHASES.md`。
+每次开场先判断现在是开发阶段还是维护阶段，标在汇报开头，规则见 `AGENTS.md`（完整历史版本已归档于 `docs/archive/PHASES.md`）。
 
 汇报格式：
 

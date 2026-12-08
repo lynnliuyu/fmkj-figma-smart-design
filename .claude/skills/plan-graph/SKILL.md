@@ -8,22 +8,22 @@ description: '读写 noone 的规划图（PLAN-GRAPH.json）。当 noone 说「�
 ## 这是什么
 
 `PLAN-GRAPH.json` 是 noone 用本地规划工具（`../output/plan-tool/`）手画的图，是他对系统的理解与规划。
-`PLAN-GRAPH.md` 是它的只读摘要，**每次从 JSON 重新生成**。
+原根目录摘要快照已归档至 `docs/archive/PLAN-GRAPH.md`。
 
 三份东西的关系：
 
-| 文件              | 谁写                   | 内容                     |
-| ----------------- | ---------------------- | ------------------------ |
-| `PLAN-GRAPH.json` | 工具 / 本 skill 的补丁 | 真源。节点树 + 连线      |
-| `PLAN-GRAPH.md`   | 脚本自动生成           | 给人也给 agent 读的摘要  |
-| `PLAN.md`         | noone 和 agent 都写    | 任务队列（一行一条待办） |
+| 文件                         | 谁写                   | 内容                             |
+| ---------------------------- | ---------------------- | -------------------------------- |
+| `PLAN-GRAPH.json`            | 工具 / 本 skill 的补丁 | 真源。节点树 + 连线              |
+| `docs/archive/PLAN-GRAPH.md` | 归档摘要快照           | 历史规划图树状摘要（仅供参考）   |
+| `GitHub Issues`              | noone 和 agent 都写    | 当前实时任务队列（替代历史待办） |
 
-图是**意图和结构**，`PLAN.md` 是**队列**。图变了，队列跟着变；但不要反过来为了对齐队列去改图。
+图是**意图和结构**，`GitHub Issues` 是**队列**。图变了，对应 Issue 跟着变；但不要反过来为了对齐队列去改图。
 
 ## 读
 
-读 `PLAN-GRAPH.md` 就够了，里面有完整树、连线、以及所有节点 id。
-需要原始坐标或完整字段再读 `PLAN-GRAPH.json`。
+可结合 `docs/archive/PLAN-GRAPH.md` 查阅节点树摘要与历史节点 id。
+需要原始坐标或最新完整字段请读 `PLAN-GRAPH.json`。
 
 节点类型：`domain` 业务域 / `module` 模块 / `feature` 功能 / `page` 页面 / `device` 设备 / `template` 模板 / `note` 便签。
 
@@ -42,7 +42,7 @@ description: '读写 noone 的规划图（PLAN-GRAPH.json）。当 noone 说「�
 
 流程：
 
-1. 读 `PLAN-GRAPH.md`，找到要挂靠的父节点 id。
+1. 从 `PLAN-GRAPH.json`（或归档摘要 `docs/archive/PLAN-GRAPH.md`）找到要挂靠的父节点 id。
 2. 写一份补丁到临时文件（**不要**直接编辑 `PLAN-GRAPH.json`）：
 
    ```json
@@ -84,7 +84,7 @@ description: '读写 noone 的规划图（PLAN-GRAPH.json）。当 noone 说「�
    node ../output/plan-tool/scripts/apply-patch.mjs PLAN-GRAPH.json /tmp/patch.json --write
    ```
 
-   落盘会自动备份原文件，并同时刷新 `PLAN-GRAPH.md`。
+   落盘会自动备份原文件并生成摘要。
 
 ## 会被拒绝的写法（不要试）
 
@@ -116,7 +116,7 @@ description: '读写 noone 的规划图（PLAN-GRAPH.json）。当 noone 说「�
 
 - 告诉 noone 加了什么、挂在哪、连了谁。
 - 如果这次补充改变了模块边界 / 数据模型 / 权限 / 插件归属 —— 按 `AGENTS.md` 红线，那属于**架构变更**，需要先写提案等 noone 批，不能只补图了事。
-- 把可执行的部分写进 `PLAN.md` 待办，格式见该文件顶部。
+- 把可执行的部分开成 GitHub Issue 待办（历史上曾用 `docs/archive/PLAN.md`）。
 
 ## 工具在哪
 

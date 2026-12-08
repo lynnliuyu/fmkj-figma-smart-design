@@ -22,7 +22,7 @@ export function projectStageIndex(input: {
 
 /**
  * 五段式阶段进度：已到达的段用墨色，未到达的用描边灰。
- * 颜色只表达「到了哪一步」，不引入新的装饰色（见 DESIGN.md「颜色即信息」）。
+ * 颜色只表达「到了哪一步」，不引入新的装饰色（「颜色即信息」见 `docs/archive/DESIGN.md`）。
  */
 export function StageProgress({ index, className }: { index: number; className?: string }) {
   const label = PROJECT_STAGES[Math.max(0, Math.min(PROJECT_STAGES.length - 1, index))]

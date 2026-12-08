@@ -143,7 +143,7 @@ export const qrLoginAvailable = () => process.env.FIGMA !== '1' && Boolean(proce
 | `cannot connect to Postgres (ECONNREFUSED)`           | 没起库 / 端口不对          | 按第一节起库，确认 `DATABASE_URI` 端口一致              |
 | 建账号报 `You are not allowed to perform this action` | 脚本写入了已删除字段       | 已修（PR #33）；旧代码需先更新到 main                   |
 | 打开页面 307 跳登录                                   | 未登录，工作台页面都要登录 | 先登录                                                  |
-| 改了 `PLAN.md` 之类也 CI 红                           | CI 有格式检查              | 提交前跑 `pnpm format`                                  |
+| 改了根目录 `.md` 文档也 CI 红                         | CI 有格式检查              | 提交前跑 `pnpm format`                                  |
 
 ---
 

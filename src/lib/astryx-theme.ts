@@ -2,7 +2,7 @@
  * Astryx 组件主题：统一绑定本地 `src/themes/fanmeng` 编译产物（Linear 双主题，#303）。
  *
  * 2026-12-05（#291）：只留一套本地主题，字体统一走本仓自托管（见 `styles.css`）。
- * 2026-12-06（#303）：对齐根目录 `DESIGN.md` 的 Linear 浅/深双主题与 `#5E6AD2` 强调色。
+ * 2026-12-06（#303）：对齐 Linear 浅/深双主题与 `#5E6AD2` 强调色（历史草稿归档于 `docs/archive/DESIGN.md`）。
  */
 import { themes, defaultThemeSlug, type ThemeSlug } from '@/astryx-themes'
 
@@ -13,7 +13,7 @@ export const ASTRYX_THEMES = [
   { id: 'fanmeng', label: 'Linear 极简', description: 'Linear 浅/深双主题 · 薰衣草靛蓝 #5E6AD2' },
 ] as const satisfies ReadonlyArray<{ id: AstryxThemeId; label: string; description: string }>
 
-/** 主题强调色，用于色块预览（来自 `DESIGN.md` 与 `fanmeng.css`）。 */
+/** 主题强调色，用于色块预览（来自 `src/themes/fanmeng` 与 `docs/archive/DESIGN.md`）。 */
 export const ASTRYX_SWATCH: Record<AstryxThemeId, string> = {
   fanmeng: '#5e6ad2',
 }

@@ -12,17 +12,16 @@ vi.mock('next/link', () => ({
     React.createElement('a', { href, ...rest }, children as React.ReactNode),
 }))
 
-import { COMPANY_NAME, ICP_FILING, ICP_FILING_URL } from '@/lib/brand'
-
 import { LandingFooter } from './landing-chrome'
 
-describe('LandingFooter ICP compliance', () => {
-  it('renders ICP filing number linking to MIIT in both default and warm-blueprint tones', () => {
+// 注意：这里故意写死独立字面期望值（不从 @/lib/brand 复用同一常量），避免同义反复。
+describe('LandingFooter ICP 合规门禁', () => {
+  it('default 与 warm-blueprint 双色调均精确渲染工信部备案号与链接', () => {
     for (const tone of ['default', 'warm-blueprint'] as const) {
       const html = renderToStaticMarkup(<LandingFooter tone={tone} />)
-      expect(html).toContain(COMPANY_NAME)
-      expect(html).toContain(ICP_FILING)
-      expect(html).toContain(`href="${ICP_FILING_URL}"`)
+      expect(html).toContain('繁梦空间智能信息技术')
+      expect(html).toContain('湘ICP备2026019710号-1')
+      expect(html).toContain('href="https://beian.miit.gov.cn/"')
     }
   })
 })
