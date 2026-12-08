@@ -4,14 +4,19 @@
  * 直接调用真实公开投影/序列化入口（绝不 mock 序列化器本身）：
  *   1. `loadCatalog` / `toCatalogProduct`（src/lib/cached-data.ts）
  *   2. `presentProduct`（src/lib/mp/present.ts，摘要 + 详情双分支）
- *   3. `serializeExpressQuoteView`（src/lib/express-plan.ts，owner + integrator 双身份）
- *   4. `assembleProjectTwinPayload`（src/lib/twin3d-server.ts -> `buildEeveeProjectTwinPayload`）
- *   5. `deriveHasJdLink` / `handleGoProductRedirect`（src/lib/product-jd.ts / jd-redirect.ts）
+ *   3. `presentQuote` / `presentQuoteSummary`（src/lib/mp/present.ts）
+ *   4. `presentPointMap`（src/lib/mp/present.ts）
+ *   5. `presentShareConfig` / `parseShareConfig`（src/lib/project-access.ts）
+ *   6. `serializeExpressQuoteView`（src/lib/express-plan.ts，owner + integrator 双身份）
+ *   7. `assembleProjectTwinPayload`（src/lib/twin3d-server.ts -> `buildEeveeProjectTwinPayload`）
+ *   8. `deriveHasJdLink` / `handleGoProductRedirect`（src/lib/product-jd.ts / jd-redirect.ts）
+ *
+ * 业务字段口径说明：
+ *   - `presentQuote` 业务上需要向小程序返回面向客户/集成商的 `notes`（报价公开说明），但严禁泄露任何成本（`cost`）、毛利（`grossMargin`）、京东返佣/SKU（`jdSkuId`/`jdUrl`/`jdItemId`/`jdAffiliateUrl`）、业主手机号、密码哈希及内部毒丸字段；
+ *   - `presentPointMap` 仅返回点位图展示所需产品字段（`id`/`name`/`price`/`image`/`brand`）及报价概要（`id`/`title`/`total`），剔除 `quote.notes`、`cost`、`grossMargin` 与全部京东字段。
  *
  * 边界说明（不夸大覆盖范围）：
- *   本单测仅直接验证上述 5 条服务端公开投影/序列化主链路；如未来新增未接入上述 5 个
- *   入口的独立 Route Handler 或 Server Action，仍由 `scripts/check-stakes.mjs` 的
- *   AST 默认拒绝边界 + 人工/独立评审守门，本单测不假装覆盖未注册的新独立导出函数。
+ *   本单测仅直接验证上述 8 条服务端公开/展示投影序列化主链路；如未来新增未接入上述入口的独立 Route Handler 或 Server Action，仍由 `scripts/check-stakes.mjs` 的 AST 默认拒绝边界（含裸 `cost` 与 `+`/模板/局部常量拼接折叠）+ 人工/独立评审守门，本单测不假装覆盖未注册的新独立导出函数。
  *
  * 三重断言（配合 3 组奇偶/小数/位数与前后缀全异的真实敏感输入对）：
  *   - 先用 `expect(stripSensitive(in0)).toStrictEqual(stripSensitive(inK))` 证明公开输入完全一致；
@@ -63,6 +68,7 @@ const SECRET_PAIRS = [
 type SecretTuple = (typeof SECRET_PAIRS)[number]
 
 const ALL_SECRET_TOKENS = SECRET_PAIRS.flatMap((s) => [
+  String(s.cost),
   s.jdSkuId,
   s.jdUrl,
   s.jdItemId,
@@ -86,6 +92,7 @@ const SENSITIVE_INPUT_KEYS = new Set([
   'poisonKey',
   'customerPhone',
   'notes',
+  'passwordHash',
   'needSummary',
   'shareConfig',
   'entityBindings',
@@ -122,8 +129,15 @@ vi.mock('@/lib/payload', () => ({
 import * as cachedData from '@/lib/cached-data'
 import { serializeExpressQuoteView } from '@/lib/express-plan'
 import { handleGoProductRedirect } from '@/lib/jd-redirect'
-import { presentProduct } from '@/lib/mp/present'
+import {
+  presentPointMap,
+  presentProduct,
+  presentQuote,
+  presentQuoteSummary,
+} from '@/lib/mp/present'
 import { deriveHasJdLink } from '@/lib/product-jd'
+import { parseShareConfig, presentShareConfig } from '@/lib/project-access'
+import type { ProjectDocsData } from '@/lib/project-docs'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
 import type { Product } from '@/payload-types'
 
@@ -175,6 +189,105 @@ const ALLOWED_MP_PRODUCT_KEYS = new Set([
   'tags',
 ])
 const ALLOWED_MP_TYPE_KEYS = new Set(['value', 'name', 'category', 'color', 'marker'])
+
+const ALLOWED_MP_QUOTE_SUMMARY_KEYS = new Set([
+  'id',
+  'title',
+  'status',
+  'statusLabel',
+  'total',
+  'updatedAt',
+])
+const ALLOWED_MP_QUOTE_KEYS = new Set([
+  ...ALLOWED_MP_QUOTE_SUMMARY_KEYS,
+  'projectId',
+  'discount',
+  'notes',
+  'productTotal',
+  'feeTotal',
+  'items',
+  'fees',
+])
+const ALLOWED_MP_QUOTE_ITEM_KEYS = new Set([
+  'id',
+  'product',
+  'type',
+  'image',
+  'name',
+  'shortName',
+  'sku',
+  'unit',
+  'price',
+  'quantity',
+])
+const ALLOWED_MP_QUOTE_FEE_KEYS = new Set(['id', 'name', 'amount'])
+
+const ALLOWED_MP_POINT_MAP_ROOT_KEYS = new Set([
+  'sheets',
+  'areas',
+  'points',
+  'legend',
+  'rooms',
+  'summary',
+  'quote',
+])
+const ALLOWED_MP_POINT_MAP_SHEET_KEYS = new Set(['id', 'name', 'url', 'index', 'pointCount'])
+const ALLOWED_MP_POINT_MAP_AREA_KEYS = new Set([
+  'id',
+  'name',
+  'x0',
+  'y0',
+  'x1',
+  'y1',
+  'poly',
+  'typeLabel',
+  'sheetId',
+])
+const ALLOWED_MP_POINT_MAP_POINT_KEYS = new Set([
+  'id',
+  'code',
+  'sheetId',
+  'areaId',
+  'rx',
+  'ry',
+  'source',
+  'type',
+  'product',
+])
+const ALLOWED_MP_POINT_MAP_PRODUCT_KEYS = new Set(['id', 'name', 'price', 'image', 'brand'])
+const ALLOWED_MP_POINT_MAP_LEGEND_KEYS = new Set([
+  'value',
+  'name',
+  'category',
+  'color',
+  'marker',
+  'count',
+  'product',
+  'subtotal',
+])
+const ALLOWED_MP_POINT_MAP_ROOM_KEYS = new Set([
+  'id',
+  'name',
+  'floor',
+  'typeLabel',
+  'points',
+  'subtotal',
+  'score',
+  'lines',
+])
+const ALLOWED_MP_POINT_MAP_ROOM_LINE_KEYS = new Set(['type', 'product', 'count', 'subtotal'])
+const ALLOWED_MP_POINT_MAP_SUMMARY_KEYS = new Set([
+  'points',
+  'rooms',
+  'sheets',
+  'total',
+  'pending',
+  'categories',
+])
+const ALLOWED_MP_POINT_MAP_CATEGORY_KEYS = new Set(['slug', 'name', 'color', 'count', 'amount'])
+const ALLOWED_MP_POINT_MAP_QUOTE_KEYS = new Set(['id', 'title', 'total'])
+
+const ALLOWED_SHARE_CONFIG_KEYS = new Set(['enabled', 'token', 'role', 'expiresAt', 'hasPassword'])
 
 const ALLOWED_EXPRESS_QUOTE_KEYS = new Set([
   'id',
@@ -542,18 +655,33 @@ function makeProjectDoc(secret: SecretTuple) {
 function makeQuoteDoc(secret: SecretTuple) {
   return {
     id: 'q-guard-1',
+    project: 'proj-guard-1',
     title: '公开报价单',
     status: 'accepted',
     updatedAt: '2026-12-08T00:00:00.000Z',
     notes: '公开报价说明',
+    discount: 0,
+    productTotal: 598,
+    feeTotal: 50,
+    total: 648,
     cost: secret.cost,
     grossMargin: secret.grossMargin,
+    costSettings: { margin: secret.grossMargin },
+    jdSkuId: secret.jdSkuId,
+    jdUrl: secret.jdUrl,
+    jdItemId: secret.jdItemId,
+    jdAffiliateUrl: secret.jdAffiliateUrl,
+    customerPhone: secret.customerPhone,
+    passwordHash: secret.passwordHash,
+    poisonKey: secret.poisonStr,
     items: [
       {
         id: 'qi-1',
         product: 'prod-guard-1',
         deviceType: 'switch-2',
+        image: { id: 'm-1', url: '/media/sw.png', alt: '智能开关' },
         name: '智能墙壁开关',
+        shortName: '墙壁开关',
         sku: 'AQ-SW-02',
         unit: '个',
         quantity: 2,
@@ -562,11 +690,131 @@ function makeQuoteDoc(secret: SecretTuple) {
         grossMargin: secret.grossMargin,
         jdSkuId: secret.jdSkuId,
         jdUrl: secret.jdUrl,
+        jdItemId: secret.jdItemId,
         jdAffiliateUrl: secret.jdAffiliateUrl,
         poisonKey: secret.poisonStr,
       },
     ],
+    fees: [
+      {
+        id: 'fee-1',
+        name: '基础调试费',
+        amount: 50,
+        cost: secret.cost,
+        poisonKey: secret.poisonStr,
+      },
+    ],
   }
+}
+
+function makePointMapInput(secret: SecretTuple) {
+  const poisonedCatalogProd = {
+    ...cachedData.toCatalogProduct(makeProductDoc(secret)),
+    cost: secret.cost,
+    grossMargin: secret.grossMargin,
+    jdSkuId: secret.jdSkuId,
+    jdUrl: secret.jdUrl,
+    jdItemId: secret.jdItemId,
+    jdAffiliateUrl: secret.jdAffiliateUrl,
+    internalPoisonField: secret.poisonStr,
+  }
+  const sheet = {
+    id: 'sh-1',
+    elementId: 'sheet-el-1',
+    index: 0,
+    name: '一层平面图',
+    x: 0,
+    y: 0,
+    width: 1200,
+    height: 800,
+    fileId: 'file-sheet-1',
+    url: '/media/sheet-1.png',
+    missing: false,
+  }
+  return {
+    sheets: [sheet],
+    areas: [
+      {
+        id: 'area-el-1',
+        name: '客厅',
+        areaType: 'living',
+        sheetId: 'sh-1',
+        x: 50,
+        y: 50,
+        width: 400,
+        height: 300,
+        poly: null,
+      },
+    ],
+    points: [
+      {
+        id: 'pt-1',
+        code: 'SW-01',
+        deviceType: 'switch-2',
+        productId: 'prod-guard-1',
+        cx: 100,
+        cy: 120,
+        rx: 0.0833,
+        ry: 0.15,
+        sheetId: 'sh-1',
+        areaId: 'area-el-1',
+        source: 'point',
+      },
+    ],
+    productById: new Map([['prod-guard-1', poisonedCatalogProd]]),
+    rooms: [
+      {
+        areaId: 'area-el-1',
+        areaType: 'living',
+        name: '客厅',
+        floorName: '一层',
+        displayName: '一层 · 客厅',
+        typeLabel: '客厅',
+        sheets: ['sh-1'],
+        points: [],
+        total: 1,
+        subtotal: 299,
+        score: 90,
+        lines: [
+          {
+            deviceType: 'switch-2',
+            typeName: '二位开关',
+            product: poisonedCatalogProd,
+            count: 1,
+            unitPrice: 299,
+            subtotal: 299,
+            codes: ['SW-01'],
+          },
+        ],
+      },
+    ],
+    total: 1,
+    pending: 0,
+    categories: [
+      {
+        slug: 'lighting',
+        name: '开关照明',
+        color: '#f59e0b',
+        count: 1,
+        amount: 299,
+        products: [],
+      },
+    ],
+    quote: {
+      id: 'q-guard-1',
+      title: '公开报价单',
+      total: 648,
+      notes: secret.notes,
+      cost: secret.cost,
+      grossMargin: secret.grossMargin,
+      jdSkuId: secret.jdSkuId,
+      jdAffiliateUrl: secret.jdAffiliateUrl,
+      poisonKey: secret.poisonStr,
+    },
+    cost: secret.cost,
+    jdSkuId: secret.jdSkuId,
+    poisonKey: secret.poisonStr,
+  } as unknown as ProjectDocsData
 }
 
 describe('公开载荷默认拒绝键白名单 + 3 组差分无干涉（Non-Interference）门禁', () => {
@@ -574,10 +822,12 @@ describe('公开载荷默认拒绝键白名单 + 3 组差分无干涉（Non-Inte
     const prodDocs = SECRET_PAIRS.map(makeProductDoc)
     const projDocs = SECRET_PAIRS.map(makeProjectDoc)
     const quoteDocs = SECRET_PAIRS.map(makeQuoteDoc)
+    const pointMapDocs = SECRET_PAIRS.map(makePointMapInput)
     for (let i = 1; i < SECRET_PAIRS.length; i += 1) {
       expect(stripSensitiveDeep(prodDocs[0])).toStrictEqual(stripSensitiveDeep(prodDocs[i]))
       expect(stripSensitiveDeep(projDocs[0])).toStrictEqual(stripSensitiveDeep(projDocs[i]))
       expect(stripSensitiveDeep(quoteDocs[0])).toStrictEqual(stripSensitiveDeep(quoteDocs[i]))
+      expect(stripSensitiveDeep(pointMapDocs[0])).toStrictEqual(stripSensitiveDeep(pointMapDocs[i]))
     }
   })
 
@@ -794,5 +1044,149 @@ describe('公开载荷默认拒绝键白名单 + 3 组差分无干涉（Non-Inte
     expect(res.headers.get('Cache-Control')).toBe('private, no-store')
     expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
     expect(await res.text()).toBe('')
+  })
+
+  it('presentQuote 与 presentQuoteSummary 满足 3 组差分无干涉与键级默认拒绝', () => {
+    const summaryOuts = SECRET_PAIRS.map((s) => {
+      const res = presentQuoteSummary(makeQuoteDoc(s) as never)
+      expect(res.id).toBe('q-guard-1')
+      expect(res.total).toBe(648)
+      return res
+    })
+    const quoteOuts = SECRET_PAIRS.map((s) => {
+      const res = presentQuote(makeQuoteDoc(s) as never)
+      expect(res.id).toBe('q-guard-1')
+      expect(res.notes).toBe('公开报价说明')
+      expect(res.items).toHaveLength(1)
+      expect(res.fees).toHaveLength(1)
+      return res
+    })
+
+    for (let i = 1; i < SECRET_PAIRS.length; i += 1) {
+      expect(summaryOuts[0]).toStrictEqual(summaryOuts[i])
+      expect(quoteOuts[0]).toStrictEqual(quoteOuts[i])
+    }
+
+    assertObjectKeysAllowed(summaryOuts[0], ALLOWED_MP_QUOTE_SUMMARY_KEYS, 'presentQuoteSummary')
+    assertZeroSecrets(summaryOuts[0], 'presentQuoteSummary')
+
+    const qRoot = assertObjectKeysAllowed(quoteOuts[0], ALLOWED_MP_QUOTE_KEYS, 'presentQuote')
+    for (const item of qRoot.items as Array<Record<string, unknown>>) {
+      const itemRec = assertObjectKeysAllowed(
+        item,
+        ALLOWED_MP_QUOTE_ITEM_KEYS,
+        'presentQuote.items[*]',
+      )
+      assertObjectKeysAllowed(itemRec.type, ALLOWED_MP_TYPE_KEYS, 'presentQuote.items[*].type')
+    }
+    for (const fee of qRoot.fees as unknown[]) {
+      assertObjectKeysAllowed(fee, ALLOWED_MP_QUOTE_FEE_KEYS, 'presentQuote.fees[*]')
+    }
+    assertZeroSecrets(quoteOuts[0], 'presentQuote')
+  })
+
+  it('presentPointMap 满足 3 组差分无干涉与多层嵌套键级默认拒绝', () => {
+    const outs = SECRET_PAIRS.map((s) => {
+      const res = presentPointMap(makePointMapInput(s))
+      expect(res.sheets).toHaveLength(1)
+      expect(res.areas).toHaveLength(1)
+      expect(res.points).toHaveLength(1)
+      expect(res.rooms).toHaveLength(1)
+      expect(res.quote?.id).toBe('q-guard-1')
+      return res
+    })
+
+    for (let i = 1; i < outs.length; i += 1) {
+      expect(outs[0]).toStrictEqual(outs[i])
+    }
+
+    const root = assertObjectKeysAllowed(outs[0], ALLOWED_MP_POINT_MAP_ROOT_KEYS, 'presentPointMap')
+    for (const sh of root.sheets as unknown[]) {
+      assertObjectKeysAllowed(sh, ALLOWED_MP_POINT_MAP_SHEET_KEYS, 'presentPointMap.sheets[*]')
+    }
+    for (const ar of root.areas as unknown[]) {
+      assertObjectKeysAllowed(ar, ALLOWED_MP_POINT_MAP_AREA_KEYS, 'presentPointMap.areas[*]')
+    }
+    for (const pt of root.points as Array<Record<string, unknown>>) {
+      const ptRec = assertObjectKeysAllowed(
+        pt,
+        ALLOWED_MP_POINT_MAP_POINT_KEYS,
+        'presentPointMap.points[*]',
+      )
+      assertObjectKeysAllowed(ptRec.type, ALLOWED_MP_TYPE_KEYS, 'presentPointMap.points[*].type')
+      if (ptRec.product) {
+        assertObjectKeysAllowed(
+          ptRec.product,
+          ALLOWED_MP_POINT_MAP_PRODUCT_KEYS,
+          'presentPointMap.points[*].product',
+        )
+      }
+    }
+    for (const leg of root.legend as unknown[]) {
+      assertObjectKeysAllowed(leg, ALLOWED_MP_POINT_MAP_LEGEND_KEYS, 'presentPointMap.legend[*]')
+    }
+    for (const rm of root.rooms as Array<Record<string, unknown>>) {
+      const rmRec = assertObjectKeysAllowed(
+        rm,
+        ALLOWED_MP_POINT_MAP_ROOM_KEYS,
+        'presentPointMap.rooms[*]',
+      )
+      for (const ln of rmRec.lines as Array<Record<string, unknown>>) {
+        const lnRec = assertObjectKeysAllowed(
+          ln,
+          ALLOWED_MP_POINT_MAP_ROOM_LINE_KEYS,
+          'presentPointMap.rooms[*].lines[*]',
+        )
+        assertObjectKeysAllowed(
+          lnRec.type,
+          ALLOWED_MP_TYPE_KEYS,
+          'presentPointMap.rooms[*].lines[*].type',
+        )
+      }
+    }
+    const summaryRec = assertObjectKeysAllowed(
+      root.summary,
+      ALLOWED_MP_POINT_MAP_SUMMARY_KEYS,
+      'presentPointMap.summary',
+    )
+    for (const cat of summaryRec.categories as unknown[]) {
+      assertObjectKeysAllowed(
+        cat,
+        ALLOWED_MP_POINT_MAP_CATEGORY_KEYS,
+        'presentPointMap.summary.categories[*]',
+      )
+    }
+    if (root.quote) {
+      assertObjectKeysAllowed(root.quote, ALLOWED_MP_POINT_MAP_QUOTE_KEYS, 'presentPointMap.quote')
+    }
+    assertZeroSecrets(outs[0], 'presentPointMap')
+  })
+
+  it('presentShareConfig (经 parseShareConfig) 满足 3 组差分无干涉并剔除 passwordHash', () => {
+    const rawInputs = SECRET_PAIRS.map((s) => ({
+      enabled: true,
+      token: 'share_guard_token_1234',
+      role: 'read',
+      expiresAt: null,
+      passwordHash: s.passwordHash,
+      cost: s.cost,
+      jdSkuId: s.jdSkuId,
+      poisonKey: s.poisonStr,
+    }))
+    for (let i = 1; i < rawInputs.length; i += 1) {
+      expect(stripSensitiveDeep(rawInputs[0])).toStrictEqual(stripSensitiveDeep(rawInputs[i]))
+    }
+
+    const outs = rawInputs.map((raw) => {
+      const out = presentShareConfig(parseShareConfig(raw))
+      expect(out.token).toBe('share_guard_token_1234')
+      expect(out.hasPassword).toBe(true)
+      return out
+    })
+    for (let i = 1; i < outs.length; i += 1) {
+      expect(outs[0]).toStrictEqual(outs[i])
+    }
+    assertObjectKeysAllowed(outs[0], ALLOWED_SHARE_CONFIG_KEYS, 'presentShareConfig')
+    assertZeroSecrets(outs[0], 'presentShareConfig')
   })
 })

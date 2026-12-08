@@ -56,6 +56,29 @@ const SERVER_SANITIZER_MODULES = new Set([
   'src/lib/product-jd.ts',
 ])
 
+/**
+ * AI 积分计费 / 内部 AI 工具元信息模块（仅允许读写 AI 消耗积分 `.cost` / `AiToolSpec.cost`，
+ * 严禁豁免 jdSkuId / jdUrl / jdAffiliateUrl / costSettings / grossMargin，
+ * 且机械校验严禁列入 src/app/、src/components/、src/lib/cached-data.ts、src/lib/mp/、src/lib/express-plan.ts、src/lib/twin3d-*）。
+ */
+const AI_BILLING_COST_MODULES = new Set([
+  'src/lib/usage-diagnostics.ts',
+  'src/plugins/ai-copilot/billing.ts',
+  'src/plugins/ai-copilot/chat-handler.ts',
+  'src/plugins/ai-copilot/conversations.ts',
+  'src/plugins/ai-copilot/core-ai.ts',
+  'src/plugins/ai-copilot/image-generation.ts',
+  'src/plugins/ai-copilot/reply-billing.ts',
+  'src/plugins/ai-copilot/templates.ts',
+  'src/plugins/ai-copilot/tools/admin-ai.ts',
+  'src/plugins/ai-copilot/tools/core-handlers.ts',
+  'src/plugins/ai-copilot/tools/point-map-ai.ts',
+  'src/plugins/ha-mcp/ai.ts',
+  'src/plugins/proposal/ai.ts',
+  'src/plugins/room-insights/ai.ts',
+  'src/plugins/smart-select/ai.ts',
+])
+
 function rel(filePath) {
   return path.relative(ROOT, filePath).split(path.sep).join('/')
 }
@@ -177,10 +200,90 @@ function extractRuntimeImports(filePath, sourceFile) {
     .filter((resolved) => resolved && !/\.test\.(ts|tsx)$/.test(resolved))
 }
 
+function unwrapExpr(node) {
+  let cur = node
+  while (
+    cur &&
+    (ts.isParenthesizedExpression(cur) ||
+      ts.isAsExpression(cur) ||
+      ts.isTypeAssertionExpression(cur) ||
+      ts.isSatisfiesExpression(cur) ||
+      ts.isNonNullExpression(cur))
+  ) {
+    cur = cur.expression
+  }
+  return cur
+}
+
+/** 静态折叠字面量拼接（+）、模板字符串（`${'a'}${'b'}`）、已知局部常量及 `.join()`。 */
+function evalStaticString(node, constEnv) {
+  const cur = unwrapExpr(node)
+  if (!cur) return null
+  if (ts.isStringLiteralLike(cur)) return cur.text
+  if (ts.isIdentifier(cur)) return constEnv.get(cur.text) ?? null
+  if (ts.isBinaryExpression(cur) && cur.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = evalStaticString(cur.left, constEnv)
+    const right = evalStaticString(cur.right, constEnv)
+    return left !== null && right !== null ? left + right : null
+  }
+  if (ts.isTemplateExpression(cur)) {
+    let out = cur.head.text
+    for (const span of cur.templateSpans) {
+      const part = evalStaticString(span.expression, constEnv)
+      if (part === null) return null
+      out += part + span.literal.text
+    }
+    return out
+  }
+  if (
+    ts.isCallExpression(cur) &&
+    ts.isPropertyAccessExpression(cur.expression) &&
+    cur.expression.name.text === 'join' &&
+    ts.isArrayLiteralExpression(cur.expression.expression) &&
+    cur.arguments.length <= 1
+  ) {
+    const sep = cur.arguments[0] ? evalStaticString(cur.arguments[0], constEnv) : ','
+    if (sep === null) return null
+    const parts = []
+    for (const el of cur.expression.expression.elements) {
+      const val = evalStaticString(el, constEnv)
+      if (val === null) return null
+      parts.push(val)
+    }
+    return parts.join(sep)
+  }
+  return null
+}
+
+function getPropertyKeyName(nameNode, constEnv) {
+  if (!nameNode) return null
+  if (
+    ts.isIdentifier(nameNode) ||
+    ts.isStringLiteralLike(nameNode) ||
+    ts.isPrivateIdentifier(nameNode)
+  ) {
+    return nameNode.text
+  }
+  if (ts.isComputedPropertyName(nameNode)) {
+    return evalStaticString(nameNode.expression, constEnv)
+  }
+  return null
+}
+
 function findRuntimeForbiddenHit(filePath, sourceFile, forbiddenTokens) {
+  const substringTokens = forbiddenTokens.filter((t) => t !== 'cost')
+  const checkExactCost = forbiddenTokens.includes('cost')
   let hit = null
-  function visit(node) {
+
+  function setHit(token, node) {
+    if (hit) return
+    const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
+    hit = { token, line: line + 1 }
+  }
+
+  function visit(node, constEnv) {
     if (hit || isPureTypeAstNode(node)) return
+
     if (
       ts.isIdentifier(node) ||
       ts.isStringLiteralLike(node) ||
@@ -190,17 +293,124 @@ function findRuntimeForbiddenHit(filePath, sourceFile, forbiddenTokens) {
       ts.isTemplateTail(node)
     ) {
       const text = node.text
-      for (const token of forbiddenTokens) {
+      for (const token of substringTokens) {
         if (text.includes(token)) {
-          const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
-          hit = { token, line: line + 1 }
+          setHit(token, node)
           return
         }
       }
     }
-    ts.forEachChild(node, visit)
+
+    // 静态折叠表达式：+ 拼接、含插值纯静态模板、局部常量与 `.join()` 拼接
+    if (
+      (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) ||
+      ts.isTemplateExpression(node) ||
+      ts.isCallExpression(node)
+    ) {
+      const folded = evalStaticString(node, constEnv)
+      if (folded !== null) {
+        for (const token of substringTokens) {
+          if (folded.includes(token)) {
+            setHit(token, node)
+            return
+          }
+        }
+        if (checkExactCost && folded === 'cost') {
+          setHit('cost', node)
+          return
+        }
+      }
+    }
+
+    if (checkExactCost) {
+      if (ts.isPropertyAccessExpression(node) && node.name.text === 'cost') {
+        setHit('cost', node)
+        return
+      }
+      if (ts.isElementAccessExpression(node) && node.argumentExpression) {
+        if (evalStaticString(node.argumentExpression, constEnv) === 'cost') {
+          setHit('cost', node)
+          return
+        }
+      }
+      if (ts.isBindingElement(node)) {
+        const keyName = node.propertyName
+          ? getPropertyKeyName(node.propertyName, constEnv)
+          : ts.isIdentifier(node.name)
+            ? node.name.text
+            : null
+        if (keyName === 'cost') {
+          setHit('cost', node)
+          return
+        }
+      }
+      if (ts.isPropertyAssignment(node) && getPropertyKeyName(node.name, constEnv) === 'cost') {
+        setHit('cost', node)
+        return
+      }
+      if (ts.isShorthandPropertyAssignment(node) && node.name.text === 'cost') {
+        setHit('cost', node)
+        return
+      }
+      if (ts.isEnumMember(node)) {
+        const memberName = getPropertyKeyName(node.name, constEnv)
+        const memberVal = node.initializer ? evalStaticString(node.initializer, constEnv) : null
+        if (memberName === 'cost' || memberVal === 'cost') {
+          setHit('cost', node)
+          return
+        }
+      }
+      if (ts.isCallExpression(node)) {
+        for (const arg of node.arguments) {
+          if (evalStaticString(arg, constEnv) === 'cost') {
+            setHit('cost', node)
+            return
+          }
+        }
+      }
+    }
+
+    // 追踪局部常量/变量中转（如 const k = 'co' + 'st'; p[k]）并继续检查解构绑定（const { cost } = p）
+    if (ts.isVariableDeclaration(node)) {
+      if (node.initializer) {
+        visit(node.initializer, constEnv)
+        if (hit) return
+        if (ts.isIdentifier(node.name)) {
+          const val = evalStaticString(node.initializer, constEnv)
+          if (val !== null) constEnv.set(node.name.text, val)
+          else constEnv.delete(node.name.text)
+        }
+      }
+      if (!ts.isIdentifier(node.name)) {
+        visit(node.name, constEnv)
+      }
+      return
+    }
+
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      visit(node.right, constEnv)
+      if (hit) return
+      if (ts.isIdentifier(node.left)) {
+        const val = evalStaticString(node.right, constEnv)
+        if (val !== null) constEnv.set(node.left.text, val)
+        else constEnv.delete(node.left.text)
+      }
+      visit(node.left, constEnv)
+      return
+    }
+
+    const nextEnv =
+      ts.isBlock(node) ||
+      ts.isFunctionLike(node) ||
+      ts.isCaseClause(node) ||
+      ts.isDefaultClause(node)
+        ? new Map(constEnv)
+        : constEnv
+
+    ts.forEachChild(node, (child) => visit(child, nextEnv))
   }
-  visit(sourceFile)
+
+  visit(sourceFile, new Map())
   return hit
 }
 
@@ -423,6 +633,27 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
     )
   }
 
+  for (const modPath of AI_BILLING_COST_MODULES) {
+    assert(
+      !modPath.startsWith('src/app/') &&
+        !modPath.startsWith('src/components/') &&
+        !modPath.startsWith('src/documents/') &&
+        !modPath.startsWith('src/collections/') &&
+        modPath !== 'src/lib/cached-data.ts' &&
+        !modPath.startsWith('src/lib/mp/') &&
+        modPath !== 'src/lib/express-plan.ts' &&
+        !modPath.startsWith('src/lib/twin3d-'),
+      `AI_BILLING_COST_MODULES 禁止列入公开路由/组件/序列化模块：${modPath}`,
+    )
+    const modAbs = path.join(ROOT, modPath)
+    assert(fs.existsSync(modAbs), `AI_BILLING_COST_MODULES 模块不存在：${modPath}`)
+    const head = fs.readFileSync(modAbs, 'utf8').slice(0, 200)
+    assert(
+      !/['"]use client['"]/.test(head),
+      `AI_BILLING_COST_MODULES 禁止列入客户端组件：${modPath}`,
+    )
+  }
+
   const forbiddenPublicTokens = [
     'jdSkuId',
     'jdItemId',
@@ -434,8 +665,10 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
     'search.jd.com',
     'costSettings',
     'grossMargin',
+    'cost',
   ]
-  const costTokens = ['costSettings', 'grossMargin']
+  const sanitizerCostTokens = ['cost', 'costSettings', 'grossMargin']
+  const schemaCostTokens = ['costSettings', 'grossMargin']
 
   const astCheckedFiles = [...new Set([...reachable, path.join(ROOT, 'src/payload-types.ts')])]
     .filter((f) => fs.existsSync(f))
@@ -445,14 +678,19 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
     const relPath = rel(file)
     const sf = getAst(file)
     if (SERVER_SANITIZER_MODULES.has(relPath)) {
-      const costHit = findRuntimeForbiddenHit(file, sf, costTokens)
+      const tokens =
+        relPath === 'src/collections/Products.ts' ? schemaCostTokens : sanitizerCostTokens
+      const costHit = findRuntimeForbiddenHit(file, sf, tokens)
       assert(
         !costHit,
         `服务端脱敏模块出现未预期成本敏感标识 "${costHit?.token}"：${relPath}:${costHit?.line}`,
       )
       continue
     }
-    const hit = findRuntimeForbiddenHit(file, sf, forbiddenPublicTokens)
+    const tokens = AI_BILLING_COST_MODULES.has(relPath)
+      ? forbiddenPublicTokens.filter((t) => t !== 'cost')
+      : forbiddenPublicTokens
+    const hit = findRuntimeForbiddenHit(file, sf, tokens)
     assert(
       !hit,
       `AST 默认拒绝拦截：公开可达运行时节点出现敏感标识 "${hit?.token}"：${relPath}:${hit?.line}`,
