@@ -228,23 +228,29 @@ export async function syncQuoteWithPointMap(
         : null)
     if (keep) {
       const keepProductId = mediaId(keep.product)
+      const isSameProduct = keepProductId === p.id
       const keepProduct = keepProductId ? byId.get(keepProductId) : undefined
-      // 历史报价行手工换过同类型号 B（keepProductId !== p.id）但缺 shortName 快照时，
-      // 缺失的展示/型号字段只能回退实际保留的产品 B（keepProduct），绝不借用点位型号 A（p）（#282）。
-      const fallbackProduct =
-        keepProductId && keepProductId !== p.id ? keepProduct : (keepProduct ?? p)
+      // 历史报价行手工换过同类型号 B（keepProductId !== p.id）或原绑定产品已从产品库删除
+      // （keepProductId === null 或 byId 中已无该产品）时，缺失字段只能回退该历史行快照或其原产品 keepProduct，
+      // 绝不把点位型号 A（p）的 name / shortName / sku / price / product 混写到 B 行（#282, #373）。
+      const fallbackProduct = isSameProduct ? (keepProduct ?? p) : keepProduct
+      const keepName = typeof keep.name === 'string' && keep.name.trim() ? keep.name : null
       const keepShortName =
         typeof keep.shortName === 'string' && keep.shortName.trim() ? keep.shortName : null
+      const keepPrice =
+        typeof keep.price === 'number' && Number.isFinite(keep.price) ? keep.price : null
+      const skuTag = typeof keep.sku === 'string' && keep.sku.trim() ? keep.sku.trim() : null
+      const missingCatalogName = (skuTag ? `已删除产品（${skuTag}）` : '已删除产品').slice(0, 200)
       return {
         ...(keep.id ? { id: keep.id } : {}),
-        product: keepProductId ?? p.id,
+        product: keepProductId ?? null,
         deviceType: (keep.deviceType ?? fallbackProduct?.deviceType ?? row.deviceType) as never,
         image: mediaId(keep.image) ?? fallbackProduct?.image?.id ?? null,
-        name: keep.name || fallbackProduct?.name || p.name,
+        name: keepName ?? fallbackProduct?.name ?? (isSameProduct ? p.name : missingCatalogName),
         shortName: keepShortName ?? (fallbackProduct?.shortName?.trim() || null),
         sku: keep.sku ?? fallbackProduct?.sku ?? null,
         unit: keep.unit ?? fallbackProduct?.unit ?? null,
-        price: typeof keep.price === 'number' ? keep.price : (fallbackProduct?.price ?? p.price),
+        price: keepPrice ?? fallbackProduct?.price ?? (isSameProduct ? p.price : 0),
         quantity: row.count,
       }
     }
