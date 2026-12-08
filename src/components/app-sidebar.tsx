@@ -89,7 +89,7 @@ const settingsNav: readonly SidebarNavEntry[] = [
 ]
 
 /**
- * 侧栏分组收敛为 2 组（工作区 / 工具），减少分隔标题与视觉噪点（见 DESIGN.md）。
+ * 侧栏分组收敛为 2 组（工作区 / 工具），减少分隔标题与视觉噪点（历史设计稿见 docs/archive/DESIGN.md）。
  * `requires` 指向提供该入口的能力 id；能力被关闭时入口隐藏。
  */
 export const sidebarSections: readonly { title: string; items: readonly SidebarNavEntry[] }[] = [

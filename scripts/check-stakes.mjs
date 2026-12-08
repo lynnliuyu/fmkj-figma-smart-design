@@ -139,9 +139,38 @@ function isPermittedInternalFieldLine(relPath, trimmedLine, token) {
     )
   }
 
-  // 纯 URL 校验 / 规范化器，不组装任何对外 JSON 载荷
-  if (relPath === 'src/lib/product-jd.ts' && token !== 'costSettings' && token !== 'grossMargin') {
-    return true
+  // `src/lib/product-jd.ts` 仅允许精确的域名校验 / 后端入参解析与 /go/p 跳转归一化行，绝不整文件放行
+  if (relPath === 'src/lib/product-jd.ts' && !['costSettings', 'grossMargin'].includes(token)) {
+    return (
+      /^const (AFFILIATE_JD_HOSTS|SEARCH_JD_HOSTS) = new Set\(/.test(trimmedLine) ||
+      /^'(u\.jd\.com|union-click\.jd\.com|jingfen\.jd\.com)',?$/.test(trimmedLine) ||
+      trimmedLine.startsWith('export const jdUrlFromSku =') ||
+      trimmedLine.startsWith('export type JdFields =') ||
+      trimmedLine === "| { ok: false; field: 'jdSkuId' | 'jdUrl'; error: string }" ||
+      trimmedLine === 'if (!skuText && !urlText) return { ok: true, jdSkuId: null, jdUrl: null }' ||
+      trimmedLine === "field: 'jdSkuId'," ||
+      trimmedLine === "field: 'jdUrl'," ||
+      trimmedLine ===
+        'return { ok: true, jdSkuId: sku, jdUrl: (sku && jdUrlFromSku(sku)) || url }' ||
+      trimmedLine === 'jdSkuId: string | null' ||
+      trimmedLine === 'jdSkuId: numericSku,' ||
+      trimmedLine === 'jdSkuId: SKU_RE.test(raw) ? raw : null,' ||
+      trimmedLine === "kind: host === 'jingfen.jd.com' ? 'jingfen' : 'jd-url'," ||
+      trimmedLine === "if (host === 'u.jd.com' || host === 'union-click.jd.com') {" ||
+      trimmedLine === "return { ok: false, error: '请粘贴京东联盟链接、u.jd.com 短链或 itemId' }" ||
+      trimmedLine ===
+        "error: '仅支持以 https:// 开头的 jd.com（如 jingfen.jd.com / u.jd.com）链接'," ||
+      trimmedLine === 'materialId: `https://jingfen.jd.com/detail/${raw}.html`,' ||
+      trimmedLine ===
+        "return { ok: false, error: '输入格式无效，请粘贴合法的 jingfen / u.jd.com 链接或纯 itemId' }" ||
+      /^(jdAffiliateUrl|jdUrl|jdSkuId)\?: string \| null$/.test(trimmedLine) ||
+      /^(?:const standard = )?typeof product\.(jdAffiliateUrl|jdUrl) === 'string' \? normalizeJdUrl\(product\.\1\)/.test(
+        trimmedLine,
+      ) ||
+      trimmedLine ===
+        "const sku = typeof product.jdSkuId === 'string' ? product.jdSkuId.trim() : ''" ||
+      trimmedLine === 'return sku ? jdUrlFromSku(sku) : null'
+    )
   }
 
   // `/go/p/[id]` 服务端 302 跳转查表（本身强制 no-referrer / no-store，不透传给 JSON 响应）
@@ -266,18 +295,6 @@ runStake('Stake-1', '公开核心路由、退役壳、全仓活文档断链与�
     `(?<!docs/archive/)(?<!docs/)(?:^|[^\\w/.-])(${escapedNames})(?![\\w-])`,
   )
 
-  // 仅允许仍在 PR #370 并行独占边界内尚未改写注释的 7 处文件（共 8 行 DESIGN.md 注释），待 #370 合入后清零
-  const PENDING_PR370_DESIGN_REFS = new Set([
-    'desktop/src/main.js:39',
-    'desktop/src/renderer/pages.css:3',
-    'desktop/src/window-chrome.js:15',
-    'src/app/(frontend)/styles.css:243',
-    'src/app/(frontend)/styles.css:855',
-    'src/components/app-sidebar.tsx:92',
-    'src/components/page-header.tsx:43',
-    'src/themes/fanmeng/fanmengTheme.ts:7',
-  ])
-
   const liveFiles = [
     'AGENTS.md',
     'CLAUDE.md',
@@ -308,9 +325,10 @@ runStake('Stake-1', '公开核心路由、退役壳、全仓活文档断链与�
     for (let i = 0; i < lines.length; i += 1) {
       const m = lines[i].match(staleLinkRe)
       if (!m) continue
-      const loc = `${relPath}:${i + 1}`
-      if (PENDING_PR370_DESIGN_REFS.has(loc)) continue
-      assert(false, `活文档/源码/脚本出现指向已归档根目录旧文件的断链 "${m[1]}"：${loc}`)
+      assert(
+        false,
+        `活文档/源码/脚本出现指向已归档根目录旧文件的断链 "${m[1]}"：${relPath}:${i + 1}`,
+      )
     }
   }
 
@@ -326,12 +344,17 @@ runStake('Stake-1', '公开核心路由、退役壳、全仓活文档断链与�
     twin3dStatus = `twin3d=${twin3dMb.toFixed(2)}MiB`
   }
 
-  return `rootMd=${rootMd.length}/5, liveFiles=${liveFiles.length} clean (8 #370-scoped refs allowlisted), public=${publicMb.toFixed(1)}MiB, ${twin3dStatus}`
+  return `rootMd=${rootMd.length}/5, liveFiles=${liveFiles.length} clean (0 broken links, 0 allowlist), public=${publicMb.toFixed(1)}MiB, ${twin3dStatus}`
 })
 
 // Stake 2: 沿所有公开入口自动追踪 `@/` 与相对 `import` 依赖图，彻底消灭载荷装配层盲区
 runStake('Stake-2', '公开入口全依赖图追踪零敏感字段泄露与 /go/p/[id] 隐私头护栏', () => {
+  const rootPublicFiles = ['src/app/manifest.ts', 'src/app/sitemap.ts', 'src/app/robots.ts']
+    .map((p) => path.join(ROOT, p))
+    .filter((p) => fs.existsSync(p))
+
   const entryFiles = [
+    ...rootPublicFiles,
     ...walkFiles(
       path.join(ROOT, 'src/app/(frontend)'),
       (f) => /\.(ts|tsx)$/.test(f) && !/\.test\.(ts|tsx)$/.test(f),
