@@ -6,13 +6,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+const setThemeMock = vi.fn()
+let currentResolvedTheme: 'light' | 'dark' = 'light'
+
 vi.mock('next/navigation', () => ({
   usePathname: () => '/projects',
   useRouter: () => ({ push: vi.fn(), back: vi.fn(), forward: vi.fn() }),
 }))
 
 vi.mock('next-themes', () => ({
-  useTheme: () => ({ theme: 'light', resolvedTheme: 'light', setTheme: vi.fn() }),
+  useTheme: () => ({
+    theme: currentResolvedTheme,
+    resolvedTheme: currentResolvedTheme,
+    setTheme: setThemeMock,
+  }),
 }))
 
 vi.mock('next/dynamic', () => ({
@@ -53,22 +60,32 @@ const PLUGINS: SidebarPlugin[] = [
 ]
 
 function MutexProbe() {
-  const { activeRightPanel, toggleRightPanel } = useWorkspaceChrome()
+  const { activeRightPanel, toggleRightPanel, setImmersiveFullscreen } = useWorkspaceChrome()
   return (
     <div>
       <span data-testid="active-panel">{activeRightPanel}</span>
       <button type="button" data-testid="open-detail" onClick={() => toggleRightPanel('detail')}>
         开详情
       </button>
+      <button
+        type="button"
+        data-testid="enter-immersive"
+        onClick={() => setImmersiveFullscreen(true)}
+      >
+        进入全屏
+      </button>
     </div>
   )
 }
 
-describe('WorkspaceShell (Linear 融合壳)', () => {
+describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
   let container: HTMLDivElement
   let root: Root
 
   beforeEach(() => {
+    setThemeMock.mockReset()
+    currentResolvedTheme = 'light'
+    localStorage.clear()
     if (!globalThis.ResizeObserver) {
       globalThis.ResizeObserver = class ResizeObserver {
         observe() {}
@@ -87,6 +104,7 @@ describe('WorkspaceShell (Linear 融合壳)', () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    delete document.documentElement.dataset.splitDragging
   })
 
   async function renderShell() {
@@ -97,7 +115,15 @@ describe('WorkspaceShell (Linear 融合壳)', () => {
           brand={{ name: '测试公司', logo: null }}
           plugins={PLUGINS}
           ai={{ credits: 100 }}
-          projects={[]}
+          projects={[
+            {
+              id: 'proj-demo-1',
+              name: '113.4㎡ 改善三居 · 示范项目',
+              customerName: '林业主',
+              platform: 'aqara',
+              pointCount: 58,
+            },
+          ]}
           aiSession={{ plugins: [], projects: [], credits: 100, configured: true, userId: 'u1' }}
           showOperatorReports={false}
         >
@@ -175,5 +201,153 @@ describe('WorkspaceShell (Linear 融合壳)', () => {
     } finally {
       nonModalDrawer.remove()
     }
+  })
+
+  it('支持 Cmd/Ctrl+J 切换浅色/深色主题，焦点在输入框与 contentEditable 内不误触', async () => {
+    await renderShell()
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', metaKey: true, bubbles: true }))
+    })
+    expect(setThemeMock).toHaveBeenCalledTimes(1)
+    expect(setThemeMock).toHaveBeenLastCalledWith('dark')
+
+    const input = document.createElement('input')
+    const textarea = document.createElement('textarea')
+    const editable = document.createElement('div')
+    editable.setAttribute('contenteditable', 'true')
+    document.body.append(input, textarea, editable)
+
+    try {
+      for (const el of [input, textarea, editable]) {
+        el.focus()
+        await act(async () => {
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true }))
+        })
+      }
+      expect(setThemeMock).toHaveBeenCalledTimes(1)
+    } finally {
+      input.remove()
+      textarea.remove()
+      editable.remove()
+    }
+  })
+
+  it('侧栏折叠态持久化到 localStorage，且展示最近项目快捷入口', async () => {
+    await renderShell()
+    expect(container.querySelector('[data-slot="sidebar-recent-projects"]')?.textContent).toContain(
+      '113.4㎡ 改善三居 · 示范项目',
+    )
+
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[data-slot="sidebar-collapse-toggle"]',
+    )!
+    expect(toggle).toBeTruthy()
+    await act(async () => toggle.click())
+
+    expect(localStorage.getItem('fmkj:sidebar-collapsed')).toBe('1')
+    expect(
+      container.querySelector('[data-slot="openui-sidebar"]')?.getAttribute('data-collapsed'),
+    ).toBe('true')
+  })
+
+  it('展开 AI 副驾时提供可拖拽分屏分隔条并持久化宽度；进入 immersiveFullscreen 时隐藏侧栏与顶栏', async () => {
+    await renderShell()
+
+    const aiButton = container.querySelector<HTMLButtonElement>('[data-slot="ai-dock-toggle"]')!
+    await act(async () => aiButton.click())
+
+    const resizer = container.querySelector<HTMLDivElement>('[data-slot="ai-split-resizer"]')!
+    expect(resizer).toBeTruthy()
+    expect(resizer.getAttribute('aria-valuemin')).toBe('320')
+    expect(resizer.getAttribute('aria-valuemax')).toBe('560')
+
+    await act(async () => {
+      resizer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+    })
+    expect(localStorage.getItem('fmkj:ai-pane-width')).toBe('420')
+
+    // 指针拖拽期间设置 data-split-dragging 屏蔽 iframe 吞鼠，松手或取消后必定还原
+    await act(async () => {
+      resizer.dispatchEvent(
+        new PointerEvent('pointerdown', { button: 0, clientX: 800, bubbles: true }),
+      )
+    })
+    expect(document.documentElement.dataset.splitDragging).toBe('true')
+    expect(resizer.dataset.dragging).toBe('true')
+    await act(async () => {
+      window.dispatchEvent(new PointerEvent('pointercancel'))
+    })
+    expect(document.documentElement.dataset.splitDragging).toBeUndefined()
+    expect(resizer.dataset.dragging).toBe('false')
+
+    // Escape 取消拖拽时同步还原 --ai-pane-width 与 aria-valuenow 到拖拽前宽度（420）
+    const split = container.querySelector<HTMLDivElement>('[data-slot="workspace-split"]')!
+    const panel = container.querySelector<HTMLElement>('[data-slot="ai-dock-panel"]')!
+    vi.spyOn(split, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 1200,
+      bottom: 800,
+      width: 1200,
+      height: 800,
+      toJSON: () => ({}),
+    })
+    const origRaf = window.requestAnimationFrame
+    window.requestAnimationFrame = (cb) => {
+      cb(16)
+      return 1
+    }
+    try {
+      await act(async () => {
+        resizer.dispatchEvent(
+          new PointerEvent('pointerdown', { button: 0, clientX: 780, bubbles: true }),
+        )
+        window.dispatchEvent(new PointerEvent('pointermove', { clientX: 700 }))
+      })
+      expect(resizer.getAttribute('aria-valuenow')).toBe('500')
+      expect(panel.style.getPropertyValue('--ai-pane-width')).toBe('500px')
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      })
+      expect(document.documentElement.dataset.splitDragging).toBeUndefined()
+      expect(resizer.dataset.dragging).toBe('false')
+      expect(resizer.getAttribute('aria-valuenow')).toBe('420')
+      expect(panel.style.getPropertyValue('--ai-pane-width')).toBe('420px')
+      expect(localStorage.getItem('fmkj:ai-pane-width')).toBe('420')
+    } finally {
+      window.requestAnimationFrame = origRaf
+    }
+
+    // 组件拖拽中卸载时，同步清理 data-split-dragging 并移除 resizer 的 data-dragging 属性
+    await act(async () => {
+      resizer.dispatchEvent(
+        new PointerEvent('pointerdown', { button: 0, clientX: 780, bubbles: true }),
+      )
+    })
+    expect(document.documentElement.dataset.splitDragging).toBe('true')
+    expect(resizer.dataset.dragging).toBe('true')
+    await act(async () => {
+      root.unmount()
+    })
+    expect(document.documentElement.dataset.splitDragging).toBeUndefined()
+    expect(resizer.hasAttribute('data-dragging')).toBe(false)
+
+    // 重新挂载以继续校验 immersiveFullscreen
+    root = createRoot(container)
+    await renderShell()
+
+    const immersiveBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="enter-immersive"]',
+    )!
+    await act(async () => immersiveBtn.click())
+    expect(
+      container.querySelector('[data-slot="workspace-card"]')?.getAttribute('data-immersive'),
+    ).toBe('true')
+    expect(container.querySelector('[data-slot="openui-sidebar"]')).toBeNull()
+    expect(container.querySelector('[data-slot="workspace-topbar"]')).toBeNull()
   })
 })

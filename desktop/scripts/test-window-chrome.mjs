@@ -13,14 +13,14 @@ const {
   windowBackgroundFor,
 } = require('../src/window-chrome.js')
 
-test('Windows 使用 hidden 标题栏 + Apple HIG 覆盖层，并隐藏老式菜单栏', () => {
+test('Windows 使用 hidden 标题栏 + OpenUI 覆盖层，并隐藏老式菜单栏', () => {
   const options = chromeOptionsFor('win32')
   assert.equal(options.titleBarStyle, 'hidden')
   assert.equal(options.autoHideMenuBar, true)
   assert.equal(options.titleBarOverlay.height, TITLE_BAR_HEIGHT)
   assert.ok(TITLE_BAR_HEIGHT >= 38 && TITLE_BAR_HEIGHT <= 40, '覆盖层高度应在 38–40px')
-  assert.equal(options.titleBarOverlay.color, '#f5f5f7', '默认 Apple 浅色顶栏底')
-  assert.equal(options.titleBarOverlay.symbolColor, '#1d1d1f', '默认 Apple 墨色图标')
+  assert.equal(options.titleBarOverlay.color, '#f2f3f6', '默认 OpenUI 浅色外框槽底')
+  assert.equal(options.titleBarOverlay.symbolColor, '#14151a', '默认 OpenUI 墨色图标')
 })
 
 test('macOS 使用 hiddenInset，红黄绿三点落在顶栏内', () => {
@@ -37,15 +37,18 @@ test('其它平台只隐藏菜单栏，不介入标题栏', () => {
   assert.equal(options.titleBarStyle, undefined)
 })
 
-test('覆盖层配色与窗口底色跟随 Apple HIG 浅色 / 深色双主题', () => {
+test('覆盖层配色与窗口底色跟随 OpenUI 浅色 / 深色双主题', () => {
   const light = titleBarOverlayFor('light')
   const dark = titleBarOverlayFor('dark')
   assert.equal(light.height, TITLE_BAR_HEIGHT)
   assert.equal(dark.height, TITLE_BAR_HEIGHT)
-  assert.equal(dark.color, '#1c1c1e', 'Apple 深色顶栏底')
-  assert.equal(dark.symbolColor, '#f5f5f7', 'Apple 深色亮字')
+  assert.equal(light.color, '#f2f3f6', 'OpenUI 浅色外框槽底')
+  assert.equal(dark.color, '#0a0b0e', 'OpenUI 深色外框槽底')
+  assert.equal(dark.symbolColor, '#f4f5f7', 'OpenUI 深色亮字')
   assert.equal(windowBackgroundFor('light'), WINDOW_BACKGROUNDS.light)
   assert.equal(windowBackgroundFor('dark'), WINDOW_BACKGROUNDS.dark)
+  assert.equal(WINDOW_BACKGROUNDS.light, '#f2f3f6')
+  assert.equal(WINDOW_BACKGROUNDS.dark, '#0a0b0e')
   assert.notEqual(light.color, dark.color, '深色模式不能沿用浅色底')
   assert.notEqual(light.symbolColor, dark.symbolColor)
   // 深色底必须够暗、图标必须够亮，否则右上角窗口按钮会发白 / 刺眼。

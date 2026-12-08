@@ -166,10 +166,10 @@
       --_astryx-pre-tempo-duration-slow-max: 935ms;
       --_astryx-motion-tempo: 1;
       --font-family-body:
-        -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'PingFang SC',
-        'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+        Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB',
+        'Microsoft YaHei', sans-serif;
       --font-family-heading:
-        -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC',
+        Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC',
         'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
       --font-family-code:
         ui-monospace, 'SF Mono', Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
@@ -192,50 +192,50 @@
       --color-syntax-diff-header: transparent;
       --color-syntax-added-marker: var(--color-syntax-punctuation);
       --color-syntax-removed-marker: var(--color-syntax-punctuation);
-      --color-background-surface: light-dark(#f5f5f7, #1c1c1e);
-      --color-background-body: light-dark(#f5f5f7, #000000);
-      --color-background-card: light-dark(#ffffff, #1c1c1e);
-      --color-background-popover: light-dark(#ffffff, #2c2c2e);
-      --color-background-muted: light-dark(#eaeaef, #2c2c2e);
-      --color-accent: light-dark(#0071e3, #0071e3);
-      --color-accent-muted: light-dark(#e5f1fc, #0a84ff29);
-      --color-neutral: light-dark(#0000000d, #ffffff14);
+      --color-background-surface: light-dark(#ffffff, #14161b);
+      --color-background-body: light-dark(#f2f3f6, #0a0b0e);
+      --color-background-card: light-dark(#ffffff, #14161b);
+      --color-background-popover: light-dark(#ffffff, #20242c);
+      --color-background-muted: light-dark(#eaecf0, #262b35);
+      --color-accent: light-dark(#1d5ce6, #1d5ce6);
+      --color-accent-muted: light-dark(#ebf2ff, #3b82f629);
+      --color-neutral: light-dark(#14151a0d, #ffffff14);
       --color-overlay: light-dark(#00000080, #000000cc);
-      --color-overlay-hover: light-dark(#0000000a, #ffffff0f);
-      --color-overlay-pressed: light-dark(#00000014, #ffffff1a);
-      --color-text-primary: light-dark(#1d1d1f, #f5f5f7);
-      --color-text-secondary: light-dark(#55555a, #aeaeb2);
-      --color-text-disabled: light-dark(#6e6e73, #8e8e93);
-      --color-text-accent: light-dark(#005bb5, #66b0ff);
+      --color-overlay-hover: light-dark(#14151a0e, #ffffff10);
+      --color-overlay-pressed: light-dark(#14151a17, #ffffff1c);
+      --color-text-primary: light-dark(#14151a, #f4f5f7);
+      --color-text-secondary: light-dark(#545864, #a5aab6);
+      --color-text-disabled: light-dark(#5c606d, #959ba8);
+      --color-text-accent: light-dark(#1d4ed8, #7db2ff);
       --color-on-dark: #ffffff;
       --color-on-light: #111111;
       --color-on-accent: light-dark(#ffffff, #ffffff);
       --color-on-success: light-dark(#ffffff, #111111);
       --color-on-error: light-dark(#ffffff, #111111);
       --color-on-warning: #111111;
-      --color-info: light-dark(#0071e3, #0a84ff);
-      --color-info-muted: light-dark(#e8f2fc, #0a84ff24);
+      --color-info: light-dark(#1d5ce6, #3b82f6);
+      --color-info-muted: light-dark(#ebf2ff, #3b82f629);
       --color-on-info: light-dark(#ffffff, #ffffff);
-      --color-text-info: light-dark(#005bb5, #66b0ff);
-      --color-text-success: light-dark(#16652b, #4cd964);
-      --color-text-warning: light-dark(#8a4d00, #ffb340);
-      --color-text-error: light-dark(#c7221b, #ff6961);
-      --color-on-info-muted: light-dark(#004a99, #99ccff);
-      --color-on-success-muted: light-dark(#145a26, #6ae27d);
-      --color-on-warning-muted: light-dark(#703e00, #ffc266);
-      --color-on-error-muted: light-dark(#9e1a14, #ff8a84);
-      --color-icon-accent: light-dark(#0071e3, #0a84ff);
-      --color-icon-primary: light-dark(#1d1d1f, #f5f5f7);
-      --color-icon-secondary: light-dark(#55555a, #aeaeb2);
-      --color-icon-disabled: light-dark(#6e6e73, #8e8e93);
-      --color-success: light-dark(#34c759, #30d158);
-      --color-warning: light-dark(#ff9500, #ff9f0a);
-      --color-error: light-dark(#ff3b30, #ff453a);
-      --color-success-muted: light-dark(#e8f9ed, #30d15824);
-      --color-error-muted: light-dark(#ffebea, #ff453a24);
-      --color-warning-muted: light-dark(#fff4e0, #ff9f0a24);
-      --color-border: light-dark(#00000010, #ffffff17);
-      --color-border-emphasized: light-dark(#0000001f, #ffffff26);
+      --color-text-info: light-dark(#1d4ed8, #7db2ff);
+      --color-text-success: light-dark(#156a36, #4ade80);
+      --color-text-warning: light-dark(#8f4f00, #fbbf24);
+      --color-text-error: light-dark(#c4221b, #ff7b72);
+      --color-on-info-muted: light-dark(#1d4ed8, #93c5fd);
+      --color-on-success-muted: light-dark(#145a2d, #6ee7b7);
+      --color-on-warning-muted: light-dark(#784200, #fcd34d);
+      --color-on-error-muted: light-dark(#9e1a14, #fca5a5);
+      --color-icon-accent: light-dark(#1d5ce6, #60a5fa);
+      --color-icon-primary: light-dark(#14151a, #f4f5f7);
+      --color-icon-secondary: light-dark(#545864, #a5aab6);
+      --color-icon-disabled: light-dark(#5c606d, #959ba8);
+      --color-success: light-dark(#16a34a, #22c55e);
+      --color-warning: light-dark(#d97706, #f59e0b);
+      --color-error: light-dark(#dc2626, #ef4444);
+      --color-success-muted: light-dark(#e8f7ee, #22c55e26);
+      --color-error-muted: light-dark(#fdeceb, #ef444426);
+      --color-warning-muted: light-dark(#fef3e0, #f59e0b26);
+      --color-border: light-dark(#14151a14, #ffffff17);
+      --color-border-emphasized: light-dark(#14151a26, #ffffff29);
       --color-skeleton: light-dark(#f1f1f1, #525252);
       --color-shadow: light-dark(#0000001a, #0000004d);
       --color-tint-hover: light-dark(#000000, #ffffff);
@@ -282,7 +282,7 @@
       --radius-none: 0px;
       --radius-inner: 8px;
       --radius-element: 10px;
-      --radius-container: 16px;
+      --radius-container: 18px;
       --radius-page: 1.75rem;
       --radius-full: 9999px;
       --shadow-low:
@@ -297,8 +297,8 @@
         0 4px 6px light-dark(oklch(0 0 0 / 10%), oklch(0 0 0 / 50%)),
         0 12px 24px light-dark(oklch(0 0 0 / 15%), oklch(0 0 0 / 70%)),
         inset 0 0 0 1px light-dark(transparent, oklch(1 0 0 / 15%));
-      --shadow-inset-hover: inset 0px 0px 0px 2px #0071e340;
-      --shadow-inset-selected: inset 0px 0px 0px 2px #0071e380;
+      --shadow-inset-hover: inset 0px 0px 0px 2px #1d5ce640;
+      --shadow-inset-selected: inset 0px 0px 0px 2px #1d5ce680;
       --shadow-inset-success: inset 0px 0px 0px 2px #2f7d334d;
       --shadow-inset-warning: inset 0px 0px 0px 2px #f8d36a4d;
       --shadow-inset-error: inset 0px 0px 0px 2px #de47454d;

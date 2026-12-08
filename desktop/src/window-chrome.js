@@ -12,19 +12,19 @@
 const TITLE_BAR_HEIGHT = 40
 
 /**
- * Apple HIG 浅色与深色两套原生覆盖层配色（与 styles.css 的 Apple tokens 严格一致）。
- * Light: topbar/sidebar #f5f5f7 + ink #1d1d1f
- * Dark:  topbar/sidebar #1c1c1e + ink #f5f5f7
+ * OpenUI 桌面工作台浅色与深色两套原生覆盖层配色（与 styles.css 的 OpenUI 外框槽 tokens 严格一致）。
+ * Light: outer shell well #f2f3f6 + ink #14151a
+ * Dark:  outer shell well #0a0b0e + ink #f4f5f7
  */
 const TITLE_BAR_THEMES = Object.freeze({
-  light: Object.freeze({ color: '#f5f5f7', symbolColor: '#1d1d1f' }),
-  dark: Object.freeze({ color: '#1c1c1e', symbolColor: '#f5f5f7' }),
+  light: Object.freeze({ color: '#f2f3f6', symbolColor: '#14151a' }),
+  dark: Object.freeze({ color: '#0a0b0e', symbolColor: '#f4f5f7' }),
 })
 
-/** 窗口启动/创建底色（与 Light --canvas / Dark --canvas 一致，消除切屏闪黑/闪白）。 */
+/** 窗口启动/创建底色（与 Light/Dark --openui-shell-well 一致，消除切屏闪黑/闪白）。 */
 const WINDOW_BACKGROUNDS = Object.freeze({
-  light: '#f5f5f7',
-  dark: '#000000',
+  light: '#f2f3f6',
+  dark: '#0a0b0e',
 })
 
 /** 只接受 light / dark，其它一律 null（IPC 边界不信任网页传值）。 */

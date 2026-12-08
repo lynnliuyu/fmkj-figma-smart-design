@@ -11,7 +11,7 @@ export function AiPageFallback(props: AiDockProps) {
   return (
     <section
       data-slot="ai-page"
-      className="mx-auto h-[calc(100svh-8rem)] w-full max-w-5xl min-w-0 overflow-hidden"
+      className="full-bleed-page flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden"
     >
       <AiSidebarDock
         {...props}

@@ -19,11 +19,11 @@
    连带把 astryx.css 自带的层序声明 `@layer reset, astryx-base, astryx-theme;` 也提前，
    从而让上面那条层序语句失效（见 astryx-themes.ts 的说明）。 */
 @import '@astryxdesign/core/astryx.css';
-/* 2026-12-05（#291）：只保留本地品牌主题。2026-12-08（#369）：全面对齐 Apple HIG + Liquid Glass 双主题。
+/* 2026-12-05（#291）：只保留本地品牌主题。2026-12-08（#375）：升级为 OpenUI 桌面工作台双主题体系。
    主题由 src/astryx-themes.ts 统一登记。 */
 @import '../../themes/fanmeng/fanmeng.css';
 
-/* 主题 token 字体对齐 Apple SF Pro + PingFang SC，并在功能浮层与状态胶囊上应用 Apple System Semantic 规范。 */
+/* 主题 token 字体对齐 OpenUI（Inter + SF Pro + PingFang SC），状态胶囊严格满足 WCAG AA ≥ 5.2:1。 */
 @layer astryx-theme {
   :root {
     --font-family-body: var(--font-sans);
@@ -32,31 +32,31 @@
   [data-astryx-theme='fanmeng'] {
     --font-family-body: var(--font-sans);
     --font-family-heading: var(--font-sans);
-    --astryx-theme-neutral-color-status-fill-accent: light-dark(#0071e3, #0a84ff);
+    --astryx-theme-neutral-color-status-fill-accent: light-dark(#1d5ce6, #3b82f6);
   }
-  /* Apple System Semantic subtle status capsules (AA ≥ 5.2:1) */
+  /* OpenUI subtle semantic status capsules (AA ≥ 5.2:1) */
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='warning'] {
-    background-color: light-dark(rgb(255 149 0 / 0.14), rgb(255 159 10 / 0.18));
-    color: light-dark(#8a4d00, #ffb340);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(255 149 0 / 0.25), rgb(255 159 10 / 0.3));
+    background-color: light-dark(rgb(217 119 6 / 0.14), rgb(245 158 11 / 0.18));
+    color: light-dark(#8f4f00, #fbbf24);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(217 119 6 / 0.24), rgb(245 158 11 / 0.3));
   }
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='success'] {
-    background-color: light-dark(rgb(52 199 89 / 0.14), rgb(48 209 88 / 0.18));
-    color: light-dark(#16652b, #4cd964);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(52 199 89 / 0.25), rgb(48 209 88 / 0.3));
+    background-color: light-dark(rgb(22 163 74 / 0.12), rgb(34 197 94 / 0.18));
+    color: light-dark(#156a36, #4ade80);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(22 163 74 / 0.22), rgb(34 197 94 / 0.3));
   }
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='info'] {
-    background-color: light-dark(rgb(0 113 227 / 0.12), rgb(10 132 255 / 0.2));
-    color: light-dark(#004a99, #8cc4ff);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(0 113 227 / 0.22), rgb(10 132 255 / 0.32));
+    background-color: light-dark(rgb(29 92 230 / 0.11), rgb(59 130 246 / 0.2));
+    color: light-dark(#1d4ed8, #7db2ff);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(29 92 230 / 0.22), rgb(59 130 246 / 0.32));
   }
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='destructive'],
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='danger'] {
-    background-color: light-dark(rgb(255 59 48 / 0.13), rgb(255 69 58 / 0.18));
-    color: light-dark(#b31914, #ff8a84);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(255 59 48 / 0.24), rgb(255 69 58 / 0.32));
+    background-color: light-dark(rgb(220 38 38 / 0.12), rgb(239 68 68 / 0.18));
+    color: light-dark(#c4221b, #ff7b72);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(220 38 38 / 0.24), rgb(239 68 68 / 0.32));
   }
-  /* Functional Layer ONLY: Liquid Glass material on floating menus, popovers, and selectors */
+  /* Floating menus, popovers, and selectors */
   [data-astryx-theme='fanmeng']
     :is(
       .astryx-dropdown-menu,
@@ -71,13 +71,13 @@
       .astryx-top-nav-mega-menu
     ) {
     background-color: var(--glass-bg);
-    -webkit-backdrop-filter: blur(28px) saturate(1.45);
-    backdrop-filter: blur(28px) saturate(1.45);
+    -webkit-backdrop-filter: blur(24px) saturate(1.35);
+    backdrop-filter: blur(24px) saturate(1.35);
     border-color: var(--glass-border);
     box-shadow:
       inset 0 1px 0 var(--glass-specular),
-      0 14px 36px -8px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.52)),
-      0 2px 6px -1px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.28));
+      0 14px 36px -8px light-dark(rgb(20 21 26 / 0.12), rgb(0 0 0 / 0.56)),
+      0 2px 6px -1px light-dark(rgb(20 21 26 / 0.05), rgb(0 0 0 / 0.3));
   }
 }
 
@@ -215,16 +215,16 @@
   --radius-4xl: 24px;
   /*
    * 可交互控件边界（WCAG 2.1 非文本 ≥ 3:1）：
-   * Light #76767A（对比 #FFF 4.54:1，#F5F5F7 4.18:1）
-   * Dark  #636366（对比 #000 3.49:1，#1C1C1E 2.86 -> 用 #6C6C70 对 #1C1C1E 3.31:1）
+   * Light #6E727E（对比 #FFF 4.80:1，#F2F3F6 4.33:1）
+   * Dark  #7C8290（对比 #14161B 4.65:1，#262B35 3.69:1）
    */
   --color-workspace-ink: var(--foreground);
   --color-workspace-ink-dark: var(--foreground);
   --color-workspace-paper: var(--card);
   --color-workspace-canvas-dark: var(--background);
   --color-workspace-panel-dark: var(--card);
-  --color-workspace-outline: #76767a;
-  --color-workspace-outline-dark: #6c6c70;
+  --color-workspace-outline: #6e727e;
+  --color-workspace-outline-dark: #7c8290;
   --color-workspace-icon-surface: var(--muted);
   --color-workspace-icon-surface-dark: var(--muted);
   --shadow-2xs: 0 1px 1px 0 rgb(0 0 0 / 0.03);
@@ -262,115 +262,174 @@
 }
 
 /*
- * Apple HIG + Liquid Glass 浅/深双主题语义变量（#369）。
- * Light: #F5F5F7 Grouped Canvas · #FFFFFF Card · rgb(0 0 0 / 0.06) Hairline · #0071E3 System Blue
- * Dark:  #000000 OLED Canvas    · #1C1C1E Card · #2C2C2E Popover            · #0071E3/#0A84FF System Blue
+ * OpenUI 浅/深双主题分层语义变量（#375，延续 #369 对比度红线）：
+ * Light: #F2F3F6 柔灰外框槽 · #FFFFFF 浮起圆角画布卡 · #F5F6F8 Sunk 凹陷卡 · #14151A 主墨 · #545864 次墨（≥6.0:1）
+ * Dark:  #0A0B0E 深石墨外框 · #14161B 浮起圆角画布卡 · #1B1E25 Sunk 凹陷卡 · #20242C 胶囊/浮层 · #F4F5F7 主墨 · #A5AAB6 次墨（≥6.1:1）
+ * 三件套实测对比度：
+ * - caret-color: Light #14151A (18.23:1) / Dark #F4F5F7 (14.26–16.59:1)
+ * - --scrollbar-thumb: Light #6E727E (4.33–4.80:1) / Dark #808694 (3.89–4.96:1)
+ * - ::selection: Light #1D5CE6 + #FFFFFF (5.64:1) / Dark #60A5FA + #0A0B0E (text 7.74:1, bg 6.12–7.12:1)
  */
 :root {
   color-scheme: light;
   --font-sans:
-    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', var(--font-inter), 'Noto Sans SC', ui-sans-serif,
-    sans-serif;
+    var(--font-inter), 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', ui-sans-serif, sans-serif;
+
+  /* OpenUI 签名分层表面令牌 */
+  --openui-shell-well: #f2f3f6;
+  --openui-surface: #ffffff;
+  --openui-popover: #ffffff;
+  --openui-sunk-light: #fafbfc;
+  --openui-sunk: #f5f6f8;
+  --openui-sunk-deep: #eaecf0;
+  --openui-highlight-subtle: rgb(20 21 26 / 0.03);
+  --openui-highlight: rgb(20 21 26 / 0.055);
+  --openui-highlight-strong: #e6e8ee;
+  --openui-chat-user-bg: #eceef2;
+  --openui-inverted-bg: #14151a;
+  --openui-text-inverted: #ffffff;
+  --openui-text-tertiary: #5c606d;
+  --openui-accent: #1d5ce6;
+  --openui-accent-soft: rgb(29 92 230 / 0.1);
+  --openui-accent-text: #1d4ed8;
+  --openui-success: #156a36;
+  --openui-success-bg: rgb(22 163 74 / 0.12);
+  --openui-alert: #8f4f00;
+  --openui-alert-bg: rgb(217 119 6 / 0.14);
+  --openui-dither-dot: rgb(20 21 26 / 0.1);
+  --openui-shadow-card: 0 1px 2px rgb(20 21 26 / 0.04), 0 4px 14px -4px rgb(20 21 26 / 0.05);
+  --openui-shadow-composer: 0 0 0 1px rgb(20 21 26 / 0.1), 0 8px 24px -6px rgb(20 21 26 / 0.1);
+
   --background: #ffffff;
-  --canvas: #f5f5f7;
-  --foreground: #1d1d1f;
-  --fg-secondary: #424245;
+  --canvas: #f2f3f6;
+  --foreground: #14151a;
+  --fg-secondary: #383b45;
   --card: #ffffff;
-  --card-foreground: #1d1d1f;
+  --card-foreground: #14151a;
   --popover: #ffffff;
-  --popover-foreground: #1d1d1f;
-  --primary: #0071e3;
+  --popover-foreground: #14151a;
+  --primary: #1d5ce6;
   --primary-foreground: #ffffff;
-  --secondary: #f5f5f7;
-  --secondary-foreground: #1d1d1f;
-  --muted: #e8e8ed;
-  /* 工作台正文/次级文案对比度的主驱动令牌（#6C727F → #55555a，Light ≥ 5.4:1） */
-  --muted-foreground: #55555a;
-  --subtle: #f5f5f7;
-  --accent: #e8e8ed;
-  --accent-foreground: #1d1d1f;
-  --border: rgb(0 0 0 / 0.06);
-  --border-strong: rgb(0 0 0 / 0.14);
-  --input: rgb(0 0 0 / 0.16);
-  --ring: #0071e3;
-  --sidebar: rgb(245 245 247 / 0.78);
-  --sidebar-solid: #f5f5f7;
-  --sidebar-foreground: #1d1d1f;
-  --sidebar-primary: #0071e3;
+  --secondary: #f5f6f8;
+  --secondary-foreground: #14151a;
+  --muted: #eaecf0;
+  /* 工作台正文/次级文案对比度主驱动令牌（#545864：Light 全表面 6.00:1–7.10:1） */
+  --muted-foreground: #545864;
+  --subtle: #f5f6f8;
+  --accent: #eaecf0;
+  --accent-foreground: #14151a;
+  --border: rgb(20 21 26 / 0.08);
+  --border-strong: rgb(20 21 26 / 0.18);
+  --input: rgb(20 21 26 / 0.2);
+  --ring: #1d5ce6;
+  --sidebar: #f2f3f6;
+  --sidebar-solid: #f2f3f6;
+  --sidebar-foreground: #14151a;
+  --sidebar-primary: #1d5ce6;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgb(0 0 0 / 0.05);
-  --sidebar-active-bg: #ffffff;
-  --sidebar-accent-foreground: #1d1d1f;
-  --sidebar-border: rgb(0 0 0 / 0.06);
-  --sidebar-ring: #0071e3;
-  --glass-bg: rgb(255 255 255 / 0.76);
-  --glass-topbar: rgb(245 245 247 / 0.78);
-  --glass-border: rgb(0 0 0 / 0.08);
-  --glass-specular: rgb(255 255 255 / 0.78);
-  --scrollbar-thumb: #76767c;
-  --scrollbar-thumb-hover: #48484e;
-  --destructive: #c7221b;
+  --sidebar-accent: rgb(20 21 26 / 0.055);
+  --sidebar-active-bg: #e6e8ee;
+  --sidebar-accent-foreground: #14151a;
+  --sidebar-border: rgb(20 21 26 / 0.08);
+  --sidebar-ring: #1d5ce6;
+  --glass-bg: rgb(255 255 255 / 0.86);
+  --glass-topbar: rgb(255 255 255 / 0.9);
+  --glass-border: rgb(20 21 26 / 0.09);
+  --glass-specular: rgb(255 255 255 / 0.85);
+  --selection-bg: #1d5ce6;
+  --selection-fg: #ffffff;
+  --scrollbar-thumb: #6e727e;
+  --scrollbar-thumb-hover: #454854;
+  --destructive: #c4221b;
   --destructive-strong: #9e1a14;
-  --success: #16652b;
-  --warning: #8a4d00;
-  --chart-1: #0071e3;
-  --chart-2: #34c759;
-  --chart-3: #5ac8fa;
-  --chart-4: #ff9500;
-  --chart-5: #ff3b30;
+  --success: #156a36;
+  --warning: #8f4f00;
+  --chart-1: #1d5ce6;
+  --chart-2: #16a34a;
+  --chart-3: #0891b2;
+  --chart-4: #d97706;
+  --chart-5: #dc2626;
   --radius: 0.625rem;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #000000;
-  --canvas: #000000;
-  --foreground: #f5f5f7;
-  --fg-secondary: #d1d1d6;
-  --card: #1c1c1e;
-  --card-foreground: #f5f5f7;
-  --popover: #2c2c2e;
-  --popover-foreground: #f5f5f7;
-  --primary: #0071e3;
+
+  /* OpenUI 签名深色分层表面令牌 */
+  --openui-shell-well: #0a0b0e;
+  --openui-surface: #14161b;
+  --openui-popover: #20242c;
+  --openui-sunk-light: #181b21;
+  --openui-sunk: #1b1e25;
+  --openui-sunk-deep: #262b35;
+  --openui-highlight-subtle: rgb(255 255 255 / 0.035);
+  --openui-highlight: rgb(255 255 255 / 0.065);
+  --openui-highlight-strong: rgb(255 255 255 / 0.11);
+  --openui-chat-user-bg: #262b35;
+  --openui-inverted-bg: #f4f5f7;
+  --openui-text-inverted: #14151a;
+  --openui-text-tertiary: #959ba8;
+  --openui-accent: #3b82f6;
+  --openui-accent-soft: rgb(59 130 246 / 0.18);
+  --openui-accent-text: #7db2ff;
+  --openui-success: #4ade80;
+  --openui-success-bg: rgb(34 197 94 / 0.18);
+  --openui-alert: #fbbf24;
+  --openui-alert-bg: rgb(245 158 11 / 0.18);
+  --openui-dither-dot: rgb(255 255 255 / 0.11);
+  --openui-shadow-card: 0 2px 12px rgb(0 0 0 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --openui-shadow-composer: 0 0 0 1px rgb(255 255 255 / 0.15), 0 10px 28px -4px rgb(0 0 0 / 0.52);
+
+  --background: #14161b;
+  --canvas: #0a0b0e;
+  --foreground: #f4f5f7;
+  --fg-secondary: #d2d6df;
+  --card: #14161b;
+  --card-foreground: #f4f5f7;
+  --popover: #20242c;
+  --popover-foreground: #f4f5f7;
+  --primary: #1d5ce6;
   --primary-foreground: #ffffff;
-  --secondary: #2c2c2e;
-  --secondary-foreground: #f5f5f7;
-  --muted: #2c2c2e;
-  /* 工作台正文/次级文案对比度的主驱动令牌（#8A8F98 → #aeaeb2，Dark ≥ 5.2:1） */
-  --muted-foreground: #aeaeb2;
-  --subtle: #1c1c1e;
-  --accent: #2c2c2e;
-  --accent-foreground: #f5f5f7;
+  --secondary: #262b35;
+  --secondary-foreground: #f4f5f7;
+  --muted: #262b35;
+  /* 工作台正文/次级文案对比度主驱动令牌（#A5AAB6：Dark 全表面 6.10:1–8.46:1） */
+  --muted-foreground: #a5aab6;
+  --subtle: #1b1e25;
+  --accent: #262b35;
+  --accent-foreground: #f4f5f7;
   --border: rgb(255 255 255 / 0.09);
-  --border-strong: rgb(255 255 255 / 0.16);
-  --input: rgb(255 255 255 / 0.18);
-  --ring: #0a84ff;
-  --sidebar: rgb(28 28 30 / 0.76);
-  --sidebar-solid: #1c1c1e;
-  --sidebar-foreground: #f5f5f7;
-  --sidebar-primary: #0a84ff;
+  --border-strong: rgb(255 255 255 / 0.18);
+  --input: rgb(255 255 255 / 0.22);
+  --ring: #60a5fa;
+  --sidebar: #0a0b0e;
+  --sidebar-solid: #0a0b0e;
+  --sidebar-foreground: #f4f5f7;
+  --sidebar-primary: #3b82f6;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgb(255 255 255 / 0.08);
-  --sidebar-active-bg: rgb(255 255 255 / 0.13);
+  --sidebar-accent: rgb(255 255 255 / 0.065);
+  --sidebar-active-bg: rgb(255 255 255 / 0.11);
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgb(255 255 255 / 0.08);
-  --sidebar-ring: #0a84ff;
-  --glass-bg: rgb(36 36 38 / 0.76);
-  --glass-topbar: rgb(28 28 30 / 0.78);
+  --sidebar-ring: #60a5fa;
+  --glass-bg: rgb(32 36 44 / 0.88);
+  --glass-topbar: rgb(20 22 27 / 0.92);
   --glass-border: rgb(255 255 255 / 0.12);
-  --glass-specular: rgb(255 255 255 / 0.14);
-  --scrollbar-thumb: #7c7c84;
-  --scrollbar-thumb-hover: #a8a8b0;
-  --destructive: #ff6961;
-  --destructive-strong: #ff8a84;
-  --success: #4cd964;
-  --warning: #ffb340;
-  --chart-1: #0a84ff;
-  --chart-2: #30d158;
-  --chart-3: #64d2ff;
-  --chart-4: #ff9f0a;
-  --chart-5: #ff453a;
+  --glass-specular: rgb(255 255 255 / 0.1);
+  --selection-bg: #60a5fa;
+  --selection-fg: #0a0b0e;
+  --scrollbar-thumb: #808694;
+  --scrollbar-thumb-hover: #a5aab6;
+  --destructive: #ff7b72;
+  --destructive-strong: #fca5a5;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --chart-1: #60a5fa;
+  --chart-2: #4ade80;
+  --chart-3: #38bdf8;
+  --chart-4: #fbbf24;
+  --chart-5: #ff7b72;
 }
 
 /*
@@ -417,15 +476,23 @@
     text-wrap: pretty;
   }
 
-  /* 选中态属于设计系统的一部分，浏览器默认的蓝色和这套中性色不搭。 */
-  ::selection {
-    background: color-mix(in oklch, var(--foreground) 16%, transparent);
+  /* 选中态：显式高对比前景色与背景色（Light 5.64:1 · Dark 文本 7.74:1 / 表面分离 ≥6.12:1）。 */
+  ::selection,
+  .dark ::selection,
+  .dark *::selection {
+    background: var(--selection-bg);
+    color: var(--selection-fg);
   }
 
-  /* 滚动条、光标和键盘焦点也属于界面的一部分；拇指对比度默认 ≥3:1、悬停 ≥4.5:1。 */
+  /* 滚动条、光标和键盘焦点：双主题全部达标（光标 ≥14:1，滚动条 ≥3.89:1）。 */
   html {
     scrollbar-color: var(--scrollbar-thumb) transparent;
     scrollbar-width: thin;
+    caret-color: var(--foreground);
+  }
+  input,
+  textarea,
+  [contenteditable='true'] {
     caret-color: var(--foreground);
   }
   *::-webkit-scrollbar {
@@ -911,34 +978,66 @@ html:has([data-warm-blueprint]) ::selection,
 }
 
 /*
- * 桌面融合顶栏、半透明侧栏与 Liquid Glass 功能浮层（#369 Apple HIG）。
- * 严格两层隔离：
- *   - 功能层（侧栏、顶栏、命令面板、下拉菜单、AI 抽屉、画布工具条）使用 Liquid Glass 毛玻璃；
- *   - 内容层（画布底、卡片、表格）保持纯正不透明表面，禁止叠加模糊。
+ * OpenUI 桌面工作台外壳、极简可折叠侧栏、浮起圆角主画布卡片与可拖拽 AI 分屏（#375）。
  */
 
 .liquid-glass {
   background-color: var(--glass-bg);
-  -webkit-backdrop-filter: blur(28px) saturate(1.45);
-  backdrop-filter: blur(28px) saturate(1.45);
+  -webkit-backdrop-filter: blur(24px) saturate(1.35);
+  backdrop-filter: blur(24px) saturate(1.35);
   border-color: var(--glass-border);
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
     var(--shadow-sm);
 }
 
-.desktop-sidebar {
-  width: 224px;
-  min-width: 224px;
-  background: var(--sidebar);
-  -webkit-backdrop-filter: blur(28px) saturate(1.4);
-  backdrop-filter: blur(28px) saturate(1.4);
-  border-right: 1px solid var(--sidebar-border);
+/* OpenUI 外框槽：柔灰 Light #f2f3f6 / 深石墨 Dark #0a0b0e */
+.openui-shell {
+  background: var(--openui-shell-well);
 }
 
-.desktop-sidebar[data-collapsed='true'] {
-  width: 56px;
-  min-width: 56px;
+/* OpenUI 融入外框的可折叠极简侧栏（去硬竖线） */
+.desktop-sidebar,
+.openui-sidebar {
+  width: 248px;
+  min-width: 248px;
+  background: var(--openui-shell-well);
+  border-right: none;
+  transition:
+    width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    min-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 220ms ease;
+}
+
+.desktop-sidebar[data-collapsed='true'],
+.openui-sidebar[data-collapsed='true'] {
+  width: 60px;
+  min-width: 60px;
+}
+
+/* OpenUI 浮起圆角主画布卡片（桌面 md+：margin 8px 8px 8px 0 + 22px 圆角 + 1px 极细线框） */
+.openui-main-card {
+  background: var(--openui-surface);
+  transition:
+    background-color 180ms ease,
+    border-radius 180ms ease,
+    margin 180ms ease;
+}
+
+@media (min-width: 768px) {
+  .openui-main-card:not([data-immersive='true']) {
+    margin: 8px 8px 8px 0;
+    border-radius: 22px;
+    border: 1px solid var(--border);
+    box-shadow: var(--openui-shadow-card);
+  }
+}
+
+.openui-main-card[data-immersive='true'] {
+  margin: 0 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 /* 拖动条：空白处拖动窗口，双击最大化 / 还原由系统按 app-region 处理。 */
@@ -952,46 +1051,62 @@ html:has([data-warm-blueprint]) ::selection,
   .desktop-drag-region
   :is(
     a,
+    a *,
     button,
+    button *,
     input,
     select,
     textarea,
     label,
     summary,
     [role='button'],
+    [role='combobox'],
+    [role='listbox'],
     [role='menuitem'],
+    [role='menuitemcheckbox'],
     [role='menuitemradio'],
+    [role='switch'],
     [role='tab'],
+    [tabindex]:not([tabindex='-1']),
+    [data-no-drag='true'],
     [contenteditable='true']
-  ) {
+  ),
+[data-desktop-platform] .openui-resizer {
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
 
-/* 工作台融合顶栏：全端统一 40px 单层高度（对齐原生红黄绿与覆盖层），Liquid Glass 透光与柔和卷边 */
+/* OpenUI 卡片内嵌柔和顶栏 */
 .desktop-topbar {
-  height: 40px;
-  min-height: 40px;
+  height: 52px;
+  min-height: 52px;
   padding-block: 0;
-  padding-inline: 12px;
+  padding-inline: 16px;
   border-bottom: 1px solid var(--border);
-  background: var(--glass-topbar);
-  -webkit-backdrop-filter: blur(28px) saturate(1.45);
-  backdrop-filter: blur(28px) saturate(1.45);
-  box-shadow: inset 0 1px 0 var(--glass-specular);
+  background: var(--openui-surface);
 }
 
-/* 40px 高度里不堆副标题行。 */
-.desktop-topbar-heading > span > span + span {
-  display: none;
+/* 移动端窄屏紧凑 48px 顶栏（确保点位图二级头 top >= 40px 契约） */
+@media (max-width: 767px) {
+  .desktop-topbar {
+    height: 48px;
+    min-height: 48px;
+    padding-inline: 12px;
+  }
 }
 
-/* macOS：左侧给红黄绿三点留 78px（>=76px）；Windows：右侧给最小化/最大化/关闭留 138px。 */
-[data-desktop-platform='darwin'] .desktop-topbar,
+/* macOS：左侧侧栏顶部给红黄绿三点预留 38px 拖拽安全区；侧栏收起到 60px 时顶栏额外让出 28px（60+28=88px >= 78px） */
+[data-desktop-platform='darwin'] .desktop-sidebar {
+  padding-top: 38px;
+}
+[data-desktop-platform='darwin'] .openui-shell[data-sidebar-collapsed='true'] .desktop-topbar {
+  padding-inline-start: 28px;
+}
 [data-desktop-platform='darwin'] .desktop-login-header {
   padding-inline-start: 78px;
 }
 
+/* Windows：右上角给最小化 / 最大化 / 关闭原生覆盖层预留 138px 安全边距 */
 [data-desktop-platform='win32'] .desktop-topbar,
 [data-desktop-platform='win32'] .desktop-login-header {
   padding-inline-end: 138px;
@@ -1006,22 +1121,96 @@ html:has([data-warm-blueprint]) ::selection,
   padding-inline-end: 144px;
 }
 
-/* Apple 分组卡片质感：纯正表面 + 轻羽阴影 + 深色顶部细微高光（内容层不加 blur） */
+/* OpenUI 可拖拽 AI 分屏分隔条（拖拽期间屏蔽所有 iframe 指针事件防止吞鼠） */
+.openui-resizer {
+  width: 9px;
+  cursor: col-resize;
+  position: relative;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  user-select: none;
+  touch-action: none;
+}
+.openui-resizer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: var(--border);
+  transition: background-color 120ms ease;
+}
+.openui-resizer::after {
+  content: '';
+  width: 3px;
+  height: 36px;
+  border-radius: 9999px;
+  background: var(--border-strong);
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.openui-resizer:hover::before,
+.openui-resizer:focus-visible::before,
+.openui-resizer[data-dragging='true']::before {
+  background: var(--openui-accent);
+}
+.openui-resizer:hover::after,
+.openui-resizer:focus-visible::after,
+.openui-resizer[data-dragging='true']::after {
+  opacity: 1;
+}
+
+html[data-split-dragging='true'] iframe {
+  pointer-events: none !important;
+}
+
+/* OpenUI 欢迎页微点阵光晕背景 */
+.openui-welcome-dither {
+  position: absolute;
+  width: min(760px, 100%);
+  height: 360px;
+  border-radius: 50%;
+  background-image: radial-gradient(var(--openui-dither-dot) 1.3px, transparent 1.3px);
+  background-size: 12px 12px;
+  -webkit-mask-image: radial-gradient(closest-side, black 35%, transparent 100%);
+  mask-image: radial-gradient(closest-side, black 35%, transparent 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* OpenUI 54px 悬浮胶囊输入框 */
+.openui-composer {
+  min-height: 54px;
+  border-radius: 28px;
+  background: var(--openui-popover);
+  box-shadow: var(--openui-shadow-composer);
+  transition:
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+.openui-composer:focus-within {
+  box-shadow:
+    0 0 0 1.5px var(--openui-accent),
+    0 10px 28px -6px light-dark(rgb(20 21 26 / 0.12), rgb(0 0 0 / 0.56));
+}
+
+/* 内容层卡片质感：纯正表面 + 轻羽阴影 + 深色顶部细微高光（内容层不加 blur） */
 [data-slot='workspace-page'] .astryx-card {
-  border-radius: 16px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgb(20 21 26 / 0.04);
 }
 .dark [data-slot='workspace-page'] .astryx-card {
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
     0 2px 8px rgb(0 0 0 / 0.24);
 }
 
-/* 右侧 AI / 快捷操作面板：Liquid Glass 半透明浮层质感 */
+/* 右侧 AI / 快捷操作面板：桌面宽屏内嵌主卡表面，中窄屏自动退化为悬浮抽屉 */
 [data-slot='ai-dock-panel'] {
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(28px) saturate(1.45);
-  backdrop-filter: blur(28px) saturate(1.45);
+  background: var(--openui-surface);
 }
 
 /* 登录页没有工作台外壳，页头自身就是拖动条，同样按平台留出安全边距。 */
@@ -1029,40 +1218,34 @@ html:has([data-warm-blueprint]) ::selection,
   height: 40px;
   padding-block: 0;
   border-bottom: 1px solid var(--border);
-  background: var(--glass-topbar);
-  -webkit-backdrop-filter: blur(24px) saturate(1.35);
-  backdrop-filter: blur(24px) saturate(1.35);
+  background: var(--openui-shell-well);
 }
 
-/* 产品详情抽屉从 40px 融合顶栏下方展开，确保顶栏 AI / 命令面板入口永不被遮挡。 */
+/* 产品详情抽屉从卡片顶栏下方展开，确保顶栏 AI / 命令面板入口永不被遮挡。 */
 dialog.product-detail-drawer {
-  top: 2.5rem !important;
-  height: calc(100dvh - 2.5rem) !important;
-  max-height: calc(100dvh - 2.5rem) !important;
+  top: 3.75rem !important;
+  height: calc(100dvh - 3.75rem) !important;
+  max-height: calc(100dvh - 3.75rem) !important;
 }
 
-/* ⌘K 命令面板采用 Apple Liquid Glass 居中浮层 */
+/* ⌘K 命令面板 */
 dialog.command-palette-dialog {
   margin-top: 15vh !important;
   margin-bottom: auto !important;
   border-radius: 20px !important;
   border: 1px solid var(--glass-border) !important;
   background: var(--glass-bg) !important;
-  -webkit-backdrop-filter: blur(32px) saturate(1.5) !important;
-  backdrop-filter: blur(32px) saturate(1.5) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(1.4) !important;
+  backdrop-filter: blur(28px) saturate(1.4) !important;
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
-    0 24px 60px -12px light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.65)) !important;
+    0 24px 60px -12px light-dark(rgb(20 21 26 / 0.18), rgb(0 0 0 / 0.65)) !important;
   color: var(--popover-foreground) !important;
 }
 
-/* macOS / Apple 无障碍降级：降低透明度 / 增强对比度 / 减少动态效果 */
+/* macOS / 无障碍降级：降低透明度 / 增强对比度 / 减少动态效果 */
 @media (prefers-reduced-transparency: reduce) {
   .liquid-glass,
-  .desktop-topbar,
-  .desktop-sidebar,
-  [data-slot='ai-dock-panel'],
-  [data-desktop-platform] .desktop-login-header,
   dialog.command-palette-dialog,
   [data-astryx-theme='fanmeng']
     :is(
@@ -1081,17 +1264,13 @@ dialog.command-palette-dialog {
     backdrop-filter: none !important;
     background-color: var(--popover) !important;
   }
-  .desktop-sidebar,
-  .desktop-topbar {
-    background-color: var(--sidebar-solid) !important;
-  }
 }
 
 @media (prefers-contrast: more) {
   :root {
-    --border: rgb(0 0 0 / 0.18);
-    --border-strong: rgb(0 0 0 / 0.34);
-    --glass-border: rgb(0 0 0 / 0.24);
+    --border: rgb(20 21 26 / 0.2);
+    --border-strong: rgb(20 21 26 / 0.36);
+    --glass-border: rgb(20 21 26 / 0.26);
   }
   .dark {
     --border: rgb(255 255 255 / 0.22);
@@ -1099,9 +1278,6 @@ dialog.command-palette-dialog {
     --glass-border: rgb(255 255 255 / 0.28);
   }
   .liquid-glass,
-  .desktop-topbar,
-  .desktop-sidebar,
-  [data-slot='ai-dock-panel'],
   dialog.command-palette-dialog {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;

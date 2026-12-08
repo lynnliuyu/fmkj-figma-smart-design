@@ -306,6 +306,14 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
       default: ({ alt, src }: { alt: string; src: string }) =>
         React.createElement('img', { alt, src }),
     }))
+    // 非桌面端在入口即返回 DesktopOnlyGate，mock 无关的重型客户端外壳与已登录服务端查询，避免冷编译整棵 UI 依赖树
+    vi.doMock('@/components/workspace-shell', () => ({ WorkspaceShell: () => null }))
+    vi.doMock('@/lib/cached-data', () => ({ getCompanyInfo: vi.fn() }))
+    vi.doMock('@/lib/ai-session', () => ({
+      aiSessionPlugins: vi.fn(() => []),
+      loadAiProjects: vi.fn(async () => []),
+    }))
+    vi.doMock('@/lib/platform-operator', () => ({ isPlatformOperator: vi.fn(async () => false) }))
     vi.doMock('@/lib/app-auth', () => ({
       appAuth: { getCurrentUser },
       previewDemoEnabled: () => false,

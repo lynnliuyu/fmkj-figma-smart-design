@@ -4,14 +4,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { usePathname, useRouter } from 'next/navigation'
 import {
   AlertCircle,
-  ArrowRight,
   ChevronDown,
   Coins,
-  FileText,
   Loader2,
   MessageSquareText,
   MoreHorizontal,
-  Ruler,
   Settings,
   Sparkles,
   SquarePen,
@@ -40,7 +37,6 @@ import {
   type AiToolCall,
 } from '@/components/ai/ai-elements'
 import { GuardedLink } from '@/components/guarded-link'
-import { ListItem } from '@astryxdesign/core/List'
 import { AiPageSuggestions } from '@/components/ai/ai-page-suggestions'
 import { dispatchAiPageAction } from '@/lib/ai-bridge'
 import { aiPageSuggestions, projectIdFromPath } from '@/lib/ai-page-context'
@@ -56,9 +52,6 @@ import {
 } from '@/lib/ai-draft'
 import { cn } from '@/lib/utils'
 import { AI_MODELS, DEFAULT_AI_TEMPLATES } from '@/plugins/ai-copilot/templates'
-
-/** 空态「常用任务」三行的图标，顺序与 DEFAULT_AI_TEMPLATES.slice(0, 3) 对齐。 */
-const TASK_ICONS = [Sparkles, Ruler, FileText] as const
 
 type ConvSummary = { id: string; title: string }
 type StoredMessage = {
@@ -817,6 +810,74 @@ export function AiSidebarDock({
     />
   )
 
+  const hasReadyFloorPlan =
+    attachments.some(
+      (a) =>
+        a.status === 'ready' &&
+        a.kind === 'image' &&
+        (a.imageKind ?? 'floor-plan') === 'floor-plan',
+    ) && !streaming
+
+  const floorPlanImportBar = hasReadyFloorPlan ? (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
+      <span className="text-[11px] text-muted-foreground">一键导入：</span>
+      <Button
+        type="button"
+        variant="primary"
+        size="sm"
+        label="仅导入开关"
+        className="rounded-full text-xs"
+        onClick={() => void send('请将上传的户型图添加到当前项目点位图，仅导入识别到的开关点位')}
+      />
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        label="导入全部（开关+灯具）"
+        className="rounded-full text-xs text-muted-foreground"
+        onClick={() =>
+          void send('请将上传的户型图添加到当前项目点位图，导入识别到的全部开关与灯具点位')
+        }
+      />
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        label="仅添加干净底图"
+        className="rounded-full text-xs text-muted-foreground"
+        onClick={() => void send('请只将上传的户型图作为干净底图添加到点位图，不自动生成任何点位')}
+      />
+    </div>
+  ) : null
+
+  const composerElement = (
+    <AiPromptComposer
+      value={input}
+      onChange={setInput}
+      onSubmit={() => submit(input, true)}
+      streaming={streaming}
+      onStop={() => abortRef.current?.abort()}
+      plugins={plugins}
+      connectedPluginIds={connected}
+      onTogglePlugin={(id) =>
+        setConnected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+      }
+      projects={projectList}
+      selectedProjectId={projectId}
+      onSelectProject={routeProjectId ? undefined : setProjectId}
+      templates={DEFAULT_AI_TEMPLATES.filter((t) =>
+        ['tpl-competitor-quote', 'tpl-wiring-deep', 'tpl-qixu-handover'].includes(t.id),
+      ).map((t) => ({ id: t.id, name: t.name }))}
+      onPickTemplate={pickTemplate}
+      attachments={attachments}
+      onAddFiles={(files) => void handleAddFiles(files)}
+      onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((a) => a.id !== id))}
+    />
+  )
+
+  const isStandaloneWelcome = !floating && !loadingHistory && messages.length === 0
+  const welcomeStarters = DEFAULT_AI_TEMPLATES.slice(0, 4)
+
   return (
     <div
       onDragOver={(e) => {
@@ -834,11 +895,11 @@ export function AiSidebarDock({
         setDockDragging(false)
         void handleAddFiles(e.dataTransfer.files)
       }}
-      className="relative flex h-full min-h-0 flex-col text-sidebar-foreground"
+      className="relative flex h-full min-h-0 flex-col bg-[var(--openui-surface)] text-foreground"
     >
       <header
         data-slot="ai-panel-header"
-        className="flex h-12 shrink-0 items-center gap-1 border-b border-sidebar-border px-2"
+        className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-2.5"
       >
         <DropdownMenu
           menuWidth="16rem"
@@ -848,10 +909,12 @@ export function AiSidebarDock({
               {...props}
               type="button"
               aria-label={`AI 对话：${activeTitle}`}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--openui-highlight)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             >
-              <MessageSquareText className="size-4 shrink-0 text-primary" />
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{activeTitle}</span>
+              <MessageSquareText className="size-4 shrink-0 text-[var(--openui-accent-text)]" />
+              <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-foreground">
+                {activeTitle}
+              </span>
               <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
             </button>
           )}
@@ -925,10 +988,10 @@ export function AiSidebarDock({
         ) : null}
       </header>
 
-      <section data-slot="ai-panel-content" className="flex min-h-0 flex-1 flex-col">
+      <section data-slot="ai-panel-content" className="relative flex min-h-0 flex-1 flex-col">
         {dockDragging ? (
-          <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-background/95 p-6 text-center shadow-sm">
-            <div className="flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-[20px] border-2 border-dashed border-[var(--openui-accent)] bg-[var(--openui-surface)]/95 p-6 text-center shadow-sm">
+            <div className="flex size-10 items-center justify-center rounded-full bg-[var(--openui-accent-soft)] text-[var(--openui-accent-text)]">
               <Upload className="size-5" />
             </div>
             <p className="text-sm font-medium text-foreground">松开上传文件</p>
@@ -936,190 +999,184 @@ export function AiSidebarDock({
           </div>
         ) : null}
 
-        <div
-          ref={scroller}
-          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-2"
-        >
-          {!configured ? (
-            <div className="flex items-start gap-2 rounded-xl border border-dashed p-3 text-xs text-muted-foreground">
-              <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-              <span>尚未配置 AI 密钥，请联系管理员在后台配置。</span>
-            </div>
-          ) : null}
-          {loadingHistory ? (
-            <Loader2 className="m-auto size-4 animate-spin text-muted-foreground" />
-          ) : messages.length === 0 ? (
-            <div className="w-full animate-enter">
-              <p className="px-3 pb-2 text-sm text-muted-foreground">
-                {project ? `关于「${project.name}」，` : ''}
-                描述需求，或拖入户型图与清单。
+        {isStandaloneWelcome ? (
+          /* OpenUI 欢迎页（微点阵光晕 + 居中标题 + 54px 悬浮胶囊输入框 + 2×2 快捷起手卡） */
+          <div
+            ref={scroller}
+            data-slot="ai-welcome-screen"
+            className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-x-hidden overflow-y-auto px-6 py-8"
+          >
+            <div aria-hidden className="openui-welcome-dither" />
+            <div className="relative z-10 flex w-full max-w-[680px] flex-col items-center gap-5 text-center">
+              {!configured ? (
+                <div className="flex w-full items-start gap-2 rounded-[16px] border border-dashed border-border-strong bg-[var(--openui-sunk)] p-3 text-left text-xs text-muted-foreground">
+                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+                  <span>尚未配置 AI 密钥，请联系管理员在后台配置。</span>
+                </div>
+              ) : null}
+
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--openui-accent-soft)] px-3 py-1 text-xs font-medium text-[var(--openui-accent-text)]">
+                <Sparkles aria-hidden className="size-3.5" />
+                <span>繁梦空间 · AI 原生全屋智能设计台</span>
+              </span>
+
+              <h1 className="text-[26px] leading-[1.2] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px]">
+                丢一张户型图，剩下的交给繁梦 AI。
+              </h1>
+
+              <p className="-mt-2 max-w-[540px] text-sm text-muted-foreground">
+                {project ? `当前关联「${project.name}」 · ` : ''}
+                自动完成点位规划、对接真实产品库、生成 2D/3D 方案与精准报价
               </p>
-              {/* ⚠️ 官方 ListItem 的根是 grid 项且 min-width:auto：在 320px 面板里
-                  会被内容撑到 681px，把整栏内容裁掉（#182 验收 F1）。
-                  这里给容器与每行都加 min-w-0，让它按面板宽度收缩。 */}
-              {floating ? (
-                pageSuggestions
-              ) : (
-                <div className="grid min-w-0 gap-1 px-2">
-                  <p className="px-1 pb-1 text-xs font-medium text-muted-foreground">常用任务</p>
-                  {DEFAULT_AI_TEMPLATES.slice(0, 3).map((t, index) => {
-                    const Icon = TASK_ICONS[index] ?? Sparkles
-                    return (
-                      <div key={t.id} className="min-w-0">
-                        <ListItem
-                          label={t.name}
-                          description={t.description || undefined}
-                          startContent={
-                            <span className="flex size-5 shrink-0 items-center justify-center text-sidebar-foreground/70">
-                              <Icon />
+
+              <div className="w-full text-left">
+                {floorPlanImportBar}
+                {composerElement}
+              </div>
+
+              <div className="flex w-full flex-col gap-2 text-left">
+                <p className="px-1 text-xs font-medium text-muted-foreground">常用任务</p>
+                <div
+                  data-slot="ai-starter-grid"
+                  className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2"
+                >
+                  {welcomeStarters.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      data-slot="ai-starter-card"
+                      onClick={() => pickTemplate(t.id)}
+                      className="flex min-w-0 flex-col gap-1 rounded-[18px] border border-border bg-[var(--openui-sunk)] px-4 py-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-border-strong hover:bg-[var(--openui-surface)] hover:shadow-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                    >
+                      <strong className="truncate text-[13px] font-semibold text-foreground">
+                        {t.name}
+                      </strong>
+                      <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                        {t.description}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div
+              ref={scroller}
+              className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4"
+            >
+              <div
+                className={cn('flex w-full flex-col gap-4', !floating && 'mx-auto max-w-[760px]')}
+              >
+                {!configured ? (
+                  <div className="flex items-start gap-2 rounded-[16px] border border-dashed border-border-strong bg-[var(--openui-sunk)] p-3 text-xs text-muted-foreground">
+                    <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+                    <span>尚未配置 AI 密钥，请联系管理员在后台配置。</span>
+                  </div>
+                ) : null}
+                {loadingHistory ? (
+                  <div className="flex flex-1 items-center justify-center py-12">
+                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                  </div>
+                ) : messages.length === 0 ? (
+                  <div className="flex w-full flex-col gap-3.5 animate-enter">
+                    <div className="rounded-[18px] border border-border bg-[var(--openui-sunk)] p-4">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--openui-accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--openui-accent-text)]">
+                        <Sparkles aria-hidden className="size-3" />
+                        <span>繁梦 AI 副驾</span>
+                      </span>
+                      <p className="mt-2 text-sm font-medium text-foreground">
+                        {project
+                          ? `正在协助「${project.name}」`
+                          : '描述需求，或直接拖入户型图与清单'}
+                      </p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                        可实时联动当前页面的点位、产品库选型与报价单，支持直接拖拽文件识图。
+                      </p>
+                    </div>
+                    {pageSuggestions}
+                  </div>
+                ) : (
+                  messages.map((m, idx) => {
+                    const isLastReply = m.role === 'assistant' && idx === messages.length - 1
+                    if (m.role === 'assistant' && !m.content && !m.reasoning && thinking) {
+                      return (
+                        <div key={m.id} className="flex flex-col gap-1.5">
+                          {m.toolCalls?.map((c, i) => (
+                            <span key={i} className="text-xs text-muted-foreground">
+                              {c.summary
+                                ? `${c.pluginName}：${c.summary}`
+                                : `已使用 ${c.pluginName}`}
                             </span>
+                          ))}
+                          <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+                            <Loader2 className="size-3.5 animate-spin" />
+                            {statusText || '正在回复…'}
+                          </span>
+                        </div>
+                      )
+                    }
+                    return (
+                      <div key={m.id} className="flex flex-col gap-1.5">
+                        <AiMessageBubble
+                          message={m}
+                          isLast={isLastReply && !streaming}
+                          onRegenerate={
+                            !streaming && m.role === 'assistant'
+                              ? () => regenerate(m.id)
+                              : undefined
                           }
-                          endContent={
-                            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
-                          }
-                          align="start"
-                          onClick={() => pickTemplate(t.id)}
+                          onQuickAction={!streaming ? (prompt) => void send(prompt) : undefined}
                         />
+                        {isLastReply && streaming && statusText ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Loader2 className="size-3 animate-spin" />
+                            {statusText}
+                          </span>
+                        ) : null}
                       </div>
                     )
-                  })}
-                </div>
-              )}
+                  })
+                )}
+              </div>
             </div>
-          ) : (
-            messages.map((m, idx) => {
-              const isLastReply = m.role === 'assistant' && idx === messages.length - 1
-              if (m.role === 'assistant' && !m.content && !m.reasoning && thinking) {
-                return (
-                  <div key={m.id} className="flex flex-col gap-1.5">
-                    {m.toolCalls?.map((c, i) => (
-                      <span key={i} className="text-xs text-muted-foreground">
-                        {c.summary ? `${c.pluginName}：${c.summary}` : `已使用 ${c.pluginName}`}
-                      </span>
-                    ))}
-                    <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-                      <Loader2 className="size-3.5 animate-spin" />
-                      {statusText || '正在回复…'}
-                    </span>
-                  </div>
-                )
-              }
-              return (
-                <div key={m.id} className="flex flex-col gap-1.5">
-                  <AiMessageBubble
-                    message={m}
-                    isLast={isLastReply && !streaming}
-                    onRegenerate={
-                      !streaming && m.role === 'assistant' ? () => regenerate(m.id) : undefined
-                    }
-                    onQuickAction={!streaming ? (prompt) => void send(prompt) : undefined}
-                  />
-                  {isLastReply && streaming && statusText ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <Loader2 className="size-3 animate-spin" />
-                      {statusText}
-                    </span>
-                  ) : null}
-                </div>
-              )
-            })
-          )}
-        </div>
 
-        <div className="p-3 pt-1.5 pb-3.5">
-          {floating && messages.length > 0 ? (
-            <section className="mb-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                label="本页功能"
-                aria-expanded={pageActionsOpen}
-                onClick={() => setPageActionsOpen(!pageActionsOpen)}
-                icon={<ChevronDown />}
-              />
-              {pageActionsOpen && (
-                <section className="max-h-32 overflow-y-auto">{pageSuggestions}</section>
-              )}
-            </section>
-          ) : null}
-          {attachments.some(
-            (a) =>
-              a.status === 'ready' &&
-              a.kind === 'image' &&
-              (a.imageKind ?? 'floor-plan') === 'floor-plan',
-          ) && !streaming ? (
-            <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
-              <span className="text-[11px] text-muted-foreground">一键导入：</span>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                label="仅导入开关"
-                className="rounded-full text-xs"
-                onClick={() =>
-                  void send('请将上传的户型图添加到当前项目点位图，仅导入识别到的开关点位')
-                }
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                label="导入全部（开关+灯具）"
-                className="rounded-full text-xs text-muted-foreground"
-                onClick={() =>
-                  void send('请将上传的户型图添加到当前项目点位图，导入识别到的全部开关与灯具点位')
-                }
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                label="仅添加干净底图"
-                className="rounded-full text-xs text-muted-foreground"
-                onClick={() =>
-                  void send('请只将上传的户型图作为干净底图添加到点位图，不自动生成任何点位')
-                }
-              />
+            <div className="shrink-0 px-4 pt-1.5 pb-3.5">
+              <div className={cn('w-full', !floating && 'mx-auto max-w-[760px]')}>
+                {floating && messages.length > 0 ? (
+                  <section className="mb-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      label="本页功能"
+                      aria-expanded={pageActionsOpen}
+                      onClick={() => setPageActionsOpen(!pageActionsOpen)}
+                      icon={<ChevronDown />}
+                    />
+                    {pageActionsOpen ? (
+                      <section className="mt-1 max-h-36 overflow-y-auto">{pageSuggestions}</section>
+                    ) : null}
+                  </section>
+                ) : null}
+                {floorPlanImportBar}
+                {composerElement}
+              </div>
             </div>
-          ) : null}
-          <AiPromptComposer
-            value={input}
-            onChange={setInput}
-            onSubmit={() => submit(input, true)}
-            streaming={streaming}
-            onStop={() => abortRef.current?.abort()}
-            plugins={plugins}
-            connectedPluginIds={connected}
-            onTogglePlugin={(id) =>
-              setConnected((prev) =>
-                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-              )
-            }
-            projects={projectList}
-            selectedProjectId={projectId}
-            onSelectProject={routeProjectId ? undefined : setProjectId}
-            templates={DEFAULT_AI_TEMPLATES.filter((t) =>
-              ['tpl-competitor-quote', 'tpl-wiring-deep', 'tpl-qixu-handover'].includes(t.id),
-            ).map((t) => ({ id: t.id, name: t.name }))}
-            onPickTemplate={pickTemplate}
-            attachments={attachments}
-            onAddFiles={(files) => void handleAddFiles(files)}
-            onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((a) => a.id !== id))}
-          />
-        </div>
+          </>
+        )}
 
-        {/* 与左侧栏 footer 同款的状态行：积分来源与「更多」菜单里的数字一致；
-          账户菜单仍只在左侧栏，这里不重复。 */}
+        {/* 底部状态行：积分余额 + 会员 + 设置 */}
         <footer
           data-slot="ai-panel-footer"
-          className="flex h-13 shrink-0 items-center gap-1 border-t border-sidebar-border p-2 text-xs text-sidebar-foreground/70"
+          className="flex h-11 shrink-0 items-center gap-1 border-t border-border px-3 text-xs text-muted-foreground"
         >
-          <span className="flex min-w-0 flex-1 items-center gap-1.5 px-1">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
             <Coins className="size-3.5 shrink-0" />
             <span className="truncate">
               剩余{' '}
-              <span className="font-medium text-sidebar-foreground tabular-nums">
+              <span className="font-medium tabular-nums text-foreground">
                 {credits.toLocaleString('zh-CN')}
               </span>{' '}
               积分
@@ -1127,7 +1184,7 @@ export function AiSidebarDock({
           </span>
           <GuardedLink
             href="/membership"
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            className="inline-flex h-7 shrink-0 items-center justify-center rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground"
           >
             会员
           </GuardedLink>
@@ -1135,9 +1192,9 @@ export function AiSidebarDock({
             href="/settings"
             aria-label="设置"
             title="设置"
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground"
           >
-            <Settings className="size-4" />
+            <Settings className="size-3.5" />
           </GuardedLink>
         </footer>
       </section>

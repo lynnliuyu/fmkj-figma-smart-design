@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
+  ArrowRight,
   ArrowUp,
   Blocks,
   Check,
@@ -16,12 +17,12 @@ import {
   Paperclip,
   Plus,
   RotateCcw,
+  Sparkles,
   Square,
   Upload,
   X,
 } from 'lucide-react'
 
-import { Button } from '@astryxdesign/core/Button'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -214,7 +215,88 @@ export function followUpSuggestions(message: AiChatMessage): Suggestion[] {
   return []
 }
 
-/** 一条消息：用户消息右侧浅灰气泡，AI 回复为无边框正文（参考 ChatGPT / Claude），支持底部快捷跟进胶囊。 */
+/** OpenUI 工具调用 Sunk 圆角卡片（rounded-[20px] + 语义徽章 + 详情与行动 CTA） */
+function OpenUiToolCallCard({ call }: { call: AiToolCall }) {
+  const shortHighlights = call.details
+    .slice(1)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 4)
+
+  return (
+    <div
+      data-slot="openui-sunk-card"
+      className="flex flex-col gap-3 rounded-[20px] border border-border bg-[var(--openui-sunk)] p-4"
+    >
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <Blocks aria-hidden className="size-3.5 shrink-0 text-[var(--openui-accent-text)]" />
+            <h4 className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
+              {call.pluginName}
+            </h4>
+          </div>
+          {call.summary ? (
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{call.summary}</p>
+          ) : null}
+        </div>
+        <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--openui-success-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--openui-success)]">
+          已执行
+        </span>
+      </div>
+
+      {shortHighlights.length > 0 ? (
+        <div className="grid grid-cols-2 gap-2">
+          {shortHighlights.map((item, idx) => (
+            <div
+              key={idx}
+              className="rounded-[14px] border border-border bg-[var(--openui-surface)] px-3 py-2 text-xs text-foreground"
+            >
+              {item}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {call.details?.[0] ? (
+        <details className="rounded-[14px] border border-border bg-[var(--openui-surface)] px-3 py-2">
+          <summary className="cursor-pointer text-xs font-medium text-muted-foreground select-none hover:text-foreground">
+            {call.pluginId === 'vision' ? '查看视觉识图结论' : '查看执行详情'}
+          </summary>
+          <MarkdownText text={call.details[0]} className="mt-2 text-xs text-foreground" />
+        </details>
+      ) : null}
+
+      {call.imageUrl ? (
+        <a
+          href={call.imageUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="block w-fit overflow-hidden rounded-[14px] border border-border bg-[var(--openui-surface)]"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={call.imageUrl}
+            alt="AI 生成图片"
+            className="max-h-64 max-w-full object-contain"
+          />
+        </a>
+      ) : null}
+
+      {call.href ? (
+        <Link
+          href={call.href}
+          className="flex items-center justify-between gap-2 rounded-[14px] border border-border bg-[var(--openui-surface)] px-3.5 py-2.5 text-xs font-medium text-foreground transition-all hover:border-border-strong hover:shadow-2xs"
+        >
+          <span className="truncate">{call.hrefLabel ?? '查看详情'}</span>
+          <ArrowRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        </Link>
+      ) : null}
+    </div>
+  )
+}
+
+/** 一条消息：OpenUI 风格用户右侧非对称气泡 + AI 标识头/正文/Sunk 工具卡/FollowUp 胶囊组。 */
 export function AiMessageBubble({
   message,
   onRegenerate,
@@ -235,29 +317,29 @@ export function AiMessageBubble({
       parsed.fileBadges
     return (
       <div className="flex justify-end">
-        <div className="flex max-w-[85%] flex-col items-end gap-1.5">
+        <div className="flex max-w-[86%] flex-col items-end gap-1.5">
           {items.length > 0 ? (
             <div className="flex flex-wrap justify-end gap-1.5">
               {items.map((att, i) => (
                 <div
                   key={`${att.name}-${i}`}
-                  className="flex items-center gap-2 rounded-xl border bg-background px-2.5 py-1.5 text-xs shadow-2xs"
+                  className="flex items-center gap-2 rounded-[14px] border border-border bg-[var(--openui-surface)] px-2.5 py-1.5 text-xs shadow-2xs"
                 >
                   {att.kind === 'image' && att.url ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={att.url} alt={att.name} className="size-8 rounded object-cover" />
+                    <img src={att.url} alt={att.name} className="size-8 rounded-lg object-cover" />
                   ) : att.kind === 'json' ? (
-                    <FileCode2 className="size-4 shrink-0 text-primary" />
+                    <FileCode2 className="size-4 shrink-0 text-[var(--openui-accent-text)]" />
                   ) : (
                     <FileText className="size-4 shrink-0 text-muted-foreground" />
                   )}
-                  <span className="max-w-40 truncate font-medium">{att.name}</span>
+                  <span className="max-w-40 truncate font-medium text-foreground">{att.name}</span>
                 </div>
               ))}
             </div>
           ) : null}
           {parsed.text ? (
-            <div className="rounded-2xl bg-muted px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap">
+            <div className="rounded-[18px] rounded-br-[6px] bg-[var(--openui-chat-user-bg)] px-4 py-2.5 text-[13.5px] leading-[1.55] whitespace-pre-wrap text-foreground">
               {parsed.text}
             </div>
           ) : null}
@@ -265,11 +347,33 @@ export function AiMessageBubble({
       </div>
     )
   }
+
+  const followUps = onQuickAction && isLast ? followUpSuggestions(message) : []
+
   return (
-    <div className="group flex flex-col gap-1.5">
+    <div className="group flex flex-col gap-2.5">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span
+          aria-hidden
+          className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-[7px] bg-[var(--openui-inverted-bg)] text-[11px] font-bold text-[var(--openui-text-inverted)]"
+        >
+          E
+        </span>
+        <span className="font-semibold text-foreground">繁梦 AI</span>
+        {message.modelName ? (
+          <span className="truncate text-[11.5px] text-muted-foreground">
+            · {message.modelName}
+            {typeof message.cost === 'number' && message.cost > 0 ? ` · ${message.cost} 积分` : ''}
+          </span>
+        ) : null}
+      </div>
+
       {message.reasoning ? (
-        <details className="rounded-lg border bg-muted/30 px-2.5 py-1.5" open={!message.content}>
-          <summary className="cursor-pointer text-xs text-muted-foreground select-none hover:text-foreground">
+        <details
+          className="rounded-[14px] border border-border bg-[var(--openui-sunk)] px-3 py-2"
+          open={!message.content}
+        >
+          <summary className="cursor-pointer text-xs font-medium text-muted-foreground select-none hover:text-foreground">
             {message.content ? '深度思考过程' : '深度思考中…'}
           </summary>
           <div className="mt-1.5 max-h-60 overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
@@ -277,70 +381,40 @@ export function AiMessageBubble({
           </div>
         </details>
       ) : null}
+
       {message.toolCalls?.map((c, i) => (
-        <div key={i} className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-          <div className="flex items-center gap-1.5">
-            <Blocks className="size-3" />
-            <span>{c.summary ? `${c.pluginName}：${c.summary}` : `已使用 ${c.pluginName}`}</span>
-            {c.href ? (
-              <Link
-                href={c.href}
-                className="underline-offset-4 hover:text-foreground hover:underline"
-              >
-                {c.hrefLabel ?? '查看'}
-              </Link>
-            ) : null}
-          </div>
-          {c.details?.[0] ? (
-            <details className="rounded-lg border bg-muted/30 px-2.5 py-1.5">
-              <summary className="cursor-pointer text-xs text-muted-foreground select-none hover:text-foreground">
-                查看视觉识图结论
-              </summary>
-              <MarkdownText text={c.details[0]} className="mt-1.5 text-xs text-foreground/90" />
-            </details>
-          ) : null}
-          {c.imageUrl ? (
-            <a href={c.imageUrl} target="_blank" rel="noreferrer" className="block w-fit">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={c.imageUrl}
-                alt="AI 生成图片"
-                className="max-h-64 max-w-full rounded-xl border object-contain"
-              />
-            </a>
-          ) : null}
-        </div>
+        <OpenUiToolCallCard key={i} call={c} />
       ))}
+
       {message.error ? (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
+        <div className="rounded-[16px] border border-destructive/35 bg-destructive/8 px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-foreground">
           {message.content}
         </div>
       ) : message.content ? (
-        <MarkdownText text={message.content} />
+        <MarkdownText
+          text={message.content}
+          className="text-[13.5px] leading-[1.6] text-foreground"
+        />
       ) : null}
-      {onQuickAction && isLast && followUpSuggestions(message).length ? (
-        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-          {followUpSuggestions(message).map((s) => (
-            <Button
+
+      {followUps.length > 0 ? (
+        <div data-slot="ai-followup-group" className="mt-0.5 flex flex-wrap items-center gap-1.5">
+          {followUps.map((s) => (
+            <button
               key={s.label}
               type="button"
-              variant="secondary"
-              size="sm"
-              label={s.label}
-              className="rounded-full text-xs font-normal text-muted-foreground hover:text-foreground"
-              onClick={() => onQuickAction(s.prompt)}
-            />
+              onClick={() => onQuickAction?.(s.prompt)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-[var(--openui-surface)] px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border-strong hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+            >
+              <Sparkles aria-hidden className="size-3 shrink-0 text-[var(--openui-accent-text)]" />
+              <span>{s.label}</span>
+            </button>
           ))}
         </div>
       ) : null}
-      <div className="flex items-center gap-1.5 text-muted-foreground">
-        {message.modelName ? (
-          <span className="rounded bg-muted/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-            {message.modelName}
-            {typeof message.cost === 'number' && message.cost > 0 ? ` · ${message.cost}积分` : ''}
-          </span>
-        ) : null}
-        <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+
+      <div className="flex items-center gap-1 text-muted-foreground">
+        <div className="flex items-center gap-0.5 opacity-80 transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
           <IconButton
             type="button"
             variant="ghost"
@@ -370,8 +444,9 @@ export function AiMessageBubble({
 }
 
 /**
- * 极简输入框：一个圆角容器，上面是自动增高的文本框，下面一行左侧工具与上传按钮，右侧发送按钮。
- * 支持直接拖入文件上传（Drag & Drop）、Ctrl+V 粘贴上传或点击回形针上传。Enter 发送，Shift + Enter 换行。
+ * OpenUI 54px 悬浮胶囊输入框：
+ * 圆角胶囊 + 细环投影 + 圆形高对比发送/停止钮；
+ * 完整保留拖入上传、Ctrl+V 粘贴上传、回形针上传、项目关联与能力开关。
  */
 export function AiPromptComposer({
   value,
@@ -391,6 +466,7 @@ export function AiPromptComposer({
   attachments = [],
   onAddFiles,
   onRemoveAttachment,
+  placeholder,
 }: {
   value: string
   onChange: (next: string) => void
@@ -409,6 +485,7 @@ export function AiPromptComposer({
   attachments?: AiAttachment[]
   onAddFiles?: (files: FileList | File[]) => void
   onRemoveAttachment?: (id: string) => void
+  placeholder?: string
 }) {
   const router = useRouter()
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -423,12 +500,17 @@ export function AiPromptComposer({
   useEffect(() => {
     const el = ref.current
     if (!el) return
+    if (!value) {
+      el.style.height = ''
+      return
+    }
     el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`
   }, [value])
 
   return (
     <div
+      data-slot="ai-composer"
       onDragOver={(e) => {
         if (!e.dataTransfer?.types?.includes('Files')) return
         e.preventDefault()
@@ -447,8 +529,8 @@ export function AiPromptComposer({
         onAddFiles?.(e.dataTransfer.files)
       }}
       className={cn(
-        'relative rounded-2xl border bg-background shadow-xs transition-all focus-within:shadow-sm',
-        dragging && 'border-primary bg-primary/5 ring-2 ring-primary/25',
+        'openui-composer relative flex w-full flex-col justify-center',
+        dragging && 'ring-2 ring-[var(--openui-accent)]',
       )}
     >
       <input
@@ -464,19 +546,19 @@ export function AiPromptComposer({
       />
 
       {dragging ? (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl bg-background/95 text-xs font-medium text-primary">
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[28px] bg-[var(--openui-popover)]/95 text-xs font-medium text-[var(--openui-accent-text)]">
           <Upload className="size-4" />
           <span>松开上传户型图、JSON 或清单</span>
         </div>
       ) : null}
 
       {project || attachments.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 px-4 pt-2.5 pb-0.5">
           {project ? (
-            <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--openui-sunk)] px-2.5 py-0.5 text-xs text-muted-foreground">
               <FolderKanban className="size-3" />
-              {project.name}
-              {onSelectProject && (
+              <span className="max-w-40 truncate">{project.name}</span>
+              {onSelectProject ? (
                 <button
                   type="button"
                   aria-label="取消关联项目"
@@ -485,14 +567,14 @@ export function AiPromptComposer({
                 >
                   <X className="size-3" />
                 </button>
-              )}
+              ) : null}
             </span>
           ) : null}
           {attachments.map((att) => (
             <span
               key={att.id}
               className={cn(
-                'inline-flex max-w-full items-center gap-1.5 rounded-lg border bg-muted/50 px-2 py-1 text-xs',
+                'inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-[var(--openui-sunk)] px-2.5 py-1 text-xs text-foreground',
                 att.status === 'error' &&
                   'border-destructive/40 bg-destructive/10 text-destructive',
               )}
@@ -504,12 +586,12 @@ export function AiPromptComposer({
                 <img
                   src={att.url}
                   alt={att.name}
-                  className="size-5 shrink-0 rounded object-cover"
+                  className="size-4 shrink-0 rounded-full object-cover"
                 />
               ) : att.kind === 'image' ? (
-                <ImageIcon className="size-3.5 shrink-0 text-primary" />
+                <ImageIcon className="size-3.5 shrink-0 text-[var(--openui-accent-text)]" />
               ) : att.kind === 'json' ? (
-                <FileCode2 className="size-3.5 shrink-0 text-primary" />
+                <FileCode2 className="size-3.5 shrink-0 text-[var(--openui-accent-text)]" />
               ) : (
                 <FileText className="size-3.5 shrink-0 text-muted-foreground" />
               )}
@@ -529,49 +611,22 @@ export function AiPromptComposer({
           ))}
         </div>
       ) : null}
-      <textarea
-        ref={ref}
-        rows={1}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        onPaste={(e) => {
-          const files = e.clipboardData?.files
-          if (files && files.length > 0 && onAddFiles) {
-            e.preventDefault()
-            onAddFiles(files)
-          }
-        }}
-        onKeyDown={(e) => {
-          if (
-            e.key === 'Enter' &&
-            !e.shiftKey &&
-            !e.nativeEvent.isComposing &&
-            e.nativeEvent.keyCode !== 229
-          ) {
-            e.preventDefault()
-            if (canSend) onSubmit()
-          }
-        }}
-        placeholder={
-          attachments.length ? '补充要求，或直接回车发送…' : '输入需求，或拖入户型图 / 清单…'
-        }
-        className="block max-h-[200px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm outline-none placeholder:text-muted-foreground"
-      />
-      <div className="flex items-center justify-between gap-2 px-2 pb-2">
-        <div className="flex items-center gap-0.5">
+
+      <div className="flex min-h-[54px] items-center gap-1.5 py-2 pr-2.5 pl-2.5">
+        <div className="flex shrink-0 items-center gap-0.5">
           <DropdownMenu
             placement="above"
             menuWidth="14rem"
             renderTrigger={(props) => (
-              <IconButton
+              <button
                 {...props}
                 type="button"
-                variant="ghost"
-                size="sm"
-                label="更多"
-                icon={<Plus />}
-              />
+                aria-label="更多"
+                title="更多工具与模板"
+                className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              >
+                <Plus className="size-4" />
+              </button>
             )}
           >
             <DropdownMenuItem
@@ -591,7 +646,7 @@ export function AiPromptComposer({
                 ))}
               </DropdownMenuSubMenu>
             ) : null}
-            {onSelectProject && (
+            {onSelectProject ? (
               <DropdownMenuSubMenu label="关联项目" menuWidth="14rem">
                 <DropdownMenuItem label="不关联" onClick={() => onSelectProject(null)} />
                 {projects.map((p) => (
@@ -602,7 +657,7 @@ export function AiPromptComposer({
                   />
                 ))}
               </DropdownMenuSubMenu>
-            )}
+            ) : null}
             <DropdownMenuSubMenu label="能力" menuWidth="14rem">
               {usable.map((p) => (
                 <DropdownMenuCheckboxItem
@@ -627,36 +682,69 @@ export function AiPromptComposer({
             </DropdownMenuSubMenu>
           </DropdownMenu>
 
-          <IconButton
+          <button
             type="button"
-            variant="ghost"
-            size="sm"
-            label="上传文件"
-            tooltip="上传户型图（PNG/JPG）、点位 JSON 或 CSV/TXT 清单（支持直接拖入）"
+            aria-label="上传文件"
+            title="上传户型图（PNG/JPG）、点位 JSON 或 CSV/TXT 清单（支持直接拖入）"
             onClick={() => fileInputRef.current?.click()}
-            icon={<Paperclip />}
-          />
+            className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+          >
+            <Paperclip className="size-4" />
+          </button>
         </div>
 
+        <textarea
+          ref={ref}
+          rows={1}
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value)}
+          onPaste={(e) => {
+            const files = e.clipboardData?.files
+            if (files && files.length > 0 && onAddFiles) {
+              e.preventDefault()
+              onAddFiles(files)
+            }
+          }}
+          onKeyDown={(e) => {
+            if (
+              e.key === 'Enter' &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              e.nativeEvent.keyCode !== 229
+            ) {
+              e.preventDefault()
+              if (canSend) onSubmit()
+            }
+          }}
+          placeholder={
+            placeholder ??
+            (attachments.length ? '补充要求，或直接回车发送…' : '描述需求、拖入户型图或直接提问…')
+          }
+          className="block max-h-[180px] min-h-[24px] w-full flex-1 resize-none bg-transparent px-1 py-1 text-[13.5px] leading-6 text-foreground caret-foreground outline-none placeholder:text-muted-foreground"
+        />
+
         {streaming ? (
-          <IconButton
+          <button
             type="button"
-            variant="primary"
-            size="sm"
-            label="停止"
+            aria-label="停止"
+            title="停止生成"
             onClick={onStop}
-            icon={<Square className="size-3 fill-current" />}
-          />
+            className="inline-flex size-[34px] shrink-0 items-center justify-center rounded-full bg-[var(--openui-inverted-bg)] text-[var(--openui-text-inverted)] transition-[opacity,transform] hover:opacity-85 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+          >
+            <Square className="size-3 fill-current" />
+          </button>
         ) : (
-          <IconButton
+          <button
             type="button"
-            variant="primary"
-            size="sm"
-            label="发送"
-            isDisabled={!canSend}
+            aria-label="发送"
+            title="发送"
+            disabled={!canSend}
             onClick={onSubmit}
-            icon={<ArrowUp />}
-          />
+            className="inline-flex size-[34px] shrink-0 items-center justify-center rounded-full bg-[var(--openui-inverted-bg)] text-[var(--openui-text-inverted)] transition-[opacity,transform] hover:opacity-85 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <ArrowUp className="size-4" />
+          </button>
         )}
       </div>
     </div>

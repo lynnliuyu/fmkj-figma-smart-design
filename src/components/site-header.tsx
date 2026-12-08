@@ -37,10 +37,11 @@ export function SiteHeader() {
   return (
     <span
       data-slot="page-title"
-      className="truncate text-sm font-medium text-muted-foreground"
+      className="inline-flex min-w-0 items-center gap-2 rounded-full border border-border bg-[var(--openui-sunk)] px-3 py-1 text-[12.5px] font-medium text-foreground"
       aria-current="page"
     >
-      {title}
+      <span aria-hidden className="size-[7px] shrink-0 rounded-full bg-[var(--openui-accent)]" />
+      <span className="truncate">{title}</span>
     </span>
   )
 }
