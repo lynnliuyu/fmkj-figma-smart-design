@@ -697,7 +697,7 @@ export function QuoteEditor({
                   <span
                     className={cn(
                       'flex-1 truncate',
-                      q.id === quote.id && 'font-semibold text-primary',
+                      q.id === quote.id && 'font-semibold text-[#0051A8] dark:text-[#66B0FF]',
                     )}
                   >
                     {q.title}
@@ -1201,7 +1201,7 @@ export function QuoteEditor({
                                           href={`/go/p/${line.productId}`}
                                           target="_blank"
                                           rel="noopener noreferrer"
-                                          className="text-xs font-medium text-primary hover:underline"
+                                          className="text-xs font-medium text-[#0051A8] hover:underline dark:text-[#66B0FF]"
                                         >
                                           去京东查看
                                         </a>
@@ -1673,7 +1673,7 @@ export function QuoteEditor({
                   variant="ghost"
                   size="sm"
                   onClick={() => roundDownTotal(100)}
-                  className="h-6 px-2 text-xs text-primary hover:bg-primary/8 hover:text-primary"
+                  className="h-6 px-2 text-xs text-[#0051A8] hover:bg-primary/10 hover:text-[#004A99] dark:text-[#66B0FF] dark:hover:text-[#99CCFF]"
                   tooltip="自动计算优惠金额，使报价总额抹去零头至整百"
                   icon={<Sparkles />}
                   label="抹零至百位"

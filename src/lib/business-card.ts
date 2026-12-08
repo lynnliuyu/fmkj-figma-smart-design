@@ -166,8 +166,8 @@ export const CARD_TONES = [
     key: 'paper',
     name: '纸白',
     swatch: '#FAF9F6',
-    front: { base: '#FAF9F6', accent: '#8A7454', ink: '#1A1A17', muted: '#5B584F' },
-    back: { base: '#F2F0EA', accent: '#8A7454', ink: '#1A1A17', muted: '#5B584F' },
+    front: { base: '#FAF9F6', accent: '#6E5B3E', ink: '#1A1A17', muted: '#5B584F' },
+    back: { base: '#F2F0EA', accent: '#6E5B3E', ink: '#1A1A17', muted: '#5B584F' },
   },
   {
     key: 'stone',

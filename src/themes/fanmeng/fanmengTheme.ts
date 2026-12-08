@@ -30,7 +30,7 @@ export const fanmengTheme = defineTheme({
     '--color-background-popover': ['#FFFFFF', '#2C2C2E'],
     '--color-background-muted': ['#EAEAEF', '#2C2C2E'],
 
-    // 文字与图标三级对比（Light ≥ 5.4:1 / Dark ≥ 5.2:1，全面满足 WCAG AA）
+    // Astryx 组件次级文字与图标对比；工作台页面次级正文对比度主要由 styles.css 的 --muted-foreground 驱动
     '--color-text-primary': ['#1D1D1F', '#F5F5F7'],
     '--color-text-secondary': ['#55555A', '#AEAEB2'],
     '--color-text-disabled': ['#6E6E73', '#8E8E93'],

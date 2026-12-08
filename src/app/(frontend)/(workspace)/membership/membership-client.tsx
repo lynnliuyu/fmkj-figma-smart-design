@@ -168,7 +168,7 @@ export function MembershipClient({
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3.5">
             <div className="flex items-center gap-2 font-heading text-sm font-semibold tracking-tight">
-              <Gift className="size-4 text-primary" />
+              <Gift className="size-4 text-[#0051A8] dark:text-[#7CC0FF]" />
               积分任务
             </div>
             <Badge
@@ -193,7 +193,7 @@ export function MembershipClient({
                       <span className="truncate text-sm font-medium text-foreground">
                         {task.title}
                       </span>
-                      <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary tabular-nums">
+                      <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-[#0051A8] tabular-nums dark:bg-[#0A84FF]/16 dark:text-[#7CC0FF]">
                         +{task.credits} 积分
                       </span>
                     </div>

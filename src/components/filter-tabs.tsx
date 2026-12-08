@@ -65,7 +65,7 @@ export function FilterTabs({
                 className={cn(
                   'min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-medium tabular-nums',
                   it.active
-                    ? 'bg-[#DCEEFD] text-[#004A99] dark:bg-[#0A84FF]/25 dark:text-[#99CCFF]'
+                    ? 'bg-[#DCEEFD] text-[#004A99] dark:bg-[#0A84FF]/30 dark:text-white'
                     : 'bg-black/[0.06] text-[#424245] dark:bg-white/[0.12] dark:text-[#D1D1D6]',
                 )}
               >

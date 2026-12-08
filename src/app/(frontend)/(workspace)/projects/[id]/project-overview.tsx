@@ -104,7 +104,7 @@ export function ProjectOverview({
           </div>
           <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
             <span>更新于 {data.updated}</span>
-            <span aria-hidden className="text-muted-foreground/60">
+            <span aria-hidden className="text-muted-foreground/75">
               ·
             </span>
             <span>{data.roleText}</span>
