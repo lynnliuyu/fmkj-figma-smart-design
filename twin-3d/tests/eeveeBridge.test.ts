@@ -1,8 +1,15 @@
+import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ALL_ASSETS, getAssetDefinition } from '../src/assets/registry';
-import { compileFloorPlan } from '../src/core/sceneCompiler';
+import { createWhiteModelMaterials } from '../src/core/materials';
+import {
+  buildThreeFloorPlan,
+  classifyAssetMaterialGroup,
+  compileFloorPlan,
+} from '../src/core/sceneCompiler';
 import { floorPlanSchema } from '../src/core/schema';
 import { DEMO_FLOOR_PLANS } from '../src/demos';
+import { createBlueprintMorphController } from '../src/smart/blueprintMorph3D';
 import { EntityBindingRegistry } from '../src/eevee/entityBinding';
 import {
   compileEeveeProjectToFloorPlan,
@@ -1346,6 +1353,114 @@ describe('Eevee Phase 1 point-map compiler & iframe bridge protocol', () => {
       deltaY: 120,
     });
 
+    // Continuous hero progress scrubbing message (0..1) via zero-rerender fast-path
+    const snapshotListener = vi.fn();
+    const heroListener = vi.fn();
+    const unsubSnap = engine.subscribe(snapshotListener);
+    const unsubHero = engine.subscribeHeroProgress(heroListener);
+    transport.emitInbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'eevee:set_hero_progress',
+      progress: 0.45,
+    });
+    expect(engine.getSnapshot().heroProgress).toBeCloseTo(0.45, 5);
+    expect(heroListener).toHaveBeenCalledWith(0.45);
+    expect(snapshotListener).not.toHaveBeenCalled();
+    unsubHero();
+    unsubSnap();
+
     engine.dispose();
+  });
+
+  it('enforces strict 4-stage continuous hero morph order: norm 2D -> furniture before walls -> walls -> devices & lighting', () => {
+    const plan =
+      DEMO_FLOOR_PLANS.find((p) => p.meta.id === 'reference_residence_110') ?? DEMO_FLOOR_PLANS[0];
+    const compiled = compileFloorPlan(plan, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const materials = createWhiteModelMaterials('sunny');
+    const built = buildThreeFloorPlan(compiled, materials);
+    const morph = createBlueprintMorphController(compiled, { paperStyle: 'apple' });
+    const camera = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 120);
+    const target = new THREE.Vector3();
+    const finalCamPos = new THREE.Vector3(12, 10, 14);
+    const finalTarget = new THREE.Vector3(5, 0.2, 5);
+
+    const wallsGroup = built.architecture.group.getObjectByName('walls_group');
+    expect(wallsGroup).toBeTruthy();
+
+    const furnitureIds: string[] = [];
+    const deviceIds: string[] = [];
+    for (const item of compiled.resolvedItems) {
+      const matGroup = classifyAssetMaterialGroup(item.asset);
+      if (matGroup === 'device' || item.asset.category === 'mep') {
+        deviceIds.push(item.spec.id);
+      } else {
+        furnitureIds.push(item.spec.id);
+      }
+    }
+    expect(furnitureIds.length).toBeGreaterThan(5);
+    expect(deviceIds.length).toBeGreaterThan(2);
+
+    const avgScaleY = (ids: string[]) =>
+      ids.reduce((acc, id) => acc + (built.itemGroups.get(id)?.group.scale.y ?? 0), 0) /
+      Math.max(1, ids.length);
+
+    // Act 1a (p = 0.00): pure top-down flat 2D, walls hidden, furniture & devices hidden
+    const s0 = morph.applyHeroProgress(0, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+    expect(s0.stageId).toBe('normalize_2d');
+    expect(wallsGroup?.visible).toBe(false);
+    expect(avgScaleY(furnitureIds)).toBeLessThan(0.01);
+    expect(avgScaleY(deviceIds)).toBeLessThan(0.01);
+    expect(s0.smartIgnition).toBe(0);
+    const topDownY = camera.position.y;
+
+    // Act 1b (p = 0.22): pure top-down normalized blueprint dwell — camera stays flat overhead, furniture still hidden
+    const s1 = morph.applyHeroProgress(0.22, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+    expect(s1.stageId).toBe('normalize_2d');
+    expect(camera.position.y).toBeCloseTo(topDownY, 3);
+    expect(wallsGroup?.visible).toBe(false);
+    expect(avgScaleY(furnitureIds)).toBeLessThan(0.01);
+    expect(avgScaleY(deviceIds)).toBeLessThan(0.01);
+    expect(s1.smartIgnition).toBe(0);
+
+    // Act 2 dwell (p = 0.53): furniture 100% risen FIRST while walls remain completely flat/hidden!
+    const s2 = morph.applyHeroProgress(0.53, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+    expect(s2.stageId).toBe('raise_furniture');
+    expect(wallsGroup?.visible).toBe(false);
+    expect(avgScaleY(furnitureIds)).toBeGreaterThan(0.98);
+    expect(avgScaleY(deviceIds)).toBeLessThan(0.01);
+    expect(s2.smartIgnition).toBe(0);
+
+    // Act 3 staggered walls (p = 0.68): exterior walls lead interior partition walls; devices still waiting
+    const s3 = morph.applyHeroProgress(0.68, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+    expect(s3.stageId).toBe('raise_walls');
+    expect(wallsGroup?.visible).toBe(true);
+    const extScales = built.architecture.wallHandles
+      .filter((w) => w.wall.type === 'exterior')
+      .map((w) => w.fullGroup.scale.y);
+    const intScales = built.architecture.wallHandles
+      .filter((w) => w.wall.type !== 'exterior')
+      .map((w) => w.fullGroup.scale.y);
+    const avgExt = extScales.reduce((a, b) => a + b, 0) / Math.max(1, extScales.length);
+    const avgInt = intScales.reduce((a, b) => a + b, 0) / Math.max(1, intScales.length);
+    expect(avgExt).toBeGreaterThan(avgInt);
+    expect(avgExt).toBeGreaterThan(0.6);
+    expect(avgScaleY(furnitureIds)).toBeGreaterThan(0.98);
+    expect(avgScaleY(deviceIds)).toBeLessThan(0.01);
+    expect(s3.smartIgnition).toBe(0);
+
+    // Act 4 completion (p = 0.98): walls & furniture 100%, smart devices appear, lighting ignites
+    const s4 = morph.applyHeroProgress(0.98, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+    expect(s4.stageId).toBe('ignite_devices');
+    expect(wallsGroup?.visible).toBe(true);
+    expect(built.architecture.wallHandles[0]?.fullGroup.scale.y).toBeCloseTo(1, 3);
+    expect(avgScaleY(deviceIds)).toBeGreaterThan(0.98);
+    expect(s4.smartIgnition).toBeGreaterThan(0.95);
+
+    morph.dispose();
+    built.disposeDynamicMaterials();
+    materials.dispose();
   });
 });

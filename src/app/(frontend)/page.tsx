@@ -103,6 +103,8 @@ export default async function HomePage() {
 
   return (
     <>
+      <link rel="preload" as="image" href="/brand/reference-floorplan-2d.jpg" />
+      <link rel="prefetch" href="/twin-3d/index.html" as="document" />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -15,12 +15,14 @@ import type {
 } from '../core/types';
 import {
   createBlueprintMorphController,
+  tweenCameraSpherical,
   type BlueprintMorphController,
   type BlueprintMorphStageId,
   type ViewDimensionMode,
 } from '../smart/blueprintMorph3D';
 import {
   createSandboxPedestal,
+  PEDESTAL_DECK_MARGIN_M,
   type SandboxPedestalController,
 } from '../smart/sandboxPedestal3D';
 import {
@@ -56,7 +58,10 @@ interface ResolvedQualityConfig {
   overlaySkipFrames: number;
 }
 
-function resolveRenderQuality(profile: RenderQualityProfile): ResolvedQualityConfig {
+function resolveRenderQuality(
+  profile: RenderQualityProfile,
+  embedHero = false
+): ResolvedQualityConfig {
   const effective: 'high' | 'balanced' | 'lite' = (() => {
     if (profile !== 'auto') return profile;
     if (typeof window === 'undefined') return 'balanced';
@@ -68,6 +73,18 @@ function resolveRenderQuality(profile: RenderQualityProfile): ResolvedQualityCon
     return 'balanced';
   })();
 
+  if (embedHero) {
+    // 官网展厅模式：桌面硬件 GPU 恢复满血 Retina 2.0 DPR + 2048² 柔边阴影 + 静止态 0 FPS 休眠
+    const heroDpr = effective === 'lite' ? 1.5 : 2.0;
+    return {
+      tier: effective === 'lite' ? 'balanced' : 'high',
+      maxDpr: heroDpr,
+      shadowMapSize: effective === 'lite' ? 1024 : 2048,
+      idleFps: 0,
+      overlaySkipFrames: 1,
+    };
+  }
+
   if (effective === 'high') {
     return { tier: 'high', maxDpr: 2, shadowMapSize: 2048, idleFps: 60, overlaySkipFrames: 1 };
   }
@@ -75,6 +92,157 @@ function resolveRenderQuality(profile: RenderQualityProfile): ResolvedQualityCon
     return { tier: 'lite', maxDpr: 1.25, shadowMapSize: 1024, idleFps: 24, overlaySkipFrames: 2 };
   }
   return { tier: 'balanced', maxDpr: 1.75, shadowMapSize: 1024, idleFps: 36, overlaySkipFrames: 1 };
+}
+
+function detectSoftwareWebGLRenderer(renderer: THREE.WebGLRenderer): boolean {
+  try {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!ext) return false;
+    const raw = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) ?? '');
+    return /SwiftShader|llvmpipe|Software|Microsoft Basic Render/i.test(raw);
+  } catch {
+    return false;
+  }
+}
+
+export interface HeroIsoPose {
+  pos: THREE.Vector3;
+  target: THREE.Vector3;
+  fov: number;
+}
+
+const HERO_PEDESTAL_MARGIN_M = PEDESTAL_DECK_MARGIN_M;
+const HERO_PEDESTAL_BOTTOM_Y = -0.22;
+const HERO_PEDESTAL_TOP_Y = -0.052;
+const HERO_ISO_FOV_DEG = 32;
+
+const heroIsoPoseCache = new WeakMap<CompiledFloorPlan, Map<number, HeroIsoPose>>();
+
+/**
+ * 官网首页 embedHero 默认全景相机纯函数（animate 与 cameraPreset === 'iso' 共用唯一真源）。
+ * 基于户型墙体顶点与沙盘底座真实 3D 轮廓做透视投影迭代校准，确保无论桌面双栏还是移动端竖屏，
+ * 3D 户型始终精确落在中间画廊正中央、左右对称零重叠，且底角与底部备案号保持充足留白。
+ */
+export function computeHeroIsoPose(
+  compiled: CompiledFloorPlan,
+  rawViewportAspect: number
+): HeroIsoPose {
+  const viewportAspect = Math.max(0.38, Number.isFinite(rawViewportAspect) ? rawViewportAspect : 1.6);
+  const aspectBucket = Math.round(viewportAspect * 1000);
+  let byAspect = heroIsoPoseCache.get(compiled);
+  const cached = byAspect?.get(aspectBucket);
+  if (cached) return cached;
+
+  const cx = mm(compiled.boundsMm.centerX);
+  const cz = mm(compiled.boundsMm.centerY);
+  const houseW = mm(compiled.boundsMm.width);
+  const houseD = mm(compiled.boundsMm.depth);
+  const span = Math.max(houseW, houseD, 6);
+  const defaultWallH = mm(compiled.standards.architecture.ceilingHeight);
+
+  const isPortrait = viewportAspect < 0.92;
+  const isWideDesktop = viewportAspect >= 1.15;
+
+  // 更具建筑画册张力的近景 3/4 低俯仰角，立体呈现室内家具层次、灯光与透视墙体纵深
+  const dir = new THREE.Vector3(0.65, isPortrait ? 0.66 : 0.58, 0.76).normalize();
+  const forward = dir.clone().negate();
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const right = new THREE.Vector3().crossVectors(forward, worldUp).normalize();
+  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+
+  // 组装真实可见 3D 外轮廓采样点：沙盘底座 8 角 + 全部实墙顶端点（准确贴合 L 型户型真实重心）
+  const deckHalfW = (houseW + HERO_PEDESTAL_MARGIN_M) * 0.5;
+  const deckHalfD = (houseD + HERO_PEDESTAL_MARGIN_M) * 0.5;
+  const samplePts: Array<[number, number, number]> = [
+    [cx - deckHalfW, HERO_PEDESTAL_BOTTOM_Y, cz - deckHalfD],
+    [cx + deckHalfW, HERO_PEDESTAL_BOTTOM_Y, cz - deckHalfD],
+    [cx - deckHalfW, HERO_PEDESTAL_BOTTOM_Y, cz + deckHalfD],
+    [cx + deckHalfW, HERO_PEDESTAL_BOTTOM_Y, cz + deckHalfD],
+    [cx - deckHalfW, HERO_PEDESTAL_TOP_Y, cz - deckHalfD],
+    [cx + deckHalfW, HERO_PEDESTAL_TOP_Y, cz - deckHalfD],
+    [cx - deckHalfW, HERO_PEDESTAL_TOP_Y, cz + deckHalfD],
+    [cx + deckHalfW, HERO_PEDESTAL_TOP_Y, cz + deckHalfD],
+  ];
+
+  if (compiled.spec.walls.length > 0) {
+    for (const w of compiled.spec.walls) {
+      const h = mm(w.height ?? compiled.standards.architecture.ceilingHeight);
+      samplePts.push([mm(w.start[0]), h, mm(w.start[1])]);
+      samplePts.push([mm(w.end[0]), h, mm(w.end[1])]);
+    }
+  } else {
+    const hw = houseW * 0.5;
+    const hd = houseD * 0.5;
+    samplePts.push(
+      [cx - hw, defaultWallH, cz - hd],
+      [cx + hw, defaultWallH, cz - hd],
+      [cx - hw, defaultWallH, cz + hd],
+      [cx + hw, defaultWallH, cz + hd]
+    );
+  }
+
+  // 目标视窗安全区（NDC [-1, 1]）：
+  // - 宽屏桌面（1440×900）：紧贴窄边底座后进一步推近 ~25%，充满中间画廊同时与双栏保持干净留白、底部备案号净空 >= 52px。
+  // - 竖屏移动端（390×844）：水平近满幅居中，垂直略偏上避开底部控制台。
+  const desiredCenterX = isWideDesktop ? -0.018 : isPortrait ? 0 : -0.012;
+  const maxHalfX = isWideDesktop ? 0.624 : isPortrait ? 0.94 : 0.655;
+  const desiredCenterY = isPortrait ? 0.095 : 0.025;
+  const maxHalfY = isPortrait ? 0.66 : 0.86;
+
+  const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(HERO_ISO_FOV_DEG * 0.5));
+  const target = new THREE.Vector3(cx, defaultWallH * 0.34, cz);
+  let dist = span * (isPortrait ? 4.6 : 1.78);
+
+  const camPos = new THREE.Vector3();
+  const rel = new THREE.Vector3();
+
+  for (let iter = 0; iter < 5; iter++) {
+    camPos.copy(target).addScaledVector(dir, dist);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+
+    for (let i = 0; i < samplePts.length; i++) {
+      const p = samplePts[i];
+      rel.set(p[0] - camPos.x, p[1] - camPos.y, p[2] - camPos.z);
+      const zCam = Math.max(0.5, rel.dot(forward));
+      const ndcX = rel.dot(right) / (zCam * tanHalfFov * viewportAspect);
+      const ndcY = rel.dot(up) / (zCam * tanHalfFov);
+      if (ndcX < minX) minX = ndcX;
+      if (ndcX > maxX) maxX = ndcX;
+      if (ndcY < minY) minY = ndcY;
+      if (ndcY > maxY) maxY = ndcY;
+    }
+
+    const curCenterX = (minX + maxX) * 0.5;
+    const curCenterY = (minY + maxY) * 0.5;
+    const curHalfX = Math.max(0.05, (maxX - minX) * 0.5);
+    const curHalfY = Math.max(0.05, (maxY - minY) * 0.5);
+
+    // 将投影中心精确拉齐至目标画廊中心（向右移画面 => target 沿 -right 平移，即 +right * (cur - desired)）
+    target.addScaledVector(right, (curCenterX - desiredCenterX) * dist * tanHalfFov * viewportAspect);
+    target.addScaledVector(up, (curCenterY - desiredCenterY) * dist * tanHalfFov);
+
+    const scale = Math.max(curHalfX / maxHalfX, curHalfY / maxHalfY);
+    dist = Math.max(span * 1.12, Math.min(span * 7.5, dist * scale));
+  }
+
+  const pose: HeroIsoPose = {
+    pos: target.clone().addScaledVector(dir, dist),
+    target: target.clone(),
+    fov: HERO_ISO_FOV_DEG,
+  };
+  if (!byAspect) {
+    byAspect = new Map();
+    heroIsoPoseCache.set(compiled, byAspect);
+  }
+  if (byAspect.size > 32) {
+    byAspect.clear();
+  }
+  byAspect.set(aspectBucket, pose);
+  return pose;
 }
 
 export interface FocusTargetMm {
@@ -130,6 +298,12 @@ export interface FloorPlanViewportProps {
   ) => void;
   /** 官网首页展厅模式：隐藏底部过渡胶囊、禁用滚轮缩放拦截，允许自由拖拽旋转 3D */
   embedHero?: boolean;
+  /** 官网首页连续滚轮演进进度（0..1，null 表示采用常规离散动画） */
+  heroProgress?: number | null;
+  /** 零 React 重渲染高频进度直通 ref（优先于 heroProgress prop 读取） */
+  heroProgressRef?: React.MutableRefObject<number | null>;
+  /** 注册外部高频滚轮唤醒函数（触发 rAF 满帧渲染，避免 React setState 卡顿） */
+  onRegisterHeroWake?: (wakeFn: (() => void) | null) => void;
   /** 展厅模式下将未拦截的页面滚轮事件回传宿主实现无缝滚动 */
   onHeroWheel?: (deltaY: number) => void;
 }
@@ -205,6 +379,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   onRegisterExportPng,
   onRegisterCaptureSnapshot,
   embedHero = false,
+  heroProgress = null,
+  heroProgressRef,
+  onRegisterHeroWake,
   onHeroWheel,
 }) => {
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
@@ -263,19 +440,59 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
 
   const curSolarHourRef = useRef<number>(effectiveSolarHour);
-  const qualityCfgRef = useRef<ResolvedQualityConfig>(resolveRenderQuality(qualityProfile));
+  const smoothedHeroProgressRef = useRef<number>(heroProgressRef?.current ?? heroProgress ?? 0);
+  const heroVelocityRef = useRef<number>(0);
+  const curTranslucentFactorRef = useRef<number>(embedHero ? 0 : translucentMode ? 1 : 0);
+  const precompileMsRef = useRef<number | null>(null);
+  const heroUserOrbitRef = useRef<boolean>(false);
+  const heroResetOrbitOnArriveRef = useRef<boolean>(false);
+  const heroFreeExploreRef = useRef<boolean>(false);
+  const heroExternalProgressRef = useRef<React.MutableRefObject<number | null> | undefined>(
+    heroProgressRef
+  );
+  heroExternalProgressRef.current = heroProgressRef;
+  const qualityCfgRef = useRef<ResolvedQualityConfig>(resolveRenderQuality(qualityProfile, embedHero));
+  const envRTRef = useRef<THREE.WebGLRenderTarget | null>(null);
+  const isSoftwareRendererRef = useRef<boolean>(false);
+  const activeDprRef = useRef<number>(1);
+  const needsRenderRef = useRef<boolean>(true);
+  const shadowsDirtyRef = useRef<boolean>(true);
+  const ensureDeferredReadyRef = useRef<(() => void) | null>(null);
+  const deferredInitTimerRef = useRef<number>(0);
+  const compiledGenRef = useRef<number>(0);
   const activeBurstUntilRef = useRef<number>(
-    typeof performance !== 'undefined' ? performance.now() + 2500 : 0
+    typeof performance !== 'undefined' ? performance.now() + (embedHero ? 450 : 2500) : 0
   );
 
-  const bumpActivity = (durationMs = 2400) => {
-    if (typeof performance !== 'undefined') {
+  const markNeedsRender = useCallback((burstMs = 0) => {
+    needsRenderRef.current = true;
+    if (burstMs > 0 && typeof performance !== 'undefined') {
+      activeBurstUntilRef.current = Math.max(
+        activeBurstUntilRef.current,
+        performance.now() + burstMs
+      );
+    }
+  }, []);
+
+  const markShadowsDirty = useCallback(() => {
+    shadowsDirtyRef.current = true;
+    needsRenderRef.current = true;
+  }, []);
+
+  const bumpActivity = useCallback((durationMs = 1100) => {
+    needsRenderRef.current = true;
+    if (durationMs > 0 && typeof performance !== 'undefined') {
       activeBurstUntilRef.current = Math.max(
         activeBurstUntilRef.current,
         performance.now() + durationMs
       );
     }
-  };
+  }, []);
+
+  const heroBurstMs = useCallback((activeMs: number) => {
+    const liveP = heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress ?? 0;
+    return stateRef.current.embedHero && liveP < 0.05 ? 350 : activeMs;
+  }, []);
 
   const stateRef = useRef({
     compiled,
@@ -296,6 +513,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     onSelectSmartDevice,
     onSelectRoom,
     onViewDimensionChange,
+    embedHero,
+    heroProgress,
   });
   stateRef.current = {
     compiled,
@@ -316,19 +535,51 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     onSelectSmartDevice,
     onSelectRoom,
     onViewDimensionChange,
+    embedHero,
+    heroProgress,
   };
 
   const camAnimRef = useRef<{
     active: boolean;
+    startPos: THREE.Vector3;
+    startTarget: THREE.Vector3;
+    startFov: number;
     pos: THREE.Vector3;
     target: THREE.Vector3;
     fov: number;
+    startTimeMs: number;
+    durationMs: number;
   }>({
     active: false,
+    startPos: new THREE.Vector3(),
+    startTarget: new THREE.Vector3(),
+    startFov: 32,
     pos: new THREE.Vector3(),
     target: new THREE.Vector3(),
     fov: 32,
+    startTimeMs: 0,
+    durationMs: 850,
   });
+
+  const startCameraFlight = useCallback(
+    (destPos: THREE.Vector3, destTarget: THREE.Vector3, destFov: number, durationMs = 850) => {
+      const cam = cameraRef.current;
+      const ctrl = controlsRef.current;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      camAnimRef.current = {
+        active: true,
+        startPos: cam ? cam.position.clone() : destPos.clone(),
+        startTarget: ctrl ? ctrl.target.clone() : destTarget.clone(),
+        startFov: cam ? cam.fov : destFov,
+        pos: destPos.clone(),
+        target: destTarget.clone(),
+        fov: destFov,
+        startTimeMs: now,
+        durationMs,
+      };
+    },
+    []
+  );
 
   // 1. 初始化 Three.js 场景与真实物理日照/天气自适应渲染循环
   useEffect(() => {
@@ -342,43 +593,62 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
-    const camera = new THREE.PerspectiveCamera(32, width / height, 0.4, 96);
+    const camera = new THREE.PerspectiveCamera(32, width / height, 0.4, 160);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
+      stencil: false,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality.maxDpr));
+    const isSoftware = detectSoftwareWebGLRenderer(renderer);
+    isSoftwareRendererRef.current = isSoftware;
+    const maxAllowedDpr = isSoftware ? 1.0 : Math.min(window.devicePixelRatio || 1, quality.maxDpr);
+    activeDprRef.current = maxAllowedDpr;
+    renderer.setPixelRatio(maxAllowedDpr);
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // 硬件 GPU 全面启用 PCFSoftShadowMap 2048² 柔边阴影，仅软件光栅化降级为 PCFShadowMap
+    renderer.shadowMap.type = isSoftware ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // 轻量级中性棚拍环境反射贴图（PMREM）
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.34;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    // 轻量级中性棚拍环境反射贴图（PMREM）：官网首页首帧为 2D 平面图，延迟 80ms 后台静默构建并预编译着色器
+    const ensureEnvironmentReady = () => {
+      if (envRTRef.current || !rendererRef.current || !sceneRef.current) return;
+      const pmremGenerator = new THREE.PMREMGenerator(rendererRef.current);
+      const roomEnv = new RoomEnvironment();
+      const rt = pmremGenerator.fromScene(roomEnv, 0.04);
+      sceneRef.current.environment = rt.texture;
+      sceneRef.current.environmentIntensity = 0.48;
+      envRTRef.current = rt;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+      markNeedsRender();
+    };
+    if (!stateRef.current.embedHero) {
+      ensureEnvironmentReady();
+    }
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
+    controls.dampingFactor = 0.065;
     controls.maxPolarAngle = Math.PI / 2 - 0.05;
     controls.minPolarAngle = 0.08;
     controls.minDistance = 0.75;
-    controls.maxDistance = 42;
+    controls.maxDistance = 110;
     controlsRef.current = controls;
 
     const stopAnim = () => {
       camAnimRef.current.active = false;
+      if (stateRef.current.embedHero && smoothedHeroProgressRef.current >= 0.94) {
+        heroUserOrbitRef.current = true;
+      }
       const morph = blueprintMorphRef.current;
       if (morph?.isActive()) {
         morph.skip(builtRef.current, morph.getViewMode());
@@ -398,7 +668,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
     const keyLight = new THREE.DirectionalLight(0xfafbfc, 0.62);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
+    const effectiveShadowSize = isSoftware ? Math.min(1024, quality.shadowMapSize) : quality.shadowMapSize;
+    keyLight.shadow.mapSize.set(effectiveShadowSize, effectiveShadowSize);
     keyLight.shadow.bias = -0.00045;
     keyLight.shadow.normalBias = 0.032;
     keyLight.shadow.camera.near = 1;
@@ -426,7 +697,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     scene.add(ground);
     groundPlaneRef.current = ground;
 
-    const materials = createWhiteModelMaterials(stateRef.current.theme);
+    const materials = createWhiteModelMaterials(stateRef.current.theme, {
+      slimMaterials: stateRef.current.embedHero,
+    });
     materials.setTranslucentMode(stateRef.current.translucentMode);
     materialsRef.current = materials;
 
@@ -445,6 +718,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const raycaster = new THREE.Raycaster();
     // 禁用默认 1m 的 Line 射线容差，防止物体轮廓 LineSegments 在 1 米外误吸点击
     raycaster.params.Line.threshold = 0.01;
+    // 允许射线命中 Layer 2 上的隐形交互热区（相机默认仅渲染 Layer 0，零 Draw Call 开销）
+    raycaster.layers.enable(2);
     const pointerDownPos = new THREE.Vector2();
     let isPointerDragging = false;
     let lastHoverCheckMs = 0;
@@ -559,9 +834,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (w <= 0 || h <= 0) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qualityCfgRef.current.maxDpr));
+      const capDpr = isSoftwareRendererRef.current
+        ? 1.0
+        : Math.min(window.devicePixelRatio || 1, qualityCfgRef.current.maxDpr);
+      activeDprRef.current = Math.min(activeDprRef.current, capDpr);
+      renderer.setPixelRatio(activeDprRef.current);
       renderer.setSize(w, h);
-      bumpActivity(1200);
+      markNeedsRender(600);
     });
     resizeObserver.observe(container);
 
@@ -580,6 +859,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     };
 
     const tempVec = new THREE.Vector3();
+    let lastOverlayCacheKey = '';
 
     const updateAnnotationsOverlay = () => {
       const svg = svgOverlayRef.current;
@@ -596,24 +876,50 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
       const morph = blueprintMorphRef.current;
       const morphStatus = morph?.getStatus();
+      const liveHeroProgress =
+        heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress;
+      const isHeroScrub = stateRef.current.embedHero && liveHeroProgress !== null;
       if (
         morphStatus &&
-        (morphStatus.viewMode === '2d' || (morphStatus.active && morphStatus.annotationOpacity < 0.05))
+        (morphStatus.viewMode === '2d' ||
+          ((morphStatus.active || isHeroScrub) && morphStatus.annotationOpacity < 0.05))
       ) {
         if (labelPool.size > 0 || svgPool.size > 0) clearOverlayPools();
-        labelRoot.style.opacity = '0';
+        if (labelRoot.style.opacity !== '0') labelRoot.style.opacity = '0';
+        lastOverlayCacheKey = 'hidden';
         return;
       }
-      labelRoot.style.opacity =
-        morphStatus && morphStatus.active ? String(morphStatus.annotationOpacity) : '1';
+      const targetRootOp =
+        morphStatus && (morphStatus.active || isHeroScrub)
+          ? morphStatus.annotationOpacity.toFixed(3)
+          : '1';
+      if (labelRoot.style.opacity !== targetRootOp) {
+        labelRoot.style.opacity = targetRootOp;
+      }
 
       if (!showAnn && !selId && !mepHi) {
         if (labelPool.size > 0 || svgPool.size > 0) clearOverlayPools();
+        lastOverlayCacheKey = 'off';
         return;
       }
 
       const w = container.clientWidth;
       const h = container.clientHeight;
+      // 缓存相机位姿 + 视口尺寸 + 房间温控/灯光/告警签名，静态或重复帧 0 投影计算、0 DOM 写入
+      let smartSig = `${showAnn ? 1 : 0}|${mepHi ? 1 : 0}|${selId ?? ''}|${curSmart.security.activeAlert?.roomId ?? ''}`;
+      if (showAnn && !mepHi) {
+        for (const r of curCompiled.roomMetrics) {
+          const env = curSmart.rooms[r.id];
+          const lit = curSmart.lights.some((l) => l.roomId === r.id && l.on) ? 1 : 0;
+          const acOn = curSmart.acs.some((a) => a.roomId === r.id && a.on) ? 1 : 0;
+          smartSig += `|${r.id}:${env ? env.tempC.toFixed(1) : ''}:${lit}${acOn}`;
+        }
+      }
+      const camCacheKey = `${w}x${h}|${camera.position.x.toFixed(3)},${camera.position.y.toFixed(3)},${camera.position.z.toFixed(3)}|${controls.target.x.toFixed(3)},${controls.target.y.toFixed(3)},${controls.target.z.toFixed(3)}|${camera.fov.toFixed(2)}|${smartSig}`;
+      if (camCacheKey === lastOverlayCacheKey) {
+        return;
+      }
+      lastOverlayCacheKey = camCacheKey;
       const tags: ProjectedTag[] = [];
 
       const projectPoint = (wx: number, wy: number, wz: number, liftPx: number) => {
@@ -843,11 +1149,138 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     let disposed = false;
     let lastCamPosKey = '';
     let frameCounter = 0;
+    let renderedFrames = 0;
+    let shadowBakes = 0;
+    let lastFrameShadowPasses = 0;
+    let ewmaRenderMs = 8;
+    let slowDprStreak = 0;
+    let fastDprStreak = 0;
+    let prevSmoothedHeroP = -1;
+    let prevSolarForShadow = curSolarHourRef.current;
     const startMs = performance.now();
     let prevRenderMs = startMs;
 
     const finalIsoPosVec = new THREE.Vector3();
     const finalIsoTargetVec = new THREE.Vector3();
+    const prevOrbitCamPos = new THREE.Vector3();
+    const prevOrbitTarget = new THREE.Vector3();
+
+    // 只读性能与投影探针（供基准测试与相机居中校验采样 WebGL 指标，不改变任何渲染行为）
+    const perfProbe = {
+      snapshot: () => ({
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        geometries: renderer.info.memory.geometries,
+        textures: renderer.info.memory.textures,
+        programs: renderer.info.programs?.length ?? 0,
+        dpr: Number(renderer.getPixelRatio().toFixed(2)),
+        configuredMaxDpr: qualityCfgRef.current.maxDpr,
+        shadowMapSize: keyLight.shadow.mapSize.x,
+        shadowMapType:
+          renderer.shadowMap.type === THREE.PCFSoftShadowMap
+            ? 'PCFSoftShadowMap'
+            : 'PCFShadowMap',
+        isSoftwareRenderer: isSoftwareRendererRef.current,
+        precompileMs: precompileMsRef.current,
+        canvasWidth: renderer.domElement.width,
+        canvasHeight: renderer.domElement.height,
+        renderedFrames,
+        shadowBakes,
+        shadowPassesPerFrame: lastFrameShadowPasses,
+        ewmaRenderMs: Number(ewmaRenderMs.toFixed(1)),
+      }),
+      getHeroBoundsScreenRect: () => {
+        const w = container.clientWidth || 1;
+        const h = container.clientHeight || 1;
+        camera.updateMatrixWorld(true);
+        const box = new THREE.Box3();
+        if (pedestalRef.current?.root) {
+          box.expandByObject(pedestalRef.current.root);
+        }
+        if (builtRef.current?.architecture.group) {
+          box.expandByObject(builtRef.current.architecture.group);
+        }
+        if (box.isEmpty()) return null;
+        const corners = [
+          new THREE.Vector3(box.min.x, box.min.y, box.min.z),
+          new THREE.Vector3(box.max.x, box.min.y, box.min.z),
+          new THREE.Vector3(box.min.x, box.max.y, box.min.z),
+          new THREE.Vector3(box.max.x, box.max.y, box.min.z),
+          new THREE.Vector3(box.min.x, box.min.y, box.max.z),
+          new THREE.Vector3(box.max.x, box.min.y, box.max.z),
+          new THREE.Vector3(box.min.x, box.max.y, box.max.z),
+          new THREE.Vector3(box.max.x, box.max.y, box.max.z),
+        ];
+        // 同时采样实墙顶端点与底座 8 角，避免 L 型户型虚拟空角干扰真实可见投影矩形
+        const curCompiled = stateRef.current.compiled;
+        const b = curCompiled.boundsMm;
+        const dcx = mm(b.centerX);
+        const dcz = mm(b.centerY);
+        const dhw = (mm(b.width) + HERO_PEDESTAL_MARGIN_M) * 0.5;
+        const dhd = (mm(b.depth) + HERO_PEDESTAL_MARGIN_M) * 0.5;
+        const exactPts: THREE.Vector3[] = [
+          new THREE.Vector3(dcx - dhw, HERO_PEDESTAL_BOTTOM_Y, dcz - dhd),
+          new THREE.Vector3(dcx + dhw, HERO_PEDESTAL_BOTTOM_Y, dcz - dhd),
+          new THREE.Vector3(dcx - dhw, HERO_PEDESTAL_BOTTOM_Y, dcz + dhd),
+          new THREE.Vector3(dcx + dhw, HERO_PEDESTAL_BOTTOM_Y, dcz + dhd),
+          new THREE.Vector3(dcx - dhw, HERO_PEDESTAL_TOP_Y, dcz - dhd),
+          new THREE.Vector3(dcx + dhw, HERO_PEDESTAL_TOP_Y, dcz - dhd),
+          new THREE.Vector3(dcx - dhw, HERO_PEDESTAL_TOP_Y, dcz + dhd),
+          new THREE.Vector3(dcx + dhw, HERO_PEDESTAL_TOP_Y, dcz + dhd),
+        ];
+        for (const wall of curCompiled.spec.walls) {
+          const wh = mm(wall.height ?? curCompiled.standards.architecture.ceilingHeight);
+          exactPts.push(new THREE.Vector3(mm(wall.start[0]), wh, mm(wall.start[1])));
+          exactPts.push(new THREE.Vector3(mm(wall.end[0]), wh, mm(wall.end[1])));
+        }
+        const projectList = (pts: THREE.Vector3[]) => {
+          let minX = Infinity;
+          let maxX = -Infinity;
+          let minY = Infinity;
+          let maxY = -Infinity;
+          for (const pt of pts) {
+            const p = pt.clone().project(camera);
+            const sx = (p.x * 0.5 + 0.5) * w;
+            const sy = (1 - (p.y * 0.5 + 0.5)) * h;
+            if (sx < minX) minX = sx;
+            if (sx > maxX) maxX = sx;
+            if (sy < minY) minY = sy;
+            if (sy > maxY) maxY = sy;
+          }
+          return {
+            minX: Number(minX.toFixed(1)),
+            maxX: Number(maxX.toFixed(1)),
+            minY: Number(minY.toFixed(1)),
+            maxY: Number(maxY.toFixed(1)),
+            centerX: Number(((minX + maxX) * 0.5).toFixed(1)),
+            centerY: Number(((minY + maxY) * 0.5).toFixed(1)),
+          };
+        };
+        return {
+          viewport: { width: w, height: h },
+          silhouette: projectList(exactPts),
+          box3: projectList(corners),
+          camera: {
+            pos: [
+              Number(camera.position.x.toFixed(3)),
+              Number(camera.position.y.toFixed(3)),
+              Number(camera.position.z.toFixed(3)),
+            ],
+            target: [
+              Number(controls.target.x.toFixed(3)),
+              Number(controls.target.y.toFixed(3)),
+              Number(controls.target.z.toFixed(3)),
+            ],
+            fov: Number(camera.fov.toFixed(2)),
+            animActive: camAnimRef.current.active,
+            userOrbit: heroUserOrbitRef.current,
+          },
+        };
+      },
+    };
+    if (typeof window !== 'undefined') {
+      (window as unknown as Record<string, unknown>).__EEVEE_PERF__ = perfProbe;
+    }
 
     const animate = () => {
       if (disposed || document.hidden) {
@@ -860,24 +1293,80 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const q = qualityCfgRef.current;
       const curState = stateRef.current;
       const morph = blueprintMorphRef.current;
-      const morphActiveNow = Boolean(morph?.isActive());
-      const solarMoving = Math.abs(curSolarHourRef.current - curState.solarHour) > 0.015;
-      const weatherAnimating = curState.weather !== 'clear';
-      const isBurstActive =
+      const liveHeroProgress = heroExternalProgressRef.current?.current ?? curState.heroProgress;
+      const isHeroScrub = curState.embedHero && liveHeroProgress !== null;
+      const morphActiveNow = !isHeroScrub && Boolean(morph?.isActive());
+      const heroScrubMoving =
+        isHeroScrub &&
+        (Math.abs((liveHeroProgress ?? 0) - smoothedHeroProgressRef.current) >= 0.0001 ||
+          Math.abs(heroVelocityRef.current) >= 0.0001);
+      const solarMoving = Math.abs(curSolarHourRef.current - curState.solarHour) > 0.008;
+      const curPPreview = isHeroScrub ? smoothedHeroProgressRef.current : 1;
+      const targetTranslucentFactor = !curState.translucentMode
+        ? 0
+        : isHeroScrub
+          ? (() => {
+              const u = Math.max(0, Math.min(1, (curPPreview - 0.78) / 0.16));
+              return u * u * (3 - 2 * u);
+            })()
+          : 1;
+      const translucentMoving =
+        Math.abs(targetTranslucentFactor - curTranslucentFactorRef.current) > 0.004;
+      const heroFxAllowed = !isHeroScrub || smoothedHeroProgressRef.current >= 0.85;
+      const weatherAnimating = heroFxAllowed && curState.weather !== 'clear';
+      const hasActiveSmartFx =
+        heroFxAllowed &&
+        (curState.smartState.acs.some((a) => a.on) ||
+          curState.smartState.floorHeating.some((f) => f.on) ||
+          curState.smartState.floorHeatingPipeVisible ||
+          (curState.smartState.activeScene === 'cinema' &&
+            curState.smartState.tvs.some((t) => t.on)) ||
+          curState.smartState.security.armMode === 'away_armed' ||
+          curState.smartState.security.cameras.some((c) => c.on && c.motionDetected) ||
+          curState.showWifiCoverage);
+      const hasAlert = Boolean(curState.smartState.security.activeAlert);
+
+      // 若用户提前滚动超过 2% 触发了 3D 演进，立即同步拉起延迟初始化的 3D 建筑/环境贴图/智能特效/天气系统，确保零闪现
+      if (
+        isHeroScrub &&
+        ((liveHeroProgress ?? 0) > 0.02 || smoothedHeroProgressRef.current > 0.02) &&
+        ensureDeferredReadyRef.current
+      ) {
+        ensureEnvironmentReady();
+        ensureDeferredReadyRef.current();
+      }
+
+      // 1. 交互态 / 原生满帧 (60/120fps ProMotion)：拖拽、滚轮演进、弧线飞镜、天光与透明墙渐变
+      const isInteractiveActive =
         morphActiveNow ||
+        heroScrubMoving ||
         camAnimRef.current.active ||
         solarMoving ||
-        weatherAnimating ||
+        translucentMoving ||
+        isPointerDragging ||
         now < activeBurstUntilRef.current ||
-        Boolean(curState.smartState.security.activeAlert);
+        needsRenderRef.current;
 
-      if (!isBurstActive && q.idleFps < 60) {
-        const minIntervalMs = 1000 / q.idleFps;
-        if (now - prevRenderMs < minIntervalMs) {
+      // 2. 氛围特效态：硬件 GPU 解除 30fps 限帧跑原生 60/120fps 满帧；仅软件光栅化做 30fps 保护；静止态严格 0 FPS
+      const isAmbientFxActive = weatherAnimating || hasActiveSmartFx || hasAlert;
+
+      if (!isInteractiveActive) {
+        if (isAmbientFxActive) {
+          if (isSoftwareRendererRef.current && now - prevRenderMs < 33) {
+            return;
+          }
+        } else if (q.idleFps <= 0) {
+          // 真正按需渲染：静止态（如 0% 平面图或 100% 晴朗无动态特效静态 3D）彻底跳过 renderer.render → 0 FPS / 0 GPU！
           return;
+        } else if (q.idleFps < 60) {
+          const minIntervalMs = 1000 / q.idleFps;
+          if (now - prevRenderMs < minIntervalMs) {
+            return;
+          }
         }
       }
 
+      needsRenderRef.current = false;
       const dt = Math.min(0.08, Math.max(0.001, (now - prevRenderMs) / 1000));
       const elapsed = (now - startMs) / 1000;
       prevRenderMs = now;
@@ -891,14 +1380,59 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         mm(curState.compiled.boundsMm.depth),
         6
       );
-      const isoDist = span * 1.66;
-      finalIsoPosVec.set(cx + isoDist * 0.64, isoDist * 0.78, cz + isoDist * 0.74);
-      finalIsoTargetVec.set(cx - span * 0.14, 0.12, cz + span * 0.05);
+      const viewportAspect = container.clientWidth / Math.max(1, container.clientHeight);
+      if (isHeroScrub) {
+        const heroPose = computeHeroIsoPose(curState.compiled, viewportAspect);
+        finalIsoPosVec.copy(heroPose.pos);
+        finalIsoTargetVec.copy(heroPose.target);
+      } else {
+        const isoDist = span * 1.66;
+        finalIsoPosVec.set(cx + isoDist * 0.64, isoDist * 0.78, cz + isoDist * 0.74);
+        finalIsoTargetVec.set(cx - span * 0.14, 0.12, cz + span * 0.05);
+      }
 
       let morphSmartIgnition = 1;
       let isMorphRunning = false;
       let activeViewMode: ViewDimensionMode = '3d';
-      if (morph) {
+      if (morph && isHeroScrub) {
+        const targetP = Math.max(0, Math.min(1, liveHeroProgress ?? 0));
+        const x = smoothedHeroProgressRef.current - targetP;
+        if (Math.abs(x) < 0.0001 && Math.abs(heroVelocityRef.current) < 0.0001) {
+          smoothedHeroProgressRef.current = targetP;
+          heroVelocityRef.current = 0;
+        } else {
+          // 临界阻尼弹簧（C¹ 速度连续、绝不硬截断，彻底消除宿主/iframe 双 rAF 拍频抖动）
+          const omega = 16.0;
+          const expTerm = Math.exp(-omega * dt);
+          const v = heroVelocityRef.current;
+          const nextX = (x + (v + omega * x) * dt) * expTerm;
+          const nextV = (v - omega * (v + omega * x) * dt) * expTerm;
+          smoothedHeroProgressRef.current = Math.max(0, Math.min(1, targetP + nextX));
+          heroVelocityRef.current = nextV;
+        }
+        const curP = smoothedHeroProgressRef.current;
+        if (curP < 0.94 && heroUserOrbitRef.current) {
+          heroUserOrbitRef.current = false;
+        }
+        const mStatus = morph.applyHeroProgress(
+          curP,
+          curState.theme,
+          built,
+          camera,
+          controls.target,
+          finalIsoPosVec,
+          finalIsoTargetVec,
+          32,
+          {
+            aspect: viewportAspect,
+            userOrbitOverride: heroUserOrbitRef.current,
+            pedestalRoot: pedestalRef.current?.root ?? null,
+          }
+        );
+        isMorphRunning = false;
+        activeViewMode = mStatus.viewMode;
+        morphSmartIgnition = mStatus.smartIgnition;
+      } else if (morph) {
         const mStatus = morph.update(
           dt,
           curState.theme,
@@ -930,28 +1464,89 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
 
       // 2D 平面图静态模式下禁用旋转、左键改为图纸平移，还原真正 CAD 平面交互；3D 模式恢复自由旋转
-      const isStatic2D = !isMorphRunning && activeViewMode === '2d';
-      if (controls.enableRotate === isStatic2D) {
-        controls.enableRotate = !isStatic2D;
-        controls.mouseButtons.LEFT = isStatic2D ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+      // 官网连续滚轮模式：仅在 3D 展示完整收尾 (p >= 0.96) 解锁完整自由探索（拖拽旋转 + 滚轮缩放 + 平移）
+      const isHeroFreeExplore = isHeroScrub && smoothedHeroProgressRef.current >= 0.96;
+      heroFreeExploreRef.current = isHeroFreeExplore;
+      const allowRotateNow = isHeroScrub
+        ? isHeroFreeExplore
+        : !(!isMorphRunning && activeViewMode === '2d');
+      if (controls.enableRotate !== allowRotateNow) {
+        controls.enableRotate = allowRotateNow;
+        controls.mouseButtons.LEFT = allowRotateNow ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+      }
+      const allowZoomPanNow = isHeroScrub ? isHeroFreeExplore : true;
+      if (controls.enableZoom !== allowZoomPanNow) {
+        controls.enableZoom = allowZoomPanNow;
+      }
+      if (controls.enablePan !== allowZoomPanNow) {
+        controls.enablePan = allowZoomPanNow;
       }
 
+      // 球坐标弧线飞镜（easeInOutQuint，绕户型优雅滑行，彻底杜绝直线穿墙）
       if (!isMorphRunning && camAnimRef.current.active) {
-        camera.position.lerp(camAnimRef.current.pos, 0.12);
-        controls.target.lerp(camAnimRef.current.target, 0.12);
-        if (Math.abs(camera.fov - camAnimRef.current.fov) > 0.1) {
-          camera.fov += (camAnimRef.current.fov - camera.fov) * 0.14;
-          camera.updateProjectionMatrix();
-        }
-        if (
-          camera.position.distanceTo(camAnimRef.current.pos) < 0.03 &&
-          controls.target.distanceTo(camAnimRef.current.target) < 0.03
-        ) {
-          camAnimRef.current.active = false;
+        const anim = camAnimRef.current;
+        const rawT = Math.max(0, Math.min(1, (now - anim.startTimeMs) / Math.max(120, anim.durationMs)));
+        const easedT =
+          rawT < 0.5
+            ? 16 * rawT * rawT * rawT * rawT * rawT
+            : 1 - Math.pow(-2 * rawT + 2, 5) / 2;
+        tweenCameraSpherical(
+          camera,
+          controls.target,
+          anim.startPos,
+          anim.startTarget,
+          anim.startFov,
+          anim.pos,
+          anim.target,
+          anim.fov,
+          easedT
+        );
+        if (rawT >= 1) {
+          anim.active = false;
+          if (heroResetOrbitOnArriveRef.current) {
+            heroResetOrbitOnArriveRef.current = false;
+            heroUserOrbitRef.current = false;
+          }
         }
       }
 
-      controls.update();
+      // 墙面水晶透明平滑插值过渡（0.78 -> 0.94 随墙体成型柔化显现，点击开关同样 ~0.45s 丝滑渐变）
+      const transNext =
+        Math.abs(targetTranslucentFactor - curTranslucentFactorRef.current) < 0.003
+          ? targetTranslucentFactor
+          : curTranslucentFactorRef.current +
+            (targetTranslucentFactor - curTranslucentFactorRef.current) *
+              (1 - Math.exp(-8.5 * dt));
+      if (Math.abs(transNext - curTranslucentFactorRef.current) > 0.0005) {
+        curTranslucentFactorRef.current = transNext;
+        materialsRef.current?.setTranslucentBlend?.(transNext);
+      }
+
+      // 仅在 100% 彻底落定静止后再无缝切换跨件静态合批，彻底消除 p=0.96 灯光渐亮期的中途切批跳帧
+      if (built) {
+        const fullySettled = Boolean(
+          isHeroScrub &&
+            smoothedHeroProgressRef.current >= 0.999 &&
+            !camAnimRef.current.active &&
+            !solarMoving &&
+            !translucentMoving &&
+            curState.wallMode === 'full'
+        );
+        built.setSettledBatchEnabled?.(fullySettled);
+      }
+
+      if (!isHeroScrub || isHeroFreeExplore) {
+        prevOrbitCamPos.copy(camera.position);
+        prevOrbitTarget.copy(controls.target);
+        controls.update();
+        if (
+          prevOrbitCamPos.distanceToSquared(camera.position) > 1e-6 ||
+          prevOrbitTarget.distanceToSquared(controls.target) > 1e-6
+        ) {
+          // 惯性阻尼未完全归零时继续按需渲染下一帧，停止后自动归 0 FPS
+          needsRenderRef.current = true;
+        }
+      }
 
       if (built && curState.wallMode === 'cutaway') {
         const key = `${Math.round(camera.position.x * 2)},${Math.round(camera.position.z * 2)}`;
@@ -963,6 +1558,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
             cutWalls,
             curState.compiled.standards.architecture.cutawayWallHeight
           );
+          shadowsDirtyRef.current = true;
         }
       }
 
@@ -974,8 +1570,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         curSolarHourRef.current = curState.solarHour;
       }
 
+      const effectiveWeather = heroFxAllowed ? curState.weather : 'clear';
+      if (weatherRef.current) {
+        weatherRef.current.root.visible = heroFxAllowed && effectiveWeather !== 'clear';
+      }
       const weatherOut = weatherRef.current?.update(
-        curState.weather,
+        effectiveWeather,
         curState.theme,
         dt,
         elapsed,
@@ -983,42 +1583,52 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       );
       const lightningFlash = weatherOut?.lightningFlash ?? 0;
 
-      const solar = computePhysicalSolarLighting(curSolarHourRef.current, curState.weather);
+      const solar = computePhysicalSolarLighting(curSolarHourRef.current, effectiveWeather);
       const sunDist = span * 1.95;
 
-      // 动态更新太阳/月亮平行光空间位置与真实长短投影
+      // 动态更新太阳/月亮平行光空间位置与真实长短投影（~0.6s 丝滑过渡天光色温、曝光与环境反射强度）
+      const lightAlpha = renderedFrames === 0 ? 1 : 1 - Math.exp(-6.5 * dt);
       keyLight.position.set(
         cx + solar.sunDir.x * sunDist,
         Math.max(2.1, solar.sunDir.y * sunDist),
         cz + solar.sunDir.z * sunDist
       );
       keyLight.target.position.set(cx, 0, cz);
-      keyLight.color.copy(solar.keyColor);
-      keyLight.intensity = solar.keyIntensity + lightningFlash * 1.9;
+      keyLight.color.lerp(solar.keyColor, lightAlpha);
+      const targetKeyInt = solar.keyIntensity + lightningFlash * 1.9;
+      keyLight.intensity += (targetKeyInt - keyLight.intensity) * lightAlpha;
 
-      hemi.color.copy(solar.hemiSkyColor);
-      hemi.groundColor.copy(solar.hemiGroundColor);
-      hemi.intensity = solar.hemiIntensity + lightningFlash * 0.48;
+      hemi.color.lerp(solar.hemiSkyColor, lightAlpha);
+      hemi.groundColor.lerp(solar.hemiGroundColor, lightAlpha);
+      const targetHemiInt = solar.hemiIntensity + lightningFlash * 0.48;
+      hemi.intensity += (targetHemiInt - hemi.intensity) * lightAlpha;
 
-      fillLight.color.copy(solar.fillColor);
-      fillLight.intensity = solar.fillIntensity;
+      fillLight.color.lerp(solar.fillColor, lightAlpha);
+      fillLight.intensity += (solar.fillIntensity - fillLight.intensity) * lightAlpha;
       fillLight.position.set(
         cx - solar.sunDir.x * span * 1.4,
         span * 0.9,
         cz - solar.sunDir.z * span * 1.4
       );
 
-      rimLight.color.copy(solar.rimColor);
-      rimLight.intensity = solar.rimIntensity;
+      rimLight.color.lerp(solar.rimColor, lightAlpha);
+      rimLight.intensity += (solar.rimIntensity - rimLight.intensity) * lightAlpha;
       rimLight.position.set(
         cx - solar.sunDir.x * span * 1.1,
         span * 0.65,
         cz - solar.sunDir.z * span * 1.5
       );
 
-      (ground.material as THREE.ShadowMaterial).opacity = solar.shadowOpacity;
-      renderer.toneMappingExposure = solar.exposure;
-      scene.environmentIntensity = solar.envIntensity;
+      const groundMatRef = ground.material as THREE.ShadowMaterial;
+      groundMatRef.opacity += (solar.shadowOpacity - groundMatRef.opacity) * lightAlpha;
+      renderer.toneMappingExposure += (solar.exposure - renderer.toneMappingExposure) * lightAlpha;
+      const targetEnvIntensity =
+        curState.theme === 'night'
+          ? Math.max(solar.envIntensity, 0.08)
+          : curState.theme === 'sunset'
+            ? Math.max(solar.envIntensity, 0.22)
+            : Math.max(solar.envIntensity, 0.48);
+      scene.environmentIntensity += (targetEnvIntensity - scene.environmentIntensity) * lightAlpha;
 
       pedestalRef.current?.update(curState.theme, curState.weather, elapsed);
 
@@ -1033,7 +1643,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const smartFx = smartEffectsRef.current;
       if (smartFx) {
         const holdDark =
-          activeViewMode === '2d' || (isMorphRunning && morphSmartIgnition < 0.02);
+          activeViewMode === '2d' || ((isMorphRunning || isHeroScrub) && morphSmartIgnition < 0.02);
         smartFx.root.visible = !holdDark;
         const effectiveSmartState =
           holdDark && darkMorphSmartStateRef.current
@@ -1065,9 +1675,83 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         built?.syncEmbeddedLightStrips(curState.smartState.lightStrips, curState.theme);
       }
 
-      renderer.render(scene, camera);
+      // 按需阴影烘焙控制：
+      // - 纯 2D 阶段 (p < 0.25)：0 阴影渲染遍
+      // - 演进生长或太阳轨变化期间：硬件 GPU 逐帧同步更新柔边阴影，彻底消除 30fps 影子抽搐
+      // - 3D 静态 / 360° 轨道旋转 / 纯粒子动画：0 阴影重绘（仅状态变更标脏时重绘 1 次）
+      const curPForShadow = isHeroScrub ? smoothedHeroProgressRef.current : 1;
+      const heroMorphChanged =
+        isHeroScrub &&
+        curPForShadow >= 0.25 &&
+        Math.abs(curPForShadow - prevSmoothedHeroP) > 0.0005;
+      if (heroMorphChanged) {
+        prevSmoothedHeroP = curPForShadow;
+        shadowsDirtyRef.current = true;
+      }
+      if (Math.abs(curSolarHourRef.current - prevSolarForShadow) > 0.02) {
+        prevSolarForShadow = curSolarHourRef.current;
+        shadowsDirtyRef.current = true;
+      }
 
-      if (isBurstActive || frameCounter % q.overlaySkipFrames === 0) {
+      let willBakeShadow = false;
+      if (curPForShadow < 0.25 && isHeroScrub) {
+        renderer.shadowMap.needsUpdate = false;
+      } else if (shadowsDirtyRef.current) {
+        const isContinuousChange = heroMorphChanged || solarMoving || morphActiveNow;
+        if (!isSoftwareRendererRef.current || !isContinuousChange || renderedFrames % 2 === 0) {
+          renderer.shadowMap.needsUpdate = true;
+          shadowsDirtyRef.current = false;
+          shadowBakes += 1;
+          willBakeShadow = true;
+        } else {
+          renderer.shadowMap.needsUpdate = false;
+        }
+      } else {
+        renderer.shadowMap.needsUpdate = false;
+      }
+      lastFrameShadowPasses = willBakeShadow ? 1 : 0;
+
+      const tRenderStart = performance.now();
+      renderer.render(scene, camera);
+      const renderCostMs = performance.now() - tRenderStart;
+      renderedFrames += 1;
+      ewmaRenderMs = renderedFrames === 1 ? renderCostMs : ewmaRenderMs * 0.88 + renderCostMs * 0.12;
+
+      // 自适应 DPR 保护（宽松阈值：连续 24 帧 > 34ms 才温和退档，避免冷启动或满载误降糊画质）
+      const capDpr = isSoftwareRendererRef.current
+        ? 1.0
+        : Math.min(window.devicePixelRatio || 1, q.maxDpr);
+      if (capDpr > 1.0 && (isInteractiveActive || isAmbientFxActive)) {
+        if (ewmaRenderMs > 34) {
+          slowDprStreak += 1;
+          fastDprStreak = 0;
+          if (slowDprStreak >= 24 && activeDprRef.current > 1.0) {
+            const nextDpr =
+              activeDprRef.current > 1.6 ? 1.5 : activeDprRef.current > 1.3 ? 1.25 : 1.0;
+            if (nextDpr !== activeDprRef.current) {
+              activeDprRef.current = nextDpr;
+              renderer.setPixelRatio(nextDpr);
+            }
+            slowDprStreak = 0;
+          }
+        } else if (ewmaRenderMs < 14) {
+          fastDprStreak += 1;
+          slowDprStreak = 0;
+          if (fastDprStreak >= 45 && activeDprRef.current < capDpr) {
+            const nextDpr = Math.min(capDpr, activeDprRef.current < 1.4 ? 1.5 : capDpr);
+            if (nextDpr !== activeDprRef.current) {
+              activeDprRef.current = nextDpr;
+              renderer.setPixelRatio(nextDpr);
+            }
+            fastDprStreak = 0;
+          }
+        } else {
+          slowDprStreak = 0;
+          fastDprStreak = 0;
+        }
+      }
+
+      if (isInteractiveActive || frameCounter % q.overlaySkipFrames === 0) {
         updateAnnotationsOverlay();
       }
     };
@@ -1081,7 +1765,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         }
       } else {
         prevRenderMs = performance.now();
-        bumpActivity(1500);
+        markNeedsRender(600);
         if (!rafId) animate();
       }
     };
@@ -1092,6 +1776,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     return () => {
       disposed = true;
       if (rafId) cancelAnimationFrame(rafId);
+      if (deferredInitTimerRef.current) {
+        window.clearTimeout(deferredInitTimerRef.current);
+        deferredInitTimerRef.current = 0;
+      }
+      ensureDeferredReadyRef.current = null;
+      if (typeof window !== 'undefined') {
+        delete (window as unknown as Record<string, unknown>).__EEVEE_PERF__;
+      }
       document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -1113,7 +1805,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       groundMat.dispose();
       selBoxGeo.dispose();
       selBoxMat.dispose();
-      envRT.dispose();
+      envRTRef.current?.dispose();
+      envRTRef.current = null;
       scene.environment = null;
       scene.fog = null;
       materials.dispose();
@@ -1123,37 +1816,72 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, []);
+  }, [bumpActivity, markNeedsRender]);
 
   // 动态响应画质档位切换
   useEffect(() => {
-    const nextQ = resolveRenderQuality(qualityProfile);
+    const nextQ = resolveRenderQuality(qualityProfile, embedHero);
     qualityCfgRef.current = nextQ;
     const renderer = rendererRef.current;
     const keyLight = keyLightRef.current;
     if (renderer) {
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, nextQ.maxDpr));
+      const capDpr = isSoftwareRendererRef.current
+        ? 1.0
+        : Math.min(window.devicePixelRatio || 1, nextQ.maxDpr);
+      activeDprRef.current = capDpr;
+      renderer.setPixelRatio(capDpr);
     }
-    if (keyLight && keyLight.shadow.mapSize.x !== nextQ.shadowMapSize) {
-      keyLight.shadow.mapSize.set(nextQ.shadowMapSize, nextQ.shadowMapSize);
+    const targetShadowSize = isSoftwareRendererRef.current
+      ? Math.min(1024, nextQ.shadowMapSize)
+      : nextQ.shadowMapSize;
+    if (keyLight && keyLight.shadow.mapSize.x !== targetShadowSize) {
+      keyLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
       keyLight.shadow.map?.dispose();
       keyLight.shadow.map = null;
+      markShadowsDirty();
     }
-    bumpActivity(1800);
-  }, [qualityProfile]);
+    markNeedsRender(900);
+  }, [qualityProfile, embedHero, markNeedsRender, markShadowsDirty]);
 
   useEffect(() => {
     const controls = controlsRef.current;
     if (!controls) return;
-    controls.enableZoom = !embedHero;
-    controls.enablePan = !embedHero;
+    const allow = !embedHero || heroFreeExploreRef.current;
+    controls.enableZoom = allow;
+    controls.enablePan = allow;
   }, [embedHero]);
 
   useEffect(() => {
-    bumpActivity(2600);
-  }, [smartState, weather, effectiveSolarHour]);
+    if (!onRegisterHeroWake) return;
+    const wake = () => {
+      markNeedsRender(450);
+    };
+    onRegisterHeroWake(wake);
+    return () => {
+      onRegisterHeroWake(null);
+    };
+  }, [onRegisterHeroWake, markNeedsRender]);
 
-  // 2. 重建户型几何体 + 沙盘底座 + 3D 天气 + 智能设备特效层
+  const didMountStateSyncRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (!didMountStateSyncRef.current) {
+      didMountStateSyncRef.current = true;
+      markNeedsRender(embedHero ? 260 : 1800);
+      return;
+    }
+    const curHeroP = heroExternalProgressRef.current?.current ?? heroProgress ?? 0;
+    if (embedHero && curHeroP < 0.05) {
+      // 0% 纯 2D 图纸静止态：宿主初始同步智能状态/天气/时辰不影响 2D 图纸，不打断冷启动也不额外重绘
+      return;
+    }
+    if (embedHero && ensureDeferredReadyRef.current) {
+      ensureDeferredReadyRef.current();
+    }
+    markShadowsDirty();
+    markNeedsRender(1100);
+  }, [smartState, weather, effectiveSolarHour, heroProgress, embedHero, markNeedsRender, markShadowsDirty]);
+
+  // 2. 重建户型几何体 + 沙盘底座 + 渐进延迟 3D 天气与智能设备特效层（加速首页冷启动）
   useEffect(() => {
     const scene = sceneRef.current;
     const materials = materialsRef.current;
@@ -1162,6 +1890,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const keyLight = keyLightRef.current;
     const ground = groundPlaneRef.current;
     if (!scene || !materials || !camera || !controls || !keyLight) return;
+
+    const myGen = ++compiledGenRef.current;
+    if (deferredInitTimerRef.current) {
+      window.clearTimeout(deferredInitTimerRef.current);
+      deferredInitTimerRef.current = 0;
+    }
+    ensureDeferredReadyRef.current = null;
 
     if (builtRef.current) {
       scene.remove(builtRef.current.root);
@@ -1190,21 +1925,17 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       weatherRef.current = null;
     }
 
-    const built = buildThreeFloorPlan(compiled, materials);
-    scene.add(built.root);
-    builtRef.current = built;
-
-    const pedestal = createSandboxPedestal(compiled);
-    scene.add(pedestal.root);
-    pedestalRef.current = pedestal;
-
-    const smartFx = createSmartEffectsController(compiled);
-    scene.add(smartFx.root);
-    smartEffectsRef.current = smartFx;
-
-    const blueprintMorph = createBlueprintMorphController(compiled);
+    const isHero = stateRef.current.embedHero;
+    const blueprintMorph = createBlueprintMorphController(compiled, {
+      paperStyle: isHero ? 'apple' : 'warm',
+      onPhotoLoaded: () => markNeedsRender(120),
+    });
     scene.add(blueprintMorph.root);
     blueprintMorphRef.current = blueprintMorph;
+    if (isHero && stateRef.current.heroProgress !== null) {
+      smoothedHeroProgressRef.current = stateRef.current.heroProgress;
+      heroUserOrbitRef.current = false;
+    }
 
     // 预构建全关暗态快照，供 2D 平面图扫描拉升阶段暂缓点亮全屋灯光，待收尾阶段再平滑渐亮
     const curSmart = stateRef.current.smartState;
@@ -1219,10 +1950,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       tvs: curSmart.tvs.map((t) => ({ ...t, on: false })),
     };
 
-    const weatherSys = createWeatherSystem(compiled);
-    scene.add(weatherSys.root);
-    weatherRef.current = weatherSys;
-
     const cx = mm(compiled.boundsMm.centerX);
     const cz = mm(compiled.boundsMm.centerY);
     const span = Math.max(mm(compiled.boundsMm.width), mm(compiled.boundsMm.depth), 6);
@@ -1236,18 +1963,130 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     keyLight.shadow.camera.bottom = -halfFrustum;
     keyLight.shadow.camera.updateProjectionMatrix();
 
-    if (ground) {
-      ground.position.set(cx, pedestal.pedestalBottomY - 0.002, cz);
+    const initHeavySubsystems = () => {
+      if (compiledGenRef.current !== myGen || !sceneRef.current) return;
+      ensureDeferredReadyRef.current = null;
+      if (!builtRef.current) {
+        const built = buildThreeFloorPlan(compiled, materials, {
+          skipEdges: isHero && !stateRef.current.showEdges,
+          skipCutGroup: isHero && stateRef.current.wallMode === 'full',
+        });
+        sceneRef.current.add(built.root);
+        builtRef.current = built;
+
+        const cutWalls = built.architecture.setWallDisplayMode(
+          stateRef.current.wallMode,
+          camera.position
+        );
+        cutWallIdsRef.current = cutWalls;
+        built.syncCutawayWallAttachments(cutWalls, compiled.standards.architecture.cutawayWallHeight);
+        built.setLightingDesignMode(stateRef.current.smartState.lightingDesignMode);
+        built.setAcDesignMode(stateRef.current.smartState.acDesignMode);
+        built.setLayerVisibility({ ...stateRef.current.layers, edges: stateRef.current.showEdges });
+        built.syncFixtureLights(
+          stateRef.current.smartState.lights,
+          stateRef.current.theme,
+          stateRef.current.mepHighlight
+        );
+        built.syncEmbeddedLightStrips(
+          stateRef.current.smartState.lightStrips,
+          stateRef.current.theme
+        );
+        if (isHero && smoothedHeroProgressRef.current < 0.24) {
+          const fg = built.architecture.group.getObjectByName('room_floors');
+          if (fg) fg.visible = false;
+          const wg = built.architecture.group.getObjectByName('walls_group');
+          if (wg) wg.visible = false;
+          for (const { group } of built.itemGroups.values()) {
+            group.scale.set(0.0001, 0.0001, 0.0001);
+          }
+        }
+      }
+      if (!pedestalRef.current) {
+        const pedestal = createSandboxPedestal(compiled);
+        if (isHero && smoothedHeroProgressRef.current < 0.24) {
+          pedestal.root.visible = false;
+        }
+        sceneRef.current.add(pedestal.root);
+        pedestalRef.current = pedestal;
+        if (ground) {
+          ground.position.set(cx, pedestal.pedestalBottomY - 0.002, cz);
+        }
+      }
+      if (!envRTRef.current && rendererRef.current) {
+        const pmremGenerator = new THREE.PMREMGenerator(rendererRef.current);
+        const roomEnv = new RoomEnvironment();
+        const rt = pmremGenerator.fromScene(roomEnv, 0.04);
+        sceneRef.current.environment = rt.texture;
+        sceneRef.current.environmentIntensity = 0.48;
+        envRTRef.current = rt;
+        roomEnv.dispose();
+        pmremGenerator.dispose();
+      }
+      if (!smartEffectsRef.current) {
+        const smartFx = createSmartEffectsController(compiled, {
+          heroMode: isHero,
+          qualityTier: qualityCfgRef.current.tier,
+        });
+        if (isHero && smoothedHeroProgressRef.current < 0.85) {
+          smartFx.root.visible = false;
+        }
+        sceneRef.current.add(smartFx.root);
+        smartEffectsRef.current = smartFx;
+      }
+      if (!weatherRef.current) {
+        const weatherSys = createWeatherSystem(compiled);
+        if (isHero && smoothedHeroProgressRef.current < 0.85) {
+          weatherSys.root.visible = false;
+        }
+        sceneRef.current.add(weatherSys.root);
+        weatherRef.current = weatherSys;
+      }
+      // 后台静默预编译全部 3D 材质着色器，确保用户开始滚动/自动演进第 1 帧零卡顿零掉帧
+      if (rendererRef.current && sceneRef.current && cameraRef.current) {
+        const tCompile = performance.now();
+        try {
+          rendererRef.current.compile(sceneRef.current, cameraRef.current);
+        } catch {
+          // 忽略无头虚拟上下文预编译异常
+        }
+        precompileMsRef.current = Number((performance.now() - tCompile).toFixed(1));
+      }
+      markShadowsDirty();
+      // 若此时仍停留在 0% 纯 2D 图纸静止态，后台预热完成不额外重绘，确保 0% 静止严格 0 FPS
+      if (!isHero || smoothedHeroProgressRef.current >= 0.05) {
+        markNeedsRender(120);
+      }
+    };
+
+    const deferAll3D = isHero && (stateRef.current.heroProgress ?? 0) <= 0.05;
+    if (deferAll3D) {
+      // 官网首页极致冷启动：首帧仅挂载 2D 建筑图纸（1 Draw Call）立刻出图并通知 ready，
+      // 80ms 后后台静默装配 3D 建筑 + 沙盘 + PMREM + 智控特效 + 天气并完成 GPU 着色器预编译。
+      ensureDeferredReadyRef.current = initHeavySubsystems;
+      deferredInitTimerRef.current = window.setTimeout(() => {
+        deferredInitTimerRef.current = 0;
+        initHeavySubsystems();
+      }, 80);
+    } else {
+      initHeavySubsystems();
     }
 
     const dist = span * 1.66;
     const planPose = blueprintMorph.getPlanCameraPose();
-    if (viewDimensionRef.current === '2d') {
+    if (isHero) {
       camera.position.copy(planPose.pos);
       controls.target.copy(planPose.target);
       camera.fov = planPose.fov;
       camAnimRef.current.active = false;
-      blueprintMorph.skip(built, '2d');
+      controls.enableRotate = false;
+      controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+    } else if (viewDimensionRef.current === '2d') {
+      camera.position.copy(planPose.pos);
+      controls.target.copy(planPose.target);
+      camera.fov = planPose.fov;
+      camAnimRef.current.active = false;
+      blueprintMorph.skip(builtRef.current, '2d');
       controls.enableRotate = false;
       controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
     } else if (autoPlayMorphRef.current) {
@@ -1269,18 +2108,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
     }
     camera.updateProjectionMatrix();
-    controls.update();
+    if (!isHero) {
+      controls.update();
+    }
 
-    const cutWalls = built.architecture.setWallDisplayMode(stateRef.current.wallMode, camera.position);
-    cutWallIdsRef.current = cutWalls;
-    built.syncCutawayWallAttachments(cutWalls, compiled.standards.architecture.cutawayWallHeight);
-    built.setLightingDesignMode(stateRef.current.smartState.lightingDesignMode);
-    built.setAcDesignMode(stateRef.current.smartState.acDesignMode);
-    built.setLayerVisibility({ ...stateRef.current.layers, edges: stateRef.current.showEdges });
-    built.syncFixtureLights(stateRef.current.smartState.lights, stateRef.current.theme, stateRef.current.mepHighlight);
-    built.syncEmbeddedLightStrips(stateRef.current.smartState.lightStrips, stateRef.current.theme);
-    bumpActivity(autoPlayMorphRef.current ? 3200 : 2500);
-  }, [compiled]);
+    markShadowsDirty();
+    markNeedsRender(isHero ? 250 : autoPlayMorphRef.current ? 3200 : 1800);
+  }, [compiled, markNeedsRender, markShadowsDirty]);
 
   const refreshDarkMorphState = () => {
     const curSmart = stateRef.current.smartState;
@@ -1323,7 +2157,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       });
       bumpActivity(Math.round((morphDurationRef.current ?? 1.95) * 1000) + 900);
     }
-  }, [viewDimension]);
+  }, [viewDimension, bumpActivity]);
 
   // 2b. 随时手动重播「2D 建筑平面图 → 3D 智控空间」完整演示动画
   useEffect(() => {
@@ -1342,7 +2176,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       holdPlanSec: 0.45,
     });
     bumpActivity(Math.round((morphDurationRef.current ?? 2.4) * 1000) + 900);
-  }, [morphTrigger]);
+  }, [morphTrigger, bumpActivity]);
 
   // 2b. 同步单件资产自定义配色覆写
   const appliedOverridesRef = useRef<Record<string, string>>({});
@@ -1362,23 +2196,28 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     }
     appliedOverridesRef.current = { ...nextMap };
     bumpActivity(800);
-  }, [itemColorOverrides, compiled]);
+  }, [itemColorOverrides, compiled, bumpActivity]);
 
   // 3. 同步材质主题（物理太阳光照已在 animate 中按 solarHour 与 weather 连续驱动）
   useEffect(() => {
     materialsRef.current?.setTheme(theme);
-    bumpActivity(2400);
-  }, [theme]);
+    markShadowsDirty();
+    markNeedsRender(heroBurstMs(1100));
+  }, [theme, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
-    materialsRef.current?.setTranslucentMode(translucentMode);
-    bumpActivity(1200);
-  }, [translucentMode]);
+    if (!stateRef.current.embedHero) {
+      curTranslucentFactorRef.current = translucentMode ? 1 : 0;
+      materialsRef.current?.setTranslucentMode(translucentMode);
+    }
+    markShadowsDirty();
+    markNeedsRender(heroBurstMs(900));
+  }, [translucentMode, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
     materialsRef.current?.setMepHighlight(mepHighlight);
-    bumpActivity(1200);
-  }, [mepHighlight]);
+    markNeedsRender(heroBurstMs(600));
+  }, [mepHighlight, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
     const built = builtRef.current;
@@ -1387,23 +2226,27 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const cutWalls = built.architecture.setWallDisplayMode(wallMode, camera.position);
     cutWallIdsRef.current = cutWalls;
     built.syncCutawayWallAttachments(cutWalls, compiled.standards.architecture.cutawayWallHeight);
-    bumpActivity(1200);
-  }, [wallMode, compiled]);
+    markShadowsDirty();
+    markNeedsRender(heroBurstMs(900));
+  }, [wallMode, compiled, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
     builtRef.current?.setLayerVisibility({ ...layers, edges: showEdges });
-    bumpActivity(800);
-  }, [layers, showEdges]);
+    markShadowsDirty();
+    markNeedsRender(heroBurstMs(600));
+  }, [layers, showEdges, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
     builtRef.current?.setLightingDesignMode(smartState.lightingDesignMode);
-    bumpActivity(1600);
-  }, [smartState.lightingDesignMode, compiled]);
+    markShadowsDirty();
+    markNeedsRender(heroBurstMs(900));
+  }, [smartState.lightingDesignMode, compiled, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
     builtRef.current?.setAcDesignMode(smartState.acDesignMode);
-    bumpActivity(1600);
-  }, [smartState.acDesignMode, compiled]);
+    markShadowsDirty();
+    markNeedsRender(heroBurstMs(900));
+  }, [smartState.acDesignMode, compiled, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   // 4. 相机预设切换（仅当用户主动点击视角按钮时打断 2D→3D 转换动画）
   useEffect(() => {
@@ -1411,10 +2254,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const userTriggered = prev.preset !== cameraPreset || prev.trigger !== cameraTrigger;
     lastCamPresetTriggerRef.current = { preset: cameraPreset, trigger: cameraTrigger };
 
-    if (!userTriggered && (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d')) {
+    if (
+      !userTriggered &&
+      (stateRef.current.embedHero ||
+        blueprintMorphRef.current?.isActive() ||
+        viewDimensionRef.current === '2d')
+    ) {
       return;
     }
-    if (userTriggered && (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d')) {
+    if (userTriggered && !stateRef.current.embedHero && (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d')) {
       blueprintMorphRef.current?.skip(builtRef.current, '3d');
       stateRef.current.onViewDimensionChange?.('3d');
     }
@@ -1424,37 +2272,46 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const span = Math.max(mm(compiled.boundsMm.width), mm(compiled.boundsMm.depth), 6);
 
     if (cameraPreset === 'iso') {
-      const dist = span * 1.66;
-      camAnimRef.current = {
-        active: true,
-        pos: new THREE.Vector3(cx + dist * 0.64, dist * 0.78, cz + dist * 0.74),
-        target: new THREE.Vector3(cx - span * 0.14, 0.12, cz + span * 0.05),
-        fov: 32,
-      };
+      if (stateRef.current.embedHero) {
+        const container = containerRef.current;
+        const vpAspect = container
+          ? container.clientWidth / Math.max(1, container.clientHeight)
+          : 1.6;
+        const heroPose = computeHeroIsoPose(compiled, vpAspect);
+        heroUserOrbitRef.current = true;
+        heroResetOrbitOnArriveRef.current = true;
+        startCameraFlight(heroPose.pos, heroPose.target, heroPose.fov, 850);
+      } else {
+        const dist = span * 1.66;
+        startCameraFlight(
+          new THREE.Vector3(cx + dist * 0.64, dist * 0.78, cz + dist * 0.74),
+          new THREE.Vector3(cx - span * 0.14, 0.12, cz + span * 0.05),
+          32,
+          850
+        );
+      }
     } else if (cameraPreset === 'perspective') {
       const dist = span * 1.05;
-      camAnimRef.current = {
-        active: true,
-        pos: new THREE.Vector3(cx + dist * 0.76, dist * 0.44, cz + dist * 0.84),
-        target: new THREE.Vector3(cx, 0.55, cz),
-        fov: 46,
-      };
+      startCameraFlight(
+        new THREE.Vector3(cx + dist * 0.76, dist * 0.44, cz + dist * 0.84),
+        new THREE.Vector3(cx, 0.55, cz),
+        46,
+        850
+      );
     } else {
       const dist = span * 2.68;
-      camAnimRef.current = {
-        active: true,
-        pos: new THREE.Vector3(cx, dist, cz + 0.08),
-        target: new THREE.Vector3(cx, 0, cz),
-        fov: 22,
-      };
+      startCameraFlight(new THREE.Vector3(cx, dist, cz + 0.08), new THREE.Vector3(cx, 0, cz), 22, 850);
     }
     bumpActivity(2400);
-  }, [cameraPreset, cameraTrigger, compiled]);
+  }, [cameraPreset, cameraTrigger, compiled, bumpActivity, startCameraFlight]);
 
-  // 5. 平滑聚焦
+  // 5. 平滑聚焦（球坐标弧线飞镜）
   useEffect(() => {
     if (!focusPointMm || !cameraRef.current) return;
-    if (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d') {
+    if (stateRef.current.embedHero) {
+      heroUserOrbitRef.current = true;
+      heroResetOrbitOnArriveRef.current = false;
+    } else if (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d') {
       blueprintMorphRef.current?.skip(builtRef.current, '3d');
       stateRef.current.onViewDimensionChange?.('3d');
     }
@@ -1465,22 +2322,22 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const rot = focusPointMm.rotationRad;
       const dx = rot !== undefined ? Math.sin(rot) * 1.15 + Math.cos(rot) * 0.55 : 0.95;
       const dz = rot !== undefined ? Math.cos(rot) * 1.15 - Math.sin(rot) * 0.55 : 1.05;
-      camAnimRef.current = {
-        active: true,
-        pos: new THREE.Vector3(tx + dx, Math.max(1.05, ty + 0.98), tz + dz),
-        target: new THREE.Vector3(tx, ty, tz),
-        fov: 28,
-      };
+      startCameraFlight(
+        new THREE.Vector3(tx + dx, Math.max(1.05, ty + 0.98), tz + dz),
+        new THREE.Vector3(tx, ty, tz),
+        28,
+        850
+      );
     } else {
-      camAnimRef.current = {
-        active: true,
-        pos: new THREE.Vector3(tx + 3.6, Math.max(3.0, ty + 3.2), tz + 3.8),
-        target: new THREE.Vector3(tx, ty, tz),
-        fov: 34,
-      };
+      startCameraFlight(
+        new THREE.Vector3(tx + 3.6, Math.max(3.0, ty + 3.2), tz + 3.8),
+        new THREE.Vector3(tx, ty, tz),
+        34,
+        850
+      );
     }
     bumpActivity(2400);
-  }, [focusPointMm]);
+  }, [focusPointMm, bumpActivity, startCameraFlight]);
 
   // 6. 选中框（同时支持所有标准资产 + 智能窗帘/摄像头/门锁/门窗磁/烟感水浸）
   useEffect(() => {
@@ -1537,7 +2394,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     );
     selBox.visible = true;
     bumpActivity(1200);
-  }, [selectedItemId, selectedSmartDevice, compiled]);
+  }, [selectedItemId, selectedSmartDevice, compiled, bumpActivity]);
 
   // 7. 注册高清无 UI 渲染出图（本地下载 PNG + 供 Eevee 宿主通过 postMessage 抓图插入方案 PDF）
   useEffect(() => {
@@ -1562,6 +2419,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
       renderer.setPixelRatio(1);
       renderer.setSize(targetW, targetH, false);
+      renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
 
       const outCanvas = document.createElement('canvas');
@@ -1637,23 +2495,18 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     morph.skip(builtRef.current, targetMode);
     if (targetMode === '2d') {
       const planPose = morph.getPlanCameraPose();
-      camAnimRef.current = {
-        active: true,
-        pos: planPose.pos,
-        target: planPose.target,
-        fov: planPose.fov,
-      };
+      startCameraFlight(planPose.pos, planPose.target, planPose.fov, 650);
     } else {
       const cx = mm(compiled.boundsMm.centerX);
       const cz = mm(compiled.boundsMm.centerY);
       const span = Math.max(mm(compiled.boundsMm.width), mm(compiled.boundsMm.depth), 6);
       const dist = span * 1.66;
-      camAnimRef.current = {
-        active: true,
-        pos: new THREE.Vector3(cx + dist * 0.64, dist * 0.78, cz + dist * 0.74),
-        target: new THREE.Vector3(cx - span * 0.14, 0.12, cz + span * 0.05),
-        fov: 32,
-      };
+      startCameraFlight(
+        new THREE.Vector3(cx + dist * 0.64, dist * 0.78, cz + dist * 0.74),
+        new THREE.Vector3(cx - span * 0.14, 0.12, cz + span * 0.05),
+        32,
+        650
+      );
     }
     const nextStage = targetMode === '2d' ? 'plan_2d' : 'complete';
     lastMorphHudKeyRef.current = `false:${targetMode}:${morph.getStatus().direction}:${nextStage}`;
@@ -1674,7 +2527,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       onWheel={
         embedHero && onHeroWheel
           ? (e) => {
-              onHeroWheel(e.deltaY);
+              if (!heroFreeExploreRef.current) {
+                onHeroWheel(e.deltaY);
+              }
             }
           : undefined
       }

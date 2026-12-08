@@ -34,13 +34,6 @@ export function DesktopOnlyGate({ variant = 'workspace' }: { variant?: DesktopOn
           </Link>
           <div className="flex items-center gap-3">
             <Link
-              href="/demo"
-              prefetch={false}
-              className="hidden text-xs text-muted-foreground transition-colors hover:text-foreground sm:inline-flex"
-            >
-              示例 3D 项目
-            </Link>
-            <Link
               href="/"
               className="inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground"
             >
@@ -104,11 +97,10 @@ export function DesktopOnlyGate({ variant = 'workspace' }: { variant?: DesktopOn
                 </p>
                 <div className="pt-1">
                   <Link
-                    href="/demo"
-                    prefetch={false}
+                    href="/"
                     className="text-xs font-medium text-primary underline-offset-4 hover:underline"
                   >
-                    先体验示例 3D 空间 →
+                    先在首页体验 3D 空间 →
                   </Link>
                 </div>
               </div>

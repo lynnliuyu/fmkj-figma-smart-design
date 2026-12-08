@@ -317,7 +317,8 @@ async function main() {
       ['/templates/modern', '/'],
       ['/docs', '/'],
       ['/brand', '/'],
-      ['/showcase', '/demo'],
+      ['/showcase', '/'],
+      ['/demo', '/'],
     ]
     const problems = []
     for (const [from, to] of legacy) {

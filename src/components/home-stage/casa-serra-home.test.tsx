@@ -40,9 +40,9 @@ vi.mock('next/image', () => ({
   }) => <span role="img" aria-label={alt} data-image-src={src} {...rest} />,
 }))
 
-import { DemoStudioClient } from '@/components/demo/demo-studio-client'
 import { CasaSerraHome } from '@/components/home-stage/casa-serra-home'
 import {
+  HERO_MORPH_STAGES,
   REFERENCE_RESIDENCE_META,
   REFERENCE_RESIDENCE_PLAN_ID,
   REFERENCE_RESIDENCE_QUOTE_ITEMS,
@@ -50,9 +50,11 @@ import {
   STAGE_CHAPTERS,
   computeReferenceQuoteTotal,
   formatCny,
+  resolveHeroMorphStage,
   resolveHeroStageForChapter,
   resolveStageFromProgress,
 } from '@/components/home-stage/stage-data'
+import { ICP_FILING_NUMBER, ICP_FILING_URL } from '@/lib/brand'
 import type { DesktopReleaseManifest } from '@/lib/desktop-release-shared'
 import { buildTwin3dIframeSrc } from '@/lib/twin3d-payload'
 
@@ -124,6 +126,14 @@ describe('stage-data & twin-3d hero URL builder', () => {
     expect(resolveHeroStageForChapter(4, 'heating')).toBe('3d_heating')
     expect(resolveHeroStageForChapter(5, 'day')).toBe('quote')
     expect(resolveHeroStageForChapter(6, 'day')).toBe('closing')
+
+    // Continuous 4-stage Apple hero morph resolution
+    expect(HERO_MORPH_STAGES).toHaveLength(4)
+    expect(resolveHeroMorphStage(0).id).toBe('normalize')
+    expect(resolveHeroMorphStage(0.2).id).toBe('normalize')
+    expect(resolveHeroMorphStage(0.45).id).toBe('furniture')
+    expect(resolveHeroMorphStage(0.7).id).toBe('walls')
+    expect(resolveHeroMorphStage(0.95).id).toBe('devices')
   })
 
   it('builds clean embed=hero and interactive /demo iframe URLs for reference_residence_110', () => {
@@ -185,7 +195,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     container.remove()
   })
 
-  it('renders semantic brand, 6 workflow steps, /demo and /express CTAs, and web-mode /download contract', () => {
+  it('renders single-track 3D homepage with no #closing-section, autoplay trigger, ICP filing, and web-mode #desktop contract', () => {
     act(() => {
       root.render(
         <CasaSerraHome
@@ -197,24 +207,119 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       )
     })
 
-    expect(container.textContent).toContain('繁梦空间')
-    expect(container.textContent).toContain('10.7m×10.6m 改善三居')
-    expect(container.textContent).toContain('进入示例项目（3D 空间）')
-    expect(container.textContent).toContain('开始创建我的项目（上传平面图）')
-    for (const step of STAGE_CHAPTERS.slice(1)) {
-      expect(container.textContent).toContain(step.shortLabel)
-    }
+    const text = container.textContent ?? ''
+    expect(text).toContain('繁梦空间')
+    expect(text).toContain('10.7m × 10.6m 改善三居')
+    expect(text).toContain('每一套全屋智能')
+    expect(text).toContain('查看方案')
+    expect(text).toContain('自动演进')
+    expect(text).toContain('28 件')
+    expect(text).toContain('58 处')
 
-    // 普通浏览器：必须含 /download，且 section 内不得含指向 /projects 的「进入工作台」
+    // Round 3 硬门禁：不再下拉到 #closing-section，首页停在 3D 自由探索；无顶栏，零「右侧」「鼠标」
+    expect(container.querySelector('#closing-section')).toBeNull()
+    expect(container.querySelector('[data-slot="hero-scroll-track"]')).not.toBeNull()
+    expect(container.querySelector('header')).toBeNull()
+    expect(container.querySelector('[data-slot="desktop-left-rail"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="desktop-right-rail"]')).not.toBeNull()
+    expect(container.querySelector('[data-action="toggle-autoplay"]')).not.toBeNull()
+    expect(text).not.toContain('右侧')
+    expect(text).not.toContain('鼠标')
+    expect(text).not.toContain('DWG · FMKJ-A10')
+
+    // 工信部 ICP 备案链接合规校验
+    const icpAnchor = container.querySelector(`a[href="${ICP_FILING_URL}"]`)
+    expect(icpAnchor).not.toBeNull()
+    expect(icpAnchor?.textContent).toContain(ICP_FILING_NUMBER)
+    expect(icpAnchor?.getAttribute('target')).toBe('_blank')
+    expect(icpAnchor?.getAttribute('rel')).toContain('noopener')
+
+    // 普通浏览器：必须含 /download、/express，零 /demo 入口，且不得含指向 /projects 的「进入工作台」
     expect(container.querySelector('a[href="/download"]')).not.toBeNull()
-    expect(container.querySelector('a[href="/demo"]')).not.toBeNull()
     expect(container.querySelector('a[href="/express"]')).not.toBeNull()
-    const sectionProjectLinks = Array.from(
-      container.querySelectorAll('section a[href="/projects"]'),
-    )
-    expect(sectionProjectLinks.filter((el) => el.textContent?.includes('进入工作台'))).toHaveLength(
-      0,
-    )
+    expect(container.querySelector('a[href="/demo"]')).toBeNull()
+    const projectLinks = Array.from(container.querySelectorAll('a[href="/projects"]'))
+    expect(projectLinks.filter((el) => el.textContent?.includes('进入工作台'))).toHaveLength(0)
+
+    // 四维解耦默认态：日间 + 回家 + 晴朗 + 墙面默认透明开启（其余透视开关默认关闭）
+    const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
+    expect(rootEl?.getAttribute('data-time-of-day')).toBe('day')
+    expect(rootEl?.getAttribute('data-mode')).toBe('home')
+    expect(rootEl?.getAttribute('data-weather')).toBe('clear')
+    expect(rootEl?.getAttribute('data-translucent')).toBe('true')
+    expect(rootEl?.getAttribute('data-floor-heating')).toBe('false')
+    expect(rootEl?.getAttribute('data-wifi-coverage')).toBe('false')
+    expect(rootEl?.getAttribute('data-mep-points')).toBe('false')
+
+    const translucentBtn = container.querySelector(
+      'button[data-action="toggle-translucent-walls"]',
+    ) as HTMLButtonElement | null
+    const heatingBtn = container.querySelector(
+      'button[data-action="toggle-floor-heating"]',
+    ) as HTMLButtonElement | null
+    const wifiBtn = container.querySelector(
+      'button[data-action="toggle-wifi-coverage"]',
+    ) as HTMLButtonElement | null
+    const mepBtn = container.querySelector(
+      'button[data-action="toggle-mep-points"]',
+    ) as HTMLButtonElement | null
+    expect(translucentBtn).not.toBeNull()
+    expect(heatingBtn).not.toBeNull()
+    expect(wifiBtn).not.toBeNull()
+    expect(mepBtn).not.toBeNull()
+    act(() => {
+      translucentBtn!.click()
+      heatingBtn!.click()
+      wifiBtn!.click()
+      mepBtn!.click()
+    })
+    expect(rootEl?.getAttribute('data-translucent')).toBe('false')
+    expect(rootEl?.getAttribute('data-floor-heating')).toBe('true')
+    expect(rootEl?.getAttribute('data-wifi-coverage')).toBe('true')
+    expect(rootEl?.getAttribute('data-mep-points')).toBe('true')
+
+    // 独立天气切换（飘雪）绝不改写上方「日间」时段，仅更新天气、温度气泡与自动开启地暖透视
+    const snowBtn = container.querySelector(
+      'button[data-weather-btn="snow"]',
+    ) as HTMLButtonElement | null
+    expect(snowBtn).not.toBeNull()
+    act(() => {
+      snowBtn!.click()
+    })
+    expect(rootEl?.getAttribute('data-weather')).toBe('snow')
+    expect(rootEl?.getAttribute('data-time-of-day')).toBe('day')
+    expect(rootEl?.getAttribute('data-floor-heating')).toBe('true')
+    const climateCard = container.querySelector('[data-slot="climate-summary-card"]')
+    expect(climateCard?.textContent).toContain('日间')
+    expect(climateCard?.textContent).toContain('漫天飘雪')
+    expect(climateCard?.textContent).toContain('-2°C')
+    expect(climateCard?.textContent).toContain('22.8°C')
+
+    // 全屋模式切换（影院 / 离家）绝不改写时段与天气
+    const cinemaBtn = container.querySelector(
+      'button[data-mode-btn="cinema"]',
+    ) as HTMLButtonElement | null
+    expect(cinemaBtn).not.toBeNull()
+    act(() => {
+      cinemaBtn!.click()
+    })
+    expect(rootEl?.getAttribute('data-mode')).toBe('cinema')
+    expect(rootEl?.getAttribute('data-time-of-day')).toBe('day')
+    expect(rootEl?.getAttribute('data-weather')).toBe('snow')
+    const toast = container.querySelector('[data-slot="spatial-action-toast"]')
+    expect(toast?.textContent).toContain('影院模式已启动')
+
+    // 时段独立切换（黄昏）仅改写时段，保留当前模式与天气
+    const sunsetBtn = container.querySelector(
+      'button[data-time-btn="sunset"]',
+    ) as HTMLButtonElement | null
+    expect(sunsetBtn).not.toBeNull()
+    act(() => {
+      sunsetBtn!.click()
+    })
+    expect(rootEl?.getAttribute('data-time-of-day')).toBe('sunset')
+    expect(rootEl?.getAttribute('data-mode')).toBe('cinema')
+    expect(rootEl?.getAttribute('data-weather')).toBe('snow')
 
     // 未发布桌面端时 #desktop 不得出现 /downloads/desktop/ 直链
     const desktopSection = container.querySelector('#desktop')
@@ -266,7 +371,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(projectLinks.some((el) => el.textContent?.includes('进入工作台'))).toBe(true)
   })
 
-  it('opens room dossier, switches 3D day/night/heating visual modes and owner/integrator quotes', () => {
+  it('opens the Apple slide-over proposal drawer with 10 rooms, switches Owner/Integrator quote, and closes via Escape', () => {
     act(() => {
       root.render(
         <CasaSerraHome
@@ -278,103 +383,248 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       )
     })
 
-    // 房间档案抽屉
-    const livingBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('[ + ] 客厅'),
-    )
-    expect(livingBtn).toBeTruthy()
-    act(() => {
-      livingBtn!.click()
-    })
-    expect(container.querySelector('[aria-label="客厅全屋智能配置档案"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="proposal-drawer"]')).toBeNull()
 
-    const closeRoomBtn = container.querySelector(
-      'button[aria-label="关闭房间配置面板"]',
+    const openBtn = container.querySelector(
+      'button[data-action="open-proposal-drawer"]',
     ) as HTMLButtonElement | null
+    expect(openBtn).not.toBeNull()
     act(() => {
-      closeRoomBtn?.click()
-    })
-    expect(container.querySelector('[aria-label="客厅全屋智能配置档案"]')).toBeNull()
-
-    // 3D 三态切换：白天 / 夜间 / 地暖透视
-    const heatingBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('地暖透视'),
-    )
-    expect(heatingBtn).toBeTruthy()
-    act(() => {
-      heatingBtn!.click()
-    })
-    expect(
-      container.querySelector('[data-casa-serra-home]')?.getAttribute('data-visual-mode'),
-    ).toBe('heating')
-
-    // 报价清单双模式切换
-    const openQuoteBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('展开 10.7m×10.6m 改善三居完整报价清单'),
-    )
-    expect(openQuoteBtn).toBeTruthy()
-    act(() => {
-      openQuoteBtn!.click()
+      openBtn!.click()
     })
 
-    const quoteDialog = container.querySelector('[data-slot="casa-serra-quote-drawer"]')
-    expect(quoteDialog).not.toBeNull()
-    expect(quoteDialog?.textContent).toContain(formatCny(computeReferenceQuoteTotal()))
+    const drawer = container.querySelector('[data-slot="proposal-drawer"]')
+    expect(drawer).not.toBeNull()
+    expect(drawer?.textContent).toContain('全屋智能交付方案')
+    expect(drawer?.textContent).toContain(formatCny(computeReferenceQuoteTotal()))
+    expect(drawer?.textContent).toContain('主卧套房')
+    expect(drawer?.textContent).toContain('玄关 · 时光一隅')
+    expect(drawer?.textContent).toContain('2D 平面图输入')
+    expect(drawer?.textContent).toContain('整套交付方案')
+    expect(drawer?.textContent).not.toContain('右侧')
+    expect(drawer?.textContent).not.toContain('鼠标')
 
-    const integratorBtn = Array.from(quoteDialog!.querySelectorAll('button')).find((b) =>
+    const integratorBtn = Array.from(drawer!.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('集成商留白报价'),
     )
     expect(integratorBtn).toBeTruthy()
     act(() => {
       integratorBtn!.click()
     })
-    expect(quoteDialog?.textContent).toContain('待定价')
-    expect(quoteDialog?.textContent).toContain('待填入报价')
-  })
-})
+    expect(drawer?.textContent).toContain('待定价')
+    expect(drawer?.textContent).toContain('待填入报价')
 
-describe('/demo studio with native reference_residence_110 (10.7m×10.6m 改善三居)', () => {
-  let container: HTMLDivElement
-  let root: Root
-
-  beforeEach(() => {
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-  })
-
-  afterEach(() => {
+    const ownerBtn = Array.from(drawer!.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('业主参考价'),
+    )
+    expect(ownerBtn).toBeTruthy()
     act(() => {
-      root.unmount()
+      ownerBtn!.click()
     })
-    container.remove()
+    expect(drawer?.textContent).toContain(formatCny(computeReferenceQuoteTotal()))
+
+    // Escape closes the drawer cleanly
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+    expect(container.querySelector('[data-slot="proposal-drawer"]')).toBeNull()
   })
 
-  it('runs twin-3d reference_residence_110 natively when livePayload is null and renders aligned quote drawer', () => {
+  it('focuses 3D room from proposal drawer quote/room click and resets via top panoramic pill', () => {
     act(() => {
-      root.render(<DemoStudioClient livePayload={null} />)
+      root.render(
+        <CasaSerraHome
+          desktopAllowed={false}
+          desktopReleases={UNRELEASED_MANIFEST}
+          wechatQrUrl="/brand/wechat-contact-qr.jpg"
+          wechatQrCaption="扫码添加微信"
+        />,
+      )
     })
 
-    const pageEl = container.querySelector('[data-slot="demo-studio-page"]')
-    expect(pageEl?.getAttribute('data-source')).toBe('reference_residence_110')
-    expect(pageEl?.textContent).toContain('10.7m×10.6m 改善三居')
-
-    const iframe = container.querySelector('iframe')
-    expect(iframe).not.toBeNull()
-    expect(iframe?.getAttribute('src')).toContain('plan=reference_residence_110')
-    expect(iframe?.getAttribute('src')).not.toContain('perm=view')
-
-    const quoteTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((b) =>
-      b.textContent?.includes('报价清单'),
-    ) as HTMLButtonElement | undefined
-    expect(quoteTab).toBeTruthy()
+    const openBtn = container.querySelector(
+      'button[data-action="open-proposal-drawer"]',
+    ) as HTMLButtonElement | null
+    expect(openBtn).not.toBeNull()
     act(() => {
-      quoteTab!.click()
+      openBtn!.click()
     })
 
-    const quoteDrawer = container.querySelector('[data-slot="demo-quote-drawer"]')
-    expect(quoteDrawer).not.toBeNull()
-    expect(quoteDrawer?.textContent).toContain('113.4 m²')
-    expect(quoteDrawer?.textContent).toContain('分室水地暖智能温控器与电热执行器套装')
+    // 抽屉内同样不含 /demo 链接
+    const drawer = container.querySelector('[data-slot="proposal-drawer"]')
+    expect(drawer).not.toBeNull()
+    expect(drawer?.querySelector('a[href="/demo"]')).toBeNull()
+
+    // 点击客厅卡片或客厅报价行：收起抽屉、设置聚焦房间并显示顶部「当前聚焦：客厅 · 返回全景」胶囊
+    const livingRoomBtn = drawer?.querySelector(
+      'button[data-focus-room="living_room"]',
+    ) as HTMLButtonElement | null
+    expect(livingRoomBtn).not.toBeNull()
+    act(() => {
+      livingRoomBtn!.click()
+    })
+
+    expect(container.querySelector('[data-slot="proposal-drawer"]')).toBeNull()
+    const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
+    expect(rootEl?.getAttribute('data-focused-room')).toBe('living_room')
+
+    const pill = container.querySelector('[data-slot="focused-room-pill"]')
+    expect(pill).not.toBeNull()
+    expect(pill?.textContent).toContain('当前聚焦：客厅')
+    expect(pill?.textContent).toContain('返回全景')
+
+    const resetBtn = pill?.querySelector(
+      'button[data-action="reset-panoramic"]',
+    ) as HTMLButtonElement | null
+    expect(resetBtn).not.toBeNull()
+    act(() => {
+      resetBtn!.click()
+    })
+    expect(rootEl?.getAttribute('data-focused-room')).toBe('')
+    expect(container.querySelector('[data-slot="focused-room-pill"]')).toBeNull()
+  })
+
+  it('completes autoplay to 100% despite >150ms frame stall before delayed scroll event, while honoring manual wheel and scrollbar drag interrupts', () => {
+    let fakeNow = 1000
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow)
+
+    let currentScrollY = 0
+    const origScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')
+    const origInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
+    const origScrollHeight = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      'scrollHeight',
+    )
+
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => currentScrollY,
+    })
+    Object.defineProperty(window, 'innerHeight', {
+      configurable: true,
+      value: 900,
+    })
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      configurable: true,
+      value: 9000,
+    })
+
+    const maxScrollable = 9000 - 900
+    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation((arg?: unknown) => {
+      const top =
+        typeof arg === 'object' && arg !== null && 'top' in arg
+          ? Number((arg as { top?: number }).top ?? 0)
+          : 0
+      currentScrollY = Math.max(0, Math.min(maxScrollable, top))
+    })
+
+    const rafQueue = new Map<number, FrameRequestCallback>()
+    let nextRafId = 1
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb: FrameRequestCallback) => {
+        const id = nextRafId++
+        rafQueue.set(id, cb)
+        return id
+      })
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      rafQueue.delete(id)
+    })
+
+    const stepFrame = (deltaMs: number) => {
+      fakeNow += deltaMs
+      const callbacks = Array.from(rafQueue.values())
+      rafQueue.clear()
+      act(() => {
+        for (const cb of callbacks) {
+          cb(fakeNow)
+        }
+      })
+    }
+
+    try {
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+
+      const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
+      const autoPlayBtn = container.querySelector(
+        'button[data-action="toggle-autoplay"]',
+      ) as HTMLButtonElement | null
+      expect(autoPlayBtn).not.toBeNull()
+      expect(autoPlayBtn?.textContent).toContain('自动演进')
+
+      // 启动自动演进
+      act(() => {
+        autoPlayBtn!.click()
+      })
+      expect(autoPlayBtn?.textContent).toContain('暂停')
+
+      // 正常推进至跨过 80%（Stage 4 灯光/着色器首次预热区）
+      for (let i = 0; i < 65; i++) {
+        stepFrame(80)
+        if (Number(rootEl?.getAttribute('data-visual-progress') ?? '0') >= 0.82) break
+      }
+      expect(Number(rootEl?.getAttribute('data-visual-progress') ?? '0')).toBeGreaterThanOrEqual(
+        0.8,
+      )
+
+      // 模拟单帧 >150ms 卡顿（220ms）后，浏览器异步派发与上次 scrollTo 一致的 scroll 事件
+      fakeNow += 220
+      act(() => {
+        window.dispatchEvent(new Event('scroll'))
+      })
+      // 不得被误判为用户手动打断，仍处于自动演进中
+      expect(autoPlayBtn?.textContent).toContain('暂停')
+
+      // 继续推进至演进完毕：必须 100% 稳定到达 1.000 + 自由探索中 + 按钮变为「重播」
+      for (let i = 0; i < 80; i++) {
+        if (autoPlayBtn?.textContent?.includes('重播')) break
+        stepFrame(80)
+      }
+      expect(rootEl?.getAttribute('data-visual-progress')).toBe('1.000')
+      expect(container.textContent).toContain('自由探索中')
+      expect(autoPlayBtn?.textContent).toContain('重播')
+      expect(currentScrollY).toBeLessThanOrEqual(maxScrollable)
+
+      // 点击「重播」重新开始，过启动宽限期后模拟真实拖动滚动条滑块离开程序位置 >64px → 应立即停止自动演进
+      act(() => {
+        autoPlayBtn!.click()
+      })
+      expect(autoPlayBtn?.textContent).toContain('暂停')
+      stepFrame(100)
+      stepFrame(120)
+      currentScrollY = Math.min(maxScrollable, currentScrollY + 420)
+      act(() => {
+        window.dispatchEvent(new Event('scroll'))
+      })
+      expect(autoPlayBtn?.textContent).not.toContain('暂停')
+
+      // 再次开启自动演进并触发真实 wheel 事件 → 应立即停止自动演进
+      act(() => {
+        autoPlayBtn!.click()
+      })
+      expect(autoPlayBtn?.textContent).toContain('暂停')
+      act(() => {
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 }))
+      })
+      expect(autoPlayBtn?.textContent).not.toContain('暂停')
+    } finally {
+      nowSpy.mockRestore()
+      scrollToSpy.mockRestore()
+      rafSpy.mockRestore()
+      cancelRafSpy.mockRestore()
+      if (origScrollY) Object.defineProperty(window, 'scrollY', origScrollY)
+      if (origInnerHeight) Object.defineProperty(window, 'innerHeight', origInnerHeight)
+      if (origScrollHeight)
+        Object.defineProperty(document.documentElement, 'scrollHeight', origScrollHeight)
+    }
   })
 })

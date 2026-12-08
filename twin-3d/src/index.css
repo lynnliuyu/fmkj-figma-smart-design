@@ -67,16 +67,30 @@ body,
   --callout-border: rgba(255, 255, 255, 0.28);
 }
 
-/* 官网首页展厅模式（embed=hero）：与 Casa Serra 暖棉白建筑图纸 #EFEBE2 无缝融为一体 */
+/* 官网首页展厅模式（embed=hero）：与 Apple 网页画布底色 #F5F5F7 / #0A0A0C 完全零色差无缝融合 */
 .app-shell.embed-hero.theme-sunny {
-  background: radial-gradient(circle at 60% 48%, #f5f1e8 0%, #efebe2 56%, #e3ddd0 100%);
+  background: #f5f5f7;
   color: #1d1d1f;
-  --callout-bg: rgba(239, 235, 226, 0.9);
-  --callout-border: rgba(29, 29, 31, 0.22);
+  --callout-bg: rgba(255, 255, 255, 0.84);
+  --callout-border: rgba(29, 29, 31, 0.14);
 }
 
 .app-shell.embed-hero.theme-night {
-  background: radial-gradient(circle at 58% 48%, #1f1e22 0%, #141418 58%, #0b0b0e 100%);
+  background: #0a0a0c;
+}
+
+.app-shell.embed-hero.theme-night.weather-snow {
+  background: radial-gradient(circle at 52% 44%, #182232 0%, #0d121a 56%, #07090e 100%);
+}
+
+.app-shell.embed-hero.theme-mist {
+  background: radial-gradient(circle at 50% 42%, #3a4f69 0%, #243347 56%, #141e2b 100%);
+  color: #f5f5f7;
+}
+
+.app-shell.embed-hero.theme-sunset {
+  background: radial-gradient(circle at 50% 44%, #8f5635 0%, #4b2f2d 54%, #1b1620 100%);
+  color: #f5f5f7;
 }
 
 .app-shell.theme-sunset {
@@ -93,7 +107,7 @@ body,
   --callout-border: rgba(255, 232, 198, 0.26);
 }
 
-/* 天气氛围对天空幕布的自然调制 */
+/* 天气氛围对天空幕布的自然调制（非 embed-hero 独立工作台） */
 .app-shell.theme-sunny.weather-rain,
 .app-shell.theme-sunny.weather-cloudy {
   background: radial-gradient(circle at 52% 40%, #6d849e 0%, #4b627c 54%, #30445b 100%);
@@ -102,6 +116,17 @@ body,
 .app-shell.theme-sunny.weather-snow,
 .app-shell.theme-sunny.weather-fog {
   background: radial-gradient(circle at 54% 42%, #9eb4ca 0%, #718aa6 55%, #4d647f 100%);
+}
+
+/* 官网首页 embed-hero 日间态：切换天气绝不把浅色日间画布染暗，仅做极轻空气冷调，保证左栏深灰文案与冷蓝雨雪粒子双重高对比 */
+.app-shell.embed-hero.theme-sunny.weather-rain,
+.app-shell.embed-hero.theme-sunny.weather-cloudy {
+  background: radial-gradient(circle at 52% 42%, #f1f4f8 0%, #e7ecf2 62%, #dfe6ee 100%);
+}
+
+.app-shell.embed-hero.theme-sunny.weather-snow,
+.app-shell.embed-hero.theme-sunny.weather-fog {
+  background: radial-gradient(circle at 52% 42%, #f4f7fb 0%, #eaf0f6 62%, #e2eaf3 100%);
 }
 
 .app-shell.theme-night.weather-rain {
@@ -223,7 +248,7 @@ body,
   flex-shrink: 0;
 }
 
-/* 房顶悬浮实时温度胶囊（深邃烟熏液态玻璃，无蓝调） */
+/* 房顶悬浮实时温度胶囊（精致轻盈 Apple 微型毛玻璃标签，零逐帧 backdrop-filter 回读） */
 .rooftop-temp-pill {
   position: absolute;
   top: 0;
@@ -232,50 +257,50 @@ body,
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 11px;
+  gap: 5px;
+  padding: 3.5px 8.5px;
   border-radius: 999px;
-  background: rgba(16, 16, 19, 0.58);
+  background: rgba(18, 20, 26, 0.74);
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  color: #ffffff;
+    0 4px 12px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.94);
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   line-height: 1;
   white-space: nowrap;
   transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .rooftop-temp-pill:hover {
-  background: rgba(28, 28, 33, 0.76);
-  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(26, 28, 36, 0.88);
+  border-color: rgba(255, 255, 255, 0.32);
 }
 
 .rooftop-temp-pill.is-warm {
-  background: rgba(54, 42, 28, 0.52);
-  border-color: rgba(255, 232, 194, 0.42);
+  background: rgba(54, 38, 22, 0.76);
+  border-color: rgba(255, 224, 178, 0.36);
 }
 
 .rooftop-temp-pill.is-cool {
-  background: rgba(22, 46, 68, 0.52);
-  border-color: rgba(186, 230, 253, 0.44);
+  background: rgba(18, 42, 64, 0.76);
+  border-color: rgba(186, 230, 253, 0.38);
 }
 
 .rooftop-temp-pill.is-alert {
   background: rgba(127, 29, 29, 0.72);
-  border-color: rgba(248, 113, 113, 0.75);
-  box-shadow: 0 0 20px rgba(239, 68, 68, 0.45);
+  border-color: rgba(248, 113, 113, 0.72);
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.42);
 }
 
 .roof-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.44);
 }
 
 .roof-dot.warm {

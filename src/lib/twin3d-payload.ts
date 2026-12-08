@@ -28,6 +28,8 @@ export type Twin3dHeroStage =
 
 export type Twin3dStudioTheme = 'night' | 'mist' | 'sunny' | 'sunset'
 
+export type Twin3dWeatherType = 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog'
+
 export type Twin3dSceneId =
   | 'home'
   | 'warm_vibe'
@@ -36,6 +38,33 @@ export type Twin3dSceneId =
   | 'bright'
   | 'night'
   | 'away'
+
+export type Twin3dDeviceCommand =
+  | { type: 'scene'; sceneId: Twin3dSceneId }
+  | { type: 'lighting_design'; mode: 'main_light' | 'no_main_light' }
+  | { type: 'ac_design'; mode: 'central' | 'wall_split' }
+  | { type: 'light'; id: string; on?: boolean; brightness?: number; kelvin?: number }
+  | { type: 'light_strip'; id: string; on?: boolean; brightness?: number; kelvin?: number }
+  | { type: 'baseboard'; on?: boolean; brightness?: number }
+  | { type: 'curtain'; id: string; openPercent: number }
+  | { type: 'ac'; id: string; on?: boolean; mode?: 'cool' | 'heat' | 'fan'; targetTemp?: number }
+  | { type: 'floor_heating'; id: string; on?: boolean; targetTemp?: number }
+  | { type: 'floor_heating_all'; on: boolean; targetTemp?: number }
+  | { type: 'floor_heating_xray'; visible: boolean }
+  | { type: 'tv'; id: string; on: boolean }
+  | { type: 'security.arm'; armMode: 'disarmed' | 'home_armed' | 'away_armed' }
+  | { type: 'security.lock'; id: string; locked: boolean }
+  | { type: 'security.contact'; id: string; open: boolean }
+  | { type: 'security.camera'; id: string; on: boolean; motionDetected?: boolean }
+  | { type: 'security.presence'; id: string; occupied: boolean }
+  | { type: 'security.hazard'; id: string; triggered: boolean }
+
+export type Twin3dTelemetryOverride = {
+  totalPowerW?: number
+  todayEnergyKwh?: number
+  hourlyEnergySeries?: number[]
+  rooms?: Record<string, { tempC?: number; humidityPct?: number; pm25?: number }>
+}
 
 export type Twin3dVec2Mm = [number, number]
 
@@ -363,8 +392,21 @@ export type Twin3dInboundMessage =
       kind: 'eevee:set_theme'
       theme: Twin3dStudioTheme
       solarHour?: number
-      weather?: 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog'
+      weather?: Twin3dWeatherType
       translucentMode?: boolean
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:state_patch'
+      commands: Twin3dDeviceCommand[]
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:telemetry_override'
+      totalPowerW?: number
+      todayEnergyKwh?: number
+      hourlyEnergySeries?: number[]
+      rooms?: Record<string, { tempC?: number; humidityPct?: number; pm25?: number }>
     }
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
@@ -383,6 +425,11 @@ export type Twin3dInboundMessage =
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
       kind: 'eevee:set_scene'
       sceneId: Twin3dSceneId
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:set_hero_progress'
+      progress: number
     }
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION

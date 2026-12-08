@@ -8,6 +8,10 @@ export type ViewDimensionMode = '2d' | '3d';
 
 export type BlueprintMorphStageId =
   | 'plan_2d'
+  | 'normalize_2d'
+  | 'raise_furniture'
+  | 'raise_walls'
+  | 'ignite_devices'
   | 'blueprint'
   | 'extrude_walls'
   | 'assemble_interior'
@@ -71,6 +75,22 @@ export interface BlueprintMorphController {
     finalTarget: THREE.Vector3,
     finalFov: number
   ) => BlueprintMorphStatus;
+  /** 官网首页连续滚轮 4 阶段演进（0..1：规范2D扫线 → 家居先升起 → 墙面升起 → 设备与光影点亮） */
+  applyHeroProgress: (
+    progress: number,
+    theme: StudioTheme,
+    built: BuiltThreeFloorPlan | null,
+    camera: THREE.PerspectiveCamera | null,
+    targetVec: THREE.Vector3 | null,
+    finalCamPos: THREE.Vector3,
+    finalTarget: THREE.Vector3,
+    finalFov: number,
+    options?: {
+      aspect?: number;
+      userOrbitOverride?: boolean;
+      pedestalRoot?: THREE.Group | null;
+    }
+  ) => BlueprintMorphStatus;
   dispose: () => void;
 }
 
@@ -81,6 +101,8 @@ interface ItemMorphEntry {
   tier: 0 | 1 | 2;
   /** 沿户型纵深的柔和空间错峰序位 (0..1) */
   wavePos: number;
+  /** 距离客餐厅中心的径向柔和错峰序位 (0..1)，用于官网波浪式舒展升起 */
+  radialWavePos: number;
 }
 
 const DEFAULT_ENTER_DURATION_SEC = 1.95;
@@ -105,6 +127,21 @@ function easeOutCubic(t: number): number {
   return 1 - u * u * u;
 }
 
+function easeInOutSine(t: number): number {
+  const x = clamp(t, 0, 1);
+  return (1 - Math.cos(Math.PI * x)) * 0.5;
+}
+
+function easeOutQuint(t: number): number {
+  const u = 1 - clamp(t, 0, 1);
+  return 1 - u * u * u * u * u;
+}
+
+function easeInOutQuart(t: number): number {
+  const x = clamp(t, 0, 1);
+  return x < 0.5 ? 8 * x * x * x * x : 1 - Math.pow(-2 * x + 2, 4) * 0.5;
+}
+
 /**
  * 球坐标相机插值（借鉴 wy51ai/floorplan-3d 的 camTween）：
  * 围绕目标点沿球面弧线平滑俯仰与旋转，绝不直线穿模，手感极度顺滑。
@@ -117,7 +154,7 @@ const _tmpSphCur = new THREE.Spherical();
 const _tmpTarget = new THREE.Vector3();
 const _tmpOffsetOut = new THREE.Vector3();
 
-function tweenCameraSpherical(
+export function tweenCameraSpherical(
   camera: THREE.PerspectiveCamera,
   controlsTarget: THREE.Vector3,
   fromPos: THREE.Vector3,
@@ -166,13 +203,16 @@ function tweenCameraSpherical(
 function createArchitecturalPlanTexture(
   compiled: CompiledFloorPlan,
   isDarkTheme: boolean,
-  marginMm: number
+  marginMm: number,
+  paperStyle: 'warm' | 'apple' = 'warm'
 ): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
+  const isNarrowViewport = typeof window !== 'undefined' && window.innerWidth <= 900;
+  const canvasPx = isNarrowViewport ? 1280 : 2048;
   const texSize = 2048;
-  canvas.width = texSize;
-  canvas.height = texSize;
+  canvas.width = canvasPx;
+  canvas.height = canvasPx;
   let ctx: CanvasRenderingContext2D | null = null;
   try {
     ctx = canvas.getContext('2d');
@@ -180,6 +220,10 @@ function createArchitecturalPlanTexture(
     return null;
   }
   if (!ctx) return null;
+  const canvasScale = canvasPx / texSize;
+  if (canvasScale !== 1) {
+    ctx.scale(canvasScale, canvasScale);
+  }
 
   const { boundsMm, spec, standards, roomMetrics, resolvedItems } = compiled;
   const worldMinX = boundsMm.minX - marginMm;
@@ -227,89 +271,125 @@ function createArchitecturalPlanTexture(
         accent: '#e88b3c',
         border: 'rgba(232, 224, 210, 0.26)',
       }
-    : {
-        paper: '#ebe6dc',
-        paperCenter: '#f4f0e8',
-        paperGrain: 'rgba(60, 50, 35, 0.028)',
-        gridMinor: 'rgba(30, 32, 36, 0.04)',
-        gridMajor: 'rgba(30, 32, 36, 0.085)',
-        axisLine: 'rgba(30, 32, 36, 0.2)',
-        axisBubbleFill: '#f4f0e8',
-        axisBubbleStroke: 'rgba(30, 32, 36, 0.58)',
-        axisBubbleText: '#1c1f24',
-        roomFill: 'rgba(255, 253, 249, 0.62)',
-        roomWetFill: 'rgba(220, 224, 228, 0.5)',
-        roomTileLine: 'rgba(30, 32, 36, 0.065)',
-        wallPoche: '#1f2329',
-        wallPocheInner: '#363b44',
-        wallStroke: '#14171c',
-        wallHalfStroke: '#4b515c',
-        windowClear: '#f4f0e8',
-        windowStroke: '#1c1f24',
-        doorArc: 'rgba(194, 89, 26, 0.64)',
-        doorLeaf: '#b85016',
-        furnFill: 'rgba(255, 255, 255, 0.55)',
-        furnStroke: 'rgba(28, 31, 36, 0.68)',
-        deviceStroke: 'rgba(184, 80, 22, 0.75)',
-        dimLine: 'rgba(28, 31, 36, 0.48)',
-        dimText: '#1e2228',
-        roomTitle: '#14171c',
-        roomArea: 'rgba(36, 40, 48, 0.72)',
-        accent: '#d95b16',
-        border: 'rgba(28, 31, 36, 0.32)',
-      };
+    : paperStyle === 'apple'
+      ? {
+          paper: '#f5f5f7',
+          paperCenter: '#ffffff',
+          paperGrain: 'rgba(29, 29, 31, 0.014)',
+          gridMinor: 'rgba(29, 29, 31, 0.032)',
+          gridMajor: 'rgba(29, 29, 31, 0.072)',
+          axisLine: 'rgba(29, 29, 31, 0.16)',
+          axisBubbleFill: '#ffffff',
+          axisBubbleStroke: 'rgba(29, 29, 31, 0.46)',
+          axisBubbleText: '#1d1d1f',
+          roomFill: 'rgba(255, 255, 255, 0.82)',
+          roomWetFill: 'rgba(232, 236, 242, 0.62)',
+          roomTileLine: 'rgba(29, 29, 31, 0.055)',
+          wallPoche: '#1d1d1f',
+          wallPocheInner: '#3a3a3c',
+          wallStroke: '#1d1d1f',
+          wallHalfStroke: '#6e6e73',
+          windowClear: '#ffffff',
+          windowStroke: '#1d1d1f',
+          doorArc: 'rgba(0, 113, 227, 0.58)',
+          doorLeaf: '#0071e3',
+          furnFill: 'rgba(245, 245, 247, 0.88)',
+          furnStroke: 'rgba(29, 29, 31, 0.62)',
+          deviceStroke: 'rgba(0, 113, 227, 0.78)',
+          dimLine: 'rgba(29, 29, 31, 0.42)',
+          dimText: '#1d1d1f',
+          roomTitle: '#1d1d1f',
+          roomArea: '#6e6e73',
+          accent: '#0071e3',
+          border: 'rgba(29, 29, 31, 0.22)',
+        }
+      : {
+          paper: '#ebe6dc',
+          paperCenter: '#f4f0e8',
+          paperGrain: 'rgba(60, 50, 35, 0.028)',
+          gridMinor: 'rgba(30, 32, 36, 0.04)',
+          gridMajor: 'rgba(30, 32, 36, 0.085)',
+          axisLine: 'rgba(30, 32, 36, 0.2)',
+          axisBubbleFill: '#f4f0e8',
+          axisBubbleStroke: 'rgba(30, 32, 36, 0.58)',
+          axisBubbleText: '#1c1f24',
+          roomFill: 'rgba(255, 253, 249, 0.62)',
+          roomWetFill: 'rgba(220, 224, 228, 0.5)',
+          roomTileLine: 'rgba(30, 32, 36, 0.065)',
+          wallPoche: '#1f2329',
+          wallPocheInner: '#363b44',
+          wallStroke: '#14171c',
+          wallHalfStroke: '#4b515c',
+          windowClear: '#f4f0e8',
+          windowStroke: '#1c1f24',
+          doorArc: 'rgba(194, 89, 26, 0.64)',
+          doorLeaf: '#b85016',
+          furnFill: 'rgba(255, 255, 255, 0.55)',
+          furnStroke: 'rgba(28, 31, 36, 0.68)',
+          deviceStroke: 'rgba(184, 80, 22, 0.75)',
+          dimLine: 'rgba(28, 31, 36, 0.48)',
+          dimText: '#1e2228',
+          roomTitle: '#14171c',
+          roomArea: 'rgba(36, 40, 48, 0.72)',
+          accent: '#d95b16',
+          border: 'rgba(28, 31, 36, 0.32)',
+        };
 
-  // 1. 建筑手工棉纸底色 + 微妙纸张肌理
-  const bgGrad = ctx.createRadialGradient(
-    texSize * 0.5,
-    texSize * 0.48,
-    texSize * 0.05,
-    texSize * 0.5,
-    texSize * 0.5,
-    texSize * 0.72
-  );
-  bgGrad.addColorStop(0, palette.paperCenter);
-  bgGrad.addColorStop(1, palette.paper);
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, texSize, texSize);
+  const isAppleClean = paperStyle === 'apple';
 
-  // 细微横向棉纸纤维线（极克制，还原 Casa Serra 的建筑纸面手感）
-  ctx.strokeStyle = palette.paperGrain;
-  ctx.lineWidth = 1;
-  for (let y = 8; y < texSize; y += 14) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(texSize, y);
-    ctx.stroke();
+  // 1. 建筑手工棉纸底色 + 模数方格网 + 双线图纸边框（官网 apple 展厅模式保留 100% 透明底，无方框与外围标尺，无缝融于网页画布）
+  if (!isAppleClean) {
+    const bgGrad = ctx.createRadialGradient(
+      texSize * 0.5,
+      texSize * 0.48,
+      texSize * 0.05,
+      texSize * 0.5,
+      texSize * 0.5,
+      texSize * 0.72
+    );
+    bgGrad.addColorStop(0, palette.paperCenter);
+    bgGrad.addColorStop(1, palette.paper);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, texSize, texSize);
+
+    // 细微横向棉纸纤维线（极克制，还原 Casa Serra 的建筑纸面手感）
+    ctx.strokeStyle = palette.paperGrain;
+    ctx.lineWidth = 1;
+    for (let y = 8; y < texSize; y += 14) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(texSize, y);
+      ctx.stroke();
+    }
+
+    // 2. 建筑模数方格网（500mm 细格 + 1000mm 主格）
+    const stepMinor = 500;
+    const startGridX = Math.floor(worldMinX / stepMinor) * stepMinor;
+    const startGridY = Math.floor(worldMinY / stepMinor) * stepMinor;
+    ctx.lineWidth = 1;
+    for (let gx = startGridX; gx <= worldMaxX; gx += stepMinor) {
+      const px = toX(gx);
+      ctx.strokeStyle = gx % 1000 === 0 ? palette.gridMajor : palette.gridMinor;
+      ctx.beginPath();
+      ctx.moveTo(px, 0);
+      ctx.lineTo(px, texSize);
+      ctx.stroke();
+    }
+    for (let gy = startGridY; gy <= worldMaxY; gy += stepMinor) {
+      const py = toY(gy);
+      ctx.strokeStyle = gy % 1000 === 0 ? palette.gridMajor : palette.gridMinor;
+      ctx.beginPath();
+      ctx.moveTo(0, py);
+      ctx.lineTo(texSize, py);
+      ctx.stroke();
+    }
+
+    // 3. 精致双线图纸边框
+    const padPx = 36;
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(padPx, padPx, texSize - padPx * 2, texSize - padPx * 2);
   }
-
-  // 2. 建筑模数方格网（500mm 细格 + 1000mm 主格）
-  const stepMinor = 500;
-  const startGridX = Math.floor(worldMinX / stepMinor) * stepMinor;
-  const startGridY = Math.floor(worldMinY / stepMinor) * stepMinor;
-  ctx.lineWidth = 1;
-  for (let gx = startGridX; gx <= worldMaxX; gx += stepMinor) {
-    const px = toX(gx);
-    ctx.strokeStyle = gx % 1000 === 0 ? palette.gridMajor : palette.gridMinor;
-    ctx.beginPath();
-    ctx.moveTo(px, 0);
-    ctx.lineTo(px, texSize);
-    ctx.stroke();
-  }
-  for (let gy = startGridY; gy <= worldMaxY; gy += stepMinor) {
-    const py = toY(gy);
-    ctx.strokeStyle = gy % 1000 === 0 ? palette.gridMajor : palette.gridMinor;
-    ctx.beginPath();
-    ctx.moveTo(0, py);
-    ctx.lineTo(texSize, py);
-    ctx.stroke();
-  }
-
-  // 3. 精致双线图纸边框
-  const padPx = 36;
-  ctx.strokeStyle = palette.border;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(padPx, padPx, texSize - padPx * 2, texSize - padPx * 2);
 
   // 4. 房间底纹与厨卫方砖细网格
   const roomSpecMap = new Map(spec.rooms.map((r) => [r.id, r]));
@@ -349,85 +429,87 @@ function createArchitecturalPlanTexture(
     ctx.restore();
   }
 
-  // 5. 结构轴线与圆圈轴号气泡（A, B, C, D / 1, 2, 3, 4 —— Casa Serra 建筑施工图灵魂细节）
-  const collectAxisCoords = (coords: number[], minGap: number): number[] => {
-    const sorted = [...coords].sort((a, b) => a - b);
-    const out: number[] = [];
-    for (const v of sorted) {
-      if (out.length === 0 || v - out[out.length - 1] >= minGap) {
-        out.push(v);
+  // 5. 结构轴线与圆圈轴号气泡（官网 apple 模式不绘外围轴号与标尺，保持纯净悬浮平面）
+  if (!isAppleClean) {
+    const collectAxisCoords = (coords: number[], minGap: number): number[] => {
+      const sorted = [...coords].sort((a, b) => a - b);
+      const out: number[] = [];
+      for (const v of sorted) {
+        if (out.length === 0 || v - out[out.length - 1] >= minGap) {
+          out.push(v);
+        }
+      }
+      return out;
+    };
+    const vWallXs: number[] = [];
+    const hWallYs: number[] = [];
+    for (const w of spec.walls) {
+      if (Math.abs(w.start[0] - w.end[0]) < 80 && Math.abs(w.start[1] - w.end[1]) > 1400) {
+        vWallXs.push((w.start[0] + w.end[0]) * 0.5);
+      }
+      if (Math.abs(w.start[1] - w.end[1]) < 80 && Math.abs(w.start[0] - w.end[0]) > 1400) {
+        hWallYs.push((w.start[1] + w.end[1]) * 0.5);
       }
     }
-    return out;
-  };
-  const vWallXs: number[] = [];
-  const hWallYs: number[] = [];
-  for (const w of spec.walls) {
-    if (Math.abs(w.start[0] - w.end[0]) < 80 && Math.abs(w.start[1] - w.end[1]) > 1400) {
-      vWallXs.push((w.start[0] + w.end[0]) * 0.5);
-    }
-    if (Math.abs(w.start[1] - w.end[1]) < 80 && Math.abs(w.start[0] - w.end[0]) > 1400) {
-      hWallYs.push((w.start[1] + w.end[1]) * 0.5);
-    }
+    const axisXs = collectAxisCoords(vWallXs, 1800).slice(0, 6);
+    const axisYs = collectAxisCoords(hWallYs, 1800).slice(0, 6);
+
+    const axisTopY = toY(boundsMm.minY - 820);
+    const axisLeftX = toX(boundsMm.minX - 820);
+    const bubbleR = 22;
+
+    ctx.save();
+    ctx.font = '600 20px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    axisXs.forEach((axMm, idx) => {
+      const xPx = toX(axMm);
+      ctx.strokeStyle = palette.axisLine;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([12, 6, 3, 6]);
+      ctx.beginPath();
+      ctx.moveTo(xPx, axisTopY + bubbleR);
+      ctx.lineTo(xPx, toY(boundsMm.maxY + 260));
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = palette.axisBubbleFill;
+      ctx.strokeStyle = palette.axisBubbleStroke;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(xPx, axisTopY, bubbleR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = palette.axisBubbleText;
+      ctx.fillText(String.fromCharCode(65 + idx), xPx, axisTopY + 1);
+    });
+
+    axisYs.forEach((ayMm, idx) => {
+      const yPx = toY(ayMm);
+      ctx.strokeStyle = palette.axisLine;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([12, 6, 3, 6]);
+      ctx.beginPath();
+      ctx.moveTo(axisLeftX + bubbleR, yPx);
+      ctx.lineTo(toX(boundsMm.maxX + 260), yPx);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = palette.axisBubbleFill;
+      ctx.strokeStyle = palette.axisBubbleStroke;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(axisLeftX, yPx, bubbleR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = palette.axisBubbleText;
+      ctx.fillText(String(idx + 1), axisLeftX, yPx + 1);
+    });
+    ctx.restore();
   }
-  const axisXs = collectAxisCoords(vWallXs, 1800).slice(0, 6);
-  const axisYs = collectAxisCoords(hWallYs, 1800).slice(0, 6);
-
-  const axisTopY = toY(boundsMm.minY - 820);
-  const axisLeftX = toX(boundsMm.minX - 820);
-  const bubbleR = 22;
-
-  ctx.save();
-  ctx.font = '600 20px "JetBrains Mono", Consolas, monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  axisXs.forEach((axMm, idx) => {
-    const xPx = toX(axMm);
-    ctx.strokeStyle = palette.axisLine;
-    ctx.lineWidth = 1.2;
-    ctx.setLineDash([12, 6, 3, 6]);
-    ctx.beginPath();
-    ctx.moveTo(xPx, axisTopY + bubbleR);
-    ctx.lineTo(xPx, toY(boundsMm.maxY + 260));
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = palette.axisBubbleFill;
-    ctx.strokeStyle = palette.axisBubbleStroke;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(xPx, axisTopY, bubbleR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = palette.axisBubbleText;
-    ctx.fillText(String.fromCharCode(65 + idx), xPx, axisTopY + 1);
-  });
-
-  axisYs.forEach((ayMm, idx) => {
-    const yPx = toY(ayMm);
-    ctx.strokeStyle = palette.axisLine;
-    ctx.lineWidth = 1.2;
-    ctx.setLineDash([12, 6, 3, 6]);
-    ctx.beginPath();
-    ctx.moveTo(axisLeftX + bubbleR, yPx);
-    ctx.lineTo(toX(boundsMm.maxX + 260), yPx);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = palette.axisBubbleFill;
-    ctx.strokeStyle = palette.axisBubbleStroke;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(axisLeftX, yPx, bubbleR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = palette.axisBubbleText;
-    ctx.fillText(String(idx + 1), axisLeftX, yPx + 1);
-  });
-  ctx.restore();
 
   // 6. 全屋 2D 家具/柜体/设备精细建筑图例
   for (const item of resolvedItems) {
@@ -593,129 +675,216 @@ function createArchitecturalPlanTexture(
   }
   ctx.restore();
 
-  // 10. 建筑标准 45° 斜杠尺寸标注链（总宽 + 轴间分段尺寸）
-  const drawArchTick = (x: number, y: number) => {
-    ctx!.beginPath();
-    ctx!.moveTo(x - 8, y + 8);
-    ctx!.lineTo(x + 8, y - 8);
-    ctx!.stroke();
-  };
+  // 10-11. 外围尺寸标注链、指北针、比例尺与图签栏（官网 apple 模式隐藏，彻底消除外围标尺杂线）
+  if (!isAppleClean) {
+    const drawArchTick = (x: number, y: number) => {
+      ctx!.beginPath();
+      ctx!.moveTo(x - 8, y + 8);
+      ctx!.lineTo(x + 8, y - 8);
+      ctx!.stroke();
+    };
 
-  ctx.save();
-  ctx.strokeStyle = palette.dimLine;
-  ctx.fillStyle = palette.dimText;
-  ctx.lineWidth = 1.8;
-  ctx.font = '600 22px "JetBrains Mono", Consolas, monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+    ctx.save();
+    ctx.strokeStyle = palette.dimLine;
+    ctx.fillStyle = palette.dimText;
+    ctx.lineWidth = 1.8;
+    ctx.font = '600 22px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
 
-  // 北向总宽尺寸线
-  const dimTopY = toY(boundsMm.minY - 460);
-  const bx0 = toX(boundsMm.minX);
-  const bx1 = toX(boundsMm.maxX);
-  ctx.beginPath();
-  ctx.moveTo(bx0 - 16, dimTopY);
-  ctx.lineTo(bx1 + 16, dimTopY);
-  ctx.stroke();
-  drawArchTick(bx0, dimTopY);
-  drawArchTick(bx1, dimTopY);
-  ctx.fillText(`${(boundsMm.width / 1000).toFixed(2)} m  (${Math.round(boundsMm.width)})`, (bx0 + bx1) * 0.5, dimTopY - 22);
+    // 北向总宽尺寸线
+    const dimTopY = toY(boundsMm.minY - 460);
+    const bx0 = toX(boundsMm.minX);
+    const bx1 = toX(boundsMm.maxX);
+    ctx.beginPath();
+    ctx.moveTo(bx0 - 16, dimTopY);
+    ctx.lineTo(bx1 + 16, dimTopY);
+    ctx.stroke();
+    drawArchTick(bx0, dimTopY);
+    drawArchTick(bx1, dimTopY);
+    ctx.fillText(
+      `${(boundsMm.width / 1000).toFixed(2)} m  (${Math.round(boundsMm.width)})`,
+      (bx0 + bx1) * 0.5,
+      dimTopY - 22
+    );
 
-  // 西向总深尺寸线
-  const dimLeftX = toX(boundsMm.minX - 460);
-  const by0 = toY(boundsMm.minY);
-  const by1 = toY(boundsMm.maxY);
-  ctx.beginPath();
-  ctx.moveTo(dimLeftX, by0 - 16);
-  ctx.lineTo(dimLeftX, by1 + 16);
-  ctx.stroke();
-  drawArchTick(dimLeftX, by0);
-  drawArchTick(dimLeftX, by1);
-  ctx.save();
-  ctx.translate(dimLeftX - 28, (by0 + by1) * 0.5);
-  ctx.rotate(-Math.PI / 2);
-  ctx.fillText(`${(boundsMm.depth / 1000).toFixed(2)} m  (${Math.round(boundsMm.depth)})`, 0, 0);
-  ctx.restore();
+    // 西向总深尺寸线
+    const dimLeftX = toX(boundsMm.minX - 460);
+    const by0 = toY(boundsMm.minY);
+    const by1 = toY(boundsMm.maxY);
+    ctx.beginPath();
+    ctx.moveTo(dimLeftX, by0 - 16);
+    ctx.lineTo(dimLeftX, by1 + 16);
+    ctx.stroke();
+    drawArchTick(dimLeftX, by0);
+    drawArchTick(dimLeftX, by1);
+    ctx.save();
+    ctx.translate(dimLeftX - 28, (by0 + by1) * 0.5);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(
+      `${(boundsMm.depth / 1000).toFixed(2)} m  (${Math.round(boundsMm.depth)})`,
+      0,
+      0
+    );
+    ctx.restore();
 
-  // 11. 建筑指北针（右上角）与四格专业图签栏（左下角，致敬 Casa Serra 建筑施工图签）
-  const compassX = texSize - 118;
-  const compassY = 126;
-  ctx.strokeStyle = palette.axisBubbleStroke;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(compassX, compassY, 34, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.fillStyle = palette.accent;
-  ctx.beginPath();
-  ctx.moveTo(compassX, compassY - 32);
-  ctx.lineTo(compassX + 12, compassY + 12);
-  ctx.lineTo(compassX, compassY + 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = palette.axisBubbleText;
-  ctx.beginPath();
-  ctx.moveTo(compassX, compassY - 32);
-  ctx.lineTo(compassX - 12, compassY + 12);
-  ctx.lineTo(compassX, compassY + 2);
-  ctx.closePath();
-  ctx.stroke();
-  ctx.fillStyle = palette.axisBubbleText;
-  ctx.font = '700 20px "JetBrains Mono", Consolas, monospace';
-  ctx.fillText('N', compassX, compassY - 48);
+    // 11. 建筑指北针（右上角）与四格专业图签栏（左下角，致敬 Casa Serra 建筑施工图签）
+    const compassX = texSize - 118;
+    const compassY = 126;
+    ctx.strokeStyle = palette.axisBubbleStroke;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(compassX, compassY, 34, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = palette.accent;
+    ctx.beginPath();
+    ctx.moveTo(compassX, compassY - 32);
+    ctx.lineTo(compassX + 12, compassY + 12);
+    ctx.lineTo(compassX, compassY + 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = palette.axisBubbleText;
+    ctx.beginPath();
+    ctx.moveTo(compassX, compassY - 32);
+    ctx.lineTo(compassX - 12, compassY + 12);
+    ctx.lineTo(compassX, compassY + 2);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillStyle = palette.axisBubbleText;
+    ctx.font = '700 20px "JetBrains Mono", Consolas, monospace';
+    ctx.fillText('N', compassX, compassY - 48);
 
-  // 右下角 4 格建筑图签栏 + 图形比例尺
-  const tbW = 460;
-  const tbH = 124;
-  const tbX = texSize - tbW - 60;
-  const tbY = texSize - tbH - 56;
-  ctx.fillStyle = palette.axisBubbleFill;
-  ctx.strokeStyle = palette.border;
-  ctx.lineWidth = 2;
-  ctx.fillRect(tbX, tbY, tbW, tbH);
-  ctx.strokeRect(tbX, tbY, tbW, tbH);
-  ctx.beginPath();
-  ctx.moveTo(tbX, tbY + tbH * 0.5);
-  ctx.lineTo(tbX + tbW, tbY + tbH * 0.5);
-  ctx.moveTo(tbX + tbW * 0.48, tbY);
-  ctx.lineTo(tbX + tbW * 0.48, tbY + tbH);
-  ctx.stroke();
+    // 右下角 4 格建筑图签栏 + 图形比例尺
+    const tbW = 460;
+    const tbH = 124;
+    const tbX = texSize - tbW - 60;
+    const tbY = texSize - tbH - 56;
+    ctx.fillStyle = palette.axisBubbleFill;
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 2;
+    ctx.fillRect(tbX, tbY, tbW, tbH);
+    ctx.strokeRect(tbX, tbY, tbW, tbH);
+    ctx.beginPath();
+    ctx.moveTo(tbX, tbY + tbH * 0.5);
+    ctx.lineTo(tbX + tbW, tbY + tbH * 0.5);
+    ctx.moveTo(tbX + tbW * 0.48, tbY);
+    ctx.lineTo(tbX + tbW * 0.48, tbY + tbH);
+    ctx.stroke();
 
-  ctx.textAlign = 'left';
-  ctx.font = '600 13px "JetBrains Mono", Consolas, monospace';
-  ctx.fillStyle = palette.roomArea;
-  ctx.fillText('PROJECT', tbX + 16, tbY + 20);
-  ctx.fillText('DRAWING', tbX + tbW * 0.48 + 16, tbY + 20);
-  ctx.fillText('SCALE', tbX + 16, tbY + tbH * 0.5 + 20);
-  ctx.fillText('SHEET', tbX + tbW * 0.48 + 16, tbY + tbH * 0.5 + 20);
+    ctx.textAlign = 'left';
+    ctx.font = '600 13px "JetBrains Mono", Consolas, monospace';
+    ctx.fillStyle = palette.roomArea;
+    ctx.fillText('PROJECT', tbX + 16, tbY + 20);
+    ctx.fillText('DRAWING', tbX + tbW * 0.48 + 16, tbY + 20);
+    ctx.fillText('SCALE', tbX + 16, tbY + tbH * 0.5 + 20);
+    ctx.fillText('SHEET', tbX + tbW * 0.48 + 16, tbY + tbH * 0.5 + 20);
 
-  ctx.font = '700 18px "JetBrains Mono", Consolas, monospace';
-  ctx.fillStyle = palette.roomTitle;
-  ctx.fillText('EEVEE RESIDENCE', tbX + 16, tbY + 44);
-  ctx.fillText('GROUND FLOOR PLAN', tbX + tbW * 0.48 + 16, tbY + 44);
-  ctx.fillText('1 : 60  ·  MM', tbX + 16, tbY + tbH * 0.5 + 44);
-  ctx.fillStyle = palette.accent;
-  ctx.fillText('A-101 · 2D ⇄ 3D', tbX + tbW * 0.48 + 16, tbY + tbH * 0.5 + 44);
+    ctx.font = '700 18px "JetBrains Mono", Consolas, monospace';
+    ctx.fillStyle = palette.roomTitle;
+    ctx.fillText('EEVEE RESIDENCE', tbX + 16, tbY + 44);
+    ctx.fillText('GROUND FLOOR PLAN', tbX + tbW * 0.48 + 16, tbY + 44);
+    ctx.fillText('1 : 60  ·  MM', tbX + 16, tbY + tbH * 0.5 + 44);
+    ctx.fillStyle = palette.accent;
+    ctx.fillText('A-101 · 2D ⇄ 3D', tbX + tbW * 0.48 + 16, tbY + tbH * 0.5 + 44);
 
-  // 图形比例尺（图签左侧）
-  const sbX = 72;
-  const sbY = texSize - 84;
-  const oneMeterPx = 1000 * sx;
-  ctx.strokeStyle = palette.axisBubbleStroke;
-  ctx.lineWidth = 2;
-  for (let m = 0; m < 3; m++) {
-    ctx.fillStyle = m % 2 === 0 ? palette.wallPoche : palette.axisBubbleFill;
-    ctx.fillRect(sbX + m * oneMeterPx * 0.5, sbY, oneMeterPx * 0.5, 10);
-    ctx.strokeRect(sbX + m * oneMeterPx * 0.5, sbY, oneMeterPx * 0.5, 10);
+    // 图形比例尺（图签左侧）
+    const sbX = 72;
+    const sbY = texSize - 84;
+    const oneMeterPx = 1000 * sx;
+    ctx.strokeStyle = palette.axisBubbleStroke;
+    ctx.lineWidth = 2;
+    for (let m = 0; m < 3; m++) {
+      ctx.fillStyle = m % 2 === 0 ? palette.wallPoche : palette.axisBubbleFill;
+      ctx.fillRect(sbX + m * oneMeterPx * 0.5, sbY, oneMeterPx * 0.5, 10);
+      ctx.strokeRect(sbX + m * oneMeterPx * 0.5, sbY, oneMeterPx * 0.5, 10);
+    }
+    ctx.fillStyle = palette.dimText;
+    ctx.font = '600 16px "JetBrains Mono", Consolas, monospace';
+    ctx.fillText('0', sbX, sbY - 14);
+    ctx.fillText('1.5 m', sbX + oneMeterPx * 1.5 - 24, sbY - 14);
+    ctx.restore();
   }
-  ctx.fillStyle = palette.dimText;
-  ctx.font = '600 16px "JetBrains Mono", Consolas, monospace';
-  ctx.fillText('0', sbX, sbY - 14);
-  ctx.fillText('1.5 m', sbX + oneMeterPx * 1.5 - 24, sbY - 14);
-  ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * 为官网原始 2D 底图生成毫米级外墙轮廓软羽化遮罩纹理：
+ * - 精准保留全部房间与外墙轮廓以内区域（含墙体自身与微距贴边），100% 剔除图外灰色标尺线、箭头、尺寸数字与方框边界；
+ * - 边缘做柔和羽化过渡，使 2D 平面图无缝悬浮融入网页 Apple 画布底色。
+ */
+function createArchitecturalFootprintMaskTexture(
+  compiled: CompiledFloorPlan,
+  minXMm: number,
+  maxXMm: number,
+  minYMm: number,
+  maxYMm: number
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  let ctx: CanvasRenderingContext2D | null = null;
+  try {
+    ctx = canvas.getContext('2d');
+  } catch {
+    return null;
+  }
+  if (!ctx) return null;
+
+  const spanX = Math.max(1000, maxXMm - minXMm);
+  const spanY = Math.max(1000, maxYMm - minYMm);
+  const toX = (xMm: number) => ((xMm - minXMm) / spanX) * size;
+  const toY = (yMm: number) => ((yMm - minYMm) / spanY) * size;
+  const pxPerMm = size / Math.max(spanX, spanY);
+
+  const drawSilhouette = (padMm: number) => {
+    ctx!.fillStyle = '#ffffff';
+    ctx!.strokeStyle = '#ffffff';
+    ctx!.lineCap = 'round';
+    ctx!.lineJoin = 'round';
+
+    for (const room of compiled.spec.rooms) {
+      if (room.polygon.length < 3) continue;
+      ctx!.beginPath();
+      room.polygon.forEach(([px, py], i) => {
+        if (i === 0) ctx!.moveTo(toX(px), toY(py));
+        else ctx!.lineTo(toX(px), toY(py));
+      });
+      ctx!.closePath();
+      ctx!.fill();
+    }
+
+    for (const wall of compiled.spec.walls) {
+      const geo = getWallGeometry(wall, compiled.standards);
+      ctx!.lineWidth = Math.max(2, (geo.thickness + padMm * 2) * pxPerMm);
+      ctx!.beginPath();
+      ctx!.moveTo(toX(wall.start[0]), toY(wall.start[1]));
+      ctx!.lineTo(toX(wall.end[0]), toY(wall.end[1]));
+      ctx!.stroke();
+    }
+  };
+
+  // 先绘一层柔边羽化外晕，再叠加清晰主体，消除硬锯齿且绝不放进外围标尺
+  ctx.save();
+  if ('filter' in ctx) {
+    ctx.filter = 'blur(3.5px)';
+  }
+  drawSilhouette(85);
+  ctx.restore();
+
+  drawSilhouette(45);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
   return tex;
 }
@@ -868,8 +1037,11 @@ function buildArchitecturalWallInkGeometry(compiled: CompiledFloorPlan): THREE.B
  * 融合 wy51ai/floorplan-3d 的极速双向球坐标过渡与 Casa Serra 的建筑图纸线稿美学。
  */
 export function createBlueprintMorphController(
-  compiled: CompiledFloorPlan
+  compiled: CompiledFloorPlan,
+  options?: { paperStyle?: 'warm' | 'apple'; onPhotoLoaded?: () => void }
 ): BlueprintMorphController {
+  const paperStyle = options?.paperStyle ?? 'warm';
+  const onPhotoLoaded = options?.onPhotoLoaded;
   const root = new THREE.Group();
   root.name = 'fx_blueprint_morph';
   root.visible = false;
@@ -882,8 +1054,12 @@ export function createBlueprintMorphController(
   const marginMm = 1480;
   const backdrop2d = compiled.spec.meta.backdrop2d;
 
-  let sheetW = mm(boundsMm.width + marginMm * 2);
-  let sheetD = mm(boundsMm.depth + marginMm * 2);
+  let sheetMinXMm = boundsMm.minX - marginMm;
+  let sheetMaxXMm = boundsMm.maxX + marginMm;
+  let sheetMinYMm = boundsMm.minY - marginMm;
+  let sheetMaxYMm = boundsMm.maxY + marginMm;
+  let sheetW = mm(sheetMaxXMm - sheetMinXMm);
+  let sheetD = mm(sheetMaxYMm - sheetMinYMm);
   let cxM = mm(boundsMm.centerX);
   let czM = mm(boundsMm.centerY);
 
@@ -913,14 +1089,14 @@ export function createBlueprintMorphController(
       const spanYMm = Math.max(500, wbMm.maxY - wbMm.minY);
       const pxPerMmX = (wbPx.east - wbPx.west) / spanXMm;
       const pxPerMmY = (wbPx.south - wbPx.north) / spanYMm;
-      const minXMm = wbMm.minX + (cropL - wbPx.west) / pxPerMmX;
-      const maxXMm = wbMm.minX + (cropR - wbPx.west) / pxPerMmX;
-      const minYMm = wbMm.minY + (cropT - wbPx.north) / pxPerMmY;
-      const maxYMm = wbMm.minY + (cropB - wbPx.north) / pxPerMmY;
-      sheetW = mm(maxXMm - minXMm);
-      sheetD = mm(maxYMm - minYMm);
-      cxM = mm((minXMm + maxXMm) * 0.5);
-      czM = mm((minYMm + maxYMm) * 0.5);
+      sheetMinXMm = wbMm.minX + (cropL - wbPx.west) / pxPerMmX;
+      sheetMaxXMm = wbMm.minX + (cropR - wbPx.west) / pxPerMmX;
+      sheetMinYMm = wbMm.minY + (cropT - wbPx.north) / pxPerMmY;
+      sheetMaxYMm = wbMm.minY + (cropB - wbPx.north) / pxPerMmY;
+      sheetW = mm(sheetMaxXMm - sheetMinXMm);
+      sheetD = mm(sheetMaxYMm - sheetMinYMm);
+      cxM = mm((sheetMinXMm + sheetMaxXMm) * 0.5);
+      czM = mm((sheetMinYMm + sheetMaxYMm) * 0.5);
     } else {
       // 未给外墙像素边界时，按裁剪图宽高比自适应贴合户型包围盒（兼容任意 Eevee 上传底图）
       const aspect = (cropR - cropL) / Math.max(1, cropB - cropT);
@@ -933,18 +1109,47 @@ export function createBlueprintMorphController(
         sheetW = mm(baseSpanW);
         sheetD = mm(baseSpanW / aspect);
       }
+      sheetMinXMm = boundsMm.centerX - sheetW * 500;
+      sheetMaxXMm = boundsMm.centerX + sheetW * 500;
+      sheetMinYMm = boundsMm.centerY - sheetD * 500;
+      sheetMaxYMm = boundsMm.centerY + sheetD * 500;
     }
   }
 
-  const darkPlanTex = createArchitecturalPlanTexture(compiled, true, marginMm);
-  const lightPlanTex = createArchitecturalPlanTexture(compiled, false, marginMm);
-  if (darkPlanTex) trackedTexs.push(darkPlanTex);
+  const normSheetW = mm(boundsMm.width + marginMm * 2);
+  const normSheetD = mm(boundsMm.depth + marginMm * 2);
+  const normCxM = mm(boundsMm.centerX);
+  const normCzM = mm(boundsMm.centerY);
+
+  const lightPlanTex = createArchitecturalPlanTexture(compiled, false, marginMm, paperStyle);
   if (lightPlanTex) trackedTexs.push(lightPlanTex);
+  let darkPlanTex: THREE.CanvasTexture | null =
+    paperStyle === 'apple' ? null : createArchitecturalPlanTexture(compiled, true, marginMm, paperStyle);
+  if (darkPlanTex) trackedTexs.push(darkPlanTex);
+  const ensureDarkPlanTex = (): THREE.CanvasTexture | null => {
+    if (!darkPlanTex && !disposed) {
+      darkPlanTex = createArchitecturalPlanTexture(compiled, true, marginMm, paperStyle);
+      if (darkPlanTex) trackedTexs.push(darkPlanTex);
+    }
+    return darkPlanTex;
+  };
+
+  const footprintMaskTex =
+    paperStyle === 'apple'
+      ? createArchitecturalFootprintMaskTexture(
+          compiled,
+          sheetMinXMm,
+          sheetMaxXMm,
+          sheetMinYMm,
+          sheetMaxYMm
+        )
+      : null;
+  if (footprintMaskTex) trackedTexs.push(footprintMaskTex);
 
   let photoPlanTex: THREE.Texture | null = null;
   let disposed = false;
 
-  // 1. 建筑平面图纸底片（带 meta.backdrop2d 时直接使用用户上传原图 1:1 像素对齐；其余户型回退程序化建筑施工图）
+  // 1. 建筑平面图纸底片（带 meta.backdrop2d 时直接使用用户上传原图 1:1 像素对齐；官网 apple 模式叠加外墙轮廓遮罩 + 网页色域重映射 + 柔边渐变溶解）
   const sheetGeo = new THREE.PlaneGeometry(sheetW, sheetD);
   sheetGeo.rotateX(-Math.PI / 2);
   trackedGeos.push(sheetGeo);
@@ -961,6 +1166,77 @@ export function createBlueprintMorphController(
     polygonOffsetUnits: -5,
   });
   trackedMats.push(sheetMat);
+
+  const rawHeroSheetUniforms = {
+    uPhotoMap: { value: (lightPlanTex ?? darkPlanTex) as THREE.Texture | null },
+    uMaskMap: { value: footprintMaskTex },
+    uHasPhoto: { value: 0 },
+    uHasMask: { value: footprintMaskTex ? 1 : 0 },
+    uPhotoRepeat: { value: new THREE.Vector2(photoUvRepeat[0], photoUvRepeat[1]) },
+    uPhotoOffset: { value: new THREE.Vector2(photoUvOffset[0], photoUvOffset[1]) },
+    uPaperColor: { value: new THREE.Color(0xf5f5f7) },
+    uInkColor: { value: new THREE.Color(0x28282c) },
+    uOpacity: { value: 0 },
+    uDissolve: { value: 0 },
+  };
+  const rawHeroSheetMat = new THREE.ShaderMaterial({
+    uniforms: rawHeroSheetUniforms,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uPhotoMap;
+      uniform sampler2D uMaskMap;
+      uniform float uHasPhoto;
+      uniform float uHasMask;
+      uniform vec2 uPhotoRepeat;
+      uniform vec2 uPhotoOffset;
+      uniform vec3 uPaperColor;
+      uniform vec3 uInkColor;
+      uniform float uOpacity;
+      uniform float uDissolve;
+      varying vec2 vUv;
+      void main() {
+        if (uHasPhoto < 0.5) discard;
+        vec2 photoUv = vUv * uPhotoRepeat + uPhotoOffset;
+        vec4 rawTex = texture2D(uPhotoMap, photoUv);
+        float mask = uHasMask > 0.5 ? texture2D(uMaskMap, vUv).a : 1.0;
+        if (mask < 0.008) discard;
+
+        // 超宽羽化对角柔和渐变溶解（feather = 0.48，与规范 2D 层严格互补，零硬切线条）
+        float diag = vUv.x * 0.42 + (1.0 - vUv.y) * 0.58;
+        float edge = mix(-0.50, 1.50, uDissolve);
+        float normReveal = 1.0 - smoothstep(edge - 0.48, edge + 0.48, diag);
+        float keepRaw = 1.0 - normReveal;
+
+        // 将原始底图灰绿纸面精准重映射到 Apple 网页画布底色 (#F5F5F7 / #0A0A0C)，同时保留入户绿植等柔和自然色
+        float lum = dot(rawTex.rgb, vec3(0.299, 0.587, 0.114));
+        float maxC = max(max(rawTex.r, rawTex.g), rawTex.b);
+        float minC = min(min(rawTex.r, rawTex.g), rawTex.b);
+        float sat = maxC - minC;
+        float t = smoothstep(0.16, 0.87, lum);
+        vec3 mapped = mix(uInkColor, uPaperColor, t);
+        float botanicalKeep = smoothstep(0.055, 0.16, sat) * (1.0 - smoothstep(0.72, 0.86, lum)) * 0.58;
+        vec3 col = mix(mapped, rawTex.rgb, botanicalKeep);
+
+        float alpha = mask * keepRaw * uOpacity;
+        if (alpha < 0.004) discard;
+        gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  trackedMats.push(rawHeroSheetMat);
 
   if (backdrop2d?.imageUrl && typeof window !== 'undefined' && typeof Image !== 'undefined') {
     const loader = new THREE.TextureLoader();
@@ -983,14 +1259,75 @@ export function createBlueprintMorphController(
       trackedTexs.push(loadedTex);
       sheetMat.map = loadedTex;
       sheetMat.needsUpdate = true;
+      rawHeroSheetUniforms.uPhotoMap.value = loadedTex;
+      rawHeroSheetUniforms.uHasPhoto.value = 1;
+      onPhotoLoaded?.();
     });
   }
 
-  const sheetMesh = new THREE.Mesh(sheetGeo, sheetMat);
+  const sheetMesh = new THREE.Mesh(sheetGeo, paperStyle === 'apple' ? rawHeroSheetMat : sheetMat);
   sheetMesh.position.set(cxM, 0.026, czM);
   sheetMesh.renderOrder = 8;
   sheetMesh.raycast = () => {};
   root.add(sheetMesh);
+
+  // 1b. 规范化 2D 建筑平面柔和渐变显现层（宽羽化光雾溶解，零硬切线条）
+  const normSheetGeo = new THREE.PlaneGeometry(normSheetW, normSheetD);
+  normSheetGeo.rotateX(-Math.PI / 2);
+  trackedGeos.push(normSheetGeo);
+
+  const normSheetUniforms = {
+    uMap: { value: lightPlanTex ?? darkPlanTex },
+    uOpacity: { value: 0 },
+    uDissolve: { value: 0 },
+    uMistColor: { value: new THREE.Color(0xffffff) },
+    uMistStrength: { value: 0 },
+  };
+  const normSheetMat = new THREE.ShaderMaterial({
+    uniforms: normSheetUniforms,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -6,
+    polygonOffsetUnits: -6,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform float uOpacity;
+      uniform float uDissolve;
+      uniform vec3 uMistColor;
+      uniform float uMistStrength;
+      varying vec2 vUv;
+      void main() {
+        vec4 texel = texture2D(uMap, vUv);
+        if (texel.a < 0.004) discard;
+        float diag = vUv.x * 0.42 + (1.0 - vUv.y) * 0.58;
+        float edge = mix(-0.50, 1.50, uDissolve);
+        float reveal = 1.0 - smoothstep(edge - 0.48, edge + 0.48, diag);
+        float mist = exp(-pow((diag - edge) / 0.26, 2.0)) * uMistStrength;
+        vec3 col = mix(texel.rgb, uMistColor, clamp(mist * 0.18, 0.0, 0.22));
+        float alpha = texel.a * reveal * uOpacity;
+        if (alpha < 0.004) discard;
+        gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  trackedMats.push(normSheetMat);
+
+  const normSheetMesh = new THREE.Mesh(normSheetGeo, normSheetMat);
+  normSheetMesh.position.set(normCxM, 0.031, normCzM);
+  normSheetMesh.renderOrder = 9;
+  normSheetMesh.visible = false;
+  normSheetMesh.raycast = () => {};
+  root.add(normSheetMesh);
 
   // 2. 极纤细暖琥珀建筑转场线（Casa Serra 风格建筑材质显现扫线）
   const revealTex = createWarmRevealLineTexture();
@@ -1034,24 +1371,44 @@ export function createBlueprintMorphController(
   inkLines.raycast = () => {};
   root.add(inkLines);
 
-  // 预计算家具装配顺序（0=大柜/洁具, 1=软装家具, 2=智能设备/灯具/机电）
+  // 预计算家具装配顺序（0=大柜/洁具, 1=软装家具, 2=智能设备/灯具/机电）与中心径向波浪错峰
   const minZmm = boundsMm.minY;
   const depthMm = Math.max(1000, boundsMm.depth);
+  const widthMm = Math.max(1000, boundsMm.width);
+  const maxRadiusMm = Math.max(1000, Math.hypot(widthMm * 0.5, depthMm * 0.5));
   const itemEntries: ItemMorphEntry[] = compiled.resolvedItems.map((item) => {
     const matGroup = classifyAssetMaterialGroup(item.asset);
     const tier: 0 | 1 | 2 =
-      matGroup === 'cabinet' || item.asset.category === 'bathroom'
-        ? 0
-        : matGroup === 'device' || item.asset.category === 'mep'
-          ? 2
+      matGroup === 'device' || item.asset.category === 'mep'
+        ? 2
+        : matGroup === 'cabinet' || item.asset.category === 'bathroom'
+          ? 0
           : 1;
+    const distFromCenter = Math.hypot(
+      item.worldCenterMm.x - boundsMm.centerX,
+      item.worldCenterMm.z - boundsMm.centerY
+    );
     return {
       itemId: item.spec.id,
       baseY: mm(item.elevationMm),
       tier,
       wavePos: clamp((item.worldCenterMm.z - minZmm) / depthMm, 0, 1),
+      radialWavePos: clamp(distFromCenter / maxRadiusMm, 0, 1),
     };
   });
+
+  // 预计算每面墙的错峰波浪序位（外围承重墙先柔和波浪升起，室内隔墙错峰紧随）
+  const wallWaveById = new Map<string, { isExterior: boolean; wave: number }>();
+  for (const wall of compiled.spec.walls) {
+    const midX = (wall.start[0] + wall.end[0]) * 0.5;
+    const midY = (wall.start[1] + wall.end[1]) * 0.5;
+    const nx = clamp((midX - boundsMm.minX) / widthMm, 0, 1);
+    const ny = clamp((midY - boundsMm.minY) / depthMm, 0, 1);
+    wallWaveById.set(wall.id, {
+      isExterior: wall.type === 'exterior',
+      wave: clamp(nx * 0.45 + ny * 0.55, 0, 1),
+    });
+  }
 
   // 正俯视 2D 平面图对齐相机位姿：略微左偏避开左侧智控面板，留出清爽上下留白完整展示原图与四边尺寸链
   const spanM = Math.max(mm(boundsMm.width), mm(boundsMm.depth), 6);
@@ -1078,6 +1435,7 @@ export function createBlueprintMorphController(
 
   const syncThemePalette = (theme: StudioTheme) => {
     const isDark = theme === 'night';
+    const activeDarkTex = isDark ? ensureDarkPlanTex() : darkPlanTex;
     if (photoPlanTex) {
       if (sheetMat.map !== photoPlanTex) {
         sheetMat.map = photoPlanTex;
@@ -1088,7 +1446,7 @@ export function createBlueprintMorphController(
         isDark ? 0xdcdad4 : theme === 'sunset' ? 0xf6efe6 : 0xffffff
       );
     } else {
-      const desiredTex = isDark ? darkPlanTex : lightPlanTex;
+      const desiredTex = isDark ? activeDarkTex : lightPlanTex;
       if (desiredTex && sheetMat.map !== desiredTex) {
         sheetMat.map = desiredTex;
         sheetMat.needsUpdate = true;
@@ -1097,12 +1455,24 @@ export function createBlueprintMorphController(
     }
     inkMat.color.setHex(isDark ? 0xe8dfd0 : 0x1e2228);
     revealMat.color.setHex(isDark ? 0xf59e42 : 0xd95b16);
+    const normDesiredTex = isDark ? activeDarkTex : lightPlanTex;
+    if (normDesiredTex && normSheetUniforms.uMap.value !== normDesiredTex) {
+      normSheetUniforms.uMap.value = normDesiredTex;
+    }
+    normSheetUniforms.uMistColor.value.setHex(isDark ? 0x24262b : 0xf5f5f7);
+    rawHeroSheetUniforms.uPaperColor.value.setHex(isDark ? 0x0a0a0c : 0xf5f5f7);
+    rawHeroSheetUniforms.uInkColor.value.setHex(isDark ? 0xd2d2d7 : 0x28282c);
   };
 
   const applyFlat2DPose = (built: BuiltThreeFloorPlan | null, isDark: boolean) => {
     if (built) {
       const floorGroup = built.architecture.group.getObjectByName('room_floors');
-      if (floorGroup) floorGroup.scale.set(1, 0.001, 1);
+      if (floorGroup) {
+        floorGroup.visible = true;
+        floorGroup.scale.set(1, 0.001, 1);
+      }
+      const wallsGroup = built.architecture.group.getObjectByName('walls_group');
+      if (wallsGroup) wallsGroup.visible = true;
       for (const wh of built.architecture.wallHandles) {
         wh.fullGroup.scale.set(1, 0.001, 1);
         wh.cutGroup.scale.set(1, 0.001, 1);
@@ -1115,7 +1485,12 @@ export function createBlueprintMorphController(
       }
     }
     root.visible = true;
+    sheetMesh.visible = true;
     sheetMat.opacity = isDark ? 0.98 : 0.97;
+    rawHeroSheetUniforms.uOpacity.value = 1;
+    rawHeroSheetUniforms.uDissolve.value = 0;
+    normSheetMesh.visible = false;
+    normSheetUniforms.uOpacity.value = 0;
     revealMesh.visible = false;
     revealMat.opacity = 0;
     inkLines.visible = false;
@@ -1125,7 +1500,12 @@ export function createBlueprintMorphController(
   const applyFull3DPose = (built: BuiltThreeFloorPlan | null) => {
     if (built) {
       const floorGroup = built.architecture.group.getObjectByName('room_floors');
-      if (floorGroup) floorGroup.scale.set(1, 1, 1);
+      if (floorGroup) {
+        floorGroup.visible = true;
+        floorGroup.scale.set(1, 1, 1);
+      }
+      const wallsGroup = built.architecture.group.getObjectByName('walls_group');
+      if (wallsGroup) wallsGroup.visible = true;
       for (const wh of built.architecture.wallHandles) {
         wh.fullGroup.scale.set(1, 1, 1);
         wh.cutGroup.scale.set(1, 1, 1);
@@ -1138,7 +1518,11 @@ export function createBlueprintMorphController(
       }
     }
     root.visible = false;
+    sheetMesh.visible = false;
     sheetMat.opacity = 0;
+    rawHeroSheetUniforms.uOpacity.value = 0;
+    normSheetMesh.visible = false;
+    normSheetUniforms.uOpacity.value = 0;
     revealMesh.visible = false;
     revealMat.opacity = 0;
     inkLines.visible = false;
@@ -1397,6 +1781,15 @@ export function createBlueprintMorphController(
     const animSec = Math.max(0, elapsedSec - holdPlanSec);
     const p = clamp(animSec / durationSec, 0, 1);
     root.visible = true;
+    sheetMesh.visible = true;
+    normSheetMesh.visible = false;
+    normSheetUniforms.uOpacity.value = 0;
+    if (built) {
+      const floorGroup = built.architecture.group.getObjectByName('room_floors');
+      if (floorGroup) floorGroup.visible = true;
+      const wallsGroup = built.architecture.group.getObjectByName('walls_group');
+      if (wallsGroup) wallsGroup.visible = true;
+    }
 
     if (direction === 'to_3d') {
       // =====================================================================
@@ -1524,6 +1917,241 @@ export function createBlueprintMorphController(
     return lastStatus;
   };
 
+  // 复用临时向量与缓存对象引用，避免官网连续滚轮每帧分配对象或遍历场景树
+  const heroPlanTargetVec = new THREE.Vector3();
+  const heroPlanPosVec = new THREE.Vector3();
+  let cachedBuiltRef: BuiltThreeFloorPlan | null = null;
+  let cachedFloorGroup: THREE.Object3D | undefined;
+  let cachedWallsGroup: THREE.Object3D | undefined;
+  let lastHeroP = Number.NaN;
+  let lastHeroTheme: StudioTheme | null = null;
+  let lastHeroAspect = Number.NaN;
+  let lastHeroOrbit = false;
+  let lastHeroBuilt: BuiltThreeFloorPlan | null = null;
+  let lastHeroPedestal: THREE.Group | null = null;
+
+  const getCachedArchGroups = (built: BuiltThreeFloorPlan) => {
+    if (cachedBuiltRef !== built) {
+      cachedBuiltRef = built;
+      cachedFloorGroup = built.architecture.group.getObjectByName('room_floors');
+      cachedWallsGroup = built.architecture.group.getObjectByName('walls_group');
+    }
+    return { floorGroup: cachedFloorGroup, wallsGroup: cachedWallsGroup };
+  };
+
+  /**
+   * 官网首页仪式感 4 幕连续演进（p ∈ [0, 1]，每幕含清晰分段与短暂停顿欣赏期 Dwell）：
+   * - 第 1 幕 (0.00 -> 0.24): 纯正俯视(camT=0) + 0.00..0.19 超宽羽化柔和渐变净洗为规范 2D + 0.19..0.24 清晰定格欣赏
+   * - 第 2 幕 (0.24 -> 0.56): 镜头缓缓仰斜 + 两波家居错峰升起（0.27..0.41 定制柜体/洁具 → 0.36..0.51 软装白模）+ 0.51..0.56 停顿欣赏，墙体 100% 隐藏平贴
+   * - 第 3 幕 (0.56 -> 0.80): 墙体两拍围合（0.56..0.69 外围承重墙波浪先起 → 0.66..0.78 室内隔墙错峰合围）+ 0.78..0.80 稳稳落定
+   * - 第 4 幕 (0.80 -> 1.00): 0.80..0.90 智能设备逐区浮现 → 0.88..0.96 全屋灯光与温控气泡柔和点亮 → 0.96..1.00 解锁 360° 自由探索
+   */
+  const applyHeroProgress = (
+    rawProgress: number,
+    theme: StudioTheme,
+    built: BuiltThreeFloorPlan | null,
+    camera: THREE.PerspectiveCamera | null,
+    targetVec: THREE.Vector3 | null,
+    finalCamPos: THREE.Vector3,
+    finalTarget: THREE.Vector3,
+    finalFov: number,
+    opts?: {
+      aspect?: number;
+      userOrbitOverride?: boolean;
+      pedestalRoot?: THREE.Group | null;
+    }
+  ): BlueprintMorphStatus => {
+    const p = clamp(rawProgress, 0, 1);
+    const aspect = Math.max(0.38, opts?.aspect ?? 1.6);
+    const allowOrbitOverride = Boolean(opts?.userOrbitOverride) && p >= 0.94;
+    const pedestalRoot = opts?.pedestalRoot ?? null;
+    if (
+      Math.abs(p - lastHeroP) < 1e-5 &&
+      theme === lastHeroTheme &&
+      Math.abs(aspect - lastHeroAspect) < 1e-4 &&
+      allowOrbitOverride === lastHeroOrbit &&
+      built === lastHeroBuilt &&
+      pedestalRoot === lastHeroPedestal
+    ) {
+      return lastStatus;
+    }
+    lastHeroP = p;
+    lastHeroTheme = theme;
+    lastHeroAspect = aspect;
+    lastHeroOrbit = allowOrbitOverride;
+    lastHeroBuilt = built;
+    lastHeroPedestal = pedestalRoot;
+
+    active = false;
+    direction = 'to_3d';
+    viewMode = p < 0.24 ? '2d' : '3d';
+    syncThemePalette(theme);
+    const isDark = theme === 'night';
+
+    // 1. 量化安全边距 2D 正俯视相机位姿（桌面居中画廊零重叠；竖屏 390px 四边完整入框零裁切）
+    const isPortrait = aspect < 0.92;
+    const basePlanY = spanM * 3.15;
+    // 竖屏按精确水平视场角留出约 16% 左右呼吸边距，完整容纳整套 2D 平面图零裁切
+    const portraitFitY =
+      (spanM * 1.18) / (2 * Math.tan(THREE.MathUtils.degToRad(planFov * 0.5)) * aspect);
+    const heroPlanY = isPortrait ? Math.max(basePlanY, portraitFitY) : basePlanY;
+    heroPlanTargetVec.set(normCxM, 0, normCzM + (isPortrait ? spanM * 0.05 : 0));
+    heroPlanPosVec.set(heroPlanTargetVec.x, heroPlanY, heroPlanTargetVec.z + spanM * 0.04);
+
+    // 2. 电影级 C² 连续摇臂运镜：第 1 幕 (p <= 0.23) 纯正俯视，随后 0.23 -> 0.94 一气呵成平滑弧线俯仰落位，彻底消除中段卡顿
+    const camU = clamp((p - 0.23) / 0.71, 0, 1);
+    const camT = camU * camU * camU * (camU * (camU * 6 - 15) + 10);
+
+    if (camera && targetVec && !allowOrbitOverride) {
+      tweenCameraSpherical(
+        camera,
+        targetVec,
+        heroPlanPosVec,
+        heroPlanTargetVec,
+        planFov,
+        finalCamPos,
+        finalTarget,
+        finalFov,
+        camT
+      );
+    }
+
+    // 3. 沙盘底座在纯 2D 第 1 幕完全隐藏，第 2 幕开头柔和铺开
+    if (pedestalRoot) {
+      const pedGrow = easeInOutSine(clamp((p - 0.24) / 0.1, 0, 1));
+      pedestalRoot.visible = pedGrow > 0.01;
+      pedestalRoot.scale.set(1, Math.max(0.01, pedGrow), 1);
+    }
+
+    // 4. 第 1 幕 (0.00 -> 0.19) 超宽羽化柔和渐变溶解，0.19 -> 0.24 清晰定格欣赏规范 2D 建筑格局
+    const dissolveT = easeInOutSine(clamp((p - 0.002) / 0.188, 0, 1));
+    const rawVisible = p < 0.21;
+    sheetMesh.visible = rawVisible;
+    if (paperStyle === 'apple') {
+      rawHeroSheetUniforms.uDissolve.value = dissolveT;
+      rawHeroSheetUniforms.uOpacity.value = rawVisible ? 1 - smoothstep(0.17, 0.21, p) : 0;
+    } else {
+      sheetMat.opacity = rawVisible ? (1 - smoothstep(0.17, 0.21, p)) * 0.98 : 0;
+    }
+
+    const normFadeOut = 1 - easeInOutSine(clamp((p - 0.58) / 0.18, 0, 1));
+    const normShow = p > 0.002 && normFadeOut > 0.005;
+    normSheetMesh.visible = normShow;
+    normSheetUniforms.uDissolve.value = dissolveT;
+    normSheetUniforms.uMistStrength.value =
+      smoothstep(0.004, 0.04, p) * (1 - smoothstep(0.15, 0.2, p));
+    const normMatAlpha =
+      p < 0.25
+        ? 0.99
+        : THREE.MathUtils.lerp(0.99, 0.64, easeInOutSine(clamp((p - 0.25) / 0.16, 0, 1))) *
+          normFadeOut;
+    normSheetUniforms.uOpacity.value = normShow ? normMatAlpha : 0;
+
+    revealMesh.visible = false;
+    revealMat.opacity = 0;
+
+    // 5. 地面、两波错峰家居（第 2 幕）、两拍围合墙体（第 3 幕）、智能设备（第 4 幕）严格按仪式节拍生长
+    const floorGrow = easeInOutSine(clamp((p - 0.24) / 0.08, 0, 1));
+    let maxWallGrow = 0;
+
+    if (built) {
+      const { floorGroup, wallsGroup } = getCachedArchGroups(built);
+      if (floorGroup) {
+        floorGroup.visible = floorGrow > 0.004;
+        floorGroup.scale.set(1, Math.max(0.001, floorGrow), 1);
+      }
+
+      for (const wh of built.architecture.wallHandles) {
+        const meta = wallWaveById.get(wh.wallId) ?? { isExterior: false, wave: 0.5 };
+        // 第 3 幕第 1 拍 (0.56..0.69)：外围承重墙沿周界波浪拔起；第 2 拍 (0.66..0.78)：室内隔墙错峰合围
+        const wallStart = meta.isExterior ? 0.56 + meta.wave * 0.06 : 0.66 + meta.wave * 0.055;
+        const wallDur = meta.isExterior ? 0.08 : 0.075;
+        const localWallT = clamp((p - wallStart) / wallDur, 0, 1);
+        const wGrow = easeInOutQuart(localWallT);
+        if (wGrow > maxWallGrow) maxWallGrow = wGrow;
+        const wScaleY = Math.max(0.001, wGrow);
+        wh.fullGroup.scale.set(1, wScaleY, 1);
+        wh.cutGroup.scale.set(1, wScaleY, 1);
+      }
+      if (wallsGroup) {
+        wallsGroup.visible = maxWallGrow > 0.004;
+      }
+
+      for (const entry of itemEntries) {
+        const rec = built.itemGroups.get(entry.itemId);
+        if (!rec) continue;
+        let localT = 0;
+        if (entry.tier === 0) {
+          // 第 2 幕第 1 波 (0.27..0.41)：定制柜体、橱柜与卫浴洁具宽错峰舒展落位
+          const startP = 0.27 + entry.radialWavePos * 0.06;
+          localT = clamp((p - startP) / 0.085, 0, 1);
+        } else if (entry.tier === 1) {
+          // 第 2 幕第 2 波 (0.36..0.51)：弧形沙发、岛台餐桌、床组、地台书桌、绿植波浪舒展，0.51..0.56 定格欣赏
+          const startP = 0.36 + entry.radialWavePos * 0.065;
+          localT = clamp((p - startP) / 0.085, 0, 1);
+        } else {
+          // 第 4 幕第 1 拍 (0.80..0.90)：智能设备按径向宽错峰依次浮现落位
+          const startP = 0.8 + entry.radialWavePos * 0.055;
+          localT = clamp((p - startP) / 0.05, 0, 1);
+        }
+        const eased = easeOutQuint(localT);
+        const sy = Math.max(0.0001, eased);
+        const sxz = localT <= 0.001 ? 0.0001 : 0.9 + 0.1 * eased;
+        rec.group.scale.set(sxz, sy, sxz);
+        rec.group.position.y = entry.baseY - (1 - eased) * 0.05;
+      }
+    }
+
+    // 6. 第 3 幕墙体升起时的克制建筑墨线轮廓（先描外廓再柔和退场）
+    const inkScaleY = Math.max(0.001, easeInOutQuart(clamp((p - 0.56) / 0.18, 0, 1)));
+    const inkEnv =
+      easeInOutSine(clamp((p - 0.56) / 0.06, 0, 1)) *
+      (1 - easeInOutSine(clamp((p - 0.74) / 0.07, 0, 1)));
+    inkLines.visible = inkEnv > 0.01;
+    inkLines.scale.set(1, inkScaleY, 1);
+    inkMat.opacity = inkEnv * (isDark ? 0.52 : 0.58);
+
+    root.visible = sheetMesh.visible || normSheetMesh.visible || inkLines.visible;
+
+    // 7. 第 4 幕第 2 拍 (0.88..0.96)：全屋无主灯光柔和点亮 + 房间温控气泡淡入；0.96..1.00 自由探索态
+    const smartIgnition = easeInOutSine(clamp((p - 0.88) / 0.08, 0, 1));
+    const annotationOpacity = easeInOutSine(clamp((p - 0.9) / 0.06, 0, 1));
+
+    let stageId: BlueprintMorphStageId;
+    let stageIndex: 1 | 2 | 3 | 4;
+    let stageLabel: string;
+    if (p < 0.24) {
+      stageId = 'normalize_2d';
+      stageIndex = 1;
+      stageLabel = '原始平面图 → 规范 2D 平面';
+    } else if (p < 0.56) {
+      stageId = 'raise_furniture';
+      stageIndex = 2;
+      stageLabel = '家居与定制柜体先升起';
+    } else if (p < 0.8) {
+      stageId = 'raise_walls';
+      stageIndex = 3;
+      stageLabel = '建筑墙体立面围合升起';
+    } else {
+      stageId = 'ignite_devices';
+      stageIndex = 4;
+      stageLabel = '智能设备落位与全屋光影点亮';
+    }
+
+    lastStatus = {
+      active: false,
+      viewMode,
+      direction: 'to_3d',
+      progress: p,
+      stageId,
+      stageIndex,
+      stageLabel,
+      smartIgnition,
+      annotationOpacity,
+    };
+    return lastStatus;
+  };
+
   const dispose = (): void => {
     disposed = true;
     for (const g of trackedGeos) g.dispose();
@@ -1550,6 +2178,7 @@ export function createBlueprintMorphController(
     getViewMode: () => viewMode,
     getStatus: () => lastStatus,
     update,
+    applyHeroProgress,
     dispose,
   };
 }

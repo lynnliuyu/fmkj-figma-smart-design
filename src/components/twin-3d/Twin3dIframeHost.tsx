@@ -16,6 +16,7 @@ import {
   isTrustedTwinMessageEvent,
   resolveTwin3dExpectedOrigin,
   type EeveeProjectTwinPayload,
+  type Twin3dDeviceCommand,
   type Twin3dHeroStage,
   type Twin3dInboundMessage,
   type Twin3dOutboundMessage,
@@ -24,6 +25,8 @@ import {
   type Twin3dOutboundSnapshotReady,
   type Twin3dSceneId,
   type Twin3dStudioTheme,
+  type Twin3dTelemetryOverride,
+  type Twin3dWeatherType,
 } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
 
@@ -35,16 +38,19 @@ export type Twin3dIframeHandle = {
     theme: Twin3dStudioTheme,
     opts?: {
       solarHour?: number
-      weather?: 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog'
+      weather?: Twin3dWeatherType
       translucentMode?: boolean
     },
   ) => void
+  sendCommands: (commands: Twin3dDeviceCommand[]) => void
+  setTelemetryOverride: (telemetry: Twin3dTelemetryOverride) => void
   setMepHighlight: (
     enabled: boolean,
     opts?: { showEdges?: boolean; showAnnotations?: boolean },
   ) => void
   setFloorHeatingXray: (visible: boolean, turnOnAllZones?: boolean) => void
   setScene: (sceneId: Twin3dSceneId) => void
+  setHeroProgress: (progress: number) => void
   setHeroStage: (
     stage: Twin3dHeroStage,
     opts?: { animateMorph?: boolean; durationSec?: number },
@@ -76,6 +82,7 @@ export const Twin3dIframeHost = forwardRef<
     onPointSelected?: (msg: Twin3dOutboundPointSelected) => void
     onOpenQuoteItem?: (msg: Twin3dOutboundOpenQuoteItem) => void
     onViewModeChanged?: (viewMode: '2d' | '3d') => void
+    onRoomSelected?: (roomId: string) => void
     onHeroWheel?: (deltaY: number) => void
   }
 >(function Twin3dIframeHost(
@@ -94,6 +101,7 @@ export const Twin3dIframeHost = forwardRef<
     onPointSelected,
     onOpenQuoteItem,
     onViewModeChanged,
+    onRoomSelected,
     onHeroWheel,
   },
   ref,
@@ -112,6 +120,7 @@ export const Twin3dIframeHost = forwardRef<
   const onPointSelectedRef = useRef(onPointSelected)
   const onOpenQuoteItemRef = useRef(onOpenQuoteItem)
   const onViewModeChangedRef = useRef(onViewModeChanged)
+  const onRoomSelectedRef = useRef(onRoomSelected)
   const onHeroWheelRef = useRef(onHeroWheel)
   const snapshotWaitersRef = useRef<Map<string, SnapshotWaiter>>(new Map())
 
@@ -127,6 +136,7 @@ export const Twin3dIframeHost = forwardRef<
     onPointSelectedRef.current = onPointSelected
     onOpenQuoteItemRef.current = onOpenQuoteItem
     onViewModeChangedRef.current = onViewModeChanged
+    onRoomSelectedRef.current = onRoomSelected
     onHeroWheelRef.current = onHeroWheel
   }, [
     initialViewMode,
@@ -135,6 +145,7 @@ export const Twin3dIframeHost = forwardRef<
     onPointSelected,
     onOpenQuoteItem,
     onViewModeChanged,
+    onRoomSelected,
     onHeroWheel,
   ])
 
@@ -216,6 +227,21 @@ export const Twin3dIframeHost = forwardRef<
           ...(opts ?? {}),
         })
       },
+      sendCommands: (commands) => {
+        if (!commands.length) return
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:state_patch',
+          commands,
+        })
+      },
+      setTelemetryOverride: (telemetry) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:telemetry_override',
+          ...telemetry,
+        })
+      },
       setMepHighlight: (enabled, opts) => {
         postToTwin({
           protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
@@ -237,6 +263,14 @@ export const Twin3dIframeHost = forwardRef<
           protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
           kind: 'eevee:set_scene',
           sceneId,
+        })
+      },
+      setHeroProgress: (progress) => {
+        const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0))
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:set_hero_progress',
+          progress: clamped,
         })
       },
       setHeroStage: (stage, opts) => {
@@ -352,6 +386,14 @@ export const Twin3dIframeHost = forwardRef<
         const vm = (msg as { viewMode?: unknown }).viewMode
         if (vm === '2d' || vm === '3d') {
           onViewModeChangedRef.current?.(vm)
+        }
+        return
+      }
+
+      if (msg.kind === 'twin:room_selected') {
+        const rid = (msg as { roomId?: unknown }).roomId
+        if (typeof rid === 'string' && rid.length > 0) {
+          onRoomSelectedRef.current?.(rid)
         }
         return
       }

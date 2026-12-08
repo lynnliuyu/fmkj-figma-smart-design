@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AcDesignMode,
   CameraPreset,
@@ -56,6 +56,12 @@ declare global {
     };
   }
 }
+
+const DEFAULT_VIEWPORT_LAYERS = {
+  architecture: true,
+  furniture: true,
+  mep: true,
+};
 
 function parseInitialUrlConfig() {
   if (typeof window === 'undefined') {
@@ -211,6 +217,9 @@ export const App: React.FC = () => {
       syncMode: urlConfig.syncMode,
       ackTimeoutMs: 5000,
     });
+    if (urlConfig.embedMode === 'hero') {
+      engineRef.current.setWifiCoverageVisible(false);
+    }
   }
   const engine = engineRef.current;
 
@@ -236,6 +245,8 @@ export const App: React.FC = () => {
   const captureSnapshotRef = useRef<((maxWidth?: number) => SnapshotCaptureResult | null) | null>(
     null
   );
+  const heroProgressRef = useRef<number | null>(urlConfig.embedMode === 'hero' ? 0 : null);
+  const heroWakeRef = useRef<(() => void) | null>(null);
   const lastViewModeReqSeqRef = useRef<number>(0);
   const lastSnapshotReqSeqRef = useRef<number>(0);
 
@@ -267,16 +278,20 @@ export const App: React.FC = () => {
   }, []);
 
   // 订阅无头引擎状态 + 按 URL 自动挂接 Eevee / Home Assistant 传输通道
+  const lastFocusedRoomIdRef = useRef<string | 'all'>('all');
   useEffect(() => {
     const unsubscribe = engine.subscribe((nextSnap) => {
       setSnapshot(nextSnap);
-      if (nextSnap.activeRoomId !== 'all') {
-        const rm = nextSnap.compiled.roomMetrics.find((r) => r.id === nextSnap.activeRoomId);
-        if (rm) {
-          setFocusPointMm({ x: rm.centroidMm[0], y: 400, z: rm.centroidMm[1] });
+      if (nextSnap.activeRoomId !== lastFocusedRoomIdRef.current) {
+        lastFocusedRoomIdRef.current = nextSnap.activeRoomId;
+        if (nextSnap.activeRoomId !== 'all') {
+          const rm = nextSnap.compiled.roomMetrics.find((r) => r.id === nextSnap.activeRoomId);
+          if (rm) {
+            setFocusPointMm({ x: rm.centroidMm[0], y: 400, z: rm.centroidMm[1] });
+          }
+        } else {
+          setFocusPointMm(null);
         }
-      } else {
-        setFocusPointMm(null);
       }
     });
 
@@ -329,6 +344,15 @@ export const App: React.FC = () => {
       delete window.__EEVEE_3D__;
     };
   }, [engine, urlConfig]);
+
+  // 官网连续滚轮零 React 重渲染直通订阅：收到 eevee:set_hero_progress 直接写 ref 并唤醒 WebGL rAF
+  useEffect(() => {
+    const unsubHero = engine.subscribeHeroProgress((p) => {
+      heroProgressRef.current = p;
+      heroWakeRef.current?.();
+    });
+    return unsubHero;
+  }, [engine]);
 
   // 自动在 4.5s 后淡出回滚提示
   useEffect(() => {
@@ -824,6 +848,9 @@ export const App: React.FC = () => {
   };
 
   const isHeroEmbed = effectiveEmbedMode === 'hero';
+  const handleRegisterHeroWake = useCallback((wakeFn: (() => void) | null) => {
+    heroWakeRef.current = wakeFn;
+  }, []);
 
   return (
     <div
@@ -842,16 +869,16 @@ export const App: React.FC = () => {
         showEdges={showEdges}
         showAnnotations={showAnnotations}
         mepHighlight={mepHighlight}
-        showWifiCoverage={isHeroEmbed ? false : wifiCoverageVisible}
+        showWifiCoverage={wifiCoverageVisible}
         qualityProfile={qualityProfile}
-        layers={{ architecture: true, furniture: true, mep: true }}
-        selectedItemId={isHeroEmbed ? null : (selectedItem?.spec.id ?? selectedSmartDevice?.itemId ?? null)}
-        selectedSmartDevice={isHeroEmbed ? null : selectedSmartDevice}
+        layers={DEFAULT_VIEWPORT_LAYERS}
+        selectedItemId={selectedItem?.spec.id ?? selectedSmartDevice?.itemId ?? null}
+        selectedSmartDevice={selectedSmartDevice}
         itemColorOverrides={itemColorOverrides}
         focusPointMm={focusPointMm}
-        onSelectItem={isHeroEmbed ? () => {} : handleSelectItem}
-        onSelectSmartDevice={isHeroEmbed ? undefined : handleSelectSmartDevice}
-        onSelectRoom={isHeroEmbed ? undefined : handleSelectRoom}
+        onSelectItem={handleSelectItem}
+        onSelectSmartDevice={handleSelectSmartDevice}
+        onSelectRoom={handleSelectRoom}
         viewDimension={viewDimension}
         onViewDimensionChange={(nextDim) => {
           setMorphDurationSec(undefined);
@@ -862,6 +889,9 @@ export const App: React.FC = () => {
         morphDurationSec={morphDurationSec}
         autoPlayMorph={urlConfig.autoPlayMorph}
         embedHero={isHeroEmbed}
+        heroProgress={isHeroEmbed ? (snapshot.heroProgress ?? 0) : null}
+        heroProgressRef={isHeroEmbed ? heroProgressRef : undefined}
+        onRegisterHeroWake={isHeroEmbed ? handleRegisterHeroWake : undefined}
         onHeroWheel={isHeroEmbed ? (deltaY) => engine.notifyHeroWheel(deltaY) : undefined}
         onRegisterExportPng={(fn) => {
           exportRenderRef.current = fn;

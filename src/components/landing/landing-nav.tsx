@@ -19,7 +19,7 @@ import { BrandLogo, type LandingSurfaceTone } from './landing-chrome'
  * - `tone="default"`（默认）：跟随系统浅/深色主题令牌，不串染未 opt-in 页面；
  * - `tone="warm-blueprint"`：用于显式采用暖白建筑图纸美学的公开页（`/catalog`、`/download`）。
  *
- * 精简核心闭环入口：首页 (`/`) · 示例 3D 项目 (`/demo`) · 创建项目 (`/express`) · 下载桌面端 (`/download`)。
+ * 精简核心闭环入口：首页 (`/`) · 创建项目 (`/express`) · 下载桌面端 (`/download`)。
  * `<768px` 时导航链接折进可展开移动端抽屉；非桌面客户端优先引导「下载桌面端」。
  */
 export function LandingNav({
@@ -67,7 +67,7 @@ export function LandingNav({
               <Link
                 key={item.href}
                 href={item.href}
-                prefetch={item.href === '/demo' || item.href === '/express' ? false : undefined}
+                prefetch={item.href === '/express' ? false : undefined}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
                   'relative inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm transition-colors',
@@ -161,7 +161,7 @@ export function LandingNav({
                 <li key={item.href}>
                   <Link
                     href={item.href}
-                    prefetch={item.href === '/demo' || item.href === '/express' ? false : undefined}
+                    prefetch={item.href === '/express' ? false : undefined}
                     aria-current={active ? 'page' : undefined}
                     onClick={() => setMenuOpen(false)}
                     className={cn(

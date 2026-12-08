@@ -73,6 +73,17 @@ const nextConfig: NextConfig = {
     return [
       { source: '/:path*', headers: securityHeaders },
       {
+        // twin-3d Vite 哈希构建产物：1 年强缓存 + immutable，显著提速二次访问冷启动
+        source: '/twin-3d/assets/:path*',
+        headers: [
+          ...securityHeaders,
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=31536000, immutable',
+          },
+        ],
+      },
+      {
         // 带版本号（?v=）或文件名固定不变的静态图标：长期缓存
         source:
           '/(brands|brand|ecosystem|point-markers|point-symbols|point-icons|board|fonts|demo-plans)/:path*',

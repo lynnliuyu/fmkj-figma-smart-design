@@ -1,4 +1,10 @@
-import type { Twin3dHeroStage } from '@/lib/twin3d-payload'
+import type {
+  Twin3dDeviceCommand,
+  Twin3dHeroStage,
+  Twin3dStudioTheme,
+  Twin3dTelemetryOverride,
+  Twin3dWeatherType,
+} from '@/lib/twin3d-payload'
 
 /**
  * 官网首页 `/` 与 `/demo` 共享的真实示范户型规格 —— 严格对齐 twin-3d 内置
@@ -103,7 +109,7 @@ export const STAGE_CHAPTERS: readonly StageChapter[] = [
     eyebrow: 'STEP 04 · 实时 2D → 3D 空间生长',
     title: '从纸面拔地而起，提前走进未来之家',
     description:
-      '由繁梦空间实时 3D 引擎扫光升维，还原弧形沙发客厅、岛台餐厨、主卧套房与抬高地台多功能房。支持白天自然光、夜间 3000K 暖光与水地暖透视一键切换，并可直接鼠标拖拽 360° 旋转。',
+      '由繁梦空间实时 3D 引擎连续升维，还原弧形沙发客厅、岛台餐厨、主卧套房与抬高地台多功能房。支持白天自然光、夜间 3000K 暖光与水地暖透视一键切换，并可直接在画面上拖拽 360° 旋转。',
     drawingNo: 'FMKJ-A104',
     scaleLabel: 'PERSP.',
     range: [0.58, 0.76],
@@ -467,6 +473,76 @@ export function formatCny(amount: number): string {
 }
 
 /** 根据连续滚动进度 [0, 1] 映射当前所属阶段索引 (0..6) */
+export type HeroMorphStageId = 'normalize' | 'furniture' | 'walls' | 'devices'
+
+export interface HeroMorphStageMeta {
+  index: 0 | 1 | 2 | 3
+  id: HeroMorphStageId
+  code: string
+  shortLabel: string
+  caption: string
+  /** 该阶段在 0..1 滚动进度中的区间 */
+  range: readonly [number, number]
+  /** 点击页码圆点直达时的代表性进度点 */
+  anchorProgress: number
+}
+
+/**
+ * 官网首页连续滚轮 4 幕仪式演进元数据（严格对齐 twin-3d `applyHeroProgress`）：
+ * 1. 0.00 → 0.24：纯正顶视无标尺融底原图 → 宽羽化渐变溶解为规范 2D + 清晰停顿
+ * 2. 0.24 → 0.56：定制柜体先行、软装紧随两波径向舒展 + 墙体全平停顿欣赏
+ * 3. 0.56 → 0.80：外围承重墙先行立起，室内隔墙错峰紧随
+ * 4. 0.80 → 1.00：智能设备错峰落位 + 全屋光影点亮，0.96+ 解锁完整自由探索
+ */
+export const HERO_MORPH_STAGES: readonly HeroMorphStageMeta[] = [
+  {
+    index: 0,
+    id: 'normalize',
+    code: '01',
+    shortLabel: '规范平面',
+    caption: '剥离外围杂线与标尺，在纯正顶视角下柔化重建为标准建筑平面。',
+    range: [0, 0.24],
+    anchorProgress: 0.21,
+  },
+  {
+    index: 1,
+    id: 'furniture',
+    code: '02',
+    shortLabel: '家居升起',
+    caption: '定制柜体先行、弧形沙发与岛台餐桌紧随舒展，墙体尚平、一览无余。',
+    range: [0.24, 0.56],
+    anchorProgress: 0.53,
+  },
+  {
+    index: 2,
+    id: 'walls',
+    code: '03',
+    shortLabel: '墙面升起',
+    caption: '外围承重墙先行立起，室内隔墙错峰紧随，十区空间自然围合成型。',
+    range: [0.56, 0.8],
+    anchorProgress: 0.69,
+  },
+  {
+    index: 3,
+    id: 'devices',
+    code: '04',
+    shortLabel: '设备点亮',
+    caption: '灯控、窗帘、传感与分室地暖柔和点亮，完整解锁 3D 拖拽旋转与滚轮缩放。',
+    range: [0.8, 1.0],
+    anchorProgress: 1.0,
+  },
+] as const
+
+export function resolveHeroMorphStage(progress: number): HeroMorphStageMeta {
+  const p = Math.max(0, Math.min(1, progress))
+  for (let i = HERO_MORPH_STAGES.length - 1; i >= 0; i--) {
+    if (p >= HERO_MORPH_STAGES[i].range[0]) {
+      return HERO_MORPH_STAGES[i]
+    }
+  }
+  return HERO_MORPH_STAGES[0]
+}
+
 export function resolveStageFromProgress(progress: number): StageIndex {
   const clamped = Math.max(0, Math.min(1, progress))
   for (let i = STAGE_CHAPTERS.length - 1; i >= 0; i--) {
@@ -493,3 +569,241 @@ export function resolveHeroStageForChapter(
   if (stage === 5) return 'quote'
   return 'closing'
 }
+
+export type TimeOfDayId = 'day' | 'sunset' | 'night'
+
+export interface TimeOfDayPreset {
+  id: TimeOfDayId
+  label: string
+  timeLabel: string
+  theme: Twin3dStudioTheme
+  solarHour: number
+  darkChrome: boolean
+  toastMessage: string
+}
+
+/**
+ * 第一维度 · 时段（唯一决定 3D 天光主题与太阳时辰，绝不被模式或天气改写）
+ */
+export const TIME_OF_DAY_PRESETS: readonly TimeOfDayPreset[] = [
+  {
+    id: 'day',
+    label: '日间',
+    timeLabel: '11:12 晴朗天光',
+    theme: 'sunny',
+    solarHour: 11.2,
+    darkChrome: false,
+    toastMessage: '日间天光 · 11:12 自然采光，空间通透明净',
+  },
+  {
+    id: 'sunset',
+    label: '黄昏',
+    timeLabel: '17:36 日落余晖',
+    theme: 'sunset',
+    solarHour: 17.6,
+    darkChrome: true,
+    toastMessage: '黄昏余晖 · 17:36 低角度暖金斜阳洒入室内',
+  },
+  {
+    id: 'night',
+    label: '夜间',
+    timeLabel: '21:18 静谧夜幕',
+    theme: 'night',
+    solarHour: 21.3,
+    darkChrome: true,
+    toastMessage: '夜间光影 · 21:18 静谧夜幕，室内灯槽与设备光效层次拉满',
+  },
+] as const
+
+export type HomeModeId = 'home' | 'cinema' | 'guest' | 'away'
+
+export interface HomeModePreset {
+  id: HomeModeId
+  label: string
+  deviceSummary: string
+  toastMessage: string
+  /** 离家模式下自动关闭水地暖以节能 */
+  turnsOffFloorHeating?: boolean
+  commands: readonly Twin3dDeviceCommand[]
+}
+
+/**
+ * 第二维度 · 全屋模式（仅驱动设备联动特效，绝不改写上方选中的日间/黄昏/夜间）
+ */
+export const HOME_MODE_PRESETS: readonly HomeModePreset[] = [
+  {
+    id: 'home',
+    label: '回家',
+    deviceSummary: '回家 · 客餐厅迎宾暖白光 · 窗帘舒展 · 舒适空调 · 安防撤防',
+    toastMessage: '回家模式已启动 · 迎宾暖白照明 · 窗帘舒展 · 舒适空调 · 安防撤防',
+    commands: [
+      { type: 'scene', sceneId: 'home' },
+      { type: 'security.arm', armMode: 'disarmed' },
+      { type: 'ac', id: 'ac_central_living_room', on: true, mode: 'cool', targetTemp: 24 },
+      { type: 'ac', id: 'ac_mep_master_ac', on: false },
+    ],
+  },
+  {
+    id: 'cinema',
+    label: '影院',
+    deviceSummary: '影院 · 主灯压暗关闭 · 窗帘合拢 · 氛围灯带与电视观影光效',
+    toastMessage: '影院模式已启动 · 主灯压暗 · 窗帘合拢 · 客厅电视光屏与氛围灯带点亮',
+    commands: [
+      { type: 'scene', sceneId: 'cinema' },
+      { type: 'security.arm', armMode: 'disarmed' },
+      { type: 'curtain', id: 'curtain_WIN_LIVING', openPercent: 0 },
+      { type: 'curtain', id: 'curtain_WIN_MASTER', openPercent: 0 },
+      { type: 'tv', id: 'tv_living_tv_wall', on: true },
+    ],
+  },
+  {
+    id: 'guest',
+    label: '会客',
+    deviceSummary: '会客 · 全屋照明通透明亮 · 窗帘大开 · 客厅新风空调待客',
+    toastMessage: '会客模式已启动 · 全屋通透明亮 · 电动窗帘全开 · 客厅舒适新风',
+    commands: [
+      { type: 'scene', sceneId: 'bright' },
+      { type: 'security.arm', armMode: 'disarmed' },
+      { type: 'curtain', id: 'curtain_WIN_LIVING', openPercent: 100 },
+      { type: 'curtain', id: 'curtain_WIN_MASTER', openPercent: 100 },
+      { type: 'curtain', id: 'curtain_WIN_MULTI', openPercent: 100 },
+      { type: 'ac', id: 'ac_central_living_room', on: true, mode: 'cool', targetTemp: 23.5 },
+      { type: 'ac', id: 'ac_mep_master_ac', on: false },
+    ],
+  },
+  {
+    id: 'away',
+    label: '离家',
+    deviceSummary: '离家 · 灯光窗帘全闭 · 节能待机 · 全屋安防布防巡航',
+    toastMessage: '离家布防已启动 · 闭帘锁门 · 翡翠绿摄像头巡航视锥与周界防线全开',
+    turnsOffFloorHeating: true,
+    commands: [
+      { type: 'scene', sceneId: 'away' },
+      { type: 'floor_heating_all', on: false },
+      { type: 'security.arm', armMode: 'away_armed' },
+    ],
+  },
+] as const
+
+export type HomeWeatherId = 'clear' | 'rain' | 'fog' | 'snow'
+
+export interface HomeWeatherPreset {
+  id: HomeWeatherId
+  label: string
+  climateTitle: string
+  outdoorTempC: number
+  indoorTempC: number
+  humidityPct: number
+  weather: Twin3dWeatherType
+  autoFloorHeatingXray: boolean
+  climateNote: string
+  toastMessage: string
+  commands: readonly Twin3dDeviceCommand[]
+  telemetry: Twin3dTelemetryOverride
+}
+
+/**
+ * 第三维度 · 独立天气情境（触发气象视觉、温度气泡与温控联动，绝不改写时段与安防/灯光模式）
+ */
+export const HOME_WEATHER_PRESETS: readonly HomeWeatherPreset[] = [
+  {
+    id: 'clear',
+    label: '晴朗',
+    climateTitle: '晴朗通透',
+    outdoorTempC: 22,
+    indoorTempC: 23.5,
+    humidityPct: 50,
+    weather: 'clear',
+    autoFloorHeatingXray: false,
+    climateNote: '空气澄澈 · 舒适恒温',
+    toastMessage: '晴朗 22°C · 天气澄澈通透，室内恒温 23.5°C',
+    commands: [{ type: 'floor_heating_all', on: false }],
+    telemetry: {
+      rooms: {
+        living_room: { tempC: 23.5, humidityPct: 50 },
+        dining_room: { tempC: 23.4, humidityPct: 50 },
+        master_bedroom: { tempC: 23.2, humidityPct: 49 },
+        multifunction_room: { tempC: 23.6, humidityPct: 50 },
+        bedroom_2: { tempC: 23.3, humidityPct: 49 },
+        kitchen: { tempC: 23.8, humidityPct: 52 },
+      },
+    },
+  },
+  {
+    id: 'rain',
+    label: '细雨',
+    climateTitle: '细雨绵绵',
+    outdoorTempC: 28,
+    indoorTempC: 23.8,
+    humidityPct: 68,
+    weather: 'rain',
+    autoFloorHeatingXray: false,
+    climateNote: '雨丝涟漪 · 空调制冷除湿气流',
+    toastMessage: '细雨 28°C · 触发立体雨丝涟漪，联动空调制冷除湿蓝青气流',
+    commands: [
+      { type: 'ac', id: 'ac_central_living_room', on: true, mode: 'cool', targetTemp: 23.5 },
+      { type: 'ac', id: 'ac_mep_master_ac', on: true, mode: 'cool', targetTemp: 24 },
+      { type: 'floor_heating_all', on: false },
+    ],
+    telemetry: {
+      rooms: {
+        living_room: { tempC: 23.8, humidityPct: 54 },
+        dining_room: { tempC: 24.0, humidityPct: 55 },
+        master_bedroom: { tempC: 23.6, humidityPct: 53 },
+        multifunction_room: { tempC: 24.1, humidityPct: 55 },
+        bedroom_2: { tempC: 24.0, humidityPct: 55 },
+        kitchen: { tempC: 24.4, humidityPct: 58 },
+      },
+    },
+  },
+  {
+    id: 'fog',
+    label: '薄雾',
+    climateTitle: '轻雾氤氲',
+    outdoorTempC: 17,
+    indoorTempC: 23.0,
+    humidityPct: 62,
+    weather: 'fog',
+    autoFloorHeatingXray: false,
+    climateNote: '环绕轻雾 · 室内柔光补光',
+    toastMessage: '薄雾 17°C · 触发环绕轻雾层次，室内恒温 23.0°C',
+    commands: [{ type: 'floor_heating_all', on: false }],
+    telemetry: {
+      rooms: {
+        living_room: { tempC: 23.0, humidityPct: 56 },
+        dining_room: { tempC: 23.1, humidityPct: 56 },
+        master_bedroom: { tempC: 22.9, humidityPct: 55 },
+        multifunction_room: { tempC: 23.0, humidityPct: 56 },
+        bedroom_2: { tempC: 22.8, humidityPct: 55 },
+        kitchen: { tempC: 23.3, humidityPct: 58 },
+      },
+    },
+  },
+  {
+    id: 'snow',
+    label: '飘雪',
+    climateTitle: '漫天飘雪',
+    outdoorTempC: -2,
+    indoorTempC: 22.8,
+    humidityPct: 42,
+    weather: 'snow',
+    autoFloorHeatingXray: true,
+    climateNote: '漫天雪花 · 自动联动水地暖供暖透视',
+    toastMessage: '飘雪 -2°C · 漫天飞雪，已自动开启分室水地暖供暖与盘管透视',
+    commands: [
+      { type: 'floor_heating_all', on: true, targetTemp: 23 },
+      { type: 'ac', id: 'ac_central_living_room', on: false },
+      { type: 'ac', id: 'ac_mep_master_ac', on: false },
+    ],
+    telemetry: {
+      rooms: {
+        living_room: { tempC: 22.8, humidityPct: 42 },
+        dining_room: { tempC: 22.9, humidityPct: 42 },
+        master_bedroom: { tempC: 22.6, humidityPct: 41 },
+        multifunction_room: { tempC: 22.7, humidityPct: 42 },
+        bedroom_2: { tempC: 22.5, humidityPct: 41 },
+        kitchen: { tempC: 22.2, humidityPct: 44 },
+      },
+    },
+  },
+] as const

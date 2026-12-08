@@ -4,23 +4,33 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import {
-  ArrowDown,
   ArrowRight,
   ArrowUpRight,
-  Box,
-  Check,
+  CloudFog,
+  CloudRain,
+  Crosshair,
   Download,
-  FileSpreadsheet,
-  Flame,
+  FileText,
+  Film,
+  Home,
   Layers,
+  MapPin,
   Moon,
   Move3d,
+  Pause,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+  Snowflake,
   Sparkles,
   Sun,
-  Upload,
+  Sunset,
+  Thermometer,
+  Wifi,
   X,
 } from 'lucide-react'
 
+import { IcpFilingLink } from '@/components/landing/landing-chrome'
 import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/Twin3dIframeHost'
 import { APP_NAME, COMPANY_NAME } from '@/lib/brand'
 import {
@@ -29,25 +39,81 @@ import {
   pickDesktopAsset,
   type DesktopReleaseManifest,
 } from '@/lib/desktop-release-shared'
+import type {
+  Twin3dDeviceCommand,
+  Twin3dOutboundPointSelected,
+  Twin3dStudioTheme,
+  Twin3dTelemetryOverride,
+  Twin3dWeatherType,
+} from '@/lib/twin3d-payload'
 
 import { ReferenceFallbackStage } from './reference-fallback-stage'
 import {
+  HERO_MORPH_STAGES,
+  HOME_MODE_PRESETS,
+  HOME_WEATHER_PRESETS,
   REFERENCE_RESIDENCE_META,
   REFERENCE_RESIDENCE_PLAN_ID,
   REFERENCE_RESIDENCE_QUOTE_ITEMS,
   REFERENCE_RESIDENCE_ROOMS,
   SMART_SUBSYSTEMS,
-  STAGE_CHAPTERS,
+  TIME_OF_DAY_PRESETS,
   computeReferenceQuoteTotal,
   formatCny,
-  resolveHeroStageForChapter,
-  resolveStageFromProgress,
+  resolveHeroMorphStage,
+  type HomeModeId,
+  type HomeWeatherId,
   type QuoteViewMode,
-  type Stage3dVisualMode,
-  type StageIndex,
+  type TimeOfDayId,
 } from './stage-data'
 
 const SUBSYSTEM_MAP = new Map(SMART_SUBSYSTEMS.map((s) => [s.id, s]))
+const ROOM_MAP = new Map(REFERENCE_RESIDENCE_ROOMS.map((r) => [r.id, r]))
+const TIME_MAP = new Map(TIME_OF_DAY_PRESETS.map((t) => [t.id, t]))
+const MODE_MAP = new Map(HOME_MODE_PRESETS.map((m) => [m.id, m]))
+const WEATHER_MAP = new Map(HOME_WEATHER_PRESETS.map((w) => [w.id, w]))
+
+const WORKFLOW_PILLARS = [
+  { code: '01', title: '2D 平面图输入', detail: '支持手机翻拍、物业纸质图与 CAD 截图' },
+  { code: '02', title: '规范化重建', detail: '自动对齐外墙、门窗洞口与十区尺标' },
+  { code: '03', title: '智能点位布局', detail: '灯、窗、风、暖、网、锁十区精准落位' },
+  { code: '04', title: '实时 3D 生长', detail: '家居先于墙面升起，光影与水地暖实时可控' },
+  { code: '05', title: '单源智能报价', detail: '业主参考价与集成商留白报价一键切换' },
+  { code: '06', title: '整套交付方案', detail: '3D 漫游、报价单、施工点位图同步输出' },
+] as const
+
+const STAGE_METRICS = [
+  { value: '113.4 m²', label: '建筑格局', activeFromStage: 0 },
+  { value: '10 区', label: '功能分区', activeFromStage: 0 },
+  { value: '28 件', label: '定制与软装', activeFromStage: 1 },
+  { value: '58 处', label: '智能点位', activeFromStage: 3 },
+] as const
+
+/** 宿主仪式感节奏控速器参数：前向最大 0.172/s（完整 0→100% 约 5.8 秒利落灵动），回卷最大 0.28/s */
+const MAX_FORWARD_RATE = 0.172
+const MAX_BACKWARD_RATE = 0.28
+const PACEMAKER_DAMPING = 4.6
+const FREE_EXPLORE_THRESHOLD = 0.96
+
+const TIME_OF_DAY_ICONS: Record<TimeOfDayId, typeof Sun> = {
+  day: Sun,
+  sunset: Sunset,
+  night: Moon,
+}
+
+const MODE_ICONS: Record<HomeModeId, typeof Home> = {
+  home: Home,
+  cinema: Film,
+  guest: Sparkles,
+  away: ShieldCheck,
+}
+
+const WEATHER_ICONS: Record<HomeWeatherId, typeof Sun> = {
+  clear: Sun,
+  rain: CloudRain,
+  fog: CloudFog,
+  snow: Snowflake,
+}
 
 function detectWebGLSupport(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false
@@ -71,13 +137,14 @@ export interface CasaSerraHomeProps {
 }
 
 /**
- * 繁梦空间官网首页 —— Casa Serra 暖白建筑图纸视觉 + 真实 `twin-3d` 引擎（`embed=hero`）全屏演进展厅。
+ * 繁梦空间官网首页 —— 唯一、完整的 Apple 实景 3D 展厅（四季天气温度联动 + 6 大设备特效场景 + 4 维空间透视 + 方案抽屉联动）。
  *
- * 架构原则：
- * 1. 全屏底层直接嵌入真正的 `twin-3d` 引擎，默认加载老板 55 轮调优的 `REFERENCE_RESIDENCE_PLAN`（10.7m×10.6m 改善三居）；
- * 2. SSR 首屏、引擎启动前、`prefers-reduced-motion` 或无 WebGL 环境自动呈现同款暖白底真实平面布置图（`ReferenceFallbackStage`），零白屏、零报错；
- * 3. 浮层卡片保持极简克制（左置窄幅卡片），让出绝大部分画布空间展示真 2D/3D 空间，且 Stage 04 支持直接鼠标拖拽旋转真 3D；
- * 4. 严格守住 `e2e/smoke.mjs` 与桌面端发布门禁契约。
+ * 核心体验与架构原则：
+ * 1. `<main>` 仅保留 2D→3D 滚动演进轨道（桌面 `1080vh` / 移动 `880vh`），滚到 `100%` 即停在全屏 3D 自由探索；
+ * 2. 控制台集齐四季天气温控（春晴 21°C / 夏雨 34°C 空调冷风 / 秋暮 16°C 薄雾暖光 / 冬雪 -2°C 地暖采暖）、
+ *    6 大场景设备特效（回家 / 影院 / 暖居 / 全亮 / 起夜 / 离家安防巡航）与 4 维叠加透视（墙面透明 / 地暖透视 / Wi-Fi 覆盖 / 智能点位）；
+ * 3. 方案抽屉内的每条报价行与 10 间功能区卡片均可点击直达 3D 对应房间聚焦，顶部轻浮「当前聚焦 · 返回全景」与实时联动反馈胶囊；
+ * 4. 严格守住 `e2e/smoke.mjs`、桌面端发布契约、零禁止词与全站公网 ICP 备案号要求。
  */
 export function CasaSerraHome({
   desktopAllowed,
@@ -86,22 +153,198 @@ export function CasaSerraHome({
   wechatQrCaption,
 }: CasaSerraHomeProps) {
   const twinHostRef = useRef<Twin3dIframeHandle>(null)
-  const [activeStage, setActiveStage] = useState<StageIndex>(0)
-  const [visualMode3d, setVisualMode3d] = useState<Stage3dVisualMode>('day')
-  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
+  const rootElRef = useRef<HTMLDivElement>(null)
+  const progressPctRef = useRef<HTMLSpanElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
+  const hostReactRenderCountRef = useRef<number>(0)
+
+  const [visualProgress, setVisualProgress] = useState<number>(0)
+  const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false)
+  const [proposalOpen, setProposalOpen] = useState<boolean>(false)
+
+  // 四维彻底解耦控制状态：时段（日间/黄昏/夜间） × 模式（回家/影院/会客/离家） × 天气（晴朗/细雨/薄雾/飘雪） × 空间透视（默认墙面透明）
+  const [activeTimeOfDay, setActiveTimeOfDay] = useState<TimeOfDayId>('day')
+  const [activeMode, setActiveMode] = useState<HomeModeId>('home')
+  const [activeWeather, setActiveWeather] = useState<HomeWeatherId>('clear')
+  const [translucentWalls, setTranslucentWalls] = useState<boolean>(true)
+  const [showFloorHeatingXray, setShowFloorHeatingXray] = useState<boolean>(false)
+  const [showWifiCoverage, setShowWifiCoverage] = useState<boolean>(false)
+  const [showMepPoints, setShowMepPoints] = useState<boolean>(false)
+  const [commandSyncSeq, setCommandSyncSeq] = useState<number>(0)
+
+  const [focusedRoomId, setFocusedRoomId] = useState<string | null>(null)
+  const [selectedPoint, setSelectedPoint] = useState<Twin3dOutboundPointSelected | null>(null)
+  const [actionToast, setActionToast] = useState<{ id: number; text: string } | null>(null)
+  const [mobileConsoleTab, setMobileConsoleTab] = useState<'time' | 'mode' | 'weather' | 'overlay'>(
+    'time',
+  )
+
   const [quoteMode, setQuoteMode] = useState<QuoteViewMode>('owner')
-  const [quoteDrawerOpen, setQuoteDrawerOpen] = useState<boolean>(false)
-  const [quoteDismissed, setQuoteDismissed] = useState<boolean>(false)
   const [mounted, setMounted] = useState<boolean>(false)
   const [reducedMotion, setReducedMotion] = useState<boolean>(false)
   const [webglSupported, setWebglSupported] = useState<boolean>(false)
   const [engineReady, setEngineReady] = useState<boolean>(false)
 
-  const sectionRefs = useRef<Array<HTMLElement | null>>([])
-  const hasPlayed3dMorphRef = useRef<boolean>(false)
-  const lastDispatchedHeroStageRef = useRef<string | null>(null)
+  const scrollTargetRef = useRef<number>(0)
+  const visualProgressRef = useRef<number>(0)
+  const lastUiVisualRef = useRef<number>(0)
+  const lastDispatchedProgressRef = useRef<number>(-1)
+  const lastAppliedThemeKeyRef = useRef<string | null>(null)
+  const lastAppliedOverlayKeyRef = useRef<string | null>(null)
+  const lastAppliedCommandSeqRef = useRef<number>(-1)
+  const pendingCommandsRef = useRef<readonly Twin3dDeviceCommand[]>([
+    ...HOME_MODE_PRESETS[0].commands,
+    ...HOME_WEATHER_PRESETS[0].commands,
+  ])
+  const pendingTelemetryRef = useRef<Twin3dTelemetryOverride>(HOME_WEATHER_PRESETS[0].telemetry)
+  const pendingFocusRoomRef = useRef<string | null>(null)
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const isAutoPlayingRef = useRef<boolean>(false)
+  const reducedMotionRef = useRef<boolean>(false)
+  const pacemakerRafRef = useRef<number>(0)
+  const pacemakerLastMsRef = useRef<number>(0)
+  const prevProgrammaticScrollYRef = useRef<number | null>(null)
+  const lastProgrammaticScrollYRef = useRef<number | null>(null)
+  const autoPlayStartedAtRef = useRef<number>(0)
 
-  // 客户端初始化：检测 prefers-reduced-motion 与 WebGL 能力
+  reducedMotionRef.current = reducedMotion
+
+  const showToast = useCallback((text: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current)
+    }
+    const id = Date.now()
+    setActionToast({ id, text })
+    toastTimerRef.current = setTimeout(() => {
+      setActionToast((cur) => (cur?.id === id ? null : cur))
+    }, 3200)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    }
+  }, [])
+
+  const getTrackSpan = useCallback((): number => {
+    if (typeof window === 'undefined') return 1
+    const trackEl = trackRef.current
+    const trackSpan =
+      trackEl && trackEl.offsetHeight > window.innerHeight
+        ? trackEl.offsetHeight - window.innerHeight
+        : Math.max(1, window.innerHeight * 9.8)
+    const docMaxScroll = document.documentElement.scrollHeight - window.innerHeight
+    if (docMaxScroll > 0) {
+      return Math.max(1, Math.floor(Math.min(trackSpan, docMaxScroll)))
+    }
+    return Math.max(1, Math.floor(trackSpan))
+  }, [])
+
+  useEffect(() => {
+    hostReactRenderCountRef.current += 1
+    if (typeof window !== 'undefined') {
+      ;(window as unknown as Record<string, unknown>).__HOST_REACT_RENDERS__ =
+        hostReactRenderCountRef.current
+    }
+  })
+
+  const pushHeroProgress = useCallback((nextP: number, force = false) => {
+    const clamped = Math.max(0, Math.min(1, nextP))
+    visualProgressRef.current = clamped
+
+    // 百分比文本与 data-visual-progress 直接走 DOM ref 写入，彻底消除 0→100% 滚动期间 300+ 次 React 全量重渲染
+    if (progressPctRef.current) {
+      progressPctRef.current.textContent = `${Math.round(clamped * 100)}%`
+    }
+    if (rootElRef.current) {
+      rootElRef.current.setAttribute('data-visual-progress', clamped.toFixed(3))
+    }
+
+    if (twinHostRef.current?.isReady()) {
+      if (force || Math.abs(lastDispatchedProgressRef.current - clamped) >= 0.00025) {
+        lastDispatchedProgressRef.current = clamped
+        twinHostRef.current.setHeroProgress(clamped)
+      }
+    }
+
+    const prevUi = lastUiVisualRef.current
+    const crossedFreeExplore =
+      clamped >= FREE_EXPLORE_THRESHOLD !== prevUi >= FREE_EXPLORE_THRESHOLD
+    const crossedStage = resolveHeroMorphStage(clamped).id !== resolveHeroMorphStage(prevUi).id
+    const crossedLightingZone = clamped >= 0.8 !== prevUi >= 0.8
+    const hitEndpoints = (clamped === 0 && prevUi !== 0) || (clamped === 1 && prevUi !== 1)
+
+    if (force || crossedFreeExplore || crossedStage || crossedLightingZone || hitEndpoints) {
+      lastUiVisualRef.current = clamped
+      setVisualProgress(clamped)
+    }
+  }, [])
+
+  const ensurePacemakerRunning = useCallback(() => {
+    if (typeof window === 'undefined' || pacemakerRafRef.current) return
+    pacemakerLastMsRef.current = performance.now()
+
+    const tick = (now: number) => {
+      pacemakerRafRef.current = 0
+      const dt = Math.min(0.15, Math.max(0.001, (now - pacemakerLastMsRef.current) / 1000))
+      pacemakerLastMsRef.current = now
+
+      if (isAutoPlayingRef.current) {
+        const nextTarget = Math.min(1, scrollTargetRef.current + MAX_FORWARD_RATE * dt)
+        scrollTargetRef.current = nextTarget
+        const span = getTrackSpan()
+        const targetScrollY = Math.round(nextTarget * span)
+        prevProgrammaticScrollYRef.current = lastProgrammaticScrollYRef.current ?? targetScrollY
+        lastProgrammaticScrollYRef.current = targetScrollY
+        window.scrollTo({ top: targetScrollY, behavior: 'auto' })
+      }
+
+      const cur = visualProgressRef.current
+      const target = scrollTargetRef.current
+      const diff = target - cur
+      let next = cur
+
+      if (reducedMotionRef.current || Math.abs(diff) < 0.00025) {
+        next = target
+      } else {
+        const rawStep = diff * (1 - Math.exp(-PACEMAKER_DAMPING * dt))
+        const maxRate = diff > 0 ? MAX_FORWARD_RATE : MAX_BACKWARD_RATE
+        const maxStep = maxRate * dt
+        const clampedStep = Math.sign(rawStep) * Math.min(Math.abs(rawStep), maxStep)
+        next = Math.max(0, Math.min(1, cur + clampedStep))
+      }
+
+      pushHeroProgress(next)
+
+      if (isAutoPlayingRef.current && next >= 0.999 && target >= 0.999) {
+        const span = getTrackSpan()
+        const finalScrollY = Math.round(span)
+        prevProgrammaticScrollYRef.current = lastProgrammaticScrollYRef.current ?? finalScrollY
+        lastProgrammaticScrollYRef.current = finalScrollY
+        window.scrollTo({ top: finalScrollY, behavior: 'auto' })
+        pushHeroProgress(1, true)
+        isAutoPlayingRef.current = false
+        setIsAutoPlaying(false)
+        return
+      }
+
+      if (isAutoPlayingRef.current || Math.abs(scrollTargetRef.current - next) >= 0.00025) {
+        pacemakerRafRef.current = window.requestAnimationFrame(tick)
+      }
+    }
+
+    pacemakerRafRef.current = window.requestAnimationFrame(tick)
+  }, [getTrackSpan, pushHeroProgress])
+
+  const stopAutoPlay = useCallback(() => {
+    if (!isAutoPlayingRef.current) return
+    isAutoPlayingRef.current = false
+    prevProgrammaticScrollYRef.current = null
+    lastProgrammaticScrollYRef.current = null
+    setIsAutoPlaying(false)
+  }, [])
+
+  // 客户端初始化：检测 WebGL 与 prefers-reduced-motion
   useEffect(() => {
     setMounted(true)
     setWebglSupported(detectWebGLSupport())
@@ -118,1197 +361,1718 @@ export function CasaSerraHome({
     return undefined
   }, [])
 
-  // 滚动进度监听 -> 基于各章节真实 DOM 位置精准判定当前阶段 00..06（桌面与手机均零偏差）
+  // 滚动进度监听 → 驱动宿主控速器平滑逼近目标进度；手动交互随时接管自动演进
   useEffect(() => {
-    let raf = 0
-    const syncScroll = () => {
-      raf = 0
-      const doc = document.documentElement
-      const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight)
-
-      let nextStage: StageIndex
-      if (maxScroll - window.scrollY <= 48) {
-        nextStage = 6
-      } else {
-        const anchorY = window.innerHeight * 0.42
-        let matched: StageIndex | null = null
-        for (let i = STAGE_CHAPTERS.length - 1; i >= 0; i--) {
-          const el = sectionRefs.current[i]
-          if (!el) continue
-          const rect = el.getBoundingClientRect()
-          if (rect.top <= anchorY) {
-            matched = i as StageIndex
-            break
-          }
+    const syncScrollTarget = () => {
+      const span = getTrackSpan()
+      const currentScrollY = window.scrollY
+      if (isAutoPlayingRef.current) {
+        const expectedY = lastProgrammaticScrollYRef.current
+        const prevY = prevProgrammaticScrollYRef.current
+        const nearExpected = expectedY !== null && Math.abs(currentScrollY - expectedY) <= 64
+        const withinRecentStep =
+          expectedY !== null &&
+          prevY !== null &&
+          currentScrollY >= Math.min(prevY, expectedY) - 64 &&
+          currentScrollY <= Math.max(prevY, expectedY) + 64
+        const inStartupGrace = performance.now() - autoPlayStartedAtRef.current <= 180
+        if (nearExpected || withinRecentStep || inStartupGrace) {
+          return
         }
-        if (matched !== null) {
-          nextStage = matched
-        } else {
-          const p = Math.max(0, Math.min(1, window.scrollY / maxScroll))
-          nextStage = resolveStageFromProgress(p)
-        }
+        stopAutoPlay()
       }
-
-      setActiveStage((prev) => (prev === nextStage ? prev : nextStage))
+      const nextTarget = Math.max(0, Math.min(1, currentScrollY / span))
+      scrollTargetRef.current = nextTarget
+      ensurePacemakerRunning()
     }
 
-    const onScroll = () => {
-      if (!raf) raf = window.requestAnimationFrame(syncScroll)
+    const onManualInput = () => {
+      if (isAutoPlayingRef.current) {
+        stopAutoPlay()
+      }
     }
 
-    syncScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('resize', onScroll, { passive: true })
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === 'ArrowDown' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'PageDown' ||
+        e.key === 'PageUp' ||
+        e.key === 'Home' ||
+        e.key === 'End' ||
+        e.key === ' '
+      ) {
+        onManualInput()
+      }
+    }
+
+    const initialSpan = getTrackSpan()
+    const initialP = Math.max(0, Math.min(1, window.scrollY / initialSpan))
+    scrollTargetRef.current = initialP
+    pushHeroProgress(initialP, true)
+
+    window.addEventListener('scroll', syncScrollTarget, { passive: true })
+    window.addEventListener('resize', syncScrollTarget, { passive: true })
+    window.addEventListener('wheel', onManualInput, { passive: true })
+    window.addEventListener('touchstart', onManualInput, { passive: true })
+    window.addEventListener('keydown', onKeyDown)
     return () => {
-      if (raf) window.cancelAnimationFrame(raf)
-      window.removeEventListener('scroll', onScroll)
-      window.removeEventListener('resize', onScroll)
+      if (pacemakerRafRef.current) {
+        window.cancelAnimationFrame(pacemakerRafRef.current)
+        pacemakerRafRef.current = 0
+      }
+      window.removeEventListener('scroll', syncScrollTarget)
+      window.removeEventListener('resize', syncScrollTarget)
+      window.removeEventListener('wheel', onManualInput)
+      window.removeEventListener('touchstart', onManualInput)
+      window.removeEventListener('keydown', onKeyDown)
     }
-  }, [])
+  }, [ensurePacemakerRunning, getTrackSpan, pushHeroProgress, stopAutoPlay])
 
-  // 将当前阶段与 3D 光影/地暖子模式同步至真实 twin-3d 引擎
+  // 方案抽屉打开时支持 Esc 关闭
+  useEffect(() => {
+    if (!proposalOpen) return undefined
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setProposalOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onEscape)
+    return () => window.removeEventListener('keydown', onEscape)
+  }, [proposalOpen])
+
+  // 引擎就绪后立即同步当前视觉进度
   useEffect(() => {
     if (!engineReady || !twinHostRef.current) return
-    const heroStage = resolveHeroStageForChapter(activeStage, visualMode3d)
-    const isEntering3dFirstTime =
-      (heroStage === '3d_day' || heroStage === '3d_night' || heroStage === '3d_heating') &&
-      !hasPlayed3dMorphRef.current
-    const dispatchKey = `${heroStage}:${isEntering3dFirstTime ? 'morph' : 'steady'}`
-    if (lastDispatchedHeroStageRef.current === dispatchKey) return
-    lastDispatchedHeroStageRef.current = dispatchKey
+    const p = visualProgressRef.current
+    lastDispatchedProgressRef.current = p
+    twinHostRef.current.setHeroProgress(p)
+  }, [engineReady])
 
-    if (isEntering3dFirstTime) {
-      hasPlayed3dMorphRef.current = true
-    } else if (heroStage === 'plan_2d') {
-      // 滚回 2D 开篇后允许再次滚入 Stage 04 时重放真实 2D→3D 扫光生长动画
-      hasPlayed3dMorphRef.current = false
-    }
+  const timePreset = TIME_MAP.get(activeTimeOfDay) ?? TIME_OF_DAY_PRESETS[0]
+  const modePreset = MODE_MAP.get(activeMode) ?? HOME_MODE_PRESETS[0]
+  const weatherPreset = WEATHER_MAP.get(activeWeather) ?? HOME_WEATHER_PRESETS[0]
+  const inStage4LightingZone = visualProgress >= 0.8
+  const isFreeExplore = visualProgress >= FREE_EXPLORE_THRESHOLD
 
-    twinHostRef.current.setHeroStage(heroStage, {
-      animateMorph: isEntering3dFirstTime,
-      durationSec: isEntering3dFirstTime ? 1.85 : undefined,
-    })
-  }, [engineReady, activeStage, visualMode3d])
+  // 严格解耦铁律：
+  // - effectiveTheme / effectiveSolarHour 仅由第一行「时段（日间/黄昏/夜间）」决定，模式与天气绝不改写！
+  // - effectiveWeather 仅由第三行「天气（晴朗/细雨/薄雾/飘雪）」决定；
+  // - effectiveTranslucent 默认开启，在 Stage 4 呈现通透晶体墙面。
+  const effectiveTheme: Twin3dStudioTheme = inStage4LightingZone ? timePreset.theme : 'sunny'
+  const effectiveSolarHour: number = inStage4LightingZone ? timePreset.solarHour : 11.2
+  const effectiveWeather: Twin3dWeatherType = inStage4LightingZone ? weatherPreset.weather : 'clear'
+  const effectiveTranslucent: boolean = translucentWalls
 
-  // 滚入 Stage 05 自动展开右侧 10.7m×10.6m 改善三居报价抽屉（桌面端）
   useEffect(() => {
-    if (activeStage === 5) {
-      if (!quoteDismissed && typeof window !== 'undefined' && window.innerWidth >= 1024) {
-        setQuoteDrawerOpen(true)
-      }
-    } else {
-      setQuoteDrawerOpen(false)
-      if (quoteDismissed) {
-        setQuoteDismissed(false)
-      }
-    }
-  }, [activeStage, quoteDismissed])
+    if (!engineReady || !twinHostRef.current) return
+    const themeKey = `${effectiveTheme}:${effectiveSolarHour}:${effectiveWeather}:${effectiveTranslucent ? 1 : 0}`
+    if (lastAppliedThemeKeyRef.current === themeKey) return
+    lastAppliedThemeKeyRef.current = themeKey
 
-  const scrollToStage = useCallback(
-    (idx: StageIndex) => {
-      const el = sectionRefs.current[idx]
-      if (!el) return
-      el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
+    twinHostRef.current.setTheme(effectiveTheme, {
+      solarHour: effectiveSolarHour,
+      weather: effectiveWeather,
+      translucentMode: effectiveTranslucent,
+    })
+  }, [engineReady, effectiveTheme, effectiveSolarHour, effectiveWeather, effectiveTranslucent])
+
+  // 季节与场景设备指令 + 部屋温湿度遥测覆盖同步
+  useEffect(() => {
+    if (!engineReady || !inStage4LightingZone || !twinHostRef.current) return
+    if (lastAppliedCommandSeqRef.current === commandSyncSeq) return
+    lastAppliedCommandSeqRef.current = commandSyncSeq
+
+    if (pendingCommandsRef.current.length > 0) {
+      twinHostRef.current.sendCommands([...pendingCommandsRef.current])
+    }
+    if (pendingTelemetryRef.current) {
+      twinHostRef.current.setTelemetryOverride(pendingTelemetryRef.current)
+    }
+  }, [engineReady, inStage4LightingZone, commandSyncSeq])
+
+  // 独立空间透视叠加层同步：地暖盘管透视 + Wi-Fi 覆盖热力 + 智能点位高亮
+  useEffect(() => {
+    if (!engineReady || !twinHostRef.current) return
+    const fhActive = inStage4LightingZone && showFloorHeatingXray
+    const wifiActive = inStage4LightingZone && showWifiCoverage
+    const mepActive = inStage4LightingZone && showMepPoints
+    const overlayKey = `${fhActive ? 1 : 0}:${wifiActive ? 1 : 0}:${mepActive ? 1 : 0}`
+    if (lastAppliedOverlayKeyRef.current === overlayKey) return
+    lastAppliedOverlayKeyRef.current = overlayKey
+
+    twinHostRef.current.setFloorHeatingXray(fhActive, fhActive)
+    twinHostRef.current.setWifiCoverage(wifiActive)
+    twinHostRef.current.setMepHighlight(mepActive, {
+      showEdges: mepActive,
+      showAnnotations: true,
+    })
+  }, [engineReady, inStage4LightingZone, showFloorHeatingXray, showWifiCoverage, showMepPoints])
+
+  // 滚动回退非自由探索区时清空聚焦与点位浮窗；抵达 100% 自动执行待聚焦房间
+  useEffect(() => {
+    if (!isFreeExplore) {
+      if (focusedRoomId && !pendingFocusRoomRef.current) {
+        setFocusedRoomId(null)
+      }
+      setSelectedPoint(null)
+      return
+    }
+    if (engineReady && pendingFocusRoomRef.current && twinHostRef.current) {
+      const targetRoomId = pendingFocusRoomRef.current
+      pendingFocusRoomRef.current = null
+      twinHostRef.current.focusRoom(targetRoomId)
+    }
+  }, [engineReady, focusedRoomId, isFreeExplore])
+
+  const scrollToProgress = useCallback(
+    (targetProgress: number) => {
+      if (typeof window === 'undefined') return
+      stopAutoPlay()
+      const clamped = Math.max(0, Math.min(1, targetProgress))
+      const span = getTrackSpan()
+      const targetScrollY = Math.round(clamped * span)
+      scrollTargetRef.current = clamped
+      prevProgrammaticScrollYRef.current = lastProgrammaticScrollYRef.current ?? targetScrollY
+      lastProgrammaticScrollYRef.current = targetScrollY
+      window.scrollTo({
+        top: targetScrollY,
+        behavior: 'auto',
+      })
+      ensurePacemakerRunning()
     },
-    [reducedMotion],
+    [ensurePacemakerRunning, getTrackSpan, stopAutoPlay],
   )
 
-  const handleSelectRoom = useCallback((roomId: string) => {
-    setSelectedRoomId((prev) => {
-      const next = prev === roomId ? null : roomId
-      if (next) {
-        twinHostRef.current?.focusRoom(next)
+  const handleToggleAutoPlay = useCallback(() => {
+    if (typeof window === 'undefined') return
+    if (isAutoPlayingRef.current) {
+      stopAutoPlay()
+      return
+    }
+    autoPlayStartedAtRef.current = performance.now()
+    if (visualProgressRef.current >= FREE_EXPLORE_THRESHOLD) {
+      pendingFocusRoomRef.current = null
+      setFocusedRoomId(null)
+      setSelectedPoint(null)
+      scrollTargetRef.current = 0
+      prevProgrammaticScrollYRef.current = 0
+      lastProgrammaticScrollYRef.current = 0
+      window.scrollTo({ top: 0, behavior: 'auto' })
+      pushHeroProgress(0, true)
+    } else {
+      scrollTargetRef.current = visualProgressRef.current
+      const startY = Math.round(window.scrollY)
+      prevProgrammaticScrollYRef.current = startY
+      lastProgrammaticScrollYRef.current = startY
+    }
+    isAutoPlayingRef.current = true
+    setIsAutoPlaying(true)
+    ensurePacemakerRunning()
+  }, [ensurePacemakerRunning, pushHeroProgress, stopAutoPlay])
+
+  const handleSelectTimeOfDay = useCallback(
+    (timeId: TimeOfDayId) => {
+      const target = TIME_MAP.get(timeId)
+      if (!target) return
+      setActiveTimeOfDay(timeId)
+      showToast(target.toastMessage)
+      if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
+        scrollToProgress(1.0)
+      }
+    },
+    [scrollToProgress, showToast],
+  )
+
+  const handleSelectMode = useCallback(
+    (modeId: HomeModeId) => {
+      const target = MODE_MAP.get(modeId)
+      if (!target) return
+      pendingFocusRoomRef.current = null
+      setFocusedRoomId(null)
+      setSelectedPoint(null)
+      setActiveMode(modeId)
+      if (target.turnsOffFloorHeating) {
+        setShowFloorHeatingXray(false)
+      }
+      const nextCommands: Twin3dDeviceCommand[] = [...target.commands]
+      // 若当前正处于飘雪/地暖开启状态且新模式非离家节能，保留水地暖供暖连续性
+      if (!target.turnsOffFloorHeating && showFloorHeatingXray) {
+        nextCommands.push({ type: 'floor_heating_all', on: true, targetTemp: 23 })
+      }
+      pendingCommandsRef.current = nextCommands
+      pendingTelemetryRef.current = weatherPreset.telemetry
+      setCommandSyncSeq((v) => v + 1)
+      showToast(target.toastMessage)
+      if (visualProgressRef.current >= FREE_EXPLORE_THRESHOLD) {
+        twinHostRef.current?.focusRoom('all', 'iso')
+      } else {
+        scrollToProgress(1.0)
+      }
+    },
+    [scrollToProgress, showFloorHeatingXray, showToast, weatherPreset.telemetry],
+  )
+
+  const handleSelectWeather = useCallback(
+    (weatherId: HomeWeatherId) => {
+      const target = WEATHER_MAP.get(weatherId)
+      if (!target) return
+      pendingFocusRoomRef.current = null
+      setFocusedRoomId(null)
+      setSelectedPoint(null)
+      setActiveWeather(weatherId)
+      setShowFloorHeatingXray(target.autoFloorHeatingXray)
+      pendingCommandsRef.current = [...target.commands]
+      pendingTelemetryRef.current = target.telemetry
+      setCommandSyncSeq((v) => v + 1)
+      showToast(target.toastMessage)
+      if (visualProgressRef.current >= FREE_EXPLORE_THRESHOLD) {
+        twinHostRef.current?.focusRoom('all', 'iso')
+      } else {
+        scrollToProgress(1.0)
+      }
+    },
+    [scrollToProgress, showToast],
+  )
+
+  const handleToggleTranslucentWalls = useCallback(() => {
+    setTranslucentWalls((prev) => {
+      const next = !prev
+      showToast(
+        next ? '墙面透明已开启 · 穿墙查看全屋结构与设备运行' : '墙面透明已关闭 · 恢复建筑实体白墙',
+      )
+      if (next && visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
+        scrollToProgress(1.0)
       }
       return next
     })
-    setQuoteDrawerOpen(false)
-  }, [])
+  }, [scrollToProgress, showToast])
 
-  const handleHeroWheel = useCallback((deltaY: number) => {
-    if (typeof window === 'undefined') return
-    window.scrollBy({ top: deltaY, behavior: 'auto' })
-  }, [])
+  const handleToggleFloorHeatingXray = useCallback(() => {
+    setShowFloorHeatingXray((prev) => {
+      const next = !prev
+      showToast(next ? '水地暖透视已开启 · 展示分室盘管供暖热流' : '水地暖透视已关闭')
+      if (next && visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
+        scrollToProgress(1.0)
+      }
+      return next
+    })
+  }, [scrollToProgress, showToast])
 
-  const selectedRoom = useMemo(
-    () => REFERENCE_RESIDENCE_ROOMS.find((r) => r.id === selectedRoomId) ?? null,
-    [selectedRoomId],
+  const handleToggleWifiCoverage = useCallback(() => {
+    setShowWifiCoverage((prev) => {
+      const next = !prev
+      showToast(
+        next
+          ? 'Wi-Fi 立体覆盖已开启 · 主路由 + 吸顶 AP + 面板 AP 三维穿墙信号场'
+          : 'Wi-Fi 立体覆盖已关闭',
+      )
+      if (next && visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
+        scrollToProgress(1.0)
+      }
+      return next
+    })
+  }, [scrollToProgress, showToast])
+
+  const handleToggleMepPoints = useCallback(() => {
+    setShowMepPoints((prev) => {
+      const next = !prev
+      showToast(next ? '智能点位高亮已开启 · 标注全屋强弱电与设备标高' : '智能点位高亮已关闭')
+      if (next && visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
+        scrollToProgress(1.0)
+      }
+      return next
+    })
+  }, [scrollToProgress, showToast])
+
+  const handleFocusRoom = useCallback(
+    (roomId: string) => {
+      setProposalOpen(false)
+      setSelectedPoint(null)
+      setFocusedRoomId(roomId)
+
+      if (visualProgressRef.current >= FREE_EXPLORE_THRESHOLD && twinHostRef.current?.isReady()) {
+        pendingFocusRoomRef.current = null
+        twinHostRef.current.focusRoom(roomId)
+      } else {
+        pendingFocusRoomRef.current = roomId
+        scrollToProgress(1.0)
+      }
+    },
+    [scrollToProgress],
   )
 
-  const currentChapter = STAGE_CHAPTERS[activeStage]
+  const handleResetPanoramic = useCallback(() => {
+    pendingFocusRoomRef.current = null
+    setFocusedRoomId(null)
+    setSelectedPoint(null)
+    twinHostRef.current?.focusRoom('all', 'iso')
+  }, [])
+
+  const handleRoomSelectedFrom3d = useCallback((roomId: string) => {
+    if (roomId === 'all') {
+      setFocusedRoomId(null)
+    } else {
+      setFocusedRoomId(roomId)
+    }
+  }, [])
+
+  const handlePointSelectedFrom3d = useCallback((msg: Twin3dOutboundPointSelected) => {
+    if (!msg.pointId) {
+      setSelectedPoint(null)
+      return
+    }
+    setSelectedPoint(msg)
+  }, [])
+
+  const handleHeroWheel = useCallback(
+    (deltaY: number) => {
+      if (typeof window === 'undefined') return
+      if (visualProgressRef.current >= FREE_EXPLORE_THRESHOLD) return
+      stopAutoPlay()
+      window.scrollBy({ top: deltaY, behavior: 'auto' })
+    },
+    [stopAutoPlay],
+  )
+
+  const currentStage = useMemo(() => resolveHeroMorphStage(visualProgress), [visualProgress])
   const referenceTotal = useMemo(
     () => computeReferenceQuoteTotal(REFERENCE_RESIDENCE_QUOTE_ITEMS),
     [],
   )
-  const isDarkStage = activeStage >= 4 && visualMode3d !== 'day'
-  const mountRealEngine = mounted && !reducedMotion && webglSupported
-  // Stage 04 与 Stage 05 允许直接鼠标拖拽旋转真 3D，同时滚轮通过 onHeroWheel 无缝透传给页面滚动
-  const allowDirect3dDrag =
-    mountRealEngine && engineReady && (activeStage === 4 || activeStage === 5)
+  const focusedRoom = focusedRoomId ? (ROOM_MAP.get(focusedRoomId) ?? null) : null
 
-  // 桌面端发布包解析（与 /download 页保持完全一致的发布契约）
+  const isDarkChrome = inStage4LightingZone && timePreset.darkChrome
+  const mountRealEngine = mounted && !reducedMotion && webglSupported
+  const allowDirect3dInteract = mountRealEngine && engineReady && isFreeExplore && !proposalOpen
+  const progressPct = Math.round(visualProgress * 100)
+  const activeDeviceSummary = modePreset.deviceSummary
+
+  // 桌面端发布包解析（与 /download 页和 e2e/smoke.mjs 契约保持 100% 一致）
   const winRelease = desktopReleases.windows
   const macRelease = desktopReleases.mac
   const winAsset = pickDesktopAsset(winRelease, 'x64')
   const macArmAsset = pickDesktopAsset(macRelease, 'arm64', true)
   const macX64Asset = pickDesktopAsset(macRelease, 'x64', true)
   const macFallbackAsset =
-    !macArmAsset && !macX64Asset ? pickDesktopAsset(macRelease, 'arm64') : null
+    macRelease && !macArmAsset && !macX64Asset ? pickDesktopAsset(macRelease, 'arm64') : null
   const hasDesktopRelease = Boolean(winAsset || macArmAsset || macX64Asset || macFallbackAsset)
-  const desktopVersion = winRelease?.version ?? macRelease?.version ?? null
+  const desktopVersion = winRelease?.version || macRelease?.version || null
 
-  // Casa Serra 暖棉白 / 暗夜曜石炭黑双态色板
-  const textPrimary = isDarkStage ? 'text-[#F2EFE8]' : 'text-[#1D1D1F]'
-  const textSecondary = isDarkStage ? 'text-[#B8B2A6]' : 'text-[#5C5850]'
-  const borderHairline = isDarkStage ? 'border-[#EAE6DD]/18' : 'border-[#1D1D1F]/16'
-  const cardSurface = isDarkStage
-    ? 'bg-[#17171B]/84 border-[#EAE6DD]/18 text-[#F2EFE8]'
-    : 'bg-[#EFEBE2]/86 border-[#1D1D1F]/16 text-[#1D1D1F]'
+  const outerBgClass = !inStage4LightingZone
+    ? 'bg-[#F5F5F7] text-[#1D1D1F]'
+    : effectiveTheme === 'mist'
+      ? 'bg-[#1A2535] text-[#F5F5F7]'
+      : effectiveTheme === 'sunset'
+        ? 'bg-[#231920] text-[#F5F5F7]'
+        : effectiveTheme === 'night'
+          ? 'bg-[#0A0A0C] text-[#F5F5F7]'
+          : 'bg-[#F5F5F7] text-[#1D1D1F]'
+
+  const glassSurface = isDarkChrome ? 'apple-liquid-glass-dark' : 'apple-liquid-glass'
+  const panelSurface = isDarkChrome ? 'apple-glass-panel-dark' : 'apple-glass-panel'
+  const chipSurface = isDarkChrome ? 'apple-glass-chip-dark' : 'apple-glass-chip'
+  const textPrimary = isDarkChrome ? 'text-[#F5F5F7]' : 'text-[#1D1D1F]'
+  const textSecondary = isDarkChrome ? 'text-[#C7C7CC]' : 'text-[#6E6E73]'
+  const hairlineBorder = isDarkChrome ? 'border-white/[0.14]' : 'border-black/[0.08]'
+  const accentText = isDarkChrome ? 'text-[#5AC8FA]' : 'text-[#0071E3]'
+
+  const autoPlayLabel = isAutoPlaying ? '暂停' : isFreeExplore ? '重播' : '自动演进'
 
   return (
     <div
-      data-landing
-      data-casa-serra-home
-      data-stage={activeStage}
-      data-visual-mode={visualMode3d}
-      data-engine-ready={engineReady ? 'true' : 'false'}
-      className={`relative min-h-svh overflow-x-clip transition-colors duration-700 ${
-        isDarkStage ? 'bg-[#141418] text-[#F2EFE8]' : 'bg-[#EFEBE2] text-[#1D1D1F]'
-      }`}
+      ref={rootElRef}
+      data-slot="apple-home-studio"
+      data-stage={currentStage.id}
+      data-dark-stage={isDarkChrome ? 'true' : 'false'}
+      data-visual-progress={visualProgress.toFixed(3)}
+      data-free-explore={isFreeExplore ? 'true' : 'false'}
+      data-time-of-day={activeTimeOfDay}
+      data-mode={activeMode}
+      data-weather={activeWeather}
+      data-translucent={translucentWalls ? 'true' : 'false'}
+      data-floor-heating={showFloorHeatingXray ? 'true' : 'false'}
+      data-wifi-coverage={showWifiCoverage ? 'true' : 'false'}
+      data-mep-points={showMepPoints ? 'true' : 'false'}
+      data-focused-room={focusedRoomId ?? ''}
+      className={`apple-home-font relative min-h-screen transition-colors duration-500 selection:bg-[#0071E3] selection:text-white ${outerBgClass}`}
     >
-      {/* ── 静态真实平面图兜底层（SSR 首屏 / 引擎加载暖场 / reduced-motion / 无 WebGL） ── */}
-      {(!mountRealEngine || !engineReady) && (
+      {/* ── 1. 全屏真实 twin-3d 舞台（100% 纵高呈现 10.7m×10.6m 改善三居；引擎就绪后卸载静态 2D 兜底图防透底与省合成层） ── */}
+      {!(mountRealEngine && engineReady) && (
         <ReferenceFallbackStage
-          activeStage={activeStage}
-          visualMode3d={visualMode3d}
-          isFallback={mounted && (!webglSupported || reducedMotion)}
+          isDark={isDarkChrome}
+          visualMode3d={showFloorHeatingXray ? 'heating' : isDarkChrome ? 'night' : 'day'}
+          isFallback={!mountRealEngine}
         />
       )}
 
-      {/* ── 真 twin-3d 全屏 2D→3D 建筑交互舞台（加载老板 55 轮调优的 reference_residence_110） ── */}
       {mountRealEngine && (
         <div
-          data-slot="hero-real-twin3d-stage"
-          className={`fixed inset-0 z-0 transition-opacity duration-500 ${
+          data-slot="hero-twin3d-stage"
+          className={`fixed inset-0 z-10 transition-opacity duration-500 ${
             engineReady ? 'opacity-100' : 'opacity-0'
-          } ${allowDirect3dDrag ? 'pointer-events-auto' : 'pointer-events-none'}`}
+          } ${allowDirect3dInteract ? 'pointer-events-auto' : 'pointer-events-none'}`}
         >
           <Twin3dIframeHost
             ref={twinHostRef}
             mode="hero"
+            payload={null}
             plan={REFERENCE_RESIDENCE_PLAN_ID}
             initialViewMode="2d"
             initialTheme="sunny"
+            interactive={true}
             intro={false}
-            payload={null}
-            shareTitle={REFERENCE_RESIDENCE_META.fullTitle}
             className="h-full w-full rounded-none border-0 bg-transparent"
             iframeClassName="h-full min-h-full lg:h-full"
             onReady={() => setEngineReady(true)}
+            onRoomSelected={handleRoomSelectedFrom3d}
+            onPointSelected={handlePointSelectedFrom3d}
             onHeroWheel={handleHeroWheel}
           />
         </div>
       )}
 
-      {/* ── 顶部建筑制图导航条（极简细线） ── */}
-      <header
-        className={`fixed inset-x-0 top-0 z-30 border-b backdrop-blur-md transition-colors duration-500 ${borderHairline} ${
-          isDarkStage ? 'bg-[#141418]/80' : 'bg-[#EFEBE2]/84'
-        }`}
+      {/* ── 1b. 画布顶部居中轻盈浮标：房间聚焦返回全景 + 动态联动反馈胶囊 + 手机微温湿度条 ── */}
+      {!proposalOpen && (
+        <div className="pointer-events-none fixed inset-x-0 top-14 z-30 flex flex-col items-center gap-2 px-4 lg:top-5">
+          {focusedRoom && (
+            <div data-slot="focused-room-pill">
+              <button
+                type="button"
+                data-action="reset-panoramic"
+                onClick={handleResetPanoramic}
+                className={`pointer-events-auto inline-flex min-h-[34px] items-center gap-2 rounded-full px-4 py-1.5 text-[12.5px] font-medium shadow-xs ${glassSurface} ${textPrimary}`}
+              >
+                <MapPin className={`size-3.5 shrink-0 ${accentText}`} />
+                <span>当前聚焦：{focusedRoom.name}</span>
+                <span className="text-[11px] opacity-40" aria-hidden="true">
+                  ·
+                </span>
+                <span className={`font-semibold ${accentText}`}>返回全景</span>
+              </button>
+            </div>
+          )}
+
+          {actionToast && (
+            <div
+              data-slot="spatial-action-toast"
+              role="status"
+              aria-live="polite"
+              className={`max-w-[90vw] truncate rounded-full px-4 py-1.5 text-[12px] font-medium shadow-xs lg:max-w-[540px] ${glassSurface} ${textPrimary}`}
+            >
+              <span className={`mr-1.5 ${accentText}`} aria-hidden="true">
+                ✦
+              </span>
+              <span>{actionToast.text}</span>
+            </div>
+          )}
+
+          {inStage4LightingZone && !focusedRoom && !actionToast && (
+            <div
+              data-slot="mobile-climate-strip"
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium tabular-nums lg:hidden ${glassSurface} ${textPrimary}`}
+            >
+              <span>
+                {timePreset.label} · {weatherPreset.label} {weatherPreset.outdoorTempC}°C
+              </span>
+              <span className="opacity-40" aria-hidden="true">
+                →
+              </span>
+              <span className={accentText}>室内 {weatherPreset.indoorTempC.toFixed(1)}°C</span>
+              <span className="opacity-40" aria-hidden="true">
+                ·
+              </span>
+              <span className={textSecondary}>{weatherPreset.humidityPct}%</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── 1c. 点击 3D 智能点位时弹出的轻量信息卡片（可一键打开方案抽屉） ── */}
+      {selectedPoint && !proposalOpen && (
+        <div
+          data-slot="selected-point-card"
+          className="pointer-events-none fixed inset-x-0 bottom-36 z-30 flex justify-center px-4 lg:bottom-11"
+        >
+          <div
+            className={`pointer-events-auto flex max-w-[360px] items-center gap-3 rounded-2xl px-4 py-2.5 shadow-sm ${glassSurface}`}
+          >
+            <div className="min-w-0 flex-1">
+              <p className={`truncate text-[13px] font-semibold ${textPrimary}`}>
+                {selectedPoint.productName || selectedPoint.deviceLabel || '智能设备点位'}
+              </p>
+              <p className={`truncate text-[11.5px] ${textSecondary}`}>
+                {selectedPoint.roomName ||
+                  (selectedPoint.roomId ? ROOM_MAP.get(selectedPoint.roomId)?.name : null) ||
+                  '改善三居空间'}
+                {selectedPoint.categoryName ? ` · ${selectedPoint.categoryName}` : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setProposalOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#0071E3] px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#0077ED]"
+            >
+              <span>查看方案</span>
+              <ArrowRight className="size-3" />
+            </button>
+            <button
+              type="button"
+              aria-label="关闭点位卡片"
+              onClick={() => setSelectedPoint(null)}
+              className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full ${textSecondary}`}
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── 2. 桌面端左侧留白栏（品牌 + 标题解说 + 2×2 指标 + 实时气候与设备运行摘要 + CTA & #desktop） ── */}
+      <aside
+        aria-label="品牌与空间演进解说"
+        data-slot="desktop-left-rail"
+        className="pointer-events-none fixed inset-y-0 left-0 z-30 hidden w-[224px] flex-col justify-between px-5 pt-6 pb-10 [contain:layout_style] lg:flex xl:w-[242px] xl:px-6"
       >
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-8">
+        {/* 左上：极简品牌标识 */}
+        <div className="pointer-events-auto">
           <Link
             href="/"
-            className={`flex items-center gap-2.5 text-sm font-semibold tracking-[0.12em] ${textPrimary}`}
+            className={`inline-flex items-center gap-2 text-[16px] font-semibold tracking-[-0.02em] ${textPrimary}`}
           >
-            <span className="inline-block size-2.5 bg-[#B8452A]" aria-hidden="true" />
+            <span className="inline-flex size-2 rounded-full bg-[#0071E3]" aria-hidden="true" />
             <span>{APP_NAME}</span>
-            <span
-              className={`hidden font-mono text-[10px] tracking-[0.18em] uppercase sm:inline ${textSecondary}`}
-            >
-              / FMKJ ARCHITECTURAL STUDIO
-            </span>
           </Link>
+          <p className={`mt-1 text-[12px] tracking-tight tabular-nums ${textSecondary}`}>
+            {REFERENCE_RESIDENCE_META.name}
+          </p>
+        </div>
 
-          <nav aria-label="主导航" className="flex items-center gap-2 sm:gap-3">
-            <Link
-              href="/demo"
-              className={`hidden items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium transition-colors sm:inline-flex ${textSecondary} hover:text-[#B8452A]`}
-            >
-              <Box className="size-3.5" />
-              示例 3D 空间
-            </Link>
+        {/* 左中：标题 + 随滚动柔切解说 + 2×2 指标 + 100% 实时气候与设备摘要卡 */}
+        <div className="my-auto py-3">
+          <h1
+            className={`text-[19px] leading-[1.28] font-semibold tracking-[-0.025em] xl:text-[21px] ${textPrimary}`}
+          >
+            每一套全屋智能，
+            <br />
+            都始于一张平面图。
+          </h1>
+
+          <div className={`mt-3.5 border-t pt-3 ${hairlineBorder}`}>
+            <p className={`text-[12px] font-semibold tracking-tight tabular-nums ${accentText}`}>
+              {currentStage.code} · {currentStage.shortLabel}
+            </p>
+            <p className={`mt-1 min-h-[40px] text-[12px] leading-[1.55] ${textSecondary}`}>
+              {currentStage.caption}
+            </p>
+          </div>
+
+          <dl
+            className={`mt-3.5 grid grid-cols-2 gap-x-3 gap-y-2.5 border-t pt-3 ${hairlineBorder}`}
+          >
+            {STAGE_METRICS.map((metric) => {
+              const lit = currentStage.index >= metric.activeFromStage
+              return (
+                <div
+                  key={metric.label}
+                  className={`transition-opacity duration-300 ${lit ? 'opacity-100' : 'opacity-45'}`}
+                >
+                  <dt className={`text-[11px] font-medium ${textSecondary}`}>{metric.label}</dt>
+                  <dd
+                    className={`mt-0.5 text-[14.5px] font-semibold tracking-tight tabular-nums ${
+                      lit ? textPrimary : textSecondary
+                    }`}
+                  >
+                    {metric.value}
+                  </dd>
+                </div>
+              )
+            })}
+          </dl>
+
+          {/* 实时气候与设备运行摘要卡（3D 成型后以高对比度点亮呈现） */}
+          <div
+            data-slot="climate-summary-card"
+            className={`mt-3.5 border-t pt-3 transition-opacity duration-300 ${hairlineBorder} ${
+              inStage4LightingZone ? 'opacity-100' : 'opacity-55'
+            }`}
+          >
+            <p className={`text-[11.5px] leading-[1.45] font-semibold tabular-nums ${textPrimary}`}>
+              {timePreset.label} · {weatherPreset.climateTitle} · 室外 {weatherPreset.outdoorTempC}
+              °C →{' '}
+              <span className="whitespace-nowrap">
+                室内 <span className={accentText}>{weatherPreset.indoorTempC.toFixed(1)}°C</span>
+              </span>
+            </p>
+            <p className={`mt-1 text-[11px] leading-[1.5] ${textSecondary}`}>
+              湿度 {weatherPreset.humidityPct}% · {activeDeviceSummary}
+            </p>
+          </div>
+        </div>
+
+        {/* 左下：主按钮（上传平面图 + 查看方案）+ 真实 #desktop 发布契约 */}
+        <div className="pointer-events-auto space-y-2.5">
+          <div className="flex flex-col gap-2">
             <Link
               href="/express"
-              className="inline-flex items-center gap-1.5 border border-[#B8452A] bg-[#B8452A] px-3 py-1.5 text-xs font-medium text-[#FAF7F2] transition-opacity hover:opacity-90 sm:px-3.5"
+              className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full bg-[#0071E3] px-4 py-2 text-[13px] font-medium text-white shadow-xs hover:bg-[#0077ED]"
             >
-              <span className="sm:hidden">极速体验</span>
-              <span className="hidden sm:inline">网页极速出方案</span>
-              <ArrowUpRight className="size-3.5" />
-            </Link>
-            {desktopAllowed ? (
-              <Link
-                href="/projects"
-                className={`inline-flex items-center gap-1 border px-3 py-1.5 text-xs font-medium transition-colors ${borderHairline} ${textPrimary} hover:border-[#B8452A] hover:text-[#B8452A]`}
-              >
-                进入工作台
-              </Link>
-            ) : (
-              <Link
-                href="/download"
-                className={`inline-flex items-center gap-1 border px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 ${borderHairline} ${textPrimary} hover:border-[#B8452A] hover:text-[#B8452A]`}
-              >
-                <Download className="size-3.5" />
-                <span className="hidden sm:inline">下载专业版</span>
-                <span className="sm:hidden">下载</span>
-              </Link>
-            )}
-          </nav>
-        </div>
-      </header>
-
-      {/* ── 右侧固定建筑比例尺进度轴（桌面端） ── */}
-      <aside
-        aria-label="流程阶段标尺"
-        className="fixed top-1/2 right-5 z-20 hidden -translate-y-1/2 flex-col items-end gap-1 lg:flex"
-      >
-        <div className={`mb-2 font-mono text-[10px] tracking-[0.2em] uppercase ${textSecondary}`}>
-          WORKFLOW
-        </div>
-        <ol className="flex flex-col items-end gap-2">
-          {STAGE_CHAPTERS.map((chapter) => {
-            const active = chapter.index === activeStage
-            return (
-              <li key={chapter.code}>
-                <button
-                  type="button"
-                  onClick={() => scrollToStage(chapter.index)}
-                  aria-current={active ? 'step' : undefined}
-                  className="group flex items-center gap-2.5 py-0.5 text-right transition-all"
-                >
-                  <span
-                    className={`text-[11px] tracking-wide transition-colors ${
-                      active
-                        ? 'font-semibold text-[#B8452A]'
-                        : `${textSecondary} group-hover:${textPrimary}`
-                    }`}
-                  >
-                    {chapter.shortLabel}
-                  </span>
-                  <span
-                    className={`font-mono text-[10px] ${
-                      active ? 'font-bold text-[#B8452A]' : textSecondary
-                    }`}
-                  >
-                    {chapter.code}
-                  </span>
-                  <span
-                    className={`block h-[1.5px] transition-all ${
-                      active
-                        ? 'w-7 bg-[#B8452A]'
-                        : isDarkStage
-                          ? 'w-3 bg-[#EAE6DD]/35 group-hover:w-5'
-                          : 'w-3 bg-[#1D1D1F]/35 group-hover:w-5'
-                    }`}
-                  />
-                </button>
-              </li>
-            )
-          })}
-        </ol>
-      </aside>
-
-      {/* ── 左下角建筑图签栏（Title Block） ── */}
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none fixed bottom-4 left-4 z-20 hidden border px-3.5 py-2 font-mono text-[10px] tracking-[0.14em] backdrop-blur-sm sm:block ${cardSurface}`}
-      >
-        <div className="flex items-center gap-3.5">
-          <span>DWG · {currentChapter.drawingNo}</span>
-          <span className="opacity-45">|</span>
-          <span>STAGE {currentChapter.code} / 06</span>
-          <span className="opacity-45">|</span>
-          <span>{REFERENCE_RESIDENCE_META.name}</span>
-          <span className="opacity-45">|</span>
-          <span>{REFERENCE_RESIDENCE_META.areaSqm.toFixed(1)} m²</span>
-        </div>
-      </div>
-
-      {/* ── 移动端底部轻量阶段切换胶囊（零横向溢出） ── */}
-      <div
-        className={`fixed inset-x-3 bottom-3 z-20 flex items-center justify-between border px-3 py-2 backdrop-blur-md lg:hidden ${cardSurface}`}
-      >
-        <div className="min-w-0 font-mono text-[11px]">
-          <span className="font-semibold text-[#B8452A]">{currentChapter.code}</span>
-          <span className="mx-1.5 opacity-40">/</span>
-          <span className="truncate">{currentChapter.shortLabel}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {STAGE_CHAPTERS.map((chapter) => (
-            <button
-              key={chapter.code}
-              type="button"
-              onClick={() => scrollToStage(chapter.index)}
-              aria-label={`跳至第 ${chapter.code} 步：${chapter.shortLabel}`}
-              className={`h-2 transition-all ${
-                chapter.index === activeStage
-                  ? 'w-5 bg-[#B8452A]'
-                  : isDarkStage
-                    ? 'w-2 bg-[#EAE6DD]/30'
-                    : 'w-2 bg-[#1D1D1F]/28'
-              }`}
-            />
-          ))}
-        </div>
-      </div>
-
-      {/* ── 右侧房间配置档案抽屉（点击 10.7m×10.6m 改善三居房间按钮展开并聚焦真 3D 视角） ── */}
-      {selectedRoom && (
-        <aside
-          role="dialog"
-          aria-label={`${selectedRoom.name}全屋智能配置档案`}
-          className={`fixed top-16 right-4 bottom-16 z-30 flex w-[calc(100vw-2rem)] max-w-sm flex-col border shadow-2xl backdrop-blur-xl sm:right-6 sm:bottom-6 ${cardSurface}`}
-        >
-          <div className={`flex items-start justify-between border-b px-5 py-4 ${borderHairline}`}>
-            <div>
-              <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
-                ROOM DOSSIER · {selectedRoom.enName}
-              </p>
-              <h3 className={`mt-1 text-lg font-semibold tracking-tight ${textPrimary}`}>
-                {selectedRoom.name}{' '}
-                <span className={`font-mono text-xs font-normal ${textSecondary}`}>
-                  {selectedRoom.areaSqm.toFixed(1)} m²
-                </span>
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedRoomId(null)}
-              aria-label="关闭房间配置面板"
-              className={`border p-1.5 transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-
-          <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-            <div className={`border p-3 ${borderHairline}`}>
-              <p className={`font-mono text-[10px] tracking-[0.16em] uppercase ${textSecondary}`}>
-                场景联动 · SCENES
-              </p>
-              <p className="mt-1 text-xs font-semibold text-[#B8452A]">{selectedRoom.sceneLabel}</p>
-              <p className={`mt-1.5 text-xs leading-relaxed ${textSecondary}`}>
-                {selectedRoom.sceneSummary}
-              </p>
-            </div>
-
-            <div>
-              <p
-                className={`mb-2 font-mono text-[10px] tracking-[0.16em] uppercase ${textSecondary}`}
-              >
-                已落位智能点位 · DEVICES
-              </p>
-              <ul className={`divide-y border-y ${borderHairline}`}>
-                {selectedRoom.devices.map((dev, i) => {
-                  const sub = SUBSYSTEM_MAP.get(dev.subsystem)
-                  return (
-                    <li
-                      key={`${dev.subsystem}-${i}`}
-                      className="flex items-center justify-between gap-3 py-2.5 text-xs"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          className="size-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: sub?.colorHex ?? '#B8452A' }}
-                        />
-                        <span className="truncate">{dev.label}</span>
-                      </div>
-                      <span className={`shrink-0 font-mono ${textSecondary}`}>×{dev.qty}</span>
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          </div>
-
-          <div className={`border-t px-5 py-3.5 ${borderHairline}`}>
-            <Link
-              href="/demo"
-              className="flex w-full items-center justify-center gap-1.5 bg-[#B8452A] px-4 py-2 text-xs font-medium text-[#FAF7F2] transition-opacity hover:opacity-90"
-            >
-              进入 /demo 全屏漫游此 10.7m×10.6m 三居
+              <span>上传平面图</span>
               <ArrowRight className="size-3.5" />
             </Link>
-          </div>
-        </aside>
-      )}
-
-      {/* ── 右侧实时报价单抽屉（10.7m×10.6m 改善三居 · 业主参考价 / 集成商留白报价双模式） ── */}
-      {quoteDrawerOpen && !selectedRoom && (
-        <aside
-          data-slot="casa-serra-quote-drawer"
-          role="dialog"
-          aria-label="10.7m×10.6m 改善三居单源报价清单"
-          className={`fixed top-16 right-4 bottom-16 z-30 flex w-[calc(100vw-2rem)] max-w-md flex-col border shadow-2xl backdrop-blur-xl sm:right-6 sm:bottom-6 ${cardSurface}`}
-        >
-          <div className={`flex items-start justify-between border-b px-5 py-4 ${borderHairline}`}>
-            <div>
-              <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
-                LIVE SPECIFICATION · {REFERENCE_RESIDENCE_META.name}
-              </p>
-              <h3 className={`mt-1 text-base font-semibold ${textPrimary}`}>
-                改善三居点位汇总报价清单（{REFERENCE_RESIDENCE_META.areaSqm.toFixed(1)} m²）
-              </h3>
-            </div>
             <button
               type="button"
-              onClick={() => {
-                setQuoteDrawerOpen(false)
-                setQuoteDismissed(true)
-              }}
-              aria-label="收起报价清单"
-              className={`border p-1.5 transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
+              data-action="open-proposal-drawer"
+              onClick={() => setProposalOpen(true)}
+              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-medium ${chipSurface} ${textPrimary}`}
             >
-              <X className="size-4" />
+              <FileText className={`size-3.5 ${accentText}`} />
+              <span>查看方案</span>
             </button>
           </div>
 
-          <div className={`border-b px-5 py-3 ${borderHairline}`}>
-            <div className={`grid grid-cols-2 border p-0.5 text-xs ${borderHairline}`}>
-              <button
-                type="button"
-                onClick={() => setQuoteMode('owner')}
-                className={`py-1.5 font-medium transition-colors ${
-                  quoteMode === 'owner'
-                    ? 'bg-[#B8452A] text-[#FAF7F2]'
-                    : `${textSecondary} hover:${textPrimary}`
-                }`}
-              >
-                业主参考价
-              </button>
-              <button
-                type="button"
-                onClick={() => setQuoteMode('integrator')}
-                className={`py-1.5 font-medium transition-colors ${
-                  quoteMode === 'integrator'
-                    ? 'bg-[#1D1D1F] text-[#FAF7F2]'
-                    : `${textSecondary} hover:${textPrimary}`
-                }`}
-              >
-                集成商留白报价
-              </button>
-            </div>
-            <p className={`mt-2 text-[11px] leading-relaxed ${textSecondary}`}>
-              {quoteMode === 'owner'
-                ? '按 10 间功能区实景智能点位自动汇总参考预算；点击条目可在左侧真 3D 中聚焦对应房间。'
-                : '全量价格自动留白为「待定价」，零电商比价外链，集成商可直接发给客户或填入自有报价。'}
-            </p>
-          </div>
-
-          <div className="flex-1 overflow-y-auto px-5 py-3">
-            <ul className={`divide-y ${borderHairline}`}>
-              {REFERENCE_RESIDENCE_QUOTE_ITEMS.map((item) => {
-                const sub = SUBSYSTEM_MAP.get(item.subsystem)
-                const subtotal = item.qty * item.referenceUnitPrice
-                return (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => twinHostRef.current?.focusRoom(item.primaryRoomId)}
-                      className="flex w-full items-start justify-between gap-3 py-2.5 text-left text-xs transition-colors hover:text-[#B8452A]"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="size-1.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: sub?.colorHex ?? '#B8452A' }}
-                          />
-                          <span className="truncate font-medium">{item.productName}</span>
-                        </div>
-                        <p className={`mt-0.5 text-[11px] ${textSecondary}`}>
-                          {item.systemName} · {item.spec}
-                        </p>
-                      </div>
-                      <div className="shrink-0 text-right font-mono">
-                        <div>
-                          ×{item.qty} {item.unit}
-                        </div>
-                        <div
-                          className={`mt-0.5 text-[11px] ${
-                            quoteMode === 'owner' ? 'font-semibold text-[#B8452A]' : textSecondary
-                          }`}
-                        >
-                          {quoteMode === 'owner' ? formatCny(subtotal) : '待定价'}
-                        </div>
-                      </div>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-
-          <div className={`border-t px-5 py-4 ${borderHairline}`}>
-            <div className="flex items-baseline justify-between">
-              <span className={`text-xs ${textSecondary}`}>
-                {quoteMode === 'owner' ? '10.7m×10.6m 改善三居参考合计' : '集成商留白报价单状态'}
-              </span>
-              <span className="font-mono text-lg font-semibold text-[#B8452A]">
-                {quoteMode === 'owner' ? formatCny(referenceTotal) : '待填入报价'}
-              </span>
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <Link
-                href="/demo"
-                className={`flex items-center justify-center gap-1 border px-3 py-2 text-xs font-medium transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
-              >
-                打开全屏 3D 示例
-              </Link>
-              <Link
-                href="/express"
-                className="flex items-center justify-center gap-1 bg-[#B8452A] px-3 py-2 text-xs font-medium text-[#FAF7F2] transition-opacity hover:opacity-90"
-              >
-                上传我的户型图
-                <ArrowRight className="size-3.5" />
-              </Link>
-            </div>
-          </div>
-        </aside>
-      )}
-
-      {/* ── 主滚动叙事层（pointer-events-none 外壳 + pointer-events-auto 窄卡片，确保不遮挡真 3D 拖拽旋转） ── */}
-      <main className="pointer-events-none relative z-10">
-        {/* ══ STAGE 00 · 开篇卷首（左置克制卡片，右侧完整露出 10.7m×10.6m 真实平面布置图） ══ */}
-        <section
-          id="stage-00"
-          ref={(el) => {
-            sectionRefs.current[0] = el
-          }}
-          aria-labelledby="hero-title"
-          className="mx-auto flex min-h-[92svh] max-w-[1440px] flex-col justify-between px-4 pt-20 pb-16 sm:px-8 sm:pt-24 lg:pr-44"
-        >
           <div
-            className={`pointer-events-auto max-w-[440px] border p-5 backdrop-blur-md sm:p-7 ${cardSurface}`}
+            id="desktop"
+            className={`space-y-1.5 border-t pt-2.5 text-[11.5px] ${hairlineBorder} ${textSecondary}`}
           >
-            <p className="font-mono text-[10px] tracking-[0.22em] text-[#B8452A] uppercase">
-              {STAGE_CHAPTERS[0].eyebrow}
-            </p>
-            <h1
-              id="hero-title"
-              className={`mt-2.5 text-3xl leading-[1.16] font-semibold tracking-tight sm:text-4xl ${textPrimary}`}
-            >
-              {STAGE_CHAPTERS[0].title}
-            </h1>
-            <p className={`mt-3 text-sm leading-relaxed ${textSecondary}`}>
-              {STAGE_CHAPTERS[0].description}
-            </p>
-
-            <ol
-              aria-label="六步工作流"
-              className={`mt-4 flex flex-wrap items-center gap-1.5 border-y py-2.5 font-mono text-[11px] ${borderHairline} ${textSecondary}`}
-            >
-              {STAGE_CHAPTERS.slice(1).map((step, i) => (
-                <li key={step.code} className="inline-flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => scrollToStage(step.index)}
-                    className="transition-colors hover:text-[#B8452A]"
-                  >
-                    <span className="text-[#B8452A]">{step.code}</span> {step.shortLabel}
-                  </button>
-                  {i < 5 && <span className="opacity-35">→</span>}
-                </li>
-              ))}
-            </ol>
-
-            <div className="mt-5 flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <Link
-                href="/demo"
-                className="inline-flex items-center gap-2 bg-[#B8452A] px-4 py-2.5 text-xs font-medium text-[#FAF7F2] transition-opacity hover:opacity-90 sm:text-sm"
+                href="/download"
+                className={`inline-flex items-center gap-1 hover:underline underline-offset-4 ${textSecondary}`}
               >
-                <Box className="size-4" />
-                进入示例项目（3D 空间）
+                <Download className="size-3" />
+                <span>下载专业版</span>
               </Link>
-              <Link
-                href="/express"
-                className={`inline-flex items-center gap-2 border px-4 py-2.5 text-xs font-medium transition-colors sm:text-sm ${borderHairline} ${textPrimary} hover:border-[#B8452A] hover:text-[#B8452A]`}
-              >
-                <Upload className="size-4" />
-                上传平面图
-              </Link>
-            </div>
-          </div>
-
-          <div className="mt-6 flex items-center">
-            <button
-              type="button"
-              onClick={() => scrollToStage(1)}
-              className={`pointer-events-auto inline-flex items-center gap-2 border px-3.5 py-2 font-mono text-xs tracking-wider backdrop-blur-sm transition-colors ${cardSurface} hover:border-[#B8452A] hover:text-[#B8452A]`}
-            >
-              <span>向下滚动 · 展开 2D → 3D 实时演进</span>
-              <ArrowDown className="size-3.5" />
-            </button>
-          </div>
-        </section>
-
-        {/* ══ STAGE 01 · 2D 户型图输入 ══ */}
-        <section
-          id="stage-01"
-          ref={(el) => {
-            sectionRefs.current[1] = el
-          }}
-          aria-labelledby="stage-01-title"
-          className="mx-auto flex min-h-[78svh] max-w-[1440px] items-center px-4 py-14 sm:px-8 lg:pr-44"
-        >
-          <div
-            className={`pointer-events-auto max-w-[380px] border p-5 backdrop-blur-md sm:p-6 ${cardSurface}`}
-          >
-            <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
-              {STAGE_CHAPTERS[1].eyebrow}
-            </p>
-            <h2
-              id="stage-01-title"
-              className={`mt-2 text-2xl font-semibold tracking-tight ${textPrimary}`}
-            >
-              {STAGE_CHAPTERS[1].title}
-            </h2>
-            <p className={`mt-2.5 text-sm leading-relaxed ${textSecondary}`}>
-              {STAGE_CHAPTERS[1].description}
-            </p>
-            <ul
-              className={`mt-4 space-y-1.5 border-t pt-3.5 text-xs ${borderHairline} ${textSecondary}`}
-            >
-              <li className="flex items-center gap-2">
-                <Check className="size-3.5 shrink-0 text-[#B8452A]" />
-                支持手机翻拍、PDF、PNG / JPG 与原始 CAD 截图
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="size-3.5 shrink-0 text-[#B8452A]" />
-                示例户型：{REFERENCE_RESIDENCE_META.name}（
-                {REFERENCE_RESIDENCE_META.dimensionsLabel}）
-              </li>
-            </ul>
-          </div>
-        </section>
-
-        {/* ══ STAGE 02 · 智能规范复刻 ══ */}
-        <section
-          id="stage-02"
-          ref={(el) => {
-            sectionRefs.current[2] = el
-          }}
-          aria-labelledby="stage-02-title"
-          className="mx-auto flex min-h-[78svh] max-w-[1440px] items-center px-4 py-14 sm:px-8 lg:pr-44"
-        >
-          <div
-            className={`pointer-events-auto max-w-[380px] border p-5 backdrop-blur-md sm:p-6 ${cardSurface}`}
-          >
-            <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
-              {STAGE_CHAPTERS[2].eyebrow}
-            </p>
-            <h2
-              id="stage-02-title"
-              className={`mt-2 text-2xl font-semibold tracking-tight ${textPrimary}`}
-            >
-              {STAGE_CHAPTERS[2].title}
-            </h2>
-            <p className={`mt-2.5 text-sm leading-relaxed ${textSecondary}`}>
-              {STAGE_CHAPTERS[2].description}
-            </p>
-            <div
-              className={`mt-4 grid grid-cols-3 gap-2 border-t pt-3.5 font-mono text-[11px] ${borderHairline}`}
-            >
-              <div>
-                <div className="text-base font-semibold text-[#B8452A]">10 间</div>
-                <div className={textSecondary}>闭合功能区</div>
-              </div>
-              <div>
-                <div className="text-base font-semibold">10.7×10.6m</div>
-                <div className={textSecondary}>毫米级尺标</div>
-              </div>
-              <div>
-                <div className="text-base font-semibold">2.80 m</div>
-                <div className={textSecondary}>标准层高</div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ══ STAGE 03 · 全屋强弱电与智能点位布局 ══ */}
-        <section
-          id="stage-03"
-          ref={(el) => {
-            sectionRefs.current[3] = el
-          }}
-          aria-labelledby="stage-03-title"
-          className="mx-auto flex min-h-[82svh] max-w-[1440px] items-center px-4 py-14 sm:px-8 lg:pr-44"
-        >
-          <div
-            className={`pointer-events-auto max-w-[390px] border p-5 backdrop-blur-md sm:p-6 ${cardSurface}`}
-          >
-            <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
-              {STAGE_CHAPTERS[3].eyebrow}
-            </p>
-            <h2
-              id="stage-03-title"
-              className={`mt-2 text-2xl font-semibold tracking-tight ${textPrimary}`}
-            >
-              {STAGE_CHAPTERS[3].title}
-            </h2>
-            <p className={`mt-2.5 text-sm leading-relaxed ${textSecondary}`}>
-              {STAGE_CHAPTERS[3].description}
-            </p>
-
-            <div className={`mt-3.5 flex flex-wrap gap-1.5 border-t pt-3.5 ${borderHairline}`}>
-              {SMART_SUBSYSTEMS.map((sub) => (
-                <span
-                  key={sub.id}
-                  className={`inline-flex items-center gap-1.5 border px-2 py-0.5 text-[11px] ${borderHairline}`}
+              {desktopAllowed && (
+                <Link
+                  href="/projects"
+                  className={`inline-flex items-center gap-0.5 font-medium hover:underline underline-offset-4 ${textPrimary}`}
                 >
-                  <span
-                    className="size-1.5 rounded-full"
-                    style={{ backgroundColor: sub.colorHex }}
-                  />
-                  {sub.name}
-                </span>
-              ))}
+                  <span>进入工作台</span>
+                  <ArrowUpRight className="size-3" />
+                </Link>
+              )}
             </div>
 
-            <div className={`mt-3.5 border-t pt-3 ${borderHairline}`}>
-              <p
-                className={`mb-2 font-mono text-[10px] tracking-[0.16em] uppercase ${textSecondary}`}
+            {hasDesktopRelease && (
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]">
+                {winAsset && (
+                  <a
+                    href={`${DESKTOP_DOWNLOADS_PATH}/latest/windows`}
+                    className={`hover:underline underline-offset-2 ${accentText}`}
+                  >
+                    Windows
+                  </a>
+                )}
+                {macArmAsset && (
+                  <a
+                    href={`${DESKTOP_DOWNLOADS_PATH}/latest/mac-arm64`}
+                    className={`hover:underline underline-offset-2 ${accentText}`}
+                  >
+                    Mac (Apple)
+                  </a>
+                )}
+                {macX64Asset && (
+                  <a
+                    href={`${DESKTOP_DOWNLOADS_PATH}/latest/mac-x64`}
+                    className={`hover:underline underline-offset-2 ${accentText}`}
+                  >
+                    Mac (Intel)
+                  </a>
+                )}
+                {macFallbackAsset && (
+                  <a
+                    href={`${DESKTOP_DOWNLOADS_PATH}/latest/mac-arm64`}
+                    className={`hover:underline underline-offset-2 ${accentText}`}
+                  >
+                    macOS
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* ── 3. 桌面端另一侧三段式 Apple 空间控制台（聚合单层玻璃外框，内部按钮 0 backdrop-filter） ── */}
+      <aside
+        aria-label="演进进度与空间互动控制台"
+        data-slot="desktop-right-rail"
+        className="pointer-events-none fixed inset-y-0 right-0 z-30 hidden w-[252px] flex-col justify-between px-4 pt-6 pb-10 [contain:layout_style] lg:flex xl:w-[268px] xl:px-5"
+      >
+        {/* 顶部：单行紧凑 4 阶段胶囊 + 百分比（DOM ref 零重渲染更新）+ 自动演进/重播 */}
+        <div className="pointer-events-auto">
+          <div className="flex items-center justify-between gap-1.5">
+            <span
+              className={`text-[11px] font-medium ${isFreeExplore ? accentText : textSecondary}`}
+            >
+              {isFreeExplore ? '自由探索中' : '向下滚动演进'}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span
+                ref={progressPctRef}
+                className={`text-[11px] font-semibold tabular-nums ${textPrimary}`}
               >
-                点击房间查看配置档案
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {REFERENCE_RESIDENCE_ROOMS.slice(0, 6).map((room) => (
+                {progressPct}%
+              </span>
+              <button
+                type="button"
+                data-action="toggle-autoplay"
+                onClick={handleToggleAutoPlay}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${chipSurface} ${textPrimary}`}
+              >
+                {isAutoPlaying ? (
+                  <Pause className="size-2.5" />
+                ) : isFreeExplore ? (
+                  <RotateCcw className="size-2.5" />
+                ) : (
+                  <Play className="size-2.5" />
+                )}
+                <span>{autoPlayLabel}</span>
+              </button>
+            </div>
+          </div>
+
+          <nav aria-label="空间演进阶段" className="mt-2.5">
+            <div className={`grid grid-cols-4 gap-1 rounded-full p-1 ${chipSurface}`}>
+              {HERO_MORPH_STAGES.map((stage) => {
+                const isCurrent = currentStage.id === stage.id
+                const isPassed = currentStage.index > stage.index
+                return (
                   <button
-                    key={room.id}
+                    key={stage.id}
                     type="button"
-                    onClick={() => handleSelectRoom(room.id)}
-                    className={`border px-2 py-1 text-xs transition-colors ${
-                      selectedRoomId === room.id
-                        ? 'border-[#B8452A] bg-[#B8452A] text-[#FAF7F2]'
-                        : `${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`
+                    title={`${stage.code} ${stage.shortLabel}`}
+                    onClick={() => scrollToProgress(stage.anchorProgress)}
+                    aria-current={isCurrent ? 'step' : undefined}
+                    className={`flex h-6 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${
+                      isCurrent
+                        ? isDarkChrome
+                          ? 'bg-white text-[#1D1D1F] shadow-xs'
+                          : 'bg-[#1D1D1F] text-white shadow-xs'
+                        : isPassed
+                          ? accentText
+                          : textSecondary
                     }`}
                   >
-                    [ + ] {room.name}
+                    {stage.code}
+                  </button>
+                )
+              })}
+            </div>
+          </nav>
+        </div>
+
+        {/* 中部：单一聚合 Apple 玻璃控制台外框（4 维解耦：时段 × 模式 × 天气 × 空间透视，内层按钮零独立模糊层） */}
+        <div className={`pointer-events-auto my-auto space-y-2.5 rounded-2xl p-3 ${panelSurface}`}>
+          {/* 第 1 行 · 时段（日间 / 黄昏 / 夜间，唯一决定天光时间，绝不被模式或天气改写） */}
+          <div>
+            <div className="flex items-baseline justify-between gap-1">
+              <span className={`text-[11px] font-medium ${textSecondary}`}>时段天光</span>
+              <span className={`text-[10.5px] font-medium tabular-nums ${accentText}`}>
+                {timePreset.timeLabel}
+              </span>
+            </div>
+            <div role="group" aria-label="时段天光切换" className="mt-1.5 grid grid-cols-3 gap-1.5">
+              {TIME_OF_DAY_PRESETS.map((t) => {
+                const Icon = TIME_OF_DAY_ICONS[t.id]
+                const active = activeTimeOfDay === t.id && inStage4LightingZone
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    data-time-btn={t.id}
+                    aria-pressed={activeTimeOfDay === t.id}
+                    onClick={() => handleSelectTimeOfDay(t.id)}
+                    className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                      active
+                        ? isDarkChrome
+                          ? 'bg-white text-[#1D1D1F] shadow-xs'
+                          : 'bg-[#1D1D1F] text-white shadow-xs'
+                        : `${chipSurface} ${textPrimary}`
+                    }`}
+                  >
+                    <Icon className="size-3 shrink-0" />
+                    <span>{t.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* 第 2 行 · 模式（回家 / 影院 / 会客 / 离家，仅驱动设备联动特效，不改时段） */}
+          <div className={`border-t pt-2.5 ${hairlineBorder}`}>
+            <p className={`text-[11px] font-medium ${textSecondary}`}>全屋模式</p>
+            <div
+              role="group"
+              aria-label="全屋模式与设备特效"
+              className="mt-1.5 grid grid-cols-2 gap-1.5"
+            >
+              {HOME_MODE_PRESETS.map((mode) => {
+                const Icon = MODE_ICONS[mode.id]
+                const active = activeMode === mode.id && inStage4LightingZone
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    data-mode-btn={mode.id}
+                    aria-pressed={activeMode === mode.id}
+                    onClick={() => handleSelectMode(mode.id)}
+                    className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                      active ? 'bg-[#0071E3] text-white shadow-xs' : `${chipSurface} ${textPrimary}`
+                    }`}
+                  >
+                    <Icon className="size-3 shrink-0" />
+                    <span>{mode.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* 第 3 行 · 天气（晴朗 / 细雨 / 薄雾 / 飘雪，独立气象与温控联动，绝不改时段） */}
+          <div className={`border-t pt-2.5 ${hairlineBorder}`}>
+            <div className="flex items-baseline justify-between gap-1">
+              <span className={`text-[11px] font-medium ${textSecondary}`}>天气情境</span>
+              <span className={`text-[10.5px] font-medium tabular-nums ${accentText}`}>
+                外 {weatherPreset.outdoorTempC}° · 内 {weatherPreset.indoorTempC.toFixed(1)}°
+              </span>
+            </div>
+            <div
+              role="group"
+              aria-label="独立天气情境切换"
+              className="mt-1.5 grid grid-cols-2 gap-1.5"
+            >
+              {HOME_WEATHER_PRESETS.map((w) => {
+                const Icon = WEATHER_ICONS[w.id]
+                const active = activeWeather === w.id && inStage4LightingZone
+                return (
+                  <button
+                    key={w.id}
+                    type="button"
+                    data-weather-btn={w.id}
+                    aria-pressed={activeWeather === w.id}
+                    onClick={() => handleSelectWeather(w.id)}
+                    className={`flex min-h-[30px] items-center justify-between gap-1 rounded-xl px-2.5 py-1 text-[11.5px] font-medium ${
+                      active
+                        ? isDarkChrome
+                          ? 'bg-white text-[#1D1D1F] shadow-xs'
+                          : 'bg-[#1D1D1F] text-white shadow-xs'
+                        : `${chipSurface} ${textPrimary}`
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <Icon className="size-3 shrink-0" />
+                      <span>{w.label}</span>
+                    </span>
+                    <span className="text-[10.5px] tabular-nums opacity-75">{w.outdoorTempC}°</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* 第 4 行 · 空间透视（墙面默认透明，可自由叠加，切换不重置视角） */}
+          <div className={`border-t pt-2.5 ${hairlineBorder}`}>
+            <p className={`text-[11px] font-medium ${textSecondary}`}>空间透视</p>
+            <div
+              role="group"
+              aria-label="空间透视叠加开关"
+              className="mt-1.5 grid grid-cols-2 gap-1.5"
+            >
+              <button
+                type="button"
+                data-action="toggle-translucent-walls"
+                aria-pressed={translucentWalls}
+                onClick={handleToggleTranslucentWalls}
+                className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                  translucentWalls
+                    ? 'bg-[#0071E3] text-white shadow-xs'
+                    : `${chipSurface} ${textPrimary}`
+                }`}
+              >
+                <Layers className="size-3 shrink-0" />
+                <span>墙面透明</span>
+              </button>
+              <button
+                type="button"
+                data-action="toggle-floor-heating"
+                aria-pressed={showFloorHeatingXray}
+                onClick={handleToggleFloorHeatingXray}
+                className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                  showFloorHeatingXray
+                    ? 'bg-[#0071E3] text-white shadow-xs'
+                    : `${chipSurface} ${textPrimary}`
+                }`}
+              >
+                <Thermometer className="size-3 shrink-0" />
+                <span>地暖透视</span>
+              </button>
+              <button
+                type="button"
+                data-action="toggle-wifi-coverage"
+                aria-pressed={showWifiCoverage}
+                onClick={handleToggleWifiCoverage}
+                className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                  showWifiCoverage
+                    ? 'bg-[#0071E3] text-white shadow-xs'
+                    : `${chipSurface} ${textPrimary}`
+                }`}
+              >
+                <Wifi className="size-3 shrink-0" />
+                <span>Wi-Fi 覆盖</span>
+              </button>
+              <button
+                type="button"
+                data-action="toggle-mep-points"
+                aria-pressed={showMepPoints}
+                onClick={handleToggleMepPoints}
+                className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                  showMepPoints
+                    ? 'bg-[#0071E3] text-white shadow-xs'
+                    : `${chipSurface} ${textPrimary}`
+                }`}
+              >
+                <Crosshair className="size-3 shrink-0" />
+                <span>智能点位</span>
+              </button>
+            </div>
+          </div>
+
+          <p
+            className={`flex items-center gap-1.5 pt-0.5 text-[11px] leading-snug ${
+              isFreeExplore ? textPrimary : textSecondary
+            }`}
+          >
+            <Move3d className={`size-3.5 shrink-0 ${isFreeExplore ? accentText : ''}`} />
+            <span>
+              {isFreeExplore
+                ? '自由探索中 · 可拖拽旋转与滚轮缩放'
+                : '演进完成后可拖拽旋转与滚轮缩放'}
+            </span>
+          </p>
+        </div>
+
+        {/* 底部：醒目「查看方案 · 参考预算 ¥35,636 →」抽屉触发器 */}
+        <div className="pointer-events-auto">
+          <button
+            type="button"
+            data-action="open-proposal-drawer"
+            onClick={() => setProposalOpen(true)}
+            className={`group flex w-full flex-col items-start rounded-2xl px-3.5 py-2.5 text-left ${chipSurface}`}
+          >
+            <span className={`text-[11px] font-medium ${textSecondary}`}>
+              参考预算{' '}
+              <strong className={`font-semibold tabular-nums ${textPrimary}`}>
+                {formatCny(referenceTotal)}
+              </strong>
+            </span>
+            <span
+              className={`mt-0.5 inline-flex items-center gap-1 text-[12.5px] font-semibold ${accentText}`}
+            >
+              <span>查看方案与十区清单</span>
+              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      {/* ── 4. 移动端轻盈浮标（<1024px：顶栏 + 3 栏紧凑空间控台底舱） ── */}
+      <div
+        data-slot="mobile-top-mark"
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-4 pt-3.5 lg:hidden"
+      >
+        <Link
+          href="/"
+          className={`pointer-events-auto inline-flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] ${textPrimary}`}
+        >
+          <span className="inline-flex size-2 rounded-full bg-[#0071E3]" aria-hidden="true" />
+          <span>{APP_NAME}</span>
+        </Link>
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            data-action="open-proposal-drawer"
+            onClick={() => setProposalOpen(true)}
+            className={`rounded-full px-3 py-1.5 text-[12px] font-medium ${glassSurface} ${textPrimary}`}
+          >
+            查看方案
+          </button>
+          <Link
+            href="/express"
+            className="rounded-full bg-[#0071E3] px-3 py-1.5 text-[12px] font-medium text-white"
+          >
+            上传平面图
+          </Link>
+        </div>
+      </div>
+
+      <div
+        data-slot="mobile-bottom-pill"
+        className="pointer-events-none fixed inset-x-0 bottom-8 z-30 flex justify-center px-3 lg:hidden"
+      >
+        {!inStage4LightingZone ? (
+          <div
+            className={`pointer-events-auto flex max-w-[92vw] items-center gap-2 rounded-full px-3.5 py-2 text-[12px] ${glassSurface}`}
+          >
+            <span className={`shrink-0 font-semibold tabular-nums ${accentText}`}>
+              {currentStage.code} · {currentStage.shortLabel}
+            </span>
+            <span className={`truncate font-medium ${textPrimary}`}>{currentStage.caption}</span>
+            <button
+              type="button"
+              onClick={handleToggleAutoPlay}
+              className={`ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                isDarkChrome ? 'bg-white/15 text-white' : 'bg-black/[0.07] text-[#1D1D1F]'
+              }`}
+            >
+              {isAutoPlaying ? <Pause className="size-2.5" /> : <Play className="size-2.5" />}
+              <span>{isAutoPlaying ? '暂停' : '演进'}</span>
+            </button>
+          </div>
+        ) : (
+          <div
+            className={`pointer-events-auto flex w-full max-w-[366px] flex-col gap-2 rounded-2xl px-2.5 py-2 ${glassSurface}`}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <div
+                role="tablist"
+                aria-label="移动端空间控制分类"
+                className={`inline-flex items-center rounded-full p-0.5 ${
+                  isDarkChrome ? 'bg-white/12' : 'bg-black/[0.06]'
+                }`}
+              >
+                {(
+                  [
+                    { id: 'time', label: '时段' },
+                    { id: 'mode', label: '模式' },
+                    { id: 'weather', label: '天气' },
+                    { id: 'overlay', label: '透视' },
+                  ] as const
+                ).map((tab) => {
+                  const active = mobileConsoleTab === tab.id
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setMobileConsoleTab(tab.id)}
+                      className={`min-h-[26px] rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                        active
+                          ? 'bg-white text-[#1D1D1F] shadow-xs'
+                          : isDarkChrome
+                            ? 'text-[#F5F5F7]'
+                            : 'text-[#424245]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <button
+                type="button"
+                data-action="open-proposal-drawer"
+                onClick={() => setProposalOpen(true)}
+                className="inline-flex min-h-[26px] shrink-0 items-center gap-0.5 rounded-full bg-[#0071E3] px-2.5 py-0.5 text-[11px] font-medium text-white"
+              >
+                <span>查看方案</span>
+                <ArrowRight className="size-3" />
+              </button>
+            </div>
+
+            {mobileConsoleTab === 'time' && (
+              <div className="grid grid-cols-3 gap-1">
+                {TIME_OF_DAY_PRESETS.map((t) => {
+                  const active = activeTimeOfDay === t.id
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleSelectTimeOfDay(t.id)}
+                      className={`flex min-h-[28px] items-center justify-center rounded-xl px-1.5 py-1 text-[11px] font-medium ${
+                        active
+                          ? isDarkChrome
+                            ? 'bg-white text-[#1D1D1F]'
+                            : 'bg-[#1D1D1F] text-white'
+                          : isDarkChrome
+                            ? 'bg-white/10 text-[#F5F5F7]'
+                            : 'bg-black/[0.05] text-[#1D1D1F]'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {mobileConsoleTab === 'mode' && (
+              <div className="grid grid-cols-4 gap-1">
+                {HOME_MODE_PRESETS.map((mode) => {
+                  const active = activeMode === mode.id
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleSelectMode(mode.id)}
+                      className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[11px] font-medium ${
+                        active
+                          ? 'bg-[#0071E3] text-white'
+                          : isDarkChrome
+                            ? 'bg-white/10 text-[#F5F5F7]'
+                            : 'bg-black/[0.05] text-[#1D1D1F]'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {mobileConsoleTab === 'weather' && (
+              <div className="grid grid-cols-4 gap-1">
+                {HOME_WEATHER_PRESETS.map((w) => {
+                  const active = activeWeather === w.id
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleSelectWeather(w.id)}
+                      className={`flex min-h-[28px] items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-medium tabular-nums ${
+                        active
+                          ? isDarkChrome
+                            ? 'bg-white text-[#1D1D1F]'
+                            : 'bg-[#1D1D1F] text-white'
+                          : isDarkChrome
+                            ? 'bg-white/10 text-[#F5F5F7]'
+                            : 'bg-black/[0.05] text-[#1D1D1F]'
+                      }`}
+                    >
+                      <span>{w.label}</span>
+                      <span className="opacity-75">{w.outdoorTempC}°</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {mobileConsoleTab === 'overlay' && (
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    {
+                      label: '墙面透明',
+                      active: translucentWalls,
+                      onClick: handleToggleTranslucentWalls,
+                    },
+                    {
+                      label: '地暖',
+                      active: showFloorHeatingXray,
+                      onClick: handleToggleFloorHeatingXray,
+                    },
+                    {
+                      label: 'Wi-Fi',
+                      active: showWifiCoverage,
+                      onClick: handleToggleWifiCoverage,
+                    },
+                    {
+                      label: '点位',
+                      active: showMepPoints,
+                      onClick: handleToggleMepPoints,
+                    },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    aria-pressed={item.active}
+                    onClick={item.onClick}
+                    className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[11px] font-medium ${
+                      item.active
+                        ? 'bg-[#0071E3] text-white'
+                        : isDarkChrome
+                          ? 'bg-white/10 text-[#F5F5F7]'
+                          : 'bg-black/[0.05] text-[#1D1D1F]'
+                    }`}
+                  >
+                    {item.label}
                   </button>
                 ))}
               </div>
-            </div>
+            )}
           </div>
-        </section>
+        )}
+      </div>
 
-        {/* ══ STAGE 04 · 真实 twin-3d 2D→3D 升维空间（白天 / 夜间 / 暖居水地暖透视 + 鼠标拖拽 360° 旋转） ══ */}
-        <section
-          id="stage-04"
-          ref={(el) => {
-            sectionRefs.current[4] = el
-          }}
-          aria-labelledby="stage-04-title"
-          className="mx-auto flex min-h-[92svh] max-w-[1440px] items-center px-4 py-14 sm:px-8 lg:pr-44"
+      {/* ── 5. 单轨 2D→3D 滚动演进轨道（滚到 100% 即停在 3D 自由探索） ── */}
+      <main>
+        <div
+          ref={trackRef}
+          data-slot="hero-scroll-track"
+          className="pointer-events-none relative z-0 h-[880vh] lg:h-[1080vh]"
+          aria-hidden="true"
+        />
+      </main>
+
+      {/* ── 6. 极简单行底部备案栏（工信部 ICP 备案链接，贴底零重叠） ── */}
+      <footer
+        data-slot="home-icp-footer"
+        className="pointer-events-none fixed inset-x-0 bottom-1.5 z-20 flex justify-center px-4 lg:bottom-2.5"
+      >
+        <p
+          className={`pointer-events-auto flex flex-wrap items-center justify-center gap-x-2 text-[11px] leading-tight ${textSecondary}`}
         >
-          <div
-            className={`pointer-events-auto max-w-[390px] border p-5 backdrop-blur-md sm:p-6 ${cardSurface}`}
-          >
-            <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
-              {STAGE_CHAPTERS[4].eyebrow}
-            </p>
-            <h2
-              id="stage-04-title"
-              className={`mt-2 text-2xl font-semibold tracking-tight ${textPrimary}`}
-            >
-              {STAGE_CHAPTERS[4].title}
-            </h2>
-            <p className={`mt-2.5 text-sm leading-relaxed ${textSecondary}`}>
-              {STAGE_CHAPTERS[4].description}
-            </p>
+          <span>
+            © {new Date().getFullYear()} {COMPANY_NAME}
+          </span>
+          <span aria-hidden="true">·</span>
+          <IcpFilingLink className={`hover:underline underline-offset-2 ${textSecondary}`} />
+        </p>
+      </footer>
 
-            {/* 真实 twin-3d 三态光影与地暖透视一键切换 */}
-            <div className={`mt-4 border-t pt-3.5 ${borderHairline}`}>
-              <p
-                className={`mb-2 font-mono text-[10px] tracking-[0.16em] uppercase ${textSecondary}`}
-              >
-                实时 3D 光影与暖居透视
-              </p>
-              <div className={`grid grid-cols-3 border p-0.5 text-[11px] ${borderHairline}`}>
-                <button
-                  type="button"
-                  onClick={() => setVisualMode3d('day')}
-                  aria-pressed={visualMode3d === 'day'}
-                  className={`inline-flex items-center justify-center gap-1 py-2 font-medium transition-colors ${
-                    visualMode3d === 'day'
-                      ? 'bg-[#B8452A] text-[#FAF7F2]'
-                      : `${textSecondary} hover:${textPrimary}`
-                  }`}
-                >
-                  <Sun className="size-3.5" />
-                  白天自然光
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVisualMode3d('night')}
-                  aria-pressed={visualMode3d === 'night'}
-                  className={`inline-flex items-center justify-center gap-1 py-2 font-medium transition-colors ${
-                    visualMode3d === 'night'
-                      ? 'bg-[#F2EFE8] text-[#141418]'
-                      : `${textSecondary} hover:${textPrimary}`
-                  }`}
-                >
-                  <Moon className="size-3.5" />
-                  夜间暖光
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVisualMode3d('heating')}
-                  aria-pressed={visualMode3d === 'heating'}
-                  className={`inline-flex items-center justify-center gap-1 py-2 font-medium transition-colors ${
-                    visualMode3d === 'heating'
-                      ? 'bg-[#C95A2B] text-[#FAF7F2]'
-                      : `${textSecondary} hover:${textPrimary}`
-                  }`}
-                >
-                  <Flame className="size-3.5" />
-                  地暖透视
-                </button>
-              </div>
-
-              <div
-                className={`mt-2.5 flex items-center justify-between gap-2 text-[11px] ${textSecondary}`}
-              >
-                <span className="inline-flex items-center gap-1">
-                  <Move3d className="size-3.5 text-[#B8452A]" />
-                  右侧画面可直接鼠标拖拽旋转 3D
-                </span>
-                <Link
-                  href="/demo"
-                  className="shrink-0 font-medium text-[#B8452A] underline underline-offset-4"
-                >
-                  全屏控制 →
-                </Link>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ══ STAGE 05 · 点位单源实时报价 ══ */}
-        <section
-          id="stage-05"
-          ref={(el) => {
-            sectionRefs.current[5] = el
-          }}
-          aria-labelledby="stage-05-title"
-          className="mx-auto flex min-h-[84svh] max-w-[1440px] items-center px-4 py-14 sm:px-8 lg:pr-44"
+      {/* ── 7. Apple 滑出式交付方案抽屉（报价行与十区卡片均可点击直达 3D 房间聚焦） ── */}
+      {proposalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="proposal-drawer-title"
+          data-slot="proposal-drawer"
+          className="fixed inset-0 z-50 flex items-end justify-end lg:items-stretch"
         >
+          {/* 半透明深色遮罩：点击即关 */}
           <div
-            className={`pointer-events-auto max-w-[390px] border p-5 backdrop-blur-md sm:p-6 ${cardSurface}`}
+            data-slot="proposal-drawer-backdrop"
+            onClick={() => setProposalOpen(false)}
+            className="fixed inset-0 bg-black/40 backdrop-blur-[4px]"
+            aria-hidden="true"
+          />
+
+          {/* 不透明纯净 Apple 抽屉面板 */}
+          <div
+            className={`relative z-10 flex max-h-[86svh] w-full flex-col overflow-hidden rounded-t-[24px] shadow-[0_24px_80px_rgba(0,0,0,0.28)] lg:h-full lg:max-h-none lg:max-w-[680px] lg:rounded-none lg:rounded-l-[24px] ${
+              isDarkChrome
+                ? 'border-t border-white/[0.12] bg-[#1C1C1E] text-[#F5F5F7] lg:border-t-0 lg:border-l'
+                : 'border-t border-black/[0.08] bg-white text-[#1D1D1F] lg:border-t-0 lg:border-l'
+            }`}
           >
-            <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
-              {STAGE_CHAPTERS[5].eyebrow}
-            </p>
-            <h2
-              id="stage-05-title"
-              className={`mt-2 text-2xl font-semibold tracking-tight ${textPrimary}`}
+            {/* 抽屉吸顶标题栏 */}
+            <div
+              className={`flex items-start justify-between gap-4 border-b px-5 py-4 sm:px-7 sm:py-5 ${
+                isDarkChrome ? 'border-white/[0.1]' : 'border-black/[0.08]'
+              }`}
             >
-              {STAGE_CHAPTERS[5].title}
-            </h2>
-            <p className={`mt-2.5 text-sm leading-relaxed ${textSecondary}`}>
-              {STAGE_CHAPTERS[5].description}
-            </p>
-
-            <div className={`mt-4 space-y-2.5 border-t pt-3.5 ${borderHairline}`}>
-              <div className={`grid grid-cols-2 border p-0.5 text-xs ${borderHairline}`}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuoteMode('owner')
-                    setQuoteDrawerOpen(true)
-                    setSelectedRoomId(null)
-                  }}
-                  className={`py-1.5 font-medium transition-colors ${
-                    quoteMode === 'owner'
-                      ? 'bg-[#B8452A] text-[#FAF7F2]'
-                      : `${textSecondary} hover:${textPrimary}`
-                  }`}
+              <div>
+                <p className={`text-[12px] font-semibold tracking-tight ${accentText}`}>
+                  {REFERENCE_RESIDENCE_META.name} · {REFERENCE_RESIDENCE_META.areaSqm.toFixed(1)} m²
+                  · {REFERENCE_RESIDENCE_META.roomCount} 间功能区
+                </p>
+                <h2
+                  id="proposal-drawer-title"
+                  className="mt-1 text-[20px] leading-snug font-semibold tracking-[-0.02em] sm:text-[22px]"
                 >
-                  业主参考价 · {formatCny(referenceTotal)}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuoteMode('integrator')
-                    setQuoteDrawerOpen(true)
-                    setSelectedRoomId(null)
-                  }}
-                  className={`py-1.5 font-medium transition-colors ${
-                    quoteMode === 'integrator'
-                      ? 'bg-[#1D1D1F] text-[#FAF7F2]'
-                      : `${textSecondary} hover:${textPrimary}`
-                  }`}
-                >
-                  集成商留白报价
-                </button>
+                  全屋智能交付方案
+                </h2>
               </div>
-
               <button
                 type="button"
-                onClick={() => {
-                  setQuoteDrawerOpen((v) => !v)
-                  setSelectedRoomId(null)
-                  setQuoteDismissed(false)
-                }}
-                className={`flex w-full items-center justify-center gap-2 border px-4 py-2 text-xs font-medium transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
+                aria-label="关闭方案抽屉"
+                onClick={() => setProposalOpen(false)}
+                className={`inline-flex size-9 shrink-0 items-center justify-center rounded-full ${
+                  isDarkChrome
+                    ? 'bg-white/10 text-[#F5F5F7] hover:bg-white/20'
+                    : 'bg-black/[0.06] text-[#1D1D1F] hover:bg-black/[0.12]'
+                }`}
               >
-                <FileSpreadsheet className="size-3.5" />
-                {quoteDrawerOpen
-                  ? '收起 10.7m×10.6m 改善三居完整报价清单'
-                  : '展开 10.7m×10.6m 改善三居完整报价清单'}
+                <X className="size-4" />
               </button>
             </div>
-          </div>
-        </section>
 
-        {/* ══ STAGE 06 · 尾页总览：两大核心选择 + #desktop 专业版桌面端 ══ */}
-        <section
-          id="stage-06"
-          ref={(el) => {
-            sectionRefs.current[6] = el
-          }}
-          aria-labelledby="closing-title"
-          className="mx-auto max-w-[1160px] px-4 pt-16 pb-24 sm:px-8 sm:pt-24"
-        >
-          <div
-            className={`pointer-events-auto border p-6 backdrop-blur-xl sm:p-10 lg:p-12 ${cardSurface}`}
-          >
-            <div className="max-w-2xl">
-              <p className="font-mono text-[11px] tracking-[0.22em] text-[#B8452A] uppercase">
-                {STAGE_CHAPTERS[6].eyebrow}
-              </p>
-              <h2
-                id="closing-title"
-                className={`mt-3 text-3xl leading-[1.18] font-semibold tracking-tight sm:text-4xl ${textPrimary}`}
-              >
-                {STAGE_CHAPTERS[6].title}
-              </h2>
-              <p className={`mt-3.5 text-sm leading-relaxed sm:text-base ${textSecondary}`}>
-                {STAGE_CHAPTERS[6].description}
-              </p>
-            </div>
+            {/* 抽屉主体可滚动区域 */}
+            <div className="flex-1 space-y-8 overflow-y-auto overscroll-contain px-5 py-6 sm:px-7">
+              {/* 7a. 顶部行动按钮 */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  href="/express"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#0071E3] px-5 py-2 text-[13.5px] font-medium text-white shadow-xs hover:bg-[#0077ED]"
+                >
+                  <Sparkles className="size-4" />
+                  <span>用我的平面图做一套</span>
+                  <ArrowRight className="size-4" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProposalOpen(false)
+                    if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
+                      scrollToProgress(1.0)
+                    }
+                  }}
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-4 py-2 text-[13.5px] font-medium ${
+                    isDarkChrome
+                      ? 'border-white/15 bg-white/8 text-[#F5F5F7] hover:bg-white/14'
+                      : 'border-black/10 bg-[#F5F5F7] text-[#1D1D1F] hover:bg-black/[0.08]'
+                  }`}
+                >
+                  <Move3d className={`size-4 ${accentText}`} />
+                  <span>返回 3D 自由探索</span>
+                </button>
+              </div>
 
-            {/* 两大核心选择：进入示例项目（3D 空间） vs 开始创建我的项目（上传平面图） */}
-            <div className="mt-7 grid gap-4 md:grid-cols-2">
-              <Link
-                href="/demo"
-                className={`group flex flex-col justify-between border p-6 transition-all hover:border-[#B8452A] ${borderHairline} ${
-                  isDarkStage ? 'bg-[#1F2026]/90' : 'bg-[#F8F5EE]/92'
+              {/* 7b. 单源实时智能报价表（点击任意行自动聚焦对应 3D 房间） */}
+              <section aria-labelledby="drawer-quote-heading">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h3
+                      id="drawer-quote-heading"
+                      className="text-[17px] font-semibold tracking-[-0.015em]"
+                    >
+                      分系统智能报价清单
+                    </h3>
+                    <p className={`mt-0.5 text-[12.5px] ${textSecondary}`}>
+                      点击任意配置行即可在 3D 空间定位对应房间；集成商版一键切为留白「待定价」。
+                    </p>
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="报价模式切换"
+                    className={`inline-flex shrink-0 self-start rounded-full p-1 ${
+                      isDarkChrome ? 'bg-white/10' : 'bg-[#F5F5F7]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={quoteMode === 'owner'}
+                      onClick={() => setQuoteMode('owner')}
+                      className={`min-h-[32px] rounded-full px-3.5 py-1 text-[12.5px] font-medium ${
+                        quoteMode === 'owner' ? 'bg-white text-[#1D1D1F] shadow-xs' : textSecondary
+                      }`}
+                    >
+                      业主参考价{' '}
+                      <span className="ml-0.5 font-semibold text-[#0071E3] tabular-nums">
+                        {formatCny(referenceTotal)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={quoteMode === 'integrator'}
+                      onClick={() => setQuoteMode('integrator')}
+                      className={`min-h-[32px] rounded-full px-3.5 py-1 text-[12.5px] font-medium ${
+                        quoteMode === 'integrator'
+                          ? 'bg-white text-[#1D1D1F] shadow-xs'
+                          : textSecondary
+                      }`}
+                    >
+                      集成商留白报价
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  className={`mt-4 overflow-hidden rounded-2xl border ${
+                    isDarkChrome ? 'border-white/[0.1]' : 'border-black/[0.08]'
+                  }`}
+                >
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[520px] border-collapse text-left">
+                      <thead>
+                        <tr
+                          className={`border-b text-[11.5px] font-medium ${
+                            isDarkChrome
+                              ? 'border-white/[0.1] bg-white/[0.04] text-[#C7C7CC]'
+                              : 'border-black/[0.06] bg-[#FAFAFC] text-[#6E6E73]'
+                          }`}
+                        >
+                          <th className="py-2.5 pr-2 pl-4">子系统</th>
+                          <th className="px-2 py-2.5">配置名称与规格</th>
+                          <th className="px-2 py-2.5 text-right">数量</th>
+                          <th className="py-2.5 pr-4 pl-2 text-right">
+                            {quoteMode === 'owner' ? '参考小计' : '留白报价'}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody
+                        className={`divide-y text-[13px] ${
+                          isDarkChrome ? 'divide-white/[0.08]' : 'divide-black/[0.06]'
+                        }`}
+                      >
+                        {REFERENCE_RESIDENCE_QUOTE_ITEMS.map((row) => {
+                          const sub = SUBSYSTEM_MAP.get(row.subsystem)
+                          const roomName = ROOM_MAP.get(row.primaryRoomId)?.name
+                          const subtotal = row.qty * row.referenceUnitPrice
+                          return (
+                            <tr
+                              key={row.id}
+                              data-focus-room={row.primaryRoomId}
+                              onClick={() => handleFocusRoom(row.primaryRoomId)}
+                              className={`group cursor-pointer transition-colors ${
+                                isDarkChrome ? 'hover:bg-white/[0.06]' : 'hover:bg-[#0071E3]/[0.04]'
+                              }`}
+                            >
+                              <td className="py-2.5 pr-2 pl-4 whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1.5 text-[12px] font-medium">
+                                  <span
+                                    className="size-2 rounded-full"
+                                    style={{ backgroundColor: sub?.colorHex ?? '#0071E3' }}
+                                    aria-hidden="true"
+                                  />
+                                  {row.systemName}
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5">
+                                <div className="flex items-center gap-1.5 font-medium">
+                                  <span>{row.productName}</span>
+                                  <span
+                                    className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium opacity-75 group-hover:opacity-100 ${accentText} ${
+                                      isDarkChrome ? 'bg-white/[0.08]' : 'bg-[#0071E3]/[0.08]'
+                                    }`}
+                                  >
+                                    <MapPin className="size-2.5" />
+                                    <span>{roomName ? `定位${roomName}` : '定位房间'}</span>
+                                  </span>
+                                </div>
+                                <div className={`mt-0.5 text-[11.5px] ${textSecondary}`}>
+                                  {row.spec}
+                                </div>
+                              </td>
+                              <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums">
+                                {row.qty} {row.unit}
+                              </td>
+                              <td className="py-2.5 pr-4 pl-2 text-right font-semibold whitespace-nowrap tabular-nums">
+                                {quoteMode === 'owner' ? (
+                                  formatCny(subtotal)
+                                ) : (
+                                  <span
+                                    className={`inline-block rounded-md px-2 py-0.5 text-[11.5px] font-medium ${
+                                      isDarkChrome
+                                        ? 'bg-white/10 text-[#C7C7CC]'
+                                        : 'bg-[#F5F5F7] text-[#6E6E73]'
+                                    }`}
+                                  >
+                                    待定价
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr
+                          className={`border-t ${
+                            isDarkChrome
+                              ? 'border-white/[0.1] bg-white/[0.04]'
+                              : 'border-black/[0.08] bg-[#FAFAFC]'
+                          }`}
+                        >
+                          <td colSpan={3} className="py-3 pr-2 pl-4 text-[13px] font-semibold">
+                            {quoteMode === 'owner'
+                              ? '全屋 10 区参考预算合计（不含主材施工费）'
+                              : '集成商留白报价合计（可直接填入渠道价发给业主）'}
+                          </td>
+                          <td
+                            className={`py-3 pr-4 pl-2 text-right text-[16px] font-semibold tabular-nums ${accentText}`}
+                          >
+                            {quoteMode === 'owner' ? formatCny(referenceTotal) : '待填入报价'}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              </section>
+
+              {/* 7c. 全屋 10 间功能区点位与场景档案（点击任意房间卡片平滑飞向 3D 对应房间） */}
+              <section aria-labelledby="drawer-rooms-heading">
+                <h3
+                  id="drawer-rooms-heading"
+                  className="text-[17px] font-semibold tracking-[-0.015em]"
+                >
+                  十区空间与智能点位档案
+                </h3>
+                <p className={`mt-0.5 text-[12.5px] ${textSecondary}`}>
+                  点击任意功能区卡片，自动收起抽屉并在 3D 空间中平滑聚焦至该房间。
+                </p>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  {REFERENCE_RESIDENCE_ROOMS.map((room) => {
+                    const isFocused = focusedRoomId === room.id
+                    return (
+                      <button
+                        key={room.id}
+                        type="button"
+                        data-focus-room={room.id}
+                        onClick={() => handleFocusRoom(room.id)}
+                        className={`group rounded-2xl border p-4 text-left transition-colors ${
+                          isFocused
+                            ? 'border-[#0071E3] bg-[#0071E3]/[0.06]'
+                            : isDarkChrome
+                              ? 'border-white/[0.1] bg-white/[0.03] hover:border-white/25 hover:bg-white/[0.06]'
+                              : 'border-black/[0.07] bg-[#FAFAFC] hover:border-[#0071E3]/40 hover:bg-[#0071E3]/[0.03]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-baseline gap-2">
+                            <h4 className="text-[14px] font-semibold">{room.name}</h4>
+                            <span
+                              className={`text-[11.5px] font-medium tabular-nums ${textSecondary}`}
+                            >
+                              {room.areaSqm.toFixed(1)} m²
+                            </span>
+                          </div>
+                          <span
+                            className={`inline-flex items-center gap-0.5 text-[11px] font-medium ${accentText}`}
+                          >
+                            <MapPin className="size-3" />
+                            <span>定位房间</span>
+                          </span>
+                        </div>
+                        <p className={`mt-0.5 text-[11.5px] font-medium ${accentText}`}>
+                          {room.sceneLabel}
+                        </p>
+                        <p className={`mt-1.5 text-[12px] leading-relaxed ${textSecondary}`}>
+                          {room.sceneSummary}
+                        </p>
+                        <ul className="mt-2.5 flex flex-wrap gap-1.5">
+                          {room.devices.map((dev) => (
+                            <li
+                              key={`${room.id}-${dev.label}`}
+                              className={`rounded-full px-2 py-0.5 text-[11px] ${
+                                isDarkChrome
+                                  ? 'bg-white/[0.08] text-[#E5E5EA]'
+                                  : 'bg-white text-[#424245] ring-1 ring-black/[0.06]'
+                              }`}
+                            >
+                              {dev.label} ×{dev.qty}
+                            </li>
+                          ))}
+                        </ul>
+                      </button>
+                    )
+                  })}
+                </div>
+              </section>
+
+              {/* 7d. 6 步全流程语义概览 */}
+              <section aria-labelledby="drawer-pillars-heading">
+                <h3
+                  id="drawer-pillars-heading"
+                  className="text-[17px] font-semibold tracking-[-0.015em]"
+                >
+                  从一张平面图到整套交付
+                </h3>
+                <ol className="mt-3 grid gap-2.5 sm:grid-cols-3">
+                  {WORKFLOW_PILLARS.map((step) => (
+                    <li
+                      key={step.code}
+                      className={`rounded-xl border p-3.5 ${
+                        isDarkChrome
+                          ? 'border-white/[0.1] bg-white/[0.03]'
+                          : 'border-black/[0.07] bg-[#FAFAFC]'
+                      }`}
+                    >
+                      <span className={`text-[11px] font-semibold tabular-nums ${accentText}`}>
+                        {step.code}
+                      </span>
+                      <div className="mt-1 text-[13px] font-semibold">{step.title}</div>
+                      <p className={`mt-0.5 text-[11.5px] leading-relaxed ${textSecondary}`}>
+                        {step.detail}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+
+              {/* 7e. 专业桌面端与微信咨询 */}
+              <section
+                aria-labelledby="drawer-desktop-heading"
+                className={`grid gap-5 rounded-2xl border p-5 sm:grid-cols-[minmax(0,1fr)_168px] sm:items-center ${
+                  isDarkChrome
+                    ? 'border-white/[0.1] bg-white/[0.03]'
+                    : 'border-black/[0.08] bg-[#F5F5F7]'
                 }`}
               >
                 <div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[11px] tracking-[0.18em] text-[#B8452A] uppercase">
-                      OPTION 01 · LIVE 3D DEMO
-                    </span>
-                    <Box className="size-5 text-[#B8452A]" />
-                  </div>
-                  <h3 className={`mt-3 text-xl font-semibold tracking-tight ${textPrimary}`}>
-                    进入示例项目（3D 空间）
-                  </h3>
-                  <p className={`mt-2 text-xs leading-relaxed sm:text-sm ${textSecondary}`}>
-                    免登录直接全屏漫游 10.7m×10.6m 改善三居真 3D
-                    空间，自由控制全屋灯光、昼夜天气、水地暖透视、2D 点位与报价清单。
+                  <p className={`text-[11.5px] font-semibold ${accentText}`}>
+                    PRO WORKSTATION{desktopVersion ? ` · v${desktopVersion}` : ''}
                   </p>
-                </div>
-                <div className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-[#B8452A]">
-                  <span>立即漫游真 3D 空间</span>
-                  <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
-                </div>
-              </Link>
-
-              <Link
-                href="/express"
-                className="group flex flex-col justify-between border border-[#B8452A] bg-[#B8452A] p-6 text-[#FAF7F2] transition-opacity hover:opacity-95"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[11px] tracking-[0.18em] text-[#FAF7F2]/80 uppercase">
-                      OPTION 02 · START YOUR PLAN
-                    </span>
-                    <Sparkles className="size-5 text-[#FAF7F2]" />
-                  </div>
-                  <h3 className="mt-3 text-xl font-semibold tracking-tight text-[#FAF7F2]">
-                    开始创建我的项目（上传平面图）
+                  <h3 id="drawer-desktop-heading" className="mt-1 text-[16px] font-semibold">
+                    {APP_NAME} 专业桌面端
                   </h3>
-                  <p className="mt-2 text-xs leading-relaxed text-[#FAF7F2]/85 sm:text-sm">
-                    上传你手头的户型图或 CAD 截图，浏览器内自动规范化、布点位、生成 3D
-                    空间与业主/集成商双版报价单。
+                  <p className={`mt-1.5 text-[12.5px] leading-relaxed ${textSecondary}`}>
+                    面向全屋智能设计师与系统集成商：本地离线 3D 工作台、自定义渠道价格库、多版式 PDF
+                    交付书与施工点位 CAD 一键导出。
                   </p>
+                  <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                    <Link
+                      href="/download"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#0071E3] px-4 py-1.5 text-[12.5px] font-medium text-white hover:bg-[#0077ED]"
+                    >
+                      <Download className="size-3.5" />
+                      <span>下载专业版</span>
+                    </Link>
+                    {hasDesktopRelease && winAsset && (
+                      <a
+                        href={`${DESKTOP_DOWNLOADS_PATH}/latest/windows`}
+                        className={`inline-flex min-h-[36px] items-center gap-1 rounded-full border px-3.5 py-1.5 text-[12px] font-medium ${
+                          isDarkChrome
+                            ? 'border-white/15 bg-white/8 text-[#F5F5F7]'
+                            : 'border-black/10 bg-white text-[#1D1D1F]'
+                        }`}
+                      >
+                        <span>Windows</span>
+                        <span className={`text-[11px] ${textSecondary}`}>
+                          {formatBytes(winAsset.size)}
+                        </span>
+                      </a>
+                    )}
+                    {hasDesktopRelease && macArmAsset && (
+                      <a
+                        href={`${DESKTOP_DOWNLOADS_PATH}/latest/mac-arm64`}
+                        className={`inline-flex min-h-[36px] items-center gap-1 rounded-full border px-3.5 py-1.5 text-[12px] font-medium ${
+                          isDarkChrome
+                            ? 'border-white/15 bg-white/8 text-[#F5F5F7]'
+                            : 'border-black/10 bg-white text-[#1D1D1F]'
+                        }`}
+                      >
+                        <span>macOS (Apple)</span>
+                      </a>
+                    )}
+                  </div>
                 </div>
-                <div className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-[#FAF7F2]">
-                  <span>上传平面图 · 网页极速出方案</span>
-                  <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
-                </div>
-              </Link>
-            </div>
 
-            {desktopAllowed && (
-              <div className="mt-4">
-                <Link
-                  href="/projects"
-                  className={`inline-flex items-center gap-2 border px-5 py-2.5 text-sm font-medium transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
+                <div
+                  className={`flex flex-col items-center rounded-xl border p-3.5 text-center ${
+                    isDarkChrome
+                      ? 'border-white/[0.1] bg-[#2C2C2E]'
+                      : 'border-black/[0.06] bg-white'
+                  }`}
                 >
-                  <Layers className="size-4" />
-                  进入工作台
-                  <ArrowRight className="size-4" />
-                </Link>
-              </div>
-            )}
-
-            {/* ── #desktop 专业版桌面端下载区块（严格保持 e2e/smoke.mjs 发布状态契约） ── */}
-            <div id="desktop" className={`mt-9 border-t pt-7 ${borderHairline}`}>
-              <div className="grid items-center gap-6 lg:grid-cols-[1fr_auto]">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[11px] tracking-[0.18em] text-[#B8452A] uppercase">
-                      FMKJ PRO DESKTOP
-                    </span>
-                    {desktopVersion && (
-                      <span
-                        className={`border px-1.5 py-0.5 font-mono text-[10px] ${borderHairline} ${textSecondary}`}
-                      >
-                        v{desktopVersion}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className={`text-lg font-semibold tracking-tight ${textPrimary}`}>
-                    面向专业设计师与全屋智能集成商的桌面工作台
-                  </h3>
-                  <p className={`max-w-2xl text-xs leading-relaxed sm:text-sm ${textSecondary}`}>
-                    完整支持多楼层大宅点位、8 章横版客户提案、6
-                    种报价版式、施工合同与水电交底打包导出，并享独立桌面性能与私有产品库管理。
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-2.5 pt-2">
-                    {hasDesktopRelease ? (
-                      <>
-                        {winAsset && (
-                          <a
-                            href={`${DESKTOP_DOWNLOADS_PATH}/latest/windows`}
-                            className={`inline-flex items-center gap-2 border px-4 py-2 text-xs font-medium transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
-                          >
-                            <Download className="size-3.5" />
-                            <span>Windows 安装包</span>
-                            <span className={`font-mono text-[10px] ${textSecondary}`}>
-                              {formatBytes(winAsset.size)}
-                            </span>
-                          </a>
-                        )}
-                        {macArmAsset && (
-                          <a
-                            href={`${DESKTOP_DOWNLOADS_PATH}/latest/mac-arm64`}
-                            className={`inline-flex items-center gap-2 border px-4 py-2 text-xs font-medium transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
-                          >
-                            <Download className="size-3.5" />
-                            <span>macOS (Apple 芯片)</span>
-                            <span className={`font-mono text-[10px] ${textSecondary}`}>
-                              {formatBytes(macArmAsset.size)}
-                            </span>
-                          </a>
-                        )}
-                        {macX64Asset && (
-                          <a
-                            href={`${DESKTOP_DOWNLOADS_PATH}/latest/mac-x64`}
-                            className={`inline-flex items-center gap-2 border px-4 py-2 text-xs font-medium transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
-                          >
-                            <Download className="size-3.5" />
-                            <span>macOS (Intel)</span>
-                            <span className={`font-mono text-[10px] ${textSecondary}`}>
-                              {formatBytes(macX64Asset.size)}
-                            </span>
-                          </a>
-                        )}
-                        {macFallbackAsset && (
-                          <a
-                            href={`${DESKTOP_DOWNLOADS_PATH}/latest/mac-arm64`}
-                            className={`inline-flex items-center gap-2 border px-4 py-2 text-xs font-medium transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
-                          >
-                            <Download className="size-3.5" />
-                            <span>macOS 安装包</span>
-                            <span className={`font-mono text-[10px] ${textSecondary}`}>
-                              {formatBytes(macFallbackAsset.size)}
-                            </span>
-                          </a>
-                        )}
-                        <Link
-                          href="/download"
-                          className={`inline-flex items-center gap-1 px-2 py-2 text-xs font-medium ${textSecondary} hover:text-[#B8452A]`}
-                        >
-                          全部版本与安装说明
-                          <ArrowRight className="size-3.5" />
-                        </Link>
-                      </>
-                    ) : (
-                      <Link
-                        href="/download"
-                        className={`inline-flex items-center gap-2 border px-4 py-2 text-xs font-medium transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
-                      >
-                        <Download className="size-3.5" />
-                        查看桌面端下载页
-                        <ArrowRight className="size-3.5" />
-                      </Link>
-                    )}
-                  </div>
-                </div>
-
-                <div className={`flex items-center gap-3.5 border p-3 ${borderHairline}`}>
-                  <div className="shrink-0 bg-white p-1.5">
+                  <div className="relative size-28 overflow-hidden rounded-lg bg-white p-1">
                     <Image
                       src={wechatQrUrl}
                       alt={wechatQrCaption}
-                      width={76}
-                      height={76}
+                      fill
+                      sizes="112px"
+                      className="object-contain"
                       unoptimized
-                      className="size-[76px] object-contain"
                     />
                   </div>
-                  <div className="space-y-1 text-xs">
-                    <p className="font-semibold">{wechatQrCaption}</p>
-                    <p className={`text-[11px] leading-relaxed ${textSecondary}`}>
-                      领专业版体验码
-                      <br />
-                      部署与团队合作咨询
-                    </p>
-                  </div>
+                  <p className={`mt-2 text-[11.5px] leading-snug ${textSecondary}`}>
+                    {wechatQrCaption}
+                  </p>
                 </div>
-              </div>
+              </section>
             </div>
-
-            {/* 建筑图签式极简页脚 */}
-            <footer
-              className={`mt-7 flex flex-wrap items-center justify-between gap-4 border-t pt-5 text-xs ${borderHairline} ${textSecondary}`}
-            >
-              <div className="flex items-center gap-2">
-                <span className="inline-block size-2 bg-[#B8452A]" aria-hidden="true" />
-                <span className={`font-medium ${textPrimary}`}>{APP_NAME}</span>
-                <span>· {COMPANY_NAME}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-4">
-                <Link href="/demo" className="hover:text-[#B8452A]">
-                  3D 示例空间
-                </Link>
-                <Link href="/express" className="hover:text-[#B8452A]">
-                  极速出方案
-                </Link>
-                <Link href="/download" className="hover:text-[#B8452A]">
-                  桌面专业版
-                </Link>
-                <Link href="/catalog" className="hover:text-[#B8452A]">
-                  产品库
-                </Link>
-              </div>
-            </footer>
           </div>
-        </section>
-      </main>
+        </div>
+      )}
     </div>
   )
 }

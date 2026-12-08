@@ -4,8 +4,10 @@ export const APP_NAME = '繁梦空间'
 export const APP_NAME_EN = 'Dream Space'
 /** 公司名称（品牌标识与版权信息使用） */
 export const COMPANY_NAME = '繁梦空间智能信息技术'
-/** 网站 ICP 备案号（工信部备案链接与公开页脚展示使用） */
+/** 网站 ICP 备案号（工信部备案链接与公开页脚展示使用；不渲染于打印稿与 3D iframe 内） */
 export const ICP_FILING = '湘ICP备2026019710号-1'
+/** 兼容别名，统一指向 ICP_FILING */
+export const ICP_FILING_NUMBER = ICP_FILING
 /** 工信部备案查询官网链接 */
 export const ICP_FILING_URL = 'https://beian.miit.gov.cn/'
 export const APP_TAGLINE = '智能家居设计报价'

@@ -326,6 +326,11 @@ export const eeveeInboundMessageSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
+    kind: z.literal('eevee:set_hero_progress'),
+    progress: z.number().min(0).max(1),
+  }),
+  z.object({
+    protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
     kind: z.literal('eevee:set_hero_stage'),
     stage: z.enum([
       'plan_2d',
@@ -447,6 +452,11 @@ export type EeveeInboundMessage =
       protocol?: typeof EEVEE_PROTOCOL_VERSION;
       kind: 'eevee:set_scene';
       sceneId: 'home' | 'warm_vibe' | 'soft_glow' | 'cinema' | 'bright' | 'night' | 'away';
+    }
+  | {
+      protocol?: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'eevee:set_hero_progress';
+      progress: number;
     }
   | {
       protocol?: typeof EEVEE_PROTOCOL_VERSION;

@@ -104,6 +104,9 @@ export interface StudioEngineSnapshot {
   showEdges: boolean;
   showAnnotations: boolean;
   visualFlagsSeq: number;
+  /** 官网首页连续滚轮进度（0..1，null 表示非连续滚轮模式） */
+  heroProgress: number | null;
+  heroProgressSeq: number;
 }
 
 export interface StudioEngineOptions {
@@ -316,6 +319,7 @@ export class FloorPlanStudioEngine {
   private readonly bindings: EntityBindingRegistry;
   private transport: EeveeTransportAdapter | null = null;
   private listeners = new Set<(snap: StudioEngineSnapshot) => void>();
+  private heroProgressListeners = new Set<(progress: number) => void>();
   private intentSeq = 1;
   private pendingIntents = new Map<string, PendingIntentEntry>();
   private lastCommandNotice: CommandNotice | null = null;
@@ -335,6 +339,8 @@ export class FloorPlanStudioEngine {
   private showEdges = false;
   private showAnnotations = true;
   private visualFlagsSeq = 0;
+  private heroProgress: number | null = null;
+  private heroProgressSeq = 0;
 
   constructor(options: StudioEngineOptions) {
     this.plan = options.initialPlan;
@@ -398,6 +404,8 @@ export class FloorPlanStudioEngine {
       showEdges: this.showEdges,
       showAnnotations: this.showAnnotations,
       visualFlagsSeq: this.visualFlagsSeq,
+      heroProgress: this.heroProgress,
+      heroProgressSeq: this.heroProgressSeq,
     };
   }
 
@@ -405,6 +413,14 @@ export class FloorPlanStudioEngine {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  /** 官网连续滚轮高频进度零重渲染直通订阅（直接驱动 ref 与 WebGL rAF，不触发 React setSnapshot） */
+  subscribeHeroProgress(listener: (progress: number) => void): () => void {
+    this.heroProgressListeners.add(listener);
+    return () => {
+      this.heroProgressListeners.delete(listener);
     };
   }
 
@@ -833,7 +849,22 @@ export class FloorPlanStudioEngine {
         this.notify();
         return;
 
+      case 'eevee:set_hero_progress': {
+        const clamped = Math.max(0, Math.min(1, msg.progress));
+        this.heroProgress = clamped;
+        this.heroProgressSeq += 1;
+        if (this.heroProgressListeners.size > 0) {
+          for (const fn of this.heroProgressListeners) {
+            fn(clamped);
+          }
+        } else {
+          this.notify();
+        }
+        return;
+      }
+
       case 'eevee:set_hero_stage': {
+        this.heroProgress = null;
         const dur = msg.durationSec;
         this.activeRoomId = 'all';
         if (msg.stage === 'plan_2d') {
@@ -1058,7 +1089,9 @@ export class FloorPlanStudioEngine {
       case 'eevee:camera_focus':
         if (msg.roomId !== undefined) this.activeRoomId = msg.roomId;
         if (msg.preset !== undefined) this.cameraPreset = msg.preset;
-        this.cameraRequestSeq += 1;
+        if (msg.preset !== undefined || msg.roomId === 'all' || msg.roomId === undefined) {
+          this.cameraRequestSeq += 1;
+        }
         this.notify();
         return;
 
@@ -1190,7 +1223,35 @@ export class FloorPlanStudioEngine {
         roomId: ptMeta.roomId,
         roomName: ptMeta.roomName ?? null,
       });
-    } else if (itemId === null && Object.keys(this.eeveePointMetaByPointId).length > 0) {
+    } else if (itemId !== null && Object.keys(this.eeveePointMetaByPointId).length === 0) {
+      const resolved = this.compiled.resolvedItems.find((it) => it.spec.id === itemId);
+      if (resolved && resolved.asset.category === 'mep') {
+        const targetRoomId = resolved.spec.roomId ?? roomId ?? null;
+        const roomMetric = targetRoomId
+          ? this.compiled.roomMetrics.find((rm) => rm.id === targetRoomId)
+          : undefined;
+        this.emitOutbound({
+          protocol: EEVEE_PROTOCOL_VERSION,
+          kind: 'twin:point_selected',
+          pointId: resolved.spec.id,
+          deviceType: resolved.asset.id,
+          deviceLabel: resolved.spec.label ?? resolved.asset.nameZh,
+          categoryName: '智能与强弱电点位',
+          productId: null,
+          productName: resolved.spec.label ?? resolved.asset.nameZh,
+          productModel: null,
+          brandName: null,
+          productImageUrl: null,
+          unitPrice: null,
+          quoteId: null,
+          quoteItemId: null,
+          quoteQty: null,
+          itemId: resolved.spec.id,
+          roomId: targetRoomId,
+          roomName: roomMetric?.name ?? null,
+        });
+      }
+    } else if (itemId === null) {
       this.emitOutbound({
         protocol: EEVEE_PROTOCOL_VERSION,
         kind: 'twin:point_selected',
@@ -1258,5 +1319,6 @@ export class FloorPlanStudioEngine {
     this.clearAllPending();
     this.disconnectTransport();
     this.listeners.clear();
+    this.heroProgressListeners.clear();
   }
 }

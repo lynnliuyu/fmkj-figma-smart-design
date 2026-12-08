@@ -18,7 +18,9 @@ const STAR_COUNT = 240;
 const CLOUD_COUNT = 12;
 const RAIN_COUNT = 750;
 const RIPPLE_COUNT = 14;
-const SNOW_COUNT = 850;
+const SNOW_COUNT = 520;
+const SNOW_FINE_COUNT = 260;
+const SNOW_BOKEH_COUNT = 110;
 const MIST_COUNT = 9;
 
 const FOG_COLORS: Record<StudioTheme, number> = {
@@ -53,31 +55,33 @@ const CLOUD_STYLES: Record<
 };
 
 const RAIN_STREAK_COLORS: Record<StudioTheme, { color: number; opacity: number }> = {
-  night: { color: 0xd2d6dc, opacity: 0.38 },
-  mist: { color: 0xe6e8ec, opacity: 0.42 },
-  sunny: { color: 0xeeeff2, opacity: 0.44 },
-  sunset: { color: 0xfde6c4, opacity: 0.38 },
+  night: { color: 0xdbe4f0, opacity: 0.44 },
+  mist: { color: 0xe6e8ec, opacity: 0.46 },
+  // 日间浅底专用清透银灰蓝渐隐雨丝
+  sunny: { color: 0x6283a6, opacity: 0.54 },
+  sunset: { color: 0xfde2bc, opacity: 0.48 },
 };
 
 const RIPPLE_COLORS: Record<StudioTheme, number> = {
-  night: 0xcfd3da,
+  night: 0xd6dce6,
   mist: 0xe8eaee,
-  sunny: 0xf4f5f7,
-  sunset: 0xfde68a,
+  sunny: 0x5c82ab,
+  sunset: 0xfde6a2,
 };
 
 const SNOW_COLORS: Record<StudioTheme, number> = {
-  night: 0xeeeef2,
+  night: 0xf4f7fc,
   mist: 0xf8f9fb,
+  // 日间改用清透纯白核心 + 淡雾蓝柔和光晕贴图，彻底告别深蓝波点感
   sunny: 0xffffff,
-  sunset: 0xfff1e6,
+  sunset: 0xfff3e6,
 };
 
 const MIST_COLORS: Record<StudioTheme, number> = {
-  night: 0x72757c,
-  mist: 0xe2e4e8,
-  sunny: 0xedeef2,
-  sunset: 0xd9b394,
+  night: 0x767c86,
+  mist: 0xe4e6eb,
+  sunny: 0xb2c3d4,
+  sunset: 0xdfb998,
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -233,11 +237,29 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
     ])
   );
   const cloudPuffTex = trackTex(createCloudPuffTexture());
+  const snowBokehDayTex = trackTex(
+    createSoftRadialTexture(96, [
+      [0.0, 'rgba(255, 255, 255, 1.0)'],
+      [0.28, 'rgba(244, 250, 255, 0.92)'],
+      [0.54, 'rgba(154, 188, 224, 0.56)'],
+      [0.8, 'rgba(142, 178, 218, 0.18)'],
+      [1.0, 'rgba(136, 174, 216, 0.0)'],
+    ])
+  );
+  const snowBokehDarkTex = trackTex(
+    createSoftRadialTexture(96, [
+      [0.0, 'rgba(255, 255, 255, 0.98)'],
+      [0.34, 'rgba(244, 248, 255, 0.78)'],
+      [0.68, 'rgba(220, 234, 252, 0.24)'],
+      [1.0, 'rgba(210, 228, 250, 0.0)'],
+    ])
+  );
   const mistSoftTex = trackTex(
     createSoftRadialTexture(256, [
-      [0.0, 'rgba(255, 255, 255, 0.85)'],
-      [0.35, 'rgba(255, 255, 255, 0.45)'],
-      [0.7, 'rgba(255, 255, 255, 0.12)'],
+      [0.0, 'rgba(255, 255, 255, 0.62)'],
+      [0.3, 'rgba(255, 255, 255, 0.36)'],
+      [0.62, 'rgba(255, 255, 255, 0.11)'],
+      [0.86, 'rgba(255, 255, 255, 0.025)'],
       [1.0, 'rgba(255, 255, 255, 0.0)'],
     ])
   );
@@ -365,10 +387,12 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
   const RAIN_TOP_Y = 8.5;
   const RAIN_BOTTOM_Y = -0.052;
   const RAIN_Y_SPAN = RAIN_TOP_Y - RAIN_BOTTOM_Y;
-  const RAIN_WIND_X = 1.35;
-  const RAIN_WIND_Z = 0.45;
+  // 约 10° 微风斜雨丝
+  const RAIN_WIND_X = 2.05;
+  const RAIN_WIND_Z = 0.68;
 
   const rainPositions = new Float32Array(RAIN_COUNT * 6);
+  const rainColors = new Float32Array(RAIN_COUNT * 6);
   const rainX = new Float32Array(RAIN_COUNT);
   const rainY = new Float32Array(RAIN_COUNT);
   const rainZ = new Float32Array(RAIN_COUNT);
@@ -396,17 +420,30 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
     rainX[i] = -halfVol + rng() * volSize;
     rainY[i] = RAIN_BOTTOM_Y + rng() * RAIN_Y_SPAN;
     rainZ[i] = -halfVol + rng() * volSize;
-    rainSpeed[i] = 11.5 + rng() * 4.2;
-    rainLen[i] = 0.42 + rng() * 0.26;
+    rainSpeed[i] = 11.8 + rng() * 4.2;
+    rainLen[i] = 0.48 + rng() * 0.3;
     syncRainSegment(i);
+
+    // 渐变雨丝顶点色：底部水滴头端柔亮 (1.0) -> 顶部尾迹淡隐 (0.22)，消除生硬铁丝感
+    const i6 = i * 6;
+    const headLum = 0.85 + rng() * 0.15;
+    const tailLum = 0.2 + rng() * 0.08;
+    rainColors[i6] = headLum;
+    rainColors[i6 + 1] = headLum;
+    rainColors[i6 + 2] = headLum;
+    rainColors[i6 + 3] = tailLum;
+    rainColors[i6 + 4] = tailLum;
+    rainColors[i6 + 5] = tailLum;
   }
 
   const rainGeo = trackGeo(new THREE.BufferGeometry());
   const rainPosAttr = new THREE.BufferAttribute(rainPositions, 3);
   rainGeo.setAttribute('position', rainPosAttr);
+  rainGeo.setAttribute('color', new THREE.BufferAttribute(rainColors, 3));
   const rainMat = trackMat(
     new THREE.LineBasicMaterial({
       color: RAIN_STREAK_COLORS.night.color,
+      vertexColors: true,
       transparent: true,
       opacity: RAIN_STREAK_COLORS.night.opacity,
       depthWrite: false,
@@ -416,25 +453,25 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
   rainLines.name = 'rain_streaks';
   rainGroup.add(rainLines);
 
-  // 14 pooled expanding circular water ripple rings on the outer pedestal margin
+  // 14 pooled expanding circular water ripple rings on the tight pedestal margin
   const ripplesGroup = new THREE.Group();
   ripplesGroup.name = 'rain_ripples';
-  const rippleGeo = trackGeo(new THREE.RingGeometry(0.75, 1.0, 24));
+  const rippleGeo = trackGeo(new THREE.RingGeometry(0.86, 1.0, 32));
   const RIPPLE_Y = -0.049;
 
   const pickPedestalMarginSpot = (): [number, number] => {
-    const innerPad = 0.24;
-    const outerPad = 0.64;
+    const innerPad = 0.08;
+    const outerPad = 0.36;
     const side = Math.floor(rng() * 4);
     let rx = 0;
     let rz = 0;
     if (side === 0) {
       // North margin
-      rx = (rng() * 2 - 1) * (houseHalfW + outerPad - 0.16);
+      rx = (rng() * 2 - 1) * (houseHalfW + outerPad - 0.1);
       rz = -(houseHalfD + innerPad + rng() * (outerPad - innerPad));
     } else if (side === 1) {
       // South margin
-      rx = (rng() * 2 - 1) * (houseHalfW + outerPad - 0.16);
+      rx = (rng() * 2 - 1) * (houseHalfW + outerPad - 0.1);
       rz = houseHalfD + innerPad + rng() * (outerPad - innerPad);
     } else if (side === 2) {
       // West margin
@@ -486,59 +523,157 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
   root.add(rainGroup);
 
   // =========================================================================
-  // 4. 3D Gentle Snowflakes (snow)
+  // 4. 3D Gentle Multi-Depth Soft-Bokeh Snowflakes (snow: mid + fine + foreground bokeh)
   // =========================================================================
   const SNOW_TOP_Y = 8.6;
   const SNOW_BOTTOM_Y = -0.14;
   const SNOW_Y_SPAN = SNOW_TOP_Y - SNOW_BOTTOM_Y;
 
-  const snowPositions = new Float32Array(SNOW_COUNT * 3);
-  const snowBaseX = new Float32Array(SNOW_COUNT);
-  const snowY = new Float32Array(SNOW_COUNT);
-  const snowBaseZ = new Float32Array(SNOW_COUNT);
-  const snowFallSpeed = new Float32Array(SNOW_COUNT);
-  const snowSwayFreq = new Float32Array(SNOW_COUNT);
-  const snowSwayAmp = new Float32Array(SNOW_COUNT);
-  const snowPhase = new Float32Array(SNOW_COUNT);
-
-  for (let i = 0; i < SNOW_COUNT; i++) {
-    const bx = -halfVol + rng() * volSize;
-    const y = SNOW_BOTTOM_Y + rng() * SNOW_Y_SPAN;
-    const bz = -halfVol + rng() * volSize;
-
-    snowBaseX[i] = bx;
-    snowY[i] = y;
-    snowBaseZ[i] = bz;
-    snowFallSpeed[i] = 0.65 + rng() * 0.7;
-    snowSwayFreq[i] = 0.7 + rng() * 1.1;
-    snowSwayAmp[i] = 0.25 + rng() * 0.38;
-    snowPhase[i] = rng() * Math.PI * 2;
-
-    const i3 = i * 3;
-    snowPositions[i3] = bx;
-    snowPositions[i3 + 1] = y;
-    snowPositions[i3 + 2] = bz;
+  interface SnowTier {
+    count: number;
+    positions: Float32Array;
+    baseX: Float32Array;
+    y: Float32Array;
+    baseZ: Float32Array;
+    fallSpeed: Float32Array;
+    swayFreq: Float32Array;
+    swayAmp: Float32Array;
+    phase: Float32Array;
+    posAttr: THREE.BufferAttribute;
+    mat: THREE.PointsMaterial;
+    points: THREE.Points;
+    sizeDay: number;
+    sizeDark: number;
+    opacityDay: number;
+    opacityDark: number;
+    driftX: number;
   }
 
-  const snowGeo = trackGeo(new THREE.BufferGeometry());
-  const snowPosAttr = new THREE.BufferAttribute(snowPositions, 3);
-  snowGeo.setAttribute('position', snowPosAttr);
+  const buildSnowTier = (opts: {
+    name: string;
+    count: number;
+    sizeDay: number;
+    sizeDark: number;
+    opacityDay: number;
+    opacityDark: number;
+    speedMin: number;
+    speedSpan: number;
+    swayAmpMin: number;
+    swayAmpSpan: number;
+    driftX: number;
+  }): SnowTier => {
+    const positions = new Float32Array(opts.count * 3);
+    const baseX = new Float32Array(opts.count);
+    const y = new Float32Array(opts.count);
+    const baseZ = new Float32Array(opts.count);
+    const fallSpeed = new Float32Array(opts.count);
+    const swayFreq = new Float32Array(opts.count);
+    const swayAmp = new Float32Array(opts.count);
+    const phase = new Float32Array(opts.count);
 
-  const snowMat = trackMat(
-    new THREE.PointsMaterial({
-      size: 0.13,
-      map: particleSoftTex,
-      color: SNOW_COLORS.night,
-      transparent: true,
-      opacity: 0.86,
-      depthWrite: false,
-      sizeAttenuation: true,
-    })
-  );
-  const snowPoints = new THREE.Points(snowGeo, snowMat);
-  snowPoints.name = 'snow_layer';
-  snowPoints.visible = false;
-  root.add(snowPoints);
+    for (let i = 0; i < opts.count; i++) {
+      const bx = -halfVol + rng() * volSize;
+      const py = SNOW_BOTTOM_Y + rng() * SNOW_Y_SPAN;
+      const bz = -halfVol + rng() * volSize;
+
+      baseX[i] = bx;
+      y[i] = py;
+      baseZ[i] = bz;
+      fallSpeed[i] = opts.speedMin + rng() * opts.speedSpan;
+      swayFreq[i] = 0.65 + rng() * 1.05;
+      swayAmp[i] = opts.swayAmpMin + rng() * opts.swayAmpSpan;
+      phase[i] = rng() * Math.PI * 2;
+
+      const i3 = i * 3;
+      positions[i3] = bx;
+      positions[i3 + 1] = py;
+      positions[i3 + 2] = bz;
+    }
+
+    const geo = trackGeo(new THREE.BufferGeometry());
+    const posAttr = new THREE.BufferAttribute(positions, 3);
+    geo.setAttribute('position', posAttr);
+
+    const mat = trackMat(
+      new THREE.PointsMaterial({
+        size: opts.sizeDark,
+        map: snowBokehDarkTex ?? particleSoftTex,
+        color: SNOW_COLORS.night,
+        transparent: true,
+        opacity: opts.opacityDark,
+        depthWrite: false,
+        sizeAttenuation: true,
+      })
+    );
+    const points = new THREE.Points(geo, mat);
+    points.name = opts.name;
+    points.visible = false;
+    root.add(points);
+
+    return {
+      count: opts.count,
+      positions,
+      baseX,
+      y,
+      baseZ,
+      fallSpeed,
+      swayFreq,
+      swayAmp,
+      phase,
+      posAttr,
+      mat,
+      points,
+      sizeDay: opts.sizeDay,
+      sizeDark: opts.sizeDark,
+      opacityDay: opts.opacityDay,
+      opacityDark: opts.opacityDark,
+      driftX: opts.driftX,
+    };
+  };
+
+  // 主中景柔雪层（保持名称 snow_layer 与单元测试契约 100% 兼容）
+  const snowMidTier = buildSnowTier({
+    name: 'snow_layer',
+    count: SNOW_COUNT,
+    sizeDay: 0.18,
+    sizeDark: 0.14,
+    opacityDay: 0.94,
+    opacityDark: 0.84,
+    speedMin: 0.6,
+    speedSpan: 0.58,
+    swayAmpMin: 0.24,
+    swayAmpSpan: 0.34,
+    driftX: 0.18,
+  });
+  // 远景微尘细雪层（营造空气纵深层次）
+  const snowFineTier = buildSnowTier({
+    name: 'snow_layer_fine',
+    count: SNOW_FINE_COUNT,
+    sizeDay: 0.085,
+    sizeDark: 0.075,
+    opacityDay: 0.62,
+    opacityDark: 0.58,
+    speedMin: 0.42,
+    speedSpan: 0.38,
+    swayAmpMin: 0.16,
+    swayAmpSpan: 0.24,
+    driftX: 0.12,
+  });
+  // 前景散景大雪花层（极低密度柔焦电影感）
+  const snowBokehTier = buildSnowTier({
+    name: 'snow_layer_bokeh',
+    count: SNOW_BOKEH_COUNT,
+    sizeDay: 0.28,
+    sizeDark: 0.25,
+    opacityDay: 0.52,
+    opacityDark: 0.48,
+    speedMin: 0.78,
+    speedSpan: 0.55,
+    swayAmpMin: 0.32,
+    swayAmpSpan: 0.44,
+    driftX: 0.24,
+  });
+  const snowTiers: SnowTier[] = [snowMidTier, snowFineTier, snowBokehTier];
 
   // =========================================================================
   // 5. Low-Lying Volumetric Mist (fog)
@@ -560,9 +695,9 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
   }
 
   const mistSlots: MistSlot[] = [];
-  const mistRingBase = Math.max(houseHalfW, houseHalfD) + 1.45;
+  const mistRingBase = Math.max(houseHalfW, houseHalfD) + 1.05;
   for (let i = 0; i < MIST_COUNT; i++) {
-    const baseOpacity = 0.14 + rng() * 0.07;
+    const baseOpacity = 0.13 + rng() * 0.06;
     const mat = trackMat(
       new THREE.MeshBasicMaterial({
         map: mistSoftTex,
@@ -575,10 +710,10 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
     );
     const mesh = new THREE.Mesh(mistGeo, mat);
     const angle = (i / MIST_COUNT) * Math.PI * 2 + (rng() - 0.5) * 0.35;
-    const radius = mistRingBase + rng() * 2.1;
-    const yBase = 0.28 + rng() * 2.05;
-    const widthM = 4.6 + rng() * 2.8;
-    const heightM = 1.6 + rng() * 0.9;
+    const radius = mistRingBase + rng() * 1.9;
+    const yBase = 0.24 + rng() * 1.85;
+    const widthM = 5.6 + rng() * 3.2;
+    const heightM = 1.9 + rng() * 1.05;
 
     mesh.scale.set(widthM, heightM, 1);
     mesh.position.set(Math.cos(angle) * radius, yBase, Math.sin(angle) * radius);
@@ -629,7 +764,9 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
     starPoints.visible = showStars;
     cloudGroup.visible = showClouds;
     rainGroup.visible = showRain;
-    snowPoints.visible = showSnow;
+    for (let t = 0; t < snowTiers.length; t++) {
+      snowTiers[t].points.visible = showSnow;
+    }
     mistGroup.visible = showMist;
 
     const lightningFlash = computeLightningFlash(weather, safeElapsed);
@@ -702,6 +839,7 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
       }
 
       const rippleHex = RIPPLE_COLORS[theme];
+      const ripplePeakOpacity = theme === 'sunny' ? 0.58 : 0.48;
       for (let i = 0; i < ripples.length; i++) {
         const r = ripples[i];
         r.age += safeDt / r.duration;
@@ -711,44 +849,57 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
           r.mesh.position.set(rx, RIPPLE_Y, rz);
         }
         const t = r.age;
-        const scale = 0.025 + t * 0.165;
+        const scale = 0.025 + t * (theme === 'sunny' ? 0.165 : 0.145);
         r.mesh.scale.setScalar(scale);
-        const fade = t < 0.16 ? t / 0.16 : Math.pow(1 - (t - 0.16) / 0.84, 1.6);
+        const fade = t < 0.16 ? t / 0.16 : Math.pow(1 - (t - 0.16) / 0.84, 1.5);
         r.mat.color.setHex(rippleHex);
-        r.mat.opacity = clamp(fade * 0.5, 0, 0.55);
+        r.mat.opacity = clamp(fade * ripplePeakOpacity, 0, ripplePeakOpacity);
       }
     }
 
-    // 4. Update Snowflakes
+    // 4. Update Multi-Depth Soft-Bokeh Snowflakes
     if (showSnow) {
-      snowMat.color.setHex(SNOW_COLORS[theme]);
-      for (let i = 0; i < SNOW_COUNT; i++) {
-        if (safeDt > 0) {
-          snowBaseX[i] = wrapCoord(snowBaseX[i] + 0.18 * safeDt, -halfVol, volSize);
-          snowY[i] = wrapCoord(
-            snowY[i] - snowFallSpeed[i] * safeDt,
-            SNOW_BOTTOM_Y,
-            SNOW_Y_SPAN
-          );
+      const isDaySnow = theme === 'sunny' || theme === 'mist';
+      const targetSnowTex = (isDaySnow ? snowBokehDayTex : snowBokehDarkTex) ?? particleSoftTex;
+      const snowHex = SNOW_COLORS[theme];
+      for (let t = 0; t < snowTiers.length; t++) {
+        const tier = snowTiers[t];
+        if (tier.mat.map !== targetSnowTex) {
+          tier.mat.map = targetSnowTex;
+          tier.mat.needsUpdate = true;
         }
-        const swayX =
-          Math.sin(safeElapsed * snowSwayFreq[i] + snowPhase[i]) * snowSwayAmp[i];
-        const swayZ =
-          Math.cos(safeElapsed * snowSwayFreq[i] * 0.82 + snowPhase[i]) *
-          snowSwayAmp[i] *
-          0.8;
+        tier.mat.color.setHex(snowHex);
+        tier.mat.size = isDaySnow ? tier.sizeDay : tier.sizeDark;
+        tier.mat.opacity = isDaySnow ? tier.opacityDay : tier.opacityDark;
+        for (let i = 0; i < tier.count; i++) {
+          if (safeDt > 0) {
+            tier.baseX[i] = wrapCoord(tier.baseX[i] + tier.driftX * safeDt, -halfVol, volSize);
+            tier.y[i] = wrapCoord(
+              tier.y[i] - tier.fallSpeed[i] * safeDt,
+              SNOW_BOTTOM_Y,
+              SNOW_Y_SPAN
+            );
+          }
+          const swayX =
+            Math.sin(safeElapsed * tier.swayFreq[i] + tier.phase[i]) * tier.swayAmp[i];
+          const swayZ =
+            Math.cos(safeElapsed * tier.swayFreq[i] * 0.82 + tier.phase[i]) *
+            tier.swayAmp[i] *
+            0.8;
 
-        const i3 = i * 3;
-        snowPositions[i3] = snowBaseX[i] + swayX;
-        snowPositions[i3 + 1] = snowY[i];
-        snowPositions[i3 + 2] = snowBaseZ[i] + swayZ;
+          const i3 = i * 3;
+          tier.positions[i3] = tier.baseX[i] + swayX;
+          tier.positions[i3 + 1] = tier.y[i];
+          tier.positions[i3 + 2] = tier.baseZ[i] + swayZ;
+        }
+        tier.posAttr.needsUpdate = true;
       }
-      snowPosAttr.needsUpdate = true;
     }
 
     // 5. Update Volumetric Mist
     if (showMist) {
       const mistHex = MIST_COLORS[theme];
+      const mistBoost = theme === 'sunny' ? 1.55 : 1.0;
       for (let i = 0; i < mistSlots.length; i++) {
         const m = mistSlots[i];
         if (safeDt > 0) {
@@ -763,9 +914,9 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
         m.mesh.rotation.y = -m.angle + Math.PI / 2;
         m.mat.color.setHex(mistHex);
         m.mat.opacity = clamp(
-          m.baseOpacity + Math.sin(safeElapsed * 0.55 + m.phase) * 0.025,
+          (m.baseOpacity + Math.sin(safeElapsed * 0.55 + m.phase) * 0.025) * mistBoost,
           0.12,
-          0.22
+          theme === 'sunny' ? 0.34 : 0.24
         );
       }
     }
