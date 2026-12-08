@@ -147,4 +147,57 @@ describe('AiSidebarDock 空态（常用任务）', () => {
     await mount(<AiSidebarDock {...baseProps} />)
     expect(container.querySelector('[data-slot="ai-panel-header"]')).toBeTruthy()
   })
+
+  it('独立空会话渲染 OpenUI 欢迎页（微点阵、54px 胶囊输入与 2×2 共 4 张快捷起手卡）', async () => {
+    await mount(<AiSidebarDock {...baseProps} />)
+    expect(container.querySelector('[data-slot="ai-welcome-screen"]')).toBeTruthy()
+    expect(container.querySelector('.openui-welcome-dither')).toBeTruthy()
+    expect(container.querySelector('[data-slot="ai-composer"]')).toBeTruthy()
+    expect(container.querySelectorAll('[data-slot="ai-starter-card"]').length).toBe(4)
+  })
+
+  it('流式回复返回工具调用时渲染 OpenUI Sunk 圆角工具卡与 FollowUp 追问胶囊', async () => {
+    const ndjson = [
+      JSON.stringify({ type: 'meta', conversationId: 'conv-1', modelName: 'Auto · DeepSeek' }),
+      JSON.stringify({
+        type: 'tool',
+        pluginId: 'quotes',
+        pluginName: '智能报价单',
+        summary: '已同步 58 处点位并匹配产品库',
+        details: ['全屋设备总计 ¥35,636'],
+        href: '/projects/p1/quotes/q1',
+        hrefLabel: '查看实时报价单',
+      }),
+      JSON.stringify({ type: 'delta', text: '已完成全屋智能选型与报价汇总。' }),
+      JSON.stringify({ type: 'done', messageId: 'msg-1', cost: 2, balance: 1232 }),
+    ].join('\n')
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url === '/ai/chat'
+          ? new Response(`${ndjson}\n`, { status: 200 })
+          : Response.json({ conversations: [] }),
+      ),
+    )
+
+    await mount(<AiSidebarDock {...baseProps} />)
+    const starter = container.querySelector<HTMLButtonElement>('[data-slot="ai-starter-card"]')!
+    await act(async () => starter.click())
+    const sendBtn = container.querySelector<HTMLButtonElement>('[aria-label="发送"]')!
+    await act(async () => {
+      sendBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const sunkCard = container.querySelector('[data-slot="openui-sunk-card"]')
+    expect(sunkCard).toBeTruthy()
+    expect(sunkCard?.textContent).toContain('智能报价单')
+    expect(sunkCard?.textContent).toContain('查看实时报价单')
+    const followUpGroup = container.querySelector('[data-slot="ai-followup-group"]')
+    expect(followUpGroup).toBeTruthy()
+    expect(followUpGroup?.querySelectorAll('button').length).toBeGreaterThanOrEqual(2)
+  })
 })

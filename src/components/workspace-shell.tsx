@@ -1,28 +1,32 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { ArrowLeft, ArrowRight, ChevronRight, PanelLeft, Search, Sparkles, X } from 'lucide-react'
+import { useTheme } from 'next-themes'
 
-import { AppShell } from '@astryxdesign/core/AppShell'
 import { Badge } from '@astryxdesign/core/Badge'
 import { IconButton } from '@astryxdesign/core/IconButton'
-import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav'
 import { AppearanceMenu } from '@/components/appearance-menu'
 import { AppSidebar, type SidebarPlugin } from '@/components/app-sidebar'
 import type { AiProjectContext } from '@/components/ai/ai-elements'
 import { AiPageSuggestions } from '@/components/ai/ai-page-suggestions'
 import type { AiDockProps } from '@/components/ai/ai-sidebar-dock'
-import { BrandMark } from '@/components/brand/brand-mark'
 import { CommandPalette } from '@/components/command-palette'
 import { GuardedLink } from '@/components/guarded-link'
 import { isProjectDetailPath, SiteHeader } from '@/components/site-header'
-import { WorkspaceChromeProvider, useWorkspaceChrome } from '@/components/workspace-chrome'
+import {
+  AI_PANE_DEFAULT_WIDTH,
+  AI_PANE_MAX_WIDTH,
+  AI_PANE_MIN_WIDTH,
+  clampAiPaneWidth,
+  WorkspaceChromeProvider,
+  useWorkspaceChrome,
+} from '@/components/workspace-chrome'
 import { ProjectShareDialog } from '@/app/(frontend)/(workspace)/projects/[id]/project-share-dialog'
 import { dispatchAiPageAction } from '@/lib/ai-bridge'
 import { aiPageSuggestions, projectIdFromPath } from '@/lib/ai-page-context'
-import { APP_NAME } from '@/lib/brand'
 import { hasLeaveGuard, runLeaveGuard } from '@/lib/leave-guard'
 import { PROJECT_SECTIONS, sectionHref } from '@/lib/projects'
 import { cn } from '@/lib/utils'
@@ -54,11 +58,23 @@ function activeProjectPhaseKey(pathname: string): string {
   return 'info'
 }
 
+function isEditableElement(node: EventTarget | null): boolean {
+  if (!(node instanceof HTMLElement)) return false
+  return (
+    node.isContentEditable ||
+    Boolean(node.closest('[contenteditable="true"]')) ||
+    node.tagName === 'INPUT' ||
+    node.tagName === 'TEXTAREA' ||
+    node.tagName === 'SELECT'
+  )
+}
+
 /**
- * 融合工作台壳：
- * - 单层 40px 融合顶栏（侧栏切换 / 历史前后退 / 项目五阶段内联导航 / ⌘K / ⌘I AI 开关 / 主题）
- * - 默认 220px（可折叠 52px）两组极简侧栏
- * - 默认全部收起的右侧停靠 AI 副驾（与页面详情抽屉/面板互斥）
+ * OpenUI 桌面工作台外壳（#375）：
+ * - 柔灰/深石墨外框槽 + 融入外框的极简可折叠侧栏（248px ↔ 60px）
+ * - 浮起圆角主画布卡片（border-radius: 22px、margin: 8px 8px 8px 0、内嵌 52px 柔和顶栏）
+ * - 桌面宽屏可拖拽 AI 分屏工作区（320px–560px，松手持久化，拖拽期屏蔽 iframe 吞鼠），中窄屏退化为抽屉
+ * - 保留 Electron 窗口拖拽区与安全边距、immersiveFullscreen 零边距全屏、⌘I / ⌘J / ⌘K 快捷键
  */
 export function WorkspaceShell(props: WorkspaceShellProps) {
   return (
@@ -80,11 +96,16 @@ function WorkspaceShellInner({
 }: WorkspaceShellProps) {
   const pathname = usePathname()
   const router = useRouter()
+  const { resolvedTheme, setTheme } = useTheme()
   const aiPanelId = useId()
   const aiPanelRef = useRef<HTMLElement>(null)
+  const splitContainerRef = useRef<HTMLDivElement>(null)
+  const draggingWidthRef = useRef<number>(AI_PANE_DEFAULT_WIDTH)
+  const rafRef = useRef<number | null>(null)
   const {
     sidebarCollapsed,
-    setSidebarCollapsed,
+    aiPaneWidth,
+    setAiPaneWidth,
     activeRightPanel,
     toggleRightPanel,
     closeRightPanel,
@@ -94,6 +115,8 @@ function WorkspaceShellInner({
 
   const [cmdOpen, setCmdOpen] = useState(false)
   const [aiOpenedOnce, setAiOpenedOnce] = useState(false)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [isResizing, setIsResizing] = useState(false)
 
   const aiOpen = activeRightPanel === 'ai'
   const isAiRoute = /^\/ai\/?$/.test(pathname)
@@ -104,6 +127,13 @@ function WorkspaceShellInner({
     !immersiveFullscreen &&
     !isAiRoute &&
     (!localOnly || /^\/projects\/[^/]+\/point-map\/?$/.test(pathname))
+
+  useEffect(() => {
+    draggingWidthRef.current = aiPaneWidth
+    if (aiPanelRef.current) {
+      aiPanelRef.current.style.setProperty('--ai-pane-width', `${aiPaneWidth}px`)
+    }
+  }, [aiPaneWidth])
 
   useEffect(() => {
     if (aiOpen && !aiOpenedOnce) {
@@ -117,6 +147,26 @@ function WorkspaceShellInner({
     }
   }, [aiOpen])
 
+  // 路由变化时自动收起移动端侧栏抽屉
+  useEffect(() => {
+    setMobileSidebarOpen(false)
+  }, [pathname])
+
+  // ⌘J / Ctrl+J：浅色 / 深色双主题无缝切换（输入框 / textarea / contentEditable 内不误触）
+  useEffect(() => {
+    function handleThemeKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat || event.isComposing) return
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+      if (event.key.toLowerCase() !== 'j') return
+      if (isEditableElement(event.target) || isEditableElement(document.activeElement)) return
+      event.preventDefault()
+      setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
+    }
+    window.addEventListener('keydown', handleThemeKeyDown)
+    return () => window.removeEventListener('keydown', handleThemeKeyDown)
+  }, [resolvedTheme, setTheme])
+
+  // ⌘I / Ctrl+I / ⌘⇧K：开关右侧停靠 AI 副驾；焦点在面板内按 Escape 收起
   useEffect(() => {
     if (!aiToggleVisible) return
     function handleKeyDown(event: KeyboardEvent) {
@@ -147,6 +197,92 @@ function WorkspaceShellInner({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [aiOpen, aiToggleVisible, closeRightPanel, toggleRightPanel])
 
+  // 桌面宽屏可拖拽 AI 分屏：拖拽期通过 CSS 变量 + rAF 更新避免 React 高频重渲染，同时禁用所有 iframe pointer-events 防吞鼠。
+  const cleanupDrag = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    delete document.documentElement.dataset.splitDragging
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+    setIsResizing(false)
+  }, [])
+
+  useEffect(() => cleanupDrag, [cleanupDrag])
+
+  const handleResizeStart = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      setIsResizing(true)
+      document.documentElement.dataset.splitDragging = 'true'
+      document.body.style.cursor = 'col-resize'
+      document.body.style.userSelect = 'none'
+
+      let latestClientX = event.clientX
+
+      const applyFrame = () => {
+        rafRef.current = null
+        const container = splitContainerRef.current
+        const panel = aiPanelRef.current
+        if (!container || !panel) return
+        const rect = container.getBoundingClientRect()
+        const maxAllowed = Math.min(
+          AI_PANE_MAX_WIDTH,
+          Math.max(AI_PANE_MIN_WIDTH, rect.width - 360),
+        )
+        const raw = rect.right - latestClientX
+        const clamped = Math.round(Math.min(maxAllowed, Math.max(AI_PANE_MIN_WIDTH, raw)))
+        draggingWidthRef.current = clamped
+        panel.style.setProperty('--ai-pane-width', `${clamped}px`)
+      }
+
+      const onPointerMove = (moveEvent: PointerEvent) => {
+        latestClientX = moveEvent.clientX
+        if (rafRef.current === null) {
+          rafRef.current = requestAnimationFrame(applyFrame)
+        }
+      }
+
+      const finish = () => {
+        window.removeEventListener('pointermove', onPointerMove)
+        window.removeEventListener('pointerup', finish)
+        window.removeEventListener('pointercancel', finish)
+        window.removeEventListener('blur', finish)
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current)
+          rafRef.current = null
+          applyFrame()
+        }
+        cleanupDrag()
+        setAiPaneWidth(clampAiPaneWidth(draggingWidthRef.current))
+      }
+
+      window.addEventListener('pointermove', onPointerMove, { passive: true })
+      window.addEventListener('pointerup', finish)
+      window.addEventListener('pointercancel', finish)
+      window.addEventListener('blur', finish)
+    },
+    [cleanupDrag, setAiPaneWidth],
+  )
+
+  const handleResizeKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        setAiPaneWidth(clampAiPaneWidth(aiPaneWidth + 20))
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        setAiPaneWidth(clampAiPaneWidth(aiPaneWidth - 20))
+      } else if (event.key === 'Home') {
+        event.preventDefault()
+        setAiPaneWidth(AI_PANE_DEFAULT_WIDTH)
+      }
+    },
+    [aiPaneWidth, setAiPaneWidth],
+  )
+
   function navigateHistory(direction: 'back' | 'forward') {
     const run = () => {
       if (direction === 'back') router.back()
@@ -170,280 +306,366 @@ function WorkspaceShellInner({
 
   return (
     <>
-      <AppShell
-        variant="section"
-        height="fill"
-        contentPadding={0}
-        topNav={
-          immersiveFullscreen ? undefined : (
-            <TopNav
-              label="工作台导航"
-              className="desktop-topbar desktop-drag-region border-b border-border"
-              heading={
-                <TopNavHeading
-                  className="desktop-topbar-heading"
-                  logo={<BrandMark decorative className="size-5" />}
-                  heading={APP_NAME}
-                  headingHref="/projects"
-                />
-              }
-              startContent={
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-                    aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-                    title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
-                  >
-                    <PanelLeft className="size-3.5" />
-                  </button>
-                  <div className="hidden items-center gap-0.5 sm:flex">
-                    <button
-                      type="button"
-                      onClick={() => navigateHistory('back')}
-                      aria-label="后退"
-                      title="后退"
-                      className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
-                    >
-                      <ArrowLeft className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigateHistory('forward')}
-                      aria-label="前进"
-                      title="前进"
-                      className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
-                    >
-                      <ArrowRight className="size-3.5" />
-                    </button>
-                  </div>
-                  <span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-border/80" />
-                  {inProject ? (
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <GuardedLink
-                        href="/projects"
-                        className="hidden shrink-0 text-xs text-muted-foreground transition-colors hover:text-foreground lg:inline"
-                      >
-                        项目
-                      </GuardedLink>
-                      <ChevronRight
-                        aria-hidden
-                        className="hidden size-3 shrink-0 text-muted-foreground lg:block"
-                      />
-                      <span
-                        className="max-w-36 truncate text-xs font-medium text-foreground xl:max-w-52"
-                        title={projectChrome.name}
-                      >
-                        {projectChrome.name}
-                      </span>
-                      {projectChrome.demo ? (
-                        <Badge
-                          variant="neutral"
-                          className="h-4 px-1.5 text-[10px] font-medium text-[#424245] dark:text-[#D1D1D6]"
-                          label="示例"
-                        />
-                      ) : null}
-                      {projectChrome.archived ? (
-                        <Badge variant="neutral" className="h-4 px-1.5 text-[10px]" label="归档" />
-                      ) : null}
-                      <nav
-                        aria-label="项目阶段"
-                        className="ml-2 flex items-center gap-0.5 rounded-full bg-foreground/[0.06] p-0.5 dark:bg-white/[0.08]"
-                      >
-                        {PROJECT_SECTIONS.map((section) => {
-                          const isActive = section.key === activePhase
-                          return (
-                            <GuardedLink
-                              key={section.key}
-                              href={sectionHref(projectChrome.projectId, section.key)}
-                              aria-current={isActive ? 'page' : undefined}
-                              className={cn(
-                                'rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150',
-                                isActive
-                                  ? 'bg-background text-foreground shadow-xs dark:bg-white/[0.15] dark:text-white'
-                                  : 'text-muted-foreground hover:text-foreground',
-                              )}
-                            >
-                              {section.label}
-                            </GuardedLink>
-                          )
-                        })}
-                      </nav>
-                    </div>
-                  ) : (
-                    <SiteHeader />
-                  )}
-                </div>
-              }
-              centerContent={
-                inProject ? undefined : (
-                  <button
-                    type="button"
-                    onClick={() => setCmdOpen(true)}
-                    aria-label="打开命令面板"
-                    data-slot="cmdk-trigger"
-                    className="flex h-7 w-56 items-center justify-between gap-2 rounded-full border border-border/80 bg-background/85 px-3 text-xs text-muted-foreground backdrop-blur-sm transition-colors hover:border-border-strong hover:text-foreground dark:bg-[#2C2C2E]/85 lg:w-64"
-                  >
-                    <span className="flex items-center gap-1.5 truncate">
-                      <Search aria-hidden className="size-3.5 shrink-0" />
-                      <span>搜索或跳转…</span>
-                    </span>
-                    <kbd className="rounded-full bg-black/[0.07] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[#424245] dark:bg-white/[0.14] dark:text-[#E5E5EA]">
-                      ⌘K
-                    </kbd>
-                  </button>
-                )
-              }
-              endContent={
-                <div className="flex items-center gap-1.5">
-                  {inProject ? (
-                    <>
-                      <ProjectShareDialog
-                        projectId={projectChrome.projectId}
-                        projectName={projectChrome.name}
-                        initialRole={projectChrome.role ?? 'owner'}
-                        initialCollaboratorCount={projectChrome.collaboratorCount ?? 0}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setCmdOpen(true)}
-                        aria-label="打开命令面板"
-                        data-slot="cmdk-trigger"
-                        className="hidden h-7 items-center gap-1.5 rounded-full border border-border/80 bg-background/85 px-2.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground dark:bg-[#2C2C2E]/85 sm:inline-flex"
-                      >
-                        <Search aria-hidden className="size-3" />
-                        <kbd className="rounded bg-black/[0.07] px-1 py-0.5 font-mono text-[10px] leading-none text-[#424245] dark:bg-white/[0.14] dark:text-[#E5E5EA]">
-                          ⌘K
-                        </kbd>
-                      </button>
-                    </>
-                  ) : null}
-                  {aiToggleVisible ? (
-                    <button
-                      type="button"
-                      data-slot="ai-dock-toggle"
-                      aria-expanded={aiOpen}
-                      aria-controls={aiPanelId}
-                      aria-keyshortcuts="Meta+I Control+I Meta+Shift+K Control+Shift+K"
-                      title={localOnly ? '快捷操作 (⌘I)' : 'AI 副驾 (⌘I)'}
-                      onClick={() => {
-                        setAiOpenedOnce(true)
-                        toggleRightPanel('ai')
-                      }}
-                      className={cn(
-                        'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors',
-                        aiOpen
-                          ? 'border-primary/30 bg-primary/12 text-[#0066CC] dark:text-[#66B0FF]'
-                          : 'border-border/80 bg-background/75 text-muted-foreground hover:border-border-strong hover:text-foreground dark:bg-white/[0.06]',
-                      )}
-                    >
-                      <Sparkles
-                        aria-hidden
-                        className="size-3.5 text-[#0071E3] dark:text-[#0A84FF]"
-                      />
-                      <span>{localOnly ? '操作' : 'AI'}</span>
-                    </button>
-                  ) : null}
-                  <AppearanceMenu />
-                </div>
-              }
-            />
-          )
-        }
-        sideNav={
-          immersiveFullscreen ? undefined : (
+      <div
+        data-slot="openui-shell"
+        data-sidebar-collapsed={sidebarCollapsed ? 'true' : 'false'}
+        data-immersive={immersiveFullscreen ? 'true' : 'false'}
+        className="openui-shell flex h-dvh w-full overflow-hidden"
+      >
+        <a href="#astryx-app-shell-main" className="figma-bypass-link">
+          跳到正文
+        </a>
+
+        {/* 桌面端（md+）融入柔灰外框槽的可折叠极简侧栏 */}
+        {!immersiveFullscreen ? (
+          <div className="hidden h-full shrink-0 md:flex">
             <AppSidebar
-              className="desktop-sidebar md:border-r md:border-sidebar-border"
               user={user}
               brand={brand}
               plugins={plugins}
               ai={ai}
+              projects={projects}
               showOperatorReports={showOperatorReports}
             />
-          )
-        }
-      >
-        <div
-          data-slot="workspace-body"
-          className={cn(
-            'flex w-full items-stretch bg-canvas',
-            immersiveFullscreen ? 'h-dvh overflow-hidden' : 'min-h-full',
-          )}
-        >
-          <div
-            data-slot="workspace-page"
-            className={cn(
-              'flex min-w-0 flex-1 flex-col',
-              immersiveFullscreen
-                ? 'h-full w-full overflow-hidden p-0'
-                : 'mx-auto w-full max-w-[1360px] gap-6 px-6 py-6 md:px-8 md:py-7',
-            )}
-          >
-            {children}
           </div>
+        ) : null}
 
-          {aiOpenedOnce && aiToggleVisible ? (
-            <aside
-              id={aiPanelId}
-              ref={aiPanelRef}
-              tabIndex={-1}
-              aria-label={localOnly ? '点位快捷操作' : 'AI 副驾'}
-              data-slot="ai-dock-panel"
-              hidden={!aiOpen}
-              inert={!aiOpen}
+        {/* 窄屏（< md）滑动侧栏抽屉 */}
+        {!immersiveFullscreen && mobileSidebarOpen ? (
+          <div className="fixed inset-0 z-50 flex md:hidden">
+            <button
+              type="button"
+              aria-label="关闭侧栏"
+              onClick={() => setMobileSidebarOpen(false)}
+              className="fixed inset-0 bg-black/35 backdrop-blur-[2px]"
+            />
+            <div className="relative z-10 h-full w-[248px] shadow-2xl">
+              <AppSidebar
+                user={user}
+                brand={brand}
+                plugins={plugins}
+                ai={ai}
+                projects={projects}
+                showOperatorReports={showOperatorReports}
+                forceExpanded
+                onNavigate={() => setMobileSidebarOpen(false)}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {/* OpenUI 浮起圆角主画布卡片（全屏沉浸模式时自动零边距铺满视口） */}
+        <div
+          data-slot="workspace-card"
+          data-immersive={immersiveFullscreen ? 'true' : 'false'}
+          className="openui-main-card relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        >
+          {/* 卡片内嵌柔和顶栏（全屏沉浸态自动隐藏） */}
+          {!immersiveFullscreen ? (
+            <header
+              role="banner"
+              aria-label="工作台导航"
+              data-slot="workspace-topbar"
+              className="desktop-topbar desktop-drag-region flex shrink-0 items-center justify-between gap-3"
+            >
+              <div className="flex min-w-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(true)}
+                  aria-label="打开侧栏"
+                  title="打开侧栏"
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground md:hidden"
+                >
+                  <PanelLeft className="size-4" />
+                </button>
+                <div className="hidden items-center gap-0.5 sm:flex">
+                  <button
+                    type="button"
+                    onClick={() => navigateHistory('back')}
+                    aria-label="后退"
+                    title="后退"
+                    className="inline-flex size-7 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground"
+                  >
+                    <ArrowLeft className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateHistory('forward')}
+                    aria-label="前进"
+                    title="前进"
+                    className="inline-flex size-7 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground"
+                  >
+                    <ArrowRight className="size-3.5" />
+                  </button>
+                </div>
+                <span
+                  aria-hidden
+                  className="mx-0.5 hidden h-3.5 w-px shrink-0 bg-border sm:block"
+                />
+
+                {inProject ? (
+                  <div className="flex min-w-0 items-center gap-2">
+                    <GuardedLink
+                      href="/projects"
+                      className="hidden shrink-0 text-xs text-muted-foreground transition-colors hover:text-foreground xl:inline"
+                    >
+                      项目
+                    </GuardedLink>
+                    <ChevronRight
+                      aria-hidden
+                      className="hidden size-3 shrink-0 text-muted-foreground xl:block"
+                    />
+                    <span
+                      className="inline-flex max-w-44 items-center gap-1.5 rounded-full border border-border bg-[var(--openui-sunk)] px-2.5 py-1 text-[12.5px] font-medium text-foreground xl:max-w-60"
+                      title={projectChrome.name}
+                    >
+                      <span
+                        aria-hidden
+                        className="size-[7px] shrink-0 rounded-full bg-[var(--openui-accent)]"
+                      />
+                      <span className="truncate">{projectChrome.name}</span>
+                    </span>
+                    {projectChrome.demo ? (
+                      <Badge
+                        variant="neutral"
+                        className="h-5 px-2 text-[11px] font-medium"
+                        label="示例"
+                      />
+                    ) : null}
+                    {projectChrome.archived ? (
+                      <Badge variant="neutral" className="h-5 px-2 text-[11px]" label="归档" />
+                    ) : null}
+                    <nav
+                      aria-label="项目阶段"
+                      className="ml-1 hidden items-center gap-0.5 rounded-[11px] border border-border bg-[var(--openui-sunk)] p-[3px] md:inline-flex"
+                    >
+                      {PROJECT_SECTIONS.map((section) => {
+                        const isActive = section.key === activePhase
+                        return (
+                          <GuardedLink
+                            key={section.key}
+                            href={sectionHref(projectChrome.projectId, section.key)}
+                            aria-current={isActive ? 'page' : undefined}
+                            className={cn(
+                              'rounded-[8px] px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150',
+                              isActive
+                                ? 'bg-[var(--openui-popover)] text-foreground shadow-2xs'
+                                : 'text-muted-foreground hover:text-foreground',
+                            )}
+                          >
+                            {section.label}
+                          </GuardedLink>
+                        )
+                      })}
+                    </nav>
+                  </div>
+                ) : (
+                  <SiteHeader />
+                )}
+              </div>
+
+              {/* 居中 ⌘K 命令面板入口（非项目详情页） */}
+              {inProject ? null : (
+                <button
+                  type="button"
+                  onClick={() => setCmdOpen(true)}
+                  aria-label="打开命令面板"
+                  data-slot="cmdk-trigger"
+                  className="hidden h-8 w-56 items-center justify-between gap-2 rounded-full border border-border bg-[var(--openui-sunk)] px-3 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:bg-[var(--openui-highlight)] hover:text-foreground sm:flex lg:w-64"
+                >
+                  <span className="flex items-center gap-1.5 truncate">
+                    <Search aria-hidden className="size-3.5 shrink-0" />
+                    <span>搜索项目、产品或操作…</span>
+                  </span>
+                  <kbd className="rounded-md bg-[var(--openui-sunk-deep)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-foreground">
+                    ⌘K
+                  </kbd>
+                </button>
+              )}
+
+              {/* 右侧：项目分享 + ⌘K + AI 副驾开关 + 外观切换 */}
+              <div className="flex shrink-0 items-center gap-1.5">
+                {inProject ? (
+                  <>
+                    <ProjectShareDialog
+                      projectId={projectChrome.projectId}
+                      projectName={projectChrome.name}
+                      initialRole={projectChrome.role ?? 'owner'}
+                      initialCollaboratorCount={projectChrome.collaboratorCount ?? 0}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setCmdOpen(true)}
+                      aria-label="打开命令面板"
+                      data-slot="cmdk-trigger"
+                      className="hidden h-8 items-center gap-1.5 rounded-[10px] border border-border bg-[var(--openui-surface)] px-2.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:bg-[var(--openui-highlight)] hover:text-foreground sm:inline-flex"
+                    >
+                      <Search aria-hidden className="size-3.5" />
+                      <kbd className="rounded bg-[var(--openui-sunk-deep)] px-1 py-0.5 font-mono text-[10px] leading-none text-foreground">
+                        ⌘K
+                      </kbd>
+                    </button>
+                  </>
+                ) : null}
+
+                {aiToggleVisible ? (
+                  <button
+                    type="button"
+                    data-slot="ai-dock-toggle"
+                    aria-expanded={aiOpen}
+                    aria-controls={aiPanelId}
+                    aria-keyshortcuts="Meta+I Control+I Meta+Shift+K Control+Shift+K"
+                    title={localOnly ? '快捷操作 (⌘I)' : 'AI 副驾 (⌘I)'}
+                    onClick={() => {
+                      setAiOpenedOnce(true)
+                      toggleRightPanel('ai')
+                    }}
+                    className={cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-[10px] border px-3 text-xs font-medium whitespace-nowrap transition-colors',
+                      aiOpen
+                        ? 'border-transparent bg-[var(--openui-inverted-bg)] text-[var(--openui-text-inverted)] shadow-2xs'
+                        : 'border-border bg-[var(--openui-surface)] text-foreground hover:border-border-strong hover:bg-[var(--openui-highlight)]',
+                    )}
+                  >
+                    <Sparkles
+                      aria-hidden
+                      className={cn(
+                        'size-3.5',
+                        aiOpen
+                          ? 'text-[var(--openui-text-inverted)]'
+                          : 'text-[var(--openui-accent-text)]',
+                      )}
+                    />
+                    <span>{localOnly ? '操作' : 'AI 副驾'}</span>
+                  </button>
+                ) : null}
+
+                <AppearanceMenu />
+              </div>
+            </header>
+          ) : null}
+
+          {/* 主内容区 + 可拖拽分屏分隔条 + AI 副驾工作区 */}
+          <div
+            ref={splitContainerRef}
+            data-slot="workspace-split"
+            className="relative flex min-h-0 flex-1 overflow-hidden"
+          >
+            <main
+              id="astryx-app-shell-main"
+              data-slot="workspace-body"
               className={cn(
-                'flex shrink-0 flex-col border-l border-glass-border outline-none',
-                'fixed inset-y-10 right-0 z-40 w-[min(22rem,100vw)] shadow-xl lg:sticky lg:top-0 lg:z-auto lg:h-[calc(100dvh-2.5rem)] lg:w-[340px] lg:shadow-none',
-                !aiOpen && 'hidden',
+                'min-h-0 min-w-0 flex-1 bg-background',
+                immersiveFullscreen ? 'h-dvh overflow-hidden' : 'overflow-x-hidden overflow-y-auto',
               )}
             >
-              {aiSession ? (
-                <AiSidebarDock
-                  {...aiSession}
-                  floating
-                  pageContext={pageContext}
-                  onClose={closeRightPanel}
-                />
-              ) : (
-                <>
-                  <header className="flex h-11 shrink-0 items-center justify-between border-b border-sidebar-border px-3">
-                    <span className="text-xs font-medium text-foreground">点位快捷操作</span>
-                    <IconButton
-                      label="关闭快捷操作"
-                      icon={<X />}
-                      onClick={closeRightPanel}
-                      variant="ghost"
-                      size="sm"
-                    />
-                  </header>
-                  <section className="min-h-0 flex-1 overflow-auto p-3">
-                    <AiPageSuggestions
-                      pathname={pathname}
-                      signIn={false}
-                      localOnly
-                      onAction={(name) => {
-                        const pid = projectIdFromPath(pathname)
-                        const item = aiPageSuggestions(pathname).find(
-                          (entry) => entry.label === name,
-                        )
-                        if (
-                          pid &&
-                          item &&
-                          'action' in item &&
-                          dispatchAiPageAction(item.action, pid)
-                        ) {
-                          closeRightPanel()
-                        }
-                      }}
-                    />
-                  </section>
-                </>
-              )}
-            </aside>
-          ) : null}
+              <div
+                data-slot="workspace-page"
+                className={cn(
+                  'flex min-w-0 flex-col',
+                  immersiveFullscreen
+                    ? 'h-full w-full overflow-hidden p-0'
+                    : 'mx-auto min-h-full w-full max-w-[1360px] gap-6 px-6 py-6 md:px-8 md:py-7',
+                )}
+              >
+                {children}
+              </div>
+            </main>
+
+            {/* 中窄屏（< lg，如 768×1024）展开 AI 抽屉时的半透明遮罩 */}
+            {aiOpenedOnce && aiToggleVisible && aiOpen ? (
+              <button
+                type="button"
+                aria-label="关闭 AI 副驾"
+                onClick={closeRightPanel}
+                className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[2px] lg:hidden"
+              />
+            ) : null}
+
+            {/* 桌面宽屏（lg+）可拖拽分屏分隔条 */}
+            {aiOpenedOnce && aiToggleVisible && aiOpen ? (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="拖动调整 AI 副驾宽度"
+                aria-valuemin={AI_PANE_MIN_WIDTH}
+                aria-valuemax={AI_PANE_MAX_WIDTH}
+                aria-valuenow={aiPaneWidth}
+                tabIndex={0}
+                data-slot="ai-split-resizer"
+                data-dragging={isResizing ? 'true' : 'false'}
+                title="左右拖动调整主画布与 AI 副驾比例"
+                onPointerDown={handleResizeStart}
+                onKeyDown={handleResizeKeyDown}
+                className="openui-resizer hidden lg:flex"
+              />
+            ) : null}
+
+            {/* 右侧停靠式 AI 副驾（桌面宽屏分屏持久化宽度；中窄屏退化为圆角抽屉无溢出） */}
+            {aiOpenedOnce && aiToggleVisible ? (
+              <aside
+                id={aiPanelId}
+                ref={aiPanelRef}
+                tabIndex={-1}
+                aria-label={localOnly ? '点位快捷操作' : 'AI 副驾'}
+                data-slot="ai-dock-panel"
+                hidden={!aiOpen}
+                inert={!aiOpen}
+                style={{ ['--ai-pane-width' as string]: `${aiPaneWidth}px` }}
+                className={cn(
+                  'flex shrink-0 flex-col outline-none',
+                  'fixed inset-y-2 right-2 z-40 w-[min(360px,calc(100vw-16px))] overflow-hidden rounded-[20px] border border-border shadow-xl',
+                  'lg:static lg:inset-auto lg:z-auto lg:h-full lg:w-[var(--ai-pane-width,400px)] lg:rounded-none lg:border-0 lg:shadow-none',
+                  !aiOpen && 'hidden',
+                )}
+              >
+                {aiSession ? (
+                  <AiSidebarDock
+                    {...aiSession}
+                    floating
+                    pageContext={pageContext}
+                    onClose={closeRightPanel}
+                  />
+                ) : (
+                  <>
+                    <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3.5">
+                      <span className="text-xs font-semibold text-foreground">点位快捷操作</span>
+                      <IconButton
+                        label="关闭快捷操作"
+                        icon={<X />}
+                        onClick={closeRightPanel}
+                        variant="ghost"
+                        size="sm"
+                      />
+                    </header>
+                    <section className="min-h-0 flex-1 overflow-auto p-3.5">
+                      <AiPageSuggestions
+                        pathname={pathname}
+                        signIn={false}
+                        localOnly
+                        onAction={(name) => {
+                          const pid = projectIdFromPath(pathname)
+                          const item = aiPageSuggestions(pathname).find(
+                            (entry) => entry.label === name,
+                          )
+                          if (
+                            pid &&
+                            item &&
+                            'action' in item &&
+                            dispatchAiPageAction(item.action, pid)
+                          ) {
+                            closeRightPanel()
+                          }
+                        }}
+                      />
+                    </section>
+                  </>
+                )}
+              </aside>
+            ) : null}
+          </div>
         </div>
-      </AppShell>
+      </div>
 
       <CommandPalette
         open={cmdOpen}
