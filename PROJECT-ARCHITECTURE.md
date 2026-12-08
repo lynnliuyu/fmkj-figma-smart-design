@@ -987,7 +987,7 @@ users（个人账号）
 ### 2026-11-07 · v2.3
 
 - 账号 / 权限 / 分享链接 / 积分页 / 文档中心的细节按建议默认执行，交给日常维护
-- 新增全自动化维护团队规划：[AUTOMATION-TEAM.md](./AUTOMATION-TEAM.md)
+- 新增全自动化维护团队规划：[docs/archive/AUTOMATION-TEAM.md](./docs/archive/AUTOMATION-TEAM.md)
 
 ### 2026-11-07 · v2.2
 

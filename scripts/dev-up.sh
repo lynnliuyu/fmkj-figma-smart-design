@@ -91,7 +91,7 @@ fi
 #      ? It looks like you've run Payload in dev mode … Would you like to proceed? (y/N)
 #    非交互执行就卡死在这儿。而本地**本来就不需要迁移**（push 已建表）。
 #
-# 所以：只提示，不动手。库真为空时让用户按 LOCAL-DEV.md 手动处理。
+# 所以：只提示，不动手。库真为空时让用户按 docs/LOCAL-DEV.md 手动处理。
 if [ "$DB_ONLY" = true ]; then
   echo "▸ 只起库，退出。（停库：$PGBIN/pg_ctl -D $DATA_DIR stop）"
   exit 0
@@ -115,7 +115,7 @@ if ! PGBIN_QUERY=$(node -e '
 
 if [ "$PGBIN_QUERY" -lt 10 ]; then
   cat <<'EOF'
-⚠️ 库好像还是空的（表数 < 10）。首次需要建表，请按 LOCAL-DEV.md 第二节：
+⚠️ 库好像还是空的（表数 < 10）。首次需要建表，请按 docs/LOCAL-DEV.md 第二节：
 
   export PAYLOAD_CONFIG_PATH=src/payload.selfhost.config.ts
   export PAYLOAD_SECRET=dev-local-secret-key-please-change

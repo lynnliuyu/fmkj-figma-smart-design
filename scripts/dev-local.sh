@@ -18,7 +18,7 @@ cd "$(dirname "$0")/.."
 # 1) 检查数据库
 if ! nc -z 127.0.0.1 "$PG_PORT" 2>/dev/null; then
   echo "❌ PostgreSQL 没在 127.0.0.1:${PG_PORT} 上监听。"
-  echo "   先按 LOCAL-DEV.md 第一节起库，或用 FMKJ_PG_PORT 指定端口。"
+  echo "   先按 docs/LOCAL-DEV.md 第一节起库，或用 FMKJ_PG_PORT 指定端口。"
   exit 1
 fi
 

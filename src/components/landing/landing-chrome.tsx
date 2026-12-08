@@ -1,7 +1,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 
-import { APP_DESCRIPTION, APP_NAME, COMPANY_NAME } from '@/lib/brand'
+import { APP_DESCRIPTION, APP_NAME, COMPANY_NAME, ICP_FILING, ICP_FILING_URL } from '@/lib/brand'
 import { NAV } from '@/lib/landing-nav'
 import { cn } from '@/lib/utils'
 
@@ -188,9 +188,27 @@ export function LandingFooter({
             isWarm ? 'text-[#57534E]' : 'text-muted-foreground',
           )}
         >
-          <p className={isWarm ? 'text-[#57534E]' : 'text-muted-foreground'}>
-            © {year} {COMPANY_NAME}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className={isWarm ? 'text-[#57534E]' : 'text-muted-foreground'}>
+              © {year} {COMPANY_NAME}
+            </p>
+            <span aria-hidden className={isWarm ? 'text-[#1D1D1F]/25' : 'text-border'}>
+              ·
+            </span>
+            <a
+              href={ICP_FILING_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(
+                'underline-offset-4 transition-colors hover:underline',
+                isWarm
+                  ? 'text-[#57534E] hover:text-[#1D1D1F]'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {ICP_FILING}
+            </a>
+          </div>
           <p
             className={cn(
               isWarm

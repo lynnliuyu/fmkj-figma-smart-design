@@ -503,18 +503,19 @@ time. Batch by dependency layer — don't write files one at a time.
 本仓库允许人类开发者 + 多个 AI Agent 共同开发。所有接手方**先把下面几份文档读完**再动代码：
 
 - `PROJECT-ARCHITECTURE.md` — 架构与产品规划基线。**架构变更必须先写提案、经 noone 批准，才能改代码。**
-- `AUTOMATION-TEAM.md` — 自动化维护团队规划（角色、分级、红线）。
-- `AGENTS.md`（本文件）— 构建、测试、约定。
+- `AGENTS.md`（本文件）— 构建、测试、约定、红线与园丁原则。
+- `README.md` — 仓库概览与本地运行命令（本地启动详见 `docs/LOCAL-DEV.md`）。
 
 ### 仓库优先，不绑定工具
 
 所有上下文放仓库，不依赖任何聊天记录：
 
 ```text
-AGENTS.md                  构建、测试、约定、红线
+AGENTS.md                  构建、测试、约定、红线、园丁原则
 PROJECT-ARCHITECTURE.md    架构与审批规则
-AUTOMATION-TEAM.md         自动化团队规则
-HEARTBEAT.md               巡检清单（心跳任务读它）
+README.md                  概览与快速入口
+docs/LOCAL-DEV.md          本地开发启动步骤
+docs/archive/README.md     历史阶段文档归档索引（不要当作实时事实）
 GitHub Issues              任务队列
 Pull Requests              代码交接
 memory/learnings.jsonl     经验记忆（append-only）
@@ -531,6 +532,13 @@ memory/learnings.jsonl     经验记忆（append-only）
 不碰生产密钥 / .env / 客户数据 / 数据库导出
 不同时多人改同一文件
 ```
+
+### 园丁原则（Code & Docs Gardening）
+
+1. **发现 AI 写歪必先追问误导源头并拔根（修文档/清坏榜样），再改代码**——不要只打补丁而留下误导后续 Agent 的过期说明或坏示例。
+2. **已有超 1,000 行文件不再硬塞新逻辑**——需改动时先按职责拆出独立模块、纯函数或子组件，只留薄接入层。
+3. **根目录活文档严格保持 `≤5` 份 `.md`**——阶段性规划、迁移笔记与交接文档完成后立即移入 `docs/archive/` 并更新 `docs/archive/README.md`，任务队列放 GitHub Issues。
+4. **守住 30 秒核心木桩（`pnpm run check:stakes`）**——每次重构或修文档前后跑通核心路由、敏感字段防泄露、ICP 合规与关键布局门禁。
 
 ### 本地校验（提交前必须全过，与 CI 一致）
 
@@ -631,12 +639,12 @@ Alma 在两种阶段里有不同的自主度，**判定由 Alma 自己完成**�
 否则                                            →  维护阶段（常规自主）
 ```
 
-- **开发阶段**：自己从 PLAN.md / 代码缺口挑任务并排序；可做相关改进（顺手修 bug、补测试、加 CI）；
+- **开发阶段**：从 GitHub Issues / 代码缺口挑任务并排序；可做相关改进（顺手修 bug、补测试、加 CI）；
   连续推 PR 不必每步回报。**但「做成什么样算好」必须问 noone，不能自己定标准验收自己。**
 - **维护阶段**：以明确请求为主，不主动扩张范围；实现细节仍自决，不必事事请示。
 - 两个阶段都不变：**架构变更先写提案等批**（见 §红线）。
 
-完整规则见 [`PHASES.md`](./PHASES.md)。
+完整历史规则归档见 [`docs/archive/PHASES.md`](./docs/archive/PHASES.md)。
 
 <!-- ASTRYX:START -->
 

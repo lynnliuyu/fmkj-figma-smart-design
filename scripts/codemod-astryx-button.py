@@ -11,7 +11,7 @@ P1：把 <Button> 从本仓适配层迁到 Astryx 官方 Button。
 全仓有 224 处 `onClick={() => …}`，正则方案必然大面积出错。
 所以这里改成**写一个真正的扫描器**：按引号、括号、大括号配对找属性边界。
 
-规则均经本地实测确认（详见 ASTRYX-MIGRATION.md「全量原生化」）：
+规则均经本地实测确认（详见 docs/archive/ASTRYX-MIGRATION.md「全量原生化」）：
 
   ① 属性改名
      variant: default→primary, outline→secondary, ghost→ghost, destructive→destructive, link→ghost

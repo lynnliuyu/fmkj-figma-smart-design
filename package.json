@@ -14,6 +14,7 @@
     "knowledge:export": "NODE_OPTIONS=--no-deprecation payload run --input '{\"scriptPath\":\"scripts/export-domain-knowledge.ts\"}'",
     "lint": "eslint .",
     "verify": "pnpm exec oxfmt --check && pnpm exec eslint . --max-warnings 0 && pnpm exec tsc --noEmit && pnpm run knowledge:check && pnpm run test:coverage",
+    "check:stakes": "node scripts/check-stakes.mjs",
     "payload": "NODE_OPTIONS=--no-deprecation payload",
     "smoke": "node e2e/smoke.mjs",
     "test:channels-http": "node e2e/ai-channels-malformed-key.mjs",

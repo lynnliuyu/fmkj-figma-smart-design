@@ -11,7 +11,7 @@ if nc -z -w 2 127.0.0.1 "$port" 2>/dev/null; then
 fi
 
 if [ ! -s "$data_dir/PG_VERSION" ]; then
-  echo "PostgreSQL data directory is missing or uninitialized: $data_dir (see LOCAL-DEV.md)" >&2
+  echo "PostgreSQL data directory is missing or uninitialized: $data_dir (see docs/LOCAL-DEV.md)" >&2
   exit 1
 fi
 
