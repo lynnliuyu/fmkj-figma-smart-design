@@ -16,18 +16,40 @@ import {
   isTrustedTwinMessageEvent,
   resolveTwin3dExpectedOrigin,
   type EeveeProjectTwinPayload,
+  type Twin3dHeroStage,
   type Twin3dInboundMessage,
   type Twin3dOutboundMessage,
   type Twin3dOutboundOpenQuoteItem,
   type Twin3dOutboundPointSelected,
   type Twin3dOutboundSnapshotReady,
+  type Twin3dSceneId,
+  type Twin3dStudioTheme,
 } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
 
 export type Twin3dIframeHandle = {
   highlightPoints: (pointIds: string[], focus?: boolean) => void
-  setViewMode: (viewMode: '2d' | '3d', animate?: boolean) => void
+  setViewMode: (viewMode: '2d' | '3d', animate?: boolean, durationSec?: number) => void
   setWifiCoverage: (visible: boolean) => void
+  setTheme: (
+    theme: Twin3dStudioTheme,
+    opts?: {
+      solarHour?: number
+      weather?: 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog'
+      translucentMode?: boolean
+    },
+  ) => void
+  setMepHighlight: (
+    enabled: boolean,
+    opts?: { showEdges?: boolean; showAnnotations?: boolean },
+  ) => void
+  setFloorHeatingXray: (visible: boolean, turnOnAllZones?: boolean) => void
+  setScene: (sceneId: Twin3dSceneId) => void
+  setHeroStage: (
+    stage: Twin3dHeroStage,
+    opts?: { animateMorph?: boolean; durationSec?: number },
+  ) => void
+  focusRoom: (roomId?: string, preset?: 'iso' | 'perspective' | 'top') => void
   requestSnapshot: (maxWidth?: number) => Promise<Twin3dOutboundSnapshotReady>
   isReady: () => boolean
 }
@@ -40,29 +62,39 @@ type SnapshotWaiter = {
 export const Twin3dIframeHost = forwardRef<
   Twin3dIframeHandle,
   {
-    mode: 'design' | 'share'
+    mode: 'design' | 'share' | 'hero'
     payload: EeveeProjectTwinPayload | null
     shareTitle?: string
+    plan?: string
     initialViewMode?: '2d' | '3d'
+    initialTheme?: Twin3dStudioTheme
+    interactive?: boolean
+    intro?: boolean
     className?: string
     iframeClassName?: string
     onReady?: () => void
     onPointSelected?: (msg: Twin3dOutboundPointSelected) => void
     onOpenQuoteItem?: (msg: Twin3dOutboundOpenQuoteItem) => void
     onViewModeChanged?: (viewMode: '2d' | '3d') => void
+    onHeroWheel?: (deltaY: number) => void
   }
 >(function Twin3dIframeHost(
   {
     mode,
     payload,
     shareTitle,
+    plan,
     initialViewMode = '3d',
+    initialTheme,
+    interactive = false,
+    intro,
     className,
     iframeClassName,
     onReady,
     onPointSelected,
     onOpenQuoteItem,
     onViewModeChanged,
+    onHeroWheel,
   },
   ref,
 ) {
@@ -80,6 +112,7 @@ export const Twin3dIframeHost = forwardRef<
   const onPointSelectedRef = useRef(onPointSelected)
   const onOpenQuoteItemRef = useRef(onOpenQuoteItem)
   const onViewModeChangedRef = useRef(onViewModeChanged)
+  const onHeroWheelRef = useRef(onHeroWheel)
   const snapshotWaitersRef = useRef<Map<string, SnapshotWaiter>>(new Map())
 
   useEffect(() => {
@@ -94,7 +127,16 @@ export const Twin3dIframeHost = forwardRef<
     onPointSelectedRef.current = onPointSelected
     onOpenQuoteItemRef.current = onOpenQuoteItem
     onViewModeChangedRef.current = onViewModeChanged
-  }, [initialViewMode, mode, onReady, onPointSelected, onOpenQuoteItem, onViewModeChanged])
+    onHeroWheelRef.current = onHeroWheel
+  }, [
+    initialViewMode,
+    mode,
+    onReady,
+    onPointSelected,
+    onOpenQuoteItem,
+    onViewModeChanged,
+    onHeroWheel,
+  ])
 
   useEffect(() => {
     setHostOrigin(window.location.origin)
@@ -108,9 +150,24 @@ export const Twin3dIframeHost = forwardRef<
       mode,
       hostOrigin,
       title: shareTitle,
+      plan,
+      view: mode === 'hero' ? initialViewMode : undefined,
+      theme: initialTheme,
+      interactive,
+      intro,
       configuredUrl,
     })
-  }, [hostOrigin, mode, shareTitle, configuredUrl])
+  }, [
+    hostOrigin,
+    mode,
+    shareTitle,
+    plan,
+    initialViewMode,
+    initialTheme,
+    interactive,
+    intro,
+    configuredUrl,
+  ])
 
   const expectedOrigin = useMemo(() => {
     if (!hostOrigin || !iframeSrc) return ''
@@ -135,12 +192,13 @@ export const Twin3dIframeHost = forwardRef<
           focus,
         })
       },
-      setViewMode: (viewMode, animate = true) => {
+      setViewMode: (viewMode, animate = true, durationSec) => {
         postToTwin({
           protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
           kind: 'eevee:set_view_mode',
           viewMode,
           animate,
+          ...(durationSec !== undefined ? { durationSec } : {}),
         })
       },
       setWifiCoverage: (visible) => {
@@ -148,6 +206,53 @@ export const Twin3dIframeHost = forwardRef<
           protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
           kind: 'eevee:set_wifi_coverage',
           visible,
+        })
+      },
+      setTheme: (theme, opts) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:set_theme',
+          theme,
+          ...(opts ?? {}),
+        })
+      },
+      setMepHighlight: (enabled, opts) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:set_mep_highlight',
+          enabled,
+          ...(opts ?? {}),
+        })
+      },
+      setFloorHeatingXray: (visible, turnOnAllZones) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:set_floor_heating_xray',
+          visible,
+          ...(turnOnAllZones !== undefined ? { turnOnAllZones } : {}),
+        })
+      },
+      setScene: (sceneId) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:set_scene',
+          sceneId,
+        })
+      },
+      setHeroStage: (stage, opts) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:set_hero_stage',
+          stage,
+          ...(opts ?? {}),
+        })
+      },
+      focusRoom: (roomId, preset) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:camera_focus',
+          ...(roomId !== undefined ? { roomId } : {}),
+          ...(preset !== undefined ? { preset } : {}),
         })
       },
       requestSnapshot: (maxWidth = 2048) => {
@@ -247,6 +352,14 @@ export const Twin3dIframeHost = forwardRef<
         const vm = (msg as { viewMode?: unknown }).viewMode
         if (vm === '2d' || vm === '3d') {
           onViewModeChangedRef.current?.(vm)
+        }
+        return
+      }
+
+      if (msg.kind === 'twin:hero_wheel') {
+        const dy = (msg as { deltaY?: unknown }).deltaY
+        if (typeof dy === 'number' && Number.isFinite(dy)) {
+          onHeroWheelRef.current?.(dy)
         }
         return
       }

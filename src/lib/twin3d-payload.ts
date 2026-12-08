@@ -14,7 +14,28 @@ import { projectDisplayName } from '@/lib/project-name'
 
 export const EEVEE_TWIN3D_PROTOCOL_VERSION = '1.0' as const
 
-export type Twin3dEmbedMode = 'standalone' | 'design' | 'share' | 'live'
+export type Twin3dEmbedMode = 'standalone' | 'design' | 'share' | 'live' | 'hero'
+
+export type Twin3dHeroStage =
+  | 'plan_2d'
+  | 'normalize'
+  | 'points'
+  | '3d_day'
+  | '3d_night'
+  | '3d_heating'
+  | 'quote'
+  | 'closing'
+
+export type Twin3dStudioTheme = 'night' | 'mist' | 'sunny' | 'sunset'
+
+export type Twin3dSceneId =
+  | 'home'
+  | 'warm_vibe'
+  | 'soft_glow'
+  | 'cinema'
+  | 'bright'
+  | 'night'
+  | 'away'
 
 export type Twin3dVec2Mm = [number, number]
 
@@ -284,6 +305,11 @@ export type Twin3dOutboundMessage =
       kind: 'twin:view_mode_changed'
       viewMode: '2d' | '3d'
     }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'twin:hero_wheel'
+      deltaY: number
+    }
   | Twin3dOutboundPointSelected
   | Twin3dOutboundOpenQuoteItem
   | Twin3dOutboundSnapshotReady
@@ -325,6 +351,45 @@ export type Twin3dInboundMessage =
       kind: 'eevee:request_snapshot'
       requestId: string
       maxWidth?: number
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:camera_focus'
+      roomId?: string
+      preset?: 'iso' | 'perspective' | 'top'
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:set_theme'
+      theme: Twin3dStudioTheme
+      solarHour?: number
+      weather?: 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog'
+      translucentMode?: boolean
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:set_mep_highlight'
+      enabled: boolean
+      showEdges?: boolean
+      showAnnotations?: boolean
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:set_floor_heating_xray'
+      visible: boolean
+      turnOnAllZones?: boolean
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:set_scene'
+      sceneId: Twin3dSceneId
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:set_hero_stage'
+      stage: Twin3dHeroStage
+      animateMorph?: boolean
+      durationSec?: number
     }
 
 const FORBIDDEN_TOP_KEYS = new Set([
@@ -534,20 +599,39 @@ export function resolveTwin3dEmbedBase(configuredUrl?: string | null): string {
 }
 
 export function buildTwin3dIframeSrc(opts: {
-  mode: 'design' | 'share'
+  mode: 'design' | 'share' | 'hero'
   hostOrigin: string
   title?: string
+  plan?: string
+  view?: '2d' | '3d'
+  theme?: Twin3dStudioTheme
+  interactive?: boolean
+  intro?: boolean
   configuredUrl?: string | null
 }): string {
   const base = resolveTwin3dEmbedBase(opts.configuredUrl)
   const params = new URLSearchParams()
   params.set('embed', opts.mode)
+  if (opts.plan?.trim()) {
+    params.set('plan', opts.plan.trim())
+  }
+  if (opts.view) {
+    params.set('view', opts.view)
+  }
+  if (opts.theme) {
+    params.set('theme', opts.theme)
+  }
+  if (opts.intro === false) {
+    params.set('intro', '0')
+  }
   if (opts.hostOrigin) {
     params.set('origin', opts.hostOrigin)
   }
   if (opts.mode === 'share') {
-    params.set('share', '1')
-    params.set('perm', 'view')
+    if (!opts.interactive) {
+      params.set('share', '1')
+      params.set('perm', 'view')
+    }
     if (opts.title?.trim()) {
       params.set('title', opts.title.trim())
     }

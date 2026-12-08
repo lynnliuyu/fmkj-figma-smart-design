@@ -67,6 +67,18 @@ body,
   --callout-border: rgba(255, 255, 255, 0.28);
 }
 
+/* 官网首页展厅模式（embed=hero）：与 Casa Serra 暖棉白建筑图纸 #EFEBE2 无缝融为一体 */
+.app-shell.embed-hero.theme-sunny {
+  background: radial-gradient(circle at 60% 48%, #f5f1e8 0%, #efebe2 56%, #e3ddd0 100%);
+  color: #1d1d1f;
+  --callout-bg: rgba(239, 235, 226, 0.9);
+  --callout-border: rgba(29, 29, 31, 0.22);
+}
+
+.app-shell.embed-hero.theme-night {
+  background: radial-gradient(circle at 58% 48%, #1f1e22 0%, #141418 58%, #0b0b0e 100%);
+}
+
 .app-shell.theme-sunset {
   background: radial-gradient(circle at 22% 38%, #d4894f 0%, #8c5636 38%, #47323b 76%, #1f1b26 100%);
   color: #fffaf2;

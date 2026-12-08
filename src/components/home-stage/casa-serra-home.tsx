@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import dynamic from 'next/dynamic'
 import Image from 'next/image'
 import Link from 'next/link'
 import {
@@ -12,14 +11,17 @@ import {
   Check,
   Download,
   FileSpreadsheet,
+  Flame,
   Layers,
   Moon,
+  Move3d,
   Sparkles,
   Sun,
   Upload,
   X,
 } from 'lucide-react'
 
+import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/Twin3dIframeHost'
 import { APP_NAME, COMPANY_NAME } from '@/lib/brand'
 import {
   DESKTOP_DOWNLOADS_PATH,
@@ -28,26 +30,38 @@ import {
   type DesktopReleaseManifest,
 } from '@/lib/desktop-release-shared'
 
-import { ArchitecturalSvgStage } from './architectural-svg-stage'
+import { ReferenceFallbackStage } from './reference-fallback-stage'
 import {
-  RESIDENCE_ROOMS,
+  REFERENCE_RESIDENCE_META,
+  REFERENCE_RESIDENCE_PLAN_ID,
+  REFERENCE_RESIDENCE_QUOTE_ITEMS,
+  REFERENCE_RESIDENCE_ROOMS,
   SMART_SUBSYSTEMS,
   STAGE_CHAPTERS,
-  STAGE_QUOTE_ITEMS,
   computeReferenceQuoteTotal,
   formatCny,
+  resolveHeroStageForChapter,
   resolveStageFromProgress,
   type QuoteViewMode,
+  type Stage3dVisualMode,
   type StageIndex,
-  type StageLightingMode,
 } from './stage-data'
 
-const DynamicCasaSerraCanvas = dynamic(
-  () => import('./casa-serra-canvas').then((m) => m.CasaSerraCanvas),
-  { ssr: false },
-)
-
 const SUBSYSTEM_MAP = new Map(SMART_SUBSYSTEMS.map((s) => [s.id, s]))
+
+function detectWebGLSupport(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false
+  try {
+    const canvas = document.createElement('canvas')
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
+    if (!gl) return false
+    const ext = gl.getExtension('WEBGL_lose_context')
+    ext?.loseContext()
+    return true
+  } catch {
+    return false
+  }
+}
 
 export interface CasaSerraHomeProps {
   desktopAllowed: boolean
@@ -57,12 +71,13 @@ export interface CasaSerraHomeProps {
 }
 
 /**
- * 繁梦空间 · Casa Serra 建筑图纸 + 实时 2D → 3D 交互展厅首页。
+ * 繁梦空间官网首页 —— Casa Serra 暖白建筑图纸视觉 + 真实 `twin-3d` 引擎（`embed=hero`）全屏演进展厅。
  *
- * 工程契约：
- * 1. SSR 语义 HTML 完整输出（标题、6 步文案、/demo、/express、#desktop 区块全部默认可见），禁用 JS 清晰可读；
- * 2. Three.js 通过 next/dynamic(..., { ssr: false }) 按需客户端挂载；无 WebGL 或 prefers-reduced-motion 自动优雅降级为同款暖白建筑图纸 SVG 舞台；
- * 3. 严格遵守桌面端发布门禁与 e2e/smoke 契约（普通浏览器显示 /download，桌面端 UA 显示 /projects「进入工作台」；#desktop 区块已发布时仅渲染原生 <a> 直链且不出现「即将上线」）。
+ * 架构原则：
+ * 1. 全屏底层直接嵌入真正的 `twin-3d` 引擎，默认加载老板 55 轮调优的 `REFERENCE_RESIDENCE_PLAN`（10.7m×10.6m 改善三居）；
+ * 2. SSR 首屏、引擎启动前、`prefers-reduced-motion` 或无 WebGL 环境自动呈现同款暖白底真实平面布置图（`ReferenceFallbackStage`），零白屏、零报错；
+ * 3. 浮层卡片保持极简克制（左置窄幅卡片），让出绝大部分画布空间展示真 2D/3D 空间，且 Stage 04 支持直接鼠标拖拽旋转真 3D；
+ * 4. 严格守住 `e2e/smoke.mjs` 与桌面端发布门禁契约。
  */
 export function CasaSerraHome({
   desktopAllowed,
@@ -70,27 +85,26 @@ export function CasaSerraHome({
   wechatQrUrl,
   wechatQrCaption,
 }: CasaSerraHomeProps) {
-  const progressRef = useRef<number>(0)
-  const [scrollProgress, setScrollProgress] = useState<number>(0)
+  const twinHostRef = useRef<Twin3dIframeHandle>(null)
   const [activeStage, setActiveStage] = useState<StageIndex>(0)
-  const [lightingMode, setLightingMode] = useState<StageLightingMode>('day')
+  const [visualMode3d, setVisualMode3d] = useState<Stage3dVisualMode>('day')
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
   const [quoteMode, setQuoteMode] = useState<QuoteViewMode>('owner')
   const [quoteDrawerOpen, setQuoteDrawerOpen] = useState<boolean>(false)
   const [quoteDismissed, setQuoteDismissed] = useState<boolean>(false)
   const [mounted, setMounted] = useState<boolean>(false)
   const [reducedMotion, setReducedMotion] = useState<boolean>(false)
-  const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false)
+  const [webglSupported, setWebglSupported] = useState<boolean>(false)
+  const [engineReady, setEngineReady] = useState<boolean>(false)
 
   const sectionRefs = useRef<Array<HTMLElement | null>>([])
+  const hasPlayed3dMorphRef = useRef<boolean>(false)
+  const lastDispatchedHeroStageRef = useRef<string | null>(null)
 
-  const handleWebGLUnavailable = useCallback(() => {
-    setWebglUnavailable(true)
-  }, [])
-
-  // 客户端初始化：检测 prefers-reduced-motion 并绑定滚动进度
+  // 客户端初始化：检测 prefers-reduced-motion 与 WebGL 能力
   useEffect(() => {
     setMounted(true)
+    setWebglSupported(detectWebGLSupport())
     const mq =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -104,18 +118,38 @@ export function CasaSerraHome({
     return undefined
   }, [])
 
+  // 滚动进度监听 -> 基于各章节真实 DOM 位置精准判定当前阶段 00..06（桌面与手机均零偏差）
   useEffect(() => {
     let raf = 0
     const syncScroll = () => {
       raf = 0
       const doc = document.documentElement
       const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight)
-      const p = Math.max(0, Math.min(1, window.scrollY / maxScroll))
-      progressRef.current = p
-      const nextStage = resolveStageFromProgress(p)
+
+      let nextStage: StageIndex
+      if (maxScroll - window.scrollY <= 48) {
+        nextStage = 6
+      } else {
+        const anchorY = window.innerHeight * 0.42
+        let matched: StageIndex | null = null
+        for (let i = STAGE_CHAPTERS.length - 1; i >= 0; i--) {
+          const el = sectionRefs.current[i]
+          if (!el) continue
+          const rect = el.getBoundingClientRect()
+          if (rect.top <= anchorY) {
+            matched = i as StageIndex
+            break
+          }
+        }
+        if (matched !== null) {
+          nextStage = matched
+        } else {
+          const p = Math.max(0, Math.min(1, window.scrollY / maxScroll))
+          nextStage = resolveStageFromProgress(p)
+        }
+      }
+
       setActiveStage((prev) => (prev === nextStage ? prev : nextStage))
-      // 仅在降级模式（SVG 需要 props 驱动）时按低频同步进度；WebGL 直接读 progressRef 零开销
-      setScrollProgress((prev) => (Math.abs(prev - p) > 0.008 ? p : prev))
     }
 
     const onScroll = () => {
@@ -132,7 +166,31 @@ export function CasaSerraHome({
     }
   }, [])
 
-  // 滚入 Stage 05 自动展开右侧报价抽屉（桌面端），离开自动收起，尊重用户手动关闭
+  // 将当前阶段与 3D 光影/地暖子模式同步至真实 twin-3d 引擎
+  useEffect(() => {
+    if (!engineReady || !twinHostRef.current) return
+    const heroStage = resolveHeroStageForChapter(activeStage, visualMode3d)
+    const isEntering3dFirstTime =
+      (heroStage === '3d_day' || heroStage === '3d_night' || heroStage === '3d_heating') &&
+      !hasPlayed3dMorphRef.current
+    const dispatchKey = `${heroStage}:${isEntering3dFirstTime ? 'morph' : 'steady'}`
+    if (lastDispatchedHeroStageRef.current === dispatchKey) return
+    lastDispatchedHeroStageRef.current = dispatchKey
+
+    if (isEntering3dFirstTime) {
+      hasPlayed3dMorphRef.current = true
+    } else if (heroStage === 'plan_2d') {
+      // 滚回 2D 开篇后允许再次滚入 Stage 04 时重放真实 2D→3D 扫光生长动画
+      hasPlayed3dMorphRef.current = false
+    }
+
+    twinHostRef.current.setHeroStage(heroStage, {
+      animateMorph: isEntering3dFirstTime,
+      durationSec: isEntering3dFirstTime ? 1.85 : undefined,
+    })
+  }, [engineReady, activeStage, visualMode3d])
+
+  // 滚入 Stage 05 自动展开右侧 10.7m×10.6m 改善三居报价抽屉（桌面端）
   useEffect(() => {
     if (activeStage === 5) {
       if (!quoteDismissed && typeof window !== 'undefined' && window.innerWidth >= 1024) {
@@ -156,19 +214,36 @@ export function CasaSerraHome({
   )
 
   const handleSelectRoom = useCallback((roomId: string) => {
-    setSelectedRoomId((prev) => (prev === roomId ? null : roomId))
+    setSelectedRoomId((prev) => {
+      const next = prev === roomId ? null : roomId
+      if (next) {
+        twinHostRef.current?.focusRoom(next)
+      }
+      return next
+    })
     setQuoteDrawerOpen(false)
   }, [])
 
+  const handleHeroWheel = useCallback((deltaY: number) => {
+    if (typeof window === 'undefined') return
+    window.scrollBy({ top: deltaY, behavior: 'auto' })
+  }, [])
+
   const selectedRoom = useMemo(
-    () => RESIDENCE_ROOMS.find((r) => r.id === selectedRoomId) ?? null,
+    () => REFERENCE_RESIDENCE_ROOMS.find((r) => r.id === selectedRoomId) ?? null,
     [selectedRoomId],
   )
 
   const currentChapter = STAGE_CHAPTERS[activeStage]
-  const referenceTotal = useMemo(() => computeReferenceQuoteTotal(STAGE_QUOTE_ITEMS), [])
-  const isNight = lightingMode === 'night' && activeStage >= 4
-  const useWebGL = mounted && !reducedMotion && !webglUnavailable
+  const referenceTotal = useMemo(
+    () => computeReferenceQuoteTotal(REFERENCE_RESIDENCE_QUOTE_ITEMS),
+    [],
+  )
+  const isDarkStage = activeStage >= 4 && visualMode3d !== 'day'
+  const mountRealEngine = mounted && !reducedMotion && webglSupported
+  // Stage 04 与 Stage 05 允许直接鼠标拖拽旋转真 3D，同时滚轮通过 onHeroWheel 无缝透传给页面滚动
+  const allowDirect3dDrag =
+    mountRealEngine && engineReady && (activeStage === 4 || activeStage === 5)
 
   // 桌面端发布包解析（与 /download 页保持完全一致的发布契约）
   const winRelease = desktopReleases.windows
@@ -181,49 +256,63 @@ export function CasaSerraHome({
   const hasDesktopRelease = Boolean(winAsset || macArmAsset || macX64Asset || macFallbackAsset)
   const desktopVersion = winRelease?.version ?? macRelease?.version ?? null
 
-  // 统一昼夜文字与描边色板
-  const textPrimary = isNight ? 'text-[#EAE6DD]' : 'text-[#1D1D1F]'
-  const textSecondary = isNight ? 'text-[#B4AFA4]' : 'text-[#5C5850]'
-  const borderHairline = isNight ? 'border-[#EAE6DD]/18' : 'border-[#1D1D1F]/16'
-  const cardSurface = isNight
-    ? 'bg-[#1A1B1E]/86 border-[#EAE6DD]/18 text-[#EAE6DD]'
-    : 'bg-[#EFEBE2]/88 border-[#1D1D1F]/18 text-[#1D1D1F]'
+  // Casa Serra 暖棉白 / 暗夜曜石炭黑双态色板
+  const textPrimary = isDarkStage ? 'text-[#F2EFE8]' : 'text-[#1D1D1F]'
+  const textSecondary = isDarkStage ? 'text-[#B8B2A6]' : 'text-[#5C5850]'
+  const borderHairline = isDarkStage ? 'border-[#EAE6DD]/18' : 'border-[#1D1D1F]/16'
+  const cardSurface = isDarkStage
+    ? 'bg-[#17171B]/84 border-[#EAE6DD]/18 text-[#F2EFE8]'
+    : 'bg-[#EFEBE2]/86 border-[#1D1D1F]/16 text-[#1D1D1F]'
 
   return (
     <div
       data-landing
       data-casa-serra-home
       data-stage={activeStage}
-      data-lighting={isNight ? 'night' : 'day'}
+      data-visual-mode={visualMode3d}
+      data-engine-ready={engineReady ? 'true' : 'false'}
       className={`relative min-h-svh overflow-x-clip transition-colors duration-700 ${
-        isNight ? 'bg-[#1A1B1E] text-[#EAE6DD]' : 'bg-[#EFEBE2] text-[#1D1D1F]'
+        isDarkStage ? 'bg-[#141418] text-[#F2EFE8]' : 'bg-[#EFEBE2] text-[#1D1D1F]'
       }`}
     >
-      {/* ── 背景全屏建筑交互舞台（SSR / 无 WebGL / reduced-motion 自动使用同款暖白建筑 SVG 舞台） ── */}
-      {useWebGL ? (
-        <DynamicCasaSerraCanvas
-          progressRef={progressRef}
+      {/* ── 静态真实平面图兜底层（SSR 首屏 / 引擎加载暖场 / reduced-motion / 无 WebGL） ── */}
+      {(!mountRealEngine || !engineReady) && (
+        <ReferenceFallbackStage
           activeStage={activeStage}
-          lightingMode={lightingMode}
-          selectedRoomId={selectedRoomId}
-          onSelectRoom={handleSelectRoom}
-          onWebGLUnavailable={handleWebGLUnavailable}
-        />
-      ) : (
-        <ArchitecturalSvgStage
-          progress={scrollProgress}
-          activeStage={activeStage}
-          lightingMode={lightingMode}
-          selectedRoomId={selectedRoomId}
-          onSelectRoom={handleSelectRoom}
-          isFallback={mounted}
+          visualMode3d={visualMode3d}
+          isFallback={mounted && (!webglSupported || reducedMotion)}
         />
       )}
 
-      {/* ── 顶部建筑制图导航条（极简细线风格） ── */}
+      {/* ── 真 twin-3d 全屏 2D→3D 建筑交互舞台（加载老板 55 轮调优的 reference_residence_110） ── */}
+      {mountRealEngine && (
+        <div
+          data-slot="hero-real-twin3d-stage"
+          className={`fixed inset-0 z-0 transition-opacity duration-500 ${
+            engineReady ? 'opacity-100' : 'opacity-0'
+          } ${allowDirect3dDrag ? 'pointer-events-auto' : 'pointer-events-none'}`}
+        >
+          <Twin3dIframeHost
+            ref={twinHostRef}
+            mode="hero"
+            plan={REFERENCE_RESIDENCE_PLAN_ID}
+            initialViewMode="2d"
+            initialTheme="sunny"
+            intro={false}
+            payload={null}
+            shareTitle={REFERENCE_RESIDENCE_META.fullTitle}
+            className="h-full w-full rounded-none border-0 bg-transparent"
+            iframeClassName="h-full min-h-full lg:h-full"
+            onReady={() => setEngineReady(true)}
+            onHeroWheel={handleHeroWheel}
+          />
+        </div>
+      )}
+
+      {/* ── 顶部建筑制图导航条（极简细线） ── */}
       <header
         className={`fixed inset-x-0 top-0 z-30 border-b backdrop-blur-md transition-colors duration-500 ${borderHairline} ${
-          isNight ? 'bg-[#1A1B1E]/78' : 'bg-[#EFEBE2]/82'
+          isDarkStage ? 'bg-[#141418]/80' : 'bg-[#EFEBE2]/84'
         }`}
       >
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-8">
@@ -250,7 +339,6 @@ export function CasaSerraHome({
             </Link>
             <Link
               href="/express"
-              prefetch={false}
               className="inline-flex items-center gap-1.5 border border-[#B8452A] bg-[#B8452A] px-3 py-1.5 text-xs font-medium text-[#FAF7F2] transition-opacity hover:opacity-90 sm:px-3.5"
             >
               <span className="sm:hidden">极速体验</span>
@@ -317,7 +405,7 @@ export function CasaSerraHome({
                     className={`block h-[1.5px] transition-all ${
                       active
                         ? 'w-7 bg-[#B8452A]'
-                        : isNight
+                        : isDarkStage
                           ? 'w-3 bg-[#EAE6DD]/35 group-hover:w-5'
                           : 'w-3 bg-[#1D1D1F]/35 group-hover:w-5'
                     }`}
@@ -334,14 +422,14 @@ export function CasaSerraHome({
         aria-hidden="true"
         className={`pointer-events-none fixed bottom-4 left-4 z-20 hidden border px-3.5 py-2 font-mono text-[10px] tracking-[0.14em] backdrop-blur-sm sm:block ${cardSurface}`}
       >
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3.5">
           <span>DWG · {currentChapter.drawingNo}</span>
           <span className="opacity-45">|</span>
           <span>STAGE {currentChapter.code} / 06</span>
           <span className="opacity-45">|</span>
-          <span>SCALE {currentChapter.scaleLabel}</span>
+          <span>{REFERENCE_RESIDENCE_META.name}</span>
           <span className="opacity-45">|</span>
-          <span>125.1 m²</span>
+          <span>{REFERENCE_RESIDENCE_META.areaSqm.toFixed(1)} m²</span>
         </div>
       </div>
 
@@ -364,7 +452,7 @@ export function CasaSerraHome({
               className={`h-2 transition-all ${
                 chapter.index === activeStage
                   ? 'w-5 bg-[#B8452A]'
-                  : isNight
+                  : isDarkStage
                     ? 'w-2 bg-[#EAE6DD]/30'
                     : 'w-2 bg-[#1D1D1F]/28'
               }`}
@@ -373,7 +461,7 @@ export function CasaSerraHome({
         </div>
       </div>
 
-      {/* ── 右侧建筑档案抽屉（点击图中 [ + ] 房间准星或房间按钮展开） ── */}
+      {/* ── 右侧房间配置档案抽屉（点击 10.7m×10.6m 改善三居房间按钮展开并聚焦真 3D 视角） ── */}
       {selectedRoom && (
         <aside
           role="dialog"
@@ -427,7 +515,7 @@ export function CasaSerraHome({
                       key={`${dev.subsystem}-${i}`}
                       className="flex items-center justify-between gap-3 py-2.5 text-xs"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex min-w-0 items-center gap-2">
                         <span
                           className="size-2 shrink-0 rounded-full"
                           style={{ backgroundColor: sub?.colorHex ?? '#B8452A' }}
@@ -447,28 +535,28 @@ export function CasaSerraHome({
               href="/demo"
               className="flex w-full items-center justify-center gap-1.5 bg-[#B8452A] px-4 py-2 text-xs font-medium text-[#FAF7F2] transition-opacity hover:opacity-90"
             >
-              在 3D 示例空间中漫游此户型
+              进入 /demo 全屏漫游此 10.7m×10.6m 三居
               <ArrowRight className="size-3.5" />
             </Link>
           </div>
         </aside>
       )}
 
-      {/* ── 右侧实时报价单抽屉（Stage 05 业主参考价 / 集成商留白报价双模式） ── */}
+      {/* ── 右侧实时报价单抽屉（10.7m×10.6m 改善三居 · 业主参考价 / 集成商留白报价双模式） ── */}
       {quoteDrawerOpen && !selectedRoom && (
         <aside
           data-slot="casa-serra-quote-drawer"
           role="dialog"
-          aria-label="点位单源实时报价清单"
+          aria-label="10.7m×10.6m 改善三居单源报价清单"
           className={`fixed top-16 right-4 bottom-16 z-30 flex w-[calc(100vw-2rem)] max-w-md flex-col border shadow-2xl backdrop-blur-xl sm:right-6 sm:bottom-6 ${cardSurface}`}
         >
           <div className={`flex items-start justify-between border-b px-5 py-4 ${borderHairline}`}>
             <div>
               <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
-                LIVE SPECIFICATION · FMKJ-Q105
+                LIVE SPECIFICATION · {REFERENCE_RESIDENCE_META.name}
               </p>
               <h3 className={`mt-1 text-base font-semibold ${textPrimary}`}>
-                全屋点位汇总报价清单（125.1 m²）
+                改善三居点位汇总报价清单（{REFERENCE_RESIDENCE_META.areaSqm.toFixed(1)} m²）
               </h3>
             </div>
             <button
@@ -484,7 +572,6 @@ export function CasaSerraHome({
             </button>
           </div>
 
-          {/* 业主参考价 / 集成商留白报价切换 */}
           <div className={`border-b px-5 py-3 ${borderHairline}`}>
             <div className={`grid grid-cols-2 border p-0.5 text-xs ${borderHairline}`}>
               <button
@@ -512,45 +599,48 @@ export function CasaSerraHome({
             </div>
             <p className={`mt-2 text-[11px] leading-relaxed ${textSecondary}`}>
               {quoteMode === 'owner'
-                ? '按点位数量与参考选型实时汇总，帮助业主快速建立预算预期。'
+                ? '按 10 间功能区实景智能点位自动汇总参考预算；点击条目可在左侧真 3D 中聚焦对应房间。'
                 : '全量价格自动留白为「待定价」，零电商比价外链，集成商可直接发给客户或填入自有报价。'}
             </p>
           </div>
 
           <div className="flex-1 overflow-y-auto px-5 py-3">
             <ul className={`divide-y ${borderHairline}`}>
-              {STAGE_QUOTE_ITEMS.map((item) => {
+              {REFERENCE_RESIDENCE_QUOTE_ITEMS.map((item) => {
                 const sub = SUBSYSTEM_MAP.get(item.subsystem)
                 const subtotal = item.qty * item.referenceUnitPrice
                 return (
-                  <li
-                    key={item.id}
-                    className="flex items-start justify-between gap-3 py-2.5 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="size-1.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: sub?.colorHex ?? '#B8452A' }}
-                        />
-                        <span className="truncate font-medium">{item.productName}</span>
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => twinHostRef.current?.focusRoom(item.primaryRoomId)}
+                      className="flex w-full items-start justify-between gap-3 py-2.5 text-left text-xs transition-colors hover:text-[#B8452A]"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="size-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: sub?.colorHex ?? '#B8452A' }}
+                          />
+                          <span className="truncate font-medium">{item.productName}</span>
+                        </div>
+                        <p className={`mt-0.5 text-[11px] ${textSecondary}`}>
+                          {item.systemName} · {item.spec}
+                        </p>
                       </div>
-                      <p className={`mt-0.5 text-[11px] ${textSecondary}`}>
-                        {item.systemName} · {item.spec}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right font-mono">
-                      <div>
-                        ×{item.qty} {item.unit}
+                      <div className="shrink-0 text-right font-mono">
+                        <div>
+                          ×{item.qty} {item.unit}
+                        </div>
+                        <div
+                          className={`mt-0.5 text-[11px] ${
+                            quoteMode === 'owner' ? 'font-semibold text-[#B8452A]' : textSecondary
+                          }`}
+                        >
+                          {quoteMode === 'owner' ? formatCny(subtotal) : '待定价'}
+                        </div>
                       </div>
-                      <div
-                        className={`mt-0.5 text-[11px] ${
-                          quoteMode === 'owner' ? 'font-semibold text-[#B8452A]' : textSecondary
-                        }`}
-                      >
-                        {quoteMode === 'owner' ? formatCny(subtotal) : '待定价'}
-                      </div>
-                    </div>
+                    </button>
                   </li>
                 )
               })}
@@ -560,7 +650,7 @@ export function CasaSerraHome({
           <div className={`border-t px-5 py-4 ${borderHairline}`}>
             <div className="flex items-baseline justify-between">
               <span className={`text-xs ${textSecondary}`}>
-                {quoteMode === 'owner' ? '参考预算合计（含 8 大子系统）' : '留白报价单状态'}
+                {quoteMode === 'owner' ? '10.7m×10.6m 改善三居参考合计' : '集成商留白报价单状态'}
               </span>
               <span className="font-mono text-lg font-semibold text-[#B8452A]">
                 {quoteMode === 'owner' ? formatCny(referenceTotal) : '待填入报价'}
@@ -571,11 +661,10 @@ export function CasaSerraHome({
                 href="/demo"
                 className={`flex items-center justify-center gap-1 border px-3 py-2 text-xs font-medium transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
               >
-                打开 3D 示例
+                打开全屏 3D 示例
               </Link>
               <Link
                 href="/express"
-                prefetch={false}
                 className="flex items-center justify-center gap-1 bg-[#B8452A] px-3 py-2 text-xs font-medium text-[#FAF7F2] transition-opacity hover:opacity-90"
               >
                 上传我的户型图
@@ -586,35 +675,36 @@ export function CasaSerraHome({
         </aside>
       )}
 
-      {/* ── 主滚动叙事层（7 段 SSR 语义章节，禁用 JS 全部清晰可读） ── */}
-      <main className="relative z-10">
-        {/* ══ STAGE 00 · 开篇卷首 ══ */}
+      {/* ── 主滚动叙事层（pointer-events-none 外壳 + pointer-events-auto 窄卡片，确保不遮挡真 3D 拖拽旋转） ── */}
+      <main className="pointer-events-none relative z-10">
+        {/* ══ STAGE 00 · 开篇卷首（左置克制卡片，右侧完整露出 10.7m×10.6m 真实平面布置图） ══ */}
         <section
           id="stage-00"
           ref={(el) => {
             sectionRefs.current[0] = el
           }}
           aria-labelledby="hero-title"
-          className="mx-auto flex min-h-[92svh] max-w-[1440px] flex-col justify-between px-4 pt-24 pb-20 sm:px-8 sm:pt-28 lg:pr-44"
+          className="mx-auto flex min-h-[92svh] max-w-[1440px] flex-col justify-between px-4 pt-20 pb-16 sm:px-8 sm:pt-24 lg:pr-44"
         >
-          <div className={`max-w-xl border p-6 backdrop-blur-md sm:p-8 ${cardSurface}`}>
-            <p className="font-mono text-[11px] tracking-[0.22em] text-[#B8452A] uppercase">
+          <div
+            className={`pointer-events-auto max-w-[440px] border p-5 backdrop-blur-md sm:p-7 ${cardSurface}`}
+          >
+            <p className="font-mono text-[10px] tracking-[0.22em] text-[#B8452A] uppercase">
               {STAGE_CHAPTERS[0].eyebrow}
             </p>
             <h1
               id="hero-title"
-              className={`mt-3 text-3xl leading-[1.16] font-semibold tracking-tight sm:text-5xl ${textPrimary}`}
+              className={`mt-2.5 text-3xl leading-[1.16] font-semibold tracking-tight sm:text-4xl ${textPrimary}`}
             >
               {STAGE_CHAPTERS[0].title}
             </h1>
-            <p className={`mt-4 text-sm leading-relaxed sm:text-base ${textSecondary}`}>
+            <p className={`mt-3 text-sm leading-relaxed ${textSecondary}`}>
               {STAGE_CHAPTERS[0].description}
             </p>
 
-            {/* 6 步流程总览标签（首屏直达语义摘要） */}
             <ol
               aria-label="六步工作流"
-              className={`mt-5 flex flex-wrap items-center gap-1.5 border-y py-3 font-mono text-[11px] ${borderHairline} ${textSecondary}`}
+              className={`mt-4 flex flex-wrap items-center gap-1.5 border-y py-2.5 font-mono text-[11px] ${borderHairline} ${textSecondary}`}
             >
               {STAGE_CHAPTERS.slice(1).map((step, i) => (
                 <li key={step.code} className="inline-flex items-center gap-1.5">
@@ -630,32 +720,31 @@ export function CasaSerraHome({
               ))}
             </ol>
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+            <div className="mt-5 flex flex-wrap items-center gap-2.5">
               <Link
                 href="/demo"
-                className="inline-flex items-center gap-2 bg-[#B8452A] px-5 py-2.5 text-sm font-medium text-[#FAF7F2] transition-opacity hover:opacity-90"
+                className="inline-flex items-center gap-2 bg-[#B8452A] px-4 py-2.5 text-xs font-medium text-[#FAF7F2] transition-opacity hover:opacity-90 sm:text-sm"
               >
                 <Box className="size-4" />
                 进入示例项目（3D 空间）
               </Link>
               <Link
                 href="/express"
-                prefetch={false}
-                className={`inline-flex items-center gap-2 border px-5 py-2.5 text-sm font-medium transition-colors ${borderHairline} ${textPrimary} hover:border-[#B8452A] hover:text-[#B8452A]`}
+                className={`inline-flex items-center gap-2 border px-4 py-2.5 text-xs font-medium transition-colors sm:text-sm ${borderHairline} ${textPrimary} hover:border-[#B8452A] hover:text-[#B8452A]`}
               >
                 <Upload className="size-4" />
-                上传平面图开始设计
+                上传平面图
               </Link>
             </div>
           </div>
 
-          <div className="mt-8 flex items-center justify-between">
+          <div className="mt-6 flex items-center">
             <button
               type="button"
               onClick={() => scrollToStage(1)}
-              className={`inline-flex items-center gap-2 border px-3.5 py-2 font-mono text-xs tracking-wider backdrop-blur-sm transition-colors ${cardSurface} hover:border-[#B8452A] hover:text-[#B8452A]`}
+              className={`pointer-events-auto inline-flex items-center gap-2 border px-3.5 py-2 font-mono text-xs tracking-wider backdrop-blur-sm transition-colors ${cardSurface} hover:border-[#B8452A] hover:text-[#B8452A]`}
             >
-              <span>向下滚动 · 展开 2D → 3D 建筑演进</span>
+              <span>向下滚动 · 展开 2D → 3D 实时演进</span>
               <ArrowDown className="size-3.5" />
             </button>
           </div>
@@ -668,31 +757,34 @@ export function CasaSerraHome({
             sectionRefs.current[1] = el
           }}
           aria-labelledby="stage-01-title"
-          className="mx-auto flex min-h-[82svh] max-w-[1440px] items-center px-4 py-16 sm:px-8 lg:pr-44"
+          className="mx-auto flex min-h-[78svh] max-w-[1440px] items-center px-4 py-14 sm:px-8 lg:pr-44"
         >
-          <div className={`max-w-md border p-6 backdrop-blur-md sm:p-7 ${cardSurface}`}>
-            <p className="font-mono text-[11px] tracking-[0.2em] text-[#B8452A] uppercase">
+          <div
+            className={`pointer-events-auto max-w-[380px] border p-5 backdrop-blur-md sm:p-6 ${cardSurface}`}
+          >
+            <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
               {STAGE_CHAPTERS[1].eyebrow}
             </p>
             <h2
               id="stage-01-title"
-              className={`mt-2.5 text-2xl font-semibold tracking-tight sm:text-3xl ${textPrimary}`}
+              className={`mt-2 text-2xl font-semibold tracking-tight ${textPrimary}`}
             >
               {STAGE_CHAPTERS[1].title}
             </h2>
-            <p className={`mt-3 text-sm leading-relaxed ${textSecondary}`}>
+            <p className={`mt-2.5 text-sm leading-relaxed ${textSecondary}`}>
               {STAGE_CHAPTERS[1].description}
             </p>
             <ul
-              className={`mt-4 space-y-1.5 border-t pt-4 text-xs ${borderHairline} ${textSecondary}`}
+              className={`mt-4 space-y-1.5 border-t pt-3.5 text-xs ${borderHairline} ${textSecondary}`}
             >
               <li className="flex items-center gap-2">
-                <Check className="size-3.5 text-[#B8452A]" />
+                <Check className="size-3.5 shrink-0 text-[#B8452A]" />
                 支持手机翻拍、PDF、PNG / JPG 与原始 CAD 截图
               </li>
               <li className="flex items-center gap-2">
-                <Check className="size-3.5 text-[#B8452A]" />
-                自动识别歪斜透视与手写复尺批注，免去重描耗时
+                <Check className="size-3.5 shrink-0 text-[#B8452A]" />
+                示例户型：{REFERENCE_RESIDENCE_META.name}（
+                {REFERENCE_RESIDENCE_META.dimensionsLabel}）
               </li>
             </ul>
           </div>
@@ -705,90 +797,95 @@ export function CasaSerraHome({
             sectionRefs.current[2] = el
           }}
           aria-labelledby="stage-02-title"
-          className="mx-auto flex min-h-[82svh] max-w-[1440px] items-center px-4 py-16 sm:px-8 lg:pr-44"
+          className="mx-auto flex min-h-[78svh] max-w-[1440px] items-center px-4 py-14 sm:px-8 lg:pr-44"
         >
-          <div className={`max-w-md border p-6 backdrop-blur-md sm:p-7 ${cardSurface}`}>
-            <p className="font-mono text-[11px] tracking-[0.2em] text-[#B8452A] uppercase">
+          <div
+            className={`pointer-events-auto max-w-[380px] border p-5 backdrop-blur-md sm:p-6 ${cardSurface}`}
+          >
+            <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
               {STAGE_CHAPTERS[2].eyebrow}
             </p>
             <h2
               id="stage-02-title"
-              className={`mt-2.5 text-2xl font-semibold tracking-tight sm:text-3xl ${textPrimary}`}
+              className={`mt-2 text-2xl font-semibold tracking-tight ${textPrimary}`}
             >
               {STAGE_CHAPTERS[2].title}
             </h2>
-            <p className={`mt-3 text-sm leading-relaxed ${textSecondary}`}>
+            <p className={`mt-2.5 text-sm leading-relaxed ${textSecondary}`}>
               {STAGE_CHAPTERS[2].description}
             </p>
             <div
-              className={`mt-4 grid grid-cols-3 gap-2 border-t pt-4 font-mono text-[11px] ${borderHairline}`}
+              className={`mt-4 grid grid-cols-3 gap-2 border-t pt-3.5 font-mono text-[11px] ${borderHairline}`}
             >
               <div>
-                <div className="text-base font-semibold text-[#B8452A]">7 间</div>
+                <div className="text-base font-semibold text-[#B8452A]">10 间</div>
                 <div className={textSecondary}>闭合功能区</div>
               </div>
               <div>
-                <div className="text-base font-semibold">13,600</div>
+                <div className="text-base font-semibold">10.7×10.6m</div>
                 <div className={textSecondary}>毫米级尺标</div>
               </div>
               <div>
-                <div className="text-base font-semibold">1 : 100</div>
-                <div className={textSecondary}>建筑规范线稿</div>
+                <div className="text-base font-semibold">2.80 m</div>
+                <div className={textSecondary}>标准层高</div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* ══ STAGE 03 · 8 大子系统点位布局 ══ */}
+        {/* ══ STAGE 03 · 全屋强弱电与智能点位布局 ══ */}
         <section
           id="stage-03"
           ref={(el) => {
             sectionRefs.current[3] = el
           }}
           aria-labelledby="stage-03-title"
-          className="mx-auto flex min-h-[86svh] max-w-[1440px] items-center px-4 py-16 sm:px-8 lg:pr-44"
+          className="mx-auto flex min-h-[82svh] max-w-[1440px] items-center px-4 py-14 sm:px-8 lg:pr-44"
         >
-          <div className={`max-w-md border p-6 backdrop-blur-md sm:p-7 ${cardSurface}`}>
-            <p className="font-mono text-[11px] tracking-[0.2em] text-[#B8452A] uppercase">
+          <div
+            className={`pointer-events-auto max-w-[390px] border p-5 backdrop-blur-md sm:p-6 ${cardSurface}`}
+          >
+            <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
               {STAGE_CHAPTERS[3].eyebrow}
             </p>
             <h2
               id="stage-03-title"
-              className={`mt-2.5 text-2xl font-semibold tracking-tight sm:text-3xl ${textPrimary}`}
+              className={`mt-2 text-2xl font-semibold tracking-tight ${textPrimary}`}
             >
               {STAGE_CHAPTERS[3].title}
             </h2>
-            <p className={`mt-3 text-sm leading-relaxed ${textSecondary}`}>
+            <p className={`mt-2.5 text-sm leading-relaxed ${textSecondary}`}>
               {STAGE_CHAPTERS[3].description}
             </p>
 
-            {/* 8 大子系统图例 */}
-            <div className={`mt-4 flex flex-wrap gap-1.5 border-t pt-4 ${borderHairline}`}>
+            <div className={`mt-3.5 flex flex-wrap gap-1.5 border-t pt-3.5 ${borderHairline}`}>
               {SMART_SUBSYSTEMS.map((sub) => (
                 <span
                   key={sub.id}
                   className={`inline-flex items-center gap-1.5 border px-2 py-0.5 text-[11px] ${borderHairline}`}
                 >
-                  <span className="size-2 rounded-full" style={{ backgroundColor: sub.colorHex }} />
+                  <span
+                    className="size-1.5 rounded-full"
+                    style={{ backgroundColor: sub.colorHex }}
+                  />
                   {sub.name}
                 </span>
               ))}
             </div>
 
-            {/* 房间档案快捷入口（与画布 [ + ] 热点同步） */}
-            <div className={`mt-4 border-t pt-3.5 ${borderHairline}`}>
+            <div className={`mt-3.5 border-t pt-3 ${borderHairline}`}>
               <p
                 className={`mb-2 font-mono text-[10px] tracking-[0.16em] uppercase ${textSecondary}`}
               >
                 点击房间查看配置档案
               </p>
               <div className="flex flex-wrap gap-1.5">
-                {RESIDENCE_ROOMS.slice(0, 5).map((room) => (
+                {REFERENCE_RESIDENCE_ROOMS.slice(0, 6).map((room) => (
                   <button
                     key={room.id}
                     type="button"
                     onClick={() => handleSelectRoom(room.id)}
-                    className={`border px-2.5 py-1 text-xs transition-colors ${
+                    className={`border px-2 py-1 text-xs transition-colors ${
                       selectedRoomId === room.id
                         ? 'border-[#B8452A] bg-[#B8452A] text-[#FAF7F2]'
                         : `${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`
@@ -802,43 +899,45 @@ export function CasaSerraHome({
           </div>
         </section>
 
-        {/* ══ STAGE 04 · 3D 实时空间生长 + 昼夜切换 ══ */}
+        {/* ══ STAGE 04 · 真实 twin-3d 2D→3D 升维空间（白天 / 夜间 / 暖居水地暖透视 + 鼠标拖拽 360° 旋转） ══ */}
         <section
           id="stage-04"
           ref={(el) => {
             sectionRefs.current[4] = el
           }}
           aria-labelledby="stage-04-title"
-          className="mx-auto flex min-h-[92svh] max-w-[1440px] items-center px-4 py-16 sm:px-8 lg:pr-44"
+          className="mx-auto flex min-h-[92svh] max-w-[1440px] items-center px-4 py-14 sm:px-8 lg:pr-44"
         >
-          <div className={`max-w-md border p-6 backdrop-blur-md sm:p-7 ${cardSurface}`}>
-            <p className="font-mono text-[11px] tracking-[0.2em] text-[#B8452A] uppercase">
+          <div
+            className={`pointer-events-auto max-w-[390px] border p-5 backdrop-blur-md sm:p-6 ${cardSurface}`}
+          >
+            <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
               {STAGE_CHAPTERS[4].eyebrow}
             </p>
             <h2
               id="stage-04-title"
-              className={`mt-2.5 text-2xl font-semibold tracking-tight sm:text-3xl ${textPrimary}`}
+              className={`mt-2 text-2xl font-semibold tracking-tight ${textPrimary}`}
             >
               {STAGE_CHAPTERS[4].title}
             </h2>
-            <p className={`mt-3 text-sm leading-relaxed ${textSecondary}`}>
+            <p className={`mt-2.5 text-sm leading-relaxed ${textSecondary}`}>
               {STAGE_CHAPTERS[4].description}
             </p>
 
-            {/* 实时昼夜光影切换器 */}
-            <div className={`mt-5 border-t pt-4 ${borderHairline}`}>
+            {/* 真实 twin-3d 三态光影与地暖透视一键切换 */}
+            <div className={`mt-4 border-t pt-3.5 ${borderHairline}`}>
               <p
-                className={`mb-2.5 font-mono text-[10px] tracking-[0.16em] uppercase ${textSecondary}`}
+                className={`mb-2 font-mono text-[10px] tracking-[0.16em] uppercase ${textSecondary}`}
               >
-                实时光影仿真 · LIGHTING MODE
+                实时 3D 光影与暖居透视
               </p>
-              <div className={`grid grid-cols-2 border p-1 text-xs ${borderHairline}`}>
+              <div className={`grid grid-cols-3 border p-0.5 text-[11px] ${borderHairline}`}>
                 <button
                   type="button"
-                  onClick={() => setLightingMode('day')}
-                  aria-pressed={lightingMode === 'day'}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 font-medium transition-colors ${
-                    lightingMode === 'day'
+                  onClick={() => setVisualMode3d('day')}
+                  aria-pressed={visualMode3d === 'day'}
+                  className={`inline-flex items-center justify-center gap-1 py-2 font-medium transition-colors ${
+                    visualMode3d === 'day'
                       ? 'bg-[#B8452A] text-[#FAF7F2]'
                       : `${textSecondary} hover:${textPrimary}`
                   }`}
@@ -848,27 +947,46 @@ export function CasaSerraHome({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setLightingMode('night')}
-                  aria-pressed={lightingMode === 'night'}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 font-medium transition-colors ${
-                    lightingMode === 'night'
-                      ? 'bg-[#EAE6DD] text-[#1A1B1E]'
+                  onClick={() => setVisualMode3d('night')}
+                  aria-pressed={visualMode3d === 'night'}
+                  className={`inline-flex items-center justify-center gap-1 py-2 font-medium transition-colors ${
+                    visualMode3d === 'night'
+                      ? 'bg-[#F2EFE8] text-[#141418]'
                       : `${textSecondary} hover:${textPrimary}`
                   }`}
                 >
                   <Moon className="size-3.5" />
-                  夜间全屋暖光
+                  夜间暖光
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisualMode3d('heating')}
+                  aria-pressed={visualMode3d === 'heating'}
+                  className={`inline-flex items-center justify-center gap-1 py-2 font-medium transition-colors ${
+                    visualMode3d === 'heating'
+                      ? 'bg-[#C95A2B] text-[#FAF7F2]'
+                      : `${textSecondary} hover:${textPrimary}`
+                  }`}
+                >
+                  <Flame className="size-3.5" />
+                  地暖透视
                 </button>
               </div>
-              <p className={`mt-2.5 text-[11px] ${textSecondary}`}>
-                想自由 360° 拖动旋转、点选设备？点击下方进入完整交互版{' '}
+
+              <div
+                className={`mt-2.5 flex items-center justify-between gap-2 text-[11px] ${textSecondary}`}
+              >
+                <span className="inline-flex items-center gap-1">
+                  <Move3d className="size-3.5 text-[#B8452A]" />
+                  右侧画面可直接鼠标拖拽旋转 3D
+                </span>
                 <Link
                   href="/demo"
-                  className="font-medium text-[#B8452A] underline underline-offset-4"
+                  className="shrink-0 font-medium text-[#B8452A] underline underline-offset-4"
                 >
-                  示例 3D 空间 →
+                  全屏控制 →
                 </Link>
-              </p>
+              </div>
             </div>
           </div>
         </section>
@@ -880,24 +998,25 @@ export function CasaSerraHome({
             sectionRefs.current[5] = el
           }}
           aria-labelledby="stage-05-title"
-          className="mx-auto flex min-h-[86svh] max-w-[1440px] items-center px-4 py-16 sm:px-8 lg:pr-44"
+          className="mx-auto flex min-h-[84svh] max-w-[1440px] items-center px-4 py-14 sm:px-8 lg:pr-44"
         >
-          <div className={`max-w-md border p-6 backdrop-blur-md sm:p-7 ${cardSurface}`}>
-            <p className="font-mono text-[11px] tracking-[0.2em] text-[#B8452A] uppercase">
+          <div
+            className={`pointer-events-auto max-w-[390px] border p-5 backdrop-blur-md sm:p-6 ${cardSurface}`}
+          >
+            <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
               {STAGE_CHAPTERS[5].eyebrow}
             </p>
             <h2
               id="stage-05-title"
-              className={`mt-2.5 text-2xl font-semibold tracking-tight sm:text-3xl ${textPrimary}`}
+              className={`mt-2 text-2xl font-semibold tracking-tight ${textPrimary}`}
             >
               {STAGE_CHAPTERS[5].title}
             </h2>
-            <p className={`mt-3 text-sm leading-relaxed ${textSecondary}`}>
+            <p className={`mt-2.5 text-sm leading-relaxed ${textSecondary}`}>
               {STAGE_CHAPTERS[5].description}
             </p>
 
-            {/* 内联摘要 + 抽屉开关（确保禁用 JS / 窄屏用户也能一眼看全报价双模式） */}
-            <div className={`mt-5 space-y-3 border-t pt-4 ${borderHairline}`}>
+            <div className={`mt-4 space-y-2.5 border-t pt-3.5 ${borderHairline}`}>
               <div className={`grid grid-cols-2 border p-0.5 text-xs ${borderHairline}`}>
                 <button
                   type="button"
@@ -941,7 +1060,9 @@ export function CasaSerraHome({
                 className={`flex w-full items-center justify-center gap-2 border px-4 py-2 text-xs font-medium transition-colors ${borderHairline} hover:border-[#B8452A] hover:text-[#B8452A]`}
               >
                 <FileSpreadsheet className="size-3.5" />
-                {quoteDrawerOpen ? '收起完整 11 项分系统报价清单' : '展开完整 11 项分系统报价清单'}
+                {quoteDrawerOpen
+                  ? '收起 10.7m×10.6m 改善三居完整报价清单'
+                  : '展开 10.7m×10.6m 改善三居完整报价清单'}
               </button>
             </div>
           </div>
@@ -954,9 +1075,11 @@ export function CasaSerraHome({
             sectionRefs.current[6] = el
           }}
           aria-labelledby="closing-title"
-          className="mx-auto max-w-[1200px] px-4 pt-20 pb-24 sm:px-8 sm:pt-28 sm:pb-24"
+          className="mx-auto max-w-[1160px] px-4 pt-16 pb-24 sm:px-8 sm:pt-24"
         >
-          <div className={`border p-6 backdrop-blur-xl sm:p-10 lg:p-12 ${cardSurface}`}>
+          <div
+            className={`pointer-events-auto border p-6 backdrop-blur-xl sm:p-10 lg:p-12 ${cardSurface}`}
+          >
             <div className="max-w-2xl">
               <p className="font-mono text-[11px] tracking-[0.22em] text-[#B8452A] uppercase">
                 {STAGE_CHAPTERS[6].eyebrow}
@@ -967,17 +1090,17 @@ export function CasaSerraHome({
               >
                 {STAGE_CHAPTERS[6].title}
               </h2>
-              <p className={`mt-4 text-sm leading-relaxed sm:text-base ${textSecondary}`}>
+              <p className={`mt-3.5 text-sm leading-relaxed sm:text-base ${textSecondary}`}>
                 {STAGE_CHAPTERS[6].description}
               </p>
             </div>
 
-            {/* 老板拍板两大核心选择：进入示例项目（3D 空间） vs 开始创建我的项目（上传平面图） */}
-            <div className="mt-8 grid gap-4 md:grid-cols-2">
+            {/* 两大核心选择：进入示例项目（3D 空间） vs 开始创建我的项目（上传平面图） */}
+            <div className="mt-7 grid gap-4 md:grid-cols-2">
               <Link
                 href="/demo"
                 className={`group flex flex-col justify-between border p-6 transition-all hover:border-[#B8452A] ${borderHairline} ${
-                  isNight ? 'bg-[#222428]/90' : 'bg-[#F8F5EE]/92'
+                  isDarkStage ? 'bg-[#1F2026]/90' : 'bg-[#F8F5EE]/92'
                 }`}
               >
                 <div>
@@ -991,19 +1114,18 @@ export function CasaSerraHome({
                     进入示例项目（3D 空间）
                   </h3>
                   <p className={`mt-2 text-xs leading-relaxed sm:text-sm ${textSecondary}`}>
-                    免登录直接进入真实可 360° 拖动旋转的 3D 智能空间，自由切换白天/夜间灯光、2D
-                    点位平面与分系统报价清单。
+                    免登录直接全屏漫游 10.7m×10.6m 改善三居真 3D
+                    空间，自由控制全屋灯光、昼夜天气、水地暖透视、2D 点位与报价清单。
                   </p>
                 </div>
                 <div className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-[#B8452A]">
-                  <span>立即漫游 3D 空间</span>
+                  <span>立即漫游真 3D 空间</span>
                   <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
                 </div>
               </Link>
 
               <Link
                 href="/express"
-                prefetch={false}
                 className="group flex flex-col justify-between border border-[#B8452A] bg-[#B8452A] p-6 text-[#FAF7F2] transition-opacity hover:opacity-95"
               >
                 <div>
@@ -1017,7 +1139,7 @@ export function CasaSerraHome({
                     开始创建我的项目（上传平面图）
                   </h3>
                   <p className="mt-2 text-xs leading-relaxed text-[#FAF7F2]/85 sm:text-sm">
-                    上传你手头的户型图或 CAD 截图，浏览器内直接自动规范化、布点位、生成 3D
+                    上传你手头的户型图或 CAD 截图，浏览器内自动规范化、布点位、生成 3D
                     空间与业主/集成商双版报价单。
                   </p>
                 </div>
@@ -1041,8 +1163,8 @@ export function CasaSerraHome({
               </div>
             )}
 
-            {/* ── 轻量 #desktop 专业版桌面端下载区块（严格保持 e2e/smoke.mjs 发布状态契约） ── */}
-            <div id="desktop" className={`mt-10 border-t pt-8 ${borderHairline}`}>
+            {/* ── #desktop 专业版桌面端下载区块（严格保持 e2e/smoke.mjs 发布状态契约） ── */}
+            <div id="desktop" className={`mt-9 border-t pt-7 ${borderHairline}`}>
               <div className="grid items-center gap-6 lg:grid-cols-[1fr_auto]">
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1065,7 +1187,6 @@ export function CasaSerraHome({
                     种报价版式、施工合同与水电交底打包导出，并享独立桌面性能与私有产品库管理。
                   </p>
 
-                  {/* 桌面端下载入口：严格区分「已有安装包（原生 <a> 直链，绝不出现即将上线）」与「未发布（跳 /download 且零直链）」 */}
                   <div className="flex flex-wrap items-center gap-2.5 pt-2">
                     {hasDesktopRelease ? (
                       <>
@@ -1138,7 +1259,6 @@ export function CasaSerraHome({
                   </div>
                 </div>
 
-                {/* 轻量微信顾问二维码卡片 */}
                 <div className={`flex items-center gap-3.5 border p-3 ${borderHairline}`}>
                   <div className="shrink-0 bg-white p-1.5">
                     <Image
@@ -1164,7 +1284,7 @@ export function CasaSerraHome({
 
             {/* 建筑图签式极简页脚 */}
             <footer
-              className={`mt-8 flex flex-wrap items-center justify-between gap-4 border-t pt-6 text-xs ${borderHairline} ${textSecondary}`}
+              className={`mt-7 flex flex-wrap items-center justify-between gap-4 border-t pt-5 text-xs ${borderHairline} ${textSecondary}`}
             >
               <div className="flex items-center gap-2">
                 <span className="inline-block size-2 bg-[#B8452A]" aria-hidden="true" />
@@ -1175,14 +1295,14 @@ export function CasaSerraHome({
                 <Link href="/demo" className="hover:text-[#B8452A]">
                   3D 示例空间
                 </Link>
-                <Link href="/express" prefetch={false} className="hover:text-[#B8452A]">
+                <Link href="/express" className="hover:text-[#B8452A]">
                   极速出方案
                 </Link>
                 <Link href="/download" className="hover:text-[#B8452A]">
                   桌面专业版
                 </Link>
-                <Link href="/docs" className="hover:text-[#B8452A]">
-                  使用文档
+                <Link href="/catalog" className="hover:text-[#B8452A]">
+                  产品库
                 </Link>
               </div>
             </footer>

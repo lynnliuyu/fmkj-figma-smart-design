@@ -28,35 +28,33 @@ vi.mock('next/image', () => ({
     src,
     alt,
     unoptimized: _unoptimized,
+    fill: _fill,
+    priority: _priority,
     ...rest
   }: {
     src: string
     alt: string
     unoptimized?: boolean
+    fill?: boolean
+    priority?: boolean
   }) => <span role="img" aria-label={alt} data-image-src={src} {...rest} />,
 }))
 
-vi.mock('next/dynamic', () => ({
-  default: () => {
-    return function MockDynamicCanvas() {
-      return <div data-testid="mock-webgl-canvas" />
-    }
-  },
-}))
-
-import { createStaticDemoTwinPayload } from '@/components/demo/demo-fallback-payload'
+import { DemoStudioClient } from '@/components/demo/demo-studio-client'
 import { CasaSerraHome } from '@/components/home-stage/casa-serra-home'
 import {
+  REFERENCE_RESIDENCE_META,
+  REFERENCE_RESIDENCE_PLAN_ID,
+  REFERENCE_RESIDENCE_QUOTE_ITEMS,
+  REFERENCE_RESIDENCE_ROOMS,
   STAGE_CHAPTERS,
-  STAGE_QUOTE_ITEMS,
   computeReferenceQuoteTotal,
   formatCny,
-  rangeProgress,
+  resolveHeroStageForChapter,
   resolveStageFromProgress,
-  smoothstep01,
 } from '@/components/home-stage/stage-data'
 import type { DesktopReleaseManifest } from '@/lib/desktop-release-shared'
-import { normalizeTwin3dShell } from '@/lib/twin3d-payload'
+import { buildTwin3dIframeSrc } from '@/lib/twin3d-payload'
 
 const UNRELEASED_MANIFEST: DesktopReleaseManifest = {
   app: 'fanmeng-space',
@@ -101,9 +99,12 @@ const RELEASED_MANIFEST: DesktopReleaseManifest = {
   },
 }
 
-describe('stage-data pure helpers', () => {
-  it('resolves all 7 stages monotonically across [0, 1]', () => {
+describe('stage-data & twin-3d hero URL builder', () => {
+  it('resolves all 7 stages and maps hero chapters + 3D visual modes accurately', () => {
     expect(STAGE_CHAPTERS).toHaveLength(7)
+    expect(REFERENCE_RESIDENCE_ROOMS).toHaveLength(10)
+    expect(REFERENCE_RESIDENCE_META.id).toBe('reference_residence_110')
+
     expect(resolveStageFromProgress(-0.1)).toBe(0)
     expect(resolveStageFromProgress(0)).toBe(0)
     expect(resolveStageFromProgress(0.2)).toBe(1)
@@ -113,23 +114,61 @@ describe('stage-data pure helpers', () => {
     expect(resolveStageFromProgress(0.8)).toBe(5)
     expect(resolveStageFromProgress(0.95)).toBe(6)
     expect(resolveStageFromProgress(1.5)).toBe(6)
+
+    expect(resolveHeroStageForChapter(0, 'day')).toBe('plan_2d')
+    expect(resolveHeroStageForChapter(1, 'day')).toBe('plan_2d')
+    expect(resolveHeroStageForChapter(2, 'day')).toBe('normalize')
+    expect(resolveHeroStageForChapter(3, 'day')).toBe('points')
+    expect(resolveHeroStageForChapter(4, 'day')).toBe('3d_day')
+    expect(resolveHeroStageForChapter(4, 'night')).toBe('3d_night')
+    expect(resolveHeroStageForChapter(4, 'heating')).toBe('3d_heating')
+    expect(resolveHeroStageForChapter(5, 'day')).toBe('quote')
+    expect(resolveHeroStageForChapter(6, 'day')).toBe('closing')
   })
 
-  it('computes rangeProgress, smoothstep01 and quote totals accurately', () => {
-    expect(rangeProgress(0.5, 0.25, 0.75)).toBeCloseTo(0.5, 5)
-    expect(rangeProgress(0.1, 0.25, 0.75)).toBe(0)
-    expect(rangeProgress(0.9, 0.25, 0.75)).toBe(1)
-    expect(smoothstep01(0)).toBe(0)
-    expect(smoothstep01(0.5)).toBe(0.5)
-    expect(smoothstep01(1)).toBe(1)
+  it('builds clean embed=hero and interactive /demo iframe URLs for reference_residence_110', () => {
+    const heroUrl = buildTwin3dIframeSrc({
+      mode: 'hero',
+      plan: REFERENCE_RESIDENCE_PLAN_ID,
+      view: '2d',
+      theme: 'sunny',
+      intro: false,
+      hostOrigin: 'https://fmkj.example.com',
+    })
+    expect(heroUrl).toContain('embed=hero')
+    expect(heroUrl).toContain('plan=reference_residence_110')
+    expect(heroUrl).toContain('view=2d')
+    expect(heroUrl).toContain('theme=sunny')
+    expect(heroUrl).toContain('intro=0')
+    expect(heroUrl).toContain('origin=https%3A%2F%2Ffmkj.example.com')
 
-    const total = computeReferenceQuoteTotal(STAGE_QUOTE_ITEMS)
-    expect(total).toBeGreaterThan(20000)
+    const demoUrl = buildTwin3dIframeSrc({
+      mode: 'share',
+      plan: REFERENCE_RESIDENCE_PLAN_ID,
+      interactive: true,
+      hostOrigin: 'https://fmkj.example.com',
+      title: REFERENCE_RESIDENCE_META.fullTitle,
+    })
+    expect(demoUrl).toContain('embed=share')
+    expect(demoUrl).toContain('plan=reference_residence_110')
+    expect(demoUrl).not.toContain('perm=view')
+  })
+
+  it('keeps 10.7m×10.6m quote items free of internal model codes and commerce leaks', () => {
+    const total = computeReferenceQuoteTotal(REFERENCE_RESIDENCE_QUOTE_ITEMS)
+    expect(total).toBeGreaterThan(25000)
     expect(formatCny(total)).toMatch(/^¥[\d,]+$/)
+
+    const joined = REFERENCE_RESIDENCE_QUOTE_ITEMS.map(
+      (i) => `${i.systemName} ${i.productName} ${i.spec}`,
+    ).join(' ')
+    expect(joined).not.toMatch(/DEMO-[A-Z]/)
+    expect(joined).not.toMatch(/智能[a-z][a-z0-9-]*设备/i)
+    expect(joined).not.toMatch(/\bswitch-\d\b|\bdownlight\b|\bmotion-sensor\b|\btouch-panel\b/i)
   })
 })
 
-describe('CasaSerraHome SSR & interactive contracts', () => {
+describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -159,7 +198,7 @@ describe('CasaSerraHome SSR & interactive contracts', () => {
     })
 
     expect(container.textContent).toContain('繁梦空间')
-    expect(container.textContent).toContain('每一套全屋智能，都始于一张平面图。')
+    expect(container.textContent).toContain('10.7m×10.6m 改善三居')
     expect(container.textContent).toContain('进入示例项目（3D 空间）')
     expect(container.textContent).toContain('开始创建我的项目（上传平面图）')
     for (const step of STAGE_CHAPTERS.slice(1)) {
@@ -207,7 +246,6 @@ describe('CasaSerraHome SSR & interactive contracts', () => {
     ]) {
       const anchor = desktopSection?.querySelector(`a[href="${path}"]`)
       expect(anchor, path).not.toBeNull()
-      // 严禁走 next/link，避免 App Router 预取大体积安装包
       expect(anchor?.hasAttribute('data-next-link')).toBe(false)
     }
   })
@@ -228,7 +266,7 @@ describe('CasaSerraHome SSR & interactive contracts', () => {
     expect(projectLinks.some((el) => el.textContent?.includes('进入工作台'))).toBe(true)
   })
 
-  it('opens room dossier drawer and switches owner/integrator quote modes cleanly', () => {
+  it('opens room dossier, switches 3D day/night/heating visual modes and owner/integrator quotes', () => {
     act(() => {
       root.render(
         <CasaSerraHome
@@ -240,6 +278,7 @@ describe('CasaSerraHome SSR & interactive contracts', () => {
       )
     })
 
+    // 房间档案抽屉
     const livingBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('[ + ] 客厅'),
     )
@@ -257,8 +296,21 @@ describe('CasaSerraHome SSR & interactive contracts', () => {
     })
     expect(container.querySelector('[aria-label="客厅全屋智能配置档案"]')).toBeNull()
 
+    // 3D 三态切换：白天 / 夜间 / 地暖透视
+    const heatingBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('地暖透视'),
+    )
+    expect(heatingBtn).toBeTruthy()
+    act(() => {
+      heatingBtn!.click()
+    })
+    expect(
+      container.querySelector('[data-casa-serra-home]')?.getAttribute('data-visual-mode'),
+    ).toBe('heating')
+
+    // 报价清单双模式切换
     const openQuoteBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('展开完整 11 项分系统报价清单'),
+      b.textContent?.includes('展开 10.7m×10.6m 改善三居完整报价清单'),
     )
     expect(openQuoteBtn).toBeTruthy()
     act(() => {
@@ -281,19 +333,48 @@ describe('CasaSerraHome SSR & interactive contracts', () => {
   })
 })
 
-describe('/demo static fallback payload', () => {
-  it('produces a valid normalized Twin3dShell with clean rooms and points', () => {
-    const payload = createStaticDemoTwinPayload()
-    const normalized = normalizeTwin3dShell(payload.shell, { redactForShare: true })
-    expect(normalized).not.toBeNull()
-    expect(normalized?.walls.length).toBeGreaterThanOrEqual(6)
-    expect(payload.points?.length).toBeGreaterThanOrEqual(10)
-    expect(payload.areas?.length).toBeGreaterThanOrEqual(3)
+describe('/demo studio with native reference_residence_110 (10.7m×10.6m 改善三居)', () => {
+  let container: HTMLDivElement
+  let root: Root
 
-    const visibleStrings = (payload.points ?? [])
-      .map((p) => `${p.productName ?? ''} ${p.categoryName ?? ''}`)
-      .join(' ')
-    expect(visibleStrings).not.toMatch(/DEMO-[A-Z]/)
-    expect(visibleStrings).not.toMatch(/智能[a-z][a-z0-9-]*设备/i)
+  beforeEach(() => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(() => {
+    act(() => {
+      root.unmount()
+    })
+    container.remove()
+  })
+
+  it('runs twin-3d reference_residence_110 natively when livePayload is null and renders aligned quote drawer', () => {
+    act(() => {
+      root.render(<DemoStudioClient livePayload={null} />)
+    })
+
+    const pageEl = container.querySelector('[data-slot="demo-studio-page"]')
+    expect(pageEl?.getAttribute('data-source')).toBe('reference_residence_110')
+    expect(pageEl?.textContent).toContain('10.7m×10.6m 改善三居')
+
+    const iframe = container.querySelector('iframe')
+    expect(iframe).not.toBeNull()
+    expect(iframe?.getAttribute('src')).toContain('plan=reference_residence_110')
+    expect(iframe?.getAttribute('src')).not.toContain('perm=view')
+
+    const quoteTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((b) =>
+      b.textContent?.includes('报价清单'),
+    ) as HTMLButtonElement | undefined
+    expect(quoteTab).toBeTruthy()
+    act(() => {
+      quoteTab!.click()
+    })
+
+    const quoteDrawer = container.querySelector('[data-slot="demo-quote-drawer"]')
+    expect(quoteDrawer).not.toBeNull()
+    expect(quoteDrawer?.textContent).toContain('113.4 m²')
+    expect(quoteDrawer?.textContent).toContain('分室水地暖智能温控器与电热执行器套装')
   })
 })

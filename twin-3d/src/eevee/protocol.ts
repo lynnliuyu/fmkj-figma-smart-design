@@ -6,7 +6,17 @@ import type { EeveeProjectTwinPayload } from './pointMapCompiler';
 
 export const EEVEE_PROTOCOL_VERSION = '1.0' as const;
 
-export type EeveeEmbedMode = 'standalone' | 'design' | 'share' | 'live';
+export type EeveeEmbedMode = 'standalone' | 'design' | 'share' | 'live' | 'hero';
+
+export type HeroShowcaseStage =
+  | 'plan_2d'
+  | 'normalize'
+  | 'points'
+  | '3d_day'
+  | '3d_night'
+  | '3d_heating'
+  | 'quote'
+  | 'closing';
 
 export type SmartEntityDomain =
   | 'light'
@@ -215,7 +225,7 @@ export const eeveeInboundMessageSchema = z.discriminatedUnion('kind', [
     protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
     kind: z.literal('eevee:init_from_project'),
     project: eeveeProjectTwinPayloadSchema,
-    embedMode: z.enum(['standalone', 'design', 'share', 'live']).optional(),
+    embedMode: z.enum(['standalone', 'design', 'share', 'live', 'hero']).optional(),
     initialViewMode: z.enum(['2d', '3d']).optional(),
     autoPlayMorph: z.boolean().optional(),
   }),
@@ -287,6 +297,48 @@ export const eeveeInboundMessageSchema = z.discriminatedUnion('kind', [
     protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
     kind: z.literal('eevee:set_wifi_coverage'),
     visible: z.boolean(),
+  }),
+  z.object({
+    protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
+    kind: z.literal('eevee:set_theme'),
+    theme: z.enum(['night', 'mist', 'sunny', 'sunset']),
+    solarHour: z.number().min(0).max(24).optional(),
+    weather: z.enum(['clear', 'cloudy', 'rain', 'snow', 'fog']).optional(),
+    translucentMode: z.boolean().optional(),
+  }),
+  z.object({
+    protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
+    kind: z.literal('eevee:set_mep_highlight'),
+    enabled: z.boolean(),
+    showEdges: z.boolean().optional(),
+    showAnnotations: z.boolean().optional(),
+  }),
+  z.object({
+    protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
+    kind: z.literal('eevee:set_floor_heating_xray'),
+    visible: z.boolean(),
+    turnOnAllZones: z.boolean().optional(),
+  }),
+  z.object({
+    protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
+    kind: z.literal('eevee:set_scene'),
+    sceneId: z.enum(['home', 'warm_vibe', 'soft_glow', 'cinema', 'bright', 'night', 'away']),
+  }),
+  z.object({
+    protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
+    kind: z.literal('eevee:set_hero_stage'),
+    stage: z.enum([
+      'plan_2d',
+      'normalize',
+      'points',
+      '3d_day',
+      '3d_night',
+      '3d_heating',
+      'quote',
+      'closing',
+    ]),
+    animateMorph: z.boolean().optional(),
+    durationSec: z.number().min(0.4).max(8).optional(),
   }),
   z.object({
     protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
@@ -369,6 +421,39 @@ export type EeveeInboundMessage =
       protocol?: typeof EEVEE_PROTOCOL_VERSION;
       kind: 'eevee:set_wifi_coverage';
       visible: boolean;
+    }
+  | {
+      protocol?: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'eevee:set_theme';
+      theme: StudioTheme;
+      solarHour?: number;
+      weather?: WeatherType;
+      translucentMode?: boolean;
+    }
+  | {
+      protocol?: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'eevee:set_mep_highlight';
+      enabled: boolean;
+      showEdges?: boolean;
+      showAnnotations?: boolean;
+    }
+  | {
+      protocol?: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'eevee:set_floor_heating_xray';
+      visible: boolean;
+      turnOnAllZones?: boolean;
+    }
+  | {
+      protocol?: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'eevee:set_scene';
+      sceneId: 'home' | 'warm_vibe' | 'soft_glow' | 'cinema' | 'bright' | 'night' | 'away';
+    }
+  | {
+      protocol?: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'eevee:set_hero_stage';
+      stage: HeroShowcaseStage;
+      animateMorph?: boolean;
+      durationSec?: number;
     }
   | {
       protocol?: typeof EEVEE_PROTOCOL_VERSION;
@@ -457,6 +542,11 @@ export type EeveeOutboundMessage =
       width?: number;
       height?: number;
       error?: string;
+    }
+  | {
+      protocol: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'twin:hero_wheel';
+      deltaY: number;
     };
 
 /** 校验来自外部 WebSocket / postMessage 的原始 Eevee 消息 */

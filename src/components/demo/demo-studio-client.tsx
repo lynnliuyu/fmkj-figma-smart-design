@@ -12,31 +12,38 @@ import {
   X,
 } from 'lucide-react'
 
+import {
+  REFERENCE_RESIDENCE_META,
+  REFERENCE_RESIDENCE_PLAN_ID,
+  REFERENCE_RESIDENCE_QUOTE_ITEMS,
+  computeReferenceQuoteTotal,
+  formatCny,
+} from '@/components/home-stage/stage-data'
 import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/Twin3dIframeHost'
-import { APP_NAME } from '@/lib/brand'
 import type {
   EeveePointPayload,
   EeveeProjectTwinPayload,
   Twin3dOutboundPointSelected,
 } from '@/lib/twin3d-payload'
 
-import { createStaticDemoTwinPayload } from './demo-fallback-payload'
-
 type DemoViewTab = '3d' | '2d' | 'quote'
 type QuoteMode = 'owner' | 'integrator'
 
-interface QuoteRow {
+interface DemoQuoteRow {
   key: string
   categoryName: string
   productName: string
+  spec?: string
   qty: number
+  unit: string
   unitPrice: number | null
   pointIds: string[]
+  roomId?: string
 }
 
-function buildQuoteRows(points: EeveePointPayload[] | undefined): QuoteRow[] {
+function buildRowsFromLivePayload(points: EeveePointPayload[] | undefined): DemoQuoteRow[] {
   if (!points?.length) return []
-  const map = new Map<string, QuoteRow>()
+  const map = new Map<string, DemoQuoteRow>()
   for (const pt of points) {
     const productName = pt.productName?.trim() || pt.categoryName?.trim() || '智能控制设备'
     const categoryName = pt.categoryName?.trim() || '全屋智控'
@@ -52,6 +59,7 @@ function buildQuoteRows(points: EeveePointPayload[] | undefined): QuoteRow[] {
         categoryName,
         productName,
         qty,
+        unit: '件',
         unitPrice: typeof pt.unitPrice === 'number' && pt.unitPrice > 0 ? pt.unitPrice : null,
         pointIds: [pt.id],
       })
@@ -60,38 +68,51 @@ function buildQuoteRows(points: EeveePointPayload[] | undefined): QuoteRow[] {
   return Array.from(map.values())
 }
 
-function formatCny(amount: number): string {
-  return `¥${Math.round(amount).toLocaleString('zh-CN')}`
+function buildRowsFromReferenceResidence(): DemoQuoteRow[] {
+  return REFERENCE_RESIDENCE_QUOTE_ITEMS.map((item) => ({
+    key: item.id,
+    categoryName: item.systemName,
+    productName: item.productName,
+    spec: item.spec,
+    qty: item.qty,
+    unit: item.unit,
+    unitPrice: item.referenceUnitPrice,
+    pointIds: [],
+    roomId: item.primaryRoomId,
+  }))
 }
 
 export interface DemoStudioClientProps {
-  initialPayload?: EeveeProjectTwinPayload
-  initialSource?: 'live' | 'fallback'
+  /** 仅当线上演示库配置了真实 3D 项目时非空；否则为 null，由 twin-3d 直接原生运行 reference_residence_110（10.7m×10.6m 改善三居） */
+  livePayload: EeveeProjectTwinPayload | null
 }
 
 /**
  * 全屏公开示例 3D 空间工作台（/demo）：
- * - 打开即进入可 360° 拖动旋转、切换昼夜灯光的真实 Twin3dIframeHost 3D 空间；
- * - 服务端优先加载与 `/api/share/demo/twin-3d/data` 同源的示范项目载荷，无数据时内置真实示范户型静态载荷兜底；
- * - 顶栏提供「3D 空间」「2D 点位」「报价清单」即时切换与「用我的户型图做一套」直达 `/express`。
+ * - 当演示库无配置 3D 时，直接以 `plan=reference_residence_110` 原生运行 `twin-3d` 引擎内置的
+ *   10.7m×10.6m 改善三居完整场景（完整 2D⇄3D、昼夜天气、水地暖透视、智能控制面板）；
+ * - 顶栏「3D 空间」「2D 点位」「报价清单」与该 10.7m×10.6m 改善三居数据严格同步，点击报价行可联动聚焦对应房间。
  */
-export function DemoStudioClient({
-  initialPayload,
-  initialSource = 'fallback',
-}: DemoStudioClientProps) {
+export function DemoStudioClient({ livePayload }: DemoStudioClientProps) {
   const hostRef = useRef<Twin3dIframeHandle>(null)
-  const payload = useMemo(() => initialPayload ?? createStaticDemoTwinPayload(), [initialPayload])
-  const dataSource = initialSource
   const [activeTab, setActiveTab] = useState<DemoViewTab>('3d')
   const [quoteMode, setQuoteMode] = useState<QuoteMode>('owner')
   const [selectedPoint, setSelectedPoint] = useState<Twin3dOutboundPointSelected | null>(null)
   const [engineReady, setEngineReady] = useState(false)
 
+  const isLiveDbProject = Boolean(livePayload)
+  const displayTitle = livePayload?.projectName || REFERENCE_RESIDENCE_META.fullTitle
+  const displaySubtitle =
+    livePayload?.community ||
+    `${REFERENCE_RESIDENCE_META.name} · ${REFERENCE_RESIDENCE_META.areaSqm.toFixed(1)} m² · 拖动 360° 旋转 · 昼夜天气与水地暖透视`
+
   const switchTab = useCallback((next: DemoViewTab) => {
     setActiveTab(next)
     if (next === '2d') {
       hostRef.current?.setViewMode('2d', true)
+      hostRef.current?.setMepHighlight(true, { showEdges: true, showAnnotations: true })
     } else if (next === '3d') {
+      hostRef.current?.setMepHighlight(false, { showEdges: false, showAnnotations: true })
       hostRef.current?.setViewMode('3d', true)
     }
   }, [])
@@ -112,26 +133,34 @@ export function DemoStudioClient({
     setActiveTab((prev) => (prev === 'quote' ? prev : vm))
   }, [])
 
-  const quoteRows = useMemo(() => buildQuoteRows(payload.points), [payload.points])
-  const referenceTotal = useMemo(
+  const quoteRows = useMemo(
     () =>
-      quoteRows.reduce(
+      livePayload?.points?.length
+        ? buildRowsFromLivePayload(livePayload.points)
+        : buildRowsFromReferenceResidence(),
+    [livePayload],
+  )
+
+  const referenceTotal = useMemo(() => {
+    if (livePayload?.points?.length) {
+      return quoteRows.reduce(
         (sum, row) => sum + (row.unitPrice !== null ? row.unitPrice * row.qty : 0),
         0,
-      ),
-    [quoteRows],
-  )
+      )
+    }
+    return computeReferenceQuoteTotal(REFERENCE_RESIDENCE_QUOTE_ITEMS)
+  }, [livePayload, quoteRows])
 
   return (
     <div
       data-slot="demo-studio-page"
-      data-source={dataSource}
+      data-source={isLiveDbProject ? 'live' : 'reference_residence_110'}
       data-ready={engineReady ? 'true' : 'false'}
       className="flex h-svh flex-col overflow-hidden bg-[#EFEBE2] text-[#1D1D1F]"
     >
       {/* 顶部建筑制图风操控栏 */}
       <header className="z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#1D1D1F]/16 bg-[#EFEBE2]/95 px-3 py-2.5 backdrop-blur-md sm:px-5">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 border border-[#1D1D1F]/18 px-2.5 py-1.5 text-xs font-medium text-[#1D1D1F] transition-colors hover:border-[#B8452A] hover:text-[#B8452A]"
@@ -142,12 +171,12 @@ export function DemoStudioClient({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="inline-block size-2 shrink-0 bg-[#B8452A]" aria-hidden="true" />
-              <h1 className="truncate text-sm font-semibold tracking-tight">
-                {payload.projectName || `${APP_NAME} · 示例 3D 空间`}
+              <h1 className="truncate text-sm font-semibold tracking-tight text-[#1D1D1F]">
+                {displayTitle}
               </h1>
             </div>
-            <p className="hidden font-mono text-[10px] tracking-[0.12em] text-[#5C5850] sm:block">
-              {payload.community || '实时 3D 建筑交互空间'} · 拖动 360° 旋转 · 支持昼夜光影切换
+            <p className="hidden font-mono text-[10px] tracking-[0.1em] text-[#5C5850] sm:block">
+              {displaySubtitle}
             </p>
           </div>
         </div>
@@ -205,7 +234,6 @@ export function DemoStudioClient({
         {/* 主转化按钮：用我的户型图做一套 */}
         <Link
           href="/express"
-          prefetch={false}
           className="inline-flex items-center gap-1.5 bg-[#B8452A] px-3.5 py-2 text-xs font-medium text-[#FAF7F2] transition-opacity hover:opacity-90"
         >
           <Sparkles className="size-3.5" />
@@ -214,15 +242,17 @@ export function DemoStudioClient({
         </Link>
       </header>
 
-      {/* 主体：全屏真实 Twin3dIframeHost 3D 视口 + 浮动点位卡 / 报价清单抽屉 */}
+      {/* 主体：全屏真实 Twin3dIframeHost（默认直接运行内置 10.7m×10.6m 改善三居） */}
       <main className="relative flex-1 overflow-hidden">
         <Twin3dIframeHost
           ref={hostRef}
           mode="share"
-          payload={payload}
-          shareTitle={payload.projectName}
+          plan={REFERENCE_RESIDENCE_PLAN_ID}
+          interactive={!isLiveDbProject}
+          payload={livePayload}
+          shareTitle={displayTitle}
           initialViewMode="3d"
-          className="h-full w-full rounded-none border-0 bg-[#EFEBE2]"
+          className="h-full w-full rounded-none border-0 bg-[#0e0e11]"
           iframeClassName="h-full min-h-full lg:h-full"
           onReady={() => setEngineReady(true)}
           onPointSelected={handlePointSelected}
@@ -239,7 +269,7 @@ export function DemoStudioClient({
                   {selectedPoint.pointCode || 'SMART POINT'}
                   {selectedPoint.roomName ? ` · ${selectedPoint.roomName}` : ''}
                 </p>
-                <h2 className="mt-1 text-sm font-semibold">
+                <h2 className="mt-1 text-sm font-semibold text-[#1D1D1F]">
                   {selectedPoint.productName || selectedPoint.deviceLabel || '智能控制点位'}
                 </h2>
                 {selectedPoint.categoryName && (
@@ -272,18 +302,21 @@ export function DemoStudioClient({
           </div>
         )}
 
-        {/* 右侧报价清单抽屉（切至「报价清单」时浮于 3D 视口右侧，点击条目可高亮对应 3D 点位） */}
+        {/* 右侧报价清单抽屉（对齐 10.7m×10.6m 改善三居；点击条目可聚焦 3D 房间/点位） */}
         {activeTab === 'quote' && (
           <aside
+            data-slot="demo-quote-drawer"
             aria-label="示例项目报价清单"
             className="absolute inset-y-3 right-3 z-20 flex w-[calc(100vw-1.5rem)] max-w-md flex-col border border-[#1D1D1F]/20 bg-[#EFEBE2]/96 shadow-2xl backdrop-blur-xl sm:inset-y-4 sm:right-4"
           >
             <div className="flex items-start justify-between border-b border-[#1D1D1F]/15 px-5 py-4">
               <div>
                 <p className="font-mono text-[10px] tracking-[0.2em] text-[#B8452A] uppercase">
-                  DEMO QUOTE · SINGLE SOURCE
+                  SPECIFICATION · {REFERENCE_RESIDENCE_META.name}
                 </p>
-                <h2 className="mt-1 text-base font-semibold">示范项目分系统报价清单</h2>
+                <h2 className="mt-1 text-base font-semibold text-[#1D1D1F]">
+                  改善三居分系统报价清单（{REFERENCE_RESIDENCE_META.areaSqm.toFixed(1)} m²）
+                </h2>
               </div>
               <button
                 type="button"
@@ -321,7 +354,7 @@ export function DemoStudioClient({
                 </button>
               </div>
               <p className="mt-2 text-[11px] text-[#5C5850]">
-                点击任意设备行，可在左侧 3D 空间实时高亮定位该点位。
+                点击任意设备行，可在左侧真 3D 空间实时聚焦定位该房间或点位。
               </p>
             </div>
 
@@ -334,18 +367,25 @@ export function DemoStudioClient({
                       <button
                         type="button"
                         onClick={() => {
-                          hostRef.current?.highlightPoints(row.pointIds, true)
+                          if (row.pointIds.length > 0) {
+                            hostRef.current?.highlightPoints(row.pointIds, true)
+                          } else if (row.roomId) {
+                            hostRef.current?.focusRoom(row.roomId)
+                          }
                         }}
                         className="flex w-full items-start justify-between gap-3 py-2.5 text-left text-xs transition-colors hover:text-[#B8452A]"
                       >
                         <div className="min-w-0">
                           <div className="truncate font-medium">{row.productName}</div>
                           <div className="mt-0.5 text-[11px] text-[#5C5850]">
-                            {row.categoryName} · {row.pointIds.length} 处点位
+                            {row.categoryName}
+                            {row.spec ? ` · ${row.spec}` : ''}
                           </div>
                         </div>
                         <div className="shrink-0 text-right font-mono">
-                          <div>×{row.qty}</div>
+                          <div>
+                            ×{row.qty} {row.unit}
+                          </div>
                           <div className="mt-0.5 text-[11px] font-semibold text-[#B8452A]">
                             {quoteMode === 'owner'
                               ? subtotal !== null
@@ -372,7 +412,6 @@ export function DemoStudioClient({
               </div>
               <Link
                 href="/express"
-                prefetch={false}
                 className="mt-3 flex w-full items-center justify-center gap-1.5 bg-[#B8452A] px-4 py-2.5 text-xs font-medium text-[#FAF7F2] transition-opacity hover:opacity-90"
               >
                 用我的户型图做一套

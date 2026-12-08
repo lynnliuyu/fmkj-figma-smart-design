@@ -1259,4 +1259,93 @@ describe('Eevee Phase 1 point-map compiler & iframe bridge protocol', () => {
 
     engine.dispose();
   });
+
+  it('supports embed=hero host directives (set_hero_stage, set_theme, set_mep_highlight, set_floor_heating_xray, set_scene)', () => {
+    const engine = new FloorPlanStudioEngine({
+      initialPlan: DEMO_FLOOR_PLANS[0],
+      initialTheme: 'sunny',
+      syncMode: 'optimistic',
+    });
+    const transport = new MockEeveeTransport();
+    engine.connectTransport(transport);
+
+    // Stage: points -> 2D + mepHighlight + showEdges
+    transport.emitInbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'eevee:set_hero_stage',
+      stage: 'points',
+    });
+    let snap = engine.getSnapshot();
+    expect(snap.mepHighlight).toBe(true);
+    expect(snap.showEdges).toBe(true);
+    expect(snap.viewModeRequest?.viewMode).toBe('2d');
+
+    // Stage: 3d_day -> 3D + animate + sunny
+    transport.emitInbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'eevee:set_hero_stage',
+      stage: '3d_day',
+      animateMorph: true,
+    });
+    snap = engine.getSnapshot();
+    expect(snap.theme).toBe('sunny');
+    expect(snap.mepHighlight).toBe(false);
+    expect(snap.viewModeRequest?.viewMode).toBe('3d');
+    expect(snap.viewModeRequest?.animate).toBe(true);
+    expect(snap.smartState.floorHeatingPipeVisible).toBe(false);
+
+    // Stage: 3d_heating -> night + floor heating zones on + X-ray visible
+    transport.emitInbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'eevee:set_hero_stage',
+      stage: '3d_heating',
+    });
+    snap = engine.getSnapshot();
+    expect(snap.theme).toBe('night');
+    expect(snap.smartState.floorHeatingPipeVisible).toBe(true);
+    expect(snap.smartState.floorHeating.some((z) => z.on)).toBe(true);
+
+    // Granular host commands
+    transport.emitInbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'eevee:set_theme',
+      theme: 'sunny',
+      solarHour: 11.5,
+    });
+    expect(engine.getSnapshot().theme).toBe('sunny');
+
+    transport.emitInbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'eevee:set_mep_highlight',
+      enabled: true,
+      showEdges: true,
+    });
+    expect(engine.getSnapshot().mepHighlight).toBe(true);
+    expect(engine.getSnapshot().showEdges).toBe(true);
+
+    transport.emitInbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'eevee:set_floor_heating_xray',
+      visible: false,
+    });
+    expect(engine.getSnapshot().smartState.floorHeatingPipeVisible).toBe(false);
+
+    transport.emitInbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'eevee:set_scene',
+      sceneId: 'cinema',
+    });
+    expect(engine.getSnapshot().smartState.activeScene).toBe('cinema');
+
+    // Hero wheel passthrough outbound message
+    transport.outbound = [];
+    engine.notifyHeroWheel(120);
+    expect(transport.outbound).toContainEqual({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'twin:hero_wheel',
+      deltaY: 120,
+    });
+
+    engine.dispose();
+  });
 });

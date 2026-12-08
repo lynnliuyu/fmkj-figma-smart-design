@@ -128,6 +128,10 @@ export interface FloorPlanViewportProps {
   onRegisterCaptureSnapshot?: (
     capturer: ((maxWidth?: number) => SnapshotCaptureResult | null) | null
   ) => void;
+  /** 官网首页展厅模式：隐藏底部过渡胶囊、禁用滚轮缩放拦截，允许自由拖拽旋转 3D */
+  embedHero?: boolean;
+  /** 展厅模式下将未拦截的页面滚轮事件回传宿主实现无缝滚动 */
+  onHeroWheel?: (deltaY: number) => void;
 }
 
 interface ProjectedTag {
@@ -200,6 +204,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   autoPlayMorph = true,
   onRegisterExportPng,
   onRegisterCaptureSnapshot,
+  embedHero = false,
+  onHeroWheel,
 }) => {
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
 
@@ -1137,6 +1143,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   }, [qualityProfile]);
 
   useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    controls.enableZoom = !embedHero;
+    controls.enablePan = !embedHero;
+  }, [embedHero]);
+
+  useEffect(() => {
     bumpActivity(2600);
   }, [smartState, weather, effectiveSolarHour]);
 
@@ -1656,11 +1669,20 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   };
 
   return (
-    <div className="viewport-root">
+    <div
+      className="viewport-root"
+      onWheel={
+        embedHero && onHeroWheel
+          ? (e) => {
+              onHeroWheel(e.deltaY);
+            }
+          : undefined
+      }
+    >
       <div ref={containerRef} className="viewport-canvas" />
       <svg ref={svgOverlayRef} className="callout-svg" />
       <div ref={labelsContainerRef} className="callout-layer" onClick={handleOverlayClick} />
-      {morphHud.active && (
+      {!embedHero && morphHud.active && (
         <div className="morph-stage-hud glass-pill" role="status" aria-live="polite">
           <span className="morph-stage-dot" />
           <span className="morph-stage-badge">
@@ -1680,7 +1702,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           </button>
         </div>
       )}
-      {!morphHud.active && morphHud.viewMode === '2d' && (
+      {!embedHero && !morphHud.active && morphHud.viewMode === '2d' && (
         <div className="morph-stage-hud morph-2d-bar glass-pill">
           <span className="morph-stage-badge">2D 建筑平面图</span>
           <span className="morph-stage-hint">拖动平移 · 滚轮缩放 · 快捷键 T</span>

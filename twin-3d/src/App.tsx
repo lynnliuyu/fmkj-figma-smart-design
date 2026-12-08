@@ -93,6 +93,17 @@ function parseInitialUrlConfig() {
     (planParam ? DEMO_FLOOR_PLANS.find((p) => p.meta.id === planParam) : undefined) ??
     DEMO_FLOOR_PLANS[0];
 
+  const embedRaw = params.get('embed') ?? params.get('transport');
+  const embedMode: EeveeEmbedMode =
+    embedRaw === 'design' ||
+    embedRaw === 'share' ||
+    embedRaw === 'live' ||
+    embedRaw === 'hero'
+      ? embedRaw
+      : embedRaw === 'iframe' || embedRaw === 'postmessage'
+        ? 'design'
+        : 'standalone';
+
   const themeParam = params.get('theme');
   const initialTheme: StudioTheme =
     themeParam === 'night' ||
@@ -100,7 +111,9 @@ function parseInitialUrlConfig() {
     themeParam === 'sunny' ||
     themeParam === 'sunset'
       ? themeParam
-      : 'night';
+      : embedMode === 'hero'
+        ? 'sunny'
+        : 'night';
 
   const weatherParam = params.get('weather');
   const initialWeather: WeatherType =
@@ -137,22 +150,21 @@ function parseInitialUrlConfig() {
   const syncMode: EngineSyncMode =
     syncParam === 'authoritative'
       ? 'authoritative'
-      : syncParam === 'optimistic'
+      : syncParam === 'optimistic' || embedMode === 'hero'
         ? 'optimistic'
         : 'optimistic_confirmed';
 
   const introParam = params.get('intro');
   const viewParam = params.get('view');
-  const initialViewDimension: ViewDimensionMode = viewParam === '2d' ? '2d' : '3d';
+  const initialViewDimension: ViewDimensionMode =
+    viewParam === '2d'
+      ? '2d'
+      : viewParam === '3d'
+        ? '3d'
+        : embedMode === 'hero'
+          ? '2d'
+          : '3d';
   const autoPlayMorph = initialViewDimension === '3d' && introParam !== '0' && introParam !== 'false';
-
-  const embedRaw = params.get('embed') ?? params.get('transport');
-  const embedMode: EeveeEmbedMode =
-    embedRaw === 'design' || embedRaw === 'share' || embedRaw === 'live'
-      ? embedRaw
-      : embedRaw === 'iframe' || embedRaw === 'postmessage'
-        ? 'design'
-        : 'standalone';
 
   return {
     shareMode,
@@ -207,8 +219,9 @@ export const App: React.FC = () => {
   // 视口本地展示状态
   const [wallMode, setWallMode] = useState<WallDisplayMode>('full');
   const [showEdges, setShowEdges] = useState(false);
-  const [showAnnotations, setShowAnnotations] = useState(true);
+  const [showAnnotations, setShowAnnotations] = useState(() => urlConfig.embedMode !== 'hero');
   const [mepHighlight, setMepHighlight] = useState(false);
+  const lastVisualFlagsSeqRef = useRef<number>(0);
   const [selectedItem, setSelectedItem] = useState<ResolvedItem | null>(null);
   const [selectedSmartDevice, setSelectedSmartDevice] = useState<SelectedSmartDevice | null>(null);
   const [itemColorOverrides, setItemColorOverrides] = useState<Record<string, string>>({});
@@ -262,6 +275,8 @@ export const App: React.FC = () => {
         if (rm) {
           setFocusPointMm({ x: rm.centroidMm[0], y: 400, z: rm.centroidMm[1] });
         }
+      } else {
+        setFocusPointMm(null);
       }
     });
 
@@ -272,7 +287,8 @@ export const App: React.FC = () => {
       urlConfig.embed === 'postmessage' ||
       urlConfig.embed === 'design' ||
       urlConfig.embed === 'share' ||
-      urlConfig.embed === 'live'
+      urlConfig.embed === 'live' ||
+      urlConfig.embed === 'hero'
     ) {
       engine.connectTransport(
         new PostMessageTransport({
@@ -321,6 +337,20 @@ export const App: React.FC = () => {
     return () => clearTimeout(t);
   }, [snapshot.lastCommandNotice, engine]);
 
+  // 响应 Eevee 宿主下发的强弱电高亮 / 线框 / 标注状态
+  useEffect(() => {
+    if (snapshot.visualFlagsSeq === lastVisualFlagsSeqRef.current) return;
+    lastVisualFlagsSeqRef.current = snapshot.visualFlagsSeq;
+    setMepHighlight(snapshot.mepHighlight);
+    setShowEdges(snapshot.showEdges);
+    setShowAnnotations(snapshot.showAnnotations);
+  }, [
+    snapshot.visualFlagsSeq,
+    snapshot.mepHighlight,
+    snapshot.showEdges,
+    snapshot.showAnnotations,
+  ]);
+
   // 响应 Eevee 宿主下发的 2D/3D 视图切换请求
   useEffect(() => {
     const req = snapshot.viewModeRequest;
@@ -328,11 +358,16 @@ export const App: React.FC = () => {
     lastViewModeReqSeqRef.current = req.seq;
     setSelectedItem(null);
     setSelectedSmartDevice(null);
+    setFocusPointMm(null);
     setMorphDurationSec(req.durationSec);
-    setViewDimension(req.viewMode);
-    if (req.viewMode === '3d' && req.animate) {
-      setMorphSeq((v) => v + 1);
-    }
+    setViewDimension((prev) => {
+      // 若此前已在 3D 态且宿主显式请求重播动画，则通过 morphSeq 触发；
+      // 若是从 2D -> 3D 首次切换，仅更新 viewDimension 即可由 2a 自动触发单次平滑扫光生长，避免重复重置
+      if (prev === '3d' && req.viewMode === '3d' && req.animate) {
+        setMorphSeq((v) => v + 1);
+      }
+      return req.viewMode;
+    });
   }, [snapshot.viewModeRequest]);
 
   // 响应 Eevee 宿主下发的 2K 渲染图抓取请求（供插入横版方案 PDF）
@@ -788,9 +823,11 @@ export const App: React.FC = () => {
     }
   };
 
+  const isHeroEmbed = effectiveEmbedMode === 'hero';
+
   return (
     <div
-      className={`app-shell theme-${theme} weather-${weather}${effectiveEmbedMode === 'design' ? ' embed-design' : ''}`}
+      className={`app-shell theme-${theme} weather-${weather}${effectiveEmbedMode === 'design' ? ' embed-design' : ''}${isHeroEmbed ? ' embed-hero' : ''}`}
     >
       <FloorPlanViewport
         compiled={compiled}
@@ -805,16 +842,16 @@ export const App: React.FC = () => {
         showEdges={showEdges}
         showAnnotations={showAnnotations}
         mepHighlight={mepHighlight}
-        showWifiCoverage={wifiCoverageVisible}
+        showWifiCoverage={isHeroEmbed ? false : wifiCoverageVisible}
         qualityProfile={qualityProfile}
         layers={{ architecture: true, furniture: true, mep: true }}
-        selectedItemId={selectedItem?.spec.id ?? selectedSmartDevice?.itemId ?? null}
-        selectedSmartDevice={selectedSmartDevice}
+        selectedItemId={isHeroEmbed ? null : (selectedItem?.spec.id ?? selectedSmartDevice?.itemId ?? null)}
+        selectedSmartDevice={isHeroEmbed ? null : selectedSmartDevice}
         itemColorOverrides={itemColorOverrides}
         focusPointMm={focusPointMm}
-        onSelectItem={handleSelectItem}
-        onSelectSmartDevice={handleSelectSmartDevice}
-        onSelectRoom={handleSelectRoom}
+        onSelectItem={isHeroEmbed ? () => {} : handleSelectItem}
+        onSelectSmartDevice={isHeroEmbed ? undefined : handleSelectSmartDevice}
+        onSelectRoom={isHeroEmbed ? undefined : handleSelectRoom}
         viewDimension={viewDimension}
         onViewDimensionChange={(nextDim) => {
           setMorphDurationSec(undefined);
@@ -824,6 +861,8 @@ export const App: React.FC = () => {
         morphTrigger={morphSeq}
         morphDurationSec={morphDurationSec}
         autoPlayMorph={urlConfig.autoPlayMorph}
+        embedHero={isHeroEmbed}
+        onHeroWheel={isHeroEmbed ? (deltaY) => engine.notifyHeroWheel(deltaY) : undefined}
         onRegisterExportPng={(fn) => {
           exportRenderRef.current = fn;
         }}
@@ -831,6 +870,7 @@ export const App: React.FC = () => {
           captureSnapshotRef.current = fn;
         }}
       />
+      {!isHeroEmbed && (
       <SmartControlPanel
         compiled={compiled}
         smartState={smartState}
@@ -868,7 +908,9 @@ export const App: React.FC = () => {
         quoteContext={quoteContext}
         pendingCount={pendingCount}
       />
+      )}
 
+      {!isHeroEmbed && (
       <HudOverlay
         demos={plans}
         activeDemoId={activePlan.meta.id}
@@ -955,6 +997,7 @@ export const App: React.FC = () => {
         }}
         onExportRenderPng={() => exportRenderRef.current?.()}
       />
+      )}
     </div>
   );
 };

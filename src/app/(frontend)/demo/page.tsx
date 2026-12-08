@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 
-import { createStaticDemoTwinPayload } from '@/components/demo/demo-fallback-payload'
 import { DemoStudioClient } from '@/components/demo/demo-studio-client'
 import { APP_NAME } from '@/lib/brand'
 import { getPayloadClient } from '@/lib/payload'
@@ -10,20 +9,18 @@ import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
 export const metadata: Metadata = {
   title: `示例 3D 智能空间 · ${APP_NAME}`,
   description:
-    '免登录直接体验繁梦空间实时 3D 全屋智能空间：360° 自由漫游、白天/夜间灯光切换、2D 点位平面与分系统实时报价清单联动。',
+    '免登录直接体验繁梦空间 10.7m×10.6m 改善三居实时 3D 全屋智能空间：360° 自由漫游、昼夜天气与水地暖透视、2D 点位平面与分系统报价清单联动。',
   alternates: { canonical: '/demo' },
 }
 
 export const dynamic = 'force-dynamic'
 
 /**
- * 服务端优先读取与 `/api/share/demo/twin-3d/data` 同源的示范项目 3D 载荷；
- * 若当前环境无示范库或数据库离线，毫秒级无报错兜底至内置真实示范户型静态载荷，保证 100% 秒进真实 3D 空间。
+ * 服务端优先读取示范库项目的 3D 载荷；
+ * 若当前环境无示范项目或未配置 3D 壳，返回 `null`，由 `twin-3d` 引擎直接原生运行
+ * 老板 55 轮调优的 `REFERENCE_RESIDENCE_PLAN`（10.7m×10.6m 改善三居），严禁用小户型兜底覆盖。
  */
-async function loadDemoTwinPayload(): Promise<{
-  payload: EeveeProjectTwinPayload
-  source: 'live' | 'fallback'
-}> {
+async function loadLiveDemoTwinPayload(): Promise<EeveeProjectTwinPayload | null> {
   try {
     const payloadClient = await getPayloadClient()
     const demoRes = await payloadClient.find({
@@ -58,16 +55,16 @@ async function loadDemoTwinPayload(): Promise<{
         redactForShare: true,
       })
       if (assembled && assembled.shell?.walls?.length) {
-        return { payload: assembled, source: 'live' }
+        return assembled
       }
     }
   } catch {
-    // 离线或无演示数据库时静默降级至内置示范载荷
+    // 离线或无演示数据库时交由 twin-3d 原生运行内置 REFERENCE_RESIDENCE_PLAN
   }
-  return { payload: createStaticDemoTwinPayload(), source: 'fallback' }
+  return null
 }
 
 export default async function DemoPage() {
-  const { payload, source } = await loadDemoTwinPayload()
-  return <DemoStudioClient initialPayload={payload} initialSource={source} />
+  const livePayload = await loadLiveDemoTwinPayload()
+  return <DemoStudioClient livePayload={livePayload} />
 }
