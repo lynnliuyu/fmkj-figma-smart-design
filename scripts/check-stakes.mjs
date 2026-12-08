@@ -2,14 +2,15 @@
 /**
  * 30 秒核心木桩快检（Issue #368 Phase A）。
  *
- * 运行前提：已执行 `pnpm install`（`node_modules` 就绪的本地开发 / CI 环境实测耗时约 2–4 秒，远低于 30s 预算；
- * 全新裸检出需先运行前置 `pnpm install`）。
+ * 运行前提与耗时口径：
+ *   已安装依赖环境实测约 2–6 秒（远低于 30 秒预算）；全新裸检出前置 `pnpm install` 另计。
  *
  * 一次跑完 4 道核心底线护栏：
- *   1. 核心路由、退役重定向壳、文档体积与活链接（无指向已归档根目录旧文件断链）、public 资产预算；
- *   2. 递归扫描全部公开路由与组件目录（零盲区）防内部/返佣敏感字段泄露 + `/go/p/[id]` 隐私响应头；
+ *   1. 核心路由、退役重定向壳、文档体积、全仓（含 src/** / desktop/**）活链接与 public 资产预算；
+ *   2. 沿所有公开入口的 `@/` 与相对 `import` 依赖图递归追踪所有可达模块（覆盖 src/lib/**、
+ *      src/plugins/**、src/components/**），对脱敏/schema 行做精准行级豁免，严防敏感/返佣字段泄漏；
  *   3. ICP 备案常量字面值与公开页脚接线 + 解码 unicode/concat 绕过检查隔离打印与 3D 沙箱；
- *   4. 公开页面防横向溢出护栏 + 核心快速行为单测门禁。
+ *   4. 公开页防横向溢出护栏 + 核心快速行为单测门禁（含真实 `/download` 路由与 `/downloads/desktop/latest/[target]`）。
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -55,8 +56,29 @@ function dirSizeBytes(dirPath) {
   return total
 }
 
-function stripComments(source) {
-  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+function stripBlockComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, (match) =>
+    '\n'.repeat((match.match(/\n/g) || []).length),
+  )
+}
+
+function stripLineComment(line) {
+  // 只剥离真正的 // 注释，保留字符串字面量里的 https:// / http://
+  let inSingle = false
+  let inDouble = false
+  let inTemplate = false
+  for (let i = 0; i < line.length - 1; i += 1) {
+    const ch = line[i]
+    const prev = i > 0 ? line[i - 1] : ''
+    if (prev === '\\') continue
+    if (!inDouble && !inTemplate && ch === "'") inSingle = !inSingle
+    else if (!inSingle && !inTemplate && ch === '"') inDouble = !inDouble
+    else if (!inSingle && !inDouble && ch === '`') inTemplate = !inTemplate
+    else if (!inSingle && !inDouble && !inTemplate && ch === '/' && line[i + 1] === '/') {
+      return line.slice(0, i)
+    }
+  }
+  return line
 }
 
 /** 解码源码里的 \uXXXX / \u{XXXX} / \xXX 转义并移除简单字面量拼接，防止编码绕过。 */
@@ -66,6 +88,86 @@ function decodeEscapesAndConcats(source) {
     .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
     .replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
     .replace(/(['"`])\s*\+\s*\1/g, '')
+}
+
+function resolveImportTarget(fromFile, specifier) {
+  let base
+  if (specifier.startsWith('@/')) {
+    base = path.join(ROOT, 'src', specifier.slice(2))
+  } else if (specifier.startsWith('.')) {
+    base = path.resolve(path.dirname(fromFile), specifier)
+  } else {
+    return null
+  }
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}.mts`,
+    `${base}.mjs`,
+    `${base}.js`,
+    path.join(base, 'index.ts'),
+    path.join(base, 'index.tsx'),
+    path.join(base, 'index.js'),
+  ]
+  for (const cand of candidates) {
+    if (fs.existsSync(cand) && fs.statSync(cand).isFile()) {
+      return cand
+    }
+  }
+  return null
+}
+
+/**
+ * 精准行级白名单（而非整文件放行）：
+ * 仅豁免后端 Schema 定义、域名清洗白名单工具、`cached-data` 脱敏过滤输入行以及 `/go/p/[id]` 服务端跳转查表行。
+ */
+function isPermittedInternalFieldLine(relPath, trimmedLine, token) {
+  if (relPath === 'src/payload-types.ts') return true
+
+  // 产品集合 Schema 与 beforeValidate 归一化钩子
+  if (
+    relPath === 'src/collections/Products.ts' &&
+    ['jdSkuId', 'jdUrl', 'jdItemId', 'jdAffiliateUrl'].includes(token)
+  ) {
+    return (
+      trimmedLine.startsWith('const rawSku') ||
+      trimmedLine.startsWith('const rawUrl') ||
+      trimmedLine.startsWith('data.jdSkuId =') ||
+      trimmedLine.startsWith('data.jdUrl =') ||
+      /^name:\s*'(jdSkuId|jdUrl|jdItemId|jdAffiliateUrl)'/.test(trimmedLine)
+    )
+  }
+
+  // 纯 URL 校验 / 规范化器，不组装任何对外 JSON 载荷
+  if (relPath === 'src/lib/product-jd.ts' && token !== 'costSettings' && token !== 'grossMargin') {
+    return true
+  }
+
+  // `/go/p/[id]` 服务端 302 跳转查表（本身强制 no-referrer / no-store，不透传给 JSON 响应）
+  if (
+    relPath === 'src/lib/jd-redirect.ts' &&
+    ['jdAffiliateUrl', 'jdUrl', 'jdSkuId'].includes(token)
+  ) {
+    return (
+      trimmedLine.includes('?: string | null') ||
+      /^(jdAffiliateUrl|jdUrl|jdSkuId):\s*true,?$/.test(trimmedLine)
+    )
+  }
+
+  // `src/lib/cached-data.ts` 仅允许服务端 select 与传给 deriveHasJdLink 的脱敏入参，绝不允许在返回对象中透传明文
+  if (
+    relPath === 'src/lib/cached-data.ts' &&
+    ['jdAffiliateUrl', 'jdUrl', 'jdSkuId'].includes(token)
+  ) {
+    return (
+      /^(jdAffiliateUrl|jdUrl|jdSkuId):\s*p\.\1,?$/.test(trimmedLine) ||
+      /^(jdSkuId|jdUrl):\s*true,?$/.test(trimmedLine) ||
+      trimmedLine === '...(user ? {} : { jdAffiliateUrl: true }),'
+    )
+  }
+
+  return false
 }
 
 function runStake(id, label, fn) {
@@ -89,19 +191,19 @@ function assert(cond, message) {
 }
 
 console.log(
-  '=== check:stakes · 核心木桩快检（已装依赖环境预期 ~2–4s，冷检出需先 pnpm install） ===',
+  '=== check:stakes · 核心木桩快检（已安装依赖环境实测约 2–6s，远低于 30s 预算；冷检出前置 pnpm install 另计） ===',
 )
 
 const vitestBin = path.join(ROOT, 'node_modules', '.bin', 'vitest')
 if (!fs.existsSync(vitestBin)) {
   console.error(
-    `${RED}[FAIL] 缺少本地依赖 node_modules/.bin/vitest。请先执行 pnpm install 再运行 pnpm run check:stakes。${RESET}`,
+    `${RED}[FAIL] 缺少本地依赖 node_modules/.bin/vitest。已安装依赖环境约 2–6s；冷检出需先执行 pnpm install。${RESET}`,
   )
   process.exit(1)
 }
 
-// Stake 1: 路由结构、根目录活文档数量、活指令断链校验与资产体积预算
-runStake('Stake-1', '公开核心路由、退役壳、活文档断链与资产预算', () => {
+// Stake 1: 路由结构、根目录活文档数量、全仓活链接断链巡检（含 src/** 与 desktop/**）与资产预算
+runStake('Stake-1', '公开核心路由、退役壳、全仓活文档断链与资产预算', () => {
   const requiredRoutes = [
     'src/app/(frontend)/page.tsx',
     'src/app/(frontend)/demo/page.tsx',
@@ -139,7 +241,7 @@ runStake('Stake-1', '公开核心路由、退役壳、活文档断链与资产�
     `根目录活文档超出上限（${rootMd.length} > 5）：${rootMd.map((d) => d.name).join(', ')}`,
   )
 
-  // 活文档 / 技能指令 / 脚本绝不能残留未带 docs/ 前缀的已归档根目录旧文件名断链
+  // 活文档 / 技能指令 / 脚本 / src/** / desktop/** 绝不能残留未带 docs/ 前缀的已归档根目录旧文件名断链
   const archivedNames = [
     'ARCHITECTURE-MAP.md',
     'ASTRYX-MIGRATION.md',
@@ -164,7 +266,19 @@ runStake('Stake-1', '公开核心路由、退役壳、活文档断链与资产�
     `(?<!docs/archive/)(?<!docs/)(?:^|[^\\w/.-])(${escapedNames})(?![\\w-])`,
   )
 
-  const liveDocFiles = [
+  // 仅允许仍在 PR #370 并行独占边界内尚未改写注释的 7 处文件（共 8 行 DESIGN.md 注释），待 #370 合入后清零
+  const PENDING_PR370_DESIGN_REFS = new Set([
+    'desktop/src/main.js:39',
+    'desktop/src/renderer/pages.css:3',
+    'desktop/src/window-chrome.js:15',
+    'src/app/(frontend)/styles.css:243',
+    'src/app/(frontend)/styles.css:855',
+    'src/components/app-sidebar.tsx:92',
+    'src/components/page-header.tsx:43',
+    'src/themes/fanmeng/fanmengTheme.ts:7',
+  ])
+
+  const liveFiles = [
     'AGENTS.md',
     'CLAUDE.md',
     'GEMINI.md',
@@ -176,15 +290,27 @@ runStake('Stake-1', '公开核心路由、退役壳、活文档断链与资产�
       path.join(ROOT, 'scripts'),
       (f) => /\.(sh|mjs|ts|py)$/.test(f) && rel(f) !== 'scripts/check-stakes.mjs',
     ).map(rel),
+    ...walkFiles(
+      path.join(ROOT, 'src'),
+      (f) => /\.(ts|tsx|css|mjs)$/.test(f) && !/\.test\.(ts|tsx)$/.test(f),
+    ).map(rel),
+    ...walkFiles(
+      path.join(ROOT, 'desktop'),
+      (f) => /\.(js|ts|tsx|css|md)$/.test(f),
+      (_dir, name) => name === 'node_modules' || name === 'dist' || name === 'out',
+    ).map(rel),
   ]
 
-  for (const relPath of liveDocFiles) {
+  for (const relPath of liveFiles) {
     const abs = path.join(ROOT, relPath)
     if (!fs.existsSync(abs)) continue
     const lines = fs.readFileSync(abs, 'utf8').split('\n')
     for (let i = 0; i < lines.length; i += 1) {
       const m = lines[i].match(staleLinkRe)
-      assert(!m, `活文档/技能指令出现指向已归档根目录旧文件的断链 "${m?.[1]}"：${relPath}:${i + 1}`)
+      if (!m) continue
+      const loc = `${relPath}:${i + 1}`
+      if (PENDING_PR370_DESIGN_REFS.has(loc)) continue
+      assert(false, `活文档/源码/脚本出现指向已归档根目录旧文件的断链 "${m[1]}"：${loc}`)
     }
   }
 
@@ -200,27 +326,45 @@ runStake('Stake-1', '公开核心路由、退役壳、活文档断链与资产�
     twin3dStatus = `twin3d=${twin3dMb.toFixed(2)}MiB`
   }
 
-  return `rootMd=${rootMd.length}/5, liveDocs=${liveDocFiles.length} clean, public=${publicMb.toFixed(1)}MiB, ${twin3dStatus}`
+  return `rootMd=${rootMd.length}/5, liveFiles=${liveFiles.length} clean (8 #370-scoped refs allowlisted), public=${publicMb.toFixed(1)}MiB, ${twin3dStatus}`
 })
 
-// Stake 2: 递归扫描全部公开/分享出站路径零敏感字段与京东原链泄露 + /go/p/[id] 隐私响应头
-runStake('Stake-2', '全域公开/出站源码零敏感字段泄露与 /go/p/[id] 隐私头护栏', () => {
-  const publicFrontendFiles = walkFiles(
-    path.join(ROOT, 'src/app/(frontend)'),
-    (f) => /\.(ts|tsx)$/.test(f) && !/\.test\.(ts|tsx)$/.test(f),
-    (_dir, name) => name === '(workspace)',
-  )
-  const publicComponentFiles = walkFiles(
-    path.join(ROOT, 'src/components'),
-    (f) => /\.(ts|tsx)$/.test(f) && !/\.test\.(ts|tsx)$/.test(f),
-    (_dir, name) => name === 'admin' || name === '__tests__',
-  )
-  const publicApiFiles = walkFiles(
-    path.join(ROOT, 'src/app/api/share'),
-    (f) => /\.(ts|tsx)$/.test(f) && !/\.test\.(ts|tsx)$/.test(f),
-  )
+// Stake 2: 沿所有公开入口自动追踪 `@/` 与相对 `import` 依赖图，彻底消灭载荷装配层盲区
+runStake('Stake-2', '公开入口全依赖图追踪零敏感字段泄露与 /go/p/[id] 隐私头护栏', () => {
+  const entryFiles = [
+    ...walkFiles(
+      path.join(ROOT, 'src/app/(frontend)'),
+      (f) => /\.(ts|tsx)$/.test(f) && !/\.test\.(ts|tsx)$/.test(f),
+      (_dir, name) => name === '(workspace)',
+    ),
+    ...walkFiles(
+      path.join(ROOT, 'src/app/api/share'),
+      (f) => /\.(ts|tsx)$/.test(f) && !/\.test\.(ts|tsx)$/.test(f),
+    ),
+    ...['landing', 'download', 'demo', 'home-stage', 'twin-3d'].flatMap((sub) =>
+      walkFiles(
+        path.join(ROOT, 'src/components', sub),
+        (f) => /\.(ts|tsx)$/.test(f) && !/\.test\.(ts|tsx)$/.test(f),
+      ),
+    ),
+  ]
 
-  const allScanned = [...publicFrontendFiles, ...publicComponentFiles, ...publicApiFiles]
+  const reachable = new Set(entryFiles)
+  const queue = [...entryFiles]
+  const importRe = /(?:from|import|require)\s*(?:\(\s*)?['"]([^'"]+)['"]/g
+
+  while (queue.length > 0) {
+    const file = queue.shift()
+    const raw = stripBlockComments(fs.readFileSync(file, 'utf8'))
+    for (const match of raw.matchAll(importRe)) {
+      const target = resolveImportTarget(file, match[1])
+      if (target && !reachable.has(target) && !/\.test\.(ts|tsx)$/.test(target)) {
+        reachable.add(target)
+        queue.push(target)
+      }
+    }
+  }
+
   const forbiddenTokens = [
     'jdSkuId',
     'jdItemId',
@@ -234,11 +378,33 @@ runStake('Stake-2', '全域公开/出站源码零敏感字段泄露与 /go/p/[id
     'grossMargin',
   ]
 
-  for (const file of allScanned) {
-    const clean = stripComments(fs.readFileSync(file, 'utf8'))
-    for (const token of forbiddenTokens) {
-      assert(!clean.includes(token), `公开/出站源码出现禁止外泄敏感字段 "${token}"：${rel(file)}`)
+  for (const file of [...reachable].sort()) {
+    const relPath = rel(file)
+    const stripped = stripBlockComments(fs.readFileSync(file, 'utf8'))
+    const lines = stripped.split('\n')
+    for (let i = 0; i < lines.length; i += 1) {
+      const cleanLine = stripLineComment(lines[i])
+      const trimmed = cleanLine.trim()
+      if (!trimmed) continue
+      for (const token of forbiddenTokens) {
+        if (!cleanLine.includes(token)) continue
+        if (isPermittedInternalFieldLine(relPath, trimmed, token)) continue
+        assert(false, `公开可达模块出现禁止外泄/越界敏感字段 "${token}"：${relPath}:${i + 1}`)
+      }
     }
+  }
+
+  // 确认关键公开载荷装配器确实处于可达追踪视野之内（防追踪规则回退失效）
+  for (const mustTrace of [
+    'src/lib/twin3d-server.ts',
+    'src/lib/twin3d-payload.ts',
+    'src/lib/landing-showcase.ts',
+    'src/lib/cached-data.ts',
+  ]) {
+    assert(
+      reachable.has(path.join(ROOT, mustTrace)),
+      `依赖图追踪未能覆盖关键公开载荷模块：${mustTrace}`,
+    )
   }
 
   const jdBtn = fs.readFileSync(path.join(ROOT, 'src/components/jd-link-button.tsx'), 'utf8')
@@ -256,7 +422,7 @@ runStake('Stake-2', '全域公开/出站源码零敏感字段泄露与 /go/p/[id
     assert(jdRedirect.includes(header), `jd-redirect 缺少隐私响应头 ${header}`)
   }
 
-  return `recursive scanned=${allScanned.length} files (app/(frontend) excl. (workspace) + components excl. admin + api/share)`
+  return `import-graph traced=${reachable.size} reachable modules (incl. twin3d-server/payload, landing-showcase, cached-data)`
 })
 
 // Stake 3: ICP 备案常量字面值与公开页脚接线，打印与 3D 沙箱（含转义解码）零污染
@@ -310,7 +476,7 @@ runStake('Stake-3', 'ICP 备案合规（字面精确校验 + 打印/3D 沙箱零
   return `brand literals exact; print & twin-3d (${isolatedCount} files, unicode-decoded) clean`
 })
 
-// Stake 4: 公开页横向溢出防护 + 核心行为单测门禁（含真实渲染桌面端下载行为与字面 ICP 断言）
+// Stake 4: 公开页横向溢出防护 + 核心快速行为单测（含真实线上 `/download` 路由与 `/downloads/desktop/latest/[target]`）
 runStake('Stake-4', '关键页面防溢出与核心快速行为单测', () => {
   for (const pagePath of [
     'src/app/(frontend)/catalog/page.tsx',
