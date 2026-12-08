@@ -1,6 +1,6 @@
 /*
  * 客户端本地页面（离线页、服务器设置）共用 Linear 样式。
- * 与 DESIGN.md / window-chrome.js 的 Linear 浅/深双主题严格对齐。
+ * 与 window-chrome.js 的浅/深双主题严格对齐（历史设计稿见 docs/archive/DESIGN.md）。
  */
 :root {
   color-scheme: light dark;

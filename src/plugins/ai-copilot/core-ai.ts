@@ -70,7 +70,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '项目查询',
       description:
         '查询或搜索项目列表（可按关键词、状态、主平台筛选），也可用来把某个已有项目设为当前操作项目。',
-      cost: 0.2,
+      creditCost: 0.2,
       permissions: ['projects:read'],
       scope: 'workspace',
       mutates: false,
@@ -95,7 +95,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '新建项目',
       description:
         '创建一个新的全屋智能项目。项目名称留空时会按「小区 + 房号」或客户姓名自动生成。创建成功后会自动将当前会话关联到该新项目。',
-      cost: 0.5,
+      creditCost: 0.5,
       permissions: ['projects:write'],
       scope: 'workspace',
       mutates: true,
@@ -126,7 +126,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '修改项目信息',
       description:
         '修改当前关联项目（或指定 projectId）的基本信息、主平台、预算、备注，或将项目归档/恢复。',
-      cost: 0.5,
+      creditCost: 0.5,
       permissions: ['projects:write'],
       scope: 'project',
       mutates: true,
@@ -157,7 +157,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '添加户型图纸',
       description:
         '添加户型图及服务端识别结果。重新生成或切换导入范围时复用已有图纸，无需重传；按需传 replaceExisting 或 redetect。',
-      cost: 1,
+      creditCost: 1,
       permissions: ['point-map:write'],
       scope: 'project',
       mutates: true,
@@ -215,7 +215,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '导入点位JSON',
       description:
         '将 fmkj-points 格式点位识别 JSON（含 sheets / areas / points）直接导入到当前关联项目的点位图中。',
-      cost: 1,
+      creditCost: 1,
       permissions: ['point-map:write'],
       scope: 'project',
       mutates: true,
@@ -243,7 +243,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '点位图房间与布点',
       description:
         '仅用于【没有上传户型图】的纯文字需求项目，在空白示意图上创建房间框和设备点位。只布置 WiFi AP、网络面板、窗帘电轨、网关、中控屏、VRF 控制器、人体传感器、音箱、摄像头；开关、插座、灯具没有图纸准确点位时不生成。',
-      cost: 2,
+      creditCost: 2,
       permissions: ['point-map:write'],
       scope: 'project',
       mutates: true,
@@ -301,7 +301,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '产品库检索',
       description:
         '搜索平台产品库：可按关键词、设备类型、品牌名称、生态平台、最高价格筛选，返回产品 ID、型号、SKU、品牌、售价与成本。',
-      cost: 0.3,
+      creditCost: 0.3,
       permissions: ['catalog:read'],
       scope: 'workspace',
       mutates: false,
@@ -331,7 +331,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '指定默认型号',
       description:
         '为当前关联项目的指定设备类型设置具体的默认产品型号（传入设备类型与对应的产品 ID）。',
-      cost: 0.5,
+      creditCost: 0.5,
       permissions: ['defaults:write'],
       scope: 'project',
       mutates: true,
@@ -364,7 +364,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '项目点位与报价明细',
       description:
         '读取当前关联项目的详细点位清单、已汇总的产品金额、以及项目下最近 5 份报价单（含每行产品明细与行 id）和合同信息。修改报价明细前先用本工具拿到每行的 id。',
-      cost: 0.2,
+      creditCost: 0.2,
       permissions: ['projects:read', 'point-map:read', 'quotes:read', 'contracts:read'],
       scope: 'project',
       mutates: false,
@@ -375,7 +375,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '报价单生成与修改',
       description:
         '为当前关联项目生成一份新的报价单（根据点位图和默认型号汇总），或修改已有的报价单（传入 quoteId）。可修改标题 title、状态 status（draft/sent/accepted）、优惠金额 discount、附加费用 fees（如安装调试费）、备注 notes，以及逐行修改产品明细 items / 删除明细行 removeItemIds。\n\n【改明细 = 局部修改，不是全量覆盖】items 里带 id 的条目只改你给出的字段（例如只传 quantity 就只改数量），未给出的字段原样保留；不带 id 的条目会新增一行（新增行必须给 name、price、quantity）。要删掉某行，把该行 id 放进 removeItemIds。没有提到的行不会被删除。\n【必须先读再改】修改明细前先调用 get_project_details，读取该报价单 items 里每行的 id、productId、name、price、quantity，用 id 定位要改或要删的行；不要凭记忆猜 id。\n【换型号】传 productId（可用 search_products 查询），且必须与原行设备类型一致；同时传新的 name（产品名），否则名称仍会是旧型号。金额与合计由服务端按明细自动重算，不要自己算。',
-      cost: 1,
+      creditCost: 1,
       permissions: ['quotes:write'],
       scope: 'project',
       mutates: true,
@@ -446,7 +446,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '竞品报价单转配单',
       description:
         '把客户提供的外店报价单（识图结果或粘贴的 Excel 表格）逐行匹配到本平台产品库的同级型号，在当前关联项目生成一份对比报价单（草稿）。传入每行的品名、品牌、型号、数量和外店单价；返回逐行匹配结果、本店合计、外店合计与差价。安装调试等服务项请放在 fees。',
-      cost: 2,
+      creditCost: 2,
       permissions: ['catalog:read', 'quotes:write'],
       scope: 'project',
       mutates: true,
@@ -507,7 +507,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '合同生成与管理',
       description:
         '为当前关联项目生成合同（若尚无合同则基于最新报价单自动创建），或修改已有合同的金额、工期、质保期、付款分期比例（合计需 100%）、合同条款、签订状态（draft/signed）及各期收款登记。',
-      cost: 1,
+      creditCost: 1,
       permissions: ['contracts:write'],
       scope: 'project',
       mutates: true,
@@ -551,7 +551,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '打印与导出文档',
       description:
         '获取当前项目所有可打印/导出 PDF 文档的直达链接（点位图、点位交底清单、报价单、合同、方案演示与已启用插件的工程单据），支持指定风格与模板。',
-      cost: 0.2,
+      creditCost: 0.2,
       permissions: ['documents:read'],
       scope: 'project',
       mutates: false,
@@ -577,7 +577,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: '视觉智能布点',
       description:
         '对当前项目已上传的户型图，调用视觉大模型看图，并按平台设计规范规划智能设备点位：全屋 WiFi（ap-node / ceiling-ap / network-panel）、窗帘电轨 curtain-track、智能网关 gateway、VRF 控制器 vrf-controller、人体传感器 motion-sensor、智能音箱 speaker、中控屏 touch-panel、摄像头 camera，以及门磁 contact-sensor、水浸 water-sensor、烟感 smoke-sensor。开关、插座、灯具只照图识别，本工具不会生成。用户说「帮我规划/补齐/布置 AP、窗帘、传感器、摄像头」「按户型把智能设备点位布好」时调用；重复调用会先替换上次规划的点位。',
-      cost: 2,
+      creditCost: 2,
       permissions: ['point-map:write'],
       scope: 'project',
       mutates: true,
@@ -615,7 +615,7 @@ export const coreAiSpec: PluginAiSpec = {
       title: 'AI 生图',
       description:
         '根据文字描述生成智能家居场景图、方案配图、效果图或材质意向图。用户说“画一张”“生成图片”“出个效果图”时调用。用户上传了参考图并希望据此出图时设 useAttachedImage=true：平台会先由视觉模型理解参考图再写提示词生成，生成后再由视觉模型质检。',
-      cost: 0,
+      creditCost: 0,
       permissions: ['images:generate'],
       scope: 'workspace',
       mutates: false,

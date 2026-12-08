@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 
-import { normalizeCustomBaseUrl } from '@/plugins/ai-copilot/templates'
+import { normalizeCustomBaseUrl } from '@/plugins/ai-copilot/channels'
 
 /**
  * 成员自填 AI 渠道的出口地址校验（SSRF 防御）。

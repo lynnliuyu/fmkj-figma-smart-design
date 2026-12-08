@@ -4,38 +4,43 @@ import path from 'node:path'
 
 import sharp from 'sharp'
 
-import { getCompanyInfo } from '@/lib/cached-data'
+import { getVisionAiModels } from '@/lib/ai-vision-models'
 import { mcpFloorFilenameProject } from '@/lib/mcp-floor-media'
 import { getPayloadClient } from '@/lib/payload'
 
 import type { TokenUsage } from './billing'
+import {
+  DEFAULT_VISION_MODELS,
+  filterEnabledModels,
+  visionScore,
+  type VisionCapableModelEntry,
+} from './channels'
 import { assertModelDestination, resolveModelEndpoint } from './model-endpoints'
-import { enabledAiModels, visionScore, type AiModelConfig } from './templates'
 
-export type VisionCallResult = {
+export type VisionCallResult<T extends VisionCapableModelEntry = VisionCapableModelEntry> = {
   text: string
   usage: TokenUsage | null
-  model: AiModelConfig
+  model: T
   durationMs: number
 }
 
-const modelText = (m: AiModelConfig) => `${m.id} ${m.apiModel} ${m.name}`.toLowerCase()
+const modelText = (m: VisionCapableModelEntry) => `${m.id} ${m.apiModel} ${m.name}`.toLowerCase()
 
-export { visionScore } from './templates'
+export { visionScore } from './channels'
 
 /** 思考链可能占满输出预算，识图必须留出足够的正文空间。 */
-export const isHeavyThinkingVisionModel = (model: AiModelConfig) =>
+export const isHeavyThinkingVisionModel = (model: VisionCapableModelEntry) =>
   Boolean(model.reasoning) || /gemini-?4|\bneon\b/.test(modelText(model))
 
 /**
  * 可用的视觉模型（已启用、可识图、已配置密钥），按能力从高到低。
  * 带图片的任务必须走视觉模型：会员档位允许的优先；档位内没有时仍由平台最强的视觉模型代为看图。
  */
-export function rankVisionModels(
-  models: AiModelConfig[],
-  opts: { canAccessModel?: (m: AiModelConfig) => boolean } = {},
-): AiModelConfig[] {
-  const usable = enabledAiModels(models, { includeAuto: false }).filter(
+export function rankVisionModels<T extends VisionCapableModelEntry>(
+  models: readonly T[],
+  opts: { canAccessModel?: (m: T) => boolean } = {},
+): T[] {
+  const usable = filterEnabledModels(models).filter(
     (m) => m.enabled && visionScore(m) > 0 && Boolean(resolveModelEndpoint(m).apiKey),
   )
   const sorted = [...usable].sort((a, b) => visionScore(b) - visionScore(a))
@@ -45,10 +50,13 @@ export function rankVisionModels(
 }
 
 export async function getVisionModels(
-  opts: { userId?: string | number | null; canAccessModel?: (m: AiModelConfig) => boolean } = {},
+  opts: {
+    userId?: string | number | null
+    canAccessModel?: (m: VisionCapableModelEntry) => boolean
+  } = {},
 ) {
-  const company = await getCompanyInfo(opts.userId ?? null).catch(() => null)
-  return rankVisionModels(company?.aiModels ?? [], { canAccessModel: opts.canAccessModel })
+  const models = await getVisionAiModels().catch(() => DEFAULT_VISION_MODELS)
+  return rankVisionModels(models, { canAccessModel: opts.canAccessModel })
 }
 
 function messageText(content: unknown): string {
@@ -69,22 +77,24 @@ function messageText(content: unknown): string {
  * 调用视觉模型（流式聚合，兼容只支持流式输出的视觉推理模型）。
  * 依次尝试候选模型，任何一个成功即返回；全部失败返回 null，由调用方降级处理。
  */
-export async function callVision(opts: {
+export async function callVision<
+  T extends VisionCapableModelEntry = VisionCapableModelEntry,
+>(opts: {
   recordUsage?: (
-    model: AiModelConfig,
+    model: T,
     usage: TokenUsage | null,
     fallback?: { input: string; output: string },
   ) => void
   images: string[]
   prompt: string
   system?: string
-  models: AiModelConfig[]
+  models: T[]
   maxTokens?: number
   temperature?: number
   timeoutMs?: number
   maxAttempts?: number
   signal?: AbortSignal
-}): Promise<VisionCallResult | null> {
+}): Promise<VisionCallResult<T> | null> {
   if (!opts.images.length) return null
   const attempts = opts.models.slice(0, Math.max(1, opts.maxAttempts ?? 3))
   for (const model of attempts) {

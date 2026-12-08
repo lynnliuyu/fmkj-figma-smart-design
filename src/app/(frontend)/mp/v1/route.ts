@@ -1,6 +1,6 @@
 import { wechatConfigured } from '@/lib/mp/auth'
 import { ok } from '@/lib/mp/http'
-import { aiConfigured } from '@/plugins/ai-copilot/server'
+import { isDefaultFastAiConfigured } from '@/plugins/ai-copilot/channels'
 
 export const dynamic = 'force-dynamic'
 
@@ -10,6 +10,6 @@ export async function GET() {
     name: 'FMKJ 小程序接口',
     version: 1,
     wechatLogin: wechatConfigured(),
-    ai: aiConfigured(),
+    ai: isDefaultFastAiConfigured(),
   })
 }

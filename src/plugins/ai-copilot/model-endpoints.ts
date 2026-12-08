@@ -4,8 +4,8 @@ import {
   AI_PROVIDER_CHANNELS,
   CUSTOM_KEY_ENV_RE,
   isAiProviderChannelId,
-  type AiModelConfig,
-} from './templates'
+  type VisionCapableModelEntry,
+} from './channels'
 
 function validatedChannelEndpoint(raw: unknown) {
   try {
@@ -24,7 +24,8 @@ function validatedChannelEndpoint(raw: unknown) {
  */
 export function resolveModelEndpoint(
   model?:
-    | (Pick<AiModelConfig, 'channelId'> & Partial<Pick<AiModelConfig, 'baseUrl' | 'apiKeyEnv'>>)
+    | (Pick<VisionCapableModelEntry, 'channelId'> &
+        Partial<Pick<VisionCapableModelEntry, 'baseUrl' | 'apiKeyEnv'>>)
     | null,
 ): {
   url: string
@@ -89,7 +90,10 @@ export class AiError extends Error {
   }
 }
 
-export async function assertModelDestination(model: AiModelConfig, url: string) {
+export async function assertModelDestination(
+  model: Pick<VisionCapableModelEntry, 'channelId'>,
+  url: string,
+) {
   if (model.channelId === 'custom' || model.channelId === 'newapi') {
     await resolveAndAssertPublicHost(new URL(url).hostname).catch(() => {
       throw new AiError('AI 渠道地址无法安全连接')

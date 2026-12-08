@@ -36,7 +36,7 @@ const PROTOCOL = config.appConfig.protocol
 const RENDERER_DIR = path.join(__dirname, 'renderer')
 const PRELOAD = path.join(__dirname, 'preload.js')
 /**
- * 窗口底色跟随 Linear 双主题（与 DESIGN.md / styles.css 的 --canvas #f6f7f7 / #08090a 一致），
+ * 窗口底色跟随系统浅/深双主题（与 styles.css 的 --canvas 一致，历史设计稿见 docs/archive/DESIGN.md），
  * 冷启动 / 切页时避免闪屏。
  */
 const BACKGROUND = windowBackgroundFor('light')

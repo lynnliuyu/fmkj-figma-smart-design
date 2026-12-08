@@ -1,5 +1,5 @@
 import { getCompanyInfo, type CompanyInfo } from '@/lib/cached-data'
-import { PLUGINS } from '@/plugins'
+import { PLUGIN_DOC_STYLES } from '@/plugins/doc-styles/styles'
 import { getPluginFlags, type PluginFlags } from '@/plugins/state'
 
 import { MINIMAL_STYLE } from './minimal'
@@ -73,12 +73,12 @@ export const isDocKind = (v: unknown): v is DocKind => DOC_KIND_LIST.includes(v 
 
 /** 当前可用的风格：核心的「简约」+ 已启用插件提供的风格。 */
 export function availableStyles(flags: PluginFlags): DocStyle[] {
-  return [MINIMAL_STYLE, ...PLUGINS.filter((p) => flags[p.id]).flatMap((p) => p.docStyles ?? [])]
+  return flags['doc-styles'] ? [MINIMAL_STYLE, ...PLUGIN_DOC_STYLES] : [MINIMAL_STYLE]
 }
 
 /** 已安装的全部风格（不论插件是否开启），用于校验和保存默认值。 */
 export function allStyles(): DocStyle[] {
-  return [MINIMAL_STYLE, ...PLUGINS.flatMap((p) => p.docStyles ?? [])]
+  return [MINIMAL_STYLE, ...PLUGIN_DOC_STYLES]
 }
 
 export type DocSetup = {

@@ -4,7 +4,7 @@ import type { RegisteredToolSpec } from '@/plugins/ai-catalog'
 import type { PluginFlags } from '@/plugins/state'
 
 import type { TokenUsage } from '../billing'
-import type { AiModelConfig } from '../templates'
+import type { VisionCapableModelEntry } from '../channels'
 
 export type ActiveProjectUpdate = {
   id: string
@@ -37,10 +37,10 @@ export type ToolContext = {
   /** 视觉模型看图结论（已注入对话上下文） */
   visionBrief?: string
   /** 可用的视觉模型（按能力排序），工具内部看图时使用 */
-  visionModels?: AiModelConfig[]
+  visionModels?: VisionCapableModelEntry[]
   /** 工具内部调用模型产生的 tokens 计入本次对话费用 */
   recordUsage?: (
-    model: AiModelConfig,
+    model: VisionCapableModelEntry,
     usage: TokenUsage | null,
     fallback?: { input: string; output: string },
   ) => void

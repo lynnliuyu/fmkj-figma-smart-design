@@ -5,12 +5,12 @@ import { normalizeDrawingAnalysis, prepareFloorPlanUpload } from './upload-handl
 import { DEFAULT_AI_MODELS } from './templates'
 
 const mocks = vi.hoisted(() => ({
-  getCompanyInfo: vi.fn(),
+  getWorkspaceAiModels: vi.fn(),
   charge: vi.fn(),
   create: vi.fn(),
   findByID: vi.fn(),
 }))
-vi.mock('@/lib/cached-data', () => ({ getCompanyInfo: mocks.getCompanyInfo }))
+vi.mock('@/lib/ai-models-cache', () => ({ getWorkspaceAiModels: mocks.getWorkspaceAiModels }))
 vi.mock('@/lib/payload', () => ({ getPayloadClient: async () => mocks }))
 vi.mock('@/lib/credit-charge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/credit-charge')>()),
@@ -61,18 +61,16 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv('DASHSCOPE_API_KEY', 'test-key')
   const pricing = { input: 100, output: 200, cachedInput: 0 }
-  mocks.getCompanyInfo.mockResolvedValue({
-    aiModels: [
-      {
-        ...DEFAULT_AI_MODELS[0],
-        id: 'gemini-4-neon',
-        apiModel: 'gemini-4-neon',
-        channelId: 'dashscope',
-        cost: 1,
-        pricing: { peak: pricing, offPeak: pricing },
-      },
-    ],
-  })
+  mocks.getWorkspaceAiModels.mockResolvedValue([
+    {
+      ...DEFAULT_AI_MODELS[0],
+      id: 'gemini-4-neon',
+      apiModel: 'gemini-4-neon',
+      channelId: 'dashscope',
+      cost: 1,
+      pricing: { peak: pricing, offPeak: pricing },
+    },
+  ])
   mocks.create.mockResolvedValue({
     id: 'upload-billing',
     url: '/api/media/file/upload-billing.png',
@@ -136,7 +134,7 @@ it('上传分类与点位识别共用一次 Neon 请求，按真实用量扣费�
 it.each(['unavailable', 'failed'])('有墨迹的图纸识别 %s 时明确报错并保持零点位', async (status) => {
   const fetch = vi.fn(async () => new Response(null, { status: 503 }))
   vi.stubGlobal('fetch', fetch)
-  if (status === 'unavailable') mocks.getCompanyInfo.mockResolvedValue({ aiModels: [] })
+  if (status === 'unavailable') mocks.getWorkspaceAiModels.mockResolvedValue([])
   const result = await prepareFloorPlanUpload(await imageUpload(), 'member')
   expect(result.upload).toMatchObject({
     visionStatus: status,

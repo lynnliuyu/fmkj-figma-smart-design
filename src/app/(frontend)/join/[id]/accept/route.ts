@@ -3,7 +3,7 @@ import { authRateLimit } from '@/lib/rate-limit'
 import { appAuth } from '@/lib/app-auth'
 import { getPayloadClient } from '@/lib/payload'
 import { withProjectLock } from '@/lib/project-lock'
-import { rejectCrossOrigin } from '@/lib/ai-channels-http'
+import { rejectCrossOrigin } from '@/lib/same-origin'
 import { parseShareConfig, shareLinkState, type CollaboratorItem } from '@/lib/project-access'
 
 const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status })

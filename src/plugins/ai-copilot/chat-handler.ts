@@ -1,4 +1,4 @@
-import { getCompanyInfo } from '@/lib/cached-data'
+import { getWorkspaceAiModels } from '@/lib/ai-models-cache'
 import { isBusinessRejection, reserveAiUsage } from '@/lib/credit-charge'
 import { getPayloadClient } from '@/lib/payload'
 import { loadProjectDocs } from '@/lib/project-docs'
@@ -187,7 +187,7 @@ function truncateToolOutput(json: string) {
  * - 按每个模型的真实价格分别计费后合计，调用成功后才扣费。
  */
 export async function handleAiChat(request: Request, user: User): Promise<Response> {
-  const [flags, company] = await Promise.all([getPluginFlags(user.id), getCompanyInfo(user.id)])
+  const [flags, aiModels] = await Promise.all([getPluginFlags(user.id), getWorkspaceAiModels()])
   if (!flags['ai-copilot']) return fail(404, '「AI 对话」插件已关闭')
 
   const body = (await request.json().catch(() => null)) as {
@@ -325,8 +325,8 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
   ])
   const images = loadedImages.filter((i): i is ToolImage => Boolean(i))
   const hasImages = images.length > 0
-  const visionModels = rankVisionModels(company.aiModels)
-  const textModels = rankModelsForScene(company.aiModels, 'fast').slice(0, 3)
+  const visionModels = rankVisionModels(aiModels)
+  const textModels = rankModelsForScene(aiModels, 'fast').slice(0, 3)
   const primary = textModels[0]
   if (!primary) return fail(503, 'AI 暂时不可用，请在后台配置可用的 DeepSeek 模型')
   let activeModel = primary

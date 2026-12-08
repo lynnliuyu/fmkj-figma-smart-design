@@ -2,116 +2,32 @@ import type { AiModelOption } from '@/components/ai/ai-elements'
 import { allAiSkillSpecs } from '@/plugins/ai-catalog'
 import type { PluginId } from '@/plugins/types'
 import type { ModelPricing } from './billing'
+import {
+  AI_PROVIDER_CHANNELS,
+  AI_PROVIDER_CHANNEL_LIST,
+  CUSTOM_KEY_ENV_RE,
+  isAiProviderChannelId,
+  isVisionCapableModel,
+  normalizeCustomBaseUrl,
+  parseCustomChannels,
+  VISION_MODEL_RE,
+  visionScore,
+  type AiCustomChannel,
+  type AiProviderChannelId,
+} from './channels'
 
-/**
- * 受信任的 AI 渠道白名单：
- * 每个渠道的请求域名（baseUrl）与密钥环境变量名（apiKeyEnv）在服务端严格一对一绑定，
- * 严禁客户端自定义任意 URL 或读取任意环境变量，从根源杜绝 SSRF 与密钥外带。
- */
-export const AI_PROVIDER_CHANNELS = {
-  deepseek: {
-    id: 'deepseek',
-    label: 'DeepSeek 官方',
-    baseUrl: 'https://api.deepseek.com/v1',
-    apiKeyEnv: 'DEEPSEEK_API_KEY',
-  },
-  newapi: {
-    id: 'newapi',
-    label: 'NewAPI / OneAPI 聚合网关',
-    // 聚合网关地址仅从服务端环境变量 NEWAPI_BASE_URL / APP_OPENAI_BASE_URL 读取
-    baseUrl: 'env:NEWAPI_BASE_URL',
-    apiKeyEnv: 'NEWAPI_API_KEY',
-  },
-  siliconflow: {
-    id: 'siliconflow',
-    label: '硅基流动 SiliconFlow',
-    baseUrl: 'https://api.siliconflow.cn/v1',
-    apiKeyEnv: 'SILICONFLOW_API_KEY',
-  },
-  dashscope: {
-    id: 'dashscope',
-    label: '阿里百炼（通义千问）',
-    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    apiKeyEnv: 'DASHSCOPE_API_KEY',
-  },
-  'dashscope-token-plan': {
-    id: 'dashscope-token-plan',
-    label: '阿里百炼 Token Plan（通义千问）',
-    baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
-    apiKeyEnv: 'DASHSCOPE_API_KEY',
-  },
-  ark: {
-    id: 'ark',
-    label: '火山方舟（豆包）',
-    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    apiKeyEnv: 'ARK_API_KEY',
-  },
-  moonshot: {
-    id: 'moonshot',
-    label: '月之暗面 Kimi',
-    baseUrl: 'https://api.moonshot.cn/v1',
-    apiKeyEnv: 'MOONSHOT_API_KEY',
-  },
-  zhipu: {
-    id: 'zhipu',
-    label: '智谱清言 GLM',
-    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    apiKeyEnv: 'ZHIPU_API_KEY',
-  },
-  openrouter: {
-    id: 'openrouter',
-    label: 'OpenRouter',
-    baseUrl: 'https://openrouter.ai/api/v1',
-    apiKeyEnv: 'OPENROUTER_API_KEY',
-  },
-} as const
-
-export type AiProviderChannelId = keyof typeof AI_PROVIDER_CHANNELS
-export const AI_PROVIDER_CHANNEL_LIST = Object.values(AI_PROVIDER_CHANNELS)
-
-export function isAiProviderChannelId(v: unknown): v is AiProviderChannelId {
-  return typeof v === 'string' && v in AI_PROVIDER_CHANNELS
-}
-
-/** 后台自定义渠道（OpenAI 兼容接口，如腾讯云 CloudBase、自建网关）；密钥仍只放在环境变量里 */
-export type AiCustomChannel = { key: string; label: string; baseUrl: string; apiKeyEnv: string }
-
-/** 自定义渠道的密钥变量名必须以 AI_ 开头，避免借此读取平台或其它业务的密钥 */
-export const CUSTOM_KEY_ENV_RE = /^AI_[A-Z0-9_]{2,60}$/
-
-const PRIVATE_HOST_RE =
-  /^(localhost|0\.0\.0\.0|\[::1\]|127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)|\.(local|internal|localhost)$/i
-
-/** 规范化自定义渠道的接口根地址：必须是公网 HTTPS；去掉结尾的 /chat/completions 与斜杠 */
-export function normalizeCustomBaseUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null
-  const base = raw
-    .trim()
-    .replace(/\/+$/, '')
-    .replace(/\/chat\/completions$/, '')
-  try {
-    const u = new URL(base)
-    if (u.protocol !== 'https:' || PRIVATE_HOST_RE.test(u.hostname)) return null
-    return base
-  } catch {
-    return null
-  }
-}
-
-export function parseCustomChannels(value: unknown): AiCustomChannel[] {
-  if (!Array.isArray(value)) return []
-  const out: AiCustomChannel[] = []
-  for (const raw of value) {
-    if (!raw || typeof raw !== 'object') continue
-    const r = raw as Record<string, unknown>
-    const key = cleanStr(r.key, 40).replace(/[^a-zA-Z0-9_-]/g, '')
-    const baseUrl = normalizeCustomBaseUrl(r.baseUrl)
-    const apiKeyEnv = cleanStr(r.apiKeyEnv, 64)
-    if (!key || !baseUrl || !CUSTOM_KEY_ENV_RE.test(apiKeyEnv) || out.some((c) => c.key === key))
-      continue
-    out.push({ key, label: cleanStr(r.label, 60, key), baseUrl, apiKeyEnv })
-  }
-  return out
+export {
+  AI_PROVIDER_CHANNELS,
+  AI_PROVIDER_CHANNEL_LIST,
+  CUSTOM_KEY_ENV_RE,
+  isAiProviderChannelId,
+  isVisionCapableModel,
+  normalizeCustomBaseUrl,
+  parseCustomChannels,
+  VISION_MODEL_RE,
+  visionScore,
+  type AiCustomChannel,
+  type AiProviderChannelId,
 }
 
 export type AiModelConfig = AiModelOption & {
@@ -131,39 +47,6 @@ export type AiModelConfig = AiModelOption & {
   isDefault?: boolean
   /** 模型真实价格（元/百万 tokens）；未配置时走旧倍率公式 */
   pricing?: ModelPricing | null
-}
-
-/**
- * 判断模型代号是否支持多模态视觉识图（image_url）：
- * 涵盖千问 Qwen-3.6/3.7/3.8、智谱 GLM-5.3 / GLM-5.3-Flash，以及 Qwen-VL / QVQ / GLM-4V / 豆包 Vision 等。
- */
-export const VISION_MODEL_RE =
-  /vl|vision|glm-4v|qvq|omni|doubao.*vision|qwen-?3\.[5-9]|qwen-?4|glm-?5\.[0-9]|gpt-4o|claude-3|gemini|neon/i
-
-export function isVisionCapableModel(apiModelOrId: string | undefined | null): boolean {
-  if (!apiModelOrId) return false
-  return VISION_MODEL_RE.test(apiModelOrId)
-}
-
-/** 视觉能力评分（与 Auto 路由的视觉档一致） */
-export function visionScore(m: AiModelConfig): number {
-  const s = `${m.id} ${m.apiModel} ${m.name}`.toLowerCase()
-  if (!isVisionCapableModel(s)) return -1
-  if (/neon/.test(s)) return 400
-  if (/gemini-?4/.test(s)) return 390
-  if (/gemini/.test(s)) return 380
-  if (/qwen-?4/.test(s)) return 320
-  if (/qwen-?3\.7-plus/.test(s)) return 300
-  if (/qwen-?3\.8(?!.*flash)/.test(s)) return 100
-  if (/qwen-?3\.8.*flash/.test(s)) return 98
-  if (/glm-?5\.3(?!.*flash)/.test(s)) return 96
-  if (/qwen-?3\.7/.test(s)) return 94
-  if (/qwen-?3\.6/.test(s)) return 92
-  if (/qwen-vl-max/.test(s)) return 90
-  if (/qvq/.test(s)) return 88
-  if (/glm-?5\.3.*flash/.test(s)) return 86
-  if (/glm-4v|doubao.*vision|vl|vision/.test(s)) return 80
-  return 70
 }
 
 /**

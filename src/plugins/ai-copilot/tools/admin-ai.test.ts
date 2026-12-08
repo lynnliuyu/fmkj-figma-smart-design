@@ -114,12 +114,12 @@ describe('参数归一化', () => {
       deviceType: 'switch-3',
       brandRef: 'Aqara',
       price: 399,
-      cost: 200,
       unit: '个',
       status: 'active',
       platforms: ['米家', 'Apple Home'],
       tags: ['新品'],
     })
+    expect(r.data).not.toHaveProperty('cost')
   })
 
   it('新增产品：缺字段 / 非法设备类型 / 负价格 / 非法平台都要结构化报错', () => {

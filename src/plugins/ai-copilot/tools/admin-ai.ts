@@ -65,7 +65,6 @@ export type CreateProductData = {
   /** 品牌名称或 ID，handler 负责解析成 brands 关系 ID */
   brandRef: string
   price: number
-  cost: number | null
   unit: string
   stock: number | null
   platforms: string[]
@@ -121,13 +120,6 @@ export function normalizeCreateProduct(
   const price = args.price === undefined ? null : toNumber(args.price)
   if (price === null || price < 0) fieldErrors.price = '售价需为非负数字'
 
-  let cost: number | null = null
-  if (args.cost !== undefined && args.cost !== null && args.cost !== '') {
-    const n = toNumber(args.cost)
-    if (n === null || n < 0) fieldErrors.cost = '成本需为非负数字'
-    else cost = Math.round(n * 100) / 100
-  }
-
   const unit = trimText(args.unit, 10) || '个'
 
   let stock: number | null = null
@@ -171,7 +163,6 @@ export function normalizeCreateProduct(
       deviceType,
       brandRef,
       price: Math.round(price! * 100) / 100,
-      cost,
       unit,
       stock,
       platforms: platforms ?? [],
@@ -226,14 +217,6 @@ export function normalizeUpdateProduct(
     const price = toNumber(args.price)
     if (price === null || price < 0) fieldErrors.price = '新售价需为非负数字'
     else patch.price = Math.round(price * 100) / 100
-  }
-  if (args.cost !== undefined) {
-    if (args.cost === null || args.cost === '') patch.cost = null
-    else {
-      const cost = toNumber(args.cost)
-      if (cost === null || cost < 0) fieldErrors.cost = '成本需为非负数字'
-      else patch.cost = Math.round(cost * 100) / 100
-    }
   }
   if (args.unit !== undefined) {
     const unit = trimText(args.unit, 10)
@@ -524,7 +507,7 @@ export const adminToolSpecs: AdminToolSpec[] = [
     title: '新增产品',
     description:
       '在产品库新增一款产品。当用户说「产品库里新增一款 Aqara 面板」「把这款新品加进产品库」时调用。成员可以新增/修改产品与售价；删除产品仍只允许后台管理员。必须提供产品名称、型号/SKU、设备类型、品牌（已有品牌名称或 ID）和售价。品牌不会自动新建，找不到时应提示用户先在后台品牌库创建。',
-    cost: 1,
+    creditCost: 1,
     // 工具能力声明；真正的写权限由 Products 集合的 cmsAdminOrMember 裁决。
     permissions: ['catalog:write'],
     scope: 'workspace',
@@ -540,7 +523,6 @@ export const adminToolSpecs: AdminToolSpec[] = [
         },
         brand: { type: 'string', description: '品牌名称或品牌 ID（如 Aqara）' },
         price: { type: 'number', description: '售价（元）' },
-        cost: { type: 'number', description: '成本（元，可选）' },
         unit: { type: 'string', description: '单位（默认「个」）' },
         stock: { type: 'number', description: '库存（可选，非负整数）' },
         platforms: {
@@ -566,7 +548,7 @@ export const adminToolSpecs: AdminToolSpec[] = [
     title: '修改产品与改价',
     description:
       '修改产品库中已有产品的资料或售价。当用户说「Aqara 那款面板涨到 399」「把这个产品调到 299」「产品改名为…」时调用。先用 search_products 按品牌/型号/关键词找到 productId，再传入要改的字段；改价必须显式传 price（元），不会根据文字猜测。成员可以新增/修改产品与售价；删除产品仍只允许后台管理员。',
-    cost: 0.5,
+    creditCost: 0.5,
     permissions: ['catalog:write'],
     scope: 'workspace',
     mutates: true,
@@ -578,7 +560,6 @@ export const adminToolSpecs: AdminToolSpec[] = [
           description: '要修改的产品 ID（先用 search_products 获取）',
         },
         price: { type: 'number', description: '新售价（元，显式传入才会改价）' },
-        cost: { type: 'number', description: '新成本（元，可选）' },
         name: { type: 'string', description: '产品名称（可选）' },
         sku: { type: 'string', description: '型号 / SKU（可选）' },
         deviceType: {
@@ -611,7 +592,7 @@ export const adminToolSpecs: AdminToolSpec[] = [
     title: '交付物与分享设置',
     description:
       '设置项目的交付资料和业主分享链接。当用户说「交付资料用这份报价」「方案模板换成 XX」「把业主分享链接关掉」「分享链接加个密码/设个有效期」时调用。finalQuoteId 必须是本项目里的报价；proposalTemplate 必须是可用的业主方案模板标识；分享密码传空字符串表示清除，shareExpiresAt 传 null 表示永不过期。',
-    cost: 0.5,
+    creditCost: 0.5,
     permissions: ['projects:write'],
     scope: 'project',
     mutates: true,
@@ -653,7 +634,7 @@ export const adminToolSpecs: AdminToolSpec[] = [
     title: '查看售后维保记录',
     description:
       '读取项目的售后维保台账：全部维保记录、合同质保期、下次回访日期与统计。当用户问「这个项目质保到什么时候」「售后记录有哪些」「上次检修是什么时候」「下次回访是哪天」时调用。',
-    cost: 0.3,
+    creditCost: 0.3,
     permissions: ['projects:read', 'contracts:read'],
     scope: 'project',
     mutates: false,
@@ -669,7 +650,7 @@ export const adminToolSpecs: AdminToolSpec[] = [
     title: '登记售后维保记录',
     description:
       '当用户说「售后记录里加一条」「把检修标记完成」时调用。新增必须提供 title；传 recordId 时只改提供的字段，包括用 status 标记处理状态。记录 ID 可用 list_after_sales 查询。配置备份由系统生成。',
-    cost: 0.5,
+    creditCost: 0.5,
     permissions: ['projects:write'],
     scope: 'project',
     mutates: true,
@@ -715,7 +696,7 @@ export const adminToolSpecs: AdminToolSpec[] = [
     title: '删除售后维保记录',
     description:
       '永久删除一条售后维保记录。当用户明确说「删掉那条售后记录」「这条巡检记录不要了」时调用。需要 recordId；可先用 list_after_sales 找到记录 ID。操作不可撤销。',
-    cost: 0.5,
+    creditCost: 0.5,
     permissions: ['projects:write'],
     scope: 'project',
     mutates: true,
@@ -736,7 +717,7 @@ export const adminToolSpecs: AdminToolSpec[] = [
     title: '修改公司设置',
     description:
       '修改当前账号的公司抬头与默认展示内容。当用户说「公司名改成…」「口号换成…」「报价单上的电话改成…」「报价备注/合同条款加上…」「打印报价单不要显示产品图」时调用。只允许名称、口号、电话、邮箱、地址、报价备注、合同条款、是否打印产品图；不能通过 AI 修改插件开关、文档模板、Logo/二维码、成本设置或任何密钥。',
-    cost: 0.5,
+    creditCost: 0.5,
     permissions: ['settings:write'],
     scope: 'workspace',
     mutates: true,

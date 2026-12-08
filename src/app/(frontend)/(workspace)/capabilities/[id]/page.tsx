@@ -263,7 +263,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ i
                               <Badge
                                 variant="neutral"
                                 className="font-mono text-xs"
-                                label={`+${tool.cost} 积分 · ${tool.mutates ? '写入' : '只读'}`}
+                                label={`+${tool.creditCost} 积分 · ${tool.mutates ? '写入' : '只读'}`}
                               />
                             </div>
                             <code className="mt-0.5 block font-mono text-xs text-muted-foreground">

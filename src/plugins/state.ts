@@ -1,7 +1,7 @@
 import { appAuth } from '@/lib/app-auth'
 import { getCompanyInfo } from '@/lib/cached-data'
 
-import { PLUGINS, type PluginId } from '.'
+import { READY_PLUGIN_IDS, type PluginId } from './types'
 
 export type PluginFlags = Record<PluginId, boolean>
 
@@ -17,7 +17,5 @@ export async function getPluginFlags(userId?: string | number | null): Promise<P
   }
   const { disabledPlugins } = await getCompanyInfo(resolvedUserId)
   const disabled = new Set(disabledPlugins)
-  return Object.fromEntries(
-    PLUGINS.map((p) => [p.id, p.status === 'ready' && !disabled.has(p.id)]),
-  ) as PluginFlags
+  return Object.fromEntries(READY_PLUGIN_IDS.map((id) => [id, !disabled.has(id)])) as PluginFlags
 }

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // vision.ts 会连带引入 Payload / sharp，单测只关心纯排序与判定逻辑，按需挡掉运行时依赖。
 vi.mock('@/lib/payload', () => ({ getPayloadClient: vi.fn(async () => ({})) }))
-vi.mock('@/lib/cached-data', () => ({ getCompanyInfo: vi.fn(async () => null) }))
+vi.mock('@/lib/ai-vision-models', () => ({ getVisionAiModels: vi.fn(async () => []) }))
 vi.mock('sharp', () => ({ default: vi.fn() }))
 
 import type { AiModelConfig } from './templates'

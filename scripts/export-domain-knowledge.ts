@@ -215,7 +215,7 @@ function buildKnowledgeBundle() {
       name: t.name,
       title: t.title,
       pluginId: t.pluginId,
-      cost: t.cost,
+      cost: t.creditCost,
       scope: t.scope,
       mutates: t.mutates,
       permissions: [...t.permissions],

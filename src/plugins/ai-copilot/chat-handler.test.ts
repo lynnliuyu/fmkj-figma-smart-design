@@ -5,7 +5,7 @@ import { DEFAULT_AI_MODELS } from './templates'
 import { handleAiUpload } from './upload-handler'
 
 const mocks = vi.hoisted(() => ({
-  company: vi.fn(),
+  aiModels: vi.fn(),
   update: vi.fn(async () => ({})),
   create: vi.fn(),
   charge: vi.fn(),
@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => ({
   bill: vi.fn(async () => ({ messageId: 'reply', charged: 9, balance: 91 })),
 }))
 vi.mock('@/lib/payload', () => ({ getPayloadClient: async () => mocks }))
-vi.mock('@/lib/cached-data', () => ({ getCompanyInfo: mocks.company }))
+vi.mock('@/lib/ai-models-cache', () => ({ getWorkspaceAiModels: mocks.aiModels }))
+vi.mock('@/lib/ai-vision-models', () => ({ getVisionAiModels: mocks.aiModels }))
 vi.mock('@/plugins/state', () => ({
   getPluginFlags: async () => ({ 'ai-copilot': true, 'after-sales': true, 'ha-mcp': true }),
 }))
@@ -77,9 +78,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchUpstream)
   mocks.create.mockResolvedValue({ id: 'message' })
   mocks.charge.mockResolvedValue(92)
-  mocks.company.mockResolvedValue({
-    aiModels: [{ ...deepseek, cost: 1, pricing: prices(10, 20) }, neon],
-  })
+  mocks.aiModels.mockResolvedValue([{ ...deepseek, cost: 1, pricing: prices(10, 20) }, neon])
 })
 
 afterEach(() => {

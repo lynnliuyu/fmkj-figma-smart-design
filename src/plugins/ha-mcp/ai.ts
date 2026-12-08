@@ -46,7 +46,7 @@ export const haMcpAiSpec: PluginAiSpec = {
       title: '读取智能家居总览',
       description:
         '读取客户现场 Home Assistant 的总览：楼层与区域清单、各区域的设备数量、当前有多少实体处于「开」状态、最近有问题的实体。用于在报价或验收前快速了解现场规模。',
-      cost: 0,
+      creditCost: 0,
       permissions: ['smart-home:read'],
       scope: 'workspace',
       mutates: false,
@@ -65,7 +65,7 @@ export const haMcpAiSpec: PluginAiSpec = {
       title: '搜索智能家居实体',
       description:
         '按关键词或区域搜索现场设备实体（灯、开关、窗帘、传感器、空调…），返回实体 ID、当前状态与所属区域。用于确认「客户说的那盏灯」到底是哪个实体。',
-      cost: 0,
+      creditCost: 0,
       permissions: ['smart-home:read'],
       scope: 'workspace',
       mutates: false,
@@ -88,7 +88,7 @@ export const haMcpAiSpec: PluginAiSpec = {
       title: '读取区域与楼层',
       description:
         '读取 Home Assistant 里的楼层、区域清单及其包含的实体数量。用于把现场区域与本仓项目的「房间区域」对齐。',
-      cost: 0,
+      creditCost: 0,
       permissions: ['smart-home:read'],
       scope: 'workspace',
       mutates: false,
@@ -99,7 +99,7 @@ export const haMcpAiSpec: PluginAiSpec = {
       title: '读取设备历史',
       description:
         '读取指定实体在过去一段时间内的状态变化。用于排查「这个自动化为什么没生效」「昨晚这盏灯几点被关的」。',
-      cost: 0,
+      creditCost: 0,
       permissions: ['smart-home:read'],
       scope: 'workspace',
       mutates: false,
@@ -117,7 +117,7 @@ export const haMcpAiSpec: PluginAiSpec = {
       title: '检查 Home Assistant 健康',
       description:
         '检查现场 Home Assistant 的运行健康度：核心版本、集成报错、离线设备数量。交付验收前用它确认「现场本身没问题」。',
-      cost: 0,
+      creditCost: 0,
       permissions: ['smart-home:read'],
       scope: 'workspace',
       mutates: false,
@@ -128,7 +128,7 @@ export const haMcpAiSpec: PluginAiSpec = {
       title: '控制智能家居设备',
       description:
         '调用 Home Assistant 服务控制真实设备（开灯、关灯、调亮度、开合窗帘、执行场景）。⚠️ 会改变客户家里的实际设备状态，调用前必须先确认实体 ID 与动作。',
-      cost: 0,
+      creditCost: 0,
       permissions: ['smart-home:write'],
       scope: 'workspace',
       mutates: true,

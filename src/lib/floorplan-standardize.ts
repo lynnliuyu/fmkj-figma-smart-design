@@ -6,6 +6,7 @@ import {
   applyStandardizedSheetToStoredScene,
   FLOORPLAN_STANDARDIZE_DEFAULT_COST,
   FLOORPLAN_STANDARDIZE_REASON,
+  getFloorplanStandardizeCost,
   readSheetBackdropMeta,
   type SheetBackdropMode,
 } from '@/lib/floorplan-backdrop'
@@ -27,16 +28,10 @@ import {
   STYLE_TRANSFER_IMAGE_SIZE,
 } from '@/plugins/ai-copilot/style-transfer'
 
-export { FLOORPLAN_STANDARDIZE_DEFAULT_COST, FLOORPLAN_STANDARDIZE_REASON }
-
-export function getFloorplanStandardizeCost(): number {
-  const raw = process.env.FLOORPLAN_STANDARDIZE_CREDITS?.trim()
-  if (!raw) return FLOORPLAN_STANDARDIZE_DEFAULT_COST
-  const parsed = Number(raw)
-  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 10_000) {
-    return FLOORPLAN_STANDARDIZE_DEFAULT_COST
-  }
-  return parsed
+export {
+  FLOORPLAN_STANDARDIZE_DEFAULT_COST,
+  FLOORPLAN_STANDARDIZE_REASON,
+  getFloorplanStandardizeCost,
 }
 
 export const floorplanStandardizeConfigured = (): boolean =>

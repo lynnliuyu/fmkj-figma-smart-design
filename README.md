@@ -39,8 +39,9 @@ pnpm dev        # → http://localhost:3000
 PAYLOAD_CONFIG_PATH=src/payload.selfhost.config.ts pnpm build
 ```
 
-> 注意：`src/payload.config.ts` 默认指向 Figma Make 版配置，本地和 CI 要走
-> `payload.selfhost.config.ts`。仓库根目录的 `AGENTS.md` 里有完整的构建与校验说明。
+> 注意：`src/payload.config.ts` 默认指向自托管或托管入口；本地排障与嵌入式 Postgres 启动见
+> [`docs/LOCAL-DEV.md`](./docs/LOCAL-DEV.md)，根目录 `AGENTS.md` 有完整的构建与校验说明，历史阶段文档归档见
+> [`docs/archive/README.md`](./docs/archive/README.md)。
 
 ## 代码地图
 
@@ -65,6 +66,7 @@ pnpm exec oxfmt --check
 pnpm exec eslint . --max-warnings 0
 pnpm test
 pnpm run knowledge:check
+pnpm run check:stakes
 ```
 
 CI 用同一套（`.github/workflows/ci-selfhosted.yml`）。

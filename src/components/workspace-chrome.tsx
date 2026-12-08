@@ -19,7 +19,7 @@ export type ProjectChromeInfo = {
  * 工作区外壳的共享状态（侧栏折叠态 + 右侧互斥面板 + 融合顶栏项目上下文）。
  *
  * 右侧详情面板与 AI 副驾严格互斥（同屏最多展开 1 个，默认均为 'none' 关闭），
- * 避免四栏并开或文字塞满屏幕（见 DESIGN.md）。
+ * 避免四栏并开或文字塞满屏幕（历史设计稿见 `docs/archive/DESIGN.md`）。
  */
 type WorkspaceChromeValue = {
   sidebarCollapsed: boolean

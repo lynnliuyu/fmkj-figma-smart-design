@@ -6,11 +6,7 @@ import { memoize } from '@/lib/memo-cache'
 import { getPayloadClient } from '@/lib/payload'
 import { deriveHasJdLink } from '@/lib/product-jd'
 import type { Brand, Category, Media, Product, User } from '@/payload-types'
-import {
-  parseAiModels,
-  parseCustomChannels,
-  type AiModelConfig,
-} from '@/plugins/ai-copilot/templates'
+import type { AiModelConfig } from '@/plugins/ai-copilot/templates'
 
 /**
  * 很少变动的共享数据，缓存在服务端进程内，写入时由集合 hook 立即清除。
@@ -230,8 +226,8 @@ export type CompanyInfo = {
   documentDefaults: Record<string, { style?: string; layout?: string }>
   /** 已关闭的插件 */
   disabledPlugins: string[]
-  /** 后台配置的 AI 模型与渠道列表 */
-  aiModels: AiModelConfig[]
+  /** 历史兼容类型字段（由 getWorkspaceAiModels 单独加载，公开品牌缓存不装配 AI 模型） */
+  aiModels?: AiModelConfig[]
   logo: { url: string; alt: string; width: number | null; height: number | null } | null
   qrCode: { url: string; alt: string } | null
   /** 成员是否填写过自己的公司资料（未填写时沿用平台默认抬头） */
@@ -271,16 +267,11 @@ const getBaseCompanyInfo = memoize(
   TTL,
   async (): Promise<CompanyInfo> => {
     const payload = await getPayloadClient()
-    const [s, ai] = await Promise.all([
-      payload.findGlobal({ slug: 'company-settings', depth: 1, overrideAccess: true }),
-      payload.findGlobal({ slug: 'ai-settings', depth: 0, overrideAccess: true }).catch(() => null),
-    ])
-    // 优先读「AI 设置」；尚未配置时沿用旧位置（抬头与默认内容）里的模型
-    const newAiModels = (ai as unknown as { aiModels?: unknown } | null)?.aiModels
-    const rawAiModels =
-      Array.isArray(newAiModels) && newAiModels.length
-        ? newAiModels
-        : (s as unknown as { aiModels?: unknown }).aiModels
+    const s = await payload.findGlobal({
+      slug: 'company-settings',
+      depth: 1,
+      overrideAccess: true,
+    })
     const logo = s.logo && typeof s.logo === 'object' ? (s.logo as Media) : null
     const qr = s.qrCode && typeof s.qrCode === 'object' ? (s.qrCode as Media) : null
     const logoUrl = resolveMediaUrl(logo)
@@ -304,10 +295,6 @@ const getBaseCompanyInfo = memoize(
       disabledPlugins: Array.isArray(s.disabledPlugins)
         ? s.disabledPlugins.filter((v): v is string => typeof v === 'string')
         : [],
-      aiModels: parseAiModels(
-        rawAiModels,
-        parseCustomChannels((ai as unknown as { customChannels?: unknown } | null)?.customChannels),
-      ),
       logo:
         logo && logoUrl
           ? {
@@ -404,7 +391,6 @@ export async function getCompanyInfo(userId?: string | number | null): Promise<C
         printProductImages: p.printProductImages !== false,
         documentDefaults: mergedDocDefaults,
         disabledPlugins,
-        aiModels: base.aiModels,
         logo:
           logo && logoUrl
             ? {
