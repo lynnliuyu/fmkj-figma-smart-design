@@ -5,8 +5,7 @@ import { relId } from '@/lib/access'
 import { MCP_FLOOR_MAX_BASE64 } from '@/lib/mcp-floor-media'
 import { sceneAreas, type StoredScene } from '@/lib/point-scene'
 import type { ProjectsSelect, User } from '@/payload-types'
-import { REGISTERED_AI_TOOLS, runTool } from '@/plugins/ai-copilot/registry'
-import { getVisionModels } from '@/plugins/ai-copilot/vision'
+import { allAiToolSpecs } from '@/plugins/ai-catalog'
 import { isWhitelistedTool } from '@/plugins/harness-mcp/config'
 
 type PluginOptions = NonNullable<Parameters<typeof mcpPlugin>[0]>
@@ -168,10 +167,12 @@ export function getMcpBusinessTools(): Record<string, McpBusinessTool> {
       proposalTemplates,
     ),
   }
+  const specsByName = new Map(allAiToolSpecs().map((spec) => [spec.name, spec]))
   for (const [name, effects] of Object.entries(reused)) {
-    const tool = REGISTERED_AI_TOOLS.find((candidate) => candidate.spec.name === name)
-    if (!tool || !isWhitelistedTool(name, tool.spec.permissions)) continue
-    const spec = tool.spec
+    // 模块初始化阶段仅读取纯静态工具规格（ai-catalog），延后到调用期再加载 registry / vision，
+    // 彻底切断 @payload-config ↔ ai-copilot/registry 的顶层 TLA 循环依赖（#271）。
+    const spec = specsByName.get(name)
+    if (!spec || !isWhitelistedTool(name, spec.permissions)) continue
     const parameters = spec.parameters as
       | { properties?: Record<string, unknown>; required?: string[] }
       | undefined
@@ -233,6 +234,13 @@ export function getMcpBusinessTools(): Record<string, McpBusinessTool> {
           })
           if (relId(quote?.project) !== id) return { error: '报价不存在或不属于指定项目' }
         }
+        const needVision = Boolean(usesVision?.(allowedArgs))
+        const [{ REGISTERED_AI_TOOLS, runTool }, visionMod] = await Promise.all([
+          import('@/plugins/ai-copilot/registry'),
+          needVision ? import('@/plugins/ai-copilot/vision') : Promise.resolve(null),
+        ])
+        const tool = REGISTERED_AI_TOOLS.find((candidate) => candidate.spec.name === name)
+        if (!tool) return { error: '工具暂不可用' }
         const result = await runTool(
           [tool],
           {
@@ -245,12 +253,13 @@ export function getMcpBusinessTools(): Record<string, McpBusinessTool> {
             projectId: id,
             project: null,
             mcp: true,
-            mcpMediaAuthorization: usesVision?.(allowedArgs)
+            mcpMediaAuthorization: needVision
               ? (req.headers.get('authorization') ?? undefined)
               : undefined,
-            visionModels: usesVision?.(allowedArgs)
-              ? await getVisionModels({ userId: user.id })
-              : undefined,
+            visionModels:
+              needVision && visionMod
+                ? await visionMod.getVisionModels({ userId: user.id })
+                : undefined,
           },
         )
         return result.output

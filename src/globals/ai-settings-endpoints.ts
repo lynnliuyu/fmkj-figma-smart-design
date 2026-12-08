@@ -7,7 +7,7 @@ import {
   isAiProviderChannelId,
   parseCustomChannels,
 } from '@/plugins/ai-copilot/templates'
-import { resolveModelEndpoint } from '@/plugins/ai-copilot/server'
+import { resolveModelEndpoint } from '@/plugins/ai-copilot/model-endpoints'
 
 type Body = {
   channelId?: string
