@@ -99,7 +99,7 @@ describe('TemplatePicker key 稳定性（#307）', () => {
     expect(keyWarnings).toEqual([])
   })
 
-  it('Swatches 允许重复色值而不触发 duplicate key 警告', () => {
+  it('Swatches 允许重复色值而不触发 duplicate key 警告，且前插/重排时复用 DOM 实例不重建', () => {
     const errors: string[] = []
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
       errors.push(args.map((a) => String(a)).join(' '))
@@ -109,9 +109,37 @@ describe('TemplatePicker key 稳定性（#307）', () => {
     document.body.appendChild(host)
     const root = createRoot(host)
     try {
+      const swatchSpans = () => [...host.querySelectorAll('span > span')]
+      const initial = ['#ffffff', '#171717', '#ffffff', '#f5f5f5']
       flushSync(() => {
-        root.render(<Swatches colors={['#ffffff', '#171717', '#ffffff', '#f5f5f5']} />)
+        root.render(<Swatches colors={initial} />)
       })
+      const before = swatchSpans()
+      expect(before).toHaveLength(4)
+
+      // 头部插入新色值：使用脱离数组下标的按色值出现次序 key，原有 4 个节点全部复用原 DOM 实例
+      flushSync(() => {
+        root.render(<Swatches colors={['#0071e3', ...initial]} />)
+      })
+      const afterPrepend = swatchSpans()
+      expect(afterPrepend).toHaveLength(5)
+      expect(afterPrepend[1]).toBe(before[0])
+      expect(afterPrepend[2]).toBe(before[1])
+      expect(afterPrepend[3]).toBe(before[2])
+      expect(afterPrepend[4]).toBe(before[3])
+
+      // 交换两项位置（包括相同色值的区分或不同色值重排）：DOM 实例按语义色块随之换位，不原地复用错位节点
+      flushSync(() => {
+        root.render(<Swatches colors={['#ff0000', '#00ff00']} />)
+      })
+      const pairBefore = swatchSpans()
+      expect(pairBefore).toHaveLength(2)
+      flushSync(() => {
+        root.render(<Swatches colors={['#00ff00', '#ff0000']} />)
+      })
+      const pairAfter = swatchSpans()
+      expect(pairAfter[0]).toBe(pairBefore[1])
+      expect(pairAfter[1]).toBe(pairBefore[0])
     } finally {
       root.unmount()
     }

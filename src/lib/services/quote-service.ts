@@ -227,17 +227,24 @@ export async function syncQuoteWithPointMap(
         ? unmatchedByType.get(row.deviceType)
         : null)
     if (keep) {
+      const keepProductId = mediaId(keep.product)
+      const keepProduct = keepProductId ? byId.get(keepProductId) : undefined
+      // 历史报价行手工换过同类型号 B（keepProductId !== p.id）但缺 shortName 快照时，
+      // 缺失的展示/型号字段只能回退实际保留的产品 B（keepProduct），绝不借用点位型号 A（p）（#282）。
+      const fallbackProduct =
+        keepProductId && keepProductId !== p.id ? keepProduct : (keepProduct ?? p)
+      const keepShortName =
+        typeof keep.shortName === 'string' && keep.shortName.trim() ? keep.shortName : null
       return {
         ...(keep.id ? { id: keep.id } : {}),
-        product: mediaId(keep.product) ?? p.id,
-        deviceType: (keep.deviceType ?? p.deviceType ?? row.deviceType) as never,
-        image: mediaId(keep.image) ?? p.image?.id ?? null,
-        name: keep.name || p.name,
-        // 已有行的短名快照优先；老报价没有快照时用产品库当前短名补上
-        shortName: keep.shortName ?? p.shortName ?? null,
-        sku: keep.sku ?? p.sku,
-        unit: keep.unit ?? p.unit,
-        price: typeof keep.price === 'number' ? keep.price : p.price,
+        product: keepProductId ?? p.id,
+        deviceType: (keep.deviceType ?? fallbackProduct?.deviceType ?? row.deviceType) as never,
+        image: mediaId(keep.image) ?? fallbackProduct?.image?.id ?? null,
+        name: keep.name || fallbackProduct?.name || p.name,
+        shortName: keepShortName ?? (fallbackProduct?.shortName?.trim() || null),
+        sku: keep.sku ?? fallbackProduct?.sku ?? null,
+        unit: keep.unit ?? fallbackProduct?.unit ?? null,
+        price: typeof keep.price === 'number' ? keep.price : (fallbackProduct?.price ?? p.price),
         quantity: row.count,
       }
     }

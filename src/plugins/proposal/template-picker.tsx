@@ -21,6 +21,7 @@ const pad = (n: number) => String(n).padStart(2, '0')
 
 /** 主题色板：纸色、主色、强调色、浅色面板 */
 export function Swatches({ colors, className }: { colors: string[]; className?: string }) {
+  const counts = new Map<string, number>()
   return (
     <span
       aria-hidden
@@ -29,9 +30,12 @@ export function Swatches({ colors, className }: { colors: string[]; className?: 
         className,
       )}
     >
-      {colors.map((c, i) => (
-        <span key={`${c}-${i}`} className="size-3" style={{ backgroundColor: c }} />
-      ))}
+      {colors.map((c) => {
+        const nth = counts.get(c) ?? 0
+        counts.set(c, nth + 1)
+        // 按同色值出现次序生成稳定 key，既允许重复色值，又完全脱离数组下标 i
+        return <span key={`${c}:${nth}`} className="size-3" style={{ backgroundColor: c }} />
+      })}
     </span>
   )
 }
@@ -477,14 +481,12 @@ export function TemplatePicker({
                                 <Fragment key={`thumb-${t.value}`}>{thumbs[t.value]}</Fragment>
                                 {t.value === value ? (
                                   <Badge
-                                    key="current"
                                     className="absolute top-2 left-2 shadow-sm"
                                     label={'当前使用'}
                                   />
                                 ) : null}
                                 {compareMode ? (
                                   <span
-                                    key="compare"
                                     className={cn(
                                       'absolute top-2 right-2 flex size-5 items-center justify-center rounded-md border-2 bg-background shadow-sm',
                                       checked
