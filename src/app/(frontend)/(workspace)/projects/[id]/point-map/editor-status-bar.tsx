@@ -92,7 +92,7 @@ function KeyHint({ keys, extraKey }: { keys: string; extraKey?: string }) {
       <Kbd keys={keys} className={COMPACT_KBD_CLASS} />
       {extraKey ? (
         <>
-          <span className="text-[10px] text-muted-foreground/70">/</span>
+          <span className="text-[10px] text-muted-foreground">/</span>
           {extraKey.includes('+') || extraKey.length === 1 || extraKey.startsWith('mod') ? (
             <Kbd keys={extraKey} className={COMPACT_KBD_CLASS} />
           ) : (
@@ -146,7 +146,7 @@ export function PointMapStatusBar({
   return (
     <footer
       data-slot="point-map-statusbar"
-      className="flex h-8 shrink-0 flex-nowrap items-center justify-between gap-3 border-t border-border bg-background px-3 text-[11px] text-muted-foreground select-none"
+      className="liquid-glass flex h-8 shrink-0 flex-nowrap items-center justify-between gap-3 border-t border-glass-border px-3 text-[11px] text-muted-foreground select-none"
     >
       {/* 左侧画布状态 */}
       <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap">
@@ -165,14 +165,14 @@ export function PointMapStatusBar({
           <>
             <span aria-hidden className="hidden h-3 w-px shrink-0 bg-border sm:inline-block" />
             {calibrated ? (
-              <span className="hidden shrink-0 text-emerald-600 sm:inline-block dark:text-emerald-400">
+              <span className="hidden shrink-0 font-medium text-[#16652B] sm:inline-block dark:text-[#4CD964]">
                 比例已标定
               </span>
             ) : !readOnly && onCalibrateClick ? (
               <button
                 type="button"
                 onClick={onCalibrateClick}
-                className="hidden shrink-0 text-amber-600 transition-colors hover:text-amber-700 hover:underline sm:inline-block dark:text-amber-400 dark:hover:text-amber-300"
+                className="hidden shrink-0 font-medium text-[#8A4D00] transition-colors hover:underline sm:inline-block dark:text-[#FFB340]"
               >
                 未标定比例
               </button>

@@ -21,12 +21,12 @@ export function TemplateCard({
       target="_blank"
       rel="noreferrer"
       className={cn(
-        'group flex flex-col overflow-hidden rounded-[var(--radius-container)] border border-border bg-card transition-colors hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+        'group flex flex-col overflow-hidden rounded-2xl border-0 bg-card shadow-xs ring-1 ring-border transition-[box-shadow,transform] duration-200 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-safe:hover:-translate-y-0.5',
         className,
       )}
     >
-      <div className="relative border-b border-border/70 bg-muted/40">{thumb}</div>
-      <div className="flex flex-1 flex-col gap-2 p-4">
+      <div className="relative border-b border-border/50 bg-muted/35">{thumb}</div>
+      <div className="flex flex-1 flex-col gap-2 p-5">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-base font-semibold tracking-tight">{t.label}</h3>
           <span className="flex items-center gap-2">

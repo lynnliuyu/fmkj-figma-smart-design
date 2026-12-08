@@ -156,7 +156,7 @@ export default async function ProjectContractPage({ params }: { params: Promise<
           </div>
           <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
             <span className="font-mono">{contract.number}</span>
-            <span aria-hidden className="text-muted-foreground/60">
+            <span aria-hidden className="text-muted-foreground/75">
               ·
             </span>
             <span>
@@ -167,7 +167,7 @@ export default async function ProjectContractPage({ params }: { params: Promise<
             </span>
             {values.payments.length ? (
               <>
-                <span aria-hidden className="text-muted-foreground/60">
+                <span aria-hidden className="text-muted-foreground/75">
                   ·
                 </span>
                 <span>

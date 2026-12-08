@@ -380,7 +380,7 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
       ) : null}
 
       {role !== 'read' ? (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-5 py-4">
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-0 bg-card px-6 py-4 shadow-xs ring-1 ring-border">
           <div className="text-sm">
             <div className="font-medium">
               {archived ? '恢复为进行中项目' : ready ? '资料已齐备，可归档' : '归档项目'}

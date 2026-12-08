@@ -251,7 +251,7 @@ export default async function ProjectsPage({
               defaultValue={q}
               placeholder="搜索项目、客户或楼盘…"
               ariaLabel="搜索项目"
-              controlClassName="h-9 border-border bg-background pl-9 text-sm"
+              controlClassName="h-9 rounded-full border-0 bg-card pl-9 text-sm shadow-2xs ring-1 ring-border"
             />
           </div>
         </Form>
@@ -286,14 +286,14 @@ export default async function ProjectsPage({
       ) : (
         <Card
           padding={0}
-          className="overflow-hidden border-0 bg-card text-sm text-card-foreground shadow-2xs ring-1 ring-border"
+          className="overflow-hidden rounded-2xl border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
         >
           {/*
             官方 Table 的单元格自带 max-width:0（truncate 用），裸宽度类会被压成内边距宽，
             所以每处固定列宽都补 max-w-none；行悬停交给官方 hasHover。
           */}
           <Table hasHover>
-            <TableHeader className="bg-subtle">
+            <TableHeader className="bg-muted/35">
               <TableRow isHeaderRow>
                 <TableHeaderCell className="pl-4 sm:pl-6">项目名称与客户</TableHeaderCell>
                 <TableHeaderCell className="hidden w-36 max-w-none md:table-cell">

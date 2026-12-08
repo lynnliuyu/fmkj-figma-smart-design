@@ -155,8 +155,8 @@ export function ProductGalleryView({
             <div
               data-slot="product-gallery-card"
               className={cn(
-                'group flex h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card',
-                'transition-[border-color,box-shadow] duration-150 ease-out-quart hover:border-primary/40 hover:shadow-sm',
+                'group flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl border-0 bg-card shadow-xs ring-1 ring-border',
+                'transition-[box-shadow,transform] duration-200 ease-out-quart hover:shadow-md motion-safe:hover:-translate-y-0.5',
                 'has-[button:focus-visible]:ring-3 has-[button:focus-visible]:ring-ring/35',
               )}
             >
@@ -182,7 +182,7 @@ export function ProductGalleryView({
                       className="object-contain p-3 transition-transform duration-200 ease-out-quart group-hover:scale-[1.03]"
                     />
                   ) : (
-                    <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-neutral-400">
+                    <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-muted-foreground">
                       <ImageIcon className="size-5" aria-hidden />
                       <span className="text-[11px]">缺主图</span>
                     </span>
@@ -259,11 +259,11 @@ export function ProductListView({
   onOpen: (id: string) => void
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border bg-card ring-1 ring-border/60">
+    <div className="overflow-hidden rounded-2xl border-0 bg-card shadow-xs ring-1 ring-border">
       <div
         className={cn(
           rowClass,
-          'hidden border-b bg-subtle py-2 text-xs font-medium text-muted-foreground sm:flex',
+          'hidden border-b border-border/60 bg-muted/35 py-2.5 text-xs font-medium text-muted-foreground sm:flex',
         )}
         aria-hidden
       >
@@ -276,7 +276,7 @@ export function ProductListView({
         <span className={colPrice}>售价</span>
         <span className={colJd} />
       </div>
-      <ul className="divide-y divide-border">
+      <ul className="divide-y divide-border/60">
         {items.map((p) => {
           const type = deviceTypeOf(p.deviceType)
           const category = categoryOf(type?.category)
@@ -304,7 +304,7 @@ export function ProductListView({
                     />
                   ) : (
                     <ImageIcon
-                      className="absolute inset-0 m-auto size-4 text-muted-foreground/50"
+                      className="absolute inset-0 m-auto size-4 text-muted-foreground"
                       aria-hidden
                     />
                   )}

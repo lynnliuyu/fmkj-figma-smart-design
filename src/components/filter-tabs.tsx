@@ -37,7 +37,7 @@ export function FilterTabs({
     >
       <div
         className={cn(
-          'flex h-8 min-w-max items-center gap-0.5 rounded-lg bg-muted p-0.5',
+          'flex h-8 min-w-max items-center gap-0.5 rounded-full bg-foreground/[0.06] p-0.5 dark:bg-white/[0.08]',
           trackClassName,
         )}
       >
@@ -51,10 +51,10 @@ export function FilterTabs({
             aria-selected={it.active ? 'true' : undefined}
             aria-current={it.active ? 'true' : undefined}
             className={cn(
-              'relative inline-flex h-full shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150 ease-out-quart',
+              'relative inline-flex h-full shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150 ease-out-quart',
               'focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
               it.active
-                ? 'bg-background text-foreground shadow-xs dark:bg-accent'
+                ? 'bg-background text-foreground shadow-xs dark:bg-white/[0.14] dark:text-white'
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >
@@ -63,10 +63,10 @@ export function FilterTabs({
             {typeof it.count === 'number' ? (
               <span
                 className={cn(
-                  'min-w-5 rounded-full px-1.5 text-center text-xs leading-5 font-medium tabular-nums',
+                  'min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-medium tabular-nums',
                   it.active
-                    ? 'bg-primary/10 text-primary'
-                    : 'bg-foreground/[0.06] text-muted-foreground dark:bg-foreground/10',
+                    ? 'bg-[#DCEEFD] text-[#004A99] dark:bg-[#0A84FF]/30 dark:text-white'
+                    : 'bg-black/[0.06] text-[#424245] dark:bg-white/[0.12] dark:text-[#D1D1D6]',
                 )}
               >
                 {it.count}

@@ -44,10 +44,10 @@ export type CommandPaletteProps = {
 }
 
 const ITEM_CLASS =
-  'flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-[13px] text-foreground outline-none select-none data-[selected=true]:bg-accent data-[selected=true]:text-foreground'
+  'flex cursor-pointer items-center justify-between gap-3 rounded-[10px] px-3 py-2 text-[13px] text-foreground outline-none select-none data-[selected=true]:bg-primary/12 data-[selected=true]:text-[#0066CC] dark:data-[selected=true]:text-[#66B0FF]'
 
 const SHORTCUT_CLASS =
-  'rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground'
+  'rounded-md bg-black/[0.07] px-1.5 py-0.5 font-mono text-[11px] text-[#424245] dark:bg-white/[0.14] dark:text-[#E5E5EA]'
 
 /**
  * 全局命令面板（⌘K / Ctrl+K）。
@@ -112,16 +112,16 @@ export function CommandPalette({
       padding={0}
       purpose="info"
       aria-label="命令面板"
-      className="command-palette-dialog overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
+      className="command-palette-dialog overflow-hidden rounded-[20px] border border-glass-border text-popover-foreground shadow-2xl"
     >
       {open ? (
         <Command label="命令面板" loop className="flex w-full flex-col overflow-hidden">
-          <div className="flex items-center gap-2 border-b border-border px-3.5">
+          <div className="flex items-center gap-2.5 border-b border-border/70 px-4">
             <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <CommandInput
               data-autofocus="true"
               placeholder="搜索页面、项目或操作…"
-              className="h-11 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              className="h-12 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
             />
             <kbd className={SHORTCUT_CLASS}>ESC</kbd>
           </div>

@@ -73,7 +73,7 @@ export default function TemplateCenterPage() {
       </section>
 
       {/* 点位图显示方案 */}
-      <div className="flex items-center justify-between rounded-lg border border-border bg-card px-4 py-3 text-sm">
+      <div className="flex items-center justify-between rounded-2xl bg-card px-5 py-3.5 text-sm shadow-xs ring-1 ring-border">
         <span className="font-medium text-foreground">点位图显示</span>
         <span className="text-muted-foreground">在项目点位图页「显示设置」切换</span>
       </div>
@@ -81,7 +81,7 @@ export default function TemplateCenterPage() {
       {/* 文档风格 */}
       <section className="flex flex-col gap-4">
         <div>
-          <h2 className="text-base font-semibold">文档风格</h2>
+          <h2 className="text-base font-semibold tracking-[-0.01em]">文档风格</h2>
           <p className="mt-1 text-sm text-muted-foreground">报价单与合同共用同一套文档风格。</p>
         </div>
         {docStyles.length === 0 ? (
@@ -91,11 +91,11 @@ export default function TemplateCenterPage() {
             {docStyles.map((s) => (
               <div
                 key={s.id}
-                className="group flex flex-col overflow-hidden rounded-[var(--radius-container)] border border-border bg-card transition-colors hover:border-foreground/20"
+                className="group flex flex-col overflow-hidden rounded-2xl border-0 bg-card shadow-xs ring-1 ring-border transition-shadow hover:shadow-md"
               >
                 {/* 真实样张：同一份报价内容在不同风格下的排版，用户能直接比字体与留白。
                     只有色块看不出差别——原来那样用户选不出来。 */}
-                <div className="relative aspect-[4/3] overflow-hidden border-b bg-muted/40">
+                <div className="relative aspect-[4/3] overflow-hidden border-b border-border/50 bg-muted/35">
                   <Image
                     src={`/doc-styles/style-${s.id}.webp`}
                     alt={`${s.name} 文档风格样张`}

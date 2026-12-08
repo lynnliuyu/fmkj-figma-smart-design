@@ -1783,7 +1783,7 @@ export function PointMapEditor({
       */}
       <header
         data-slot="point-map-toolbar"
-        className="flex min-h-11 shrink-0 flex-nowrap items-center justify-between gap-x-2 border-b border-border bg-background px-2.5 py-1"
+        className="liquid-glass flex min-h-11 shrink-0 flex-nowrap items-center justify-between gap-x-2 border-b border-glass-border px-2.5 py-1"
       >
         {/* 左侧画布工具组：楼层 · 工具 · 历史 · 缩放 · 显示 · 导入导出 · 全屏 */}
         <div
@@ -2535,7 +2535,7 @@ export function PointMapEditor({
               !activeBackdrop?.standardizedImageUrl ? (
               <div
                 data-slot="point-map-standardize-banner"
-                className="absolute top-3 left-1/2 z-10 flex w-max max-w-[min(42rem,calc(100%-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-sm backdrop-blur-sm"
+                className="liquid-glass absolute top-3 left-1/2 z-10 flex w-max max-w-[min(42rem,calc(100%-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-primary/25 px-3.5 py-2 text-xs shadow-lg"
               >
                 <Wand2 className="size-3.5 shrink-0 text-primary" />
                 <span className="text-foreground">
@@ -2575,7 +2575,7 @@ export function PointMapEditor({
               />
             ) : null}
             {draft ? (
-              <div className="absolute top-16 left-1/2 z-10 flex max-w-xl -translate-x-1/2 items-center gap-2 rounded-lg border border-primary/30 bg-background px-3 py-2 text-xs shadow-sm">
+              <div className="liquid-glass absolute top-16 left-1/2 z-10 flex max-w-xl -translate-x-1/2 items-center gap-2 rounded-2xl border border-primary/25 px-3.5 py-2 text-xs shadow-md">
                 <Info className="size-4 shrink-0 text-primary" />
                 <span>
                   发现 {new Date(draft.at).toLocaleString('zh-CN')} 未保存的本地草稿
@@ -2603,7 +2603,7 @@ export function PointMapEditor({
                 />
               </div>
             ) : notices.length || missingSheets ? (
-              <div className="absolute top-16 left-1/2 z-10 flex max-w-xl -translate-x-1/2 items-start gap-2 rounded-lg border border-warning/30 bg-background px-3 py-2 text-xs shadow-sm">
+              <div className="liquid-glass absolute top-16 left-1/2 z-10 flex max-w-xl -translate-x-1/2 items-start gap-2 rounded-2xl border border-warning/30 px-3.5 py-2 text-xs shadow-md">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
                 <div className="space-y-0.5">
                   {(notices.length
@@ -2649,12 +2649,12 @@ export function PointMapEditor({
         {/* 右栏：设备与属性检查器（与停靠式 AI 副驾互斥，AI 打开时自动让位） */}
         <aside
           className={cn(
-            'point-map-aside flex w-full shrink-0 flex-col border-t border-border bg-background lg:max-h-none lg:w-72 lg:border-t-0 lg:border-l',
+            'point-map-aside flex w-full shrink-0 flex-col border-t border-border bg-card lg:max-h-none lg:w-72 lg:border-t-0 lg:border-l',
             !isFullscreen && 'lg:pb-4',
             activeRightPanel === 'ai'
               ? 'hidden'
               : mobilePlaceOpen
-                ? 'fixed inset-x-0 bottom-0 z-40 max-h-[70svh] rounded-t-2xl border shadow-xl lg:static lg:z-auto lg:rounded-none lg:shadow-none'
+                ? 'liquid-glass fixed inset-x-0 bottom-0 z-40 max-h-[70svh] rounded-t-3xl border shadow-xl lg:static lg:z-auto lg:rounded-none lg:shadow-none'
                 : 'hidden lg:flex',
           )}
         >

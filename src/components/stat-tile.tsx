@@ -59,8 +59,8 @@ export function StatTile({
   return (
     <div
       className={cn(
-        'rounded-[var(--radius-container)] bg-card shadow-xs ring-1 ring-border',
-        size === 'sm' ? 'px-3 py-2.5' : 'px-4 py-3',
+        'rounded-2xl bg-card shadow-xs ring-1 ring-border',
+        size === 'sm' ? 'px-4 py-3' : 'px-5 py-4',
         className,
       )}
     >
@@ -68,7 +68,7 @@ export function StatTile({
       <div className="mt-1.5 flex items-baseline gap-2">
         <span
           className={cn(
-            'font-semibold tracking-tight tabular-nums',
+            'font-semibold tracking-[-0.02em] tabular-nums',
             size === 'sm' ? 'text-lg' : 'text-2xl',
             tone === 'warning' ? 'text-warning' : 'text-foreground',
           )}

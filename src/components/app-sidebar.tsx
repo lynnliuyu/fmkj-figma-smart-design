@@ -213,7 +213,9 @@ export function AppSidebar({
         hasButton: false,
       }}
       footer={
-        <div className={cn('flex items-center gap-1.5 px-1 pb-1', sidebarCollapsed && 'flex-col')}>
+        <div
+          className={cn('flex items-center gap-1 px-1.5 pb-1.5', sidebarCollapsed && 'flex-col')}
+        >
           <DropdownMenu
             placement="above"
             alignment="start"
@@ -224,8 +226,8 @@ export function AppSidebar({
                 type="button"
                 aria-label={`账户：${user.name}`}
                 className={cn(
-                  'flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left',
-                  'hover:bg-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
+                  'flex min-w-0 flex-1 items-center gap-2 rounded-[10px] px-1.5 py-1.5 text-left transition-colors',
+                  'hover:bg-foreground/[0.05] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden dark:hover:bg-white/[0.07]',
                   sidebarCollapsed && 'justify-center px-1',
                 )}
               >
@@ -278,9 +280,9 @@ export function AppSidebar({
                 aria-label="设置"
                 data-active={inSettings || undefined}
                 className={cn(
-                  'flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground',
-                  'hover:bg-subtle hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
-                  'data-active:bg-subtle data-active:text-foreground',
+                  'flex size-8 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors',
+                  'hover:bg-foreground/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden dark:hover:bg-white/[0.07]',
+                  'data-active:bg-background data-active:text-foreground data-active:shadow-2xs dark:data-active:bg-white/[0.12]',
                 )}
               >
                 <Settings className="size-4" />

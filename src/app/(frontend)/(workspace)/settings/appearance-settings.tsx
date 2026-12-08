@@ -9,8 +9,18 @@ import { Grid } from '@astryxdesign/core/Grid'
 import { SelectableCard } from '@astryxdesign/core/SelectableCard'
 
 const MODES = [
-  { value: 'light', label: '浅色', desc: '高对比日间亮色画布，同步桌面窗口', icon: Sun },
-  { value: 'dark', label: '深色', desc: '低眩光线性暗黑画布，专注长时间画图', icon: Moon },
+  {
+    value: 'light',
+    label: '浅色',
+    desc: '通透日间亮色画布，同步桌面窗口与液态玻璃效果',
+    icon: Sun,
+  },
+  {
+    value: 'dark',
+    label: '深色',
+    desc: '深邃高对比暗黑画布，专注长时间画图与照明场景',
+    icon: Moon,
+  },
   {
     value: 'system',
     label: '跟随系统',
@@ -20,7 +30,7 @@ const MODES = [
 ] as const
 
 /**
- * 外观：颜色模式（Linear 极简浅色 / 深色 / 跟随系统）。
+ * 外观：颜色模式（Apple HIG 浅色 / 深色 / 跟随系统）。
  */
 export function AppearanceSettings() {
   const { theme, setTheme } = useTheme()

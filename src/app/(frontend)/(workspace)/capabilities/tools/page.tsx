@@ -40,9 +40,9 @@ export default async function PluginToolsPage() {
             <HoverPrefetchLink
               key={tool.id}
               href={tool.href}
-              className="group flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-xs transition duration-200 hover:border-border hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-safe:hover:-translate-y-0.5"
+              className="group flex flex-col overflow-hidden rounded-2xl border-0 bg-card shadow-xs ring-1 ring-border transition-[box-shadow,transform] duration-200 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-safe:hover:-translate-y-0.5"
             >
-              <div className="relative aspect-[16/10] overflow-hidden border-b bg-muted/40">
+              <div className="relative aspect-[16/10] overflow-hidden border-b border-border/50 bg-muted/40">
                 <Image
                   src={meta.cover}
                   alt={meta.coverAlt}
@@ -50,7 +50,7 @@ export default async function PluginToolsPage() {
                   sizes="(min-width: 1024px) 480px, (min-width: 640px) 50vw, 100vw"
                   className="object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.03]"
                 />
-                <span className="absolute top-3 left-3 rounded-full bg-background/90 px-2.5 py-1 text-xs font-medium text-foreground shadow-xs backdrop-blur-sm">
+                <span className="liquid-glass absolute top-3 left-3 rounded-full border border-glass-border px-2.5 py-1 text-xs font-medium text-foreground">
                   {meta.chip}
                 </span>
                 {/* 封面与内容区之间只留一层很轻的渐隐，避免图片边界抢戏 */}
