@@ -616,6 +616,110 @@ describe('syncQuoteWithPointMap：同步后保留人工改过的价格', () => {
     await syncQuoteWithPointMap(user, 'q-1')
     expect(update.mock.calls[0]![0].data.items).toEqual([])
   })
+
+  // #282：历史报价缺 shortName 快照但保留手工改选型号 B 时，不得回退到点位型号 A 的 shortName
+  it.each([
+    {
+      label: '无 shortName 快照、型号 B 目录含短名 → 回退到 B 的短名而非点位 A 的短名',
+      rowShortName: undefined,
+      rowSku: 'SW-3-B',
+      bCatalogShortName: '三开短名 B',
+      expectedShortName: '三开短名 B',
+    },
+    {
+      label: '无 shortName 与 sku 快照、型号 B 目录含完整信息 → 全部回退到 B 而非点位 A',
+      rowShortName: undefined,
+      rowSku: undefined,
+      bCatalogShortName: '三开短名 B',
+      expectedShortName: '三开短名 B',
+    },
+    {
+      label:
+        '无 shortName 快照、型号 B 目录无短名 → 保持 shortName=null（展示 B 全称），不借用 A 的短名',
+      rowShortName: null,
+      rowSku: 'SW-3-B',
+      bCatalogShortName: null,
+      expectedShortName: null,
+    },
+    {
+      label: '有 shortName 快照 → 原样保留历史短名快照',
+      rowShortName: '手工快照 B',
+      rowSku: 'SW-3-B',
+      bCatalogShortName: '三开短名 B',
+      expectedShortName: '手工快照 B',
+    },
+  ])('$label', async ({ rowShortName, rowSku, bCatalogShortName, expectedShortName }) => {
+    const a = product({
+      id: 'prod-a',
+      name: '三开智能开关（点位A）',
+      shortName: '点位开关 A',
+      sku: 'SW-3-A',
+      price: 259,
+      deviceType: 'switch-3',
+    })
+    const b = product({
+      id: 'prod-b',
+      name: '三开智能开关（报价B）',
+      shortName: bCatalogShortName,
+      sku: 'SW-3-B',
+      price: 299,
+      deviceType: 'switch-3',
+    })
+    mocks.getCatalog.mockResolvedValue([a, b])
+    const quote = {
+      id: 'q-1',
+      title: '湖山赋报价',
+      project: 'p-1',
+      items: [
+        {
+          id: 'row-b',
+          product: 'prod-b',
+          deviceType: 'switch-3',
+          name: '三开智能开关（报价B）',
+          ...(rowShortName !== undefined ? { shortName: rowShortName } : {}),
+          ...(rowSku !== undefined ? { sku: rowSku } : {}),
+          unit: '只',
+          price: 245,
+          quantity: 4,
+        },
+      ],
+      fees: [{ name: '人工调试费', amount: 800 }],
+    }
+    const project = {
+      id: 'p-1',
+      platform: '米家',
+      defaultProducts: {},
+      pointMap: {
+        elements: Array.from({ length: 9 }, () => ({
+          customData: { deviceType: 'switch-3', productId: 'prod-a' },
+        })),
+      },
+    }
+    const update = write({ total: 3005 })
+    mocks.getPayloadClient.mockResolvedValue({
+      findByID: vi.fn(async ({ collection }: { collection: string }) =>
+        collection === 'quotes' ? quote : project,
+      ),
+      update,
+    })
+
+    const res = await syncQuoteWithPointMap(user, 'q-1')
+
+    expect(res.ok).toBe(true)
+    const data = update.mock.calls[0]![0].data
+    expect(data.items).toHaveLength(1)
+    expect(data.items[0]).toMatchObject({
+      id: 'row-b',
+      product: 'prod-b',
+      name: '三开智能开关（报价B）',
+      shortName: expectedShortName,
+      sku: 'SW-3-B',
+      price: 245,
+      quantity: 9,
+    })
+    expect(data.items[0].shortName).not.toBe('点位开关 A')
+    expect(data).not.toHaveProperty('fees')
+  })
 })
 
 describe('saveContractInput：合同金额与付款比例', () => {
