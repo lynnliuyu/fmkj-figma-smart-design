@@ -46,7 +46,7 @@ const PRIVATE_ONLY_PREFIXES = [
   'src/app/(frontend)/mp/v1/projects/[id]/sheets/route.ts', // 由 mpRoute( 校验小程序登录会话与项目编辑权限的图纸上传端点
   'src/app/(payload)/', // 受 Payload Admin 独立 admins 集合鉴权保护的后台与控制面
   'src/app/api/admin/', // 仅限 admins 集合管理员调用的运营接口（入口显式校验 admins）
-  'src/app/api/ai/', // 仅限已登录工作台成员调用的 AI 渠道配置与生图接口
+  'src/app/api/ai/', // 仅限已登录工作台成员调用（AST 机械校验全部 route.ts 的所有 HTTP handler 必先 appAuth.getCurrentUser + 401）
   'src/app/api/harness-mcp/', // 内部 Harness MCP 工具调试端点
   'src/app/api/projects/', // 仅限有权限项目成员调用的项目数据/3D 生成接口（免登录分享走 /api/share/）
 ]
@@ -661,6 +661,232 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
           ts.isIdentifier(unwrapped.expression) &&
           unwrapped.expression.text === 'mpRoute',
         `mp/v1 私有路由 ${rel(mpFile)} 的 ${method} 未由 mpRoute( 鉴权包裹`,
+      )
+    }
+  }
+
+  // 机械校验纳入 PRIVATE_ONLY_PREFIXES 的全部 src/app/api/ai/**/route.ts HTTP handler（GET/POST/PUT/PATCH/DELETE）
+  // 均真实执行 appAuth.getCurrentUser() 鉴权并先以 401 拒绝未登录访问（绝不允许 GET 免登录泄露模型/成本）
+  const apiAiRoutes = walkFiles(
+    path.join(ROOT, 'src/app/api/ai'),
+    (f) => f.endsWith('/route.ts') || path.basename(f) === 'route.ts',
+  )
+  assert(apiAiRoutes.length >= 5, `src/app/api/ai 路由数量异常：${apiAiRoutes.length}`)
+  const hasAppAuthCallInAst = (node, extraHelperNames = new Set()) => {
+    let found = false
+    const visit = (cur) => {
+      if (!cur || found) return
+      if (ts.isCallExpression(cur)) {
+        const expr = cur.expression
+        if (
+          ts.isPropertyAccessExpression(expr) &&
+          ts.isIdentifier(expr.expression) &&
+          expr.expression.text === 'appAuth' &&
+          expr.name.text === 'getCurrentUser'
+        ) {
+          found = true
+          return
+        }
+        if (ts.isIdentifier(expr) && extraHelperNames.has(expr.text)) {
+          found = true
+          return
+        }
+      }
+      ts.forEachChild(cur, visit)
+    }
+    visit(node)
+    return found
+  }
+  const findFirstAuthCallPos = (node, extraHelperNames) => {
+    let minPos = Number.POSITIVE_INFINITY
+    const visit = (cur) => {
+      if (!cur) return
+      if (ts.isCallExpression(cur)) {
+        const expr = cur.expression
+        const isDirect =
+          ts.isPropertyAccessExpression(expr) &&
+          ts.isIdentifier(expr.expression) &&
+          expr.expression.text === 'appAuth' &&
+          expr.name.text === 'getCurrentUser'
+        const isHelper = ts.isIdentifier(expr) && extraHelperNames.has(expr.text)
+        if (isDirect || isHelper) minPos = Math.min(minPos, cur.getStart())
+      }
+      ts.forEachChild(cur, visit)
+    }
+    visit(node)
+    return minPos
+  }
+  const findFirst401ReturnPos = (node) => {
+    let minPos = Number.POSITIVE_INFINITY
+    const visit = (cur) => {
+      if (!cur) return
+      if (ts.isReturnStatement(cur) && cur.expression) {
+        let has401 = false
+        const scanLit = (x) => {
+          if (!x || has401) return
+          if (
+            ts.isPropertyAssignment(x) &&
+            ts.isIdentifier(x.name) &&
+            x.name.text === 'status' &&
+            ts.isNumericLiteral(x.initializer) &&
+            x.initializer.text === '401'
+          ) {
+            has401 = true
+            return
+          }
+          ts.forEachChild(x, scanLit)
+        }
+        scanLit(cur.expression)
+        if (has401) minPos = Math.min(minPos, cur.getStart())
+      }
+      ts.forEachChild(cur, visit)
+    }
+    visit(node)
+    return minPos
+  }
+  const findFirstPre401JsonPos = (node, first401Start) => {
+    let minPos = Number.POSITIVE_INFINITY
+    const visit = (cur) => {
+      if (!cur) return
+      if (
+        ts.isCallExpression(cur) &&
+        ts.isPropertyAccessExpression(cur.expression) &&
+        ts.isIdentifier(cur.expression.expression) &&
+        (cur.expression.expression.text === 'Response' ||
+          cur.expression.expression.text === 'NextResponse') &&
+        cur.expression.name.text === 'json'
+      ) {
+        // 允许 401 return 语句内部的 Response.json / NextResponse.json
+        if (cur.getStart() < first401Start) {
+          minPos = Math.min(minPos, cur.getStart())
+        }
+      }
+      ts.forEachChild(cur, visit)
+    }
+    visit(node)
+    return minPos
+  }
+  const findFirstSideEffectPos = (node) => {
+    let minPos = Number.POSITIVE_INFINITY
+    const visit = (cur) => {
+      if (!cur) return
+      if (ts.isCallExpression(cur) && ts.isIdentifier(cur.expression)) {
+        const name = cur.expression.text
+        if (
+          name === 'getPayloadClient' ||
+          name === 'generateImage' ||
+          name === 'generateStyledFloorPlan' ||
+          name.startsWith('handle')
+        ) {
+          minPos = Math.min(minPos, cur.getStart())
+        }
+      }
+      ts.forEachChild(cur, visit)
+    }
+    visit(node)
+    return minPos
+  }
+  for (const aiRouteFile of apiAiRoutes) {
+    const sf = getAst(aiRouteFile)
+    const relAi = rel(aiRouteFile)
+    const importsAppAuth = sf.statements.some(
+      (st) =>
+        ts.isImportDeclaration(st) &&
+        ts.isStringLiteral(st.moduleSpecifier) &&
+        st.moduleSpecifier.text === '@/lib/app-auth' &&
+        !st.importClause?.isTypeOnly,
+    )
+    assert(importsAppAuth, `api/ai 私有路由必须从 @/lib/app-auth 导入运行时鉴权：${relAi}`)
+
+    // 收集当前文件内直接调用 appAuth.getCurrentUser() 的局部鉴权函数（如 requireUser）
+    const authHelpers = new Set()
+    for (const stmt of sf.statements) {
+      if (
+        ts.isFunctionDeclaration(stmt) &&
+        stmt.name &&
+        stmt.body &&
+        hasAppAuthCallInAst(stmt.body)
+      ) {
+        authHelpers.add(stmt.name.text)
+      }
+      if (ts.isVariableStatement(stmt)) {
+        for (const decl of stmt.declarationList.declarations) {
+          if (
+            ts.isIdentifier(decl.name) &&
+            decl.initializer &&
+            (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer)) &&
+            hasAppAuthCallInAst(decl.initializer.body)
+          ) {
+            authHelpers.add(decl.name.text)
+          }
+        }
+      }
+    }
+
+    const aiHandlers = []
+    for (const stmt of sf.statements) {
+      if (
+        ts.isExportDeclaration(stmt) &&
+        stmt.exportClause &&
+        ts.isNamedExports(stmt.exportClause) &&
+        stmt.exportClause.elements.some((el) =>
+          /^(GET|POST|PUT|DELETE|PATCH)$/.test((el.name ?? el.propertyName).text),
+        )
+      ) {
+        assert(false, `api/ai 私有路由禁止 re-export HTTP handler（必须显式本地鉴权）：${relAi}`)
+      }
+      const isExported = Boolean(
+        stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword),
+      )
+      if (!isExported) continue
+      if (
+        ts.isFunctionDeclaration(stmt) &&
+        stmt.name &&
+        /^(GET|POST|PUT|DELETE|PATCH)$/.test(stmt.name.text)
+      ) {
+        aiHandlers.push({ method: stmt.name.text, body: stmt.body })
+      } else if (ts.isVariableStatement(stmt)) {
+        for (const decl of stmt.declarationList.declarations) {
+          if (
+            ts.isIdentifier(decl.name) &&
+            /^(GET|POST|PUT|DELETE|PATCH)$/.test(decl.name.text) &&
+            decl.initializer
+          ) {
+            const unwrapped = unwrapExpr(decl.initializer)
+            if (ts.isArrowFunction(unwrapped) || ts.isFunctionExpression(unwrapped)) {
+              aiHandlers.push({ method: decl.name.text, body: unwrapped.body })
+            } else {
+              assert(
+                false,
+                `api/ai 路由 ${relAi} 的 ${decl.name.text} 必须导出显式含鉴权逻辑的函数`,
+              )
+            }
+          }
+        }
+      }
+    }
+    assert(aiHandlers.length > 0, `api/ai 私有路由未导出任何 HTTP handler：${relAi}`)
+    for (const { method, body } of aiHandlers) {
+      assert(body, `api/ai 私有路由 ${relAi} 的 ${method} 缺少函数体`)
+      const authPos = findFirstAuthCallPos(body, authHelpers)
+      assert(
+        Number.isFinite(authPos),
+        `api/ai 私有路由 ${relAi} 的 ${method} 未调用 appAuth.getCurrentUser() 鉴权`,
+      )
+      const return401Pos = findFirst401ReturnPos(body)
+      assert(
+        Number.isFinite(return401Pos) && authPos < return401Pos,
+        `api/ai 私有路由 ${relAi} 的 ${method} 必须在鉴权后显式返回 401`,
+      )
+      const pre401JsonPos = findFirstPre401JsonPos(body, return401Pos)
+      assert(
+        !Number.isFinite(pre401JsonPos),
+        `api/ai 私有路由 ${relAi} 的 ${method} 禁止在 401 鉴权前构造 JSON 响应`,
+      )
+      const sideEffectPos = findFirstSideEffectPos(body)
+      assert(
+        return401Pos < sideEffectPos,
+        `api/ai 私有路由 ${relAi} 的 ${method} 禁止在 401 鉴权拦截前调用业务/数据库函数`,
       )
     }
   }
