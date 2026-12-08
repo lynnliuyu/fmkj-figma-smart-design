@@ -1,50 +1,119 @@
 /**
- * 运行时默认拒绝键白名单 + 金丝雀值零泄露门禁（Layer 2 · Issue #368 Phase A）。
+ * 公开载荷「三层默认拒绝 + 多组差分无干涉（Non-Interference）」安全门禁（Issue #368 Phase A）：
  *
- * 绝不 mock 序列化器本身：直接调用真实公开投影/序列化函数，传入注入了高危隐私与返佣
- * 金丝雀值的测试数据，执行双重断言：
- *   1. 键级默认拒绝：输出对象（含嵌套子对象）每个键都必须落在显式短表 ALLOWED_*_KEYS 内；
- *   2. 值级金丝雀零泄露：JSON.stringify(output) 绝不包含任何金丝雀值（防止改名或塞进合法字段绕过）。
+ * 直接调用真实公开投影/序列化入口（绝不 mock 序列化器本身）：
+ *   1. `loadCatalog` / `toCatalogProduct`（src/lib/cached-data.ts）
+ *   2. `presentProduct`（src/lib/mp/present.ts，摘要 + 详情双分支）
+ *   3. `serializeExpressQuoteView`（src/lib/express-plan.ts，owner + integrator 双身份）
+ *   4. `assembleProjectTwinPayload`（src/lib/twin3d-server.ts -> `buildEeveeProjectTwinPayload`）
+ *   5. `deriveHasJdLink` / `handleGoProductRedirect`（src/lib/product-jd.ts / jd-redirect.ts）
+ *
+ * 边界说明（不夸大覆盖范围）：
+ *   本单测仅直接验证上述 5 条服务端公开投影/序列化主链路；如未来新增未接入上述 5 个
+ *   入口的独立 Route Handler 或 Server Action，仍由 `scripts/check-stakes.mjs` 的
+ *   AST 默认拒绝边界 + 人工/独立评审守门，本单测不假装覆盖未注册的新独立导出函数。
+ *
+ * 三重断言（配合 3 组奇偶/小数/位数与前后缀全异的真实敏感输入对）：
+ *   - 先用 `expect(stripSensitive(in0)).toStrictEqual(stripSensitive(inK))` 证明公开输入完全一致；
+ *   - 显式断言每组真实调用均成功且返回非空有效载荷；
+ *   - 键级默认拒绝（含 `twin3d.shell.walls/openings/rooms/furniture/zones` 内层）+
+ *     多组 `expect(out0).toStrictEqual(outK)` 数学无干涉 + 值级敏感片段零泄露。
  */
 import { describe, expect, it, vi } from 'vitest'
 
-const CANARY_SKU = '998877665544'
-const CANARY_JD_URL = 'https://item.jd.com/CANARY_JD_URL_99887766.html'
-const CANARY_AFFILIATE_URL = 'https://u.jd.com/CANARY_AFF_99887766'
-const CANARY_JD_ITEM = 'CANARY_JD_ITEM_99887766'
-const CANARY_COST = 987654.32
-const CANARY_MARGIN = 0.43219
-const CANARY_POISON_STR = 'CANARY_SECRET_POISON_778899'
-const CANARY_PHONE = 'CANARY_PHONE_13900001111'
-const CANARY_NOTE = 'CANARY_INTERNAL_NOTE_887766'
-const CANARY_PW_HASH = 'CANARY_PW_HASH_665544'
+const SECRET_PAIRS = [
+  {
+    cost: 259, // 奇数
+    grossMargin: 0.28,
+    jdSkuId: '100034800101', // 12 位，前缀 1000
+    jdUrl: 'https://item.jd.com/100034800101.html',
+    jdItemId: '100034800101',
+    jdAffiliateUrl: 'https://u.jd.com/aaa111',
+    customerPhone: '13800138001',
+    notes: '内部底价备注Alpha',
+    passwordHash: 'hash_alpha_111',
+    poisonStr: 'CANARY_ALPHA_998877',
+  },
+  {
+    cost: 816, // 偶数
+    grossMargin: 0.51,
+    jdSkuId: '29876543210', // 11 位，位数与头尾全异
+    jdUrl: 'https://item.jd.com/29876543210.html',
+    jdItemId: '29876543210',
+    jdAffiliateUrl: 'https://u.jd.com/bbb222',
+    customerPhone: '13999998888',
+    notes: '内部底价备注Beta',
+    passwordHash: 'hash_beta_222',
+    poisonStr: 'CANARY_BETA_665544',
+  },
+  {
+    cost: 1433.75, // 小数
+    grossMargin: 0.635,
+    jdSkuId: '600519774428', // 12 位，头尾再换
+    jdUrl: 'https://item.jd.com/600519774428.html',
+    jdItemId: 'item_gamma_600519',
+    jdAffiliateUrl: 'https://union-click.jd.com/jdc?e=ccc333',
+    customerPhone: '13712345678',
+    notes: '内部底价备注Gamma',
+    passwordHash: 'hash_gamma_333',
+    poisonStr: 'CANARY_GAMMA_332211',
+  },
+] as const
 
-const ALL_CANARY_TOKENS = [
-  CANARY_SKU,
-  CANARY_JD_URL,
-  'CANARY_JD_URL_99887766',
-  CANARY_AFFILIATE_URL,
-  'CANARY_AFF_99887766',
-  CANARY_JD_ITEM,
-  String(CANARY_COST),
-  String(CANARY_MARGIN),
-  CANARY_POISON_STR,
-  CANARY_PHONE,
-  CANARY_NOTE,
-  CANARY_PW_HASH,
-]
+type SecretTuple = (typeof SECRET_PAIRS)[number]
+
+const ALL_SECRET_TOKENS = SECRET_PAIRS.flatMap((s) => [
+  s.jdSkuId,
+  s.jdUrl,
+  s.jdItemId,
+  s.jdAffiliateUrl,
+  s.customerPhone,
+  s.notes,
+  s.passwordHash,
+  s.poisonStr,
+  String(s.grossMargin),
+])
+
+const SENSITIVE_INPUT_KEYS = new Set([
+  'cost',
+  'grossMargin',
+  'costSettings',
+  'jdSkuId',
+  'jdUrl',
+  'jdItemId',
+  'jdAffiliateUrl',
+  'internalPoisonField',
+  'poisonKey',
+  'customerPhone',
+  'notes',
+  'needSummary',
+  'shareConfig',
+  'entityBindings',
+])
+
+function stripSensitiveDeep(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripSensitiveDeep)
+  if (!value || typeof value !== 'object') return value
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (SENSITIVE_INPUT_KEYS.has(k)) continue
+    out[k] = stripSensitiveDeep(v)
+  }
+  return out
+}
 
 const mocks = vi.hoisted(() => ({
-  getCatalog: vi.fn(),
-  findQuotes: vi.fn(),
-  findContracts: vi.fn(),
+  productsDocs: [] as unknown[],
+  quotesDocs: [] as unknown[],
+  contractsDocs: [] as unknown[],
 }))
 
 vi.mock('@/lib/payload', () => ({
   getPayloadClient: vi.fn(async () => ({
     find: vi.fn(async ({ collection }: { collection: string }) => {
-      if (collection === 'quotes') return { docs: mocks.findQuotes() }
-      if (collection === 'contracts') return { docs: mocks.findContracts() }
+      if (collection === 'products') return { docs: mocks.productsDocs }
+      if (collection === 'quotes') return { docs: mocks.quotesDocs }
+      if (collection === 'contracts') return { docs: mocks.contractsDocs }
       return { docs: [] }
     }),
   })),
@@ -58,7 +127,7 @@ import { deriveHasJdLink } from '@/lib/product-jd'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
 import type { Product } from '@/payload-types'
 
-// ─── 显式默认拒绝键白名单（任何新增未批准字段直接红灯） ──────────────────────
+// ─── 显式默认拒绝键白名单 ───────────────────────────────────────────────
 
 const ALLOWED_CATALOG_PRODUCT_KEYS = new Set([
   'id',
@@ -210,9 +279,87 @@ const ALLOWED_TWIN3D_SHELL_KEYS = new Set([
   'openings',
   'rooms',
   'furniture',
-  'zoneInvocations',
+  'zones',
   'lightingDesignMode',
   'acDesignMode',
+  'standards',
+  'itemColorOverrides',
+])
+const ALLOWED_TWIN3D_WALL_KEYS = new Set([
+  'id',
+  'start',
+  'end',
+  'type',
+  'thickness',
+  'height',
+  'cutawayPriority',
+])
+const ALLOWED_TWIN3D_OPENING_KEYS = new Set([
+  'id',
+  'wallId',
+  'type',
+  'offsetAlongWall',
+  'width',
+  'height',
+  'sillHeight',
+  'swingSide',
+  'hingeAt',
+  'openAngleDeg',
+])
+const ALLOWED_TWIN3D_ROOM_KEYS = new Set([
+  'id',
+  'name',
+  'type',
+  'polygon',
+  'ceilingHeight',
+  'floorElevationMm',
+  'isWetArea',
+])
+const ALLOWED_TWIN3D_FURNITURE_KEYS = new Set([
+  'id',
+  'assetId',
+  'label',
+  'roomId',
+  'placement',
+  'size',
+  'params',
+  'sourceZoneId',
+])
+const ALLOWED_TWIN3D_FURNITURE_PLACEMENT_KEYS = new Set([
+  'mode',
+  'wallId',
+  'side',
+  'roomId',
+  'anchor',
+  'openingId',
+  'offsetAlongWall',
+  'wallGap',
+  'elevation',
+  'extraRotationDeg',
+  'wallAId',
+  'wallBId',
+  'primaryWall',
+  'offsetAlongPrimary',
+  'offsetFromSecondary',
+  'targetItemId',
+  'relation',
+  'gap',
+  'lateralOffset',
+  'rotationOffsetDeg',
+  'position',
+  'rotationDeg',
+])
+const ALLOWED_TWIN3D_FURNITURE_SIZE_KEYS = new Set(['width', 'depth', 'height'])
+const ALLOWED_TWIN3D_ZONE_KEYS = new Set([
+  'id',
+  'presetId',
+  'roomId',
+  'primaryWallId',
+  'secondaryWallId',
+  'oppositeWallId',
+  'offsetAlongWall',
+  'mirror',
+  'options',
 ])
 
 function assertObjectKeysAllowed(
@@ -229,30 +376,30 @@ function assertObjectKeysAllowed(
   return record
 }
 
-function assertZeroCanaries(value: unknown, label: string) {
+function assertZeroSecrets(value: unknown, label: string) {
   const serialized = JSON.stringify(value)
-  for (const canary of ALL_CANARY_TOKENS) {
-    expect(serialized.includes(canary), `${label} 序列化结果泄露金丝雀值 "${canary}"`).toBe(false)
+  for (const secret of ALL_SECRET_TOKENS) {
+    expect(serialized.includes(secret), `${label} 序列化结果泄露敏感值 "${secret}"`).toBe(false)
   }
 }
 
-function makePoisonedProductDoc() {
+function makeProductDoc(secret: SecretTuple) {
   return {
     id: 'prod-guard-1',
-    name: '智能开关（公开名）',
-    shortName: '智能开关',
-    sku: 'SW-PUB-01',
+    name: '智能墙壁开关',
+    shortName: '墙壁开关',
+    sku: 'AQ-SW-02',
     price: 299,
     marketPrice: 359,
     priceCheckedAt: '2026-12-08T00:00:00.000Z',
-    cost: CANARY_COST,
-    grossMargin: CANARY_MARGIN,
-    costSettings: { margin: CANARY_MARGIN, poison: CANARY_POISON_STR },
-    jdSkuId: CANARY_SKU,
-    jdUrl: CANARY_JD_URL,
-    jdItemId: CANARY_JD_ITEM,
-    jdAffiliateUrl: CANARY_AFFILIATE_URL,
-    internalPoisonField: CANARY_POISON_STR,
+    cost: secret.cost,
+    grossMargin: secret.grossMargin,
+    costSettings: { margin: secret.grossMargin, rate: 0.13, tag: secret.poisonStr },
+    jdSkuId: secret.jdSkuId,
+    jdUrl: secret.jdUrl,
+    jdItemId: secret.jdItemId,
+    jdAffiliateUrl: secret.jdAffiliateUrl,
+    internalPoisonField: secret.poisonStr,
     unit: '个',
     stock: 10,
     description: '公开商品说明',
@@ -269,10 +416,195 @@ function makePoisonedProductDoc() {
   } as unknown as Product
 }
 
-describe('公开载荷双层默认拒绝 + 金丝雀零泄露门禁', () => {
-  it('toCatalogProduct 输出严格命中白名单且零金丝雀泄露', () => {
-    const projected = cachedData.toCatalogProduct(makePoisonedProductDoc())
-    const rec = assertObjectKeysAllowed(projected, ALLOWED_CATALOG_PRODUCT_KEYS, 'toCatalogProduct')
+function makeProjectDoc(secret: SecretTuple) {
+  return {
+    id: 'proj-guard-1',
+    name: '公开 3D 示例空间',
+    community: '示例小区',
+    platform: 'apple',
+    customerPhone: secret.customerPhone,
+    notes: secret.notes,
+    needSummary: { budget: secret.cost, secretTag: secret.poisonStr },
+    shareConfig: { passwordHash: secret.passwordHash },
+    costSettings: { margin: secret.grossMargin },
+    defaultProducts: {},
+    pointMap: {
+      elements: [
+        {
+          id: 'sheet-el-1',
+          type: 'image',
+          x: 0,
+          y: 0,
+          width: 1200,
+          height: 800,
+          fileId: 'file-sheet-1',
+          customData: {
+            kind: 'sheet',
+            sheetId: 'sh-1',
+            name: '一层平面图',
+          },
+        },
+        {
+          id: 'area-el-1',
+          type: 'rectangle',
+          x: 50,
+          y: 50,
+          width: 400,
+          height: 300,
+          customData: {
+            kind: 'area',
+            name: '客厅',
+            areaType: 'living',
+          },
+        },
+        {
+          id: 'pt-1',
+          type: 'image',
+          x: 100,
+          y: 120,
+          width: 24,
+          height: 24,
+          customData: {
+            pointCode: 'SW-01',
+            deviceType: 'switch-2',
+            productId: 'prod-guard-1',
+          },
+        },
+      ],
+      files: {
+        'file-sheet-1': {
+          id: 'file-sheet-1',
+          dataURL: '/media/sheet-1.png',
+          mimeType: 'image/png',
+        },
+      },
+    },
+    twin3d: {
+      walls: [
+        {
+          id: 'w1',
+          start: [0, 0],
+          end: [4000, 0],
+          type: 'exterior',
+          thickness: 240,
+          height: 2800,
+        },
+      ],
+      openings: [
+        {
+          id: 'op1',
+          wallId: 'w1',
+          type: 'entry_door',
+          offsetAlongWall: 1200,
+          width: 900,
+          height: 2100,
+        },
+      ],
+      rooms: [
+        {
+          id: 'r1',
+          name: '客厅',
+          type: 'living',
+          polygon: [
+            [0, 0],
+            [4000, 0],
+            [4000, 3000],
+            [0, 3000],
+          ],
+          ceilingHeight: 2800,
+          isWetArea: false,
+        },
+      ],
+      furniture: [
+        {
+          id: 'f1',
+          assetId: 'sofa-l-01',
+          label: '主沙发',
+          roomId: 'r1',
+          placement: { mode: 'world', position: [1500, 1500], rotationDeg: 0 },
+          size: { width: 2400, depth: 950, height: 780 },
+        },
+      ],
+      zones: [
+        {
+          id: 'z1',
+          presetId: 'living-sofa-wall',
+          roomId: 'r1',
+          primaryWallId: 'w1',
+          offsetAlongWall: 800,
+        },
+      ],
+      entityBindings: { secretBinding: secret.poisonStr },
+    },
+  }
+}
+
+function makeQuoteDoc(secret: SecretTuple) {
+  return {
+    id: 'q-guard-1',
+    title: '公开报价单',
+    status: 'accepted',
+    updatedAt: '2026-12-08T00:00:00.000Z',
+    notes: '公开报价说明',
+    cost: secret.cost,
+    grossMargin: secret.grossMargin,
+    items: [
+      {
+        id: 'qi-1',
+        product: 'prod-guard-1',
+        deviceType: 'switch-2',
+        name: '智能墙壁开关',
+        sku: 'AQ-SW-02',
+        unit: '个',
+        quantity: 2,
+        price: 299,
+        cost: secret.cost,
+        grossMargin: secret.grossMargin,
+        jdSkuId: secret.jdSkuId,
+        jdUrl: secret.jdUrl,
+        jdAffiliateUrl: secret.jdAffiliateUrl,
+        poisonKey: secret.poisonStr,
+      },
+    ],
+  }
+}
+
+describe('公开载荷默认拒绝键白名单 + 3 组差分无干涉（Non-Interference）门禁', () => {
+  it('3 组测试输入的非敏感公开字段逐字段完全相等', () => {
+    const prodDocs = SECRET_PAIRS.map(makeProductDoc)
+    const projDocs = SECRET_PAIRS.map(makeProjectDoc)
+    const quoteDocs = SECRET_PAIRS.map(makeQuoteDoc)
+    for (let i = 1; i < SECRET_PAIRS.length; i += 1) {
+      expect(stripSensitiveDeep(prodDocs[0])).toStrictEqual(stripSensitiveDeep(prodDocs[i]))
+      expect(stripSensitiveDeep(projDocs[0])).toStrictEqual(stripSensitiveDeep(projDocs[i]))
+      expect(stripSensitiveDeep(quoteDocs[0])).toStrictEqual(stripSensitiveDeep(quoteDocs[i]))
+    }
+  })
+
+  it('loadCatalog & toCatalogProduct 满足 3 组差分无干涉与键级默认拒绝', async () => {
+    const loadOutputs = []
+    const directOutputs = []
+    for (const secret of SECRET_PAIRS) {
+      const doc = makeProductDoc(secret)
+      mocks.productsDocs = [doc]
+      const loaded = await cachedData.loadCatalog()
+      expect(loaded).toHaveLength(1)
+      expect(loaded[0]?.id).toBe('prod-guard-1')
+      expect(loaded[0]?.hasJdLink).toBe(true)
+      loadOutputs.push(loaded)
+      directOutputs.push(cachedData.toCatalogProduct(doc))
+    }
+
+    for (let i = 1; i < SECRET_PAIRS.length; i += 1) {
+      expect(loadOutputs[0]).toStrictEqual(loadOutputs[i])
+      expect(directOutputs[0]).toStrictEqual(directOutputs[i])
+    }
+
+    const rec = assertObjectKeysAllowed(
+      directOutputs[0],
+      ALLOWED_CATALOG_PRODUCT_KEYS,
+      'toCatalogProduct',
+    )
     if (rec.brand)
       assertObjectKeysAllowed(rec.brand, ALLOWED_CATALOG_BRAND_KEYS, 'toCatalogProduct.brand')
     if (rec.category)
@@ -283,68 +615,61 @@ describe('公开载荷双层默认拒绝 + 金丝雀零泄露门禁', () => {
       )
     if (rec.image)
       assertObjectKeysAllowed(rec.image, ALLOWED_CATALOG_IMAGE_KEYS, 'toCatalogProduct.image')
-    expect(rec.hasJdLink).toBe(true)
-    assertZeroCanaries(projected, 'toCatalogProduct')
+    assertZeroSecrets(directOutputs[0], 'toCatalogProduct')
   })
 
-  it('presentProduct (摘要与详情) 输出严格命中白名单且零金丝雀泄露', () => {
-    const catalogItem = cachedData.toCatalogProduct(makePoisonedProductDoc())
-    const poisonedCatalog = {
-      ...catalogItem,
-      jdSkuId: CANARY_SKU,
-      jdUrl: CANARY_JD_URL,
-      jdAffiliateUrl: CANARY_AFFILIATE_URL,
-      cost: CANARY_COST,
-      grossMargin: CANARY_MARGIN,
-      extraPoison: CANARY_POISON_STR,
-    } as unknown as cachedData.CatalogProduct
+  it('presentProduct (摘要与详情) 满足 3 组差分无干涉与键级默认拒绝', () => {
+    const poisoned = SECRET_PAIRS.map(
+      (s) =>
+        ({
+          ...cachedData.toCatalogProduct(makeProductDoc(s)),
+          cost: s.cost,
+          grossMargin: s.grossMargin,
+          jdSkuId: s.jdSkuId,
+          jdUrl: s.jdUrl,
+          jdAffiliateUrl: s.jdAffiliateUrl,
+        }) as unknown as cachedData.CatalogProduct,
+    )
 
     for (const detail of [false, true]) {
-      const mp = presentProduct(poisonedCatalog, detail)
-      const rec = assertObjectKeysAllowed(mp, ALLOWED_MP_PRODUCT_KEYS, `presentProduct(${detail})`)
+      const outs = poisoned.map((p) => {
+        const res = presentProduct(p, detail)
+        expect(res.id).toBe('prod-guard-1')
+        return res
+      })
+      for (let i = 1; i < outs.length; i += 1) {
+        expect(outs[0]).toStrictEqual(outs[i])
+      }
+      const rec = assertObjectKeysAllowed(
+        outs[0],
+        ALLOWED_MP_PRODUCT_KEYS,
+        `presentProduct(${detail})`,
+      )
       assertObjectKeysAllowed(rec.type, ALLOWED_MP_TYPE_KEYS, `presentProduct(${detail}).type`)
-      assertZeroCanaries(mp, `presentProduct(${detail})`)
+      assertZeroSecrets(outs[0], `presentProduct(${detail})`)
     }
   })
 
-  it('serializeExpressQuoteView (owner & integrator) 严格命中白名单且零金丝雀泄露', () => {
-    const catalogItem = cachedData.toCatalogProduct(makePoisonedProductDoc())
-    const catalogById = new Map([[catalogItem.id, catalogItem]])
-    const quote = {
-      id: 'q-guard-1',
-      title: '公开报价单',
-      status: 'draft',
-      notes: null,
-      cost: CANARY_COST,
-      grossMargin: CANARY_MARGIN,
-      items: [
-        {
-          id: 'qi-1',
-          product: 'prod-guard-1',
-          deviceType: 'switch-2',
-          name: '智能开关',
-          sku: 'SW-PUB-01',
-          unit: '个',
-          quantity: 2,
-          price: 299,
-          cost: CANARY_COST,
-          grossMargin: CANARY_MARGIN,
-          jdSkuId: CANARY_SKU,
-          jdUrl: CANARY_JD_URL,
-          jdAffiliateUrl: CANARY_AFFILIATE_URL,
-          poisonKey: CANARY_POISON_STR,
-        },
-      ],
-    }
-
+  it('serializeExpressQuoteView (owner & integrator) 满足 3 组差分无干涉与键级默认拒绝', () => {
     for (const role of ['owner', 'integrator'] as const) {
-      const view = serializeExpressQuoteView({
-        role,
-        quote: quote as never,
-        catalogById,
+      const outs = SECRET_PAIRS.map((secret) => {
+        const cat = cachedData.toCatalogProduct(makeProductDoc(secret))
+        const view = serializeExpressQuoteView({
+          role,
+          quote: makeQuoteDoc(secret) as never,
+          catalogById: new Map([[cat.id, cat]]),
+        })
+        expect(view.id).toBe('q-guard-1')
+        expect(view.items).toHaveLength(1)
+        return view
       })
+
+      for (let i = 1; i < outs.length; i += 1) {
+        expect(outs[0]).toStrictEqual(outs[i])
+      }
+
       const rootRec = assertObjectKeysAllowed(
-        view,
+        outs[0],
         ALLOWED_EXPRESS_QUOTE_KEYS,
         `serializeExpressQuoteView(${role})`,
       )
@@ -356,101 +681,41 @@ describe('公开载荷双层默认拒绝 + 金丝雀零泄露门禁', () => {
         )
       }
       if (role === 'owner') {
-        expect(view.items[0]?.hasJdLink).toBe(true)
-        expect(view.items[0]?.jdRedirectPath).toBe('/go/p/prod-guard-1')
+        expect(outs[0].items[0]?.hasJdLink).toBe(true)
+        expect(outs[0].items[0]?.jdRedirectPath).toBe('/go/p/prod-guard-1')
       } else {
-        expect(view.items[0]?.unitPrice).toBeNull()
-        expect(view.items[0]?.hasJdLink).toBe(false)
-        expect(view.items[0]?.jdRedirectPath).toBeNull()
+        expect(outs[0].items[0]?.unitPrice).toBeNull()
+        expect(outs[0].items[0]?.hasJdLink).toBe(false)
+        expect(outs[0].items[0]?.jdRedirectPath).toBeNull()
       }
-      assertZeroCanaries(view, `serializeExpressQuoteView(${role})`)
+      assertZeroSecrets(outs[0], `serializeExpressQuoteView(${role})`)
     }
   })
 
-  it('assembleProjectTwinPayload (redactForShare=true) 严格命中白名单且零金丝雀泄露', async () => {
-    const poisonedCatalog = cachedData.toCatalogProduct(makePoisonedProductDoc())
-    vi.spyOn(cachedData, 'getCatalog').mockResolvedValueOnce([poisonedCatalog])
-    mocks.findQuotes.mockReturnValueOnce([
-      {
-        id: 'q-twin-1',
-        title: '分享报价单',
-        status: 'accepted',
-        updatedAt: '2026-12-08T00:00:00.000Z',
-        cost: CANARY_COST,
-        items: [
-          {
-            id: 'qi-1',
-            product: 'prod-guard-1',
-            deviceType: 'switch-2',
-            name: '智能开关',
-            sku: 'SW-PUB-01',
-            price: 299,
-            quantity: 1,
-            cost: CANARY_COST,
-            jdSkuId: CANARY_SKU,
-            jdAffiliateUrl: CANARY_AFFILIATE_URL,
-          },
-        ],
-      },
-    ])
-    mocks.findContracts.mockReturnValueOnce([{ quote: 'q-twin-1' }])
+  it('assembleProjectTwinPayload (redactForShare=true) 满足 3 组差分无干涉且严格校验 twin3d.shell 内层元素白名单', async () => {
+    const outs = []
+    for (const secret of SECRET_PAIRS) {
+      vi.spyOn(cachedData, 'getCatalog').mockResolvedValueOnce([
+        cachedData.toCatalogProduct(makeProductDoc(secret)),
+      ])
+      mocks.quotesDocs = [makeQuoteDoc(secret)]
+      mocks.contractsDocs = [{ quote: 'q-guard-1' }]
+      const out = await assembleProjectTwinPayload({
+        redactForShare: true,
+        project: makeProjectDoc(secret) as never,
+      })
+      expect(out).not.toBeNull()
+      expect(out?.projectId).toBe('proj-guard-1')
+      expect(out?.points?.length).toBeGreaterThan(0)
+      outs.push(out)
+    }
 
-    const payload = await assembleProjectTwinPayload({
-      redactForShare: true,
-      project: {
-        id: 'proj-guard-1',
-        name: '公开 3D 示例空间',
-        community: '示例小区',
-        platform: 'apple',
-        customerPhone: CANARY_PHONE,
-        notes: CANARY_NOTE,
-        needSummary: { secret: CANARY_POISON_STR },
-        shareConfig: { passwordHash: CANARY_PW_HASH },
-        costSettings: { margin: CANARY_MARGIN },
-        defaultProducts: {},
-        pointMap: {
-          elements: [
-            {
-              id: 'pt-1',
-              type: 'ellipse',
-              x: 100,
-              y: 120,
-              width: 24,
-              height: 24,
-              customData: {
-                kind: 'smart-device-point',
-                code: 'SW-01',
-                deviceType: 'switch-2',
-                productId: 'prod-guard-1',
-              },
-            },
-          ],
-          files: {},
-        },
-        twin3d: {
-          walls: [{ id: 'w1', start: [0, 0], end: [4000, 0] }],
-          openings: [],
-          rooms: [
-            {
-              id: 'r1',
-              name: '客厅',
-              type: 'living',
-              polygon: [
-                [0, 0],
-                [4000, 0],
-                [4000, 3000],
-                [0, 3000],
-              ],
-            },
-          ],
-          furniture: [],
-        },
-      } as never,
-    })
+    for (let i = 1; i < outs.length; i += 1) {
+      expect(outs[0]).toStrictEqual(outs[i])
+    }
 
-    expect(payload).not.toBeNull()
     const rootRec = assertObjectKeysAllowed(
-      payload,
+      outs[0],
       ALLOWED_TWIN3D_ROOT_KEYS,
       'assembleProjectTwinPayload',
     )
@@ -468,26 +733,61 @@ describe('公开载荷双层默认拒绝 + 金丝雀零泄露门禁', () => {
       ALLOWED_TWIN3D_QUOTE_CTX_KEYS,
       'twin3d.quoteContext',
     )
-    assertObjectKeysAllowed(rootRec.shell, ALLOWED_TWIN3D_SHELL_KEYS, 'twin3d.shell')
-    assertZeroCanaries(payload, 'assembleProjectTwinPayload')
+
+    const shellRec = assertObjectKeysAllowed(
+      rootRec.shell,
+      ALLOWED_TWIN3D_SHELL_KEYS,
+      'twin3d.shell',
+    )
+    expect((shellRec.walls as unknown[]).length).toBeGreaterThan(0)
+    expect((shellRec.openings as unknown[]).length).toBeGreaterThan(0)
+    expect((shellRec.rooms as unknown[]).length).toBeGreaterThan(0)
+    expect((shellRec.furniture as unknown[]).length).toBeGreaterThan(0)
+    expect((shellRec.zones as unknown[]).length).toBeGreaterThan(0)
+
+    for (const wall of shellRec.walls as unknown[]) {
+      assertObjectKeysAllowed(wall, ALLOWED_TWIN3D_WALL_KEYS, 'twin3d.shell.walls[*]')
+    }
+    for (const opening of shellRec.openings as unknown[]) {
+      assertObjectKeysAllowed(opening, ALLOWED_TWIN3D_OPENING_KEYS, 'twin3d.shell.openings[*]')
+    }
+    for (const room of shellRec.rooms as unknown[]) {
+      assertObjectKeysAllowed(room, ALLOWED_TWIN3D_ROOM_KEYS, 'twin3d.shell.rooms[*]')
+    }
+    for (const item of shellRec.furniture as Array<Record<string, unknown>>) {
+      const fRec = assertObjectKeysAllowed(
+        item,
+        ALLOWED_TWIN3D_FURNITURE_KEYS,
+        'twin3d.shell.furniture[*]',
+      )
+      assertObjectKeysAllowed(
+        fRec.placement,
+        ALLOWED_TWIN3D_FURNITURE_PLACEMENT_KEYS,
+        'twin3d.shell.furniture[*].placement',
+      )
+      if (fRec.size) {
+        assertObjectKeysAllowed(
+          fRec.size,
+          ALLOWED_TWIN3D_FURNITURE_SIZE_KEYS,
+          'twin3d.shell.furniture[*].size',
+        )
+      }
+    }
+    for (const zone of shellRec.zones as unknown[]) {
+      assertObjectKeysAllowed(zone, ALLOWED_TWIN3D_ZONE_KEYS, 'twin3d.shell.zones[*]')
+    }
+    assertZeroSecrets(outs[0], 'assembleProjectTwinPayload')
   })
 
-  it('deriveHasJdLink 与 handleGoProductRedirect 严格只吐布尔或受限 302 头，绝不吐原始秘密对象', async () => {
-    const flag = deriveHasJdLink({
-      jdAffiliateUrl: CANARY_AFFILIATE_URL,
-      jdUrl: CANARY_JD_URL,
-      jdSkuId: CANARY_SKU,
-      cost: CANARY_COST,
-      grossMargin: CANARY_MARGIN,
-    } as never)
-    expect(typeof flag).toBe('boolean')
-    expect(flag).toBe(true)
+  it('deriveHasJdLink 与 handleGoProductRedirect 满足无干涉布尔/302 契约', async () => {
+    const flags = SECRET_PAIRS.map((s) => deriveHasJdLink(makeProductDoc(s) as never))
+    for (const f of flags) expect(f).toBe(true)
 
     const res = await handleGoProductRedirect('prod-guard-1', async () => ({
       status: 'active',
-      jdAffiliateUrl: CANARY_AFFILIATE_URL,
-      jdUrl: CANARY_JD_URL,
-      jdSkuId: CANARY_SKU,
+      jdAffiliateUrl: SECRET_PAIRS[0].jdAffiliateUrl,
+      jdUrl: SECRET_PAIRS[0].jdUrl,
+      jdSkuId: SECRET_PAIRS[0].jdSkuId,
     }))
     expect(res.status).toBe(302)
     expect(res.headers.get('Referrer-Policy')).toBe('no-referrer')
