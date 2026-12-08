@@ -248,15 +248,15 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 defaultValue={f.q}
                 placeholder="搜索名称、SKU、型号、品牌…"
                 ariaLabel="搜索产品"
-                controlClassName="h-9 border-border bg-background pl-9 text-sm"
+                controlClassName="h-9 rounded-full border-0 bg-card pl-9 text-sm shadow-2xs ring-1 ring-border"
               />
             </div>
           </Form>
         }
       />
 
-      {/* 顶部收敛筛选区：缺项与品牌收拢到下拉，保持清爽行高 */}
-      <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-3">
+      {/* 顶部收敛筛选区：Apple 分组白卡 + 轻柔发丝边界，菜单用 Liquid Glass */}
+      <div className="flex flex-col gap-3 rounded-2xl border-0 bg-card p-4 shadow-xs ring-1 ring-border">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {seg(STATUSES, f.status, 'status', '销售状态')}
           <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1.5">
@@ -275,7 +275,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 {missing.length ? <span className="tabular-nums">{missing.length}</span> : null}
                 <ChevronDown className="size-3" aria-hidden />
               </summary>
-              <div className="absolute right-0 z-30 mt-1 flex w-44 flex-col gap-1 rounded-lg border border-border bg-popover p-1.5 shadow-lg">
+              <div className="liquid-glass absolute right-0 z-30 mt-1.5 flex w-44 flex-col gap-1 rounded-2xl border border-glass-border p-1.5 shadow-lg">
                 {MISSING_FILTERS.map((m) => {
                   const active = missing.includes(m.value)
                   return (
@@ -286,7 +286,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                       scroll={false}
                       aria-pressed={active}
                       className={cn(
-                        'flex h-8 items-center justify-between rounded-md px-2 text-xs hover:bg-accent',
+                        'flex h-8 items-center justify-between rounded-[10px] px-2.5 text-xs hover:bg-foreground/[0.06] dark:hover:bg-white/[0.08]',
                         active ? 'font-medium text-foreground' : 'text-muted-foreground',
                       )}
                     >
@@ -309,7 +309,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 {brandSet.size ? <span className="tabular-nums">{brandSet.size}</span> : null}
                 <ChevronDown className="size-3" aria-hidden />
               </summary>
-              <div className="absolute right-0 z-30 mt-1 flex max-h-80 w-64 max-w-[calc(100vw-2.5rem)] flex-col overflow-y-auto rounded-lg border border-border bg-popover p-1.5 shadow-lg">
+              <div className="liquid-glass absolute right-0 z-30 mt-1.5 flex max-h-80 w-64 max-w-[calc(100vw-2.5rem)] flex-col overflow-y-auto rounded-2xl border border-glass-border p-1.5 shadow-lg">
                 {brandSet.size ? (
                   <Link
                     href={href({ brand: '' })}
@@ -370,7 +370,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
             </details>
             <nav
               aria-label="视图"
-              className="inline-flex h-8 items-center gap-0.5 rounded-lg bg-muted p-0.5"
+              className="inline-flex h-8 items-center gap-0.5 rounded-full bg-foreground/[0.06] p-0.5 dark:bg-white/[0.08]"
             >
               {VIEW_MODES.map((mode) => {
                 const active = view === mode.value
@@ -385,10 +385,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                     title={mode.label}
                     aria-current={active ? 'true' : undefined}
                     className={cn(
-                      'inline-flex size-7 items-center justify-center rounded-md transition-colors',
+                      'inline-flex size-7 items-center justify-center rounded-full transition-colors',
                       'focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
                       active
-                        ? 'bg-background text-foreground shadow-xs dark:bg-accent'
+                        ? 'bg-background text-foreground shadow-xs dark:bg-white/[0.15] dark:text-white'
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
@@ -408,7 +408,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           </div>
         </div>
 
-        <div className="flex min-w-0 items-center gap-2 border-t border-border/80 pt-2.5">
+        <div className="flex min-w-0 items-center gap-2 border-t border-border/50 pt-3">
           <FilterTabs
             label="设备大类"
             className="sm:overflow-visible"
@@ -440,7 +440,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           />
         </div>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border/80 pt-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border/50 pt-3">
           <FilterTabs
             label="适用生态"
             items={[

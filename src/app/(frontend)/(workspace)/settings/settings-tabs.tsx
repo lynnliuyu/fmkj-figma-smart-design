@@ -67,14 +67,14 @@ export function SettingsTabs({ tabs }: { tabs: SettingsTab[] }) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       <TabList
         role="tablist"
         value={active}
         onChange={(v: string) => select(v)}
         layout="fill"
         aria-label="设置分区"
-        className="sticky top-0 z-10 rounded-[var(--radius-container)] border border-border bg-card p-1"
+        className="liquid-glass sticky top-0 z-10 rounded-2xl border border-glass-border p-1"
       >
         {tabs.map((tab) => (
           <Tab key={tab.id} value={tab.id} panelId={tab.id} label={tab.label} />

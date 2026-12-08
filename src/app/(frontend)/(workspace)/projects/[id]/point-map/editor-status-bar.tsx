@@ -146,7 +146,7 @@ export function PointMapStatusBar({
   return (
     <footer
       data-slot="point-map-statusbar"
-      className="flex h-8 shrink-0 flex-nowrap items-center justify-between gap-3 border-t border-border bg-background px-3 text-[11px] text-muted-foreground select-none"
+      className="liquid-glass flex h-8 shrink-0 flex-nowrap items-center justify-between gap-3 border-t border-glass-border px-3 text-[11px] text-muted-foreground select-none"
     >
       {/* 左侧画布状态 */}
       <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap">

@@ -43,26 +43,26 @@ export function Panel({
       <Card
         padding={0}
         className={cn(
-          'overflow-hidden border-0 bg-card text-card-foreground shadow-2xs ring-1 ring-border',
+          'overflow-hidden rounded-2xl border-0 bg-card text-card-foreground shadow-xs ring-1 ring-border',
           className,
         )}
       >
         {hasHeader ? (
-          <header className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border/70 px-5 py-3">
+          <header className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border/60 px-6 py-3.5">
             <div className="min-w-0">
               {title ? (
-                <Heading level={3} id={id} className="text-sm font-semibold">
+                <Heading level={3} id={id} className="text-[15px] font-semibold tracking-[-0.01em]">
                   {title}
                 </Heading>
               ) : null}
               {description ? (
-                <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+                <p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p>
               ) : null}
             </div>
             {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
           </header>
         ) : null}
-        <div className={cn(!flush && 'p-5', bodyClassName)}>{children}</div>
+        <div className={cn(!flush && 'p-6', bodyClassName)}>{children}</div>
       </Card>
     </section>
   )

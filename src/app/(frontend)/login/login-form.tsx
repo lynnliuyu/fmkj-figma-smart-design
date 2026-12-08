@@ -363,7 +363,7 @@ export function LoginForm({
               label="邮箱"
               isLabelHidden
               type="email"
-              controlClassName="h-10 rounded-lg pl-9"
+              controlClassName="h-10 rounded-[10px] pl-9"
               placeholder="name@example.com"
               autoComplete="email"
               inputMode="email"
@@ -402,7 +402,7 @@ export function LoginForm({
             label={'输入密码'}
             isLabelHidden
             type="password"
-            controlClassName="h-10 rounded-lg pl-9"
+            controlClassName="h-10 rounded-[10px] pl-9"
             placeholder="输入密码"
             autoComplete="current-password"
             value={password}
@@ -415,14 +415,14 @@ export function LoginForm({
       </div>
       <Button
         type="submit"
-        className="h-10 w-full rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
+        className="h-10 w-full rounded-[10px] bg-primary text-primary-foreground hover:bg-[#0077ED]"
         isDisabled={loading}
         isLoading={loading}
         icon={<LogIn />}
         label={loading ? '登录中' : '登录'}
       />
       {previewDemo ? (
-        <div className="space-y-2 rounded-xl border border-border/80 bg-muted/40 p-3 text-xs">
+        <div className="space-y-2 rounded-2xl bg-canvas/80 p-3.5 text-xs ring-1 ring-border">
           <div className="flex items-center justify-between text-muted-foreground">
             <span>预览环境快捷体验账号</span>
             <span className="font-mono text-xs">密码：demo1234</span>

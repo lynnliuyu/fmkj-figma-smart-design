@@ -19,37 +19,65 @@
    连带把 astryx.css 自带的层序声明 `@layer reset, astryx-base, astryx-theme;` 也提前，
    从而让上面那条层序语句失效（见 astryx-themes.ts 的说明）。 */
 @import '@astryxdesign/core/astryx.css';
-/* 2026-12-05（#291）：只保留本地品牌主题（繁梦紫）。官方 5 套主题的 theme.css / fonts.css
-   不再前置打包：fonts.css 会 @import Google Fonts 外链，5 套主题 CSS 也全部进主包。
+/* 2026-12-05（#291）：只保留本地品牌主题。2026-12-08（#369）：全面对齐 Apple HIG + Liquid Glass 双主题。
    主题由 src/astryx-themes.ts 统一登记。 */
 @import '../../themes/fanmeng/fanmeng.css';
 
-/* 主题 token 的字体指到本仓自托管字体（不再依赖任何第三方 CDN 的 fonts.css），
-   中文按 --font-sans 的顺序回退到苹方 / 冬青黑 / 微软雅黑 / 思源黑体。
-   同时覆写 neutral 继承下来的状态高亮默认亮蓝（#0074e2 → Linear #5E6AD2）。 */
+/* 主题 token 字体对齐 Apple SF Pro + PingFang SC，并在功能浮层与状态胶囊上应用 Apple System Semantic 规范。 */
 @layer astryx-theme {
   :root {
     --font-family-body: var(--font-sans);
     --font-family-heading: var(--font-sans);
   }
   [data-astryx-theme='fanmeng'] {
-    --astryx-theme-neutral-color-status-fill-accent: light-dark(#5e6ad2, #828fff);
+    --font-family-body: var(--font-sans);
+    --font-family-heading: var(--font-sans);
+    --astryx-theme-neutral-color-status-fill-accent: light-dark(#0071e3, #0a84ff);
   }
-  /* Soften status pills in both Light & Dark to subtle Linear hairline-tinted pills */
+  /* Apple System Semantic subtle status capsules */
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='warning'] {
-    background-color: light-dark(rgba(217, 119, 6, 0.1), rgba(245, 158, 11, 0.14));
-    color: light-dark(#92400e, #fbbf24);
-    box-shadow: inset 0 0 0 1px light-dark(rgba(217, 119, 6, 0.22), rgba(245, 158, 11, 0.28));
+    background-color: light-dark(rgb(255 149 0 / 0.12), rgb(255 159 10 / 0.16));
+    color: light-dark(#995700, #ffb340);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(255 149 0 / 0.22), rgb(255 159 10 / 0.28));
   }
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='success'] {
-    background-color: light-dark(rgba(5, 150, 105, 0.1), rgba(16, 185, 129, 0.14));
-    color: light-dark(#065f46, #34d399);
-    box-shadow: inset 0 0 0 1px light-dark(rgba(5, 150, 105, 0.22), rgba(16, 185, 129, 0.28));
+    background-color: light-dark(rgb(52 199 89 / 0.12), rgb(48 209 88 / 0.16));
+    color: light-dark(#1c7c36, #4cd964);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(52 199 89 / 0.24), rgb(48 209 88 / 0.28));
   }
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='info'] {
-    background-color: light-dark(rgba(94, 106, 210, 0.1), rgba(130, 143, 255, 0.16));
-    color: light-dark(#434bb8, #a5b0ff);
-    box-shadow: inset 0 0 0 1px light-dark(rgba(94, 106, 210, 0.22), rgba(130, 143, 255, 0.3));
+    background-color: light-dark(rgb(0 113 227 / 0.1), rgb(10 132 255 / 0.18));
+    color: light-dark(#0066cc, #66b0ff);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(0 113 227 / 0.2), rgb(10 132 255 / 0.3));
+  }
+  [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='destructive'],
+  [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='danger'] {
+    background-color: light-dark(rgb(255 59 48 / 0.12), rgb(255 69 58 / 0.16));
+    color: light-dark(#c7221b, #ff8a84);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(255 59 48 / 0.22), rgb(255 69 58 / 0.3));
+  }
+  /* Functional Layer ONLY: Liquid Glass material on floating menus, popovers, and selectors */
+  [data-astryx-theme='fanmeng']
+    :is(
+      .astryx-dropdown-menu,
+      .astryx-popover,
+      .astryx-context-menu,
+      .astryx-selector-popup,
+      .astryx-multi-selector-popup,
+      .astryx-complex-selector-popup,
+      .astryx-hover-card,
+      .astryx-more-menu,
+      .astryx-top-nav-menu,
+      .astryx-top-nav-mega-menu
+    ) {
+    background-color: var(--glass-bg);
+    backdrop-filter: blur(28px) saturate(1.45);
+    -webkit-backdrop-filter: blur(28px) saturate(1.45);
+    border-color: var(--glass-border);
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      0 14px 36px -8px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.52)),
+      0 2px 6px -1px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.28));
   }
 }
 
@@ -171,54 +199,48 @@
 }
 
 /*
- * 圆角（Untitled UI 节奏）：按钮 / 输入框 8px，菜单 10px，卡片 12px，弹窗与大面板 16px。
- * 阴影：带冷调的柔和投影，深色主题靠表面明度分层，阴影只做辅助。
- * 动效：统一指数缓出（out-quart），只动 transform / opacity。
+ * Apple HIG + Liquid Glass 几何与质感（#369）：
+ * 圆角：按钮 / 输入控件 10px，菜单 / 浮层 12px–16px，分组卡片 16px，抽屉 / 弹窗 20px。
+ * 阴影：Apple 轻羽级阴影与极细微 0.5px–1px 边界，深色模式依靠表面明度分级与内高光。
+ * 动效：Mac/iOS 弹簧指数缓出，只动 transform / opacity。
  */
 @theme {
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
   --radius-2xl: 16px;
   --radius-3xl: 20px;
   --radius-4xl: 24px;
   /*
-   * 语义别名：不再写死十六进制。
-   *
-   * `outline` 是**可交互控件的边界**（空态虚线框、费用按钮边框），属于 WCAG 2.1
-   * 「非文本对比度」范畴，必须 ≥3:1。不能借用 `--border-strong`（对卡片约 1.5:1）
-   * 或 `--input`（约 1.4:1）—— 那两个是装饰性分隔线，标准不同。
-   *
-   * 取值与实测（相对亮度按线性 sRGB 加权，逐面复算）：
-   *   浅色 `#838589`：对 background/card 3.70:1，对 muted/subtle 3.35–3.49:1
-   *   深色 `#787a7e`：对 background 4.46:1，对 card 4.24:1，对最亮的 accent 3.52:1
-   * 浅色与旧值 `#848489`（3.72:1）基本同观感；深色比旧值略亮，以覆盖 `accent` 填充面。
+   * 可交互控件边界（WCAG 2.1 非文本 ≥ 3:1）：
+   * Light #76767A（对比 #FFF 4.54:1，#F5F5F7 4.18:1）
+   * Dark  #636366（对比 #000 3.49:1，#1C1C1E 2.86 -> 用 #6C6C70 对 #1C1C1E 3.31:1）
    */
   --color-workspace-ink: var(--foreground);
   --color-workspace-ink-dark: var(--foreground);
   --color-workspace-paper: var(--card);
   --color-workspace-canvas-dark: var(--background);
   --color-workspace-panel-dark: var(--card);
-  --color-workspace-outline: #838793;
-  --color-workspace-outline-dark: #5e636e;
+  --color-workspace-outline: #76767a;
+  --color-workspace-outline-dark: #6c6c70;
   --color-workspace-icon-surface: var(--muted);
   --color-workspace-icon-surface-dark: var(--muted);
-  --shadow-2xs: 0 1px 1px 0 rgb(17 19 24 / 0.03);
-  --shadow-xs: 0 1px 2px 0 rgb(17 19 24 / 0.04);
-  --shadow-sm: 0 1px 3px 0 rgb(17 19 24 / 0.06), 0 1px 2px -1px rgb(17 19 24 / 0.04);
-  --shadow-md: 0 4px 10px -2px rgb(17 19 24 / 0.08), 0 2px 4px -2px rgb(17 19 24 / 0.04);
-  --shadow-lg: 0 12px 20px -4px rgb(17 19 24 / 0.1), 0 4px 8px -2px rgb(17 19 24 / 0.04);
-  --shadow-xl: 0 20px 28px -4px rgb(17 19 24 / 0.14), 0 8px 10px -4px rgb(17 19 24 / 0.05);
-  --inset-shadow-btn: inset 0 1px 0 0 rgb(255 255 255 / 0.18), inset 0 -1px 0 0 rgb(0 0 0 / 0.14);
-  --inset-shadow-btn-neutral: inset 0 -1px 0 0 rgb(17 19 24 / 0.05);
+  --shadow-2xs: 0 1px 1px 0 rgb(0 0 0 / 0.03);
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.04);
+  --shadow-sm: 0 2px 6px -1px rgb(0 0 0 / 0.06), 0 1px 2px -1px rgb(0 0 0 / 0.04);
+  --shadow-md: 0 8px 20px -4px rgb(0 0 0 / 0.08), 0 2px 6px -2px rgb(0 0 0 / 0.04);
+  --shadow-lg: 0 16px 32px -6px rgb(0 0 0 / 0.12), 0 4px 10px -2px rgb(0 0 0 / 0.05);
+  --shadow-xl: 0 24px 48px -8px rgb(0 0 0 / 0.16), 0 8px 16px -4px rgb(0 0 0 / 0.06);
+  --inset-shadow-btn: inset 0 1px 0 0 rgb(255 255 255 / 0.2), inset 0 -1px 0 0 rgb(0 0 0 / 0.1);
+  --inset-shadow-btn-neutral: inset 0 -1px 0 0 rgb(0 0 0 / 0.04);
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   /* 必须指向独立关键帧 workspace-enter（避开 tw-animate-css 的同名 enter），
      fill-mode 用 backwards：动画结束后 transform / filter 回到 none，
      否则 animate-enter 元素会留下 matrix/blur(0)，成为 fixed 后代的包含块。 */
-  --animate-enter: workspace-enter 420ms cubic-bezier(0.25, 1, 0.5, 1) backwards;
+  --animate-enter: workspace-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 /*
@@ -240,98 +262,109 @@
 }
 
 /*
- * Linear 浅/深双主题语义变量（#303 / LYN-60，见根目录 DESIGN.md）。
- * Light: #F6F7F7 canvas · #F5F6F6 topbar/rail · #FFFFFF card · #E4E6EB hairline · #5E6AD2 primary
- * Dark:  #08090A canvas · #0F1011 surface-1   · #141516 card · #23252A hairline · #5E6AD2 primary
+ * Apple HIG + Liquid Glass 浅/深双主题语义变量（#369）。
+ * Light: #F5F5F7 Grouped Canvas · #FFFFFF Card · rgb(0 0 0 / 0.06) Hairline · #0071E3 System Blue
+ * Dark:  #000000 OLED Canvas    · #1C1C1E Card · #2C2C2E Popover            · #0071E3/#0A84FF System Blue
  */
 :root {
   color-scheme: light;
   --font-sans:
-    var(--font-inter), 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC',
-    ui-sans-serif, sans-serif;
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', var(--font-inter), 'Noto Sans SC', ui-sans-serif,
+    sans-serif;
   --background: #ffffff;
-  --canvas: #f6f7f7;
-  --foreground: #111318;
-  --fg-secondary: #3c414b;
+  --canvas: #f5f5f7;
+  --foreground: #1d1d1f;
+  --fg-secondary: #424245;
   --card: #ffffff;
-  --card-foreground: #111318;
+  --card-foreground: #1d1d1f;
   --popover: #ffffff;
-  --popover-foreground: #111318;
-  --primary: #5e6ad2;
+  --popover-foreground: #1d1d1f;
+  --primary: #0071e3;
   --primary-foreground: #ffffff;
-  --secondary: #f5f6f6;
-  --secondary-foreground: #111318;
-  --muted: #eceef2;
-  --muted-foreground: #6c727f;
-  --subtle: #f5f6f6;
-  --accent: #eceef2;
-  --accent-foreground: #111318;
-  --border: #e4e6eb;
-  --border-strong: #d0d4df;
-  --input: #d0d4df;
-  --ring: #5e6ad2;
-  --sidebar: #f5f6f6;
-  --sidebar-foreground: #111318;
-  --sidebar-primary: #5e6ad2;
+  --secondary: #f5f5f7;
+  --secondary-foreground: #1d1d1f;
+  --muted: #e8e8ed;
+  --muted-foreground: #6e6e73;
+  --subtle: #f5f5f7;
+  --accent: #e8e8ed;
+  --accent-foreground: #1d1d1f;
+  --border: rgb(0 0 0 / 0.06);
+  --border-strong: rgb(0 0 0 / 0.12);
+  --input: rgb(0 0 0 / 0.14);
+  --ring: #0071e3;
+  --sidebar: rgb(245 245 247 / 0.78);
+  --sidebar-solid: #f5f5f7;
+  --sidebar-foreground: #1d1d1f;
+  --sidebar-primary: #0071e3;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #ffffff;
+  --sidebar-accent: rgb(0 0 0 / 0.05);
   --sidebar-active-bg: #ffffff;
-  --sidebar-accent-foreground: #111318;
-  --sidebar-border: #e4e6eb;
-  --sidebar-ring: #5e6ad2;
-  --destructive: #e5484d;
-  --destructive-strong: #c92a30;
-  --success: #27a644;
-  --warning: #d9822b;
-  --chart-1: #5e6ad2;
-  --chart-2: #27a644;
-  --chart-3: #828fff;
-  --chart-4: #d9822b;
-  --chart-5: #e5484d;
-  --radius: 0.5rem;
+  --sidebar-accent-foreground: #1d1d1f;
+  --sidebar-border: rgb(0 0 0 / 0.06);
+  --sidebar-ring: #0071e3;
+  --glass-bg: rgb(255 255 255 / 0.74);
+  --glass-topbar: rgb(245 245 247 / 0.78);
+  --glass-border: rgb(0 0 0 / 0.08);
+  --glass-specular: rgb(255 255 255 / 0.78);
+  --destructive: #ff3b30;
+  --destructive-strong: #d70015;
+  --success: #34c759;
+  --warning: #ff9500;
+  --chart-1: #0071e3;
+  --chart-2: #34c759;
+  --chart-3: #5ac8fa;
+  --chart-4: #ff9500;
+  --chart-5: #ff3b30;
+  --radius: 0.625rem;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #08090a;
-  --canvas: #08090a;
-  --foreground: #f7f8f8;
-  --fg-secondary: #d0d6e0;
-  --card: #141516;
-  --card-foreground: #f7f8f8;
-  --popover: #18191a;
-  --popover-foreground: #f7f8f8;
-  --primary: #5e6ad2;
+  --background: #000000;
+  --canvas: #000000;
+  --foreground: #f5f5f7;
+  --fg-secondary: #d1d1d6;
+  --card: #1c1c1e;
+  --card-foreground: #f5f5f7;
+  --popover: #2c2c2e;
+  --popover-foreground: #f5f5f7;
+  --primary: #0071e3;
   --primary-foreground: #ffffff;
-  --secondary: #18191a;
-  --secondary-foreground: #f7f8f8;
-  --muted: #18191a;
-  --muted-foreground: #8a8f98;
-  --subtle: #141516;
-  --accent: #191a1b;
-  --accent-foreground: #f7f8f8;
-  --border: #23252a;
-  --border-strong: #34343a;
-  --input: #34343a;
-  --ring: #828fff;
-  --sidebar: #0f1011;
-  --sidebar-foreground: #f7f8f8;
-  --sidebar-primary: #5e6ad2;
+  --secondary: #2c2c2e;
+  --secondary-foreground: #f5f5f7;
+  --muted: #2c2c2e;
+  --muted-foreground: #98989d;
+  --subtle: #1c1c1e;
+  --accent: #2c2c2e;
+  --accent-foreground: #f5f5f7;
+  --border: rgb(255 255 255 / 0.09);
+  --border-strong: rgb(255 255 255 / 0.16);
+  --input: rgb(255 255 255 / 0.18);
+  --ring: #0a84ff;
+  --sidebar: rgb(28 28 30 / 0.76);
+  --sidebar-solid: #1c1c1e;
+  --sidebar-foreground: #f5f5f7;
+  --sidebar-primary: #0a84ff;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #18191a;
-  --sidebar-active-bg: #18191a;
-  --sidebar-accent-foreground: #f7f8f8;
-  --sidebar-border: #23252a;
-  --sidebar-ring: #828fff;
-  --destructive: #f26368;
-  --destructive-strong: #ff8a8e;
-  --success: #27a644;
-  --warning: #e5a93c;
-  --chart-1: #828fff;
-  --chart-2: #27a644;
-  --chart-3: #5e6ad2;
-  --chart-4: #e5a93c;
-  --chart-5: #f26368;
+  --sidebar-accent: rgb(255 255 255 / 0.08);
+  --sidebar-active-bg: rgb(255 255 255 / 0.13);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.08);
+  --sidebar-ring: #0a84ff;
+  --glass-bg: rgb(36 36 38 / 0.74);
+  --glass-topbar: rgb(28 28 30 / 0.78);
+  --glass-border: rgb(255 255 255 / 0.12);
+  --glass-specular: rgb(255 255 255 / 0.14);
+  --destructive: #ff453a;
+  --destructive-strong: #ff6961;
+  --success: #30d158;
+  --warning: #ff9f0a;
+  --chart-1: #0a84ff;
+  --chart-2: #30d158;
+  --chart-3: #64d2ff;
+  --chart-4: #ff9f0a;
+  --chart-5: #ff453a;
 }
 
 /*
@@ -800,25 +833,34 @@ html:has([data-warm-blueprint]) ::selection,
  */
 
 /*
- * 侧边栏选中项：默认的 --sidebar-accent 在几套主题里都偏浅（约 oklch 0.95~0.96），
- * 实测和未选中项几乎分不出，用户看不出自己在哪一页。这里统一加深一级，
- * 并给文字一个更实的字重，保证「当前页」一眼可辨。
+ * 侧边栏选中项（Apple macOS Source List 柔胶囊选态，无硬边框）。
  */
-[data-slot='sidebar-menu-button'][data-active='true'] {
+[data-slot='sidebar-menu-button'][data-active='true'],
+.desktop-sidebar .astryx-side-nav-item[data-selected='true'] {
   background: var(--sidebar-active-bg, var(--sidebar-accent)) !important;
   color: var(--sidebar-accent-foreground) !important;
   font-weight: 500;
+  border-radius: 10px;
+  box-shadow: light-dark(0 1px 2px rgb(0 0 0 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.08));
+}
+
+.desktop-sidebar .astryx-side-nav-item {
+  border-radius: 10px;
+  transition:
+    background-color 140ms var(--ease-out-quart),
+    color 140ms var(--ease-out-quart);
+}
+
+.desktop-sidebar .astryx-side-nav-item[data-selected='true'] svg {
+  color: var(--color-icon-accent) !important;
+}
+
+.desktop-sidebar .astryx-side-nav-section {
+  gap: 2px;
 }
 
 /*
  * 屏幕上的文档预览：给纸张一个明确的边界（而不是一条看不见尽头的长白条）。
- *
- * 打印时由 @media print 的 @page 接管（见文件上方），这里只影响屏幕。
- * 需求来源：视觉评审指出「合同正文、签字区和报价附件连成一张超长白纸，
- * 屏幕预览没有清晰纸张分页」——用户看不出这份文档有几页、页面在哪结束。
- *
- * 做法：给文档根节点加轻微的纸张投影 + 圆角，外面留出灰底间隙；
- * 页码与真实分页仍由浏览器打印引擎决定，屏幕侧不伪造分页线。
  */
 @media screen {
   /* DocArticle（A4 纵向文档：合同 / 报价单 / 交底 / 勘测单） */
@@ -839,11 +881,6 @@ html:has([data-warm-blueprint]) ::selection,
 
 /*
  * 产品库画廊的列宽（issue #297）：1440 桌面 4 列、1280 笔记本 3 列、手机 2 列。
- *
- * 为什么不用 `xl:grid-cols-4`：1280 就已经是 xl，卡片会被压到 240px 以下，
- * 产品图看不清；为什么不用自定义 breakpoint 变体（`@theme` 的 `--breakpoint-*`）：
- * 实测它会被排在 `md:` 之前，同权重下 `md:grid-cols-3` 反而赢。
- * 这段是未分层（unlayered）CSS，稳定盖在 Tailwind 的 utilities 层之上。
  */
 @media (min-width: 1360px) {
   .product-gallery-grid {
@@ -852,20 +889,34 @@ html:has([data-warm-blueprint]) ::selection,
 }
 
 /*
- * 桌面融合顶栏与可折叠细侧栏（#303 / LYN-60，见 DESIGN.md）。
- * 工作台统一为 40px 单层顶栏 + 220px/52px 侧栏 + 1px 发丝边界；
- * DesktopChromeBridge 在桌面端写入 data-desktop-platform，按平台自动让出窗口按钮安全区。
+ * 桌面融合顶栏、半透明侧栏与 Liquid Glass 功能浮层（#369 Apple HIG）。
+ * 严格两层隔离：
+ *   - 功能层（侧栏、顶栏、命令面板、下拉菜单、AI 抽屉、画布工具条）使用 Liquid Glass 毛玻璃；
+ *   - 内容层（画布底、卡片、表格）保持纯正不透明表面，禁止叠加模糊。
  */
 
+.liquid-glass {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(1.45);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  border-color: var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    var(--shadow-sm);
+}
+
 .desktop-sidebar {
-  width: 220px;
-  min-width: 220px;
+  width: 224px;
+  min-width: 224px;
   background: var(--sidebar);
+  backdrop-filter: blur(28px) saturate(1.4);
+  -webkit-backdrop-filter: blur(28px) saturate(1.4);
+  border-right: 1px solid var(--sidebar-border);
 }
 
 .desktop-sidebar[data-collapsed='true'] {
-  width: 52px;
-  min-width: 52px;
+  width: 56px;
+  min-width: 56px;
 }
 
 /* 拖动条：空白处拖动窗口，双击最大化 / 还原由系统按 app-region 处理。 */
@@ -895,14 +946,17 @@ html:has([data-warm-blueprint]) ::selection,
   app-region: no-drag;
 }
 
-/* 工作台融合顶栏：全端统一 40px 单层高度与 1px Linear 发丝底线。 */
+/* 工作台融合顶栏：全端统一 40px 单层高度（对齐原生红黄绿与覆盖层），Liquid Glass 透光与柔和卷边 */
 .desktop-topbar {
   height: 40px;
   min-height: 40px;
   padding-block: 0;
   padding-inline: 12px;
   border-bottom: 1px solid var(--border);
-  background: var(--sidebar);
+  background: var(--glass-topbar);
+  backdrop-filter: blur(28px) saturate(1.45);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: inset 0 1px 0 var(--glass-specular);
 }
 
 /* 40px 高度里不堆副标题行。 */
@@ -930,13 +984,22 @@ html:has([data-warm-blueprint]) ::selection,
   padding-inline-end: 144px;
 }
 
-.desktop-sidebar {
-  border-right: 1px solid var(--sidebar-border);
+/* Apple 分组卡片质感：纯正表面 + 轻羽阴影 + 深色顶部细微高光（内容层不加 blur） */
+[data-slot='workspace-page'] .astryx-card {
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+}
+.dark [data-slot='workspace-page'] .astryx-card {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 2px 8px rgb(0 0 0 / 0.24);
 }
 
-/* 深色模式下卡片顶部微画素高光 edge（Linear 特征，不加多余渐变/大投影）。 */
-.dark [data-slot='workspace-page'] .astryx-card {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045);
+/* 右侧 AI / 快捷操作面板：Liquid Glass 半透明浮层质感 */
+[data-slot='ai-dock-panel'] {
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(1.45);
+  -webkit-backdrop-filter: blur(28px) saturate(1.45);
 }
 
 /* 登录页没有工作台外壳，页头自身就是拖动条，同样按平台留出安全边距。 */
@@ -944,6 +1007,9 @@ html:has([data-warm-blueprint]) ::selection,
   height: 40px;
   padding-block: 0;
   border-bottom: 1px solid var(--border);
+  background: var(--glass-topbar);
+  backdrop-filter: blur(24px) saturate(1.35);
+  -webkit-backdrop-filter: blur(24px) saturate(1.35);
 }
 
 /* 产品详情抽屉从 40px 融合顶栏下方展开，确保顶栏 AI / 命令面板入口永不被遮挡。 */
@@ -953,11 +1019,79 @@ dialog.product-detail-drawer {
   max-height: calc(100dvh - 2.5rem) !important;
 }
 
-/* ⌘K 命令面板采用顶层模态 dialog 居上弹出，可覆盖非模态详情抽屉且不遮挡主视野。 */
+/* ⌘K 命令面板采用 Apple Liquid Glass 居中浮层 */
 dialog.command-palette-dialog {
   margin-top: 15vh !important;
   margin-bottom: auto !important;
-  border: 1px solid var(--border) !important;
-  background: var(--popover) !important;
+  border-radius: 20px !important;
+  border: 1px solid var(--glass-border) !important;
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(32px) saturate(1.5) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(1.5) !important;
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    0 24px 60px -12px light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.65)) !important;
   color: var(--popover-foreground) !important;
+}
+
+/* macOS / Apple 无障碍降级：降低透明度 / 增强对比度 / 减少动态效果 */
+@media (prefers-reduced-transparency: reduce) {
+  .liquid-glass,
+  .desktop-topbar,
+  .desktop-sidebar,
+  [data-slot='ai-dock-panel'],
+  [data-desktop-platform] .desktop-login-header,
+  dialog.command-palette-dialog,
+  [data-astryx-theme='fanmeng']
+    :is(
+      .astryx-dropdown-menu,
+      .astryx-popover,
+      .astryx-context-menu,
+      .astryx-selector-popup,
+      .astryx-multi-selector-popup,
+      .astryx-complex-selector-popup,
+      .astryx-hover-card,
+      .astryx-more-menu,
+      .astryx-top-nav-menu,
+      .astryx-top-nav-mega-menu
+    ) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: var(--popover) !important;
+  }
+  .desktop-sidebar,
+  .desktop-topbar {
+    background-color: var(--sidebar-solid) !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border: rgb(0 0 0 / 0.18);
+    --border-strong: rgb(0 0 0 / 0.34);
+    --glass-border: rgb(0 0 0 / 0.24);
+  }
+  .dark {
+    --border: rgb(255 255 255 / 0.22);
+    --border-strong: rgb(255 255 255 / 0.38);
+    --glass-border: rgb(255 255 255 / 0.28);
+  }
+  .liquid-glass,
+  .desktop-topbar,
+  .desktop-sidebar,
+  [data-slot='ai-dock-panel'],
+  dialog.command-palette-dialog {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: var(--popover) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='workspace-page'] > :not(.full-bleed-page):not(.project-header),
+  [data-animate],
+  [class*='animate-'] {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
 }

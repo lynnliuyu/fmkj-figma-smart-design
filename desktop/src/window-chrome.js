@@ -12,19 +12,19 @@
 const TITLE_BAR_HEIGHT = 40
 
 /**
- * Linear 浅色与深色两套原生覆盖层配色（与根 DESIGN.md / styles.css 严格一致）。
- * Light: topbar/sidebar #f5f6f6 + ink #111318
- * Dark:  topbar/sidebar #0f1011 + ink #f7f8f8
+ * Apple HIG 浅色与深色两套原生覆盖层配色（与 styles.css 的 Apple tokens 严格一致）。
+ * Light: topbar/sidebar #f5f5f7 + ink #1d1d1f
+ * Dark:  topbar/sidebar #1c1c1e + ink #f5f5f7
  */
 const TITLE_BAR_THEMES = Object.freeze({
-  light: Object.freeze({ color: '#f5f6f6', symbolColor: '#111318' }),
-  dark: Object.freeze({ color: '#0f1011', symbolColor: '#f7f8f8' }),
+  light: Object.freeze({ color: '#f5f5f7', symbolColor: '#1d1d1f' }),
+  dark: Object.freeze({ color: '#1c1c1e', symbolColor: '#f5f5f7' }),
 })
 
 /** 窗口启动/创建底色（与 Light --canvas / Dark --canvas 一致，消除切屏闪黑/闪白）。 */
 const WINDOW_BACKGROUNDS = Object.freeze({
-  light: '#f6f7f7',
-  dark: '#08090a',
+  light: '#f5f5f7',
+  dark: '#000000',
 })
 
 /** 只接受 light / dark，其它一律 null（IPC 边界不信任网页传值）。 */

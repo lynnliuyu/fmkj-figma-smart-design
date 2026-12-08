@@ -46,14 +46,14 @@ export default async function LoginPage({
   const initialCode = typeof code === 'string' ? code.trim().toUpperCase().slice(0, 40) : ''
 
   return (
-    <div className="flex min-h-svh flex-col bg-background text-foreground">
+    <div className="flex min-h-svh flex-col bg-canvas text-foreground">
       <header className="desktop-login-header desktop-drag-region flex h-14 shrink-0 items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link href="/" aria-label={`${APP_NAME} 首页`} className="rounded-md">
+        <Link href="/" aria-label={`${APP_NAME} 首页`} className="rounded-lg">
           <BrandLogo className="h-7 w-auto" />
         </Link>
         <Link
           href="/"
-          className="inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground"
+          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
         >
           <ArrowLeft aria-hidden className="size-3.5" />
           返回首页
@@ -61,8 +61,8 @@ export default async function LoginPage({
       </header>
 
       <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6">
-        <div className="flex w-full max-w-[380px] flex-col gap-5">
-          <div className="w-full rounded-xl border border-border bg-card p-6 sm:p-7">
+        <div className="flex w-full max-w-[400px] flex-col gap-5">
+          <div className="w-full rounded-[20px] bg-card p-6 shadow-md ring-1 ring-border sm:p-8 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_16px_40px_rgb(0_0_0/0.45)]">
             <LoginForm
               redirectTo={redirectTo}
               qrAvailable={qrLoginAvailable()}

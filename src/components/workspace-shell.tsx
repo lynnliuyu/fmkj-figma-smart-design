@@ -178,7 +178,7 @@ function WorkspaceShellInner({
           immersiveFullscreen ? undefined : (
             <TopNav
               label="工作台导航"
-              className="desktop-topbar desktop-drag-region border-b border-border bg-sidebar"
+              className="desktop-topbar desktop-drag-region border-b border-border"
               heading={
                 <TopNavHeading
                   className="desktop-topbar-heading"
@@ -194,7 +194,7 @@ function WorkspaceShellInner({
                     onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
                     aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
                     title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
                   >
                     <PanelLeft className="size-3.5" />
                   </button>
@@ -204,7 +204,7 @@ function WorkspaceShellInner({
                       onClick={() => navigateHistory('back')}
                       aria-label="后退"
                       title="后退"
-                      className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
                     >
                       <ArrowLeft className="size-3.5" />
                     </button>
@@ -213,12 +213,12 @@ function WorkspaceShellInner({
                       onClick={() => navigateHistory('forward')}
                       aria-label="前进"
                       title="前进"
-                      className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
                     >
                       <ArrowRight className="size-3.5" />
                     </button>
                   </div>
-                  <span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
+                  <span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-border/80" />
                   {inProject ? (
                     <div className="flex min-w-0 items-center gap-1.5">
                       <GuardedLink
@@ -240,14 +240,17 @@ function WorkspaceShellInner({
                       {projectChrome.demo ? (
                         <Badge
                           variant="neutral"
-                          className="h-4 px-1 text-[10px] font-normal text-muted-foreground"
+                          className="h-4 px-1.5 text-[10px] font-normal text-muted-foreground"
                           label="示例"
                         />
                       ) : null}
                       {projectChrome.archived ? (
-                        <Badge variant="neutral" className="h-4 px-1 text-[10px]" label="归档" />
+                        <Badge variant="neutral" className="h-4 px-1.5 text-[10px]" label="归档" />
                       ) : null}
-                      <nav aria-label="项目阶段" className="ml-2 flex items-center gap-0.5">
+                      <nav
+                        aria-label="项目阶段"
+                        className="ml-2 flex items-center gap-0.5 rounded-full bg-foreground/[0.06] p-0.5 dark:bg-white/[0.08]"
+                      >
                         {PROJECT_SECTIONS.map((section) => {
                           const isActive = section.key === activePhase
                           return (
@@ -256,10 +259,10 @@ function WorkspaceShellInner({
                               href={sectionHref(projectChrome.projectId, section.key)}
                               aria-current={isActive ? 'page' : undefined}
                               className={cn(
-                                'rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors',
+                                'rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150',
                                 isActive
-                                  ? 'bg-background text-foreground shadow-2xs ring-1 ring-border/75'
-                                  : 'text-muted-foreground hover:bg-accent/70 hover:text-foreground',
+                                  ? 'bg-background text-foreground shadow-xs dark:bg-white/[0.15] dark:text-white'
+                                  : 'text-muted-foreground hover:text-foreground',
                               )}
                             >
                               {section.label}
@@ -280,20 +283,20 @@ function WorkspaceShellInner({
                     onClick={() => setCmdOpen(true)}
                     aria-label="打开命令面板"
                     data-slot="cmdk-trigger"
-                    className="flex h-7 w-56 items-center justify-between gap-2 rounded-md border border-border bg-background/85 px-2.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground lg:w-64"
+                    className="flex h-7 w-56 items-center justify-between gap-2 rounded-full border border-border/80 bg-background/75 px-3 text-xs text-muted-foreground backdrop-blur-sm transition-colors hover:border-border-strong hover:text-foreground dark:bg-white/[0.06] lg:w-64"
                   >
                     <span className="flex items-center gap-1.5 truncate">
                       <Search aria-hidden className="size-3.5 shrink-0" />
                       <span>搜索或跳转…</span>
                     </span>
-                    <kbd className="rounded border border-border bg-secondary px-1 py-0.5 font-mono text-[10px] leading-none">
+                    <kbd className="rounded-full bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] leading-none dark:bg-white/10">
                       ⌘K
                     </kbd>
                   </button>
                 )
               }
               endContent={
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   {inProject ? (
                     <>
                       <ProjectShareDialog
@@ -307,7 +310,7 @@ function WorkspaceShellInner({
                         onClick={() => setCmdOpen(true)}
                         aria-label="打开命令面板"
                         data-slot="cmdk-trigger"
-                        className="hidden h-7 items-center gap-1 rounded-md border border-border bg-background/85 px-2 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground sm:inline-flex"
+                        className="hidden h-7 items-center gap-1.5 rounded-full border border-border/80 bg-background/75 px-2.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground dark:bg-white/[0.06] sm:inline-flex"
                       >
                         <Search aria-hidden className="size-3" />
                         <kbd className="font-mono text-[10px] leading-none">⌘K</kbd>
@@ -327,13 +330,16 @@ function WorkspaceShellInner({
                         toggleRightPanel('ai')
                       }}
                       className={cn(
-                        'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium whitespace-nowrap transition-colors',
+                        'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors',
                         aiOpen
-                          ? 'border-border-strong bg-accent text-foreground'
-                          : 'border-border bg-background/80 text-muted-foreground hover:border-border-strong hover:text-foreground',
+                          ? 'border-primary/30 bg-primary/12 text-[#0066CC] dark:text-[#66B0FF]'
+                          : 'border-border/80 bg-background/75 text-muted-foreground hover:border-border-strong hover:text-foreground dark:bg-white/[0.06]',
                       )}
                     >
-                      <Sparkles aria-hidden className="size-3.5 text-primary" />
+                      <Sparkles
+                        aria-hidden
+                        className="size-3.5 text-[#0071E3] dark:text-[#0A84FF]"
+                      />
                       <span>{localOnly ? '操作' : 'AI'}</span>
                     </button>
                   ) : null}
@@ -346,7 +352,7 @@ function WorkspaceShellInner({
         sideNav={
           immersiveFullscreen ? undefined : (
             <AppSidebar
-              className="desktop-sidebar bg-sidebar md:border-r md:border-sidebar-border"
+              className="desktop-sidebar md:border-r md:border-sidebar-border"
               user={user}
               brand={brand}
               plugins={plugins}
@@ -359,7 +365,7 @@ function WorkspaceShellInner({
         <div
           data-slot="workspace-body"
           className={cn(
-            'flex w-full items-stretch',
+            'flex w-full items-stretch bg-canvas',
             immersiveFullscreen ? 'h-dvh overflow-hidden' : 'min-h-full',
           )}
         >
@@ -369,7 +375,7 @@ function WorkspaceShellInner({
               'flex min-w-0 flex-1 flex-col',
               immersiveFullscreen
                 ? 'h-full w-full overflow-hidden p-0'
-                : 'mx-auto w-full max-w-[1360px] gap-5 px-5 py-5 md:px-7 md:py-6',
+                : 'mx-auto w-full max-w-[1360px] gap-6 px-6 py-6 md:px-8 md:py-7',
             )}
           >
             {children}
@@ -385,7 +391,7 @@ function WorkspaceShellInner({
               hidden={!aiOpen}
               inert={!aiOpen}
               className={cn(
-                'flex shrink-0 flex-col border-l border-border bg-sidebar outline-none',
+                'flex shrink-0 flex-col border-l border-glass-border outline-none',
                 'fixed inset-y-10 right-0 z-40 w-[min(22rem,100vw)] shadow-xl lg:sticky lg:top-0 lg:z-auto lg:h-[calc(100dvh-2.5rem)] lg:w-[340px] lg:shadow-none',
                 !aiOpen && 'hidden',
               )}

@@ -133,8 +133,8 @@ export function ProjectOverview({
         </div>
       </header>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
+      <div className="grid gap-5 lg:grid-cols-3">
+        <div className="flex min-w-0 flex-col gap-5 lg:col-span-2">
           <Panel
             id="overview-customer"
             title="客户与房屋"
@@ -142,7 +142,7 @@ export function ProjectOverview({
             /* 现场勘测：目前只有一份勘测确认单（Beta），入口放在基础资料区 */
             actions={<BetaDocLink label="现场勘测" href={`/print/projects/${data.id}/survey`} />}
           >
-            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 px-5 py-4">
+            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 px-6 py-4">
               <div className="min-w-0">
                 <p className="text-xs text-muted-foreground">客户</p>
                 <p
@@ -165,7 +165,7 @@ export function ProjectOverview({
                 <span className="text-sm text-muted-foreground">未填写电话</span>
               )}
             </div>
-            <dl className="grid gap-4 border-t border-border/70 px-5 py-4 sm:grid-cols-2">
+            <dl className="grid gap-4 border-t border-border/60 px-6 py-4 sm:grid-cols-2">
               <Field label="小区 / 楼盘" value={data.community} />
               <Field label="房号 / 详细地址" value={data.address} />
             </dl>
@@ -173,7 +173,7 @@ export function ProjectOverview({
 
           <Panel id="overview-notes" title="备注与需求" flush>
             {data.needSummary ? (
-              <div className="border-b border-border/70 px-5 py-4">
+              <div className="border-b border-border/60 px-6 py-4">
                 <p className="text-xs font-medium tracking-wide text-muted-foreground">
                   业主需求摘要
                 </p>
@@ -183,11 +183,11 @@ export function ProjectOverview({
               </div>
             ) : null}
             {data.notes ? (
-              <p className="px-5 py-4 text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
+              <p className="px-6 py-4 text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
                 {data.notes}
               </p>
             ) : (
-              <p className="px-5 py-4 text-sm text-muted-foreground">
+              <p className="px-6 py-4 text-sm text-muted-foreground">
                 还没有备注。可以记录常住成员、装修阶段、客户偏好或网络条件
                 {readOnly ? '' : '，点「编辑信息」添加'}。
               </p>
@@ -195,7 +195,7 @@ export function ProjectOverview({
           </Panel>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-5">
           <Panel id="overview-config" title="方案配置">
             <dl className="grid gap-4">
               <Field label="主平台" value={data.platform} />

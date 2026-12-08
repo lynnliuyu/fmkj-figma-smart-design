@@ -762,9 +762,9 @@ export function QuoteEditor({
         </div>
       ) : null}
 
-      {/* Untitled UI + IBM Carbon 顶部报价概览与 4 格 KPI 指标条 */}
-      <div className="overflow-hidden rounded-xl border border-border bg-background shadow-2xs">
-        <div className="grid gap-4 border-b border-border p-4 sm:p-5 md:grid-cols-[1fr_11rem]">
+      {/* Apple Numbers 风格顶部报价概览与 4 格 KPI 指标条 */}
+      <div className="overflow-hidden rounded-2xl border-0 bg-card shadow-xs ring-1 ring-border">
+        <div className="grid gap-4 border-b border-border/60 p-5 sm:p-6 md:grid-cols-[1fr_11rem]">
           <Field label="报价方案名称" inputID="title">
             <TextInput
               label={'title'}
@@ -773,7 +773,7 @@ export function QuoteEditor({
               value={quote.title}
               isDisabled={readOnly}
               onChange={(v) => update({ title: v })}
-              controlClassName="h-9 border-border bg-subtle/50 text-base font-semibold text-foreground focus-visible:bg-background"
+              controlClassName="h-9 rounded-[10px] border-border bg-subtle/60 text-base font-semibold text-foreground focus-visible:bg-background"
             />
           </Field>
           <Field label="报价状态" inputID="status">
@@ -787,13 +787,13 @@ export function QuoteEditor({
               options={QUOTE_STATUSES.map((s) => ({ value: s.value, label: s.label }))}
               isDisabled={readOnly}
               onChange={(v) => update({ status: v })}
-              controlClassName="h-9 border-border bg-subtle/50 text-xs font-medium"
+              controlClassName="h-9 rounded-[10px] border-border bg-subtle/60 text-xs font-medium"
             />
           </Field>
         </div>
 
         {/* 4 格核心数据指标条 */}
-        <div className="grid grid-cols-2 divide-x divide-y divide-border bg-subtle/50 sm:grid-cols-4 sm:divide-y-0">
+        <div className="grid grid-cols-2 divide-x divide-y divide-border/60 bg-subtle/40 sm:grid-cols-4 sm:divide-y-0">
           <div className="px-4 py-3 sm:px-5">
             <div className="text-xs font-medium text-muted-foreground">设备总件数</div>
             <div className="mt-1 flex items-baseline gap-1.5">
