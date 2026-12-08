@@ -27,7 +27,7 @@ export const roomInsightsAiSpec: PluginAiSpec = {
       title: '房间智能分析',
       description:
         '读取当前关联项目的房间点位配置：每个房间的设备、配置完整度评分、缺少的必备/推荐设备和推荐联动场景。',
-      cost: 0.5,
+      creditCost: 0.5,
       permissions: ['point-map:read'],
       scope: 'project',
       mutates: false,

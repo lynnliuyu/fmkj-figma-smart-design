@@ -25,7 +25,7 @@ export const smartSelectAiSpec: PluginAiSpec = {
       title: '智能选型',
       description:
         '按项目主平台和档次（economy 经济 / standard 标准 / premium 高端），为当前关联项目点位图里用到的设备类型匹配默认型号。当 apply=true 时，会直接把选型结果写入该项目的默认型号。',
-      cost: 2,
+      creditCost: 2,
       permissions: ['catalog:read', 'defaults:write'],
       scope: 'project',
       mutates: true,

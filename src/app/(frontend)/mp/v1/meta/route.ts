@@ -1,4 +1,5 @@
 import { AREA_TYPES } from '@/lib/area-types'
+import { getWorkspaceAiModels } from '@/lib/ai-models-cache'
 import { getCompanyInfo } from '@/lib/cached-data'
 import { CONTRACT_STATUSES } from '@/lib/contracts'
 import { DEVICE_CATEGORIES, DEVICE_TYPE_ORDER } from '@/lib/device-types'
@@ -16,7 +17,11 @@ import { getPluginFlags } from '@/plugins/state'
 
 /** 字典与配置：设备类别和类型、平台、状态、点位范围、AI 模型和模板、已启用插件、公司抬头。 */
 export const GET = mpRoute(async ({ user }) => {
-  const [company, flags] = await Promise.all([getCompanyInfo(user.id), getPluginFlags(user.id)])
+  const [company, aiModels, flags] = await Promise.all([
+    getCompanyInfo(user.id),
+    getWorkspaceAiModels(),
+    getPluginFlags(user.id),
+  ])
   return ok({
     categories: DEVICE_CATEGORIES.map((c) => ({
       slug: c.slug,
@@ -52,7 +57,7 @@ export const GET = mpRoute(async ({ user }) => {
       prompt: t.promptTemplate,
     })),
     plugins: PLUGINS.filter((p) => flags[p.id]).map((p) => ({ id: p.id, name: p.name })),
-    ai: aiConfigured(company.aiModels),
+    ai: aiConfigured(aiModels),
     wechatLogin: wechatConfigured(),
     company: {
       name: company.name,

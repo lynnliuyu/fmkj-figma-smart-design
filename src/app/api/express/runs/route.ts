@@ -1,4 +1,4 @@
-import { rejectCrossOrigin } from '@/lib/ai-channels-http'
+import { rejectCrossOrigin } from '@/lib/same-origin'
 import { appAuth } from '@/lib/app-auth'
 import { createAndRunExpressPlan, type ExpressImageInput } from '@/lib/express-runner'
 

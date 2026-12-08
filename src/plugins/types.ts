@@ -54,6 +54,22 @@ export type PluginId =
   | 'cad-editor'
   | 'twin-3d'
 
+/** 全部已就绪插件 ID（供 state.ts 独立读取插件开关，无需间接加载 ai-catalog）。 */
+export const READY_PLUGIN_IDS: readonly PluginId[] = [
+  'ai-copilot',
+  'doc-styles',
+  'proposal',
+  'room-insights',
+  'smart-select',
+  'ai-import',
+  'dwg-import',
+  'after-sales',
+  'ha-mcp',
+  'business-card',
+  'cad-editor',
+  'twin-3d',
+]
+
 /** 项目阶段：能力中心按阶段筛选、项目里的插件入口共用 */
 export const PLUGIN_STAGES = [
   {

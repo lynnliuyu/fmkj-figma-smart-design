@@ -35,9 +35,9 @@ export type ModelPricing = {
   offPeak: PricePerMillion
 }
 
-/** 工具调用费用：直接从各插件注册的 AiToolSpec.cost 自动汇总，未列出的按 DEFAULT_TOOL_COST。 */
+/** 工具调用费用：直接从各插件注册的 AiToolSpec.creditCost 自动汇总，未列出的按 DEFAULT_TOOL_COST。 */
 export const TOOL_COSTS: Record<string, number> = Object.fromEntries(
-  allAiToolSpecs().map((t) => [t.name, t.cost]),
+  allAiToolSpecs().map((t) => [t.name, t.creditCost]),
 )
 export const DEFAULT_TOOL_COST = 0.5
 

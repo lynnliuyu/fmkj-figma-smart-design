@@ -27,7 +27,7 @@ export const proposalAiSpec: PluginAiSpec = {
       title: '方案模板智能推荐',
       description:
         '根据业主画像（如别墅高净值、年轻数码家庭、原木风、新中式）、沟通时机（首次沟通、比价阶段、签约汇报）推荐最匹配的方案模板，并返回项目方案预览链接。',
-      cost: 0.2,
+      creditCost: 0.2,
       permissions: ['templates:read', 'documents:read'],
       scope: 'workspace',
       mutates: false,

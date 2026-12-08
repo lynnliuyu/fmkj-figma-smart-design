@@ -5,16 +5,19 @@
  * 运行前提与耗时口径：
  *   已安装依赖环境实测约 2–6 秒（远低于 30 秒预算）；全新裸检出前置 `pnpm install` 另计。
  *
- * 公开路径敏感信息护栏采用「双层默认拒绝」架构：
- *   - Layer 1（静态 TypeScript AST 边界）：
- *     默认纳入 `src/app/**`（仅排除显式列明鉴权依据的 `PRIVATE_ONLY_PREFIXES`）、`src/proxy.ts` 与
- *     `src/components/landing/**`，沿 AST 解析 `@/` 与相对 `import`/`require` 递归追踪全部可达运行时模块；
- *     仅跳过真正的纯类型 AST 节点（InterfaceDeclaration / TypeAliasDeclaration / TypeNode / isTypeOnly 等，
- *     保留检查 `as` 左侧运行时值、`enum` 成员、默认参数、`declare` 之外的全部赋值与导出）；
- *     其余全部运行时模块默认拒绝敏感字段与返佣域，仅允许顶部唯一短表 `SERVER_SANITIZER_MODULES`（≤4 个纯服务端模块）
- *     在服务端内部做读取/校验/剥离。
- *   - Layer 2（运行时默认拒绝键白名单 + 金丝雀值零泄露）：
- *     直接运行真实公开序列化函数单测（不 mock 序列化器），对所有输出对象执行键级 ALLOWLIST + 值级金丝雀零泄露校验。
+ * 公开路径敏感信息护栏采用「三层默认拒绝 + 差分无干涉（零模块豁免）」架构：
+ *   - Layer 1（静态 TypeScript AST 边界，0 条敏感字段模块豁免）：
+ *     默认纳入 `src/app/**`（仅排除显式列明鉴权依据的 `PRIVATE_ONLY_PREFIXES`，并对其中 `mp/v1` 私有条目
+ *     机械校验必含 `mpRoute(` 鉴权包裹）、`src/proxy.ts` 与 `src/components/landing/**`，沿 AST 解析 `@/` 与
+ *     相对 `import`/`require` 递归追踪全部可达运行时模块（天然止步于 `src/lib/payload.ts` 的 `@payload-config`
+ *     组装边界，并显式直检 `src/collections/Products.ts` 与 `src/payload-types.ts`）；
+ *     仅跳过真正无运行时代价的纯类型 AST 节点，并对 `+` 拼接、模板字符串与局部常量中转做静态折叠；
+ *     所有公开可达运行时模块与脱敏导出函数零豁免硬禁裸 `cost` 与返佣/成本字段（`Products.ts` 仅允许 Schema 字段定义；
+ *     `AiMessages.ts` / `AiSettings.ts` 仅为独立数据库表 Schema，待后续兼容单 #379 处理，一旦任何公开路径引用 `.cost` 立即红灯）；
+ *     仅顶部唯一 4 模块 `SERVER_SANITIZER_MODULES` 允许服务端内部读取并剥离京东域字段。
+ *   - Layer 2（运行时默认拒绝键白名单 + 多组差分无干涉）：
+ *     直接运行真实公开序列化函数单测（不 mock 序列化器），对输出键级 ALLOWLIST、值级真实敏感对与算术派生执行
+ *     `toStrictEqual` 差分校验（说明：纯静态 AST 不识别未接线函数中的裸数字字面量，由已接线差分单测与人工评审共同覆盖）。
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -38,6 +41,9 @@ const failures = []
  */
 const PRIVATE_ONLY_PREFIXES = [
   'src/app/(frontend)/(workspace)/', // 受 src/proxy.ts 与 (workspace)/layout.tsx 登录会话及桌面客户端门槛拦截
+  'src/app/(frontend)/mp/v1/ai/', // 全部由 mpRoute( 强制校验小程序登录会话与积分权限
+  'src/app/(frontend)/mp/v1/meta/route.ts', // 由 mpRoute( 强制校验小程序登录会话的字典与模型配置端点
+  'src/app/(frontend)/mp/v1/projects/[id]/sheets/route.ts', // 由 mpRoute( 校验小程序登录会话与项目编辑权限的图纸上传端点
   'src/app/(payload)/', // 受 Payload Admin 独立 admins 集合鉴权保护的后台与控制面
   'src/app/api/admin/', // 仅限 admins 集合管理员调用的运营接口（入口显式校验 admins）
   'src/app/api/ai/', // 仅限已登录工作台成员调用的 AI 渠道配置与生图接口
@@ -47,36 +53,13 @@ const PRIVATE_ONLY_PREFIXES = [
 
 /**
  * 唯一短表：纯服务端脱敏 / Schema / 重定向核心模块（硬上限 ≤ 4 个，严禁包含 src/app/ 或 src/components/ 或 'use client'）。
- * 这些模块仅在服务端读取内部字段并经 Layer 2 运行时白名单剥离后输出。
+ * 这些模块仅在服务端读取内部字段并经 Layer 2 运行时白名单剥离后输出；其中除 Products.ts 定义字段外，全部严禁裸 cost。
  */
 const SERVER_SANITIZER_MODULES = new Set([
   'src/collections/Products.ts',
   'src/lib/cached-data.ts',
   'src/lib/jd-redirect.ts',
   'src/lib/product-jd.ts',
-])
-
-/**
- * AI 积分计费 / 内部 AI 工具元信息模块（仅允许读写 AI 消耗积分 `.cost` / `AiToolSpec.cost`，
- * 严禁豁免 jdSkuId / jdUrl / jdAffiliateUrl / costSettings / grossMargin，
- * 且机械校验严禁列入 src/app/、src/components/、src/lib/cached-data.ts、src/lib/mp/、src/lib/express-plan.ts、src/lib/twin3d-*）。
- */
-const AI_BILLING_COST_MODULES = new Set([
-  'src/lib/usage-diagnostics.ts',
-  'src/plugins/ai-copilot/billing.ts',
-  'src/plugins/ai-copilot/chat-handler.ts',
-  'src/plugins/ai-copilot/conversations.ts',
-  'src/plugins/ai-copilot/core-ai.ts',
-  'src/plugins/ai-copilot/image-generation.ts',
-  'src/plugins/ai-copilot/reply-billing.ts',
-  'src/plugins/ai-copilot/templates.ts',
-  'src/plugins/ai-copilot/tools/admin-ai.ts',
-  'src/plugins/ai-copilot/tools/core-handlers.ts',
-  'src/plugins/ai-copilot/tools/point-map-ai.ts',
-  'src/plugins/ha-mcp/ai.ts',
-  'src/plugins/proposal/ai.ts',
-  'src/plugins/room-insights/ai.ts',
-  'src/plugins/smart-select/ai.ts',
 ])
 
 function rel(filePath) {
@@ -633,25 +616,53 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
     )
   }
 
-  for (const modPath of AI_BILLING_COST_MODULES) {
-    assert(
-      !modPath.startsWith('src/app/') &&
-        !modPath.startsWith('src/components/') &&
-        !modPath.startsWith('src/documents/') &&
-        !modPath.startsWith('src/collections/') &&
-        modPath !== 'src/lib/cached-data.ts' &&
-        !modPath.startsWith('src/lib/mp/') &&
-        modPath !== 'src/lib/express-plan.ts' &&
-        !modPath.startsWith('src/lib/twin3d-'),
-      `AI_BILLING_COST_MODULES 禁止列入公开路由/组件/序列化模块：${modPath}`,
-    )
-    const modAbs = path.join(ROOT, modPath)
-    assert(fs.existsSync(modAbs), `AI_BILLING_COST_MODULES 模块不存在：${modPath}`)
-    const head = fs.readFileSync(modAbs, 'utf8').slice(0, 200)
-    assert(
-      !/['"]use client['"]/.test(head),
-      `AI_BILLING_COST_MODULES 禁止列入客户端组件：${modPath}`,
-    )
+  // 机械校验纳入 PRIVATE_ONLY_PREFIXES 的全部 mp/v1 私有端点均真实由 mpRoute( 鉴权包裹（非免登录公开接口）
+  const mpPrivateFiles = walkFiles(
+    path.join(ROOT, 'src/app/(frontend)/mp/v1'),
+    (f) => f.endsWith('/route.ts') && isPrivateOnlyPath(rel(f)),
+  )
+  assert(
+    mpPrivateFiles.length >= 6,
+    `PRIVATE_ONLY_PREFIXES 下 mp/v1 私有路由数异常：${mpPrivateFiles.length}`,
+  )
+  for (const mpFile of mpPrivateFiles) {
+    const sf = getAst(mpFile)
+    const exportedHandlers = []
+    for (const stmt of sf.statements) {
+      if (
+        ts.isVariableStatement(stmt) &&
+        stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+      ) {
+        for (const decl of stmt.declarationList.declarations) {
+          if (
+            ts.isIdentifier(decl.name) &&
+            /^(GET|POST|PUT|DELETE|PATCH)$/.test(decl.name.text) &&
+            decl.initializer
+          ) {
+            exportedHandlers.push({ method: decl.name.text, init: decl.initializer })
+          }
+        }
+      }
+      assert(
+        !(
+          ts.isFunctionDeclaration(stmt) &&
+          stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) &&
+          stmt.name &&
+          /^(GET|POST|PUT|DELETE|PATCH)$/.test(stmt.name.text)
+        ),
+        `mp/v1 私有路由禁止导出未套 mpRoute( 的裸函数 handler：${rel(mpFile)}`,
+      )
+    }
+    assert(exportedHandlers.length > 0, `mp/v1 私有路由未导出任何 HTTP handler：${rel(mpFile)}`)
+    for (const { method, init } of exportedHandlers) {
+      const unwrapped = unwrapExpr(init)
+      assert(
+        ts.isCallExpression(unwrapped) &&
+          ts.isIdentifier(unwrapped.expression) &&
+          unwrapped.expression.text === 'mpRoute',
+        `mp/v1 私有路由 ${rel(mpFile)} 的 ${method} 未由 mpRoute( 鉴权包裹`,
+      )
+    }
   }
 
   const forbiddenPublicTokens = [
@@ -670,7 +681,13 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
   const sanitizerCostTokens = ['cost', 'costSettings', 'grossMargin']
   const schemaCostTokens = ['costSettings', 'grossMargin']
 
-  const astCheckedFiles = [...new Set([...reachable, path.join(ROOT, 'src/payload-types.ts')])]
+  const astCheckedFiles = [
+    ...new Set([
+      ...reachable,
+      path.join(ROOT, 'src/collections/Products.ts'),
+      path.join(ROOT, 'src/payload-types.ts'),
+    ]),
+  ]
     .filter((f) => fs.existsSync(f))
     .sort()
 
@@ -687,10 +704,7 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
       )
       continue
     }
-    const tokens = AI_BILLING_COST_MODULES.has(relPath)
-      ? forbiddenPublicTokens.filter((t) => t !== 'cost')
-      : forbiddenPublicTokens
-    const hit = findRuntimeForbiddenHit(file, sf, tokens)
+    const hit = findRuntimeForbiddenHit(file, sf, forbiddenPublicTokens)
     assert(
       !hit,
       `AST 默认拒绝拦截：公开可达运行时节点出现敏感标识 "${hit?.token}"：${relPath}:${hit?.line}`,

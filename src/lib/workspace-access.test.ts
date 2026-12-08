@@ -311,6 +311,9 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
       previewDemoEnabled: () => false,
     }))
     vi.doMock('@/lib/login-redirect', () => ({ redirectToLogin }))
+    vi.doMock('@/lib/ai-models-cache', () => ({ getWorkspaceAiModels: vi.fn(async () => []) }))
+    vi.doMock('@/plugins/ai-copilot/server', () => ({ aiConfigured: vi.fn(() => false) }))
+    vi.doMock('@/plugins/ai-copilot/templates', () => ({ enabledAiModels: vi.fn(() => []) }))
 
     const { default: WorkspaceLayout } = await import('@/app/(frontend)/(workspace)/layout')
     const element = await WorkspaceLayout({

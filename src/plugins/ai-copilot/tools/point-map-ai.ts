@@ -16,7 +16,7 @@ export const pointMapToolSpecs: AiToolSpec[] = [
     title: '查看点位图',
     description:
       '读取图纸、房间和点位摘要及真实 ID。修改前用本工具获取 ID；坐标为编辑器场景中的点位中心。',
-    cost: 0.2,
+    creditCost: 0.2,
     permissions: ['point-map:read'],
     scope: 'project',
     mutates: false,
@@ -36,7 +36,7 @@ export const pointMapToolSpecs: AiToolSpec[] = [
     title: '编辑点位图',
     description:
       '按 list_point_map 或新增结果的 ID 批量编辑点位或房间。坐标为点位中心。可组合新增、移动、删除、修改，最多 50 条，逐条返回结果。',
-    cost: 1,
+    creditCost: 1,
     permissions: ['point-map:write'],
     scope: 'project',
     mutates: true,

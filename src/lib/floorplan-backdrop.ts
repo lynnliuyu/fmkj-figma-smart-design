@@ -4,6 +4,16 @@ import type { SceneEl, SceneFile, StoredScene } from '@/lib/point-scene'
 
 export const FLOORPLAN_STANDARDIZE_DEFAULT_COST = 2
 export const FLOORPLAN_STANDARDIZE_REASON = '户型图规范复刻'
+
+export function getFloorplanStandardizeCost(): number {
+  const raw = process.env.FLOORPLAN_STANDARDIZE_CREDITS?.trim()
+  if (!raw) return FLOORPLAN_STANDARDIZE_DEFAULT_COST
+  const parsed = Number(raw)
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 10_000) {
+    return FLOORPLAN_STANDARDIZE_DEFAULT_COST
+  }
+  return parsed
+}
 export const FLOORPLAN_NOT_STANDARDIZED_CODE = 'FLOORPLAN_NOT_STANDARDIZED' as const
 export const FLOORPLAN_STANDARDIZE_REQUIRED_FOR_3D_ERROR =
   '生成 3D 空间前必须先完成底图「规范复刻」（2 积分），消除拍照畸变与杂线后再识别墙体结构（本次未扣费）'

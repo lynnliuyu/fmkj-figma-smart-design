@@ -41,7 +41,7 @@ export type AiToolSpec = {
   /** OpenAI function calling 兼容的参数 JSON Schema */
   parameters: Record<string, unknown>
   /** 每次调用附加的积分费用（与 billing.ts 自动同步） */
-  cost: number
+  creditCost: number
   /** 调用该工具所需的细粒度权限 */
   permissions: readonly AiPermission[]
   /** 作用域：workspace（全局工作区）或 project（需要关联项目） */

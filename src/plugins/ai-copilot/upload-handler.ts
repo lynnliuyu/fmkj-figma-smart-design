@@ -16,22 +16,23 @@ import {
 } from '@/lib/cad-point-fusion'
 import { parseDxfAndRenderFloorPlan } from '@/lib/dxf-point-extractor'
 import { normalizeFloorPlan } from '@/lib/floor-plan-normalize'
+import { getWorkspaceAiModels } from '@/lib/ai-models-cache'
 import { isBusinessRejection, reserveAiUsage, type SettleAiUsage } from '@/lib/credit-charge'
 import { getPayloadClient } from '@/lib/payload'
 import { SHEET } from '@/lib/sheet-spec'
 import { recordUploadDiagnostic } from '@/lib/usage-diagnostics'
 
 import { UsageLedger } from './billing'
-import type { AiModelConfig } from './templates'
+import type { VisionCapableModelEntry } from './channels'
 import {
   callVision,
   encodeImageForVision,
   DRAWING_TYPE_RULE,
   normalizeDrawingType,
   extractJson,
-  getVisionModels,
   isHeavyThinkingVisionModel,
   loadImageBuffer,
+  rankVisionModels,
   rememberImageBuffer,
 } from './vision'
 
@@ -306,7 +307,7 @@ export function normalizeDrawingAnalysis(raw: unknown) {
   }
 }
 
-const shortModelName = (m: AiModelConfig) =>
+const shortModelName = (m: VisionCapableModelEntry) =>
   m.name.replace(/（[^）]*）|\([^)]*\)/g, '').trim() || m.name
 
 function emptyBundle(
@@ -321,7 +322,7 @@ const VISION_FAILED = '图纸视觉识别失败，请稍后重试或仅添加底
 
 async function recognizeImage(args: {
   png: Buffer
-  models: AiModelConfig[]
+  models: VisionCapableModelEntry[]
   profile: RecognitionProfile
   classify?: boolean
   recordUsage?: Parameters<typeof callVision>[0]['recordUsage']
@@ -445,7 +446,7 @@ export async function redetectFloorPlanFromUrl(opts: {
   url: string
   userId?: string | number | null
   profile?: RecognitionProfile
-  models?: AiModelConfig[]
+  models?: VisionCapableModelEntry[]
   authorizedMedia?: boolean
   mediaAuthorization?: string
   recordUsage?: Parameters<typeof callVision>[0]['recordUsage']
@@ -463,7 +464,7 @@ export async function redetectFloorPlanFromUrl(opts: {
       crop: false,
       padding: opts.authorizedMedia ? 0 : undefined,
     })
-    const models = opts.models ?? (await getVisionModels({ userId: opts.userId }))
+    const models = opts.models ?? rankVisionModels(await getWorkspaceAiModels().catch(() => []))
     const bundle = await recognizeImage({
       png: normalized.png,
       recordUsage: opts.recordUsage,
@@ -636,7 +637,8 @@ async function prepareUpload(
     return { error: fail(400, '图片无法读取，支持 PNG、JPG、WebP 或 CAD .dxf 格式') }
   }
 
-  const models = opts.recognize === false ? [] : await getVisionModels({ userId })
+  const models =
+    opts.recognize === false ? [] : rankVisionModels(await getWorkspaceAiModels().catch(() => []))
   if (models.length) await reserve()
   const formKind = normalizeKind(form?.get('kind'))
   const kindHint = opts.forceKind ?? (formKind !== 'other' ? formKind : null)

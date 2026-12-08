@@ -1,5 +1,6 @@
 import { DesktopOnlyGate } from '@/components/desktop-only-gate'
 import { WorkspaceShell } from '@/components/workspace-shell'
+import { getWorkspaceAiModels } from '@/lib/ai-models-cache'
 import { appAuth } from '@/lib/app-auth'
 import { getCompanyInfo } from '@/lib/cached-data'
 import { aiSessionPlugins, loadAiProjects } from '@/lib/ai-session'
@@ -16,13 +17,14 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
   }
   const user = await appAuth.getCurrentUser()
   if (!user) return redirectToLogin()
-  const [company, projects, operator] = await Promise.all([
+  const [company, aiModels, projects, operator] = await Promise.all([
     getCompanyInfo(user.id),
+    getWorkspaceAiModels(),
     loadAiProjects(user),
     isPlatformOperator(user),
   ])
   const plugins = aiSessionPlugins(company.disabledPlugins)
-  const activeAiModels = enabledAiModels(company.aiModels)
+  const activeAiModels = enabledAiModels(aiModels)
 
   const aiCopilotEnabled = plugins.some(
     (p) => p.id === 'ai-copilot' && p.status === 'ready' && p.enabled,

@@ -145,7 +145,7 @@ vi.mock('@/lib/app-auth', () => ({
   },
 }))
 
-vi.mock('@/lib/ai-channels-http', () => ({
+vi.mock('@/lib/same-origin', () => ({
   rejectCrossOrigin: (req: Request) => {
     const origin = req.headers.get('origin')
     if (origin && origin !== 'http://127.0.0.1:3000') {
