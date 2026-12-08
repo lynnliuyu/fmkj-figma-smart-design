@@ -477,7 +477,9 @@
   }
 
   /* 选中态：显式高对比前景色与背景色（Light 5.64:1 · Dark 文本 7.74:1 / 表面分离 ≥6.12:1）。 */
-  ::selection {
+  ::selection,
+  .dark ::selection,
+  .dark *::selection {
     background: var(--selection-bg);
     color: var(--selection-fg);
   }
@@ -1049,16 +1051,24 @@ html:has([data-warm-blueprint]) ::selection,
   .desktop-drag-region
   :is(
     a,
+    a *,
     button,
+    button *,
     input,
     select,
     textarea,
     label,
     summary,
     [role='button'],
+    [role='combobox'],
+    [role='listbox'],
     [role='menuitem'],
+    [role='menuitemcheckbox'],
     [role='menuitemradio'],
+    [role='switch'],
     [role='tab'],
+    [tabindex]:not([tabindex='-1']),
+    [data-no-drag='true'],
     [contenteditable='true']
   ),
 [data-desktop-platform] .openui-resizer {

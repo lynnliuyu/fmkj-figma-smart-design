@@ -289,6 +289,7 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     expect(getCurrentUser).not.toHaveBeenCalled()
   })
 
+  // 冷导入 WorkspaceLayout 会拉起整个桌面外壳与依赖树，在并行覆盖率下接近 5s 默认阈值，显式放宽至 15s 防止 CI 假红。
   it('WorkspaceLayout renders DesktopOnlyGate before appAuth.getCurrentUser or redirectToLogin', async () => {
     const getCurrentUser = vi.fn()
     const redirectToLogin = vi.fn()
@@ -327,7 +328,7 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     expect(html).not.toContain('secret-project')
     expect(getCurrentUser).not.toHaveBeenCalled()
     expect(redirectToLogin).not.toHaveBeenCalled()
-  })
+  }, 15_000)
 
   it('LoginPage renders DesktopOnlyGate instead of redirecting when non-desktop browser visits /login', async () => {
     const getCurrentUser = vi.fn()

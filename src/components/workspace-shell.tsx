@@ -100,8 +100,10 @@ function WorkspaceShellInner({
   const aiPanelId = useId()
   const aiPanelRef = useRef<HTMLElement>(null)
   const splitContainerRef = useRef<HTMLDivElement>(null)
+  const resizerRef = useRef<HTMLDivElement>(null)
   const draggingWidthRef = useRef<number>(AI_PANE_DEFAULT_WIDTH)
   const rafRef = useRef<number | null>(null)
+  const activeDragCleanupRef = useRef<(() => void) | null>(null)
   const {
     sidebarCollapsed,
     aiPaneWidth,
@@ -116,7 +118,6 @@ function WorkspaceShellInner({
   const [cmdOpen, setCmdOpen] = useState(false)
   const [aiOpenedOnce, setAiOpenedOnce] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
-  const [isResizing, setIsResizing] = useState(false)
 
   const aiOpen = activeRightPanel === 'ai'
   const isAiRoute = /^\/ai\/?$/.test(pathname)
@@ -197,30 +198,43 @@ function WorkspaceShellInner({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [aiOpen, aiToggleVisible, closeRightPanel, toggleRightPanel])
 
-  // 桌面宽屏可拖拽 AI 分屏：拖拽期通过 CSS 变量 + rAF 更新避免 React 高频重渲染，同时禁用所有 iframe pointer-events 防吞鼠。
+  // 桌面宽屏可拖拽 AI 分屏：拖拽期仅用 DOM 属性 + CSS 变量 + rAF 更新，零 React 重渲染避免长任务；
+  // 捕获阶段监听 pointerup/mouseup/pointercancel + blur/visibilitychange/Escape 及卸载清理，确保 iframe pointer-events 绝不锁死。
   const cleanupDrag = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current)
       rafRef.current = null
     }
     delete document.documentElement.dataset.splitDragging
+    if (resizerRef.current) {
+      resizerRef.current.dataset.dragging = 'false'
+    }
     document.body.style.cursor = ''
     document.body.style.userSelect = ''
-    setIsResizing(false)
   }, [])
 
-  useEffect(() => cleanupDrag, [cleanupDrag])
+  useEffect(() => {
+    return () => {
+      activeDragCleanupRef.current?.()
+      activeDragCleanupRef.current = null
+      cleanupDrag()
+    }
+  }, [cleanupDrag])
 
   const handleResizeStart = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return
       event.preventDefault()
-      setIsResizing(true)
+      activeDragCleanupRef.current?.()
+      if (resizerRef.current) {
+        resizerRef.current.dataset.dragging = 'true'
+      }
       document.documentElement.dataset.splitDragging = 'true'
       document.body.style.cursor = 'col-resize'
       document.body.style.userSelect = 'none'
 
       let latestClientX = event.clientX
+      let finished = false
 
       const applyFrame = () => {
         rafRef.current = null
@@ -236,6 +250,7 @@ function WorkspaceShellInner({
         const clamped = Math.round(Math.min(maxAllowed, Math.max(AI_PANE_MIN_WIDTH, raw)))
         draggingWidthRef.current = clamped
         panel.style.setProperty('--ai-pane-width', `${clamped}px`)
+        resizerRef.current?.setAttribute('aria-valuenow', String(clamped))
       }
 
       const onPointerMove = (moveEvent: PointerEvent) => {
@@ -245,24 +260,57 @@ function WorkspaceShellInner({
         }
       }
 
-      const finish = () => {
+      const onVisibilityChange = () => {
+        if (document.hidden) finish(false)
+      }
+
+      const onEscapeKey = (keyEvent: KeyboardEvent) => {
+        if (keyEvent.key === 'Escape') finish(false)
+      }
+
+      const detachListeners = () => {
         window.removeEventListener('pointermove', onPointerMove)
-        window.removeEventListener('pointerup', finish)
-        window.removeEventListener('pointercancel', finish)
-        window.removeEventListener('blur', finish)
+        window.removeEventListener('pointerup', onRelease, true)
+        window.removeEventListener('mouseup', onRelease, true)
+        window.removeEventListener('pointercancel', onRelease, true)
+        window.removeEventListener('blur', onBlur)
+        document.removeEventListener('visibilitychange', onVisibilityChange)
+        window.removeEventListener('keydown', onEscapeKey, true)
+      }
+
+      const finish = (commit: boolean) => {
+        if (finished) return
+        finished = true
+        detachListeners()
+        activeDragCleanupRef.current = null
         if (rafRef.current !== null) {
           cancelAnimationFrame(rafRef.current)
           rafRef.current = null
-          applyFrame()
+          if (commit) applyFrame()
         }
         cleanupDrag()
-        setAiPaneWidth(clampAiPaneWidth(draggingWidthRef.current))
+        if (commit) {
+          setAiPaneWidth(clampAiPaneWidth(draggingWidthRef.current))
+        }
+      }
+
+      const onRelease = () => finish(true)
+      const onBlur = () => finish(true)
+
+      activeDragCleanupRef.current = () => {
+        if (finished) return
+        finished = true
+        detachListeners()
+        cleanupDrag()
       }
 
       window.addEventListener('pointermove', onPointerMove, { passive: true })
-      window.addEventListener('pointerup', finish)
-      window.addEventListener('pointercancel', finish)
-      window.addEventListener('blur', finish)
+      window.addEventListener('pointerup', onRelease, { capture: true })
+      window.addEventListener('mouseup', onRelease, { capture: true })
+      window.addEventListener('pointercancel', onRelease, { capture: true })
+      window.addEventListener('blur', onBlur)
+      document.addEventListener('visibilitychange', onVisibilityChange)
+      window.addEventListener('keydown', onEscapeKey, { capture: true })
     },
     [cleanupDrag, setAiPaneWidth],
   )
@@ -585,6 +633,7 @@ function WorkspaceShellInner({
             {/* 桌面宽屏（lg+）可拖拽分屏分隔条 */}
             {aiOpenedOnce && aiToggleVisible && aiOpen ? (
               <div
+                ref={resizerRef}
                 role="separator"
                 aria-orientation="vertical"
                 aria-label="拖动调整 AI 副驾宽度"
@@ -593,7 +642,7 @@ function WorkspaceShellInner({
                 aria-valuenow={aiPaneWidth}
                 tabIndex={0}
                 data-slot="ai-split-resizer"
-                data-dragging={isResizing ? 'true' : 'false'}
+                data-dragging="false"
                 title="左右拖动调整主画布与 AI 副驾比例"
                 onPointerDown={handleResizeStart}
                 onKeyDown={handleResizeKeyDown}

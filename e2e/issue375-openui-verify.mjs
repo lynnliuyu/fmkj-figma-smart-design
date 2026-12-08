@@ -531,12 +531,18 @@ async function main() {
     await page.waitForTimeout(300)
 
     // Inject a probe iframe inside main content to prove pointer-events: none during drag
+    // and real post-drag elementFromPoint + click hit restoration
     await page.evaluate(() => {
+      window.__issue375IframeClicks = 0
+      window.addEventListener('message', (e) => {
+        if (e.data === 'issue375-iframe-clicked') window.__issue375IframeClicks += 1
+      })
       const iframe = document.createElement('iframe')
       iframe.id = '__issue375_iframe_probe'
-      iframe.srcdoc = '<html><body style="margin:0;background:#eef;">iframe</body></html>'
+      iframe.srcdoc =
+        '<html><body style="margin:0;width:100vw;height:100vh;background:#eef;" onclick="parent.postMessage(\'issue375-iframe-clicked\',\'*\')">iframe</body></html>'
       iframe.style.cssText =
-        'position:fixed;left:420px;top:120px;width:520px;height:400px;border:1px solid #ccc;z-index:5;'
+        'position:fixed;left:420px;top:120px;width:420px;height:400px;border:1px solid #ccc;z-index:5;'
       document.body.appendChild(iframe)
 
       window.__dragMetrics = {
@@ -590,11 +596,17 @@ async function main() {
     await page.mouse.up()
     await page.waitForTimeout(200)
 
+    // Real post-drag hit-test & click inside the iframe
+    await page.mouse.click(560, 260)
+    await page.waitForTimeout(150)
+
     const dragResult = await page.evaluate(() => {
       window.__dragMetrics.running = false
       window.__dragObs?.disconnect?.()
       const iframe = document.getElementById('__issue375_iframe_probe')
       const postDragIframePointerEvents = iframe ? getComputedStyle(iframe).pointerEvents : null
+      const postDragHitIsIframe = document.elementFromPoint(560, 260) === iframe
+      const postDragIframeClicks = window.__issue375IframeClicks || 0
       iframe?.remove()
       const sorted = [...window.__dragMetrics.frames].sort((a, b) => a - b)
       const p50 = sorted.length ? Number(sorted[Math.floor(sorted.length * 0.5)].toFixed(2)) : 0
@@ -609,6 +621,8 @@ async function main() {
         midDragIframePointerEvents: window.__dragMetrics.midDragIframePointerEvents,
         postDragAttr: document.documentElement.dataset.splitDragging || null,
         postDragIframePointerEvents,
+        postDragHitIsIframe,
+        postDragIframeClicks,
         finalWidth: panel ? Math.round(panel.getBoundingClientRect().width) : 0,
         persistedWidth: localStorage.getItem('fmkj:ai-pane-width'),
       }
@@ -633,6 +647,8 @@ async function main() {
       dragResult.midDragAttr !== 'true' ||
       dragResult.midDragIframePointerEvents !== 'none' ||
       dragResult.postDragIframePointerEvents === 'none' ||
+      !dragResult.postDragHitIsIframe ||
+      dragResult.postDragIframeClicks < 1 ||
       dragResult.finalWidth <= initialAiWidth ||
       afterReloadAiWidth !== dragResult.finalWidth
     ) {

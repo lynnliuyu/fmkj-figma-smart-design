@@ -267,6 +267,20 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     })
     expect(localStorage.getItem('fmkj:ai-pane-width')).toBe('420')
 
+    // 指针拖拽期间设置 data-split-dragging 屏蔽 iframe 吞鼠，松手或取消后必定还原
+    await act(async () => {
+      resizer.dispatchEvent(
+        new PointerEvent('pointerdown', { button: 0, clientX: 800, bubbles: true }),
+      )
+    })
+    expect(document.documentElement.dataset.splitDragging).toBe('true')
+    expect(resizer.dataset.dragging).toBe('true')
+    await act(async () => {
+      window.dispatchEvent(new PointerEvent('pointercancel'))
+    })
+    expect(document.documentElement.dataset.splitDragging).toBeUndefined()
+    expect(resizer.dataset.dragging).toBe('false')
+
     const immersiveBtn = container.querySelector<HTMLButtonElement>(
       '[data-testid="enter-immersive"]',
     )!
