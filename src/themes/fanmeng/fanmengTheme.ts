@@ -30,27 +30,27 @@ export const fanmengTheme = defineTheme({
     '--color-background-popover': ['#FFFFFF', '#2C2C2E'],
     '--color-background-muted': ['#EAEAEF', '#2C2C2E'],
 
-    // 文字与图标三级对比（全部满足 WCAG AA）
+    // 文字与图标三级对比（Light ≥ 5.4:1 / Dark ≥ 5.2:1，全面满足 WCAG AA）
     '--color-text-primary': ['#1D1D1F', '#F5F5F7'],
-    '--color-text-secondary': ['#6E6E73', '#98989D'],
-    '--color-text-disabled': ['#86868B', '#636366'],
+    '--color-text-secondary': ['#55555A', '#AEAEB2'],
+    '--color-text-disabled': ['#6E6E73', '#8E8E93'],
     '--color-icon-primary': ['#1D1D1F', '#F5F5F7'],
-    '--color-icon-secondary': ['#6E6E73', '#98989D'],
-    '--color-icon-disabled': ['#86868B', '#636366'],
+    '--color-icon-secondary': ['#55555A', '#AEAEB2'],
+    '--color-icon-disabled': ['#6E6E73', '#8E8E93'],
 
-    // Apple System Blue：实心按钮 #0071E3（白字对比度 4.92:1），前景色 #0066CC / #409CFF
+    // Apple System Blue：实心按钮 #0071E3（白字对比度 4.92:1），前景色 #005BB5 / #66B0FF
     '--color-accent': ['#0071E3', '#0071E3'],
     '--color-accent-muted': ['#E5F1FC', '#0A84FF29'],
     '--color-on-accent': ['#FFFFFF', '#FFFFFF'],
-    '--color-text-accent': ['#0066CC', '#409CFF'],
+    '--color-text-accent': ['#005BB5', '#66B0FF'],
     '--color-icon-accent': ['#0071E3', '#0A84FF'],
 
     // 信息色与交互态
     '--color-info': ['#0071E3', '#0A84FF'],
     '--color-info-muted': ['#E8F2FC', '#0A84FF24'],
     '--color-on-info': ['#FFFFFF', '#FFFFFF'],
-    '--color-text-info': ['#0066CC', '#409CFF'],
-    '--color-on-info-muted': ['#0055B3', '#66B0FF'],
+    '--color-text-info': ['#005BB5', '#66B0FF'],
+    '--color-on-info-muted': ['#004A99', '#99CCFF'],
     '--shadow-inset-hover': 'inset 0px 0px 0px 2px #0071e340',
     '--shadow-inset-selected': 'inset 0px 0px 0px 2px #0071e380',
 
@@ -59,12 +59,12 @@ export const fanmengTheme = defineTheme({
     '--color-border-emphasized': ['#0000001F', '#FFFFFF26'],
     '--color-success': ['#34C759', '#30D158'],
     '--color-success-muted': ['#E8F9ED', '#30D15824'],
-    '--color-text-success': ['#1C7C36', '#4CD964'],
-    '--color-on-success-muted': ['#16652B', '#6AE27D'],
+    '--color-text-success': ['#16652B', '#4CD964'],
+    '--color-on-success-muted': ['#145A26', '#6AE27D'],
     '--color-warning': ['#FF9500', '#FF9F0A'],
     '--color-warning-muted': ['#FFF4E0', '#FF9F0A24'],
-    '--color-text-warning': ['#995700', '#FFB340'],
-    '--color-on-warning-muted': ['#7A4500', '#FFC266'],
+    '--color-text-warning': ['#8A4D00', '#FFB340'],
+    '--color-on-warning-muted': ['#703E00', '#FFC266'],
     '--color-error': ['#FF3B30', '#FF453A'],
     '--color-error-muted': ['#FFEBEA', '#FF453A24'],
     '--color-text-error': ['#C7221B', '#FF6961'],

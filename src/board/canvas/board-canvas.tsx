@@ -1312,8 +1312,8 @@ function Rulers({
   const ty = ticks(vy0, vy0 + size.h / viewport.zoom, oy)
   const sx = (u: number) => (ox + u + viewport.scrollX) * viewport.zoom
   const sy = (u: number) => (oy + u + viewport.scrollY) * viewport.zoom
-  const fg = dark ? '#a1a1aa' : '#71717a'
-  const bg = dark ? 'rgba(24,24,27,0.92)' : 'rgba(255,255,255,0.92)'
+  const fg = dark ? '#b4b4ba' : '#52525b'
+  const bg = dark ? 'rgba(28,28,30,0.94)' : 'rgba(255,255,255,0.94)'
   return (
     <>
       <svg
@@ -1419,17 +1419,17 @@ function ScaleBar({
   const fit = fittingScale(sheet.w, sheet.h, mmPerUnit, pack.paper)
   return (
     <div
-      className="pointer-events-none absolute bottom-4 flex flex-col gap-0.5 rounded-md bg-background/85 px-2 py-1 text-[10px] text-muted-foreground shadow-sm"
+      className="pointer-events-none absolute bottom-4 flex flex-col gap-0.5 rounded-md bg-background/95 px-2 py-1 text-[10px] font-medium text-foreground shadow-sm ring-1 ring-border"
       style={{ left }}
     >
       <div className="flex items-end gap-1.5">
-        <div className="flex h-2 border-x border-b border-foreground/70" style={{ width: px }}>
-          <div className="w-1/2 border-r border-foreground/40" />
+        <div className="flex h-2 border-x border-b border-foreground/80" style={{ width: px }}>
+          <div className="w-1/2 border-r border-foreground/50" />
         </div>
         <span className="tabular-nums text-foreground">{formatMm(mm)}</span>
       </div>
       {fit ? (
-        <span className="tabular-nums">
+        <span className="tabular-nums text-muted-foreground">
           {pack.paper} 横版可按 1:{fit} 打印
         </span>
       ) : null}

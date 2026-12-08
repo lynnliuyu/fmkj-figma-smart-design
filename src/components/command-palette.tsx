@@ -47,7 +47,7 @@ const ITEM_CLASS =
   'flex cursor-pointer items-center justify-between gap-3 rounded-[10px] px-3 py-2 text-[13px] text-foreground outline-none select-none data-[selected=true]:bg-primary/12 data-[selected=true]:text-[#0066CC] dark:data-[selected=true]:text-[#66B0FF]'
 
 const SHORTCUT_CLASS =
-  'rounded-md bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground dark:bg-white/10'
+  'rounded-md bg-black/[0.07] px-1.5 py-0.5 font-mono text-[11px] text-[#424245] dark:bg-white/[0.14] dark:text-[#E5E5EA]'
 
 /**
  * 全局命令面板（⌘K / Ctrl+K）。

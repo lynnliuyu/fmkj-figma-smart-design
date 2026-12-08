@@ -291,7 +291,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                       )}
                     >
                       <span>{m.label}</span>
-                      <span className="tabular-nums opacity-70">{missingCounts[m.value]}</span>
+                      <span className="tabular-nums">{missingCounts[m.value]}</span>
                     </Link>
                   )
                 })}
@@ -355,9 +355,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                           ) : null}
                         </span>
                         <span className="truncate">{b.name}</span>
-                        <span className="ml-auto tabular-nums opacity-60">
-                          {brandCounts.get(b.slug) ?? 0}
-                        </span>
+                        <span className="ml-auto tabular-nums">{brandCounts.get(b.slug) ?? 0}</span>
                       </Link>
                     )
                   })

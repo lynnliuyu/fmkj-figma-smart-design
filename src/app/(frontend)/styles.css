@@ -34,27 +34,27 @@
     --font-family-heading: var(--font-sans);
     --astryx-theme-neutral-color-status-fill-accent: light-dark(#0071e3, #0a84ff);
   }
-  /* Apple System Semantic subtle status capsules */
+  /* Apple System Semantic subtle status capsules (AA ≥ 5.2:1) */
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='warning'] {
-    background-color: light-dark(rgb(255 149 0 / 0.12), rgb(255 159 10 / 0.16));
-    color: light-dark(#995700, #ffb340);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(255 149 0 / 0.22), rgb(255 159 10 / 0.28));
+    background-color: light-dark(rgb(255 149 0 / 0.14), rgb(255 159 10 / 0.18));
+    color: light-dark(#8a4d00, #ffb340);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(255 149 0 / 0.25), rgb(255 159 10 / 0.3));
   }
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='success'] {
-    background-color: light-dark(rgb(52 199 89 / 0.12), rgb(48 209 88 / 0.16));
-    color: light-dark(#1c7c36, #4cd964);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(52 199 89 / 0.24), rgb(48 209 88 / 0.28));
+    background-color: light-dark(rgb(52 199 89 / 0.14), rgb(48 209 88 / 0.18));
+    color: light-dark(#16652b, #4cd964);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(52 199 89 / 0.25), rgb(48 209 88 / 0.3));
   }
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='info'] {
-    background-color: light-dark(rgb(0 113 227 / 0.1), rgb(10 132 255 / 0.18));
-    color: light-dark(#0066cc, #66b0ff);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(0 113 227 / 0.2), rgb(10 132 255 / 0.3));
+    background-color: light-dark(rgb(0 113 227 / 0.12), rgb(10 132 255 / 0.2));
+    color: light-dark(#004a99, #8cc4ff);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(0 113 227 / 0.22), rgb(10 132 255 / 0.32));
   }
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='destructive'],
   [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='danger'] {
-    background-color: light-dark(rgb(255 59 48 / 0.12), rgb(255 69 58 / 0.16));
-    color: light-dark(#c7221b, #ff8a84);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(255 59 48 / 0.22), rgb(255 69 58 / 0.3));
+    background-color: light-dark(rgb(255 59 48 / 0.13), rgb(255 69 58 / 0.18));
+    color: light-dark(#b31914, #ff8a84);
+    box-shadow: inset 0 0 0 1px light-dark(rgb(255 59 48 / 0.24), rgb(255 69 58 / 0.32));
   }
   /* Functional Layer ONLY: Liquid Glass material on floating menus, popovers, and selectors */
   [data-astryx-theme='fanmeng']
@@ -71,8 +71,8 @@
       .astryx-top-nav-mega-menu
     ) {
     background-color: var(--glass-bg);
-    backdrop-filter: blur(28px) saturate(1.45);
     -webkit-backdrop-filter: blur(28px) saturate(1.45);
+    backdrop-filter: blur(28px) saturate(1.45);
     border-color: var(--glass-border);
     box-shadow:
       inset 0 1px 0 var(--glass-specular),
@@ -285,13 +285,13 @@
   --secondary: #f5f5f7;
   --secondary-foreground: #1d1d1f;
   --muted: #e8e8ed;
-  --muted-foreground: #6e6e73;
+  --muted-foreground: #55555a;
   --subtle: #f5f5f7;
   --accent: #e8e8ed;
   --accent-foreground: #1d1d1f;
   --border: rgb(0 0 0 / 0.06);
-  --border-strong: rgb(0 0 0 / 0.12);
-  --input: rgb(0 0 0 / 0.14);
+  --border-strong: rgb(0 0 0 / 0.14);
+  --input: rgb(0 0 0 / 0.16);
   --ring: #0071e3;
   --sidebar: rgb(245 245 247 / 0.78);
   --sidebar-solid: #f5f5f7;
@@ -303,14 +303,16 @@
   --sidebar-accent-foreground: #1d1d1f;
   --sidebar-border: rgb(0 0 0 / 0.06);
   --sidebar-ring: #0071e3;
-  --glass-bg: rgb(255 255 255 / 0.74);
+  --glass-bg: rgb(255 255 255 / 0.76);
   --glass-topbar: rgb(245 245 247 / 0.78);
   --glass-border: rgb(0 0 0 / 0.08);
   --glass-specular: rgb(255 255 255 / 0.78);
-  --destructive: #ff3b30;
-  --destructive-strong: #d70015;
-  --success: #34c759;
-  --warning: #ff9500;
+  --scrollbar-thumb: #76767c;
+  --scrollbar-thumb-hover: #48484e;
+  --destructive: #c7221b;
+  --destructive-strong: #9e1a14;
+  --success: #16652b;
+  --warning: #8a4d00;
   --chart-1: #0071e3;
   --chart-2: #34c759;
   --chart-3: #5ac8fa;
@@ -334,7 +336,7 @@
   --secondary: #2c2c2e;
   --secondary-foreground: #f5f5f7;
   --muted: #2c2c2e;
-  --muted-foreground: #98989d;
+  --muted-foreground: #aeaeb2;
   --subtle: #1c1c1e;
   --accent: #2c2c2e;
   --accent-foreground: #f5f5f7;
@@ -352,14 +354,16 @@
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgb(255 255 255 / 0.08);
   --sidebar-ring: #0a84ff;
-  --glass-bg: rgb(36 36 38 / 0.74);
+  --glass-bg: rgb(36 36 38 / 0.76);
   --glass-topbar: rgb(28 28 30 / 0.78);
   --glass-border: rgb(255 255 255 / 0.12);
   --glass-specular: rgb(255 255 255 / 0.14);
-  --destructive: #ff453a;
-  --destructive-strong: #ff6961;
-  --success: #30d158;
-  --warning: #ff9f0a;
+  --scrollbar-thumb: #7c7c84;
+  --scrollbar-thumb-hover: #a8a8b0;
+  --destructive: #ff6961;
+  --destructive-strong: #ff8a84;
+  --success: #4cd964;
+  --warning: #ffb340;
   --chart-1: #0a84ff;
   --chart-2: #30d158;
   --chart-3: #64d2ff;
@@ -416,11 +420,27 @@
     background: color-mix(in oklch, var(--foreground) 16%, transparent);
   }
 
-  /* 滚动条、光标和键盘焦点也属于界面的一部分，跟随中性色而不是浏览器默认样式。 */
+  /* 滚动条、光标和键盘焦点也属于界面的一部分；拇指对比度默认 ≥3:1、悬停 ≥4.5:1。 */
   html {
-    scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
     scrollbar-width: thin;
     caret-color: var(--foreground);
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
   }
   :focus-visible {
     outline: 2px solid var(--ring);
@@ -897,8 +917,8 @@ html:has([data-warm-blueprint]) ::selection,
 
 .liquid-glass {
   background-color: var(--glass-bg);
-  backdrop-filter: blur(28px) saturate(1.45);
   -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
   border-color: var(--glass-border);
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
@@ -909,8 +929,8 @@ html:has([data-warm-blueprint]) ::selection,
   width: 224px;
   min-width: 224px;
   background: var(--sidebar);
-  backdrop-filter: blur(28px) saturate(1.4);
   -webkit-backdrop-filter: blur(28px) saturate(1.4);
+  backdrop-filter: blur(28px) saturate(1.4);
   border-right: 1px solid var(--sidebar-border);
 }
 
@@ -954,8 +974,8 @@ html:has([data-warm-blueprint]) ::selection,
   padding-inline: 12px;
   border-bottom: 1px solid var(--border);
   background: var(--glass-topbar);
-  backdrop-filter: blur(28px) saturate(1.45);
   -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
   box-shadow: inset 0 1px 0 var(--glass-specular);
 }
 
@@ -998,8 +1018,8 @@ html:has([data-warm-blueprint]) ::selection,
 /* 右侧 AI / 快捷操作面板：Liquid Glass 半透明浮层质感 */
 [data-slot='ai-dock-panel'] {
   background: var(--glass-bg);
-  backdrop-filter: blur(28px) saturate(1.45);
   -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(28px) saturate(1.45);
 }
 
 /* 登录页没有工作台外壳，页头自身就是拖动条，同样按平台留出安全边距。 */
@@ -1008,8 +1028,8 @@ html:has([data-warm-blueprint]) ::selection,
   padding-block: 0;
   border-bottom: 1px solid var(--border);
   background: var(--glass-topbar);
-  backdrop-filter: blur(24px) saturate(1.35);
   -webkit-backdrop-filter: blur(24px) saturate(1.35);
+  backdrop-filter: blur(24px) saturate(1.35);
 }
 
 /* 产品详情抽屉从 40px 融合顶栏下方展开，确保顶栏 AI / 命令面板入口永不被遮挡。 */
@@ -1026,8 +1046,8 @@ dialog.command-palette-dialog {
   border-radius: 20px !important;
   border: 1px solid var(--glass-border) !important;
   background: var(--glass-bg) !important;
-  backdrop-filter: blur(32px) saturate(1.5) !important;
   -webkit-backdrop-filter: blur(32px) saturate(1.5) !important;
+  backdrop-filter: blur(32px) saturate(1.5) !important;
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
     0 24px 60px -12px light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.65)) !important;
@@ -1055,8 +1075,8 @@ dialog.command-palette-dialog {
       .astryx-top-nav-menu,
       .astryx-top-nav-mega-menu
     ) {
-    backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
     background-color: var(--popover) !important;
   }
   .desktop-sidebar,
@@ -1081,8 +1101,8 @@ dialog.command-palette-dialog {
   .desktop-sidebar,
   [data-slot='ai-dock-panel'],
   dialog.command-palette-dialog {
-    backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
     background-color: var(--popover) !important;
   }
 }

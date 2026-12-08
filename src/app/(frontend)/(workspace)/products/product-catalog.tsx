@@ -182,7 +182,7 @@ export function ProductGalleryView({
                       className="object-contain p-3 transition-transform duration-200 ease-out-quart group-hover:scale-[1.03]"
                     />
                   ) : (
-                    <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-neutral-400">
+                    <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-muted-foreground">
                       <ImageIcon className="size-5" aria-hidden />
                       <span className="text-[11px]">缺主图</span>
                     </span>
@@ -304,7 +304,7 @@ export function ProductListView({
                     />
                   ) : (
                     <ImageIcon
-                      className="absolute inset-0 m-auto size-4 text-muted-foreground/50"
+                      className="absolute inset-0 m-auto size-4 text-muted-foreground"
                       aria-hidden
                     />
                   )}

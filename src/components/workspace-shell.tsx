@@ -229,7 +229,7 @@ function WorkspaceShellInner({
                       </GuardedLink>
                       <ChevronRight
                         aria-hidden
-                        className="hidden size-3 shrink-0 text-muted-foreground/70 lg:block"
+                        className="hidden size-3 shrink-0 text-muted-foreground lg:block"
                       />
                       <span
                         className="max-w-36 truncate text-xs font-medium text-foreground xl:max-w-52"
@@ -240,7 +240,7 @@ function WorkspaceShellInner({
                       {projectChrome.demo ? (
                         <Badge
                           variant="neutral"
-                          className="h-4 px-1.5 text-[10px] font-normal text-muted-foreground"
+                          className="h-4 px-1.5 text-[10px] font-medium text-[#424245] dark:text-[#D1D1D6]"
                           label="示例"
                         />
                       ) : null}
@@ -283,13 +283,13 @@ function WorkspaceShellInner({
                     onClick={() => setCmdOpen(true)}
                     aria-label="打开命令面板"
                     data-slot="cmdk-trigger"
-                    className="flex h-7 w-56 items-center justify-between gap-2 rounded-full border border-border/80 bg-background/75 px-3 text-xs text-muted-foreground backdrop-blur-sm transition-colors hover:border-border-strong hover:text-foreground dark:bg-white/[0.06] lg:w-64"
+                    className="flex h-7 w-56 items-center justify-between gap-2 rounded-full border border-border/80 bg-background/85 px-3 text-xs text-muted-foreground backdrop-blur-sm transition-colors hover:border-border-strong hover:text-foreground dark:bg-[#2C2C2E]/85 lg:w-64"
                   >
                     <span className="flex items-center gap-1.5 truncate">
                       <Search aria-hidden className="size-3.5 shrink-0" />
                       <span>搜索或跳转…</span>
                     </span>
-                    <kbd className="rounded-full bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] leading-none dark:bg-white/10">
+                    <kbd className="rounded-full bg-black/[0.07] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[#424245] dark:bg-white/[0.14] dark:text-[#E5E5EA]">
                       ⌘K
                     </kbd>
                   </button>
@@ -310,10 +310,12 @@ function WorkspaceShellInner({
                         onClick={() => setCmdOpen(true)}
                         aria-label="打开命令面板"
                         data-slot="cmdk-trigger"
-                        className="hidden h-7 items-center gap-1.5 rounded-full border border-border/80 bg-background/75 px-2.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground dark:bg-white/[0.06] sm:inline-flex"
+                        className="hidden h-7 items-center gap-1.5 rounded-full border border-border/80 bg-background/85 px-2.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground dark:bg-[#2C2C2E]/85 sm:inline-flex"
                       >
                         <Search aria-hidden className="size-3" />
-                        <kbd className="font-mono text-[10px] leading-none">⌘K</kbd>
+                        <kbd className="rounded bg-black/[0.07] px-1 py-0.5 font-mono text-[10px] leading-none text-[#424245] dark:bg-white/[0.14] dark:text-[#E5E5EA]">
+                          ⌘K
+                        </kbd>
                       </button>
                     </>
                   ) : null}
