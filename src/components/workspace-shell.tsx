@@ -200,14 +200,19 @@ function WorkspaceShellInner({
 
   // 桌面宽屏可拖拽 AI 分屏：拖拽期仅用 DOM 属性 + CSS 变量 + rAF 更新，零 React 重渲染避免长任务；
   // 捕获阶段监听 pointerup/mouseup/pointercancel + blur/visibilitychange/Escape 及卸载清理，确保 iframe pointer-events 绝不锁死。
-  const cleanupDrag = useCallback(() => {
+  const cleanupDrag = useCallback((resizerEl?: HTMLDivElement | null, removeAttr = false) => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current)
       rafRef.current = null
     }
     delete document.documentElement.dataset.splitDragging
-    if (resizerRef.current) {
-      resizerRef.current.dataset.dragging = 'false'
+    const target = resizerEl ?? resizerRef.current
+    if (target) {
+      if (removeAttr) {
+        target.removeAttribute('data-dragging')
+      } else {
+        target.dataset.dragging = 'false'
+      }
     }
     document.body.style.cursor = ''
     document.body.style.userSelect = ''
@@ -217,7 +222,7 @@ function WorkspaceShellInner({
     return () => {
       activeDragCleanupRef.current?.()
       activeDragCleanupRef.current = null
-      cleanupDrag()
+      cleanupDrag(null, true)
     }
   }, [cleanupDrag])
 
@@ -226,9 +231,9 @@ function WorkspaceShellInner({
       if (event.button !== 0) return
       event.preventDefault()
       activeDragCleanupRef.current?.()
-      if (resizerRef.current) {
-        resizerRef.current.dataset.dragging = 'true'
-      }
+      const resizerEl = resizerRef.current ?? event.currentTarget
+      const startWidth = aiPaneWidth
+      resizerEl.dataset.dragging = 'true'
       document.documentElement.dataset.splitDragging = 'true'
       document.body.style.cursor = 'col-resize'
       document.body.style.userSelect = 'none'
@@ -250,7 +255,13 @@ function WorkspaceShellInner({
         const clamped = Math.round(Math.min(maxAllowed, Math.max(AI_PANE_MIN_WIDTH, raw)))
         draggingWidthRef.current = clamped
         panel.style.setProperty('--ai-pane-width', `${clamped}px`)
-        resizerRef.current?.setAttribute('aria-valuenow', String(clamped))
+        resizerEl.setAttribute('aria-valuenow', String(clamped))
+      }
+
+      const restoreStartWidth = () => {
+        draggingWidthRef.current = startWidth
+        aiPanelRef.current?.style.setProperty('--ai-pane-width', `${startWidth}px`)
+        resizerEl.setAttribute('aria-valuenow', String(startWidth))
       }
 
       const onPointerMove = (moveEvent: PointerEvent) => {
@@ -265,7 +276,11 @@ function WorkspaceShellInner({
       }
 
       const onEscapeKey = (keyEvent: KeyboardEvent) => {
-        if (keyEvent.key === 'Escape') finish(false)
+        if (keyEvent.key === 'Escape') {
+          keyEvent.preventDefault()
+          keyEvent.stopPropagation()
+          finish(false)
+        }
       }
 
       const detachListeners = () => {
@@ -288,9 +303,13 @@ function WorkspaceShellInner({
           rafRef.current = null
           if (commit) applyFrame()
         }
-        cleanupDrag()
+        cleanupDrag(resizerEl, false)
         if (commit) {
-          setAiPaneWidth(clampAiPaneWidth(draggingWidthRef.current))
+          const next = clampAiPaneWidth(draggingWidthRef.current)
+          resizerEl.setAttribute('aria-valuenow', String(next))
+          setAiPaneWidth(next)
+        } else {
+          restoreStartWidth()
         }
       }
 
@@ -301,7 +320,8 @@ function WorkspaceShellInner({
         if (finished) return
         finished = true
         detachListeners()
-        cleanupDrag()
+        restoreStartWidth()
+        cleanupDrag(resizerEl, true)
       }
 
       window.addEventListener('pointermove', onPointerMove, { passive: true })
@@ -312,7 +332,7 @@ function WorkspaceShellInner({
       document.addEventListener('visibilitychange', onVisibilityChange)
       window.addEventListener('keydown', onEscapeKey, { capture: true })
     },
-    [cleanupDrag, setAiPaneWidth],
+    [aiPaneWidth, cleanupDrag, setAiPaneWidth],
   )
 
   const handleResizeKeyDown = useCallback(

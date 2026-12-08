@@ -289,7 +289,6 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     expect(getCurrentUser).not.toHaveBeenCalled()
   })
 
-  // 冷导入 WorkspaceLayout 会拉起整个桌面外壳与依赖树，在并行覆盖率下接近 5s 默认阈值，显式放宽至 15s 防止 CI 假红。
   it('WorkspaceLayout renders DesktopOnlyGate before appAuth.getCurrentUser or redirectToLogin', async () => {
     const getCurrentUser = vi.fn()
     const redirectToLogin = vi.fn()
@@ -307,6 +306,14 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
       default: ({ alt, src }: { alt: string; src: string }) =>
         React.createElement('img', { alt, src }),
     }))
+    // 非桌面端在入口即返回 DesktopOnlyGate，mock 无关的重型客户端外壳与已登录服务端查询，避免冷编译整棵 UI 依赖树
+    vi.doMock('@/components/workspace-shell', () => ({ WorkspaceShell: () => null }))
+    vi.doMock('@/lib/cached-data', () => ({ getCompanyInfo: vi.fn() }))
+    vi.doMock('@/lib/ai-session', () => ({
+      aiSessionPlugins: vi.fn(() => []),
+      loadAiProjects: vi.fn(async () => []),
+    }))
+    vi.doMock('@/lib/platform-operator', () => ({ isPlatformOperator: vi.fn(async () => false) }))
     vi.doMock('@/lib/app-auth', () => ({
       appAuth: { getCurrentUser },
       previewDemoEnabled: () => false,
@@ -328,7 +335,7 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     expect(html).not.toContain('secret-project')
     expect(getCurrentUser).not.toHaveBeenCalled()
     expect(redirectToLogin).not.toHaveBeenCalled()
-  }, 15_000)
+  })
 
   it('LoginPage renders DesktopOnlyGate instead of redirecting when non-desktop browser visits /login', async () => {
     const getCurrentUser = vi.fn()

@@ -281,6 +281,65 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     expect(document.documentElement.dataset.splitDragging).toBeUndefined()
     expect(resizer.dataset.dragging).toBe('false')
 
+    // Escape 取消拖拽时同步还原 --ai-pane-width 与 aria-valuenow 到拖拽前宽度（420）
+    const split = container.querySelector<HTMLDivElement>('[data-slot="workspace-split"]')!
+    const panel = container.querySelector<HTMLElement>('[data-slot="ai-dock-panel"]')!
+    vi.spyOn(split, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 1200,
+      bottom: 800,
+      width: 1200,
+      height: 800,
+      toJSON: () => ({}),
+    })
+    const origRaf = window.requestAnimationFrame
+    window.requestAnimationFrame = (cb) => {
+      cb(16)
+      return 1
+    }
+    try {
+      await act(async () => {
+        resizer.dispatchEvent(
+          new PointerEvent('pointerdown', { button: 0, clientX: 780, bubbles: true }),
+        )
+        window.dispatchEvent(new PointerEvent('pointermove', { clientX: 700 }))
+      })
+      expect(resizer.getAttribute('aria-valuenow')).toBe('500')
+      expect(panel.style.getPropertyValue('--ai-pane-width')).toBe('500px')
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      })
+      expect(document.documentElement.dataset.splitDragging).toBeUndefined()
+      expect(resizer.dataset.dragging).toBe('false')
+      expect(resizer.getAttribute('aria-valuenow')).toBe('420')
+      expect(panel.style.getPropertyValue('--ai-pane-width')).toBe('420px')
+      expect(localStorage.getItem('fmkj:ai-pane-width')).toBe('420')
+    } finally {
+      window.requestAnimationFrame = origRaf
+    }
+
+    // 组件拖拽中卸载时，同步清理 data-split-dragging 并移除 resizer 的 data-dragging 属性
+    await act(async () => {
+      resizer.dispatchEvent(
+        new PointerEvent('pointerdown', { button: 0, clientX: 780, bubbles: true }),
+      )
+    })
+    expect(document.documentElement.dataset.splitDragging).toBe('true')
+    expect(resizer.dataset.dragging).toBe('true')
+    await act(async () => {
+      root.unmount()
+    })
+    expect(document.documentElement.dataset.splitDragging).toBeUndefined()
+    expect(resizer.hasAttribute('data-dragging')).toBe(false)
+
+    // 重新挂载以继续校验 immersiveFullscreen
+    root = createRoot(container)
+    await renderShell()
+
     const immersiveBtn = container.querySelector<HTMLButtonElement>(
       '[data-testid="enter-immersive"]',
     )!
