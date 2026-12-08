@@ -9,7 +9,6 @@ import {
 } from '@/lib/cache-tags'
 import { fieldCmsAdminOnly, isCmsAdmin, isMember } from '@/lib/access'
 import { DEFAULT_CONTRACT_TERMS } from '@/lib/contracts'
-import { cloneDemoProjectForUser } from '@/lib/demo-project'
 import { assertChannelBaseUrl } from '@/lib/ai-channels-url-guard'
 import { isMcpKeyOperation } from '@/lib/mcp-key-access'
 
@@ -58,6 +57,7 @@ export const Users: CollectionConfig = {
       async ({ doc, operation, req }) => {
         expireTag(companyUserTag(doc.id))
         if (operation === 'create' && doc?.id) {
+          const { cloneDemoProjectForUser } = await import('@/lib/demo-project')
           await cloneDemoProjectForUser(doc.id, req)
         }
         return doc

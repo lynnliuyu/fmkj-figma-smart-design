@@ -15,15 +15,14 @@ import type { AiTool } from '@/plugins/ai-copilot/tools/context'
 import type { User } from '@/payload-types'
 
 import { recordHarnessAudit } from './audit'
-import { whitelistTools } from './server'
+import { isWhitelistedTool } from './config'
 
 /** 保留参数名：仅用于把目标项目传给工具（对没有 projectArg 的布点位类工具特别有用）。 */
 export const RESERVED_PROJECT_ARG = '__projectId'
 
 function pickTools(): AiTool[] {
-  const names = new Set(whitelistTools().map((t) => t.name))
-  // REGISTERED_AI_TOOLS 是最终可用执行体；按白名单名字筛出。
-  return REGISTERED_AI_TOOLS.filter((t) => names.has(t.spec.name))
+  // REGISTERED_AI_TOOLS 是最终可用执行体；直接按 config 白名单筛选，避免与 server.ts 互相 import 成环。
+  return REGISTERED_AI_TOOLS.filter((t) => isWhitelistedTool(t.spec.name, t.spec.permissions))
 }
 
 function bearerUser(userId: string): User {

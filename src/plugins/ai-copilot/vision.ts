@@ -9,7 +9,7 @@ import { mcpFloorFilenameProject } from '@/lib/mcp-floor-media'
 import { getPayloadClient } from '@/lib/payload'
 
 import type { TokenUsage } from './billing'
-import { assertModelDestination, resolveModelEndpoint } from './server'
+import { assertModelDestination, resolveModelEndpoint } from './model-endpoints'
 import { enabledAiModels, visionScore, type AiModelConfig } from './templates'
 
 export type VisionCallResult = {
