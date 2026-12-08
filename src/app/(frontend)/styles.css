@@ -1117,3 +1117,110 @@ dialog.command-palette-dialog {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Apple HIG Liquid Glass —— 仅用于官网首页悬浮功能控件层（顶栏、底部字幕胶囊、页码点），严禁套用于内容卡片 */
+.apple-home-font {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC',
+    'Hiragino Sans GB', 'Helvetica Neue', sans-serif;
+}
+
+.apple-liquid-glass {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  backdrop-filter: blur(10px) saturate(1.3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  box-shadow:
+    0 8px 28px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+.apple-liquid-glass-dark {
+  background: rgba(24, 24, 28, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(10px) saturate(1.3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* 聚合外框玻璃面板（全页最多 2-3 个 backdrop-filter 层，避免 20+ 独立模糊合成层拖垮 WebGL 帧率） */
+.apple-glass-panel {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(10px) saturate(1.3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.84);
+}
+
+.apple-glass-panel-dark {
+  background: rgba(22, 22, 26, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px) saturate(1.3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* 面板内部子按钮：零独立 backdrop-filter，纯净半透填充 + 细边框，零合成开销 */
+.apple-glass-chip {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.apple-glass-chip:hover {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(0, 0, 0, 0.14);
+}
+
+.apple-glass-chip-dark {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.apple-glass-chip-dark:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .apple-liquid-glass,
+  .apple-glass-panel {
+    background: #ffffff;
+    border-color: rgba(0, 0, 0, 0.18);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .apple-liquid-glass-dark,
+  .apple-glass-panel-dark {
+    background: #1c1c1e;
+    border-color: rgba(255, 255, 255, 0.28);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .apple-liquid-glass {
+    background: rgba(255, 255, 255, 0.96);
+    border-color: rgba(0, 0, 0, 0.42);
+  }
+
+  .apple-liquid-glass-dark {
+    background: rgba(20, 20, 22, 0.96);
+    border-color: rgba(255, 255, 255, 0.5);
+  }
+}

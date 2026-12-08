@@ -97,8 +97,16 @@ export interface StudioEngineSnapshot {
   } | null;
   /** 宿主下发的单件软装配色覆写（来自 Projects.twin3d.itemColorOverrides） */
   shellItemColorOverrides: Record<string, string>;
-  /** 宿主指定的嵌入模式（standalone / design / share / live） */
+  /** 宿主指定的嵌入模式（standalone / design / share / live / hero） */
   embedModeOverride: EeveeEmbedMode | null;
+  /** 宿主驱动的强弱电/智能点位高亮与线框/标注显隐状态 */
+  mepHighlight: boolean;
+  showEdges: boolean;
+  showAnnotations: boolean;
+  visualFlagsSeq: number;
+  /** 官网首页连续滚轮进度（0..1，null 表示非连续滚轮模式） */
+  heroProgress: number | null;
+  heroProgressSeq: number;
 }
 
 export interface StudioEngineOptions {
@@ -311,6 +319,7 @@ export class FloorPlanStudioEngine {
   private readonly bindings: EntityBindingRegistry;
   private transport: EeveeTransportAdapter | null = null;
   private listeners = new Set<(snap: StudioEngineSnapshot) => void>();
+  private heroProgressListeners = new Set<(progress: number) => void>();
   private intentSeq = 1;
   private pendingIntents = new Map<string, PendingIntentEntry>();
   private lastCommandNotice: CommandNotice | null = null;
@@ -326,6 +335,12 @@ export class FloorPlanStudioEngine {
   private snapshotRequest: StudioEngineSnapshot['snapshotRequest'] = null;
   private shellItemColorOverrides: Record<string, string> = {};
   private embedModeOverride: EeveeEmbedMode | null = null;
+  private mepHighlight = false;
+  private showEdges = false;
+  private showAnnotations = true;
+  private visualFlagsSeq = 0;
+  private heroProgress: number | null = null;
+  private heroProgressSeq = 0;
 
   constructor(options: StudioEngineOptions) {
     this.plan = options.initialPlan;
@@ -385,6 +400,12 @@ export class FloorPlanStudioEngine {
       snapshotRequest: this.snapshotRequest,
       shellItemColorOverrides: this.shellItemColorOverrides,
       embedModeOverride: this.embedModeOverride,
+      mepHighlight: this.mepHighlight,
+      showEdges: this.showEdges,
+      showAnnotations: this.showAnnotations,
+      visualFlagsSeq: this.visualFlagsSeq,
+      heroProgress: this.heroProgress,
+      heroProgressSeq: this.heroProgressSeq,
     };
   }
 
@@ -392,6 +413,14 @@ export class FloorPlanStudioEngine {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  /** 官网连续滚轮高频进度零重渲染直通订阅（直接驱动 ref 与 WebGL rAF，不触发 React setSnapshot） */
+  subscribeHeroProgress(listener: (progress: number) => void): () => void {
+    this.heroProgressListeners.add(listener);
+    return () => {
+      this.heroProgressListeners.delete(listener);
     };
   }
 
@@ -774,6 +803,240 @@ export class FloorPlanStudioEngine {
         this.notify();
         return;
 
+      case 'eevee:set_theme':
+        this.theme = msg.theme;
+        this.solarHour =
+          msg.solarHour !== undefined ? msg.solarHour : defaultSolarHourForTheme(msg.theme);
+        if (msg.weather !== undefined) {
+          this.weather = msg.weather;
+        }
+        if (msg.translucentMode !== undefined) {
+          this.translucentMode = msg.translucentMode;
+        }
+        this.notify();
+        return;
+
+      case 'eevee:set_mep_highlight':
+        this.mepHighlight = msg.enabled;
+        if (msg.showEdges !== undefined) this.showEdges = msg.showEdges;
+        if (msg.showAnnotations !== undefined) this.showAnnotations = msg.showAnnotations;
+        this.visualFlagsSeq += 1;
+        this.notify();
+        return;
+
+      case 'eevee:set_floor_heating_xray':
+        if (msg.turnOnAllZones) {
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'floor_heating_all', on: true },
+            this.compiled
+          );
+        }
+        this.smartState = applyEeveeCommand(
+          this.smartState,
+          { type: 'floor_heating_xray', visible: msg.visible },
+          this.compiled
+        );
+        this.notify();
+        return;
+
+      case 'eevee:set_scene':
+        this.smartState = applyEeveeCommand(
+          this.smartState,
+          { type: 'scene', sceneId: msg.sceneId },
+          this.compiled
+        );
+        this.notify();
+        return;
+
+      case 'eevee:set_hero_progress': {
+        const clamped = Math.max(0, Math.min(1, msg.progress));
+        this.heroProgress = clamped;
+        this.heroProgressSeq += 1;
+        if (this.heroProgressListeners.size > 0) {
+          for (const fn of this.heroProgressListeners) {
+            fn(clamped);
+          }
+        } else {
+          this.notify();
+        }
+        return;
+      }
+
+      case 'eevee:set_hero_stage': {
+        this.heroProgress = null;
+        const dur = msg.durationSec;
+        this.activeRoomId = 'all';
+        if (msg.stage === 'plan_2d') {
+          this.theme = 'sunny';
+          this.solarHour = 11.2;
+          this.mepHighlight = false;
+          this.showEdges = false;
+          this.showAnnotations = false;
+          this.visualFlagsSeq += 1;
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'floor_heating_xray', visible: false },
+            this.compiled
+          );
+          this.viewModeRequest = {
+            seq: ++this.viewModeRequestSeq,
+            viewMode: '2d',
+            animate: msg.animateMorph ?? false,
+            durationSec: dur,
+          };
+        } else if (msg.stage === 'normalize') {
+          this.theme = 'sunny';
+          this.solarHour = 11.2;
+          this.mepHighlight = false;
+          this.showEdges = true;
+          this.showAnnotations = false;
+          this.visualFlagsSeq += 1;
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'floor_heating_xray', visible: false },
+            this.compiled
+          );
+          this.viewModeRequest = {
+            seq: ++this.viewModeRequestSeq,
+            viewMode: '2d',
+            animate: msg.animateMorph ?? false,
+            durationSec: dur,
+          };
+        } else if (msg.stage === 'points') {
+          this.theme = 'sunny';
+          this.solarHour = 11.2;
+          this.mepHighlight = true;
+          this.showEdges = true;
+          this.showAnnotations = true;
+          this.visualFlagsSeq += 1;
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'floor_heating_xray', visible: false },
+            this.compiled
+          );
+          this.viewModeRequest = {
+            seq: ++this.viewModeRequestSeq,
+            viewMode: '2d',
+            animate: msg.animateMorph ?? false,
+            durationSec: dur,
+          };
+        } else if (msg.stage === '3d_day') {
+          const animate = msg.animateMorph ?? true;
+          this.theme = 'sunny';
+          this.solarHour = 11.2;
+          this.weather = 'clear';
+          this.mepHighlight = false;
+          this.showEdges = false;
+          this.showAnnotations = true;
+          this.visualFlagsSeq += 1;
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'scene', sceneId: 'bright' },
+            this.compiled
+          );
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'floor_heating_xray', visible: false },
+            this.compiled
+          );
+          if (!animate) {
+            this.cameraPreset = 'iso';
+            this.cameraRequestSeq += 1;
+          }
+          this.viewModeRequest = {
+            seq: ++this.viewModeRequestSeq,
+            viewMode: '3d',
+            animate,
+            durationSec: dur ?? 1.5,
+          };
+        } else if (msg.stage === '3d_night') {
+          const animate = msg.animateMorph ?? false;
+          this.theme = 'night';
+          this.solarHour = 21.5;
+          this.weather = 'clear';
+          this.mepHighlight = false;
+          this.showEdges = false;
+          this.showAnnotations = true;
+          this.visualFlagsSeq += 1;
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'scene', sceneId: 'warm_vibe' },
+            this.compiled
+          );
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'floor_heating_xray', visible: false },
+            this.compiled
+          );
+          if (!animate) {
+            this.cameraPreset = 'iso';
+            this.cameraRequestSeq += 1;
+          }
+          this.viewModeRequest = {
+            seq: ++this.viewModeRequestSeq,
+            viewMode: '3d',
+            animate,
+            durationSec: dur,
+          };
+        } else if (msg.stage === '3d_heating') {
+          const animate = msg.animateMorph ?? false;
+          this.theme = 'night';
+          this.solarHour = 21.0;
+          this.weather = 'clear';
+          this.mepHighlight = false;
+          this.showEdges = false;
+          this.showAnnotations = true;
+          this.visualFlagsSeq += 1;
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'scene', sceneId: 'warm_vibe' },
+            this.compiled
+          );
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'floor_heating_all', on: true },
+            this.compiled
+          );
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'floor_heating_xray', visible: true },
+            this.compiled
+          );
+          if (!animate) {
+            this.cameraPreset = 'iso';
+            this.cameraRequestSeq += 1;
+          }
+          this.viewModeRequest = {
+            seq: ++this.viewModeRequestSeq,
+            viewMode: '3d',
+            animate,
+            durationSec: dur,
+          };
+        } else {
+          // quote / closing：保持完整 3D 全景等轴测展示态
+          this.mepHighlight = false;
+          this.showEdges = false;
+          this.showAnnotations = false;
+          this.visualFlagsSeq += 1;
+          this.smartState = applyEeveeCommand(
+            this.smartState,
+            { type: 'floor_heating_xray', visible: false },
+            this.compiled
+          );
+          this.cameraPreset = 'iso';
+          this.cameraRequestSeq += 1;
+          this.viewModeRequest = {
+            seq: ++this.viewModeRequestSeq,
+            viewMode: '3d',
+            animate: msg.animateMorph ?? false,
+            durationSec: dur,
+          };
+        }
+        this.notify();
+        return;
+      }
+
       case 'eevee:request_snapshot':
         this.snapshotRequest = {
           seq: ++this.snapshotRequestSeq,
@@ -826,7 +1089,9 @@ export class FloorPlanStudioEngine {
       case 'eevee:camera_focus':
         if (msg.roomId !== undefined) this.activeRoomId = msg.roomId;
         if (msg.preset !== undefined) this.cameraPreset = msg.preset;
-        this.cameraRequestSeq += 1;
+        if (msg.preset !== undefined || msg.roomId === 'all' || msg.roomId === undefined) {
+          this.cameraRequestSeq += 1;
+        }
         this.notify();
         return;
 
@@ -958,7 +1223,35 @@ export class FloorPlanStudioEngine {
         roomId: ptMeta.roomId,
         roomName: ptMeta.roomName ?? null,
       });
-    } else if (itemId === null && Object.keys(this.eeveePointMetaByPointId).length > 0) {
+    } else if (itemId !== null && Object.keys(this.eeveePointMetaByPointId).length === 0) {
+      const resolved = this.compiled.resolvedItems.find((it) => it.spec.id === itemId);
+      if (resolved && resolved.asset.category === 'mep') {
+        const targetRoomId = resolved.spec.roomId ?? roomId ?? null;
+        const roomMetric = targetRoomId
+          ? this.compiled.roomMetrics.find((rm) => rm.id === targetRoomId)
+          : undefined;
+        this.emitOutbound({
+          protocol: EEVEE_PROTOCOL_VERSION,
+          kind: 'twin:point_selected',
+          pointId: resolved.spec.id,
+          deviceType: resolved.asset.id,
+          deviceLabel: resolved.spec.label ?? resolved.asset.nameZh,
+          categoryName: '智能与强弱电点位',
+          productId: null,
+          productName: resolved.spec.label ?? resolved.asset.nameZh,
+          productModel: null,
+          brandName: null,
+          productImageUrl: null,
+          unitPrice: null,
+          quoteId: null,
+          quoteItemId: null,
+          quoteQty: null,
+          itemId: resolved.spec.id,
+          roomId: targetRoomId,
+          roomName: roomMetric?.name ?? null,
+        });
+      }
+    } else if (itemId === null) {
       this.emitOutbound({
         protocol: EEVEE_PROTOCOL_VERSION,
         kind: 'twin:point_selected',
@@ -983,6 +1276,15 @@ export class FloorPlanStudioEngine {
       protocol: EEVEE_PROTOCOL_VERSION,
       kind: 'twin:view_mode_changed',
       viewMode,
+    });
+  }
+
+  notifyHeroWheel(deltaY: number): void {
+    if (!Number.isFinite(deltaY) || deltaY === 0) return;
+    this.emitOutbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'twin:hero_wheel',
+      deltaY,
     });
   }
 
@@ -1017,5 +1319,6 @@ export class FloorPlanStudioEngine {
     this.clearAllPending();
     this.disconnectTransport();
     this.listeners.clear();
+    this.heroProgressListeners.clear();
   }
 }

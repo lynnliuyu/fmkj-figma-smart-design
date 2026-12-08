@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeBoxPart, mm } from './geometryUtils';
+import { mergeGroupMeshesByMaterial } from './meshMerge';
 import { getOpeningDimensions, getWallGeometry, type WallGeometryInfo } from './placementSolver';
 import type {
   FloorPlanSpec,
@@ -154,6 +155,11 @@ function computeWallTrims(
   return trims;
 }
 
+export interface BuildArchitectureOptions {
+  /** 跳过构建剖切低墙壳（官网展厅仅展示完整墙体，可省 50% 墙体构建耗时与几何体内存） */
+  skipCutGroup?: boolean;
+}
+
 /**
  * 仿米家 3D 纤薄一体化烟熏水晶墙体构建器：
  * - 单一连续 ExtrudeGeometry + 真实 Shape.holes 开窗开洞（无拼接块、无重影、无顶面白帽）
@@ -172,8 +178,10 @@ export function buildArchitecture(
     centerX: number;
     centerY: number;
   },
-  materials: WhiteModelMaterials
+  materials: WhiteModelMaterials,
+  options?: BuildArchitectureOptions
 ): ArchitectureBuildResult {
+  const skipCutGroup = Boolean(options?.skipCutGroup);
   const root = new THREE.Group();
   root.name = 'architecture_root';
 
@@ -229,29 +237,26 @@ export function buildArchitecture(
       });
       sillBase.add(baseBlock);
     } else {
-      // 室内隔墙下方：石材收边底板 + 顶部同色地板面，彻底消除减薄内墙后两侧地面暗缝
-      const boxGeo = new THREE.BoxGeometry(
-        mm(segLen),
-        mm(SLAB_THICKNESS_MM - 1),
-        mm(baseDepth)
-      );
-      const sideMat = materials.get('baseboard');
-      const floorMat = materials.get('floor');
-      const baseMesh = new THREE.Mesh(boxGeo, [
-        sideMat,
-        sideMat,
-        floorMat, // +Y 顶面与房间地面无缝融合
-        sideMat,
-        sideMat,
-        sideMat,
-      ]);
-      baseMesh.position.set(mm((xStart + xEnd) / 2), -mm(SLAB_THICKNESS_MM / 2 + 0.5), mm(baseZ));
-      baseMesh.castShadow = true;
-      baseMesh.receiveShadow = true;
-      sillBase.add(baseMesh);
+      // 室内隔墙下方：使用单一地板材质填充底缝，支持与所有房间地面合批为 1 次 Draw Call
+      const baseBlock = makeBoxPart({
+        w: segLen,
+        h: SLAB_THICKNESS_MM - 1,
+        d: baseDepth,
+        x: (xStart + xEnd) / 2,
+        y: -(SLAB_THICKNESS_MM / 2) - 0.5,
+        z: baseZ,
+        role: 'floor',
+        materials,
+        edges: false,
+        castShadow: false,
+        receiveShadow: true,
+        radiusMm: 0,
+      });
+      sillBase.add(baseBlock);
     }
     floorGroup.add(sillBase);
   }
+  mergeGroupMeshesByMaterial(floorGroup);
   root.add(floorGroup);
 
   // 2. 按墙 ID 归组门窗洞口
@@ -279,7 +284,8 @@ export function buildArchitecture(
       wallOpenings,
       standards,
       boundsMm,
-      materials
+      materials,
+      skipCutGroup
     );
     wallsGroup.add(handle.fullGroup);
     wallsGroup.add(handle.cutGroup);
@@ -355,9 +361,6 @@ function buildRoomFloorSlab(
     room.type === 'kitchen' ||
     room.type === 'balcony';
   const topMat = materials.get(isWet ? 'floorWet' : 'floor');
-  // 使用温和的建筑石材侧边（baseboard）取代深黑悬空底框，严丝合缝坐实于底座之上
-  const sideMat = materials.get('baseboard');
-
   const elevMm = room.floorElevationMm ?? 0;
   const totalDepthMm = SLAB_THICKNESS_MM + elevMm;
 
@@ -365,11 +368,11 @@ function buildRoomFloorSlab(
     depth: mm(totalDepthMm),
     bevelEnabled: false,
   });
-  const mesh = new THREE.Mesh(geo, [topMat, sideMat]);
+  const mesh = new THREE.Mesh(geo, topMat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = -mm(SLAB_THICKNESS_MM);
   mesh.receiveShadow = true;
-  mesh.castShadow = true;
+  mesh.castShadow = false;
   mesh.name = `floor_${room.id}`;
   return mesh;
 }
@@ -487,7 +490,8 @@ function buildSingleSeamlessWall(
   openings: OpeningSpec[],
   standards: ResidentialStandards,
   boundsMm: { centerX: number; centerY: number },
-  materials: WhiteModelMaterials
+  materials: WhiteModelMaterials,
+  skipCutGroup = false
 ): WallRuntimeHandle {
   const fullHeight =
     wall.height ?? (wall.type === 'half' ? geo.height : Math.min(geo.height, 2680));
@@ -544,6 +548,8 @@ function buildSingleSeamlessWall(
       g.add(fixture);
     }
 
+    // 合并同段墙体与全部同材质窗框/门扇网格，大幅压低建筑本体 Draw Calls
+    mergeGroupMeshesByMaterial(g);
     return g;
   };
 
@@ -556,7 +562,10 @@ function buildSingleSeamlessWall(
   }
 
   const fullGroup = createShell(fullHeight, false);
-  const cutGroup = createShell(cutHeight, true);
+  const cutGroup = skipCutGroup ? new THREE.Group() : createShell(cutHeight, true);
+  if (skipCutGroup) {
+    cutGroup.name = `wall_${wall.id}_cut`;
+  }
   cutGroup.visible = false;
 
   return {
@@ -620,6 +629,7 @@ function buildOpeningFixture(
         role: winFrameRole,
         materials,
         edges: false,
+        castShadow: false,
         radiusMm: 0,
       })
     );
@@ -636,6 +646,7 @@ function buildOpeningFixture(
           role: winFrameRole,
           materials,
           edges: false,
+          castShadow: false,
           radiusMm: 0,
         })
       );
@@ -653,6 +664,7 @@ function buildOpeningFixture(
           role: winFrameRole,
           materials,
           edges: false,
+          castShadow: false,
           radiusMm: 0,
         })
       );
@@ -672,6 +684,7 @@ function buildOpeningFixture(
           role: winFrameRole,
           materials,
           edges: false,
+          castShadow: false,
           radiusMm: 0,
         })
       );

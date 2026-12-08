@@ -7,7 +7,6 @@
  */
 export const NAV = [
   { label: '首页', href: '/' },
-  { label: '示例 3D 项目', href: '/demo' },
   { label: '创建项目', href: '/express' },
   { label: '下载桌面端', href: '/download' },
 ] as const

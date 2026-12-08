@@ -97,6 +97,8 @@ export interface WhiteModelMaterials {
   setMepHighlight(enabled: boolean): void;
   /** 智控通透模式：墙体与普通家具变为轻盈半透明磨砂白模，突出智能设备与光效主角 */
   setTranslucentMode(enabled: boolean): void;
+  /** 0 = 实体建筑白墙，1 = 通透水晶磨砂玻璃墙（支持 0..1 连续丝滑插值过渡，零 1 帧硬切） */
+  setTranslucentBlend?(factor: number): void;
   dispose(): void;
 }
 

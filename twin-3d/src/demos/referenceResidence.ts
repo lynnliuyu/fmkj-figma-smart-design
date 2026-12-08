@@ -850,5 +850,54 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       roomId: 'multifunction_room',
       placement: { mode: 'world', position: [8780, 8850] },
     },
+
+    // ==================== 11. 全屋高速无线漫游节点 (真实主路由 + 吸顶 AP + 墙面面板 AP 完整拓扑) ====================
+    {
+      id: 'mep_living_wifi_router',
+      assetId: 'wifi_ac_router',
+      label: '客厅旗舰 AC 主路由 / 网关',
+      roomId: 'living_room',
+      placement: {
+        mode: 'world',
+        position: [4860, 6950],
+        rotationDeg: 0,
+        elevation: 918,
+      },
+    },
+    {
+      id: 'mep_dining_wifi_ap',
+      assetId: 'wifi_ceiling_ap',
+      label: '餐厅吸顶式全屋无线主节点',
+      roomId: 'dining_room',
+      placement: { mode: 'world', position: [5680, 5650], elevation: 2580 },
+    },
+    {
+      id: 'mep_master_wifi_panel',
+      assetId: 'wifi_ap_panel',
+      label: '主卧墙壁面板无线扩展节点',
+      roomId: 'master_bedroom',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_MBATH_E',
+        side: 'left',
+        roomId: 'master_bedroom',
+        anchor: 'center',
+        offsetAlongWall: -480,
+        elevation: 1150,
+      },
+    },
+    {
+      id: 'mep_multi_wifi_panel',
+      assetId: 'wifi_ap_panel',
+      label: '多功能房千兆面板无线节点',
+      roomId: 'multifunction_room',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_MULTI_W',
+        roomId: 'multifunction_room',
+        anchor: 'center',
+        elevation: 1150,
+      },
+    },
   ],
 };

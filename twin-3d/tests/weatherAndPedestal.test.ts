@@ -6,7 +6,7 @@ import { compileFloorPlan } from '../src/core/sceneCompiler';
 import type { CompiledFloorPlan, StudioTheme, WeatherType } from '../src/core/types';
 import { DEMO_FLOOR_PLANS } from '../src/demos';
 import { getZonePreset } from '../src/presets';
-import { createSandboxPedestal } from '../src/smart/sandboxPedestal3D';
+import { createSandboxPedestal, PEDESTAL_DECK_MARGIN_M } from '../src/smart/sandboxPedestal3D';
 import { createWeatherSystem } from '../src/smart/weatherSystem3D';
 
 const ALL_THEMES: StudioTheme[] = ['night', 'mist', 'sunny', 'sunset'];
@@ -46,8 +46,8 @@ describe('Sandbox Pedestal 3D & Weather System 3D', () => {
 
       expect(center.x).toBeCloseTo(mm(compiled.boundsMm.centerX), 3);
       expect(center.z).toBeCloseTo(mm(compiled.boundsMm.centerY), 3);
-      expect(size.x).toBeCloseTo(mm(compiled.boundsMm.width) + 1.75, 2);
-      expect(size.z).toBeCloseTo(mm(compiled.boundsMm.depth) + 1.75, 2);
+      expect(size.x).toBeCloseTo(mm(compiled.boundsMm.width) + PEDESTAL_DECK_MARGIN_M, 2);
+      expect(size.z).toBeCloseTo(mm(compiled.boundsMm.depth) + PEDESTAL_DECK_MARGIN_M, 2);
 
       // Verify single LineSegments scale markings + North compass exist
       const markings = pedestal.root.getObjectByName('pedestal_scale_markings');

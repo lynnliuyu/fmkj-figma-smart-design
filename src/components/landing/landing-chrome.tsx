@@ -5,6 +5,20 @@ import { APP_DESCRIPTION, APP_NAME, COMPANY_NAME, ICP_FILING, ICP_FILING_URL } f
 import { NAV } from '@/lib/landing-nav'
 import { cn } from '@/lib/utils'
 
+/** 公开站点统一工信部 ICP 备案链接（不渲染于打印页与 3D iframe 内） */
+export function IcpFilingLink({ className }: { className?: string }) {
+  return (
+    <a
+      href={ICP_FILING_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={cn('tabular-nums transition-colors hover:underline underline-offset-4', className)}
+    >
+      {ICP_FILING}
+    </a>
+  )
+}
+
 /**
  * 横版标识：
  * - `tone="auto"`：浅色主题用标准墨色版，深色主题用反白版（文件见 public/brand）；
@@ -143,7 +157,7 @@ export function LandingFooter({
                 <li key={`${group.title}-${link.href}`}>
                   <Link
                     href={link.href}
-                    prefetch={link.href === '/demo' || link.href === '/express' ? false : undefined}
+                    prefetch={link.href === '/express' ? false : undefined}
                     className={cn(
                       'rounded-sm transition-colors',
                       isWarm ? 'hover:text-[#9E3820]' : 'hover:text-foreground',
@@ -195,19 +209,13 @@ export function LandingFooter({
             <span aria-hidden className={isWarm ? 'text-[#1D1D1F]/25' : 'text-border'}>
               ·
             </span>
-            <a
-              href={ICP_FILING_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cn(
-                'underline-offset-4 transition-colors hover:underline',
+            <IcpFilingLink
+              className={
                 isWarm
                   ? 'text-[#57534E] hover:text-[#1D1D1F]'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {ICP_FILING}
-            </a>
+                  : 'text-muted-foreground hover:text-foreground'
+              }
+            />
           </div>
           <p
             className={cn(

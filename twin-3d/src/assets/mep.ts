@@ -1741,57 +1741,86 @@ export const MEP_ASSETS: AssetDefinition[] = [
     mountType: 'wall',
     pivotY: 'center',
     pivotZ: 'back',
-    defaultSize: { width: 240, depth: 56, height: 140 },
-    minSize: { width: 160, depth: 36, height: 90 },
-    maxSize: { width: 340, depth: 180, height: 200 },
+    defaultSize: { width: 280, depth: 96, height: 196 },
+    minSize: { width: 160, depth: 48, height: 100 },
+    maxSize: { width: 340, depth: 180, height: 240 },
     defaultElevationMm: 500,
     ignoreFloorCollision: true,
     tags: ['AC路由', '主路由器', 'Wi-Fi', 'ac-router'],
-    description: '企业级多天翼全屋主路由主机，带散热格栅、金属口条与双天线。',
+    description: '旗舰立式多天线全屋主路由主机，带深灰阳极底座、正面状态灯槽与四根高增益立式天线。',
     build: ({ size, materials, showEdges }) => {
       const { width: w, depth: d, height: h } = size;
       const edges = showEdges !== false;
       const group = new THREE.Group();
+      const bodyH = h * 0.44;
+      const baseH = h * 0.1;
+      const bodyCenterY = -h * 0.22;
+
+      // 底部深灰阳极铝合金底座
+      group.add(
+        makeBoxPart({
+          w: w * 0.94,
+          h: baseH,
+          d: d * 0.92,
+          x: 0,
+          y: bodyCenterY - bodyH * 0.5 - baseH * 0.5,
+          z: d * 0.5,
+          role: 'applianceGunmetal',
+          materials,
+          edges,
+          subtleEdges: true,
+        })
+      );
+      // 哑光陶瓷白流线主路由机身
       group.add(
         makeBoxPart({
           w,
-          h: h * 0.68,
+          h: bodyH,
           d,
           x: 0,
-          y: -h * 0.1,
-          z: d / 2,
+          y: bodyCenterY,
+          z: d * 0.5,
           role: 'mep',
           materials,
           edges,
           subtleEdges: true,
         })
       );
+      // 正面极简散热/指示灯金属槽
       group.add(
         makeBoxPart({
-          w: w * 0.86,
+          w: w * 0.78,
           h: 6,
-          d: 2,
+          d: 3,
           x: 0,
-          y: -h * 0.12,
-          z: d + 0.5,
-          role: 'metal',
+          y: bodyCenterY + bodyH * 0.14,
+          z: d + 1,
+          role: 'applianceGunmetal',
           materials,
           edges: false,
         })
       );
-      for (const ax of [-w * 0.34, w * 0.34]) {
+      // 4 根精致立式高增益天线（外高内略低，3/4 视角一眼识别真实路由器）
+      const antSpecs: Array<{ x: number; hFactor: number; zFactor: number }> = [
+        { x: -w * 0.39, hFactor: 0.62, zFactor: 0.24 },
+        { x: -w * 0.15, hFactor: 0.54, zFactor: 0.2 },
+        { x: w * 0.15, hFactor: 0.54, zFactor: 0.2 },
+        { x: w * 0.39, hFactor: 0.62, zFactor: 0.24 },
+      ];
+      for (const ant of antSpecs) {
+        const antH = h * ant.hFactor;
         group.add(
-          makeBoxPart({
-            w: 10,
-            h: h * 0.48,
-            d: 10,
-            x: ax,
-            y: h * 0.34,
-            z: d * 0.35,
-            role: 'metal',
+          makeCylinderPart({
+            radiusTop: 3.5,
+            radiusBottom: 5.5,
+            height: antH,
+            radialSegments: 10,
+            x: ant.x,
+            y: bodyCenterY + bodyH * 0.5 + antH * 0.5,
+            z: d * ant.zFactor,
+            role: 'applianceGunmetal',
             materials,
-            edges,
-            subtleEdges: true,
+            edges: false,
           })
         );
       }
@@ -1806,42 +1835,77 @@ export const MEP_ASSETS: AssetDefinition[] = [
     mountType: 'ceiling',
     pivotY: 'top',
     pivotZ: 'center',
-    defaultSize: { width: 190, depth: 190, height: 34 },
-    minSize: { width: 140, depth: 140, height: 24 },
-    maxSize: { width: 260, depth: 260, height: 56 },
+    defaultSize: { width: 256, depth: 256, height: 44 },
+    minSize: { width: 160, depth: 160, height: 24 },
+    maxSize: { width: 320, depth: 320, height: 64 },
     ignoreFloorCollision: true,
     tags: ['吸顶AP', 'Wi-Fi', '无线覆盖', 'ceiling-ap'],
-    description: '超薄飞碟型吸顶 Wi-Fi AP，紧贴吊顶并带同心环形呼吸灯圈。',
+    description: 'UniFi 极简流线飞碟吸顶 Wi-Fi AP，带钛灰安装背环、双层弧面机身与底部光学呼吸灯环。',
     build: ({ size, materials, showEdges }) => {
       const { width: w, height: h } = size;
       const edges = showEdges !== false;
       const group = new THREE.Group();
-      const radius = w * 0.48;
+      const radius = w * 0.5;
+      // 顶部内收安装背座
       group.add(
         makeCylinderPart({
-          radiusTop: radius * 0.94,
-          radiusBottom: radius * 0.72,
-          height: h,
+          radiusTop: radius * 0.72,
+          radiusBottom: radius * 0.78,
+          height: h * 0.28,
           radialSegments: 28,
           x: 0,
-          y: -h / 2,
+          y: -h * 0.14,
+          z: 0,
+          role: 'applianceGunmetal',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      // 中段主飞碟陶瓷白弧盘
+      group.add(
+        makeCylinderPart({
+          radiusTop: radius,
+          radiusBottom: radius * 0.86,
+          height: h * 0.44,
+          radialSegments: 32,
+          x: 0,
+          y: -h * 0.5,
           z: 0,
           role: 'mep',
           materials,
           edges,
           subtleEdges: true,
+          castShadow: false,
         })
       );
+      // 底部流线收口穹盖
       group.add(
         makeCylinderPart({
-          radiusTop: radius * 0.24,
-          radiusBottom: radius * 0.24,
-          height: 3,
-          radialSegments: 20,
+          radiusTop: radius * 0.86,
+          radiusBottom: radius * 0.44,
+          height: h * 0.28,
+          radialSegments: 28,
           x: 0,
-          y: -h - 1,
+          y: -h * 0.86,
           z: 0,
-          role: 'metal',
+          role: 'mep',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      // 底部中心金属光学标环
+      group.add(
+        makeCylinderPart({
+          radiusTop: radius * 0.34,
+          radiusBottom: radius * 0.32,
+          height: 4,
+          radialSegments: 24,
+          x: 0,
+          y: -h - 1.5,
+          z: 0,
+          role: 'applianceGunmetal',
           materials,
           edges: false,
           castShadow: false,
@@ -1858,53 +1922,70 @@ export const MEP_ASSETS: AssetDefinition[] = [
     mountType: 'wall',
     pivotY: 'center',
     pivotZ: 'back',
-    defaultSize: { width: 86, depth: 24, height: 86 },
-    minSize: { width: 70, depth: 16, height: 70 },
-    maxSize: { width: 110, depth: 36, height: 110 },
+    defaultSize: { width: 108, depth: 30, height: 108 },
+    minSize: { width: 76, depth: 18, height: 76 },
+    maxSize: { width: 132, depth: 44, height: 132 },
     defaultElevationKey: 'mep.socketHeight',
-    defaultElevationMm: 350,
+    defaultElevationMm: 1120,
     ignoreFloorCollision: true,
     tags: ['AP节点', '面板AP', '无线AP', 'ap-node'],
-    description: '86型嵌入式墙面千兆面板 AP，含底部网口凹槽与顶部信号指示灯槽。',
+    description: '86型嵌入式墙面千兆面板 AP，含倒角外框、底部千兆网口槽与顶部光学状态灯条。',
     build: ({ size, materials, showEdges }) => {
       const { width: w, depth: d, height: h } = size;
       const edges = showEdges !== false;
       const group = new THREE.Group();
+      // 暗色贴墙底框，强化立体悬浮感
+      group.add(
+        makeBoxPart({
+          w: w * 0.94,
+          h: h * 0.94,
+          d: d * 0.34,
+          x: 0,
+          y: 0,
+          z: d * 0.17,
+          role: 'applianceGunmetal',
+          materials,
+          edges: false,
+        })
+      );
+      // 哑光陶瓷白倒角前面板
       group.add(
         makeBoxPart({
           w,
           h,
-          d: d * 0.85,
+          d: d * 0.62,
           x: 0,
           y: 0,
-          z: d * 0.425,
+          z: d * 0.64,
           role: 'mep',
           materials,
           edges,
           subtleEdges: true,
         })
       );
+      // 顶部状态灯槽底座
       group.add(
         makeBoxPart({
-          w: w * 0.72,
-          h: 4,
-          d: 2,
+          w: w * 0.66,
+          h: 6,
+          d: 3,
           x: 0,
-          y: h * 0.34,
-          z: d * 0.88,
-          role: 'metal',
+          y: h * 0.32,
+          z: d * 0.96,
+          role: 'applianceGunmetal',
           materials,
           edges: false,
         })
       );
+      // 底部千兆 RJ45 网口凹槽
       group.add(
         makeBoxPart({
-          w: 14,
-          h: 12,
-          d: 2.5,
+          w: 22,
+          h: 18,
+          d: 4,
           x: 0,
-          y: -h * 0.25,
-          z: d * 0.88,
+          y: -h * 0.24,
+          z: d * 0.96,
           role: 'applianceGunmetal',
           materials,
           edges,

@@ -286,8 +286,8 @@ export default function DownloadPage() {
                 size="lg"
                 variant="secondary"
                 className="h-11 rounded-full border border-[#1D1D1F]/18 bg-[#FAF8F4] px-6 text-base text-[#1D1D1F] hover:bg-[#E5E0D5]"
-                href="/demo"
-                label="体验示例 3D 空间"
+                href="/"
+                label="体验首页 3D 展厅"
               />
               <Button
                 size="lg"

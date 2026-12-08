@@ -15,17 +15,17 @@ export interface SandboxPedestalController {
 const PEDESTAL_TOP_Y = -0.052;
 const PEDESTAL_BOTTOM_Y = -0.22;
 
-const DECK_HEIGHT = 0.092;
-const DECK_CENTER_Y = PEDESTAL_TOP_Y - DECK_HEIGHT / 2; // -0.098m, top at -0.052m, bottom at -0.144m
-const DECK_MARGIN_M = 1.75;
-const DECK_CORNER_RADIUS = 0.18;
+const DECK_HEIGHT = 0.082;
+const DECK_CENTER_Y = PEDESTAL_TOP_Y - DECK_HEIGHT / 2; // -0.093m, top at -0.052m, bottom at -0.134m
+export const PEDESTAL_DECK_MARGIN_M = 0.9;
+const DECK_CORNER_RADIUS = 0.16;
 
-const LOWER_INSET = 0.06;
-const LOWER_HEIGHT = 0.064;
-const LOWER_CENTER_Y = PEDESTAL_BOTTOM_Y + LOWER_HEIGHT / 2; // -0.188m, bottom at -0.220m, top at -0.156m
+const LOWER_INSET = 0.056;
+const LOWER_HEIGHT = 0.058;
+const LOWER_CENTER_Y = PEDESTAL_BOTTOM_Y + LOWER_HEIGHT / 2; // -0.191m, bottom at -0.220m, top at -0.162m
 
-const RIM_STRIP_Y = -0.149;
-const SHADOW_COLLAR_Y = -0.15;
+const RIM_STRIP_Y = -0.147;
+const SHADOW_COLLAR_Y = -0.148;
 const TOP_MARKINGS_Y = -0.0505;
 
 interface PedestalThemeStyle {
@@ -143,10 +143,10 @@ function createScaleMarkingsGeometry(
   pushSeg(-frameHalfW, frameHalfD, -frameHalfW, -frameHalfD);
 
   // Subtle corner L-brackets framing the inner house footprint
-  const bracketPad = 0.24;
-  const bx = Math.min(houseHalfW + bracketPad, frameHalfW - 0.14);
-  const bz = Math.min(houseHalfD + bracketPad, frameHalfD - 0.14);
-  const arm = 0.22;
+  const bracketPad = 0.12;
+  const bx = Math.min(houseHalfW + bracketPad, frameHalfW - 0.08);
+  const bz = Math.min(houseHalfD + bracketPad, frameHalfD - 0.08);
+  const arm = 0.18;
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const cx = sx * bx;
@@ -183,7 +183,7 @@ function createNorthCompassGeometry(cx: number, y: number, cz: number): THREE.Bu
 
   // Subtle octagonal compass ring
   const ringSegs = 12;
-  const ringR = 0.115;
+  const ringR = 0.086;
   for (let i = 0; i < ringSegs; i++) {
     const a0 = (i / ringSegs) * Math.PI * 2;
     const a1 = ((i + 1) / ringSegs) * Math.PI * 2;
@@ -191,15 +191,15 @@ function createNorthCompassGeometry(cx: number, y: number, cz: number): THREE.Bu
   }
 
   // Crisp North chevron pointing toward -Z
-  pushSeg(0, -0.145, -0.062, 0.015);
-  pushSeg(0, -0.145, 0.062, 0.015);
-  pushSeg(-0.062, 0.015, 0, -0.025);
-  pushSeg(0.062, 0.015, 0, -0.025);
+  pushSeg(0, -0.112, -0.048, 0.012);
+  pushSeg(0, -0.112, 0.048, 0.012);
+  pushSeg(-0.048, 0.012, 0, -0.02);
+  pushSeg(0.048, 0.012, 0, -0.02);
 
   // Geometric 'N' glyph positioned just south of the chevron
-  const nTop = 0.038;
-  const nBot = 0.098;
-  const nHalfW = 0.024;
+  const nTop = 0.028;
+  const nBot = 0.074;
+  const nHalfW = 0.019;
   pushSeg(-nHalfW, nBot, -nHalfW, nTop);
   pushSeg(-nHalfW, nTop, nHalfW, nBot);
   pushSeg(nHalfW, nBot, nHalfW, nTop);
@@ -263,8 +263,8 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   const houseHalfW = houseW / 2;
   const houseHalfD = houseD / 2;
 
-  const deckW = houseW + DECK_MARGIN_M;
-  const deckD = houseD + DECK_MARGIN_M;
+  const deckW = houseW + PEDESTAL_DECK_MARGIN_M;
+  const deckD = houseD + PEDESTAL_DECK_MARGIN_M;
 
   const root = new THREE.Group();
   root.name = 'sandbox_pedestal_root';
@@ -345,8 +345,8 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   root.add(lowerMesh);
 
   // 3a. Architectural Scale Ticks & Framing Lines (single LineSegments draw call)
-  const frameHalfW = houseHalfW + 0.66;
-  const frameHalfD = houseHalfD + 0.66;
+  const frameHalfW = houseHalfW + 0.34;
+  const frameHalfD = houseHalfD + 0.34;
   const markingsGeo = trackGeo(
     createScaleMarkingsGeometry(houseHalfW, houseHalfD, frameHalfW, frameHalfD, TOP_MARKINGS_Y)
   );
@@ -366,9 +366,9 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   markingsLines.renderOrder = 2;
   root.add(markingsLines);
 
-  // 3b. North Compass Chevron at NW corner (minX - 0.55, minZ - 0.55)
+  // 3b. North Compass Chevron at NW corner
   const compassGeo = trackGeo(
-    createNorthCompassGeometry(-houseHalfW - 0.55, TOP_MARKINGS_Y, -houseHalfD - 0.55)
+    createNorthCompassGeometry(-houseHalfW - 0.22, TOP_MARKINGS_Y, -houseHalfD - 0.22)
   );
   const compassMat = trackMat(
     new THREE.LineBasicMaterial({

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLB_ASSET_OVERRIDES, loadNormalizedGlbAsset } from './glbAdapter';
 import { mm, type EmbeddedStripZone } from './geometryUtils';
+import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
 import { getPolygonAreaSqm, getPolygonCentroid, solvePlacements } from './placementSolver';
 import { resolveStandards } from './standards';
 import { validateFloorPlan } from './validator';
@@ -160,6 +161,8 @@ export interface BuiltThreeFloorPlan {
   ) => void;
   /** 单件资产配色覆写（传入 null 恢复该品类默认材质） */
   setItemColorOverride: (itemId: string, colorHex: string | null) => void;
+  /** 3D 落定静态合批开关：在 p >= 0.96 全屋成型态按材质跨件合批为 ~15 个 Draw Calls，滚回演进态即时恢复单件动画 */
+  setSettledBatchEnabled?: (enabled: boolean) => void;
   /** 释放每盏灯独立克隆灯罩、家具嵌入式灯带材质与单件换色克隆材质 */
   disposeDynamicMaterials: () => void;
 }
@@ -262,7 +265,7 @@ export function classifyAssetMaterialGroup(asset: AssetDefinition): AssetMateria
 interface FixtureDiffuserEntry {
   itemId: string;
   roomId: string;
-  material: THREE.MeshPhysicalMaterial;
+  material: THREE.MeshStandardMaterial;
 }
 
 interface EmbeddedLightStripEntry {
@@ -554,7 +557,7 @@ function applyCategoryMaterialTheme(
     // 顶面主灯轻量化微透处理：避免在无顶板鸟瞰剖切视角下过于抢眼或投下硬影
     const lightMetal =
       asset.id === 'pendant_light' ? materials.get('lightingMetal') : materials.get('metal');
-    const baseDiffuser = materials.get('lightingDiffuser') as THREE.MeshPhysicalMaterial;
+    const baseDiffuser = materials.get('lightingDiffuser') as THREE.MeshStandardMaterial;
     const instanceDiffuser = baseDiffuser.clone();
     instanceDiffuser.transparent = true;
     instanceDiffuser.opacity = 0.45;
@@ -620,7 +623,7 @@ function applyCategoryMaterialTheme(
       if (!(obj instanceof THREE.Mesh)) return;
       if (obj.material === glassMat) return;
       obj.material = accentSrc.has(obj.material as THREE.Material) ? chromeMat : gunmetalMat;
-      obj.castShadow = true;
+      obj.castShadow = false;
       obj.receiveShadow = true;
     });
     return group;
@@ -633,7 +636,7 @@ function applyCategoryMaterialTheme(
       if (!(obj instanceof THREE.Mesh)) return;
       if (obj.material === glassMat) return;
       obj.material = obj.material === metalMat ? frameMat : screenMat;
-      obj.castShadow = true;
+      obj.castShadow = false;
       obj.receiveShadow = true;
     });
     return group;
@@ -646,13 +649,31 @@ function applyCategoryMaterialTheme(
       if (!(obj instanceof THREE.Mesh)) return;
       if (obj.material === glassMat || obj.material === mepHiMat) return;
       obj.material = accentSrc.has(obj.material as THREE.Material) ? trimMat : devMat;
-      obj.castShadow = true;
+      obj.castShadow = false;
       obj.receiveShadow = true;
     });
     return group;
   }
 
-  // 其余机电面板（开关/插座/配电箱）：哑光白面板 + 拉丝银灰细微饰件（零金色堆砌）
+  if (
+    asset.id === 'wifi_ac_router' ||
+    asset.id === 'wifi_ceiling_ap' ||
+    asset.id === 'wifi_ap_panel'
+  ) {
+    // Wi-Fi 硬件实体：高对比珠光陶瓷白外壳 + 深钛灰阳极天线/接口饰件，俯视与透视墙下清晰可辨
+    const devMat = materials.get('device');
+    const gunmetalMat = materials.get('applianceGunmetal');
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.material === glassMat || obj.material === mepHiMat) return;
+      obj.material = obj.material === gunmetalMat ? gunmetalMat : devMat;
+      obj.castShadow = false;
+      obj.receiveShadow = true;
+    });
+    return group;
+  }
+
+  // 其余机电面板（开关/插座/配电箱）：哑光白面板 + 拉丝银灰细微饰件（不投阴影，节省 Shadow Pass Draw Calls）
   const devMat = materials.get('device');
   const trimMat = materials.get('metal');
   root.traverse((obj) => {
@@ -661,16 +682,24 @@ function applyCategoryMaterialTheme(
       return;
     }
     obj.material = accentSrc.has(obj.material as THREE.Material) ? trimMat : devMat;
-    obj.castShadow = true;
+    obj.castShadow = false;
     obj.receiveShadow = true;
   });
   return group;
 }
 
+export interface BuildThreeFloorPlanOptions {
+  /** 跳过生成装饰描边线 LineSegments（官网首页默认关闭描边时直接省掉数百个 EdgesGeometry） */
+  skipEdges?: boolean;
+  /** 跳过剖切低墙壳（官网展厅仅展示完整墙体，省 50% 墙体构建耗时与显存） */
+  skipCutGroup?: boolean;
+}
+
 /** 第二阶段（Three.js）：构建完整 3D 白模场景树，并按「设备 / 柜体 / 家居」三类自动分配材质 */
 export function buildThreeFloorPlan(
   compiled: CompiledFloorPlan,
-  materials: WhiteModelMaterials
+  materials: WhiteModelMaterials,
+  options?: BuildThreeFloorPlanOptions
 ): BuiltThreeFloorPlan {
   const root = new THREE.Group();
   root.name = `floorplan_${compiled.spec.meta.id}`;
@@ -679,7 +708,8 @@ export function buildThreeFloorPlan(
     compiled.spec,
     compiled.standards,
     compiled.boundsMm,
-    materials
+    materials,
+    { skipCutGroup: options?.skipCutGroup }
   );
   root.add(architecture.group);
 
@@ -784,7 +814,7 @@ export function buildThreeFloorPlan(
       size: resolved.size,
       materials,
       params: resolved.spec.params,
-      showEdges: true,
+      showEdges: !options?.skipEdges,
     });
     applyCategoryMaterialTheme(
       proceduralModel,
@@ -794,6 +824,10 @@ export function buildThreeFloorPlan(
       embeddedStrips,
       embeddedHardwareMats
     );
+    // 同件家具/柜体/设备内静态同材质子网格自动合批，单件从 10~40 Draw Calls 压降至 1~2 Draw Calls
+    mergeGroupMeshesByMaterial(proceduralModel, {
+      keepPredicate: (mesh) => isProtectedEmbeddedMesh(mesh),
+    });
     holder.add(proceduralModel);
 
     // 若在 GLB_ASSET_OVERRIDES 中配置了外部 .glb，则异步加载归一化并热替换
@@ -890,16 +924,100 @@ export function buildThreeFloorPlan(
     });
   };
 
+  // 预分配每帧复用缓存与状态签名，避免 syncFixtureLights / syncEmbeddedLightStrips 热循环重复计算与 GC
+  let lastFixtureSyncKey = '';
+  let lastStripSyncKey = '';
+  const fixtureRoomAccum = new Map<string, { count: number; sumB: number; sumK: number }>();
+  const stripByZoneCache = new Map<string, EmbeddedLightStripStateSample>();
+
+  // 落定态跨件静态合批缓存（不破坏任何原组结构，仅在 3D 成型落定态切换展示以将架构+家居 Draw Calls 压至 ~15）
+  let settledBatchActive = false;
+  let settledBatchGroup: THREE.Group | null = null;
+  let settledBatchedSources: THREE.Mesh[] = [];
+  let settledBatchGeos: THREE.BufferGeometry[] = [];
+
+  const clearSettledBatch = () => {
+    if (settledBatchActive) {
+      for (const m of settledBatchedSources) m.layers.set(0);
+      settledBatchActive = false;
+    }
+    if (settledBatchGroup) {
+      root.remove(settledBatchGroup);
+      settledBatchGroup = null;
+    }
+    for (const g of settledBatchGeos) g.dispose();
+    settledBatchGeos = [];
+    settledBatchedSources = [];
+  };
+
+  const setSettledBatchEnabledInternal = (enabled: boolean) => {
+    if (enabled === settledBatchActive) return;
+    if (!enabled) {
+      for (const m of settledBatchedSources) m.layers.set(0);
+      if (settledBatchGroup) settledBatchGroup.visible = false;
+      settledBatchActive = false;
+      return;
+    }
+
+    if (!settledBatchGroup) {
+      const diffuserMats = new Set<THREE.Material>(fixtureDiffusers.map((f) => f.material));
+      const candidates: THREE.Mesh[] = [];
+      const collectVisibleMeshes = (objRoot: THREE.Object3D) => {
+        objRoot.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+          if (isProtectedEmbeddedMesh(obj)) return;
+          if (!Array.isArray(obj.material) && diffuserMats.has(obj.material)) return;
+          // 确认从当前节点到 objRoot 路径全部可见
+          let p: THREE.Object3D | null = obj.parent;
+          while (p && p !== objRoot) {
+            if (!p.visible) return;
+            p = p.parent;
+          }
+          candidates.push(obj);
+        });
+      };
+
+      if (architecture.group.visible) {
+        collectVisibleMeshes(architecture.group);
+      }
+      for (const { group } of itemGroups.values()) {
+        if (!group.visible) continue;
+        // 包含所有可见资产主体网格；源网格切至 Layer 2 跳过 WebGL 绘制同时保持 Raycaster 100% 可点击拾取！
+        collectVisibleMeshes(group);
+      }
+
+      const builtBatch = buildNonDestructiveMergedBatch(candidates, root);
+      settledBatchGroup = builtBatch.group;
+      settledBatchedSources = builtBatch.batchedSources;
+      settledBatchGeos = builtBatch.createdGeometries;
+      root.add(settledBatchGroup);
+    }
+
+    for (const m of settledBatchedSources) m.layers.set(2);
+    settledBatchGroup.visible = true;
+    settledBatchActive = true;
+  };
+
   return {
     root,
     architecture,
     itemGroups,
     syncCutawayWallAttachments(cutWallIds, cutHeightMm) {
+      clearSettledBatch();
       lastCutWalls = cutWallIds;
       lastCutHeight = cutHeightMm;
       applyVisibility();
     },
     setLayerVisibility(layers) {
+      if (
+        layerState.architecture === layers.architecture &&
+        layerState.furniture === layers.furniture &&
+        layerState.mep === layers.mep &&
+        layerState.edges === layers.edges
+      ) {
+        return;
+      }
+      clearSettledBatch();
       layerState.architecture = layers.architecture;
       layerState.furniture = layers.furniture;
       layerState.mep = layers.mep;
@@ -907,14 +1025,40 @@ export function buildThreeFloorPlan(
       applyVisibility();
     },
     setLightingDesignMode(mode) {
+      if (lightingDesignMode === mode) return;
+      clearSettledBatch();
       lightingDesignMode = mode;
       applyVisibility();
     },
     setAcDesignMode(mode) {
+      if (acDesignMode === mode) return;
+      clearSettledBatch();
       acDesignMode = mode;
       applyVisibility();
     },
     syncFixtureLights(lights, theme, mepHighlight) {
+      let sig = `${theme}|${mepHighlight ? 1 : 0}`;
+      for (let i = 0; i < lights.length; i++) {
+        const l = lights[i];
+        if (l.on) sig += `|${l.roomId}:${l.brightness}:${l.kelvin}`;
+      }
+      if (sig === lastFixtureSyncKey) return;
+      lastFixtureSyncKey = sig;
+
+      fixtureRoomAccum.clear();
+      for (let i = 0; i < lights.length; i++) {
+        const l = lights[i];
+        if (!l.on) continue;
+        let acc = fixtureRoomAccum.get(l.roomId);
+        if (!acc) {
+          acc = { count: 0, sumB: 0, sumK: 0 };
+          fixtureRoomAccum.set(l.roomId, acc);
+        }
+        acc.count += 1;
+        acc.sumB += Math.max(10, Math.min(100, l.brightness));
+        acc.sumK += l.kelvin;
+      }
+
       const isNight = theme === 'night';
       const isSunset = theme === 'sunset';
       for (const entry of fixtureDiffusers) {
@@ -926,13 +1070,10 @@ export function buildThreeFloorPlan(
           mat.opacity = 0.85;
           continue;
         }
-        const roomLights = lights.filter((l) => l.roomId === entry.roomId);
-        const active = roomLights.filter((l) => l.on);
-        if (active.length > 0) {
-          const avgBrightness =
-            active.reduce((acc, l) => acc + Math.max(10, Math.min(100, l.brightness)), 0) /
-            active.length;
-          const avgKelvin = active.reduce((acc, l) => acc + l.kelvin, 0) / active.length;
+        const stats = fixtureRoomAccum.get(entry.roomId);
+        if (stats && stats.count > 0) {
+          const avgBrightness = stats.sumB / stats.count;
+          const avgKelvin = stats.sumK / stats.count;
           const kHex = fixtureKelvinToHex(avgKelvin);
           const factor = avgBrightness / 100;
           const themeGain = isNight ? 0.78 : isSunset ? 0.56 : 0.32;
@@ -949,6 +1090,14 @@ export function buildThreeFloorPlan(
       }
     },
     syncEmbeddedLightStrips(strips, theme) {
+      let sig = theme;
+      for (let i = 0; i < strips.length; i++) {
+        const s = strips[i];
+        if (s.on && s.brightness > 0) sig += `|${s.zone}:${s.brightness}:${s.kelvin}`;
+      }
+      if (sig === lastStripSyncKey) return;
+      lastStripSyncKey = sig;
+
       const isNight = theme === 'night';
       const isSunset = theme === 'sunset';
       const isMist = theme === 'mist';
@@ -957,14 +1106,14 @@ export function buildThreeFloorPlan(
       embeddedHardwareMats.housing.color.setHex(isNight ? 0x2c313a : 0x454b55);
       embeddedHardwareMats.showcaseFrame.color.setHex(isNight ? 0x353b45 : 0x525864);
 
-      const stripByZone = new Map<string, EmbeddedLightStripStateSample>();
-      for (const s of strips) {
-        stripByZone.set(s.zone, s);
+      stripByZoneCache.clear();
+      for (let i = 0; i < strips.length; i++) {
+        stripByZoneCache.set(strips[i].zone, strips[i]);
       }
 
       for (const entry of embeddedStrips) {
         const mat = entry.material;
-        const s = stripByZone.get(entry.zone);
+        const s = stripByZoneCache.get(entry.zone);
         if (s && s.on && s.brightness > 0) {
           const factor = Math.max(0.1, Math.min(1, s.brightness / 100));
           const kHex = embeddedStripKelvinToHex(s.kelvin);
@@ -982,9 +1131,14 @@ export function buildThreeFloorPlan(
       }
     },
     setItemColorOverride(itemId, colorHex) {
+      clearSettledBatch();
       applyItemColorOverrideInternal(itemId, colorHex);
     },
+    setSettledBatchEnabled(enabled) {
+      setSettledBatchEnabledInternal(enabled);
+    },
     disposeDynamicMaterials() {
+      clearSettledBatch();
       for (const entry of fixtureDiffusers) {
         entry.material.dispose();
       }
