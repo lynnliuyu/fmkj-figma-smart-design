@@ -1047,69 +1047,416 @@ function buildClippedCameraConeLinesGeometry(
   return geo;
 }
 
-/** 沿三维圆弧构建极细光学丝管（Retina 2× 下抗锯齿锐利顺滑，彻底替代 1px 锯齿细线与厚重蓝罩） */
+interface ExteriorSeg2DMm {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+}
+
+/** 2D 射线与建筑外墙线段集最近正向交点距离（mm） */
+function computeRayDistToExteriorMm(
+  originMm: Vec2Mm,
+  dirX: number,
+  dirY: number,
+  segments: readonly ExteriorSeg2DMm[]
+): number {
+  let minHit = Infinity;
+  const ox = originMm[0];
+  const oy = originMm[1];
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const sx = seg.bx - seg.ax;
+    const sy = seg.by - seg.ay;
+    const cross = dirX * sy - dirY * sx;
+    if (Math.abs(cross) < 1e-8) continue;
+    const qpx = seg.ax - ox;
+    const qpy = seg.ay - oy;
+    const t = (qpx * sy - qpy * sx) / cross;
+    const u = (qpx * dirY - qpy * dirX) / cross;
+    if (t > 1 && u >= -1e-4 && u <= 1 + 1e-4 && t < minHit) {
+      minHit = t;
+    }
+  }
+  return minHit;
+}
+
+/** 计算沿世界 XZ 方向 (worldDirX, worldDirZ) 收束于建筑外轮廓内的最大半径（m） */
+function computeExteriorRayLimitM(
+  originMm: Vec2Mm,
+  worldDirX: number,
+  worldDirZ: number,
+  maxRadiusM: number,
+  segments: readonly ExteriorSeg2DMm[],
+  insetMm = 95
+): number {
+  const len = Math.hypot(worldDirX, worldDirZ);
+  if (len < 1e-6) return maxRadiusM;
+  const hitMm = computeRayDistToExteriorMm(originMm, worldDirX / len, worldDirZ / len, segments);
+  if (!Number.isFinite(hitMm)) return maxRadiusM;
+  return Math.max(0.16, Math.min(maxRadiusM, (hitMm - insetMm) / 1000));
+}
+
+/**
+ * 逐顶点安全钳位：确保经过 CatmullRom 样条与 TubeGeometry 半径外扩后，
+ * 任何 Wi-Fi 光弧网格在任意时刻缩放都不越出建筑外墙且不穿透楼板/吊顶。
+ */
+function clampWifiGeometryToBuilding(
+  geo: THREE.BufferGeometry,
+  emitterWorldOriginMm: Vec2Mm,
+  emitterWorldYM: number,
+  rotYRad: number,
+  maxRadiusM: number,
+  floorYM: number,
+  ceilYM: number,
+  segments: readonly ExteriorSeg2DMm[],
+  insetMm = 75,
+  scaleYWithRadius = true
+): THREE.BufferGeometry {
+  const pos = geo.getAttribute('position');
+  if (!pos) return geo;
+  const cosR = Math.cos(rotYRad);
+  const sinR = Math.sin(rotYRad);
+  const minDeltaY = floorYM - emitterWorldYM;
+  const maxDeltaY = ceilYM - emitterWorldYM;
+  for (let i = 0; i < pos.count; i++) {
+    let lx = pos.getX(i);
+    let ly = pos.getY(i);
+    let lz = pos.getZ(i);
+    const dxM = (lx * cosR + lz * sinR) * maxRadiusM;
+    const dzM = (-lx * sinR + lz * cosR) * maxRadiusM;
+    const horizDistM = Math.hypot(dxM, dzM);
+    if (horizDistM > 1e-5) {
+      const limitM = computeExteriorRayLimitM(
+        emitterWorldOriginMm,
+        dxM / horizDistM,
+        dzM / horizDistM,
+        Infinity,
+        segments,
+        insetMm
+      );
+      if (horizDistM > limitM) {
+        const shrink = limitM / horizDistM;
+        lx *= shrink;
+        lz *= shrink;
+      }
+    }
+    if (scaleYWithRadius) {
+      const dyM = ly * maxRadiusM;
+      if (dyM < minDeltaY) ly = minDeltaY / maxRadiusM;
+      else if (dyM > maxDeltaY) ly = maxDeltaY / maxRadiusM;
+    } else {
+      if (ly < minDeltaY) ly = minDeltaY;
+      else if (ly > maxDeltaY) ly = maxDeltaY;
+    }
+    pos.setXYZ(i, lx, ly, lz);
+  }
+  pos.needsUpdate = true;
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** 沿三维圆弧构建极细光学丝管（centripetal 样条防拐角过冲，Retina 2× 锐利顺滑） */
 function buildArcTubeGeometry(
   points: THREE.Vector3[],
   tubeRadius = 0.0052,
   tubularSegs = 36,
-  radialSegs = 6
+  radialSegs = 6,
+  closed = false
 ): THREE.BufferGeometry {
-  const curve = new THREE.CatmullRomCurve3(points);
-  return new THREE.TubeGeometry(curve, tubularSegs, tubeRadius, radialSegs, false);
+  const curve = new THREE.CatmullRomCurve3(points, closed, 'centripetal');
+  return new THREE.TubeGeometry(curve, tubularSegs, tubeRadius, radialSegs, closed);
 }
 
-/** 吸顶飞碟 AP 向下自然展开的 3D 球冠经线细弧（以飞碟底部中心为原点，在 XY 平面沿柔和球冠下垂） */
-function buildCeilingMeridianArcGeometry(
-  maxRadiusM = 1.95,
-  dropM = 1.02,
-  maxPhiRad = 1.08,
-  tubeRadius = 0.004
+/** 按真实建筑外轮廓逐方位角裁剪的水平闭合 Wi-Fi 光环（单位化到 maxRadiusM） */
+function buildClippedWifiHorizontalRingGeometry(
+  emitterWorldOriginMm: Vec2Mm,
+  emitterWorldYM: number,
+  rotYRad: number,
+  maxRadiusM: number,
+  floorYM: number,
+  ceilYM: number,
+  segments: readonly ExteriorSeg2DMm[],
+  tubeRadiusM = 0.022
 ): THREE.BufferGeometry {
+  const cosR = Math.cos(rotYRad);
+  const sinR = Math.sin(rotYRad);
   const pts: THREE.Vector3[] = [];
-  const steps = 28;
+  const steps = 72;
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    const lx = Math.cos(a);
+    const lz = Math.sin(a);
+    const wx = lx * cosR + lz * sinR;
+    const wz = -lx * sinR + lz * cosR;
+    const limitM = computeExteriorRayLimitM(emitterWorldOriginMm, wx, wz, maxRadiusM, segments, 95);
+    const u = limitM / maxRadiusM;
+    pts.push(new THREE.Vector3(lx * u, 0, lz * u));
+  }
+  const geo = buildArcTubeGeometry(pts, tubeRadiusM / maxRadiusM, 96, 6, true);
+  return clampWifiGeometryToBuilding(
+    geo,
+    emitterWorldOriginMm,
+    emitterWorldYM,
+    rotYRad,
+    maxRadiusM,
+    floorYM,
+    ceilYM,
+    segments,
+    75,
+    false
+  );
+}
+
+/** 吸顶飞碟 AP 向下自然展开的建筑外轮廓裁剪 3D 球冠经线细弧（直接以米为单位） */
+function buildClippedCeilingMeridianArcGeometry(
+  emitterWorldOriginMm: Vec2Mm,
+  emitterWorldYM: number,
+  rotYRad: number,
+  meridianYawRad: number,
+  maxRadiusM: number,
+  dropM: number,
+  floorYM: number,
+  ceilYM: number,
+  segments: readonly ExteriorSeg2DMm[],
+  maxPhiRad = 1.06,
+  tubeRadius = 0.0085
+): THREE.BufferGeometry {
+  const cosR = Math.cos(rotYRad);
+  const sinR = Math.sin(rotYRad);
+  const cosY = Math.cos(meridianYawRad);
+  const sinY = Math.sin(meridianYawRad);
+  const dirPosWorldX = cosY * cosR + sinY * sinR;
+  const dirPosWorldZ = -cosY * sinR + sinY * cosR;
+  const limitPosM = computeExteriorRayLimitM(
+    emitterWorldOriginMm,
+    dirPosWorldX,
+    dirPosWorldZ,
+    maxRadiusM,
+    segments,
+    95
+  );
+  const limitNegM = computeExteriorRayLimitM(
+    emitterWorldOriginMm,
+    -dirPosWorldX,
+    -dirPosWorldZ,
+    maxRadiusM,
+    segments,
+    95
+  );
+  const pts: THREE.Vector3[] = [];
+  const steps = 32;
+  const sinMax = Math.sin(maxPhiRad);
+  const oneMinusCosMax = 1 - Math.cos(maxPhiRad);
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const phi = THREE.MathUtils.lerp(-maxPhiRad, maxPhiRad, t);
-    const x = maxRadiusM * (Math.sin(phi) / Math.sin(maxPhiRad));
-    const y = -dropM * ((1 - Math.cos(phi)) / (1 - Math.cos(maxPhiRad)));
-    pts.push(new THREE.Vector3(x, y, 0));
+    const radialRatio = Math.sin(phi) / sinMax;
+    const r = radialRatio >= 0 ? radialRatio * limitPosM : radialRatio * limitNegM;
+    const y = -dropM * ((1 - Math.cos(phi)) / oneMinusCosMax);
+    pts.push(new THREE.Vector3(r * cosY, y, r * sinY));
   }
-  return buildArcTubeGeometry(pts, tubeRadius, 40, 6);
+  const geo = buildArcTubeGeometry(pts, tubeRadius, 44, 6, false);
+  return clampWifiGeometryToBuilding(
+    geo,
+    emitterWorldOriginMm,
+    emitterWorldYM,
+    rotYRad,
+    1,
+    floorYM,
+    ceilYM,
+    segments,
+    75,
+    false
+  );
 }
 
-/** 主路由上方极细 3D 半球经线拱弧（严格保持 y >= 0.18，绝不触地） */
-function buildUpperHemisphereArcGeometry(
-  halfAngleRad = 1.28,
-  tubeRadius = 0.0045
+/** 主路由按建筑外轮廓 + 楼板/吊顶竖向裁剪的 3D 倾角闭合光环（单位化到 maxRadiusM） */
+function buildClippedTiltedWifiRingGeometry(
+  emitterWorldOriginMm: Vec2Mm,
+  emitterWorldYM: number,
+  rotYRad: number,
+  tiltX: number,
+  tiltZ: number,
+  maxRadiusM: number,
+  floorYM: number,
+  ceilYM: number,
+  segments: readonly ExteriorSeg2DMm[],
+  tubeRadiusM = 0.02
 ): THREE.BufferGeometry {
+  const cosR = Math.cos(rotYRad);
+  const sinR = Math.sin(rotYRad);
+  const tiltEuler = new THREE.Euler(tiltX, 0, tiltZ, 'XYZ');
+  const tmp = new THREE.Vector3();
+  const minDeltaY = floorYM - emitterWorldYM;
+  const maxDeltaY = ceilYM - emitterWorldYM;
   const pts: THREE.Vector3[] = [];
-  const steps = 28;
+  const steps = 72;
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    tmp.set(Math.cos(a), 0, Math.sin(a)).applyEuler(tiltEuler);
+    const wx = tmp.x * cosR + tmp.z * sinR;
+    const wz = -tmp.x * sinR + tmp.z * cosR;
+    const horizLen = Math.hypot(wx, wz);
+    let rLimit = maxRadiusM;
+    if (horizLen > 1e-5) {
+      const extLimitM = computeExteriorRayLimitM(
+        emitterWorldOriginMm,
+        wx / horizLen,
+        wz / horizLen,
+        Infinity,
+        segments,
+        95
+      );
+      rLimit = Math.min(rLimit, extLimitM / horizLen);
+    }
+    if (tmp.y < -1e-5) {
+      rLimit = Math.min(rLimit, minDeltaY / tmp.y);
+    } else if (tmp.y > 1e-5) {
+      rLimit = Math.min(rLimit, maxDeltaY / tmp.y);
+    }
+    const u = Math.max(0.05, rLimit) / maxRadiusM;
+    pts.push(new THREE.Vector3(tmp.x * u, tmp.y * u, tmp.z * u));
+  }
+  const geo = buildArcTubeGeometry(pts, tubeRadiusM / maxRadiusM, 96, 6, true);
+  return clampWifiGeometryToBuilding(
+    geo,
+    emitterWorldOriginMm,
+    emitterWorldYM,
+    rotYRad,
+    maxRadiusM,
+    floorYM,
+    ceilYM,
+    segments,
+    75,
+    true
+  );
+}
+
+/** 主路由上方按建筑外轮廓 + 吊顶高度裁剪的 3D 半球经线拱弧（直接以米为单位） */
+function buildClippedUpperHemisphereArcGeometry(
+  emitterWorldOriginMm: Vec2Mm,
+  emitterWorldYM: number,
+  rotYRad: number,
+  archYawRad: number,
+  archRadiusM: number,
+  floorYM: number,
+  ceilYM: number,
+  segments: readonly ExteriorSeg2DMm[],
+  halfAngleRad = 1.24,
+  tubeRadius = 0.008
+): THREE.BufferGeometry {
+  const cosR = Math.cos(rotYRad);
+  const sinR = Math.sin(rotYRad);
+  const cosY = Math.cos(archYawRad);
+  const sinY = Math.sin(archYawRad);
+  const maxDeltaY = Math.max(0.12, ceilYM - emitterWorldYM);
+  const pts: THREE.Vector3[] = [];
+  const steps = 32;
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const a = THREE.MathUtils.lerp(-halfAngleRad, halfAngleRad, t);
-    pts.push(new THREE.Vector3(Math.sin(a), Math.cos(a), 0));
+    const sinA = Math.sin(a);
+    const cosA = Math.cos(a);
+    const lx = sinA * cosY;
+    const lz = sinA * sinY;
+    const wx = lx * cosR + lz * sinR;
+    const wz = -lx * sinR + lz * cosR;
+    const horizLen = Math.hypot(wx, wz);
+    let rLimit = archRadiusM;
+    if (horizLen > 1e-5) {
+      const extLimitM = computeExteriorRayLimitM(
+        emitterWorldOriginMm,
+        wx / horizLen,
+        wz / horizLen,
+        Infinity,
+        segments,
+        95
+      );
+      rLimit = Math.min(rLimit, extLimitM / horizLen);
+    }
+    if (cosA > 1e-5) {
+      rLimit = Math.min(rLimit, maxDeltaY / cosA);
+    }
+    rLimit = Math.max(0.12, rLimit);
+    pts.push(new THREE.Vector3(lx * rLimit, cosA * rLimit, lz * rLimit));
   }
-  return buildArcTubeGeometry(pts, tubeRadius, 36, 6);
+  const geo = buildArcTubeGeometry(pts, tubeRadius, 40, 6, false);
+  return clampWifiGeometryToBuilding(
+    geo,
+    emitterWorldOriginMm,
+    emitterWorldYM,
+    rotYRad,
+    1,
+    floorYM,
+    ceilYM,
+    segments,
+    75,
+    false
+  );
 }
 
-/** 86 墙面面板 AP 仅向房间内部 (+Z) 发散的 3D 扇形球面细光弧（±70° 水平弧 / ±38° 垂直弧，绝不穿回墙背） */
-function buildForwardFanArcGeometry(
+/** 86 墙面面板 AP 按建筑外轮廓 + 楼板/吊顶真实裁剪的 3D 前向 (+Z) 扇形光弧（单位化到 maxRadiusM） */
+function buildClippedForwardFanArcGeometry(
   axis: 'horizontal' | 'vertical',
   halfAngleRad: number,
-  tubeRadius = 0.0048
+  emitterWorldOriginMm: Vec2Mm,
+  emitterWorldYM: number,
+  rotYRad: number,
+  maxRadiusM: number,
+  floorYM: number,
+  ceilYM: number,
+  segments: readonly ExteriorSeg2DMm[],
+  tubeRadiusM = 0.019
 ): THREE.BufferGeometry {
+  const cosR = Math.cos(rotYRad);
+  const sinR = Math.sin(rotYRad);
+  const minDeltaY = floorYM - emitterWorldYM;
+  const maxDeltaY = ceilYM - emitterWorldYM;
   const pts: THREE.Vector3[] = [];
-  const steps = 26;
+  const steps = 36;
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const a = THREE.MathUtils.lerp(-halfAngleRad, halfAngleRad, t);
-    if (axis === 'horizontal') {
-      pts.push(new THREE.Vector3(Math.sin(a), 0, Math.cos(a)));
-    } else {
-      pts.push(new THREE.Vector3(0, Math.sin(a), Math.cos(a)));
+    const lx = axis === 'horizontal' ? Math.sin(a) : 0;
+    const ly = axis === 'vertical' ? Math.sin(a) : 0;
+    const lz = Math.cos(a);
+    const wx = lx * cosR + lz * sinR;
+    const wz = -lx * sinR + lz * cosR;
+    const horizLen = Math.hypot(wx, wz);
+    let rLimit = maxRadiusM;
+    if (horizLen > 1e-5) {
+      const extLimitM = computeExteriorRayLimitM(
+        emitterWorldOriginMm,
+        wx / horizLen,
+        wz / horizLen,
+        Infinity,
+        segments,
+        95
+      );
+      rLimit = Math.min(rLimit, extLimitM / horizLen);
     }
+    if (ly < -1e-5) {
+      rLimit = Math.min(rLimit, minDeltaY / ly);
+    } else if (ly > 1e-5) {
+      rLimit = Math.min(rLimit, maxDeltaY / ly);
+    }
+    const u = Math.max(0.05, rLimit) / maxRadiusM;
+    pts.push(new THREE.Vector3(lx * u, ly * u, lz * u));
   }
-  return buildArcTubeGeometry(pts, tubeRadius, 32, 6);
+  const geo = buildArcTubeGeometry(pts, tubeRadiusM / maxRadiusM, 44, 6, false);
+  return clampWifiGeometryToBuilding(
+    geo,
+    emitterWorldOriginMm,
+    emitterWorldYM,
+    rotYRad,
+    maxRadiusM,
+    floorYM,
+    ceilYM,
+    segments,
+    75,
+    true
+  );
 }
 
 function buildChevronGeometry(): THREE.ShapeGeometry {
@@ -1513,6 +1860,17 @@ interface SwitchSpecialRig {
   currentColor: THREE.Color;
 }
 
+interface SmartScreenSpecialRig {
+  kind: 'smart_screen';
+  group: THREE.Group;
+  roomId: string;
+  hostWallId?: string;
+  bottomMm: number;
+  screenMat: THREE.MeshBasicMaterial;
+  accentMat: THREE.MeshBasicMaterial;
+  phaseOffset: number;
+}
+
 type DeviceSpecialRig =
   | FridgeSpecialRig
   | WasherSpecialRig
@@ -1520,7 +1878,8 @@ type DeviceSpecialRig =
   | ToiletSpecialRig
   | ShowerSpecialRig
   | PanelBoxSpecialRig
-  | SwitchSpecialRig;
+  | SwitchSpecialRig
+  | SmartScreenSpecialRig;
 
 interface SolarBeamRig {
   openingId: string;
@@ -4523,7 +4882,96 @@ export function createSmartEffectsController(
       continue;
     }
 
-    if (assetId === 'switch_single' || assetId === 'switch_double') {
+    if (
+      assetId === 'smart_control_panel' ||
+      assetId === 'smart_panel_10' ||
+      assetId === 'smart_panel_4'
+    ) {
+      const g = new THREE.Group();
+      g.name = `fx_screen_${resolved.spec.id}`;
+      g.position.set(mm(resolved.xMm), mm(resolved.elevationMm), mm(resolved.yMm));
+      g.rotation.y = resolved.rotationRad;
+
+      const isTenInch = assetId === 'smart_panel_10';
+      const screenW = wM * (isTenInch ? 0.84 : 0.78);
+      const screenH = hM * (isTenInch ? 0.8 : 0.74);
+      const screenMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      const screenGeo = trackGeo(new THREE.PlaneGeometry(screenW, screenH));
+      const screenMesh = new THREE.Mesh(screenGeo, screenMat);
+      screenMesh.position.set(0, hM * 0.02, frontZ + 0.0038);
+      screenMesh.renderOrder = 5;
+      g.add(screenMesh);
+
+      const accentMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0.56,
+          depthWrite: false,
+        })
+      );
+      const accentGeo = trackGeo(
+        new THREE.BoxGeometry(screenW * (isTenInch ? 0.42 : 0.54), 0.0055, 0.0025)
+      );
+      const accentMesh = new THREE.Mesh(accentGeo, accentMat);
+      accentMesh.position.set(-screenW * 0.14, screenH * 0.28, frontZ + 0.0046);
+      accentMesh.renderOrder = 6;
+      g.add(accentMesh);
+
+      deviceSpecialsGroup.add(g);
+      deviceSpecialRigs.push({
+        kind: 'smart_screen',
+        group: g,
+        roomId: resolved.spec.roomId ?? '',
+        hostWallId,
+        bottomMm,
+        screenMat,
+        accentMat,
+        phaseOffset: idx * 0.29,
+      });
+      continue;
+    }
+
+    const switchLayouts: Record<
+      string,
+      { barWidthRatio: number; points: Array<[number, number]> }
+    > = {
+      switch_single: { barWidthRatio: 0.42, points: [[0, -0.24]] },
+      switch_double: {
+        barWidthRatio: 0.24,
+        points: [
+          [-0.195, -0.24],
+          [0.195, -0.24],
+        ],
+      },
+      switch_triple: {
+        barWidthRatio: 0.16,
+        points: [
+          [-0.27, -0.24],
+          [0, -0.24],
+          [0.27, -0.24],
+        ],
+      },
+      switch_quad: {
+        barWidthRatio: 0.18,
+        points: [
+          [-0.2, 0.105],
+          [0.2, 0.105],
+          [-0.2, -0.295],
+          [0.2, -0.295],
+        ],
+      },
+    };
+    const switchLayout = switchLayouts[assetId];
+    if (switchLayout) {
       const g = new THREE.Group();
       g.name = `fx_switch_${resolved.spec.id}`;
       g.position.set(mm(resolved.xMm), mm(resolved.elevationMm), mm(resolved.yMm));
@@ -4538,20 +4986,12 @@ export function createSmartEffectsController(
         })
       );
 
-      if (assetId === 'switch_single') {
-        const barGeo = trackGeo(new THREE.BoxGeometry(wM * 0.42, 0.0055, 0.003));
+      const barGeo = trackGeo(new THREE.BoxGeometry(wM * switchLayout.barWidthRatio, 0.0055, 0.003));
+      for (const [rx, ry] of switchLayout.points) {
         const barMesh = new THREE.Mesh(barGeo, ledMat);
-        barMesh.position.set(0, -hM * 0.24, frontZ + 0.003);
+        barMesh.position.set(wM * rx, hM * ry, frontZ + 0.003);
         barMesh.renderOrder = 4;
         g.add(barMesh);
-      } else {
-        const barGeo = trackGeo(new THREE.BoxGeometry(wM * 0.24, 0.0055, 0.003));
-        for (const sx of [-wM * 0.195, wM * 0.195]) {
-          const barMesh = new THREE.Mesh(barGeo, ledMat);
-          barMesh.position.set(sx, -hM * 0.24, frontZ + 0.003);
-          barMesh.renderOrder = 4;
-          g.add(barMesh);
-        }
       }
 
       deviceSpecialsGroup.add(g);
@@ -6163,10 +6603,11 @@ export function createSmartEffectsController(
   // =========================================================================
   // 15. 全屋极简 Apple 空间声波级 3D Wi-Fi 发散光弧 + 真实硬件呼吸指示灯 (fx_wifi_coverage)
   //     零大蓝罩、零蓝雾脏污、保持 95%+ 白模建筑纯净通透；
-  //     严格围绕每台真实 Wi-Fi 设备精确 3D 坐标与物理朝向发散极细光学弧线（1.5m–2.1m 克制半径）：
-  //     - 吸顶飞碟 AP：向下/向外沿球冠展开 3 圈极细 3D 光环 + 2 条极淡球冠经线弧
-  //     - 4 天线 AC 主路由：围绕天线中心发散 3 圈不同三维倾角球面细光环 + 极淡顶部半球拱弧
-  //     - 86 墙面面板 AP：严格仅向房间正面 (+Z) 发散 3 道水平×垂直 3D 扇形细光弧（零穿墙背）
+  //     严格围绕每台真实 Wi-Fi 设备精确 3D 坐标与物理朝向发散极细光学弧线，
+  //     并按 compiled.walls 建筑外轮廓 + 房间楼板/吊顶高度做真实 3D 射线裁剪（零越界、零穿地板）：
+  //     - 吸顶飞碟 AP：向下/向外沿外轮廓裁剪球冠展开 4 圈极细 3D 光环 + 2 条球冠经线弧
+  //     - 4 天线 AC 主路由：围绕天线中心发散 4 圈外轮廓+竖向裁剪三维倾角光环 + 2 道顶部半球拱弧
+  //     - 86 墙面面板 AP：严格仅向房间正面 (+Z) 发散 4 道外轮廓+楼板裁剪水平×垂直 3D 扇形光弧
   // =========================================================================
   const wifiCoverageGroup = new THREE.Group();
   wifiCoverageGroup.name = 'fx_wifi_coverage';
@@ -6174,17 +6615,25 @@ export function createSmartEffectsController(
   wifiHardwareLedGroup.name = 'fx_wifi_hardware_leds';
   const wifiRigs: WifiCoverageRig[] = [];
 
-  // 共享极细光学丝管几何（零 Draw Call 膨胀，Retina 2× 边缘平滑锐利、俯视一眼清晰又不遮挡白模）
-  const wifiRingTorusGeo = trackGeo(new THREE.TorusGeometry(1.0, 0.0068, 8, 64));
-  wifiRingTorusGeo.rotateX(Math.PI / 2);
-  const wifiCeilingMeridianGeo = trackGeo(buildCeilingMeridianArcGeometry(1.98, 1.04, 1.06, 0.0048));
-  const wifiRouterUpperArchGeo = trackGeo(buildUpperHemisphereArcGeometry(1.24, 0.0052));
-  const wifiPanelHorizArcGeo = trackGeo(
-    buildForwardFanArcGeometry('horizontal', THREE.MathUtils.degToRad(70), 0.0068)
-  );
-  const wifiPanelVertArcGeo = trackGeo(
-    buildForwardFanArcGeometry('vertical', THREE.MathUtils.degToRad(38), 0.006)
-  );
+  // 提取建筑外墙轮廓线段用于 3D Wi-Fi 真实射线裁剪（若无 exterior 墙则回退全墙集）
+  const exteriorWallSegmentsMm: ExteriorSeg2DMm[] = compiled.spec.walls
+    .filter((w) => w.type === 'exterior')
+    .map((w) => ({
+      ax: w.start[0],
+      ay: w.start[1],
+      bx: w.end[0],
+      by: w.end[1],
+    }));
+  const wifiBoundarySegmentsMm: ExteriorSeg2DMm[] =
+    exteriorWallSegmentsMm.length > 0
+      ? exteriorWallSegmentsMm
+      : compiled.spec.walls.map((w) => ({
+          ax: w.start[0],
+          ay: w.start[1],
+          bx: w.end[0],
+          by: w.end[1],
+        }));
+  const defaultCeilingHeightM = mm(compiled.standards.architecture.ceilingHeight);
 
   // 真实设备本体极简呼吸指示灯与克制微光点缀
   const ceilingLedRingGeo = trackGeo(new THREE.TorusGeometry(0.092, 0.0068, 10, 36));
@@ -6216,6 +6665,9 @@ export function createSmartEffectsController(
     const wM = mm(item.size.width);
     const dM = mm(item.size.depth);
     const hM = mm(item.size.height);
+    const hostRoomSpec = item.spec.roomId ? roomMap.get(item.spec.roomId) : undefined;
+    const nodeFloorYM = mm(hostRoomSpec?.floorElevationMm ?? 0) + 0.05;
+    const nodeCeilYM = Math.max(nodeFloorYM + 1.2, defaultCeilingHeightM - 0.06);
 
     // 真实硬件本体呼吸灯组（始终贴合真实硬件坐标与朝向）
     const hwGroup = new THREE.Group();
@@ -6239,8 +6691,19 @@ export function createSmartEffectsController(
     const waveArcs: WifiWaveArcSlot[] = [];
     const meridianMats: THREE.MeshBasicMaterial[] = [];
 
+    const customCoverageMm =
+      typeof item.spec.params?.eeveeCoverageRadiusMm === 'number' &&
+      item.spec.params.eeveeCoverageRadiusMm >= 800
+        ? item.spec.params.eeveeCoverageRadiusMm
+        : undefined;
+
     if (deviceKind === 'wifi_ceiling_ap') {
+      const maxRadiusM = customCoverageMm
+        ? THREE.MathUtils.clamp(customCoverageMm / 1000, 2.2, 6.2)
+        : 3.6;
+      const capDropM = 1.18;
       const emitY = -hM - 0.006;
+      const emitWorldYM = deviceWorldY + emitY;
       const ledRing = new THREE.Mesh(ceilingLedRingGeo, hardwareLedMat);
       ledRing.position.set(0, emitY + 0.002, 0);
       ledRing.renderOrder = 9;
@@ -6270,8 +6733,22 @@ export function createSmartEffectsController(
       emitterRoot.position.set(0, emitY, 0);
       wg.add(emitterRoot);
 
-      // 3 圈沿柔和球冠向下/向外扩散的极细 3D 光环（r: 0.18m → 2.05m，y: 2.52m → 1.48m）
-      for (let i = 0; i < 3; i++) {
+      // 按真实建筑外墙逐方位角裁剪的水平闭合光环几何（本节点 4 圈共享）
+      const nodeRingGeo = trackGeo(
+        buildClippedWifiHorizontalRingGeometry(
+          originMm,
+          emitWorldYM,
+          item.rotationRad,
+          maxRadiusM,
+          nodeFloorYM,
+          nodeCeilYM,
+          wifiBoundarySegmentsMm,
+          0.022
+        )
+      );
+
+      // 4 圈沿柔和球冠向下/向外扩散的极细 3D 光环（实时收束在建筑外轮廓内）
+      for (let i = 0; i < 4; i++) {
         const ringMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0x0071e3,
@@ -6281,22 +6758,38 @@ export function createSmartEffectsController(
             depthWrite: false,
           })
         );
-        const ringMesh = new THREE.Mesh(wifiRingTorusGeo, ringMat);
+        const ringMesh = new THREE.Mesh(nodeRingGeo, ringMat);
         ringMesh.renderOrder = 8;
         ringMesh.raycast = () => {};
         emitterRoot.add(ringMesh);
         waveArcs.push({
           node: ringMesh,
           materials: [ringMat],
-          phaseOffset: i / 3,
-          minRadiusM: 0.18,
-          maxRadiusM: 2.05,
-          capDropM: 1.04,
+          phaseOffset: i / 4,
+          minRadiusM: 0.24,
+          maxRadiusM,
+          capDropM,
         });
       }
 
-      // 2 条极淡正交 3D 球冠经线弧（极低透明度勾勒克制空间球冠轮廓）
+      // 2 条极淡正交 3D 球冠经线弧（按真实建筑外墙逐方向裁剪，绝不溢出外立面）
       for (let m = 0; m < 2; m++) {
+        const meridianYaw = (m * Math.PI) / 2 + Math.PI / 4;
+        const mGeo = trackGeo(
+          buildClippedCeilingMeridianArcGeometry(
+            originMm,
+            emitWorldYM,
+            item.rotationRad,
+            meridianYaw,
+            maxRadiusM,
+            capDropM,
+            nodeFloorYM,
+            nodeCeilYM,
+            wifiBoundarySegmentsMm,
+            1.06,
+            0.0085
+          )
+        );
         const mMat = trackMat(
           new THREE.MeshBasicMaterial({
             ...(arcTipFadeTex ? { map: arcTipFadeTex } : {}),
@@ -6307,18 +6800,25 @@ export function createSmartEffectsController(
             depthWrite: false,
           })
         );
-        const mMesh = new THREE.Mesh(wifiCeilingMeridianGeo, mMat);
-        mMesh.rotation.y = (m * Math.PI) / 2 + Math.PI / 4;
+        const mMesh = new THREE.Mesh(mGeo, mMat);
         mMesh.renderOrder = 7;
         mMesh.raycast = () => {};
         emitterRoot.add(mMesh);
         meridianMats.push(mMat);
       }
     } else if (deviceKind === 'wifi_ac_router') {
+      const maxRadiusM = customCoverageMm
+        ? THREE.MathUtils.clamp(customCoverageMm / 1000, 2.1, 6.0)
+        : 3.45;
       const bodyH = hM * 0.44;
       const bodyCenterY = -hM * 0.22;
       const antCenterY = bodyCenterY + bodyH * 0.5 + hM * 0.34;
       const antCenterZ = dM * 0.22;
+      const emitWorldOriginMm: Vec2Mm = [
+        originMm[0] + Math.sin(item.rotationRad) * antCenterZ * 1000,
+        originMm[1] + Math.cos(item.rotationRad) * antCenterZ * 1000,
+      ];
+      const emitWorldYM = deviceWorldY + antCenterY;
 
       // 主路由正面状态灯条 + 4 根天线顶端微光晶珠
       const ledBar = new THREE.Mesh(routerLedBarGeo, hardwareLedMat);
@@ -6364,13 +6864,28 @@ export function createSmartEffectsController(
       emitterRoot.position.set(0, antCenterY, antCenterZ);
       wg.add(emitterRoot);
 
-      // 3 圈围绕天线中心发散的 3D 球面细光环（分别带不同三维倾角，立体感清晰又不脏画面）
+      // 4 圈围绕天线中心发散、并严格按建筑外轮廓 + 楼板/吊顶裁剪的 3D 球面细光环
       const routerTilts: Array<[number, number]> = [
         [0.0, 0.0],
-        [0.3, 0.2],
-        [-0.28, 0.22],
+        [0.24, 0.16],
+        [-0.22, 0.18],
+        [0.14, -0.2],
       ];
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
+        const ringGeo = trackGeo(
+          buildClippedTiltedWifiRingGeometry(
+            emitWorldOriginMm,
+            emitWorldYM,
+            item.rotationRad,
+            routerTilts[i][0],
+            routerTilts[i][1],
+            maxRadiusM,
+            nodeFloorYM,
+            nodeCeilYM,
+            wifiBoundarySegmentsMm,
+            0.02
+          )
+        );
         const ringMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0x0071e3,
@@ -6380,24 +6895,39 @@ export function createSmartEffectsController(
             depthWrite: false,
           })
         );
-        const ringMesh = new THREE.Mesh(wifiRingTorusGeo, ringMat);
-        ringMesh.rotation.set(routerTilts[i][0], 0, routerTilts[i][1]);
+        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
         ringMesh.renderOrder = 8;
         ringMesh.raycast = () => {};
         emitterRoot.add(ringMesh);
         waveArcs.push({
           node: ringMesh,
           materials: [ringMat],
-          phaseOffset: i / 3,
-          minRadiusM: 0.16,
-          maxRadiusM: 1.95,
+          phaseOffset: i / 4,
+          minRadiusM: 0.22,
+          maxRadiusM,
           baseTiltX: routerTilts[i][0],
           baseTiltZ: routerTilts[i][1],
         });
       }
 
-      // 2 道极淡正交顶部半球拱弧（严格 y > 0，仅在路由上方勾勒极简立体球面，永不穿楼板）
+      // 2 道极淡正交顶部半球拱弧（严格按建筑外轮廓 + 吊顶高度裁剪，永不穿楼板或外墙）
+      const archRadiusM = maxRadiusM * 0.68;
       for (let m = 0; m < 2; m++) {
+        const archYaw = (m * Math.PI) / 2 + Math.PI / 4;
+        const archGeo = trackGeo(
+          buildClippedUpperHemisphereArcGeometry(
+            emitWorldOriginMm,
+            emitWorldYM,
+            item.rotationRad,
+            archYaw,
+            archRadiusM,
+            nodeFloorYM,
+            nodeCeilYM,
+            wifiBoundarySegmentsMm,
+            1.24,
+            0.008
+          )
+        );
         const archMat = trackMat(
           new THREE.MeshBasicMaterial({
             ...(arcTipFadeTex ? { map: arcTipFadeTex } : {}),
@@ -6408,17 +6938,23 @@ export function createSmartEffectsController(
             depthWrite: false,
           })
         );
-        const archMesh = new THREE.Mesh(wifiRouterUpperArchGeo, archMat);
-        archMesh.scale.setScalar(1.38);
-        archMesh.rotation.y = (m * Math.PI) / 2 + Math.PI / 4;
+        const archMesh = new THREE.Mesh(archGeo, archMat);
         archMesh.renderOrder = 7;
         archMesh.raycast = () => {};
         emitterRoot.add(archMesh);
         meridianMats.push(archMat);
       }
     } else {
-      // wifi_ap_panel：86 墙面面板顶部状态灯条 + 仅向房间正面 (+Z) 发散的 3 道 3D 扇形波纹细光弧
+      // wifi_ap_panel：86 墙面面板顶部状态灯条 + 按建筑外轮廓与楼板/吊顶真实裁剪的 4 道前向 (+Z) 3D 扇形光弧
+      const maxRadiusM = customCoverageMm
+        ? THREE.MathUtils.clamp(customCoverageMm / 1000, 1.8, 4.8)
+        : 2.85;
       const emitZ = dM + 0.008;
+      const emitWorldOriginMm: Vec2Mm = [
+        originMm[0] + Math.sin(item.rotationRad) * emitZ * 1000,
+        originMm[1] + Math.cos(item.rotationRad) * emitZ * 1000,
+      ];
+      const emitWorldYM = deviceWorldY;
       const ledBar = new THREE.Mesh(panelLedBarGeo, hardwareLedMat);
       ledBar.position.set(0, hM * 0.32, dM + 0.003);
       ledBar.renderOrder = 9;
@@ -6448,8 +6984,38 @@ export function createSmartEffectsController(
       emitterRoot.position.set(0, 0, emitZ);
       wg.add(emitterRoot);
 
-      // 3 道严格向室内 (+Z) 扩展的 3D 正交扇形波纹细光弧（水平 ±70° × 垂直 ±38°，绝不穿回墙背）
-      for (let i = 0; i < 3; i++) {
+      // 本面板节点共享按真实建筑外墙与楼板/吊顶裁剪的水平×垂直扇形光弧几何
+      const nodeHorizArcGeo = trackGeo(
+        buildClippedForwardFanArcGeometry(
+          'horizontal',
+          THREE.MathUtils.degToRad(70),
+          emitWorldOriginMm,
+          emitWorldYM,
+          item.rotationRad,
+          maxRadiusM,
+          nodeFloorYM,
+          nodeCeilYM,
+          wifiBoundarySegmentsMm,
+          0.02
+        )
+      );
+      const nodeVertArcGeo = trackGeo(
+        buildClippedForwardFanArcGeometry(
+          'vertical',
+          THREE.MathUtils.degToRad(38),
+          emitWorldOriginMm,
+          emitWorldYM,
+          item.rotationRad,
+          maxRadiusM,
+          nodeFloorYM,
+          nodeCeilYM,
+          wifiBoundarySegmentsMm,
+          0.017
+        )
+      );
+
+      // 4 道严格向室内 (+Z) 扩展且零越界/零穿地板的 3D 正交扇形波纹细光弧
+      for (let i = 0; i < 4; i++) {
         const pulseGroup = new THREE.Group();
         const hMat = trackMat(
           new THREE.MeshBasicMaterial({
@@ -6461,7 +7027,7 @@ export function createSmartEffectsController(
             depthWrite: false,
           })
         );
-        const hMesh = new THREE.Mesh(wifiPanelHorizArcGeo, hMat);
+        const hMesh = new THREE.Mesh(nodeHorizArcGeo, hMat);
         hMesh.renderOrder = 8;
         hMesh.raycast = () => {};
         pulseGroup.add(hMesh);
@@ -6476,7 +7042,7 @@ export function createSmartEffectsController(
             depthWrite: false,
           })
         );
-        const vMesh = new THREE.Mesh(wifiPanelVertArcGeo, vMat);
+        const vMesh = new THREE.Mesh(nodeVertArcGeo, vMat);
         vMesh.renderOrder = 8;
         vMesh.raycast = () => {};
         pulseGroup.add(vMesh);
@@ -6485,9 +7051,9 @@ export function createSmartEffectsController(
         waveArcs.push({
           node: pulseGroup,
           materials: [hMat, vMat],
-          phaseOffset: i / 3,
-          minRadiusM: 0.14,
-          maxRadiusM: 1.65,
+          phaseOffset: i / 4,
+          minRadiusM: 0.18,
+          maxRadiusM,
         });
       }
     }
@@ -7197,8 +7763,8 @@ export function createSmartEffectsController(
       const isWifiLightBg = isSunny || isMist;
       const primaryHex = isWifiLightBg ? 0x0071e3 : 0x38bdf8;
       const accentHex = isWifiLightBg ? 0x0ea5e9 : 0x60a5fa;
-      const peakArcOpacity = isWifiLightBg ? 0.62 : 0.74;
-      const meridianOpacity = isWifiLightBg ? 0.2 : 0.24;
+      const peakArcOpacity = isWifiLightBg ? 0.84 : 0.9;
+      const meridianOpacity = isWifiLightBg ? 0.32 : 0.38;
 
       for (let wIdx = 0; wIdx < wifiRigs.length; wIdx++) {
         const wr = wifiRigs[wIdx];
@@ -7219,19 +7785,18 @@ export function createSmartEffectsController(
 
         if (!showWifiField) continue;
 
-        // 极淡 3D 经线参考弧随呼吸轻盈律动
+        // 3D 经线参考弧随呼吸轻盈律动（保持清晰信号边界感）
         for (let mIdx = 0; mIdx < wr.meridianMats.length; mIdx++) {
           const mMat = wr.meridianMats[mIdx];
           mMat.color.setHex(accentHex);
           mMat.opacity = meridianOpacity * (0.82 + 0.18 * Math.sin(safeElapsed * 1.8 + wIdx + mIdx));
         }
 
-        // 围绕每台设备按真实物理朝向扩散的 3 道极细 3D 光学脉冲弧
+        // 围绕每台设备按真实物理朝向扩散的 4 道极细 3D 光学脉冲弧（外圈仍清晰可辨全屋覆盖边界）
         for (let aIdx = 0; aIdx < wr.waveArcs.length; aIdx++) {
           const arc = wr.waveArcs[aIdx];
           const cycle = (safeElapsed * 0.4 + arc.phaseOffset + wIdx * 0.19) % 1;
-          // 柔和启幕 → 外缘前彻底消融于空气
-          const env = Math.sin(cycle * Math.PI) * Math.pow(1 - cycle, 0.55);
+          const env = Math.pow(Math.sin(cycle * Math.PI), 0.55) * (1 - 0.12 * cycle);
           const arcOpacity = env * peakArcOpacity;
 
           if (wr.deviceKind === 'wifi_ceiling_ap') {
@@ -7243,10 +7808,9 @@ export function createSmartEffectsController(
             arc.node.position.y = -drop;
             arc.node.scale.set(r, 1, r);
           } else if (wr.deviceKind === 'wifi_ac_router') {
-            // 4 天线主路由：围绕天线中心三维不同倾角均匀扩散
+            // 4 天线主路由：围绕天线中心按建筑外轮廓裁剪后的三维倾角光环径向扩散（固定世界方位角，绝不旋转穿墙）
             const r = THREE.MathUtils.lerp(arc.minRadiusM, arc.maxRadiusM, cycle);
-            arc.node.scale.set(r, 1, r);
-            arc.node.rotation.y = safeElapsed * 0.18 * (aIdx % 2 === 0 ? 1 : -1) + aIdx;
+            arc.node.scale.setScalar(r);
           } else {
             // 86 墙面面板 AP：严格仅向室内 (+Z) 扩展 3D 水平×垂直扇形球面弧
             const r = THREE.MathUtils.lerp(arc.minRadiusM, arc.maxRadiusM, cycle);
@@ -7607,6 +8171,23 @@ export function createSmartEffectsController(
         rig.rippleMesh.scale.set(rippleScale, rippleScale, 1);
         rig.rippleMat.opacity =
           Math.sin(rippleCycle * Math.PI) * (isNight ? 0.44 : isDark ? 0.34 : 0.24);
+        continue;
+      }
+
+      if (rig.kind === 'smart_screen') {
+        const hidden = isWallCutHidden(rig.hostWallId, rig.bottomMm, cutWallIds, cutHeightMm);
+        rig.group.visible = !hidden;
+        if (hidden) continue;
+
+        const isRoomLit = rig.roomId ? litRoomIds.has(rig.roomId) : false;
+        const breathe = 0.5 + 0.5 * Math.sin(safeElapsed * 2.1 + rig.phaseOffset);
+        rig.screenMat.color.setHex(isNight ? 0x38bdf8 : isRoomLit ? 0x0ea5e9 : 0x60a5fa);
+        rig.screenMat.opacity =
+          (isNight ? 0.34 : isDark ? 0.28 : 0.2) +
+          (isRoomLit ? 0.09 : 0.03) +
+          0.04 * breathe;
+        rig.accentMat.opacity =
+          (isNight ? 0.68 : isDark ? 0.56 : 0.44) + 0.14 * breathe;
         continue;
       }
 

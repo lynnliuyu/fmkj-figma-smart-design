@@ -285,6 +285,27 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       placement: { mode: 'wall_attach', wallId: 'W_N', roomId: 'bedroom_2', anchor: 'start', offsetAlongWall: 1960 },
     },
     {
+      id: 'mep_bed2_bedside_switch',
+      assetId: 'switch_single',
+      label: '次卧床头智能单开开关',
+      roomId: 'bedroom_2',
+      placement: { mode: 'wall_attach', wallId: 'W_N', roomId: 'bedroom_2', anchor: 'start', offsetAlongWall: 2320 },
+    },
+    {
+      id: 'mep_bed2_switch',
+      assetId: 'switch_double',
+      label: '次卧门口智能双开开关',
+      roomId: 'bedroom_2',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_BED2_S',
+        side: 'left',
+        roomId: 'bedroom_2',
+        anchor: 'start',
+        offsetAlongWall: 2660,
+      },
+    },
+    {
       id: 'mep_bed2_light',
       assetId: 'ceiling_light',
       label: '次卧吸顶灯',
@@ -333,7 +354,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     {
       id: 'mep_pbath_switch',
       assetId: 'switch_double',
-      label: '公卫门口双联开关',
+      label: '公卫门口智能双开开关',
       roomId: 'public_bath',
       placement: {
         mode: 'wall_attach',
@@ -390,6 +411,20 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       roomId: 'master_bath',
       placement: { mode: 'wall_attach', wallId: 'W_MBATH_E', roomId: 'master_bath', anchor: 'start', offsetAlongWall: 620 },
     },
+    {
+      id: 'mep_mbath_switch',
+      assetId: 'switch_single',
+      label: '主卫门口智能单开开关',
+      roomId: 'master_bath',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_MBATH_S',
+        side: 'left',
+        roomId: 'master_bath',
+        anchor: 'opening_latch',
+        openingId: 'D_MBATH',
+      },
+    },
 
     // ==================== 4. 主卧套房 (MASTER ROOM + CLOSET) ====================
     {
@@ -444,8 +479,8 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     },
     {
       id: 'mep_master_switch',
-      assetId: 'switch_double',
-      label: '主卧入口照明开关',
+      assetId: 'switch_triple',
+      label: '主卧入口智能三开开关',
       roomId: 'master_bedroom',
       placement: {
         mode: 'wall_attach',
@@ -454,6 +489,28 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
         anchor: 'opening_latch',
         openingId: 'D_MASTER',
       },
+    },
+    {
+      id: 'mep_master_panel_4',
+      assetId: 'smart_panel_4',
+      label: '主卧 4 寸智能智慧屏',
+      roomId: 'master_bedroom',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_MBATH_E',
+        side: 'left',
+        roomId: 'master_bedroom',
+        anchor: 'end',
+        offsetAlongWall: 360,
+        elevation: 1350,
+      },
+    },
+    {
+      id: 'mep_master_bed_switch',
+      assetId: 'switch_single',
+      label: '主卧床头智能单开开关',
+      roomId: 'master_bedroom',
+      placement: { mode: 'wall_attach', wallId: 'W_N', roomId: 'master_bedroom', anchor: 'start', offsetAlongWall: 7160 },
     },
     {
       id: 'mep_master_bed_l',
@@ -571,6 +628,20 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       roomId: 'kitchen',
       placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 2600 },
     },
+    {
+      id: 'mep_kit_switch',
+      assetId: 'switch_double',
+      label: '厨房智能双开开关',
+      roomId: 'kitchen',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_KIT_S',
+        side: 'left',
+        roomId: 'kitchen',
+        anchor: 'start',
+        offsetAlongWall: 3320,
+      },
+    },
 
     // ==================== 6. 餐厅 (DINING ROOM - 岛台一体化) ====================
     {
@@ -630,6 +701,34 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       roomId: 'dining_room',
       size: { width: 1380, depth: 440, height: 820 },
       placement: { mode: 'world', position: [4480, 6950], rotationDeg: 180 },
+    },
+    {
+      id: 'mep_dining_switch',
+      assetId: 'switch_triple',
+      label: '餐厅智能三开开关',
+      roomId: 'dining_room',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_KIT_E_TOP',
+        side: 'left',
+        roomId: 'dining_room',
+        anchor: 'center',
+      },
+    },
+    {
+      id: 'mep_living_panel_10',
+      assetId: 'smart_panel_10',
+      label: '客餐厅 10 寸全屋智能中控屏',
+      roomId: 'dining_room',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_MASTER_S',
+        side: 'right',
+        roomId: 'dining_room',
+        anchor: 'start',
+        offsetAlongWall: 620,
+        elevation: 1400,
+      },
     },
 
     // ==================== 7. 客厅 (LIVING ROOM - 弧形围合会客区) ====================
@@ -712,6 +811,20 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       roomId: 'living_room',
       placement: { mode: 'wall_attach', wallId: 'W_TV_DIV', roomId: 'living_room', anchor: 'center', offsetAlongWall: 300, elevation: 1050 },
     },
+    {
+      id: 'mep_living_switch',
+      assetId: 'switch_quad',
+      label: '客厅过道智能四开情景开关',
+      roomId: 'living_room',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_MASTER_S',
+        side: 'right',
+        roomId: 'living_room',
+        anchor: 'start',
+        offsetAlongWall: 2280,
+      },
+    },
 
     // ==================== 8. 家政间 & 鞋帽间 ====================
     {
@@ -735,6 +848,20 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       label: '洗衣机防溅插座',
       roomId: 'homemaking_cloak',
       placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'homemaking_cloak', anchor: 'start', offsetAlongWall: 520, elevation: 1200 },
+    },
+    {
+      id: 'mep_home_switch',
+      assetId: 'switch_single',
+      label: '家政间智能单开开关',
+      roomId: 'homemaking_cloak',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_HOME_DIV',
+        side: 'right',
+        roomId: 'homemaking_cloak',
+        anchor: 'start',
+        offsetAlongWall: 700,
+      },
     },
     {
       id: 'cloak_cab_n',
@@ -771,8 +898,8 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     },
     {
       id: 'mep_entry_switch',
-      assetId: 'switch_double',
-      label: '入户总控双联开关',
+      assetId: 'switch_quad',
+      label: '入户玄关智能四开情景开关',
       roomId: 'entrance_art',
       placement: {
         mode: 'wall_attach',
@@ -844,6 +971,35 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       placement: { mode: 'wall_attach', wallId: 'W_TV_DIV', roomId: 'multifunction_room', anchor: 'center', offsetAlongWall: -400 },
     },
     {
+      id: 'mep_multi_panel_4',
+      assetId: 'smart_panel_4',
+      label: '多功能房 4 寸智能智慧屏',
+      roomId: 'multifunction_room',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_MULTI_W',
+        side: 'left',
+        roomId: 'multifunction_room',
+        anchor: 'start',
+        offsetAlongWall: 360,
+        elevation: 1350,
+      },
+    },
+    {
+      id: 'mep_multi_switch',
+      assetId: 'switch_triple',
+      label: '多功能房入口智能三开开关',
+      roomId: 'multifunction_room',
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_MULTI_W',
+        side: 'left',
+        roomId: 'multifunction_room',
+        anchor: 'end',
+        offsetAlongWall: 140,
+      },
+    },
+    {
       id: 'mep_multi_light',
       assetId: 'ceiling_light',
       label: '多功能房吸顶灯',
@@ -851,12 +1007,13 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       placement: { mode: 'world', position: [8780, 8850] },
     },
 
-    // ==================== 11. 全屋高速无线漫游节点 (真实主路由 + 吸顶 AP + 墙面面板 AP 完整拓扑) ====================
+    // ==================== 11. 全屋高速无线漫游节点 (主路由 + 双吸顶 AP + 四面墙面板 AP 100% 全屋无死角拓扑) ====================
     {
       id: 'mep_living_wifi_router',
       assetId: 'wifi_ac_router',
       label: '客厅旗舰 AC 主路由 / 网关',
       roomId: 'living_room',
+      params: { eeveeCoverageRadiusMm: 3800 },
       placement: {
         mode: 'world',
         position: [4860, 6950],
@@ -867,15 +1024,25 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     {
       id: 'mep_dining_wifi_ap',
       assetId: 'wifi_ceiling_ap',
-      label: '餐厅吸顶式全屋无线主节点',
+      label: '客餐厅中央吸顶 Wi-Fi AP',
       roomId: 'dining_room',
-      placement: { mode: 'world', position: [5680, 5650], elevation: 2580 },
+      params: { eeveeCoverageRadiusMm: 5200 },
+      placement: { mode: 'world', position: [6500, 5400], elevation: 2580 },
+    },
+    {
+      id: 'mep_kitchen_wifi_ap',
+      assetId: 'wifi_ceiling_ap',
+      label: '厨房与西翼过道吸顶 Wi-Fi AP',
+      roomId: 'kitchen',
+      params: { eeveeCoverageRadiusMm: 4400 },
+      placement: { mode: 'world', position: [3050, 4850], elevation: 2580 },
     },
     {
       id: 'mep_master_wifi_panel',
       assetId: 'wifi_ap_panel',
-      label: '主卧墙壁面板无线扩展节点',
+      label: '主卧 86 面板全屋 Wi-Fi AP',
       roomId: 'master_bedroom',
+      params: { eeveeCoverageRadiusMm: 3800 },
       placement: {
         mode: 'wall_attach',
         wallId: 'W_MBATH_E',
@@ -887,15 +1054,50 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       },
     },
     {
-      id: 'mep_multi_wifi_panel',
+      id: 'mep_bed2_wifi_panel',
       assetId: 'wifi_ap_panel',
-      label: '多功能房千兆面板无线节点',
-      roomId: 'multifunction_room',
+      label: '次卧 86 面板全屋 Wi-Fi AP',
+      roomId: 'bedroom_2',
+      params: { eeveeCoverageRadiusMm: 3800 },
       placement: {
         mode: 'wall_attach',
-        wallId: 'W_MULTI_W',
+        wallId: 'W_BED2_S',
+        side: 'left',
+        roomId: 'bedroom_2',
+        anchor: 'start',
+        offsetAlongWall: 2980,
+        elevation: 1150,
+      },
+    },
+    {
+      id: 'mep_entry_wifi_panel',
+      assetId: 'wifi_ap_panel',
+      label: '玄关走廊 86 面板 Wi-Fi AP',
+      roomId: 'entrance_art',
+      params: { eeveeCoverageRadiusMm: 3400 },
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_S_ENTRY',
+        side: 'right',
+        roomId: 'entrance_art',
+        anchor: 'start',
+        offsetAlongWall: 1480,
+        elevation: 1150,
+      },
+    },
+    {
+      id: 'mep_multi_wifi_panel',
+      assetId: 'wifi_ap_panel',
+      label: '多功能房 86 面板全屋 Wi-Fi AP',
+      roomId: 'multifunction_room',
+      params: { eeveeCoverageRadiusMm: 3500 },
+      placement: {
+        mode: 'wall_attach',
+        wallId: 'W_TV_DIV',
+        side: 'right',
         roomId: 'multifunction_room',
         anchor: 'center',
+        offsetAlongWall: 100,
         elevation: 1150,
       },
     },

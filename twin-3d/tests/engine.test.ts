@@ -346,7 +346,13 @@ describe('Architectural White-Model 3D Engine', () => {
       'range_hood',
       'toilet_standard',
       'shower_set',
+      'switch_single',
       'switch_double',
+      'switch_triple',
+      'switch_quad',
+      'smart_control_panel',
+      'smart_panel_10',
+      'smart_panel_4',
     ]) {
       const asset = getAssetDefinition(deviceId);
       expect(asset).toBeDefined();
@@ -768,6 +774,222 @@ describe('Architectural White-Model 3D Engine', () => {
       expect(built.itemGroups.size).toBe(newAssetIds.length);
       built.disposeDynamicMaterials();
     } finally {
+      materials.dispose();
+    }
+  });
+
+  it('equips reference residence with 10-inch central panel, 4-inch smart screens, smart 1/2/3/4-gang switches, and expanded whole-house Wi-Fi coverage', () => {
+    const plan = DEMO_FLOOR_PLANS.find((p) => p.meta.id === 'reference_residence_110');
+    expect(plan).toBeDefined();
+
+    for (const assetId of [
+      'smart_panel_10',
+      'smart_panel_4',
+      'switch_single',
+      'switch_double',
+      'switch_triple',
+      'switch_quad',
+    ]) {
+      const def = getAssetDefinition(assetId);
+      expect(def).toBeDefined();
+      expect(def!.nameZh).toContain('智能');
+      expect(isInteractiveDeviceAsset(def!)).toBe(true);
+    }
+
+    const items = plan!.items;
+    const switches = items.filter((i) => i.assetId.startsWith('switch_'));
+    const switchCounts: Record<string, number> = {};
+    for (const sw of switches) {
+      switchCounts[sw.assetId] = (switchCounts[sw.assetId] ?? 0) + 1;
+      expect(sw.label).toContain('智能');
+    }
+    expect(switchCounts).toEqual({
+      switch_single: 4,
+      switch_double: 3,
+      switch_triple: 3,
+      switch_quad: 2,
+    });
+    expect(switches.length).toBe(12);
+
+    expect(items.some((i) => i.assetId === 'smart_panel_10')).toBe(true);
+    expect(items.filter((i) => i.assetId === 'smart_panel_4').length).toBeGreaterThanOrEqual(2);
+
+    const wifiNodes = items.filter((i) => i.assetId.startsWith('wifi_'));
+    expect(wifiNodes.length).toBeGreaterThanOrEqual(7);
+    const wifiRooms = new Set(wifiNodes.map((n) => n.roomId));
+    for (const reqRoom of [
+      'living_room',
+      'dining_room',
+      'kitchen',
+      'bedroom_2',
+      'master_bedroom',
+      'entrance_art',
+      'multifunction_room',
+    ]) {
+      expect(wifiRooms.has(reqRoom)).toBe(true);
+    }
+
+    const compiled = compileFloorPlan(plan!, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    expect(compiled.issues).toEqual([]);
+
+    const fx = createSmartEffectsController(compiled);
+    const materials = createWhiteModelMaterials('night');
+    try {
+      const state = deriveSmartHomeState(compiled, 'home');
+      fx.update(state, 0.016, 0.1, 'sunny', new Set(), undefined, true);
+
+      // Verify 1/2/3/4-gang switches and 10"/4" smart screens produce dedicated effect rigs
+      const expectedSwitchBars: Record<string, number> = {
+        switch_single: 1,
+        switch_double: 2,
+        switch_triple: 3,
+        switch_quad: 4,
+      };
+      for (const sw of switches) {
+        const swGroup = fx.root.getObjectByName(`fx_switch_${sw.id}`);
+        expect(swGroup).toBeDefined();
+        expect(swGroup!.children.length).toBe(expectedSwitchBars[sw.assetId]);
+      }
+
+      for (const panel of items.filter(
+        (i) => i.assetId === 'smart_panel_10' || i.assetId === 'smart_panel_4'
+      )) {
+        const screenGroup = fx.root.getObjectByName(`fx_screen_${panel.id}`);
+        expect(screenGroup).toBeDefined();
+        expect(screenGroup!.children.length).toBe(2);
+      }
+
+      // Verify expanded whole-house Wi-Fi radius (> 3.2m) AND strict 3D building-contour + floor/ceiling clipping across 25 timestamps
+      const wifiGroup = fx.root.getObjectByName('fx_wifi_coverage');
+      expect(wifiGroup).toBeDefined();
+      expect(wifiGroup!.children.length).toBe(wifiNodes.length);
+
+      // Exact exterior footprint polygon of REFERENCE_RESIDENCE_PLAN (clockwise mm)
+      const exteriorPolygonMm: Array<[number, number]> = [
+        [0, 0],
+        [10695, 0],
+        [10695, 10595],
+        [6950, 10595],
+        [6950, 9150],
+        [3550, 9150],
+        [3550, 8450],
+        [1550, 8450],
+        [1550, 9150],
+        [0, 9150],
+      ];
+      const pointInPoly = (x: number, y: number, poly: Array<[number, number]>): boolean => {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const [xi, yi] = poly[i];
+          const [xj, yj] = poly[j];
+          if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
+            inside = !inside;
+          }
+        }
+        return inside;
+      };
+
+      let maxObservedScale = 0;
+      let minVertexY = Infinity;
+      let maxVertexY = -Infinity;
+      let outOfBoundsVertices = 0;
+      const tmpV = new THREE.Vector3();
+
+      for (let step = 0; step < 25; step++) {
+        const t = step * 0.1;
+        fx.update(state, 0.1, t, 'sunny', new Set(), undefined, true);
+        fx.root.updateWorldMatrix(true, true);
+        wifiGroup!.traverse((obj: THREE.Object3D) => {
+          if (obj instanceof THREE.Mesh) {
+            maxObservedScale = Math.max(maxObservedScale, obj.scale.x, obj.scale.z);
+            const posAttr = obj.geometry.getAttribute('position');
+            if (!posAttr) return;
+            for (let vi = 0; vi < posAttr.count; vi++) {
+              tmpV.fromBufferAttribute(posAttr, vi).applyMatrix4(obj.matrixWorld);
+              if (tmpV.y < minVertexY) minVertexY = tmpV.y;
+              if (tmpV.y > maxVertexY) maxVertexY = tmpV.y;
+              if (!pointInPoly(tmpV.x * 1000, tmpV.z * 1000, exteriorPolygonMm)) {
+                outOfBoundsVertices += 1;
+              }
+            }
+          }
+        });
+      }
+      expect(maxObservedScale).toBeGreaterThan(3.1);
+      expect(outOfBoundsVertices).toBe(0);
+      expect(minVertexY).toBeGreaterThanOrEqual(0.02);
+      expect(maxVertexY).toBeLessThanOrEqual(2.8);
+
+      // Verify all 10 rooms achieve high coverage (>= 85%) and 10/10 room centers are covered
+      const resolvedWifiNodes = compiled.resolvedItems
+        .filter((i) => i.asset.id.startsWith('wifi_'))
+        .map((i) => {
+          const customMm =
+            typeof i.spec.params?.eeveeCoverageRadiusMm === 'number'
+              ? i.spec.params.eeveeCoverageRadiusMm
+              : undefined;
+          const radiusMm =
+            i.asset.id === 'wifi_ceiling_ap'
+              ? Math.min(6200, Math.max(2200, customMm ?? 3600))
+              : i.asset.id === 'wifi_ac_router'
+                ? Math.min(6000, Math.max(2100, customMm ?? 3450))
+                : Math.min(4800, Math.max(1800, customMm ?? 2850));
+          return {
+            x: i.xMm,
+            y: i.yMm,
+            radiusMm,
+            isPanel: i.asset.id === 'wifi_ap_panel',
+            fx: Math.sin(i.rotationRad),
+            fy: Math.cos(i.rotationRad),
+          };
+        });
+      const cos70 = Math.cos(THREE.MathUtils.degToRad(70));
+      const isPointCovered = (px: number, py: number): boolean =>
+        resolvedWifiNodes.some((n) => {
+          const dx = px - n.x;
+          const dy = py - n.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > n.radiusMm) return false;
+          if (n.isPanel && dist > 1) {
+            const dot = (dx * n.fx + dy * n.fy) / dist;
+            if (dot < cos70) return false;
+          }
+          return true;
+        });
+
+      let meanCoverage = 0;
+      for (const room of plan!.rooms) {
+        const xs = room.polygon.map((p) => p[0]);
+        const ys = room.polygon.map((p) => p[1]);
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+        let totalPts = 0;
+        let coveredPts = 0;
+        let cx = 0;
+        let cy = 0;
+        for (let x = minX + 50; x <= maxX - 50; x += 100) {
+          for (let y = minY + 50; y <= maxY - 50; y += 100) {
+            if (!pointInPoly(x, y, room.polygon)) continue;
+            totalPts += 1;
+            cx += x;
+            cy += y;
+            if (isPointCovered(x, y)) coveredPts += 1;
+          }
+        }
+        expect(totalPts).toBeGreaterThan(0);
+        const coverageRatio = coveredPts / totalPts;
+        meanCoverage += coverageRatio;
+        expect(isPointCovered(cx / totalPts, cy / totalPts)).toBe(true);
+        expect(coverageRatio).toBeGreaterThanOrEqual(0.85);
+      }
+      expect(meanCoverage / plan!.rooms.length).toBeGreaterThanOrEqual(0.95);
+    } finally {
+      fx.dispose();
       materials.dispose();
     }
   });
