@@ -20,6 +20,108 @@ interface MergeBucket {
   meshes: THREE.Mesh[];
 }
 
+type AnyBufferAttribute = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+
+/**
+ * 将任意源几何体安全解量化、展开为非索引标准 Float32 BufferGeometry 并应用相对矩阵变换：
+ * - 自动兼容 KHR_mesh_quantization / EXT_meshopt_compression 产生的 InterleavedBufferAttribute
+ *   以及 Int16Array / Uint16Array / Int8Array / Uint8Array（无论 normalized=true 或 false）；
+ * - 彻底杜绝 applyMatrix4 写回整数/归一化缓冲时坐标溢出坍缩导致网格消失；
+ * - 若源几何体属性缺失、维度异常或含 NaN/Infinity，则返回 null（调用方跳过合批且绝不隐藏原网格）。
+ */
+function prepareGeometryForBatchMerge(
+  src: THREE.BufferGeometry,
+  relMatrix: THREE.Matrix4,
+  includeUv: boolean
+): THREE.BufferGeometry | null {
+  const posAttr = src.getAttribute('position') as AnyBufferAttribute | undefined;
+  if (!posAttr || posAttr.itemSize !== 3 || posAttr.count <= 0) {
+    return null;
+  }
+
+  const indexAttr = src.index;
+  const outCount = indexAttr ? indexAttr.count : posAttr.count;
+  if (outCount <= 0) {
+    return null;
+  }
+
+  const normAttr = src.getAttribute('normal') as AnyBufferAttribute | undefined;
+  const hasValidNormal = Boolean(normAttr && normAttr.itemSize === 3 && normAttr.count >= posAttr.count);
+  const uvAttr = includeUv ? (src.getAttribute('uv') as AnyBufferAttribute | undefined) : undefined;
+  const hasValidUv = Boolean(uvAttr && uvAttr.itemSize >= 2 && uvAttr.count >= posAttr.count);
+  if (includeUv && !hasValidUv) {
+    return null;
+  }
+
+  const positions = new Float32Array(outCount * 3);
+  const normals = hasValidNormal ? new Float32Array(outCount * 3) : null;
+  const uvs = hasValidUv ? new Float32Array(outCount * 2) : null;
+
+  for (let i = 0; i < outCount; i++) {
+    const vi = indexAttr ? indexAttr.getX(i) : i;
+    if (vi < 0 || vi >= posAttr.count) {
+      return null;
+    }
+
+    const px = posAttr.getX(vi);
+    const py = posAttr.getY(vi);
+    const pz = posAttr.getZ(vi);
+    if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz)) {
+      return null;
+    }
+    const i3 = i * 3;
+    positions[i3] = px;
+    positions[i3 + 1] = py;
+    positions[i3 + 2] = pz;
+
+    if (normals && normAttr) {
+      const nx = normAttr.getX(vi);
+      const ny = normAttr.getY(vi);
+      const nz = normAttr.getZ(vi);
+      normals[i3] = Number.isFinite(nx) ? nx : 0;
+      normals[i3 + 1] = Number.isFinite(ny) ? ny : 1;
+      normals[i3 + 2] = Number.isFinite(nz) ? nz : 0;
+    }
+
+    if (uvs && uvAttr) {
+      const u = uvAttr.getX(vi);
+      const v = uvAttr.getY(vi);
+      const i2 = i * 2;
+      uvs[i2] = Number.isFinite(u) ? u : 0;
+      uvs[i2 + 1] = Number.isFinite(v) ? v : 0;
+    }
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3, false));
+  if (normals) {
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3, false));
+  }
+  if (uvs) {
+    out.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2, false));
+  }
+
+  out.applyMatrix4(relMatrix);
+
+  const transformedPos = out.getAttribute('position');
+  for (let i = 0; i < transformedPos.count; i++) {
+    if (
+      !Number.isFinite(transformedPos.getX(i)) ||
+      !Number.isFinite(transformedPos.getY(i)) ||
+      !Number.isFinite(transformedPos.getZ(i))
+    ) {
+      out.dispose();
+      return null;
+    }
+  }
+
+  if (!out.getAttribute('normal')) {
+    out.computeVertexNormals();
+  }
+
+  return out;
+}
+
 /**
  * 将容器内静态同材质单材质 Mesh 按 (material, shadow, renderOrder, raycast, uv) 分桶合并为单个 BufferGeometry，
  * 大幅压低 WebGL Draw Calls，同时 100% 保留原有外观、层级可见性与父级动画变换。
@@ -76,25 +178,18 @@ export function mergeGroupMeshesByMaterial(
     if (bucket.meshes.length < 2) continue;
 
     const prepared: THREE.BufferGeometry[] = [];
+    const validMeshes: THREE.Mesh[] = [];
     for (const mesh of bucket.meshes) {
-      const src = mesh.geometry;
-      const cloned = src.index ? src.toNonIndexed() : src.clone();
-
       relMatrix.multiplyMatrices(rootInv, mesh.matrixWorld);
-      cloned.applyMatrix4(relMatrix);
+      const geo = prepareGeometryForBatchMerge(mesh.geometry, relMatrix, bucket.hasUv);
+      if (!geo) continue;
+      prepared.push(geo);
+      validMeshes.push(mesh);
+    }
 
-      if (!cloned.getAttribute('normal')) {
-        cloned.computeVertexNormals();
-      }
-
-      // 统一属性集合，保证 mergeGeometries 100% 成功（仅保留 position / normal / 可选 uv）
-      for (const attrName of Object.keys(cloned.attributes)) {
-        if (attrName === 'position' || attrName === 'normal') continue;
-        if (attrName === 'uv' && bucket.hasUv) continue;
-        cloned.deleteAttribute(attrName);
-      }
-      cloned.clearGroups();
-      prepared.push(cloned);
+    if (prepared.length < 2) {
+      for (const g of prepared) g.dispose();
+      continue;
     }
 
     const merged = mergeGeometries(prepared, false);
@@ -111,7 +206,7 @@ export function mergeGroupMeshesByMaterial(
     }
     root.add(mergedMesh);
 
-    for (const oldMesh of bucket.meshes) {
+    for (const oldMesh of validMeshes) {
       oldMesh.parent?.remove(oldMesh);
       if (disposeOriginals && oldMesh.geometry) {
         const remaining = (geoRefCount.get(oldMesh.geometry) ?? 1) - 1;
@@ -121,7 +216,7 @@ export function mergeGroupMeshesByMaterial(
         }
       }
     }
-    mergedCount += bucket.meshes.length - 1;
+    mergedCount += validMeshes.length - 1;
   }
 
   for (const g of toDispose) {
@@ -181,22 +276,19 @@ export function buildNonDestructiveMergedBatch(
   for (const bucket of buckets.values()) {
     if (bucket.meshes.length < 2) continue;
     const prepared: THREE.BufferGeometry[] = [];
+    const validMeshes: THREE.Mesh[] = [];
     for (const mesh of bucket.meshes) {
-      const src = mesh.geometry;
-      const cloned = src.index ? src.toNonIndexed() : src.clone();
       relMatrix.multiplyMatrices(rootInv, mesh.matrixWorld);
-      cloned.applyMatrix4(relMatrix);
-      if (!cloned.getAttribute('normal')) {
-        cloned.computeVertexNormals();
-      }
-      for (const attrName of Object.keys(cloned.attributes)) {
-        if (attrName === 'position' || attrName === 'normal') continue;
-        if (attrName === 'uv' && bucket.hasUv) continue;
-        cloned.deleteAttribute(attrName);
-      }
-      cloned.clearGroups();
-      prepared.push(cloned);
+      const geo = prepareGeometryForBatchMerge(mesh.geometry, relMatrix, bucket.hasUv);
+      if (!geo) continue;
+      prepared.push(geo);
+      validMeshes.push(mesh);
     }
+    if (prepared.length < 2) {
+      for (const g of prepared) g.dispose();
+      continue;
+    }
+
     const merged = mergeGeometries(prepared, false);
     for (const g of prepared) g.dispose();
     if (!merged) continue;
@@ -208,7 +300,7 @@ export function buildNonDestructiveMergedBatch(
     mergedMesh.renderOrder = bucket.renderOrder;
     mergedMesh.raycast = () => {};
     group.add(mergedMesh);
-    for (const m of bucket.meshes) {
+    for (const m of validMeshes) {
       batchedSources.push(m);
     }
   }

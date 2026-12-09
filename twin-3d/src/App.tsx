@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AcDesignMode,
   CameraPreset,
+  CinemaCameraPresetId,
   FloorPlanSpec,
   LightingDesignMode,
   ResolvedItem,
@@ -9,6 +10,7 @@ import type {
   WallDisplayMode,
   WeatherType,
 } from './core/types';
+import type { GlbLoadingProgressSnapshot } from './core/glbAdapter';
 import { DEMO_FLOOR_PLANS } from './demos';
 import {
   FloorPlanStudioEngine,
@@ -54,6 +56,8 @@ declare global {
       loadEeveeProject: (payload: EeveeProjectTwinPayload) => void;
       replayMorph: (durationSec?: number) => void;
       setViewDimension: (mode: ViewDimensionMode, durationSec?: number) => void;
+      setCinemaCamera: (preset: CinemaCameraPresetId) => void;
+      setViewportActive: (active: boolean) => void;
     };
   }
 }
@@ -339,6 +343,15 @@ export const App: React.FC = () => {
         setMorphDurationSec(durationSec);
         setViewDimension(nextMode);
       },
+      setCinemaCamera: (preset: CinemaCameraPresetId) => {
+        setSelectedItem(null);
+        setSelectedSmartDevice(null);
+        setFocusPointMm(null);
+        engine.setCinemaCameraPreset(preset);
+      },
+      setViewportActive: (active: boolean) => {
+        engine.setViewportActive(active);
+      },
     };
 
     return () => {
@@ -488,6 +501,9 @@ export const App: React.FC = () => {
     activeRoomId,
     cameraPreset,
     cameraRequestSeq,
+    cinemaCameraPreset,
+    cinemaCameraRequestSeq,
+    viewportActive,
     pendingCount,
     lastCommandNotice,
     quoteContext,
@@ -797,6 +813,20 @@ export const App: React.FC = () => {
     engine.setCameraPreset(preset);
   };
 
+  const handleCinemaCameraPreset = (preset: CinemaCameraPresetId) => {
+    setSelectedItem(null);
+    setSelectedSmartDevice(null);
+    setFocusPointMm(null);
+    engine.setCinemaCameraPreset(preset);
+  };
+
+  const handleLoadingProgress = useCallback(
+    (progress: GlbLoadingProgressSnapshot) => {
+      engine.emitLoadingProgress(progress);
+    },
+    [engine]
+  );
+
   const handleSelectRoom = (roomId: string | 'all') => {
     engine.selectRoom(roomId);
   };
@@ -1081,6 +1111,10 @@ export const App: React.FC = () => {
         wallMode={wallMode}
         cameraPreset={cameraPreset}
         cameraTrigger={cameraRequestSeq}
+        cinemaCameraPreset={cinemaCameraPreset}
+        cinemaCameraTrigger={cinemaCameraRequestSeq}
+        viewportActive={viewportActive}
+        onLoadingProgress={handleLoadingProgress}
         showEdges={showEdges}
         showAnnotations={showAnnotations}
         mepHighlight={mepHighlight}
@@ -1174,6 +1208,8 @@ export const App: React.FC = () => {
         onWallModeChange={setWallMode}
         cameraPreset={cameraPreset}
         onCameraPreset={handleCameraPreset}
+        cinemaCameraPreset={cinemaCameraPreset ?? 'overview'}
+        onCinemaCameraPreset={handleCinemaCameraPreset}
         showEdges={showEdges}
         onToggleEdges={() => setShowEdges((v) => !v)}
         showAnnotations={showAnnotations}

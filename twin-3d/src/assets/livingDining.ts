@@ -71,7 +71,10 @@ function makeLathePart(opts: {
   thresholdDeg?: number;
 }): THREE.Mesh {
   const vec2Points = opts.pointsMm.map(([r, y]) => new THREE.Vector2(mm(r), mm(y)));
-  const geo = new THREE.LatheGeometry(vec2Points, Math.max(16, opts.radialSegments ?? 24));
+  const geo = new THREE.LatheGeometry(
+    vec2Points,
+    Math.max(10, Math.min(16, opts.radialSegments ?? 14))
+  );
   const sx = opts.scaleX ?? 1;
   const sz = opts.scaleZ ?? 1;
   if (sx !== 1 || sz !== 1) {
@@ -112,8 +115,8 @@ function makeSquashedSpherePart(opts: {
 }): THREE.Mesh {
   const geo = new THREE.SphereGeometry(
     1,
-    opts.widthSegments ?? 14,
-    opts.heightSegments ?? 10
+    Math.min(12, opts.widthSegments ?? 10),
+    Math.min(8, opts.heightSegments ?? 7)
   );
   geo.scale(mm(opts.rx), mm(opts.ry), mm(opts.rz));
   geo.computeVertexNormals();
@@ -154,7 +157,7 @@ function makeBunFootPart(opts: {
       [opts.radiusTop, h],
       [0, h],
     ],
-    radialSegments: 18,
+    radialSegments: 12,
     x: opts.x,
     y: 0,
     z: opts.z,
@@ -392,7 +395,7 @@ function makeBeveledArcSegmentMesh(opts: {
     bevelEnabled: useBevel,
     bevelThickness: mm(effBevelThick),
     bevelSize: mm(effBevelSize),
-    bevelSegments: useBevel ? 3 : 1,
+    bevelSegments: 1,
     curveSegments: 2,
     steps: 1,
   });
@@ -2631,7 +2634,7 @@ export const LIVING_DINING_ASSETS: AssetDefinition[] = [
       }
 
       const crescentCurve = new CrescentBackCurve();
-      const tubeGeo = new THREE.TubeGeometry(crescentCurve, 26, mm(rTube), 14, false);
+      const tubeGeo = new THREE.TubeGeometry(crescentCurve, 14, mm(rTube), 8, false);
       g.add(
         buildGeometryMesh(tubeGeo, 'furnitureSoft', materials, {
           edges,

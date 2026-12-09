@@ -73,8 +73,8 @@ function makeSquashedSpherePart(opts: {
 }): THREE.Mesh {
   const geo = new THREE.SphereGeometry(
     1,
-    opts.widthSegments ?? 16,
-    opts.heightSegments ?? 12
+    Math.min(12, opts.widthSegments ?? 10),
+    Math.min(8, opts.heightSegments ?? 7)
   );
   geo.scale(mm(opts.rx), mm(opts.ry), mm(opts.rz));
   geo.computeVertexNormals();
@@ -115,7 +115,7 @@ function makeBunFootPart(opts: {
     [0, h],
   ].map(([r, y]) => new THREE.Vector2(mm(r), mm(y)));
 
-  const geo = new THREE.LatheGeometry(pts, 18);
+  const geo = new THREE.LatheGeometry(pts, 12);
   return buildGeometryMesh(geo, opts.role ?? 'woodLight', opts.materials, {
     x: opts.x,
     y: 0,
@@ -171,8 +171,8 @@ function makeBeveledBoxPart(opts: RoundedBoxOpts): THREE.Mesh {
     bevelEnabled: b > 0.5,
     bevelThickness: mm(b),
     bevelSize: mm(b),
-    bevelSegments: 2,
-    curveSegments: 5,
+    bevelSegments: 1,
+    curveSegments: 3,
   });
   cleanGeo.center();
   cleanGeo.rotateX(-Math.PI / 2);

@@ -1,4 +1,5 @@
 import type {
+  Twin3dCinemaCameraPreset,
   Twin3dDeviceCommand,
   Twin3dHeroStage,
   Twin3dStudioTheme,
@@ -12,6 +13,35 @@ import type {
  *
  * 严禁出现内部测试型号、裸设备英文枚举或任何第三方电商外链。
  */
+
+export interface HomeCinemaCameraPreset {
+  id: Twin3dCinemaCameraPreset
+  label: string
+  toastMessage: string
+}
+
+export const HOME_CINEMA_CAMERA_PRESETS: readonly HomeCinemaCameraPreset[] = [
+  {
+    id: 'overview',
+    label: '全景沙盘',
+    toastMessage: '已切换至「全景沙盘」黄金 45° 建筑视角',
+  },
+  {
+    id: 'living_golden',
+    label: '客厅黄金角',
+    toastMessage: '已飞镜至「客厅黄金角」弧形沙发与影音纵深视角',
+  },
+  {
+    id: 'master_mood',
+    label: '主卧氛围',
+    toastMessage: '已飞镜至「主卧氛围」套房与无主灯暖光特写',
+  },
+  {
+    id: 'kitchen_bath',
+    label: '厨卫特写',
+    toastMessage: '已飞镜至「厨卫特写」精模家电与洁具细节视角',
+  },
+] as const
 
 export const REFERENCE_RESIDENCE_PLAN_ID = 'reference_residence_110' as const
 

@@ -106,6 +106,7 @@ export type StudioTheme = 'night' | 'mist' | 'sunny' | 'sunset';
 export type WeatherType = 'clear' | 'cloudy' | 'rain' | 'snow';
 export type WallDisplayMode = 'cutaway' | 'full' | 'low';
 export type CameraPreset = 'iso' | 'perspective' | 'top';
+export type CinemaCameraPresetId = 'overview' | 'living_golden' | 'master_mood' | 'kitchen_bath';
 /** 室内照明设计方案：有主灯（吸顶/吊灯+辅助灯带） | 无主灯（防眩筒射灯+磁吸轨道+线性灯带） */
 export type LightingDesignMode = 'main_light' | 'no_main_light';
 /** 室内空调配置方案：中央空调（吊顶隐藏线性风口） | 挂机空调（壁挂式分体室内机） */

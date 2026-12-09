@@ -16,10 +16,12 @@ import {
   isTrustedTwinMessageEvent,
   resolveTwin3dExpectedOrigin,
   type EeveeProjectTwinPayload,
+  type Twin3dCinemaCameraPreset,
   type Twin3dDeviceCommand,
   type Twin3dHeroStage,
   type Twin3dInboundMessage,
   type Twin3dOutboundDeviceToggled,
+  type Twin3dOutboundLoadingProgress,
   type Twin3dOutboundMessage,
   type Twin3dOutboundOpenQuoteItem,
   type Twin3dOutboundPointSelected,
@@ -57,6 +59,8 @@ export type Twin3dIframeHandle = {
     opts?: { animateMorph?: boolean; durationSec?: number },
   ) => void
   focusRoom: (roomId?: string, preset?: 'iso' | 'perspective' | 'top') => void
+  setCinemaCamera: (cinemaPreset: Twin3dCinemaCameraPreset) => void
+  setViewportActive: (active: boolean) => void
   requestSnapshot: (maxWidth?: number) => Promise<Twin3dOutboundSnapshotReady>
   isReady: () => boolean
 }
@@ -86,6 +90,7 @@ export const Twin3dIframeHost = forwardRef<
     onRoomSelected?: (roomId: string) => void
     onDeviceToggled?: (msg: Twin3dOutboundDeviceToggled) => void
     onHeroWheel?: (deltaY: number) => void
+    onLoadingProgress?: (msg: Twin3dOutboundLoadingProgress) => void
   }
 >(function Twin3dIframeHost(
   {
@@ -106,6 +111,7 @@ export const Twin3dIframeHost = forwardRef<
     onRoomSelected,
     onDeviceToggled,
     onHeroWheel,
+    onLoadingProgress,
   },
   ref,
 ) {
@@ -126,6 +132,7 @@ export const Twin3dIframeHost = forwardRef<
   const onRoomSelectedRef = useRef(onRoomSelected)
   const onDeviceToggledRef = useRef(onDeviceToggled)
   const onHeroWheelRef = useRef(onHeroWheel)
+  const onLoadingProgressRef = useRef(onLoadingProgress)
   const snapshotWaitersRef = useRef<Map<string, SnapshotWaiter>>(new Map())
 
   useEffect(() => {
@@ -143,6 +150,7 @@ export const Twin3dIframeHost = forwardRef<
     onRoomSelectedRef.current = onRoomSelected
     onDeviceToggledRef.current = onDeviceToggled
     onHeroWheelRef.current = onHeroWheel
+    onLoadingProgressRef.current = onLoadingProgress
   }, [
     initialViewMode,
     mode,
@@ -153,6 +161,7 @@ export const Twin3dIframeHost = forwardRef<
     onRoomSelected,
     onDeviceToggled,
     onHeroWheel,
+    onLoadingProgress,
   ])
 
   useEffect(() => {
@@ -295,6 +304,20 @@ export const Twin3dIframeHost = forwardRef<
           ...(preset !== undefined ? { preset } : {}),
         })
       },
+      setCinemaCamera: (cinemaPreset) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:camera_focus',
+          cinemaPreset,
+        })
+      },
+      setViewportActive: (active) => {
+        postToTwin({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'eevee:set_viewport_active',
+          active,
+        })
+      },
       requestSnapshot: (maxWidth = 2048) => {
         const requestId = `snap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
         return new Promise<Twin3dOutboundSnapshotReady>((resolve) => {
@@ -414,6 +437,11 @@ export const Twin3dIframeHost = forwardRef<
         if (typeof dy === 'number' && Number.isFinite(dy)) {
           onHeroWheelRef.current?.(dy)
         }
+        return
+      }
+
+      if (msg.kind === 'twin:loading_progress') {
+        onLoadingProgressRef.current?.(msg as Twin3dOutboundLoadingProgress)
         return
       }
 
