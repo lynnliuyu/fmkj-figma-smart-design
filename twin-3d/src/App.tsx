@@ -126,8 +126,7 @@ function parseInitialUrlConfig() {
     weatherParam === 'clear' ||
     weatherParam === 'cloudy' ||
     weatherParam === 'rain' ||
-    weatherParam === 'snow' ||
-    weatherParam === 'fog'
+    weatherParam === 'snow'
       ? weatherParam
       : 'clear';
 
@@ -664,7 +663,9 @@ export const App: React.FC = () => {
         }
       }
       if (device.kind === 'contact') {
-        const contact = smartState.security.contacts.find((c) => c.id === device.entityId);
+        const contact = smartState.security.contacts.find(
+          (c) => c.id === device.entityId || c.openingId === device.entityId
+        );
         if (contact) {
           const nextOpen = !contact.open;
           dispatchIfAllowed({ type: 'security.contact', id: contact.id, open: nextOpen });
@@ -679,7 +680,9 @@ export const App: React.FC = () => {
         }
       }
       if (device.kind === 'curtain') {
-        const curtain = smartState.curtains.find((c) => c.id === device.entityId);
+        const curtain = smartState.curtains.find(
+          (c) => c.id === device.entityId || c.openingId === device.entityId
+        );
         if (curtain) {
           const nextOpenPct = curtain.openPercent > 50 ? 0 : 100;
           dispatchIfAllowed({ type: 'curtain', id: curtain.id, openPercent: nextOpenPct });

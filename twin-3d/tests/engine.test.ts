@@ -1070,6 +1070,39 @@ describe('Architectural White-Model 3D Engine', () => {
         expect(appState.appliances.find((a) => a.id === 'appliance_living_air_purifier')?.on).toBe(true);
         fx.update(appState, 0.05, 1.5, 'night', new Set());
         expect(fx.root.getObjectByName('fx_purifier_living_air_purifier')?.visible).toBe(true);
+
+        // Verify 3D direct-click curtain pickable entityId aligns 1:1 with SmartCurtainState.id
+        // and toggles openPercent + animates 3D drape mesh smoothly
+        const curtainPickable = fx
+          .getInteractivePickables()
+          .find((o) => o.userData?.deviceKind === 'curtain' && o.userData?.openingId === 'WIN_LIVING');
+        expect(curtainPickable).toBeDefined();
+        expect(curtainPickable!.userData.entityId).toBe('curtain_WIN_LIVING');
+        const matchedCurtain = state.curtains.find((c) => c.id === curtainPickable!.userData.entityId);
+        expect(matchedCurtain).toBeDefined();
+        expect(matchedCurtain!.openPercent).toBeGreaterThan(50);
+
+        // Lookup by both full id and bare openingId
+        expect(fx.getDeviceObject('curtain', 'curtain_WIN_LIVING')).toBe(curtainPickable);
+        expect(fx.getDeviceObject('curtain', 'WIN_LIVING')).toBe(curtainPickable);
+
+        // Toggle open -> closed (0%) and verify 3D drape wing scale expands across window
+        fx.update(state, 0.5, 2.0, 'night', new Set());
+        const wingsGroup = curtainPickable!.children[1];
+        expect(wingsGroup).toBeDefined();
+        const scaleBefore = wingsGroup.children[0].scale.x;
+
+        const closedCurtainState = applyEeveeCommand(
+          state,
+          { type: 'curtain', id: matchedCurtain!.id, openPercent: 0 },
+          compiled
+        );
+        expect(closedCurtainState.curtains.find((c) => c.id === 'curtain_WIN_LIVING')?.openPercent).toBe(0);
+        for (let step = 0; step < 12; step++) {
+          fx.update(closedCurtainState, 0.1, 2.2 + step * 0.1, 'night', new Set());
+        }
+        const scaleClosed = wingsGroup.children[0].scale.x;
+        expect(scaleClosed).toBeGreaterThan(scaleBefore + 0.3);
       } finally {
         built.disposeDynamicMaterials();
       }

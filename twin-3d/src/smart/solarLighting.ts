@@ -269,7 +269,7 @@ function lerpColorHex(hexA: number, hexB: number, t: number): THREE.Color {
  * - 06:00 -> 18:40 太阳自东(+X)经南(+Z)高空弧线西落(-X)，日出/日落仰角低至 12°~15° 产生超长斜向阴影，
  *   正午仰角升至 60° 产生短促锐利建筑阴影；
  * - 19:00 -> 05:30 月亮沿东北偏高空缓慢行进，提供柔和银蓝冷月影并让室内灯光成为绝对主角；
- * - 天气（多云/细雨/飘雪/轻雾）同步物理衰减直射太阳光、抬升漫反射或叠加雨雪冷调反光。
+ * - 天气（多云/细雨/飘雪）同步物理衰减直射太阳光、抬升漫反射或叠加雨雪冷调反光。
  */
 export function computePhysicalSolarLighting(
   solarHour: number,
@@ -335,7 +335,7 @@ export function computePhysicalSolarLighting(
   let envIntensity = lerpNum(kfA.envIntensity, kfB.envIntensity, t);
   let weatherFactor = 1.0;
 
-  // 3. 天气光学衰减与中性氛围调制（保持真实阴雨雪雾质感，无蓝色偏色）
+  // 3. 天气光学衰减与中性氛围调制（保持真实阴雨雪质感，无蓝色偏色）
   if (weather === 'cloudy') {
     keyIntensity *= 0.48;
     hemiIntensity *= 1.16;
@@ -363,13 +363,6 @@ export function computePhysicalSolarLighting(
     keyColor.lerp(new THREE.Color(0xeeeff2), 0.42);
     hemiSkyColor.lerp(new THREE.Color(0xdcdde0), 0.35);
     hemiGroundColor.lerp(new THREE.Color(0x8e9094), 0.35); // 雪地柔白漫反射补光
-  } else if (weather === 'fog') {
-    keyIntensity *= 0.38;
-    hemiIntensity *= 1.12;
-    shadowOpacity *= 0.44;
-    weatherFactor = 0.22;
-    keyColor.lerp(new THREE.Color(0xd8d9dc), 0.38);
-    hemiSkyColor.lerp(new THREE.Color(0xb4b6ba), 0.38);
   }
 
   return {

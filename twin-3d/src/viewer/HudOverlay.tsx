@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Clock,
   Cloud,
-  CloudFog,
   CloudRain,
   Code2,
   Compass,
@@ -425,7 +424,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 { id: 'cloudy', label: '多云', icon: <Cloud size={13} /> },
                 { id: 'rain', label: '细雨', icon: <CloudRain size={13} /> },
                 { id: 'snow', label: '飘雪', icon: <Snowflake size={13} /> },
-                { id: 'fog', label: '轻雾', icon: <CloudFog size={13} /> },
               ] as const
             ).map((w) => (
               <button

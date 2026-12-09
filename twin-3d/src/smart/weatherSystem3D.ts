@@ -21,14 +21,6 @@ const RIPPLE_COUNT = 14;
 const SNOW_COUNT = 520;
 const SNOW_FINE_COUNT = 260;
 const SNOW_BOKEH_COUNT = 110;
-const MIST_COUNT = 9;
-
-const FOG_COLORS: Record<StudioTheme, number> = {
-  night: 0x0a0b0f,
-  mist: 0x7c818a,
-  sunny: 0x7b96b2,
-  sunset: 0x6c4f33,
-};
 
 const CLOUD_STYLES: Record<
   'cloudy' | 'rain' | 'snow',
@@ -75,13 +67,6 @@ const SNOW_COLORS: Record<StudioTheme, number> = {
   // 日间改用清透纯白核心 + 淡雾蓝柔和光晕贴图，彻底告别深蓝波点感
   sunny: 0xffffff,
   sunset: 0xfff3e6,
-};
-
-const MIST_COLORS: Record<StudioTheme, number> = {
-  night: 0x767c86,
-  mist: 0xe4e6eb,
-  sunny: 0xb2c3d4,
-  sunset: 0xdfb998,
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -177,20 +162,6 @@ function computeLightningFlash(weather: WeatherType, elapsedSec: number): number
   return 0;
 }
 
-function getTargetFogDensity(weather: WeatherType, theme: StudioTheme): number {
-  switch (weather) {
-    case 'fog':
-      return 0.022;
-    case 'rain':
-    case 'snow':
-      return 0.011;
-    case 'cloudy':
-      return 0.007;
-    case 'clear':
-      return theme === 'mist' ? 0.009 : 0.003;
-  }
-}
-
 export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemController {
   const trackedGeos: THREE.BufferGeometry[] = [];
   const trackedMats: THREE.Material[] = [];
@@ -252,15 +223,6 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
       [0.34, 'rgba(244, 248, 255, 0.78)'],
       [0.68, 'rgba(220, 234, 252, 0.24)'],
       [1.0, 'rgba(210, 228, 250, 0.0)'],
-    ])
-  );
-  const mistSoftTex = trackTex(
-    createSoftRadialTexture(256, [
-      [0.0, 'rgba(255, 255, 255, 0.62)'],
-      [0.3, 'rgba(255, 255, 255, 0.36)'],
-      [0.62, 'rgba(255, 255, 255, 0.11)'],
-      [0.86, 'rgba(255, 255, 255, 0.025)'],
-      [1.0, 'rgba(255, 255, 255, 0.0)'],
     ])
   );
 
@@ -676,72 +638,8 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
   const snowTiers: SnowTier[] = [snowMidTier, snowFineTier, snowBokehTier];
 
   // =========================================================================
-  // 5. Low-Lying Volumetric Mist (fog)
+  // Color Scratch Objects (zero per-frame heap allocations)
   // =========================================================================
-  const mistGroup = new THREE.Group();
-  mistGroup.name = 'mist_layer';
-  mistGroup.visible = false;
-
-  const mistGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
-  interface MistSlot {
-    mesh: THREE.Mesh;
-    mat: THREE.MeshBasicMaterial;
-    angle: number;
-    radius: number;
-    yBase: number;
-    orbitSpeed: number;
-    baseOpacity: number;
-    phase: number;
-  }
-
-  const mistSlots: MistSlot[] = [];
-  const mistRingBase = Math.max(houseHalfW, houseHalfD) + 1.05;
-  for (let i = 0; i < MIST_COUNT; i++) {
-    const baseOpacity = 0.13 + rng() * 0.06;
-    const mat = trackMat(
-      new THREE.MeshBasicMaterial({
-        map: mistSoftTex,
-        color: MIST_COLORS.night,
-        transparent: true,
-        opacity: baseOpacity,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-    );
-    const mesh = new THREE.Mesh(mistGeo, mat);
-    const angle = (i / MIST_COUNT) * Math.PI * 2 + (rng() - 0.5) * 0.35;
-    const radius = mistRingBase + rng() * 1.9;
-    const yBase = 0.24 + rng() * 1.85;
-    const widthM = 5.6 + rng() * 3.2;
-    const heightM = 1.9 + rng() * 1.05;
-
-    mesh.scale.set(widthM, heightM, 1);
-    mesh.position.set(Math.cos(angle) * radius, yBase, Math.sin(angle) * radius);
-    mesh.rotation.order = 'YXZ';
-    mesh.rotation.y = -angle + Math.PI / 2;
-    mesh.rotation.x = -0.78 - rng() * 0.36;
-    mistGroup.add(mesh);
-
-    mistSlots.push({
-      mesh,
-      mat,
-      angle,
-      radius,
-      yBase,
-      orbitSpeed: (i % 2 === 0 ? 1 : -1) * (0.035 + rng() * 0.03),
-      baseOpacity,
-      phase: rng() * Math.PI * 2,
-    });
-  }
-  root.add(mistGroup);
-
-  // =========================================================================
-  // Fog & Color Scratch Objects (zero per-frame heap allocations)
-  // =========================================================================
-  let ownedFog: THREE.FogExp2 | null = null;
-  let lastFogScene: THREE.Scene | null = null;
-
-  const targetFogColor = new THREE.Color();
   const targetCloudColor = new THREE.Color();
   const lightningTint = new THREE.Color(0xdbeafe);
 
@@ -750,8 +648,9 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
     theme: StudioTheme,
     dtSec: number,
     elapsedSec: number,
-    scene?: THREE.Scene
+    _scene?: THREE.Scene
   ): { lightningFlash: number } => {
+    void _scene;
     const safeDt = Number.isFinite(dtSec) && dtSec > 0 ? Math.min(dtSec, 0.25) : 0;
     const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
 
@@ -759,7 +658,6 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
     const showClouds = weather === 'cloudy' || weather === 'rain' || weather === 'snow';
     const showRain = weather === 'rain';
     const showSnow = weather === 'snow';
-    const showMist = weather === 'fog';
 
     starPoints.visible = showStars;
     cloudGroup.visible = showClouds;
@@ -767,7 +665,6 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
     for (let t = 0; t < snowTiers.length; t++) {
       snowTiers[t].points.visible = showSnow;
     }
-    mistGroup.visible = showMist;
 
     const lightningFlash = computeLightningFlash(weather, safeElapsed);
 
@@ -896,53 +793,6 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
       }
     }
 
-    // 5. Update Volumetric Mist
-    if (showMist) {
-      const mistHex = MIST_COLORS[theme];
-      const mistBoost = theme === 'sunny' ? 1.55 : 1.0;
-      for (let i = 0; i < mistSlots.length; i++) {
-        const m = mistSlots[i];
-        if (safeDt > 0) {
-          m.angle += m.orbitSpeed * safeDt;
-        }
-        const bobY = Math.sin(safeElapsed * 0.42 + m.phase) * 0.16;
-        m.mesh.position.set(
-          Math.cos(m.angle) * m.radius,
-          m.yBase + bobY,
-          Math.sin(m.angle) * m.radius
-        );
-        m.mesh.rotation.y = -m.angle + Math.PI / 2;
-        m.mat.color.setHex(mistHex);
-        m.mat.opacity = clamp(
-          (m.baseOpacity + Math.sin(safeElapsed * 0.55 + m.phase) * 0.025) * mistBoost,
-          0.12,
-          theme === 'sunny' ? 0.34 : 0.24
-        );
-      }
-    }
-
-    // 6. Maintain scene.fog smoothly when scene is supplied
-    if (scene) {
-      lastFogScene = scene;
-      const targetDensity = getTargetFogDensity(weather, theme);
-      targetFogColor.setHex(FOG_COLORS[theme]);
-
-      if (!ownedFog) {
-        ownedFog = new THREE.FogExp2(FOG_COLORS[theme], targetDensity);
-      }
-
-      if (scene.fog !== ownedFog) {
-        ownedFog.color.copy(targetFogColor);
-        ownedFog.density = targetDensity;
-        scene.fog = ownedFog;
-      } else {
-        const fogDt = Number.isFinite(dtSec) && dtSec > 0 ? Math.min(dtSec, 2.0) : 0;
-        const alpha = fogDt === 0 || fogDt >= 0.45 ? 1 : 1 - Math.exp(-6 * fogDt);
-        ownedFog.color.lerp(targetFogColor, alpha);
-        ownedFog.density += (targetDensity - ownedFog.density) * alpha;
-      }
-    }
-
     return { lightningFlash };
   };
 
@@ -950,12 +800,6 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
-
-    if (lastFogScene && ownedFog && lastFogScene.fog === ownedFog) {
-      lastFogScene.fog = null;
-    }
-    ownedFog = null;
-    lastFogScene = null;
 
     for (const geo of trackedGeos) geo.dispose();
     for (const mat of trackedMats) mat.dispose();

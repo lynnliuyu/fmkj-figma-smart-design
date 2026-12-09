@@ -436,8 +436,6 @@ function mapHaWeatherState(state: string): { weather: WeatherType; theme?: Studi
     case 'snowy':
     case 'snowy-rainy':
       return { weather: 'snow' };
-    case 'fog':
-      return { weather: 'fog' };
     default:
       return null;
   }

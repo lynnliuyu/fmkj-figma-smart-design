@@ -294,7 +294,7 @@ export const eeveeInboundMessageSchema = z.discriminatedUnion('kind', [
     kind: z.literal('eevee:set_mood'),
     theme: z.enum(['night', 'mist', 'sunny', 'sunset']),
     translucentMode: z.boolean().optional(),
-    weather: z.enum(['clear', 'cloudy', 'rain', 'snow', 'fog']).optional(),
+    weather: z.enum(['clear', 'cloudy', 'rain', 'snow']).optional(),
     solarHour: z.number().min(0).max(24).optional(),
     lightingDesignMode: z.enum(['main_light', 'no_main_light']).optional(),
     acDesignMode: z.enum(['central', 'wall_split']).optional(),
@@ -309,7 +309,7 @@ export const eeveeInboundMessageSchema = z.discriminatedUnion('kind', [
     kind: z.literal('eevee:set_theme'),
     theme: z.enum(['night', 'mist', 'sunny', 'sunset']),
     solarHour: z.number().min(0).max(24).optional(),
-    weather: z.enum(['clear', 'cloudy', 'rain', 'snow', 'fog']).optional(),
+    weather: z.enum(['clear', 'cloudy', 'rain', 'snow']).optional(),
     translucentMode: z.boolean().optional(),
   }),
   z.object({

@@ -145,14 +145,13 @@ export const ShareLinkModal: React.FC<ShareLinkModalProps> = ({
 
             <div className="share-field">
               <span>默认天气氛围</span>
-              <div className="pop-seg share-seg-5">
+              <div className="pop-seg share-seg-4">
                 {(
                   [
                     { id: 'clear', label: '晴' },
                     { id: 'cloudy', label: '云' },
                     { id: 'rain', label: '雨' },
                     { id: 'snow', label: '雪' },
-                    { id: 'fog', label: '雾' },
                   ] as const
                 ).map((w) => (
                   <button

@@ -10,7 +10,7 @@ import { createSandboxPedestal, PEDESTAL_DECK_MARGIN_M } from '../src/smart/sand
 import { createWeatherSystem } from '../src/smart/weatherSystem3D';
 
 const ALL_THEMES: StudioTheme[] = ['night', 'mist', 'sunny', 'sunset'];
-const ALL_WEATHERS: WeatherType[] = ['clear', 'cloudy', 'rain', 'snow', 'fog'];
+const ALL_WEATHERS: WeatherType[] = ['clear', 'cloudy', 'rain', 'snow'];
 
 function buildDemoCompiled(): CompiledFloorPlan {
   return compileFloorPlan(DEMO_FLOOR_PLANS[0], {
@@ -135,13 +135,12 @@ describe('Sandbox Pedestal 3D & Weather System 3D', () => {
       const cloudLayer = weatherSys.root.getObjectByName('cloud_layer')!;
       const rainLayer = weatherSys.root.getObjectByName('rain_layer')!;
       const snowLayer = weatherSys.root.getObjectByName('snow_layer')!;
-      const mistLayer = weatherSys.root.getObjectByName('mist_layer')!;
 
       expect(starField).toBeDefined();
       expect(cloudLayer).toBeDefined();
       expect(rainLayer).toBeDefined();
       expect(snowLayer).toBeDefined();
-      expect(mistLayer).toBeDefined();
+      expect(weatherSys.root.getObjectByName('mist_layer')).toBeUndefined();
 
       for (const theme of ALL_THEMES) {
         for (const weather of ALL_WEATHERS) {
@@ -155,7 +154,6 @@ describe('Sandbox Pedestal 3D & Weather System 3D', () => {
           );
           expect(rainLayer.visible).toBe(weather === 'rain');
           expect(snowLayer.visible).toBe(weather === 'snow');
-          expect(mistLayer.visible).toBe(weather === 'fog');
         }
       }
     } finally {
@@ -221,31 +219,17 @@ describe('Sandbox Pedestal 3D & Weather System 3D', () => {
     }
   });
 
-  it('configures and maintains scene.fog per weather/theme and clears owned fog on dispose', () => {
+  it('keeps scene atmosphere clear without legacy volumetric mist across all weather/theme combinations', () => {
     const compiled = buildDemoCompiled();
     const weatherSys = createWeatherSystem(compiled);
     const scene = new THREE.Scene();
 
-    weatherSys.update('clear', 'night', 0, 0, scene);
-    expect(scene.fog).toBeInstanceOf(THREE.FogExp2);
-    const clearNightDensity = (scene.fog as THREE.FogExp2).density;
-    expect(clearNightDensity).toBeCloseTo(0.003, 4);
-    expect((scene.fog as THREE.FogExp2).color.getHex()).toBe(0x0a0b0f);
-
-    weatherSys.update('clear', 'mist', 0, 0.5, scene);
-    expect((scene.fog as THREE.FogExp2).density).toBeCloseTo(0.009, 4);
-    expect((scene.fog as THREE.FogExp2).color.getHex()).toBe(0x7c818a);
-
-    weatherSys.update('cloudy', 'sunny', 0, 1.0, scene);
-    expect((scene.fog as THREE.FogExp2).density).toBeCloseTo(0.007, 4);
-    expect((scene.fog as THREE.FogExp2).color.getHex()).toBe(0x7b96b2);
-
-    weatherSys.update('rain', 'sunset', 0, 1.5, scene);
-    expect((scene.fog as THREE.FogExp2).density).toBeCloseTo(0.011, 4);
-    expect((scene.fog as THREE.FogExp2).color.getHex()).toBe(0x6c4f33);
-
-    weatherSys.update('fog', 'mist', 0, 2.0, scene);
-    expect((scene.fog as THREE.FogExp2).density).toBeCloseTo(0.022, 4);
+    for (const theme of ALL_THEMES) {
+      for (const weather of ALL_WEATHERS) {
+        weatherSys.update(weather, theme, 0.016, 1.0, scene);
+        expect(scene.fog).toBeNull();
+      }
+    }
 
     weatherSys.dispose();
     expect(scene.fog).toBeNull();

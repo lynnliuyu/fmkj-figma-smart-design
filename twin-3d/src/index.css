@@ -113,8 +113,7 @@ body,
   background: radial-gradient(circle at 52% 40%, #6d849e 0%, #4b627c 54%, #30445b 100%);
 }
 
-.app-shell.theme-sunny.weather-snow,
-.app-shell.theme-sunny.weather-fog {
+.app-shell.theme-sunny.weather-snow {
   background: radial-gradient(circle at 54% 42%, #9eb4ca 0%, #718aa6 55%, #4d647f 100%);
 }
 
@@ -124,8 +123,7 @@ body,
   background: radial-gradient(circle at 52% 42%, #f1f4f8 0%, #e7ecf2 62%, #dfe6ee 100%);
 }
 
-.app-shell.embed-hero.theme-sunny.weather-snow,
-.app-shell.embed-hero.theme-sunny.weather-fog {
+.app-shell.embed-hero.theme-sunny.weather-snow {
   background: radial-gradient(circle at 52% 42%, #f4f7fb 0%, #eaf0f6 62%, #e2eaf3 100%);
 }
 

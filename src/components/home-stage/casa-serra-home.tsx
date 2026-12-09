@@ -169,8 +169,8 @@ export interface CasaSerraHomeProps {
  *
  * 核心体验与架构原则：
  * 1. `<main>` 仅保留 2D→3D 滚动演进轨道（桌面 `1080vh` / 移动 `880vh`），滚到 `100%` 即停在全屏 3D 自由探索；
- * 2. 控制台集齐四季天气温控（春晴 21°C / 夏雨 34°C 空调冷风 / 秋暮 16°C 薄雾暖光 / 冬雪 -2°C 地暖采暖）、
- *    6 大场景设备特效（回家 / 影院 / 暖居 / 全亮 / 起夜 / 离家安防巡航）与 4 维叠加透视（墙面透明 / 地暖透视 / Wi-Fi 覆盖 / 智能点位）；
+ * 2. 控制台集齐时段天光（日间 / 黄昏 / 夜间）、全屋模式（回家 / 影院 / 会客 / 离家）、独立天气（晴朗 / 细雨 / 飘雪）、
+ *    空间透视（墙面透明 / 地暖透视 / Wi-Fi 覆盖 / 智能点位）与全屋 7 类设备门窗实时互动；
  * 3. 方案抽屉内的每条报价行与 10 间功能区卡片均可点击直达 3D 对应房间聚焦，顶部轻浮「当前聚焦 · 返回全景」与实时联动反馈胶囊；
  * 4. 严格守住 `e2e/smoke.mjs`、桌面端发布契约、零禁止词与全站公网 ICP 备案号要求。
  */
@@ -495,7 +495,7 @@ export function CasaSerraHome({
 
   // 严格解耦铁律：
   // - effectiveTheme / effectiveSolarHour 仅由第一行「时段（日间/黄昏/夜间）」决定，模式与天气绝不改写！
-  // - effectiveWeather 仅由第三行「天气（晴朗/细雨/薄雾/飘雪）」决定；
+  // - effectiveWeather 仅由第三行「天气（晴朗/细雨/飘雪）」决定；
   // - effectiveTranslucent 默认开启，在 Stage 4 呈现通透晶体墙面。
   const effectiveTheme: Twin3dStudioTheme = inStage4LightingZone ? timePreset.theme : 'sunny'
   const effectiveSolarHour: number = inStage4LightingZone ? timePreset.solarHour : 11.2

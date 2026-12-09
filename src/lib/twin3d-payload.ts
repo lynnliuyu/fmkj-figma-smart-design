@@ -28,7 +28,7 @@ export type Twin3dHeroStage =
 
 export type Twin3dStudioTheme = 'night' | 'mist' | 'sunny' | 'sunset'
 
-export type Twin3dWeatherType = 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog'
+export type Twin3dWeatherType = 'clear' | 'cloudy' | 'rain' | 'snow'
 
 export type Twin3dSceneId =
   | 'home'

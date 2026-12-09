@@ -1887,7 +1887,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       envRTRef.current?.dispose();
       envRTRef.current = null;
       scene.environment = null;
-      scene.fog = null;
       materials.dispose();
       renderer.dispose();
       rendererRef.current = null;

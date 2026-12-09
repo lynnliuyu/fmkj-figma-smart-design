@@ -39,7 +39,7 @@ export interface SolarBeamContext {
   colorHex: number;
   /** Beam visibility intensity (0..1) */
   intensity: number;
-  /** Weather attenuation (1 = clear, ~0.35 = cloudy, ~0.12 = rain/snow/fog) */
+  /** Weather attenuation (1 = clear, ~0.35 = cloudy, ~0.12 = rain/snow) */
   weatherFactor: number;
 }
 
@@ -1156,7 +1156,7 @@ function clampWifiGeometryToBuilding(
   return geo;
 }
 
-/** 柔和半透明 Wi-Fi 空间覆盖光域贴图（中心柔亮、中段清透薄雾、外缘丝滑渐隐至 0，彻底告别蜘蛛网与硬边油漆块） */
+/** 柔和半透明 Wi-Fi 空间覆盖光域贴图（中心柔亮、中段清透柔和、外缘丝滑渐隐至 0，彻底告别蜘蛛网与硬边油漆块） */
 function createWifiVeilFieldTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const size = 256;
@@ -2861,7 +2861,8 @@ export function createSmartEffectsController(
     rootGroup.userData = {
       selectableType: 'smart_device',
       deviceKind: 'curtain' as SmartInteractiveKind,
-      entityId: opening.id,
+      entityId: `curtain_${opening.id}`,
+      openingId: opening.id,
     };
 
     const mountZm = mm(wallGeo.thickness / 2 + 56);
@@ -8924,7 +8925,13 @@ export function createSmartEffectsController(
     if (kind === 'lock') return lockRigs.get(entityId)?.group ?? null;
     if (kind === 'contact') return contactRigs.get(entityId)?.group ?? null;
     if (kind === 'hazard') return hazardRigs.get(entityId)?.group ?? null;
-    if (kind === 'curtain') return curtainRigByOpeningId.get(entityId)?.rootGroup ?? null;
+    if (kind === 'curtain') {
+      return (
+        curtainRigByOpeningId.get(entityId)?.rootGroup ??
+        curtainRigByOpeningId.get(entityId.replace(/^curtain_/, ''))?.rootGroup ??
+        null
+      );
+    }
     if (kind === 'light_strip') {
       if (entityId === 'baseboard_strip') return baseboardGroup;
       const rig = archStripRigs.get(entityId);
