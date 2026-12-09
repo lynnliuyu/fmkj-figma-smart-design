@@ -31,6 +31,7 @@ import type {
   SmartHomeState,
   SmartSceneId,
 } from './smart/smartHomeTypes';
+import { AssetFxLab } from './viewer/AssetFxLab';
 import {
   FloorPlanViewport,
   type FocusTargetMm,
@@ -82,6 +83,7 @@ function parseInitialUrlConfig() {
       embed: null as string | null,
       embedMode: 'standalone' as EeveeEmbedMode,
       originParam: null as string | null,
+      initialAssetLab: false,
     };
   }
 
@@ -188,6 +190,7 @@ function parseInitialUrlConfig() {
     embed: embedRaw,
     embedMode,
     originParam: params.get('origin'),
+    initialAssetLab: params.get('mode') === 'asset-lab',
   };
 }
 
@@ -197,6 +200,7 @@ export const App: React.FC = () => {
   const isReadOnlyShare = shareMode === 'view';
 
   const [plans, setPlans] = useState<FloorPlanSpec[]>(DEMO_FLOOR_PLANS);
+  const [assetLabOpen, setAssetLabOpen] = useState<boolean>(urlConfig.initialAssetLab);
   const [qualityProfile, setQualityProfile] = useState<RenderQualityProfile>(
     urlConfig.initialQuality
   );
@@ -1048,6 +1052,21 @@ export const App: React.FC = () => {
     heroWakeRef.current = wakeFn;
   }, []);
 
+  if (assetLabOpen) {
+    return (
+      <AssetFxLab
+        onExitLab={() => {
+          setAssetLabOpen(false);
+          if (typeof window !== 'undefined') {
+            const nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.delete('mode');
+            window.history.replaceState({}, '', nextUrl.toString());
+          }
+        }}
+      />
+    );
+  }
+
   return (
     <div
       className={`app-shell theme-${theme} weather-${weather}${effectiveEmbedMode === 'design' ? ' embed-design' : ''}${isHeroEmbed ? ' embed-hero' : ''}`}
@@ -1222,6 +1241,14 @@ export const App: React.FC = () => {
           setMorphSeq((v) => v + 1);
         }}
         onExportRenderPng={() => exportRenderRef.current?.()}
+        onOpenAssetLab={() => {
+          setAssetLabOpen(true);
+          if (typeof window !== 'undefined') {
+            const nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set('mode', 'asset-lab');
+            window.history.replaceState({}, '', nextUrl.toString());
+          }
+        }}
       />
       )}
     </div>
