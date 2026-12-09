@@ -35,6 +35,8 @@ export interface GlbAssetMapping {
   addEdgeLines?: boolean;
   /** 是否投射平行光阴影（默认主家具 true，小饰品可设为 false） */
   castShadow?: boolean;
+  /** 是否开启双面渲染（修复部分外部 3dsMax/Blender 导出模型单面法线翻转导致的穿透问题） */
+  doubleSided?: boolean;
 }
 
 export interface GlbLoadingProgressSnapshot {
@@ -68,7 +70,7 @@ let customLoadHandler: GlbRawLoadHandler | null = null;
 const glbCache = new Map<string, Promise<THREE.Group>>();
 const loadedGlbUrlSet = new Set<string>();
 const failedGlbUrlSet = new Set<string>();
-const luxuryDarkSlotCache = new Map<GlbMaterialSlot, THREE.MeshStandardMaterial>();
+const luxuryDarkSlotCache = new Map<string, THREE.MeshStandardMaterial>();
 
 function createConfiguredGlbLoader(): GLTFLoader {
   const loader = new GLTFLoader();
@@ -189,20 +191,56 @@ const LUXURY_DARK_SLOT_PRESETS: Record<
   },
 };
 
-export function getLuxuryDarkSlotMaterial(slot: GlbMaterialSlot): THREE.MeshStandardMaterial {
-  let mat = luxuryDarkSlotCache.get(slot);
+export type GlbMaterialTone = 'base' | 'dark' | 'light';
+
+export function getLuxuryDarkSlotMaterial(
+  slot: GlbMaterialSlot,
+  tone: GlbMaterialTone = 'base',
+  doubleSided = false
+): THREE.MeshStandardMaterial {
+  const key = `${slot}:${tone}:${doubleSided ? 'ds' : 'fs'}`;
+  let mat = luxuryDarkSlotCache.get(key);
   if (!mat) {
     const p = LUXURY_DARK_SLOT_PRESETS[slot];
+    const baseColor = new THREE.Color(p.color);
+    let roughness = p.roughness;
+    let metalness = p.metalness;
+    let envMapIntensity = p.envMapIntensity;
+
+    if (tone === 'dark') {
+      // 深邃对比饰件槽（床架、电视边框、冰箱内嵌拉手、椅脚等）
+      baseColor.multiplyScalar(slot === 'appliance_glass' ? 0.62 : 0.42);
+      roughness = Math.max(0.24, roughness - 0.14);
+      metalness = Math.min(0.82, metalness + 0.22);
+      envMapIntensity = Math.min(0.75, envMapIntensity + 0.14);
+    } else if (tone === 'light') {
+      // 柔和提亮饰件槽（床品抱枕、浅暖桌面、金属银饰等）
+      baseColor.lerp(new THREE.Color(0xf0ece4), slot === 'appliance_glass' ? 0.48 : 0.28);
+      roughness = Math.min(0.92, roughness + 0.04);
+    }
+
     mat = new THREE.MeshStandardMaterial({
-      color: p.color,
-      roughness: p.roughness,
-      metalness: p.metalness,
-      envMapIntensity: p.envMapIntensity,
+      color: baseColor,
+      roughness,
+      metalness,
+      envMapIntensity,
+      side: doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     });
     mat.userData.glbMaterialSlot = slot;
-    luxuryDarkSlotCache.set(slot, mat);
+    mat.userData.glbMaterialTone = tone;
+    luxuryDarkSlotCache.set(key, mat);
   }
   return mat;
+}
+
+function resolveUntexturedSubTone(mat: THREE.Material | null | undefined, multiSlot: boolean): GlbMaterialTone {
+  if (!multiSlot || !mat) return 'base';
+  const std = mat as THREE.MeshStandardMaterial;
+  if (!std.color) return 'base';
+  const luma = 0.299 * std.color.r + 0.587 * std.color.g + 0.114 * std.color.b;
+  if (luma < 0.28) return 'dark';
+  if (luma > 0.72) return 'light';
+  return 'base';
 }
 
 function hasSourcePbrTexture(mat: THREE.Material): boolean {
@@ -268,7 +306,17 @@ export function applyGlbMaterialMode(
   }
 
   const slot = mapping.materialSlot ?? inferGlbMaterialSlot(assetId);
-  const slotMat = getLuxuryDarkSlotMaterial(slot);
+  const uniqueRawMats = new Set<THREE.Material>();
+  clone.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const rawMat = child.material;
+    if (Array.isArray(rawMat)) {
+      for (const m of rawMat) if (m) uniqueRawMats.add(m);
+    } else if (rawMat) {
+      uniqueRawMats.add(rawMat);
+    }
+  });
+  const isMultiSlot = uniqueRawMats.size > 1;
 
   clone.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
@@ -283,7 +331,11 @@ export function applyGlbMaterialMode(
           meshHasPbr = true;
           return tunePreservedPbrMaterial(m);
         }
-        return slotMat;
+        return getLuxuryDarkSlotMaterial(
+          slot,
+          resolveUntexturedSubTone(m, isMultiSlot),
+          Boolean(mapping.doubleSided)
+        );
       });
       if (meshHasPbr) preservedPbrMeshCount += 1;
       else slotAssignedMeshCount += 1;
@@ -291,7 +343,11 @@ export function applyGlbMaterialMode(
       child.material = tunePreservedPbrMaterial(rawMat);
       preservedPbrMeshCount += 1;
     } else {
-      child.material = slotMat;
+      child.material = getLuxuryDarkSlotMaterial(
+        slot,
+        resolveUntexturedSubTone(rawMat, isMultiSlot),
+        Boolean(mapping.doubleSided)
+      );
       slotAssignedMeshCount += 1;
     }
 

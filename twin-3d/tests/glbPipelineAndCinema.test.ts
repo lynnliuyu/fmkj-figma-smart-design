@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -5,6 +7,7 @@ import {
   createSceneInteractionFxOverlay,
 } from '../src/assets/poweredEffects';
 import { getAssetDefinition } from '../src/assets/registry';
+import { DEFAULT_STUDIO_VISUAL_CONFIG } from '../src/core/assetCatalogConfig';
 import {
   CINEMA_CAMERA_PRESETS,
   applyBreathingCameraPose,
@@ -69,6 +72,18 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
     const stats = getGlbLoaderStats();
     expect(stats.localDracoPath).toBe('./draco/');
     expect(stats.localDracoPath).not.toMatch(/^https?:\/\//i);
+
+    // 校验 17 件已登记精模 GLB 文件全部落地于 twin-3d/public/models/，且总大小严控在 1.5 MB 内
+    const overrideEntries = Object.entries(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides);
+    expect(overrideEntries.length).toBe(17);
+    let totalBytes = 0;
+    for (const [assetId, mapping] of overrideEntries) {
+      expect(mapping.url, assetId).toMatch(/^\.\/models\/[a-z0-9_]+\.glb$/);
+      const diskPath = path.resolve(__dirname, '../public', mapping.url.replace(/^\.\//, ''));
+      expect(fs.existsSync(diskPath), `missing GLB file for ${assetId}: ${diskPath}`).toBe(true);
+      totalBytes += fs.statSync(diskPath).size;
+    }
+    expect(totalBytes).toBeLessThan(1.5 * 1024 * 1024);
   });
 
   it('infers luxury_dark semantic material slots for all 17 curated Windows models and tunes PBR textures', async () => {
