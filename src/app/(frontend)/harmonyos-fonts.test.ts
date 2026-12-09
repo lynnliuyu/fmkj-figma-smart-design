@@ -1,22 +1,56 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('next/image', () => ({
+  default: ({ alt, src }: { alt?: string; src?: string }) =>
+    React.createElement('img', { alt: alt ?? '', src: src ?? '' }),
+}))
+
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: Record<string, unknown> & { href: string }) =>
+    React.createElement('a', { href, ...rest }, children as React.ReactNode),
+}))
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/NOTICE',
+}))
+
+import NoticePage from './NOTICE/page'
+import { AboutNotices } from './(workspace)/settings/about-notices'
 
 const ROOT = process.cwd()
 
-describe('自托管 HarmonyOS Sans SC 字体与排版基线守卫 (#389)', () => {
-  it('public/fonts/harmonyos-sans-sc 包含 400/500/700 分片与许可声明', () => {
+describe('自托管 HarmonyOS Sans SC 字体与许可合规守卫 (#389)', () => {
+  it('public/fonts/harmonyos-sans-sc 包含 400/500/700 分片与如实披露的 LICENSE.txt', () => {
     const fontDir = path.join(ROOT, 'public/fonts/harmonyos-sans-sc')
-    expect(existsSync(path.join(fontDir, 'LICENSE.txt'))).toBe(true)
+    const licensePath = path.join(fontDir, 'LICENSE.txt')
+    expect(existsSync(licensePath)).toBe(true)
+
     const files = readdirSync(fontDir).filter((f) => f.endsWith('.woff2'))
     expect(files.some((f) => f.startsWith('Regular_'))).toBe(true)
     expect(files.some((f) => f.startsWith('Medium_'))).toBe(true)
     expect(files.some((f) => f.startsWith('Bold_'))).toBe(true)
     expect(files.length).toBeGreaterThanOrEqual(200)
 
+    const license = readFileSync(licensePath, 'utf8')
+    expect(license).toContain('HarmonyOS Sans SC')
+    expect(license).toContain('Huawei Device Co., Ltd.')
+    expect(license).toContain('原文待补')
+    expect(license).toContain('harmonyos-sans-sc-webfont-splitted@1.1.0')
+    expect(license).toContain('Unlicense')
+    expect(license).not.toContain('Grant: Huawei Device Co., Ltd. grants')
+    expect(license).not.toContain('without glyph contour alteration')
+
     const notice = readFileSync(path.join(ROOT, 'NOTICE'), 'utf8')
     expect(notice).toContain('HarmonyOS Sans SC')
     expect(notice).toContain('Huawei Device Co., Ltd.')
+    expect(notice).toContain('harmonyos-sans-sc-webfont-splitted@1.1.0')
+    expect(notice).toContain('原文待补')
+    expect(notice).toContain('不能为华为字体软件本身重新授权')
+    expect(notice).not.toContain('基于官方发布版经')
   })
 
   it('harmonyos-sans.css 全量指向本地 /fonts/harmonyos-sans-sc/*.woff2 且零外部 CDN', () => {
@@ -43,5 +77,37 @@ describe('自托管 HarmonyOS Sans SC 字体与排版基线守卫 (#389)', () =>
 
     const desktopCss = readFileSync(path.join(ROOT, 'desktop/src/renderer/pages.css'), 'utf8')
     expect(desktopCss).toContain("'HarmonyOS Sans SC'")
+  })
+
+  it('/NOTICE 公开页与工作台「关于与声明」渲染显著 HarmonyOS Sans 署名且不泄露内部运营兑换码', () => {
+    const noticeHtml = renderToStaticMarkup(React.createElement(NoticePage))
+    expect(noticeHtml).toContain('本产品使用华为鸿蒙黑体 HarmonyOS Sans 字体')
+    expect(noticeHtml).toContain('Huawei Device Co., Ltd.')
+    expect(noticeHtml).toContain('harmonyos-sans-sc-webfont-splitted@1.1.0')
+    expect(noticeHtml).toContain('原文待补')
+    expect(noticeHtml).toContain('湘ICP备2026019710号-1')
+    expect(noticeHtml).not.toContain('FMKJ-VIP-2026')
+    expect(noticeHtml).not.toContain('兑换码')
+
+    const aboutHtml = renderToStaticMarkup(React.createElement(AboutNotices))
+    expect(aboutHtml).toContain('本产品使用华为鸿蒙黑体 HarmonyOS Sans 字体')
+    expect(aboutHtml).toContain('href="/NOTICE"')
+    expect(aboutHtml).toContain('href="/fonts/harmonyos-sans-sc/LICENSE.txt"')
+  })
+
+  it('桌面端「关于」、本地设置页与打包配置均包含 HarmonyOS Sans 署名与 NOTICE 声明', () => {
+    const desktopMain = readFileSync(path.join(ROOT, 'desktop/src/main.js'), 'utf8')
+    expect(desktopMain).toContain('HarmonyOS Sans')
+    expect(desktopMain).toContain('/NOTICE')
+
+    const desktopSettings = readFileSync(
+      path.join(ROOT, 'desktop/src/renderer/settings.html'),
+      'utf8',
+    )
+    expect(desktopSettings).toContain('HarmonyOS Sans')
+    expect(desktopSettings).toContain('/NOTICE')
+
+    const builderYml = readFileSync(path.join(ROOT, 'desktop/electron-builder.yml'), 'utf8')
+    expect(builderYml).toContain('../NOTICE')
   })
 })

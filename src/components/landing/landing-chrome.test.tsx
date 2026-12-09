@@ -22,6 +22,8 @@ describe('LandingFooter ICP 合规门禁', () => {
       expect(html).toContain('繁梦空间智能信息技术')
       expect(html).toContain('湘ICP备2026019710号-1')
       expect(html).toContain('href="https://beian.miit.gov.cn/"')
+      expect(html).toContain('HarmonyOS Sans')
+      expect(html).toContain('href="/NOTICE"')
     }
   })
 })

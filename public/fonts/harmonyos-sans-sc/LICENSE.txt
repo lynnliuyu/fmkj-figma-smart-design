@@ -1,20 +1,64 @@
-HarmonyOS Sans SC Self-Hosted Webfont Notice & License
+HarmonyOS Sans SC Self-Hosted Webfont Notice — Official License Text Pending Verification
+（HarmonyOS Sans SC 自托管字体说明与华为官方协议原文待补声明）
 
-1. Font Family: HarmonyOS Sans SC (Version 2.400, Simplified Chinese)
-   Weights bundled: Regular (400), Medium (500), Bold (700)
-   Copyright (c) 2021-2025 Huawei Device Co., Ltd. All Rights Reserved.
+================================================================================
+1. Font Identification & Copyright（字体标识与版权声明）
+================================================================================
 
-2. Official License (HarmonyOS Sans Fonts License Agreement):
-   - Official documentation & download:
-     https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001
-   - Grant: Huawei Device Co., Ltd. grants a royalty-free, worldwide, non-exclusive license
-     to use and redistribute the HarmonyOS Sans Fonts for both personal and commercial software/works,
-     subject to keeping copyright/attribution notices and not selling standalone font files as a font product.
+- Font Family: HarmonyOS Sans SC（简体中文）
+- Version (from bundled .woff2 name table): Version 2.400
+- Weights bundled in this directory: Regular (400), Medium (500), Bold (700), 246 .woff2 slices total
+- Copyright (from bundled .woff2 name table):
+  Copyright 2021-2025 Huawei Device Co., Ltd. All Rights Reserved.
+- Official Huawei documentation page:
+  https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001
+- Official Huawei download URL (owned by Huawei):
+  https://developer.huawei.com/images/download/next/HarmonyOS-Sans-v2.zip
 
-3. Unicode-Range Webfont Splitting:
-   - The .woff2 slices in this directory were generated without glyph contour alteration from
-     HarmonyOS Sans SC Version 2.400 using `harmonyos-sans-sc-webfont-splitted@1.1.0` (Unlicense)
-     powered by `cn-font-split@6.0.3`.
-   - Upstream npm package license (Unlicense):
-     This is free and unencumbered software released into the public domain.
-     For more information, please refer to <https://unlicense.org>.
+================================================================================
+2. Official License Text Status: PENDING — 原文待补
+================================================================================
+
+【重要声明 / IMPORTANT NOTICE】
+本文件目前【不包含】华为官方《HarmonyOS Sans Fonts License Agreement》一手原文。
+本文件绝不以任何改写版或二手转引摘要冒充华为官方协议原文。
+
+状态：原文待补（Official verbatim license text pending replacement）。
+原因：本构建/校验环境直接访问华为官方发布页
+（https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001）
+及官方下载直链（https://developer.huawei.com/images/download/next/HarmonyOS-Sans-v2.zip）
+均返回 HTTP 403 访问拦截；基于合规与安全原则，未做任何绕过，也未将第三方网站转引文本
+冒充华为官方一手原文。
+
+【待老板 / 法务确认与补齐的待决事项（合并或正式发布前必须人工确认）】
+1. 补齐官方协议一手原文：
+   请负责人或法务通过正常官方渠道下载华为官方 HarmonyOS-Sans-v2.zip 原包，提取其中的
+   《HarmonyOS Sans Fonts License Agreement》完整原文，并原样替换本章节。
+2. 核对子集化与格式转换条款：
+   本目录内的 .woff2 文件属于 unicode-range 子集化与格式转换产物（非官方未修改 TTF 原件），
+   且尚未与华为官方原包进行逐字形轮廓比对。请法务对照官方协议一手原文，确认子集化与
+   woff2 转换是否属于允许范围（重点核对「不得对字体或其单个组件做任何修改」相关条款）。
+3. 核对静态目录分发方式：
+   本目录文件随站点静态目录 /fonts/harmonyos-sans-sc/*.woff2 提供访问。请法务对照官方协议
+   一手原文，确认此种随网页服务加载的托管方式是否符合「不得单独再分发/销售字体或其单个组件」条款。
+4. 核对第三方预切分来源风险：
+   如法务评估第三方 npm 成品存在来源或修改条款风险，需改为从官方原包核验构建或更换为
+   明确允许 webfont 子集化再分发的开源字体（如 SIL OFL 1.1 协议字体）。
+
+================================================================================
+3. Actual Provenance of Bundled .woff2 Slices（分片文件真实来源与授权边界）
+================================================================================
+
+- Actual source（真实来源）:
+  本目录中的 246 个 .woff2 分片（Regular_*, Medium_*, Bold_* 各 82 个）直接取自第三方 npm 包
+  `harmonyos-sans-sc-webfont-splitted@1.1.0`
+  （上游仓库：SunsetMkt/HarmonyOS_Sans_SC_Webfont_Splitted；由该上游使用 `cn-font-split@6.0.3`
+  预切分并发布，与该 npm 包 dist/ 对应 246 个文件逐字节 SHA-256 一致）。
+  本仓库【并非】从华为官方压缩包自行切分生成这些分片，亦未保留官方原包比对证明。
+
+- Strict separation of licenses（授权范围严格区分）:
+  第三方 npm 包 `harmonyos-sans-sc-webfont-splitted@1.1.0` 所声明的 `Unlicense`
+  【仅适用于该第三方仓库作者自行编写的构建与打包脚本代码】，【绝不能】为华为享有版权的
+  HarmonyOS Sans 字体软件本身重新授权，也不使该字体进入公有领域。
+  HarmonyOS Sans 字体本身的版权与许可始终归属 Huawei Device Co., Ltd.，
+  并受华为官方《HarmonyOS Sans Fonts License Agreement》约束。

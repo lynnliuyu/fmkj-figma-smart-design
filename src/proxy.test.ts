@@ -66,4 +66,15 @@ describe('proxy matcher 必须覆盖渠道路由', () => {
   it('matcher 包含 /api/ai/channels/:path*', () => {
     expect(config.matcher).toContain('/api/ai/channels/:path*')
   })
+
+  it('小写 /notice 精确 308 到 /NOTICE，而 /NOTICE 放行不循环', async () => {
+    expect(config.matcher).toContain('/notice')
+    const lower = await proxy(request('/notice', 'GET'))
+    expect(lower.status).toBe(308)
+    expect(new URL(lower.headers.get('location')!).pathname).toBe('/NOTICE')
+
+    const upper = await proxy(request('/NOTICE', 'GET'))
+    expect(upper.status).toBe(200)
+    expect(upper.headers.get('x-middleware-next')).toBe('1')
+  })
 })

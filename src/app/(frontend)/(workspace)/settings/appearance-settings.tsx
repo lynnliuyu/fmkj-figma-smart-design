@@ -1,10 +1,12 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { useTheme } from 'next-themes'
 
 import { Panel } from '@/components/panel'
+import { HARMONYOS_FONT_NOTICE, NOTICE_PATH } from '@/lib/legal-notices'
 import { Grid } from '@astryxdesign/core/Grid'
 import { SelectableCard } from '@astryxdesign/core/SelectableCard'
 
@@ -56,6 +58,15 @@ export function AppearanceSettings() {
           </SelectableCard>
         ))}
       </Grid>
+      <p className="mt-4 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+        界面字体：{HARMONYOS_FONT_NOTICE.shortAttribution}（{HARMONYOS_FONT_NOTICE.fontFamily}）。
+        <Link
+          href={NOTICE_PATH}
+          className="ml-1.5 font-medium text-foreground underline underline-offset-4 hover:opacity-80"
+        >
+          查看开源与字体声明
+        </Link>
+      </p>
     </Panel>
   )
 }

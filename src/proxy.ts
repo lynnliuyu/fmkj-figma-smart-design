@@ -76,6 +76,11 @@ async function handleMediaHead(request: NextRequest, privateFloor: boolean): Pro
  * 不做鉴权判断：每个页面、接口和 Server Action 仍各自校验登录与权限。
  */
 export async function proxy(request: NextRequest) {
+  // 小写 /notice 严格匹配跳转到规范路径 /NOTICE（避免 Next redirects 默认忽略大小写导致 /NOTICE 自循环）
+  if (request.nextUrl.pathname === '/notice') {
+    return NextResponse.redirect(new URL('/NOTICE', request.url), 308)
+  }
+
   if (
     request.nextUrl.pathname.startsWith(AI_CHANNELS_PREFIX) &&
     hasMalformedChannelSegment(request.nextUrl.pathname)
@@ -139,6 +144,7 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     '/login',
+    '/notice',
     '/auth/login',
     '/express',
     '/express/:path*',

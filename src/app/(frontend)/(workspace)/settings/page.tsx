@@ -15,6 +15,7 @@ import { isPlatformOperator } from '@/lib/platform-operator'
 import { PLUGIN_CATEGORIES, PLUGINS } from '@/plugins'
 import { getPluginFlags } from '@/plugins/state'
 
+import { AboutNotices } from './about-notices'
 import { AppearanceSettings } from './appearance-settings'
 import { CompanyForm } from './company-form'
 import { SettingsTabs } from './settings-tabs'
@@ -136,6 +137,15 @@ export default async function SettingsPage() {
                 },
               ]
             : []),
+          {
+            id: 'settings-about',
+            label: '关于与声明',
+            panel: (
+              <Section variant="transparent" padding={0}>
+                <AboutNotices />
+              </Section>
+            ),
+          },
         ]}
       />
     </section>

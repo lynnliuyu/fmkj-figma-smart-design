@@ -594,7 +594,13 @@ const menuContext = {
       type: 'info',
       title: `关于${app.name}`,
       message: `${app.name} ${app.getVersion()}`,
-      detail: [`服务器：${config.getServerUrl()}`, `Electron ${process.versions.electron} · Chromium ${process.versions.chrome}`, config.appConfig.copyright].join('\n'),
+      detail: [
+        `服务器：${config.getServerUrl()}`,
+        `Electron ${process.versions.electron} · Chromium ${process.versions.chrome}`,
+        config.appConfig.copyright,
+        '字体署名声明：本产品使用华为鸿蒙黑体 HarmonyOS Sans 字体（Copyright © 2021-2025 Huawei Device Co., Ltd.）。',
+        '开源与第三方许可声明：见工作台「设置 → 关于与声明」或访问服务端 /NOTICE 页面。',
+      ].join('\n'),
       buttons: ['好的'],
     }),
 }
@@ -680,6 +686,8 @@ function onReady() {
       applicationVersion: app.getVersion(),
       version: '',
       copyright: config.appConfig.copyright,
+      credits:
+        '本产品使用华为鸿蒙黑体 HarmonyOS Sans 字体（Copyright © 2021-2025 Huawei Device Co., Ltd.）。\n完整开源与第三方字体许可声明见工作台「设置 → 关于与声明」或服务端 /NOTICE 页面。',
     })
     if (app.dock) app.dock.setMenu(Menu.buildFromTemplate([{ label: '新建窗口', click: () => createAppWindow() }]))
   }
