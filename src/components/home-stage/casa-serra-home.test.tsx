@@ -1166,7 +1166,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         })
       }
 
-      // 1) 点击「柔和起夜」：必须发送 scene: 'night' + 20% 亮度 2700K 微光 + presence，绝不发 home
+      // 1) 点击「柔和起夜」：必须发送 scene: 'night' + 关闭两卫顶灯 + 床头与卫浴镜柜灯带 20%/2700K + 踢脚线 20% + presence，绝不发 home，且桌面状态同步显示居家布防、不高亮「回家」
       act(() => {
         openBtn!.click()
       })
@@ -1185,11 +1185,18 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       expect(gentleScript?.previewCommands).toEqual(
         expect.arrayContaining([
           { type: 'scene', sceneId: 'night' },
-          { type: 'light', id: 'light_master_bath', on: true, brightness: 20, kelvin: 2700 },
-          { type: 'light', id: 'light_public_bath', on: true, brightness: 20, kelvin: 2700 },
+          { type: 'light', id: 'light_master_bath', on: false },
+          { type: 'light', id: 'light_public_bath', on: false },
           {
             type: 'light_strip',
             id: 'strip_bed_headboard',
+            on: true,
+            brightness: 20,
+            kelvin: 2700,
+          },
+          {
+            type: 'light_strip',
+            id: 'strip_cabinet_under',
             on: true,
             brightness: 20,
             kelvin: 2700,
@@ -1202,6 +1209,15 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         gentleBtn!.click()
       })
       expect(rootEl?.getAttribute('data-focused-room')).toBe('master_bedroom')
+      expect(rootEl?.getAttribute('data-active-script')).toBe('script-gentle-night')
+      expect(
+        container.querySelector('button[data-mode-btn="home"]')?.getAttribute('aria-pressed'),
+      ).toBe('false')
+      const gentleClimateText =
+        container.querySelector('[data-slot="climate-summary-card"]')?.textContent ?? ''
+      expect(gentleClimateText).toContain('居家布防')
+      expect(gentleClimateText).toContain('20% 2700K')
+      expect(gentleClimateText).not.toContain('安防撤防')
       expect(container.querySelector('[data-slot="spatial-action-toast"]')?.textContent).toContain(
         '柔和起夜',
       )

@@ -332,7 +332,10 @@ export function ProposalDrawer({
                       <div
                         className={`mt-2 flex items-center justify-between text-[11px] ${textSecondary}`}
                       >
-                        <span>{eco.items.length} 项在售品牌明细</span>
+                        <span>
+                          {eco.items.filter((i) => Boolean(i.catalogSku)).length} 项在售 SKU +{' '}
+                          {eco.items.filter((i) => !i.catalogSku).length} 项定制轨道
+                        </span>
                         <span className="tabular-nums">
                           {isBlankMode ? '单方 待定价' : `单方约 ¥${ecoSqm}/m²`}
                         </span>

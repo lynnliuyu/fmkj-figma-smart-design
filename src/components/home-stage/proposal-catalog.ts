@@ -1409,6 +1409,8 @@ export interface AutomationScriptSpec {
   previewTimeOfDay?: TimeOfDayId
   previewWeather?: HomeWeatherId
   previewCommands?: readonly Twin3dDeviceCommand[]
+  /** 执行自定义指令剧本后在首页状态卡同步展示的实景运行摘要 */
+  previewSummary?: string
   focusRoomId: string
   previewLabel: string
 }
@@ -1464,12 +1466,14 @@ export const AUTOMATION_SCRIPTS: readonly AutomationScriptSpec[] = [
     previewTimeOfDay: 'night',
     previewCommands: [
       { type: 'scene', sceneId: 'night' },
-      { type: 'light', id: 'light_master_bath', on: true, brightness: 20, kelvin: 2700 },
-      { type: 'light', id: 'light_public_bath', on: true, brightness: 20, kelvin: 2700 },
+      { type: 'light', id: 'light_master_bath', on: false },
+      { type: 'light', id: 'light_public_bath', on: false },
       { type: 'light_strip', id: 'strip_bed_headboard', on: true, brightness: 20, kelvin: 2700 },
+      { type: 'light_strip', id: 'strip_cabinet_under', on: true, brightness: 20, kelvin: 2700 },
       { type: 'baseboard', on: true, brightness: 20 },
       { type: 'security.presence', id: 'presence_master_bedroom', occupied: true },
     ],
+    previewSummary: '起夜剧本 · 床头底槽与卫浴镜柜灯带 20% 2700K 微光 · 顶灯全关 · 居家布防',
     focusRoomId: 'master_bedroom',
     previewLabel: '3D 演示柔和起夜（20% 微光）',
   },
@@ -1481,7 +1485,7 @@ export const AUTOMATION_SCRIPTS: readonly AutomationScriptSpec[] = [
     trigger: '玄关四开「离家」键或门外反锁上提锁舌',
     actions: [
       '全屋 10 区所有筒射灯与线性灯带一键关闭',
-      '全屋 6 组电动窗帘统一合拢保护隐私与家具防晒',
+      '全屋 4 组窗洞（6 台电动窗帘电机）统一合拢保护隐私与家具防晒',
       '中央空调与 5 区水地暖切换节能待机，门窗传感与安防警戒全开',
     ],
     devices: ['入户门锁', '玄关四开情景开关', '全屋开关与窗帘', '门窗传感器', '暖通温控系统'],
@@ -1508,6 +1512,7 @@ export const AUTOMATION_SCRIPTS: readonly AutomationScriptSpec[] = [
       { type: 'light', id: 'light_entrance_art', on: true, brightness: 100, kelvin: 4500 },
       { type: 'appliance', id: 'appliance_kit_hood', on: true, mode: 'boost' },
     ],
+    previewSummary: '厨卫安全守护 · 水浸/烟感声光告警 · 厨房玄关逃生照明 100% · 油烟机强排',
     focusRoomId: 'kitchen',
     previewLabel: '3D 演示厨卫水浸/烟感告警',
   },

@@ -58,6 +58,7 @@ import type {
 import { ProposalDrawer } from './proposal-drawer'
 import { ReferenceFallbackStage } from './reference-fallback-stage'
 import {
+  AUTOMATION_SCRIPTS,
   DEFAULT_QUOTE_ECOSYSTEM_ID,
   HERO_MORPH_STAGES,
   HOME_CINEMA_CAMERA_PRESETS,
@@ -84,6 +85,7 @@ const TIME_MAP = new Map(TIME_OF_DAY_PRESETS.map((t) => [t.id, t]))
 const MODE_MAP = new Map(HOME_MODE_PRESETS.map((m) => [m.id, m]))
 const WEATHER_MAP = new Map(HOME_WEATHER_PRESETS.map((w) => [w.id, w]))
 const CINEMA_CAMERA_MAP = new Map(HOME_CINEMA_CAMERA_PRESETS.map((c) => [c.id, c]))
+const AUTOMATION_SCRIPT_MAP = new Map(AUTOMATION_SCRIPTS.map((s) => [s.id, s]))
 
 const STAGE_METRICS = [
   { value: '113.4 m²', label: '建筑格局', activeFromStage: 0 },
@@ -189,6 +191,7 @@ export function CasaSerraHome({
   // 四维彻底解耦控制状态：时段（默认夜间 + 日间/黄昏/夜间） × 模式（回家/影院/会客/离家） × 天气（晴朗/细雨/飘雪） × 空间透视（默认墙面透明）
   const [activeTimeOfDay, setActiveTimeOfDay] = useState<TimeOfDayId>('night')
   const [activeMode, setActiveMode] = useState<HomeModeId>('home')
+  const [activeAutomationScriptId, setActiveAutomationScriptId] = useState<string | null>(null)
   const [activeWeather, setActiveWeather] = useState<HomeWeatherId>('clear')
   const [translucentWalls, setTranslucentWalls] = useState<boolean>(true)
   const [showFloorHeatingXray, setShowFloorHeatingXray] = useState<boolean>(false)
@@ -712,6 +715,7 @@ export function CasaSerraHome({
       pendingFocusRoomRef.current = null
       setFocusedRoomId(null)
       setSelectedPoint(null)
+      setActiveAutomationScriptId(null)
       setActiveMode(modeId)
       if (target.turnsOffFloorHeating) {
         setShowFloorHeatingXray(false)
@@ -982,6 +986,7 @@ export function CasaSerraHome({
       }
       if (script.previewCommands && script.previewCommands.length > 0) {
         setSelectedPoint(null)
+        setActiveAutomationScriptId(script.id)
         pendingCommandsRef.current = [...script.previewCommands]
         pendingTelemetryRef.current = weatherPreset.telemetry
         setCommandSyncSeq((v) => v + 1)
@@ -1105,7 +1110,10 @@ export function CasaSerraHome({
   const mountRealEngine = mounted && !reducedMotion && webglSupported
   const allowDirect3dInteract = mountRealEngine && engineReady && isFreeExplore && !proposalOpen
   const progressPct = Math.round(visualProgress * 100)
-  const activeDeviceSummary = modePreset.deviceSummary
+  const activeAutomationScript = activeAutomationScriptId
+    ? (AUTOMATION_SCRIPT_MAP.get(activeAutomationScriptId) ?? null)
+    : null
+  const activeDeviceSummary = activeAutomationScript?.previewSummary ?? modePreset.deviceSummary
 
   // 桌面端发布包解析（与 /download 页和 e2e/smoke.mjs 契约保持 100% 一致）
   const winRelease = desktopReleases.windows
@@ -1148,6 +1156,7 @@ export function CasaSerraHome({
       data-free-explore={isFreeExplore ? 'true' : 'false'}
       data-time-of-day={activeTimeOfDay}
       data-mode={activeMode}
+      data-active-script={activeAutomationScriptId ?? ''}
       data-weather={activeWeather}
       data-translucent={translucentWalls ? 'true' : 'false'}
       data-floor-heating={showFloorHeatingXray ? 'true' : 'false'}
@@ -1647,13 +1656,14 @@ export function CasaSerraHome({
             >
               {HOME_MODE_PRESETS.map((mode) => {
                 const Icon = MODE_ICONS[mode.id]
-                const active = activeMode === mode.id && inStage4LightingZone
+                const isSelectedMode = activeMode === mode.id && !activeAutomationScriptId
+                const active = isSelectedMode && inStage4LightingZone
                 return (
                   <button
                     key={mode.id}
                     type="button"
                     data-mode-btn={mode.id}
-                    aria-pressed={activeMode === mode.id}
+                    aria-pressed={isSelectedMode}
                     onClick={() => handleSelectMode(mode.id)}
                     className={`flex min-h-[28px] items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-medium ${
                       active ? 'bg-[#0071E3] text-white shadow-xs' : `${chipSurface} ${textPrimary}`
@@ -1984,7 +1994,7 @@ export function CasaSerraHome({
             {mobileConsoleTab === 'mode' && (
               <div className="grid grid-cols-4 gap-1">
                 {HOME_MODE_PRESETS.map((mode) => {
-                  const active = activeMode === mode.id
+                  const active = activeMode === mode.id && !activeAutomationScriptId
                   return (
                     <button
                       key={mode.id}
