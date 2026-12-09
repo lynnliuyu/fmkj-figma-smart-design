@@ -5,6 +5,13 @@ import { categoryOfType, DEVICE_TYPE_OPTIONS, isDeviceType } from '@/lib/device-
 
 import { cmsAdminOnly, cmsAdminOrMember, isAdminField } from '@/lib/access'
 import { isValidJdItemId, isValidJdSku, isValidJdUrl, resolveJdFields } from '@/lib/product-jd'
+import {
+  isValidTbItemId,
+  isValidTbTpwd,
+  isValidTbUrl,
+  normalizeTbTpwd,
+  resolveTbFields,
+} from '@/lib/product-tb'
 import { PRODUCT_PLATFORMS } from '@/lib/product-platforms'
 
 // 适用生态字典的唯一来源在 lib（服务端校验与单测共用），这里继续导出以兼容既有引用。
@@ -42,6 +49,21 @@ export const Products: CollectionConfig = {
           if (jd.ok) {
             data.jdSkuId = jd.jdSkuId
             data.jdUrl = jd.jdUrl
+          }
+        }
+        const rawTbItemId = data.tbItemId === undefined ? originalDoc?.tbItemId : data.tbItemId
+        const rawTbUrl = data.tbUrl === undefined ? originalDoc?.tbUrl : data.tbUrl
+        if (rawTbItemId || rawTbUrl) {
+          const tb = resolveTbFields(rawTbItemId, rawTbUrl)
+          if (tb.ok) {
+            data.tbItemId = tb.tbItemId
+            data.tbUrl = tb.tbUrl
+          }
+        }
+        if (data.tbTpwd !== undefined) {
+          const normalizedTpwd = normalizeTbTpwd(data.tbTpwd)
+          if (normalizedTpwd !== null || data.tbTpwd === '' || data.tbTpwd === null) {
+            data.tbTpwd = normalizedTpwd
           }
         }
         const type = data.deviceType ?? originalDoc?.deviceType
@@ -235,6 +257,78 @@ export const Products: CollectionConfig = {
           validate: (value: unknown) => isValidJdUrl(value) || '只能填写 https://*.jd.com 的链接',
           admin: {
             description: '仅系统管理员与 /go/p/[id] 服务端跳转可见，绝不出现在成员或业主响应中。',
+          },
+        },
+      ],
+    },
+    {
+      type: 'collapsible',
+      label: '淘宝商品与淘口令推广（仅管理员）',
+      admin: { initCollapsed: true },
+      fields: [
+        {
+          name: 'tbItemId',
+          label: '淘宝/天猫商品 ID（仅管理员）',
+          type: 'text',
+          index: true,
+          access: {
+            read: isAdminField,
+            create: isAdminField,
+            update: isAdminField,
+          },
+          validate: (value: unknown) =>
+            isValidTbItemId(value) ||
+            '须为 5~24 位纯数字商品 ID，或直接粘贴 item.taobao.com / detail.tmall.com 链接',
+          admin: {
+            description:
+              '淘宝/天猫商品 ID（支持直接粘贴 item.taobao.com / detail.tmall.com 链接自动提取纯数字 ID）；仅管理员可读写。',
+          },
+        },
+        {
+          name: 'tbUrl',
+          label: '淘宝商品 / 推广链接（仅管理员）',
+          type: 'text',
+          access: {
+            read: isAdminField,
+            create: isAdminField,
+            update: isAdminField,
+          },
+          validate: (value: unknown) =>
+            isValidTbUrl(value) ||
+            '只允许 https:// 的 taobao.com / tmall.com / s.click.taobao.com / uland.taobao.com / m.tb.cn 白名单链接',
+          admin: {
+            description:
+              '淘宝商品或官方推广链接（严格白名单域名校验）；仅管理员可见，绝不出现在对外响应中。',
+          },
+        },
+        {
+          name: 'tbTpwd',
+          label: '淘口令文本（仅管理员）',
+          type: 'text',
+          access: {
+            read: isAdminField,
+            create: isAdminField,
+            update: isAdminField,
+          },
+          validate: (value: unknown) =>
+            isValidTbTpwd(value) || '淘口令须为 4~256 个字符且不可包含脚本或未授权外链',
+          admin: {
+            description:
+              '淘口令文本（如 ￥xxxx￥），支持管理员手工录入或调用淘宝联盟接口生成；业主端仅按需复制，不提前下发。',
+          },
+        },
+        {
+          name: 'tbSyncedAt',
+          label: '淘宝同步时间（仅管理员）',
+          type: 'date',
+          access: {
+            read: isAdminField,
+            create: isAdminField,
+            update: isAdminField,
+          },
+          admin: {
+            readOnly: true,
+            description: '调用淘宝联盟同步或后台更新口令后写入的时间；不影响对外售价。',
           },
         },
       ],

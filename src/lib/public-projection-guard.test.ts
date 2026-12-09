@@ -34,6 +34,10 @@ const SECRET_PAIRS = [
     jdUrl: 'https://item.jd.com/100034800101.html',
     jdItemId: '100034800101',
     jdAffiliateUrl: 'https://u.jd.com/aaa111',
+    tbItemId: '71000000101',
+    tbUrl: 'https://s.click.taobao.com/aaa111',
+    tbTpwd: '￥TbGuardAlpha111￥',
+    tbSyncedAt: '2026-12-09T01:11:11.000Z',
     customerPhone: '13800138001',
     notes: '内部底价备注Alpha',
     passwordHash: 'hash_alpha_111',
@@ -46,6 +50,10 @@ const SECRET_PAIRS = [
     jdUrl: 'https://item.jd.com/29876543210.html',
     jdItemId: '29876543210',
     jdAffiliateUrl: 'https://u.jd.com/bbb222',
+    tbItemId: '82000000202',
+    tbUrl: 'https://uland.taobao.com/coupon/edetail?e=bbb222',
+    tbTpwd: '￥TbGuardBeta222￥',
+    tbSyncedAt: '2026-12-09T02:22:22.000Z',
     customerPhone: '13999998888',
     notes: '内部底价备注Beta',
     passwordHash: 'hash_beta_222',
@@ -58,6 +66,10 @@ const SECRET_PAIRS = [
     jdUrl: 'https://item.jd.com/600519774428.html',
     jdItemId: 'item_gamma_600519',
     jdAffiliateUrl: 'https://union-click.jd.com/jdc?e=ccc333',
+    tbItemId: '93000000303',
+    tbUrl: 'https://m.tb.cn/h.ccc333',
+    tbTpwd: '￥TbGuardGamma333￥',
+    tbSyncedAt: '2026-12-09T03:33:33.000Z',
     customerPhone: '13712345678',
     notes: '内部底价备注Gamma',
     passwordHash: 'hash_gamma_333',
@@ -73,6 +85,10 @@ const ALL_SECRET_TOKENS = SECRET_PAIRS.flatMap((s) => [
   s.jdUrl,
   s.jdItemId,
   s.jdAffiliateUrl,
+  s.tbItemId,
+  s.tbUrl,
+  s.tbTpwd,
+  s.tbSyncedAt,
   s.customerPhone,
   s.notes,
   s.passwordHash,
@@ -88,6 +104,10 @@ const SENSITIVE_INPUT_KEYS = new Set([
   'jdUrl',
   'jdItemId',
   'jdAffiliateUrl',
+  'tbItemId',
+  'tbUrl',
+  'tbTpwd',
+  'tbSyncedAt',
   'internalPoisonField',
   'poisonKey',
   'customerPhone',
@@ -136,6 +156,7 @@ import {
   presentQuoteSummary,
 } from '@/lib/mp/present'
 import { deriveHasJdLink } from '@/lib/product-jd'
+import { deriveHasTaobao, handleMpProductTaobaoTpwd } from '@/lib/product-tb'
 import { parseShareConfig, presentShareConfig } from '@/lib/project-access'
 import type { ProjectDocsData } from '@/lib/project-docs'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
@@ -159,6 +180,7 @@ const ALLOWED_CATALOG_PRODUCT_KEYS = new Set([
   'deviceType',
   'jdPriceSyncedAt',
   'hasJdLink',
+  'hasTaobao',
   'tags',
   'updatedAt',
   'brand',
@@ -184,6 +206,7 @@ const ALLOWED_MP_PRODUCT_KEYS = new Set([
   'brandLogo',
   'image',
   'platforms',
+  'hasTaobao',
   'description',
   'stock',
   'tags',
@@ -512,6 +535,10 @@ function makeProductDoc(secret: SecretTuple) {
     jdUrl: secret.jdUrl,
     jdItemId: secret.jdItemId,
     jdAffiliateUrl: secret.jdAffiliateUrl,
+    tbItemId: secret.tbItemId,
+    tbUrl: secret.tbUrl,
+    tbTpwd: secret.tbTpwd,
+    tbSyncedAt: secret.tbSyncedAt,
     internalPoisonField: secret.poisonStr,
     unit: '个',
     stock: 10,
@@ -692,6 +719,10 @@ function makeQuoteDoc(secret: SecretTuple) {
         jdUrl: secret.jdUrl,
         jdItemId: secret.jdItemId,
         jdAffiliateUrl: secret.jdAffiliateUrl,
+        tbItemId: secret.tbItemId,
+        tbUrl: secret.tbUrl,
+        tbTpwd: secret.tbTpwd,
+        tbSyncedAt: secret.tbSyncedAt,
         poisonKey: secret.poisonStr,
       },
     ],
@@ -716,6 +747,10 @@ function makePointMapInput(secret: SecretTuple) {
     jdUrl: secret.jdUrl,
     jdItemId: secret.jdItemId,
     jdAffiliateUrl: secret.jdAffiliateUrl,
+    tbItemId: secret.tbItemId,
+    tbUrl: secret.tbUrl,
+    tbTpwd: secret.tbTpwd,
+    tbSyncedAt: secret.tbSyncedAt,
     internalPoisonField: secret.poisonStr,
   }
   const sheet = {
@@ -841,6 +876,7 @@ describe('公开载荷默认拒绝键白名单 + 3 组差分无干涉（Non-Inte
       expect(loaded).toHaveLength(1)
       expect(loaded[0]?.id).toBe('prod-guard-1')
       expect(loaded[0]?.hasJdLink).toBe(true)
+      expect(loaded[0]?.hasTaobao).toBe(true)
       loadOutputs.push(loaded)
       directOutputs.push(cachedData.toCatalogProduct(doc))
     }
@@ -879,6 +915,10 @@ describe('公开载荷默认拒绝键白名单 + 3 组差分无干涉（Non-Inte
           jdUrl: s.jdUrl,
           jdItemId: s.jdItemId,
           jdAffiliateUrl: s.jdAffiliateUrl,
+          tbItemId: s.tbItemId,
+          tbUrl: s.tbUrl,
+          tbTpwd: s.tbTpwd,
+          tbSyncedAt: s.tbSyncedAt,
           customerPhone: s.customerPhone,
           notes: s.notes,
         }) as unknown as cachedData.CatalogProduct,
@@ -1047,6 +1087,27 @@ describe('公开载荷默认拒绝键白名单 + 3 组差分无干涉（Non-Inte
     expect(res.headers.get('Cache-Control')).toBe('private, no-store')
     expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
     expect(await res.text()).toBe('')
+  })
+
+  it('deriveHasTaobao 与 handleMpProductTaobaoTpwd 满足无干涉布尔与三隐私头契约', async () => {
+    const flags = SECRET_PAIRS.map((s) => deriveHasTaobao(makeProductDoc(s) as never))
+    for (const f of flags) expect(f).toBe(true)
+
+    const res = await handleMpProductTaobaoTpwd('prod-guard-1', async () => ({
+      name: '智能墙壁开关',
+      status: 'active',
+      tbTpwd: SECRET_PAIRS[0].tbTpwd,
+    }))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
+    expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
+    expect(res.headers.get('Referrer-Policy')).toBe('no-referrer')
+    const body = (await res.json()) as Record<string, unknown>
+    expect(body).toStrictEqual({
+      ok: true,
+      tpwd: SECRET_PAIRS[0].tbTpwd,
+      productName: '智能墙壁开关',
+    })
   })
 
   it('presentQuote 与 presentQuoteSummary 满足 3 组差分无干涉与键级默认拒绝', () => {

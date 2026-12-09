@@ -9,3 +9,4 @@
 .total { font-size: 40rpx; letter-spacing: -1rpx; }
 .done { background: var(--green-bg); border-color: transparent; box-shadow: none; }
 .done-ico { width: 80rpx; height: 80rpx; border-radius: 50%; background: var(--green); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.tb-copy-btn { border-color: var(--rule-strong); font-weight: 600; }

@@ -27,6 +27,7 @@ import {
 } from '@/lib/need-defaults'
 import { computePricing, QUANTITY_FACTORS, type PricingResult } from '@/lib/need-pricing'
 import { getPayloadClient } from '@/lib/payload'
+import { stripTbFieldsWithFlag, TB_CATALOG_SELECT_FIELDS } from '@/lib/product-tb'
 import type { ProjectPlatform } from '@/lib/projects'
 import { autoSelectProducts } from '@/plugins/smart-select/auto-select'
 
@@ -39,7 +40,13 @@ import { autoSelectProducts } from '@/plugins/smart-select/auto-select'
 type NeedDevice = DeviceDefault & {
   name: string
   unit: string
-  recommendation: { brand: string; name: string; sku: string } | null
+  recommendation: {
+    productId: string
+    brand: string
+    name: string
+    sku: string
+    hasTaobao: boolean
+  } | null
 }
 
 const SCENE_CONFIRMATION = {
@@ -123,11 +130,17 @@ async function readNeedCatalog(req?: Partial<PayloadRequest>) {
       image: true,
       marketPrice: true,
       priceSource: true,
+      ...TB_CATALOG_SELECT_FIELDS,
     },
     populate: { brands: { name: true }, media: { filename: true } },
     req,
   })
-  return docs
+  return docs.map(
+    (doc) =>
+      stripTbFieldsWithFlag(doc as unknown as Record<string, unknown>) as (typeof docs)[number] & {
+        hasTaobao: boolean
+      },
+  )
 }
 
 /** 从在售目录取每类设备的京东日常价中位数。 */
@@ -463,7 +476,15 @@ function estimateNeed(
         ...d,
         name: deviceName(d.deviceType),
         unit: d.deviceType === 'ambient-light-strip' ? '米' : '',
-        recommendation: item ? { brand: item.brand.name, name: item.name, sku: item.sku } : null,
+        recommendation: item
+          ? {
+              productId: String(item.id),
+              brand: item.brand.name,
+              name: item.name,
+              sku: item.sku,
+              hasTaobao: Boolean(item.hasTaobao),
+            }
+          : null,
       }
     }),
   }

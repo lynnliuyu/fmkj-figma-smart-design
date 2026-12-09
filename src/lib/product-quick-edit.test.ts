@@ -30,7 +30,7 @@ describe('validateQuickEdit · 字段 allowlist', () => {
     })
   })
 
-  it('拒绝未在 allowlist 里的字段（含成本、状态、分类、库存与仅管理员可改的 jdSkuId / jdUrl）', () => {
+  it('拒绝未在 allowlist 里的字段（含成本、状态、分类、库存与仅管理员可改的 jd* / tb* 字段）', () => {
     for (const key of [
       'cost',
       'status',
@@ -41,6 +41,10 @@ describe('validateQuickEdit · 字段 allowlist', () => {
       'jdPriceSyncedAt',
       'jdSkuId',
       'jdUrl',
+      'tbItemId',
+      'tbUrl',
+      'tbTpwd',
+      'tbSyncedAt',
     ]) {
       const result = validateQuickEdit({ id: 'p1', price: 100, [key]: 1 })
       expect(result.ok, key).toBe(false)
@@ -91,11 +95,15 @@ describe('validateQuickEdit · 取值校验', () => {
     expect(expectOk(validateQuickEdit({ id: 'p1', description: '' })).data.description).toBeNull()
   })
 
-  it('单独传入 jdSkuId 或 jdUrl 也直接拒绝，绝不静默丢弃并假成功 (#347)', () => {
+  it('单独传入 jdSkuId / jdUrl 或 tb* 字段也直接拒绝，绝不静默丢弃并假成功 (#347 / #388)', () => {
     for (const payload of [
       { id: 'p1', jdSkuId: '100012345678' },
       { id: 'p1', jdUrl: 'https://item.jd.com/100012345678.html' },
       { id: 'p1', jdSkuId: '', jdUrl: '' },
+      { id: 'p1', tbItemId: '765432109876' },
+      { id: 'p1', tbUrl: 'https://item.taobao.com/item.htm?id=765432109876' },
+      { id: 'p1', tbTpwd: '￥DemoTpwd￥' },
+      { id: 'p1', tbSyncedAt: '2026-12-09T00:00:00.000Z' },
     ]) {
       const result = validateQuickEdit(payload)
       expect(result.ok).toBe(false)

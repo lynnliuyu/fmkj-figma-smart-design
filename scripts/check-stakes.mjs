@@ -52,7 +52,7 @@ const PRIVATE_ONLY_PREFIXES = [
 ]
 
 /**
- * 唯一短表：纯服务端脱敏 / Schema / 重定向核心模块（硬上限 ≤ 4 个，严禁包含 src/app/ 或 src/components/ 或 'use client'）。
+ * 唯一短表：纯服务端脱敏 / Schema / 重定向核心模块（硬上限 ≤ 5 个，严禁包含 src/app/ 或 src/components/ 或 'use client'）。
  * 这些模块仅在服务端读取内部字段并经 Layer 2 运行时白名单剥离后输出；其中除 Products.ts 定义字段外，全部严禁裸 cost。
  */
 const SERVER_SANITIZER_MODULES = new Set([
@@ -60,6 +60,7 @@ const SERVER_SANITIZER_MODULES = new Set([
   'src/lib/cached-data.ts',
   'src/lib/jd-redirect.ts',
   'src/lib/product-jd.ts',
+  'src/lib/product-tb.ts',
 ])
 
 function rel(filePath) {
@@ -545,10 +546,10 @@ runStake('Stake-1', '公开核心路由、退役壳、全仓活文档断链与�
 
 // Stake 2: Layer 1 静态 AST 默认拒绝边界（默认包含全部 src/app 排除明确私有前缀 + proxy + landing，仅许可顶部唯一服务端短表）
 runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头护栏', () => {
-  // 自检 SERVER_SANITIZER_MODULES 短表合规边界：上限 <=4、严禁含页面或前端组件或 'use client'
+  // 自检 SERVER_SANITIZER_MODULES 短表合规边界：上限 <=5、严禁含页面或前端组件或 'use client'
   assert(
-    SERVER_SANITIZER_MODULES.size <= 4,
-    `SERVER_SANITIZER_MODULES 超出 4 个模块上限：${SERVER_SANITIZER_MODULES.size}`,
+    SERVER_SANITIZER_MODULES.size <= 5,
+    `SERVER_SANITIZER_MODULES 超出 5 个模块上限：${SERVER_SANITIZER_MODULES.size}`,
   )
   for (const modPath of SERVER_SANITIZER_MODULES) {
     assert(
@@ -944,6 +945,12 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
     'union-click.jd.com',
     'jingfen.jd.com',
     'search.jd.com',
+    'tbItemId',
+    'tbUrl',
+    'tbTpwd',
+    'tbSyncedAt',
+    's.click.taobao.com',
+    'uland.taobao.com',
     'costSettings',
     'grossMargin',
     'cost',
@@ -994,6 +1001,46 @@ runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头�
     "'X-Robots-Tag': 'noindex, nofollow'",
   ]) {
     assert(jdRedirect.includes(header), `jd-redirect 缺少隐私响应头 ${header}`)
+  }
+
+  const productTb = fs.readFileSync(path.join(ROOT, 'src/lib/product-tb.ts'), 'utf8')
+  for (const header of [
+    "'Cache-Control': 'no-store'",
+    "'X-Robots-Tag': 'noindex, nofollow'",
+    "'Referrer-Policy': 'no-referrer'",
+  ]) {
+    assert(productTb.includes(header), `product-tb 按需口令接口缺少隐私响应头 ${header}`)
+  }
+
+  const nextCfg = fs.readFileSync(path.join(ROOT, 'next.config.ts'), 'utf8')
+  assert(
+    nextCfg.includes("source: '/mp/v1/products/:id/tb-tpwd'") &&
+      nextCfg.includes("{ key: 'Referrer-Policy', value: 'no-referrer' }"),
+    'next.config.ts 缺少 /mp/v1/products/:id/tb-tpwd 防引荐与禁缓存响应头覆盖规则',
+  )
+
+  for (const mpRel of [
+    'miniprogram/pages/need-result/index.js',
+    'miniprogram/pages/need-result/index.wxml',
+    'miniprogram/pages/owner-quote/index.js',
+    'miniprogram/pages/owner-quote/index.wxml',
+  ]) {
+    const mpSrc = fs.readFileSync(path.join(ROOT, mpRel), 'utf8')
+    for (const bannedWord of [
+      '返利',
+      '返现',
+      '佣金',
+      '分销',
+      'tbItemId',
+      'tbUrl',
+      'tbTpwd',
+      'tbSyncedAt',
+    ]) {
+      assert(
+        !mpSrc.includes(bannedWord),
+        `小程序业主侧页面 ${mpRel} 含违禁或私密字样：${bannedWord}`,
+      )
+    }
   }
 
   return `AST default-deny: seeds=${entrySeeds.length}, traced=${reachable.size} runtime modules, sanitizerTable=${SERVER_SANITIZER_MODULES.size}`

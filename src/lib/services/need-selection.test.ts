@@ -66,6 +66,59 @@ describe('需求清单的选型与待确认状态', () => {
     expect(structured.devices.every((d) => d.qty > 0)).toBe(true)
   })
 
+  it('推荐单品仅暴露 productId 与布尔 hasTaobao，绝不泄露 tbItemId / tbUrl / tbTpwd / tbSyncedAt', async () => {
+    catalog([
+      product({
+        id: 'tb-prod-1',
+        name: '智能网关带口令',
+        sku: 'GW-TB-1',
+        deviceType: 'gateway',
+        stock: 10,
+        tbItemId: '765432109876',
+        tbUrl: 'https://s.click.taobao.com/secret',
+        tbTpwd: '￥TbSecret9988￥',
+        tbSyncedAt: '2026-12-09T08:00:00.000Z',
+      }),
+      product({
+        id: 'no-tb-prod-2',
+        name: '米家双键开关',
+        sku: 'MJ-SW-2',
+      }),
+    ])
+    const { structured } = await buildNeedResult({
+      house: { type: 'flat', bedrooms: 2, livingRooms: 1, area: 80 },
+      ecosystem: { primary: 'mijia' },
+    })
+    const gw = structured.devices.find((d) => d.deviceType === 'gateway')
+    const sw = structured.devices.find((d) => d.deviceType === 'switch-2')
+    expect(gw?.recommendation).toEqual({
+      productId: 'tb-prod-1',
+      brand: '小米',
+      name: '智能网关带口令',
+      sku: 'GW-TB-1',
+      hasTaobao: true,
+    })
+    expect(sw?.recommendation).toEqual({
+      productId: 'no-tb-prod-2',
+      brand: '小米',
+      name: '米家双键开关',
+      sku: 'MJ-SW-2',
+      hasTaobao: false,
+    })
+    const json = JSON.stringify(structured)
+    for (const secret of [
+      'tbItemId',
+      'tbUrl',
+      'tbTpwd',
+      'tbSyncedAt',
+      '765432109876',
+      's.click.taobao.com',
+      'TbSecret9988',
+    ]) {
+      expect(json).not.toContain(secret)
+    }
+  })
+
   it('库存不足、平台不符或缺少型号时不给推荐，但保留类别与数量', async () => {
     catalog([
       product({ stock: 1 }),

@@ -57,6 +57,16 @@
           <view class="small muted mt-4">{{item.reason}}</view>
           <view wx:if="{{item.recommendation}}" class="small mt-8 rec">推荐 {{item.recommendation.brand}} · {{item.recommendation.name}}（{{item.recommendation.sku}}）</view>
           <view wx:elif="{{item.qty > 0}}" class="small faint mt-8">待选型 · 由顾问核对兼容与现场条件</view>
+          <view wx:if="{{item.recommendation && item.recommendation.hasTaobao}}" class="mt-12">
+            <button
+              class="btn btn-outline btn-sm tb-copy-btn"
+              hover-class="btn-hover"
+              data-product-id="{{item.recommendation.productId}}"
+              loading="{{copyingTpwdId === item.recommendation.productId}}"
+              disabled="{{copyingTpwdId === item.recommendation.productId}}"
+              bindtap="copyTaobaoTpwd"
+            >复制淘宝同款口令</button>
+          </view>
           <view wx:if="{{item.editable}}" class="row gap-12 mt-12">
             <button class="btn btn-outline btn-sm" aria-label="减少{{item.name}}数量" data-type="{{item.deviceType}}" data-delta="-1" disabled="{{savingQuantity || submitting || quantityError || item.qty <= 0}}" bindtap="adjustQuantity">−</button>
             <text class="num">{{item.qty}}{{item.unit}}</text>
