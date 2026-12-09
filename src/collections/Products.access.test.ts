@@ -33,7 +33,17 @@ describe('Products 京东敏感字段字段级访问控制 (#347)', () => {
   } as never
   const anonArg = { req: { user: null } } as never
 
-  it.each(['jdSkuId', 'jdUrl', 'jdItemId', 'jdAffiliateUrl', 'cost'] as const)(
+  it.each([
+    'jdSkuId',
+    'jdUrl',
+    'jdItemId',
+    'jdAffiliateUrl',
+    'tbItemId',
+    'tbUrl',
+    'tbTpwd',
+    'tbSyncedAt',
+    'cost',
+  ] as const)(
     '%s 必须配置 isAdminField 读写控制：管理员 true，普通成员/禁用账号/匿名 false',
     (fieldName) => {
       const field = flatFields.find((f) => f.name === fieldName)

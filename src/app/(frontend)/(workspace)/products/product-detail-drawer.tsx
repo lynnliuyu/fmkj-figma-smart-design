@@ -28,6 +28,11 @@ const AdminJdSyncPanel = dynamic(
   { ssr: false },
 )
 
+const AdminTbSyncPanel = dynamic(
+  () => import('./admin-tb-sync-panel').then((mod) => mod.AdminTbSyncPanel),
+  { ssr: false },
+)
+
 function MetaRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex min-w-0 items-baseline justify-between gap-3">
@@ -257,7 +262,27 @@ function ProductDetail({
         ) : null}
       </div>
 
+      <div className="flex flex-col gap-2 rounded-lg border p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold tracking-wide text-muted-foreground">
+            淘宝同款
+          </span>
+        </div>
+        <dl className="flex flex-col gap-1">
+          <MetaRow label="口令状态">
+            <span>{product.hasTaobao ? '已关联（业主端可复制同款口令）' : '暂未关联'}</span>
+          </MetaRow>
+        </dl>
+        {!product.hasTaobao ? (
+          <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+            <PackageSearch className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            暂未配置同款淘口令；管理员完成配置后，业主可在需求清单中一键复制查看同款，不影响对外售价。
+          </p>
+        ) : null}
+      </div>
+
       {isAdmin ? <AdminJdSyncPanel product={product} onSynced={onSaved} /> : null}
+      {isAdmin ? <AdminTbSyncPanel product={product} onSynced={onSaved} /> : null}
 
       <div className="flex items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
         <span className="tabular-nums">更新于 {formatStamp(product.updatedAt)}</span>

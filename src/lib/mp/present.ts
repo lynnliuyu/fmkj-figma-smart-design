@@ -41,6 +41,7 @@ export function presentProduct(p: CatalogProduct, detail = false) {
     brandLogo: p.brand?.logo ?? null,
     image: p.image?.url ?? null,
     platforms: p.platforms,
+    hasTaobao: Boolean(p.hasTaobao),
     ...(detail ? { description: p.description, stock: p.stock, tags: p.tags } : {}),
   }
 }

@@ -305,7 +305,7 @@ export interface User {
       | boolean
       | null;
     /**
-     * 在系统「设置 → 报价成本与毛利」里修改：品牌拿货折扣、附加费用成本占比与毛利率底线，仅本人在报价台可见
+     * 历史预留字段（已停用，保留库列不删）
      */
     costSettings?:
       | {
@@ -789,6 +789,22 @@ export interface Product {
    * 仅系统管理员与 /go/p/[id] 服务端跳转可见，绝不出现在成员或业主响应中。
    */
   jdAffiliateUrl?: string | null;
+  /**
+   * 淘宝/天猫商品 ID（支持直接粘贴 item.taobao.com / detail.tmall.com 链接自动提取纯数字 ID）；仅管理员可读写。
+   */
+  tbItemId?: string | null;
+  /**
+   * 淘宝商品或官方推广链接（严格白名单域名校验）；仅管理员可见，绝不出现在对外响应中。
+   */
+  tbUrl?: string | null;
+  /**
+   * 淘口令文本（如 ￥xxxx￥），支持管理员手工录入或调用淘宝联盟接口生成；业主端仅按需复制，不提前下发。
+   */
+  tbTpwd?: string | null;
+  /**
+   * 调用淘宝联盟同步或后台更新口令后写入的时间；不影响对外售价。
+   */
+  tbSyncedAt?: string | null;
   tags?: string[] | null;
   status: 'active' | 'inactive';
   createdBy?:
@@ -2173,6 +2189,10 @@ export interface ProductsSelect<T extends boolean = true> {
   jdPriceSyncedAt?: T;
   jdItemId?: T;
   jdAffiliateUrl?: T;
+  tbItemId?: T;
+  tbUrl?: T;
+  tbTpwd?: T;
+  tbSyncedAt?: T;
   tags?: T;
   status?: T;
   createdBy?: T;

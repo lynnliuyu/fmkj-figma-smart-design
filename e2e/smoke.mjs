@@ -786,7 +786,16 @@ async function main() {
       'jingfen',
       'jdAffiliateUrl',
       'jdItemId',
+      'tbItemId',
+      'tbUrl',
+      'tbTpwd',
+      'tbSyncedAt',
+      's.click.taobao.com',
+      'uland.taobao.com',
       '返佣',
+      '返利',
+      '返现',
+      '分销',
       '联盟',
       '佣金',
       '推广',
@@ -813,6 +822,32 @@ async function main() {
       }
     }
 
+    // 1b. 按需淘口令接口不受桌面门禁拦截，且必带防引荐/禁缓存/禁收录响应头
+    const tbTpwdRes = await fetch(`${BASE}/mp/v1/products/nonexistent-tb-probe/tb-tpwd`, {
+      method: 'GET',
+      headers: { 'user-agent': CHROME_UA },
+    }).catch(() => null)
+    const tbTpwdHtml = tbTpwdRes ? await tbTpwdRes.text() : ''
+    if (
+      !tbTpwdRes ||
+      tbTpwdRes.status !== 404 ||
+      tbTpwdHtml.includes('data-slot="desktop-only-gate"')
+    ) {
+      problems.push(
+        `/mp/v1/products/[id]/tb-tpwd 异常或被桌面门禁误拦（HTTP ${tbTpwdRes?.status ?? 0}）`,
+      )
+    } else {
+      if (tbTpwdRes.headers.get('referrer-policy') !== 'no-referrer') {
+        problems.push('/mp/v1/products/[id]/tb-tpwd 缺少 Referrer-Policy: no-referrer')
+      }
+      if (tbTpwdRes.headers.get('cache-control') !== 'no-store') {
+        problems.push('/mp/v1/products/[id]/tb-tpwd 缺少 Cache-Control: no-store')
+      }
+      if (tbTpwdRes.headers.get('x-robots-tag') !== 'noindex, nofollow') {
+        problems.push('/mp/v1/products/[id]/tb-tpwd 缺少 X-Robots-Tag: noindex, nofollow')
+      }
+    }
+
     // 2. 管理员同步接口未登录必返 401；普通成员登录态必返 403
     const anonSync = await fetch(`${BASE}/api/admin/products/nonexistent-id/jd-sync`, {
       method: 'POST',
@@ -821,6 +856,15 @@ async function main() {
     }).catch(() => null)
     if (!anonSync || anonSync.status !== 401) {
       problems.push(`未登录调 jd-sync 返回 HTTP ${anonSync?.status ?? 0}（期望 401）`)
+    }
+
+    const anonTbSync = await fetch(`${BASE}/api/admin/products/nonexistent-id/tb-sync`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ input: '765432109876' }),
+    }).catch(() => null)
+    if (!anonTbSync || anonTbSync.status !== 401) {
+      problems.push(`未登录调 tb-sync 返回 HTTP ${anonTbSync?.status ?? 0}（期望 401）`)
     }
 
     const cookies = loggedIn ? await desktopPage.context().cookies() : []
@@ -834,6 +878,15 @@ async function main() {
       }).catch(() => null)
       if (!memberSync || memberSync.status !== 403) {
         problems.push(`普通 member 调 jd-sync 返回 HTTP ${memberSync?.status ?? 0}（期望 403）`)
+      }
+
+      const memberTbSync = await fetch(`${BASE}/api/admin/products/nonexistent-id/tb-sync`, {
+        method: 'POST',
+        headers: { cookie: cookieHeader, 'content-type': 'application/json' },
+        body: JSON.stringify({ input: '765432109876' }),
+      }).catch(() => null)
+      if (!memberTbSync || memberTbSync.status !== 403) {
+        problems.push(`普通 member 调 tb-sync 返回 HTTP ${memberTbSync?.status ?? 0}（期望 403）`)
       }
 
       const memberProductsApi = await fetch(`${BASE}/api/products?limit=5`, {
@@ -864,7 +917,9 @@ async function main() {
       }
       const drawerState = await desktopPage
         .evaluate((banned) => {
-          const hasAdminSync = Boolean(document.querySelector('[data-slot="admin-jd-sync"]'))
+          const hasAdminSync = Boolean(
+            document.querySelector('[data-slot="admin-jd-sync"], [data-slot="admin-tb-sync"]'),
+          )
           const html = document.documentElement.innerHTML
           const hits = banned.filter((w) => html.includes(w))
           return { hasAdminSync, hits }

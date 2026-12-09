@@ -5,6 +5,7 @@ import { deviceTypeOf } from '@/lib/device-types'
 import { memoize } from '@/lib/memo-cache'
 import { getPayloadClient } from '@/lib/payload'
 import { deriveHasJdLink } from '@/lib/product-jd'
+import { deriveHasTaobao, TB_CATALOG_SELECT_FIELDS } from '@/lib/product-tb'
 import type { Brand, Category, Media, Product, User } from '@/payload-types'
 import type { AiModelConfig } from '@/plugins/ai-copilot/templates'
 
@@ -45,6 +46,8 @@ export type CatalogProduct = {
   jdPriceSyncedAt?: string | null
   /** 是否配置了有效京东跳转目标（派生布尔标记，成员侧绝不下发 jdSkuId / jdUrl，统一走 /go/p/[id]） */
   hasJdLink?: boolean
+  /** 是否配置了有效淘口令（派生布尔标记，对外绝不下发 tbItemId / tbUrl / tbTpwd / tbSyncedAt） */
+  hasTaobao?: boolean
   tags: string[]
   updatedAt: string
   brand: { id: string; name: string; slug: string; logo: string | null } | null
@@ -72,6 +75,7 @@ export function toCatalogProduct(p: Product): CatalogProduct {
     jdUrl: p.jdUrl,
     jdSkuId: p.jdSkuId,
   })
+  const hasTaobao = deriveHasTaobao({ tbTpwd: p.tbTpwd })
   return {
     id: String(p.id),
     name: p.name,
@@ -88,6 +92,7 @@ export function toCatalogProduct(p: Product): CatalogProduct {
     deviceType,
     jdPriceSyncedAt: p.jdPriceSyncedAt ?? null,
     hasJdLink,
+    hasTaobao,
     tags: (p.tags ?? []) as string[],
     updatedAt: p.updatedAt,
     brand: b ? { id: String(b.id), name: b.name, slug: b.slug, logo: logoUrl } : null,
@@ -98,7 +103,7 @@ export function toCatalogProduct(p: Product): CatalogProduct {
   }
 }
 
-export const getCatalog = memoize('catalog-products-v9', [CACHE_TAGS.catalog], TTL, () =>
+export const getCatalog = memoize('catalog-products-v10', [CACHE_TAGS.catalog], TTL, () =>
   loadCatalog(),
 )
 
@@ -127,7 +132,7 @@ export async function loadCatalog(user?: User): Promise<CatalogProduct[]> {
       jdSkuId: true,
       jdUrl: true,
       jdPriceSyncedAt: true,
-      ...(user ? {} : { jdAffiliateUrl: true }),
+      ...(user ? {} : { jdAffiliateUrl: true, ...TB_CATALOG_SELECT_FIELDS }),
       tags: true,
       updatedAt: true,
       brand: true,

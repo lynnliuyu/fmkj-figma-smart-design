@@ -13,6 +13,7 @@ import type { CatalogProduct } from '@/lib/cached-data'
 import { toCatalogProduct } from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
 import { deriveHasJdLink } from '@/lib/product-jd'
+import { deriveHasTaobao, TB_CATALOG_SELECT_FIELDS } from '@/lib/product-tb'
 import {
   canQuickEditProduct,
   validateQuickEdit,
@@ -83,18 +84,24 @@ export async function updateProductQuick(
       },
     })
     const catalogProduct = toCatalogProduct(updated as Product)
-    // 成员调用时 overrideAccess: false 会隐藏 jdAffiliateUrl；这里仅派生纯布尔 hasJdLink，绝不回传私密字段
+    // 成员调用时 overrideAccess: false 会隐藏 jdAffiliateUrl 与 tb*；这里仅派生纯布尔 hasJdLink / hasTaobao，绝不回传私密字段
     const linkDoc = await payload
       .findByID({
         collection: 'products',
         id: parsed.id,
         depth: 0,
         overrideAccess: true,
-        select: { jdAffiliateUrl: true, jdUrl: true, jdSkuId: true },
+        select: {
+          jdAffiliateUrl: true,
+          jdUrl: true,
+          jdSkuId: true,
+          ...TB_CATALOG_SELECT_FIELDS,
+        },
       })
       .catch(() => null)
     if (linkDoc) {
       catalogProduct.hasJdLink = deriveHasJdLink(linkDoc)
+      catalogProduct.hasTaobao = deriveHasTaobao(linkDoc)
     }
     return { ok: true, product: catalogProduct }
   } catch (error) {

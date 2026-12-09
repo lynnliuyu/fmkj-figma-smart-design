@@ -15,7 +15,16 @@ const BANNED_LEAKS = [
   'jingfen',
   'jdSkuId',
   'jdUrl',
+  'tbItemId',
+  'tbUrl',
+  'tbTpwd',
+  'tbSyncedAt',
+  's.click.taobao.com',
+  'uland.taobao.com',
   '返佣',
+  '返利',
+  '返现',
+  '分销',
   '联盟',
   '佣金',
   '推广',
@@ -84,6 +93,7 @@ const SAMPLE_PRODUCTS: CatalogProduct[] = [
     status: 'active',
     image: { id: 'img-1', url: '/media/switch.png', alt: '开关主图' },
     hasJdLink: true,
+    hasTaobao: true,
     tags: [],
     description: null,
     updatedAt: '2026-12-07T00:00:00.000Z',
@@ -261,6 +271,7 @@ describe('ProductCatalog & /catalog jd.com 直达按钮', () => {
     expect(html).toContain('jd.com')
     expect(html).not.toContain('href="/go/p/prod-no-jd-2"')
     expect(html).not.toContain('去京东查看')
+    expect(html).not.toContain('复制淘宝同款口令')
     assertZeroLeaks(html)
   })
 

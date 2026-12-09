@@ -23,6 +23,7 @@ Page({
     result: null,
     pricing: null,
     fee: null,
+    copyingTpwdId: '',
     savingQuantity: false,
     quantityError: '',
     submitting: false,
@@ -247,6 +248,41 @@ Page({
         this.load()
       } },
     })
+  },
+
+  async copyTaobaoTpwd(e) {
+    const productId = String(e?.currentTarget?.dataset?.productId || '').trim()
+    if (!productId || this.data.copyingTpwdId) return
+    this.setData({ copyingTpwdId: productId })
+    try {
+      const data = await request('/products/' + encodeURIComponent(productId) + '/tb-tpwd', {
+        auth: false,
+        silent: true,
+      })
+      const tpwd = data && typeof data.tpwd === 'string' ? data.tpwd.trim() : ''
+      if (!tpwd) {
+        toast('暂未获取到有效淘口令，请稍后再试')
+        return
+      }
+      await new Promise((resolve, reject) => {
+        wx.setClipboardData({
+          data: tpwd,
+          success: () => {
+            wx.showToast({
+              title: '已复制淘口令，打开手机淘宝即可查看同款',
+              icon: 'none',
+              duration: 2800,
+            })
+            resolve()
+          },
+          fail: reject,
+        })
+      })
+    } catch (error) {
+      toast(error?.message || '获取淘口令失败，请稍后再试')
+    } finally {
+      this.setData({ copyingTpwdId: '' })
+    }
   },
 
   goBack() {
