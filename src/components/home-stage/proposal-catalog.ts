@@ -8,6 +8,8 @@
  * 4. 电视/冰箱/洗烘/烟机/净化器作为「可联动既有家电」单列说明，绝不混入硬装预算。
  */
 
+import type { Twin3dDeviceCommand } from '@/lib/twin3d-payload'
+
 import type { HomeModeId, HomeWeatherId, SubsystemId, TimeOfDayId } from './stage-data'
 
 export type QuoteEcosystemId = 'mijia_practical' | 'aqara_flagship'
@@ -29,6 +31,10 @@ export interface StageQuoteLineItem {
   systemName: string
   /** 品牌名（展示品牌徽标） */
   brand: string
+  /** 繁梦空间正式在售产品库公开脱敏 SKU 编码（定制轨道辅材不填） */
+  catalogSku?: string
+  /** 非标定制辅材说明（如按实测窗宽米数核算的定制轨道） */
+  catalogNote?: string
   /** 公开在售产品名称与核心规格 */
   productName: string
   spec: string
@@ -84,10 +90,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'lighting',
         systemName: '无主灯控',
         brand: 'Yeelight',
+        catalogSku: 'XLSX-CLEAN-0268',
         productName: 'Yeelight T3 智能筒灯 2.0（12W / Ra97）',
-        spec: '2700K–6500K 无级调色温 · 深度防眩 Φ75 开孔 · 蓝牙 Mesh 2.0',
+        spec: '2700K–6500K 无级调色温 · 普瑞芯片 UGR＜15 深度防眩 Φ75 开孔 · 蓝牙 Mesh 2.0',
         qty: 22,
-        unit: '盏',
+        unit: '套',
         primaryRoomId: 'living_room',
         referenceUnitPrice: 129,
         roomAllocations: [
@@ -108,21 +115,22 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'lighting',
         systemName: '无主灯控',
         brand: 'Yeelight',
+        catalogSku: 'XLSX-CLEAN-0032',
         productName: 'Yeelight A1 真色彩低压灯带 L4（24V / Ra98）',
-        spec: '按米精算 · 吊顶回字槽 / 电视背景 / 床头悬浮 / 橱柜手扫无影灯',
+        spec: '1 米/套（共 36 米）· 196 珠/米无极调光 · 吊顶回字槽 / 电视背景 / 床头悬浮 / 橱柜无影灯',
         qty: 36,
-        unit: '米',
+        unit: '套',
         primaryRoomId: 'multifunction_room',
         referenceUnitPrice: 42,
         roomAllocations: [
-          { roomId: 'living_room', qty: 10, note: '客厅双眼皮灯槽与电视背墙' },
-          { roomId: 'dining_room', qty: 4, note: '餐边柜与岛台悬浮灯槽' },
-          { roomId: 'master_bedroom', qty: 8, note: '床头洗墙与衣柜感应灯槽' },
-          { roomId: 'multifunction_room', qty: 6, note: '抬高地台与展柜氛围灯带' },
-          { roomId: 'bedroom_2', qty: 3, note: '次卧衣柜与书桌灯带' },
-          { roomId: 'kitchen', qty: 3, note: '吊柜底部台面无影补光' },
-          { roomId: 'master_bath', qty: 1, note: '主卫镜柜底部柔光' },
-          { roomId: 'public_bath', qty: 1, note: '公卫镜柜底部柔光' },
+          { roomId: 'living_room', qty: 10, note: '客厅双眼皮灯槽与电视背墙（10 米）' },
+          { roomId: 'dining_room', qty: 4, note: '餐边柜与岛台悬浮灯槽（4 米）' },
+          { roomId: 'master_bedroom', qty: 8, note: '床头洗墙与衣柜感应灯槽（8 米）' },
+          { roomId: 'multifunction_room', qty: 6, note: '抬高地台与展柜氛围灯带（6 米）' },
+          { roomId: 'bedroom_2', qty: 3, note: '次卧衣柜与书桌灯带（3 米）' },
+          { roomId: 'kitchen', qty: 3, note: '吊柜底部台面无影补光（3 米）' },
+          { roomId: 'master_bath', qty: 1, note: '主卫镜柜底部柔光（1 米）' },
+          { roomId: 'public_bath', qty: 1, note: '公卫镜柜底部柔光（1 米）' },
         ],
       },
       {
@@ -130,12 +138,13 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'lighting',
         systemName: '无主灯控',
         brand: 'Yeelight',
-        productName: 'Yeelight 60W 智能调光驱动电源与配件',
-        spec: '24V 恒压无频闪深度调光 · 含嵌入式型材铝槽与接头',
+        catalogSku: 'XLSX-CLEAN-0034',
+        productName: 'Yeelight A1 智能电源驱动 60W',
+        spec: '单台 60W 24V 恒压无频闪深度调光驱动（官方计量单位：盏）',
         qty: 6,
-        unit: '套',
+        unit: '盏',
         primaryRoomId: 'living_room',
-        referenceUnitPrice: 146,
+        referenceUnitPrice: 159,
         roomAllocations: [
           { roomId: 'living_room', qty: 2, note: '客厅主槽与电视墙独立驱动' },
           { roomId: 'dining_room', qty: 1, note: '餐区与双卫镜柜供电回路' },
@@ -151,6 +160,7 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'switch',
         systemName: '中控智屏',
         brand: '小米',
+        catalogSku: 'XIAOMI-CONTROL-PANEL-MAX',
         productName: 'Xiaomi 智能中控屏 Max（10寸）',
         spec: '客餐厅中心位横屏总控 · 内置小爱语音与全屋情景/暖通/安防一屏掌控',
         qty: 1,
@@ -164,6 +174,7 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'switch',
         systemName: '中控智屏',
         brand: '小米',
+        catalogSku: 'XIAOMI-CONTROL-PANEL',
         productName: 'Xiaomi 智能中控屏（4寸86盒）',
         spec: '标准 86 盒直装 · 3 路继电器控灯 + 语音对讲 + 温湿度状态显示',
         qty: 2,
@@ -176,16 +187,17 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         ],
       },
 
-      // ── 3. 智能开关（单/双/三/四开严格分 4 行，合计 12 只）──
+      // ── 3. 智能开关（单/双/三/四开严格分 4 行，合计 12 个）──
       {
         id: 'mj-sw-1',
         subsystem: 'switch',
         systemName: '智能开关',
         brand: '小米',
+        catalogSku: 'MI-SWITCH-1G-NEUTRAL',
         productName: '小米智能开关（零火单开）',
         spec: '零火稳定供电 · 支持转无线情景模式 · 防误关智能灯',
         qty: 4,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'master_bath',
         referenceUnitPrice: 139,
         roomAllocations: [
@@ -200,10 +212,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'switch',
         systemName: '智能开关',
         brand: '小米',
+        catalogSku: 'MI-SWITCH-2G-NEUTRAL',
         productName: '小米智能开关（零火双开）',
         spec: '零火版 · 双路独立继电器 · 哑光抗指纹微动按键',
         qty: 3,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'kitchen',
         referenceUnitPrice: 159,
         roomAllocations: [
@@ -217,10 +230,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'switch',
         systemName: '智能开关',
         brand: '领普',
-        productName: '领普智能开关（零火三开）',
+        catalogSku: 'LINPTECH-SWITCH-3G-NEUTRAL',
+        productName: '领普墙壁开关（零火三开）',
         spec: '极简大面板零火三键 · 凌动/无线双模式 · 毫秒级响应',
         qty: 3,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'dining_room',
         referenceUnitPrice: 179,
         roomAllocations: [
@@ -234,10 +248,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'switch',
         systemName: '智能开关',
         brand: '领普',
-        productName: '领普智能开关（零火四开情景）',
+        catalogSku: 'LINPTECH-SWITCH-4G-NEUTRAL',
+        productName: '领普墙壁开关（零火四开情景）',
         spec: '四键情景大面板 · 玄关一键归家/离家 + 客厅会客/影院直切',
         qty: 2,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'entrance_art',
         referenceUnitPrice: 209,
         roomAllocations: [
@@ -252,17 +267,18 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'curtain',
         systemName: '电动窗帘',
         brand: '领普',
+        catalogSku: 'LINPTECH-OFFICIAL-C4',
         productName: '领普智能窗帘电机 C4',
-        spec: '24dB 静音直流电机 · 遇阻即停 · 停电手拉 · 客厅/主卧双轨 + 次卧/多功能房单轨',
+        spec: '24dB 静音直流电机 · 对应 3D 4 组窗帘洞口（客/主卧双轨×2 + 次卧/多功能房单轨×1）',
         qty: 6,
-        unit: '台',
+        unit: '套',
         primaryRoomId: 'living_room',
         referenceUnitPrice: 399,
         roomAllocations: [
-          { roomId: 'living_room', qty: 2, note: '全景落地窗布+纱双轨' },
-          { roomId: 'master_bedroom', qty: 2, note: '主卧飘窗布+纱双轨' },
-          { roomId: 'multifunction_room', qty: 1, note: '东窗单轨电机' },
-          { roomId: 'bedroom_2', qty: 1, note: '次卧单轨电机' },
+          { roomId: 'living_room', qty: 2, note: '全景落地窗布+纱双轨（WIN_LIVING）' },
+          { roomId: 'master_bedroom', qty: 2, note: '主卧飘窗布+纱双轨（WIN_MASTER）' },
+          { roomId: 'multifunction_room', qty: 1, note: '东窗单轨电机（WIN_MULTI）' },
+          { roomId: 'bedroom_2', qty: 1, note: '次卧单轨电机（WIN_BED2）' },
         ],
       },
       {
@@ -270,8 +286,9 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'curtain',
         systemName: '电动窗帘',
         brand: '定制',
+        catalogNote: '定制轨道辅材 · 按实测窗宽米数核算，非标准商品 SKU',
         productName: '定制静音铝合金窗帘轨道',
-        spec: '按实测米数计价 · 电泳加厚铝材 · 含静音纳米滑轮与传动皮带',
+        spec: '定制轨道辅材 · 按实测窗宽米数核算（非标准商品 SKU）· 电泳加厚铝材配静音滑轮',
         qty: 18,
         unit: '米',
         primaryRoomId: 'living_room',
@@ -290,10 +307,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'sensor',
         systemName: '传感安防',
         brand: '领普',
-        productName: '领普顶装毫米波存在传感器（窄边框）',
+        catalogSku: 'XLSX-CLEAN-0369',
+        productName: '领普顶装人体存在传感器（窄边框）',
         spec: '24GHz 呼吸级静止识别 · 220V 嵌入式吸顶免换电池 · 人来灯亮人走缓灭',
         qty: 5,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'entrance_art',
         referenceUnitPrice: 278,
         roomAllocations: [
@@ -309,10 +327,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'sensor',
         systemName: '传感安防',
         brand: '领普',
-        productName: '领普水浸传感器 RS1BB',
+        catalogSku: 'LINPTECH-OFFICIAL-RS1BB',
+        productName: '领普水浸及雨水传感器 RS1BB',
         spec: 'IP67 级防水探针 · 橱柜水槽与洗衣机区浸水 1 秒本地告警推送',
         qty: 2,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'kitchen',
         referenceUnitPrice: 42,
         roomAllocations: [
@@ -325,10 +344,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'sensor',
         systemName: '传感安防',
         brand: '小米',
+        catalogSku: 'MI-SMOKE-ALARM-2',
         productName: '小米烟雾报警器 2',
         spec: '国家消防认证 · 高分贝本地声光蜂鸣 + 中控屏远程联动预警',
         qty: 1,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'kitchen',
         referenceUnitPrice: 149,
         roomAllocations: [{ roomId: 'kitchen', qty: 1, note: '厨房吊顶火灾烟雾监测' }],
@@ -338,10 +358,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'sensor',
         systemName: '传感安防',
         brand: '小米',
+        catalogSku: 'MI-DOOR-SENSOR-2',
         productName: '小米门窗传感器 2',
         spec: '霍尔磁感应 + 光照检测 · 联动开窗关空调与离家布防入侵提醒',
         qty: 2,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'living_room',
         referenceUnitPrice: 59,
         roomAllocations: [
@@ -356,6 +377,7 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'hvac',
         systemName: '暖通地暖',
         brand: '苏米',
+        catalogSku: 'SUMI-MESH2-0-4',
         productName: '苏米中央空调控制器 Mesh 2.0（多联机 VRF 网关）',
         spec: '直连大金/日立/格力/美的等主流多联机 485 总线 · 接管全屋内机分区控温',
         qty: 1,
@@ -369,10 +391,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'heating',
         systemName: '暖通地暖',
         brand: '苏米',
-        productName: '苏米三合一智能温控器（含水地暖执行器）',
-        spec: '86 盒玻璃面板 · 分室控温 + 离家低温防冻节能 + 飘雪自动预热',
+        catalogSku: 'SUMI-MESH2-0-5',
+        productName: '苏米温控器 Mesh 2.0（三合一分室地暖温控）',
+        spec: '86 盒玻璃面板 · 5 区独立控温 + 离家低温防冻节能 + 飘雪自动预热',
         qty: 5,
-        unit: '区',
+        unit: '个',
         primaryRoomId: 'master_bedroom',
         referenceUnitPrice: 299,
         roomAllocations: [
@@ -390,7 +413,8 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'wifi',
         systemName: '全屋网络',
         brand: 'H3C',
-        productName: 'H3C 小贝 BR3000W AC 一体路由',
+        catalogSku: 'H3C-BR3000W',
+        productName: 'H3C 小贝 BR3000W 无线路由 AC 一体机',
         spec: 'Wi-Fi 6 主路由 + 内置 AC 漫游控制器 · 统一管理全屋 AP 无缝切换',
         qty: 1,
         unit: '台',
@@ -403,19 +427,21 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'wifi',
         systemName: '全屋网络',
         brand: 'H3C',
-        productName: 'H3C Mini S8G-P 8口千兆 PoE 交换机',
-        spec: '弱电箱集中网线供电 · 8 路全千兆稳定驱动全部吸顶与面板 AP',
+        catalogSku: 'H3C-MINI-S8G-P',
+        productName: 'H3C Mini S8G-P PoE 交换机',
+        spec: '内置于玄关弱电箱（mep_weak_box）· 8 路全千兆稳定驱动全部吸顶与面板 AP',
         qty: 1,
         unit: '台',
         primaryRoomId: 'entrance_art',
         referenceUnitPrice: 349,
-        roomAllocations: [{ roomId: 'entrance_art', qty: 1, note: '玄关弱电箱内 PoE 集中供电' }],
+        roomAllocations: [{ roomId: 'entrance_art', qty: 1, note: '内置于玄关 3D 弱电箱集中供电' }],
       },
       {
         id: 'mj-net-ceiling-ap',
         subsystem: 'wifi',
         systemName: '全屋网络',
         brand: 'H3C',
+        catalogSku: 'H3C-BE1800-CEILING',
         productName: 'H3C 小贝 BE1800 吸顶 AP',
         spec: '吊顶隐形双频 Wi-Fi · PoE 单线供电 · 覆盖客餐厅与厨房西翼核心区',
         qty: 2,
@@ -432,6 +458,7 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'wifi',
         systemName: '全屋网络',
         brand: 'H3C',
+        catalogSku: 'H3C-BA3000L',
         productName: 'H3C 小贝 BA3000L 面板 AP',
         spec: '86 盒入墙超薄千兆 Wi-Fi 6 面板 · 卧室与玄关零穿墙死角满格覆盖',
         qty: 4,
@@ -452,6 +479,7 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'lock',
         systemName: '门锁中枢',
         brand: '小米',
+        catalogSku: 'MI-LOCK-4-PRO',
         productName: '小米智能门锁 4 Pro（3D 人脸）',
         spec: '3D 结构光人脸 + 掌静脉 + 室内猫眼大屏 · 开锁即触发玄关归家剧本',
         qty: 1,
@@ -465,6 +493,7 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'gateway',
         systemName: '门锁中枢',
         brand: '小米',
+        catalogSku: 'XIAOMI-GATEWAY-ZHONGSHU',
         productName: '小米中枢网关（本地边缘中枢）',
         spec: 'RJ45 有线直连 · 断外网仍稳定执行本地自动化与全屋蓝牙 Mesh 调度',
         qty: 1,
@@ -510,8 +539,9 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'lighting',
         systemName: '无主灯控',
         brand: 'Yeelight Pro',
-        productName: 'Yeelight T4 3.0 智能筒射灯（Ra99）',
-        spec: '博物馆级 Ra99 显色 · 极深防眩黑光杯 · 0.1% 深度丝滑调光',
+        catalogSku: 'XLSX-CLEAN-0070',
+        productName: 'Yeelight T4 3.0 智能筒灯（12W / Ra99）',
+        spec: '博物馆级 Ra99 显色 · 普瑞芯片 50° 哑黑防眩杯 · 0.1% 深度丝滑调光',
         qty: 22,
         unit: '盏',
         primaryRoomId: 'living_room',
@@ -534,21 +564,22 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'lighting',
         systemName: '无主灯控',
         brand: 'Yeelight Pro',
-        productName: 'Yeelight A1 COB 608珠灯带（24V）',
-        spec: '高密度 608 珠/米无颗粒光斑 · 2700K–6500K 柔和线性洗墙',
+        catalogSku: 'XLSX-CLEAN-0033',
+        productName: 'Yeelight A1 COB 608珠灯带（24V / Ra97）',
+        spec: '1 米/套（共 36 米）· 高密度 608 珠/米无颗粒光斑 · 2700K–6500K 柔和线性洗墙',
         qty: 36,
-        unit: '米',
+        unit: '套',
         primaryRoomId: 'multifunction_room',
         referenceUnitPrice: 42,
         roomAllocations: [
-          { roomId: 'living_room', qty: 10, note: '客厅悬浮吊顶与电视墙灯槽' },
-          { roomId: 'dining_room', qty: 4, note: '岛台与餐边柜线性光带' },
-          { roomId: 'master_bedroom', qty: 8, note: '主卧床头与衣帽间展柜' },
-          { roomId: 'multifunction_room', qty: 6, note: '地台悬浮与书架线性光' },
-          { roomId: 'bedroom_2', qty: 3, note: '次卧衣柜与学习区灯带' },
-          { roomId: 'kitchen', qty: 3, note: '吊柜底部台面补光' },
-          { roomId: 'master_bath', qty: 1, note: '主卫镜柜氛围灯带' },
-          { roomId: 'public_bath', qty: 1, note: '公卫镜柜氛围灯带' },
+          { roomId: 'living_room', qty: 10, note: '客厅悬浮吊顶与电视墙灯槽（10 米）' },
+          { roomId: 'dining_room', qty: 4, note: '岛台与餐边柜线性光带（4 米）' },
+          { roomId: 'master_bedroom', qty: 8, note: '主卧床头与衣帽间展柜（8 米）' },
+          { roomId: 'multifunction_room', qty: 6, note: '地台悬浮与书架线性光（6 米）' },
+          { roomId: 'bedroom_2', qty: 3, note: '次卧衣柜与学习区灯带（3 米）' },
+          { roomId: 'kitchen', qty: 3, note: '吊柜底部台面补光（3 米）' },
+          { roomId: 'master_bath', qty: 1, note: '主卫镜柜氛围灯带（1 米）' },
+          { roomId: 'public_bath', qty: 1, note: '公卫镜柜氛围灯带（1 米）' },
         ],
       },
       {
@@ -556,12 +587,13 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'lighting',
         systemName: '无主灯控',
         brand: 'Yeelight Pro',
-        productName: 'Yeelight Pro 100W 深度调光驱动电源与铝槽',
-        spec: 'Pro 蓝牙网关协议 · 缓亮缓灭电影级渐暗曲线 · 含预埋铝槽套件',
+        catalogSku: 'XLSX-CLEAN-0035',
+        productName: 'Yeelight A1 智能电源驱动 150W',
+        spec: '单台 150W 大功率深度调光驱动 · 电影级缓亮缓灭曲线（官方计量单位：盏）',
         qty: 6,
-        unit: '套',
+        unit: '盏',
         primaryRoomId: 'living_room',
-        referenceUnitPrice: 228,
+        referenceUnitPrice: 352,
         roomAllocations: [
           { roomId: 'living_room', qty: 2, note: '客厅主槽与电视墙独立驱动' },
           { roomId: 'dining_room', qty: 1, note: '餐区与双卫镜柜驱动' },
@@ -577,6 +609,7 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'switch',
         systemName: '中控智屏',
         brand: 'Aqara',
+        catalogSku: 'AQ-MAGIC-S1-PLUS',
         productName: 'Aqara 妙控屏 S1 Plus（全景中控屏）',
         spec: '6.9 寸全面屏 + 接近唤醒 + 3 路控灯 · 原生接入 Apple Home 与全屋可视化总控',
         qty: 1,
@@ -590,10 +623,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'switch',
         systemName: '中控智屏',
         brand: 'Aqara',
+        catalogSku: 'AQARA-妙控开关-S1E',
         productName: 'Aqara 妙控开关 S1E（4寸触控屏）',
         spec: '标准 86 盒直装 · 3 路实体负载 + 6 组无线情景卡片 + 自定义主题',
         qty: 2,
-        unit: '台',
+        unit: '个',
         primaryRoomId: 'master_bedroom',
         referenceUnitPrice: 289,
         roomAllocations: [
@@ -602,18 +636,19 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         ],
       },
 
-      // ── 3. 智能开关（Aqara H1 Pro 单/双/三/四键严格分 4 行，合计 12 只）──
+      // ── 3. 智能开关（Aqara H1 Pro 单/双/三键 + S1E 情景主控严格分 4 行，合计 12 个）──
       {
         id: 'aq-sw-1',
         subsystem: 'switch',
         systemName: '智能开关',
         brand: 'Aqara',
-        productName: 'Aqara H1 Pro 零火单键开关（AG 磨砂玻璃）',
+        catalogSku: 'AQARA-智能墙壁开关-H1-PRO-零火-单键版',
+        productName: 'Aqara 智能墙壁开关 H1 Pro（零火·单键版）',
         spec: 'Zigbee 3.0 极速本地响应 · 火星技术防断电 · AG 亲肤防眩玻璃面板',
         qty: 4,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'master_bath',
-        referenceUnitPrice: 259,
+        referenceUnitPrice: 489,
         roomAllocations: [
           { roomId: 'master_bedroom', qty: 1, note: '主卧床头控光' },
           { roomId: 'bedroom_2', qty: 1, note: '次卧床头控光' },
@@ -626,12 +661,13 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'switch',
         systemName: '智能开关',
         brand: 'Aqara',
-        productName: 'Aqara H1 Pro 零火双键开关（AG 磨砂玻璃）',
+        catalogSku: 'AQARA-智能墙壁开关-H1-PRO-零火-双键版',
+        productName: 'Aqara 智能墙壁开关 H1 Pro（零火·双键版）',
         spec: 'Zigbee 3.0 双路继电器 · 电量统计与安全过温保护',
         qty: 3,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'kitchen',
-        referenceUnitPrice: 279,
+        referenceUnitPrice: 499,
         roomAllocations: [
           { roomId: 'bedroom_2', qty: 1, note: '次卧门口双控' },
           { roomId: 'kitchen', qty: 1, note: '厨房门口双控' },
@@ -643,12 +679,13 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'switch',
         systemName: '智能开关',
         brand: 'Aqara',
-        productName: 'Aqara H1 Pro 零火三键开关（AG 磨砂玻璃）',
+        catalogSku: 'AQ-H1PRO-3G-NEUTRAL',
+        productName: 'Aqara 智能墙壁开关 H1 Pro 三键零火',
         spec: 'Zigbee 3.0 三路负载 · 支持无线情景模式与渐变微光指示',
         qty: 3,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'dining_room',
-        referenceUnitPrice: 299,
+        referenceUnitPrice: 429,
         roomAllocations: [
           { roomId: 'dining_room', qty: 1, note: '餐厅岛台三路控光' },
           { roomId: 'master_bedroom', qty: 1, note: '主卧入口三路控光' },
@@ -660,12 +697,13 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'switch',
         systemName: '智能开关',
         brand: 'Aqara',
-        productName: 'Aqara H1 Pro 零火四键情景开关',
-        spec: '四键金属质感/AG 玻璃情景联排 · 一键触发全屋归家、影院与离家布防',
+        catalogSku: 'AQARA-妙控开关-S1E',
+        productName: 'Aqara 妙控开关 S1E（情景主控）',
+        spec: '3 路零火继电器 + 6 无线情景键 · 客厅与玄关一键触发归家、影院与离家布防',
         qty: 2,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'entrance_art',
-        referenceUnitPrice: 349,
+        referenceUnitPrice: 289,
         roomAllocations: [
           { roomId: 'living_room', qty: 1, note: '客厅情景主控' },
           { roomId: 'entrance_art', qty: 1, note: '玄关一键归家/离家' },
@@ -678,26 +716,28 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'curtain',
         systemName: '电动窗帘',
         brand: 'Aqara',
-        productName: 'Aqara 窗帘电机 C2（旗舰静音版）',
-        spec: '大扭力 2.0N·m 静音直驱 · 支持自定义开合比例与日出曲线缓缓唤醒',
+        catalogSku: 'AQARA-智能窗帘电机-C2',
+        productName: 'Aqara 智能窗帘电机 C2',
+        spec: '大扭力 2.0N·m 静音直驱 · 对应 3D 4 组窗帘洞口（客/主卧双轨×2 + 次卧/多功能房单轨×1）',
         qty: 6,
-        unit: '台',
+        unit: '个',
         primaryRoomId: 'living_room',
         referenceUnitPrice: 819,
         roomAllocations: [
-          { roomId: 'living_room', qty: 2, note: '客厅落地窗布+纱双轨' },
-          { roomId: 'master_bedroom', qty: 2, note: '主卧飘窗布+纱双轨' },
-          { roomId: 'multifunction_room', qty: 1, note: '多功能房单轨电机' },
-          { roomId: 'bedroom_2', qty: 1, note: '次卧单轨电机' },
+          { roomId: 'living_room', qty: 2, note: '客厅落地窗布+纱双轨（WIN_LIVING）' },
+          { roomId: 'master_bedroom', qty: 2, note: '主卧飘窗布+纱双轨（WIN_MASTER）' },
+          { roomId: 'multifunction_room', qty: 1, note: '多功能房单轨电机（WIN_MULTI）' },
+          { roomId: 'bedroom_2', qty: 1, note: '次卧单轨电机（WIN_BED2）' },
         ],
       },
       {
         id: 'aq-curtain-track',
         subsystem: 'curtain',
         systemName: '电动窗帘',
-        brand: 'Aqara',
+        brand: '定制',
+        catalogNote: '定制轨道辅材 · 按实测窗宽米数核算，非标准商品 SKU',
         productName: '定制静音铝合金窗帘轨道（重型顺滑款）',
-        spec: '按实测米数定制 · 降噪静音纳米走珠 · 适配高垂感厚遮光帘',
+        spec: '定制轨道辅材 · 按实测窗宽米数核算（非标准商品 SKU）· 静音纳米走珠适配厚遮光帘',
         qty: 18,
         unit: '米',
         primaryRoomId: 'living_room',
@@ -716,10 +756,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'sensor',
         systemName: '传感安防',
         brand: 'Aqara',
-        productName: 'Aqara 人体存在传感器 FP2（毫米波分区定位）',
+        catalogSku: 'AQ-PRESENCE-FP2',
+        productName: '绿米人体传感器 FP2（毫米波分区定位）',
         spec: '60GHz 毫米波雷达 · 最多划分 30 个微区域 + 多目标追踪 + 原生 HomeKit',
         qty: 5,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'living_room',
         referenceUnitPrice: 599,
         roomAllocations: [
@@ -735,10 +776,11 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'sensor',
         systemName: '传感安防',
         brand: 'Aqara',
+        catalogSku: 'AQ-WATER-T1',
         productName: 'Aqara 水浸传感器 T1',
         spec: 'IP67 级防护 · 0.5mm 积水触发声光报警并联动远程告警',
         qty: 2,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'kitchen',
         referenceUnitPrice: 119,
         roomAllocations: [
@@ -750,26 +792,28 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         id: 'aq-sensor-smoke',
         subsystem: 'sensor',
         systemName: '传感安防',
-        brand: 'Aqara',
-        productName: 'Aqara 烟雾报警器（Zigbee 本地联动）',
-        spec: '多网关群组联动蜂鸣 · 异常自动点亮逃生照明并推送手机预警',
+        brand: '小米',
+        catalogSku: 'MI-SMOKE-ALARM-2',
+        productName: '小米烟雾报警器 2（跨生态联防）',
+        spec: '国家消防认证 · 通过 Matter / 本地联动接入，异常触发声光告警与逃生照明',
         qty: 1,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'kitchen',
-        referenceUnitPrice: 219,
+        referenceUnitPrice: 149,
         roomAllocations: [{ roomId: 'kitchen', qty: 1, note: '厨房吊顶烟雾预警' }],
       },
       {
         id: 'aq-sensor-contact',
         subsystem: 'sensor',
         systemName: '传感安防',
-        brand: 'Aqara',
-        productName: 'Aqara 门窗传感器 P2（Matter / Thread）',
-        spec: '超低延迟 Thread 直连 · 开窗自动停空调与周界安防告警',
+        brand: '小米',
+        catalogSku: 'MI-DOOR-SENSOR-2',
+        productName: '小米门窗传感器 2（跨生态联动）',
+        spec: '霍尔磁感应 + 光照检测 · 跨生态桥接开窗自动停空调与周界安防告警',
         qty: 2,
-        unit: '只',
+        unit: '个',
         primaryRoomId: 'living_room',
-        referenceUnitPrice: 169,
+        referenceUnitPrice: 59,
         roomAllocations: [
           { roomId: 'entrance_art', qty: 1, note: '入户门状态监测' },
           { roomId: 'living_room', qty: 1, note: '客厅落地窗节能联动' },
@@ -782,6 +826,7 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'hvac',
         systemName: '暖通地暖',
         brand: '苏米',
+        catalogSku: 'SUMI-VRF-PRO',
         productName: '苏米 VRF 空调网关 Pro（多联机 485 总线）',
         spec: '专业多联机 485 总线桥接 · 原生支持 HomeKit 与全屋分区恒温调度',
         qty: 1,
@@ -794,13 +839,14 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         id: 'aq-heating-zone',
         subsystem: 'heating',
         systemName: '暖通地暖',
-        brand: 'Aqara',
-        productName: 'Aqara 分室水地暖温控器与电热执行器套装',
-        spec: 'Zigbee 3.0 本地温控 · 分集水器精准阀控 · 支持日程预热与节能曲线',
+        brand: '苏米',
+        catalogSku: 'SUMI-MESH2-0-5',
+        productName: '苏米温控器 Mesh 2.0（三合一分室地暖温控）',
+        spec: '86 盒玻璃面板 · 与 VRF 网关协同分室水地暖控温，支持 Matter / 跨生态接入',
         qty: 5,
-        unit: '区',
+        unit: '个',
         primaryRoomId: 'master_bedroom',
-        referenceUnitPrice: 499,
+        referenceUnitPrice: 299,
         roomAllocations: [
           { roomId: 'living_room', qty: 1, note: '客厅水地暖独立温控' },
           { roomId: 'dining_room', qty: 1, note: '餐厅水地暖独立温控' },
@@ -816,7 +862,8 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'wifi',
         systemName: '全屋网络',
         brand: '锐捷',
-        productName: '锐捷 PoE AC 网关 RG-EG210G-P V2',
+        catalogSku: 'RUIJIE-EG210G-P-V2',
+        productName: '锐捷 PoE 网关 RG-EG210G-P V2',
         spec: '企业级 10 口千兆路由 + 内置 AC 控制器 + 8 口 PoE 供电，带机量 200+',
         qty: 1,
         unit: '台',
@@ -829,19 +876,23 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'wifi',
         systemName: '全屋网络',
         brand: '锐捷',
-        productName: '锐捷 8口千兆 PoE+ 扩展交换机 RG-ES209GC-P',
-        spec: '弱电箱冗余千兆 PoE+ 端口扩展 · 保障全部 Wi-Fi 7 AP 与中控有线回程',
+        catalogSku: 'RUIJIE-ES205GC-P-E',
+        productName: '锐捷 5口千兆 PoE 交换机 RG-ES205GC-P-E',
+        spec: '内置于玄关弱电箱（mep_weak_box）· 扩展千兆 PoE 端口保障 Wi-Fi 7 AP 与中控回程',
         qty: 1,
         unit: '台',
         primaryRoomId: 'entrance_art',
-        referenceUnitPrice: 489,
-        roomAllocations: [{ roomId: 'entrance_art', qty: 1, note: '玄关弱电箱 PoE+ 扩展交换' }],
+        referenceUnitPrice: 520,
+        roomAllocations: [
+          { roomId: 'entrance_art', qty: 1, note: '内置于玄关 3D 弱电箱 PoE 扩展' },
+        ],
       },
       {
         id: 'aq-net-ceiling-ap',
         subsystem: 'wifi',
         systemName: '全屋网络',
         brand: '锐捷',
+        catalogSku: 'RUIJIE-EAP272-MG',
         productName: '锐捷 Wi-Fi 7 吸顶 AP RG-EAP272(MG)',
         spec: '2.5G 上行双频 Wi-Fi 7 · 毫秒级 AI 漫游 · 覆盖客餐厅与西翼核心区',
         qty: 2,
@@ -858,7 +909,8 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'wifi',
         systemName: '全屋网络',
         brand: '锐捷',
-        productName: '锐捷企业级面板 AP RG-AP180-L-A V3',
+        catalogSku: 'RUIJIE-AP180-L-A-V3',
+        productName: '锐捷 企业级面板 AP RG-AP180-L-A V3',
         spec: '商用级 86 入墙双频面板 AP · 带下方千兆网口 · 卧室满格高速不掉线',
         qty: 4,
         unit: '台',
@@ -878,6 +930,7 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'lock',
         systemName: '门锁中枢',
         brand: 'Aqara',
+        catalogSku: 'AQ-D200I',
         productName: 'Aqara 智能门锁 D200i（3D 结构光人脸）',
         spec: '3D 人脸 + 原生 Apple 家庭钥匙（iPhone/Watch 一碰即开）+ 推拉全自动',
         qty: 1,
@@ -891,6 +944,7 @@ export const QUOTE_ECOSYSTEM_PLANS: readonly QuoteEcosystemPlan[] = [
         subsystem: 'gateway',
         systemName: '门锁中枢',
         brand: 'Aqara',
+        catalogSku: 'AQARA-HUB-M3',
         productName: 'Aqara 网关 M3（方舟本地中枢）',
         spec: 'Matter Controller + Thread 边界路由 + Zigbee 3.0 + 红外遥控 · 断网容灾',
         qty: 1,
@@ -1085,6 +1139,263 @@ export const LINKABLE_HOME_APPLIANCES: readonly LinkableHomeAppliance[] = [
   },
 ] as const
 
+export type SceneBindingKind =
+  | 'point_item'
+  | 'curtain_opening_group'
+  | 'enclosure_mount'
+  | 'opening_lock'
+
+export interface SceneEntityBinding {
+  /** 对应 twin-3d/src/demos/referenceResidence.ts 中的真实实体 ID（item.id 或 opening.id） */
+  sceneEntityId: string
+  /** 对应 3D 场景中的房间 ID */
+  roomId: string
+  /** 绑定方式：点位一对一 / 窗洞单双轨电机组 / 弱电箱内嵌承载 / 入户门洞智能锁 */
+  bindingKind: SceneBindingKind
+  /** 该 3D 实体对应的报价硬件件数（如双轨窗洞 = 2 台电机，单轨窗洞 = 1 台电机） */
+  units: number
+  /** 简明工程说明 */
+  note: string
+}
+
+/**
+ * 示范户型（reference_residence_110）报价行后缀到 3D 实景实体的确定性映射表。
+ * 两套生态（mj-* / aq-*）共享同一套物理建筑与 3D 场景点位，确保 12 开关、3 智屏、
+ * 7 无线 Wi-Fi 节点、1 台弱电箱内 PoE 交换机、4 组窗洞（2 双轨 + 2 单轨 = 6 台窗帘电机）
+ * 与 1 套入户智能锁均可被单测与独立验收脚本机器复核。
+ */
+export const SCENE_ENTITY_BINDINGS_BY_LINE_SUFFIX: Readonly<
+  Record<string, readonly SceneEntityBinding[]>
+> = {
+  '-panel-10': [
+    {
+      sceneEntityId: 'mep_living_panel_10',
+      roomId: 'dining_room',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '客餐厅中心位 10 寸总控屏',
+    },
+  ],
+  '-panel-4': [
+    {
+      sceneEntityId: 'mep_master_panel_4',
+      roomId: 'master_bedroom',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '主卧入口 4 寸智慧屏',
+    },
+    {
+      sceneEntityId: 'mep_multi_panel_4',
+      roomId: 'multifunction_room',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '多功能房入口 4 寸智慧屏',
+    },
+  ],
+  '-sw-1': [
+    {
+      sceneEntityId: 'mep_master_bed_switch',
+      roomId: 'master_bedroom',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '主卧床头单开',
+    },
+    {
+      sceneEntityId: 'mep_bed2_bedside_switch',
+      roomId: 'bedroom_2',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '次卧床头单开',
+    },
+    {
+      sceneEntityId: 'mep_mbath_switch',
+      roomId: 'master_bath',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '主卫单开',
+    },
+    {
+      sceneEntityId: 'mep_home_switch',
+      roomId: 'homemaking_cloak',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '家政/鞋帽间单开',
+    },
+  ],
+  '-sw-2': [
+    {
+      sceneEntityId: 'mep_bed2_switch',
+      roomId: 'bedroom_2',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '次卧入口双开',
+    },
+    {
+      sceneEntityId: 'mep_kit_switch',
+      roomId: 'kitchen',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '厨房入口双开',
+    },
+    {
+      sceneEntityId: 'mep_pbath_switch',
+      roomId: 'public_bath',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '公卫双开',
+    },
+  ],
+  '-sw-3': [
+    {
+      sceneEntityId: 'mep_dining_switch',
+      roomId: 'dining_room',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '餐厅三开',
+    },
+    {
+      sceneEntityId: 'mep_master_switch',
+      roomId: 'master_bedroom',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '主卧入口三开',
+    },
+    {
+      sceneEntityId: 'mep_multi_switch',
+      roomId: 'multifunction_room',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '多功能房入口三开',
+    },
+  ],
+  '-sw-4': [
+    {
+      sceneEntityId: 'mep_living_switch',
+      roomId: 'living_room',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '客厅四开情景主控',
+    },
+    {
+      sceneEntityId: 'mep_entry_switch',
+      roomId: 'entrance_art',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '玄关四开归家/离家总控',
+    },
+  ],
+  '-curtain-motor': [
+    {
+      sceneEntityId: 'WIN_LIVING',
+      roomId: 'living_room',
+      bindingKind: 'curtain_opening_group',
+      units: 2,
+      note: '客厅 2710mm 落地窗双轨（布+纱 2 台电机，对应 3D 窗帘组 curtain_WIN_LIVING）',
+    },
+    {
+      sceneEntityId: 'WIN_MASTER',
+      roomId: 'master_bedroom',
+      bindingKind: 'curtain_opening_group',
+      units: 2,
+      note: '主卧 2065mm 飘窗双轨（布+纱 2 台电机，对应 3D 窗帘组 curtain_WIN_MASTER）',
+    },
+    {
+      sceneEntityId: 'WIN_MULTI',
+      roomId: 'multifunction_room',
+      bindingKind: 'curtain_opening_group',
+      units: 1,
+      note: '多功能房 1765mm 东窗单轨（1 台电机，对应 3D 窗帘组 curtain_WIN_MULTI）',
+    },
+    {
+      sceneEntityId: 'WIN_BED2',
+      roomId: 'bedroom_2',
+      bindingKind: 'curtain_opening_group',
+      units: 1,
+      note: '次卧 1485mm 西窗单轨（1 台电机，对应 3D 窗帘组 curtain_WIN_BED2）',
+    },
+  ],
+  '-net-router': [
+    {
+      sceneEntityId: 'mep_living_wifi_router',
+      roomId: 'living_room',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '客厅主路由 / AC 核心网关',
+    },
+  ],
+  '-net-poe': [
+    {
+      sceneEntityId: 'mep_weak_box',
+      roomId: 'entrance_art',
+      bindingKind: 'enclosure_mount',
+      units: 1,
+      note: '内置于玄关 3D 弱电信息箱（mep_weak_box），集中为全屋 6 台 AP 供电',
+    },
+  ],
+  '-net-ceiling-ap': [
+    {
+      sceneEntityId: 'mep_dining_wifi_ap',
+      roomId: 'dining_room',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '餐厅吊顶吸顶 AP',
+    },
+    {
+      sceneEntityId: 'mep_kitchen_wifi_ap',
+      roomId: 'kitchen',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '厨房/西翼过道吸顶 AP',
+    },
+  ],
+  '-net-panel-ap': [
+    {
+      sceneEntityId: 'mep_master_wifi_panel',
+      roomId: 'master_bedroom',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '主卧 86 面板 AP',
+    },
+    {
+      sceneEntityId: 'mep_multi_wifi_panel',
+      roomId: 'multifunction_room',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '多功能房 86 面板 AP',
+    },
+    {
+      sceneEntityId: 'mep_bed2_wifi_panel',
+      roomId: 'bedroom_2',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '次卧 86 面板 AP',
+    },
+    {
+      sceneEntityId: 'mep_entry_wifi_panel',
+      roomId: 'entrance_art',
+      bindingKind: 'point_item',
+      units: 1,
+      note: '玄关 86 面板 AP',
+    },
+  ],
+  '-lock': [
+    {
+      sceneEntityId: 'D_ENTRY',
+      roomId: 'entrance_art',
+      bindingKind: 'opening_lock',
+      units: 1,
+      note: '入户大门 3D 人脸智能锁（对应 3D 锁实体 lock_D_ENTRY）',
+    },
+  ],
+}
+
+export function getSceneEntityBindingsForQuoteLine(lineId: string): readonly SceneEntityBinding[] {
+  for (const [suffix, bindings] of Object.entries(SCENE_ENTITY_BINDINGS_BY_LINE_SUFFIX)) {
+    if (lineId.endsWith(suffix)) return bindings
+  }
+  return []
+}
+
 export interface AutomationScriptSpec {
   id: string
   code: string
@@ -1093,10 +1404,11 @@ export interface AutomationScriptSpec {
   trigger: string
   actions: readonly string[]
   devices: readonly string[]
-  /** 一键在 3D 场景触发对应模式/天气预览 */
+  /** 一键在 3D 场景触发对应模式/天气或精确设备指令序列预览 */
   previewMode?: HomeModeId
   previewTimeOfDay?: TimeOfDayId
   previewWeather?: HomeWeatherId
+  previewCommands?: readonly Twin3dDeviceCommand[]
   focusRoomId: string
   previewLabel: string
 }
@@ -1149,10 +1461,17 @@ export const AUTOMATION_SCRIPTS: readonly AutomationScriptSpec[] = [
       '人员离开 3 分钟后平滑缓灭归暗',
     ],
     devices: ['顶装毫米波存在传感器', '低压调光驱动与灯带', '本地边缘中枢网关'],
-    previewMode: 'home',
     previewTimeOfDay: 'night',
+    previewCommands: [
+      { type: 'scene', sceneId: 'night' },
+      { type: 'light', id: 'light_master_bath', on: true, brightness: 20, kelvin: 2700 },
+      { type: 'light', id: 'light_public_bath', on: true, brightness: 20, kelvin: 2700 },
+      { type: 'light_strip', id: 'strip_bed_headboard', on: true, brightness: 20, kelvin: 2700 },
+      { type: 'baseboard', on: true, brightness: 20 },
+      { type: 'security.presence', id: 'presence_master_bedroom', occupied: true },
+    ],
     focusRoomId: 'master_bedroom',
-    previewLabel: '3D 聚焦主卧夜景',
+    previewLabel: '3D 演示柔和起夜（20% 微光）',
   },
   {
     id: 'script-away-guard',
@@ -1182,8 +1501,15 @@ export const AUTOMATION_SCRIPTS: readonly AutomationScriptSpec[] = [
       '烟雾告警时自动拉亮厨房与玄关逃生照明并启动抽排',
     ],
     devices: ['水浸传感器', '烟雾报警器', '10 寸中控屏', '本地边缘中枢网关', '抽油烟机'],
+    previewCommands: [
+      { type: 'security.hazard', id: 'leak_kitchen', triggered: true },
+      { type: 'security.hazard', id: 'smoke_kitchen', triggered: true },
+      { type: 'light', id: 'light_kitchen', on: true, brightness: 100, kelvin: 4500 },
+      { type: 'light', id: 'light_entrance_art', on: true, brightness: 100, kelvin: 4500 },
+      { type: 'appliance', id: 'appliance_kit_hood', on: true, mode: 'boost' },
+    ],
     focusRoomId: 'kitchen',
-    previewLabel: '3D 定位厨卫安防',
+    previewLabel: '3D 演示厨卫水浸/烟感告警',
   },
   {
     id: 'script-climate-eco',

@@ -980,19 +980,47 @@ export function CasaSerraHome({
       if (script.previewTimeOfDay) {
         setActiveTimeOfDay(script.previewTimeOfDay)
       }
-      if (script.previewWeather) {
+      if (script.previewCommands && script.previewCommands.length > 0) {
+        setSelectedPoint(null)
+        pendingCommandsRef.current = [...script.previewCommands]
+        pendingTelemetryRef.current = weatherPreset.telemetry
+        setCommandSyncSeq((v) => v + 1)
+        if (script.id === 'script-gentle-night') {
+          setQuickDevices((prev) => ({
+            ...prev,
+            curtain: false,
+            ac: false,
+            purifier: false,
+            switch_panel: true,
+          }))
+        } else if (script.id === 'script-kitchen-safety') {
+          setQuickDevices((prev) => ({
+            ...prev,
+            hood: true,
+          }))
+        }
+        if (script.focusRoomId) {
+          handleFocusRoom(script.focusRoomId)
+        } else if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
+          scrollToProgress(1.0)
+        }
+      } else if (script.previewWeather) {
         handleSelectWeather(script.previewWeather)
       } else if (script.previewMode) {
         handleSelectMode(script.previewMode)
       } else if (script.focusRoomId) {
         handleFocusRoom(script.focusRoomId)
       }
-      if (script.id === 'script-gentle-night' && script.focusRoomId) {
-        handleFocusRoom(script.focusRoomId)
-      }
       showToast(`已启动「${script.title}」3D 自动化预览 · ${script.previewLabel}`)
     },
-    [handleFocusRoom, handleSelectMode, handleSelectWeather, showToast],
+    [
+      handleFocusRoom,
+      handleSelectMode,
+      handleSelectWeather,
+      scrollToProgress,
+      showToast,
+      weatherPreset.telemetry,
+    ],
   )
 
   const handleLoadingProgress = useCallback((msg: Twin3dOutboundLoadingProgress) => {
