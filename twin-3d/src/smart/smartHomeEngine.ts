@@ -714,9 +714,9 @@ export function applySmartScene(
       return {
         ...l,
         on: lit,
-        brightness: rt === 'master_bedroom' ? 62 : 84,
-        // 默认中性柔和白光（3800K~4200K），避免整体发黄发闷；用户可随时在细调条切 2700K 暖光
-        kelvin: rt === 'master_bedroom' ? 3500 : 4100,
+        // 无主灯暖光层次：客餐厅 3000K 主次分明、玄关 2900K 迎宾、主卧 2750K 静谧温润（杜绝大面积发白过曝）
+        brightness: rt === 'master_bedroom' ? 54 : rt === 'entry' ? 66 : 74,
+        kelvin: rt === 'master_bedroom' ? 2750 : rt === 'entry' ? 2900 : 3000,
       };
     }
     if (sceneId === 'warm_vibe') {
@@ -829,11 +829,11 @@ export function applySmartScene(
   // 无主灯与暖居/起夜场景轻启床底与低位踢脚线暖光氛围，影院与离家保持关闭
   const nextStrip =
     sceneId === 'home' && state.lightingDesignMode === 'no_main_light'
-      ? { ...state.baseboardStrip, on: true, brightness: 54, ratedWatts: 18 }
+      ? { ...state.baseboardStrip, on: true, brightness: 36, ratedWatts: 12 }
       : sceneId === 'warm_vibe'
-        ? { ...state.baseboardStrip, on: true, brightness: 68, ratedWatts: 22 }
+        ? { ...state.baseboardStrip, on: true, brightness: 48, ratedWatts: 16 }
         : sceneId === 'night'
-          ? { ...state.baseboardStrip, on: true, brightness: 42, ratedWatts: 14 }
+          ? { ...state.baseboardStrip, on: true, brightness: 26, ratedWatts: 10 }
           : { ...state.baseboardStrip, on: false, brightness: 0, ratedWatts: 0 };
 
   const nextAppliances = state.appliances.map((app) => {
@@ -866,17 +866,17 @@ export function applySmartScene(
         return {
           ...strip,
           on: true,
-          brightness: state.lightingDesignMode === 'no_main_light' ? 90 : 76,
-          kelvin: 3400,
+          brightness: state.lightingDesignMode === 'no_main_light' ? 82 : 68,
+          kelvin: 2900,
         };
       }
       if (strip.zone === 'tv_backdrop') {
-        return { ...strip, on: true, brightness: 82, kelvin: 3000 };
+        return { ...strip, on: true, brightness: 78, kelvin: 2700 };
       }
       if (strip.zone === 'bed_headboard') {
-        return { ...strip, on: true, brightness: 74, kelvin: 2800 };
+        return { ...strip, on: true, brightness: 68, kelvin: 2700 };
       }
-      return { ...strip, on: true, brightness: 86, kelvin: 3200 };
+      return { ...strip, on: true, brightness: 76, kelvin: 2850 };
     }
     if (sceneId === 'warm_vibe') {
       if (strip.zone === 'tv_backdrop') return { ...strip, on: true, brightness: 94, kelvin: 2700 };
@@ -942,7 +942,9 @@ export function applySmartScene(
 }
 
 export function kelvinToHex(kelvin: number): number {
-  if (kelvin <= 3000) return 0xffcf99;
+  if (kelvin <= 2750) return 0xffc685; // 2700K 琥珀暖金（床头/电视背墙/踢脚线微光）
+  if (kelvin <= 2900) return 0xffd19b; // 2850K-2900K 温润暖光（吊顶暗藏灯槽/柜底）
+  if (kelvin <= 3150) return 0xffdba8; // 3000K 高级无主灯主光（防眩筒射灯）
   if (kelvin <= 3700) return 0xffe8cb;
   if (kelvin <= 4600) return 0xf8f6f2;
   return 0xe6f2ff;

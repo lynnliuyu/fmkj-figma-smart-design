@@ -1098,7 +1098,8 @@ describe('Architectural White-Model 3D Engine', () => {
           compiled
         );
         expect(closedCurtainState.curtains.find((c) => c.id === 'curtain_WIN_LIVING')?.openPercent).toBe(0);
-        for (let step = 0; step < 12; step++) {
+        // #397 Item 4: 窗帘开合放慢至 >= 3.0s easeInOutCubic，模拟 3.4s 完整闭合行程
+        for (let step = 0; step < 34; step++) {
           fx.update(closedCurtainState, 0.1, 2.2 + step * 0.1, 'night', new Set());
         }
         const scaleClosed = wingsGroup.children[0].scale.x;

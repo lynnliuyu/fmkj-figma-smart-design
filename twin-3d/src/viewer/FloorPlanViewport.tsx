@@ -270,6 +270,42 @@ export interface FocusTargetMm {
   rotationRad?: number;
 }
 
+export interface DeviceFocusPose {
+  pos: THREE.Vector3;
+  target: THREE.Vector3;
+  fov: number;
+  durationMs: number;
+}
+
+/**
+ * 设备/空间点击聚焦相机位姿（#397 项 8）：
+ * - 单设备特写较原版拉远约 +70%（~2.73–2.94m，FOV 34°），避免贴脸过近，完整露出设备本体与周边 2–3m 空间语境
+ * - 1180ms 球坐标弧线飞镜配合 easeInOutQuint 缓动，丝滑无突兀跳变
+ */
+export function computeDeviceFocusPose(focusPointMm: FocusTargetMm): DeviceFocusPose {
+  const tx = mm(focusPointMm.x);
+  const ty = mm(focusPointMm.y);
+  const tz = mm(focusPointMm.z);
+  const target = new THREE.Vector3(tx, ty, tz);
+  if (focusPointMm.closeUp) {
+    const rot = focusPointMm.rotationRad;
+    const dx = rot !== undefined ? Math.sin(rot) * 1.95 + Math.cos(rot) * 0.92 : 1.62;
+    const dz = rot !== undefined ? Math.cos(rot) * 1.95 - Math.sin(rot) * 0.92 : 1.78;
+    return {
+      pos: new THREE.Vector3(tx + dx, Math.max(1.78, ty + 1.68), tz + dz),
+      target,
+      fov: 34,
+      durationMs: 1180,
+    };
+  }
+  return {
+    pos: new THREE.Vector3(tx + 4.2, Math.max(3.4, ty + 3.6), tz + 4.4),
+    target,
+    fov: 35,
+    durationMs: 1180,
+  };
+}
+
 export interface FloorPlanViewportProps {
   compiled: CompiledFloorPlan;
   smartState: SmartHomeState;
@@ -611,11 +647,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     target: new THREE.Vector3(),
     fov: 32,
     startTimeMs: 0,
-    durationMs: 850,
+    durationMs: 1180,
   });
 
   const startCameraFlight = useCallback(
-    (destPos: THREE.Vector3, destTarget: THREE.Vector3, destFov: number, durationMs = 850) => {
+    (destPos: THREE.Vector3, destTarget: THREE.Vector3, destFov: number, durationMs = 1180) => {
       const cam = cameraRef.current;
       const ctrl = controlsRef.current;
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -1961,8 +1997,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const solar = computePhysicalSolarLighting(curSolarHourRef.current, effectiveWeather);
       const sunDist = span * 1.95;
 
-      // 动态更新太阳/月亮平行光空间位置与真实长短投影（~0.6s 丝滑过渡天光色温、曝光与环境反射强度）
-      const lightAlpha = renderedFrames === 0 ? 1 : 1 - Math.exp(-6.5 * dt);
+      // 动态更新太阳/月亮平行光空间位置与真实长短投影（~1.4s 柔和缓动过渡天光色温、曝光与环境反射强度）
+      const lightAlpha = renderedFrames === 0 ? 1 : 1 - Math.exp(-2.1 * dt);
       keyLight.position.set(
         cx + solar.sunDir.x * sunDist,
         Math.max(2.1, solar.sunDir.y * sunDist),
@@ -1997,13 +2033,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const groundMatRef = ground.material as THREE.ShadowMaterial;
       groundMatRef.opacity += (solar.shadowOpacity - groundMatRef.opacity) * lightAlpha;
       renderer.toneMappingExposure += (solar.exposure - renderer.toneMappingExposure) * lightAlpha;
-      // 升级暗夜室内柔和 PMREM 环境反射层级（0.24 细腻高光层次，彻底告别发灰发塑）
+      // 夜景大幅压低 PMREM 环境光底噪（0.092），关灯时家具较现版显著压暗且保留清晰建筑轮廓，开灯后呈现强烈暖光反差
       const targetEnvIntensity =
         curState.theme === 'night'
-          ? Math.max(solar.envIntensity, 0.24)
+          ? Math.max(solar.envIntensity, 0.092)
           : curState.theme === 'sunset'
-            ? Math.max(solar.envIntensity, 0.28)
-            : Math.max(solar.envIntensity, 0.5);
+            ? Math.max(solar.envIntensity, 0.22)
+            : Math.max(solar.envIntensity, 0.48);
       scene.environmentIntensity += (targetEnvIntensity - scene.environmentIntensity) * lightAlpha;
 
       pedestalRef.current?.update(curState.theme, curState.weather, elapsed);
@@ -2320,7 +2356,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       ensureDeferredReadyRef.current();
     }
     markShadowsDirty();
-    markNeedsRender(1100);
+    markNeedsRender(3500);
   }, [smartState, weather, effectiveSolarHour, heroProgress, embedHero, markNeedsRender, markShadowsDirty]);
 
   // 2. 重建户型几何体 + 沙盘底座 + 渐进延迟 3D 天气与智能设备特效层（加速首页冷启动）
@@ -2706,7 +2742,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   useEffect(() => {
     materialsRef.current?.setTheme(theme);
     markShadowsDirty();
-    markNeedsRender(heroBurstMs(1100));
+    markNeedsRender(heroBurstMs(1800));
   }, [theme, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
@@ -2788,14 +2824,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         const heroPose = computeHeroIsoPose(compiled, vpAspect);
         heroUserOrbitRef.current = true;
         heroResetOrbitOnArriveRef.current = true;
-        startCameraFlight(heroPose.pos, heroPose.target, heroPose.fov, 850);
+        startCameraFlight(heroPose.pos, heroPose.target, heroPose.fov, 1180);
       } else {
         const dist = span * 1.66;
         startCameraFlight(
           new THREE.Vector3(cx + dist * 0.64, dist * 0.78, cz + dist * 0.74),
           new THREE.Vector3(cx - span * 0.14, 0.12, cz + span * 0.05),
           32,
-          850
+          1180
         );
       }
     } else if (cameraPreset === 'perspective') {
@@ -2804,11 +2840,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         new THREE.Vector3(cx + dist * 0.76, dist * 0.44, cz + dist * 0.84),
         new THREE.Vector3(cx, 0.55, cz),
         46,
-        850
+        1180
       );
     } else {
       const dist = span * 2.68;
-      startCameraFlight(new THREE.Vector3(cx, dist, cz + 0.08), new THREE.Vector3(cx, 0, cz), 22, 850);
+      startCameraFlight(new THREE.Vector3(cx, dist, cz + 0.08), new THREE.Vector3(cx, 0, cz), 22, 1180);
     }
     bumpActivity(2400);
   }, [cameraPreset, cameraTrigger, compiled, bumpActivity, startCameraFlight]);
@@ -2855,37 +2891,24 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       blueprintMorphRef.current?.skip(builtRef.current, '3d');
       stateRef.current.onViewDimensionChange?.('3d');
     }
-    const tx = mm(focusPointMm.x);
-    const ty = mm(focusPointMm.y);
-    const tz = mm(focusPointMm.z);
-    if (focusPointMm.closeUp) {
-      const rot = focusPointMm.rotationRad;
-      const dx = rot !== undefined ? Math.sin(rot) * 1.15 + Math.cos(rot) * 0.55 : 0.95;
-      const dz = rot !== undefined ? Math.cos(rot) * 1.15 - Math.sin(rot) * 0.55 : 1.05;
-      startCameraFlight(
-        new THREE.Vector3(tx + dx, Math.max(1.05, ty + 0.98), tz + dz),
-        new THREE.Vector3(tx, ty, tz),
-        28,
-        850
-      );
-    } else {
-      startCameraFlight(
-        new THREE.Vector3(tx + 3.6, Math.max(3.0, ty + 3.2), tz + 3.8),
-        new THREE.Vector3(tx, ty, tz),
-        34,
-        850
-      );
-    }
-    bumpActivity(2400);
+    const focusPose = computeDeviceFocusPose(focusPointMm);
+    startCameraFlight(focusPose.pos, focusPose.target, focusPose.fov, focusPose.durationMs);
+    bumpActivity(2600);
   }, [focusPointMm, bumpActivity, startCameraFlight]);
 
   // 5b. 同步外部控制面板/首页快捷按钮触发的单设备状态变化 → 同步爆发 3D 点击脉冲反馈
   useEffect(() => {
     const prev = prevSmartStateForPulseRef.current;
     prevSmartStateForPulseRef.current = smartState;
+    if (prev && prev.activeScene !== smartState.activeScene) {
+      // 触发全屋模式/场景时立即锁定当前镜头（停掉呼吸微移），确保相机位置与目标点偏移严格为 0
+      breathingPermYieldedRef.current = true;
+      breathingActiveRef.current = false;
+      return;
+    }
     const fx = interactionFxRef.current;
     const built = builtRef.current;
-    if (!prev || !fx || !built || prev.activeScene !== smartState.activeScene) return;
+    if (!prev || !fx || !built) return;
     if (embedHero && smoothedHeroProgressRef.current < 0.85) return;
 
     const pulseTargets: Array<{ obj: THREE.Object3D; color: number }> = [];
