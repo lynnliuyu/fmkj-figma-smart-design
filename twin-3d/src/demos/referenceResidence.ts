@@ -13,6 +13,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     description:
       '依据上传平面布置图按真实毫米尺寸还原：含异形外轮廓、岛台餐桌一体化、弧形沙发客厅、主卧套房、抬高地台多功能房及全屋国标强弱电点位。',
     unit: 'mm',
+    lightingDesignMode: 'no_main_light',
     backdrop2d: {
       imageUrl: referenceFloorplan2dUrl,
       sourceWidth: 736,
@@ -77,7 +78,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       width: 1000,
       swingSide: 'right',
       hingeAt: 'end',
-      openAngleDeg: 36,
+      openAngleDeg: 0,
     },
     // 公卫门
     {
@@ -88,7 +89,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       width: 780,
       swingSide: 'left',
       hingeAt: 'end',
-      openAngleDeg: 40,
+      openAngleDeg: 0,
     },
     // 主卫门
     {
@@ -99,7 +100,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       width: 760,
       swingSide: 'left',
       hingeAt: 'end',
-      openAngleDeg: 38,
+      openAngleDeg: 0,
     },
     // 主卧门
     {
@@ -110,7 +111,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       width: 900,
       swingSide: 'left',
       hingeAt: 'start',
-      openAngleDeg: 36,
+      openAngleDeg: 0,
     },
     // 多功能房入口拱洞（UP 台阶处）
     {
@@ -278,13 +279,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       placement: { mode: 'relative_to', targetItemId: 'bed2_desk', relation: 'front', gap: 80, rotationOffsetDeg: 180 },
     },
     {
-      id: 'mep_bed2_socket',
-      assetId: 'socket_bedside',
-      label: '次卧床头插座',
-      roomId: 'bedroom_2',
-      placement: { mode: 'wall_attach', wallId: 'W_N', roomId: 'bedroom_2', anchor: 'start', offsetAlongWall: 1960 },
-    },
-    {
       id: 'mep_bed2_bedside_switch',
       assetId: 'switch_single',
       label: '次卧床头智能单开开关',
@@ -304,13 +298,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
         anchor: 'start',
         offsetAlongWall: 2660,
       },
-    },
-    {
-      id: 'mep_bed2_light',
-      assetId: 'ceiling_light',
-      label: '次卧吸顶灯',
-      roomId: 'bedroom_2',
-      placement: { mode: 'world', position: [1650, 1750] },
     },
 
     // ==================== 2. 公卫 (PUBLIC TOILET) ====================
@@ -343,13 +330,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       roomId: 'public_bath',
       size: { width: 700, depth: 150, height: 720 },
       placement: { mode: 'wall_attach', wallId: 'W_BED2_E', roomId: 'public_bath', anchor: 'start', offsetAlongWall: 2180 },
-    },
-    {
-      id: 'mep_pbath_splash',
-      assetId: 'socket_splash',
-      label: '公卫防溅插座',
-      roomId: 'public_bath',
-      placement: { mode: 'wall_attach', wallId: 'W_BED2_E', roomId: 'public_bath', anchor: 'start', offsetAlongWall: 1780 },
     },
     {
       id: 'mep_pbath_switch',
@@ -403,13 +383,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       roomId: 'master_bath',
       size: { width: 1050, depth: 150, height: 750 },
       placement: { mode: 'wall_attach', wallId: 'W_MBATH_E', roomId: 'master_bath', anchor: 'start', offsetAlongWall: 1220 },
-    },
-    {
-      id: 'mep_mbath_splash',
-      assetId: 'socket_splash',
-      label: '主卫台面防溅插座',
-      roomId: 'master_bath',
-      placement: { mode: 'wall_attach', wallId: 'W_MBATH_E', roomId: 'master_bath', anchor: 'start', offsetAlongWall: 620 },
     },
     {
       id: 'mep_mbath_switch',
@@ -513,39 +486,11 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       placement: { mode: 'wall_attach', wallId: 'W_N', roomId: 'master_bedroom', anchor: 'start', offsetAlongWall: 7160 },
     },
     {
-      id: 'mep_master_bed_l',
-      assetId: 'socket_bedside',
-      label: '主卧左侧床头双联面板',
-      roomId: 'master_bedroom',
-      placement: { mode: 'wall_attach', wallId: 'W_N', roomId: 'master_bedroom', anchor: 'start', offsetAlongWall: 7420 },
-    },
-    {
-      id: 'mep_master_bed_r',
-      assetId: 'socket_bedside',
-      label: '主卧右侧床头双联面板',
-      roomId: 'master_bedroom',
-      placement: { mode: 'wall_attach', wallId: 'W_N', roomId: 'master_bedroom', anchor: 'start', offsetAlongWall: 9940 },
-    },
-    {
       id: 'mep_master_ac',
       assetId: 'ac_wall_indoor',
       label: '主卧挂机空调',
       roomId: 'master_bedroom',
       placement: { mode: 'wall_attach', wallId: 'W_MBATH_E', side: 'left', anchor: 'center', offsetAlongWall: 50 },
-    },
-    {
-      id: 'mep_master_ac_sock',
-      assetId: 'socket_ac',
-      label: '主卧空调专用插座',
-      roomId: 'master_bedroom',
-      placement: { mode: 'wall_attach', wallId: 'W_MBATH_E', side: 'left', anchor: 'center', offsetAlongWall: 600 },
-    },
-    {
-      id: 'mep_master_light',
-      assetId: 'ceiling_light',
-      label: '主卧主灯',
-      roomId: 'master_bedroom',
-      placement: { mode: 'relative_to', targetItemId: 'master_bed', relation: 'center_above' },
     },
 
     // ==================== 5. 厨房 (KITCHEN - U型布局) ====================
@@ -622,13 +567,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 2600 },
     },
     {
-      id: 'mep_kit_counter_1',
-      assetId: 'socket_counter',
-      label: '厨房台面小家电插座',
-      roomId: 'kitchen',
-      placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 2600 },
-    },
-    {
       id: 'mep_kit_switch',
       assetId: 'switch_double',
       label: '厨房智能双开开关',
@@ -686,13 +624,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       label: '岛台水吧椅',
       roomId: 'dining_room',
       placement: { mode: 'relative_to', targetItemId: 'dining_island_combo', relation: 'front', gap: 70, lateralOffset: -860, rotationOffsetDeg: 180 },
-    },
-    {
-      id: 'dining_pendant',
-      assetId: 'pendant_light',
-      label: '餐厅线性主吊灯',
-      roomId: 'dining_room',
-      placement: { mode: 'relative_to', targetItemId: 'dining_island_combo', relation: 'center_above', lateralOffset: 280 },
     },
     {
       id: 'dining_divider_cab',
@@ -805,11 +736,11 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       placement: { mode: 'wall_attach', wallId: 'W_TV_DIV', roomId: 'living_room', anchor: 'center' },
     },
     {
-      id: 'mep_living_tv_sock',
-      assetId: 'socket_general',
-      label: '客厅电视背景墙插座',
+      id: 'living_air_purifier',
+      assetId: 'air_purifier',
+      label: '客厅智能空气净化器',
       roomId: 'living_room',
-      placement: { mode: 'wall_attach', wallId: 'W_TV_DIV', roomId: 'living_room', anchor: 'center', offsetAlongWall: 300, elevation: 1050 },
+      placement: { mode: 'world', position: [10240, 6820], rotationDeg: -90 },
     },
     {
       id: 'mep_living_switch',
@@ -841,13 +772,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       roomId: 'homemaking_cloak',
       size: { width: 680, depth: 500, height: 840 },
       placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'homemaking_cloak', anchor: 'start', offsetAlongWall: 1200 },
-    },
-    {
-      id: 'mep_home_washer_sock',
-      assetId: 'socket_splash',
-      label: '洗衣机防溅插座',
-      roomId: 'homemaking_cloak',
-      placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'homemaking_cloak', anchor: 'start', offsetAlongWall: 520, elevation: 1200 },
     },
     {
       id: 'mep_home_switch',
@@ -964,13 +888,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       placement: { mode: 'world', position: [10150, 9550] },
     },
     {
-      id: 'mep_multi_desk_sock',
-      assetId: 'socket_counter',
-      label: '双人书桌台面插座',
-      roomId: 'multifunction_room',
-      placement: { mode: 'wall_attach', wallId: 'W_TV_DIV', roomId: 'multifunction_room', anchor: 'center', offsetAlongWall: -400 },
-    },
-    {
       id: 'mep_multi_panel_4',
       assetId: 'smart_panel_4',
       label: '多功能房 4 寸智能智慧屏',
@@ -998,13 +915,6 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
         anchor: 'end',
         offsetAlongWall: 140,
       },
-    },
-    {
-      id: 'mep_multi_light',
-      assetId: 'ceiling_light',
-      label: '多功能房吸顶灯',
-      roomId: 'multifunction_room',
-      placement: { mode: 'world', position: [8780, 8850] },
     },
 
     // ==================== 11. 全屋高速无线漫游节点 (主路由 + 双吸顶 AP + 四面墙面板 AP 100% 全屋无死角拓扑) ====================

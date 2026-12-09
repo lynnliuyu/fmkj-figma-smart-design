@@ -279,6 +279,14 @@ function rollbackEntitySlice(
         },
       };
     }
+    case 'appliance': {
+      const prev = baseline.appliances.find((a) => a.id === cmd.id);
+      if (!prev) return current;
+      return recomputeTelemetry({
+        ...current,
+        appliances: current.appliances.map((a) => (a.id === cmd.id ? prev : a)),
+      });
+    }
     case 'security.hazard': {
       const prev = baseline.security.hazards.find((h) => h.id === cmd.id);
       if (!prev) return current;
@@ -1190,6 +1198,27 @@ export class FloorPlanStudioEngine {
     this.cameraPreset = preset;
     this.cameraRequestSeq += 1;
     this.notify();
+  }
+
+  notifyDeviceToggled(payload: {
+    category:
+      | 'lock_door_window'
+      | 'curtain'
+      | 'ac'
+      | 'washer'
+      | 'hood'
+      | 'purifier'
+      | 'switch_panel';
+    entityId: string;
+    label: string;
+    actionText: string;
+    active: boolean;
+  }): void {
+    this.emitOutbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'twin:device_toggled',
+      ...payload,
+    });
   }
 
   notifyItemSelected(itemId: string | null, assetId: string | null, roomId: string | null): void {

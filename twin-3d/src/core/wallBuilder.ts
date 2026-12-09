@@ -690,21 +690,65 @@ function buildOpeningFixture(
       );
     }
 
-    g.add(
-      makeBoxPart({
-        w: w - frameW * 2,
-        h: Math.max(20, visH - frameW),
-        d: 10,
-        x: 0,
-        y: sill + visH / 2,
-        z: zCenterMm,
-        role: 'glass',
-        materials,
-        edges: false,
-        castShadow: false,
-        receiveShadow: false,
-      })
-    );
+    // 可开启窗扇（支持点击或智能指令平滑斜开 26° 通风）
+    const sashW = Math.max(200, w - frameW * 2);
+    const sashH = Math.max(20, visH - frameW);
+    const sashPivot = new THREE.Group();
+    sashPivot.name = `opening_pivot_${opening.id}`;
+    sashPivot.position.set(mm(-sashW / 2), mm(sill + visH / 2), mm(zCenterMm));
+    sashPivot.userData = {
+      openingPivot: true,
+      openingId: opening.id,
+      openingKind: 'window',
+      closedRad: 0,
+      openRad: THREE.MathUtils.degToRad(26),
+      selectableType: 'smart_device',
+      deviceKind: 'contact',
+      entityId: `contact_${opening.id}`,
+    };
+
+    const sashGlass = makeBoxPart({
+      w: sashW,
+      h: sashH,
+      d: 10,
+      x: sashW / 2,
+      y: 0,
+      z: 0,
+      role: 'glass',
+      materials,
+      edges: false,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    sashGlass.userData = {
+      selectableType: 'smart_device',
+      deviceKind: 'contact',
+      entityId: `contact_${opening.id}`,
+    };
+    sashPivot.add(sashGlass);
+
+    // 窗扇内框纤细金属把手提示（斜开时极具立体感）
+    const sashHandle = makeBoxPart({
+      w: 16,
+      h: Math.min(110, sashH * 0.2),
+      d: 26,
+      x: sashW - 26,
+      y: 0,
+      z: 14,
+      role: 'metal',
+      materials,
+      edges: false,
+      castShadow: false,
+      radiusMm: 3,
+    });
+    sashHandle.userData = {
+      selectableType: 'smart_device',
+      deviceKind: 'contact',
+      entityId: `contact_${opening.id}`,
+    };
+    sashPivot.add(sashHandle);
+
+    g.add(sashPivot);
     return g;
   }
 
@@ -765,12 +809,30 @@ function buildOpeningFixture(
 
   if (!isCutMode) {
     const pivot = new THREE.Group();
+    pivot.name = `opening_pivot_${opening.id}`;
+    const closedRad = 0;
+    const targetOpenRad = -dirFromHinge * swingSign * THREE.MathUtils.degToRad(opening.type === 'entry_door' ? 72 : 62);
+    const initialRad = -dirFromHinge * swingSign * openRad;
     pivot.position.set(mm(hingeX), 0, mm(hingeZ));
-    pivot.rotation.y = -dirFromHinge * swingSign * openRad;
+    pivot.rotation.y = initialRad;
+    const isEntry = opening.type === 'entry_door';
+    const selectMeta = {
+      selectableType: 'smart_device',
+      deviceKind: isEntry ? 'lock' : 'contact',
+      entityId: isEntry ? `lock_${opening.id}` : `contact_${opening.id}`,
+    };
+    pivot.userData = {
+      openingPivot: true,
+      openingId: opening.id,
+      openingKind: 'door',
+      closedRad,
+      openRad: targetOpenRad,
+      ...selectMeta,
+    };
     const doorLeaf = makeBoxPart({
       w: leafWidth,
       h: h - 30,
-      d: opening.type === 'entry_door' ? 44 : 32,
+      d: isEntry ? 44 : 32,
       x: (dirFromHinge * leafWidth) / 2,
       y: (h - 30) / 2 + 6,
       z: 0,
@@ -782,7 +844,32 @@ function buildOpeningFixture(
       radiusMm: 0,
     });
     doorLeaf.renderOrder = 3;
+    doorLeaf.userData = { ...selectMeta };
     pivot.add(doorLeaf);
+
+    // 门锁把手 / 入户旗舰 3D 人脸智能门锁面板（显著突显设备并方便直接点击开关门锁）
+    const latchX = dirFromHinge * (leafWidth - 78);
+    const handleY = 1040;
+    const lockBodyW = isEntry ? 72 : 42;
+    const lockBodyH = isEntry ? 340 : 148;
+    const lockBodyD = isEntry ? 66 : 52;
+    const lockBody = makeBoxPart({
+      w: lockBodyW,
+      h: lockBodyH,
+      d: lockBodyD,
+      x: latchX,
+      y: handleY,
+      z: 0,
+      role: isEntry ? 'deviceAccent' : 'metal',
+      materials,
+      edges: false,
+      castShadow: false,
+      radiusMm: 6,
+    });
+    lockBody.renderOrder = 4;
+    lockBody.userData = { ...selectMeta };
+    pivot.add(lockBody);
+
     g.add(pivot);
   }
 

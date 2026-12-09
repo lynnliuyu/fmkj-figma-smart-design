@@ -106,6 +106,12 @@ const deviceCommandSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('tv'), id: z.string().min(1), on: z.boolean() }),
   z.object({
+    type: z.literal('appliance'),
+    id: z.string().min(1),
+    on: z.boolean().optional(),
+    mode: z.enum(['auto', 'boost', 'quiet']).optional(),
+  }),
+  z.object({
     type: z.literal('security.arm'),
     armMode: z.enum(['disarmed', 'home_armed', 'away_armed']),
   }),
@@ -508,6 +514,22 @@ export type EeveeOutboundMessage =
       itemId: string | null;
       assetId: string | null;
       roomId: string | null;
+    }
+  | {
+      protocol: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'twin:device_toggled';
+      category:
+        | 'lock_door_window'
+        | 'curtain'
+        | 'ac'
+        | 'washer'
+        | 'hood'
+        | 'purifier'
+        | 'switch_panel';
+      entityId: string;
+      label: string;
+      actionText: string;
+      active: boolean;
     }
   | {
       protocol: typeof EEVEE_PROTOCOL_VERSION;

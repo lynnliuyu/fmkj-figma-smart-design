@@ -6,27 +6,34 @@ import Link from 'next/link'
 import {
   ArrowRight,
   ArrowUpRight,
-  CloudFog,
+  Blinds,
   CloudRain,
   Crosshair,
+  DoorOpen,
   Download,
+  Fan,
   FileText,
   Film,
+  Flame,
   Home,
+  KeyRound,
   Layers,
   MapPin,
   Moon,
   Move3d,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
+  SlidersHorizontal,
   Snowflake,
   Sparkles,
   Sun,
   Sunset,
   Thermometer,
   Wifi,
+  Wind,
   X,
 } from 'lucide-react'
 
@@ -41,6 +48,7 @@ import {
 } from '@/lib/desktop-release-shared'
 import type {
   Twin3dDeviceCommand,
+  Twin3dOutboundDeviceToggled,
   Twin3dOutboundPointSelected,
   Twin3dStudioTheme,
   Twin3dTelemetryOverride,
@@ -111,8 +119,28 @@ const MODE_ICONS: Record<HomeModeId, typeof Home> = {
 const WEATHER_ICONS: Record<HomeWeatherId, typeof Sun> = {
   clear: Sun,
   rain: CloudRain,
-  fog: CloudFog,
   snow: Snowflake,
+}
+
+type QuickDeviceId =
+  | 'lock'
+  | 'window'
+  | 'curtain'
+  | 'ac'
+  | 'washer'
+  | 'hood'
+  | 'purifier'
+  | 'switch_panel'
+
+interface QuickDeviceState {
+  lock: boolean
+  window: boolean
+  curtain: boolean
+  ac: boolean
+  washer: boolean
+  hood: boolean
+  purifier: boolean
+  switch_panel: boolean
 }
 
 function detectWebGLSupport(): boolean {
@@ -162,22 +190,32 @@ export function CasaSerraHome({
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false)
   const [proposalOpen, setProposalOpen] = useState<boolean>(false)
 
-  // 四维彻底解耦控制状态：时段（日间/黄昏/夜间） × 模式（回家/影院/会客/离家） × 天气（晴朗/细雨/薄雾/飘雪） × 空间透视（默认墙面透明）
-  const [activeTimeOfDay, setActiveTimeOfDay] = useState<TimeOfDayId>('day')
+  // 四维彻底解耦控制状态：时段（默认夜间 + 日间/黄昏/夜间） × 模式（回家/影院/会客/离家） × 天气（晴朗/细雨/飘雪） × 空间透视（默认墙面透明）
+  const [activeTimeOfDay, setActiveTimeOfDay] = useState<TimeOfDayId>('night')
   const [activeMode, setActiveMode] = useState<HomeModeId>('home')
   const [activeWeather, setActiveWeather] = useState<HomeWeatherId>('clear')
   const [translucentWalls, setTranslucentWalls] = useState<boolean>(true)
   const [showFloorHeatingXray, setShowFloorHeatingXray] = useState<boolean>(false)
   const [showWifiCoverage, setShowWifiCoverage] = useState<boolean>(false)
   const [showMepPoints, setShowMepPoints] = useState<boolean>(false)
+  const [quickDevices, setQuickDevices] = useState<QuickDeviceState>({
+    lock: false,
+    window: false,
+    curtain: true,
+    ac: true,
+    washer: false,
+    hood: false,
+    purifier: true,
+    switch_panel: true,
+  })
   const [commandSyncSeq, setCommandSyncSeq] = useState<number>(0)
 
   const [focusedRoomId, setFocusedRoomId] = useState<string | null>(null)
   const [selectedPoint, setSelectedPoint] = useState<Twin3dOutboundPointSelected | null>(null)
   const [actionToast, setActionToast] = useState<{ id: number; text: string } | null>(null)
-  const [mobileConsoleTab, setMobileConsoleTab] = useState<'time' | 'mode' | 'weather' | 'overlay'>(
-    'time',
-  )
+  const [mobileConsoleTab, setMobileConsoleTab] = useState<
+    'time' | 'mode' | 'weather' | 'overlay' | 'device'
+  >('time')
 
   const [quoteMode, setQuoteMode] = useState<QuoteViewMode>('owner')
   const [mounted, setMounted] = useState<boolean>(false)
@@ -595,6 +633,16 @@ export function CasaSerraHome({
       if (target.turnsOffFloorHeating) {
         setShowFloorHeatingXray(false)
       }
+      setQuickDevices((prev) => ({
+        ...prev,
+        lock: modeId === 'home' ? false : modeId === 'away' ? false : prev.lock,
+        curtain: modeId === 'home' || modeId === 'guest',
+        ac: modeId === 'home' || modeId === 'guest',
+        washer: modeId === 'away' ? false : prev.washer,
+        hood: modeId === 'away' ? false : prev.hood,
+        purifier: modeId === 'away' ? false : modeId === 'home' ? true : prev.purifier,
+        switch_panel: modeId !== 'away',
+      }))
       const nextCommands: Twin3dDeviceCommand[] = [...target.commands]
       // 若当前正处于飘雪/地暖开启状态且新模式非离家节能，保留水地暖供暖连续性
       if (!target.turnsOffFloorHeating && showFloorHeatingXray) {
@@ -622,6 +670,10 @@ export function CasaSerraHome({
       setSelectedPoint(null)
       setActiveWeather(weatherId)
       setShowFloorHeatingXray(target.autoFloorHeatingXray)
+      setQuickDevices((prev) => ({
+        ...prev,
+        ac: weatherId === 'rain' ? true : weatherId === 'snow' ? false : prev.ac,
+      }))
       pendingCommandsRef.current = [...target.commands]
       pendingTelemetryRef.current = target.telemetry
       setCommandSyncSeq((v) => v + 1)
@@ -651,21 +703,22 @@ export function CasaSerraHome({
   const handleToggleFloorHeatingXray = useCallback(() => {
     setShowFloorHeatingXray((prev) => {
       const next = !prev
-      showToast(next ? '水地暖透视已开启 · 展示分室盘管供暖热流' : '水地暖透视已关闭')
+      if (!next && activeWeather !== 'snow') {
+        twinHostRef.current?.sendCommands([{ type: 'floor_heating_all', on: false }])
+      }
+      showToast(next ? '水地暖透视已开启 · 全屋暖橙盘管与地面热辐射点亮' : '水地暖透视已关闭')
       if (next && visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
         scrollToProgress(1.0)
       }
       return next
     })
-  }, [scrollToProgress, showToast])
+  }, [activeWeather, scrollToProgress, showToast])
 
   const handleToggleWifiCoverage = useCallback(() => {
     setShowWifiCoverage((prev) => {
       const next = !prev
       showToast(
-        next
-          ? 'Wi-Fi 立体覆盖已开启 · 主路由 + 吸顶 AP + 面板 AP 三维穿墙信号场'
-          : 'Wi-Fi 立体覆盖已关闭',
+        next ? 'Wi-Fi 覆盖已开启 · 7 节点外墙实裁柔和信号光域（0 越界）' : 'Wi-Fi 覆盖已关闭',
       )
       if (next && visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
         scrollToProgress(1.0)
@@ -677,13 +730,149 @@ export function CasaSerraHome({
   const handleToggleMepPoints = useCallback(() => {
     setShowMepPoints((prev) => {
       const next = !prev
-      showToast(next ? '智能点位高亮已开启 · 标注全屋强弱电与设备标高' : '智能点位高亮已关闭')
+      showToast(
+        next ? '智能点位高亮已开启 · 标注全屋智能开关、中控屏与设备标高' : '智能点位高亮已关闭',
+      )
       if (next && visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
         scrollToProgress(1.0)
       }
       return next
     })
   }, [scrollToProgress, showToast])
+
+  const handleQuickDeviceToggle = useCallback(
+    (deviceId: QuickDeviceId) => {
+      const nextOn = !quickDevices[deviceId]
+      setQuickDevices((prev) => ({ ...prev, [deviceId]: nextOn }))
+
+      let commands: Twin3dDeviceCommand[] = []
+      let toast = ''
+
+      switch (deviceId) {
+        case 'lock':
+          commands = [{ type: 'security.lock', id: 'lock_D_ENTRY', locked: !nextOn }]
+          toast = nextOn
+            ? '入户智能门锁已开锁 · 入户门平滑开启并点亮玄关迎宾灯'
+            : '入户智能门锁已反锁 · 入户门关闭归位'
+          break
+        case 'window':
+          commands = [
+            { type: 'security.contact', id: 'contact_WIN_LIVING', open: nextOn },
+            { type: 'security.contact', id: 'contact_WIN_MASTER', open: nextOn },
+            { type: 'security.contact', id: 'contact_D_MASTER', open: nextOn },
+          ]
+          toast = nextOn
+            ? '门窗已开启透气 · 客厅落地窗、主卧飘窗与室内门扇同步平开'
+            : '门窗已关闭归位'
+          break
+        case 'curtain':
+          commands = [
+            { type: 'curtain', id: 'curtain_WIN_LIVING', openPercent: nextOn ? 100 : 0 },
+            { type: 'curtain', id: 'curtain_WIN_MASTER', openPercent: nextOn ? 100 : 0 },
+            { type: 'curtain', id: 'curtain_WIN_MULTI', openPercent: nextOn ? 100 : 0 },
+          ]
+          toast = nextOn ? '全屋电动窗帘已展开 · 客厅与主卧窗纱平滑拉开' : '全屋电动窗帘已合拢'
+          break
+        case 'ac':
+          commands = [
+            {
+              type: 'ac',
+              id: 'ac_central_living_room',
+              on: nextOn,
+              mode: activeWeather === 'snow' ? 'heat' : 'cool',
+              targetTemp: activeWeather === 'snow' ? 24 : 23.5,
+            },
+            {
+              type: 'ac',
+              id: 'ac_mep_master_ac',
+              on: nextOn,
+              mode: activeWeather === 'snow' ? 'heat' : 'cool',
+              targetTemp: 24,
+            },
+          ]
+          toast = nextOn
+            ? activeWeather === 'snow'
+              ? '中央空调制热已开启 · 客卧暖风气流循环启动'
+              : '中央空调制冷已开启 · 客卧冷风气流动画启动'
+            : '中央空调已关闭待机'
+          break
+        case 'washer':
+          commands = [{ type: 'appliance', id: 'appliance_home_washer', on: nextOn, mode: 'auto' }]
+          toast = nextOn
+            ? '家政间洗烘一体机已启动 · 滚筒旋转与面板呼吸灯亮起'
+            : '家政间洗烘一体机已暂停'
+          break
+        case 'hood':
+          commands = [{ type: 'appliance', id: 'appliance_kit_hood', on: nextOn, mode: 'boost' }]
+          toast = nextOn ? '厨房抽油烟机已启动 · 灶台照明与上升抽排气流开启' : '厨房抽油烟机已关闭'
+          break
+        case 'purifier':
+          commands = [
+            {
+              type: 'appliance',
+              id: 'appliance_living_air_purifier',
+              on: nextOn,
+              mode: nextOn ? 'boost' : 'auto',
+            },
+          ]
+          toast = nextOn
+            ? '客厅智能空气净化器已启动 · AQI 指示环变绿，顶部层流净化气流开启'
+            : '客厅智能空气净化器已待机'
+          break
+        case 'switch_panel':
+          commands = [
+            {
+              type: 'scene',
+              sceneId: nextOn ? 'home' : 'cinema',
+            },
+          ]
+          toast = nextOn
+            ? '智能开关与中控屏已联动点亮全屋无主灯氛围光'
+            : '智能开关已切换至低亮暗藏灯带氛围'
+          break
+      }
+
+      pendingCommandsRef.current = commands
+      if (visualProgressRef.current >= FREE_EXPLORE_THRESHOLD && twinHostRef.current?.isReady()) {
+        twinHostRef.current.sendCommands(commands)
+      } else {
+        setCommandSyncSeq((v) => v + 1)
+        scrollToProgress(1.0)
+      }
+      showToast(toast)
+    },
+    [activeWeather, quickDevices, scrollToProgress, showToast],
+  )
+
+  const handleDeviceToggledFrom3d = useCallback(
+    (msg: Twin3dOutboundDeviceToggled) => {
+      setQuickDevices((prev) => {
+        switch (msg.category) {
+          case 'lock_door_window':
+            if (msg.entityId.includes('lock') || msg.entityId.includes('D_ENTRY')) {
+              return { ...prev, lock: msg.active }
+            }
+            return { ...prev, window: msg.active }
+          case 'curtain':
+            return { ...prev, curtain: msg.active }
+          case 'ac':
+            return { ...prev, ac: msg.active }
+          case 'washer':
+            return { ...prev, washer: msg.active }
+          case 'hood':
+            return { ...prev, hood: msg.active }
+          case 'purifier':
+            return { ...prev, purifier: msg.active }
+          case 'switch_panel':
+            return { ...prev, switch_panel: msg.active }
+          default:
+            return prev
+        }
+      })
+      showToast(msg.actionText)
+    },
+    [showToast],
+  )
 
   const handleFocusRoom = useCallback(
     (roomId: string) => {
@@ -827,6 +1016,7 @@ export function CasaSerraHome({
             onReady={() => setEngineReady(true)}
             onRoomSelected={handleRoomSelectedFrom3d}
             onPointSelected={handlePointSelectedFrom3d}
+            onDeviceToggled={handleDeviceToggledFrom3d}
             onHeroWheel={handleHeroWheel}
           />
         </div>
@@ -1163,17 +1353,17 @@ export function CasaSerraHome({
           </nav>
         </div>
 
-        {/* 中部：单一聚合 Apple 玻璃控制台外框（4 维解耦：时段 × 模式 × 天气 × 空间透视，内层按钮零独立模糊层） */}
-        <div className={`pointer-events-auto my-auto space-y-2.5 rounded-2xl p-3 ${panelSurface}`}>
-          {/* 第 1 行 · 时段（日间 / 黄昏 / 夜间，唯一决定天光时间，绝不被模式或天气改写） */}
+        {/* 中部：单一聚合 Apple 玻璃控制台外框（时段 × 模式 × 天气 × 透视 × 7类设备直控，内层按钮零独立模糊层） */}
+        <div className={`pointer-events-auto my-auto space-y-2 rounded-2xl p-2.5 ${panelSurface}`}>
+          {/* 第 1 行 · 时段（默认夜间，唯一决定天光时间，绝不被模式或天气改写） */}
           <div>
             <div className="flex items-baseline justify-between gap-1">
-              <span className={`text-[11px] font-medium ${textSecondary}`}>时段天光</span>
-              <span className={`text-[10.5px] font-medium tabular-nums ${accentText}`}>
+              <span className={`text-[10.5px] font-medium ${textSecondary}`}>时段天光</span>
+              <span className={`text-[10px] font-medium tabular-nums ${accentText}`}>
                 {timePreset.timeLabel}
               </span>
             </div>
-            <div role="group" aria-label="时段天光切换" className="mt-1.5 grid grid-cols-3 gap-1.5">
+            <div role="group" aria-label="时段天光切换" className="mt-1 grid grid-cols-3 gap-1">
               {TIME_OF_DAY_PRESETS.map((t) => {
                 const Icon = TIME_OF_DAY_ICONS[t.id]
                 const active = activeTimeOfDay === t.id && inStage4LightingZone
@@ -1184,7 +1374,7 @@ export function CasaSerraHome({
                     data-time-btn={t.id}
                     aria-pressed={activeTimeOfDay === t.id}
                     onClick={() => handleSelectTimeOfDay(t.id)}
-                    className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                    className={`flex min-h-[28px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium ${
                       active
                         ? isDarkChrome
                           ? 'bg-white text-[#1D1D1F] shadow-xs'
@@ -1200,13 +1390,13 @@ export function CasaSerraHome({
             </div>
           </div>
 
-          {/* 第 2 行 · 模式（回家 / 影院 / 会客 / 离家，仅驱动设备联动特效，不改时段） */}
-          <div className={`border-t pt-2.5 ${hairlineBorder}`}>
-            <p className={`text-[11px] font-medium ${textSecondary}`}>全屋模式</p>
+          {/* 第 2 行 · 模式（回家 / 影院 / 会客 / 离家，单行紧凑，不改时段） */}
+          <div className={`border-t pt-2 ${hairlineBorder}`}>
+            <p className={`text-[10.5px] font-medium ${textSecondary}`}>全屋模式</p>
             <div
               role="group"
               aria-label="全屋模式与设备特效"
-              className="mt-1.5 grid grid-cols-2 gap-1.5"
+              className="mt-1 grid grid-cols-4 gap-1"
             >
               {HOME_MODE_PRESETS.map((mode) => {
                 const Icon = MODE_ICONS[mode.id]
@@ -1218,11 +1408,11 @@ export function CasaSerraHome({
                     data-mode-btn={mode.id}
                     aria-pressed={activeMode === mode.id}
                     onClick={() => handleSelectMode(mode.id)}
-                    className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                    className={`flex min-h-[28px] items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-medium ${
                       active ? 'bg-[#0071E3] text-white shadow-xs' : `${chipSurface} ${textPrimary}`
                     }`}
                   >
-                    <Icon className="size-3 shrink-0" />
+                    <Icon className="size-2.5 shrink-0" />
                     <span>{mode.label}</span>
                   </button>
                 )
@@ -1230,19 +1420,15 @@ export function CasaSerraHome({
             </div>
           </div>
 
-          {/* 第 3 行 · 天气（晴朗 / 细雨 / 薄雾 / 飘雪，独立气象与温控联动，绝不改时段） */}
-          <div className={`border-t pt-2.5 ${hairlineBorder}`}>
+          {/* 第 3 行 · 天气（晴朗 / 细雨 / 飘雪，独立气象与温控联动，绝不改时段） */}
+          <div className={`border-t pt-2 ${hairlineBorder}`}>
             <div className="flex items-baseline justify-between gap-1">
-              <span className={`text-[11px] font-medium ${textSecondary}`}>天气情境</span>
-              <span className={`text-[10.5px] font-medium tabular-nums ${accentText}`}>
+              <span className={`text-[10.5px] font-medium ${textSecondary}`}>天气情境</span>
+              <span className={`text-[10px] font-medium tabular-nums ${accentText}`}>
                 外 {weatherPreset.outdoorTempC}° · 内 {weatherPreset.indoorTempC.toFixed(1)}°
               </span>
             </div>
-            <div
-              role="group"
-              aria-label="独立天气情境切换"
-              className="mt-1.5 grid grid-cols-2 gap-1.5"
-            >
+            <div role="group" aria-label="独立天气情境切换" className="mt-1 grid grid-cols-3 gap-1">
               {HOME_WEATHER_PRESETS.map((w) => {
                 const Icon = WEATHER_ICONS[w.id]
                 const active = activeWeather === w.id && inStage4LightingZone
@@ -1253,7 +1439,7 @@ export function CasaSerraHome({
                     data-weather-btn={w.id}
                     aria-pressed={activeWeather === w.id}
                     onClick={() => handleSelectWeather(w.id)}
-                    className={`flex min-h-[30px] items-center justify-between gap-1 rounded-xl px-2.5 py-1 text-[11.5px] font-medium ${
+                    className={`flex min-h-[28px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium ${
                       active
                         ? isDarkChrome
                           ? 'bg-white text-[#1D1D1F] shadow-xs'
@@ -1261,11 +1447,8 @@ export function CasaSerraHome({
                         : `${chipSurface} ${textPrimary}`
                     }`}
                   >
-                    <span className="inline-flex items-center gap-1">
-                      <Icon className="size-3 shrink-0" />
-                      <span>{w.label}</span>
-                    </span>
-                    <span className="text-[10.5px] tabular-nums opacity-75">{w.outdoorTempC}°</span>
+                    <Icon className="size-3 shrink-0" />
+                    <span>{w.label}</span>
                   </button>
                 )
               })}
@@ -1273,19 +1456,15 @@ export function CasaSerraHome({
           </div>
 
           {/* 第 4 行 · 空间透视（墙面默认透明，可自由叠加，切换不重置视角） */}
-          <div className={`border-t pt-2.5 ${hairlineBorder}`}>
-            <p className={`text-[11px] font-medium ${textSecondary}`}>空间透视</p>
-            <div
-              role="group"
-              aria-label="空间透视叠加开关"
-              className="mt-1.5 grid grid-cols-2 gap-1.5"
-            >
+          <div className={`border-t pt-2 ${hairlineBorder}`}>
+            <p className={`text-[10.5px] font-medium ${textSecondary}`}>空间透视</p>
+            <div role="group" aria-label="空间透视叠加开关" className="mt-1 grid grid-cols-2 gap-1">
               <button
                 type="button"
                 data-action="toggle-translucent-walls"
                 aria-pressed={translucentWalls}
                 onClick={handleToggleTranslucentWalls}
-                className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                className={`flex min-h-[27px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium ${
                   translucentWalls
                     ? 'bg-[#0071E3] text-white shadow-xs'
                     : `${chipSurface} ${textPrimary}`
@@ -1299,7 +1478,7 @@ export function CasaSerraHome({
                 data-action="toggle-floor-heating"
                 aria-pressed={showFloorHeatingXray}
                 onClick={handleToggleFloorHeatingXray}
-                className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                className={`flex min-h-[27px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium ${
                   showFloorHeatingXray
                     ? 'bg-[#0071E3] text-white shadow-xs'
                     : `${chipSurface} ${textPrimary}`
@@ -1313,7 +1492,7 @@ export function CasaSerraHome({
                 data-action="toggle-wifi-coverage"
                 aria-pressed={showWifiCoverage}
                 onClick={handleToggleWifiCoverage}
-                className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                className={`flex min-h-[27px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium ${
                   showWifiCoverage
                     ? 'bg-[#0071E3] text-white shadow-xs'
                     : `${chipSurface} ${textPrimary}`
@@ -1327,7 +1506,7 @@ export function CasaSerraHome({
                 data-action="toggle-mep-points"
                 aria-pressed={showMepPoints}
                 onClick={handleToggleMepPoints}
-                className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
+                className={`flex min-h-[27px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium ${
                   showMepPoints
                     ? 'bg-[#0071E3] text-white shadow-xs'
                     : `${chipSurface} ${textPrimary}`
@@ -1339,16 +1518,59 @@ export function CasaSerraHome({
             </div>
           </div>
 
+          {/* 第 5 行 · 7 类高频设备与门窗实时互动（点击 3D 画布设备或此处均立即触发真实动画） */}
+          <div className={`border-t pt-2 ${hairlineBorder}`}>
+            <div className="flex items-baseline justify-between gap-1">
+              <span className={`text-[10.5px] font-medium ${textSecondary}`}>设备互动</span>
+              <span className={`text-[9.5px] ${textSecondary}`}>亦可直点 3D 设备</span>
+            </div>
+            <div
+              role="group"
+              aria-label="全屋设备与门窗实时互动"
+              className="mt-1 grid grid-cols-2 gap-1"
+            >
+              {(
+                [
+                  { id: 'lock', label: '门锁入户', Icon: KeyRound },
+                  { id: 'window', label: '门窗透气', Icon: DoorOpen },
+                  { id: 'curtain', label: '电动窗帘', Icon: Blinds },
+                  { id: 'ac', label: '中央空调', Icon: Wind },
+                  { id: 'washer', label: '洗烘一体', Icon: RefreshCw },
+                  { id: 'hood', label: '抽油烟机', Icon: Flame },
+                  { id: 'purifier', label: '空气净化', Icon: Fan },
+                  { id: 'switch_panel', label: '智屏开关', Icon: SlidersHorizontal },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = quickDevices[id] && inStage4LightingZone
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-device-btn={id}
+                    aria-pressed={quickDevices[id]}
+                    onClick={() => handleQuickDeviceToggle(id)}
+                    className={`flex min-h-[26px] items-center justify-center gap-1 rounded-xl px-1.5 py-0.5 text-[10.5px] font-medium ${
+                      active ? 'bg-[#0071E3] text-white shadow-xs' : `${chipSurface} ${textPrimary}`
+                    }`}
+                  >
+                    <Icon className="size-2.5 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
           <p
-            className={`flex items-center gap-1.5 pt-0.5 text-[11px] leading-snug ${
+            className={`flex items-center gap-1.5 pt-0.5 text-[10.5px] leading-snug ${
               isFreeExplore ? textPrimary : textSecondary
             }`}
           >
-            <Move3d className={`size-3.5 shrink-0 ${isFreeExplore ? accentText : ''}`} />
+            <Move3d className={`size-3 shrink-0 ${isFreeExplore ? accentText : ''}`} />
             <span>
               {isFreeExplore
-                ? '自由探索中 · 可拖拽旋转与滚轮缩放'
-                : '演进完成后可拖拽旋转与滚轮缩放'}
+                ? '自由探索中 · 可拖拽旋转、缩放或点设备'
+                : '演进完成后可拖拽旋转与直点设备互动'}
             </span>
           </p>
         </div>
@@ -1448,6 +1670,7 @@ export function CasaSerraHome({
                     { id: 'mode', label: '模式' },
                     { id: 'weather', label: '天气' },
                     { id: 'overlay', label: '透视' },
+                    { id: 'device', label: '设备' },
                   ] as const
                 ).map((tab) => {
                   const active = mobileConsoleTab === tab.id
@@ -1458,7 +1681,7 @@ export function CasaSerraHome({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setMobileConsoleTab(tab.id)}
-                      className={`min-h-[26px] rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                      className={`min-h-[26px] rounded-full px-2 py-0.5 text-[11px] font-medium ${
                         active
                           ? 'bg-white text-[#1D1D1F] shadow-xs'
                           : isDarkChrome
@@ -1475,9 +1698,9 @@ export function CasaSerraHome({
                 type="button"
                 data-action="open-proposal-drawer"
                 onClick={() => setProposalOpen(true)}
-                className="inline-flex min-h-[26px] shrink-0 items-center gap-0.5 rounded-full bg-[#0071E3] px-2.5 py-0.5 text-[11px] font-medium text-white"
+                className="inline-flex min-h-[26px] shrink-0 items-center gap-0.5 rounded-full bg-[#0071E3] px-2 py-0.5 text-[11px] font-medium text-white"
               >
-                <span>查看方案</span>
+                <span>方案</span>
                 <ArrowRight className="size-3" />
               </button>
             </div>
@@ -1535,7 +1758,7 @@ export function CasaSerraHome({
             )}
 
             {mobileConsoleTab === 'weather' && (
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-3 gap-1">
                 {HOME_WEATHER_PRESETS.map((w) => {
                   const active = activeWeather === w.id
                   return (
@@ -1604,6 +1827,42 @@ export function CasaSerraHome({
                     {item.label}
                   </button>
                 ))}
+              </div>
+            )}
+
+            {mobileConsoleTab === 'device' && (
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    { id: 'lock', label: '门锁' },
+                    { id: 'window', label: '门窗' },
+                    { id: 'curtain', label: '窗帘' },
+                    { id: 'ac', label: '空调' },
+                    { id: 'washer', label: '洗烘' },
+                    { id: 'hood', label: '烟机' },
+                    { id: 'purifier', label: '净化' },
+                    { id: 'switch_panel', label: '智屏' },
+                  ] as const
+                ).map((dev) => {
+                  const active = quickDevices[dev.id]
+                  return (
+                    <button
+                      key={dev.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleQuickDeviceToggle(dev.id)}
+                      className={`flex min-h-[26px] items-center justify-center rounded-xl px-1 py-0.5 text-[11px] font-medium ${
+                        active
+                          ? 'bg-[#0071E3] text-white'
+                          : isDarkChrome
+                            ? 'bg-white/10 text-[#F5F5F7]'
+                            : 'bg-black/[0.05] text-[#1D1D1F]'
+                      }`}
+                    >
+                      {dev.label}
+                    </button>
+                  )
+                })}
               </div>
             )}
           </div>

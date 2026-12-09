@@ -791,6 +791,7 @@ export function twinIntentToHaServiceCalls(
 
     case 'floor_heating_all':
     case 'floor_heating_xray':
+    case 'appliance':
     case 'security.contact':
     case 'security.presence':
     case 'security.hazard':

@@ -52,6 +52,7 @@ export type Twin3dDeviceCommand =
   | { type: 'floor_heating_all'; on: boolean; targetTemp?: number }
   | { type: 'floor_heating_xray'; visible: boolean }
   | { type: 'tv'; id: string; on: boolean }
+  | { type: 'appliance'; id: string; on?: boolean; mode?: 'auto' | 'boost' | 'quiet' }
   | { type: 'security.arm'; armMode: 'disarmed' | 'home_armed' | 'away_armed' }
   | { type: 'security.lock'; id: string; locked: boolean }
   | { type: 'security.contact'; id: string; open: boolean }
@@ -322,6 +323,16 @@ export type Twin3dOutboundSnapshotReady = {
   error?: string
 }
 
+export type Twin3dOutboundDeviceToggled = {
+  protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+  kind: 'twin:device_toggled'
+  category: 'lock_door_window' | 'curtain' | 'ac' | 'washer' | 'hood' | 'purifier' | 'switch_panel'
+  entityId: string
+  label: string
+  actionText: string
+  active: boolean
+}
+
 export type Twin3dOutboundMessage =
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
@@ -329,6 +340,7 @@ export type Twin3dOutboundMessage =
       planId: string
       entityCount: number
     }
+  | Twin3dOutboundDeviceToggled
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
       kind: 'twin:view_mode_changed'

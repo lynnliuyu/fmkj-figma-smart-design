@@ -12,6 +12,7 @@ import type {
   SecurityArmMode,
   SecurityCameraState,
   SmartAcState,
+  SmartApplianceState,
   SmartCurtainState,
   SmartFloorHeatingZoneState,
   SmartHomeState,
@@ -72,6 +73,12 @@ export function recomputeTelemetry(state: SmartHomeState): SmartHomeState {
   });
   for (const tv of state.tvs) {
     if (tv.on) watts += tv.ratedWatts;
+  }
+  for (const app of state.appliances) {
+    if (app.on) {
+      const modeMult = app.mode === 'boost' ? 1.25 : app.mode === 'quiet' ? 0.55 : 0.85;
+      watts += app.ratedWatts * modeMult;
+    }
   }
   for (const cam of state.security.cameras) {
     if (cam.on) watts += 8;
@@ -311,6 +318,18 @@ export function deriveSmartHomeState(
       continue;
     }
 
+    if (opening.type === 'interior_door') {
+      contacts.push({
+        id: `contact_${opening.id}`,
+        roomId,
+        openingId: opening.id,
+        name: `${nearestRoom?.name ?? '室内'}房门`,
+        kind: 'door',
+        open: false,
+      });
+      continue;
+    }
+
     if (
       opening.type === 'floor_window' ||
       opening.type === 'bay_window' ||
@@ -328,16 +347,14 @@ export function deriveSmartHomeState(
         openPercent: 40,
       });
 
-      if (contacts.length < 4) {
-        contacts.push({
-          id: `contact_${opening.id}`,
-          roomId: nearestRoom.id,
-          openingId: opening.id,
-          name: `${nearestRoom.name}窗磁`,
-          kind: 'window',
-          open: false,
-        });
-      }
+      contacts.push({
+        id: `contact_${opening.id}`,
+        roomId: nearestRoom.id,
+        openingId: opening.id,
+        name: `${nearestRoom.name}窗磁`,
+        kind: 'window',
+        open: false,
+      });
     }
   }
 
@@ -562,6 +579,50 @@ export function deriveSmartHomeState(
     });
   }
 
+  // 4.5 扫描交互式智能家电（空气净化器 / 洗烘一体机 / 抽油烟机）
+  const appliances: SmartApplianceState[] = [];
+  for (const item of compiled.resolvedItems) {
+    const aid = item.asset.id;
+    if (aid !== 'air_purifier' && aid !== 'washer_dryer' && aid !== 'range_hood') continue;
+    const roomId = item.spec.roomId ?? compiled.spec.rooms[0]?.id ?? 'living_room';
+    const roomName = compiled.roomMetrics.find((r) => r.id === roomId)?.name ?? '室内';
+    if (aid === 'air_purifier') {
+      appliances.push({
+        id: `appliance_${item.spec.id}`,
+        itemId: item.spec.id,
+        roomId,
+        kind: 'air_purifier',
+        name: item.spec.label ?? `${roomName}空气净化器`,
+        on: true,
+        mode: 'auto',
+        pm25: 12,
+        ratedWatts: 42,
+      });
+    } else if (aid === 'washer_dryer') {
+      appliances.push({
+        id: `appliance_${item.spec.id}`,
+        itemId: item.spec.id,
+        roomId,
+        kind: 'washer_dryer',
+        name: item.spec.label ?? `${roomName}洗烘一体机`,
+        on: false,
+        mode: 'auto',
+        ratedWatts: 480,
+      });
+    } else {
+      appliances.push({
+        id: `appliance_${item.spec.id}`,
+        itemId: item.spec.id,
+        roomId,
+        kind: 'range_hood',
+        name: item.spec.label ?? `${roomName}智能油烟机`,
+        on: false,
+        mode: 'auto',
+        ratedWatts: 220,
+      });
+    }
+  }
+
   const lightingDesignMode: LightingDesignMode =
     initialLightingMode ?? compiled.spec.meta.lightingDesignMode ?? 'main_light';
   const acDesignMode: AcDesignMode =
@@ -583,6 +644,7 @@ export function deriveSmartHomeState(
     floorHeating,
     floorHeatingPipeVisible: false,
     tvs,
+    appliances,
     security: {
       armMode: 'home_armed',
       locks,
@@ -764,8 +826,39 @@ export function applySmartScene(
       sceneId === 'soft_glow',
   }));
 
-  // 已取消全屋踢脚线灯带，各场景统一保持关闭（保留字段兼容外部协议）
-  const nextStrip = { ...state.baseboardStrip, on: false, brightness: 0 };
+  // 无主灯与暖居/起夜场景轻启床底与低位踢脚线暖光氛围，影院与离家保持关闭
+  const nextStrip =
+    sceneId === 'home' && state.lightingDesignMode === 'no_main_light'
+      ? { ...state.baseboardStrip, on: true, brightness: 54, ratedWatts: 18 }
+      : sceneId === 'warm_vibe'
+        ? { ...state.baseboardStrip, on: true, brightness: 68, ratedWatts: 22 }
+        : sceneId === 'night'
+          ? { ...state.baseboardStrip, on: true, brightness: 42, ratedWatts: 14 }
+          : { ...state.baseboardStrip, on: false, brightness: 0, ratedWatts: 0 };
+
+  const nextAppliances = state.appliances.map((app) => {
+    if (sceneId === 'away') {
+      return {
+        ...app,
+        on: false,
+        pm25: app.kind === 'air_purifier' ? 38 : app.pm25,
+      };
+    }
+    if (app.kind === 'air_purifier') {
+      const on =
+        sceneId === 'home' ||
+        sceneId === 'warm_vibe' ||
+        sceneId === 'bright' ||
+        sceneId === 'soft_glow';
+      return {
+        ...app,
+        on,
+        mode: sceneId === 'night' ? ('quiet' as const) : ('auto' as const),
+        pm25: on ? 12 : 34,
+      };
+    }
+    return app;
+  });
 
   const nextLightStrips = state.lightStrips.map((strip) => {
     if (sceneId === 'home') {
@@ -835,6 +928,7 @@ export function applySmartScene(
       acs: nextAcs,
       floorHeating: nextFloorHeating,
       tvs: nextTvs,
+      appliances: nextAppliances,
       security: {
         ...state.security,
         presence: nextPresence,

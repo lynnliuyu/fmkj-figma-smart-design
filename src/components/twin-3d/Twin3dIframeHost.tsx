@@ -19,6 +19,7 @@ import {
   type Twin3dDeviceCommand,
   type Twin3dHeroStage,
   type Twin3dInboundMessage,
+  type Twin3dOutboundDeviceToggled,
   type Twin3dOutboundMessage,
   type Twin3dOutboundOpenQuoteItem,
   type Twin3dOutboundPointSelected,
@@ -83,6 +84,7 @@ export const Twin3dIframeHost = forwardRef<
     onOpenQuoteItem?: (msg: Twin3dOutboundOpenQuoteItem) => void
     onViewModeChanged?: (viewMode: '2d' | '3d') => void
     onRoomSelected?: (roomId: string) => void
+    onDeviceToggled?: (msg: Twin3dOutboundDeviceToggled) => void
     onHeroWheel?: (deltaY: number) => void
   }
 >(function Twin3dIframeHost(
@@ -102,6 +104,7 @@ export const Twin3dIframeHost = forwardRef<
     onOpenQuoteItem,
     onViewModeChanged,
     onRoomSelected,
+    onDeviceToggled,
     onHeroWheel,
   },
   ref,
@@ -121,6 +124,7 @@ export const Twin3dIframeHost = forwardRef<
   const onOpenQuoteItemRef = useRef(onOpenQuoteItem)
   const onViewModeChangedRef = useRef(onViewModeChanged)
   const onRoomSelectedRef = useRef(onRoomSelected)
+  const onDeviceToggledRef = useRef(onDeviceToggled)
   const onHeroWheelRef = useRef(onHeroWheel)
   const snapshotWaitersRef = useRef<Map<string, SnapshotWaiter>>(new Map())
 
@@ -137,6 +141,7 @@ export const Twin3dIframeHost = forwardRef<
     onOpenQuoteItemRef.current = onOpenQuoteItem
     onViewModeChangedRef.current = onViewModeChanged
     onRoomSelectedRef.current = onRoomSelected
+    onDeviceToggledRef.current = onDeviceToggled
     onHeroWheelRef.current = onHeroWheel
   }, [
     initialViewMode,
@@ -146,6 +151,7 @@ export const Twin3dIframeHost = forwardRef<
     onOpenQuoteItem,
     onViewModeChanged,
     onRoomSelected,
+    onDeviceToggled,
     onHeroWheel,
   ])
 
@@ -395,6 +401,11 @@ export const Twin3dIframeHost = forwardRef<
         if (typeof rid === 'string' && rid.length > 0) {
           onRoomSelectedRef.current?.(rid)
         }
+        return
+      }
+
+      if (msg.kind === 'twin:device_toggled') {
+        onDeviceToggledRef.current?.(msg as Twin3dOutboundDeviceToggled)
         return
       }
 

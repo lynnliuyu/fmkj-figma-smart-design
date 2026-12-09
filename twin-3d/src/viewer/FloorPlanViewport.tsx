@@ -732,6 +732,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
       const built = builtRef.current;
       if (built) {
+        // 门扇与可开启窗扇支持 3D 直接点击交互
+        pickables.push(...built.getOpeningPickables());
         // 仅允许智能设备/照明/暖通/安防/家电/强弱电点位被射线拾取，家具软装（床/桌/椅/沙发/柜子/摆件）不可点击
         for (const { group } of built.itemGroups.values()) {
           if (group.visible && group.userData?.interactiveDevice === true) {
@@ -786,14 +788,36 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       return null;
     };
 
+    // 交互设备悬停光环提示（悬停任意可点击智能设备/门窗时柔和亮显）
+    const hoverRingGeo = new THREE.TorusGeometry(0.24, 0.011, 8, 32);
+    hoverRingGeo.rotateX(Math.PI / 2);
+    const hoverRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const hoverRingMesh = new THREE.Mesh(hoverRingGeo, hoverRingMat);
+    hoverRingMesh.visible = false;
+    hoverRingMesh.renderOrder = 14;
+    hoverRingMesh.raycast = () => {};
+    scene.add(hoverRingMesh);
+    const hoverBoxTmp = new THREE.Box3();
+    const hoverCenterTmp = new THREE.Vector3();
+    const hoverSizeTmp = new THREE.Vector3();
+    const openingOpenMap = new Map<string, boolean>();
+    let openingsAnimating = false;
+
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos.set(e.clientX, e.clientY);
       isPointerDragging = true;
+      hoverRingMesh.visible = false;
       bumpActivity(2000);
     };
     const onPointerMove = (e: PointerEvent) => {
       if (isPointerDragging) {
         renderer.domElement.style.cursor = 'grabbing';
+        hoverRingMesh.visible = false;
         return;
       }
       const now = performance.now();
@@ -801,6 +825,44 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       lastHoverCheckMs = now;
       const target = resolveRaycastTarget(e.clientX, e.clientY);
       renderer.domElement.style.cursor = target ? 'pointer' : 'grab';
+      if (target && builtRef.current) {
+        let hostObj: THREE.Object3D | null = null;
+        if (target.kind === 'item') {
+          hostObj = builtRef.current.itemGroups.get(target.resolved.spec.id)?.group ?? null;
+        } else if (target.device.itemId) {
+          hostObj = builtRef.current.itemGroups.get(target.device.itemId)?.group ?? null;
+        } else {
+          const opId = target.device.entityId.replace(/^(lock|contact|curtain)_/, '');
+          hostObj =
+            builtRef.current.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? null;
+        }
+        if (hostObj) {
+          hoverBoxTmp.setFromObject(hostObj);
+          if (!hoverBoxTmp.isEmpty()) {
+            hoverBoxTmp.getCenter(hoverCenterTmp);
+            hoverBoxTmp.getSize(hoverSizeTmp);
+            const rScale = Math.max(
+              0.45,
+              Math.min(2.4, (Math.hypot(hoverSizeTmp.x, hoverSizeTmp.z) * 0.52) / 0.24)
+            );
+            hoverRingMesh.position.set(
+              hoverCenterTmp.x,
+              Math.max(0.06, hoverBoxTmp.min.y + 0.03),
+              hoverCenterTmp.z
+            );
+            hoverRingMesh.scale.set(rScale, 1, rScale);
+            hoverRingMesh.visible = true;
+            markNeedsRender(180);
+          } else {
+            hoverRingMesh.visible = false;
+          }
+        } else {
+          hoverRingMesh.visible = false;
+        }
+      } else if (hoverRingMesh.visible) {
+        hoverRingMesh.visible = false;
+        markNeedsRender(120);
+      }
     };
     const onPointerUp = (e: PointerEvent) => {
       isPointerDragging = false;
@@ -1317,12 +1379,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const hasActiveSmartFx =
         heroFxAllowed &&
         (curState.smartState.acs.some((a) => a.on) ||
+          curState.smartState.appliances?.some((a) => a.on) ||
           curState.smartState.floorHeating.some((f) => f.on) ||
           curState.smartState.floorHeatingPipeVisible ||
           (curState.smartState.activeScene === 'cinema' &&
             curState.smartState.tvs.some((t) => t.on)) ||
           curState.smartState.security.armMode === 'away_armed' ||
           curState.smartState.security.cameras.some((c) => c.on && c.motionDetected) ||
+          openingsAnimating ||
           curState.showWifiCoverage);
       const hasAlert = Boolean(curState.smartState.security.activeAlert);
 
@@ -1373,6 +1437,18 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       frameCounter += 1;
 
       const built = builtRef.current;
+      if (built) {
+        openingOpenMap.clear();
+        for (const c of curState.smartState.security.contacts) {
+          openingOpenMap.set(c.openingId, c.open);
+        }
+        for (const l of curState.smartState.security.locks) {
+          if (!openingOpenMap.has(l.openingId)) {
+            openingOpenMap.set(l.openingId, !l.locked);
+          }
+        }
+        openingsAnimating = built.syncOpeningStates(openingOpenMap, Math.min(0.28, dt * 8));
+      }
       const cx = mm(curState.compiled.boundsMm.centerX);
       const cz = mm(curState.compiled.boundsMm.centerY);
       const span = Math.max(
@@ -1786,6 +1862,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
       document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObserver.disconnect();
+      scene.remove(hoverRingMesh);
+      hoverRingGeo.dispose();
+      hoverRingMat.dispose();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
