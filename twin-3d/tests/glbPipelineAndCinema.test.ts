@@ -26,6 +26,7 @@ import {
   type GlbLoadingProgressSnapshot,
 } from '../src/core/glbAdapter';
 import { createWhiteModelMaterials } from '../src/core/materials';
+import { buildNonDestructiveMergedBatch } from '../src/core/meshMerge';
 import { buildThreeFloorPlan, compileFloorPlan } from '../src/core/sceneCompiler';
 import type { CinemaCameraPresetId } from '../src/core/types';
 import { DEMO_FLOOR_PLANS } from '../src/demos';
@@ -374,5 +375,115 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
       done: false,
     });
     engine.disconnectTransport();
+  });
+
+  it('dequantizes KHR_mesh_quantization Int16/Interleaved attributes cleanly in buildNonDestructiveMergedBatch without collapsing meshes', () => {
+    const root = new THREE.Group();
+    const sharedMat = new THREE.MeshStandardMaterial({ color: 0xd6d0c5, roughness: 0.9 });
+
+    // 1. 构造带 Int16BufferAttribute(normalized=true) 的量化盒子（模拟 Meshopt + KHR_mesh_quantization）
+    const makeQuantizedBox = (normalized: boolean): THREE.BufferGeometry => {
+      const box = new THREE.BoxGeometry(1, 1, 1);
+      const srcPos = box.getAttribute('position');
+      const srcNorm = box.getAttribute('normal');
+      const intPos = new Int16Array(srcPos.count * 3);
+      const intNorm = new Int8Array(srcNorm.count * 3);
+      for (let i = 0; i < srcPos.count; i++) {
+        const scalePos = normalized ? 32767 : 1000;
+        intPos[i * 3] = Math.round(srcPos.getX(i) * scalePos);
+        intPos[i * 3 + 1] = Math.round(srcPos.getY(i) * scalePos);
+        intPos[i * 3 + 2] = Math.round(srcPos.getZ(i) * scalePos);
+        intNorm[i * 3] = Math.round(srcNorm.getX(i) * 127);
+        intNorm[i * 3 + 1] = Math.round(srcNorm.getY(i) * 127);
+        intNorm[i * 3 + 2] = Math.round(srcNorm.getZ(i) * 127);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setIndex(box.index ? box.index.clone() : null);
+      g.setAttribute('position', new THREE.Int16BufferAttribute(intPos, 3, normalized));
+      g.setAttribute('normal', new THREE.Int8BufferAttribute(intNorm, 3, true));
+      box.dispose();
+      return g;
+    };
+
+    // 2. 构造带 InterleavedBufferAttribute(Int16Array normalized=true) 的网格（与真实 17 件 GLB 布局完全一致）
+    const makeInterleavedQuantizedBox = (): THREE.BufferGeometry => {
+      const box = new THREE.BoxGeometry(1, 1, 1);
+      const srcPos = box.getAttribute('position');
+      const interleaved = new Int16Array(srcPos.count * 4);
+      for (let i = 0; i < srcPos.count; i++) {
+        interleaved[i * 4] = Math.round(srcPos.getX(i) * 32767);
+        interleaved[i * 4 + 1] = Math.round(srcPos.getY(i) * 32767);
+        interleaved[i * 4 + 2] = Math.round(srcPos.getZ(i) * 32767);
+        interleaved[i * 4 + 3] = 0;
+      }
+      const ib = new THREE.InterleavedBuffer(interleaved, 4);
+      const g = new THREE.BufferGeometry();
+      g.setIndex(box.index ? box.index.clone() : null);
+      g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0, true));
+      box.dispose();
+      return g;
+    };
+
+    // 模拟客厅大坐标偏移与非均匀缩放（旧版对 Int16 normalized 直接 applyMatrix4 会溢出坍缩）
+    const mNorm = new THREE.Mesh(makeQuantizedBox(true), sharedMat);
+    mNorm.position.set(8.4, 0.55, 5.2);
+    mNorm.scale.set(2.4, 0.9, 1.0);
+
+    const mUnnorm = new THREE.Mesh(makeQuantizedBox(false), sharedMat);
+    mUnnorm.position.set(3.2, 0.45, 7.6);
+    mUnnorm.scale.set(0.0012, 0.0008, 0.0009);
+
+    const mInterleaved = new THREE.Mesh(makeInterleavedQuantizedBox(), sharedMat);
+    mInterleaved.position.set(6.5, 0.6, 2.1);
+    mInterleaved.scale.set(2.0, 0.75, 2.2);
+
+    root.add(mNorm, mUnnorm, mInterleaved);
+    root.updateMatrixWorld(true);
+
+    // 计算变换前三个网格的精确世界联合包围盒
+    const expectedBox = new THREE.Box3();
+    expectedBox.expandByObject(mNorm);
+    expectedBox.expandByObject(mUnnorm);
+    expectedBox.expandByObject(mInterleaved);
+    const expectedSize = new THREE.Vector3();
+    const expectedCenter = new THREE.Vector3();
+    expectedBox.getSize(expectedSize);
+    expectedBox.getCenter(expectedCenter);
+
+    const batch = buildNonDestructiveMergedBatch([mNorm, mUnnorm, mInterleaved], root);
+    try {
+      expect(batch.batchedSources).toHaveLength(3);
+      expect(batch.createdGeometries).toHaveLength(1);
+      const mergedGeo = batch.createdGeometries[0];
+      const mergedPos = mergedGeo.getAttribute('position');
+      expect(mergedPos.array).toBeInstanceOf(Float32Array);
+      expect(mergedPos.normalized).toBe(false);
+      expect(mergedPos.count).toBeGreaterThan(0);
+
+      for (let i = 0; i < mergedPos.count; i++) {
+        expect(Number.isFinite(mergedPos.getX(i))).toBe(true);
+        expect(Number.isFinite(mergedPos.getY(i))).toBe(true);
+        expect(Number.isFinite(mergedPos.getZ(i))).toBe(true);
+      }
+
+      mergedGeo.computeBoundingBox();
+      const actualSize = new THREE.Vector3();
+      const actualCenter = new THREE.Vector3();
+      mergedGeo.boundingBox!.getSize(actualSize);
+      mergedGeo.boundingBox!.getCenter(actualCenter);
+
+      expect(actualSize.x).toBeCloseTo(expectedSize.x, 2);
+      expect(actualSize.y).toBeCloseTo(expectedSize.y, 2);
+      expect(actualSize.z).toBeCloseTo(expectedSize.z, 2);
+      expect(actualCenter.x).toBeCloseTo(expectedCenter.x, 2);
+      expect(actualCenter.y).toBeCloseTo(expectedCenter.y, 2);
+      expect(actualCenter.z).toBeCloseTo(expectedCenter.z, 2);
+    } finally {
+      for (const g of batch.createdGeometries) g.dispose();
+      mNorm.geometry.dispose();
+      mUnnorm.geometry.dispose();
+      mInterleaved.geometry.dispose();
+      sharedMat.dispose();
+    }
   });
 });
