@@ -37,7 +37,7 @@ export function SiteHeader() {
   return (
     <span
       data-slot="page-title"
-      className="inline-flex min-w-0 items-center gap-2 rounded-full border border-border bg-[var(--openui-sunk)] px-3 py-1 text-[12.5px] font-medium text-foreground"
+      className="inline-flex min-w-0 items-center gap-2 rounded-full border border-border bg-[var(--openui-sunk)] px-3 py-1 text-[13px] font-semibold tracking-[-0.01em] text-foreground"
       aria-current="page"
     >
       <span aria-hidden className="size-[7px] shrink-0 rounded-full bg-[var(--openui-accent)]" />

@@ -35,6 +35,13 @@ Astryx 的完整许可与依赖树见 node_modules/@astryxdesign/core/LICENSE。
 3. 点位符号：public/point-symbols/
    标准弱电图例样式，按公开的电气制图惯例绘制。
 
+4. 自托管中英文字体：public/fonts/harmonyos-sans-sc/（246 个 woff2 分片 + LICENSE.txt）
+   - 字体名称：HarmonyOS Sans SC Version 2.400（Regular 400 / Medium 500 / Bold 700；按分片 name 表记录）
+   - 版权归属：Copyright (c) 2021-2025 Huawei Device Co., Ltd. All Rights Reserved.
+   - 官方授权协议：HarmonyOS Sans Fonts License Agreement（官方发布页见 https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001 ）；**官方协议一手原文待补**（官网直链返回 HTTP 403 未绕过），当前 `public/fonts/harmonyos-sans-sc/LICENSE.txt` 已如实标注「原文待补」与待老板/法务确认的待决事项，不再使用改写版冒充原文。
+   - 分片实际来源：本目录 246 个 `.woff2` 分片直接取自第三方 npm 包 `harmonyos-sans-sc-webfont-splitted@1.1.0`（上游仓库 `SunsetMkt/HarmonyOS_Sans_SC_Webfont_Splitted`，由该上游使用 `cn-font-split@6.0.3` 预切分，与该包 `dist/` 对应 246 个文件逐字节 SHA-256 一致），**并非**由本项目从华为官方原包自行切分。
+   - 授权边界声明：第三方 npm 包 `harmonyos-sans-sc-webfont-splitted@1.1.0` 的 `Unlicense` **仅适用于该第三方仓库作者自编的构建/打包脚本代码，不能为华为字体软件本身重新授权，亦不使 HarmonyOS Sans 字体进入公有领域**；字体软件本身的版权与许可始终归属 Huawei Device Co., Ltd. 并受华为官方协议约束。关于子集化/woff2 转换与静态直链分发是否符合官方协议条款，已列为待法务/负责人对照官方一手原文确认的待决事项，详见 `public/fonts/harmonyos-sans-sc/LICENSE.txt`。
+
 ================================================================
 不属于本仓库的内容
 ================================================================

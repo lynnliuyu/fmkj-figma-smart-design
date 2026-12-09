@@ -484,7 +484,7 @@ function WorkspaceShellInner({
                       className="hidden size-3 shrink-0 text-muted-foreground xl:block"
                     />
                     <span
-                      className="inline-flex max-w-44 items-center gap-1.5 rounded-full border border-border bg-[var(--openui-sunk)] px-2.5 py-1 text-[12.5px] font-medium text-foreground xl:max-w-60"
+                      className="inline-flex max-w-44 items-center gap-1.5 rounded-full border border-border bg-[var(--openui-sunk)] px-2.5 py-1 text-[13px] font-semibold tracking-[-0.01em] text-foreground xl:max-w-60"
                       title={projectChrome.name}
                     >
                       <span
@@ -515,7 +515,7 @@ function WorkspaceShellInner({
                             href={sectionHref(projectChrome.projectId, section.key)}
                             aria-current={isActive ? 'page' : undefined}
                             className={cn(
-                              'rounded-[8px] px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150',
+                              'rounded-[8px] px-2.5 py-1 text-[13px] font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150',
                               isActive
                                 ? 'bg-[var(--openui-popover)] text-foreground shadow-2xs'
                                 : 'text-muted-foreground hover:text-foreground',

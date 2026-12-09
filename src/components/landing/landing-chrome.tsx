@@ -3,6 +3,7 @@ import Link from 'next/link'
 
 import { APP_DESCRIPTION, APP_NAME, COMPANY_NAME, ICP_FILING, ICP_FILING_URL } from '@/lib/brand'
 import { NAV } from '@/lib/landing-nav'
+import { HARMONYOS_FONT_NOTICE, NOTICE_PATH } from '@/lib/legal-notices'
 import { cn } from '@/lib/utils'
 
 /** 公开站点统一工信部 ICP 备案链接（不渲染于打印页与 3D iframe 内） */
@@ -216,6 +217,20 @@ export function LandingFooter({
                   : 'text-muted-foreground hover:text-foreground'
               }
             />
+            <span aria-hidden className={isWarm ? 'text-[#1D1D1F]/25' : 'text-border'}>
+              ·
+            </span>
+            <Link
+              href={NOTICE_PATH}
+              className={cn(
+                'transition-colors hover:underline underline-offset-4',
+                isWarm
+                  ? 'text-[#57534E] hover:text-[#1D1D1F]'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {HARMONYOS_FONT_NOTICE.shortAttribution} · 开源声明
+            </Link>
           </div>
           <p
             className={cn(

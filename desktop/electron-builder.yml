@@ -15,6 +15,12 @@ files:
   - app-config.json
   - src/**/*
 
+extraResources:
+  - from: ../NOTICE
+    to: NOTICE
+  - from: ../LICENSE
+    to: LICENSE
+
 asar: true
 # 没有原生模块，不需要按平台重新编译依赖
 npmRebuild: false

@@ -174,9 +174,7 @@ export function ProjectOverview({
           <Panel id="overview-notes" title="备注与需求" flush>
             {data.needSummary ? (
               <div className="border-b border-border/60 px-6 py-4">
-                <p className="text-xs font-medium tracking-wide text-muted-foreground">
-                  业主需求摘要
-                </p>
+                <p className="text-xs font-medium text-muted-foreground">业主需求摘要</p>
                 <p className="mt-2 text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
                   {data.needSummary}
                 </p>
@@ -229,7 +227,7 @@ export function ProjectOverview({
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium">{step.label}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
+                      <span className="block truncate text-xs tabular-nums text-muted-foreground">
                         {step.value}
                       </span>
                     </span>

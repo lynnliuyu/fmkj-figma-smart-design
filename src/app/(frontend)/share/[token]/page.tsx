@@ -16,6 +16,7 @@ import { DOC_KINDS } from '@/documents/registry'
 import { relId } from '@/lib/access'
 import { floorTagFromSheetName } from '@/lib/area-analysis'
 import { APP_NAME, ICP_FILING, ICP_FILING_URL } from '@/lib/brand'
+import { HARMONYOS_FONT_NOTICE, NOTICE_PATH } from '@/lib/legal-notices'
 import { getCatalog, getCompanyInfo, resolveMediaUrl } from '@/lib/cached-data'
 import { clientVisibleQuoteIds, mainQuoteId } from '@/lib/client-feedback'
 import { categoryOfType } from '@/lib/device-types'
@@ -500,14 +501,25 @@ export default async function ClientSharePage({ params }: { params: Promise<{ to
           </div>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-4 text-xs text-muted-foreground">
             <span>{APP_NAME} · 公开分享页</span>
-            <a
-              href={ICP_FILING_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline-offset-4 transition-colors hover:text-foreground hover:underline"
-            >
-              {ICP_FILING}
-            </a>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Link
+                href={NOTICE_PATH}
+                className="underline-offset-4 transition-colors hover:text-foreground hover:underline"
+              >
+                {HARMONYOS_FONT_NOTICE.shortAttribution} · 开源声明
+              </Link>
+              <span aria-hidden className="text-border">
+                ·
+              </span>
+              <a
+                href={ICP_FILING_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline-offset-4 transition-colors hover:text-foreground hover:underline"
+              >
+                {ICP_FILING}
+              </a>
+            </div>
           </div>
         </div>
       </footer>

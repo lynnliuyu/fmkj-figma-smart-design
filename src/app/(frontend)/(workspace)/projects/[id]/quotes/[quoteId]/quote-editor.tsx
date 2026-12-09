@@ -1401,9 +1401,15 @@ export function QuoteEditor({
                       >
                         设备型号与规格
                       </TableHeaderCell>
-                      <TableHeaderCell className="max-w-none text-right">零售单价</TableHeaderCell>
-                      <TableHeaderCell className="max-w-none text-right">数量</TableHeaderCell>
-                      <TableHeaderCell className="max-w-none text-right">小计金额</TableHeaderCell>
+                      <TableHeaderCell className="max-w-none text-right text-xs font-semibold text-muted-foreground">
+                        零售单价
+                      </TableHeaderCell>
+                      <TableHeaderCell className="max-w-none text-right text-xs font-semibold text-muted-foreground">
+                        数量
+                      </TableHeaderCell>
+                      <TableHeaderCell className="max-w-none text-right text-xs font-semibold text-muted-foreground">
+                        小计金额
+                      </TableHeaderCell>
                       {readOnly ? null : <TableHeaderCell className="w-10 max-w-none pr-4" />}
                     </TableRow>
                   </TableHeader>

@@ -6,6 +6,7 @@
 @import 'tailwindcss/utilities.css' layer(utilities);
 @import 'tw-animate-css';
 @import './shadcn.css';
+@import './harmonyos-sans.css';
 
 /* Astryx 设计系统：组件样式与主题。
    已按官方迁移文档引入 core/reset.css（issue #180 隔离验证：它落在最低的 reset 层，
@@ -23,7 +24,7 @@
    主题由 src/astryx-themes.ts 统一登记。 */
 @import '../../themes/fanmeng/fanmeng.css';
 
-/* 主题 token 字体对齐 OpenUI（Inter + SF Pro + PingFang SC），状态胶囊严格满足 WCAG AA ≥ 5.2:1。 */
+/* 主题 token 字体对齐自托管鸿蒙黑体 HarmonyOS Sans SC，状态胶囊严格满足 WCAG AA ≥ 5.2:1。 */
 @layer astryx-theme {
   :root {
     --font-family-body: var(--font-sans);
@@ -153,10 +154,15 @@
 @theme inline {
   --animate-marker-in: marker-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
   --animate-ledger-in: ledger-in 460ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  --font-sans: var(--font-sans);
-  --font-heading: var(--font-sans);
-  --font-mono: var(--font-mono);
-  --font-serif: var(--font-serif);
+  --font-sans:
+    'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  --font-heading:
+    'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  --font-mono:
+    ui-monospace, 'SF Mono', Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  --font-serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif;
   --color-background: var(--background);
   --color-canvas: var(--canvas);
   --color-foreground: var(--foreground);
@@ -273,8 +279,8 @@
 :root {
   color-scheme: light;
   --font-sans:
-    var(--font-inter), 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', ui-sans-serif, sans-serif;
+    'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
 
   /* OpenUI 签名分层表面令牌 */
   --openui-shell-well: #f2f3f6;
@@ -449,20 +455,25 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* 全站统一采用自托管鸿蒙黑体 HarmonyOS Sans SC：中英文、数字与价格共用同一套字形基线，
+     并全局启用清晰抗锯齿渲染与等宽数字对齐。 */
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
   body {
     @apply bg-background text-foreground;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
-  /* 界面全是中文。Inter 只有拉丁字形，中文实际落到每台机器各自的默认字体上，
-     换台电脑行高和字宽就变。这里显式补齐中文字体链，保证同一份界面到哪都一样。 */
-  html {
-    font-family:
-      var(--font-sans), 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC',
-      ui-sans-serif, sans-serif;
-  }
-
-  /* 表格里的金额、数量、日期必须上下对齐；比例数字会让右对齐的列参差不齐。 */
-  table {
+  /* 表格与数字输入里的金额、数量、日期必须上下对齐；比例数字会让右对齐的列参差不齐。 */
+  table,
+  input[type='number'] {
     font-variant-numeric: tabular-nums;
   }
 
@@ -1297,8 +1308,8 @@ dialog.command-palette-dialog {
 /* Apple HIG Liquid Glass —— 仅用于官网首页悬浮功能控件层（顶栏、底部字幕胶囊、页码点），严禁套用于内容卡片 */
 .apple-home-font {
   font-family:
-    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC',
-    'Hiragino Sans GB', 'Helvetica Neue', sans-serif;
+    'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
 }
 
 .apple-liquid-glass {

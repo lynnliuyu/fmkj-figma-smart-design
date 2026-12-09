@@ -6,7 +6,7 @@
  * 基于 Astryx `neutralTheme` 继承结构与图标集合，对齐老板拍板的 OpenUI 视觉体系：
  * - Light: #F2F3F6 柔灰外框槽 · #FFFFFF 浮起圆角卡片 · #F5F6F8 Sunk 凹陷卡 · #14151A 主墨 · #545864 次墨 · #1D5CE6 聚焦蓝
  * - Dark:  #0A0B0E 深石墨外框 · #14161B 浮起圆角卡片 · #20242C 浮层/胶囊 · #F4F5F7 主墨 · #A5AAB6 次墨 · #1D5CE6/#3B82F6 聚焦蓝
- * - Font:  Inter + SF Pro + PingFang SC
+ * - Font:  HarmonyOS Sans SC + System Sans fallback
  * - Radii: 8px / 10px / 18px（主画布外卡 22px、Sunk 卡 20px、胶囊输入 28px）
  */
 
@@ -17,11 +17,11 @@ export const fanmengTheme = defineTheme({
   name: 'fanmeng',
   extends: neutralTheme,
   tokens: {
-    // 字体栈：自托管 Inter + Apple SF Pro + PingFang SC
+    // 字体栈：自托管鸿蒙黑体 HarmonyOS Sans SC + 系统无衬线回退
     '--font-family-body':
-      "Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
+      "'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
     '--font-family-heading':
-      "Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
+      "'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
 
     // 表面阶梯：Light (#F2F3F6 / #FFFFFF / #F5F6F8) · Dark (#0A0B0E / #14161B / #20242C)
     '--color-background-body': ['#F2F3F6', '#0A0B0E'],
