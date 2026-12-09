@@ -3,6 +3,7 @@ import { KITCHEN_BATH_ASSETS } from './kitchenBath';
 import { LIVING_DINING_ASSETS } from './livingDining';
 import { MEP_ASSETS } from './mep';
 import { OUTDOOR_ARCH_ASSETS } from './outdoorArch';
+import { attachPoweredFxMetadata } from './poweredEffects';
 import type { AssetCategory, AssetDefinition } from '../core/types';
 
 export const ALL_ASSETS: AssetDefinition[] = [
@@ -12,6 +13,9 @@ export const ALL_ASSETS: AssetDefinition[] = [
   ...OUTDOOR_ARCH_ASSETS,
   ...MEP_ASSETS,
 ];
+
+// 自动将 12 大类用电设备统一三态特效声明绑定到注册表中的对应 AssetDefinition
+attachPoweredFxMetadata(ALL_ASSETS);
 
 const assetMap = new Map<string, AssetDefinition>();
 for (const asset of ALL_ASSETS) {

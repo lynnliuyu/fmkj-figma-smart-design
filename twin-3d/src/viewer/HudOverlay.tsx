@@ -131,6 +131,8 @@ export interface HudOverlayProps {
   onViewDimensionChange?: (mode: ViewDimensionMode) => void;
   onReplayMorph?: () => void;
   onExportRenderPng?: () => void;
+  /** 进入资产库用电设备特效展台 (?mode=asset-lab)，仅非嵌入独立模式展示 */
+  onOpenAssetLab?: () => void;
 }
 
 type ModalKind = null | 'json' | 'manifest' | 'standards' | 'share';
@@ -183,6 +185,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onViewDimensionChange,
   onReplayMorph,
   onExportRenderPng,
+  onOpenAssetLab,
 }) => {
   const isShareView = shareMode !== 'none' || embedMode === 'share';
   const isHostEmbedded = embedMode !== 'standalone';
@@ -494,6 +497,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               title="一键导出 2K 无 UI 高清 3D 渲染效果图（PNG）"
             >
               <Camera size={13} /> 出图
+            </button>
+          )}
+
+          {!isShareView && !isHostEmbedded && onOpenAssetLab && (
+            <button
+              type="button"
+              data-slot="twin3d-open-asset-lab"
+              className="glass-pill action-pill"
+              onClick={onOpenAssetLab}
+              title="打开资产库 12 大类用电设备特效展台（悬停/点击/运行三态点验）"
+            >
+              <Sparkles size={13} /> 特效展台
             </button>
           )}
 

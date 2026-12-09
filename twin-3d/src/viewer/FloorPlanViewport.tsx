@@ -2,6 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  createPoweredResidenceFxController,
+  createSceneInteractionFxOverlay,
+  getPoweredFxSpec,
+  type PoweredResidenceFxController,
+  type SceneInteractionFxOverlay,
+} from '../assets/poweredEffects';
 import { disposeObjectGeometries, mm } from '../core/geometryUtils';
 import { createWhiteModelMaterials } from '../core/materials';
 import { buildThreeFloorPlan, type BuiltThreeFloorPlan } from '../core/sceneCompiler';
@@ -433,6 +440,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const controlsRef = useRef<OrbitControls | null>(null);
   const selectionBoxRef = useRef<THREE.LineSegments | null>(null);
   const groundPlaneRef = useRef<THREE.Mesh | null>(null);
+  const interactionFxRef = useRef<SceneInteractionFxOverlay | null>(null);
+  const poweredResidenceFxRef = useRef<PoweredResidenceFxController | null>(null);
+  const hoverTipRef = useRef<HTMLDivElement | null>(null);
+  const prevSmartStateForPulseRef = useRef<SmartHomeState | null>(null);
 
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
   const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
@@ -788,80 +799,162 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       return null;
     };
 
-    // 交互设备悬停光环提示（悬停任意可点击智能设备/门窗时柔和亮显）
-    const hoverRingGeo = new THREE.TorusGeometry(0.24, 0.011, 8, 32);
-    hoverRingGeo.rotateX(Math.PI / 2);
-    const hoverRingMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.78,
-      depthWrite: false,
-    });
-    const hoverRingMesh = new THREE.Mesh(hoverRingGeo, hoverRingMat);
-    hoverRingMesh.visible = false;
-    hoverRingMesh.renderOrder = 14;
-    hoverRingMesh.raycast = () => {};
-    scene.add(hoverRingMesh);
-    const hoverBoxTmp = new THREE.Box3();
-    const hoverCenterTmp = new THREE.Vector3();
-    const hoverSizeTmp = new THREE.Vector3();
+    // 资产级统一三态交互特效层（高对比发光轮廓框 + 呼吸定位环 + 点击双圈扩散波纹 + 机身闪光 + 弹性微动）
+    const interactionFx = createSceneInteractionFxOverlay(scene);
+    interactionFxRef.current = interactionFx;
     const openingOpenMap = new Map<string, boolean>();
     let openingsAnimating = false;
+
+    const resolveTargetMeta = (
+      target: NonNullable<ReturnType<typeof resolveRaycastTarget>>
+    ): {
+      hostObj: THREE.Object3D | null;
+      accentColor: number;
+      title: string;
+      hint: string;
+    } => {
+      const built = builtRef.current;
+      const smartFx = smartEffectsRef.current;
+      if (target.kind === 'item') {
+        const fxSpec = target.resolved.asset.poweredFx ?? getPoweredFxSpec(target.resolved.asset.id);
+        return {
+          hostObj: built?.itemGroups.get(target.resolved.spec.id)?.group ?? null,
+          accentColor: fxSpec?.accentColor ?? 0x38bdf8,
+          title: target.resolved.spec.label || target.resolved.asset.nameZh,
+          hint: fxSpec?.actionHintZh ?? '点击切换设备状态',
+        };
+      }
+      const { kind, entityId, itemId } = target.device;
+      let hostObj: THREE.Object3D | null = null;
+      if (itemId && built) {
+        hostObj = built.itemGroups.get(itemId)?.group ?? null;
+      }
+      if (!hostObj && built) {
+        const opId = entityId.replace(/^(lock|contact|curtain)_/, '');
+        hostObj = built.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? null;
+      }
+      if (!hostObj && smartFx) {
+        hostObj = smartFx.getDeviceObject(kind, entityId);
+      }
+
+      const curSmart = stateRef.current.smartState;
+      if (kind === 'curtain') {
+        const c = curSmart.curtains.find((x) => x.id === entityId || x.openingId === entityId);
+        return {
+          hostObj,
+          accentColor: 0xfbbf24,
+          title: c?.name ?? '电动窗帘',
+          hint: c && c.openPercent > 50 ? '点击静音合拢窗帘' : '点击平滑拉开窗帘',
+        };
+      }
+      if (kind === 'lock') {
+        const l = curSmart.security.locks.find((x) => x.id === entityId) ?? curSmart.security.locks[0];
+        return {
+          hostObj,
+          accentColor: 0x34d399,
+          title: l?.name ?? '智能入户门锁',
+          hint: l?.locked ? '点击开锁并推开入户门' : '点击关闭并反锁入户门',
+        };
+      }
+      if (kind === 'contact') {
+        const ct = curSmart.security.contacts.find((x) => x.id === entityId || x.openingId === entityId);
+        return {
+          hostObj,
+          accentColor: 0x34d399,
+          title: ct?.name ?? '智能门窗',
+          hint: ct?.open ? '点击关闭门窗' : '点击平滑开启门窗',
+        };
+      }
+      if (kind === 'ac_unit') {
+        const ac = curSmart.acs.find((x) => x.id === entityId || x.roomId === entityId);
+        return {
+          hostObj,
+          accentColor: ac?.mode === 'heat' ? 0xfb923c : 0x38bdf8,
+          title: ac?.name ?? '智能空调',
+          hint: ac?.on ? '点击关闭空调送风' : '点击开启空调送风',
+        };
+      }
+      if (kind === 'light_strip' || kind === 'no_main_light') {
+        return {
+          hostObj,
+          accentColor: 0xfde047,
+          title: kind === 'light_strip' ? '智能氛围灯带' : '无主灯照明组',
+          hint: '点击切换照明状态',
+        };
+      }
+      return {
+        hostObj,
+        accentColor: 0x38bdf8,
+        title: '智能用电设备',
+        hint: '点击交互体验',
+      };
+    };
+
+    const hideHoverTip = () => {
+      if (hoverTipRef.current) {
+        hoverTipRef.current.style.opacity = '0';
+        hoverTipRef.current.style.visibility = 'hidden';
+      }
+    };
+
+    const showHoverTip = (clientX: number, clientY: number, title: string, hint: string) => {
+      const tip = hoverTipRef.current;
+      const rootEl = containerRef.current;
+      if (!tip || !rootEl) return;
+      const rect = rootEl.getBoundingClientRect();
+      const x = Math.max(12, Math.min(rect.width - 210, clientX - rect.left + 16));
+      const y = Math.max(12, Math.min(rect.height - 64, clientY - rect.top - 48));
+      const titleNode = tip.querySelector('[data-role="title"]');
+      const hintNode = tip.querySelector('[data-role="hint"]');
+      if (titleNode) titleNode.textContent = title;
+      if (hintNode) hintNode.textContent = hint;
+      tip.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+      tip.style.visibility = 'visible';
+      tip.style.opacity = '1';
+    };
 
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos.set(e.clientX, e.clientY);
       isPointerDragging = true;
-      hoverRingMesh.visible = false;
+      interactionFx.setHoverTarget(null);
+      hideHoverTip();
       bumpActivity(2000);
+    };
+    const onPointerLeave = () => {
+      if (interactionFx.getHoverActive()) {
+        interactionFx.setHoverTarget(null);
+        markNeedsRender(120);
+      }
+      hideHoverTip();
     };
     const onPointerMove = (e: PointerEvent) => {
       if (isPointerDragging) {
         renderer.domElement.style.cursor = 'grabbing';
-        hoverRingMesh.visible = false;
+        interactionFx.setHoverTarget(null);
+        hideHoverTip();
         return;
       }
       const now = performance.now();
-      if (now - lastHoverCheckMs < 75) return;
+      if (now - lastHoverCheckMs < 60) return;
       lastHoverCheckMs = now;
       const target = resolveRaycastTarget(e.clientX, e.clientY);
       renderer.domElement.style.cursor = target ? 'pointer' : 'grab';
-      if (target && builtRef.current) {
-        let hostObj: THREE.Object3D | null = null;
-        if (target.kind === 'item') {
-          hostObj = builtRef.current.itemGroups.get(target.resolved.spec.id)?.group ?? null;
-        } else if (target.device.itemId) {
-          hostObj = builtRef.current.itemGroups.get(target.device.itemId)?.group ?? null;
+      if (target) {
+        const meta = resolveTargetMeta(target);
+        if (meta.hostObj) {
+          interactionFx.setHoverTarget(meta.hostObj, meta.accentColor);
+          showHoverTip(e.clientX, e.clientY, meta.title, meta.hint);
+          markNeedsRender(220);
         } else {
-          const opId = target.device.entityId.replace(/^(lock|contact|curtain)_/, '');
-          hostObj =
-            builtRef.current.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? null;
+          interactionFx.setHoverTarget(null);
+          hideHoverTip();
         }
-        if (hostObj) {
-          hoverBoxTmp.setFromObject(hostObj);
-          if (!hoverBoxTmp.isEmpty()) {
-            hoverBoxTmp.getCenter(hoverCenterTmp);
-            hoverBoxTmp.getSize(hoverSizeTmp);
-            const rScale = Math.max(
-              0.45,
-              Math.min(2.4, (Math.hypot(hoverSizeTmp.x, hoverSizeTmp.z) * 0.52) / 0.24)
-            );
-            hoverRingMesh.position.set(
-              hoverCenterTmp.x,
-              Math.max(0.06, hoverBoxTmp.min.y + 0.03),
-              hoverCenterTmp.z
-            );
-            hoverRingMesh.scale.set(rScale, 1, rScale);
-            hoverRingMesh.visible = true;
-            markNeedsRender(180);
-          } else {
-            hoverRingMesh.visible = false;
-          }
-        } else {
-          hoverRingMesh.visible = false;
+      } else {
+        if (interactionFx.getHoverActive()) {
+          interactionFx.setHoverTarget(null);
+          markNeedsRender(120);
         }
-      } else if (hoverRingMesh.visible) {
-        hoverRingMesh.visible = false;
-        markNeedsRender(120);
+        hideHoverTip();
       }
     };
     const onPointerUp = (e: PointerEvent) => {
@@ -877,6 +970,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         stateRef.current.onSelectSmartDevice?.(null);
         return;
       }
+      // 强烈明显的点击瞬间反馈：3D 双圈扩散脉冲 + 机身闪光 + 弹性缩放微动
+      const meta = resolveTargetMeta(hit);
+      if (meta.hostObj) {
+        builtRef.current?.setSettledBatchEnabled?.(false);
+        interactionFx.triggerClickPulse(meta.hostObj, meta.accentColor);
+        markNeedsRender(650);
+      }
       if (hit.kind === 'smart_device') {
         stateRef.current.onSelectItem(null);
         stateRef.current.onSelectSmartDevice?.(hit.device);
@@ -889,6 +989,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
     const resizeObserver = new ResizeObserver(() => {
       const w = container.clientWidth;
@@ -1400,7 +1501,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         ensureDeferredReadyRef.current();
       }
 
-      // 1. 交互态 / 原生满帧 (60/120fps ProMotion)：拖拽、滚轮演进、弧线飞镜、天光与透明墙渐变
+      // 1. 交互态 / 原生满帧 (60/120fps ProMotion)：拖拽、滚轮演进、弧线飞镜、天光、透明墙与悬停/点击脉冲特效
+      const hasInteractionFx =
+        interactionFx.getHoverActive() || interactionFx.getActivePulseCount() > 0;
       const isInteractiveActive =
         morphActiveNow ||
         heroScrubMoving ||
@@ -1408,6 +1511,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         solarMoving ||
         translucentMoving ||
         isPointerDragging ||
+        hasInteractionFx ||
         now < activeBurstUntilRef.current ||
         needsRenderRef.current;
 
@@ -1598,7 +1702,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         materialsRef.current?.setTranslucentBlend?.(transNext);
       }
 
-      // 仅在 100% 彻底落定静止后再无缝切换跨件静态合批，彻底消除 p=0.96 灯光渐亮期的中途切批跳帧
+      // 仅在 100% 彻底落定静止且无点击弹性微动时无缝切换跨件静态合批，确保设备点击回弹完全可见
       if (built) {
         const fullySettled = Boolean(
           isHeroScrub &&
@@ -1606,6 +1710,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
             !camAnimRef.current.active &&
             !solarMoving &&
             !translucentMoving &&
+            interactionFx.getActivePulseCount() === 0 &&
             curState.wallMode === 'full'
         );
         built.setSettledBatchEnabled?.(fullySettled);
@@ -1742,6 +1847,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           curState.mepHighlight
         );
         built?.syncEmbeddedLightStrips(effectiveSmartState.lightStrips, curState.theme);
+        if (poweredResidenceFxRef.current) {
+          poweredResidenceFxRef.current.root.visible = !holdDark;
+          if (!holdDark) {
+            poweredResidenceFxRef.current.update(effectiveSmartState, dt, elapsed);
+          }
+        }
       } else {
         built?.syncFixtureLights(
           curState.smartState.lights,
@@ -1749,6 +1860,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           curState.mepHighlight
         );
         built?.syncEmbeddedLightStrips(curState.smartState.lightStrips, curState.theme);
+      }
+
+      // 更新资产级悬停高亮呼吸 + 点击扩散脉冲与弹性缩放反馈
+      if (interactionFx.update(dt, elapsed)) {
+        needsRenderRef.current = true;
       }
 
       // 按需阴影烘焙控制：
@@ -1862,12 +1978,17 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
       document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObserver.disconnect();
-      scene.remove(hoverRingMesh);
-      hoverRingGeo.dispose();
-      hoverRingMat.dispose();
+      interactionFx.dispose();
+      interactionFxRef.current = null;
+      if (poweredResidenceFxRef.current) {
+        scene.remove(poweredResidenceFxRef.current.root);
+        poweredResidenceFxRef.current.dispose();
+        poweredResidenceFxRef.current = null;
+      }
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       controls.removeEventListener('start', stopAnim);
       controls.removeEventListener('change', onControlChange);
       controls.dispose();
@@ -2002,6 +2123,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       weatherRef.current.dispose();
       weatherRef.current = null;
     }
+    if (poweredResidenceFxRef.current) {
+      scene.remove(poweredResidenceFxRef.current.root);
+      poweredResidenceFxRef.current.dispose();
+      poweredResidenceFxRef.current = null;
+    }
 
     const isHero = stateRef.current.embedHero;
     const blueprintMorph = createBlueprintMorphController(compiled, {
@@ -2111,6 +2237,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         }
         sceneRef.current.add(smartFx.root);
         smartEffectsRef.current = smartFx;
+      }
+      if (!poweredResidenceFxRef.current && builtRef.current) {
+        const resFx = createPoweredResidenceFxController(compiled, builtRef.current);
+        if (isHero && smoothedHeroProgressRef.current < 0.85) {
+          resFx.root.visible = false;
+        }
+        sceneRef.current.add(resFx.root);
+        poweredResidenceFxRef.current = resFx;
       }
       if (!weatherRef.current) {
         const weatherSys = createWeatherSystem(compiled);
@@ -2417,6 +2551,59 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     bumpActivity(2400);
   }, [focusPointMm, bumpActivity, startCameraFlight]);
 
+  // 5b. 同步外部控制面板/首页快捷按钮触发的单设备状态变化 → 同步爆发 3D 点击脉冲反馈
+  useEffect(() => {
+    const prev = prevSmartStateForPulseRef.current;
+    prevSmartStateForPulseRef.current = smartState;
+    const fx = interactionFxRef.current;
+    const built = builtRef.current;
+    if (!prev || !fx || !built || prev.activeScene !== smartState.activeScene) return;
+    if (embedHero && smoothedHeroProgressRef.current < 0.85) return;
+
+    const pulseTargets: Array<{ obj: THREE.Object3D; color: number }> = [];
+    for (const app of smartState.appliances ?? []) {
+      const oldApp = prev.appliances?.find((a) => a.id === app.id);
+      if (oldApp && oldApp.on !== app.on) {
+        const entry = built.itemGroups.get(app.itemId);
+        if (entry?.group.visible) {
+          const spec = entry.resolved.asset.poweredFx ?? getPoweredFxSpec(entry.resolved.asset.id);
+          pulseTargets.push({ obj: entry.group, color: spec?.accentColor ?? 0x38bdf8 });
+        }
+      }
+    }
+    for (const tv of smartState.tvs) {
+      const oldTv = prev.tvs.find((t) => t.id === tv.id);
+      if (oldTv && oldTv.on !== tv.on && tv.itemId) {
+        const entry = built.itemGroups.get(tv.itemId);
+        if (entry?.group.visible) {
+          pulseTargets.push({ obj: entry.group, color: 0x818cf8 });
+        }
+      }
+    }
+    for (const lock of smartState.security.locks) {
+      const oldLock = prev.security.locks.find((l) => l.id === lock.id);
+      if (oldLock && oldLock.locked !== lock.locked) {
+        const pivot = built.architecture.group.getObjectByName(`opening_pivot_${lock.openingId}`);
+        if (pivot) pulseTargets.push({ obj: pivot, color: 0x34d399 });
+      }
+    }
+    for (const curtain of smartState.curtains) {
+      const oldC = prev.curtains.find((c) => c.id === curtain.id);
+      if (oldC && Math.abs(oldC.openPercent - curtain.openPercent) >= 15) {
+        const obj = smartEffectsRef.current?.getDeviceObject('curtain', curtain.id);
+        if (obj) pulseTargets.push({ obj, color: 0xfbbf24 });
+      }
+    }
+
+    if (pulseTargets.length > 0 && pulseTargets.length <= 4) {
+      built.setSettledBatchEnabled?.(false);
+      for (const t of pulseTargets) {
+        fx.triggerClickPulse(t.obj, t.color);
+      }
+      markNeedsRender(650);
+    }
+  }, [smartState, embedHero, markNeedsRender]);
+
   // 6. 选中框（同时支持所有标准资产 + 智能窗帘/摄像头/门锁/门窗磁/烟感水浸）
   useEffect(() => {
     const selBox = selectionBoxRef.current;
@@ -2613,6 +2800,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
     >
       <div ref={containerRef} className="viewport-canvas" />
+      <div
+        ref={hoverTipRef}
+        className="powered-hover-tip"
+        role="tooltip"
+        style={{ opacity: 0, visibility: 'hidden' }}
+      >
+        <span data-role="title" className="powered-hover-tip-title" />
+        <span data-role="hint" className="powered-hover-tip-hint" />
+      </div>
       <svg ref={svgOverlayRef} className="callout-svg" />
       <div ref={labelsContainerRef} className="callout-layer" onClick={handleOverlayClick} />
       {!embedHero && morphHud.active && (

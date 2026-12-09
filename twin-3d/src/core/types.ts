@@ -119,6 +119,41 @@ export interface AssetBuildContext {
   showEdges?: boolean;
 }
 
+/** 资产库 12 大类用电设备统一特效分类 */
+export type PoweredFxCategoryId =
+  | 'hvac_ac'
+  | 'air_purifier'
+  | 'range_hood'
+  | 'washer_dryer'
+  | 'fridge'
+  | 'tv_media'
+  | 'curtain'
+  | 'lock_door'
+  | 'smart_switch'
+  | 'smart_panel'
+  | 'smart_bath'
+  | 'network_sensor_light';
+
+/** 资产级统一三态（悬停高亮 / 点击脉冲 / 运行动效）元数据规范 */
+export interface PoweredFxSpec {
+  /** 所属 12 大类用电设备分类 */
+  category: PoweredFxCategoryId;
+  /** 特效主视觉色（十六进制） */
+  accentColor: number;
+  /** 备选或待机提示色（如空调制热暖橙 / 净化器待机琥珀） */
+  secondaryColor?: number;
+  /** 悬停态中文操作提示 */
+  actionHintZh: string;
+  /** 运行态中文状态描述 */
+  runningLabelZh: string;
+  /** 待机态中文状态描述 */
+  standbyLabelZh: string;
+  /** 运行态是否持续驱动动态粒子/旋转动画 */
+  animated?: boolean;
+  /** 默认开机运行参考态 */
+  defaultActive?: boolean;
+}
+
 /** 标准低多边形资产定义 */
 export interface AssetDefinition {
   id: string;
@@ -141,6 +176,8 @@ export interface AssetDefinition {
   description: string;
   /** 是否在碰撞检测中跳过（例如地毯、窗帘、吸顶灯、墙面开关等） */
   ignoreFloorCollision?: boolean;
+  /** 用电设备资产级三态特效定义（悬停高亮 + 点击脉冲 + 高辨识运行特效） */
+  poweredFx?: PoweredFxSpec;
   /** 构建 Three.js Group（坐标单位已换算为米，严格遵循 pivotY/pivotZ 约定） */
   build: (ctx: AssetBuildContext) => THREE.Group;
 }
