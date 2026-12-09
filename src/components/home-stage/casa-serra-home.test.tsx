@@ -175,6 +175,15 @@ describe('stage-data & twin-3d hero URL builder', () => {
     expect(joined).not.toMatch(/DEMO-[A-Z]/)
     expect(joined).not.toMatch(/智能[a-z][a-z0-9-]*设备/i)
     expect(joined).not.toMatch(/\bswitch-\d\b|\bdownlight\b|\bmotion-sensor\b|\btouch-panel\b/i)
+
+    expect(joined).toContain('10 寸')
+    expect(joined).toContain('4 寸')
+    expect(joined).toContain('单开')
+    expect(joined).toContain('双开')
+    expect(joined).toContain('三开')
+    expect(joined).toContain('四开')
+    const wifiItem = REFERENCE_RESIDENCE_QUOTE_ITEMS.find((i) => i.subsystem === 'wifi')
+    expect(wifiItem?.qty).toBeGreaterThanOrEqual(7)
   })
 })
 

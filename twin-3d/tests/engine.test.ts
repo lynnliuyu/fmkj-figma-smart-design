@@ -346,7 +346,13 @@ describe('Architectural White-Model 3D Engine', () => {
       'range_hood',
       'toilet_standard',
       'shower_set',
+      'switch_single',
       'switch_double',
+      'switch_triple',
+      'switch_quad',
+      'smart_control_panel',
+      'smart_panel_10',
+      'smart_panel_4',
     ]) {
       const asset = getAssetDefinition(deviceId);
       expect(asset).toBeDefined();
@@ -768,6 +774,106 @@ describe('Architectural White-Model 3D Engine', () => {
       expect(built.itemGroups.size).toBe(newAssetIds.length);
       built.disposeDynamicMaterials();
     } finally {
+      materials.dispose();
+    }
+  });
+
+  it('equips reference residence with 10-inch central panel, 4-inch smart screens, smart 1/2/3/4-gang switches, and expanded whole-house Wi-Fi coverage', () => {
+    const plan = DEMO_FLOOR_PLANS.find((p) => p.meta.id === 'reference_residence_110');
+    expect(plan).toBeDefined();
+
+    for (const assetId of [
+      'smart_panel_10',
+      'smart_panel_4',
+      'switch_single',
+      'switch_double',
+      'switch_triple',
+      'switch_quad',
+    ]) {
+      const def = getAssetDefinition(assetId);
+      expect(def).toBeDefined();
+      expect(def!.nameZh).toContain('智能');
+      expect(isInteractiveDeviceAsset(def!)).toBe(true);
+    }
+
+    const items = plan!.items;
+    const switches = items.filter((i) => i.assetId.startsWith('switch_'));
+    const switchKinds = new Set(switches.map((s) => s.assetId));
+    expect(switchKinds).toEqual(
+      new Set(['switch_single', 'switch_double', 'switch_triple', 'switch_quad'])
+    );
+    for (const sw of switches) {
+      expect(sw.label).toContain('智能');
+    }
+
+    expect(items.some((i) => i.assetId === 'smart_panel_10')).toBe(true);
+    expect(items.filter((i) => i.assetId === 'smart_panel_4').length).toBeGreaterThanOrEqual(2);
+
+    const wifiNodes = items.filter((i) => i.assetId.startsWith('wifi_'));
+    expect(wifiNodes.length).toBeGreaterThanOrEqual(7);
+    const wifiRooms = new Set(wifiNodes.map((n) => n.roomId));
+    for (const reqRoom of [
+      'living_room',
+      'dining_room',
+      'kitchen',
+      'bedroom_2',
+      'master_bedroom',
+      'entrance_art',
+      'multifunction_room',
+    ]) {
+      expect(wifiRooms.has(reqRoom)).toBe(true);
+    }
+
+    const compiled = compileFloorPlan(plan!, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    expect(compiled.issues).toEqual([]);
+
+    const fx = createSmartEffectsController(compiled);
+    const materials = createWhiteModelMaterials('night');
+    try {
+      const state = deriveSmartHomeState(compiled, 'home');
+      fx.update(state, 0.016, 0.1, 'sunny', new Set(), undefined, true);
+
+      // Verify 1/2/3/4-gang switches and 10"/4" smart screens produce dedicated effect rigs
+      const expectedSwitchBars: Record<string, number> = {
+        switch_single: 1,
+        switch_double: 2,
+        switch_triple: 3,
+        switch_quad: 4,
+      };
+      for (const sw of switches) {
+        const swGroup = fx.root.getObjectByName(`fx_switch_${sw.id}`);
+        expect(swGroup).toBeDefined();
+        expect(swGroup!.children.length).toBe(expectedSwitchBars[sw.assetId]);
+      }
+
+      for (const panel of items.filter(
+        (i) => i.assetId === 'smart_panel_10' || i.assetId === 'smart_panel_4'
+      )) {
+        const screenGroup = fx.root.getObjectByName(`fx_screen_${panel.id}`);
+        expect(screenGroup).toBeDefined();
+        expect(screenGroup!.children.length).toBe(2);
+      }
+
+      // Verify expanded whole-house Wi-Fi radius (> 3.2m instead of the old <= 2.05m cap)
+      const wifiGroup = fx.root.getObjectByName('fx_wifi_coverage');
+      expect(wifiGroup).toBeDefined();
+      expect(wifiGroup!.children.length).toBe(wifiNodes.length);
+
+      let maxObservedScale = 0;
+      for (const t of [0.25, 0.75, 1.25, 1.75, 2.25]) {
+        fx.update(state, 0.5, t, 'sunny', new Set(), undefined, true);
+        wifiGroup!.traverse((obj: THREE.Object3D) => {
+          if (obj instanceof THREE.Mesh) {
+            maxObservedScale = Math.max(maxObservedScale, obj.scale.x, obj.scale.z);
+          }
+        });
+      }
+      expect(maxObservedScale).toBeGreaterThan(3.1);
+    } finally {
+      fx.dispose();
       materials.dispose();
     }
   });

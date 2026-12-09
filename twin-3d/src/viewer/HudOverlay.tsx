@@ -1276,6 +1276,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           if (assetId === 'shower_set') {
             return { label: '恒温花洒', value: '预置水温 38°C · 顶喷就绪' };
           }
+          if (assetId === 'smart_panel_10') {
+            return { label: '10寸全屋中控屏', value: '多卡片主页在线 · 全屋情景/暖通/安防总控' };
+          }
+          if (assetId === 'smart_panel_4') {
+            return { label: '4寸智能智慧屏', value: '86盒高清触控在线 · 语音与本屋情景直控' };
+          }
           if (assetId === 'smart_control_panel') {
             return { label: '全屋中控枢纽', value: '触控屏在线 · 情景直控' };
           }

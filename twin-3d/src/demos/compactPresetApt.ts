@@ -169,7 +169,7 @@ export const COMPACT_PRESET_APT_PLAN: FloorPlanSpec = {
     {
       id: 'mep_entry_sw',
       assetId: 'switch_double',
-      label: '入户门锁侧双联开关',
+      label: '入户门锁侧智能双开开关',
       roomId: 'living_dining',
       placement: { mode: 'wall_attach', wallId: 'W_S', roomId: 'living_dining', anchor: 'opening_latch', openingId: 'D_ENTRY' },
     },
@@ -183,14 +183,14 @@ export const COMPACT_PRESET_APT_PLAN: FloorPlanSpec = {
     {
       id: 'mep_bed_sw',
       assetId: 'switch_single',
-      label: '主卧门锁侧照明开关',
+      label: '主卧门锁侧智能单开开关',
       roomId: 'master_bedroom',
       placement: { mode: 'wall_attach', wallId: 'W_MID_V', roomId: 'master_bedroom', anchor: 'opening_latch', openingId: 'D_BED' },
     },
     {
       id: 'mep_bath_sw',
       assetId: 'switch_double',
-      label: '卫浴门锁侧照明+浴霸开关',
+      label: '卫浴门锁侧智能双开开关',
       roomId: 'bathroom',
       placement: { mode: 'wall_attach', wallId: 'W_MID_V', side: 'right', anchor: 'opening_latch', openingId: 'D_BATH' },
     },

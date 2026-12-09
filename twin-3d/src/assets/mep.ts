@@ -3,6 +3,231 @@ import { addEdgeLines, makeBoxPart, makeCylinderPart, mm } from '../core/geometr
 import type { AssetDefinition, WhiteModelMaterials } from '../core/types';
 
 /**
+ * 统一构造壁挂式智能中控屏 / 智慧屏三维实体（4寸 86盒 / 标准中控 / 10寸横屏旗舰共用）
+ */
+function buildSmartScreenGroup(opts: {
+  size: { width: number; depth: number; height: number };
+  materials: WhiteModelMaterials;
+  showEdges?: boolean;
+  variant: 'standard' | 'four_inch' | 'ten_inch';
+}): THREE.Group {
+  const { size, materials, showEdges, variant } = opts;
+  const { width: w, depth: d, height: h } = size;
+  const edges = showEdges !== false;
+  const group = new THREE.Group();
+  const baseD = d * 0.5;
+
+  // 1. 贴墙暗色阳极底壳
+  group.add(
+    makeBoxPart({
+      w: w * 0.92,
+      h: h * 0.9,
+      d: baseD,
+      x: 0,
+      y: 0,
+      z: baseD / 2,
+      role: 'metal',
+      materials,
+      edges,
+      subtleEdges: true,
+    })
+  );
+
+  // 2. CNC 倒角金属外框
+  group.add(
+    makeBoxPart({
+      w,
+      h,
+      d: d - baseD,
+      x: 0,
+      y: 0,
+      z: baseD + (d - baseD) / 2,
+      role: 'metal',
+      materials,
+      edges,
+      subtleEdges: true,
+    })
+  );
+
+  // 3. 黑色全面屏玻璃面板衬底
+  group.add(
+    makeBoxPart({
+      w: w * 0.92,
+      h: h * 0.9,
+      d: 2.5,
+      x: 0,
+      y: 0,
+      z: d + 0.6,
+      role: 'applianceGunmetal',
+      materials,
+      edges,
+      subtleEdges: true,
+    })
+  );
+
+  // 4. 点亮屏幕视窗面
+  const screenW = variant === 'ten_inch' ? w * 0.86 : w * 0.8;
+  const screenH = variant === 'ten_inch' ? h * 0.82 : h * 0.78;
+  const screenY = variant === 'ten_inch' ? h * 0.015 : h * 0.02;
+  group.add(
+    makeBoxPart({
+      w: screenW,
+      h: screenH,
+      d: 1.4,
+      x: 0,
+      y: screenY,
+      z: d + 1.8,
+      role: 'mep',
+      materials,
+      edges: false,
+      castShadow: false,
+    })
+  );
+
+  if (variant === 'ten_inch') {
+    // 10 寸旗舰横屏 UI：顶部时间状态条 + 左 2×2 情景卡片 + 右温湿度主控卡片 + 底部麦克风微孔阵列
+    group.add(
+      makeBoxPart({
+        w: screenW * 0.36,
+        h: 5,
+        d: 1,
+        x: -screenW * 0.26,
+        y: screenY + screenH * 0.36,
+        z: d + 2.4,
+        role: 'metal',
+        materials,
+        edges: false,
+        castShadow: false,
+      })
+    );
+    for (const cx of [-screenW * 0.24, -screenW * 0.04]) {
+      for (const cy of [screenY + screenH * 0.08, screenY - screenH * 0.14]) {
+        group.add(
+          makeBoxPart({
+            w: screenW * 0.16,
+            h: screenH * 0.17,
+            d: 1,
+            x: cx,
+            y: cy,
+            z: d + 2.4,
+            role: 'glass',
+            materials,
+            edges: false,
+            castShadow: false,
+          })
+        );
+      }
+    }
+    group.add(
+      makeBoxPart({
+        w: screenW * 0.32,
+        h: screenH * 0.4,
+        d: 1,
+        x: screenW * 0.25,
+        y: screenY - screenH * 0.03,
+        z: d + 2.4,
+        role: 'glass',
+        materials,
+        edges: false,
+        castShadow: false,
+      })
+    );
+    group.add(
+      makeBoxPart({
+        w: screenW * 0.48,
+        h: 3.2,
+        d: 1,
+        x: 0,
+        y: -h * 0.43,
+        z: d + 2.2,
+        role: 'metal',
+        materials,
+        edges: false,
+        castShadow: false,
+      })
+    );
+  } else if (variant === 'four_inch') {
+    // 4 寸 86 智慧屏 UI：顶部状态栏 + 双卡片快捷情景 + 底部触控指示条
+    group.add(
+      makeBoxPart({
+        w: screenW * 0.48,
+        h: 3.6,
+        d: 1,
+        x: -screenW * 0.12,
+        y: screenY + screenH * 0.3,
+        z: d + 2.4,
+        role: 'metal',
+        materials,
+        edges: false,
+        castShadow: false,
+      })
+    );
+    for (const cx of [-screenW * 0.2, screenW * 0.2]) {
+      group.add(
+        makeBoxPart({
+          w: screenW * 0.34,
+          h: screenH * 0.26,
+          d: 1,
+          x: cx,
+          y: screenY - screenH * 0.04,
+          z: d + 2.4,
+          role: 'glass',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+    }
+    group.add(
+      makeBoxPart({
+        w: screenW * 0.56,
+        h: 2.8,
+        d: 1,
+        x: 0,
+        y: screenY - screenH * 0.3,
+        z: d + 2.4,
+        role: 'metal',
+        materials,
+        edges: false,
+        castShadow: false,
+      })
+    );
+  } else {
+    // 标准智能中控屏 UI 条
+    group.add(
+      makeBoxPart({
+        w: w * 0.42,
+        h: 4.5,
+        d: 1,
+        x: -w * 0.14,
+        y: h * 0.24,
+        z: d + 2.4,
+        role: 'metal',
+        materials,
+        edges: false,
+        castShadow: false,
+      })
+    );
+    group.add(
+      makeBoxPart({
+        w: w * 0.64,
+        h: h * 0.18,
+        d: 1,
+        x: 0,
+        y: -h * 0.14,
+        z: d + 2.4,
+        role: 'glass',
+        materials,
+        edges: false,
+        castShadow: false,
+      })
+    );
+  }
+
+  return group;
+}
+
+/**
  * 在局部坐标前方添加 86 面板跷板按键（朝 +Z 略微倾斜，Z 范围严格落在 [zBase, zBase + depth] 内）
  */
 function addRockerButton(
@@ -444,8 +669,8 @@ function buildElectricalEnclosure(opts: {
 export const MEP_ASSETS: AssetDefinition[] = [
   {
     id: 'switch_single',
-    nameZh: '86型单联开关',
-    nameEn: 'Single-Gang Wall Switch',
+    nameZh: '智能单开开关',
+    nameEn: '1-Gang Smart Switch',
     category: 'mep',
     mountType: 'wall',
     pivotY: 'center',
@@ -456,8 +681,8 @@ export const MEP_ASSETS: AssetDefinition[] = [
     defaultElevationKey: 'mep.switchHeight',
     defaultElevationMm: 1300,
     ignoreFloorCollision: true,
-    tags: ['开关', '单联开关', '照明开关', '86开关', 'switch'],
-    description: '标准86型单联照明开关面板，含微翘大跷板按键。',
+    tags: ['智能开关', '智能单开', '单开', '86型单联开关', '开关', 'switch'],
+    description: '标准86型单开智能开关面板，配微翘大跷板按键、柔光状态指示灯条与远程语音联动控制。',
     build: ({ size, materials, showEdges }) => {
       const { width: w, depth: d, height: h } = size;
       const edges = showEdges !== false;
@@ -496,8 +721,8 @@ export const MEP_ASSETS: AssetDefinition[] = [
   },
   {
     id: 'switch_double',
-    nameZh: '86型双联开关',
-    nameEn: 'Double-Gang Wall Switch',
+    nameZh: '智能双开开关',
+    nameEn: '2-Gang Smart Switch',
     category: 'mep',
     mountType: 'wall',
     pivotY: 'center',
@@ -508,8 +733,8 @@ export const MEP_ASSETS: AssetDefinition[] = [
     defaultElevationKey: 'mep.switchHeight',
     defaultElevationMm: 1300,
     ignoreFloorCollision: true,
-    tags: ['双联开关', '双控开关', '照明开关', 'switch'],
-    description: '标准86型双联照明开关面板，含左右并排双跷板按键。',
+    tags: ['智能开关', '智能双开', '双开', '86型双联开关', '双联开关', 'switch'],
+    description: '标准86型双开智能开关面板，配左右并排双跷板按键与独立状态指示灯条。',
     build: ({ size, materials, showEdges }) => {
       const { width: w, depth: d, height: h } = size;
       const edges = showEdges !== false;
@@ -1288,8 +1513,8 @@ export const MEP_ASSETS: AssetDefinition[] = [
   },
   {
     id: 'switch_triple',
-    nameZh: '86型三联开关',
-    nameEn: 'Triple-Gang Wall Switch',
+    nameZh: '智能三开开关',
+    nameEn: '3-Gang Smart Switch',
     category: 'mep',
     mountType: 'wall',
     pivotY: 'center',
@@ -1300,8 +1525,8 @@ export const MEP_ASSETS: AssetDefinition[] = [
     defaultElevationKey: 'mep.switchHeight',
     defaultElevationMm: 1300,
     ignoreFloorCollision: true,
-    tags: ['三开', '三联开关', '照明开关', 'switch'],
-    description: '标准86型三联照明开关面板，含三枚独立纤薄跷板按键与状态灯条。',
+    tags: ['智能开关', '智能三开', '三开', '86型三联开关', 'switch'],
+    description: '标准86型三开智能开关面板，含三枚独立纤薄按键与三路智能状态指示灯条。',
     build: ({ size, materials, showEdges }) => {
       const { width: w, depth: d, height: h } = size;
       const edges = showEdges !== false;
@@ -1342,8 +1567,8 @@ export const MEP_ASSETS: AssetDefinition[] = [
   },
   {
     id: 'switch_quad',
-    nameZh: '86型四联开关',
-    nameEn: 'Quad-Gang Wall Switch',
+    nameZh: '智能四开开关',
+    nameEn: '4-Gang Smart Switch',
     category: 'mep',
     mountType: 'wall',
     pivotY: 'center',
@@ -1354,8 +1579,8 @@ export const MEP_ASSETS: AssetDefinition[] = [
     defaultElevationKey: 'mep.switchHeight',
     defaultElevationMm: 1300,
     ignoreFloorCollision: true,
-    tags: ['四开', '四联开关', '场景开关', 'switch'],
-    description: '标准86型四联智能场景开关面板，含2×2四键微翘矩阵与背光指示。',
+    tags: ['智能开关', '智能四开', '四开', '86型四联开关', '场景开关', 'switch'],
+    description: '标准86型四开智能情景开关面板，含 2×2 四键矩阵与四路智能背光指示。',
     build: ({ size, materials, showEdges }) => {
       const { width: w, depth: d, height: h } = size;
       const edges = showEdges !== false;
@@ -1515,106 +1740,49 @@ export const MEP_ASSETS: AssetDefinition[] = [
     pivotZ: 'back',
     defaultSize: { width: 118, depth: 22, height: 118 },
     minSize: { width: 86, depth: 14, height: 86 },
-    maxSize: { width: 220, depth: 36, height: 180 },
+    maxSize: { width: 280, depth: 36, height: 210 },
     defaultElevationMm: 1350,
     ignoreFloorCollision: true,
     tags: ['中控屏', '超级面板', '智能触控屏', 'touch-panel'],
     description: '金属倒角边框全面屏壁挂智能中控面板，内置微光UI视窗与语音麦克风开孔。',
-    build: ({ size, materials, showEdges }) => {
-      const { width: w, depth: d, height: h } = size;
-      const edges = showEdges !== false;
-      const group = new THREE.Group();
-      const baseD = d * 0.52;
-      // 阳极金属暗底壳
-      group.add(
-        makeBoxPart({
-          w: w * 0.94,
-          h: h * 0.94,
-          d: baseD,
-          x: 0,
-          y: 0,
-          z: baseD / 2,
-          role: 'metal',
-          materials,
-          edges,
-          subtleEdges: true,
-        })
-      );
-      // 倒角金属外框
-      group.add(
-        makeBoxPart({
-          w,
-          h,
-          d: d - baseD,
-          x: 0,
-          y: 0,
-          z: baseD + (d - baseD) / 2,
-          role: 'metal',
-          materials,
-          edges,
-          subtleEdges: true,
-        })
-      );
-      // 全面屏玻璃内嵌框 + 屏显微光面板
-      group.add(
-        makeBoxPart({
-          w: w * 0.88,
-          h: h * 0.88,
-          d: 2.5,
-          x: 0,
-          y: 0,
-          z: d + 0.6,
-          role: 'applianceGunmetal',
-          materials,
-          edges,
-          subtleEdges: true,
-        })
-      );
-      group.add(
-        makeBoxPart({
-          w: w * 0.78,
-          h: h * 0.76,
-          d: 1.4,
-          x: 0,
-          y: h * 0.02,
-          z: d + 1.8,
-          role: 'mep',
-          materials,
-          edges: false,
-          castShadow: false,
-        })
-      );
-      // 屏幕UI装饰横条（时间 / 状态卡片微光质感）
-      group.add(
-        makeBoxPart({
-          w: w * 0.42,
-          h: 4.5,
-          d: 1,
-          x: -w * 0.14,
-          y: h * 0.24,
-          z: d + 2.4,
-          role: 'metal',
-          materials,
-          edges: false,
-          castShadow: false,
-        })
-      );
-      group.add(
-        makeBoxPart({
-          w: w * 0.64,
-          h: h * 0.18,
-          d: 1,
-          x: 0,
-          y: -h * 0.14,
-          z: d + 2.4,
-          role: 'glass',
-          materials,
-          edges: false,
-          castShadow: false,
-        })
-      );
-      return group;
-    },
+    build: ({ size, materials, showEdges }) =>
+      buildSmartScreenGroup({ size, materials, showEdges, variant: 'standard' }),
+  },
+  {
+    id: 'smart_panel_10',
+    nameZh: '10寸智能中控屏',
+    nameEn: '10-Inch Smart Central Control Screen',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 256, depth: 22, height: 172 },
+    minSize: { width: 210, depth: 16, height: 140 },
+    maxSize: { width: 320, depth: 36, height: 220 },
+    defaultElevationMm: 1400,
+    ignoreFloorCollision: true,
+    tags: ['10寸中控屏', '智能中控屏', '全屋中控', '超级面板', 'touch-panel'],
+    description: '10 寸横屏全屋智能中控终端，配 CNC 阳极金属窄边框、多卡片情景 UI 屏显与全向远场阵列麦克风。',
+    build: ({ size, materials, showEdges }) =>
+      buildSmartScreenGroup({ size, materials, showEdges, variant: 'ten_inch' }),
+  },
+  {
+    id: 'smart_panel_4',
+    nameZh: '4寸智能智慧屏',
+    nameEn: '4-Inch Smart Touch Panel',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 86, depth: 20, height: 86 },
+    minSize: { width: 76, depth: 14, height: 76 },
+    maxSize: { width: 116, depth: 32, height: 116 },
+    defaultElevationMm: 1350,
+    ignoreFloorCollision: true,
+    tags: ['4寸智慧屏', '智能智慧屏', '86中控屏', '触控屏', 'touch-panel'],
+    description: '86 型 4 寸全贴合高清智慧屏，配倒角金属中框、快捷情景滑块与语音本地中枢交互。',
+    build: ({ size, materials, showEdges }) =>
+      buildSmartScreenGroup({ size, materials, showEdges, variant: 'four_inch' }),
   },
   {
     id: 'smart_gateway',
