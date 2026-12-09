@@ -1013,7 +1013,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       assetId: 'wifi_ac_router',
       label: '客厅旗舰 AC 主路由 / 网关',
       roomId: 'living_room',
-      params: { eeveeCoverageRadiusMm: 2650 },
+      params: { eeveeCoverageRadiusMm: 3800 },
       placement: {
         mode: 'world',
         position: [4860, 6950],
@@ -1026,6 +1026,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       assetId: 'wifi_ceiling_ap',
       label: '客餐厅中央吸顶 Wi-Fi AP',
       roomId: 'dining_room',
+      params: { eeveeCoverageRadiusMm: 5200 },
       placement: { mode: 'world', position: [6500, 5400], elevation: 2580 },
     },
     {
@@ -1033,7 +1034,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       assetId: 'wifi_ceiling_ap',
       label: '厨房与西翼过道吸顶 Wi-Fi AP',
       roomId: 'kitchen',
-      params: { eeveeCoverageRadiusMm: 2950 },
+      params: { eeveeCoverageRadiusMm: 4400 },
       placement: { mode: 'world', position: [3050, 4850], elevation: 2580 },
     },
     {
@@ -1041,6 +1042,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       assetId: 'wifi_ap_panel',
       label: '主卧 86 面板全屋 Wi-Fi AP',
       roomId: 'master_bedroom',
+      params: { eeveeCoverageRadiusMm: 3800 },
       placement: {
         mode: 'wall_attach',
         wallId: 'W_MBATH_E',
@@ -1056,6 +1058,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       assetId: 'wifi_ap_panel',
       label: '次卧 86 面板全屋 Wi-Fi AP',
       roomId: 'bedroom_2',
+      params: { eeveeCoverageRadiusMm: 3800 },
       placement: {
         mode: 'wall_attach',
         wallId: 'W_BED2_S',
@@ -1071,7 +1074,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       assetId: 'wifi_ap_panel',
       label: '玄关走廊 86 面板 Wi-Fi AP',
       roomId: 'entrance_art',
-      params: { eeveeCoverageRadiusMm: 2650 },
+      params: { eeveeCoverageRadiusMm: 3400 },
       placement: {
         mode: 'wall_attach',
         wallId: 'W_S_ENTRY',
@@ -1087,7 +1090,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       assetId: 'wifi_ap_panel',
       label: '多功能房 86 面板全屋 Wi-Fi AP',
       roomId: 'multifunction_room',
-      params: { eeveeCoverageRadiusMm: 2250 },
+      params: { eeveeCoverageRadiusMm: 3500 },
       placement: {
         mode: 'wall_attach',
         wallId: 'W_TV_DIV',

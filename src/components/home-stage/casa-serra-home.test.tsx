@@ -178,10 +178,23 @@ describe('stage-data & twin-3d hero URL builder', () => {
 
     expect(joined).toContain('10 寸')
     expect(joined).toContain('4 寸')
-    expect(joined).toContain('单开')
-    expect(joined).toContain('双开')
-    expect(joined).toContain('三开')
-    expect(joined).toContain('四开')
+    expect(joined).toContain('单开×4 + 双开×3')
+    expect(joined).toContain('三开×3 + 四开×2')
+    const singleDoubleItem = REFERENCE_RESIDENCE_QUOTE_ITEMS.find((i) => i.id === 'rr-q3')
+    const tripleQuadItem = REFERENCE_RESIDENCE_QUOTE_ITEMS.find((i) => i.id === 'rr-q4')
+    expect(singleDoubleItem?.qty).toBe(7)
+    expect(tripleQuadItem?.qty).toBe(5)
+    const roomSwitchQty = REFERENCE_RESIDENCE_ROOMS.reduce(
+      (sum, room) =>
+        sum +
+        room.devices.filter((d) => d.subsystem === 'switch').reduce((acc, d) => acc + d.qty, 0),
+      0,
+    )
+    const quoteSwitchQty = REFERENCE_RESIDENCE_QUOTE_ITEMS.filter(
+      (i) => i.subsystem === 'switch',
+    ).reduce((sum, i) => sum + i.qty, 0)
+    expect(roomSwitchQty).toBe(15)
+    expect(quoteSwitchQty).toBe(roomSwitchQty)
     const wifiItem = REFERENCE_RESIDENCE_QUOTE_ITEMS.find((i) => i.subsystem === 'wifi')
     expect(wifiItem?.qty).toBeGreaterThanOrEqual(7)
   })
