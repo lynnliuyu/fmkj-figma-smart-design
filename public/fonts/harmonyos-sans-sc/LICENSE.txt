@@ -1,0 +1,20 @@
+HarmonyOS Sans SC Self-Hosted Webfont Notice & License
+
+1. Font Family: HarmonyOS Sans SC (Version 2.400, Simplified Chinese)
+   Weights bundled: Regular (400), Medium (500), Bold (700)
+   Copyright (c) 2021-2025 Huawei Device Co., Ltd. All Rights Reserved.
+
+2. Official License (HarmonyOS Sans Fonts License Agreement):
+   - Official documentation & download:
+     https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001
+   - Grant: Huawei Device Co., Ltd. grants a royalty-free, worldwide, non-exclusive license
+     to use and redistribute the HarmonyOS Sans Fonts for both personal and commercial software/works,
+     subject to keeping copyright/attribution notices and not selling standalone font files as a font product.
+
+3. Unicode-Range Webfont Splitting:
+   - The .woff2 slices in this directory were generated without glyph contour alteration from
+     HarmonyOS Sans SC Version 2.400 using `harmonyos-sans-sc-webfont-splitted@1.1.0` (Unlicense)
+     powered by `cn-font-split@6.0.3`.
+   - Upstream npm package license (Unlicense):
+     This is free and unencumbered software released into the public domain.
+     For more information, please refer to <https://unlicense.org>.

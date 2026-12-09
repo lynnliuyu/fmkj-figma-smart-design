@@ -295,15 +295,19 @@ export default async function ProjectsPage({
           <Table hasHover>
             <TableHeader className="bg-muted/35">
               <TableRow isHeaderRow>
-                <TableHeaderCell className="pl-4 sm:pl-6">项目名称与客户</TableHeaderCell>
-                <TableHeaderCell className="hidden w-36 max-w-none md:table-cell">
+                <TableHeaderCell className="pl-4 text-xs font-semibold text-muted-foreground sm:pl-6">
+                  项目名称与客户
+                </TableHeaderCell>
+                <TableHeaderCell className="hidden w-36 max-w-none text-xs font-semibold text-muted-foreground md:table-cell">
                   交付阶段
                 </TableHeaderCell>
-                <TableHeaderCell className="w-28 max-w-none text-right">点位</TableHeaderCell>
-                <TableHeaderCell className="hidden w-40 max-w-none text-right sm:table-cell">
+                <TableHeaderCell className="w-28 max-w-none text-right text-xs font-semibold text-muted-foreground">
+                  点位
+                </TableHeaderCell>
+                <TableHeaderCell className="hidden w-40 max-w-none text-right text-xs font-semibold text-muted-foreground sm:table-cell">
                   方案报价 / 合同
                 </TableHeaderCell>
-                <TableHeaderCell className="hidden w-28 max-w-none pr-6 text-right md:table-cell">
+                <TableHeaderCell className="hidden w-28 max-w-none pr-6 text-right text-xs font-semibold text-muted-foreground md:table-cell">
                   最近更新
                 </TableHeaderCell>
               </TableRow>

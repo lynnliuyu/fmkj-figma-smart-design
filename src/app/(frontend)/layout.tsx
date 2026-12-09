@@ -13,7 +13,6 @@ import { BANNER_OFFSET_CSS } from '@/lib/browser-warn-style'
 import { BrowserWarningBanner } from '@/components/browser-warning'
 import { ASTRYX_THEME_INIT_SCRIPT } from '@/lib/astryx-theme'
 import { APP_DESCRIPTION, APP_NAME, APP_TAGLINE, COMPANY_NAME } from '@/lib/brand'
-import { siteSans } from '@/lib/fonts'
 import { siteUrl } from '@/lib/site-url'
 import { BodyCustomCode, renderHeadCustomCode } from '@/lib/make-custom-code'
 import { makeSiteSettings, sanitizeHtmlAttribute } from '@/lib/make-site-settings'
@@ -76,7 +75,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const customScripts = makeSiteSettings.customScripts
 
   return (
-    <html lang={language} suppressHydrationWarning className={`${siteSans.variable} bg-background`}>
+    <html lang={language} suppressHydrationWarning className="bg-background">
       <head>
         {/* 旧内核早期提示：head 内联脚本在首次 HTML 解析时执行；等 body 就绪后插入提示，
             不依赖 App chunk/CSS，Edge 100 也能显示。 */}

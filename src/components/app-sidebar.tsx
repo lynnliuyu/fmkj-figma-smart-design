@@ -295,7 +295,7 @@ export function AppSidebar({
               <span className="truncate text-[14px] font-semibold tracking-[-0.02em] text-foreground">
                 {APP_NAME}
               </span>
-              <span className="shrink-0 rounded-full bg-[var(--openui-highlight)] px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground">
+              <span className="shrink-0 rounded-full bg-[var(--openui-highlight)] px-1.5 py-0.5 text-[11px] leading-none font-medium text-muted-foreground">
                 Eevee
               </span>
             </WorkspaceNavLink>
@@ -345,7 +345,7 @@ export function AppSidebar({
         {visibleSections.map((section, sectionIndex) => (
           <div key={section.title} className="flex flex-col gap-0.5">
             {collapsed ? null : (
-              <div className="px-2.5 pt-1 pb-1 text-[11px] font-medium tracking-[0.01em] text-[var(--openui-text-tertiary)]">
+              <div className="px-2.5 pt-1 pb-1 text-xs font-medium text-[var(--openui-text-tertiary)]">
                 {section.title}
               </div>
             )}
@@ -375,7 +375,7 @@ export function AppSidebar({
         {/* 最近项目快捷切换区（仅展开态展示） */}
         {!collapsed && recentProjects.length > 0 ? (
           <div data-slot="sidebar-recent-projects" className="flex flex-col gap-1 pt-1">
-            <div className="px-2.5 pb-0.5 text-[11px] font-medium tracking-[0.01em] text-[var(--openui-text-tertiary)]">
+            <div className="px-2.5 pb-0.5 text-xs font-medium text-[var(--openui-text-tertiary)]">
               最近项目
             </div>
             {recentProjects.map((project) => {
@@ -398,7 +398,7 @@ export function AppSidebar({
                   <span className="truncate text-[13px] leading-snug font-medium">
                     {project.name}
                   </span>
-                  <span className="truncate text-[11px] tabular-nums text-[var(--openui-text-tertiary)]">
+                  <span className="truncate text-xs leading-tight tabular-nums text-[var(--openui-text-tertiary)]">
                     {project.pointCount > 0 ? `${project.pointCount} 点位` : '待布点'}
                     {project.customerName ? ` · ${project.customerName}` : ''}
                   </span>
@@ -418,7 +418,7 @@ export function AppSidebar({
           aria-label={isDark ? '切换到浅色模式' : '切换到深色模式'}
           title={isDark ? '深色模式 · 点击切浅色 (⌘J)' : '浅色模式 · 点击切深色 (⌘J)'}
           className={cn(
-            'flex items-center rounded-[10px] text-[12.5px] font-medium text-muted-foreground transition-colors',
+            'flex items-center rounded-[10px] text-[13px] font-medium text-muted-foreground transition-colors',
             'hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
             collapsed ? 'mx-auto size-9 justify-center p-0' : 'h-8 w-full justify-between px-2.5',
           )}

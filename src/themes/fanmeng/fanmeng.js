@@ -93,9 +93,9 @@ export const fanmengTheme = {
     '--_astryx-pre-tempo-duration-slow-max': '935ms',
     '--_astryx-motion-tempo': '1',
     '--font-family-body':
-      "Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
+      "'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
     '--font-family-heading':
-      "Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
+      "'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
     '--font-family-code':
       'ui-monospace, "SF Mono", Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
     '--color-syntax-keyword': 'light-dark(#6b187c, #efa8ff)',
