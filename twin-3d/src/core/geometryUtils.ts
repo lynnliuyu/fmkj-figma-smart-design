@@ -49,22 +49,22 @@ export function makeBoxPart(opts: BoxPartOptions): THREE.Mesh {
   const minDim = Math.min(opts.w, opts.h, opts.d);
 
   let radiusMm = opts.radiusMm ?? 0;
-  if (opts.radiusMm === undefined && minDim >= 22) {
-    if (SOFT_ROUNDED_ROLES.has(role)) {
+  if (opts.radiusMm === undefined) {
+    if (SOFT_ROUNDED_ROLES.has(role) && minDim >= 28) {
       // 沙发、床垫、枕头、软包：更饱满的 Q 版圆润软萌倒角
       radiusMm = Math.min(72, Math.max(8, minDim * 0.34));
-    } else if (TACTILE_ROUNDED_ROLES.has(role)) {
-      // 桌椅、柜体、洁具、家电：柔和微胖 Q 版倒角
+    } else if (TACTILE_ROUNDED_ROLES.has(role) && minDim >= 75) {
+      // 桌椅、主体柜体、洁具、家电：保留柔润微倒角；细腿/薄板/开关小件走 12 面 Box 控面提速
       radiusMm = Math.min(26, Math.max(5, minDim * 0.16));
     }
   }
 
   // 安全上限避免圆角超过最小边造成退化面
   const safeRadiusMm = Math.min(radiusMm, minDim * 0.45);
-
+  // 控面铁律：1 段精致微倒角（108 面/件），保持建筑级立体边光同时严控全屋三角面 <= 10 万
   const geo: THREE.BufferGeometry =
     safeRadiusMm >= 2.5
-      ? new RoundedBoxGeometry(mm(opts.w), mm(opts.h), mm(opts.d), 3, mm(safeRadiusMm))
+      ? new RoundedBoxGeometry(mm(opts.w), mm(opts.h), mm(opts.d), 1, mm(safeRadiusMm))
       : new THREE.BoxGeometry(mm(opts.w), mm(opts.h), mm(opts.d));
 
   const mesh = new THREE.Mesh(geo, opts.materials.get(role));
@@ -101,13 +101,13 @@ export interface CylinderPartOptions {
   receiveShadow?: boolean;
 }
 
-/** 创建圆润低多边形圆柱/圆台构件（提高径向分段数，呈现顺滑 Q 版造型） */
+/** 创建圆润低多边形圆柱/圆台构件（合理控面分段，兼顾顺滑造型与 GPU 性能） */
 export function makeCylinderPart(opts: CylinderPartOptions): THREE.Mesh {
   const geo = new THREE.CylinderGeometry(
     mm(opts.radiusTop),
     mm(opts.radiusBottom ?? opts.radiusTop),
     mm(opts.height),
-    Math.max(20, opts.radialSegments ?? 24)
+    Math.max(10, Math.min(16, opts.radialSegments ?? 14))
   );
   const mesh = new THREE.Mesh(geo, opts.materials.get(opts.role ?? 'furniture'));
   mesh.position.set(mm(opts.x ?? 0), mm(opts.y ?? 0), mm(opts.z ?? 0));

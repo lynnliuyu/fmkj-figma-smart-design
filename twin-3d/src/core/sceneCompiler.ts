@@ -307,15 +307,14 @@ function bindEmbeddedStripMeshes(
   root: THREE.Object3D,
   itemId: string,
   embeddedStrips: EmbeddedLightStripEntry[],
-  hardwareMats: EmbeddedHardwareMats
+  hardwareMats: EmbeddedHardwareMats,
+  sharedZoneMats: Map<EmbeddedStripZone, THREE.MeshStandardMaterial>
 ): void {
-  const zoneMats = new Map<EmbeddedStripZone, THREE.MeshStandardMaterial>();
-
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
     if (obj.userData?.isEmbeddedLightStrip) {
       const zone = (obj.userData.embeddedStripZone as EmbeddedStripZone | undefined) ?? 'cabinet_under';
-      let stripMat = zoneMats.get(zone);
+      let stripMat = sharedZoneMats.get(zone);
       if (!stripMat) {
         stripMat = new THREE.MeshStandardMaterial({
           color: 0x454a54,
@@ -324,7 +323,7 @@ function bindEmbeddedStripMeshes(
           roughness: 0.22,
           metalness: 0.04,
         });
-        zoneMats.set(zone, stripMat);
+        sharedZoneMats.set(zone, stripMat);
         embeddedStrips.push({ itemId, zone, material: stripMat });
       }
       obj.material = stripMat;
@@ -351,13 +350,14 @@ function applyCategoryMaterialTheme(
   materials: WhiteModelMaterials,
   fixtureDiffusers: FixtureDiffuserEntry[],
   embeddedStrips: EmbeddedLightStripEntry[],
-  hardwareMats: EmbeddedHardwareMats
+  hardwareMats: EmbeddedHardwareMats,
+  sharedZoneMats: Map<EmbeddedStripZone, THREE.MeshStandardMaterial>
 ): AssetMaterialGroup {
   const asset = resolved.asset;
   const group = classifyAssetMaterialGroup(asset);
 
   // 先行绑定家具/展柜模型本体自带的嵌入式 LED 灯芯、阳极铝槽与极窄玻璃展柜铝框，避免被品类材质覆写
-  bindEmbeddedStripMeshes(root, resolved.spec.id, embeddedStrips, hardwareMats);
+  bindEmbeddedStripMeshes(root, resolved.spec.id, embeddedStrips, hardwareMats, sharedZoneMats);
 
   const glassMat = materials.get('glass');
   const mepMat = materials.get('mep');
@@ -746,6 +746,7 @@ export function buildThreeFloorPlan(
   const itemGroups = new Map<string, { group: THREE.Group; resolved: ResolvedItem }>();
   const fixtureDiffusers: FixtureDiffuserEntry[] = [];
   const embeddedStrips: EmbeddedLightStripEntry[] = [];
+  const sharedEmbeddedZoneMats = new Map<EmbeddedStripZone, THREE.MeshStandardMaterial>();
   const embeddedHardwareMats: EmbeddedHardwareMats = {
     housing: new THREE.MeshStandardMaterial({
       color: 0x343942,
@@ -859,7 +860,8 @@ export function buildThreeFloorPlan(
       materials,
       fixtureDiffusers,
       embeddedStrips,
-      embeddedHardwareMats
+      embeddedHardwareMats,
+      sharedEmbeddedZoneMats
     );
     // 同件家具/柜体/设备内静态同材质子网格自动合批，单件从 10~40 Draw Calls 压降至 1~2 Draw Calls
     mergeGroupMeshesByMaterial(proceduralModel, {
@@ -981,7 +983,6 @@ export function buildThreeFloorPlan(
       const collectVisibleMeshes = (objRoot: THREE.Object3D) => {
         objRoot.traverse((obj) => {
           if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
-          if (isProtectedEmbeddedMesh(obj)) return;
           if (!Array.isArray(obj.material) && diffuserMats.has(obj.material)) return;
           // 确认从当前节点到 objRoot 路径全部可见，且不合批可动门窗枢轴（确保门窗随时平滑开合）
           let p: THREE.Object3D | null = obj.parent;
@@ -1102,7 +1103,8 @@ export function buildThreeFloorPlan(
                 materials,
                 fixtureDiffusers,
                 embeddedStrips,
-                embeddedHardwareMats
+                embeddedHardwareMats,
+                sharedEmbeddedZoneMats
               );
             }
             const wasBatched = settledBatchActive;

@@ -94,10 +94,11 @@ export function computeCinemaCameraPose(
       new THREE.Vector3(cx + houseW * 0.2, 0, cz + houseD * 0.05);
     const dining = findRoomCentroidM(compiled, (r) => r.id === 'dining_room' || r.type === 'dining');
 
-    const tx = dining ? living.x * 0.78 + dining.x * 0.22 : living.x;
-    const tz = dining ? living.z * 0.82 + dining.z * 0.18 : living.z;
-    const target = new THREE.Vector3(tx, 0.72, tz + 0.12);
-    const pos = new THREE.Vector3(tx + 3.55, 3.05, tz + 3.95);
+    const tx = dining ? living.x * 0.74 + dining.x * 0.26 : living.x;
+    const tz = dining ? living.z * 0.8 + dining.z * 0.2 : living.z;
+    const target = new THREE.Vector3(tx, 0.55, tz);
+    // 抬高至 5.8m 黄金建筑俯角，确保实墙与玻璃墙双模式下均越过 2.8m 外墙零遮挡，完整呈现弧形沙发、茶几、电视墙与餐岛纵深
+    const pos = new THREE.Vector3(tx + 4.1, 5.8, tz + 4.2);
     return { pos, target, fov: 35, durationMs: 980 };
   }
 
@@ -106,8 +107,9 @@ export function computeCinemaCameraPose(
       findRoomCentroidM(compiled, (r) => r.id === 'master_bedroom' || r.type === 'master_bedroom') ??
       findRoomCentroidM(compiled, (r) => r.type === 'bedroom') ??
       new THREE.Vector3(cx + houseW * 0.22, 0, cz - houseD * 0.26);
-    const target = new THREE.Vector3(master.x + 0.12, 0.76, master.z - 0.08);
-    const pos = new THREE.Vector3(master.x + 3.3, 2.95, master.z + 3.45);
+    const target = new THREE.Vector3(master.x + 0.1, 0.58, master.z - 0.1);
+    // 6.2m 黄金俯角越过南侧隔墙与东侧飘窗墙，零遮挡展现主卧双人床、飘窗与无主灯暖光氛围
+    const pos = new THREE.Vector3(master.x + 4.0, 6.2, master.z + 3.6);
     return { pos, target, fov: 34, durationMs: 980 };
   }
 
@@ -119,10 +121,11 @@ export function computeCinemaCameraPose(
     findRoomCentroidM(compiled, (r) => r.id === 'public_bath' || r.type === 'bathroom') ??
     new THREE.Vector3(cx - houseW * 0.1, 0, cz - houseD * 0.28);
 
-  const tx = kitchen.x * 0.64 + bath.x * 0.36;
-  const tz = kitchen.z * 0.62 + bath.z * 0.38;
-  const target = new THREE.Vector3(tx, 0.82, tz);
-  const pos = new THREE.Vector3(tx - 2.35, 3.72, tz + 4.15);
+  const tx = kitchen.x * 0.62 + bath.x * 0.38;
+  const tz = kitchen.z * 0.58 + bath.z * 0.42;
+  const target = new THREE.Vector3(tx, 0.65, tz);
+  // 6.1m 高位特写俯角越过西外墙与厨房南墙，完整展示 U 型厨房冰箱/油烟机/岛台与公卫洁具
+  const pos = new THREE.Vector3(tx - 3.6, 6.1, tz + 4.2);
   return { pos, target, fov: 35, durationMs: 980 };
 }
 

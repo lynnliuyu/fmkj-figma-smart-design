@@ -1451,6 +1451,36 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       get activeCinemaPreset() {
         return cinemaCameraPresetRef.current ?? 'overview';
       },
+      getSceneBreakdown: () => {
+        const countObj = (rootObj: THREE.Object3D | null | undefined) => {
+          if (!rootObj) return { meshes: 0, tris: 0 };
+          let meshes = 0;
+          let tris = 0;
+          rootObj.traverse((o) => {
+            if (!(o instanceof THREE.Mesh) || !o.visible || !o.layers.isEnabled(0)) return;
+            let p: THREE.Object3D | null = o.parent;
+            while (p) {
+              if (!p.visible) return;
+              p = p.parent;
+            }
+            meshes += 1;
+            const g = o.geometry;
+            const mult = o instanceof THREE.InstancedMesh ? o.count : 1;
+            if (g.index) tris += (g.index.count / 3) * mult;
+            else if (g.attributes.position) tris += (g.attributes.position.count / 3) * mult;
+          });
+          return { meshes, tris: Math.round(tris) };
+        };
+        return {
+          built: countObj(builtRef.current?.root),
+          architecture: countObj(builtRef.current?.architecture.group),
+          smartFx: countObj(smartEffectsRef.current?.root),
+          poweredResFx: countObj(poweredResidenceFxRef.current?.root),
+          pedestal: countObj(pedestalRef.current?.root),
+          weather: countObj(weatherRef.current?.root),
+          morph: countObj(blueprintMorphRef.current?.root),
+        };
+      },
       getHeroBoundsScreenRect: () => {
         const w = container.clientWidth || 1;
         const h = container.clientHeight || 1;

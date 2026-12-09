@@ -238,8 +238,24 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
       const smartState = deriveSmartHomeState(compiled, 'home');
       expect(() => fxCtrl.update(smartState, 0.016, 1.0)).not.toThrow();
 
-      // 静态合批在热替换后可正常开启并压低 Draw Calls
+      // 静态合批在热替换后可正常开启并压低 Draw Calls，同时总三角面稳控在预算内
       built.setSettledBatchEnabled?.(true);
+      let visibleTris = 0;
+      let visibleMeshes = 0;
+      built.root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !obj.visible || !obj.layers.isEnabled(0)) return;
+        let p: THREE.Object3D | null = obj.parent;
+        while (p) {
+          if (!p.visible) return;
+          p = p.parent;
+        }
+        visibleMeshes += 1;
+        const g = obj.geometry;
+        if (g.index) visibleTris += g.index.count / 3;
+        else if (g.attributes.position) visibleTris += g.attributes.position.count / 3;
+      });
+      expect(visibleTris).toBeLessThan(90_000);
+      expect(visibleMeshes).toBeLessThan(80);
       built.setSettledBatchEnabled?.(false);
     } finally {
       interactionFx.dispose();
