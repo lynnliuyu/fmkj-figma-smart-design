@@ -26,6 +26,7 @@ export type EeveeDeviceCommand =
   | { type: 'floor_heating_all'; on: boolean; targetTemp?: number }
   | { type: 'floor_heating_xray'; visible: boolean }
   | { type: 'tv'; id: string; on: boolean }
+  | { type: 'appliance'; id: string; on?: boolean; mode?: 'auto' | 'boost' | 'quiet' }
   | { type: 'security.arm'; armMode: SecurityArmMode }
   | { type: 'security.lock'; id: string; locked: boolean }
   | { type: 'security.contact'; id: string; open: boolean }
@@ -162,18 +163,67 @@ export function applyEeveeCommand(
         activeScene: 'custom',
         tvs: state.tvs.map((t) => (t.id === cmd.id ? { ...t, on: cmd.on } : t)),
       });
-    case 'security.arm':
-      return applySecurityArmMode(state, cmd.armMode);
-    case 'security.lock':
+    case 'appliance':
       return recomputeTelemetry({
         ...state,
+        activeScene: 'custom',
+        appliances: state.appliances.map((a) => {
+          if (a.id !== cmd.id && a.itemId !== cmd.id) return a;
+          const nextOn = cmd.on ?? a.on;
+          const nextMode = cmd.mode ?? a.mode;
+          return {
+            ...a,
+            on: nextOn,
+            mode: nextMode,
+            pm25:
+              a.kind === 'air_purifier'
+                ? nextOn
+                  ? nextMode === 'boost'
+                    ? 8
+                    : 12
+                  : 46
+                : a.pm25,
+          };
+        }),
+      });
+    case 'security.arm':
+      return applySecurityArmMode(state, cmd.armMode);
+    case 'security.lock': {
+      const targetLock = state.security.locks.find((l) => l.id === cmd.id);
+      const openingId = targetLock?.openingId;
+      const entryRoomId = targetLock?.roomId;
+      // 开锁自动联动入户门扇开启 + 玄关迎宾灯亮起；上锁自动关门
+      return recomputeTelemetry({
+        ...state,
+        activeScene: 'custom',
+        lights:
+          !cmd.locked && entryRoomId
+            ? state.lights.map((l) =>
+                l.roomId === entryRoomId || l.roomId === 'entrance_art'
+                  ? { ...l, on: true, brightness: Math.max(l.brightness, 82), kelvin: 3000 }
+                  : l
+              )
+            : state.lights,
+        lightStrips: !cmd.locked
+          ? state.lightStrips.map((s) =>
+              s.zone === 'cabinet_under' || s.zone === 'ceiling_cove'
+                ? { ...s, on: true, brightness: Math.max(s.brightness, 78) }
+                : s
+            )
+          : state.lightStrips,
         security: {
           ...state.security,
           locks: state.security.locks.map((l) =>
             l.id === cmd.id ? { ...l, locked: cmd.locked } : l
           ),
+          contacts: openingId
+            ? state.security.contacts.map((c) =>
+                c.openingId === openingId ? { ...c, open: !cmd.locked } : c
+              )
+            : state.security.contacts,
         },
       });
+    }
     case 'security.contact':
       return recomputeTelemetry({
         ...state,

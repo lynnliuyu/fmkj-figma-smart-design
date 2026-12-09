@@ -185,6 +185,7 @@ export const REFERENCE_RESIDENCE_ROOMS: readonly ReferenceRoomSpec[] = [
       { subsystem: 'curtain', label: '2.7m 落地窗双轨静音窗帘电机', qty: 2 },
       { subsystem: 'sensor', label: '吸顶毫米波人体存在传感器', qty: 1 },
       { subsystem: 'hvac', label: '中央空调多联机温控面板', qty: 1 },
+      { subsystem: 'hvac', label: '客厅智能空气净化器（HEPA13 + AQI 监测）', qty: 1 },
       { subsystem: 'heating', label: '客厅独立水地暖温控与执行器', qty: 1 },
     ],
   },
@@ -195,9 +196,9 @@ export const REFERENCE_RESIDENCE_ROOMS: readonly ReferenceRoomSpec[] = [
     areaSqm: 12.1,
     sceneLabel: '用餐 / 备餐 / 聚会',
     sceneSummary:
-      '岛台餐桌一体化中心位部署 10 寸全屋智能中控屏与吸顶 Wi-Fi AP 主节点，边缘本地中枢汇聚全屋设备，断网照常稳定执行。',
+      '岛台餐桌一体化中心位部署 10 寸全屋智能中控屏与吸顶 Wi-Fi AP 主节点，无主灯磁吸轨道与暗藏灯槽勾勒柔和餐桌光池，边缘本地中枢汇聚全屋设备。',
     devices: [
-      { subsystem: 'lighting', label: '高显指岛台餐桌线性吊灯', qty: 2 },
+      { subsystem: 'lighting', label: '岛台磁吸轨道与高显指防眩射灯组', qty: 2 },
       { subsystem: 'switch', label: '10 寸全屋旗舰智能中控屏 + 智能三开开关', qty: 2 },
       { subsystem: 'wifi', label: '客餐厅中央吸顶 Wi-Fi AP 主节点', qty: 1 },
       { subsystem: 'gateway', label: '全屋本地化边缘多协议中枢网关', qty: 1 },
@@ -228,7 +229,7 @@ export const REFERENCE_RESIDENCE_ROOMS: readonly ReferenceRoomSpec[] = [
     sceneSummary:
       '抬高 150mm 定制地台空间，入口配备 4 寸智能智慧屏与智能三开开关；支持 4500K 专注学习光与 3000K 休闲茶室光一键切换。',
     devices: [
-      { subsystem: 'lighting', label: '书桌防眩线性吊灯与地台氛围灯带', qty: 4 },
+      { subsystem: 'lighting', label: '书桌防眩线型灯槽与地台氛围灯带', qty: 4 },
       { subsystem: 'switch', label: '4 寸智能智慧屏 + 智能三开开关', qty: 2 },
       { subsystem: 'curtain', label: '东窗静音电动卷帘电机', qty: 1 },
       { subsystem: 'heating', label: '地台区水地暖温控模块', qty: 1 },
@@ -242,9 +243,9 @@ export const REFERENCE_RESIDENCE_ROOMS: readonly ReferenceRoomSpec[] = [
     areaSqm: 10.4,
     sceneLabel: '学习 / 休憩 / 节能',
     sceneSummary:
-      '配双侧通顶衣柜与西窗学习书桌，门口智能双开 + 床头智能单开联动护眼照明，独立 Wi-Fi AP 面板实现卧室内满格信号。',
+      '配双侧通顶衣柜与西窗学习书桌，门口智能双开 + 床头智能单开联动无主灯防眩照明，独立 Wi-Fi AP 面板实现卧室内满格信号。',
     devices: [
-      { subsystem: 'lighting', label: '无频闪护眼主灯与衣柜感应灯带', qty: 3 },
+      { subsystem: 'lighting', label: '无主灯护眼深防眩射灯与衣柜感应灯带', qty: 3 },
       { subsystem: 'switch', label: '次卧门口智能双开 + 床头智能单开开关', qty: 2 },
       { subsystem: 'wifi', label: '次卧 86 面板全屋 Wi-Fi AP', qty: 1 },
       { subsystem: 'curtain', label: '次卧电动窗帘静音电机', qty: 1 },
@@ -493,6 +494,17 @@ export const REFERENCE_RESIDENCE_QUOTE_ITEMS: readonly StageQuoteLineItem[] = [
     primaryRoomId: 'dining_room',
     referenceUnitPrice: 999,
   },
+  {
+    id: 'rr-q13',
+    subsystem: 'hvac',
+    systemName: '空气净化',
+    productName: '客厅智能空气净化器（HEPA13 + PM2.5 激光监测）',
+    spec: '360° 环形进风 · 顶部层流净化 · AQI 变色灯环与全屋联动',
+    qty: 1,
+    unit: '台',
+    primaryRoomId: 'living_room',
+    referenceUnitPrice: 1699,
+  },
 ] as const
 
 export function computeReferenceQuoteTotal(
@@ -674,6 +686,7 @@ export const HOME_MODE_PRESETS: readonly HomeModePreset[] = [
       { type: 'security.arm', armMode: 'disarmed' },
       { type: 'ac', id: 'ac_central_living_room', on: true, mode: 'cool', targetTemp: 24 },
       { type: 'ac', id: 'ac_mep_master_ac', on: false },
+      { type: 'appliance', id: 'appliance_living_air_purifier', on: true, mode: 'auto' },
     ],
   },
   {
@@ -718,7 +731,7 @@ export const HOME_MODE_PRESETS: readonly HomeModePreset[] = [
   },
 ] as const
 
-export type HomeWeatherId = 'clear' | 'rain' | 'fog' | 'snow'
+export type HomeWeatherId = 'clear' | 'rain' | 'snow'
 
 export interface HomeWeatherPreset {
   id: HomeWeatherId
@@ -786,29 +799,6 @@ export const HOME_WEATHER_PRESETS: readonly HomeWeatherPreset[] = [
         multifunction_room: { tempC: 24.1, humidityPct: 55 },
         bedroom_2: { tempC: 24.0, humidityPct: 55 },
         kitchen: { tempC: 24.4, humidityPct: 58 },
-      },
-    },
-  },
-  {
-    id: 'fog',
-    label: '薄雾',
-    climateTitle: '轻雾氤氲',
-    outdoorTempC: 17,
-    indoorTempC: 23.0,
-    humidityPct: 62,
-    weather: 'fog',
-    autoFloorHeatingXray: false,
-    climateNote: '环绕轻雾 · 室内柔光补光',
-    toastMessage: '薄雾 17°C · 触发环绕轻雾层次，室内恒温 23.0°C',
-    commands: [{ type: 'floor_heating_all', on: false }],
-    telemetry: {
-      rooms: {
-        living_room: { tempC: 23.0, humidityPct: 56 },
-        dining_room: { tempC: 23.1, humidityPct: 56 },
-        master_bedroom: { tempC: 22.9, humidityPct: 55 },
-        multifunction_room: { tempC: 23.0, humidityPct: 56 },
-        bedroom_2: { tempC: 22.8, humidityPct: 55 },
-        kitchen: { tempC: 23.3, humidityPct: 58 },
       },
     },
   },

@@ -344,6 +344,7 @@ describe('Architectural White-Model 3D Engine', () => {
       'fridge_double',
       'washer_dryer',
       'range_hood',
+      'air_purifier',
       'toilet_standard',
       'shower_set',
       'switch_single',
@@ -368,38 +369,66 @@ describe('Architectural White-Model 3D Engine', () => {
     const fx = createSmartEffectsController(compiled);
 
     try {
+      // 示例项目（reference_residence_110）默认无主灯设计、零普通强电插座、含客厅智能空气净化器
+      expect(compiled.spec.items.some((i) => i.assetId.startsWith('socket_'))).toBe(false);
+      expect(
+        compiled.spec.items.some(
+          (i) => i.assetId === 'ceiling_light' || i.assetId === 'pendant_light'
+        )
+      ).toBe(false);
+      expect(compiled.spec.items.some((i) => i.assetId === 'air_purifier')).toBe(true);
+
       const homeState = deriveSmartHomeState(compiled, 'home');
-      expect(homeState.lightingDesignMode).toBe('main_light');
+      expect(homeState.lightingDesignMode).toBe('no_main_light');
       expect(homeState.lightStrips.length).toBeGreaterThanOrEqual(4);
+      expect(homeState.appliances.some((a) => a.kind === 'air_purifier')).toBe(true);
+      expect(homeState.appliances.some((a) => a.kind === 'washer_dryer')).toBe(true);
+      expect(homeState.appliances.some((a) => a.kind === 'range_hood')).toBe(true);
 
-      // 主灯模式：传统吸顶主灯可见，无主灯具组不可拾取
-      built.setLightingDesignMode('main_light');
-      const masterLightEntry = Array.from(built.itemGroups.values()).find(
-        (e) => e.resolved.asset.id === 'ceiling_light'
-      );
-      expect(masterLightEntry).toBeDefined();
-      expect(masterLightEntry!.group.visible).toBe(true);
-
-      fx.update(homeState, 0.016, 1.0, 'night', new Set());
-      const mainPickables = fx.getInteractivePickables();
-      expect(mainPickables.some((o) => o.userData?.deviceKind === 'light_strip')).toBe(true);
-      expect(mainPickables.some((o) => o.userData?.deviceKind === 'no_main_light')).toBe(false);
-
-      // 切换无主灯方案：隐藏吸顶/吊灯主灯，激活可点击 3D 防眩筒射灯与磁吸轨道
-      const noMainState = applyEeveeCommand(
-        homeState,
-        { type: 'lighting_design', mode: 'no_main_light' },
-        compiled
-      );
-      expect(noMainState.lightingDesignMode).toBe('no_main_light');
+      // 默认无主灯方案：无需切换即激活可点击 3D 防眩筒射灯、磁吸轨道与暗藏灯带
       built.setLightingDesignMode('no_main_light');
-      expect(masterLightEntry!.group.visible).toBe(false);
-
-      fx.update(noMainState, 0.016, 2.0, 'night', new Set());
+      fx.update(homeState, 0.016, 1.0, 'night', new Set());
       const noMainPickables = fx.getInteractivePickables();
+      expect(noMainPickables.some((o) => o.userData?.deviceKind === 'light_strip')).toBe(true);
       expect(noMainPickables.some((o) => o.userData?.deviceKind === 'no_main_light')).toBe(true);
       expect(fx.getDeviceObject('light_strip', 'strip_tv_backdrop')).not.toBeNull();
       expect(fx.getDeviceObject('no_main_light', compiled.roomMetrics[0].id)).not.toBeNull();
+      expect(fx.root.getObjectByName('fx_purifier_living_air_purifier')).toBeDefined();
+
+      // 另用含主灯的户型（DEMO_FLOOR_PLANS[1]）验证 main_light <-> no_main_light 切换仍完整可用
+      const mainLightCompiled = compileFloorPlan(DEMO_FLOOR_PLANS[1], {
+        getAsset: getAssetDefinition,
+        getPreset: getZonePreset,
+      });
+      const mainLightBuilt = buildThreeFloorPlan(mainLightCompiled, materials);
+      const mainLightFx = createSmartEffectsController(mainLightCompiled);
+      try {
+        const mainState = deriveSmartHomeState(mainLightCompiled, 'home');
+        expect(mainState.lightingDesignMode).toBe('main_light');
+        mainLightBuilt.setLightingDesignMode('main_light');
+        const mainCeilingEntry = Array.from(mainLightBuilt.itemGroups.values()).find(
+          (e) => e.resolved.asset.id === 'ceiling_light'
+        );
+        expect(mainCeilingEntry).toBeDefined();
+        expect(mainCeilingEntry!.group.visible).toBe(true);
+        mainLightFx.update(mainState, 0.016, 1.0, 'night', new Set());
+        expect(
+          mainLightFx.getInteractivePickables().some((o) => o.userData?.deviceKind === 'no_main_light')
+        ).toBe(false);
+        const switchedNoMain = applyEeveeCommand(
+          mainState,
+          { type: 'lighting_design', mode: 'no_main_light' },
+          mainLightCompiled
+        );
+        expect(switchedNoMain.lightingDesignMode).toBe('no_main_light');
+        mainLightBuilt.setLightingDesignMode('no_main_light');
+        expect(mainCeilingEntry!.group.visible).toBe(false);
+      } finally {
+        mainLightFx.dispose();
+        mainLightBuilt.disposeDynamicMaterials();
+      }
+
+      const noMainState = homeState;
 
       // 灯带独立开关与调光/色温控制
       const dimmedStrip = applyEeveeCommand(
@@ -487,10 +516,10 @@ describe('Architectural White-Model 3D Engine', () => {
       built.setLightingDesignMode('no_main_light');
       built.setAcDesignMode('central');
 
-      const hiddenCeiling = Array.from(built.itemGroups.values()).find(
-        (e) => e.resolved.asset.id === 'ceiling_light'
+      const hiddenWallAc = Array.from(built.itemGroups.values()).find(
+        (e) => e.resolved.asset.id === 'ac_wall_indoor'
       );
-      expect(hiddenCeiling?.group.visible).toBe(false);
+      expect(hiddenWallAc?.group.visible).toBe(false);
 
       // 1. 2D → 3D 升维（含开场图纸停顿与球坐标环绕运镜）
       morph.enter3D('night', { durationSec: 2.0, holdPlanSec: 0.4 });
@@ -508,7 +537,7 @@ describe('Architectural White-Model 3D Engine', () => {
       }
       expect(sMid.progress).toBeGreaterThan(0.4);
       expect(built.architecture.wallHandles.some((w) => w.fullGroup.scale.y > 0.5)).toBe(true);
-      expect(hiddenCeiling?.group.visible).toBe(false);
+      expect(hiddenWallAc?.group.visible).toBe(false);
 
       let sEnd = sMid;
       for (let i = 0; i < 40; i++) {
@@ -524,7 +553,7 @@ describe('Architectural White-Model 3D Engine', () => {
         expect(rec.group.scale.y).toBe(1);
         expect(rec.group.scale.z).toBe(1);
       }
-      expect(hiddenCeiling?.group.visible).toBe(false);
+      expect(hiddenWallAc?.group.visible).toBe(false);
 
       // 2. 3D → 2D 反向折叠降维至静态建筑平面图纸
       morph.exitTo2D('sunny', finalCamPos, finalTarget, 32, { durationSec: 1.4 });
@@ -862,10 +891,15 @@ describe('Architectural White-Model 3D Engine', () => {
         expect(screenGroup!.children.length).toBe(2);
       }
 
-      // Verify expanded whole-house Wi-Fi radius (> 3.2m) AND strict 3D building-contour + floor/ceiling clipping across 25 timestamps
+      // Verify non-spiderweb Wi-Fi: soft coverage field + at most 2 smooth pulse rings per node,
+      // expanded reach (> 3.1m), AND strict 3D building-contour + floor/ceiling clipping across 25 timestamps
       const wifiGroup = fx.root.getObjectByName('fx_wifi_coverage');
       expect(wifiGroup).toBeDefined();
       expect(wifiGroup!.children.length).toBe(wifiNodes.length);
+      for (const nodeGrp of wifiGroup!.children) {
+        // Each node contains only: 1 soft coverage field + 2 pulse waves + 1 hub glow (4 meshes, zero spiderweb lines)
+        expect(nodeGrp.children.length).toBeLessThanOrEqual(4);
+      }
 
       // Exact exterior footprint polygon of REFERENCE_RESIDENCE_PLAN (clockwise mm)
       const exteriorPolygonMm: Array<[number, number]> = [
@@ -892,33 +926,38 @@ describe('Architectural White-Model 3D Engine', () => {
         return inside;
       };
 
-      let maxObservedScale = 0;
+      let maxObservedReachM = 0;
       let minVertexY = Infinity;
       let maxVertexY = -Infinity;
       let outOfBoundsVertices = 0;
       const tmpV = new THREE.Vector3();
+      const nodeOrigin = new THREE.Vector3();
 
       for (let step = 0; step < 25; step++) {
         const t = step * 0.1;
         fx.update(state, 0.1, t, 'sunny', new Set(), undefined, true);
         fx.root.updateWorldMatrix(true, true);
-        wifiGroup!.traverse((obj: THREE.Object3D) => {
-          if (obj instanceof THREE.Mesh) {
-            maxObservedScale = Math.max(maxObservedScale, obj.scale.x, obj.scale.z);
-            const posAttr = obj.geometry.getAttribute('position');
-            if (!posAttr) return;
-            for (let vi = 0; vi < posAttr.count; vi++) {
-              tmpV.fromBufferAttribute(posAttr, vi).applyMatrix4(obj.matrixWorld);
-              if (tmpV.y < minVertexY) minVertexY = tmpV.y;
-              if (tmpV.y > maxVertexY) maxVertexY = tmpV.y;
-              if (!pointInPoly(tmpV.x * 1000, tmpV.z * 1000, exteriorPolygonMm)) {
-                outOfBoundsVertices += 1;
+        for (const nodeGrp of wifiGroup!.children) {
+          nodeOrigin.setFromMatrixPosition(nodeGrp.matrixWorld);
+          nodeGrp.traverse((obj: THREE.Object3D) => {
+            if (obj instanceof THREE.Mesh) {
+              const posAttr = obj.geometry.getAttribute('position');
+              if (!posAttr) return;
+              for (let vi = 0; vi < posAttr.count; vi++) {
+                tmpV.fromBufferAttribute(posAttr, vi).applyMatrix4(obj.matrixWorld);
+                const reachM = Math.hypot(tmpV.x - nodeOrigin.x, tmpV.z - nodeOrigin.z);
+                if (reachM > maxObservedReachM) maxObservedReachM = reachM;
+                if (tmpV.y < minVertexY) minVertexY = tmpV.y;
+                if (tmpV.y > maxVertexY) maxVertexY = tmpV.y;
+                if (!pointInPoly(tmpV.x * 1000, tmpV.z * 1000, exteriorPolygonMm)) {
+                  outOfBoundsVertices += 1;
+                }
               }
             }
-          }
-        });
+          });
+        }
       }
-      expect(maxObservedScale).toBeGreaterThan(3.1);
+      expect(maxObservedReachM).toBeGreaterThan(3.1);
       expect(outOfBoundsVertices).toBe(0);
       expect(minVertexY).toBeGreaterThanOrEqual(0.02);
       expect(maxVertexY).toBeLessThanOrEqual(2.8);
@@ -988,6 +1027,85 @@ describe('Architectural White-Model 3D Engine', () => {
         expect(coverageRatio).toBeGreaterThanOrEqual(0.85);
       }
       expect(meanCoverage / plan!.rooms.length).toBeGreaterThanOrEqual(0.95);
+
+      // Verify 7 interactive appliances + articulated door/window opening swings
+      const built = buildThreeFloorPlan(compiled, materials);
+      try {
+        const openingPickables = built.getOpeningPickables();
+        expect(openingPickables.length).toBeGreaterThanOrEqual(6);
+
+        // Unlock entry lock -> entry door opens + welcome light turns on
+        const unlocked = applyEeveeCommand(
+          state,
+          { type: 'security.lock', id: 'lock_D_ENTRY', locked: false },
+          compiled
+        );
+        expect(unlocked.security.locks.find((l) => l.id === 'lock_D_ENTRY')?.locked).toBe(false);
+        expect(unlocked.security.contacts.find((c) => c.openingId === 'D_ENTRY')?.open).toBe(true);
+        const openingMap = new Map(unlocked.security.contacts.map((c) => [c.openingId, c.open]));
+        const moving = built.syncOpeningStates(openingMap, 1);
+        expect(moving).toBe(true);
+        const entryPivot = built.root.getObjectByName('opening_pivot_D_ENTRY');
+        expect(entryPivot).toBeDefined();
+        expect(Math.abs(entryPivot!.rotation.y)).toBeGreaterThan(0.5);
+
+        // Toggle washer, range hood, and air purifier via appliance commands
+        let appState = applyEeveeCommand(
+          unlocked,
+          { type: 'appliance', id: 'appliance_home_washer', on: true },
+          compiled
+        );
+        appState = applyEeveeCommand(
+          appState,
+          { type: 'appliance', id: 'appliance_kit_hood', on: true, mode: 'boost' },
+          compiled
+        );
+        appState = applyEeveeCommand(
+          appState,
+          { type: 'appliance', id: 'appliance_living_air_purifier', on: true, mode: 'boost' },
+          compiled
+        );
+        expect(appState.appliances.find((a) => a.id === 'appliance_home_washer')?.on).toBe(true);
+        expect(appState.appliances.find((a) => a.id === 'appliance_kit_hood')?.on).toBe(true);
+        expect(appState.appliances.find((a) => a.id === 'appliance_living_air_purifier')?.on).toBe(true);
+        fx.update(appState, 0.05, 1.5, 'night', new Set());
+        expect(fx.root.getObjectByName('fx_purifier_living_air_purifier')?.visible).toBe(true);
+
+        // Verify 3D direct-click curtain pickable entityId aligns 1:1 with SmartCurtainState.id
+        // and toggles openPercent + animates 3D drape mesh smoothly
+        const curtainPickable = fx
+          .getInteractivePickables()
+          .find((o) => o.userData?.deviceKind === 'curtain' && o.userData?.openingId === 'WIN_LIVING');
+        expect(curtainPickable).toBeDefined();
+        expect(curtainPickable!.userData.entityId).toBe('curtain_WIN_LIVING');
+        const matchedCurtain = state.curtains.find((c) => c.id === curtainPickable!.userData.entityId);
+        expect(matchedCurtain).toBeDefined();
+        expect(matchedCurtain!.openPercent).toBeGreaterThan(50);
+
+        // Lookup by both full id and bare openingId
+        expect(fx.getDeviceObject('curtain', 'curtain_WIN_LIVING')).toBe(curtainPickable);
+        expect(fx.getDeviceObject('curtain', 'WIN_LIVING')).toBe(curtainPickable);
+
+        // Toggle open -> closed (0%) and verify 3D drape wing scale expands across window
+        fx.update(state, 0.5, 2.0, 'night', new Set());
+        const wingsGroup = curtainPickable!.children[1];
+        expect(wingsGroup).toBeDefined();
+        const scaleBefore = wingsGroup.children[0].scale.x;
+
+        const closedCurtainState = applyEeveeCommand(
+          state,
+          { type: 'curtain', id: matchedCurtain!.id, openPercent: 0 },
+          compiled
+        );
+        expect(closedCurtainState.curtains.find((c) => c.id === 'curtain_WIN_LIVING')?.openPercent).toBe(0);
+        for (let step = 0; step < 12; step++) {
+          fx.update(closedCurtainState, 0.1, 2.2 + step * 0.1, 'night', new Set());
+        }
+        const scaleClosed = wingsGroup.children[0].scale.x;
+        expect(scaleClosed).toBeGreaterThan(scaleBefore + 0.3);
+      } finally {
+        built.disposeDynamicMaterials();
+      }
     } finally {
       fx.dispose();
       materials.dispose();

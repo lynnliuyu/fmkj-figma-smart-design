@@ -161,6 +161,10 @@ export interface BuiltThreeFloorPlan {
   ) => void;
   /** 单件资产配色覆写（传入 null 恢复该品类默认材质） */
   setItemColorOverride: (itemId: string, colorHex: string | null) => void;
+  /** 可交互门窗枢轴列表（供射线拾取与开合动画） */
+  getOpeningPickables: () => THREE.Object3D[];
+  /** 按门窗开合状态平滑驱动 3D 门扇/窗扇旋转（返回是否仍在动画过渡中） */
+  syncOpeningStates: (openByOpeningId: ReadonlyMap<string, boolean>, lerpFactor?: number) => boolean;
   /** 3D 落定静态合批开关：在 p >= 0.96 全屋成型态按材质跨件合批为 ~15 个 Draw Calls，滚回演进态即时恢复单件动画 */
   setSettledBatchEnabled?: (enabled: boolean) => void;
   /** 释放每盏灯独立克隆灯罩、家具嵌入式灯带材质与单件换色克隆材质 */
@@ -174,6 +178,7 @@ const DEVICE_ASSET_IDS = new Set([
   'fridge_double',
   'washer_dryer',
   'range_hood',
+  'air_purifier',
   'toilet_standard',
   'shower_set',
   'shower_enclosure',
@@ -184,6 +189,7 @@ const INTERACTIVE_SMART_APPLIANCE_IDS = new Set([
   'fridge_double',
   'washer_dryer',
   'range_hood',
+  'air_purifier',
   'toilet_standard',
   'shower_set',
 ]);
@@ -967,12 +973,13 @@ export function buildThreeFloorPlan(
           if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
           if (isProtectedEmbeddedMesh(obj)) return;
           if (!Array.isArray(obj.material) && diffuserMats.has(obj.material)) return;
-          // 确认从当前节点到 objRoot 路径全部可见
+          // 确认从当前节点到 objRoot 路径全部可见，且不合批可动门窗枢轴（确保门窗随时平滑开合）
           let p: THREE.Object3D | null = obj.parent;
           while (p && p !== objRoot) {
-            if (!p.visible) return;
+            if (!p.visible || p.userData?.openingPivot) return;
             p = p.parent;
           }
+          if (obj.userData?.openingPivot) return;
           candidates.push(obj);
         });
       };
@@ -997,6 +1004,9 @@ export function buildThreeFloorPlan(
     settledBatchGroup.visible = true;
     settledBatchActive = true;
   };
+
+  // 初始化时立即同步一次图层/无主灯/中央空调可见性（避免默认 central 模式下挂机残留可见）
+  applyVisibility();
 
   return {
     root,
@@ -1133,6 +1143,35 @@ export function buildThreeFloorPlan(
     setItemColorOverride(itemId, colorHex) {
       clearSettledBatch();
       applyItemColorOverrideInternal(itemId, colorHex);
+    },
+    getOpeningPickables() {
+      const list: THREE.Object3D[] = [];
+      architecture.group.traverse((obj) => {
+        if (obj.userData?.openingPivot === true && obj.visible) {
+          list.push(obj);
+        }
+      });
+      return list;
+    },
+    syncOpeningStates(openByOpeningId, lerpFactor = 0.16) {
+      let moving = false;
+      architecture.group.traverse((obj) => {
+        if (obj.userData?.openingPivot !== true) return;
+        const openingId = obj.userData.openingId as string | undefined;
+        if (!openingId || !openByOpeningId.has(openingId)) return;
+        const isOpen = Boolean(openByOpeningId.get(openingId));
+        const closedRad = (obj.userData.closedRad as number) ?? 0;
+        const openRad = (obj.userData.openRad as number) ?? 0.6;
+        const targetRad = isOpen ? openRad : closedRad;
+        const diff = targetRad - obj.rotation.y;
+        if (Math.abs(diff) > 0.004) {
+          obj.rotation.y += diff * lerpFactor;
+          moving = true;
+        } else if (obj.rotation.y !== targetRad) {
+          obj.rotation.y = targetRad;
+        }
+      });
+      return moving;
     },
     setSettledBatchEnabled(enabled) {
       setSettledBatchEnabledInternal(enabled);

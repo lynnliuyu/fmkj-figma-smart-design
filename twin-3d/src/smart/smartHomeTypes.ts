@@ -94,6 +94,19 @@ export interface SmartTvState {
   ratedWatts: number;
 }
 
+/** 交互式智能家电状态（空气净化器 / 洗烘一体机 / 抽油烟机） */
+export interface SmartApplianceState {
+  id: string;
+  itemId: string;
+  roomId: string;
+  kind: 'air_purifier' | 'washer_dryer' | 'range_hood';
+  name: string;
+  on: boolean;
+  mode: 'auto' | 'boost' | 'quiet';
+  pm25?: number;
+  ratedWatts: number;
+}
+
 /** 智能门锁 */
 export interface SmartLockState {
   id: string;
@@ -191,6 +204,8 @@ export interface SmartHomeState {
   /** 是否透视展示全屋地暖盘管铺设走向（开启任意分区采暖时会自动亮显该区热力盘管） */
   floorHeatingPipeVisible: boolean;
   tvs: SmartTvState[];
+  /** 全屋交互式智能家电列表（空气净化器 / 洗衣机 / 油烟机） */
+  appliances: SmartApplianceState[];
   security: SmartSecurityState;
   rooms: Record<string, RoomEnvironmentTelemetry>;
   totalPowerW: number;

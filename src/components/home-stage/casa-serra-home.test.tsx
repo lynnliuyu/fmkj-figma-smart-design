@@ -197,6 +197,11 @@ describe('stage-data & twin-3d hero URL builder', () => {
     expect(quoteSwitchQty).toBe(roomSwitchQty)
     const wifiItem = REFERENCE_RESIDENCE_QUOTE_ITEMS.find((i) => i.subsystem === 'wifi')
     expect(wifiItem?.qty).toBeGreaterThanOrEqual(7)
+    const purifierItem = REFERENCE_RESIDENCE_QUOTE_ITEMS.find((i) => i.id === 'rr-q13')
+    expect(purifierItem).toBeDefined()
+    expect(purifierItem?.qty).toBe(1)
+    expect(purifierItem?.referenceUnitPrice).toBe(1699)
+    expect(total).toBe(44080)
   })
 })
 
@@ -263,15 +268,40 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     const projectLinks = Array.from(container.querySelectorAll('a[href="/projects"]'))
     expect(projectLinks.filter((el) => el.textContent?.includes('进入工作台'))).toHaveLength(0)
 
-    // 四维解耦默认态：日间 + 回家 + 晴朗 + 墙面默认透明开启（其余透视开关默认关闭）
+    // 四维解耦默认态：默认夜间 + 回家 + 晴朗（无薄雾） + 墙面默认透明开启（其余透视开关默认关闭）
     const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
-    expect(rootEl?.getAttribute('data-time-of-day')).toBe('day')
+    expect(rootEl?.getAttribute('data-time-of-day')).toBe('night')
     expect(rootEl?.getAttribute('data-mode')).toBe('home')
     expect(rootEl?.getAttribute('data-weather')).toBe('clear')
     expect(rootEl?.getAttribute('data-translucent')).toBe('true')
     expect(rootEl?.getAttribute('data-floor-heating')).toBe('false')
     expect(rootEl?.getAttribute('data-wifi-coverage')).toBe('false')
     expect(rootEl?.getAttribute('data-mep-points')).toBe('false')
+    expect(container.querySelector('button[data-weather-btn="fog"]')).toBeNull()
+    expect(container.querySelectorAll('button[data-weather-btn]')).toHaveLength(3)
+
+    // 全屋 7 类高频设备与门窗互动快捷入口齐备
+    for (const devId of [
+      'lock',
+      'window',
+      'curtain',
+      'ac',
+      'washer',
+      'hood',
+      'purifier',
+      'switch_panel',
+    ]) {
+      expect(container.querySelector(`button[data-device-btn="${devId}"]`)).not.toBeNull()
+    }
+    const lockBtn = container.querySelector(
+      'button[data-device-btn="lock"]',
+    ) as HTMLButtonElement | null
+    act(() => {
+      lockBtn!.click()
+    })
+    expect(container.querySelector('[data-slot="spatial-action-toast"]')?.textContent).toContain(
+      '入户智能门锁已开锁',
+    )
 
     const translucentBtn = container.querySelector(
       'button[data-action="toggle-translucent-walls"]',
@@ -300,7 +330,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(rootEl?.getAttribute('data-wifi-coverage')).toBe('true')
     expect(rootEl?.getAttribute('data-mep-points')).toBe('true')
 
-    // 独立天气切换（飘雪）绝不改写上方「日间」时段，仅更新天气、温度气泡与自动开启地暖透视
+    // 独立天气切换（飘雪）绝不改写上方「夜间」时段，仅更新天气、温度气泡与自动开启地暖透视
     const snowBtn = container.querySelector(
       'button[data-weather-btn="snow"]',
     ) as HTMLButtonElement | null
@@ -309,10 +339,10 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       snowBtn!.click()
     })
     expect(rootEl?.getAttribute('data-weather')).toBe('snow')
-    expect(rootEl?.getAttribute('data-time-of-day')).toBe('day')
+    expect(rootEl?.getAttribute('data-time-of-day')).toBe('night')
     expect(rootEl?.getAttribute('data-floor-heating')).toBe('true')
     const climateCard = container.querySelector('[data-slot="climate-summary-card"]')
-    expect(climateCard?.textContent).toContain('日间')
+    expect(climateCard?.textContent).toContain('夜间')
     expect(climateCard?.textContent).toContain('漫天飘雪')
     expect(climateCard?.textContent).toContain('-2°C')
     expect(climateCard?.textContent).toContain('22.8°C')
@@ -326,20 +356,20 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       cinemaBtn!.click()
     })
     expect(rootEl?.getAttribute('data-mode')).toBe('cinema')
-    expect(rootEl?.getAttribute('data-time-of-day')).toBe('day')
+    expect(rootEl?.getAttribute('data-time-of-day')).toBe('night')
     expect(rootEl?.getAttribute('data-weather')).toBe('snow')
     const toast = container.querySelector('[data-slot="spatial-action-toast"]')
     expect(toast?.textContent).toContain('影院模式已启动')
 
-    // 时段独立切换（黄昏）仅改写时段，保留当前模式与天气
-    const sunsetBtn = container.querySelector(
-      'button[data-time-btn="sunset"]',
+    // 时段独立切换（日间）仅改写时段，保留当前模式与天气
+    const dayBtn = container.querySelector(
+      'button[data-time-btn="day"]',
     ) as HTMLButtonElement | null
-    expect(sunsetBtn).not.toBeNull()
+    expect(dayBtn).not.toBeNull()
     act(() => {
-      sunsetBtn!.click()
+      dayBtn!.click()
     })
-    expect(rootEl?.getAttribute('data-time-of-day')).toBe('sunset')
+    expect(rootEl?.getAttribute('data-time-of-day')).toBe('day')
     expect(rootEl?.getAttribute('data-mode')).toBe('cinema')
     expect(rootEl?.getAttribute('data-weather')).toBe('snow')
 

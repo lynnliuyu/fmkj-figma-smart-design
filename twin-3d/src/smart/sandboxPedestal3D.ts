@@ -476,9 +476,6 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
       targetLowerColor.lerp(FROST_TINT, 0.16);
       targetDeckRoughness = 0.68;
       targetDeckMetalness = 0.06;
-    } else if (weather === 'fog') {
-      targetDeckRoughness = 0.66;
-      targetDeckMetalness = 0.07;
     }
 
     if (alpha >= 1) {
@@ -500,7 +497,7 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
     }
 
     const breathe = 0.5 + 0.5 * Math.sin(safeElapsed * 1.45);
-    const weatherGlowBoost = weather === 'fog' || weather === 'rain' ? 0.08 : 0;
+    const weatherGlowBoost = weather === 'rain' ? 0.08 : 0;
     rimMat.color.copy(targetRimColor);
     rimMat.opacity = clamp(
       style.rimBaseOpacity + style.rimPulseAmp * breathe + weatherGlowBoost,

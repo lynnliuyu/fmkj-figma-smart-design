@@ -126,8 +126,7 @@ function parseInitialUrlConfig() {
     weatherParam === 'clear' ||
     weatherParam === 'cloudy' ||
     weatherParam === 'rain' ||
-    weatherParam === 'snow' ||
-    weatherParam === 'fog'
+    weatherParam === 'snow'
       ? weatherParam
       : 'clear';
 
@@ -526,6 +525,91 @@ export const App: React.FC = () => {
       return;
     }
 
+    // 官网首页 embed=hero 模式下，点击 3D 画布内的智能家电/开关/中控屏/空调直接原地切换状态并触发真实 3D 动画与中文反馈
+    if (isHeroEmbed) {
+      const aid = item.asset.id;
+      const roomName =
+        compiled.spec.rooms.find((r) => r.id === item.spec.roomId)?.name ?? '空间';
+      if (aid === 'air_purifier' || aid === 'washer_dryer' || aid === 'range_hood') {
+        const curApp = smartState.appliances.find((a) => a.itemId === item.spec.id);
+        if (curApp) {
+          const nextOn = !curApp.on;
+          dispatchIfAllowed({ type: 'appliance', id: curApp.id, on: nextOn });
+          const category =
+            aid === 'air_purifier' ? 'purifier' : aid === 'washer_dryer' ? 'washer' : 'hood';
+          const actionText =
+            aid === 'air_purifier'
+              ? nextOn
+                ? `${curApp.name}已开启 · AQI 优 (PM2.5 12) · 顶部层流净化启动`
+                : `${curApp.name}已切至低噪待机`
+              : aid === 'washer_dryer'
+                ? nextOn
+                  ? `${curApp.name}已启动 · 滚筒运转 + 进度光环亮起`
+                  : `${curApp.name}已停止运转`
+                : nextOn
+                  ? `${curApp.name}已启动 · 灶台照明 + 强力吸排气流`
+                  : `${curApp.name}已关闭`;
+          engine.notifyDeviceToggled({
+            category,
+            entityId: curApp.id,
+            label: curApp.name,
+            actionText,
+            active: nextOn,
+          });
+          return;
+        }
+      }
+      if (
+        aid.startsWith('switch_') ||
+        aid === 'smart_panel_10' ||
+        aid === 'smart_panel_4' ||
+        aid === 'smart_control_panel'
+      ) {
+        const targetRoomId = item.spec.roomId;
+        const roomLights = smartState.lights.filter((l) => !targetRoomId || l.roomId === targetRoomId);
+        const anyOn = roomLights.some((l) => l.on);
+        const nextOn = !anyOn;
+        for (const l of roomLights) {
+          dispatchIfAllowed({
+            type: 'light',
+            id: l.id,
+            on: nextOn,
+            brightness: nextOn ? Math.max(l.brightness, 84) : undefined,
+            kelvin: nextOn ? 3000 : undefined,
+          });
+        }
+        const label = item.spec.label ?? item.asset.nameZh;
+        engine.notifyDeviceToggled({
+          category: 'switch_panel',
+          entityId: item.spec.id,
+          label,
+          actionText: `${label}已联动 · ${roomName}无主灯氛围${nextOn ? '点亮' : '关闭'}`,
+          active: nextOn,
+        });
+        return;
+      }
+      if (aid === 'ac_wall_indoor') {
+        const curAc =
+          smartState.acs.find((a) => a.itemId === item.spec.id) ??
+          smartState.acs.find((a) => a.roomId === item.spec.roomId) ??
+          smartState.acs[0];
+        if (curAc) {
+          const nextOn = !curAc.on;
+          dispatchIfAllowed({ type: 'ac', id: curAc.id, on: nextOn });
+          engine.notifyDeviceToggled({
+            category: 'ac',
+            entityId: curAc.id,
+            label: curAc.name,
+            actionText: nextOn
+              ? `${curAc.name}已开启 · ${curAc.mode === 'heat' ? '制热暖流' : '制冷气流'} ${curAc.targetTemp}°C`
+              : `${curAc.name}已关闭`,
+            active: nextOn,
+          });
+          return;
+        }
+      }
+    }
+
     const matchedCam =
       item.asset.id === 'smart_camera'
         ? smartState.security.cameras.find((c) => c.itemId === item.spec.id)
@@ -558,6 +642,118 @@ export const App: React.FC = () => {
   };
 
   const handleSelectSmartDevice = (device: SelectedSmartDevice | null) => {
+    if (device && isHeroEmbed) {
+      if (device.kind === 'lock') {
+        const lock =
+          smartState.security.locks.find((l) => l.id === device.entityId) ??
+          smartState.security.locks[0];
+        if (lock) {
+          const nextLocked = !lock.locked;
+          dispatchIfAllowed({ type: 'security.lock', id: lock.id, locked: nextLocked });
+          engine.notifyDeviceToggled({
+            category: 'lock_door_window',
+            entityId: lock.id,
+            label: lock.name,
+            actionText: nextLocked
+              ? '入户智能门锁已反锁 · 入户门关闭'
+              : '入户智能门锁已开锁 · 入户门开启 · 玄关迎宾灯亮起',
+            active: !nextLocked,
+          });
+          return;
+        }
+      }
+      if (device.kind === 'contact') {
+        const contact = smartState.security.contacts.find(
+          (c) => c.id === device.entityId || c.openingId === device.entityId
+        );
+        if (contact) {
+          const nextOpen = !contact.open;
+          dispatchIfAllowed({ type: 'security.contact', id: contact.id, open: nextOpen });
+          engine.notifyDeviceToggled({
+            category: 'lock_door_window',
+            entityId: contact.id,
+            label: contact.name,
+            actionText: `${contact.name}${nextOpen ? '已平滑开启' : '已关闭合拢'}`,
+            active: nextOpen,
+          });
+          return;
+        }
+      }
+      if (device.kind === 'curtain') {
+        const curtain = smartState.curtains.find(
+          (c) => c.id === device.entityId || c.openingId === device.entityId
+        );
+        if (curtain) {
+          const nextOpenPct = curtain.openPercent > 50 ? 0 : 100;
+          dispatchIfAllowed({ type: 'curtain', id: curtain.id, openPercent: nextOpenPct });
+          engine.notifyDeviceToggled({
+            category: 'curtain',
+            entityId: curtain.id,
+            label: curtain.name,
+            actionText: `${curtain.name}${nextOpenPct > 50 ? '已平滑拉开' : '已静音合拢'}`,
+            active: nextOpenPct > 50,
+          });
+          return;
+        }
+      }
+      if (device.kind === 'ac_unit') {
+        const ac = smartState.acs.find(
+          (a) => a.id === device.entityId || a.roomId === device.entityId
+        );
+        if (ac) {
+          const nextOn = !ac.on;
+          dispatchIfAllowed({ type: 'ac', id: ac.id, on: nextOn });
+          engine.notifyDeviceToggled({
+            category: 'ac',
+            entityId: ac.id,
+            label: ac.name,
+            actionText: nextOn
+              ? `${ac.name}已开启 · ${ac.mode === 'heat' ? '暖风气流' : '冷风气流'} ${ac.targetTemp}°C`
+              : `${ac.name}已关闭`,
+            active: nextOn,
+          });
+          return;
+        }
+      }
+      if (device.kind === 'no_main_light' || device.kind === 'light_strip') {
+        if (device.kind === 'light_strip') {
+          const strip = smartState.lightStrips.find((s) => s.id === device.entityId);
+          if (strip) {
+            const nextOn = !strip.on;
+            dispatchIfAllowed({ type: 'light_strip', id: strip.id, on: nextOn });
+            engine.notifyDeviceToggled({
+              category: 'switch_panel',
+              entityId: strip.id,
+              label: strip.name,
+              actionText: `${strip.name}${nextOn ? '已点亮' : '已关闭'}`,
+              active: nextOn,
+            });
+            return;
+          }
+        } else {
+          const targetRoomId = device.kind === 'no_main_light' ? device.entityId : undefined;
+          const matchedLights = targetRoomId
+            ? smartState.lights.filter((l) => l.roomId === targetRoomId)
+            : smartState.lights.filter((l) => l.id === device.entityId);
+          if (matchedLights.length > 0) {
+            const nextOn = !matchedLights.some((l) => l.on);
+            for (const l of matchedLights) {
+              dispatchIfAllowed({ type: 'light', id: l.id, on: nextOn, brightness: nextOn ? 84 : undefined });
+            }
+            const label = matchedLights[0].name;
+            engine.notifyDeviceToggled({
+              category: 'switch_panel',
+              entityId: device.entityId,
+              label,
+              actionText: `${label}${nextOn ? '已点亮' : '已关闭'}`,
+              active: nextOn,
+            });
+            return;
+          }
+        }
+      }
+    }
+
     setSelectedSmartDevice(device);
     if (device) {
       setSelectedItem(null);

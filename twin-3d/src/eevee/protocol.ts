@@ -106,6 +106,12 @@ const deviceCommandSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('tv'), id: z.string().min(1), on: z.boolean() }),
   z.object({
+    type: z.literal('appliance'),
+    id: z.string().min(1),
+    on: z.boolean().optional(),
+    mode: z.enum(['auto', 'boost', 'quiet']).optional(),
+  }),
+  z.object({
     type: z.literal('security.arm'),
     armMode: z.enum(['disarmed', 'home_armed', 'away_armed']),
   }),
@@ -288,7 +294,7 @@ export const eeveeInboundMessageSchema = z.discriminatedUnion('kind', [
     kind: z.literal('eevee:set_mood'),
     theme: z.enum(['night', 'mist', 'sunny', 'sunset']),
     translucentMode: z.boolean().optional(),
-    weather: z.enum(['clear', 'cloudy', 'rain', 'snow', 'fog']).optional(),
+    weather: z.enum(['clear', 'cloudy', 'rain', 'snow']).optional(),
     solarHour: z.number().min(0).max(24).optional(),
     lightingDesignMode: z.enum(['main_light', 'no_main_light']).optional(),
     acDesignMode: z.enum(['central', 'wall_split']).optional(),
@@ -303,7 +309,7 @@ export const eeveeInboundMessageSchema = z.discriminatedUnion('kind', [
     kind: z.literal('eevee:set_theme'),
     theme: z.enum(['night', 'mist', 'sunny', 'sunset']),
     solarHour: z.number().min(0).max(24).optional(),
-    weather: z.enum(['clear', 'cloudy', 'rain', 'snow', 'fog']).optional(),
+    weather: z.enum(['clear', 'cloudy', 'rain', 'snow']).optional(),
     translucentMode: z.boolean().optional(),
   }),
   z.object({
@@ -508,6 +514,22 @@ export type EeveeOutboundMessage =
       itemId: string | null;
       assetId: string | null;
       roomId: string | null;
+    }
+  | {
+      protocol: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'twin:device_toggled';
+      category:
+        | 'lock_door_window'
+        | 'curtain'
+        | 'ac'
+        | 'washer'
+        | 'hood'
+        | 'purifier'
+        | 'switch_panel';
+      entityId: string;
+      label: string;
+      actionText: string;
+      active: boolean;
     }
   | {
       protocol: typeof EEVEE_PROTOCOL_VERSION;

@@ -103,7 +103,7 @@ export interface WhiteModelMaterials {
 }
 
 export type StudioTheme = 'night' | 'mist' | 'sunny' | 'sunset';
-export type WeatherType = 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog';
+export type WeatherType = 'clear' | 'cloudy' | 'rain' | 'snow';
 export type WallDisplayMode = 'cutaway' | 'full' | 'low';
 export type CameraPreset = 'iso' | 'perspective' | 'top';
 /** 室内照明设计方案：有主灯（吸顶/吊灯+辅助灯带） | 无主灯（防眩筒射灯+磁吸轨道+线性灯带） */

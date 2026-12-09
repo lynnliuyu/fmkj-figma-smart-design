@@ -436,8 +436,6 @@ function mapHaWeatherState(state: string): { weather: WeatherType; theme?: Studi
     case 'snowy':
     case 'snowy-rainy':
       return { weather: 'snow' };
-    case 'fog':
-      return { weather: 'fog' };
     default:
       return null;
   }
@@ -791,6 +789,7 @@ export function twinIntentToHaServiceCalls(
 
     case 'floor_heating_all':
     case 'floor_heating_xray':
+    case 'appliance':
     case 'security.contact':
     case 'security.presence':
     case 'security.hazard':

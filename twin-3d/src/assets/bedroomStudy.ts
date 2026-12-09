@@ -2835,4 +2835,132 @@ export const BEDROOM_STUDY_ASSETS: AssetDefinition[] = [
       return group;
     },
   },
+
+  {
+    id: 'air_purifier',
+    nameZh: '智能空气净化器',
+    nameEn: 'Smart Air Purifier',
+    category: 'living',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 290, depth: 290, height: 640 },
+    minSize: { width: 220, depth: 220, height: 480 },
+    maxSize: { width: 380, depth: 380, height: 820 },
+    clearance: { front: 320 },
+    tags: ['空气净化器', '净化器', '空净', '新风净化', 'air_purifier', 'purifier', 'hepa'],
+    description:
+      '极简圆柱塔式智能空气净化器（阳极深灰底座、360° 环形格栅进风、拉丝金属顶环、AQL 状态光环与圆形 OLED 屏）',
+    build: ({ size, materials, showEdges }) => {
+      const edges = showEdges !== false;
+      const r = Math.min(size.width, size.depth) / 2;
+      const h = size.height;
+      const group = new THREE.Group();
+
+      // 沉稳暗钛底座环
+      const baseH = 26;
+      const baseMesh = makeCylinderPart({
+        radiusTop: r * 0.92,
+        radiusBottom: r * 0.96,
+        height: baseH,
+        y: baseH / 2,
+        role: 'deviceAccent',
+        materials,
+        edges,
+        radialSegments: 28,
+      });
+      group.add(baseMesh);
+
+      // 下半部 360° 穿孔进风筒身（深空灰对比质感，夜景醒目）
+      const intakeH = h * 0.44;
+      const intakeMesh = makeCylinderPart({
+        radiusTop: r * 0.97,
+        radiusBottom: r * 0.95,
+        height: intakeH,
+        y: baseH + intakeH / 2,
+        role: 'applianceGunmetal',
+        materials,
+        edges,
+        radialSegments: 32,
+      });
+      group.add(intakeMesh);
+
+      // 中段极简腰线饰环
+      const bandH = 14;
+      const bandY = baseH + intakeH + bandH / 2;
+      group.add(
+        makeCylinderPart({
+          radiusTop: r * 0.99,
+          radiusBottom: r * 0.99,
+          height: bandH,
+          y: bandY,
+          role: 'metal',
+          materials,
+          edges: false,
+          radialSegments: 32,
+        })
+      );
+
+      // 上半部洁净阳极银主机机身
+      const upperH = h - baseH - intakeH - bandH - 22;
+      const upperY = baseH + intakeH + bandH + upperH / 2;
+      group.add(
+        makeCylinderPart({
+          radiusTop: r * 0.94,
+          radiusBottom: r * 0.98,
+          height: upperH,
+          y: upperY,
+          role: 'applianceMist',
+          materials,
+          edges,
+          radialSegments: 32,
+        })
+      );
+
+      // 顶部倒角出风口暗色格栅与外圈金属饰环
+      const topY = h - 12;
+      group.add(
+        makeCylinderPart({
+          radiusTop: r * 0.86,
+          radiusBottom: r * 0.94,
+          height: 22,
+          y: topY,
+          role: 'deviceAccent',
+          materials,
+          edges: false,
+          radialSegments: 32,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: r * 0.72,
+          radiusBottom: r * 0.72,
+          height: 6,
+          y: h - 2,
+          role: 'applianceGunmetal',
+          materials,
+          edges: false,
+          radialSegments: 24,
+        })
+      );
+
+      // 前置圆形 OLED PM2.5 显示屏（面向 +Z）
+      group.add(
+        makeBoxPart({
+          w: r * 0.64,
+          h: r * 0.64,
+          d: 10,
+          x: 0,
+          y: upperY + upperH * 0.14,
+          z: r * 0.94,
+          role: 'deviceAccent',
+          materials,
+          edges: false,
+          radiusMm: 16,
+        })
+      );
+
+      return group;
+    },
+  },
 ];
