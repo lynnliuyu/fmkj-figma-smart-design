@@ -42,14 +42,28 @@ vi.mock('next/image', () => ({
 
 import { CasaSerraHome } from '@/components/home-stage/casa-serra-home'
 import {
+  AUTOMATION_SCRIPTS,
+  DEFAULT_QUOTE_ECOSYSTEM_ID,
+  DELIVERY_PACKAGE_ITEMS,
   HERO_MORPH_STAGES,
+  LINKABLE_HOME_APPLIANCES,
+  PAYMENT_MILESTONES,
+  QUOTE_ECOSYSTEM_PLANS,
   REFERENCE_RESIDENCE_META,
   REFERENCE_RESIDENCE_PLAN_ID,
   REFERENCE_RESIDENCE_QUOTE_ITEMS,
   REFERENCE_RESIDENCE_ROOMS,
+  ROUGH_IN_STANDARDS,
   STAGE_CHAPTERS,
+  computeEcosystemGrandTotal,
+  computeEcosystemHardwareTotal,
+  computeEcosystemPricePerSqm,
+  computeEcosystemServiceTotal,
   computeReferenceQuoteTotal,
   formatCny,
+  getQuoteEcosystemPlan,
+  groupEcosystemItemsByRoom,
+  groupEcosystemItemsBySystem,
   resolveHeroMorphStage,
   resolveHeroStageForChapter,
   resolveStageFromProgress,
@@ -164,44 +178,140 @@ describe('stage-data & twin-3d hero URL builder', () => {
     expect(demoUrl).not.toContain('perm=view')
   })
 
-  it('keeps 10.7m×10.6m quote items free of internal model codes and commerce leaks', () => {
-    const total = computeReferenceQuoteTotal(REFERENCE_RESIDENCE_QUOTE_ITEMS)
-    expect(total).toBeGreaterThan(25000)
-    expect(formatCny(total)).toMatch(/^¥[\d,]+$/)
+  it('enforces single-source reconciliation, real 2026 retail SKUs, 3D alignment, and zero cost/commerce leaks across both ecosystems (Issue #395)', () => {
+    expect(QUOTE_ECOSYSTEM_PLANS).toHaveLength(2)
+    expect(DEFAULT_QUOTE_ECOSYSTEM_ID).toBe('mijia_practical')
 
-    const joined = REFERENCE_RESIDENCE_QUOTE_ITEMS.map(
-      (i) => `${i.systemName} ${i.productName} ${i.spec}`,
-    ).join(' ')
-    expect(joined).not.toMatch(/DEMO-[A-Z]/)
-    expect(joined).not.toMatch(/智能[a-z][a-z0-9-]*设备/i)
-    expect(joined).not.toMatch(/\bswitch-\d\b|\bdownlight\b|\bmotion-sensor\b|\btouch-panel\b/i)
-
-    expect(joined).toContain('10 寸')
-    expect(joined).toContain('4 寸')
-    expect(joined).toContain('单开×4 + 双开×3')
-    expect(joined).toContain('三开×3 + 四开×2')
-    const singleDoubleItem = REFERENCE_RESIDENCE_QUOTE_ITEMS.find((i) => i.id === 'rr-q3')
-    const tripleQuadItem = REFERENCE_RESIDENCE_QUOTE_ITEMS.find((i) => i.id === 'rr-q4')
-    expect(singleDoubleItem?.qty).toBe(7)
-    expect(tripleQuadItem?.qty).toBe(5)
+    const validRoomIds = new Set(REFERENCE_RESIDENCE_ROOMS.map((r) => r.id))
     const roomSwitchQty = REFERENCE_RESIDENCE_ROOMS.reduce(
       (sum, room) =>
         sum +
         room.devices.filter((d) => d.subsystem === 'switch').reduce((acc, d) => acc + d.qty, 0),
       0,
     )
-    const quoteSwitchQty = REFERENCE_RESIDENCE_QUOTE_ITEMS.filter(
-      (i) => i.subsystem === 'switch',
-    ).reduce((sum, i) => sum + i.qty, 0)
     expect(roomSwitchQty).toBe(15)
-    expect(quoteSwitchQty).toBe(roomSwitchQty)
-    const wifiItem = REFERENCE_RESIDENCE_QUOTE_ITEMS.find((i) => i.subsystem === 'wifi')
-    expect(wifiItem?.qty).toBeGreaterThanOrEqual(7)
-    const purifierItem = REFERENCE_RESIDENCE_QUOTE_ITEMS.find((i) => i.id === 'rr-q13')
-    expect(purifierItem).toBeDefined()
-    expect(purifierItem?.qty).toBe(1)
-    expect(purifierItem?.referenceUnitPrice).toBe(1699)
-    expect(total).toBe(44080)
+
+    // 既有家电 5 类单列，不进入硬装智能报价单
+    expect(LINKABLE_HOME_APPLIANCES).toHaveLength(5)
+    expect(AUTOMATION_SCRIPTS).toHaveLength(6)
+    expect(ROUGH_IN_STANDARDS).toHaveLength(5)
+    expect(DELIVERY_PACKAGE_ITEMS).toHaveLength(4)
+    expect(PAYMENT_MILESTONES.map((m) => m.ratio)).toEqual(['30%', '50%', '20%'])
+    expect(PAYMENT_MILESTONES.reduce((sum, m) => sum + Number.parseInt(m.ratio, 10), 0)).toBe(100)
+
+    for (const plan of QUOTE_ECOSYSTEM_PLANS) {
+      expect(plan.items).toHaveLength(23)
+      expect(plan.services).toHaveLength(2)
+
+      // 1) 每行 roomAllocations 之和严格等于 qty 且全部落入有效 10 间房间
+      for (const item of plan.items) {
+        expect(validRoomIds.has(item.primaryRoomId)).toBe(true)
+        const allocSum = item.roomAllocations.reduce((s, a) => {
+          expect(validRoomIds.has(a.roomId)).toBe(true)
+          expect(a.qty).toBeGreaterThan(0)
+          return s + a.qty
+        }, 0)
+        expect(allocSum, `${plan.id}:${item.id}`).toBe(item.qty)
+      }
+
+      // 2) 单源精确对账：按系统求和 === 按 10 间房间求和 === 硬件小计；硬件 + 工程服务 === 总计（0 元误差）
+      const hardwareTotal = computeEcosystemHardwareTotal(plan)
+      const serviceTotal = computeEcosystemServiceTotal(plan)
+      const grandTotal = computeEcosystemGrandTotal(plan)
+      const bySystemSum = groupEcosystemItemsBySystem(plan).reduce((s, g) => s + g.subtotal, 0)
+      const byRoomGroups = groupEcosystemItemsByRoom(plan, REFERENCE_RESIDENCE_ROOMS)
+      const byRoomSum = byRoomGroups.reduce((s, g) => s + g.subtotal, 0)
+
+      expect(byRoomGroups).toHaveLength(10)
+      expect(bySystemSum, `${plan.id} bySystem`).toBe(hardwareTotal)
+      expect(byRoomSum, `${plan.id} byRoom`).toBe(hardwareTotal)
+      expect(hardwareTotal + serviceTotal, `${plan.id} grand`).toBe(grandTotal)
+      expect(formatCny(grandTotal)).toMatch(/^¥[\d,]+$/)
+
+      // 3) 与 3D 物理点位严格对齐：12 开关 + 3 中控屏 = 15；6 窗帘电机 + 18m 轨道；7 无线网点 + 1 PoE；5 存在 + 2 水浸 + 1 烟雾 + 2 门窗；1 VRF + 5 地暖区；1 门锁 + 1 中枢
+      const switchQty = plan.items
+        .filter((i) => i.subsystem === 'switch')
+        .reduce((s, i) => s + i.qty, 0)
+      expect(switchQty, `${plan.id} switches+panels`).toBe(15)
+      expect(
+        plan.items.filter((i) => i.id.includes('-sw-')).map((i) => i.qty),
+        `${plan.id} 4-gang split`,
+      ).toEqual([4, 3, 3, 2])
+      expect(
+        plan.items
+          .filter((i) => i.subsystem === 'switch' && i.id.includes('-panel-'))
+          .map((i) => i.qty),
+        `${plan.id} panel split`,
+      ).toEqual([1, 2])
+
+      expect(plan.items.find((i) => i.id.endsWith('-curtain-motor'))?.qty).toBe(6)
+      expect(plan.items.find((i) => i.id.endsWith('-curtain-track'))?.qty).toBe(18)
+      expect(plan.items.find((i) => i.id.endsWith('-light-downlight'))?.qty).toBe(22)
+      expect(plan.items.find((i) => i.id.endsWith('-light-strip'))?.qty).toBe(36)
+      expect(plan.items.find((i) => i.id.endsWith('-light-driver'))?.qty).toBe(6)
+      expect(plan.items.find((i) => i.id.endsWith('-net-router'))?.qty).toBe(1)
+      expect(plan.items.find((i) => i.id.endsWith('-net-poe'))?.qty).toBe(1)
+      expect(plan.items.find((i) => i.id.endsWith('-net-ceiling-ap'))?.qty).toBe(2)
+      expect(plan.items.find((i) => i.id.endsWith('-net-panel-ap'))?.qty).toBe(4)
+      expect(plan.items.find((i) => i.id.endsWith('-sensor-presence'))?.qty).toBe(5)
+      expect(plan.items.find((i) => i.id.endsWith('-sensor-leak'))?.qty).toBe(2)
+      expect(plan.items.find((i) => i.id.endsWith('-sensor-smoke'))?.qty).toBe(1)
+      expect(plan.items.find((i) => i.id.endsWith('-sensor-contact'))?.qty).toBe(2)
+      expect(plan.items.find((i) => i.id.endsWith('-hvac-vrf'))?.qty).toBe(1)
+      expect(plan.items.find((i) => i.id.endsWith('-heating-zone'))?.qty).toBe(5)
+      expect(plan.items.find((i) => i.id.endsWith('-lock'))?.qty).toBe(1)
+      expect(plan.items.find((i) => i.id.endsWith('-hub'))?.qty).toBe(1)
+
+      // 4) 空气净化器 / 电视 / 冰箱 / 洗衣机 / 油烟机绝不作为硬装智能报价 SKU 计费
+      const productNamesJoined = plan.items.map((i) => i.productName).join(' ')
+      expect(productNamesJoined).not.toMatch(/空气净化器|洗衣机|洗烘一体|油烟机|冰箱|电视/)
+      const itemJoined = plan.items
+        .map((i) => `${i.brand} ${i.systemName} ${i.productName} ${i.spec}`)
+        .join(' ')
+      expect(itemJoined).not.toMatch(/DEMO-[A-Z]/)
+      expect(itemJoined).not.toMatch(/智能[a-z][a-z0-9-]*设备/i)
+      expect(itemJoined).not.toMatch(
+        /\bswitch-\d\b|\bdownlight\b|\bmotion-sensor\b|\btouch-panel\b/i,
+      )
+      expect(itemJoined).not.toMatch(
+        /成本价|进货价|底价|渠道价|taobao|jd\.com|tmall|淘口令|右侧|鼠标/i,
+      )
+    }
+
+    // 5) 精确校验双生态 2026 市场零售口径总额区间与单方造价
+    const mijiaPlan = getQuoteEcosystemPlan('mijia_practical')
+    expect(computeEcosystemHardwareTotal(mijiaPlan)).toBe(25457)
+    expect(computeEcosystemServiceTotal(mijiaPlan)).toBe(4000)
+    expect(computeEcosystemGrandTotal(mijiaPlan)).toBe(29457)
+    expect(computeEcosystemPricePerSqm(mijiaPlan, REFERENCE_RESIDENCE_META.areaSqm)).toBe(260)
+    expect(computeReferenceQuoteTotal(REFERENCE_RESIDENCE_QUOTE_ITEMS)).toBe(25457)
+
+    const aqaraPlan = getQuoteEcosystemPlan('aqara_flagship')
+    expect(computeEcosystemHardwareTotal(aqaraPlan)).toBe(44068)
+    expect(computeEcosystemServiceTotal(aqaraPlan)).toBe(4800)
+    expect(computeEcosystemGrandTotal(aqaraPlan)).toBe(48868)
+    expect(computeEcosystemPricePerSqm(aqaraPlan, REFERENCE_RESIDENCE_META.areaSqm)).toBe(431)
+
+    // 6) 全方案书文本（含剧本、交底、交付、既有家电）零泄露检查
+    const allProposalCopy = [
+      ...QUOTE_ECOSYSTEM_PLANS.flatMap((p) => [
+        p.name,
+        p.shortName,
+        p.tagline,
+        p.warrantyLabel,
+        p.highlights.join(' '),
+        ...p.services.map((s) => `${s.title} ${s.detail}`),
+      ]),
+      ...AUTOMATION_SCRIPTS.map((s) => `${s.title} ${s.trigger} ${s.actions.join(' ')}`),
+      ...ROUGH_IN_STANDARDS.map(
+        (r) => `${r.trade} ${r.title} ${r.hardSpecs.join(' ')} ${r.pitfallNote}`,
+      ),
+      ...DELIVERY_PACKAGE_ITEMS.map((d) => `${d.title} ${d.detail}`),
+      ...LINKABLE_HOME_APPLIANCES.map((a) => `${a.name} ${a.linkageNote}`),
+    ].join(' ')
+    expect(allProposalCopy).not.toMatch(
+      /成本价|进货价|底价|渠道价|\bcost\b|taobao|jd\.com|tmall|淘口令|右侧|鼠标/i,
+    )
   })
 })
 
@@ -423,7 +533,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(projectLinks.some((el) => el.textContent?.includes('进入工作台'))).toBe(true)
   })
 
-  it('opens the Apple slide-over proposal drawer with 10 rooms, switches Owner/Integrator quote, and closes via Escape', () => {
+  it('opens the 4-tab delivery proposal drawer, syncs dual-ecosystem budget with homepage pill, blanks integrator prices, previews automation in 3D, and closes via Escape', () => {
     act(() => {
       root.render(
         <CasaSerraHome
@@ -435,6 +545,11 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       )
     })
 
+    const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
+    const budgetPill = container.querySelector('[data-slot="home-budget-pill"]')
+    expect(rootEl?.getAttribute('data-ecosystem')).toBe('mijia_practical')
+    expect(budgetPill?.textContent).toContain('米家实战版')
+    expect(budgetPill?.textContent).toContain('¥29,457')
     expect(container.querySelector('[data-slot="proposal-drawer"]')).toBeNull()
 
     const openBtn = container.querySelector(
@@ -447,35 +562,150 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
 
     const drawer = container.querySelector('[data-slot="proposal-drawer"]')
     expect(drawer).not.toBeNull()
-    expect(drawer?.textContent).toContain('全屋智能交付方案')
-    expect(drawer?.textContent).toContain(formatCny(computeReferenceQuoteTotal()))
-    expect(drawer?.textContent).toContain('主卧套房')
-    expect(drawer?.textContent).toContain('玄关 · 时光一隅')
-    expect(drawer?.textContent).toContain('2D 平面图输入')
-    expect(drawer?.textContent).toContain('整套交付方案')
+    expect(drawer?.getAttribute('data-ecosystem')).toBe('mijia_practical')
+    expect(drawer?.getAttribute('data-active-tab')).toBe('quote')
+    expect(drawer?.textContent).toContain('全屋智能交付方案书')
+    expect(drawer?.textContent).toContain('¥29,457')
+    expect(drawer?.textContent).toContain('Yeelight T3 智能筒灯 2.0')
+    expect(drawer?.textContent).toContain('领普')
+    expect(drawer?.textContent).toContain('可联动既有家电（不计入硬装报价）')
     expect(drawer?.textContent).not.toContain('右侧')
     expect(drawer?.textContent).not.toContain('鼠标')
 
-    const integratorBtn = Array.from(drawer!.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('集成商留白报价'),
-    )
-    expect(integratorBtn).toBeTruthy()
+    // 切换至生态 B（Aqara 绿米旗舰 · 易来 Pro · 锐捷专业版）→ 抽屉内与首页底部预算胶囊实时同步至 ¥48,868
+    const aqaraBtn = drawer?.querySelector(
+      'button[data-ecosystem-btn="aqara_flagship"]',
+    ) as HTMLButtonElement | null
+    expect(aqaraBtn).not.toBeNull()
+    act(() => {
+      aqaraBtn!.click()
+    })
+    expect(drawer?.getAttribute('data-ecosystem')).toBe('aqara_flagship')
+    expect(rootEl?.getAttribute('data-ecosystem')).toBe('aqara_flagship')
+    expect(drawer?.textContent).toContain('¥48,868')
+    expect(drawer?.textContent).toContain('Aqara 妙控屏 S1 Plus')
+    expect(drawer?.textContent).toContain('锐捷')
+    expect(budgetPill?.textContent).toContain('Aqara 旗舰版')
+    expect(budgetPill?.textContent).toContain('¥48,868')
+
+    // 切换「按 10 间房间」视图，校验 10 个房间均可展示明细与小计
+    const byRoomBtn = drawer?.querySelector(
+      'button[data-quote-view-btn="room"]',
+    ) as HTMLButtonElement | null
+    expect(byRoomBtn).not.toBeNull()
+    act(() => {
+      byRoomBtn!.click()
+    })
+    expect(drawer?.getAttribute('data-quote-view')).toBe('room')
+    expect(drawer?.textContent).toContain('主卧套房')
+    expect(drawer?.textContent).toContain('玄关 · 时光一隅')
+    expect(drawer?.textContent).toContain('家政 / 鞋帽间')
+
+    // 切换「集成商留白报价」→ 报价单 Tab 内全部单价/小计/服务/总额/单方造价彻底留白，零 ¥ 金额泄露
+    const integratorBtn = drawer?.querySelector(
+      'button[data-quote-mode-btn="integrator"]',
+    ) as HTMLButtonElement | null
+    expect(integratorBtn).not.toBeNull()
     act(() => {
       integratorBtn!.click()
     })
-    expect(drawer?.textContent).toContain('待定价')
-    expect(drawer?.textContent).toContain('待填入报价')
+    expect(drawer?.getAttribute('data-quote-mode')).toBe('integrator')
+    const quoteTabEl = drawer?.querySelector('[data-slot="proposal-tab-quote"]')
+    expect(quoteTabEl?.textContent).toContain('待定价')
+    expect(quoteTabEl?.textContent).toContain('待填入报价')
+    expect(quoteTabEl?.textContent).not.toMatch(/¥[\d,]+/)
 
-    const ownerBtn = Array.from(drawer!.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('业主参考价'),
-    )
-    expect(ownerBtn).toBeTruthy()
+    // 切回业主透明价
+    const ownerBtn = drawer?.querySelector(
+      'button[data-quote-mode-btn="owner"]',
+    ) as HTMLButtonElement | null
+    expect(ownerBtn).not.toBeNull()
     act(() => {
       ownerBtn!.click()
     })
-    expect(drawer?.textContent).toContain(formatCny(computeReferenceQuoteTotal()))
+    expect(drawer?.getAttribute('data-quote-mode')).toBe('owner')
+    expect(quoteTabEl?.textContent).toContain('¥48,868')
 
-    // Escape closes the drawer cleanly
+    // Tab 3 · 水电与施工交底（5 大工种真实硬参数）
+    const roughinTabBtn = drawer?.querySelector(
+      'button[data-proposal-tab="roughin"]',
+    ) as HTMLButtonElement | null
+    expect(roughinTabBtn).not.toBeNull()
+    act(() => {
+      roughinTabBtn!.click()
+    })
+    expect(drawer?.getAttribute('data-active-tab')).toBe('roughin')
+    const roughinText =
+      drawer?.querySelector('[data-slot="proposal-tab-roughin"]')?.textContent ?? ''
+    expect(roughinText).toContain('86 底盒零火线与加深预埋')
+    expect(roughinText).toContain('≥ 50mm')
+    expect(roughinText).toContain('≥ 150mm')
+    expect(roughinText).toContain('≥ 220mm')
+    expect(roughinText).toContain('Φ75mm')
+    expect(roughinText).toContain('485')
+    expect(roughinText).toContain('Cat6')
+
+    // Tab 4 · 十区点位与交付标准（10 房间 + 交付 4 件套 + 30/50/20 + 6 步工作流）
+    const deliveryTabBtn = drawer?.querySelector(
+      'button[data-proposal-tab="delivery"]',
+    ) as HTMLButtonElement | null
+    expect(deliveryTabBtn).not.toBeNull()
+    act(() => {
+      deliveryTabBtn!.click()
+    })
+    expect(drawer?.getAttribute('data-active-tab')).toBe('delivery')
+    const deliveryText =
+      drawer?.querySelector('[data-slot="proposal-tab-delivery"]')?.textContent ?? ''
+    expect(deliveryText).toContain('主卧套房')
+    expect(deliveryText).toContain('玄关 · 时光一隅')
+    expect(deliveryText).toContain('深化点位与水电施工交底图')
+    expect(deliveryText).toContain('30%')
+    expect(deliveryText).toContain('50%')
+    expect(deliveryText).toContain('20%')
+    expect(deliveryText).toContain('2D 平面图输入')
+    expect(deliveryText).toContain('整套交付方案')
+
+    // Tab 2 · 自动化剧本（6 套真实剧本 + 一键触发 3D 影院模式预览）
+    const automationTabBtn = drawer?.querySelector(
+      'button[data-proposal-tab="automation"]',
+    ) as HTMLButtonElement | null
+    expect(automationTabBtn).not.toBeNull()
+    act(() => {
+      automationTabBtn!.click()
+    })
+    expect(drawer?.getAttribute('data-active-tab')).toBe('automation')
+    const automationText =
+      drawer?.querySelector('[data-slot="proposal-tab-automation"]')?.textContent ?? ''
+    for (const title of [
+      '归家欢迎',
+      '家庭影院',
+      '柔和起夜',
+      '一键离家',
+      '厨卫安全守护',
+      '恒温节能防浪费',
+    ]) {
+      expect(automationText).toContain(title)
+    }
+
+    // 点击「家庭影院」一键 3D 演示 → 关闭抽屉、切入 cinema 模式并弹出提示
+    const previewCinemaBtn = drawer?.querySelector(
+      'button[data-preview-script="script-cinema"]',
+    ) as HTMLButtonElement | null
+    expect(previewCinemaBtn).not.toBeNull()
+    act(() => {
+      previewCinemaBtn!.click()
+    })
+    expect(container.querySelector('[data-slot="proposal-drawer"]')).toBeNull()
+    expect(rootEl?.getAttribute('data-mode')).toBe('cinema')
+    expect(container.querySelector('[data-slot="spatial-action-toast"]')?.textContent).toContain(
+      '家庭影院',
+    )
+
+    // 再次打开抽屉后按 Escape 可干净关闭
+    act(() => {
+      openBtn!.click()
+    })
+    expect(container.querySelector('[data-slot="proposal-drawer"]')).not.toBeNull()
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     })
