@@ -18,6 +18,7 @@ import {
   type PoweredAssetFxRig,
 } from '../assets/poweredEffects';
 import { getAssetDefinition } from '../assets/registry';
+import { GLB_ASSET_OVERRIDES, loadNormalizedGlbAsset } from '../core/glbAdapter';
 import { createWhiteModelMaterials } from '../core/materials';
 import type { AssetDefinition, PoweredFxCategoryId } from '../core/types';
 
@@ -411,16 +412,41 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       mountGroup.userData = { labSlotId: slot.slotId };
       cellGroup.add(mountGroup);
 
+      const modelHost = new THREE.Group();
+      modelHost.userData = { labSlotId: slot.slotId };
+      mountGroup.add(modelHost);
+
       const modelGroup = slot.asset.build({
         size: slot.asset.defaultSize,
         materials,
         showEdges: true,
       });
       modelGroup.userData = { labSlotId: slot.slotId };
-      mountGroup.add(modelGroup);
+      modelHost.add(modelGroup);
+
+      // 若该用电设备在资产表配置了外部 .glb，则异步热替换模型本体，100% 保留 #387 悬停/点击/运行三态特效
+      const glbMapping = GLB_ASSET_OVERRIDES[slot.asset.id];
+      if (glbMapping) {
+        loadNormalizedGlbAsset(
+          glbMapping,
+          slot.asset.defaultSize,
+          slot.asset.pivotY,
+          slot.asset.pivotZ,
+          materials,
+          { assetId: slot.asset.id }
+        )
+          .then((glbGroup) => {
+            glbGroup.userData = { ...glbGroup.userData, labSlotId: slot.slotId };
+            modelHost.remove(modelGroup);
+            modelHost.add(glbGroup);
+          })
+          .catch(() => {
+            // 静默保留程序化占位体
+          });
+      }
 
       // Invisible generous pick-box so small switches/locks are effortless to hover & click
-      const hitBox = new THREE.Box3().setFromObject(modelGroup);
+      const hitBox = new THREE.Box3().setFromObject(modelHost);
       const hitSize = new THREE.Vector3();
       const hitCenter = new THREE.Vector3();
       hitBox.getSize(hitSize);
@@ -441,7 +467,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       pickables.push(mountGroup);
 
       const rig = createPoweredAssetFxRig(slot.asset, slot.asset.defaultSize, {
-        bounceTarget: modelGroup,
+        bounceTarget: modelHost,
         showcaseContext: true,
       });
       rig.setActive(Boolean(activeMapRef.current[slot.slotId]), {

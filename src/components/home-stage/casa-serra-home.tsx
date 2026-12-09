@@ -47,8 +47,10 @@ import {
   type DesktopReleaseManifest,
 } from '@/lib/desktop-release-shared'
 import type {
+  Twin3dCinemaCameraPreset,
   Twin3dDeviceCommand,
   Twin3dOutboundDeviceToggled,
+  Twin3dOutboundLoadingProgress,
   Twin3dOutboundPointSelected,
   Twin3dStudioTheme,
   Twin3dTelemetryOverride,
@@ -58,6 +60,7 @@ import type {
 import { ReferenceFallbackStage } from './reference-fallback-stage'
 import {
   HERO_MORPH_STAGES,
+  HOME_CINEMA_CAMERA_PRESETS,
   HOME_MODE_PRESETS,
   HOME_WEATHER_PRESETS,
   REFERENCE_RESIDENCE_META,
@@ -80,6 +83,7 @@ const ROOM_MAP = new Map(REFERENCE_RESIDENCE_ROOMS.map((r) => [r.id, r]))
 const TIME_MAP = new Map(TIME_OF_DAY_PRESETS.map((t) => [t.id, t]))
 const MODE_MAP = new Map(HOME_MODE_PRESETS.map((m) => [m.id, m]))
 const WEATHER_MAP = new Map(HOME_WEATHER_PRESETS.map((w) => [w.id, w]))
+const CINEMA_CAMERA_MAP = new Map(HOME_CINEMA_CAMERA_PRESETS.map((c) => [c.id, c]))
 
 const WORKFLOW_PILLARS = [
   { code: '01', title: '2D 平面图输入', detail: '支持手机翻拍、物业纸质图与 CAD 截图' },
@@ -181,6 +185,7 @@ export function CasaSerraHome({
   wechatQrCaption,
 }: CasaSerraHomeProps) {
   const twinHostRef = useRef<Twin3dIframeHandle>(null)
+  const stageContainerRef = useRef<HTMLDivElement>(null)
   const rootElRef = useRef<HTMLDivElement>(null)
   const progressPctRef = useRef<HTMLSpanElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
@@ -211,10 +216,11 @@ export function CasaSerraHome({
   const [commandSyncSeq, setCommandSyncSeq] = useState<number>(0)
 
   const [focusedRoomId, setFocusedRoomId] = useState<string | null>(null)
+  const [activeCinemaCamera, setActiveCinemaCamera] = useState<Twin3dCinemaCameraPreset>('overview')
   const [selectedPoint, setSelectedPoint] = useState<Twin3dOutboundPointSelected | null>(null)
   const [actionToast, setActionToast] = useState<{ id: number; text: string } | null>(null)
   const [mobileConsoleTab, setMobileConsoleTab] = useState<
-    'time' | 'mode' | 'weather' | 'overlay' | 'device'
+    'time' | 'mode' | 'weather' | 'overlay' | 'camera' | 'device'
   >('time')
 
   const [quoteMode, setQuoteMode] = useState<QuoteViewMode>('owner')
@@ -222,6 +228,20 @@ export function CasaSerraHome({
   const [reducedMotion, setReducedMotion] = useState<boolean>(false)
   const [webglSupported, setWebglSupported] = useState<boolean>(false)
   const [engineReady, setEngineReady] = useState<boolean>(false)
+  const [viewportActive, setViewportActive] = useState<boolean>(true)
+  const [loadingProgress, setLoadingProgress] = useState<{
+    percent: number
+    stage: string
+    loadedCount: number
+    totalCount: number
+    done: boolean
+  }>({
+    percent: 8,
+    stage: '正在启动 3D 引擎',
+    loadedCount: 0,
+    totalCount: 0,
+    done: false,
+  })
 
   const scrollTargetRef = useRef<number>(0)
   const visualProgressRef = useRef<number>(0)
@@ -236,6 +256,10 @@ export function CasaSerraHome({
   ])
   const pendingTelemetryRef = useRef<Twin3dTelemetryOverride>(HOME_WEATHER_PRESETS[0].telemetry)
   const pendingFocusRoomRef = useRef<string | null>(null)
+  const pendingCinemaCameraRef = useRef<Twin3dCinemaCameraPreset | null>(null)
+  const receivedLoadingProgressRef = useRef<boolean>(false)
+  const stageIntersectingRef = useRef<boolean>(true)
+  const trackIntersectingRef = useRef<boolean>(true)
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isAutoPlayingRef = useRef<boolean>(false)
   const reducedMotionRef = useRef<boolean>(false)
@@ -479,13 +503,73 @@ export function CasaSerraHome({
     return () => window.removeEventListener('keydown', onEscape)
   }, [proposalOpen])
 
-  // 引擎就绪后立即同步当前视觉进度
+  // 引擎就绪后立即同步当前视觉进度与视口活跃状态；若无外部精模上报则毫秒收口加载进度条（绝不人为假等）
   useEffect(() => {
     if (!engineReady || !twinHostRef.current) return
     const p = visualProgressRef.current
     lastDispatchedProgressRef.current = p
     twinHostRef.current.setHeroProgress(p)
-  }, [engineReady])
+    twinHostRef.current.setViewportActive(viewportActive)
+
+    if (receivedLoadingProgressRef.current) return undefined
+    const fallbackTimer = setTimeout(() => {
+      if (!receivedLoadingProgressRef.current) {
+        setLoadingProgress((prev) =>
+          prev.done
+            ? prev
+            : {
+                ...prev,
+                percent: 100,
+                stage: '正在点亮暗夜无主灯',
+                done: true,
+              },
+        )
+      }
+    }, 120)
+    return () => clearTimeout(fallbackTimer)
+  }, [engineReady, viewportActive])
+
+  // 视口外自动暂停渲染：监听 3D 舞台容器与滚动轨道相交状态 + 页面可见性，滚离 3D 区域即通知 twin-3d 休眠 RAF
+  useEffect(() => {
+    if (!mounted || typeof window === 'undefined') return undefined
+
+    const syncViewportActive = () => {
+      const next = stageIntersectingRef.current && trackIntersectingRef.current && !document.hidden
+      setViewportActive((prev) => {
+        if (prev === next) return prev
+        if (twinHostRef.current?.isReady()) {
+          twinHostRef.current.setViewportActive(next)
+        }
+        return next
+      })
+    }
+
+    let observer: IntersectionObserver | null = null
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.target === stageContainerRef.current) {
+              stageIntersectingRef.current = entry.isIntersecting
+            }
+            if (entry.target === trackRef.current) {
+              trackIntersectingRef.current = entry.isIntersecting
+            }
+          }
+          syncViewportActive()
+        },
+        { threshold: 0.01 },
+      )
+      if (stageContainerRef.current) observer.observe(stageContainerRef.current)
+      if (trackRef.current) observer.observe(trackRef.current)
+    }
+
+    document.addEventListener('visibilitychange', syncViewportActive)
+    return () => {
+      observer?.disconnect()
+      document.removeEventListener('visibilitychange', syncViewportActive)
+    }
+  }, [mounted, webglSupported, reducedMotion])
 
   const timePreset = TIME_MAP.get(activeTimeOfDay) ?? TIME_OF_DAY_PRESETS[0]
   const modePreset = MODE_MAP.get(activeMode) ?? HOME_MODE_PRESETS[0]
@@ -560,6 +644,11 @@ export function CasaSerraHome({
       const targetRoomId = pendingFocusRoomRef.current
       pendingFocusRoomRef.current = null
       twinHostRef.current.focusRoom(targetRoomId)
+    }
+    if (engineReady && pendingCinemaCameraRef.current && twinHostRef.current) {
+      const targetPreset = pendingCinemaCameraRef.current
+      pendingCinemaCameraRef.current = null
+      twinHostRef.current.setCinemaCamera(targetPreset)
     }
   }, [engineReady, focusedRoomId, isFreeExplore])
 
@@ -891,11 +980,45 @@ export function CasaSerraHome({
     [scrollToProgress],
   )
 
+  const handleLoadingProgress = useCallback((msg: Twin3dOutboundLoadingProgress) => {
+    receivedLoadingProgressRef.current = true
+    setLoadingProgress({
+      percent: Math.max(0, Math.min(100, Math.round(msg.percent))),
+      stage: msg.stage || (msg.done ? '正在点亮暗夜无主灯' : '正在加载精选家居模型'),
+      loadedCount: msg.loadedCount,
+      totalCount: msg.totalCount,
+      done: msg.done,
+    })
+  }, [])
+
+  const handleSelectCinemaCamera = useCallback(
+    (preset: Twin3dCinemaCameraPreset) => {
+      const meta = CINEMA_CAMERA_MAP.get(preset)
+      pendingFocusRoomRef.current = null
+      setFocusedRoomId(null)
+      setSelectedPoint(null)
+      setActiveCinemaCamera(preset)
+      if (meta) {
+        showToast(meta.toastMessage)
+      }
+      if (visualProgressRef.current >= FREE_EXPLORE_THRESHOLD && twinHostRef.current?.isReady()) {
+        pendingCinemaCameraRef.current = null
+        twinHostRef.current.setCinemaCamera(preset)
+      } else {
+        pendingCinemaCameraRef.current = preset
+        scrollToProgress(1.0)
+      }
+    },
+    [scrollToProgress, showToast],
+  )
+
   const handleResetPanoramic = useCallback(() => {
     pendingFocusRoomRef.current = null
+    pendingCinemaCameraRef.current = null
     setFocusedRoomId(null)
+    setActiveCinemaCamera('overview')
     setSelectedPoint(null)
-    twinHostRef.current?.focusRoom('all', 'iso')
+    twinHostRef.current?.setCinemaCamera('overview')
   }, [])
 
   const handleRoomSelectedFrom3d = useCallback((roomId: string) => {
@@ -984,6 +1107,10 @@ export function CasaSerraHome({
       data-wifi-coverage={showWifiCoverage ? 'true' : 'false'}
       data-mep-points={showMepPoints ? 'true' : 'false'}
       data-focused-room={focusedRoomId ?? ''}
+      data-cinema-camera={activeCinemaCamera}
+      data-viewport-active={viewportActive ? 'true' : 'false'}
+      data-loading-percent={String(loadingProgress.percent)}
+      data-loading-done={loadingProgress.done ? 'true' : 'false'}
       className={`apple-home-font relative min-h-screen transition-colors duration-500 selection:bg-[#0071E3] selection:text-white ${outerBgClass}`}
     >
       {/* ── 1. 全屏真实 twin-3d 舞台（100% 纵高呈现 10.7m×10.6m 改善三居；引擎就绪后卸载静态 2D 兜底图防透底与省合成层） ── */}
@@ -997,6 +1124,7 @@ export function CasaSerraHome({
 
       {mountRealEngine && (
         <div
+          ref={stageContainerRef}
           data-slot="hero-twin3d-stage"
           className={`fixed inset-0 z-10 transition-opacity duration-500 ${
             engineReady ? 'opacity-100' : 'opacity-0'
@@ -1017,8 +1145,43 @@ export function CasaSerraHome({
             onRoomSelected={handleRoomSelectedFrom3d}
             onPointSelected={handlePointSelectedFrom3d}
             onDeviceToggled={handleDeviceToggledFrom3d}
+            onLoadingProgress={handleLoadingProgress}
             onHeroWheel={handleHeroWheel}
           />
+        </div>
+      )}
+
+      {/* ── 1a. 首页暗夜毛玻璃真实加载进度条（实时 0%→100% + 阶段提示，完成即刻平滑淡出、永不遮挡交互） ── */}
+      {mountRealEngine && (
+        <div
+          data-slot="home-3d-loading-bar"
+          role="status"
+          aria-live="polite"
+          aria-hidden={loadingProgress.done}
+          className={`pointer-events-none fixed inset-x-0 bottom-20 z-30 flex justify-center px-4 transition-opacity duration-300 lg:bottom-24 ${
+            loadingProgress.done ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
+          <div className="w-full max-w-[320px] rounded-2xl border border-white/15 bg-[#111216]/82 px-4 py-3 text-[#F5F5F7] shadow-[0_14px_40px_rgba(0,0,0,0.45)] backdrop-blur-xl">
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="inline-flex min-w-0 items-center gap-2 font-medium">
+                <span
+                  className="inline-flex size-2 shrink-0 animate-pulse rounded-full bg-[#F6D39C]"
+                  aria-hidden="true"
+                />
+                <span className="truncate">{loadingProgress.stage}</span>
+              </span>
+              <span className="shrink-0 font-semibold text-[#F6D39C] tabular-nums">
+                {loadingProgress.percent}%
+              </span>
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/12">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#5AC8FA] via-[#F6D39C] to-[#FDE68A] transition-[width] duration-200 ease-out"
+                style={{ width: `${loadingProgress.percent}%` }}
+              />
+            </div>
+          </div>
         </div>
       )}
 
@@ -1114,6 +1277,42 @@ export function CasaSerraHome({
             >
               <X className="size-3.5" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── 1d. 桌面端底部居中电影级一键机位胶囊（不遮挡 3D 主体与底部备案号） ── */}
+      {!proposalOpen && !selectedPoint && (
+        <div
+          data-slot="home-cinema-cameras"
+          className="pointer-events-none fixed inset-x-0 bottom-9 z-30 hidden justify-center px-4 lg:flex"
+        >
+          <div
+            role="group"
+            aria-label="电影级机位切换"
+            className={`pointer-events-auto inline-flex items-center gap-1 rounded-full p-1 shadow-xs ${glassSurface}`}
+          >
+            {HOME_CINEMA_CAMERA_PRESETS.map((preset) => {
+              const active = activeCinemaCamera === preset.id && !focusedRoomId
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-cinema-preset={preset.id}
+                  aria-pressed={active}
+                  onClick={() => handleSelectCinemaCamera(preset.id)}
+                  className={`min-h-[28px] rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors ${
+                    active
+                      ? isDarkChrome
+                        ? 'bg-white text-[#1D1D1F] shadow-xs'
+                        : 'bg-[#1D1D1F] text-white shadow-xs'
+                      : `${textPrimary} hover:bg-white/10`
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              )
+            })}
           </div>
         </div>
       )}
@@ -1670,6 +1869,7 @@ export function CasaSerraHome({
                     { id: 'mode', label: '模式' },
                     { id: 'weather', label: '天气' },
                     { id: 'overlay', label: '透视' },
+                    { id: 'camera', label: '机位' },
                     { id: 'device', label: '设备' },
                   ] as const
                 ).map((tab) => {
@@ -1681,7 +1881,7 @@ export function CasaSerraHome({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setMobileConsoleTab(tab.id)}
-                      className={`min-h-[26px] rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                      className={`min-h-[26px] rounded-full px-1.5 py-0.5 text-[11px] font-medium ${
                         active
                           ? 'bg-white text-[#1D1D1F] shadow-xs'
                           : isDarkChrome
@@ -1827,6 +2027,34 @@ export function CasaSerraHome({
                     {item.label}
                   </button>
                 ))}
+              </div>
+            )}
+
+            {mobileConsoleTab === 'camera' && (
+              <div className="grid grid-cols-4 gap-1">
+                {HOME_CINEMA_CAMERA_PRESETS.map((preset) => {
+                  const active = activeCinemaCamera === preset.id && !focusedRoomId
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-cinema-preset={preset.id}
+                      aria-pressed={active}
+                      onClick={() => handleSelectCinemaCamera(preset.id)}
+                      className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[10.5px] font-medium whitespace-nowrap ${
+                        active
+                          ? isDarkChrome
+                            ? 'bg-white text-[#1D1D1F]'
+                            : 'bg-[#1D1D1F] text-white'
+                          : isDarkChrome
+                            ? 'bg-white/10 text-[#F5F5F7]'
+                            : 'bg-black/[0.05] text-[#1D1D1F]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  )
+                })}
               </div>
             )}
 

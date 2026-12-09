@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { GLB_ASSET_OVERRIDES, loadNormalizedGlbAsset } from './glbAdapter';
+import {
+  GLB_ASSET_OVERRIDES,
+  isGlbUrlCached,
+  loadNormalizedGlbAsset,
+  type GlbAssetMapping,
+  type GlbLoadingProgressSnapshot,
+} from './glbAdapter';
 import { mm, type EmbeddedStripZone } from './geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
 import { getPolygonAreaSqm, getPolygonCentroid, solvePlacements } from './placementSolver';
@@ -167,6 +173,10 @@ export interface BuiltThreeFloorPlan {
   syncOpeningStates: (openByOpeningId: ReadonlyMap<string, boolean>, lerpFactor?: number) => boolean;
   /** 3D 落定静态合批开关：在 p >= 0.96 全屋成型态按材质跨件合批为 ~15 个 Draw Calls，滚回演进态即时恢复单件动画 */
   setSettledBatchEnabled?: (enabled: boolean) => void;
+  /** 返回当前场景中已成功热替换为外部 GLB 的实体数 */
+  getLoadedGlbCount: () => number;
+  /** 全部待加载 GLB 完成（含失败静默回退）后的最终进度快照 Promise */
+  glbReadyPromise: Promise<GlbLoadingProgressSnapshot>;
   /** 释放每盏灯独立克隆灯罩、家具嵌入式灯带材质与单件换色克隆材质 */
   disposeDynamicMaterials: () => void;
 }
@@ -699,6 +709,18 @@ export interface BuildThreeFloorPlanOptions {
   skipEdges?: boolean;
   /** 跳过剖切低墙壳（官网展厅仅展示完整墙体，省 50% 墙体构建耗时与显存） */
   skipCutGroup?: boolean;
+  /** 可选外部 GLB 覆写表（默认读取全局 GLB_ASSET_OVERRIDES） */
+  glbOverrides?: Record<string, GlbAssetMapping>;
+  /** GLB 异步热替换实时进度回调 */
+  onGlbProgress?: (snapshot: GlbLoadingProgressSnapshot) => void;
+  /** 单个 GLB 资产完成热替换时回调（供视口刷新阴影、平滑淡入与用电设备三态特效对齐） */
+  onGlbAssetSwapped?: (info: {
+    itemId: string;
+    assetId: string;
+    group: THREE.Group;
+    glbGroup: THREE.Group;
+    fromCache: boolean;
+  }) => void;
 }
 
 /** 第二阶段（Three.js）：构建完整 3D 白模场景树，并按「设备 / 柜体 / 家居」三类自动分配材质 */
@@ -799,6 +821,15 @@ export function buildThreeFloorPlan(
     }
   };
 
+  const activeGlbOverrides = options?.glbOverrides ?? GLB_ASSET_OVERRIDES;
+  interface PendingGlbTask {
+    resolved: ResolvedItem;
+    holder: THREE.Group;
+    proceduralModel: THREE.Group;
+    mapping: GlbAssetMapping;
+  }
+  const pendingGlbTasks: PendingGlbTask[] = [];
+
   for (const resolved of compiled.resolvedItems) {
     const materialGroup = classifyAssetMaterialGroup(resolved.asset);
     const interactiveDevice = isInteractiveDeviceAsset(resolved.asset);
@@ -836,31 +867,10 @@ export function buildThreeFloorPlan(
     });
     holder.add(proceduralModel);
 
-    // 若在 GLB_ASSET_OVERRIDES 中配置了外部 .glb，则异步加载归一化并热替换
-    const glbMapping = GLB_ASSET_OVERRIDES[resolved.asset.id];
+    // 若在 glbOverrides 中配置了外部 .glb，记录热替换任务（待合批控制器就绪后并发拉取）
+    const glbMapping = activeGlbOverrides[resolved.asset.id];
     if (glbMapping) {
-      loadNormalizedGlbAsset(
-        glbMapping,
-        resolved.size,
-        resolved.asset.pivotY,
-        resolved.asset.pivotZ,
-        materials
-      )
-        .then((glbGroup) => {
-          applyCategoryMaterialTheme(
-            glbGroup,
-            resolved,
-            materials,
-            fixtureDiffusers,
-            embeddedStrips,
-            embeddedHardwareMats
-          );
-          holder.remove(proceduralModel);
-          holder.add(glbGroup);
-        })
-        .catch(() => {
-          // 加载失败时静默保留程序化白模占位体
-        });
+      pendingGlbTasks.push({ resolved, holder, proceduralModel, mapping: glbMapping });
     }
 
     itemsRoot.add(holder);
@@ -1007,6 +1017,122 @@ export function buildThreeFloorPlan(
 
   // 初始化时立即同步一次图层/无主灯/中央空调可见性（避免默认 central 模式下挂机残留可见）
   applyVisibility();
+
+  // 并发执行外部 GLB 热替换队列：实时上报字节与件数进度；失败静默回退程序化白模，永不阻塞首帧
+  let sceneDisposed = false;
+  let swappedGlbCount = 0;
+  const totalGlbCount = pendingGlbTasks.length;
+
+  let glbReadyPromise: Promise<GlbLoadingProgressSnapshot>;
+  if (totalGlbCount === 0) {
+    const doneSnapshot: GlbLoadingProgressSnapshot = {
+      percent: 100,
+      stage: '正在点亮暗夜无主灯',
+      loadedCount: 0,
+      totalCount: 0,
+      loadedBytes: 0,
+      totalBytes: 0,
+      done: true,
+      failedCount: 0,
+    };
+    options?.onGlbProgress?.(doneSnapshot);
+    glbReadyPromise = Promise.resolve(doneSnapshot);
+  } else {
+    let completedCount = 0;
+    let failedCount = 0;
+    const perTaskBytes = new Map<number, { loaded: number; total: number }>();
+
+    const emitGlbProgress = (done = false): GlbLoadingProgressSnapshot => {
+      let loadedBytes = 0;
+      let totalBytes = 0;
+      for (const b of perTaskBytes.values()) {
+        loadedBytes += b.loaded;
+        totalBytes += b.total;
+      }
+      const countRatio = completedCount / totalGlbCount;
+      const byteRatio = totalBytes > 0 ? Math.min(1, loadedBytes / totalBytes) : countRatio;
+      const blended = done ? 1 : Math.min(0.96, countRatio * 0.55 + byteRatio * 0.45);
+      const percent = done ? 100 : Math.max(12, Math.min(96, Math.round(12 + blended * 84)));
+      const stage = done
+        ? '正在点亮暗夜无主灯'
+        : `正在加载精选家居模型 (${completedCount}/${totalGlbCount})`;
+      const snap: GlbLoadingProgressSnapshot = {
+        percent,
+        stage,
+        loadedCount: completedCount,
+        totalCount: totalGlbCount,
+        loadedBytes,
+        totalBytes,
+        done,
+        failedCount,
+      };
+      if (!sceneDisposed) {
+        options?.onGlbProgress?.(snap);
+      }
+      return snap;
+    };
+
+    emitGlbProgress(false);
+
+    glbReadyPromise = Promise.all(
+      pendingGlbTasks.map((task, idx) => {
+        const fromCache = isGlbUrlCached(task.mapping.url);
+        return loadNormalizedGlbAsset(
+          task.mapping,
+          task.resolved.size,
+          task.resolved.asset.pivotY,
+          task.resolved.asset.pivotZ,
+          materials,
+          {
+            assetId: task.resolved.asset.id,
+            onProgress: (loaded, total) => {
+              perTaskBytes.set(idx, { loaded, total });
+              emitGlbProgress(false);
+            },
+          }
+        )
+          .then((glbGroup) => {
+            completedCount += 1;
+            if (sceneDisposed) return;
+            // 仅在显式 white_sculpture 模式下套用白模品类主题；luxury_dark 保留源 PBR 或暗夜轻奢语义槽
+            if (task.mapping.materialMode === 'white_sculpture') {
+              applyCategoryMaterialTheme(
+                glbGroup,
+                task.resolved,
+                materials,
+                fixtureDiffusers,
+                embeddedStrips,
+                embeddedHardwareMats
+              );
+            }
+            const wasBatched = settledBatchActive;
+            clearSettledBatch();
+            task.holder.remove(task.proceduralModel);
+            task.holder.add(glbGroup);
+            // 保留宿主 userData（interactiveDevice / itemId / assetId），确保 #387 三态悬停/点击/运行特效零失效
+            task.holder.userData.glbSwapped = true;
+            swappedGlbCount += 1;
+            if (wasBatched) {
+              setSettledBatchEnabledInternal(true);
+            }
+            options?.onGlbAssetSwapped?.({
+              itemId: task.resolved.spec.id,
+              assetId: task.resolved.asset.id,
+              group: task.holder,
+              glbGroup,
+              fromCache,
+            });
+            emitGlbProgress(false);
+          })
+          .catch(() => {
+            // 单个 GLB 加载失败时静默回退保留程序化占位体，绝不阻断整体进度或白屏
+            completedCount += 1;
+            failedCount += 1;
+            emitGlbProgress(false);
+          });
+      })
+    ).then(() => emitGlbProgress(true));
+  }
 
   return {
     root,
@@ -1176,7 +1302,12 @@ export function buildThreeFloorPlan(
     setSettledBatchEnabled(enabled) {
       setSettledBatchEnabledInternal(enabled);
     },
+    getLoadedGlbCount() {
+      return swappedGlbCount;
+    },
+    glbReadyPromise,
     disposeDynamicMaterials() {
+      sceneDisposed = true;
       clearSettledBatch();
       for (const entry of fixtureDiffusers) {
         entry.material.dispose();

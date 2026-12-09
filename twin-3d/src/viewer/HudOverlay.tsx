@@ -27,11 +27,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { ALL_ASSETS, CATEGORY_LABELS } from '../assets/registry';
+import { CINEMA_CAMERA_PRESETS } from '../core/cinemaCameras';
 import { buildCompactAiManifest, parseFloorPlanJson } from '../core/schema';
 import { DEFAULT_RESIDENTIAL_STANDARDS, STANDARD_LABELS } from '../core/standards';
 import type {
   AcDesignMode,
   CameraPreset,
+  CinemaCameraPresetId,
   CompiledFloorPlan,
   FloorPlanSpec,
   LightingDesignMode,
@@ -96,6 +98,8 @@ export interface HudOverlayProps {
   onWallModeChange: (m: WallDisplayMode) => void;
   cameraPreset: CameraPreset;
   onCameraPreset: (p: CameraPreset) => void;
+  cinemaCameraPreset?: CinemaCameraPresetId;
+  onCinemaCameraPreset?: (p: CinemaCameraPresetId) => void;
   showEdges: boolean;
   onToggleEdges: () => void;
   showAnnotations: boolean;
@@ -155,6 +159,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onWallModeChange,
   cameraPreset,
   onCameraPreset,
+  cinemaCameraPreset = 'overview',
+  onCinemaCameraPreset,
   showEdges,
   onToggleEdges,
   showAnnotations,
@@ -769,6 +775,30 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           )}
         </div>
       </header>
+
+      {/* 建筑样板间级一键电影机位胶囊（不遮挡 3D 主体与底部栏） */}
+      {onCinemaCameraPreset && viewDimension === '3d' && (
+        <div
+          className={`cinema-camera-dock glass-pill ${isDesignEmbed ? 'is-design-embed' : ''}`}
+          data-slot="twin3d-cinema-cameras"
+          role="group"
+          aria-label="电影级机位一键切换"
+        >
+          {CINEMA_CAMERA_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              data-cinema-preset={preset.id}
+              aria-pressed={cinemaCameraPreset === preset.id}
+              className={`cinema-cam-btn ${cinemaCameraPreset === preset.id ? 'active' : ''}`}
+              onClick={() => onCinemaCameraPreset(preset.id)}
+              title={preset.descriptionZh}
+            >
+              {preset.labelZh}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* 设备控制回执失败/超时回滚提示条 */}
       {commandNotice && (

@@ -9,11 +9,21 @@ import {
   type PoweredResidenceFxController,
   type SceneInteractionFxOverlay,
 } from '../assets/poweredEffects';
+import {
+  applyBreathingCameraPose,
+  computeCinemaCameraPose,
+} from '../core/cinemaCameras';
 import { disposeObjectGeometries, mm } from '../core/geometryUtils';
+import {
+  GLB_ASSET_OVERRIDES,
+  getLoadedGlbCount,
+  type GlbLoadingProgressSnapshot,
+} from '../core/glbAdapter';
 import { createWhiteModelMaterials } from '../core/materials';
 import { buildThreeFloorPlan, type BuiltThreeFloorPlan } from '../core/sceneCompiler';
 import type {
   CameraPreset,
+  CinemaCameraPresetId,
   CompiledFloorPlan,
   ResolvedItem,
   StudioTheme,
@@ -270,6 +280,14 @@ export interface FloorPlanViewportProps {
   wallMode: WallDisplayMode;
   cameraPreset: CameraPreset;
   cameraTrigger: number;
+  /** 电影级一键机位预设（全景沙盘 / 客厅黄金角 / 主卧氛围 / 厨卫特写） */
+  cinemaCameraPreset?: CinemaCameraPresetId | null;
+  /** 递增序号触发电影机位平滑飞镜 */
+  cinemaCameraTrigger?: number;
+  /** 外部视口可见性（首页滚出 3D 区域时为 false，自动暂停 RAF 渲染循环） */
+  viewportActive?: boolean;
+  /** 外部 GLB 资源真实加载进度回调 */
+  onLoadingProgress?: (snapshot: GlbLoadingProgressSnapshot) => void;
   showEdges: boolean;
   showAnnotations: boolean;
   mepHighlight: boolean;
@@ -365,6 +383,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   wallMode,
   cameraPreset,
   cameraTrigger,
+  cinemaCameraPreset = null,
+  cinemaCameraTrigger = 0,
+  viewportActive = true,
+  onLoadingProgress,
   showEdges,
   showAnnotations,
   mepHighlight,
@@ -434,6 +456,24 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     preset: cameraPreset,
     trigger: cameraTrigger,
   });
+  const lastCinemaTriggerRef = useRef<number>(cinemaCameraTrigger);
+  const cinemaCameraPresetRef = useRef<CinemaCameraPresetId | null>(cinemaCameraPreset);
+  cinemaCameraPresetRef.current = cinemaCameraPreset;
+  const viewportActiveRef = useRef<boolean>(viewportActive);
+  viewportActiveRef.current = viewportActive;
+  const containerIntersectingRef = useRef<boolean>(true);
+  const resumeRafRef = useRef<(() => void) | null>(null);
+  const pauseRafRef = useRef<(() => void) | null>(null);
+  const onLoadingProgressRef = useRef(onLoadingProgress);
+  onLoadingProgressRef.current = onLoadingProgress;
+  const [glbSwapSeq, setGlbSwapSeq] = useState(0);
+  const glbFadeInsRef = useRef<
+    Array<{ group: THREE.Group; startMs: number; durationMs: number }>
+  >([]);
+  const breathingPermYieldedRef = useRef<boolean>(false);
+  const breathingActiveRef = useRef<boolean>(false);
+  const breathingBasePosRef = useRef<THREE.Vector3 | null>(null);
+  const breathingBaseTargetRef = useRef<THREE.Vector3 | null>(null);
   const cutWallIdsRef = useRef<Set<string>>(new Set());
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -520,6 +560,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     layers,
     selectedItemId,
     selectedSmartDevice,
+    focusPointMm,
     onSelectItem,
     onSelectSmartDevice,
     onSelectRoom,
@@ -542,6 +583,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     layers,
     selectedItemId,
     selectedSmartDevice,
+    focusPointMm,
     onSelectItem,
     onSelectSmartDevice,
     onSelectRoom,
@@ -655,8 +697,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     controls.maxDistance = 110;
     controlsRef.current = controls;
 
+    const yieldBreathingPermanently = () => {
+      breathingPermYieldedRef.current = true;
+      breathingActiveRef.current = false;
+    };
+
     const stopAnim = () => {
       camAnimRef.current.active = false;
+      yieldBreathingPermanently();
       if (stateRef.current.embedHero && smoothedHeroProgressRef.current >= 0.94) {
         heroUserOrbitRef.current = true;
       }
@@ -916,9 +964,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos.set(e.clientX, e.clientY);
       isPointerDragging = true;
+      yieldBreathingPermanently();
       interactionFx.setHoverTarget(null);
       hideHoverTip();
       bumpActivity(2000);
+    };
+    const onCanvasWheel = () => {
+      if (!stateRef.current.embedHero || heroFreeExploreRef.current) {
+        yieldBreathingPermanently();
+      }
     };
     const onPointerLeave = () => {
       if (interactionFx.getHoverActive()) {
@@ -990,6 +1044,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
+    renderer.domElement.addEventListener('wheel', onCanvasWheel, { passive: true });
 
     const resizeObserver = new ResizeObserver(() => {
       const w = container.clientWidth;
@@ -1312,6 +1367,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     let disposed = false;
     let lastCamPosKey = '';
     let frameCounter = 0;
+    let rafTickCount = 0;
     let renderedFrames = 0;
     let shadowBakes = 0;
     let lastFrameShadowPasses = 0;
@@ -1325,33 +1381,76 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
     const finalIsoPosVec = new THREE.Vector3();
     const finalIsoTargetVec = new THREE.Vector3();
+    const breathingPosVec = new THREE.Vector3();
     const prevOrbitCamPos = new THREE.Vector3();
     const prevOrbitTarget = new THREE.Vector3();
 
-    // 只读性能与投影探针（供基准测试与相机居中校验采样 WebGL 指标，不改变任何渲染行为）
+    const isPausedByViewport = () => !viewportActiveRef.current || !containerIntersectingRef.current;
+
+    // 只读性能与投影探针（供基准测试、独立验收与相机居中校验采样 WebGL 指标，不改变任何渲染行为）
+    const snapshotPerf = () => ({
+      drawCalls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+      programs: renderer.info.programs?.length ?? 0,
+      loadedGlbCount: Math.max(builtRef.current?.getLoadedGlbCount() ?? 0, getLoadedGlbCount()),
+      pausedByViewport: isPausedByViewport(),
+      rafRunning: rafId !== 0,
+      rafTickCount,
+      breathingActive: breathingActiveRef.current,
+      breathingYielded: breathingPermYieldedRef.current,
+      activeCinemaPreset: cinemaCameraPresetRef.current ?? 'overview',
+      dpr: Number(renderer.getPixelRatio().toFixed(2)),
+      configuredMaxDpr: qualityCfgRef.current.maxDpr,
+      shadowMapSize: keyLight.shadow.mapSize.x,
+      shadowMapType:
+        renderer.shadowMap.type === THREE.PCFSoftShadowMap ? 'PCFSoftShadowMap' : 'PCFShadowMap',
+      isSoftwareRenderer: isSoftwareRendererRef.current,
+      precompileMs: precompileMsRef.current,
+      canvasWidth: renderer.domElement.width,
+      canvasHeight: renderer.domElement.height,
+      renderedFrames,
+      shadowBakes,
+      shadowPassesPerFrame: lastFrameShadowPasses,
+      ewmaRenderMs: Number(ewmaRenderMs.toFixed(1)),
+    });
+
     const perfProbe = {
-      snapshot: () => ({
-        drawCalls: renderer.info.render.calls,
-        triangles: renderer.info.render.triangles,
-        geometries: renderer.info.memory.geometries,
-        textures: renderer.info.memory.textures,
-        programs: renderer.info.programs?.length ?? 0,
-        dpr: Number(renderer.getPixelRatio().toFixed(2)),
-        configuredMaxDpr: qualityCfgRef.current.maxDpr,
-        shadowMapSize: keyLight.shadow.mapSize.x,
-        shadowMapType:
-          renderer.shadowMap.type === THREE.PCFSoftShadowMap
-            ? 'PCFSoftShadowMap'
-            : 'PCFShadowMap',
-        isSoftwareRenderer: isSoftwareRendererRef.current,
-        precompileMs: precompileMsRef.current,
-        canvasWidth: renderer.domElement.width,
-        canvasHeight: renderer.domElement.height,
-        renderedFrames,
-        shadowBakes,
-        shadowPassesPerFrame: lastFrameShadowPasses,
-        ewmaRenderMs: Number(ewmaRenderMs.toFixed(1)),
-      }),
+      snapshot: snapshotPerf,
+      get triangles() {
+        return renderer.info.render.triangles;
+      },
+      get drawCalls() {
+        return renderer.info.render.calls;
+      },
+      get geometries() {
+        return renderer.info.memory.geometries;
+      },
+      get textures() {
+        return renderer.info.memory.textures;
+      },
+      get loadedGlbCount() {
+        return Math.max(builtRef.current?.getLoadedGlbCount() ?? 0, getLoadedGlbCount());
+      },
+      get pausedByViewport() {
+        return isPausedByViewport();
+      },
+      get renderedFrames() {
+        return renderedFrames;
+      },
+      get rafTickCount() {
+        return rafTickCount;
+      },
+      get breathingActive() {
+        return breathingActiveRef.current;
+      },
+      get breathingYielded() {
+        return breathingPermYieldedRef.current;
+      },
+      get activeCinemaPreset() {
+        return cinemaCameraPresetRef.current ?? 'overview';
+      },
       getHeroBoundsScreenRect: () => {
         const w = container.clientWidth || 1;
         const h = container.clientHeight || 1;
@@ -1443,14 +1542,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     };
     if (typeof window !== 'undefined') {
       (window as unknown as Record<string, unknown>).__EEVEE_PERF__ = perfProbe;
+      (window as unknown as Record<string, unknown>).__TWIN3D_PERF__ = perfProbe;
     }
 
     const animate = () => {
-      if (disposed || document.hidden) {
+      if (disposed || document.hidden || isPausedByViewport()) {
         rafId = 0;
         return;
       }
       rafId = requestAnimationFrame(animate);
+      rafTickCount += 1;
 
       const now = performance.now();
       const q = qualityCfgRef.current;
@@ -1501,6 +1602,18 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         ensureDeferredReadyRef.current();
       }
 
+      const hasGlbFadeIn = glbFadeInsRef.current.length > 0;
+      const canBreathNight =
+        curState.theme === 'night' &&
+        !breathingPermYieldedRef.current &&
+        !camAnimRef.current.active &&
+        !morphActiveNow &&
+        !isPointerDragging &&
+        !curState.focusPointMm &&
+        (!isHeroScrub
+          ? viewDimensionRef.current === '3d'
+          : smoothedHeroProgressRef.current >= 0.99 && !heroUserOrbitRef.current);
+
       // 1. 交互态 / 原生满帧 (60/120fps ProMotion)：拖拽、滚轮演进、弧线飞镜、天光、透明墙与悬停/点击脉冲特效
       const hasInteractionFx =
         interactionFx.getHoverActive() || interactionFx.getActivePulseCount() > 0;
@@ -1512,11 +1625,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         translucentMoving ||
         isPointerDragging ||
         hasInteractionFx ||
+        hasGlbFadeIn ||
         now < activeBurstUntilRef.current ||
         needsRenderRef.current;
 
       // 2. 氛围特效态：硬件 GPU 解除 30fps 限帧跑原生 60/120fps 满帧；仅软件光栅化做 30fps 保护；静止态严格 0 FPS
-      const isAmbientFxActive = weatherAnimating || hasActiveSmartFx || hasAlert;
+      const isAmbientFxActive = weatherAnimating || hasActiveSmartFx || hasAlert || canBreathNight;
 
       if (!isInteractiveActive) {
         if (isAmbientFxActive) {
@@ -1702,21 +1816,71 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         materialsRef.current?.setTranslucentBlend?.(transNext);
       }
 
-      // 仅在 100% 彻底落定静止且无点击弹性微动时无缝切换跨件静态合批，确保设备点击回弹完全可见
+      // 更新外部精模平滑淡入生长（260ms 缓动，缓存命中时跳过零等待）
+      if (glbFadeInsRef.current.length > 0) {
+        const remaining: typeof glbFadeInsRef.current = [];
+        for (const entry of glbFadeInsRef.current) {
+          const u = Math.max(0, Math.min(1, (now - entry.startMs) / entry.durationMs));
+          const eased = 1 - Math.pow(1 - u, 3);
+          const sXZ = 0.94 + 0.06 * eased;
+          const sY = 0.88 + 0.12 * eased;
+          entry.group.scale.set(sXZ, sY, sXZ);
+          if (u < 1) {
+            remaining.push(entry);
+          } else {
+            entry.group.scale.set(1, 1, 1);
+          }
+        }
+        glbFadeInsRef.current = remaining;
+      }
+
+      // 仅在 3D 彻底落定静止且无点击弹性微动/精模淡入时无缝切换跨件静态合批，大幅压低 Draw Calls
       if (built) {
+        const isSettled3d = isHeroScrub
+          ? smoothedHeroProgressRef.current >= 0.999
+          : !isMorphRunning &&
+            activeViewMode === '3d' &&
+            !curState.selectedItemId &&
+            !curState.mepHighlight &&
+            !curState.showEdges;
         const fullySettled = Boolean(
-          isHeroScrub &&
-            smoothedHeroProgressRef.current >= 0.999 &&
+          isSettled3d &&
             !camAnimRef.current.active &&
             !solarMoving &&
             !translucentMoving &&
             interactionFx.getActivePulseCount() === 0 &&
+            glbFadeInsRef.current.length === 0 &&
             curState.wallMode === 'full'
         );
         built.setSettledBatchEnabled?.(fullySettled);
       }
 
-      if (!isHeroScrub || isHeroFreeExplore) {
+      // 默认黑夜黄金 45° 极轻缓呼吸感微运镜（用户按下鼠标/触摸/滚轮/点机位按钮后永久让权）
+      const shouldBreathNow =
+        canBreathNight &&
+        !isMorphRunning &&
+        activeViewMode === '3d' &&
+        !camAnimRef.current.active &&
+        !heroUserOrbitRef.current;
+      breathingActiveRef.current = shouldBreathNow;
+      if (shouldBreathNow) {
+        if (!breathingBasePosRef.current || !breathingBaseTargetRef.current) {
+          breathingBasePosRef.current = finalIsoPosVec.clone();
+          breathingBaseTargetRef.current = finalIsoTargetVec.clone();
+        } else {
+          breathingBasePosRef.current.copy(finalIsoPosVec);
+          breathingBaseTargetRef.current.copy(finalIsoTargetVec);
+        }
+        applyBreathingCameraPose(
+          breathingBasePosRef.current,
+          breathingBaseTargetRef.current,
+          elapsed,
+          breathingPosVec
+        );
+        camera.position.copy(breathingPosVec);
+        controls.target.copy(breathingBaseTargetRef.current);
+        camera.lookAt(breathingBaseTargetRef.current);
+      } else if (!isHeroScrub || isHeroFreeExplore) {
         prevOrbitCamPos.copy(camera.position);
         prevOrbitTarget.copy(controls.target);
         controls.update();
@@ -1803,12 +1967,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const groundMatRef = ground.material as THREE.ShadowMaterial;
       groundMatRef.opacity += (solar.shadowOpacity - groundMatRef.opacity) * lightAlpha;
       renderer.toneMappingExposure += (solar.exposure - renderer.toneMappingExposure) * lightAlpha;
+      // 升级暗夜室内柔和 PMREM 环境反射层级（0.24 细腻高光层次，彻底告别发灰发塑）
       const targetEnvIntensity =
         curState.theme === 'night'
-          ? Math.max(solar.envIntensity, 0.08)
+          ? Math.max(solar.envIntensity, 0.24)
           : curState.theme === 'sunset'
-            ? Math.max(solar.envIntensity, 0.22)
-            : Math.max(solar.envIntensity, 0.48);
+            ? Math.max(solar.envIntensity, 0.28)
+            : Math.max(solar.envIntensity, 0.5);
       scene.environmentIntensity += (targetEnvIntensity - scene.environmentIntensity) * lightAlpha;
 
       pedestalRef.current?.update(curState.theme, curState.weather, elapsed);
@@ -1948,26 +2113,61 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
     };
 
+    const pauseLoop = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+    const resumeLoop = () => {
+      if (disposed || document.hidden || isPausedByViewport()) return;
+      prevRenderMs = performance.now();
+      markNeedsRender(600);
+      if (!rafId) animate();
+    };
+    pauseRafRef.current = pauseLoop;
+    resumeRafRef.current = resumeLoop;
+
     const onVisibilityChange = () => {
       if (disposed) return;
-      if (document.hidden) {
-        if (rafId) {
-          cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
+      if (document.hidden || isPausedByViewport()) {
+        pauseLoop();
       } else {
-        prevRenderMs = performance.now();
-        markNeedsRender(600);
-        if (!rafId) animate();
+        resumeLoop();
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
 
-    animate();
+    // 自身视口相交观察器（嵌入可滚动容器时自动停渲/毫秒恢复）
+    let containerObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      containerObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          const nextVisible = entry.isIntersecting;
+          if (containerIntersectingRef.current === nextVisible) return;
+          containerIntersectingRef.current = nextVisible;
+          if (!nextVisible) {
+            pauseLoop();
+          } else {
+            resumeLoop();
+          }
+        },
+        { threshold: 0.01 }
+      );
+      containerObserver.observe(container);
+    }
+
+    if (!isPausedByViewport()) {
+      animate();
+    }
 
     return () => {
       disposed = true;
-      if (rafId) cancelAnimationFrame(rafId);
+      pauseLoop();
+      pauseRafRef.current = null;
+      resumeRafRef.current = null;
       if (deferredInitTimerRef.current) {
         window.clearTimeout(deferredInitTimerRef.current);
         deferredInitTimerRef.current = 0;
@@ -1975,7 +2175,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       ensureDeferredReadyRef.current = null;
       if (typeof window !== 'undefined') {
         delete (window as unknown as Record<string, unknown>).__EEVEE_PERF__;
+        delete (window as unknown as Record<string, unknown>).__TWIN3D_PERF__;
       }
+      containerObserver?.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObserver.disconnect();
       interactionFx.dispose();
@@ -1989,6 +2191,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
+      renderer.domElement.removeEventListener('wheel', onCanvasWheel);
       controls.removeEventListener('start', stopAnim);
       controls.removeEventListener('change', onControlChange);
       controls.dispose();
@@ -2016,6 +2219,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
     };
   }, [bumpActivity, markNeedsRender]);
+
+  // 动态响应外部视口可见性（首页滚离 3D 舞台时即时暂停 RAF，滚回毫秒恢复）
+  useEffect(() => {
+    viewportActiveRef.current = viewportActive;
+    if (!viewportActive) {
+      pauseRafRef.current?.();
+    } else {
+      resumeRafRef.current?.();
+    }
+  }, [viewportActive]);
 
   // 动态响应画质档位切换
   useEffect(() => {
@@ -2171,9 +2384,31 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (compiledGenRef.current !== myGen || !sceneRef.current) return;
       ensureDeferredReadyRef.current = null;
       if (!builtRef.current) {
+        glbFadeInsRef.current = [];
         const built = buildThreeFloorPlan(compiled, materials, {
           skipEdges: isHero && !stateRef.current.showEdges,
           skipCutGroup: isHero && stateRef.current.wallMode === 'full',
+          onGlbProgress: (snap) => {
+            if (compiledGenRef.current !== myGen) return;
+            onLoadingProgressRef.current?.(snap);
+          },
+          onGlbAssetSwapped: ({ itemId, glbGroup, fromCache }) => {
+            if (compiledGenRef.current !== myGen) return;
+            // 非缓存首次热替换时平滑缩放淡入（260ms），缓存命中二次打开零等待
+            if (!fromCache) {
+              glbGroup.scale.set(0.94, 0.88, 0.94);
+              glbFadeInsRef.current.push({
+                group: glbGroup,
+                startMs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+                durationMs: 260,
+              });
+            }
+            if (stateRef.current.selectedItemId === itemId) {
+              setGlbSwapSeq((v) => v + 1);
+            }
+            markShadowsDirty();
+            markNeedsRender(480);
+          },
         });
         sceneRef.current.add(built.root);
         builtRef.current = built;
@@ -2273,6 +2508,33 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
     const deferAll3D = isHero && (stateRef.current.heroProgress ?? 0) <= 0.05;
     if (deferAll3D) {
+      // 若存在待加载的外部精模，先立刻推送启动阶段进度，否则毫秒收口零假等
+      const pendingExternalCount = compiled.resolvedItems.filter((it) =>
+        Boolean(GLB_ASSET_OVERRIDES[it.asset.id])
+      ).length;
+      if (pendingExternalCount > 0) {
+        onLoadingProgressRef.current?.({
+          percent: 10,
+          stage: '正在启动 3D 引擎',
+          loadedCount: 0,
+          totalCount: pendingExternalCount,
+          loadedBytes: 0,
+          totalBytes: 0,
+          done: false,
+          failedCount: 0,
+        });
+      } else {
+        onLoadingProgressRef.current?.({
+          percent: 100,
+          stage: '正在点亮暗夜无主灯',
+          loadedCount: 0,
+          totalCount: 0,
+          loadedBytes: 0,
+          totalBytes: 0,
+          done: true,
+          failedCount: 0,
+        });
+      }
       // 官网首页极致冷启动：首帧仅挂载 2D 建筑图纸（1 Draw Call）立刻出图并通知 ready，
       // 80ms 后后台静默装配 3D 建筑 + 沙盘 + PMREM + 智控特效 + 天气并完成 GPU 着色器预编译。
       ensureDeferredReadyRef.current = initHeavySubsystems;
@@ -2474,6 +2736,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     ) {
       return;
     }
+    if (userTriggered) {
+      breathingPermYieldedRef.current = true;
+      breathingActiveRef.current = false;
+    }
     if (userTriggered && !stateRef.current.embedHero && (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d')) {
       blueprintMorphRef.current?.skip(builtRef.current, '3d');
       stateRef.current.onViewDimensionChange?.('3d');
@@ -2517,9 +2783,41 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     bumpActivity(2400);
   }, [cameraPreset, cameraTrigger, compiled, bumpActivity, startCameraFlight]);
 
+  // 4b. 建筑样板间级一键电影机位平滑飞镜（位置 + 目标 + FOV 球坐标三轴插值）
+  useEffect(() => {
+    if (!cinemaCameraPreset || cinemaCameraTrigger <= 0) return;
+    if (cinemaCameraTrigger === lastCinemaTriggerRef.current) return;
+    lastCinemaTriggerRef.current = cinemaCameraTrigger;
+
+    // 点击机位按钮后立刻永久让权呼吸运镜，绝不与用户抢镜头
+    breathingPermYieldedRef.current = true;
+    breathingActiveRef.current = false;
+
+    if (!stateRef.current.embedHero && (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d')) {
+      blueprintMorphRef.current?.skip(builtRef.current, '3d');
+      stateRef.current.onViewDimensionChange?.('3d');
+    }
+
+    const container = containerRef.current;
+    const vpAspect = container ? container.clientWidth / Math.max(1, container.clientHeight) : 1.6;
+    const overviewOverride = stateRef.current.embedHero
+      ? computeHeroIsoPose(compiled, vpAspect)
+      : undefined;
+    const pose = computeCinemaCameraPose(compiled, cinemaCameraPreset, { overviewOverride });
+
+    if (stateRef.current.embedHero) {
+      heroUserOrbitRef.current = true;
+      heroResetOrbitOnArriveRef.current = cinemaCameraPreset === 'overview';
+    }
+    startCameraFlight(pose.pos, pose.target, pose.fov, pose.durationMs);
+    bumpActivity(2400);
+  }, [cinemaCameraPreset, cinemaCameraTrigger, compiled, bumpActivity, startCameraFlight]);
+
   // 5. 平滑聚焦（球坐标弧线飞镜）
   useEffect(() => {
     if (!focusPointMm || !cameraRef.current) return;
+    breathingPermYieldedRef.current = true;
+    breathingActiveRef.current = false;
     if (stateRef.current.embedHero) {
       heroUserOrbitRef.current = true;
       heroResetOrbitOnArriveRef.current = false;
@@ -2659,7 +2957,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     );
     selBox.visible = true;
     bumpActivity(1200);
-  }, [selectedItemId, selectedSmartDevice, compiled, bumpActivity]);
+  }, [selectedItemId, selectedSmartDevice, compiled, glbSwapSeq, bumpActivity]);
 
   // 7. 注册高清无 UI 渲染出图（本地下载 PNG + 供 Eevee 宿主通过 postMessage 抓图插入方案 PDF）
   useEffect(() => {

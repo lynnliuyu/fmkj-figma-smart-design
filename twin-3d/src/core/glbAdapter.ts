@@ -1,50 +1,362 @@
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DEFAULT_STUDIO_VISUAL_CONFIG } from './assetCatalogConfig';
 import { addEdgeLines, mm } from './geometryUtils';
 import type { DimensionsMm, PivotY, PivotZ, WhiteMaterialRole, WhiteModelMaterials } from './types';
 
+export type GlbMaterialMode = 'luxury_dark' | 'white_sculpture';
+
+export type GlbMaterialSlot =
+  | 'fabric_sofa'
+  | 'warm_wood'
+  | 'brushed_metal'
+  | 'ceramic'
+  | 'foliage'
+  | 'appliance_glass';
+
 export interface GlbAssetMapping {
-  /** 指向 public/models/... 的静态路径 */
+  /** 指向 twin-3d/public/models/... 的相对静态路径（如 `./models/sofa_curved.glb`） */
   url: string;
   /** 外部模型若不是 +Z 正向，可配置 Y 轴修正角（度） */
   sourceForwardRotationDeg?: number;
   /** 是否保持原始长宽比等比缩放，false 表示严格贴合目标包围盒 */
   preserveAspect?: boolean;
-  /** 统一覆写的白模语义材质槽 */
+  /** 材质模式：默认 'luxury_dark'（保留源 PBR 贴图或按品类赋予暗夜轻奢质感），可选 'white_sculpture' */
+  materialMode?: GlbMaterialMode;
+  /** 无贴图白模在 'luxury_dark' 模式下的语义材质槽（缺省按 assetId 自动推断） */
+  materialSlot?: GlbMaterialSlot;
+  /** 'white_sculpture' 模式下统一覆写的白模语义材质槽 */
   materialRole?: WhiteMaterialRole;
   /** 折边线角度阈值（度），默认 28° */
   edgeThresholdDeg?: number;
+  /** 是否在 'luxury_dark' 模式下额外叠加描边线（默认 false，保留 PBR 质感） */
+  addEdgeLines?: boolean;
+  /** 是否投射平行光阴影（默认主家具 true，小饰品可设为 false） */
+  castShadow?: boolean;
 }
 
-const loader = new GLTFLoader();
+export interface GlbLoadingProgressSnapshot {
+  percent: number;
+  stage: string;
+  loadedCount: number;
+  totalCount: number;
+  loadedBytes: number;
+  totalBytes: number;
+  done: boolean;
+  failedCount: number;
+}
+
+export interface GlbLoadOptions {
+  assetId?: string;
+  materialMode?: GlbMaterialMode;
+  onProgress?: (loadedBytes: number, totalBytes: number) => void;
+}
+
+export type GlbRawLoadHandler = (
+  url: string,
+  onProgress?: (loadedBytes: number, totalBytes: number) => void
+) => Promise<THREE.Group>;
+
+const LOCAL_DRACO_DECODER_PATH = './draco/';
+
+let sharedLoader: GLTFLoader | null = null;
+let sharedDracoLoader: DRACOLoader | null = null;
+let customLoadHandler: GlbRawLoadHandler | null = null;
+
 const glbCache = new Map<string, Promise<THREE.Group>>();
+const loadedGlbUrlSet = new Set<string>();
+const failedGlbUrlSet = new Set<string>();
+const luxuryDarkSlotCache = new Map<GlbMaterialSlot, THREE.MeshStandardMaterial>();
+
+function createConfiguredGlbLoader(): GLTFLoader {
+  const loader = new GLTFLoader();
+  // 本地自带 MeshoptDecoder（零外部 CDN）
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  // 本地自带 Draco 解码器（./draco/，严格零外部 CDN）
+  if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
+    if (!sharedDracoLoader) {
+      sharedDracoLoader = new DRACOLoader();
+      sharedDracoLoader.setDecoderPath(LOCAL_DRACO_DECODER_PATH);
+    }
+    loader.setDRACOLoader(sharedDracoLoader);
+  }
+  return loader;
+}
+
+export function getSharedGlbLoader(): GLTFLoader {
+  if (!sharedLoader) {
+    sharedLoader = createConfiguredGlbLoader();
+  }
+  return sharedLoader;
+}
+
+/** 根据资产 ID 自动推断暗夜轻奢语义材质槽（当外部 GLB 为无贴图白模时启用） */
+export function inferGlbMaterialSlot(assetId?: string): GlbMaterialSlot {
+  if (!assetId) return 'warm_wood';
+  const id = assetId.toLowerCase();
+  if (
+    id.includes('sofa') ||
+    id.includes('bed') ||
+    id.includes('armchair') ||
+    id.includes('chair') ||
+    id.includes('bench') ||
+    id.includes('rug') ||
+    id.includes('curtain')
+  ) {
+    return 'fabric_sofa';
+  }
+  if (id.includes('plant') || id.includes('tree') || id.includes('foliage')) {
+    return 'foliage';
+  }
+  if (id.includes('toilet') || id.includes('sink') || id.includes('basin') || id.includes('bath')) {
+    return 'ceramic';
+  }
+  if (
+    id.includes('tv') ||
+    id.includes('fridge') ||
+    id.includes('washer') ||
+    id.includes('hood') ||
+    id.includes('purifier') ||
+    id.includes('ac_') ||
+    id.includes('panel') ||
+    id.includes('speaker') ||
+    id.includes('router') ||
+    id.includes('wifi')
+  ) {
+    return 'appliance_glass';
+  }
+  if (
+    id.includes('shower') ||
+    id.includes('faucet') ||
+    id.includes('light') ||
+    id.includes('lamp') ||
+    id.includes('switch') ||
+    id.includes('lock') ||
+    id.includes('sensor') ||
+    id.includes('camera')
+  ) {
+    return 'brushed_metal';
+  }
+  return 'warm_wood';
+}
+
+const LUXURY_DARK_SLOT_PRESETS: Record<
+  GlbMaterialSlot,
+  {
+    color: number;
+    roughness: number;
+    metalness: number;
+    envMapIntensity: number;
+  }
+> = {
+  fabric_sofa: {
+    color: 0xd6d0c5,
+    roughness: 0.9,
+    metalness: 0.02,
+    envMapIntensity: 0.34,
+  },
+  warm_wood: {
+    color: 0x7a624f,
+    roughness: 0.62,
+    metalness: 0.05,
+    envMapIntensity: 0.42,
+  },
+  brushed_metal: {
+    color: 0x626a76,
+    roughness: 0.32,
+    metalness: 0.84,
+    envMapIntensity: 0.72,
+  },
+  ceramic: {
+    color: 0xebe9e4,
+    roughness: 0.26,
+    metalness: 0.04,
+    envMapIntensity: 0.54,
+  },
+  foliage: {
+    color: 0x567154,
+    roughness: 0.78,
+    metalness: 0.02,
+    envMapIntensity: 0.28,
+  },
+  appliance_glass: {
+    color: 0x262d38,
+    roughness: 0.24,
+    metalness: 0.52,
+    envMapIntensity: 0.66,
+  },
+};
+
+export function getLuxuryDarkSlotMaterial(slot: GlbMaterialSlot): THREE.MeshStandardMaterial {
+  let mat = luxuryDarkSlotCache.get(slot);
+  if (!mat) {
+    const p = LUXURY_DARK_SLOT_PRESETS[slot];
+    mat = new THREE.MeshStandardMaterial({
+      color: p.color,
+      roughness: p.roughness,
+      metalness: p.metalness,
+      envMapIntensity: p.envMapIntensity,
+    });
+    mat.userData.glbMaterialSlot = slot;
+    luxuryDarkSlotCache.set(slot, mat);
+  }
+  return mat;
+}
+
+function hasSourcePbrTexture(mat: THREE.Material): boolean {
+  const std = mat as THREE.MeshStandardMaterial;
+  return Boolean(std.map || std.normalMap || std.roughnessMap || std.metalnessMap || std.emissiveMap);
+}
+
+function tunePreservedPbrMaterial(sourceMat: THREE.Material): THREE.Material {
+  const cloned = sourceMat.clone();
+  if (cloned instanceof THREE.MeshStandardMaterial) {
+    if (cloned.map) {
+      cloned.map.colorSpace = THREE.SRGBColorSpace;
+    }
+    if (cloned.emissiveMap) {
+      cloned.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+    }
+    // 压制暗夜模式下的塑料高光，保留高级哑光与金属层次
+    if (cloned.metalness < 0.35) {
+      cloned.roughness = Math.max(cloned.roughness, 0.36);
+      cloned.envMapIntensity = Math.min(cloned.envMapIntensity ?? 1, 0.44);
+    } else {
+      cloned.roughness = Math.max(cloned.roughness, 0.22);
+      cloned.envMapIntensity = Math.min(cloned.envMapIntensity ?? 1, 0.72);
+    }
+    cloned.userData.glbPreservedPbr = true;
+    cloned.needsUpdate = true;
+  }
+  return cloned;
+}
 
 /**
- * 外部 GLB/glTF 模型白模标准化加载器（热插拔适配层）
+ * 按材质模式处理已克隆的 GLB 场景树：
+ * - `luxury_dark`（默认）：保留源模型 PBR 贴图并调优暗夜反射；若为无贴图白模，自动匹配暗夜轻奢语义材质槽；
+ * - `white_sculpture`：全量覆写为统一白模哑光材质并叠加建筑折边细线。
+ */
+export function applyGlbMaterialMode(
+  clone: THREE.Object3D,
+  mapping: GlbAssetMapping,
+  materials: WhiteModelMaterials,
+  assetId?: string
+): { preservedPbrMeshCount: number; slotAssignedMeshCount: number; mode: GlbMaterialMode } {
+  const mode: GlbMaterialMode =
+    mapping.materialMode ?? DEFAULT_STUDIO_VISUAL_CONFIG.glbMaterialMode ?? 'luxury_dark';
+  const threshold = mapping.edgeThresholdDeg ?? 28;
+  const castShadow = mapping.castShadow ?? true;
+  let preservedPbrMeshCount = 0;
+  let slotAssignedMeshCount = 0;
+
+  if (mode === 'white_sculpture') {
+    const targetMat = materials.get(mapping.materialRole ?? 'furniture');
+    clone.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.material = targetMat;
+        child.castShadow = castShadow;
+        child.receiveShadow = true;
+        if (mapping.addEdgeLines !== false) {
+          addEdgeLines(child, materials.edgeLineSubtle, threshold);
+        }
+        slotAssignedMeshCount += 1;
+      }
+    });
+    return { preservedPbrMeshCount, slotAssignedMeshCount, mode };
+  }
+
+  const slot = mapping.materialSlot ?? inferGlbMaterialSlot(assetId);
+  const slotMat = getLuxuryDarkSlotMaterial(slot);
+
+  clone.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    child.castShadow = castShadow;
+    child.receiveShadow = true;
+
+    const rawMat = child.material;
+    if (Array.isArray(rawMat)) {
+      let meshHasPbr = false;
+      child.material = rawMat.map((m) => {
+        if (hasSourcePbrTexture(m)) {
+          meshHasPbr = true;
+          return tunePreservedPbrMaterial(m);
+        }
+        return slotMat;
+      });
+      if (meshHasPbr) preservedPbrMeshCount += 1;
+      else slotAssignedMeshCount += 1;
+    } else if (rawMat && hasSourcePbrTexture(rawMat)) {
+      child.material = tunePreservedPbrMaterial(rawMat);
+      preservedPbrMeshCount += 1;
+    } else {
+      child.material = slotMat;
+      slotAssignedMeshCount += 1;
+    }
+
+    if (mapping.addEdgeLines === true) {
+      addEdgeLines(child, materials.edgeLineSubtle, threshold);
+    }
+  });
+
+  return { preservedPbrMeshCount, slotAssignedMeshCount, mode };
+}
+
+async function loadRawGlbScene(
+  url: string,
+  onProgress?: (loadedBytes: number, totalBytes: number) => void
+): Promise<THREE.Group> {
+  if (customLoadHandler) {
+    return customLoadHandler(url, onProgress);
+  }
+  const loader = getSharedGlbLoader();
+  return new Promise<THREE.Group>((resolve, reject) => {
+    loader.load(
+      url,
+      (gltf) => resolve(gltf.scene),
+      (evt) => {
+        if (onProgress && evt) {
+          const loaded = Number.isFinite(evt.loaded) ? evt.loaded : 0;
+          const total = evt.lengthComputable && Number.isFinite(evt.total) ? evt.total : 0;
+          onProgress(loaded, total);
+        }
+      },
+      (err) => reject(err)
+    );
+  });
+}
+
+/**
+ * 外部 GLB/glTF 高压缩模型标准化热替换加载器
  * 自动完成：
- * 1. 加载并缓存源模型；
+ * 1. 通过本地 Meshopt / Draco 解码器加载并缓存源模型（支持实时字节进度回调）；
  * 2. 旋转修正正向至 +Z；
- * 3. 计算包围盒并按毫米目标尺寸归一化缩放；
- * 4. 重置本地原点以严格匹配 pivotY ('bottom'|'center'|'top') 与 pivotZ ('back'|'center')；
- * 5. 全量覆写为统一白模哑光材质并叠加建筑折边细线。
+ * 3. 按 `luxury_dark`（默认）或 `white_sculpture` 规范化材质；
+ * 4. 计算包围盒并按毫米目标尺寸归一化缩放；
+ * 5. 重置本地原点严格匹配 pivotY ('bottom'|'center'|'top') 与 pivotZ ('back'|'center')，确保 #387 用电设备三态特效完全对齐。
  */
 export async function loadNormalizedGlbAsset(
   mapping: GlbAssetMapping,
   targetSize: DimensionsMm,
   pivotY: PivotY,
   pivotZ: PivotZ,
-  materials: WhiteModelMaterials
+  materials: WhiteModelMaterials,
+  options?: GlbLoadOptions
 ): Promise<THREE.Group> {
   let cached = glbCache.get(mapping.url);
   if (!cached) {
-    cached = new Promise<THREE.Group>((resolve, reject) => {
-      loader.load(
-        mapping.url,
-        (gltf) => resolve(gltf.scene),
-        undefined,
-        (err) => reject(err)
-      );
-    });
+    cached = loadRawGlbScene(mapping.url, options?.onProgress)
+      .then((sceneGroup) => {
+        loadedGlbUrlSet.add(mapping.url);
+        failedGlbUrlSet.delete(mapping.url);
+        return sceneGroup;
+      })
+      .catch((err) => {
+        failedGlbUrlSet.add(mapping.url);
+        glbCache.delete(mapping.url);
+        throw err;
+      });
     glbCache.set(mapping.url, cached);
   }
 
@@ -56,17 +368,12 @@ export async function loadNormalizedGlbAsset(
     clone.updateMatrixWorld(true);
   }
 
-  // 统一覆写为白模材质 + 建筑折边细线
-  const targetMat = materials.get(mapping.materialRole ?? 'furniture');
-  const threshold = mapping.edgeThresholdDeg ?? 28;
-  clone.traverse((child) => {
-    if (child instanceof THREE.Mesh) {
-      child.material = targetMat;
-      child.castShadow = true;
-      child.receiveShadow = true;
-      addEdgeLines(child, materials.edgeLineSubtle, threshold);
-    }
-  });
+  const effectiveMapping: GlbAssetMapping =
+    options?.materialMode && !mapping.materialMode
+      ? { ...mapping, materialMode: options.materialMode }
+      : mapping;
+
+  const matStats = applyGlbMaterialMode(clone, effectiveMapping, materials, options?.assetId);
 
   // 测量源包围盒并缩放至目标毫米尺寸
   const rawBox = new THREE.Box3().setFromObject(clone);
@@ -85,7 +392,7 @@ export async function loadNormalizedGlbAsset(
   }
   clone.updateMatrixWorld(true);
 
-  // 重置原点以严格符合本系统的锚点规范
+  // 重置原点严格匹配锚点规范
   const scaledBox = new THREE.Box3().setFromObject(clone);
   const center = new THREE.Vector3();
   scaledBox.getCenter(center);
@@ -96,20 +403,70 @@ export async function loadNormalizedGlbAsset(
   if (pivotY === 'top') offsetY = -scaledBox.max.y;
 
   const offsetZ = pivotZ === 'back' ? -scaledBox.min.z : -center.z;
-  clone.position.set(clone.position.x + offsetX, clone.position.y + offsetY, clone.position.z + offsetZ);
+  clone.position.set(
+    clone.position.x + offsetX,
+    clone.position.y + offsetY,
+    clone.position.z + offsetZ
+  );
 
   const wrapper = new THREE.Group();
   wrapper.name = `glb:${mapping.url}`;
+  wrapper.userData = {
+    isGlbAsset: true,
+    glbUrl: mapping.url,
+    glbMaterialMode: matStats.mode,
+    glbPreservedPbrMeshCount: matStats.preservedPbrMeshCount,
+    glbSlotAssignedMeshCount: matStats.slotAssignedMeshCount,
+  };
   wrapper.add(clone);
   return wrapper;
 }
 
-import { DEFAULT_STUDIO_VISUAL_CONFIG } from './assetCatalogConfig';
+/** 返回指定 GLB URL 是否已命中内存缓存（供端上实现二次打开零等待） */
+export function isGlbUrlCached(url: string): boolean {
+  return loadedGlbUrlSet.has(url);
+}
+
+/** 返回已成功加载并缓存的外部 GLB 资产数量（供 __TWIN3D_PERF__ 与验收脚本读取） */
+export function getLoadedGlbCount(): number {
+  return loadedGlbUrlSet.size;
+}
+
+export function getGlbLoaderStats(): {
+  loadedUrlCount: number;
+  failedUrlCount: number;
+  cachedUrlCount: number;
+  localDracoPath: string;
+} {
+  return {
+    loadedUrlCount: loadedGlbUrlSet.size,
+    failedUrlCount: failedGlbUrlSet.size,
+    cachedUrlCount: glbCache.size,
+    localDracoPath: LOCAL_DRACO_DECODER_PATH,
+  };
+}
+
+/** 仅供单测注入轻量模拟 GLB 加载器（零生产副作用） */
+export function setGlbLoadHandlerForTest(handler: GlbRawLoadHandler | null): void {
+  customLoadHandler = handler;
+}
+
+/** 仅供单测清理缓存与计数状态 */
+export function resetGlbAdapterForTest(): void {
+  customLoadHandler = null;
+  glbCache.clear();
+  loadedGlbUrlSet.clear();
+  failedGlbUrlSet.clear();
+  for (const mat of luxuryDarkSlotCache.values()) {
+    mat.dispose();
+  }
+  luxuryDarkSlotCache.clear();
+}
 
 /**
- * 可选的外部 GLB 覆写注册表（统一读取 assetCatalogConfig.ts 中的 glbOverrides）：
- * 只要把现成 Q 版 / CC0 .glb 放到 public/models/ 下并在 assetCatalogConfig.ts 中加一行映射，
- * 引擎就会自动归一化原点/朝向/毫米尺寸并替换为统一白模材质。
+ * 外部 GLB 覆写注册表（统一读取 assetCatalogConfig.ts 中的 glbOverrides）：
+ * 只要把 Meshopt / Draco / 标准 .glb 放到 twin-3d/public/models/ 并在 assetCatalogConfig.ts 登记，
+ * 引擎会自动归一化原点/朝向/毫米尺寸、保留 PBR 或赋予暗夜轻奢质感，失败时静默回退程序化模型。
  */
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> =
   DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides;

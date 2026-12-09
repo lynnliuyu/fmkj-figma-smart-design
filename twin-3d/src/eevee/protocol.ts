@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { floorPlanSchema } from '../core/schema';
-import type { AcDesignMode, FloorPlanSpec, LightingDesignMode, StudioTheme, WeatherType } from '../core/types';
+import type {
+  AcDesignMode,
+  CinemaCameraPresetId,
+  FloorPlanSpec,
+  LightingDesignMode,
+  StudioTheme,
+  WeatherType,
+} from '../core/types';
 import type { EeveeDeviceCommand } from '../smart/eeveeBridge';
 import type { EeveeProjectTwinPayload } from './pointMapCompiler';
 
@@ -269,6 +276,12 @@ export const eeveeInboundMessageSchema = z.discriminatedUnion('kind', [
     kind: z.literal('eevee:camera_focus'),
     roomId: z.string().min(1).optional(),
     preset: z.enum(['iso', 'perspective', 'top']).optional(),
+    cinemaPreset: z.enum(['overview', 'living_golden', 'master_mood', 'kitchen_bath']).optional(),
+  }),
+  z.object({
+    protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
+    kind: z.literal('eevee:set_viewport_active'),
+    active: z.boolean(),
   }),
   z.object({
     protocol: z.literal(EEVEE_PROTOCOL_VERSION).optional(),
@@ -398,6 +411,12 @@ export type EeveeInboundMessage =
       kind: 'eevee:camera_focus';
       roomId?: string;
       preset?: 'iso' | 'perspective' | 'top';
+      cinemaPreset?: CinemaCameraPresetId;
+    }
+  | {
+      protocol?: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'eevee:set_viewport_active';
+      active: boolean;
     }
   | {
       protocol?: typeof EEVEE_PROTOCOL_VERSION;
@@ -579,6 +598,17 @@ export type EeveeOutboundMessage =
       protocol: typeof EEVEE_PROTOCOL_VERSION;
       kind: 'twin:hero_wheel';
       deltaY: number;
+    }
+  | {
+      protocol: typeof EEVEE_PROTOCOL_VERSION;
+      kind: 'twin:loading_progress';
+      percent: number;
+      stage: string;
+      loadedCount: number;
+      totalCount: number;
+      loadedBytes: number;
+      totalBytes: number;
+      done: boolean;
     };
 
 /** 校验来自外部 WebSocket / postMessage 的原始 Eevee 消息 */

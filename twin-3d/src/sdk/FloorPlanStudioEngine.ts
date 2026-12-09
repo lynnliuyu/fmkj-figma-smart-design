@@ -4,6 +4,7 @@ import { buildCompactAiManifest } from '../core/schema';
 import type {
   AcDesignMode,
   CameraPreset,
+  CinemaCameraPresetId,
   CompiledFloorPlan,
   FloorPlanSpec,
   LightingDesignMode,
@@ -68,6 +69,9 @@ export interface StudioEngineSnapshot {
   activeRoomId: string | 'all';
   cameraPreset: CameraPreset;
   cameraRequestSeq: number;
+  cinemaCameraPreset: CinemaCameraPresetId | null;
+  cinemaCameraRequestSeq: number;
+  viewportActive: boolean;
   connectionName: string;
   syncMode: EngineSyncMode;
   pendingEntityIds: string[];
@@ -322,6 +326,9 @@ export class FloorPlanStudioEngine {
   private activeRoomId: string | 'all' = 'all';
   private cameraPreset: CameraPreset = 'iso';
   private cameraRequestSeq = 0;
+  private cinemaCameraPreset: CinemaCameraPresetId | null = null;
+  private cinemaCameraRequestSeq = 0;
+  private viewportActive = true;
   private syncMode: EngineSyncMode;
   private ackTimeoutMs: number;
   private readonly bindings: EntityBindingRegistry;
@@ -393,6 +400,9 @@ export class FloorPlanStudioEngine {
       activeRoomId: this.activeRoomId,
       cameraPreset: this.cameraPreset,
       cameraRequestSeq: this.cameraRequestSeq,
+      cinemaCameraPreset: this.cinemaCameraPreset,
+      cinemaCameraRequestSeq: this.cinemaCameraRequestSeq,
+      viewportActive: this.viewportActive,
       connectionName: this.transport?.name ?? 'local-standalone',
       syncMode: this.syncMode,
       pendingEntityIds,
@@ -1095,12 +1105,26 @@ export class FloorPlanStudioEngine {
       }
 
       case 'eevee:camera_focus':
+        if (msg.cinemaPreset !== undefined) {
+          this.activeRoomId = 'all';
+          this.cinemaCameraPreset = msg.cinemaPreset;
+          this.cinemaCameraRequestSeq += 1;
+          this.notify();
+          return;
+        }
         if (msg.roomId !== undefined) this.activeRoomId = msg.roomId;
         if (msg.preset !== undefined) this.cameraPreset = msg.preset;
         if (msg.preset !== undefined || msg.roomId === 'all' || msg.roomId === undefined) {
           this.cameraRequestSeq += 1;
         }
         this.notify();
+        return;
+
+      case 'eevee:set_viewport_active':
+        if (this.viewportActive !== msg.active) {
+          this.viewportActive = msg.active;
+          this.notify();
+        }
         return;
 
       case 'eevee:set_mood':
@@ -1198,6 +1222,41 @@ export class FloorPlanStudioEngine {
     this.cameraPreset = preset;
     this.cameraRequestSeq += 1;
     this.notify();
+  }
+
+  setCinemaCameraPreset(preset: CinemaCameraPresetId): void {
+    this.activeRoomId = 'all';
+    this.cinemaCameraPreset = preset;
+    this.cinemaCameraRequestSeq += 1;
+    this.notify();
+  }
+
+  setViewportActive(active: boolean): void {
+    if (this.viewportActive === active) return;
+    this.viewportActive = active;
+    this.notify();
+  }
+
+  emitLoadingProgress(payload: {
+    percent: number;
+    stage: string;
+    loadedCount: number;
+    totalCount: number;
+    loadedBytes: number;
+    totalBytes: number;
+    done: boolean;
+  }): void {
+    this.emitOutbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'twin:loading_progress',
+      percent: Math.max(0, Math.min(100, Math.round(payload.percent))),
+      stage: payload.stage,
+      loadedCount: payload.loadedCount,
+      totalCount: payload.totalCount,
+      loadedBytes: payload.loadedBytes,
+      totalBytes: payload.totalBytes,
+      done: payload.done,
+    });
   }
 
   notifyDeviceToggled(payload: {

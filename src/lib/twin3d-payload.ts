@@ -30,6 +30,8 @@ export type Twin3dStudioTheme = 'night' | 'mist' | 'sunny' | 'sunset'
 
 export type Twin3dWeatherType = 'clear' | 'cloudy' | 'rain' | 'snow'
 
+export type Twin3dCinemaCameraPreset = 'overview' | 'living_golden' | 'master_mood' | 'kitchen_bath'
+
 export type Twin3dSceneId =
   | 'home'
   | 'warm_vibe'
@@ -333,6 +335,18 @@ export type Twin3dOutboundDeviceToggled = {
   active: boolean
 }
 
+export type Twin3dOutboundLoadingProgress = {
+  protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+  kind: 'twin:loading_progress'
+  percent: number
+  stage: string
+  loadedCount: number
+  totalCount: number
+  loadedBytes: number
+  totalBytes: number
+  done: boolean
+}
+
 export type Twin3dOutboundMessage =
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
@@ -341,6 +355,7 @@ export type Twin3dOutboundMessage =
       entityCount: number
     }
   | Twin3dOutboundDeviceToggled
+  | Twin3dOutboundLoadingProgress
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
       kind: 'twin:view_mode_changed'
@@ -398,6 +413,12 @@ export type Twin3dInboundMessage =
       kind: 'eevee:camera_focus'
       roomId?: string
       preset?: 'iso' | 'perspective' | 'top'
+      cinemaPreset?: Twin3dCinemaCameraPreset
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:set_viewport_active'
+      active: boolean
     }
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION

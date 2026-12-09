@@ -56,7 +56,7 @@ import {
 } from '@/components/home-stage/stage-data'
 import { ICP_FILING_NUMBER, ICP_FILING_URL } from '@/lib/brand'
 import type { DesktopReleaseManifest } from '@/lib/desktop-release-shared'
-import { buildTwin3dIframeSrc } from '@/lib/twin3d-payload'
+import { buildTwin3dIframeSrc, EEVEE_TWIN3D_PROTOCOL_VERSION } from '@/lib/twin3d-payload'
 
 const UNRELEASED_MANIFEST: DesktopReleaseManifest = {
   app: 'fanmeng-space',
@@ -677,6 +677,167 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       if (origInnerHeight) Object.defineProperty(window, 'innerHeight', origInnerHeight)
       if (origScrollHeight)
         Object.defineProperty(document.documentElement, 'scrollHeight', origScrollHeight)
+    }
+  })
+
+  it('renders frosted-glass loading bar, pauses via IntersectionObserver, and switches 4 cinema camera presets (Issue #392)', () => {
+    const origGetContext = HTMLCanvasElement.prototype.getContext
+    const origIO = globalThis.IntersectionObserver
+    const ioCallbacks: IntersectionObserverCallback[] = []
+    const observedTargets: Element[] = []
+    const postedMessages: unknown[] = []
+
+    // 模拟支持 WebGL2 以挂载真实 Twin3dIframeHost 与毛玻璃加载进度条
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      getExtension: () => ({ loseContext: () => {} }),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = '0px'
+      readonly scrollMargin = '0px'
+      readonly thresholds = [0.01]
+      constructor(cb: IntersectionObserverCallback) {
+        ioCallbacks.push(cb)
+      }
+      observe(target: Element) {
+        observedTargets.push(target)
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return []
+      }
+    }
+    globalThis.IntersectionObserver =
+      MockIntersectionObserver as unknown as typeof IntersectionObserver
+
+    try {
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+
+      const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
+      const loadingBar = container.querySelector('[data-slot="home-3d-loading-bar"]')
+      expect(loadingBar).not.toBeNull()
+      expect(loadingBar?.textContent).toContain('正在启动 3D 引擎')
+      expect(loadingBar?.className).toContain('pointer-events-none')
+      expect(rootEl?.getAttribute('data-loading-done')).toBe('false')
+
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement | null
+      expect(iframe).not.toBeNull()
+      const iframeWin = iframe!.contentWindow
+      expect(iframeWin).not.toBeNull()
+      vi.spyOn(iframeWin!, 'postMessage').mockImplementation((msg: unknown) => {
+        postedMessages.push(msg)
+      })
+
+      const dispatchFromIframe = (data: unknown) => {
+        const evt = new MessageEvent('message', {
+          origin: window.location.origin,
+          source: iframeWin,
+          data,
+        })
+        window.dispatchEvent(evt)
+      }
+
+      // 模拟 iframe 回传 twin:ready 与实时加载进度 58% -> 100%
+      act(() => {
+        dispatchFromIframe({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'twin:ready',
+          planId: 'reference_residence_110',
+          entityCount: 58,
+        })
+        dispatchFromIframe({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'twin:loading_progress',
+          percent: 58,
+          stage: '正在加载精选家居模型 (10/17)',
+          loadedCount: 10,
+          totalCount: 17,
+          loadedBytes: 420_000,
+          totalBytes: 795_000,
+          done: false,
+        })
+      })
+      expect(rootEl?.getAttribute('data-loading-percent')).toBe('58')
+      expect(loadingBar?.textContent).toContain('58%')
+      expect(loadingBar?.textContent).toContain('正在加载精选家居模型')
+
+      act(() => {
+        dispatchFromIframe({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'twin:loading_progress',
+          percent: 100,
+          stage: '正在点亮暗夜无主灯',
+          loadedCount: 17,
+          totalCount: 17,
+          loadedBytes: 795_000,
+          totalBytes: 795_000,
+          done: true,
+        })
+      })
+      expect(rootEl?.getAttribute('data-loading-done')).toBe('true')
+      expect(loadingBar?.className).toContain('opacity-0')
+
+      // 触发 IntersectionObserver 离开视口 -> 自动向 twin-3d 发送 eevee:set_viewport_active(false)
+      const stageTarget = container.querySelector('[data-slot="hero-twin3d-stage"]')!
+      expect(observedTargets).toContain(stageTarget)
+      act(() => {
+        for (const cb of ioCallbacks) {
+          cb(
+            [{ target: stageTarget, isIntersecting: false } as IntersectionObserverEntry],
+            {} as IntersectionObserver,
+          )
+        }
+      })
+      expect(rootEl?.getAttribute('data-viewport-active')).toBe('false')
+      expect(
+        postedMessages.some(
+          (m) =>
+            typeof m === 'object' &&
+            m !== null &&
+            (m as { kind?: string; active?: boolean }).kind === 'eevee:set_viewport_active' &&
+            (m as { active?: boolean }).active === false,
+        ),
+      ).toBe(true)
+
+      // 滚回视口 -> 毫秒恢复
+      act(() => {
+        for (const cb of ioCallbacks) {
+          cb(
+            [{ target: stageTarget, isIntersecting: true } as IntersectionObserverEntry],
+            {} as IntersectionObserver,
+          )
+        }
+      })
+      expect(rootEl?.getAttribute('data-viewport-active')).toBe('true')
+
+      // 校验四个电影级机位胶囊渲染与点击交互
+      const cinemaBar = container.querySelector('[data-slot="home-cinema-cameras"]')
+      expect(cinemaBar).not.toBeNull()
+      for (const label of ['全景沙盘', '客厅黄金角', '主卧氛围', '厨卫特写']) {
+        expect(cinemaBar?.textContent).toContain(label)
+      }
+      const livingBtn = cinemaBar?.querySelector(
+        'button[data-cinema-preset="living_golden"]',
+      ) as HTMLButtonElement | null
+      expect(livingBtn).not.toBeNull()
+      act(() => {
+        livingBtn!.click()
+      })
+      expect(rootEl?.getAttribute('data-cinema-camera')).toBe('living_golden')
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext
+      globalThis.IntersectionObserver = origIO
     }
   })
 })
