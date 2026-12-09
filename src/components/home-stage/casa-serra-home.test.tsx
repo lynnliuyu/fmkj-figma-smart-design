@@ -1253,6 +1253,15 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       expect(container.querySelector('[data-slot="spatial-action-toast"]')?.textContent).toContain(
         '厨卫安全守护',
       )
+
+      // 3) 暗色抽屉面板必须局部覆写 --color-text-primary 为浅色，杜绝系统浅色模式下 h2/h3 落成黑底黑字（#396 r4）
+      act(() => {
+        openBtn!.click()
+      })
+      const darkPanel = container.querySelector('[data-slot="proposal-drawer-panel"]')
+      expect(darkPanel?.className).toContain('bg-[#161618]')
+      expect(darkPanel?.className).toContain('[--color-text-primary:#F5F5F7]')
+      expect(darkPanel?.className).toContain('[--color-text-secondary:#A1A1A6]')
     } finally {
       HTMLCanvasElement.prototype.getContext = origGetContext
       globalThis.IntersectionObserver = origIO

@@ -174,10 +174,11 @@ export function ProposalDrawer({
 
       {/* 740px 专业交付方案书面板（移动端 390px 全宽圆角底抽） */}
       <div
+        data-slot="proposal-drawer-panel"
         className={`relative z-10 flex max-h-[89svh] w-full flex-col overflow-hidden rounded-t-[24px] shadow-[0_24px_80px_rgba(0,0,0,0.34)] lg:h-full lg:max-h-none lg:max-w-[740px] lg:rounded-none lg:rounded-l-[24px] ${
           isDarkChrome
-            ? 'border-t border-white/[0.12] bg-[#161618] text-[#F5F5F7] lg:border-t-0 lg:border-l'
-            : 'border-t border-black/[0.08] bg-white text-[#1D1D1F] lg:border-t-0 lg:border-l'
+            ? 'border-t border-white/[0.12] bg-[#161618] text-[#F5F5F7] [--color-text-primary:#F5F5F7] [--color-text-secondary:#A1A1A6] lg:border-t-0 lg:border-l'
+            : 'border-t border-black/[0.08] bg-white text-[#1D1D1F] [--color-text-primary:#1D1D1F] [--color-text-secondary:#6E6E73] lg:border-t-0 lg:border-l'
         }`}
       >
         {/* 吸顶标题栏 + 4 标签导航 */}
