@@ -6,6 +6,7 @@ import {
   BarChart3,
   Battery,
   Blinds,
+  Car,
   ChevronDown,
   ChevronUp,
   DoorClosed,
@@ -37,6 +38,7 @@ import {
   VideoOff,
   Wind,
   X,
+  Zap,
 } from 'lucide-react';
 import type { AcDesignMode, CompiledFloorPlan, LightingDesignMode } from '../core/types';
 import type { EeveeQuoteContext } from '../eevee';
@@ -80,6 +82,15 @@ export interface SmartControlPanelProps {
   onTogglePresence: (presenceId: string) => void;
   onToggleHazardAlert: (hazardId?: string) => void;
   onClearAlert: () => void;
+  onChangeGarageDoor?: (doorId: string, openPercent: number) => void;
+  onToggleEvCharger?: (chargerId: string, powerKw?: number) => void;
+  onVehicleArrive?: (vehicleId: string) => void;
+  onVehicleDepart?: (vehicleId: string) => void;
+  onVehiclePrecondition?: (
+    vehicleId: string,
+    mode: 'off' | 'cooling' | 'heating',
+    targetTempC?: number
+  ) => void;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
   /** 客户只读分享链接模式：可浏览各标签实时态势，屏蔽设备下发操作 */
@@ -349,6 +360,11 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
   onTogglePresence,
   onToggleHazardAlert,
   onClearAlert,
+  onChangeGarageDoor,
+  onToggleEvCharger,
+  onVehicleArrive,
+  onVehicleDepart,
+  onVehiclePrecondition,
   collapsed,
   onToggleCollapsed,
   readOnly = false,
@@ -687,6 +703,145 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
               );
             })}
           </div>
+
+          {/* 3.5 「人 · 车 · 家」全生态快捷控制区（仅当户型含车库门/充电桩/车辆时显示，非车库户型干净隐藏） */}
+          {(smartState.garageDoors.length > 0 ||
+            smartState.evChargers.length > 0 ||
+            smartState.vehicles.length > 0) && (
+            <div
+              className="sh-car-home-card"
+              data-slot="car-home-ecosystem-card"
+              role="region"
+              aria-label="人车家全生态智控"
+            >
+              <div className="sh-car-home-head">
+                <span className="sh-car-home-title">
+                  <Car size={13} strokeWidth={2} />
+                  人 · 车 · 家
+                </span>
+                {smartState.vehicles[0] && (
+                  <span className="sh-car-home-status">
+                    {smartState.vehicles[0].presence === 'arriving'
+                      ? '入库联动中'
+                      : smartState.vehicles[0].presence === 'departing'
+                        ? '出库布防中'
+                        : smartState.vehicles[0].presence === 'away'
+                          ? '已离家'
+                          : smartState.vehicles[0].cabinPrecondition === 'heating'
+                            ? `预热 ${smartState.vehicles[0].targetCabinTempC}°C`
+                            : smartState.vehicles[0].cabinPrecondition === 'cooling'
+                              ? `预冷 ${smartState.vehicles[0].targetCabinTempC}°C`
+                              : '在库待命'}
+                  </span>
+                )}
+              </div>
+
+              <div className="sh-car-home-row">
+                {smartState.garageDoors[0] && (
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    data-slot="car-home-garage-door-btn"
+                    className={`sh-ch-chip ${smartState.garageDoors[0].openPercent > 50 ? 'is-active' : ''}`}
+                    onClick={() => {
+                      const gd = smartState.garageDoors[0];
+                      onChangeGarageDoor?.(gd.id, gd.openPercent > 50 ? 0 : 100);
+                    }}
+                  >
+                    {smartState.garageDoors[0].openPercent > 50 ? (
+                      <DoorOpen size={12} />
+                    ) : (
+                      <DoorClosed size={12} />
+                    )}
+                    <span>
+                      车库门 {Math.round(smartState.garageDoors[0].openPercent)}%
+                    </span>
+                  </button>
+                )}
+
+                {smartState.evChargers[0] && (
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    data-slot="car-home-ev-charge-btn"
+                    className={`sh-ch-chip ${smartState.evChargers[0].charging ? 'is-eco' : ''}`}
+                    onClick={() => {
+                      const ch = smartState.evChargers[0];
+                      onToggleEvCharger?.(ch.id, ch.ratedKw || 11);
+                    }}
+                  >
+                    <Zap size={12} />
+                    <span>
+                      {smartState.evChargers[0].charging
+                        ? `充电中 ${smartState.evChargers[0].powerKw}kW`
+                        : `车位充电 ${smartState.evChargers[0].socPct}%`}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {smartState.vehicles[0] && (
+                <div className="sh-car-home-actions">
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    data-slot="car-home-arrive-btn"
+                    className={`sh-ch-act-btn ${smartState.vehicles[0].presence === 'arriving' ? 'is-active' : ''}`}
+                    onClick={() => onVehicleArrive?.(smartState.vehicles[0].id)}
+                  >
+                    车辆回家
+                  </button>
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    data-slot="car-home-depart-btn"
+                    className={`sh-ch-act-btn ${smartState.vehicles[0].presence === 'departing' || smartState.vehicles[0].presence === 'away' ? 'is-active' : ''}`}
+                    onClick={() => onVehicleDepart?.(smartState.vehicles[0].id)}
+                  >
+                    车辆离家
+                  </button>
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    data-slot="car-home-preheat-btn"
+                    className={`sh-ch-act-btn ${smartState.vehicles[0].cabinPrecondition === 'heating' ? 'is-warm' : ''}`}
+                    onClick={() => {
+                      const v = smartState.vehicles[0];
+                      const nextMode = v.cabinPrecondition === 'heating' ? 'off' : 'heating';
+                      onVehiclePrecondition?.(v.id, nextMode, 24);
+                    }}
+                    title="闭门安全预温 · 冬季制热 24°C"
+                  >
+                    备车预热
+                  </button>
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    data-slot="car-home-precool-btn"
+                    className={`sh-ch-act-btn ${smartState.vehicles[0].cabinPrecondition === 'cooling' ? 'is-cool' : ''}`}
+                    onClick={() => {
+                      const v = smartState.vehicles[0];
+                      const nextMode = v.cabinPrecondition === 'cooling' ? 'off' : 'cooling';
+                      onVehiclePrecondition?.(v.id, nextMode, 22);
+                    }}
+                    title="闭门安全预温 · 夏季制冷 22°C"
+                  >
+                    备车预冷
+                  </button>
+                </div>
+              )}
+
+              {smartState.lastCommandRejection?.code === 'GARAGE_DOOR_OPEN' && (
+                <div
+                  className="sh-car-home-rejection"
+                  role="alert"
+                  data-slot="car-home-rejection-alert"
+                >
+                  {smartState.lastCommandRejection.reason}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 4. VisionOS 分段胶囊导航 */}
           <div className="sh-domain-tabs" role="tablist" aria-label="设备控制域">

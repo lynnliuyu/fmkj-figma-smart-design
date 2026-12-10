@@ -8,10 +8,23 @@ import {
 } from './glbAdapter';
 import { mm, type EmbeddedStripZone } from './geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
-import { getPolygonAreaSqm, getPolygonCentroid, solvePlacements } from './placementSolver';
+import {
+  getPolygonAreaSqm,
+  getPolygonCentroid,
+  getWallGeometry,
+  solvePlacements,
+} from './placementSolver';
 import { resolveStandards } from './standards';
 import { validateFloorPlan } from './validator';
-import { buildArchitecture, type ArchitectureBuildResult } from './wallBuilder';
+import {
+  applyGarageDoorOpenFraction,
+  buildArchitecture,
+  computeGarageDoorClearanceFraction,
+  computeGarageDoorClearanceVolumeBox3,
+  resolveGarageDoorOrientation,
+  type ArchitectureBuildResult,
+  type GarageDoorKinematics,
+} from './wallBuilder';
 import type {
   AcDesignMode,
   AssetDefinition,
@@ -137,6 +150,21 @@ export interface EmbeddedLightStripStateSample {
   kelvin: number;
 }
 
+export interface VehiclePhysicalDoorwayStatus {
+  itemId: string;
+  openingId: string | null;
+  /** 车身 3D 包围盒是否与门洞净空占用体积（含完整墙厚）相交 */
+  inDoorway: boolean;
+  /** 车辆是否正在门外/门内等候车库门抬升至安全净空 */
+  waitingForDoor: boolean;
+  /** 0 = 停稳在车位，1 = 停至库外待命位 */
+  driveProgress: number;
+  /** 车身已完全离开门洞占用体积且停稳在车位 */
+  settledHome: boolean;
+  /** 车身已完全离开门洞占用体积且到达库外待命位 */
+  settledAway: boolean;
+}
+
 export interface BuiltThreeFloorPlan {
   root: THREE.Group;
   architecture: ArchitectureBuildResult;
@@ -169,8 +197,37 @@ export interface BuiltThreeFloorPlan {
   setItemColorOverride: (itemId: string, colorHex: string | null) => void;
   /** 可交互门窗枢轴列表（供射线拾取与开合动画） */
   getOpeningPickables: () => THREE.Object3D[];
-  /** 按门窗开合状态平滑驱动 3D 门扇/窗扇旋转（返回是否仍在动画过渡中） */
-  syncOpeningStates: (openByOpeningId: ReadonlyMap<string, boolean>, lerpFactor?: number) => boolean;
+  /** 读取车库门 3D 门板当前真实物理开度（0..1，用于引擎侧备车预温安全硬门禁） */
+  getGarageDoorActualOpenFraction: (openingId?: string) => number;
+  /** 读取全部车库车辆的 3D 门洞体积占用与到位状态（供引擎侧防早闭与防早报 parked_home） */
+  getVehicleDoorwayStatuses: () => VehiclePhysicalDoorwayStatus[];
+  /** 按门窗开合状态平滑驱动 3D 门扇/窗扇旋转与车库门沿顶轨垂直升降（返回是否仍在动画过渡中） */
+  syncOpeningStates: (
+    openByOpeningId: ReadonlyMap<string, boolean | number>,
+    lerpFactor?: number
+  ) => boolean;
+  /** 平滑驱动车库车辆进出库位、车轮随位移同步旋转与迎宾大灯/尾灯发光状态（返回是否仍在行驶动画中） */
+  syncVehicleStates: (
+    vehicles: ReadonlyArray<{
+      itemId: string;
+      presence: 'parked_home' | 'arriving' | 'departing' | 'away';
+      headlightsOn: boolean;
+      cabinPrecondition: 'off' | 'cooling' | 'heating';
+      drivewayOffsetM?: number;
+    }>,
+    dtSec?: number,
+    snapImmediate?: boolean
+  ) => boolean;
+  /** 同步壁挂式 EV 充电桩状态呼吸光环颜色与强度 */
+  syncEvChargerStates: (
+    chargers: ReadonlyArray<{
+      itemId: string;
+      connected: boolean;
+      charging: boolean;
+      powerKw: number;
+    }>,
+    elapsedSec?: number
+  ) => void;
   /** 3D 落定静态合批开关：在 p >= 0.96 全屋成型态按材质跨件合批为 ~15 个 Draw Calls，滚回演进态即时恢复单件动画 */
   setSettledBatchEnabled?: (enabled: boolean) => void;
   /** 返回当前场景中已成功热替换为外部 GLB 的实体数 */
@@ -192,6 +249,8 @@ const DEVICE_ASSET_IDS = new Set([
   'toilet_standard',
   'shower_set',
   'shower_enclosure',
+  'ev_charger_wallbox',
+  'car_sedan',
 ]);
 
 const INTERACTIVE_SMART_APPLIANCE_IDS = new Set([
@@ -202,6 +261,7 @@ const INTERACTIVE_SMART_APPLIANCE_IDS = new Set([
   'air_purifier',
   'toilet_standard',
   'shower_set',
+  'ev_charger_wallbox',
 ]);
 
 /** 仅允许真正有状态/可控制的智能硬件与机电设备在 3D 视口可点击，家具床桌柜子等软装不可点击 */
@@ -299,7 +359,8 @@ function isProtectedEmbeddedMesh(obj: THREE.Mesh): boolean {
   return Boolean(
     obj.userData?.isEmbeddedLightStrip ||
       obj.userData?.isEmbeddedLightHousing ||
-      obj.userData?.isShowcaseFrame
+      obj.userData?.isShowcaseFrame ||
+      obj.userData?.isDynamicPart
   );
 }
 
@@ -502,6 +563,7 @@ function applyCategoryMaterialTheme(
       const chromeMat = materials.get('sanitaryMetal');
       root.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        if (obj.material === chromeMat || obj.material === furnSoftMat) return;
         obj.material = accentSrc.has(obj.material as THREE.Material) ? chromeMat : ceramicMat;
       });
       return group;
@@ -569,6 +631,13 @@ function applyCategoryMaterialTheme(
   // =========================================================================
   // C. 设备/灯具/卫浴品类（按具体产品品类分配完全独立材质；灯具灯罩按房间克隆独立发光实例）
   // =========================================================================
+  if (
+    asset.id === 'car_sedan' ||
+    asset.id === 'ev_charger_wallbox' ||
+    asset.id === 'wall_boiler'
+  ) {
+    return group;
+  }
   if (LIGHTING_ASSET_IDS.has(asset.id)) {
     // 顶面主灯轻量化微透处理：避免在无顶板鸟瞰剖切视角下过于抢眼或投下硬影
     const lightMetal =
@@ -723,6 +792,44 @@ export interface BuildThreeFloorPlanOptions {
   }) => void;
 }
 
+/**
+ * 严格按最近车库门洞的室内法向推导车辆入库方向（世界 2D 单位向量 [nx, nz]：门洞 → 车库室内）。
+ * 离家出库方向恒为 -inwardNormal2D（车库室内 → 穿过门洞驶向库外车道），与车身车头朝内或朝外无关。
+ */
+export function resolveVehicleInwardNormal2D(
+  compiled: CompiledFloorPlan,
+  itemXMm: number,
+  itemYMm: number,
+  fallbackRotationRad: number
+): [number, number] {
+  const wallById = new Map(compiled.spec.walls.map((w) => [w.id, w]));
+  let bestNormal: [number, number] | null = null;
+  let bestDistSq = Number.POSITIVE_INFINITY;
+
+  for (const opening of compiled.spec.openings) {
+    if (opening.type !== 'garage_door') continue;
+    const hostWall = wallById.get(opening.wallId);
+    if (!hostWall) continue;
+    const wallGeo = getWallGeometry(hostWall, compiled.standards);
+    const orient = resolveGarageDoorOrientation(
+      opening,
+      wallGeo,
+      compiled.spec.rooms,
+      compiled.boundsMm
+    );
+    const dx = itemXMm - orient.openingCenterMm[0];
+    const dy = itemYMm - orient.openingCenterMm[1];
+    const dSq = dx * dx + dy * dy;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestNormal = orient.inwardNormal2D;
+    }
+  }
+
+  if (bestNormal) return bestNormal;
+  return [Math.sin(fallbackRotationRad), Math.cos(fallbackRotationRad)];
+}
+
 /** 第二阶段（Three.js）：构建完整 3D 白模场景树，并按「设备 / 柜体 / 家居」三类自动分配材质 */
 export function buildThreeFloorPlan(
   compiled: CompiledFloorPlan,
@@ -761,6 +868,70 @@ export function buildThreeFloorPlan(
   };
   const itemOverrideMaterials = new Map<string, THREE.Material[]>();
   const glassMat = materials.get('glass');
+
+  // 索引全部车库门枢轴与运动学，用于「车等门让开、门等车清空」双向物理互锁
+  const garageDoorPivots = new Map<
+    string,
+    { pivot: THREE.Object3D; kin: GarageDoorKinematics }
+  >();
+  architecture.group.traverse((obj) => {
+    if (obj.userData?.openingPivot === true && obj.userData?.openingKind === 'garage_door') {
+      const openingId = obj.userData.openingId as string | undefined;
+      const kin = obj.userData.garageKinematics as GarageDoorKinematics | undefined;
+      if (openingId && kin) {
+        garageDoorPivots.set(openingId, { pivot: obj, kin });
+      }
+    }
+  });
+  const vehicleDoorStatuses = new Map<string, VehiclePhysicalDoorwayStatus>();
+
+  const findNearestGarageDoorPivot = (itemXMm: number, itemYMm: number) => {
+    let best: { openingId: string; pivot: THREE.Object3D; kin: GarageDoorKinematics } | null = null;
+    let bestDistSq = Number.POSITIVE_INFINITY;
+    for (const [openingId, entry] of garageDoorPivots.entries()) {
+      const dx = itemXMm - entry.kin.openingCenterMm[0];
+      const dy = itemYMm - entry.kin.openingCenterMm[1];
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = { openingId, pivot: entry.pivot, kin: entry.kin };
+      }
+    }
+    return best;
+  };
+
+  /** 计算车辆本体（不含叠加光效）的实时世界 3D 包围盒 */
+  const computeCarBodyWorldBox = (holder: THREE.Group): THREE.Box3 => {
+    holder.updateMatrixWorld(true);
+    const body = holder.children[0] ?? holder;
+    return new THREE.Box3().setFromObject(body);
+  };
+
+  /**
+   * 实时 3D 体积相交判定：检查是否有任意车辆包围盒与门洞净空体积（完整结构墙厚 × 净宽 × 净高）相交。
+   * 绝不使用单平面中线或百分比近似，覆盖车头刚越过外墙 1mm 起的全程区间。
+   */
+  const inspectOpeningDoorwayOccupancy = (
+    openingId: string
+  ): { occupied: boolean; requiredOpenFrac: number } => {
+    const doorEntry = garageDoorPivots.get(openingId);
+    if (!doorEntry) return { occupied: false, requiredOpenFrac: 0 };
+    const doorwayBox = computeGarageDoorClearanceVolumeBox3(doorEntry.pivot, 0.02);
+    if (doorwayBox.isEmpty()) return { occupied: false, requiredOpenFrac: 0 };
+
+    let occupied = false;
+    let requiredOpenFrac = 0;
+    for (const [, entry] of itemGroups.entries()) {
+      if (entry.resolved.asset.id !== 'car_sedan') continue;
+      const carBox = computeCarBodyWorldBox(entry.group);
+      if (!carBox.isEmpty() && carBox.intersectsBox(doorwayBox)) {
+        occupied = true;
+        const req = computeGarageDoorClearanceFraction(doorEntry.kin, carBox.max.y, 0.08);
+        if (req > requiredOpenFrac) requiredOpenFrac = req;
+      }
+    }
+    return { occupied, requiredOpenFrac };
+  };
   const sanitaryMetalMat = materials.get('sanitaryMetal');
   const woodLightMat = materials.get('woodLight');
 
@@ -998,8 +1169,11 @@ export function buildThreeFloorPlan(
       if (architecture.group.visible) {
         collectVisibleMeshes(architecture.group);
       }
-      for (const { group } of itemGroups.values()) {
+      for (const { group, resolved } of itemGroups.values()) {
         if (!group.visible) continue;
+        if (resolved.asset.id === 'car_sedan' || resolved.asset.id === 'ev_charger_wallbox') {
+          continue;
+        }
         // 包含所有可见资产主体网格；源网格切至 Layer 2 跳过 WebGL 绘制同时保持 Raycaster 100% 可点击拾取！
         collectVisibleMeshes(group);
       }
@@ -1281,6 +1455,49 @@ export function buildThreeFloorPlan(
       });
       return list;
     },
+    getGarageDoorActualOpenFraction(openingId) {
+      let maxFrac = 0;
+      architecture.group.traverse((obj) => {
+        if (obj.userData?.openingPivot !== true || obj.userData?.openingKind !== 'garage_door') {
+          return;
+        }
+        if (openingId && obj.userData.openingId !== openingId) return;
+        const frac = typeof obj.userData.openFraction === 'number' ? obj.userData.openFraction : 0;
+        if (frac > maxFrac) maxFrac = frac;
+      });
+      return maxFrac;
+    },
+    getVehicleDoorwayStatuses() {
+      const list: VehiclePhysicalDoorwayStatus[] = [];
+      for (const [itemId, entry] of itemGroups.entries()) {
+        if (entry.resolved.asset.id !== 'car_sedan') continue;
+        const existing = vehicleDoorStatuses.get(itemId);
+        if (existing) {
+          list.push(existing);
+          continue;
+        }
+        const nearestDoor = findNearestGarageDoorPivot(entry.resolved.xMm, entry.resolved.yMm);
+        let inDoorway = false;
+        if (nearestDoor) {
+          const doorwayBox = computeGarageDoorClearanceVolumeBox3(nearestDoor.pivot, 0.02);
+          inDoorway = computeCarBodyWorldBox(entry.group).intersectsBox(doorwayBox);
+        }
+        const prog =
+          typeof entry.group.userData.vehicleDriveProgress === 'number'
+            ? (entry.group.userData.vehicleDriveProgress as number)
+            : 0;
+        list.push({
+          itemId,
+          openingId: nearestDoor?.openingId ?? null,
+          inDoorway,
+          waitingForDoor: Boolean(entry.group.userData.waitingForGarageDoor),
+          driveProgress: prog,
+          settledHome: !inDoorway && prog <= 0.005,
+          settledAway: !inDoorway && prog >= 0.995,
+        });
+      }
+      return list;
+    },
     syncOpeningStates(openByOpeningId, lerpFactor = 0.16) {
       let moving = false;
       let changed = false;
@@ -1288,7 +1505,46 @@ export function buildThreeFloorPlan(
         if (obj.userData?.openingPivot !== true) return;
         const openingId = obj.userData.openingId as string | undefined;
         if (!openingId || !openByOpeningId.has(openingId)) return;
-        const isOpen = Boolean(openByOpeningId.get(openingId));
+        const rawVal = openByOpeningId.get(openingId);
+
+        // 分段式电动卷帘车库门：沿顶轨垂直升起并水平后滑收折，严禁绕 Y 轴平开
+        // 实时 3D 体积互锁（无下探）：若任意车身 3D 包围盒与门洞净空体积（含完整墙厚）相交，
+        // 门板严格保持当前开度（或抬升至安全净空），绝不下探压车、绝不关门夹车。
+        if (obj.userData.openingKind === 'garage_door') {
+          const requestedTargetFrac =
+            typeof rawVal === 'number'
+              ? Math.max(0, Math.min(1, rawVal))
+              : rawVal
+                ? 1
+                : 0;
+          const curFrac =
+            typeof obj.userData.openFraction === 'number' ? obj.userData.openFraction : 0;
+          let targetFrac = requestedTargetFrac;
+          if (requestedTargetFrac < curFrac) {
+            const occ = inspectOpeningDoorwayOccupancy(openingId);
+            if (occ.occupied) {
+              // 占用时保持当前开度不做下探；若当前开度低于安全净空则立即升回安全净空
+              targetFrac = Math.max(curFrac, occ.requiredOpenFrac);
+            }
+          }
+          const diff = targetFrac - curFrac;
+          if (Math.abs(diff) > 0.004) {
+            const nextFrac = curFrac + diff * Math.max(0.04, Math.min(1, lerpFactor));
+            applyGarageDoorOpenFraction(obj, nextFrac);
+            moving = true;
+            changed = true;
+          } else if (curFrac !== targetFrac) {
+            applyGarageDoorOpenFraction(obj, targetFrac);
+            changed = true;
+          }
+          if (targetFrac > requestedTargetFrac + 0.001) {
+            // 门正在等待车身完全离开门洞净空体积后再继续闭合
+            moving = true;
+          }
+          return;
+        }
+
+        const isOpen = typeof rawVal === 'number' ? rawVal > 0.05 : Boolean(rawVal);
         const closedRad = (obj.userData.closedRad as number) ?? 0;
         const openRad = (obj.userData.openRad as number) ?? 0.6;
         const targetRad = isOpen ? openRad : closedRad;
@@ -1306,6 +1562,230 @@ export function buildThreeFloorPlan(
         clearSettledBatch();
       }
       return moving;
+    },
+    syncVehicleStates(vehicles, dtSec = 0.016, snapImmediate = false) {
+      let moving = false;
+      const safeDt = Math.max(0.001, Math.min(0.1, Number.isFinite(dtSec) ? dtSec : 0.016));
+      for (const v of vehicles) {
+        const entry = itemGroups.get(v.itemId);
+        if (!entry) continue;
+        const holder = entry.group;
+        const baseX = mm(entry.resolved.xMm);
+        const baseY = mm(entry.resolved.elevationMm);
+        const baseZ = mm(entry.resolved.yMm);
+        const rot = entry.resolved.rotationRad;
+        // 严格按门洞室内法向推导车辆入库方向（+inwardNormal 入库、-inwardNormal 穿门出库至车道），
+        // 彻底解耦车身朝向（无论车头朝内或朝外，均与门洞法向和门板收折方向 100% 一致）
+        const [inwardX, inwardZ] = resolveVehicleInwardNormal2D(
+          compiled,
+          entry.resolved.xMm,
+          entry.resolved.yMm,
+          rot
+        );
+        holder.userData.driveInwardNormal2D = [inwardX, inwardZ];
+        const fwdX = Math.sin(rot);
+        const fwdZ = Math.cos(rot);
+        // 用车辆本体模型真实包围盒读取物理车顶高度与沿行进轴前后悬伸（兼容任意造型或 GLB 热替换）
+        const carModelForBounds = holder.children[0];
+        let carTopYM = baseY + mm(entry.resolved.size.height);
+        let frontOutwardExtentM =
+          Math.abs(inwardX * fwdX + inwardZ * fwdZ) * (mm(entry.resolved.size.depth) * 0.5) +
+          Math.abs(inwardX * fwdZ - inwardZ * fwdX) * (mm(entry.resolved.size.width) * 0.5);
+        let rearOutwardExtentM = frontOutwardExtentM;
+        if (carModelForBounds) {
+          let cachedBounds = holder.userData.carPhysicalBounds as
+            | { topYM: number; outMaxM: number; outMinM: number }
+            | undefined;
+          if (!cachedBounds) {
+            const savedPos = holder.position.clone();
+            holder.position.set(baseX, baseY, baseZ);
+            holder.updateMatrixWorld(true);
+            const rawBox = new THREE.Box3().setFromObject(carModelForBounds);
+            holder.position.copy(savedPos);
+            holder.updateMatrixWorld(true);
+            // 计算 8 个包围盒顶点相对 (baseX, baseZ) 沿室外方向 (-inwardNormal2D) 的精确投影极值
+            let outMaxM = -Number.POSITIVE_INFINITY;
+            let outMinM = Number.POSITIVE_INFINITY;
+            for (const cx of [rawBox.min.x, rawBox.max.x]) {
+              for (const cz of [rawBox.min.z, rawBox.max.z]) {
+                const proj = -((cx - baseX) * inwardX + (cz - baseZ) * inwardZ);
+                if (proj > outMaxM) outMaxM = proj;
+                if (proj < outMinM) outMinM = proj;
+              }
+            }
+            cachedBounds = {
+              topYM: Number.isFinite(rawBox.max.y) ? rawBox.max.y : carTopYM,
+              outMaxM: Number.isFinite(outMaxM) ? outMaxM : frontOutwardExtentM,
+              outMinM: Number.isFinite(outMinM) ? outMinM : -rearOutwardExtentM,
+            };
+            holder.userData.carPhysicalBounds = cachedBounds;
+          }
+          carTopYM = cachedBounds.topYM;
+          frontOutwardExtentM = Math.max(0.2, cachedBounds.outMaxM);
+          rearOutwardExtentM = Math.max(0.2, -cachedBounds.outMinM);
+        }
+
+        const nearestDoor = findNearestGarageDoorPivot(entry.resolved.xMm, entry.resolved.yMm);
+        let awayOffsetM = v.drivewayOffsetM ?? 6.4;
+        let waitInsideProgress = 0;
+        let waitOutsideProgress = 1;
+        let requiredOpenFrac = 0;
+        let actualDoorFrac = 1;
+
+        if (nearestDoor) {
+          const { kin, pivot: doorPivot } = nearestDoor;
+          actualDoorFrac =
+            typeof doorPivot.userData.openFraction === 'number'
+              ? doorPivot.userData.openFraction
+              : 0;
+          // 严格按门板运动学反解：确保门板最底缘 >= 实测车顶 + 80mm 安全余量后才放行穿门
+          requiredOpenFrac = computeGarageDoorClearanceFraction(kin, carTopYM, 0.08);
+          // 从停稳车位中心沿室外方向 (-inwardNormal2D) 到门洞墙中线的距离 = (openingCenter - base) · (-inwardNormal2D) = (base - openingCenter) · inwardNormal2D
+          const wallCenterOutwardM =
+            (baseX - mm(kin.openingCenterMm[0])) * inwardX +
+            (baseZ - mm(kin.openingCenterMm[1])) * inwardZ;
+          // 门洞净空体积沿室内/室外边界严格覆盖完整结构墙厚（如 560mm/240mm）∪ 门框 ∪ 门板
+          const doorInnerFaceM = wallCenterOutwardM - kin.doorwayVolumeInwardM;
+          const doorOuterFaceM = wallCenterOutwardM + kin.doorwayVolumeOutwardM;
+          // 车头/车尾朝门侧距门洞净空区内缘 ≥ 120mm 时为门内等候线；朝内侧距外墙面 ≥ 160mm 时为门外等候线
+          const waitInsideShiftM = Math.max(0, doorInnerFaceM - frontOutwardExtentM - 0.12);
+          const waitOutsideShiftM = Math.max(
+            waitInsideShiftM + 0.5,
+            doorOuterFaceM + rearOutwardExtentM + 0.16
+          );
+          // 保证 progress=1（库外待命位）在任意墙厚（含 560mm 厚外墙）下均完整停在门洞外 ≥350mm
+          awayOffsetM = Math.max(awayOffsetM, waitOutsideShiftM + 0.35);
+          waitInsideProgress = waitInsideShiftM / awayOffsetM;
+          waitOutsideProgress = waitOutsideShiftM / awayOffsetM;
+          holder.userData.doorInterlockRequiredFrac = requiredOpenFrac;
+        }
+
+        // 0 = 停稳在车库车位内；1 = 停至库外车道待命位（沿 -inwardNormal 穿过车库门洞）
+        const targetProgress =
+          v.presence === 'away' || v.presence === 'departing' ? 1 : 0;
+        if (typeof holder.userData.vehicleDriveProgress !== 'number') {
+          // 首次同步按真实物理起点初始化：departing 从库内 (0) 起步，arriving 从库外车道 (1) 驶入
+          holder.userData.vehicleDriveProgress =
+            v.presence === 'away' || v.presence === 'arriving' ? 1 : 0;
+        }
+        // 当车辆已在库内停稳 (0) 后再次收到 arriving 指令（例如演示「车辆回家」），先平滑置于库外车道起点 (1) 完整演播驶入
+        if (
+          v.presence === 'arriving' &&
+          holder.userData.lastVehiclePresence !== 'arriving' &&
+          (holder.userData.vehicleDriveProgress as number) < 0.1
+        ) {
+          holder.userData.vehicleDriveProgress = 1;
+        }
+        holder.userData.lastVehiclePresence = v.presence;
+        const prevProgress = holder.userData.vehicleDriveProgress as number;
+        let nextProgress = prevProgress;
+        let waitingForDoor = false;
+
+        if (snapImmediate) {
+          nextProgress = targetProgress;
+        } else {
+          // 正向物理互锁（车等门让开）：门板未抬升至 >= requiredOpenFrac 时，严禁车身跨入门洞危险区
+          let effectiveTarget = targetProgress;
+          if (nearestDoor && actualDoorFrac < requiredOpenFrac) {
+            if (targetProgress < prevProgress && prevProgress >= waitOutsideProgress - 0.002) {
+              // 入库：车停在门外 waitOutsideProgress 等候，绝不提前穿门撞板
+              effectiveTarget = Math.max(targetProgress, waitOutsideProgress);
+              if (effectiveTarget > targetProgress + 0.001) waitingForDoor = true;
+            } else if (targetProgress > prevProgress && prevProgress <= waitInsideProgress + 0.002) {
+              // 出库：车停在门内 waitInsideProgress 等候，待门让开后再驶出
+              effectiveTarget = Math.min(targetProgress, waitInsideProgress);
+              if (effectiveTarget < targetProgress - 0.001) waitingForDoor = true;
+            }
+          }
+
+          const diff = effectiveTarget - prevProgress;
+          if (Math.abs(diff) > 0.002) {
+            const speedPerSec = v.presence === 'away' ? 1.25 : 0.62;
+            const step = Math.sign(diff) * Math.min(Math.abs(diff), speedPerSec * safeDt);
+            nextProgress = prevProgress + step;
+            moving = true;
+          } else {
+            nextProgress = effectiveTarget;
+          }
+          if (waitingForDoor) {
+            moving = true;
+          }
+        }
+
+        holder.userData.waitingForGarageDoor = waitingForDoor;
+        holder.userData.vehicleDriveProgress = nextProgress;
+        const prevShiftOut = prevProgress * awayOffsetM;
+        const nextShiftOut = nextProgress * awayOffsetM;
+        const prevWorldX = baseX - inwardX * prevShiftOut;
+        const prevWorldZ = baseZ - inwardZ * prevShiftOut;
+        const nextWorldX = baseX - inwardX * nextShiftOut;
+        const nextWorldZ = baseZ - inwardZ * nextShiftOut;
+        holder.position.set(nextWorldX, baseY, nextWorldZ);
+
+        // 更新该车的实时 3D 门洞净空体积占用与到位状态（严格基于 carWorldBox ∩ doorwayVolumeBox）
+        let inDoorway = false;
+        if (nearestDoor) {
+          const doorwayBox = computeGarageDoorClearanceVolumeBox3(nearestDoor.pivot, 0.02);
+          inDoorway = computeCarBodyWorldBox(holder).intersectsBox(doorwayBox);
+        }
+        holder.userData.inDoorwayVolume = inDoorway;
+        vehicleDoorStatuses.set(v.itemId, {
+          itemId: v.itemId,
+          openingId: nearestDoor?.openingId ?? null,
+          inDoorway,
+          waitingForDoor,
+          driveProgress: nextProgress,
+          settledHome: !inDoorway && nextProgress <= 0.005,
+          settledAway: !inDoorway && nextProgress >= 0.995,
+        });
+
+        // 同步车轮按实际位移沿车身局部前向投影旋转（无论车头朝内或朝外均零滑动、零反向）
+        const moveDx = nextWorldX - prevWorldX;
+        const moveDz = nextWorldZ - prevWorldZ;
+        const signedForwardMeters = moveDx * fwdX + moveDz * fwdZ;
+        const carModel = holder.children[0];
+        if (carModel) {
+          const wheels = carModel.userData.wheelMeshes as THREE.Object3D[] | undefined;
+          const wheelR = (carModel.userData.wheelRadiusM as number | undefined) ?? 0.34;
+          if (wheels && Math.abs(signedForwardMeters) > 1e-5) {
+            const dAngle = signedForwardMeters / Math.max(0.18, wheelR);
+            for (const w of wheels) {
+              w.rotation.x += dAngle;
+            }
+          }
+          const hlMat = carModel.userData.headlightMaterial as THREE.MeshStandardMaterial | undefined;
+          const tlMat = carModel.userData.taillightMaterial as THREE.MeshStandardMaterial | undefined;
+          if (hlMat) {
+            const hlActive = v.headlightsOn || v.presence === 'arriving' || v.cabinPrecondition !== 'off';
+            hlMat.emissiveIntensity = v.headlightsOn || v.presence === 'arriving' ? 2.4 : hlActive ? 1.15 : 0.22;
+          }
+          if (tlMat) {
+            const tlActive = v.presence === 'departing' || v.headlightsOn || v.cabinPrecondition !== 'off';
+            tlMat.emissiveIntensity = v.presence === 'departing' ? 2.6 : tlActive ? 1.1 : 0.2;
+          }
+        }
+      }
+      return moving;
+    },
+    syncEvChargerStates(chargers, elapsedSec = 0) {
+      for (const ch of chargers) {
+        const entry = itemGroups.get(ch.itemId);
+        if (!entry) continue;
+        const model = entry.group.children[0];
+        const ringMat = model?.userData?.statusRingMaterial as THREE.MeshStandardMaterial | undefined;
+        if (!ringMat) continue;
+        if (ch.charging && ch.powerKw > 0) {
+          const pulse = 0.72 + 0.28 * Math.sin(elapsedSec * 3.4);
+          ringMat.color.setHex(0x34f5b8);
+          ringMat.emissive.setHex(0x22e5a8);
+          ringMat.emissiveIntensity = 1.65 * pulse;
+        } else {
+          // 停充后指示发光完全熄灭（零蓝光/灰光残留），与 ev_charger(false) 断电语义严格一致
+          ringMat.color.setHex(0x1e2430);
+          ringMat.emissive.setHex(0x000000);
+          ringMat.emissiveIntensity = 0;
+        }
+      }
     },
     setSettledBatchEnabled(enabled) {
       setSettledBatchEnabledInternal(enabled);
@@ -1327,6 +1807,14 @@ export function buildThreeFloorPlan(
       embeddedStrips.length = 0;
       embeddedHardwareMats.housing.dispose();
       embeddedHardwareMats.showcaseFrame.dispose();
+      for (const { group } of itemGroups.values()) {
+        for (const child of group.children) {
+          const owned = child.userData?.ownedMaterials as THREE.Material[] | undefined;
+          if (owned) {
+            for (const m of owned) m.dispose();
+          }
+        }
+      }
       for (const list of itemOverrideMaterials.values()) {
         list.forEach((m) => m.dispose());
       }

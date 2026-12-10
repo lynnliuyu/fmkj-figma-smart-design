@@ -362,6 +362,34 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 <strong>{securityBadge.text}</strong>
               </span>
             </div>
+
+            {!isShareView &&
+              !isHostEmbedded &&
+              demos.some((d) => d.meta.id === 'reference_residence_110') &&
+              demos.some((d) => d.meta.id === 'villa_garage_180') && (
+                <div
+                  className="glass-pill mood-switcher"
+                  data-slot="twin3d-plan-switcher"
+                  role="group"
+                  aria-label="切换样板户型"
+                  title="一键切换 110㎡ 现代平层 ↔ 180㎡ 双车位人车家别墅"
+                >
+                  <button
+                    type="button"
+                    className={`mood-btn ${activeDemoId === 'reference_residence_110' ? 'active' : ''}`}
+                    onClick={() => onSelectDemo('reference_residence_110')}
+                  >
+                    110㎡ 平层
+                  </button>
+                  <button
+                    type="button"
+                    className={`mood-btn ${activeDemoId === 'villa_garage_180' ? 'active' : ''}`}
+                    onClick={() => onSelectDemo('villa_garage_180')}
+                  >
+                    180㎡ 别墅
+                  </button>
+                </div>
+              )}
           </div>
         )}
 

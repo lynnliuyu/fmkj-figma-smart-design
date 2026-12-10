@@ -82,8 +82,8 @@ describe('Issue #322 deep fusion: wall clipping, 34 devices, Wi-Fi & quote stage
   });
 
   it('materializes all 34 Eevee device types into dedicated 3D MEP hardware without missing assets or switch_double fallback for touch-panel', () => {
-    expect(EEVEE_DEVICE_SPECS).toHaveLength(34);
-    expect(new Set(EEVEE_DEVICE_TYPE_VALUES).size).toBe(34);
+    expect(EEVEE_DEVICE_SPECS).toHaveLength(36);
+    expect(new Set(EEVEE_DEVICE_TYPE_VALUES).size).toBe(36);
 
     const payload: EeveeProjectTwinPayload = {
       projectId: 'proj_all_34',
@@ -114,8 +114,8 @@ describe('Issue #322 deep fusion: wall clipping, 34 devices, Wi-Fi & quote stage
     };
 
     const compiledEevee = compileEeveeProjectToFloorPlan(payload);
-    expect(compiledEevee.summary.totalPoints).toBe(34);
-    expect(compiledEevee.summary.projectedItemCount).toBe(34);
+    expect(compiledEevee.summary.totalPoints).toBe(36);
+    expect(compiledEevee.summary.projectedItemCount).toBe(36);
 
     const panelItem = compiledEevee.plan.items.find((i) => i.id === 'eevee_pt_pt_touch-panel');
     expect(panelItem?.assetId).toBe('smart_control_panel');

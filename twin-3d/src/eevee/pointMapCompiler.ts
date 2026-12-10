@@ -181,26 +181,38 @@ export interface CompiledEeveeProjectResult {
   };
 }
 
-/** 将 Eevee `src/lib/area-types.ts` 17 种区域类型映射到 3D 引擎 RoomType */
+/** 将 Eevee `src/lib/area-types.ts` 区域类型映射到 3D 引擎 RoomType（含别墅 6 新房型及俄/中关键词兜底） */
 export function mapEeveeAreaTypeToRoomType(areaType: string, roomName = ''): RoomType {
   const lower = areaType.toLowerCase();
+  if (lower === 'garage') return 'garage';
+  if (lower === 'terrace') return 'terrace';
+  if (lower === 'porch') return 'porch';
+  if (lower === 'laundry') return 'laundry';
+  if (lower === 'utility') return 'utility';
+  if (lower === 'closet') return 'closet';
   if (lower === 'entrance') return 'entry';
   if (lower === 'living') return 'living';
   if (lower === 'dining') return 'dining';
   if (lower === 'kitchen') return 'kitchen';
   if (lower === 'bathroom') return 'bathroom';
   if (lower === 'balcony') return 'balcony';
-  if (lower === 'corridor' || lower === 'stairs' || lower === 'closet') return 'hallway';
-  if (lower === 'utility') return 'balcony';
+  if (lower === 'corridor' || lower === 'stairs') return 'hallway';
   if (lower === 'study' || lower === 'theater' || lower === 'leisure') return 'study';
   if (lower === 'bedroom') {
     return /主卧|套房|master/i.test(roomName) ? 'master_bedroom' : 'bedroom';
   }
   if (lower === 'kids') return 'bedroom';
+  // 多语种房名兜底（兼容俄文与中文别墅平面图）
+  if (/车库|гараж|garage/i.test(roomName)) return 'garage';
+  if (/露台|庭院|веранд|террас|terrace|veranda/i.test(roomName)) return 'terrace';
+  if (/门廊|入户廊|крыльц|porch/i.test(roomName)) return 'porch';
+  if (/洗衣|家政|постироч|laundry/i.test(roomName)) return 'laundry';
+  if (/锅炉|设备间|机房|котельн|boiler|utility/i.test(roomName)) return 'utility';
+  if (/衣帽间|储衣|гардероб|closet|wardrobe/i.test(roomName)) return 'closet';
   return 'living';
 }
 
-const WET_AREA_TYPES = new Set<RoomType>(['bathroom', 'kitchen', 'balcony']);
+const WET_AREA_TYPES = new Set<RoomType>(['bathroom', 'kitchen', 'laundry']);
 
 function computeWallBoundsMm(walls: WallSpec[]): {
   minX: number;

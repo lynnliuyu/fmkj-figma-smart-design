@@ -245,6 +245,45 @@ export function discoverEntitySlots(
     );
   }
 
+  for (const gd of smartState.garageDoors) {
+    slots.push(
+      withBinding({
+        twinEntityId: gd.id,
+        domain: 'garage_door',
+        roomId: gd.roomId,
+        roomName: roomNameMap.get(gd.roomId) ?? gd.roomId,
+        name: gd.name,
+        capabilities: ['open_percent'],
+      })
+    );
+  }
+
+  for (const ev of smartState.evChargers) {
+    slots.push(
+      withBinding({
+        twinEntityId: ev.id,
+        domain: 'ev_charger',
+        roomId: ev.roomId,
+        roomName: roomNameMap.get(ev.roomId) ?? ev.roomId,
+        name: ev.name,
+        capabilities: ['charging_on_off', 'power_kw', 'soc_pct'],
+      })
+    );
+  }
+
+  for (const v of smartState.vehicles) {
+    slots.push(
+      withBinding({
+        twinEntityId: v.id,
+        domain: 'vehicle',
+        roomId: v.roomId,
+        roomName: roomNameMap.get(v.roomId) ?? v.roomId,
+        name: v.name,
+        capabilities: ['arrive', 'depart', 'cabin_precondition'],
+      })
+    );
+  }
+
   for (const r of compiled.spec.rooms) {
     slots.push(
       withBinding({

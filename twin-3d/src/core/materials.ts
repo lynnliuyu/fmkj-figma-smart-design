@@ -8,6 +8,9 @@ interface ThemePalette {
   floor: number;
   floorWood: number;
   floorWet: number;
+  floorGarage: number;
+  floorDeck: number;
+  floorPorch: number;
   plinth: number;
   baseboard: number;
   windowFrame: number;
@@ -74,6 +77,9 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     floor: 0x625d56,
     floorWood: 0x7a624c,
     floorWet: 0x4c515a,
+    floorGarage: 0x484b52,
+    floorDeck: 0x866142,
+    floorPorch: 0x52565d,
     plinth: 0x1e2024,
     baseboard: 0x353330,
     // 窗框：落地/飘窗深烟熏钛灰铝 vs 厨卫功能窗浅阳极银铝
@@ -128,6 +134,9 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     floor: 0xb6b2aa,
     floorWood: 0xb09679,
     floorWet: 0x868c94,
+    floorGarage: 0x7f838a,
+    floorDeck: 0xa67c56,
+    floorPorch: 0x7a7e85,
     plinth: 0x47494d,
     baseboard: 0x636362,
     windowFrame: 0x545960,
@@ -176,6 +185,9 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     floor: 0xc9c4bb,
     floorWood: 0xc2a482,
     floorWet: 0x969ba3,
+    floorGarage: 0x8f949c,
+    floorDeck: 0xb88b61,
+    floorPorch: 0x898d94,
     plinth: 0x515358,
     baseboard: 0x6e6d6b,
     windowFrame: 0x52575e,
@@ -224,6 +236,9 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     floor: 0xc4b5a2,
     floorWood: 0xc49c74,
     floorWet: 0x8e867e,
+    floorGarage: 0x7e7a76,
+    floorDeck: 0xae7b4f,
+    floorPorch: 0x7d7874,
     plinth: 0x292421,
     baseboard: 0x4e4742,
     windowFrame: 0x4d4a49,
@@ -848,6 +863,309 @@ function createWetStoneTilePbrTextures(): FloorPbrTextureSet | null {
   };
 }
 
+/**
+ * 程序化生成车库「深暖灰防滑密封环氧 / 微水泥地坪」PBR 三通道贴图：
+ * - 512×512 覆盖 3.2m×3.2m（标准车位宽度模数），带细石英砂防滑颗粒、工业伸缩缝与车位引导线细节
+ * - 严格使用零外链 Canvas2D 程序化绘制
+ */
+function createGarageEpoxyPbrTextures(): FloorPbrTextureSet | null {
+  const size = 512;
+  const albedoPair = makeCanvasPair(size);
+  const roughPair = makeCanvasPair(size);
+  const bumpPair = makeCanvasPair(size);
+  if (!albedoPair || !roughPair || !bumpPair) return null;
+
+  const { canvas: aCanvas, ctx: aCtx } = albedoPair;
+  const { canvas: rCanvas, ctx: rCtx } = roughPair;
+  const { canvas: bCanvas, ctx: bCtx } = bumpPair;
+
+  aCtx.fillStyle = '#dde0e5';
+  aCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(168, 168, 168)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(206, 206, 206)';
+  bCtx.fillRect(0, 0, size, size);
+
+  const rand = createSeededRand(9137);
+
+  // 1) 微水泥自流平柔和云状色差斑块
+  for (let i = 0; i < 24; i++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const rad = 42 + rand() * 96;
+    const grad = aCtx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+    const tone = rand() > 0.5 ? 'rgba(255, 255, 255, 0.06)' : 'rgba(72, 78, 88, 0.065)';
+    grad.addColorStop(0, tone);
+    grad.addColorStop(1, 'rgba(180, 184, 192, 0)');
+    aCtx.fillStyle = grad;
+    aCtx.fillRect(0, 0, size, size);
+  }
+
+  // 2) 防滑石英彩砂细颗粒（赋予真实环氧地坪抓地质感）
+  for (let i = 0; i < 1200; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const pr = 0.8 + rand() * 1.5;
+    const roll = rand();
+    aCtx.fillStyle =
+      roll > 0.65
+        ? 'rgba(248, 250, 252, 0.14)'
+        : roll > 0.3
+          ? 'rgba(84, 90, 98, 0.13)'
+          : 'rgba(138, 130, 118, 0.10)';
+    aCtx.fillRect(px, py, pr, pr);
+
+    rCtx.fillStyle = roll > 0.5 ? 'rgba(148, 148, 148, 0.35)' : 'rgba(218, 218, 218, 0.35)';
+    rCtx.fillRect(px, py, pr, pr);
+
+    bCtx.fillStyle = roll > 0.5 ? 'rgba(228, 228, 228, 0.32)' : 'rgba(172, 172, 172, 0.30)';
+    bCtx.fillRect(px, py, pr, pr);
+  }
+
+  // 3) 精密分格伸缩缝（1.6m × 1.6m 工业切割缝）
+  const gridStep = size / 2;
+  const strokeJoints = (ctx: CanvasRenderingContext2D, color: string, width: number) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    for (let i = 0; i <= 2; i++) {
+      const pos = i * gridStep;
+      ctx.beginPath();
+      ctx.moveTo(pos, 0);
+      ctx.lineTo(pos, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, pos);
+      ctx.lineTo(size, pos);
+      ctx.stroke();
+    }
+  };
+  strokeJoints(aCtx, 'rgba(62, 68, 76, 0.42)', 2.0);
+  strokeJoints(rCtx, 'rgb(246, 246, 246)', 2.8);
+  strokeJoints(bCtx, 'rgb(96, 96, 96)', 2.4);
+
+  // 4) 车库双车位边界淡暖灰标线纹理暗示（沿车位纵轴方向）
+  aCtx.fillStyle = 'rgba(232, 236, 242, 0.28)';
+  aCtx.fillRect(8, 0, 5, size);
+  aCtx.fillRect(size - 13, 0, 5, size);
+  rCtx.fillStyle = 'rgb(138, 138, 138)';
+  rCtx.fillRect(8, 0, 5, size);
+  rCtx.fillRect(size - 13, 0, 5, size);
+
+  return {
+    map: configureFloorCanvasTexture(aCanvas, 3.2, THREE.SRGBColorSpace),
+    roughnessMap: configureFloorCanvasTexture(rCanvas, 3.2, THREE.NoColorSpace),
+    bumpMap: configureFloorCanvasTexture(bCanvas, 3.2, THREE.NoColorSpace),
+  };
+}
+
+/**
+ * 程序化生成户外露台「通长防腐柚木甲板」PBR 三通道贴图：
+ * - 512×512 覆盖 1.44m×1.44m（8 条纵向 180mm 宽防腐木条 + 清晰排水缝）
+ * - 严格贴合图纸 `15. Веранда` 纵向通长木甲板排布
+ */
+function createOutdoorDeckPbrTextures(): FloorPbrTextureSet | null {
+  const size = 512;
+  const albedoPair = makeCanvasPair(size);
+  const roughPair = makeCanvasPair(size);
+  const bumpPair = makeCanvasPair(size);
+  if (!albedoPair || !roughPair || !bumpPair) return null;
+
+  const { canvas: aCanvas, ctx: aCtx } = albedoPair;
+  const { canvas: rCanvas, ctx: rCtx } = roughPair;
+  const { canvas: bCanvas, ctx: bCtx } = bumpPair;
+
+  aCtx.fillStyle = '#e4d6c4';
+  aCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(206, 206, 206)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(212, 212, 212)';
+  bCtx.fillRect(0, 0, size, size);
+
+  const planks = 8;
+  const plankW = size / planks; // 64px -> 180mm
+
+  for (let col = 0; col < planks; col++) {
+    const rand = createSeededRand(7331 + col * 97);
+    const x = col * plankW;
+    const toneShift = Math.round((rand() - 0.5) * 24);
+    const baseR = Math.min(250, Math.max(195, 232 + toneShift));
+    const baseG = Math.min(242, Math.max(182, 216 + Math.round(toneShift * 0.85)));
+    const baseB = Math.min(230, Math.max(166, 198 + Math.round(toneShift * 0.72)));
+    const rVal = 192 + Math.round((rand() - 0.5) * 24);
+    const bVal = 208 + Math.round((rand() - 0.5) * 14);
+
+    aCtx.save();
+    aCtx.beginPath();
+    aCtx.rect(x, 0, plankW, size);
+    aCtx.clip();
+    aCtx.fillStyle = `rgb(${baseR}, ${baseG}, ${baseB})`;
+    aCtx.fillRect(x, 0, plankW, size);
+
+    rCtx.save();
+    rCtx.beginPath();
+    rCtx.rect(x, 0, plankW, size);
+    rCtx.clip();
+    rCtx.fillStyle = `rgb(${rVal}, ${rVal}, ${rVal})`;
+    rCtx.fillRect(x, 0, plankW, size);
+
+    bCtx.save();
+    bCtx.beginPath();
+    bCtx.rect(x, 0, plankW, size);
+    bCtx.clip();
+    bCtx.fillStyle = `rgb(${bVal}, ${bVal}, ${bVal})`;
+    bCtx.fillRect(x, 0, plankW, size);
+
+    // 纵向防腐木纤维纹理（沿 Y 方向拉丝）
+    for (let g = 0; g < 18; g++) {
+      const gx = x + 3 + rand() * (plankW - 6);
+      const dark = rand() > 0.35;
+      aCtx.strokeStyle = dark
+        ? `rgba(116, 82, 52, ${0.09 + rand() * 0.11})`
+        : `rgba(255, 245, 228, ${0.06 + rand() * 0.06})`;
+      aCtx.lineWidth = 0.8 + rand() * 1.4;
+      aCtx.beginPath();
+      aCtx.moveTo(gx, 0);
+      aCtx.quadraticCurveTo(gx + (rand() - 0.5) * 6, size * 0.5, gx + (rand() - 0.5) * 4, size);
+      aCtx.stroke();
+
+      bCtx.strokeStyle = dark ? 'rgba(176, 176, 176, 0.32)' : 'rgba(232, 232, 232, 0.25)';
+      bCtx.lineWidth = 1.0;
+      bCtx.beginPath();
+      bCtx.moveTo(gx, 0);
+      bCtx.lineTo(gx, size);
+      bCtx.stroke();
+    }
+
+    // 横向错缝对接线（每 1.44m 偶发 1 处木板端接）
+    const endJointY = ((col * 173 + 96) % (size - 80)) + 40;
+    aCtx.fillStyle = 'rgba(72, 48, 28, 0.45)';
+    aCtx.fillRect(x, endJointY, plankW, 2);
+    bCtx.fillStyle = 'rgb(88, 88, 88)';
+    bCtx.fillRect(x, endJointY, plankW, 2.5);
+
+    aCtx.restore();
+    rCtx.restore();
+    bCtx.restore();
+
+    // 纵向排水缝（清晰深凹槽）
+    aCtx.fillStyle = 'rgba(54, 36, 20, 0.72)';
+    aCtx.fillRect(x, 0, 3.2, size);
+    rCtx.fillStyle = 'rgb(255, 255, 255)';
+    rCtx.fillRect(x, 0, 3.8, size);
+    bCtx.fillStyle = 'rgb(52, 52, 52)';
+    bCtx.fillRect(x, 0, 3.8, size);
+  }
+
+  return {
+    map: configureFloorCanvasTexture(aCanvas, 1.44, THREE.SRGBColorSpace),
+    roughnessMap: configureFloorCanvasTexture(rCanvas, 1.44, THREE.NoColorSpace),
+    bumpMap: configureFloorCanvasTexture(bCanvas, 1.44, THREE.NoColorSpace),
+  };
+}
+
+/**
+ * 程序化生成室外门廊「火烧面深石材铺装」PBR 三通道贴图：
+ * - 512×512 覆盖 1.8m×1.8m（工字错缝 600×300mm 毛面玄武岩板材）
+ * - 高防滑粗糙度与清晰粗砺石材颗粒
+ */
+function createOutdoorPorchStonePbrTextures(): FloorPbrTextureSet | null {
+  const size = 512;
+  const albedoPair = makeCanvasPair(size);
+  const roughPair = makeCanvasPair(size);
+  const bumpPair = makeCanvasPair(size);
+  if (!albedoPair || !roughPair || !bumpPair) return null;
+
+  const { canvas: aCanvas, ctx: aCtx } = albedoPair;
+  const { canvas: rCanvas, ctx: rCtx } = roughPair;
+  const { canvas: bCanvas, ctx: bCtx } = bumpPair;
+
+  aCtx.fillStyle = '#dcdfe4';
+  aCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(240, 240, 240)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(202, 202, 202)';
+  bCtx.fillRect(0, 0, size, size);
+
+  const rows = 6;
+  const cols = 3;
+  const rowH = size / rows;
+  const colW = size / cols;
+
+  for (let row = 0; row < rows; row++) {
+    const offset = (row % 2) * (colW * 0.5);
+    for (let col = -1; col <= cols; col++) {
+      const rand = createSeededRand(5507 + row * 89 + (col + 2) * 31);
+      const x = col * colW + offset;
+      const y = row * rowH;
+      const v = 224 + Math.round((rand() - 0.5) * 20);
+      const rVal = 234 + Math.round((rand() - 0.5) * 14);
+      const bVal = 200 + Math.round((rand() - 0.5) * 18);
+
+      aCtx.save();
+      aCtx.beginPath();
+      aCtx.rect(x, y, colW, rowH);
+      aCtx.clip();
+      aCtx.fillStyle = `rgb(${v}, ${v + 1}, ${v + 3})`;
+      aCtx.fillRect(x, y, colW, rowH);
+
+      rCtx.save();
+      rCtx.beginPath();
+      rCtx.rect(x, y, colW, rowH);
+      rCtx.clip();
+      rCtx.fillStyle = `rgb(${rVal}, ${rVal}, ${rVal})`;
+      rCtx.fillRect(x, y, colW, rowH);
+
+      bCtx.save();
+      bCtx.beginPath();
+      bCtx.rect(x, y, colW, rowH);
+      bCtx.clip();
+      bCtx.fillStyle = `rgb(${bVal}, ${bVal}, ${bVal})`;
+      bCtx.fillRect(x, y, colW, rowH);
+
+      // 毛面火烧石材凹凸颗粒
+      for (let i = 0; i < 110; i++) {
+        const px = x + rand() * colW;
+        const py = y + rand() * rowH;
+        const pr = 1.0 + rand() * 1.8;
+        const light = rand() > 0.5;
+        aCtx.fillStyle = light ? 'rgba(255, 255, 255, 0.06)' : 'rgba(56, 60, 68, 0.09)';
+        aCtx.fillRect(px, py, pr, pr);
+        bCtx.fillStyle = light ? 'rgba(236, 236, 236, 0.35)' : 'rgba(154, 154, 154, 0.35)';
+        bCtx.fillRect(px, py, pr, pr);
+      }
+
+      aCtx.restore();
+      rCtx.restore();
+      bCtx.restore();
+
+      // 室外勾缝
+      aCtx.strokeStyle = 'rgba(58, 62, 68, 0.56)';
+      aCtx.lineWidth = 2.6;
+      aCtx.beginPath();
+      aCtx.rect(x, y, colW, rowH);
+      aCtx.stroke();
+
+      rCtx.strokeStyle = 'rgb(255, 255, 255)';
+      rCtx.lineWidth = 3.2;
+      rCtx.beginPath();
+      rCtx.rect(x, y, colW, rowH);
+      rCtx.stroke();
+
+      bCtx.strokeStyle = 'rgb(68, 68, 68)';
+      bCtx.lineWidth = 3.0;
+      bCtx.beginPath();
+      bCtx.rect(x, y, colW, rowH);
+      bCtx.stroke();
+    }
+  }
+
+  return {
+    map: configureFloorCanvasTexture(aCanvas, 1.8, THREE.SRGBColorSpace),
+    roughnessMap: configureFloorCanvasTexture(rCanvas, 1.8, THREE.NoColorSpace),
+    bumpMap: configureFloorCanvasTexture(bCanvas, 1.8, THREE.NoColorSpace),
+  };
+}
+
 /** 程序化生成细腻地毯编织肌理贴图（Node 环境下安全跳过） */
 function createWovenRugTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
@@ -1241,6 +1559,9 @@ export function createWhiteModelMaterials(
   const floorDrySet = createLargeSlabStonePbrTextures();
   const floorWoodSet = createHerringboneWoodPbrTextures();
   const floorWetSet = createWetStoneTilePbrTextures();
+  const floorGarageSet = createGarageEpoxyPbrTextures();
+  const floorDeckSet = createOutdoorDeckPbrTextures();
+  const floorPorchSet = createOutdoorPorchStonePbrTextures();
 
   // 三区实心精装地板：在任何主题与透视墙混合值下恒保持 transparent=false / opacity=1 / depthWrite=true
   const floorMat = new THREE.MeshStandardMaterial({
@@ -1294,12 +1615,66 @@ export function createWhiteModelMaterials(
     depthWrite: true,
   });
 
+  const floorGarageMat = new THREE.MeshStandardMaterial({
+    color: p.floorGarage,
+    ...(floorGarageSet
+      ? {
+          map: floorGarageSet.map,
+          roughnessMap: floorGarageSet.roughnessMap,
+          bumpMap: floorGarageSet.bumpMap,
+          bumpScale: 0.01,
+        }
+      : {}),
+    roughness: 0.52,
+    metalness: 0.04,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
+  });
+
+  const floorDeckMat = new THREE.MeshStandardMaterial({
+    color: p.floorDeck,
+    ...(floorDeckSet
+      ? {
+          map: floorDeckSet.map,
+          roughnessMap: floorDeckSet.roughnessMap,
+          bumpMap: floorDeckSet.bumpMap,
+          bumpScale: 0.016,
+        }
+      : {}),
+    roughness: 0.64,
+    metalness: 0.02,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
+  });
+
+  const floorPorchMat = new THREE.MeshStandardMaterial({
+    color: p.floorPorch,
+    ...(floorPorchSet
+      ? {
+          map: floorPorchSet.map,
+          roughnessMap: floorPorchSet.roughnessMap,
+          bumpMap: floorPorchSet.bumpMap,
+          bumpScale: 0.018,
+        }
+      : {}),
+    roughness: 0.78,
+    metalness: 0.03,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
+  });
+
   const map: Record<WhiteMaterialRole, THREE.Material> = {
     wall: wallMat,
     wallCutCap: wallMat,
     floor: floorMat,
     floorWood: floorWoodMat,
     floorWet: floorWetMat,
+    floorGarage: floorGarageMat,
+    floorDeck: floorDeckMat,
+    floorPorch: floorPorchMat,
     plinth: makeStd(p.plinth, 0.86, 0.03),
     baseboard: makeStd(p.baseboard, 0.82, 0.03),
     windowFrame: windowFrameMat,
@@ -1486,8 +1861,17 @@ export function createWhiteModelMaterials(
     setFurnitureTranslucency('rugFabric', 0.94);
     setFurnitureTranslucency('stoneCounter', 0.92);
 
-    // 硬性不透明不变量：三区精装地板与全屋实心门体在任意透视墙混合值下恒为 100% 实心
-    for (const solidMat of [floorMat, floorWoodMat, floorWetMat, doorEntryMat, doorInteriorMat]) {
+    // 硬性不透明不变量：六区精装地板与全屋实心门体在任意透视墙混合值下恒为 100% 实心
+    for (const solidMat of [
+      floorMat,
+      floorWoodMat,
+      floorWetMat,
+      floorGarageMat,
+      floorDeckMat,
+      floorPorchMat,
+      doorEntryMat,
+      doorInteriorMat,
+    ]) {
       solidMat.transparent = false;
       solidMat.opacity = 1;
       solidMat.depthWrite = true;
@@ -1512,6 +1896,9 @@ export function createWhiteModelMaterials(
       (map.floor as THREE.MeshStandardMaterial).color.setHex(next.floor);
       (map.floorWood as THREE.MeshStandardMaterial).color.setHex(next.floorWood);
       (map.floorWet as THREE.MeshStandardMaterial).color.setHex(next.floorWet);
+      (map.floorGarage as THREE.MeshStandardMaterial).color.setHex(next.floorGarage);
+      (map.floorDeck as THREE.MeshStandardMaterial).color.setHex(next.floorDeck);
+      (map.floorPorch as THREE.MeshStandardMaterial).color.setHex(next.floorPorch);
       (map.plinth as THREE.MeshStandardMaterial).color.setHex(next.plinth);
       (map.baseboard as THREE.MeshStandardMaterial).color.setHex(next.baseboard);
       windowFrameMat.color.setHex(next.windowFrame);
@@ -1569,6 +1956,9 @@ export function createWhiteModelMaterials(
       disposeFloorPbrSet(floorDrySet);
       disposeFloorPbrSet(floorWoodSet);
       disposeFloorPbrSet(floorWetSet);
+      disposeFloorPbrSet(floorGarageSet);
+      disposeFloorPbrSet(floorDeckSet);
+      disposeFloorPbrSet(floorPorchSet);
       rugTex?.dispose();
       stoneTex?.dispose();
       edgeLine.dispose();

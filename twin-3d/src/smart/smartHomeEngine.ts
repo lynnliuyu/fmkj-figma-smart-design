@@ -14,7 +14,9 @@ import type {
   SmartAcState,
   SmartApplianceState,
   SmartCurtainState,
+  SmartEvChargerState,
   SmartFloorHeatingZoneState,
+  SmartGarageDoorState,
   SmartHomeState,
   SmartLightState,
   SmartLightStripState,
@@ -23,6 +25,7 @@ import type {
   SmartScenePresetMeta,
   SmartSecurityState,
   SmartTvState,
+  SmartVehicleState,
 } from './smartHomeTypes';
 
 export const SMART_SCENE_PRESETS: SmartScenePresetMeta[] = [
@@ -82,6 +85,11 @@ export function recomputeTelemetry(state: SmartHomeState): SmartHomeState {
   }
   for (const cam of state.security.cameras) {
     if (cam.on) watts += 8;
+  }
+  for (const ch of state.evChargers) {
+    if (ch.charging && ch.powerKw > 0) {
+      watts += Math.round(ch.powerKw * 1000);
+    }
   }
 
   // 自动评估安防/环境告警（水浸/烟感 24h 告警；布防态下门窗异常开启触发入侵告警）
@@ -186,6 +194,9 @@ export function deriveSmartHomeState(
   const acs: SmartAcState[] = [];
   const floorHeating: SmartFloorHeatingZoneState[] = [];
   const tvs: SmartTvState[] = [];
+  const garageDoors: SmartGarageDoorState[] = [];
+  const evChargers: SmartEvChargerState[] = [];
+  const vehicles: SmartVehicleState[] = [];
   const locks: SmartLockState[] = [];
   const contacts: DoorWindowSensorState[] = [];
   const cameras: SecurityCameraState[] = [];
@@ -318,6 +329,28 @@ export function deriveSmartHomeState(
       continue;
     }
 
+    if (opening.type === 'garage_door') {
+      const garageRoom =
+        compiled.spec.rooms.find((r) => r.type === 'garage') ?? nearestRoom;
+      const gRoomId = garageRoom?.id ?? roomId;
+      garageDoors.push({
+        id: `garage_door_${opening.id}`,
+        openingId: opening.id,
+        roomId: gRoomId,
+        name: `${garageRoom?.name ?? '车库'}电动卷帘门`,
+        openPercent: 0,
+      });
+      contacts.push({
+        id: `contact_${opening.id}`,
+        roomId: gRoomId,
+        openingId: opening.id,
+        name: `${garageRoom?.name ?? '车库'}卷帘门磁`,
+        kind: 'door',
+        open: false,
+      });
+      continue;
+    }
+
     if (opening.type === 'interior_door') {
       contacts.push({
         id: `contact_${opening.id}`,
@@ -337,7 +370,19 @@ export function deriveSmartHomeState(
     ) {
       const dim = getOpeningDimensions(opening, compiled.standards);
       if (opening.type === 'standard_window' && dim.width < 1300) continue;
-      if (!nearestRoom || nearestRoom.type === 'kitchen' || nearestRoom.type === 'bathroom') continue;
+      if (
+        !nearestRoom ||
+        nearestRoom.type === 'kitchen' ||
+        nearestRoom.type === 'bathroom' ||
+        nearestRoom.type === 'garage' ||
+        nearestRoom.type === 'terrace' ||
+        nearestRoom.type === 'porch' ||
+        nearestRoom.type === 'laundry' ||
+        nearestRoom.type === 'utility' ||
+        nearestRoom.type === 'closet'
+      ) {
+        continue;
+      }
 
       curtains.push({
         id: `curtain_${opening.id}`,
@@ -679,6 +724,42 @@ export function deriveSmartHomeState(
     }
   }
 
+  // 4.6 扫描「人·车·家」壁挂式 EV 充电桩与车库新能源车辆
+  const fallbackGarageRoom = compiled.spec.rooms.find((r) => r.type === 'garage');
+  for (const item of compiled.resolvedItems) {
+    if (item.asset.id === 'ev_charger_wallbox') {
+      const roomId = item.spec.roomId ?? fallbackGarageRoom?.id ?? compiled.spec.rooms[0]?.id ?? 'garage';
+      const bayIndex: 1 | 2 = evChargers.length === 0 ? 1 : 2;
+      evChargers.push({
+        id: `ev_charger_${item.spec.id}`,
+        itemId: item.spec.id,
+        roomId,
+        name: item.spec.label ?? `${bayIndex}号车位智能充电桩`,
+        bayIndex,
+        connected: true,
+        charging: false,
+        powerKw: 0,
+        ratedKw: typeof item.spec.params?.ratedKw === 'number' ? item.spec.params.ratedKw : 11,
+        socPct: bayIndex === 1 ? 68 : 82,
+        targetSocPct: 90,
+      });
+    } else if (item.asset.id === 'car_sedan') {
+      const roomId = item.spec.roomId ?? fallbackGarageRoom?.id ?? compiled.spec.rooms[0]?.id ?? 'garage';
+      const bayIndex: 1 | 2 = vehicles.length === 0 ? 1 : 2;
+      vehicles.push({
+        id: `vehicle_${item.spec.id}`,
+        itemId: item.spec.id,
+        roomId,
+        name: item.spec.label ?? `${bayIndex}号位新能源轿跑`,
+        bayIndex,
+        presence: 'parked_home',
+        cabinPrecondition: 'off',
+        targetCabinTempC: 24,
+        headlightsOn: false,
+      });
+    }
+  }
+
   const lightingDesignMode: LightingDesignMode =
     initialLightingMode ?? compiled.spec.meta.lightingDesignMode ?? 'main_light';
   const acDesignMode: AcDesignMode =
@@ -701,6 +782,9 @@ export function deriveSmartHomeState(
     floorHeatingPipeVisible: false,
     tvs,
     appliances,
+    garageDoors,
+    evChargers,
+    vehicles,
     security: {
       armMode: 'home_armed',
       locks,
@@ -988,6 +1072,25 @@ export function applySmartScene(
     return { ...p, occupied: rt === 'living' || rt === 'living_dining' };
   });
 
+  const nextGarageDoors =
+    sceneId === 'away'
+      ? state.garageDoors.map((gd) => ({ ...gd, openPercent: 0 }))
+      : state.garageDoors;
+
+  const nextEvChargers =
+    sceneId === 'away'
+      ? state.evChargers.map((ch) => ({ ...ch, charging: false, powerKw: 0 }))
+      : state.evChargers;
+
+  const nextVehicles =
+    sceneId === 'away'
+      ? state.vehicles.map((v) => ({
+          ...v,
+          cabinPrecondition: 'off' as const,
+          headlightsOn: false,
+        }))
+      : state.vehicles;
+
   const armed = applySecurityArmMode(
     {
       ...state,
@@ -1000,6 +1103,9 @@ export function applySmartScene(
       floorHeating: nextFloorHeating,
       tvs: nextTvs,
       appliances: nextAppliances,
+      garageDoors: nextGarageDoors,
+      evChargers: nextEvChargers,
+      vehicles: nextVehicles,
       security: {
         ...state.security,
         presence: nextPresence,

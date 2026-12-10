@@ -90,6 +90,12 @@ export function getOpeningDimensions(
         height: opening.height ?? a.bedroomDoorHeight,
         sillHeight: opening.sillHeight ?? 0,
       };
+    case 'garage_door':
+      return {
+        width: opening.width ?? a.garageDoorWidth,
+        height: opening.height ?? a.garageDoorHeight,
+        sillHeight: opening.sillHeight ?? 0,
+      };
     case 'archway':
       return {
         width: opening.width ?? 1200,
@@ -226,7 +232,17 @@ function getRoomCeilingHeight(
 ): number {
   if (!room) return standards.architecture.ceilingHeight;
   if (room.ceilingHeight !== undefined) return room.ceilingHeight;
-  if (room.isWetArea || room.type === 'kitchen' || room.type === 'bathroom') {
+  if (room.type === 'garage') return standards.architecture.garageCeilingHeight;
+  if (room.type === 'terrace' || room.type === 'porch') {
+    return standards.architecture.ceilingHeight;
+  }
+  if (
+    room.isWetArea ||
+    room.type === 'kitchen' ||
+    room.type === 'bathroom' ||
+    room.type === 'laundry' ||
+    room.type === 'utility'
+  ) {
     return standards.architecture.wetAreaCeilingHeight;
   }
   return standards.architecture.ceilingHeight;

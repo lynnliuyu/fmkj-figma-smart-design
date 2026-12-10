@@ -3040,4 +3040,227 @@ export const MEP_ASSETS: AssetDefinition[] = [
       return group;
     },
   },
+  {
+    id: 'ev_charger_wallbox',
+    nameZh: '壁挂式 EV 智能充电桩',
+    nameEn: 'Smart EV Wallbox Charger',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 260, depth: 120, height: 380 },
+    minSize: { width: 200, depth: 90, height: 300 },
+    maxSize: { width: 380, depth: 180, height: 520 },
+    defaultElevationKey: 'mep.evChargerElevation',
+    defaultElevationMm: 1350,
+    ignoreFloorCollision: true,
+    tags: ['充电桩', '家充', 'EV充电桩', '新能源汽车充电桩', 'wallbox', 'ev-charger', 'evse'],
+    description:
+      '纤薄壁挂式 7kW/11kW 交流智能充电桩，含曜石白/深灰磨砂主机、侧挂枪座、呼吸状态细光环与精确充电枪口锚点。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+      group.name = 'ev_charger_wallbox_root';
+
+      // 壁挂背板
+      group.add(
+        makeBoxPart({
+          w: w * 0.88,
+          h: h * 0.92,
+          d: 18,
+          x: 0,
+          y: 0,
+          z: 9,
+          role: 'windowFrame',
+          materials,
+          edges: false,
+          radiusMm: 6,
+        })
+      );
+
+      // 主体纤薄流线机壳
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d: d - 24,
+          x: 0,
+          y: 0,
+          z: 18 + (d - 24) * 0.5,
+          role: 'applianceMist',
+          materials,
+          edges,
+          subtleEdges: true,
+          radiusMm: 18,
+        })
+      );
+
+      // 前置曜石玻璃面板
+      group.add(
+        makeBoxPart({
+          w: w * 0.82,
+          h: h * 0.84,
+          d: 12,
+          x: 0,
+          y: 0,
+          z: d - 4,
+          role: 'applianceGunmetal',
+          materials,
+          edges: false,
+          radiusMm: 12,
+        })
+      );
+
+      // 状态呼吸细光环条（默认未充电完全熄灭，充电时由 sceneCompiler 驱动翡翠脉冲发光）
+      const statusRingMaterial = new THREE.MeshStandardMaterial({
+        color: 0x1e2430,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
+        roughness: 0.36,
+        metalness: 0.18,
+      });
+      const statusRingMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(mm(16), mm(h * 0.46), mm(6)),
+        statusRingMaterial
+      );
+      statusRingMesh.name = 'ev_charger_status_ring';
+      statusRingMesh.position.set(0, mm(h * 0.06), mm(d + 3));
+      statusRingMesh.userData.isDynamicPart = true;
+      group.add(statusRingMesh);
+
+      // 侧边挂枪座与充电枪柄
+      group.add(
+        makeBoxPart({
+          w: 44,
+          h: 92,
+          d: 56,
+          x: w * 0.5 + 18,
+          y: -h * 0.14,
+          z: d * 0.55,
+          role: 'windowFrame',
+          materials,
+          edges: false,
+          radiusMm: 8,
+        })
+      );
+      group.add(
+        makeCylinderPart({
+          radiusTop: 18,
+          radiusBottom: 15,
+          height: 98,
+          radialSegments: 12,
+          x: w * 0.5 + 22,
+          y: -h * 0.18,
+          z: d * 0.65,
+          rotX: 0.35,
+          role: 'sanitaryMetal',
+          materials,
+          edges: false,
+        })
+      );
+
+      // 挂枪能量流出锚点（世界变换后用于 GLSL 悬链能量流起点）
+      group.userData.cableAnchorLocal = new THREE.Vector3(
+        mm(w * 0.5 + 22),
+        mm(-h * 0.28),
+        mm(d * 0.72)
+      );
+      group.userData.statusRingMesh = statusRingMesh;
+      group.userData.statusRingMaterial = statusRingMaterial;
+      group.userData.ownedMaterials = [statusRingMaterial];
+
+      return group;
+    },
+  },
+  {
+    id: 'wall_boiler',
+    nameZh: '壁挂采暖锅炉机组',
+    nameEn: 'Wall-Mounted Condensing Boiler',
+    category: 'mep',
+    mountType: 'wall',
+    pivotY: 'center',
+    pivotZ: 'back',
+    defaultSize: { width: 440, depth: 320, height: 740 },
+    minSize: { width: 340, depth: 240, height: 580 },
+    maxSize: { width: 600, depth: 420, height: 920 },
+    defaultElevationMm: 1550,
+    ignoreFloorCollision: true,
+    tags: ['壁挂锅炉', '壁挂炉', '锅炉', '设备间', '采暖炉', 'wall boiler', 'boiler'],
+    description: '独立设备间/锅炉间壁挂式冷凝采暖热水炉，含烤漆箱体、液晶控温窗、顶部同轴烟管与底部采暖分水铜管组。',
+    build: ({ size, materials, showEdges }) => {
+      const { width: w, depth: d, height: h } = size;
+      const edges = showEdges !== false;
+      const group = new THREE.Group();
+
+      // 主箱体
+      group.add(
+        makeBoxPart({
+          w,
+          h,
+          d,
+          x: 0,
+          y: 0,
+          z: d * 0.5,
+          role: 'sanitaryCeramic',
+          materials,
+          edges,
+          subtleEdges: true,
+          radiusMm: 12,
+        })
+      );
+
+      // 底部深灰数显温控条
+      group.add(
+        makeBoxPart({
+          w: w * 0.72,
+          h: 64,
+          d: 10,
+          x: 0,
+          y: -h * 0.34,
+          z: d + 2,
+          role: 'applianceGunmetal',
+          materials,
+          edges: false,
+          radiusMm: 6,
+        })
+      );
+
+      // 顶部同轴排烟管
+      group.add(
+        makeCylinderPart({
+          radiusTop: 48,
+          radiusBottom: 48,
+          height: 220,
+          radialSegments: 14,
+          x: 0,
+          y: h * 0.5 + 110,
+          z: d * 0.45,
+          role: 'sanitaryMetal',
+          materials,
+          edges: false,
+        })
+      );
+
+      // 底部 4 路采暖/生活热水分水铜管
+      for (const px of [-w * 0.3, -w * 0.1, w * 0.1, w * 0.3]) {
+        group.add(
+          makeCylinderPart({
+            radiusTop: 14,
+            radiusBottom: 14,
+            height: 260,
+            radialSegments: 10,
+            x: px,
+            y: -h * 0.5 - 130,
+            z: d * 0.36,
+            role: 'sanitaryMetal',
+            materials,
+            edges: false,
+          })
+        );
+      }
+
+      return group;
+    },
+  },
 ];

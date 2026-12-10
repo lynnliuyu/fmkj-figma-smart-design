@@ -48,6 +48,9 @@ export type WhiteMaterialRole =
   | 'floor'
   | 'floorWood'
   | 'floorWet'
+  | 'floorGarage'
+  | 'floorDeck'
+  | 'floorPorch'
   | 'plinth'
   | 'baseboard'
   | 'windowFrame'
@@ -204,6 +207,7 @@ export type OpeningType =
   | 'entry_door'
   | 'interior_door'
   | 'sliding_door'
+  | 'garage_door'
   | 'archway'
   | 'standard_window'
   | 'bay_window'
@@ -238,7 +242,13 @@ export type RoomType =
   | 'bathroom'
   | 'entry'
   | 'balcony'
-  | 'hallway';
+  | 'hallway'
+  | 'garage'
+  | 'terrace'
+  | 'porch'
+  | 'laundry'
+  | 'utility'
+  | 'closet';
 
 export interface RoomSpec {
   id: string;
@@ -362,6 +372,9 @@ export interface ResidentialStandards {
     bedroomDoorHeight: number;
     kitchenBathDoorWidth: number;
     kitchenBathDoorHeight: number;
+    garageDoorWidth: number;
+    garageDoorHeight: number;
+    garageCeilingHeight: number;
     standardWindowSill: number;
     standardWindowHeight: number;
     bayWindowSill: number;
@@ -389,6 +402,7 @@ export interface ResidentialStandards {
     distributionBoxBottomHeight: number;
     weakCurrentBoxBottomHeight: number;
     rangeHoodBottomHeight: number;
+    evChargerElevation: number;
   };
   ergonomics: {
     kitchenCounterHeight: number;
