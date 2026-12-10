@@ -48,6 +48,20 @@ export class FloorplanStandardizeError extends Error {
   }
 }
 
+const upstreamUnavailable = '规范复刻服务暂时不可用，请稍后重试'
+
+export function floorplanStandardizeUpstreamMessage(
+  code: string | undefined,
+  refundedCredits?: number,
+): string | undefined {
+  if (!code?.startsWith('UPSTREAM_') && code !== 'EMPTY_IMAGE') return
+  return upstreamUnavailable + floorplanStandardizeRefundSuffix(refundedCredits)
+}
+
+function floorplanStandardizeRefundSuffix(credits?: number): string {
+  return credits === undefined ? '' : `（本次扣除的 ${credits} 积分已全额退还）`
+}
+
 export const STANDARDIZE_FLOORPLAN_PROMPT = [
   '请将第一张客户户型图重绘复刻为「繁梦设计院规范建筑白底图」正交俯视平面图（严格配合 mask 锁定原图全部墙体轮廓、墙厚比例、房间数量与分隔、门窗位置与开启方向，绝对不要重新设计户型或平移缩放画面）。',
   '画风与视觉规范要求：',
@@ -125,38 +139,37 @@ export async function runStandardizeFloorplanImageEdit(opts: {
       body: form,
       signal: AbortSignal.timeout(300_000),
     })
-  } catch (error) {
-    throw new FloorplanStandardizeError(
-      `规范复刻生图请求失败：${(error as Error).message}`,
-      502,
-      'UPSTREAM_TIMEOUT',
-    )
-  }
-
-  const raw = await res.text()
-  if (!res.ok) {
-    throw new FloorplanStandardizeError(
-      `规范复刻接口返回 ${res.status}：${raw.slice(0, 240)}`,
-      502,
-      'UPSTREAM_HTTP_ERROR',
-    )
-  }
-
-  let parsed: { data?: Array<{ b64_json?: string; url?: string }> }
-  try {
-    parsed = JSON.parse(raw) as { data?: Array<{ b64_json?: string; url?: string }> }
   } catch {
-    throw new FloorplanStandardizeError('规范复刻接口响应格式无法解析', 502, 'UPSTREAM_PARSE_ERROR')
+    console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+    throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
   }
 
-  const item = parsed.data?.[0]
+  if (!res.ok) {
+    void res.body?.cancel().catch(() => undefined)
+    console.warn('[floorplan-standardize] 上游生图失败', {
+      code: 'UPSTREAM_HTTP_ERROR',
+      status: res.status,
+    })
+    throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_HTTP_ERROR')
+  }
+
+  let parsed: { data?: Array<{ b64_json?: string; url?: string }> } | null
+  try {
+    parsed = await res.json()
+  } catch {
+    console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_PARSE_ERROR' })
+    throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_PARSE_ERROR')
+  }
+
+  const item = parsed?.data?.[0]
   const rawBuffer = item?.b64_json
     ? Buffer.from(item.b64_json, 'base64')
     : item?.url
       ? await downloadImage(item.url)
       : null
   if (!rawBuffer?.length) {
-    throw new FloorplanStandardizeError('规范复刻接口未返回有效图片', 502, 'EMPTY_IMAGE')
+    console.warn('[floorplan-standardize] 上游生图失败', { code: 'EMPTY_IMAGE' })
+    throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'EMPTY_IMAGE')
   }
 
   const aligned = await alignStandardizedFloorplanBuffer(
@@ -524,17 +537,22 @@ export async function standardizeProjectFloorplan(opts: {
 
     const status =
       typeof errStatus === 'number' && errStatus >= 400 && errStatus < 600 ? errStatus : 500
-    const baseMsg =
-      error instanceof Error && /[\u4e00-\u9fff]/.test(error.message)
-        ? error.message
-        : '户型图规范复刻失败'
-    const refundSuffix = enteredRun ? `（本次扣除的 ${cost} 积分已全额退还）` : ''
+    const code = error instanceof FloorplanStandardizeError ? error.code : undefined
+    const refundedCredits = enteredRun ? cost : undefined
+    const localMessage =
+      code === 'MEDIA_SAVE_FAILED'
+        ? '规范白底图存储失败'
+        : code === 'FLOORPLAN_MISSING'
+          ? '未找到目标户型图纸，无法保存规范白底图'
+          : '户型图规范复刻失败'
     return {
       status,
       body: {
         ok: false,
-        code: error instanceof FloorplanStandardizeError ? error.code : undefined,
-        error: baseMsg.includes('已全额退还') ? baseMsg : `${baseMsg}${refundSuffix}`,
+        code,
+        error:
+          floorplanStandardizeUpstreamMessage(code, refundedCredits) ??
+          localMessage + floorplanStandardizeRefundSuffix(refundedCredits),
         ...(enteredRun ? { refunded: true, refundedCredits: cost } : {}),
       },
     }

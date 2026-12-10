@@ -8,7 +8,10 @@ const { findByID, standardize, generate, assemble } = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/payload', () => ({ getPayloadClient: async () => ({ findByID }) }))
-vi.mock('@/lib/floorplan-standardize', () => ({ standardizeProjectFloorplan: standardize }))
+vi.mock('@/lib/floorplan-standardize', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/floorplan-standardize')>()),
+  standardizeProjectFloorplan: standardize,
+}))
 vi.mock('@/lib/twin3d-generate', () => ({ generateProjectTwin3d: generate }))
 vi.mock('@/lib/twin3d-server', () => ({ assembleProjectTwinPayload: assemble }))
 vi.mock('./context', () => ({ refreshContextProject: vi.fn() }))
@@ -77,6 +80,42 @@ describe('3D Copilot tools', () => {
       href: '/projects/current-project/point-map',
     })
     expect(ctx.mutated).toBe(true)
+  })
+
+  it.each([
+    [401, 'UPSTREAM_HTTP_ERROR'],
+    [500, 'UPSTREAM_HTTP_ERROR'],
+    [null, 'UPSTREAM_TIMEOUT'],
+    [200, 'UPSTREAM_PARSE_ERROR'],
+    [200, 'EMPTY_IMAGE'],
+  ])('sanitizes contaminated standardization failures (%s, %s)', async (status, code) => {
+    const raw = JSON.stringify({
+      error: {
+        message: 'Invalid API key provided: sk-CANARY-LEAK-KEY-998877',
+        vendor_cost: 0.048,
+        internal_model: 'gpt-image-1.5-internal',
+      },
+    })
+    standardize.mockResolvedValueOnce({
+      status: 502,
+      body: {
+        ok: false,
+        code,
+        error: `规范复刻上游错误 ${status}：${raw}`,
+        refunded: true,
+        refundedCredits: 2,
+        diagnostic: raw,
+      },
+    })
+    const { result, summary } = await handlers.standardize_floorplan({}, context())
+
+    for (const value of [JSON.stringify(result), summary]) {
+      for (const sensitive of [raw, 'sk-CANARY-LEAK-KEY-998877', 'vendor_cost', 'internal_model']) {
+        expect(value).not.toContain(sensitive)
+      }
+    }
+    expect(result).toEqual({ ok: false, code, error: summary, refunded: true, refundedCredits: 2 })
+    expect(summary).toBe('规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）')
   })
 
   it('returns the generation service balance check, refund and successful project link', async () => {

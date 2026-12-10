@@ -1,4 +1,7 @@
-import { standardizeProjectFloorplan } from '@/lib/floorplan-standardize'
+import {
+  floorplanStandardizeUpstreamMessage,
+  standardizeProjectFloorplan,
+} from '@/lib/floorplan-standardize'
 import { getPayloadClient } from '@/lib/payload'
 import { generateProjectAutomationScripts } from '@/lib/project-automation-scripts'
 import { generateProjectTwin3d } from '@/lib/twin3d-generate'
@@ -38,7 +41,24 @@ export const projectTwin3dToolHandlers = {
       sheetId: typeof args.sheetId === 'string' ? args.sheetId.trim() : undefined,
       mediaAuthorization: ctx.mcpMediaAuthorization,
     })
-    if (!body.ok) return { result: body, summary: body.error }
+    if (!body.ok) {
+      const { code, requiredCredits, currentBalance, refunded, refundedCredits } = body
+      const error =
+        floorplanStandardizeUpstreamMessage(code, refunded ? refundedCredits : undefined) ??
+        body.error
+      return {
+        result: {
+          ok: false,
+          code,
+          error,
+          requiredCredits,
+          currentBalance,
+          refunded,
+          refundedCredits,
+        },
+        summary: error,
+      }
+    }
     ctx.mutated = true
     await refreshContextProject(ctx, projectId)
     return {

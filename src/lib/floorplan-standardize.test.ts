@@ -80,6 +80,7 @@ import { POST } from '@/app/api/projects/[id]/point-map/standardize/route'
 import { createArea, createPoint, createSheet } from '@/board/packs/smart-home/ops'
 import {
   alignStandardizedFloorplanBuffer,
+  FloorplanStandardizeError,
   getFloorplanStandardizeCost,
   standardizeProjectFloorplan,
 } from '@/lib/floorplan-standardize'
@@ -161,6 +162,14 @@ async function makePngBuffer(width: number, height: number, drawWall = false): P
     .toBuffer()
 }
 
+const upstreamCanary = JSON.stringify({
+  error: {
+    message: 'Invalid API key provided: sk-CANARY-LEAK-KEY-998877',
+    vendor_cost: 0.048,
+    internal_model: 'gpt-image-1.5-internal',
+  },
+})
+
 describe('floorplan-standardize 计费、权限、并发、画布对齐与双底图切回', () => {
   beforeEach(() => {
     state.balance = 20
@@ -176,6 +185,8 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
   afterEach(() => {
     delete process.env.FLOORPLAN_STANDARDIZE_CREDITS
     delete process.env.AI_APIKEY_FAN_KEY
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it('默认规范复刻消耗 2 积分，支持正整数环境变量覆盖并忽略非法值', () => {
@@ -299,6 +310,90 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     expect(res402.status).toBe(402)
     expect(state.balance).toBe(1)
     expect(state.ledger).toHaveLength(0)
+  })
+
+  it.each([
+    { status: 401, code: 'UPSTREAM_HTTP_ERROR' },
+    { status: 500, code: 'UPSTREAM_HTTP_ERROR' },
+    { status: undefined, code: 'UPSTREAM_TIMEOUT' },
+  ])('脱敏上游失败 ($status, $code) 并退款', async ({ status, code }) => {
+    process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
+    const user = makeUser()
+    state.projects.set('p-upstream', {
+      id: 'p-upstream',
+      name: '规范项目',
+      status: 'active',
+      owner: user.id,
+      collaborators: [],
+      pointMap: makeScene(),
+    })
+    const upstream = vi.fn(async () => {
+      if (status === undefined) throw new TypeError(`传输失败：${upstreamCanary}`)
+      return new Response(upstreamCanary, { status })
+    })
+    vi.stubGlobal('fetch', upstream)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const buffer = await makePngBuffer(240, 160)
+
+    const response = await standardizeProjectFloorplan({
+      projectId: 'p-upstream',
+      user,
+      deps: { loadImage: async () => ({ buffer, sourceWidth: 240, sourceHeight: 160 }) },
+    })
+
+    expect(upstream).toHaveBeenCalledOnce()
+    expect(response).toEqual({
+      status: 502,
+      body: {
+        ok: false,
+        code,
+        error: '规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
+        refunded: true,
+        refundedCredits: 2,
+      },
+    })
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[floorplan-standardize] 上游生图失败',
+      status === undefined ? { code } : { code, status },
+    )
+    expect(error).not.toHaveBeenCalled()
+    expect(state.balance).toBe(20)
+    expect(state.ledger.map(({ delta }) => delta)).toEqual([-2, 2])
+  })
+
+  it('服务响应丢弃带中文的异常原文', async () => {
+    const user = makeUser()
+    state.projects.set('p-contaminated', {
+      id: 'p-contaminated',
+      name: '规范项目',
+      status: 'active',
+      owner: user.id,
+      collaborators: [],
+      pointMap: makeScene(),
+    })
+    const buffer = await makePngBuffer(240, 160)
+    const response = await standardizeProjectFloorplan({
+      projectId: 'p-contaminated',
+      user,
+      deps: {
+        loadImage: async () => ({ buffer, sourceWidth: 240, sourceHeight: 160 }),
+        runImageEdit: async () => {
+          throw new FloorplanStandardizeError(
+            `上游错误：${upstreamCanary}`,
+            502,
+            'UPSTREAM_HTTP_ERROR',
+          )
+        },
+      },
+    })
+
+    expect(response.body).toMatchObject({
+      ok: false,
+      code: 'UPSTREAM_HTTP_ERROR',
+      error: '规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
+      refunded: true,
+    })
   })
 
   it('同项目并发返回 409，生图失败自动全额退还 +2 积分，成功写入双底图且 3D 自动读取当前激活底图', async () => {
