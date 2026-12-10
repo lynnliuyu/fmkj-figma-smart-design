@@ -1055,7 +1055,7 @@ export function CasaSerraHome({
         ? 'bg-[#1C1519] text-[#F4F1EA] [--color-text-primary:#F5F5F7] [--color-text-secondary:#A49A93]'
         : effectiveTheme === 'night'
           ? 'bg-[#0A0A0C] text-[#F4F1EA] [--color-text-primary:#F5F5F7] [--color-text-secondary:#98958E]'
-          : 'bg-[#F5F4F0] text-[#18181B] [--color-text-primary:#18181B] [--color-text-secondary:#6C6A64]'
+          : 'bg-[#F5F4F0] text-[#18181B] [--color-text-primary:#18181B] [--color-text-secondary:#52504A]'
 
   const floatingGlass = isDarkChrome
     ? 'border border-white/[0.10] bg-[#0C0D11]/78 text-[#F4F1EA] shadow-[0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-2xl'
@@ -1068,12 +1068,12 @@ export function CasaSerraHome({
     : 'bg-white text-[#18181B] shadow-[0_1px_2px_rgba(24,24,27,0.08)]'
   const segmentedIdle = isDarkChrome
     ? 'text-[#98958E] hover:text-[#F4F1EA]'
-    : 'text-[#6C6A64] hover:text-[#18181B]'
+    : 'text-[#52504A] hover:text-[#18181B]'
   const textPrimary = isDarkChrome ? 'text-[#F4F1EA]' : 'text-[#18181B]'
-  const textSecondary = isDarkChrome ? 'text-[#98958E]' : 'text-[#6C6A64]'
+  const textSecondary = isDarkChrome ? 'text-[#98958E]' : 'text-[#52504A]'
   const textMuted = isDarkChrome
     ? 'text-[#6E6B64] lg:text-[#928F87]'
-    : 'text-[#8E8B84] lg:text-[#6C6A64]'
+    : 'text-[#8E8B84] lg:text-[#52504A]'
   const hairlineBorder = isDarkChrome ? 'border-white/[0.08]' : 'border-black/[0.08]'
   const accentText = isDarkChrome ? 'text-[#DFC293]' : 'text-[#8B6B43] lg:text-[#765735]'
   const accentDotBg = isDarkChrome ? 'bg-[#DFC293]' : 'bg-[#8B6B43]'
@@ -1341,7 +1341,7 @@ export function CasaSerraHome({
                         automationPlayback.status === 'done'
                           ? isDarkChrome
                             ? 'text-[#6EE7B7]'
-                            : 'text-emerald-700'
+                            : 'text-emerald-800'
                           : textPrimary
                       }`}
                     >
@@ -1360,7 +1360,7 @@ export function CasaSerraHome({
                         className={`inline-flex size-6 items-center justify-center rounded-full transition-colors ${
                           isDarkChrome
                             ? 'text-[#98958E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
-                            : 'text-[#6C6A64] hover:bg-black/[0.06] hover:text-[#18181B]'
+                            : 'text-[#52504A] hover:bg-black/[0.06] hover:text-[#18181B]'
                         }`}
                       >
                         {automationPlayerExpanded ? (
@@ -1378,7 +1378,7 @@ export function CasaSerraHome({
                         className={`inline-flex size-6 items-center justify-center rounded-full transition-colors ${
                           isDarkChrome
                             ? 'text-[#98958E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
-                            : 'text-[#6C6A64] hover:bg-black/[0.06] hover:text-[#18181B]'
+                            : 'text-[#52504A] hover:bg-black/[0.06] hover:text-[#18181B]'
                         }`}
                       >
                         <RotateCcw className="size-3" />
@@ -1392,7 +1392,7 @@ export function CasaSerraHome({
                         className={`inline-flex size-6 items-center justify-center rounded-full transition-colors ${
                           isDarkChrome
                             ? 'text-[#98958E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
-                            : 'text-[#6C6A64] hover:bg-black/[0.06] hover:text-[#18181B]'
+                            : 'text-[#52504A] hover:bg-black/[0.06] hover:text-[#18181B]'
                         }`}
                       >
                         <X className="size-3.5" />
@@ -1448,7 +1448,7 @@ export function CasaSerraHome({
                                       className={`inline-flex size-4 shrink-0 items-center justify-center rounded-full ${
                                         isDarkChrome
                                           ? 'bg-[#6EE7B7]/15 text-[#6EE7B7]'
-                                          : 'bg-emerald-600/12 text-emerald-700'
+                                          : 'bg-emerald-600/12 text-emerald-800'
                                       }`}
                                       aria-label="已完成"
                                     >
@@ -1636,7 +1636,7 @@ export function CasaSerraHome({
                         : 'bg-[#18181B]/[0.08] text-[#18181B]'
                       : isDarkChrome
                         ? 'text-[#98958E] hover:bg-white/[0.05] hover:text-[#F4F1EA]'
-                        : 'text-[#6C6A64] hover:bg-black/[0.04] hover:text-[#18181B]'
+                        : 'text-[#52504A] hover:bg-black/[0.04] hover:text-[#18181B]'
                   }`}
                 >
                   {preset.label}
@@ -2052,7 +2052,7 @@ export function CasaSerraHome({
                       active
                         ? isDarkChrome
                           ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.12] text-[#E5CCA3]'
-                          : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#7A5B36]'
+                          : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#6D502E]'
                         : isDarkChrome
                           ? 'border-transparent bg-transparent text-[#C7C4BC] hover:bg-white/[0.05] hover:text-[#F4F1EA]'
                           : 'border-transparent bg-transparent text-[#3F3E3B] hover:bg-black/[0.04] hover:text-[#18181B]'
@@ -2272,7 +2272,7 @@ export function CasaSerraHome({
                             : 'bg-white text-[#18181B] shadow-xs'
                           : isDarkChrome
                             ? 'text-[#98958E]'
-                            : 'text-[#6C6A64]'
+                            : 'text-[#52504A]'
                       }`}
                     >
                       {tab.label}
@@ -2287,7 +2287,7 @@ export function CasaSerraHome({
                 className={`inline-flex min-h-[26px] shrink-0 items-center gap-0.5 rounded-lg border px-2 py-0.5 text-[11px] font-medium transition-colors ${
                   isDarkChrome
                     ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.14] text-[#E5CCA3]'
-                    : 'border-[#8B6B43]/30 bg-[#8B6B43]/[0.10] text-[#7A5B36]'
+                    : 'border-[#8B6B43]/30 bg-[#8B6B43]/[0.10] text-[#6D502E]'
                 }`}
               >
                 <span>方案</span>
@@ -2310,7 +2310,7 @@ export function CasaSerraHome({
                         active
                           ? isDarkChrome
                             ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.14] text-[#E5CCA3]'
-                            : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#7A5B36]'
+                            : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#6D502E]'
                           : isDarkChrome
                             ? 'border-white/[0.06] bg-white/[0.03] text-[#C7C4BC]'
                             : 'border-black/[0.06] bg-black/[0.025] text-[#3F3E3B]'
@@ -2338,7 +2338,7 @@ export function CasaSerraHome({
                           ? segmentedActive
                           : isDarkChrome
                             ? 'bg-white/[0.04] text-[#98958E]'
-                            : 'bg-black/[0.035] text-[#6C6A64]'
+                            : 'bg-black/[0.035] text-[#52504A]'
                       }`}
                     >
                       {t.label}
@@ -2363,7 +2363,7 @@ export function CasaSerraHome({
                           ? segmentedActive
                           : isDarkChrome
                             ? 'bg-white/[0.04] text-[#98958E]'
-                            : 'bg-black/[0.035] text-[#6C6A64]'
+                            : 'bg-black/[0.035] text-[#52504A]'
                       }`}
                     >
                       <span>{w.label}</span>
@@ -2404,10 +2404,10 @@ export function CasaSerraHome({
                       item.active
                         ? isDarkChrome
                           ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.12] text-[#E5CCA3]'
-                          : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#7A5B36]'
+                          : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#6D502E]'
                         : isDarkChrome
                           ? 'border-white/[0.06] bg-white/[0.03] text-[#84817A]'
-                          : 'border-black/[0.06] bg-black/[0.025] text-[#6C6A64]'
+                          : 'border-black/[0.06] bg-black/[0.025] text-[#52504A]'
                     }`}
                   >
                     <span
@@ -2440,7 +2440,7 @@ export function CasaSerraHome({
                             : 'bg-[#18181B]/[0.08] text-[#18181B]'
                           : isDarkChrome
                             ? 'bg-white/[0.04] text-[#98958E]'
-                            : 'bg-black/[0.035] text-[#6C6A64]'
+                            : 'bg-black/[0.035] text-[#52504A]'
                       }`}
                     >
                       {preset.label}

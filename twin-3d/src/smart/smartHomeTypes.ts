@@ -94,12 +94,21 @@ export interface SmartTvState {
   ratedWatts: number;
 }
 
-/** 交互式智能家电状态（空气净化器 / 洗烘一体机 / 抽油烟机） */
+export type SmartApplianceKind =
+  | 'air_purifier'
+  | 'washer_dryer'
+  | 'range_hood'
+  | 'fridge_double'
+  | 'shower_set'
+  | 'toilet_standard'
+  | 'network_node';
+
+/** 交互式智能家电与机电设备状态（空净 / 洗烘 / 油烟机 / 冰箱 / 卫浴 / 网络节点） */
 export interface SmartApplianceState {
   id: string;
   itemId: string;
   roomId: string;
-  kind: 'air_purifier' | 'washer_dryer' | 'range_hood';
+  kind: SmartApplianceKind;
   name: string;
   on: boolean;
   mode: 'auto' | 'boost' | 'quiet';

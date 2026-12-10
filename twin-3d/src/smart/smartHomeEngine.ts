@@ -579,11 +579,23 @@ export function deriveSmartHomeState(
     });
   }
 
-  // 4.5 扫描交互式智能家电（空气净化器 / 洗烘一体机 / 抽油烟机）
+  // 4.5 扫描交互式智能家电与机电节点（空净 / 洗烘 / 油烟机 / 冰箱 / 卫浴 / 网络）
   const appliances: SmartApplianceState[] = [];
   for (const item of compiled.resolvedItems) {
     const aid = item.asset.id;
-    if (aid !== 'air_purifier' && aid !== 'washer_dryer' && aid !== 'range_hood') continue;
+    const isApplianceOrDevice =
+      aid === 'air_purifier' ||
+      aid === 'washer_dryer' ||
+      aid === 'range_hood' ||
+      aid === 'fridge_double' ||
+      aid === 'shower_set' ||
+      aid === 'toilet_standard' ||
+      aid === 'wifi_ac_router' ||
+      aid === 'wifi_ceiling_ap' ||
+      aid === 'wifi_ap_panel' ||
+      aid === 'smart_gateway' ||
+      aid === 'network_panel';
+    if (!isApplianceOrDevice) continue;
     const roomId = item.spec.roomId ?? compiled.spec.rooms[0]?.id ?? 'living_room';
     const roomName = compiled.roomMetrics.find((r) => r.id === roomId)?.name ?? '室内';
     if (aid === 'air_purifier') {
@@ -609,7 +621,7 @@ export function deriveSmartHomeState(
         mode: 'auto',
         ratedWatts: 480,
       });
-    } else {
+    } else if (aid === 'range_hood') {
       appliances.push({
         id: `appliance_${item.spec.id}`,
         itemId: item.spec.id,
@@ -619,6 +631,50 @@ export function deriveSmartHomeState(
         on: false,
         mode: 'auto',
         ratedWatts: 220,
+      });
+    } else if (aid === 'fridge_double') {
+      appliances.push({
+        id: `appliance_${item.spec.id}`,
+        itemId: item.spec.id,
+        roomId,
+        kind: 'fridge_double',
+        name: item.spec.label ?? `${roomName}双开门冰箱`,
+        on: true,
+        mode: 'auto',
+        ratedWatts: 60,
+      });
+    } else if (aid === 'shower_set') {
+      appliances.push({
+        id: `appliance_${item.spec.id}`,
+        itemId: item.spec.id,
+        roomId,
+        kind: 'shower_set',
+        name: item.spec.label ?? `${roomName}淋浴花洒`,
+        on: false,
+        mode: 'auto',
+        ratedWatts: 180,
+      });
+    } else if (aid === 'toilet_standard') {
+      appliances.push({
+        id: `appliance_${item.spec.id}`,
+        itemId: item.spec.id,
+        roomId,
+        kind: 'toilet_standard',
+        name: item.spec.label ?? `${roomName}智能马桶`,
+        on: false,
+        mode: 'auto',
+        ratedWatts: 40,
+      });
+    } else {
+      appliances.push({
+        id: `appliance_${item.spec.id}`,
+        itemId: item.spec.id,
+        roomId,
+        kind: 'network_node',
+        name: item.spec.label ?? `${roomName}网络节点`,
+        on: false,
+        mode: 'auto',
+        ratedWatts: aid === 'wifi_ac_router' ? 20 : 12,
       });
     }
   }
@@ -841,6 +897,7 @@ export function applySmartScene(
       return {
         ...app,
         on: false,
+        mode: app.kind === 'fridge_double' || app.kind === 'network_node' ? ('quiet' as const) : app.mode,
         pm25: app.kind === 'air_purifier' ? 38 : app.pm25,
       };
     }
@@ -855,6 +912,20 @@ export function applySmartScene(
         on,
         mode: sceneId === 'night' ? ('quiet' as const) : ('auto' as const),
         pm25: on ? 12 : 34,
+      };
+    }
+    if (app.kind === 'fridge_double') {
+      return {
+        ...app,
+        on: true,
+        mode: 'auto' as const,
+      };
+    }
+    if (app.kind === 'toilet_standard') {
+      return {
+        ...app,
+        on: sceneId === 'night',
+        mode: sceneId === 'night' ? ('quiet' as const) : ('auto' as const),
       };
     }
     return app;

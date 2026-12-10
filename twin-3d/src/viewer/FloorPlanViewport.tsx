@@ -836,6 +836,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           }
         }
       }
+      const poweredResFx = poweredResidenceFxRef.current;
+      if (poweredResFx && poweredResFx.root.visible) {
+        pickables.push(poweredResFx.root);
+      }
       return pickables;
     };
 
@@ -850,20 +854,40 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const hits = raycaster.intersectObjects(collectPickables(), true);
       const built = builtRef.current;
 
+      let ambientFallback:
+        | {
+            kind: 'smart_device';
+            device: SelectedSmartDevice;
+          }
+        | null = null;
+
       for (const hit of hits) {
         // 仅允许命中真实 Mesh（实体或设备隐形热区），严格过滤边缘线 LineSegments
         if (!(hit.object instanceof THREE.Mesh)) continue;
         let cur: THREE.Object3D | null = hit.object;
         while (cur) {
           if (cur.userData?.selectableType === 'smart_device' && cur.userData.entityId) {
+            const dev: SelectedSmartDevice = {
+              kind: cur.userData.deviceKind as SmartInteractiveKind,
+              entityId: cur.userData.entityId as string,
+              segmentName: cur.userData.segmentName as string | undefined,
+              itemId: cur.userData.itemId as string | undefined,
+            };
+            // 吊顶灯带 / 无主灯 / 地暖等大范围透明热区不抢占其下方真实硬件设备的直点命中
+            if (
+              dev.kind === 'light_strip' ||
+              dev.kind === 'no_main_light' ||
+              dev.kind === 'floor_heating' ||
+              dev.kind === 'hazard'
+            ) {
+              if (!ambientFallback) {
+                ambientFallback = { kind: 'smart_device' as const, device: dev };
+              }
+              break;
+            }
             return {
               kind: 'smart_device' as const,
-              device: {
-                kind: cur.userData.deviceKind as SmartInteractiveKind,
-                entityId: cur.userData.entityId as string,
-                segmentName: cur.userData.segmentName as string | undefined,
-                itemId: cur.userData.itemId as string | undefined,
-              },
+              device: dev,
             };
           }
           if (
@@ -873,14 +897,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
             built
           ) {
             const entry = built.itemGroups.get(cur.userData.itemId as string);
-            if (entry) {
+            if (entry && entry.group.visible) {
               return { kind: 'item' as const, resolved: entry.resolved };
             }
           }
           cur = cur.parent;
         }
       }
-      return null;
+      return ambientFallback;
     };
 
     // 资产级统一三态交互特效层（高对比发光轮廓框 + 呼吸定位环 + 点击双圈扩散波纹 + 机身闪光 + 弹性微动）
@@ -1517,6 +1541,32 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           morph: countObj(blueprintMorphRef.current?.root),
         };
       },
+      getPoweredFxSnapshot: () => poweredResidenceFxRef.current?.getSnapshot() ?? {},
+      getInteractiveItemPoint: (itemId: string) => {
+        const entry = builtRef.current?.itemGroups.get(itemId);
+        const w = container.clientWidth || 1;
+        const h = container.clientHeight || 1;
+        if (!entry || !entry.group.visible) {
+          return { itemId, visible: false, x: 0, y: 0, inViewport: false };
+        }
+        camera.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(entry.group);
+        if (box.isEmpty()) {
+          return { itemId, visible: false, x: 0, y: 0, inViewport: false };
+        }
+        const center = box.getCenter(new THREE.Vector3());
+        const projected = center.project(camera);
+        const x = Number((((projected.x + 1) * 0.5) * w).toFixed(1));
+        const y = Number((((1 - projected.y) * 0.5) * h).toFixed(1));
+        const inViewport =
+          projected.z >= -1 &&
+          projected.z <= 1 &&
+          x >= 0 &&
+          x <= w &&
+          y >= 0 &&
+          y <= h;
+        return { itemId, visible: true, x, y, inViewport };
+      },
       getHeroBoundsScreenRect: () => {
         const w = container.clientWidth || 1;
         const h = container.clientHeight || 1;
@@ -1650,8 +1700,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           curState.smartState.appliances?.some((a) => a.on) ||
           curState.smartState.floorHeating.some((f) => f.on) ||
           curState.smartState.floorHeatingPipeVisible ||
-          (curState.smartState.activeScene === 'cinema' &&
-            curState.smartState.tvs.some((t) => t.on)) ||
+          curState.smartState.tvs.some((t) => t.on) ||
           curState.smartState.security.armMode === 'away_armed' ||
           curState.smartState.security.cameras.some((c) => c.on && c.motionDetected) ||
           openingsAnimating ||
@@ -2918,7 +2967,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const pulseTargets: Array<{ obj: THREE.Object3D; color: number }> = [];
     for (const app of smartState.appliances ?? []) {
       const oldApp = prev.appliances?.find((a) => a.id === app.id);
-      if (oldApp && oldApp.on !== app.on) {
+      if (oldApp && (oldApp.on !== app.on || oldApp.mode !== app.mode)) {
         const entry = built.itemGroups.get(app.itemId);
         if (entry?.group.visible) {
           const spec = entry.resolved.asset.poweredFx ?? getPoweredFxSpec(entry.resolved.asset.id);

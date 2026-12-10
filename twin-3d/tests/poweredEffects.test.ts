@@ -190,4 +190,122 @@ describe('Asset-Level Powered Device 3-State FX System (#386)', () => {
       materials.dispose();
     }
   });
+
+  it('supports reversible direct-click state & 3D FX toggling for fridge, tv, bathroom fixtures, and network nodes (#408)', () => {
+    const compiled = compileFloorPlan(DEMO_FLOOR_PLANS[0], {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const materials = createWhiteModelMaterials('night');
+    const built = buildThreeFloorPlan(compiled, materials);
+    const resFx = createPoweredResidenceFxController(compiled, built);
+
+    try {
+      let state = deriveSmartHomeState(compiled, 'home');
+      expect(state.appliances.find((a) => a.itemId === 'kit_fridge')).toMatchObject({
+        kind: 'fridge_double',
+        on: true,
+        mode: 'auto',
+      });
+      expect(state.tvs.find((t) => t.itemId === 'living_tv_wall')?.on).toBe(true);
+      expect(state.appliances.find((a) => a.itemId === 'pbath_shower')).toMatchObject({
+        kind: 'shower_set',
+        on: false,
+      });
+      expect(state.appliances.find((a) => a.itemId === 'pbath_toilet')).toMatchObject({
+        kind: 'toilet_standard',
+        on: false,
+      });
+      expect(state.appliances.find((a) => a.itemId === 'mep_living_wifi_router')).toMatchObject({
+        kind: 'network_node',
+        on: false,
+      });
+
+      resFx.update(state, 0.032, 1.0);
+      let snap = resFx.getSnapshot();
+      expect(snap.kit_fridge?.activeLayerVisible).toBe(true);
+      expect(snap.living_tv_wall?.activeLayerVisible).toBe(true);
+      expect(snap.pbath_shower?.activeLayerVisible).toBe(false);
+      expect(snap.pbath_toilet?.activeLayerVisible).toBe(false);
+      expect(snap.mep_living_wifi_router?.activeLayerVisible).toBe(false);
+
+      // Verify Layer 2 hit proxies exist for shower and router without adding Layer 0 draw calls
+      const showerProxy = resFx.root.getObjectByName('hit_proxy_pbath_shower');
+      const routerProxy = resFx.root.getObjectByName('hit_proxy_mep_living_wifi_router');
+      expect(showerProxy).toBeDefined();
+      expect(routerProxy).toBeDefined();
+      expect(showerProxy!.layers.isEnabled(0)).toBe(false);
+      expect(showerProxy!.layers.isEnabled(2)).toBe(true);
+      expect(routerProxy!.layers.isEnabled(0)).toBe(false);
+      expect(routerProxy!.layers.isEnabled(2)).toBe(true);
+
+      // Toggle all 4 categories
+      state = applyEeveeCommand(
+        state,
+        { type: 'appliance', id: 'appliance_kit_fridge', on: false, mode: 'quiet' },
+        compiled
+      );
+      state = applyEeveeCommand(
+        state,
+        { type: 'tv', id: 'tv_living_tv_wall', on: false },
+        compiled
+      );
+      state = applyEeveeCommand(
+        state,
+        { type: 'appliance', id: 'appliance_pbath_shower', on: true },
+        compiled
+      );
+      state = applyEeveeCommand(
+        state,
+        { type: 'appliance', id: 'appliance_pbath_toilet', on: true },
+        compiled
+      );
+      state = applyEeveeCommand(
+        state,
+        { type: 'appliance', id: 'appliance_mep_living_wifi_router', on: true, mode: 'boost' },
+        compiled
+      );
+
+      resFx.update(state, 0.032, 2.0);
+      snap = resFx.getSnapshot();
+      expect(snap.kit_fridge?.activeLayerVisible).toBe(false);
+      expect(snap.living_tv_wall?.activeLayerVisible).toBe(false);
+      expect(snap.pbath_shower?.activeLayerVisible).toBe(true);
+      expect(snap.pbath_toilet?.activeLayerVisible).toBe(true);
+      expect(snap.mep_living_wifi_router?.activeLayerVisible).toBe(true);
+
+      // Reversible toggle back
+      state = applyEeveeCommand(
+        state,
+        { type: 'appliance', id: 'appliance_kit_fridge', on: true, mode: 'boost' },
+        compiled
+      );
+      state = applyEeveeCommand(
+        state,
+        { type: 'tv', id: 'tv_living_tv_wall', on: true },
+        compiled
+      );
+      state = applyEeveeCommand(
+        state,
+        { type: 'appliance', id: 'appliance_pbath_shower', on: false },
+        compiled
+      );
+      state = applyEeveeCommand(
+        state,
+        { type: 'appliance', id: 'appliance_mep_living_wifi_router', on: false, mode: 'quiet' },
+        compiled
+      );
+
+      resFx.update(state, 0.032, 3.0);
+      snap = resFx.getSnapshot();
+      expect(snap.kit_fridge?.activeLayerVisible).toBe(true);
+      expect(snap.living_tv_wall?.activeLayerVisible).toBe(true);
+      expect(snap.pbath_shower?.activeLayerVisible).toBe(false);
+      expect(snap.mep_living_wifi_router?.activeLayerVisible).toBe(false);
+    } finally {
+      resFx.dispose();
+      built.disposeDynamicMaterials();
+      materials.dispose();
+    }
+  });
 });

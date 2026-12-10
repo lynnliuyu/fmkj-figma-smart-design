@@ -183,7 +183,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     category: 'fridge',
     accentColor: 0x67e8f9,
     secondaryColor: 0xbae6fd,
-    actionHintZh: '点击切换保鲜制冷展示',
+    actionHintZh: '点击切换速冷保鲜 / 节能静默',
     runningLabelZh: '零度保鲜中 · 冷白雾气微飘与冰蓝状态条',
     standbyLabelZh: '节能静默中',
     animated: true,
@@ -1198,11 +1198,14 @@ export function createPoweredAssetFxRig(
           });
         }
         animators.push({
-          update(elapsed) {
-            const breathe = 0.8 + 0.2 * Math.sin(elapsed * 1.2);
-            seamMat.opacity = 0.54 * breathe;
+          update(elapsed, _active, mode) {
+            const isBoost = mode === 'boost';
+            const breathe = 0.8 + 0.2 * Math.sin(elapsed * (isBoost ? 1.8 : 1.2));
+            seamMat.opacity = (isBoost ? 0.72 : 0.54) * breathe;
+            const speed = isBoost ? 0.44 : 0.3;
+            const wispOpacity = isBoost ? 0.44 : 0.34;
             for (const fw of frostWisps) {
-              const cyc = (elapsed * 0.3 + fw.phase) % 1;
+              const cyc = (elapsed * speed + fw.phase) % 1;
               const fade = Math.sin(cyc * Math.PI);
               fw.mesh.position.set(
                 fw.xOff + Math.sin(elapsed * 0.9 + fw.phase * 6) * 0.032,
@@ -1210,7 +1213,7 @@ export function createPoweredAssetFxRig(
                 b.maxZ + 0.045 + cyc * 0.2
               );
               fw.mesh.scale.set(0.85 + 0.32 * cyc, 0.85 + 0.3 * fade, 1);
-              fw.mat.opacity = fade * 0.34;
+              fw.mat.opacity = fade * wispOpacity;
             }
           },
         });
@@ -1662,6 +1665,9 @@ export function createPoweredAssetFxRig(
           });
         } else {
           // 网络 AP / 路由器 / 摄像头 / 传感器：2 道极细缓慢扩散光学波环 + 精致核心微光珠
+          const isCeilingMount = asset.mountType === 'ceiling';
+          const isWallMount = asset.mountType === 'wall' && asset.id !== 'wifi_ac_router';
+          const waveZ = isWallMount ? b.maxZ + 0.025 : b.centerZ;
           const waves: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }> = [];
           const baseR = Math.max(0.12, footprintR * 0.84);
           for (let i = 0; i < 2; i++) {
@@ -1677,7 +1683,7 @@ export function createPoweredAssetFxRig(
               })
             );
             const wMesh = disableRaycast(new THREE.Mesh(wGeo, wMat)) as THREE.Mesh;
-            wMesh.position.set(0, b.centerY, b.centerZ);
+            wMesh.position.set(0, b.centerY, waveZ);
             activeGroup.add(wMesh);
             waves.push({ mesh: wMesh, mat: wMat, phase: i * 0.5 });
           }
@@ -1692,17 +1698,24 @@ export function createPoweredAssetFxRig(
             })
           );
           const core = disableRaycast(new THREE.Mesh(coreGeo, coreMat));
-          core.position.set(0, b.maxY + 0.018, b.centerZ);
+          core.position.set(
+            0,
+            isCeilingMount ? b.minY - 0.014 : isWallMount ? b.centerY : b.maxY + 0.018,
+            isWallMount ? b.maxZ + 0.014 : b.centerZ
+          );
           activeGroup.add(core);
 
           animators.push({
-            update(elapsed) {
-              coreMat.opacity = 0.64 + 0.18 * Math.sin(elapsed * 1.9);
+            update(elapsed, _active, mode) {
+              const isBoost = mode === 'boost';
+              coreMat.opacity = (isBoost ? 0.78 : 0.64) + 0.18 * Math.sin(elapsed * (isBoost ? 2.8 : 1.9));
+              const speed = isBoost ? 0.58 : 0.4;
+              const peakOp = isBoost ? 0.62 : 0.48;
               for (const w of waves) {
-                const cyc = (elapsed * 0.4 + w.phase) % 1;
+                const cyc = (elapsed * speed + w.phase) % 1;
                 const sc = 0.58 + cyc * 2.15;
                 w.mesh.scale.set(sc, 1, sc);
-                w.mat.opacity = Math.sin(cyc * Math.PI) * 0.48;
+                w.mat.opacity = Math.sin(cyc * Math.PI) * peakOp;
               }
             },
           });
@@ -2130,6 +2143,10 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
 export interface PoweredResidenceFxController {
   root: THREE.Group;
   update: (state: SmartHomeState, dtSec: number, elapsedSec: number) => boolean;
+  getSnapshot: () => Record<
+    string,
+    { assetId: string; active: boolean; activeLayerVisible: boolean; visible: boolean }
+  >;
   dispose: () => void;
 }
 
@@ -2145,6 +2162,23 @@ const RESIDENCE_ENHANCED_ASSET_IDS = new Set([
   'smart_speaker',
   'toilet_standard',
   'shower_set',
+  'wifi_ac_router',
+  'wifi_ceiling_ap',
+  'wifi_ap_panel',
+  'smart_gateway',
+  'network_panel',
+]);
+
+const COMPACT_HIT_PROXY_ASSET_IDS = new Set([
+  'shower_set',
+  'wifi_ac_router',
+  'wifi_ceiling_ap',
+  'wifi_ap_panel',
+  'smart_gateway',
+  'network_panel',
+  'smart_panel_10',
+  'smart_panel_4',
+  'smart_speaker',
 ]);
 
 export function createPoweredResidenceFxController(
@@ -2153,6 +2187,14 @@ export function createPoweredResidenceFxController(
 ): PoweredResidenceFxController {
   const root = new THREE.Group();
   root.name = 'powered_residence_asset_fx';
+
+  const hitProxyMat = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    colorWrite: false,
+  });
+  const hitProxyGeos: THREE.BufferGeometry[] = [];
 
   const entries: Array<{
     itemId: string;
@@ -2173,6 +2215,38 @@ export function createPoweredResidenceFxController(
     // 挂在 root 下并同步 itemGroup 空间变换，不干扰 itemGroup 包围盒或合批
     rig.root.position.copy(itemEntry.group.position);
     rig.root.rotation.copy(itemEntry.group.rotation);
+    rig.root.userData = {
+      itemId: resolved.spec.id,
+      assetId: resolved.asset.id,
+      roomId: resolved.spec.roomId ?? '',
+    };
+
+    // 为细小或窄管件设备增加 Layer 2 隐形触控热区（0 Draw Call），确保桌面端与移动端真点命中稳定
+    if (COMPACT_HIT_PROXY_ASSET_IDS.has(resolved.asset.id)) {
+      const b = getLocalBoundsFromSpec(resolved.asset, resolved.size);
+      const isWallPanel =
+        resolved.asset.mountType === 'wall' &&
+        resolved.asset.id !== 'shower_set' &&
+        resolved.asset.id !== 'wifi_ac_router';
+      const isCeilingMount = resolved.asset.mountType === 'ceiling';
+      const minExtent = resolved.asset.id === 'shower_set' ? 0.38 : isWallPanel ? 0.16 : 0.24;
+      const hitW = Math.max(minExtent, b.w);
+      const hitH = isCeilingMount ? Math.max(0.05, b.h) : Math.max(minExtent, b.h);
+      const hitD = isWallPanel ? Math.max(0.06, b.d) : Math.max(minExtent, b.d);
+      const hitGeo = new THREE.BoxGeometry(hitW, hitH, hitD);
+      hitProxyGeos.push(hitGeo);
+      const hitMesh = new THREE.Mesh(hitGeo, hitProxyMat);
+      hitMesh.name = `hit_proxy_${resolved.spec.id}`;
+      hitMesh.position.set(0, b.centerY, isWallPanel ? Math.max(b.centerZ, hitD * 0.5) : b.centerZ);
+      hitMesh.layers.set(2);
+      hitMesh.userData = {
+        selectableType: 'item',
+        interactiveDevice: true,
+        itemId: resolved.spec.id,
+      };
+      rig.root.add(hitMesh);
+    }
+
     root.add(rig.root);
 
     entries.push({
@@ -2186,10 +2260,6 @@ export function createPoweredResidenceFxController(
 
   const update = (state: SmartHomeState, dtSec: number, elapsedSec: number): boolean => {
     let anyAnimated = false;
-    const litRoomIds = new Set<string>();
-    for (const l of state.lights) {
-      if (l.on) litRoomIds.add(l.roomId);
-    }
 
     for (const e of entries) {
       e.rig.root.visible = e.hostGroup.visible;
@@ -2204,7 +2274,15 @@ export function createPoweredResidenceFxController(
       switch (e.assetId) {
         case 'air_purifier':
         case 'washer_dryer':
-        case 'range_hood': {
+        case 'range_hood':
+        case 'fridge_double':
+        case 'shower_set':
+        case 'toilet_standard':
+        case 'wifi_ac_router':
+        case 'wifi_ceiling_ap':
+        case 'wifi_ap_panel':
+        case 'smart_gateway':
+        case 'network_panel': {
           const app = state.appliances?.find((a) => a.itemId === e.itemId);
           isOn = Boolean(app?.on);
           mode = app?.mode === 'boost' ? 'boost' : 'auto';
@@ -2221,20 +2299,10 @@ export function createPoweredResidenceFxController(
           mode = ac?.mode === 'heat' ? 'heat' : 'cool';
           break;
         }
-        case 'fridge_double': {
-          // 冰箱除离家极简态外常年保鲜微雾运行
-          isOn = state.activeScene !== 'away';
-          break;
-        }
         case 'smart_panel_10':
         case 'smart_panel_4':
         case 'smart_speaker': {
           isOn = state.activeScene !== 'away';
-          break;
-        }
-        case 'toilet_standard':
-        case 'shower_set': {
-          isOn = state.activeScene !== 'away' && litRoomIds.has(e.roomId);
           break;
         }
       }
@@ -2248,12 +2316,34 @@ export function createPoweredResidenceFxController(
     return anyAnimated;
   };
 
+  const getSnapshot = () => {
+    const out: Record<
+      string,
+      { assetId: string; active: boolean; activeLayerVisible: boolean; visible: boolean }
+    > = {};
+    for (const e of entries) {
+      const activeLayer = e.rig.root.getObjectByName('fx_active_layer');
+      out[e.itemId] = {
+        assetId: e.assetId,
+        active: e.rig.getState().active,
+        activeLayerVisible: Boolean(activeLayer?.visible),
+        visible: e.rig.root.visible,
+      };
+    }
+    return out;
+  };
+
   const dispose = () => {
     for (const e of entries) {
       e.rig.dispose();
     }
+    for (const g of hitProxyGeos) {
+      g.dispose();
+    }
+    hitProxyGeos.length = 0;
+    hitProxyMat.dispose();
     entries.length = 0;
   };
 
-  return { root, update, dispose };
+  return { root, update, getSnapshot, dispose };
 }
