@@ -9,14 +9,31 @@ export function mm(value: number): number {
   return value * MM_TO_M;
 }
 
-/** 将数值限制在 [min, max] 闭区间内 */
+/**
+ * 将数值限制在 [min, max] 闭区间内。
+ * 显式边界契约：
+ * - 任意参数为 NaN 时按 IEEE 754 语义返回 NaN（不静默吞掉）；
+ * - 常规区间 min <= max：返回落在 [min, max] 内的值（含 ±Infinity）；
+ * - 反向区间 min > max：上界优先（Math.min(max, Math.max(min, value))），恒返回 max。
+ */
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** 标准 Hermite 平滑插值（供多模块共用，避免重复实现） */
+/**
+ * 标准三次 Hermite 平滑插值（3t² - 2t³），供全引擎各模块统一复用。
+ * 显式边界契约：
+ * - 任意参数（edge0 / edge1 / x）为 NaN 时严格传播返回 NaN；
+ * - 退化区间 edge0 === edge1（且三者非 NaN）：按 Heaviside 阶跃极限返回 x < edge0 ? 0 : 1；
+ * - 非退化区间（含极窄区间如 1e-6 与反向区间 edge0 > edge1）：按线性归一化 t = clamp((x - edge0) / (edge1 - edge0), 0, 1) 精确计算，不引入 1e-5 分母截断畸变。
+ */
 export function smoothstep(edge0: number, edge1: number, x: number): number {
-  if (edge1 === edge0) return x >= edge1 ? 1 : 0;
+  if (Number.isNaN(edge0) || Number.isNaN(edge1) || Number.isNaN(x)) {
+    return Number.NaN;
+  }
+  if (edge1 === edge0) {
+    return x < edge0 ? 0 : 1;
+  }
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 }

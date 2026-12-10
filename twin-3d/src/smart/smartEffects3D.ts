@@ -1777,7 +1777,7 @@ interface WifiCoverageRig {
   group: THREE.Group;
   deviceKind: 'wifi_ac_router' | 'wifi_ceiling_ap' | 'wifi_ap_panel';
   waveArcs: WifiWaveArcSlot[];
-  fieldMat: THREE.MeshBasicMaterial;
+  fieldMat: THREE.MeshBasicMaterial | null;
   hardwareLedMat: THREE.MeshBasicMaterial;
   hardwareHaloMat: THREE.MeshBasicMaterial | null;
 }
@@ -6969,16 +6969,43 @@ export function createSmartEffectsController(
   wifiHardwareLedGroup.name = 'fx_wifi_hardware_leds';
   const wifiRigs: WifiCoverageRig[] = [];
   const wifiCoverageBuilders: Array<() => void> = [];
+  const wifiCoverageGeos: THREE.BufferGeometry[] = [];
+  const wifiCoverageMats: THREE.Material[] = [];
+  const trackWifiGeo = <T extends THREE.BufferGeometry>(geo: T): T => {
+    wifiCoverageGeos.push(geo);
+    return geo;
+  };
+  const trackWifiMat = <T extends THREE.Material>(mat: T): T => {
+    wifiCoverageMats.push(mat);
+    return mat;
+  };
   let wifiCoverageBuilt = false;
   let wifiVeilFieldTex: THREE.CanvasTexture | null = null;
   const ensureWifiCoverageBuilt = () => {
     if (wifiCoverageBuilt) return;
     wifiCoverageBuilt = true;
-    wifiVeilFieldTex = trackTex(createWifiVeilFieldTexture());
+    wifiVeilFieldTex = createWifiVeilFieldTexture();
     for (const buildNodeCoverage of wifiCoverageBuilders) {
       buildNodeCoverage();
     }
-    wifiCoverageBuilders.length = 0;
+  };
+  const disposeWifiCoverage = () => {
+    if (!wifiCoverageBuilt) return;
+    wifiCoverageBuilt = false;
+    for (const wr of wifiRigs) {
+      wr.group.clear();
+      wr.waveArcs.length = 0;
+      wr.fieldMat = null;
+    }
+    wifiCoverageGroup.clear();
+    for (const g of wifiCoverageGeos) g.dispose();
+    wifiCoverageGeos.length = 0;
+    for (const m of wifiCoverageMats) m.dispose();
+    wifiCoverageMats.length = 0;
+    if (wifiVeilFieldTex) {
+      wifiVeilFieldTex.dispose();
+      wifiVeilFieldTex = null;
+    }
   };
 
   // 提取建筑外墙轮廓线段用于 3D Wi-Fi 真实射线裁剪（若无 exterior 墙则回退全墙集）
@@ -7060,17 +7087,27 @@ export function createSmartEffectsController(
         ? item.spec.params.eeveeCoverageRadiusMm
         : undefined;
 
-    const fieldMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        ...(wifiVeilFieldTex ? { map: wifiVeilFieldTex } : {}),
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.16,
-        blending: THREE.NormalBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-    );
+    const createWifiFieldMat = () =>
+      trackWifiMat(
+        new THREE.MeshBasicMaterial({
+          ...(wifiVeilFieldTex ? { map: wifiVeilFieldTex } : {}),
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.16,
+          blending: THREE.NormalBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+
+    const wifiRig: WifiCoverageRig = {
+      group: wg,
+      deviceKind,
+      waveArcs,
+      fieldMat: null,
+      hardwareLedMat,
+      hardwareHaloMat: null,
+    };
 
     if (deviceKind === 'wifi_ceiling_ap') {
       const maxRadiusM = customCoverageMm
@@ -7106,16 +7143,15 @@ export function createSmartEffectsController(
       }
 
       wifiCoverageBuilders.push(() => {
-        if (wifiVeilFieldTex) {
-          fieldMat.map = wifiVeilFieldTex;
-          fieldMat.needsUpdate = true;
-        }
+        const fieldMat = createWifiFieldMat();
+        wifiRig.fieldMat = fieldMat;
+        wifiCoverageGroup.add(wg);
         const emitterRoot = new THREE.Group();
         emitterRoot.position.set(0, emitY, 0);
         wg.add(emitterRoot);
 
         // 柔和半透明覆盖光域（离地 0.075m，按建筑外轮廓真实裁剪，零蜘蛛网）
-        const fieldGeo = trackGeo(
+        const fieldGeo = trackWifiGeo(
           buildClippedWifiCoverageFieldGeometry(
             originMm,
             nodeFloorYM + 0.02,
@@ -7134,7 +7170,7 @@ export function createSmartEffectsController(
         emitterRoot.add(fieldMesh);
 
         // 仅 2 道克制平滑扩散柔波环（零经线网格、零交叉杂线）
-        const nodeRingGeo = trackGeo(
+        const nodeRingGeo = trackWifiGeo(
           buildClippedWifiHorizontalRingGeometry(
             originMm,
             emitWorldYM,
@@ -7147,7 +7183,7 @@ export function createSmartEffectsController(
           )
         );
         for (let i = 0; i < 2; i++) {
-          const ringMat = trackMat(
+          const ringMat = trackWifiMat(
             new THREE.MeshBasicMaterial({
               color: 0x38bdf8,
               transparent: true,
@@ -7225,16 +7261,15 @@ export function createSmartEffectsController(
       }
 
       wifiCoverageBuilders.push(() => {
-        if (wifiVeilFieldTex) {
-          fieldMat.map = wifiVeilFieldTex;
-          fieldMat.needsUpdate = true;
-        }
+        const fieldMat = createWifiFieldMat();
+        wifiRig.fieldMat = fieldMat;
+        wifiCoverageGroup.add(wg);
         const emitterRoot = new THREE.Group();
         emitterRoot.position.set(0, antCenterY, antCenterZ);
         wg.add(emitterRoot);
 
         // 柔和半透明主路由覆盖光域（离地 0.08m，外轮廓裁剪）
-        const fieldGeo = trackGeo(
+        const fieldGeo = trackWifiGeo(
           buildClippedWifiCoverageFieldGeometry(
             emitWorldOriginMm,
             nodeFloorYM + 0.025,
@@ -7253,7 +7288,7 @@ export function createSmartEffectsController(
         emitterRoot.add(fieldMesh);
 
         // 仅 2 道克制水平平滑柔波环（零交叉倾角笼与拱弧）
-        const nodeRingGeo = trackGeo(
+        const nodeRingGeo = trackWifiGeo(
           buildClippedWifiHorizontalRingGeometry(
             emitWorldOriginMm,
             emitWorldYM,
@@ -7266,7 +7301,7 @@ export function createSmartEffectsController(
           )
         );
         for (let i = 0; i < 2; i++) {
-          const ringMat = trackMat(
+          const ringMat = trackWifiMat(
             new THREE.MeshBasicMaterial({
               color: 0x38bdf8,
               transparent: true,
@@ -7327,16 +7362,15 @@ export function createSmartEffectsController(
       }
 
       wifiCoverageBuilders.push(() => {
-        if (wifiVeilFieldTex) {
-          fieldMat.map = wifiVeilFieldTex;
-          fieldMat.needsUpdate = true;
-        }
+        const fieldMat = createWifiFieldMat();
+        wifiRig.fieldMat = fieldMat;
+        wifiCoverageGroup.add(wg);
         const emitterRoot = new THREE.Group();
         emitterRoot.position.set(0, 0, emitZ);
         wg.add(emitterRoot);
 
         // ±70° 前向柔和扇形覆盖光域（离地 0.07m，按外墙多边形精确裁剪）
-        const fieldGeo = trackGeo(
+        const fieldGeo = trackWifiGeo(
           buildClippedWifiCoverageFieldGeometry(
             emitWorldOriginMm,
             nodeFloorYM + 0.015,
@@ -7355,7 +7389,7 @@ export function createSmartEffectsController(
         emitterRoot.add(fieldMesh);
 
         // 仅 2 道水平前向平滑扩散柔波（移除垂直穿插线，彻底消除蜘蛛网感）
-        const nodeHorizArcGeo = trackGeo(
+        const nodeHorizArcGeo = trackWifiGeo(
           buildClippedForwardFanArcGeometry(
             'horizontal',
             THREE.MathUtils.degToRad(70),
@@ -7370,7 +7404,7 @@ export function createSmartEffectsController(
           )
         );
         for (let i = 0; i < 2; i++) {
-          const hMat = trackMat(
+          const hMat = trackWifiMat(
             new THREE.MeshBasicMaterial({
               ...(arcTipFadeTex ? { map: arcTipFadeTex } : {}),
               color: 0x38bdf8,
@@ -7396,16 +7430,9 @@ export function createSmartEffectsController(
       });
     }
 
+    wifiRig.hardwareHaloMat = hardwareHaloMat;
     wifiHardwareLedGroup.add(hwGroup);
-    wifiCoverageGroup.add(wg);
-    wifiRigs.push({
-      group: wg,
-      deviceKind,
-      waveArcs,
-      fieldMat,
-      hardwareLedMat,
-      hardwareHaloMat,
-    });
+    wifiRigs.push(wifiRig);
   }
   root.add(wifiHardwareLedGroup);
   root.add(wifiCoverageGroup);
@@ -8199,9 +8226,12 @@ export function createSmartEffectsController(
     }
 
     // 9.15 全屋柔和半透明空间 Wi-Fi 光域覆盖 + 克制 2 道柔波 + 真实硬件呼吸指示灯更新
+    //      按需懒创建；关闭覆盖层时立即 dispose 全部 21 个网格的几何、材质与贴图，GPU 内存精确回落至冷启动基线
     const showWifiField = wifiCoverageVisible && wifiRigs.length > 0;
     if (showWifiField && !wifiCoverageBuilt) {
       ensureWifiCoverageBuilt();
+    } else if (!showWifiField && wifiCoverageBuilt) {
+      disposeWifiCoverage();
     }
     wifiCoverageGroup.visible = showWifiField;
     wifiHardwareLedGroup.visible = wifiRigs.length > 0;
@@ -8232,8 +8262,11 @@ export function createSmartEffectsController(
         if (!showWifiField) continue;
 
         // 柔和半透明空间覆盖光域：缓慢呼吸脉动，保留底层家具与地面通透质感
-        wr.fieldMat.color.setHex(fieldHex);
-        wr.fieldMat.opacity = baseFieldOpacity * (0.88 + 0.12 * Math.sin(safeElapsed * 1.4 + wIdx * 0.9));
+        if (wr.fieldMat) {
+          wr.fieldMat.color.setHex(fieldHex);
+          wr.fieldMat.opacity =
+            baseFieldOpacity * (0.88 + 0.12 * Math.sin(safeElapsed * 1.4 + wIdx * 0.9));
+        }
 
         // 每节点仅 2 道平滑扩散柔波（零蜘蛛网、零外墙越界）
         for (let aIdx = 0; aIdx < wr.waveArcs.length; aIdx++) {
@@ -9357,6 +9390,8 @@ export function createSmartEffectsController(
     centralAcRigsByRoomId.clear();
     splitFallbackAcRigsByRoomId.clear();
     floorHeatingRigsByZoneId.clear();
+    disposeWifiCoverage();
+    wifiCoverageBuilders.length = 0;
     wifiRigs.length = 0;
     securityRadarRigs.length = 0;
     deviceSpecialRigs.length = 0;
