@@ -42,7 +42,7 @@ describe('REGISTERED_AI_TOOLS', () => {
   })
 })
 
-it('默认提供 16 个主链路工具，并按场景解锁业务设置', () => {
+it('默认提供 19 个主链路工具，并按场景解锁业务设置', () => {
   const flags = {
     'ai-copilot': true,
     'smart-select': true,
@@ -54,7 +54,7 @@ it('默认提供 16 个主链路工具，并按场景解锁业务设置', () => 
     availableTools(Object.keys(flags), flags, { pagePath, message, hasJsonAttachment: false }).map(
       (t) => t.spec.name,
     )
-  expect(names('/projects')).toHaveLength(16)
+  expect(names('/projects')).toHaveLength(19)
   expect(names('/projects')).toEqual(
     expect.arrayContaining([
       'edit_point_map',
@@ -65,6 +65,9 @@ it('默认提供 16 个主链路工具，并按场景解锁业务设置', () => 
       'create_or_update_contract',
       'get_document_links',
       'generate_image',
+      'standardize_floorplan',
+      'generate_twin_3d',
+      'generate_project_automation_scripts',
     ]),
   )
   expect(names('/projects', '修改产品')).toEqual(

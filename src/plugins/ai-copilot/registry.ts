@@ -174,6 +174,9 @@ export async function runTool(tools: AiTool[], call: LlmToolCall, ctx: ToolConte
   try {
     args = JSON.parse(call.function.arguments || '{}') as Record<string, unknown>
   } catch {
+    if (tool.spec.parameters.additionalProperties === false) {
+      return { tool, output: { error: '工具参数无效' }, summary: '参数无效' }
+    }
     // 参数解析失败按空参数处理
   }
 

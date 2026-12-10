@@ -84,6 +84,7 @@ import {
 } from '../upload-handler'
 import { refreshContextProject, type AiToolHandler } from './context'
 import { resolveMcpFloorPlan, resolveMcpSheet, uploadMcpFloorPlan } from './mcp-floor-plan'
+import { projectTwin3dToolHandlers } from './project-twin3d'
 
 const parseQuoteStatus = (v: unknown): QuoteStatus | null => {
   if (v === 'confirmed') return 'accepted'
@@ -110,6 +111,7 @@ async function loadDocumentDefaults(ctx: Parameters<AiToolHandler>[1]) {
 }
 
 export const coreToolHandlers: Record<string, AiToolHandler> = {
+  ...projectTwin3dToolHandlers,
   async list_projects(args, ctx) {
     if (typeof args.switchToProjectId === 'string' && args.switchToProjectId.trim()) {
       await refreshContextProject(ctx, args.switchToProjectId.trim())

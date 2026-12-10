@@ -1,10 +1,34 @@
 import type { Twin3dOpeningSpec, Twin3dRoomSpec, Twin3dWallSpec } from '@/lib/twin3d-payload'
 
+export const TWIN3D_GLB_FURNISHING_IDS = [
+  'sofa_curved',
+  'armchair',
+  'coffee_table_round_set',
+  'side_table_round',
+  'dining_chair',
+  'bed_double',
+  'nightstand',
+  'desk_study',
+  'office_chair',
+  'potted_plant',
+  'indoor_planter',
+  'art_pedestal',
+  'fridge_double',
+  'range_hood',
+  'tv_wall',
+  'toilet_standard',
+  'shower_set',
+  'washer_dryer',
+  'ac_wall_indoor',
+  'air_purifier',
+] as const
+
 /**
  * `public/twin-3d` 实际支持的非 MEP 纯白模家具与硬装资产 ID 白名单。
- * 严格排除所有强弱电/智能点位 (`mep.ts`) 资产，确保设备点位 100% 由 `pointMap` 单源实时投影。
+ * 普通强弱电设备点位由 `pointMap` 单源投影。白模可包含图纸可见的独立家电实体。
  */
 export const SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS = [
+  ...TWIN3D_GLB_FURNISHING_IDS,
   // 建筑与庭院设施
   'staircase_straight',
   'staircase_u_shape',
@@ -15,42 +39,28 @@ export const SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS = [
   'car_sedan',
   // 客厅、餐厅与玄关
   'sofa_3seat',
-  'sofa_curved',
   'sofa_l_shape',
-  'armchair',
   'coffee_table_rect',
-  'coffee_table_round_set',
-  'side_table_round',
   'tea_table',
   'tv_console',
-  'tv_wall',
   'floor_lamp',
   'dining_table',
   'dining_table_round',
   'island_dining_combo',
-  'dining_chair',
   'bar_stool',
   'sideboard',
   'entry_cabinet',
   'shoe_bench',
   'rug_rect',
   'rug_round',
-  'indoor_planter',
-  'potted_plant',
-  'art_pedestal',
   'artwork_frame',
   // 卧室、书房与家政
-  'bed_double',
   'bed_single',
-  'nightstand',
   'dressing_table',
   'wardrobe',
   'wardrobe_l_corner',
   'bed_bench',
-  'desk_study',
-  'office_chair',
   'bookshelf',
-  'washer_dryer',
   // 厨房与卫浴洁具（纯白模构件）
   'kitchen_island',
   'kitchen_base_cabinet',
@@ -58,15 +68,11 @@ export const SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS = [
   'kitchen_stove_cabinet',
   'kitchen_wall_cabinet',
   'kitchen_tall_cabinet',
-  'range_hood',
-  'fridge_double',
   'bathroom_vanity',
   'double_vanity',
   'mirror_cabinet',
-  'toilet_standard',
   'bathtub',
   'shower_enclosure',
-  'shower_set',
 ] as const
 
 export type SupportedTwin3dFurnitureAssetId = (typeof SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS)[number]
@@ -222,6 +228,8 @@ const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFu
   [/(?:office[_\s-]*chair|study[_\s-]*chair|办公椅|书椅|电脑椅)/i, 'office_chair'],
   [/(?:bookshelf|bookcase|书架|书柜)/i, 'bookshelf'],
   [/(?:washer|dryer|laundry|洗衣|洗烘)/i, 'washer_dryer'],
+  [/(?:wall.mounted.*(?:ac|air.condition)|wall.split|壁挂空调|挂机空调)/i, 'ac_wall_indoor'],
+  [/(?:air[_\s-]*purifier|空气净化器)/i, 'air_purifier'],
   [/(?:fridge|refrigerator|冰箱)/i, 'fridge_double'],
   [/(?:range[_\s-]*hood|油烟机|烟机)/i, 'range_hood'],
   [/(?:sink[_\s-]*cabinet|kitchen[_\s-]*sink|水槽|洗菜盆)/i, 'kitchen_sink_cabinet'],

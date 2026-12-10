@@ -780,6 +780,7 @@ export function Twin3dWorkspace({
       <Twin3dIframeHost
         ref={hostRef}
         mode="design"
+        automation
         payload={payload}
         initialViewMode="3d"
         className="h-full w-full rounded-none border-0"

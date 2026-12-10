@@ -108,6 +108,7 @@ export function ShareTwin3dTabs({
           ) : (
             <Twin3dIframeHost
               mode="share"
+              automation
               shareTitle={shareTitle}
               payload={payload}
               iframeClassName={iframeClassName}
