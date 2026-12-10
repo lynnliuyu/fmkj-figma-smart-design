@@ -13,6 +13,7 @@ import {
   FolderDown,
   ImageDown,
   Lock,
+  Printer,
   SlidersHorizontal,
 } from 'lucide-react'
 
@@ -61,6 +62,7 @@ export function PrintToolbar({
   note,
   picker,
   extra,
+  localExport = false,
 }: {
   back: { href: string; label: string }
   groups: { label: string; value: string; options: Option[] }[]
@@ -73,6 +75,7 @@ export function PrintToolbar({
   picker?: React.ReactNode
   /** 紧邻模板选择器展示的附加操作控件（例如方案显示方案切换） */
   extra?: React.ReactNode
+  localExport?: boolean
 }) {
   const [busy, setBusy] = useState<'pdf' | 'img' | null>(null)
   const [exportResult, setExportResult] = useState<ExportResultState | null>(null)
@@ -149,25 +152,27 @@ export function PrintToolbar({
       const fullFileName = `${exportName}.pdf`
       let downloadUrl: string | null = null
       let previewUrl: string | null = null
-      try {
-        const res = await fetch(`/print/export-file?name=${encodeURIComponent(fullFileName)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/pdf' },
-          body: bundle.blob,
-        })
-        const data = (await res.json().catch(() => null)) as {
-          ok?: boolean
-          url?: string
-          previewUrl?: string
-        } | null
-        if (res.ok && data?.ok && data.url) {
-          downloadUrl = new URL(data.url, window.location.origin).toString()
-          previewUrl = data.previewUrl
-            ? new URL(data.previewUrl, window.location.origin).toString()
-            : downloadUrl
+      if (!localExport) {
+        try {
+          const res = await fetch(`/print/export-file?name=${encodeURIComponent(fullFileName)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/pdf' },
+            body: bundle.blob,
+          })
+          const data = (await res.json().catch(() => null)) as {
+            ok?: boolean
+            url?: string
+            previewUrl?: string
+          } | null
+          if (res.ok && data?.ok && data.url) {
+            downloadUrl = new URL(data.url, window.location.origin).toString()
+            previewUrl = data.previewUrl
+              ? new URL(data.previewUrl, window.location.origin).toString()
+              : downloadUrl
+          }
+        } catch {
+          // ignore upload fallback error
         }
-      } catch {
-        // ignore upload fallback error
       }
       setCopied(false)
       setExportResult({
@@ -186,7 +191,7 @@ export function PrintToolbar({
     } finally {
       setBusy(null)
     }
-  }, [exportName, showToast])
+  }, [exportName, localExport, showToast])
 
   useEffect(() => {
     const auto = searchParams.get('auto')
@@ -424,6 +429,19 @@ export function PrintToolbar({
             </Popover>
           ) : null}
 
+          {!isMpView ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              className="h-8 shrink-0"
+              isDisabled={busy !== null || Boolean(locked)}
+              onClick={() => window.print()}
+              icon={<Printer />}
+              label="直接打印"
+            />
+          ) : null}
+
           {isMpView ? (
             <Button
               size="sm"
@@ -488,9 +506,14 @@ export function PrintToolbar({
                   ) : null}
                   <li>
                     <strong className="text-foreground">微信小程序 / 手机端</strong>
-                    ：受微信内置浏览器限制无法直接静默写入系统文件夹。您可以点击下方
-                    <strong className="text-foreground">「复制 PDF 下载链接」</strong>
-                    发到微信聊天/手机浏览器打开保存，或直接
+                    {exportResult?.downloadUrl ? (
+                      <>
+                        ：点击下方<strong className="text-foreground">「复制 PDF 下载链接」</strong>
+                        后，可在微信聊天或手机浏览器打开保存。也可
+                      </>
+                    ) : (
+                      '：可以'
+                    )}
                     <strong className="text-foreground">长按下方预览图</strong>
                     保存到手机相册、转发给客户。
                   </li>
