@@ -18,7 +18,7 @@ export interface ReferenceFallbackStageProps {
  * - 无方框边界，通过柔和遮罩裁切并融底呈现 10.7m×10.6m 改善三居平面布置图。
  */
 export function ReferenceFallbackStage({
-  isDark = false,
+  isDark = true,
   isFallback = false,
 }: ReferenceFallbackStageProps) {
   return (
@@ -40,7 +40,7 @@ export function ReferenceFallbackStage({
             priority
             className={`scale-[1.18] object-contain ${
               isDark
-                ? 'opacity-70 brightness-90 contrast-110 invert'
+                ? 'opacity-55 brightness-90 contrast-115 invert mix-blend-screen'
                 : 'opacity-92 mix-blend-multiply grayscale contrast-115'
             }`}
           />

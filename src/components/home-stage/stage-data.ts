@@ -136,7 +136,7 @@ export const STAGE_CHAPTERS: readonly StageChapter[] = [
       '繁梦空间将原始户型图沿建筑制图逻辑转化为规范线稿、全屋点位、实时 3D 空间、精准报价与整套交付方案。眼前即是一套 10.7m×10.6m 改善三居的真实演示。',
     drawingNo: 'FMKJ-A100',
     scaleLabel: '1 : 100',
-    range: [0, 0.14],
+    range: [0, 0.07],
   },
   {
     index: 1,
@@ -148,7 +148,7 @@ export const STAGE_CHAPTERS: readonly StageChapter[] = [
       '支持手机翻拍、物业纸质图与带标注的原始 CAD 截图，免去手工重描，直接按毫米级比例对齐建筑外轮廓与空间尺寸。',
     drawingNo: 'FMKJ-A101',
     scaleLabel: '1 : 100',
-    range: [0.14, 0.28],
+    range: [0.07, 0.14],
   },
   {
     index: 2,
@@ -160,7 +160,7 @@ export const STAGE_CHAPTERS: readonly StageChapter[] = [
       '自动纠偏倾斜透视，按建筑制图规范重建 10 间功能区的承重外墙、室内隔墙、门窗洞口与轴号尺标，为后续点位与 3D 升维打好底稿。',
     drawingNo: 'FMKJ-A102',
     scaleLabel: '1 : 100',
-    range: [0.28, 0.43],
+    range: [0.14, 0.22],
   },
   {
     index: 3,
@@ -172,7 +172,7 @@ export const STAGE_CHAPTERS: readonly StageChapter[] = [
       '高亮呈现 10.7m×10.6m 改善三居全屋灯控、零火开关、电动窗帘、存在传感、中央空调、水地暖分室控温、全屋网络与入户门锁点位。',
     drawingNo: 'FMKJ-A103',
     scaleLabel: '1 : 75',
-    range: [0.43, 0.58],
+    range: [0.22, 0.44],
   },
   {
     index: 4,
@@ -184,7 +184,7 @@ export const STAGE_CHAPTERS: readonly StageChapter[] = [
       '由繁梦空间实时 3D 引擎连续升维，还原弧形沙发客厅、岛台餐厨、主卧套房与抬高地台多功能房。支持白天自然光、夜间 3000K 暖光与水地暖透视一键切换，并可直接在画面上拖拽 360° 旋转。',
     drawingNo: 'FMKJ-A104',
     scaleLabel: 'PERSP.',
-    range: [0.58, 0.76],
+    range: [0.44, 0.68],
   },
   {
     index: 5,
@@ -196,7 +196,7 @@ export const STAGE_CHAPTERS: readonly StageChapter[] = [
       '图上每一处智能点位自动汇总为 10.7m×10.6m 改善三居分系统清单。业主版提供清晰参考预算；集成商一键切为留白待定价，零电商外链、放心直交客户。',
     drawingNo: 'FMKJ-A105',
     scaleLabel: 'SPEC.',
-    range: [0.76, 0.89],
+    range: [0.68, 0.84],
   },
   {
     index: 6,
@@ -208,7 +208,7 @@ export const STAGE_CHAPTERS: readonly StageChapter[] = [
       '同一套空间数据一键输出 3D 漫游提案、多版式报价单、点位施工图与交底清单。现在即可进入示例 3D 空间自由漫游，或上传自己的平面图极速出方案。',
     drawingNo: 'FMKJ-A106',
     scaleLabel: '1 : 100',
-    range: [0.89, 1.0],
+    range: [0.84, 1.0],
   },
 ] as const
 
@@ -410,8 +410,128 @@ export function formatCny(amount: number): string {
   return `¥${Math.round(amount).toLocaleString('zh-CN')}`
 }
 
-/** 根据连续滚动进度 [0, 1] 映射当前所属阶段索引 (0..6) */
+/** 根据连续滚动进度 [0, 1] 映射当前所属阶段索引 (0..3) 与 6 层分步演进图层 */
 export type HeroMorphStageId = 'normalize' | 'furniture' | 'walls' | 'devices'
+
+export type HeroMorphLayerId =
+  | 'plan_lines'
+  | 'walls_extrude'
+  | 'openings_frames'
+  | 'furniture_waves'
+  | 'ambient_lighting'
+  | 'smart_devices'
+
+export interface HeroMorphLayerMeta {
+  index: 0 | 1 | 2 | 3 | 4 | 5
+  id: HeroMorphLayerId
+  stageId: HeroMorphStageId
+  code: string
+  shortLabel: string
+  caption: string
+  /** 该图层在宿主 0..1 滚动进度中的起止区间 */
+  scrollRange: readonly [number, number]
+  /** 映射到 twin-3d applyHeroProgress(engineP) 的物理演进区间 */
+  engineRange: readonly [number, number]
+}
+
+/**
+ * 官网首页 2D → 3D 6 层分步递进重映射表（#397 项 6 & 项 7）：
+ * 严格遵循工单次序：规范线稿 → 墙体拉升 → 门窗洞口 → 家具逐类浮现 → 灯光点亮 → 设备点位；
+ * - 压缩纯 2D 阶段至 14%（0.00→0.14），3D 全部生长与落成合计占 86%（后三层家具+灯光+设备占 56% ≥ 55%）；
+ * - 最后一段（L6 设备点位）视觉速率 0.750 低于相邻前段 L5 速率 0.889（比值 0.844× ≤ 1.2×），舒缓收尾。
+ */
+export const HERO_MORPH_LAYERS: readonly HeroMorphLayerMeta[] = [
+  {
+    index: 0,
+    id: 'plan_lines',
+    stageId: 'normalize',
+    code: 'L1',
+    shortLabel: '规范线稿',
+    caption: '原始平面快速净洗为暗夜标准建筑线稿与闭合空间轮廓。',
+    scrollRange: [0.0, 0.14],
+    engineRange: [0.0, 0.18],
+  },
+  {
+    index: 1,
+    id: 'walls_extrude',
+    stageId: 'walls',
+    code: 'L2',
+    shortLabel: '墙体拉升',
+    caption: '沙盘底板铺展，外围承重墙先行拔起、室内隔墙错峰合围，呈现通透玻璃质感。',
+    scrollRange: [0.14, 0.3],
+    engineRange: [0.18, 0.36],
+  },
+  {
+    index: 2,
+    id: 'openings_frames',
+    stageId: 'walls',
+    code: 'L3',
+    shortLabel: '门窗洞口',
+    caption: '落地窗、观景飘窗与室内门套框扇沿墙体洞口波浪镶入落位。',
+    scrollRange: [0.3, 0.44],
+    engineRange: [0.36, 0.5],
+  },
+  {
+    index: 3,
+    id: 'furniture_waves',
+    stageId: 'furniture',
+    code: 'L4',
+    shortLabel: '家具浮现',
+    caption: '定制柜体与卫浴洁具先行，弧形沙发、岛台餐桌、床组与书桌按品类错峰浮现。',
+    scrollRange: [0.44, 0.66],
+    engineRange: [0.5, 0.72],
+  },
+  {
+    index: 4,
+    id: 'ambient_lighting',
+    stageId: 'devices',
+    code: 'L5',
+    shortLabel: '灯光点亮',
+    caption: '2700K–3000K 全屋无主灯筒射灯、吊顶灯槽与踢脚线微光柔和点亮。',
+    scrollRange: [0.66, 0.84],
+    engineRange: [0.72, 0.88],
+  },
+  {
+    index: 5,
+    id: 'smart_devices',
+    stageId: 'devices',
+    code: 'L6',
+    shortLabel: '设备点位',
+    caption: '10"/4" 中控屏、零火开关、全屋 AP 与毫米波传感分批落位，解锁 360° 探索。',
+    scrollRange: [0.84, 1.0],
+    engineRange: [0.88, 1.0],
+  },
+] as const
+
+/** 进入无主灯光点亮与智能设备落成区的滚动阈值（对应 engineP = 0.72） */
+export const LIGHTING_ZONE_THRESHOLD = 0.66
+/** 解锁 360° 自由探索与拖拽交互的滚动阈值（对应 engineP = 0.94） */
+export const FREE_EXPLORE_THRESHOLD = 0.92
+
+/** 将宿主滚动进度 scrollP ∈ [0, 1] 按 6 层分段重映射为 twin-3d 引擎演进进度 engineP ∈ [0, 1] */
+export function mapScrollToEngineProgress(scrollProgress: number): number {
+  const s = Math.max(0, Math.min(1, scrollProgress))
+  for (const layer of HERO_MORPH_LAYERS) {
+    const [s0, s1] = layer.scrollRange
+    if (s <= s1 || layer.index === HERO_MORPH_LAYERS.length - 1) {
+      const span = Math.max(1e-6, s1 - s0)
+      const u = Math.max(0, Math.min(1, (s - s0) / span))
+      const [e0, e1] = layer.engineRange
+      return e0 + (e1 - e0) * u
+    }
+  }
+  return 1
+}
+
+export function resolveHeroMorphLayer(scrollProgress: number): HeroMorphLayerMeta {
+  const s = Math.max(0, Math.min(1, scrollProgress))
+  for (let i = HERO_MORPH_LAYERS.length - 1; i >= 0; i--) {
+    if (s >= HERO_MORPH_LAYERS[i].scrollRange[0]) {
+      return HERO_MORPH_LAYERS[i]
+    }
+  }
+  return HERO_MORPH_LAYERS[0]
+}
 
 export interface HeroMorphStageMeta {
   index: 0 | 1 | 2 | 3
@@ -426,47 +546,47 @@ export interface HeroMorphStageMeta {
 }
 
 /**
- * 官网首页连续滚轮 4 幕仪式演进元数据（严格对齐 twin-3d `applyHeroProgress`）：
- * 1. 0.00 → 0.24：纯正顶视无标尺融底原图 → 宽羽化渐变溶解为规范 2D + 清晰停顿
- * 2. 0.24 → 0.56：定制柜体先行、软装紧随两波径向舒展 + 墙体全平停顿欣赏
- * 3. 0.56 → 0.80：外围承重墙先行立起，室内隔墙错峰紧随
- * 4. 0.80 → 1.00：智能设备错峰落位 + 全屋光影点亮，0.96+ 解锁完整自由探索
+ * 官网首页连续滚轮 4 大宏观幕（与 6 层 HERO_MORPH_LAYERS 精确对齐）：
+ * 1. 0.00 → 0.14 (14%)：规范线稿（压缩 2D 占比）
+ * 2. 0.14 → 0.44 (30%)：墙体门窗（L2 墙体拉升 + L3 门窗洞口镶入）
+ * 3. 0.44 → 0.66 (22%)：家具浮现（L4 定制柜体 + 软装家具逐类错峰浮现）
+ * 4. 0.66 → 1.00 (34%)：灯光设备（L5 无主灯光先行点亮 + L6 智能设备点位舒缓落成）
  */
 export const HERO_MORPH_STAGES: readonly HeroMorphStageMeta[] = [
   {
     index: 0,
     id: 'normalize',
     code: '01',
-    shortLabel: '规范平面',
-    caption: '剥离外围杂线与标尺，在纯正顶视角下柔化重建为标准建筑平面。',
-    range: [0, 0.24],
-    anchorProgress: 0.21,
+    shortLabel: '规范线稿',
+    caption: '剥离外围杂线与标尺，在暗夜顶视角下快速重建标准建筑平面线稿。',
+    range: [0, 0.14],
+    anchorProgress: 0.11,
   },
   {
     index: 1,
-    id: 'furniture',
+    id: 'walls',
     code: '02',
-    shortLabel: '家居升起',
-    caption: '定制柜体先行、弧形沙发与岛台餐桌紧随舒展，墙体尚平、一览无余。',
-    range: [0.24, 0.56],
-    anchorProgress: 0.53,
+    shortLabel: '墙体门窗',
+    caption: '外围承重墙与室内隔墙先行拉升，随后全屋门窗洞口框扇沿墙体波浪镶入。',
+    range: [0.14, 0.44],
+    anchorProgress: 0.4,
   },
   {
     index: 2,
-    id: 'walls',
+    id: 'furniture',
     code: '03',
-    shortLabel: '墙面升起',
-    caption: '外围承重墙先行立起，室内隔墙错峰紧随，十区空间自然围合成型。',
-    range: [0.56, 0.8],
-    anchorProgress: 0.69,
+    shortLabel: '家具浮现',
+    caption: '定制柜体与卫浴洁具先行，弧形沙发、岛台餐桌与床组按品类错峰浮现。',
+    range: [0.44, 0.66],
+    anchorProgress: 0.62,
   },
   {
     index: 3,
     id: 'devices',
     code: '04',
-    shortLabel: '设备点亮',
-    caption: '灯控、窗帘、传感与分室地暖柔和点亮，完整解锁 3D 拖拽旋转与滚轮缩放。',
-    range: [0.8, 1.0],
+    shortLabel: '灯光设备',
+    caption: '2700K–3000K 全屋无主灯先行点亮，随后中控、开关与传感器点位压轴落位。',
+    range: [0.66, 1.0],
     anchorProgress: 1.0,
   },
 ] as const
