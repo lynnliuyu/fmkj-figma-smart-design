@@ -10,6 +10,7 @@ export type Rect = { x: number; y: number; width: number; height: number }
 
 /** 任一颜色通道低于此值就保留，避免丢失浅色标记。 */
 const INK = 245
+const DARK_INK = 150
 /** 分析时的最长边（降采样后再找边界，3000px 的图纸几十毫秒内完成） */
 const ANALYSIS_SIZE = 1000
 
@@ -30,15 +31,17 @@ function toMask(img: Pixels): Mask {
       const sx0 = Math.floor(x * scale)
       const sx1 = Math.min(img.width, Math.max(sx0 + 1, Math.floor((x + 1) * scale)))
       let ink = 0
-      for (let sy = sy0; sy < sy1 && !ink; sy++) {
+      for (let sy = sy0; sy < sy1 && ink < 2; sy++) {
         let i = (sy * img.width + sx0) * ch
         for (let sx = sx0; sx < sx1; sx++, i += ch) {
           const a = ch === 4 ? d[i + 3] : 255
           if (a < 32) continue
-          if (Math.min(d[i], d[i + 1], d[i + 2]) < INK) {
-            ink = 1
+          const level = Math.min(d[i], d[i + 1], d[i + 2])
+          if (level < DARK_INK) {
+            ink = 2
             break
           }
+          if (level < INK) ink = 1
         }
       }
       m[y * w + x] = ink
@@ -52,21 +55,28 @@ export function detectPlanBounds(img: Pixels): Rect {
   const full: Rect = { x: 0, y: 0, width: img.width, height: img.height }
   const { w, h, m, scale } = toMask(img)
   let ink = 0
+  let darkInk = 0
   let x0 = w
   let y0 = h
   let x1 = -1
   let y1 = -1
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      if (!m[y * w + x]) continue
+      const level = m[y * w + x]
+      if (!level) continue
       ink++
+      if (level === 2) darkInk++
       x0 = Math.min(x0, x)
       y0 = Math.min(y0, y)
       x1 = Math.max(x1, x)
       y1 = Math.max(y1, y)
     }
   }
-  if (ink === 0 || ink / m.length > 0.35) return full
+  const inkRatio = ink / m.length
+  const darkRatio = darkInk / m.length
+  if (!ink || inkRatio > 0.8 || (inkRatio > 0.35 && (darkRatio < 0.01 || darkRatio > 0.35))) {
+    return full
+  }
 
   const pad = Math.max(2, Math.round(Math.max(w, h) * 0.012))
   const left = Math.floor(Math.max(0, x0 - pad) * scale)

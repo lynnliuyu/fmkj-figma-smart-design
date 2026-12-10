@@ -42,6 +42,14 @@ import respPlan1 from './__fixtures__/twin3d-real-gemini/resp-plan1-3br.json'
 import respPlan2 from './__fixtures__/twin3d-real-gemini/resp-plan2-gy1f.json'
 import respPlan3 from './__fixtures__/twin3d-real-gemini/resp-plan3-gy2f.json'
 
+function compileTransportedProject(payload: ReturnType<typeof buildEeveeProjectTwinPayload>) {
+  if (!payload) throw new Error('Expected a 3D payload')
+  const transported = JSON.parse(JSON.stringify(payload)) as Parameters<
+    typeof compileEeveeProjectToFloorPlan
+  >[0]
+  return compileEeveeProjectToFloorPlan(transported)
+}
+
 function makeRealFloorplanScene(): StoredScene {
   let doc = createSheet({ objects: [] }, { name: '一层平面图', fileId: 'sheet-media-1' }).doc
   doc = createArea(doc, { x: 100, y: 100, w: 500, h: 400 }, 'living', '客厅').doc
@@ -344,7 +352,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       products: [],
     })
     expect(payload).not.toBeNull()
-    const compiled = compileEeveeProjectToFloorPlan(payload!)
+    const compiled = compileTransportedProject(payload)
     expect(compiled.plan.walls).toHaveLength(5)
     expect(compiled.summary.totalPoints).toBe(2)
     const metas = Object.values(compiled.pointMetaByPointId)
@@ -849,7 +857,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       type: 'living_dining',
       ceilingHeight: 2800,
     })
-    expect(shell.rooms?.find((r) => r.id === 'room_entry_porch')?.type).toBe('entry')
+    expect(shell.rooms?.find((r) => r.id === 'room_entry_porch')?.type).toBe('porch')
 
     expect(shell.furniture?.map((f) => f.assetId)).toEqual([
       'sideboard',
@@ -878,7 +886,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       products: [],
     })
     expect(realPayload).not.toBeNull()
-    const realCompiled = compileEeveeProjectToFloorPlan(realPayload!)
+    const realCompiled = compileTransportedProject(realPayload)
     expect(realCompiled.plan.walls).toHaveLength(15)
     expect(realCompiled.plan.openings).toHaveLength(11)
     expect(realCompiled.plan.rooms).toHaveLength(8)
@@ -1194,6 +1202,7 @@ describe('twin3d-credits & twin3d-vision', () => {
           { id: 'area-2f-bath', name: '主卫', areaType: 'bathroom', x: 25, y: 55, w: 20, h: 22 },
         ]),
         expected: { walls: 25, openings: 15, rooms: 10, furniture: 19 },
+        expectedAreaFallback: 'fallback_area-2f-bath_bathtub',
       },
     ]
 
@@ -1210,7 +1219,14 @@ describe('twin3d-credits & twin3d-vision', () => {
         expect(shell.walls).toHaveLength(c.expected.walls)
         expect(shell.openings).toHaveLength(c.expected.openings)
         expect(shell.rooms).toHaveLength(c.expected.rooms)
-        expect(shell.furniture ?? []).toHaveLength(c.expected.furniture)
+        const areaFallback = areaSet.length ? c.expectedAreaFallback : undefined
+        if (areaFallback) {
+          expect(shell.furniture).toContainEqual(
+            expect.objectContaining({ id: areaFallback, assetId: 'bathtub' }),
+          )
+        }
+        const furnitureCount = c.expected.furniture + Number(Boolean(areaFallback))
+        expect(shell.furniture ?? []).toHaveLength(furnitureCount)
 
         const scene = makeRealFloorplanScene()
         const payload = buildEeveeProjectTwinPayload({
@@ -1223,18 +1239,18 @@ describe('twin3d-credits & twin3d-vision', () => {
           products: [],
         })
         expect(payload).not.toBeNull()
-        const compiled = compileEeveeProjectToFloorPlan(payload!)
+        const compiled = compileTransportedProject(payload)
         expect(compiled.plan.walls).toHaveLength(c.expected.walls)
         expect(compiled.plan.openings).toHaveLength(c.expected.openings)
         expect(compiled.plan.rooms).toHaveLength(c.expected.rooms)
         expect(compiled.plan.items.filter((i) => !i.params?.eeveePointId)).toHaveLength(
-          c.expected.furniture,
+          furnitureCount,
         )
       }
     }
   })
 
-  it('扩展后的 58 种白模资产白名单、中英文关键词映射及竖屏/庭院半墙 outer_bounds_norm 容错全部生效', () => {
+  it('扩展后的白模资产白名单、中英文关键词映射及竖屏/庭院半墙 outer_bounds_norm 容错全部生效', () => {
     const new16Ids = [
       'staircase_straight',
       'staircase_u_shape',
@@ -1254,7 +1270,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       'dressing_table',
     ] as const
 
-    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(60)
+    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(63)
     for (const id of new16Ids) {
       expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toContain(id)
       expect(resolveTwin3dFurnitureAssetId({ assetId: id })).toBe(id)
@@ -1436,7 +1452,7 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(hasForbiddenShellCommerceData(shell)).toBe(false)
     expect(normalizeTwin3dShell(shell, { redactForShare: false })).not.toBeNull()
 
-    const compiled = compileEeveeProjectToFloorPlan(
+    const compiled = compileTransportedProject(
       buildEeveeProjectTwinPayload({
         project: {
           id: 'proj-villa-16',

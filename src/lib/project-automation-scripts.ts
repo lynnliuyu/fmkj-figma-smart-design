@@ -1,4 +1,5 @@
 import { categoryOfType, isDeviceType } from '@/lib/device-types'
+import { isFurnitureInTwin3dRoom, pointInTwin3dPolygon } from '@/lib/twin3d-furnishing-fallback'
 import type {
   EeveeProjectTwinPayload,
   Twin3dDeviceCommand,
@@ -47,7 +48,9 @@ function openingsByRoom(shell: Twin3dShell, rooms: Twin3dRoomSpec[]) {
     if (!wall) continue
     const dx = wall.end[0] - wall.start[0]
     const dy = wall.end[1] - wall.start[1]
-    const ratio = opening.offsetAlongWall / Math.hypot(dx, dy)
+    const length = Math.hypot(dx, dy)
+    if (!length) continue
+    const ratio = opening.offsetAlongWall / length
     const x = wall.start[0] + dx * ratio
     const y = wall.start[1] + dy * ratio
     let roomId = ''
@@ -57,6 +60,21 @@ function openingsByRoom(shell: Twin3dShell, rooms: Twin3dRoomSpec[]) {
       if (distance >= nearest) continue
       roomId = id
       nearest = distance
+    }
+    if (opening.type === 'garage_door') {
+      const inset = (wall.thickness ?? 240) / 2 + 300
+      roomId =
+        rooms.find(
+          (room) =>
+            room.type === 'garage' &&
+            [-1, 1].some((side) =>
+              pointInTwin3dPolygon(
+                x - (dy / length) * inset * side,
+                y + (dx / length) * inset * side,
+                room.polygon,
+              ),
+            ),
+        )?.id ?? ''
     }
     if (!roomId) continue
     const list = openings.get(roomId) ?? []
@@ -79,7 +97,7 @@ export function generateProjectAutomationScripts({
     const has = (deviceType: string) => roomPoints.some((point) => point.deviceType === deviceType)
     const furniture = (shell.furniture ?? []).filter((item) => item.roomId === room.id)
     const roomOpenings = openings.get(room.id) ?? []
-    const wet = room.type === 'kitchen' || room.type === 'bathroom'
+    const wet = room.type === 'kitchen' || room.type === 'bathroom' || room.type === 'laundry'
     const engineHasLeak =
       room.type === 'kitchen' || (room.type === 'bathroom' && derivedLeakCount < 2)
     if (engineHasLeak) derivedLeakCount += 1
@@ -129,6 +147,15 @@ export function generateProjectAutomationScripts({
         .filter(({ deviceType }) => deviceType === 'camera')
         .map(({ id }) => `cam_eevee_pt_${id}`),
       tvs: furniture.filter(({ assetId }) => assetId === 'tv_wall').map(({ id }) => `tv_${id}`),
+      garageDoors: roomOpenings
+        .filter(({ type }) => type === 'garage_door')
+        .map(({ id }) => `garage_door_${id}`),
+      chargers: roomPoints
+        .filter(({ deviceType }) => deviceType === 'ev-charger')
+        .map(({ id }) => `ev_charger_eevee_pt_${id}`),
+      vehicles: (shell.furniture ?? [])
+        .filter((item) => item.assetId === 'car_sedan' && isFurnitureInTwin3dRoom(item, room))
+        .map(({ id }) => `vehicle_${id}`),
       hazards: [
         ...(room.type === 'kitchen' && has('smoke-sensor')
           ? [{ id: `smoke_${room.id}`, name: '烟雾' }]
@@ -180,8 +207,8 @@ export function generateProjectAutomationScripts({
   ]
   const curtains = (devices: RoomDevices, openPercent: number): Twin3dDeviceCommand[] =>
     devices.curtains.map((id) => ({ type: 'curtain', id, openPercent }))
-  const cooling = (devices: RoomDevices, on: boolean): Twin3dDeviceCommand[] =>
-    devices.ac.map((id) => ({ type: 'ac', id, on, mode: 'cool', targetTemp: 25 }))
+  const cooling = (devices: RoomDevices, on: boolean, targetTemp = 25): Twin3dDeviceCommand[] =>
+    devices.ac.map((id) => ({ type: 'ac', id, on, mode: 'cool', targetTemp }))
   const security = inventory.find(({ locks, cameras }) => locks.length || cameras.length)
   const living = inventory.filter((devices) => devices.living)
   const welcome = inventory
@@ -281,6 +308,102 @@ export function generateProjectAutomationScripts({
         ]),
     },
   ]
+  const garageScripts: ProjectAutomationScript[] = [
+    { id: 'script-ev-charge', title: '车位智能充电', steps: [] },
+    { id: 'script-car-arrive-home', title: '车辆回家入库联动全屋', steps: [] },
+    { id: 'script-car-depart-away', title: '车辆离家出库自动布防', steps: [] },
+    { id: 'script-car-precondition', title: '远程备车座舱预温', steps: [] },
+  ]
+  const [charge, arrive, depart, precondition] = garageScripts
+  const garages = inventory.filter(
+    ({ room, vehicles }) => room.type === 'garage' && vehicles.length,
+  )
+  for (const garage of garages) {
+    const [vehicleId] = garage.vehicles
+    const [chargerId] = garage.chargers
+    if (chargerId) {
+      charge.steps.push(
+        step(garage, '开启驻车充电', [
+          { type: 'ev_charger', id: chargerId, charging: true, powerKw: 11 },
+        ]),
+        step(garage, '切换谷电时段引导微光', lighting(garage, 20)),
+      )
+    }
+    const [doorId] = garage.garageDoors
+    if (doorId) {
+      const door = (openPercent: number): Twin3dDeviceCommand => ({
+        type: 'garage_door',
+        id: doorId,
+        openPercent,
+      })
+      arrive.steps.push(
+        step(garage, '打开车库门和迎宾灯', [door(100), ...lighting(garage, 75)]),
+        step(garage, '车辆入库', [{ type: 'vehicle.arrive', id: vehicleId }]),
+        ...(security
+          ? [step(security, '解除布防', [{ type: 'security.arm', armMode: 'disarmed' }])]
+          : []),
+        ...inventory
+          .filter(({ entry, room }) => entry || room.id === garage.room.id)
+          .map((devices) =>
+            step(
+              devices,
+              '解锁通行门',
+              devices.locks.map((id) => ({ type: 'security.lock', id, locked: false })),
+            ),
+          ),
+        ...living.map((devices) =>
+          step(devices, '开启归家照明与舒适模式', [
+            ...lighting(devices, 75, 3500),
+            ...curtains(devices, 100),
+            ...cooling(devices, true, 24),
+          ]),
+        ),
+        step(garage, '关闭车库门', [door(0)]),
+      )
+      depart.steps.push(
+        ...(chargerId
+          ? [
+              step(garage, '停止充电', [
+                { type: 'ev_charger', id: chargerId, charging: false, powerKw: 0 },
+              ]),
+            ]
+          : []),
+        step(garage, '打开车库门', [door(100)]),
+        step(garage, '车辆出库', [{ type: 'vehicle.depart', id: vehicleId }]),
+        step(garage, '关闭车库门', [door(0)]),
+        ...inventory.map((devices) =>
+          step(devices, '关闭设备与锁门', [
+            ...lighting(devices, 0),
+            ...curtains(devices, 0),
+            ...cooling(devices, false),
+            ...devices.tvs.map((id): Twin3dDeviceCommand => ({ type: 'tv', id, on: false })),
+            ...devices.locks.map((id): Twin3dDeviceCommand => ({
+              type: 'security.lock',
+              id,
+              locked: true,
+            })),
+            ...devices.cameras.map((id): Twin3dDeviceCommand => ({
+              type: 'security.camera',
+              id,
+              on: true,
+            })),
+          ]),
+        ),
+        ...(security
+          ? [step(security, '开启离家布防', [{ type: 'security.arm', armMode: 'away_armed' }])]
+          : []),
+      )
+    }
+    precondition.steps.push(
+      step(garage, '开启座舱预温', [
+        { type: 'vehicle.precondition', id: vehicleId, mode: 'heating', targetTempC: 24 },
+      ]),
+      ...inventory
+        .filter(({ room }) => room.type === 'entry')
+        .map((devices) => step(devices, '点亮玄关引导灯', lighting(devices, 40, 3000))),
+    )
+  }
+  scripts.push(...garageScripts)
   return scripts
     .map((script) => ({ ...script, steps: script.steps.filter(({ commands }) => commands.length) }))
     .filter(({ steps }) => steps.length)

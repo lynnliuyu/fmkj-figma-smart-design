@@ -61,6 +61,16 @@ export type Twin3dDeviceCommand =
   | { type: 'security.camera'; id: string; on: boolean; motionDetected?: boolean }
   | { type: 'security.presence'; id: string; occupied: boolean }
   | { type: 'security.hazard'; id: string; triggered: boolean }
+  | { type: 'garage_door'; id: string; openPercent: number }
+  | { type: 'ev_charger'; id: string; charging: boolean; powerKw?: number; socPct?: number }
+  | { type: 'vehicle.arrive'; id: string }
+  | { type: 'vehicle.depart'; id: string }
+  | {
+      type: 'vehicle.precondition'
+      id: string
+      mode: 'off' | 'cooling' | 'heating'
+      targetTempC?: number
+    }
 
 export type Twin3dTelemetryOverride = {
   totalPowerW?: number
@@ -88,6 +98,7 @@ export type Twin3dOpeningSpec = {
     | 'entry_door'
     | 'interior_door'
     | 'sliding_door'
+    | 'garage_door'
     | 'archway'
     | 'standard_window'
     | 'bay_window'
@@ -116,6 +127,12 @@ export type Twin3dRoomSpec = {
     | 'entry'
     | 'balcony'
     | 'hallway'
+    | 'garage'
+    | 'terrace'
+    | 'porch'
+    | 'laundry'
+    | 'utility'
+    | 'closet'
   polygon: Twin3dVec2Mm[]
   ceilingHeight?: number
   floorElevationMm?: number
@@ -340,6 +357,9 @@ export type Twin3dOutboundDeviceToggled = {
     | 'tv'
     | 'bathroom'
     | 'network'
+    | 'garage_door'
+    | 'ev_charger'
+    | 'vehicle'
   entityId: string
   label: string
   actionText: string

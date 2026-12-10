@@ -82,6 +82,7 @@ import {
   alignStandardizedFloorplanBuffer,
   FloorplanStandardizeError,
   getFloorplanStandardizeCost,
+  runStandardizeFloorplanImageEdit,
   standardizeProjectFloorplan,
 } from '@/lib/floorplan-standardize'
 import { applyBackdropUpdateToBoard } from '@/lib/floorplan-backdrop'
@@ -213,6 +214,79 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     const bgAlpha = rawMask.data[(80 * 100 + 80) * 4 + 3]
     expect(wallAlpha).toBe(255)
     expect(bgAlpha).toBe(0)
+  })
+
+  it.each([
+    { width: 180, height: 240, size: '1024*1536' },
+    { width: 240, height: 180, size: '1536*1024' },
+  ])('按原图方向请求 $size，细文字、尺寸线与车轮廓仍可编辑', async ({ width, height, size }) => {
+    vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
+    const png = await sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+        <rect width="100%" height="100%" fill="white"/>
+        <path d="M30 50V140H135" stroke="#222" stroke-width="12" fill="none"/>
+        <path d="M20 15H150 M40 110h20v20H40z M130 155v12m0-6h6" stroke="black" fill="none" stroke-width="1"/>
+        <path d="M84 40h32v60H84z" stroke="black" fill="none" stroke-width="2"/>
+        <path d="M96 40h8v60h-8z" fill="black"/>
+      </svg>`,
+      ),
+    )
+      .png()
+      .toBuffer()
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        data: [{ b64_json: png.toString('base64') }],
+      }),
+    )
+    await runStandardizeFloorplanImageEdit({
+      sourceBuffer: png,
+      targetWidth: width,
+      targetHeight: height,
+      fetchFn,
+    })
+    const form = fetchFn.mock.calls[0][1]?.body as FormData
+    expect(form.get('size')).toBe(size)
+    const mask = form.get('mask') as Blob
+    const { data, info } = await sharp(Buffer.from(await mask.arrayBuffer()))
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    const alpha = (x: number, y: number) => data[(y * info.width + x) * 4 + 3]
+    expect([info.width, info.height]).toEqual([width, height])
+    expect([alpha(30, 80), alpha(80, 15), alpha(40, 118), alpha(130, 155), alpha(100, 70)]).toEqual(
+      [255, 0, 0, 0, 0],
+    )
+  })
+
+  it('横版上传图纸中的竖向内容以竖版编辑，并回放到原点位坐标', async () => {
+    vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
+    const sheet = await sharp(
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1600"><rect width="2400" height="1600" fill="white"/><path d="M720 130h960v1320h-960z" fill="none" stroke="#222" stroke-width="26"/></svg>',
+      ),
+    )
+      .png()
+      .toBuffer()
+    const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
+      const form = init?.body as FormData
+      expect(form.get('size')).toBe('1024*1536')
+      const source = Buffer.from(await (form.get('image[]') as Blob).arrayBuffer())
+      expect(await sharp(source).metadata()).toMatchObject({ width: 1024, height: 1536 })
+      return Response.json({ data: [{ b64_json: source.toString('base64') }] })
+    })
+    const { buffer } = await runStandardizeFloorplanImageEdit({
+      sourceBuffer: sheet,
+      targetWidth: 2400,
+      targetHeight: 1600,
+      fetchFn,
+    })
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+    const { data, info } = await sharp(buffer).raw().toBuffer({ resolveWithObject: true })
+    const sample = (x: number, y: number) => data[(y * info.width + x) * info.channels]
+    expect([info.width, info.height]).toEqual([2400, 1600])
+    expect(sample(720, 700)).toBeLessThan(75)
+    expect(sample(1200, 130)).toBeLessThan(75)
+    expect(sample(600, 700)).toBe(255)
   })
 
   it('路由拦截未登录 (401)，权限/只读/归档返回 403，无图纸 (400) 与余额<2 (402) 均 0 扣费', async () => {

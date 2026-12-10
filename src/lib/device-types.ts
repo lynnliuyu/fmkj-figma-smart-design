@@ -68,6 +68,7 @@ export type DeviceType = {
   name: string
   category: CategorySlug
   symbol: SymbolKey
+  code?: string
   /** 开关键数；只有开关类有 */
   keys?: number
   /** 产品名称推断设备类型时使用的关键词（按字典顺序匹配，越具体越靠前） */
@@ -75,6 +76,21 @@ export type DeviceType = {
 }
 
 export const DEVICE_TYPES = [
+  {
+    value: 'ev-charger',
+    name: '电动汽车充电桩',
+    category: 'other',
+    symbol: 'other',
+    code: 'EV',
+    keywords: /充电桩|家充|wallbox|evse|ev charger/i,
+  },
+  {
+    value: 'garage-door-ctrl',
+    name: '车库门控制器',
+    category: 'other',
+    symbol: 'other',
+    keywords: /车库门|车库卷帘|garage[ _-]door/i,
+  },
   {
     value: 'switch-4',
     name: '四开',
@@ -304,6 +320,8 @@ export const categoryOf = (slug: string | null | undefined): DeviceCategory | un
   slug ? categoryBySlug.get(slug) : undefined
 export const categoryOfType = (v: string | null | undefined): DeviceCategory | undefined =>
   categoryOf(deviceTypeOf(v)?.category)
+export const pointCodePrefix = (v: string | null | undefined): string =>
+  deviceTypeOf(v)?.code ?? categoryOfType(v)?.code ?? 'Q'
 
 /** 显示名，例如「开关 · 双开」 */
 export const deviceTypeLabel = (v: string | null | undefined) => {

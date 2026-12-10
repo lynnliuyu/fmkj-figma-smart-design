@@ -30,6 +30,26 @@ const control = (reason = '灯光可本地控制，也能接入场景'): Need =>
 })
 
 const RULES: Record<AreaType, { needs: Need[]; scenes: string[] }> = {
+  terrace: {
+    needs: [light('露台夜间照明'), control()],
+    scenes: ['露台用餐：开启餐桌和通道照明'],
+  },
+  porch: {
+    needs: [light('照亮入户台阶和门口'), control()],
+    scenes: ['门廊迎宾：访客到达后点亮门口照明'],
+  },
+  laundry: {
+    needs: [
+      light('洗烘和整理衣物时的操作照明'),
+      {
+        label: '水浸传感器',
+        match: anyOf('water-sensor'),
+        level: 'recommended',
+        reason: '洗衣机或排水口漏水及时告警',
+      },
+    ],
+    scenes: ['洗衣防漏：检测到积水时推送告警'],
+  },
   entrance: {
     needs: [
       {

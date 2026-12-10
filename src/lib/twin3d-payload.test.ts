@@ -387,11 +387,14 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
     ).toBe(false)
   })
 
-  it('34/34 跨模块唯一规范守卫：Eevee DEVICE_TYPES 与 twin-3d deviceSpec 1:1 零遗漏同步', () => {
+  it('3D 设备字典完整覆盖已接入的宿主类型，并允许独立发布车家设备', () => {
     const eeveeValues = DEVICE_TYPES.map((t) => t.value).sort()
     const twinValues = [...EEVEE_DEVICE_TYPE_VALUES].sort()
-    expect(eeveeValues).toHaveLength(34)
-    expect(twinValues).toEqual(eeveeValues)
+    const villaTypes = ['ev-charger', 'garage-door-ctrl']
+    expect(eeveeValues).toEqual(expect.arrayContaining(villaTypes))
+    expect(twinValues.filter((value) => !villaTypes.includes(value))).toEqual(
+      eeveeValues.filter((value) => !villaTypes.includes(value)),
+    )
   })
 
   it('报价单与 3D 联动物料映射及定稿阶段锁定（草稿可切换 vs 定稿锁定 + 分享严格脱敏）', () => {
