@@ -303,6 +303,26 @@ function rollbackEntitySlice(
         },
       };
     }
+    case 'garage_door': {
+      const prev = baseline.garageDoors.find((gd) => gd.id === cmd.id);
+      if (!prev) return current;
+      return recomputeTelemetry({
+        ...current,
+        garageDoors: current.garageDoors.map((gd) => (gd.id === cmd.id ? prev : gd)),
+      });
+    }
+    case 'ev_charger': {
+      const prev = baseline.evChargers.find((ch) => ch.id === cmd.id);
+      if (!prev) return current;
+      return recomputeTelemetry({
+        ...current,
+        evChargers: current.evChargers.map((ch) => (ch.id === cmd.id ? prev : ch)),
+      });
+    }
+    case 'vehicle.arrive':
+    case 'vehicle.depart':
+    case 'vehicle.precondition':
+      return baseline;
   }
 }
 
@@ -1271,7 +1291,10 @@ export class FloorPlanStudioEngine {
       | 'fridge'
       | 'tv'
       | 'bathroom'
-      | 'network';
+      | 'network'
+      | 'garage_door'
+      | 'ev_charger'
+      | 'vehicle';
     entityId: string;
     label: string;
     actionText: string;

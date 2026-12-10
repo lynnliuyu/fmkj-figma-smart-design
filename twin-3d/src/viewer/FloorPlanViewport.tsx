@@ -58,6 +58,10 @@ import {
   createWeatherSystem,
   type WeatherSystemController,
 } from '../smart/weatherSystem3D';
+import {
+  createCarHomeFxController,
+  type CarHomeFxController,
+} from '../smart/vehicleFxShaders';
 
 export type RenderQualityProfile = 'auto' | 'high' | 'balanced' | 'lite';
 
@@ -518,6 +522,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const groundPlaneRef = useRef<THREE.Mesh | null>(null);
   const interactionFxRef = useRef<SceneInteractionFxOverlay | null>(null);
   const poweredResidenceFxRef = useRef<PoweredResidenceFxController | null>(null);
+  const carHomeFxRef = useRef<CarHomeFxController | null>(null);
   const hoverTipRef = useRef<HTMLDivElement | null>(null);
   const prevSmartStateForPulseRef = useRef<SmartHomeState | null>(null);
 
@@ -910,8 +915,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     // 资产级统一三态交互特效层（高对比发光轮廓框 + 呼吸定位环 + 点击双圈扩散波纹 + 机身闪光 + 弹性微动）
     const interactionFx = createSceneInteractionFxOverlay(scene);
     interactionFxRef.current = interactionFx;
-    const openingOpenMap = new Map<string, boolean>();
+    const openingOpenMap = new Map<string, boolean | number>();
     let openingsAnimating = false;
+    let vehiclesAnimating = false;
 
     const resolveTargetMeta = (
       target: NonNullable<ReturnType<typeof resolveRaycastTarget>>
@@ -1698,12 +1704,22 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         heroFxAllowed &&
         (curState.smartState.acs.some((a) => a.on) ||
           curState.smartState.appliances?.some((a) => a.on) ||
+          curState.smartState.evChargers?.some((ch) => ch.charging && ch.powerKw > 0) ||
+          curState.smartState.garageDoors?.some((gd) => gd.openPercent > 5) ||
+          curState.smartState.vehicles?.some(
+            (v) =>
+              v.presence === 'arriving' ||
+              v.presence === 'departing' ||
+              v.cabinPrecondition !== 'off' ||
+              v.headlightsOn
+          ) ||
           curState.smartState.floorHeating.some((f) => f.on) ||
           curState.smartState.floorHeatingPipeVisible ||
           curState.smartState.tvs.some((t) => t.on) ||
           curState.smartState.security.armMode === 'away_armed' ||
           curState.smartState.security.cameras.some((c) => c.on && c.motionDetected) ||
           openingsAnimating ||
+          vehiclesAnimating ||
           curState.showWifiCoverage);
       const hasAlert = Boolean(curState.smartState.security.activeAlert);
 
@@ -1780,7 +1796,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
             openingOpenMap.set(l.openingId, !l.locked);
           }
         }
+        for (const gd of curState.smartState.garageDoors) {
+          openingOpenMap.set(gd.openingId, gd.openPercent / 100);
+        }
         openingsAnimating = built.syncOpeningStates(openingOpenMap, Math.min(0.28, dt * 8));
+        vehiclesAnimating = built.syncVehicleStates(curState.smartState.vehicles, dt, false);
+        built.syncEvChargerStates(curState.smartState.evChargers, elapsed);
       }
       const cx = mm(curState.compiled.boundsMm.centerX);
       const cz = mm(curState.compiled.boundsMm.centerY);
@@ -2136,6 +2157,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
             poweredResidenceFxRef.current.update(effectiveSmartState, dt, elapsed);
           }
         }
+        if (carHomeFxRef.current) {
+          const allowCarFx =
+            !holdDark && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.88);
+          carHomeFxRef.current.root.visible = allowCarFx;
+          if (allowCarFx) {
+            carHomeFxRef.current.update(effectiveSmartState, dt, elapsed);
+          }
+        }
       } else {
         built?.syncFixtureLights(
           curState.smartState.lights,
@@ -2305,6 +2334,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         poweredResidenceFxRef.current.dispose();
         poweredResidenceFxRef.current = null;
       }
+      if (carHomeFxRef.current) {
+        scene.remove(carHomeFxRef.current.root);
+        carHomeFxRef.current.dispose();
+        carHomeFxRef.current = null;
+      }
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -2459,6 +2493,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       poweredResidenceFxRef.current.dispose();
       poweredResidenceFxRef.current = null;
     }
+    if (carHomeFxRef.current) {
+      scene.remove(carHomeFxRef.current.root);
+      carHomeFxRef.current.dispose();
+      carHomeFxRef.current = null;
+    }
 
     const isHero = stateRef.current.embedHero;
     const maxAnisotropy = Math.min(16, rendererRef.current?.capabilities.getMaxAnisotropy() ?? 16);
@@ -2600,6 +2639,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         }
         sceneRef.current.add(resFx.root);
         poweredResidenceFxRef.current = resFx;
+      }
+      if (!carHomeFxRef.current && builtRef.current) {
+        const carFx = createCarHomeFxController(compiled, builtRef.current);
+        if (isHero && smoothedHeroProgressRef.current < 0.88) {
+          carFx.root.visible = false;
+        }
+        sceneRef.current.add(carFx.root);
+        carHomeFxRef.current = carFx;
       }
       if (!weatherRef.current) {
         const weatherSys = createWeatherSystem(compiled);

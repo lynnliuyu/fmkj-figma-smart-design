@@ -4,6 +4,7 @@ import {
   clamp,
   makeBoxPart,
   makeCylinderPart,
+  mm,
 } from '../core/geometryUtils';
 import {
   addBoundedCloudCluster,
@@ -900,170 +901,606 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
     },
   },
 
-  // 7. 车库家用轿车白模
+  // 7. 户外 6 人防腐木长餐桌（露台 / 庭院）
   {
-    id: 'car_sedan',
-    nameZh: '家用轿车白模',
-    nameEn: 'Architectural Sedan Car',
-    category: 'architectural',
+    id: 'outdoor_dining_table',
+    nameZh: '户外防腐木餐桌',
+    nameEn: 'Outdoor Teak Dining Table',
+    category: 'balcony',
     mountType: 'floor',
     pivotY: 'bottom',
     pivotZ: 'center',
-    defaultSize: { width: 1850, depth: 4600, height: 1460 },
-    minSize: { width: 1600, depth: 3600, height: 1300 },
-    maxSize: { width: 2200, depth: 5400, height: 1900 },
-    tags: ['汽车', '轿车', '小汽车', '车辆', '家用车', '车库汽车', 'car', 'sedan', 'suv', 'vehicle', 'automobile'],
-    description: '建筑比例纯净哑光轿车白模，含四轮贴地轮胎与轮毂、流畅下车身、深色烟熏玻璃座舱及前后灯带细节。',
+    defaultSize: { width: 2000, depth: 960, height: 750 },
+    minSize: { width: 1400, depth: 800, height: 700 },
+    maxSize: { width: 2800, depth: 1200, height: 800 },
+    clearance: { front: 750, back: 750, left: 650, right: 650 },
+    tags: ['户外餐桌', '露台餐桌', '庭院餐桌', '防腐木餐桌', '餐桌', '桌子', 'outdoor dining table'],
+    description: '户外 6 人防腐柚木条纹桌面与哑光深炭铝脚长餐桌，自带排水拼缝与纤薄围裙骨架。',
     build(ctx: AssetBuildContext): THREE.Group {
       const { width: w, depth: d, height: h } = ctx.size;
       const { materials } = ctx;
       const edges = ctx.showEdges !== false;
       const g = new THREE.Group();
 
-      const wheelR = clamp(h * 0.22, 270, 355);
-      const tireW = clamp(w * 0.125, 200, 260);
-      const bodyClearence = Math.max(115, wheelR * 0.52);
-      const waistH = clamp(h * 0.39, 480, 620);
-      const chassisY = bodyClearence + waistH * 0.5;
-      const axleZ = d * 0.305;
-      const wheelX = w * 0.5 - tireW * 0.5 - 12;
+      const topT = 36;
+      const apronH = 44;
+      const legH = h - topT;
+      const slatCount = 7;
+      const gap = 10;
+      const slatD = (d - gap * (slatCount - 1)) / slatCount;
 
-      // 四轮及内凹金属轮毂（严格贴地 y=0）
+      // 7 条通长防腐柚木桌面木条（带精致排水缝）
+      for (let i = 0; i < slatCount; i++) {
+        const sz = -d * 0.5 + slatD * 0.5 + i * (slatD + gap);
+        g.add(
+          makeBoxPart({
+            w,
+            h: topT,
+            d: slatD,
+            x: 0,
+            y: h - topT * 0.5,
+            z: sz,
+            role: 'woodWalnut',
+            materials,
+            edges,
+            subtleEdges: true,
+            radiusMm: 4,
+          })
+        );
+      }
+
+      // 哑光深炭铝框围裙
+      const insetX = 95;
+      const insetZ = 75;
+      for (const sz of [-(d * 0.5 - insetZ), d * 0.5 - insetZ]) {
+        g.add(
+          makeBoxPart({
+            w: w - insetX * 2,
+            h: apronH,
+            d: 34,
+            x: 0,
+            y: h - topT - apronH * 0.5,
+            z: sz,
+            role: 'windowFrame',
+            materials,
+            edges: false,
+            radiusMm: 0,
+          })
+        );
+      }
+      for (const sx of [-(w * 0.5 - insetX), w * 0.5 - insetX]) {
+        g.add(
+          makeBoxPart({
+            w: 34,
+            h: apronH,
+            d: d - insetZ * 2,
+            x: sx,
+            y: h - topT - apronH * 0.5,
+            z: 0,
+            role: 'windowFrame',
+            materials,
+            edges: false,
+            radiusMm: 0,
+          })
+        );
+      }
+
+      // 四根微外八铝型材桌脚 + 橡胶脚垫
+      const legX = w * 0.5 - insetX;
+      const legZ = d * 0.5 - insetZ;
       for (const sx of [-1, 1] as const) {
         for (const sz of [-1, 1] as const) {
           g.add(
-            makeCylinderPart({
-              radiusTop: wheelR,
-              radiusBottom: wheelR,
-              height: tireW,
-              radialSegments: 22,
-              x: sx * wheelX,
-              y: wheelR,
-              z: sz * axleZ,
-              rotZ: Math.PI * 0.5,
-              role: 'furnitureAccent',
+            makeBoxPart({
+              w: 46,
+              h: legH,
+              d: 46,
+              x: sx * legX,
+              y: legH * 0.5,
+              z: sz * legZ,
+              role: 'windowFrame',
               materials,
               edges,
               subtleEdges: true,
-            })
-          );
-          g.add(
-            makeCylinderPart({
-              radiusTop: wheelR * 0.62,
-              radiusBottom: wheelR * 0.62,
-              height: tireW + 10,
-              radialSegments: 16,
-              x: sx * wheelX,
-              y: wheelR,
-              z: sz * axleZ,
-              rotZ: Math.PI * 0.5,
-              role: 'metal',
-              materials,
-              edges,
-              subtleEdges: true,
+              radiusMm: 4,
             })
           );
         }
       }
 
-      // 下车身主厢与前倾引擎盖/后行李箱
-      g.add(
-        makeBoxPart({
-          w: w - 60,
-          h: waistH,
-          d: d - 120,
-          x: 0,
-          y: chassisY,
-          z: 0,
-          role: 'furniture',
-          materials,
-          edges,
-          radiusMm: clamp(w * 0.06, 65, 115),
-        })
-      );
+      return g;
+    },
+  },
 
-      // 乘员舱实心哑光烟熏座舱 + 白模车顶棚（向后微偏营造动感修长比例）
-      const cabinTop = h - 42;
-      const cabinH = Math.max(240, cabinTop - (bodyClearence + waistH * 0.82));
-      const cabinZ = -d * 0.04;
-      const cabinD = d * 0.48;
+  // 8. 户外圆弧休闲扶手椅（露台咖啡区）
+  {
+    id: 'outdoor_armchair',
+    nameZh: '户外休闲扶手椅',
+    nameEn: 'Outdoor Lounge Armchair',
+    category: 'balcony',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 760, depth: 760, height: 760 },
+    minSize: { width: 620, depth: 620, height: 660 },
+    maxSize: { width: 960, depth: 960, height: 880 },
+    clearance: { front: 500 },
+    tags: ['户外椅', '户外扶手椅', '露台休闲椅', '椅子', 'outdoor armchair', 'patio chair'],
+    description: '现代别墅露台编藤弧背休闲扶手椅，含实木高脚框架、半包格栅弧背与饱满防水软垫。',
+    build(ctx: AssetBuildContext): THREE.Group {
+      const { width: w, depth: d, height: h } = ctx.size;
+      const { materials } = ctx;
+      const edges = ctx.showEdges !== false;
+      const g = new THREE.Group();
+
+      const legH = clamp(h * 0.36, 240, 310);
+      const seatFrameH = 38;
+      const seatY = legH + seatFrameH;
+      const legR = Math.min(w, d) * 0.37;
+
+      // 四根实木圆柱斜腿 + 底部圆形座框
+      for (const sx of [-1, 1] as const) {
+        for (const sz of [-1, 1] as const) {
+          g.add(
+            makeCylinderPart({
+              radiusTop: 18,
+              radiusBottom: 14,
+              height: legH,
+              radialSegments: 10,
+              x: sx * legR * 0.82,
+              y: legH * 0.5,
+              z: sz * legR * 0.82,
+              role: 'woodWalnut',
+              materials,
+              edges: false,
+            })
+          );
+        }
+      }
       g.add(
-        makeBoxPart({
-          w: w * 0.8,
-          h: cabinH,
-          d: cabinD,
+        makeCylinderPart({
+          radiusTop: w * 0.44,
+          radiusBottom: w * 0.43,
+          height: seatFrameH,
+          radialSegments: 20,
           x: 0,
-          y: bodyClearence + waistH * 0.82 + cabinH * 0.5,
-          z: cabinZ,
-          role: 'furnitureAccent',
+          y: legH + seatFrameH * 0.5,
+          z: 0,
+          role: 'woodWalnut',
           materials,
           edges,
           subtleEdges: true,
-          radiusMm: 60,
+        })
+      );
+
+      // 饱满圆形防水坐垫 + 靠背软包抱枕
+      const cushionH = 108;
+      g.add(
+        makeCylinderPart({
+          radiusTop: w * 0.4,
+          radiusBottom: w * 0.41,
+          height: cushionH,
+          radialSegments: 20,
+          x: 0,
+          y: seatY + cushionH * 0.5,
+          z: 18,
+          role: 'sofaFabric',
+          materials,
+          edges,
+          subtleEdges: true,
         })
       );
       g.add(
         makeBoxPart({
-          w: w * 0.74,
-          h: 64,
-          d: cabinD * 0.78,
+          w: w * 0.58,
+          h: h - seatY - cushionH * 0.7,
+          d: 120,
           x: 0,
-          y: h - 32,
-          z: cabinZ - d * 0.015,
-          role: 'furniture',
+          y: seatY + cushionH * 0.65 + (h - seatY - cushionH * 0.7) * 0.5,
+          z: -d * 0.24,
+          role: 'sofaFabric',
           materials,
           edges,
-          radiusMm: 26,
+          subtleEdges: true,
+          radiusMm: 38,
         })
       );
 
-      // 左右外后视镜与前后贯穿式金属灯带饰条
-      for (const sx of [-1, 1] as const) {
+      // 半包式圆弧扶手与竖向编织格栅背壳（9 根均匀弧列立柱 + 顶圆弧扶手梁）
+      const railH = h - seatY - 12;
+      const arcR = w * 0.44;
+      const ribCount = 9;
+      for (let i = 0; i < ribCount; i++) {
+        const t = i / (ribCount - 1);
+        const ang = THREE.MathUtils.lerp(-Math.PI * 0.62, Math.PI * 0.62, t);
+        const rx = Math.sin(ang) * arcR;
+        const rz = -Math.cos(ang) * arcR;
         g.add(
-          makeBoxPart({
-            w: 145,
-            h: 85,
-            d: 110,
-            x: sx * (w * 0.5 - 20),
-            y: bodyClearence + waistH + 35,
-            z: d * 0.12,
-            role: 'furniture',
+          makeCylinderPart({
+            radiusTop: 12,
+            radiusBottom: 12,
+            height: railH,
+            radialSegments: 8,
+            x: rx,
+            y: seatY + railH * 0.5,
+            z: rz,
+            role: 'windowFrame',
             materials,
-            edges,
-            radiusMm: 22,
+            edges: false,
           })
         );
       }
-      g.add(
-        makeBoxPart({
-          w: w * 0.78,
-          h: 48,
-          d: 26,
-          x: 0,
-          y: chassisY + waistH * 0.14,
-          z: d * 0.5 - 55,
-          role: 'metal',
+      // 弧顶扶手圈段
+      for (let i = 0; i < ribCount - 1; i++) {
+        const a0 = THREE.MathUtils.lerp(-Math.PI * 0.62, Math.PI * 0.62, i / (ribCount - 1));
+        const a1 = THREE.MathUtils.lerp(-Math.PI * 0.62, Math.PI * 0.62, (i + 1) / (ribCount - 1));
+        const am = (a0 + a1) * 0.5;
+        const segLen = Math.hypot(
+          Math.sin(a1) * arcR - Math.sin(a0) * arcR,
+          Math.cos(a1) * arcR - Math.cos(a0) * arcR
+        );
+        const seg = makeBoxPart({
+          w: segLen + 14,
+          h: 32,
+          d: 34,
+          x: Math.sin(am) * arcR,
+          y: h - 18,
+          z: -Math.cos(am) * arcR,
+          role: 'woodWalnut',
           materials,
-          edges,
-          subtleEdges: true,
-          radiusMm: 12,
-        })
+          edges: false,
+          radiusMm: 8,
+        });
+        seg.rotation.y = -am;
+        g.add(seg);
+      }
+
+      return g;
+    },
+  },
+
+  // 9. 现代新能源流线轿跑（升级流线曲面车身 + 全景黑化天幕 + 前后贯穿 LED 灯组 + 四独立旋转轮组 + 充电口锚点）
+  {
+    id: 'car_sedan',
+    nameZh: '新能源智能轿跑',
+    nameEn: 'Smart Electric Fastback Coupe',
+    category: 'architectural',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 1920, depth: 4860, height: 1440 },
+    minSize: { width: 1650, depth: 3800, height: 1280 },
+    maxSize: { width: 2200, depth: 5400, height: 1850 },
+    tags: [
+      '汽车',
+      '轿车',
+      '电车',
+      '新能源车',
+      '轿跑',
+      '小汽车',
+      '车辆',
+      '家用车',
+      '车库汽车',
+      'car',
+      'sedan',
+      'ev',
+      'suv',
+      'vehicle',
+      'automobile',
+    ],
+    description:
+      '现代新能源流线轿跑，含低趴俯冲流线曲面车身、倾斜前风挡与全景黑化天幕、前后贯穿式 LED 发光灯组、四独立轮拱可旋转轮毂与侧翼子板充电口锚点。',
+    build(ctx: AssetBuildContext): THREE.Group {
+      const { width: w, depth: d, height: h } = ctx.size;
+      const { materials, params } = ctx;
+      const g = new THREE.Group();
+      g.name = 'car_sedan_root';
+
+      const wM = mm(w);
+      const dM = mm(d);
+      const hM = mm(h);
+
+      const bodyHex =
+        typeof params?.bodyColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(params.bodyColor)
+          ? Number.parseInt(params.bodyColor.slice(1), 16)
+          : 0xd8dfe8;
+
+      const bodyPaintMat = new THREE.MeshPhysicalMaterial({
+        color: bodyHex,
+        roughness: 0.22,
+        metalness: 0.38,
+        clearcoat: 0.88,
+        clearcoatRoughness: 0.12,
+      });
+
+      const darkTrimMat = new THREE.MeshStandardMaterial({
+        color: 0x181c24,
+        roughness: 0.42,
+        metalness: 0.25,
+      });
+
+      const canopyGlassMat = new THREE.MeshPhysicalMaterial({
+        color: 0x0e131b,
+        roughness: 0.08,
+        metalness: 0.22,
+        clearcoat: 0.96,
+        clearcoatRoughness: 0.06,
+      });
+
+      const tireMat = new THREE.MeshStandardMaterial({
+        color: 0x17191e,
+        roughness: 0.78,
+        metalness: 0.06,
+      });
+
+      const rimMat = new THREE.MeshStandardMaterial({
+        color: 0xc2cbd6,
+        roughness: 0.22,
+        metalness: 0.86,
+      });
+
+      const caliperMat = new THREE.MeshStandardMaterial({
+        color: 0x10b981,
+        roughness: 0.32,
+        metalness: 0.4,
+      });
+
+      const headlightMaterial = new THREE.MeshStandardMaterial({
+        color: 0xeaf6ff,
+        emissive: 0xdff6ff,
+        emissiveIntensity: 0.25,
+        roughness: 0.12,
+        metalness: 0.1,
+      });
+
+      const taillightMaterial = new THREE.MeshStandardMaterial({
+        color: 0x991b1b,
+        emissive: 0xf43f5e,
+        emissiveIntensity: 0.22,
+        roughness: 0.16,
+        metalness: 0.12,
+      });
+
+      const wheelR = mm(clamp(h * 0.235, 290, 365));
+      const tireW = mm(clamp(w * 0.128, 215, 265));
+      const axleZ = dM * 0.302;
+      const wheelX = wM * 0.5 - tireW * 0.5 - 0.018;
+      const groundClear = Math.max(0.125, wheelR * 0.42);
+      const beltY = hM * 0.58;
+      const noseY = hM * 0.41;
+      const tailY = hM * 0.61;
+      const halfL = dM * 0.5;
+      const bodyHalfW = wM * 0.465;
+
+      // 1. 流线型主车身侧面轮廓（沿局部 Z 纵轴：+Z 为低趴车头，-Z 为上翘溜背车尾）
+      const bodyProfile = new THREE.Shape();
+      bodyProfile.moveTo(-halfL + 0.08, groundClear + 0.04);
+      bodyProfile.lineTo(halfL - 0.12, groundClear);
+      bodyProfile.quadraticCurveTo(halfL + 0.02, groundClear + 0.06, halfL, noseY * 0.72);
+      bodyProfile.quadraticCurveTo(halfL - 0.04, noseY + 0.06, halfL * 0.62, beltY * 0.88);
+      bodyProfile.quadraticCurveTo(halfL * 0.26, beltY * 1.03, -halfL * 0.18, beltY * 1.04);
+      bodyProfile.quadraticCurveTo(-halfL * 0.78, tailY * 1.02, -halfL + 0.02, tailY * 0.94);
+      bodyProfile.quadraticCurveTo(-halfL - 0.02, tailY * 0.65, -halfL + 0.08, groundClear + 0.04);
+
+      const lowerExtrude = new THREE.ExtrudeGeometry(bodyProfile, {
+        depth: bodyHalfW * 2 - 0.1,
+        bevelEnabled: true,
+        bevelThickness: 0.05,
+        bevelSize: 0.045,
+        bevelSegments: 4,
+        curveSegments: 16,
+      });
+      lowerExtrude.center();
+      // Shape(x=Z, y=Y) 绕 Y 旋转 -90° 映射为 (+Z 车头, +Y 向上, ±X 车宽)
+      lowerExtrude.rotateY(-Math.PI * 0.5);
+      lowerExtrude.computeBoundingBox();
+      if (lowerExtrude.boundingBox) {
+        lowerExtrude.translate(0, groundClear - lowerExtrude.boundingBox.min.y, 0);
+      }
+      const lowerBodyMesh = new THREE.Mesh(lowerExtrude, bodyPaintMat);
+      lowerBodyMesh.name = 'car_body_shell';
+      lowerBodyMesh.castShadow = true;
+      lowerBodyMesh.receiveShadow = true;
+      lowerBodyMesh.userData.isDynamicPart = true;
+      g.add(lowerBodyMesh);
+
+      // 2. 低风阻溜背全景黑化座舱天幕（大倾角前风挡 + Fastback 后窗）
+      const cabinProfile = new THREE.Shape();
+      const cabinBaseY = beltY * 0.92;
+      cabinProfile.moveTo(-halfL * 0.68, cabinBaseY);
+      cabinProfile.lineTo(halfL * 0.34, cabinBaseY * 0.95);
+      // 倾斜前风挡 A 柱
+      cabinProfile.quadraticCurveTo(halfL * 0.12, hM * 0.94, -halfL * 0.06, hM);
+      // 溜背车顶弧线至后鸭尾
+      cabinProfile.quadraticCurveTo(-halfL * 0.38, hM * 0.98, -halfL * 0.68, cabinBaseY);
+
+      const cabinWidth = wM * 0.74;
+      const cabinExtrude = new THREE.ExtrudeGeometry(cabinProfile, {
+        depth: cabinWidth - 0.08,
+        bevelEnabled: true,
+        bevelThickness: 0.04,
+        bevelSize: 0.036,
+        bevelSegments: 3,
+        curveSegments: 16,
+      });
+      cabinExtrude.center();
+      cabinExtrude.rotateY(-Math.PI * 0.5);
+      cabinExtrude.computeBoundingBox();
+      if (cabinExtrude.boundingBox) {
+        cabinExtrude.translate(0, cabinBaseY - cabinExtrude.boundingBox.min.y - 0.02, 0);
+      }
+      const cabinGlassMesh = new THREE.Mesh(cabinExtrude, canopyGlassMat);
+      cabinGlassMesh.name = 'car_canopy_glass';
+      cabinGlassMesh.castShadow = true;
+      cabinGlassMesh.receiveShadow = true;
+      cabinGlassMesh.userData.isDynamicPart = true;
+      g.add(cabinGlassMesh);
+
+      // 车身两侧运动侧裙、空气动力学后视镜与隐藏式门把手（取消漂浮车顶直条，保持纯粹流线天幕曲面）
+      for (const sx of [-1, 1] as const) {
+        // 运动化侧裙
+        const skirtGeo = new THREE.BoxGeometry(0.036, 0.062, dM * 0.44);
+        const skirt = new THREE.Mesh(skirtGeo, darkTrimMat);
+        skirt.position.set(sx * (bodyHalfW - 0.008), groundClear + 0.024, 0);
+        skirt.userData.isDynamicPart = true;
+        g.add(skirt);
+
+        // 流线空气动力学外后视镜
+        const mirrorArm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.026, 0.045), darkTrimMat);
+        mirrorArm.position.set(sx * (bodyHalfW + 0.02), beltY + 0.04, dM * 0.13);
+        mirrorArm.userData.isDynamicPart = true;
+        g.add(mirrorArm);
+
+        const mirrorCap = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.058, 0.086), bodyPaintMat);
+        mirrorCap.position.set(sx * (bodyHalfW + 0.075), beltY + 0.058, dM * 0.125);
+        mirrorCap.castShadow = true;
+        mirrorCap.userData.isDynamicPart = true;
+        g.add(mirrorCap);
+
+        // 隐藏式门把手细节条
+        for (const hz of [dM * 0.05, -dM * 0.15]) {
+          const handle = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.02, 0.13), darkTrimMat);
+          handle.position.set(sx * (bodyHalfW + 0.004), beltY - 0.07, hz);
+          handle.userData.isDynamicPart = true;
+          g.add(handle);
+        }
+      }
+
+      // 前铲下唇 + 后运动扩散器
+      const frontLip = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.84, 0.055, 0.12), darkTrimMat);
+      frontLip.position.set(0, groundClear + 0.01, halfL - 0.05);
+      frontLip.userData.isDynamicPart = true;
+      g.add(frontLip);
+
+      const rearDiffuser = new THREE.Mesh(
+        new THREE.BoxGeometry(wM * 0.82, 0.12, 0.14),
+        darkTrimMat
       );
-      g.add(
-        makeBoxPart({
-          w: w * 0.74,
-          h: 44,
-          d: 26,
-          x: 0,
-          y: chassisY + waistH * 0.18,
-          z: -d * 0.5 + 55,
-          role: 'metal',
-          materials,
-          edges,
-          subtleEdges: true,
-          radiusMm: 12,
-        })
+      rearDiffuser.position.set(0, groundClear + 0.05, -halfL + 0.05);
+      rearDiffuser.userData.isDynamicPart = true;
+      g.add(rearDiffuser);
+
+      // 3. 前后贯穿式 LED 日行灯/大灯组（headlightMesh）与贯穿式红宝石尾灯组（taillightMesh）
+      const headlightMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(wM * 0.8, 0.042, 0.036),
+        headlightMaterial
       );
+      headlightMesh.name = 'car_headlight_bar';
+      headlightMesh.position.set(0, noseY + 0.03, halfL - 0.015);
+      headlightMesh.userData.isDynamicPart = true;
+      g.add(headlightMesh);
+
+      const taillightMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(wM * 0.82, 0.038, 0.034),
+        taillightMaterial
+      );
+      taillightMesh.name = 'car_taillight_bar';
+      taillightMesh.position.set(0, tailY * 0.84, -halfL + 0.012);
+      taillightMesh.userData.isDynamicPart = true;
+      g.add(taillightMesh);
+
+      // 4. 4 个独立可旋转星芒轮组（wheelMeshes，绕局部 X 轴同步滚动，完整露出星芒轮毂与翡翠卡钳）
+      const wheelMeshes: THREE.Group[] = [];
+      for (const sx of [-1, 1] as const) {
+        for (const sz of [-1, 1] as const) {
+          const wheelPivot = new THREE.Group();
+          wheelPivot.name = `car_wheel_${sx > 0 ? 'L' : 'R'}_${sz > 0 ? 'F' : 'R'}`;
+          wheelPivot.position.set(sx * wheelX, wheelR, sz * axleZ);
+
+          // 橡胶轮胎
+          const tire = new THREE.Mesh(
+            new THREE.CylinderGeometry(wheelR, wheelR, tireW, 24),
+            tireMat
+          );
+          tire.rotation.z = Math.PI * 0.5;
+          tire.castShadow = true;
+          tire.receiveShadow = true;
+          tire.userData.isDynamicPart = true;
+          wheelPivot.add(tire);
+
+          // 双色金属轮毂盘
+          const rimOuter = new THREE.Mesh(
+            new THREE.CylinderGeometry(wheelR * 0.68, wheelR * 0.68, tireW + 0.012, 20),
+            rimMat
+          );
+          rimOuter.rotation.z = Math.PI * 0.5;
+          rimOuter.userData.isDynamicPart = true;
+          wheelPivot.add(rimOuter);
+
+          const rimInner = new THREE.Mesh(
+            new THREE.CylinderGeometry(wheelR * 0.56, wheelR * 0.56, tireW + 0.016, 16),
+            darkTrimMat
+          );
+          rimInner.rotation.z = Math.PI * 0.5;
+          rimInner.userData.isDynamicPart = true;
+          wheelPivot.add(rimInner);
+
+          // 5 辐星芒辐条（车轮转动时视觉清晰可见！）
+          for (let sp = 0; sp < 5; sp++) {
+            const ang = (sp / 5) * Math.PI * 2;
+            const spoke = new THREE.Mesh(
+              new THREE.BoxGeometry(tireW + 0.022, wheelR * 0.64, 0.028),
+              rimMat
+            );
+            spoke.rotation.x = ang;
+            spoke.position.set(0, Math.cos(ang) * wheelR * 0.28, Math.sin(ang) * wheelR * 0.28);
+            spoke.userData.isDynamicPart = true;
+            wheelPivot.add(spoke);
+          }
+
+          // 翡翠绿新能源运动卡钳
+          const caliper = new THREE.Mesh(
+            new THREE.BoxGeometry(tireW * 0.5, 0.11, 0.065),
+            caliperMat
+          );
+          caliper.position.set(sx * (tireW * 0.18), 0.04, -sz * wheelR * 0.36);
+          caliper.userData.isDynamicPart = true;
+          wheelPivot.add(caliper);
+
+          g.add(wheelPivot);
+          wheelMeshes.push(wheelPivot);
+        }
+      }
+
+      // 5. 侧翼子板充电口盖板与锚点（支持 params.chargePortSide = 'left' | 'right'，默认 'left' = +X）
+      const portSideSign = params?.chargePortSide === 'right' ? -1 : 1;
+      const chargePortLocal = new THREE.Vector3(
+        portSideSign * (bodyHalfW + 0.012),
+        beltY * 0.86,
+        -dM * 0.27
+      );
+      const portFlap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.014, 0.12, 0.14),
+        darkTrimMat
+      );
+      portFlap.name = 'car_charge_port_flap';
+      portFlap.position.copy(chargePortLocal);
+      portFlap.userData.isDynamicPart = true;
+      g.add(portFlap);
+
+      // 供智能引擎与 GLSL 特效系统读取的精确结构锚点
+      g.userData.wheelMeshes = wheelMeshes;
+      g.userData.wheelRadiusM = wheelR;
+      g.userData.headlightMesh = headlightMesh;
+      g.userData.taillightMesh = taillightMesh;
+      g.userData.headlightMaterial = headlightMaterial;
+      g.userData.taillightMaterial = taillightMaterial;
+      g.userData.chargePortLocal = chargePortLocal;
+      g.userData.cabinCenterLocal = new THREE.Vector3(0, (cabinBaseY + hM) * 0.5, -dM * 0.08);
+      g.userData.cabinSizeM = { w: cabinWidth, h: hM - cabinBaseY, d: dM * 0.52 };
+      g.userData.ownedMaterials = [
+        bodyPaintMat,
+        darkTrimMat,
+        canopyGlassMat,
+        tireMat,
+        rimMat,
+        caliperMat,
+        headlightMaterial,
+        taillightMaterial,
+      ];
+
+      // 保证 materials 参数被引用（供主题/规范兼容）
+      void materials;
 
       return g;
     },

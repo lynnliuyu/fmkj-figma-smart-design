@@ -379,28 +379,44 @@ export function buildArchitecture(
   };
 }
 
-export type FloorMaterialRole = 'floor' | 'floorWood' | 'floorWet';
+export type FloorMaterialRole =
+  | 'floor'
+  | 'floorWood'
+  | 'floorWet'
+  | 'floorGarage'
+  | 'floorDeck'
+  | 'floorPorch';
 
 const WOOD_ROOM_ID_RE = /bedroom|study|multifunction|cloak/i;
 
 /**
- * 按房间真实功能区精确分派三区精装实心楼板材质：
- * - 湿区（isWetArea 或 bathroom / kitchen / balcony）→ floorWet（400×400mm 深雾灰哑光石砖）
- * - 卧室与书房/多功能房（master_bedroom / bedroom / study，或非湿区匹配 bedroom|study|multifunction|cloak）→ floorWood（原木鱼骨拼地板）
+ * 按房间真实功能区精确分派六区精装实心楼板材质：
+ * - 车库（garage）→ floorGarage（深暖灰防滑密封环氧/微水泥地坪）
+ * - 户外露台（terrace）→ floorDeck（户外防腐柚木通长甲板）
+ * - 入户门廊（porch）→ floorPorch（室外毛面深石材铺装）
+ * - 湿区（isWetArea 或 bathroom / kitchen / balcony / laundry / utility）→ floorWet（400×400mm 深雾灰哑光石砖）
+ * - 卧室、书房与衣帽间（master_bedroom / bedroom / study / closet，或非湿区匹配 bedroom|study|multifunction|cloak）→ floorWood（原木鱼骨拼地板）
  * - 公区（living / dining / entry / hallway / 其余干区）→ floor（900×1800mm 暖灰大板柔光岩板）
  */
 export function resolveRoomFloorRole(room: RoomSpec): FloorMaterialRole {
+  if (room.type === 'garage') return 'floorGarage';
+  if (room.type === 'terrace') return 'floorDeck';
+  if (room.type === 'porch') return 'floorPorch';
+
   const isWet =
     Boolean(room.isWetArea) ||
     room.type === 'bathroom' ||
     room.type === 'kitchen' ||
-    room.type === 'balcony';
+    room.type === 'balcony' ||
+    room.type === 'laundry' ||
+    room.type === 'utility';
   if (isWet) return 'floorWet';
 
   const isWoodZone =
     room.type === 'master_bedroom' ||
     room.type === 'bedroom' ||
     room.type === 'study' ||
+    room.type === 'closet' ||
     WOOD_ROOM_ID_RE.test(room.id);
   if (isWoodZone) return 'floorWood';
 
@@ -840,6 +856,18 @@ function buildOpeningFixture(
   }
 
   if (opening.type === 'archway') return g;
+
+  if (opening.type === 'garage_door') {
+    return buildGarageDoorFixture({
+      opening,
+      dim,
+      wallThickness,
+      zCenterMm,
+      wallVisibleHeight,
+      isCutMode,
+      materials,
+    });
+  }
 
   if (opening.type === 'sliding_door') {
     const visH = isCutMode ? Math.min(h, wallVisibleHeight) : h;
@@ -1597,4 +1625,328 @@ export function buildEntryDoorWithSmartLockAssembly(
   }
 
   return group;
+}
+
+export interface GarageDoorKinematics {
+  inwardSign: 1 | -1;
+  trackBaseZM: number;
+  doorClearHeightM: number;
+  curveRadiusM: number;
+  sectionHeightM: number;
+  sectionCount: number;
+  travelM: number;
+}
+
+/**
+ * 分段式电动卷帘车库门真实顶轨运动学（严格垂直抬升 + 顶弯 90° 过渡 + 吊顶水平后滑收折，绝不绕 Y 轴平开）。
+ */
+export function applyGarageDoorOpenFraction(
+  pivot: THREE.Object3D,
+  rawFraction: number
+): void {
+  const f = Math.max(0, Math.min(1, Number.isFinite(rawFraction) ? rawFraction : 0));
+  const kin = pivot.userData.garageKinematics as GarageDoorKinematics | undefined;
+  const sections = pivot.userData.garageSections as THREE.Group[] | undefined;
+  pivot.rotation.y = 0;
+  pivot.userData.openFraction = f;
+  if (!kin || !sections || sections.length === 0) return;
+
+  const { inwardSign, trackBaseZM, doorClearHeightM, curveRadiusM, sectionHeightM, travelM } = kin;
+  const vEnd = Math.max(0.2, doorClearHeightM - curveRadiusM);
+  const arcLen = (Math.PI * 0.5) * curveRadiusM;
+  const bottomPadM = 0.014;
+
+  for (let i = 0; i < sections.length; i++) {
+    const sec = sections[i];
+    const u0 = bottomPadM + (i + 0.5) * sectionHeightM;
+    const u = u0 + f * travelM;
+
+    if (u <= vEnd) {
+      sec.position.set(0, u, trackBaseZM);
+      sec.rotation.set(0, 0, 0);
+    } else if (u <= vEnd + arcLen) {
+      const alpha = (u - vEnd) / curveRadiusM;
+      const y = vEnd + Math.sin(alpha) * curveRadiusM;
+      const z = trackBaseZM + inwardSign * (1 - Math.cos(alpha)) * curveRadiusM;
+      sec.position.set(0, y, z);
+      sec.rotation.set(inwardSign * alpha, 0, 0);
+    } else {
+      const horiz = u - (vEnd + arcLen);
+      const y = vEnd + curveRadiusM;
+      const z = trackBaseZM + inwardSign * (curveRadiusM + horiz);
+      sec.position.set(0, y, z);
+      sec.rotation.set(inwardSign * (Math.PI * 0.5), 0, 0);
+    }
+  }
+}
+
+/**
+ * 构建 5400–5890mm 双车位电动分段式卷帘车库门（门框 + 双侧导轨 + 顶置驱动电机 + 5 段实心门板）。
+ * 100% 不透明实心门板（doorEntry），与建筑墙体完全分离且全行程零穿模。
+ */
+function buildGarageDoorFixture(opts: {
+  opening: OpeningSpec;
+  dim: { width: number; height: number; sillHeight: number };
+  wallThickness: number;
+  zCenterMm: number;
+  wallVisibleHeight: number;
+  isCutMode: boolean;
+  materials: WhiteModelMaterials;
+}): THREE.Group {
+  const { opening, dim, wallThickness, zCenterMm, wallVisibleHeight, isCutMode, materials } = opts;
+  const g = new THREE.Group();
+  g.name = `opening_${opening.id}`;
+  g.userData = {
+    selectableType: 'opening',
+    openingId: opening.id,
+  };
+
+  const w = dim.width;
+  const h = dim.height;
+  const visH = isCutMode ? Math.min(h, wallVisibleHeight) : h;
+  if (visH < 20) return g;
+
+  const jambW = 46;
+  const headerH = 52;
+  const casingD = wallThickness + 16;
+  const inwardSign: 1 | -1 = opening.swingSide === 'left' ? -1 : 1;
+  const selectMeta = {
+    selectableType: 'smart_device',
+    deviceKind: 'garage_door',
+    entityId: `garage_door_${opening.id}`,
+  };
+
+  // 1. 重型深钛铝门框（左右立柱 + 门头横梁）
+  for (const side of [-1, 1] as const) {
+    const jamb = makeBoxPart({
+      w: jambW,
+      h: visH,
+      d: casingD,
+      x: side * (w / 2 - jambW / 2),
+      y: visH / 2,
+      z: zCenterMm,
+      role: 'windowFrame',
+      materials,
+      edges: false,
+      castShadow: true,
+      receiveShadow: true,
+      radiusMm: 0,
+    });
+    jamb.userData = { ...selectMeta };
+    g.add(jamb);
+  }
+  if (!isCutMode || h <= wallVisibleHeight) {
+    const header = makeBoxPart({
+      w: Math.max(400, w - jambW * 2),
+      h: headerH,
+      d: casingD,
+      x: 0,
+      y: visH - headerH / 2,
+      z: zCenterMm,
+      role: 'windowFrame',
+      materials,
+      edges: false,
+      castShadow: true,
+      receiveShadow: true,
+      radiusMm: 0,
+    });
+    header.userData = { ...selectMeta };
+    g.add(header);
+  }
+
+  // 2. 室内侧双竖导轨 + 顶棚水平滑轨 + 顶置静音电机驱动箱
+  const panelD = 38;
+  const trackBaseZMm = zCenterMm + inwardSign * (casingD / 2 + panelD / 2 + 28);
+  const railX = Math.max(200, w / 2 - jambW - 14);
+  const doorClearHMm = Math.max(1200, h - headerH - 22);
+  const curveRadiusMm = 240;
+  const overheadTrackYMm = doorClearHMm + 38;
+  const overheadTrackLenMm = Math.max(1800, h + 260);
+
+  if (!isCutMode) {
+    for (const side of [-1, 1] as const) {
+      // 垂直侧导轨
+      g.add(
+        makeBoxPart({
+          w: 24,
+          h: doorClearHMm - curveRadiusMm * 0.4,
+          d: 26,
+          x: side * railX,
+          y: (doorClearHMm - curveRadiusMm * 0.4) / 2 + 12,
+          z: trackBaseZMm + inwardSign * 26,
+          role: 'sanitaryMetal',
+          materials,
+          edges: false,
+          castShadow: false,
+          receiveShadow: true,
+          radiusMm: 0,
+        })
+      );
+      // 顶棚水平收折轨道
+      g.add(
+        makeBoxPart({
+          w: 24,
+          h: 26,
+          d: overheadTrackLenMm,
+          x: side * railX,
+          y: overheadTrackYMm,
+          z: trackBaseZMm + inwardSign * (curveRadiusMm + overheadTrackLenMm / 2),
+          role: 'sanitaryMetal',
+          materials,
+          edges: false,
+          castShadow: false,
+          receiveShadow: true,
+          radiusMm: 0,
+        })
+      );
+    }
+
+    // 中央顶置皮带导轨 + 静音伺服驱动主机
+    g.add(
+      makeBoxPart({
+        w: 44,
+        h: 22,
+        d: overheadTrackLenMm + 160,
+        x: 0,
+        y: overheadTrackYMm + 42,
+        z: trackBaseZMm + inwardSign * ((overheadTrackLenMm + 160) / 2),
+        role: 'windowFrame',
+        materials,
+        edges: false,
+        castShadow: false,
+        radiusMm: 0,
+      })
+    );
+    const motorHousing = makeBoxPart({
+      w: 240,
+      h: 112,
+      d: 340,
+      x: 0,
+      y: overheadTrackYMm + 52,
+      z: trackBaseZMm + inwardSign * (overheadTrackLenMm + 140),
+      role: 'applianceGunmetal',
+      materials,
+      edges: false,
+      castShadow: true,
+      receiveShadow: true,
+      radiusMm: 14,
+    });
+    motorHousing.userData = { ...selectMeta };
+    g.add(motorHousing);
+
+    // 3. 5 段式实心分段门板组（openingKind: 'garage_door'）
+    const sectionCount = 5;
+    const panelW = Math.max(800, w - jambW * 2 - 52);
+    const sectionGapMm = 6;
+    const sectionPitchMm = (doorClearHMm - 14) / sectionCount;
+    const panelVisualH = Math.max(120, sectionPitchMm - sectionGapMm);
+
+    const pivot = new THREE.Group();
+    pivot.name = `opening_pivot_${opening.id}`;
+    const sections: THREE.Group[] = [];
+
+    for (let i = 0; i < sectionCount; i++) {
+      const sec = new THREE.Group();
+      sec.name = `garage_section_${opening.id}_${i}`;
+      const isTopSection = i === sectionCount - 1;
+
+      const body = makeBoxPart({
+        w: panelW,
+        h: panelVisualH,
+        d: panelD,
+        x: 0,
+        y: 0,
+        z: 0,
+        role: 'doorEntry',
+        materials,
+        edges: false,
+        castShadow: true,
+        receiveShadow: true,
+        radiusMm: 2,
+      });
+      body.renderOrder = 3;
+      body.userData = { ...selectMeta };
+      sec.add(body);
+
+      // 横向建筑质感极细凹槽饰条（上下缘）
+      const trim = makeBoxPart({
+        w: panelW - 16,
+        h: 10,
+        d: panelD + 4,
+        x: 0,
+        y: -panelVisualH / 2 + 6,
+        z: 0,
+        role: 'windowFrame',
+        materials,
+        edges: false,
+        castShadow: false,
+        receiveShadow: true,
+        radiusMm: 0,
+      });
+      trim.renderOrder = 3;
+      trim.userData = { ...selectMeta };
+      sec.add(trim);
+
+      // 顶段配备 4 扇横向极简磨砂透光视窗条（高级别墅车库门标志细节）
+      if (isTopSection) {
+        const winCount = w >= 4200 ? 4 : 2;
+        const winW = Math.min(820, (panelW - 420) / winCount - 80);
+        const winH = Math.min(130, panelVisualH * 0.42);
+        const pitch = (panelW - 320) / winCount;
+        for (let k = 0; k < winCount; k++) {
+          const wx = -(panelW - 320) / 2 + (k + 0.5) * pitch;
+          const pane = makeBoxPart({
+            w: winW,
+            h: winH,
+            d: panelD + 5,
+            x: wx,
+            y: 4,
+            z: 0,
+            role: 'glass',
+            materials,
+            edges: false,
+            castShadow: false,
+            receiveShadow: false,
+            radiusMm: 2,
+          });
+          pane.userData = { ...selectMeta };
+          sec.add(pane);
+        }
+      }
+
+      sections.push(sec);
+      pivot.add(sec);
+    }
+
+    const kinematics: GarageDoorKinematics = {
+      inwardSign,
+      trackBaseZM: mm(trackBaseZMm),
+      doorClearHeightM: mm(doorClearHMm),
+      curveRadiusM: mm(curveRadiusMm),
+      sectionHeightM: mm(sectionPitchMm),
+      sectionCount,
+      travelM: mm(doorClearHMm + 180),
+    };
+
+    pivot.userData = {
+      openingPivot: true,
+      openingId: opening.id,
+      openingKind: 'garage_door',
+      closedRad: 0,
+      openRad: 0,
+      openFraction: 0,
+      garageKinematics: kinematics,
+      garageSections: sections,
+      ...selectMeta,
+    };
+
+    const initFraction =
+      typeof opening.openAngleDeg === 'number' && opening.openAngleDeg > 0
+        ? Math.min(1, opening.openAngleDeg / 100)
+        : 0;
+    applyGarageDoorOpenFraction(pivot, initFraction);
+    g.add(pivot);
+  }
+
+  return g;
 }

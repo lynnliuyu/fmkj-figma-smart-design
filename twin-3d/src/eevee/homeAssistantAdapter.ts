@@ -208,7 +208,8 @@ function translateLightEntity(
 function translateCoverEntity(
   entityId: string,
   state: string,
-  attrs: Record<string, unknown>
+  attrs: Record<string, unknown>,
+  registry?: EntityBindingRegistry
 ): EeveeDeviceCommand | null {
   if (isUnavailableState(state)) return null;
 
@@ -222,6 +223,20 @@ function translateCoverEntity(
   }
 
   if (openPercent === undefined) return null;
+  const deviceClass =
+    typeof attrs.device_class === 'string' ? attrs.device_class.toLowerCase() : '';
+  const twinId = registry?.toTwinId(entityId) ?? '';
+  if (
+    deviceClass === 'garage' ||
+    twinId.startsWith('garage_door_') ||
+    entityId.toLowerCase().includes('garage')
+  ) {
+    return {
+      type: 'garage_door',
+      id: entityId,
+      openPercent,
+    };
+  }
   return {
     type: 'curtain',
     id: entityId,
@@ -471,8 +486,24 @@ export function haStatesToTwinMessages(
 
     switch (domain) {
       case 'cover': {
-        const cmd = translateCoverEntity(entityId, state, attrs);
+        const cmd = translateCoverEntity(entityId, state, attrs, registry);
         if (cmd) commands.push(cmd);
+        break;
+      }
+      case 'switch': {
+        const twinId = registry?.toTwinId(entityId) ?? '';
+        if (
+          (state === 'on' || state === 'off') &&
+          (twinId.startsWith('ev_charger_') || entityId.toLowerCase().includes('ev_charger'))
+        ) {
+          const powerKw = isFiniteNumber(attrs.power_kw) ? attrs.power_kw : undefined;
+          commands.push({
+            type: 'ev_charger',
+            id: entityId,
+            charging: state === 'on',
+            ...(powerKw !== undefined ? { powerKw } : {}),
+          });
+        }
         break;
       }
       case 'climate': {
@@ -784,6 +815,32 @@ export function twinIntentToHaServiceCalls(
       return calls;
     }
 
+    case 'garage_door': {
+      const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
+      return [
+        {
+          domain: 'cover',
+          service: 'set_cover_position',
+          target: { entity_id: entityId },
+          service_data: { position: Math.round(clamp(cmd.openPercent, 0, 100)) },
+        },
+      ];
+    }
+
+    case 'ev_charger': {
+      const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
+      return [
+        {
+          domain: 'switch',
+          service: cmd.charging ? 'turn_on' : 'turn_off',
+          target: { entity_id: entityId },
+        },
+      ];
+    }
+
+    case 'vehicle.arrive':
+    case 'vehicle.depart':
+    case 'vehicle.precondition':
     case 'floor_heating_all':
     case 'floor_heating_xray':
     case 'appliance':

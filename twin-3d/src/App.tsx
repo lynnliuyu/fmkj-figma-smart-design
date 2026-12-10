@@ -722,6 +722,19 @@ export const App: React.FC = () => {
           return;
         }
       }
+      if (aid === 'ev_charger_wallbox') {
+        const ch = smartState.evChargers.find((c) => c.itemId === item.spec.id);
+        if (ch && !isReadOnlyShare) {
+          handleToggleEvCharger(ch.id, ch.ratedKw || 11);
+          engine.notifyDeviceToggled({
+            category: 'ev_charger',
+            entityId: ch.id,
+            label: ch.name,
+            actionText: !ch.charging ? `${ch.name}开始 ${ch.ratedKw || 11}kW 充电` : `${ch.name}已停止充电`,
+            active: !ch.charging,
+          });
+        }
+      }
     }
 
     const matchedCam =
@@ -1171,6 +1184,72 @@ export const App: React.FC = () => {
     }
   };
 
+  const carSequenceTimerRef = useRef<number | null>(null);
+  const clearCarSequenceTimer = useCallback(() => {
+    if (carSequenceTimerRef.current !== null) {
+      window.clearTimeout(carSequenceTimerRef.current);
+      carSequenceTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearCarSequenceTimer, [clearCarSequenceTimer, activePlan.meta.id]);
+
+  const handleChangeGarageDoor = (doorId: string, openPercent: number) => {
+    clearCarSequenceTimer();
+    dispatchIfAllowed({ type: 'garage_door', id: doorId, openPercent });
+  };
+
+  const handleToggleEvCharger = (chargerId: string, powerKw = 11) => {
+    const cur = smartState.evChargers.find((c) => c.id === chargerId);
+    if (!cur) return;
+    const nextCharging = !cur.charging;
+    dispatchIfAllowed({
+      type: 'ev_charger',
+      id: chargerId,
+      charging: nextCharging,
+      powerKw: nextCharging ? powerKw : 0,
+    });
+  };
+
+  const handleVehicleArrive = (vehicleId: string) => {
+    clearCarSequenceTimer();
+    dispatchIfAllowed({ type: 'vehicle.arrive', id: vehicleId });
+    const gd = smartState.garageDoors[0];
+    if (gd) {
+      carSequenceTimerRef.current = window.setTimeout(() => {
+        dispatchIfAllowed({ type: 'garage_door', id: gd.id, openPercent: 0 });
+        carSequenceTimerRef.current = null;
+      }, 3400);
+    }
+  };
+
+  const handleVehicleDepart = (vehicleId: string) => {
+    clearCarSequenceTimer();
+    dispatchIfAllowed({ type: 'vehicle.depart', id: vehicleId });
+    const gd = smartState.garageDoors[0];
+    carSequenceTimerRef.current = window.setTimeout(() => {
+      if (gd) {
+        dispatchIfAllowed({ type: 'garage_door', id: gd.id, openPercent: 0 });
+      }
+      dispatchIfAllowed({ type: 'scene', sceneId: 'away' });
+      carSequenceTimerRef.current = null;
+    }, 3000);
+  };
+
+  const handleVehiclePrecondition = (
+    vehicleId: string,
+    mode: 'off' | 'cooling' | 'heating',
+    targetTempC?: number
+  ) => {
+    clearCarSequenceTimer();
+    dispatchIfAllowed({
+      type: 'vehicle.precondition',
+      id: vehicleId,
+      mode,
+      targetTempC,
+    });
+  };
+
   const isHeroEmbed = effectiveEmbedMode === 'hero';
   const handleRegisterHeroWake = useCallback((wakeFn: (() => void) | null) => {
     heroWakeRef.current = wakeFn;
@@ -1275,6 +1354,11 @@ export const App: React.FC = () => {
         onTogglePresence={handleTogglePresence}
         onToggleHazardAlert={handleToggleHazardAlert}
         onClearAlert={handleClearAlert}
+        onChangeGarageDoor={handleChangeGarageDoor}
+        onToggleEvCharger={handleToggleEvCharger}
+        onVehicleArrive={handleVehicleArrive}
+        onVehicleDepart={handleVehicleDepart}
+        onVehiclePrecondition={handleVehiclePrecondition}
         collapsed={smartCollapsed}
         onToggleCollapsed={() => setSmartCollapsed((v) => !v)}
         readOnly={isReadOnlyShare}

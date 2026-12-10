@@ -13,6 +13,8 @@ export type EeveeSmartKind =
   | 'camera'
   | 'gateway'
   | 'network'
+  | 'ev_charger'
+  | 'garage_door'
   | 'other';
 
 export interface EeveeDeviceTypeSpec {
@@ -42,10 +44,29 @@ export interface EeveeDeviceTypeSpec {
 }
 
 /**
- * Eevee 全量 34 种标准设备与 3D 孪生硬件唯一规范映射表。
- * 必须与宿主仓库 `src/lib/device-types.ts` 的 `DEVICE_TYPES`（34 项）保持 1:1 全覆盖同步。
+ * Eevee 全量 36 种标准设备与 3D 孪生硬件唯一规范映射表。
+ * 必须与宿主仓库 `src/lib/device-types.ts` 的 `DEVICE_TYPES`（36 项）保持 1:1 全覆盖同步。
  */
 export const EEVEE_DEVICE_SPECS: readonly EeveeDeviceTypeSpec[] = [
+  // 零、人·车·家专项（2 项）
+  {
+    value: 'ev-charger',
+    labelZh: '电动汽车充电桩',
+    categoryName: '人车家',
+    categorySlug: 'other',
+    assetId: 'ev_charger_wallbox',
+    smartKind: 'ev_charger',
+    elevationMm: 1350,
+  },
+  {
+    value: 'garage-door-ctrl',
+    labelZh: '车库门控制器',
+    categoryName: '人车家',
+    categorySlug: 'other',
+    assetId: 'smart_generic_node',
+    smartKind: 'garage_door',
+    elevationMm: 2200,
+  },
   // 一、开关面板（4 项）
   {
     value: 'switch-4',

@@ -94,6 +94,49 @@ export interface SmartTvState {
   ratedWatts: number;
 }
 
+/** 电动分段式卷帘车库门状态 */
+export interface SmartGarageDoorState {
+  id: string;
+  openingId: string;
+  roomId: string;
+  name: string;
+  /** 开合度：0 = 完全关闭，100 = 完全升起收折于顶轨 */
+  openPercent: number;
+}
+
+/** 壁挂式 EV 智能充电桩状态 */
+export interface SmartEvChargerState {
+  id: string;
+  itemId: string;
+  roomId: string;
+  name: string;
+  bayIndex: 1 | 2;
+  connected: boolean;
+  charging: boolean;
+  /** 实时输出功率 (kW)，支持 7kW / 11kW，停止充电时归 0 */
+  powerKw: number;
+  /** 额定最大输出功率 (kW) */
+  ratedKw: number;
+  socPct: number;
+  targetSocPct: number;
+}
+
+export type VehiclePresenceState = 'parked_home' | 'arriving' | 'departing' | 'away';
+export type VehiclePreconditionMode = 'off' | 'cooling' | 'heating';
+
+/** 「人·车·家」智能新能源车辆状态 */
+export interface SmartVehicleState {
+  id: string;
+  itemId: string;
+  roomId: string;
+  name: string;
+  bayIndex: 1 | 2;
+  presence: VehiclePresenceState;
+  cabinPrecondition: VehiclePreconditionMode;
+  targetCabinTempC: number;
+  headlightsOn: boolean;
+}
+
 export type SmartApplianceKind =
   | 'air_purifier'
   | 'washer_dryer'
@@ -215,6 +258,12 @@ export interface SmartHomeState {
   tvs: SmartTvState[];
   /** 全屋交互式智能家电列表（空气净化器 / 洗衣机 / 油烟机） */
   appliances: SmartApplianceState[];
+  /** 「人·车·家」电动分段式卷帘车库门列表 */
+  garageDoors: SmartGarageDoorState[];
+  /** 「人·车·家」壁挂式 EV 充电桩列表 */
+  evChargers: SmartEvChargerState[];
+  /** 「人·车·家」车库智能新能源车辆列表 */
+  vehicles: SmartVehicleState[];
   security: SmartSecurityState;
   rooms: Record<string, RoomEnvironmentTelemetry>;
   totalPowerW: number;

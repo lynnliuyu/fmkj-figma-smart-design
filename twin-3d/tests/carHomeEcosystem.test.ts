@@ -1,0 +1,545 @@
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { getAssetDefinition } from '../src/assets/registry';
+import { createWhiteModelMaterials } from '../src/core/materials';
+import { buildThreeFloorPlan, compileFloorPlan } from '../src/core/sceneCompiler';
+import { parseFloorPlanJson } from '../src/core/schema';
+import type { RoomSpec, StudioTheme } from '../src/core/types';
+import {
+  applyGarageDoorOpenFraction,
+  resolveRoomFloorRole,
+  type FloorMaterialRole,
+} from '../src/core/wallBuilder';
+import { DEMO_FLOOR_PLANS } from '../src/demos';
+import { VILLA_GARAGE_180_PLAN } from '../src/demos/villaGarageResidence';
+import {
+  haStateToTwinMessages,
+  mapEeveeAreaTypeToRoomType,
+  parseEeveeInboundMessage,
+  resolveEeveeDeviceSpec,
+  twinIntentToHaServiceCalls,
+} from '../src/eevee';
+import { getZonePreset } from '../src/presets';
+import { FloorPlanStudioEngine } from '../src/sdk/FloorPlanStudioEngine';
+import { applyEeveeCommand } from '../src/smart/eeveeBridge';
+import { deriveSmartHomeState } from '../src/smart/smartHomeEngine';
+import {
+  createCabinThermalFilamentShaderMaterial,
+  createCarHomeFxController,
+  createEvEnergyFlowShaderMaterial,
+  createHeadlampConeShaderMaterial,
+  createLaserGuideLineShaderMaterial,
+} from '../src/smart/vehicleFxShaders';
+
+function createMockCanvasContext(): CanvasRenderingContext2D {
+  const noopGrad = { addColorStop: vi.fn() };
+  return {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    fillRect: vi.fn(),
+    beginPath: vi.fn(),
+    closePath: vi.fn(),
+    rect: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    quadraticCurveTo: vi.fn(),
+    stroke: vi.fn(),
+    clip: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    rotate: vi.fn(),
+    createLinearGradient: vi.fn(() => noopGrad),
+    createRadialGradient: vi.fn(() => noopGrad),
+  } as unknown as CanvasRenderingContext2D;
+}
+
+describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', () => {
+  const ALL_THEMES: StudioTheme[] = ['night', 'mist', 'sunny', 'sunset'];
+  const NEW_FLOOR_ROLES: FloorMaterialRole[] = ['floorGarage', 'floorDeck', 'floorPorch'];
+
+  it('dispatches all 6 new room types to exact solid PBR floor roles and keeps them strictly opaque across all 4 themes and translucent blends', () => {
+    const poly: Array<[number, number]> = [
+      [0, 0],
+      [3000, 0],
+      [3000, 3000],
+      [0, 3000],
+    ];
+    const cases: Array<[RoomSpec['type'], FloorMaterialRole]> = [
+      ['garage', 'floorGarage'],
+      ['terrace', 'floorDeck'],
+      ['porch', 'floorPorch'],
+      ['laundry', 'floorWet'],
+      ['utility', 'floorWet'],
+      ['closet', 'floorWood'],
+    ];
+
+    for (const [type, expected] of cases) {
+      expect(
+        resolveRoomFloorRole({ id: `r_${type}`, name: type, type, polygon: poly }),
+        `resolveRoomFloorRole(${type})`
+      ).toBe(expected);
+    }
+
+    // Verify Russian/Chinese Eevee area mapping
+    expect(mapEeveeAreaTypeToRoomType('garage', '13. Гараж')).toBe('garage');
+    expect(mapEeveeAreaTypeToRoomType('terrace', '15. Веранда')).toBe('terrace');
+    expect(mapEeveeAreaTypeToRoomType('porch', '14. Крыльцо')).toBe('porch');
+    expect(mapEeveeAreaTypeToRoomType('laundry', '5. Постирочная')).toBe('laundry');
+    expect(mapEeveeAreaTypeToRoomType('utility', '7. Котельная')).toBe('utility');
+    expect(mapEeveeAreaTypeToRoomType('closet', '11. Гардероб')).toBe('closet');
+    expect(mapEeveeAreaTypeToRoomType('other', 'Гараж')).toBe('garage');
+    expect(mapEeveeAreaTypeToRoomType('other', 'Веранда')).toBe('terrace');
+    expect(mapEeveeAreaTypeToRoomType('other', 'Котельная')).toBe('utility');
+
+    // Verify hard opacity invariant across all 4 themes & translucent blends
+    const materials = createWhiteModelMaterials('night');
+    try {
+      for (const theme of ALL_THEMES) {
+        materials.setTheme(theme);
+        for (const blend of [0, 0.25, 0.5, 0.75, 1]) {
+          materials.setTranslucentBlend?.(blend);
+          for (const role of NEW_FLOOR_ROLES) {
+            const mat = materials.get(role) as THREE.MeshStandardMaterial;
+            expect(mat.transparent, `${theme} blend=${blend} ${role} transparent`).toBe(false);
+            expect(mat.opacity, `${theme} blend=${blend} ${role} opacity`).toBe(1);
+            expect(mat.depthWrite, `${theme} blend=${blend} ${role} depthWrite`).toBe(true);
+          }
+        }
+        materials.setTranslucentMode(true);
+        for (const role of NEW_FLOOR_ROLES) {
+          const mat = materials.get(role) as THREE.MeshStandardMaterial;
+          expect(mat.transparent).toBe(false);
+          expect(mat.opacity).toBe(1);
+          expect(mat.depthWrite).toBe(true);
+        }
+        materials.setTranslucentMode(false);
+      }
+    } finally {
+      materials.dispose();
+    }
+  });
+
+  it('generates and cleanly disposes all 9 new procedural PBR textures for floorGarage, floorDeck, and floorPorch', () => {
+    const mockCtx = createMockCanvasContext();
+    const origDocument = globalThis.document;
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: {
+        createElement: vi.fn(() => ({
+          width: 0,
+          height: 0,
+          getContext: () => mockCtx,
+        })),
+      },
+    });
+
+    try {
+      const materials = createWhiteModelMaterials('night');
+      const spies: Array<ReturnType<typeof vi.spyOn>> = [];
+
+      for (const role of NEW_FLOOR_ROLES) {
+        const mat = materials.get(role) as THREE.MeshStandardMaterial;
+        expect(mat.map).toBeInstanceOf(THREE.CanvasTexture);
+        expect(mat.roughnessMap).toBeInstanceOf(THREE.CanvasTexture);
+        expect(mat.bumpMap).toBeInstanceOf(THREE.CanvasTexture);
+        expect(mat.map!.colorSpace).toBe(THREE.SRGBColorSpace);
+        expect(mat.roughnessMap!.colorSpace).toBe(THREE.NoColorSpace);
+        expect(mat.bumpMap!.colorSpace).toBe(THREE.NoColorSpace);
+        for (const tex of [mat.map!, mat.roughnessMap!, mat.bumpMap!]) {
+          expect(tex.wrapS).toBe(THREE.RepeatWrapping);
+          expect(tex.wrapT).toBe(THREE.RepeatWrapping);
+          expect(tex.anisotropy).toBe(8);
+          spies.push(vi.spyOn(tex, 'dispose'));
+        }
+      }
+
+      expect(spies).toHaveLength(9);
+      materials.dispose();
+      for (const spy of spies) {
+        expect(spy).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      Object.defineProperty(globalThis, 'document', {
+        configurable: true,
+        writable: true,
+        value: origDocument,
+      });
+    }
+  });
+
+  it('animates 5890mm sectional overhead garage_door vertically along ceiling tracks with zero Y-axis swing and zero frame clipping', () => {
+    const compiled = compileFloorPlan(VILLA_GARAGE_180_PLAN, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const materials = createWhiteModelMaterials('night');
+    try {
+      const built = buildThreeFloorPlan(compiled, materials);
+      built.root.updateMatrixWorld(true);
+
+      const pivot = built.architecture.group.getObjectByName('opening_pivot_OP_GARAGE');
+      expect(pivot).toBeDefined();
+      expect(pivot!.userData.openingKind).toBe('garage_door');
+      const sections = pivot!.userData.garageSections as THREE.Group[];
+      expect(sections).toHaveLength(5);
+
+      const closedBottomY = sections[0].position.y;
+      const closedBottomZ = sections[0].position.z;
+
+      // Step through 25%, 50%, 75%, 100% open fractions
+      for (const frac of [0.25, 0.5, 0.75, 1]) {
+        applyGarageDoorOpenFraction(pivot!, frac);
+        // Never rotates around Y axis (strictly sectional overhead roll-up)
+        expect(pivot!.rotation.y).toBe(0);
+      }
+
+      // At 100% open: all sections lifted above clear doorway and tucked horizontally along overhead track
+      expect(sections[0].position.y).toBeGreaterThan(closedBottomY + 1.5);
+      expect(Math.abs(sections[4].rotation.x)).toBeCloseTo(Math.PI * 0.5, 2);
+      expect(Math.abs(sections[4].position.z - closedBottomZ)).toBeGreaterThan(1.5);
+
+      // Verify syncOpeningStates smoothly interpolates garage_door without rotating Y
+      const openingMap = new Map<string, boolean | number>([['OP_GARAGE', 0]]);
+      let steps = 0;
+      while (built.syncOpeningStates(openingMap, 0.35) && steps < 40) {
+        expect(pivot!.rotation.y).toBe(0);
+        steps += 1;
+      }
+      expect(pivot!.userData.openFraction).toBeCloseTo(0, 2);
+      expect(sections[0].position.y).toBeCloseTo(closedBottomY, 2);
+
+      built.disposeDynamicMaterials();
+    } finally {
+      materials.dispose();
+    }
+  });
+
+  it('upgrades car_sedan, ev_charger_wallbox, alcove bathtub, outdoor terrace furniture, and wall_boiler with exact anchors and wheel rotation', () => {
+    const materials = createWhiteModelMaterials('night');
+    try {
+      const carDef = getAssetDefinition('car_sedan')!;
+      const chargerDef = getAssetDefinition('ev_charger_wallbox')!;
+      const bathDef = getAssetDefinition('bathtub')!;
+      const tableDef = getAssetDefinition('outdoor_dining_table')!;
+      const chairDef = getAssetDefinition('outdoor_armchair')!;
+      const boilerDef = getAssetDefinition('wall_boiler')!;
+
+      expect(resolveEeveeDeviceSpec('ev-charger').assetId).toBe('ev_charger_wallbox');
+      expect(resolveEeveeDeviceSpec('garage-door-ctrl').smartKind).toBe('garage_door');
+
+      const carGroup = carDef.build({
+        size: carDef.defaultSize,
+        materials,
+        params: { bodyColor: '#dde3ec', chargePortSide: 'left' },
+      });
+      expect(carGroup.userData.wheelMeshes).toHaveLength(4);
+      expect(carGroup.userData.headlightMesh).toBeInstanceOf(THREE.Mesh);
+      expect(carGroup.userData.taillightMesh).toBeInstanceOf(THREE.Mesh);
+      expect(carGroup.userData.chargePortLocal).toBeInstanceOf(THREE.Vector3);
+
+      const chargerGroup = chargerDef.build({ size: chargerDef.defaultSize, materials });
+      expect(chargerGroup.userData.cableAnchorLocal).toBeInstanceOf(THREE.Vector3);
+      expect(chargerGroup.userData.statusRingMesh).toBeInstanceOf(THREE.Mesh);
+
+      const bathGroup = bathDef.build({
+        size: { width: 1850, depth: 860, height: 580 },
+        materials,
+        params: { style: 'alcove' },
+      });
+      expect(bathGroup.getObjectByName('bathWaterSurface')).toBeInstanceOf(THREE.Mesh);
+
+      for (const def of [tableDef, chairDef, boilerDef]) {
+        const built = def.build({ size: def.defaultSize, materials });
+        const box = new THREE.Box3().setFromObject(built);
+        expect(box.isEmpty(), `${def.id} non-empty geometry`).toBe(false);
+      }
+
+      // Verify syncVehicleStates translates car & rotates all 4 wheels synchronously
+      const compiled = compileFloorPlan(VILLA_GARAGE_180_PLAN, {
+        getAsset: getAssetDefinition,
+        getPreset: getZonePreset,
+      });
+      const builtScene = buildThreeFloorPlan(compiled, materials);
+      const carHolder = builtScene.itemGroups.get('car_bay_1')!.group;
+      const carModel = carHolder.children[0];
+      const wheels = carModel.userData.wheelMeshes as THREE.Object3D[];
+      const startZ = carHolder.position.z;
+      const startWheelRot = wheels[0].rotation.x;
+
+      builtScene.syncVehicleStates(
+        [{ itemId: 'car_bay_1', presence: 'departing', headlightsOn: true, cabinPrecondition: 'off' }],
+        0.05,
+        false
+      );
+      expect(carHolder.position.z).not.toBeCloseTo(startZ, 4);
+      expect(wheels[0].rotation.x).not.toBeCloseTo(startWheelRot, 4);
+
+      builtScene.disposeDynamicMaterials();
+    } finally {
+      materials.dispose();
+    }
+  });
+
+  it('validates all 5 car-home protocol commands, accurate 7kW/11kW power telemetry, closed-door preconditioning, and arrive/depart state machines', () => {
+    const compiled = compileFloorPlan(VILLA_GARAGE_180_PLAN, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const baseState = deriveSmartHomeState(compiled, 'home');
+    expect(baseState.garageDoors).toHaveLength(1);
+    expect(baseState.evChargers).toHaveLength(2);
+    expect(baseState.vehicles).toHaveLength(2);
+
+    const doorId = baseState.garageDoors[0].id;
+    const chargerId = baseState.evChargers[0].id;
+    const vehicleId = baseState.vehicles[0].id;
+    expect(doorId).toBe('garage_door_OP_GARAGE');
+    expect(chargerId).toBe('ev_charger_ev_charger_1');
+    expect(vehicleId).toBe('vehicle_car_bay_1');
+
+    // Protocol Zod validation for all 5 new commands
+    const parsed = parseEeveeInboundMessage({
+      protocol: '1.0',
+      kind: 'eevee:state_patch',
+      commands: [
+        { type: 'garage_door', id: doorId, openPercent: 100 },
+        { type: 'ev_charger', id: chargerId, charging: true, powerKw: 11, socPct: 74 },
+        { type: 'vehicle.arrive', id: vehicleId },
+        { type: 'vehicle.depart', id: vehicleId },
+        { type: 'vehicle.precondition', id: vehicleId, mode: 'heating', targetTempC: 24 },
+      ],
+    });
+    expect(parsed.ok).toBe(true);
+
+    // 1. EV charging: 7kW & 11kW exact power accumulation + immediate 0W shutoff
+    const baselineW = baseState.totalPowerW;
+    const charging7 = applyEeveeCommand(
+      baseState,
+      { type: 'ev_charger', id: chargerId, charging: true, powerKw: 7 },
+      compiled
+    );
+    expect(charging7.totalPowerW).toBe(baselineW + 7000);
+
+    const charging11 = applyEeveeCommand(
+      baseState,
+      { type: 'ev_charger', id: chargerId, charging: true, powerKw: 11 },
+      compiled
+    );
+    expect(charging11.totalPowerW).toBe(baselineW + 11000);
+
+    const stopped = applyEeveeCommand(
+      charging11,
+      { type: 'ev_charger', id: chargerId, charging: false },
+      compiled
+    );
+    expect(stopped.evChargers[0].charging).toBe(false);
+    expect(stopped.evChargers[0].powerKw).toBe(0);
+    expect(stopped.totalPowerW).toBe(baselineW);
+
+    // 2. Remote cabin preconditioning MUST keep garage door strictly closed (0%) even if previously open
+    const openedDoor = applyEeveeCommand(
+      baseState,
+      { type: 'garage_door', id: doorId, openPercent: 100 },
+      compiled
+    );
+    expect(openedDoor.garageDoors[0].openPercent).toBe(100);
+
+    const preheating = applyEeveeCommand(
+      openedDoor,
+      { type: 'vehicle.precondition', id: vehicleId, mode: 'heating', targetTempC: 24 },
+      compiled
+    );
+    expect(preheating.garageDoors[0].openPercent).toBe(0);
+    expect(
+      preheating.security.contacts.find((c) => c.openingId === 'OP_GARAGE')?.open
+    ).toBe(false);
+    expect(preheating.vehicles[0].cabinPrecondition).toBe('heating');
+    expect(preheating.vehicles[0].targetCabinTempC).toBe(24);
+    expect(preheating.vehicles[0].headlightsOn).toBe(true);
+
+    // 3. Vehicle depart stops charging (0W), opens garage door, then closing + away scene arms away_armed
+    const departing = applyEeveeCommand(
+      charging11,
+      { type: 'vehicle.depart', id: vehicleId },
+      compiled
+    );
+    expect(departing.evChargers[0].charging).toBe(false);
+    expect(departing.evChargers[0].powerKw).toBe(0);
+    expect(departing.garageDoors[0].openPercent).toBe(100);
+    expect(departing.vehicles[0].presence).toBe('departing');
+
+    const closedAfterDepart = applyEeveeCommand(
+      departing,
+      { type: 'garage_door', id: doorId, openPercent: 0 },
+      compiled
+    );
+    expect(closedAfterDepart.vehicles[0].presence).toBe('away');
+    expect(closedAfterDepart.garageDoors[0].openPercent).toBe(0);
+
+    const armedAway = applyEeveeCommand(
+      closedAfterDepart,
+      { type: 'scene', sceneId: 'away' },
+      compiled
+    );
+    expect(armedAway.security.armMode).toBe('away_armed');
+    expect(armedAway.lights.every((l) => !l.on)).toBe(true);
+    expect(armedAway.security.cameras.every((c) => c.on)).toBe(true);
+
+    // 4. Vehicle arrive opens garage door, disarms, unlocks, turns on welcome lights/curtains/AC, then closing door settles parked_home
+    const arriving = applyEeveeCommand(
+      armedAway,
+      { type: 'vehicle.arrive', id: vehicleId },
+      compiled
+    );
+    expect(arriving.garageDoors[0].openPercent).toBe(100);
+    expect(arriving.vehicles[0].presence).toBe('arriving');
+    expect(arriving.vehicles[0].headlightsOn).toBe(true);
+    expect(arriving.security.armMode).toBe('disarmed');
+    expect(arriving.security.locks.every((lk) => !lk.locked)).toBe(true);
+    expect(arriving.lights.find((l) => l.roomId === 'villa_garage')?.on).toBe(true);
+    expect(arriving.lights.find((l) => l.roomId === 'villa_living_dining')?.on).toBe(true);
+
+    const parked = applyEeveeCommand(
+      arriving,
+      { type: 'garage_door', id: doorId, openPercent: 0 },
+      compiled
+    );
+    expect(parked.vehicles[0].presence).toBe('parked_home');
+    expect(parked.garageDoors[0].openPercent).toBe(0);
+
+    // 5. Home Assistant bidirectional translation for garage_door & ev_charger
+    const haMsgs = haStateToTwinMessages({
+      entity_id: 'cover.villa_garage_door',
+      state: 'open',
+      attributes: { device_class: 'garage', current_position: 85 },
+    });
+    expect(haMsgs[0]).toMatchObject({
+      kind: 'eevee:state_patch',
+      commands: [{ type: 'garage_door', id: 'cover.villa_garage_door', openPercent: 85 }],
+    });
+
+    const haCalls = twinIntentToHaServiceCalls({
+      protocol: '1.0',
+      kind: 'twin:device_intent',
+      requestId: 'req_gd',
+      timestamp: Date.now(),
+      command: { type: 'garage_door', id: 'cover.villa_garage_door', openPercent: 100 },
+    });
+    expect(haCalls).toEqual([
+      {
+        domain: 'cover',
+        service: 'set_cover_position',
+        target: { entity_id: 'cover.villa_garage_door' },
+        service_data: { position: 100 },
+      },
+    ]);
+  });
+
+  it('builds AdditiveBlending GLSL vehicle FX shaders cleanly, toggles them with state, and disposes with zero leaks', () => {
+    const directShaders = [
+      createEvEnergyFlowShaderMaterial(),
+      createHeadlampConeShaderMaterial(),
+      createLaserGuideLineShaderMaterial(),
+      createCabinThermalFilamentShaderMaterial(),
+    ];
+    for (const sm of directShaders) {
+      expect(sm).toBeInstanceOf(THREE.ShaderMaterial);
+      expect(sm.transparent).toBe(true);
+      expect(sm.depthWrite).toBe(false);
+      expect(sm.blending).toBe(THREE.AdditiveBlending);
+      sm.dispose();
+    }
+
+    const compiled = compileFloorPlan(VILLA_GARAGE_180_PLAN, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const materials = createWhiteModelMaterials('night');
+    try {
+      const built = buildThreeFloorPlan(compiled, materials);
+      const fx = createCarHomeFxController(compiled, built);
+      const allShaders = fx.getShaderMaterials();
+      expect(allShaders.length).toBeGreaterThan(10);
+      for (const sm of allShaders) {
+        expect(sm.blending).toBe(THREE.AdditiveBlending);
+        expect(sm.depthWrite).toBe(false);
+      }
+
+      let state = deriveSmartHomeState(compiled, 'home');
+      fx.update(state, 0.016, 1.0);
+      const chFx = fx.root.getObjectByName('ev_charging_fx_ev_charger_1')!;
+      expect(chFx.visible).toBe(false);
+
+      // Start charging -> energy flow turns ON
+      state = applyEeveeCommand(
+        state,
+        { type: 'ev_charger', id: 'ev_charger_ev_charger_1', charging: true, powerKw: 11 },
+        compiled
+      );
+      fx.update(state, 0.016, 2.0);
+      expect(chFx.visible).toBe(true);
+
+      // Stop charging -> immediately shuts off with zero residue
+      state = applyEeveeCommand(
+        state,
+        { type: 'ev_charger', id: 'ev_charger_ev_charger_1', charging: false },
+        compiled
+      );
+      fx.update(state, 0.016, 3.0);
+      expect(chFx.visible).toBe(false);
+
+      // Precondition heating -> thermal filaments turn ON
+      state = applyEeveeCommand(
+        state,
+        { type: 'vehicle.precondition', id: 'vehicle_car_bay_1', mode: 'heating', targetTempC: 24 },
+        compiled
+      );
+      fx.update(state, 0.016, 4.0);
+      const carHolder = built.itemGroups.get('car_bay_1')!.group;
+      const thermalGroup = carHolder.getObjectByName('car_cabin_thermal_car_bay_1')!;
+      expect(thermalGroup.visible).toBe(true);
+
+      // Dispose all shaders cleanly
+      const disposeSpies = allShaders.map((m) => vi.spyOn(m, 'dispose'));
+      fx.dispose();
+      for (const spy of disposeSpies) {
+        expect(spy).toHaveBeenCalledTimes(1);
+      }
+      built.disposeDynamicMaterials();
+    } finally {
+      materials.dispose();
+    }
+  });
+
+  it('registers villa_garage_180 with exact 15 rooms and 15200x19700mm bounds while preserving zero regression on default reference_residence_110', () => {
+    // Default plan stays reference_residence_110 with no garage UI entities
+    expect(DEMO_FLOOR_PLANS[0].meta.id).toBe('reference_residence_110');
+    const refEngine = new FloorPlanStudioEngine({ initialPlan: DEMO_FLOOR_PLANS[0] });
+    const refSnap = refEngine.getSnapshot();
+    expect(refSnap.smartState.garageDoors).toHaveLength(0);
+    expect(refSnap.smartState.evChargers).toHaveLength(0);
+    expect(refSnap.smartState.vehicles).toHaveLength(0);
+
+    // Villa 180㎡ plan passes JSON schema, compiles with 0 issues, exact 15200x19700mm & 15 rooms
+    const parsed = parseFloorPlanJson(JSON.stringify(VILLA_GARAGE_180_PLAN));
+    expect(parsed.ok).toBe(true);
+    expect(VILLA_GARAGE_180_PLAN.rooms).toHaveLength(15);
+
+    const villaEngine = new FloorPlanStudioEngine({ initialPlan: VILLA_GARAGE_180_PLAN });
+    const villaSnap = villaEngine.getSnapshot();
+    expect(villaSnap.compiled.issues).toEqual([]);
+    expect(villaSnap.compiled.boundsMm.width).toBe(15200);
+    expect(villaSnap.compiled.boundsMm.depth).toBe(19700);
+    expect(villaSnap.smartState.garageDoors).toHaveLength(1);
+    expect(villaSnap.smartState.evChargers).toHaveLength(2);
+    expect(villaSnap.smartState.vehicles).toHaveLength(2);
+
+    const slots = villaEngine.exportEntitySlots();
+    expect(slots.some((s) => s.domain === 'garage_door')).toBe(true);
+    expect(slots.some((s) => s.domain === 'ev_charger')).toBe(true);
+    expect(slots.some((s) => s.domain === 'vehicle')).toBe(true);
+  });
+});

@@ -58,7 +58,10 @@ export type SmartInteractiveKind =
   | 'light_strip'
   | 'no_main_light'
   | 'ac_unit'
-  | 'floor_heating';
+  | 'floor_heating'
+  | 'garage_door'
+  | 'ev_charger'
+  | 'vehicle';
 
 export interface SelectedSmartDevice {
   kind: SmartInteractiveKind;
@@ -228,6 +231,12 @@ const ROOM_SUBTITLES: Record<RoomType, string> = {
   entry: 'ENTRANCE',
   balcony: 'BALCONY',
   hallway: 'HALLWAY',
+  garage: 'GARAGE',
+  terrace: 'TERRACE',
+  porch: 'PORCH',
+  laundry: 'LAUNDRY',
+  utility: 'UTILITY',
+  closet: 'CLOSET',
 };
 
 const AC_MODE_COLORS: Record<AcMode, number> = {

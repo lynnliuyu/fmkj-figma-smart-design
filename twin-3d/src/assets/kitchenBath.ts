@@ -2556,12 +2556,159 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
     clearance: { front: 650, left: 200, right: 200 },
     tags: ['浴缸', '独立浴缸', '泡澡缸', '蛋形浴缸', 'bathtub', 'tub', 'soaking tub'],
     description: '建筑白模极简蛋形独立式浴缸，含流畅椭圆陶瓷外裙缸体、微收口光滑边缘、内凹缸盆与落地柱式出水龙头',
-    build: ({ size, materials, showEdges }) => {
+    build: ({ size, materials, params, showEdges }) => {
       const edges = showEdges !== false;
       const w = size.width;
       const d = size.depth;
       const h = size.height;
       const group = new THREE.Group();
+      const isAlcove = params?.style === 'alcove';
+
+      if (isAlcove) {
+        // 嵌入式豪华主卫长浴缸：真实下沉凹槽四壁 + 柔和微光水面 + 极简恒温瀑布龙头 + 泡澡颈枕
+        const wallT = clamp(Math.min(w, d) * 0.085, 58, 86);
+        const floorT = 92;
+        const innerW = Math.max(400, w - wallT * 2);
+        const innerD = Math.max(300, d - wallT * 2);
+        const sideH = h - floorT;
+
+        // 缸底实心基座
+        group.add(
+          makeBoxPart({
+            w,
+            h: floorT,
+            d,
+            x: 0,
+            y: floorT * 0.5,
+            z: 0,
+            role: 'sanitaryCeramic',
+            materials,
+            edges,
+            subtleEdges: true,
+            radiusMm: 8,
+          })
+        );
+        // 前后左右四面真实立壁（围出真正下沉的泡澡内腔）
+        for (const sz of [-(d * 0.5 - wallT * 0.5), d * 0.5 - wallT * 0.5]) {
+          group.add(
+            makeBoxPart({
+              w,
+              h: sideH,
+              d: wallT,
+              x: 0,
+              y: floorT + sideH * 0.5,
+              z: sz,
+              role: 'sanitaryCeramic',
+              materials,
+              edges,
+              subtleEdges: true,
+              radiusMm: 10,
+            })
+          );
+        }
+        for (const sx of [-(w * 0.5 - wallT * 0.5), w * 0.5 - wallT * 0.5]) {
+          group.add(
+            makeBoxPart({
+              w: wallT,
+              h: sideH,
+              d: innerD,
+              x: sx,
+              y: floorT + sideH * 0.5,
+              z: 0,
+              role: 'sanitaryCeramic',
+              materials,
+              edges,
+              subtleEdges: true,
+              radiusMm: 10,
+            })
+          );
+        }
+
+        // 清澈微蓝水面层（bathWaterSurface 锚点）
+        const waterMat = new THREE.MeshPhysicalMaterial({
+          color: 0x7dd3fc,
+          roughness: 0.08,
+          metalness: 0.04,
+          clearcoat: 0.95,
+          transparent: true,
+          opacity: 0.34,
+          depthWrite: false,
+        });
+        const waterMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(mm(innerW - 12), mm(innerD - 12)),
+          waterMat
+        );
+        waterMesh.name = 'bathWaterSurface';
+        waterMesh.rotation.x = -Math.PI * 0.5;
+        waterMesh.position.set(0, mm(h - 95), 0);
+        waterMesh.userData.isDynamicPart = true;
+        group.add(waterMesh);
+        group.userData.ownedMaterials = [waterMat];
+
+        // 缸端极简镀铬瀑布出水口 + 调温旋钮 + 柔软靠枕
+        const tapEndX = w * 0.5 - wallT * 0.5;
+        group.add(
+          makeBoxPart({
+            w: 110,
+            h: 22,
+            d: 58,
+            x: tapEndX - 38,
+            y: h + 18,
+            z: 0,
+            role: 'sanitaryMetal',
+            materials,
+            edges: false,
+            radiusMm: 4,
+          })
+        );
+        for (const kz of [-95, 95]) {
+          group.add(
+            makeCylinderPart({
+              radiusTop: 22,
+              radiusBottom: 24,
+              height: 46,
+              radialSegments: 12,
+              x: tapEndX,
+              y: h + 23,
+              z: kz,
+              role: 'sanitaryMetal',
+              materials,
+              edges: false,
+            })
+          );
+        }
+        group.add(
+          makeBoxPart({
+            w: 115,
+            h: 64,
+            d: Math.min(340, innerD * 0.52),
+            x: -(w * 0.5 - wallT - 55),
+            y: h - 36,
+            z: 0,
+            role: 'furnitureSoft',
+            materials,
+            edges: false,
+            radiusMm: 22,
+          })
+        );
+        // 缸底排水金属地漏
+        group.add(
+          makeCylinderPart({
+            radiusTop: 30,
+            radiusBottom: 30,
+            height: 8,
+            radialSegments: 14,
+            x: w * 0.22,
+            y: floorT + 4,
+            z: 0,
+            role: 'sanitaryMetal',
+            materials,
+            edges: false,
+          })
+        );
+
+        return group;
+      }
 
       const rimH = 44;
       const shellH = h - rimH;
@@ -2578,14 +2725,14 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
           x: 0,
           y: shellH * 0.5,
           z: 0,
-          role: 'furniture',
+          role: 'sanitaryCeramic',
           materials,
           edges,
           subtleEdges: true,
         })
       );
 
-      // 缸口圆润收边台唇（用外围加厚圈+内凹浅底呈现浴缸内部空间感）
+      // 缸口圆润收边台唇（用外围加厚圈+真实下沉内腔呈现浴缸立体空间感）
       group.add(
         makeEllipticalCylinderPart({
           radiusTop: w * 0.5,
@@ -2597,7 +2744,7 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
           x: 0,
           y: h - rimH * 0.5,
           z: 0,
-          role: 'furniture',
+          role: 'sanitaryCeramic',
           materials,
           edges,
         })
@@ -2629,7 +2776,7 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
           x: 0,
           y: h - 3,
           z: 0,
-          role: 'metal',
+          role: 'sanitaryMetal',
           materials,
           edges,
           subtleEdges: true,
@@ -2649,7 +2796,7 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
           x: fillerX,
           y: fillerH * 0.5,
           z: fillerZ,
-          role: 'metal',
+          role: 'sanitaryMetal',
           materials,
           edges,
           subtleEdges: true,
@@ -2665,7 +2812,7 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
           y: fillerH - 12,
           z: fillerZ + 68,
           rotX: Math.PI * 0.5,
-          role: 'metal',
+          role: 'sanitaryMetal',
           materials,
           edges,
           subtleEdges: true,

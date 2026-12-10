@@ -32,7 +32,17 @@ export type EeveeDeviceCommand =
   | { type: 'security.contact'; id: string; open: boolean }
   | { type: 'security.camera'; id: string; on: boolean; motionDetected?: boolean }
   | { type: 'security.presence'; id: string; occupied: boolean }
-  | { type: 'security.hazard'; id: string; triggered: boolean };
+  | { type: 'security.hazard'; id: string; triggered: boolean }
+  | { type: 'garage_door'; id: string; openPercent: number }
+  | { type: 'ev_charger'; id: string; charging: boolean; powerKw?: number; socPct?: number }
+  | { type: 'vehicle.arrive'; id: string }
+  | { type: 'vehicle.depart'; id: string }
+  | {
+      type: 'vehicle.precondition';
+      id: string;
+      mode: 'off' | 'cooling' | 'heating';
+      targetTempC?: number;
+    };
 
 /** 纯函数状态归约器：将 Eevee 外部实时事件无副作用应用到 SmartHomeState */
 export function applyEeveeCommand(
@@ -266,5 +276,223 @@ export function applyEeveeCommand(
           ),
         },
       });
+    case 'garage_door': {
+      const clamped = Math.max(0, Math.min(100, Math.round(cmd.openPercent)));
+      const targetDoor = state.garageDoors.find(
+        (gd) => gd.id === cmd.id || gd.openingId === cmd.id
+      );
+      const openingId = targetDoor?.openingId;
+      // 车库门闭合归位时，将正在入库/出库的车辆自然落定为 parked_home / away
+      const nextVehicles =
+        clamped === 0 && targetDoor
+          ? state.vehicles.map((v) => {
+              if (v.roomId !== targetDoor.roomId) return v;
+              if (v.presence === 'arriving') {
+                return { ...v, presence: 'parked_home' as const, headlightsOn: false };
+              }
+              if (v.presence === 'departing') {
+                return { ...v, presence: 'away' as const, headlightsOn: false };
+              }
+              return v;
+            })
+          : state.vehicles;
+      return recomputeTelemetry({
+        ...state,
+        activeScene: 'custom',
+        garageDoors: state.garageDoors.map((gd) =>
+          gd.id === cmd.id || gd.openingId === cmd.id ? { ...gd, openPercent: clamped } : gd
+        ),
+        vehicles: nextVehicles,
+        security: {
+          ...state.security,
+          contacts: openingId
+            ? state.security.contacts.map((c) =>
+                c.openingId === openingId ? { ...c, open: clamped > 2 } : c
+              )
+            : state.security.contacts,
+        },
+      });
+    }
+    case 'ev_charger': {
+      return recomputeTelemetry({
+        ...state,
+        activeScene: 'custom',
+        evChargers: state.evChargers.map((ch) => {
+          if (ch.id !== cmd.id && ch.itemId !== cmd.id) return ch;
+          const nextPowerKw = cmd.charging
+            ? Math.max(0, cmd.powerKw ?? ch.ratedKw ?? 11)
+            : 0;
+          return {
+            ...ch,
+            connected: true,
+            charging: cmd.charging,
+            powerKw: nextPowerKw,
+            socPct:
+              cmd.socPct !== undefined
+                ? Math.max(0, Math.min(100, Math.round(cmd.socPct)))
+                : ch.socPct,
+          };
+        }),
+      });
+    }
+    case 'vehicle.arrive': {
+      const targetVehicle = state.vehicles.find(
+        (v) => v.id === cmd.id || v.itemId === cmd.id
+      );
+      if (!targetVehicle) return state;
+      const garageRoomId = targetVehicle.roomId;
+      const roomTypeMap = new Map(compiled.spec.rooms.map((r) => [r.id, r.type]));
+      const garageOpeningIds = new Set(
+        state.garageDoors
+          .filter((gd) => gd.roomId === garageRoomId)
+          .map((gd) => gd.openingId)
+      );
+      const garageToEntryOpenings = new Set(
+        compiled.spec.openings
+          .filter((o) => o.type === 'interior_door' && o.id.toLowerCase().includes('garage'))
+          .map((o) => o.id)
+      );
+
+      // 车辆回家入库：开启车库门 → 车辆前照灯亮起驶入车位 → 车库迎宾灯亮 → 全屋撤防、解锁入户/车库通玄关内门 → 客餐厅灯光/空调/窗帘迎宾联动
+      return recomputeTelemetry({
+        ...state,
+        activeScene: 'custom',
+        garageDoors: state.garageDoors.map((gd) =>
+          gd.roomId === garageRoomId ? { ...gd, openPercent: 100 } : gd
+        ),
+        vehicles: state.vehicles.map((v) =>
+          v.id === targetVehicle.id
+            ? {
+                ...v,
+                presence: 'arriving' as const,
+                headlightsOn: true,
+                cabinPrecondition: 'off' as const,
+              }
+            : v
+        ),
+        lights: state.lights.map((l) => {
+          const rt = roomTypeMap.get(l.roomId);
+          if (l.roomId === garageRoomId) {
+            return { ...l, on: true, brightness: Math.max(l.brightness, 82), kelvin: 3500 };
+          }
+          if (rt === 'living' || rt === 'living_dining' || rt === 'dining' || rt === 'entry') {
+            return { ...l, on: true, brightness: Math.max(l.brightness, 75), kelvin: 3500 };
+          }
+          return l;
+        }),
+        lightStrips: state.lightStrips.map((s) =>
+          s.zone === 'ceiling_cove' || s.zone === 'cabinet_under'
+            ? { ...s, on: true, brightness: Math.max(s.brightness, 76), kelvin: 3500 }
+            : s
+        ),
+        curtains: state.curtains.map((c) => {
+          const rt = roomTypeMap.get(c.roomId);
+          return rt === 'living' || rt === 'living_dining' || rt === 'dining'
+            ? { ...c, openPercent: 100 }
+            : c;
+        }),
+        acs: state.acs.map((a) => {
+          const rt = roomTypeMap.get(a.roomId);
+          return rt === 'living' || rt === 'living_dining'
+            ? { ...a, on: true, mode: 'cool' as const, targetTemp: 24 }
+            : a;
+        }),
+        security: {
+          ...state.security,
+          armMode: 'disarmed',
+          locks: state.security.locks.map((lk) => ({ ...lk, locked: false })),
+          contacts: state.security.contacts.map((c) => {
+            if (garageOpeningIds.has(c.openingId)) return { ...c, open: true };
+            if (garageToEntryOpenings.has(c.openingId)) return { ...c, open: true };
+            return c;
+          }),
+          cameras: state.security.cameras.map((cam) => ({ ...cam, on: false })),
+        },
+      });
+    }
+    case 'vehicle.depart': {
+      const targetVehicle = state.vehicles.find(
+        (v) => v.id === cmd.id || v.itemId === cmd.id
+      );
+      if (!targetVehicle) return state;
+      const garageRoomId = targetVehicle.roomId;
+      const garageOpeningIds = new Set(
+        state.garageDoors
+          .filter((gd) => gd.roomId === garageRoomId)
+          .map((gd) => gd.openingId)
+      );
+
+      // 车辆离家出库：立即停止充电（功率归 0W）→ 车库门升起 → 车辆尾灯亮起平滑驶出至库外待命位
+      return recomputeTelemetry({
+        ...state,
+        activeScene: 'custom',
+        evChargers: state.evChargers.map((ch) =>
+          ch.roomId === garageRoomId ? { ...ch, charging: false, powerKw: 0 } : ch
+        ),
+        garageDoors: state.garageDoors.map((gd) =>
+          gd.roomId === garageRoomId ? { ...gd, openPercent: 100 } : gd
+        ),
+        vehicles: state.vehicles.map((v) =>
+          v.id === targetVehicle.id
+            ? {
+                ...v,
+                presence: 'departing' as const,
+                headlightsOn: true,
+                cabinPrecondition: 'off' as const,
+              }
+            : v
+        ),
+        security: {
+          ...state.security,
+          contacts: state.security.contacts.map((c) =>
+            garageOpeningIds.has(c.openingId) ? { ...c, open: true } : c
+          ),
+        },
+      });
+    }
+    case 'vehicle.precondition': {
+      const targetVehicle = state.vehicles.find(
+        (v) => v.id === cmd.id || v.itemId === cmd.id
+      );
+      if (!targetVehicle) return state;
+      const garageRoomId = targetVehicle.roomId;
+      const garageOpeningIds = new Set(
+        state.garageDoors
+          .filter((gd) => gd.roomId === garageRoomId)
+          .map((gd) => gd.openingId)
+      );
+      const nextTemp =
+        cmd.targetTempC !== undefined
+          ? Math.max(16, Math.min(30, Math.round(cmd.targetTempC)))
+          : cmd.mode === 'cooling'
+            ? 22
+            : 24;
+
+      // 远程备车座舱预温安全不变量：严格保持车库门闭合 (0%)，不误开车库门
+      return recomputeTelemetry({
+        ...state,
+        activeScene: 'custom',
+        garageDoors: state.garageDoors.map((gd) =>
+          gd.roomId === garageRoomId ? { ...gd, openPercent: 0 } : gd
+        ),
+        vehicles: state.vehicles.map((v) =>
+          v.id === targetVehicle.id
+            ? {
+                ...v,
+                presence: v.presence === 'arriving' ? ('parked_home' as const) : v.presence,
+                cabinPrecondition: cmd.mode,
+                targetCabinTempC: nextTemp,
+                headlightsOn: cmd.mode !== 'off',
+              }
+            : v
+        ),
+        security: {
+          ...state.security,
+          contacts: state.security.contacts.map((c) =>
+            garageOpeningIds.has(c.openingId) ? { ...c, open: false } : c
+          ),
+        },
+      });
+    }
   }
 }

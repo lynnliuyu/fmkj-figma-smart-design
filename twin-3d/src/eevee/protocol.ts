@@ -39,7 +39,10 @@ export type SmartEntityDomain =
   | 'presence'
   | 'hazard'
   | 'climate_sensor'
-  | 'power_meter';
+  | 'power_meter'
+  | 'garage_door'
+  | 'ev_charger'
+  | 'vehicle';
 
 /** 3D 孪生自动发现的可绑定设备槽位描述（上报给 Eevee 用于设备映射） */
 export interface EntitySlotDescriptor {
@@ -126,6 +129,26 @@ const deviceCommandSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('security.presence'), id: z.string().min(1), occupied: z.boolean() }),
   z.object({ type: z.literal('security.hazard'), id: z.string().min(1), triggered: z.boolean() }),
+  z.object({
+    type: z.literal('garage_door'),
+    id: z.string().min(1),
+    openPercent: z.number().min(0).max(100),
+  }),
+  z.object({
+    type: z.literal('ev_charger'),
+    id: z.string().min(1),
+    charging: z.boolean(),
+    powerKw: z.number().min(0).max(50).optional(),
+    socPct: z.number().min(0).max(100).optional(),
+  }),
+  z.object({ type: z.literal('vehicle.arrive'), id: z.string().min(1) }),
+  z.object({ type: z.literal('vehicle.depart'), id: z.string().min(1) }),
+  z.object({
+    type: z.literal('vehicle.precondition'),
+    id: z.string().min(1),
+    mode: z.enum(['off', 'cooling', 'heating']),
+    targetTempC: z.number().min(16).max(30).optional(),
+  }),
 ]);
 
 const eeveeSheetPayloadSchema = z.object({
@@ -542,7 +565,10 @@ export type EeveeOutboundMessage =
         | 'fridge'
         | 'tv'
         | 'bathroom'
-        | 'network';
+        | 'network'
+        | 'garage_door'
+        | 'ev_charger'
+        | 'vehicle';
       entityId: string;
       label: string;
       actionText: string;
