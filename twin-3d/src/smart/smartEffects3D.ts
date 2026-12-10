@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import tvBlockbusterWallpaperUrl from '../assets/tv-blockbuster.jpg';
+import {
+  buildRisingThermalWispsGeometry,
+  buildStardustPointsGeometry,
+  createMicroStardustShaderMaterial,
+  createThermalConvectionShaderMaterial,
+} from '../assets/poweredFxShaders';
 import { mm } from '../core/geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from '../core/meshMerge';
 import {
@@ -2014,6 +2020,10 @@ interface FloorHeatingZoneRig {
   heatWashMesh: THREE.Mesh;
   heatWashMat: THREE.MeshBasicMaterial;
   wisps: FloorHeatingWispSlot[];
+  thermalWispsMesh: THREE.Mesh | null;
+  thermalWispsMat: THREE.ShaderMaterial | null;
+  thermalDustPoints: THREE.Points | null;
+  thermalDustMat: THREE.ShaderMaterial | null;
   thermostatGroup: THREE.Group | null;
   thermostatWallId?: string;
   thermostatElevMm: number;
@@ -4548,43 +4558,42 @@ export function createSmartEffectsController(
       g.position.set(mm(resolved.xMm), mm(resolved.elevationMm), mm(resolved.yMm));
       g.rotation.y = resolved.rotationRad;
 
-      const footH = 14;
-      const topCapH = 22;
-      const ctrlH = Math.min(115, resolved.size.height * 0.14);
-      const lowerAreaH = resolved.size.height - footH - topCapH - ctrlH;
-      const drumY = mm(footH + lowerAreaH * 0.5);
-      const drumR = mm(Math.min(resolved.size.width * 0.37, lowerAreaH * 0.41));
+      // 精准对齐真 washer_dryer.glb 滚筒门心 462.2mm（0.5438 * h）与玻璃前缘
+      const drumY = hM * 0.5438;
+      const drumR = Math.min(wM, hM) * 0.285;
 
-      const haloGeo = trackGeo(new THREE.RingGeometry(drumR * 0.84, drumR * 0.94, 40));
+      const haloGeo = trackGeo(new THREE.RingGeometry(drumR * 0.89, drumR * 0.93, 48));
       const haloMat = trackMat(
         new THREE.MeshBasicMaterial({
           color: 0xe8dfd0,
           transparent: true,
-          opacity: 0.34,
+          opacity: 0.3,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
         })
       );
       const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+      haloMesh.name = `fx_washer_halo_${resolved.spec.id}`;
       haloMesh.position.set(0, drumY, frontZ + 0.004);
       haloMesh.renderOrder = 4;
       g.add(haloMesh);
 
       const arcGeo = trackGeo(
-        new THREE.RingGeometry(drumR * 0.81, drumR * 0.98, 24, 1, 0, Math.PI * 0.58)
+        new THREE.RingGeometry(drumR * 0.88, drumR * 0.94, 32, 1, 0, Math.PI * 0.58)
       );
       const arcMat = trackMat(
         new THREE.MeshBasicMaterial({
           color: 0xe2e6ec,
           transparent: true,
-          opacity: 0.56,
+          opacity: 0.52,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
         })
       );
       const arcMesh = new THREE.Mesh(arcGeo, arcMat);
+      arcMesh.name = `fx_washer_arc_${resolved.spec.id}`;
       arcMesh.position.set(0, drumY, frontZ + 0.006);
       arcMesh.renderOrder = 5;
       g.add(arcMesh);
@@ -4608,27 +4617,31 @@ export function createSmartEffectsController(
       g.position.set(mm(resolved.xMm), mm(resolved.elevationMm), mm(resolved.yMm));
       g.rotation.y = resolved.rotationRad;
 
-      const rM = Math.min(wM, dM) / 2;
-      const topY = hM + 0.006;
+      // 精准贴合巴慕达 air_purifier.glb（preserveAspect 机身半宽 ≈ 0.1845*h = 118.1mm，顶面格栅半径 ≈ 101.6mm，顶高 640mm）
+      const bodyHalfM = Math.min(wM * 0.5, dM * 0.5, hM * 0.1845);
+      const grilleR = Math.min(bodyHalfM * 0.86, hM * 0.159);
+      const topY = hM + 0.001;
 
-      // 顶部 360° 发光 AQI 环形灯带（待机暖琥珀 → 净化中翡翠青绿）
-      const aqiRingGeo = trackGeo(new THREE.TorusGeometry(rM * 0.84, 0.008, 10, 36));
-      aqiRingGeo.rotateX(Math.PI / 2);
+      // 紧贴真实机身顶面 y = hM + 0.001（641mm）的扁平翡翠 AQI 顶环，外径严格收束在顶部外沿内（零悬空、零外伸）
+      const aqiRingGeo = trackGeo(new THREE.RingGeometry(grilleR * 0.93, grilleR * 1.02, 48));
+      aqiRingGeo.rotateX(-Math.PI / 2);
       const aqiRingMat = trackMat(
         new THREE.MeshBasicMaterial({
           color: 0x10b981,
           transparent: true,
           opacity: 0.9,
           depthWrite: false,
+          side: THREE.DoubleSide,
         })
       );
       const aqiRingMesh = new THREE.Mesh(aqiRingGeo, aqiRingMat);
+      aqiRingMesh.name = `fx_purifier_aqi_ring_${resolved.spec.id}`;
       aqiRingMesh.position.set(0, topY, 0);
       aqiRingMesh.renderOrder = 6;
       g.add(aqiRingMesh);
 
-      // 前置 OLED PM2.5 状态光点
-      const oledDotGeo = trackGeo(new THREE.CircleGeometry(rM * 0.2, 20));
+      // 前置 OLED PM2.5 状态微点（紧贴巴慕达真实前表面，不悬空）
+      const oledDotGeo = trackGeo(new THREE.CircleGeometry(bodyHalfM * 0.14, 20));
       const oledDotMat = trackMat(
         new THREE.MeshBasicMaterial({
           color: 0x38bdf8,
@@ -4638,7 +4651,7 @@ export function createSmartEffectsController(
         })
       );
       const oledDotMesh = new THREE.Mesh(oledDotGeo, oledDotMat);
-      oledDotMesh.position.set(0, hM * 0.78, rM * 0.99);
+      oledDotMesh.position.set(0, hM * 0.78, bodyHalfM + 0.002);
       oledDotMesh.renderOrder = 6;
       g.add(oledDotMesh);
 
@@ -4655,15 +4668,15 @@ export function createSmartEffectsController(
             side: THREE.DoubleSide,
           })
         );
-        const topGlowGeo = trackGeo(new THREE.PlaneGeometry(rM * 3.2, rM * 3.2));
+        const topGlowGeo = trackGeo(new THREE.PlaneGeometry(bodyHalfM * 1.92, bodyHalfM * 1.92));
         topGlowGeo.rotateX(-Math.PI / 2);
         const topGlowMesh = new THREE.Mesh(topGlowGeo, topGlowMat);
-        topGlowMesh.position.set(0, topY + 0.012, 0);
+        topGlowMesh.position.set(0, topY + 0.001, 0);
         topGlowMesh.renderOrder = 5;
         g.add(topGlowMesh);
       }
 
-      // 顶部 4 道螺旋上升层流洁净气流丝带
+      // 顶部 4 道螺旋上升层流洁净气流丝带（从真实顶面格栅内部升起）
       const streams: AirPurifierStreamSlot[] = [];
       for (let sIdx = 0; sIdx < 4; sIdx++) {
         const sMat = trackMat(
@@ -4678,7 +4691,7 @@ export function createSmartEffectsController(
           })
         );
         const sMesh = new THREE.Mesh(sharedWispGeo, sMat);
-        sMesh.position.set(0, topY + 0.14, 0);
+        sMesh.position.set(0, topY + 0.08, 0);
         sMesh.renderOrder = 6;
         g.add(sMesh);
         streams.push({
@@ -4699,7 +4712,7 @@ export function createSmartEffectsController(
         topGlowMat,
         streams,
         topY,
-        radiusM: rM,
+        radiusM: grilleR,
         phaseOffset: idx * 0.37,
       });
       continue;
@@ -5061,7 +5074,7 @@ export function createSmartEffectsController(
       );
       const screenGeo = trackGeo(new THREE.PlaneGeometry(screenW, screenH));
       const screenMesh = new THREE.Mesh(screenGeo, screenMat);
-      screenMesh.position.set(0, hM * 0.02, frontZ + 0.0038);
+      screenMesh.position.set(0, hM * (isTenInch ? 0.015 : 0.02), frontZ + 0.0038);
       screenMesh.renderOrder = 5;
       g.add(screenMesh);
 
@@ -6688,6 +6701,98 @@ export function createSmartEffectsController(
       });
     }
 
+    // 14.3b Custom GLSL 暖气升腾微丝与微光热尘（开启地暖或地暖透视时，在盘管上方 0.05m–0.55m 轻盈向上消散）
+    let thermalWispsMesh: THREE.Mesh | null = null;
+    let thermalWispsMat: THREE.ShaderMaterial | null = null;
+    let thermalDustPoints: THREE.Points | null = null;
+    let thermalDustMat: THREE.ShaderMaterial | null = null;
+
+    const wispCount = clamp(Math.floor(pts2d.length / 7), 8, 18);
+    const thermalAnchors: Array<{ x: number; yBase: number; z: number; height: number; phase: number }> = [];
+    const thermalDustParticles: Array<{
+      pos: [number, number, number];
+      phase: number;
+      size: number;
+      param: [number, number, number];
+    }> = [];
+
+    for (let wi = 0; wi < wispCount; wi++) {
+      const sampleIdx = Math.min(
+        pts2d.length - 1,
+        Math.floor(((wi + 0.5) / wispCount) * pts2d.length)
+      );
+      const [pxMm, pyMm] = pts2d[sampleIdx];
+      if (!isPointInPolygon(pxMm, pyMm, roomSpec.polygon)) continue;
+      const wx = mm(pxMm);
+      const wz = mm(pyMm);
+      const phase = ((wi * 0.6180339) % 1 + 1) % 1;
+      // 高度严格克制在离地 0.05m -> 0.43m..0.53m（绝不超过 0.55m）
+      const riseH = 0.38 + (wi % 4) * 0.032;
+      thermalAnchors.push({
+        x: wx,
+        yBase: floorBaseM + 0.05,
+        z: wz,
+        height: riseH,
+        phase,
+      });
+
+      // 每条微丝附近配 2 颗微光暖琥珀热尘缓缓上升消散
+      for (let dj = 0; dj < 2; dj++) {
+        const ang = (wi * 2.39996 + dj * 3.14159) % (Math.PI * 2);
+        const rad = 0.05 + dj * 0.07;
+        thermalDustParticles.push({
+          pos: [wx + Math.cos(ang) * rad, floorBaseM + 0.05, wz + Math.sin(ang) * rad],
+          phase: (phase + dj * 0.47) % 1,
+          size: 7.5 + ((wi + dj) % 3) * 2.2,
+          param: [0.028 + dj * 0.012, 0.36 + ((wi + dj) % 3) * 0.045, ang],
+        });
+      }
+    }
+
+    if (thermalAnchors.length > 0) {
+      const thermalGeo = trackGeo(buildRisingThermalWispsGeometry(thermalAnchors, 0.062, 14));
+      thermalWispsMat = trackMat(
+        createThermalConvectionShaderMaterial({
+          coreColor: 0xffe8c2,
+          haloColor: 0xff8534,
+          opacity: 0,
+          riseSpeed: 0.44,
+          intensity: 1.56,
+        })
+      );
+      thermalWispsMesh = new THREE.Mesh(thermalGeo, thermalWispsMat);
+      thermalWispsMesh.name = `thermal_wisps_${zoneId}`;
+      thermalWispsMesh.renderOrder = 5;
+      thermalWispsMesh.raycast = () => {};
+      thermalWispsMesh.visible = false;
+      coilGroup.add(thermalWispsMesh);
+    }
+
+    if (thermalDustParticles.length > 0) {
+      const dustGeo = trackGeo(buildStardustPointsGeometry(thermalDustParticles));
+      dustGeo.computeBoundingSphere();
+      if (dustGeo.boundingSphere) {
+        dustGeo.boundingSphere.radius += 0.65;
+      }
+      thermalDustMat = trackMat(
+        createMicroStardustShaderMaterial({
+          coreColor: 0xfff0d4,
+          haloColor: 0xff8c3a,
+          opacity: 0,
+          sizeScale: 16,
+          speed: 0.26,
+          flowMode: 6,
+          intensity: 1.52,
+        })
+      );
+      thermalDustPoints = new THREE.Points(dustGeo, thermalDustMat);
+      thermalDustPoints.name = `thermal_dust_${zoneId}`;
+      thermalDustPoints.renderOrder = 6;
+      thermalDustPoints.raycast = () => {};
+      thermalDustPoints.visible = false;
+      coilGroup.add(thermalDustPoints);
+    }
+
     coilGroup.visible = false;
     zoneGroup.add(coilGroup);
 
@@ -6744,6 +6849,10 @@ export function createSmartEffectsController(
       heatWashMesh,
       heatWashMat,
       wisps,
+      thermalWispsMesh,
+      thermalWispsMat,
+      thermalDustPoints,
+      thermalDustMat,
       thermostatGroup,
       thermostatWallId: wallMount?.wallId,
       thermostatElevMm,
@@ -8295,10 +8404,10 @@ export function createSmartEffectsController(
             const cycle = (safeElapsed * speed + slot.phaseOffset) % 1;
             const fade = Math.sin(cycle * Math.PI);
             const spiralAngle = slot.angleOffset + cycle * Math.PI * 1.45;
-            const spiralR = rig.radiusM * (0.28 + 0.75 * cycle);
+            const spiralR = rig.radiusM * (0.28 + 0.65 * cycle);
             slot.mesh.position.set(
               Math.cos(spiralAngle) * spiralR,
-              rig.topY + 0.08 + cycle * 0.78,
+              rig.topY + 0.04 + cycle * 0.78,
               Math.sin(spiralAngle) * spiralR
             );
             slot.mesh.rotation.y = -spiralAngle;
@@ -8820,6 +8929,8 @@ export function createSmartEffectsController(
     const haloThemeGain = isNight ? 0.68 : isSunset ? 0.56 : isMist ? 0.44 : 0.42;
     const washThemeGain = isNight ? 0.3 : isSunset ? 0.24 : isMist ? 0.17 : 0.15;
     const wispThemeGain = isNight ? 0.28 : isSunset ? 0.2 : 0.14;
+    const thermalConvectionGain = isNight ? 0.78 : isSunset ? 0.62 : isMist ? 0.46 : 0.42;
+    const thermalDustGain = isNight ? 0.82 : isSunset ? 0.64 : isMist ? 0.48 : 0.44;
 
     // 沿蛇形 PEX 盘管缓缓流动的暖橙红/琥珀热力脉冲波（黑夜/日间一眼直观且不过曝）
     if (floorPipeCoreTex && anyFloorHeatingOn) {
@@ -8887,6 +8998,37 @@ export function createSmartEffectsController(
           w.material.color.copy(rig.currentColor);
           w.material.opacity = rig.currentHeatLevel * wispThemeGain * env;
         }
+
+        // 14.1b Custom GLSL 暖气升腾微丝与微光热尘（开启地暖采暖或地暖透视均优雅呈现，关闭严格 0 残留）
+        const thermalLevel = Math.max(rig.currentHeatLevel, rig.currentXrayLevel * 0.9);
+        const showThermal = thermalLevel > 0.03;
+        if (rig.thermalWispsMesh && rig.thermalWispsMat) {
+          rig.thermalWispsMesh.visible = showThermal;
+          if (showThermal) {
+            rig.thermalWispsMat.uniforms.uTime.value = safeElapsed;
+            rig.thermalWispsMat.uniforms.uHaloColor.value.copy(rig.currentColor);
+            rig.thermalWispsMat.uniforms.uOpacity.value = clamp(
+              thermalLevel * thermalConvectionGain * pulse,
+              0,
+              0.84
+            );
+          }
+        }
+        if (rig.thermalDustPoints && rig.thermalDustMat) {
+          rig.thermalDustPoints.visible = showThermal;
+          if (showThermal) {
+            rig.thermalDustMat.uniforms.uTime.value = safeElapsed;
+            rig.thermalDustMat.uniforms.uHaloColor.value.copy(rig.currentColor);
+            rig.thermalDustMat.uniforms.uOpacity.value = clamp(
+              thermalLevel * thermalDustGain * pulse,
+              0,
+              0.86
+            );
+          }
+        }
+      } else {
+        if (rig.thermalWispsMesh) rig.thermalWispsMesh.visible = false;
+        if (rig.thermalDustPoints) rig.thermalDustPoints.visible = false;
       }
 
       // 14.2 墙面 86 型黑曜地暖温控面板（随墙体剖切自动隐显）
