@@ -176,13 +176,9 @@ const DEVICE_BY_LINE: Record<string, DeviceType> = {
   hub: 'gateway',
 }
 
-const ROUGH_IN_ROOM: Record<string, string> = {
-  'ri-switch-box': 'dining_room',
-  'ri-curtain-box': 'master_bedroom',
-  'ri-lighting-cutout': 'living_room',
-  'ri-network-ap': 'entrance_art',
-  'ri-hvac-heating': 'homemaking_cloak',
-}
+export const DEMO_CONSTRUCTION_STANDARDS = ROUGH_IN_STANDARDS.map(
+  ({ trade, title, hardSpecs, pitfallNote }) => ({ trade, title, hardSpecs, pitfallNote }),
+)
 
 const floorName = '全屋'
 const referenceSheet: SheetInfo = {
@@ -320,13 +316,7 @@ export function buildDemoProposalDocsData(id: QuoteEcosystemId): ProjectDocsData
       scenes: AUTOMATION_SCRIPTS.filter((script) => script.focusRoomId === area.areaId).map(
         (script) => `${script.title}：${script.trigger}`,
       ),
-      warnings: ROUGH_IN_STANDARDS.filter(
-        (standard) => ROUGH_IN_ROOM[standard.id] === area.areaId,
-      ).flatMap(({ trade, title, hardSpecs, pitfallNote }) => [
-        `${trade} · ${title}`,
-        ...hardSpecs,
-        pitfallNote,
-      ]),
+      warnings: [],
     }
   })
   const hardware = computeEcosystemHardwareTotal(plan)

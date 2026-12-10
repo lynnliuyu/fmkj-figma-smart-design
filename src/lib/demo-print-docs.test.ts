@@ -10,6 +10,7 @@ import { rmbUpper } from '@/lib/contracts'
 import {
   buildDemoProposalDocsData,
   buildDemoQuoteDocs,
+  DEMO_CONSTRUCTION_STANDARDS,
   demoEcosystemId,
 } from '@/lib/demo-print-docs'
 
@@ -80,11 +81,7 @@ describe('public demo print documents', () => {
       )
       expect(data.rooms.flatMap(({ scenes }) => scenes)).toHaveLength(AUTOMATION_SCRIPTS.length)
       expect(data.contract?.payments?.map(({ percent }) => percent)).toEqual([30, 50, 20])
-      expect(data.rooms.flatMap(({ warnings }) => warnings)).toEqual(
-        expect.arrayContaining(
-          ROUGH_IN_STANDARDS.flatMap(({ hardSpecs, pitfallNote }) => [...hardSpecs, pitfallNote]),
-        ),
-      )
+      expect(data.rooms.flatMap(({ warnings }) => warnings)).toEqual([])
       expect(
         data.points.every(({ sheetId, rx, ry }) => sheetId === null && rx === null && ry === null),
       ).toBe(true)
@@ -93,6 +90,17 @@ describe('public demo print documents', () => {
       )
     },
   )
+
+  it('preserves every specification and pitfall note for the construction pages', () => {
+    expect(DEMO_CONSTRUCTION_STANDARDS).toEqual(
+      ROUGH_IN_STANDARDS.map(({ trade, title, hardSpecs, pitfallNote }) => ({
+        trade,
+        title,
+        hardSpecs,
+        pitfallNote,
+      })),
+    )
+  })
 
   it('allowlists public ecosystem parameters', () => {
     expect(demoEcosystemId('aqara')).toBe('aqara_flagship')

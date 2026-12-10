@@ -20,6 +20,13 @@ const chunk = <T,>(list: T[], n: number) =>
 
 type Ctx = { d: ProposalData; markers: 'symbol' | 'product'; date: string }
 
+type ConstructionStandard = {
+  trade: string
+  title: string
+  hardSpecs: readonly string[]
+  pitfallNote: string
+}
+
 function Page({
   ctx,
   title,
@@ -447,6 +454,44 @@ function RoomCard({ r }: { r: Room }) {
   )
 }
 
+function StandardsPage({
+  ctx,
+  no,
+  standards,
+  title,
+}: {
+  ctx: Ctx
+  no: number
+  standards: ConstructionStandard[]
+  title: string
+}) {
+  return (
+    <Page ctx={ctx} no={no} title={title}>
+      <div className="space-y-[5mm]">
+        {standards.map(({ trade, title, hardSpecs, pitfallNote }) => (
+          <section
+            key={title}
+            data-construction-standard
+            className="space-y-2 rounded-lg border border-neutral-200 p-[4mm]"
+          >
+            <h3 className="text-[16px] leading-snug font-semibold">
+              {trade} · {title}
+            </h3>
+            <ul className="list-disc space-y-1 pl-5 text-[13px] leading-relaxed">
+              {hardSpecs.map((spec) => (
+                <li key={spec}>{spec}</li>
+              ))}
+            </ul>
+            <p className="rounded bg-amber-50 px-3 py-2 text-[13px] leading-relaxed text-amber-900">
+              {pitfallNote}
+            </p>
+          </section>
+        ))}
+      </div>
+    </Page>
+  )
+}
+
 function ProductsPage({
   ctx,
   no,
@@ -564,6 +609,7 @@ export function constructionDeckPages(
   markers: 'symbol' | 'product',
   roomInsights: boolean,
   date: string,
+  standards: ConstructionStandard[] = [],
 ) {
   const ctx: Ctx = { d, markers, date }
   const scope = d.scope
@@ -583,6 +629,16 @@ export function constructionDeckPages(
           ))}
         </div>
       </Page>
+    ))
+  const standardsPages = chunk(standards, 2)
+  for (const [index, group] of standardsPages.entries())
+    pages.push((no) => (
+      <StandardsPage
+        ctx={ctx}
+        no={no}
+        standards={group}
+        title={`水电预留与施工标准（${index + 1}/${standardsPages.length}）`}
+      />
     ))
   const productPages = chunk(d.products, 9)
   for (const [i, rows] of productPages.entries())

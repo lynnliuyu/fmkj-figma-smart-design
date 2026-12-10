@@ -4,6 +4,7 @@ import { PrintToolbar } from '@/components/print-toolbar'
 import {
   buildDemoProposalDocsData,
   DEMO_COMPILED_DATE,
+  DEMO_CONSTRUCTION_STANDARDS,
   DEMO_PRINT_ECOSYSTEMS,
   demoEcosystemId,
 } from '@/lib/demo-print-docs'
@@ -79,7 +80,13 @@ export default async function DemoPrintProposalPage({
       />
       {construction ? (
         <div className="space-y-6 py-6 print:space-y-0 print:py-0">
-          {constructionDeckPages(data, 'symbol', true, DEMO_COMPILED_DATE).map((render, index) => (
+          {constructionDeckPages(
+            data,
+            'symbol',
+            true,
+            DEMO_COMPILED_DATE,
+            DEMO_CONSTRUCTION_STANDARDS,
+          ).map((render, index) => (
             <Fragment key={index}>{render(index + 1)}</Fragment>
           ))}
         </div>
