@@ -10,11 +10,19 @@ import {
 import {
   buildCrossedRibbonGeometry,
   buildHoloCornerBracketsGeometry,
+  buildMusicEqBarsGeometry,
+  buildRisingThermalWispsGeometry,
+  createCameraFovScanShaderMaterial,
   createHoloHudRingShaderMaterial,
   createHoloScreenScanShaderMaterial,
   createLaserStreamShaderMaterial,
   createMicroStardustShaderMaterial,
+  createMusicEqBarsShaderMaterial,
+  createScreenLuminousShaderMaterial,
+  createSmartLockIconShaderMaterial,
   createSoftVolumetricConeShaderMaterial,
+  createThermalConvectionShaderMaterial,
+  createWifiSignalArcShaderMaterial,
   OPTICAL_PALETTES,
   type PoweredFxShaderKind,
 } from '../src/assets/poweredFxShaders';
@@ -24,6 +32,7 @@ import { buildThreeFloorPlan, compileFloorPlan } from '../src/core/sceneCompiler
 import { DEMO_FLOOR_PLANS } from '../src/demos';
 import { getZonePreset } from '../src/presets';
 import { applyEeveeCommand } from '../src/smart/eeveeBridge';
+import { createSmartEffectsController } from '../src/smart/smartEffects3D';
 import { deriveSmartHomeState } from '../src/smart/smartHomeEngine';
 
 function collectRenderableMaterials(root: THREE.Object3D): THREE.Material[] {
@@ -78,6 +87,12 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
       createMicroStardustShaderMaterial(),
       createSoftVolumetricConeShaderMaterial(),
       createHoloScreenScanShaderMaterial(),
+      createScreenLuminousShaderMaterial(),
+      createWifiSignalArcShaderMaterial(),
+      createCameraFovScanShaderMaterial(),
+      createSmartLockIconShaderMaterial(),
+      createMusicEqBarsShaderMaterial(),
+      createThermalConvectionShaderMaterial(),
     ];
     try {
       for (const sm of factories) {
@@ -103,6 +118,20 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
       // 8 corners × 3 segments × 2 endpoints = 48 vertices
       expect(bracketsGeo.getAttribute('position').count).toBe(48);
       bracketsGeo.dispose();
+
+      const eqGeo = buildMusicEqBarsGeometry(7, 0.18, 0.16, 0.013);
+      // 7 bars × 2 crossed strips × 4 verts = 56 vertices
+      expect(eqGeo.getAttribute('position').count).toBe(56);
+      expect(eqGeo.getAttribute('aBarFrac').count).toBe(56);
+      eqGeo.dispose();
+
+      const thermalGeo = buildRisingThermalWispsGeometry(
+        [{ x: 1, yBase: 0.05, z: 2, height: 0.42, phase: 0.25 }],
+        0.055,
+        12
+      );
+      expect(thermalGeo.getAttribute('position').count).toBe((12 + 1) * 2 * 2);
+      thermalGeo.dispose();
     } finally {
       for (const sm of factories) sm.dispose();
     }
@@ -145,7 +174,11 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
     expect(seenKinds.has('holo_hud_ring')).toBe(true);
     expect(seenKinds.has('micro_stardust')).toBe(true);
     expect(seenKinds.has('soft_volumetric_cone')).toBe(true);
-    expect(seenKinds.has('holo_screen_scan')).toBe(true);
+    expect(seenKinds.has('screen_luminous')).toBe(true);
+    expect(seenKinds.has('wifi_signal_arc')).toBe(true);
+    expect(seenKinds.has('camera_fov_scan')).toBe(true);
+    expect(seenKinds.has('smart_lock_icon')).toBe(true);
+    expect(seenKinds.has('music_eq_bars')).toBe(true);
   });
 
   it('disposes all tracked GLSL ShaderMaterials and BufferGeometries cleanly when rig.dispose() is called', () => {
@@ -497,6 +530,251 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
       resFx.dispose();
       built.disposeDynamicMaterials();
       materials.dispose();
+    }
+  });
+
+  it('enforces real physical semantics per device: pure tunable light colors, camera FOV scan, padlock unlock icon, speaker music EQ, and clutter-free washer/purifier/screens', () => {
+    // 1. Smart lights: ZERO holo_hud_ring radar/ticks, pure soft_volumetric_cone light beam/aperture/pool with tunable color temperature cycling
+    const lightAssetIds = Object.keys(POWERED_ASSET_FX_MAP).filter(
+      (id) => id.includes('light') || id.includes('lamp') || id.includes('spotlight') || id.includes('downlight')
+    );
+    expect(lightAssetIds.length).toBeGreaterThanOrEqual(8);
+    for (const lightId of lightAssetIds) {
+      const def = getAssetDefinition(lightId)!;
+      const rig = createPoweredAssetFxRig(def, def.defaultSize, { showcaseContext: true });
+      try {
+        const activeLayer = rig.root.getObjectByName('fx_active_layer')!;
+        const activeShaders = collectRenderableMaterials(activeLayer).filter(
+          (m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial
+        );
+        expect(activeShaders.length).toBe(3);
+        for (const sm of activeShaders) {
+          expect(sm.userData.fxShaderKind, `${lightId} must use pure light shader, never radar rings`).toBe(
+            'soft_volumetric_cone'
+          );
+        }
+        rig.setActive(true);
+        rig.update(0.016, 0.2);
+        const warmHex = activeShaders[0].uniforms.uColorA.value.getHex();
+        rig.update(0.016, 8.5);
+        const shiftedHex = activeShaders[0].uniforms.uColorA.value.getHex();
+        expect(shiftedHex, `${lightId} smoothly cycles tunable color temperature in showcase`).not.toBe(
+          warmHex
+        );
+      } finally {
+        rig.dispose();
+      }
+    }
+
+    // 2. Smart camera: forward-projecting FOV area scan light sheet with left-right patrol sweep
+    {
+      const camAsset = getAssetDefinition('smart_camera')!;
+      const rig = createPoweredAssetFxRig(camAsset, camAsset.defaultSize, { showcaseContext: true });
+      try {
+        const activeLayer = rig.root.getObjectByName('fx_active_layer')!;
+        const panPivot = activeLayer.getObjectByName('fx_camera_fov_pan_pivot')!;
+        const fovSheet = activeLayer.getObjectByName('fx_camera_fov_sheet') as THREE.Mesh;
+        expect(panPivot).toBeDefined();
+        expect(fovSheet).toBeDefined();
+        expect((fovSheet.material as THREE.ShaderMaterial).userData.fxShaderKind).toBe('camera_fov_scan');
+        // Geometry strictly projects forward (+Z >= 0), never behind wall
+        const posAttr = fovSheet.geometry.getAttribute('position');
+        let minZ = Infinity;
+        let maxZ = -Infinity;
+        for (let i = 0; i < posAttr.count; i++) {
+          minZ = Math.min(minZ, posAttr.getZ(i));
+          maxZ = Math.max(maxZ, posAttr.getZ(i));
+        }
+        expect(minZ).toBeGreaterThanOrEqual(-1e-4);
+        expect(maxZ).toBeGreaterThan(0.9);
+
+        rig.setActive(true);
+        rig.update(0.016, 0.2);
+        const yawA = panPivot.rotation.y;
+        rig.update(0.016, 2.5);
+        const yawB = panPivot.rotation.y;
+        expect(Math.abs(yawA - yawB)).toBeGreaterThan(0.05);
+      } finally {
+        rig.dispose();
+      }
+    }
+
+    // 3. Smart lock: crisp floating padlock unlock icon animation (zero holo_screen_scan)
+    {
+      const lockAsset = getAssetDefinition('smart_lock_hardware')!;
+      const rig = createPoweredAssetFxRig(lockAsset, lockAsset.defaultSize, { showcaseContext: true });
+      try {
+        const activeLayer = rig.root.getObjectByName('fx_active_layer')!;
+        const iconMesh = activeLayer.getObjectByName('fx_smart_lock_icon') as THREE.Mesh;
+        expect(iconMesh).toBeDefined();
+        const iconMat = iconMesh.material as THREE.ShaderMaterial;
+        expect(iconMat.userData.fxShaderKind).toBe('smart_lock_icon');
+        const kinds = collectRenderableMaterials(activeLayer)
+          .filter((m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial)
+          .map((m) => m.userData.fxShaderKind);
+        expect(kinds).not.toContain('holo_screen_scan');
+        rig.setActive(true);
+        rig.update(0.016, 1.4);
+        expect(iconMat.uniforms.uTime.value).toBeCloseTo(1.4, 4);
+      } finally {
+        rig.dispose();
+      }
+    }
+
+    // 4. Smart speaker: 3D music EQ bars + symmetric soundwave ripples, ZERO floating humidifier stardust
+    {
+      const spkAsset = getAssetDefinition('smart_speaker')!;
+      const rig = createPoweredAssetFxRig(spkAsset, spkAsset.defaultSize, { showcaseContext: true });
+      try {
+        const activeLayer = rig.root.getObjectByName('fx_active_layer')!;
+        const eqMesh = activeLayer.getObjectByName('fx_speaker_music_eq') as THREE.Mesh;
+        const waveMesh = activeLayer.getObjectByName('fx_speaker_soundwave') as THREE.Mesh;
+        expect(eqMesh).toBeDefined();
+        expect(waveMesh).toBeDefined();
+        expect((eqMesh.material as THREE.ShaderMaterial).userData.fxShaderKind).toBe('music_eq_bars');
+        expect((waveMesh.material as THREE.ShaderMaterial).uniforms.uSweepArc.value).toBe(0);
+        const kinds = collectRenderableMaterials(activeLayer)
+          .filter((m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial)
+          .map((m) => m.userData.fxShaderKind);
+        expect(kinds).not.toContain('micro_stardust');
+      } finally {
+        rig.dispose();
+      }
+    }
+
+    // 5. Screens (10" panel / 4" panel / TV): luminous screen surface without harsh border wireframes
+    for (const screenId of ['smart_panel_10', 'smart_panel_4', 'tv_wall']) {
+      const def = getAssetDefinition(screenId)!;
+      const rig = createPoweredAssetFxRig(def, def.defaultSize, { showcaseContext: true });
+      try {
+        const activeLayer = rig.root.getObjectByName('fx_active_layer')!;
+        const kinds = collectRenderableMaterials(activeLayer)
+          .filter((m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial)
+          .map((m) => m.userData.fxShaderKind);
+        expect(kinds).toContain('screen_luminous');
+        expect(kinds).not.toContain('holo_screen_scan');
+        expect(kinds).not.toContain('micro_stardust');
+      } finally {
+        rig.dispose();
+      }
+    }
+
+    // 6. Washer & Air Purifier: redundant outer dashed tick rings removed (tickCount === 0)
+    for (const cleanId of ['washer_dryer', 'air_purifier', 'toilet_standard']) {
+      const def = getAssetDefinition(cleanId)!;
+      const rig = createPoweredAssetFxRig(def, def.defaultSize, { showcaseContext: true });
+      try {
+        const activeLayer = rig.root.getObjectByName('fx_active_layer')!;
+        const ringMats = collectRenderableMaterials(activeLayer).filter(
+          (m): m is THREE.ShaderMaterial =>
+            m instanceof THREE.ShaderMaterial && m.userData.fxShaderKind === 'holo_hud_ring'
+        );
+        expect(ringMats.length).toBeGreaterThanOrEqual(1);
+        for (const rm of ringMats) {
+          expect(rm.uniforms.uTickCount.value, `${cleanId} should have zero outer ticks`).toBe(0);
+        }
+      } finally {
+        rig.dispose();
+      }
+    }
+  });
+
+  it('renders rising thermal convection wisps & warm thermal dust (0.05m-0.55m) when floor heating X-ray is on, hides with 0 residue when off, and disposes cleanly', () => {
+    const compiled = compileFloorPlan(DEMO_FLOOR_PLANS[0], {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const fx = createSmartEffectsController(compiled, { heroMode: true, qualityTier: 'high' });
+    const noCutWalls = new Set<string>();
+
+    try {
+      const fhGroup = fx.root.getObjectByName('fx_floor_heating')!;
+      expect(fhGroup).toBeDefined();
+
+      const thermalWispMeshes: THREE.Mesh[] = [];
+      const thermalDustClouds: THREE.Points[] = [];
+      fhGroup.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.name.startsWith('thermal_wisps_')) {
+          thermalWispMeshes.push(obj);
+        } else if (obj instanceof THREE.Points && obj.name.startsWith('thermal_dust_')) {
+          thermalDustClouds.push(obj);
+        }
+      });
+
+      expect(thermalWispMeshes.length).toBeGreaterThanOrEqual(4);
+      expect(thermalDustClouds.length).toBeGreaterThanOrEqual(4);
+
+      // Verify restrained vertical envelope (0.05m <= height above room floor <= 0.55m) and custom GLSL ShaderMaterial
+      const floorElevByZoneId = new Map(
+        compiled.spec.rooms.map((r) => [`fh_${r.id}`, (r.floorElevationMm ?? 0) / 1000])
+      );
+      for (const wm of thermalWispMeshes) {
+        const sm = wm.material as THREE.ShaderMaterial;
+        expect(sm).toBeInstanceOf(THREE.ShaderMaterial);
+        expect(sm.userData.fxShaderKind).toBe('thermal_convection');
+        expect(sm.depthWrite).toBe(false);
+        const zoneId = wm.name.replace(/^thermal_wisps_/, '');
+        const floorBaseM = floorElevByZoneId.get(zoneId) ?? 0;
+        const pos = wm.geometry.getAttribute('position');
+        let minRelY = Infinity;
+        let maxRelY = -Infinity;
+        for (let i = 0; i < pos.count; i++) {
+          const relY = pos.getY(i) - floorBaseM;
+          minRelY = Math.min(minRelY, relY);
+          maxRelY = Math.max(maxRelY, relY);
+        }
+        expect(minRelY).toBeGreaterThanOrEqual(0.049);
+        expect(maxRelY).toBeLessThanOrEqual(0.551);
+      }
+
+      // Turn floor heating pipe X-ray ON -> wisps & dust become visible and animate
+      const baseState = deriveSmartHomeState(compiled, 'home');
+      const xrayOnState = { ...baseState, floorHeatingPipeVisible: true };
+      for (let i = 0; i < 16; i++) {
+        fx.update(xrayOnState, 0.1, 1.0 + i * 0.1, 'night', noCutWalls);
+      }
+      for (const wm of thermalWispMeshes) {
+        expect(wm.visible).toBe(true);
+        const sm = wm.material as THREE.ShaderMaterial;
+        expect(sm.uniforms.uOpacity.value).toBeGreaterThan(0.25);
+        expect(sm.uniforms.uTime.value).toBeGreaterThan(1.5);
+      }
+      for (const dp of thermalDustClouds) {
+        expect(dp.visible).toBe(true);
+        const sm = dp.material as THREE.ShaderMaterial;
+        expect(sm.uniforms.uOpacity.value).toBeGreaterThan(0.25);
+      }
+
+      // Turn floor heating pipe X-ray OFF (and all heating zones off) -> 0 residue
+      const xrayOffState = {
+        ...baseState,
+        floorHeatingPipeVisible: false,
+        floorHeating: baseState.floorHeating.map((z) => ({ ...z, on: false })),
+      };
+      for (let i = 0; i < 40; i++) {
+        fx.update(xrayOffState, 0.12, 3.0 + i * 0.12, 'night', noCutWalls);
+      }
+      for (const wm of thermalWispMeshes) {
+        expect(wm.visible).toBe(false);
+      }
+      for (const dp of thermalDustClouds) {
+        expect(dp.visible).toBe(false);
+      }
+
+      // Verify clean GPU disposal of all thermal ShaderMaterials & BufferGeometries
+      const matSpies = [
+        ...thermalWispMeshes.map((m) => vi.spyOn(m.material as THREE.Material, 'dispose')),
+        ...thermalDustClouds.map((p) => vi.spyOn(p.material as THREE.Material, 'dispose')),
+      ];
+      const geoSpies = [
+        ...thermalWispMeshes.map((m) => vi.spyOn(m.geometry, 'dispose')),
+        ...thermalDustClouds.map((p) => vi.spyOn(p.geometry, 'dispose')),
+      ];
+      fx.dispose();
+      for (const spy of matSpies) expect(spy).toHaveBeenCalledTimes(1);
+      for (const spy of geoSpies) expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      fx.dispose();
     }
   });
 });

@@ -12,12 +12,17 @@ import type { SmartHomeState } from '../smart/smartHomeTypes';
 import {
   buildCrossedRibbonGeometry,
   buildHoloCornerBracketsGeometry,
+  buildMusicEqBarsGeometry,
   buildStardustPointsGeometry,
+  createCameraFovScanShaderMaterial,
   createHoloHudRingShaderMaterial,
-  createHoloScreenScanShaderMaterial,
   createLaserStreamShaderMaterial,
   createMicroStardustShaderMaterial,
+  createMusicEqBarsShaderMaterial,
+  createScreenLuminousShaderMaterial,
+  createSmartLockIconShaderMaterial,
   createSoftVolumetricConeShaderMaterial,
+  createWifiSignalArcShaderMaterial,
   deriveOpticalColors,
   OPTICAL_PALETTES,
 } from './poweredFxShaders';
@@ -45,7 +50,7 @@ export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
     id: 'air_purifier',
     order: 2,
     titleZh: '空气净化器',
-    subtitleZh: '全息 AQI 精密脉冲光刃环 + 螺旋洁净微流丝 + 玉白星尘',
+    subtitleZh: '紧贴顶沿翡翠 AQI 光圈 + 螺旋洁净微流丝 + 玉白星尘',
     accentColor: 0x22e5a8,
     showcaseAssetId: 'air_purifier',
   },
@@ -61,7 +66,7 @@ export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
     id: 'washer_dryer',
     order: 4,
     titleZh: '洗烘一体机',
-    subtitleZh: '双层激光 HUD 刻度扫描细环 + 高速相干水波弧 + 进度激光丝',
+    subtitleZh: '滚筒双层极细旋转水流光弧 + 顶部极细进度激光丝',
     accentColor: 0x38d9ff,
     showcaseAssetId: 'washer_dryer',
   },
@@ -77,7 +82,7 @@ export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
     id: 'tv_media',
     order: 6,
     titleZh: '电视影音',
-    subtitleZh: '超薄屏幕相干扫描流光 + 墙背柔羽化 Ambilight 光晕',
+    subtitleZh: '动态影院柔光自发光屏 + 墙背柔羽化 Ambilight 溢彩',
     accentColor: 0x60a5fa,
     showcaseAssetId: 'tv_wall',
   },
@@ -85,7 +90,7 @@ export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
     id: 'curtain',
     order: 7,
     titleZh: '电动窗帘',
-    subtitleZh: '导轨香槟激光微流丝 + 同步滑行星尘微光点',
+    subtitleZh: '导轨极细静音滑行微光点',
     accentColor: 0xf5c77e,
     showcaseAssetId: 'curtain_motor',
   },
@@ -93,7 +98,7 @@ export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
     id: 'lock_door',
     order: 8,
     titleZh: '智能门锁门窗',
-    subtitleZh: '微型生物识别激光扫线 + 全息脉冲解锁细环',
+    subtitleZh: '悬浮极细发光锁形图标开锁动画 + 解锁微光波',
     accentColor: 0x22e5a8,
     showcaseAssetId: 'smart_lock_hardware',
   },
@@ -101,7 +106,7 @@ export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
     id: 'smart_switch',
     order: 9,
     titleZh: '智能开关',
-    subtitleZh: '1/2/3/4 开极细按键激光微框 + 柔羽化暖白背光',
+    subtitleZh: '1/2/3/4 开按键边缘柔和暖白微光背光指示灯',
     accentColor: 0xf5c77e,
     showcaseAssetId: 'switch_quad',
   },
@@ -109,7 +114,7 @@ export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
     id: 'smart_panel',
     order: 10,
     titleZh: '中控屏与音箱',
-    subtitleZh: '10"/4" 全息扫描微光边角光点 + 音箱雷达声波细环',
+    subtitleZh: '10"/4" 屏幕玻璃柔光自发光 + 音箱 3D 音乐 EQ 律动条与声波细环',
     accentColor: 0x38d9ff,
     showcaseAssetId: 'smart_panel_10',
   },
@@ -117,7 +122,7 @@ export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
     id: 'smart_bath',
     order: 11,
     titleZh: '智能卫浴',
-    subtitleZh: '马桶贴地光学氛围细环 + 花洒垂直光丝水幕流线',
+    subtitleZh: '马桶底座暖光起夜柔光夜灯 + 花洒垂直水流光丝',
     accentColor: 0x38d9ff,
     showcaseAssetId: 'toilet_standard',
   },
@@ -125,7 +130,7 @@ export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
     id: 'network_sensor_light',
     order: 12,
     titleZh: '网络传感灯具',
-    subtitleZh: '全息雷达外扩双细环 + 扫描弧段 + 3000K 柔羽化光幕',
+    subtitleZh: '路由器向外 Wi-Fi 信号弧波 + 摄像头 FOV 扇形扫描 + 灯具真实色温光束',
     accentColor: 0x38d9ff,
     showcaseAssetId: 'wifi_ac_router',
   },
@@ -160,7 +165,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0x22e5a8,
     secondaryColor: 0x38d9ff,
     actionHintZh: '点击启停空气净化',
-    runningLabelZh: '洁净净化中 · 全息 AQI 光刃环与螺旋洁净微流丝',
+    runningLabelZh: '洁净净化中 · 顶沿翡翠 AQI 光圈与螺旋洁净微流丝',
     standbyLabelZh: '净化器待机 · 监测守候',
     animated: true,
     defaultActive: true,
@@ -184,7 +189,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0x38d9ff,
     secondaryColor: 0x60a5fa,
     actionHintZh: '点击启停洗烘程序',
-    runningLabelZh: '洗烘运转中 · 双层激光 HUD 刻度扫描环与进度光丝',
+    runningLabelZh: '洗烘运转中 · 滚筒双层极细旋转水流光弧与进度光丝',
     standbyLabelZh: '洗烘机待机',
     animated: true,
     defaultActive: true,
@@ -208,7 +213,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0x60a5fa,
     secondaryColor: 0x38d9ff,
     actionHintZh: '点击开关电视与溢彩',
-    runningLabelZh: '观影点亮中 · 屏幕相干扫描流光与墙背柔羽化溢彩',
+    runningLabelZh: '观影点亮中 · 屏幕柔光画面自发光与墙背 Ambilight 溢彩',
     standbyLabelZh: '电视息屏待机',
     animated: true,
     defaultActive: true,
@@ -220,7 +225,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0xf5c77e,
     secondaryColor: 0xfff7e6,
     actionHintZh: '点击开合电动窗帘',
-    runningLabelZh: '窗帘展开中 · 导轨香槟激光流光丝与滑行微光点',
+    runningLabelZh: '窗帘静音运行中 · 导轨极细滑行微光点',
     standbyLabelZh: '窗帘合拢遮光',
     animated: true,
     defaultActive: true,
@@ -232,7 +237,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0x22e5a8,
     secondaryColor: 0xf5c77e,
     actionHintZh: '点击开锁 / 反锁入户门',
-    runningLabelZh: '已开锁 · 全息生物识别扫线与解锁脉冲细环',
+    runningLabelZh: '智能开锁中 · 锁形图标锁梁弹起解锁动画与确认光波',
     standbyLabelZh: '已反锁布防',
     animated: true,
     defaultActive: true,
@@ -242,7 +247,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0x22e5a8,
     secondaryColor: 0x38d9ff,
     actionHintZh: '点击模拟门窗开合',
-    runningLabelZh: '门窗开启 · 光学传感微光扫线',
+    runningLabelZh: '门窗开启 · 光学传感微光提示',
     standbyLabelZh: '门窗闭合守护',
     animated: true,
   },
@@ -251,7 +256,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0x22e5a8,
     secondaryColor: 0x38d9ff,
     actionHintZh: '点击触发可视门铃迎宾',
-    runningLabelZh: '来客监测中 · 全息迎宾脉冲环与光学扫线',
+    runningLabelZh: '来客监测中 · 门铃柔和迎宾光环',
     standbyLabelZh: '门铃待机守卫',
     animated: true,
   },
@@ -262,7 +267,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0xf5c77e,
     secondaryColor: 0x64748b,
     actionHintZh: '点击切换单开智能照明',
-    runningLabelZh: '回路已点亮 · 极细按键背光激光微框',
+    runningLabelZh: '回路已点亮 · 按键边缘暖白微光背光指示',
     standbyLabelZh: '回路已关闭',
     animated: true,
   },
@@ -271,7 +276,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0xf5c77e,
     secondaryColor: 0x64748b,
     actionHintZh: '点击切换双开智能照明',
-    runningLabelZh: '双路已点亮 · 极细双键激光微框',
+    runningLabelZh: '双路已点亮 · 双键柔和背光指示灯',
     standbyLabelZh: '双路已关闭',
     animated: true,
   },
@@ -280,7 +285,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0xf5c77e,
     secondaryColor: 0x64748b,
     actionHintZh: '点击切换三开情景开关',
-    runningLabelZh: '三路情景开启 · 按键激光微框亮显',
+    runningLabelZh: '三路情景开启 · 三键柔和背光指示灯',
     standbyLabelZh: '三路已关闭',
     animated: true,
   },
@@ -289,7 +294,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0xf5c77e,
     secondaryColor: 0x64748b,
     actionHintZh: '点击切换四开情景面板',
-    runningLabelZh: '四路情景点亮 · 全按键极细激光微框',
+    runningLabelZh: '四路情景点亮 · 按键边缘柔和微光背光指示灯',
     standbyLabelZh: '四路已关闭',
     animated: true,
     defaultActive: true,
@@ -301,7 +306,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0x38d9ff,
     secondaryColor: 0x60a5fa,
     actionHintZh: '点击唤醒 10 寸中控屏',
-    runningLabelZh: '中控屏点亮 · 全息扫描微光与边角星尘光点',
+    runningLabelZh: '中控屏点亮 · 屏幕玻璃柔光自发光界面',
     standbyLabelZh: '中控屏息屏待机',
     animated: true,
     defaultActive: true,
@@ -311,7 +316,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0x38d9ff,
     secondaryColor: 0x60a5fa,
     actionHintZh: '点击唤醒 4 寸智慧屏',
-    runningLabelZh: '智慧屏点亮 · 极细扫描微光就绪',
+    runningLabelZh: '智慧屏点亮 · 屏幕玻璃柔光自发光就绪',
     standbyLabelZh: '智慧屏待机',
     animated: true,
     defaultActive: true,
@@ -321,7 +326,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0x38d9ff,
     secondaryColor: 0x60a5fa,
     actionHintZh: '点击唤醒智能面板',
-    runningLabelZh: '触控屏点亮 · 场景联动光学微框就绪',
+    runningLabelZh: '触控屏点亮 · 柔和自发光面板界面',
     standbyLabelZh: '触控屏待机',
     animated: true,
   },
@@ -329,8 +334,8 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     category: 'smart_panel',
     accentColor: 0x60a5fa,
     secondaryColor: 0x38d9ff,
-    actionHintZh: '点击唤醒语音音箱声波',
-    runningLabelZh: '语音聆听中 · 全息雷达声波细环与星尘微光',
+    actionHintZh: '点击播放智能音箱音乐动效',
+    runningLabelZh: '音乐播放中 · 3D 音频柱 EQ 律动条与轻盈声波细环',
     standbyLabelZh: '音箱静默待命',
     animated: true,
     defaultActive: true,
@@ -341,8 +346,8 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     category: 'smart_bath',
     accentColor: 0x38d9ff,
     secondaryColor: 0xf5c77e,
-    actionHintZh: '点击切换智能马桶夜灯',
-    runningLabelZh: '感应夜灯点亮 · 贴地光学氛围细环与柔光池',
+    actionHintZh: '点击切换智能马桶起夜夜灯',
+    runningLabelZh: '感应起夜夜灯 · 底座温暖柔光夜灯光晕',
     standbyLabelZh: '马桶节能待机',
     animated: true,
     defaultActive: true,
@@ -352,7 +357,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     accentColor: 0x38d9ff,
     secondaryColor: 0xe8f8ff,
     actionHintZh: '点击启停恒温淋浴水雾',
-    runningLabelZh: '恒温淋浴中 · 垂直光丝水幕流线与星尘水滴',
+    runningLabelZh: '恒温淋浴中 · 垂直水流光丝下落与微光水滴',
     standbyLabelZh: '花洒关闭',
     animated: true,
     defaultActive: true,
@@ -363,8 +368,8 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     category: 'network_sensor_light',
     accentColor: 0x38d9ff,
     secondaryColor: 0xe8f8ff,
-    actionHintZh: '点击展示主路由信号脉冲',
-    runningLabelZh: '高速组网中 · 全息雷达外扩双细环与扫描光弧',
+    actionHintZh: '点击展示主路由 Wi-Fi 信号发射',
+    runningLabelZh: '高速组网中 · 多层极细 Wi-Fi 信号弧形波纹持续外扩',
     standbyLabelZh: '网络节点待机',
     animated: true,
     defaultActive: true,
@@ -372,8 +377,8 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
   wifi_ceiling_ap: {
     category: 'network_sensor_light',
     accentColor: 0x38d9ff,
-    actionHintZh: '点击展示吸顶 AP 信号环',
-    runningLabelZh: '吸顶漫游覆盖中 · 全息雷达双细环扫描',
+    actionHintZh: '点击展示吸顶 AP 信号发射',
+    runningLabelZh: '吸顶漫游覆盖中 · 极细 Wi-Fi 信号弧波向下外扩',
     standbyLabelZh: 'AP 待机',
     animated: true,
     defaultActive: true,
@@ -381,16 +386,16 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
   wifi_ap_panel: {
     category: 'network_sensor_light',
     accentColor: 0x38d9ff,
-    actionHintZh: '点击展示面板 AP 覆盖',
-    runningLabelZh: '面板 AP 满格发射中 · 雷达细环扫描',
+    actionHintZh: '点击展示面板 AP 信号发射',
+    runningLabelZh: '面板 AP 满格发射中 · 极细 Wi-Fi 扇形信号弧外扩',
     standbyLabelZh: '面板 AP 待机',
     animated: true,
   },
   smart_gateway: {
     category: 'network_sensor_light',
     accentColor: 0x38d9ff,
-    actionHintZh: '点击查看本地中枢心跳',
-    runningLabelZh: '本地中枢在线 · 精密雷达心跳细环',
+    actionHintZh: '点击查看本地中枢信号状态',
+    runningLabelZh: '本地中枢在线 · 无线信号弧波发射中',
     standbyLabelZh: '网关待机',
     animated: true,
   },
@@ -398,14 +403,14 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     category: 'network_sensor_light',
     accentColor: 0x38d9ff,
     actionHintZh: '点击查看网口链路状态',
-    runningLabelZh: '千兆链路在线',
+    runningLabelZh: '千兆链路在线 · 无线微弱信号脉冲',
     standbyLabelZh: '端口待机',
   },
   smart_camera: {
     category: 'network_sensor_light',
     accentColor: 0x22e5a8,
-    actionHintZh: '点击启停安防摄像头巡航',
-    runningLabelZh: '巡航守护中 · 翡翠全息雷达扫描细环',
+    actionHintZh: '点击启停安防摄像头区域扫描',
+    runningLabelZh: '巡检监控中 · 镜头前方扇形 FOV 区域扫描光幕左右摆动',
     standbyLabelZh: '隐私遮蔽休眠',
     animated: true,
     defaultActive: true,
@@ -472,36 +477,41 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     category: 'network_sensor_light',
     accentColor: 0xf5c77e,
     actionHintZh: '点击开关吸顶主灯',
-    runningLabelZh: '照明已点亮 · 3000K 柔羽化光幕与光池',
+    runningLabelZh: '照明已点亮 · 可调色温柔羽化真实光束与光晕',
     standbyLabelZh: '照明已关闭',
+    animated: true,
   },
   pendant_light: {
     category: 'network_sensor_light',
     accentColor: 0xf5c77e,
     actionHintZh: '点击开关线性吊灯',
-    runningLabelZh: '餐桌暖光点亮中',
+    runningLabelZh: '餐桌暖光点亮中 · 真实色温柔光洗亮',
     standbyLabelZh: '吊灯已关闭',
+    animated: true,
   },
   panel_light_fixture: {
     category: 'network_sensor_light',
     accentColor: 0xfff7e6,
     actionHintZh: '点击开关平板灯',
-    runningLabelZh: '厨卫无影照明点亮中',
+    runningLabelZh: '厨卫无影照明点亮中 · 柔白面光源发光',
     standbyLabelZh: '平板灯关闭',
+    animated: true,
   },
   downlight_fixture: {
     category: 'network_sensor_light',
     accentColor: 0xf5c77e,
     actionHintZh: '点击开关防眩筒灯',
-    runningLabelZh: '防眩筒灯 3000K 柔光洗亮',
+    runningLabelZh: '防眩筒灯点亮 · 可调色温真实光束与地面光晕',
     standbyLabelZh: '筒灯关闭',
+    animated: true,
   },
   spotlight_fixture: {
     category: 'network_sensor_light',
     accentColor: 0xf5c77e,
-    actionHintZh: '点击开关深杯射灯',
-    runningLabelZh: '射灯柔羽化光幕与地面光池点亮',
+    actionHintZh: '点击开关智能可调色射灯',
+    runningLabelZh: '智能调光点亮 · 2700K–6000K 与柔和氛围光束展示',
     standbyLabelZh: '射灯关闭',
+    animated: true,
     defaultActive: true,
   },
   track_light_bar: {
@@ -510,6 +520,7 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     actionHintZh: '点击开关磁吸轨道灯',
     runningLabelZh: '磁吸轨道线性暖光点亮',
     standbyLabelZh: '轨道灯关闭',
+    animated: true,
   },
   wall_light_fixture: {
     category: 'network_sensor_light',
@@ -517,13 +528,15 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
     actionHintZh: '点击开关洗墙壁灯',
     runningLabelZh: '上下柔羽化洗墙光晕点亮',
     standbyLabelZh: '壁灯关闭',
+    animated: true,
   },
   light_strip_bar: {
     category: 'network_sensor_light',
     accentColor: 0xf5c77e,
     actionHintZh: '点击开关暗藏灯带',
-    runningLabelZh: '3000K 线性暗藏氛围灯带点亮',
+    runningLabelZh: '智能可调色暗藏氛围灯带点亮',
     standbyLabelZh: '灯带关闭',
+    animated: true,
   },
 };
 
@@ -740,21 +753,21 @@ export function createPoweredAssetFxRig(
   const buildCategoryActiveFx = () => {
     switch (spec.category) {
       case 'hvac_ac': {
-        // 1. 壁挂空调：6 股空气动力学弯曲激光微流丝 + 出风口发丝温控光丝 + 28 颗顺流高速星尘
+        // 1. 壁挂空调：5 股空气动力学弯曲激光微流丝 + 出风口发丝温控光丝 + 26 颗顺流高速星尘
         const outletY = b.minY + 0.032;
         const outletZ = b.maxZ + 0.012;
         const streamMats: THREE.ShaderMaterial[] = [];
-        const laneCount = 6;
+        const laneCount = 5;
         const scaleSpan = Math.min(1.15, Math.max(0.28, b.w / 0.86));
-        const halfSpan = b.w * 0.4;
+        const halfSpan = b.w * 0.39;
 
         for (let i = 0; i < laneCount; i++) {
           const u = (i / (laneCount - 1)) * 2 - 1; // -1 .. +1
           const x0 = u * halfSpan;
-          const archBoost = 1 - Math.abs(u) * 0.18;
-          const reachZ = (1.02 + 0.24 * archBoost) * scaleSpan * (i % 2 === 0 ? 1.0 : 0.92);
-          const dropY = (0.46 + 0.18 * (1 - Math.abs(u) * 0.35)) * scaleSpan;
-          const fanOutX = u * 0.22 * scaleSpan;
+          const archBoost = 1 - Math.abs(u) * 0.16;
+          const reachZ = (1.04 + 0.22 * archBoost) * scaleSpan * (i % 2 === 0 ? 1.0 : 0.93);
+          const dropY = (0.46 + 0.17 * (1 - Math.abs(u) * 0.32)) * scaleSpan;
+          const fanOutX = u * 0.21 * scaleSpan;
 
           const curve = new THREE.CatmullRomCurve3([
             new THREE.Vector3(x0, outletY, outletZ),
@@ -762,19 +775,19 @@ export function createPoweredAssetFxRig(
             new THREE.Vector3(x0 + fanOutX * 0.68, outletY - dropY * 0.48, outletZ + reachZ * 0.72),
             new THREE.Vector3(x0 + fanOutX, outletY - dropY, outletZ + reachZ),
           ]);
-          const ribbonGeo = trackGeo(buildCrossedRibbonGeometry(curve, 0.028, 44));
+          const ribbonGeo = trackGeo(buildCrossedRibbonGeometry(curve, 0.026, 44));
           const mat = trackMat(
             createLaserStreamShaderMaterial({
               coreColor: OPTICAL_PALETTES.cool.core,
               haloColor: OPTICAL_PALETTES.cool.halo,
               opacity: 0.98,
-              speed: 1.08 + (i % 3) * 0.12,
-              pulseFreq: 2.25,
-              phase: i * 0.17,
+              speed: 1.08 + (i % 3) * 0.11,
+              pulseFreq: 2.2,
+              phase: i * 0.2,
               corePower: 7.4,
-              haloFalloff: 4.3,
-              baseVisibility: 0.52,
-              intensity: 1.78,
+              haloFalloff: 4.4,
+              baseVisibility: 0.54,
+              intensity: 1.82,
             })
           );
           const mesh = disableRaycast(new THREE.Mesh(ribbonGeo, mat));
@@ -853,32 +866,30 @@ export function createPoweredAssetFxRig(
       }
 
       case 'air_purifier': {
-        // 2. 空气净化器：顶面全息 AQI 脉冲光刃环 + 3 股螺旋洁净微流丝 + 26 颗上升玉白星尘
+        // 2. 空气净化器：紧贴机身顶沿的极细翡翠 AQI 光圈（去掉冗余大虚线刻度盘）+ 3 股螺旋洁净微流丝 + 26 颗上升玉白星尘
         const crownR = Math.max(0.115, Math.min(b.w, b.d) * 0.5);
 
-        const aqiGeo = trackGeo(new THREE.PlaneGeometry(crownR * 2.95, crownR * 2.95));
+        const aqiGeo = trackGeo(new THREE.PlaneGeometry(crownR * 2.08, crownR * 2.08));
         aqiGeo.rotateX(-Math.PI / 2);
         const aqiMat = trackMat(
           createHoloHudRingShaderMaterial({
             coreColor: OPTICAL_PALETTES.eco.core,
             haloColor: OPTICAL_PALETTES.eco.halo,
-            opacity: 0.98,
-            radius1: 0.78,
-            thickness1: 0.01,
-            radius2: 0.56,
-            thickness2: 0.008,
-            tickCount: 24,
-            tickDuty: 0.34,
-            rotSpeed1: 0.36,
-            rotSpeed2: -2.1,
-            sweepArc: 2.1,
-            sweepFill: 0.12,
+            opacity: 0.92,
+            radius1: 0.86,
+            thickness1: 0.011,
+            radius2: 0,
+            tickCount: 0,
+            rotSpeed1: 0,
+            rotSpeed2: 0,
+            sweepArc: 0,
+            sweepFill: 0,
             expandMode: 0,
-            intensity: 1.65,
+            intensity: 1.52,
           })
         );
         const aqiRing = disableRaycast(new THREE.Mesh(aqiGeo, aqiMat));
-        aqiRing.position.set(0, b.maxY + 0.016, b.centerZ);
+        aqiRing.position.set(0, b.maxY + 0.012, b.centerZ);
         aqiRing.renderOrder = 21;
         activeGroup.add(aqiRing);
 
@@ -1109,30 +1120,29 @@ export function createPoweredAssetFxRig(
       }
 
       case 'washer_dryer': {
-        // 4. 洗烘一体机：严丝合缝贴合滚筒舱门的双层激光 HUD 刻度扫描细环 + 操控区发丝进度激光丝
+        // 4. 洗烘一体机：滚筒门内双层极细旋转水流光弧（去掉外圈粗白蓝刻度带）+ 顶部操控区极细进度激光丝
         const drumY = b.minY + b.h * 0.455;
         const drumR = Math.min(b.w, b.h) * 0.3;
         const doorZ = b.maxZ + 0.015;
 
-        const hudSize = drumR * 2.52;
+        const hudSize = drumR * 2.12;
         const hudGeo = trackGeo(new THREE.PlaneGeometry(hudSize, hudSize));
         const hudMat = trackMat(
           createHoloHudRingShaderMaterial({
             coreColor: OPTICAL_PALETTES.cool.core,
             haloColor: OPTICAL_PALETTES.cool.halo,
-            opacity: 0.98,
-            radius1: 0.82,
-            thickness1: 0.0082,
-            radius2: 0.62,
-            thickness2: 0.0085,
-            tickCount: 36,
-            tickDuty: 0.36,
-            rotSpeed1: -0.52,
+            opacity: 0.96,
+            radius1: 0.76,
+            thickness1: 0.0062,
+            radius2: 0.56,
+            thickness2: 0.0056,
+            tickCount: 0,
+            rotSpeed1: 0,
             rotSpeed2: 3.15,
-            sweepArc: 2.25,
-            sweepFill: 0.13,
+            sweepArc: 2.35,
+            sweepFill: 0.06,
             expandMode: 0,
-            intensity: 1.76,
+            intensity: 1.66,
           })
         );
         const hudMesh = disableRaycast(new THREE.Mesh(hudGeo, hudMat));
@@ -1140,26 +1150,26 @@ export function createPoweredAssetFxRig(
         hudMesh.renderOrder = 21;
         activeGroup.add(hudMesh);
 
-        // 内筒第二层极细全息相干脉冲环（略前置 7mm 形成轻盈悬浮 HUD 视差）
-        const innerHudGeo = trackGeo(new THREE.PlaneGeometry(hudSize * 0.68, hudSize * 0.68));
+        // 内筒第二层极细反向旋转相干水流光弧（轻盈层次）
+        const innerHudGeo = trackGeo(new THREE.PlaneGeometry(hudSize * 0.74, hudSize * 0.74));
         const innerHudMat = trackMat(
           createHoloHudRingShaderMaterial({
             coreColor: OPTICAL_PALETTES.cool.core,
             haloColor: 0x60a5fa,
-            opacity: 0.9,
-            radius1: 0.66,
-            thickness1: 0.0075,
+            opacity: 0.88,
+            radius1: 0.64,
+            thickness1: 0.0058,
             radius2: 0,
             tickCount: 0,
-            rotSpeed2: -4.2,
-            sweepArc: 1.55,
+            rotSpeed2: -4.1,
+            sweepArc: 1.7,
             sweepFill: 0,
             expandMode: 0,
-            intensity: 1.62,
+            intensity: 1.56,
           })
         );
         const innerHud = disableRaycast(new THREE.Mesh(innerHudGeo, innerHudMat));
-        innerHud.position.set(0, drumY, doorZ + 0.007);
+        innerHud.position.set(0, drumY, doorZ + 0.006);
         innerHud.renderOrder = 22;
         activeGroup.add(innerHud);
 
@@ -1169,18 +1179,18 @@ export function createPoweredAssetFxRig(
           new THREE.Vector3(0, b.maxY - 0.095, doorZ + 0.007),
           new THREE.Vector3(b.w * 0.34, b.maxY - 0.095, doorZ + 0.004),
         ]);
-        const progGeo = trackGeo(buildCrossedRibbonGeometry(progCurve, 0.011, 24));
+        const progGeo = trackGeo(buildCrossedRibbonGeometry(progCurve, 0.01, 24));
         const progMat = trackMat(
           createLaserStreamShaderMaterial({
             coreColor: OPTICAL_PALETTES.cool.core,
             haloColor: OPTICAL_PALETTES.cool.halo,
-            opacity: 0.98,
+            opacity: 0.96,
             speed: 0.92,
             pulseFreq: 1.65,
-            corePower: 6.8,
-            haloFalloff: 5.4,
-            baseVisibility: 0.56,
-            intensity: 1.68,
+            corePower: 7.0,
+            haloFalloff: 5.5,
+            baseVisibility: 0.54,
+            intensity: 1.64,
           })
         );
         const progLine = disableRaycast(new THREE.Mesh(progGeo, progMat));
@@ -1321,33 +1331,32 @@ export function createPoweredAssetFxRig(
       }
 
       case 'tv_media': {
-        // 6. 电视影音：超薄屏幕动态扫描流光 Shader + 墙背柔羽化 Ambilight 溢彩光晕
-        const screenGeo = trackGeo(new THREE.PlaneGeometry(b.w * 0.96, b.h * 0.92));
+        // 6. 电视影音：屏幕面板清晰细腻动态画面柔光自发光（去掉生硬边框线）+ 墙背柔和贴墙 Ambilight 溢彩
+        const screenGeo = trackGeo(new THREE.PlaneGeometry(b.w * 0.94, b.h * 0.89));
         const screenMat = trackMat(
-          createHoloScreenScanShaderMaterial({
-            coreColor: OPTICAL_PALETTES.media.core,
-            haloColor: OPTICAL_PALETTES.cool.halo,
+          createScreenLuminousShaderMaterial({
+            colorA: 0x3b82f6,
+            colorB: 0x38bdf8,
+            coreColor: 0xfde68a,
             opacity: 0.84,
-            borderWidth: 0.012,
-            scanSpeed: 0.28,
-            scanAxis: 0,
-            intensity: 1.44,
+            variant: 1,
+            intensity: 1.24,
           })
         );
         const screen = disableRaycast(new THREE.Mesh(screenGeo, screenMat));
-        screen.position.set(0, b.centerY, b.maxZ + 0.011);
+        screen.position.set(0, b.centerY, b.maxZ + 0.01);
         screen.renderOrder = 20;
         activeGroup.add(screen);
 
-        const ambiGeo = trackGeo(new THREE.PlaneGeometry(b.w * 1.54, b.h * 1.62));
+        const ambiGeo = trackGeo(new THREE.PlaneGeometry(b.w * 1.56, b.h * 1.64));
         const ambiMat = trackMat(
           createSoftVolumetricConeShaderMaterial({
             colorA: 0x60a5fa,
             colorB: 0x38d9ff,
-            opacity: 0.44,
+            opacity: 0.48,
             shapeMode: 1,
-            falloff: 2.6,
-            intensity: 1.24,
+            falloff: 2.55,
+            intensity: 1.28,
           })
         );
         const ambi = disableRaycast(new THREE.Mesh(ambiGeo, ambiMat));
@@ -1355,29 +1364,30 @@ export function createPoweredAssetFxRig(
         ambi.renderOrder = 16;
         activeGroup.add(ambi);
 
-        const colA = new THREE.Color(0x60a5fa);
+        const colA = new THREE.Color(0x3b82f6);
         const colB = new THREE.Color(0x38d9ff);
-        const colC = new THREE.Color(0x818cf8);
+        const colC = new THREE.Color(0xf59e0b);
         const tmpCol = new THREE.Color();
 
         animators.push({
           update(elapsed) {
             screenMat.uniforms.uTime.value = elapsed;
             ambiMat.uniforms.uTime.value = elapsed;
-            const t1 = 0.5 + 0.5 * Math.sin(elapsed * 0.45);
-            const t2 = 0.5 + 0.5 * Math.cos(elapsed * 0.31);
-            tmpCol.copy(colA).lerp(colB, t1).lerp(colC, t2 * 0.35);
+            const t1 = 0.5 + 0.5 * Math.sin(elapsed * 0.42);
+            const t2 = 0.5 + 0.5 * Math.cos(elapsed * 0.29);
+            tmpCol.copy(colA).lerp(colB, t1).lerp(colC, t2 * 0.28);
             ambiMat.uniforms.uColorA.value.copy(tmpCol);
+            screenMat.uniforms.uColorA.value.copy(tmpCol);
           },
         });
         break;
       }
 
       case 'curtain': {
-        // 7. 电动窗帘：导轨极细香槟激光流光丝 + 同步滑行星尘微光点（前置净空避免被帘头遮挡）
+        // 7. 电动窗帘：仅保留导轨极细静音滑行微光点（去掉抢戏的大框线与竖直激光杠）
         const railW = options.showcaseContext ? 1.4 : Math.max(b.w, 0.9);
-        const railY = b.maxY + 0.022;
-        const railZ = b.centerZ + 0.052;
+        const railY = b.maxY + 0.02;
+        const railZ = b.centerZ + 0.05;
 
         const leftRailCurve = new THREE.CatmullRomCurve3([
           new THREE.Vector3(0, railY, railZ),
@@ -1393,66 +1403,52 @@ export function createPoweredAssetFxRig(
           createLaserStreamShaderMaterial({
             coreColor: OPTICAL_PALETTES.warm.core,
             haloColor: OPTICAL_PALETTES.warm.halo,
-            opacity: 0.96,
-            speed: 0.72,
-            pulseFreq: 1.8,
-            corePower: 6.2,
-            haloFalloff: 4.8,
-            baseVisibility: 0.48,
-            intensity: 1.5,
+            opacity: 0.42,
+            speed: 0.58,
+            pulseFreq: 1.4,
+            corePower: 7.4,
+            haloFalloff: 6.2,
+            baseVisibility: 0.3,
+            intensity: 1.18,
           })
         );
         const rightRailMat = trackMat(
           createLaserStreamShaderMaterial({
             coreColor: OPTICAL_PALETTES.warm.core,
             haloColor: OPTICAL_PALETTES.warm.halo,
-            opacity: 0.96,
-            speed: 0.72,
-            pulseFreq: 1.8,
+            opacity: 0.42,
+            speed: 0.58,
+            pulseFreq: 1.4,
             phase: 0.5,
-            corePower: 6.2,
-            haloFalloff: 4.8,
-            baseVisibility: 0.48,
-            intensity: 1.5,
+            corePower: 7.4,
+            haloFalloff: 6.2,
+            baseVisibility: 0.3,
+            intensity: 1.18,
           })
         );
         const leftRail = disableRaycast(
-          new THREE.Mesh(trackGeo(buildCrossedRibbonGeometry(leftRailCurve, 0.022, 24)), leftRailMat)
+          new THREE.Mesh(trackGeo(buildCrossedRibbonGeometry(leftRailCurve, 0.0085, 22)), leftRailMat)
         );
         const rightRail = disableRaycast(
-          new THREE.Mesh(trackGeo(buildCrossedRibbonGeometry(rightRailCurve, 0.022, 24)), rightRailMat)
+          new THREE.Mesh(trackGeo(buildCrossedRibbonGeometry(rightRailCurve, 0.0085, 22)), rightRailMat)
         );
         leftRail.renderOrder = 21;
         rightRail.renderOrder = 21;
         activeGroup.add(leftRail, rightRail);
 
-        // 双翼开启前沿极细香槟激光滑轨竖丝（视觉指示开合行程）
-        const edgeLen = options.showcaseContext ? 1.02 : Math.max(0.45, b.h * 0.9);
-        const edgeCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(0, 0, 0),
-          new THREE.Vector3(0, -edgeLen * 0.5, 0),
-          new THREE.Vector3(0, -edgeLen, 0),
-        ]);
-        const edgeGeo = trackGeo(buildCrossedRibbonGeometry(edgeCurve, 0.014, 18));
-        const edgeLaserL = disableRaycast(new THREE.Mesh(edgeGeo, leftRailMat));
-        const edgeLaserR = disableRaycast(new THREE.Mesh(edgeGeo, rightRailMat));
-        edgeLaserL.renderOrder = 21;
-        edgeLaserR.renderOrder = 21;
-        activeGroup.add(edgeLaserL, edgeLaserR);
-
-        // 同步滑行的精密星尘微光点（左右双核）
+        // 导轨极细静音滑行微光点（左右双核）
         const runnerGeo = trackGeo(
-          buildStardustPointsGeometry([{ pos: [0, 0, 0], phase: 0, size: 18, param: [0, 0, 0] }])
+          buildStardustPointsGeometry([{ pos: [0, 0, 0], phase: 0, size: 17, param: [0, 0, 0] }])
         );
         const runnerMat = trackMat(
           createMicroStardustShaderMaterial({
             coreColor: OPTICAL_PALETTES.warm.core,
             haloColor: OPTICAL_PALETTES.warm.halo,
-            opacity: 0.98,
-            sizeScale: 32,
-            speed: 0.85,
+            opacity: 0.96,
+            sizeScale: 28,
+            speed: 0.72,
             flowMode: 0,
-            intensity: 1.6,
+            intensity: 1.56,
           })
         );
         const runnerL = disableRaycast(new THREE.Points(runnerGeo, runnerMat));
@@ -1492,8 +1488,6 @@ export function createPoweredAssetFxRig(
             const offset = railW * (0.1 + 0.36 * openFrac);
             runnerL.position.set(-offset, railY, railZ + 0.01);
             runnerR.position.set(offset, railY, railZ + 0.01);
-            edgeLaserL.position.set(-offset, railY - 0.02, railZ + 0.008);
-            edgeLaserR.position.set(offset, railY - 0.02, railZ + 0.008);
             if (leftWing && rightWing) {
               const wingScale = 1 - openFrac * 0.72;
               leftWing.scale.x = wingScale;
@@ -1507,81 +1501,134 @@ export function createPoweredAssetFxRig(
       }
 
       case 'lock_door': {
-        // 8. 智能门锁：微型生物识别全息激光扫描线 + 门缝细脉冲解锁光波（零粗圆环）
-        const scanGeo = trackGeo(
-          new THREE.PlaneGeometry(Math.max(0.085, b.w * 1.18), Math.max(0.22, b.h * 0.88))
-        );
-        const scanMat = trackMat(
-          createHoloScreenScanShaderMaterial({
-            coreColor: OPTICAL_PALETTES.eco.core,
-            haloColor: OPTICAL_PALETTES.eco.halo,
-            opacity: 0.96,
-            borderWidth: 0.032,
-            scanSpeed: 0.62,
-            scanAxis: 1,
-            intensity: 1.56,
-          })
-        );
-        const scanMesh = disableRaycast(new THREE.Mesh(scanGeo, scanMat));
-        scanMesh.position.set(0, b.centerY, b.maxZ + 0.014);
-        scanMesh.renderOrder = 22;
-        activeGroup.add(scanMesh);
-
-        const waveGeo = trackGeo(new THREE.PlaneGeometry(0.46, 0.46));
-        const waveMat = trackMat(
-          createHoloHudRingShaderMaterial({
-            coreColor: OPTICAL_PALETTES.eco.core,
-            haloColor: OPTICAL_PALETTES.eco.halo,
-            opacity: 0.94,
-            radius1: 0.62,
-            thickness1: 0.015,
-            sweepArc: 1.85,
-            rotSpeed2: 2.2,
-            centerDot: 0.036,
-            expandMode: 1,
-            expandSpeed: 0.52,
-            intensity: 1.52,
-          })
-        );
-        const waveMesh = disableRaycast(new THREE.Mesh(waveGeo, waveMat));
-        waveMesh.position.set(0, b.centerY, b.maxZ + 0.024);
-        waveMesh.renderOrder = 21;
-        activeGroup.add(waveMesh);
-
-        let doorPivot: THREE.Group | null = null;
-        if (options.showcaseContext) {
-          doorPivot = new THREE.Group();
-          doorPivot.position.set(-0.34, b.minY - 0.52, b.minZ - 0.02);
-          const leafGeo = trackGeo(new THREE.BoxGeometry(0.68, 1.15, 0.045));
-          const leafMat = trackMat(
-            new THREE.MeshStandardMaterial({
-              color: 0x334155,
-              roughness: 0.42,
-              metalness: 0.25,
-              transparent: true,
-              opacity: 0.72,
+        // 8. 智能门锁：正前方悬浮极细精密发光「锁形图标开锁小动画」（锁闭琥珀 -> 锁梁向上弹起侧转打开转玉白/冰青 + 极细确认波）
+        const isDoorLock = asset.id.includes('lock');
+        if (isDoorLock) {
+          const iconSize = Math.max(0.28, b.h * 0.88);
+          const lockIconGeo = trackGeo(new THREE.PlaneGeometry(iconSize, iconSize));
+          const lockIconMat = trackMat(
+            createSmartLockIconShaderMaterial({
+              lockedCoreColor: OPTICAL_PALETTES.warm.core,
+              lockedHaloColor: OPTICAL_PALETTES.warm.halo,
+              unlockedCoreColor: OPTICAL_PALETTES.eco.core,
+              unlockedHaloColor: OPTICAL_PALETTES.eco.halo,
+              opacity: 0.98,
+              cycleSpeed: 0.28,
+              lineWidth: 0.016,
+              intensity: 1.72,
             })
           );
-          const leaf = disableRaycast(new THREE.Mesh(leafGeo, leafMat));
-          leaf.position.set(0.34, 0.575, 0);
-          doorPivot.add(leaf);
-          activeGroup.add(doorPivot);
-        }
+          const lockIconMesh = disableRaycast(new THREE.Mesh(lockIconGeo, lockIconMat));
+          lockIconMesh.name = 'fx_smart_lock_icon';
+          lockIconMesh.position.set(0, b.centerY + 0.02, b.maxZ + 0.055);
+          lockIconMesh.renderOrder = 23;
+          activeGroup.add(lockIconMesh);
 
-        animators.push({
-          update(elapsed) {
-            scanMat.uniforms.uTime.value = elapsed;
-            waveMat.uniforms.uTime.value = elapsed;
-            if (doorPivot) {
-              doorPivot.rotation.y = THREE.MathUtils.degToRad(62 + 8 * Math.sin(elapsed * 0.65));
-            }
-          },
-        });
+          const backHaloGeo = trackGeo(new THREE.PlaneGeometry(iconSize * 1.15, iconSize * 1.15));
+          const backHaloMat = trackMat(
+            createSoftVolumetricConeShaderMaterial({
+              colorA: OPTICAL_PALETTES.eco.halo,
+              colorB: OPTICAL_PALETTES.eco.core,
+              opacity: 0.22,
+              shapeMode: 2,
+              falloff: 3.4,
+              intensity: 1.16,
+            })
+          );
+          const backHalo = disableRaycast(new THREE.Mesh(backHaloGeo, backHaloMat));
+          backHalo.position.set(0, b.centerY + 0.02, b.maxZ + 0.036);
+          backHalo.renderOrder = 20;
+          activeGroup.add(backHalo);
+
+          let doorPivot: THREE.Group | null = null;
+          if (options.showcaseContext) {
+            doorPivot = new THREE.Group();
+            doorPivot.position.set(-0.34, b.minY - 0.52, b.minZ - 0.02);
+            const leafGeo = trackGeo(new THREE.BoxGeometry(0.68, 1.15, 0.045));
+            const leafMat = trackMat(
+              new THREE.MeshStandardMaterial({
+                color: 0x334155,
+                roughness: 0.42,
+                metalness: 0.25,
+                transparent: true,
+                opacity: 0.72,
+              })
+            );
+            const leaf = disableRaycast(new THREE.Mesh(leafGeo, leafMat));
+            leaf.position.set(0.34, 0.575, 0);
+            doorPivot.add(leaf);
+            activeGroup.add(doorPivot);
+          }
+
+          const lockedCol = new THREE.Color(OPTICAL_PALETTES.warm.halo);
+          const unlockedCol = new THREE.Color(OPTICAL_PALETTES.eco.halo);
+          const tmpGlow = new THREE.Color();
+
+          animators.push({
+            update(elapsed) {
+              lockIconMat.uniforms.uTime.value = elapsed;
+              backHaloMat.uniforms.uTime.value = elapsed;
+              const cyc = (elapsed * 0.28 + 0.32) % 1;
+              const openAmt =
+                THREE.MathUtils.smoothstep(cyc, 0.18, 0.38) *
+                (1 - THREE.MathUtils.smoothstep(cyc, 0.76, 0.92));
+              tmpGlow.copy(lockedCol).lerp(unlockedCol, openAmt);
+              backHaloMat.uniforms.uColorA.value.copy(tmpGlow);
+              if (doorPivot) {
+                doorPivot.rotation.y = THREE.MathUtils.degToRad(58 + 10 * openAmt);
+              }
+            },
+          });
+        } else {
+          // 门窗磁 / 智能门铃：克制极细迎宾/传感微光脉冲 + 柔和墙面背光
+          const ringGeo = trackGeo(new THREE.PlaneGeometry(0.28, 0.28));
+          const ringMat = trackMat(
+            createHoloHudRingShaderMaterial({
+              coreColor: OPTICAL_PALETTES.eco.core,
+              haloColor: OPTICAL_PALETTES.eco.halo,
+              opacity: 0.88,
+              radius1: 0.65,
+              thickness1: 0.012,
+              sweepArc: 0,
+              centerDot: 0.05,
+              expandMode: 1,
+              expandSpeed: 0.5,
+              intensity: 1.46,
+            })
+          );
+          const ringMesh = disableRaycast(new THREE.Mesh(ringGeo, ringMat));
+          ringMesh.position.set(0, b.centerY, b.maxZ + 0.016);
+          ringMesh.renderOrder = 21;
+          activeGroup.add(ringMesh);
+
+          const haloGeo = trackGeo(new THREE.PlaneGeometry(0.24, 0.24));
+          const haloMat = trackMat(
+            createSoftVolumetricConeShaderMaterial({
+              colorA: OPTICAL_PALETTES.eco.halo,
+              colorB: OPTICAL_PALETTES.eco.core,
+              opacity: 0.24,
+              shapeMode: 2,
+              falloff: 3.4,
+              intensity: 1.15,
+            })
+          );
+          const haloMesh = disableRaycast(new THREE.Mesh(haloGeo, haloMat));
+          haloMesh.position.set(0, b.centerY, b.maxZ + 0.008);
+          haloMesh.renderOrder = 19;
+          activeGroup.add(haloMesh);
+
+          animators.push({
+            update(elapsed) {
+              ringMat.uniforms.uTime.value = elapsed;
+              haloMat.uniforms.uTime.value = elapsed;
+            },
+          });
+        }
         break;
       }
 
       case 'smart_switch': {
-        // 9. 智能开关：极细按键背光激光微框 + 柔羽化暖白墙面微场
+        // 9. 智能开关：仅保留按键边缘柔和暖白微光背光指示灯（去掉多余扫描边框）+ 极轻墙面柔和微光
         const gangs =
           asset.id === 'switch_quad'
             ? 4
@@ -1591,43 +1638,28 @@ export function createPoweredAssetFxRig(
                 ? 2
                 : 1;
 
-        const frameGeo = trackGeo(new THREE.PlaneGeometry(b.w * 0.94, b.h * 0.94));
-        const frameMat = trackMat(
-          createHoloScreenScanShaderMaterial({
-            coreColor: OPTICAL_PALETTES.warm.core,
-            haloColor: OPTICAL_PALETTES.warm.halo,
-            opacity: 0.92,
-            borderWidth: 0.028,
-            scanSpeed: 0.32,
-            scanAxis: 0,
-            intensity: 1.5,
-          })
-        );
-        const frameMesh = disableRaycast(new THREE.Mesh(frameGeo, frameMat));
-        frameMesh.position.set(0, b.centerY, b.maxZ + 0.008);
-        frameMesh.renderOrder = 21;
-        activeGroup.add(frameMesh);
-
         const barMats: THREE.ShaderMaterial[] = [];
         const barW = Math.max(0.012, (b.w * 0.68) / gangs - 0.006);
         for (let g = 0; g < gangs; g++) {
           const x = gangs === 1 ? 0 : (g / (gangs - 1) - 0.5) * (b.w * 0.6);
           const barCurve = new THREE.CatmullRomCurve3([
-            new THREE.Vector3(x - barW * 0.5, b.centerY + b.h * 0.14, b.maxZ + 0.01),
-            new THREE.Vector3(x, b.centerY + b.h * 0.14, b.maxZ + 0.011),
-            new THREE.Vector3(x + barW * 0.5, b.centerY + b.h * 0.14, b.maxZ + 0.01),
+            new THREE.Vector3(x - barW * 0.5, b.centerY + b.h * 0.14, b.maxZ + 0.008),
+            new THREE.Vector3(x, b.centerY + b.h * 0.14, b.maxZ + 0.009),
+            new THREE.Vector3(x + barW * 0.5, b.centerY + b.h * 0.14, b.maxZ + 0.008),
           ]);
-          const barGeo = trackGeo(buildCrossedRibbonGeometry(barCurve, 0.0065, 10));
+          const barGeo = trackGeo(buildCrossedRibbonGeometry(barCurve, 0.006, 10));
           const bMat = trackMat(
             createLaserStreamShaderMaterial({
               coreColor: OPTICAL_PALETTES.warm.core,
               haloColor: OPTICAL_PALETTES.warm.halo,
-              opacity: 0.96,
-              speed: 0.6,
-              pulseFreq: 1.0,
+              opacity: 0.94,
+              speed: 0.25,
+              pulseFreq: 0.6,
               phase: g * 0.25,
-              baseVisibility: 0.68,
-              intensity: 1.55,
+              corePower: 6.4,
+              haloFalloff: 5.2,
+              baseVisibility: 0.84,
+              intensity: 1.46,
             })
           );
           const bar = disableRaycast(new THREE.Mesh(barGeo, bMat));
@@ -1636,15 +1668,15 @@ export function createPoweredAssetFxRig(
           barMats.push(bMat);
         }
 
-        const backGeo = trackGeo(new THREE.PlaneGeometry(b.w * 2.1, b.h * 2.1));
+        const backGeo = trackGeo(new THREE.PlaneGeometry(b.w * 1.48, b.h * 1.48));
         const backMat = trackMat(
           createSoftVolumetricConeShaderMaterial({
             colorA: OPTICAL_PALETTES.warm.halo,
             colorB: OPTICAL_PALETTES.warm.core,
-            opacity: 0.28,
+            opacity: 0.22,
             shapeMode: 1,
-            falloff: 3.4,
-            intensity: 1.2,
+            falloff: 3.6,
+            intensity: 1.15,
           })
         );
         const back = disableRaycast(new THREE.Mesh(backGeo, backMat));
@@ -1654,7 +1686,6 @@ export function createPoweredAssetFxRig(
 
         animators.push({
           update(elapsed) {
-            frameMat.uniforms.uTime.value = elapsed;
             backMat.uniforms.uTime.value = elapsed;
             for (const bm of barMats) bm.uniforms.uTime.value = elapsed;
           },
@@ -1664,111 +1695,89 @@ export function createPoweredAssetFxRig(
 
       case 'smart_panel': {
         if (asset.id === 'smart_speaker') {
-          // 10b. 智能音箱：顶面全息雷达声波外扩双细环 + 上升声波星尘微粒（零 TorusGeometry）
-          const spR = Math.max(0.08, Math.min(b.w, b.d) * 0.52);
-          const radarGeo = trackGeo(new THREE.PlaneGeometry(spR * 4.4, spR * 4.4));
-          radarGeo.rotateX(-Math.PI / 2);
-          const radarMat = trackMat(
+          // 10b. 智能音箱：3D 音乐播放动效 —— 7 根极细发光音频柱 EQ 律动条 + 1–2 道轻盈同心声波细环（彻底删掉加湿器蓝点点！）
+          const spR = Math.max(0.078, Math.min(b.w, b.d) * 0.54);
+
+          const eqGeo = trackGeo(
+            buildMusicEqBarsGeometry(7, spR * 2.1, Math.max(0.16, spR * 1.95), 0.013, spR * 0.26)
+          );
+          const eqMat = trackMat(
+            createMusicEqBarsShaderMaterial({
+              coreColor: OPTICAL_PALETTES.media.core,
+              haloColor: OPTICAL_PALETTES.cool.halo,
+              peakColor: 0x818cf8,
+              opacity: 0.98,
+              tempo: 1.0,
+              intensity: 1.72,
+            })
+          );
+          const eqBars = disableRaycast(new THREE.Mesh(eqGeo, eqMat));
+          eqBars.name = 'fx_speaker_music_eq';
+          eqBars.position.set(0, b.maxY + 0.014, b.centerZ);
+          eqBars.renderOrder = 22;
+          activeGroup.add(eqBars);
+
+          // 随节拍从音箱向外轻盈扩散的 1–2 道极细同心声波细环（纯对称无雷达扫描）
+          const waveGeo = trackGeo(new THREE.PlaneGeometry(spR * 4.4, spR * 4.4));
+          waveGeo.rotateX(-Math.PI / 2);
+          const waveMat = trackMat(
             createHoloHudRingShaderMaterial({
               coreColor: OPTICAL_PALETTES.media.core,
               haloColor: OPTICAL_PALETTES.cool.halo,
-              opacity: 0.96,
+              opacity: 0.86,
               radius1: 0.72,
-              thickness1: 0.015,
-              sweepArc: 2.1,
-              rotSpeed2: 2.4,
-              centerDot: 0.045,
+              thickness1: 0.0085,
+              sweepArc: 0,
+              rotSpeed2: 0,
+              centerDot: 0,
               expandMode: 1,
               expandSpeed: 0.58,
               intensity: 1.54,
             })
           );
-          const radar = disableRaycast(new THREE.Mesh(radarGeo, radarMat));
-          radar.position.set(0, b.maxY + 0.018, b.centerZ);
-          radar.renderOrder = 21;
-          activeGroup.add(radar);
-
-          const voiceDust = Array.from({ length: 16 }, (_, idx) => ({
-            pos: [0, b.maxY + 0.015, b.centerZ] as [number, number, number],
-            phase: idx / 16,
-            size: 8.5 + (idx % 3) * 2.5,
-            param: [spR * 0.85, 0.34, (idx * 2.39996) % (Math.PI * 2)] as [number, number, number],
-          }));
-          const dustGeo = trackGeo(buildStardustPointsGeometry(voiceDust));
-          const dustMat = trackMat(
-            createMicroStardustShaderMaterial({
-              coreColor: OPTICAL_PALETTES.media.core,
-              haloColor: OPTICAL_PALETTES.cool.halo,
-              opacity: 0.94,
-              sizeScale: 24,
-              speed: 0.52,
-              flowMode: 1,
-              intensity: 1.5,
-            })
-          );
-          const dust = disableRaycast(new THREE.Points(dustGeo, dustMat));
-          dust.renderOrder = 22;
-          activeGroup.add(dust);
+          const soundwave = disableRaycast(new THREE.Mesh(waveGeo, waveMat));
+          soundwave.name = 'fx_speaker_soundwave';
+          soundwave.position.set(0, b.maxY + 0.012, b.centerZ);
+          soundwave.renderOrder = 21;
+          activeGroup.add(soundwave);
 
           animators.push({
-            update(elapsed) {
-              radarMat.uniforms.uTime.value = elapsed;
-              dustMat.uniforms.uTime.value = elapsed;
+            update(elapsed, _active, mode) {
+              const mult = mode === 'boost' ? 1.35 : 1.0;
+              eqMat.uniforms.uTime.value = elapsed * mult;
+              waveMat.uniforms.uTime.value = elapsed * mult;
+              const beat = 0.8 + 0.2 * Math.sin(elapsed * 4.4);
+              waveMat.uniforms.uOpacity.value = 0.76 * beat;
             },
           });
         } else {
-          // 10a. 智能中控屏（10"/4"/触控面板）：极细屏幕扫描微光 + 边角全息光点 + 柔羽化壁面微晕
-          const scrGeo = trackGeo(new THREE.PlaneGeometry(b.w * 0.88, b.h * 0.8));
+          // 10a. 智能中控屏（10"/4"/触控面板）：屏幕显示区域本身柔和明亮玻璃 UI 自发光 + 极轻微屏幕前向柔和反光（去掉乱框和浮空角点）
+          const scrGeo = trackGeo(new THREE.PlaneGeometry(b.w * 0.86, b.h * 0.78));
           const scrMat = trackMat(
-            createHoloScreenScanShaderMaterial({
-              coreColor: OPTICAL_PALETTES.cool.core,
-              haloColor: OPTICAL_PALETTES.cool.halo,
-              opacity: 0.94,
-              borderWidth: 0.022,
-              scanSpeed: 0.38,
-              scanAxis: 0,
-              intensity: 1.52,
+            createScreenLuminousShaderMaterial({
+              colorA: 0xc5e4ff,
+              colorB: 0xffeccf,
+              coreColor: 0xffffff,
+              opacity: 0.86,
+              variant: 0,
+              intensity: 1.12,
             })
           );
           const scr = disableRaycast(new THREE.Mesh(scrGeo, scrMat));
-          scr.position.set(0, b.centerY, b.maxZ + 0.011);
+          scr.name = 'fx_panel_luminous_screen';
+          scr.position.set(0, b.centerY, b.maxZ + 0.009);
           scr.renderOrder = 21;
           activeGroup.add(scr);
 
-          const hw = b.w * 0.44;
-          const hh = b.h * 0.4;
-          const cornerPts = trackGeo(
-            buildStardustPointsGeometry([
-              { pos: [-hw, b.centerY + hh, b.maxZ + 0.014], phase: 0.0, size: 12, param: [0, 0, 0] },
-              { pos: [hw, b.centerY + hh, b.maxZ + 0.014], phase: 0.25, size: 12, param: [0, 0, 0] },
-              { pos: [hw, b.centerY - hh, b.maxZ + 0.014], phase: 0.5, size: 12, param: [0, 0, 0] },
-              { pos: [-hw, b.centerY - hh, b.maxZ + 0.014], phase: 0.75, size: 12, param: [0, 0, 0] },
-            ])
-          );
-          const cornerMat = trackMat(
-            createMicroStardustShaderMaterial({
-              coreColor: OPTICAL_PALETTES.cool.core,
-              haloColor: OPTICAL_PALETTES.cool.halo,
-              opacity: 0.96,
-              sizeScale: 24,
-              speed: 0.9,
-              flowMode: 0,
-              intensity: 1.55,
-            })
-          );
-          const corners = disableRaycast(new THREE.Points(cornerPts, cornerMat));
-          corners.renderOrder = 22;
-          activeGroup.add(corners);
-
-          const haloGeo = trackGeo(new THREE.PlaneGeometry(b.w * 1.78, b.h * 1.78));
+          const haloGeo = trackGeo(new THREE.PlaneGeometry(b.w * 1.46, b.h * 1.44));
           const haloMat = trackMat(
             createSoftVolumetricConeShaderMaterial({
-              colorA: OPTICAL_PALETTES.cool.halo,
-              colorB: OPTICAL_PALETTES.cool.core,
-              opacity: 0.26,
+              colorA: 0xdbeafe,
+              colorB: 0xfff7ed,
+              opacity: 0.18,
               shapeMode: 1,
-              falloff: 3.4,
-              intensity: 1.2,
+              falloff: 3.6,
+              intensity: 1.12,
             })
           );
           const halo = disableRaycast(new THREE.Mesh(haloGeo, haloMat));
@@ -1779,7 +1788,6 @@ export function createPoweredAssetFxRig(
           animators.push({
             update(elapsed) {
               scrMat.uniforms.uTime.value = elapsed;
-              cornerMat.uniforms.uTime.value = elapsed;
               haloMat.uniforms.uTime.value = elapsed;
             },
           });
@@ -1880,65 +1888,62 @@ export function createPoweredAssetFxRig(
             },
           });
         } else {
-          // 11b. 智能马桶：极细贴地光学氛围环 + 柔羽化感应夜光池 + 极细冰青状态星尘点
-          const ringSize = footprintR * 2.75;
-          const auraRingGeo = trackGeo(new THREE.PlaneGeometry(ringSize, ringSize));
-          auraRingGeo.rotateX(-Math.PI / 2);
-          const auraRingMat = trackMat(
-            createHoloHudRingShaderMaterial({
-              coreColor: OPTICAL_PALETTES.warm.core,
-              haloColor: OPTICAL_PALETTES.warm.halo,
-              opacity: 0.92,
-              radius1: 0.8,
-              thickness1: 0.0095,
-              radius2: 0.64,
-              thickness2: 0.007,
-              tickCount: 16,
-              tickDuty: 0.32,
-              rotSpeed1: 0.24,
-              rotSpeed2: -1.25,
-              sweepArc: 1.65,
-              sweepFill: 0.08,
-              expandMode: 0,
-              intensity: 1.56,
-            })
-          );
-          const auraRing = disableRaycast(new THREE.Mesh(auraRingGeo, auraRingMat));
-          auraRing.position.set(0, b.minY + 0.018, b.centerZ + 0.04);
-          auraRing.renderOrder = 20;
-          activeGroup.add(auraRing);
-
-          const poolGeo = trackGeo(new THREE.PlaneGeometry(ringSize * 1.04, ringSize * 1.04));
+          // 11b. 智能马桶：底座一圈极克制温暖起夜柔光夜灯（去掉生硬雷达刻度圈）+ 极细侧边指示点
+          const glowSize = footprintR * 2.85;
+          const poolGeo = trackGeo(new THREE.PlaneGeometry(glowSize, glowSize));
           poolGeo.rotateX(-Math.PI / 2);
           const poolMat = trackMat(
             createSoftVolumetricConeShaderMaterial({
-              colorA: OPTICAL_PALETTES.warm.halo,
-              colorB: OPTICAL_PALETTES.warm.core,
-              opacity: 0.34,
+              colorA: 0xffb354,
+              colorB: 0xfff1d2,
+              opacity: 0.58,
               shapeMode: 2,
-              falloff: 3.3,
-              intensity: 1.18,
+              falloff: 2.75,
+              intensity: 1.32,
             })
           );
           const pool = disableRaycast(new THREE.Mesh(poolGeo, poolMat));
-          pool.position.set(0, b.minY + 0.014, b.centerZ + 0.04);
+          pool.position.set(0, b.minY + 0.012, b.centerZ + 0.04);
           pool.renderOrder = 18;
           activeGroup.add(pool);
 
+          // 贴合陶瓷底座下沿的一圈柔和连续暖夜灯光带（零刻度、零扫描）
+          const rimGeo = trackGeo(new THREE.PlaneGeometry(glowSize * 0.86, glowSize * 0.86));
+          rimGeo.rotateX(-Math.PI / 2);
+          const rimMat = trackMat(
+            createHoloHudRingShaderMaterial({
+              coreColor: 0xfff3d8,
+              haloColor: 0xffb354,
+              opacity: 0.68,
+              radius1: 0.66,
+              thickness1: 0.042,
+              radius2: 0,
+              tickCount: 0,
+              sweepArc: 0,
+              sweepFill: 0,
+              expandMode: 0,
+              intensity: 1.26,
+            })
+          );
+          const rim = disableRaycast(new THREE.Mesh(rimGeo, rimMat));
+          rim.position.set(0, b.minY + 0.016, b.centerZ + 0.04);
+          rim.renderOrder = 19;
+          activeGroup.add(rim);
+
           const dotGeo = trackGeo(
             buildStardustPointsGeometry([
-              { pos: [b.w * 0.34, b.minY + b.h * 0.56, b.centerZ + 0.06], phase: 0, size: 15, param: [0, 0, 0] },
+              { pos: [b.w * 0.34, b.minY + b.h * 0.56, b.centerZ + 0.06], phase: 0, size: 12, param: [0, 0, 0] },
             ])
           );
           const dotMat = trackMat(
             createMicroStardustShaderMaterial({
-              coreColor: OPTICAL_PALETTES.cool.core,
-              haloColor: OPTICAL_PALETTES.cool.halo,
-              opacity: 0.95,
-              sizeScale: 26,
-              speed: 0.8,
+              coreColor: OPTICAL_PALETTES.warm.core,
+              haloColor: OPTICAL_PALETTES.warm.halo,
+              opacity: 0.88,
+              sizeScale: 22,
+              speed: 0.65,
               flowMode: 0,
-              intensity: 1.5,
+              intensity: 1.38,
             })
           );
           const dot = disableRaycast(new THREE.Points(dotGeo, dotMat));
@@ -1947,8 +1952,8 @@ export function createPoweredAssetFxRig(
 
           animators.push({
             update(elapsed) {
-              auraRingMat.uniforms.uTime.value = elapsed;
               poolMat.uniforms.uTime.value = elapsed;
+              rimMat.uniforms.uTime.value = elapsed;
               dotMat.uniforms.uTime.value = elapsed;
             },
           });
@@ -1958,97 +1963,308 @@ export function createPoweredAssetFxRig(
 
       case 'network_sensor_light':
       default: {
-        // 12. 照明灯具（3000K 柔羽化光幕 + 地面光池 + 极细光学灯口环）vs 网络 AP/传感（全息雷达外扩双细环 + 精密核心光点）
+        // 12. 严格区分真实物理语义：
+        //     a) 智能灯具（light_* / lamp_* / spotlight / downlight）：纯真实灯光色温/彩光自发光灯口 + 柔羽化真实光束与地面光晕（0 雷达环/0 刻度圈！）
+        //     b) 安防摄像头（camera_* / smart_camera）：镜头前方扇形 FOV 区域扫描光幕 + 亮边扫描线缓缓左右巡检摆动
+        //     c) 路由器 / AP（wifi_* / smart_gateway / network_panel）：向外发射扩散的多层极细 Wi-Fi 信号弧形波纹
+        //     d) 其余传感器：克制极细传感波纹
         const isFixture =
-          asset.id.includes('light') || asset.id.includes('spotlight') || asset.id.includes('downlight');
+          asset.id.includes('light') ||
+          asset.id.includes('lamp') ||
+          asset.id.includes('spotlight') ||
+          asset.id.includes('downlight');
+        const isCamera = asset.id.includes('camera');
+        const isWifiOrNet =
+          asset.id.includes('wifi') ||
+          asset.id === 'smart_gateway' ||
+          asset.id === 'network_panel';
+
         if (isFixture) {
-          const coneH = 0.85;
-          const coneGeo = trackGeo(new THREE.CylinderGeometry(0.055, 0.42, coneH, 32, 1, true));
+          const coneH = 0.88;
+          const topR = Math.max(0.045, Math.min(b.w, b.d) * 0.45);
+          const coneGeo = trackGeo(new THREE.CylinderGeometry(topR, 0.46, coneH, 36, 1, true));
           const coneMat = trackMat(
             createSoftVolumetricConeShaderMaterial({
-              colorA: OPTICAL_PALETTES.warm.halo,
-              colorB: OPTICAL_PALETTES.warm.core,
-              opacity: 0.17,
+              colorA: 0xff9e32,
+              colorB: 0xffecc8,
+              opacity: 0.38,
               shapeMode: 0,
-              fresnelPower: 2.35,
-              intensity: 1.18,
+              fresnelPower: 1.9,
+              intensity: 1.48,
             })
           );
           const cone = disableRaycast(new THREE.Mesh(coneGeo, coneMat));
+          cone.name = 'fx_light_real_beam';
           cone.position.set(0, b.minY - coneH * 0.5, b.centerZ);
           cone.renderOrder = 17;
           activeGroup.add(cone);
 
-          const poolGeo = trackGeo(new THREE.PlaneGeometry(1.06, 1.06));
+          const poolGeo = trackGeo(new THREE.PlaneGeometry(1.18, 1.18));
           poolGeo.rotateX(-Math.PI / 2);
           const poolMat = trackMat(
             createSoftVolumetricConeShaderMaterial({
-              colorA: OPTICAL_PALETTES.warm.halo,
-              colorB: OPTICAL_PALETTES.warm.core,
-              opacity: 0.42,
+              colorA: 0xff9e32,
+              colorB: 0xffecc8,
+              opacity: 0.66,
               shapeMode: 2,
-              falloff: 3.1,
-              intensity: 1.24,
+              falloff: 2.45,
+              intensity: 1.44,
             })
           );
           const pool = disableRaycast(new THREE.Mesh(poolGeo, poolMat));
+          pool.name = 'fx_light_real_pool';
           pool.position.set(0, b.minY - coneH + 0.02, b.centerZ);
           pool.renderOrder = 16;
           activeGroup.add(pool);
 
-          const lensR = Math.max(0.08, Math.min(b.w, b.d) * 0.85);
-          const lensGeo = trackGeo(new THREE.PlaneGeometry(lensR * 2.4, lensR * 2.4));
-          lensGeo.rotateX(-Math.PI / 2);
-          const lensMat = trackMat(
-            createHoloHudRingShaderMaterial({
-              coreColor: OPTICAL_PALETTES.warm.core,
-              haloColor: OPTICAL_PALETTES.warm.halo,
-              opacity: 0.9,
-              radius1: 0.72,
-              thickness1: 0.018,
-              radius2: 0,
-              sweepArc: 1.8,
-              rotSpeed2: 1.2,
-              centerDot: 0.09,
-              expandMode: 0,
-              intensity: 1.48,
+          // 灯口本身纯粹真实自发光柔光面（绝不套全息雷达圆环/刻度圈）
+          const mouthSize = Math.max(0.11, Math.min(b.w, b.d) * 1.18);
+          const mouthGeo = trackGeo(new THREE.PlaneGeometry(mouthSize, mouthSize));
+          mouthGeo.rotateX(-Math.PI / 2);
+          const mouthMat = trackMat(
+            createSoftVolumetricConeShaderMaterial({
+              colorA: 0xffb85c,
+              colorB: 0xfff6e5,
+              opacity: 0.96,
+              shapeMode: 2,
+              falloff: 1.75,
+              intensity: 1.88,
             })
           );
-          const lens = disableRaycast(new THREE.Mesh(lensGeo, lensMat));
-          lens.position.set(0, b.minY + 0.008, b.centerZ);
-          lens.renderOrder = 21;
-          activeGroup.add(lens);
+          const mouth = disableRaycast(new THREE.Mesh(mouthGeo, mouthMat));
+          mouth.name = 'fx_light_real_aperture';
+          mouth.position.set(0, b.minY + 0.005, b.centerZ);
+          mouth.renderOrder = 20;
+          activeGroup.add(mouth);
+
+          // 真实智能可调色温 & 柔和氛围光色序列：2700K 暖黄 -> 4000K 柔白 -> 6000K 冰白 -> 氛围晚霞橙 -> 氛围柔青蓝
+          const lightPaletteStops = [
+            { halo: new THREE.Color(0xff9a2e), core: new THREE.Color(0xffebc4) }, // 2700K 暖黄
+            { halo: new THREE.Color(0xffda94), core: new THREE.Color(0xfff9ec) }, // 4000K 柔白
+            { halo: new THREE.Color(0x8ed6ff), core: new THREE.Color(0xedf8ff) }, // 6000K 冰白
+            { halo: new THREE.Color(0xff7f66), core: new THREE.Color(0xffe2d6) }, // 柔和氛围珊瑚暖光
+            { halo: new THREE.Color(0x5eead4), core: new THREE.Color(0xe6fff9) }, // 柔和氛围清透青光
+          ];
+          const curHalo = new THREE.Color();
+          const curCore = new THREE.Color();
 
           animators.push({
-            update(elapsed) {
+            update(elapsed, _active, mode) {
               coneMat.uniforms.uTime.value = elapsed;
               poolMat.uniforms.uTime.value = elapsed;
-              lensMat.uniforms.uTime.value = elapsed;
+              mouthMat.uniforms.uTime.value = elapsed;
+
+              if (options.showcaseContext) {
+                // 展台运行态平稳柔和轮展 2700K / 4000K / 6000K / 柔和氛围灯光色
+                const count = lightPaletteStops.length;
+                const pos = (elapsed * 0.24) % count;
+                const idxA = Math.floor(pos);
+                const idxB = (idxA + 1) % count;
+                const frac = pos - idxA;
+                const smoothFrac = frac * frac * (3 - 2 * frac);
+                curHalo.copy(lightPaletteStops[idxA].halo).lerp(lightPaletteStops[idxB].halo, smoothFrac);
+                curCore.copy(lightPaletteStops[idxA].core).lerp(lightPaletteStops[idxB].core, smoothFrac);
+              } else if (mode === 'cool') {
+                curHalo.copy(lightPaletteStops[2].halo);
+                curCore.copy(lightPaletteStops[2].core);
+              } else if (mode === 'boost') {
+                curHalo.copy(lightPaletteStops[1].halo);
+                curCore.copy(lightPaletteStops[1].core);
+              } else {
+                curHalo.copy(lightPaletteStops[0].halo);
+                curCore.copy(lightPaletteStops[0].core);
+              }
+
+              coneMat.uniforms.uColorA.value.copy(curHalo);
+              coneMat.uniforms.uColorB.value.copy(curCore);
+              poolMat.uniforms.uColorA.value.copy(curHalo);
+              poolMat.uniforms.uColorB.value.copy(curCore);
+              mouthMat.uniforms.uColorA.value.copy(curHalo);
+              mouthMat.uniforms.uColorB.value.copy(curCore);
+            },
+          });
+        } else if (isCamera) {
+          // 安防摄像头：镜头正前方极细扇形 FOV 区域扫描光幕 + 亮边扫描线，缓缓左右巡检摆动（绝不穿墙）
+          const isCeilingMount = asset.mountType === 'ceiling';
+          const scanRange = options.showcaseContext ? 1.15 : 1.35;
+          const scanWidth = scanRange * 1.32;
+
+          const panPivot = new THREE.Group();
+          panPivot.name = 'fx_camera_fov_pan_pivot';
+          panPivot.position.set(0, b.centerY - b.h * 0.04, b.maxZ + 0.012);
+          activeGroup.add(panPivot);
+
+          // 主水平倾角 FOV 区域扫描扇形光幕（vUv.y = 0 在镜头原点，沿 +Z 延伸，略向下俯视）
+          const fovGeo = trackGeo(new THREE.PlaneGeometry(scanWidth, scanRange));
+          fovGeo.rotateX(Math.PI / 2);
+          // 将平面前移 scanRange/2 使镜头紧贴 vUv.y = 0 起点
+          fovGeo.translate(0, 0, scanRange * 0.5);
+          const fovMat = trackMat(
+            createCameraFovScanShaderMaterial({
+              coreColor: OPTICAL_PALETTES.eco.core,
+              haloColor: OPTICAL_PALETTES.eco.halo,
+              opacity: 0.88,
+              halfFov: 0.56,
+              sweepSpeed: 1.25,
+              veilOpacity: 0.16,
+              intensity: 1.22,
+            })
+          );
+          const fovMesh = disableRaycast(new THREE.Mesh(fovGeo, fovMat));
+          fovMesh.name = 'fx_camera_fov_sheet';
+          fovMesh.rotation.x = isCeilingMount ? 0.58 : 0.24;
+          fovMesh.renderOrder = 21;
+          panPivot.add(fovMesh);
+
+          // 辅垂直极轻视角薄幕（低透明度避免光束过曝，仅增强正面视锥立体层次）
+          const vertFovGeo = trackGeo(new THREE.PlaneGeometry(scanWidth * 0.44, scanRange));
+          vertFovGeo.rotateX(Math.PI / 2);
+          vertFovGeo.rotateZ(Math.PI / 2);
+          vertFovGeo.translate(0, 0, scanRange * 0.5);
+          const vertFovMat = trackMat(
+            createCameraFovScanShaderMaterial({
+              coreColor: OPTICAL_PALETTES.eco.core,
+              haloColor: OPTICAL_PALETTES.eco.halo,
+              opacity: 0.22,
+              halfFov: 0.28,
+              sweepSpeed: 0.85,
+              veilOpacity: 0.08,
+              intensity: 1.05,
+            })
+          );
+          const vertFovMesh = disableRaycast(new THREE.Mesh(vertFovGeo, vertFovMat));
+          vertFovMesh.rotation.x = isCeilingMount ? 0.58 : 0.24;
+          vertFovMesh.renderOrder = 20;
+          panPivot.add(vertFovMesh);
+
+          // 镜头光学工作指示微点
+          const lensDotGeo = trackGeo(
+            buildStardustPointsGeometry([{ pos: [0, 0, 0.008], phase: 0, size: 12, param: [0, 0, 0] }])
+          );
+          const lensDotMat = trackMat(
+            createMicroStardustShaderMaterial({
+              coreColor: OPTICAL_PALETTES.eco.core,
+              haloColor: OPTICAL_PALETTES.eco.halo,
+              opacity: 0.95,
+              sizeScale: 24,
+              speed: 0.9,
+              flowMode: 0,
+              intensity: 1.54,
+            })
+          );
+          const lensDot = disableRaycast(new THREE.Points(lensDotGeo, lensDotMat));
+          lensDot.renderOrder = 22;
+          panPivot.add(lensDot);
+
+          animators.push({
+            update(elapsed, _active, mode) {
+              const speedMult = mode === 'boost' ? 1.4 : 1.0;
+              fovMat.uniforms.uTime.value = elapsed * speedMult;
+              vertFovMat.uniforms.uTime.value = elapsed * speedMult;
+              lensDotMat.uniforms.uTime.value = elapsed;
+              // 镜头扇形光幕缓缓左右来回巡检摆动（±16°，绝不碰后墙）
+              panPivot.rotation.y = Math.sin(elapsed * 0.58 * speedMult) * 0.28;
+            },
+          });
+        } else if (isWifiOrNet) {
+          // 路由器 / AP：向外连续发射扩散的多层极细 Wi-Fi 信号弧形波纹（保留 #416 boost 增强速率）
+          const isCeilingMount = asset.mountType === 'ceiling';
+          const isWallMount = asset.mountType === 'wall' && asset.id !== 'wifi_ac_router';
+          const baseR = Math.max(0.16, footprintR * 1.05);
+          const wifiOpt = deriveOpticalColors(spec.accentColor);
+
+          // 1. 经典扇形向外发射的多层极细 Wi-Fi 弧形信号波
+          const fanSize = baseR * 3.1;
+          const fanGeo = trackGeo(new THREE.PlaneGeometry(fanSize, fanSize * 0.88));
+          const fanMat = trackMat(
+            createWifiSignalArcShaderMaterial({
+              coreColor: wifiOpt.core.getHex(),
+              haloColor: wifiOpt.halo.getHex(),
+              opacity: 0.96,
+              fanMode: 1,
+              halfAngle: 0.94,
+              waveCount: 4,
+              speed: 0.56,
+              thickness: 0.011,
+              intensity: 1.66,
+            })
+          );
+          const fanMesh = disableRaycast(new THREE.Mesh(fanGeo, fanMat));
+          fanMesh.name = 'fx_wifi_signal_arcs';
+          if (isCeilingMount) {
+            // 吸顶 AP 向下发散扇形波纹
+            fanMesh.rotation.z = Math.PI;
+            fanMesh.position.set(0, b.minY - fanSize * 0.42, b.centerZ);
+          } else if (isWallMount) {
+            // 面板 AP 从墙面向室内 +Z 发射扇形波纹
+            fanMesh.rotation.x = Math.PI / 2;
+            fanMesh.position.set(0, b.centerY, b.maxZ + fanSize * 0.42);
+          } else {
+            // 桌面主路由从天线顶部向上/外发射经典 Wi-Fi 扇形波纹
+            fanMesh.position.set(0, b.maxY + fanSize * 0.38, b.centerZ);
+          }
+          fanMesh.renderOrder = 21;
+          activeGroup.add(fanMesh);
+
+          // 2. 水平全向柔和信号涟漪（俯视全景与 45° 视角均一眼可见信号外扩）
+          const rippleGeo = trackGeo(new THREE.PlaneGeometry(baseR * 4.5, baseR * 4.5));
+          rippleGeo.rotateX(-Math.PI / 2);
+          const rippleMat = trackMat(
+            createWifiSignalArcShaderMaterial({
+              coreColor: wifiOpt.core.getHex(),
+              haloColor: wifiOpt.halo.getHex(),
+              opacity: 0.88,
+              fanMode: 0,
+              waveCount: 3,
+              speed: 0.48,
+              thickness: 0.0095,
+              intensity: 1.56,
+            })
+          );
+          const rippleMesh = disableRaycast(new THREE.Mesh(rippleGeo, rippleMat));
+          rippleMesh.name = 'fx_wifi_signal_ripples';
+          rippleMesh.position.set(
+            0,
+            isCeilingMount ? b.minY - 0.014 : b.centerY,
+            isWallMount ? b.maxZ + 0.02 : b.centerZ
+          );
+          rippleMesh.renderOrder = 20;
+          activeGroup.add(rippleMesh);
+
+          animators.push({
+            update(elapsed, _active, mode) {
+              const isBoost = mode === 'boost';
+              const speedMult = isBoost ? 1.48 : 1.0;
+              fanMat.uniforms.uTime.value = elapsed * speedMult;
+              fanMat.uniforms.uOpacity.value = isBoost ? 1.0 : 0.94;
+              fanMat.uniforms.uIntensity.value = isBoost ? 1.88 : 1.66;
+              rippleMat.uniforms.uTime.value = elapsed * speedMult;
+              rippleMat.uniforms.uOpacity.value = isBoost ? 0.98 : 0.86;
+              rippleMat.uniforms.uIntensity.value = isBoost ? 1.82 : 1.56;
             },
           });
         } else {
-          // 网络 AP / 路由器 / 摄像头 / 传感器：极细全息雷达外扩双细环（含清晰扫描弧段与精密核心光点）
-          const isCeilingMount = asset.mountType === 'ceiling';
-          const isWallMount = asset.mountType === 'wall' && asset.id !== 'wifi_ac_router';
-          const waveZ = isWallMount ? b.maxZ + 0.025 : b.centerZ;
-          const baseR = Math.max(0.14, footprintR * 0.92);
-          const radarOpt = deriveOpticalColors(spec.accentColor);
+          // 其余安防/环境传感节点：克制极细传感微脉冲细环 + 中心柔和状态光点
+          const isWallMount = asset.mountType === 'wall';
+          const waveZ = isWallMount ? b.maxZ + 0.022 : b.centerZ;
+          const baseR = Math.max(0.13, footprintR * 0.9);
+          const sensorOpt = deriveOpticalColors(spec.accentColor);
 
-          const waveGeo = trackGeo(new THREE.PlaneGeometry(baseR * 4.6, baseR * 4.6));
-          waveGeo.rotateX(-Math.PI / 2);
+          const waveGeo = trackGeo(new THREE.PlaneGeometry(baseR * 3.8, baseR * 3.8));
+          if (!isWallMount) waveGeo.rotateX(-Math.PI / 2);
           const waveMat = trackMat(
             createHoloHudRingShaderMaterial({
-              coreColor: radarOpt.core.getHex(),
-              haloColor: radarOpt.halo.getHex(),
-              opacity: 0.96,
-              radius1: 0.82,
+              coreColor: sensorOpt.core.getHex(),
+              haloColor: sensorOpt.halo.getHex(),
+              opacity: 0.9,
+              radius1: 0.76,
               thickness1: 0.009,
-              sweepArc: 2.15,
-              rotSpeed2: 1.95,
-              centerDot: 0.038,
+              sweepArc: 0,
+              rotSpeed2: 0,
+              centerDot: 0.04,
               expandMode: 1,
               expandSpeed: 0.44,
-              intensity: 1.66,
+              intensity: 1.52,
             })
           );
           const waveMesh = disableRaycast(new THREE.Mesh(waveGeo, waveMat));
@@ -2056,47 +2272,30 @@ export function createPoweredAssetFxRig(
           waveMesh.renderOrder = 20;
           activeGroup.add(waveMesh);
 
-          const reticleGeo = trackGeo(new THREE.PlaneGeometry(baseR * 2.5, baseR * 2.5));
-          reticleGeo.rotateX(-Math.PI / 2);
-          const reticleMat = trackMat(
-            createHoloHudRingShaderMaterial({
-              coreColor: radarOpt.core.getHex(),
-              haloColor: radarOpt.halo.getHex(),
-              opacity: 0.86,
-              radius1: 0.78,
-              thickness1: 0.0085,
-              radius2: 0.54,
-              thickness2: 0.007,
-              tickCount: 24,
-              tickDuty: 0.34,
-              rotSpeed1: -0.42,
-              rotSpeed2: 2.35,
-              sweepArc: 1.65,
-              sweepFill: 0.12,
-              centerDot: 0.042,
-              expandMode: 0,
-              intensity: 1.6,
+          const glowGeo = trackGeo(new THREE.PlaneGeometry(baseR * 1.6, baseR * 1.6));
+          if (!isWallMount) glowGeo.rotateX(-Math.PI / 2);
+          const glowMat = trackMat(
+            createSoftVolumetricConeShaderMaterial({
+              colorA: sensorOpt.halo.getHex(),
+              colorB: sensorOpt.core.getHex(),
+              opacity: 0.24,
+              shapeMode: 2,
+              falloff: 3.4,
+              intensity: 1.16,
             })
           );
-          const reticleMesh = disableRaycast(new THREE.Mesh(reticleGeo, reticleMat));
-          reticleMesh.position.set(
-            0,
-            isCeilingMount ? b.minY - 0.014 : isWallMount ? b.centerY : b.maxY + 0.018,
-            isWallMount ? b.maxZ + 0.014 : b.centerZ
-          );
-          reticleMesh.renderOrder = 21;
-          activeGroup.add(reticleMesh);
+          const glowMesh = disableRaycast(new THREE.Mesh(glowGeo, glowMat));
+          glowMesh.position.set(0, b.centerY, isWallMount ? b.maxZ + 0.012 : b.centerZ);
+          glowMesh.renderOrder = 19;
+          activeGroup.add(glowMesh);
 
           animators.push({
             update(elapsed, _active, mode) {
               const isBoost = mode === 'boost';
               const speedMult = isBoost ? 1.45 : 1.0;
               waveMat.uniforms.uTime.value = elapsed * speedMult;
-              waveMat.uniforms.uOpacity.value = isBoost ? 1.0 : 0.92;
-              waveMat.uniforms.uIntensity.value = isBoost ? 1.84 : 1.66;
-              reticleMat.uniforms.uTime.value = elapsed * speedMult;
-              reticleMat.uniforms.uOpacity.value = isBoost ? 0.98 : 0.86;
-              reticleMat.uniforms.uIntensity.value = isBoost ? 1.76 : 1.6;
+              waveMat.uniforms.uIntensity.value = isBoost ? 1.76 : 1.52;
+              glowMat.uniforms.uTime.value = elapsed * speedMult;
             },
           });
         }
