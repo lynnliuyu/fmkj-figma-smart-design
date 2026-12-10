@@ -76,7 +76,7 @@ export function computeCinemaCameraPose(
         pos: options.overviewOverride.pos.clone(),
         target: options.overviewOverride.target.clone(),
         fov: options.overviewOverride.fov,
-        durationMs: 920,
+        durationMs: 1200,
       };
     }
     const dist = span * 1.62;
@@ -84,7 +84,7 @@ export function computeCinemaCameraPose(
       pos: new THREE.Vector3(cx + dist * 0.65, dist * 0.72, cz + dist * 0.74),
       target: new THREE.Vector3(cx - span * 0.1, 0.24, cz + span * 0.04),
       fov: 32,
-      durationMs: 920,
+      durationMs: 1200,
     };
   }
 
@@ -99,7 +99,7 @@ export function computeCinemaCameraPose(
     const target = new THREE.Vector3(tx - 0.15, 0.58, tz + 0.05);
     // 黄金建筑俯角完整呈现弧形沙发、单椅、圆茶几、75寸壁挂电视、空气净化器与餐岛纵深
     const pos = new THREE.Vector3(tx + 5.1, 6.7, tz + 5.3);
-    return { pos, target, fov: 35, durationMs: 980 };
+    return { pos, target, fov: 35, durationMs: 1280 };
   }
 
   if (preset === 'master_mood') {
@@ -110,7 +110,7 @@ export function computeCinemaCameraPose(
     // 焦点向主卧大床中心微调，拉出建筑画册式呼吸感，完整收容双人床、双侧床头柜、飘窗与主卫套房
     const target = new THREE.Vector3(master.x + 0.65, 0.56, master.z - 0.25);
     const pos = new THREE.Vector3(master.x + 5.3, 7.3, master.z + 5.1);
-    return { pos, target, fov: 35, durationMs: 980 };
+    return { pos, target, fov: 35, durationMs: 1280 };
   }
 
   // kitchen_bath: 厨卫特写
@@ -126,7 +126,7 @@ export function computeCinemaCameraPose(
   const target = new THREE.Vector3(tx + 0.2, 0.72, tz - 0.3);
   // 从东南开放餐岛侧高位俯瞰，正对双开门冰箱正面、超薄烟机光锥与公卫/主卫智能洁具，零背墙遮挡
   const pos = new THREE.Vector3(tx + 4.9, 7.5, tz + 5.6);
-  return { pos, target, fov: 36, durationMs: 980 };
+  return { pos, target, fov: 36, durationMs: 1280 };
 }
 
 /**

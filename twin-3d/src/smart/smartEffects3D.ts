@@ -71,8 +71,93 @@ export interface RoomShadowBudget {
 
 export interface SmartEffectsControllerOptions {
   qualityTier?: RoomShadowQualityTier;
-  /** 官网展厅极致性能模式：禁用 PointLight 立方体阴影遍、核心大房间池化点光源、跳过永久隐藏的旧版底网/贴花/踢脚线 */
+  /** 官网展厅极致性能模式：禁用 PointLight 立方体阴影遍、核心大房间池化点光源、跳过永久隐藏的旧版底网/贴花 */
   heroMode?: boolean;
+}
+
+/**
+ * 全屋无主灯光学统一单一常量配置（Issue #397 项 9）：
+ * - 全屋防眩筒灯严格垂直向下（tiltRad = 0），统一 18° 半光束角（36° 全角）与 0.72 柔边羽化；
+ * - 磁吸轨道射灯严格垂直向下（tiltRad = 0，彻底消除左右歪斜三角），统一 14° 半光束角（28° 全角）与 0.68 柔边羽化。
+ */
+export const DOWNLIGHT_BEAM_SPEC = {
+  tiltRad: 0,
+  halfAngleRad: THREE.MathUtils.degToRad(18),
+  penumbra: 0.72,
+  apertureTopRadiusM: 0.02,
+  poolRadiusFactor: 1.22,
+} as const;
+
+export const SPOTLIGHT_BEAM_SPEC = {
+  tiltRad: 0,
+  halfAngleRad: THREE.MathUtils.degToRad(14),
+  penumbra: 0.68,
+  apertureTopRadiusM: 0.015,
+  poolRadiusFactor: 1.26,
+} as const;
+
+/**
+ * 3D 动效柔化时长单一常量配置（Issue #397 项 4）：
+ * - 灯光与模式渐变 ≥ 1.2s（1.35s easeInOutCubic）
+ * - 电动窗帘静音开合 ≥ 3.0s（3.2s easeInOutCubic）
+ * - 特效淡入淡出 ≥ 1.2s（1.25s 平滑过渡）
+ */
+export const LIGHT_TRANSITION_DURATION_SEC = 1.35;
+export const CURTAIN_TRANSITION_DURATION_SEC = 3.2;
+export const FX_FADE_DURATION_SEC = 1.25;
+
+export function easeInOutCubic(t: number): number {
+  const x = Math.max(0, Math.min(1, t));
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+interface ScalarEaseTrack {
+  from: number;
+  to: number;
+  current: number;
+  elapsed: number;
+  duration: number;
+}
+
+function createScalarEaseTrack(initial = 0, duration = LIGHT_TRANSITION_DURATION_SEC): ScalarEaseTrack {
+  return {
+    from: initial,
+    to: initial,
+    current: initial,
+    elapsed: duration,
+    duration,
+  };
+}
+
+function stepScalarEaseTrack(
+  track: ScalarEaseTrack,
+  target: number,
+  dtSec: number,
+  durationSec: number,
+  snapImmediate: boolean
+): number {
+  if (snapImmediate) {
+    track.from = target;
+    track.to = target;
+    track.current = target;
+    track.elapsed = durationSec;
+    track.duration = durationSec;
+    return target;
+  }
+  if (Math.abs(target - track.to) > 1e-4) {
+    track.from = track.current;
+    track.to = target;
+    track.elapsed = 0;
+    track.duration = Math.max(0.05, durationSec);
+  }
+  if (track.elapsed < track.duration) {
+    track.elapsed = Math.min(track.duration, track.elapsed + Math.max(0, dtSec));
+    const u = easeInOutCubic(track.elapsed / track.duration);
+    track.current = track.from + (track.to - track.from) * u;
+  } else {
+    track.current = track.to;
+  }
+  return track.current;
 }
 
 /**
@@ -768,17 +853,17 @@ function createLinearWashTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
-/** 防眩筒射灯克制光学圆台渐变贴图（顶口按真实灯口半径柔亮出光 -> 向下自然衰减，杜绝尖点起始） */
+/** 防眩筒射灯克制光学圆台渐变贴图（顶口按真实灯口半径柔亮出光 -> 柔边羽化自然衰减，彻底消除生硬纸筒边） */
 function createDownlightBeamTexture(): THREE.CanvasTexture | null {
   const created = createCanvas2D(64, 256);
   if (!created) return null;
   const { canvas, ctx } = created;
 
   const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
-  vGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.56)');
-  vGrad.addColorStop(0.14, 'rgba(255, 255, 255, 0.44)');
-  vGrad.addColorStop(0.42, 'rgba(255, 255, 255, 0.2)');
-  vGrad.addColorStop(0.74, 'rgba(255, 255, 255, 0.055)');
+  vGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.34)');
+  vGrad.addColorStop(0.16, 'rgba(255, 255, 255, 0.24)');
+  vGrad.addColorStop(0.46, 'rgba(255, 255, 255, 0.1)');
+  vGrad.addColorStop(0.78, 'rgba(255, 255, 255, 0.022)');
   vGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
   ctx.fillStyle = vGrad;
   ctx.fillRect(0, 0, 64, 256);
@@ -1525,6 +1610,7 @@ interface RoomLightRig {
   ceilingHaloMesh: THREE.Mesh | null;
   ceilingHaloMat: THREE.MeshBasicMaterial | null;
   targetFactor: number;
+  levelTrack: ScalarEaseTrack;
   currentIntensity: number;
   currentPoolOpacity: number;
   currentHaloOpacity: number;
@@ -1545,6 +1631,7 @@ interface CurtainRig {
   moonlightMat: THREE.MeshBasicMaterial | null;
   bottomYmm: number;
   fullHeightMm: number;
+  openTrack: ScalarEaseTrack;
   currentOpenPercent: number;
   currentMoonOpacity: number;
 }
@@ -1887,6 +1974,7 @@ interface ArchLightStripRig {
   washMat: THREE.MeshBasicMaterial | null;
   segments: ArchLightStripSegment[];
   accentLights: ArchLightStripAccentLight[];
+  levelTrack: ScalarEaseTrack;
   currentLevel: number;
   currentColor: THREE.Color;
 }
@@ -1900,6 +1988,7 @@ interface NoMainRoomRig {
   spotPoolMat: THREE.MeshBasicMaterial | null;
   beamMeshes: THREE.Mesh[];
   poolMeshes: THREE.Mesh[];
+  levelTrack: ScalarEaseTrack;
   currentLevel: number;
   currentColor: THREE.Color;
 }
@@ -2800,6 +2889,7 @@ export function createSmartEffectsController(
       ceilingHaloMesh,
       ceilingHaloMat,
       targetFactor: 0,
+      levelTrack: createScalarEaseTrack(0, LIGHT_TRANSITION_DURATION_SEC),
       currentIntensity: 0,
       currentPoolOpacity: 0,
       currentHaloOpacity: 0,
@@ -2978,6 +3068,7 @@ export function createSmartEffectsController(
       moonlightMat,
       bottomYmm,
       fullHeightMm,
+      openTrack: createScalarEaseTrack(35, CURTAIN_TRANSITION_DURATION_SEC),
       currentOpenPercent: 35,
       currentMoonOpacity: 0,
     });
@@ -5260,6 +5351,7 @@ export function createSmartEffectsController(
       washMat,
       segments: [],
       accentLights: [],
+      levelTrack: createScalarEaseTrack(0, LIGHT_TRANSITION_DURATION_SEC),
       currentLevel: 0,
       currentColor: new THREE.Color(initHex),
     };
@@ -6136,11 +6228,18 @@ export function createSmartEffectsController(
     const beamMeshes: THREE.Mesh[] = [];
     const poolMeshes: THREE.Mesh[] = [];
 
-    const addDownlight = (xMm: number, yMm: number, beamRadiusM = 0.56, poolRadiusM = 0.68) => {
+    const addDownlight = (xMm: number, yMm: number) => {
       const x = mm(xMm);
       const z = mm(yMm);
       const unit = new THREE.Group();
       unit.position.set(x, ceilY, z);
+      unit.rotation.set(DOWNLIGHT_BEAM_SPEC.tiltRad, 0, 0);
+      unit.userData = {
+        fixtureKind: 'downlight',
+        tiltRad: DOWNLIGHT_BEAM_SPEC.tiltRad,
+        halfAngleRad: DOWNLIGHT_BEAM_SPEC.halfAngleRad,
+        penumbra: DOWNLIGHT_BEAM_SPEC.penumbra,
+      };
 
       const bezel = new THREE.Mesh(downlightBezelGeo, downlightTrimMat);
       unit.add(bezel);
@@ -6153,17 +6252,40 @@ export function createSmartEffectsController(
 
       const hit = new THREE.Mesh(downlightHitGeo, invisibleHitMat);
       unit.add(hit);
-      roomGrp.add(unit);
-
+      // 全屋筒灯统一按 DOWNLIGHT_BEAM_SPEC 单一常量派生垂直光束半径与地面光斑（同高同斑、零歪斜）
       const dropH = Math.max(1.1, ceilY - floorY - 0.12);
+      const apertureTopR = DOWNLIGHT_BEAM_SPEC.apertureTopRadiusM;
+      const beamRadiusM = clamp(
+        apertureTopR + Math.tan(DOWNLIGHT_BEAM_SPEC.halfAngleRad) * dropH,
+        0.34,
+        0.64
+      );
+      const poolRadiusM = beamRadiusM * DOWNLIGHT_BEAM_SPEC.poolRadiusFactor;
+      unit.rotation.set(DOWNLIGHT_BEAM_SPEC.tiltRad, 0, 0);
+      unit.userData = {
+        ...unit.userData,
+        beamKind: 'downlight',
+        tiltRad: DOWNLIGHT_BEAM_SPEC.tiltRad,
+        halfAngleRad: DOWNLIGHT_BEAM_SPEC.halfAngleRad,
+        penumbra: DOWNLIGHT_BEAM_SPEC.penumbra,
+        beamRadiusM,
+        poolRadiusM,
+      };
+      roomGrp.add(unit);
       if (beamMat) {
-        // 截头圆锥台（顶口半径 0.020m 对齐极简无边框筒灯真实出光口，不从尖点起始）
-        const apertureTopR = 0.02;
         const frustumGeo = trackGeo(
-          new THREE.CylinderGeometry(apertureTopR, beamRadiusM, dropH, 20, 1, true)
+          new THREE.CylinderGeometry(apertureTopR, beamRadiusM, dropH, 24, 1, true)
         );
         const coneMesh = new THREE.Mesh(frustumGeo, beamMat);
         coneMesh.position.set(x, ceilY - 0.006 - dropH * 0.5, z);
+        coneMesh.rotation.set(DOWNLIGHT_BEAM_SPEC.tiltRad, 0, 0);
+        coneMesh.userData = {
+          beamKind: 'downlight',
+          tiltRad: DOWNLIGHT_BEAM_SPEC.tiltRad,
+          halfAngleRad: DOWNLIGHT_BEAM_SPEC.halfAngleRad,
+          penumbra: DOWNLIGHT_BEAM_SPEC.penumbra,
+          beamRadiusM,
+        };
         coneMesh.renderOrder = 3;
         coneMesh.raycast = () => {};
         coneMesh.visible = false;
@@ -6175,6 +6297,10 @@ export function createSmartEffectsController(
         const pMesh = new THREE.Mesh(pGeo, spotPoolMat);
         pMesh.rotation.x = -Math.PI / 2;
         pMesh.position.set(x, floorY, z);
+        pMesh.userData = {
+          poolKind: 'downlight',
+          poolRadiusM,
+        };
         pMesh.renderOrder = 4;
         pMesh.raycast = () => {};
         pMesh.visible = false;
@@ -6213,8 +6339,15 @@ export function createSmartEffectsController(
       const trackHit = new THREE.Mesh(trackHitGeo, invisibleHitMat);
       trackGrp.add(trackHit);
 
-      // 微型嵌入式轨道射灯头（带轻微倾角与柔光锥）
+      // 磁吸轨道射灯头统一按 SPOTLIGHT_BEAM_SPEC 垂直向下（tiltRad = 0），彻底杜绝左右歪斜光锥
       const headDropH = Math.max(0.95, ceilY - poolElevM - 0.12);
+      const spotTopR = SPOTLIGHT_BEAM_SPEC.apertureTopRadiusM;
+      const spotBottomR = clamp(
+        spotTopR + Math.tan(SPOTLIGHT_BEAM_SPEC.halfAngleRad) * headDropH,
+        0.28,
+        0.54
+      );
+      const spotPoolDiameterM = spotBottomR * SPOTLIGHT_BEAM_SPEC.poolRadiusFactor * 2;
       for (let i = 0; i < spotCount; i++) {
         const t = spotCount === 1 ? 0 : -0.38 + (0.76 * i) / (spotCount - 1);
         const localX = t * lenM;
@@ -6226,21 +6359,35 @@ export function createSmartEffectsController(
 
         const headTilt = new THREE.Group();
         headTilt.position.y = -0.018;
-        const tiltRad = i % 2 === 0 ? 0.14 : -0.14;
+        const tiltRad = SPOTLIGHT_BEAM_SPEC.tiltRad;
         headTilt.rotation.x = tiltRad;
+        headTilt.userData = {
+          beamKind: 'spotlight',
+          tiltRad: SPOTLIGHT_BEAM_SPEC.tiltRad,
+          halfAngleRad: SPOTLIGHT_BEAM_SPEC.halfAngleRad,
+          penumbra: SPOTLIGHT_BEAM_SPEC.penumbra,
+          beamRadiusM: spotBottomR,
+          poolRadiusM: spotPoolDiameterM * 0.5,
+        };
         const body = new THREE.Mesh(trackHeadBodyGeo, trackRailMat);
         headTilt.add(body);
         const headLens = new THREE.Mesh(downlightLensGeo, lensMat);
         headLens.position.y = -0.0195;
         headTilt.add(headLens);
 
-        // 截头圆锥台光束直接挂载在射灯头灯口处（顶口半径 0.015m 贴合微型射灯口径，不从尖点起始）
         if (beamMat) {
           const spotFrustumGeo = trackGeo(
-            new THREE.CylinderGeometry(0.015, 0.42, headDropH, 20, 1, true)
+            new THREE.CylinderGeometry(spotTopR, spotBottomR, headDropH, 24, 1, true)
           );
           const spotBeamMesh = new THREE.Mesh(spotFrustumGeo, beamMat);
           spotBeamMesh.position.set(0, -0.0195 - headDropH * 0.5, 0);
+          spotBeamMesh.userData = {
+            beamKind: 'spotlight',
+            tiltRad: SPOTLIGHT_BEAM_SPEC.tiltRad,
+            halfAngleRad: SPOTLIGHT_BEAM_SPEC.halfAngleRad,
+            penumbra: SPOTLIGHT_BEAM_SPEC.penumbra,
+            beamRadiusM: spotBottomR,
+          };
           spotBeamMesh.renderOrder = 3;
           spotBeamMesh.raycast = () => {};
           spotBeamMesh.visible = false;
@@ -6251,14 +6398,17 @@ export function createSmartEffectsController(
         headHolder.add(headTilt);
         trackGrp.add(headHolder);
 
-        const tiltShift = Math.sin(tiltRad) * headDropH;
-        const worldX = mm(cxMm) + (axis === 'x' ? localX : tiltShift);
-        const worldZ = mm(cyMm) + (axis === 'z' ? localX : tiltShift);
+        const worldX = mm(cxMm) + (axis === 'x' ? localX : 0);
+        const worldZ = mm(cyMm) + (axis === 'z' ? localX : 0);
         if (spotPoolMat) {
-          const pGeo = trackGeo(new THREE.PlaneGeometry(1.18, 1.18));
+          const pGeo = trackGeo(new THREE.PlaneGeometry(spotPoolDiameterM, spotPoolDiameterM));
           const pMesh = new THREE.Mesh(pGeo, spotPoolMat);
           pMesh.rotation.x = -Math.PI / 2;
           pMesh.position.set(worldX, poolElevM, worldZ);
+          pMesh.userData = {
+            poolKind: 'spotlight',
+            poolRadiusM: spotPoolDiameterM * 0.5,
+          };
           pMesh.renderOrder = 4;
           pMesh.raycast = () => {};
           pMesh.visible = false;
@@ -6275,22 +6425,20 @@ export function createSmartEffectsController(
     const alongX = spanXmm >= spanYmm;
 
     if (rm.type === 'living' || rm.type === 'living_dining') {
-      // 客厅：双平行极简嵌入式磁吸轨道 + 2 枚边角防眩筒射灯
       const trackLen = Math.min(2600, (alongX ? spanXmm : spanYmm) * 0.56);
       const offsetMm = Math.min(820, (alongX ? spanYmm : spanXmm) * 0.22);
       if (alongX) {
         addMagneticTrack(cxMm, cyMm - offsetMm, trackLen, 'x', 2);
         addMagneticTrack(cxMm, cyMm + offsetMm, trackLen, 'x', 2);
-        addDownlight(cxMm - trackLen * 0.48, cyMm, 0.52, 0.65);
-        addDownlight(cxMm + trackLen * 0.48, cyMm, 0.52, 0.65);
+        addDownlight(cxMm - trackLen * 0.48, cyMm);
+        addDownlight(cxMm + trackLen * 0.48, cyMm);
       } else {
         addMagneticTrack(cxMm - offsetMm, cyMm, trackLen, 'z', 2);
         addMagneticTrack(cxMm + offsetMm, cyMm, trackLen, 'z', 2);
-        addDownlight(cxMm, cyMm - trackLen * 0.48, 0.52, 0.65);
-        addDownlight(cxMm, cyMm + trackLen * 0.48, 0.52, 0.65);
+        addDownlight(cxMm, cyMm - trackLen * 0.48);
+        addDownlight(cxMm, cyMm + trackLen * 0.48);
       }
     } else if (rm.type === 'dining') {
-      // 餐厅：正对餐桌/岛台的极简一字嵌入式磁吸轨道 + 餐桌重点洗光光斑
       const diningItem = compiled.resolvedItems.find(
         (i) =>
           i.spec.roomId === rm.id &&
@@ -6302,7 +6450,6 @@ export function createSmartEffectsController(
         diningItem && Math.abs(Math.sin(diningItem.rotationRad)) > 0.7 ? 'z' : 'x';
       addMagneticTrack(tx, ty, 1750, dAxis, 3, floorY);
     } else if (rm.type === 'master_bedroom' || rm.type === 'bedroom') {
-      // 卧室：床尾通道磁吸轨道（避开枕头防眩光）+ 床头两侧防眩洗墙筒射灯
       const bed = compiled.resolvedItems.find(
         (i) => i.spec.roomId === rm.id && (i.asset.id === 'bed_double' || i.asset.id === 'bed_single')
       );
@@ -6315,22 +6462,17 @@ export function createSmartEffectsController(
         const railY = bed.yMm + cosR * footShift;
         addMagneticTrack(railX, railY, Math.min(2050, bed.size.width * 1.05), bedAxis, 2);
 
-        // 床头两侧防眩筒射灯（温和洗墙）
         const sideHalf = bed.size.width * 0.44;
         const headDepth = 360;
         const rightVecX = cosR;
         const rightVecY = -sinR;
         addDownlight(
           bed.xMm + sinR * headDepth - rightVecX * sideHalf,
-          bed.yMm + cosR * headDepth - rightVecY * sideHalf,
-          0.42,
-          0.54
+          bed.yMm + cosR * headDepth - rightVecY * sideHalf
         );
         addDownlight(
           bed.xMm + sinR * headDepth + rightVecX * sideHalf,
-          bed.yMm + cosR * headDepth + rightVecY * sideHalf,
-          0.42,
-          0.54
+          bed.yMm + cosR * headDepth + rightVecY * sideHalf
         );
       } else {
         addMagneticTrack(cxMm, cyMm, Math.min(1800, spanXmm * 0.55), alongX ? 'x' : 'z', 2);
@@ -6338,19 +6480,18 @@ export function createSmartEffectsController(
     } else if (rm.type === 'study') {
       const trackLen = Math.min(1650, (alongX ? spanXmm : spanYmm) * 0.52);
       addMagneticTrack(cxMm, cyMm, trackLen, alongX ? 'x' : 'z', 2);
-      addDownlight(cxMm + (alongX ? 0 : 480), cyMm + (alongX ? 480 : 0), 0.46, 0.56);
+      addDownlight(cxMm + (alongX ? 0 : 480), cyMm + (alongX ? 480 : 0));
     } else {
-      // 厨房 / 卫浴 / 玄关 / 过道：对称防眩深杯嵌入式筒灯阵列
       const dx = Math.min(580, spanXmm * 0.24);
       const dy = Math.min(580, spanYmm * 0.24);
       if (rm.areaSqm >= 4.2) {
-        addDownlight(cxMm - dx, cyMm - dy, 0.44, 0.54);
-        addDownlight(cxMm + dx, cyMm - dy, 0.44, 0.54);
-        addDownlight(cxMm - dx, cyMm + dy, 0.44, 0.54);
-        addDownlight(cxMm + dx, cyMm + dy, 0.44, 0.54);
+        addDownlight(cxMm - dx, cyMm - dy);
+        addDownlight(cxMm + dx, cyMm - dy);
+        addDownlight(cxMm - dx, cyMm + dy);
+        addDownlight(cxMm + dx, cyMm + dy);
       } else {
-        addDownlight(cxMm - (alongX ? dx : 0), cyMm - (alongX ? 0 : dy), 0.4, 0.5);
-        addDownlight(cxMm + (alongX ? dx : 0), cyMm + (alongX ? 0 : dy), 0.4, 0.5);
+        addDownlight(cxMm - (alongX ? dx : 0), cyMm - (alongX ? 0 : dy));
+        addDownlight(cxMm + (alongX ? dx : 0), cyMm + (alongX ? 0 : dy));
       }
     }
 
@@ -6363,8 +6504,9 @@ export function createSmartEffectsController(
       spotPoolMat,
       beamMeshes,
       poolMeshes,
+      levelTrack: createScalarEaseTrack(0, LIGHT_TRANSITION_DURATION_SEC),
       currentLevel: 0,
-      currentColor: new THREE.Color(0xffdfa8),
+      currentColor: new THREE.Color(0xffdba8),
     });
   }
 
@@ -7274,6 +7416,7 @@ export function createSmartEffectsController(
   const roomLightStats = new Map<string, { count: number; sumB: number; sumK: number }>();
 
   let initialized = false;
+  const baseboardTrack = createScalarEaseTrack(0, LIGHT_TRANSITION_DURATION_SEC);
 
   const update = (
     state: SmartHomeState,
@@ -7308,8 +7451,8 @@ export function createSmartEffectsController(
     }
     const isFirstFrame = !initialized;
     const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
-    const lerpFast = initialized ? expLerpFactor(10, dtSec) : 1;
-    const lerpSmooth = initialized ? expLerpFactor(6.5, dtSec) : 1;
+    const lerpFast = initialized ? expLerpFactor(4.5, dtSec) : 1;
+    const lerpSmooth = initialized ? expLerpFactor(2.4, dtSec) : 1;
     initialized = true;
 
     const isNight = theme === 'night';
@@ -7334,12 +7477,32 @@ export function createSmartEffectsController(
     void chevronAmber;
 
     // -----------------------------------------------------------------------
-    // 4. 踢脚线灯带已按需求移除，3D 层永久隐藏（保留对象以兼容历史协议）
+    // 4. 2700K 极克制踢脚线低位微光（与吊顶灯槽/筒射灯/洗墙光形成 4 层无主灯纵深层次）
     // -----------------------------------------------------------------------
-    baseboardGroup.visible = false;
-    void baseboardMat;
-    void baseboardWashMat;
-    void baseboardSegments;
+    const targetBaseboardLevel =
+      state.baseboardStrip.on && isDark ? clamp(state.baseboardStrip.brightness / 100, 0, 1) : 0;
+    const curBaseboard = stepScalarEaseTrack(
+      baseboardTrack,
+      targetBaseboardLevel,
+      dtSec,
+      LIGHT_TRANSITION_DURATION_SEC,
+      isFirstFrame
+    );
+    const baseboardVisible = curBaseboard > 0.008;
+    baseboardGroup.visible = baseboardVisible;
+    if (baseboardVisible) {
+      baseboardMat.color.setHex(0xffc685);
+      baseboardMat.opacity = clamp(curBaseboard * (isNight ? 0.34 : 0.2), 0, 0.4);
+      if (baseboardWashMat) {
+        baseboardWashMat.color.setHex(0xffb870);
+        baseboardWashMat.opacity = clamp(curBaseboard * (isNight ? 0.16 : 0.09), 0, 0.22);
+      }
+      for (const seg of baseboardSegments) {
+        const hiddenByCut = cutWallIds.has(seg.wallId) && seg.stripTopMm > cutHeightMm;
+        seg.stripMesh.visible = !hiddenByCut;
+        if (seg.washMesh) seg.washMesh.visible = !hiddenByCut;
+      }
+    }
 
     // -----------------------------------------------------------------------
     // 5. 分房间实时照明与柔光晕（单次遍历预聚合，零每帧 .filter()/.reduce() 分配）
@@ -7359,43 +7522,39 @@ export function createSmartEffectsController(
     }
 
     const isNoMainMode = state.lightingDesignMode === 'no_main_light';
-    const lightThemeFactor = isNight ? 4.4 : isSunset ? 1.25 : isMist ? 0.36 : 0.18;
+    // 暗夜无主灯主次层次：收敛过曝峰值（2.85），让 2700K-3000K 暖光精准点亮活动区而不过曝发白
+    const lightThemeFactor = isNight ? 2.85 : isSunset ? 1.15 : isMist ? 0.36 : 0.18;
     const poolThemeFactor =
-      (isNight ? 0.52 : isSunset ? 0.24 : isMist ? 0.08 : 0.04) * (isNoMainMode ? 0.68 : 1);
-    const haloThemeFactor = isNoMainMode ? 0 : isNight ? 0.84 : isSunset ? 0.42 : 0.18;
+      (isNight ? 0.38 : isSunset ? 0.2 : isMist ? 0.08 : 0.04) * (isNoMainMode ? 0.62 : 1);
+    const haloThemeFactor = isNoMainMode ? 0 : isNight ? 0.72 : isSunset ? 0.38 : 0.18;
 
     for (const rig of roomLightRigs) {
       const stats = roomLightStats.get(rig.roomId);
 
       let targetFactor = 0;
-      let targetHex = 0xffcf94;
+      let targetHex = 0xffdba8;
       if (stats && stats.count > 0) {
         targetFactor = stats.sumB / stats.count / 100;
         targetHex = kelvinToHex(stats.sumK / stats.count);
       }
 
-      const targetIntensity = 2.65 * targetFactor * lightThemeFactor;
-      const targetPoolOp = targetFactor * poolThemeFactor * (rig.pointLight ? 1 : 1.24);
-      const targetHaloOp = targetFactor * haloThemeFactor;
-
-      rig.currentIntensity = THREE.MathUtils.lerp(
-        rig.currentIntensity,
-        targetIntensity,
-        lerpSmooth
+      const smoothedFactor = stepScalarEaseTrack(
+        rig.levelTrack,
+        targetFactor,
+        dtSec,
+        LIGHT_TRANSITION_DURATION_SEC,
+        isFirstFrame
       );
-      rig.currentPoolOpacity = THREE.MathUtils.lerp(
-        rig.currentPoolOpacity,
-        targetPoolOp,
-        lerpSmooth
-      );
-      rig.currentHaloOpacity = THREE.MathUtils.lerp(
-        rig.currentHaloOpacity,
-        targetHaloOp,
-        lerpSmooth
-      );
+      rig.currentIntensity = 2.65 * smoothedFactor * lightThemeFactor;
+      rig.currentPoolOpacity = smoothedFactor * poolThemeFactor * (rig.pointLight ? 1 : 1.18);
+      rig.currentHaloOpacity = smoothedFactor * haloThemeFactor;
 
       tmpColorA.setHex(targetHex);
-      rig.currentColor.lerp(tmpColorA, lerpSmooth);
+      if (isFirstFrame) {
+        rig.currentColor.copy(tmpColorA);
+      } else {
+        rig.currentColor.lerp(tmpColorA, lerpSmooth);
+      }
 
       rig.targetFactor = targetFactor;
       if (rig.pointLight) {
@@ -7472,10 +7631,12 @@ export function createSmartEffectsController(
       curtain.rootGroup.visible = true;
 
       const targetOpen = clamp(cState.openPercent, 0, 100);
-      curtain.currentOpenPercent = THREE.MathUtils.lerp(
-        curtain.currentOpenPercent,
+      curtain.currentOpenPercent = stepScalarEaseTrack(
+        curtain.openTrack,
         targetOpen,
-        lerpSmooth
+        dtSec,
+        CURTAIN_TRANSITION_DURATION_SEC,
+        isFirstFrame
       );
       const openFrac = curtain.currentOpenPercent / 100;
       const wingScaleX = 1.0 - openFrac * 0.82;
@@ -7484,14 +7645,14 @@ export function createSmartEffectsController(
       const drapeColorHex =
         curtain.roomType === 'master_bedroom'
           ? isNight
-            ? 0xd6cabd
+            ? 0x6f6963
             : 0xeae0d3
           : curtain.roomType === 'bedroom' || curtain.roomType === 'study'
             ? isNight
-              ? 0xcbd5d0
+              ? 0x656c69
               : 0xe0e8e3
             : isNight
-              ? 0xded9d0
+              ? 0x736f6a
               : 0xf4efe8;
       curtain.drapeMat.color.setHex(drapeColorHex);
 
@@ -8486,19 +8647,29 @@ export function createSmartEffectsController(
     for (const s of state.lightStrips) {
       stripStateById.set(s.id, s);
     }
-    const stripEmissiveGain = isNight ? 3.2 : isSunset ? 1.95 : isMist ? 0.96 : 0.68;
-    const stripBloomGain = isNight ? 0.56 : isSunset ? 0.38 : isMist ? 0.19 : 0.14;
-    const stripWashGain = isNight ? 0.72 : isSunset ? 0.48 : isMist ? 0.22 : 0.16;
-    const stripLightGain = isNight ? 1.65 : isSunset ? 0.65 : isMist ? 0.22 : 0.12;
+    const stripEmissiveGain = isNight ? 2.45 : isSunset ? 1.75 : isMist ? 0.96 : 0.68;
+    const stripBloomGain = isNight ? 0.44 : isSunset ? 0.34 : isMist ? 0.19 : 0.14;
+    const stripWashGain = isNight ? 0.58 : isSunset ? 0.42 : isMist ? 0.22 : 0.16;
+    const stripLightGain = isNight ? 1.35 : isSunset ? 0.62 : isMist ? 0.22 : 0.12;
 
     for (const rig of archStripRigs.values()) {
       const stripState = stripStateById.get(rig.id);
       const targetLevel =
         stripState && stripState.on ? clamp(stripState.brightness / 100, 0.08, 1) : 0;
-      const targetHex = kelvinToHex(stripState?.kelvin ?? 3200);
-      rig.currentLevel = THREE.MathUtils.lerp(rig.currentLevel, targetLevel, lerpSmooth);
+      const targetHex = kelvinToHex(stripState?.kelvin ?? 2850);
+      rig.currentLevel = stepScalarEaseTrack(
+        rig.levelTrack,
+        targetLevel,
+        dtSec,
+        LIGHT_TRANSITION_DURATION_SEC,
+        isFirstFrame
+      );
       tmpColorA.setHex(targetHex);
-      rig.currentColor.lerp(tmpColorA, lerpSmooth);
+      if (isFirstFrame) {
+        rig.currentColor.copy(tmpColorA);
+      } else {
+        rig.currentColor.lerp(tmpColorA, lerpSmooth);
+      }
 
       const zoneBoost = rig.zone === 'ceiling_cove' && isNoMainMode ? 1.24 : 1.05;
       const effectiveLevel = clamp(rig.currentLevel * zoneBoost, 0, 1.3);
@@ -8577,23 +8748,33 @@ export function createSmartEffectsController(
       downlightTrimMat.opacity = isNight ? 0.26 : 0.34;
       downlightBaffleMat.opacity = isNight ? 0.24 : 0.3;
 
-      const noMainLensGain = isNight ? 1.95 : isSunset ? 0.88 : isMist ? 0.42 : 0.28;
-      const noMainSlotGain = isNight ? 0.72 : isSunset ? 0.34 : isMist ? 0.16 : 0.12;
-      const noMainBeamGain = isNight ? 0.21 : isSunset ? 0.11 : isMist ? 0.035 : 0.018;
-      const noMainPoolGain = isNight ? 0.74 : isSunset ? 0.28 : isMist ? 0.065 : 0.035;
+      const noMainLensGain = isNight ? 1.55 : isSunset ? 0.82 : isMist ? 0.42 : 0.28;
+      const noMainSlotGain = isNight ? 0.58 : isSunset ? 0.32 : isMist ? 0.16 : 0.12;
+      const noMainBeamGain = isNight ? 0.11 : isSunset ? 0.08 : isMist ? 0.03 : 0.015;
+      const noMainPoolGain = isNight ? 0.54 : isSunset ? 0.26 : isMist ? 0.065 : 0.035;
 
       for (const rig of noMainLightRigs.values()) {
         const stats = roomLightStats.get(rig.roomId);
         let targetLevel = 0;
-        let targetHex = 0xffdfa8;
+        let targetHex = 0xffdba8;
         if (stats && stats.count > 0) {
           targetLevel = stats.sumB / stats.count / 100;
           targetHex = kelvinToHex(stats.sumK / stats.count);
         }
 
-        rig.currentLevel = THREE.MathUtils.lerp(rig.currentLevel, targetLevel, lerpSmooth);
+        rig.currentLevel = stepScalarEaseTrack(
+          rig.levelTrack,
+          targetLevel,
+          dtSec,
+          LIGHT_TRANSITION_DURATION_SEC,
+          isFirstFrame
+        );
         tmpColorA.setHex(targetHex);
-        rig.currentColor.lerp(tmpColorA, lerpSmooth);
+        if (isFirstFrame) {
+          rig.currentColor.copy(tmpColorA);
+        } else {
+          rig.currentColor.lerp(tmpColorA, lerpSmooth);
+        }
 
         rig.lensMat.emissive.copy(rig.currentColor);
         rig.lensMat.emissiveIntensity = rig.currentLevel * noMainLensGain;

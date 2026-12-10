@@ -64,54 +64,54 @@ interface ThemePalette {
  */
 const PALETTES: Record<StudioTheme, ThemePalette> = {
   night: {
-    wallSolid: 0xc8c8ca,
-    wallGlass: 0x8b8d91,
-    wallSheen: 0xf2f3f5,
-    floor: 0x464543,
-    floorWet: 0x3a3e44,
-    plinth: 0x232426,
-    baseboard: 0x3e3e40,
-    // 窗框：落地/飘窗深烟熏钛灰铝 vs 厨卫功能窗浅阳极银铝（彻底去棕金！）
-    windowFrame: 0x484c52,
-    windowFrameUtility: 0x8d939b,
-    // 灯具（低饱和淡香槟镍，偏银不发黄）/ 卫浴 / 冰箱 / 家电
-    lightingMetal: 0xb6aca0,
-    lightingDiffuser: 0xeeece8,
-    sanitaryCeramic: 0xf3f5f4,
-    sanitaryMetal: 0xc5ccd4,
-    fridgeBody: 0xb5b7ba,
-    fridgeTrim: 0x55585e,
-    applianceMist: 0x3b424d,
-    applianceGunmetal: 0x262b33,
-    // 床品：主卧烟熏灰藕粉 vs 次卧灰雾鼠尾草青（多元高级，彻底去焦糖黄）
-    bedFrame: 0x8f8c8a,
-    bedLinens: 0xf0efec,
-    bedThrowMaster: 0x998288,
-    bedThrowGuest: 0x76928c,
-    // 客厅：云白羊羔绒沙发 + 莫兰迪苔藓绿抱枕 + 浅烟灰编织地毯 + 雪花白岩板 + 白蜡浅灰木 / 冷烟熏胡桃
-    sofaFabric: 0xe0dfdb,
-    sofaPillow: 0x85957f,
-    rugFabric: 0x87898d,
-    stoneCounter: 0xe5e4e0,
-    woodLight: 0xbeb4a5,
-    woodWalnut: 0x6f665f,
-    // 分区高通透柜体（玄关暖灰 / 厨柜冷岩灰 / 衣柜柔雾丁香灰 / 电视浴室烟熏灰木）
-    cabinet: 0x6c6d70,
-    cabinetKitchen: 0x626c77,
-    cabinetWardrobe: 0x86818a,
-    cabinetWood: 0x6e6a67,
-    cabinetAccent: 0x525458,
-    furniture: 0xc9c8c5,
-    furnitureSoft: 0xd4d3d0,
-    furnitureAccent: 0x7d7e82,
-    plant: 0x789476,
-    device: 0x2f3540,
-    deviceAccent: 0x16191f,
-    metal: 0x9aa3af,
-    windowGlass: 0x191b1e,
-    mep: 0x2d333d,
-    edge: 0xffffff,
-    edgeOpacity: 0.085,
+    wallSolid: 0x9c9ea4,
+    wallGlass: 0x5c616b,
+    wallSheen: 0xdce0e8,
+    floor: 0x2d2c2b,
+    floorWet: 0x262a30,
+    plinth: 0x191a1d,
+    baseboard: 0x252629,
+    // 窗框：落地/飘窗深烟熏钛灰铝 vs 厨卫功能窗浅阳极银铝
+    windowFrame: 0x363a40,
+    windowFrameUtility: 0x626770,
+    // 灯具 / 卫浴 / 冰箱 / 家电（压低暗夜反射底色，仅受暖光照射处温润显形）
+    lightingMetal: 0x867d73,
+    lightingDiffuser: 0xbbb8b2,
+    sanitaryCeramic: 0x989c9e,
+    sanitaryMetal: 0x8c939c,
+    fridgeBody: 0x6e7178,
+    fridgeTrim: 0x3a3d42,
+    applianceMist: 0x2e343e,
+    applianceGunmetal: 0x1d2128,
+    // 床品：深邃夜态降反光，被床头 2700K 暖光灯槽照亮处才显层次
+    bedFrame: 0x54514f,
+    bedLinens: 0x8e8b85,
+    bedThrowMaster: 0x625055,
+    bedThrowGuest: 0x4b5f5b,
+    // 客厅：压暗未照亮处沙发/岩板/原木，消除关灯后自发亮感
+    sofaFabric: 0x84827d,
+    sofaPillow: 0x525e4e,
+    rugFabric: 0x4d4f54,
+    stoneCounter: 0x8c8a85,
+    woodLight: 0x766d62,
+    woodWalnut: 0x47403b,
+    // 分区高通透柜体（深邃烟熏玻璃感，无灰雾）
+    cabinet: 0x4a4c52,
+    cabinetKitchen: 0x424a54,
+    cabinetWardrobe: 0x57535c,
+    cabinetWood: 0x4c4845,
+    cabinetAccent: 0x393b40,
+    furniture: 0x7a7976,
+    furnitureSoft: 0x82807c,
+    furnitureAccent: 0x4e5054,
+    plant: 0x4c614b,
+    device: 0x2a303a,
+    deviceAccent: 0x14171c,
+    metal: 0x6d7580,
+    windowGlass: 0x14161a,
+    mep: 0x282e38,
+    edge: 0xdbe2ee,
+    edgeOpacity: 0.06,
   },
   mist: {
     wallSolid: 0xdcdde0,
@@ -900,8 +900,8 @@ export function createWhiteModelMaterials(
     tmpWallGlassColor.setHex(palette.wallGlass);
     wallMat.color.copy(tmpWallSolidColor).lerp(tmpWallGlassColor, t);
     wallMat.transparent = isTrans;
-    wallMat.opacity = THREE.MathUtils.lerp(1, isNight ? 0.46 : 0.48, t);
-    wallMat.roughness = THREE.MathUtils.lerp(0.82, isNight ? 0.22 : 0.2, t);
+    wallMat.opacity = THREE.MathUtils.lerp(1, isNight ? 0.41 : 0.46, t);
+    wallMat.roughness = THREE.MathUtils.lerp(0.82, isNight ? 0.18 : 0.2, t);
     wallMat.sheenColor.setHex(palette.wallSheen);
     wallMat.clearcoat = THREE.MathUtils.lerp(0.08, isNight ? 0.36 : 0.72, t);
     wallMat.clearcoatRoughness = THREE.MathUtils.lerp(0.45, 0.14, t);

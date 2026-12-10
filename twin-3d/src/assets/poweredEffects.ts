@@ -703,7 +703,7 @@ export function createPoweredAssetFxRig(
   let flashShellMat: THREE.MeshBasicMaterial | null = null;
 
   if (!options.activeOnly) {
-    const pad = Math.min(0.055, Math.max(0.022, Math.min(b.w, b.h, b.d) * 0.12));
+    const pad = Math.min(0.036, Math.max(0.016, Math.min(b.w, b.h, b.d) * 0.08));
     const boxGeo = new THREE.BoxGeometry(b.w + pad * 2, b.h + pad * 2, b.d + pad * 2);
     const edgesGeo = trackGeo(new THREE.EdgesGeometry(boxGeo));
     boxGeo.dispose();
@@ -711,7 +711,7 @@ export function createPoweredAssetFxRig(
       new THREE.LineBasicMaterial({
         color: spec.accentColor,
         transparent: true,
-        opacity: 0.94,
+        opacity: 0.56,
         depthTest: false,
       })
     );
@@ -720,29 +720,30 @@ export function createPoweredAssetFxRig(
     edgeLines.renderOrder = 24;
     hoverGroup.add(edgeLines);
 
-    const ringGeo = trackGeo(new THREE.TorusGeometry(footprintR, Math.max(0.011, footprintR * 0.036), 10, 40));
+    const ringGeo = trackGeo(new THREE.TorusGeometry(footprintR, Math.max(0.0055, footprintR * 0.018), 10, 48));
     ringGeo.rotateX(Math.PI / 2);
     hoverRingMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: spec.accentColor,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.58,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       })
     );
     hoverRingMesh = disableRaycast(new THREE.Mesh(ringGeo, hoverRingMat)) as THREE.Mesh;
-    hoverRingMesh.position.set(0, b.minY + 0.018, b.centerZ);
+    hoverRingMesh.position.set(0, b.minY + 0.016, b.centerZ);
     hoverRingMesh.renderOrder = 22;
     hoverGroup.add(hoverRingMesh);
 
-    const discGeo = trackGeo(new THREE.CircleGeometry(footprintR * 1.18, 32));
+    const discGeo = trackGeo(new THREE.CircleGeometry(footprintR * 1.14, 36));
     discGeo.rotateX(-Math.PI / 2);
     hoverDiscMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: spec.accentColor,
         map: softGlowTex,
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.2,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       })
@@ -753,10 +754,10 @@ export function createPoweredAssetFxRig(
     hoverGroup.add(hoverDisc);
     root.add(hoverGroup);
 
-    // 点击双层扩散冲击波环 + 机身瞬间高亮闪光壳
-    for (let i = 0; i < 2; i++) {
+    // 点击 3 层极细光学扩散涟漪 + 轻薄机身微光壳（克制通透，告别粗重块感）
+    for (let i = 0; i < 3; i++) {
       const pGeo = trackGeo(
-        new THREE.TorusGeometry(footprintR * 0.9, Math.max(0.014, footprintR * 0.042), 10, 40)
+        new THREE.TorusGeometry(footprintR * 0.88, Math.max(0.0055, footprintR * 0.018), 10, 48)
       );
       pGeo.rotateX(Math.PI / 2);
       const pMat = trackMat(
@@ -769,13 +770,13 @@ export function createPoweredAssetFxRig(
         })
       );
       const pMesh = disableRaycast(new THREE.Mesh(pGeo, pMat)) as THREE.Mesh;
-      pMesh.position.set(0, b.minY + 0.025 + i * 0.04, b.centerZ);
+      pMesh.position.set(0, b.minY + 0.02 + i * 0.028, b.centerZ);
       pMesh.renderOrder = 26;
       pulseGroup.add(pMesh);
-      pulseRings.push({ mesh: pMesh, mat: pMat, delay: i * 0.09 });
+      pulseRings.push({ mesh: pMesh, mat: pMat, delay: i * 0.07 });
     }
 
-    const flashGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.032, b.h + 0.032, b.d + 0.032));
+    const flashGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.014, b.h + 0.014, b.d + 0.014));
     flashShellMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: 0xffffff,
@@ -803,29 +804,29 @@ export function createPoweredAssetFxRig(
   const buildCategoryActiveFx = () => {
     switch (spec.category) {
       case 'hvac_ac': {
-        // 空调：双层立体冷蓝/暖橙送风气流带 + 摆动导风叶片 + 高亮状态条
-        const stripGeo = trackGeo(new THREE.BoxGeometry(b.w * 0.72, 0.014, 0.014));
+        // 空调：克制通透的冷蓝/暖橙细气流丝带 + 轻缓摆叶 + 纤细状态微光条
+        const stripGeo = trackGeo(new THREE.BoxGeometry(b.w * 0.68, 0.008, 0.01));
         const stripMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: spec.accentColor,
             transparent: true,
-            opacity: 0.95,
+            opacity: 0.72,
           })
         );
         const strip = disableRaycast(new THREE.Mesh(stripGeo, stripMat));
-        strip.position.set(0, b.minY + b.h * 0.24, b.maxZ + 0.012);
+        strip.position.set(0, b.minY + b.h * 0.24, b.maxZ + 0.01);
         activeGroup.add(strip);
 
-        const vaneGeo = trackGeo(new THREE.BoxGeometry(b.w * 0.84, 0.022, 0.045));
+        const vaneGeo = trackGeo(new THREE.BoxGeometry(b.w * 0.82, 0.014, 0.036));
         const vaneMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0xe0f2fe,
             transparent: true,
-            opacity: 0.82,
+            opacity: 0.56,
           })
         );
         const vane = disableRaycast(new THREE.Mesh(vaneGeo, vaneMat));
-        vane.position.set(0, b.minY + 0.035, b.maxZ + 0.018);
+        vane.position.set(0, b.minY + 0.032, b.maxZ + 0.016);
         activeGroup.add(vane);
 
         const ribbons: Array<{
@@ -835,16 +836,16 @@ export function createPoweredAssetFxRig(
           layer: number;
           phase: number;
         }> = [];
-        const ribbonGeo = trackGeo(new THREE.PlaneGeometry(0.18, 0.42));
+        const ribbonGeo = trackGeo(new THREE.PlaneGeometry(0.13, 0.36));
         for (let layer = 0; layer < 2; layer++) {
           for (let i = 0; i < 4; i++) {
-            const laneX = ((i - 1.5) / 1.5) * Math.max(0.22, b.w * 0.34);
+            const laneX = ((i - 1.5) / 1.5) * Math.max(0.2, b.w * 0.32);
             const mat = trackMat(
               new THREE.MeshBasicMaterial({
                 color: spec.accentColor,
                 map: streamTex,
                 transparent: true,
-                opacity: 0.72,
+                opacity: 0.44,
                 side: THREE.DoubleSide,
                 depthWrite: false,
                 blending: THREE.AdditiveBlending,
@@ -861,20 +862,20 @@ export function createPoweredAssetFxRig(
           update(elapsed, active, mode) {
             const hex = mode === 'heat' ? (spec.secondaryColor ?? 0xfb923c) : spec.accentColor;
             stripMat.color.setHex(hex);
-            vane.rotation.x = active ? 0.35 + 0.32 * Math.sin(elapsed * 2.2) : 0;
+            vane.rotation.x = active ? 0.32 + 0.26 * Math.sin(elapsed * 1.25) : 0;
             for (const r of ribbons) {
-              const cyc = (elapsed * 0.92 + r.phase) % 1;
+              const cyc = (elapsed * 0.52 + r.phase) % 1;
               const fade = Math.sin(cyc * Math.PI);
-              const dist = 0.08 + cyc * 1.15;
-              const drop = cyc * (0.58 + r.layer * 0.22);
+              const dist = 0.08 + cyc * 1.08;
+              const drop = cyc * (0.54 + r.layer * 0.2);
               r.mesh.position.set(
-                r.laneX * (1 + cyc * 0.32),
+                r.laneX * (1 + cyc * 0.28),
                 b.minY + 0.02 - drop,
                 b.maxZ + dist
               );
-              r.mesh.scale.set(0.75 + 0.45 * cyc, 0.8 + 0.55 * fade, 1);
+              r.mesh.scale.set(0.75 + 0.38 * cyc, 0.8 + 0.42 * fade, 1);
               r.mat.color.setHex(hex);
-              r.mat.opacity = fade * (r.layer === 0 ? 0.84 : 0.56);
+              r.mat.opacity = fade * (r.layer === 0 ? 0.48 : 0.32);
             }
           },
         });
@@ -882,15 +883,15 @@ export function createPoweredAssetFxRig(
       }
 
       case 'air_purifier': {
-        // 空气净化器：高亮 360° AQI 顶环（橙→翠绿呼吸）+ 顶部柔和光盘 + 6 束立体盘旋洁净气流
+        // 空气净化器：纤细 360° AQI 顶环呼吸 + 轻雾顶晕 + 6 束缓升洁净微气流
         const crownR = Math.max(0.11, Math.min(b.w, b.d) * 0.48);
-        const aqiGeo = trackGeo(new THREE.TorusGeometry(crownR, 0.013, 12, 36));
+        const aqiGeo = trackGeo(new THREE.TorusGeometry(crownR, 0.0075, 12, 44));
         aqiGeo.rotateX(Math.PI / 2);
         const aqiMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: spec.accentColor,
             transparent: true,
-            opacity: 0.96,
+            opacity: 0.72,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
           })
@@ -900,14 +901,14 @@ export function createPoweredAssetFxRig(
         aqiRing.renderOrder = 20;
         activeGroup.add(aqiRing);
 
-        const glowGeo = trackGeo(new THREE.CircleGeometry(crownR * 1.45, 32));
+        const glowGeo = trackGeo(new THREE.CircleGeometry(crownR * 1.38, 36));
         glowGeo.rotateX(-Math.PI / 2);
         const glowMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0x34d399,
             map: softGlowTex,
             transparent: true,
-            opacity: 0.65,
+            opacity: 0.34,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
           })
@@ -922,14 +923,14 @@ export function createPoweredAssetFxRig(
           angleOff: number;
           phase: number;
         }> = [];
-        const sGeo = trackGeo(new THREE.PlaneGeometry(0.12, 0.34));
+        const sGeo = trackGeo(new THREE.PlaneGeometry(0.09, 0.28));
         for (let i = 0; i < 6; i++) {
           const sMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0x6ee7b7,
               map: streamTex,
               transparent: true,
-              opacity: 0.78,
+              opacity: 0.46,
               side: THREE.DoubleSide,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
@@ -948,27 +949,27 @@ export function createPoweredAssetFxRig(
         animators.push({
           update(elapsed, _active, mode) {
             const isBoost = mode === 'boost';
-            const pulse = 0.5 + 0.5 * Math.sin(elapsed * (isBoost ? 4.2 : 2.6));
+            const pulse = 0.5 + 0.5 * Math.sin(elapsed * (isBoost ? 2.4 : 1.5));
             const ringHex = isBoost ? 0x38bdf8 : spec.accentColor;
             aqiMat.color.setHex(ringHex);
-            aqiMat.opacity = 0.82 + 0.18 * pulse;
+            aqiMat.opacity = 0.56 + 0.2 * pulse;
             glowMat.color.setHex(ringHex);
-            glowMat.opacity = 0.45 + 0.22 * pulse;
-            const speed = isBoost ? 0.95 : 0.65;
+            glowMat.opacity = 0.24 + 0.14 * pulse;
+            const speed = isBoost ? 0.56 : 0.4;
             for (const s of streams) {
               const cyc = (elapsed * speed + s.phase) % 1;
               const fade = Math.sin(cyc * Math.PI);
-              const ang = s.angleOff + cyc * Math.PI * 1.7;
-              const rad = crownR * (0.35 + 1.05 * cyc);
+              const ang = s.angleOff + cyc * Math.PI * 1.45;
+              const rad = crownR * (0.35 + 0.95 * cyc);
               s.mesh.position.set(
                 Math.cos(ang) * rad,
-                b.maxY + 0.06 + cyc * 0.92,
+                b.maxY + 0.05 + cyc * 0.84,
                 b.centerZ + Math.sin(ang) * rad
               );
               s.mesh.rotation.y = -ang;
-              s.mesh.scale.set(0.75 + 0.5 * fade, 0.9 + 0.55 * fade, 1);
+              s.mesh.scale.set(0.75 + 0.38 * fade, 0.85 + 0.42 * fade, 1);
               s.mat.color.setHex(isBoost ? 0x7dd3fc : 0x6ee7b7);
-              s.mat.opacity = fade * 0.82;
+              s.mat.opacity = fade * 0.46;
             }
           },
         });
@@ -976,14 +977,14 @@ export function createPoweredAssetFxRig(
       }
 
       case 'range_hood': {
-        // 抽油烟机：明显暖白灶台光锥打亮台面 + 6 束明显上升被吸入的油烟流带 + 面板灯条
+        // 抽油烟机：柔和暖白灶台任务光锥 + 6 束轻薄上升油烟微丝 + 纤细灯条
         const coneH = 0.72;
-        const coneGeo = trackGeo(new THREE.ConeGeometry(b.w * 0.62, coneH, 24, 1, true));
+        const coneGeo = trackGeo(new THREE.ConeGeometry(b.w * 0.58, coneH, 28, 1, true));
         const coneMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0xfff3d1,
             transparent: true,
-            opacity: 0.24,
+            opacity: 0.14,
             side: THREE.DoubleSide,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
@@ -993,14 +994,14 @@ export function createPoweredAssetFxRig(
         cone.position.set(0, b.minY - coneH * 0.5, b.centerZ + 0.04);
         activeGroup.add(cone);
 
-        const poolGeo = trackGeo(new THREE.CircleGeometry(b.w * 0.6, 28));
+        const poolGeo = trackGeo(new THREE.CircleGeometry(b.w * 0.56, 32));
         poolGeo.rotateX(-Math.PI / 2);
         const poolMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0xffe4b5,
             map: softGlowTex,
             transparent: true,
-            opacity: 0.68,
+            opacity: 0.4,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
           })
@@ -1009,16 +1010,16 @@ export function createPoweredAssetFxRig(
         pool.position.set(0, b.minY - coneH + 0.02, b.centerZ + 0.06);
         activeGroup.add(pool);
 
-        const barGeo = trackGeo(new THREE.BoxGeometry(b.w * 0.76, 0.02, 0.02));
+        const barGeo = trackGeo(new THREE.BoxGeometry(b.w * 0.72, 0.012, 0.014));
         const barMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0xfef3c7,
             transparent: true,
-            opacity: 0.96,
+            opacity: 0.78,
           })
         );
         const bar = disableRaycast(new THREE.Mesh(barGeo, barMat));
-        bar.position.set(0, b.minY + 0.04, b.maxZ + 0.015);
+        bar.position.set(0, b.minY + 0.036, b.maxZ + 0.012);
         activeGroup.add(bar);
 
         const wisps: Array<{
@@ -1027,14 +1028,14 @@ export function createPoweredAssetFxRig(
           baseX: number;
           phase: number;
         }> = [];
-        const wGeo = trackGeo(new THREE.PlaneGeometry(0.16, 0.34));
+        const wGeo = trackGeo(new THREE.PlaneGeometry(0.11, 0.28));
         for (let i = 0; i < 6; i++) {
           const wMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0xe2e8f0,
               map: streamTex,
               transparent: true,
-              opacity: 0.7,
+              opacity: 0.4,
               side: THREE.DoubleSide,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
@@ -1046,29 +1047,29 @@ export function createPoweredAssetFxRig(
           wisps.push({
             mesh: wMesh,
             mat: wMat,
-            baseX: ((i - 2.5) / 2.5) * b.w * 0.36,
+            baseX: ((i - 2.5) / 2.5) * b.w * 0.34,
             phase: i / 6,
           });
         }
         animators.push({
           update(elapsed) {
-            const breathe = 0.88 + 0.12 * Math.sin(elapsed * 2.4);
-            coneMat.opacity = 0.24 * breathe;
-            poolMat.opacity = 0.66 * breathe;
+            const breathe = 0.9 + 0.1 * Math.sin(elapsed * 1.4);
+            coneMat.opacity = 0.14 * breathe;
+            poolMat.opacity = 0.4 * breathe;
             for (let idx = 0; idx < wisps.length; idx++) {
               const w = wisps[idx];
-              const cyc = (elapsed * 0.85 + w.phase) % 1;
+              const cyc = (elapsed * 0.46 + w.phase) % 1;
               const fade = Math.sin(cyc * Math.PI);
               // 由灶台处宽散上升并向油烟机进风口收拢吸入
               const converge = 1 - cyc * 0.62;
-              const sway = Math.sin(elapsed * 3.1 + idx * 1.5) * 0.03;
+              const sway = Math.sin(elapsed * 1.8 + idx * 1.5) * 0.025;
               w.mesh.position.set(
                 w.baseX * converge + sway,
                 b.minY - coneH + 0.08 + cyc * (coneH - 0.06),
                 b.centerZ + 0.08 * (1 - cyc * 0.5)
               );
-              w.mesh.scale.set(1.15 - 0.45 * cyc, 0.85 + 0.45 * fade, 1);
-              w.mat.opacity = fade * 0.74;
+              w.mesh.scale.set(1.05 - 0.4 * cyc, 0.85 + 0.35 * fade, 1);
+              w.mat.opacity = fade * 0.4;
             }
           },
         });
@@ -1076,18 +1077,18 @@ export function createPoweredAssetFxRig(
       }
 
       case 'washer_dryer': {
-        // 洗烘一体机：舱门内明显旋转滚筒叶片 + 湛蓝水波背光 + 面板进度呼吸灯
+        // 洗烘一体机：平顺优雅旋转滚筒光环 + 柔和湛蓝背光 + 纤细面板呼吸灯
         const drumY = b.minY + b.h * 0.52;
         const drumR = Math.min(b.w, b.h) * 0.28;
         const doorZ = b.maxZ + 0.016;
 
-        const haloGeo = trackGeo(new THREE.CircleGeometry(drumR * 1.48, 32));
+        const haloGeo = trackGeo(new THREE.CircleGeometry(drumR * 1.38, 36));
         const haloMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0x0ea5e9,
             map: softGlowTex,
             transparent: true,
-            opacity: 0.72,
+            opacity: 0.38,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
           })
@@ -1098,24 +1099,24 @@ export function createPoweredAssetFxRig(
 
         const drumRotor = new THREE.Group();
         drumRotor.position.set(0, drumY, doorZ + 0.004);
-        const arcGeo = trackGeo(new THREE.TorusGeometry(drumR * 0.84, 0.015, 8, 28, Math.PI * 1.35));
+        const arcGeo = trackGeo(new THREE.TorusGeometry(drumR * 0.84, 0.0085, 8, 36, Math.PI * 1.35));
         const arcMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0x38bdf8,
             transparent: true,
-            opacity: 0.95,
+            opacity: 0.72,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
           })
         );
         drumRotor.add(disableRaycast(new THREE.Mesh(arcGeo, arcMat)));
-        // 3 片高速旋转内筒搅水光翼
-        const finGeo = trackGeo(new THREE.BoxGeometry(drumR * 0.62, 0.022, 0.01));
+        // 3 片纤细旋转内筒光翼
+        const finGeo = trackGeo(new THREE.BoxGeometry(drumR * 0.58, 0.013, 0.008));
         const finMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0xbae6fd,
             transparent: true,
-            opacity: 0.88,
+            opacity: 0.56,
             blending: THREE.AdditiveBlending,
           })
         );
@@ -1128,12 +1129,12 @@ export function createPoweredAssetFxRig(
         }
         activeGroup.add(drumRotor);
 
-        const panelLedGeo = trackGeo(new THREE.BoxGeometry(b.w * 0.56, 0.018, 0.014));
+        const panelLedGeo = trackGeo(new THREE.BoxGeometry(b.w * 0.52, 0.011, 0.01));
         const panelLedMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0x38bdf8,
             transparent: true,
-            opacity: 0.94,
+            opacity: 0.72,
           })
         );
         const panelLed = disableRaycast(new THREE.Mesh(panelLedGeo, panelLedMat));
@@ -1142,29 +1143,29 @@ export function createPoweredAssetFxRig(
 
         animators.push({
           update(elapsed) {
-            drumRotor.rotation.z = -elapsed * 5.2;
-            const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3.8);
-            haloMat.opacity = 0.54 + 0.28 * pulse;
+            drumRotor.rotation.z = -elapsed * 2.6;
+            const pulse = 0.5 + 0.5 * Math.sin(elapsed * 2.1);
+            haloMat.opacity = 0.28 + 0.16 * pulse;
             arcMat.color.setHex(pulse > 0.5 ? 0x38bdf8 : 0x818cf8);
-            panelLedMat.opacity = 0.72 + 0.28 * pulse;
+            panelLedMat.opacity = 0.52 + 0.24 * pulse;
           },
         });
         break;
       }
 
       case 'fridge': {
-        // 双开门冰箱：中缝冷光保鲜状态条 + 前侧柔白冷气雾丝微飘下沉
-        const seamGeo = trackGeo(new THREE.BoxGeometry(0.018, b.h * 0.76, 0.014));
+        // 双开门冰箱：极细中缝冰蓝状态线 + 轻薄缓沉冷气微雾
+        const seamGeo = trackGeo(new THREE.BoxGeometry(0.009, b.h * 0.72, 0.01));
         const seamMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0x67e8f9,
             transparent: true,
-            opacity: 0.92,
+            opacity: 0.56,
             blending: THREE.AdditiveBlending,
           })
         );
         const seam = disableRaycast(new THREE.Mesh(seamGeo, seamMat));
-        seam.position.set(0, b.centerY, b.maxZ + 0.014);
+        seam.position.set(0, b.centerY, b.maxZ + 0.012);
         activeGroup.add(seam);
 
         const frostWisps: Array<{
@@ -1173,14 +1174,14 @@ export function createPoweredAssetFxRig(
           xOff: number;
           phase: number;
         }> = [];
-        const fGeo = trackGeo(new THREE.PlaneGeometry(0.22, 0.42));
+        const fGeo = trackGeo(new THREE.PlaneGeometry(0.15, 0.34));
         for (let i = 0; i < 5; i++) {
           const fMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0xe0f2fe,
               map: streamTex,
               transparent: true,
-              opacity: 0.62,
+              opacity: 0.34,
               side: THREE.DoubleSide,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
@@ -1192,24 +1193,24 @@ export function createPoweredAssetFxRig(
           frostWisps.push({
             mesh: fMesh,
             mat: fMat,
-            xOff: ((i - 2) / 2) * b.w * 0.34,
+            xOff: ((i - 2) / 2) * b.w * 0.32,
             phase: i / 5,
           });
         }
         animators.push({
           update(elapsed) {
-            const breathe = 0.76 + 0.24 * Math.sin(elapsed * 2.0);
-            seamMat.opacity = 0.88 * breathe;
+            const breathe = 0.8 + 0.2 * Math.sin(elapsed * 1.2);
+            seamMat.opacity = 0.54 * breathe;
             for (const fw of frostWisps) {
-              const cyc = (elapsed * 0.48 + fw.phase) % 1;
+              const cyc = (elapsed * 0.3 + fw.phase) % 1;
               const fade = Math.sin(cyc * Math.PI);
               fw.mesh.position.set(
-                fw.xOff + Math.sin(elapsed * 1.4 + fw.phase * 6) * 0.04,
-                b.maxY - 0.25 - cyc * (b.h * 0.68),
-                b.maxZ + 0.05 + cyc * 0.24
+                fw.xOff + Math.sin(elapsed * 0.9 + fw.phase * 6) * 0.032,
+                b.maxY - 0.25 - cyc * (b.h * 0.66),
+                b.maxZ + 0.045 + cyc * 0.2
               );
-              fw.mesh.scale.set(0.85 + 0.4 * cyc, 0.85 + 0.35 * fade, 1);
-              fw.mat.opacity = fade * 0.64;
+              fw.mesh.scale.set(0.85 + 0.32 * cyc, 0.85 + 0.3 * fade, 1);
+              fw.mat.opacity = fade * 0.34;
             }
           },
         });
@@ -1217,13 +1218,13 @@ export function createPoweredAssetFxRig(
       }
 
       case 'tv_media': {
-        // 电视/影音：点亮动态光屏 + 明显打亮背景墙的环境溢彩光晕（Ambilight）
+        // 电视/影音：温润柔和屏幕微光 + 背景墙克制溢彩光晕（Ambilight）
         const screenGeo = trackGeo(new THREE.PlaneGeometry(b.w * 0.94, b.h * 0.9));
         const screenMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0x93c5fd,
             transparent: true,
-            opacity: 0.48,
+            opacity: 0.26,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
           })
@@ -1232,13 +1233,13 @@ export function createPoweredAssetFxRig(
         screen.position.set(0, b.centerY, b.maxZ + 0.012);
         activeGroup.add(screen);
 
-        const ambiGeo = trackGeo(new THREE.PlaneGeometry(b.w * 1.55, b.h * 1.65));
+        const ambiGeo = trackGeo(new THREE.PlaneGeometry(b.w * 1.48, b.h * 1.55));
         const ambiMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0x818cf8,
             map: softGlowTex,
             transparent: true,
-            opacity: 0.72,
+            opacity: 0.42,
             side: THREE.DoubleSide,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
@@ -1256,32 +1257,32 @@ export function createPoweredAssetFxRig(
 
         animators.push({
           update(elapsed) {
-            const t = (Math.sin(elapsed * 0.9) + 1) * 0.5;
-            const t2 = (Math.cos(elapsed * 0.55) + 1) * 0.5;
-            tmpCol.copy(colorA).lerp(colorB, t).lerp(colorC, t2 * 0.35);
+            const t = (Math.sin(elapsed * 0.48) + 1) * 0.5;
+            const t2 = (Math.cos(elapsed * 0.32) + 1) * 0.5;
+            tmpCol.copy(colorA).lerp(colorB, t).lerp(colorC, t2 * 0.32);
             ambiMat.color.copy(tmpCol);
-            ambiMat.opacity = 0.62 + 0.2 * Math.sin(elapsed * 1.7);
-            screenMat.color.copy(tmpCol).lerp(new THREE.Color(0xffffff), 0.38);
-            screenMat.opacity = 0.42 + 0.14 * Math.sin(elapsed * 2.1);
+            ambiMat.opacity = 0.36 + 0.1 * Math.sin(elapsed * 1.05);
+            screenMat.color.copy(tmpCol).lerp(new THREE.Color(0xffffff), 0.35);
+            screenMat.opacity = 0.22 + 0.08 * Math.sin(elapsed * 1.25);
           },
         });
         break;
       }
 
       case 'curtain': {
-        // 电动窗帘：导轨运行微光流 + 展台上下文补全双翼平滑开合动画
+        // 电动窗帘：纤细导轨暖光丝 + 展台上下文补全双翼慢速优雅开合
         const railW = options.showcaseContext ? 1.4 : Math.max(b.w, 0.9);
-        const railGeo = trackGeo(new THREE.BoxGeometry(railW, 0.022, 0.028));
+        const railGeo = trackGeo(new THREE.BoxGeometry(railW, 0.012, 0.018));
         const railMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0xfde68a,
             transparent: true,
-            opacity: 0.92,
+            opacity: 0.52,
             blending: THREE.AdditiveBlending,
           })
         );
         const rail = disableRaycast(new THREE.Mesh(railGeo, railMat));
-        rail.position.set(0, b.maxY + 0.015, b.centerZ);
+        rail.position.set(0, b.maxY + 0.014, b.centerZ);
         activeGroup.add(rail);
 
         let leftWing: THREE.Mesh | null = null;
@@ -1291,8 +1292,8 @@ export function createPoweredAssetFxRig(
           const wingGeo = trackGeo(new THREE.BoxGeometry(railW * 0.46, drapeH, 0.04));
           const wingMat = trackMat(
             new THREE.MeshStandardMaterial({
-              color: 0xf3efe6,
-              roughness: 0.78,
+              color: 0x8a837b,
+              roughness: 0.84,
               metalness: 0.02,
               transparent: true,
               opacity: 0.92,
@@ -1305,12 +1306,12 @@ export function createPoweredAssetFxRig(
           activeGroup.add(leftWing, rightWing);
         }
 
-        const runnerGeo = trackGeo(new THREE.SphereGeometry(0.032, 12, 12));
+        const runnerGeo = trackGeo(new THREE.SphereGeometry(0.018, 12, 12));
         const runnerMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0xfbbf24,
             transparent: true,
-            opacity: 0.95,
+            opacity: 0.68,
             blending: THREE.AdditiveBlending,
           })
         );
@@ -1320,12 +1321,12 @@ export function createPoweredAssetFxRig(
 
         animators.push({
           update(elapsed) {
-            const wave = 0.5 + 0.5 * Math.sin(elapsed * 1.45);
+            const wave = 0.5 + 0.5 * Math.sin(elapsed * 0.72);
             const openFrac = 0.22 + 0.68 * wave;
-            railMat.opacity = 0.7 + 0.28 * wave;
+            railMat.opacity = 0.4 + 0.18 * wave;
             const offset = railW * (0.1 + 0.36 * openFrac);
-            runnerL.position.set(-offset, b.maxY + 0.015, b.centerZ + 0.02);
-            runnerR.position.set(offset, b.maxY + 0.015, b.centerZ + 0.02);
+            runnerL.position.set(-offset, b.maxY + 0.014, b.centerZ + 0.018);
+            runnerR.position.set(offset, b.maxY + 0.014, b.centerZ + 0.018);
             if (leftWing && rightWing) {
               const wingScale = 1 - openFrac * 0.72;
               leftWing.scale.x = wingScale;
@@ -1339,21 +1340,21 @@ export function createPoweredAssetFxRig(
       }
 
       case 'lock_door': {
-        // 智能门锁 & 门窗：翠绿脉冲光环 + 迎宾暖光 + 展台上下文补全 72° 摆开门扇
+        // 智能门锁 & 门窗：极细翠绿光学脉冲环 + 展台上下文补全缓摆门扇
         const lockRings: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }> = [];
         for (let i = 0; i < 2; i++) {
-          const rGeo = trackGeo(new THREE.TorusGeometry(0.14, 0.012, 10, 32));
+          const rGeo = trackGeo(new THREE.TorusGeometry(0.14, 0.0065, 10, 44));
           const rMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0x34d399,
               transparent: true,
-              opacity: 0.9,
+              opacity: 0.54,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
             })
           );
           const rMesh = disableRaycast(new THREE.Mesh(rGeo, rMat)) as THREE.Mesh;
-          rMesh.position.set(0, b.centerY, b.maxZ + 0.028);
+          rMesh.position.set(0, b.centerY, b.maxZ + 0.024);
           activeGroup.add(rMesh);
           lockRings.push({ mesh: rMesh, mat: rMat, phase: i * 0.5 });
         }
@@ -1381,13 +1382,13 @@ export function createPoweredAssetFxRig(
         animators.push({
           update(elapsed) {
             for (const lr of lockRings) {
-              const cyc = (elapsed * 0.82 + lr.phase) % 1;
-              const sc = 0.65 + cyc * 1.9;
+              const cyc = (elapsed * 0.46 + lr.phase) % 1;
+              const sc = 0.65 + cyc * 1.75;
               lr.mesh.scale.set(sc, sc, 1);
-              lr.mat.opacity = Math.sin(cyc * Math.PI) * 0.92;
+              lr.mat.opacity = Math.sin(cyc * Math.PI) * 0.54;
             }
             if (doorPivot) {
-              const targetAngle = THREE.MathUtils.degToRad(62 + 10 * Math.sin(elapsed * 1.1));
+              const targetAngle = THREE.MathUtils.degToRad(62 + 8 * Math.sin(elapsed * 0.65));
               doorPivot.rotation.y = targetAngle;
             }
           },
@@ -1396,7 +1397,7 @@ export function createPoweredAssetFxRig(
       }
 
       case 'smart_switch': {
-        // 1/2/3/4 开智能开关：按真实键位数呈现高对比暖白发光灯条 + 柔和墙面背光
+        // 1/2/3/4 开智能开关：精致纤细暖白微光键条 + 克制墙面微晕
         const gangs =
           asset.id === 'switch_quad'
             ? 4
@@ -1406,32 +1407,32 @@ export function createPoweredAssetFxRig(
                 ? 2
                 : 1;
         const bars: THREE.MeshBasicMaterial[] = [];
-        const barW = Math.max(0.014, (b.w * 0.72) / gangs - 0.008);
-        const barGeo = trackGeo(new THREE.BoxGeometry(barW, 0.009, 0.008));
+        const barW = Math.max(0.012, (b.w * 0.68) / gangs - 0.008);
+        const barGeo = trackGeo(new THREE.BoxGeometry(barW, 0.0055, 0.006));
         for (let g = 0; g < gangs; g++) {
           const bMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0xfef08a,
               transparent: true,
-              opacity: 0.98,
+              opacity: 0.78,
               blending: THREE.AdditiveBlending,
             })
           );
           const bar = disableRaycast(new THREE.Mesh(barGeo, bMat));
           const x =
-            gangs === 1 ? 0 : ((g / (gangs - 1)) - 0.5) * (b.w * 0.62);
-          bar.position.set(x, b.centerY + b.h * 0.14, b.maxZ + 0.008);
+            gangs === 1 ? 0 : ((g / (gangs - 1)) - 0.5) * (b.w * 0.6);
+          bar.position.set(x, b.centerY + b.h * 0.14, b.maxZ + 0.007);
           activeGroup.add(bar);
           bars.push(bMat);
         }
 
-        const backGeo = trackGeo(new THREE.PlaneGeometry(b.w * 2.4, b.h * 2.4));
+        const backGeo = trackGeo(new THREE.PlaneGeometry(b.w * 2.1, b.h * 2.1));
         const backMat = trackMat(
           new THREE.MeshBasicMaterial({
             color: 0xfde047,
             map: softGlowTex,
             transparent: true,
-            opacity: 0.58,
+            opacity: 0.28,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
           })
@@ -1442,9 +1443,9 @@ export function createPoweredAssetFxRig(
 
         animators.push({
           update(elapsed) {
-            const glow = 0.85 + 0.15 * Math.sin(elapsed * 2.4);
-            backMat.opacity = 0.55 * glow;
-            for (const bm of bars) bm.opacity = 0.95 * glow;
+            const glow = 0.88 + 0.12 * Math.sin(elapsed * 1.4);
+            backMat.opacity = 0.28 * glow;
+            for (const bm of bars) bm.opacity = 0.76 * glow;
           },
         });
         break;
@@ -1452,17 +1453,17 @@ export function createPoweredAssetFxRig(
 
       case 'smart_panel': {
         if (asset.id === 'smart_speaker') {
-          // 智能音箱：顶部环形彩光声波脉冲扩散
+          // 智能音箱：极细顶部环形声波柔和升腾
           const rings: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }> = [];
           const spR = Math.max(0.06, Math.min(b.w, b.d) * 0.44);
           for (let i = 0; i < 3; i++) {
-            const rGeo = trackGeo(new THREE.TorusGeometry(spR, 0.01, 10, 32));
+            const rGeo = trackGeo(new THREE.TorusGeometry(spR, 0.0055, 10, 44));
             rGeo.rotateX(Math.PI / 2);
             const rMat = trackMat(
               new THREE.MeshBasicMaterial({
                 color: i % 2 === 0 ? 0xa855f7 : 0x38bdf8,
                 transparent: true,
-                opacity: 0.9,
+                opacity: 0.52,
                 depthWrite: false,
                 blending: THREE.AdditiveBlending,
               })
@@ -1474,22 +1475,22 @@ export function createPoweredAssetFxRig(
           animators.push({
             update(elapsed) {
               for (const r of rings) {
-                const cyc = (elapsed * 0.9 + r.phase) % 1;
-                const sc = 0.85 + cyc * 2.2;
-                r.mesh.position.set(0, b.maxY + 0.015 + cyc * 0.32, b.centerZ);
+                const cyc = (elapsed * 0.48 + r.phase) % 1;
+                const sc = 0.85 + cyc * 1.95;
+                r.mesh.position.set(0, b.maxY + 0.015 + cyc * 0.28, b.centerZ);
                 r.mesh.scale.set(sc, 1, sc);
-                r.mat.opacity = Math.sin(cyc * Math.PI) * 0.92;
+                r.mat.opacity = Math.sin(cyc * Math.PI) * 0.52;
               }
             },
           });
         } else {
-          // 10"/4"/中控面板：高对比 OLED 自发光界面 + 周边交互辉光
-          const scrGeo = trackGeo(new THREE.PlaneGeometry(b.w * 0.86, b.h * 0.78));
+          // 10"/4"/中控面板：低眩光 OLED 柔和屏幕微亮 + 克制周边交互微晕
+          const scrGeo = trackGeo(new THREE.PlaneGeometry(b.w * 0.84, b.h * 0.76));
           const scrMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0x38bdf8,
               transparent: true,
-              opacity: 0.82,
+              opacity: 0.52,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
             })
@@ -1498,13 +1499,13 @@ export function createPoweredAssetFxRig(
           scr.position.set(0, b.centerY, b.maxZ + 0.012);
           activeGroup.add(scr);
 
-          const haloGeo = trackGeo(new THREE.PlaneGeometry(b.w * 1.9, b.h * 1.9));
+          const haloGeo = trackGeo(new THREE.PlaneGeometry(b.w * 1.75, b.h * 1.75));
           const haloMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0x38bdf8,
               map: softGlowTex,
               transparent: true,
-              opacity: 0.52,
+              opacity: 0.28,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
             })
@@ -1515,9 +1516,9 @@ export function createPoweredAssetFxRig(
 
           animators.push({
             update(elapsed) {
-              const breathe = 0.84 + 0.16 * Math.sin(elapsed * 2.2);
-              scrMat.opacity = 0.82 * breathe;
-              haloMat.opacity = 0.54 * breathe;
+              const breathe = 0.88 + 0.12 * Math.sin(elapsed * 1.3);
+              scrMat.opacity = 0.52 * breathe;
+              haloMat.opacity = 0.28 * breathe;
             },
           });
         }
@@ -1526,14 +1527,14 @@ export function createPoweredAssetFxRig(
 
       case 'smart_bath': {
         if (asset.id === 'shower_set') {
-          // 淋浴花洒：立体水雾光锥 + 3 道下落波纹环
+          // 淋浴花洒：轻薄水雾柱 + 3 道纤细落滴波环
           const mistH = Math.max(0.95, b.h * 0.78);
-          const mistGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.28, mistH, 20, 1, true));
+          const mistGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.26, mistH, 24, 1, true));
           const mistMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0x7dd3fc,
               transparent: true,
-              opacity: 0.28,
+              opacity: 0.15,
               side: THREE.DoubleSide,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
@@ -1545,13 +1546,13 @@ export function createPoweredAssetFxRig(
 
           const drops: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }> = [];
           for (let i = 0; i < 3; i++) {
-            const dGeo = trackGeo(new THREE.TorusGeometry(0.15, 0.009, 8, 28));
+            const dGeo = trackGeo(new THREE.TorusGeometry(0.14, 0.0055, 8, 36));
             dGeo.rotateX(Math.PI / 2);
             const dMat = trackMat(
               new THREE.MeshBasicMaterial({
                 color: 0xbae6fd,
                 transparent: true,
-                opacity: 0.75,
+                opacity: 0.44,
                 depthWrite: false,
                 blending: THREE.AdditiveBlending,
               })
@@ -1562,26 +1563,26 @@ export function createPoweredAssetFxRig(
           }
           animators.push({
             update(elapsed) {
-              mistMat.opacity = 0.24 + 0.08 * Math.sin(elapsed * 3.5);
+              mistMat.opacity = 0.13 + 0.04 * Math.sin(elapsed * 2.0);
               for (const dr of drops) {
-                const cyc = (elapsed * 0.95 + dr.phase) % 1;
-                const sc = 0.75 + cyc * 1.15;
+                const cyc = (elapsed * 0.52 + dr.phase) % 1;
+                const sc = 0.75 + cyc * 1.05;
                 dr.mesh.position.set(0, b.maxY - 0.12 - cyc * mistH, b.centerZ + 0.18);
                 dr.mesh.scale.set(sc, 1, sc);
-                dr.mat.opacity = Math.sin(cyc * Math.PI) * 0.78;
+                dr.mat.opacity = Math.sin(cyc * Math.PI) * 0.44;
               }
             },
           });
         } else {
-          // 智能马桶：底部感应柔光夜灯光池 + 座圈指示微光
-          const poolGeo = trackGeo(new THREE.CircleGeometry(footprintR * 1.45, 32));
+          // 智能马桶：底部温润克制感应夜灯光池 + 细腻指示点
+          const poolGeo = trackGeo(new THREE.CircleGeometry(footprintR * 1.38, 36));
           poolGeo.rotateX(-Math.PI / 2);
           const poolMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0xfde68a,
               map: softGlowTex,
               transparent: true,
-              opacity: 0.72,
+              opacity: 0.42,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
             })
@@ -1590,12 +1591,12 @@ export function createPoweredAssetFxRig(
           pool.position.set(0, b.minY + 0.015, b.centerZ + 0.05);
           activeGroup.add(pool);
 
-          const dotGeo = trackGeo(new THREE.SphereGeometry(0.022, 12, 12));
+          const dotGeo = trackGeo(new THREE.SphereGeometry(0.014, 12, 12));
           const dotMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0x22d3ee,
               transparent: true,
-              opacity: 0.95,
+              opacity: 0.76,
               blending: THREE.AdditiveBlending,
             })
           );
@@ -1605,9 +1606,9 @@ export function createPoweredAssetFxRig(
 
           animators.push({
             update(elapsed) {
-              const breath = 0.5 + 0.5 * Math.sin(elapsed * 2.1);
-              poolMat.opacity = 0.56 + 0.22 * breath;
-              dotMat.opacity = 0.78 + 0.22 * breath;
+              const breath = 0.5 + 0.5 * Math.sin(elapsed * 1.3);
+              poolMat.opacity = 0.34 + 0.14 * breath;
+              dotMat.opacity = 0.62 + 0.2 * breath;
             },
           });
         }
@@ -1616,17 +1617,17 @@ export function createPoweredAssetFxRig(
 
       case 'network_sensor_light':
       default: {
-        // 区分照明灯具（3000K 暖光光锥+地面光池）vs 网络 AP / 传感器（立体扩散信号/探测波环）
+        // 区分照明灯具（3000K 柔和暖光锥+地面光池）vs 网络 AP / 传感器（极细光学扩散波环）
         const isFixture =
           asset.id.includes('light') || asset.id.includes('spotlight') || asset.id.includes('downlight');
         if (isFixture) {
           const coneH = 0.85;
-          const coneGeo = trackGeo(new THREE.ConeGeometry(0.42, coneH, 24, 1, true));
+          const coneGeo = trackGeo(new THREE.ConeGeometry(0.4, coneH, 28, 1, true));
           const coneMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0xffe4b5,
               transparent: true,
-              opacity: 0.26,
+              opacity: 0.14,
               side: THREE.DoubleSide,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
@@ -1636,14 +1637,14 @@ export function createPoweredAssetFxRig(
           cone.position.set(0, b.minY - coneH * 0.5, b.centerZ);
           activeGroup.add(cone);
 
-          const poolGeo = trackGeo(new THREE.CircleGeometry(0.55, 28));
+          const poolGeo = trackGeo(new THREE.CircleGeometry(0.52, 32));
           poolGeo.rotateX(-Math.PI / 2);
           const poolMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: 0xffdfa8,
               map: softGlowTex,
               transparent: true,
-              opacity: 0.72,
+              opacity: 0.42,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
             })
@@ -1654,23 +1655,23 @@ export function createPoweredAssetFxRig(
 
           animators.push({
             update(elapsed) {
-              const g = 0.9 + 0.1 * Math.sin(elapsed * 1.8);
-              coneMat.opacity = 0.26 * g;
-              poolMat.opacity = 0.72 * g;
+              const g = 0.92 + 0.08 * Math.sin(elapsed * 1.15);
+              coneMat.opacity = 0.14 * g;
+              poolMat.opacity = 0.42 * g;
             },
           });
         } else {
-          // 网络 AP / 路由器 / 摄像头 / 传感器：2 道立体扩散光学波环 + 核心高亮灯珠
+          // 网络 AP / 路由器 / 摄像头 / 传感器：2 道极细缓慢扩散光学波环 + 精致核心微光珠
           const waves: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }> = [];
-          const baseR = Math.max(0.12, footprintR * 0.85);
+          const baseR = Math.max(0.12, footprintR * 0.84);
           for (let i = 0; i < 2; i++) {
-            const wGeo = trackGeo(new THREE.TorusGeometry(baseR, 0.011, 10, 36));
+            const wGeo = trackGeo(new THREE.TorusGeometry(baseR, 0.006, 10, 44));
             wGeo.rotateX(Math.PI / 2);
             const wMat = trackMat(
               new THREE.MeshBasicMaterial({
                 color: spec.accentColor,
                 transparent: true,
-                opacity: 0.88,
+                opacity: 0.48,
                 depthWrite: false,
                 blending: THREE.AdditiveBlending,
               })
@@ -1681,27 +1682,27 @@ export function createPoweredAssetFxRig(
             waves.push({ mesh: wMesh, mat: wMat, phase: i * 0.5 });
           }
 
-          const coreGeo = trackGeo(new THREE.SphereGeometry(0.026, 12, 12));
+          const coreGeo = trackGeo(new THREE.SphereGeometry(0.016, 12, 12));
           const coreMat = trackMat(
             new THREE.MeshBasicMaterial({
               color: spec.accentColor,
               transparent: true,
-              opacity: 0.96,
+              opacity: 0.78,
               blending: THREE.AdditiveBlending,
             })
           );
           const core = disableRaycast(new THREE.Mesh(coreGeo, coreMat));
-          core.position.set(0, b.maxY + 0.02, b.centerZ);
+          core.position.set(0, b.maxY + 0.018, b.centerZ);
           activeGroup.add(core);
 
           animators.push({
             update(elapsed) {
-              coreMat.opacity = 0.78 + 0.22 * Math.sin(elapsed * 3.2);
+              coreMat.opacity = 0.64 + 0.18 * Math.sin(elapsed * 1.9);
               for (const w of waves) {
-                const cyc = (elapsed * 0.68 + w.phase) % 1;
-                const sc = 0.55 + cyc * 2.4;
+                const cyc = (elapsed * 0.4 + w.phase) % 1;
+                const sc = 0.58 + cyc * 2.15;
                 w.mesh.scale.set(sc, 1, sc);
-                w.mat.opacity = Math.sin(cyc * Math.PI) * 0.85;
+                w.mat.opacity = Math.sin(cyc * Math.PI) * 0.48;
               }
             },
           });
@@ -1717,7 +1718,7 @@ export function createPoweredAssetFxRig(
   let active = false;
   let activeMode = 'auto';
   let pulseAge = -1;
-  const PULSE_DURATION = 0.48;
+  const PULSE_DURATION = 0.52;
   const baseScale = options.bounceTarget ? options.bounceTarget.scale.clone() : new THREE.Vector3(1, 1, 1);
 
   const applyBounceScale = (factor: number) => {
@@ -1743,12 +1744,12 @@ export function createPoweredAssetFxRig(
     const hex = overrideColor ?? spec.accentColor;
     for (const pr of pulseRings) {
       pr.mat.color.setHex(hex);
-      pr.mat.opacity = 0.95;
-      pr.mesh.scale.set(0.65, 1, 0.65);
+      pr.mat.opacity = 0.56;
+      pr.mesh.scale.set(0.76, 1, 0.76);
     }
     if (flashShellMat) {
-      flashShellMat.color.setHex(hex).lerp(new THREE.Color(0xffffff), 0.55);
-      flashShellMat.opacity = 0.62;
+      flashShellMat.color.setHex(hex).lerp(new THREE.Color(0xffffff), 0.45);
+      flashShellMat.opacity = 0.22;
     }
   };
 
@@ -1763,20 +1764,20 @@ export function createPoweredAssetFxRig(
     const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
     let animating = false;
 
-    // 1. 悬停呼吸动效
+    // 1. 细腻克制的悬停呼吸动效（2.2 rad/s 轻缓微动）
     if (hovered && !options.activeOnly) {
       animating = true;
-      const breath = 0.5 + 0.5 * Math.sin(safeElapsed * 4.2);
-      if (hoverEdgeMat) hoverEdgeMat.opacity = 0.72 + 0.28 * breath;
-      if (hoverRingMat) hoverRingMat.opacity = 0.72 + 0.26 * breath;
+      const breath = 0.5 + 0.5 * Math.sin(safeElapsed * 2.2);
+      if (hoverEdgeMat) hoverEdgeMat.opacity = 0.42 + 0.22 * breath;
+      if (hoverRingMat) hoverRingMat.opacity = 0.44 + 0.22 * breath;
       if (hoverRingMesh) {
-        const sc = 0.98 + 0.08 * breath;
+        const sc = 0.985 + 0.045 * breath;
         hoverRingMesh.scale.set(sc, 1, sc);
       }
-      if (hoverDiscMat) hoverDiscMat.opacity = 0.24 + 0.16 * breath;
+      if (hoverDiscMat) hoverDiscMat.opacity = 0.14 + 0.1 * breath;
     }
 
-    // 2. 点击脉冲波纹 + 机身闪光 + 弹性微动（~0.48s 干净归零）
+    // 2. 极细光学点击涟漪 + 轻薄闪光 + 克制弹性微动（0.52s 干净归零至 scale 1.0000）
     if (pulseAge >= 0 && !options.activeOnly) {
       pulseAge += safeDt;
       const t = pulseAge / PULSE_DURATION;
@@ -1793,15 +1794,15 @@ export function createPoweredAssetFxRig(
             continue;
           }
           const eased = 1 - Math.pow(1 - localT, 3);
-          const sc = 0.65 + eased * 2.15;
+          const sc = 0.76 + eased * 1.65;
           pr.mesh.scale.set(sc, 1, sc);
-          pr.mat.opacity = (1 - localT) * 0.95;
+          pr.mat.opacity = Math.pow(1 - localT, 1.75) * 0.56;
         }
         if (flashShellMat) {
-          flashShellMat.opacity = Math.max(0, (1 - t * 1.45) * 0.62);
+          flashShellMat.opacity = Math.max(0, (1 - t * 1.65) * 0.22);
         }
-        // 阻尼正弦弹性缩放（1.0 -> 1.07 -> 0.985 -> 1.0）
-        const bounce = 1 + Math.sin(t * Math.PI * 2.2) * Math.exp(-t * 4.2) * 0.085;
+        // 克制阻尼微弹性缩放（峰值 ≤ 1.024，零廉价弹跳，0.52s 后严格归位 1.0）
+        const bounce = 1 + Math.sin(t * Math.PI * 1.85) * Math.exp(-t * 4.4) * 0.026;
         applyBounceScale(bounce);
       }
     }
@@ -1885,7 +1886,7 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   const hoverEdgeMat = new THREE.LineBasicMaterial({
     color: 0x38bdf8,
     transparent: true,
-    opacity: 0.96,
+    opacity: 0.56,
     depthTest: false,
   });
   const hoverOutline = new THREE.LineSegments(unitEdgesGeo, hoverEdgeMat);
@@ -1893,12 +1894,12 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   hoverOutline.raycast = () => {};
   hoverGroup.add(hoverOutline);
 
-  const hoverRingGeo = new THREE.TorusGeometry(0.24, 0.013, 10, 40);
+  const hoverRingGeo = new THREE.TorusGeometry(0.24, 0.0055, 10, 48);
   hoverRingGeo.rotateX(Math.PI / 2);
   const hoverRingMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.58,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
@@ -1907,13 +1908,13 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   hoverRing.raycast = () => {};
   hoverGroup.add(hoverRing);
 
-  const hoverDiscGeo = new THREE.CircleGeometry(0.3, 32);
+  const hoverDiscGeo = new THREE.CircleGeometry(0.3, 36);
   hoverDiscGeo.rotateX(-Math.PI / 2);
   const hoverDiscMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
     map: softGlowTex,
     transparent: true,
-    opacity: 0.36,
+    opacity: 0.2,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
@@ -1927,8 +1928,8 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   let hoverBaseRingScale = 1;
   let hoveredHost: THREE.Object3D | null = null;
 
-  // 共享脉冲几何体（避免频繁创建销毁 Geometry）
-  const sharedPulseRingGeo = new THREE.TorusGeometry(0.24, 0.016, 10, 40);
+  // 共享极细光学脉冲几何体（避免频繁创建销毁 Geometry）
+  const sharedPulseRingGeo = new THREE.TorusGeometry(0.24, 0.006, 10, 48);
   sharedPulseRingGeo.rotateX(Math.PI / 2);
   const activePulses: ActiveClickPulse[] = [];
 
@@ -1946,21 +1947,21 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
     tmpBox.getCenter(tmpCenter);
     tmpBox.getSize(tmpSize);
 
-    const padX = Math.max(0.035, tmpSize.x * 0.08);
-    const padY = Math.max(0.035, tmpSize.y * 0.08);
-    const padZ = Math.max(0.035, tmpSize.z * 0.08);
+    const padX = Math.max(0.022, tmpSize.x * 0.055);
+    const padY = Math.max(0.022, tmpSize.y * 0.055);
+    const padZ = Math.max(0.022, tmpSize.z * 0.055);
 
     hoverOutline.position.copy(tmpCenter);
     hoverOutline.scale.set(
-      Math.max(0.14, tmpSize.x + padX),
-      Math.max(0.14, tmpSize.y + padY),
-      Math.max(0.14, tmpSize.z + padZ)
+      Math.max(0.12, tmpSize.x + padX),
+      Math.max(0.12, tmpSize.y + padY),
+      Math.max(0.12, tmpSize.z + padZ)
     );
     hoverEdgeMat.color.setHex(accentColor);
 
-    const radiusM = Math.max(0.16, Math.min(0.85, Math.hypot(tmpSize.x, tmpSize.z) * 0.56));
+    const radiusM = Math.max(0.16, Math.min(0.82, Math.hypot(tmpSize.x, tmpSize.z) * 0.54));
     hoverBaseRingScale = radiusM / 0.24;
-    const baseY = Math.max(0.04, tmpBox.min.y + 0.025);
+    const baseY = Math.max(0.04, tmpBox.min.y + 0.022);
     hoverRing.position.set(tmpCenter.x, baseY, tmpCenter.z);
     hoverRing.scale.set(hoverBaseRingScale, 1, hoverBaseRingScale);
     hoverRingMat.color.setHex(accentColor);
@@ -1980,40 +1981,40 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
     tmpBox.getSize(tmpSize);
 
     const pulseGrp = new THREE.Group();
-    const baseR = Math.max(0.22, Math.min(0.9, Math.hypot(tmpSize.x, tmpSize.z) * 0.56));
-    const baseY = Math.max(0.05, tmpBox.min.y + 0.035);
+    const baseR = Math.max(0.2, Math.min(0.86, Math.hypot(tmpSize.x, tmpSize.z) * 0.54));
+    const baseY = Math.max(0.045, tmpBox.min.y + 0.028);
     const rings: ActiveClickPulse['rings'] = [];
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       const rMat = new THREE.MeshBasicMaterial({
         color: accentColor,
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.56,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
       const rMesh = new THREE.Mesh(sharedPulseRingGeo, rMat);
-      rMesh.position.set(tmpCenter.x, baseY + i * 0.06, tmpCenter.z);
-      const initSc = (baseR * 0.72) / 0.24;
+      rMesh.position.set(tmpCenter.x, baseY + i * 0.036, tmpCenter.z);
+      const initSc = (baseR * 0.78) / 0.24;
       rMesh.scale.set(initSc, 1, initSc);
       rMesh.renderOrder = 26;
       rMesh.raycast = () => {};
       pulseGrp.add(rMesh);
-      rings.push({ mesh: rMesh, mat: rMat, delay: i * 0.085, baseR });
+      rings.push({ mesh: rMesh, mat: rMat, delay: i * 0.07, baseR });
     }
 
     const flashMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(accentColor).lerp(new THREE.Color(0xffffff), 0.5),
+      color: new THREE.Color(accentColor).lerp(new THREE.Color(0xffffff), 0.45),
       transparent: true,
-      opacity: 0.64,
+      opacity: 0.22,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
     const flashMesh = new THREE.Mesh(unitBoxGeo, flashMat);
     flashMesh.position.copy(tmpCenter);
     flashMesh.scale.set(
-      Math.max(0.14, tmpSize.x + 0.04),
-      Math.max(0.14, tmpSize.y + 0.04),
-      Math.max(0.14, tmpSize.z + 0.04)
+      Math.max(0.12, tmpSize.x + 0.016),
+      Math.max(0.12, tmpSize.y + 0.016),
+      Math.max(0.12, tmpSize.z + 0.016)
     );
     flashMesh.renderOrder = 25;
     flashMesh.raycast = () => {};
@@ -2021,7 +2022,7 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
 
     root.add(pulseGrp);
 
-    // 仅对常规独立 itemGroup 做弹性微动，不对门窗枢轴或已存在同目标未结束脉冲重复叠加
+    // 仅对常规独立 itemGroup 做克制微弹性反馈，不对门窗枢轴或已存在同目标未结束脉冲重复叠加
     const canBounce =
       hostObj.userData?.selectableType === 'item' &&
       !activePulses.some((p) => p.bounceTarget === hostObj);
@@ -2034,7 +2035,7 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
       bounceTarget: canBounce ? hostObj : null,
       origScale: hostObj.scale.clone(),
       age: 0,
-      duration: 0.5,
+      duration: 0.52,
     });
   };
 
@@ -2054,12 +2055,12 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
 
     if (hoverGroup.visible && hoveredHost) {
       needsRender = true;
-      const breath = 0.5 + 0.5 * Math.sin(safeElapsed * 4.5);
-      hoverEdgeMat.opacity = 0.72 + 0.28 * breath;
-      hoverRingMat.opacity = 0.74 + 0.24 * breath;
-      const sc = hoverBaseRingScale * (0.97 + 0.09 * breath);
+      const breath = 0.5 + 0.5 * Math.sin(safeElapsed * 2.2);
+      hoverEdgeMat.opacity = 0.42 + 0.22 * breath;
+      hoverRingMat.opacity = 0.46 + 0.22 * breath;
+      const sc = hoverBaseRingScale * (0.985 + 0.045 * breath);
       hoverRing.scale.set(sc, 1, sc);
-      hoverDiscMat.opacity = 0.26 + 0.16 * breath;
+      hoverDiscMat.opacity = 0.14 + 0.1 * breath;
     }
 
     for (let i = activePulses.length - 1; i >= 0; i--) {
@@ -2079,13 +2080,13 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
           continue;
         }
         const eased = 1 - Math.pow(1 - lt, 3);
-        const sc = ((r.baseR * (0.72 + eased * 2.1)) / 0.24);
+        const sc = (r.baseR * (0.78 + eased * 1.6)) / 0.24;
         r.mesh.scale.set(sc, 1, sc);
-        r.mat.opacity = (1 - lt) * 0.96;
+        r.mat.opacity = Math.pow(1 - lt, 1.75) * 0.56;
       }
-      p.flashMat.opacity = Math.max(0, (1 - t * 1.4) * 0.64);
+      p.flashMat.opacity = Math.max(0, (1 - t * 1.65) * 0.22);
       if (p.bounceTarget) {
-        const bounce = 1 + Math.sin(t * Math.PI * 2.2) * Math.exp(-t * 4.2) * 0.08;
+        const bounce = 1 + Math.sin(t * Math.PI * 1.85) * Math.exp(-t * 4.4) * 0.026;
         p.bounceTarget.scale.set(
           p.origScale.x * bounce,
           p.origScale.y * bounce,
