@@ -969,10 +969,10 @@ float sdRoundRect(vec2 p, vec2 b, float r) {
 
 void main() {
   vec2 p = vUv * 2.0 - 1.0;
-  float cornerR = uVariant < 0.5 ? 0.10 : 0.04;
-  float d = sdRoundRect(p, vec2(0.96, 0.94), cornerR);
-  // 柔和贴合屏幕有效显示区，无生硬外框线
-  float mask = smoothstep(0.03, -0.04, d);
+  float cornerR = uVariant < 0.5 ? 0.09 : 0.04;
+  float d = sdRoundRect(p, vec2(0.95, 0.94), cornerR);
+  // 严格收缩在物理屏幕玻璃显示框内部，边界前完全归零，屏外零光雾
+  float mask = smoothstep(0.02, -0.04, d);
   if (mask < 0.004) discard;
 
   // 轻微真实屏幕边缘衰减（玻璃微暗角，防止生硬裁切）
@@ -1301,8 +1301,6 @@ export interface SmartLockIconShaderOptions {
   unlockedCoreColor?: number;
   unlockedHaloColor?: number;
   opacity?: number;
-  /** 开锁动画循环周期速率（Hz，默认 0.28 ≈ 3.57s 一循环） */
-  cycleSpeed?: number;
   /** 几何线条极细核宽 */
   lineWidth?: number;
   intensity?: number;
@@ -1324,9 +1322,13 @@ uniform vec3 uLockedHalo;
 uniform vec3 uUnlockedCore;
 uniform vec3 uUnlockedHalo;
 uniform float uOpacity;
-uniform float uCycleSpeed;
 uniform float uLineWidth;
 uniform float uIntensity;
+uniform float uShackleLift;
+uniform float uShackleAngle;
+uniform float uUnlockColorMix;
+uniform float uWaveProgress;
+uniform float uWaveOpacity;
 
 float sdRoundBox(vec2 p, vec2 b, float r) {
   vec2 q = abs(p) - b + r;
@@ -1370,11 +1372,10 @@ void main() {
   float rCenter = length(p);
   if (rCenter > 1.0) discard;
 
-  // 优雅开锁循环：锁闭(暖琥珀) -> 锁梁向上弹起并轻微侧转打开(转玉白/冰青 + 解锁确认波) -> 停留 -> 回位
-  float cyc = fract(uTime * uCycleSpeed + 0.32);
-  float openRise = smoothstep(0.14, 0.34, cyc) * (1.0 - smoothstep(0.76, 0.92, cyc));
-  float openSwing = smoothstep(0.22, 0.42, cyc) * (1.0 - smoothstep(0.74, 0.88, cyc));
-  float unlockColorMix = smoothstep(0.18, 0.38, cyc) * (1.0 - smoothstep(0.76, 0.92, cyc));
+  // 严格由显式单次开锁状态 Uniform 驱动（彻底去除自动循环，静止态零变化）
+  float openRise = clamp(uShackleLift, 0.0, 1.0);
+  float rotAng = clamp(uShackleAngle, 0.0, 1.0);
+  float unlockColorMix = clamp(uUnlockColorMix, 0.0, 1.0);
 
   vec3 curCore = mix(uLockedCore, uUnlockedCore, unlockColorMix);
   vec3 curHalo = mix(uLockedHalo, uUnlockedHalo, unlockColorMix);
@@ -1390,10 +1391,9 @@ void main() {
   float dKeyStem = sdSegment(p, vec2(0.0, -0.225), vec2(0.0, -0.315));
   float dKey = min(dKeyHead, dKeyStem);
 
-  // 2. 可活动锁梁（向上弹起 + 绕右脚枢轴向右上轻转打开）
+  // 2. 可活动锁梁（仅在单次开锁触发期间向上弹起 + 绕右脚枢轴向右上轻转，落定后完全静止）
   vec2 sp = p - vec2(0.0, openRise * 0.155);
   vec2 pivot = vec2(0.165, 0.02);
-  float rotAng = openSwing * 0.44;
   float cs = cos(rotAng);
   float sn = sin(rotAng);
   vec2 rel = sp - pivot;
@@ -1412,16 +1412,15 @@ void main() {
   float sigShackle = strokeProfile(dShackle, lw) * shackleClip;
   float coreShackle = strokeCore(dShackle, lw) * shackleClip;
 
-  // 3. 解锁瞬间一道极细确认光波轻扩
-  float waveT = clamp((cyc - 0.28) / 0.38, 0.0, 1.0);
+  // 3. 仅单次解锁瞬间一道极细确认光波轻扩（静止态 uWaveOpacity === 0）
   float sigWave = 0.0;
   float coreWave = 0.0;
-  if (waveT > 0.0 && waveT < 1.0) {
+  if (uWaveOpacity > 0.001) {
+    float waveT = clamp(uWaveProgress, 0.0, 1.0);
     float waveR = mix(0.36, 0.94, 1.0 - pow(1.0 - waveT, 2.2));
-    float waveFade = smoothstep(0.0, 0.10, waveT) * pow(1.0 - waveT, 1.5);
     float dWave = abs(length(p - vec2(0.0, -0.04)) - waveR);
-    sigWave = strokeProfile(dWave, lw * 0.72) * waveFade * 0.95;
-    coreWave = strokeCore(dWave, lw * 0.72) * waveFade * 0.92;
+    sigWave = strokeProfile(dWave, lw * 0.72) * uWaveOpacity * 0.95;
+    coreWave = strokeCore(dWave, lw * 0.72) * uWaveOpacity * 0.92;
   }
 
   float totalCore = clamp(coreBody + coreKey + coreShackle + coreWave, 0.0, 1.3);
@@ -1446,9 +1445,13 @@ export function createSmartLockIconShaderMaterial(
       uUnlockedCore: { value: new THREE.Color(options.unlockedCoreColor ?? OPTICAL_PALETTES.eco.core) },
       uUnlockedHalo: { value: new THREE.Color(options.unlockedHaloColor ?? OPTICAL_PALETTES.eco.halo) },
       uOpacity: { value: options.opacity ?? 0.98 },
-      uCycleSpeed: { value: options.cycleSpeed ?? 0.28 },
       uLineWidth: { value: options.lineWidth ?? 0.015 },
       uIntensity: { value: options.intensity ?? 1.62 },
+      uShackleLift: { value: 0 },
+      uShackleAngle: { value: 0 },
+      uUnlockColorMix: { value: 0 },
+      uWaveProgress: { value: 0 },
+      uWaveOpacity: { value: 0 },
     },
     vertexShader: SMART_LOCK_ICON_VERT,
     fragmentShader: SMART_LOCK_ICON_FRAG,

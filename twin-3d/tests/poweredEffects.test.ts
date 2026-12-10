@@ -285,11 +285,12 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
           const activeShaders = collectRenderableMaterials(activeLayer).filter(
             (m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial
           );
-          expect(activeShaders.length, `${cat.id} active shader count`).toBeGreaterThanOrEqual(2);
+          const minActiveCount = cat.id === 'smart_panel' ? 1 : 2;
+          expect(activeShaders.length, `${cat.id} active shader count`).toBeGreaterThanOrEqual(minActiveCount);
 
           rig.setActive(true, { mode: cat.id === 'hvac_ac' ? 'heat' : 'boost' });
           expect(activeLayer.visible).toBe(true);
-          expect(activeLayer.children.length).toBeGreaterThanOrEqual(2);
+          expect(activeLayer.children.length).toBeGreaterThanOrEqual(minActiveCount);
           expect(rig.update(0.032, 1.25)).toBe(true);
           expect(activeShaders[0].uniforms.uTime.value).toBeGreaterThan(0);
 
@@ -643,7 +644,8 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
     }
 
     // 5. Screens (10" panel / 4" panel / TV): luminous screen surface without harsh border wireframes
-    for (const screenId of ['smart_panel_10', 'smart_panel_4', 'tv_wall']) {
+    //    Smart panels (10"/4"/standard) must have ZERO outer halo meshes and stay strictly inside physical bezel bounds
+    for (const screenId of ['smart_panel_10', 'smart_panel_4', 'smart_control_panel', 'tv_wall']) {
       const def = getAssetDefinition(screenId)!;
       const rig = createPoweredAssetFxRig(def, def.defaultSize, { showcaseContext: true });
       try {
@@ -654,6 +656,20 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
         expect(kinds).toContain('screen_luminous');
         expect(kinds).not.toContain('holo_screen_scan');
         expect(kinds).not.toContain('micro_stardust');
+        if (screenId !== 'tv_wall') {
+          expect(kinds, `${screenId} must have zero outer halo/fog shaders`).toEqual(['screen_luminous']);
+          expect(activeLayer.children.length).toBe(1);
+          const scrMesh = activeLayer.getObjectByName('fx_panel_luminous_screen') as THREE.Mesh;
+          expect(scrMesh).toBeDefined();
+          scrMesh.geometry.computeBoundingBox();
+          const box = scrMesh.geometry.boundingBox!;
+          const halfW = (def.defaultSize.width / 1000) * 0.5;
+          const halfH = (def.defaultSize.height / 1000) * 0.5;
+          expect(Math.abs(scrMesh.position.x + box.min.x)).toBeLessThan(halfW);
+          expect(Math.abs(scrMesh.position.x + box.max.x)).toBeLessThan(halfW);
+          expect(scrMesh.position.y + box.max.y).toBeLessThan(halfH);
+          expect(scrMesh.position.y + box.min.y).toBeGreaterThan(-halfH);
+        }
       } finally {
         rig.dispose();
       }
@@ -775,6 +791,168 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
       for (const spy of geoSpies) expect(spy).toHaveBeenCalledTimes(1);
     } finally {
       fx.dispose();
+    }
+  });
+
+  it('plays smart lock unlock animation strictly once per explicit trigger and stays 100% frozen (delta === 0) for >= 12s afterwards (#415 r3)', () => {
+    const lockAsset = getAssetDefinition('smart_lock_hardware')!;
+    const rig = createPoweredAssetFxRig(lockAsset, lockAsset.defaultSize, { showcaseContext: true });
+
+    try {
+      const activeLayer = rig.root.getObjectByName('fx_active_layer')!;
+      const iconMesh = activeLayer.getObjectByName('fx_smart_lock_icon') as THREE.Mesh;
+      const haloMesh = activeLayer.getObjectByName('fx_smart_lock_halo') as THREE.Mesh;
+      const doorPivot = activeLayer.getObjectByName('fx_smart_lock_door_pivot')!;
+      const iconMat = iconMesh.material as THREE.ShaderMaterial;
+      const haloMat = haloMesh.material as THREE.ShaderMaterial;
+
+      const sampleLockState = () => ({
+        shackleLift: iconMat.uniforms.uShackleLift.value as number,
+        shackleAngle: iconMat.uniforms.uShackleAngle.value as number,
+        waveOpacity: iconMat.uniforms.uWaveOpacity.value as number,
+        waveProgress: iconMat.uniforms.uWaveProgress.value as number,
+        unlockColorMix: iconMat.uniforms.uUnlockColorMix.value as number,
+        haloTime: haloMat.uniforms.uTime.value as number,
+        doorYaw: doorPivot.rotation.y,
+      });
+
+      // Trigger 1: active false -> true starts one-shot ~1.8s unlock playback
+      let elapsed = 0;
+      rig.setActive(true);
+      let maxLift = 0;
+      let maxAngle = 0;
+      let maxWaveOpacity = 0;
+      for (let i = 0; i < 20; i++) {
+        elapsed += 0.1;
+        rig.update(0.1, elapsed);
+        const s = sampleLockState();
+        maxLift = Math.max(maxLift, s.shackleLift);
+        maxAngle = Math.max(maxAngle, s.shackleAngle);
+        maxWaveOpacity = Math.max(maxWaveOpacity, s.waveOpacity);
+      }
+      expect(maxLift).toBeGreaterThan(0.8);
+      expect(maxAngle).toBeGreaterThan(0.3);
+      expect(maxWaveOpacity).toBeGreaterThan(0.3);
+
+      // After 2.0s (> 1.8s), cleanly settled into static resting state
+      const settled = sampleLockState();
+      expect(settled.shackleLift).toBe(0);
+      expect(settled.shackleAngle).toBe(0);
+      expect(settled.waveOpacity).toBe(0);
+      expect(settled.unlockColorMix).toBe(0);
+
+      // Advance continuously for 12.0s (> 10s): strictly ZERO delta across every frame!
+      for (let step = 0; step < 120; step++) {
+        elapsed += 0.1;
+        const stillAnimating = rig.update(0.1, elapsed);
+        expect(stillAnimating).toBe(false);
+        const cur = sampleLockState();
+        expect(cur.shackleLift - settled.shackleLift).toBe(0);
+        expect(cur.shackleAngle - settled.shackleAngle).toBe(0);
+        expect(cur.waveOpacity - settled.waveOpacity).toBe(0);
+        expect(cur.waveProgress - settled.waveProgress).toBe(0);
+        expect(cur.unlockColorMix - settled.unlockColorMix).toBe(0);
+        expect(cur.haloTime - settled.haloTime).toBe(0);
+        expect(cur.doorYaw - settled.doorYaw).toBe(0);
+      }
+
+      // Repeated setActive(true) while already active must NOT re-trigger unlock
+      rig.setActive(true);
+      elapsed += 0.1;
+      rig.update(0.1, elapsed);
+      expect(sampleLockState().shackleLift).toBe(0);
+
+      // Trigger 2: explicit triggerClickPulse() replays the one-shot animation once, then freezes >= 12s again
+      rig.triggerClickPulse();
+      let clickMaxLift = 0;
+      let clickMaxWave = 0;
+      for (let i = 0; i < 20; i++) {
+        elapsed += 0.1;
+        rig.update(0.1, elapsed);
+        const s = sampleLockState();
+        clickMaxLift = Math.max(clickMaxLift, s.shackleLift);
+        clickMaxWave = Math.max(clickMaxWave, s.waveOpacity);
+      }
+      expect(clickMaxLift).toBeGreaterThan(0.8);
+      expect(clickMaxWave).toBeGreaterThan(0.3);
+
+      const settled2 = sampleLockState();
+      expect(settled2.shackleLift).toBe(0);
+      expect(settled2.shackleAngle).toBe(0);
+      expect(settled2.waveOpacity).toBe(0);
+
+      for (let step = 0; step < 120; step++) {
+        elapsed += 0.1;
+        expect(rig.update(0.1, elapsed)).toBe(false);
+        const cur = sampleLockState();
+        expect(cur.shackleLift - settled2.shackleLift).toBe(0);
+        expect(cur.shackleAngle - settled2.shackleAngle).toBe(0);
+        expect(cur.waveOpacity - settled2.waveOpacity).toBe(0);
+      }
+    } finally {
+      rig.dispose();
+    }
+  });
+
+  it('aligns washer drum rings to real washer_dryer.glb center (462.2mm) and Balmuda air_purifier top ring flush at 641mm with zero overhang (#415 r3)', () => {
+    // 1. Asset-level rigs
+    const washerAsset = getAssetDefinition('washer_dryer')!;
+    const washerRig = createPoweredAssetFxRig(washerAsset, washerAsset.defaultSize, {
+      showcaseContext: true,
+    });
+    const purifierAsset = getAssetDefinition('air_purifier')!;
+    const purifierRig = createPoweredAssetFxRig(purifierAsset, purifierAsset.defaultSize, {
+      showcaseContext: true,
+    });
+
+    // 2. Residence-level smartEffects3D rigs
+    const compiled = compileFloorPlan(DEMO_FLOOR_PLANS[0], {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const smartFx = createSmartEffectsController(compiled, { heroMode: false, qualityTier: 'high' });
+
+    try {
+      // Washer asset rig: centered at 462.2mm (<= 5mm tolerance)
+      const outerHud = washerRig.root.getObjectByName('fx_washer_outer_hud') as THREE.Mesh;
+      const innerHud = washerRig.root.getObjectByName('fx_washer_inner_hud') as THREE.Mesh;
+      expect(outerHud).toBeDefined();
+      expect(innerHud).toBeDefined();
+      expect(Math.abs(outerHud.position.y * 1000 - 462.2)).toBeLessThanOrEqual(5);
+      expect(Math.abs(innerHud.position.y * 1000 - 462.2)).toBeLessThanOrEqual(5);
+
+      // Washer residence smartEffects3D rig: also centered at 462.2mm (<= 5mm tolerance)
+      const resWasherGroup = smartFx.root.getObjectByName('fx_washer_home_washer')!;
+      const resWasherHalo = resWasherGroup.getObjectByName('fx_washer_halo_home_washer') as THREE.Mesh;
+      const resWasherArc = resWasherGroup.getObjectByName('fx_washer_arc_home_washer') as THREE.Mesh;
+      expect(resWasherHalo).toBeDefined();
+      expect(resWasherArc).toBeDefined();
+      expect(Math.abs(resWasherHalo.position.y * 1000 - 462.2)).toBeLessThanOrEqual(5);
+      expect(Math.abs(resWasherArc.position.y * 1000 - 462.2)).toBeLessThanOrEqual(5);
+
+      // Balmuda Air Purifier GLB scaled half-width is 118.19mm, top rim half-width 116.32mm, top height 640mm
+      const BALMUDA_BODY_HALF_MM = 118.19;
+      const topRing = purifierRig.root.getObjectByName('fx_purifier_top_ring') as THREE.Mesh;
+      expect(topRing).toBeDefined();
+      expect(topRing.position.y * 1000).toBeCloseTo(641.0, 1);
+      topRing.geometry.computeBoundingBox();
+      const topRingHalfWmm = topRing.geometry.boundingBox!.max.x * 1000;
+      expect(topRingHalfWmm).toBeLessThanOrEqual(BALMUDA_BODY_HALF_MM);
+
+      // Residence smartEffects3D purifier top ring: flush at 641mm, zero overhang beyond 118.19mm
+      const resPurifierGroup = smartFx.root.getObjectByName('fx_purifier_living_air_purifier')!;
+      const resPurifierRing = resPurifierGroup.getObjectByName(
+        'fx_purifier_aqi_ring_living_air_purifier'
+      ) as THREE.Mesh;
+      expect(resPurifierRing).toBeDefined();
+      expect(resPurifierRing.position.y * 1000).toBeCloseTo(641.0, 1);
+      resPurifierRing.geometry.computeBoundingBox();
+      const resRingHalfWmm = resPurifierRing.geometry.boundingBox!.max.x * 1000;
+      expect(resRingHalfWmm).toBeLessThanOrEqual(BALMUDA_BODY_HALF_MM);
+    } finally {
+      washerRig.dispose();
+      purifierRig.dispose();
+      smartFx.dispose();
     }
   });
 });

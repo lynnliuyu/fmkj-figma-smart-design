@@ -580,7 +580,9 @@ export interface PoweredAssetFxRig {
 }
 
 interface ActiveSlotAnimator {
-  update: (elapsedSec: number, active: boolean, mode: string) => void;
+  update: (elapsedSec: number, active: boolean, mode: string, dtSec: number) => boolean | void;
+  onActiveChange?: (nextActive: boolean, wasActive: boolean) => void;
+  onTriggerClick?: () => void;
 }
 
 function getLocalBoundsFromSpec(asset: AssetDefinition, sizeMm: DimensionsMm) {
@@ -866,10 +868,13 @@ export function createPoweredAssetFxRig(
       }
 
       case 'air_purifier': {
-        // 2. 空气净化器：紧贴机身顶沿的极细翡翠 AQI 光圈（去掉冗余大虚线刻度盘）+ 3 股螺旋洁净微流丝 + 26 颗上升玉白星尘
-        const crownR = Math.max(0.115, Math.min(b.w, b.d) * 0.5);
+        // 2. 空气净化器：严格贴合巴慕达 air_purifier.glb（preserveAspect 真实机身半宽 ≈ 0.1845*h = 118.1mm，顶沿半宽 116.3mm，顶部圆格栅半径 101.9mm，顶高 640mm）
+        // 顶环紧贴 y = b.maxY + 0.001（641mm，零悬空）且外径严格收束在顶部外沿内（零外伸），螺旋洁净微流丝从顶面格栅内部优雅升起
+        const bodyHalfSpan = Math.min(b.w * 0.5, b.d * 0.5, b.h * 0.1845);
+        const grilleR = Math.min(bodyHalfSpan * 0.87, b.h * 0.16);
+        const aqiPlaneSize = bodyHalfSpan * 1.97;
 
-        const aqiGeo = trackGeo(new THREE.PlaneGeometry(crownR * 2.08, crownR * 2.08));
+        const aqiGeo = trackGeo(new THREE.PlaneGeometry(aqiPlaneSize, aqiPlaneSize));
         aqiGeo.rotateX(-Math.PI / 2);
         const aqiMat = trackMat(
           createHoloHudRingShaderMaterial({
@@ -877,7 +882,7 @@ export function createPoweredAssetFxRig(
             haloColor: OPTICAL_PALETTES.eco.halo,
             opacity: 0.92,
             radius1: 0.86,
-            thickness1: 0.011,
+            thickness1: 0.014,
             radius2: 0,
             tickCount: 0,
             rotSpeed1: 0,
@@ -889,18 +894,20 @@ export function createPoweredAssetFxRig(
           })
         );
         const aqiRing = disableRaycast(new THREE.Mesh(aqiGeo, aqiMat));
-        aqiRing.position.set(0, b.maxY + 0.012, b.centerZ);
+        aqiRing.name = 'fx_purifier_top_ring';
+        aqiRing.position.set(0, b.maxY + 0.001, b.centerZ);
         aqiRing.renderOrder = 21;
         activeGroup.add(aqiRing);
 
-        // 3 股自下而上螺旋缠绕的极细洁净激光微流丝
+        // 3 股从真实顶面格栅内部优雅升起的极细螺旋洁净激光微流丝
         const spiralHost = new THREE.Group();
-        spiralHost.position.set(0, b.maxY - 0.06, b.centerZ);
+        spiralHost.name = 'fx_purifier_spiral_host';
+        spiralHost.position.set(0, b.maxY - 0.006, b.centerZ);
         activeGroup.add(spiralHost);
 
         const spiralMats: THREE.ShaderMaterial[] = [];
         const helixCount = 3;
-        const riseH = 0.88;
+        const riseH = 0.84;
         for (let i = 0; i < helixCount; i++) {
           const baseAng = (i / helixCount) * Math.PI * 2;
           const pts: THREE.Vector3[] = [];
@@ -908,11 +915,11 @@ export function createPoweredAssetFxRig(
           for (let s = 0; s <= steps; s++) {
             const frac = s / steps;
             const ang = baseAng + frac * Math.PI * 2.45;
-            const rad = crownR * (0.42 + 0.92 * Math.pow(frac, 0.82));
+            const rad = grilleR * (0.36 + 0.78 * Math.pow(frac, 0.85));
             pts.push(new THREE.Vector3(Math.cos(ang) * rad, frac * riseH, Math.sin(ang) * rad));
           }
           const curve = new THREE.CatmullRomCurve3(pts);
-          const geo = trackGeo(buildCrossedRibbonGeometry(curve, 0.022, 52));
+          const geo = trackGeo(buildCrossedRibbonGeometry(curve, 0.02, 52));
           const mat = trackMat(
             createLaserStreamShaderMaterial({
               coreColor: OPTICAL_PALETTES.eco.core,
@@ -933,12 +940,12 @@ export function createPoweredAssetFxRig(
           spiralMats.push(mat);
         }
 
-        // 26 颗上升消隐玉白星尘粒子
+        // 26 颗从格栅内部上升消隐的玉白星尘粒子
         const stardust = Array.from({ length: 26 }, (_, idx) => ({
-          pos: [0, b.maxY + 0.01, b.centerZ] as [number, number, number],
+          pos: [0, b.maxY + 0.004, b.centerZ] as [number, number, number],
           phase: idx / 26,
           size: 9.5 + (idx % 4) * 2.6,
-          param: [crownR * (0.78 + (idx % 3) * 0.26), riseH * 1.06, (idx * 2.39996) % (Math.PI * 2)] as [
+          param: [grilleR * (0.68 + (idx % 3) * 0.2), riseH * 1.04, (idx * 2.39996) % (Math.PI * 2)] as [
             number,
             number,
             number,
@@ -1120,10 +1127,10 @@ export function createPoweredAssetFxRig(
       }
 
       case 'washer_dryer': {
-        // 4. 洗烘一体机：滚筒门内双层极细旋转水流光弧（去掉外圈粗白蓝刻度带）+ 顶部操控区极细进度激光丝
-        const drumY = b.minY + b.h * 0.455;
-        const drumR = Math.min(b.w, b.h) * 0.3;
-        const doorZ = b.maxZ + 0.015;
+        // 4. 洗烘一体机：精准对齐真 washer_dryer.glb 滚筒门心 462.2mm（0.5438 * h）与滚筒玻璃前缘（z = b.maxZ + 0.008）
+        const drumY = b.minY + b.h * 0.5438;
+        const drumR = Math.min(b.w, b.h) * 0.305;
+        const doorZ = b.maxZ + 0.008;
 
         const hudSize = drumR * 2.12;
         const hudGeo = trackGeo(new THREE.PlaneGeometry(hudSize, hudSize));
@@ -1132,7 +1139,7 @@ export function createPoweredAssetFxRig(
             coreColor: OPTICAL_PALETTES.cool.core,
             haloColor: OPTICAL_PALETTES.cool.halo,
             opacity: 0.96,
-            radius1: 0.76,
+            radius1: 0.78,
             thickness1: 0.0062,
             radius2: 0.56,
             thickness2: 0.0056,
@@ -1146,11 +1153,12 @@ export function createPoweredAssetFxRig(
           })
         );
         const hudMesh = disableRaycast(new THREE.Mesh(hudGeo, hudMat));
+        hudMesh.name = 'fx_washer_outer_hud';
         hudMesh.position.set(0, drumY, doorZ);
         hudMesh.renderOrder = 21;
         activeGroup.add(hudMesh);
 
-        // 内筒第二层极细反向旋转相干水流光弧（轻盈层次）
+        // 内筒第二层极细反向旋转相干水流光弧（轻盈层次，与主光环同心对齐 462.2mm）
         const innerHudGeo = trackGeo(new THREE.PlaneGeometry(hudSize * 0.74, hudSize * 0.74));
         const innerHudMat = trackMat(
           createHoloHudRingShaderMaterial({
@@ -1169,15 +1177,16 @@ export function createPoweredAssetFxRig(
           })
         );
         const innerHud = disableRaycast(new THREE.Mesh(innerHudGeo, innerHudMat));
-        innerHud.position.set(0, drumY, doorZ + 0.006);
+        innerHud.name = 'fx_washer_inner_hud';
+        innerHud.position.set(0, drumY, doorZ + 0.004);
         innerHud.renderOrder = 22;
         activeGroup.add(innerHud);
 
-        // 操控区极细高亮呼吸进度激光丝
+        // 操控区极细高亮呼吸进度激光丝（紧贴真 GLB 上部操控面板前缘）
         const progCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(-b.w * 0.34, b.maxY - 0.095, doorZ + 0.004),
-          new THREE.Vector3(0, b.maxY - 0.095, doorZ + 0.007),
-          new THREE.Vector3(b.w * 0.34, b.maxY - 0.095, doorZ + 0.004),
+          new THREE.Vector3(-b.w * 0.34, b.maxY - 0.072, b.maxZ - 0.006),
+          new THREE.Vector3(0, b.maxY - 0.072, b.maxZ - 0.003),
+          new THREE.Vector3(b.w * 0.34, b.maxY - 0.072, b.maxZ - 0.006),
         ]);
         const progGeo = trackGeo(buildCrossedRibbonGeometry(progCurve, 0.01, 24));
         const progMat = trackMat(
@@ -1501,9 +1510,11 @@ export function createPoweredAssetFxRig(
       }
 
       case 'lock_door': {
-        // 8. 智能门锁：正前方悬浮极细精密发光「锁形图标开锁小动画」（锁闭琥珀 -> 锁梁向上弹起侧转打开转玉白/冰青 + 极细确认波）
+        // 8. 智能门锁：单次触发开锁小动画（约 1.8s 播放后干净落定进入严格静止态，彻底杜绝自动循环开锁！）
         const isDoorLock = asset.id.includes('lock');
         if (isDoorLock) {
+          const UNLOCK_ANIM_DURATION_SEC = 1.8;
+          const RESTING_DOOR_YAW_RAD = THREE.MathUtils.degToRad(58);
           const iconSize = Math.max(0.28, b.h * 0.88);
           const lockIconGeo = trackGeo(new THREE.PlaneGeometry(iconSize, iconSize));
           const lockIconMat = trackMat(
@@ -1513,7 +1524,6 @@ export function createPoweredAssetFxRig(
               unlockedCoreColor: OPTICAL_PALETTES.eco.core,
               unlockedHaloColor: OPTICAL_PALETTES.eco.halo,
               opacity: 0.98,
-              cycleSpeed: 0.28,
               lineWidth: 0.016,
               intensity: 1.72,
             })
@@ -1527,8 +1537,8 @@ export function createPoweredAssetFxRig(
           const backHaloGeo = trackGeo(new THREE.PlaneGeometry(iconSize * 1.15, iconSize * 1.15));
           const backHaloMat = trackMat(
             createSoftVolumetricConeShaderMaterial({
-              colorA: OPTICAL_PALETTES.eco.halo,
-              colorB: OPTICAL_PALETTES.eco.core,
+              colorA: OPTICAL_PALETTES.warm.halo,
+              colorB: OPTICAL_PALETTES.warm.core,
               opacity: 0.22,
               shapeMode: 2,
               falloff: 3.4,
@@ -1536,6 +1546,7 @@ export function createPoweredAssetFxRig(
             })
           );
           const backHalo = disableRaycast(new THREE.Mesh(backHaloGeo, backHaloMat));
+          backHalo.name = 'fx_smart_lock_halo';
           backHalo.position.set(0, b.centerY + 0.02, b.maxZ + 0.036);
           backHalo.renderOrder = 20;
           activeGroup.add(backHalo);
@@ -1543,7 +1554,9 @@ export function createPoweredAssetFxRig(
           let doorPivot: THREE.Group | null = null;
           if (options.showcaseContext) {
             doorPivot = new THREE.Group();
+            doorPivot.name = 'fx_smart_lock_door_pivot';
             doorPivot.position.set(-0.34, b.minY - 0.52, b.minZ - 0.02);
+            doorPivot.rotation.y = RESTING_DOOR_YAW_RAD;
             const leafGeo = trackGeo(new THREE.BoxGeometry(0.68, 1.15, 0.045));
             const leafMat = trackMat(
               new THREE.MeshStandardMaterial({
@@ -1564,19 +1577,105 @@ export function createPoweredAssetFxRig(
           const unlockedCol = new THREE.Color(OPTICAL_PALETTES.eco.halo);
           const tmpGlow = new THREE.Color();
 
+          let unlockPlaying = false;
+          let unlockAgeSec = -1;
+
+          const applyStaticRestingPose = () => {
+            unlockPlaying = false;
+            unlockAgeSec = -1;
+            lockIconMat.uniforms.uShackleLift.value = 0;
+            lockIconMat.uniforms.uShackleAngle.value = 0;
+            lockIconMat.uniforms.uUnlockColorMix.value = 0;
+            lockIconMat.uniforms.uWaveProgress.value = 0;
+            lockIconMat.uniforms.uWaveOpacity.value = 0;
+            backHaloMat.uniforms.uTime.value = 0;
+            backHaloMat.uniforms.uColorA.value.copy(lockedCol);
+            if (doorPivot) {
+              doorPivot.rotation.y = RESTING_DOOR_YAW_RAD;
+            }
+            lockIconMesh.userData.lockAnimState = {
+              playing: false,
+              shackleLift: 0,
+              shackleAngle: 0,
+              waveProgress: 0,
+              waveOpacity: 0,
+              unlockColorMix: 0,
+            };
+          };
+
+          const triggerUnlockOnce = () => {
+            unlockPlaying = true;
+            unlockAgeSec = 0;
+          };
+
+          applyStaticRestingPose();
+
           animators.push({
-            update(elapsed) {
-              lockIconMat.uniforms.uTime.value = elapsed;
-              backHaloMat.uniforms.uTime.value = elapsed;
-              const cyc = (elapsed * 0.28 + 0.32) % 1;
-              const openAmt =
-                THREE.MathUtils.smoothstep(cyc, 0.18, 0.38) *
-                (1 - THREE.MathUtils.smoothstep(cyc, 0.76, 0.92));
-              tmpGlow.copy(lockedCol).lerp(unlockedCol, openAmt);
-              backHaloMat.uniforms.uColorA.value.copy(tmpGlow);
-              if (doorPivot) {
-                doorPivot.rotation.y = THREE.MathUtils.degToRad(58 + 10 * openAmt);
+            onActiveChange(nextActive, wasActive) {
+              if (!nextActive) {
+                applyStaticRestingPose();
+              } else if (!wasActive) {
+                // active 从 false -> true 跃迁：单次触发开锁小动画
+                triggerUnlockOnce();
               }
+            },
+            onTriggerClick() {
+              // 收到用户点击 / 展台「触发点击特效」：单次触发开锁小动画
+              triggerUnlockOnce();
+            },
+            update(elapsed, _active, _mode, dtSec) {
+              if (!unlockPlaying) {
+                // 静止稳态：绝对零更新、零抖动、零循环重开
+                return false;
+              }
+
+              unlockAgeSec += dtSec;
+              if (unlockAgeSec >= UNLOCK_ANIM_DURATION_SEC) {
+                applyStaticRestingPose();
+                return false;
+              }
+
+              const t = Math.max(0, Math.min(1, unlockAgeSec / UNLOCK_ANIM_DURATION_SEC));
+              const openRise =
+                THREE.MathUtils.smoothstep(t, 0.02, 0.24) *
+                (1 - THREE.MathUtils.smoothstep(t, 0.7, 0.96));
+              const openSwing =
+                THREE.MathUtils.smoothstep(t, 0.08, 0.28) *
+                (1 - THREE.MathUtils.smoothstep(t, 0.68, 0.94));
+              const unlockColorMix =
+                THREE.MathUtils.smoothstep(t, 0.04, 0.22) *
+                (1 - THREE.MathUtils.smoothstep(t, 0.72, 0.96));
+
+              const waveT = Math.max(0, Math.min(1, (t - 0.16) / 0.44));
+              const waveOpacity =
+                waveT > 0 && waveT < 1
+                  ? THREE.MathUtils.smoothstep(waveT, 0, 0.12) * Math.pow(1 - waveT, 1.5)
+                  : 0;
+              const shackleAngle = openSwing * 0.44;
+
+              lockIconMat.uniforms.uTime.value = elapsed;
+              lockIconMat.uniforms.uShackleLift.value = openRise;
+              lockIconMat.uniforms.uShackleAngle.value = shackleAngle;
+              lockIconMat.uniforms.uUnlockColorMix.value = unlockColorMix;
+              lockIconMat.uniforms.uWaveProgress.value = waveT;
+              lockIconMat.uniforms.uWaveOpacity.value = waveOpacity;
+
+              backHaloMat.uniforms.uTime.value = unlockAgeSec;
+              tmpGlow.copy(lockedCol).lerp(unlockedCol, unlockColorMix);
+              backHaloMat.uniforms.uColorA.value.copy(tmpGlow);
+
+              if (doorPivot) {
+                doorPivot.rotation.y = RESTING_DOOR_YAW_RAD + THREE.MathUtils.degToRad(10 * openRise);
+              }
+              lockIconMesh.userData.lockAnimState = {
+                playing: true,
+                shackleLift: openRise,
+                shackleAngle,
+                waveProgress: waveT,
+                waveOpacity,
+                unlockColorMix,
+              };
+              return true;
             },
           });
         } else {
@@ -1751,44 +1850,32 @@ export function createPoweredAssetFxRig(
             },
           });
         } else {
-          // 10a. 智能中控屏（10"/4"/触控面板）：屏幕显示区域本身柔和明亮玻璃 UI 自发光 + 极轻微屏幕前向柔和反光（去掉乱框和浮空角点）
-          const scrGeo = trackGeo(new THREE.PlaneGeometry(b.w * 0.86, b.h * 0.78));
+          // 10a. 智能中控屏（10"/4"/触控面板）：纯屏内玻璃自发光，彻底去除任何屏外光晕/光雾网格
+          // 尺寸严格收缩在 buildSmartScreenGroup 物理玻璃显示框内部（不越过面板物理边框 1 毫米）
+          const isTenInch = asset.id === 'smart_panel_10';
+          const scrW = b.w * (isTenInch ? 0.84 : 0.78);
+          const scrH = b.h * (isTenInch ? 0.8 : 0.74);
+          const scrY = b.centerY + b.h * (isTenInch ? 0.015 : 0.02);
+          const scrGeo = trackGeo(new THREE.PlaneGeometry(scrW, scrH));
           const scrMat = trackMat(
             createScreenLuminousShaderMaterial({
               colorA: 0xc5e4ff,
               colorB: 0xffeccf,
               coreColor: 0xffffff,
-              opacity: 0.86,
+              opacity: 0.9,
               variant: 0,
-              intensity: 1.12,
+              intensity: 1.18,
             })
           );
           const scr = disableRaycast(new THREE.Mesh(scrGeo, scrMat));
           scr.name = 'fx_panel_luminous_screen';
-          scr.position.set(0, b.centerY, b.maxZ + 0.009);
+          scr.position.set(0, scrY, b.maxZ + 0.0044);
           scr.renderOrder = 21;
           activeGroup.add(scr);
-
-          const haloGeo = trackGeo(new THREE.PlaneGeometry(b.w * 1.46, b.h * 1.44));
-          const haloMat = trackMat(
-            createSoftVolumetricConeShaderMaterial({
-              colorA: 0xdbeafe,
-              colorB: 0xfff7ed,
-              opacity: 0.18,
-              shapeMode: 1,
-              falloff: 3.6,
-              intensity: 1.12,
-            })
-          );
-          const halo = disableRaycast(new THREE.Mesh(haloGeo, haloMat));
-          halo.position.set(0, b.centerY, b.maxZ + 0.005);
-          halo.renderOrder = 19;
-          activeGroup.add(halo);
 
           animators.push({
             update(elapsed) {
               scrMat.uniforms.uTime.value = elapsed;
-              haloMat.uniforms.uTime.value = elapsed;
             },
           });
         }
@@ -2330,6 +2417,9 @@ export function createPoweredAssetFxRig(
   };
 
   const triggerClickPulse = (overrideColor?: number) => {
+    for (const a of animators) {
+      a.onTriggerClick?.();
+    }
     if (options.activeOnly) return;
     pulseAge = 0;
     pulseGroup.visible = true;
@@ -2351,9 +2441,15 @@ export function createPoweredAssetFxRig(
   };
 
   const setActive = (next: boolean, opts?: { mode?: 'cool' | 'heat' | 'auto' | 'boost' }) => {
+    const wasActive = active;
     active = next;
     if (opts?.mode) activeMode = opts.mode;
     activeGroup.visible = active;
+    if (wasActive !== next) {
+      for (const a of animators) {
+        a.onActiveChange?.(next, wasActive);
+      }
+    }
   };
 
   const update = (dtSec: number, elapsedSec: number): boolean => {
@@ -2399,12 +2495,16 @@ export function createPoweredAssetFxRig(
       }
     }
 
-    // 3. 运行态持续动画
+    // 3. 运行态动画（支持单次触发静止态动画返回 false 以严格冻结）
     if (active) {
+      let slotAnimating = false;
       for (const a of animators) {
-        a.update(safeElapsed, true, activeMode);
+        const res = a.update(safeElapsed, true, activeMode, safeDt);
+        if (res !== false) {
+          slotAnimating = true;
+        }
       }
-      if (spec.animated !== false) {
+      if (spec.animated !== false && slotAnimating) {
         animating = true;
       }
     }
