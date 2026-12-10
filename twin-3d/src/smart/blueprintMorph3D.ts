@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mm } from '../core/geometryUtils';
+import { clamp, mm, smoothstep } from '../core/geometryUtils';
 import { getOpeningDimensions, getWallGeometry } from '../core/placementSolver';
 import { classifyAssetMaterialGroup, type BuiltThreeFloorPlan } from '../core/sceneCompiler';
 import type { CompiledFloorPlan, ResolvedItem, StudioTheme } from '../core/types';
@@ -174,15 +174,6 @@ function computeDeterministicStagger(itemId: string, index: number, total: numbe
 
 const DEFAULT_ENTER_DURATION_SEC = 1.95;
 const DEFAULT_EXIT_DURATION_SEC = 1.38;
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = clamp((x - edge0) / Math.max(1e-5, edge1 - edge0), 0, 1);
-  return t * t * (3 - 2 * t);
-}
 
 function easeInOutCubic(t: number): number {
   const x = clamp(t, 0, 1);

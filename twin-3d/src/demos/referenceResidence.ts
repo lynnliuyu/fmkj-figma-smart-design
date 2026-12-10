@@ -44,7 +44,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     { id: 'W_W', start: [0, 9150], end: [0, 0], type: 'exterior' },
 
     // === 室内隔墙 ===
-    { id: 'W_BED2_E', start: [3230, 0], end: [3230, 2650], type: 'interior' },
+    { id: 'W_BED2_E', start: [3230, 0], end: [3230, 3590], type: 'interior' },
     { id: 'W_BED2_S', start: [0, 3590], end: [3230, 3590], type: 'interior' },
     { id: 'W_PBATH_S', start: [3230, 2650], end: [4750, 2650], type: 'partition' },
     { id: 'W_PBATH_E', start: [4750, 0], end: [4750, 3600], type: 'interior' },
@@ -78,6 +78,17 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       width: 1000,
       swingSide: 'right',
       hingeAt: 'end',
+      openAngleDeg: 0,
+    },
+    // 次卧门（补齐 x=3230, y=2650..3590 墙段与标准内门洞口，封堵次卧↔餐厅 94cm 墙缝 #354）
+    {
+      id: 'D_BED2',
+      wallId: 'W_BED2_E',
+      type: 'interior_door',
+      offsetAlongWall: 3115,
+      width: 780,
+      swingSide: 'right',
+      hingeAt: 'start',
       openAngleDeg: 0,
     },
     // 公卫门

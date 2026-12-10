@@ -894,7 +894,7 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
     }
   });
 
-  it('aligns washer drum rings to real washer_dryer.glb center (462.2mm) and Balmuda air_purifier top ring flush at 641mm with zero overhang (#415 r3)', () => {
+  it('aligns washer drum rings to real washer_dryer.glb center (462.2mm) and Balmuda air_purifier top ring flush at 639.7mm (<0.5mm gap, zero clip/overhang) (#415 r3 / #423)', () => {
     // 1. Asset-level rigs
     const washerAsset = getAssetDefinition('washer_dryer')!;
     const washerRig = createPoweredAssetFxRig(washerAsset, washerAsset.defaultSize, {
@@ -930,22 +930,31 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
       expect(Math.abs(resWasherHalo.position.y * 1000 - 462.2)).toBeLessThanOrEqual(5);
       expect(Math.abs(resWasherArc.position.y * 1000 - 462.2)).toBeLessThanOrEqual(5);
 
-      // Balmuda Air Purifier GLB scaled half-width is 118.19mm, top rim half-width 116.32mm, top height 640mm
+      // Balmuda Air Purifier GLB scaled half-width is 118.19mm, top rim half-width 116.32mm,
+      // and decoded top rim vertex maxY at r=95..105mm is 639.492mm.
+      // Ring sits at 639.7mm -> +0.208mm clearance (> 0 zero clipping, < 0.5mm flush fit).
       const BALMUDA_BODY_HALF_MM = 118.19;
+      const BALMUDA_RIM_MAX_Y_MM = 639.492;
       const topRing = purifierRig.root.getObjectByName('fx_purifier_top_ring') as THREE.Mesh;
       expect(topRing).toBeDefined();
-      expect(topRing.position.y * 1000).toBeCloseTo(641.0, 1);
+      const topRingYmm = topRing.position.y * 1000;
+      expect(topRingYmm).toBeCloseTo(639.7, 1);
+      expect(topRingYmm - BALMUDA_RIM_MAX_Y_MM).toBeGreaterThan(0);
+      expect(topRingYmm - BALMUDA_RIM_MAX_Y_MM).toBeLessThan(0.5);
       topRing.geometry.computeBoundingBox();
       const topRingHalfWmm = topRing.geometry.boundingBox!.max.x * 1000;
       expect(topRingHalfWmm).toBeLessThanOrEqual(BALMUDA_BODY_HALF_MM);
 
-      // Residence smartEffects3D purifier top ring: flush at 641mm, zero overhang beyond 118.19mm
+      // Residence smartEffects3D purifier top ring: flush at 639.7mm (<0.5mm gap, zero clip/overhang)
       const resPurifierGroup = smartFx.root.getObjectByName('fx_purifier_living_air_purifier')!;
       const resPurifierRing = resPurifierGroup.getObjectByName(
         'fx_purifier_aqi_ring_living_air_purifier'
       ) as THREE.Mesh;
       expect(resPurifierRing).toBeDefined();
-      expect(resPurifierRing.position.y * 1000).toBeCloseTo(641.0, 1);
+      const resRingYmm = resPurifierRing.position.y * 1000;
+      expect(resRingYmm).toBeCloseTo(639.7, 1);
+      expect(resRingYmm - BALMUDA_RIM_MAX_Y_MM).toBeGreaterThan(0);
+      expect(resRingYmm - BALMUDA_RIM_MAX_Y_MM).toBeLessThan(0.5);
       resPurifierRing.geometry.computeBoundingBox();
       const resRingHalfWmm = resPurifierRing.geometry.boundingBox!.max.x * 1000;
       expect(resRingHalfWmm).toBeLessThanOrEqual(BALMUDA_BODY_HALF_MM);

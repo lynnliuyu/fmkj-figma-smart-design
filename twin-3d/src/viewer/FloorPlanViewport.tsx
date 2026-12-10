@@ -1952,7 +1952,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       // 仅在 3D 彻底落定静止且无点击弹性微动/精模淡入时无缝切换跨件静态合批，大幅压低 Draw Calls
       if (built) {
         const isSettled3d = isHeroScrub
-          ? smoothedHeroProgressRef.current >= 0.999
+          ? smoothedHeroProgressRef.current >= 0.985
           : !isMorphRunning &&
             activeViewMode === '3d' &&
             !curState.selectedItemId &&

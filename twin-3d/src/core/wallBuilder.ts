@@ -127,29 +127,61 @@ function computeWallTrims(
     }
   }
 
-  // 2. 室内墙端点遇垂直接触墙时，按目标墙的真实视觉表面精准内缩
+  // 2. 室内墙端点遇垂直接触墙时，精确处理 T 型交接、共线拼接与 L 型转角，确保 0mm 重叠且 0mm 缺口
+  const wallIndex = new Map<string, number>(walls.map((w, idx) => [w.id, idx]));
+  const hasCollinearContinuation = (w: WallSpec, pt: [number, number]): boolean => {
+    const g = wallGeos.get(w.id)!;
+    for (const mate of walls) {
+      if (mate.id === w.id) continue;
+      const mg = wallGeos.get(mate.id)!;
+      const dot = Math.abs(g.tx * mg.tx + g.ty * mg.ty);
+      if (dot < 0.92) continue;
+      if (ptNear(pt, mate.start) || ptNear(pt, mate.end)) return true;
+    }
+    return false;
+  };
+
   for (const w of walls) {
     if (w.type === 'exterior') continue;
     const g = wallGeos.get(w.id)!;
     const t = trims.get(w.id)!;
+    const wIdx = wallIndex.get(w.id)!;
 
-    for (const other of walls) {
-      if (other.id === w.id) continue;
-      const og = wallGeos.get(other.id)!;
-      const op = profiles.get(other.id)!;
-      const dot = Math.abs(g.tx * og.tx + g.ty * og.ty);
-      if (dot > 0.35) continue;
+    const handleEnd = (pt: [number, number], isStart: boolean) => {
+      // 若本端点与另一共线墙段首尾无缝相接（形成连续墙体），则保持 0 修剪与共线墙段无缝对缝
+      if (hasCollinearContinuation(w, pt)) return;
 
-      // 遇外墙时外墙内壁仍在 +origHalf；遇内墙时对方表面在 ±visualThick/2
-      const retreat = other.type === 'exterior' ? op.origHalfMm : op.visualThickMm / 2;
+      for (const other of walls) {
+        if (other.id === w.id) continue;
+        const og = wallGeos.get(other.id)!;
+        const op = profiles.get(other.id)!;
+        const dot = Math.abs(g.tx * og.tx + g.ty * og.ty);
+        if (dot > 0.35) continue;
+        if (!ptOnSegment(pt, og)) continue;
 
-      if (ptOnSegment(w.start, og)) {
-        t.startExtMm = Math.min(t.startExtMm, -retreat);
+        // 遇外墙时外墙内壁仍在 +origHalf；遇内墙时对方表面在 ±visualThick/2
+        const retreat = other.type === 'exterior' ? op.origHalfMm : op.visualThickMm / 2;
+
+        // 若对方也是室内墙、在此处恰为端点对端点 L 型转角且对方无共线延续：
+        // 序号靠前者延伸 +visualThick/2 补满转角，序号靠后者内缩 -retreat，彻底消除 60mm 转角缺口
+        const otherIsCornerEnd =
+          other.type !== 'exterior' &&
+          (ptNear(pt, other.start) || ptNear(pt, other.end)) &&
+          !hasCollinearContinuation(other, pt);
+
+        if (otherIsCornerEnd && wIdx < wallIndex.get(other.id)!) {
+          const ext = op.visualThickMm / 2;
+          if (isStart) t.startExtMm = Math.max(t.startExtMm, ext);
+          else t.endExtMm = Math.max(t.endExtMm, ext);
+        } else {
+          if (isStart) t.startExtMm = Math.min(t.startExtMm, -retreat);
+          else t.endExtMm = Math.min(t.endExtMm, -retreat);
+        }
       }
-      if (ptOnSegment(w.end, og)) {
-        t.endExtMm = Math.min(t.endExtMm, -retreat);
-      }
-    }
+    };
+
+    handleEnd(w.start, true);
+    handleEnd(w.end, false);
   }
 
   return trims;
@@ -1111,7 +1143,7 @@ function buildOpeningFixture(
           radiusTop: 22,
           radiusBottom: 22,
           height: 7,
-          radialSegments: 12,
+          radialSegments: 8,
           rotX: Math.PI / 2,
           x: latchX,
           y: handleY,
@@ -1127,7 +1159,7 @@ function buildOpeningFixture(
           radiusTop: 7,
           radiusBottom: 7,
           height: 16,
-          radialSegments: 10,
+          radialSegments: 6,
           rotX: Math.PI / 2,
           x: latchX,
           y: handleY,
@@ -1150,7 +1182,7 @@ function buildOpeningFixture(
           materials,
           edges: false,
           castShadow: false,
-          radiusMm: 4,
+          radiusMm: 0,
         })
       );
     }
@@ -1451,7 +1483,7 @@ export function buildEntryDoorWithSmartLockAssembly(
         edges: showEdges,
         subtleEdges: true,
         castShadow: false,
-        radiusMm: 5,
+        radiusMm: 0,
       });
       panel.renderOrder = 4;
       smartLockGroup.add(panel);
@@ -1461,7 +1493,7 @@ export function buildEntryDoorWithSmartLockAssembly(
         radiusTop: 11,
         radiusBottom: 12,
         height: 4,
-        radialSegments: 14,
+        radialSegments: 8,
         rotX: Math.PI / 2,
         x: 0,
         y: 122,
@@ -1478,7 +1510,7 @@ export function buildEntryDoorWithSmartLockAssembly(
         radiusTop: 6,
         radiusBottom: 6,
         height: 2,
-        radialSegments: 12,
+        radialSegments: 8,
         rotX: Math.PI / 2,
         x: 0,
         y: 122,
@@ -1503,7 +1535,7 @@ export function buildEntryDoorWithSmartLockAssembly(
         materials,
         edges: false,
         castShadow: false,
-        radiusMm: 1,
+        radiusMm: 0,
       });
       statusBar.renderOrder = 4;
       smartLockGroup.add(statusBar);
@@ -1520,7 +1552,7 @@ export function buildEntryDoorWithSmartLockAssembly(
         materials,
         edges: false,
         castShadow: false,
-        radiusMm: 4,
+        radiusMm: 0,
       });
       pullBar.renderOrder = 4;
       smartLockGroup.add(pullBar);

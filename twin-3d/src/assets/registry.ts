@@ -26,11 +26,6 @@ export function getAssetDefinition(assetId: string): AssetDefinition | undefined
   return assetMap.get(assetId);
 }
 
-export function listAssetsByCategory(category?: AssetCategory | 'all'): AssetDefinition[] {
-  if (!category || category === 'all') return ALL_ASSETS;
-  return ALL_ASSETS.filter((a) => a.category === category);
-}
-
 export const CATEGORY_LABELS: Record<AssetCategory | 'all', string> = {
   all: '全部标准资产',
   architectural: '建筑构件',

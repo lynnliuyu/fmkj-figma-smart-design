@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
+import { clamp } from '../core/geometryUtils';
 import {
   AirVent,
   AppWindow,
@@ -184,10 +185,6 @@ const ARM_MODE_SUMMARY: Record<SecurityArmMode, string> = {
 
 const STANDBY_WATTS = 42;
 const HOURLY_LABELS = ['00', '03', '06', '09', '12', '15', '18', '21'];
-
-function clamp(val: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, val));
-}
 
 function getClosestKelvinPreset(kelvin: number): number {
   if (kelvin <= 3100) return 2700;

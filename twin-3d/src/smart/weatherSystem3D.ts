@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mm } from '../core/geometryUtils';
+import { clamp, mm } from '../core/geometryUtils';
 import type { CompiledFloorPlan, StudioTheme, WeatherType } from '../core/types';
 
 export interface WeatherSystemController {
@@ -68,10 +68,6 @@ const SNOW_COLORS: Record<StudioTheme, number> = {
   sunny: 0xffffff,
   sunset: 0xfff3e6,
 };
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 function wrapCoord(value: number, min: number, span: number): number {
   const offset = value - min;

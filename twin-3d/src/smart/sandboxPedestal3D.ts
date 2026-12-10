@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { mm } from '../core/geometryUtils';
+import { clamp, mm } from '../core/geometryUtils';
 import type { CompiledFloorPlan, StudioTheme, WeatherType } from '../core/types';
 
 export interface SandboxPedestalController {
@@ -99,10 +99,6 @@ const PEDESTAL_THEME_STYLES: Record<StudioTheme, PedestalThemeStyle> = {
 };
 
 const FROST_TINT = new THREE.Color(0xeceef0);
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 /**
  * Builds a RoundedBoxGeometry with a true XZ corner radius even when height < 2 * cornerRadius.
@@ -272,7 +268,7 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
 
   // 1. Upper Beveled Stage Deck (哑光建筑石材底座，稳稳承托整栋户型)
   const deckGeo = trackGeo(
-    createBeveledDeckGeometry(deckW, DECK_HEIGHT, deckD, DECK_CORNER_RADIUS, 4)
+    createBeveledDeckGeometry(deckW, DECK_HEIGHT, deckD, DECK_CORNER_RADIUS, 2)
   );
   const deckMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -292,7 +288,7 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   const collarW = Math.max(0.5, deckW - 0.11);
   const collarD = Math.max(0.5, deckD - 0.11);
   const collarGeo = trackGeo(
-    createBeveledDeckGeometry(collarW, 0.018, collarD, Math.max(0.06, DECK_CORNER_RADIUS - 0.055), 2)
+    createBeveledDeckGeometry(collarW, 0.018, collarD, Math.max(0.06, DECK_CORNER_RADIUS - 0.055), 1)
   );
   const collarMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -310,7 +306,7 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   const rimW = Math.max(0.5, deckW - 0.054);
   const rimD = Math.max(0.5, deckD - 0.054);
   const rimGeo = trackGeo(
-    createBeveledDeckGeometry(rimW, 0.006, rimD, Math.max(0.08, DECK_CORNER_RADIUS - 0.027), 2)
+    createBeveledDeckGeometry(rimW, 0.006, rimD, Math.max(0.08, DECK_CORNER_RADIUS - 0.027), 1)
   );
   const rimMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -328,7 +324,7 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   const lowerW = Math.max(0.5, deckW - LOWER_INSET);
   const lowerD = Math.max(0.5, deckD - LOWER_INSET);
   const lowerGeo = trackGeo(
-    createBeveledDeckGeometry(lowerW, LOWER_HEIGHT, lowerD, Math.max(0.08, DECK_CORNER_RADIUS - 0.03), 3)
+    createBeveledDeckGeometry(lowerW, LOWER_HEIGHT, lowerD, Math.max(0.08, DECK_CORNER_RADIUS - 0.03), 1)
   );
   const lowerMat = trackMat(
     new THREE.MeshStandardMaterial({

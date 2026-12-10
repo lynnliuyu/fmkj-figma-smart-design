@@ -52,12 +52,6 @@ export interface EntitySlotDescriptor {
   boundExternalId?: string;
 }
 
-/** 外部 Eevee 设备 ID <-> 3D 内部 twinEntityId 映射表 */
-export interface EntityBindingConfig {
-  /** key = 3D twinEntityId (如 'light_living_room'), value = Eevee 外部设备 ID */
-  twinToExternal: Record<string, string>;
-}
-
 const deviceCommandSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('scene'),
