@@ -52,6 +52,8 @@ export type WhiteMaterialRole =
   | 'baseboard'
   | 'windowFrame'
   | 'windowFrameUtility'
+  | 'doorEntry'
+  | 'doorInterior'
   | 'lightingMetal'
   | 'lightingDiffuser'
   | 'sanitaryCeramic'

@@ -51,7 +51,7 @@ const LAB_SHOWCASE_ORDER: Array<{
   { assetId: 'fridge_double', categoryId: 'fridge', mountY: 0.04, scaleFactor: 0.78 },
   { assetId: 'tv_wall', categoryId: 'tv_media', mountY: 0.52, scaleFactor: 0.92 },
   { assetId: 'curtain_motor', categoryId: 'curtain', mountY: 1.38, scaleFactor: 1.2 },
-  { assetId: 'smart_lock_hardware', categoryId: 'lock_door', mountY: 0.72, scaleFactor: 1.4 },
+  { assetId: 'smart_lock_hardware', categoryId: 'lock_door', mountY: 0.06, scaleFactor: 0.74 },
   // Row 2: 开关面板与语音中枢
   { assetId: 'switch_quad', categoryId: 'smart_switch', mountY: 0.78, scaleFactor: 2.6 },
   { assetId: 'smart_panel_10', categoryId: 'smart_panel', mountY: 0.78, scaleFactor: 2.1 },
@@ -175,7 +175,8 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
   const handleFocusSlot = useCallback(
     (slot: LabShowcaseSlot, triggerPulse = false) => {
       setSelectedSlotId(slot.slotId);
-      const focusY = Math.max(0.48, slot.mountY + 0.35);
+      const focusY =
+        slot.asset.id === 'smart_lock_hardware' ? 0.85 : Math.max(0.48, slot.mountY + 0.35);
       flyCameraTo(
         new THREE.Vector3(slot.worldX + 1.55, focusY + 1.15, slot.worldZ + 2.45),
         new THREE.Vector3(slot.worldX, focusY, slot.worldZ),
@@ -468,7 +469,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
 
       const rig = createPoweredAssetFxRig(slot.asset, slot.asset.defaultSize, {
         bounceTarget: modelHost,
-        showcaseContext: true,
+        showcaseContext: slot.asset.id !== 'smart_lock_hardware',
       });
       rig.setActive(Boolean(activeMapRef.current[slot.slotId]), {
         mode: slot.categoryId === 'hvac_ac' ? acModeRef.current : 'auto',
