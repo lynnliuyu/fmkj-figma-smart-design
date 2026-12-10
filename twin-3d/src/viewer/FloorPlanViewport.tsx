@@ -2411,8 +2411,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     }
 
     const isHero = stateRef.current.embedHero;
+    const maxAnisotropy = Math.min(16, rendererRef.current?.capabilities.getMaxAnisotropy() ?? 16);
     const blueprintMorph = createBlueprintMorphController(compiled, {
       paperStyle: isHero ? 'apple' : 'warm',
+      maxAnisotropy,
       onPhotoLoaded: () => markNeedsRender(120),
     });
     scene.add(blueprintMorph.root);

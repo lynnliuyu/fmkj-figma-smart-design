@@ -99,12 +99,77 @@ export interface BlueprintMorphController {
 interface ItemMorphEntry {
   itemId: string;
   baseY: number;
-  /** 按建筑装配顺序分段：0=定制柜体/洁具, 1=软装家具, 2=智能设备/灯具/机电 */
+  /** 按建筑装配顺序分段：0=定制柜体/洁具, 1=软装家具, 2=智能设备/灯具/机电, 3=灯具 */
   tier: 0 | 1 | 2 | 3;
   /** 沿户型纵深的柔和空间错峰序位 (0..1) */
   wavePos: number;
   /** 距离客餐厅中心的径向柔和错峰序位 (0..1)，用于官网波浪式舒展升起 */
   radialWavePos: number;
+  /** 确定性单件错峰序位 (0..1)，确保同类家具一件接一件错峰跃出 */
+  staggerJitter: number;
+}
+
+export interface FurniturePopInSample {
+  visible: boolean;
+  scaleXZ: number;
+  scaleY: number;
+  offsetY: number;
+}
+
+/**
+ * 家具「蹦出来（Bouncy Pop-In）」弹性跃出曲线：
+ * - `localT <= 0.001`：完全隐藏；
+ * - `0 < localT < 1`：快速弹射并带阻尼回弹与轻微错相挤压拉伸（`scaleY` 峰值约 1.12–1.15、`scaleXZ` 峰值约 1.06–1.09、`offsetY` 向上轻跃 +0.06m ~ +0.10m 且全程 >= 0）；
+ * - `localT >= 1`：硬性落定 `visible: true, scaleXZ: 1, scaleY: 1, offsetY: 0`。
+ */
+export function evaluateFurniturePopIn(localT: number, tier: 0 | 1 = 1): FurniturePopInSample {
+  if (localT <= 0.001) {
+    return { visible: false, scaleXZ: 0.0001, scaleY: 0.0001, offsetY: 0 };
+  }
+  if (localT >= 1) {
+    return { visible: true, scaleXZ: 1, scaleY: 1, offsetY: 0 };
+  }
+
+  const t = clamp(localT, 0, 1);
+  const tierFactor = tier === 0 ? 0.92 : 1.0;
+
+  // Y 轴快速弹射 + 阻尼过冲回弹（峰值约 1.12–1.15）
+  const baseY = 1 - Math.pow(1 - t, 5);
+  const uY = clamp((t - 0.16) / 0.84, 0, 1);
+  const springY = Math.sin(uY * Math.PI * 2.0) * Math.exp(-2.25 * uY) * (1 - uY * uY);
+  const scaleY = Math.max(0.0001, baseY + 0.45 * tierFactor * springY);
+
+  // XZ 轴轻微错相弹性缩放（挤压拉伸手感，峰值约 1.06–1.09）
+  const baseXZ = 1 - Math.pow(1 - t, 4.5);
+  const uXZ = clamp((t - 0.22) / 0.78, 0, 1);
+  const springXZ = Math.sin(uXZ * Math.PI * 2.0) * Math.exp(-2.35 * uXZ) * (1 - uXZ * uXZ);
+  const scaleXZ = Math.max(0.0001, baseXZ + 0.33 * tierFactor * springXZ);
+
+  // 轻盈向上小跃起（全程 >= 0 绝不下穿地板，落地瞬间严丝合缝贴地）
+  const hopU = clamp(t / 0.78, 0, 1);
+  const primaryHop = Math.sin(Math.PI * hopU) * Math.pow(1 - hopU, 0.55);
+  const subHopU = clamp((t - 0.74) / 0.24, 0, 1);
+  const subHop = Math.sin(Math.PI * subHopU) * 0.14;
+  const hopPeakM = tier === 0 ? 0.095 : 0.125;
+  const offsetY = Math.max(0, (primaryHop + subHop) * hopPeakM);
+
+  return {
+    visible: true,
+    scaleXZ,
+    scaleY,
+    offsetY,
+  };
+}
+
+function computeDeterministicStagger(itemId: string, index: number, total: number): number {
+  let hash = 2166136261;
+  for (let i = 0; i < itemId.length; i++) {
+    hash ^= itemId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const hashUnit = ((hash >>> 0) % 1000) / 1000;
+  const orderUnit = total > 1 ? index / (total - 1) : 0;
+  return clamp(orderUnit * 0.55 + hashUnit * 0.45, 0, 1);
 }
 
 const DEFAULT_ENTER_DURATION_SEC = 1.95;
@@ -206,12 +271,13 @@ function createArchitecturalPlanTexture(
   compiled: CompiledFloorPlan,
   isDarkTheme: boolean,
   marginMm: number,
-  paperStyle: 'warm' | 'apple' = 'warm'
+  paperStyle: 'warm' | 'apple' = 'warm',
+  maxAnisotropy = 16
 ): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   const isNarrowViewport = typeof window !== 'undefined' && window.innerWidth <= 900;
-  const canvasPx = isNarrowViewport ? 1280 : 2048;
+  const canvasPx = isNarrowViewport ? 1536 : 2048;
   const texSize = 2048;
   canvas.width = canvasPx;
   canvas.height = canvasPx;
@@ -240,38 +306,38 @@ function createArchitecturalPlanTexture(
   const toX = (xMm: number) => (xMm - worldMinX) * sx;
   const toY = (yMm: number) => (yMm - worldMinY) * sy;
 
-  // Casa Serra 建筑制图配色（告别廉价荧光赛博蓝，呈现博物馆级建筑图纸质感）
+  // Casa Serra 建筑制图配色（暗夜模式采用深石墨剖切墙体 + 克制暖银/香槟细线，彻底杜绝刺眼大白块与白色泛光）
   const palette = isDarkTheme
     ? {
-        paper: '#121419',
-        paperCenter: '#181b22',
-        paperGrain: 'rgba(255, 250, 240, 0.024)',
-        gridMinor: 'rgba(232, 224, 210, 0.036)',
-        gridMajor: 'rgba(232, 224, 210, 0.08)',
-        axisLine: 'rgba(220, 212, 198, 0.22)',
-        axisBubbleFill: '#1a1e26',
-        axisBubbleStroke: 'rgba(235, 226, 212, 0.56)',
-        axisBubbleText: '#ece6db',
-        roomFill: 'rgba(244, 238, 228, 0.045)',
-        roomWetFill: 'rgba(216, 226, 236, 0.085)',
-        roomTileLine: 'rgba(232, 224, 210, 0.055)',
-        wallPoche: '#d8d3c8',
-        wallPocheInner: '#a7a196',
-        wallStroke: '#f4efe6',
-        wallHalfStroke: '#c9c2b5',
-        windowClear: '#161920',
-        windowStroke: '#e8e2d7',
-        doorArc: 'rgba(234, 152, 74, 0.72)',
-        doorLeaf: '#f2b166',
-        furnFill: 'rgba(240, 234, 222, 0.065)',
-        furnStroke: 'rgba(232, 225, 214, 0.56)',
-        deviceStroke: 'rgba(234, 152, 74, 0.78)',
-        dimLine: 'rgba(226, 218, 206, 0.48)',
-        dimText: '#e4ddd0',
-        roomTitle: '#f7f3eb',
-        roomArea: 'rgba(228, 220, 206, 0.72)',
-        accent: '#e88b3c',
-        border: 'rgba(232, 224, 210, 0.26)',
+        paper: '#0d0f13',
+        paperCenter: '#12151b',
+        paperGrain: 'rgba(200, 208, 220, 0.018)',
+        gridMinor: 'rgba(180, 190, 206, 0.028)',
+        gridMajor: 'rgba(180, 190, 206, 0.06)',
+        axisLine: 'rgba(166, 176, 192, 0.2)',
+        axisBubbleFill: '#14171e',
+        axisBubbleStroke: 'rgba(180, 190, 206, 0.46)',
+        axisBubbleText: '#cfd6e2',
+        roomFill: 'rgba(26, 30, 38, 0.44)',
+        roomWetFill: 'rgba(32, 40, 50, 0.54)',
+        roomTileLine: 'rgba(154, 163, 178, 0.065)',
+        wallPoche: '#262a33',
+        wallPocheInner: '#1e222a',
+        wallStroke: '#9aa3b2',
+        wallHalfStroke: '#7b8594',
+        windowClear: '#0f1218',
+        windowStroke: '#c8b89e',
+        doorArc: 'rgba(200, 184, 158, 0.46)',
+        doorLeaf: '#c8b89e',
+        furnFill: 'rgba(24, 28, 36, 0.48)',
+        furnStroke: 'rgba(154, 163, 178, 0.44)',
+        deviceStroke: 'rgba(200, 184, 158, 0.66)',
+        dimLine: 'rgba(162, 172, 188, 0.42)',
+        dimText: '#b8c0ce',
+        roomTitle: '#cfd6e2',
+        roomArea: 'rgba(154, 163, 178, 0.66)',
+        accent: '#c8b89e',
+        border: 'rgba(154, 163, 178, 0.22)',
       }
     : paperStyle === 'apple'
       ? {
@@ -809,84 +875,10 @@ function createArchitecturalPlanTexture(
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-/**
- * 为官网原始 2D 底图生成毫米级外墙轮廓软羽化遮罩纹理：
- * - 精准保留全部房间与外墙轮廓以内区域（含墙体自身与微距贴边），100% 剔除图外灰色标尺线、箭头、尺寸数字与方框边界；
- * - 边缘做柔和羽化过渡，使 2D 平面图无缝悬浮融入网页 Apple 画布底色。
- */
-function createArchitecturalFootprintMaskTexture(
-  compiled: CompiledFloorPlan,
-  minXMm: number,
-  maxXMm: number,
-  minYMm: number,
-  maxYMm: number
-): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  let ctx: CanvasRenderingContext2D | null = null;
-  try {
-    ctx = canvas.getContext('2d');
-  } catch {
-    return null;
-  }
-  if (!ctx) return null;
-
-  const spanX = Math.max(1000, maxXMm - minXMm);
-  const spanY = Math.max(1000, maxYMm - minYMm);
-  const toX = (xMm: number) => ((xMm - minXMm) / spanX) * size;
-  const toY = (yMm: number) => ((yMm - minYMm) / spanY) * size;
-  const pxPerMm = size / Math.max(spanX, spanY);
-
-  const drawSilhouette = (padMm: number) => {
-    ctx!.fillStyle = '#ffffff';
-    ctx!.strokeStyle = '#ffffff';
-    ctx!.lineCap = 'round';
-    ctx!.lineJoin = 'round';
-
-    for (const room of compiled.spec.rooms) {
-      if (room.polygon.length < 3) continue;
-      ctx!.beginPath();
-      room.polygon.forEach(([px, py], i) => {
-        if (i === 0) ctx!.moveTo(toX(px), toY(py));
-        else ctx!.lineTo(toX(px), toY(py));
-      });
-      ctx!.closePath();
-      ctx!.fill();
-    }
-
-    for (const wall of compiled.spec.walls) {
-      const geo = getWallGeometry(wall, compiled.standards);
-      ctx!.lineWidth = Math.max(2, (geo.thickness + padMm * 2) * pxPerMm);
-      ctx!.beginPath();
-      ctx!.moveTo(toX(wall.start[0]), toY(wall.start[1]));
-      ctx!.lineTo(toX(wall.end[0]), toY(wall.end[1]));
-      ctx!.stroke();
-    }
-  };
-
-  // 先绘一层柔边羽化外晕，再叠加清晰主体，消除硬锯齿且绝不放进外围标尺
-  ctx.save();
-  if ('filter' in ctx) {
-    ctx.filter = 'blur(3.5px)';
-  }
-  drawSilhouette(85);
-  ctx.restore();
-
-  drawSilhouette(45);
-
-  const tex = new THREE.CanvasTexture(canvas);
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = true;
+  tex.anisotropy = Math.max(1, Math.min(16, maxAnisotropy));
   tex.needsUpdate = true;
   return tex;
 }
@@ -1040,9 +1032,10 @@ function buildArchitecturalWallInkGeometry(compiled: CompiledFloorPlan): THREE.B
  */
 export function createBlueprintMorphController(
   compiled: CompiledFloorPlan,
-  options?: { paperStyle?: 'warm' | 'apple'; onPhotoLoaded?: () => void }
+  options?: { paperStyle?: 'warm' | 'apple'; maxAnisotropy?: number; onPhotoLoaded?: () => void }
 ): BlueprintMorphController {
   const paperStyle = options?.paperStyle ?? 'warm';
+  const maxAnisotropy = Math.max(1, Math.min(16, options?.maxAnisotropy ?? 16));
   const onPhotoLoaded = options?.onPhotoLoaded;
   const root = new THREE.Group();
   root.name = 'fx_blueprint_morph';
@@ -1123,30 +1116,48 @@ export function createBlueprintMorphController(
   const normCxM = mm(boundsMm.centerX);
   const normCzM = mm(boundsMm.centerY);
 
-  const lightPlanTex = createArchitecturalPlanTexture(compiled, false, marginMm, paperStyle);
+  let lightPlanTex: THREE.CanvasTexture | null =
+    paperStyle === 'apple'
+      ? null
+      : createArchitecturalPlanTexture(compiled, false, marginMm, paperStyle, maxAnisotropy);
   if (lightPlanTex) trackedTexs.push(lightPlanTex);
-  let darkPlanTex: THREE.CanvasTexture | null =
-    paperStyle === 'apple' ? null : createArchitecturalPlanTexture(compiled, true, marginMm, paperStyle);
+  let darkPlanTex: THREE.CanvasTexture | null = createArchitecturalPlanTexture(
+    compiled,
+    true,
+    marginMm,
+    paperStyle,
+    maxAnisotropy
+  );
   if (darkPlanTex) trackedTexs.push(darkPlanTex);
+  const ensureLightPlanTex = (): THREE.CanvasTexture | null => {
+    if (!lightPlanTex && !disposed) {
+      lightPlanTex = createArchitecturalPlanTexture(
+        compiled,
+        false,
+        marginMm,
+        paperStyle,
+        maxAnisotropy
+      );
+      if (lightPlanTex) trackedTexs.push(lightPlanTex);
+    }
+    return lightPlanTex;
+  };
   const ensureDarkPlanTex = (): THREE.CanvasTexture | null => {
     if (!darkPlanTex && !disposed) {
-      darkPlanTex = createArchitecturalPlanTexture(compiled, true, marginMm, paperStyle);
+      darkPlanTex = createArchitecturalPlanTexture(
+        compiled,
+        true,
+        marginMm,
+        paperStyle,
+        maxAnisotropy
+      );
       if (darkPlanTex) trackedTexs.push(darkPlanTex);
     }
     return darkPlanTex;
   };
 
-  const footprintMaskTex =
-    paperStyle === 'apple'
-      ? createArchitecturalFootprintMaskTexture(
-          compiled,
-          sheetMinXMm,
-          sheetMaxXMm,
-          sheetMinYMm,
-          sheetMaxYMm
-        )
-      : null;
-  if (footprintMaskTex) trackedTexs.push(footprintMaskTex);
+  // 官网 apple 展厅模式从 p=0 起直接渲染 2048px 矢量建筑平面图，跳过 512px blur(3.5px) 羽化遮罩与 736px JPEG 底片
+  const footprintMaskTex: THREE.CanvasTexture | null = null;
 
   let photoPlanTex: THREE.Texture | null = null;
   let disposed = false;
@@ -1240,7 +1251,12 @@ export function createBlueprintMorphController(
   });
   trackedMats.push(rawHeroSheetMat);
 
-  if (backdrop2d?.imageUrl && typeof window !== 'undefined' && typeof Image !== 'undefined') {
+  if (
+    paperStyle !== 'apple' &&
+    backdrop2d?.imageUrl &&
+    typeof window !== 'undefined' &&
+    typeof Image !== 'undefined'
+  ) {
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin('anonymous');
     loader.load(backdrop2d.imageUrl, (loadedTex) => {
@@ -1378,7 +1394,8 @@ export function createBlueprintMorphController(
   const depthMm = Math.max(1000, boundsMm.depth);
   const widthMm = Math.max(1000, boundsMm.width);
   const maxRadiusMm = Math.max(1000, Math.hypot(widthMm * 0.5, depthMm * 0.5));
-  const itemEntries: ItemMorphEntry[] = compiled.resolvedItems.map((item) => {
+  const totalItems = compiled.resolvedItems.length;
+  const itemEntries: ItemMorphEntry[] = compiled.resolvedItems.map((item, idx) => {
     const matGroup = classifyAssetMaterialGroup(item.asset);
     const isLightingFixture =
       item.asset.category === 'mep' &&
@@ -1401,6 +1418,7 @@ export function createBlueprintMorphController(
       tier,
       wavePos: clamp((item.worldCenterMm.z - minZmm) / depthMm, 0, 1),
       radialWavePos: clamp(distFromCenter / maxRadiusMm, 0, 1),
+      staggerJitter: computeDeterministicStagger(item.spec.id, idx, totalItems),
     };
   });
 
@@ -1443,7 +1461,8 @@ export function createBlueprintMorphController(
   const syncThemePalette = (theme: StudioTheme) => {
     const isDark = theme === 'night';
     const activeDarkTex = isDark ? ensureDarkPlanTex() : darkPlanTex;
-    if (photoPlanTex) {
+    const activeLightTex = !isDark ? ensureLightPlanTex() : lightPlanTex;
+    if (photoPlanTex && paperStyle !== 'apple') {
       if (sheetMat.map !== photoPlanTex) {
         sheetMat.map = photoPlanTex;
         sheetMat.needsUpdate = true;
@@ -1453,22 +1472,22 @@ export function createBlueprintMorphController(
         isDark ? 0xdcdad4 : theme === 'sunset' ? 0xf6efe6 : 0xffffff
       );
     } else {
-      const desiredTex = isDark ? activeDarkTex : lightPlanTex;
+      const desiredTex = isDark ? activeDarkTex : activeLightTex;
       if (desiredTex && sheetMat.map !== desiredTex) {
         sheetMat.map = desiredTex;
         sheetMat.needsUpdate = true;
       }
       sheetMat.color.setHex(0xffffff);
     }
-    inkMat.color.setHex(isDark ? 0xe8dfd0 : 0x1e2228);
+    inkMat.color.setHex(isDark ? 0xa4adbc : 0x1e2228);
     revealMat.color.setHex(isDark ? 0xf59e42 : 0xd95b16);
-    const normDesiredTex = isDark ? activeDarkTex : lightPlanTex;
+    const normDesiredTex = isDark ? activeDarkTex : activeLightTex;
     if (normDesiredTex && normSheetUniforms.uMap.value !== normDesiredTex) {
       normSheetUniforms.uMap.value = normDesiredTex;
     }
-    normSheetUniforms.uMistColor.value.setHex(isDark ? 0x24262b : 0xf5f5f7);
+    normSheetUniforms.uMistColor.value.setHex(isDark ? 0x12151b : 0xf5f5f7);
     rawHeroSheetUniforms.uPaperColor.value.setHex(isDark ? 0x0a0a0c : 0xf5f5f7);
-    rawHeroSheetUniforms.uInkColor.value.setHex(isDark ? 0xd2d2d7 : 0x28282c);
+    rawHeroSheetUniforms.uInkColor.value.setHex(isDark ? 0x9aa3b2 : 0x28282c);
   };
 
   const applyFlat2DPose = (built: BuiltThreeFloorPlan | null, isDark: boolean) => {
@@ -1492,12 +1511,23 @@ export function createBlueprintMorphController(
       }
     }
     root.visible = true;
-    sheetMesh.visible = true;
-    sheetMat.opacity = isDark ? 0.98 : 0.97;
-    rawHeroSheetUniforms.uOpacity.value = 1;
-    rawHeroSheetUniforms.uDissolve.value = 0;
-    normSheetMesh.visible = false;
-    normSheetUniforms.uOpacity.value = 0;
+    if (paperStyle === 'apple') {
+      sheetMesh.visible = false;
+      sheetMat.opacity = 0;
+      rawHeroSheetUniforms.uOpacity.value = 0;
+      rawHeroSheetUniforms.uDissolve.value = 1;
+      normSheetMesh.visible = true;
+      normSheetUniforms.uDissolve.value = 1;
+      normSheetUniforms.uMistStrength.value = 0;
+      normSheetUniforms.uOpacity.value = 1;
+    } else {
+      sheetMesh.visible = true;
+      sheetMat.opacity = isDark ? 0.98 : 0.97;
+      rawHeroSheetUniforms.uOpacity.value = 1;
+      rawHeroSheetUniforms.uDissolve.value = 0;
+      normSheetMesh.visible = false;
+      normSheetUniforms.uOpacity.value = 0;
+    }
     revealMesh.visible = false;
     revealMat.opacity = 0;
     inkLines.visible = false;
@@ -1847,17 +1877,24 @@ export function createBlueprintMorphController(
         inkLines.scale.set(1, wallScaleY, 1);
         inkMat.opacity = inkEnv * (isDark ? 0.62 : 0.72);
 
-        // 家具、柜体与设备紧随墙体之后自 2D 图纸平面自然立起（按品类微幅错峰，无浮夸弹跳）
+        // 家具与柜体采用弹性「蹦出来」错峰跃出动效，设备/灯具紧随其后顺滑落位
         for (const entry of itemEntries) {
           const rec = built.itemGroups.get(entry.itemId);
           if (!rec) continue;
-          const tierStart = entry.tier === 0 ? 0.34 : entry.tier === 1 ? 0.42 : 0.52;
-          const itemStart = tierStart + entry.wavePos * 0.08;
-          const localT = clamp((p - itemStart) / 0.32, 0, 1);
-          const sy = Math.max(0.0001, easeOutCubic(localT));
-          const sxz = localT <= 0.001 ? 0.0001 : 0.86 + 0.14 * easeOutCubic(localT);
-          rec.group.scale.set(sxz, sy, sxz);
-          rec.group.position.y = entry.baseY;
+          const tierStart = entry.tier === 0 ? 0.34 : entry.tier === 1 ? 0.42 : 0.54;
+          const stagger = entry.wavePos * 0.65 + entry.staggerJitter * 0.35;
+          const itemStart = tierStart + stagger * 0.1;
+          const localT = clamp((p - itemStart) / 0.3, 0, 1);
+          if (entry.tier === 0 || entry.tier === 1) {
+            const pop = evaluateFurniturePopIn(localT, entry.tier);
+            rec.group.scale.set(pop.scaleXZ, pop.scaleY, pop.scaleXZ);
+            rec.group.position.y = entry.baseY + pop.offsetY;
+          } else {
+            const sy = Math.max(0.0001, easeOutCubic(localT));
+            const sxz = localT <= 0.001 ? 0.0001 : 0.86 + 0.14 * easeOutCubic(localT);
+            rec.group.scale.set(sxz, sy, sxz);
+            rec.group.position.y = entry.baseY;
+          }
         }
       }
 
@@ -2056,29 +2093,41 @@ export function createBlueprintMorphController(
       pedestalRoot.scale.set(1, Math.max(0.01, pedGrow), 1);
     }
 
-    // 4. L1 (0.00 -> 0.145) 超宽羽化柔和渐变溶解，0.145 -> 0.18 清晰定格欣赏规范 2D 建筑格局
-    const dissolveT = easeInOutSine(clamp((p - 0.002) / 0.143, 0, 1));
-    const rawVisible = p < 0.165;
-    sheetMesh.visible = rawVisible;
-    if (paperStyle === 'apple') {
-      rawHeroSheetUniforms.uDissolve.value = dissolveT;
-      rawHeroSheetUniforms.uOpacity.value = rawVisible ? 1 - smoothstep(0.13, 0.165, p) : 0;
-    } else {
-      sheetMat.opacity = rawVisible ? (1 - smoothstep(0.13, 0.165, p)) * 0.98 : 0;
-    }
-
+    // 4. L1 (0.00 -> 0.18)：官网 apple 展厅模式从 p=0 直接呈现 2048px 清晰程序化建筑平面图（跳过低清 JPEG、跳过 blur 遮罩与白雾）
     const normFadeOut = 1 - easeInOutSine(clamp((p - 0.34) / 0.16, 0, 1));
-    const normShow = p > 0.002 && normFadeOut > 0.005;
-    normSheetMesh.visible = normShow;
-    normSheetUniforms.uDissolve.value = dissolveT;
-    normSheetUniforms.uMistStrength.value =
-      smoothstep(0.004, 0.03, p) * (1 - smoothstep(0.12, 0.16, p));
-    const normMatAlpha =
-      p < 0.19
-        ? 0.99
-        : THREE.MathUtils.lerp(0.99, 0.62, easeInOutSine(clamp((p - 0.19) / 0.14, 0, 1))) *
-          normFadeOut;
-    normSheetUniforms.uOpacity.value = normShow ? normMatAlpha : 0;
+    if (paperStyle === 'apple') {
+      sheetMesh.visible = false;
+      rawHeroSheetUniforms.uDissolve.value = 1;
+      rawHeroSheetUniforms.uOpacity.value = 0;
+
+      const normShow = normFadeOut > 0.005;
+      normSheetMesh.visible = normShow;
+      normSheetUniforms.uDissolve.value = 1;
+      normSheetUniforms.uMistStrength.value = 0;
+      const normMatAlpha =
+        p < 0.19
+          ? 1.0
+          : THREE.MathUtils.lerp(1.0, 0.62, easeInOutSine(clamp((p - 0.19) / 0.14, 0, 1))) *
+            normFadeOut;
+      normSheetUniforms.uOpacity.value = normShow ? normMatAlpha : 0;
+    } else {
+      const dissolveT = easeInOutSine(clamp((p - 0.002) / 0.143, 0, 1));
+      const rawVisible = p < 0.165;
+      sheetMesh.visible = rawVisible;
+      sheetMat.opacity = rawVisible ? (1 - smoothstep(0.13, 0.165, p)) * 0.98 : 0;
+
+      const normShow = p > 0.002 && normFadeOut > 0.005;
+      normSheetMesh.visible = normShow;
+      normSheetUniforms.uDissolve.value = dissolveT;
+      normSheetUniforms.uMistStrength.value =
+        smoothstep(0.004, 0.03, p) * (1 - smoothstep(0.12, 0.16, p));
+      const normMatAlpha =
+        p < 0.19
+          ? 0.99
+          : THREE.MathUtils.lerp(0.99, 0.62, easeInOutSine(clamp((p - 0.19) / 0.14, 0, 1))) *
+            normFadeOut;
+      normSheetUniforms.uOpacity.value = normShow ? normMatAlpha : 0;
+    }
 
     revealMesh.visible = false;
     revealMat.opacity = 0;
@@ -2121,19 +2170,21 @@ export function createBlueprintMorphController(
         oe.group.scale.set(sx, openT <= 0.004 ? 0.0001 : sy, sx);
       }
 
-      // L4 家具分两波错峰浮现 (0.50..0.72) & L6 智能设备点位压轴落位 (0.88..0.97)
+      // L4 家具分两波弹性「蹦出来」错峰跃出 (0.50..0.72) & L6 智能设备点位压轴落位 (0.88..0.97)
       for (const entry of itemEntries) {
         const rec = built.itemGroups.get(entry.itemId);
         if (!rec) continue;
         let localT = 0;
         if (entry.tier === 0) {
-          // L4 第 1 波 (0.50..0.625)：定制柜体、橱柜与卫浴洁具先行径向落位
-          const startP = 0.5 + entry.radialWavePos * 0.06;
-          localT = clamp((p - startP) / 0.065, 0, 1);
+          // L4 第 1 波 (0.50..0.63)：定制柜体、橱柜与卫浴洁具径向 + 单件错峰蹦出
+          const stagger = entry.radialWavePos * 0.65 + entry.staggerJitter * 0.35;
+          const startP = 0.5 + stagger * 0.07;
+          localT = clamp((p - startP) / 0.06, 0, 1);
         } else if (entry.tier === 1) {
-          // L4 第 2 波 (0.59..0.72)：弧形沙发、岛台餐桌、床组、书桌、绿植波浪舒展
-          const startP = 0.59 + entry.radialWavePos * 0.065;
-          localT = clamp((p - startP) / 0.065, 0, 1);
+          // L4 第 2 波 (0.57..0.715)：弧形沙发、茶几、餐椅、床组、绿植、精模家电一件接一件错峰蹦出
+          const stagger = entry.radialWavePos * 0.62 + entry.staggerJitter * 0.38;
+          const startP = 0.57 + stagger * 0.085;
+          localT = clamp((p - startP) / 0.06, 0, 1);
         } else if (entry.tier === 3) {
           // L5 (0.72..0.86)：灯具本体（筒射灯、轨道灯、线性灯槽、壁灯）随 2700K–3000K 无主灯光先行径向错峰落位
           const startP = 0.72 + entry.radialWavePos * 0.08;
@@ -2143,11 +2194,25 @@ export function createBlueprintMorphController(
           const startP = 0.88 + entry.radialWavePos * 0.045;
           localT = clamp((p - startP) / 0.045, 0, 1);
         }
-        const eased = easeOutQuint(localT);
-        const sy = Math.max(0.0001, eased);
-        const sxz = localT <= 0.001 ? 0.0001 : 0.9 + 0.1 * eased;
-        rec.group.scale.set(sxz, sy, sxz);
-        rec.group.position.y = entry.baseY - (1 - eased) * 0.05;
+
+        // 硬性落定不变量：当 localT >= 1 或 p >= 0.99 时，严格锁定 scale=(1,1,1)、position.y=baseY（不覆写设计模式托管的 visible）
+        if (p >= 0.99 || localT >= 1) {
+          rec.group.scale.set(1, 1, 1);
+          rec.group.position.y = entry.baseY;
+          continue;
+        }
+
+        if (entry.tier === 0 || entry.tier === 1) {
+          const pop = evaluateFurniturePopIn(localT, entry.tier);
+          rec.group.scale.set(pop.scaleXZ, pop.scaleY, pop.scaleXZ);
+          rec.group.position.y = entry.baseY + pop.offsetY;
+        } else {
+          const eased = easeOutQuint(localT);
+          const sy = Math.max(0.0001, eased);
+          const sxz = localT <= 0.001 ? 0.0001 : 0.9 + 0.1 * eased;
+          rec.group.scale.set(sxz, sy, sxz);
+          rec.group.position.y = entry.baseY - (1 - eased) * 0.05;
+        }
       }
     }
 

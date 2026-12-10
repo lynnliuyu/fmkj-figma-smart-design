@@ -4,6 +4,7 @@ import * as path from 'node:path'
 import * as React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -247,6 +248,26 @@ describe('stage-data & twin-3d hero URL builder', () => {
     )
     expect(roomSwitchQty).toBe(15)
 
+    // 全屋自动化剧本 6 套均具备结构化逐条 steps（每步专属真实 3D 指令 + 1150–1350ms 演播节奏）
+    expect(AUTOMATION_SCRIPTS.map((s) => s.shortTitle)).toEqual([
+      '归家欢迎',
+      '家庭影院',
+      '亲友会客',
+      '柔和起夜',
+      '离家布防',
+      '厨卫守护',
+    ])
+    for (const script of AUTOMATION_SCRIPTS) {
+      expect(script.steps.length, `${script.id} steps`).toBeGreaterThanOrEqual(3)
+      for (const step of script.steps) {
+        expect(step.id).toBeTruthy()
+        expect(step.label).toBeTruthy()
+        expect(step.detail).toBeTruthy()
+        expect(step.commands.length, `${script.id}:${step.id} commands`).toBeGreaterThan(0)
+        expect(step.durationMs).toBeGreaterThanOrEqual(1150)
+        expect(step.durationMs).toBeLessThanOrEqual(1350)
+      }
+    }
     // 既有家电 5 类单列，不进入硬装智能报价单
     expect(LINKABLE_HOME_APPLIANCES).toHaveLength(5)
     expect(AUTOMATION_SCRIPTS).toHaveLength(6)
@@ -514,7 +535,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     const projectLinks = Array.from(container.querySelectorAll('a[href="/projects"]'))
     expect(projectLinks.filter((el) => el.textContent?.includes('进入工作台'))).toHaveLength(0)
 
-    // 四维解耦默认态：默认夜间 + 回家 + 晴朗（无薄雾） + 墙面默认透明开启（其余透视开关默认关闭）
+    // 极简 4 维控台默认态：默认夜间 + 晴朗 + 透视墙开启（地暖/Wi-Fi 默认关闭），零设备互动按钮、零参考小图
     const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
     expect(rootEl?.getAttribute('data-time-of-day')).toBe('night')
     expect(rootEl?.getAttribute('data-mode')).toBe('home')
@@ -522,32 +543,17 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(rootEl?.getAttribute('data-translucent')).toBe('true')
     expect(rootEl?.getAttribute('data-floor-heating')).toBe('false')
     expect(rootEl?.getAttribute('data-wifi-coverage')).toBe('false')
-    expect(rootEl?.getAttribute('data-mep-points')).toBe('false')
     expect(container.querySelector('button[data-weather-btn="fog"]')).toBeNull()
     expect(container.querySelectorAll('button[data-weather-btn]')).toHaveLength(3)
 
-    // 全屋 7 类高频设备与门窗互动快捷入口齐备
-    for (const devId of [
-      'lock',
-      'window',
-      'curtain',
-      'ac',
-      'washer',
-      'hood',
-      'purifier',
-      'switch_panel',
-    ]) {
-      expect(container.querySelector(`button[data-device-btn="${devId}"]`)).not.toBeNull()
-    }
-    const lockBtn = container.querySelector(
-      'button[data-device-btn="lock"]',
-    ) as HTMLButtonElement | null
-    act(() => {
-      lockBtn!.click()
-    })
-    expect(container.querySelector('[data-slot="spatial-action-toast"]')?.textContent).toContain(
-      '入户智能门锁已开锁',
-    )
+    // #402 项 1：彻底移除首屏及降级态对 /brand/reference-floorplan-2d.jpg 的图片渲染
+    expect(container.querySelector('[data-image-src*="reference-floorplan-2d"]')).toBeNull()
+    expect(container.querySelector('img[src*="reference-floorplan-2d"]')).toBeNull()
+
+    // #402 项 3：彻底删除 8 个「设备互动」按钮，保留 6 套自动化剧本逐条演示与 3 个空间透视开关
+    expect(container.querySelectorAll('button[data-device-btn]')).toHaveLength(0)
+    expect(container.querySelectorAll('button[data-script-btn]')).toHaveLength(6)
+    expect(container.querySelector('button[data-action="toggle-mep-points"]')).toBeNull()
 
     const translucentBtn = container.querySelector(
       'button[data-action="toggle-translucent-walls"]',
@@ -558,23 +564,17 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     const wifiBtn = container.querySelector(
       'button[data-action="toggle-wifi-coverage"]',
     ) as HTMLButtonElement | null
-    const mepBtn = container.querySelector(
-      'button[data-action="toggle-mep-points"]',
-    ) as HTMLButtonElement | null
     expect(translucentBtn).not.toBeNull()
     expect(heatingBtn).not.toBeNull()
     expect(wifiBtn).not.toBeNull()
-    expect(mepBtn).not.toBeNull()
     act(() => {
       translucentBtn!.click()
       heatingBtn!.click()
       wifiBtn!.click()
-      mepBtn!.click()
     })
     expect(rootEl?.getAttribute('data-translucent')).toBe('false')
     expect(rootEl?.getAttribute('data-floor-heating')).toBe('true')
     expect(rootEl?.getAttribute('data-wifi-coverage')).toBe('true')
-    expect(rootEl?.getAttribute('data-mep-points')).toBe('true')
 
     // 独立天气切换（飘雪）绝不改写上方「夜间」时段，仅更新天气、温度气泡与自动开启地暖透视
     const snowBtn = container.querySelector(
@@ -593,19 +593,21 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(climateCard?.textContent).toContain('-2°C')
     expect(climateCard?.textContent).toContain('22.8°C')
 
-    // 全屋模式切换（影院 / 离家）绝不改写时段与天气
-    const cinemaBtn = container.querySelector(
-      'button[data-mode-btn="cinema"]',
+    // 自动化剧本点击（家庭影院）绝不改写时段与天气，并打开顶部实时逐条演示卡
+    const cinemaScriptBtn = container.querySelector(
+      'button[data-script-btn="script-cinema"]',
     ) as HTMLButtonElement | null
-    expect(cinemaBtn).not.toBeNull()
+    expect(cinemaScriptBtn).not.toBeNull()
     act(() => {
-      cinemaBtn!.click()
+      cinemaScriptBtn!.click()
     })
     expect(rootEl?.getAttribute('data-mode')).toBe('cinema')
+    expect(rootEl?.getAttribute('data-active-script')).toBe('script-cinema')
     expect(rootEl?.getAttribute('data-time-of-day')).toBe('night')
     expect(rootEl?.getAttribute('data-weather')).toBe('snow')
-    const toast = container.querySelector('[data-slot="spatial-action-toast"]')
-    expect(toast?.textContent).toContain('影院模式已启动')
+    const playerCard = container.querySelector('[data-slot="automation-player-card"]')
+    expect(playerCard).not.toBeNull()
+    expect(playerCard?.textContent).toContain('家庭影院')
 
     // 时段独立切换（日间）仅改写时段，保留当前模式与天气
     const dayBtn = container.querySelector(
@@ -812,18 +814,11 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(drawer?.getAttribute('data-active-tab')).toBe('automation')
     const automationText =
       drawer?.querySelector('[data-slot="proposal-tab-automation"]')?.textContent ?? ''
-    for (const title of [
-      '归家欢迎',
-      '家庭影院',
-      '柔和起夜',
-      '一键离家',
-      '厨卫安全守护',
-      '恒温节能防浪费',
-    ]) {
+    for (const title of ['归家欢迎', '家庭影院', '亲友会客', '柔和起夜', '离家布防', '厨卫守护']) {
       expect(automationText).toContain(title)
     }
 
-    // 点击「家庭影院」一键 3D 演示 → 关闭抽屉、切入 cinema 模式并弹出提示
+    // 点击「家庭影院」一键 3D 逐条演示 → 关闭抽屉、切入 cinema 模式并打开主页顶部实时演播卡
     const previewCinemaBtn = drawer?.querySelector(
       'button[data-preview-script="script-cinema"]',
     ) as HTMLButtonElement | null
@@ -833,7 +828,8 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     })
     expect(container.querySelector('[data-slot="proposal-drawer"]')).toBeNull()
     expect(rootEl?.getAttribute('data-mode')).toBe('cinema')
-    expect(container.querySelector('[data-slot="spatial-action-toast"]')?.textContent).toContain(
+    expect(rootEl?.getAttribute('data-active-script')).toBe('script-cinema')
+    expect(container.querySelector('[data-slot="automation-player-card"]')?.textContent).toContain(
       '家庭影院',
     )
 
@@ -1097,6 +1093,11 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       expect(loadingBar?.className).toContain('pointer-events-none')
       expect(rootEl?.getAttribute('data-loading-done')).toBe('false')
 
+      // #402 项 1：WebGL 启动加载期也绝不渲染 reference-floorplan-2d.jpg 小图
+      expect(container.querySelector('[data-image-src*="reference-floorplan-2d"]')).toBeNull()
+      expect(container.querySelector('img[src*="reference-floorplan-2d"]')).toBeNull()
+      expect(container.querySelector('[data-slot="reference-fallback-stage"]')).not.toBeNull()
+
       const iframe = container.querySelector('iframe') as HTMLIFrameElement | null
       expect(iframe).not.toBeNull()
       const iframeWin = iframe!.contentWindow
@@ -1218,7 +1219,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         })
       }
 
-      // 1) 点击「柔和起夜」：必须发送 scene: 'night' + 关闭两卫顶灯 + 床头与卫浴镜柜灯带 20%/2700K + 踢脚线 20% + presence，绝不发 home，且桌面状态同步显示居家布防、不高亮「回家」
+      // 1) 点击「柔和起夜」：必须关闭抽屉、设置 data-active-script，展示顶部实时演示卡，且不发 eevee:camera_focus
       act(() => {
         openBtn!.click()
       })
@@ -1266,22 +1267,24 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       act(() => {
         gentleBtn!.click()
       })
-      // #397 项 3：触发自动化剧本（柔和起夜）仅改灯光与设备状态，绝不改聚焦房间或自动飞镜
+      // #397 项 3 & #402：触发自动化剧本仅改灯光与设备状态，绝不改聚焦房间或自动飞镜
       expect(rootEl?.getAttribute('data-focused-room')).toBe('')
       expect(rootEl?.getAttribute('data-active-script')).toBe('script-gentle-night')
       expect(
-        container.querySelector('button[data-mode-btn="home"]')?.getAttribute('aria-pressed'),
+        container
+          .querySelector('button[data-script-btn="script-welcome-home"]')
+          ?.getAttribute('aria-pressed'),
       ).toBe('false')
       const gentleClimateText =
         container.querySelector('[data-slot="climate-summary-card"]')?.textContent ?? ''
       expect(gentleClimateText).toContain('居家布防')
       expect(gentleClimateText).toContain('20% 2700K')
       expect(gentleClimateText).not.toContain('安防撤防')
-      expect(container.querySelector('[data-slot="spatial-action-toast"]')?.textContent).toContain(
-        '柔和起夜',
-      )
+      expect(
+        container.querySelector('[data-slot="automation-player-card"]')?.textContent,
+      ).toContain('柔和起夜')
 
-      // 2) 点击「厨卫安全守护」：必须发送 leak_kitchen & smoke_kitchen hazard 告警 + 逃生照明 100% + 油烟机 boost 强排，且同样零相机飞镜
+      // 2) 点击「厨卫守护」：必须具备 leak_kitchen & smoke_kitchen hazard 告警 + 逃生照明 100% + 油烟机 boost 强排，且同样零相机飞镜
       act(() => {
         openBtn!.click()
       })
@@ -1309,15 +1312,15 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         kitchenBtn!.click()
       })
       expect(rootEl?.getAttribute('data-focused-room')).toBe('')
-      expect(container.querySelector('[data-slot="spatial-action-toast"]')?.textContent).toContain(
-        '厨卫安全守护',
-      )
+      expect(
+        container.querySelector('[data-slot="automation-player-card"]')?.textContent,
+      ).toContain('厨卫守护')
 
-      // 同时验证切换全屋模式（影院 / 离家 / 回家）与天气（细雨 / 飘雪）绝不触发 eevee:camera_focus
+      // 同时验证切换主页自动化剧本与天气（细雨 / 飘雪）绝不触发 eevee:camera_focus
       for (const sel of [
-        'button[data-mode-btn="cinema"]',
-        'button[data-mode-btn="away"]',
-        'button[data-mode-btn="home"]',
+        'button[data-script-btn="script-cinema"]',
+        'button[data-script-btn="script-away-guard"]',
+        'button[data-script-btn="script-welcome-home"]',
         'button[data-weather-btn="rain"]',
         'button[data-weather-btn="snow"]',
       ]) {
@@ -1334,6 +1337,22 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
           (m as { kind?: string }).kind === 'eevee:camera_focus',
       ).length
       expect(cameraFocusCountAfterScriptsAndModes).toBe(cameraFocusCountBeforeScripts)
+
+      // 3D 画布直接点击设备回传 twin:device_toggled 仍正常显示实时反馈胶囊
+      act(() => {
+        dispatchFromIframe({
+          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+          kind: 'twin:device_toggled',
+          category: 'curtain',
+          entityId: 'curtain_WIN_LIVING',
+          label: '客厅窗帘',
+          actionText: '客厅双轨电动窗帘已展开',
+          active: true,
+        })
+      })
+      expect(container.querySelector('[data-slot="spatial-action-toast"]')?.textContent).toContain(
+        '客厅双轨电动窗帘已展开',
+      )
 
       // 3) 暗色抽屉面板必须局部覆写 --color-text-primary 为浅色，杜绝系统浅色模式下 h2/h3 落成黑底黑字（#396 r4）
       act(() => {
@@ -1393,7 +1412,8 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     }
   })
 
-  it('keeps mid-scroll position (≈65%) and never auto-scrolls to the end when triggering mode / weather / time / script (#397 r2)', () => {
+  it('keeps mid-scroll position when switching weather/time, and smoothly enters 3D then runs step-by-step automation commands one by one without timer leaks (#402)', () => {
+    vi.useFakeTimers()
     const origGetContext = HTMLCanvasElement.prototype.getContext
     const origScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')
     const origInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
@@ -1405,14 +1425,23 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       getExtension: () => ({ loseContext: () => {} }),
     })) as unknown as typeof HTMLCanvasElement.prototype.getContext
 
-    // 模拟页面滚到约 65%（5292 / 8100）
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 5292 })
+    let currentScrollY = 5292
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => currentScrollY,
+    })
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
     Object.defineProperty(document.documentElement, 'scrollHeight', {
       configurable: true,
       value: 9000,
     })
-    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation((arg?: unknown) => {
+      if (typeof arg === 'object' && arg !== null && 'top' in arg) {
+        currentScrollY = Number((arg as { top?: number }).top ?? 0)
+      }
+    })
+
+    const postedStatePatches: Array<{ commands: unknown[] }> = []
 
     try {
       act(() => {
@@ -1426,15 +1455,39 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         )
       })
       const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement | null
+      const iframeWin = iframe!.contentWindow!
+      vi.spyOn(iframeWin, 'postMessage').mockImplementation((msg: unknown) => {
+        if (
+          typeof msg === 'object' &&
+          msg !== null &&
+          (msg as { kind?: string }).kind === 'eevee:state_patch'
+        ) {
+          postedStatePatches.push(msg as { commands: unknown[] })
+        }
+      })
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: window.location.origin,
+            source: iframeWin,
+            data: {
+              protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+              kind: 'twin:ready',
+              planId: 'reference_residence_110',
+              entityCount: 58,
+            },
+          }),
+        )
+      })
+
       const progressBefore = Number(rootEl?.getAttribute('data-visual-progress') ?? '0')
       expect(progressBefore).toBeGreaterThan(0.6)
       expect(progressBefore).toBeLessThan(0.7)
-      expect(rootEl?.getAttribute('data-free-explore')).toBe('false')
       scrollToSpy.mockClear()
 
+      // 切换天气与时段：严格保持当前中段进度，绝不自动滚到结尾
       for (const sel of [
-        'button[data-mode-btn="cinema"]',
-        'button[data-mode-btn="away"]',
         'button[data-weather-btn="rain"]',
         'button[data-weather-btn="snow"]',
         'button[data-time-btn="sunset"]',
@@ -1445,38 +1498,122 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
           btn!.click()
         })
       }
-
-      // 起夜剧本
-      const openBtn = container.querySelector(
-        'button[data-action="open-proposal-drawer"]',
-      ) as HTMLButtonElement | null
-      act(() => {
-        openBtn!.click()
-      })
-      const autoTab = container.querySelector(
-        'button[data-proposal-tab="automation"]',
-      ) as HTMLButtonElement | null
-      act(() => {
-        autoTab!.click()
-      })
-      const gentleBtn = container.querySelector(
-        'button[data-preview-script="script-gentle-night"]',
-      ) as HTMLButtonElement | null
-      act(() => {
-        gentleBtn!.click()
-      })
-
-      // 场景命令均已生效（模式/天气/剧本状态更新），但滚动位置与进度保持不变
       expect(scrollToSpy).not.toHaveBeenCalled()
-      expect(rootEl?.getAttribute('data-active-script')).toBe('script-gentle-night')
       expect(rootEl?.getAttribute('data-weather')).toBe('snow')
-      // 起夜剧本自带夜间时段预设
-      expect(rootEl?.getAttribute('data-time-of-day')).toBe('night')
+      expect(rootEl?.getAttribute('data-time-of-day')).toBe('sunset')
       expect(Number(rootEl?.getAttribute('data-visual-progress') ?? '0')).toBeCloseTo(
         progressBefore,
         3,
       )
+
+      // 现在将页面滚动至 100% 3D 自由探索态，测试逐条实时演播引擎（一步发一步、绝不一股脑全发）
+      currentScrollY = 8100
+      act(() => {
+        window.dispatchEvent(new Event('scroll'))
+      })
+      act(() => {
+        vi.advanceTimersByTime(1500)
+      })
+      postedStatePatches.length = 0
+
+      const welcomeBtn = container.querySelector(
+        'button[data-script-btn="script-welcome-home"]',
+      ) as HTMLButtonElement | null
+      expect(welcomeBtn).not.toBeNull()
+      act(() => {
+        welcomeBtn!.click()
+      })
+
+      // 若仍在逼近 1.0，推进少量时间确保抵达 >= 0.94 并启动第 1 步
+      if (
+        container
+          .querySelector('[data-slot="automation-player-card"]')
+          ?.getAttribute('data-playback-status') === 'waiting_3d'
+      ) {
+        act(() => {
+          vi.advanceTimersByTime(600)
+        })
+      }
+
+      const player = container.querySelector('[data-slot="automation-player-card"]')
+      expect(player).not.toBeNull()
+      expect(player?.getAttribute('data-script-id')).toBe('script-welcome-home')
+      expect(player?.getAttribute('data-playback-status')).toBe('running')
+      expect(player?.getAttribute('data-current-step')).toBe('1')
+      expect(player?.querySelectorAll('[data-automation-step-status="running"]')).toHaveLength(1)
+      expect(player?.querySelectorAll('[data-automation-step-status="pending"]')).toHaveLength(3)
+      // 第 1 步仅下发开锁/开门指令，尚未下发窗帘或空调
+      expect(postedStatePatches).toHaveLength(1)
+      expect(JSON.stringify(postedStatePatches[0].commands)).toContain('lock_D_ENTRY')
+      expect(JSON.stringify(postedStatePatches[0].commands)).not.toContain('curtain_WIN_LIVING')
+
+      // 推进第 1 步时长 → 自动切到第 2 步（灯光缓亮）
+      act(() => {
+        vi.advanceTimersByTime(1250)
+      })
+      expect(player?.getAttribute('data-current-step')).toBe('2')
+      expect(player?.querySelectorAll('[data-automation-step-status="done"]')).toHaveLength(1)
+      expect(player?.querySelectorAll('[data-automation-step-status="running"]')).toHaveLength(1)
+      expect(postedStatePatches).toHaveLength(2)
+      expect(JSON.stringify(postedStatePatches[1].commands)).toContain('light_living_room')
+
+      // 中途切换为「厨卫守护」：必须立即清理归家欢迎旧定时器，零串台！
+      const safetyBtn = container.querySelector(
+        'button[data-script-btn="script-kitchen-safety"]',
+      ) as HTMLButtonElement | null
+      expect(safetyBtn).not.toBeNull()
+      act(() => {
+        safetyBtn!.click()
+      })
+      expect(player?.getAttribute('data-script-id')).toBe('script-kitchen-safety')
+      expect(player?.getAttribute('data-current-step')).toBe('1')
+      const countAfterSwitch = postedStatePatches.length
+      expect(JSON.stringify(postedStatePatches[countAfterSwitch - 1].commands)).toContain(
+        'leak_kitchen',
+      )
+
+      // 依次推进厨卫守护剩余 2 步直至播完（done）
+      act(() => {
+        vi.advanceTimersByTime(1300)
+      })
+      expect(player?.getAttribute('data-current-step')).toBe('2')
+      expect(JSON.stringify(postedStatePatches[postedStatePatches.length - 1].commands)).toContain(
+        'light_kitchen',
+      )
+
+      act(() => {
+        vi.advanceTimersByTime(1300)
+      })
+      expect(player?.getAttribute('data-current-step')).toBe('3')
+      expect(JSON.stringify(postedStatePatches[postedStatePatches.length - 1].commands)).toContain(
+        'appliance_kit_hood',
+      )
+
+      act(() => {
+        vi.advanceTimersByTime(1300)
+      })
+      expect(player?.getAttribute('data-playback-status')).toBe('done')
+      expect(player?.querySelectorAll('[data-automation-step-status="done"]')).toHaveLength(3)
+
+      // 重播与收起
+      const replayBtn = player?.querySelector(
+        'button[data-action="replay-automation"]',
+      ) as HTMLButtonElement | null
+      act(() => {
+        replayBtn!.click()
+      })
+      expect(player?.getAttribute('data-playback-status')).toBe('running')
+      expect(player?.getAttribute('data-current-step')).toBe('1')
+
+      const closeBtn = player?.querySelector(
+        'button[data-action="close-automation-player"]',
+      ) as HTMLButtonElement | null
+      act(() => {
+        closeBtn!.click()
+      })
+      expect(container.querySelector('[data-slot="automation-player-card"]')).toBeNull()
     } finally {
+      vi.useRealTimers()
       scrollToSpy.mockRestore()
       HTMLCanvasElement.prototype.getContext = origGetContext
       if (origScrollY) Object.defineProperty(window, 'scrollY', origScrollY)
@@ -1484,5 +1621,193 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       if (origScrollHeight)
         Object.defineProperty(document.documentElement, 'scrollHeight', origScrollHeight)
     }
+  })
+
+  it('queues cold-start automation script until twin:ready without premature done, then dispatches all 4 steps in exact order (#405 item 1)', () => {
+    vi.useFakeTimers()
+    const origGetContext = HTMLCanvasElement.prototype.getContext
+    const origScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')
+    const origInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
+    const origScrollHeight = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      'scrollHeight',
+    )
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      getExtension: () => ({ loseContext: () => {} }),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext
+
+    let currentScrollY = 0
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => currentScrollY,
+    })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      configurable: true,
+      value: 9000,
+    })
+    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation((arg?: unknown) => {
+      if (typeof arg === 'object' && arg !== null && 'top' in arg) {
+        currentScrollY = Number((arg as { top?: number }).top ?? 0)
+      }
+    })
+
+    const postedStatePatches: Array<{ commands: unknown[] }> = []
+
+    try {
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement | null
+      expect(iframe).not.toBeNull()
+      const iframeWin = iframe!.contentWindow!
+      vi.spyOn(iframeWin, 'postMessage').mockImplementation((msg: unknown) => {
+        if (
+          typeof msg === 'object' &&
+          msg !== null &&
+          (msg as { kind?: string }).kind === 'eevee:state_patch'
+        ) {
+          postedStatePatches.push(msg as { commands: unknown[] })
+        }
+      })
+
+      // 冷启动阶段（twin:ready 尚未到达）直接点击「归家欢迎」
+      const welcomeBtn = container.querySelector(
+        'button[data-script-btn="script-welcome-home"]',
+      ) as HTMLButtonElement | null
+      expect(welcomeBtn).not.toBeNull()
+      act(() => {
+        welcomeBtn!.click()
+      })
+
+      // 推进整整 10 秒（远超原 5.87s 提前报完成窗口）：引擎未就绪前绝不得置完成态，也不得提前跑计时器或丢步
+      act(() => {
+        vi.advanceTimersByTime(10_000)
+      })
+      const player = container.querySelector('[data-slot="automation-player-card"]')
+      expect(player).not.toBeNull()
+      expect(player?.getAttribute('data-script-id')).toBe('script-welcome-home')
+      expect(player?.getAttribute('data-playback-status')).toBe('waiting_3d')
+      expect(player?.getAttribute('data-current-step')).toBe('0')
+      expect(player?.querySelectorAll('[data-automation-step-status="done"]')).toHaveLength(0)
+      expect(player?.querySelectorAll('[data-automation-step-status="running"]')).toHaveLength(0)
+      expect(player?.querySelectorAll('[data-automation-step-status="pending"]')).toHaveLength(4)
+      expect(postedStatePatches).toHaveLength(0)
+
+      // 此时 3D 引擎终于就绪（twin:ready 到达）→ 必须立即从第 1 步开始，且四步依次全部到达引擎
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: window.location.origin,
+            source: iframeWin,
+            data: {
+              protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+              kind: 'twin:ready',
+              planId: 'reference_residence_110',
+              entityCount: 58,
+            },
+          }),
+        )
+      })
+
+      // 引擎就绪瞬间：先补发一次常驻基线（居家模式 + 晴朗天气），随后立即从第 1 步开始
+      expect(player?.getAttribute('data-playback-status')).toBe('running')
+      expect(player?.getAttribute('data-current-step')).toBe('1')
+      const lastPatchAfterReady = postedStatePatches[postedStatePatches.length - 1]
+      expect(JSON.stringify(lastPatchAfterReady.commands)).toContain('lock_D_ENTRY')
+      // 未就绪期间绝不提前下发后续步骤指令
+      expect(
+        postedStatePatches.some((p) => JSON.stringify(p.commands).includes('curtain_WIN_LIVING')),
+      ).toBe(false)
+      // 之后只统计剧本步骤：每步恰好一批，绝不合并、绝不丢失
+      postedStatePatches.length = 0
+
+      // 第 2 步：客餐厅无主灯缓亮
+      act(() => {
+        vi.advanceTimersByTime(1250)
+      })
+      expect(player?.getAttribute('data-current-step')).toBe('2')
+      expect(postedStatePatches).toHaveLength(1)
+      expect(JSON.stringify(postedStatePatches[0].commands)).toContain('light_living_room')
+      postedStatePatches.length = 0
+
+      // 第 3 步：双轨电动窗帘拉开
+      act(() => {
+        vi.advanceTimersByTime(1350)
+      })
+      expect(player?.getAttribute('data-current-step')).toBe('3')
+      expect(postedStatePatches).toHaveLength(1)
+      expect(JSON.stringify(postedStatePatches[0].commands)).toContain('curtain_WIN_LIVING')
+      postedStatePatches.length = 0
+
+      // 第 4 步：中央空调舒适送风
+      act(() => {
+        vi.advanceTimersByTime(1350)
+      })
+      expect(player?.getAttribute('data-current-step')).toBe('4')
+      expect(postedStatePatches).toHaveLength(1)
+      expect(JSON.stringify(postedStatePatches[0].commands)).toContain('ac_central_living_room')
+      postedStatePatches.length = 0
+
+      // 第 4 步播完后才进入 done
+      act(() => {
+        vi.advanceTimersByTime(1250)
+      })
+      expect(player?.getAttribute('data-playback-status')).toBe('done')
+      expect(player?.querySelectorAll('[data-automation-step-status="done"]')).toHaveLength(4)
+    } finally {
+      vi.useRealTimers()
+      scrollToSpy.mockRestore()
+      HTMLCanvasElement.prototype.getContext = origGetContext
+      if (origScrollY) Object.defineProperty(window, 'scrollY', origScrollY)
+      if (origInnerHeight) Object.defineProperty(window, 'innerHeight', origInnerHeight)
+      if (origScrollHeight)
+        Object.defineProperty(document.documentElement, 'scrollHeight', origScrollHeight)
+    }
+  })
+
+  it('renders seamless dark backdrop + loading bar from SSR frame 0 with zero fallback title card flash on normal WebGL path (#405 item 2)', () => {
+    const ssrHtml = renderToStaticMarkup(
+      <CasaSerraHome
+        desktopAllowed={false}
+        desktopReleases={UNRELEASED_MANIFEST}
+        wechatQrUrl="/brand/wechat-contact-qr.jpg"
+        wechatQrCaption="扫码添加微信"
+      />,
+    )
+
+    // 首帧 SSR HTML（含脚本延迟 1s 场景）：必须已是 data-fallback="false" + 加载进度条，严禁闪现降级标题卡
+    expect(ssrHtml).toContain('data-slot="reference-fallback-stage"')
+    expect(ssrHtml).toContain('data-fallback="false"')
+    expect(ssrHtml).not.toContain('data-fallback="true"')
+    expect(ssrHtml).not.toContain('data-slot="reduced-motion-architectural-backdrop"')
+    expect(ssrHtml).toContain('data-slot="home-3d-loading-bar"')
+    expect(ssrHtml).not.toContain('reference-floorplan-2d')
+
+    // 客户端明确无 WebGL 时才切入降级卡并收起进度条
+    act(() => {
+      root.render(
+        <CasaSerraHome
+          desktopAllowed={false}
+          desktopReleases={UNRELEASED_MANIFEST}
+          wechatQrUrl="/brand/wechat-contact-qr.jpg"
+          wechatQrCaption="扫码添加微信"
+        />,
+      )
+    })
+    const fallbackStage = container.querySelector('[data-slot="reference-fallback-stage"]')
+    expect(fallbackStage?.getAttribute('data-fallback')).toBe('true')
+    expect(
+      container.querySelector('[data-slot="reduced-motion-architectural-backdrop"]'),
+    ).not.toBeNull()
+    expect(container.querySelector('[data-slot="home-3d-loading-bar"]')).toBeNull()
   })
 })

@@ -38,6 +38,7 @@ export {
   groupEcosystemItemsByRoom,
   groupEcosystemItemsBySystem,
   type AutomationScriptSpec,
+  type AutomationScriptStep,
   type DeliveryPackageItem,
   type EngineeringServiceItem,
   type LinkableHomeAppliance,

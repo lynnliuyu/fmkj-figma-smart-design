@@ -52,11 +52,12 @@ describe('Issue #343: double-sided light-blocking walls, solid cabinets, and per
     try {
       const wallMat = materials.get('wall') as THREE.MeshPhysicalMaterial;
 
-      // 1. 夜间玻璃墙：收敛高光雾气感（clearcoat 0.36 / sheen 0.22）
+      // 1. 夜间玻璃墙：进一步压低反光泛白与雾感（clearcoat 0.22 / sheen 0.10 / opacity 0.40）
       materials.setTheme('night');
       materials.setTranslucentMode(true);
-      expect(wallMat.clearcoat).toBeCloseTo(0.36, 4);
-      expect(wallMat.sheen).toBeCloseTo(0.22, 4);
+      expect(wallMat.clearcoat).toBeCloseTo(0.22, 4);
+      expect(wallMat.sheen).toBeCloseTo(0.1, 4);
+      expect(wallMat.opacity).toBeCloseTo(0.4, 4);
 
       // 日间玻璃墙：保留既有通透高光层次（clearcoat 0.72 / sheen 0.50）
       materials.setTheme('sunny');

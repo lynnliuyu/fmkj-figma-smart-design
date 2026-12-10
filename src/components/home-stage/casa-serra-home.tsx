@@ -5,35 +5,29 @@ import Link from 'next/link'
 import {
   ArrowRight,
   ArrowUpRight,
-  Blinds,
+  Check,
   CloudRain,
-  Crosshair,
-  DoorOpen,
   Download,
-  Fan,
   FileText,
   Film,
   Flame,
   Home,
-  KeyRound,
   Layers,
   MapPin,
   Moon,
   Move3d,
   Pause,
   Play,
-  RefreshCw,
   RotateCcw,
   ShieldCheck,
-  SlidersHorizontal,
   Snowflake,
   Sparkles,
   Sun,
   Sunset,
   Thermometer,
   Wifi,
-  Wind,
   X,
+  Zap,
 } from 'lucide-react'
 
 import { IcpFilingLink } from '@/components/landing/landing-chrome'
@@ -103,6 +97,11 @@ const STAGE_METRICS = [
 const MAX_FORWARD_RATE = 0.105
 const MAX_BACKWARD_RATE = 0.24
 const PACEMAKER_DAMPING = 4.2
+/** 点击自动化剧本且进度未到 3D 区时平滑快速切入 3D 态的速率（约 0.65s 从 0 滑到 1.0） */
+const FAST_SETTLE_RATE = 1.55
+const FAST_SETTLE_DAMPING = 10.0
+/** 自动化剧本逐条演示触发阈值：低于此进度先平滑落位至 1.0 再自动开始第 1 步 */
+const AUTOMATION_3D_READY_THRESHOLD = 0.94
 
 const TIME_OF_DAY_ICONS: Record<TimeOfDayId, typeof Sun> = {
   day: Sun,
@@ -110,11 +109,13 @@ const TIME_OF_DAY_ICONS: Record<TimeOfDayId, typeof Sun> = {
   night: Moon,
 }
 
-const MODE_ICONS: Record<HomeModeId, typeof Home> = {
-  home: Home,
-  cinema: Film,
-  guest: Sparkles,
-  away: ShieldCheck,
+const SCRIPT_ICONS: Record<string, typeof Home> = {
+  'script-welcome-home': Home,
+  'script-cinema': Film,
+  'script-guest-welcome': Sparkles,
+  'script-gentle-night': Moon,
+  'script-away-guard': ShieldCheck,
+  'script-kitchen-safety': Flame,
 }
 
 const WEATHER_ICONS: Record<HomeWeatherId, typeof Sun> = {
@@ -123,25 +124,10 @@ const WEATHER_ICONS: Record<HomeWeatherId, typeof Sun> = {
   snow: Snowflake,
 }
 
-type QuickDeviceId =
-  | 'lock'
-  | 'window'
-  | 'curtain'
-  | 'ac'
-  | 'washer'
-  | 'hood'
-  | 'purifier'
-  | 'switch_panel'
-
-interface QuickDeviceState {
-  lock: boolean
-  window: boolean
-  curtain: boolean
-  ac: boolean
-  washer: boolean
-  hood: boolean
-  purifier: boolean
-  switch_panel: boolean
+interface AutomationPlaybackState {
+  scriptId: string
+  currentStepIndex: number
+  status: 'waiting_3d' | 'running' | 'done'
 }
 
 function detectWebGLSupport(): boolean {
@@ -166,13 +152,13 @@ export interface CasaSerraHomeProps {
 }
 
 /**
- * 繁梦空间官网首页 —— 唯一、完整的 Apple 实景 3D 展厅（四季天气温度联动 + 6 大设备特效场景 + 4 维空间透视 + 方案抽屉联动）。
+ * 繁梦空间官网首页 —— 唯一、完整的 Apple 实景 3D 展厅（时段天光 × 天气情境 × 6 套自动化剧本逐条演示 × 空间透视 × 方案抽屉联动）。
  *
  * 核心体验与架构原则：
  * 1. `<main>` 仅保留 2D→3D 滚动演进轨道（桌面 `1080vh` / 移动 `880vh`），滚到 `100%` 即停在全屏 3D 自由探索；
- * 2. 控制台集齐时段天光（日间 / 黄昏 / 夜间）、全屋模式（回家 / 影院 / 会客 / 离家）、独立天气（晴朗 / 细雨 / 飘雪）、
- *    空间透视（墙面透明 / 地暖透视 / Wi-Fi 覆盖 / 智能点位）与全屋 7 类设备门窗实时互动；
- * 3. 方案抽屉内的每条报价行与 10 间功能区卡片均可点击直达 3D 对应房间聚焦，顶部轻浮「当前聚焦 · 返回全景」与实时联动反馈胶囊；
+ * 2. 控制台极简聚焦 4 组高频实用模块：时段天光（日间 / 黄昏 / 夜间）、天气情境（晴朗 / 细雨 / 飘雪）、
+ *    自动化剧本逐条演示（6 键 2×3）与空间透视（透视墙 / 地暖 / Wi-Fi）；3D 画布内 12 类用电设备直点互动完整保留；
+ * 3. 方案抽屉内的每条报价行与 10 间功能区卡片均可点击直达 3D 对应房间聚焦，自动化剧本支持主页顶部毛玻璃实时演播卡逐条同步联动；
  * 4. 严格守住 `e2e/smoke.mjs`、桌面端发布契约、零禁止词与全站公网 ICP 备案号要求。
  */
 export function CasaSerraHome({
@@ -192,25 +178,15 @@ export function CasaSerraHome({
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false)
   const [proposalOpen, setProposalOpen] = useState<boolean>(false)
 
-  // 四维彻底解耦控制状态：时段（默认夜间 + 日间/黄昏/夜间） × 模式（回家/影院/会客/离家） × 天气（晴朗/细雨/飘雪） × 空间透视（默认墙面透明）
+  // 极简 4 维解耦控制状态：时段（默认夜间） × 天气（晴朗/细雨/飘雪） × 自动化剧本逐条演示（6 套） × 空间透视（透视墙/地暖/Wi-Fi）
   const [activeTimeOfDay, setActiveTimeOfDay] = useState<TimeOfDayId>('night')
   const [activeMode, setActiveMode] = useState<HomeModeId>('home')
   const [activeAutomationScriptId, setActiveAutomationScriptId] = useState<string | null>(null)
+  const [automationPlayback, setAutomationPlayback] = useState<AutomationPlaybackState | null>(null)
   const [activeWeather, setActiveWeather] = useState<HomeWeatherId>('clear')
   const [translucentWalls, setTranslucentWalls] = useState<boolean>(true)
   const [showFloorHeatingXray, setShowFloorHeatingXray] = useState<boolean>(false)
   const [showWifiCoverage, setShowWifiCoverage] = useState<boolean>(false)
-  const [showMepPoints, setShowMepPoints] = useState<boolean>(false)
-  const [quickDevices, setQuickDevices] = useState<QuickDeviceState>({
-    lock: false,
-    window: false,
-    curtain: true,
-    ac: true,
-    washer: false,
-    hood: false,
-    purifier: true,
-    switch_panel: true,
-  })
   const [commandSyncSeq, setCommandSyncSeq] = useState<number>(0)
 
   const [focusedRoomId, setFocusedRoomId] = useState<string | null>(null)
@@ -218,8 +194,8 @@ export function CasaSerraHome({
   const [selectedPoint, setSelectedPoint] = useState<Twin3dOutboundPointSelected | null>(null)
   const [actionToast, setActionToast] = useState<{ id: number; text: string } | null>(null)
   const [mobileConsoleTab, setMobileConsoleTab] = useState<
-    'time' | 'mode' | 'weather' | 'overlay' | 'camera' | 'device'
-  >('time')
+    'time' | 'script' | 'weather' | 'overlay' | 'camera'
+  >('script')
 
   const [activeEcosystemId, setActiveEcosystemId] = useState<QuoteEcosystemId>(
     DEFAULT_QUOTE_ECOSYSTEM_ID,
@@ -262,6 +238,12 @@ export function CasaSerraHome({
   const stageIntersectingRef = useRef<boolean>(true)
   const trackIntersectingRef = useRef<boolean>(true)
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const automationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const automationRunIdRef = useRef<number>(0)
+  const pendingAutomationRef = useRef<{ script: AutomationScriptSpec; runId: number } | null>(null)
+  const fastSettleTo3dRef = useRef<boolean>(false)
+  const engineReadyRef = useRef<boolean>(false)
+  const weatherTelemetryRef = useRef<Twin3dTelemetryOverride>(HOME_WEATHER_PRESETS[0].telemetry)
   const isAutoPlayingRef = useRef<boolean>(false)
   const reducedMotionRef = useRef<boolean>(false)
   const pacemakerRafRef = useRef<number>(0)
@@ -271,6 +253,7 @@ export function CasaSerraHome({
   const autoPlayStartedAtRef = useRef<number>(0)
 
   reducedMotionRef.current = reducedMotion
+  engineReadyRef.current = engineReady
 
   const showToast = useCallback((text: string) => {
     if (toastTimerRef.current) {
@@ -286,8 +269,63 @@ export function CasaSerraHome({
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+      if (automationTimerRef.current) clearTimeout(automationTimerRef.current)
     }
   }, [])
+
+  const executeAutomationStep = useCallback(
+    (script: AutomationScriptSpec, stepIndex: number, runId: number) => {
+      if (automationRunIdRef.current !== runId) return
+      // 硬红线：3D 引擎未就绪前严禁推进步骤、启动计时器或置完成态
+      if (!engineReadyRef.current || !twinHostRef.current?.isReady()) {
+        pendingAutomationRef.current = { script, runId }
+        setAutomationPlayback({
+          scriptId: script.id,
+          currentStepIndex: 0,
+          status: 'waiting_3d',
+        })
+        return
+      }
+      const step = script.steps[stepIndex]
+      if (!step) {
+        setAutomationPlayback({
+          scriptId: script.id,
+          currentStepIndex: Math.max(0, script.steps.length - 1),
+          status: 'done',
+        })
+        return
+      }
+
+      setAutomationPlayback({
+        scriptId: script.id,
+        currentStepIndex: stepIndex,
+        status: 'running',
+      })
+
+      // 一步发一步：仅即时直发当前步骤的真实 3D 设备指令，与演播卡片高亮严格同步。
+      // 不写入 pendingCommandsRef，避免剧本指令与天气/模式等常驻指令互相污染（冷启动排队时更不会被重发）。
+      pendingTelemetryRef.current = weatherTelemetryRef.current
+      twinHostRef.current.sendCommands([...step.commands])
+
+      if (automationTimerRef.current) {
+        clearTimeout(automationTimerRef.current)
+      }
+      automationTimerRef.current = setTimeout(() => {
+        automationTimerRef.current = null
+        if (automationRunIdRef.current !== runId) return
+        if (stepIndex + 1 < script.steps.length) {
+          executeAutomationStep(script, stepIndex + 1, runId)
+        } else {
+          setAutomationPlayback((cur) =>
+            cur && cur.scriptId === script.id
+              ? { ...cur, currentStepIndex: script.steps.length - 1, status: 'done' }
+              : cur,
+          )
+        }
+      }, step.durationMs)
+    },
+    [],
+  )
 
   const getTrackSpan = useCallback((): number => {
     if (typeof window === 'undefined') return 1
@@ -311,48 +349,65 @@ export function CasaSerraHome({
     }
   })
 
-  const pushHeroProgress = useCallback((nextP: number, force = false) => {
-    const clamped = Math.max(0, Math.min(1, nextP))
-    const engineP = mapScrollToEngineProgress(clamped)
-    visualProgressRef.current = clamped
+  const pushHeroProgress = useCallback(
+    (nextP: number, force = false) => {
+      const clamped = Math.max(0, Math.min(1, nextP))
+      const engineP = mapScrollToEngineProgress(clamped)
+      visualProgressRef.current = clamped
 
-    // 百分比文本与 data-visual-progress / data-engine-progress 直接走 DOM ref 写入，彻底消除 0→100% 滚动期间 300+ 次 React 全量重渲染
-    if (progressPctRef.current) {
-      progressPctRef.current.textContent = `${Math.round(clamped * 100)}%`
-    }
-    if (rootElRef.current) {
-      rootElRef.current.setAttribute('data-visual-progress', clamped.toFixed(3))
-      rootElRef.current.setAttribute('data-engine-progress', engineP.toFixed(3))
-    }
-
-    if (twinHostRef.current?.isReady()) {
-      if (force || Math.abs(lastDispatchedProgressRef.current - engineP) >= 0.00025) {
-        lastDispatchedProgressRef.current = engineP
-        twinHostRef.current.setHeroProgress(engineP)
+      // 百分比文本与 data-visual-progress / data-engine-progress 直接走 DOM ref 写入，彻底消除 0→100% 滚动期间 300+ 次 React 全量重渲染
+      if (progressPctRef.current) {
+        progressPctRef.current.textContent = `${Math.round(clamped * 100)}%`
       }
-    }
+      if (rootElRef.current) {
+        rootElRef.current.setAttribute('data-visual-progress', clamped.toFixed(3))
+        rootElRef.current.setAttribute('data-engine-progress', engineP.toFixed(3))
+      }
 
-    const prevUi = lastUiVisualRef.current
-    const crossedFreeExplore =
-      clamped >= FREE_EXPLORE_THRESHOLD !== prevUi >= FREE_EXPLORE_THRESHOLD
-    const crossedStage = resolveHeroMorphStage(clamped).id !== resolveHeroMorphStage(prevUi).id
-    const crossedLayer = resolveHeroMorphLayer(clamped).id !== resolveHeroMorphLayer(prevUi).id
-    const crossedLightingZone =
-      clamped >= LIGHTING_ZONE_THRESHOLD !== prevUi >= LIGHTING_ZONE_THRESHOLD
-    const hitEndpoints = (clamped === 0 && prevUi !== 0) || (clamped === 1 && prevUi !== 1)
+      if (twinHostRef.current?.isReady()) {
+        if (force || Math.abs(lastDispatchedProgressRef.current - engineP) >= 0.00025) {
+          lastDispatchedProgressRef.current = engineP
+          twinHostRef.current.setHeroProgress(engineP)
+        }
+      }
 
-    if (
-      force ||
-      crossedFreeExplore ||
-      crossedStage ||
-      crossedLayer ||
-      crossedLightingZone ||
-      hitEndpoints
-    ) {
-      lastUiVisualRef.current = clamped
-      setVisualProgress(clamped)
-    }
-  }, [])
+      const prevUi = lastUiVisualRef.current
+      const crossedFreeExplore =
+        clamped >= FREE_EXPLORE_THRESHOLD !== prevUi >= FREE_EXPLORE_THRESHOLD
+      const crossedAutomationReady =
+        clamped >= AUTOMATION_3D_READY_THRESHOLD !== prevUi >= AUTOMATION_3D_READY_THRESHOLD
+      const crossedStage = resolveHeroMorphStage(clamped).id !== resolveHeroMorphStage(prevUi).id
+      const crossedLayer = resolveHeroMorphLayer(clamped).id !== resolveHeroMorphLayer(prevUi).id
+      const crossedLightingZone =
+        clamped >= LIGHTING_ZONE_THRESHOLD !== prevUi >= LIGHTING_ZONE_THRESHOLD
+      const hitEndpoints = (clamped === 0 && prevUi !== 0) || (clamped === 1 && prevUi !== 1)
+
+      if (
+        clamped >= AUTOMATION_3D_READY_THRESHOLD &&
+        engineReadyRef.current &&
+        twinHostRef.current?.isReady() &&
+        pendingAutomationRef.current
+      ) {
+        const pending = pendingAutomationRef.current
+        pendingAutomationRef.current = null
+        executeAutomationStep(pending.script, 0, pending.runId)
+      }
+
+      if (
+        force ||
+        crossedFreeExplore ||
+        crossedAutomationReady ||
+        crossedStage ||
+        crossedLayer ||
+        crossedLightingZone ||
+        hitEndpoints
+      ) {
+        lastUiVisualRef.current = clamped
+        setVisualProgress(clamped)
+      }
+    },
+    [executeAutomationStep],
+  )
 
   const ensurePacemakerRunning = useCallback(() => {
     if (typeof window === 'undefined' || pacemakerRafRef.current) return
@@ -380,12 +435,22 @@ export function CasaSerraHome({
 
       if (reducedMotionRef.current || Math.abs(diff) < 0.00025) {
         next = target
+        fastSettleTo3dRef.current = false
       } else {
-        const rawStep = diff * (1 - Math.exp(-PACEMAKER_DAMPING * dt))
-        const maxRate = diff > 0 ? MAX_FORWARD_RATE : MAX_BACKWARD_RATE
+        const useFastSettle = fastSettleTo3dRef.current && diff > 0
+        const damping = useFastSettle ? FAST_SETTLE_DAMPING : PACEMAKER_DAMPING
+        const rawStep = diff * (1 - Math.exp(-damping * dt))
+        const maxRate = useFastSettle
+          ? FAST_SETTLE_RATE
+          : diff > 0
+            ? MAX_FORWARD_RATE
+            : MAX_BACKWARD_RATE
         const maxStep = maxRate * dt
         const clampedStep = Math.sign(rawStep) * Math.min(Math.abs(rawStep), maxStep)
         next = Math.max(0, Math.min(1, cur + clampedStep))
+        if (Math.abs(target - next) < 0.0005) {
+          fastSettleTo3dRef.current = false
+        }
       }
 
       pushHeroProgress(next)
@@ -461,6 +526,7 @@ export function CasaSerraHome({
     }
 
     const onManualInput = () => {
+      fastSettleTo3dRef.current = false
       if (isAutoPlayingRef.current) {
         stopAutoPlay()
       }
@@ -586,6 +652,7 @@ export function CasaSerraHome({
   const timePreset = TIME_MAP.get(activeTimeOfDay) ?? TIME_OF_DAY_PRESETS[0]
   const modePreset = MODE_MAP.get(activeMode) ?? HOME_MODE_PRESETS[0]
   const weatherPreset = WEATHER_MAP.get(activeWeather) ?? HOME_WEATHER_PRESETS[0]
+  weatherTelemetryRef.current = weatherPreset.telemetry
   const inStage4LightingZone = visualProgress >= LIGHTING_ZONE_THRESHOLD
   const isFreeExplore = visualProgress >= FREE_EXPLORE_THRESHOLD
 
@@ -618,6 +685,8 @@ export function CasaSerraHome({
     if (lastAppliedCommandSeqRef.current === commandSyncSeq) return
     lastAppliedCommandSeqRef.current = commandSyncSeq
 
+    // 剧本步骤在 executeAutomationStep 内即时直发，这里只负责天气/模式等非剧本指令；
+    // 因此无需按 pendingAutomationRef 拦截，否则 waiting_3d 期间切换的天气指令会被吞掉。
     if (pendingCommandsRef.current.length > 0) {
       twinHostRef.current.sendCommands([...pendingCommandsRef.current])
     }
@@ -626,23 +695,28 @@ export function CasaSerraHome({
     }
   }, [engineReady, commandSyncSeq])
 
-  // 独立空间透视叠加层同步：地暖盘管透视 + Wi-Fi 覆盖热力 + 智能点位高亮
+  // 冷启动排队剧本：严格等待 3D 引擎就绪且进入 3D 自由探索区后，从第 1 步按原节奏逐条派发，零丢失、绝不提前置完成
+  useEffect(() => {
+    if (!engineReady || !twinHostRef.current?.isReady()) return
+    if (visualProgressRef.current < AUTOMATION_3D_READY_THRESHOLD) return
+    const pending = pendingAutomationRef.current
+    if (!pending) return
+    pendingAutomationRef.current = null
+    executeAutomationStep(pending.script, 0, pending.runId)
+  }, [engineReady, visualProgress, executeAutomationStep])
+
+  // 独立空间透视叠加层同步：地暖盘管透视 + Wi-Fi 覆盖热力
   useEffect(() => {
     if (!engineReady || !twinHostRef.current) return
     const fhActive = inStage4LightingZone && showFloorHeatingXray
     const wifiActive = inStage4LightingZone && showWifiCoverage
-    const mepActive = inStage4LightingZone && showMepPoints
-    const overlayKey = `${fhActive ? 1 : 0}:${wifiActive ? 1 : 0}:${mepActive ? 1 : 0}`
+    const overlayKey = `${fhActive ? 1 : 0}:${wifiActive ? 1 : 0}`
     if (lastAppliedOverlayKeyRef.current === overlayKey) return
     lastAppliedOverlayKeyRef.current = overlayKey
 
     twinHostRef.current.setFloorHeatingXray(fhActive, fhActive)
     twinHostRef.current.setWifiCoverage(wifiActive)
-    twinHostRef.current.setMepHighlight(mepActive, {
-      showEdges: mepActive,
-      showAnnotations: true,
-    })
-  }, [engineReady, inStage4LightingZone, showFloorHeatingXray, showWifiCoverage, showMepPoints])
+  }, [engineReady, inStage4LightingZone, showFloorHeatingXray, showWifiCoverage])
 
   // 滚动回退非自由探索区时清空聚焦与点位浮窗；抵达 100% 自动执行待聚焦房间
   useEffect(() => {
@@ -666,9 +740,10 @@ export function CasaSerraHome({
   }, [engineReady, focusedRoomId, isFreeExplore])
 
   const scrollToProgress = useCallback(
-    (targetProgress: number) => {
+    (targetProgress: number, options?: { fastSettle?: boolean }) => {
       if (typeof window === 'undefined') return
       stopAutoPlay()
+      fastSettleTo3dRef.current = Boolean(options?.fastSettle)
       const clamped = Math.max(0, Math.min(1, targetProgress))
       const span = getTrackSpan()
       const targetScrollY = Math.round(clamped * span)
@@ -722,40 +797,6 @@ export function CasaSerraHome({
     [showToast],
   )
 
-  const handleSelectMode = useCallback(
-    (modeId: HomeModeId) => {
-      const target = MODE_MAP.get(modeId)
-      if (!target) return
-      setSelectedPoint(null)
-      setActiveAutomationScriptId(null)
-      setActiveMode(modeId)
-      if (target.turnsOffFloorHeating) {
-        setShowFloorHeatingXray(false)
-      }
-      setQuickDevices((prev) => ({
-        ...prev,
-        lock: modeId === 'home' ? false : modeId === 'away' ? false : prev.lock,
-        curtain: modeId === 'home' || modeId === 'guest',
-        ac: modeId === 'home' || modeId === 'guest',
-        washer: modeId === 'away' ? false : prev.washer,
-        hood: modeId === 'away' ? false : prev.hood,
-        purifier: modeId === 'away' ? false : modeId === 'home' ? true : prev.purifier,
-        switch_panel: modeId !== 'away',
-      }))
-      const nextCommands: Twin3dDeviceCommand[] = [...target.commands]
-      // 若当前正处于飘雪/地暖开启状态且新模式非离家节能，保留水地暖供暖连续性
-      if (!target.turnsOffFloorHeating && showFloorHeatingXray) {
-        nextCommands.push({ type: 'floor_heating_all', on: true, targetTemp: 23 })
-      }
-      pendingCommandsRef.current = nextCommands
-      pendingTelemetryRef.current = weatherPreset.telemetry
-      setCommandSyncSeq((v) => v + 1)
-      showToast(target.toastMessage)
-      // #397 项 3：触发全屋模式仅切换设备/照明状态，绝不滚到结尾，也不重置或跳动当前滚动与 3D 相机视角
-    },
-    [showFloorHeatingXray, showToast, weatherPreset.telemetry],
-  )
-
   const handleSelectWeather = useCallback(
     (weatherId: HomeWeatherId) => {
       const target = WEATHER_MAP.get(weatherId)
@@ -763,10 +804,6 @@ export function CasaSerraHome({
       setSelectedPoint(null)
       setActiveWeather(weatherId)
       setShowFloorHeatingXray(target.autoFloorHeatingXray)
-      setQuickDevices((prev) => ({
-        ...prev,
-        ac: weatherId === 'rain' ? true : weatherId === 'snow' ? false : prev.ac,
-      }))
       pendingCommandsRef.current = [...target.commands]
       pendingTelemetryRef.current = target.telemetry
       setCommandSyncSeq((v) => v + 1)
@@ -780,7 +817,7 @@ export function CasaSerraHome({
     setTranslucentWalls((prev) => {
       const next = !prev
       showToast(
-        next ? '墙面透明已开启 · 穿墙查看全屋结构与设备运行' : '墙面透明已关闭 · 恢复建筑实体白墙',
+        next ? '透视墙已开启 · 穿墙查看全屋结构与设备运行' : '透视墙已关闭 · 恢复建筑实体墙面',
       )
       if (next && visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
         scrollToProgress(1.0)
@@ -816,148 +853,8 @@ export function CasaSerraHome({
     })
   }, [scrollToProgress, showToast])
 
-  const handleToggleMepPoints = useCallback(() => {
-    setShowMepPoints((prev) => {
-      const next = !prev
-      showToast(
-        next ? '智能点位高亮已开启 · 标注全屋智能开关、中控屏与设备标高' : '智能点位高亮已关闭',
-      )
-      if (next && visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
-        scrollToProgress(1.0)
-      }
-      return next
-    })
-  }, [scrollToProgress, showToast])
-
-  const handleQuickDeviceToggle = useCallback(
-    (deviceId: QuickDeviceId) => {
-      const nextOn = !quickDevices[deviceId]
-      setQuickDevices((prev) => ({ ...prev, [deviceId]: nextOn }))
-
-      let commands: Twin3dDeviceCommand[] = []
-      let toast = ''
-
-      switch (deviceId) {
-        case 'lock':
-          commands = [{ type: 'security.lock', id: 'lock_D_ENTRY', locked: !nextOn }]
-          toast = nextOn
-            ? '入户智能门锁已开锁 · 入户门平滑开启并点亮玄关迎宾灯'
-            : '入户智能门锁已反锁 · 入户门关闭归位'
-          break
-        case 'window':
-          commands = [
-            { type: 'security.contact', id: 'contact_WIN_LIVING', open: nextOn },
-            { type: 'security.contact', id: 'contact_WIN_MASTER', open: nextOn },
-            { type: 'security.contact', id: 'contact_D_MASTER', open: nextOn },
-          ]
-          toast = nextOn
-            ? '门窗已开启透气 · 客厅落地窗、主卧飘窗与室内门扇同步平开'
-            : '门窗已关闭归位'
-          break
-        case 'curtain':
-          commands = [
-            { type: 'curtain', id: 'curtain_WIN_LIVING', openPercent: nextOn ? 100 : 0 },
-            { type: 'curtain', id: 'curtain_WIN_MASTER', openPercent: nextOn ? 100 : 0 },
-            { type: 'curtain', id: 'curtain_WIN_MULTI', openPercent: nextOn ? 100 : 0 },
-          ]
-          toast = nextOn ? '全屋电动窗帘已展开 · 客厅与主卧窗纱平滑拉开' : '全屋电动窗帘已合拢'
-          break
-        case 'ac':
-          commands = [
-            {
-              type: 'ac',
-              id: 'ac_central_living_room',
-              on: nextOn,
-              mode: activeWeather === 'snow' ? 'heat' : 'cool',
-              targetTemp: activeWeather === 'snow' ? 24 : 23.5,
-            },
-            {
-              type: 'ac',
-              id: 'ac_mep_master_ac',
-              on: nextOn,
-              mode: activeWeather === 'snow' ? 'heat' : 'cool',
-              targetTemp: 24,
-            },
-          ]
-          toast = nextOn
-            ? activeWeather === 'snow'
-              ? '中央空调制热已开启 · 客卧暖风气流循环启动'
-              : '中央空调制冷已开启 · 客卧冷风气流动画启动'
-            : '中央空调已关闭待机'
-          break
-        case 'washer':
-          commands = [{ type: 'appliance', id: 'appliance_home_washer', on: nextOn, mode: 'auto' }]
-          toast = nextOn
-            ? '家政间洗烘一体机已启动 · 滚筒旋转与面板呼吸灯亮起'
-            : '家政间洗烘一体机已暂停'
-          break
-        case 'hood':
-          commands = [{ type: 'appliance', id: 'appliance_kit_hood', on: nextOn, mode: 'boost' }]
-          toast = nextOn ? '厨房抽油烟机已启动 · 灶台照明与上升抽排气流开启' : '厨房抽油烟机已关闭'
-          break
-        case 'purifier':
-          commands = [
-            {
-              type: 'appliance',
-              id: 'appliance_living_air_purifier',
-              on: nextOn,
-              mode: nextOn ? 'boost' : 'auto',
-            },
-          ]
-          toast = nextOn
-            ? '客厅智能空气净化器已启动 · AQI 指示环变绿，顶部层流净化气流开启'
-            : '客厅智能空气净化器已待机'
-          break
-        case 'switch_panel':
-          commands = [
-            {
-              type: 'scene',
-              sceneId: nextOn ? 'home' : 'cinema',
-            },
-          ]
-          toast = nextOn
-            ? '智能开关与中控屏已联动点亮全屋无主灯氛围光'
-            : '智能开关已切换至低亮暗藏灯带氛围'
-          break
-      }
-
-      pendingCommandsRef.current = commands
-      if (visualProgressRef.current >= FREE_EXPLORE_THRESHOLD && twinHostRef.current?.isReady()) {
-        twinHostRef.current.sendCommands(commands)
-      } else {
-        setCommandSyncSeq((v) => v + 1)
-        scrollToProgress(1.0)
-      }
-      showToast(toast)
-    },
-    [activeWeather, quickDevices, scrollToProgress, showToast],
-  )
-
   const handleDeviceToggledFrom3d = useCallback(
     (msg: Twin3dOutboundDeviceToggled) => {
-      setQuickDevices((prev) => {
-        switch (msg.category) {
-          case 'lock_door_window':
-            if (msg.entityId.includes('lock') || msg.entityId.includes('D_ENTRY')) {
-              return { ...prev, lock: msg.active }
-            }
-            return { ...prev, window: msg.active }
-          case 'curtain':
-            return { ...prev, curtain: msg.active }
-          case 'ac':
-            return { ...prev, ac: msg.active }
-          case 'washer':
-            return { ...prev, washer: msg.active }
-          case 'hood':
-            return { ...prev, hood: msg.active }
-          case 'purifier':
-            return { ...prev, purifier: msg.active }
-          case 'switch_panel':
-            return { ...prev, switch_panel: msg.active }
-          default:
-            return prev
-        }
-      })
       showToast(msg.actionText)
     },
     [showToast],
@@ -980,42 +877,67 @@ export function CasaSerraHome({
     [scrollToProgress],
   )
 
+  const handleCloseAutomationPlayer = useCallback(() => {
+    automationRunIdRef.current += 1
+    if (automationTimerRef.current) {
+      clearTimeout(automationTimerRef.current)
+      automationTimerRef.current = null
+    }
+    pendingAutomationRef.current = null
+    setAutomationPlayback(null)
+  }, [])
+
   const handlePreviewAutomationScript = useCallback(
     (script: AutomationScriptSpec) => {
+      // 立即清理上一套剧本的所有计时器，杜绝串台与内存泄漏
+      automationRunIdRef.current += 1
+      const runId = automationRunIdRef.current
+      if (automationTimerRef.current) {
+        clearTimeout(automationTimerRef.current)
+        automationTimerRef.current = null
+      }
+      pendingAutomationRef.current = null
+
       setProposalOpen(false)
-      if (script.previewTimeOfDay) {
-        setActiveTimeOfDay(script.previewTimeOfDay)
+      setSelectedPoint(null)
+      setActionToast(null)
+      setActiveAutomationScriptId(script.id)
+      if (script.previewMode) {
+        setActiveMode(script.previewMode)
       }
-      // #397 项 3：触发自动化剧本（起夜 / 厨卫守护等）仅改灯光与设备状态，绝不自动飞镜改变当前视角
-      if (script.previewCommands && script.previewCommands.length > 0) {
-        setSelectedPoint(null)
-        setActiveAutomationScriptId(script.id)
-        pendingCommandsRef.current = [...script.previewCommands]
-        pendingTelemetryRef.current = weatherPreset.telemetry
-        setCommandSyncSeq((v) => v + 1)
-        if (script.id === 'script-gentle-night') {
-          setQuickDevices((prev) => ({
-            ...prev,
-            curtain: false,
-            ac: false,
-            purifier: false,
-            switch_panel: true,
-          }))
-        } else if (script.id === 'script-kitchen-safety') {
-          setQuickDevices((prev) => ({
-            ...prev,
-            hood: true,
-          }))
+      if (script.id === 'script-away-guard') {
+        setShowFloorHeatingXray(false)
+      }
+
+      // 绝不强制跳视角，也绝不在 3D 引擎未就绪时提前计时或置完成：
+      // 须同时满足 engineReady 且进度已落位至 3D 区（>= 0.94），才开始第 1 步并按原节奏逐条派发
+      const engineIsReady = engineReadyRef.current && Boolean(twinHostRef.current?.isReady())
+      const in3dZone = visualProgressRef.current >= AUTOMATION_3D_READY_THRESHOLD
+      if (!engineIsReady || !in3dZone) {
+        pendingAutomationRef.current = { script, runId }
+        setAutomationPlayback({
+          scriptId: script.id,
+          currentStepIndex: 0,
+          status: 'waiting_3d',
+        })
+        if (!in3dZone) {
+          scrollToProgress(1.0, { fastSettle: true })
         }
-      } else if (script.previewWeather) {
-        handleSelectWeather(script.previewWeather)
-      } else if (script.previewMode) {
-        handleSelectMode(script.previewMode)
+        return
       }
-      showToast(`已启动「${script.title}」3D 自动化预览 · ${script.previewLabel}`)
+
+      executeAutomationStep(script, 0, runId)
     },
-    [handleSelectMode, handleSelectWeather, showToast, weatherPreset.telemetry],
+    [executeAutomationStep, scrollToProgress],
   )
+
+  const handleReplayAutomation = useCallback(() => {
+    if (!automationPlayback) return
+    const script = AUTOMATION_SCRIPT_MAP.get(automationPlayback.scriptId)
+    if (script) {
+      handlePreviewAutomationScript(script)
+    }
+  }, [automationPlayback, handlePreviewAutomationScript])
 
   const handleLoadingProgress = useCallback((msg: Twin3dOutboundLoadingProgress) => {
     receivedLoadingProgressRef.current = true
@@ -1099,10 +1021,15 @@ export function CasaSerraHome({
 
   const isDarkChrome = timePreset.darkChrome
   const mountRealEngine = mounted && !reducedMotion && webglSupported
+  /** 仅在客户端完成环境检测且明确无 WebGL 或启用 reduced-motion 时才显示降级版式卡；SSR 与首屏水合前绝不闪现降级卡 */
+  const isConfirmedFallback = mounted && (reducedMotion || !webglSupported)
   const allowDirect3dInteract = mountRealEngine && engineReady && isFreeExplore && !proposalOpen
   const progressPct = Math.round(visualProgress * 100)
   const activeAutomationScript = activeAutomationScriptId
     ? (AUTOMATION_SCRIPT_MAP.get(activeAutomationScriptId) ?? null)
+    : null
+  const activePlayerScript = automationPlayback
+    ? (AUTOMATION_SCRIPT_MAP.get(automationPlayback.scriptId) ?? null)
     : null
   const activeDeviceSummary = activeAutomationScript?.previewSummary ?? modePreset.deviceSummary
 
@@ -1153,7 +1080,6 @@ export function CasaSerraHome({
       data-translucent={translucentWalls ? 'true' : 'false'}
       data-floor-heating={showFloorHeatingXray ? 'true' : 'false'}
       data-wifi-coverage={showWifiCoverage ? 'true' : 'false'}
-      data-mep-points={showMepPoints ? 'true' : 'false'}
       data-focused-room={focusedRoomId ?? ''}
       data-cinema-camera={activeCinemaCamera}
       data-viewport-active={viewportActive ? 'true' : 'false'}
@@ -1162,12 +1088,12 @@ export function CasaSerraHome({
       data-ecosystem={activeEcosystemId}
       className={`apple-home-font relative min-h-screen transition-colors duration-500 selection:bg-[#0071E3] selection:text-white ${outerBgClass}`}
     >
-      {/* ── 1. 全屏真实 twin-3d 舞台（100% 纵高呈现 10.7m×10.6m 改善三居；引擎就绪后卸载静态 2D 兜底图防透底与省合成层） ── */}
+      {/* ── 1. 全屏真实 twin-3d 舞台（100% 纵高呈现 10.7m×10.6m 改善三居；引擎就绪后卸载暗夜无缝底防透底与省合成层） ── */}
       {!(mountRealEngine && engineReady) && (
         <ReferenceFallbackStage
           isDark={isDarkChrome}
           visualMode3d={showFloorHeatingXray ? 'heating' : isDarkChrome ? 'night' : 'day'}
-          isFallback={!mountRealEngine}
+          isFallback={isConfirmedFallback}
         />
       )}
 
@@ -1190,7 +1116,10 @@ export function CasaSerraHome({
             intro={false}
             className="h-full w-full rounded-none border-0 bg-transparent"
             iframeClassName="h-full min-h-full lg:h-full"
-            onReady={() => setEngineReady(true)}
+            onReady={() => {
+              engineReadyRef.current = true
+              setEngineReady(true)
+            }}
             onRoomSelected={handleRoomSelectedFrom3d}
             onPointSelected={handlePointSelectedFrom3d}
             onDeviceToggled={handleDeviceToggledFrom3d}
@@ -1200,8 +1129,8 @@ export function CasaSerraHome({
         </div>
       )}
 
-      {/* ── 1a. 首页暗夜毛玻璃真实加载进度条（实时 0%→100% + 阶段提示，完成即刻平滑淡出、永不遮挡交互） ── */}
-      {mountRealEngine && (
+      {/* ── 1a. 首页暗夜毛玻璃真实加载进度条（首帧即现，实时 0%→100% + 阶段提示，完成即刻平滑淡出、永不遮挡交互） ── */}
+      {!isConfirmedFallback && (
         <div
           data-slot="home-3d-loading-bar"
           role="status"
@@ -1234,9 +1163,9 @@ export function CasaSerraHome({
         </div>
       )}
 
-      {/* ── 1b. 画布顶部居中轻盈浮标：房间聚焦返回全景 + 动态联动反馈胶囊 + 手机微温湿度条 ── */}
+      {/* ── 1b. 画布顶部居中轻盈浮标：房间聚焦返回全景 + 自动化实时逐条演示卡 + 动态联动反馈胶囊 + 手机微温湿度条 ── */}
       {!proposalOpen && (
-        <div className="pointer-events-none fixed inset-x-0 top-14 z-30 flex flex-col items-center gap-2 px-4 lg:top-5">
+        <div className="pointer-events-none fixed inset-x-0 top-14 z-30 flex flex-col items-center gap-2 px-3 lg:top-4 lg:px-4">
           {focusedRoom && (
             <div data-slot="focused-room-pill">
               <button
@@ -1255,6 +1184,190 @@ export function CasaSerraHome({
             </div>
           )}
 
+          {activePlayerScript && automationPlayback && (
+            <div
+              data-slot="automation-player-card"
+              data-script-id={activePlayerScript.id}
+              data-playback-status={automationPlayback.status}
+              data-current-step={
+                automationPlayback.status === 'waiting_3d'
+                  ? '0'
+                  : String(automationPlayback.currentStepIndex + 1)
+              }
+              role="region"
+              aria-label={`自动化实时演示：${activePlayerScript.title}`}
+              className={`pointer-events-auto w-full max-w-[356px] rounded-2xl border px-3.5 py-2.5 shadow-[0_18px_48px_rgba(0,0,0,0.42)] backdrop-blur-xl sm:max-w-[440px] lg:max-w-[480px] ${
+                isDarkChrome
+                  ? 'border-white/15 bg-[#121318]/86 text-[#F5F5F7]'
+                  : 'border-black/10 bg-white/88 text-[#1D1D1F]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`inline-flex size-2 shrink-0 rounded-full ${
+                      automationPlayback.status === 'done'
+                        ? 'bg-emerald-400'
+                        : 'animate-pulse bg-[#5AC8FA]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate text-[12.5px] font-semibold tracking-[-0.01em]">
+                    {automationPlayback.status === 'done'
+                      ? `演示完成 · ${activePlayerScript.title}`
+                      : automationPlayback.status === 'waiting_3d'
+                        ? engineReady
+                          ? `进入 3D 舞台 · ${activePlayerScript.title}`
+                          : `等待 3D 引擎就绪 · ${activePlayerScript.title}`
+                        : `正在演示 · ${activePlayerScript.title}`}
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums ${
+                      isDarkChrome ? 'bg-white/10 text-[#5AC8FA]' : 'bg-[#0071E3]/10 text-[#0071E3]'
+                    }`}
+                  >
+                    {automationPlayback.status === 'waiting_3d'
+                      ? 0
+                      : Math.min(
+                          automationPlayback.currentStepIndex + 1,
+                          activePlayerScript.steps.length,
+                        )}
+                    /{activePlayerScript.steps.length}
+                  </span>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    data-action="replay-automation"
+                    onClick={handleReplayAutomation}
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                      isDarkChrome
+                        ? 'bg-white/10 text-[#F5F5F7] hover:bg-white/18'
+                        : 'bg-black/[0.06] text-[#1D1D1F] hover:bg-black/[0.12]'
+                    }`}
+                  >
+                    <RotateCcw className="size-2.5" />
+                    <span>重播</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-action="close-automation-player"
+                    onClick={handleCloseAutomationPlayer}
+                    className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                      isDarkChrome
+                        ? 'bg-white/8 text-[#C7C7CC] hover:bg-white/16'
+                        : 'bg-black/[0.05] text-[#6E6E73] hover:bg-black/[0.1]'
+                    }`}
+                  >
+                    <span>收起</span>
+                    <X className="size-2.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div
+                className={`mt-1.5 flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] ${
+                  isDarkChrome ? 'bg-white/[0.05] text-[#C7C7CC]' : 'bg-black/[0.04] text-[#424245]'
+                }`}
+              >
+                <Zap className="size-3 shrink-0 text-amber-400" aria-hidden="true" />
+                <span className="truncate">触发：{activePlayerScript.trigger}</span>
+              </div>
+
+              <ol className="mt-2 space-y-1">
+                {activePlayerScript.steps.map((step, idx) => {
+                  const stepStatus: 'pending' | 'running' | 'done' =
+                    automationPlayback.status === 'done'
+                      ? 'done'
+                      : automationPlayback.status === 'waiting_3d'
+                        ? 'pending'
+                        : idx < automationPlayback.currentStepIndex
+                          ? 'done'
+                          : idx === automationPlayback.currentStepIndex
+                            ? 'running'
+                            : 'pending'
+
+                  return (
+                    <li
+                      key={step.id}
+                      data-automation-step-id={step.id}
+                      data-automation-step-status={stepStatus}
+                      className={`rounded-xl px-2.5 py-1.5 transition-colors ${
+                        stepStatus === 'running'
+                          ? isDarkChrome
+                            ? 'border border-[#5AC8FA]/45 bg-[#0071E3]/18'
+                            : 'border border-[#0071E3]/35 bg-[#0071E3]/[0.08]'
+                          : stepStatus === 'done'
+                            ? isDarkChrome
+                              ? 'bg-white/[0.03]'
+                              : 'bg-black/[0.025]'
+                            : 'opacity-55'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          {stepStatus === 'done' ? (
+                            <span
+                              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400"
+                              aria-label="已完成"
+                            >
+                              <Check className="size-2.5 stroke-[3]" />
+                            </span>
+                          ) : stepStatus === 'running' ? (
+                            <span
+                              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-[#5AC8FA]/20"
+                              aria-hidden="true"
+                            >
+                              <span className="size-2 animate-ping rounded-full bg-[#5AC8FA]" />
+                            </span>
+                          ) : (
+                            <span
+                              className={`inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums ${
+                                isDarkChrome
+                                  ? 'bg-white/10 text-[#9AA3B2]'
+                                  : 'bg-black/8 text-[#6E6E73]'
+                              }`}
+                            >
+                              {idx + 1}
+                            </span>
+                          )}
+                          <span
+                            className={`truncate text-[12px] ${
+                              stepStatus === 'running'
+                                ? `font-semibold ${textPrimary}`
+                                : stepStatus === 'done'
+                                  ? `font-medium ${textPrimary}`
+                                  : textSecondary
+                            }`}
+                          >
+                            {step.label}
+                          </span>
+                        </div>
+                        {stepStatus === 'running' && (
+                          <span
+                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                              isDarkChrome
+                                ? 'bg-[#5AC8FA]/20 text-[#7AD7FF]'
+                                : 'bg-[#0071E3]/15 text-[#0071E3]'
+                            }`}
+                          >
+                            执行中
+                          </span>
+                        )}
+                      </div>
+                      {stepStatus === 'running' && (
+                        <p className={`mt-1 pl-6 text-[11px] leading-snug ${textSecondary}`}>
+                          {step.detail}
+                        </p>
+                      )}
+                    </li>
+                  )
+                })}
+              </ol>
+            </div>
+          )}
+
           {actionToast && (
             <div
               data-slot="spatial-action-toast"
@@ -1269,7 +1382,7 @@ export function CasaSerraHome({
             </div>
           )}
 
-          {inStage4LightingZone && !focusedRoom && !actionToast && (
+          {inStage4LightingZone && !focusedRoom && !actionToast && !activePlayerScript && (
             <div
               data-slot="mobile-climate-strip"
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium tabular-nums lg:hidden ${glassSurface} ${textPrimary}`}
@@ -1644,9 +1757,11 @@ export function CasaSerraHome({
           </nav>
         </div>
 
-        {/* 中部：单一聚合 Apple 玻璃控制台外框（时段 × 模式 × 天气 × 透视 × 7类设备直控，内层按钮零独立模糊层） */}
-        <div className={`pointer-events-auto my-auto space-y-2 rounded-2xl p-2.5 ${panelSurface}`}>
-          {/* 第 1 行 · 时段（默认夜间，唯一决定天光时间，绝不被模式或天气改写） */}
+        {/* 中部：极简 4 组 Apple 玻璃控制台（时段天光 × 天气情境 × 自动化剧本逐条演示 × 空间透视，内层按钮零独立模糊层） */}
+        <div
+          className={`pointer-events-auto my-auto space-y-2.5 rounded-2xl p-2.5 ${panelSurface}`}
+        >
+          {/* 第 1 组 · 时段天光（3 键，默认夜间） */}
           <div>
             <div className="flex items-baseline justify-between gap-1">
               <span className={`text-[10.5px] font-medium ${textSecondary}`}>时段天光</span>
@@ -1681,38 +1796,7 @@ export function CasaSerraHome({
             </div>
           </div>
 
-          {/* 第 2 行 · 模式（回家 / 影院 / 会客 / 离家，单行紧凑，不改时段） */}
-          <div className={`border-t pt-2 ${hairlineBorder}`}>
-            <p className={`text-[10.5px] font-medium ${textSecondary}`}>全屋模式</p>
-            <div
-              role="group"
-              aria-label="全屋模式与设备特效"
-              className="mt-1 grid grid-cols-4 gap-1"
-            >
-              {HOME_MODE_PRESETS.map((mode) => {
-                const Icon = MODE_ICONS[mode.id]
-                const isSelectedMode = activeMode === mode.id && !activeAutomationScriptId
-                const active = isSelectedMode && inStage4LightingZone
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    data-mode-btn={mode.id}
-                    aria-pressed={isSelectedMode}
-                    onClick={() => handleSelectMode(mode.id)}
-                    className={`flex min-h-[28px] items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-medium ${
-                      active ? 'bg-[#0071E3] text-white shadow-xs' : `${chipSurface} ${textPrimary}`
-                    }`}
-                  >
-                    <Icon className="size-2.5 shrink-0" />
-                    <span>{mode.label}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* 第 3 行 · 天气（晴朗 / 细雨 / 飘雪，独立气象与温控联动，绝不改时段） */}
+          {/* 第 2 组 · 天气情境（3 键，独立气象与温控联动，绝不改时段） */}
           <div className={`border-t pt-2 ${hairlineBorder}`}>
             <div className="flex items-baseline justify-between gap-1">
               <span className={`text-[10.5px] font-medium ${textSecondary}`}>天气情境</span>
@@ -1747,123 +1831,95 @@ export function CasaSerraHome({
             </div>
           </div>
 
-          {/* 第 4 行 · 空间透视（墙面默认透明，可自由叠加，切换不重置视角） */}
-          <div className={`border-t pt-2 ${hairlineBorder}`}>
-            <p className={`text-[10.5px] font-medium ${textSecondary}`}>空间透视</p>
-            <div role="group" aria-label="空间透视叠加开关" className="mt-1 grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                data-action="toggle-translucent-walls"
-                aria-pressed={translucentWalls}
-                onClick={handleToggleTranslucentWalls}
-                className={`flex min-h-[27px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium ${
-                  translucentWalls
-                    ? 'bg-[#0071E3] text-white shadow-xs'
-                    : `${chipSurface} ${textPrimary}`
-                }`}
-              >
-                <Layers className="size-3 shrink-0" />
-                <span>墙面透明</span>
-              </button>
-              <button
-                type="button"
-                data-action="toggle-floor-heating"
-                aria-pressed={showFloorHeatingXray}
-                onClick={handleToggleFloorHeatingXray}
-                className={`flex min-h-[27px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium ${
-                  showFloorHeatingXray
-                    ? 'bg-[#0071E3] text-white shadow-xs'
-                    : `${chipSurface} ${textPrimary}`
-                }`}
-              >
-                <Thermometer className="size-3 shrink-0" />
-                <span>地暖透视</span>
-              </button>
-              <button
-                type="button"
-                data-action="toggle-wifi-coverage"
-                aria-pressed={showWifiCoverage}
-                onClick={handleToggleWifiCoverage}
-                className={`flex min-h-[27px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium ${
-                  showWifiCoverage
-                    ? 'bg-[#0071E3] text-white shadow-xs'
-                    : `${chipSurface} ${textPrimary}`
-                }`}
-              >
-                <Wifi className="size-3 shrink-0" />
-                <span>Wi-Fi 覆盖</span>
-              </button>
-              <button
-                type="button"
-                data-action="toggle-mep-points"
-                aria-pressed={showMepPoints}
-                onClick={handleToggleMepPoints}
-                className={`flex min-h-[27px] items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium ${
-                  showMepPoints
-                    ? 'bg-[#0071E3] text-white shadow-xs'
-                    : `${chipSurface} ${textPrimary}`
-                }`}
-              >
-                <Crosshair className="size-3 shrink-0" />
-                <span>智能点位</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 第 5 行 · 7 类高频设备与门窗实时互动（点击 3D 画布设备或此处均立即触发真实动画） */}
+          {/* 第 3 组 · 自动化剧本 · 逐条演示（6 键，2×3 整洁网格，点击逐条实时下发 3D 联动） */}
           <div className={`border-t pt-2 ${hairlineBorder}`}>
             <div className="flex items-baseline justify-between gap-1">
-              <span className={`text-[10.5px] font-medium ${textSecondary}`}>设备互动</span>
-              <span className={`text-[9.5px] ${textSecondary}`}>亦可直点 3D 设备</span>
+              <span className={`text-[10.5px] font-medium ${textSecondary}`}>
+                自动化剧本 · 逐条演示
+              </span>
+              <span className={`text-[10px] font-medium ${accentText}`}>6 套场景</span>
             </div>
             <div
               role="group"
-              aria-label="全屋设备与门窗实时互动"
-              className="mt-1 grid grid-cols-2 gap-1"
+              aria-label="自动化剧本逐条演示"
+              className="mt-1.5 grid grid-cols-2 gap-1"
             >
-              {(
-                [
-                  { id: 'lock', label: '门锁入户', Icon: KeyRound },
-                  { id: 'window', label: '门窗透气', Icon: DoorOpen },
-                  { id: 'curtain', label: '电动窗帘', Icon: Blinds },
-                  { id: 'ac', label: '中央空调', Icon: Wind },
-                  { id: 'washer', label: '洗烘一体', Icon: RefreshCw },
-                  { id: 'hood', label: '抽油烟机', Icon: Flame },
-                  { id: 'purifier', label: '空气净化', Icon: Fan },
-                  { id: 'switch_panel', label: '智屏开关', Icon: SlidersHorizontal },
-                ] as const
-              ).map(({ id, label, Icon }) => {
-                const active = quickDevices[id] && inStage4LightingZone
+              {AUTOMATION_SCRIPTS.map((script) => {
+                const Icon = SCRIPT_ICONS[script.id] ?? Sparkles
+                const active = activeAutomationScriptId === script.id
                 return (
                   <button
-                    key={id}
+                    key={script.id}
                     type="button"
-                    data-device-btn={id}
-                    aria-pressed={quickDevices[id]}
-                    onClick={() => handleQuickDeviceToggle(id)}
-                    className={`flex min-h-[26px] items-center justify-center gap-1 rounded-xl px-1.5 py-0.5 text-[10.5px] font-medium ${
+                    data-script-btn={script.id}
+                    aria-pressed={active}
+                    onClick={() => handlePreviewAutomationScript(script)}
+                    className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium transition-colors ${
                       active ? 'bg-[#0071E3] text-white shadow-xs' : `${chipSurface} ${textPrimary}`
                     }`}
                   >
-                    <Icon className="size-2.5 shrink-0" />
-                    <span>{label}</span>
+                    <Icon className="size-3 shrink-0" />
+                    <span>{script.shortTitle}</span>
                   </button>
                 )
               })}
             </div>
           </div>
 
+          {/* 第 4 组 · 空间透视（3 键，单行 3 列整齐对齐） */}
+          <div className={`border-t pt-2 ${hairlineBorder}`}>
+            <p className={`text-[10.5px] font-medium ${textSecondary}`}>空间透视</p>
+            <div role="group" aria-label="空间透视叠加开关" className="mt-1 grid grid-cols-3 gap-1">
+              <button
+                type="button"
+                data-action="toggle-translucent-walls"
+                aria-pressed={translucentWalls}
+                onClick={handleToggleTranslucentWalls}
+                className={`flex min-h-[28px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium ${
+                  translucentWalls
+                    ? 'bg-[#0071E3] text-white shadow-xs'
+                    : `${chipSurface} ${textPrimary}`
+                }`}
+              >
+                <Layers className="size-3 shrink-0" />
+                <span>透视墙</span>
+              </button>
+              <button
+                type="button"
+                data-action="toggle-floor-heating"
+                aria-pressed={showFloorHeatingXray}
+                onClick={handleToggleFloorHeatingXray}
+                className={`flex min-h-[28px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium ${
+                  showFloorHeatingXray
+                    ? 'bg-[#0071E3] text-white shadow-xs'
+                    : `${chipSurface} ${textPrimary}`
+                }`}
+              >
+                <Thermometer className="size-3 shrink-0" />
+                <span>地暖</span>
+              </button>
+              <button
+                type="button"
+                data-action="toggle-wifi-coverage"
+                aria-pressed={showWifiCoverage}
+                onClick={handleToggleWifiCoverage}
+                className={`flex min-h-[28px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium ${
+                  showWifiCoverage
+                    ? 'bg-[#0071E3] text-white shadow-xs'
+                    : `${chipSurface} ${textPrimary}`
+                }`}
+              >
+                <Wifi className="size-3 shrink-0" />
+                <span>Wi-Fi</span>
+              </button>
+            </div>
+          </div>
+
           <p
-            className={`flex items-center gap-1.5 pt-0.5 text-[10.5px] leading-snug ${
-              isFreeExplore ? textPrimary : textSecondary
-            }`}
+            className={`flex items-center gap-1.5 pt-0.5 text-[10.5px] leading-snug ${textSecondary}`}
           >
             <Move3d className={`size-3 shrink-0 ${isFreeExplore ? accentText : ''}`} />
-            <span>
-              {isFreeExplore
-                ? '自由探索中 · 可拖拽旋转、缩放或点设备'
-                : '演进完成后可拖拽旋转与直点设备互动'}
-            </span>
+            <span>点击画面中的设备可直接互动</span>
           </p>
         </div>
 
@@ -1959,12 +2015,11 @@ export function CasaSerraHome({
               >
                 {(
                   [
+                    { id: 'script', label: '剧本' },
                     { id: 'time', label: '时段' },
-                    { id: 'mode', label: '模式' },
                     { id: 'weather', label: '天气' },
                     { id: 'overlay', label: '透视' },
                     { id: 'camera', label: '机位' },
-                    { id: 'device', label: '设备' },
                   ] as const
                 ).map((tab) => {
                   const active = mobileConsoleTab === tab.id
@@ -1975,7 +2030,7 @@ export function CasaSerraHome({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setMobileConsoleTab(tab.id)}
-                      className={`min-h-[26px] rounded-full px-1.5 py-0.5 text-[11px] font-medium ${
+                      className={`min-h-[26px] rounded-full px-2 py-0.5 text-[11px] font-medium ${
                         active
                           ? 'bg-white text-[#1D1D1F] shadow-xs'
                           : isDarkChrome
@@ -1999,6 +2054,32 @@ export function CasaSerraHome({
               </button>
             </div>
 
+            {mobileConsoleTab === 'script' && (
+              <div className="grid grid-cols-3 gap-1">
+                {AUTOMATION_SCRIPTS.map((script) => {
+                  const active = activeAutomationScriptId === script.id
+                  return (
+                    <button
+                      key={script.id}
+                      type="button"
+                      data-mobile-script-btn={script.id}
+                      aria-pressed={active}
+                      onClick={() => handlePreviewAutomationScript(script)}
+                      className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[11px] font-medium ${
+                        active
+                          ? 'bg-[#0071E3] text-white'
+                          : isDarkChrome
+                            ? 'bg-white/10 text-[#F5F5F7]'
+                            : 'bg-black/[0.05] text-[#1D1D1F]'
+                      }`}
+                    >
+                      {script.shortTitle}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
             {mobileConsoleTab === 'time' && (
               <div className="grid grid-cols-3 gap-1">
                 {TIME_OF_DAY_PRESETS.map((t) => {
@@ -2020,31 +2101,6 @@ export function CasaSerraHome({
                       }`}
                     >
                       {t.label}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
-            {mobileConsoleTab === 'mode' && (
-              <div className="grid grid-cols-4 gap-1">
-                {HOME_MODE_PRESETS.map((mode) => {
-                  const active = activeMode === mode.id && !activeAutomationScriptId
-                  return (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handleSelectMode(mode.id)}
-                      className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[11px] font-medium ${
-                        active
-                          ? 'bg-[#0071E3] text-white'
-                          : isDarkChrome
-                            ? 'bg-white/10 text-[#F5F5F7]'
-                            : 'bg-black/[0.05] text-[#1D1D1F]'
-                      }`}
-                    >
-                      {mode.label}
                     </button>
                   )
                 })}
@@ -2080,11 +2136,11 @@ export function CasaSerraHome({
             )}
 
             {mobileConsoleTab === 'overlay' && (
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-3 gap-1">
                 {(
                   [
                     {
-                      label: '墙面透明',
+                      label: '透视墙',
                       active: translucentWalls,
                       onClick: handleToggleTranslucentWalls,
                     },
@@ -2097,11 +2153,6 @@ export function CasaSerraHome({
                       label: 'Wi-Fi',
                       active: showWifiCoverage,
                       onClick: handleToggleWifiCoverage,
-                    },
-                    {
-                      label: '点位',
-                      active: showMepPoints,
-                      onClick: handleToggleMepPoints,
                     },
                   ] as const
                 ).map((item) => (
@@ -2146,42 +2197,6 @@ export function CasaSerraHome({
                       }`}
                     >
                       {preset.label}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
-            {mobileConsoleTab === 'device' && (
-              <div className="grid grid-cols-4 gap-1">
-                {(
-                  [
-                    { id: 'lock', label: '门锁' },
-                    { id: 'window', label: '门窗' },
-                    { id: 'curtain', label: '窗帘' },
-                    { id: 'ac', label: '空调' },
-                    { id: 'washer', label: '洗烘' },
-                    { id: 'hood', label: '烟机' },
-                    { id: 'purifier', label: '净化' },
-                    { id: 'switch_panel', label: '智屏' },
-                  ] as const
-                ).map((dev) => {
-                  const active = quickDevices[dev.id]
-                  return (
-                    <button
-                      key={dev.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handleQuickDeviceToggle(dev.id)}
-                      className={`flex min-h-[26px] items-center justify-center rounded-xl px-1 py-0.5 text-[11px] font-medium ${
-                        active
-                          ? 'bg-[#0071E3] text-white'
-                          : isDarkChrome
-                            ? 'bg-white/10 text-[#F5F5F7]'
-                            : 'bg-black/[0.05] text-[#1D1D1F]'
-                      }`}
-                    >
-                      {dev.label}
                     </button>
                   )
                 })}

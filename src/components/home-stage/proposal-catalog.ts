@@ -1396,13 +1396,29 @@ export function getSceneEntityBindingsForQuoteLine(lineId: string): readonly Sce
   return []
 }
 
+export interface AutomationScriptStep {
+  id: string
+  /** 简短动作名（展示在逐条演示步骤行标题） */
+  label: string
+  /** 一句话大白话说明（当前步正在执行的具体效果） */
+  detail: string
+  /** 该步骤专属的真实 3D 指令（推进到该步时即时下发，严禁提前合并下发） */
+  commands: readonly Twin3dDeviceCommand[]
+  /** 本步骤演播停留时长（约 1150–1350ms，便于人眼清晰看懂联动反馈） */
+  durationMs: number
+}
+
 export interface AutomationScriptSpec {
   id: string
   code: string
   title: string
+  /** 主页 2×3 控台紧凑 4 字按钮标题 */
+  shortTitle: string
   tag: string
   trigger: string
   actions: readonly string[]
+  /** 逐条可视演示引擎驱动的结构化步骤列表 */
+  steps: readonly AutomationScriptStep[]
   devices: readonly string[]
   /** 一键在 3D 场景触发对应模式/天气或精确设备指令序列预览 */
   previewMode?: HomeModeId
@@ -1415,55 +1431,269 @@ export interface AutomationScriptSpec {
   previewLabel: string
 }
 
-/** Tab 2 · 6 套真实可落地自动化联动剧本 */
+/** 6 套真实可落地全屋自动化联动剧本（主页 2×3 控台与方案抽屉 Tab 2 单源共享，支持逐条实时联动演示） */
 export const AUTOMATION_SCRIPTS: readonly AutomationScriptSpec[] = [
   {
     id: 'script-welcome-home',
     code: '01',
     title: '归家欢迎',
+    shortTitle: '归家欢迎',
     tag: '高频日常',
-    trigger: '室外 3D 人脸门锁开锁 + 室内日落时段（18:00 后）',
+    trigger: '室外 3D 人脸门锁识别开锁 + 日落时段（18:00 后）',
     actions: [
-      '玄关与客餐厅灯槽 2 秒缓亮至 3500K 迎宾暖白光',
-      '客厅双轨窗帘自动拉开至舒适采光位',
-      '客厅中央空调启动舒适温控（24°C），全屋安防自动撤防',
+      '3D 人脸门锁解锁开门并自动撤防',
+      '玄关与客餐厅无主灯及灯槽 2 秒缓亮至 3500K 迎宾暖白光',
+      '客厅与主卧双轨电动窗帘平滑拉开至舒适采光位',
+      '中央空调启动 24°C 舒适送风，空气净化器自动进入巡航',
+    ],
+    steps: [
+      {
+        id: 'welcome-unlock',
+        label: '3D 人脸门锁解锁开门',
+        detail: '入户门锁核验通过，安防自动撤防并平开入户门迎宾',
+        durationMs: 1200,
+        commands: [
+          { type: 'security.arm', armMode: 'disarmed' },
+          { type: 'security.hazard', id: 'leak_kitchen', triggered: false },
+          { type: 'security.hazard', id: 'smoke_kitchen', triggered: false },
+          { type: 'security.lock', id: 'lock_D_ENTRY', locked: false },
+          { type: 'security.contact', id: 'contact_D_ENTRY', open: true },
+        ],
+      },
+      {
+        id: 'welcome-lights',
+        label: '客餐厅无主灯缓亮 3500K',
+        detail: '玄关端景、吊顶灯槽与餐厨防眩射灯柔和渐亮至迎宾暖白光',
+        durationMs: 1300,
+        commands: [
+          { type: 'light', id: 'light_entrance_art', on: true, brightness: 86, kelvin: 3500 },
+          { type: 'light', id: 'light_living_room', on: true, brightness: 78, kelvin: 3500 },
+          { type: 'light', id: 'light_dining_room', on: true, brightness: 76, kelvin: 3400 },
+          { type: 'light_strip', id: 'strip_ceiling_cove', on: true, brightness: 76, kelvin: 3400 },
+          { type: 'light_strip', id: 'strip_tv_backdrop', on: true, brightness: 72, kelvin: 3200 },
+          {
+            type: 'light_strip',
+            id: 'strip_cabinet_under',
+            on: true,
+            brightness: 78,
+            kelvin: 3300,
+          },
+          { type: 'baseboard', on: true, brightness: 46 },
+        ],
+      },
+      {
+        id: 'welcome-curtains',
+        label: '双轨电动窗帘拉开',
+        detail: '客厅落地窗与主卧飘窗电动窗帘平滑展开至通透采光位',
+        durationMs: 1300,
+        commands: [
+          { type: 'curtain', id: 'curtain_WIN_LIVING', openPercent: 85 },
+          { type: 'curtain', id: 'curtain_WIN_MASTER', openPercent: 72 },
+          { type: 'curtain', id: 'curtain_WIN_MULTI', openPercent: 80 },
+        ],
+      },
+      {
+        id: 'welcome-hvac',
+        label: '中央空调 24°C 舒适送风',
+        detail: '客厅多联机 VRF 空调与空气净化器启动，入户门随后关闭归位',
+        durationMs: 1200,
+        commands: [
+          { type: 'ac', id: 'ac_central_living_room', on: true, mode: 'cool', targetTemp: 24 },
+          { type: 'appliance', id: 'appliance_living_air_purifier', on: true, mode: 'auto' },
+          { type: 'security.contact', id: 'contact_D_ENTRY', open: false },
+        ],
+      },
     ],
     devices: ['3D 人脸智能门锁', '玄关存在传感器', '客餐厅灯槽/射灯', '电动窗帘', 'VRF 空调网关'],
     previewMode: 'home',
-    previewTimeOfDay: 'night',
+    previewSummary: '归家欢迎 · 开锁撤防 · 3500K 迎宾暖白光 · 双轨窗帘展开 · 24°C 舒适送风',
     focusRoomId: 'entrance_art',
-    previewLabel: '3D 演示归家模式',
+    previewLabel: '3D 逐条演示归家欢迎',
   },
   {
     id: 'script-cinema',
     code: '02',
     title: '家庭影院',
+    shortTitle: '家庭影院',
     tag: '影音氛围',
-    trigger: '中控屏 / 客厅四开一键「影院」或语音指令「我要看电影」',
+    trigger: '中控屏 / 客厅四开一键「影院」或语音「我要看电影」',
     actions: [
       '客餐厅防眩主射灯平滑渐暗关闭，保留电视背墙 2700K 氛围灯带',
       '客厅落地窗与主卧飘窗双轨窗帘静音合拢遮光',
-      '联动点亮 75 寸客厅电视进入沉浸观影态',
+      '联动点亮 75 寸客厅电视并切换净化器静音观影档',
+    ],
+    steps: [
+      {
+        id: 'cinema-lights',
+        label: '主灯渐暗，保留背墙氛围灯',
+        detail: '关闭客餐厅顶面防眩射灯防屏幕反光，保留 2700K 电视背墙与踢脚线柔光',
+        durationMs: 1250,
+        commands: [
+          { type: 'security.arm', armMode: 'disarmed' },
+          { type: 'security.hazard', id: 'leak_kitchen', triggered: false },
+          { type: 'security.hazard', id: 'smoke_kitchen', triggered: false },
+          { type: 'light', id: 'light_living_room', on: false },
+          { type: 'light', id: 'light_dining_room', on: false },
+          { type: 'light', id: 'light_entrance_art', on: false },
+          { type: 'light', id: 'light_kitchen', on: false },
+          { type: 'light_strip', id: 'strip_ceiling_cove', on: true, brightness: 18, kelvin: 2700 },
+          { type: 'light_strip', id: 'strip_tv_backdrop', on: true, brightness: 60, kelvin: 2700 },
+          { type: 'baseboard', on: true, brightness: 22 },
+        ],
+      },
+      {
+        id: 'cinema-curtains',
+        label: '双轨电动窗帘静音闭合',
+        detail: '客厅落地窗与主卧遮光帘自动合拢，隔绝外部杂散光干扰',
+        durationMs: 1350,
+        commands: [
+          { type: 'curtain', id: 'curtain_WIN_LIVING', openPercent: 0 },
+          { type: 'curtain', id: 'curtain_WIN_MASTER', openPercent: 0 },
+          { type: 'curtain', id: 'curtain_WIN_MULTI', openPercent: 0 },
+        ],
+      },
+      {
+        id: 'cinema-tv',
+        label: '75 寸客厅电视点亮观影',
+        detail: '客厅 75 寸电视光屏开启，空气净化器同步切入静音低噪档位',
+        durationMs: 1250,
+        commands: [
+          { type: 'tv', id: 'tv_living_tv_wall', on: true },
+          { type: 'appliance', id: 'appliance_living_air_purifier', on: true, mode: 'quiet' },
+        ],
+      },
     ],
     devices: ['10 寸中控屏', '客厅四开情景开关', '电视墙低压灯带', '双轨窗帘电机', '客厅电视'],
     previewMode: 'cinema',
-    previewTimeOfDay: 'night',
+    previewSummary: '家庭影院 · 主灯渐暗留背墙氛围灯 · 窗帘静音闭合 · 75 寸客厅电视点亮',
     focusRoomId: 'living_room',
-    previewLabel: '3D 演示影院模式',
+    previewLabel: '3D 逐条演示家庭影院',
+  },
+  {
+    id: 'script-guest-welcome',
+    code: '03',
+    title: '亲友会客',
+    shortTitle: '亲友会客',
+    tag: '明朗待客',
+    trigger: '10 寸中控屏一键「亲友会客」或客厅情景面板触发',
+    actions: [
+      '客餐厅、玄关与展柜无主灯拉升至全景明亮 4000K 通透色温',
+      '全屋客厅与卧区双轨电动窗帘 100% 全开引入开阔视野',
+      '客厅空气净化器强效净风 + 中央空调 23.5°C 清爽送风',
+    ],
+    steps: [
+      {
+        id: 'guest-bright-4000k',
+        label: '客餐全景明亮 4000K',
+        detail: '客餐厅防眩射灯、吊顶灯槽与展柜灯带同步提亮至 4000K 清澈待客光',
+        durationMs: 1250,
+        commands: [
+          { type: 'security.arm', armMode: 'disarmed' },
+          { type: 'security.hazard', id: 'leak_kitchen', triggered: false },
+          { type: 'security.hazard', id: 'smoke_kitchen', triggered: false },
+          { type: 'light', id: 'light_living_room', on: true, brightness: 96, kelvin: 4000 },
+          { type: 'light', id: 'light_dining_room', on: true, brightness: 94, kelvin: 4000 },
+          { type: 'light', id: 'light_entrance_art', on: true, brightness: 90, kelvin: 4000 },
+          { type: 'light', id: 'light_kitchen', on: true, brightness: 85, kelvin: 4000 },
+          { type: 'light_strip', id: 'strip_ceiling_cove', on: true, brightness: 92, kelvin: 4000 },
+          {
+            type: 'light_strip',
+            id: 'strip_cabinet_under',
+            on: true,
+            brightness: 92,
+            kelvin: 4000,
+          },
+          { type: 'tv', id: 'tv_living_tv_wall', on: false },
+        ],
+      },
+      {
+        id: 'guest-curtains-open',
+        label: '全屋电动窗帘 100% 全开',
+        detail: '客厅落地窗、主卧飘窗与多功能房窗帘全部展开，放大空间通透感',
+        durationMs: 1300,
+        commands: [
+          { type: 'curtain', id: 'curtain_WIN_LIVING', openPercent: 100 },
+          { type: 'curtain', id: 'curtain_WIN_MASTER', openPercent: 100 },
+          { type: 'curtain', id: 'curtain_WIN_MULTI', openPercent: 100 },
+        ],
+      },
+      {
+        id: 'guest-purifier-ac',
+        label: '空气净化器强效净风 + 新风空调',
+        detail: '启动客厅净化器强效净风循环，中央空调稳定输出 23.5°C 鲜风',
+        durationMs: 1250,
+        commands: [
+          { type: 'appliance', id: 'appliance_living_air_purifier', on: true, mode: 'boost' },
+          { type: 'ac', id: 'ac_central_living_room', on: true, mode: 'cool', targetTemp: 23.5 },
+        ],
+      },
+    ],
+    devices: ['10 寸中控屏', '客餐厅防眩射灯', '双轨电动窗帘', '空气净化器', 'VRF 空调网关'],
+    previewMode: 'guest',
+    previewSummary: '亲友会客 · 全景明亮 4000K · 窗帘 100% 全开 · 净化器强效净风与 23.5°C 空调',
+    focusRoomId: 'living_room',
+    previewLabel: '3D 逐条演示亲友会客',
   },
   {
     id: 'script-gentle-night',
-    code: '03',
+    code: '04',
     title: '柔和起夜',
+    shortTitle: '柔和起夜',
     tag: '无感呵护',
-    trigger: '23:00–06:00 期间，公卫 / 主卫或走廊毫米波存在传感触发',
+    trigger: '23:00–06:00 期间，主卧 / 公卫毫米波存在传感触发',
     actions: [
-      '自动开启主卧床头底槽与卫生间镜柜 20% 亮度 2700K 防刺眼微光',
-      '全程不触发顶面强光射灯，避免影响家人睡眠',
-      '人员离开 3 分钟后平滑缓灭归暗',
+      '全屋进入静音夜态并维持居家布防，关闭全部刺眼顶面射灯',
+      '自动开启床头底槽、踢脚线与卫浴镜柜 20% 2700K 防刺眼微光',
+      '主卧存在感应持续亮起追踪动线，回床 3 分钟后自动缓灭归暗',
     ],
-    devices: ['顶装毫米波存在传感器', '低压调光驱动与灯带', '本地边缘中枢网关'],
-    previewTimeOfDay: 'night',
+    steps: [
+      {
+        id: 'night-quiet-base',
+        label: '全屋转入静音夜态与居家布防',
+        detail: '关闭顶面主灯、卫浴强光与客厅电视，切入安静低耗夜间守候态',
+        durationMs: 1200,
+        commands: [
+          { type: 'scene', sceneId: 'night' },
+          { type: 'security.hazard', id: 'leak_kitchen', triggered: false },
+          { type: 'security.hazard', id: 'smoke_kitchen', triggered: false },
+          { type: 'light', id: 'light_master_bath', on: false },
+          { type: 'light', id: 'light_public_bath', on: false },
+          { type: 'tv', id: 'tv_living_tv_wall', on: false },
+          { type: 'ac', id: 'ac_central_living_room', on: false },
+        ],
+      },
+      {
+        id: 'night-soft-2700k',
+        label: '床头 / 踢脚线 / 卫浴 20% 2700K 微光',
+        detail: '点亮低位柔和夜灯引导动线，不打扰家人睡眠、彻底告别刺眼眩光',
+        durationMs: 1300,
+        commands: [
+          {
+            type: 'light_strip',
+            id: 'strip_bed_headboard',
+            on: true,
+            brightness: 20,
+            kelvin: 2700,
+          },
+          {
+            type: 'light_strip',
+            id: 'strip_cabinet_under',
+            on: true,
+            brightness: 20,
+            kelvin: 2700,
+          },
+          { type: 'baseboard', on: true, brightness: 20 },
+        ],
+      },
+      {
+        id: 'night-presence-radar',
+        label: '主卧毫米波存在感应亮起守护',
+        detail: '24GHz/60GHz 雷达持续感知起夜人影，人员返回卧床后自动平滑缓灭',
+        durationMs: 1200,
+        commands: [{ type: 'security.presence', id: 'presence_master_bedroom', occupied: true }],
+      },
+    ],
+    devices: ['顶装毫米波存在传感器', '低压调光驱动与灯带', '踢脚线夜灯', '本地边缘中枢网关'],
     previewCommands: [
       { type: 'scene', sceneId: 'night' },
       { type: 'light', id: 'light_master_bath', on: false },
@@ -1473,36 +1703,125 @@ export const AUTOMATION_SCRIPTS: readonly AutomationScriptSpec[] = [
       { type: 'baseboard', on: true, brightness: 20 },
       { type: 'security.presence', id: 'presence_master_bedroom', occupied: true },
     ],
-    previewSummary: '起夜剧本 · 床头底槽与卫浴镜柜灯带 20% 2700K 微光 · 顶灯全关 · 居家布防',
+    previewSummary: '柔和起夜 · 床头与卫浴灯带 20% 2700K 微光 · 顶灯全关 · 居家布防',
     focusRoomId: 'master_bedroom',
-    previewLabel: '3D 演示柔和起夜（20% 微光）',
+    previewLabel: '3D 逐条演示柔和起夜',
   },
   {
     id: 'script-away-guard',
-    code: '04',
-    title: '一键离家',
+    code: '05',
+    title: '离家布防',
+    shortTitle: '离家布防',
     tag: '安全节能',
     trigger: '玄关四开「离家」键或门外反锁上提锁舌',
     actions: [
-      '全屋 10 区所有筒射灯与线性灯带一键关闭',
-      '全屋 4 组窗洞（6 台电动窗帘电机）统一合拢保护隐私与家具防晒',
-      '中央空调与 5 区水地暖切换节能待机，门窗传感与安防警戒全开',
+      '全屋 10 区所有筒射灯、线性灯带与客厅电视一键熄灭',
+      '全屋 4 组电动窗帘统一合拢，中央空调与水地暖切换节能待机',
+      '入户门锁落锁反锁，安防布防警戒与摄像头巡航全面激活',
+    ],
+    steps: [
+      {
+        id: 'away-lights-tv-off',
+        label: '全屋熄灯并关闭电视',
+        detail: '熄灭 10 间功能区所有主灯、暗藏灯带、踢脚线微光与客厅电视',
+        durationMs: 1200,
+        commands: [
+          { type: 'security.hazard', id: 'leak_kitchen', triggered: false },
+          { type: 'security.hazard', id: 'smoke_kitchen', triggered: false },
+          { type: 'light', id: 'light_living_room', on: false },
+          { type: 'light', id: 'light_dining_room', on: false },
+          { type: 'light', id: 'light_master_bedroom', on: false },
+          { type: 'light', id: 'light_multifunction_room', on: false },
+          { type: 'light', id: 'light_bedroom_2', on: false },
+          { type: 'light', id: 'light_kitchen', on: false },
+          { type: 'light', id: 'light_entrance_art', on: false },
+          { type: 'light', id: 'light_master_bath', on: false },
+          { type: 'light', id: 'light_public_bath', on: false },
+          { type: 'light', id: 'light_homemaking_cloak', on: false },
+          { type: 'light_strip', id: 'strip_ceiling_cove', on: false },
+          { type: 'light_strip', id: 'strip_tv_backdrop', on: false },
+          { type: 'light_strip', id: 'strip_bed_headboard', on: false },
+          { type: 'light_strip', id: 'strip_cabinet_under', on: false },
+          { type: 'baseboard', on: false, brightness: 0 },
+          { type: 'tv', id: 'tv_living_tv_wall', on: false },
+        ],
+      },
+      {
+        id: 'away-curtain-hvac',
+        label: '窗帘闭合 + 空调地暖待机',
+        detail: '全屋 4 组电动窗帘合拢防晒护隐私，空调、地暖与净化器转入节能待机',
+        durationMs: 1300,
+        commands: [
+          { type: 'curtain', id: 'curtain_WIN_LIVING', openPercent: 0 },
+          { type: 'curtain', id: 'curtain_WIN_MASTER', openPercent: 0 },
+          { type: 'curtain', id: 'curtain_WIN_MULTI', openPercent: 0 },
+          { type: 'curtain', id: 'curtain_WIN_BED2', openPercent: 0 },
+          { type: 'ac', id: 'ac_central_living_room', on: false },
+          { type: 'ac', id: 'ac_mep_master_ac', on: false },
+          { type: 'floor_heating_all', on: false },
+          { type: 'appliance', id: 'appliance_living_air_purifier', on: false },
+          { type: 'appliance', id: 'appliance_kit_hood', on: false },
+        ],
+      },
+      {
+        id: 'away-lock-arm',
+        label: '入户门锁反锁布防',
+        detail: '入户大门关闭反锁，翡翠绿安防摄像头巡航视锥与周界防线全面开启',
+        durationMs: 1250,
+        commands: [
+          { type: 'security.contact', id: 'contact_D_ENTRY', open: false },
+          { type: 'security.lock', id: 'lock_D_ENTRY', locked: true },
+          { type: 'security.arm', armMode: 'away_armed' },
+        ],
+      },
     ],
     devices: ['入户门锁', '玄关四开情景开关', '全屋开关与窗帘', '门窗传感器', '暖通温控系统'],
     previewMode: 'away',
+    previewSummary: '离家布防 · 全屋熄灯关电视 · 闭帘节能待机 · 门锁反锁与安防巡航开启',
     focusRoomId: 'entrance_art',
-    previewLabel: '3D 演示离家布防',
+    previewLabel: '3D 逐条演示离家布防',
   },
   {
     id: 'script-kitchen-safety',
-    code: '05',
-    title: '厨卫安全守护',
+    code: '06',
+    title: '厨卫守护',
+    shortTitle: '厨卫守护',
     tag: '7×24 守护',
-    trigger: '厨房 / 家政间水浸传感器检测到渗水，或烟雾报警器触发',
+    trigger: '厨房水浸传感器检测到渗水，或吊顶烟雾报警器触发',
     actions: [
-      '本地边缘中枢毫秒级触发高分贝声光告警，无外网照常生效',
-      '10 寸中控屏与业主手机同步弹窗标注具体泄漏房间',
-      '烟雾告警时自动拉亮厨房与玄关逃生照明并启动抽排',
+      '水浸与烟感红光声光告警毫秒级触发，无外网照常本地执行',
+      '厨房与玄关逃生通道照明强制拉亮至 100% 4500K 应急白光',
+      '智能抽油烟机自动切换强排档位排烟并同步弹窗通知业主',
+    ],
+    steps: [
+      {
+        id: 'safety-hazard-alarm',
+        label: '水浸 / 烟感红光告警触发',
+        detail: '本地边缘中枢毫秒级拉响厨房渗水与烟雾红色告警光效，断网照常生效',
+        durationMs: 1250,
+        commands: [
+          { type: 'security.hazard', id: 'leak_kitchen', triggered: true },
+          { type: 'security.hazard', id: 'smoke_kitchen', triggered: true },
+        ],
+      },
+      {
+        id: 'safety-escape-lights',
+        label: '厨房 / 玄关逃生照明 100%',
+        detail: '强制拉满厨房与入户逃生路径 4500K 应急照明，确保视线无盲区',
+        durationMs: 1250,
+        commands: [
+          { type: 'light', id: 'light_kitchen', on: true, brightness: 100, kelvin: 4500 },
+          { type: 'light', id: 'light_entrance_art', on: true, brightness: 100, kelvin: 4500 },
+          { type: 'light', id: 'light_dining_room', on: true, brightness: 85, kelvin: 4500 },
+        ],
+      },
+      {
+        id: 'safety-hood-boost',
+        label: '抽油烟机强排启动',
+        detail: '厨房超薄油烟机切至爆炒强排档位快速抽烟，同步推送手机告警',
+        durationMs: 1250,
+        commands: [{ type: 'appliance', id: 'appliance_kit_hood', on: true, mode: 'boost' }],
+      },
     ],
     devices: ['水浸传感器', '烟雾报警器', '10 寸中控屏', '本地边缘中枢网关', '抽油烟机'],
     previewCommands: [
@@ -1512,25 +1831,9 @@ export const AUTOMATION_SCRIPTS: readonly AutomationScriptSpec[] = [
       { type: 'light', id: 'light_entrance_art', on: true, brightness: 100, kelvin: 4500 },
       { type: 'appliance', id: 'appliance_kit_hood', on: true, mode: 'boost' },
     ],
-    previewSummary: '厨卫安全守护 · 水浸/烟感声光告警 · 厨房玄关逃生照明 100% · 油烟机强排',
+    previewSummary: '厨卫守护 · 水浸/烟感声光告警 · 厨房玄关逃生照明 100% · 油烟机强排',
     focusRoomId: 'kitchen',
-    previewLabel: '3D 演示厨卫水浸/烟感告警',
-  },
-  {
-    id: 'script-climate-eco',
-    code: '06',
-    title: '恒温节能防浪费',
-    tag: '绿建节能',
-    trigger: '客厅落地窗门窗传感器开启超过 3 分钟，或冬季低温飘雪天气',
-    actions: [
-      '开窗通风超时自动暂停对应区域中央空调，杜绝冷暖气白白流失',
-      '严寒飘雪天自动激活 5 区水地暖恒温 23°C，维持地面温润舒适',
-      '室内温湿度气泡实时回传，按房间独立控温不互相牵连',
-    ],
-    devices: ['门窗传感器', 'VRF 中央空调网关', '5 区水地暖温控器与执行器', '中控屏'],
-    previewWeather: 'snow',
-    focusRoomId: 'living_room',
-    previewLabel: '3D 演示飘雪地暖',
+    previewLabel: '3D 逐条演示厨卫守护',
   },
 ] as const
 
