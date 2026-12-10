@@ -24,3 +24,14 @@
 | [WORKLOG.md](./WORKLOG.md)                         | `WORKLOG.md`                          | 2026-11 月份历史开发流水账         | 历史流水，应从 git log 与 PR 记录追溯     |
 
 > 本地开发启动手册已从根目录迁至 [`docs/LOCAL-DEV.md`](../LOCAL-DEV.md)（非归档，仍在积极维护）。
+
+## 从 `docs/` 归档的阶段记录
+
+| 文档                                                     | 原路径                                 | 归档原因                                |
+| :------------------------------------------------------- | :------------------------------------- | :-------------------------------------- |
+| [第一阶段交付说明](./DELIVERY-2026-11-09.md)             | `docs/DELIVERY-2026-11-09.md`          | 2026-11-09 的截图与一次性交付记录       |
+| [界面简化盘点](./UI-SIMPLIFICATION-AUDIT.md)             | `docs/UI-SIMPLIFICATION-AUDIT.md`      | #199 早期页面盘点，页面状态以源码为准   |
+| [重页减法清单](./UI-SIMPLIFICATION-B-PLAN.md)            | `docs/UI-SIMPLIFICATION-B-PLAN.md`     | #199 当时的备选方案，后续范围以工单为准 |
+| [Astryx 迁移执行记录](./astryx-migration-execution.md)   | `docs/astryx-migration.md`             | #180 第一至第三批的迁移与验证快照       |
+| [P5 DropdownMenu 评估](./p5-dropdown-menu-assessment.md) | `docs/p5-dropdown-menu-assessment.md`  | 针对当时调用点的阶段评估                |
+| [P5 小适配层评估](./p5-small-adapters-assessment.md)     | `docs/p5-small-adapters-assessment.md` | 2026-11-19 的阶段评估                   |

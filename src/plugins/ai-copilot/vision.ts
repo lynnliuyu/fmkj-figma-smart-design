@@ -319,8 +319,8 @@ function localMediaFile(url: string): string | null {
     const name = decodeURIComponent(match[1])
     if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\'))
       return null
-    const file = path.join(process.env.MEDIA_DIR || '/data/media', name)
-    return existsSync(file) ? file : null
+    const file = path.join(/* turbopackIgnore: true */ process.env.MEDIA_DIR || '/data/media', name)
+    return existsSync(/* turbopackIgnore: true */ file) ? file : null
   } catch {
     return null
   }
@@ -371,7 +371,7 @@ export async function loadImageBuffer(ref: {
   }
   const localFile = localMediaFile(url)
   if (localFile) {
-    const buf = readFileSync(localFile)
+    const buf = readFileSync(/* turbopackIgnore: true */ localFile)
     if (buf.length) {
       rememberImageBuffer(keys, buf)
       return buf

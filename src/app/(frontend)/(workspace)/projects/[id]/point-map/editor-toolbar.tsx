@@ -1,0 +1,898 @@
+import {
+  AlertTriangle,
+  Box as BoxIcon,
+  Check,
+  ChevronDown,
+  Download,
+  Eraser,
+  FileJson,
+  FilePlus2,
+  FileText,
+  FileUp,
+  ImageDown,
+  ImagePlus,
+  Layers,
+  Loader2,
+  MapPinned,
+  Maximize2,
+  Minimize2,
+  MapPinPlus,
+  Minus,
+  PencilLine,
+  Plus,
+  Presentation,
+  Redo2,
+  RefreshCw,
+  Ruler,
+  Sparkles,
+  Trash2,
+  Undo2,
+  Wand2,
+} from 'lucide-react'
+import { Badge } from '@astryxdesign/core/Badge'
+import { Button } from '@astryxdesign/core/Button'
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
+import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu'
+import { IconButton } from '@astryxdesign/core/IconButton'
+import { Kbd } from '@astryxdesign/core/Kbd'
+import { Tooltip } from '@astryxdesign/core/Tooltip'
+import type { useBoardHistory } from '@/board/core/history'
+import type { BoardTool, SheetObj, SymbolTemplate, ViewSettings } from '@/board/core/types'
+import { updateSheet } from '@/board/packs/smart-home/ops'
+import type { SheetBackdropMeta, SheetBackdropMode } from '@/lib/floorplan-backdrop'
+import { inPointScope, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
+import { quoteShortTitle } from '@/lib/project-name'
+import { cn } from '@/lib/utils'
+import { BOARD_TOOLS, BoardViewPopover } from './board-toolbar'
+import { yuan } from './editor-panels'
+import { smartHomePack as pack } from '@/board/packs/smart-home'
+import type { Dispatch, SetStateAction, RefObject } from 'react'
+import type { PointInfo } from '@/lib/point-scene'
+import type { BoardSnapshot, PointMapPlugins, ProjectQuoteSummary } from './editor-model'
+
+/** 工具栏图标按钮：幽灵样式 + 悬停提示 */
+function ToolbarIconButton({
+  label,
+  pressed,
+  className,
+  children,
+  ...props
+}: {
+  label: string
+  pressed?: boolean
+  className?: string
+  children: React.ReactNode
+  onClick?: () => void
+  isDisabled?: boolean
+}) {
+  return (
+    <Tooltip content={label} placement="below">
+      <IconButton
+        variant="ghost"
+        aria-pressed={pressed}
+        className={cn('text-muted-foreground', pressed && 'bg-muted text-foreground', className)}
+        onClick={props.onClick}
+        isDisabled={props.isDisabled}
+        label={label}
+        icon={children as never}
+        size="md"
+      />
+    </Tooltip>
+  )
+}
+
+type Props = {
+  snap: BoardSnapshot
+  activeSheet: SheetObj | null
+  sheetObjs: SheetObj[]
+  activeSheetId: string | null
+  scopedPoints: PointInfo[]
+  fitSheet: (sheetId: string | null, animate?: boolean) => void
+  readOnly: boolean
+  setRenaming: Dispatch<SetStateAction<{ id: string; name: string } | null>>
+  commit: ReturnType<typeof useBoardHistory>['commit']
+  setConfirmDelete: Dispatch<SetStateAction<string | null>>
+  activeSheetIsBlank: boolean
+  activeBackdrop: SheetBackdropMeta | null
+  switchSheetBackdrop: (mode: SheetBackdropMode) => void
+  standardizeCost: number
+  standardizing: boolean
+  openStandardizeConfirm: (sheetId: string) => void
+  openAutoGeneratePoints: () => void
+  tool: BoardTool
+  armed: SymbolTemplate | null
+  setArmed: Dispatch<SetStateAction<SymbolTemplate | null>>
+  startCalibrate: () => void
+  setTool: Dispatch<SetStateAction<BoardTool>>
+  board: Pick<ReturnType<typeof useBoardHistory>, 'canUndo' | 'canRedo' | 'undo' | 'redo'>
+  zoomBy: (factor: number) => void
+  zoomPct: number
+  view: ViewSettings
+  setView: (patch: Partial<ViewSettings>) => void
+  scope: PointScope
+  setScope: Dispatch<SetStateAction<PointScope>>
+  setSelection: Dispatch<SetStateAction<Set<string>>>
+  exportPng: () => Promise<unknown>
+  exportJson: () => void
+  plugins: PointMapPlugins
+  openLinkedPage: (href: string) => Promise<void>
+  projectId: string
+  jsonInput: RefObject<HTMLInputElement | null>
+  isFullscreen: boolean
+  toggleFullscreen: () => Promise<void>
+  mobilePlaceOpen: boolean
+  setMobilePlaceOpen: Dispatch<SetStateAction<boolean>>
+  cropFile: File | null
+  fileInput: RefObject<HTMLInputElement | null>
+  uploadMenuEnabled: boolean
+  converting: boolean
+  dwgEnabled: boolean
+  dwgInput: RefObject<HTMLInputElement | null>
+  activeQuote: ProjectQuoteSummary | null
+  dirty: boolean
+  projectName: string
+  saving: boolean
+  openingQuote: boolean
+  syncingQuote: boolean
+  openQuote: (quoteId: string) => Promise<void>
+  syncQuote: (quoteId: string | null) => Promise<unknown>
+  quotes: ProjectQuoteSummary[]
+  save: (automatic?: boolean) => Promise<boolean>
+}
+
+export function PointMapToolbar({
+  snap,
+  activeSheet,
+  sheetObjs,
+  activeSheetId,
+  scopedPoints,
+  fitSheet,
+  readOnly,
+  setRenaming,
+  commit,
+  setConfirmDelete,
+  activeSheetIsBlank,
+  activeBackdrop,
+  switchSheetBackdrop,
+  standardizeCost,
+  standardizing,
+  openStandardizeConfirm,
+  openAutoGeneratePoints,
+  tool,
+  armed,
+  setArmed,
+  startCalibrate,
+  setTool,
+  board,
+  zoomBy,
+  zoomPct,
+  view,
+  setView,
+  scope,
+  setScope,
+  setSelection,
+  exportPng,
+  exportJson,
+  plugins,
+  openLinkedPage,
+  projectId,
+  jsonInput,
+  isFullscreen,
+  toggleFullscreen,
+  mobilePlaceOpen,
+  setMobilePlaceOpen,
+  cropFile,
+  fileInput,
+  uploadMenuEnabled,
+  converting,
+  dwgEnabled,
+  dwgInput,
+  activeQuote,
+  dirty,
+  projectName,
+  saving,
+  openingQuote,
+  syncingQuote,
+  openQuote,
+  syncQuote,
+  quotes,
+  save,
+}: Props) {
+  return (
+    <>
+      {/*
+      顶栏压薄（#291）：原来 min-h-12 + py-1 + 两层 gap 在 390 宽时会折成 3 行，
+      画布可用高度被吃掉一截。现在统一 44px 高、gap 收到 1/1.5，
+      窄屏时次要动作（全屏 / 导出导入）收进「更多」菜单，不再挤成第三行。
+    */}
+      <header
+        data-slot="point-map-toolbar"
+        className="liquid-glass flex min-h-11 shrink-0 flex-nowrap items-center justify-between gap-x-2 border-b border-glass-border px-2.5 py-1"
+      >
+        {/* 左侧画布工具组：楼层 · 工具 · 历史 · 缩放 · 显示 · 导入导出 · 全屏 */}
+        <div
+          data-slot="point-map-canvas-tools"
+          className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {/* 楼层切换：切换 / 总览 / 当前图纸的重命名、清除标定、删除都在这一个菜单里；添加图纸用右侧「添加楼层 / 上传户型图」 */}
+          {snap.sheets.length ? (
+            <>
+              <DropdownMenu
+                placement="below"
+                alignment="start"
+                menuWidth="14.4rem"
+                renderTrigger={(triggerProps) => (
+                  <Tooltip content="楼层图纸" placement="below">
+                    <Button
+                      {...triggerProps}
+                      variant="ghost"
+                      className="h-8 max-w-44 shrink-0 gap-1.5 px-2 text-xs font-medium aria-expanded:bg-muted"
+                      label={activeSheet?.name ?? '全部楼层'}
+                      icon={<Layers />}
+                      endContent={<ChevronDown />}
+                    />
+                  </Tooltip>
+                )}
+                items={(() => {
+                  const items: DropdownMenuOption[] = [
+                    {
+                      type: 'section',
+                      id: 'floors',
+                      title: `楼层图纸 · ${snap.sheets.length} 张`,
+                      items: snap.sheets.map((s, idx) => {
+                        const obj = sheetObjs.find((o) => o.sheetId === s.id)
+                        const active = s.id === activeSheetId
+                        return {
+                          id: s.id,
+                          label: (
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span
+                                className={cn(
+                                  'inline-flex h-5 min-w-7 shrink-0 items-center justify-center rounded px-1 text-xs font-semibold tabular-nums',
+                                  active
+                                    ? 'bg-primary text-primary-foreground'
+                                    : 'bg-muted text-muted-foreground',
+                                )}
+                              >
+                                {idx + 1}F
+                              </span>
+                              <span className={cn('min-w-0 truncate', active && 'font-semibold')}>
+                                {s.name}
+                              </span>
+                            </span>
+                          ),
+                          endContent: (
+                            <span className="flex items-center gap-1">
+                              {s.missing ? (
+                                <AlertTriangle
+                                  className="size-3.5 text-warning"
+                                  aria-label="图片丢失"
+                                />
+                              ) : null}
+                              {obj?.mmPerUnit ? (
+                                <Ruler
+                                  className="size-3 text-muted-foreground"
+                                  aria-label="已标定比例"
+                                />
+                              ) : null}
+                              <span className="text-xs text-muted-foreground tabular-nums">
+                                {scopedPoints.filter((p) => p.sheetId === s.id).length}
+                              </span>
+                            </span>
+                          ),
+                          onClick: () => fitSheet(s.id),
+                        }
+                      }),
+                    },
+                  ]
+                  if (snap.sheets.length > 1) {
+                    items.push({
+                      id: 'all',
+                      label: (
+                        <span className="flex items-center gap-2">
+                          <Maximize2 className="size-4" />
+                          查看全部楼层总览
+                        </span>
+                      ),
+                      onClick: () => fitSheet(null),
+                    })
+                  }
+                  if (!readOnly && activeSheet) {
+                    items.push({ type: 'divider' })
+                    items.push({
+                      type: 'section',
+                      id: 'current',
+                      title: `当前图纸「${activeSheet.name}」`,
+                      items: [
+                        {
+                          id: 'rename',
+                          label: (
+                            <span className="flex items-center gap-2">
+                              <PencilLine className="size-4" />
+                              重命名
+                            </span>
+                          ),
+                          onClick: () =>
+                            setRenaming({ id: activeSheet.sheetId, name: activeSheet.name }),
+                        },
+                        ...(activeSheet.mmPerUnit
+                          ? [
+                              {
+                                id: 'clear-calib',
+                                label: (
+                                  <span className="flex items-center gap-2">
+                                    <Eraser className="size-4" />
+                                    清除比例标定
+                                  </span>
+                                ),
+                                onClick: () =>
+                                  commit((d) =>
+                                    updateSheet(d, activeSheet.sheetId, { mmPerUnit: null }),
+                                  ),
+                              },
+                            ]
+                          : []),
+                        {
+                          id: 'delete',
+                          variant: 'destructive',
+                          label: (
+                            <span className="flex items-center gap-2">
+                              <Trash2 className="size-4" />
+                              删除图纸
+                            </span>
+                          ),
+                          onClick: () => setConfirmDelete(activeSheet.sheetId),
+                        },
+                      ],
+                    })
+                  }
+                  return items
+                })()}
+              />
+              {!readOnly && activeSheet && !activeSheetIsBlank ? (
+                <div className="flex shrink-0 items-center gap-1">
+                  {activeBackdrop?.standardizedImageUrl ? (
+                    <div
+                      data-slot="point-map-backdrop-toggle"
+                      role="group"
+                      aria-label="底图版本"
+                      className="flex shrink-0 items-center rounded-lg bg-muted p-0.5"
+                    >
+                      <button
+                        type="button"
+                        data-slot="point-map-backdrop-standardized"
+                        aria-pressed={activeBackdrop.activeBackdrop === 'standardized'}
+                        onClick={() => switchSheetBackdrop('standardized')}
+                        className={cn(
+                          'h-7 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors',
+                          activeBackdrop.activeBackdrop === 'standardized'
+                            ? 'bg-background text-foreground shadow-xs dark:bg-accent'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        规范底图
+                      </button>
+                      <button
+                        type="button"
+                        data-slot="point-map-backdrop-original"
+                        aria-pressed={activeBackdrop.activeBackdrop === 'original'}
+                        onClick={() => switchSheetBackdrop('original')}
+                        className={cn(
+                          'h-7 rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors',
+                          activeBackdrop.activeBackdrop === 'original'
+                            ? 'bg-background text-foreground shadow-xs dark:bg-accent'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        原图
+                      </button>
+                    </div>
+                  ) : null}
+                  <Tooltip
+                    placement="below"
+                    content={`消耗 ${standardizeCost} 积分：一键复刻为繁梦标准建筑白底图（保留原图可随时切回，失败全额退还）`}
+                  >
+                    <Button
+                      data-slot="point-map-standardize-button"
+                      variant="ghost"
+                      size="sm"
+                      isDisabled={standardizing}
+                      onClick={() => openStandardizeConfirm(activeSheet.sheetId)}
+                      className="h-8 shrink-0 gap-1 px-2 text-xs font-medium whitespace-nowrap text-foreground"
+                      icon={<Wand2 className="size-3.5 text-primary" />}
+                      label={
+                        activeBackdrop?.standardizedImageUrl
+                          ? '重新复刻'
+                          : `规范复刻（${standardizeCost} 积分）`
+                      }
+                    />
+                  </Tooltip>
+                </div>
+              ) : null}
+              {!readOnly ? (
+                <Tooltip
+                  placement="below"
+                  content={
+                    activeSheet && !activeSheetIsBlank && !activeBackdrop?.standardizedImageUrl
+                      ? `请先规范复刻底图（${standardizeCost} 积分）再使用 AI 点位生成`
+                      : '根据房间区域一键智能生成点位（覆盖当前点位，支持撤销）'
+                  }
+                >
+                  <Button
+                    data-slot="point-map-auto-generate-button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={openAutoGeneratePoints}
+                    className="h-8 shrink-0 gap-1 px-2 text-xs font-medium whitespace-nowrap text-foreground"
+                    icon={<Sparkles className="size-3.5 text-primary" />}
+                    label="智能生成点位"
+                  />
+                </Tooltip>
+              ) : null}
+              <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-border" />
+            </>
+          ) : null}
+          <div
+            className="flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5"
+            role="toolbar"
+            aria-label="画布编辑工具"
+          >
+            {BOARD_TOOLS.filter((t) => !t.edit || !readOnly).map((t) => {
+              const active = tool === t.id && !armed
+              return (
+                <Tooltip
+                  key={t.id}
+                  placement="below"
+                  content={
+                    <span className="inline-flex items-center gap-1.5">
+                      {t.label}
+                      <Kbd keys={t.key} />
+                    </span>
+                  }
+                >
+                  <button
+                    type="button"
+                    aria-pressed={active}
+                    aria-label={t.label}
+                    onClick={() => {
+                      setArmed(null)
+                      if (t.id === 'calibrate') startCalibrate()
+                      else setTool(t.id)
+                    }}
+                    className={cn(
+                      'inline-flex size-7 items-center justify-center rounded-md transition-[color,background-color,box-shadow] duration-150 ease-out-quart focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
+                      active
+                        ? 'bg-background text-foreground shadow-xs dark:bg-accent'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    <t.icon className="size-4" />
+                  </button>
+                </Tooltip>
+              )
+            })}
+          </div>
+          {readOnly ? null : (
+            <div className="flex shrink-0 items-center gap-0.5">
+              <ToolbarIconButton
+                label="撤销（Ctrl/⌘ + Z）"
+                isDisabled={!board.canUndo}
+                onClick={board.undo}
+              >
+                <Undo2 />
+              </ToolbarIconButton>
+              <ToolbarIconButton
+                label="重做（Ctrl/⌘ + Shift + Z）"
+                isDisabled={!board.canRedo}
+                onClick={board.redo}
+              >
+                <Redo2 />
+              </ToolbarIconButton>
+            </div>
+          )}
+          <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-border" />
+          {/* 缩放控制并入左侧画布工具组 */}
+          <div className="hidden shrink-0 items-center rounded-lg bg-muted p-0.5 sm:flex">
+            <IconButton
+              variant="ghost"
+              className="size-7 text-muted-foreground hover:bg-background"
+              aria-label="缩小"
+              onClick={() => zoomBy(1 / 1.2)}
+              label="缩小"
+              icon={<Minus />}
+              size="sm"
+            />
+            <Tooltip content="适配当前图纸（Ctrl/⌘ + 0）" placement="below">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => fitSheet(activeSheetId)}
+                label={`${zoomPct}%`}
+                className="h-7 min-w-11 px-1 text-xs font-medium text-fg-secondary tabular-nums"
+              />
+            </Tooltip>
+            <IconButton
+              variant="ghost"
+              className="size-7 text-muted-foreground hover:bg-background"
+              aria-label="放大"
+              onClick={() => zoomBy(1.2)}
+              label="放大"
+              icon={<Plus />}
+              size="sm"
+            />
+          </div>
+          <span aria-hidden className="mx-0.5 hidden h-5 w-px shrink-0 bg-border sm:inline-block" />
+          {/* 显示设置与显示范围（移除不生效的「显示方案」，2x2 清晰网格） */}
+          <BoardViewPopover
+            view={view}
+            onView={setView}
+            pack={pack}
+            highlighted={scope !== 'all'}
+            alignment="start"
+          >
+            <section className="space-y-2 border-b border-border px-3 py-3 text-xs">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  显示范围
+                </span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  当前 {scopedPoints.length} 个点位
+                </span>
+              </div>
+              <div role="radiogroup" aria-label="显示范围" className="grid grid-cols-2 gap-1.5">
+                {POINT_SCOPES.map(({ value: v, label }) => {
+                  const active = scope === v
+                  const count = snap.points.filter((p) => inPointScope(p.deviceType, v)).length
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => {
+                        setScope(v as PointScope)
+                        setSelection(new Set())
+                      }}
+                      className={cn(
+                        'flex items-center justify-between gap-1.5 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
+                        active
+                          ? 'border-primary bg-primary/10 font-medium text-foreground'
+                          : 'border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                      )}
+                    >
+                      <span className="whitespace-nowrap">{label}</span>
+                      <span className="shrink-0 text-[11px] tabular-nums opacity-75">{count}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="px-0.5 text-[11px] text-muted-foreground">只显示所选专业的点位。</p>
+            </section>
+          </BoardViewPopover>
+          {/* 导出 / 导入并入左侧画布工具组 */}
+          <DropdownMenu
+            placement="below"
+            alignment="start"
+            menuWidth="13.5rem"
+            renderTrigger={(triggerProps) => (
+              <Tooltip content="导出 / 导入" placement="below">
+                <IconButton
+                  {...triggerProps}
+                  variant="ghost"
+                  className="shrink-0 text-muted-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
+                  label="导出 / 导入"
+                  icon={<Download />}
+                  size="md"
+                />
+              </Tooltip>
+            )}
+            items={[
+              {
+                id: 'png',
+                label: (
+                  <span className="flex items-center gap-2">
+                    <ImageDown className="size-4" />
+                    导出当前图纸 PNG（{pack.paper}，含图例）
+                  </span>
+                ),
+                onClick: () => void exportPng(),
+              },
+              {
+                id: 'json',
+                label: (
+                  <span className="flex items-center gap-2">
+                    <FileJson className="size-4" />
+                    导出画板 JSON
+                  </span>
+                ),
+                onClick: exportJson,
+              },
+              ...(plugins.proposal
+                ? [
+                    {
+                      id: 'proposal',
+                      label: (
+                        <span className="flex items-center gap-2">
+                          <Presentation className="size-4" />
+                          生成方案演示（业主版）
+                        </span>
+                      ),
+                      onClick: () =>
+                        void openLinkedPage(`/print/projects/${projectId}/proposal?scope=${scope}`),
+                    },
+                  ]
+                : []),
+              ...(readOnly
+                ? []
+                : [
+                    {
+                      id: 'import',
+                      label: (
+                        <span className="flex items-center gap-2">
+                          <FileUp className="size-4" />
+                          导入画板 JSON
+                        </span>
+                      ),
+                      onClick: () => jsonInput.current?.click(),
+                    },
+                  ]),
+            ]}
+          />
+          <ToolbarIconButton
+            label={isFullscreen ? '退出全屏' : '全屏画布'}
+            className="hidden shrink-0 sm:inline-flex"
+            onClick={() => void toggleFullscreen()}
+          >
+            {isFullscreen ? <Minimize2 /> : <Maximize2 />}
+          </ToolbarIconButton>
+        </div>
+
+        {/* 右侧流程动作组：添加楼层/上传 · 报价无缝切换/同步 · 保存（与移动端放置面板开关） */}
+        {readOnly ? (
+          <div
+            data-slot="point-map-workflow-actions"
+            className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground"
+          >
+            <MapPinned className="size-3.5" />
+            <span className="hidden font-medium text-fg-secondary sm:inline">
+              {activeSheet?.name ?? '点位图'}
+            </span>
+            {plugins.twin3d ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 shrink-0 gap-1 px-2 text-xs whitespace-nowrap"
+                onClick={() => void openLinkedPage(`/projects/${projectId}/twin-3d`)}
+                icon={<BoxIcon className="size-3.5" />}
+                label="3D 空间"
+              />
+            ) : null}
+            <Badge variant="neutral" label={'只读'} />
+          </div>
+        ) : (
+          <div
+            data-slot="point-map-workflow-actions"
+            className="flex shrink-0 flex-nowrap items-center gap-1.5"
+          >
+            <ToolbarIconButton
+              label={mobilePlaceOpen ? '收起设备面板' : '放置设备'}
+              pressed={mobilePlaceOpen}
+              className="lg:hidden"
+              onClick={() => setMobilePlaceOpen((v) => !v)}
+            >
+              <MapPinPlus />
+            </ToolbarIconButton>
+            <div className="flex shrink-0 items-center">
+              <Tooltip
+                placement="below"
+                content={
+                  snap.sheets.length
+                    ? '上传户型图，新增一个楼层'
+                    : '上传 PNG / JPG 户型图，自动裁切'
+                }
+              >
+                <Button
+                  variant={!snap.sheets.length ? 'primary' : 'secondary'}
+                  size="sm"
+                  isDisabled={!!cropFile}
+                  onClick={() => fileInput.current?.click()}
+                  label={snap.sheets.length ? '添加楼层' : '上传户型图'}
+                  className={cn('h-8 whitespace-nowrap', uploadMenuEnabled && 'rounded-r-none')}
+                  icon={<ImagePlus />}
+                />
+              </Tooltip>
+              {uploadMenuEnabled ? (
+                <DropdownMenu
+                  placement="below"
+                  alignment="end"
+                  renderTrigger={(triggerProps) => (
+                    <IconButton
+                      {...triggerProps}
+                      variant={!snap.sheets.length ? 'primary' : 'secondary'}
+                      isDisabled={converting || !!cropFile}
+                      isLoading={converting}
+                      label="更多图纸导入方式"
+                      className={cn(
+                        'h-8 w-7 rounded-l-none',
+                        !snap.sheets.length ? 'border-l-primary-foreground/20' : '-ml-px',
+                      )}
+                      icon={<ChevronDown />}
+                      size="sm"
+                    />
+                  )}
+                  items={[
+                    {
+                      id: 'image',
+                      label: (
+                        <span className="flex items-center gap-2">
+                          <ImagePlus className="size-4" />
+                          上传图片户型图（PNG / JPG）
+                        </span>
+                      ),
+                      onClick: () => fileInput.current?.click(),
+                    },
+                    ...(dwgEnabled
+                      ? [
+                          {
+                            id: 'dwg',
+                            label: (
+                              <span className="flex items-center gap-2">
+                                <FileUp className="size-4" />
+                                导入 CAD 图纸（.dwg）
+                              </span>
+                            ),
+                            onClick: () => dwgInput.current?.click(),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              ) : null}
+            </div>
+
+            {activeQuote ? (
+              <div className="flex shrink-0 items-center">
+                <Tooltip
+                  placement="below"
+                  content={
+                    dirty
+                      ? `自动保存点位图并打开「${quoteShortTitle(activeQuote.title, projectName)}」`
+                      : `打开「${quoteShortTitle(activeQuote.title, projectName)}」`
+                  }
+                >
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="h-8 gap-1.5 rounded-r-none px-2.5 text-xs whitespace-nowrap"
+                    isDisabled={saving || openingQuote || syncingQuote}
+                    isLoading={openingQuote}
+                    onClick={() => void openQuote(activeQuote.id)}
+                    icon={<FileText className="size-3.5" />}
+                    label="打开报价"
+                  />
+                </Tooltip>
+                <DropdownMenu
+                  placement="below"
+                  alignment="end"
+                  menuWidth="17rem"
+                  renderTrigger={(triggerProps) => (
+                    <IconButton
+                      {...triggerProps}
+                      variant="secondary"
+                      size="sm"
+                      isDisabled={saving || openingQuote || syncingQuote}
+                      isLoading={syncingQuote}
+                      label="更多报价操作"
+                      className="-ml-px h-8 w-7 rounded-l-none"
+                      icon={<ChevronDown />}
+                    />
+                  )}
+                  items={[
+                    {
+                      id: 'sync-active',
+                      icon: <RefreshCw className="size-4" />,
+                      label: `同步点位并打开「${quoteShortTitle(activeQuote.title, projectName)}」`,
+                      description: scopedPoints.length
+                        ? `按当前「${POINT_SCOPES.find((s) => s.value === scope)?.label ?? '全部'}」范围更新数量（${yuan(activeQuote.total)}）`
+                        : '当前显示范围内暂无点位可同步',
+                      isDisabled: !scopedPoints.length,
+                      onClick: () => void syncQuote(activeQuote.id),
+                    },
+                    { type: 'divider' },
+                    {
+                      type: 'section',
+                      id: 'switch-quote',
+                      title: `切换项目报价（${quotes.length} 份）`,
+                      items: quotes.map((quote) => ({
+                        id: quote.id,
+                        label: (
+                          <span
+                            className={cn(
+                              'flex min-w-0 items-center gap-1.5 truncate',
+                              quote.id === activeQuote.id && 'font-semibold text-primary',
+                            )}
+                          >
+                            {quote.id === activeQuote.id ? (
+                              <Check className="size-3.5 shrink-0 text-primary" />
+                            ) : null}
+                            <span className="truncate">
+                              {quoteShortTitle(quote.title, projectName)}
+                            </span>
+                          </span>
+                        ),
+                        endContent: (
+                          <span className="ml-2 text-xs text-muted-foreground tabular-nums">
+                            {yuan(quote.total)}
+                          </span>
+                        ),
+                        onClick: () => void openQuote(quote.id),
+                      })),
+                    },
+                    { type: 'divider' },
+                    {
+                      id: 'new-quote',
+                      icon: <FilePlus2 className="size-4" />,
+                      label: `新建报价（按${POINT_SCOPES.find((s) => s.value === scope)?.label ?? '全部'}点位）`,
+                      onClick: () => void syncQuote(null),
+                    },
+                  ]}
+                />
+              </div>
+            ) : (
+              <Tooltip
+                placement="below"
+                content={`自动保存并按「${POINT_SCOPES.find((s) => s.value === scope)?.label ?? '全部'}」生成报价`}
+              >
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-8 shrink-0 gap-1.5 px-2.5 text-xs whitespace-nowrap"
+                  isDisabled={saving || openingQuote || syncingQuote}
+                  isLoading={syncingQuote}
+                  onClick={() => void syncQuote(null)}
+                  icon={<FilePlus2 className="size-3.5" />}
+                  label="生成报价"
+                />
+              </Tooltip>
+            )}
+
+            <Button
+              variant={dirty ? 'secondary' : 'ghost'}
+              size="sm"
+              isDisabled={saving || (!dirty && !saving)}
+              onClick={() => void save()}
+              className={cn(
+                'h-8 shrink-0 whitespace-nowrap',
+                !dirty && 'text-muted-foreground disabled:opacity-100',
+              )}
+              tooltip={dirty ? '保存点位图（Ctrl/⌘ + S）' : '所有修改已保存'}
+              icon={
+                saving ? (
+                  <Loader2 className="animate-spin" />
+                ) : dirty ? (
+                  <span aria-hidden className="size-1.5 rounded-full bg-warning" />
+                ) : (
+                  <Check className="text-success" />
+                )
+              }
+              label={saving ? '保存中' : dirty ? '保存' : '已保存'}
+            />
+            {plugins.twin3d ? (
+              <Tooltip placement="below" content="进入 3D 智控空间联动预览">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-8 shrink-0 gap-1.5 px-2.5 text-xs whitespace-nowrap"
+                  isDisabled={saving || openingQuote || syncingQuote}
+                  onClick={() => void openLinkedPage(`/projects/${projectId}/twin-3d`)}
+                  icon={<BoxIcon className="size-3.5" />}
+                  label="3D 空间"
+                />
+              </Tooltip>
+            ) : null}
+          </div>
+        )}
+      </header>
+    </>
+  )
+}

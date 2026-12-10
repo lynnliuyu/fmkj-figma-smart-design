@@ -256,7 +256,7 @@ number/date 换 inputMode 或保留原生），那是独立工程，不是「迁
 
 #### 剩余 15 个小档结论（2026-11-19 实测，别再重复评估）
 
-**A 档 = 0 处。** 详见 `docs/p5-small-adapters-assessment.md`。
+**A 档 = 0 处。** 详见 [`p5-small-adapters-assessment.md`](./p5-small-adapters-assessment.md)。
 
 tooltip 4 / separator 3 / table 3 / button 2 / kbd 2 / progress 2 / radio-group 2 /
 scroll-area 2 / badge 1 / command 1 / dialog 1 / input-group 1 / sheet 1 / sonner 1 / switch 1

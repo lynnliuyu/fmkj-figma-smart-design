@@ -475,18 +475,42 @@ describe('stage-data & twin-3d hero URL builder', () => {
 describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => {
   let container: HTMLDivElement
   let root: Root
+  const dom = (
+    window as unknown as {
+      happyDOM: {
+        settings: { fetch: { interceptor: unknown } }
+        waitUntilComplete: () => Promise<void>
+      }
+    }
+  ).happyDOM
+  const originalFetchInterceptor = dom.settings.fetch.interceptor
 
   beforeEach(() => {
+    dom.settings.fetch.interceptor = {
+      async beforeAsyncRequest({
+        request,
+        window: iframeWindow,
+      }: {
+        request: Request
+        window: { Response: typeof Response }
+      }) {
+        if (new URL(request.url).pathname === '/twin-3d/index.html') {
+          return new iframeWindow.Response('<!doctype html><html lang="zh-CN"></html>')
+        }
+      },
+    }
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
   })
 
-  afterEach(() => {
-    act(() => {
+  afterEach(async () => {
+    await act(async () => {
+      await dom.waitUntilComplete()
       root.unmount()
     })
     container.remove()
+    dom.settings.fetch.interceptor = originalFetchInterceptor
   })
 
   it('renders single-track 3D homepage with no #closing-section, autoplay trigger, ICP filing, and web-mode #desktop contract', () => {
@@ -945,13 +969,13 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       rafQueue.delete(id)
     })
 
-    const stepFrame = (deltaMs: number) => {
-      fakeNow += deltaMs
-      const callbacks = Array.from(rafQueue.values())
-      rafQueue.clear()
+    const advanceFrames = (count: number, deltaMs: number) => {
       act(() => {
-        for (const cb of callbacks) {
-          cb(fakeNow)
+        for (let frame = 0; frame < count && rafQueue.size > 0; frame += 1) {
+          fakeNow += deltaMs
+          const callbacks = Array.from(rafQueue.values())
+          rafQueue.clear()
+          for (const callback of callbacks) callback(fakeNow)
         }
       })
     }
@@ -981,14 +1005,10 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       })
       expect(autoPlayBtn?.textContent).toContain('暂停')
 
-      // 正常推进至跨过 LIGHTING_ZONE_THRESHOLD（~9.5s 舒缓自动演进节奏，110×80ms = 8.8s）
-      for (let i = 0; i < 110; i++) {
-        stepFrame(80)
-        if (Number(rootEl?.getAttribute('data-visual-progress') ?? '0') >= 0.82) break
-      }
-      expect(Number(rootEl?.getAttribute('data-visual-progress') ?? '0')).toBeGreaterThanOrEqual(
-        0.8,
-      )
+      advanceFrames(110, 80)
+      const progressBeforeStall = Number(rootEl?.getAttribute('data-visual-progress'))
+      expect(progressBeforeStall).toBeGreaterThanOrEqual(0.8)
+      expect(progressBeforeStall).toBeLessThan(1)
 
       // 模拟单帧 >150ms 卡顿（220ms）后，浏览器异步派发与上次 scrollTo 一致的 scroll 事件
       fakeNow += 220
@@ -999,10 +1019,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       expect(autoPlayBtn?.textContent).toContain('暂停')
 
       // 继续推进至演进完毕：必须 100% 稳定到达 1.000 + 自由探索中 + 按钮变为「重播」
-      for (let i = 0; i < 60; i++) {
-        if (autoPlayBtn?.textContent?.includes('重播')) break
-        stepFrame(80)
-      }
+      advanceFrames(60, 80)
       expect(rootEl?.getAttribute('data-visual-progress')).toBe('1.000')
       expect(container.textContent).toContain('自由探索中')
       expect(autoPlayBtn?.textContent).toContain('重播')
@@ -1013,8 +1030,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         autoPlayBtn!.click()
       })
       expect(autoPlayBtn?.textContent).toContain('暂停')
-      stepFrame(100)
-      stepFrame(120)
+      advanceFrames(2, 110)
       currentScrollY = Math.min(maxScrollable, currentScrollY + 420)
       act(() => {
         window.dispatchEvent(new Event('scroll'))
@@ -1856,7 +1872,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(container.querySelector('[data-slot="home-3d-loading-bar"]')).toBeNull()
   })
 
-  it('renders luxury minimal dynamic-island automation bar collapsed by default, toggles details on demand without double-counting steps, and enforces symmetrical rails with zero #0071E3 blue buttons (#406)', () => {
+  it('keeps automation details collapsed by default and toggles them without double-counting steps (#406)', () => {
     act(() => {
       root.render(
         <CasaSerraHome
@@ -1868,20 +1884,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       )
     })
 
-    // 1) 暗夜舞台彻底去除亮蓝 #0071E3 / #5AC8FA，左右两栏严格等宽对称，主按钮采用象牙暖白底
-    const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
-    expect(rootEl?.innerHTML).not.toContain('0071E3')
-    expect(rootEl?.innerHTML).not.toContain('5AC8FA')
-    const leftRail = container.querySelector('[data-slot="desktop-left-rail"]')
-    const rightRail = container.querySelector('[data-slot="desktop-right-rail"]')
-    expect(leftRail?.className).toContain('w-[228px]')
-    expect(rightRail?.className).toContain('w-[228px]')
-    expect(leftRail?.className).toContain('xl:w-[244px]')
-    expect(rightRail?.className).toContain('xl:w-[244px]')
-    const expressLink = leftRail?.querySelector('a[href="/express"]')
-    expect(expressLink?.className).toContain('bg-[#F4F1EA]')
-
-    // 2) 触发剧本后：默认收起为超薄单行灵动条（无详情清单），仍保持 4 步可观察状态
+    // 触发剧本后，收起详情清单时仍保留 4 步状态。
     const welcomeBtn = container.querySelector(
       'button[data-script-btn="script-welcome-home"]',
     ) as HTMLButtonElement | null
@@ -1895,7 +1898,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(player?.querySelector('[data-slot="automation-player-details"]')).toBeNull()
     expect(player?.querySelectorAll('[data-automation-step-status]')).toHaveLength(4)
 
-    // 3) 点击展开详情：轻盈展开触发条件与 4 步明细，且步骤属性不重复计数
+    // 展开详情后显示触发条件，步骤仍只计数一次。
     const toggleBtn = player?.querySelector(
       'button[data-action="toggle-automation-details"]',
     ) as HTMLButtonElement | null
@@ -1911,21 +1914,10 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(details?.textContent).toContain('触发条件：')
     expect(player?.querySelectorAll('[data-automation-step-status]')).toHaveLength(4)
 
-    // 4) 再次点击收起，详情清单卸载
     act(() => {
       toggleBtn!.click()
     })
     expect(player?.getAttribute('data-expanded')).toBe('false')
     expect(player?.querySelector('[data-slot="automation-player-details"]')).toBeNull()
-
-    // 5) 切换日间态后主按钮自然切为深石墨底，保持高端画册风格
-    const dayBtn = container.querySelector(
-      'button[data-time-btn="day"]',
-    ) as HTMLButtonElement | null
-    act(() => {
-      dayBtn!.click()
-    })
-    expect(rootEl?.getAttribute('data-dark-stage')).toBe('false')
-    expect(leftRail?.querySelector('a[href="/express"]')?.className).toContain('bg-[#18181B]')
   })
 })

@@ -82,6 +82,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
+  vi.restoreAllMocks()
 })
 
 async function imageUpload(kind?: string) {
@@ -133,6 +134,7 @@ it('上传分类与点位识别共用一次 Neon 请求，按真实用量扣费�
 
 it.each(['unavailable', 'failed'])('有墨迹的图纸识别 %s 时明确报错并保持零点位', async (status) => {
   const fetch = vi.fn(async () => new Response(null, { status: 503 }))
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.stubGlobal('fetch', fetch)
   if (status === 'unavailable') mocks.getWorkspaceAiModels.mockResolvedValue([])
   const result = await prepareFloorPlanUpload(await imageUpload(), 'member')
@@ -151,6 +153,11 @@ it.each(['unavailable', 'failed'])('有墨迹的图纸识别 %s 时明确报错�
   })
   expect(mocks.create).toHaveBeenCalledTimes(1)
   expect(fetch).toHaveBeenCalledTimes(status === 'unavailable' ? 0 : 2)
+  expect(warn.mock.calls).toEqual(
+    status === 'unavailable'
+      ? []
+      : Array(2).fill(['[vision] provider status', expect.any(String), 503, '']),
+  )
   expect(mocks.charge.mock.calls.every(([amount]) => amount === 0)).toBe(true)
 })
 
