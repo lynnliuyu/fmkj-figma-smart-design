@@ -47,7 +47,10 @@ import {
   AUTOMATION_SCRIPTS,
   DEFAULT_QUOTE_ECOSYSTEM_ID,
   DELIVERY_PACKAGE_ITEMS,
+  FREE_EXPLORE_THRESHOLD,
+  HERO_MORPH_LAYERS,
   HERO_MORPH_STAGES,
+  LIGHTING_ZONE_THRESHOLD,
   LINKABLE_HOME_APPLIANCES,
   PAYMENT_MILESTONES,
   QUOTE_ECOSYSTEM_PLANS,
@@ -68,6 +71,8 @@ import {
   getSceneEntityBindingsForQuoteLine,
   groupEcosystemItemsByRoom,
   groupEcosystemItemsBySystem,
+  mapScrollToEngineProgress,
+  resolveHeroMorphLayer,
   resolveHeroMorphStage,
   resolveHeroStageForChapter,
   resolveStageFromProgress,
@@ -127,12 +132,12 @@ describe('stage-data & twin-3d hero URL builder', () => {
 
     expect(resolveStageFromProgress(-0.1)).toBe(0)
     expect(resolveStageFromProgress(0)).toBe(0)
-    expect(resolveStageFromProgress(0.2)).toBe(1)
-    expect(resolveStageFromProgress(0.35)).toBe(2)
-    expect(resolveStageFromProgress(0.5)).toBe(3)
-    expect(resolveStageFromProgress(0.65)).toBe(4)
-    expect(resolveStageFromProgress(0.8)).toBe(5)
-    expect(resolveStageFromProgress(0.95)).toBe(6)
+    expect(resolveStageFromProgress(0.1)).toBe(1)
+    expect(resolveStageFromProgress(0.18)).toBe(2)
+    expect(resolveStageFromProgress(0.32)).toBe(3)
+    expect(resolveStageFromProgress(0.55)).toBe(4)
+    expect(resolveStageFromProgress(0.75)).toBe(5)
+    expect(resolveStageFromProgress(0.92)).toBe(6)
     expect(resolveStageFromProgress(1.5)).toBe(6)
 
     expect(resolveHeroStageForChapter(0, 'day')).toBe('plan_2d')
@@ -145,13 +150,39 @@ describe('stage-data & twin-3d hero URL builder', () => {
     expect(resolveHeroStageForChapter(5, 'day')).toBe('quote')
     expect(resolveHeroStageForChapter(6, 'day')).toBe('closing')
 
-    // Continuous 4-stage Apple hero morph resolution
+    // Continuous 4-stage Apple hero morph & 6-layer progression (#397 Item 6 & 7)
     expect(HERO_MORPH_STAGES).toHaveLength(4)
     expect(resolveHeroMorphStage(0).id).toBe('normalize')
-    expect(resolveHeroMorphStage(0.2).id).toBe('normalize')
-    expect(resolveHeroMorphStage(0.45).id).toBe('furniture')
-    expect(resolveHeroMorphStage(0.7).id).toBe('walls')
-    expect(resolveHeroMorphStage(0.95).id).toBe('devices')
+    expect(resolveHeroMorphStage(0.1).id).toBe('normalize')
+    expect(resolveHeroMorphStage(0.3).id).toBe('furniture')
+    expect(resolveHeroMorphStage(0.55).id).toBe('walls')
+    expect(resolveHeroMorphStage(0.85).id).toBe('devices')
+
+    expect(HERO_MORPH_LAYERS).toHaveLength(6)
+    expect(resolveHeroMorphLayer(0.05).id).toBe('plan_lines')
+    expect(resolveHeroMorphLayer(0.2).id).toBe('cabinets_floor')
+    expect(resolveHeroMorphLayer(0.36).id).toBe('furniture_waves')
+    expect(resolveHeroMorphLayer(0.54).id).toBe('walls_openings')
+    expect(resolveHeroMorphLayer(0.72).id).toBe('smart_devices')
+    expect(resolveHeroMorphLayer(0.9).id).toBe('ambient_lighting')
+
+    // #397 Item 7 scroll quota invariants: 2D <= 15%, 3D total >= 55% (even walls+devices+lighting >= 55%), finale speed <= 1.2x adjacent
+    const layer2dSpan = HERO_MORPH_LAYERS[0].scrollRange[1] - HERO_MORPH_LAYERS[0].scrollRange[0]
+    const layer3dTotalSpan = 1 - layer2dSpan
+    const layer3dLateSpan = 1 - HERO_MORPH_LAYERS[3].scrollRange[0]
+    expect(layer2dSpan).toBeCloseTo(0.14, 4)
+    expect(layer3dTotalSpan).toBeGreaterThanOrEqual(0.85)
+    expect(layer3dLateSpan).toBeGreaterThanOrEqual(0.55)
+
+    const speedOf = (idx: number) => {
+      const l = HERO_MORPH_LAYERS[idx]
+      return (l.engineRange[1] - l.engineRange[0]) / (l.scrollRange[1] - l.scrollRange[0])
+    }
+    expect(speedOf(5) / speedOf(4)).toBeLessThanOrEqual(1.2)
+    expect(mapScrollToEngineProgress(0)).toBeCloseTo(0, 6)
+    expect(mapScrollToEngineProgress(LIGHTING_ZONE_THRESHOLD)).toBeCloseTo(0.8, 6)
+    expect(mapScrollToEngineProgress(FREE_EXPLORE_THRESHOLD)).toBeCloseTo(0.96, 6)
+    expect(mapScrollToEngineProgress(1)).toBeCloseTo(1, 6)
   })
 
   it('builds clean embed=hero and interactive /demo iframe URLs for reference_residence_110', () => {
@@ -933,8 +964,8 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       })
       expect(autoPlayBtn?.textContent).toContain('暂停')
 
-      // 正常推进至跨过 80%（Stage 4 灯光/着色器首次预热区）
-      for (let i = 0; i < 65; i++) {
+      // 正常推进至跨过 LIGHTING_ZONE_THRESHOLD（~9.5s 舒缓自动演进节奏，110×80ms = 8.8s）
+      for (let i = 0; i < 110; i++) {
         stepFrame(80)
         if (Number(rootEl?.getAttribute('data-visual-progress') ?? '0') >= 0.82) break
       }
@@ -951,7 +982,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       expect(autoPlayBtn?.textContent).toContain('暂停')
 
       // 继续推进至演进完毕：必须 100% 稳定到达 1.000 + 自由探索中 + 按钮变为「重播」
-      for (let i = 0; i < 80; i++) {
+      for (let i = 0; i < 60; i++) {
         if (autoPlayBtn?.textContent?.includes('重播')) break
         stepFrame(80)
       }
@@ -1205,10 +1236,17 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
           { type: 'security.presence', id: 'presence_master_bedroom', occupied: true },
         ]),
       )
+      const cameraFocusCountBeforeScripts = postedMessages.filter(
+        (m) =>
+          typeof m === 'object' &&
+          m !== null &&
+          (m as { kind?: string }).kind === 'eevee:camera_focus',
+      ).length
       act(() => {
         gentleBtn!.click()
       })
-      expect(rootEl?.getAttribute('data-focused-room')).toBe('master_bedroom')
+      // #397 项 3：触发自动化剧本（柔和起夜）仅改灯光与设备状态，绝不改聚焦房间或自动飞镜
+      expect(rootEl?.getAttribute('data-focused-room')).toBe('')
       expect(rootEl?.getAttribute('data-active-script')).toBe('script-gentle-night')
       expect(
         container.querySelector('button[data-mode-btn="home"]')?.getAttribute('aria-pressed'),
@@ -1222,7 +1260,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         '柔和起夜',
       )
 
-      // 2) 点击「厨卫安全守护」：必须发送 leak_kitchen & smoke_kitchen hazard 告警 + 逃生照明 100% + 油烟机 boost 强排
+      // 2) 点击「厨卫安全守护」：必须发送 leak_kitchen & smoke_kitchen hazard 告警 + 逃生照明 100% + 油烟机 boost 强排，且同样零相机飞镜
       act(() => {
         openBtn!.click()
       })
@@ -1249,10 +1287,32 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       act(() => {
         kitchenBtn!.click()
       })
-      expect(rootEl?.getAttribute('data-focused-room')).toBe('kitchen')
+      expect(rootEl?.getAttribute('data-focused-room')).toBe('')
       expect(container.querySelector('[data-slot="spatial-action-toast"]')?.textContent).toContain(
         '厨卫安全守护',
       )
+
+      // 同时验证切换全屋模式（影院 / 离家 / 回家）与天气（细雨 / 飘雪）绝不触发 eevee:camera_focus
+      for (const sel of [
+        'button[data-mode-btn="cinema"]',
+        'button[data-mode-btn="away"]',
+        'button[data-mode-btn="home"]',
+        'button[data-weather-btn="rain"]',
+        'button[data-weather-btn="snow"]',
+      ]) {
+        const btn = container.querySelector(sel) as HTMLButtonElement | null
+        expect(btn, `missing ${sel}`).not.toBeNull()
+        act(() => {
+          btn!.click()
+        })
+      }
+      const cameraFocusCountAfterScriptsAndModes = postedMessages.filter(
+        (m) =>
+          typeof m === 'object' &&
+          m !== null &&
+          (m as { kind?: string }).kind === 'eevee:camera_focus',
+      ).length
+      expect(cameraFocusCountAfterScriptsAndModes).toBe(cameraFocusCountBeforeScripts)
 
       // 3) 暗色抽屉面板必须局部覆写 --color-text-primary 为浅色，杜绝系统浅色模式下 h2/h3 落成黑底黑字（#396 r4）
       act(() => {
@@ -1265,6 +1325,50 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     } finally {
       HTMLCanvasElement.prototype.getContext = origGetContext
       globalThis.IntersectionObserver = origIO
+    }
+  })
+
+  it('defaults to obsidian night + translucent walls from 0% with zero daytime flash and renders 6-layer morph rail (#397 Item 5 & 6)', () => {
+    const origGetContext = HTMLCanvasElement.prototype.getContext
+    const origScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      getExtension: () => ({ loseContext: () => {} }),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext
+
+    try {
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+
+      const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
+      expect(rootEl?.getAttribute('data-visual-progress')).toBe('0.000')
+      expect(rootEl?.getAttribute('data-engine-progress')).toBe('0.000')
+      expect(rootEl?.getAttribute('data-morph-layer')).toBe('plan_lines')
+      expect(rootEl?.getAttribute('data-dark-stage')).toBe('true')
+      expect(rootEl?.getAttribute('data-time-of-day')).toBe('night')
+      expect(rootEl?.getAttribute('data-translucent')).toBe('true')
+      expect(rootEl?.className).toContain('bg-[#0A0A0C]')
+      expect(rootEl?.className).toContain('[--color-text-primary:#F5F5F7]')
+
+      // iframe 初始化 URL 必须直接带 theme=night，杜绝首帧闪白昼
+      const iframe = container.querySelector('iframe')
+      expect(iframe?.getAttribute('src')).toContain('theme=night')
+      expect(iframe?.getAttribute('src')).not.toContain('theme=sunny')
+
+      // 左栏渲染 6 层分步演进微轨
+      const layerBtns = container.querySelectorAll('[data-slot="morph-layer-rail"] button')
+      expect(layerBtns).toHaveLength(6)
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext
+      if (origScrollY) Object.defineProperty(window, 'scrollY', origScrollY)
     }
   })
 })

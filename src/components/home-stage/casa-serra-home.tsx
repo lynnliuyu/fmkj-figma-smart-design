@@ -60,10 +60,13 @@ import { ReferenceFallbackStage } from './reference-fallback-stage'
 import {
   AUTOMATION_SCRIPTS,
   DEFAULT_QUOTE_ECOSYSTEM_ID,
+  FREE_EXPLORE_THRESHOLD,
+  HERO_MORPH_LAYERS,
   HERO_MORPH_STAGES,
   HOME_CINEMA_CAMERA_PRESETS,
   HOME_MODE_PRESETS,
   HOME_WEATHER_PRESETS,
+  LIGHTING_ZONE_THRESHOLD,
   REFERENCE_RESIDENCE_META,
   REFERENCE_RESIDENCE_PLAN_ID,
   REFERENCE_RESIDENCE_ROOMS,
@@ -71,6 +74,8 @@ import {
   computeEcosystemGrandTotal,
   formatCny,
   getQuoteEcosystemPlan,
+  mapScrollToEngineProgress,
+  resolveHeroMorphLayer,
   resolveHeroMorphStage,
   type AutomationScriptSpec,
   type HomeModeId,
@@ -94,11 +99,10 @@ const STAGE_METRICS = [
   { value: '58 处', label: '智能点位', activeFromStage: 3 },
 ] as const
 
-/** 宿主仪式感节奏控速器参数：前向最大 0.172/s（完整 0→100% 约 5.8 秒利落灵动），回卷最大 0.28/s */
-const MAX_FORWARD_RATE = 0.172
-const MAX_BACKWARD_RATE = 0.28
-const PACEMAKER_DAMPING = 4.6
-const FREE_EXPLORE_THRESHOLD = 0.96
+/** 宿主仪式感节奏控速器参数（#397 项 7）：前向最大 0.105/s（完整 0→100% 约 9.5 秒从容欣赏 6 层演进，随时可暂停），回卷最大 0.24/s */
+const MAX_FORWARD_RATE = 0.105
+const MAX_BACKWARD_RATE = 0.24
+const PACEMAKER_DAMPING = 4.2
 
 const TIME_OF_DAY_ICONS: Record<TimeOfDayId, typeof Sun> = {
   day: Sun,
@@ -309,20 +313,22 @@ export function CasaSerraHome({
 
   const pushHeroProgress = useCallback((nextP: number, force = false) => {
     const clamped = Math.max(0, Math.min(1, nextP))
+    const engineP = mapScrollToEngineProgress(clamped)
     visualProgressRef.current = clamped
 
-    // 百分比文本与 data-visual-progress 直接走 DOM ref 写入，彻底消除 0→100% 滚动期间 300+ 次 React 全量重渲染
+    // 百分比文本与 data-visual-progress / data-engine-progress 直接走 DOM ref 写入，彻底消除 0→100% 滚动期间 300+ 次 React 全量重渲染
     if (progressPctRef.current) {
       progressPctRef.current.textContent = `${Math.round(clamped * 100)}%`
     }
     if (rootElRef.current) {
       rootElRef.current.setAttribute('data-visual-progress', clamped.toFixed(3))
+      rootElRef.current.setAttribute('data-engine-progress', engineP.toFixed(3))
     }
 
     if (twinHostRef.current?.isReady()) {
-      if (force || Math.abs(lastDispatchedProgressRef.current - clamped) >= 0.00025) {
-        lastDispatchedProgressRef.current = clamped
-        twinHostRef.current.setHeroProgress(clamped)
+      if (force || Math.abs(lastDispatchedProgressRef.current - engineP) >= 0.00025) {
+        lastDispatchedProgressRef.current = engineP
+        twinHostRef.current.setHeroProgress(engineP)
       }
     }
 
@@ -330,10 +336,19 @@ export function CasaSerraHome({
     const crossedFreeExplore =
       clamped >= FREE_EXPLORE_THRESHOLD !== prevUi >= FREE_EXPLORE_THRESHOLD
     const crossedStage = resolveHeroMorphStage(clamped).id !== resolveHeroMorphStage(prevUi).id
-    const crossedLightingZone = clamped >= 0.8 !== prevUi >= 0.8
+    const crossedLayer = resolveHeroMorphLayer(clamped).id !== resolveHeroMorphLayer(prevUi).id
+    const crossedLightingZone =
+      clamped >= LIGHTING_ZONE_THRESHOLD !== prevUi >= LIGHTING_ZONE_THRESHOLD
     const hitEndpoints = (clamped === 0 && prevUi !== 0) || (clamped === 1 && prevUi !== 1)
 
-    if (force || crossedFreeExplore || crossedStage || crossedLightingZone || hitEndpoints) {
+    if (
+      force ||
+      crossedFreeExplore ||
+      crossedStage ||
+      crossedLayer ||
+      crossedLightingZone ||
+      hitEndpoints
+    ) {
       lastUiVisualRef.current = clamped
       setVisualProgress(clamped)
     }
@@ -500,12 +515,12 @@ export function CasaSerraHome({
     return () => window.removeEventListener('keydown', onEscape)
   }, [proposalOpen])
 
-  // 引擎就绪后立即同步当前视觉进度与视口活跃状态；若无外部精模上报则毫秒收口加载进度条（绝不人为假等）
+  // 引擎就绪后立即同步当前重映射后的引擎进度与视口活跃状态；若无外部精模上报则毫秒收口加载进度条（绝不人为假等）
   useEffect(() => {
     if (!engineReady || !twinHostRef.current) return
-    const p = visualProgressRef.current
-    lastDispatchedProgressRef.current = p
-    twinHostRef.current.setHeroProgress(p)
+    const engineP = mapScrollToEngineProgress(visualProgressRef.current)
+    lastDispatchedProgressRef.current = engineP
+    twinHostRef.current.setHeroProgress(engineP)
     twinHostRef.current.setViewportActive(viewportActive)
 
     if (receivedLoadingProgressRef.current) return undefined
@@ -571,15 +586,15 @@ export function CasaSerraHome({
   const timePreset = TIME_MAP.get(activeTimeOfDay) ?? TIME_OF_DAY_PRESETS[0]
   const modePreset = MODE_MAP.get(activeMode) ?? HOME_MODE_PRESETS[0]
   const weatherPreset = WEATHER_MAP.get(activeWeather) ?? HOME_WEATHER_PRESETS[0]
-  const inStage4LightingZone = visualProgress >= 0.8
+  const inStage4LightingZone = visualProgress >= LIGHTING_ZONE_THRESHOLD
   const isFreeExplore = visualProgress >= FREE_EXPLORE_THRESHOLD
 
-  // 严格解耦铁律：
-  // - effectiveTheme / effectiveSolarHour 仅由第一行「时段（日间/黄昏/夜间）」决定，模式与天气绝不改写！
+  // 严格解耦与默认黑夜透明墙铁律（#397 项 5）：
+  // - 首次进入与 2D→3D 全程保持默认黑夜 + 墙面透明，绝不闪白昼；
+  // - effectiveTheme / effectiveSolarHour 仅由第一行「时段（日间/黄昏/夜间）」决定，模式与天气绝不改写；
   // - effectiveWeather 仅由第三行「天气（晴朗/细雨/飘雪）」决定；
-  // - effectiveTranslucent 默认开启，在 Stage 4 呈现通透晶体墙面。
-  const effectiveTheme: Twin3dStudioTheme = inStage4LightingZone ? timePreset.theme : 'sunny'
-  const effectiveSolarHour: number = inStage4LightingZone ? timePreset.solarHour : 11.2
+  const effectiveTheme: Twin3dStudioTheme = timePreset.theme
+  const effectiveSolarHour: number = timePreset.solarHour
   const effectiveWeather: Twin3dWeatherType = inStage4LightingZone ? weatherPreset.weather : 'clear'
   const effectiveTranslucent: boolean = translucentWalls
 
@@ -712,8 +727,6 @@ export function CasaSerraHome({
     (modeId: HomeModeId) => {
       const target = MODE_MAP.get(modeId)
       if (!target) return
-      pendingFocusRoomRef.current = null
-      setFocusedRoomId(null)
       setSelectedPoint(null)
       setActiveAutomationScriptId(null)
       setActiveMode(modeId)
@@ -739,9 +752,8 @@ export function CasaSerraHome({
       pendingTelemetryRef.current = weatherPreset.telemetry
       setCommandSyncSeq((v) => v + 1)
       showToast(target.toastMessage)
-      if (visualProgressRef.current >= FREE_EXPLORE_THRESHOLD) {
-        twinHostRef.current?.focusRoom('all', 'iso')
-      } else {
+      // #397 项 3：触发全屋模式仅切换设备/照明状态，绝不重置或跳动当前 3D 相机视角
+      if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
         scrollToProgress(1.0)
       }
     },
@@ -752,8 +764,6 @@ export function CasaSerraHome({
     (weatherId: HomeWeatherId) => {
       const target = WEATHER_MAP.get(weatherId)
       if (!target) return
-      pendingFocusRoomRef.current = null
-      setFocusedRoomId(null)
       setSelectedPoint(null)
       setActiveWeather(weatherId)
       setShowFloorHeatingXray(target.autoFloorHeatingXray)
@@ -765,9 +775,8 @@ export function CasaSerraHome({
       pendingTelemetryRef.current = target.telemetry
       setCommandSyncSeq((v) => v + 1)
       showToast(target.toastMessage)
-      if (visualProgressRef.current >= FREE_EXPLORE_THRESHOLD) {
-        twinHostRef.current?.focusRoom('all', 'iso')
-      } else {
+      // #397 项 3：切换天气情境仅更新气象特效与温控联动，绝不重置或跳动当前 3D 相机视角
+      if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
         scrollToProgress(1.0)
       }
     },
@@ -984,6 +993,7 @@ export function CasaSerraHome({
       if (script.previewTimeOfDay) {
         setActiveTimeOfDay(script.previewTimeOfDay)
       }
+      // #397 项 3：触发自动化剧本（起夜 / 厨卫守护等）仅改灯光与设备状态，绝不自动飞镜改变当前视角
       if (script.previewCommands && script.previewCommands.length > 0) {
         setSelectedPoint(null)
         setActiveAutomationScriptId(script.id)
@@ -1004,28 +1014,17 @@ export function CasaSerraHome({
             hood: true,
           }))
         }
-        if (script.focusRoomId) {
-          handleFocusRoom(script.focusRoomId)
-        } else if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
+        if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
           scrollToProgress(1.0)
         }
       } else if (script.previewWeather) {
         handleSelectWeather(script.previewWeather)
       } else if (script.previewMode) {
         handleSelectMode(script.previewMode)
-      } else if (script.focusRoomId) {
-        handleFocusRoom(script.focusRoomId)
       }
       showToast(`已启动「${script.title}」3D 自动化预览 · ${script.previewLabel}`)
     },
-    [
-      handleFocusRoom,
-      handleSelectMode,
-      handleSelectWeather,
-      scrollToProgress,
-      showToast,
-      weatherPreset.telemetry,
-    ],
+    [handleSelectMode, handleSelectWeather, scrollToProgress, showToast, weatherPreset.telemetry],
   )
 
   const handleLoadingProgress = useCallback((msg: Twin3dOutboundLoadingProgress) => {
@@ -1096,6 +1095,8 @@ export function CasaSerraHome({
   )
 
   const currentStage = useMemo(() => resolveHeroMorphStage(visualProgress), [visualProgress])
+  const currentLayer = useMemo(() => resolveHeroMorphLayer(visualProgress), [visualProgress])
+  const engineProgress = useMemo(() => mapScrollToEngineProgress(visualProgress), [visualProgress])
   const activeEcosystemPlan = useMemo(
     () => getQuoteEcosystemPlan(activeEcosystemId),
     [activeEcosystemId],
@@ -1106,7 +1107,7 @@ export function CasaSerraHome({
   )
   const focusedRoom = focusedRoomId ? (ROOM_MAP.get(focusedRoomId) ?? null) : null
 
-  const isDarkChrome = inStage4LightingZone && timePreset.darkChrome
+  const isDarkChrome = timePreset.darkChrome
   const mountRealEngine = mounted && !reducedMotion && webglSupported
   const allowDirect3dInteract = mountRealEngine && engineReady && isFreeExplore && !proposalOpen
   const progressPct = Math.round(visualProgress * 100)
@@ -1126,15 +1127,14 @@ export function CasaSerraHome({
   const hasDesktopRelease = Boolean(winAsset || macArmAsset || macX64Asset || macFallbackAsset)
   const desktopVersion = winRelease?.version || macRelease?.version || null
 
-  const outerBgClass = !inStage4LightingZone
-    ? 'bg-[#F5F5F7] text-[#1D1D1F]'
-    : effectiveTheme === 'mist'
-      ? 'bg-[#1A2535] text-[#F5F5F7]'
+  const outerBgClass =
+    effectiveTheme === 'mist'
+      ? 'bg-[#1A2535] text-[#F5F5F7] [--color-text-primary:#F5F5F7] [--color-text-secondary:#C7C7CC]'
       : effectiveTheme === 'sunset'
-        ? 'bg-[#231920] text-[#F5F5F7]'
+        ? 'bg-[#231920] text-[#F5F5F7] [--color-text-primary:#F5F5F7] [--color-text-secondary:#C7C7CC]'
         : effectiveTheme === 'night'
-          ? 'bg-[#0A0A0C] text-[#F5F5F7]'
-          : 'bg-[#F5F5F7] text-[#1D1D1F]'
+          ? 'bg-[#0A0A0C] text-[#F5F5F7] [--color-text-primary:#F5F5F7] [--color-text-secondary:#C7C7CC]'
+          : 'bg-[#F5F5F7] text-[#1D1D1F] [--color-text-primary:#1D1D1F] [--color-text-secondary:#6E6E73]'
 
   const glassSurface = isDarkChrome ? 'apple-liquid-glass-dark' : 'apple-liquid-glass'
   const panelSurface = isDarkChrome ? 'apple-glass-panel-dark' : 'apple-glass-panel'
@@ -1151,8 +1151,10 @@ export function CasaSerraHome({
       ref={rootElRef}
       data-slot="apple-home-studio"
       data-stage={currentStage.id}
+      data-morph-layer={currentLayer.id}
       data-dark-stage={isDarkChrome ? 'true' : 'false'}
       data-visual-progress={visualProgress.toFixed(3)}
+      data-engine-progress={engineProgress.toFixed(3)}
       data-free-explore={isFreeExplore ? 'true' : 'false'}
       data-time-of-day={activeTimeOfDay}
       data-mode={activeMode}
@@ -1193,7 +1195,7 @@ export function CasaSerraHome({
             payload={null}
             plan={REFERENCE_RESIDENCE_PLAN_ID}
             initialViewMode="2d"
-            initialTheme="sunny"
+            initialTheme="night"
             interactive={true}
             intro={false}
             className="h-full w-full rounded-none border-0 bg-transparent"
@@ -1405,12 +1407,55 @@ export function CasaSerraHome({
           </h1>
 
           <div className={`mt-3.5 border-t pt-3 ${hairlineBorder}`}>
-            <p className={`text-[12px] font-semibold tracking-tight tabular-nums ${accentText}`}>
-              {currentStage.code} · {currentStage.shortLabel}
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className={`text-[12px] font-semibold tracking-tight tabular-nums ${accentText}`}>
+                {currentLayer.code} · {currentLayer.shortLabel}
+              </p>
+              <span className={`text-[10.5px] font-medium tabular-nums ${textSecondary}`}>
+                {currentStage.code} / 04
+              </span>
+            </div>
             <p className={`mt-1 min-h-[40px] text-[12px] leading-[1.55] ${textSecondary}`}>
-              {currentStage.caption}
+              {currentLayer.caption}
             </p>
+            {/* 6 层 2D→3D 分步演进微轨（规范线稿 → 柜体底板 → 软装家具 → 墙体门窗 → 智能点位 → 无主灯光） */}
+            <div
+              data-slot="morph-layer-rail"
+              aria-label="2D 到 3D 分层演进进度"
+              className="mt-2 grid grid-cols-6 gap-1"
+            >
+              {HERO_MORPH_LAYERS.map((layer) => {
+                const isActive = layer.index === currentLayer.index
+                const isPassed = layer.index < currentLayer.index
+                return (
+                  <button
+                    key={layer.id}
+                    type="button"
+                    data-layer-btn={layer.id}
+                    title={`${layer.code} ${layer.shortLabel}`}
+                    aria-current={isActive ? 'step' : undefined}
+                    onClick={() =>
+                      scrollToProgress(
+                        layer.index === HERO_MORPH_LAYERS.length - 1
+                          ? 1.0
+                          : (layer.scrollRange[0] + layer.scrollRange[1]) * 0.5,
+                      )
+                    }
+                    className={`pointer-events-auto h-1.5 rounded-full transition-all ${
+                      isActive
+                        ? 'bg-[#0071E3]'
+                        : isPassed
+                          ? isDarkChrome
+                            ? 'bg-white/55'
+                            : 'bg-[#1D1D1F]/55'
+                          : isDarkChrome
+                            ? 'bg-white/15'
+                            : 'bg-black/12'
+                    }`}
+                  />
+                )
+              })}
+            </div>
           </div>
 
           <dl
@@ -1622,7 +1667,7 @@ export function CasaSerraHome({
             <div role="group" aria-label="时段天光切换" className="mt-1 grid grid-cols-3 gap-1">
               {TIME_OF_DAY_PRESETS.map((t) => {
                 const Icon = TIME_OF_DAY_ICONS[t.id]
-                const active = activeTimeOfDay === t.id && inStage4LightingZone
+                const active = activeTimeOfDay === t.id
                 return (
                   <button
                     key={t.id}
@@ -1896,9 +1941,9 @@ export function CasaSerraHome({
             className={`pointer-events-auto flex max-w-[92vw] items-center gap-2 rounded-full px-3.5 py-2 text-[12px] ${glassSurface}`}
           >
             <span className={`shrink-0 font-semibold tabular-nums ${accentText}`}>
-              {currentStage.code} · {currentStage.shortLabel}
+              {currentLayer.code} · {currentLayer.shortLabel}
             </span>
-            <span className={`truncate font-medium ${textPrimary}`}>{currentStage.caption}</span>
+            <span className={`truncate font-medium ${textPrimary}`}>{currentLayer.caption}</span>
             <button
               type="button"
               onClick={handleToggleAutoPlay}
