@@ -51,7 +51,7 @@ const LAB_SHOWCASE_ORDER: Array<{
   { assetId: 'fridge_double', categoryId: 'fridge', mountY: 0.04, scaleFactor: 0.78 },
   { assetId: 'tv_wall', categoryId: 'tv_media', mountY: 0.52, scaleFactor: 0.92 },
   { assetId: 'curtain_motor', categoryId: 'curtain', mountY: 1.38, scaleFactor: 1.2 },
-  { assetId: 'smart_lock_hardware', categoryId: 'lock_door', mountY: 0.055, scaleFactor: 0.74 },
+  { assetId: 'smart_lock_hardware', categoryId: 'lock_door', mountY: 0.06, scaleFactor: 0.74 },
   // Row 2: 开关面板与语音中枢
   { assetId: 'switch_quad', categoryId: 'smart_switch', mountY: 0.78, scaleFactor: 2.6 },
   { assetId: 'smart_panel_10', categoryId: 'smart_panel', mountY: 0.78, scaleFactor: 2.1 },

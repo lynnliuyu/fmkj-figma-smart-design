@@ -2782,6 +2782,8 @@ export const MEP_ASSETS: AssetDefinition[] = [
         widthMm: size.width,
         heightMm: size.height,
         frameDepthMm: size.depth,
+        casingDepthMm: Math.min(68, Math.max(46, size.depth - 22)),
+        centerClosedLeafOnZ: true,
         zCenterMm: 0,
         hingeAt: 'start',
         swingSide: 'right',
