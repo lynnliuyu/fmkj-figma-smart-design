@@ -22,12 +22,15 @@ import {
 } from 'lucide-react'
 
 import { APP_NAME } from '@/lib/brand'
+import { rmbUpper } from '@/lib/contracts'
+import { demoQuoteNumber } from '@/lib/demo-print-docs'
 import {
   DESKTOP_DOWNLOADS_PATH,
   formatBytes,
   type DesktopAsset,
 } from '@/lib/desktop-release-shared'
 
+import { DemoPrintLinks } from './demo-print-links'
 import {
   AUTOMATION_SCRIPTS,
   DELIVERY_PACKAGE_ITEMS,
@@ -215,6 +218,10 @@ export function ProposalDrawer({
             </button>
           </div>
 
+          <div className="mt-3">
+            <DemoPrintLinks ecosystemId={ecosystemId} mode={quoteMode} />
+          </div>
+
           {/* 4 大标签页导航 */}
           <div
             role="tablist"
@@ -277,18 +284,25 @@ export function ProposalDrawer({
               </button>
             </div>
             <div className="text-left sm:text-right">
+              <p className={`font-mono text-[11px] ${textSecondary}`}>
+                {demoQuoteNumber(ecosystemId)}
+              </p>
               <span className={`text-[11px] ${textSecondary}`}>
                 {isBlankMode ? '集成商留白版' : `${plan.shortName} · 单方约 ¥${pricePerSqm}/m²`}
               </span>
               <div className={`text-[15px] font-semibold tabular-nums ${accentText}`}>
                 {isBlankMode ? '待填入报价' : formatCny(grandTotal)}
               </div>
+              {!isBlankMode ? (
+                <p className={`text-[11px] ${textSecondary}`}>人民币大写 {rmbUpper(grandTotal)}</p>
+              ) : null}
             </div>
           </div>
 
           {/* ── TAB 1 · 选品与报价单 ── */}
           {activeTab === 'quote' && (
             <div data-slot="proposal-tab-quote" className="space-y-5">
+              <DemoPrintLinks ecosystemId={ecosystemId} mode={quoteMode} />
               {/* 双品牌生态切换卡片 */}
               <div
                 role="group"
@@ -904,6 +918,7 @@ export function ProposalDrawer({
           {/* ── TAB 4 · 十区点位档案 + 交付 4 件套 + 付款质保 + 专业桌面端 ── */}
           {activeTab === 'delivery' && (
             <div data-slot="proposal-tab-delivery" className="space-y-7">
+              <DemoPrintLinks ecosystemId={ecosystemId} mode={quoteMode} />
               {/* 4a. 十区空间点位档案（点击定位 3D 房间） */}
               <section aria-labelledby="drawer-rooms-heading">
                 <h3
