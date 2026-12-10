@@ -46,6 +46,7 @@ export type WhiteMaterialRole =
   | 'wall'
   | 'wallCutCap'
   | 'floor'
+  | 'floorWood'
   | 'floorWet'
   | 'plinth'
   | 'baseboard'

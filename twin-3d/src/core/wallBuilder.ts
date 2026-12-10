@@ -194,13 +194,17 @@ export function buildArchitecture(
   }
   const wallTrims = computeWallTrims(plan.walls, wallGeos, profiles);
 
-  // 1. 贴合户型真实轮廓的温润实心楼板
+  // 1. 贴合户型真实轮廓的 100% 实心三区精装楼板（公区暖灰大板岩板 / 卧室原木鱼骨拼 / 厨卫哑光灰石砖）
   const floorGroup = new THREE.Group();
   floorGroup.name = 'room_floors';
+  const roomFloorRoles: Record<string, FloorMaterialRole> = {};
   for (const room of plan.rooms) {
-    const mesh = buildRoomFloorSlab(room, materials);
+    const floorRole = resolveRoomFloorRole(room);
+    roomFloorRoles[room.id] = floorRole;
+    const mesh = buildRoomFloorSlab(room, materials, floorRole);
     if (mesh) floorGroup.add(mesh);
   }
+  floorGroup.userData = { roomFloorRoles };
 
   // 墙底托板：外墙与纤薄玻璃墙外沿齐平；内墙顶面铺同色地板，完美衔接房间缝隙
   for (const wall of plan.walls) {
@@ -343,9 +347,38 @@ export function buildArchitecture(
   };
 }
 
+export type FloorMaterialRole = 'floor' | 'floorWood' | 'floorWet';
+
+const WOOD_ROOM_ID_RE = /bedroom|study|multifunction|cloak/i;
+
+/**
+ * 按房间真实功能区精确分派三区精装实心楼板材质：
+ * - 湿区（isWetArea 或 bathroom / kitchen / balcony）→ floorWet（400×400mm 深雾灰哑光石砖）
+ * - 卧室与书房/多功能房（master_bedroom / bedroom / study，或非湿区匹配 bedroom|study|multifunction|cloak）→ floorWood（原木鱼骨拼地板）
+ * - 公区（living / dining / entry / hallway / 其余干区）→ floor（900×1800mm 暖灰大板柔光岩板）
+ */
+export function resolveRoomFloorRole(room: RoomSpec): FloorMaterialRole {
+  const isWet =
+    Boolean(room.isWetArea) ||
+    room.type === 'bathroom' ||
+    room.type === 'kitchen' ||
+    room.type === 'balcony';
+  if (isWet) return 'floorWet';
+
+  const isWoodZone =
+    room.type === 'master_bedroom' ||
+    room.type === 'bedroom' ||
+    room.type === 'study' ||
+    WOOD_ROOM_ID_RE.test(room.id);
+  if (isWoodZone) return 'floorWood';
+
+  return 'floor';
+}
+
 function buildRoomFloorSlab(
   room: RoomSpec,
-  materials: WhiteModelMaterials
+  materials: WhiteModelMaterials,
+  floorRole: FloorMaterialRole = resolveRoomFloorRole(room)
 ): THREE.Object3D | null {
   if (room.polygon.length < 3) return null;
   const shape = new THREE.Shape();
@@ -355,12 +388,7 @@ function buildRoomFloorSlab(
   });
   shape.closePath();
 
-  const isWet =
-    room.isWetArea ||
-    room.type === 'bathroom' ||
-    room.type === 'kitchen' ||
-    room.type === 'balcony';
-  const topMat = materials.get(isWet ? 'floorWet' : 'floor');
+  const topMat = materials.get(floorRole);
   const elevMm = room.floorElevationMm ?? 0;
   const totalDepthMm = SLAB_THICKNESS_MM + elevMm;
 
@@ -374,6 +402,7 @@ function buildRoomFloorSlab(
   mesh.receiveShadow = true;
   mesh.castShadow = false;
   mesh.name = `floor_${room.id}`;
+  mesh.userData = { roomId: room.id, floorRole };
   return mesh;
 }
 

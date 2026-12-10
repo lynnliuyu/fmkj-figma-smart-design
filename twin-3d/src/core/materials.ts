@@ -6,6 +6,7 @@ interface ThemePalette {
   wallGlass: number;
   wallSheen: number;
   floor: number;
+  floorWood: number;
   floorWet: number;
   plinth: number;
   baseboard: number;
@@ -49,7 +50,8 @@ interface ThemePalette {
 
 /**
  * 建筑渲染级全屋独立品类材质体系（每类资产均拥有专属配色、肌理与 PBR 质感，不再一池混用）：
- * 1. 建筑地面 & 台基 (floor / floorWet / baseboard / plinth)：暖米灰微水泥大板 vs 冷雾灰岩厨卫砖
+ * 1. 建筑地面 & 台基 (floor / floorWood / floorWet / baseboard / plinth)：
+ *    100% 实心三区精装 PBR 地板（900×1800mm 暖灰大板柔光岩板 / 45° 暖橡木鱼骨拼 / 400×400mm 深雾灰哑光石砖）
  * 2. 墙体与门扇 (wall)：纤薄中性磨砂烟熏玻璃，门墙完全统一
  * 3. 窗框双色区分 (windowFrame / windowFrameUtility)：客卧落地窗香槟古铜铝 vs 厨卫功能窗哑光枪灰铝
  * 4. 吸顶灯 / 餐厅吊灯 (lightingMetal / lightingDiffuser)：拉丝香槟暖金 + 按房间独立亮灭色温柔光灯罩
@@ -67,10 +69,11 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     wallSolid: 0x9c9ea4,
     wallGlass: 0x3b404a,
     wallSheen: 0x7c8696,
-    floor: 0x2d2c2b,
-    floorWet: 0x262a30,
-    plinth: 0x191a1d,
-    baseboard: 0x252629,
+    floor: 0x625d56,
+    floorWood: 0x7a624c,
+    floorWet: 0x4c515a,
+    plinth: 0x1e2024,
+    baseboard: 0x353330,
     // 窗框：落地/飘窗深烟熏钛灰铝 vs 厨卫功能窗浅阳极银铝
     windowFrame: 0x363a40,
     windowFrameUtility: 0x626770,
@@ -117,8 +120,9 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     wallSolid: 0xdcdde0,
     wallGlass: 0xb5b7bc,
     wallSheen: 0xf7f8fa,
-    floor: 0x82817e,
-    floorWet: 0x6d7279,
+    floor: 0xb6b2aa,
+    floorWood: 0xb09679,
+    floorWet: 0x868c94,
     plinth: 0x47494d,
     baseboard: 0x636362,
     windowFrame: 0x545960,
@@ -162,8 +166,9 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     wallSolid: 0xe3e4e6,
     wallGlass: 0xc2c4c8,
     wallSheen: 0xffffff,
-    floor: 0x8c8b88,
-    floorWet: 0x787e86,
+    floor: 0xc9c4bb,
+    floorWood: 0xc2a482,
+    floorWet: 0x969ba3,
     plinth: 0x515358,
     baseboard: 0x6e6d6b,
     windowFrame: 0x52575e,
@@ -207,8 +212,9 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     wallSolid: 0xd8d0c7,
     wallGlass: 0xb9aba0,
     wallSheen: 0xfff0dc,
-    floor: 0x685f57,
-    floorWet: 0x545250,
+    floor: 0xc4b5a2,
+    floorWood: 0xc49c74,
+    floorWet: 0x8e867e,
     plinth: 0x292421,
     baseboard: 0x4e4742,
     windowFrame: 0x4d4a49,
@@ -253,114 +259,582 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
 const MEP_HIGHLIGHT_COLOR = 0x38bdf8;
 const MEP_HIGHLIGHT_EMISSIVE = 0x0284c7;
 
-/**
- * 程序化生成细腻建筑地面石材/微水泥贴图（Node/Vitest 下自动安全跳过）：
- * ExtrudeGeometry 顶面 UV 严格等于世界坐标米数，因而可直接按真实建筑模数无缝平铺：
- * - dry（客餐厅/卧室）：900mm 建筑大板微水泥/宽幅哑光石材，带细微颗粒与克制伸缩缝
- * - wet（厨卫/阳台）：400mm 哑光防滑石砖，清晰区分干湿区材质质感
- */
-function createArchitecturalFloorTexture(variant: 'dry' | 'wet'): THREE.CanvasTexture | null {
+interface FloorPbrTextureSet {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+}
+
+function createSeededRand(initialSeed: number): () => number {
+  let seed = initialSeed >>> 0;
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+function makeCanvasPair(size: number): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+} | null {
   if (typeof document === 'undefined') return null;
-  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+  return { canvas, ctx };
+}
 
-  // 基准浅暖中性底（乘法叠加 material.color，完美适配全部 4 种日照主题）
-  ctx.fillStyle = '#f2f1ee';
-  ctx.fillRect(0, 0, size, size);
-
-  // 确定性伪随机，保证每次渲染石材颗粒一致且无闪烁
-  let seed = variant === 'dry' ? 1337 : 4242;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-
-  if (variant === 'dry') {
-    // 2×2 建筑微水泥大板（每块约 600mm × 600mm，微弱砖块明暗差 + 细微石粉质感）
-    const tiles = 2;
-    const cell = size / tiles;
-    for (let gy = 0; gy < tiles; gy++) {
-      for (let gx = 0; gx < tiles; gx++) {
-        const delta = Math.round((rand() - 0.5) * 10);
-        const v = 240 + delta;
-        ctx.fillStyle = `rgb(${v}, ${v - 1}, ${v - 3})`;
-        ctx.fillRect(gx * cell, gy * cell, cell, cell);
-      }
-    }
-
-    // 柔和微水泥云纹与极细哑光矿物颗粒
-    for (let i = 0; i < 2400; i++) {
-      const x = rand() * size;
-      const y = rand() * size;
-      const r = 0.8 + rand() * 2.2;
-      const bright = rand() > 0.5;
-      ctx.fillStyle = bright ? 'rgba(255,255,255,0.032)' : 'rgba(95,90,84,0.035)';
-      ctx.fillRect(x, y, r, r);
-    }
-
-    // 极细建筑伸缩缝（低对比度，不抢软装主体）
-    ctx.strokeStyle = 'rgba(120, 115, 108, 0.24)';
-    ctx.lineWidth = 1.5;
-    for (let i = 0; i <= tiles; i++) {
-      const pos = i * cell;
-      ctx.beginPath();
-      ctx.moveTo(pos, 0);
-      ctx.lineTo(pos, size);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, pos);
-      ctx.lineTo(size, pos);
-      ctx.stroke();
-    }
-  } else {
-    // 4×4 哑光防滑石砖（厨卫/阳台约 300mm × 300mm 细格地砖）
-    const tiles = 4;
-    const cell = size / tiles;
-    for (let gy = 0; gy < tiles; gy++) {
-      for (let gx = 0; gx < tiles; gx++) {
-        const delta = Math.round((rand() - 0.5) * 12);
-        const v = 236 + delta;
-        ctx.fillStyle = `rgb(${v}, ${v}, ${v - 1})`;
-        ctx.fillRect(gx * cell, gy * cell, cell, cell);
-      }
-    }
-
-    for (let i = 0; i < 2200; i++) {
-      const x = rand() * size;
-      const y = rand() * size;
-      const r = 0.8 + rand() * 1.8;
-      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(70,72,76,0.04)';
-      ctx.fillRect(x, y, r, r);
-    }
-
-    ctx.strokeStyle = 'rgba(105, 106, 110, 0.34)';
-    ctx.lineWidth = 2;
-    for (let i = 0; i <= tiles; i++) {
-      const pos = i * cell;
-      ctx.beginPath();
-      ctx.moveTo(pos, 0);
-      ctx.lineTo(pos, size);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, pos);
-      ctx.lineTo(size, pos);
-      ctx.stroke();
-    }
-  }
-
+function configureFloorCanvasTexture(
+  canvas: HTMLCanvasElement,
+  tileWorldMeters: number,
+  colorSpace: THREE.ColorSpace
+): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  // 每张 512px 贴图覆盖 1.2m × 1.2m 建筑地面（dry=600mm大板, wet=300mm方砖）
-  tex.repeat.set(1 / 1.2, 1 / 1.2);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.repeat.set(1 / tileWorldMeters, 1 / tileWorldMeters);
+  tex.colorSpace = colorSpace;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
+}
+
+function disposeFloorPbrSet(set: FloorPbrTextureSet | null): void {
+  if (!set) return;
+  set.map.dispose();
+  set.roughnessMap.dispose();
+  set.bumpMap.dispose();
+}
+
+/**
+ * 程序化生成公区「900×1800mm 温润暖灰大板柔光岩板」PBR 三通道贴图（Albedo + Roughness + Bump）：
+ * - 1024×1024 对应 3.6m×3.6m 真实建筑模数（2 列 × 4 行，半砖错缝 8 块独立 1800×900mm 大板）
+ * - 柔和意大利洞石/微水泥天然云纹 + 细腻矿物微粒 + 克制发丝级砖缝
+ * - roughnessMap 在 0.79–1.00 间微波动（乘以 material.roughness=0.48 呈现 0.38–0.48 丝绒柔光反射），
+ *   稳稳映出 2700K–3500K 暖光与家具实影；Node/Vitest 无 document 时安全返回 null。
+ */
+function createLargeSlabStonePbrTextures(): FloorPbrTextureSet | null {
+  const size = 1024;
+  const albedoPair = makeCanvasPair(size);
+  const roughPair = makeCanvasPair(size);
+  const bumpPair = makeCanvasPair(size);
+  if (!albedoPair || !roughPair || !bumpPair) return null;
+
+  const { canvas: aCanvas, ctx: aCtx } = albedoPair;
+  const { canvas: rCanvas, ctx: rCtx } = roughPair;
+  const { canvas: bCanvas, ctx: bCtx } = bumpPair;
+
+  aCtx.fillStyle = '#eeece8';
+  aCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(228, 228, 228)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(212, 212, 212)';
+  bCtx.fillRect(0, 0, size, size);
+
+  const cols = 2;
+  const rows = 4;
+  const slabW = size / cols; // 512px -> 1800mm
+  const slabH = size / rows; // 256px -> 900mm
+
+  const paintSlab = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    slabSeed: number
+  ) => {
+    const rand = createSeededRand(slabSeed);
+    const toneDelta = Math.round((rand() - 0.5) * 18);
+    const base = 236 + toneDelta;
+    const roughBase = 222 + Math.round((rand() - 0.5) * 20); // 212..232 (~0.831..0.910)
+    const bumpBase = 212 + Math.round((rand() - 0.5) * 12);
+
+    // Albedo 基底 + 柔和暖灰渐变
+    aCtx.save();
+    aCtx.beginPath();
+    aCtx.rect(x, y, w, h);
+    aCtx.clip();
+
+    const grad = aCtx.createLinearGradient(x, y, x + w, y + h);
+    grad.addColorStop(0, `rgb(${base + 3}, ${base + 1}, ${base - 2})`);
+    grad.addColorStop(0.5, `rgb(${base}, ${base - 1}, ${base - 4})`);
+    grad.addColorStop(1, `rgb(${base - 3}, ${base - 4}, ${base - 6})`);
+    aCtx.fillStyle = grad;
+    aCtx.fillRect(x, y, w, h);
+
+    // Roughness 基底
+    rCtx.save();
+    rCtx.beginPath();
+    rCtx.rect(x, y, w, h);
+    rCtx.clip();
+    rCtx.fillStyle = `rgb(${roughBase}, ${roughBase}, ${roughBase})`;
+    rCtx.fillRect(x, y, w, h);
+
+    // Bump 基底
+    bCtx.save();
+    bCtx.beginPath();
+    bCtx.rect(x, y, w, h);
+    bCtx.clip();
+    bCtx.fillStyle = `rgb(${bumpBase}, ${bumpBase}, ${bumpBase})`;
+    bCtx.fillRect(x, y, w, h);
+
+    // 天然洞石 / 微水泥大尺度柔和云纹
+    for (let c = 0; c < 11; c++) {
+      const cx = x + rand() * w;
+      const cy = y + rand() * h;
+      const rad = 55 + rand() * 115;
+      const bright = rand() > 0.45;
+      const aGrad = aCtx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+      aGrad.addColorStop(
+        0,
+        bright ? 'rgba(255, 253, 248, 0.115)' : 'rgba(128, 121, 111, 0.105)'
+      );
+      aGrad.addColorStop(1, 'rgba(236, 233, 228, 0)');
+      aCtx.fillStyle = aGrad;
+      aCtx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+
+      // 柔光微波动（云纹平滑处略润，哑光云斑略粗）
+      const rVal = bright ? 204 : 244;
+      const rGrad = rCtx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+      rGrad.addColorStop(0, `rgba(${rVal}, ${rVal}, ${rVal}, 0.34)`);
+      rGrad.addColorStop(1, `rgba(${roughBase}, ${roughBase}, ${roughBase}, 0)`);
+      rCtx.fillStyle = rGrad;
+      rCtx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+
+      const bVal = bright ? 224 : 198;
+      const bGrad = bCtx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+      bGrad.addColorStop(0, `rgba(${bVal}, ${bVal}, ${bVal}, 0.22)`);
+      bGrad.addColorStop(1, `rgba(${bumpBase}, ${bumpBase}, ${bumpBase}, 0)`);
+      bCtx.fillStyle = bGrad;
+      bCtx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+    }
+
+    // 柔和斜向意大利洞石羽状石脉
+    for (let v = 0; v < 6; v++) {
+      const startX = x - 20 + rand() * (w * 0.4);
+      const startY = y + rand() * h;
+      const veinAlpha = 0.065 + rand() * 0.075;
+      const lw = 1.4 + rand() * 2.6;
+
+      aCtx.strokeStyle =
+        rand() > 0.35
+          ? `rgba(148, 140, 130, ${veinAlpha})`
+          : `rgba(255, 252, 246, ${veinAlpha * 0.9})`;
+      aCtx.lineWidth = lw;
+      aCtx.beginPath();
+      let vx = startX;
+      let vy = startY;
+      aCtx.moveTo(vx, vy);
+      for (let s = 0; s < 5; s++) {
+        const cx1 = vx + w * (0.08 + rand() * 0.12);
+        const cy1 = vy + (rand() - 0.5) * 44;
+        vx += w * (0.16 + rand() * 0.14);
+        vy += (rand() - 0.45) * 42;
+        aCtx.quadraticCurveTo(cx1, cy1, vx, vy);
+      }
+      aCtx.stroke();
+    }
+
+    // 极微弱矿物颗粒（避免死平塑料感）
+    for (let i = 0; i < 420; i++) {
+      const px = x + rand() * w;
+      const py = y + rand() * h;
+      const pr = 0.9 + rand() * 1.8;
+      const bright = rand() > 0.5;
+      aCtx.fillStyle = bright
+        ? 'rgba(255, 254, 250, 0.042)'
+        : 'rgba(112, 106, 98, 0.044)';
+      aCtx.fillRect(px, py, pr, pr);
+      if (i % 3 === 0) {
+        bCtx.fillStyle = bright ? 'rgba(232,232,232,0.16)' : 'rgba(182,182,182,0.16)';
+        bCtx.fillRect(px, py, pr, pr);
+      }
+    }
+
+    aCtx.restore();
+    rCtx.restore();
+    bCtx.restore();
+  };
+
+  for (let row = 0; row < rows; row++) {
+    const y = row * slabH;
+    const isStaggered = row % 2 === 1;
+    if (!isStaggered) {
+      for (let col = 0; col < cols; col++) {
+        paintSlab(col * slabW, y, slabW, slabH, 1337 + row * 97 + col * 31);
+      }
+    } else {
+      // 半砖错缝：跨 x=0/1024 边界无缝绘制（左右两半使用同一 slabSeed 保证 100% 像素连续）
+      const wrapSeed = 1337 + row * 97 + 19;
+      paintSlab(-slabW / 2, y, slabW, slabH, wrapSeed);
+      paintSlab(size - slabW / 2, y, slabW, slabH, wrapSeed);
+      paintSlab(slabW / 2, y, slabW, slabH, 1337 + row * 97 + 53);
+    }
+  }
+
+  // 精致发丝级 900×1800mm 大板砖缝（低对比度柔和微水泥填缝 + 细腻凹槽高度与哑光粗糙度）
+  const strokeGrout = (
+    ctx: CanvasRenderingContext2D,
+    color: string,
+    width: number
+  ) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    for (let row = 0; row <= rows; row++) {
+      const y = row * slabH;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(size, y);
+      ctx.stroke();
+    }
+    for (let row = 0; row < rows; row++) {
+      const y0 = row * slabH;
+      const y1 = y0 + slabH;
+      const xs = row % 2 === 0 ? [0, slabW, size] : [slabW / 2, slabW * 1.5];
+      for (const gx of xs) {
+        ctx.beginPath();
+        ctx.moveTo(gx, y0);
+        ctx.lineTo(gx, y1);
+        ctx.stroke();
+      }
+    }
+  };
+
+  strokeGrout(aCtx, 'rgba(110, 102, 92, 0.46)', 2.4);
+  strokeGrout(rCtx, 'rgb(255, 255, 255)', 3.4);
+  strokeGrout(bCtx, 'rgb(84, 84, 84)', 2.8);
+
+  return {
+    map: configureFloorCanvasTexture(aCanvas, 3.6, THREE.SRGBColorSpace),
+    roughnessMap: configureFloorCanvasTexture(rCanvas, 3.6, THREE.NoColorSpace),
+    bumpMap: configureFloorCanvasTexture(bCanvas, 3.6, THREE.NoColorSpace),
+  };
+}
+
+/**
+ * 程序化生成卧室与多功能房「45° 暖橡木 / 浅烟熏原木鱼骨拼（Herringbone / French Chevron）地板」PBR 三通道贴图：
+ * - 1024×1024 覆盖 1.2m×1.2m 真实建筑尺度（4 列 × 8 行 = 32 块独立 106mm×424mm 45° 鱼骨拼原木板）
+ * - 上下左右边界 100% 周期无缝衔接，每块木板独立明暗微差、沿木板 ±45° 走向的真实橡木纤维纹理与微倒角 V 型拼缝
+ * - roughnessMap 配合 material.roughness=0.56，木纹顺光微润、倒角拼缝哑光收口；bumpMap 刻画木纹与拼缝凹凸
+ */
+function createHerringboneWoodPbrTextures(): FloorPbrTextureSet | null {
+  const size = 1024;
+  const albedoPair = makeCanvasPair(size);
+  const roughPair = makeCanvasPair(size);
+  const bumpPair = makeCanvasPair(size);
+  if (!albedoPair || !roughPair || !bumpPair) return null;
+
+  const { canvas: aCanvas, ctx: aCtx } = albedoPair;
+  const { canvas: rCanvas, ctx: rCtx } = roughPair;
+  const { canvas: bCanvas, ctx: bCtx } = bumpPair;
+
+  aCtx.fillStyle = '#e7dfd4';
+  aCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(226, 226, 226)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(208, 208, 208)';
+  bCtx.fillRect(0, 0, size, size);
+
+  const cols = 4; // 2 组完整 V 型鱼骨拼，每组 600mm 宽
+  const rows = 8; // 垂直节距 150mm -> 单板垂宽 ~106mm、长度 ~424mm
+  const colW = size / cols; // 256px
+  const rowH = size / rows; // 128px
+  const plankLen = Math.SQRT2 * colW + 24;
+  const plankWidth = rowH / Math.SQRT2 + 12;
+
+  const tracePlankPath = (
+    ctx: CanvasRenderingContext2D,
+    col: number,
+    row: number
+  ) => {
+    const x0 = col * colW;
+    const x1 = x0 + colW;
+    const y0 = row * rowH;
+    const isEven = col % 2 === 0;
+    ctx.beginPath();
+    if (isEven) {
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y0 + colW);
+      ctx.lineTo(x1, y0 + colW + rowH);
+      ctx.lineTo(x0, y0 + rowH);
+    } else {
+      ctx.moveTo(x0, y0 + colW);
+      ctx.lineTo(x1, y0);
+      ctx.lineTo(x1, y0 + rowH);
+      ctx.lineTo(x0, y0 + colW + rowH);
+    }
+    ctx.closePath();
+  };
+
+  for (let col = 0; col < cols; col++) {
+    const x0 = col * colW;
+    const isEven = col % 2 === 0;
+    const angle = isEven ? Math.PI / 4 : -Math.PI / 4;
+
+    // 纵向扩画 [-2 .. rows+1]，并以 canonicalRow 取模保证 y=0 与 y=1024 像素级无缝闭合
+    for (let row = -2; row <= rows + 1; row++) {
+      const canonicalRow = ((row % rows) + rows) % rows;
+      const rand = createSeededRand(5821 + col * 389 + canonicalRow * 73);
+
+      const cx = x0 + colW * 0.5;
+      const cy = row * rowH + colW * 0.5 + rowH * 0.5;
+
+      // 每块原木板自然色差（让鱼骨拼几何节奏在全景与近景均一眼可辨）
+      const shadeShift = Math.round((rand() - 0.5) * 34);
+      const rTone = Math.min(252, Math.max(202, 235 + shadeShift));
+      const gTone = Math.min(246, Math.max(194, 228 + Math.round(shadeShift * 0.94)));
+      const bTone = Math.min(238, Math.max(182, 217 + Math.round(shadeShift * 0.86)));
+
+      const roughBase = 212 + Math.round((rand() - 0.5) * 26); // 199..225 (~0.78..0.88)
+      const bumpBase = 208 + Math.round((rand() - 0.5) * 14);
+
+      // 1) Albedo 木板基底 + 顺纹木纤维
+      aCtx.save();
+      tracePlankPath(aCtx, col, row);
+      aCtx.clip();
+      aCtx.translate(cx, cy);
+      aCtx.rotate(angle);
+
+      const plankGrad = aCtx.createLinearGradient(-plankLen / 2, 0, plankLen / 2, 0);
+      plankGrad.addColorStop(0, `rgb(${rTone - 5}, ${gTone - 5}, ${bTone - 6})`);
+      plankGrad.addColorStop(0.5, `rgb(${rTone + 4}, ${gTone + 3}, ${bTone + 2})`);
+      plankGrad.addColorStop(1, `rgb(${rTone - 4}, ${gTone - 4}, ${bTone - 5})`);
+      aCtx.fillStyle = plankGrad;
+      aCtx.fillRect(-plankLen / 2, -plankWidth / 2, plankLen, plankWidth);
+
+      // Roughness 与 Bump 同样裁切并旋转到木板主轴
+      rCtx.save();
+      tracePlankPath(rCtx, col, row);
+      rCtx.clip();
+      rCtx.translate(cx, cy);
+      rCtx.rotate(angle);
+      rCtx.fillStyle = `rgb(${roughBase}, ${roughBase}, ${roughBase})`;
+      rCtx.fillRect(-plankLen / 2, -plankWidth / 2, plankLen, plankWidth);
+
+      bCtx.save();
+      tracePlankPath(bCtx, col, row);
+      bCtx.clip();
+      bCtx.translate(cx, cy);
+      bCtx.rotate(angle);
+      bCtx.fillStyle = `rgb(${bumpBase}, ${bumpBase}, ${bumpBase})`;
+      bCtx.fillRect(-plankLen / 2, -plankWidth / 2, plankLen, plankWidth);
+
+      // 细腻橡木年轮与纤维纹理（严格顺木板长度延伸）
+      const grainLines = 18 + Math.floor(rand() * 8);
+      for (let g = 0; g < grainLines; g++) {
+        const gy = -plankWidth * 0.46 + (g / grainLines) * (plankWidth * 0.92) + (rand() - 0.5) * 4;
+        const amp = 1.4 + rand() * 3.8;
+        const freq = 0.012 + rand() * 0.015;
+        const phase = rand() * Math.PI * 2;
+        const darkGrain = rand() > 0.28;
+        const alpha = darkGrain ? 0.07 + rand() * 0.11 : 0.045 + rand() * 0.06;
+        const lw = 0.8 + rand() * 1.9;
+
+        const drawFiber = (ctx: CanvasRenderingContext2D) => {
+          ctx.beginPath();
+          for (let lx = -plankLen / 2; lx <= plankLen / 2; lx += 24) {
+            const ly = gy + Math.sin(lx * freq + phase) * amp;
+            if (lx === -plankLen / 2) ctx.moveTo(lx, ly);
+            else ctx.lineTo(lx, ly);
+          }
+          ctx.stroke();
+        };
+
+        aCtx.strokeStyle = darkGrain
+          ? `rgba(116, 88, 62, ${alpha})`
+          : `rgba(255, 248, 236, ${alpha})`;
+        aCtx.lineWidth = lw;
+        drawFiber(aCtx);
+
+        // 木纹处柔光微变（亮丝略柔光，深导管略哑）
+        rCtx.strokeStyle = darkGrain
+          ? `rgba(242, 242, 242, ${alpha * 1.6})`
+          : `rgba(196, 196, 196, ${alpha * 1.8})`;
+        rCtx.lineWidth = lw * 1.15;
+        drawFiber(rCtx);
+
+        bCtx.strokeStyle = darkGrain
+          ? `rgba(176, 176, 176, ${alpha * 2.2})`
+          : `rgba(232, 232, 232, ${alpha * 1.6})`;
+        bCtx.lineWidth = lw;
+        drawFiber(bCtx);
+      }
+
+      // 细微橡木导管与木射线短纹
+      for (let p = 0; p < 34; p++) {
+        const px = (rand() - 0.5) * plankLen * 0.92;
+        const py = (rand() - 0.5) * plankWidth * 0.86;
+        const pw = 6 + rand() * 14;
+        aCtx.fillStyle =
+          rand() > 0.4 ? 'rgba(108, 82, 58, 0.08)' : 'rgba(255, 246, 232, 0.055)';
+        aCtx.fillRect(px, py, pw, 1.1);
+      }
+
+      aCtx.restore();
+      rCtx.restore();
+      bCtx.restore();
+
+      // 2) 极细微倒角拼缝（V-Bevel）：明确勾勒鱼骨拼每块木板的边界立体感
+      tracePlankPath(aCtx, col, row);
+      aCtx.strokeStyle = 'rgba(78, 58, 40, 0.54)';
+      aCtx.lineWidth = 2.4;
+      aCtx.stroke();
+
+      tracePlankPath(rCtx, col, row);
+      rCtx.strokeStyle = 'rgb(255, 255, 255)';
+      rCtx.lineWidth = 3.2;
+      rCtx.stroke();
+
+      tracePlankPath(bCtx, col, row);
+      bCtx.strokeStyle = 'rgb(74, 74, 74)';
+      bCtx.lineWidth = 3.0;
+      bCtx.stroke();
+    }
+  }
+
+  return {
+    map: configureFloorCanvasTexture(aCanvas, 1.2, THREE.SRGBColorSpace),
+    roughnessMap: configureFloorCanvasTexture(rCanvas, 1.2, THREE.NoColorSpace),
+    bumpMap: configureFloorCanvasTexture(bCanvas, 1.2, THREE.NoColorSpace),
+  };
+}
+
+/**
+ * 程序化生成厨卫「400×400mm 深雾灰防滑哑光石砖」PBR 三通道贴图：
+ * - 512×512 覆盖 1.6m×1.6m（4×4 = 16 块精准 400mm×400mm 方砖）
+ * - 轻微天然页岩脉络 + 防滑细砂肌理 + 清晰规整砖缝，与公区 900×1800 大板和卧室鱼骨拼形成三级清晰区分
+ */
+function createWetStoneTilePbrTextures(): FloorPbrTextureSet | null {
+  const size = 512;
+  const albedoPair = makeCanvasPair(size);
+  const roughPair = makeCanvasPair(size);
+  const bumpPair = makeCanvasPair(size);
+  if (!albedoPair || !roughPair || !bumpPair) return null;
+
+  const { canvas: aCanvas, ctx: aCtx } = albedoPair;
+  const { canvas: rCanvas, ctx: rCtx } = roughPair;
+  const { canvas: bCanvas, ctx: bCtx } = bumpPair;
+
+  aCtx.fillStyle = '#e8eaed';
+  aCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(236, 236, 236)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(210, 210, 210)';
+  bCtx.fillRect(0, 0, size, size);
+
+  const tiles = 4;
+  const cell = size / tiles; // 128px -> 400mm
+
+  for (let gy = 0; gy < tiles; gy++) {
+    for (let gx = 0; gx < tiles; gx++) {
+      const rand = createSeededRand(4242 + gy * 131 + gx * 43);
+      const x = gx * cell;
+      const y = gy * cell;
+      const v = 232 + Math.round((rand() - 0.5) * 18);
+      const rVal = 228 + Math.round((rand() - 0.5) * 18);
+      const bVal = 208 + Math.round((rand() - 0.5) * 12);
+
+      aCtx.save();
+      aCtx.beginPath();
+      aCtx.rect(x, y, cell, cell);
+      aCtx.clip();
+      aCtx.fillStyle = `rgb(${v - 1}, ${v}, ${v + 2})`;
+      aCtx.fillRect(x, y, cell, cell);
+
+      rCtx.save();
+      rCtx.beginPath();
+      rCtx.rect(x, y, cell, cell);
+      rCtx.clip();
+      rCtx.fillStyle = `rgb(${rVal}, ${rVal}, ${rVal})`;
+      rCtx.fillRect(x, y, cell, cell);
+
+      bCtx.save();
+      bCtx.beginPath();
+      bCtx.rect(x, y, cell, cell);
+      bCtx.clip();
+      bCtx.fillStyle = `rgb(${bVal}, ${bVal}, ${bVal})`;
+      bCtx.fillRect(x, y, cell, cell);
+
+      // 轻微天然岩板脉络
+      for (let m = 0; m < 3; m++) {
+        aCtx.strokeStyle =
+          rand() > 0.4
+            ? `rgba(118, 124, 134, ${0.06 + rand() * 0.06})`
+            : `rgba(255, 255, 255, ${0.04 + rand() * 0.04})`;
+        aCtx.lineWidth = 0.9 + rand() * 1.4;
+        aCtx.beginPath();
+        const sx = x + rand() * cell;
+        const sy = y + rand() * cell;
+        aCtx.moveTo(sx, sy);
+        aCtx.quadraticCurveTo(
+          x + rand() * cell,
+          y + rand() * cell,
+          x + rand() * cell,
+          y + rand() * cell
+        );
+        aCtx.stroke();
+      }
+
+      // 防滑哑光细砂微粒
+      for (let i = 0; i < 165; i++) {
+        const px = x + rand() * cell;
+        const py = y + rand() * cell;
+        const pr = 0.8 + rand() * 1.4;
+        const bright = rand() > 0.5;
+        aCtx.fillStyle = bright
+          ? 'rgba(255, 255, 255, 0.042)'
+          : 'rgba(68, 74, 82, 0.055)';
+        aCtx.fillRect(px, py, pr, pr);
+
+        rCtx.fillStyle = bright
+          ? 'rgba(222, 222, 222, 0.25)'
+          : 'rgba(248, 248, 248, 0.28)';
+        rCtx.fillRect(px, py, pr, pr);
+
+        bCtx.fillStyle = bright
+          ? 'rgba(232, 232, 232, 0.24)'
+          : 'rgba(176, 176, 176, 0.26)';
+        bCtx.fillRect(px, py, pr, pr);
+      }
+
+      aCtx.restore();
+      rCtx.restore();
+      bCtx.restore();
+    }
+  }
+
+  // 清晰规整的 400×400mm 哑光石砖砖缝
+  const strokeWetGrid = (
+    ctx: CanvasRenderingContext2D,
+    color: string,
+    width: number
+  ) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    for (let i = 0; i <= tiles; i++) {
+      const pos = i * cell;
+      ctx.beginPath();
+      ctx.moveTo(pos, 0);
+      ctx.lineTo(pos, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, pos);
+      ctx.lineTo(size, pos);
+      ctx.stroke();
+    }
+  };
+
+  strokeWetGrid(aCtx, 'rgba(84, 90, 98, 0.52)', 2.4);
+  strokeWetGrid(rCtx, 'rgb(255, 255, 255)', 3.2);
+  strokeWetGrid(bCtx, 'rgb(76, 76, 76)', 2.8);
+
+  return {
+    map: configureFloorCanvasTexture(aCanvas, 1.6, THREE.SRGBColorSpace),
+    roughnessMap: configureFloorCanvasTexture(rCanvas, 1.6, THREE.NoColorSpace),
+    bumpMap: configureFloorCanvasTexture(bCanvas, 1.6, THREE.NoColorSpace),
+  };
 }
 
 /** 程序化生成细腻地毯编织肌理贴图（Node 环境下安全跳过） */
@@ -732,27 +1206,67 @@ export function createWhiteModelMaterials(
     depthWrite: false,
   });
 
-  const floorDryTex = createArchitecturalFloorTexture('dry');
-  const floorWetTex = createArchitecturalFloorTexture('wet');
+  const floorDrySet = createLargeSlabStonePbrTextures();
+  const floorWoodSet = createHerringboneWoodPbrTextures();
+  const floorWetSet = createWetStoneTilePbrTextures();
 
+  // 三区实心精装地板：在任何主题与透视墙混合值下恒保持 transparent=false / opacity=1 / depthWrite=true
   const floorMat = new THREE.MeshStandardMaterial({
     color: p.floor,
-    ...(floorDryTex ? { map: floorDryTex } : {}),
-    roughness: 0.84,
+    ...(floorDrySet
+      ? {
+          map: floorDrySet.map,
+          roughnessMap: floorDrySet.roughnessMap,
+          bumpMap: floorDrySet.bumpMap,
+          bumpScale: 0.008,
+        }
+      : {}),
+    roughness: 0.48,
+    metalness: 0.03,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
+  });
+
+  const floorWoodMat = new THREE.MeshStandardMaterial({
+    color: p.floorWood,
+    ...(floorWoodSet
+      ? {
+          map: floorWoodSet.map,
+          roughnessMap: floorWoodSet.roughnessMap,
+          bumpMap: floorWoodSet.bumpMap,
+          bumpScale: 0.012,
+        }
+      : {}),
+    roughness: 0.56,
     metalness: 0.02,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
   });
 
   const floorWetMat = new THREE.MeshStandardMaterial({
     color: p.floorWet,
-    ...(floorWetTex ? { map: floorWetTex } : {}),
-    roughness: 0.72,
-    metalness: 0.04,
+    ...(floorWetSet
+      ? {
+          map: floorWetSet.map,
+          roughnessMap: floorWetSet.roughnessMap,
+          bumpMap: floorWetSet.bumpMap,
+          bumpScale: 0.014,
+        }
+      : {}),
+    roughness: 0.66,
+    metalness: 0.03,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
   });
 
   const map: Record<WhiteMaterialRole, THREE.Material> = {
     wall: wallMat,
     wallCutCap: wallMat,
     floor: floorMat,
+    floorWood: floorWoodMat,
     floorWet: floorWetMat,
     plinth: makeStd(p.plinth, 0.86, 0.03),
     baseboard: makeStd(p.baseboard, 0.82, 0.03),
@@ -937,6 +1451,13 @@ export function createWhiteModelMaterials(
     setFurnitureTranslucency('sofaPillow', 0.92);
     setFurnitureTranslucency('rugFabric', 0.94);
     setFurnitureTranslucency('stoneCounter', 0.92);
+
+    // 硬性不透明不变量：三区精装地板在任意透视墙混合值下恒为 100% 实心
+    for (const solidFloor of [floorMat, floorWoodMat, floorWetMat]) {
+      solidFloor.transparent = false;
+      solidFloor.opacity = 1;
+      solidFloor.depthWrite = true;
+    }
   };
 
   applyTranslucentState();
@@ -955,6 +1476,7 @@ export function createWhiteModelMaterials(
       currentTheme = theme;
       const next = PALETTES[theme];
       (map.floor as THREE.MeshStandardMaterial).color.setHex(next.floor);
+      (map.floorWood as THREE.MeshStandardMaterial).color.setHex(next.floorWood);
       (map.floorWet as THREE.MeshStandardMaterial).color.setHex(next.floorWet);
       (map.plinth as THREE.MeshStandardMaterial).color.setHex(next.plinth);
       (map.baseboard as THREE.MeshStandardMaterial).color.setHex(next.baseboard);
@@ -1008,8 +1530,9 @@ export function createWhiteModelMaterials(
     dispose() {
       const unique = new Set<THREE.Material>(Object.values(map));
       unique.forEach((m) => m.dispose());
-      floorDryTex?.dispose();
-      floorWetTex?.dispose();
+      disposeFloorPbrSet(floorDrySet);
+      disposeFloorPbrSet(floorWoodSet);
+      disposeFloorPbrSet(floorWetSet);
       rugTex?.dispose();
       stoneTex?.dispose();
       edgeLine.dispose();
