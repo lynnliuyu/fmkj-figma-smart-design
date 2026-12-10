@@ -66,6 +66,43 @@ export const coreAiSpec: PluginAiSpec = {
   ],
   tools: [
     {
+      name: 'standardize_floorplan',
+      title: '标准化户型底图',
+      description:
+        '把当前项目的已上传户型图转换成标准白底图，保留原图与点位坐标。服务自行预扣积分（默认 2 积分）并在失败时全额退还。',
+      permissions: ['projects:write', 'point-map:write', 'images:generate'],
+      creditCost: 0,
+      scope: 'project',
+      mutates: true,
+      parameters: {
+        type: 'object',
+        properties: { sheetId: { type: 'string', description: '指定当前项目的一张图纸，可省略' } },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: 'generate_twin_3d',
+      title: '生成项目 3D 空间',
+      description:
+        '从当前项目已标准化的户型底图生成并保存 3D 空间。服务检查余额、预扣积分（默认 80 积分）、阻止重复生成并在失败时全额退还。',
+      permissions: ['projects:write', 'point-map:read'],
+      creditCost: 0,
+      scope: 'project',
+      mutates: true,
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    {
+      name: 'generate_project_automation_scripts',
+      title: '生成项目自动化剧本',
+      description:
+        '读取当前项目已有 3D 空间与房间设备，生成可在项目 3D 和分享页中查看的演示剧本，无额外积分费用。',
+      permissions: ['projects:read', 'point-map:read'],
+      creditCost: 0,
+      scope: 'project',
+      mutates: false,
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    {
       name: 'list_projects',
       title: '项目查询',
       description:

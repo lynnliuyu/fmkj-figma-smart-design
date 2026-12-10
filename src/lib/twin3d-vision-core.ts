@@ -20,7 +20,9 @@ import {
   resolveTwin3dOpeningType,
   resolveTwin3dWallType,
   SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS,
+  TWIN3D_GLB_FURNISHING_IDS,
 } from '@/lib/twin3d-assets'
+import { furnishEmptyTwin3dRooms, pointInTwin3dPolygon } from '@/lib/twin3d-furnishing-fallback'
 import {
   hasForbiddenShellCommerceData,
   normalizeTwin3dShell,
@@ -280,6 +282,7 @@ const COMPACT_SCHEMA_EXAMPLE = JSON.stringify({
   ],
   openings: [
     { id: 'OP_1', wallId: 'W_1', type: 'standard_window', offsetAlongWall: 2400, width: 1800 },
+    { id: 'OP_2', wallId: 'W_1', type: 'entry_door', offsetAlongWall: 5100, width: 1000 },
   ],
   rooms: [
     {
@@ -343,9 +346,11 @@ export function buildTwin3dVisionPrompt(opts: {
     '2. outerBoundsNorm（{west, east, north, south} 0~1 比例）必须严格贴合原图有效建筑与庭院外边界的真实像素占框：即使横屏图纸上画的是竖长狭窄别墅或周围存在较大留白，也必须如实给出实际偏窄跨度（如 west=0.31, east=0.69），严禁使用 0.06~0.94 等粗略默认框；所有毫米坐标以该外框西北角为 [0, 0]，X 向东增大，Y 向南增大。',
     '3. 墙体完整性要求：外墙与承重分隔墙完整闭合（exterior/interior/partition）；庭院围墙、露台栏板与矮隔断必须用 type="half" 并给出合理矮墙高度（height=900~1200）；切勿漏掉卫生间（主卫/公卫）、书房、衣帽间、储藏室、楼梯间与车库的内部隔墙。',
     '4. openings 必须用 wallId（指向 walls[].id）与 offsetAlongWall（洞口中心距墙 start 的 mm 距离），勿写 start/end 或 wall_id；type 只能取 entry_door|interior_door|sliding_door|archway|standard_window|bay_window|floor_window。',
+    '住宅主入口必须用 entry_door 标注，便于引擎绑定入户门锁；室内房门、阳台门和院门按各自类型，勿猜测图上没有的门洞。',
     `5. rooms[].type 只能取 ${Array.from(ALLOWED_ROOM_TYPES).join('|')}；furniture[].assetId 只能取 ${SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS.join(', ')}，且必须使用 placement 对象（不要扁平写 position）。`,
     '6. 场景空间硬软装按图纸真实放置：楼梯间优先放 staircase_straight / staircase_u_shape；庭院或露台摆放 courtyard_tree、pergola_slatted、outdoor_table_round、patio_lounge_chair；车库放置 car_sedan；厨房中岛/吧台用 kitchen_island 配 bar_stool；圆桌餐厅放 dining_table_round；卫浴按图放 bathtub、double_vanity；卧室放 dressing_table；客厅茶室可补充 floor_lamp、tea_table；玄关放置 shoe_bench。',
-    '7. 严禁输出 metadata、structural_columns、ceiling_features、smart_devices_observed、points、products、sku、unitPrice 或任何解释文本。',
+    `7. 默认 lightingDesignMode="no_main_light"。对图中确有的家具优先选用精模 ${TWIN3D_GLB_FURNISHING_IDS.join(', ')}；开关、照明点位、传感器与窗帘电轨等设备由点位图提供。`,
+    '8. 严禁输出 metadata、structural_columns、ceiling_features、smart_devices_observed、points、products、sku、unitPrice 或任何解释文本。',
     `唯一允许的返回 JSON 结构示例（请保持同样精简的 camelCase 格式）：${COMPACT_SCHEMA_EXAMPLE}`,
   )
   return lines.join('\n')
@@ -371,17 +376,6 @@ function parsePoint2Mm(raw: unknown, unitScale = 1): Twin3dVec2Mm | null {
 
 function scaleDim(val: number | null, unitScale: number): number | null {
   return val === null ? null : val * unitScale
-}
-
-function pointInPolygon(x: number, y: number, poly: readonly Twin3dVec2Mm[]): boolean {
-  let inside = false
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i]
-    const [xj, yj] = poly[j]
-    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi
-    if (intersect) inside = !inside
-  }
-  return inside
 }
 
 type WallMeasure = {
@@ -711,7 +705,15 @@ function parseOpeningSpecs(
     const wallId = String(o.wallId ?? o.wall_id ?? '').trim()
     const wm = wallMeasureMap.get(wallId)
     if (!wm) continue
-    const type = resolveTwin3dOpeningType(o.type)
+    const openingType = resolveTwin3dOpeningType(o.type)
+    const entryLabel = [o.id, o.name, o.label].some(
+      (value) =>
+        typeof value === 'string' &&
+        /入户门|入户大门|户门|(?:^|[_ -])(?:front|main|entry|entrance)[_ -]door(?:$|[_ -])|(?:^|[_ -])door[_ -](?:front|main|entry|entrance)(?:$|[_ -])/i.test(
+          value,
+        ),
+    )
+    const type = openingType === 'interior_door' && entryLabel ? 'entry_door' : openingType
     if (!type) continue
 
     let rawOffset = scaleDim(finiteNum(o.offsetAlongWall ?? o.offset_along_wall), unitScale)
@@ -935,7 +937,7 @@ export function parseAndAlignTwin3dVisionResult(
         (vr, vi) =>
           !matchedVisionIndices.has(vi) &&
           (vr.name === area.name ||
-            pointInPolygon(expectedCenter[0], expectedCenter[1], vr.polygon)),
+            pointInTwin3dPolygon(expectedCenter[0], expectedCenter[1], vr.polygon)),
       )
     }
 
@@ -943,7 +945,11 @@ export function parseAndAlignTwin3dVisionResult(
     if (idx >= 0) {
       matchedVisionIndices.add(idx)
       const matched = visionRooms[idx]
-      const containsExpected = pointInPolygon(expectedCenter[0], expectedCenter[1], matched.polygon)
+      const containsExpected = pointInTwin3dPolygon(
+        expectedCenter[0],
+        expectedCenter[1],
+        matched.polygon,
+      )
       usedRoomIds.add(area.id)
       roomIdRemap.set(matched.id, area.id)
       rooms.push({
@@ -1029,17 +1035,16 @@ export function parseAndAlignTwin3dVisionResult(
       dependsOn: placement.mode === 'relative_to' ? placement.targetItemId : undefined,
     })
   }
-  const furniture: Twin3dFurnitureSpec[] = stagedFurniture
+  const visionFurniture = stagedFurniture
     .filter(
       ({ item, dependsOn }) =>
         !dependsOn || (dependsOn !== item.id && acceptedItemIds.has(dependsOn)),
     )
     .map(({ item }) => item)
 
+  const furniture = furnishEmptyTwin3dRooms(rooms, walls, openings, visionFurniture)
   const lightingDesignMode =
-    raw.lightingDesignMode === 'main_light' || raw.lightingDesignMode === 'no_main_light'
-      ? raw.lightingDesignMode
-      : undefined
+    raw.lightingDesignMode === 'main_light' ? 'main_light' : 'no_main_light'
   const acDesignMode =
     raw.acDesignMode === 'central' || raw.acDesignMode === 'wall_split'
       ? raw.acDesignMode
@@ -1051,7 +1056,7 @@ export function parseAndAlignTwin3dVisionResult(
     openings,
     rooms,
     ...(furniture.length > 0 ? { furniture } : {}),
-    ...(lightingDesignMode ? { lightingDesignMode } : {}),
+    lightingDesignMode,
     ...(acDesignMode ? { acDesignMode } : {}),
   }
 

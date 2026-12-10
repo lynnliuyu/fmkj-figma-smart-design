@@ -20,6 +20,7 @@ import { compactScene, type StoredScene } from '@/lib/point-scene'
 import {
   resolveTwin3dFurnitureAssetId,
   SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS,
+  TWIN3D_GLB_FURNISHING_IDS,
 } from '@/lib/twin3d-assets'
 import { getTwin3dGenerateCost, TWIN_3D_GENERATE_DEFAULT_COST } from '@/lib/twin3d-credits'
 import {
@@ -36,6 +37,7 @@ import {
   type InspectedSheetArea,
 } from '@/lib/twin3d-vision'
 import { compileEeveeProjectToFloorPlan } from '../../twin-3d/src/eevee/pointMapCompiler'
+import { DEFAULT_STUDIO_VISUAL_CONFIG } from '../../twin-3d/src/core/assetCatalogConfig'
 import respPlan1 from './__fixtures__/twin3d-real-gemini/resp-plan1-3br.json'
 import respPlan2 from './__fixtures__/twin3d-real-gemini/resp-plan2-gy1f.json'
 import respPlan3 from './__fixtures__/twin3d-real-gemini/resp-plan3-gy2f.json'
@@ -71,6 +73,97 @@ function makeRealFloorplanScene(): StoredScene {
 }
 
 describe('twin3d-credits & twin3d-vision', () => {
+  it('覆盖引擎已登记及 #414 新增的精模，排除普通机电点位', () => {
+    expect(TWIN3D_GLB_FURNISHING_IDS).toHaveLength(20)
+    expect(TWIN3D_GLB_FURNISHING_IDS).toEqual(
+      expect.arrayContaining(Object.keys(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides)),
+    )
+    for (const assetId of [
+      'washer_dryer',
+      'ac_wall_indoor',
+      'air_purifier',
+      'dining_table',
+      'wardrobe',
+    ]) {
+      expect(resolveTwin3dFurnitureAssetId({ assetId })).toBe(assetId)
+    }
+    for (const assetId of [
+      'curtain_motor',
+      'downlight_fixture',
+      'smart_lock_hardware',
+      'sensor_water',
+    ]) {
+      expect(resolveTwin3dFurnitureAssetId({ assetId })).toBeNull()
+    }
+  })
+
+  it('保留原家具，在空房多边形内补全并为入户门保留净空', () => {
+    const roomPolygon = [
+      [0, 0],
+      [6000, 0],
+      [6000, 1800],
+      [3300, 1800],
+      [3300, 4600],
+      [0, 4600],
+    ]
+    const input = JSON.stringify({
+      walls: roomPolygon.map((start, index) => ({
+        id: `wall_${index}`,
+        start,
+        end: roomPolygon[(index + 1) % roomPolygon.length],
+        thickness: 240,
+      })),
+      openings: [
+        { id: 'door_main', wallId: 'wall_0', type: 'door', offsetAlongWall: 1500, width: 1000 },
+      ],
+      rooms: [
+        { id: 'living', name: '客厅', type: 'living', polygon: roomPolygon },
+        {
+          id: 'bath',
+          name: '卫浴',
+          type: 'bathroom',
+          polygon: [
+            [3400, 1900],
+            [6000, 1900],
+            [6000, 3900],
+            [3400, 3900],
+          ],
+        },
+      ],
+      furniture: [
+        {
+          id: 'vanity',
+          assetId: 'bathroom_vanity',
+          roomId: 'bath',
+          placement: { mode: 'world', position: [5200, 2600] },
+        },
+      ],
+    })
+    const options = { imageUrl: '/floorplan.png', sourceWidth: 600, sourceHeight: 460, areas: [] }
+    const shell = parseAndAlignTwin3dVisionResult(input, options)
+    expect(shell).toEqual(parseAndAlignTwin3dVisionResult(input, options))
+    expect(shell.lightingDesignMode).toBe('no_main_light')
+    expect(shell.openings[0].type).toBe('entry_door')
+    expect(shell.furniture?.filter(({ roomId }) => roomId === 'bath').map(({ id }) => id)).toEqual([
+      'vanity',
+    ])
+    const fallback = shell.furniture?.filter(({ roomId }) => roomId === 'living') ?? []
+    expect(fallback.length).toBeGreaterThan(0)
+    for (const { placement, size } of fallback) {
+      expect(placement.mode).toBe('world')
+      if (placement.mode !== 'world') throw new Error('Expected world placement')
+      const [x, y] = placement.position
+      const halfWidth = size!.width! / 2
+      const halfDepth = size!.depth! / 2
+      expect(x - halfWidth).toBeGreaterThan(0)
+      expect(y - halfDepth).toBeGreaterThan(0)
+      expect(y + halfDepth).toBeLessThan(4600)
+      expect(x + halfWidth).toBeLessThan(6000)
+      expect(x + halfWidth <= 3300 || y + halfDepth <= 1800).toBe(true)
+      expect(x + halfWidth < 1000 || x - halfWidth > 2000 || y - halfDepth > 1000).toBe(true)
+    }
+  })
+
   const savedCostEnv = process.env.TWIN_3D_GENERATE_CREDITS
 
   afterEach(() => {
@@ -763,6 +856,8 @@ describe('twin3d-credits & twin3d-vision', () => {
       'tv_wall',
       'entry_cabinet',
       'bathroom_vanity',
+      'bed_single',
+      'nightstand',
     ])
     expect(shell.furniture?.[1]).toEqual({
       id: 'furn_tv_wall_cabinet',
@@ -787,7 +882,7 @@ describe('twin3d-credits & twin3d-vision', () => {
     expect(realCompiled.plan.walls).toHaveLength(15)
     expect(realCompiled.plan.openings).toHaveLength(11)
     expect(realCompiled.plan.rooms).toHaveLength(8)
-    expect(realCompiled.plan.items.filter((i) => !i.params?.eeveePointId)).toHaveLength(4)
+    expect(realCompiled.plan.items.filter((i) => !i.params?.eeveePointId)).toHaveLength(6)
 
     const cmShell = parseAndAlignTwin3dVisionResult(
       JSON.stringify({
@@ -1159,7 +1254,7 @@ describe('twin3d-credits & twin3d-vision', () => {
       'dressing_table',
     ] as const
 
-    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(58)
+    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(60)
     for (const id of new16Ids) {
       expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toContain(id)
       expect(resolveTwin3dFurnitureAssetId({ assetId: id })).toBe(id)

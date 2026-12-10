@@ -503,6 +503,12 @@ export function systemPrompt(
     '带图消息中的「【视觉识图结论】」是看图依据。引用可确认的房间、数量、文字和型号，提醒用户核对存疑内容；识别中或失败时说明状态。实景照片、报价单和效果图不能当作户型图导入。',
     '回答格式：简体中文 + Markdown（小标题、要点列表、表格），先给结论再给细节，数字与型号要准确；完成工具操作后用 2~4 句话总结结果（做了什么、数量/金额、需要用户核对的地方），再给 1~3 个可直接执行的下一步建议。',
   ]
+  if (tools.some((tool) => tool.spec.name === 'generate_twin_3d')) {
+    lines.push(
+      '用户要求用户型图生成 3D 和整套智能方案时，按顺序调用 add_floor_sheet 加入图纸，必要时调用 standardize_floorplan 洗图，安排布点与选型，然后调用 generate_twin_3d、generate_project_automation_scripts、create_or_update_quote 和 get_document_links。最后返回 3D、报价与方案链接。跳过已完成的步骤。',
+      '付费生成只在用户明确要求时执行，说明扣费。工具报告前置条件、余额或生成错误时，说明阻塞原因与退款状态，勿重复发起同一付费操作或声称已生成。',
+    )
+  }
   const pluginLines = activePluginPromptLines(pluginIds, flags, tools)
   if (pluginLines.length) {
     lines.push('', '已连接插件调用准则：', ...pluginLines)
