@@ -11,7 +11,7 @@ import type {
   Vec,
 } from '@/board/core/types'
 import { areaTypeLabel, inferAreaType, isAreaType } from '@/lib/area-types'
-import { categoryOfType } from '@/lib/device-types'
+import { pointCodePrefix } from '@/lib/device-types'
 import { nextPointCode, randomId } from '@/lib/point-scene'
 import { SHEET } from '@/lib/sheet-spec'
 
@@ -48,7 +48,7 @@ export function changePointType(doc: BoardDoc, id: string, newType: string) {
     const oldType = String(o.data.deviceType ?? 'other')
     if (oldType === newType) return null
     const code =
-      categoryOfType(oldType)?.code === categoryOfType(newType)?.code && o.code
+      pointCodePrefix(oldType) === pointCodePrefix(newType) && o.code
         ? o.code
         : nextPointCode(newType, codesOf(doc))
     const { productId: _p, coverageRadiusM: _radius, coverageAngleDeg: _angle, ...rest } = o.data

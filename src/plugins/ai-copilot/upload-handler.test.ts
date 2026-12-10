@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { normalizeDrawingAnalysis, prepareFloorPlanUpload } from './upload-handler'
+import { heuristicKind, normalizeDrawingAnalysis, prepareFloorPlanUpload } from './upload-handler'
 import { DEFAULT_AI_MODELS } from './templates'
 
 const mocks = vi.hoisted(() => ({
@@ -83,6 +83,23 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
+})
+
+it('识别压暗的灰阶纹理图纸，并保留彩色照片判定', async () => {
+  const plan = await sharp(
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="160"><rect width="128" height="160" fill="#dfdfdf"/><rect x="12" y="16" width="104" height="128" fill="#bdbdbd" stroke="#222" stroke-width="6"/><path d="M12 66H116 M60 66V144" stroke="#222" stroke-width="4"/></svg>',
+    ),
+  )
+    .jpeg()
+    .toBuffer()
+  expect(await heuristicKind(plan)).toBe('floor-plan')
+  const photo = await sharp({
+    create: { width: 128, height: 160, channels: 3, background: '#629390' },
+  })
+    .jpeg()
+    .toBuffer()
+  expect(await heuristicKind(photo)).toBe('photo')
 })
 
 async function imageUpload(kind?: string) {

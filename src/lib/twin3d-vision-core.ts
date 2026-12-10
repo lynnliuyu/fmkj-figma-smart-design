@@ -1,3 +1,4 @@
+import { inferAreaType } from '@/lib/area-types'
 import {
   isSheetBackdropStandardized,
   readSheetBackdropMeta,
@@ -95,32 +96,42 @@ export function mapEeveeAreaTypeToTwinRoomType(
   roomName = '',
 ): Twin3dRoomSpec['type'] {
   const lower = areaType.trim().toLowerCase()
-  if (lower === 'living_dining') return 'living_dining'
-  if (lower === 'master_bedroom') return 'master_bedroom'
-  if (lower === 'entrance' || lower === 'entry' || lower === 'foyer' || lower === 'porch') {
-    return 'entry'
-  }
-  if (lower === 'living') return 'living'
-  if (lower === 'dining') return 'dining'
-  if (lower === 'kitchen') return 'kitchen'
-  if (lower === 'bathroom') return 'bathroom'
-  if (lower === 'balcony' || lower === 'utility') return 'balcony'
-  if (lower === 'corridor' || lower === 'hallway' || lower === 'stairs' || lower === 'closet') {
-    return 'hallway'
-  }
-  if (lower === 'study' || lower === 'theater' || lower === 'leisure') return 'study'
-  if (lower === 'bedroom') {
-    return /主卧|套房|master/i.test(roomName) ? 'master_bedroom' : 'bedroom'
-  }
-  if (lower === 'kids') return 'bedroom'
-
   const hint = `${lower} ${roomName}`.trim()
-  if (/living.*dining|客餐/i.test(hint)) return 'living_dining'
-  if (/entry|foyer|porch|玄关|入户|门厅|外廊/i.test(hint)) return 'entry'
-  if (/corridor|hallway|aisle|过道|走廊|过厅/i.test(hint)) return 'hallway'
-  if (/bath|toilet|wc|卫/i.test(hint)) return 'bathroom'
+  if (/living.*dining|客餐|кухн\p{L}*[-\s–]+гостин/iu.test(hint)) return 'living_dining'
+  const inferred = inferAreaType(hint)
+  if (
+    inferred === 'garage' ||
+    inferred === 'terrace' ||
+    inferred === 'porch' ||
+    inferred === 'laundry' ||
+    inferred === 'utility' ||
+    inferred === 'closet'
+  )
+    return inferred
+  if (lower === 'bedroom' || inferred === 'bedroom') {
+    if (/主卧|套房|\bmaster\b|(?:главн|хозяйск)\p{L}*\s+спальн/iu.test(hint)) {
+      return 'master_bedroom'
+    }
+  }
+  if (ALLOWED_ROOM_TYPES.has(lower as Twin3dRoomSpec['type'])) {
+    return lower as Twin3dRoomSpec['type']
+  }
+  if (lower === 'entrance' || lower === 'foyer') return 'entry'
+  if (lower === 'corridor' || lower === 'stairs') return 'hallway'
+  if (lower === 'study' || lower === 'theater' || lower === 'leisure') return 'study'
+  if (lower === 'kids') return 'bedroom'
+  if (inferred === 'entrance' || /entry|foyer/i.test(hint)) return 'entry'
+  if (inferred === 'corridor' || /corridor|hallway|aisle/i.test(hint)) return 'hallway'
+  if (ALLOWED_ROOM_TYPES.has(inferred as Twin3dRoomSpec['type'])) {
+    return inferred as Twin3dRoomSpec['type']
+  }
+  if (/bath|toilet|\bwc\b/i.test(hint)) return 'bathroom'
   if (/kitchen|厨/i.test(hint)) return 'kitchen'
-  if (/utility|laundry|balcony|阳台|功能间|家政|洗衣/i.test(hint)) return 'balcony'
+  for (const word of hint.split(/[_ -]+/)) {
+    if (ALLOWED_ROOM_TYPES.has(word as Twin3dRoomSpec['type'])) {
+      return word as Twin3dRoomSpec['type']
+    }
+  }
   if (/dining|餐/i.test(hint)) return 'dining'
   if (/study|书房|办公/i.test(hint)) return 'study'
   if (/master|主卧/i.test(hint)) return 'master_bedroom'
@@ -128,7 +139,7 @@ export function mapEeveeAreaTypeToTwinRoomType(
   return 'living'
 }
 
-const WET_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['bathroom', 'kitchen', 'balcony'])
+const WET_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['bathroom', 'kitchen', 'laundry'])
 
 /** Inspects `Projects.pointMap` for an uploaded floorplan sheet, normalized areas, and points. */
 export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
@@ -324,7 +335,7 @@ export function buildTwin3dVisionPrompt(opts: {
     )
   } else {
     lines.push(
-      '尺度参考：常规房门宽 800-900 mm、入户门 950-1050 mm、外墙厚 240 mm、内墙厚 120 mm、层高 2800 mm。',
+      '尺度参考：常规房门宽 800-900 mm、入户门宽 950-1050 mm、层高约 2800 mm。墙厚优先按图实测。',
     )
   }
 
@@ -343,12 +354,13 @@ export function buildTwin3dVisionPrompt(opts: {
   lines.push(
     '硬性单位与字段规范（严格遵守，保持极简输出以缩短耗时）：',
     '1. 统一使用整数毫米（mm）与 camelCase 字段：例如 [0, 0] 到 [10500, 0]、wall thickness=240、height=2800，严禁使用米（m）或小数坐标。',
-    '2. outerBoundsNorm（{west, east, north, south} 0~1 比例）必须严格贴合原图有效建筑与庭院外边界的真实像素占框：即使横屏图纸上画的是竖长狭窄别墅或周围存在较大留白，也必须如实给出实际偏窄跨度（如 west=0.31, east=0.69），严禁使用 0.06~0.94 等粗略默认框；所有毫米坐标以该外框西北角为 [0, 0]，X 向东增大，Y 向南增大。',
-    '3. 墙体完整性要求：外墙与承重分隔墙完整闭合（exterior/interior/partition）；庭院围墙、露台栏板与矮隔断必须用 type="half" 并给出合理矮墙高度（height=900~1200）；切勿漏掉卫生间（主卫/公卫）、书房、衣帽间、储藏室、楼梯间与车库的内部隔墙。',
-    '4. openings 必须用 wallId（指向 walls[].id）与 offsetAlongWall（洞口中心距墙 start 的 mm 距离），勿写 start/end 或 wall_id；type 只能取 entry_door|interior_door|sliding_door|archway|standard_window|bay_window|floor_window。',
+    '2. outerBoundsNorm（{west, east, north, south} 0~1 比例）必须贴合原图建筑与庭院的真实像素外框（如 west=0.31, east=0.69）；排除右下角房号面积图例表（如 Общая площадь）、尺寸链和图注，不纳入 outerBoundsNorm 或 rooms。坐标以外框西北角为 [0, 0]，X 向东，Y 向南。',
+    '3. 外墙与承重分隔墙完整闭合（exterior/interior/partition），按图上比例尺实测外墙厚度（通常 200–600mm）。庭院围墙、露台栏板与矮隔断用 type="half"（height=900~1200）。',
+    '4. openings 必须用 wallId（指向 walls[].id）与 offsetAlongWall（洞口中心距墙 start 的 mm 距离），勿写 start/end 或 wall_id；type 只能取 entry_door|interior_door|sliding_door|garage_door|archway|standard_window|bay_window|floor_window。',
     '住宅主入口必须用 entry_door 标注，便于引擎绑定入户门锁；室内房门、阳台门和院门按各自类型，勿猜测图上没有的门洞。',
     `5. rooms[].type 只能取 ${Array.from(ALLOWED_ROOM_TYPES).join('|')}；furniture[].assetId 只能取 ${SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS.join(', ')}，且必须使用 placement 对象（不要扁平写 position）。`,
-    '6. 场景空间硬软装按图纸真实放置：楼梯间优先放 staircase_straight / staircase_u_shape；庭院或露台摆放 courtyard_tree、pergola_slatted、outdoor_table_round、patio_lounge_chair；车库放置 car_sedan；厨房中岛/吧台用 kitchen_island 配 bar_stool；圆桌餐厅放 dining_table_round；卫浴按图放 bathtub、double_vanity；卧室放 dressing_table；客厅茶室可补充 floor_lamp、tea_table；玄关放置 shoe_bench。',
+    '房号与多语言图例配对，房名译为中文：Гараж→garage，Веранда→terrace，Крыльцо→porch，Котельная→utility，Постирочная→laundry，Гардероб→closet，Кухня-гостиная→living_dining。仅 bathroom、kitchen、laundry 是湿区。',
+    '6. 按图放家具：可确认的双车位车库输出实测宽度的 garage_door 和 2 台并排、纵轴垂直门洞的 car_sedan；露台用 outdoor_dining_table、outdoor_armchair；洗衣房用 washer_dryer，设备间用 wall_boiler。楼梯用 staircase_straight / staircase_u_shape，庭院可用 courtyard_tree、pergola_slatted，厨房中岛用 kitchen_island 配 bar_stool，卫浴按图放 bathtub、double_vanity，玄关用 shoe_bench。',
     `7. 默认 lightingDesignMode="no_main_light"。对图中确有的家具优先选用精模 ${TWIN3D_GLB_FURNISHING_IDS.join(', ')}；开关、照明点位、传感器与窗帘电轨等设备由点位图提供。`,
     '8. 严禁输出 metadata、structural_columns、ceiling_features、smart_devices_observed、points、products、sku、unitPrice 或任何解释文本。',
     `唯一允许的返回 JSON 结构示例（请保持同样精简的 camelCase 格式）：${COMPACT_SCHEMA_EXAMPLE}`,
@@ -883,9 +895,7 @@ export function parseAndAlignTwin3dVisionResult(
     const rawId =
       typeof rm.id === 'string' && rm.id.trim() ? rm.id.trim().slice(0, 64) : `room_${i + 1}`
     const rawType = typeof rm.type === 'string' ? rm.type.trim() : ''
-    const type: Twin3dRoomSpec['type'] = ALLOWED_ROOM_TYPES.has(rawType as Twin3dRoomSpec['type'])
-      ? (rawType as Twin3dRoomSpec['type'])
-      : mapEeveeAreaTypeToTwinRoomType(rawType || 'living', name)
+    const type = mapEeveeAreaTypeToTwinRoomType(rawType, name)
     const rawPoly = Array.isArray(rm.polygon) ? rm.polygon : []
     const poly = rawPoly
       .map((pt) => parsePoint2Mm(pt, unitScale))
@@ -900,11 +910,11 @@ export function parseAndAlignTwin3dVisionResult(
       name,
       type,
       polygon: poly,
-      ...(typeof isWetArea === 'boolean'
-        ? { isWetArea }
-        : WET_ROOM_TYPES.has(type)
-          ? { isWetArea: true }
-          : {}),
+      ...(WET_ROOM_TYPES.has(type)
+        ? { isWetArea: isWetArea !== false }
+        : isWetArea === undefined
+          ? {}
+          : { isWetArea: false }),
       ...(ceilingHeight !== null && ceilingHeight >= 1800 && ceilingHeight <= 6000
         ? { ceilingHeight: Math.round(ceilingHeight) }
         : {}),

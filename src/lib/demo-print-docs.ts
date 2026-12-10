@@ -22,7 +22,12 @@ import { inferAreaType } from '@/lib/area-types'
 import { APP_NAME, APP_TAGLINE } from '@/lib/brand'
 import type { CatalogProduct, CompanyInfo } from '@/lib/cached-data'
 import { paymentAmounts, rmbUpper } from '@/lib/contracts'
-import { categoryOfType, DEVICE_CATEGORIES, deviceTypeOf } from '@/lib/device-types'
+import {
+  categoryOfType,
+  DEVICE_CATEGORIES,
+  deviceTypeOf,
+  pointCodePrefix,
+} from '@/lib/device-types'
 import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
 import type { DocPoint, ProjectDocsData, Room } from '@/lib/project-docs'
 import type { ManagedScene } from '@/lib/scenes'
@@ -234,7 +239,7 @@ export function buildDemoProposalDocsData(id: QuoteEcosystemId): ProjectDocsData
       image: null,
     }
     productById.set(product.id, product)
-    const prefix = categoryOfType(deviceType)?.code ?? 'Q'
+    const prefix = pointCodePrefix(deviceType)
     const isLinearMaterial = item.unit === '米' || suffix === 'light-strip'
     if (!isLinearMaterial) {
       for (const allocation of item.roomAllocations) {

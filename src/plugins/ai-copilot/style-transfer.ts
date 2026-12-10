@@ -14,11 +14,8 @@ export const STYLE_TRANSFER_BASE_URL =
   process.env.AI_APIKEY_FAN_BASE_URL || 'https://api.apikey.fan/v1'
 export const STYLE_TRANSFER_IMAGE_MODEL =
   process.env.AI_APIKEY_FAN_IMAGE_MODEL || 'gpt-image-2.5-flare'
-export const STYLE_TRANSFER_IMAGE_SIZE = '1536*1024'
-
 const BASE_URL = STYLE_TRANSFER_BASE_URL
 const MODEL = STYLE_TRANSFER_IMAGE_MODEL
-const SIZE = STYLE_TRANSFER_IMAGE_SIZE
 
 export const STYLE_TRANSFER_COST = 8
 
@@ -35,27 +32,145 @@ function decodeDataUrl(image: string): Buffer {
   return buffer
 }
 
-/** 把墙线做成 mask：墙线不透明（保留），其余透明（可编辑）。 */
+export async function normalizeFloorplanEditSource(source: Buffer) {
+  const { data: image, info } = await sharp(source, { failOn: 'none' })
+    .rotate()
+    .flatten({ background: '#ffffff' })
+    .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
+    .png()
+    .toBuffer({ resolveWithObject: true })
+  return {
+    image,
+    width: info.width,
+    height: info.height,
+    size: info.height > info.width ? '1024*1536' : '1536*1024',
+  }
+}
+
+function removeOutlinedFills(
+  rgba: Buffer,
+  width: number,
+  height: number,
+  dark: Uint32Array,
+  queue: Int32Array,
+  side: number,
+) {
+  const stride = width + 1
+  const count = (x0: number, y0: number, x1: number, y1: number) =>
+    dark[y1 * stride + x1] -
+    dark[y1 * stride + x0] -
+    dark[y0 * stride + x1] +
+    dark[y0 * stride + x0]
+  for (let start = 0; start < width * height; start++) {
+    if (rgba[start * 4 + 3] !== 255) continue
+    let length = 1
+    queue[0] = start
+    rgba[start * 4 + 3] = 254
+    let left = width
+    let right = 0
+    let top = height
+    let bottom = 0
+    for (let index = 0; index < length; index++) {
+      const pixel = queue[index]
+      const x = pixel % width
+      const y = Math.floor(pixel / width)
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      bottom = Math.max(bottom, y)
+      for (const neighbor of [
+        y ? pixel - width : -1,
+        y + 1 < height ? pixel + width : -1,
+        x ? pixel - 1 : -1,
+        x + 1 < width ? pixel + 1 : -1,
+      ]) {
+        if (rgba[neighbor * 4 + 3] !== 255) continue
+        rgba[neighbor * 4 + 3] = 254
+        queue[length++] = neighbor
+      }
+    }
+    const vertical = bottom - top > right - left
+    const [near, far, first, last, crossLimit] = vertical
+      ? [left, right, top, bottom, width]
+      : [top, bottom, left, right, height]
+    const across = far - near + 1
+    const along = last - first + 1
+    const filled = length >= across * along * 0.9
+    const pixels = (a0: number, b0: number, a1: number, b1: number) =>
+      vertical ? count(a0, b0, a1, b1) : count(b0, a0, b1, a1)
+    if (!filled || along < 3 * across) continue
+    const findBorder = (edge: number, direction: number) => {
+      for (let step = side; step <= across * 2; step++) {
+        const at = edge + direction * step
+        if (at < 0 || at >= crossLimit) break
+        if (pixels(at, first, at + 1, last + 1) >= along * 0.95) return at
+      }
+      return null
+    }
+    const low = findBorder(near, -1)
+    const high = findBorder(far, 1)
+    if (low === null || high === null) continue
+    const hasCap = (at: number, direction: number) => {
+      for (let step = 0; step < side; step++) {
+        const row = at + direction * step
+        if (pixels(low, row, high + 1, row + 1) >= (high - low + 1) * 0.95) return true
+      }
+      return false
+    }
+    if (hasCap(first, 1) && hasCap(last, -1)) {
+      for (let index = 0; index < length; index++) rgba[queue[index] * 4 + 3] = 0
+    }
+  }
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i] === 254) rgba[i] = 255
+}
+
+/** 保留有连续宽度的深色墙体，滤掉文字笔画、尺寸线和家具线框。 */
 export async function buildWallMask(source: Buffer): Promise<Buffer> {
   const { data, info } = await sharp(source, { failOn: 'none' })
     .rotate()
     .flatten({ background: '#ffffff' })
     .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
-    .ensureAlpha()
+    .toColourspace('srgb')
     .raw()
     .toBuffer({ resolveWithObject: true })
-  const rgba = Buffer.alloc(info.width * info.height * 4)
-  for (let i = 0, j = 0; i < data.length; i += info.channels, j += 4) {
-    const r = data[i]
-    const g = data[i + 1]
-    const b = data[i + 2]
-    const dark = (r + g + b) / 3 < 170
-    rgba[j] = 255
-    rgba[j + 1] = 255
-    rgba[j + 2] = 255
-    rgba[j + 3] = dark ? 255 : 0
+  const { width, height, channels } = info
+  const stride = width + 1
+  const dark = new Uint32Array(stride * (height + 1))
+  const walls = new Int32Array(dark.length)
+  const side = Math.min(width, height, Math.max(3, Math.round(Math.min(width, height) * 0.0075)))
+  for (let y = 0; y < height; y++) {
+    let row = 0
+    for (let x = 0; x < width; x++) {
+      const pixel = (y * width + x) * channels
+      if (data[pixel] + data[pixel + 1] + data[pixel + 2] < 75 * 3) row++
+      dark[(y + 1) * stride + x + 1] = dark[y * stride + x + 1] + row
+    }
   }
-  return sharp(rgba, { raw: { width: info.width, height: info.height, channels: 4 } })
+  for (let y = 0; y + side <= height; y++) {
+    for (let x = 0; x + side <= width; x++) {
+      const start = y * stride + x
+      const below = start + side * stride
+      if (dark[below + side] - dark[below] - dark[start + side] + dark[start] !== side ** 2) {
+        continue
+      }
+      walls[start]++
+      walls[start + side]--
+      walls[below]--
+      walls[below + side]++
+    }
+  }
+  const rgba = Buffer.alloc(width * height * 4, 255)
+  for (let y = 0; y < height; y++) {
+    let row = 0
+    for (let x = 0; x < width; x++) {
+      const index = y * stride + x
+      row += walls[index]
+      walls[index] = row + (y ? walls[index - stride] : 0)
+      rgba[(y * width + x) * 4 + 3] = walls[index] > 0 ? 255 : 0
+    }
+  }
+  removeOutlinedFills(rgba, width, height, dark, walls, side)
+  return sharp(rgba, { raw: { width, height, channels: 4 } })
     .png()
     .toBuffer()
 }
@@ -84,7 +199,9 @@ export async function generateStyledFloorPlan(opts: {
   const template = styleTemplateById(opts.styleId)
   if (!template) throw new StyleTransferError('风格模板不存在')
 
-  const source = decodeDataUrl(opts.sourceImage)
+  const { image: source, size } = await normalizeFloorplanEditSource(
+    decodeDataUrl(opts.sourceImage),
+  )
   const stylePath = path.join(process.cwd(), 'public', template.file.replace(/^\//, ''))
   const style = await readFile(stylePath).catch(() => null)
   if (!style) throw new StyleTransferError('风格模板图片缺失')
@@ -103,7 +220,7 @@ export async function generateStyledFloorPlan(opts: {
   const form = new FormData()
   form.append('model', MODEL)
   form.append('prompt', prompt)
-  form.append('size', SIZE)
+  form.append('size', size)
   form.append(
     'image[]',
     new Blob([new Uint8Array(source)], { type: 'image/png' }),

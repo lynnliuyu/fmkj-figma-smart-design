@@ -649,6 +649,8 @@ export interface Quote {
               | 'ap-node'
               | 'network-panel'
               | 'vrf-controller'
+              | 'ev-charger'
+              | 'garage-door-ctrl'
               | 'other'
             )
           | null;
@@ -745,6 +747,8 @@ export interface Product {
         | 'ap-node'
         | 'network-panel'
         | 'vrf-controller'
+        | 'ev-charger'
+        | 'garage-door-ctrl'
         | 'other'
       )
     | null;
@@ -1093,6 +1097,9 @@ export interface Scene {
         | 'study'
         | 'bathroom'
         | 'balcony'
+        | 'terrace'
+        | 'porch'
+        | 'laundry'
         | 'corridor'
         | 'stairs'
         | 'closet'
@@ -1108,6 +1115,8 @@ export interface Scene {
    */
   requiredDevices?:
     | (
+        | 'ev-charger'
+        | 'garage-door-ctrl'
         | 'switch-4'
         | 'switch-3'
         | 'switch-2'
@@ -1149,6 +1158,8 @@ export interface Scene {
    */
   anyDevices?:
     | (
+        | 'ev-charger'
+        | 'garage-door-ctrl'
         | 'switch-4'
         | 'switch-3'
         | 'switch-2'

@@ -1,6 +1,6 @@
 import { inferAreaType, isAreaType } from '@/lib/area-types'
 import { getCatalog } from '@/lib/cached-data'
-import { categoryOfType, isDeviceType } from '@/lib/device-types'
+import { isDeviceType, pointCodePrefix } from '@/lib/device-types'
 import { coverageOverrides } from '@/lib/device-coverage'
 import { getPayloadClient } from '@/lib/payload'
 import { pointMapRevision, withPointMapWrite } from '@/lib/point-map-write'
@@ -226,7 +226,7 @@ export async function updatePoint(
   }
 
   let code = String(el.customData?.pointCode ?? '')
-  if (!code || categoryOfType(nextType)?.code !== categoryOfType(currentType)?.code) {
+  if (!code || pointCodePrefix(nextType) !== pointCodePrefix(currentType)) {
     code = nextPointCode(
       nextType,
       points.filter((p) => p.id !== pointId).map((p) => p.code),

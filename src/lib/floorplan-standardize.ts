@@ -2,6 +2,7 @@ import sharp from 'sharp'
 
 import { relId } from '@/lib/access'
 import { withPrepaidAi } from '@/lib/credit-charge'
+import { detectPlanBounds, fitIntoSheet } from '@/lib/floor-plan-crop'
 import {
   applyStandardizedSheetToStoredScene,
   FLOORPLAN_STANDARDIZE_DEFAULT_COST,
@@ -17,15 +18,16 @@ import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import { canEditProject, type CollaboratorItem } from '@/lib/project-access'
 import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
 import { withProjectLock } from '@/lib/project-lock'
+import { SHEET } from '@/lib/sheet-spec'
 import { loadProjectFloorplanImage, Twin3dGenerateError } from '@/lib/twin3d-vision'
 import type { InspectedFloorplan } from '@/lib/twin3d-vision-core'
 import type { User } from '@/payload-types'
 import {
   buildWallMask,
   downloadImage,
+  normalizeFloorplanEditSource,
   STYLE_TRANSFER_BASE_URL,
   STYLE_TRANSFER_IMAGE_MODEL,
-  STYLE_TRANSFER_IMAGE_SIZE,
 } from '@/plugins/ai-copilot/style-transfer'
 
 export {
@@ -95,6 +97,28 @@ export async function alignStandardizedFloorplanBuffer(
   return flat.resize(safeW, safeH, { fit, background: '#ffffff' }).png().toBuffer()
 }
 
+async function portraitContentOnSheet(image: Buffer, width: number, height: number) {
+  if (width !== SHEET.pixelWidth || height !== SHEET.pixelHeight) return null
+  const { data, info } = await sharp(image)
+    .toColourspace('srgb')
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const crop = detectPlanBounds({ data, ...info })
+  if (crop.width >= crop.height) return null
+  const page = { width: 1024, height: 1536 }
+  const { target } = fitIntoSheet(crop, page.width, page.height, 0)
+  const content = await sharp(image)
+    .extract({ left: crop.x, top: crop.y, width: crop.width, height: crop.height })
+    .resize(target.width, target.height, { fit: 'fill' })
+    .png()
+    .toBuffer()
+  const portrait = await sharp({ create: { ...page, channels: 3, background: '#ffffff' } })
+    .composite([{ input: content, left: target.x, top: target.y }])
+    .png()
+    .toBuffer()
+  return { image: portrait, crop, page, target }
+}
+
 export async function runStandardizeFloorplanImageEdit(opts: {
   sourceBuffer: Buffer
   targetWidth: number
@@ -111,21 +135,22 @@ export async function runStandardizeFloorplanImageEdit(opts: {
   }
 
   const startedAt = Date.now()
-  const normalizedSource = await sharp(opts.sourceBuffer, { failOn: 'none' })
-    .rotate()
-    .flatten({ background: '#ffffff' })
-    .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
-    .png()
-    .toBuffer()
-  const wallMask = await buildWallMask(normalizedSource)
+  const normalized = await normalizeFloorplanEditSource(opts.sourceBuffer)
+  const portrait = await portraitContentOnSheet(
+    normalized.image,
+    normalized.width,
+    normalized.height,
+  )
+  const source = portrait?.image ?? normalized.image
+  const wallMask = await buildWallMask(source)
 
   const form = new FormData()
   form.append('model', STYLE_TRANSFER_IMAGE_MODEL)
   form.append('prompt', STANDARDIZE_FLOORPLAN_PROMPT)
-  form.append('size', STYLE_TRANSFER_IMAGE_SIZE)
+  form.append('size', portrait ? '1024*1536' : normalized.size)
   form.append(
     'image[]',
-    new Blob([new Uint8Array(normalizedSource)], { type: 'image/png' }),
+    new Blob([new Uint8Array(source)], { type: 'image/png' }),
     'source-plan.png',
   )
   form.append('mask', new Blob([new Uint8Array(wallMask)], { type: 'image/png' }), 'wall-mask.png')
@@ -172,8 +197,29 @@ export async function runStandardizeFloorplanImageEdit(opts: {
     throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'EMPTY_IMAGE')
   }
 
+  let generated = rawBuffer
+  if (portrait) {
+    const { page, target, crop } = portrait
+    const alignedPage = await alignStandardizedFloorplanBuffer(rawBuffer, page.width, page.height)
+    const editedContent = await sharp(alignedPage)
+      .extract({ left: target.x, top: target.y, width: target.width, height: target.height })
+      .resize(crop.width, crop.height, { fit: 'fill' })
+      .png()
+      .toBuffer()
+    generated = await sharp({
+      create: {
+        width: normalized.width,
+        height: normalized.height,
+        channels: 3,
+        background: '#ffffff',
+      },
+    })
+      .composite([{ input: editedContent, left: crop.x, top: crop.y }])
+      .png()
+      .toBuffer()
+  }
   const aligned = await alignStandardizedFloorplanBuffer(
-    rawBuffer,
+    generated,
     opts.targetWidth,
     opts.targetHeight,
   )

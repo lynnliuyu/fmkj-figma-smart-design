@@ -224,21 +224,31 @@ function normalizeKind(raw: unknown): UploadImageKind | null {
   return null
 }
 
-/** 视觉模型不可用时的兜底：白底占比高按图纸处理（与旧行为一致），否则视为照片 */
-async function heuristicKind(buf: Buffer): Promise<UploadImageKind> {
+/** 视觉模型不可用时，以白底或灰阶纸面与深色线条的组合识别图纸。 */
+export async function heuristicKind(buf: Buffer): Promise<UploadImageKind> {
   const { data, info } = await sharp(buf, { failOn: 'none' })
     .rotate()
     .flatten({ background: '#ffffff' })
     .resize(160, 160, { fit: 'inside' })
-    .removeAlpha()
+    .toColourspace('srgb')
     .raw()
     .toBuffer({ resolveWithObject: true })
   let white = 0
+  let paper = 0
+  let neutral = 0
+  let ink = 0
   const total = info.width * info.height
   for (let i = 0; i < data.length; i += info.channels) {
-    if (data[i] > 232 && data[i + 1] > 232 && data[i + 2] > 232) white++
+    const min = Math.min(data[i], data[i + 1], data[i + 2])
+    const max = Math.max(data[i], data[i + 1], data[i + 2])
+    if (min > 232) white++
+    if (max - min > 14) continue
+    neutral++
+    if (min >= 210) paper++
+    if (max <= 75) ink++
   }
-  return white / Math.max(1, total) >= 0.45 ? 'floor-plan' : 'photo'
+  const grayscalePlan = neutral >= 0.9 * total && paper >= 0.25 * total && ink >= 0.04 * total
+  return white >= 0.45 * total || grayscalePlan ? 'floor-plan' : 'photo'
 }
 
 const IMAGE_KIND_RULE =

@@ -15,7 +15,7 @@
 import { areaTypeLabel, inferAreaType, isAreaType, type AreaType } from './area-types'
 import { BUILTIN_DEMO_SHEETS } from './builtin-demo-sheets'
 import { coverageOverrides } from './device-coverage'
-import { categoryOfType, deviceTypeOf, isDeviceType } from './device-types'
+import { categoryOfType, deviceTypeOf, isDeviceType, pointCodePrefix } from './device-types'
 import {
   BLANK_SHEET_FILE_ID,
   BLANK_SHEET_URL,
@@ -393,7 +393,7 @@ export function analyzeScene(scene: Partial<StoredScene> | null | undefined) {
 
 /** 下一个点位代号：同类别现有最大编号 + 1（删掉中间的点位也不会重号）。 */
 export function nextPointCode(deviceType: string, usedCodes: Iterable<string>) {
-  const prefix = categoryOfType(deviceType)?.code ?? 'Q'
+  const prefix = pointCodePrefix(deviceType)
   let max = 0
   for (const c of usedCodes) {
     const m = new RegExp(`^${prefix}(\\d+)$`).exec(c)
