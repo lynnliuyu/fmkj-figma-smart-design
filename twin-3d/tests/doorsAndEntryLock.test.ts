@@ -334,7 +334,7 @@ describe('Issue #419: solid door materials, frames, entry-only smart lock & inte
       const arch = buildArchitecture(compiled.spec, compiled.standards, compiled.boundsMm, materials);
       const wallMat = materials.get('wall');
 
-      for (const id of ['D_ENTRY', 'D_PBATH', 'D_MBATH', 'D_MASTER']) {
+      for (const id of ['D_ENTRY', 'D_BED2', 'D_PBATH', 'D_MBATH', 'D_MASTER']) {
         const roots = findOpeningRoot(arch.group, id);
         expect(roots.length).toBeGreaterThan(0);
         roots[0].traverse((obj) => {
@@ -348,7 +348,7 @@ describe('Issue #419: solid door materials, frames, entry-only smart lock & inte
       expect(entryPivot?.userData.deviceKind).toBe('lock');
       expect(entryPivot?.getObjectByName('smart_lock_body')).toBeDefined();
 
-      for (const interiorId of ['D_PBATH', 'D_MBATH', 'D_MASTER']) {
+      for (const interiorId of ['D_BED2', 'D_PBATH', 'D_MBATH', 'D_MASTER']) {
         const pivot = arch.group.getObjectByName(`opening_pivot_${interiorId}`);
         expect(pivot).toBeDefined();
         expect(pivot?.userData.deviceKind).toBe('contact');
@@ -439,7 +439,7 @@ describe('Issue #419: solid door materials, frames, entry-only smart lock & inte
       const arch = buildArchitecture(compiled.spec, compiled.standards, compiled.boundsMm, materials);
       arch.group.updateMatrixWorld(true);
 
-      for (const openingId of ['D_ENTRY', 'D_PBATH', 'D_MBATH', 'D_MASTER']) {
+      for (const openingId of ['D_ENTRY', 'D_BED2', 'D_PBATH', 'D_MBATH', 'D_MASTER']) {
         const openingRoot = findOpeningRoot(arch.group, openingId)[0];
         const pivot = arch.group.getObjectByName(`opening_pivot_${openingId}`);
         expect(openingRoot, `${openingId} root exists`).toBeDefined();
@@ -550,6 +550,85 @@ describe('Issue #419: solid door materials, frames, entry-only smart lock & inte
       // 射线截面核验 doorMeshes vs frameMeshes（包含左右门套、顶轨、竖挺）零实心重合
       const hits = findRaycastIntersections(doorMeshes, frameMeshes);
       expect(hits).toHaveLength(0);
+    } finally {
+      materials.dispose();
+    }
+  });
+
+  it('seals the 94cm bedroom_2↔dining_room wall/door gap at x=3230, y=2650..3590 and verifies closed exterior shell (#354)', () => {
+    const compiled = compileFloorPlan(REFERENCE_RESIDENCE_PLAN, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+
+    // 1. Exterior walls form a watertight closed polygon loop (0mm gap at every corner)
+    const exteriorWalls = compiled.spec.walls.filter((w) => w.type === 'exterior');
+    expect(exteriorWalls.length).toBeGreaterThanOrEqual(4);
+    for (let i = 0; i < exteriorWalls.length; i++) {
+      const cur = exteriorWalls[i];
+      const next = exteriorWalls[(i + 1) % exteriorWalls.length];
+      const cornerGap = Math.hypot(cur.end[0] - next.start[0], cur.end[1] - next.start[1]);
+      expect(cornerGap, `exterior gap between ${cur.id} and ${next.id}`).toBeLessThanOrEqual(1);
+    }
+
+    // 2. W_BED2_E spans full y=0..3590 without the legacy 94cm gap, and hosts interior door D_BED2
+    const bed2East = compiled.spec.walls.find((w) => w.id === 'W_BED2_E');
+    expect(bed2East).toBeDefined();
+    expect(bed2East!.start).toEqual([3230, 0]);
+    expect(bed2East!.end).toEqual([3230, 3590]);
+
+    const bed2Door = compiled.spec.openings.find((o) => o.id === 'D_BED2');
+    expect(bed2Door).toBeDefined();
+    expect(bed2Door!.wallId).toBe('W_BED2_E');
+    expect(bed2Door!.type).toBe('interior_door');
+    const bed2DoorWidth = bed2Door!.width ?? 800;
+    const doorMinY = bed2Door!.offsetAlongWall - bed2DoorWidth / 2;
+    const doorMaxY = bed2Door!.offsetAlongWall + bed2DoorWidth / 2;
+    expect(doorMinY).toBeGreaterThan(2650);
+    expect(doorMaxY).toBeLessThan(3590);
+
+    // 3. Every opening lies strictly within its host wall with >= 18mm margin on both ends
+    for (const op of compiled.spec.openings) {
+      const host = compiled.spec.walls.find((w) => w.id === op.wallId);
+      expect(host, `host wall ${op.wallId} exists for ${op.id}`).toBeDefined();
+      const wallLen = Math.hypot(host!.end[0] - host!.start[0], host!.end[1] - host!.start[1]);
+      const opWidth = op.width ?? 800;
+      expect(op.offsetAlongWall - opWidth / 2, `${op.id} start margin`).toBeGreaterThanOrEqual(18);
+      expect(wallLen - (op.offsetAlongWall + opWidth / 2), `${op.id} end margin`).toBeGreaterThanOrEqual(18);
+    }
+
+    // 4. Physical 3D raycast across x=3230 from bedroom_2 (x=2800) to dining_room (x=3700)
+    //    must hit solid architecture (wall pier / header / closed door leaf) at every height & y sample
+    const materials = createWhiteModelMaterials('night');
+    try {
+      const arch = buildArchitecture(compiled.spec, compiled.standards, compiled.boundsMm, materials);
+      arch.group.updateMatrixWorld(true);
+      const raycaster = new THREE.Raycaster();
+      const archMeshes: THREE.Mesh[] = [];
+      arch.group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) archMeshes.push(obj);
+      });
+
+      const ySamplesMm = [2680, 2715, 2850, 3115, 3400, 3515];
+      const hSamplesMm = [400, 1200, 2400];
+      for (const yMm of ySamplesMm) {
+        for (const hMm of hSamplesMm) {
+          raycaster.set(
+            new THREE.Vector3(2.8, hMm / 1000, yMm / 1000),
+            new THREE.Vector3(1, 0, 0)
+          );
+          raycaster.far = 0.9;
+          const hits = raycaster.intersectObjects(archMeshes, false);
+          expect(
+            hits.length,
+            `solid barrier expected across x=3230 at y=${yMm}mm, h=${hMm}mm (no #354 light-leak gap)`
+          ).toBeGreaterThan(0);
+        }
+      }
+      // Also verify from dining_room side (-X) at the south corner junction y=3560mm
+      raycaster.set(new THREE.Vector3(3.7, 1.2, 3.56), new THREE.Vector3(-1, 0, 0));
+      raycaster.far = 0.9;
+      expect(raycaster.intersectObjects(archMeshes, false).length).toBeGreaterThan(0);
     } finally {
       materials.dispose();
     }

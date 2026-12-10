@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clamp, smoothstep } from '../core/geometryUtils';
 import type { StudioTheme, WeatherType } from '../core/types';
 
 export interface PhysicalSolarLighting {
@@ -54,15 +55,6 @@ export function formatSolarHour(hour: number): string {
   const hh = Math.floor(wrapped);
   const mm = Math.round((wrapped - hh) * 60) % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = clamp((x - edge0) / (edge1 - edge0 || 1e-6), 0, 1);
-  return t * t * (3 - 2 * t);
 }
 
 interface SolarKeyframe {

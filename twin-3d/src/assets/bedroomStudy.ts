@@ -3,6 +3,7 @@ import {
   addEdgeLines,
   addEmbeddedLedChannel,
   addFourLegs,
+  clamp,
   makeBoxPart,
   makeCylinderPart,
   mm,
@@ -13,10 +14,6 @@ import type {
   WhiteMaterialRole,
   WhiteModelMaterials,
 } from '../core/types';
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 function buildGeometryMesh(
   geo: THREE.BufferGeometry,
@@ -106,16 +103,13 @@ function makeBunFootPart(opts: {
   const h = opts.height;
   const pts = [
     [0, 0],
-    [opts.radiusBottom * 0.85, 0],
-    [opts.radiusBottom, h * 0.08],
-    [opts.radiusMax * 0.96, h * 0.3],
-    [opts.radiusMax, h * 0.54],
-    [opts.radiusMax * 0.92, h * 0.78],
+    [opts.radiusBottom, h * 0.06],
+    [opts.radiusMax, h * 0.52],
     [opts.radiusTop, h],
     [0, h],
   ].map(([r, y]) => new THREE.Vector2(mm(r), mm(y)));
 
-  const geo = new THREE.LatheGeometry(pts, 12);
+  const geo = new THREE.LatheGeometry(pts, 8);
   return buildGeometryMesh(geo, opts.role ?? 'woodLight', opts.materials, {
     x: opts.x,
     y: 0,
@@ -353,8 +347,8 @@ function buildBedModel(ctx: AssetBuildContext, variant: 'double' | 'single'): TH
           rx: pillowW / 2,
           ry,
           rz,
-          widthSegments: 16,
-          heightSegments: 12,
+          widthSegments: 12,
+          heightSegments: 8,
           x: sign * (pillowW / 2 + pillowGap * 0.52),
           y: pillowY,
           z: pillowZ,
@@ -374,8 +368,8 @@ function buildBedModel(ctx: AssetBuildContext, variant: 'double' | 'single'): TH
         rx: pillowW / 2,
         ry,
         rz,
-        widthSegments: 18,
-        heightSegments: 12,
+        widthSegments: 12,
+        heightSegments: 8,
         x: 0,
         y: pillowY,
         z: pillowZ,
@@ -1140,8 +1134,8 @@ export const BEDROOM_STUDY_ASSETS: AssetDefinition[] = [
             rx: knobW / 2,
             ry: knobH / 2,
             rz: knobD / 2,
-            widthSegments: 14,
-            heightSegments: 10,
+            widthSegments: 10,
+            heightSegments: 6,
             x: 0,
             y: dy,
             z: d - knobD / 2,

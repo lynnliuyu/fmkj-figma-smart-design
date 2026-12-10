@@ -9,9 +9,33 @@ export function mm(value: number): number {
   return value * MM_TO_M;
 }
 
-/** 将数值限制在 [min, max] 闭区间内 */
+/**
+ * 将数值限制在 [min, max] 闭区间内。
+ * 显式边界契约：
+ * - 任意参数为 NaN 时按 IEEE 754 语义返回 NaN（不静默吞掉）；
+ * - 常规区间 min <= max：返回落在 [min, max] 内的值（含 ±Infinity）；
+ * - 反向区间 min > max：上界优先（Math.min(max, Math.max(min, value))），恒返回 max。
+ */
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * 标准三次 Hermite 平滑插值（3t² - 2t³），供全引擎各模块统一复用。
+ * 显式边界契约：
+ * - 任意参数（edge0 / edge1 / x）为 NaN 时严格传播返回 NaN；
+ * - 退化区间 edge0 === edge1（且三者非 NaN）：按 Heaviside 阶跃极限返回 x < edge0 ? 0 : 1；
+ * - 非退化区间（含极窄区间如 1e-6 与反向区间 edge0 > edge1）：按线性归一化 t = clamp((x - edge0) / (edge1 - edge0), 0, 1) 精确计算，不引入 1e-5 分母截断畸变。
+ */
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+  if (Number.isNaN(edge0) || Number.isNaN(edge1) || Number.isNaN(x)) {
+    return Number.NaN;
+  }
+  if (edge1 === edge0) {
+    return x < edge0 ? 0 : 1;
+  }
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 export interface BoxPartOptions {
@@ -35,35 +59,23 @@ export interface BoxPartOptions {
 }
 
 const SOFT_ROUNDED_ROLES = new Set<WhiteMaterialRole>(['furnitureSoft']);
-const TACTILE_ROUNDED_ROLES = new Set<WhiteMaterialRole>([
-  'furniture',
-  'furnitureAccent',
-  'woodLight',
-  'mep',
-  'plant',
-]);
 
-/** 创建 Q 版柔润白模构件（3 段顺滑圆角，告别生硬锐角方盒感） */
+/** 创建白模构件（软体保留柔润圆角，建筑定制柜体/硬质盒体走 12 面 Box 控面提速） */
 export function makeBoxPart(opts: BoxPartOptions): THREE.Mesh {
   const role = opts.role ?? 'furniture';
   const minDim = Math.min(opts.w, opts.h, opts.d);
 
   let radiusMm = opts.radiusMm ?? 0;
-  if (opts.radiusMm === undefined) {
-    if (SOFT_ROUNDED_ROLES.has(role) && minDim >= 28) {
-      // 沙发、床垫、枕头、软包：更饱满的 Q 版圆润软萌倒角
-      radiusMm = Math.min(72, Math.max(8, minDim * 0.34));
-    } else if (TACTILE_ROUNDED_ROLES.has(role) && minDim >= 75) {
-      // 桌椅、主体柜体、洁具、家电：保留柔润微倒角；细腿/薄板/开关小件走 12 面 Box 控面提速
-      radiusMm = Math.min(26, Math.max(5, minDim * 0.16));
-    }
+  if (opts.radiusMm === undefined && SOFT_ROUNDED_ROLES.has(role) && minDim >= 28) {
+    // 沙发、床垫、枕头、软包：保留饱满圆润软包倒角
+    radiusMm = Math.min(72, Math.max(8, minDim * 0.34));
   }
 
   // 安全上限避免圆角超过最小边造成退化面
   const safeRadiusMm = Math.min(radiusMm, minDim * 0.45);
-  // 控面铁律：1 段精致微倒角（108 面/件），保持建筑级立体边光同时严控全屋三角面 <= 10 万
+  // 控面铁律：仅在显式大倒角或软体构件启用 1 段微倒角，其余平整柜体/门框/小件走 12 面 BoxGeometry
   const geo: THREE.BufferGeometry =
-    safeRadiusMm >= 2.5
+    safeRadiusMm >= 3
       ? new RoundedBoxGeometry(mm(opts.w), mm(opts.h), mm(opts.d), 1, mm(safeRadiusMm))
       : new THREE.BoxGeometry(mm(opts.w), mm(opts.h), mm(opts.d));
 
@@ -107,7 +119,7 @@ export function makeCylinderPart(opts: CylinderPartOptions): THREE.Mesh {
     mm(opts.radiusTop),
     mm(opts.radiusBottom ?? opts.radiusTop),
     mm(opts.height),
-    Math.max(10, Math.min(16, opts.radialSegments ?? 14))
+    Math.max(6, Math.min(14, opts.radialSegments ?? 10))
   );
   const mesh = new THREE.Mesh(geo, opts.materials.get(opts.role ?? 'furniture'));
   mesh.position.set(mm(opts.x ?? 0), mm(opts.y ?? 0), mm(opts.z ?? 0));

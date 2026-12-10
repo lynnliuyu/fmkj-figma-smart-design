@@ -3,6 +3,7 @@ import {
   addEdgeLines,
   addEmbeddedLedChannel,
   addFourLegs,
+  clamp,
   makeBoxPart,
   makeCylinderPart,
   mm,
@@ -13,10 +14,6 @@ import type {
   WhiteMaterialRole,
   WhiteModelMaterials,
 } from '../core/types';
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 function buildGeometryMesh(
   geo: THREE.BufferGeometry,

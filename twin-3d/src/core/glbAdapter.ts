@@ -248,7 +248,11 @@ function hasSourcePbrTexture(mat: THREE.Material): boolean {
   return Boolean(std.map || std.normalMap || std.roughnessMap || std.metalnessMap || std.emissiveMap);
 }
 
+const tunedPreservedMaterialCache = new WeakMap<THREE.Material, THREE.Material>();
+
 function tunePreservedPbrMaterial(sourceMat: THREE.Material): THREE.Material {
+  const cached = tunedPreservedMaterialCache.get(sourceMat);
+  if (cached) return cached;
   const cloned = sourceMat.clone();
   if (cloned instanceof THREE.MeshStandardMaterial) {
     if (cloned.map) {
@@ -268,6 +272,7 @@ function tunePreservedPbrMaterial(sourceMat: THREE.Material): THREE.Material {
     cloned.userData.glbPreservedPbr = true;
     cloned.needsUpdate = true;
   }
+  tunedPreservedMaterialCache.set(sourceMat, cloned);
   return cloned;
 }
 

@@ -1112,4 +1112,94 @@ describe('Architectural White-Model 3D Engine', () => {
       materials.dispose();
     }
   });
+
+  it('lazily creates Wi-Fi coverage meshes on ON, genuinely disposes geometries/materials on OFF, and survives 3 ON/OFF cycles cleanly (#423)', () => {
+    const plan = DEMO_FLOOR_PLANS.find((p) => p.meta.id === 'reference_residence_110')!;
+    const compiled = compileFloorPlan(plan, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const state = deriveSmartHomeState(compiled, 'home');
+    const fx = createSmartEffectsController(compiled);
+
+    const countMeshesAndGeos = (obj: THREE.Object3D) => {
+      let meshes = 0;
+      const geoIds = new Set<string>();
+      const matIds = new Set<string>();
+      obj.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          meshes += 1;
+          geoIds.add(o.geometry.uuid);
+          if (!Array.isArray(o.material)) matIds.add(o.material.uuid);
+        }
+      });
+      return { meshes, geoIds, matIds };
+    };
+
+    try {
+      const wifiGroup = fx.root.getObjectByName('fx_wifi_coverage')!;
+      expect(wifiGroup).toBeDefined();
+
+      // Cold start OFF: 0 children, 0 meshes, 0 geometries
+      fx.update(state, 0.016, 0.1, 'night', new Set(), undefined, false);
+      expect(wifiGroup.visible).toBe(false);
+      expect(wifiGroup.children.length).toBe(0);
+      expect(countMeshesAndGeos(wifiGroup).meshes).toBe(0);
+
+      let prevGeoIds = new Set<string>();
+      for (let round = 1; round <= 3; round++) {
+        // ON: lazily builds 21 meshes across 7 Wi-Fi nodes
+        fx.update(state, 0.016, round * 1.0, 'night', new Set(), undefined, true);
+        expect(wifiGroup.visible).toBe(true);
+        const onStats = countMeshesAndGeos(wifiGroup);
+        expect(onStats.meshes).toBe(21);
+        expect(onStats.geoIds.size).toBe(14);
+        expect(onStats.matIds.size).toBe(21);
+
+        // Verify fresh geometries created after previous OFF disposal (no retained stale instances)
+        if (round > 1) {
+          for (const uuid of onStats.geoIds) {
+            expect(prevGeoIds.has(uuid)).toBe(false);
+          }
+        }
+        prevGeoIds = onStats.geoIds;
+
+        // Track dispose() calls on all geometries & materials created in this ON round
+        let disposedGeos = 0;
+        let disposedMats = 0;
+        const seenGeo = new Set<THREE.BufferGeometry>();
+        const seenMat = new Set<THREE.Material>();
+        wifiGroup.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            if (!seenGeo.has(o.geometry)) {
+              seenGeo.add(o.geometry);
+              const orig = o.geometry.dispose.bind(o.geometry);
+              o.geometry.dispose = () => {
+                disposedGeos += 1;
+                orig();
+              };
+            }
+            if (!Array.isArray(o.material) && !seenMat.has(o.material)) {
+              seenMat.add(o.material);
+              const orig = o.material.dispose.bind(o.material);
+              o.material.dispose = () => {
+                disposedMats += 1;
+                orig();
+              };
+            }
+          }
+        });
+
+        // OFF: genuinely disposes all 14 geometries and 21 materials and empties fx_wifi_coverage
+        fx.update(state, 0.016, round * 1.0 + 0.5, 'night', new Set(), undefined, false);
+        expect(wifiGroup.visible).toBe(false);
+        expect(wifiGroup.children.length).toBe(0);
+        expect(countMeshesAndGeos(wifiGroup).meshes).toBe(0);
+        expect(disposedGeos).toBe(14);
+        expect(disposedMats).toBe(21);
+      }
+    } finally {
+      fx.dispose();
+    }
+  });
 });

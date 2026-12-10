@@ -868,8 +868,8 @@ export function createPoweredAssetFxRig(
       }
 
       case 'air_purifier': {
-        // 2. 空气净化器：严格贴合巴慕达 air_purifier.glb（preserveAspect 真实机身半宽 ≈ 0.1845*h = 118.1mm，顶沿半宽 116.3mm，顶部圆格栅半径 101.9mm，顶高 640mm）
-        // 顶环紧贴 y = b.maxY + 0.001（641mm，零悬空）且外径严格收束在顶部外沿内（零外伸），螺旋洁净微流丝从顶面格栅内部优雅升起
+        // 2. 空气净化器：严格贴合巴慕达 air_purifier.glb（preserveAspect 真实机身半宽 ≈ 0.1845*h = 118.1mm，顶沿实测高度 639.492mm，顶沿半宽 116.3mm，顶部圆格栅半径 101.9mm）
+        // 顶环微压至 y = b.maxY - 0.0003（639.7mm，距实测 639.492mm 顶沿间隙仅 0.208mm < 0.5mm，零穿模、零外伸），螺旋洁净微流丝从顶面格栅内部优雅升起
         const bodyHalfSpan = Math.min(b.w * 0.5, b.d * 0.5, b.h * 0.1845);
         const grilleR = Math.min(bodyHalfSpan * 0.87, b.h * 0.16);
         const aqiPlaneSize = bodyHalfSpan * 1.97;
@@ -895,7 +895,7 @@ export function createPoweredAssetFxRig(
         );
         const aqiRing = disableRaycast(new THREE.Mesh(aqiGeo, aqiMat));
         aqiRing.name = 'fx_purifier_top_ring';
-        aqiRing.position.set(0, b.maxY + 0.001, b.centerZ);
+        aqiRing.position.set(0, b.maxY - 0.0003, b.centerZ);
         aqiRing.renderOrder = 21;
         activeGroup.add(aqiRing);
 

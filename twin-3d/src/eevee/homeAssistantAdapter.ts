@@ -1,3 +1,4 @@
+import { clamp } from '../core/geometryUtils';
 import type { StudioTheme, WeatherType } from '../core/types';
 import type { EeveeTransportAdapter } from '../sdk/FloorPlanStudioEngine';
 import type { EeveeDeviceCommand } from '../smart/eeveeBridge';
@@ -95,10 +96,6 @@ const HAZARD_DEVICE_CLASSES = new Set([
   'safety',
   'heat',
 ]);
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
