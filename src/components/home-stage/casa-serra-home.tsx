@@ -1071,9 +1071,11 @@ export function CasaSerraHome({
     : 'text-[#6C6A64] hover:text-[#18181B]'
   const textPrimary = isDarkChrome ? 'text-[#F4F1EA]' : 'text-[#18181B]'
   const textSecondary = isDarkChrome ? 'text-[#98958E]' : 'text-[#6C6A64]'
-  const textMuted = isDarkChrome ? 'text-[#6E6B64]' : 'text-[#8E8B84]'
+  const textMuted = isDarkChrome
+    ? 'text-[#6E6B64] lg:text-[#928F87]'
+    : 'text-[#8E8B84] lg:text-[#6C6A64]'
   const hairlineBorder = isDarkChrome ? 'border-white/[0.08]' : 'border-black/[0.08]'
-  const accentText = isDarkChrome ? 'text-[#DFC293]' : 'text-[#8B6B43]'
+  const accentText = isDarkChrome ? 'text-[#DFC293]' : 'text-[#8B6B43] lg:text-[#765735]'
   const accentDotBg = isDarkChrome ? 'bg-[#DFC293]' : 'bg-[#8B6B43]'
   const primaryCtaClass = isDarkChrome
     ? 'bg-[#F4F1EA] text-[#0A0A0C] hover:bg-white shadow-[0_8px_24px_rgba(0,0,0,0.34)]'
@@ -1436,7 +1438,7 @@ export function CasaSerraHome({
                                     ? isDarkChrome
                                       ? 'bg-white/[0.025]'
                                       : 'bg-black/[0.025]'
-                                    : 'opacity-50'
+                                    : 'opacity-50 lg:opacity-100'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
@@ -1740,16 +1742,17 @@ export function CasaSerraHome({
             {STAGE_METRICS.map((metric) => {
               const lit = currentStage.index >= metric.activeFromStage
               return (
-                <div
-                  key={metric.label}
-                  className={`transition-opacity duration-300 ${lit ? 'opacity-100' : 'opacity-40'}`}
-                >
-                  <dt className={`text-[10.5px] tracking-[0.02em] ${textSecondary}`}>
+                <div key={metric.label}>
+                  <dt
+                    className={`text-[10.5px] tracking-[0.02em] transition-colors duration-300 ${
+                      lit ? textSecondary : textMuted
+                    }`}
+                  >
                     {metric.label}
                   </dt>
                   <dd
-                    className={`mt-0.5 text-[14.5px] font-medium tracking-tight tabular-nums ${
-                      lit ? textPrimary : textSecondary
+                    className={`mt-0.5 text-[14.5px] font-medium tracking-tight tabular-nums transition-colors duration-300 ${
+                      lit ? textPrimary : textMuted
                     }`}
                   >
                     {metric.value}
@@ -1762,18 +1765,24 @@ export function CasaSerraHome({
           {/* 实时气候与设备运行摘要 */}
           <div
             data-slot="climate-summary-card"
-            className={`mt-3.5 border-t pt-3 transition-opacity duration-300 ${hairlineBorder} ${
-              inStage4LightingZone ? 'opacity-100' : 'opacity-55'
-            }`}
+            className={`mt-3.5 border-t pt-3 ${hairlineBorder}`}
           >
-            <p className={`text-[11.5px] leading-[1.48] font-medium tabular-nums ${textPrimary}`}>
+            <p
+              className={`text-[11.5px] leading-[1.48] font-medium tabular-nums transition-colors duration-300 ${
+                inStage4LightingZone ? textPrimary : textSecondary
+              }`}
+            >
               {timePreset.label} · {weatherPreset.climateTitle} · 室外 {weatherPreset.outdoorTempC}
               °C →{' '}
               <span className="whitespace-nowrap">
                 室内 <span className={accentText}>{weatherPreset.indoorTempC.toFixed(1)}°C</span>
               </span>
             </p>
-            <p className={`mt-1 text-[11px] leading-[1.5] ${textSecondary}`}>
+            <p
+              className={`mt-1 text-[11px] leading-[1.5] transition-colors duration-300 ${
+                inStage4LightingZone ? textSecondary : textMuted
+              }`}
+            >
               湿度 {weatherPreset.humidityPct}% · {activeDeviceSummary}
             </p>
           </div>
@@ -1893,7 +1902,7 @@ export function CasaSerraHome({
                 className={`inline-flex items-center gap-1 text-[11px] font-medium transition-colors ${
                   isDarkChrome
                     ? 'text-[#F4F1EA]/85 hover:text-[#DFC293]'
-                    : 'text-[#18181B]/85 hover:text-[#8B6B43]'
+                    : 'text-[#18181B]/85 hover:text-[#765735]'
                 }`}
               >
                 {isAutoPlaying ? (
@@ -1927,11 +1936,9 @@ export function CasaSerraHome({
                           }`
                         : isPassed
                           ? isDarkChrome
-                            ? 'text-[#DFC293]/70 hover:text-[#F4F1EA]'
-                            : 'text-[#8B6B43]/80 hover:text-[#18181B]'
-                          : isDarkChrome
-                            ? 'text-[#6E6B64] hover:text-[#F4F1EA]'
-                            : 'text-[#8E8B84] hover:text-[#18181B]'
+                            ? 'text-[#C7A97C] hover:text-[#F4F1EA]'
+                            : `${accentText} hover:text-[#18181B]`
+                          : `${textMuted} ${isDarkChrome ? 'hover:text-[#F4F1EA]' : 'hover:text-[#18181B]'}`
                     }`}
                   >
                     {stage.code}
@@ -2112,9 +2119,7 @@ export function CasaSerraHome({
                       ? isDarkChrome
                         ? 'bg-white/[0.06] text-[#F4F1EA]'
                         : 'bg-black/[0.05] text-[#18181B]'
-                      : isDarkChrome
-                        ? 'text-[#7D7A73] hover:text-[#F4F1EA]'
-                        : 'text-[#8E8B84] hover:text-[#18181B]'
+                      : `${textMuted} ${isDarkChrome ? 'hover:text-[#F4F1EA]' : 'hover:text-[#18181B]'}`
                   }`}
                 >
                   <span
