@@ -14,6 +14,48 @@ import type {
  * 严禁出现内部测试型号、裸设备英文枚举或任何第三方电商外链。
  */
 
+import {
+  DEFAULT_QUOTE_ECOSYSTEM_ID,
+  getQuoteEcosystemPlan,
+  type StageQuoteLineItem,
+} from './proposal-catalog'
+export {
+  AUTOMATION_SCRIPTS,
+  DEFAULT_QUOTE_ECOSYSTEM_ID,
+  DELIVERY_PACKAGE_ITEMS,
+  LINKABLE_HOME_APPLIANCES,
+  PAYMENT_MILESTONES,
+  QUOTE_ECOSYSTEM_MAP,
+  QUOTE_ECOSYSTEM_PLANS,
+  ROUGH_IN_STANDARDS,
+  SCENE_ENTITY_BINDINGS_BY_LINE_SUFFIX,
+  computeEcosystemGrandTotal,
+  computeEcosystemHardwareTotal,
+  computeEcosystemPricePerSqm,
+  computeEcosystemServiceTotal,
+  getQuoteEcosystemPlan,
+  getSceneEntityBindingsForQuoteLine,
+  groupEcosystemItemsByRoom,
+  groupEcosystemItemsBySystem,
+  type AutomationScriptSpec,
+  type DeliveryPackageItem,
+  type EngineeringServiceItem,
+  type LinkableHomeAppliance,
+  type PaymentMilestoneSpec,
+  type ProposalDrawerTabId,
+  type QuoteEcosystemId,
+  type QuoteEcosystemPlan,
+  type QuoteGroupView,
+  type RoomAllocation,
+  type RoomQuoteGroup,
+  type RoomQuoteLineEntry,
+  type RoughInStandardSpec,
+  type SceneBindingKind,
+  type SceneEntityBinding,
+  type StageQuoteLineItem,
+  type SystemQuoteGroup,
+} from './proposal-catalog'
+
 export interface HomeCinemaCameraPreset {
   id: Twin3dCinemaCameraPreset
   label: string
@@ -214,8 +256,7 @@ export const REFERENCE_RESIDENCE_ROOMS: readonly ReferenceRoomSpec[] = [
       { subsystem: 'wifi', label: '客厅旗舰 AC 主路由 / 网关', qty: 1 },
       { subsystem: 'curtain', label: '2.7m 落地窗双轨静音窗帘电机', qty: 2 },
       { subsystem: 'sensor', label: '吸顶毫米波人体存在传感器', qty: 1 },
-      { subsystem: 'hvac', label: '中央空调多联机温控面板', qty: 1 },
-      { subsystem: 'hvac', label: '客厅智能空气净化器（HEPA13 + AQI 监测）', qty: 1 },
+      { subsystem: 'hvac', label: '中央空调多联机 VRF 网关', qty: 1 },
       { subsystem: 'heating', label: '客厅独立水地暖温控与执行器', qty: 1 },
     ],
   },
@@ -354,188 +395,10 @@ export const REFERENCE_RESIDENCE_ROOMS: readonly ReferenceRoomSpec[] = [
   },
 ] as const
 
-export interface StageQuoteLineItem {
-  id: string
-  subsystem: SubsystemId
-  systemName: string
-  productName: string
-  spec: string
-  qty: number
-  unit: string
-  /** 点击报价行时用于在真 3D 引擎中聚焦展示的主房间 ID */
-  primaryRoomId: string
-  /** 仅在「业主参考价」视图展示的参考单价（元）；集成商留白模式全量展示「待定价」 */
-  referenceUnitPrice: number
-}
-
-/** 10.7m × 10.6m 改善三居（10 间功能区）单源汇总智能报价清单 */
-export const REFERENCE_RESIDENCE_QUOTE_ITEMS: readonly StageQuoteLineItem[] = [
-  {
-    id: 'rr-q1',
-    subsystem: 'lighting',
-    systemName: '无主灯控',
-    productName: '防眩深杯双色温筒射灯（全屋 10 区）',
-    spec: '2700K–6000K · 显指 Ra97 · 深度防眩',
-    qty: 22,
-    unit: '盏',
-    primaryRoomId: 'living_room',
-    referenceUnitPrice: 268,
-  },
-  {
-    id: 'rr-q2',
-    subsystem: 'lighting',
-    systemName: '无主灯控',
-    productName: '暗藏式线性洗墙灯槽与地台氛围灯带',
-    spec: '无频闪恒压驱动 · 含定制铝槽',
-    qty: 6,
-    unit: '组',
-    primaryRoomId: 'multifunction_room',
-    referenceUnitPrice: 640,
-  },
-  {
-    id: 'rr-q3-panel10',
-    subsystem: 'switch',
-    systemName: '中控智屏',
-    productName: '10 寸旗舰全屋智能中控屏（含语音中枢）',
-    spec: '客餐厅中心位 · 10 寸横屏总控 / 情景 / 暖通 / 安防一体',
-    qty: 1,
-    unit: '台',
-    primaryRoomId: 'dining_room',
-    referenceUnitPrice: 2699,
-  },
-  {
-    id: 'rr-q3-panel4',
-    subsystem: 'switch',
-    systemName: '中控智屏',
-    productName: '4 寸嵌入式全贴合智能智慧屏',
-    spec: '主卧 + 多功能房各 1 台 · 86 盒直装 · 本屋灯控与语音交互',
-    qty: 2,
-    unit: '台',
-    primaryRoomId: 'master_bedroom',
-    referenceUnitPrice: 899,
-  },
-  {
-    id: 'rr-q3',
-    subsystem: 'switch',
-    systemName: '智能开关',
-    productName: '全屋智能单开 / 双开开关面板（单开×4 + 双开×3）',
-    spec: '零火稳定供电 · 主卧床头 / 次卧床头 / 主卫 / 家政间 / 次卧 / 公卫 / 厨房',
-    qty: 7,
-    unit: '只',
-    primaryRoomId: 'bedroom_2',
-    referenceUnitPrice: 249,
-  },
-  {
-    id: 'rr-q4',
-    subsystem: 'switch',
-    systemName: '智能开关',
-    productName: '全屋智能三开 / 四开情景开关面板（三开×3 + 四开×2）',
-    spec: '拉丝金属微动按键 · 玄关 / 客餐厅 / 主卧入口 / 多功能房',
-    qty: 5,
-    unit: '只',
-    primaryRoomId: 'living_room',
-    referenceUnitPrice: 339,
-  },
-  {
-    id: 'rr-q5',
-    subsystem: 'curtain',
-    systemName: '电动窗帘',
-    productName: '超静音电动窗帘电机与定制轨道套装',
-    spec: '客厅落地窗 + 主卧飘窗 + 次卧 + 多功能房',
-    qty: 6,
-    unit: '套',
-    primaryRoomId: 'living_room',
-    referenceUnitPrice: 1180,
-  },
-  {
-    id: 'rr-q6',
-    subsystem: 'sensor',
-    systemName: '存在传感',
-    productName: '吸顶毫米波人体存在传感器（含防潮版）',
-    spec: '客厅 / 玄关 / 双卫 / 家政间静止微动识别',
-    qty: 5,
-    unit: '只',
-    primaryRoomId: 'entrance_art',
-    referenceUnitPrice: 299,
-  },
-  {
-    id: 'rr-q7',
-    subsystem: 'sensor',
-    systemName: '存在传感',
-    productName: '厨房与家政间水浸、烟雾安全探测套装',
-    spec: '本地声光告警 · 异常实时推送',
-    qty: 3,
-    unit: '套',
-    primaryRoomId: 'kitchen',
-    referenceUnitPrice: 219,
-  },
-  {
-    id: 'rr-q8',
-    subsystem: 'hvac',
-    systemName: '中央空调',
-    productName: '全屋多联机中央空调智能温控模块',
-    spec: '客餐厅 + 主卧 + 次卧 + 多功能房独立控温',
-    qty: 4,
-    unit: '套',
-    primaryRoomId: 'living_room',
-    referenceUnitPrice: 780,
-  },
-  {
-    id: 'rr-q9',
-    subsystem: 'heating',
-    systemName: '水地暖控温',
-    productName: '分室水地暖智能温控器与电热执行器套装',
-    spec: '分集水器联动 · 离家低温防冻节能',
-    qty: 5,
-    unit: '区',
-    primaryRoomId: 'master_bedroom',
-    referenceUnitPrice: 680,
-  },
-  {
-    id: 'rr-q10',
-    subsystem: 'wifi',
-    systemName: '全屋网络',
-    productName: '全屋 Wi-Fi 无缝漫游覆盖套装（7 节点全屋拓扑）',
-    spec: 'AC 主路由×1 + 吸顶 AP×2 + 86 面板 AP×4 · 客餐卧厨卫全覆盖',
-    qty: 7,
-    unit: '台',
-    primaryRoomId: 'dining_room',
-    referenceUnitPrice: 780,
-  },
-  {
-    id: 'rr-q11',
-    subsystem: 'lock',
-    systemName: '入户门锁',
-    productName: '3D 结构光人脸识别全自动入户门锁',
-    spec: '金融级安全 · 归家亮灯与离家布防联动',
-    qty: 1,
-    unit: '把',
-    primaryRoomId: 'entrance_art',
-    referenceUnitPrice: 2499,
-  },
-  {
-    id: 'rr-q12',
-    subsystem: 'gateway',
-    systemName: '本地中枢',
-    productName: '全屋本地化边缘多协议中枢网关',
-    spec: '有线供电 · 断网本地自动化照常运行',
-    qty: 1,
-    unit: '台',
-    primaryRoomId: 'dining_room',
-    referenceUnitPrice: 999,
-  },
-  {
-    id: 'rr-q13',
-    subsystem: 'hvac',
-    systemName: '空气净化',
-    productName: '客厅智能空气净化器（HEPA13 + PM2.5 激光监测）',
-    spec: '360° 环形进风 · 顶部层流净化 · AQI 变色灯环与全屋联动',
-    qty: 1,
-    unit: '台',
-    primaryRoomId: 'living_room',
-    referenceUnitPrice: 1699,
-  },
-] as const
+/** 默认主推生态（米家 · 易来 · 领普 实战版）单源硬件明细别名（保持向后兼容） */
+export const REFERENCE_RESIDENCE_QUOTE_ITEMS: readonly StageQuoteLineItem[] = getQuoteEcosystemPlan(
+  DEFAULT_QUOTE_ECOSYSTEM_ID,
+).items
 
 export function computeReferenceQuoteTotal(
   items: readonly StageQuoteLineItem[] = REFERENCE_RESIDENCE_QUOTE_ITEMS,
