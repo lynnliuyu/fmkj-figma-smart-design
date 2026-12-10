@@ -1354,6 +1354,51 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         '客厅双轨电动窗帘已展开',
       )
 
+      // 新增 4 类设备直点反馈（冰箱/电视/卫浴/网络节点）正常显示且不篡改右栏 Wi-Fi 覆盖层开关
+      const wifiBefore = rootEl?.getAttribute('data-wifi-coverage')
+      for (const sample of [
+        {
+          category: 'fridge',
+          entityId: 'appliance_kit_fridge',
+          label: '双开门嵌入式冰箱',
+          actionText: '双开门嵌入式冰箱已切至节能静默恒温 · 冷藏 4°C / 冷冻 -18°C',
+          active: false,
+        },
+        {
+          category: 'tv',
+          entityId: 'tv_living_tv_wall',
+          label: '客厅 75 寸壁挂电视',
+          actionText: '客厅 75 寸壁挂电视已息屏待机',
+          active: false,
+        },
+        {
+          category: 'bathroom',
+          entityId: 'appliance_pbath_shower',
+          label: '公卫淋浴花洒',
+          actionText: '公卫淋浴花洒已开启恒温淋浴 (38°C) · 顶喷水雾与落滴波环启动',
+          active: true,
+        },
+        {
+          category: 'network',
+          entityId: 'appliance_mep_living_wifi_router',
+          label: '客厅旗舰 AC 主路由 / 网关',
+          actionText: '客厅旗舰 AC 主路由 / 网关已开启高速组网自检 · Mesh 信号脉冲发射',
+          active: true,
+        },
+      ] as const) {
+        act(() => {
+          dispatchFromIframe({
+            protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+            kind: 'twin:device_toggled',
+            ...sample,
+          })
+        })
+        expect(
+          container.querySelector('[data-slot="spatial-action-toast"]')?.textContent,
+        ).toContain(sample.actionText)
+      }
+      expect(rootEl?.getAttribute('data-wifi-coverage')).toBe(wifiBefore)
+
       // 3) 暗色抽屉面板必须局部覆写 --color-text-primary 为浅色，杜绝系统浅色模式下 h2/h3 落成黑底黑字（#396 r4）
       act(() => {
         openBtn!.click()

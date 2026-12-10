@@ -545,7 +545,7 @@ export const App: React.FC = () => {
       return;
     }
 
-    // 官网首页 embed=hero 模式下，点击 3D 画布内的智能家电/开关/中控屏/空调直接原地切换状态并触发真实 3D 动画与中文反馈
+    // 官网首页 embed=hero 模式下，点击 3D 画布内的智能家电/电视/卫浴/网络节点/开关/中控屏/空调直接原地切换状态并触发真实 3D 动画与中文反馈
     if (isHeroEmbed) {
       const aid = item.asset.id;
       const roomName =
@@ -571,6 +571,100 @@ export const App: React.FC = () => {
                   : `${curApp.name}已关闭`;
           engine.notifyDeviceToggled({
             category,
+            entityId: curApp.id,
+            label: curApp.name,
+            actionText,
+            active: nextOn,
+          });
+          return;
+        }
+      }
+      if (aid === 'fridge_double') {
+        const curApp = smartState.appliances.find((a) => a.itemId === item.spec.id);
+        if (curApp) {
+          const nextOn = !curApp.on;
+          const nextMode = nextOn ? 'boost' : 'quiet';
+          dispatchIfAllowed({ type: 'appliance', id: curApp.id, on: nextOn, mode: nextMode });
+          engine.notifyDeviceToggled({
+            category: 'fridge',
+            entityId: curApp.id,
+            label: curApp.name,
+            actionText: nextOn
+              ? `${curApp.name}已开启零度速冷保鲜 · 冰蓝状态条 + 冷雾微飘`
+              : `${curApp.name}已切至节能静默恒温 · 冷藏 4°C / 冷冻 -18°C`,
+            active: nextOn,
+          });
+          return;
+        }
+      }
+      if (aid === 'tv_wall') {
+        const curTv =
+          smartState.tvs.find((t) => t.itemId === item.spec.id) ??
+          smartState.tvs.find((t) => t.roomId === item.spec.roomId) ??
+          smartState.tvs[0];
+        if (curTv) {
+          const nextOn = !curTv.on;
+          dispatchIfAllowed({ type: 'tv', id: curTv.id, on: nextOn });
+          engine.notifyDeviceToggled({
+            category: 'tv',
+            entityId: curTv.id,
+            label: curTv.name,
+            actionText: nextOn
+              ? `${curTv.name}已开机 · 智慧屏画面与背景溢彩点亮`
+              : `${curTv.name}已息屏待机`,
+            active: nextOn,
+          });
+          return;
+        }
+      }
+      if (aid === 'shower_set' || aid === 'toilet_standard') {
+        const curApp = smartState.appliances.find((a) => a.itemId === item.spec.id);
+        if (curApp) {
+          const nextOn = !curApp.on;
+          dispatchIfAllowed({ type: 'appliance', id: curApp.id, on: nextOn });
+          engine.notifyDeviceToggled({
+            category: 'bathroom',
+            entityId: curApp.id,
+            label: curApp.name,
+            actionText:
+              aid === 'shower_set'
+                ? nextOn
+                  ? `${curApp.name}已开启恒温淋浴 (38°C) · 顶喷水雾与落滴波环启动`
+                  : `${curApp.name}已关闭出水`
+                : nextOn
+                  ? `${curApp.name}已唤醒 · 座圈恒温 36°C + 底部感应夜灯亮起`
+                  : `${curApp.name}已切至节能待机`,
+            active: nextOn,
+          });
+          return;
+        }
+      }
+      if (
+        aid === 'wifi_ac_router' ||
+        aid === 'wifi_ceiling_ap' ||
+        aid === 'wifi_ap_panel' ||
+        aid === 'smart_gateway' ||
+        aid === 'network_panel'
+      ) {
+        const curApp = smartState.appliances.find((a) => a.itemId === item.spec.id);
+        if (curApp) {
+          const nextOn = !curApp.on;
+          const nextMode = nextOn ? 'boost' : 'quiet';
+          dispatchIfAllowed({ type: 'appliance', id: curApp.id, on: nextOn, mode: nextMode });
+          const actionText =
+            aid === 'wifi_ac_router'
+              ? nextOn
+                ? `${curApp.name}已开启高速组网自检 · Mesh 信号脉冲发射`
+                : `${curApp.name}已切回稳态低功耗在线 · 双频守护`
+              : aid === 'wifi_ceiling_ap' || aid === 'wifi_ap_panel'
+                ? nextOn
+                  ? `${curApp.name}已开启漫游信号脉冲 · 5GHz 满格发射`
+                  : `${curApp.name}已切回稳态漫游在线`
+                : nextOn
+                  ? `${curApp.name}已唤醒链路自检 · 本地网关高速心跳`
+                  : `${curApp.name}已切回稳态守卫`;
+          engine.notifyDeviceToggled({
+            category: 'network',
             entityId: curApp.id,
             label: curApp.name,
             actionText,

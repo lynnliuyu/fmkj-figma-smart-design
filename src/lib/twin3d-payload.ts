@@ -328,7 +328,18 @@ export type Twin3dOutboundSnapshotReady = {
 export type Twin3dOutboundDeviceToggled = {
   protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
   kind: 'twin:device_toggled'
-  category: 'lock_door_window' | 'curtain' | 'ac' | 'washer' | 'hood' | 'purifier' | 'switch_panel'
+  category:
+    | 'lock_door_window'
+    | 'curtain'
+    | 'ac'
+    | 'washer'
+    | 'hood'
+    | 'purifier'
+    | 'switch_panel'
+    | 'fridge'
+    | 'tv'
+    | 'bathroom'
+    | 'network'
   entityId: string
   label: string
   actionText: string

@@ -1267,7 +1267,11 @@ export class FloorPlanStudioEngine {
       | 'washer'
       | 'hood'
       | 'purifier'
-      | 'switch_panel';
+      | 'switch_panel'
+      | 'fridge'
+      | 'tv'
+      | 'bathroom'
+      | 'network';
     entityId: string;
     label: string;
     actionText: string;
