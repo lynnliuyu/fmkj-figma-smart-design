@@ -24,6 +24,7 @@ import type { LandingShowcase, ShowcaseQuote } from '@/lib/landing-showcase'
 import { getPayloadClient } from '@/lib/payload'
 import { normalizeScene, planAreaOf, sceneAreas, scenePoints, sceneSheets } from '@/lib/point-scene'
 import { projectDisplayName, quoteShortTitle } from '@/lib/project-name'
+import { isPendingQuotePrice, PENDING_QUOTE_PRICE_NOTE } from '@/lib/quotes'
 import type { Media, Project } from '@/payload-types'
 import { PLUGIN_DOC_STYLES } from '@/plugins/doc-styles/styles'
 import { loadPublicProposalTemplates } from '@/plugins/proposal/registry'
@@ -163,31 +164,41 @@ async function loadSharedShowcase(token: string) {
         })
       : { docs: [] as Media[] }
     const imageUrl = new Map(media.docs.map((m) => [String(m.id), resolveMediaUrl(m)]))
+    const lines: ShowcaseQuote['lines'] = []
+    const pendingPriceLines: NonNullable<ShowcaseQuote['pendingPriceLines']> = []
+    for (const item of items) {
+      const productId = relId(item.product)
+      const product = productId ? catalogById.get(productId) : undefined
+      const type = text(item.deviceType) || product?.deviceType || 'other'
+      if (isPendingQuotePrice(item, Boolean(product))) {
+        pendingPriceLines.push({
+          type,
+          name: text(item.name),
+          sku: text(item.sku),
+          unit: text(item.unit) || '个',
+          quantity: num(item.quantity),
+        })
+        continue
+      }
+      const customImg = typeof item.image === 'string' ? (imageUrl.get(item.image) ?? null) : null
+      lines.push({
+        type,
+        name: text(item.name) || product?.name || '',
+        sku: text(item.sku) || product?.sku || '',
+        unit: text(item.unit) || product?.unit || '个',
+        price: num(item.price),
+        qty: num(item.quantity),
+        image: customImg ?? product?.image?.url ?? null,
+        brandName: product?.brand?.name ?? null,
+        brandLogo: product?.brand?.logo ?? null,
+        productId,
+        hasJdLink: Boolean(product?.hasJdLink),
+      })
+    }
     quote = {
       title: text(main.title),
-      lines: items.map((i) => {
-        const pid =
-          typeof i.product === 'string'
-            ? i.product
-            : i.product && typeof i.product === 'object'
-              ? String((i.product as { id?: unknown }).id ?? '')
-              : ''
-        const catProd = pid ? catalogById.get(pid) : undefined
-        const customImg = typeof i.image === 'string' ? (imageUrl.get(i.image) ?? null) : null
-        return {
-          type: text(i.deviceType) || catProd?.deviceType || 'other',
-          name: text(i.name) || catProd?.name || '',
-          sku: text(i.sku) || catProd?.sku || '',
-          unit: text(i.unit) || catProd?.unit || '个',
-          price: num(i.price),
-          qty: num(i.quantity),
-          image: customImg ?? catProd?.image?.url ?? null,
-          brandName: catProd?.brand?.name ?? null,
-          brandLogo: catProd?.brand?.logo ?? null,
-          productId: pid || null,
-          hasJdLink: Boolean(catProd?.hasJdLink),
-        }
-      }),
+      lines,
+      pendingPriceLines,
       fees: ((Array.isArray(main.fees) ? main.fees : []) as Record<string, unknown>[]).map((f) => ({
         name: text(f.name),
         amount: num(f.amount),
@@ -224,14 +235,10 @@ async function loadSharedShowcase(token: string) {
         lines: items
           .filter((i) => typeof i.id === 'string' && i.id)
           .map((i) => {
-            const pid =
-              typeof i.product === 'string'
-                ? i.product
-                : i.product && typeof i.product === 'object'
-                  ? String((i.product as { id?: unknown }).id ?? '')
-                  : ''
+            const pid = relId(i.product)
             const catProd = pid ? catalogById.get(pid) : undefined
             const cat = categoryOfType(text(i.deviceType) || catProd?.deviceType || 'other')
+            const pendingPrice = isPendingQuotePrice(i, Boolean(catProd))
             return {
               itemId: String(i.id),
               category: cat?.slug ?? 'other',
@@ -240,7 +247,8 @@ async function loadSharedShowcase(token: string) {
               sku: text(i.sku) || catProd?.sku || '',
               unit: text(i.unit) || catProd?.unit || '个',
               qty: num(i.quantity),
-              amount: Math.round(num(i.price) * num(i.quantity) * 100) / 100,
+              amount: pendingPrice ? 0 : Math.round(num(i.price) * num(i.quantity) * 100) / 100,
+              pendingPrice,
               brandName: catProd?.brand?.name ?? null,
               productId: pid || null,
               hasJdLink: Boolean(catProd?.hasJdLink),
@@ -367,10 +375,15 @@ export default async function ClientSharePage({ params }: { params: Promise<{ to
               </div>
               {data.quote ? (
                 <div className="text-left sm:text-right">
-                  <p className="text-xs text-muted-foreground">方案报价合计</p>
+                  <p className="text-xs text-muted-foreground">
+                    {data.quote.pendingPriceLines?.length ? '已定价合计' : '方案报价合计'}
+                  </p>
                   <p className="text-3xl font-semibold tracking-tight tabular-nums">
                     {money(data.quote.total)}
                   </p>
+                  {data.quote.pendingPriceLines?.length ? (
+                    <p className="text-xs text-muted-foreground">{PENDING_QUOTE_PRICE_NOTE}</p>
+                  ) : null}
                 </div>
               ) : null}
             </div>

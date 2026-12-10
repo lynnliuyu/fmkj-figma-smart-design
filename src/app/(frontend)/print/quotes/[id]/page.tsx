@@ -2,6 +2,7 @@ import Image from 'next/image'
 import { notFound, redirect } from 'next/navigation'
 
 import { BrandLogo } from '@/components/brand-logo'
+import { PendingQuotePrices } from '@/components/pending-quote-prices'
 import { PlanFigure } from '@/components/plan-figure'
 import { PlanLegend } from '@/components/plan-legend'
 import { PointMarker } from '@/components/point-marker'
@@ -27,7 +28,7 @@ import { categoryOfType, DEVICE_CATEGORIES } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
 import type { StoredScene } from '@/lib/point-scene'
 import { buildQuoteFloorGroups } from '@/lib/quote-areas'
-import { yuan } from '@/lib/quotes'
+import { isPendingQuotePrice, yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 import type { Media, Project, User } from '@/payload-types'
 import { quoteShortTitle } from '@/lib/project-name'
@@ -98,12 +99,20 @@ export default async function PrintQuotePage({
         })
       ).docs
     : []
-  const items = quote.items ?? []
+  const allItems = quote.items ?? []
   const fees = quote.fees ?? []
   const brandOf = new Map(catalog.map((p) => [p.id, p.brand]))
   const imageByProduct = new Map(catalog.map((p) => [p.id, p.image?.url ?? null]))
-  const productIdOf = (i: (typeof items)[number]) =>
+  const productIdOf = (i: (typeof allItems)[number]) =>
     typeof i.product === 'object' ? (i.product ? String(i.product.id) : null) : (i.product ?? null)
+  const items: typeof allItems = []
+  const pendingPriceItems: typeof allItems = []
+  for (const item of allItems) {
+    const productId = productIdOf(item)
+    const pending = isPendingQuotePrice(item, Boolean(productId && imageByProduct.has(productId)))
+    if (pending) pendingPriceItems.push(item)
+    else items.push(item)
+  }
   const imageOf = (i: (typeof items)[number]) => {
     if (i.image && typeof i.image === 'object') {
       const u = resolveMediaUrl(i.image as Media)
@@ -435,7 +444,9 @@ export default async function PrintQuotePage({
                   className="grid grid-cols-[1fr_auto] items-end gap-6 rounded-doc border border-doc-rule p-4 break-inside-avoid"
                 >
                   <div>
-                    <div className="text-[12px] text-doc-muted">报价合计</div>
+                    <div className="text-[12px] text-doc-muted">
+                      {pendingPriceItems.length ? '已定价合计' : '报价合计'}
+                    </div>
                     <div className="doc-numeral mt-1 text-[34px] leading-none text-doc-accent">
                       {yuan(quote.total)}
                     </div>
@@ -862,7 +873,9 @@ export default async function PrintQuotePage({
                 </div>
               ) : null}
               <div className="flex items-baseline justify-between border-t border-doc-ink/30 pt-2">
-                <span className="doc-strong">合计</span>
+                <span className="doc-strong">
+                  {pendingPriceItems.length ? '已定价合计' : '合计'}
+                </span>
                 <span className="doc-numeral text-[20px] text-doc-accent">{yuan(quote.total)}</span>
               </div>
             </section>
@@ -902,6 +915,10 @@ export default async function PrintQuotePage({
             </section>
           ) : null}
 
+          <PendingQuotePrices
+            className="mt-5 border-t border-doc-rule pt-3 text-[12px]"
+            lines={pendingPriceItems.map((item) => ({ ...item, key: item.id }))}
+          />
           {quote.notes ? (
             <section
               data-pdf-block

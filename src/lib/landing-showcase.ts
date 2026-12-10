@@ -54,6 +54,7 @@ export type ShowcaseLine = {
 export type ShowcaseQuote = {
   title: string
   lines: ShowcaseLine[]
+  pendingPriceLines?: { type: string; name: string; sku: string; unit: string; quantity: number }[]
   fees: { name: string; amount: number }[]
   discount: number
   productTotal: number
