@@ -534,6 +534,10 @@ function buildSingleSeamlessWall(
       g.add(m);
     }
 
+    // 门窗洞口框扇/玻璃/门扇归入独立 openings_group（用于官网首页 2D→3D「墙体 → 门窗洞口」分层错峰浮现）
+    const openingsGroup = new THREE.Group();
+    openingsGroup.name = `openings_${wall.id}`;
+    openingsGroup.userData = { openingsGroup: true, wallId: wall.id };
     for (const item of clipped) {
       const fixture = buildOpeningFixture(
         item.opening,
@@ -545,11 +549,25 @@ function buildSingleSeamlessWall(
         materials
       );
       fixture.position.x = mm((item.s0 + item.s1) / 2);
-      g.add(fixture);
+      openingsGroup.add(fixture);
+    }
+    if (openingsGroup.children.length > 0) {
+      g.add(openingsGroup);
     }
 
-    // 合并同段墙体与全部同材质窗框/门扇网格，大幅压低建筑本体 Draw Calls
-    mergeGroupMeshesByMaterial(g);
+    // 分别合并同段墙体与全部同材质窗框/门扇网格（Draw Calls 不变），并保留 openings_group 可独立分层显隐
+    const isInOpeningsGroup = (mesh: THREE.Object3D): boolean => {
+      let p: THREE.Object3D | null = mesh.parent;
+      while (p && p !== g) {
+        if (p.userData?.openingsGroup === true) return true;
+        p = p.parent;
+      }
+      return false;
+    };
+    mergeGroupMeshesByMaterial(g, { keepPredicate: isInOpeningsGroup });
+    if (openingsGroup.children.length > 0) {
+      mergeGroupMeshesByMaterial(openingsGroup);
+    }
     return g;
   };
 

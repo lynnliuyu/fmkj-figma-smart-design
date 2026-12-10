@@ -9,8 +9,10 @@ export type ViewDimensionMode = '2d' | '3d';
 export type BlueprintMorphStageId =
   | 'plan_2d'
   | 'normalize_2d'
-  | 'raise_furniture'
   | 'raise_walls'
+  | 'raise_openings'
+  | 'raise_furniture'
+  | 'ignite_lighting'
   | 'ignite_devices'
   | 'blueprint'
   | 'extrude_walls'
@@ -98,7 +100,7 @@ interface ItemMorphEntry {
   itemId: string;
   baseY: number;
   /** 按建筑装配顺序分段：0=定制柜体/洁具, 1=软装家具, 2=智能设备/灯具/机电 */
-  tier: 0 | 1 | 2;
+  tier: 0 | 1 | 2 | 3;
   /** 沿户型纵深的柔和空间错峰序位 (0..1) */
   wavePos: number;
   /** 距离客餐厅中心的径向柔和错峰序位 (0..1)，用于官网波浪式舒展升起 */
@@ -1378,8 +1380,13 @@ export function createBlueprintMorphController(
   const maxRadiusMm = Math.max(1000, Math.hypot(widthMm * 0.5, depthMm * 0.5));
   const itemEntries: ItemMorphEntry[] = compiled.resolvedItems.map((item) => {
     const matGroup = classifyAssetMaterialGroup(item.asset);
-    const tier: 0 | 1 | 2 =
-      matGroup === 'device' || item.asset.category === 'mep'
+    const isLightingFixture =
+      item.asset.category === 'mep' &&
+      /light/.test(item.asset.id) &&
+      !/sensor|switch/.test(item.asset.id);
+    const tier: 0 | 1 | 2 | 3 = isLightingFixture
+      ? 3
+      : matGroup === 'device' || item.asset.category === 'mep'
         ? 2
         : matGroup === 'cabinet' || item.asset.category === 'bathroom'
           ? 0
@@ -1509,6 +1516,11 @@ export function createBlueprintMorphController(
       for (const wh of built.architecture.wallHandles) {
         wh.fullGroup.scale.set(1, 1, 1);
         wh.cutGroup.scale.set(1, 1, 1);
+      }
+      const { openingEntries } = getCachedArchGroups(built);
+      for (const oe of openingEntries) {
+        oe.group.visible = true;
+        oe.group.scale.set(1, 1, 1);
       }
       for (const entry of itemEntries) {
         const rec = built.itemGroups.get(entry.itemId);
@@ -1923,6 +1935,7 @@ export function createBlueprintMorphController(
   let cachedBuiltRef: BuiltThreeFloorPlan | null = null;
   let cachedFloorGroup: THREE.Object3D | undefined;
   let cachedWallsGroup: THREE.Object3D | undefined;
+  let cachedOpeningEntries: Array<{ group: THREE.Object3D; wave: number }> = [];
   let lastHeroP = Number.NaN;
   let lastHeroTheme: StudioTheme | null = null;
   let lastHeroAspect = Number.NaN;
@@ -1935,16 +1948,37 @@ export function createBlueprintMorphController(
       cachedBuiltRef = built;
       cachedFloorGroup = built.architecture.group.getObjectByName('room_floors');
       cachedWallsGroup = built.architecture.group.getObjectByName('walls_group');
+      const openings: Array<{ group: THREE.Object3D; wave: number }> = [];
+      for (const wh of built.architecture.wallHandles) {
+        const wMeta = wallWaveById.get(wh.wallId) ?? { isExterior: false, wave: 0.5 };
+        for (const rootGrp of [wh.fullGroup, wh.cutGroup]) {
+          for (const child of rootGrp.children) {
+            if (child.userData?.openingsGroup === true) {
+              openings.push({
+                group: child,
+                wave: wMeta.isExterior ? wMeta.wave * 0.55 : 0.45 + wMeta.wave * 0.55,
+              });
+            }
+          }
+        }
+      }
+      cachedOpeningEntries = openings;
     }
-    return { floorGroup: cachedFloorGroup, wallsGroup: cachedWallsGroup };
+    return {
+      floorGroup: cachedFloorGroup,
+      wallsGroup: cachedWallsGroup,
+      openingEntries: cachedOpeningEntries,
+    };
   };
 
   /**
-   * 官网首页仪式感 4 幕连续演进（p ∈ [0, 1]，每幕含清晰分段与短暂停顿欣赏期 Dwell）：
-   * - 第 1 幕 (0.00 -> 0.24): 纯正俯视(camT=0) + 0.00..0.19 超宽羽化柔和渐变净洗为规范 2D + 0.19..0.24 清晰定格欣赏
-   * - 第 2 幕 (0.24 -> 0.56): 镜头缓缓仰斜 + 两波家居错峰升起（0.27..0.41 定制柜体/洁具 → 0.36..0.51 软装白模）+ 0.51..0.56 停顿欣赏，墙体 100% 隐藏平贴
-   * - 第 3 幕 (0.56 -> 0.80): 墙体两拍围合（0.56..0.69 外围承重墙波浪先起 → 0.66..0.78 室内隔墙错峰合围）+ 0.78..0.80 稳稳落定
-   * - 第 4 幕 (0.80 -> 1.00): 0.80..0.90 智能设备逐区浮现 → 0.88..0.96 全屋灯光与温控气泡柔和点亮 → 0.96..1.00 解锁 360° 自由探索
+   * 官网首页 6 层分步演进（#397 项 6，严格按工单次序：规范线稿 → 墙体拉升 → 门窗洞口 → 家具逐类浮现 → 灯光点亮 → 设备点位）：
+   * - L1 规范线稿 (0.00 -> 0.18): 纯正俯视(camT=0) + 0.00..0.145 羽化净洗为暗夜规范 2D + 0.145..0.18 定格欣赏
+   * - L2 墙体拉升 (0.18 -> 0.36): 镜头缓缓仰起 + 沙盘底板与地坪铺开 + 外围承重墙(0.18..0.29)与室内隔墙(0.25..0.36)波浪拉升；门窗/家具/灯/设备隐藏
+   * - L3 门窗洞口 (0.36 -> 0.50): 全屋门窗框扇按波浪错峰镶入墙体洞口；家具/灯/设备仍隐藏
+   * - L4 家具浮现 (0.50 -> 0.72): 两波按品类径向错峰升起（0.50..0.625 定制柜体/洁具 → 0.59..0.72 软装家具）；灯与设备尚待点亮
+   * - L5 灯光点亮 (0.72 -> 0.88): 全屋 2700K–3000K 无主灯槽、筒射灯与踢脚线微光柔和点亮（smartIgnition 0→1）；设备点位留待最后一层
+   * - L6 设备点位 (0.88 -> 1.00): 10"/4" 中控屏、零火开关、AP 与传感点位径向错峰落位(0.88..0.97) + 温控气泡淡入(0.92..0.97) + 解锁自由探索
    */
   const applyHeroProgress = (
     rawProgress: number,
@@ -1984,22 +2018,21 @@ export function createBlueprintMorphController(
 
     active = false;
     direction = 'to_3d';
-    viewMode = p < 0.24 ? '2d' : '3d';
+    viewMode = p < 0.18 ? '2d' : '3d';
     syncThemePalette(theme);
     const isDark = theme === 'night';
 
     // 1. 量化安全边距 2D 正俯视相机位姿（桌面居中画廊零重叠；竖屏 390px 四边完整入框零裁切）
     const isPortrait = aspect < 0.92;
     const basePlanY = spanM * 3.15;
-    // 竖屏按精确水平视场角留出约 16% 左右呼吸边距，完整容纳整套 2D 平面图零裁切
     const portraitFitY =
       (spanM * 1.18) / (2 * Math.tan(THREE.MathUtils.degToRad(planFov * 0.5)) * aspect);
     const heroPlanY = isPortrait ? Math.max(basePlanY, portraitFitY) : basePlanY;
     heroPlanTargetVec.set(normCxM, 0, normCzM + (isPortrait ? spanM * 0.05 : 0));
     heroPlanPosVec.set(heroPlanTargetVec.x, heroPlanY, heroPlanTargetVec.z + spanM * 0.04);
 
-    // 2. 电影级 C² 连续摇臂运镜：第 1 幕 (p <= 0.23) 纯正俯视，随后 0.23 -> 0.94 一气呵成平滑弧线俯仰落位，彻底消除中段卡顿
-    const camU = clamp((p - 0.23) / 0.71, 0, 1);
+    // 2. 电影级 C² 连续摇臂运镜：L1 (p <= 0.18) 纯正俯视，随后 0.18 -> 0.92 平滑弧线俯仰落位
+    const camU = clamp((p - 0.18) / 0.74, 0, 1);
     const camT = camU * camU * camU * (camU * (camU * 6 - 15) + 10);
 
     if (camera && targetVec && !allowOrbitOverride) {
@@ -2016,56 +2049,56 @@ export function createBlueprintMorphController(
       );
     }
 
-    // 3. 沙盘底座在纯 2D 第 1 幕完全隐藏，第 2 幕开头柔和铺开
+    // 3. 沙盘底座在 L1 纯 2D 完全隐藏，L2 开头柔和铺开
     if (pedestalRoot) {
-      const pedGrow = easeInOutSine(clamp((p - 0.24) / 0.1, 0, 1));
+      const pedGrow = easeInOutSine(clamp((p - 0.18) / 0.08, 0, 1));
       pedestalRoot.visible = pedGrow > 0.01;
       pedestalRoot.scale.set(1, Math.max(0.01, pedGrow), 1);
     }
 
-    // 4. 第 1 幕 (0.00 -> 0.19) 超宽羽化柔和渐变溶解，0.19 -> 0.24 清晰定格欣赏规范 2D 建筑格局
-    const dissolveT = easeInOutSine(clamp((p - 0.002) / 0.188, 0, 1));
-    const rawVisible = p < 0.21;
+    // 4. L1 (0.00 -> 0.145) 超宽羽化柔和渐变溶解，0.145 -> 0.18 清晰定格欣赏规范 2D 建筑格局
+    const dissolveT = easeInOutSine(clamp((p - 0.002) / 0.143, 0, 1));
+    const rawVisible = p < 0.165;
     sheetMesh.visible = rawVisible;
     if (paperStyle === 'apple') {
       rawHeroSheetUniforms.uDissolve.value = dissolveT;
-      rawHeroSheetUniforms.uOpacity.value = rawVisible ? 1 - smoothstep(0.17, 0.21, p) : 0;
+      rawHeroSheetUniforms.uOpacity.value = rawVisible ? 1 - smoothstep(0.13, 0.165, p) : 0;
     } else {
-      sheetMat.opacity = rawVisible ? (1 - smoothstep(0.17, 0.21, p)) * 0.98 : 0;
+      sheetMat.opacity = rawVisible ? (1 - smoothstep(0.13, 0.165, p)) * 0.98 : 0;
     }
 
-    const normFadeOut = 1 - easeInOutSine(clamp((p - 0.58) / 0.18, 0, 1));
+    const normFadeOut = 1 - easeInOutSine(clamp((p - 0.34) / 0.16, 0, 1));
     const normShow = p > 0.002 && normFadeOut > 0.005;
     normSheetMesh.visible = normShow;
     normSheetUniforms.uDissolve.value = dissolveT;
     normSheetUniforms.uMistStrength.value =
-      smoothstep(0.004, 0.04, p) * (1 - smoothstep(0.15, 0.2, p));
+      smoothstep(0.004, 0.03, p) * (1 - smoothstep(0.12, 0.16, p));
     const normMatAlpha =
-      p < 0.25
+      p < 0.19
         ? 0.99
-        : THREE.MathUtils.lerp(0.99, 0.64, easeInOutSine(clamp((p - 0.25) / 0.16, 0, 1))) *
+        : THREE.MathUtils.lerp(0.99, 0.62, easeInOutSine(clamp((p - 0.19) / 0.14, 0, 1))) *
           normFadeOut;
     normSheetUniforms.uOpacity.value = normShow ? normMatAlpha : 0;
 
     revealMesh.visible = false;
     revealMat.opacity = 0;
 
-    // 5. 地面、两波错峰家居（第 2 幕）、两拍围合墙体（第 3 幕）、智能设备（第 4 幕）严格按仪式节拍生长
-    const floorGrow = easeInOutSine(clamp((p - 0.24) / 0.08, 0, 1));
+    // 5. 严格按工单 6 层顺序生长：L2 墙体(0.18..0.36) → L3 门窗洞口(0.36..0.50) → L4 家具两波(0.50..0.72) → L5 灯光(0.72..0.88) → L6 设备(0.88..1.00)
+    const floorGrow = easeInOutSine(clamp((p - 0.18) / 0.07, 0, 1));
     let maxWallGrow = 0;
 
     if (built) {
-      const { floorGroup, wallsGroup } = getCachedArchGroups(built);
+      const { floorGroup, wallsGroup, openingEntries } = getCachedArchGroups(built);
       if (floorGroup) {
         floorGroup.visible = floorGrow > 0.004;
         floorGroup.scale.set(1, Math.max(0.001, floorGrow), 1);
       }
 
+      // L2: 外围承重墙 (0.18..0.29) 波浪先起 → 室内隔墙 (0.25..0.36) 错峰合围
       for (const wh of built.architecture.wallHandles) {
         const meta = wallWaveById.get(wh.wallId) ?? { isExterior: false, wave: 0.5 };
-        // 第 3 幕第 1 拍 (0.56..0.69)：外围承重墙沿周界波浪拔起；第 2 拍 (0.66..0.78)：室内隔墙错峰合围
-        const wallStart = meta.isExterior ? 0.56 + meta.wave * 0.06 : 0.66 + meta.wave * 0.055;
-        const wallDur = meta.isExterior ? 0.08 : 0.075;
+        const wallStart = meta.isExterior ? 0.18 + meta.wave * 0.05 : 0.25 + meta.wave * 0.05;
+        const wallDur = 0.06;
         const localWallT = clamp((p - wallStart) / wallDur, 0, 1);
         const wGrow = easeInOutQuart(localWallT);
         if (wGrow > maxWallGrow) maxWallGrow = wGrow;
@@ -2077,22 +2110,38 @@ export function createBlueprintMorphController(
         wallsGroup.visible = maxWallGrow > 0.004;
       }
 
+      // L3: 门窗洞口框扇与玻璃 (0.36..0.50) 在墙体完成后波浪镶入，L2 期间完全隐藏
+      for (const oe of openingEntries) {
+        const openStart = 0.36 + oe.wave * 0.06;
+        const openT = clamp((p - openStart) / 0.08, 0, 1);
+        const oeGrow = easeOutQuint(openT);
+        oe.group.visible = openT > 0.004;
+        const sx = Math.max(0.0001, oeGrow);
+        const sy = Math.max(0.0001, 0.85 + 0.15 * oeGrow);
+        oe.group.scale.set(sx, openT <= 0.004 ? 0.0001 : sy, sx);
+      }
+
+      // L4 家具分两波错峰浮现 (0.50..0.72) & L6 智能设备点位压轴落位 (0.88..0.97)
       for (const entry of itemEntries) {
         const rec = built.itemGroups.get(entry.itemId);
         if (!rec) continue;
         let localT = 0;
         if (entry.tier === 0) {
-          // 第 2 幕第 1 波 (0.27..0.41)：定制柜体、橱柜与卫浴洁具宽错峰舒展落位
-          const startP = 0.27 + entry.radialWavePos * 0.06;
-          localT = clamp((p - startP) / 0.085, 0, 1);
+          // L4 第 1 波 (0.50..0.625)：定制柜体、橱柜与卫浴洁具先行径向落位
+          const startP = 0.5 + entry.radialWavePos * 0.06;
+          localT = clamp((p - startP) / 0.065, 0, 1);
         } else if (entry.tier === 1) {
-          // 第 2 幕第 2 波 (0.36..0.51)：弧形沙发、岛台餐桌、床组、地台书桌、绿植波浪舒展，0.51..0.56 定格欣赏
-          const startP = 0.36 + entry.radialWavePos * 0.065;
-          localT = clamp((p - startP) / 0.085, 0, 1);
+          // L4 第 2 波 (0.59..0.72)：弧形沙发、岛台餐桌、床组、书桌、绿植波浪舒展
+          const startP = 0.59 + entry.radialWavePos * 0.065;
+          localT = clamp((p - startP) / 0.065, 0, 1);
+        } else if (entry.tier === 3) {
+          // L5 (0.72..0.86)：灯具本体（筒射灯、轨道灯、线性灯槽、壁灯）随 2700K–3000K 无主灯光先行径向错峰落位
+          const startP = 0.72 + entry.radialWavePos * 0.08;
+          localT = clamp((p - startP) / 0.06, 0, 1);
         } else {
-          // 第 4 幕第 1 拍 (0.80..0.90)：智能设备按径向宽错峰依次浮现落位
-          const startP = 0.8 + entry.radialWavePos * 0.055;
-          localT = clamp((p - startP) / 0.05, 0, 1);
+          // L6 (0.88..0.97)：灯光点亮之后，10"/4" 中控屏、零火开关、AP 与传感设备点位径向错峰落位
+          const startP = 0.88 + entry.radialWavePos * 0.045;
+          localT = clamp((p - startP) / 0.045, 0, 1);
         }
         const eased = easeOutQuint(localT);
         const sy = Math.max(0.0001, eased);
@@ -2102,40 +2151,48 @@ export function createBlueprintMorphController(
       }
     }
 
-    // 6. 第 3 幕墙体升起时的克制建筑墨线轮廓（先描外廓再柔和退场）
-    const inkScaleY = Math.max(0.001, easeInOutQuart(clamp((p - 0.56) / 0.18, 0, 1)));
+    // 6. L2 墙体拉升时的克制建筑墨线轮廓（先描外廓再柔和退场）
+    const inkScaleY = Math.max(0.001, easeInOutQuart(clamp((p - 0.18) / 0.16, 0, 1)));
     const inkEnv =
-      easeInOutSine(clamp((p - 0.56) / 0.06, 0, 1)) *
-      (1 - easeInOutSine(clamp((p - 0.74) / 0.07, 0, 1)));
+      easeInOutSine(clamp((p - 0.18) / 0.05, 0, 1)) *
+      (1 - easeInOutSine(clamp((p - 0.34) / 0.07, 0, 1)));
     inkLines.visible = inkEnv > 0.01;
     inkLines.scale.set(1, inkScaleY, 1);
     inkMat.opacity = inkEnv * (isDark ? 0.52 : 0.58);
 
     root.visible = sheetMesh.visible || normSheetMesh.visible || inkLines.visible;
 
-    // 7. 第 4 幕第 2 拍 (0.88..0.96)：全屋无主灯光柔和点亮 + 房间温控气泡淡入；0.96..1.00 自由探索态
-    const smartIgnition = easeInOutSine(clamp((p - 0.88) / 0.08, 0, 1));
-    const annotationOpacity = easeInOutSine(clamp((p - 0.9) / 0.06, 0, 1));
+    // 7. L5 (0.72..0.87)：全屋 2700K–3000K 无主灯光先行柔和点亮；L6 (0.92..0.97)：设备落位后温控气泡淡入
+    const smartIgnition = easeInOutSine(clamp((p - 0.72) / 0.15, 0, 1));
+    const annotationOpacity = easeInOutSine(clamp((p - 0.92) / 0.05, 0, 1));
 
     let stageId: BlueprintMorphStageId;
     let stageIndex: 1 | 2 | 3 | 4;
     let stageLabel: string;
-    if (p < 0.24) {
+    if (p < 0.18) {
       stageId = 'normalize_2d';
       stageIndex = 1;
-      stageLabel = '原始平面图 → 规范 2D 平面';
-    } else if (p < 0.56) {
-      stageId = 'raise_furniture';
-      stageIndex = 2;
-      stageLabel = '家居与定制柜体先升起';
-    } else if (p < 0.8) {
+      stageLabel = '原始平面图 → 规范 2D 线稿';
+    } else if (p < 0.36) {
       stageId = 'raise_walls';
+      stageIndex = 2;
+      stageLabel = '外围承重墙与室内隔墙拉升';
+    } else if (p < 0.5) {
+      stageId = 'raise_openings';
+      stageIndex = 2;
+      stageLabel = '全屋门窗洞口与玻璃框扇落位';
+    } else if (p < 0.72) {
+      stageId = 'raise_furniture';
       stageIndex = 3;
-      stageLabel = '建筑墙体立面围合升起';
+      stageLabel = '定制柜体与软装家具逐类浮现';
+    } else if (p < 0.88) {
+      stageId = 'ignite_lighting';
+      stageIndex = 4;
+      stageLabel = '2700K–3000K 全屋无主灯光点亮';
     } else {
       stageId = 'ignite_devices';
       stageIndex = 4;
-      stageLabel = '智能设备落位与全屋光影点亮';
+      stageLabel = '智能开关、中控屏与传感设备点位落成';
     }
 
     lastStatus = {

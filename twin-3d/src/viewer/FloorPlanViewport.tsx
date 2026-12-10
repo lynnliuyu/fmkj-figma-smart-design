@@ -1636,13 +1636,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         ? 0
         : isHeroScrub
           ? (() => {
-              const u = Math.max(0, Math.min(1, (curPPreview - 0.78) / 0.16));
+              const u = Math.max(0, Math.min(1, (curPPreview - 0.24) / 0.14));
               return u * u * (3 - 2 * u);
             })()
           : 1;
       const translucentMoving =
         Math.abs(targetTranslucentFactor - curTranslucentFactorRef.current) > 0.004;
-      const heroFxAllowed = !isHeroScrub || smoothedHeroProgressRef.current >= 0.85;
+      const heroFxAllowed = !isHeroScrub || smoothedHeroProgressRef.current >= 0.72;
       const weatherAnimating = heroFxAllowed && curState.weather !== 'clear';
       const hasActiveSmartFx =
         heroFxAllowed &&
@@ -1825,7 +1825,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
       // 2D 平面图静态模式下禁用旋转、左键改为图纸平移，还原真正 CAD 平面交互；3D 模式恢复自由旋转
       // 官网连续滚轮模式：仅在 3D 展示完整收尾 (p >= 0.96) 解锁完整自由探索（拖拽旋转 + 滚轮缩放 + 平移）
-      const isHeroFreeExplore = isHeroScrub && smoothedHeroProgressRef.current >= 0.96;
+      const isHeroFreeExplore = isHeroScrub && smoothedHeroProgressRef.current >= 0.94;
       heroFreeExploreRef.current = isHeroFreeExplore;
       const allowRotateNow = isHeroScrub
         ? isHeroFreeExplore
@@ -2079,8 +2079,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         );
         built?.syncEmbeddedLightStrips(effectiveSmartState.lightStrips, curState.theme);
         if (poweredResidenceFxRef.current) {
-          poweredResidenceFxRef.current.root.visible = !holdDark;
-          if (!holdDark) {
+          const allowDeviceFx =
+            !holdDark && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.88);
+          poweredResidenceFxRef.current.root.visible = allowDeviceFx;
+          if (allowDeviceFx) {
             poweredResidenceFxRef.current.update(effectiveSmartState, dt, elapsed);
           }
         }
@@ -2105,7 +2107,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const curPForShadow = isHeroScrub ? smoothedHeroProgressRef.current : 1;
       const heroMorphChanged =
         isHeroScrub &&
-        curPForShadow >= 0.25 &&
+        curPForShadow >= 0.18 &&
         Math.abs(curPForShadow - prevSmoothedHeroP) > 0.0005;
       if (heroMorphChanged) {
         prevSmoothedHeroP = curPForShadow;
@@ -2117,7 +2119,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
 
       let willBakeShadow = false;
-      if (curPForShadow < 0.25 && isHeroScrub) {
+      if (curPForShadow < 0.18 && isHeroScrub) {
         renderer.shadowMap.needsUpdate = false;
       } else if (shadowsDirtyRef.current) {
         const isContinuousChange = heroMorphChanged || solarMoving || morphActiveNow;
@@ -2497,7 +2499,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           stateRef.current.smartState.lightStrips,
           stateRef.current.theme
         );
-        if (isHero && smoothedHeroProgressRef.current < 0.24) {
+        if (isHero && smoothedHeroProgressRef.current < 0.18) {
           const fg = built.architecture.group.getObjectByName('room_floors');
           if (fg) fg.visible = false;
           const wg = built.architecture.group.getObjectByName('walls_group');
@@ -2509,7 +2511,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
       if (!pedestalRef.current) {
         const pedestal = createSandboxPedestal(compiled);
-        if (isHero && smoothedHeroProgressRef.current < 0.24) {
+        if (isHero && smoothedHeroProgressRef.current < 0.18) {
           pedestal.root.visible = false;
         }
         sceneRef.current.add(pedestal.root);
@@ -2533,7 +2535,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           heroMode: isHero,
           qualityTier: qualityCfgRef.current.tier,
         });
-        if (isHero && smoothedHeroProgressRef.current < 0.85) {
+        if (isHero && smoothedHeroProgressRef.current < 0.72) {
           smartFx.root.visible = false;
         }
         sceneRef.current.add(smartFx.root);
@@ -2541,7 +2543,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
       if (!poweredResidenceFxRef.current && builtRef.current) {
         const resFx = createPoweredResidenceFxController(compiled, builtRef.current);
-        if (isHero && smoothedHeroProgressRef.current < 0.85) {
+        if (isHero && smoothedHeroProgressRef.current < 0.88) {
           resFx.root.visible = false;
         }
         sceneRef.current.add(resFx.root);
@@ -2549,7 +2551,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
       if (!weatherRef.current) {
         const weatherSys = createWeatherSystem(compiled);
-        if (isHero && smoothedHeroProgressRef.current < 0.85) {
+        if (isHero && smoothedHeroProgressRef.current < 0.72) {
           weatherSys.root.visible = false;
         }
         sceneRef.current.add(weatherSys.root);
@@ -2909,7 +2911,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const fx = interactionFxRef.current;
     const built = builtRef.current;
     if (!prev || !fx || !built) return;
-    if (embedHero && smoothedHeroProgressRef.current < 0.85) return;
+    if (embedHero && smoothedHeroProgressRef.current < 0.72) return;
 
     const pulseTargets: Array<{ obj: THREE.Object3D; color: number }> = [];
     for (const app of smartState.appliances ?? []) {

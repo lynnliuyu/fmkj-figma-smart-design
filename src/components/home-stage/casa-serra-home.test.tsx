@@ -154,17 +154,38 @@ describe('stage-data & twin-3d hero URL builder', () => {
     expect(HERO_MORPH_STAGES).toHaveLength(4)
     expect(resolveHeroMorphStage(0).id).toBe('normalize')
     expect(resolveHeroMorphStage(0.1).id).toBe('normalize')
-    expect(resolveHeroMorphStage(0.3).id).toBe('furniture')
-    expect(resolveHeroMorphStage(0.55).id).toBe('walls')
+    expect(resolveHeroMorphStage(0.3).id).toBe('walls')
+    expect(resolveHeroMorphStage(0.55).id).toBe('furniture')
     expect(resolveHeroMorphStage(0.85).id).toBe('devices')
 
+    // 6 层严格按工单次序：规范线稿 → 墙体 → 门窗 → 家具 → 灯光 → 设备
+    expect(HERO_MORPH_LAYERS.map((l) => l.id)).toEqual([
+      'plan_lines',
+      'walls_extrude',
+      'openings_frames',
+      'furniture_waves',
+      'ambient_lighting',
+      'smart_devices',
+    ])
     expect(HERO_MORPH_LAYERS).toHaveLength(6)
     expect(resolveHeroMorphLayer(0.05).id).toBe('plan_lines')
-    expect(resolveHeroMorphLayer(0.2).id).toBe('cabinets_floor')
-    expect(resolveHeroMorphLayer(0.36).id).toBe('furniture_waves')
-    expect(resolveHeroMorphLayer(0.54).id).toBe('walls_openings')
-    expect(resolveHeroMorphLayer(0.72).id).toBe('smart_devices')
-    expect(resolveHeroMorphLayer(0.9).id).toBe('ambient_lighting')
+    expect(resolveHeroMorphLayer(0.2).id).toBe('walls_extrude')
+    expect(resolveHeroMorphLayer(0.36).id).toBe('openings_frames')
+    expect(resolveHeroMorphLayer(0.54).id).toBe('furniture_waves')
+    expect(resolveHeroMorphLayer(0.72).id).toBe('ambient_lighting')
+    expect(resolveHeroMorphLayer(0.9).id).toBe('smart_devices')
+
+    // 各层工程区间首尾相接、引擎进度单调不回头
+    for (let i = 1; i < HERO_MORPH_LAYERS.length; i++) {
+      expect(HERO_MORPH_LAYERS[i].scrollRange[0]).toBeCloseTo(
+        HERO_MORPH_LAYERS[i - 1].scrollRange[1],
+        6,
+      )
+      expect(HERO_MORPH_LAYERS[i].engineRange[0]).toBeCloseTo(
+        HERO_MORPH_LAYERS[i - 1].engineRange[1],
+        6,
+      )
+    }
 
     // #397 Item 7 scroll quota invariants: 2D <= 15%, 3D total >= 55% (even walls+devices+lighting >= 55%), finale speed <= 1.2x adjacent
     const layer2dSpan = HERO_MORPH_LAYERS[0].scrollRange[1] - HERO_MORPH_LAYERS[0].scrollRange[0]
@@ -180,8 +201,8 @@ describe('stage-data & twin-3d hero URL builder', () => {
     }
     expect(speedOf(5) / speedOf(4)).toBeLessThanOrEqual(1.2)
     expect(mapScrollToEngineProgress(0)).toBeCloseTo(0, 6)
-    expect(mapScrollToEngineProgress(LIGHTING_ZONE_THRESHOLD)).toBeCloseTo(0.8, 6)
-    expect(mapScrollToEngineProgress(FREE_EXPLORE_THRESHOLD)).toBeCloseTo(0.96, 6)
+    expect(mapScrollToEngineProgress(LIGHTING_ZONE_THRESHOLD)).toBeCloseTo(0.72, 6)
+    expect(mapScrollToEngineProgress(FREE_EXPLORE_THRESHOLD)).toBeCloseTo(0.94, 6)
     expect(mapScrollToEngineProgress(1)).toBeCloseTo(1, 6)
   })
 
@@ -1369,6 +1390,99 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     } finally {
       HTMLCanvasElement.prototype.getContext = origGetContext
       if (origScrollY) Object.defineProperty(window, 'scrollY', origScrollY)
+    }
+  })
+
+  it('keeps mid-scroll position (≈65%) and never auto-scrolls to the end when triggering mode / weather / time / script (#397 r2)', () => {
+    const origGetContext = HTMLCanvasElement.prototype.getContext
+    const origScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')
+    const origInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
+    const origScrollHeight = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      'scrollHeight',
+    )
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      getExtension: () => ({ loseContext: () => {} }),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext
+
+    // 模拟页面滚到约 65%（5292 / 8100）
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 5292 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      configurable: true,
+      value: 9000,
+    })
+    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+
+    try {
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+      const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
+      const progressBefore = Number(rootEl?.getAttribute('data-visual-progress') ?? '0')
+      expect(progressBefore).toBeGreaterThan(0.6)
+      expect(progressBefore).toBeLessThan(0.7)
+      expect(rootEl?.getAttribute('data-free-explore')).toBe('false')
+      scrollToSpy.mockClear()
+
+      for (const sel of [
+        'button[data-mode-btn="cinema"]',
+        'button[data-mode-btn="away"]',
+        'button[data-weather-btn="rain"]',
+        'button[data-weather-btn="snow"]',
+        'button[data-time-btn="sunset"]',
+      ]) {
+        const btn = container.querySelector(sel) as HTMLButtonElement | null
+        expect(btn, `missing ${sel}`).not.toBeNull()
+        act(() => {
+          btn!.click()
+        })
+      }
+
+      // 起夜剧本
+      const openBtn = container.querySelector(
+        'button[data-action="open-proposal-drawer"]',
+      ) as HTMLButtonElement | null
+      act(() => {
+        openBtn!.click()
+      })
+      const autoTab = container.querySelector(
+        'button[data-proposal-tab="automation"]',
+      ) as HTMLButtonElement | null
+      act(() => {
+        autoTab!.click()
+      })
+      const gentleBtn = container.querySelector(
+        'button[data-preview-script="script-gentle-night"]',
+      ) as HTMLButtonElement | null
+      act(() => {
+        gentleBtn!.click()
+      })
+
+      // 场景命令均已生效（模式/天气/剧本状态更新），但滚动位置与进度保持不变
+      expect(scrollToSpy).not.toHaveBeenCalled()
+      expect(rootEl?.getAttribute('data-active-script')).toBe('script-gentle-night')
+      expect(rootEl?.getAttribute('data-weather')).toBe('snow')
+      // 起夜剧本自带夜间时段预设
+      expect(rootEl?.getAttribute('data-time-of-day')).toBe('night')
+      expect(Number(rootEl?.getAttribute('data-visual-progress') ?? '0')).toBeCloseTo(
+        progressBefore,
+        3,
+      )
+    } finally {
+      scrollToSpy.mockRestore()
+      HTMLCanvasElement.prototype.getContext = origGetContext
+      if (origScrollY) Object.defineProperty(window, 'scrollY', origScrollY)
+      if (origInnerHeight) Object.defineProperty(window, 'innerHeight', origInnerHeight)
+      if (origScrollHeight)
+        Object.defineProperty(document.documentElement, 'scrollHeight', origScrollHeight)
     }
   })
 })

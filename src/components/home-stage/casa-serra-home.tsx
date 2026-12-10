@@ -595,7 +595,7 @@ export function CasaSerraHome({
   // - effectiveWeather 仅由第三行「天气（晴朗/细雨/飘雪）」决定；
   const effectiveTheme: Twin3dStudioTheme = timePreset.theme
   const effectiveSolarHour: number = timePreset.solarHour
-  const effectiveWeather: Twin3dWeatherType = inStage4LightingZone ? weatherPreset.weather : 'clear'
+  const effectiveWeather: Twin3dWeatherType = weatherPreset.weather
   const effectiveTranslucent: boolean = translucentWalls
 
   useEffect(() => {
@@ -613,7 +613,8 @@ export function CasaSerraHome({
 
   // 季节与场景设备指令 + 部屋温湿度遥测覆盖同步
   useEffect(() => {
-    if (!engineReady || !inStage4LightingZone || !twinHostRef.current) return
+    // 场景/天气/剧本指令在任意滚动进度下立即下发生效，绝不为此强行改写滚动位置或相机
+    if (!engineReady || !twinHostRef.current) return
     if (lastAppliedCommandSeqRef.current === commandSyncSeq) return
     lastAppliedCommandSeqRef.current = commandSyncSeq
 
@@ -623,7 +624,7 @@ export function CasaSerraHome({
     if (pendingTelemetryRef.current) {
       twinHostRef.current.setTelemetryOverride(pendingTelemetryRef.current)
     }
-  }, [engineReady, inStage4LightingZone, commandSyncSeq])
+  }, [engineReady, commandSyncSeq])
 
   // 独立空间透视叠加层同步：地暖盘管透视 + Wi-Fi 覆盖热力 + 智能点位高亮
   useEffect(() => {
@@ -716,11 +717,9 @@ export function CasaSerraHome({
       if (!target) return
       setActiveTimeOfDay(timeId)
       showToast(target.toastMessage)
-      if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
-        scrollToProgress(1.0)
-      }
+      // 时段切换同样不再强行滚到结尾：仅切换天光，保持当前滚动与相机
     },
-    [scrollToProgress, showToast],
+    [showToast],
   )
 
   const handleSelectMode = useCallback(
@@ -752,12 +751,9 @@ export function CasaSerraHome({
       pendingTelemetryRef.current = weatherPreset.telemetry
       setCommandSyncSeq((v) => v + 1)
       showToast(target.toastMessage)
-      // #397 项 3：触发全屋模式仅切换设备/照明状态，绝不重置或跳动当前 3D 相机视角
-      if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
-        scrollToProgress(1.0)
-      }
+      // #397 项 3：触发全屋模式仅切换设备/照明状态，绝不滚到结尾，也不重置或跳动当前滚动与 3D 相机视角
     },
-    [scrollToProgress, showFloorHeatingXray, showToast, weatherPreset.telemetry],
+    [showFloorHeatingXray, showToast, weatherPreset.telemetry],
   )
 
   const handleSelectWeather = useCallback(
@@ -775,12 +771,9 @@ export function CasaSerraHome({
       pendingTelemetryRef.current = target.telemetry
       setCommandSyncSeq((v) => v + 1)
       showToast(target.toastMessage)
-      // #397 项 3：切换天气情境仅更新气象特效与温控联动，绝不重置或跳动当前 3D 相机视角
-      if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
-        scrollToProgress(1.0)
-      }
+      // #397 项 3：切换天气情境仅更新气象特效与温控联动，绝不滚到结尾，也不重置或跳动当前滚动与 3D 相机视角
     },
-    [scrollToProgress, showToast],
+    [showToast],
   )
 
   const handleToggleTranslucentWalls = useCallback(() => {
@@ -1014,9 +1007,6 @@ export function CasaSerraHome({
             hood: true,
           }))
         }
-        if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD) {
-          scrollToProgress(1.0)
-        }
       } else if (script.previewWeather) {
         handleSelectWeather(script.previewWeather)
       } else if (script.previewMode) {
@@ -1024,7 +1014,7 @@ export function CasaSerraHome({
       }
       showToast(`已启动「${script.title}」3D 自动化预览 · ${script.previewLabel}`)
     },
-    [handleSelectMode, handleSelectWeather, scrollToProgress, showToast, weatherPreset.telemetry],
+    [handleSelectMode, handleSelectWeather, showToast, weatherPreset.telemetry],
   )
 
   const handleLoadingProgress = useCallback((msg: Twin3dOutboundLoadingProgress) => {

@@ -1372,7 +1372,7 @@ describe('Eevee Phase 1 point-map compiler & iframe bridge protocol', () => {
     engine.dispose();
   });
 
-  it('enforces strict 4-stage continuous hero morph order: norm 2D -> furniture before walls -> walls -> devices & lighting', () => {
+  it('enforces strict 6-layer hero morph order: norm 2D -> walls -> openings -> furniture -> lighting -> devices', () => {
     const plan =
       DEMO_FLOOR_PLANS.find((p) => p.meta.id === 'reference_residence_110') ?? DEMO_FLOOR_PLANS[0];
     const compiled = compileFloorPlan(plan, {
@@ -1391,10 +1391,17 @@ describe('Eevee Phase 1 point-map compiler & iframe bridge protocol', () => {
     expect(wallsGroup).toBeTruthy();
 
     const furnitureIds: string[] = [];
+    const lightIds: string[] = [];
     const deviceIds: string[] = [];
     for (const item of compiled.resolvedItems) {
       const matGroup = classifyAssetMaterialGroup(item.asset);
-      if (matGroup === 'device' || item.asset.category === 'mep') {
+      const isLight =
+        item.asset.category === 'mep' &&
+        /light/.test(item.asset.id) &&
+        !/sensor|switch/.test(item.asset.id);
+      if (isLight) {
+        lightIds.push(item.spec.id);
+      } else if (matGroup === 'device' || item.asset.category === 'mep') {
         deviceIds.push(item.spec.id);
       } else {
         furnitureIds.push(item.spec.id);
@@ -1404,38 +1411,48 @@ describe('Eevee Phase 1 point-map compiler & iframe bridge protocol', () => {
     expect(deviceIds.length).toBeGreaterThan(2);
 
     const avgScaleY = (ids: string[]) =>
-      ids.reduce((acc, id) => acc + (built.itemGroups.get(id)?.group.scale.y ?? 0), 0) /
-      Math.max(1, ids.length);
+      ids.length === 0
+        ? 0
+        : ids.reduce((acc, id) => acc + (built.itemGroups.get(id)?.group.scale.y ?? 0), 0) /
+          ids.length;
+    // 示范户型为无主灯设计（灯光由灯槽/射灯特效层承载），资产级灯具列表可为空；空列表时按已完成计
 
-    // Act 1a (p = 0.00): pure top-down flat 2D, walls hidden, furniture & devices hidden
+    const openingGroups: THREE.Object3D[] = [];
+    for (const wh of built.architecture.wallHandles) {
+      for (const grp of [wh.fullGroup, wh.cutGroup]) {
+        for (const child of grp.children) {
+          if (child.userData?.openingsGroup === true) openingGroups.push(child);
+        }
+      }
+    }
+    expect(openingGroups.length).toBeGreaterThan(4);
+    const avgOpeningScale = () =>
+      openingGroups.reduce((acc, g) => acc + g.scale.x, 0) / Math.max(1, openingGroups.length);
+    const avgWallScale = () =>
+      built.architecture.wallHandles.reduce((acc, w) => acc + w.fullGroup.scale.y, 0) /
+      Math.max(1, built.architecture.wallHandles.length);
+
+    // L1 (p = 0.00): pure top-down flat 2D, everything hidden
     const s0 = morph.applyHeroProgress(0, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
     expect(s0.stageId).toBe('normalize_2d');
     expect(wallsGroup?.visible).toBe(false);
     expect(avgScaleY(furnitureIds)).toBeLessThan(0.01);
+    expect(avgScaleY(lightIds)).toBeLessThan(0.01); // 空列表恒为 0
     expect(avgScaleY(deviceIds)).toBeLessThan(0.01);
     expect(s0.smartIgnition).toBe(0);
     const topDownY = camera.position.y;
 
-    // Act 1b (p = 0.22): pure top-down normalized blueprint dwell — camera stays flat overhead, furniture still hidden
-    const s1 = morph.applyHeroProgress(0.22, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+    // L1 dwell (p = 0.17): camera stays flat overhead, nothing raised
+    const s1 = morph.applyHeroProgress(0.17, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
     expect(s1.stageId).toBe('normalize_2d');
     expect(camera.position.y).toBeCloseTo(topDownY, 3);
     expect(wallsGroup?.visible).toBe(false);
     expect(avgScaleY(furnitureIds)).toBeLessThan(0.01);
-    expect(avgScaleY(deviceIds)).toBeLessThan(0.01);
     expect(s1.smartIgnition).toBe(0);
 
-    // Act 2 dwell (p = 0.53): furniture 100% risen FIRST while walls remain completely flat/hidden!
-    const s2 = morph.applyHeroProgress(0.53, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
-    expect(s2.stageId).toBe('raise_furniture');
-    expect(wallsGroup?.visible).toBe(false);
-    expect(avgScaleY(furnitureIds)).toBeGreaterThan(0.98);
-    expect(avgScaleY(deviceIds)).toBeLessThan(0.01);
-    expect(s2.smartIgnition).toBe(0);
-
-    // Act 3 staggered walls (p = 0.68): exterior walls lead interior partition walls; devices still waiting
-    const s3 = morph.applyHeroProgress(0.68, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
-    expect(s3.stageId).toBe('raise_walls');
+    // L2 walls (p = 0.33): exterior walls lead interior partitions; openings/furniture/lights/devices all still hidden
+    const s2 = morph.applyHeroProgress(0.33, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+    expect(s2.stageId).toBe('raise_walls');
     expect(wallsGroup?.visible).toBe(true);
     const extScales = built.architecture.wallHandles
       .filter((w) => w.wall.type === 'exterior')
@@ -1446,18 +1463,48 @@ describe('Eevee Phase 1 point-map compiler & iframe bridge protocol', () => {
     const avgExt = extScales.reduce((a, b) => a + b, 0) / Math.max(1, extScales.length);
     const avgInt = intScales.reduce((a, b) => a + b, 0) / Math.max(1, intScales.length);
     expect(avgExt).toBeGreaterThan(avgInt);
-    expect(avgExt).toBeGreaterThan(0.6);
-    expect(avgScaleY(furnitureIds)).toBeGreaterThan(0.98);
+    expect(avgExt).toBeGreaterThan(0.9);
+    expect(avgOpeningScale()).toBeLessThan(0.01);
+    expect(avgScaleY(furnitureIds)).toBeLessThan(0.01);
+    expect(avgScaleY(lightIds)).toBeLessThan(0.01); // 空列表恒为 0
+    expect(avgScaleY(deviceIds)).toBeLessThan(0.01);
+    expect(s2.smartIgnition).toBe(0);
+
+    // L3 openings (p = 0.49): walls fully up, doors/windows now inlaid; furniture still waiting
+    const s3 = morph.applyHeroProgress(0.49, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+    expect(s3.stageId).toBe('raise_openings');
+    expect(avgWallScale()).toBeGreaterThan(0.99);
+    expect(avgOpeningScale()).toBeGreaterThan(0.85);
+    expect(avgScaleY(furnitureIds)).toBeLessThan(0.01);
+    expect(avgScaleY(lightIds)).toBeLessThan(0.01); // 空列表恒为 0
     expect(avgScaleY(deviceIds)).toBeLessThan(0.01);
     expect(s3.smartIgnition).toBe(0);
 
-    // Act 4 completion (p = 0.98): walls & furniture 100%, smart devices appear, lighting ignites
-    const s4 = morph.applyHeroProgress(0.98, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
-    expect(s4.stageId).toBe('ignite_devices');
+    // L4 furniture (p = 0.715): furniture risen; lights & devices still waiting
+    const s4 = morph.applyHeroProgress(0.715, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+    expect(s4.stageId).toBe('raise_furniture');
+    expect(avgOpeningScale()).toBeGreaterThan(0.99);
+    expect(avgScaleY(furnitureIds)).toBeGreaterThan(0.95);
+    expect(avgScaleY(lightIds)).toBeLessThan(0.01); // 空列表恒为 0
+    expect(avgScaleY(deviceIds)).toBeLessThan(0.01);
+    expect(s4.smartIgnition).toBe(0);
+
+    // L5 lighting (p = 0.87): fixtures risen & light ignition complete BEFORE smart devices appear
+    const s5 = morph.applyHeroProgress(0.87, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+    expect(s5.stageId).toBe('ignite_lighting');
+    if (lightIds.length > 0) expect(avgScaleY(lightIds)).toBeGreaterThan(0.95);
+    expect(avgScaleY(deviceIds)).toBeLessThan(0.01);
+    expect(s5.smartIgnition).toBeGreaterThan(0.95);
+    expect(s5.annotationOpacity).toBe(0);
+
+    // L6 devices (p = 0.98): smart devices land last, everything complete
+    const s6 = morph.applyHeroProgress(0.98, 'sunny', built, camera, target, finalCamPos, finalTarget, 32);
+    expect(s6.stageId).toBe('ignite_devices');
     expect(wallsGroup?.visible).toBe(true);
     expect(built.architecture.wallHandles[0]?.fullGroup.scale.y).toBeCloseTo(1, 3);
+    if (lightIds.length > 0) expect(avgScaleY(lightIds)).toBeGreaterThan(0.98);
     expect(avgScaleY(deviceIds)).toBeGreaterThan(0.98);
-    expect(s4.smartIgnition).toBeGreaterThan(0.95);
+    expect(s6.smartIgnition).toBeGreaterThan(0.95);
 
     morph.dispose();
     built.disposeDynamicMaterials();
