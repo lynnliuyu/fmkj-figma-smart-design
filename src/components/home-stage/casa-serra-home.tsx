@@ -276,6 +276,16 @@ export function CasaSerraHome({
   const executeAutomationStep = useCallback(
     (script: AutomationScriptSpec, stepIndex: number, runId: number) => {
       if (automationRunIdRef.current !== runId) return
+      // 硬红线：3D 引擎未就绪前严禁推进步骤、启动计时器或置完成态
+      if (!engineReadyRef.current || !twinHostRef.current?.isReady()) {
+        pendingAutomationRef.current = { script, runId }
+        setAutomationPlayback({
+          scriptId: script.id,
+          currentStepIndex: 0,
+          status: 'waiting_3d',
+        })
+        return
+      }
       const step = script.steps[stepIndex]
       if (!step) {
         setAutomationPlayback({
@@ -292,14 +302,10 @@ export function CasaSerraHome({
         status: 'running',
       })
 
-      // 一步发一步：仅即时下发当前步骤的真实 3D 设备指令，与演播卡片高亮严格同步
-      pendingCommandsRef.current = [...step.commands]
+      // 一步发一步：仅即时直发当前步骤的真实 3D 设备指令，与演播卡片高亮严格同步。
+      // 不写入 pendingCommandsRef，避免剧本指令与天气/模式等常驻指令互相污染（冷启动排队时更不会被重发）。
       pendingTelemetryRef.current = weatherTelemetryRef.current
-      if (engineReadyRef.current && twinHostRef.current?.isReady()) {
-        twinHostRef.current.sendCommands([...step.commands])
-      } else {
-        setCommandSyncSeq((v) => v + 1)
-      }
+      twinHostRef.current.sendCommands([...step.commands])
 
       if (automationTimerRef.current) {
         clearTimeout(automationTimerRef.current)
@@ -376,7 +382,12 @@ export function CasaSerraHome({
         clamped >= LIGHTING_ZONE_THRESHOLD !== prevUi >= LIGHTING_ZONE_THRESHOLD
       const hitEndpoints = (clamped === 0 && prevUi !== 0) || (clamped === 1 && prevUi !== 1)
 
-      if (clamped >= AUTOMATION_3D_READY_THRESHOLD && pendingAutomationRef.current) {
+      if (
+        clamped >= AUTOMATION_3D_READY_THRESHOLD &&
+        engineReadyRef.current &&
+        twinHostRef.current?.isReady() &&
+        pendingAutomationRef.current
+      ) {
         const pending = pendingAutomationRef.current
         pendingAutomationRef.current = null
         executeAutomationStep(pending.script, 0, pending.runId)
@@ -674,6 +685,8 @@ export function CasaSerraHome({
     if (lastAppliedCommandSeqRef.current === commandSyncSeq) return
     lastAppliedCommandSeqRef.current = commandSyncSeq
 
+    // 剧本步骤在 executeAutomationStep 内即时直发，这里只负责天气/模式等非剧本指令；
+    // 因此无需按 pendingAutomationRef 拦截，否则 waiting_3d 期间切换的天气指令会被吞掉。
     if (pendingCommandsRef.current.length > 0) {
       twinHostRef.current.sendCommands([...pendingCommandsRef.current])
     }
@@ -681,6 +694,16 @@ export function CasaSerraHome({
       twinHostRef.current.setTelemetryOverride(pendingTelemetryRef.current)
     }
   }, [engineReady, commandSyncSeq])
+
+  // 冷启动排队剧本：严格等待 3D 引擎就绪且进入 3D 自由探索区后，从第 1 步按原节奏逐条派发，零丢失、绝不提前置完成
+  useEffect(() => {
+    if (!engineReady || !twinHostRef.current?.isReady()) return
+    if (visualProgressRef.current < AUTOMATION_3D_READY_THRESHOLD) return
+    const pending = pendingAutomationRef.current
+    if (!pending) return
+    pendingAutomationRef.current = null
+    executeAutomationStep(pending.script, 0, pending.runId)
+  }, [engineReady, visualProgress, executeAutomationStep])
 
   // 独立空间透视叠加层同步：地暖盘管透视 + Wi-Fi 覆盖热力
   useEffect(() => {
@@ -886,15 +909,20 @@ export function CasaSerraHome({
         setShowFloorHeatingXray(false)
       }
 
-      // 绝不强制跳视角：若尚未进入 3D 自由探索区（progress < 0.94），先平滑落位至 1.0 再自动开始第 1 步
-      if (visualProgressRef.current < AUTOMATION_3D_READY_THRESHOLD) {
+      // 绝不强制跳视角，也绝不在 3D 引擎未就绪时提前计时或置完成：
+      // 须同时满足 engineReady 且进度已落位至 3D 区（>= 0.94），才开始第 1 步并按原节奏逐条派发
+      const engineIsReady = engineReadyRef.current && Boolean(twinHostRef.current?.isReady())
+      const in3dZone = visualProgressRef.current >= AUTOMATION_3D_READY_THRESHOLD
+      if (!engineIsReady || !in3dZone) {
         pendingAutomationRef.current = { script, runId }
         setAutomationPlayback({
           scriptId: script.id,
           currentStepIndex: 0,
           status: 'waiting_3d',
         })
-        scrollToProgress(1.0, { fastSettle: true })
+        if (!in3dZone) {
+          scrollToProgress(1.0, { fastSettle: true })
+        }
         return
       }
 
@@ -993,6 +1021,8 @@ export function CasaSerraHome({
 
   const isDarkChrome = timePreset.darkChrome
   const mountRealEngine = mounted && !reducedMotion && webglSupported
+  /** 仅在客户端完成环境检测且明确无 WebGL 或启用 reduced-motion 时才显示降级版式卡；SSR 与首屏水合前绝不闪现降级卡 */
+  const isConfirmedFallback = mounted && (reducedMotion || !webglSupported)
   const allowDirect3dInteract = mountRealEngine && engineReady && isFreeExplore && !proposalOpen
   const progressPct = Math.round(visualProgress * 100)
   const activeAutomationScript = activeAutomationScriptId
@@ -1058,12 +1088,12 @@ export function CasaSerraHome({
       data-ecosystem={activeEcosystemId}
       className={`apple-home-font relative min-h-screen transition-colors duration-500 selection:bg-[#0071E3] selection:text-white ${outerBgClass}`}
     >
-      {/* ── 1. 全屏真实 twin-3d 舞台（100% 纵高呈现 10.7m×10.6m 改善三居；引擎就绪后卸载静态 2D 兜底图防透底与省合成层） ── */}
+      {/* ── 1. 全屏真实 twin-3d 舞台（100% 纵高呈现 10.7m×10.6m 改善三居；引擎就绪后卸载暗夜无缝底防透底与省合成层） ── */}
       {!(mountRealEngine && engineReady) && (
         <ReferenceFallbackStage
           isDark={isDarkChrome}
           visualMode3d={showFloorHeatingXray ? 'heating' : isDarkChrome ? 'night' : 'day'}
-          isFallback={!mountRealEngine}
+          isFallback={isConfirmedFallback}
         />
       )}
 
@@ -1086,7 +1116,10 @@ export function CasaSerraHome({
             intro={false}
             className="h-full w-full rounded-none border-0 bg-transparent"
             iframeClassName="h-full min-h-full lg:h-full"
-            onReady={() => setEngineReady(true)}
+            onReady={() => {
+              engineReadyRef.current = true
+              setEngineReady(true)
+            }}
             onRoomSelected={handleRoomSelectedFrom3d}
             onPointSelected={handlePointSelectedFrom3d}
             onDeviceToggled={handleDeviceToggledFrom3d}
@@ -1096,8 +1129,8 @@ export function CasaSerraHome({
         </div>
       )}
 
-      {/* ── 1a. 首页暗夜毛玻璃真实加载进度条（实时 0%→100% + 阶段提示，完成即刻平滑淡出、永不遮挡交互） ── */}
-      {mountRealEngine && (
+      {/* ── 1a. 首页暗夜毛玻璃真实加载进度条（首帧即现，实时 0%→100% + 阶段提示，完成即刻平滑淡出、永不遮挡交互） ── */}
+      {!isConfirmedFallback && (
         <div
           data-slot="home-3d-loading-bar"
           role="status"
@@ -1156,7 +1189,11 @@ export function CasaSerraHome({
               data-slot="automation-player-card"
               data-script-id={activePlayerScript.id}
               data-playback-status={automationPlayback.status}
-              data-current-step={String(automationPlayback.currentStepIndex + 1)}
+              data-current-step={
+                automationPlayback.status === 'waiting_3d'
+                  ? '0'
+                  : String(automationPlayback.currentStepIndex + 1)
+              }
               role="region"
               aria-label={`自动化实时演示：${activePlayerScript.title}`}
               className={`pointer-events-auto w-full max-w-[356px] rounded-2xl border px-3.5 py-2.5 shadow-[0_18px_48px_rgba(0,0,0,0.42)] backdrop-blur-xl sm:max-w-[440px] lg:max-w-[480px] ${
@@ -1179,7 +1216,9 @@ export function CasaSerraHome({
                     {automationPlayback.status === 'done'
                       ? `演示完成 · ${activePlayerScript.title}`
                       : automationPlayback.status === 'waiting_3d'
-                        ? `进入 3D 舞台 · ${activePlayerScript.title}`
+                        ? engineReady
+                          ? `进入 3D 舞台 · ${activePlayerScript.title}`
+                          : `等待 3D 引擎就绪 · ${activePlayerScript.title}`
                         : `正在演示 · ${activePlayerScript.title}`}
                   </span>
                   <span
@@ -1187,10 +1226,12 @@ export function CasaSerraHome({
                       isDarkChrome ? 'bg-white/10 text-[#5AC8FA]' : 'bg-[#0071E3]/10 text-[#0071E3]'
                     }`}
                   >
-                    {Math.min(
-                      automationPlayback.currentStepIndex + 1,
-                      activePlayerScript.steps.length,
-                    )}
+                    {automationPlayback.status === 'waiting_3d'
+                      ? 0
+                      : Math.min(
+                          automationPlayback.currentStepIndex + 1,
+                          activePlayerScript.steps.length,
+                        )}
                     /{activePlayerScript.steps.length}
                   </span>
                 </div>

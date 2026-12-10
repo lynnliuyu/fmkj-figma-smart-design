@@ -4,6 +4,7 @@ import * as path from 'node:path'
 import * as React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -1620,5 +1621,193 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       if (origScrollHeight)
         Object.defineProperty(document.documentElement, 'scrollHeight', origScrollHeight)
     }
+  })
+
+  it('queues cold-start automation script until twin:ready without premature done, then dispatches all 4 steps in exact order (#405 item 1)', () => {
+    vi.useFakeTimers()
+    const origGetContext = HTMLCanvasElement.prototype.getContext
+    const origScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')
+    const origInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
+    const origScrollHeight = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      'scrollHeight',
+    )
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      getExtension: () => ({ loseContext: () => {} }),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext
+
+    let currentScrollY = 0
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => currentScrollY,
+    })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      configurable: true,
+      value: 9000,
+    })
+    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation((arg?: unknown) => {
+      if (typeof arg === 'object' && arg !== null && 'top' in arg) {
+        currentScrollY = Number((arg as { top?: number }).top ?? 0)
+      }
+    })
+
+    const postedStatePatches: Array<{ commands: unknown[] }> = []
+
+    try {
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement | null
+      expect(iframe).not.toBeNull()
+      const iframeWin = iframe!.contentWindow!
+      vi.spyOn(iframeWin, 'postMessage').mockImplementation((msg: unknown) => {
+        if (
+          typeof msg === 'object' &&
+          msg !== null &&
+          (msg as { kind?: string }).kind === 'eevee:state_patch'
+        ) {
+          postedStatePatches.push(msg as { commands: unknown[] })
+        }
+      })
+
+      // 冷启动阶段（twin:ready 尚未到达）直接点击「归家欢迎」
+      const welcomeBtn = container.querySelector(
+        'button[data-script-btn="script-welcome-home"]',
+      ) as HTMLButtonElement | null
+      expect(welcomeBtn).not.toBeNull()
+      act(() => {
+        welcomeBtn!.click()
+      })
+
+      // 推进整整 10 秒（远超原 5.87s 提前报完成窗口）：引擎未就绪前绝不得置完成态，也不得提前跑计时器或丢步
+      act(() => {
+        vi.advanceTimersByTime(10_000)
+      })
+      const player = container.querySelector('[data-slot="automation-player-card"]')
+      expect(player).not.toBeNull()
+      expect(player?.getAttribute('data-script-id')).toBe('script-welcome-home')
+      expect(player?.getAttribute('data-playback-status')).toBe('waiting_3d')
+      expect(player?.getAttribute('data-current-step')).toBe('0')
+      expect(player?.querySelectorAll('[data-automation-step-status="done"]')).toHaveLength(0)
+      expect(player?.querySelectorAll('[data-automation-step-status="running"]')).toHaveLength(0)
+      expect(player?.querySelectorAll('[data-automation-step-status="pending"]')).toHaveLength(4)
+      expect(postedStatePatches).toHaveLength(0)
+
+      // 此时 3D 引擎终于就绪（twin:ready 到达）→ 必须立即从第 1 步开始，且四步依次全部到达引擎
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: window.location.origin,
+            source: iframeWin,
+            data: {
+              protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+              kind: 'twin:ready',
+              planId: 'reference_residence_110',
+              entityCount: 58,
+            },
+          }),
+        )
+      })
+
+      // 引擎就绪瞬间：先补发一次常驻基线（居家模式 + 晴朗天气），随后立即从第 1 步开始
+      expect(player?.getAttribute('data-playback-status')).toBe('running')
+      expect(player?.getAttribute('data-current-step')).toBe('1')
+      const lastPatchAfterReady = postedStatePatches[postedStatePatches.length - 1]
+      expect(JSON.stringify(lastPatchAfterReady.commands)).toContain('lock_D_ENTRY')
+      // 未就绪期间绝不提前下发后续步骤指令
+      expect(
+        postedStatePatches.some((p) => JSON.stringify(p.commands).includes('curtain_WIN_LIVING')),
+      ).toBe(false)
+      // 之后只统计剧本步骤：每步恰好一批，绝不合并、绝不丢失
+      postedStatePatches.length = 0
+
+      // 第 2 步：客餐厅无主灯缓亮
+      act(() => {
+        vi.advanceTimersByTime(1250)
+      })
+      expect(player?.getAttribute('data-current-step')).toBe('2')
+      expect(postedStatePatches).toHaveLength(1)
+      expect(JSON.stringify(postedStatePatches[0].commands)).toContain('light_living_room')
+      postedStatePatches.length = 0
+
+      // 第 3 步：双轨电动窗帘拉开
+      act(() => {
+        vi.advanceTimersByTime(1350)
+      })
+      expect(player?.getAttribute('data-current-step')).toBe('3')
+      expect(postedStatePatches).toHaveLength(1)
+      expect(JSON.stringify(postedStatePatches[0].commands)).toContain('curtain_WIN_LIVING')
+      postedStatePatches.length = 0
+
+      // 第 4 步：中央空调舒适送风
+      act(() => {
+        vi.advanceTimersByTime(1350)
+      })
+      expect(player?.getAttribute('data-current-step')).toBe('4')
+      expect(postedStatePatches).toHaveLength(1)
+      expect(JSON.stringify(postedStatePatches[0].commands)).toContain('ac_central_living_room')
+      postedStatePatches.length = 0
+
+      // 第 4 步播完后才进入 done
+      act(() => {
+        vi.advanceTimersByTime(1250)
+      })
+      expect(player?.getAttribute('data-playback-status')).toBe('done')
+      expect(player?.querySelectorAll('[data-automation-step-status="done"]')).toHaveLength(4)
+    } finally {
+      vi.useRealTimers()
+      scrollToSpy.mockRestore()
+      HTMLCanvasElement.prototype.getContext = origGetContext
+      if (origScrollY) Object.defineProperty(window, 'scrollY', origScrollY)
+      if (origInnerHeight) Object.defineProperty(window, 'innerHeight', origInnerHeight)
+      if (origScrollHeight)
+        Object.defineProperty(document.documentElement, 'scrollHeight', origScrollHeight)
+    }
+  })
+
+  it('renders seamless dark backdrop + loading bar from SSR frame 0 with zero fallback title card flash on normal WebGL path (#405 item 2)', () => {
+    const ssrHtml = renderToStaticMarkup(
+      <CasaSerraHome
+        desktopAllowed={false}
+        desktopReleases={UNRELEASED_MANIFEST}
+        wechatQrUrl="/brand/wechat-contact-qr.jpg"
+        wechatQrCaption="扫码添加微信"
+      />,
+    )
+
+    // 首帧 SSR HTML（含脚本延迟 1s 场景）：必须已是 data-fallback="false" + 加载进度条，严禁闪现降级标题卡
+    expect(ssrHtml).toContain('data-slot="reference-fallback-stage"')
+    expect(ssrHtml).toContain('data-fallback="false"')
+    expect(ssrHtml).not.toContain('data-fallback="true"')
+    expect(ssrHtml).not.toContain('data-slot="reduced-motion-architectural-backdrop"')
+    expect(ssrHtml).toContain('data-slot="home-3d-loading-bar"')
+    expect(ssrHtml).not.toContain('reference-floorplan-2d')
+
+    // 客户端明确无 WebGL 时才切入降级卡并收起进度条
+    act(() => {
+      root.render(
+        <CasaSerraHome
+          desktopAllowed={false}
+          desktopReleases={UNRELEASED_MANIFEST}
+          wechatQrUrl="/brand/wechat-contact-qr.jpg"
+          wechatQrCaption="扫码添加微信"
+        />,
+      )
+    })
+    const fallbackStage = container.querySelector('[data-slot="reference-fallback-stage"]')
+    expect(fallbackStage?.getAttribute('data-fallback')).toBe('true')
+    expect(
+      container.querySelector('[data-slot="reduced-motion-architectural-backdrop"]'),
+    ).not.toBeNull()
+    expect(container.querySelector('[data-slot="home-3d-loading-bar"]')).toBeNull()
   })
 })
