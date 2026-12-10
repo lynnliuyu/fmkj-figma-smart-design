@@ -20,7 +20,11 @@ import {
   type GlbLoadingProgressSnapshot,
 } from '../core/glbAdapter';
 import { createWhiteModelMaterials } from '../core/materials';
-import { buildThreeFloorPlan, type BuiltThreeFloorPlan } from '../core/sceneCompiler';
+import {
+  buildThreeFloorPlan,
+  type BuiltThreeFloorPlan,
+  type VehiclePhysicalDoorwayStatus,
+} from '../core/sceneCompiler';
 import type {
   CameraPreset,
   CinemaCameraPresetId,
@@ -373,6 +377,8 @@ export interface FloorPlanViewportProps {
   onHeroWheel?: (deltaY: number) => void;
   /** 上报车库门 3D 门板当前真实物理开度（0..100），供引擎侧座舱预温安全门禁实时校验 */
   onGarageDoorPhysicalOpenChange?: (openingId: string, openPercent: number) => void;
+  /** 上报车辆实时 3D 门洞净空体积占用与到位状态，供引擎侧防早闭与防早报 parked_home */
+  onVehicleDoorwayStatusesChange?: (statuses: ReadonlyArray<VehiclePhysicalDoorwayStatus>) => void;
 }
 
 interface ProjectedTag {
@@ -455,6 +461,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   onRegisterHeroWake,
   onHeroWheel,
   onGarageDoorPhysicalOpenChange,
+  onVehicleDoorwayStatusesChange,
 }) => {
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
 
@@ -511,6 +518,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   onLoadingProgressRef.current = onLoadingProgress;
   const onGarageDoorPhysicalOpenRef = useRef(onGarageDoorPhysicalOpenChange);
   onGarageDoorPhysicalOpenRef.current = onGarageDoorPhysicalOpenChange;
+  const onVehicleDoorwayStatusesRef = useRef(onVehicleDoorwayStatusesChange);
+  onVehicleDoorwayStatusesRef.current = onVehicleDoorwayStatusesChange;
   const [glbSwapSeq, setGlbSwapSeq] = useState(0);
   const glbFadeInsRef = useRef<
     Array<{ group: THREE.Group; startMs: number; durationMs: number }>
@@ -1812,6 +1821,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           }
         }
         vehiclesAnimating = built.syncVehicleStates(curState.smartState.vehicles, dt, false);
+        if (curState.smartState.vehicles.length > 0 && onVehicleDoorwayStatusesRef.current) {
+          onVehicleDoorwayStatusesRef.current(built.getVehicleDoorwayStatuses());
+        }
         built.syncEvChargerStates(curState.smartState.evChargers, elapsed);
       }
       const cx = mm(curState.compiled.boundsMm.centerX);

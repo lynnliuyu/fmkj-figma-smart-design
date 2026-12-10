@@ -1324,6 +1324,9 @@ export const App: React.FC = () => {
         onGarageDoorPhysicalOpenChange={(openingId, openPercent) => {
           engine.reportGarageDoorPhysicalOpenPercent(openingId, openPercent);
         }}
+        onVehicleDoorwayStatusesChange={(statuses) => {
+          engine.reportVehicleDoorwayStatuses(statuses);
+        }}
       />
       {!isHeroEmbed && (
       <SmartControlPanel

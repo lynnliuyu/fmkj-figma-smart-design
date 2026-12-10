@@ -14,6 +14,7 @@ import {
   applyGarageDoorOpenFraction,
   computeGarageDoorBottomEdgeYM,
   computeGarageDoorClearanceFraction,
+  computeGarageDoorClearanceVolumeBox3,
   resolveGarageDoorOrientation,
   resolveRoomFloorRole,
   type FloorMaterialRole,
@@ -1084,6 +1085,236 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
 
     testPlanInterlock(VILLA_GARAGE_180_PLAN);
     testPlanInterlock(plan427DualBay);
+  });
+
+  it('uses full 3D structural doorway clearance volume for occupancy (covering 26mm/82mm entry inside 560mm wall), holds door without downward dip, and only sets parked_home after car fully exits doorway', () => {
+    const plan427DualBay: FloorPlanSpec = {
+      meta: { id: 'villa_427_vol_interlock', name: '#427 导入双车位 560mm 墙厚体积互锁', unit: 'mm' },
+      walls: [
+        { id: 'north', start: [0, 0], end: [15200, 0], type: 'exterior', thickness: 560 },
+        { id: 'west', start: [0, 0], end: [0, 19350], type: 'exterior', thickness: 560 },
+        { id: 'garage_south', start: [0, 19350], end: [7500, 19350], type: 'exterior', thickness: 560 },
+      ],
+      openings: [
+        {
+          id: 'OP_GARAGE',
+          wallId: 'garage_south',
+          type: 'garage_door',
+          offsetAlongWall: 3835,
+          width: 5890,
+          height: 2300,
+        },
+      ],
+      rooms: [
+        {
+          id: 'room_13',
+          name: 'Гараж',
+          type: 'garage',
+          polygon: [
+            [560, 12522],
+            [7217, 12522],
+            [7217, 19073],
+            [560, 19073],
+          ],
+        },
+      ],
+      items: [
+        {
+          id: 'car_427_bay_1',
+          assetId: 'car_sedan',
+          roomId: 'room_13',
+          placement: { mode: 'world', position: [2400, 15800], rotationDeg: 0 },
+        },
+        {
+          id: 'car_427_bay_2',
+          assetId: 'car_sedan',
+          roomId: 'room_13',
+          placement: { mode: 'world', position: [5300, 15800], rotationDeg: 0 },
+        },
+      ],
+    };
+
+    const runThreeScenarios = (plan: FloorPlanSpec) => {
+      const engine = new FloorPlanStudioEngine({ initialPlan: plan });
+      const compiled = engine.getSnapshot().compiled;
+      const materials = createWhiteModelMaterials('night');
+      try {
+        const built = buildThreeFloorPlan(compiled, materials);
+        const pivot = built.architecture.group.getObjectByName('opening_pivot_OP_GARAGE')!;
+        const doorwayBox = computeGarageDoorClearanceVolumeBox3(pivot, 0.02);
+        const vehicles = engine.getSnapshot().smartState.vehicles;
+        expect(vehicles).toHaveLength(2);
+
+        const stepSim = (dt = 0.016) => {
+          const st = engine.getSnapshot().smartState;
+          const openMap = new Map<string, number>();
+          for (const gd of st.garageDoors) {
+            openMap.set(gd.openingId, gd.openPercent / 100);
+          }
+          built.syncOpeningStates(openMap, Math.min(0.28, dt * 8));
+          for (const gd of st.garageDoors) {
+            engine.reportGarageDoorPhysicalOpenPercent(
+              gd.openingId,
+              built.getGarageDoorActualOpenFraction(gd.openingId) * 100
+            );
+          }
+          built.syncVehicleStates(st.vehicles, dt, false);
+          engine.reportVehicleDoorwayStatuses(built.getVehicleDoorwayStatuses());
+        };
+
+        for (const vehicle of vehicles) {
+          const holder = built.itemGroups.get(vehicle.itemId)!.group;
+          const resetToArrivingAt70Pct = () => {
+            engine.applyAuthoritativeCommands([
+              { type: 'vehicle.arrive', id: vehicle.id },
+            ]);
+            applyGarageDoorOpenFraction(pivot, 0.7);
+            engine.reportGarageDoorPhysicalOpenPercent('OP_GARAGE', 70);
+            built.syncVehicleStates(
+              engine.getSnapshot().smartState.vehicles.map((v) =>
+                v.id === vehicle.id ? { ...v, presence: 'away' } : v
+              ),
+              0.016,
+              true
+            );
+            // Reset vehicle to arriving from outside (progress = 1)
+            holder.userData.vehicleDriveProgress = 1;
+            holder.userData.lastVehiclePresence = 'arriving';
+            built.syncVehicleStates(engine.getSnapshot().smartState.vehicles, 0.001, false);
+            engine.reportVehicleDoorwayStatuses(built.getVehicleDoorwayStatuses());
+          };
+
+          // Scenario 1: Car enters just 26mm–82mm inside outer structural wall face (NOT across centerline!) -> send garage_door(0)
+          resetToArrivingAt70Pct();
+          const outerWallZ = doorwayBox.max.z - 0.02; // outer wall face (south)
+          let enteredEdge = false;
+          for (let i = 0; i < 200; i++) {
+            // Keep door physically at 70% while advancing car until nose enters outer wall by >= 26mm
+            applyGarageDoorOpenFraction(pivot, 0.7);
+            engine.reportGarageDoorPhysicalOpenPercent('OP_GARAGE', 70);
+            built.syncVehicleStates(engine.getSnapshot().smartState.vehicles, 0.016, false);
+            engine.reportVehicleDoorwayStatuses(built.getVehicleDoorwayStatuses());
+            holder.updateMatrixWorld(true);
+            const carMinZ = new THREE.Box3().setFromObject(holder.children[0]).min.z;
+            if (outerWallZ - carMinZ >= 0.026) {
+              enteredEdge = true;
+              break;
+            }
+          }
+          expect(enteredEdge).toBe(true);
+          const statusAtEdge = built
+            .getVehicleDoorwayStatuses()
+            .find((s) => s.itemId === vehicle.itemId)!;
+          expect(statusAtEdge.inDoorway).toBe(true);
+
+          // Dispatch garage_door(0) at 26mm+ inside outer wall!
+          engine.applyAuthoritativeCommands([
+            { type: 'garage_door', id: 'garage_door_OP_GARAGE', openPercent: 0 },
+          ]);
+          const snapImmediately = engine.getSnapshot().smartState;
+          expect(snapImmediately.vehicles.find((v) => v.id === vehicle.id)?.presence).not.toBe(
+            'parked_home'
+          );
+          expect(snapImmediately.garageDoors[0].openPercent).toBeGreaterThanOrEqual(69.5);
+
+          // Step frames: while car is in doorway, door MUST hold >= 70% (ZERO downward dip!), presence MUST NOT be parked_home
+          let sawHeldWhileInDoorway = false;
+          for (let i = 0; i < 360; i++) {
+            stepSim(0.016);
+            const curDoorFrac = built.getGarageDoorActualOpenFraction('OP_GARAGE');
+            const curStatus = built
+              .getVehicleDoorwayStatuses()
+              .find((s) => s.itemId === vehicle.itemId)!;
+            const curPresence = engine
+              .getSnapshot()
+              .smartState.vehicles.find((v) => v.id === vehicle.id)?.presence;
+            if (curStatus.inDoorway) {
+              sawHeldWhileInDoorway = true;
+              expect(curDoorFrac).toBeGreaterThanOrEqual(0.699); // NO dip below 70%!
+              expect(curPresence).not.toBe('parked_home');
+            }
+            if (curPresence === 'parked_home' && curDoorFrac <= 0.005) {
+              break;
+            }
+          }
+          expect(sawHeldWhileInDoorway).toBe(true);
+          expect(
+            engine.getSnapshot().smartState.vehicles.find((v) => v.id === vehicle.id)?.presence
+          ).toBe('parked_home');
+          expect(built.getGarageDoorActualOpenFraction('OP_GARAGE')).toBeLessThanOrEqual(0.005);
+
+          // Scenario 2: Car straddling wall centerline -> send garage_door(0) -> holds >= 70% (zero dip), then closes after clearing
+          resetToArrivingAt70Pct();
+          let reachedCenter = false;
+          for (let i = 0; i < 260; i++) {
+            applyGarageDoorOpenFraction(pivot, 0.7);
+            engine.reportGarageDoorPhysicalOpenPercent('OP_GARAGE', 70);
+            built.syncVehicleStates(engine.getSnapshot().smartState.vehicles, 0.016, false);
+            engine.reportVehicleDoorwayStatuses(built.getVehicleDoorwayStatuses());
+            const carBox = new THREE.Box3().setFromObject(holder.children[0]);
+            const wallCenterZ = (doorwayBox.min.z + doorwayBox.max.z) * 0.5;
+            if (carBox.min.z < wallCenterZ - 0.3 && carBox.max.z > wallCenterZ + 0.3) {
+              reachedCenter = true;
+              break;
+            }
+          }
+          expect(reachedCenter).toBe(true);
+          engine.applyAuthoritativeCommands([
+            { type: 'garage_door', id: 'garage_door_OP_GARAGE', openPercent: 0 },
+          ]);
+          for (let i = 0; i < 360; i++) {
+            stepSim(0.016);
+            const curDoorFrac = built.getGarageDoorActualOpenFraction('OP_GARAGE');
+            const curStatus = built
+              .getVehicleDoorwayStatuses()
+              .find((s) => s.itemId === vehicle.itemId)!;
+            if (curStatus.inDoorway) {
+              expect(curDoorFrac).toBeGreaterThanOrEqual(0.699); // NO downward dip!
+            }
+            if (
+              engine.getSnapshot().smartState.vehicles.find((v) => v.id === vehicle.id)?.presence ===
+                'parked_home' &&
+              curDoorFrac <= 0.005
+            ) {
+              break;
+            }
+          }
+          expect(built.getGarageDoorActualOpenFraction('OP_GARAGE')).toBeLessThanOrEqual(0.005);
+
+          // Scenario 3: Car completely exited doorway into bay -> send garage_door(0) -> immediately closes smoothly to 0%
+          applyGarageDoorOpenFraction(pivot, 1);
+          engine.applyAuthoritativeCommands([
+            { type: 'garage_door', id: 'garage_door_OP_GARAGE', openPercent: 100 },
+          ]);
+          engine.reportGarageDoorPhysicalOpenPercent('OP_GARAGE', 100);
+          engine.reportVehicleDoorwayStatuses(built.getVehicleDoorwayStatuses());
+          const clearStatus = built
+            .getVehicleDoorwayStatuses()
+            .find((s) => s.itemId === vehicle.itemId)!;
+          expect(clearStatus.inDoorway).toBe(false);
+          expect(clearStatus.settledHome).toBe(true);
+
+          engine.applyAuthoritativeCommands([
+            { type: 'garage_door', id: 'garage_door_OP_GARAGE', openPercent: 0 },
+          ]);
+          for (let i = 0; i < 120; i++) {
+            stepSim(0.016);
+            if (built.getGarageDoorActualOpenFraction('OP_GARAGE') <= 0.005) break;
+          }
+          expect(built.getGarageDoorActualOpenFraction('OP_GARAGE')).toBeLessThanOrEqual(0.005);
+          expect(
+            engine.getSnapshot().smartState.vehicles.find((v) => v.id === vehicle.id)?.presence
+          ).toBe('parked_home');
+        }
+
+        built.disposeDynamicMaterials();
+      } finally {
+        materials.dispose();
+      }
+    };
+
+    runThreeScenarios(VILLA_GARAGE_180_PLAN);
+    runThreeScenarios(plan427DualBay);
   });
 
   it('registers villa_garage_180 with exact 15 rooms and 15200x19700mm bounds while preserving zero regression on default reference_residence_110', () => {

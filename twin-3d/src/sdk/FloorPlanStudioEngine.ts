@@ -1,5 +1,8 @@
 import { ALL_ASSETS, getAssetDefinition } from '../assets/registry';
-import { compileFloorPlan } from '../core/sceneCompiler';
+import {
+  compileFloorPlan,
+  type VehiclePhysicalDoorwayStatus,
+} from '../core/sceneCompiler';
 import { buildCompactAiManifest } from '../core/schema';
 import type {
   AcDesignMode,
@@ -362,6 +365,8 @@ export class FloorPlanStudioEngine {
   private intentSeq = 1;
   private pendingIntents = new Map<string, PendingIntentEntry>();
   private garageDoorPhysicalOpenPct = new Map<string, number>();
+  private vehicleDoorwayStatuses = new Map<string, VehiclePhysicalDoorwayStatus>();
+  private deferredGarageDoorClose = new Map<string, { doorId: string; openPercent: number }>();
   private lastCommandNotice: CommandNotice | null = null;
   private eeveePointMetaByPointId: Record<string, EeveeCompiledPointMeta> = {};
   private eeveePointMetaByItemId: Record<string, EeveeCompiledPointMeta> = {};
@@ -594,6 +599,8 @@ export class FloorPlanStudioEngine {
   ): void {
     this.clearAllPending();
     this.garageDoorPhysicalOpenPct.clear();
+    this.vehicleDoorwayStatuses.clear();
+    this.deferredGarageDoorClose.clear();
     this.lastCommandNotice = null;
     this.plan = plan;
     if (!opts?.keepEeveePointMeta) {
@@ -698,45 +705,198 @@ export class FloorPlanStudioEngine {
     return true;
   }
 
-  /** 由 3D 视口上报车库门门板实时物理开度（0..100），供引擎侧座舱预温安全硬门禁校验 */
+  /** 由 3D 视口上报车库门门板实时物理开度（0..100），供引擎侧座舱预温安全硬门禁与无下探保持校验 */
   reportGarageDoorPhysicalOpenPercent(openingId: string, openPercent: number): void {
     const clamped = Math.max(0, Math.min(100, Number.isFinite(openPercent) ? openPercent : 0));
     this.garageDoorPhysicalOpenPct.set(openingId, clamped);
   }
 
-  private rejectIfUnsafeVehiclePrecondition(cmd: EeveeDeviceCommand): boolean {
-    if (cmd.type !== 'vehicle.precondition' || cmd.mode === 'off') return false;
-    const safety = evaluateVehiclePreconditionSafety(
-      this.smartState,
-      cmd.id,
-      cmd.mode,
-      this.garageDoorPhysicalOpenPct
-    );
-    if (safety.ok) return false;
+  /**
+   * 由 3D 视口上报车辆实时 3D 门洞净空体积占用与到位状态：
+   * 1. 仅在车身 3D 包围盒完全离开门洞占用体积且到位后，才将 arriving/departing 落定为 parked_home/away；
+   * 2. 当所有车辆完全离开门洞占用体积后，自动执行此前因门洞被占用而延迟的关门指令。
+   */
+  reportVehicleDoorwayStatuses(statuses: ReadonlyArray<VehiclePhysicalDoorwayStatus>): void {
+    for (const st of statuses) {
+      this.vehicleDoorwayStatuses.set(st.itemId, st);
+    }
 
-    const targetVehicle = this.smartState.vehicles.find(
-      (v) => v.id === cmd.id || v.itemId === cmd.id
-    );
-    this.smartState = {
-      ...this.smartState,
-      lastCommandRejection: safety.rejection,
-    };
-    this.lastCommandNotice = {
-      type: 'error',
-      message: safety.rejection.reason,
-      timestamp: safety.rejection.timestamp,
-    };
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:device_toggled',
-      category: 'vehicle',
-      entityId: safety.rejection.entityId,
-      label: targetVehicle?.name ?? safety.rejection.entityId,
-      actionText: safety.rejection.reason,
-      active: false,
+    let nextState = this.smartState;
+    let stateChanged = false;
+
+    // 1. 仅当车身完全离开门洞占用体积且停稳后才置位 parked_home / away
+    const settledVehicles = nextState.vehicles.map((v) => {
+      const st = this.vehicleDoorwayStatuses.get(v.itemId);
+      if (!st || st.inDoorway) return v;
+      if (v.presence === 'arriving' && st.settledHome) {
+        stateChanged = true;
+        return { ...v, presence: 'parked_home' as const, headlightsOn: false };
+      }
+      if (v.presence === 'departing' && st.settledAway) {
+        stateChanged = true;
+        return { ...v, presence: 'away' as const, headlightsOn: false };
+      }
+      return v;
     });
-    this.notify();
-    return true;
+    if (stateChanged) {
+      nextState = recomputeTelemetry({ ...nextState, vehicles: settledVehicles });
+    }
+
+    // 2. 若此前有关门指令因车在门洞内被暂停，待该门洞占用完全清空后平滑闭门至目标开度
+    if (this.deferredGarageDoorClose.size > 0) {
+      for (const [openingId, deferred] of Array.from(this.deferredGarageDoorClose.entries())) {
+        const stillOccupied = Array.from(this.vehicleDoorwayStatuses.values()).some(
+          (st) => st.openingId === openingId && st.inDoorway
+        );
+        if (!stillOccupied) {
+          this.deferredGarageDoorClose.delete(openingId);
+          nextState = this.applyGarageDoorGuarded(nextState, {
+            type: 'garage_door',
+            id: deferred.doorId,
+            openPercent: deferred.openPercent,
+          });
+          stateChanged = true;
+        }
+      }
+    }
+
+    if (stateChanged) {
+      this.smartState = nextState;
+      this.notify();
+    }
+  }
+
+  /**
+   * 车库门指令安全守卫（供全部入口共享）：
+   * - 门洞净空体积被任意车身占用时收到关门指令：保持当前物理开度不做下探，记录延迟关门，绝不早报 parked_home；
+   * - 车尚未完全离开门洞并停稳到位时收到关门指令：绝不提前将 arriving/departing 置位为 parked_home/away。
+   */
+  private applyGarageDoorGuarded(
+    baseState: SmartHomeState,
+    cmd: Extract<EeveeDeviceCommand, { type: 'garage_door' }>
+  ): SmartHomeState {
+    const targetDoor = baseState.garageDoors.find(
+      (gd) => gd.id === cmd.id || gd.openingId === cmd.id
+    );
+    if (!targetDoor) {
+      return applyEeveeCommand(baseState, cmd, this.compiled);
+    }
+
+    const requestedPct = Math.max(0, Math.min(100, Math.round(cmd.openPercent * 100) / 100));
+    const roomVehicles = baseState.vehicles.filter((v) => v.roomId === targetDoor.roomId);
+    const hasPhysicalTelemetry = roomVehicles.some((v) =>
+      this.vehicleDoorwayStatuses.has(v.itemId)
+    );
+
+    if (requestedPct > 0.05) {
+      this.deferredGarageDoorClose.delete(targetDoor.openingId);
+      return applyEeveeCommand(baseState, cmd, this.compiled);
+    }
+
+    if (!hasPhysicalTelemetry) {
+      return applyEeveeCommand(baseState, cmd, this.compiled);
+    }
+
+    const anyOccupied = roomVehicles.some((v) => {
+      const st = this.vehicleDoorwayStatuses.get(v.itemId);
+      return Boolean(st && st.inDoorway);
+    });
+
+    if (anyOccupied) {
+      // 车身 3D 包围盒仍与门洞净空体积相交：严格保持当前开度（零下探），暂缓关门且绝不置位 parked_home
+      const physicalPct = this.garageDoorPhysicalOpenPct.get(targetDoor.openingId);
+      const holdPct = Number(
+        Math.max(0, Math.min(100, physicalPct ?? targetDoor.openPercent)).toFixed(2)
+      );
+      this.deferredGarageDoorClose.set(targetDoor.openingId, {
+        doorId: targetDoor.id,
+        openPercent: requestedPct,
+      });
+      this.lastCommandNotice = {
+        type: 'info',
+        message: '检测到车身位于门洞净空区内，车库门保持当前开度待车辆完全离开',
+        timestamp: Date.now(),
+      };
+      return recomputeTelemetry({
+        ...baseState,
+        activeScene: 'custom',
+        garageDoors: baseState.garageDoors.map((gd) =>
+          gd.id === targetDoor.id ? { ...gd, openPercent: holdPct } : gd
+        ),
+      });
+    }
+
+    // 门洞未被占用，但仍有车尚未停稳到位：允许关门，但严禁把未停入车位的车辆提前标为 parked_home / away
+    const applied = applyEeveeCommand(baseState, cmd, this.compiled);
+    const preservedVehicles = applied.vehicles.map((v) => {
+      if (v.roomId !== targetDoor.roomId) return v;
+      const prev = baseState.vehicles.find((pv) => pv.id === v.id);
+      const st = this.vehicleDoorwayStatuses.get(v.itemId);
+      if (!prev || !st) return v;
+      if (prev.presence === 'arriving' && (!st.settledHome || st.inDoorway)) {
+        return { ...v, presence: 'arriving' as const, headlightsOn: prev.headlightsOn };
+      }
+      if (prev.presence === 'departing' && (!st.settledAway || st.inDoorway)) {
+        return { ...v, presence: 'departing' as const, headlightsOn: prev.headlightsOn };
+      }
+      return v;
+    });
+    return recomputeTelemetry({
+      ...applied,
+      vehicles: preservedVehicles,
+    });
+  }
+
+  private applyCommandThroughSafetyGate(
+    baseState: SmartHomeState,
+    normalized: EeveeDeviceCommand
+  ): { state: SmartHomeState; rejected: boolean } {
+    if (normalized.type === 'vehicle.precondition' && normalized.mode !== 'off') {
+      const safety = evaluateVehiclePreconditionSafety(
+        baseState,
+        normalized.id,
+        normalized.mode,
+        this.garageDoorPhysicalOpenPct
+      );
+      if (!safety.ok) {
+        const targetVehicle = baseState.vehicles.find(
+          (v) => v.id === normalized.id || v.itemId === normalized.id
+        );
+        this.lastCommandNotice = {
+          type: 'error',
+          message: safety.rejection.reason,
+          timestamp: safety.rejection.timestamp,
+        };
+        this.emitOutbound({
+          protocol: EEVEE_PROTOCOL_VERSION,
+          kind: 'twin:device_toggled',
+          category: 'vehicle',
+          entityId: safety.rejection.entityId,
+          label: targetVehicle?.name ?? safety.rejection.entityId,
+          actionText: safety.rejection.reason,
+          active: false,
+        });
+        return {
+          state: {
+            ...baseState,
+            lastCommandRejection: safety.rejection,
+          },
+          rejected: true,
+        };
+      }
+    }
+
+    if (normalized.type === 'garage_door') {
+      return {
+        state: this.applyGarageDoorGuarded(baseState, normalized),
+        rejected: false,
+      };
+    }
+
+    return {
+      state: applyEeveeCommand(baseState, normalized, this.compiled),
+      rejected: false,
+    };
   }
 
   dispatchUserIntent(cmd: EeveeDeviceCommand): string {
@@ -746,12 +906,14 @@ export class FloorPlanStudioEngine {
     const requestId = `req_${this.intentSeq++}`;
     const outbound = this.bindings.toOutboundCommand(cmd);
     const normalized = this.bindings.normalizeInboundCommand(cmd);
-    if (this.rejectIfUnsafeVehiclePrecondition(normalized)) {
-      return '';
-    }
 
     if (this.syncMode === 'optimistic') {
-      this.smartState = applyEeveeCommand(this.smartState, normalized, this.compiled);
+      const gated = this.applyCommandThroughSafetyGate(this.smartState, normalized);
+      this.smartState = gated.state;
+      if (gated.rejected) {
+        this.notify();
+        return '';
+      }
       this.emitOutbound({
         protocol: EEVEE_PROTOCOL_VERSION,
         kind: 'twin:device_intent',
@@ -778,7 +940,12 @@ export class FloorPlanStudioEngine {
         }
       }
 
-      this.smartState = applyEeveeCommand(this.smartState, normalized, this.compiled);
+      const gated = this.applyCommandThroughSafetyGate(this.smartState, normalized);
+      this.smartState = gated.state;
+      if (gated.rejected) {
+        this.notify();
+        return '';
+      }
 
       const timer = setTimeout(() => {
         this.settlePendingByRequestId(requestId, false, '设备响应超时');
@@ -805,7 +972,15 @@ export class FloorPlanStudioEngine {
       return requestId;
     }
 
-    // authoritative 模式：仅发送意图
+    // authoritative 模式：同样先过引擎安全门禁，拒绝后直接拦截不上报意图
+    if (normalized.type === 'vehicle.precondition' && normalized.mode !== 'off') {
+      const gated = this.applyCommandThroughSafetyGate(this.smartState, normalized);
+      if (gated.rejected) {
+        this.smartState = gated.state;
+        this.notify();
+        return '';
+      }
+    }
     this.emitOutbound({
       protocol: EEVEE_PROTOCOL_VERSION,
       kind: 'twin:device_intent',
@@ -834,40 +1009,12 @@ export class FloorPlanStudioEngine {
         continue;
       }
       const normalized = this.bindings.normalizeInboundCommand(cmd);
-      if (normalized.type === 'vehicle.precondition' && normalized.mode !== 'off') {
-        const safety = evaluateVehiclePreconditionSafety(
-          next,
-          normalized.id,
-          normalized.mode,
-          this.garageDoorPhysicalOpenPct
-        );
-        if (!safety.ok) {
-          const targetVehicle = next.vehicles.find(
-            (v) => v.id === normalized.id || v.itemId === normalized.id
-          );
-          next = {
-            ...next,
-            lastCommandRejection: safety.rejection,
-          };
-          this.lastCommandNotice = {
-            type: 'error',
-            message: safety.rejection.reason,
-            timestamp: safety.rejection.timestamp,
-          };
-          this.emitOutbound({
-            protocol: EEVEE_PROTOCOL_VERSION,
-            kind: 'twin:device_toggled',
-            category: 'vehicle',
-            entityId: safety.rejection.entityId,
-            label: targetVehicle?.name ?? safety.rejection.entityId,
-            actionText: safety.rejection.reason,
-            active: false,
-          });
-          continue;
-        }
+      const gated = this.applyCommandThroughSafetyGate(next, normalized);
+      next = gated.state;
+      if (gated.rejected) {
+        continue;
       }
       this.settlePendingByEntityKey(getCommandEntityKey(normalized));
-      next = applyEeveeCommand(next, normalized, this.compiled);
     }
     this.smartState = next;
     this.notify();

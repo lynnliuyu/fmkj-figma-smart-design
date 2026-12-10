@@ -877,6 +877,7 @@ function buildOpeningFixture(
       opening,
       dim,
       wallThickness,
+      structuralWallThickness: wallGeo.thickness,
       zCenterMm,
       wallVisibleHeight,
       isCutMode,
@@ -1722,8 +1723,49 @@ export interface GarageDoorKinematics {
   panelHalfDepthM: number;
   inwardPanelPlaneOffsetM: number;
   outwardWallFaceOffsetM: number;
+  /** 门洞净空体积宽度（米，含门洞净宽） */
+  doorwayClearWidthM: number;
+  /** 门洞净空体积高度（米，含门洞净高） */
+  doorwayClearHeightM: number;
+  /** 门洞净空体积沿室内法向最大包络（米，覆盖结构墙半厚 ∪ 视觉门框 ∪ 门板平面） */
+  doorwayVolumeInwardM: number;
+  /** 门洞净空体积沿室外法向最大包络（米，覆盖完整 560mm/240mm 结构墙半厚 ∪ 视觉门框） */
+  doorwayVolumeOutwardM: number;
   sectionCount: number;
   travelM: number;
+}
+
+/**
+ * 计算车库门洞完整 3D 净空占用体积（世界坐标系 Box3）：
+ * 严格覆盖「完整结构墙厚（如 560mm/240mm）∪ 门框 ∪ 门板平面 × 门洞净宽 × 门洞净高」，
+ * 供车身 3D 包围盒做严格体积相交占用判定（零中线单平面漏洞）。
+ */
+export function computeGarageDoorClearanceVolumeBox3(
+  pivot: THREE.Object3D,
+  marginM = 0.02
+): THREE.Box3 {
+  pivot.updateMatrixWorld(true);
+  const kin = pivot.userData.garageKinematics as GarageDoorKinematics | undefined;
+  const box = new THREE.Box3();
+  if (!kin) return box;
+
+  const halfW = kin.doorwayClearWidthM * 0.5 + marginM;
+  const h = kin.doorwayClearHeightM;
+  const zA = kin.inwardSign * kin.doorwayVolumeInwardM;
+  const zB = -kin.inwardSign * kin.doorwayVolumeOutwardM;
+  const zMin = Math.min(zA, zB) - marginM;
+  const zMax = Math.max(zA, zB) + marginM;
+
+  const corner = new THREE.Vector3();
+  for (const x of [-halfW, halfW]) {
+    for (const y of [0, h]) {
+      for (const z of [zMin, zMax]) {
+        corner.set(x, y, z).applyMatrix4(pivot.matrixWorld);
+        box.expandByPoint(corner);
+      }
+    }
+  }
+  return box;
 }
 
 /** 计算分段式车库门在开度 f (0..1) 时最底段门板下缘的最低物理高度（米） */
@@ -1827,6 +1869,7 @@ function buildGarageDoorFixture(opts: {
   opening: OpeningSpec;
   dim: { width: number; height: number; sillHeight: number };
   wallThickness: number;
+  structuralWallThickness: number;
   zCenterMm: number;
   wallVisibleHeight: number;
   isCutMode: boolean;
@@ -1837,6 +1880,7 @@ function buildGarageDoorFixture(opts: {
     opening,
     dim,
     wallThickness,
+    structuralWallThickness,
     zCenterMm,
     wallVisibleHeight,
     isCutMode,
@@ -2097,6 +2141,18 @@ function buildGarageDoorFixture(opts: {
       pivot.add(sec);
     }
 
+    const structuralHalfMm = Math.max(wallThickness, structuralWallThickness) * 0.5;
+    const doorwayVolumeInwardMm = Math.max(
+      structuralHalfMm,
+      zCenterMm * inwardSign + casingD / 2,
+      trackBaseZMm * inwardSign + panelMaxHalfDMm
+    );
+    const doorwayVolumeOutwardMm = Math.max(
+      structuralHalfMm,
+      -zCenterMm * inwardSign + casingD / 2,
+      -trackBaseZMm * inwardSign + panelMaxHalfDMm
+    );
+
     const kinematics: GarageDoorKinematics = {
       inwardSign,
       inwardNormal2D: orientation.inwardNormal2D,
@@ -2109,6 +2165,10 @@ function buildGarageDoorFixture(opts: {
       panelHalfDepthM: mm(panelMaxHalfDMm),
       inwardPanelPlaneOffsetM: mm(trackBaseZMm * inwardSign + panelMaxHalfDMm),
       outwardWallFaceOffsetM: mm(-zCenterMm * inwardSign + casingD / 2),
+      doorwayClearWidthM: mm(w),
+      doorwayClearHeightM: mm(h),
+      doorwayVolumeInwardM: mm(doorwayVolumeInwardMm),
+      doorwayVolumeOutwardM: mm(doorwayVolumeOutwardMm),
       sectionCount,
       travelM: mm(travelMm),
     };
