@@ -1810,4 +1810,77 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     ).not.toBeNull()
     expect(container.querySelector('[data-slot="home-3d-loading-bar"]')).toBeNull()
   })
+
+  it('renders luxury minimal dynamic-island automation bar collapsed by default, toggles details on demand without double-counting steps, and enforces symmetrical rails with zero #0071E3 blue buttons (#406)', () => {
+    act(() => {
+      root.render(
+        <CasaSerraHome
+          desktopAllowed={false}
+          desktopReleases={UNRELEASED_MANIFEST}
+          wechatQrUrl="/brand/wechat-contact-qr.jpg"
+          wechatQrCaption="扫码添加微信"
+        />,
+      )
+    })
+
+    // 1) 暗夜舞台彻底去除亮蓝 #0071E3 / #5AC8FA，左右两栏严格等宽对称，主按钮采用象牙暖白底
+    const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
+    expect(rootEl?.innerHTML).not.toContain('0071E3')
+    expect(rootEl?.innerHTML).not.toContain('5AC8FA')
+    const leftRail = container.querySelector('[data-slot="desktop-left-rail"]')
+    const rightRail = container.querySelector('[data-slot="desktop-right-rail"]')
+    expect(leftRail?.className).toContain('w-[228px]')
+    expect(rightRail?.className).toContain('w-[228px]')
+    expect(leftRail?.className).toContain('xl:w-[244px]')
+    expect(rightRail?.className).toContain('xl:w-[244px]')
+    const expressLink = leftRail?.querySelector('a[href="/express"]')
+    expect(expressLink?.className).toContain('bg-[#F4F1EA]')
+
+    // 2) 触发剧本后：默认收起为超薄单行灵动条（无详情清单），仍保持 4 步可观察状态
+    const welcomeBtn = container.querySelector(
+      'button[data-script-btn="script-welcome-home"]',
+    ) as HTMLButtonElement | null
+    expect(welcomeBtn).not.toBeNull()
+    act(() => {
+      welcomeBtn!.click()
+    })
+    const player = container.querySelector('[data-slot="automation-player-card"]')
+    expect(player).not.toBeNull()
+    expect(player?.getAttribute('data-expanded')).toBe('false')
+    expect(player?.querySelector('[data-slot="automation-player-details"]')).toBeNull()
+    expect(player?.querySelectorAll('[data-automation-step-status]')).toHaveLength(4)
+
+    // 3) 点击展开详情：轻盈展开触发条件与 4 步明细，且步骤属性不重复计数
+    const toggleBtn = player?.querySelector(
+      'button[data-action="toggle-automation-details"]',
+    ) as HTMLButtonElement | null
+    expect(toggleBtn).not.toBeNull()
+    expect(toggleBtn?.getAttribute('aria-expanded')).toBe('false')
+    act(() => {
+      toggleBtn!.click()
+    })
+    expect(player?.getAttribute('data-expanded')).toBe('true')
+    expect(toggleBtn?.getAttribute('aria-expanded')).toBe('true')
+    const details = player?.querySelector('[data-slot="automation-player-details"]')
+    expect(details).not.toBeNull()
+    expect(details?.textContent).toContain('触发条件：')
+    expect(player?.querySelectorAll('[data-automation-step-status]')).toHaveLength(4)
+
+    // 4) 再次点击收起，详情清单卸载
+    act(() => {
+      toggleBtn!.click()
+    })
+    expect(player?.getAttribute('data-expanded')).toBe('false')
+    expect(player?.querySelector('[data-slot="automation-player-details"]')).toBeNull()
+
+    // 5) 切换日间态后主按钮自然切为深石墨底，保持高端画册风格
+    const dayBtn = container.querySelector(
+      'button[data-time-btn="day"]',
+    ) as HTMLButtonElement | null
+    act(() => {
+      dayBtn!.click()
+    })
+    expect(rootEl?.getAttribute('data-dark-stage')).toBe('false')
+    expect(leftRail?.querySelector('a[href="/express"]')?.className).toContain('bg-[#18181B]')
+  })
 })

@@ -6,13 +6,14 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   CloudRain,
   Download,
   FileText,
   Film,
   Flame,
   Home,
-  Layers,
   MapPin,
   Moon,
   Move3d,
@@ -24,8 +25,6 @@ import {
   Sparkles,
   Sun,
   Sunset,
-  Thermometer,
-  Wifi,
   X,
   Zap,
 } from 'lucide-react'
@@ -183,6 +182,7 @@ export function CasaSerraHome({
   const [activeMode, setActiveMode] = useState<HomeModeId>('home')
   const [activeAutomationScriptId, setActiveAutomationScriptId] = useState<string | null>(null)
   const [automationPlayback, setAutomationPlayback] = useState<AutomationPlaybackState | null>(null)
+  const [automationPlayerExpanded, setAutomationPlayerExpanded] = useState<boolean>(false)
   const [activeWeather, setActiveWeather] = useState<HomeWeatherId>('clear')
   const [translucentWalls, setTranslucentWalls] = useState<boolean>(true)
   const [showFloorHeatingXray, setShowFloorHeatingXray] = useState<boolean>(false)
@@ -884,11 +884,12 @@ export function CasaSerraHome({
       automationTimerRef.current = null
     }
     pendingAutomationRef.current = null
+    setAutomationPlayerExpanded(false)
     setAutomationPlayback(null)
   }, [])
 
   const handlePreviewAutomationScript = useCallback(
-    (script: AutomationScriptSpec) => {
+    (script: AutomationScriptSpec, options?: { preserveExpanded?: boolean }) => {
       // 立即清理上一套剧本的所有计时器，杜绝串台与内存泄漏
       automationRunIdRef.current += 1
       const runId = automationRunIdRef.current
@@ -901,6 +902,9 @@ export function CasaSerraHome({
       setProposalOpen(false)
       setSelectedPoint(null)
       setActionToast(null)
+      if (!options?.preserveExpanded) {
+        setAutomationPlayerExpanded(false)
+      }
       setActiveAutomationScriptId(script.id)
       if (script.previewMode) {
         setActiveMode(script.previewMode)
@@ -935,7 +939,7 @@ export function CasaSerraHome({
     if (!automationPlayback) return
     const script = AUTOMATION_SCRIPT_MAP.get(automationPlayback.scriptId)
     if (script) {
-      handlePreviewAutomationScript(script)
+      handlePreviewAutomationScript(script, { preserveExpanded: true })
     }
   }, [automationPlayback, handlePreviewAutomationScript])
 
@@ -1046,20 +1050,39 @@ export function CasaSerraHome({
 
   const outerBgClass =
     effectiveTheme === 'mist'
-      ? 'bg-[#1A2535] text-[#F5F5F7] [--color-text-primary:#F5F5F7] [--color-text-secondary:#C7C7CC]'
+      ? 'bg-[#151D29] text-[#F4F1EA] [--color-text-primary:#F5F5F7] [--color-text-secondary:#98958E]'
       : effectiveTheme === 'sunset'
-        ? 'bg-[#231920] text-[#F5F5F7] [--color-text-primary:#F5F5F7] [--color-text-secondary:#C7C7CC]'
+        ? 'bg-[#1C1519] text-[#F4F1EA] [--color-text-primary:#F5F5F7] [--color-text-secondary:#A49A93]'
         : effectiveTheme === 'night'
-          ? 'bg-[#0A0A0C] text-[#F5F5F7] [--color-text-primary:#F5F5F7] [--color-text-secondary:#C7C7CC]'
-          : 'bg-[#F5F5F7] text-[#1D1D1F] [--color-text-primary:#1D1D1F] [--color-text-secondary:#6E6E73]'
+          ? 'bg-[#0A0A0C] text-[#F4F1EA] [--color-text-primary:#F5F5F7] [--color-text-secondary:#98958E]'
+          : 'bg-[#F5F4F0] text-[#18181B] [--color-text-primary:#18181B] [--color-text-secondary:#6C6A64]'
 
-  const glassSurface = isDarkChrome ? 'apple-liquid-glass-dark' : 'apple-liquid-glass'
-  const panelSurface = isDarkChrome ? 'apple-glass-panel-dark' : 'apple-glass-panel'
-  const chipSurface = isDarkChrome ? 'apple-glass-chip-dark' : 'apple-glass-chip'
-  const textPrimary = isDarkChrome ? 'text-[#F5F5F7]' : 'text-[#1D1D1F]'
-  const textSecondary = isDarkChrome ? 'text-[#C7C7CC]' : 'text-[#6E6E73]'
-  const hairlineBorder = isDarkChrome ? 'border-white/[0.14]' : 'border-black/[0.08]'
-  const accentText = isDarkChrome ? 'text-[#5AC8FA]' : 'text-[#0071E3]'
+  const floatingGlass = isDarkChrome
+    ? 'border border-white/[0.10] bg-[#0C0D11]/78 text-[#F4F1EA] shadow-[0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-2xl'
+    : 'border border-black/[0.08] bg-white/84 text-[#18181B] shadow-[0_8px_24px_rgba(24,24,27,0.08)] backdrop-blur-2xl'
+  const segmentedTrack = isDarkChrome
+    ? 'rounded-lg border border-white/[0.07] bg-white/[0.04] p-0.5'
+    : 'rounded-lg border border-black/[0.07] bg-black/[0.035] p-0.5'
+  const segmentedActive = isDarkChrome
+    ? 'bg-white/[0.12] text-[#F4F1EA] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+    : 'bg-white text-[#18181B] shadow-[0_1px_2px_rgba(24,24,27,0.08)]'
+  const segmentedIdle = isDarkChrome
+    ? 'text-[#98958E] hover:text-[#F4F1EA]'
+    : 'text-[#6C6A64] hover:text-[#18181B]'
+  const textPrimary = isDarkChrome ? 'text-[#F4F1EA]' : 'text-[#18181B]'
+  const textSecondary = isDarkChrome ? 'text-[#98958E]' : 'text-[#6C6A64]'
+  const textMuted = isDarkChrome
+    ? 'text-[#6E6B64] lg:text-[#928F87]'
+    : 'text-[#8E8B84] lg:text-[#6C6A64]'
+  const hairlineBorder = isDarkChrome ? 'border-white/[0.08]' : 'border-black/[0.08]'
+  const accentText = isDarkChrome ? 'text-[#DFC293]' : 'text-[#8B6B43] lg:text-[#765735]'
+  const accentDotBg = isDarkChrome ? 'bg-[#DFC293]' : 'bg-[#8B6B43]'
+  const primaryCtaClass = isDarkChrome
+    ? 'bg-[#F4F1EA] text-[#0A0A0C] hover:bg-white shadow-[0_8px_24px_rgba(0,0,0,0.34)]'
+    : 'bg-[#18181B] text-[#F5F4F0] hover:bg-[#27272A] shadow-xs'
+  const secondaryCtaClass = isDarkChrome
+    ? 'border border-white/[0.14] bg-white/[0.02] text-[#F4F1EA] hover:border-white/[0.26] hover:bg-white/[0.06]'
+    : 'border border-black/[0.14] bg-black/[0.015] text-[#18181B] hover:border-black/[0.26] hover:bg-black/[0.05]'
 
   const autoPlayLabel = isAutoPlaying ? '暂停' : isFreeExplore ? '重播' : '自动演进'
 
@@ -1086,7 +1109,7 @@ export function CasaSerraHome({
       data-loading-percent={String(loadingProgress.percent)}
       data-loading-done={loadingProgress.done ? 'true' : 'false'}
       data-ecosystem={activeEcosystemId}
-      className={`apple-home-font relative min-h-screen transition-colors duration-500 selection:bg-[#0071E3] selection:text-white ${outerBgClass}`}
+      className={`apple-home-font relative min-h-screen transition-colors duration-500 selection:bg-[#DFC293]/30 selection:text-[#F4F1EA] ${outerBgClass}`}
     >
       {/* ── 1. 全屏真实 twin-3d 舞台（100% 纵高呈现 10.7m×10.6m 改善三居；引擎就绪后卸载暗夜无缝底防透底与省合成层） ── */}
       {!(mountRealEngine && engineReady) && (
@@ -1140,22 +1163,22 @@ export function CasaSerraHome({
             loadingProgress.done ? 'opacity-0' : 'opacity-100'
           }`}
         >
-          <div className="w-full max-w-[320px] rounded-2xl border border-white/15 bg-[#111216]/82 px-4 py-3 text-[#F5F5F7] shadow-[0_14px_40px_rgba(0,0,0,0.45)] backdrop-blur-xl">
+          <div className="w-full max-w-[300px] rounded-2xl border border-white/[0.10] bg-[#0C0D11]/84 px-4 py-3 text-[#F4F1EA] shadow-[0_14px_40px_rgba(0,0,0,0.48)] backdrop-blur-2xl">
             <div className="flex items-center justify-between gap-2 text-[12px]">
               <span className="inline-flex min-w-0 items-center gap-2 font-medium">
                 <span
-                  className="inline-flex size-2 shrink-0 animate-pulse rounded-full bg-[#F6D39C]"
+                  className="inline-flex size-1.5 shrink-0 animate-pulse rounded-full bg-[#DFC293]"
                   aria-hidden="true"
                 />
                 <span className="truncate">{loadingProgress.stage}</span>
               </span>
-              <span className="shrink-0 font-semibold text-[#F6D39C] tabular-nums">
+              <span className="shrink-0 font-medium text-[#DFC293] tabular-nums">
                 {loadingProgress.percent}%
               </span>
             </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/12">
+            <div className="mt-2 h-[2px] w-full overflow-hidden rounded-full bg-white/[0.10]">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#5AC8FA] via-[#F6D39C] to-[#FDE68A] transition-[width] duration-200 ease-out"
+                className="h-full rounded-full bg-gradient-to-r from-[#DFC293]/55 via-[#DFC293] to-[#F4F1EA] transition-[width] duration-200 ease-out"
                 style={{ width: `${loadingProgress.percent}%` }}
               />
             </div>
@@ -1163,7 +1186,7 @@ export function CasaSerraHome({
         </div>
       )}
 
-      {/* ── 1b. 画布顶部居中轻盈浮标：房间聚焦返回全景 + 自动化实时逐条演示卡 + 动态联动反馈胶囊 + 手机微温湿度条 ── */}
+      {/* ── 1b. 画布顶部居中轻盈浮标：房间聚焦返回全景 + 灵动岛级超薄自动化单行顶栏 + 动态联动反馈 + 手机微温湿度条 ── */}
       {!proposalOpen && (
         <div className="pointer-events-none fixed inset-x-0 top-14 z-30 flex flex-col items-center gap-2 px-3 lg:top-4 lg:px-4">
           {focusedRoom && (
@@ -1172,208 +1195,345 @@ export function CasaSerraHome({
                 type="button"
                 data-action="reset-panoramic"
                 onClick={handleResetPanoramic}
-                className={`pointer-events-auto inline-flex min-h-[34px] items-center gap-2 rounded-full px-4 py-1.5 text-[12.5px] font-medium shadow-xs ${glassSurface} ${textPrimary}`}
+                className={`pointer-events-auto inline-flex min-h-[34px] items-center gap-2 rounded-full px-4 py-1.5 text-[12px] font-medium transition-colors ${floatingGlass}`}
               >
                 <MapPin className={`size-3.5 shrink-0 ${accentText}`} />
                 <span>当前聚焦：{focusedRoom.name}</span>
-                <span className="text-[11px] opacity-40" aria-hidden="true">
+                <span className="text-[11px] opacity-35" aria-hidden="true">
                   ·
                 </span>
-                <span className={`font-semibold ${accentText}`}>返回全景</span>
+                <span className={`font-medium ${accentText}`}>返回全景</span>
               </button>
             </div>
           )}
 
-          {activePlayerScript && automationPlayback && (
-            <div
-              data-slot="automation-player-card"
-              data-script-id={activePlayerScript.id}
-              data-playback-status={automationPlayback.status}
-              data-current-step={
+          {activePlayerScript &&
+            automationPlayback &&
+            (() => {
+              const totalSteps = activePlayerScript.steps.length
+              const activeStepIdx = Math.min(
+                Math.max(0, automationPlayback.currentStepIndex),
+                Math.max(0, totalSteps - 1),
+              )
+              const currentStep = activePlayerScript.steps[activeStepIdx]
+              const displayStepNum =
                 automationPlayback.status === 'waiting_3d'
-                  ? '0'
-                  : String(automationPlayback.currentStepIndex + 1)
-              }
-              role="region"
-              aria-label={`自动化实时演示：${activePlayerScript.title}`}
-              className={`pointer-events-auto w-full max-w-[356px] rounded-2xl border px-3.5 py-2.5 shadow-[0_18px_48px_rgba(0,0,0,0.42)] backdrop-blur-xl sm:max-w-[440px] lg:max-w-[480px] ${
-                isDarkChrome
-                  ? 'border-white/15 bg-[#121318]/86 text-[#F5F5F7]'
-                  : 'border-black/10 bg-white/88 text-[#1D1D1F]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={`inline-flex size-2 shrink-0 rounded-full ${
-                      automationPlayback.status === 'done'
-                        ? 'bg-emerald-400'
-                        : 'animate-pulse bg-[#5AC8FA]'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate text-[12.5px] font-semibold tracking-[-0.01em]">
-                    {automationPlayback.status === 'done'
-                      ? `演示完成 · ${activePlayerScript.title}`
-                      : automationPlayback.status === 'waiting_3d'
-                        ? engineReady
-                          ? `进入 3D 舞台 · ${activePlayerScript.title}`
-                          : `等待 3D 引擎就绪 · ${activePlayerScript.title}`
-                        : `正在演示 · ${activePlayerScript.title}`}
-                  </span>
-                  <span
-                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums ${
-                      isDarkChrome ? 'bg-white/10 text-[#5AC8FA]' : 'bg-[#0071E3]/10 text-[#0071E3]'
-                    }`}
-                  >
-                    {automationPlayback.status === 'waiting_3d'
-                      ? 0
-                      : Math.min(
-                          automationPlayback.currentStepIndex + 1,
-                          activePlayerScript.steps.length,
-                        )}
-                    /{activePlayerScript.steps.length}
-                  </span>
-                </div>
+                  ? 0
+                  : automationPlayback.status === 'done'
+                    ? totalSteps
+                    : Math.min(activeStepIdx + 1, totalSteps)
+              const progressBarPct =
+                automationPlayback.status === 'done'
+                  ? 100
+                  : automationPlayback.status === 'waiting_3d'
+                    ? 6
+                    : Math.round(((activeStepIdx + 1) / Math.max(1, totalSteps)) * 100)
+              const centerHeadline =
+                automationPlayback.status === 'done'
+                  ? '全部联动已就绪'
+                  : automationPlayback.status === 'waiting_3d'
+                    ? engineReady
+                      ? '正在切入 3D 舞台…'
+                      : '等待 3D 引擎就绪…'
+                    : (currentStep?.label ?? activePlayerScript.title)
 
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    data-action="replay-automation"
-                    onClick={handleReplayAutomation}
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                      isDarkChrome
-                        ? 'bg-white/10 text-[#F5F5F7] hover:bg-white/18'
-                        : 'bg-black/[0.06] text-[#1D1D1F] hover:bg-black/[0.12]'
-                    }`}
-                  >
-                    <RotateCcw className="size-2.5" />
-                    <span>重播</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-action="close-automation-player"
-                    onClick={handleCloseAutomationPlayer}
-                    className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                      isDarkChrome
-                        ? 'bg-white/8 text-[#C7C7CC] hover:bg-white/16'
-                        : 'bg-black/[0.05] text-[#6E6E73] hover:bg-black/[0.1]'
-                    }`}
-                  >
-                    <span>收起</span>
-                    <X className="size-2.5" />
-                  </button>
-                </div>
-              </div>
-
-              <div
-                className={`mt-1.5 flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] ${
-                  isDarkChrome ? 'bg-white/[0.05] text-[#C7C7CC]' : 'bg-black/[0.04] text-[#424245]'
-                }`}
-              >
-                <Zap className="size-3 shrink-0 text-amber-400" aria-hidden="true" />
-                <span className="truncate">触发：{activePlayerScript.trigger}</span>
-              </div>
-
-              <ol className="mt-2 space-y-1">
-                {activePlayerScript.steps.map((step, idx) => {
-                  const stepStatus: 'pending' | 'running' | 'done' =
-                    automationPlayback.status === 'done'
-                      ? 'done'
-                      : automationPlayback.status === 'waiting_3d'
-                        ? 'pending'
-                        : idx < automationPlayback.currentStepIndex
-                          ? 'done'
-                          : idx === automationPlayback.currentStepIndex
-                            ? 'running'
-                            : 'pending'
-
-                  return (
-                    <li
-                      key={step.id}
-                      data-automation-step-id={step.id}
-                      data-automation-step-status={stepStatus}
-                      className={`rounded-xl px-2.5 py-1.5 transition-colors ${
-                        stepStatus === 'running'
-                          ? isDarkChrome
-                            ? 'border border-[#5AC8FA]/45 bg-[#0071E3]/18'
-                            : 'border border-[#0071E3]/35 bg-[#0071E3]/[0.08]'
-                          : stepStatus === 'done'
+              return (
+                <div
+                  data-slot="automation-player-card"
+                  data-script-id={activePlayerScript.id}
+                  data-playback-status={automationPlayback.status}
+                  data-expanded={automationPlayerExpanded ? 'true' : 'false'}
+                  data-current-step={
+                    automationPlayback.status === 'waiting_3d'
+                      ? '0'
+                      : String(automationPlayback.currentStepIndex + 1)
+                  }
+                  role="region"
+                  aria-label={`自动化实时演示：${activePlayerScript.title}`}
+                  className={`pointer-events-auto relative overflow-hidden transition-all duration-200 ${floatingGlass} ${
+                    automationPlayerExpanded
+                      ? 'w-[min(460px,calc(100vw-24px))] rounded-2xl'
+                      : 'w-fit max-w-[min(680px,calc(100vw-24px))] rounded-[22px]'
+                  }`}
+                >
+                  {/* 默认单行超薄灵动条（实测高度 <= 44px，零遮挡中央 3D 建筑主体） */}
+                  <div className="flex min-h-[40px] items-center justify-between gap-2.5 px-3.5 py-2 sm:gap-3">
+                    {/* 左段：呼吸微光点 + 剧本名 + 极细步骤微点 + 细体等宽计数 */}
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span
+                        className={`inline-flex size-1.5 shrink-0 rounded-full ${
+                          automationPlayback.status === 'done'
                             ? isDarkChrome
-                              ? 'bg-white/[0.03]'
-                              : 'bg-black/[0.025]'
-                            : 'opacity-55'
+                              ? 'bg-[#6EE7B7] shadow-[0_0_8px_rgba(110,231,183,0.6)]'
+                              : 'bg-emerald-600'
+                            : isDarkChrome
+                              ? 'animate-pulse bg-[#DFC293] shadow-[0_0_8px_rgba(223,194,147,0.65)]'
+                              : 'animate-pulse bg-[#8B6B43]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="text-[12px] font-medium tracking-[0.01em] whitespace-nowrap">
+                        {activePlayerScript.shortTitle}
+                      </span>
+
+                      <span
+                        className="inline-flex items-center gap-1"
+                        aria-label={`执行进度 ${displayStepNum}/${totalSteps}`}
+                      >
+                        {activePlayerScript.steps.map((step, idx) => {
+                          const stepStatus: 'pending' | 'running' | 'done' =
+                            automationPlayback.status === 'done'
+                              ? 'done'
+                              : automationPlayback.status === 'waiting_3d'
+                                ? 'pending'
+                                : idx < automationPlayback.currentStepIndex
+                                  ? 'done'
+                                  : idx === automationPlayback.currentStepIndex
+                                    ? 'running'
+                                    : 'pending'
+
+                          return (
+                            <span
+                              key={step.id}
+                              {...(!automationPlayerExpanded
+                                ? {
+                                    'data-automation-step-id': step.id,
+                                    'data-automation-step-status': stepStatus,
+                                  }
+                                : {})}
+                              className={`h-[2px] rounded-full transition-all duration-300 ${
+                                stepStatus === 'running'
+                                  ? isDarkChrome
+                                    ? 'w-3.5 bg-[#E5CCA3] shadow-[0_0_6px_rgba(223,194,147,0.55)]'
+                                    : 'w-3.5 bg-[#8B6B43]'
+                                  : stepStatus === 'done'
+                                    ? isDarkChrome
+                                      ? 'w-2 bg-[#DFC293]/85'
+                                      : 'w-2 bg-[#8B6B43]/80'
+                                    : isDarkChrome
+                                      ? 'w-1.5 bg-white/[0.16]'
+                                      : 'w-1.5 bg-black/[0.14]'
+                              }`}
+                            />
+                          )
+                        })}
+                      </span>
+
+                      <span
+                        className={`hidden font-mono text-[10.5px] font-normal tracking-wider tabular-nums sm:inline ${textSecondary}`}
+                      >
+                        {String(displayStepNum).padStart(2, '0')}/
+                        {String(totalSteps).padStart(2, '0')}
+                      </span>
+                    </div>
+
+                    <span
+                      className={`hidden h-3 w-px shrink-0 sm:block ${
+                        isDarkChrome ? 'bg-white/[0.12]' : 'bg-black/[0.10]'
+                      }`}
+                      aria-hidden="true"
+                    />
+
+                    {/* 中段：当前执行动作标题（视觉焦点） */}
+                    <span
+                      key={`${activePlayerScript.id}-${automationPlayback.status}-${activeStepIdx}`}
+                      className={`min-w-0 flex-1 truncate text-[12px] tracking-[-0.005em] transition-opacity duration-200 ${
+                        automationPlayback.status === 'done'
+                          ? isDarkChrome
+                            ? 'text-[#6EE7B7]'
+                            : 'text-emerald-700'
+                          : textPrimary
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          {stepStatus === 'done' ? (
-                            <span
-                              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400"
-                              aria-label="已完成"
-                            >
-                              <Check className="size-2.5 stroke-[3]" />
-                            </span>
-                          ) : stepStatus === 'running' ? (
-                            <span
-                              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-[#5AC8FA]/20"
-                              aria-hidden="true"
-                            >
-                              <span className="size-2 animate-ping rounded-full bg-[#5AC8FA]" />
-                            </span>
-                          ) : (
-                            <span
-                              className={`inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums ${
-                                isDarkChrome
-                                  ? 'bg-white/10 text-[#9AA3B2]'
-                                  : 'bg-black/8 text-[#6E6E73]'
+                      {centerHeadline}
+                    </span>
+
+                    {/* 右段：三个极克制无边框纯图标按钮（展开/收起、重播、关闭） */}
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        data-action="toggle-automation-details"
+                        aria-expanded={automationPlayerExpanded}
+                        aria-label={automationPlayerExpanded ? '收起步骤详情' : '展开步骤详情'}
+                        title={automationPlayerExpanded ? '收起详情' : '展开详情'}
+                        onClick={() => setAutomationPlayerExpanded((prev) => !prev)}
+                        className={`inline-flex size-6 items-center justify-center rounded-full transition-colors ${
+                          isDarkChrome
+                            ? 'text-[#98958E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
+                            : 'text-[#6C6A64] hover:bg-black/[0.06] hover:text-[#18181B]'
+                        }`}
+                      >
+                        {automationPlayerExpanded ? (
+                          <ChevronUp className="size-3.5" />
+                        ) : (
+                          <ChevronDown className="size-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        data-action="replay-automation"
+                        aria-label="重播自动化剧本"
+                        title="重播"
+                        onClick={handleReplayAutomation}
+                        className={`inline-flex size-6 items-center justify-center rounded-full transition-colors ${
+                          isDarkChrome
+                            ? 'text-[#98958E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
+                            : 'text-[#6C6A64] hover:bg-black/[0.06] hover:text-[#18181B]'
+                        }`}
+                      >
+                        <RotateCcw className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        data-action="close-automation-player"
+                        aria-label="关闭演播条"
+                        title="关闭"
+                        onClick={handleCloseAutomationPlayer}
+                        className={`inline-flex size-6 items-center justify-center rounded-full transition-colors ${
+                          isDarkChrome
+                            ? 'text-[#98958E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
+                            : 'text-[#6C6A64] hover:bg-black/[0.06] hover:text-[#18181B]'
+                        }`}
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 按需展开的轻量步骤清单（默认收起，绝不主动遮挡 3D 视野） */}
+                  {automationPlayerExpanded && (
+                    <div
+                      data-slot="automation-player-details"
+                      className={`border-t px-3.5 pt-2.5 pb-3 ${hairlineBorder}`}
+                    >
+                      <div className={`flex items-center gap-1.5 text-[11px] ${textSecondary}`}>
+                        <Zap className={`size-3 shrink-0 ${accentText}`} aria-hidden="true" />
+                        <span className="truncate">触发条件：{activePlayerScript.trigger}</span>
+                      </div>
+
+                      <ol className="mt-2 space-y-1">
+                        {activePlayerScript.steps.map((step, idx) => {
+                          const stepStatus: 'pending' | 'running' | 'done' =
+                            automationPlayback.status === 'done'
+                              ? 'done'
+                              : automationPlayback.status === 'waiting_3d'
+                                ? 'pending'
+                                : idx < automationPlayback.currentStepIndex
+                                  ? 'done'
+                                  : idx === automationPlayback.currentStepIndex
+                                    ? 'running'
+                                    : 'pending'
+
+                          return (
+                            <li
+                              key={step.id}
+                              data-automation-step-id={step.id}
+                              data-automation-step-status={stepStatus}
+                              className={`rounded-xl px-2.5 py-1.5 transition-colors ${
+                                stepStatus === 'running'
+                                  ? isDarkChrome
+                                    ? 'border border-[#DFC293]/30 bg-[#DFC293]/[0.09]'
+                                    : 'border border-[#8B6B43]/30 bg-[#8B6B43]/[0.07]'
+                                  : stepStatus === 'done'
+                                    ? isDarkChrome
+                                      ? 'bg-white/[0.025]'
+                                      : 'bg-black/[0.025]'
+                                    : 'opacity-50 lg:opacity-100'
                               }`}
                             >
-                              {idx + 1}
-                            </span>
-                          )}
-                          <span
-                            className={`truncate text-[12px] ${
-                              stepStatus === 'running'
-                                ? `font-semibold ${textPrimary}`
-                                : stepStatus === 'done'
-                                  ? `font-medium ${textPrimary}`
-                                  : textSecondary
-                            }`}
-                          >
-                            {step.label}
-                          </span>
-                        </div>
-                        {stepStatus === 'running' && (
-                          <span
-                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                              isDarkChrome
-                                ? 'bg-[#5AC8FA]/20 text-[#7AD7FF]'
-                                : 'bg-[#0071E3]/15 text-[#0071E3]'
-                            }`}
-                          >
-                            执行中
-                          </span>
-                        )}
-                      </div>
-                      {stepStatus === 'running' && (
-                        <p className={`mt-1 pl-6 text-[11px] leading-snug ${textSecondary}`}>
-                          {step.detail}
-                        </p>
-                      )}
-                    </li>
-                  )
-                })}
-              </ol>
-            </div>
-          )}
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  {stepStatus === 'done' ? (
+                                    <span
+                                      className={`inline-flex size-4 shrink-0 items-center justify-center rounded-full ${
+                                        isDarkChrome
+                                          ? 'bg-[#6EE7B7]/15 text-[#6EE7B7]'
+                                          : 'bg-emerald-600/12 text-emerald-700'
+                                      }`}
+                                      aria-label="已完成"
+                                    >
+                                      <Check className="size-2.5 stroke-[2.75]" />
+                                    </span>
+                                  ) : stepStatus === 'running' ? (
+                                    <span
+                                      className={`inline-flex size-4 shrink-0 items-center justify-center rounded-full ${
+                                        isDarkChrome ? 'bg-[#DFC293]/18' : 'bg-[#8B6B43]/15'
+                                      }`}
+                                      aria-hidden="true"
+                                    >
+                                      <span
+                                        className={`size-1.5 animate-pulse rounded-full ${accentDotBg}`}
+                                      />
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className={`inline-flex size-4 shrink-0 items-center justify-center font-mono text-[10px] tabular-nums ${textMuted}`}
+                                    >
+                                      0{idx + 1}
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`truncate text-[12px] ${
+                                      stepStatus === 'running'
+                                        ? `font-medium ${textPrimary}`
+                                        : stepStatus === 'done'
+                                          ? textPrimary
+                                          : textSecondary
+                                    }`}
+                                  >
+                                    {step.label}
+                                  </span>
+                                </div>
+                                {stepStatus === 'running' && (
+                                  <span
+                                    className={`shrink-0 text-[10px] font-medium tracking-wider ${accentText}`}
+                                  >
+                                    执行中
+                                  </span>
+                                )}
+                              </div>
+                              <p
+                                className={`mt-0.5 pl-6 text-[11px] leading-snug ${textSecondary}`}
+                              >
+                                {step.detail}
+                              </p>
+                            </li>
+                          )
+                        })}
+                      </ol>
+                    </div>
+                  )}
+
+                  {/* 底边发丝进度光带（1.5px 暖香槟微光随步骤平滑推进） */}
+                  <div
+                    className={`pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] ${
+                      isDarkChrome ? 'bg-white/[0.04]' : 'bg-black/[0.05]'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <div
+                      className={`h-full transition-[width] duration-500 ease-out ${
+                        automationPlayback.status === 'done'
+                          ? isDarkChrome
+                            ? 'bg-gradient-to-r from-[#6EE7B7]/60 to-[#6EE7B7]'
+                            : 'bg-emerald-600'
+                          : isDarkChrome
+                            ? 'bg-gradient-to-r from-[#DFC293]/45 via-[#DFC293] to-[#E5CCA3]'
+                            : 'bg-gradient-to-r from-[#8B6B43]/50 to-[#8B6B43]'
+                      }`}
+                      style={{ width: `${progressBarPct}%` }}
+                    />
+                  </div>
+                </div>
+              )
+            })()}
 
           {actionToast && (
             <div
               data-slot="spatial-action-toast"
               role="status"
               aria-live="polite"
-              className={`max-w-[90vw] truncate rounded-full px-4 py-1.5 text-[12px] font-medium shadow-xs lg:max-w-[540px] ${glassSurface} ${textPrimary}`}
+              className={`max-w-[90vw] truncate rounded-full px-4 py-1.5 text-[12px] font-medium lg:max-w-[540px] ${floatingGlass}`}
             >
               <span className={`mr-1.5 ${accentText}`} aria-hidden="true">
                 ✦
@@ -1385,16 +1545,16 @@ export function CasaSerraHome({
           {inStage4LightingZone && !focusedRoom && !actionToast && !activePlayerScript && (
             <div
               data-slot="mobile-climate-strip"
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium tabular-nums lg:hidden ${glassSurface} ${textPrimary}`}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium tabular-nums lg:hidden ${floatingGlass}`}
             >
               <span>
                 {timePreset.label} · {weatherPreset.label} {weatherPreset.outdoorTempC}°C
               </span>
-              <span className="opacity-40" aria-hidden="true">
+              <span className="opacity-35" aria-hidden="true">
                 →
               </span>
               <span className={accentText}>室内 {weatherPreset.indoorTempC.toFixed(1)}°C</span>
-              <span className="opacity-40" aria-hidden="true">
+              <span className="opacity-35" aria-hidden="true">
                 ·
               </span>
               <span className={textSecondary}>{weatherPreset.humidityPct}%</span>
@@ -1410,10 +1570,10 @@ export function CasaSerraHome({
           className="pointer-events-none fixed inset-x-0 bottom-36 z-30 flex justify-center px-4 lg:bottom-11"
         >
           <div
-            className={`pointer-events-auto flex max-w-[360px] items-center gap-3 rounded-2xl px-4 py-2.5 shadow-sm ${glassSurface}`}
+            className={`pointer-events-auto flex max-w-[360px] items-center gap-3 rounded-2xl px-4 py-2.5 ${floatingGlass}`}
           >
             <div className="min-w-0 flex-1">
-              <p className={`truncate text-[13px] font-semibold ${textPrimary}`}>
+              <p className={`truncate text-[13px] font-medium ${textPrimary}`}>
                 {selectedPoint.productName || selectedPoint.deviceLabel || '智能设备点位'}
               </p>
               <p className={`truncate text-[11.5px] ${textSecondary}`}>
@@ -1426,7 +1586,7 @@ export function CasaSerraHome({
             <button
               type="button"
               onClick={() => setProposalOpen(true)}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#0071E3] px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#0077ED]"
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors ${primaryCtaClass}`}
             >
               <span>查看方案</span>
               <ArrowRight className="size-3" />
@@ -1435,7 +1595,9 @@ export function CasaSerraHome({
               type="button"
               aria-label="关闭点位卡片"
               onClick={() => setSelectedPoint(null)}
-              className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full ${textSecondary}`}
+              className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full transition-colors ${textSecondary} ${
+                isDarkChrome ? 'hover:bg-white/[0.08]' : 'hover:bg-black/[0.06]'
+              }`}
             >
               <X className="size-3.5" />
             </button>
@@ -1443,7 +1605,7 @@ export function CasaSerraHome({
         </div>
       )}
 
-      {/* ── 1d. 桌面端底部居中电影级一键机位胶囊（不遮挡 3D 主体与底部备案号） ── */}
+      {/* ── 1d. 桌面端底部居中超薄发丝电影级机位栏（去刺眼白块，与底部备案号保持留白） ── */}
       {!proposalOpen && !selectedPoint && (
         <div
           data-slot="home-cinema-cameras"
@@ -1452,7 +1614,11 @@ export function CasaSerraHome({
           <div
             role="group"
             aria-label="电影级机位切换"
-            className={`pointer-events-auto inline-flex items-center gap-1 rounded-full p-1 shadow-xs ${glassSurface}`}
+            className={`pointer-events-auto inline-flex items-center gap-0.5 rounded-full p-1 backdrop-blur-xl ${
+              isDarkChrome
+                ? 'border border-white/[0.08] bg-[#0C0D11]/68 shadow-[0_8px_24px_rgba(0,0,0,0.36)]'
+                : 'border border-black/[0.08] bg-white/80 shadow-[0_6px_20px_rgba(24,24,27,0.06)]'
+            }`}
           >
             {HOME_CINEMA_CAMERA_PRESETS.map((preset) => {
               const active = activeCinemaCamera === preset.id && !focusedRoomId
@@ -1463,12 +1629,14 @@ export function CasaSerraHome({
                   data-cinema-preset={preset.id}
                   aria-pressed={active}
                   onClick={() => handleSelectCinemaCamera(preset.id)}
-                  className={`min-h-[28px] rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors ${
+                  className={`min-h-[28px] rounded-full px-3 py-1 text-[11.5px] font-medium tracking-[0.01em] transition-colors ${
                     active
                       ? isDarkChrome
-                        ? 'bg-white text-[#1D1D1F] shadow-xs'
-                        : 'bg-[#1D1D1F] text-white shadow-xs'
-                      : `${textPrimary} hover:bg-white/10`
+                        ? 'bg-white/[0.12] text-[#E5CCA3] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                        : 'bg-[#18181B]/[0.08] text-[#18181B]'
+                      : isDarkChrome
+                        ? 'text-[#98958E] hover:bg-white/[0.05] hover:text-[#F4F1EA]'
+                        : 'text-[#6C6A64] hover:bg-black/[0.04] hover:text-[#18181B]'
                   }`}
                 >
                   {preset.label}
@@ -1479,30 +1647,37 @@ export function CasaSerraHome({
         </div>
       )}
 
-      {/* ── 2. 桌面端左侧留白栏（品牌 + 标题解说 + 2×2 指标 + 实时气候与设备运行摘要 + CTA & #desktop） ── */}
+      {/* ── 2. 桌面端左侧建筑画廊留白栏（与右侧控台严格等宽对称） ── */}
       <aside
         aria-label="品牌与空间演进解说"
         data-slot="desktop-left-rail"
-        className="pointer-events-none fixed inset-y-0 left-0 z-30 hidden w-[224px] flex-col justify-between px-5 pt-6 pb-10 [contain:layout_style] lg:flex xl:w-[242px] xl:px-6"
+        className="pointer-events-none fixed inset-y-0 left-0 z-30 hidden w-[228px] flex-col justify-between px-5 pt-6 pb-10 [contain:layout_style] lg:flex xl:w-[244px] xl:px-6"
       >
-        {/* 左上：极简品牌标识 */}
+        {/* 左上：极简建筑展厅品牌标识（暖香槟微光点，去亮蓝） */}
         <div className="pointer-events-auto">
           <Link
             href="/"
-            className={`inline-flex items-center gap-2 text-[16px] font-semibold tracking-[-0.02em] ${textPrimary}`}
+            className={`inline-flex items-center gap-2 text-[15.5px] font-semibold tracking-[-0.015em] ${textPrimary}`}
           >
-            <span className="inline-flex size-2 rounded-full bg-[#0071E3]" aria-hidden="true" />
+            <span
+              className={`inline-flex size-1.5 rounded-full ${
+                isDarkChrome
+                  ? 'bg-[#DFC293] shadow-[0_0_8px_rgba(223,194,147,0.65)]'
+                  : 'bg-[#8B6B43]'
+              }`}
+              aria-hidden="true"
+            />
             <span>{APP_NAME}</span>
           </Link>
-          <p className={`mt-1 text-[12px] tracking-tight tabular-nums ${textSecondary}`}>
+          <p className={`mt-1 text-[11.5px] tracking-tight tabular-nums ${textSecondary}`}>
             {REFERENCE_RESIDENCE_META.name}
           </p>
         </div>
 
-        {/* 左中：标题 + 随滚动柔切解说 + 2×2 指标 + 100% 实时气候与设备摘要卡 */}
+        {/* 左中：标题 + 随滚动柔切解说 + 2×2 指标 + 实时气候与设备摘要 */}
         <div className="my-auto py-3">
           <h1
-            className={`text-[19px] leading-[1.28] font-semibold tracking-[-0.025em] xl:text-[21px] ${textPrimary}`}
+            className={`text-[19px] leading-[1.3] font-semibold tracking-[-0.025em] xl:text-[21px] ${textPrimary}`}
           >
             每一套全屋智能，
             <br />
@@ -1511,21 +1686,21 @@ export function CasaSerraHome({
 
           <div className={`mt-3.5 border-t pt-3 ${hairlineBorder}`}>
             <div className="flex items-center justify-between gap-2">
-              <p className={`text-[12px] font-semibold tracking-tight tabular-nums ${accentText}`}>
+              <p className={`text-[11.5px] font-medium tracking-tight tabular-nums ${accentText}`}>
                 {currentLayer.code} · {currentLayer.shortLabel}
               </p>
-              <span className={`text-[10.5px] font-medium tabular-nums ${textSecondary}`}>
+              <span className={`font-mono text-[10.5px] tabular-nums ${textMuted}`}>
                 {currentStage.code} / 04
               </span>
             </div>
-            <p className={`mt-1 min-h-[40px] text-[12px] leading-[1.55] ${textSecondary}`}>
+            <p className={`mt-1 min-h-[40px] text-[12px] leading-[1.58] ${textSecondary}`}>
               {currentLayer.caption}
             </p>
-            {/* 6 层 2D→3D 分步演进微轨（规范线稿 → 柜体底板 → 软装家具 → 墙体门窗 → 智能点位 → 无主灯光） */}
+            {/* 6 层 2D→3D 分步演进发丝微轨 */}
             <div
               data-slot="morph-layer-rail"
               aria-label="2D 到 3D 分层演进进度"
-              className="mt-2 grid grid-cols-6 gap-1"
+              className="mt-2.5 grid grid-cols-6 gap-1.5"
             >
               {HERO_MORPH_LAYERS.map((layer) => {
                 const isActive = layer.index === currentLayer.index
@@ -1544,16 +1719,16 @@ export function CasaSerraHome({
                           : (layer.scrollRange[0] + layer.scrollRange[1]) * 0.5,
                       )
                     }
-                    className={`pointer-events-auto h-1.5 rounded-full transition-all ${
+                    className={`pointer-events-auto h-[3px] rounded-full transition-all ${
                       isActive
-                        ? 'bg-[#0071E3]'
+                        ? accentDotBg
                         : isPassed
                           ? isDarkChrome
-                            ? 'bg-white/55'
-                            : 'bg-[#1D1D1F]/55'
+                            ? 'bg-[#F4F1EA]/40'
+                            : 'bg-[#18181B]/40'
                           : isDarkChrome
-                            ? 'bg-white/15'
-                            : 'bg-black/12'
+                            ? 'bg-white/[0.10]'
+                            : 'bg-black/[0.10]'
                     }`}
                   />
                 )
@@ -1567,14 +1742,17 @@ export function CasaSerraHome({
             {STAGE_METRICS.map((metric) => {
               const lit = currentStage.index >= metric.activeFromStage
               return (
-                <div
-                  key={metric.label}
-                  className={`transition-opacity duration-300 ${lit ? 'opacity-100' : 'opacity-45'}`}
-                >
-                  <dt className={`text-[11px] font-medium ${textSecondary}`}>{metric.label}</dt>
+                <div key={metric.label}>
+                  <dt
+                    className={`text-[10.5px] tracking-[0.02em] transition-colors duration-300 ${
+                      lit ? textSecondary : textMuted
+                    }`}
+                  >
+                    {metric.label}
+                  </dt>
                   <dd
-                    className={`mt-0.5 text-[14.5px] font-semibold tracking-tight tabular-nums ${
-                      lit ? textPrimary : textSecondary
+                    className={`mt-0.5 text-[14.5px] font-medium tracking-tight tabular-nums transition-colors duration-300 ${
+                      lit ? textPrimary : textMuted
                     }`}
                   >
                     {metric.value}
@@ -1584,32 +1762,38 @@ export function CasaSerraHome({
             })}
           </dl>
 
-          {/* 实时气候与设备运行摘要卡（3D 成型后以高对比度点亮呈现） */}
+          {/* 实时气候与设备运行摘要 */}
           <div
             data-slot="climate-summary-card"
-            className={`mt-3.5 border-t pt-3 transition-opacity duration-300 ${hairlineBorder} ${
-              inStage4LightingZone ? 'opacity-100' : 'opacity-55'
-            }`}
+            className={`mt-3.5 border-t pt-3 ${hairlineBorder}`}
           >
-            <p className={`text-[11.5px] leading-[1.45] font-semibold tabular-nums ${textPrimary}`}>
+            <p
+              className={`text-[11.5px] leading-[1.48] font-medium tabular-nums transition-colors duration-300 ${
+                inStage4LightingZone ? textPrimary : textSecondary
+              }`}
+            >
               {timePreset.label} · {weatherPreset.climateTitle} · 室外 {weatherPreset.outdoorTempC}
               °C →{' '}
               <span className="whitespace-nowrap">
                 室内 <span className={accentText}>{weatherPreset.indoorTempC.toFixed(1)}°C</span>
               </span>
             </p>
-            <p className={`mt-1 text-[11px] leading-[1.5] ${textSecondary}`}>
+            <p
+              className={`mt-1 text-[11px] leading-[1.5] transition-colors duration-300 ${
+                inStage4LightingZone ? textSecondary : textMuted
+              }`}
+            >
               湿度 {weatherPreset.humidityPct}% · {activeDeviceSummary}
             </p>
           </div>
         </div>
 
-        {/* 左下：主按钮（上传平面图 + 查看方案）+ 真实 #desktop 发布契约 */}
+        {/* 左下：象牙暖白主按钮 + 发丝透明描边副按钮 + 真实 #desktop 发布契约 */}
         <div className="pointer-events-auto space-y-2.5">
           <div className="flex flex-col gap-2">
             <Link
               href="/express"
-              className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full bg-[#0071E3] px-4 py-2 text-[13px] font-medium text-white shadow-xs hover:bg-[#0077ED]"
+              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-medium tracking-[0.01em] transition-colors ${primaryCtaClass}`}
             >
               <span>上传平面图</span>
               <ArrowRight className="size-3.5" />
@@ -1618,7 +1802,7 @@ export function CasaSerraHome({
               type="button"
               data-action="open-proposal-drawer"
               onClick={() => setProposalOpen(true)}
-              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-medium ${chipSurface} ${textPrimary}`}
+              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[12.5px] font-medium tracking-[0.01em] transition-colors ${secondaryCtaClass}`}
             >
               <FileText className={`size-3.5 ${accentText}`} />
               <span>查看方案</span>
@@ -1632,7 +1816,7 @@ export function CasaSerraHome({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <Link
                 href="/download"
-                className={`inline-flex items-center gap-1 hover:underline underline-offset-4 ${textSecondary}`}
+                className={`inline-flex items-center gap-1 transition-colors hover:underline underline-offset-4 ${textSecondary}`}
               >
                 <Download className="size-3" />
                 <span>下载专业版</span>
@@ -1688,24 +1872,26 @@ export function CasaSerraHome({
         </div>
       </aside>
 
-      {/* ── 3. 桌面端另一侧三段式 Apple 空间控制台（聚合单层玻璃外框，内部按钮 0 backdrop-filter） ── */}
+      {/* ── 3. 桌面端另一侧建筑目录级极简空间控台（与左栏严格对称：无厚重外框、发丝水平分隔、零亮蓝） ── */}
       <aside
         aria-label="演进进度与空间互动控制台"
         data-slot="desktop-right-rail"
-        className="pointer-events-none fixed inset-y-0 right-0 z-30 hidden w-[252px] flex-col justify-between px-4 pt-6 pb-10 [contain:layout_style] lg:flex xl:w-[268px] xl:px-5"
+        className="pointer-events-none fixed inset-y-0 right-0 z-30 hidden w-[228px] flex-col justify-between px-5 pt-6 pb-10 [contain:layout_style] lg:flex xl:w-[244px] xl:px-6"
       >
-        {/* 顶部：单行紧凑 4 阶段胶囊 + 百分比（DOM ref 零重渲染更新）+ 自动演进/重播 */}
+        {/* 顶部：极简横向细体数字标尺（01 02 03 04）+ 轻量文字演进按钮 */}
         <div className="pointer-events-auto">
-          <div className="flex items-center justify-between gap-1.5">
+          <div className="flex items-center justify-between gap-2">
             <span
-              className={`text-[11px] font-medium ${isFreeExplore ? accentText : textSecondary}`}
+              className={`text-[11px] font-medium tracking-[0.02em] ${
+                isFreeExplore ? accentText : textSecondary
+              }`}
             >
               {isFreeExplore ? '自由探索中' : '向下滚动演进'}
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <span
                 ref={progressPctRef}
-                className={`text-[11px] font-semibold tabular-nums ${textPrimary}`}
+                className={`font-mono text-[11px] font-normal tabular-nums ${textSecondary}`}
               >
                 {progressPct}%
               </span>
@@ -1713,7 +1899,11 @@ export function CasaSerraHome({
                 type="button"
                 data-action="toggle-autoplay"
                 onClick={handleToggleAutoPlay}
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${chipSurface} ${textPrimary}`}
+                className={`inline-flex items-center gap-1 text-[11px] font-medium transition-colors ${
+                  isDarkChrome
+                    ? 'text-[#F4F1EA]/85 hover:text-[#DFC293]'
+                    : 'text-[#18181B]/85 hover:text-[#765735]'
+                }`}
               >
                 {isAutoPlaying ? (
                   <Pause className="size-2.5" />
@@ -1728,7 +1918,7 @@ export function CasaSerraHome({
           </div>
 
           <nav aria-label="空间演进阶段" className="mt-2.5">
-            <div className={`grid grid-cols-4 gap-1 rounded-full p-1 ${chipSurface}`}>
+            <div className={`grid grid-cols-4 border-b ${hairlineBorder}`}>
               {HERO_MORPH_STAGES.map((stage) => {
                 const isCurrent = currentStage.id === stage.id
                 const isPassed = currentStage.index > stage.index
@@ -1739,14 +1929,16 @@ export function CasaSerraHome({
                     title={`${stage.code} ${stage.shortLabel}`}
                     onClick={() => scrollToProgress(stage.anchorProgress)}
                     aria-current={isCurrent ? 'step' : undefined}
-                    className={`flex h-6 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${
+                    className={`relative flex h-7 items-center justify-center font-mono text-[11.5px] tracking-[0.06em] tabular-nums transition-colors ${
                       isCurrent
-                        ? isDarkChrome
-                          ? 'bg-white text-[#1D1D1F] shadow-xs'
-                          : 'bg-[#1D1D1F] text-white shadow-xs'
+                        ? `${textPrimary} font-medium after:absolute after:inset-x-1.5 after:-bottom-px after:h-[1.5px] ${
+                            isDarkChrome ? 'after:bg-[#DFC293]' : 'after:bg-[#8B6B43]'
+                          }`
                         : isPassed
-                          ? accentText
-                          : textSecondary
+                          ? isDarkChrome
+                            ? 'text-[#C7A97C] hover:text-[#F4F1EA]'
+                            : `${accentText} hover:text-[#18181B]`
+                          : `${textMuted} ${isDarkChrome ? 'hover:text-[#F4F1EA]' : 'hover:text-[#18181B]'}`
                     }`}
                   >
                     {stage.code}
@@ -1757,19 +1949,23 @@ export function CasaSerraHome({
           </nav>
         </div>
 
-        {/* 中部：极简 4 组 Apple 玻璃控制台（时段天光 × 天气情境 × 自动化剧本逐条演示 × 空间透视，内层按钮零独立模糊层） */}
-        <div
-          className={`pointer-events-auto my-auto space-y-2.5 rounded-2xl p-2.5 ${panelSurface}`}
-        >
-          {/* 第 1 组 · 时段天光（3 键，默认夜间） */}
+        {/* 中部：无重框建筑目录级四组控台（发丝水平分隔 + 极简分段轨道 + 无框 2×3 剧本矩阵 + 发丝透视行） */}
+        <div className="pointer-events-auto my-auto space-y-3.5 py-3">
+          {/* 第 1 组 · 时段天光（超薄发丝分段轨道） */}
           <div>
-            <div className="flex items-baseline justify-between gap-1">
-              <span className={`text-[10.5px] font-medium ${textSecondary}`}>时段天光</span>
-              <span className={`text-[10px] font-medium tabular-nums ${accentText}`}>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className={`text-[10.5px] font-medium tracking-[0.04em] ${textSecondary}`}>
+                时段天光
+              </span>
+              <span className={`font-mono text-[10.5px] tabular-nums ${accentText}`}>
                 {timePreset.timeLabel}
               </span>
             </div>
-            <div role="group" aria-label="时段天光切换" className="mt-1 grid grid-cols-3 gap-1">
+            <div
+              role="group"
+              aria-label="时段天光切换"
+              className={`mt-1.5 grid grid-cols-3 gap-0.5 ${segmentedTrack}`}
+            >
               {TIME_OF_DAY_PRESETS.map((t) => {
                 const Icon = TIME_OF_DAY_ICONS[t.id]
                 const active = activeTimeOfDay === t.id
@@ -1778,17 +1974,13 @@ export function CasaSerraHome({
                     key={t.id}
                     type="button"
                     data-time-btn={t.id}
-                    aria-pressed={activeTimeOfDay === t.id}
+                    aria-pressed={active}
                     onClick={() => handleSelectTimeOfDay(t.id)}
-                    className={`flex min-h-[28px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium ${
-                      active
-                        ? isDarkChrome
-                          ? 'bg-white text-[#1D1D1F] shadow-xs'
-                          : 'bg-[#1D1D1F] text-white shadow-xs'
-                        : `${chipSurface} ${textPrimary}`
+                    className={`flex min-h-[26px] items-center justify-center gap-1 rounded-md px-1 py-1 text-[11px] font-medium transition-colors ${
+                      active ? segmentedActive : segmentedIdle
                     }`}
                   >
-                    <Icon className="size-3 shrink-0" />
+                    <Icon className="size-3 shrink-0 opacity-80" />
                     <span>{t.label}</span>
                   </button>
                 )
@@ -1796,34 +1988,36 @@ export function CasaSerraHome({
             </div>
           </div>
 
-          {/* 第 2 组 · 天气情境（3 键，独立气象与温控联动，绝不改时段） */}
-          <div className={`border-t pt-2 ${hairlineBorder}`}>
-            <div className="flex items-baseline justify-between gap-1">
-              <span className={`text-[10.5px] font-medium ${textSecondary}`}>天气情境</span>
-              <span className={`text-[10px] font-medium tabular-nums ${accentText}`}>
-                外 {weatherPreset.outdoorTempC}° · 内 {weatherPreset.indoorTempC.toFixed(1)}°
+          {/* 第 2 组 · 天气情境（同款超薄发丝分段轨道 + 极细等宽温差） */}
+          <div className={`border-t pt-3 ${hairlineBorder}`}>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className={`text-[10.5px] font-medium tracking-[0.04em] ${textSecondary}`}>
+                天气情境
+              </span>
+              <span className={`font-mono text-[10.5px] tabular-nums ${accentText}`}>
+                {weatherPreset.outdoorTempC}° → {weatherPreset.indoorTempC.toFixed(1)}°
               </span>
             </div>
-            <div role="group" aria-label="独立天气情境切换" className="mt-1 grid grid-cols-3 gap-1">
+            <div
+              role="group"
+              aria-label="独立天气情境切换"
+              className={`mt-1.5 grid grid-cols-3 gap-0.5 ${segmentedTrack}`}
+            >
               {HOME_WEATHER_PRESETS.map((w) => {
                 const Icon = WEATHER_ICONS[w.id]
-                const active = activeWeather === w.id && inStage4LightingZone
+                const active = activeWeather === w.id
                 return (
                   <button
                     key={w.id}
                     type="button"
                     data-weather-btn={w.id}
-                    aria-pressed={activeWeather === w.id}
+                    aria-pressed={active}
                     onClick={() => handleSelectWeather(w.id)}
-                    className={`flex min-h-[28px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium ${
-                      active
-                        ? isDarkChrome
-                          ? 'bg-white text-[#1D1D1F] shadow-xs'
-                          : 'bg-[#1D1D1F] text-white shadow-xs'
-                        : `${chipSurface} ${textPrimary}`
+                    className={`flex min-h-[26px] items-center justify-center gap-1 rounded-md px-1 py-1 text-[11px] font-medium transition-colors ${
+                      active ? segmentedActive : segmentedIdle
                     }`}
                   >
-                    <Icon className="size-3 shrink-0" />
+                    <Icon className="size-3 shrink-0 opacity-80" />
                     <span>{w.label}</span>
                   </button>
                 )
@@ -1831,13 +2025,13 @@ export function CasaSerraHome({
             </div>
           </div>
 
-          {/* 第 3 组 · 自动化剧本 · 逐条演示（6 键，2×3 整洁网格，点击逐条实时下发 3D 联动） */}
-          <div className={`border-t pt-2 ${hairlineBorder}`}>
-            <div className="flex items-baseline justify-between gap-1">
-              <span className={`text-[10.5px] font-medium ${textSecondary}`}>
-                自动化剧本 · 逐条演示
+          {/* 第 3 组 · 场景剧本（清爽疏朗 2×3 无重框轻质感矩阵，选中暖香槟柔光） */}
+          <div className={`border-t pt-3 ${hairlineBorder}`}>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className={`text-[10.5px] font-medium tracking-[0.04em] ${textSecondary}`}>
+                场景剧本
               </span>
-              <span className={`text-[10px] font-medium ${accentText}`}>6 套场景</span>
+              <span className={`text-[10px] tracking-[0.02em] ${textMuted}`}>6 套联动</span>
             </div>
             <div
               role="group"
@@ -1854,92 +2048,126 @@ export function CasaSerraHome({
                     data-script-btn={script.id}
                     aria-pressed={active}
                     onClick={() => handlePreviewAutomationScript(script)}
-                    className={`flex min-h-[30px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium transition-colors ${
-                      active ? 'bg-[#0071E3] text-white shadow-xs' : `${chipSurface} ${textPrimary}`
+                    className={`flex min-h-[30px] items-center justify-between gap-1 rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                      active
+                        ? isDarkChrome
+                          ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.12] text-[#E5CCA3]'
+                          : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#7A5B36]'
+                        : isDarkChrome
+                          ? 'border-transparent bg-transparent text-[#C7C4BC] hover:bg-white/[0.05] hover:text-[#F4F1EA]'
+                          : 'border-transparent bg-transparent text-[#3F3E3B] hover:bg-black/[0.04] hover:text-[#18181B]'
                     }`}
                   >
-                    <Icon className="size-3 shrink-0" />
-                    <span>{script.shortTitle}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Icon
+                        className={`size-3 shrink-0 ${active ? 'opacity-100' : 'opacity-60'}`}
+                      />
+                      <span className="truncate">{script.shortTitle}</span>
+                    </span>
+                    {active && (
+                      <span
+                        className={`inline-flex size-1.5 shrink-0 rounded-full ${accentDotBg}`}
+                        aria-hidden="true"
+                      />
+                    )}
                   </button>
                 )
               })}
             </div>
           </div>
 
-          {/* 第 4 组 · 空间透视（3 键，单行 3 列整齐对齐） */}
-          <div className={`border-t pt-2 ${hairlineBorder}`}>
-            <p className={`text-[10.5px] font-medium ${textSecondary}`}>空间透视</p>
-            <div role="group" aria-label="空间透视叠加开关" className="mt-1 grid grid-cols-3 gap-1">
-              <button
-                type="button"
-                data-action="toggle-translucent-walls"
-                aria-pressed={translucentWalls}
-                onClick={handleToggleTranslucentWalls}
-                className={`flex min-h-[28px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium ${
-                  translucentWalls
-                    ? 'bg-[#0071E3] text-white shadow-xs'
-                    : `${chipSurface} ${textPrimary}`
-                }`}
-              >
-                <Layers className="size-3 shrink-0" />
-                <span>透视墙</span>
-              </button>
-              <button
-                type="button"
-                data-action="toggle-floor-heating"
-                aria-pressed={showFloorHeatingXray}
-                onClick={handleToggleFloorHeatingXray}
-                className={`flex min-h-[28px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium ${
-                  showFloorHeatingXray
-                    ? 'bg-[#0071E3] text-white shadow-xs'
-                    : `${chipSurface} ${textPrimary}`
-                }`}
-              >
-                <Thermometer className="size-3 shrink-0" />
-                <span>地暖</span>
-              </button>
-              <button
-                type="button"
-                data-action="toggle-wifi-coverage"
-                aria-pressed={showWifiCoverage}
-                onClick={handleToggleWifiCoverage}
-                className={`flex min-h-[28px] items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-[11px] font-medium ${
-                  showWifiCoverage
-                    ? 'bg-[#0071E3] text-white shadow-xs'
-                    : `${chipSurface} ${textPrimary}`
-                }`}
-              >
-                <Wifi className="size-3 shrink-0" />
-                <span>Wi-Fi</span>
-              </button>
+          {/* 第 4 组 · 空间透视（极简 3 列发丝文字切换行，暖香槟微点标识开启态） */}
+          <div className={`border-t pt-3 ${hairlineBorder}`}>
+            <p className={`text-[10.5px] font-medium tracking-[0.04em] ${textSecondary}`}>
+              空间透视
+            </p>
+            <div
+              role="group"
+              aria-label="空间透视叠加开关"
+              className="mt-1.5 grid grid-cols-3 gap-1"
+            >
+              {(
+                [
+                  {
+                    action: 'toggle-translucent-walls',
+                    label: '透视墙',
+                    active: translucentWalls,
+                    onClick: handleToggleTranslucentWalls,
+                  },
+                  {
+                    action: 'toggle-floor-heating',
+                    label: '地暖',
+                    active: showFloorHeatingXray,
+                    onClick: handleToggleFloorHeatingXray,
+                  },
+                  {
+                    action: 'toggle-wifi-coverage',
+                    label: 'Wi-Fi',
+                    active: showWifiCoverage,
+                    onClick: handleToggleWifiCoverage,
+                  },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.action}
+                  type="button"
+                  data-action={item.action}
+                  aria-pressed={item.active}
+                  onClick={item.onClick}
+                  className={`flex min-h-[28px] items-center justify-center gap-1.5 rounded-md px-1 py-1 text-[11px] font-medium transition-colors ${
+                    item.active
+                      ? isDarkChrome
+                        ? 'bg-white/[0.06] text-[#F4F1EA]'
+                        : 'bg-black/[0.05] text-[#18181B]'
+                      : `${textMuted} ${isDarkChrome ? 'hover:text-[#F4F1EA]' : 'hover:text-[#18181B]'}`
+                  }`}
+                >
+                  <span
+                    className={`inline-flex size-1.5 shrink-0 rounded-full transition-colors ${
+                      item.active
+                        ? isDarkChrome
+                          ? 'bg-[#DFC293] shadow-[0_0_6px_rgba(223,194,147,0.6)]'
+                          : 'bg-[#8B6B43]'
+                        : isDarkChrome
+                          ? 'bg-white/[0.18]'
+                          : 'bg-black/[0.16]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{item.label}</span>
+                </button>
+              ))}
             </div>
+            <p
+              className={`mt-2.5 flex items-center gap-1.5 text-[10.5px] leading-snug ${textMuted}`}
+            >
+              <Move3d className={`size-3 shrink-0 ${isFreeExplore ? accentText : 'opacity-70'}`} />
+              <span>点画面设备亦可直控</span>
+            </p>
           </div>
-
-          <p
-            className={`flex items-center gap-1.5 pt-0.5 text-[10.5px] leading-snug ${textSecondary}`}
-          >
-            <Move3d className={`size-3 shrink-0 ${isFreeExplore ? accentText : ''}`} />
-            <span>点击画面中的设备可直接互动</span>
-          </p>
         </div>
 
-        {/* 底部：醒目「查看全屋交付方案书 · 双生态参考预算实时联动」抽屉触发器 */}
+        {/* 底部：与右栏等宽的极简发丝方案书入口（象牙白等宽金额 + 暖香槟 CTA） */}
         <div className="pointer-events-auto">
           <button
             type="button"
             data-action="open-proposal-drawer"
             data-slot="home-budget-pill"
             onClick={() => setProposalOpen(true)}
-            className={`group flex w-full flex-col items-start rounded-2xl px-3.5 py-2.5 text-left ${chipSurface}`}
+            className={`group flex w-full flex-col items-start rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+              isDarkChrome
+                ? 'border-white/[0.08] bg-white/[0.03] hover:border-[#DFC293]/30 hover:bg-white/[0.05]'
+                : 'border-black/[0.08] bg-black/[0.02] hover:border-[#8B6B43]/30 hover:bg-black/[0.04]'
+            }`}
           >
             <span className={`text-[11px] font-medium ${textSecondary}`}>
               {activeEcosystemPlan.shortName} · 参考预算{' '}
-              <strong className={`font-semibold tabular-nums ${textPrimary}`}>
+              <strong className={`font-mono font-medium tabular-nums ${textPrimary}`}>
                 {formatCny(referenceTotal)}
               </strong>
             </span>
             <span
-              className={`mt-0.5 inline-flex items-center gap-1 text-[12.5px] font-semibold ${accentText}`}
+              className={`mt-1 inline-flex items-center gap-1 text-[12px] font-medium tracking-[0.01em] ${accentText}`}
             >
               <span>查看全屋交付方案书</span>
               <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
@@ -1948,7 +2176,7 @@ export function CasaSerraHome({
         </div>
       </aside>
 
-      {/* ── 4. 移动端轻盈浮标（<1024px：顶栏 + 3 栏紧凑空间控台底舱） ── */}
+      {/* ── 4. 移动端轻盈浮标（<1024px：曜石黑 + 暖香槟 + 发丝线体系，零遮挡、零横滚） ── */}
       <div
         data-slot="mobile-top-mark"
         className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-4 pt-3.5 lg:hidden"
@@ -1957,7 +2185,12 @@ export function CasaSerraHome({
           href="/"
           className={`pointer-events-auto inline-flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] ${textPrimary}`}
         >
-          <span className="inline-flex size-2 rounded-full bg-[#0071E3]" aria-hidden="true" />
+          <span
+            className={`inline-flex size-1.5 rounded-full ${
+              isDarkChrome ? 'bg-[#DFC293] shadow-[0_0_8px_rgba(223,194,147,0.65)]' : 'bg-[#8B6B43]'
+            }`}
+            aria-hidden="true"
+          />
           <span>{APP_NAME}</span>
         </Link>
         <div className="pointer-events-auto flex items-center gap-1.5">
@@ -1965,13 +2198,13 @@ export function CasaSerraHome({
             type="button"
             data-action="open-proposal-drawer"
             onClick={() => setProposalOpen(true)}
-            className={`rounded-full px-3 py-1.5 text-[12px] font-medium ${glassSurface} ${textPrimary}`}
+            className={`rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors ${floatingGlass}`}
           >
             查看方案
           </button>
           <Link
             href="/express"
-            className="rounded-full bg-[#0071E3] px-3 py-1.5 text-[12px] font-medium text-white"
+            className={`rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors ${primaryCtaClass}`}
           >
             上传平面图
           </Link>
@@ -1984,17 +2217,17 @@ export function CasaSerraHome({
       >
         {!inStage4LightingZone ? (
           <div
-            className={`pointer-events-auto flex max-w-[92vw] items-center gap-2 rounded-full px-3.5 py-2 text-[12px] ${glassSurface}`}
+            className={`pointer-events-auto flex max-w-[92vw] items-center gap-2 rounded-full px-3.5 py-2 text-[12px] ${floatingGlass}`}
           >
-            <span className={`shrink-0 font-semibold tabular-nums ${accentText}`}>
+            <span className={`shrink-0 font-medium tabular-nums ${accentText}`}>
               {currentLayer.code} · {currentLayer.shortLabel}
             </span>
             <span className={`truncate font-medium ${textPrimary}`}>{currentLayer.caption}</span>
             <button
               type="button"
               onClick={handleToggleAutoPlay}
-              className={`ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                isDarkChrome ? 'bg-white/15 text-white' : 'bg-black/[0.07] text-[#1D1D1F]'
+              className={`ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                isDarkChrome ? 'bg-white/[0.12] text-[#F4F1EA]' : 'bg-black/[0.06] text-[#18181B]'
               }`}
             >
               {isAutoPlaying ? <Pause className="size-2.5" /> : <Play className="size-2.5" />}
@@ -2003,14 +2236,16 @@ export function CasaSerraHome({
           </div>
         ) : (
           <div
-            className={`pointer-events-auto flex w-full max-w-[366px] flex-col gap-2 rounded-2xl px-2.5 py-2 ${glassSurface}`}
+            className={`pointer-events-auto flex w-full max-w-[366px] flex-col gap-2 rounded-2xl px-2.5 py-2 ${floatingGlass}`}
           >
             <div className="flex items-center justify-between gap-1">
               <div
                 role="tablist"
                 aria-label="移动端空间控制分类"
-                className={`inline-flex items-center rounded-full p-0.5 ${
-                  isDarkChrome ? 'bg-white/12' : 'bg-black/[0.06]'
+                className={`inline-flex items-center rounded-lg p-0.5 ${
+                  isDarkChrome
+                    ? 'border border-white/[0.07] bg-white/[0.04]'
+                    : 'border border-black/[0.07] bg-black/[0.035]'
                 }`}
               >
                 {(
@@ -2030,12 +2265,14 @@ export function CasaSerraHome({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setMobileConsoleTab(tab.id)}
-                      className={`min-h-[26px] rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                      className={`min-h-[26px] rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
                         active
-                          ? 'bg-white text-[#1D1D1F] shadow-xs'
+                          ? isDarkChrome
+                            ? 'bg-white/[0.12] text-[#E5CCA3]'
+                            : 'bg-white text-[#18181B] shadow-xs'
                           : isDarkChrome
-                            ? 'text-[#F5F5F7]'
-                            : 'text-[#424245]'
+                            ? 'text-[#98958E]'
+                            : 'text-[#6C6A64]'
                       }`}
                     >
                       {tab.label}
@@ -2047,7 +2284,11 @@ export function CasaSerraHome({
                 type="button"
                 data-action="open-proposal-drawer"
                 onClick={() => setProposalOpen(true)}
-                className="inline-flex min-h-[26px] shrink-0 items-center gap-0.5 rounded-full bg-[#0071E3] px-2 py-0.5 text-[11px] font-medium text-white"
+                className={`inline-flex min-h-[26px] shrink-0 items-center gap-0.5 rounded-lg border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                  isDarkChrome
+                    ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.14] text-[#E5CCA3]'
+                    : 'border-[#8B6B43]/30 bg-[#8B6B43]/[0.10] text-[#7A5B36]'
+                }`}
               >
                 <span>方案</span>
                 <ArrowRight className="size-3" />
@@ -2065,12 +2306,14 @@ export function CasaSerraHome({
                       data-mobile-script-btn={script.id}
                       aria-pressed={active}
                       onClick={() => handlePreviewAutomationScript(script)}
-                      className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[11px] font-medium ${
+                      className={`flex min-h-[28px] items-center justify-center rounded-lg border px-1 py-1 text-[11px] font-medium transition-colors ${
                         active
-                          ? 'bg-[#0071E3] text-white'
+                          ? isDarkChrome
+                            ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.14] text-[#E5CCA3]'
+                            : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#7A5B36]'
                           : isDarkChrome
-                            ? 'bg-white/10 text-[#F5F5F7]'
-                            : 'bg-black/[0.05] text-[#1D1D1F]'
+                            ? 'border-white/[0.06] bg-white/[0.03] text-[#C7C4BC]'
+                            : 'border-black/[0.06] bg-black/[0.025] text-[#3F3E3B]'
                       }`}
                     >
                       {script.shortTitle}
@@ -2090,14 +2333,12 @@ export function CasaSerraHome({
                       type="button"
                       aria-pressed={active}
                       onClick={() => handleSelectTimeOfDay(t.id)}
-                      className={`flex min-h-[28px] items-center justify-center rounded-xl px-1.5 py-1 text-[11px] font-medium ${
+                      className={`flex min-h-[28px] items-center justify-center rounded-lg px-1.5 py-1 text-[11px] font-medium transition-colors ${
                         active
-                          ? isDarkChrome
-                            ? 'bg-white text-[#1D1D1F]'
-                            : 'bg-[#1D1D1F] text-white'
+                          ? segmentedActive
                           : isDarkChrome
-                            ? 'bg-white/10 text-[#F5F5F7]'
-                            : 'bg-black/[0.05] text-[#1D1D1F]'
+                            ? 'bg-white/[0.04] text-[#98958E]'
+                            : 'bg-black/[0.035] text-[#6C6A64]'
                       }`}
                     >
                       {t.label}
@@ -2117,18 +2358,16 @@ export function CasaSerraHome({
                       type="button"
                       aria-pressed={active}
                       onClick={() => handleSelectWeather(w.id)}
-                      className={`flex min-h-[28px] items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-medium tabular-nums ${
+                      className={`flex min-h-[28px] items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-medium tabular-nums transition-colors ${
                         active
-                          ? isDarkChrome
-                            ? 'bg-white text-[#1D1D1F]'
-                            : 'bg-[#1D1D1F] text-white'
+                          ? segmentedActive
                           : isDarkChrome
-                            ? 'bg-white/10 text-[#F5F5F7]'
-                            : 'bg-black/[0.05] text-[#1D1D1F]'
+                            ? 'bg-white/[0.04] text-[#98958E]'
+                            : 'bg-black/[0.035] text-[#6C6A64]'
                       }`}
                     >
                       <span>{w.label}</span>
-                      <span className="opacity-75">{w.outdoorTempC}°</span>
+                      <span className="opacity-70">{w.outdoorTempC}°</span>
                     </button>
                   )
                 })}
@@ -2161,15 +2400,23 @@ export function CasaSerraHome({
                     type="button"
                     aria-pressed={item.active}
                     onClick={item.onClick}
-                    className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[11px] font-medium ${
+                    className={`flex min-h-[28px] items-center justify-center gap-1.5 rounded-lg border px-1 py-1 text-[11px] font-medium transition-colors ${
                       item.active
-                        ? 'bg-[#0071E3] text-white'
+                        ? isDarkChrome
+                          ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.12] text-[#E5CCA3]'
+                          : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#7A5B36]'
                         : isDarkChrome
-                          ? 'bg-white/10 text-[#F5F5F7]'
-                          : 'bg-black/[0.05] text-[#1D1D1F]'
+                          ? 'border-white/[0.06] bg-white/[0.03] text-[#84817A]'
+                          : 'border-black/[0.06] bg-black/[0.025] text-[#6C6A64]'
                     }`}
                   >
-                    {item.label}
+                    <span
+                      className={`inline-flex size-1.5 rounded-full ${
+                        item.active ? accentDotBg : isDarkChrome ? 'bg-white/20' : 'bg-black/20'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>{item.label}</span>
                   </button>
                 ))}
               </div>
@@ -2186,14 +2433,14 @@ export function CasaSerraHome({
                       data-cinema-preset={preset.id}
                       aria-pressed={active}
                       onClick={() => handleSelectCinemaCamera(preset.id)}
-                      className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[10.5px] font-medium whitespace-nowrap ${
+                      className={`flex min-h-[28px] items-center justify-center rounded-lg px-1 py-1 text-[10.5px] font-medium whitespace-nowrap transition-colors ${
                         active
                           ? isDarkChrome
-                            ? 'bg-white text-[#1D1D1F]'
-                            : 'bg-[#1D1D1F] text-white'
+                            ? 'bg-white/[0.12] text-[#E5CCA3]'
+                            : 'bg-[#18181B]/[0.08] text-[#18181B]'
                           : isDarkChrome
-                            ? 'bg-white/10 text-[#F5F5F7]'
-                            : 'bg-black/[0.05] text-[#1D1D1F]'
+                            ? 'bg-white/[0.04] text-[#98958E]'
+                            : 'bg-black/[0.035] text-[#6C6A64]'
                       }`}
                     >
                       {preset.label}
