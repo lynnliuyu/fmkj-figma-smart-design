@@ -299,6 +299,7 @@ export function QuoteEditor({
 
   const pricedItems = useMemo(() => quote.items.filter((line) => !line.pendingPrice), [quote.items])
   const pendingPriceItems = quote.items.filter((line) => line.pendingPrice)
+  const totalLabel = pendingPriceItems.length ? '已定价合计' : '报价总额'
   const floorGroups = useMemo(
     () => buildQuoteFloorGroups(projectScene, projectDefaults, products, pricedItems),
     [projectScene, projectDefaults, products, pricedItems],
@@ -841,9 +842,7 @@ export function QuoteEditor({
             </div>
           </div>
           <div className="bg-subtle px-4 py-3 sm:px-5">
-            <div className="text-xs font-medium text-muted-foreground">
-              {pendingPriceItems.length ? '已定价合计' : '报价总额'}
-            </div>
+            <div className="text-xs font-medium text-muted-foreground">{totalLabel}</div>
             <div className="mt-0.5 text-xl font-semibold tracking-tight text-foreground tabular-nums">
               {yuan(totals.total)}
             </div>
@@ -1287,7 +1286,7 @@ export function QuoteEditor({
             <>
               {/* 手机窄屏（< md）采用纵向自适应卡片行，确保单价与数量输入框完全在 390px 屏幕内 */}
               <div className="divide-y md:hidden">
-                {quote.items.map((l) => (
+                {pricedItems.map((l) => (
                   <div key={l.key} className="space-y-2.5 px-4 py-3">
                     <div className="flex items-start gap-2.5">
                       <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
@@ -1778,7 +1777,7 @@ export function QuoteEditor({
               {numInput(quote.discount, (n) => update({ discount: n }), '优惠金额', 'w-28')}
             </div>
             <div className="flex items-baseline justify-between border-t pt-3">
-              <span className="font-medium">报价总额</span>
+              <span className="font-medium">{totalLabel}</span>
               <span className="text-2xl font-bold tabular-nums">{yuan(totals.total)}</span>
             </div>
           </div>

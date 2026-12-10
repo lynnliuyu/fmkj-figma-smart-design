@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react'
 
-import { PENDING_QUOTE_PRICE, PENDING_QUOTE_PRICE_NOTE } from '@/lib/quotes'
+import {
+  deletedQuoteProductName,
+  PENDING_QUOTE_PRICE,
+  PENDING_QUOTE_PRICE_NOTE,
+} from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 
 export function PendingQuotePrices({
@@ -28,8 +32,8 @@ export function PendingQuotePrices({
         {lines.map((line, index) => (
           <li key={line.key ?? index} className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="min-w-0 flex-1 break-words">
-              {line.name || '已删除产品'}
-              {line.sku ? ` · ${line.sku}` : ''}
+              {line.name || deletedQuoteProductName()}
+              {line.sku && line.name !== deletedQuoteProductName(line.sku) ? ` · ${line.sku}` : ''}
             </span>
             <span className="tabular-nums">
               {line.quantity}
