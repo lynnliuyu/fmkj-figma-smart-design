@@ -8,12 +8,18 @@ import {
 } from './glbAdapter';
 import { mm, type EmbeddedStripZone } from './geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
-import { getPolygonAreaSqm, getPolygonCentroid, solvePlacements } from './placementSolver';
+import {
+  getPolygonAreaSqm,
+  getPolygonCentroid,
+  getWallGeometry,
+  solvePlacements,
+} from './placementSolver';
 import { resolveStandards } from './standards';
 import { validateFloorPlan } from './validator';
 import {
   applyGarageDoorOpenFraction,
   buildArchitecture,
+  resolveGarageDoorOrientation,
   type ArchitectureBuildResult,
 } from './wallBuilder';
 import type {
@@ -173,6 +179,8 @@ export interface BuiltThreeFloorPlan {
   setItemColorOverride: (itemId: string, colorHex: string | null) => void;
   /** 可交互门窗枢轴列表（供射线拾取与开合动画） */
   getOpeningPickables: () => THREE.Object3D[];
+  /** 读取车库门 3D 门板当前真实物理开度（0..1，用于引擎侧备车预温安全硬门禁） */
+  getGarageDoorActualOpenFraction: (openingId?: string) => number;
   /** 按门窗开合状态平滑驱动 3D 门扇/窗扇旋转与车库门沿顶轨垂直升降（返回是否仍在动画过渡中） */
   syncOpeningStates: (
     openByOpeningId: ReadonlyMap<string, boolean | number>,
@@ -764,6 +772,44 @@ export interface BuildThreeFloorPlanOptions {
   }) => void;
 }
 
+/**
+ * 严格按最近车库门洞的室内法向推导车辆入库方向（世界 2D 单位向量 [nx, nz]：门洞 → 车库室内）。
+ * 离家出库方向恒为 -inwardNormal2D（车库室内 → 穿过门洞驶向库外车道），与车身车头朝内或朝外无关。
+ */
+export function resolveVehicleInwardNormal2D(
+  compiled: CompiledFloorPlan,
+  itemXMm: number,
+  itemYMm: number,
+  fallbackRotationRad: number
+): [number, number] {
+  const wallById = new Map(compiled.spec.walls.map((w) => [w.id, w]));
+  let bestNormal: [number, number] | null = null;
+  let bestDistSq = Number.POSITIVE_INFINITY;
+
+  for (const opening of compiled.spec.openings) {
+    if (opening.type !== 'garage_door') continue;
+    const hostWall = wallById.get(opening.wallId);
+    if (!hostWall) continue;
+    const wallGeo = getWallGeometry(hostWall, compiled.standards);
+    const orient = resolveGarageDoorOrientation(
+      opening,
+      wallGeo,
+      compiled.spec.rooms,
+      compiled.boundsMm
+    );
+    const dx = itemXMm - orient.openingCenterMm[0];
+    const dy = itemYMm - orient.openingCenterMm[1];
+    const dSq = dx * dx + dy * dy;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestNormal = orient.inwardNormal2D;
+    }
+  }
+
+  if (bestNormal) return bestNormal;
+  return [Math.sin(fallbackRotationRad), Math.cos(fallbackRotationRad)];
+}
+
 /** 第二阶段（Three.js）：构建完整 3D 白模场景树，并按「设备 / 柜体 / 家居」三类自动分配材质 */
 export function buildThreeFloorPlan(
   compiled: CompiledFloorPlan,
@@ -1325,6 +1371,18 @@ export function buildThreeFloorPlan(
       });
       return list;
     },
+    getGarageDoorActualOpenFraction(openingId) {
+      let maxFrac = 0;
+      architecture.group.traverse((obj) => {
+        if (obj.userData?.openingPivot !== true || obj.userData?.openingKind !== 'garage_door') {
+          return;
+        }
+        if (openingId && obj.userData.openingId !== openingId) return;
+        const frac = typeof obj.userData.openFraction === 'number' ? obj.userData.openFraction : 0;
+        if (frac > maxFrac) maxFrac = frac;
+      });
+      return maxFrac;
+    },
     syncOpeningStates(openByOpeningId, lerpFactor = 0.16) {
       let moving = false;
       let changed = false;
@@ -1387,12 +1445,20 @@ export function buildThreeFloorPlan(
         const baseY = mm(entry.resolved.elevationMm);
         const baseZ = mm(entry.resolved.yMm);
         const rot = entry.resolved.rotationRad;
-        // 车辆局部前向 (+Z) 在世界坐标系中的方向；入库时沿 +Z 前进，离库时沿 -Z 后退至库外车道
+        // 严格按门洞室内法向推导车辆入库方向（+inwardNormal 入库、-inwardNormal 穿门出库至车道），
+        // 彻底解耦车身朝向（无论车头朝内或朝外，均与门洞法向和门板收折方向 100% 一致）
+        const [inwardX, inwardZ] = resolveVehicleInwardNormal2D(
+          compiled,
+          entry.resolved.xMm,
+          entry.resolved.yMm,
+          rot
+        );
+        holder.userData.driveInwardNormal2D = [inwardX, inwardZ];
         const fwdX = Math.sin(rot);
         const fwdZ = Math.cos(rot);
         const awayOffsetM = v.drivewayOffsetM ?? 6.4;
 
-        // 0 = 停稳在车库车位内；1 = 停至库外车道待命位
+        // 0 = 停稳在车库车位内；1 = 停至库外车道待命位（沿 -inwardNormal 穿过车库门洞）
         const targetProgress =
           v.presence === 'away' || v.presence === 'departing' ? 1 : 0;
         if (typeof holder.userData.vehicleDriveProgress !== 'number') {
@@ -1427,17 +1493,24 @@ export function buildThreeFloorPlan(
         }
 
         holder.userData.vehicleDriveProgress = nextProgress;
-        const deltaMeters = (prevProgress - nextProgress) * awayOffsetM; // >0 前进入库，<0 倒车出库
-        const shiftBack = nextProgress * awayOffsetM;
-        holder.position.set(baseX - fwdX * shiftBack, baseY, baseZ - fwdZ * shiftBack);
+        const prevShiftOut = prevProgress * awayOffsetM;
+        const nextShiftOut = nextProgress * awayOffsetM;
+        const prevWorldX = baseX - inwardX * prevShiftOut;
+        const prevWorldZ = baseZ - inwardZ * prevShiftOut;
+        const nextWorldX = baseX - inwardX * nextShiftOut;
+        const nextWorldZ = baseZ - inwardZ * nextShiftOut;
+        holder.position.set(nextWorldX, baseY, nextWorldZ);
 
-        // 同步车轮按实际位移旋转（零滑动、零穿模）
+        // 同步车轮按实际位移沿车身局部前向投影旋转（无论车头朝内或朝外均零滑动、零反向）
+        const moveDx = nextWorldX - prevWorldX;
+        const moveDz = nextWorldZ - prevWorldZ;
+        const signedForwardMeters = moveDx * fwdX + moveDz * fwdZ;
         const carModel = holder.children[0];
         if (carModel) {
           const wheels = carModel.userData.wheelMeshes as THREE.Object3D[] | undefined;
           const wheelR = (carModel.userData.wheelRadiusM as number | undefined) ?? 0.34;
-          if (wheels && Math.abs(deltaMeters) > 1e-5) {
-            const dAngle = deltaMeters / Math.max(0.18, wheelR);
+          if (wheels && Math.abs(signedForwardMeters) > 1e-5) {
+            const dAngle = signedForwardMeters / Math.max(0.18, wheelR);
             for (const w of wheels) {
               w.rotation.x += dAngle;
             }
@@ -1468,14 +1541,11 @@ export function buildThreeFloorPlan(
           ringMat.color.setHex(0x34f5b8);
           ringMat.emissive.setHex(0x22e5a8);
           ringMat.emissiveIntensity = 1.65 * pulse;
-        } else if (ch.connected) {
-          ringMat.color.setHex(0x38bdf8);
-          ringMat.emissive.setHex(0x0ea5e9);
-          ringMat.emissiveIntensity = 0.55;
         } else {
-          ringMat.color.setHex(0x64748b);
-          ringMat.emissive.setHex(0x1e293b);
-          ringMat.emissiveIntensity = 0.18;
+          // 停充后指示发光完全熄灭（零蓝光/灰光残留），与 ev_charger(false) 断电语义严格一致
+          ringMat.color.setHex(0x1e2430);
+          ringMat.emissive.setHex(0x000000);
+          ringMat.emissiveIntensity = 0;
         }
       }
     },

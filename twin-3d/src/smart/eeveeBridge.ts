@@ -3,6 +3,7 @@ import type { CompiledFloorPlan } from '../core/types';
 import type {
   AcDesignMode,
   AcMode,
+  CommandRejectionInfo,
   LightingDesignMode,
   SecurityArmMode,
   SmartHomeState,
@@ -43,6 +44,56 @@ export type EeveeDeviceCommand =
       mode: 'off' | 'cooling' | 'heating';
       targetTempC?: number;
     };
+
+/**
+ * 引擎侧硬安全校验：远程备车座舱预温（heating/cooling）要求车库门逻辑开度与 3D 物理开度均严格为 0%。
+ * 只要车库门处于开启或未完全闭合态，必须拒绝执行并返回显式可观测拒绝信息，严禁敞门预温或静默吞单。
+ */
+export function evaluateVehiclePreconditionSafety(
+  state: SmartHomeState,
+  vehicleId: string,
+  mode: 'off' | 'cooling' | 'heating',
+  physicalDoorOpenPctByOpeningId?: ReadonlyMap<string, number>
+): { ok: true } | { ok: false; rejection: CommandRejectionInfo } {
+  if (mode === 'off') return { ok: true };
+  const targetVehicle = state.vehicles.find(
+    (v) => v.id === vehicleId || v.itemId === vehicleId
+  );
+  if (!targetVehicle) return { ok: true };
+
+  const roomDoors = state.garageDoors.filter((gd) => gd.roomId === targetVehicle.roomId);
+  const doorsToCheck = roomDoors.length > 0 ? roomDoors : state.garageDoors;
+
+  let maxOpenPct = 0;
+  for (const gd of doorsToCheck) {
+    const logicalPct = Math.max(0, Math.min(100, gd.openPercent));
+    const physicalPct = Math.max(
+      0,
+      Math.min(100, physicalDoorOpenPctByOpeningId?.get(gd.openingId) ?? 0)
+    );
+    const effectivePct = Math.max(logicalPct, physicalPct);
+    if (effectivePct > maxOpenPct) {
+      maxOpenPct = effectivePct;
+    }
+  }
+
+  if (maxOpenPct > 0.05) {
+    const roundedPct = Number(maxOpenPct.toFixed(2));
+    return {
+      ok: false,
+      rejection: {
+        commandType: 'vehicle.precondition',
+        entityId: targetVehicle.id,
+        code: 'GARAGE_DOOR_OPEN',
+        reason: `已拒绝座舱预温：车库门未关闭（当前开度 ${Math.round(roundedPct)}%），请先将车库门完全关闭至 0%`,
+        doorOpenPercent: roundedPct,
+        timestamp: Date.now(),
+      },
+    };
+  }
+
+  return { ok: true };
+}
 
 /** 纯函数状态归约器：将 Eevee 外部实时事件无副作用应用到 SmartHomeState */
 export function applyEeveeCommand(
@@ -277,16 +328,17 @@ export function applyEeveeCommand(
         },
       });
     case 'garage_door': {
-      const clamped = Math.max(0, Math.min(100, Math.round(cmd.openPercent)));
+      const clamped = Math.max(0, Math.min(100, Math.round(cmd.openPercent * 100) / 100));
       const targetDoor = state.garageDoors.find(
         (gd) => gd.id === cmd.id || gd.openingId === cmd.id
       );
       const openingId = targetDoor?.openingId;
-      // 车库门闭合归位时，将正在入库/出库的车辆自然落定为 parked_home / away
-      const nextVehicles =
-        clamped === 0 && targetDoor
-          ? state.vehicles.map((v) => {
-              if (v.roomId !== targetDoor.roomId) return v;
+      // 车库门闭合归位时，将正在入库/出库的车辆自然落定为 parked_home / away；
+      // 若门被开启（>0%），同步中止该车库内正在运行的座舱预温以守住闭门安全不变量
+      const nextVehicles = targetDoor
+        ? state.vehicles.map((v) => {
+            if (v.roomId !== targetDoor.roomId) return v;
+            if (clamped === 0) {
               if (v.presence === 'arriving') {
                 return { ...v, presence: 'parked_home' as const, headlightsOn: false };
               }
@@ -294,11 +346,20 @@ export function applyEeveeCommand(
                 return { ...v, presence: 'away' as const, headlightsOn: false };
               }
               return v;
-            })
-          : state.vehicles;
+            }
+            if (v.cabinPrecondition !== 'off') {
+              return { ...v, cabinPrecondition: 'off' as const };
+            }
+            return v;
+          })
+        : state.vehicles;
       return recomputeTelemetry({
         ...state,
         activeScene: 'custom',
+        lastCommandRejection:
+          clamped === 0 && state.lastCommandRejection?.code === 'GARAGE_DOOR_OPEN'
+            ? null
+            : state.lastCommandRejection,
         garageDoors: state.garageDoors.map((gd) =>
           gd.id === cmd.id || gd.openingId === cmd.id ? { ...gd, openPercent: clamped } : gd
         ),
@@ -455,12 +516,16 @@ export function applyEeveeCommand(
         (v) => v.id === cmd.id || v.itemId === cmd.id
       );
       if (!targetVehicle) return state;
-      const garageRoomId = targetVehicle.roomId;
-      const garageOpeningIds = new Set(
-        state.garageDoors
-          .filter((gd) => gd.roomId === garageRoomId)
-          .map((gd) => gd.openingId)
-      );
+
+      // 引擎侧硬安全门禁：仅当车库门开度严格 == 0% 时才允许启动座舱预温，否则拒绝并写入显式拒绝状态
+      const safety = evaluateVehiclePreconditionSafety(state, targetVehicle.id, cmd.mode);
+      if (!safety.ok) {
+        return {
+          ...state,
+          lastCommandRejection: safety.rejection,
+        };
+      }
+
       const nextTemp =
         cmd.targetTempC !== undefined
           ? Math.max(16, Math.min(30, Math.round(cmd.targetTempC)))
@@ -468,13 +533,10 @@ export function applyEeveeCommand(
             ? 22
             : 24;
 
-      // 远程备车座舱预温安全不变量：严格保持车库门闭合 (0%)，不误开车库门
       return recomputeTelemetry({
         ...state,
         activeScene: 'custom',
-        garageDoors: state.garageDoors.map((gd) =>
-          gd.roomId === garageRoomId ? { ...gd, openPercent: 0 } : gd
-        ),
+        lastCommandRejection: null,
         vehicles: state.vehicles.map((v) =>
           v.id === targetVehicle.id
             ? {
@@ -486,12 +548,6 @@ export function applyEeveeCommand(
               }
             : v
         ),
-        security: {
-          ...state.security,
-          contacts: state.security.contacts.map((c) =>
-            garageOpeningIds.has(c.openingId) ? { ...c, open: false } : c
-          ),
-        },
       });
     }
   }

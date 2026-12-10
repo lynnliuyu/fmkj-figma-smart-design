@@ -29,7 +29,11 @@ import {
   type EntitySlotDescriptor,
 } from '../eevee/protocol';
 import { ALL_ZONE_PRESETS, getZonePreset } from '../presets';
-import { applyEeveeCommand, type EeveeDeviceCommand } from '../smart/eeveeBridge';
+import {
+  applyEeveeCommand,
+  evaluateVehiclePreconditionSafety,
+  type EeveeDeviceCommand,
+} from '../smart/eeveeBridge';
 import { deriveSmartHomeState, recomputeTelemetry } from '../smart/smartHomeEngine';
 import type { SmartHomeState, SmartSceneId } from '../smart/smartHomeTypes';
 
@@ -357,6 +361,7 @@ export class FloorPlanStudioEngine {
   private heroProgressListeners = new Set<(progress: number) => void>();
   private intentSeq = 1;
   private pendingIntents = new Map<string, PendingIntentEntry>();
+  private garageDoorPhysicalOpenPct = new Map<string, number>();
   private lastCommandNotice: CommandNotice | null = null;
   private eeveePointMetaByPointId: Record<string, EeveeCompiledPointMeta> = {};
   private eeveePointMetaByItemId: Record<string, EeveeCompiledPointMeta> = {};
@@ -588,6 +593,7 @@ export class FloorPlanStudioEngine {
     }
   ): void {
     this.clearAllPending();
+    this.garageDoorPhysicalOpenPct.clear();
     this.lastCommandNotice = null;
     this.plan = plan;
     if (!opts?.keepEeveePointMeta) {
@@ -692,6 +698,47 @@ export class FloorPlanStudioEngine {
     return true;
   }
 
+  /** 由 3D 视口上报车库门门板实时物理开度（0..100），供引擎侧座舱预温安全硬门禁校验 */
+  reportGarageDoorPhysicalOpenPercent(openingId: string, openPercent: number): void {
+    const clamped = Math.max(0, Math.min(100, Number.isFinite(openPercent) ? openPercent : 0));
+    this.garageDoorPhysicalOpenPct.set(openingId, clamped);
+  }
+
+  private rejectIfUnsafeVehiclePrecondition(cmd: EeveeDeviceCommand): boolean {
+    if (cmd.type !== 'vehicle.precondition' || cmd.mode === 'off') return false;
+    const safety = evaluateVehiclePreconditionSafety(
+      this.smartState,
+      cmd.id,
+      cmd.mode,
+      this.garageDoorPhysicalOpenPct
+    );
+    if (safety.ok) return false;
+
+    const targetVehicle = this.smartState.vehicles.find(
+      (v) => v.id === cmd.id || v.itemId === cmd.id
+    );
+    this.smartState = {
+      ...this.smartState,
+      lastCommandRejection: safety.rejection,
+    };
+    this.lastCommandNotice = {
+      type: 'error',
+      message: safety.rejection.reason,
+      timestamp: safety.rejection.timestamp,
+    };
+    this.emitOutbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'twin:device_toggled',
+      category: 'vehicle',
+      entityId: safety.rejection.entityId,
+      label: targetVehicle?.name ?? safety.rejection.entityId,
+      actionText: safety.rejection.reason,
+      active: false,
+    });
+    this.notify();
+    return true;
+  }
+
   dispatchUserIntent(cmd: EeveeDeviceCommand): string {
     if (this.rejectIfLockedDesignMode(cmd)) {
       return '';
@@ -699,6 +746,9 @@ export class FloorPlanStudioEngine {
     const requestId = `req_${this.intentSeq++}`;
     const outbound = this.bindings.toOutboundCommand(cmd);
     const normalized = this.bindings.normalizeInboundCommand(cmd);
+    if (this.rejectIfUnsafeVehiclePrecondition(normalized)) {
+      return '';
+    }
 
     if (this.syncMode === 'optimistic') {
       this.smartState = applyEeveeCommand(this.smartState, normalized, this.compiled);
@@ -784,6 +834,38 @@ export class FloorPlanStudioEngine {
         continue;
       }
       const normalized = this.bindings.normalizeInboundCommand(cmd);
+      if (normalized.type === 'vehicle.precondition' && normalized.mode !== 'off') {
+        const safety = evaluateVehiclePreconditionSafety(
+          next,
+          normalized.id,
+          normalized.mode,
+          this.garageDoorPhysicalOpenPct
+        );
+        if (!safety.ok) {
+          const targetVehicle = next.vehicles.find(
+            (v) => v.id === normalized.id || v.itemId === normalized.id
+          );
+          next = {
+            ...next,
+            lastCommandRejection: safety.rejection,
+          };
+          this.lastCommandNotice = {
+            type: 'error',
+            message: safety.rejection.reason,
+            timestamp: safety.rejection.timestamp,
+          };
+          this.emitOutbound({
+            protocol: EEVEE_PROTOCOL_VERSION,
+            kind: 'twin:device_toggled',
+            category: 'vehicle',
+            entityId: safety.rejection.entityId,
+            label: targetVehicle?.name ?? safety.rejection.entityId,
+            actionText: safety.rejection.reason,
+            active: false,
+          });
+          continue;
+        }
+      }
       this.settlePendingByEntityKey(getCommandEntityKey(normalized));
       next = applyEeveeCommand(next, normalized, this.compiled);
     }

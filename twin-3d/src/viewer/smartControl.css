@@ -2216,3 +2216,14 @@
   color: #f0f9ff;
   font-weight: 600;
 }
+
+.sh-car-home-rejection {
+  margin-top: 2px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(127, 29, 29, 0.34);
+  color: #fecaca;
+  font-size: 10.5px;
+  line-height: 1.4;
+}

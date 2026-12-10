@@ -754,7 +754,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
                       <DoorClosed size={12} />
                     )}
                     <span>
-                      车库门 {smartState.garageDoors[0].openPercent > 50 ? '100%' : '0%'}
+                      车库门 {Math.round(smartState.garageDoors[0].openPercent)}%
                     </span>
                   </button>
                 )}
@@ -828,6 +828,16 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
                   >
                     备车预冷
                   </button>
+                </div>
+              )}
+
+              {smartState.lastCommandRejection?.code === 'GARAGE_DOOR_OPEN' && (
+                <div
+                  className="sh-car-home-rejection"
+                  role="alert"
+                  data-slot="car-home-rejection-alert"
+                >
+                  {smartState.lastCommandRejection.reason}
                 </div>
               )}
             </div>

@@ -235,6 +235,15 @@ export interface RoomEnvironmentTelemetry {
   pm25: number;
 }
 
+export interface CommandRejectionInfo {
+  commandType: 'vehicle.precondition';
+  entityId: string;
+  code: 'GARAGE_DOOR_OPEN';
+  reason: string;
+  doorOpenPercent: number;
+  timestamp: number;
+}
+
 export interface SmartHomeState {
   activeScene: SmartSceneId | 'custom';
   /** 照明方案参数：有主灯 / 无主灯（无主灯隐藏传统吸顶主灯，改用防眩筒射灯 + 磁吸轨道 + 线性灯带） */
@@ -264,6 +273,8 @@ export interface SmartHomeState {
   evChargers: SmartEvChargerState[];
   /** 「人·车·家」车库智能新能源车辆列表 */
   vehicles: SmartVehicleState[];
+  /** 最近一次被引擎侧安全门禁拒绝的指令（例如车库门未关闭时拒绝座舱预温） */
+  lastCommandRejection?: CommandRejectionInfo | null;
   security: SmartSecurityState;
   rooms: Record<string, RoomEnvironmentTelemetry>;
   totalPowerW: number;

@@ -3112,13 +3112,13 @@ export const MEP_ASSETS: AssetDefinition[] = [
         })
       );
 
-      // 状态呼吸细光环条（动态驱动：待机微青 / 充电翡翠脉冲）
+      // 状态呼吸细光环条（默认未充电完全熄灭，充电时由 sceneCompiler 驱动翡翠脉冲发光）
       const statusRingMaterial = new THREE.MeshStandardMaterial({
-        color: 0x22e5a8,
-        emissive: 0x22e5a8,
-        emissiveIntensity: 0.45,
-        roughness: 0.16,
-        metalness: 0.12,
+        color: 0x1e2430,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
+        roughness: 0.36,
+        metalness: 0.18,
       });
       const statusRingMesh = new THREE.Mesh(
         new THREE.BoxGeometry(mm(16), mm(h * 0.46), mm(6)),

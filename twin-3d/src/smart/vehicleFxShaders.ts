@@ -6,7 +6,10 @@ import {
   OPTICAL_PALETTES,
 } from '../assets/poweredFxShaders';
 import { mm } from '../core/geometryUtils';
-import type { BuiltThreeFloorPlan } from '../core/sceneCompiler';
+import {
+  resolveVehicleInwardNormal2D,
+  type BuiltThreeFloorPlan,
+} from '../core/sceneCompiler';
 import type { CompiledFloorPlan } from '../core/types';
 import type { SmartHomeState } from './smartHomeTypes';
 
@@ -287,6 +290,8 @@ export interface CarHomeFxController {
   root: THREE.Group;
   update: (state: SmartHomeState, dtSec: number, elapsedSec: number) => void;
   getShaderMaterials: () => THREE.ShaderMaterial[];
+  /** 返回当前驻留显存的活跃几何体与着色器材质数量（供停充即时释放与零泄漏核验） */
+  getActiveGpuResourceCounts: () => { geometries: number; materials: number };
   dispose: () => void;
 }
 
@@ -295,6 +300,8 @@ interface VehicleFxRig {
   bayIndex: 1 | 2;
   roomId: string;
   carHolder: THREE.Group;
+  /** 车身前向 (+Z) 与车库门洞室内法向的对齐符号（+1 = 车头朝内，-1 = 车头朝门） */
+  inwardDotForwardSign: 1 | -1;
   headlightConesGroup: THREE.Group;
   headlightConeMat: THREE.ShaderMaterial;
   thermalGroup: THREE.Group;
@@ -306,15 +313,23 @@ interface VehicleFxRig {
   roofChargeMat: THREE.ShaderMaterial;
 }
 
+interface ActiveChargerFxBundle {
+  geos: THREE.BufferGeometry[];
+  mats: THREE.ShaderMaterial[];
+  flowMats: THREE.ShaderMaterial[];
+  dustMat: THREE.ShaderMaterial;
+  portRingMat: THREE.ShaderMaterial;
+  wallRingMat: THREE.ShaderMaterial;
+}
+
 interface ChargerFxRig {
   chargerItemId: string;
   bayIndex: 1 | 2;
   roomId: string;
   group: THREE.Group;
-  flowMats: THREE.ShaderMaterial[];
-  dustMat: THREE.ShaderMaterial;
-  portRingMat: THREE.ShaderMaterial;
-  wallRingMat: THREE.ShaderMaterial;
+  startWorld: THREE.Vector3;
+  endWorld: THREE.Vector3;
+  activeBundle: ActiveChargerFxBundle | null;
 }
 
 function buildHeadlampConeGeometry(lengthM: number, startWidthM: number, endWidthM: number): THREE.BufferGeometry {
@@ -563,11 +578,22 @@ export function createCarHomeFxController(
     roofChargeBar.visible = false;
     carHolder.add(roofChargeBar);
 
+    const [inwardX, inwardZ] = resolveVehicleInwardNormal2D(
+      compiled,
+      carResolved.xMm,
+      carResolved.yMm,
+      carResolved.rotationRad
+    );
+    const fwdX = Math.sin(carResolved.rotationRad);
+    const fwdZ = Math.cos(carResolved.rotationRad);
+    const inwardDotForwardSign: 1 | -1 = inwardX * fwdX + inwardZ * fwdZ >= 0 ? 1 : -1;
+
     vehicleRigs.push({
       vehicleItemId: carResolved.spec.id,
       bayIndex,
       roomId: carResolved.spec.roomId ?? 'garage',
       carHolder,
+      inwardDotForwardSign,
       headlightConesGroup,
       headlightConeMat,
       thermalGroup,
@@ -580,56 +606,38 @@ export function createCarHomeFxController(
     });
   });
 
-  // 2. 为每台壁挂 EV 充电桩构建至同车位新能源车充电口的悬链 GLSL 能量流丝
-  chargerItems.forEach((chargerResolved, idx) => {
-    const chEntry = built.itemGroups.get(chargerResolved.spec.id);
-    if (!chEntry) return;
-    const bayIndex: 1 | 2 = idx === 0 ? 1 : 2;
-    const targetCarRig =
-      vehicleRigs.find((v) => v.bayIndex === bayIndex) ?? vehicleRigs[0];
-    if (!targetCarRig) return;
+  // 2. 为每台壁挂 EV 充电桩登记锚点（按需挂载、停充即时 dispose() 释放 GPU 几何体与着色器材质，零显存驻留）
+  const mountChargerBundle = (chRig: ChargerFxRig): ActiveChargerFxBundle => {
+    if (chRig.activeBundle) return chRig.activeBundle;
+    const { startWorld, endWorld, group: fxGroup } = chRig;
+    const geos: THREE.BufferGeometry[] = [];
+    const mats: THREE.ShaderMaterial[] = [];
+    const flowMats: THREE.ShaderMaterial[] = [];
 
-    const chModel = chEntry.group.children[0];
-    const carModel = targetCarRig.carHolder.children[0];
-
-    const startLocal =
-      (chModel?.userData?.cableAnchorLocal as THREE.Vector3 | undefined)?.clone() ??
-      new THREE.Vector3(0.15, -0.1, 0.09);
-    const endLocal =
-      (carModel?.userData?.chargePortLocal as THREE.Vector3 | undefined)?.clone() ??
-      new THREE.Vector3(0.92, 0.72, -1.25);
-
-    const startWorld = chEntry.group.localToWorld(startLocal.clone());
-    const endWorld = targetCarRig.carHolder.localToWorld(endLocal.clone());
-
-    // 优雅悬链弧线（从墙面充电桩枪口优雅弧跃接入车身侧翼子板充电口，俯视与近景均清晰可辨）
     const mid1 = startWorld.clone().lerp(endWorld, 0.34);
     mid1.y = startWorld.y * 0.62 + endWorld.y * 0.38 - 0.02;
     const mid2 = startWorld.clone().lerp(endWorld, 0.68);
     mid2.y = startWorld.y * 0.35 + endWorld.y * 0.65 - 0.03;
 
     const mainCurve = new THREE.CatmullRomCurve3([startWorld, mid1, mid2, endWorld]);
-    const fxGroup = new THREE.Group();
-    fxGroup.name = `ev_charging_fx_${chargerResolved.spec.id}`;
-    const flowMats: THREE.ShaderMaterial[] = [];
 
-    // 主极细激光能量流丝（50mm 十字光学窄带，白热核芯锋利极细且远近均明显）
-    const mainRibGeo = trackGeo(buildCrossedRibbonGeometry(mainCurve, 0.052, 48));
-    const mainFlowMat = trackMat(
-      createEvEnergyFlowShaderMaterial({
-        coreColor: OPTICAL_PALETTES.eco.core,
-        haloColor: OPTICAL_PALETTES.eco.halo,
-        speed: 1.45,
-        phase: 0,
-        intensity: 0,
-      })
-    );
+    // 主极细激光能量流丝（52mm 十字光学窄带，白热核芯锋利极细且远近均明显）
+    const mainRibGeo = buildCrossedRibbonGeometry(mainCurve, 0.052, 48);
+    geos.push(mainRibGeo);
+    const mainFlowMat = createEvEnergyFlowShaderMaterial({
+      coreColor: OPTICAL_PALETTES.eco.core,
+      haloColor: OPTICAL_PALETTES.eco.halo,
+      speed: 1.45,
+      phase: 0,
+      intensity: 0,
+    });
+    mats.push(mainFlowMat);
     flowMats.push(mainFlowMat);
     const mainRibMesh = new THREE.Mesh(mainRibGeo, mainFlowMat);
     mainRibMesh.renderOrder = 8;
     fxGroup.add(mainRibMesh);
 
-    // 双螺旋伴随微流丝（14mm 极细绕行光丝）
+    // 双螺旋伴随微流丝
     for (let strand = 0; strand < 2; strand++) {
       const strandPts: THREE.Vector3[] = [];
       const steps = 20;
@@ -648,16 +656,16 @@ export function createCarHomeFxController(
         );
       }
       const strandCurve = new THREE.CatmullRomCurve3(strandPts);
-      const strandGeo = trackGeo(buildCrossedRibbonGeometry(strandCurve, 0.028, 36));
-      const strandMat = trackMat(
-        createEvEnergyFlowShaderMaterial({
-          coreColor: 0xe8fbff,
-          haloColor: 0x38d9ff,
-          speed: 1.85,
-          phase: strand * 0.5 + 0.2,
-          intensity: 0,
-        })
-      );
+      const strandGeo = buildCrossedRibbonGeometry(strandCurve, 0.028, 36);
+      geos.push(strandGeo);
+      const strandMat = createEvEnergyFlowShaderMaterial({
+        coreColor: 0xe8fbff,
+        haloColor: 0x38d9ff,
+        speed: 1.85,
+        phase: strand * 0.5 + 0.2,
+        intensity: 0,
+      });
+      mats.push(strandMat);
       flowMats.push(strandMat);
       const strandMesh = new THREE.Mesh(strandGeo, strandMat);
       strandMesh.renderOrder = 8;
@@ -679,58 +687,101 @@ export function createCarHomeFxController(
       sparkSeed[i] = t;
       sparkSize[i] = 0.75 + (i % 3) * 0.35;
     }
-    const sparkGeo = trackGeo(new THREE.BufferGeometry());
+    const sparkGeo = new THREE.BufferGeometry();
     sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
     sparkGeo.setAttribute('aSeed', new THREE.BufferAttribute(sparkSeed, 1));
     sparkGeo.setAttribute('aSize', new THREE.BufferAttribute(sparkSize, 1));
-    const dustMat = trackMat(
-      createMicroStardustShaderMaterial({
-        coreColor: OPTICAL_PALETTES.eco.core,
-        haloColor: OPTICAL_PALETTES.eco.halo,
-        opacity: 0,
-        sizeScale: 0.95,
-        speed: 1.4,
-      })
-    );
+    geos.push(sparkGeo);
+    const dustMat = createMicroStardustShaderMaterial({
+      coreColor: OPTICAL_PALETTES.eco.core,
+      haloColor: OPTICAL_PALETTES.eco.halo,
+      opacity: 0,
+      sizeScale: 0.95,
+      speed: 1.4,
+    });
+    mats.push(dustMat);
     const sparkPts = new THREE.Points(sparkGeo, dustMat);
     sparkPts.renderOrder = 8;
     fxGroup.add(sparkPts);
 
-    // 充电口极细光学微环（紧贴车身侧翼子板充电口，radius=0.14m）
-    const portRingGeo = trackGeo(new THREE.PlaneGeometry(0.3, 0.3));
-    const portRingMat = trackMat(
-      createHoloHudRingShaderMaterial({
-        coreColor: OPTICAL_PALETTES.eco.core,
-        haloColor: OPTICAL_PALETTES.eco.halo,
-        opacity: 0,
-        radius1: 0.68,
-        thickness1: 0.018,
-      })
-    );
+    // 充电口极细光学微环
+    const portRingGeo = new THREE.PlaneGeometry(0.3, 0.3);
+    geos.push(portRingGeo);
+    const portRingMat = createHoloHudRingShaderMaterial({
+      coreColor: OPTICAL_PALETTES.eco.core,
+      haloColor: OPTICAL_PALETTES.eco.halo,
+      opacity: 0,
+      radius1: 0.68,
+      thickness1: 0.018,
+    });
+    mats.push(portRingMat);
     const portRing = new THREE.Mesh(portRingGeo, portRingMat);
     portRing.position.copy(endWorld);
-    // 朝向充电桩法向贴合车身侧面
     portRing.lookAt(startWorld.x, endWorld.y, startWorld.z);
     portRing.renderOrder = 8;
     fxGroup.add(portRing);
 
-    // 充电桩枪口细环绿光（radius=0.12m）
-    const wallRingGeo = trackGeo(new THREE.PlaneGeometry(0.24, 0.24));
-    const wallRingMat = trackMat(
-      createHoloHudRingShaderMaterial({
-        coreColor: OPTICAL_PALETTES.eco.core,
-        haloColor: OPTICAL_PALETTES.eco.halo,
-        opacity: 0,
-        radius1: 0.72,
-        thickness1: 0.018,
-      })
-    );
+    // 充电桩枪口细环绿光
+    const wallRingGeo = new THREE.PlaneGeometry(0.24, 0.24);
+    geos.push(wallRingGeo);
+    const wallRingMat = createHoloHudRingShaderMaterial({
+      coreColor: OPTICAL_PALETTES.eco.core,
+      haloColor: OPTICAL_PALETTES.eco.halo,
+      opacity: 0,
+      radius1: 0.72,
+      thickness1: 0.018,
+    });
+    mats.push(wallRingMat);
     const wallRing = new THREE.Mesh(wallRingGeo, wallRingMat);
     wallRing.position.copy(startWorld);
     wallRing.lookAt(endWorld.x, startWorld.y, endWorld.z);
     wallRing.renderOrder = 8;
     fxGroup.add(wallRing);
 
+    const bundle: ActiveChargerFxBundle = {
+      geos,
+      mats,
+      flowMats,
+      dustMat,
+      portRingMat,
+      wallRingMat,
+    };
+    chRig.activeBundle = bundle;
+    return bundle;
+  };
+
+  const releaseChargerBundle = (chRig: ChargerFxRig): void => {
+    const bundle = chRig.activeBundle;
+    if (!bundle) return;
+    chRig.group.clear();
+    for (const g of bundle.geos) g.dispose();
+    for (const m of bundle.mats) m.dispose();
+    chRig.activeBundle = null;
+  };
+
+  chargerItems.forEach((chargerResolved, idx) => {
+    const chEntry = built.itemGroups.get(chargerResolved.spec.id);
+    if (!chEntry) return;
+    const bayIndex: 1 | 2 = idx === 0 ? 1 : 2;
+    const targetCarRig =
+      vehicleRigs.find((v) => v.bayIndex === bayIndex) ?? vehicleRigs[0];
+    if (!targetCarRig) return;
+
+    const chModel = chEntry.group.children[0];
+    const carModel = targetCarRig.carHolder.children[0];
+
+    const startLocal =
+      (chModel?.userData?.cableAnchorLocal as THREE.Vector3 | undefined)?.clone() ??
+      new THREE.Vector3(0.15, -0.1, 0.09);
+    const endLocal =
+      (carModel?.userData?.chargePortLocal as THREE.Vector3 | undefined)?.clone() ??
+      new THREE.Vector3(0.92, 0.72, -1.25);
+
+    const startWorld = chEntry.group.localToWorld(startLocal.clone());
+    const endWorld = targetCarRig.carHolder.localToWorld(endLocal.clone());
+
+    const fxGroup = new THREE.Group();
+    fxGroup.name = `ev_charging_fx_${chargerResolved.spec.id}`;
     fxGroup.visible = false;
     root.add(fxGroup);
 
@@ -739,10 +790,9 @@ export function createCarHomeFxController(
       bayIndex,
       roomId: chargerResolved.spec.roomId ?? 'garage',
       group: fxGroup,
-      flowMats,
-      dustMat,
-      portRingMat,
-      wallRingMat,
+      startWorld,
+      endWorld,
+      activeBundle: null,
     });
   });
 
@@ -774,14 +824,23 @@ export function createCarHomeFxController(
         const showGuide =
           anyGarageDoorOpen || vState.presence === 'arriving' || vState.presence === 'departing';
         rig.bayGuideGroup.visible = showGuide;
+        const motionDir =
+          (vState.presence === 'departing' ? -1.0 : 1.0) * rig.inwardDotForwardSign;
         for (const gm of rig.bayGuideMats) {
           gm.uniforms.uTime.value = elapsedSec;
-          gm.uniforms.uDirection.value = vState.presence === 'departing' ? -1.0 : 1.0;
+          gm.uniforms.uDirection.value = motionDir;
           gm.uniforms.uIntensity.value = showGuide ? 1.25 : 0;
         }
 
+        // 着色器侧二次安全门禁：逻辑与 3D 物理门板均必须完全闭合（<= 0.5%）才允许呈现座舱预温热流丝
+        const roomDoors = state.garageDoors.filter((gd) => gd.roomId === rig.roomId);
+        const doorsToCheck = roomDoors.length > 0 ? roomDoors : state.garageDoors;
+        const allDoorsClosed = doorsToCheck.every(
+          (gd) =>
+            gd.openPercent <= 0.05 && built.getGarageDoorActualOpenFraction(gd.openingId) <= 0.005
+        );
         const preMode = vState.cabinPrecondition;
-        const showThermal = preMode !== 'off' && vState.presence !== 'away';
+        const showThermal = preMode !== 'off' && vState.presence !== 'away' && allDoorsClosed;
         rig.thermalGroup.visible = showThermal;
         if (showThermal) {
           const isHeat = preMode === 'heating';
@@ -814,7 +873,7 @@ export function createCarHomeFxController(
         rig.roofChargeMat.uniforms.uIntensity.value = isCharging ? 1.18 : 0;
       }
 
-      // 2. 驱动 EV 充电悬链激光能量流丝（断电立即熄灭零残留）
+      // 2. 驱动 EV 充电悬链激光能量流丝（按需挂载，停充立即熄灭并 dispose() 释放 GPU 几何体与着色器）
       for (const chRig of chargerRigs) {
         const chState = state.evChargers.find((c) => c.itemId === chRig.chargerItemId);
         const bayVehicle = state.vehicles.find((v) => v.bayIndex === chRig.bayIndex);
@@ -826,31 +885,49 @@ export function createCarHomeFxController(
         );
         chRig.group.visible = active;
         if (active && chState) {
+          const bundle = mountChargerBundle(chRig);
           const speedScale = Math.max(0.75, Math.min(2.0, chState.powerKw / 7.5));
-          for (let i = 0; i < chRig.flowMats.length; i++) {
-            const fm = chRig.flowMats[i];
+          for (let i = 0; i < bundle.flowMats.length; i++) {
+            const fm = bundle.flowMats[i];
             fm.uniforms.uTime.value = elapsedSec;
             fm.uniforms.uSpeed.value = (i === 0 ? 1.3 : 1.7) * speedScale;
             fm.uniforms.uIntensity.value = i === 0 ? 1.32 : 0.98;
           }
-          chRig.dustMat.uniforms.uTime.value = elapsedSec;
-          chRig.dustMat.uniforms.uOpacity.value = 0.98;
-          chRig.portRingMat.uniforms.uTime.value = elapsedSec;
-          chRig.portRingMat.uniforms.uOpacity.value = 1.0;
-          chRig.wallRingMat.uniforms.uTime.value = elapsedSec;
-          chRig.wallRingMat.uniforms.uOpacity.value = 0.95;
+          bundle.dustMat.uniforms.uTime.value = elapsedSec;
+          bundle.dustMat.uniforms.uOpacity.value = 0.98;
+          bundle.portRingMat.uniforms.uTime.value = elapsedSec;
+          bundle.portRingMat.uniforms.uOpacity.value = 1.0;
+          bundle.wallRingMat.uniforms.uTime.value = elapsedSec;
+          bundle.wallRingMat.uniforms.uOpacity.value = 0.95;
         } else {
-          for (const fm of chRig.flowMats) fm.uniforms.uIntensity.value = 0;
-          chRig.dustMat.uniforms.uOpacity.value = 0;
-          chRig.portRingMat.uniforms.uOpacity.value = 0;
-          chRig.wallRingMat.uniforms.uOpacity.value = 0;
+          releaseChargerBundle(chRig);
         }
       }
     },
     getShaderMaterials() {
-      return [...ownedMats];
+      const live: THREE.ShaderMaterial[] = [...ownedMats];
+      for (const chRig of chargerRigs) {
+        if (chRig.activeBundle) {
+          live.push(...chRig.activeBundle.mats);
+        }
+      }
+      return live;
+    },
+    getActiveGpuResourceCounts() {
+      let geometries = ownedGeos.length;
+      let materials = ownedMats.length;
+      for (const chRig of chargerRigs) {
+        if (chRig.activeBundle) {
+          geometries += chRig.activeBundle.geos.length;
+          materials += chRig.activeBundle.mats.length;
+        }
+      }
+      return { geometries, materials };
     },
     dispose() {
+      for (const chRig of chargerRigs) {
+        releaseChargerBundle(chRig);
+      }
       for (const rig of vehicleRigs) {
         rig.carHolder.remove(rig.headlightConesGroup);
         rig.carHolder.remove(rig.thermalGroup);

@@ -371,6 +371,8 @@ export interface FloorPlanViewportProps {
   onRegisterHeroWake?: (wakeFn: (() => void) | null) => void;
   /** 展厅模式下将未拦截的页面滚轮事件回传宿主实现无缝滚动 */
   onHeroWheel?: (deltaY: number) => void;
+  /** 上报车库门 3D 门板当前真实物理开度（0..100），供引擎侧座舱预温安全门禁实时校验 */
+  onGarageDoorPhysicalOpenChange?: (openingId: string, openPercent: number) => void;
 }
 
 interface ProjectedTag {
@@ -452,6 +454,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   heroProgressRef,
   onRegisterHeroWake,
   onHeroWheel,
+  onGarageDoorPhysicalOpenChange,
 }) => {
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
 
@@ -506,6 +509,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const pauseRafRef = useRef<(() => void) | null>(null);
   const onLoadingProgressRef = useRef(onLoadingProgress);
   onLoadingProgressRef.current = onLoadingProgress;
+  const onGarageDoorPhysicalOpenRef = useRef(onGarageDoorPhysicalOpenChange);
+  onGarageDoorPhysicalOpenRef.current = onGarageDoorPhysicalOpenChange;
   const [glbSwapSeq, setGlbSwapSeq] = useState(0);
   const glbFadeInsRef = useRef<
     Array<{ group: THREE.Group; startMs: number; durationMs: number }>
@@ -1800,6 +1805,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           openingOpenMap.set(gd.openingId, gd.openPercent / 100);
         }
         openingsAnimating = built.syncOpeningStates(openingOpenMap, Math.min(0.28, dt * 8));
+        if (curState.smartState.garageDoors.length > 0 && onGarageDoorPhysicalOpenRef.current) {
+          for (const gd of curState.smartState.garageDoors) {
+            const actualPct = built.getGarageDoorActualOpenFraction(gd.openingId) * 100;
+            onGarageDoorPhysicalOpenRef.current(gd.openingId, actualPct);
+          }
+        }
         vehiclesAnimating = built.syncVehicleStates(curState.smartState.vehicles, dt, false);
         built.syncEvChargerStates(curState.smartState.evChargers, elapsed);
       }

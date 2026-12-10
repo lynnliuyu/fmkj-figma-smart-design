@@ -1321,6 +1321,9 @@ export const App: React.FC = () => {
         onRegisterCaptureSnapshot={(fn) => {
           captureSnapshotRef.current = fn;
         }}
+        onGarageDoorPhysicalOpenChange={(openingId, openPercent) => {
+          engine.reportGarageDoorPhysicalOpenPercent(openingId, openPercent);
+        }}
       />
       {!isHeroEmbed && (
       <SmartControlPanel
