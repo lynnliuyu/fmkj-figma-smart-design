@@ -67,6 +67,26 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: 桌面端 PR 校验
+        if: github.event_name == 'pull_request'
+        run: |
+          changed_files=$(git diff --name-only HEAD^1 HEAD -- desktop/)
+          if [ -z "$changed_files" ]; then
+            exit 0
+          fi
+          cd desktop
+          node --input-type=commonjs <<'NODE'
+          const assert = require('node:assert/strict')
+          const pkg = require('./package.json')
+          const lock = require('./package-lock.json')
+          assert.equal(lock.version, pkg.version, 'package-lock.json 的版本必须与 package.json 一致')
+          assert.equal(lock.packages?.['']?.version, pkg.version, 'lockfile 根软件包版本必须与 package.json 一致')
+          NODE
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
 
       # 自托管工作区是持久化的：先清掉上一轮留下的构建产物与配置改写，
       # 否则 .next 缓存会让「生产构建」这一步变成空跑（实测 18 秒就"成功"）。
