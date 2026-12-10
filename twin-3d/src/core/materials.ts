@@ -65,8 +65,8 @@ interface ThemePalette {
 const PALETTES: Record<StudioTheme, ThemePalette> = {
   night: {
     wallSolid: 0x9c9ea4,
-    wallGlass: 0x5c616b,
-    wallSheen: 0xdce0e8,
+    wallGlass: 0x3b404a,
+    wallSheen: 0x7c8696,
     floor: 0x2d2c2b,
     floorWet: 0x262a30,
     plinth: 0x191a1d,
@@ -490,13 +490,13 @@ export function createWhiteModelMaterials(
     color: p.wallGlass,
     roughness: 0.2,
     metalness: 0.05,
-    clearcoat: initialTheme === 'night' ? 0.36 : 0.72,
-    clearcoatRoughness: 0.14,
-    sheen: initialTheme === 'night' ? 0.22 : 0.5,
+    clearcoat: initialTheme === 'night' ? 0.22 : 0.72,
+    clearcoatRoughness: 0.16,
+    sheen: initialTheme === 'night' ? 0.1 : 0.5,
     sheenColor: new THREE.Color(p.wallSheen),
-    sheenRoughness: 0.34,
+    sheenRoughness: 0.42,
     transparent: true,
-    opacity: 0.48,
+    opacity: initialTheme === 'night' ? 0.4 : 0.48,
     depthWrite: false,
     side: THREE.FrontSide,
     shadowSide: THREE.DoubleSide,
@@ -900,12 +900,12 @@ export function createWhiteModelMaterials(
     tmpWallGlassColor.setHex(palette.wallGlass);
     wallMat.color.copy(tmpWallSolidColor).lerp(tmpWallGlassColor, t);
     wallMat.transparent = isTrans;
-    wallMat.opacity = THREE.MathUtils.lerp(1, isNight ? 0.41 : 0.46, t);
-    wallMat.roughness = THREE.MathUtils.lerp(0.82, isNight ? 0.18 : 0.2, t);
+    wallMat.opacity = THREE.MathUtils.lerp(1, isNight ? 0.4 : 0.46, t);
+    wallMat.roughness = THREE.MathUtils.lerp(0.82, isNight ? 0.22 : 0.2, t);
     wallMat.sheenColor.setHex(palette.wallSheen);
-    wallMat.clearcoat = THREE.MathUtils.lerp(0.08, isNight ? 0.36 : 0.72, t);
-    wallMat.clearcoatRoughness = THREE.MathUtils.lerp(0.45, 0.14, t);
-    wallMat.sheen = THREE.MathUtils.lerp(0, isNight ? 0.22 : 0.5, t);
+    wallMat.clearcoat = THREE.MathUtils.lerp(0.08, isNight ? 0.22 : 0.72, t);
+    wallMat.clearcoatRoughness = THREE.MathUtils.lerp(0.45, isNight ? 0.18 : 0.14, t);
+    wallMat.sheen = THREE.MathUtils.lerp(0, isNight ? 0.1 : 0.5, t);
     wallMat.depthWrite = !isTrans || t < 0.25;
     wallMat.side = THREE.FrontSide;
     wallMat.shadowSide = THREE.DoubleSide;
