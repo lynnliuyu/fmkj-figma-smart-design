@@ -299,8 +299,16 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     }))
     vi.doMock('@payload-config', () => ({ default: {} }))
     vi.doMock('next/link', () => ({
-      default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) =>
-        React.createElement('a', { href, ...rest }, children),
+      default: ({
+        href,
+        children,
+        prefetch: _prefetch,
+        ...rest
+      }: {
+        href: string
+        children: React.ReactNode
+        prefetch?: boolean
+      }) => React.createElement('a', { href, ...rest }, children),
     }))
     vi.doMock('next/image', () => ({
       default: ({ alt, src }: { alt: string; src: string }) =>
@@ -347,8 +355,16 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     vi.doMock('next/navigation', () => ({ redirect }))
     vi.doMock('@payload-config', () => ({ default: {} }))
     vi.doMock('next/link', () => ({
-      default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) =>
-        React.createElement('a', { href, ...rest }, children),
+      default: ({
+        href,
+        children,
+        prefetch: _prefetch,
+        ...rest
+      }: {
+        href: string
+        children: React.ReactNode
+        prefetch?: boolean
+      }) => React.createElement('a', { href, ...rest }, children),
     }))
     vi.doMock('next/image', () => ({
       default: ({ alt, src }: { alt: string; src: string }) =>
@@ -491,8 +507,16 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     vi.doMock('next/navigation', () => ({ redirect }))
     vi.doMock('@payload-config', () => ({ default: {} }))
     vi.doMock('next/link', () => ({
-      default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) =>
-        React.createElement('a', { href, ...rest }, children),
+      default: ({
+        href,
+        children,
+        prefetch: _prefetch,
+        ...rest
+      }: {
+        href: string
+        children: React.ReactNode
+        prefetch?: boolean
+      }) => React.createElement('a', { href, ...rest }, children),
     }))
     vi.doMock('next/image', () => ({
       default: ({ alt, src }: { alt: string; src: string }) =>

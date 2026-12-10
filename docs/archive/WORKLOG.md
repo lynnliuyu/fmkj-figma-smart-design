@@ -42,7 +42,7 @@
 3. Textarea「name 不会进 FormData」→ 错，官方 `htmlName` 会渲染 name
 4. 「P5 删 30 个文件」→ 错，实际能删 10 个
 
-详细评估：`docs/p5-dropdown-menu-assessment.md`、`docs/p5-small-adapters-assessment.md`、`P4-HANDOFF.md` §P5
+详细评估见 [`p5-dropdown-menu-assessment.md`](./p5-dropdown-menu-assessment.md)、[`p5-small-adapters-assessment.md`](./p5-small-adapters-assessment.md) 和 `P4-HANDOFF.md` §P5。
 
 ---
 

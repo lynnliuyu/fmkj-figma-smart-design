@@ -23,9 +23,11 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { checkPublicRoutesAndDocs } from './stakes-public-routes.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const startedAt = performance.now()
+const budgetMs = 30_000
 const useColor = Boolean(process.stdout.isTTY)
 const GREEN = useColor ? '\x1b[32m' : ''
 const RED = useColor ? '\x1b[31m' : ''
@@ -401,8 +403,11 @@ function findRuntimeForbiddenHit(filePath, sourceFile, forbiddenTokens) {
 function runStake(id, label, fn) {
   const t0 = performance.now()
   try {
+    assert(t0 - startedAt < budgetMs, '已超过 30 秒总预算')
     const detail = fn()
-    const elapsed = ((performance.now() - t0) / 1000).toFixed(2)
+    const finishedAt = performance.now()
+    assert(finishedAt - startedAt <= budgetMs, '已超过 30 秒总预算')
+    const elapsed = ((finishedAt - t0) / 1000).toFixed(2)
     console.log(`${GREEN}[PASS]${RESET} ${id} ${label} ${DIM}(${elapsed}s)${RESET}`)
     if (detail) console.log(`       ${DIM}${detail}${RESET}`)
   } catch (err) {
@@ -422,127 +427,15 @@ console.log(
   '=== check:stakes · 核心木桩快检（已安装依赖环境实测约 2–6s，远低于 30s 预算；冷检出前置 pnpm install 另计） ===',
 )
 
-const vitestBin = path.join(ROOT, 'node_modules', '.bin', 'vitest')
+const vitestBin = path.join(ROOT, 'node_modules', 'vitest', 'vitest.mjs')
 if (!fs.existsSync(vitestBin)) {
-  console.error(
-    `${RED}[FAIL] 缺少本地依赖 node_modules/.bin/vitest。已安装依赖环境约 2–6s；冷检出需先执行 pnpm install。${RESET}`,
-  )
+  console.error(`${RED}[FAIL] 缺少本地 Vitest。冷检出请先执行 pnpm install。${RESET}`)
   process.exit(1)
 }
 
-// Stake 1: 路由结构、根目录活文档数量、全仓活文档断链巡检（0 白名单）与资产预算
-runStake('Stake-1', '公开核心路由、退役壳、全仓活文档断链与资产预算', () => {
-  const requiredRoutes = [
-    'src/app/(frontend)/page.tsx',
-    'src/app/(frontend)/demo/page.tsx',
-    'src/app/(frontend)/express/page.tsx',
-    'src/app/(frontend)/catalog/page.tsx',
-    'src/app/(frontend)/download/page.tsx',
-    'src/app/(frontend)/share/[token]/page.tsx',
-    'src/app/(frontend)/go/p/[id]/route.ts',
-  ]
-  for (const route of requiredRoutes) {
-    assert(fs.existsSync(path.join(ROOT, route)), `缺少关键公开路由文件：${route}`)
-  }
-
-  const retiredRoutes = [
-    'src/app/(frontend)/templates/page.tsx',
-    'src/app/(frontend)/templates/[slug]/page.tsx',
-    'src/app/(frontend)/docs/page.tsx',
-    'src/app/(frontend)/showcase/page.tsx',
-    'src/app/(frontend)/brand/page.tsx',
-  ]
-  for (const route of retiredRoutes) {
-    const abs = path.join(ROOT, route)
-    assert(fs.existsSync(abs), `退役路由重定向壳丢失：${route}`)
-    const src = fs.readFileSync(abs, 'utf8')
-    const lineCount = src.trim().split('\n').length
-    assert(lineCount <= 40, `退役路由壳体膨胀超限（${lineCount} > 40 行）：${route}`)
-    assert(/permanentRedirect|redirect/.test(src), `退役路由未执行重定向：${route}`)
-  }
-
-  const rootMd = fs
-    .readdirSync(ROOT, { withFileTypes: true })
-    .filter((d) => d.isFile() && d.name.endsWith('.md'))
-  assert(
-    rootMd.length <= 5,
-    `根目录活文档超出上限（${rootMd.length} > 5）：${rootMd.map((d) => d.name).join(', ')}`,
-  )
-
-  const archivedNames = [
-    'ARCHITECTURE-MAP.md',
-    'ASTRYX-MIGRATION.md',
-    'ASTRYX-P4-NOTES.md',
-    'AUTOMATION-TEAM.md',
-    'B-PLAN-HANDOFF.md',
-    'DESIGN.md',
-    'HEARTBEAT.md',
-    'INFRA-MAP.md',
-    'LOCAL-DEV.md',
-    'P4-HANDOFF.md',
-    'PHASES.md',
-    'PLAN-CANVAS.md',
-    'PLAN-GRAPH.md',
-    'PLAN-MAP.md',
-    'PLAN.md',
-    'PRODUCT.md',
-    'WORKLOG.md',
-  ]
-  const escapedNames = archivedNames.map((n) => n.replace('.', '\\.')).join('|')
-  const staleLinkRe = new RegExp(
-    `(?<!docs/archive/)(?<!docs/)(?:^|[^\\w/.-])(${escapedNames})(?![\\w-])`,
-  )
-
-  const liveFiles = [
-    'AGENTS.md',
-    'CLAUDE.md',
-    'GEMINI.md',
-    'README.md',
-    'PROJECT-ARCHITECTURE.md',
-    'docs/LOCAL-DEV.md',
-    ...walkFiles(path.join(ROOT, '.claude'), (f) => f.endsWith('.md')).map(rel),
-    ...walkFiles(
-      path.join(ROOT, 'scripts'),
-      (f) => /\.(sh|mjs|ts|py)$/.test(f) && rel(f) !== 'scripts/check-stakes.mjs',
-    ).map(rel),
-    ...walkFiles(
-      path.join(ROOT, 'src'),
-      (f) => /\.(ts|tsx|css|mjs)$/.test(f) && !/\.test\.(ts|tsx)$/.test(f),
-    ).map(rel),
-    ...walkFiles(
-      path.join(ROOT, 'desktop'),
-      (f) => /\.(js|ts|tsx|css|md)$/.test(f),
-      (_dir, name) => name === 'node_modules' || name === 'dist' || name === 'out',
-    ).map(rel),
-  ]
-
-  for (const relPath of liveFiles) {
-    const abs = path.join(ROOT, relPath)
-    if (!fs.existsSync(abs)) continue
-    const lines = fs.readFileSync(abs, 'utf8').split('\n')
-    for (let i = 0; i < lines.length; i += 1) {
-      const m = lines[i].match(staleLinkRe)
-      assert(
-        !m,
-        `活文档/源码/脚本出现指向已归档根目录旧文件的断链 "${m?.[1]}"：${relPath}:${i + 1}`,
-      )
-    }
-  }
-
-  const publicMb = dirSizeBytes(path.join(ROOT, 'public')) / (1024 * 1024)
-  assert(publicMb <= 40, `public/ 资产总体积超 40 MiB 预算：${publicMb.toFixed(2)} MiB`)
-
-  const twin3dPublicDir = path.join(ROOT, 'public/twin-3d')
-  const twin3dFiles = walkFiles(twin3dPublicDir)
-  let twin3dStatus = 'twin3d=unbuilt(gitignored)'
-  if (twin3dFiles.length > 0) {
-    const twin3dMb = dirSizeBytes(twin3dPublicDir) / (1024 * 1024)
-    assert(twin3dMb <= 8, `public/twin-3d/ 体积超 8 MiB 预算：${twin3dMb.toFixed(2)} MiB`)
-    twin3dStatus = `twin3d=${twin3dMb.toFixed(2)}MiB`
-  }
-
-  return `rootMd=${rootMd.length}/5, liveFiles=${liveFiles.length} clean (0 broken links, 0 allowlist), public=${publicMb.toFixed(1)}MiB, ${twin3dStatus}`
-})
+runStake('Stake-1', '公开核心路由、退役壳、活文档断链与资产预算', () =>
+  checkPublicRoutesAndDocs({ root: ROOT, walkFiles, rel, dirSizeBytes, assert }),
+)
 
 // Stake 2: Layer 1 静态 AST 默认拒绝边界（默认包含全部 src/app 排除明确私有前缀 + proxy + landing，仅许可顶部唯一服务端短表）
 runStake('Stake-2', 'AST 默认拒绝公开出站边界 + /go/p/[id] 隐私头护栏', () => {
@@ -1122,11 +1015,21 @@ runStake('Stake-4', '运行时默认拒绝键白名单 + 金丝雀零泄露 + �
     'src/app/(frontend)/(workspace)/products/product-catalog.test.tsx',
   ]
 
-  execFileSync('pnpm', ['exec', 'vitest', 'run', ...stakeTests], {
-    cwd: ROOT,
-    stdio: 'pipe',
-    encoding: 'utf8',
-  })
+  const remainingMs = Math.floor(budgetMs - (performance.now() - startedAt))
+  assert(remainingMs > 0, '已超过 30 秒总预算')
+  try {
+    execFileSync(process.execPath, [vitestBin, 'run', ...stakeTests], {
+      cwd: ROOT,
+      stdio: 'pipe',
+      encoding: 'utf8',
+      timeout: remainingMs,
+      killSignal: 'SIGKILL',
+    })
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT') throw new Error('运行时回归超出 30 秒总预算')
+    const output = [error.stdout, error.stderr].filter(Boolean).join('\n').trim()
+    throw new Error(output || '运行时回归执行失败', { cause: error })
+  }
 
   return `runtime default-deny + canary guard & targeted=${stakeTests.length} suites passed`
 })

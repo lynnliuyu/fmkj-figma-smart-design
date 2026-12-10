@@ -8,8 +8,14 @@ vi.mock('next/image', () => ({
 }))
 
 vi.mock('next/link', () => ({
-  default: ({ href, children, ...rest }: Record<string, unknown> & { href: string }) =>
-    React.createElement('a', { href, ...rest }, children as React.ReactNode),
+  default: ({
+    href,
+    children,
+    prefetch: _prefetch,
+    ...rest
+  }: Record<string, unknown> & {
+    href: string
+  }) => React.createElement('a', { href, ...rest }, children as React.ReactNode),
 }))
 
 import { LandingFooter } from './landing-chrome'

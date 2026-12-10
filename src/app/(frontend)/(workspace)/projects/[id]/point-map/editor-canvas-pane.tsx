@@ -1,0 +1,315 @@
+import { AlertTriangle, ImagePlus, Info, Wand2, X } from 'lucide-react'
+import { Button } from '@astryxdesign/core/Button'
+import { IconButton } from '@astryxdesign/core/IconButton'
+import { BoardCanvas, type CanvasContext } from '@/board/canvas/board-canvas'
+import type { useBoardHistory } from '@/board/core/history'
+import type {
+  BoardFile,
+  BoardTool,
+  Box,
+  SheetObj,
+  SymbolTemplate,
+  Vec,
+  Viewport,
+  BoardDoc,
+  ViewSettings,
+} from '@/board/core/types'
+import type { Size } from '@/board/core/viewport'
+import { decodeScene } from '@/board/packs/smart-home/codec'
+import { areaTypeLabel } from '@/lib/area-types'
+import type { ProjectDefaults } from '@/lib/point-map-items'
+import { DRAG_TYPE, PointMapContextMenu, type CanvasContextMenuTarget } from './editor-panels'
+import { smartHomePack as pack } from '@/board/packs/smart-home'
+import type { Dispatch, SetStateAction } from 'react'
+import type { ShowToastFn } from '@astryxdesign/core/Toast'
+import type { SheetBackdropMeta } from '@/lib/floorplan-backdrop'
+import type { BoardSnapshot, Draft } from './editor-model'
+import { deviceTpl, draftKey } from './editor-model'
+
+type Props = {
+  doc: BoardDoc
+  files: Record<string, BoardFile>
+  view: ViewSettings
+  viewport: Viewport
+  setViewport: (v: Viewport, user?: boolean) => void
+  onSize: (s: Size) => void
+  tool: BoardTool
+  armed: SymbolTemplate | null
+  selection: Set<string>
+  setSelection: Dispatch<SetStateAction<Set<string>>>
+  setCtxMenu: Dispatch<SetStateAction<CanvasContextMenuTarget | null>>
+  hidden: Set<string>
+  readOnly: boolean
+  mounted: boolean
+  resolvedTheme: string | undefined
+  ready: boolean
+  activeSheetId: string | null
+  commit: ReturnType<typeof useBoardHistory>['commit']
+  placePoint: (tpl: SymbolTemplate, at: Vec) => void
+  createAreaBox: (box: Box, poly?: Vec[]) => void
+  onCalibrateLine: (sheet: SheetObj, a: Vec, b: Vec) => void
+  startCalibrate: () => void
+  onContextMenu: ({ hit, scene, local, wrap }: CanvasContext) => void
+  onDrop: (data: string, at: Vec) => void
+  productImage: (id: string) => string | null
+  defaults: ProjectDefaults
+  armedLabel: string
+  setArmed: Dispatch<SetStateAction<SymbolTemplate | null>>
+  setTool: Dispatch<SetStateAction<BoardTool>>
+  standardizeBannerSheet: { sheetId: string; name: string } | null
+  activeSheet: SheetObj | null
+  activeBackdrop: SheetBackdropMeta | null
+  standardizeCost: number
+  openStandardizeConfirm: (sheetId: string) => void
+  setStandardizeBannerSheet: Dispatch<SetStateAction<{ sheetId: string; name: string } | null>>
+  ctxMenu: CanvasContextMenuTarget | null
+  updatePointType: (pointId: string, newType: string) => void
+  duplicate: (ids: string[]) => void
+  removeIds: (ids: Iterable<string>) => void
+  updateArea: (areaId: string, patch: { name?: string; areaType?: string }) => void
+  addAreaAt: (cx: number, cy: number, areaType?: string) => void
+  fitSheet: (sheetId: string | null, animate?: boolean) => void
+  draft: Draft | null
+  serverUpdatedAt: string | null
+  setFiles: Dispatch<SetStateAction<Record<string, BoardFile>>>
+  setDraft: Dispatch<SetStateAction<Draft | null>>
+  showToast: ShowToastFn
+  projectId: string
+  notices: string[]
+  missingSheets: number
+  setNotices: Dispatch<SetStateAction<string[]>>
+  snap: BoardSnapshot
+  dwgEnabled: boolean
+  aiCopilot: boolean
+}
+
+export function PointMapCanvasPane({
+  doc,
+  files,
+  view,
+  viewport,
+  setViewport,
+  onSize,
+  tool,
+  armed,
+  selection,
+  setSelection,
+  setCtxMenu,
+  hidden,
+  readOnly,
+  mounted,
+  resolvedTheme,
+  ready,
+  activeSheetId,
+  commit,
+  placePoint,
+  createAreaBox,
+  onCalibrateLine,
+  startCalibrate,
+  onContextMenu,
+  onDrop,
+  productImage,
+  defaults,
+  armedLabel,
+  setArmed,
+  setTool,
+  standardizeBannerSheet,
+  activeSheet,
+  activeBackdrop,
+  standardizeCost,
+  openStandardizeConfirm,
+  setStandardizeBannerSheet,
+  ctxMenu,
+  updatePointType,
+  duplicate,
+  removeIds,
+  updateArea,
+  addAreaAt,
+  fitSheet,
+  draft,
+  serverUpdatedAt,
+  setFiles,
+  setDraft,
+  showToast,
+  projectId,
+  notices,
+  missingSheets,
+  setNotices,
+  snap,
+  dwgEnabled,
+  aiCopilot,
+}: Props) {
+  return (
+    <>
+      {/* 中央主视野：户型图画布 */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="point-map-canvas relative min-h-0 flex-1">
+          <BoardCanvas
+            doc={doc}
+            files={files}
+            pack={pack}
+            view={view}
+            viewport={viewport}
+            onViewport={setViewport}
+            onSize={onSize}
+            tool={tool}
+            armed={armed}
+            selection={selection}
+            onSelection={(ids) => {
+              setSelection(ids)
+              setCtxMenu(null)
+            }}
+            hidden={hidden}
+            readOnly={readOnly}
+            dark={mounted && resolvedTheme === 'dark'}
+            ready={ready}
+            activeSheetId={activeSheetId}
+            onCommit={commit}
+            onPlace={(at) => armed && placePoint(armed, at)}
+            onCreateArea={createAreaBox}
+            onCalibrateLine={onCalibrateLine}
+            onCalibrateRequest={readOnly ? undefined : startCalibrate}
+            onContextMenu={onContextMenu}
+            dropType={DRAG_TYPE}
+            onDrop={onDrop}
+            productImage={productImage}
+            defaults={defaults}
+          />
+          {armed || tool === 'area' || tool === 'calibrate' ? (
+            <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-primary/30 bg-background/95 px-3 py-1.5 text-xs shadow-sm">
+              {armed
+                ? `点击图纸放置「${armedLabel}」，右键或 Esc 结束`
+                : tool === 'area'
+                  ? '点击房间拐角描出轮廓，点回起点或双击完成；直接拖动画矩形'
+                  : '沿已知长度拖一条线（按住 Shift 水平 / 垂直）'}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2"
+                onClick={() => {
+                  setArmed(null)
+                  setTool('select')
+                }}
+                label="结束"
+              />
+            </div>
+          ) : !readOnly &&
+            standardizeBannerSheet &&
+            activeSheet &&
+            activeSheet.sheetId === standardizeBannerSheet.sheetId &&
+            !activeBackdrop?.standardizedImageUrl ? (
+            <div
+              data-slot="point-map-standardize-banner"
+              className="liquid-glass absolute top-3 left-1/2 z-10 flex w-max max-w-[min(42rem,calc(100%-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-primary/25 px-3.5 py-2 text-xs shadow-lg"
+            >
+              <Wand2 className="size-3.5 shrink-0 text-primary" />
+              <span className="text-foreground">
+                已添加「{standardizeBannerSheet.name}」，建议一键「规范复刻（{standardizeCost}{' '}
+                积分）」转为设计院标准建筑白底图，原图永久保留可随时切回
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  data-slot="point-map-standardize-banner-cta"
+                  size="sm"
+                  onClick={() => openStandardizeConfirm(standardizeBannerSheet.sheetId)}
+                  label={`立即复刻（${standardizeCost} 积分）`}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setStandardizeBannerSheet(null)}
+                  label="暂不"
+                />
+              </div>
+            </div>
+          ) : null}
+          {ctxMenu ? (
+            <PointMapContextMenu
+              target={ctxMenu}
+              onClose={() => setCtxMenu(null)}
+              onChangePointType={(pointId, dt) => updatePointType(pointId, dt)}
+              onDuplicatePoint={(pointId) => duplicate([pointId])}
+              onArmType={(dt) => setArmed(deviceTpl(dt))}
+              onDeletePoint={(pointId) => removeIds([pointId])}
+              onChangeAreaType={(areaId, areaType) =>
+                updateArea(areaId, { areaType, name: areaTypeLabel(areaType) })
+              }
+              onDeleteArea={(areaId) => removeIds([areaId])}
+              onAddAreaAt={(sx, sy) => addAreaAt(sx, sy)}
+              onFitSheet={() => fitSheet(activeSheetId)}
+            />
+          ) : null}
+          {draft ? (
+            <div className="liquid-glass absolute top-16 left-1/2 z-10 flex max-w-xl -translate-x-1/2 items-center gap-2 rounded-2xl border border-primary/25 px-3.5 py-2 text-xs shadow-md">
+              <Info className="size-4 shrink-0 text-primary" />
+              <span>
+                发现 {new Date(draft.at).toLocaleString('zh-CN')} 未保存的本地草稿
+                {draft.base !== serverUpdatedAt ? '。项目已有较新版本，恢复会替换当前画布。' : ''}
+              </span>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const r = decodeScene(draft.scene)
+                  setFiles((f) => ({ ...f, ...draft.scene.files }))
+                  commit(r)
+                  setDraft(null)
+                  showToast({ body: '已恢复本地草稿，确认无误后保存' })
+                }}
+                label="恢复"
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  localStorage.removeItem(draftKey(projectId))
+                  setDraft(null)
+                }}
+                label="丢弃"
+              />
+            </div>
+          ) : notices.length || missingSheets ? (
+            <div className="liquid-glass absolute top-16 left-1/2 z-10 flex max-w-xl -translate-x-1/2 items-start gap-2 rounded-2xl border border-warning/30 px-3.5 py-2 text-xs shadow-md">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+              <div className="space-y-0.5">
+                {(notices.length
+                  ? notices
+                  : [`有 ${missingSheets} 张图纸的图片丢失，请删除后重新添加`]
+                ).map((n) => (
+                  <p key={n}>{n}</p>
+                ))}
+              </div>
+              <IconButton
+                variant="ghost"
+
+                aria-label="关闭提示"
+                onClick={() => setNotices([])}
+                label="关闭提示"
+                icon={<X />}
+                size="sm"
+              />
+            </div>
+          ) : null}
+          {ready && !snap.sheets.length && !readOnly ? (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+              <div className="flex max-w-sm flex-col items-center gap-3 rounded-xl border border-dashed border-border-strong bg-background/95 p-6 text-center shadow-xs">
+                <ImagePlus className="size-8 text-primary" />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold">先添加户型图</p>
+                  <p className="text-xs text-muted-foreground">
+                    点顶部的「上传户型图」添加 PNG / JPG 户型图
+                    {dwgEnabled ? '，或从旁边的箭头导入 DWG 图纸' : ''}，会自动裁切适配标准图纸。
+                  </p>
+                  {aiCopilot && (
+                    <p className="text-xs text-muted-foreground">
+                      也可以按 ⌘I 打开右侧 AI 副驾助手。
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </>
+  )
+}
