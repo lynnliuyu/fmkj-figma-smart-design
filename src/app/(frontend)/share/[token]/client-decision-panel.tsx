@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils'
 
 import { submitIntent } from './actions'
 import { SignaturePad } from './signature-pad'
+import { PENDING_QUOTE_PRICE, PENDING_QUOTE_PRICE_NOTE } from '@/lib/quotes'
 
 export type CompareLine = {
   itemId: string
@@ -34,6 +35,7 @@ export type CompareLine = {
   unit: string
   qty: number
   amount: number
+  pendingPrice?: boolean
   brandName: string | null
   productId?: string | null
   hasJdLink?: boolean
@@ -100,12 +102,12 @@ export function ClientDecisionPanel({
     const order: { key: string; name: string }[] = []
     for (const q of quotes)
       for (const l of q.lines)
-        if (!order.some((c) => c.key === l.category))
+        if (!l.pendingPrice && !order.some((c) => c.key === l.category))
           order.push({ key: l.category, name: l.categoryName })
     return order.map((c) => ({
       ...c,
       cells: quotes.map((q) => {
-        const ls = q.lines.filter((l) => l.category === c.key)
+        const ls = q.lines.filter((l) => !l.pendingPrice && l.category === c.key)
         return {
           qty: ls.reduce((s, l) => s + l.qty, 0),
           amount: ls.reduce((s, l) => s + l.amount, 0),
@@ -115,6 +117,11 @@ export function ClientDecisionPanel({
   }, [quotes])
 
   if (!selected) return null
+  const pendingPriceLines = selected.lines.filter((line) => line.pendingPrice)
+  const selectedLines = selected.lines
+    .filter((line) => !line.pendingPrice)
+    .concat(pendingPriceLines)
+  const comparisonHasPendingPrices = quotes.some((q) => q.lines.some((line) => line.pendingPrice))
 
   const toggleLine = (itemId: string) =>
     setDeferred((d) => {
@@ -204,7 +211,11 @@ export function ClientDecisionPanel({
                       </span>
                       <span className="mt-1 block text-xs text-muted-foreground">
                         {q.lines.length} 项设备 ·{' '}
-                        {diff > 0 ? `比最低方案多 ${money(diff)}` : '价格最低'}
+                        {comparisonHasPendingPrices
+                          ? '已定价合计'
+                          : diff > 0
+                            ? `比最低方案多 ${money(diff)}`
+                            : '价格最低'}
                       </span>
                     </span>
                   </SelectableCard>
@@ -269,9 +280,21 @@ export function ClientDecisionPanel({
                         </TableRow>
                       )
                     })}
+                    {comparisonHasPendingPrices ? (
+                      <TableRow>
+                        <TableCell scope="row" className="px-5 py-3 text-left">
+                          {PENDING_QUOTE_PRICE}
+                        </TableCell>
+                        {quotes.map((q) => (
+                          <TableCell key={q.id} className="px-4 py-3 text-right">
+                            {q.lines.filter((line) => line.pendingPrice).length || '—'}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ) : null}
                     <TableRow className="bg-muted/30 font-medium">
                       <TableCell scope="row" className="px-5 py-3 text-left">
-                        合计（含服务费与优惠）
+                        {comparisonHasPendingPrices ? '已定价合计' : '合计（含服务费与优惠）'}
                       </TableCell>
                       {quotes.map((q) => (
                         <TableCell
@@ -301,7 +324,7 @@ export function ClientDecisionPanel({
               </span>
             </div>
             <ul className="max-h-[32rem] divide-y overflow-y-auto">
-              {selected.lines.map((l) => {
+              {selectedLines.map((l) => {
                 const off = deferredSet.has(l.itemId)
                 return (
                   <li
@@ -344,7 +367,7 @@ export function ClientDecisionPanel({
                           off && 'text-muted-foreground line-through',
                         )}
                       >
-                        {money(l.amount)}
+                        {l.pendingPrice ? PENDING_QUOTE_PRICE : money(l.amount)}
                       </span>
                     </label>
                     {l.productId && l.hasJdLink ? (
@@ -361,6 +384,11 @@ export function ClientDecisionPanel({
                 )
               })}
             </ul>
+            {pendingPriceLines.length ? (
+              <p className="border-t px-5 py-3 text-xs text-muted-foreground">
+                {PENDING_QUOTE_PRICE_NOTE}
+              </p>
+            ) : null}
             {selected.feeTotal || selected.discount ? (
               <div className="space-y-1 border-t bg-muted/30 px-5 py-3 text-xs text-muted-foreground">
                 {selected.feeTotal ? (

@@ -204,6 +204,48 @@ describe('添加 / 更换产品时复制短名', () => {
   })
 })
 
+it('将待定价行单列，保留零元赠品和历史有效快照', async () => {
+  const paid = newQuoteLine(product({ price: 129 }))
+  const gift = {
+    ...newQuoteLine(product({ id: 'gift', name: '配套赠品', price: 0 })),
+    product: null,
+  }
+  const pending = {
+    ...newQuoteLine(
+      product({ id: 'deleted', name: '已删除产品（OLD-1）', sku: 'OLD-1', price: 0 }),
+    ),
+    quantity: 3,
+    product: null,
+    pendingPrice: true,
+  }
+  await mount(
+    <QuoteEditor
+      quote={{
+        id: 'q-pending',
+        title: '历史报价',
+        status: 'draft',
+        discount: 0,
+        notes: '',
+        items: [{ ...paid, product: null }, gift, pending],
+        fees: [],
+      }}
+      project={{ id: 'p-1', name: '示例项目', customerName: '' }}
+      products={[]}
+      readOnly
+    />,
+  )
+
+  const pendingSection = container.querySelector('section[aria-label="待定价"]')
+  expect(pendingSection?.textContent).toContain('已删除产品（OLD-1）')
+  expect(pendingSection?.textContent).toContain('3个')
+  expect(pendingSection?.textContent).toContain('待定价设备未计入已定价合计')
+  expect(pendingSection?.textContent).not.toContain('¥0.00')
+  expect(container.querySelector('tbody')?.textContent).toContain('配套赠品')
+  expect(container.querySelector('tbody')?.textContent).toContain('¥0.00')
+  expect(container.querySelector('tbody')?.textContent).not.toContain('OLD-1')
+  expect(container.querySelector('tfoot')?.textContent).toContain('¥129.00')
+})
+
 describe('只保留定价与报价改单价保存（#349）', () => {
   it('界面不展示内部成本、毛利、底线价、让利或防窥开关', async () => {
     await mount(

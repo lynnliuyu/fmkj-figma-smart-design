@@ -23,6 +23,20 @@ export function requiresManualQuotePrice(product?: { status?: string; tags?: str
 export const isPositiveQuotePrice = (price: unknown) =>
   typeof price === 'number' && Number.isFinite(price) && price > 0
 
+export const PENDING_QUOTE_PRICE = '待定价'
+export const PENDING_QUOTE_PRICE_NOTE = '待定价设备未计入已定价合计。'
+
+export function isPendingQuotePrice(
+  row: { name?: unknown; sku?: unknown; price?: unknown },
+  hasCatalogProduct: boolean,
+) {
+  if (hasCatalogProduct) return false
+  if (typeof row.price !== 'number' || !Number.isFinite(row.price) || row.price < 0) return true
+  const sku = typeof row.sku === 'string' ? row.sku.trim() : ''
+  const fallbackName = (sku ? `已删除产品（${sku}）` : '已删除产品').slice(0, 200)
+  return row.price === 0 && row.name === fallbackName
+}
+
 export type QuoteLine = { price?: number | null; quantity?: number | null }
 export type QuoteFee = { amount?: number | null }
 

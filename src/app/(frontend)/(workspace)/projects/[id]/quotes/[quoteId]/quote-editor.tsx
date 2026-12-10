@@ -61,6 +61,7 @@ import { registerLeaveGuard } from '@/lib/leave-guard'
 import { inferScopeFromTitle, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
 import type { StoredScene } from '@/lib/point-scene'
 import { buildQuoteFloorGroups } from '@/lib/quote-areas'
+import { PendingQuotePrices } from '@/components/pending-quote-prices'
 import {
   isPositiveQuotePrice,
   QUOTE_STATUSES,
@@ -105,6 +106,7 @@ type Line = {
   unit: string
   price: number
   quantity: number
+  pendingPrice?: boolean
 }
 type Fee = { key: string; name: string; amount: number }
 type QuoteState = {
@@ -172,6 +174,7 @@ export function swapQuoteLine(l: Line, p: ProductOption): Line {
     sku: p.sku,
     unit: p.unit,
     price: p.price,
+    pendingPrice: false,
     rev: (l.rev ?? 0) + 1,
   }
 }
@@ -196,6 +199,7 @@ function EditableNumber({
   label,
   disabled,
   manualPrice = false,
+  commitOnBlur = false,
   className = 'w-24',
 }: {
   value: number
@@ -203,6 +207,7 @@ function EditableNumber({
   label: string
   disabled?: boolean
   manualPrice?: boolean
+  commitOnBlur?: boolean
   className?: string
 }) {
   const displayValue = manualPrice && value === 0 ? '' : String(value)
@@ -226,9 +231,20 @@ function EditableNumber({
         setFocused(true)
         setText(displayValue)
       }}
-      onBlur={() => setFocused(false)}
+      onBlur={() => {
+        setFocused(false)
+        if (commitOnBlur) onChange(toNum(text))
+      }}
+      onKeyDown={
+        commitOnBlur
+          ? (event) => {
+              if (event.key === 'Enter') event.currentTarget.blur()
+            }
+          : undefined
+      }
       onChange={(e) => {
         setText(e.target.value)
+        if (commitOnBlur) return
         const n = toNum(e.target.value)
         if (manualPrice) onChange(isPositiveQuotePrice(n) ? n : 0)
         else if (Number.isFinite(n) && n >= 0) onChange(n)
@@ -281,9 +297,11 @@ export function QuoteEditor({
     setSelectedKeys(new Set())
   }, [initial])
 
+  const pricedItems = useMemo(() => quote.items.filter((line) => !line.pendingPrice), [quote.items])
+  const pendingPriceItems = quote.items.filter((line) => line.pendingPrice)
   const floorGroups = useMemo(
-    () => buildQuoteFloorGroups(projectScene, projectDefaults, products, quote.items),
-    [projectScene, projectDefaults, products, quote.items],
+    () => buildQuoteFloorGroups(projectScene, projectDefaults, products, pricedItems),
+    [projectScene, projectDefaults, products, pricedItems],
   )
   const [viewMode, setViewMode] = useState<'floors' | 'summary'>('summary')
   const [planMode, setPlanMode] = useState<'symbol' | 'product' | 'hide'>('symbol')
@@ -409,20 +427,20 @@ export function QuoteEditor({
     }
   }
 
-  const totals = useMemo(() => quoteTotals(quote.items, quote.fees, quote.discount), [quote])
+  const totals = quoteTotals(pricedItems, quote.fees, quote.discount)
   const totalQuantity = useMemo(
     () => quote.items.reduce((sum, l) => sum + (l.quantity || 0), 0),
     [quote.items],
   )
   const filteredItems = useMemo(() => {
     const q = lineQuery.trim().toLowerCase()
-    if (!q) return quote.items
-    return quote.items.filter((l) =>
+    if (!q) return pricedItems
+    return pricedItems.filter((l) =>
       `${l.name} ${l.shortName} ${l.sku} ${l.deviceType ? deviceTypeLabel(l.deviceType) : ''}`
         .toLowerCase()
         .includes(q),
     )
-  }, [quote.items, lineQuery])
+  }, [pricedItems, lineQuery])
   const activeSelectedKeys = useMemo(
     () => new Set([...selectedKeys].filter((k) => quote.items.some((l) => l.key === k))),
     [selectedKeys, quote.items],
@@ -631,6 +649,7 @@ export function QuoteEditor({
     label: string,
     className = 'w-24',
     manualPrice = false,
+    commitOnBlur = false,
   ) => (
     <EditableNumber
       value={value}
@@ -638,6 +657,7 @@ export function QuoteEditor({
       label={label}
       disabled={readOnly}
       manualPrice={manualPrice}
+      commitOnBlur={commitOnBlur}
       className={cn('h-8', className)}
     />
   )
@@ -821,7 +841,9 @@ export function QuoteEditor({
             </div>
           </div>
           <div className="bg-subtle px-4 py-3 sm:px-5">
-            <div className="text-xs font-medium text-muted-foreground">报价总额</div>
+            <div className="text-xs font-medium text-muted-foreground">
+              {pendingPriceItems.length ? '已定价合计' : '报价总额'}
+            </div>
             <div className="mt-0.5 text-xl font-semibold tracking-tight text-foreground tabular-nums">
               {yuan(totals.total)}
             </div>
@@ -972,7 +994,7 @@ export function QuoteEditor({
               </div>
             ) : null}
             {/* 整单汇总模式下的实时筛选框（IBM Carbon Table Search） */}
-            {viewMode === 'summary' && quote.items.length > 0 ? (
+            {viewMode === 'summary' && pricedItems.length > 0 ? (
               <div className="relative w-48 sm:w-56">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <TextInput
@@ -1068,7 +1090,7 @@ export function QuoteEditor({
             <p className="px-6 py-10 text-center text-sm text-muted-foreground">
               还没有产品。可以在点位图里放置设备后重新生成，或点击「添加产品」。
             </p>
-          ) : viewMode === 'floors' && floorGroups.length > 0 ? (
+          ) : !pricedItems.length ? null : viewMode === 'floors' && floorGroups.length > 0 ? (
             <div className="divide-y">
               {floorGroups.map((floor) => (
                 <div key={floor.sheetId} className="space-y-3 p-4 md:p-6">
@@ -1567,6 +1589,50 @@ export function QuoteEditor({
               </div>
             </>
           )}
+          <PendingQuotePrices
+            className="border-t px-5 py-4 text-sm"
+            lines={pendingPriceItems.map((line) => ({
+              ...line,
+              controls: readOnly ? null : (
+                <>
+                  {numInput(
+                    0,
+                    (price) => {
+                      if (isPositiveQuotePrice(price))
+                        updateLine(line.key, { price, pendingPrice: false })
+                    },
+                    `${line.name} 单价`,
+                    'w-24',
+                    true,
+                    true,
+                  )}
+                  {numInput(
+                    line.quantity,
+                    (quantity) => updateLine(line.key, { quantity }),
+                    `${line.name} 数量`,
+                    'w-16',
+                  )}
+                  {line.deviceType ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSwapKey(line.key)}
+                      label="更换型号"
+                    />
+                  ) : null}
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    icon={<Trash2 />}
+                    label={`删除 ${line.name}`}
+                    onClick={() =>
+                      update({ items: quote.items.filter((item) => item.key !== line.key) })
+                    }
+                  />
+                </>
+              ),
+            }))}
+          />
         </div>
       </AstryxCard>
 

@@ -25,6 +25,7 @@ import type { CompanyInfo } from '@/lib/cached-data'
 import { DEFAULT_PAYMENTS, paymentAmounts, rmbUpper } from '@/lib/contracts'
 import { categoryOfType, DEVICE_CATEGORIES, deviceTypeOf } from '@/lib/device-types'
 import type { LandingShowcase, ShowcaseQuote } from '@/lib/landing-showcase'
+import { PendingQuotePrices } from '@/components/pending-quote-prices'
 import { quoteShortTitle } from '@/lib/project-name'
 import { yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
@@ -269,6 +270,7 @@ function QuoteSheet({
   // 按楼层与房间统计（用于分区版、预算概览）
   const floors = useMemo(() => {
     const lineByType = new Map(quote.lines.map((l) => [l.type, l]))
+    const pendingTypes = new Set(quote.pendingPriceLines?.map((line) => line.type))
     return data.sheets.map((sh) => {
       const roomMap = new Map<
         string,
@@ -291,6 +293,8 @@ function QuoteSheet({
         }
       >()
       for (const pt of sh.points) {
+        const line = lineByType.get(pt.type)
+        if (!line && pendingTypes.has(pt.type)) continue
         const roomName = pt.room || '公共区域'
         let r = roomMap.get(roomName)
         if (!r) {
@@ -298,7 +302,6 @@ function QuoteSheet({
           roomMap.set(roomName, r)
         }
         r.pointCount += 1
-        const line = lineByType.get(pt.type)
         const price = line?.price ?? 0
         r.subtotal += price
         const existing = r.lines.get(pt.type)
@@ -327,7 +330,7 @@ function QuoteSheet({
         subtotal: rooms.reduce((s, r) => s + r.subtotal, 0),
       }
     })
-  }, [data.sheets, quote.lines])
+  }, [data.sheets, quote.lines, quote.pendingPriceLines])
 
   const feeTotal = quote.fees.reduce((s, f) => s + f.amount, 0)
   const mobileRows = expanded ? quote.lines.length : 6
@@ -532,7 +535,9 @@ function QuoteSheet({
             <div className="space-y-5">
               <section className="grid grid-cols-1 items-end gap-4 rounded-doc border border-doc-rule p-4 sm:grid-cols-[1fr_auto]">
                 <div>
-                  <div className="text-[11.5px] text-doc-muted">报价合计</div>
+                  <div className="text-[11.5px] text-doc-muted">
+                    {quote.pendingPriceLines?.length ? '已定价合计' : '报价合计'}
+                  </div>
                   <div className="doc-numeral mt-1 text-[30px] leading-none text-doc-accent">
                     {yuan(quote.total)}
                   </div>
@@ -903,12 +908,18 @@ function QuoteSheet({
             ))}
             {quote.discount ? <SumRow label="优惠" value={`-${yuan(quote.discount)}`} /> : null}
             <div className="flex items-baseline justify-between border-t border-doc-ink/30 pt-2">
-              <span className="doc-strong">合计</span>
+              <span className="doc-strong">
+                {quote.pendingPriceLines?.length ? '已定价合计' : '合计'}
+              </span>
               <span className="doc-numeral text-xl text-doc-accent">{yuan(quote.total)}</span>
             </div>
           </div>
         ) : null}
 
+        <PendingQuotePrices
+          className="mt-5 border-t border-doc-rule pt-3"
+          lines={quote.pendingPriceLines ?? []}
+        />
         <DocSignatures
           className="mt-8"
           parties={[{ label: '客户确认签字' }, { label: `${company.name} 盖章` }]}

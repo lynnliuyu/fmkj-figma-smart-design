@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation'
 import { relId } from '@/lib/access'
 import { getCatalog, resolveMediaUrl } from '@/lib/cached-data'
 import type { StoredScene } from '@/lib/point-scene'
+import { isPendingQuotePrice } from '@/lib/quotes'
 import type { Media, Project } from '@/payload-types'
 
 import { getProject, getProjectDeals } from '../../project-data'
@@ -86,6 +87,7 @@ export default async function QuotePage({
           const snapshot =
             i.image && typeof i.image === 'object' ? resolveMediaUrl(i.image as Media) : null
           const live = productId ? byId.get(productId) : undefined
+          const pendingPrice = isPendingQuotePrice(i, Boolean(live))
           return {
             key: i.id ?? crypto.randomUUID(),
             id: i.id ?? null,
@@ -97,7 +99,8 @@ export default async function QuotePage({
             shortName: i.shortName?.trim() ?? '',
             sku: i.sku ?? '',
             unit: i.unit ?? '',
-            price: i.price,
+            price: pendingPrice ? 0 : i.price,
+            pendingPrice,
             quantity: i.quantity,
           }
         }),

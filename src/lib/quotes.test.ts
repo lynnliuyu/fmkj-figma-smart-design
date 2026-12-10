@@ -2,11 +2,37 @@ import { describe, expect, it } from 'vitest'
 
 import {
   applyQuoteItemEdits,
+  isPendingQuotePrice,
   quoteTotals,
   yuan,
   quoteStatusLabel,
   quoteStatusVariant,
 } from './quotes'
+
+describe('isPendingQuotePrice', () => {
+  it.each([
+    ['删除兜底与 SKU', { name: '已删除产品（OLD-1）', sku: 'OLD-1', price: 0 }, false, true],
+    ['删除兜底且关系为空', { name: '已删除产品', price: 0 }, false, true],
+    [
+      '删除兜底的名称在 200 字截断',
+      {
+        name: `已删除产品（${'A'.repeat(197)}）`.slice(0, 200),
+        sku: 'A'.repeat(197),
+        price: 0,
+      },
+      false,
+      true,
+    ],
+    ['原行还有名称但无快照', { name: '历史设备', price: null }, false, true],
+    ['原行的快照无效', { name: '历史设备', price: NaN }, false, true],
+    ['保留了正价快照', { name: '已删除产品', price: 99 }, false, false],
+    ['保留了零元快照', { name: '历史赠品', price: 0 }, false, false],
+    ['正常零元赠品', { name: '配套线材', price: 0 }, true, false],
+    ['仍在库的同名产品', { name: '已删除产品', price: 0 }, true, false],
+  ] as const)('%s', (_label, row, hasProduct, expected) => {
+    expect(isPendingQuotePrice(row, hasProduct)).toBe(expected)
+  })
+})
 
 describe('quoteTotals', () => {
   it('按行合计：单价 × 数量 + 费用，再减去优惠', () => {
