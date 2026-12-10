@@ -984,13 +984,13 @@ export function buildThreeFloorPlan(
         objRoot.traverse((obj) => {
           if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
           if (!Array.isArray(obj.material) && diffuserMats.has(obj.material)) return;
-          // 确认从当前节点到 objRoot 路径全部可见，且不合批可动门窗枢轴（确保门窗随时平滑开合）
+          // 确认从当前节点到 objRoot 路径全部可见；静止落定态允许门窗枢轴并入非破坏性合批，
+          // 开合动画或 syncOpeningStates 变更角度时立即切回 Layer 0 并重建合批，确保零卡顿与零残影
           let p: THREE.Object3D | null = obj.parent;
           while (p && p !== objRoot) {
-            if (!p.visible || p.userData?.openingPivot) return;
+            if (!p.visible) return;
             p = p.parent;
           }
-          if (obj.userData?.openingPivot) return;
           candidates.push(obj);
         });
       };
@@ -1283,6 +1283,7 @@ export function buildThreeFloorPlan(
     },
     syncOpeningStates(openByOpeningId, lerpFactor = 0.16) {
       let moving = false;
+      let changed = false;
       architecture.group.traverse((obj) => {
         if (obj.userData?.openingPivot !== true) return;
         const openingId = obj.userData.openingId as string | undefined;
@@ -1295,10 +1296,15 @@ export function buildThreeFloorPlan(
         if (Math.abs(diff) > 0.004) {
           obj.rotation.y += diff * lerpFactor;
           moving = true;
+          changed = true;
         } else if (obj.rotation.y !== targetRad) {
           obj.rotation.y = targetRad;
+          changed = true;
         }
       });
+      if (changed) {
+        clearSettledBatch();
+      }
       return moving;
     },
     setSettledBatchEnabled(enabled) {

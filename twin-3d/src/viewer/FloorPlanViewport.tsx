@@ -1960,6 +1960,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
             !curState.showEdges;
         const fullySettled = Boolean(
           isSettled3d &&
+            !openingsAnimating &&
             !camAnimRef.current.active &&
             !solarMoving &&
             !translucentMoving &&

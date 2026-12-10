@@ -23,6 +23,39 @@ interface MergeBucket {
 type AnyBufferAttribute = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
 
 /**
+ * 判断材质是否实际采样 UV 纹理贴图：
+ * 纯色无贴图材质（MeshStandardMaterial/MeshBasicMaterial 等）着色器完全不读取 UV，
+ * 合批分桶时无需因部分几何体缺省 UV 而拆分成两次 Draw Call。
+ */
+function materialRequiresUv(mat: THREE.Material): boolean {
+  if (mat instanceof THREE.ShaderMaterial) return true;
+  const m = mat as unknown as Record<string, unknown>;
+  return Boolean(
+    m.map ||
+      m.normalMap ||
+      m.roughnessMap ||
+      m.metalnessMap ||
+      m.emissiveMap ||
+      m.alphaMap ||
+      m.aoMap ||
+      m.bumpMap ||
+      m.displacementMap ||
+      m.lightMap ||
+      m.specularMap ||
+      m.clearcoatMap ||
+      m.clearcoatNormalMap ||
+      m.clearcoatRoughnessMap ||
+      m.sheenColorMap ||
+      m.sheenRoughnessMap ||
+      m.transmissionMap ||
+      m.thicknessMap ||
+      m.iridescenceMap ||
+      m.iridescenceThicknessMap ||
+      m.anisotropyMap
+  );
+}
+
+/**
  * 将任意源几何体安全解量化、展开为非索引标准 Float32 BufferGeometry 并应用相对矩阵变换：
  * - 自动兼容 KHR_mesh_quantization / EXT_meshopt_compression 产生的 InterleavedBufferAttribute
  *   以及 Int16Array / Uint16Array / Int8Array / Uint8Array（无论 normalized=true 或 false）；
@@ -153,7 +186,7 @@ export function mergeGroupMeshesByMaterial(
     if (keepPredicate?.(obj)) return;
 
     const raycastDisabled = obj.raycast !== THREE.Mesh.prototype.raycast;
-    const hasUv = Boolean(geo.getAttribute('uv'));
+    const hasUv = materialRequiresUv(obj.material) && Boolean(geo.getAttribute('uv'));
     const key = `${obj.material.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${obj.renderOrder}|${raycastDisabled ? 1 : 0}|${hasUv ? 1 : 0}`;
     let bucket = buckets.get(key);
     if (!bucket) {
@@ -249,9 +282,9 @@ export function buildNonDestructiveMergedBatch(
     if (Array.isArray(obj.material)) continue;
     if (!obj.material || obj.material.colorWrite === false) continue;
 
-    const raycastDisabled = obj.raycast !== THREE.Mesh.prototype.raycast;
-    const hasUv = Boolean(geo.getAttribute('uv'));
-    const key = `${obj.material.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${obj.renderOrder}|${raycastDisabled ? 1 : 0}|${hasUv ? 1 : 0}`;
+    const hasUv = materialRequiresUv(obj.material) && Boolean(geo.getAttribute('uv'));
+    // 非破坏性合批输出网格一律禁用 raycast（射线拾取走 Layer 2 源网格），无需按 raycastDisabled 拆桶
+    const key = `${obj.material.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${obj.renderOrder}|${hasUv ? 1 : 0}`;
     let bucket = buckets.get(key);
     if (!bucket) {
       bucket = {
@@ -259,7 +292,7 @@ export function buildNonDestructiveMergedBatch(
         castShadow: obj.castShadow,
         receiveShadow: obj.receiveShadow,
         renderOrder: obj.renderOrder,
-        raycastDisabled,
+        raycastDisabled: true,
         hasUv,
         meshes: [],
       };

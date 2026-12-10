@@ -2417,7 +2417,6 @@ export function createSmartEffectsController(
   const downlightBeamTex = trackTex(createDownlightBeamTexture());
   const floorPipeCoreTex = trackTex(createSubFloorPipeTexture(0.18, true));
   const floorPipeHaloTex = trackTex(createSubFloorPipeTexture(0.3));
-  const arcTipFadeTex = trackTex(createArcTipFadeTexture());
   const cameraFovGradTex = trackTex(createCameraFovGradientTexture());
   const opticalSweepBeamTex = trackTex(createOpticalSweepBeamTexture());
 
@@ -6967,6 +6966,54 @@ export function createSmartEffectsController(
   wifiCoverageGroup.visible = false;
   const wifiHardwareLedGroup = new THREE.Group();
   wifiHardwareLedGroup.name = 'fx_wifi_hardware_leds';
+  const wifiHardwareHaloGroup = new THREE.Group();
+  wifiHardwareHaloGroup.name = 'fx_wifi_hardware_halos';
+  wifiHardwareHaloGroup.visible = false;
+  const sharedWifiLedMats: [THREE.MeshBasicMaterial, THREE.MeshBasicMaterial] = [
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      })
+    ),
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      })
+    ),
+  ];
+  const sharedWifiHaloMats: [THREE.MeshBasicMaterial, THREE.MeshBasicMaterial] | null =
+    radialGlowTex
+      ? [
+          trackMat(
+            new THREE.MeshBasicMaterial({
+              map: radialGlowTex,
+              color: 0x0ea5e9,
+              transparent: true,
+              opacity: 0,
+              blending: THREE.NormalBlending,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            })
+          ),
+          trackMat(
+            new THREE.MeshBasicMaterial({
+              map: radialGlowTex,
+              color: 0x0ea5e9,
+              transparent: true,
+              opacity: 0,
+              blending: THREE.NormalBlending,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            })
+          ),
+        ]
+      : null;
   const wifiRigs: WifiCoverageRig[] = [];
   const wifiCoverageBuilders: Array<() => void> = [];
   const wifiCoverageGeos: THREE.BufferGeometry[] = [];
@@ -6981,10 +7028,12 @@ export function createSmartEffectsController(
   };
   let wifiCoverageBuilt = false;
   let wifiVeilFieldTex: THREE.CanvasTexture | null = null;
+  let arcTipFadeTex: THREE.CanvasTexture | null = null;
   const ensureWifiCoverageBuilt = () => {
     if (wifiCoverageBuilt) return;
     wifiCoverageBuilt = true;
     wifiVeilFieldTex = createWifiVeilFieldTexture();
+    arcTipFadeTex = createArcTipFadeTexture();
     for (const buildNodeCoverage of wifiCoverageBuilders) {
       buildNodeCoverage();
     }
@@ -7005,6 +7054,10 @@ export function createSmartEffectsController(
     if (wifiVeilFieldTex) {
       wifiVeilFieldTex.dispose();
       wifiVeilFieldTex = null;
+    }
+    if (arcTipFadeTex) {
+      arcTipFadeTex.dispose();
+      arcTipFadeTex = null;
     }
   };
 
@@ -7066,19 +7119,17 @@ export function createSmartEffectsController(
     hwGroup.position.set(mm(originMm[0]), deviceWorldY, mm(originMm[1]));
     hwGroup.rotation.y = item.rotationRad;
 
+    const hwHaloGroup = new THREE.Group();
+    hwHaloGroup.position.set(mm(originMm[0]), deviceWorldY, mm(originMm[1]));
+    hwHaloGroup.rotation.y = item.rotationRad;
+
     const wg = new THREE.Group();
     wg.position.set(mm(originMm[0]), deviceWorldY, mm(originMm[1]));
     wg.rotation.y = item.rotationRad;
 
-    const hardwareLedMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-      })
-    );
-    let hardwareHaloMat: THREE.MeshBasicMaterial | null = null;
+    const wifiPhaseIdx = wifiRigs.length % 2;
+    const hardwareLedMat = sharedWifiLedMats[wifiPhaseIdx];
+    const hardwareHaloMat = sharedWifiHaloMats ? sharedWifiHaloMats[wifiPhaseIdx] : null;
     const waveArcs: WifiWaveArcSlot[] = [];
 
     const customCoverageMm =
@@ -7123,23 +7174,12 @@ export function createSmartEffectsController(
       ledRing.raycast = () => {};
       hwGroup.add(ledRing);
 
-      if (radialGlowTex) {
-        hardwareHaloMat = trackMat(
-          new THREE.MeshBasicMaterial({
-            map: radialGlowTex,
-            color: 0x0ea5e9,
-            transparent: true,
-            opacity: 0,
-            blending: THREE.NormalBlending,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-          })
-        );
+      if (hardwareHaloMat) {
         const haloMesh = new THREE.Mesh(hardwareMicroHaloGeo, hardwareHaloMat);
         haloMesh.position.set(0, emitY - 0.002, 0);
         haloMesh.renderOrder = 8;
         haloMesh.raycast = () => {};
-        hwGroup.add(haloMesh);
+        hwHaloGroup.add(haloMesh);
       }
 
       wifiCoverageBuilders.push(() => {
@@ -7241,23 +7281,12 @@ export function createSmartEffectsController(
         hwGroup.add(tipMesh);
       }
 
-      if (radialGlowTex) {
-        hardwareHaloMat = trackMat(
-          new THREE.MeshBasicMaterial({
-            map: radialGlowTex,
-            color: 0x0ea5e9,
-            transparent: true,
-            opacity: 0,
-            blending: THREE.NormalBlending,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-          })
-        );
+      if (hardwareHaloMat) {
         const haloMesh = new THREE.Mesh(hardwareMicroHaloGeo, hardwareHaloMat);
         haloMesh.position.set(0, bodyCenterY - bodyH * 0.5, dM * 0.5);
         haloMesh.renderOrder = 8;
         haloMesh.raycast = () => {};
-        hwGroup.add(haloMesh);
+        hwHaloGroup.add(haloMesh);
       }
 
       wifiCoverageBuilders.push(() => {
@@ -7342,23 +7371,12 @@ export function createSmartEffectsController(
       ledBar.raycast = () => {};
       hwGroup.add(ledBar);
 
-      if (radialGlowTex) {
-        hardwareHaloMat = trackMat(
-          new THREE.MeshBasicMaterial({
-            map: radialGlowTex,
-            color: 0x0ea5e9,
-            transparent: true,
-            opacity: 0,
-            blending: THREE.NormalBlending,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-          })
-        );
+      if (hardwareHaloMat) {
         const haloMesh = new THREE.Mesh(panelMicroHaloGeo, hardwareHaloMat);
         haloMesh.position.set(0, 0, dM + 0.005);
         haloMesh.renderOrder = 8;
         haloMesh.raycast = () => {};
-        hwGroup.add(haloMesh);
+        hwHaloGroup.add(haloMesh);
       }
 
       wifiCoverageBuilders.push(() => {
@@ -7432,9 +7450,21 @@ export function createSmartEffectsController(
 
     wifiRig.hardwareHaloMat = hardwareHaloMat;
     wifiHardwareLedGroup.add(hwGroup);
+    if (hwHaloGroup.children.length > 0) {
+      wifiHardwareHaloGroup.add(hwHaloGroup);
+    }
     wifiRigs.push(wifiRig);
   }
+  mergeGroupMeshesByMaterial(wifiHardwareLedGroup, {
+    disposeOriginals: false,
+    onCreatedGeometry: trackGeo,
+  });
+  mergeGroupMeshesByMaterial(wifiHardwareHaloGroup, {
+    disposeOriginals: false,
+    onCreatedGeometry: trackGeo,
+  });
   root.add(wifiHardwareLedGroup);
+  root.add(wifiHardwareHaloGroup);
   root.add(wifiCoverageGroup);
 
   // =========================================================================
@@ -7673,11 +7703,120 @@ export function createSmartEffectsController(
       }
     }
   }
+  // 跨房间合批无主灯静态顶面五金（导轨/筒灯外框/防眩杯）：全屋 10 间共用 3 套全局材质，
+  // 非破坏性合批至 noMainLightingGroup，原网格移至 Layer 2 保持各房间点击拾取与 beamKind 契约 100% 不变
+  {
+    const noMainStaticMats = new Set<THREE.Material>([
+      trackRailMat,
+      downlightTrimMat,
+      downlightBaffleMat,
+    ]);
+    const noMainStaticMeshes: THREE.Mesh[] = [];
+    for (const rig of noMainLightRigs.values()) {
+      rig.group.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+        if (Array.isArray(obj.material) || !noMainStaticMats.has(obj.material)) return;
+        noMainStaticMeshes.push(obj);
+      });
+    }
+    if (noMainStaticMeshes.length >= 2) {
+      const batch = buildNonDestructiveMergedBatch(noMainStaticMeshes, noMainLightingGroup);
+      for (const g of batch.createdGeometries) trackGeo(g);
+      for (const m of batch.batchedSources) m.layers.set(2);
+      noMainLightingGroup.add(batch.group);
+    }
+  }
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh && (obj.material === invisibleHitMat || obj.material === acHitMat)) {
       obj.layers.set(2);
     }
   });
+
+  // =========================================================================
+  // 非破坏性动态静态合批管理器（全墙未剖切时合并跨房间/跨设备静态同材质硬件，剖切或集合变化时零残影回退 Layer 0）
+  // =========================================================================
+  interface DynamicStaticBatch {
+    signature: string;
+    active: boolean;
+    group: THREE.Group | null;
+    sources: THREE.Mesh[];
+    geos: THREE.BufferGeometry[];
+  }
+  const createDynamicStaticBatch = (): DynamicStaticBatch => ({
+    signature: '',
+    active: false,
+    group: null,
+    sources: [],
+    geos: [],
+  });
+  const clearDynamicStaticBatch = (batch: DynamicStaticBatch, parent: THREE.Object3D): void => {
+    if (batch.active) {
+      for (const m of batch.sources) m.layers.set(0);
+      batch.active = false;
+    }
+    if (batch.group) {
+      parent.remove(batch.group);
+      batch.group = null;
+    }
+    for (const g of batch.geos) g.dispose();
+    batch.geos = [];
+    batch.sources = [];
+    batch.signature = '';
+  };
+  const syncDynamicStaticBatch = (
+    batch: DynamicStaticBatch,
+    parent: THREE.Object3D,
+    shouldEnable: boolean,
+    signature: string,
+    collectSources: () => THREE.Mesh[]
+  ): void => {
+    if (!shouldEnable) {
+      if (batch.active) {
+        for (const m of batch.sources) m.layers.set(0);
+        if (batch.group) batch.group.visible = false;
+        batch.active = false;
+      }
+      return;
+    }
+    if (batch.group && batch.signature === signature) {
+      if (!batch.active) {
+        for (const m of batch.sources) m.layers.set(2);
+        batch.group.visible = true;
+        batch.active = true;
+      }
+      return;
+    }
+    clearDynamicStaticBatch(batch, parent);
+    const candidates = collectSources();
+    if (candidates.length < 2) return;
+    const builtBatch = buildNonDestructiveMergedBatch(candidates, parent);
+    if (builtBatch.batchedSources.length < 2) {
+      for (const g of builtBatch.createdGeometries) g.dispose();
+      return;
+    }
+    batch.group = builtBatch.group;
+    batch.sources = builtBatch.batchedSources;
+    batch.geos = builtBatch.createdGeometries;
+    batch.signature = signature;
+    for (const m of batch.sources) m.layers.set(2);
+    parent.add(batch.group);
+    batch.active = true;
+  };
+
+  const securityStaticBatch = createDynamicStaticBatch();
+  const centralAcStaticBatch = createDynamicStaticBatch();
+  const thermostatStaticBatch = createDynamicStaticBatch();
+  const curtainRodStaticBatch = createDynamicStaticBatch();
+  const baseboardFullStaticBatch = createDynamicStaticBatch();
+  const archStripsFullStaticBatch = createDynamicStaticBatch();
+  const securityStaticMats = new Set<THREE.Material>([
+    sensorWhiteMat,
+    sensorDarkVentMat,
+    lockEscutcheonMat,
+    camPodAccentMat,
+  ]);
+  const centralAcStaticMats = new Set<THREE.Material>([acSoffitMat, acVentSlotMat]);
+  const thermostatStaticMats = new Set<THREE.Material>([thermostatFrameMat, thermostatBodyMat]);
 
   // =========================================================================
   // 状态更新辅助色对象（零每帧 GC 分配）
@@ -7799,6 +7938,22 @@ export function createSmartEffectsController(
         seg.stripMesh.visible = !hiddenByCut;
         if (seg.washMesh) seg.washMesh.visible = !hiddenByCut;
       }
+    }
+    if (!heroMode && baseboardSegments.length >= 2) {
+      syncDynamicStaticBatch(
+        baseboardFullStaticBatch,
+        baseboardGroup,
+        baseboardVisible && cutWallIds.size === 0,
+        `bb:${baseboardSegments.length}`,
+        () => {
+          const out: THREE.Mesh[] = [];
+          for (const seg of baseboardSegments) {
+            if (seg.stripMesh.visible) out.push(seg.stripMesh);
+            if (seg.washMesh && seg.washMesh.visible) out.push(seg.washMesh);
+          }
+          return out;
+        }
+      );
     }
 
     // -----------------------------------------------------------------------
@@ -8000,6 +8155,24 @@ export function createSmartEffectsController(
         }
       }
     }
+    syncDynamicStaticBatch(
+      curtainRodStaticBatch,
+      curtainsGroup,
+      cutWallIds.size === 0 && curtainRigs.length >= 2,
+      `rods:${curtainRigs.length}`,
+      () => {
+        const out: THREE.Mesh[] = [];
+        for (const curtain of curtainRigs) {
+          if (!curtain.rootGroup.visible || !curtain.rodGroup.visible) continue;
+          curtain.rodGroup.traverse((obj) => {
+            if (obj instanceof THREE.Mesh && obj.visible && obj.material === rodMat) {
+              out.push(obj);
+            }
+          });
+        }
+        return out;
+      }
+    );
 
     // -----------------------------------------------------------------------
     // 7. 3D 空调系统（中央空调线性出风口 / 壁挂式分体室内机双方案联动）
@@ -8060,6 +8233,37 @@ export function createSmartEffectsController(
         lerpSmooth,
         isNight,
         cutWallIds
+      );
+    }
+    {
+      let centralSig = '';
+      if (isCentralAc && cutWallIds.size === 0) {
+        for (const [roomId, rig] of centralAcRigsByRoomId.entries()) {
+          if (rig.group.visible) centralSig += `${roomId}|`;
+        }
+      }
+      syncDynamicStaticBatch(
+        centralAcStaticBatch,
+        acGroup,
+        isCentralAc && cutWallIds.size === 0 && centralSig.length > 0,
+        centralSig,
+        () => {
+          const out: THREE.Mesh[] = [];
+          for (const rig of centralAcRigsByRoomId.values()) {
+            if (!rig.group.visible) continue;
+            rig.group.traverse((obj) => {
+              if (
+                obj instanceof THREE.Mesh &&
+                obj.visible &&
+                !Array.isArray(obj.material) &&
+                centralAcStaticMats.has(obj.material)
+              ) {
+                out.push(obj);
+              }
+            });
+          }
+          return out;
+        }
       );
     }
 
@@ -8235,6 +8439,7 @@ export function createSmartEffectsController(
     }
     wifiCoverageGroup.visible = showWifiField;
     wifiHardwareLedGroup.visible = wifiRigs.length > 0;
+    wifiHardwareHaloGroup.visible = showWifiField && wifiRigs.length > 0;
     if (wifiRigs.length > 0) {
       const isWifiLightBg = isSunny || isMist;
       const primaryHex = isWifiLightBg ? 0x0284c7 : 0x38bdf8;
@@ -8242,23 +8447,23 @@ export function createSmartEffectsController(
       const peakArcOpacity = isWifiLightBg ? 0.54 : 0.62;
       const baseFieldOpacity = isWifiLightBg ? 0.15 : 0.2;
 
-      for (let wIdx = 0; wIdx < wifiRigs.length; wIdx++) {
-        const wr = wifiRigs[wIdx];
-        const ledPulse = 0.5 + 0.5 * Math.sin(safeElapsed * 2.5 + wIdx * 1.15);
-
-        // 真实硬件本体呼吸灯常驻清晰点亮，夜景白模中一眼醒目
-        wr.hardwareLedMat.color.setHex(showWifiField ? primaryHex : 0x38bdf8);
-        wr.hardwareLedMat.opacity = showWifiField
+      // 真实硬件本体呼吸灯（2 组错峰相位）常驻清晰点亮；外围微光晕仅在 Wi-Fi 覆盖开启时显示，OFF 态零隐形 Draw Call
+      for (let phaseIdx = 0; phaseIdx < 2; phaseIdx++) {
+        const ledPulse = 0.5 + 0.5 * Math.sin(safeElapsed * 2.5 + phaseIdx * 1.65);
+        const ledMat = sharedWifiLedMats[phaseIdx];
+        ledMat.color.setHex(showWifiField ? primaryHex : 0x38bdf8);
+        ledMat.opacity = showWifiField
           ? 0.92 + 0.08 * ledPulse
           : (isWifiLightBg ? 0.62 : 0.78) + 0.16 * ledPulse;
-
-        if (wr.hardwareHaloMat) {
-          wr.hardwareHaloMat.color.setHex(fieldHex);
-          wr.hardwareHaloMat.opacity = showWifiField
-            ? (isWifiLightBg ? 0.11 : 0.15) + 0.04 * ledPulse
-            : 0;
+        if (sharedWifiHaloMats && showWifiField) {
+          const haloMat = sharedWifiHaloMats[phaseIdx];
+          haloMat.color.setHex(fieldHex);
+          haloMat.opacity = (isWifiLightBg ? 0.11 : 0.15) + 0.04 * ledPulse;
         }
+      }
 
+      for (let wIdx = 0; wIdx < wifiRigs.length; wIdx++) {
+        const wr = wifiRigs[wIdx];
         if (!showWifiField) continue;
 
         // 柔和半透明空间覆盖光域：缓慢呼吸脉动，保留底层家具与地面通透质感
@@ -8538,6 +8743,45 @@ export function createSmartEffectsController(
         rig.alarmLight.visible = false;
         rig.alarmLight.intensity = 0;
       }
+    }
+    // 全墙未剖切时，将门锁/门窗磁/烟感水浸的静态外壳网格跨设备非破坏性合批（不含云台旋转摄像头）
+    {
+      let secSig = '';
+      if (cutWallIds.size === 0) {
+        let visLocks = 0;
+        let visContacts = 0;
+        let visHazards = 0;
+        for (const r of lockRigs.values()) if (r.group.visible) visLocks += 1;
+        for (const r of contactRigs.values()) if (r.group.visible) visContacts += 1;
+        for (const r of hazardRigs.values()) if (r.group.visible) visHazards += 1;
+        secSig = `${visLocks}|${visContacts}|${visHazards}`;
+      }
+      syncDynamicStaticBatch(
+        securityStaticBatch,
+        securityGroup,
+        cutWallIds.size === 0 && secSig.length > 0,
+        secSig,
+        () => {
+          const out: THREE.Mesh[] = [];
+          const collectFrom = (grp: THREE.Group) => {
+            if (!grp.visible) return;
+            grp.traverse((obj) => {
+              if (
+                obj instanceof THREE.Mesh &&
+                obj.visible &&
+                !Array.isArray(obj.material) &&
+                securityStaticMats.has(obj.material)
+              ) {
+                out.push(obj);
+              }
+            });
+          };
+          for (const r of lockRigs.values()) collectFrom(r.group);
+          for (const r of contactRigs.values()) collectFrom(r.group);
+          for (const r of hazardRigs.values()) collectFrom(r.group);
+          return out;
+        }
+      );
     }
 
     // -----------------------------------------------------------------------
@@ -9041,6 +9285,45 @@ export function createSmartEffectsController(
 
       rig.group.visible = anySegVisible;
     }
+    // 全墙未剖切时，将建筑暗藏线性灯带（含吊顶槽 noMainOnly 与中央空调避让段）跨段非破坏性合批，
+    // 保留各段点击热区、TV 背光晕与剖切回退能力，大幅压降 Draw Calls
+    {
+      let archSig = '';
+      if (cutWallIds.size === 0) {
+        let visSegCount = 0;
+        for (const rig of archStripRigs.values()) {
+          if (!rig.group.visible) continue;
+          for (const seg of rig.segments) {
+            if (seg.group.visible) visSegCount += 1;
+          }
+        }
+        archSig = `${isNoMainMode ? 1 : 0}|${isCentralAc ? 1 : 0}|${visSegCount}`;
+      }
+      syncDynamicStaticBatch(
+        archStripsFullStaticBatch,
+        archStripsGroup,
+        cutWallIds.size === 0 && archSig.length > 0,
+        archSig,
+        () => {
+          const out: THREE.Mesh[] = [];
+          for (const rig of archStripRigs.values()) {
+            if (!rig.group.visible) continue;
+            rig.group.traverse((obj) => {
+              if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+              if (obj.material === invisibleHitMat || obj.material === acHitMat) return;
+              if (obj.userData?.__tvHaloMat) return;
+              let p: THREE.Object3D | null = obj.parent;
+              while (p && p !== rig.group) {
+                if (!p.visible) return;
+                p = p.parent;
+              }
+              out.push(obj);
+            });
+          }
+          return out;
+        }
+      );
+    }
 
     // -----------------------------------------------------------------------
     // 13. 无主灯照明系统实时联动更新 (fx_no_main_lighting)
@@ -9249,6 +9532,29 @@ export function createSmartEffectsController(
         }
       }
     }
+    syncDynamicStaticBatch(
+      thermostatStaticBatch,
+      floorHeatingGroup,
+      cutWallIds.size === 0 && floorHeatingRigsByZoneId.size >= 2,
+      `fh_stats:${floorHeatingRigsByZoneId.size}`,
+      () => {
+        const out: THREE.Mesh[] = [];
+        for (const rig of floorHeatingRigsByZoneId.values()) {
+          if (!rig.thermostatGroup || !rig.thermostatGroup.visible) continue;
+          rig.thermostatGroup.traverse((obj) => {
+            if (
+              obj instanceof THREE.Mesh &&
+              obj.visible &&
+              !Array.isArray(obj.material) &&
+              thermostatStaticMats.has(obj.material)
+            ) {
+              out.push(obj);
+            }
+          });
+        }
+        return out;
+      }
+    );
 
     // 14.3 分集水器供回水微光指示
     if (manifoldGroup && manifoldSupplyMat && manifoldReturnMat) {
@@ -9391,6 +9697,12 @@ export function createSmartEffectsController(
     splitFallbackAcRigsByRoomId.clear();
     floorHeatingRigsByZoneId.clear();
     disposeWifiCoverage();
+    clearDynamicStaticBatch(securityStaticBatch, securityGroup);
+    clearDynamicStaticBatch(centralAcStaticBatch, acGroup);
+    clearDynamicStaticBatch(thermostatStaticBatch, floorHeatingGroup);
+    clearDynamicStaticBatch(curtainRodStaticBatch, curtainsGroup);
+    clearDynamicStaticBatch(baseboardFullStaticBatch, baseboardGroup);
+    clearDynamicStaticBatch(archStripsFullStaticBatch, archStripsGroup);
     wifiCoverageBuilders.length = 0;
     wifiRigs.length = 0;
     securityRadarRigs.length = 0;
