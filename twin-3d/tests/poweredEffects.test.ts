@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createPoweredAssetFxRig,
   createPoweredResidenceFxController,
@@ -7,6 +7,17 @@ import {
   POWERED_ASSET_FX_MAP,
   POWERED_FX_CATEGORIES,
 } from '../src/assets/poweredEffects';
+import {
+  buildCrossedRibbonGeometry,
+  buildHoloCornerBracketsGeometry,
+  createHoloHudRingShaderMaterial,
+  createHoloScreenScanShaderMaterial,
+  createLaserStreamShaderMaterial,
+  createMicroStardustShaderMaterial,
+  createSoftVolumetricConeShaderMaterial,
+  OPTICAL_PALETTES,
+  type PoweredFxShaderKind,
+} from '../src/assets/poweredFxShaders';
 import { ALL_ASSETS, getAssetDefinition } from '../src/assets/registry';
 import { createWhiteModelMaterials } from '../src/core/materials';
 import { buildThreeFloorPlan, compileFloorPlan } from '../src/core/sceneCompiler';
@@ -15,9 +26,22 @@ import { getZonePreset } from '../src/presets';
 import { applyEeveeCommand } from '../src/smart/eeveeBridge';
 import { deriveSmartHomeState } from '../src/smart/smartHomeEngine';
 
-describe('Asset-Level Powered Device 3-State FX System (#386)', () => {
+function collectRenderableMaterials(root: THREE.Object3D): THREE.Material[] {
+  const mats: THREE.Material[] = [];
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.LineSegments) {
+      const m = obj.material;
+      if (Array.isArray(m)) mats.push(...m);
+      else if (m) mats.push(m);
+    }
+  });
+  return mats;
+}
+
+describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optical Shaders)', () => {
   it('binds poweredFx metadata across all 12 powered device categories with zero orphan references and zero ordinary sockets', () => {
     expect(POWERED_FX_CATEGORIES).toHaveLength(12);
+    expect(Object.keys(POWERED_ASSET_FX_MAP)).toHaveLength(42);
 
     // Every mapped asset ID must exist in ALL_ASSETS and carry attached poweredFx metadata
     for (const [assetId, expectedSpec] of Object.entries(POWERED_ASSET_FX_MAP)) {
@@ -46,7 +70,116 @@ describe('Asset-Level Powered Device 3-State FX System (#386)', () => {
     }
   });
 
-  it('drives hover outline+halo, click shockwave+flash+elastic bounce, and active running FX cleanly across all 12 categories', () => {
+  it('builds custom GLSL ShaderMaterials cleanly in headless Node and covers all optical shader kinds with zero TorusGeometry/SphereGeometry', () => {
+    // Direct shader factory verification (headless-safe, additive, transparent, depthWrite=false)
+    const factories = [
+      createLaserStreamShaderMaterial(),
+      createHoloHudRingShaderMaterial(),
+      createMicroStardustShaderMaterial(),
+      createSoftVolumetricConeShaderMaterial(),
+      createHoloScreenScanShaderMaterial(),
+    ];
+    try {
+      for (const sm of factories) {
+        expect(sm).toBeInstanceOf(THREE.ShaderMaterial);
+        expect(sm.transparent).toBe(true);
+        expect(sm.depthWrite).toBe(false);
+        expect(sm.blending).toBe(THREE.AdditiveBlending);
+        expect(sm.vertexShader.length).toBeGreaterThan(40);
+        expect(sm.fragmentShader.length).toBeGreaterThan(80);
+      }
+
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0.2, -0.1, 0.4),
+        new THREE.Vector3(0.3, -0.4, 0.9),
+      ]);
+      const ribbonGeo = buildCrossedRibbonGeometry(curve, 0.02, 20);
+      expect(ribbonGeo.getAttribute('position').count).toBe((20 + 1) * 2 * 2);
+      expect(ribbonGeo.index?.count).toBe(20 * 6 * 2);
+      ribbonGeo.dispose();
+
+      const bracketsGeo = buildHoloCornerBracketsGeometry(0.6, 0.8, 0.6);
+      // 8 corners × 3 segments × 2 endpoints = 48 vertices
+      expect(bracketsGeo.getAttribute('position').count).toBe(48);
+      bracketsGeo.dispose();
+    } finally {
+      for (const sm of factories) sm.dispose();
+    }
+
+    // Verify all 42 powered assets use custom GLSL ShaderMaterial with ZERO TorusGeometry and ZERO SphereGeometry
+    const seenKinds = new Set<PoweredFxShaderKind>();
+    for (const assetId of Object.keys(POWERED_ASSET_FX_MAP)) {
+      const asset = getAssetDefinition(assetId)!;
+      const rig = createPoweredAssetFxRig(asset, asset.defaultSize, { showcaseContext: true });
+      try {
+        let shaderMatCount = 0;
+        rig.root.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            expect(obj.geometry, `${assetId} must not use TorusGeometry`).not.toBeInstanceOf(
+              THREE.TorusGeometry
+            );
+            expect(obj.geometry, `${assetId} must not use SphereGeometry`).not.toBeInstanceOf(
+              THREE.SphereGeometry
+            );
+          }
+          if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
+            const mat = obj.material;
+            if (mat instanceof THREE.ShaderMaterial) {
+              shaderMatCount += 1;
+              expect(mat.transparent).toBe(true);
+              expect(mat.depthWrite).toBe(false);
+              expect(mat.blending).toBe(THREE.AdditiveBlending);
+              const kind = mat.userData.fxShaderKind as PoweredFxShaderKind | undefined;
+              if (kind) seenKinds.add(kind);
+            }
+          }
+        });
+        expect(shaderMatCount, `${assetId} must use custom GLSL ShaderMaterials`).toBeGreaterThanOrEqual(3);
+      } finally {
+        rig.dispose();
+      }
+    }
+
+    expect(seenKinds.has('laser_stream')).toBe(true);
+    expect(seenKinds.has('holo_hud_ring')).toBe(true);
+    expect(seenKinds.has('micro_stardust')).toBe(true);
+    expect(seenKinds.has('soft_volumetric_cone')).toBe(true);
+    expect(seenKinds.has('holo_screen_scan')).toBe(true);
+  });
+
+  it('disposes all tracked GLSL ShaderMaterials and BufferGeometries cleanly when rig.dispose() is called', () => {
+    const asset = getAssetDefinition('ac_wall_indoor')!;
+    const rig = createPoweredAssetFxRig(asset, asset.defaultSize, { showcaseContext: true });
+
+    const shaderMats = collectRenderableMaterials(rig.root).filter(
+      (m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial
+    );
+    const uniqueMats = [...new Set(shaderMats)];
+    expect(uniqueMats.length).toBeGreaterThanOrEqual(8);
+
+    const uniqueGeos = new Set<THREE.BufferGeometry>();
+    rig.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.LineSegments) {
+        uniqueGeos.add(obj.geometry);
+      }
+    });
+    expect(uniqueGeos.size).toBeGreaterThanOrEqual(8);
+
+    const matSpies = uniqueMats.map((m) => vi.spyOn(m, 'dispose'));
+    const geoSpies = [...uniqueGeos].map((g) => vi.spyOn(g, 'dispose'));
+
+    rig.dispose();
+
+    for (const spy of matSpies) {
+      expect(spy).toHaveBeenCalledTimes(1);
+    }
+    for (const spy of geoSpies) {
+      expect(spy).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('drives hover 8-corner brackets + radar, click GLSL laser shockwave + restrained bounce, and active shader FX across all 12 categories', () => {
     const materials = createWhiteModelMaterials('night');
     try {
       for (const cat of POWERED_FX_CATEGORIES) {
@@ -71,22 +204,43 @@ describe('Asset-Level Powered Device 3-State FX System (#386)', () => {
           expect(pulseLayer.visible).toBe(false);
           expect(activeLayer.visible).toBe(false);
 
+          // Hover layer contains 8-corner brackets (48 vertices) + GLSL radar ring
+          const hoverLines = hoverLayer.children.find(
+            (c): c is THREE.LineSegments => c instanceof THREE.LineSegments
+          );
+          expect(hoverLines).toBeDefined();
+          expect(hoverLines!.geometry.getAttribute('position').count).toBe(48);
+          const hoverShaders = collectRenderableMaterials(hoverLayer).filter(
+            (m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial
+          );
+          expect(hoverShaders.length).toBeGreaterThanOrEqual(1);
+
           // 1. Hover state: clearly visible & resets with zero residue
           rig.setHovered(true);
           expect(hoverLayer.visible).toBe(true);
-          expect(rig.update(0.016, 0.2)).toBe(true);
+          expect(rig.update(0.016, 0.42)).toBe(true);
+          expect(hoverShaders[0].uniforms.uTime.value).toBeCloseTo(0.42, 4);
           rig.setHovered(false);
           expect(hoverLayer.visible).toBe(false);
 
-          // 2. Click feedback state: shockwave + flash + elastic bounce -> restores exact scale(1,1,1)
+          // 2. Click feedback state: GLSL shockwave + restrained elastic bounce -> restores exact scale(1,1,1)
+          const pulseShaders = collectRenderableMaterials(pulseLayer).filter(
+            (m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial
+          );
+          expect(pulseShaders.length).toBeGreaterThanOrEqual(1);
           rig.triggerClickPulse();
           expect(pulseLayer.visible).toBe(true);
           expect(rig.getState().pulseActive).toBe(true);
-          rig.update(0.06, 0.3);
-          expect(modelGroup.scale.x).not.toBeCloseTo(1, 3);
-          // Finish pulse lifecycle (~0.5s)
-          for (let step = 0; step < 12; step++) {
-            rig.update(0.05, 0.35 + step * 0.05);
+          let maxScale = 1;
+          for (let step = 0; step < 26; step++) {
+            rig.update(0.02, 0.3 + step * 0.02);
+            maxScale = Math.max(maxScale, modelGroup.scale.x);
+          }
+          expect(maxScale).toBeGreaterThan(1.005);
+          expect(maxScale).toBeLessThanOrEqual(1.035);
+          // Finish pulse lifecycle cleanly
+          for (let step = 0; step < 8; step++) {
+            rig.update(0.05, 0.9 + step * 0.05);
           }
           expect(rig.getState().pulseActive).toBe(false);
           expect(pulseLayer.visible).toBe(false);
@@ -94,11 +248,25 @@ describe('Asset-Level Powered Device 3-State FX System (#386)', () => {
           expect(modelGroup.scale.y).toBeCloseTo(1, 4);
           expect(modelGroup.scale.z).toBeCloseTo(1, 4);
 
-          // 3. Active running state: visible + animates + cleanly shuts down on standby
+          // 3. Active running state: visible + GLSL uniforms animate + mode switching works + clean standby
+          const activeShaders = collectRenderableMaterials(activeLayer).filter(
+            (m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial
+          );
+          expect(activeShaders.length, `${cat.id} active shader count`).toBeGreaterThanOrEqual(2);
+
           rig.setActive(true, { mode: cat.id === 'hvac_ac' ? 'heat' : 'boost' });
           expect(activeLayer.visible).toBe(true);
           expect(activeLayer.children.length).toBeGreaterThanOrEqual(2);
-          expect(rig.update(0.032, 1.2)).toBe(true);
+          expect(rig.update(0.032, 1.25)).toBe(true);
+          expect(activeShaders[0].uniforms.uTime.value).toBeGreaterThan(0);
+
+          if (cat.id === 'hvac_ac') {
+            expect(activeShaders[0].uniforms.uHaloColor.value.getHex()).toBe(OPTICAL_PALETTES.warm.halo);
+            rig.setActive(true, { mode: 'cool' });
+            rig.update(0.032, 1.5);
+            expect(activeShaders[0].uniforms.uHaloColor.value.getHex()).toBe(OPTICAL_PALETTES.cool.halo);
+          }
+
           rig.setActive(false);
           expect(activeLayer.visible).toBe(false);
         } finally {
@@ -110,7 +278,7 @@ describe('Asset-Level Powered Device 3-State FX System (#386)', () => {
     }
   });
 
-  it('manages scene-wide hover highlight and click pulse shockwaves cleanly without leaking scale or objects', () => {
+  it('manages scene-wide hover brackets+radar and GLSL click pulse shockwaves cleanly without TorusGeometry or leaked scale', () => {
     const scene = new THREE.Scene();
     const overlay = createSceneInteractionFxOverlay(scene);
     const hostGroup = new THREE.Group();
@@ -125,13 +293,21 @@ describe('Asset-Level Powered Device 3-State FX System (#386)', () => {
 
     try {
       expect(overlay.getHoverActive()).toBe(false);
-      overlay.setHoverTarget(hostGroup, 0x10b981);
+      overlay.setHoverTarget(hostGroup, 0x22e5a8);
       expect(overlay.getHoverActive()).toBe(true);
       expect(overlay.update(0.016, 0.25)).toBe(true);
+
+      // Zero TorusGeometry in scene interaction overlay
+      overlay.root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          expect(obj.geometry).not.toBeInstanceOf(THREE.TorusGeometry);
+        }
+      });
+
       overlay.setHoverTarget(null);
       expect(overlay.getHoverActive()).toBe(false);
 
-      overlay.triggerClickPulse(hostGroup, 0x10b981);
+      overlay.triggerClickPulse(hostGroup, 0x22e5a8);
       expect(overlay.getActivePulseCount()).toBe(1);
       overlay.update(0.06, 0.35);
       expect(hostGroup.scale.x).not.toBeCloseTo(1, 3);
@@ -191,7 +367,7 @@ describe('Asset-Level Powered Device 3-State FX System (#386)', () => {
     }
   });
 
-  it('supports reversible direct-click state & 3D FX toggling for fridge, tv, bathroom fixtures, and network nodes (#408)', () => {
+  it('supports reversible direct-click state & 3D FX toggling for fridge, tv, bathroom fixtures, and network nodes (#408 / #416 + #415 GLSL boost)', () => {
     const compiled = compileFloorPlan(DEMO_FLOOR_PLANS[0], {
       getAsset: getAssetDefinition,
       getPreset: getZonePreset,
@@ -274,7 +450,15 @@ describe('Asset-Level Powered Device 3-State FX System (#386)', () => {
       expect(snap.pbath_toilet?.activeLayerVisible).toBe(true);
       expect(snap.mep_living_wifi_router?.activeLayerVisible).toBe(true);
 
-      // Reversible toggle back
+      // Verify router boost mode drives GLSL ShaderMaterial intensity & speed up cleanly
+      const routerRigObj = resFx.root.getObjectByName('powered_fx_wifi_ac_router')!;
+      const routerShaders = collectRenderableMaterials(routerRigObj).filter(
+        (m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial
+      );
+      expect(routerShaders.length).toBeGreaterThanOrEqual(2);
+      expect(routerShaders[0].uniforms.uIntensity.value).toBeGreaterThan(1.7);
+
+      // Reversible toggle back (including fridge boost mode driving GLSL intensity up)
       state = applyEeveeCommand(
         state,
         { type: 'appliance', id: 'appliance_kit_fridge', on: true, mode: 'boost' },
@@ -302,6 +486,13 @@ describe('Asset-Level Powered Device 3-State FX System (#386)', () => {
       expect(snap.living_tv_wall?.activeLayerVisible).toBe(true);
       expect(snap.pbath_shower?.activeLayerVisible).toBe(false);
       expect(snap.mep_living_wifi_router?.activeLayerVisible).toBe(false);
+
+      const fridgeRigObj = resFx.root.getObjectByName('powered_fx_fridge_double')!;
+      const fridgeShaders = collectRenderableMaterials(fridgeRigObj).filter(
+        (m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial
+      );
+      expect(fridgeShaders.length).toBeGreaterThanOrEqual(5);
+      expect(fridgeShaders[0].uniforms.uIntensity.value).toBeGreaterThan(1.6);
     } finally {
       resFx.dispose();
       built.disposeDynamicMaterials();
