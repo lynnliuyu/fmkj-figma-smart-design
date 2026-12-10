@@ -14,6 +14,7 @@ import {
   computeCinemaCameraPose,
 } from '../src/core/cinemaCameras';
 import {
+  GLB_ASSET_OVERRIDES,
   getGlbLoaderStats,
   getLoadedGlbCount,
   getSharedGlbLoader,
@@ -74,9 +75,10 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
     expect(stats.localDracoPath).toBe('./draco/');
     expect(stats.localDracoPath).not.toMatch(/^https?:\/\//i);
 
-    // 校验 17 件已登记精模 GLB 文件全部落地于 twin-3d/public/models/，且总大小严控在 1.5 MB 内
-    const overrideEntries = Object.entries(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides);
-    expect(overrideEntries.length).toBe(17);
+    // 校验 20/20 全屋精模 GLB 文件全部落地于 twin-3d/public/models/，且总大小严控在 1.5 MB 内
+    const overrideEntries = Object.entries(GLB_ASSET_OVERRIDES);
+    expect(overrideEntries.length).toBe(20);
+    expect(Object.keys(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides).length).toBe(20);
     let totalBytes = 0;
     for (const [assetId, mapping] of overrideEntries) {
       expect(mapping.url, assetId).toMatch(/^\.\/models\/[a-z0-9_]+\.glb$/);
@@ -85,12 +87,49 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
       totalBytes += fs.statSync(diskPath).size;
     }
     expect(totalBytes).toBeLessThan(1.5 * 1024 * 1024);
+
+    // Issue #411: 严格校验最后 3 件家电精模的 GLB 2.0 二进制头合法性、体积预算与零外链约束
+    const finalThreeAppliances = [
+      { id: 'ac_wall_indoor', maxBytes: 100 * 1024 },
+      { id: 'washer_dryer', maxBytes: 80 * 1024 },
+      { id: 'air_purifier', maxBytes: 60 * 1024 },
+    ] as const;
+    for (const { id, maxBytes } of finalThreeAppliances) {
+      const mapping = GLB_ASSET_OVERRIDES[id];
+      expect(mapping, `missing GLB override for ${id}`).toBeDefined();
+      const diskPath = path.resolve(__dirname, '../public', mapping.url.replace(/^\.\//, ''));
+      const buf = fs.readFileSync(diskPath);
+      expect(buf.length, `${id} size`).toBeGreaterThan(10 * 1024);
+      expect(buf.length, `${id} size`).toBeLessThan(maxBytes);
+      expect(buf.toString('utf8', 0, 4), `${id} magic`).toBe('glTF');
+      expect(buf.readUInt32LE(4), `${id} version`).toBe(2);
+      expect(buf.readUInt32LE(8), `${id} header length`).toBe(buf.length);
+      const jsonChunkLen = buf.readUInt32LE(12);
+      expect(buf.toString('utf8', 16, 20), `${id} chunk0 type`).toBe('JSON');
+      const jsonText = buf.toString('utf8', 20, 20 + jsonChunkLen);
+      expect(jsonText, `${id} no external URLs`).not.toMatch(/https?:\/\//i);
+      const gltfJson = JSON.parse(jsonText) as {
+        buffers?: Array<{ uri?: string }>;
+        images?: Array<{ uri?: string }>;
+        meshes?: Array<{ primitives?: unknown[] }>;
+      };
+      for (const b of gltfJson.buffers ?? []) {
+        expect(b.uri, `${id} buffer must be embedded`).toBeUndefined();
+      }
+      for (const img of gltfJson.images ?? []) {
+        expect(img.uri, `${id} image must be embedded`).toBeUndefined();
+      }
+      expect((gltfJson.meshes ?? []).length, `${id} mesh count`).toBeGreaterThan(0);
+    }
   });
 
-  it('infers luxury_dark semantic material slots for all 17 curated Windows models and tunes PBR textures', async () => {
+  it('infers luxury_dark semantic material slots for all 20 curated Windows models and tunes PBR textures', async () => {
     const expectedSlots: Record<string, string> = {
       fridge_double: 'appliance_glass',
       range_hood: 'appliance_glass',
+      ac_wall_indoor: 'appliance_glass',
+      washer_dryer: 'appliance_glass',
+      air_purifier: 'appliance_glass',
       toilet_standard: 'ceramic',
       shower_set: 'brushed_metal',
       bed_double: 'fabric_sofa',
@@ -484,6 +523,95 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
       mUnnorm.geometry.dispose();
       mInterleaved.geometry.dispose();
       sharedMat.dispose();
+    }
+  });
+
+  it('Issue #411: normalizes pivots and hot-swaps ac_wall_indoor, washer_dryer, air_purifier with #387 FX intact', async () => {
+    const compiled = compileFloorPlan(DEMO_FLOOR_PLANS[0], {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const materials = createWhiteModelMaterials('night');
+
+    // 按真实 3 件 GLB 尺寸模拟原始几何体，验证归一化锚点与热替换
+    setGlbLoadHandlerForTest(async (url, onProgress) => {
+      onProgress?.(4096, 4096);
+      if (url.includes('ac_wall_indoor')) {
+        return createMockRawGlb({ width: 0.9, height: 0.3363, depth: 0.2333 });
+      }
+      if (url.includes('washer_dryer')) {
+        return createMockRawGlb({ width: 0.6, height: 0.8462, depth: 0.63 });
+      }
+      if (url.includes('air_purifier')) {
+        return createMockRawGlb({ width: 0.26, height: 0.7039, depth: 0.26 });
+      }
+      return createMockRawGlb();
+    });
+
+    const targetIds = ['ac_wall_indoor', 'washer_dryer', 'air_purifier'] as const;
+    const subsetOverrides: Record<string, GlbAssetMapping> = {
+      ac_wall_indoor: GLB_ASSET_OVERRIDES.ac_wall_indoor,
+      washer_dryer: GLB_ASSET_OVERRIDES.washer_dryer,
+      air_purifier: GLB_ASSET_OVERRIDES.air_purifier,
+    };
+
+    const built = buildThreeFloorPlan(compiled, materials, {
+      glbOverrides: subsetOverrides,
+    });
+    const scene = new THREE.Scene();
+    scene.add(built.root);
+    const fxCtrl = createPoweredResidenceFxController(compiled, built);
+    const interactionFx = createSceneInteractionFxOverlay(scene);
+    scene.add(fxCtrl.root);
+
+    try {
+      const snap = await built.glbReadyPromise;
+      expect(snap.done).toBe(true);
+      expect(snap.failedCount).toBe(0);
+      expect(built.getLoadedGlbCount()).toBe(3);
+
+      // 校验每件的本地包围盒锚点严格贴墙/贴地（pivotY='bottom' -> min.y=0；pivotZ='back' -> min.z=0）
+      for (const assetId of targetIds) {
+        const asset = getAssetDefinition(assetId)!;
+        const glb = await loadNormalizedGlbAsset(
+          GLB_ASSET_OVERRIDES[assetId],
+          asset.defaultSize,
+          asset.pivotY,
+          asset.pivotZ,
+          materials,
+          { assetId }
+        );
+        const box = new THREE.Box3().setFromObject(glb);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        expect(box.min.y, `${assetId} bottom Y`).toBeCloseTo(0, 2);
+        expect(center.x, `${assetId} center X`).toBeCloseTo(0, 2);
+        if (asset.pivotZ === 'back') {
+          expect(box.min.z, `${assetId} backplate Z`).toBeCloseTo(0, 2);
+        } else {
+          expect(center.z, `${assetId} center Z`).toBeCloseTo(0, 2);
+        }
+
+        const entry = [...built.itemGroups.values()].find((e) => e.resolved.asset.id === assetId);
+        expect(entry, `missing itemGroup for ${assetId}`).toBeDefined();
+        expect(entry!.group.userData.glbSwapped, `${assetId} glbSwapped`).toBe(true);
+        expect(entry!.group.userData.interactiveDevice, `${assetId} interactiveDevice`).toBe(true);
+
+        interactionFx.setHoverTarget(entry!.group, 0x38bdf8);
+        expect(interactionFx.getHoverActive()).toBe(true);
+        interactionFx.triggerClickPulse(entry!.group, 0x38bdf8);
+      }
+
+      const smartState = deriveSmartHomeState(compiled, 'home');
+      expect(() => fxCtrl.update(smartState, 0.016, 1.0)).not.toThrow();
+    } finally {
+      interactionFx.dispose();
+      fxCtrl.dispose();
+      built.disposeDynamicMaterials();
+      materials.dispose();
     }
   });
 });

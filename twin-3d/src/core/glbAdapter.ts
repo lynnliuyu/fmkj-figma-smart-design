@@ -520,9 +520,41 @@ export function resetGlbAdapterForTest(): void {
 }
 
 /**
- * 外部 GLB 覆写注册表（统一读取 assetCatalogConfig.ts 中的 glbOverrides）：
- * 只要把 Meshopt / Draco / 标准 .glb 放到 twin-3d/public/models/ 并在 assetCatalogConfig.ts 登记，
+ * 最后 3 件核心智能家电精模（Issue #411，达成全屋 20/20 全精模）：
+ * - ac_wall_indoor（67.5 KB，Draco，+Z 朝前，背板贴齐背面 Z = -0.1166）
+ * - washer_dryer（37.3 KB，Draco，+Z 朝前，底部 Y = 0）
+ * - air_purifier（19.9 KB，Draco，BALMUDA The Pure，底部 Y = 0）
+ */
+const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = {
+  ac_wall_indoor: {
+    url: './models/ac_wall_indoor.glb',
+    materialSlot: 'ceramic',
+    preserveAspect: false,
+    castShadow: false,
+    doubleSided: true,
+  },
+  washer_dryer: {
+    url: './models/washer_dryer.glb',
+    materialSlot: 'ceramic',
+    preserveAspect: false,
+    castShadow: true,
+    doubleSided: true,
+  },
+  air_purifier: {
+    url: './models/air_purifier.glb',
+    materialSlot: 'ceramic',
+    preserveAspect: true,
+    castShadow: true,
+    doubleSided: true,
+  },
+};
+
+/**
+ * 外部 GLB 覆写注册表（合并 assetCatalogConfig.ts 基础 17 件与 Issue #411 最后 3 件家电精模，共计 20/20）：
+ * 只要把 Meshopt / Draco / 标准 .glb 放到 twin-3d/public/models/ 并在此登记，
  * 引擎会自动归一化原点/朝向/毫米尺寸、保留 PBR 或赋予暗夜轻奢质感，失败时静默回退程序化模型。
  */
-export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> =
-  DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides;
+export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = Object.assign(
+  DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides,
+  FINAL_APPLIANCE_GLB_OVERRIDES
+);
