@@ -12,6 +12,8 @@ interface ThemePalette {
   baseboard: number;
   windowFrame: number;
   windowFrameUtility: number;
+  doorEntry: number;
+  doorInterior: number;
   lightingMetal: number;
   lightingDiffuser: number;
   sanitaryCeramic: number;
@@ -77,6 +79,9 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     // 窗框：落地/飘窗深烟熏钛灰铝 vs 厨卫功能窗浅阳极银铝
     windowFrame: 0x363a40,
     windowFrameUtility: 0x626770,
+    // 门体与门套专属实心材质（与墙体及透视玻璃墙形成高辨识度分层）
+    doorEntry: 0x22262f,
+    doorInterior: 0x8f745c,
     // 灯具 / 卫浴 / 冰箱 / 家电（压低暗夜反射底色，仅受暖光照射处温润显形）
     lightingMetal: 0x867d73,
     lightingDiffuser: 0xbbb8b2,
@@ -127,6 +132,8 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     baseboard: 0x636362,
     windowFrame: 0x545960,
     windowFrameUtility: 0x9aa0a8,
+    doorEntry: 0x3b3532,
+    doorInterior: 0x9b8068,
     lightingMetal: 0xc3bab0,
     lightingDiffuser: 0xf4f3f0,
     sanitaryCeramic: 0xf6f8f7,
@@ -173,6 +180,8 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     baseboard: 0x6e6d6b,
     windowFrame: 0x52575e,
     windowFrameUtility: 0xa0a6ae,
+    doorEntry: 0x363230,
+    doorInterior: 0xa3876e,
     lightingMetal: 0xc7beb4,
     lightingDiffuser: 0xf7f6f3,
     sanitaryCeramic: 0xf9fbfa,
@@ -219,6 +228,8 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     baseboard: 0x4e4742,
     windowFrame: 0x4d4a49,
     windowFrameUtility: 0x888787,
+    doorEntry: 0x3d332e,
+    doorInterior: 0x96795f,
     lightingMetal: 0xc4b5a2,
     lightingDiffuser: 0xf4ece0,
     sanitaryCeramic: 0xf5f2ec,
@@ -1118,6 +1129,27 @@ export function createWhiteModelMaterials(
     metalness: 0.58,
   });
 
+  // 独立实心门体材质：深胡桃/曜石装甲入户门 + 温润哑光木饰面室内门（透视墙开启时依然保持 100% 实心）
+  const doorEntryMat = new THREE.MeshPhysicalMaterial({
+    color: p.doorEntry,
+    roughness: 0.36,
+    metalness: 0.24,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.32,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
+  });
+
+  const doorInteriorMat = new THREE.MeshStandardMaterial({
+    color: p.doorInterior,
+    roughness: 0.62,
+    metalness: 0.04,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
+  });
+
   const lightingMetalMat = new THREE.MeshStandardMaterial({
     color: p.lightingMetal,
     roughness: 0.24,
@@ -1272,6 +1304,8 @@ export function createWhiteModelMaterials(
     baseboard: makeStd(p.baseboard, 0.82, 0.03),
     windowFrame: windowFrameMat,
     windowFrameUtility: windowFrameUtilityMat,
+    doorEntry: doorEntryMat,
+    doorInterior: doorInteriorMat,
     lightingMetal: lightingMetalMat,
     lightingDiffuser: lightingDiffuserMat,
     sanitaryCeramic: sanitaryCeramicMat,
@@ -1452,11 +1486,11 @@ export function createWhiteModelMaterials(
     setFurnitureTranslucency('rugFabric', 0.94);
     setFurnitureTranslucency('stoneCounter', 0.92);
 
-    // 硬性不透明不变量：三区精装地板在任意透视墙混合值下恒为 100% 实心
-    for (const solidFloor of [floorMat, floorWoodMat, floorWetMat]) {
-      solidFloor.transparent = false;
-      solidFloor.opacity = 1;
-      solidFloor.depthWrite = true;
+    // 硬性不透明不变量：三区精装地板与全屋实心门体在任意透视墙混合值下恒为 100% 实心
+    for (const solidMat of [floorMat, floorWoodMat, floorWetMat, doorEntryMat, doorInteriorMat]) {
+      solidMat.transparent = false;
+      solidMat.opacity = 1;
+      solidMat.depthWrite = true;
     }
   };
 
@@ -1482,6 +1516,8 @@ export function createWhiteModelMaterials(
       (map.baseboard as THREE.MeshStandardMaterial).color.setHex(next.baseboard);
       windowFrameMat.color.setHex(next.windowFrame);
       windowFrameUtilityMat.color.setHex(next.windowFrameUtility);
+      doorEntryMat.color.setHex(next.doorEntry);
+      doorInteriorMat.color.setHex(next.doorInterior);
       lightingMetalMat.color.setHex(next.lightingMetal);
       sanitaryCeramicMat.color.setHex(next.sanitaryCeramic);
       sanitaryMetalMat.color.setHex(next.sanitaryMetal);

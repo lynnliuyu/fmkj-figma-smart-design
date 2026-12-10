@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeBoxPart, mm } from './geometryUtils';
+import { makeBoxPart, makeCylinderPart, mm } from './geometryUtils';
 import { mergeGroupMeshesByMaterial } from './meshMerge';
 import { getOpeningDimensions, getWallGeometry, type WallGeometryInfo } from './placementSolver';
 import type {
@@ -593,9 +593,17 @@ function buildSingleSeamlessWall(
       }
       return false;
     };
+    const isInOpeningPivot = (mesh: THREE.Object3D): boolean => {
+      let p: THREE.Object3D | null = mesh.parent;
+      while (p && p !== openingsGroup) {
+        if (p.userData?.openingPivot === true) return true;
+        p = p.parent;
+      }
+      return false;
+    };
     mergeGroupMeshesByMaterial(g, { keepPredicate: isInOpeningsGroup });
-    if (openingsGroup.children.length > 0) {
-      mergeGroupMeshesByMaterial(openingsGroup);
+    for (const fixture of openingsGroup.children) {
+      mergeGroupMeshesByMaterial(fixture, { keepPredicate: isInOpeningPivot });
     }
     return g;
   };
@@ -803,47 +811,232 @@ function buildOpeningFixture(
 
   if (opening.type === 'sliding_door') {
     const visH = isCutMode ? Math.min(h, wallVisibleHeight) : h;
-    if (!isCutMode) {
-      const leafW = (w - 60) / 2 + 16;
-      const leftLeaf = makeBoxPart({
-        w: leafW,
-        h: visH - 30,
-        d: 20,
-        x: -w / 4 + 12,
-        y: visH / 2,
-        z: zCenterMm - 11,
-        role: 'wall',
-        materials,
-        edges: false,
-        castShadow: true,
-        receiveShadow: true,
-        radiusMm: 0,
-      });
-      leftLeaf.renderOrder = 3;
-      g.add(leftLeaf);
+    if (visH < 20) return g;
+    const casingW = 26;
+    const casingD = wallThickness + 12;
 
-      const rightLeaf = makeBoxPart({
-        w: leafW,
-        h: visH - 30,
-        d: 20,
-        x: w / 4 - 12,
-        y: visH / 2,
-        z: zCenterMm + 11,
-        role: 'wall',
-        materials,
-        edges: false,
-        castShadow: true,
-        receiveShadow: true,
-        radiusMm: 0,
-      });
-      rightLeaf.renderOrder = 3;
-      g.add(rightLeaf);
+    // 极窄深钛铝门套与上吊轨（与墙体清晰分离）
+    for (const sx of [-w / 2 + casingW / 2, w / 2 - casingW / 2]) {
+      g.add(
+        makeBoxPart({
+          w: casingW,
+          h: visH,
+          d: casingD,
+          x: sx,
+          y: visH / 2,
+          z: zCenterMm,
+          role: 'windowFrame',
+          materials,
+          edges: false,
+          castShadow: true,
+          receiveShadow: true,
+          radiusMm: 0,
+        })
+      );
+    }
+    if (!isCutMode || h <= wallVisibleHeight) {
+      g.add(
+        makeBoxPart({
+          w,
+          h: 34,
+          d: casingD + 2,
+          x: 0,
+          y: visH - 17,
+          z: zCenterMm,
+          role: 'windowFrame',
+          materials,
+          edges: false,
+          castShadow: true,
+          receiveShadow: true,
+          radiusMm: 0,
+        })
+      );
+    }
+
+    if (!isCutMode) {
+      const leafW = Math.max(260, (w - casingW * 2) / 2 + 18);
+      const leafH = Math.max(400, visH - 42);
+      const leafY = 6 + leafH / 2;
+      const leaves: Array<{ x: number; z: number; handleDir: -1 | 1 }> = [
+        { x: -w / 4 + 12, z: zCenterMm - 14, handleDir: -1 },
+        { x: w / 4 - 12, z: zCenterMm + 14, handleDir: 1 },
+      ];
+      for (const spec of leaves) {
+        const leaf = makeBoxPart({
+          w: leafW,
+          h: leafH,
+          d: 24,
+          x: spec.x,
+          y: leafY,
+          z: spec.z,
+          role: 'doorInterior',
+          materials,
+          edges: false,
+          castShadow: true,
+          receiveShadow: true,
+          radiusMm: 1,
+        });
+        leaf.renderOrder = 3;
+        g.add(leaf);
+
+        // 推拉门极窄边框竖挺与纤细竖向拉手（不配智能门锁）
+        for (const edgeOffset of [-leafW / 2 + 7, leafW / 2 - 7]) {
+          g.add(
+            makeBoxPart({
+              w: 14,
+              h: leafH,
+              d: 26,
+              x: spec.x + edgeOffset,
+              y: leafY,
+              z: spec.z,
+              role: 'windowFrame',
+              materials,
+              edges: false,
+              castShadow: false,
+              receiveShadow: true,
+              radiusMm: 0,
+            })
+          );
+        }
+        const pullX = spec.x + spec.handleDir * (leafW / 2 - 36);
+        for (const sideSign of [-1, 1] as const) {
+          g.add(
+            makeBoxPart({
+              w: 8,
+              h: 160,
+              d: 7,
+              x: pullX,
+              y: 1030,
+              z: spec.z + sideSign * 15,
+              role: 'sanitaryMetal',
+              materials,
+              edges: false,
+              castShadow: false,
+              radiusMm: 2,
+            })
+          );
+        }
+      }
     }
     return g;
   }
 
-  // 平开门（与墙体保持完全一致的纤薄磨砂材质与光影语义）
-  const leafWidth = Math.max(400, w - 60);
+  const isEntry = opening.type === 'entry_door';
+  const selectMeta = {
+    selectableType: 'smart_device',
+    deviceKind: isEntry ? 'lock' : 'contact',
+    entityId: isEntry ? `lock_${opening.id}` : `contact_${opening.id}`,
+  };
+
+  if (isEntry) {
+    const entryGroup = buildEntryDoorWithSmartLockAssembly({
+      widthMm: w,
+      heightMm: h,
+      frameDepthMm: wallThickness,
+      zCenterMm,
+      hingeAt: opening.hingeAt ?? 'start',
+      swingSide: opening.swingSide ?? 'right',
+      openAngleDeg: opening.openAngleDeg ?? 35,
+      targetOpenAngleDeg: 72,
+      pivotName: `opening_pivot_${opening.id}`,
+      selectMeta,
+      pivotUserData: {
+        openingPivot: true,
+        openingId: opening.id,
+        openingKind: 'door',
+        closedRad: 0,
+        openRad:
+          -(opening.hingeAt === 'end' ? -1 : 1) *
+          ((opening.swingSide ?? 'right') === 'right' ? 1 : -1) *
+          THREE.MathUtils.degToRad(72),
+        ...selectMeta,
+      },
+      showEdges: false,
+      isCutMode,
+      wallVisibleHeightMm: wallVisibleHeight,
+      materials,
+    });
+    g.add(entryGroup);
+    return g;
+  }
+
+  // 室内平开门：实心哑光木饰面门扇 + 清晰门套 + 极简横执手（彻底不带智能锁锁块）
+  const visH = isCutMode ? Math.min(h, wallVisibleHeight) : h;
+  if (visH < 20) return g;
+  const jambW = 28;
+  const casingD = wallThickness + 14;
+
+  for (const side of [-1, 1] as const) {
+    g.add(
+      makeBoxPart({
+        w: jambW,
+        h: visH,
+        d: casingD,
+        x: side * (w / 2 - jambW / 2),
+        y: visH / 2,
+        z: zCenterMm,
+        role: 'doorInterior',
+        materials,
+        edges: false,
+        castShadow: true,
+        receiveShadow: true,
+        radiusMm: 0,
+      })
+    );
+    // 门套内侧 5mm 深色建筑影缝，直观分离门套与墙/门扇
+    g.add(
+      makeBoxPart({
+        w: 5,
+        h: visH,
+        d: casingD - 8,
+        x: side * (w / 2 - jambW - 2.5),
+        y: visH / 2,
+        z: zCenterMm,
+        role: 'windowFrame',
+        materials,
+        edges: false,
+        castShadow: false,
+        receiveShadow: true,
+        radiusMm: 0,
+      })
+    );
+  }
+  if (!isCutMode || h <= wallVisibleHeight) {
+    g.add(
+      makeBoxPart({
+        w,
+        h: 28,
+        d: casingD,
+        x: 0,
+        y: visH - 14,
+        z: zCenterMm,
+        role: 'doorInterior',
+        materials,
+        edges: false,
+        castShadow: true,
+        receiveShadow: true,
+        radiusMm: 0,
+      })
+    );
+    g.add(
+      makeBoxPart({
+        w: w - jambW * 2,
+        h: 5,
+        d: casingD - 8,
+        x: 0,
+        y: visH - 30.5,
+        z: zCenterMm,
+        role: 'windowFrame',
+        materials,
+        edges: false,
+        castShadow: false,
+        receiveShadow: true,
+        radiusMm: 0,
+      })
+    );
+  }
+
+  const leafWidth = Math.max(400, w - jambW * 2 - 14);
   const hingeAt = opening.hingeAt ?? 'start';
   const swingSide = opening.swingSide ?? 'right';
   const openDeg = opening.openAngleDeg ?? 35;
@@ -858,16 +1051,10 @@ function buildOpeningFixture(
     const pivot = new THREE.Group();
     pivot.name = `opening_pivot_${opening.id}`;
     const closedRad = 0;
-    const targetOpenRad = -dirFromHinge * swingSign * THREE.MathUtils.degToRad(opening.type === 'entry_door' ? 72 : 62);
+    const targetOpenRad = -dirFromHinge * swingSign * THREE.MathUtils.degToRad(62);
     const initialRad = -dirFromHinge * swingSign * openRad;
     pivot.position.set(mm(hingeX), 0, mm(hingeZ));
     pivot.rotation.y = initialRad;
-    const isEntry = opening.type === 'entry_door';
-    const selectMeta = {
-      selectableType: 'smart_device',
-      deviceKind: isEntry ? 'lock' : 'contact',
-      entityId: isEntry ? `lock_${opening.id}` : `contact_${opening.id}`,
-    };
     pivot.userData = {
       openingPivot: true,
       openingId: opening.id,
@@ -876,49 +1063,458 @@ function buildOpeningFixture(
       openRad: targetOpenRad,
       ...selectMeta,
     };
+
+    const leafHeight = Math.max(400, h - 34);
+    const leafDepth = 36;
     const doorLeaf = makeBoxPart({
       w: leafWidth,
-      h: h - 30,
-      d: isEntry ? 44 : 32,
+      h: leafHeight,
+      d: leafDepth,
       x: (dirFromHinge * leafWidth) / 2,
-      y: (h - 30) / 2 + 6,
+      y: leafHeight / 2 + 4,
       z: 0,
-      role: 'wall',
+      role: 'doorInterior',
       materials,
       edges: false,
       castShadow: true,
       receiveShadow: true,
-      radiusMm: 0,
+      radiusMm: 1,
     });
     doorLeaf.renderOrder = 3;
     doorLeaf.userData = { ...selectMeta };
     pivot.add(doorLeaf);
 
-    // 门锁把手 / 入户旗舰 3D 人脸智能门锁面板（显著突显设备并方便直接点击开关门锁）
-    const latchX = dirFromHinge * (leafWidth - 78);
-    const handleY = 1040;
-    const lockBodyW = isEntry ? 72 : 42;
-    const lockBodyH = isEntry ? 340 : 148;
-    const lockBodyD = isEntry ? 66 : 52;
-    const lockBody = makeBoxPart({
-      w: lockBodyW,
-      h: lockBodyH,
-      d: lockBodyD,
-      x: latchX,
-      y: handleY,
-      z: 0,
-      role: isEntry ? 'deviceAccent' : 'metal',
-      materials,
-      edges: false,
-      castShadow: false,
-      radiusMm: 6,
-    });
-    lockBody.renderOrder = 4;
-    lockBody.userData = { ...selectMeta };
-    pivot.add(lockBody);
+    // 极简普通室内门横执手（小圆座 + 纤细金属把杆，合批为单 Mesh 保留交互 userData，彻底无智能锁块）
+    const handleGroup = new THREE.Group();
+    handleGroup.name = 'interior_lever_handle';
+    const latchX = dirFromHinge * (leafWidth - 72);
+    const handleY = 1020;
+    for (const sideSign of [-1, 1] as const) {
+      handleGroup.add(
+        makeCylinderPart({
+          radiusTop: 22,
+          radiusBottom: 22,
+          height: 7,
+          radialSegments: 12,
+          rotX: Math.PI / 2,
+          x: latchX,
+          y: handleY,
+          z: sideSign * (leafDepth / 2 + 3.5),
+          role: 'sanitaryMetal',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      handleGroup.add(
+        makeCylinderPart({
+          radiusTop: 7,
+          radiusBottom: 7,
+          height: 16,
+          radialSegments: 10,
+          rotX: Math.PI / 2,
+          x: latchX,
+          y: handleY,
+          z: sideSign * (leafDepth / 2 + 12),
+          role: 'sanitaryMetal',
+          materials,
+          edges: false,
+          castShadow: false,
+        })
+      );
+      handleGroup.add(
+        makeBoxPart({
+          w: 112,
+          h: 13,
+          d: 11,
+          x: latchX - dirFromHinge * 42,
+          y: handleY,
+          z: sideSign * (leafDepth / 2 + 23),
+          role: 'sanitaryMetal',
+          materials,
+          edges: false,
+          castShadow: false,
+          radiusMm: 4,
+        })
+      );
+    }
+    mergeGroupMeshesByMaterial(handleGroup);
+    for (const child of handleGroup.children) {
+      child.renderOrder = 4;
+      child.userData = { ...selectMeta };
+    }
+    pivot.add(handleGroup);
 
     g.add(pivot);
   }
 
   return g;
+}
+
+export interface EntryDoorLockAssemblyOptions {
+  /** 门洞总宽 (mm) */
+  widthMm: number;
+  /** 门洞总高 (mm) */
+  heightMm: number;
+  /** 门套/墙体视觉厚度 (mm) */
+  frameDepthMm: number;
+  /** Z 轴中心偏移 (mm)，建筑内传入 profile.zCenterMm，独立资产传入 0 */
+  zCenterMm?: number;
+  /** 铰链侧，默认 'start' */
+  hingeAt?: 'start' | 'end';
+  /** 开门朝向，默认 'right' */
+  swingSide?: 'left' | 'right';
+  /** 初始开启角度 (deg)，默认 0 */
+  openAngleDeg?: number;
+  /** 目标开锁摆开角度 (deg)，默认 72 */
+  targetOpenAngleDeg?: number;
+  /** 枢轴节点名称（如 opening_pivot_D_ENTRY） */
+  pivotName?: string;
+  /** 交互选区元信息 */
+  selectMeta?: Record<string, unknown>;
+  /** 附加在 pivot.userData 的状态字段 */
+  pivotUserData?: Record<string, unknown>;
+  /** 是否开启边缘描边 */
+  showEdges?: boolean;
+  /** 是否处于剖切降墙模式 */
+  isCutMode?: boolean;
+  /** 剖切可视高度 (mm) */
+  wallVisibleHeightMm?: number;
+  materials: WhiteModelMaterials;
+}
+
+/**
+ * 构建「装甲入户门 + 极窄建筑门套 + 旗舰智能门锁」一体化 3D 组合体。
+ * 供 architectural `entry_door` 与资产库 `smart_lock_hardware` 共用，保证造型同源、门锁节点挂有 `userData.lockAnchorLocal`。
+ */
+export function buildEntryDoorWithSmartLockAssembly(
+  opts: EntryDoorLockAssemblyOptions
+): THREE.Group {
+  const {
+    widthMm: w,
+    heightMm: h,
+    frameDepthMm,
+    zCenterMm = 0,
+    hingeAt = 'start',
+    swingSide = 'right',
+    openAngleDeg = 0,
+    targetOpenAngleDeg = 72,
+    pivotName,
+    selectMeta = {},
+    pivotUserData = {},
+    showEdges = false,
+    isCutMode = false,
+    wallVisibleHeightMm = h,
+    materials,
+  } = opts;
+
+  const group = new THREE.Group();
+  group.name = 'entry_door_smart_lock_assembly';
+
+  const visH = isCutMode ? Math.min(h, wallVisibleHeightMm) : h;
+  if (visH < 20) return group;
+
+  const jambW = 34;
+  const casingD = frameDepthMm + 14;
+
+  // 1. 深钛装甲建筑门套（立框 + 内收影缝压条 + 门头横框 + 门槛压条）
+  for (const side of [-1, 1] as const) {
+    group.add(
+      makeBoxPart({
+        w: jambW,
+        h: visH,
+        d: casingD,
+        x: side * (w / 2 - jambW / 2),
+        y: visH / 2,
+        z: zCenterMm,
+        role: 'windowFrame',
+        materials,
+        edges: showEdges,
+        subtleEdges: true,
+        castShadow: true,
+        receiveShadow: true,
+        radiusMm: 0,
+      })
+    );
+    group.add(
+      makeBoxPart({
+        w: 6,
+        h: visH,
+        d: casingD - 10,
+        x: side * (w / 2 - jambW - 3),
+        y: visH / 2,
+        z: zCenterMm,
+        role: 'applianceGunmetal',
+        materials,
+        edges: false,
+        castShadow: false,
+        receiveShadow: true,
+        radiusMm: 0,
+      })
+    );
+  }
+
+  if (!isCutMode || h <= wallVisibleHeightMm) {
+    group.add(
+      makeBoxPart({
+        w,
+        h: 34,
+        d: casingD,
+        x: 0,
+        y: visH - 17,
+        z: zCenterMm,
+        role: 'windowFrame',
+        materials,
+        edges: showEdges,
+        subtleEdges: true,
+        castShadow: true,
+        receiveShadow: true,
+        radiusMm: 0,
+      })
+    );
+  }
+
+  if (!isCutMode) {
+    group.add(
+      makeBoxPart({
+        w: Math.max(200, w - jambW * 2),
+        h: 12,
+        d: casingD - 6,
+        x: 0,
+        y: 6,
+        z: zCenterMm,
+        role: 'windowFrame',
+        materials,
+        edges: false,
+        castShadow: false,
+        receiveShadow: true,
+        radiusMm: 0,
+      })
+    );
+
+    // 2. 实心装甲入户门扇（doorEntry 深胡桃/曜石材质，永不混墙体）
+    const leafWidth = Math.max(400, w - jambW * 2 - 14);
+    const leafHeight = Math.max(400, h - 34 - 16);
+    const leafDepth = 48;
+    const leafCenterY = 16 + leafHeight / 2;
+
+    const hingeX = hingeAt === 'start' ? -leafWidth / 2 : leafWidth / 2;
+    const dirFromHinge = hingeAt === 'start' ? 1 : -1;
+    const swingSign = swingSide === 'right' ? 1 : -1;
+    const hingeZ = zCenterMm + swingSign * Math.max(12, frameDepthMm / 2 - 14);
+
+    const pivot = new THREE.Group();
+    if (pivotName) pivot.name = pivotName;
+    pivot.position.set(mm(hingeX), 0, mm(hingeZ));
+    pivot.rotation.y = -dirFromHinge * swingSign * THREE.MathUtils.degToRad(openAngleDeg);
+    pivot.userData = {
+      closedRad: 0,
+      openRad: -dirFromHinge * swingSign * THREE.MathUtils.degToRad(targetOpenAngleDeg),
+      ...pivotUserData,
+    };
+
+    const doorLeaf = makeBoxPart({
+      w: leafWidth,
+      h: leafHeight,
+      d: leafDepth,
+      x: (dirFromHinge * leafWidth) / 2,
+      y: leafCenterY,
+      z: 0,
+      role: 'doorEntry',
+      materials,
+      edges: showEdges,
+      subtleEdges: true,
+      castShadow: true,
+      receiveShadow: true,
+      radiusMm: 2,
+    });
+    doorLeaf.renderOrder = 3;
+    doorLeaf.userData = { ...selectMeta };
+    pivot.add(doorLeaf);
+
+    // 装甲门双侧竖向极细金属嵌线与防撬锁边压条（组内合批减少 Draw Calls）
+    const trimGroup = new THREE.Group();
+    trimGroup.name = 'entry_leaf_trim';
+    for (const offset of [leafWidth - 132, 84]) {
+      trimGroup.add(
+        makeBoxPart({
+          w: 4,
+          h: leafHeight - 140,
+          d: leafDepth + 3,
+          x: dirFromHinge * offset,
+          y: leafCenterY,
+          z: 0,
+          role: 'windowFrame',
+          materials,
+          edges: false,
+          castShadow: false,
+          receiveShadow: true,
+          radiusMm: 0,
+        })
+      );
+    }
+    trimGroup.add(
+      makeBoxPart({
+        w: 6,
+        h: leafHeight,
+        d: leafDepth + 2,
+        x: dirFromHinge * (leafWidth - 3),
+        y: leafCenterY,
+        z: 0,
+        role: 'windowFrame',
+        materials,
+        edges: false,
+        castShadow: false,
+        receiveShadow: true,
+        radiusMm: 0,
+      })
+    );
+    mergeGroupMeshesByMaterial(trimGroup);
+    for (const child of trimGroup.children) {
+      child.renderOrder = 3;
+      child.userData = { ...selectMeta };
+    }
+    pivot.add(trimGroup);
+
+    // 3. 旗舰 3D 智能生物识别门锁（内外双面板 + 广角猫眼上窗 + 推拉把手 + 微细状态条）
+    const latchX = dirFromHinge * (leafWidth - 78);
+    const handleY = Math.min(1040, Math.max(420, leafHeight * 0.52));
+    const anchorSurfaceZ = mm(leafDepth / 2 + 26);
+
+    const smartLockGroup = new THREE.Group();
+    smartLockGroup.name = 'smart_lock_body';
+    smartLockGroup.position.set(mm(latchX), mm(handleY), 0);
+    smartLockGroup.userData = {
+      ...selectMeta,
+      smartLockNode: true,
+      lockAnchorLocal: new THREE.Vector3(0, 0, anchorSurfaceZ),
+    };
+
+    for (const sideSign of [-1, 1] as const) {
+      const panel = makeBoxPart({
+        w: 64,
+        h: 340,
+        d: 16,
+        x: 0,
+        y: 0,
+        z: sideSign * (leafDepth / 2 + 8),
+        role: 'applianceGunmetal',
+        materials,
+        edges: showEdges,
+        subtleEdges: true,
+        castShadow: false,
+        radiusMm: 6,
+      });
+      panel.renderOrder = 4;
+      smartLockGroup.add(panel);
+
+      // 猫眼上窗与 3D 结构光镜组
+      const peepholeBezel = makeCylinderPart({
+        radiusTop: 12,
+        radiusBottom: 13,
+        height: 6,
+        radialSegments: 14,
+        rotX: Math.PI / 2,
+        x: 0,
+        y: 124,
+        z: sideSign * (leafDepth / 2 + 17),
+        role: 'applianceGunmetal',
+        materials,
+        edges: false,
+        castShadow: false,
+      });
+      peepholeBezel.renderOrder = 4;
+      smartLockGroup.add(peepholeBezel);
+
+      const peepholeLens = makeCylinderPart({
+        radiusTop: 6.5,
+        radiusBottom: 6.5,
+        height: 3,
+        radialSegments: 12,
+        rotX: Math.PI / 2,
+        x: 0,
+        y: 124,
+        z: sideSign * (leafDepth / 2 + 19.5),
+        role: 'sanitaryMetal',
+        materials,
+        edges: false,
+        castShadow: false,
+      });
+      peepholeLens.renderOrder = 4;
+      smartLockGroup.add(peepholeLens);
+
+      // 微细身份识别指示条
+      const statusBar = makeBoxPart({
+        w: 28,
+        h: 4,
+        d: 3,
+        x: 0,
+        y: 86,
+        z: sideSign * (leafDepth / 2 + 16.5),
+        role: 'sanitaryMetal',
+        materials,
+        edges: false,
+        castShadow: false,
+        radiusMm: 1,
+      });
+      statusBar.renderOrder = 4;
+      smartLockGroup.add(statusBar);
+
+      // 推拉把手立杆与上下支撑桥
+      const pullBar = makeBoxPart({
+        w: 24,
+        h: 178,
+        d: 16,
+        x: 0,
+        y: -34,
+        z: sideSign * (leafDepth / 2 + 28),
+        role: 'sanitaryMetal',
+        materials,
+        edges: false,
+        castShadow: false,
+        radiusMm: 5,
+      });
+      pullBar.renderOrder = 4;
+      smartLockGroup.add(pullBar);
+
+      for (const bridgeY of [42, -110]) {
+        const bridge = makeBoxPart({
+          w: 20,
+          h: 14,
+          d: 12,
+          x: 0,
+          y: bridgeY,
+          z: sideSign * (leafDepth / 2 + 18),
+          role: 'applianceGunmetal',
+          materials,
+          edges: false,
+          castShadow: false,
+          radiusMm: 2,
+        });
+        bridge.renderOrder = 4;
+        smartLockGroup.add(bridge);
+      }
+    }
+
+    if (!showEdges) {
+      mergeGroupMeshesByMaterial(smartLockGroup);
+    }
+    smartLockGroup.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.userData = { ...selectMeta };
+      }
+    });
+
+    pivot.add(smartLockGroup);
+    group.add(pivot);
+
+    // 同步在组合体根节点保存关闭态锚点（root.localToWorld 与 smartLockGroup.localToWorld 一致）
+    group.userData.lockAnchorLocal = new THREE.Vector3(
+      mm(hingeX + latchX),
+      mm(handleY),
+      mm(hingeZ) + anchorSurfaceZ
+    );
+  }
+
+  return group;
 }

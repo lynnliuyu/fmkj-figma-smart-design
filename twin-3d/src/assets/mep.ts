@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addEdgeLines, makeBoxPart, makeCylinderPart, mm } from '../core/geometryUtils';
+import { buildEntryDoorWithSmartLockAssembly } from '../core/wallBuilder';
 import type { AssetDefinition, WhiteModelMaterials } from '../core/types';
 
 /**
@@ -2763,52 +2764,32 @@ export const MEP_ASSETS: AssetDefinition[] = [
   },
   {
     id: 'smart_lock_hardware',
-    nameZh: '智能门锁',
-    nameEn: 'Smart Biometric Door Lock',
+    nameZh: '智能门锁入户门',
+    nameEn: 'Smart Entry Door & Biometric Lock',
     category: 'mep',
-    mountType: 'wall',
-    pivotY: 'center',
-    pivotZ: 'back',
-    defaultSize: { width: 76, depth: 46, height: 340 },
-    minSize: { width: 56, depth: 28, height: 220 },
-    maxSize: { width: 110, depth: 75, height: 460 },
-    defaultElevationMm: 1050,
+    mountType: 'opening',
+    pivotY: 'bottom',
+    pivotZ: 'center',
+    defaultSize: { width: 980, depth: 90, height: 2150 },
+    minSize: { width: 780, depth: 60, height: 1950 },
+    maxSize: { width: 1200, depth: 180, height: 2450 },
+    defaultElevationMm: 0,
     ignoreFloorCollision: true,
-    tags: ['智能门锁', '指纹锁', '人脸识别锁', 'smart-lock'],
-    description: '全自动推拉式智能门锁内外面板，含广角猫眼上窗与把手。',
+    tags: ['智能门锁', '智能门锁入户门', '入户门', '指纹锁', '人脸识别锁', 'smart-lock'],
+    description: '全自动推拉式旗舰智能门锁与深胡桃/曜石装甲入户门、极窄建筑门套一体化落地组合资产。',
     build: ({ size, materials, showEdges }) => {
-      const { width: w, depth: d, height: h } = size;
-      const edges = showEdges !== false;
-      const group = new THREE.Group();
-      group.add(
-        makeBoxPart({
-          w,
-          h,
-          d: d * 0.54,
-          x: 0,
-          y: 0,
-          z: d * 0.27,
-          role: 'applianceGunmetal',
-          materials,
-          edges,
-          subtleEdges: true,
-        })
-      );
-      group.add(
-        makeBoxPart({
-          w: w * 0.45,
-          h: h * 0.46,
-          d: d * 0.46,
-          x: 0,
-          y: -h * 0.08,
-          z: d * 0.77,
-          role: 'metal',
-          materials,
-          edges,
-          subtleEdges: true,
-        })
-      );
-      return group;
+      return buildEntryDoorWithSmartLockAssembly({
+        widthMm: size.width,
+        heightMm: size.height,
+        frameDepthMm: size.depth,
+        zCenterMm: 0,
+        hingeAt: 'start',
+        swingSide: 'right',
+        openAngleDeg: 0,
+        targetOpenAngleDeg: 72,
+        showEdges: showEdges !== false,
+        materials,
+      });
     },
   },
   {
