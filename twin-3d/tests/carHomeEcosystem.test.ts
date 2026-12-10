@@ -12,6 +12,8 @@ import { parseFloorPlanJson } from '../src/core/schema';
 import type { FloorPlanSpec, RoomSpec, StudioTheme } from '../src/core/types';
 import {
   applyGarageDoorOpenFraction,
+  computeGarageDoorBottomEdgeYM,
+  computeGarageDoorClearanceFraction,
   resolveGarageDoorOrientation,
   resolveRoomFloorRole,
   type FloorMaterialRole,
@@ -271,6 +273,11 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
         getPreset: getZonePreset,
       });
       const builtScene = buildThreeFloorPlan(compiled, materials);
+      // Open garage door first (interlock prevents driving through a closed door)
+      applyGarageDoorOpenFraction(
+        builtScene.architecture.group.getObjectByName('opening_pivot_OP_GARAGE')!,
+        1
+      );
       const carHolder = builtScene.itemGroups.get('car_bay_1')!.group;
       const carModel = carHolder.children[0];
       const wheels = carModel.userData.wheelMeshes as THREE.Object3D[];
@@ -516,13 +523,18 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
         fx.update(state, 0.016, 2.0 + cycle);
         expect(chFx.visible).toBe(true);
         expect(chFx.children.length).toBeGreaterThan(0);
+        const roofBarOn = built.itemGroups
+          .get('car_bay_1')!
+          .group.getObjectByName('car_roof_charge_bar_car_bay_1');
+        expect(roofBarOn).toBeDefined();
         expect(ringMat.emissive.getHex()).toBe(0x22e5a8);
         expect(ringMat.emissiveIntensity).toBeGreaterThan(0.7);
         const activeGpu = fx.getActiveGpuResourceCounts();
-        expect(activeGpu.geometries).toBeGreaterThan(baseGpu.geometries);
-        expect(activeGpu.materials).toBeGreaterThan(baseGpu.materials);
+        // 6 charger energy/spark/ring resources + 1 roofChargeBar resource = +7
+        expect(activeGpu.geometries).toBe(baseGpu.geometries + 7);
+        expect(activeGpu.materials).toBe(baseGpu.materials + 7);
 
-        // Stop charging -> wallbox LED completely extinguished (0x000000, 0) & GPU FX resources released immediately
+        // Stop charging -> wallbox LED completely extinguished (0x000000, 0) & ALL EV GPU FX (including roofChargeBar) released immediately
         state = applyEeveeCommand(
           state,
           { type: 'ev_charger', id: 'ev_charger_ev_charger_1', charging: false },
@@ -532,6 +544,10 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
         fx.update(state, 0.016, 3.0 + cycle);
         expect(chFx.visible).toBe(false);
         expect(chFx.children.length).toBe(0);
+        const roofBarOff = built.itemGroups
+          .get('car_bay_1')!
+          .group.getObjectByName('car_roof_charge_bar_car_bay_1');
+        expect(roofBarOff).toBeUndefined();
         expect(ringMat.emissive.getHex()).toBe(0x000000);
         expect(ringMat.emissiveIntensity).toBe(0);
         expect(fx.getActiveGpuResourceCounts()).toEqual(baseGpu);
@@ -877,6 +893,197 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
     } finally {
       materials.dispose();
     }
+  });
+
+  it('enforces geometric door-vehicle bidirectional interlock across BOTH villa_garage_180 and #427 imported plan (both bays), keeping car-door 3D clearance >= 0mm throughout full arrive & depart', () => {
+    const plan427DualBay: FloorPlanSpec = {
+      meta: { id: 'villa_427_dual_bay', name: '#427 导入双车位户型', unit: 'mm' },
+      walls: [
+        { id: 'north', start: [0, 0], end: [15200, 0], type: 'exterior', thickness: 560 },
+        { id: 'west', start: [0, 0], end: [0, 19350], type: 'exterior', thickness: 560 },
+        { id: 'garage_south', start: [0, 19350], end: [7500, 19350], type: 'exterior', thickness: 560 },
+      ],
+      openings: [
+        {
+          id: 'OP_GARAGE',
+          wallId: 'garage_south',
+          type: 'garage_door',
+          offsetAlongWall: 3835,
+          width: 5890,
+          height: 2300,
+        },
+      ],
+      rooms: [
+        {
+          id: 'room_13',
+          name: 'Гараж',
+          type: 'garage',
+          polygon: [
+            [560, 12522],
+            [7217, 12522],
+            [7217, 19073],
+            [560, 19073],
+          ],
+        },
+      ],
+      items: [
+        {
+          id: 'car_427_bay_1',
+          assetId: 'car_sedan',
+          roomId: 'room_13',
+          placement: { mode: 'world', position: [2400, 15800], rotationDeg: 0 },
+        },
+        {
+          id: 'car_427_bay_2',
+          assetId: 'car_sedan',
+          roomId: 'room_13',
+          placement: { mode: 'world', position: [5300, 15800], rotationDeg: 0 },
+        },
+      ],
+    };
+
+    const boxSeparationMm = (a: THREE.Box3, b: THREE.Box3): number => {
+      const dx = Math.max(0, a.min.x - b.max.x, b.min.x - a.max.x);
+      const dy = Math.max(0, a.min.y - b.max.y, b.min.y - a.max.y);
+      const dz = Math.max(0, a.min.z - b.max.z, b.min.z - a.max.z);
+      if (dx === 0 && dy === 0 && dz === 0) {
+        const ox = Math.min(a.max.x, b.max.x) - Math.max(a.min.x, b.min.x);
+        const oy = Math.min(a.max.y, b.max.y) - Math.max(a.min.y, b.min.y);
+        const oz = Math.min(a.max.z, b.max.z) - Math.max(a.min.z, b.min.z);
+        return -Math.min(ox, oy, oz) * 1000;
+      }
+      return Math.hypot(dx, dy, dz) * 1000;
+    };
+
+    const testPlanInterlock = (plan: FloorPlanSpec) => {
+      const compiled = compileFloorPlan(plan, {
+        getAsset: getAssetDefinition,
+        getPreset: getZonePreset,
+      });
+      const materials = createWhiteModelMaterials('night');
+      try {
+        const built = buildThreeFloorPlan(compiled, materials);
+        const pivot = built.architecture.group.getObjectByName('opening_pivot_OP_GARAGE')!;
+        const kin = pivot.userData.garageKinematics as GarageDoorKinematics;
+        const sections = pivot.userData.garageSections as THREE.Group[];
+        const carItems = compiled.resolvedItems.filter((i) => i.asset.id === 'car_sedan');
+        expect(carItems).toHaveLength(2);
+
+        for (const carItem of carItems) {
+          const carHolder = built.itemGroups.get(carItem.spec.id)!.group;
+          const reqFrac = computeGarageDoorClearanceFraction(
+            kin,
+            carItem.elevationMm * 0.001 + carItem.size.height * 0.001,
+            0.08
+          );
+          expect(reqFrac).toBeGreaterThan(0.55);
+          expect(reqFrac).toBeLessThan(0.8);
+          expect(computeGarageDoorBottomEdgeYM(kin, reqFrac)).toBeGreaterThanOrEqual(
+            carItem.elevationMm * 0.001 + carItem.size.height * 0.001 + 0.079
+          );
+
+          // Reset: door closed 0%, car parked away outside
+          applyGarageDoorOpenFraction(pivot, 0);
+          built.syncVehicleStates(
+            [
+              {
+                itemId: carItem.spec.id,
+                presence: 'away',
+                headlightsOn: false,
+                cabinPrecondition: 'off',
+              },
+            ],
+            0.016,
+            true
+          );
+
+          // 1. Arrive simulation: door starts from 0% toward 100% while car requests arriving simultaneously
+          const openMap = new Map<string, number>([['OP_GARAGE', 1]]);
+          let observedWait = false;
+          let minArriveGapMm = Number.POSITIVE_INFINITY;
+          for (let step = 0; step < 300; step++) {
+            const dt = 0.016;
+            built.syncOpeningStates(openMap, Math.min(0.28, dt * 8));
+            built.syncVehicleStates(
+              [
+                {
+                  itemId: carItem.spec.id,
+                  presence: 'arriving',
+                  headlightsOn: true,
+                  cabinPrecondition: 'off',
+                },
+              ],
+              dt,
+              false
+            );
+            if (carHolder.userData.waitingForGarageDoor === true) {
+              observedWait = true;
+            }
+            built.root.updateMatrixWorld(true);
+            const carBox = new THREE.Box3().setFromObject(carHolder);
+            for (const sec of sections) {
+              const sep = boxSeparationMm(carBox, new THREE.Box3().setFromObject(sec));
+              if (sep < minArriveGapMm) minArriveGapMm = sep;
+            }
+            if ((carHolder.userData.vehicleDriveProgress as number) <= 0.002) break;
+          }
+          expect(observedWait).toBe(true);
+          expect(carHolder.userData.vehicleDriveProgress).toBeLessThanOrEqual(0.002);
+          expect(minArriveGapMm).toBeGreaterThanOrEqual(50);
+
+          // 2. Depart + early close simulation: door starts from 0% -> 100%, then prematurely receives 0% mid-exit;
+          //    car must wait inside until door clears, AND door must hold open until car clears outside!
+          applyGarageDoorOpenFraction(pivot, 0);
+          let observedDepartWait = false;
+          let minDepartGapMm = Number.POSITIVE_INFINITY;
+          for (let step = 0; step < 360; step++) {
+            const dt = 0.016;
+            const prog = carHolder.userData.vehicleDriveProgress as number;
+            // Send premature close once car is partway out in doorway!
+            const doorCmd = prog > 0.35 ? 0 : 1;
+            built.syncOpeningStates(new Map([['OP_GARAGE', doorCmd]]), Math.min(0.28, dt * 8));
+            built.syncVehicleStates(
+              [
+                {
+                  itemId: carItem.spec.id,
+                  presence: 'departing',
+                  headlightsOn: true,
+                  cabinPrecondition: 'off',
+                },
+              ],
+              dt,
+              false
+            );
+            if (carHolder.userData.waitingForGarageDoor === true) {
+              observedDepartWait = true;
+            }
+            built.root.updateMatrixWorld(true);
+            const carBox = new THREE.Box3().setFromObject(carHolder);
+            for (const sec of sections) {
+              const sep = boxSeparationMm(carBox, new THREE.Box3().setFromObject(sec));
+              if (sep < minDepartGapMm) minDepartGapMm = sep;
+            }
+            if (
+              (carHolder.userData.vehicleDriveProgress as number) >= 0.998 &&
+              built.getGarageDoorActualOpenFraction('OP_GARAGE') <= 0.005
+            ) {
+              break;
+            }
+          }
+          expect(observedDepartWait).toBe(true);
+          expect(carHolder.userData.vehicleDriveProgress).toBeGreaterThanOrEqual(0.998);
+          expect(built.getGarageDoorActualOpenFraction('OP_GARAGE')).toBeLessThanOrEqual(0.005);
+          expect(minDepartGapMm).toBeGreaterThanOrEqual(50);
+        }
+
+        built.disposeDynamicMaterials();
+      } finally {
+        materials.dispose();
+      }
+    };
+
+    testPlanInterlock(VILLA_GARAGE_180_PLAN);
+    testPlanInterlock(plan427DualBay);
   });
 
   it('registers villa_garage_180 with exact 15 rooms and 15200x19700mm bounds while preserving zero regression on default reference_residence_110', () => {

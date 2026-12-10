@@ -1718,8 +1718,62 @@ export interface GarageDoorKinematics {
   doorClearHeightM: number;
   curveRadiusM: number;
   sectionHeightM: number;
+  panelVisualHeightM: number;
+  panelHalfDepthM: number;
+  inwardPanelPlaneOffsetM: number;
+  outwardWallFaceOffsetM: number;
   sectionCount: number;
   travelM: number;
+}
+
+/** 计算分段式车库门在开度 f (0..1) 时最底段门板下缘的最低物理高度（米） */
+export function computeGarageDoorBottomEdgeYM(
+  kin: GarageDoorKinematics,
+  rawFraction: number
+): number {
+  const f = Math.max(0, Math.min(1, Number.isFinite(rawFraction) ? rawFraction : 0));
+  const vEnd = Math.max(0.2, kin.doorClearHeightM - kin.curveRadiusM);
+  const arcLen = (Math.PI * 0.5) * kin.curveRadiusM;
+  const bottomPadM = 0.014;
+  const halfH = kin.panelVisualHeightM * 0.5;
+  const halfD = kin.panelHalfDepthM;
+  const u = bottomPadM + 0.5 * kin.sectionHeightM + f * kin.travelM;
+
+  if (u <= vEnd) {
+    return u - halfH;
+  }
+  if (u <= vEnd + arcLen) {
+    const alpha = (u - vEnd) / kin.curveRadiusM;
+    const yCenter = vEnd + Math.sin(alpha) * kin.curveRadiusM;
+    return yCenter - halfH * Math.cos(alpha) - halfD * Math.sin(alpha);
+  }
+  return vEnd + kin.curveRadiusM - halfD;
+}
+
+/**
+ * 按车库门真实运动学几何反解车辆安全通过所需的最小门开度阈值（0..1）。
+ * 保证门板最底缘高度 >= vehicleTopYM + safetyMarginM（默认 80mm 余量），绝不拍脑袋硬编码阈值。
+ */
+export function computeGarageDoorClearanceFraction(
+  kin: GarageDoorKinematics,
+  vehicleTopYM: number,
+  safetyMarginM = 0.08
+): number {
+  const requiredBottomY = vehicleTopYM + Math.max(0.01, safetyMarginM);
+  if (computeGarageDoorBottomEdgeYM(kin, 0) >= requiredBottomY) return 0;
+  if (computeGarageDoorBottomEdgeYM(kin, 1) <= requiredBottomY) return 1;
+
+  let lo = 0;
+  let hi = 1;
+  for (let iter = 0; iter < 24; iter++) {
+    const mid = (lo + hi) * 0.5;
+    if (computeGarageDoorBottomEdgeYM(kin, mid) >= requiredBottomY) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return hi;
 }
 
 /**
@@ -2051,6 +2105,10 @@ function buildGarageDoorFixture(opts: {
       doorClearHeightM: mm(doorClearHMm),
       curveRadiusM: mm(curveRadiusMm),
       sectionHeightM: mm(sectionPitchMm),
+      panelVisualHeightM: mm(panelVisualH),
+      panelHalfDepthM: mm(panelMaxHalfDMm),
+      inwardPanelPlaneOffsetM: mm(trackBaseZMm * inwardSign + panelMaxHalfDMm),
+      outwardWallFaceOffsetM: mm(-zCenterMm * inwardSign + casingD / 2),
       sectionCount,
       travelM: mm(travelMm),
     };

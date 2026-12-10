@@ -295,6 +295,12 @@ export interface CarHomeFxController {
   dispose: () => void;
 }
 
+interface ActiveRoofChargeBundle {
+  mesh: THREE.Mesh;
+  geo: THREE.BufferGeometry;
+  mat: THREE.ShaderMaterial;
+}
+
 interface VehicleFxRig {
   vehicleItemId: string;
   bayIndex: 1 | 2;
@@ -302,6 +308,8 @@ interface VehicleFxRig {
   carHolder: THREE.Group;
   /** 车身前向 (+Z) 与车库门洞室内法向的对齐符号（+1 = 车头朝内，-1 = 车头朝门） */
   inwardDotForwardSign: 1 | -1;
+  roofChargeY: number;
+  roofChargeZ: number;
   headlightConesGroup: THREE.Group;
   headlightConeMat: THREE.ShaderMaterial;
   thermalGroup: THREE.Group;
@@ -309,8 +317,8 @@ interface VehicleFxRig {
   thermalDustMat: THREE.ShaderMaterial;
   bayGuideGroup: THREE.Group;
   bayGuideMats: THREE.ShaderMaterial[];
-  roofChargeBar: THREE.Mesh;
-  roofChargeMat: THREE.ShaderMaterial;
+  /** 车顶极简充电进度条（按需挂载、停充当帧立即 remove + dispose，零显存常驻） */
+  activeRoofCharge: ActiveRoofChargeBundle | null;
 }
 
 interface ActiveChargerFxBundle {
@@ -562,22 +570,7 @@ export function createCarHomeFxController(
     thermalGroup.visible = false;
     carHolder.add(thermalGroup);
 
-    // D) 车顶极简电池充电微光进度条（仅充电时呼吸点亮）
-    const roofChargeMat = trackMat(
-      createEvEnergyFlowShaderMaterial({
-        coreColor: OPTICAL_PALETTES.eco.core,
-        haloColor: OPTICAL_PALETTES.eco.halo,
-        speed: 0.9,
-        intensity: 0,
-      })
-    );
-    const roofChargeGeo = trackGeo(buildFlatStripGeometry(0.96, 0.038));
-    const roofChargeBar = new THREE.Mesh(roofChargeGeo, roofChargeMat);
-    roofChargeBar.position.set(0, hM + 0.055, -dM * 0.06);
-    roofChargeBar.renderOrder = 7;
-    roofChargeBar.visible = false;
-    carHolder.add(roofChargeBar);
-
+    // D) 车顶极简电池充电微光进度条：按需挂载，停充当帧立即 remove + dispose() 释放几何与着色程序
     const [inwardX, inwardZ] = resolveVehicleInwardNormal2D(
       compiled,
       carResolved.xMm,
@@ -594,6 +587,8 @@ export function createCarHomeFxController(
       roomId: carResolved.spec.roomId ?? 'garage',
       carHolder,
       inwardDotForwardSign,
+      roofChargeY: hM + 0.055,
+      roofChargeZ: -dM * 0.06,
       headlightConesGroup,
       headlightConeMat,
       thermalGroup,
@@ -601,10 +596,37 @@ export function createCarHomeFxController(
       thermalDustMat,
       bayGuideGroup,
       bayGuideMats,
-      roofChargeBar,
-      roofChargeMat,
+      activeRoofCharge: null,
     });
   });
+
+  const mountRoofCharge = (rig: VehicleFxRig): ActiveRoofChargeBundle => {
+    if (rig.activeRoofCharge) return rig.activeRoofCharge;
+    const mat = createEvEnergyFlowShaderMaterial({
+      coreColor: OPTICAL_PALETTES.eco.core,
+      haloColor: OPTICAL_PALETTES.eco.halo,
+      speed: 0.9,
+      intensity: 0,
+    });
+    const geo = buildFlatStripGeometry(0.96, 0.038);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = `car_roof_charge_bar_${rig.vehicleItemId}`;
+    mesh.position.set(0, rig.roofChargeY, rig.roofChargeZ);
+    mesh.renderOrder = 7;
+    rig.carHolder.add(mesh);
+    const bundle: ActiveRoofChargeBundle = { mesh, geo, mat };
+    rig.activeRoofCharge = bundle;
+    return bundle;
+  };
+
+  const releaseRoofCharge = (rig: VehicleFxRig): void => {
+    const bundle = rig.activeRoofCharge;
+    if (!bundle) return;
+    rig.carHolder.remove(bundle.mesh);
+    bundle.geo.dispose();
+    bundle.mat.dispose();
+    rig.activeRoofCharge = null;
+  };
 
   // 2. 为每台壁挂 EV 充电桩登记锚点（按需挂载、停充即时 dispose() 释放 GPU 几何体与着色器材质，零显存驻留）
   const mountChargerBundle = (chRig: ChargerFxRig): ActiveChargerFxBundle => {
@@ -863,14 +885,18 @@ export function createCarHomeFxController(
           rig.thermalDustMat.uniforms.uOpacity.value = 0;
         }
 
-        // 检查该车位充电桩是否正在充电 → 点亮车顶极简充电呼吸条
+        // 检查该车位充电桩是否正在充电 → 按需挂载车顶充电呼吸条，停充当帧立即 dispose() 释放几何与着色程序
         const bayCharger = state.evChargers.find(
           (ch) => ch.bayIndex === rig.bayIndex && ch.charging && ch.powerKw > 0
         );
         const isCharging = Boolean(bayCharger && vState.presence === 'parked_home');
-        rig.roofChargeBar.visible = isCharging;
-        rig.roofChargeMat.uniforms.uTime.value = elapsedSec;
-        rig.roofChargeMat.uniforms.uIntensity.value = isCharging ? 1.18 : 0;
+        if (isCharging) {
+          const roof = mountRoofCharge(rig);
+          roof.mat.uniforms.uTime.value = elapsedSec;
+          roof.mat.uniforms.uIntensity.value = 1.18;
+        } else {
+          releaseRoofCharge(rig);
+        }
       }
 
       // 2. 驱动 EV 充电悬链激光能量流丝（按需挂载，停充立即熄灭并 dispose() 释放 GPU 几何体与着色器）
@@ -906,6 +932,11 @@ export function createCarHomeFxController(
     },
     getShaderMaterials() {
       const live: THREE.ShaderMaterial[] = [...ownedMats];
+      for (const rig of vehicleRigs) {
+        if (rig.activeRoofCharge) {
+          live.push(rig.activeRoofCharge.mat);
+        }
+      }
       for (const chRig of chargerRigs) {
         if (chRig.activeBundle) {
           live.push(...chRig.activeBundle.mats);
@@ -916,6 +947,12 @@ export function createCarHomeFxController(
     getActiveGpuResourceCounts() {
       let geometries = ownedGeos.length;
       let materials = ownedMats.length;
+      for (const rig of vehicleRigs) {
+        if (rig.activeRoofCharge) {
+          geometries += 1;
+          materials += 1;
+        }
+      }
       for (const chRig of chargerRigs) {
         if (chRig.activeBundle) {
           geometries += chRig.activeBundle.geos.length;
@@ -929,9 +966,9 @@ export function createCarHomeFxController(
         releaseChargerBundle(chRig);
       }
       for (const rig of vehicleRigs) {
+        releaseRoofCharge(rig);
         rig.carHolder.remove(rig.headlightConesGroup);
         rig.carHolder.remove(rig.thermalGroup);
-        rig.carHolder.remove(rig.roofChargeBar);
       }
       for (const g of ownedGeos) g.dispose();
       for (const m of ownedMats) m.dispose();

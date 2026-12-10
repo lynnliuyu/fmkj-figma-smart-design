@@ -19,8 +19,10 @@ import { validateFloorPlan } from './validator';
 import {
   applyGarageDoorOpenFraction,
   buildArchitecture,
+  computeGarageDoorClearanceFraction,
   resolveGarageDoorOrientation,
   type ArchitectureBuildResult,
+  type GarageDoorKinematics,
 } from './wallBuilder';
 import type {
   AcDesignMode,
@@ -848,6 +850,40 @@ export function buildThreeFloorPlan(
   };
   const itemOverrideMaterials = new Map<string, THREE.Material[]>();
   const glassMat = materials.get('glass');
+
+  // 索引全部车库门枢轴与运动学，用于「车等门让开、门等车清空」双向物理互锁
+  const garageDoorPivots = new Map<
+    string,
+    { pivot: THREE.Object3D; kin: GarageDoorKinematics }
+  >();
+  architecture.group.traverse((obj) => {
+    if (obj.userData?.openingPivot === true && obj.userData?.openingKind === 'garage_door') {
+      const openingId = obj.userData.openingId as string | undefined;
+      const kin = obj.userData.garageKinematics as GarageDoorKinematics | undefined;
+      if (openingId && kin) {
+        garageDoorPivots.set(openingId, { pivot: obj, kin });
+      }
+    }
+  });
+  const vehicleDoorOccupancy = new Map<
+    string,
+    { openingId: string; requiredOpenFrac: number; inDoorway: boolean }
+  >();
+
+  const findNearestGarageDoorPivot = (itemXMm: number, itemYMm: number) => {
+    let best: { openingId: string; pivot: THREE.Object3D; kin: GarageDoorKinematics } | null = null;
+    let bestDistSq = Number.POSITIVE_INFINITY;
+    for (const [openingId, entry] of garageDoorPivots.entries()) {
+      const dx = itemXMm - entry.kin.openingCenterMm[0];
+      const dy = itemYMm - entry.kin.openingCenterMm[1];
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = { openingId, pivot: entry.pivot, kin: entry.kin };
+      }
+    }
+    return best;
+  };
   const sanitaryMetalMat = materials.get('sanitaryMetal');
   const woodLightMat = materials.get('woodLight');
 
@@ -1393,8 +1429,9 @@ export function buildThreeFloorPlan(
         const rawVal = openByOpeningId.get(openingId);
 
         // 分段式电动卷帘车库门：沿顶轨垂直升起并水平后滑收折，严禁绕 Y 轴平开
+        // 反向互锁（车先清空、门后关闭）：若有车辆正处于门洞危险区，门板维持 >= 最小净空开度直至车辆完全驶离门洞
         if (obj.userData.openingKind === 'garage_door') {
-          const targetFrac =
+          const requestedTargetFrac =
             typeof rawVal === 'number'
               ? Math.max(0, Math.min(1, rawVal))
               : rawVal
@@ -1402,6 +1439,14 @@ export function buildThreeFloorPlan(
                 : 0;
           const curFrac =
             typeof obj.userData.openFraction === 'number' ? obj.userData.openFraction : 0;
+          let targetFrac = requestedTargetFrac;
+          if (requestedTargetFrac < curFrac) {
+            for (const occ of vehicleDoorOccupancy.values()) {
+              if (occ.openingId === openingId && occ.inDoorway) {
+                targetFrac = Math.max(targetFrac, occ.requiredOpenFrac);
+              }
+            }
+          }
           const diff = targetFrac - curFrac;
           if (Math.abs(diff) > 0.004) {
             const nextFrac = curFrac + diff * Math.max(0.04, Math.min(1, lerpFactor));
@@ -1411,6 +1456,10 @@ export function buildThreeFloorPlan(
           } else if (curFrac !== targetFrac) {
             applyGarageDoorOpenFraction(obj, targetFrac);
             changed = true;
+          }
+          if (targetFrac > requestedTargetFrac + 0.001) {
+            // 门正在等待车身离开门洞后再继续闭合
+            moving = true;
           }
           return;
         }
@@ -1456,7 +1505,79 @@ export function buildThreeFloorPlan(
         holder.userData.driveInwardNormal2D = [inwardX, inwardZ];
         const fwdX = Math.sin(rot);
         const fwdZ = Math.cos(rot);
-        const awayOffsetM = v.drivewayOffsetM ?? 6.4;
+        // 用车辆本体模型真实包围盒读取物理车顶高度与沿行进轴前后悬伸（兼容任意造型或 GLB 热替换）
+        const carModelForBounds = holder.children[0];
+        let carTopYM = baseY + mm(entry.resolved.size.height);
+        let frontOutwardExtentM =
+          Math.abs(inwardX * fwdX + inwardZ * fwdZ) * (mm(entry.resolved.size.depth) * 0.5) +
+          Math.abs(inwardX * fwdZ - inwardZ * fwdX) * (mm(entry.resolved.size.width) * 0.5);
+        let rearOutwardExtentM = frontOutwardExtentM;
+        if (carModelForBounds) {
+          let cachedBounds = holder.userData.carPhysicalBounds as
+            | { topYM: number; outMaxM: number; outMinM: number }
+            | undefined;
+          if (!cachedBounds) {
+            const savedPos = holder.position.clone();
+            holder.position.set(baseX, baseY, baseZ);
+            holder.updateMatrixWorld(true);
+            const rawBox = new THREE.Box3().setFromObject(carModelForBounds);
+            holder.position.copy(savedPos);
+            holder.updateMatrixWorld(true);
+            // 计算 8 个包围盒顶点相对 (baseX, baseZ) 沿室外方向 (-inwardNormal2D) 的精确投影极值
+            let outMaxM = -Number.POSITIVE_INFINITY;
+            let outMinM = Number.POSITIVE_INFINITY;
+            for (const cx of [rawBox.min.x, rawBox.max.x]) {
+              for (const cz of [rawBox.min.z, rawBox.max.z]) {
+                const proj = -((cx - baseX) * inwardX + (cz - baseZ) * inwardZ);
+                if (proj > outMaxM) outMaxM = proj;
+                if (proj < outMinM) outMinM = proj;
+              }
+            }
+            cachedBounds = {
+              topYM: Number.isFinite(rawBox.max.y) ? rawBox.max.y : carTopYM,
+              outMaxM: Number.isFinite(outMaxM) ? outMaxM : frontOutwardExtentM,
+              outMinM: Number.isFinite(outMinM) ? outMinM : -rearOutwardExtentM,
+            };
+            holder.userData.carPhysicalBounds = cachedBounds;
+          }
+          carTopYM = cachedBounds.topYM;
+          frontOutwardExtentM = Math.max(0.2, cachedBounds.outMaxM);
+          rearOutwardExtentM = Math.max(0.2, -cachedBounds.outMinM);
+        }
+
+        const nearestDoor = findNearestGarageDoorPivot(entry.resolved.xMm, entry.resolved.yMm);
+        let awayOffsetM = v.drivewayOffsetM ?? 6.4;
+        let waitInsideProgress = 0;
+        let waitOutsideProgress = 1;
+        let requiredOpenFrac = 0;
+        let actualDoorFrac = 1;
+
+        if (nearestDoor) {
+          const { kin, pivot: doorPivot } = nearestDoor;
+          actualDoorFrac =
+            typeof doorPivot.userData.openFraction === 'number'
+              ? doorPivot.userData.openFraction
+              : 0;
+          // 严格按门板运动学反解：确保门板最底缘 >= 实测车顶 + 80mm 安全余量后才放行穿门
+          requiredOpenFrac = computeGarageDoorClearanceFraction(kin, carTopYM, 0.08);
+          // 从停稳车位中心沿室外方向 (-inwardNormal2D) 到门洞墙中线的距离 = (openingCenter - base) · (-inwardNormal2D) = (base - openingCenter) · inwardNormal2D
+          const wallCenterOutwardM =
+            (baseX - mm(kin.openingCenterMm[0])) * inwardX +
+            (baseZ - mm(kin.openingCenterMm[1])) * inwardZ;
+          const doorInnerFaceM = wallCenterOutwardM - kin.inwardPanelPlaneOffsetM;
+          const doorOuterFaceM = wallCenterOutwardM + kin.outwardWallFaceOffsetM;
+          // 车头/车尾朝门侧距门板内缘 ≥ 120mm 时为安全门内等候线；朝内侧距门框外缘 ≥ 160mm 时为安全门外等候线
+          const waitInsideShiftM = Math.max(0, doorInnerFaceM - frontOutwardExtentM - 0.12);
+          const waitOutsideShiftM = Math.max(
+            waitInsideShiftM + 0.5,
+            doorOuterFaceM + rearOutwardExtentM + 0.16
+          );
+          // 保证 progress=1（库外待命位）在任意墙厚（含 560mm 厚外墙）下均完整停在门洞外 ≥350mm
+          awayOffsetM = Math.max(awayOffsetM, waitOutsideShiftM + 0.35);
+          waitInsideProgress = waitInsideShiftM / awayOffsetM;
+          waitOutsideProgress = waitOutsideShiftM / awayOffsetM;
+          holder.userData.doorInterlockRequiredFrac = requiredOpenFrac;
+        }
 
         // 0 = 停稳在车库车位内；1 = 停至库外车道待命位（沿 -inwardNormal 穿过车库门洞）
         const targetProgress =
@@ -1477,22 +1598,51 @@ export function buildThreeFloorPlan(
         holder.userData.lastVehiclePresence = v.presence;
         const prevProgress = holder.userData.vehicleDriveProgress as number;
         let nextProgress = prevProgress;
+        let waitingForDoor = false;
 
         if (snapImmediate) {
           nextProgress = targetProgress;
         } else {
-          const diff = targetProgress - prevProgress;
+          // 正向物理互锁（车等门让开）：门板未抬升至 >= requiredOpenFrac 时，严禁车身跨入门洞危险区
+          let effectiveTarget = targetProgress;
+          if (nearestDoor && actualDoorFrac < requiredOpenFrac) {
+            if (targetProgress < prevProgress && prevProgress >= waitOutsideProgress - 0.002) {
+              // 入库：车停在门外 waitOutsideProgress 等候，绝不提前穿门撞板
+              effectiveTarget = Math.max(targetProgress, waitOutsideProgress);
+              if (effectiveTarget > targetProgress + 0.001) waitingForDoor = true;
+            } else if (targetProgress > prevProgress && prevProgress <= waitInsideProgress + 0.002) {
+              // 出库：车停在门内 waitInsideProgress 等候，待门让开后再驶出
+              effectiveTarget = Math.min(targetProgress, waitInsideProgress);
+              if (effectiveTarget < targetProgress - 0.001) waitingForDoor = true;
+            }
+          }
+
+          const diff = effectiveTarget - prevProgress;
           if (Math.abs(diff) > 0.002) {
             const speedPerSec = v.presence === 'away' ? 1.25 : 0.62;
             const step = Math.sign(diff) * Math.min(Math.abs(diff), speedPerSec * safeDt);
             nextProgress = prevProgress + step;
             moving = true;
           } else {
-            nextProgress = targetProgress;
+            nextProgress = effectiveTarget;
+          }
+          if (waitingForDoor) {
+            moving = true;
           }
         }
 
+        holder.userData.waitingForGarageDoor = waitingForDoor;
         holder.userData.vehicleDriveProgress = nextProgress;
+        if (nearestDoor) {
+          const inDoorway =
+            nextProgress > waitInsideProgress + 0.001 &&
+            nextProgress < waitOutsideProgress - 0.001;
+          vehicleDoorOccupancy.set(v.itemId, {
+            openingId: nearestDoor.openingId,
+            requiredOpenFrac,
+            inDoorway,
+          });
+        }
         const prevShiftOut = prevProgress * awayOffsetM;
         const nextShiftOut = nextProgress * awayOffsetM;
         const prevWorldX = baseX - inwardX * prevShiftOut;
