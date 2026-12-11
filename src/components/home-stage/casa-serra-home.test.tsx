@@ -1105,8 +1105,19 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       const rootEl = container.querySelector('[data-slot="apple-home-studio"]')
       const loadingBar = container.querySelector('[data-slot="home-3d-loading-bar"]')
       expect(loadingBar).not.toBeNull()
+      expect(loadingBar?.getAttribute('data-loading-variant')).toBe('fullscreen-curtain')
+      expect(loadingBar?.textContent).toContain('繁梦空间')
+      expect(loadingBar?.textContent).toContain('FANMENG SPACE · 3D ARCHITECTURAL TWIN')
+      expect(loadingBar?.textContent).toContain('示例 01 · 110㎡ 极简改善三居')
+      expect(loadingBar?.textContent).toContain('08%')
       expect(loadingBar?.textContent).toContain('正在启动 3D 引擎')
-      expect(loadingBar?.className).toContain('pointer-events-none')
+      expect(loadingBar?.textContent).toContain('引擎初始化')
+      expect(loadingBar?.textContent).toContain('实景精模')
+      expect(loadingBar?.textContent).toContain('光影校准')
+      expect(loadingBar?.className).toContain('fixed')
+      expect(loadingBar?.className).toContain('inset-0')
+      expect(loadingBar?.className).toContain('z-[70]')
+      expect(loadingBar?.className).toContain('pointer-events-auto')
       expect(rootEl?.getAttribute('data-loading-done')).toBe('false')
 
       // #402 项 1：WebGL 启动加载期也绝不渲染 reference-floorplan-2d.jpg 小图
@@ -1153,7 +1164,11 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       })
       expect(rootEl?.getAttribute('data-loading-percent')).toBe('58')
       expect(loadingBar?.textContent).toContain('58%')
-      expect(loadingBar?.textContent).toContain('正在加载精选家居模型')
+      expect(loadingBar?.textContent).toContain('正在加载精选家居模型 (10/17)')
+      expect(loadingBar?.textContent).not.toContain('(10/17)10/17')
+      expect(
+        loadingBar?.querySelectorAll('[data-milestone-status="active"]')[0]?.textContent,
+      ).toContain('实景精模')
 
       act(() => {
         dispatchFromIframe({
@@ -1170,6 +1185,8 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       })
       expect(rootEl?.getAttribute('data-loading-done')).toBe('true')
       expect(loadingBar?.className).toContain('opacity-0')
+      expect(loadingBar?.className).toContain('scale-[1.02]')
+      expect(loadingBar?.className).toContain('pointer-events-none')
 
       // 触发 IntersectionObserver 离开视口 -> 自动向 twin-3d 发送 eevee:set_viewport_active(false)
       const stageTarget = container.querySelector('[data-slot="hero-twin3d-stage"]')!
@@ -1851,6 +1868,8 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(ssrHtml).not.toContain('data-fallback="true"')
     expect(ssrHtml).not.toContain('data-slot="reduced-motion-architectural-backdrop"')
     expect(ssrHtml).toContain('data-slot="home-3d-loading-bar"')
+    expect(ssrHtml).toContain('data-loading-variant="fullscreen-curtain"')
+    expect(ssrHtml).toContain('繁梦空间')
     expect(ssrHtml).not.toContain('reference-floorplan-2d')
 
     // 客户端明确无 WebGL 时才切入降级卡并收起进度条
@@ -1919,5 +1938,107 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     })
     expect(player?.getAttribute('data-expanded')).toBe('false')
     expect(player?.querySelector('[data-slot="automation-player-details"]')).toBeNull()
+  })
+
+  it('switches curtain badge on villa demo and enforces 15s slow-network safety unlock + exit cleanup (#447)', () => {
+    const origGetContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      getExtension: () => ({ loseContext: () => {} }),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext
+    vi.useFakeTimers()
+
+    try {
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+
+      const rootEl = container.querySelector('[data-slot="apple-home-studio"]')!
+      const frame1 = container.querySelector('iframe')!
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: window.location.origin,
+            source: frame1.contentWindow,
+            data: {
+              protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+              kind: 'twin:loading_progress',
+              percent: 100,
+              stage: '正在点亮暗夜无主灯',
+              loadedCount: 17,
+              totalCount: 17,
+              loadedBytes: 795_000,
+              totalBytes: 795_000,
+              done: true,
+            },
+          }),
+        )
+      })
+      expect(rootEl.getAttribute('data-loading-done')).toBe('true')
+      // 700ms 揭幕淡出完成后自动退出 DOM / 合成层
+      act(() => {
+        vi.advanceTimersByTime(720)
+      })
+      expect(container.querySelector('[data-slot="home-3d-loading-bar"]')).toBeNull()
+
+      // 切换至示例 02（180㎡ 双车位私宅别墅），幕布立即重新挂载并切换户型徽标
+      const villaBtn = container.querySelector(
+        'button[data-demo-select="villa_garage_180"]',
+      ) as HTMLButtonElement | null
+      expect(villaBtn).not.toBeNull()
+      act(() => {
+        villaBtn!.click()
+      })
+      const villaCurtain = container.querySelector('[data-slot="home-3d-loading-bar"]')
+      expect(villaCurtain).not.toBeNull()
+      expect(villaCurtain?.getAttribute('data-loading-done')).toBe('false')
+      expect(villaCurtain?.textContent).toContain('示例 02 · 180㎡ 双车位私宅别墅')
+      expect(villaCurtain?.className).toContain('opacity-100')
+
+      // 模拟弱网停滞在 42% 长达 15 秒 -> 触发极端慢网安全解锁护栏并平滑退场
+      const frame2 = container.querySelector('iframe')!
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: window.location.origin,
+            source: frame2.contentWindow,
+            data: {
+              protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+              kind: 'twin:loading_progress',
+              percent: 42,
+              stage: '正在加载精选家居模型 (7/17)',
+              loadedCount: 7,
+              totalCount: 17,
+              loadedBytes: 330_000,
+              totalBytes: 795_000,
+              done: false,
+            },
+          }),
+        )
+      })
+      expect(rootEl.getAttribute('data-loading-percent')).toBe('42')
+
+      act(() => {
+        vi.advanceTimersByTime(15_000)
+      })
+      expect(rootEl.getAttribute('data-loading-done')).toBe('true')
+      expect(container.querySelector('[data-slot="home-3d-loading-bar"]')?.className).toContain(
+        'pointer-events-none',
+      )
+
+      act(() => {
+        vi.advanceTimersByTime(720)
+      })
+      expect(container.querySelector('[data-slot="home-3d-loading-bar"]')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+      HTMLCanvasElement.prototype.getContext = origGetContext
+    }
   })
 })
