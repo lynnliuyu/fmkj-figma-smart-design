@@ -28,7 +28,7 @@ import { categoryOfType, DEVICE_CATEGORIES } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
 import type { StoredScene } from '@/lib/point-scene'
 import { buildQuoteFloorGroups } from '@/lib/quote-areas'
-import { isPendingQuotePrice, quoteTotals, yuan } from '@/lib/quotes'
+import { isEmptyDraftQuote, isPendingQuotePrice, quoteTotals, yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 import type { Media, Project, User } from '@/payload-types'
 import { quoteShortTitle } from '@/lib/project-name'
@@ -116,6 +116,13 @@ export default async function PrintQuotePage({
     else items.push(item)
   }
   const pricedTotals = quoteTotals(items, fees, quote.discount ?? 0)
+  const emptyDraft = isEmptyDraftQuote({
+    status: quote.status,
+    items: allItems,
+    fees,
+    discount: quote.discount,
+  })
+  const totalDisplay = emptyDraft ? '—' : yuan(pricedTotals.total)
   const imageOf = (i: (typeof items)[number]) => {
     if (i.image && typeof i.image === 'object') {
       const u = resolveMediaUrl(i.image as Media)
@@ -211,8 +218,8 @@ export default async function PrintQuotePage({
     <div className="min-h-screen bg-muted/40 pb-8 print:bg-white print:pb-0">
       <PrintToolbar
         back={{
-          href: project ? `/projects/${project.id}/archive` : '/projects',
-          label: '返回归档',
+          href: project ? `/projects/${project.id}/quotes/${quote.id}` : '/projects',
+          label: '返回报价',
         }}
         exportName={`${projectLabel ? `${projectLabel}-` : ''}${quoteLabel}-${setup.layouts.find((l) => l.value === layout)?.label ?? ''}`}
         groups={[
@@ -259,7 +266,13 @@ export default async function PrintQuotePage({
           <div className={layout === 'budget' ? 'mt-5' : 'mt-7'}>
             <DocTitle
               style={style}
-              no={layout === 'budget' ? undefined : yuan(pricedTotals.total).replace('.00', '')}
+              no={
+                layout === 'budget'
+                  ? undefined
+                  : emptyDraft
+                    ? '—'
+                    : yuan(pricedTotals.total).replace('.00', '')
+              }
               title={layout === 'budget' ? '方案预算概览' : '报价单'}
               subtitle={projectLabel ? `${projectLabel} · ${quoteLabel}` : quote.title}
               tag="QUOTATION"
@@ -451,16 +464,20 @@ export default async function PrintQuotePage({
                       {pendingPriceItems.length ? '已定价合计' : '报价合计'}
                     </div>
                     <div className="doc-numeral mt-1 text-[34px] leading-none text-doc-accent">
-                      {yuan(pricedTotals.total)}
+                      {totalDisplay}
                     </div>
-                    <div className="mt-2 text-[12px] text-doc-muted">
-                      大写：{rmbUpper(pricedTotals.total)}
-                    </div>
+                    {emptyDraft ? null : (
+                      <div className="mt-2 text-[12px] text-doc-muted">
+                        大写：{rmbUpper(pricedTotals.total)}
+                      </div>
+                    )}
                   </div>
                   <div className="space-y-1 text-right text-[12px]">
                     <div>
                       <span className="text-doc-muted">设备 </span>
-                      <span className="tabular-nums">{yuan(pricedTotals.productTotal)}</span>
+                      <span className="tabular-nums">
+                        {emptyDraft ? '—' : yuan(pricedTotals.productTotal)}
+                      </span>
                     </div>
                     {pricedTotals.feeTotal ? (
                       <div>
@@ -570,7 +587,9 @@ export default async function PrintQuotePage({
                             {p.percent}%
                           </td>
                           <td className={cn(t.td, 'w-32 py-1.5 text-right tabular-nums')}>
-                            {yuan(paymentAmounts(pricedTotals.total, DEFAULT_PAYMENTS)[i] ?? 0)}
+                            {emptyDraft
+                              ? '—'
+                              : yuan(paymentAmounts(pricedTotals.total, DEFAULT_PAYMENTS)[i] ?? 0)}
                           </td>
                         </tr>
                       ))}
@@ -689,8 +708,10 @@ export default async function PrintQuotePage({
                           <div>
                             <span className="doc-strong">{floor.floorName}</span>
                             <span className="ml-2 text-[11px] text-doc-muted">
-                              {floor.sheetName} · {floor.rooms.length} 个房间 · {floor.pointCount}{' '}
-                              个点位
+                              {floor.sheetName && floor.sheetName !== floor.floorName
+                                ? `${floor.sheetName} · `
+                                : ''}
+                              {floor.rooms.length} 个房间 · {floor.pointCount} 个点位
                             </span>
                           </div>
                           <span className="doc-strong tabular-nums">
@@ -861,7 +882,9 @@ export default async function PrintQuotePage({
             >
               <div className="flex justify-between">
                 <span className="text-doc-muted">产品小计</span>
-                <span className="tabular-nums">{yuan(pricedTotals.productTotal)}</span>
+                <span className="tabular-nums">
+                  {emptyDraft ? '—' : yuan(pricedTotals.productTotal)}
+                </span>
               </div>
               {pricedTotals.feeTotal ? (
                 <div className="flex justify-between">
@@ -879,9 +902,7 @@ export default async function PrintQuotePage({
                 <span className="doc-strong">
                   {pendingPriceItems.length ? '已定价合计' : '合计'}
                 </span>
-                <span className="doc-numeral text-[20px] text-doc-accent">
-                  {yuan(pricedTotals.total)}
-                </span>
+                <span className="doc-numeral text-[20px] text-doc-accent">{totalDisplay}</span>
               </div>
             </section>
           ) : null}
@@ -899,7 +920,9 @@ export default async function PrintQuotePage({
                   >
                     <div className="flex items-baseline justify-between text-[12px]">
                       <span className="doc-strong">
-                        {floor.floorName} · {floor.sheetName}
+                        {floor.sheetName && floor.sheetName !== floor.floorName
+                          ? `${floor.floorName} · ${floor.sheetName}`
+                          : floor.floorName}
                       </span>
                       <span className="text-[11px] text-doc-muted">
                         {floor.pointCount} 个点位 · 小计 {yuan(floor.subtotal)}

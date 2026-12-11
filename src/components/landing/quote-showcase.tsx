@@ -351,7 +351,11 @@ function QuoteSheet({
         data-export-page={exportPage ? 'flow' : undefined}
         className={cn('bg-doc-paper text-xs leading-relaxed', exportPage ? 'p-8' : 'p-4 sm:p-8')}
       >
-        <DocHeader style={style} company={company} meta="报价单样张" />
+        <DocHeader
+          style={style}
+          company={company}
+          meta={data.isDemo ? '报价单样张' : '方案报价单'}
+        />
         <div className="mt-6">
           <DocTitle
             style={style}
@@ -755,7 +759,10 @@ function QuoteSheet({
                     <div>
                       <span className="doc-strong">{floor.floorName}</span>
                       <span className="ml-2 text-[10.5px] text-doc-muted">
-                        {floor.sheetName} · {floor.rooms.length} 个房间 · {floor.pointCount} 个点位
+                        {floor.sheetName && floor.sheetName !== floor.floorName
+                          ? `${floor.sheetName} · `
+                          : ''}
+                        {floor.rooms.length} 个房间 · {floor.pointCount} 个点位
                       </span>
                     </div>
                     <span className="doc-strong tabular-nums">楼层小计 {yuan(floor.subtotal)}</span>

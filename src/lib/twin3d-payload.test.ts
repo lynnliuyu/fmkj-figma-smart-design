@@ -582,4 +582,175 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
     )
     assertNoSensitivePayloadData(payload, { forbiddenNumbers: [155, 410] })
   })
+
+  it('P0-2 (#475)：项目未保存 defaultProducts 时，命中报价行必须使用报价商品的真实品牌（鹿客/领普/苏米），绝不错挂字典序兜底的 Aqara/易来', () => {
+    const shell = createDemoTwin3dShell()
+    const pointMap = {
+      elements: [
+        {
+          id: 'sheet-el-1',
+          type: 'image',
+          x: 0,
+          y: 0,
+          width: 1200,
+          height: 800,
+          fileId: 'sheet-file-1',
+          customData: { kind: 'sheet', sheetId: 'sheet-1', name: '一层平面图' },
+        },
+        {
+          id: 'pt-lock',
+          type: 'image',
+          x: 200,
+          y: 200,
+          width: 24,
+          height: 24,
+          fileId: 'mk-lock',
+          customData: { kind: 'point', deviceType: 'smart-lock', pointCode: 'D1' },
+        },
+        {
+          id: 'pt-water',
+          type: 'image',
+          x: 300,
+          y: 240,
+          width: 24,
+          height: 24,
+          fileId: 'mk-water',
+          customData: { kind: 'point', deviceType: 'water-sensor', pointCode: 'S3' },
+        },
+        {
+          id: 'pt-spot',
+          type: 'image',
+          x: 420,
+          y: 260,
+          width: 24,
+          height: 24,
+          fileId: 'mk-spot',
+          customData: { kind: 'point', deviceType: 'spotlight', pointCode: 'L1' },
+        },
+      ],
+      files: {
+        'sheet-file-1': {
+          id: 'sheet-file-1',
+          dataURL: '/api/media/file/villa.png',
+          mimeType: 'image/png',
+        },
+      },
+    }
+
+    const catalogWithAlphabeticalAqaraFirst: typeof SAMPLE_PRODUCTS = [
+      {
+        ...SAMPLE_PRODUCTS[0]!,
+        id: 'prod-aqara-lock',
+        name: 'Aqara 智能门锁 A100',
+        sku: 'AQ-A100',
+        deviceType: 'smart-lock',
+        price: 1299,
+        brand: { name: 'Aqara' },
+      },
+      {
+        ...SAMPLE_PRODUCTS[0]!,
+        id: 'prod-loock-r1',
+        name: '鹿客 R1 智能门锁',
+        sku: 'LOOCK-R1',
+        deviceType: 'smart-lock',
+        price: 2199,
+        brand: { name: '鹿客' },
+      },
+      {
+        ...SAMPLE_PRODUCTS[0]!,
+        id: 'prod-aqara-water',
+        name: 'Aqara 水浸传感器',
+        sku: 'AQ-W1',
+        deviceType: 'water-sensor',
+        price: 79,
+        brand: { name: 'Aqara' },
+      },
+      {
+        ...SAMPLE_PRODUCTS[0]!,
+        id: 'prod-linptech-water',
+        name: '水浸及雨水传感器 RS1BB',
+        sku: 'LINPTECH-OFFICIAL-RS1BB',
+        deviceType: 'water-sensor',
+        price: 42,
+        brand: { name: '领普' },
+      },
+      {
+        ...SAMPLE_PRODUCTS[1]!,
+        id: 'prod-yeelight-spot',
+        name: 'Yeelight 射灯 Pro',
+        sku: 'YL-SPOT',
+        deviceType: 'spotlight',
+        price: 189,
+        brand: { name: '易来/yeelight' },
+      },
+      {
+        ...SAMPLE_PRODUCTS[1]!,
+        id: 'prod-sumi-spot',
+        name: '苏米深度调光筒射灯Ultra',
+        sku: 'SUMI-ULTRA',
+        deviceType: 'spotlight',
+        price: 199,
+        brand: { name: '苏米' },
+      },
+    ]
+
+    const payload = buildEeveeProjectTwinPayload({
+      project: {
+        id: 'proj-brand-fix',
+        name: '西班牙泳池别墅',
+        pointMap,
+        defaultProducts: null,
+        twin3d: shell,
+      },
+      products: catalogWithAlphabeticalAqaraFirst,
+      quotes: [
+        {
+          id: 'q-villa',
+          title: '智能家居报价',
+          status: 'draft',
+          updatedAt: '2026-12-12T01:14:00.000Z',
+          items: [
+            {
+              id: 'qi-1',
+              product: 'prod-loock-r1',
+              deviceType: 'smart-lock',
+              name: '鹿客 R1 智能门锁',
+              sku: 'LOOCK-R1',
+              price: 2199,
+              quantity: 1,
+            },
+            {
+              id: 'qi-2',
+              product: 'prod-linptech-water',
+              deviceType: 'water-sensor',
+              name: '水浸及雨水传感器 RS1BB',
+              sku: 'LINPTECH-OFFICIAL-RS1BB',
+              price: 42,
+              quantity: 7,
+            },
+            {
+              id: 'qi-3',
+              product: 'prod-sumi-spot',
+              deviceType: 'spotlight',
+              name: '苏米深度调光筒射灯Ultra',
+              sku: 'SUMI-ULTRA',
+              price: 199,
+              quantity: 46,
+            },
+          ],
+        },
+      ],
+      redactForShare: false,
+    })
+
+    const lockPt = payload?.points?.find((p) => p.code === 'D1')
+    const waterPt = payload?.points?.find((p) => p.code === 'S3')
+    const spotPt = payload?.points?.find((p) => p.code === 'L1')
+    expect(lockPt?.productId).toBe('prod-loock-r1')
+    expect(lockPt?.brandName).toBe('鹿客')
+    expect(waterPt?.productId).toBe('prod-linptech-water')
+    expect(waterPt?.brandName).toBe('领普')
+    expect(spotPt?.productId).toBe('prod-sumi-spot')
+    expect(spotPt?.brandName).toBe('苏米')
+  })
 })

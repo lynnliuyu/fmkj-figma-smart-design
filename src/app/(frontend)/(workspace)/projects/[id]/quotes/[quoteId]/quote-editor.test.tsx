@@ -8,6 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const quoteMocks = vi.hoisted(() => ({
   saveQuote: vi.fn(async () => ({ ok: true, total: 0 })),
+  push: vi.fn(),
+  refresh: vi.fn(),
+  replace: vi.fn(),
 }))
 
 // 报价台是客户端组件，但会 import Server Actions；测试验证渲染与改单价保存参数。
@@ -18,7 +21,11 @@ vi.mock('../actions', () => ({
 }))
 vi.mock('../../contract/actions', () => ({ createContract: vi.fn(async () => ({ ok: true })) }))
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({
+    push: quoteMocks.push,
+    refresh: quoteMocks.refresh,
+    replace: quoteMocks.replace,
+  }),
 }))
 vi.mock('next/image', () => ({
   default: ({ src, alt }: { src?: string; alt?: string }) => (
@@ -482,6 +489,113 @@ describe('只保留定价与报价改单价保存（#349）', () => {
           expect.objectContaining({ id: 'row-2', price: 59, quantity: 1 }),
         ]),
       }),
+    )
+  })
+
+  it('P1-4 (#475)：报价详情页右上角直出「打印 / 导出 PDF」与「复制业主分享链接」按钮，直连 /print/quotes 与 /share/[token]', async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+
+    await act(async () => {
+      root.render(
+        <QuoteEditor
+          quote={{
+            id: 'q-share-1',
+            title: '西班牙泳池别墅 智能家居报价',
+            status: 'draft',
+            discount: 0,
+            notes: '',
+            items: [],
+            fees: [],
+          }}
+          project={{ id: 'p-1', name: '西班牙泳池别墅', customerName: '陈先生' }}
+          products={[]}
+          readOnly={false}
+          ownerShareToken="AhvtdCdfF1XoFL6m2rFAvg"
+        />,
+      )
+    })
+
+    const printBtn = container.querySelector<HTMLButtonElement>('[data-slot="quote-print-button"]')
+    const shareBtn = container.querySelector<HTMLButtonElement>(
+      '[data-slot="quote-owner-share-button"]',
+    )
+    expect(printBtn).not.toBeNull()
+    expect(printBtn?.textContent).toContain('打印 / 导出 PDF')
+    expect(shareBtn).not.toBeNull()
+    expect(shareBtn?.textContent).toContain('复制业主分享链接')
+
+    await act(async () => {
+      shareBtn!.click()
+      await Promise.resolve()
+    })
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/AhvtdCdfF1XoFL6m2rFAvg`)
+
+    quoteMocks.push.mockReset()
+    await act(async () => {
+      printBtn!.click()
+    })
+    expect(quoteMocks.push).toHaveBeenCalledWith('/print/quotes/q-share-1')
+  })
+
+  it('P1-5 (#475)：空白草稿报价（无产品、无费用、无优惠）两处「报价总额」显示「—」而非 ¥0.00，有真实金额时恢复正常显示', async () => {
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-empty-draft',
+          title: '空白草稿报价',
+          status: 'draft',
+          discount: 0,
+          notes: '',
+          items: [],
+          fees: [],
+        }}
+        project={{ id: 'p-1', name: '空户型项目', customerName: '陈先生' }}
+        products={[product()]}
+        readOnly={false}
+      />,
+    )
+
+    const summaryTotal = container.querySelector('[data-slot="quote-summary-total"]')
+    const settlementTotal = container.querySelector('[data-slot="quote-settlement-total"]')
+    expect(summaryTotal?.textContent).toBe('—')
+    expect(settlementTotal?.textContent).toBe('—')
+
+    const totalLabels = Array.from(container.querySelectorAll('div, span')).filter(
+      (el) => el.textContent === '报价总额',
+    )
+    expect(totalLabels).toHaveLength(2)
+    expect(totalLabels.map((label) => label.parentElement?.textContent)).toEqual([
+      '报价总额—',
+      '报价总额—',
+    ])
+    expect(container.textContent).not.toContain('¥0.00')
+
+    // 切到有真实费用或商品的报价时，立即显示真实人民币总额
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-with-fee',
+          title: '含施工费报价',
+          status: 'draft',
+          discount: 0,
+          notes: '',
+          items: [],
+          fees: [{ key: 'f-1', name: '全屋调试费', amount: 800 }],
+        }}
+        project={{ id: 'p-1', name: '空户型项目', customerName: '陈先生' }}
+        products={[product()]}
+        readOnly={false}
+      />,
+    )
+    expect(container.querySelector('[data-slot="quote-summary-total"]')?.textContent).toBe(
+      '¥800.00',
+    )
+    expect(container.querySelector('[data-slot="quote-settlement-total"]')?.textContent).toBe(
+      '¥800.00',
     )
   })
 })

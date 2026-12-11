@@ -1097,4 +1097,20 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
       'sk-CANARY-LEAK-KEY-998877',
     )
   })
+
+  it('P0-3 (#475)：规范复刻提示词显式要求整块擦除图例栏为纯白底、严禁画成机电设备间，并校准西语房间词表与防重叠标签', async () => {
+    const { STANDARDIZE_FLOORPLAN_PROMPT } = await import('@/lib/floorplan-standardize')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('INSTALACIONES ELECTRICAS')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('LEGEND')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('ELECTRICAL SYMBOLS')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('图例')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('#FFFFFF')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('机电设备间')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('LAVANDERÍA→洗衣房')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('DESPENSA→储藏间')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('COCINA→厨房')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('CHURRASQUERA→户外烧烤区')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('主卫')
+    expect(STANDARDIZE_FLOORPLAN_PROMPT).toContain('主卧')
+  })
 })

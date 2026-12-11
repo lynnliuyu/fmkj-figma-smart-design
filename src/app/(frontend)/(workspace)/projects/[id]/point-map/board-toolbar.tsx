@@ -331,7 +331,7 @@ export function BoardViewPopover({
         </div>
       }
     >
-      <Tooltip content={label} placement="below">
+      <Tooltip content={label} placement="below" focusTrigger="never">
         <IconButton
           variant="ghost"
           // 官方浮层把开合状态写在触发器的 `aria-expanded` 上（不是 radix 的 `data-state`）。

@@ -35,10 +35,7 @@ import {
   type CardSide,
   type CardTone,
 } from '@/lib/business-card'
-import { readCardUpload, renderCardPng, renderCardTexture, snapshotCard } from '@/lib/card-export'
-import { downloadBlob } from '@/lib/export-pdf'
 import { cn } from '@/lib/utils'
-import { zipFiles } from '@/lib/zip'
 
 const Card3D = dynamic(() => import('@/components/card-3d').then((module) => module.Card3D), {
   ssr: false,
@@ -120,6 +117,7 @@ export function CardStudio({
     setPreviewError('')
     const timer = window.setTimeout(async () => {
       try {
+        const { renderCardTexture, snapshotCard } = await import('@/lib/card-export')
         const capture = await snapshotCard([front.current!, back.current!])
         try {
           if (cancelled) return
@@ -157,6 +155,7 @@ export function CardStudio({
     const epoch = ++uploadEpoch.current[key]
     setUploadError('')
     try {
+      const { readCardUpload } = await import('@/lib/card-export')
       const src = await readCardUpload(file)
       if (epoch === uploadEpoch.current[key]) setImages((current) => ({ ...current, [key]: src }))
     } catch (error) {
@@ -208,15 +207,20 @@ export function CardStudio({
         if (!node) throw new Error('名片画布尚未就绪，请重试')
         return node
       })
+      const [{ renderCardPng, snapshotCard }, { downloadBlob }, zipMod] = await Promise.all([
+        import('@/lib/card-export'),
+        import('@/lib/export-pdf'),
+        target === 'zip' ? import('@/lib/zip') : Promise.resolve(null),
+      ])
       const capture = await snapshotCard(nodes)
       try {
         const files = []
         for (const [index, entry] of entries.entries()) {
           files.push({ name: entry.name, data: await renderCardPng(capture.nodes[index]!) })
         }
-        if (target === 'zip') {
+        if (target === 'zip' && zipMod) {
           const label = selections.length === 1 ? layout.name : `${selections.length}套`
-          downloadBlob(zipFiles(files), `繁梦空间-名片-${label}.zip`)
+          downloadBlob(zipMod.zipFiles(files), `繁梦空间-名片-${label}.zip`)
         } else {
           downloadBlob(
             new Blob([files[0]!.data as BlobPart], { type: 'image/png' }),

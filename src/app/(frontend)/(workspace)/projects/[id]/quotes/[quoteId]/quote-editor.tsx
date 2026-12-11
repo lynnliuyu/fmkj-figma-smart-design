@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import {
   AlertTriangle,
   ArrowLeftRight,
+  Check,
   CheckSquare,
   ChevronDown,
   ChevronLeft,
@@ -14,10 +15,12 @@ import {
   MapPinned,
   Percent,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   Save,
   Search,
+  Share2,
   Sparkles,
   Trash2,
   X,
@@ -50,7 +53,9 @@ import { buildQuoteFloorGroups } from '@/lib/quote-areas'
 import { PendingQuotePrices } from '@/components/pending-quote-prices'
 import {
   formatCatalogPickerPrice,
+  formatQuoteTotalDisplay,
   hasCatalogPositivePrice,
+  isEmptyDraftQuote,
   isPositiveQuotePrice,
   QUOTE_STATUSES,
   quoteTotals,
@@ -96,6 +101,7 @@ export function QuoteEditor({
   readOnly,
   lockReason = null,
   contract = null,
+  ownerShareToken = null,
   pendingPoints = 0,
 }: {
   quote: QuoteState
@@ -109,6 +115,8 @@ export function QuoteEditor({
   lockReason?: string | null
   /** 项目的合同（每个项目一份）以及是否依据这份报价 */
   contract?: { number: string; status: string; usesThisQuote: boolean } | null
+  /** 业主免登录分享链接 token（与顶栏「同事协作」链接彻底分离） */
+  ownerShareToken?: string | null
   /** 从点位图生成时未能确定型号的点位数 */
   pendingPoints?: number
 }) {
@@ -123,6 +131,7 @@ export function QuoteEditor({
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set())
   const [saving, startSaving] = useTransition()
   const [syncing, setSyncing] = useState(false)
+  const [copiedOwnerShare, setCopiedOwnerShare] = useState(false)
 
   useEffect(() => {
     setQuote(initial)
@@ -133,6 +142,7 @@ export function QuoteEditor({
   const pricedItems = useMemo(() => quote.items.filter((line) => !line.pendingPrice), [quote.items])
   const pendingPriceItems = quote.items.filter((line) => line.pendingPrice)
   const totalLabel = pendingPriceItems.length ? '已定价合计' : '报价总额'
+  const emptyDraft = isEmptyDraftQuote(quote)
   const floorGroups = useMemo(
     () => buildQuoteFloorGroups(projectScene, projectDefaults, products, pricedItems),
     [projectScene, projectDefaults, products, pricedItems],
@@ -439,6 +449,33 @@ export function QuoteEditor({
     else go()
   }
 
+  /** 打开报价单打印 / PDF 导出页（如有未保存修改先自动保存再跳转） */
+  const openPrintQuote = () => {
+    const url = `/print/quotes/${quote.id}`
+    const go = () => router.push(url)
+    if (dirty && !readOnly) save(go)
+    else go()
+  }
+
+  /** 复制业主免登录分享链接（与顶栏「协作（同事）」彻底区分） */
+  const copyOwnerShareLink = async () => {
+    if (!ownerShareToken) {
+      showToast({ body: '该项目的业主分享链接未开启，可在归档页设置中开启', type: 'error' })
+      return
+    }
+    const url = `${window.location.origin}/share/${encodeURIComponent(ownerShareToken)}`
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedOwnerShare(true)
+      showToast({
+        body: '已复制业主分享链接（免登录查看点位图、方案与报价），可直接发给客户微信',
+      })
+      setTimeout(() => setCopiedOwnerShare(false), 2000)
+    } catch {
+      showToast({ body: '复制失败，请手动复制分享链接', type: 'error' })
+    }
+  }
+
   /** 从点位图同步最新点位数量到当前报价（保留临时改价、换过的型号与附加费用） */
   const syncFromPointMap = async (targetScope: PointScope = currentScope) => {
     if (syncing || saving) return
@@ -586,6 +623,29 @@ export function QuoteEditor({
           <Button
             variant="secondary"
             size="sm"
+            data-slot="quote-print-button"
+            className="h-8 border-border bg-background text-xs font-medium shadow-2xs"
+            isDisabled={saving || syncing}
+            onClick={() => openPrintQuote()}
+            icon={<Printer />}
+            label="打印 / 导出 PDF"
+          />
+          {ownerShareToken ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              data-slot="quote-owner-share-button"
+              className="h-8 border-border bg-background text-xs font-medium shadow-2xs"
+              tooltip="发给业主免登录查看方案、点位图与报价（区别于同事协作）"
+              onClick={() => void copyOwnerShareLink()}
+              icon={copiedOwnerShare ? <Check className="text-success" /> : <Share2 />}
+              label={copiedOwnerShare ? '已复制分享链接' : '复制业主分享链接'}
+            />
+          ) : null}
+          <Button
+            variant="secondary"
+            size="sm"
             className="h-8 border-border bg-background text-xs font-medium shadow-2xs"
             isDisabled={saving || syncing}
             onClick={() => switchToPointMap()}
@@ -663,22 +723,31 @@ export function QuoteEditor({
           <div className="px-4 py-3 sm:px-5">
             <div className="text-xs font-medium text-muted-foreground">设备产品小计</div>
             <div className="mt-1 text-lg font-semibold text-foreground tabular-nums">
-              {yuan(totals.productTotal)}
+              {emptyDraft ? '—' : yuan(totals.productTotal)}
             </div>
           </div>
           <div className="px-4 py-3 sm:px-5">
             <div className="text-xs font-medium text-muted-foreground">附加费与优惠</div>
             <div className="mt-1 flex items-baseline gap-2 text-sm font-medium tabular-nums">
-              <span className="text-fg-secondary">+{yuan(totals.feeTotal)}</span>
-              {quote.discount > 0 ? (
-                <span className="text-success">-{yuan(quote.discount)}</span>
-              ) : null}
+              {emptyDraft ? (
+                <span className="text-muted-foreground">—</span>
+              ) : (
+                <>
+                  <span className="text-fg-secondary">+{yuan(totals.feeTotal)}</span>
+                  {quote.discount > 0 ? (
+                    <span className="text-success">-{yuan(quote.discount)}</span>
+                  ) : null}
+                </>
+              )}
             </div>
           </div>
           <div className="bg-subtle px-4 py-3 sm:px-5">
             <div className="text-xs font-medium text-muted-foreground">{totalLabel}</div>
-            <div className="mt-0.5 text-xl font-semibold tracking-tight text-foreground tabular-nums">
-              {yuan(totals.total)}
+            <div
+              data-slot="quote-summary-total"
+              className="mt-0.5 text-xl font-semibold tracking-tight text-foreground tabular-nums"
+            >
+              {formatQuoteTotalDisplay(totals.total, quote)}
             </div>
           </div>
         </div>
@@ -918,7 +987,10 @@ export function QuoteEditor({
                     <div className="flex flex-wrap items-baseline gap-2">
                       <h3 className="text-base font-semibold">{floor.floorName}</h3>
                       <span className="text-xs text-muted-foreground">
-                        {floor.sheetName} · {floor.rooms.length} 个区域 · {floor.pointCount} 个点位
+                        {floor.sheetName && floor.sheetName !== floor.floorName
+                          ? `${floor.sheetName} · `
+                          : ''}
+                        {floor.rooms.length} 个区域 · {floor.pointCount} 个点位
                       </span>
                       {project ? (
                         <Button
@@ -1309,11 +1381,11 @@ export function QuoteEditor({
           <div className="space-y-2 px-5 pt-1.5 pb-5 text-sm">
             <div className="flex justify-between">
               <span className="text-muted-foreground">产品小计</span>
-              <span className="tabular-nums">{yuan(totals.productTotal)}</span>
+              <span className="tabular-nums">{emptyDraft ? '—' : yuan(totals.productTotal)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">附加费用</span>
-              <span className="tabular-nums">{yuan(totals.feeTotal)}</span>
+              <span className="tabular-nums">{emptyDraft ? '—' : yuan(totals.feeTotal)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">优惠</span>
@@ -1321,7 +1393,9 @@ export function QuoteEditor({
             </div>
             <div className="flex items-baseline justify-between border-t pt-3">
               <span className="font-medium">{totalLabel}</span>
-              <span className="text-2xl font-bold tabular-nums">{yuan(totals.total)}</span>
+              <span data-slot="quote-settlement-total" className="text-2xl font-bold tabular-nums">
+                {formatQuoteTotalDisplay(totals.total, quote)}
+              </span>
             </div>
           </div>
         </AstryxCard>

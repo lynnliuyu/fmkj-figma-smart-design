@@ -2,6 +2,8 @@ import { previewDemoEnabled } from '@/lib/app-auth'
 import { getPayloadClient } from '@/lib/payload'
 
 const PREVIEW_DEMO_EMAIL = 'demo@fmkj.dev'
+const OPERATOR_CACHE_TTL_MS = 60_000
+const operatorCache = new Map<string, { value: boolean; expiresAt: number }>()
 
 /**
  * 平台运营人员：可以查看全体客户的使用与诊断报告（跨客户数据，普通成员一律不可见）。
@@ -21,9 +23,15 @@ export async function isPlatformOperator(
     .filter(Boolean)
   if (listed.includes(email)) return true
   if (previewDemoEnabled() && email === PREVIEW_DEMO_EMAIL) return true
+  const cached = operatorCache.get(email)
+  if (cached && cached.expiresAt > Date.now()) return cached.value
   const payload = await getPayloadClient()
   const res = await payload
     .count({ collection: 'admins', where: { email: { equals: email } }, overrideAccess: true })
     .catch(() => null)
-  return (res?.totalDocs ?? 0) > 0
+  const isAdmin = (res?.totalDocs ?? 0) > 0
+  if (res !== null) {
+    operatorCache.set(email, { value: isAdmin, expiresAt: Date.now() + OPERATOR_CACHE_TTL_MS })
+  }
+  return isAdmin
 }

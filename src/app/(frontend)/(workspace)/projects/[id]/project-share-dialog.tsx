@@ -184,6 +184,7 @@ export function ProjectShareDialog({
         variant="secondary"
         size="sm"
         className="h-7 gap-1.5 px-2.5 text-xs"
+        tooltip="邀请同事共同查看或编辑项目（业主免登录预览请用报价页「复制业主分享链接」）"
         icon={<Users />}
         label={count > 0 ? `协作（${count}）` : '协作'}
         onClick={() => setOpen(true)}
@@ -199,7 +200,9 @@ export function ProjectShareDialog({
                 </span>
               }
               subtitle={
-                isOwner ? '通过分享链接邀请同事或客户查看、编辑此项目' : '当前项目的协作权限与成员'
+                isOwner
+                  ? '通过协作链接邀请同事查看或协同编辑此项目（需登录账号，与业主免登录分享分开）'
+                  : '当前项目的协作权限与成员'
               }
               onOpenChange={setOpen}
             />

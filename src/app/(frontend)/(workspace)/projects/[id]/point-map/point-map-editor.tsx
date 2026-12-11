@@ -446,12 +446,15 @@ export function PointMapEditor({
     fitSheet(f?.sheet ?? sheetsOf(d)[0]?.sheetId ?? null, false)
   }, [ready, size, board, animateTo, fitSheet, insets])
 
-  // 侧边栏 AI 工具改了服务端点位图并 router.refresh() 时，没有未保存修改就直接换成最新内容
+  // 侧边栏 AI 工具改了服务端点位图并 router.refresh() 时，没有未保存修改就直接换成最新内容；
+  // 若 serverRevision 与本地刚保存的 revision 一致，则是本页保存触发的 router.refresh()（用于同步侧栏最近项目），
+  // 跳过重设画布，避免丢失选中态或重算缩放。
   const prevInitial = useRef(initialScene)
   useEffect(() => {
     if (prevInitial.current === initialScene) return
     prevInitial.current = initialScene
     if (dirty) return
+    if (serverRevision && serverRevision === sceneRevision.current) return
     draftBase.current = serverUpdatedAt
     sceneRevision.current = serverRevision
     board.reset(decodeScene(initialScene))
@@ -612,6 +615,7 @@ export function PointMapEditor({
           }
         } else writeDraft()
         setDraft(null)
+        router.refresh()
         if (!automatic) showToast({ body: '点位图已保存' })
         return true
       } catch (error) {
@@ -627,7 +631,7 @@ export function PointMapEditor({
         return false
       }
     },
-    [boardState, currentScene, uploadImage, projectId, showToast, writeDraft],
+    [boardState, currentScene, uploadImage, projectId, router, showToast, writeDraft],
   )
 
   const save = useCallback(
@@ -788,6 +792,7 @@ export function PointMapEditor({
   )
 
   const openStandardizeConfirm = useCallback((sheetId: string) => {
+    setStandardizeBannerSheet(null)
     setStandardizeError(null)
     setStandardizeAuthExpired(false)
     setStandardizeConfirmSheetId(sheetId)
@@ -911,6 +916,7 @@ export function PointMapEditor({
       if (data.savedAt) draftBase.current = data.savedAt
       setSelection(new Set())
       setAutoGenOpen(false)
+      router.refresh()
       const summaryLine = data.annotationSummary
         ? formatAnnotationSummaryToast(data.annotationSummary, data.roomsCount ?? 0)
         : `视觉 AI 已识别 ${data.roomsCount ?? 0} 个真实房间并生成 ${data.addedPoints ?? 0} 个点位`
@@ -948,6 +954,7 @@ export function PointMapEditor({
     boardState,
     commit,
     board,
+    router,
     showToast,
   ])
 
@@ -1788,6 +1795,7 @@ export function PointMapEditor({
           snap={snap}
           dwgEnabled={dwgEnabled}
           aiCopilot={aiCopilot}
+          onTriggerUpload={() => fileInput.current?.click()}
         />
 
         <PointMapInspector

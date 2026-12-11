@@ -66,7 +66,7 @@ function ToolbarIconButton({
   isDisabled?: boolean
 }) {
   return (
-    <Tooltip content={label} placement="below">
+    <Tooltip content={label} placement="below" focusTrigger="never">
       <IconButton
         variant="ghost"
         aria-pressed={pressed}
@@ -222,7 +222,7 @@ export function PointMapToolbar({
                 alignment="start"
                 menuWidth="14.4rem"
                 renderTrigger={(triggerProps) => (
-                  <Tooltip content="楼层图纸" placement="below">
+                  <Tooltip content="楼层图纸" placement="below" focusTrigger="never">
                     <Button
                       {...triggerProps}
                       variant="ghost"
@@ -390,6 +390,7 @@ export function PointMapToolbar({
                   ) : null}
                   <Tooltip
                     placement="below"
+                    focusTrigger="never"
                     content={`消耗 ${standardizeCost} 积分：一键复刻为繁梦标准建筑白底图（保留原图可随时切回，失败全额退还）`}
                   >
                     <Button
@@ -397,7 +398,10 @@ export function PointMapToolbar({
                       variant="ghost"
                       size="sm"
                       isDisabled={standardizing}
-                      onClick={() => openStandardizeConfirm(activeSheet.sheetId)}
+                      onClick={(e) => {
+                        e.currentTarget.blur()
+                        openStandardizeConfirm(activeSheet.sheetId)
+                      }}
                       className="h-8 shrink-0 gap-1 px-2 text-xs font-medium whitespace-nowrap text-foreground"
                       icon={<Wand2 className="size-3.5 text-primary" />}
                       label={
@@ -412,17 +416,23 @@ export function PointMapToolbar({
               {!readOnly ? (
                 <Tooltip
                   placement="below"
+                  focusTrigger="never"
                   content={
                     activeSheet && !activeSheetIsBlank && !activeBackdrop?.standardizedImageUrl
                       ? `请先规范复刻底图（${standardizeCost} 积分）再使用 AI 点位生成`
-                      : '根据房间区域一键智能生成点位（覆盖当前点位，支持撤销）'
+                      : snap.points.length > 0
+                        ? '根据房间区域一键智能生成点位（覆盖当前点位，支持撤销）'
+                        : '根据房间区域一键智能生成点位（支持撤销）'
                   }
                 >
                   <Button
                     data-slot="point-map-auto-generate-button"
                     variant="ghost"
                     size="sm"
-                    onClick={openAutoGeneratePoints}
+                    onClick={(e) => {
+                      e.currentTarget.blur()
+                      openAutoGeneratePoints()
+                    }}
                     className="h-8 shrink-0 gap-1 px-2 text-xs font-medium whitespace-nowrap text-foreground"
                     icon={<Sparkles className="size-3.5 text-primary" />}
                     label="智能生成点位"
@@ -443,6 +453,7 @@ export function PointMapToolbar({
                 <Tooltip
                   key={t.id}
                   placement="below"
+                  focusTrigger="never"
                   content={
                     <span className="inline-flex items-center gap-1.5">
                       {t.label}
@@ -502,7 +513,7 @@ export function PointMapToolbar({
               icon={<Minus />}
               size="sm"
             />
-            <Tooltip content="适配当前图纸（Ctrl/⌘ + 0）" placement="below">
+            <Tooltip content="适配当前图纸（Ctrl/⌘ + 0）" placement="below" focusTrigger="never">
               <Button
                 variant="ghost"
                 size="sm"
@@ -575,7 +586,7 @@ export function PointMapToolbar({
             alignment="start"
             menuWidth="13.5rem"
             renderTrigger={(triggerProps) => (
-              <Tooltip content="导出 / 导入" placement="below">
+              <Tooltip content="导出 / 导入" placement="below" focusTrigger="never">
                 <IconButton
                   {...triggerProps}
                   variant="ghost"
@@ -685,6 +696,7 @@ export function PointMapToolbar({
             <div className="flex shrink-0 items-center">
               <Tooltip
                 placement="below"
+                focusTrigger="never"
                 content={
                   snap.sheets.length
                     ? '上传户型图，新增一个楼层'
@@ -754,6 +766,7 @@ export function PointMapToolbar({
               <div className="flex shrink-0 items-center">
                 <Tooltip
                   placement="below"
+                  focusTrigger="never"
                   content={
                     dirty
                       ? `自动保存点位图并打开「${quoteShortTitle(activeQuote.title, projectName)}」`
@@ -841,6 +854,7 @@ export function PointMapToolbar({
             ) : (
               <Tooltip
                 placement="below"
+                focusTrigger="never"
                 content={`自动保存并按「${POINT_SCOPES.find((s) => s.value === scope)?.label ?? '全部'}」生成报价`}
               >
                 <Button
@@ -878,7 +892,7 @@ export function PointMapToolbar({
               label={saving ? '保存中' : dirty ? '保存' : '已保存'}
             />
             {plugins.twin3d ? (
-              <Tooltip placement="below" content="进入 3D 智控空间联动预览">
+              <Tooltip placement="below" focusTrigger="never" content="进入 3D 智控空间联动预览">
                 <Button
                   variant="secondary"
                   size="sm"

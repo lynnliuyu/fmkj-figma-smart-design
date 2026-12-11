@@ -81,6 +81,7 @@ type Props = {
   snap: BoardSnapshot
   dwgEnabled: boolean
   aiCopilot: boolean
+  onTriggerUpload?: () => void
 }
 
 export function PointMapCanvasPane({
@@ -138,6 +139,7 @@ export function PointMapCanvasPane({
   snap,
   dwgEnabled,
   aiCopilot,
+  onTriggerUpload,
 }: Props) {
   return (
     <>
@@ -291,13 +293,18 @@ export function PointMapCanvasPane({
           ) : null}
           {ready && !snap.sheets.length && !readOnly ? (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
-              <div className="flex max-w-sm flex-col items-center gap-3 rounded-xl border border-dashed border-border-strong bg-background/95 p-6 text-center shadow-xs">
+              <button
+                type="button"
+                data-slot="point-map-empty-upload-card"
+                onClick={() => onTriggerUpload?.()}
+                className="pointer-events-auto flex max-w-sm cursor-pointer flex-col items-center gap-3 rounded-xl border border-dashed border-border-strong bg-background/95 p-6 text-center shadow-xs transition-[border-color,box-shadow,background-color] hover:border-primary/60 hover:bg-background hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
                 <ImagePlus className="size-8 text-primary" />
                 <div className="space-y-1">
-                  <p className="text-sm font-semibold">先添加户型图</p>
+                  <p className="text-sm font-semibold text-foreground">先添加户型图</p>
                   <p className="text-xs text-muted-foreground">
-                    点顶部的「上传户型图」添加 PNG / JPG 户型图
-                    {dwgEnabled ? '，或从旁边的箭头导入 DWG 图纸' : ''}，会自动裁切适配标准图纸。
+                    点击此处或顶部「上传户型图」添加 PNG / JPG 户型图
+                    {dwgEnabled ? '，或从顶部下拉箭头导入 DWG 图纸' : ''}，会自动裁切适配标准图纸。
                   </p>
                   {aiCopilot && (
                     <p className="text-xs text-muted-foreground">
@@ -305,7 +312,7 @@ export function PointMapCanvasPane({
                     </p>
                   )}
                 </div>
-              </div>
+              </button>
             </div>
           ) : null}
         </div>

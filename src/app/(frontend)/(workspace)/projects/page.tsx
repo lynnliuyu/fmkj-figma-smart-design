@@ -147,21 +147,25 @@ export default async function ProjectsPage({
   const counts = new Map(maps.docs.map((d) => [d.id, countScenePoints(d.pointMap)]))
   for (const p of projects) if (p.pointCount == null) p.pointCount = counts.get(p.id) ?? 0
 
-  const quoteStats = new Map<string, { latest: number; accepted: number | null }>()
+  const quoteStats = new Map<string, { latest: number | null; accepted: number | null }>()
   for (const quote of quotes.docs) {
     const pid = relId(quote.project)
     if (!pid) continue
-    const stat = quoteStats.get(pid) ?? { latest: quote.total ?? 0, accepted: null }
-    if (quote.status === 'accepted' && stat.accepted === null) stat.accepted = quote.total ?? 0
+    const total = typeof quote.total === 'number' && Number.isFinite(quote.total) ? quote.total : 0
+    if (total <= 0) continue
+    const stat = quoteStats.get(pid) ?? { latest: null, accepted: null }
+    if (stat.latest === null) stat.latest = total
+    if (quote.status === 'accepted' && stat.accepted === null) stat.accepted = total
     quoteStats.set(pid, stat)
   }
 
   const amountOf = (pid: string): Amount | null => {
     const stat = quoteStats.get(pid)
     if (!stat) return null
-    return stat.accepted !== null
-      ? { value: stat.accepted, caption: '已确认' }
-      : { value: stat.latest, caption: '最新报价' }
+    if (stat.accepted !== null && stat.accepted > 0)
+      return { value: stat.accepted, caption: '已确认' }
+    if (stat.latest !== null && stat.latest > 0) return { value: stat.latest, caption: '最新报价' }
+    return null
   }
 
   /** 切状态页签、改搜索词都不带 page —— 自然回到第 1 页；只有翻页才显式传 page。 */

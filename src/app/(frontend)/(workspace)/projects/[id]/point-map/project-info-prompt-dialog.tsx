@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 
 import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
@@ -57,6 +58,7 @@ export function ProjectInfoPromptDialog({
   initialCommunity?: string | null
   readOnly?: boolean
 }) {
+  const router = useRouter()
   const { setProjectChrome } = useWorkspaceChrome()
   const nameInputId = useId()
   const customerInputId = useId()
@@ -173,6 +175,7 @@ export function ProjectInfoPromptDialog({
       setProjectChrome((prev) =>
         prev && prev.projectId === projectId ? { ...prev, name: res.name } : prev,
       )
+      router.refresh()
       resolvePending(true)
     } finally {
       setSaving(false)
@@ -184,6 +187,7 @@ export function ProjectInfoPromptDialog({
     nameInputId,
     projectId,
     resolvePending,
+    router,
     saving,
     setProjectChrome,
   ])
