@@ -69,57 +69,24 @@ import {
   createCarHomeFxController,
   type CarHomeFxController,
 } from '../smart/vehicleFxShaders';
+import {
+  createAdaptiveDprState,
+  createShadowBakeThrottle,
+  evaluateShadowBakeThrottle,
+  resolveRenderQuality,
+  stepAdaptiveDpr,
+  type AdaptiveDprState,
+  type ResolvedQualityConfig,
+  type ShadowBakeThrottleState,
+  type ViewportQualityProfile,
+} from './viewportPerfPolicy';
 
-export type RenderQualityProfile = 'auto' | 'high' | 'balanced' | 'lite';
+export type RenderQualityProfile = ViewportQualityProfile;
 
 export interface SnapshotCaptureResult {
   dataUrl: string;
   width: number;
   height: number;
-}
-
-interface ResolvedQualityConfig {
-  tier: 'high' | 'balanced' | 'lite';
-  maxDpr: number;
-  shadowMapSize: number;
-  idleFps: number;
-  overlaySkipFrames: number;
-}
-
-function resolveRenderQuality(
-  profile: RenderQualityProfile,
-  embedHero = false
-): ResolvedQualityConfig {
-  const effective: 'high' | 'balanced' | 'lite' = (() => {
-    if (profile !== 'auto') return profile;
-    if (typeof window === 'undefined') return 'balanced';
-    const narrow = window.innerWidth <= 900;
-    const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency ?? 8) : 8;
-    const touch =
-      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-    if (narrow || touch || cores <= 4) return 'lite';
-    return 'balanced';
-  })();
-
-  if (embedHero) {
-    // 官网展厅模式：桌面硬件 GPU 恢复满血 Retina 2.0 DPR + 2048² 柔边阴影 + 静止态 0 FPS 休眠
-    const heroDpr = effective === 'lite' ? 1.5 : 2.0;
-    return {
-      tier: effective === 'lite' ? 'balanced' : 'high',
-      maxDpr: heroDpr,
-      shadowMapSize: effective === 'lite' ? 1024 : 2048,
-      idleFps: 0,
-      overlaySkipFrames: 1,
-    };
-  }
-
-  if (effective === 'high') {
-    return { tier: 'high', maxDpr: 2, shadowMapSize: 2048, idleFps: 60, overlaySkipFrames: 1 };
-  }
-  if (effective === 'lite') {
-    return { tier: 'lite', maxDpr: 1.25, shadowMapSize: 1024, idleFps: 24, overlaySkipFrames: 2 };
-  }
-  return { tier: 'balanced', maxDpr: 1.75, shadowMapSize: 1024, idleFps: 36, overlaySkipFrames: 1 };
 }
 
 function detectSoftwareWebGLRenderer(renderer: THREE.WebGLRenderer): boolean {
@@ -564,6 +531,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const envRTRef = useRef<THREE.WebGLRenderTarget | null>(null);
   const isSoftwareRendererRef = useRef<boolean>(false);
   const activeDprRef = useRef<number>(1);
+  const adaptiveDprRef = useRef<AdaptiveDprState | null>(null);
+  const shadowThrottleRef = useRef<ShadowBakeThrottleState>(createShadowBakeThrottle());
+  const isOrbitDraggingRef = useRef<boolean>(false);
   const needsRenderRef = useRef<boolean>(true);
   const shadowsDirtyRef = useRef<boolean>(true);
   const ensureDeferredReadyRef = useRef<(() => void) | null>(null);
@@ -715,12 +685,18 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     });
     const isSoftware = detectSoftwareWebGLRenderer(renderer);
     isSoftwareRendererRef.current = isSoftware;
-    const maxAllowedDpr = isSoftware ? 1.0 : Math.min(window.devicePixelRatio || 1, quality.maxDpr);
-    activeDprRef.current = maxAllowedDpr;
-    renderer.setPixelRatio(maxAllowedDpr);
+    const initialDprState = createAdaptiveDprState(
+      window.devicePixelRatio || 1,
+      quality,
+      isSoftware,
+      stateRef.current.embedHero
+    );
+    adaptiveDprRef.current = initialDprState;
+    activeDprRef.current = initialDprState.currentDpr;
+    renderer.setPixelRatio(initialDprState.currentDpr);
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
-    // 硬件 GPU 全面启用 PCFSoftShadowMap 2048² 柔边阴影，仅软件光栅化降级为 PCFShadowMap
+    // 硬件 GPU 启用 PCFSoftShadowMap 1024² 柔边阴影，仅软件光栅化降级为 PCFShadowMap
     renderer.shadowMap.type = isSoftware ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
@@ -760,6 +736,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     };
 
     const stopAnim = () => {
+      isOrbitDraggingRef.current = true;
       camAnimRef.current.active = false;
       yieldBreathingPermanently();
       if (stateRef.current.embedHero && smoothedHeroProgressRef.current >= 0.94) {
@@ -771,10 +748,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
       bumpActivity(2400);
     };
+    const onControlEnd = () => {
+      isOrbitDraggingRef.current = false;
+      bumpActivity(600);
+    };
     const onControlChange = () => {
       bumpActivity(1400);
     };
     controls.addEventListener('start', stopAnim);
+    controls.addEventListener('end', onControlEnd);
     controls.addEventListener('change', onControlChange);
 
     const hemi = new THREE.HemisphereLight(0xb4b8c0, 0x16171a, 0.56);
@@ -786,6 +768,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     keyLight.castShadow = true;
     const effectiveShadowSize = isSoftware ? Math.min(1024, quality.shadowMapSize) : quality.shadowMapSize;
     keyLight.shadow.mapSize.set(effectiveShadowSize, effectiveShadowSize);
+    keyLight.shadow.radius = quality.shadowRadius;
     keyLight.shadow.bias = -0.00045;
     keyLight.shadow.normalBias = 0.032;
     keyLight.shadow.camera.near = 1;
@@ -1214,6 +1197,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
     const tempVec = new THREE.Vector3();
     let lastOverlayCacheKey = '';
+    let lastLabelRootOpacity = '';
+    let lastLabelRootDisplay = '';
 
     const updateAnnotationsOverlay = () => {
       const svg = svgOverlayRef.current;
@@ -1239,20 +1224,36 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           ((morphStatus.active || isHeroScrub) && morphStatus.annotationOpacity < 0.05))
       ) {
         if (labelPool.size > 0 || svgPool.size > 0) clearOverlayPools();
-        if (labelRoot.style.opacity !== '0') labelRoot.style.opacity = '0';
+        if (lastLabelRootOpacity !== '0') {
+          lastLabelRootOpacity = '0';
+          labelRoot.style.opacity = '0';
+        }
+        if (lastLabelRootDisplay !== 'none') {
+          lastLabelRootDisplay = 'none';
+          labelRoot.style.display = 'none';
+        }
         lastOverlayCacheKey = 'hidden';
         return;
       }
+      if (lastLabelRootDisplay !== '') {
+        lastLabelRootDisplay = '';
+        labelRoot.style.display = '';
+      }
       const targetRootOp =
         morphStatus && (morphStatus.active || isHeroScrub)
-          ? morphStatus.annotationOpacity.toFixed(3)
+          ? morphStatus.annotationOpacity.toFixed(2)
           : '1';
-      if (labelRoot.style.opacity !== targetRootOp) {
+      if (lastLabelRootOpacity !== targetRootOp) {
+        lastLabelRootOpacity = targetRootOp;
         labelRoot.style.opacity = targetRootOp;
       }
 
       if (!showAnn && !selId && !mepHi) {
         if (labelPool.size > 0 || svgPool.size > 0) clearOverlayPools();
+        if (lastLabelRootDisplay !== 'none') {
+          lastLabelRootDisplay = 'none';
+          labelRoot.style.display = 'none';
+        }
         lastOverlayCacheKey = 'off';
         return;
       }
@@ -1371,8 +1372,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
       for (const t of tags) {
         activeLabelIds.add(t.id);
-        const qx = Math.round(t.labelX * 2) / 2;
-        const qy = Math.round(t.labelY * 2) / 2;
+        // 拖拽/运动中按整像素取整，避免亚像素抖动触发无意义的每帧 DOM style 重写
+        const qx = isOrbitDraggingRef.current ? Math.round(t.labelX) : Math.round(t.labelX * 2) / 2;
+        const qy = isOrbitDraggingRef.current ? Math.round(t.labelY) : Math.round(t.labelY * 2) / 2;
         const posKey = `${qx},${qy}`;
 
         let pooled = labelPool.get(t.id);
@@ -1508,8 +1510,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     let shadowBakes = 0;
     let lastFrameShadowPasses = 0;
     let ewmaRenderMs = 8;
-    let slowDprStreak = 0;
-    let fastDprStreak = 0;
     let prevSmoothedHeroP = -1;
     let prevSolarForShadow = curSolarHourRef.current;
     const startMs = performance.now();
@@ -2297,9 +2297,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         needsRenderRef.current = true;
       }
 
-      // 按需阴影烘焙控制：
-      // - 纯 2D 阶段 (p < 0.25)：0 阴影渲染遍
-      // - 演进生长或太阳轨变化期间：硬件 GPU 逐帧同步更新柔边阴影，彻底消除 30fps 影子抽搐
+      // 按需阴影烘焙控制（Issue #459）：
+      // - 纯 2D 阶段 (p < 0.18)：0 阴影渲染遍
+      // - 连续演进/日照滑轨期间：按 >= 50ms（<= 20 Hz）时间节流，拒绝 60Hz 全屋重绘；停止后自动补烘最后 1 帧精影
       // - 3D 静态 / 360° 轨道旋转 / 纯粒子动画：0 阴影重绘（仅状态变更标脏时重绘 1 次）
       const curPForShadow = isHeroScrub ? smoothedHeroProgressRef.current : 1;
       const heroMorphChanged =
@@ -2315,19 +2315,21 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         shadowsDirtyRef.current = true;
       }
 
+      const isContinuousChange = heroMorphChanged || solarMoving || morphActiveNow;
+      const bakeDecision = evaluateShadowBakeThrottle(shadowThrottleRef.current, {
+        nowMs: now,
+        shadowsDirty: shadowsDirtyRef.current,
+        isContinuousChange,
+        skipInPure2D: curPForShadow < 0.18 && isHeroScrub,
+        minFramesBetweenContinuousBakes:
+          isSoftwareRendererRef.current || ewmaRenderMs > 16 ? 3 : 1,
+      });
       let willBakeShadow = false;
-      if (curPForShadow < 0.18 && isHeroScrub) {
-        renderer.shadowMap.needsUpdate = false;
-      } else if (shadowsDirtyRef.current) {
-        const isContinuousChange = heroMorphChanged || solarMoving || morphActiveNow;
-        if (!isSoftwareRendererRef.current || !isContinuousChange || renderedFrames % 2 === 0) {
-          renderer.shadowMap.needsUpdate = true;
-          shadowsDirtyRef.current = false;
-          shadowBakes += 1;
-          willBakeShadow = true;
-        } else {
-          renderer.shadowMap.needsUpdate = false;
-        }
+      if (bakeDecision.shouldBake) {
+        renderer.shadowMap.needsUpdate = true;
+        if (bakeDecision.clearDirty) shadowsDirtyRef.current = false;
+        shadowBakes += 1;
+        willBakeShadow = true;
       } else {
         renderer.shadowMap.needsUpdate = false;
       }
@@ -2339,38 +2341,38 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       renderedFrames += 1;
       ewmaRenderMs = renderedFrames === 1 ? renderCostMs : ewmaRenderMs * 0.88 + renderCostMs * 0.12;
 
-      // 自适应 DPR 保护（宽松阈值：连续 24 帧 > 34ms 才温和退档，避免冷启动或满载误降糊画质）
-      const capDpr = isSoftwareRendererRef.current
-        ? 1.0
-        : Math.min(window.devicePixelRatio || 1, q.maxDpr);
-      if (capDpr > 1.0 && (isInteractiveActive || isAmbientFxActive)) {
-        if (ewmaRenderMs > 34) {
-          slowDprStreak += 1;
-          fastDprStreak = 0;
-          if (slowDprStreak >= 24 && activeDprRef.current > 1.0) {
-            const nextDpr =
-              activeDprRef.current > 1.6 ? 1.5 : activeDprRef.current > 1.3 ? 1.25 : 1.0;
-            if (nextDpr !== activeDprRef.current) {
-              activeDprRef.current = nextDpr;
-              renderer.setPixelRatio(nextDpr);
-            }
-            slowDprStreak = 0;
-          }
-        } else if (ewmaRenderMs < 14) {
-          fastDprStreak += 1;
-          slowDprStreak = 0;
-          if (fastDprStreak >= 45 && activeDprRef.current < capDpr) {
-            const nextDpr = Math.min(capDpr, activeDprRef.current < 1.4 ? 1.5 : capDpr);
-            if (nextDpr !== activeDprRef.current) {
-              activeDprRef.current = nextDpr;
-              renderer.setPixelRatio(nextDpr);
-            }
-            fastDprStreak = 0;
-          }
-        } else {
-          slowDprStreak = 0;
-          fastDprStreak = 0;
-        }
+      // 智能分层 DPR + 疾速自适应防卡顿（Issue #459）：
+      // - 交互/滚动演进/拖拽期间锁定丝滑 1.5 DPR，绝不在拖拽中途升档闪屏；
+      // - 连续 6 帧 > 20ms (<50fps) 立即温和退档（1.75 → 1.5 → 1.25 → 1.0）；
+      // - 静止稳态且单帧 < 12ms 后平滑提升至 min(devicePixelRatio, 1.75)。
+      if (!adaptiveDprRef.current) {
+        adaptiveDprRef.current = createAdaptiveDprState(
+          window.devicePixelRatio || 1,
+          q,
+          isSoftwareRendererRef.current,
+          stateRef.current.embedHero
+        );
+      }
+      const isInteractingNow =
+        isOrbitDraggingRef.current ||
+        heroMorphChanged ||
+        solarMoving ||
+        morphActiveNow ||
+        camAnimRef.current.active ||
+        breathingActiveRef.current;
+      const dprStep = stepAdaptiveDpr(adaptiveDprRef.current, {
+        nowMs: now,
+        frameCostMs: renderCostMs,
+        ewmaRenderMs,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        quality: q,
+        isSoftware: isSoftwareRendererRef.current,
+        isInteracting: isInteractingNow,
+      });
+      if (dprStep.changed) {
+        activeDprRef.current = dprStep.nextDpr;
+        renderer.setPixelRatio(dprStep.nextDpr);
+        markNeedsRender(120);
       }
 
       if (isInteractiveActive || frameCounter % q.overlaySkipFrames === 0) {
@@ -2463,6 +2465,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       renderer.domElement.removeEventListener('wheel', onCanvasWheel);
       controls.removeEventListener('start', stopAnim);
+      controls.removeEventListener('end', onControlEnd);
       controls.removeEventListener('change', onControlChange);
       controls.dispose();
       clearOverlayPools();
@@ -2507,20 +2510,27 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const renderer = rendererRef.current;
     const keyLight = keyLightRef.current;
     if (renderer) {
-      const capDpr = isSoftwareRendererRef.current
-        ? 1.0
-        : Math.min(window.devicePixelRatio || 1, nextQ.maxDpr);
-      activeDprRef.current = capDpr;
-      renderer.setPixelRatio(capDpr);
+      const nextDprState = createAdaptiveDprState(
+        window.devicePixelRatio || 1,
+        nextQ,
+        isSoftwareRendererRef.current,
+        embedHero
+      );
+      adaptiveDprRef.current = nextDprState;
+      activeDprRef.current = nextDprState.currentDpr;
+      renderer.setPixelRatio(nextDprState.currentDpr);
     }
     const targetShadowSize = isSoftwareRendererRef.current
       ? Math.min(1024, nextQ.shadowMapSize)
       : nextQ.shadowMapSize;
-    if (keyLight && keyLight.shadow.mapSize.x !== targetShadowSize) {
-      keyLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
-      keyLight.shadow.map?.dispose();
-      keyLight.shadow.map = null;
-      markShadowsDirty();
+    if (keyLight) {
+      keyLight.shadow.radius = nextQ.shadowRadius;
+      if (keyLight.shadow.mapSize.x !== targetShadowSize) {
+        keyLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
+        keyLight.shadow.map?.dispose();
+        keyLight.shadow.map = null;
+        markShadowsDirty();
+      }
     }
     markNeedsRender(900);
   }, [qualityProfile, embedHero, markNeedsRender, markShadowsDirty]);
@@ -2667,6 +2677,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           skipCutGroup: isHero && stateRef.current.wallMode === 'full',
           onGlbProgress: (snap) => {
             if (compiledGenRef.current !== myGen) return;
+            // Issue #459: 首批关键 GLB 装配完毕、发出 100% 揭幕信号前预编译全场景着色器（含清漆特斯拉物理材质），消除首次交互编译顿挫
+            if (snap.done && rendererRef.current && sceneRef.current && cameraRef.current) {
+              const tPostGlbCompile = performance.now();
+              try {
+                rendererRef.current.compile(sceneRef.current, cameraRef.current);
+              } catch {
+                // 忽略无头虚拟上下文预编译异常
+              }
+              precompileMsRef.current = Number((performance.now() - tPostGlbCompile).toFixed(1));
+            }
             onLoadingProgressRef.current?.(snap);
           },
           onGlbAssetSwapped: ({ itemId, glbGroup, fromCache }) => {

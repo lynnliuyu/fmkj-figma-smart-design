@@ -726,6 +726,11 @@ function bindDynamicGlbAnchors(
     };
 
     clone.traverse((obj) => {
+      // Issue #459: 100% 保留 61k 面无减面车身双层清漆外观渲染，但关闭高模逐三角实时投射阴影，
+      // 由下方紧贴车身轮廓的轻量低模代理体（<200 面）承接阴影 pass，单车立减 61,000+ 阴影三角面！
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = false;
+      }
       const n = obj.name || '';
       if (/^car_wheel_(L|R)_(F|R)$/i.test(n)) {
         wheelMeshes.push(obj);
@@ -737,6 +742,76 @@ function bindDynamicGlbAnchors(
         taillightMaterial = findStdMatByName(obj, 'taillight');
       }
     });
+
+    // 构建紧贴底盘与溜背轮廓的轻量低模阴影代理体（双层低模体块仅 24 三角面，严格内接于车身包围盒内不撑大 Box3）
+    const proxyLowerW = Math.max(0.4, localSize.x * 0.86);
+    const proxyLowerH = Math.max(0.25, localSize.y * 0.42);
+    const proxyLowerD = Math.max(0.8, localSize.z * 0.94);
+    const proxyCabinW = Math.max(0.35, localSize.x * 0.72);
+    const proxyCabinH = Math.max(0.2, localSize.y * 0.36);
+    const proxyCabinD = Math.max(0.6, localSize.z * 0.54);
+
+    const buildBoxVerts = (
+      cx: number,
+      cy: number,
+      cz: number,
+      w: number,
+      h: number,
+      d: number
+    ): number[] => {
+      const box = new THREE.BoxGeometry(w, h, d);
+      box.translate(cx, cy, cz);
+      const nonIndexed = box.toNonIndexed();
+      const arr = Array.from(nonIndexed.getAttribute('position').array as Float32Array);
+      box.dispose();
+      nonIndexed.dispose();
+      return arr;
+    };
+
+    const proxyCenterX = (localBox.min.x + localBox.max.x) * 0.5;
+    const proxyCenterZ = (localBox.min.z + localBox.max.z) * 0.5;
+    const lowerY = localBox.min.y + 0.14 + proxyLowerH * 0.5;
+    const cabinY = localBox.min.y + 0.14 + proxyLowerH + proxyCabinH * 0.45;
+    const proxyPositions = new Float32Array([
+      ...buildBoxVerts(proxyCenterX, lowerY, proxyCenterZ, proxyLowerW, proxyLowerH, proxyLowerD),
+      ...buildBoxVerts(
+        proxyCenterX,
+        cabinY,
+        proxyCenterZ - localSize.z * 0.04,
+        proxyCabinW,
+        proxyCabinH,
+        proxyCabinD
+      ),
+    ]);
+    const shadowProxyGeo = new THREE.BufferGeometry();
+    shadowProxyGeo.setAttribute('position', new THREE.BufferAttribute(proxyPositions, 3));
+    shadowProxyGeo.computeVertexNormals();
+    shadowProxyGeo.computeBoundingBox();
+    shadowProxyGeo.computeBoundingSphere();
+
+    // colorWrite=false + depthWrite=false：主视角完全不可见（零像素/零深度写入），仅在 directional shadow pass 投射柔和接地影
+    const shadowProxyMat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: false,
+      side: THREE.FrontSide,
+    });
+    shadowProxyMat.name = 'CarShadowProxyMat';
+    const shadowProxyMesh = new THREE.Mesh(shadowProxyGeo, shadowProxyMat);
+    shadowProxyMesh.name = 'car_shadow_proxy';
+    shadowProxyMesh.castShadow = true;
+    shadowProxyMesh.receiveShadow = false;
+    shadowProxyMesh.raycast = () => {};
+    shadowProxyMesh.userData = {
+      isShadowProxy: true,
+      triangleCount: proxyPositions.length / 9,
+    };
+    wrapper.add(shadowProxyMesh);
+
+    const owned = (wrapper.userData.ownedMaterials as THREE.Material[] | undefined) ?? [];
+    owned.push(shadowProxyMat);
+    wrapper.userData.ownedMaterials = owned;
+    wrapper.userData.shadowProxyMesh = shadowProxyMesh;
+    wrapper.userData.shadowProxyTriangles = proxyPositions.length / 9;
 
     const portSideSign = itemParams?.chargePortSide === 'right' ? -1 : 1;
     // 翼子板侧充口锚点（略收进后视镜包络内侧以贴合后翼子板）
