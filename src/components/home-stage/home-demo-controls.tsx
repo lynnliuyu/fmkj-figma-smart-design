@@ -55,7 +55,7 @@ export function HomeDemoSwitcher({
   return (
     <nav
       aria-label="旗舰示例切换"
-      className={`pointer-events-auto grid grid-cols-2 gap-0.5 lg:grid-cols-1 ${track}`}
+      className={`pointer-events-auto grid grid-cols-2 gap-1 lg:grid-cols-1 ${track}`}
     >
       {HOME_DEMOS.map(({ id, label }) => (
         <button
@@ -64,7 +64,9 @@ export function HomeDemoSwitcher({
           data-demo-select={id}
           aria-pressed={id === selected}
           onClick={() => onSelect(id)}
-          className={`rounded-md px-2 py-1.5 text-xs font-medium whitespace-nowrap ${id === selected ? active : idle}`}
+          className={`fm-liquid-glass-interactive rounded-[10px] px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+            id === selected ? active : idle
+          }`}
         >
           {label}
         </button>
@@ -79,17 +81,19 @@ export function VillaScriptList({
   accent,
   idle,
   border,
+  isDarkChrome = true,
 }: {
   selected: string | null
   onSelect: (script: AutomationScriptSpec) => void
   accent: string
   idle: string
   border: string
+  isDarkChrome?: boolean
 }) {
   return (
-    <section className={`pointer-events-auto mt-4 border-t pt-3 ${border}`}>
-      <h2 className={`text-xs font-medium ${accent}`}>人·车·家剧本</h2>
-      <ul className="mt-2 space-y-0.5">
+    <section className={`pointer-events-auto mt-3.5 border-t pt-3 ${border}`}>
+      <h2 className={`text-[11px] font-medium tracking-[0.04em] ${accent}`}>人·车·家剧本</h2>
+      <ul className="mt-2 space-y-1">
         {VILLA_AUTOMATION_SCRIPTS.map((script, index) => {
           const Icon = VILLA_SCRIPT_ICONS[index] ?? Home
           const active = selected === script.id
@@ -100,10 +104,18 @@ export function VillaScriptList({
                 data-script-btn={script.id}
                 aria-pressed={active}
                 onClick={() => onSelect(script)}
-                className={`flex min-h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-xs whitespace-nowrap ${active ? accent : idle}`}
+                className={`fm-liquid-glass-interactive flex min-h-[30px] w-full items-center gap-2 rounded-xl px-2.5 text-left text-xs font-medium whitespace-nowrap ${
+                  active
+                    ? isDarkChrome
+                      ? 'fm-liquid-glass-active-dark'
+                      : 'fm-liquid-glass-active-light'
+                    : isDarkChrome
+                      ? `fm-liquid-glass-chip-dark border border-white/[0.07] bg-white/[0.025] ${idle}`
+                      : `fm-liquid-glass-chip-light border border-black/[0.06] bg-white/45 ${idle}`
+                }`}
               >
                 <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-                {script.title}
+                <span className="truncate">{script.title}</span>
               </button>
             </li>
           )
@@ -146,16 +158,16 @@ export function VillaStandardScenes({
               data-standard-scene-btn={scene.sceneId}
               aria-pressed={active}
               onClick={() => onSelectScene(scene)}
-              className={`flex min-h-[28px] items-center justify-between gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+              className={`fm-liquid-glass-interactive flex min-h-[28px] items-center justify-between gap-1 rounded-xl px-2 py-1 text-[11px] font-medium ${
                 spanFull ? 'col-span-2' : ''
               } ${
                 active
                   ? isDarkChrome
-                    ? 'border-[#DFC293]/40 bg-[#DFC293]/[0.14] text-[#E5CCA3]'
-                    : 'border-[#6D502E]/40 bg-[#8B6B43]/[0.12] text-[#523B1F]'
+                    ? 'fm-liquid-glass-active-dark'
+                    : 'fm-liquid-glass-active-light'
                   : isDarkChrome
-                    ? 'border-transparent bg-transparent text-[#D0CDC5] hover:bg-white/[0.06] hover:text-[#F4F1EA]'
-                    : 'border-transparent bg-transparent text-[#2C2B28] hover:bg-black/[0.05] hover:text-[#18181B]'
+                    ? 'fm-liquid-glass-chip-dark border border-white/[0.08] bg-white/[0.03] text-[#D7D4CC]'
+                    : 'fm-liquid-glass-chip-light border border-black/[0.08] bg-white/55 text-[#2C2B28]'
               }`}
             >
               <span className="flex min-w-0 items-center gap-1.5">
@@ -200,16 +212,16 @@ export function VillaMobileStandardScenes({
             data-mobile-standard-scene-btn={scene.sceneId}
             aria-pressed={active}
             onClick={() => onSelectScene(scene)}
-            className={`flex min-h-[28px] items-center justify-center rounded-lg border px-1.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+            className={`fm-liquid-glass-interactive flex min-h-[28px] items-center justify-center rounded-xl px-1.5 py-1 text-[11px] font-medium whitespace-nowrap ${
               spanTwo ? 'col-span-2' : ''
             } ${
               active
                 ? isDarkChrome
-                  ? 'border-[#DFC293]/40 bg-[#DFC293]/[0.16] text-[#E5CCA3]'
-                  : 'border-[#6D502E]/40 bg-[#8B6B43]/[0.12] text-[#523B1F]'
+                  ? 'fm-liquid-glass-active-dark'
+                  : 'fm-liquid-glass-active-light'
                 : isDarkChrome
-                  ? 'border-white/[0.08] bg-white/[0.04] text-[#D0CDC5]'
-                  : 'border-black/[0.08] bg-black/[0.03] text-[#2C2B28]'
+                  ? 'fm-liquid-glass-chip-dark border border-white/[0.08] bg-white/[0.04] text-[#D7D4CC]'
+                  : 'fm-liquid-glass-chip-light border border-black/[0.08] bg-white/55 text-[#2C2B28]'
             }`}
           >
             {scene.label}
@@ -257,7 +269,7 @@ export function VillaMobileEvolutionBar({
               title={`${stage.code} ${stage.shortLabel}`}
               aria-current={isCurrent ? 'step' : undefined}
               onClick={() => onJumpStage(stage.anchorProgress)}
-              className={`min-h-[24px] rounded px-1.5 font-mono text-[10.5px] tabular-nums transition-colors ${
+              className={`fm-liquid-glass-interactive min-h-[24px] rounded-lg px-1.5 font-mono text-[10.5px] tabular-nums ${
                 isCurrent
                   ? `font-semibold ${accentText}`
                   : `${textSecondary} ${isDarkChrome ? 'hover:text-[#F4F1EA]' : 'hover:text-[#18181B]'}`
@@ -273,10 +285,10 @@ export function VillaMobileEvolutionBar({
           type="button"
           data-action="mobile-toggle-autoplay"
           onClick={onToggleAutoPlay}
-          className={`inline-flex min-h-[26px] items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+          className={`fm-liquid-glass-interactive inline-flex min-h-[26px] items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${
             isDarkChrome
-              ? 'border-white/[0.14] bg-white/[0.08] text-[#F4F1EA]'
-              : 'border-black/[0.12] bg-black/[0.05] text-[#18181B]'
+              ? 'border border-white/[0.16] bg-white/[0.08] text-[#F4F1EA]'
+              : 'border border-black/[0.10] bg-white/75 text-[#18181B]'
           }`}
         >
           {isAutoPlaying ? (
@@ -292,10 +304,8 @@ export function VillaMobileEvolutionBar({
           type="button"
           data-action="open-proposal-drawer"
           onClick={onOpenProposal}
-          className={`inline-flex min-h-[26px] items-center gap-0.5 rounded-lg border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
-            isDarkChrome
-              ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.14] text-[#E5CCA3]'
-              : 'border-[#6D502E]/35 bg-[#8B6B43]/[0.12] text-[#523B1F]'
+          className={`fm-liquid-glass-interactive inline-flex min-h-[26px] items-center gap-0.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+            isDarkChrome ? 'fm-liquid-glass-active-dark' : 'fm-liquid-glass-active-light'
           }`}
         >
           <span>方案</span>
@@ -312,12 +322,14 @@ export function VillaQuickControls({
   idle,
   track,
   compact = false,
+  isDarkChrome = true,
 }: {
   onCommand: (command: Twin3dDeviceCommand) => void
   accent: string
   idle: string
   track: string
   compact?: boolean
+  isDarkChrome?: boolean
 }) {
   return (
     <section aria-label="人·车·家快捷控制">
@@ -338,14 +350,18 @@ export function VillaQuickControls({
             {!compact && <p className={`text-[11px] whitespace-nowrap ${idle}`}>{label}</p>}
             <fieldset
               aria-label={label}
-              className={`min-w-0 grid grid-cols-2 ${compact ? 'gap-0' : track}`}
+              className={`min-w-0 grid grid-cols-2 ${compact ? 'gap-0.5' : `gap-0.5 ${track}`}`}
             >
               {actions.map((action) => (
                 <button
                   key={action.label}
                   type="button"
                   onClick={() => onCommand(action.command)}
-                  className={`min-h-[26px] rounded-md px-1 text-[11px] font-medium whitespace-nowrap lg:px-1.5 ${accent}`}
+                  className={`fm-liquid-glass-interactive min-h-[26px] rounded-[9px] px-1 text-[11px] font-medium whitespace-nowrap lg:px-1.5 ${
+                    isDarkChrome
+                      ? 'fm-liquid-glass-chip-dark text-[#F2DFBE]'
+                      : 'fm-liquid-glass-chip-light text-[#5A4020]'
+                  }`}
                 >
                   {action.label}
                 </button>

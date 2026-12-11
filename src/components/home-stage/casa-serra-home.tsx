@@ -59,6 +59,7 @@ import {
   VillaScriptList,
   VillaStandardScenes,
 } from './home-demo-controls'
+import { HomeLiquidGlassFilter, useChromiumLiquidRefraction } from './HomeLiquidGlassFilter'
 import { HomeLuxuryPreloader } from './HomeLuxuryPreloader'
 import { ProposalDrawer } from './proposal-drawer'
 import { ReferenceFallbackStage } from './reference-fallback-stage'
@@ -1195,18 +1196,18 @@ export function CasaSerraHome({
           ? 'bg-[#0A0A0C] text-[#F4F1EA] [--color-text-primary:#F5F5F7] [--color-text-secondary:#98958E]'
           : 'bg-[#F5F4F0] text-[#18181B] [--color-text-primary:#18181B] [--color-text-secondary:#52504A]'
 
-  const floatingGlass = isDarkChrome
-    ? 'border border-white/[0.10] bg-[#0C0D11]/78 text-[#F4F1EA] shadow-[0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-2xl'
-    : 'border border-black/[0.08] bg-white/84 text-[#18181B] shadow-[0_8px_24px_rgba(24,24,27,0.08)] backdrop-blur-2xl'
+  const chromiumRefraction = useChromiumLiquidRefraction(reducedMotion)
+
+  const floatingGlass = isDarkChrome ? 'fm-liquid-glass-dark' : 'fm-liquid-glass-light'
   const segmentedTrack = isDarkChrome
-    ? 'rounded-lg border border-white/[0.07] bg-white/[0.04] p-0.5'
-    : 'rounded-lg border border-black/[0.07] bg-black/[0.035] p-0.5'
+    ? 'rounded-xl p-0.5 fm-liquid-glass-track-dark'
+    : 'rounded-xl p-0.5 fm-liquid-glass-track-light'
   const segmentedActive = isDarkChrome
-    ? 'bg-white/[0.12] text-[#F4F1EA] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-    : 'bg-white text-[#18181B] shadow-[0_1px_2px_rgba(24,24,27,0.08)]'
+    ? 'fm-liquid-glass-active-dark fm-liquid-glass-interactive'
+    : 'fm-liquid-glass-active-light fm-liquid-glass-interactive'
   const segmentedIdle = isDarkChrome
-    ? 'text-[#98958E] hover:text-[#F4F1EA]'
-    : 'text-[#52504A] hover:text-[#18181B]'
+    ? 'fm-liquid-glass-chip-dark fm-liquid-glass-interactive'
+    : 'fm-liquid-glass-chip-light fm-liquid-glass-interactive'
   const textPrimary = isDarkChrome ? 'text-[#F4F1EA]' : 'text-[#18181B]'
   const textSecondary = isDarkChrome ? 'text-[#98958E]' : 'text-[#52504A]'
   const textMuted = isVilla
@@ -1222,11 +1223,11 @@ export function CasaSerraHome({
       : 'text-[#8B6B43] lg:text-[#765735]'
   const accentDotBg = isDarkChrome ? 'bg-[#DFC293]' : 'bg-[#8B6B43]'
   const primaryCtaClass = isDarkChrome
-    ? 'bg-[#F4F1EA] text-[#0A0A0C] hover:bg-white shadow-[0_8px_24px_rgba(0,0,0,0.34)]'
-    : 'bg-[#18181B] text-[#F5F4F0] hover:bg-[#27272A] shadow-xs'
+    ? 'fm-liquid-glass-cta-dark fm-liquid-glass-interactive'
+    : 'fm-liquid-glass-cta-light fm-liquid-glass-interactive'
   const secondaryCtaClass = isDarkChrome
-    ? 'border border-white/[0.14] bg-white/[0.02] text-[#F4F1EA] hover:border-white/[0.26] hover:bg-white/[0.06]'
-    : 'border border-black/[0.14] bg-black/[0.015] text-[#18181B] hover:border-black/[0.26] hover:bg-black/[0.05]'
+    ? 'fm-liquid-glass-dark fm-liquid-glass-interactive'
+    : 'fm-liquid-glass-light fm-liquid-glass-interactive'
 
   const showReplayIcon = isFreeExplore && (!isVilla || villaAutoPlayCompleted)
   const autoPlayLabel = isAutoPlaying ? '暂停' : showReplayIcon ? '重播' : '自动演进'
@@ -1266,8 +1267,11 @@ export function CasaSerraHome({
       data-loading-percent={String(loadingProgress.percent)}
       data-loading-done={loadingProgress.done ? 'true' : 'false'}
       data-ecosystem={activeEcosystemId}
+      data-liquid-refraction={chromiumRefraction ? 'chromium' : 'fallback'}
       className={`apple-home-font relative min-h-screen transition-colors duration-500 selection:bg-[#DFC293]/30 selection:text-[#F4F1EA] ${outerBgClass}`}
     >
+      {/* 全页单一共享轻量 SVG 折射滤镜（仅 Chromium 支持时挂载，Safari / Firefox / 减弱动态自动降级） */}
+      <HomeLiquidGlassFilter enabled={chromiumRefraction} />
       {/* ── 1. 全屏真实 twin-3d 舞台（100% 纵高呈现 10.7m×10.6m 改善三居；引擎就绪后卸载暗夜无缝底防透底与省合成层） ── */}
       {!isVilla && !(mountRealEngine && engineReady) && (
         <ReferenceFallbackStage
@@ -1338,7 +1342,7 @@ export function CasaSerraHome({
                 type="button"
                 data-action="reset-panoramic"
                 onClick={handleResetPanoramic}
-                className={`pointer-events-auto inline-flex min-h-[34px] items-center gap-2 rounded-full px-4 py-1.5 text-[12px] font-medium transition-colors ${floatingGlass}`}
+                className={`fm-liquid-glass-interactive pointer-events-auto inline-flex min-h-[34px] items-center gap-2 rounded-full px-4 py-1.5 text-[12px] font-medium ${floatingGlass}`}
               >
                 <MapPin className={`size-3.5 shrink-0 ${accentText}`} />
                 <span>当前聚焦：{focusedRoom.name}</span>
@@ -1503,10 +1507,10 @@ export function CasaSerraHome({
                         aria-label={automationPlayerExpanded ? '收起步骤详情' : '展开步骤详情'}
                         title={automationPlayerExpanded ? '收起详情' : '展开详情'}
                         onClick={() => setAutomationPlayerExpanded((prev) => !prev)}
-                        className={`inline-flex size-6 items-center justify-center rounded-full transition-colors ${
+                        className={`fm-liquid-glass-interactive inline-flex size-6 items-center justify-center rounded-full ${
                           isDarkChrome
-                            ? 'text-[#98958E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
-                            : 'text-[#52504A] hover:bg-black/[0.06] hover:text-[#18181B]'
+                            ? 'text-[#98958E] hover:bg-white/[0.10] hover:text-[#F4F1EA]'
+                            : 'text-[#52504A] hover:bg-black/[0.08] hover:text-[#18181B]'
                         }`}
                       >
                         {automationPlayerExpanded ? (
@@ -1521,10 +1525,10 @@ export function CasaSerraHome({
                         aria-label="重播自动化剧本"
                         title="重播"
                         onClick={handleReplayAutomation}
-                        className={`inline-flex size-6 items-center justify-center rounded-full transition-colors ${
+                        className={`fm-liquid-glass-interactive inline-flex size-6 items-center justify-center rounded-full ${
                           isDarkChrome
-                            ? 'text-[#98958E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
-                            : 'text-[#52504A] hover:bg-black/[0.06] hover:text-[#18181B]'
+                            ? 'text-[#98958E] hover:bg-white/[0.10] hover:text-[#F4F1EA]'
+                            : 'text-[#52504A] hover:bg-black/[0.08] hover:text-[#18181B]'
                         }`}
                       >
                         <RotateCcw className="size-3" />
@@ -1535,10 +1539,10 @@ export function CasaSerraHome({
                         aria-label="关闭演播条"
                         title="关闭"
                         onClick={handleCloseAutomationPlayer}
-                        className={`inline-flex size-6 items-center justify-center rounded-full transition-colors ${
+                        className={`fm-liquid-glass-interactive inline-flex size-6 items-center justify-center rounded-full ${
                           isDarkChrome
-                            ? 'text-[#98958E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
-                            : 'text-[#52504A] hover:bg-black/[0.06] hover:text-[#18181B]'
+                            ? 'text-[#98958E] hover:bg-white/[0.10] hover:text-[#F4F1EA]'
+                            : 'text-[#52504A] hover:bg-black/[0.08] hover:text-[#18181B]'
                         }`}
                       >
                         <X className="size-3.5" />
@@ -1578,8 +1582,8 @@ export function CasaSerraHome({
                               className={`rounded-xl px-2.5 py-1.5 transition-colors ${
                                 stepStatus === 'running'
                                   ? isDarkChrome
-                                    ? 'border border-[#DFC293]/30 bg-[#DFC293]/[0.09]'
-                                    : 'border border-[#8B6B43]/30 bg-[#8B6B43]/[0.07]'
+                                    ? 'fm-liquid-glass-active-dark'
+                                    : 'fm-liquid-glass-active-light'
                                   : stepStatus === 'done'
                                     ? isDarkChrome
                                       ? 'bg-white/[0.025]'
@@ -1732,7 +1736,7 @@ export function CasaSerraHome({
             <button
               type="button"
               onClick={() => setProposalOpen(true)}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors ${primaryCtaClass}`}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[11.5px] font-medium ${primaryCtaClass}`}
             >
               <span>查看方案</span>
               <ArrowRight className="size-3" />
@@ -1741,8 +1745,8 @@ export function CasaSerraHome({
               type="button"
               aria-label="关闭点位卡片"
               onClick={() => setSelectedPoint(null)}
-              className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full transition-colors ${textSecondary} ${
-                isDarkChrome ? 'hover:bg-white/[0.08]' : 'hover:bg-black/[0.06]'
+              className={`fm-liquid-glass-interactive inline-flex size-6 shrink-0 items-center justify-center rounded-full ${textSecondary} ${
+                isDarkChrome ? 'hover:bg-white/[0.10]' : 'hover:bg-black/[0.08]'
               }`}
             >
               <X className="size-3.5" />
@@ -1751,7 +1755,7 @@ export function CasaSerraHome({
         </div>
       )}
 
-      {/* ── 1d. 桌面端底部居中超薄发丝电影级机位栏（去刺眼白块，与底部备案号保持留白） ── */}
+      {/* ── 1d. 桌面端底部居中 Apple Liquid Glass 电影级机位控制胶囊 ── */}
       {!proposalOpen && !selectedPoint && (
         <div
           data-slot="home-cinema-cameras"
@@ -1760,11 +1764,7 @@ export function CasaSerraHome({
           <div
             role="group"
             aria-label="电影级机位切换"
-            className={`pointer-events-auto inline-flex items-center gap-0.5 rounded-full p-1 backdrop-blur-xl ${
-              isDarkChrome
-                ? 'border border-white/[0.08] bg-[#0C0D11]/68 shadow-[0_8px_24px_rgba(0,0,0,0.36)]'
-                : 'border border-black/[0.08] bg-white/80 shadow-[0_6px_20px_rgba(24,24,27,0.06)]'
-            }`}
+            className={`pointer-events-auto inline-flex items-center gap-0.5 rounded-full p-1 ${floatingGlass}`}
           >
             {cameraPresets.map((preset) => {
               const active = (focusedRoomId ?? activeCinemaCamera) === preset.id
@@ -1775,14 +1775,8 @@ export function CasaSerraHome({
                   data-cinema-preset={preset.id}
                   aria-pressed={active}
                   onClick={() => handleSelectCinemaCamera(preset.id)}
-                  className={`min-h-[28px] rounded-full px-3 py-1 text-[11.5px] font-medium tracking-[0.01em] transition-colors ${
-                    active
-                      ? isDarkChrome
-                        ? 'bg-white/[0.12] text-[#E5CCA3] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                        : 'bg-[#18181B]/[0.08] text-[#18181B]'
-                      : isDarkChrome
-                        ? 'text-[#98958E] hover:bg-white/[0.05] hover:text-[#F4F1EA]'
-                        : 'text-[#52504A] hover:bg-black/[0.04] hover:text-[#18181B]'
+                  className={`min-h-[28px] rounded-full px-3 py-1 text-[11.5px] font-medium tracking-[0.01em] ${
+                    active ? segmentedActive : segmentedIdle
                   }`}
                 >
                   {preset.label}
@@ -1933,6 +1927,7 @@ export function CasaSerraHome({
               accent={accentText}
               idle={textSecondary}
               border={hairlineBorder}
+              isDarkChrome={isDarkChrome}
             />
           ) : (
             <div
@@ -1967,7 +1962,7 @@ export function CasaSerraHome({
           <div className="flex flex-col gap-2">
             <Link
               href="/express"
-              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-medium tracking-[0.01em] transition-colors ${primaryCtaClass}`}
+              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-medium tracking-[0.01em] ${primaryCtaClass}`}
             >
               <span>上传平面图</span>
               <ArrowRight className="size-3.5" />
@@ -1976,7 +1971,7 @@ export function CasaSerraHome({
               type="button"
               data-action="open-proposal-drawer"
               onClick={() => setProposalOpen(true)}
-              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[12.5px] font-medium tracking-[0.01em] transition-colors ${secondaryCtaClass}`}
+              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[12.5px] font-medium tracking-[0.01em] ${secondaryCtaClass}`}
             >
               <FileText className={`size-3.5 ${accentText}`} />
               <span>查看方案</span>
@@ -2079,11 +2074,7 @@ export function CasaSerraHome({
                 type="button"
                 data-action="toggle-autoplay"
                 onClick={handleToggleAutoPlay}
-                className={`inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                  isDarkChrome
-                    ? 'text-[#F4F1EA]/90 hover:text-[#DFC293]'
-                    : 'text-[#18181B]/90 hover:text-[#6D502E]'
-                }`}
+                className={`fm-liquid-glass-interactive inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${floatingGlass}`}
               >
                 {isAutoPlaying ? (
                   <Pause className="size-2.5" />
@@ -2098,7 +2089,7 @@ export function CasaSerraHome({
           </div>
 
           <nav aria-label="空间演进阶段" className="mt-2.5">
-            <div className={`grid grid-cols-4 border-b ${hairlineBorder}`}>
+            <div className={`grid grid-cols-4 gap-0.5 ${segmentedTrack}`}>
               {HERO_MORPH_STAGES.map((stage) => {
                 const isCurrent = currentStage.id === stage.id
                 const isPassed = currentStage.index > stage.index
@@ -2109,16 +2100,16 @@ export function CasaSerraHome({
                     title={`${stage.code} ${stage.shortLabel}`}
                     onClick={() => scrollToProgress(stage.anchorProgress)}
                     aria-current={isCurrent ? 'step' : undefined}
-                    className={`relative flex h-7 items-center justify-center font-mono text-[11.5px] tracking-[0.06em] tabular-nums transition-colors ${
+                    className={`relative flex h-6 items-center justify-center rounded-[9px] font-mono text-[11px] tracking-[0.06em] tabular-nums ${
                       isCurrent
-                        ? `${textPrimary} font-medium after:absolute after:inset-x-1.5 after:-bottom-px after:h-[1.5px] ${
-                            isDarkChrome ? 'after:bg-[#DFC293]' : 'after:bg-[#8B6B43]'
-                          }`
+                        ? `${segmentedActive} font-semibold`
                         : isPassed
-                          ? isDarkChrome
-                            ? 'text-[#C7A97C] hover:text-[#F4F1EA]'
-                            : `${accentText} hover:text-[#18181B]`
-                          : `${textMuted} ${isDarkChrome ? 'hover:text-[#F4F1EA]' : 'hover:text-[#18181B]'}`
+                          ? `fm-liquid-glass-interactive ${
+                              isDarkChrome
+                                ? 'text-[#DFC293] hover:bg-white/[0.06] hover:text-[#F4F1EA]'
+                                : `${accentText} hover:bg-black/[0.05] hover:text-[#18181B]`
+                            }`
+                          : segmentedIdle
                     }`}
                   >
                     {stage.code}
@@ -2158,7 +2149,7 @@ export function CasaSerraHome({
                     data-time-btn={t.id}
                     aria-pressed={active}
                     onClick={() => handleSelectTimeOfDay(t.id)}
-                    className={`flex min-h-[26px] items-center justify-center gap-1 rounded-md px-1 py-1 text-[11px] font-medium transition-colors ${
+                    className={`flex min-h-[26px] items-center justify-center gap-1 rounded-[9px] px-1 py-1 text-[11px] font-medium ${
                       active ? segmentedActive : segmentedIdle
                     }`}
                   >
@@ -2195,7 +2186,7 @@ export function CasaSerraHome({
                     data-weather-btn={w.id}
                     aria-pressed={active}
                     onClick={() => handleSelectWeather(w.id)}
-                    className={`flex min-h-[26px] items-center justify-center gap-1 rounded-md px-1 py-1 text-[11px] font-medium transition-colors ${
+                    className={`flex min-h-[26px] items-center justify-center gap-1 rounded-[9px] px-1 py-1 text-[11px] font-medium ${
                       active ? segmentedActive : segmentedIdle
                     }`}
                   >
@@ -2225,6 +2216,7 @@ export function CasaSerraHome({
                   accent={accentText}
                   idle={textSecondary}
                   track={segmentedTrack}
+                  isDarkChrome={isDarkChrome}
                 />
               </section>
             </>
@@ -2251,14 +2243,14 @@ export function CasaSerraHome({
                       data-script-btn={script.id}
                       aria-pressed={active}
                       onClick={() => handlePreviewAutomationScript(script)}
-                      className={`flex min-h-[30px] items-center justify-between gap-1 rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                      className={`fm-liquid-glass-interactive flex min-h-[30px] items-center justify-between gap-1 rounded-xl px-2 py-1 text-[11.5px] font-medium ${
                         active
                           ? isDarkChrome
-                            ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.12] text-[#E5CCA3]'
-                            : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#6D502E]'
+                            ? 'fm-liquid-glass-active-dark'
+                            : 'fm-liquid-glass-active-light'
                           : isDarkChrome
-                            ? 'border-transparent bg-transparent text-[#C7C4BC] hover:bg-white/[0.05] hover:text-[#F4F1EA]'
-                            : 'border-transparent bg-transparent text-[#3F3E3B] hover:bg-black/[0.04] hover:text-[#18181B]'
+                            ? 'fm-liquid-glass-chip-dark border border-white/[0.08] bg-white/[0.03] text-[#D0CDC5]'
+                            : 'fm-liquid-glass-chip-light border border-black/[0.07] bg-white/50 text-[#2C2B28]'
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
@@ -2288,7 +2280,7 @@ export function CasaSerraHome({
             <div
               role="group"
               aria-label="空间透视叠加开关"
-              className="mt-1.5 grid grid-cols-3 gap-1"
+              className={`mt-1.5 grid grid-cols-3 gap-0.5 ${segmentedTrack}`}
             >
               {(
                 [
@@ -2318,12 +2310,8 @@ export function CasaSerraHome({
                   data-action={item.action}
                   aria-pressed={item.active}
                   onClick={item.onClick}
-                  className={`flex min-h-[28px] items-center justify-center gap-1.5 rounded-md px-1 py-1 text-[11px] font-medium transition-colors ${
-                    item.active
-                      ? isDarkChrome
-                        ? 'bg-white/[0.06] text-[#F4F1EA]'
-                        : 'bg-black/[0.05] text-[#18181B]'
-                      : `${textMuted} ${isDarkChrome ? 'hover:text-[#F4F1EA]' : 'hover:text-[#18181B]'}`
+                  className={`flex min-h-[28px] items-center justify-center gap-1.5 rounded-[9px] px-1 py-1 text-[11px] font-medium ${
+                    item.active ? segmentedActive : segmentedIdle
                   }`}
                 >
                   <span
@@ -2358,11 +2346,7 @@ export function CasaSerraHome({
             data-action="open-proposal-drawer"
             data-slot="home-budget-pill"
             onClick={() => setProposalOpen(true)}
-            className={`group flex w-full flex-col items-start rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
-              isDarkChrome
-                ? 'border-white/[0.08] bg-white/[0.03] hover:border-[#DFC293]/30 hover:bg-white/[0.05]'
-                : 'border-black/[0.08] bg-black/[0.02] hover:border-[#8B6B43]/30 hover:bg-black/[0.04]'
-            }`}
+            className={`group fm-liquid-glass-interactive flex w-full flex-col items-start rounded-2xl px-3.5 py-2.5 text-left ${floatingGlass}`}
           >
             {isVilla ? (
               <span className={`text-[11px] font-medium ${textSecondary}`}>
@@ -2408,13 +2392,13 @@ export function CasaSerraHome({
             type="button"
             data-action="open-proposal-drawer"
             onClick={() => setProposalOpen(true)}
-            className={`rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors ${floatingGlass}`}
+            className={`fm-liquid-glass-interactive rounded-full px-3 py-1.5 text-[11.5px] font-medium ${floatingGlass}`}
           >
             查看方案
           </button>
           <Link
             href="/express"
-            className={`rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors ${primaryCtaClass}`}
+            className={`rounded-full px-3 py-1.5 text-[11.5px] font-medium ${primaryCtaClass}`}
           >
             上传平面图
           </Link>
@@ -2440,8 +2424,8 @@ export function CasaSerraHome({
             <button
               type="button"
               onClick={handleToggleAutoPlay}
-              className={`ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                isDarkChrome ? 'bg-white/[0.12] text-[#F4F1EA]' : 'bg-black/[0.06] text-[#18181B]'
+              className={`fm-liquid-glass-interactive ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                isDarkChrome ? 'fm-liquid-glass-active-dark' : 'fm-liquid-glass-active-light'
               }`}
             >
               {isAutoPlaying ? <Pause className="size-2.5" /> : <Play className="size-2.5" />}
@@ -2471,11 +2455,7 @@ export function CasaSerraHome({
               <div
                 role="tablist"
                 aria-label="移动端空间控制分类"
-                className={`${isVilla ? 'grid w-full grid-cols-7' : 'inline-flex items-center'} rounded-lg p-0.5 ${
-                  isDarkChrome
-                    ? 'border border-white/[0.07] bg-white/[0.04]'
-                    : 'border border-black/[0.07] bg-black/[0.035]'
-                }`}
+                className={`${isVilla ? 'grid w-full grid-cols-7' : 'inline-flex items-center'} ${segmentedTrack}`}
               >
                 {(isVilla
                   ? ([
@@ -2503,14 +2483,8 @@ export function CasaSerraHome({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setMobileConsoleTab(tab.id)}
-                      className={`min-h-[26px] rounded-md ${isVilla ? 'px-1' : 'px-2'} py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                        active
-                          ? isDarkChrome
-                            ? 'bg-white/[0.12] text-[#E5CCA3]'
-                            : 'bg-white text-[#18181B] shadow-xs'
-                          : isDarkChrome
-                            ? 'text-[#98958E]'
-                            : 'text-[#52504A]'
+                      className={`min-h-[26px] rounded-[9px] ${isVilla ? 'px-1' : 'px-2'} py-0.5 text-[11px] font-medium whitespace-nowrap ${
+                        active ? segmentedActive : segmentedIdle
                       }`}
                     >
                       {tab.label}
@@ -2523,11 +2497,9 @@ export function CasaSerraHome({
                   type="button"
                   data-action="open-proposal-drawer"
                   onClick={() => setProposalOpen(true)}
-                  className={`inline-flex min-h-[26px] shrink-0 items-center gap-0.5 rounded-lg border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                    isDarkChrome
-                      ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.14] text-[#E5CCA3]'
-                      : 'border-[#8B6B43]/30 bg-[#8B6B43]/[0.10] text-[#6D502E]'
-                  }`}
+                  className={`inline-flex min-h-[26px] shrink-0 items-center gap-0.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    isDarkChrome ? 'fm-liquid-glass-active-dark' : 'fm-liquid-glass-active-light'
+                  } fm-liquid-glass-interactive`}
                 >
                   <span>方案</span>
                   <ArrowRight className="size-3" />
@@ -2554,14 +2526,14 @@ export function CasaSerraHome({
                       data-mobile-script-btn={script.id}
                       aria-pressed={active}
                       onClick={() => handlePreviewAutomationScript(script)}
-                      className={`flex min-h-[28px] items-center justify-center rounded-lg border px-1 py-1 text-[11px] font-medium transition-colors ${
+                      className={`fm-liquid-glass-interactive flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[11px] font-medium ${
                         active
                           ? isDarkChrome
-                            ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.14] text-[#E5CCA3]'
-                            : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#6D502E]'
+                            ? 'fm-liquid-glass-active-dark'
+                            : 'fm-liquid-glass-active-light'
                           : isDarkChrome
-                            ? 'border-white/[0.06] bg-white/[0.03] text-[#C7C4BC]'
-                            : 'border-black/[0.06] bg-black/[0.025] text-[#3F3E3B]'
+                            ? 'fm-liquid-glass-chip-dark border border-white/[0.08] bg-white/[0.03] text-[#D0CDC5]'
+                            : 'fm-liquid-glass-chip-light border border-black/[0.07] bg-white/50 text-[#2C2B28]'
                       }`}
                     >
                       {isVilla ? script.title : script.shortTitle}
@@ -2581,12 +2553,8 @@ export function CasaSerraHome({
                       type="button"
                       aria-pressed={active}
                       onClick={() => handleSelectTimeOfDay(t.id)}
-                      className={`flex min-h-[28px] items-center justify-center rounded-lg px-1.5 py-1 text-[11px] font-medium transition-colors ${
-                        active
-                          ? segmentedActive
-                          : isDarkChrome
-                            ? 'bg-white/[0.04] text-[#98958E]'
-                            : 'bg-black/[0.035] text-[#52504A]'
+                      className={`flex min-h-[28px] items-center justify-center rounded-xl px-1.5 py-1 text-[11px] font-medium ${
+                        active ? segmentedActive : segmentedIdle
                       }`}
                     >
                       {t.label}
@@ -2606,12 +2574,8 @@ export function CasaSerraHome({
                       type="button"
                       aria-pressed={active}
                       onClick={() => handleSelectWeather(w.id)}
-                      className={`flex min-h-[28px] items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-medium tabular-nums transition-colors ${
-                        active
-                          ? segmentedActive
-                          : isDarkChrome
-                            ? 'bg-white/[0.04] text-[#98958E]'
-                            : 'bg-black/[0.035] text-[#52504A]'
+                      className={`flex min-h-[28px] items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-medium tabular-nums ${
+                        active ? segmentedActive : segmentedIdle
                       }`}
                     >
                       <span>{w.label}</span>
@@ -2648,14 +2612,14 @@ export function CasaSerraHome({
                     type="button"
                     aria-pressed={item.active}
                     onClick={item.onClick}
-                    className={`flex min-h-[28px] items-center justify-center gap-1.5 rounded-lg border px-1 py-1 text-[11px] font-medium transition-colors ${
+                    className={`fm-liquid-glass-interactive flex min-h-[28px] items-center justify-center gap-1.5 rounded-xl px-1 py-1 text-[11px] font-medium ${
                       item.active
                         ? isDarkChrome
-                          ? 'border-[#DFC293]/35 bg-[#DFC293]/[0.12] text-[#E5CCA3]'
-                          : 'border-[#8B6B43]/35 bg-[#8B6B43]/[0.10] text-[#6D502E]'
+                          ? 'fm-liquid-glass-active-dark'
+                          : 'fm-liquid-glass-active-light'
                         : isDarkChrome
-                          ? `border-white/[0.06] bg-white/[0.03] ${isVilla ? textSecondary : 'text-[#84817A]'}`
-                          : 'border-black/[0.06] bg-black/[0.025] text-[#52504A]'
+                          ? 'fm-liquid-glass-chip-dark border border-white/[0.08] bg-white/[0.03] text-[#D0CDC5]'
+                          : 'fm-liquid-glass-chip-light border border-black/[0.07] bg-white/50 text-[#2C2B28]'
                     }`}
                   >
                     <span
@@ -2681,14 +2645,8 @@ export function CasaSerraHome({
                       data-cinema-preset={preset.id}
                       aria-pressed={active}
                       onClick={() => handleSelectCinemaCamera(preset.id)}
-                      className={`flex min-h-[28px] items-center justify-center rounded-lg px-1 py-1 text-[10.5px] font-medium whitespace-nowrap transition-colors ${
-                        active
-                          ? isDarkChrome
-                            ? 'bg-white/[0.12] text-[#E5CCA3]'
-                            : 'bg-[#18181B]/[0.08] text-[#18181B]'
-                          : isDarkChrome
-                            ? 'bg-white/[0.04] text-[#98958E]'
-                            : 'bg-black/[0.035] text-[#52504A]'
+                      className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[10.5px] font-medium whitespace-nowrap ${
+                        active ? segmentedActive : segmentedIdle
                       }`}
                     >
                       {preset.label}
@@ -2704,6 +2662,7 @@ export function CasaSerraHome({
                 accent={accentText}
                 idle={textSecondary}
                 track={segmentedTrack}
+                isDarkChrome={isDarkChrome}
               />
             )}
           </div>
