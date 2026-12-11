@@ -29,6 +29,7 @@ import {
   getStyleTransferImageModel,
   normalizeFloorplanEditSource,
   STYLE_TRANSFER_BASE_URL,
+  StyleTransferError,
 } from '@/plugins/ai-copilot/style-transfer'
 
 export {
@@ -120,12 +121,109 @@ async function portraitContentOnSheet(image: Buffer, width: number, height: numb
   return { image: portrait, crop, page, target }
 }
 
-const STANDARDIZE_TOTAL_TIMEOUT_MS = 280_000
+/**
+ * 规范复刻全链路（预处理 + 上游生图及重试 + 响应解析 + 图片下载 + 像素对齐）
+ * 共用的单一总墙钟预算上限（280s）。
+ * 图片下载严格复用同一份剩余预算与中止信号，不再另起独立 60s 预算。
+ */
+export const STANDARDIZE_TOTAL_TIMEOUT_MS = 280_000
 const STANDARDIZE_MAX_RETRIES = 2
 
 type ImageEditAttempt = {
   model: string
   includeMask: boolean
+}
+
+function createStandardizeBudget(totalMs: number) {
+  const startedAt = Date.now()
+  const deadlineAt = startedAt + totalMs
+  const controller = new AbortController()
+  let expired = totalMs <= 0
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  const clearTimer = () => {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+
+  const markExpired = () => {
+    expired = true
+    clearTimer()
+    if (!controller.signal.aborted) {
+      controller.abort(new DOMException('Standardize budget exceeded', 'TimeoutError'))
+    }
+  }
+
+  const armTimer = (delayMs: number) => {
+    clearTimer()
+    if (delayMs <= 0) {
+      markExpired()
+      return
+    }
+    timer = setTimeout(markExpired, delayMs)
+    if (typeof timer === 'object' && timer !== null && 'unref' in timer) {
+      timer.unref()
+    }
+  }
+
+  armTimer(totalMs)
+
+  const throwTimeout = (): never => {
+    markExpired()
+    console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+    throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+  }
+
+  const assertRemaining = (): number => {
+    if (expired || controller.signal.aborted) throwTimeout()
+    const left = deadlineAt - Date.now()
+    if (left <= 0) throwTimeout()
+    return left
+  }
+
+  const runWithinBudget = async <T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+    const left = assertRemaining()
+    armTimer(left)
+
+    let onAbort: (() => void) | null = null
+    const abortPromise = new Promise<never>((_resolve, reject) => {
+      onAbort = () => reject(new DOMException('Standardize budget exceeded', 'TimeoutError'))
+      if (controller.signal.aborted) {
+        onAbort()
+      } else {
+        controller.signal.addEventListener('abort', onAbort, { once: true })
+      }
+    })
+    const workPromise = work(controller.signal)
+    workPromise.catch(() => undefined)
+    abortPromise.catch(() => undefined)
+
+    try {
+      const value = await Promise.race([workPromise, abortPromise])
+      if (expired || controller.signal.aborted || Date.now() >= deadlineAt) {
+        throwTimeout()
+      }
+      return value
+    } catch (err) {
+      if (err instanceof FloorplanStandardizeError) throw err
+      if (expired || controller.signal.aborted || Date.now() >= deadlineAt) {
+        throwTimeout()
+      }
+      throw err
+    } finally {
+      if (onAbort) controller.signal.removeEventListener('abort', onAbort)
+    }
+  }
+
+  return {
+    startedAt,
+    deadlineAt,
+    assertRemaining,
+    runWithinBudget,
+    dispose: clearTimer,
+  }
 }
 
 function isRetryableHttpStatus(status: number): boolean {
@@ -157,6 +255,7 @@ export async function runStandardizeFloorplanImageEdit(opts: {
   targetWidth: number
   targetHeight: number
   fetchFn?: typeof fetch
+  totalTimeoutMs?: number
 }): Promise<{ buffer: Buffer; model: string; durationMs: number }> {
   const key = process.env.AI_APIKEY_FAN_KEY?.trim()
   if (!key) {
@@ -167,143 +266,167 @@ export async function runStandardizeFloorplanImageEdit(opts: {
     )
   }
 
-  const startedAt = Date.now()
-  const normalized = await normalizeFloorplanEditSource(opts.sourceBuffer)
-  const portrait = await portraitContentOnSheet(
-    normalized.image,
-    normalized.width,
-    normalized.height,
-  )
-  const source = portrait?.image ?? normalized.image
-  const wallMask = await buildWallMask(source)
-  const requestSize = portrait ? '1024x1536' : normalized.size
-  const primaryModel = getStyleTransferImageModel()
-  const fallbackModel = getStyleTransferFallbackImageModel()
-  const fetchImpl = opts.fetchFn ?? fetch
+  const totalTimeoutMs = opts.totalTimeoutMs ?? STANDARDIZE_TOTAL_TIMEOUT_MS
+  const budget = createStandardizeBudget(totalTimeoutMs)
 
-  const buildForm = (attempt: ImageEditAttempt) => {
-    const form = new FormData()
-    form.append('model', attempt.model)
-    form.append('prompt', STANDARDIZE_FLOORPLAN_PROMPT)
-    form.append('size', requestSize)
-    form.append(
-      'image[]',
-      new Blob([new Uint8Array(source)], { type: 'image/png' }),
-      'source-plan.png',
+  try {
+    const normalized = await normalizeFloorplanEditSource(opts.sourceBuffer)
+    const portrait = await portraitContentOnSheet(
+      normalized.image,
+      normalized.width,
+      normalized.height,
     )
-    if (attempt.includeMask) {
+    const source = portrait?.image ?? normalized.image
+    const wallMask = await buildWallMask(source)
+    const requestSize = portrait ? '1024x1536' : normalized.size
+    const primaryModel = getStyleTransferImageModel()
+    const fallbackModel = getStyleTransferFallbackImageModel()
+    const fetchImpl = opts.fetchFn ?? fetch
+
+    const buildForm = (attempt: ImageEditAttempt) => {
+      const form = new FormData()
+      form.append('model', attempt.model)
+      form.append('prompt', STANDARDIZE_FLOORPLAN_PROMPT)
+      form.append('size', requestSize)
       form.append(
-        'mask',
-        new Blob([new Uint8Array(wallMask)], { type: 'image/png' }),
-        'wall-mask.png',
+        'image[]',
+        new Blob([new Uint8Array(source)], { type: 'image/png' }),
+        'source-plan.png',
       )
-    }
-    return form
-  }
-
-  let attempt: ImageEditAttempt = { model: primaryModel, includeMask: true }
-  let usedFallbackModel = false
-  let res: Response | null = null
-  let succeededModel = primaryModel
-
-  for (let round = 0; round <= STANDARDIZE_MAX_RETRIES; round++) {
-    const remainingMs = STANDARDIZE_TOTAL_TIMEOUT_MS - (Date.now() - startedAt)
-    if (remainingMs <= 0) {
-      console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
-      throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+      if (attempt.includeMask) {
+        form.append(
+          'mask',
+          new Blob([new Uint8Array(wallMask)], { type: 'image/png' }),
+          'wall-mask.png',
+        )
+      }
+      return form
     }
 
-    let currentRes: Response
-    try {
-      currentRes = await fetchImpl(`${STYLE_TRANSFER_BASE_URL}/images/edits`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key}` },
-        body: buildForm(attempt),
-        signal: AbortSignal.timeout(remainingMs),
-      })
-    } catch {
-      console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
-      throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+    let attempt: ImageEditAttempt = { model: primaryModel, includeMask: true }
+    let usedFallbackModel = false
+    let res: Response | null = null
+    let succeededModel = primaryModel
+
+    for (let round = 0; round <= STANDARDIZE_MAX_RETRIES; round++) {
+      let currentRes: Response
+      try {
+        currentRes = await budget.runWithinBudget((signal) =>
+          fetchImpl(`${STYLE_TRANSFER_BASE_URL}/images/edits`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${key}` },
+            body: buildForm(attempt),
+            signal,
+          }),
+        )
+      } catch (err) {
+        if (err instanceof FloorplanStandardizeError) throw err
+        console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+        throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+      }
+
+      if (currentRes.ok) {
+        res = currentRes
+        succeededModel = attempt.model
+        break
+      }
+
+      // 严格遵守 #422 脱敏铁律：不读取也不透传任何上游响应体
+      void currentRes.body?.cancel().catch(() => undefined)
+
+      const next =
+        round < STANDARDIZE_MAX_RETRIES
+          ? nextImageEditAttempt(attempt, currentRes.status, fallbackModel, usedFallbackModel)
+          : null
+      if (!next) {
+        console.warn('[floorplan-standardize] 上游生图失败', {
+          code: 'UPSTREAM_HTTP_ERROR',
+          status: currentRes.status,
+        })
+        throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_HTTP_ERROR')
+      }
+      if (next.switchedToFallback) usedFallbackModel = true
+      attempt = next.attempt
     }
 
-    if (currentRes.ok) {
-      res = currentRes
-      succeededModel = attempt.model
-      break
-    }
-
-    // 严格遵守 #422 脱敏铁律：不读取也不透传任何上游响应体
-    void currentRes.body?.cancel().catch(() => undefined)
-
-    const next =
-      round < STANDARDIZE_MAX_RETRIES
-        ? nextImageEditAttempt(attempt, currentRes.status, fallbackModel, usedFallbackModel)
-        : null
-    if (!next) {
-      console.warn('[floorplan-standardize] 上游生图失败', {
-        code: 'UPSTREAM_HTTP_ERROR',
-        status: currentRes.status,
-      })
+    if (!res) {
+      console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_HTTP_ERROR' })
       throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_HTTP_ERROR')
     }
-    if (next.switchedToFallback) usedFallbackModel = true
-    attempt = next.attempt
-  }
 
-  if (!res) {
-    console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_HTTP_ERROR' })
-    throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_HTTP_ERROR')
-  }
+    let parsed: { data?: Array<{ b64_json?: string; url?: string }> } | null
+    try {
+      parsed = await budget.runWithinBudget(() => res!.json())
+    } catch (err) {
+      if (err instanceof FloorplanStandardizeError) throw err
+      console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_PARSE_ERROR' })
+      throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_PARSE_ERROR')
+    }
 
-  let parsed: { data?: Array<{ b64_json?: string; url?: string }> } | null
-  try {
-    parsed = await res.json()
-  } catch {
-    console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_PARSE_ERROR' })
-    throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_PARSE_ERROR')
-  }
+    const item = parsed?.data?.[0]
+    let rawBuffer: Buffer | null = null
+    if (item?.b64_json) {
+      budget.assertRemaining()
+      rawBuffer = Buffer.from(item.b64_json, 'base64')
+    } else if (item?.url) {
+      const imageUrl = item.url
+      try {
+        rawBuffer = await budget.runWithinBudget((signal) =>
+          downloadImage(imageUrl, { signal, fetchFn: fetchImpl }),
+        )
+      } catch (err) {
+        if (err instanceof FloorplanStandardizeError) throw err
+        if (err instanceof StyleTransferError && typeof err.status === 'number') {
+          console.warn('[floorplan-standardize] 上游生图失败', {
+            code: 'UPSTREAM_HTTP_ERROR',
+            status: err.status,
+          })
+          throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_HTTP_ERROR')
+        }
+        console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+        throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+      }
+    }
 
-  const item = parsed?.data?.[0]
-  const rawBuffer = item?.b64_json
-    ? Buffer.from(item.b64_json, 'base64')
-    : item?.url
-      ? await downloadImage(item.url)
-      : null
-  if (!rawBuffer?.length) {
-    console.warn('[floorplan-standardize] 上游生图失败', { code: 'EMPTY_IMAGE' })
-    throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'EMPTY_IMAGE')
-  }
+    if (!rawBuffer?.length) {
+      console.warn('[floorplan-standardize] 上游生图失败', { code: 'EMPTY_IMAGE' })
+      throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'EMPTY_IMAGE')
+    }
 
-  let generated = rawBuffer
-  if (portrait) {
-    const { page, target, crop } = portrait
-    const alignedPage = await alignStandardizedFloorplanBuffer(rawBuffer, page.width, page.height)
-    const editedContent = await sharp(alignedPage)
-      .extract({ left: target.x, top: target.y, width: target.width, height: target.height })
-      .resize(crop.width, crop.height, { fit: 'fill' })
-      .png()
-      .toBuffer()
-    generated = await sharp({
-      create: {
-        width: normalized.width,
-        height: normalized.height,
-        channels: 3,
-        background: '#ffffff',
-      },
-    })
-      .composite([{ input: editedContent, left: crop.x, top: crop.y }])
-      .png()
-      .toBuffer()
-  }
-  const aligned = await alignStandardizedFloorplanBuffer(
-    generated,
-    opts.targetWidth,
-    opts.targetHeight,
-  )
-  return {
-    buffer: aligned,
-    model: succeededModel,
-    durationMs: Date.now() - startedAt,
+    let generated = rawBuffer
+    if (portrait) {
+      const { page, target, crop } = portrait
+      const alignedPage = await alignStandardizedFloorplanBuffer(rawBuffer, page.width, page.height)
+      const editedContent = await sharp(alignedPage)
+        .extract({ left: target.x, top: target.y, width: target.width, height: target.height })
+        .resize(crop.width, crop.height, { fit: 'fill' })
+        .png()
+        .toBuffer()
+      generated = await sharp({
+        create: {
+          width: normalized.width,
+          height: normalized.height,
+          channels: 3,
+          background: '#ffffff',
+        },
+      })
+        .composite([{ input: editedContent, left: crop.x, top: crop.y }])
+        .png()
+        .toBuffer()
+    }
+    const aligned = await alignStandardizedFloorplanBuffer(
+      generated,
+      opts.targetWidth,
+      opts.targetHeight,
+    )
+    budget.assertRemaining()
+    return {
+      buffer: aligned,
+      model: succeededModel,
+      durationMs: Date.now() - budget.startedAt,
+    }
+  } finally {
+    budget.dispose()
   }
 }
 

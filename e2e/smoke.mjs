@@ -1258,10 +1258,18 @@ async function main() {
           const text = document.body.innerText || ''
           const genBtn = document.querySelector('[data-slot="twin3d-generate-button"]')
           const regenBtn = document.querySelector('[data-slot="twin3d-regenerate-button"]')
+          const gotoStandardizeBtn = document.querySelector('[data-slot="twin3d-goto-point-map"]')
+          const standardizeBtn = document.querySelector('[data-slot="twin3d-standardize-button"]')
           return {
             hasDemoBtn: text.includes('载入示范白模壳'),
             hasGenerateBtn: Boolean(genBtn),
             generateLabel: genBtn?.textContent || '',
+            generateDisabled: Boolean(
+              genBtn?.hasAttribute('disabled') || genBtn?.getAttribute('aria-disabled') === 'true',
+            ),
+            generateStandardized: genBtn?.getAttribute('data-standardized') || '',
+            gotoStandardizeLabel: gotoStandardizeBtn?.textContent || '',
+            standardizeLabel: standardizeBtn?.textContent || '',
             hasRegenBtn: Boolean(regenBtn),
           }
         })
@@ -1269,6 +1277,10 @@ async function main() {
           hasDemoBtn: false,
           hasGenerateBtn: false,
           generateLabel: '',
+          generateDisabled: false,
+          generateStandardized: '',
+          gotoStandardizeLabel: '',
+          standardizeLabel: '',
           hasRegenBtn: false,
         }))
 
@@ -1279,9 +1291,25 @@ async function main() {
         problems.push('真实项目 /twin-3d 页面仍残留「载入示范白模壳」按钮')
       }
       if (!state.hasGenerateBtn && !state.hasRegenBtn) {
-        problems.push('未找到「生成本项目 3D 空间（消耗 80 积分）」触发按钮')
-      } else if (state.hasGenerateBtn && !state.generateLabel.includes('80 积分')) {
-        problems.push(`生成按钮未明确标注 80 积分：${state.generateLabel}`)
+        problems.push('未找到 3D 空间生成入口按钮')
+      } else if (state.hasGenerateBtn) {
+        const isPreGateLocked =
+          state.generateStandardized === 'false' && state.generateLabel.includes('需先完成规范复刻')
+        if (isPreGateLocked) {
+          if (!state.generateDisabled) {
+            problems.push(`未规范复刻时 3D 生成按钮未禁用：${state.generateLabel}`)
+          }
+          if (
+            !state.gotoStandardizeLabel.includes('去点位图完成规范复刻') ||
+            !state.gotoStandardizeLabel.includes('2 积分')
+          ) {
+            problems.push(
+              `未规范复刻门禁缺少「去点位图完成规范复刻（2 积分）」引导：${state.gotoStandardizeLabel}`,
+            )
+          }
+        } else if (!state.generateLabel.includes('80 积分')) {
+          problems.push(`生成按钮未明确标注 80 积分：${state.generateLabel}`)
+        }
       }
 
       const unauthGen = await fetch(`${BASE}/api/projects/${PID}/twin-3d/generate`, {

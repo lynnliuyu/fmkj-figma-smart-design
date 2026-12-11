@@ -33,7 +33,14 @@ export const STYLE_TRANSFER_COST = 8
 
 export const styleTransferConfigured = () => Boolean(process.env.AI_APIKEY_FAN_KEY?.trim())
 
-export class StyleTransferError extends Error {}
+export class StyleTransferError extends Error {
+  status?: number
+  constructor(message: string, status?: number) {
+    super(message)
+    this.name = 'StyleTransferError'
+    this.status = status
+  }
+}
 
 function decodeDataUrl(image: string): Buffer {
   const match = /^data:image\/(?:png|jpe?g|webp);base64,([\s\S]+)$/i.exec(image.trim())
@@ -187,9 +194,25 @@ export async function buildWallMask(source: Buffer): Promise<Buffer> {
     .toBuffer()
 }
 
-export async function downloadImage(url: string): Promise<Buffer> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(60_000) })
-  if (!res.ok) throw new StyleTransferError(`下载生成图失败：HTTP ${res.status}`)
+export async function downloadImage(
+  url: string,
+  opts?: { signal?: AbortSignal; timeoutMs?: number; fetchFn?: typeof fetch },
+): Promise<Buffer> {
+  const fetchImpl = opts?.fetchFn ?? fetch
+  const signal =
+    opts?.signal ??
+    (typeof opts?.timeoutMs === 'number'
+      ? AbortSignal.timeout(Math.max(1, opts.timeoutMs))
+      : AbortSignal.timeout(60_000))
+  const res = await fetchImpl(url, { signal })
+  if (!res.ok) {
+    void res.body?.cancel().catch(() => undefined)
+    throw new StyleTransferError(`下载生成图失败：HTTP ${res.status}`, res.status)
+  }
+  if (signal.aborted) {
+    void res.body?.cancel().catch(() => undefined)
+    throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+  }
   return Buffer.from(await res.arrayBuffer())
 }
 
@@ -249,13 +272,15 @@ export async function generateStyledFloorPlan(opts: {
     'wall-mask.png',
   )
 
+  const startedAt = Date.now()
+  const totalBudgetMs = 300_000
   let res: Response
   try {
     res = await fetch(`${BASE_URL}/images/edits`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}` },
       body: form,
-      signal: AbortSignal.timeout(300_000),
+      signal: AbortSignal.timeout(totalBudgetMs),
     })
   } catch (error) {
     throw new StyleTransferError(`风格化请求失败：${(error as Error).message}`)
@@ -269,11 +294,14 @@ export async function generateStyledFloorPlan(opts: {
     throw new StyleTransferError('风格化接口返回无法解析')
   }
   const item = parsed.data?.[0]
-  const buffer = item?.b64_json
-    ? Buffer.from(item.b64_json, 'base64')
-    : item?.url
-      ? await downloadImage(item.url)
-      : null
+  let buffer: Buffer | null = null
+  if (item?.b64_json) {
+    buffer = Buffer.from(item.b64_json, 'base64')
+  } else if (item?.url) {
+    const remainingMs = totalBudgetMs - (Date.now() - startedAt)
+    if (remainingMs <= 0) throw new StyleTransferError('风格化请求超时')
+    buffer = await downloadImage(item.url, { timeoutMs: remainingMs })
+  }
   if (!buffer?.length) throw new StyleTransferError('风格化接口没有返回图片')
 
   const meta = await sharp(buffer)
