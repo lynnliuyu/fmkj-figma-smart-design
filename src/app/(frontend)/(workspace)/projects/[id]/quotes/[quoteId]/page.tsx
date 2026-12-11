@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation'
 import { relId } from '@/lib/access'
 import { getCatalog, resolveMediaUrl } from '@/lib/cached-data'
 import type { StoredScene } from '@/lib/point-scene'
+import { parseShareConfig } from '@/lib/project-access'
 import { isPendingQuotePrice } from '@/lib/quotes'
 import type { Media, Project } from '@/payload-types'
 
@@ -19,7 +20,7 @@ export default async function QuotePage({
   const { id, quoteId } = await params
   const { pending } = await searchParams
   const { user, payload, project, archived, role } = await getProject(id)
-  const [quote, deals, catalog] = await Promise.all([
+  const [quote, deals, catalog, shareDoc] = await Promise.all([
     payload
       .findByID({
         collection: 'quotes',
@@ -32,12 +33,42 @@ export default async function QuotePage({
       .catch(() => null),
     getProjectDeals(id),
     getCatalog(),
+    payload
+      .findByID({
+        collection: 'projects',
+        id: project.id,
+        depth: 0,
+        overrideAccess: true,
+        select: { shareConfig: true } as never,
+      })
+      .catch(() => null),
   ])
   if (!quote) notFound()
   // 报价不属于这个项目（例如旧链接）时跳到它所在的项目
   const quoteProjectId = relId(quote.project)
   if (quoteProjectId !== String(project.id))
     redirect(quoteProjectId ? `/projects/${quoteProjectId}/quotes/${quoteId}` : '/projects')
+
+  // 确保项目拥有持久化业主分享 token（与归档页同源，避免未访问归档页时报价页无法直接分享给业主）
+  const rawShare = (shareDoc as { shareConfig?: unknown } | null)?.shareConfig
+  const hasPersistedShareToken =
+    Boolean(rawShare) && typeof (rawShare as { token?: unknown })?.token === 'string'
+  const shareConfig = parseShareConfig(rawShare)
+  let ownerShareToken: string | null = null
+  if (hasPersistedShareToken) {
+    ownerShareToken = shareConfig.enabled !== false ? shareConfig.token : null
+  } else if (role === 'owner') {
+    await payload
+      .update({
+        collection: 'projects',
+        id: project.id,
+        data: { shareConfig } as never,
+        overrideAccess: true,
+        depth: 0,
+      })
+      .catch(() => null)
+    ownerShareToken = shareConfig.enabled !== false ? shareConfig.token : null
+  }
 
   const populated = typeof quote.project === 'object' ? (quote.project as Project) : null
   const rawScene = (populated?.pointMap ?? null) as Partial<StoredScene> | null
@@ -129,6 +160,7 @@ export default async function QuotePage({
       contract={
         contract ? { number: contract.number, status: contract.status, usesThisQuote } : null
       }
+      ownerShareToken={ownerShareToken}
       pendingPoints={Number.isInteger(pendingCount) && pendingCount > 0 ? pendingCount : 0}
     />
   )

@@ -185,6 +185,89 @@ const GALLERY_IMAGE_SIZES: Record<ProductCardSize, string> = {
   lg: '(min-width: 1024px) 30vw, (min-width: 640px) 46vw, 94vw',
 }
 
+/**
+ * 产品缩略图舞台：
+ * - 带浅灰展台底色与底部分隔线，避免白底/高留白产品图在白色卡片里视觉“消失”；
+ * - 缺图或图片加载失败（404/损坏/零尺寸）时自动展示设备类型符号的精致占位，不再留空白白块。
+ */
+function ProductCardThumb({
+  product,
+  cardSize,
+  categoryColor,
+  typeLabel,
+  showStatus,
+}: {
+  product: CatalogProduct
+  cardSize: ProductCardSize
+  categoryColor?: string
+  typeLabel: string
+  showStatus: boolean
+}) {
+  const isCompact = cardSize === 'sm'
+  const isLarge = cardSize === 'lg'
+  const imageUrl = product.image?.url ?? null
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const hasUsableImage = Boolean(imageUrl && failedUrl !== imageUrl)
+
+  return (
+    <span
+      className={cn(
+        'relative block w-full overflow-hidden border-b border-border/45',
+        isCompact ? 'aspect-[5/4]' : 'aspect-[4/3]',
+        hasUsableImage ? 'bg-muted/20 dark:bg-white/95' : 'bg-muted/45',
+      )}
+    >
+      {hasUsableImage && imageUrl ? (
+        <Image
+          src={imageUrl}
+          alt={product.image?.alt || product.name}
+          fill
+          loading="lazy"
+          sizes={GALLERY_IMAGE_SIZES[cardSize]}
+          onError={() => setFailedUrl(imageUrl)}
+          onLoad={(e) => {
+            if (e.currentTarget.naturalWidth === 0) setFailedUrl(imageUrl)
+          }}
+          className={cn(
+            'object-contain mix-blend-multiply transition-transform duration-200 ease-out-quart group-hover:scale-[1.03] dark:mix-blend-normal',
+            isCompact ? 'p-2' : isLarge ? 'p-4' : 'p-3',
+          )}
+        />
+      ) : (
+        <span
+          data-slot="product-thumb-fallback"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-3 text-center text-muted-foreground"
+        >
+          <span
+            className={cn(
+              'flex items-center justify-center rounded-2xl bg-background/85 ring-1 ring-border/70 shadow-2xs',
+              isCompact ? 'size-10' : isLarge ? 'size-14' : 'size-12',
+            )}
+            style={categoryColor ? { color: categoryColor } : undefined}
+          >
+            <span className={isCompact ? 'size-5' : isLarge ? 'size-7' : 'size-6'}>
+              <DeviceSymbol type={product.deviceType} />
+            </span>
+          </span>
+          <span
+            className={cn(
+              'truncate max-w-full font-medium',
+              isCompact ? 'text-[10px]' : 'text-[11px]',
+            )}
+          >
+            {typeLabel} · 暂无主图
+          </span>
+        </span>
+      )}
+      {showStatus ? (
+        <span className={cn('absolute', isCompact ? 'top-1.5 left-1.5' : 'top-2 left-2')}>
+          <Badge variant="neutral" label={product.status === 'inactive' ? '已下架' : '在售'} />
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
 export function ProductGalleryView({
   items,
   showStatus,
@@ -226,42 +309,13 @@ export function ProductGalleryView({
                 aria-label={`查看 ${p.name} 详情`}
                 className="flex w-full min-w-0 flex-1 flex-col text-left focus-visible:outline-none"
               >
-                <span
-                  className={cn(
-                    'relative block w-full overflow-hidden',
-                    isCompact ? 'aspect-[5/4]' : 'aspect-[4/3]',
-                    p.image ? 'bg-white' : 'bg-muted/50',
-                  )}
-                >
-                  {p.image ? (
-                    <Image
-                      src={p.image.url}
-                      alt={p.image.alt || p.name}
-                      fill
-                      loading="lazy"
-                      sizes={GALLERY_IMAGE_SIZES[cardSize]}
-                      className={cn(
-                        'object-contain transition-transform duration-200 ease-out-quart group-hover:scale-[1.03]',
-                        isCompact ? 'p-2' : isLarge ? 'p-4' : 'p-3',
-                      )}
-                    />
-                  ) : (
-                    <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-muted-foreground">
-                      <ImageIcon className={isCompact ? 'size-4' : 'size-5'} aria-hidden />
-                      <span className={isCompact ? 'text-[10px]' : 'text-[11px]'}>缺主图</span>
-                    </span>
-                  )}
-                  {showStatus ? (
-                    <span
-                      className={cn('absolute', isCompact ? 'top-1.5 left-1.5' : 'top-2 left-2')}
-                    >
-                      <Badge
-                        variant="neutral"
-                        label={p.status === 'inactive' ? '已下架' : '在售'}
-                      />
-                    </span>
-                  ) : null}
-                </span>
+                <ProductCardThumb
+                  product={p}
+                  cardSize={cardSize}
+                  categoryColor={category?.color}
+                  typeLabel={type?.name ?? '智能设备'}
+                  showStatus={showStatus}
+                />
 
                 <span
                   className={cn(
@@ -275,13 +329,14 @@ export function ProductGalleryView({
                 >
                   <span className="flex min-w-0 flex-col gap-0.5">
                     <span
+                      data-slot="product-card-title"
                       className={cn(
-                        'text-foreground',
+                        'line-clamp-2 min-h-[2.75em] leading-snug text-foreground',
                         isCompact
-                          ? 'line-clamp-2 text-xs leading-snug font-medium'
+                          ? 'text-xs font-medium'
                           : isLarge
-                            ? 'truncate text-base font-semibold'
-                            : 'truncate text-sm font-medium',
+                            ? 'text-base font-semibold'
+                            : 'text-sm font-medium',
                       )}
                       title={p.name}
                     >

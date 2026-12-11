@@ -6,7 +6,6 @@ import { pageTitle } from '@/lib/brand'
 import { cardInfoFromCompany } from '@/lib/business-card'
 import { getCompanyInfo } from '@/lib/cached-data'
 import { siteUrl } from '@/lib/site-url'
-import { getPluginFlags } from '@/plugins/state'
 import { redirectToLogin } from '@/lib/login-redirect'
 
 import { CardStudio } from './card-studio'
@@ -16,13 +15,14 @@ export const metadata: Metadata = { title: pageTitle('名片工作室') }
 /**
  * 名片（插件）：全站入口，和具体项目无关 —— 名片上放的是公司抬头、自己的电话和微信。
  * 公司名与二维码从「设置 → 公司资料」读，成员可在浏览器编辑卡面、替换素材并导出。
+ * 单次读取 getCompanyInfo 同时完成能力开关判断与名片默认抬头组装，避免串行重复查询。
  */
 export default async function BusinessCardPage() {
   const user = await appAuth.getCurrentUser()
   if (!user) return redirectToLogin()
 
-  const flags = await getPluginFlags(user.id)
-  if (!flags['business-card']) {
+  const company = await getCompanyInfo(user.id)
+  if (company.disabledPlugins.includes('business-card')) {
     return (
       <section className={WORKBENCH_PAGE_CLASS}>
         <h1 className="font-heading text-xl font-semibold">名片</h1>
@@ -33,7 +33,6 @@ export default async function BusinessCardPage() {
     )
   }
 
-  const company = await getCompanyInfo(user.id)
   return (
     <CardStudio
       defaultInfo={cardInfoFromCompany(company, siteUrl())}

@@ -3,7 +3,7 @@ import { WorkspaceShell } from '@/components/workspace-shell'
 import { getWorkspaceAiModels } from '@/lib/ai-models-cache'
 import { appAuth } from '@/lib/app-auth'
 import { getCompanyInfo } from '@/lib/cached-data'
-import { aiSessionPlugins, loadAiProjects } from '@/lib/ai-session'
+import { aiSessionPlugins, loadAiProjectsSummary } from '@/lib/ai-session'
 import { isPlatformOperator } from '@/lib/platform-operator'
 import { aiConfigured } from '@/plugins/ai-copilot/server'
 import { enabledAiModels } from '@/plugins/ai-copilot/templates'
@@ -17,12 +17,13 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
   }
   const user = await appAuth.getCurrentUser()
   if (!user) return redirectToLogin()
-  const [company, aiModels, projects, operator] = await Promise.all([
+  const [company, aiModels, projectsSummary, operator] = await Promise.all([
     getCompanyInfo(user.id),
     getWorkspaceAiModels(),
-    loadAiProjects(user),
+    loadAiProjectsSummary(user),
     isPlatformOperator(user),
   ])
+  const { projects, totalCount: projectTotalCount } = projectsSummary
   const plugins = aiSessionPlugins(company.disabledPlugins)
   const activeAiModels = enabledAiModels(aiModels)
 
@@ -37,6 +38,7 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
       plugins={plugins}
       ai={{ credits: user.aiCredits ?? 0 }}
       projects={projects}
+      projectTotalCount={projectTotalCount}
       showOperatorReports={operator}
       aiSession={
         aiCopilotEnabled

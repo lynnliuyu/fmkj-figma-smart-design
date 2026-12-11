@@ -958,7 +958,9 @@ export function buildEeveeProjectTwinPayload(opts: {
       (resolved.productId ? quoteItemByProductId.get(resolved.productId) : undefined) ??
       quoteItemByDeviceType.get(resolved.deviceType)
     const quoteProdId = relId(matchedQuoteItem?.product)
-    const effectiveProductId = resolved.productId ?? quoteProdId ?? null
+    // 命中报价行时以报价行实际关联的商品为主（避免项目未存 defaultProducts 时，
+    // resolvePoint 的字典序兜底商品把 Aqara/易来 等品牌名错误挂到鹿客/领普/苏米商品上）。
+    const effectiveProductId = matchedQuoteItem ? quoteProdId : (resolved.productId ?? null)
     const prod = effectiveProductId ? byId.get(effectiveProductId) : undefined
 
     const quoteImageUrl =

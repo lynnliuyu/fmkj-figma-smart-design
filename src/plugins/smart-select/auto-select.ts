@@ -28,6 +28,35 @@ export type SelectableProduct = {
   image: unknown
 }
 
+/**
+ * 识别多空间/多灯具全屋组合套装 SKU（如「3室2厅 客厅灯*1+主卧*2+次卧*1+餐吊灯」「全屋灯具套装」「5件套」）：
+ * 这类打包商品绝不可自动匹配给单个点位，避免单盏灯按整屋套价乘以点位数导致报价翻倍虚增。
+ * 保留单点位成套配件（如「电动窗帘轨道套装」「单杆晾衣机套装」「弱电箱理线套装」）。
+ */
+const MULTI_ROOM_LAYOUT_RE =
+  /[一二三四五六七八九十两\d]+\s*[室房卧]\s*[一二三四五六七八九十两\d]*\s*厅/
+const WHOLE_HOME_BUNDLE_RE =
+  /(?:全屋|整屋|全宅|整套).{0,6}(?:套装|套餐|组合|灯具|照明|打包)|(?:多灯|灯具组合|照明组合|全屋灯).{0,4}(?:套装|套餐)?/
+const MULTI_ITEM_FORMULA_RE = /(?:[*×xX]\s*\d+\s*\+|\+\s*[^+\s]{1,20}\s*[*×xX]\s*\d+)/
+const MULTI_ROOM_PLUS_RE =
+  /(?:客厅|主卧|次卧|卧室|餐厅|书房|阳台)[^+]{0,12}\+[^+]{0,16}(?:客厅|主卧|次卧|卧室|餐厅|书房|阳台)/
+const MULTI_UNIT_PACK_RE =
+  /(?:[3-9]|\d{2,}|[三四五六七八九十])\s*(?:件套|灯套装|灯套餐|盏装|只装|个装|套组)/
+
+export function isMultiUnitBundleProduct(
+  product: Pick<SelectableProduct, 'name'> & { description?: string | null },
+): boolean {
+  const name = (product.name ?? '').trim()
+  if (!name) return false
+  return (
+    MULTI_ROOM_LAYOUT_RE.test(name) ||
+    WHOLE_HOME_BUNDLE_RE.test(name) ||
+    MULTI_ITEM_FORMULA_RE.test(name) ||
+    MULTI_ROOM_PLUS_RE.test(name) ||
+    MULTI_UNIT_PACK_RE.test(name)
+  )
+}
+
 type Pref = { brands?: RegExp; platforms?: string[] }
 /** 项目主平台 → 逐级放宽的候选条件 */
 export const PLATFORM_PREFS: Record<string, Pref[]> = {
@@ -53,7 +82,12 @@ function candidates(
   deviceType: string,
   platform: string | null | undefined,
 ) {
-  let pool = all.filter((p) => (p.status ?? 'active') === 'active' && p.deviceType === deviceType)
+  let pool = all.filter(
+    (p) =>
+      (p.status ?? 'active') === 'active' &&
+      p.deviceType === deviceType &&
+      !isMultiUnitBundleProduct(p),
+  )
   if (!pool.length) return { pool, level: -1 }
   const priced = pool.filter((p) => p.price > 0)
   if (priced.length) pool = priced

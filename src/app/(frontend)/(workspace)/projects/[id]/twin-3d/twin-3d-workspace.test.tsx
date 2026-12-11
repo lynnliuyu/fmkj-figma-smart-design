@@ -371,6 +371,9 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
     })
     const drawer = host.querySelector('[data-slot="twin3d-points-drawer"]')
     expect(drawer).not.toBeNull()
+    expect(drawer?.getAttribute('data-theme-surface')).toBe('obsidian-glass')
+    expect(drawer?.className).toContain('bg-neutral-950/82')
+    expect(drawer?.className).not.toContain('bg-card/95')
 
     const ptBtn = drawer?.querySelector('button[data-point-id="pt-1"]') as HTMLButtonElement
     act(() => {

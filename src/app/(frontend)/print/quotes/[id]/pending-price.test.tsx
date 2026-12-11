@@ -26,7 +26,9 @@ vi.mock('next/image', () => ({
   ),
 }))
 vi.mock('@/components/print-toolbar', () => ({
-  PrintToolbar: () => <div data-testid="print-toolbar" />,
+  PrintToolbar: ({ back }: { back?: { href: string; label: string } }) => (
+    <div data-testid="print-toolbar">{back ? <a href={back.href}>{back.label}</a> : null}</div>
+  ),
 }))
 vi.mock('@/lib/app-auth', () => ({
   appAuth: { getCurrentUser: vi.fn(async () => printMocks.user) },
@@ -278,5 +280,99 @@ describe('PrintQuotePage 6 种版式：待查价在售商品禁印 ¥0.00，正�
     expect(container.textContent).toContain('¥199.00')
     expect(container.textContent).toContain('¥398.00')
     expect(container.textContent).toContain('¥656.00')
+  })
+
+  it('P1-4 (#475)：打印报价单左上角返回「返回报价」指向报价详情页，且楼层名与图纸名相同时绝不重复拼接两次', async () => {
+    printMocks.quote = {
+      id: 'q-print-3',
+      title: '西班牙泳池别墅 智能家居报价',
+      status: 'draft',
+      updatedAt: '2026-12-12T01:14:00.000Z',
+      productTotal: 258,
+      feeTotal: 0,
+      discount: 0,
+      total: 258,
+      notes: '',
+      project: {
+        id: 'p-villa',
+        name: '西班牙泳池别墅',
+        customerName: '陈先生',
+        owner: 'u-1',
+        pointMap: {
+          elements: [
+            {
+              id: 'sheet-el',
+              type: 'image',
+              x: 0,
+              y: 0,
+              width: 1200,
+              height: 800,
+              fileId: 'f-1',
+              customData: { kind: 'sheet', sheetId: 'sh-1', name: 'source-villa-electrical' },
+            },
+            {
+              id: 'area-1',
+              type: 'rectangle',
+              x: 100,
+              y: 100,
+              width: 400,
+              height: 300,
+              customData: { kind: 'area', sheetId: 'sh-1', areaType: 'living', name: '客厅' },
+            },
+            {
+              id: 'pt-1',
+              type: 'image',
+              x: 200,
+              y: 200,
+              width: 24,
+              height: 24,
+              fileId: 'mk-1',
+              customData: {
+                kind: 'point',
+                deviceType: 'downlight',
+                productId: 'prod-paid',
+                pointCode: 'L1',
+              },
+            },
+          ],
+          files: {
+            'f-1': { id: 'f-1', dataURL: '/demo-plans/gy-1f-light.png', mimeType: 'image/png' },
+          },
+        },
+        defaultProducts: null,
+      },
+      fees: [],
+      items: [
+        {
+          id: 'r-paid',
+          product: 'prod-paid',
+          deviceType: 'downlight',
+          name: '易来 T3 智能筒灯',
+          sku: 'YL-T3',
+          unit: '个',
+          price: 129,
+          quantity: 2,
+        },
+      ],
+    }
+
+    const element = await PrintQuotePage({
+      params: Promise.resolve({ id: 'q-print-3' }),
+      searchParams: Promise.resolve({ layout: 'area' }),
+    })
+    await act(async () => {
+      root.render(element)
+    })
+
+    const backLink = container.querySelector<HTMLAnchorElement>('[data-testid="print-toolbar"] a')
+    expect(backLink?.textContent).toContain('返回报价')
+    expect(backLink?.textContent).not.toContain('返回归档')
+    expect(backLink?.getAttribute('href')).toBe('/projects/p-villa/quotes/q-print-3')
+
+    // 同一楼层标题行绝不出现两次 source-villa-electrical 拼接
+    const text = container.textContent ?? ''
+    expect(text).not.toContain('source-villa-electricalsource-villa-electrical')
+    expect(text).not.toContain('source-villa-electrical · source-villa-electrical')
+    expect(text).not.toMatch(/source-villa-electrical\s+source-villa-electrical/)
   })
 })

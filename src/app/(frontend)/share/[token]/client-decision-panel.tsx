@@ -331,7 +331,12 @@ export function ClientDecisionPanel({
                     key={l.itemId}
                     className="flex items-center gap-2 pr-5 transition-colors hover:bg-muted/40"
                   >
-                    <label
+                    <div
+                      onClick={(e) => {
+                        if (done || !canSubmit) return
+                        if ((e.target as HTMLElement).closest('input, label, a, button')) return
+                        toggleLine(l.itemId)
+                      }}
                       className={cn(
                         'flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pl-5',
                         (done || !canSubmit) && 'cursor-default',
@@ -369,7 +374,7 @@ export function ClientDecisionPanel({
                       >
                         {l.pendingPrice ? PENDING_QUOTE_PRICE : money(l.amount)}
                       </span>
-                    </label>
+                    </div>
                     {l.productId && l.hasJdLink ? (
                       <a
                         href={`/go/p/${l.productId}`}

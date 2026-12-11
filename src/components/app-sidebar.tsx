@@ -188,6 +188,7 @@ export function AppSidebar({
   plugins,
   ai,
   projects = [],
+  projectTotalCount,
   showOperatorReports = false,
   forceExpanded = false,
   onNavigate,
@@ -198,6 +199,7 @@ export function AppSidebar({
   plugins: SidebarPlugin[]
   ai: { credits: number }
   projects?: AiProjectContext[]
+  projectTotalCount?: number
   showOperatorReports?: boolean
   forceExpanded?: boolean
   onNavigate?: () => void
@@ -365,7 +367,9 @@ export function AppSidebar({
                 {...item}
                 active={isActive(item.url) && pathname !== '/projects/new'}
                 collapsed={collapsed}
-                count={item.url === '/projects' ? projects.length : undefined}
+                count={
+                  item.url === '/projects' ? (projectTotalCount ?? projects.length) : undefined
+                }
                 onNavigate={onNavigate}
               />
             ))}

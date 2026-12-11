@@ -339,12 +339,8 @@ export function ProposalShowcase({
             {activeChapters.map((chapterId, index) => {
               const active = index === Math.min(page, activeChapters.length - 1)
               return (
-                <button
+                <div
                   key={chapterId}
-                  type="button"
-                  onClick={() => setPage(index)}
-                  aria-label={`第 ${index + 1} 页`}
-                  aria-current={active ? 'true' : undefined}
                   className={cn(
                     'group relative shrink-0 overflow-hidden rounded-[var(--radius-inner)] ring-1 transition-all',
                     active
@@ -353,7 +349,15 @@ export function ProposalShowcase({
                   )}
                   style={{ width: 84, height: 56 }}
                 >
+                  <button
+                    type="button"
+                    onClick={() => setPage(index)}
+                    aria-label={`第 ${index + 1} 页`}
+                    aria-current={active ? 'true' : undefined}
+                    className="absolute inset-0 z-10 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  />
                   <div
+                    aria-hidden
                     data-doc-style={theme.style.id}
                     style={{
                       // 缩略图也是文档纸面：没有 DocRoot 时必须补上 --doc-*，
@@ -377,7 +381,7 @@ export function ProposalShowcase({
                       pageTotal={String(activeChapters.length).padStart(2, '0')}
                     />
                   </div>
-                </button>
+                </div>
               )
             })}
           </div>
@@ -640,6 +644,7 @@ function ShowcaseSlide({
         tagline={tagline}
         pageNo={pageNo}
         pageTotal={pageTotal}
+        isDemo={Boolean(data.isDemo)}
       />
     )
   }
@@ -763,7 +768,9 @@ function ShowcaseSlide({
         <div className="h-px w-full bg-doc-rule" />
         <div className="flex w-full items-start justify-between text-[11px] text-doc-muted">
           <p>{`${place} / ${customer}　 ·　 ${data.project.platform ? `${data.project.platform} · ` : ''}全屋智能设计方案`}</p>
-          <p className="doc-latin">QX-DEMO / V1.0</p>
+          <p className="doc-latin">
+            {data.isDemo ? 'QX-DEMO / V1.0' : `${brandLatin(company.name) || 'FMKJ'} / V1.0`}
+          </p>
           <p className="doc-latin text-[12px] text-doc-ink">{`${pageNo} / ${pageTotal}`}</p>
         </div>
       </div>
@@ -1108,6 +1115,7 @@ function CoverSlide({
   tagline,
   pageNo,
   pageTotal,
+  isDemo,
 }: {
   company: CompanyInfo
   theme: DeckTheme
@@ -1120,6 +1128,7 @@ function CoverSlide({
   tagline: string
   pageNo: string
   pageTotal: string
+  isDemo: boolean
 }) {
   const tags = ['生活场景', `${pointCount}点位设计`, '透明报价', '安心交付']
   if (theme.cover === 'immersive') {
@@ -1204,7 +1213,11 @@ function CoverSlide({
       <div className="absolute top-[650px] left-[930px] flex w-[454px] flex-col gap-[6px] border-l border-doc-rule pl-[28px]">
         <p className="doc-strong truncate text-[24px]">{place}</p>
         <p className="doc-body truncate text-[17px] text-doc-muted">{`${customer}　/　${layoutText}`}</p>
-        <p className="doc-latin text-[13px] text-doc-muted">{`QX-DEMO · V1.0 · 预算 ${money(totalAmount)}`}</p>
+        <p className="doc-latin text-[13px] text-doc-muted">
+          {isDemo
+            ? `QX-DEMO · V1.0 · 预算 ${money(totalAmount)}`
+            : `V1.0 · 预算 ${money(totalAmount)}`}
+        </p>
         <p className="doc-body truncate text-[13px] text-doc-accent">{`${pointCount} 个智能点位 · 全屋智能设计方案`}</p>
       </div>
       <div className="absolute inset-x-[56px] top-[906px] flex justify-between">

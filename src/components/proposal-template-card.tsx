@@ -2,8 +2,27 @@ import { ArrowUpRight } from 'lucide-react'
 
 import { HoverPrefetchLink } from '@/components/hover-prefetch-link'
 import type { PickerTemplate } from '@/plugins/proposal/picker-data'
-import { Swatches } from '@/plugins/proposal/template-picker'
 import { cn } from '@/lib/utils'
+
+/** 轻量服务端色板组件：避免把 686 行客户端 template-picker 模块拖入模板中心首屏包体。 */
+function TemplateSwatches({ colors, className }: { colors: string[]; className?: string }) {
+  const counts = new Map<string, number>()
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'flex shrink-0 overflow-hidden rounded-sm ring-1 ring-foreground/10',
+        className,
+      )}
+    >
+      {colors.map((c) => {
+        const nth = counts.get(c) ?? 0
+        counts.set(c, nth + 1)
+        return <span key={`${c}:${nth}`} className="size-3" style={{ backgroundColor: c }} />
+      })}
+    </span>
+  )
+}
 
 /** 模板库卡片：真实封面缩略图 + 适合客户 / 使用时机 / 外观特点，点进去看整套样张 */
 export function TemplateCard({
@@ -39,7 +58,7 @@ export function TemplateCard({
             {t.label}
           </h3>
           <span className="flex shrink-0 items-center gap-2">
-            <Swatches colors={t.swatches} />
+            <TemplateSwatches colors={t.swatches} />
           </span>
         </div>
         <p className="line-clamp-1 text-xs text-muted-foreground">{t.audience}</p>

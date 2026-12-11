@@ -320,6 +320,7 @@ describe('proxy, /auth/login, Server Actions, WorkspaceLayout, LoginPage deep ga
     vi.doMock('@/lib/ai-session', () => ({
       aiSessionPlugins: vi.fn(() => []),
       loadAiProjects: vi.fn(async () => []),
+      loadAiProjectsSummary: vi.fn(async () => ({ projects: [], totalCount: 0 })),
     }))
     vi.doMock('@/lib/platform-operator', () => ({ isPlatformOperator: vi.fn(async () => false) }))
     vi.doMock('@/lib/app-auth', () => ({

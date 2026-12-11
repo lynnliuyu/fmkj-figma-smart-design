@@ -8,6 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const quoteMocks = vi.hoisted(() => ({
   saveQuote: vi.fn(async () => ({ ok: true, total: 0 })),
+  push: vi.fn(),
+  refresh: vi.fn(),
+  replace: vi.fn(),
 }))
 
 // 报价台是客户端组件，但会 import Server Actions；测试验证渲染与改单价保存参数。
@@ -18,7 +21,11 @@ vi.mock('../actions', () => ({
 }))
 vi.mock('../../contract/actions', () => ({ createContract: vi.fn(async () => ({ ok: true })) }))
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({
+    push: quoteMocks.push,
+    refresh: quoteMocks.refresh,
+    replace: quoteMocks.replace,
+  }),
 }))
 vi.mock('next/image', () => ({
   default: ({ src, alt }: { src?: string; alt?: string }) => (
@@ -483,5 +490,54 @@ describe('只保留定价与报价改单价保存（#349）', () => {
         ]),
       }),
     )
+  })
+
+  it('P1-4 (#475)：报价详情页右上角直出「打印 / 导出 PDF」与「复制业主分享链接」按钮，直连 /print/quotes 与 /share/[token]', async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+
+    await act(async () => {
+      root.render(
+        <QuoteEditor
+          quote={{
+            id: 'q-share-1',
+            title: '西班牙泳池别墅 智能家居报价',
+            status: 'draft',
+            discount: 0,
+            notes: '',
+            items: [],
+            fees: [],
+          }}
+          project={{ id: 'p-1', name: '西班牙泳池别墅', customerName: '陈先生' }}
+          products={[]}
+          readOnly={false}
+          ownerShareToken="AhvtdCdfF1XoFL6m2rFAvg"
+        />,
+      )
+    })
+
+    const printBtn = container.querySelector<HTMLButtonElement>('[data-slot="quote-print-button"]')
+    const shareBtn = container.querySelector<HTMLButtonElement>(
+      '[data-slot="quote-owner-share-button"]',
+    )
+    expect(printBtn).not.toBeNull()
+    expect(printBtn?.textContent).toContain('打印 / 导出 PDF')
+    expect(shareBtn).not.toBeNull()
+    expect(shareBtn?.textContent).toContain('复制业主分享链接')
+
+    await act(async () => {
+      shareBtn!.click()
+      await Promise.resolve()
+    })
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/AhvtdCdfF1XoFL6m2rFAvg`)
+
+    quoteMocks.push.mockReset()
+    await act(async () => {
+      printBtn!.click()
+    })
+    expect(quoteMocks.push).toHaveBeenCalledWith('/print/quotes/q-share-1')
   })
 })

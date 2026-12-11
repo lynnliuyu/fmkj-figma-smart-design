@@ -44,6 +44,7 @@ export type WorkspaceShellProps = {
   plugins: SidebarPlugin[]
   ai: { credits: number }
   projects: AiProjectContext[]
+  projectTotalCount?: number
   aiSession?: WorkspaceAiSession
   showOperatorReports: boolean
   children: React.ReactNode
@@ -94,6 +95,7 @@ function WorkspaceShellInner({
   plugins,
   ai,
   projects,
+  projectTotalCount,
   aiSession,
   showOperatorReports,
   children,
@@ -397,6 +399,7 @@ function WorkspaceShellInner({
               plugins={plugins}
               ai={ai}
               projects={projects}
+              projectTotalCount={projectTotalCount}
               showOperatorReports={showOperatorReports}
             />
           </div>
@@ -418,6 +421,7 @@ function WorkspaceShellInner({
                 plugins={plugins}
                 ai={ai}
                 projects={projects}
+                projectTotalCount={projectTotalCount}
                 showOperatorReports={showOperatorReports}
                 forceExpanded
                 onNavigate={() => setMobileSidebarOpen(false)}

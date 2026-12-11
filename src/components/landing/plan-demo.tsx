@@ -39,6 +39,18 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
   const [ticket, setTicket] = useState<ShowcasePoint | null>(null)
   const sheet = data.sheets.find((s) => s.id === sheetId) ?? data.sheets[0]
   const quote = data.quote
+  const isDemo = data.isDemo === true
+  const isQuoteConfirmed = Boolean(
+    quote &&
+    (quote.status === 'accepted' || quote.status === 'confirmed' || quote.isFinalized === true),
+  )
+  const quoteStatusBadge = quote
+    ? isQuoteConfirmed
+      ? { variant: 'success' as const, label: '已确认' }
+      : quote.status === 'sent'
+        ? { variant: 'warning' as const, label: '已发送' }
+        : { variant: 'neutral' as const, label: '草稿' }
+    : null
   const focusType = hoverType ?? pinnedType
 
   const lineOf = useMemo(() => {
@@ -92,7 +104,9 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
   return (
     <div
       role="group"
-      aria-label={`示例项目「${data.project.name}」点位图演示`}
+      aria-label={
+        isDemo ? `示例项目「${data.project.name}」点位图演示` : `项目「${data.project.name}」点位图`
+      }
       className="overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-window"
     >
       {/* 窗口抬头：项目、楼层、报价状态 */}
@@ -101,8 +115,8 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
           {data.project.name}
           <span className="hidden font-normal text-muted-foreground sm:inline"> · 点位图</span>
         </p>
-        {/* 系统内置的示例项目，不是真实客户案例 */}
-        <Badge variant="neutral" className="shrink-0" label={'示例项目'} />
+        {/* 仅系统内置示例项目显示「示例项目」徽标，真实客户项目严禁误标 */}
+        {isDemo ? <Badge variant="neutral" className="shrink-0" label={'示例项目'} /> : null}
         <div className="order-last w-full sm:order-none sm:w-auto">
           <TabList
             value={sheet.id}
@@ -127,11 +141,15 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
             ))}
           </TabList>
         </div>
-        {quote ? (
-          <p className="ml-auto flex shrink-0 items-center gap-2 text-sm">
-            <Badge variant="success" className="hidden sm:inline-flex" label={'已确认'} />
+        {quote && quoteStatusBadge ? (
+          <div className="ml-auto flex shrink-0 items-center gap-2 text-sm">
+            <Badge
+              variant={quoteStatusBadge.variant}
+              className="hidden sm:inline-flex"
+              label={quoteStatusBadge.label}
+            />
             <span className="font-semibold tabular-nums">{money(quote.total)}</span>
-          </p>
+          </div>
         ) : null}
       </div>
 

@@ -211,8 +211,8 @@ export default async function PrintQuotePage({
     <div className="min-h-screen bg-muted/40 pb-8 print:bg-white print:pb-0">
       <PrintToolbar
         back={{
-          href: project ? `/projects/${project.id}/archive` : '/projects',
-          label: '返回归档',
+          href: project ? `/projects/${project.id}/quotes/${quote.id}` : '/projects',
+          label: '返回报价',
         }}
         exportName={`${projectLabel ? `${projectLabel}-` : ''}${quoteLabel}-${setup.layouts.find((l) => l.value === layout)?.label ?? ''}`}
         groups={[
@@ -689,8 +689,10 @@ export default async function PrintQuotePage({
                           <div>
                             <span className="doc-strong">{floor.floorName}</span>
                             <span className="ml-2 text-[11px] text-doc-muted">
-                              {floor.sheetName} · {floor.rooms.length} 个房间 · {floor.pointCount}{' '}
-                              个点位
+                              {floor.sheetName && floor.sheetName !== floor.floorName
+                                ? `${floor.sheetName} · `
+                                : ''}
+                              {floor.rooms.length} 个房间 · {floor.pointCount} 个点位
                             </span>
                           </div>
                           <span className="doc-strong tabular-nums">
@@ -899,7 +901,9 @@ export default async function PrintQuotePage({
                   >
                     <div className="flex items-baseline justify-between text-[12px]">
                       <span className="doc-strong">
-                        {floor.floorName} · {floor.sheetName}
+                        {floor.sheetName && floor.sheetName !== floor.floorName
+                          ? `${floor.floorName} · ${floor.sheetName}`
+                          : floor.floorName}
                       </span>
                       <span className="text-[11px] text-doc-muted">
                         {floor.pointCount} 个点位 · 小计 {yuan(floor.subtotal)}

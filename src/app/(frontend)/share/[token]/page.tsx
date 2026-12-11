@@ -23,7 +23,7 @@ import { categoryOfType } from '@/lib/device-types'
 import type { LandingShowcase, ShowcaseQuote } from '@/lib/landing-showcase'
 import { getPayloadClient } from '@/lib/payload'
 import { normalizeScene, planAreaOf, sceneAreas, scenePoints, sceneSheets } from '@/lib/point-scene'
-import { projectDisplayName, quoteShortTitle } from '@/lib/project-name'
+import { isDemoProjectName, projectDisplayName, quoteShortTitle } from '@/lib/project-name'
 import { isPendingQuotePrice, PENDING_QUOTE_PRICE_NOTE, quoteTotals } from '@/lib/quotes'
 import type { Media, Project } from '@/payload-types'
 import { PLUGIN_DOC_STYLES } from '@/plugins/doc-styles/styles'
@@ -209,6 +209,8 @@ async function loadSharedShowcase(token: string) {
     )
     quote = {
       title: text(main.title),
+      status: text(main.status) || 'draft',
+      isFinalized: Boolean(finalQuoteId && String(main.id) === finalQuoteId),
       lines,
       pendingPriceLines,
       fees,
@@ -277,7 +279,13 @@ async function loadSharedShowcase(token: string) {
     })
     .sort((a, b) => a.total - b.total)
 
+  const isDemo =
+    trimmed === 'demo' ||
+    Boolean((project as { isDemoTemplate?: boolean | null }).isDemoTemplate) ||
+    isDemoProjectName(project.name)
+
   const data: LandingShowcase = {
+    isDemo,
     project: {
       name: projectDisplayName(project.name),
       customer: text(project.customerName),

@@ -963,4 +963,24 @@ describe('point-map-smart-vision 双图对照识别原图点位与双模式护�
       ).toBeGreaterThanOrEqual(24)
     }
   })
+
+  it('P0-3 (#475)：smart-generate 提示词显式排除图例栏/机电设备间假房间并校准西语房间词表', () => {
+    const prompt = buildSmartPointsVisionPrompt({
+      projectName: '西班牙泳池别墅',
+      sheetName: '一层',
+      includeLighting: true,
+      existingAreas: [],
+      hasOriginalImage: true,
+      annotationMode: 'preserve_and_supplement',
+    })
+    expect(prompt).toContain('INSTALACIONES ELECTRICAS')
+    expect(prompt).toContain('LEGEND')
+    expect(prompt).toContain('ELECTRICAL SYMBOLS')
+    expect(prompt).toContain('机电设备间')
+    expect(prompt).toContain('LAVANDERÍA→洗衣房')
+    expect(prompt).toContain('DESPENSA→储藏间')
+    expect(prompt).toContain('COCINA→厨房')
+    expect(prompt).toContain('CHURRASQUERA→户外烧烤区')
+    expect(prompt).toContain('主卫/主卧')
+  })
 })

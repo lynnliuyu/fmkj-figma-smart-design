@@ -461,4 +461,28 @@ describe('ProductCatalog 卡片尺寸切换（小 / 中 / 大，默认小卡）�
     expect(host.textContent).toContain('待查价')
     expect(host.textContent).not.toContain('¥0')
   })
+
+  it('P1-6 (#475)：缺主图提供精致设备符号兜底占位，卡片标题固定 2 行截断并预留双行高度对齐价格底边', () => {
+    act(() => {
+      root.render(
+        React.createElement(ProductGalleryView, {
+          items: SAMPLE_PRODUCTS,
+          showStatus: false,
+          onOpen: vi.fn(),
+          cardSize: 'sm',
+        }),
+      )
+    })
+
+    const fallback = host.querySelector('[data-slot="product-thumb-fallback"]')
+    expect(fallback).not.toBeNull()
+    expect(fallback?.textContent).toContain('暂无主图')
+
+    const titles = [...host.querySelectorAll('[data-slot="product-card-title"]')]
+    expect(titles).toHaveLength(2)
+    for (const title of titles) {
+      expect(title.className).toContain('line-clamp-2')
+      expect(title.className).toContain('min-h-[2.75em]')
+    }
+  })
 })

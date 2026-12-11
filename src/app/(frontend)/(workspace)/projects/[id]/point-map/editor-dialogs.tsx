@@ -480,13 +480,21 @@ export function PointMapDialogs({
                   isLoading={smartGenerating}
                   onClick={() => void runAutoGeneratePoints()}
                   icon={<Sparkles />}
-                  label={
-                    smartGenerating
-                      ? '视觉 AI 布点中…'
-                      : smartPointsCost > 0
+                  label={(() => {
+                    if (smartGenerating) return '视觉 AI 布点中…'
+                    const targetPts =
+                      autoGenScope === 'current' && activeSheetId
+                        ? snap.points.filter((p) => p.sheetId === activeSheetId).length
+                        : snap.points.length
+                    if (targetPts > 0) {
+                      return smartPointsCost > 0
                         ? `确认覆盖并生成（扣 ${smartPointsCost} 积分）`
                         : '确认覆盖并生成（可撤销）'
-                  }
+                    }
+                    return smartPointsCost > 0
+                      ? `开始生成（扣 ${smartPointsCost} 积分）`
+                      : '开始生成（可撤销）'
+                  })()}
                 />
               </div>
             </LayoutFooter>
@@ -524,7 +532,7 @@ export function PointMapDialogs({
                     <strong className="font-medium">积分与退款保障：</strong>
                     本次将从账户扣除{' '}
                     <strong className="text-primary">{standardizeCost} 积分</strong>
-                    ，预计耗时约 20 秒；若生成超时或失败，积分将自动全额退还。
+                    ，预计耗时约 45–120 秒；若生成超时或失败，积分将自动全额退还。
                   </p>
                   <p>
                     <strong className="font-medium">锁墙复刻标准：</strong>
@@ -545,7 +553,7 @@ export function PointMapDialogs({
                     className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5 text-foreground"
                   >
                     <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-                    <span>正在规范复刻为设计院标准白底图，通常需要约 20 秒，请勿关闭页面…</span>
+                    <span>正在规范复刻为设计院标准白底图，通常需要约 45–120 秒，请勿关闭页面…</span>
                   </div>
                 ) : null}
 

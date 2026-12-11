@@ -35,6 +35,8 @@ export type ShowcaseLine = {
 }
 export type ShowcaseQuote = {
   title: string
+  status?: string | null
+  isFinalized?: boolean
   lines: ShowcaseLine[]
   pendingPriceLines?: { type: string; name: string; sku: string; unit: string; quantity: number }[]
   fees: { name: string; amount: number }[]
@@ -44,6 +46,7 @@ export type ShowcaseQuote = {
   quoteCount: number
 }
 export type LandingShowcase = {
+  isDemo?: boolean
   project: { name: string; customer: string; community: string; address: string; platform: string }
   sheets: ShowcaseSheet[]
   pointCount: number

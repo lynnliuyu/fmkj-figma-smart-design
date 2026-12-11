@@ -1,34 +1,120 @@
+/* eslint-disable @next/next/no-img-element -- 模板中心静态封面缩略图直接使用同源静态资源，零服务端额外开销 */
 import Image from 'next/image'
 
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { TemplateCard } from '@/components/proposal-template-card'
-import { pageTitle } from '@/lib/brand'
 import { allStyles } from '@/documents/registry'
-import { buildTemplateGallery } from '@/plugins/proposal/preview'
-import { BUILTIN_PROPOSAL_TEMPLATES } from '@/plugins/proposal/templates'
+import { pageTitle } from '@/lib/brand'
+import { customizeTheme, DECK_THEMES, isDeckTheme } from '@/plugins/proposal/deck/themes'
+import { toPickerTemplate } from '@/plugins/proposal/picker-data'
+import { BUILTIN_PROPOSAL_TEMPLATES, type ProposalTemplateDef } from '@/plugins/proposal/templates'
 
 export const metadata = { title: pageTitle('模板中心') }
 
 /**
+ * 模板中心封面差异化覆盖（#475）：
+ * - 素白极简（mono）：配极简建筑线条封面图，不再留纯白空白块；
+ * - 预算速览（quick）：配独立空间封面图与预算聚焦标语，与「栖序雅致」彻底区分。
+ */
+const TEMPLATE_COVER_OVERRIDES: Partial<
+  Record<string, { coverPhoto?: string; headline?: string }>
+> = {
+  mono: {
+    coverPhoto: '/proposal/photos/cover-mono-minimal.svg',
+  },
+  quick: {
+    coverPhoto: '/proposal/photos/thumbs/home.webp',
+    headline: '一眼看清配置与总预算。',
+  },
+}
+
+const KNOWN_PHOTO_THUMBS = new Set([
+  'bathroom',
+  'bedroom',
+  'cover-azure',
+  'cover-dawn',
+  'cover-grove',
+  'cover-jade',
+  'cover-noir',
+  'cover-qixu',
+  'dining',
+  'entrance',
+  'home',
+  'kids',
+  'kitchen',
+  'leisure',
+  'living',
+  'stairs',
+  'storage',
+  'study',
+])
+
+function resolveTemplateThumbPhoto(src: string): string {
+  const match = /^\/proposal\/photos\/([^/]+)\.webp$/.exec(src)
+  if (match && KNOWN_PHOTO_THUMBS.has(match[1]!)) {
+    return `/proposal/photos/thumbs/${match[1]}.webp`
+  }
+  return src
+}
+
+function TemplateCoverThumb({ template }: { template: ProposalTemplateDef }) {
+  const baseTheme = customizeTheme(
+    DECK_THEMES[isDeckTheme(template.theme) ? template.theme : 'qixu'],
+    {
+      headline: template.headline,
+      coverTagline: template.tagline,
+      coverPhoto: template.coverPhoto,
+      accent: template.accent,
+    },
+  )
+  const override = TEMPLATE_COVER_OVERRIDES[template.value]
+  const headline = override?.headline ?? baseTheme.headline
+  const coverSrc = override?.coverPhoto
+    ? override.coverPhoto
+    : template.kind === 'owner'
+      ? resolveTemplateThumbPhoto(baseTheme.coverPhoto)
+      : null
+  const c = baseTheme.style.colors
+
+  return (
+    <div
+      data-template-cover={template.value}
+      className="relative flex aspect-[3/2] w-full flex-col overflow-hidden"
+      style={{ background: c.paper, color: c.ink }}
+    >
+      {coverSrc && template.kind === 'owner' ? (
+        <img
+          src={coverSrc}
+          alt={`${template.label} 模板封面`}
+          loading="lazy"
+          className="h-3/5 w-full object-cover"
+        />
+      ) : null}
+      <div className="flex flex-1 flex-col justify-center gap-1 px-[6%]">
+        <span className="truncate text-[clamp(10px,2.2vw,16px)] font-semibold">
+          {template.kind === 'construction' ? '施工交底' : headline}
+        </span>
+        <span className="h-0.5 w-10" style={{ background: c.accent }} />
+      </div>
+    </div>
+  )
+}
+
+/**
  * 模板中心（PROJECT-ARCHITECTURE §7.2）。
  *
- * 侧边栏「模板中心」的正式入口。之前它指向 /templates —— 那是公开营销落地页
- * （带 LandingNav/Footer，给站外访客看的），不是工作台内的模板中心。
- *
- * 设计取舍：本页刻意做成**完全同步的静态页面**，不查库、不读 searchParams。
- * 原因：`(workspace)/plugins/loading.tsx` 是父级路由的骨架屏，任何 async 数据
- * 获取都会让本页挂在 Suspense 里；实测用 async + await searchParams + 查库时，
- * 客户端始终只看到 36 个骨架块、卡片高度为 0。
- * 模板清单用内置常量（BUILTIN_PROPOSAL_TEMPLATES），文档风格用 allStyles()（同步）。
+ * 设计取舍：本页保持**纯同步静态渲染**，直接读取轻量纯数据模块（templates / themes / picker-data / doc styles），
+ * 不再引入包含 Payload 与整套 Deck 渲染器的 preview.tsx，也不查库、不读 searchParams，
+ * 避免触发 Suspense 骨架屏与冷启动大模块链阻塞，跨页导航瞬间直出。
  */
 export default function TemplateCenterPage() {
-  // 用与 /templates 公开页、插件详情页完全一致的图库构造：
-  // buildTemplateGallery 是**同步**函数（传 docs=null 时用内置样张数据），
-  // 所以本页仍然不查库、不读 searchParams，不会掉回 Suspense 骨架屏。
-  const gallery = buildTemplateGallery(BUILTIN_PROPOSAL_TEMPLATES, null)
-  const ownerTemplates = gallery.items.filter((t) => t.kind === 'owner')
-  const constructionTemplates = gallery.items.filter((t) => t.kind === 'construction')
+  const items = BUILTIN_PROPOSAL_TEMPLATES.map((t) => ({
+    template: toPickerTemplate(t, { pages: null }),
+    thumb: <TemplateCoverThumb template={t} />,
+  }))
+  const ownerTemplates = items.filter((entry) => entry.template.kind === 'owner')
+  const constructionTemplates = items.filter((entry) => entry.template.kind === 'construction')
   const docStyles = allStyles()
 
   return (
@@ -54,8 +140,8 @@ export default function TemplateCenterPage() {
           <>
             {ownerTemplates.length ? (
               <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {ownerTemplates.map((t) => (
-                  <TemplateCard key={t.value} t={t} thumb={gallery.thumbs[t.value]} compact />
+                {ownerTemplates.map(({ template, thumb }) => (
+                  <TemplateCard key={template.value} t={template} thumb={thumb} compact />
                 ))}
               </div>
             ) : null}
@@ -72,8 +158,8 @@ export default function TemplateCenterPage() {
                   </span>
                 </div>
                 <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {constructionTemplates.map((t) => (
-                    <TemplateCard key={t.value} t={t} thumb={gallery.thumbs[t.value]} compact />
+                  {constructionTemplates.map(({ template, thumb }) => (
+                    <TemplateCard key={template.value} t={template} thumb={thumb} compact />
                   ))}
                 </div>
               </div>
