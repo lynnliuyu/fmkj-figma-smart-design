@@ -5,6 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyStandardizedSheetToStoredScene } from '@/lib/floorplan-backdrop'
 import type { CatalogProduct } from '@/lib/cached-data'
 import type { StandardizeProjectResponse } from '@/lib/floorplan-standardize'
+import {
+  parseAndValidateSmartPointsVisionResult,
+  PointMapSmartGenerateError,
+} from '@/lib/point-map-smart-vision-core'
+import {
+  SMART_POINTS_TOTAL_TIMEOUT_MS,
+  type runVisionSmartPointsForSheet,
+} from '@/lib/point-map-smart-vision'
 import type { GenerateTwin3dResponse } from '@/lib/twin3d-generate'
 
 const state = vi.hoisted(() => ({
@@ -133,6 +141,14 @@ const mockPayload = vi.hoisted(() => ({
       return { id, ...data }
     },
   ),
+  delete: vi.fn(async ({ collection, id }: { collection: string; id: string }) => {
+    if (collection === 'quotes') {
+      const doc = state.quotes.get(id) ?? null
+      state.quotes.delete(id)
+      return doc
+    }
+    return { id }
+  }),
 }))
 
 vi.mock('@/lib/payload', () => ({
@@ -317,6 +333,55 @@ function makeStandardizeSuccess(chargeCost = 2) {
   )
 }
 
+function makeVisionPointsSuccess(): typeof runVisionSmartPointsForSheet {
+  return vi.fn(async (opts) => {
+    const rawJson = JSON.stringify({
+      rooms: [
+        {
+          id: 'r-living',
+          name: '客厅',
+          areaType: 'living',
+          poly: [
+            [0.12, 0.14],
+            [0.58, 0.14],
+            [0.58, 0.72],
+            [0.12, 0.72],
+          ],
+        },
+        {
+          id: 'r-master',
+          name: '主卧',
+          areaType: 'bedroom',
+          poly: [
+            [0.62, 0.14],
+            [0.9, 0.14],
+            [0.9, 0.72],
+            [0.62, 0.72],
+          ],
+        },
+      ],
+      placements: [
+        { roomId: 'r-living', room: '客厅', deviceType: 'gateway', x: 0.24, y: 0.24 },
+        { roomId: 'r-living', room: '客厅', deviceType: 'ap-node', x: 0.36, y: 0.42 },
+        { roomId: 'r-living', room: '客厅', deviceType: 'switch-2', x: 0.18, y: 0.56 },
+        { roomId: 'r-living', room: '客厅', deviceType: 'downlight', x: 0.44, y: 0.32 },
+        { roomId: 'r-master', room: '主卧', deviceType: 'switch-2', x: 0.68, y: 0.42 },
+        { roomId: 'r-master', room: '主卧', deviceType: 'curtain-track', x: 0.86, y: 0.42 },
+      ],
+    })
+    const plan = parseAndValidateSmartPointsVisionResult(rawJson, {
+      sheetX: opts.sheet.sheetObj.x,
+      sheetY: opts.sheet.sheetObj.y,
+      sheetWidth: opts.sheet.sheetObj.w,
+      sheetHeight: opts.sheet.sheetObj.h,
+      includeLighting: opts.includeLighting,
+      existingAreas: [],
+      filterDeviceType: opts.filterDeviceType,
+    })
+    return { plan, modelId: 'gemini-4-neon', durationMs: 320 }
+  }) as typeof runVisionSmartPointsForSheet
+}
+
 function makeTwin3dSuccess(chargeCost = 80) {
   return vi.fn(async ({ projectId }: { projectId: string }): Promise<GenerateTwin3dResponse> => {
     const project = state.projects.get(projectId)!
@@ -409,6 +474,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: stdSpy,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -494,6 +560,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: stdSpy,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -566,7 +633,12 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       preset: 'light',
       include3d: true,
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
-      deps: { standardize: okStd, generateTwin3d: twinSpy, getCatalog: failCatalog },
+      deps: {
+        standardize: okStd,
+        generateVisionPoints: makeVisionPointsSuccess(),
+        generateTwin3d: twinSpy,
+        getCatalog: failCatalog,
+      },
     })
     expect(r2.status).toBe(500)
     expect(state.balance).toBe(200)
@@ -599,6 +671,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: okStd,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: failTwin,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -685,6 +758,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: stdSpy,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -739,6 +813,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: stdSpy,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -824,6 +899,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: slowStd,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -836,6 +912,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: slowStd,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -869,6 +946,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: okStd,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: reject429Twin,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -879,6 +957,169 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       expect(res429.body.snapshot?.run?.chargedCredits).toBe(2)
       expect(res429.body.snapshot?.run?.refundedCredits).toBe(0)
       expect(res429.body.snapshot?.credits.refundedCredits).toBe(0)
+    }
+  })
+
+  it('Step 2 视觉布点失败时严禁回退假 7 房模板，必须明确脱敏报错并全额退还 Step 1 积分', async () => {
+    state.balance = 20
+    const buffer = await makePngBuffer()
+    const okStd = makeStandardizeSuccess(2)
+    const failVision = vi.fn(async () => {
+      throw new PointMapSmartGenerateError('sk-CANARY-SHOULD-NOT-LEAK', 502, 'VISION_FAILED')
+    })
+
+    const res = await createAndRunExpressPlan({
+      user: { id: 'u-owner' } as never,
+      role: 'owner',
+      preset: 'light',
+      include3d: false,
+      image: { kind: 'buffer', buffer, mimeType: 'image/png' },
+      deps: {
+        standardize: okStd,
+        generateVisionPoints: failVision as never,
+        getCatalog: async () => SAMPLE_CATALOG,
+      },
+    })
+
+    expect(res.status).toBe(502)
+    expect(res.body.ok).toBe(false)
+    if (!res.body.ok) {
+      expect(res.body.error).not.toContain('sk-CANARY')
+      expect(res.body.error).toContain('AI 视觉智能布点服务暂时不可用')
+      expect(res.body.snapshot?.floorplan.areaCount).toBe(0)
+      expect(res.body.snapshot?.floorplan.pointCount).toBe(0)
+      expect(res.body.snapshot?.run?.failedStep).toBe('pointsAndQuote')
+      expect(res.body.snapshot?.run?.refundedCredits).toBe(2)
+    }
+    expect(state.balance).toBe(20)
+    expect(state.ledger.map((e) => e.delta)).toEqual([-2, 2])
+  })
+
+  it('Step 2 视觉回包耗时 279,999 ms + 后续查目录等待 2 ms（280,001 ms）必须中止落库并单次退还 Step 1 积分', async () => {
+    state.balance = 20
+    const buffer = await makePngBuffer()
+    const okStd = makeStandardizeSuccess(2)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      let onVisionStart!: () => void
+      const visionStarted = new Promise<void>((resolve) => {
+        onVisionStart = resolve
+      })
+      const baseVision = makeVisionPointsSuccess()
+      const slowVision = vi.fn(async (opts) => {
+        onVisionStart()
+        await new Promise((resolve) => setTimeout(resolve, SMART_POINTS_TOTAL_TIMEOUT_MS - 1))
+        return baseVision(opts)
+      }) as typeof runVisionSmartPointsForSheet
+
+      const slowCatalog = vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        return SAMPLE_CATALOG
+      })
+
+      const pending = createAndRunExpressPlan({
+        user: { id: 'u-owner' } as never,
+        role: 'owner',
+        preset: 'light',
+        include3d: false,
+        image: { kind: 'buffer', buffer, mimeType: 'image/png' },
+        deps: {
+          standardize: okStd,
+          generateVisionPoints: slowVision,
+          getCatalog: slowCatalog,
+        },
+      })
+
+      await visionStarted
+      await vi.advanceTimersByTimeAsync(SMART_POINTS_TOTAL_TIMEOUT_MS - 1)
+      await vi.advanceTimersByTimeAsync(2)
+      const res = await pending
+
+      expect(res.status).toBe(502)
+      expect(res.body.ok).toBe(false)
+      expect(state.quotes.size).toBe(0)
+      if (!res.body.ok) {
+        expect(res.body.snapshot?.floorplan.areaCount).toBe(0)
+        expect(res.body.snapshot?.floorplan.pointCount).toBe(0)
+        expect(res.body.snapshot?.run?.failedStep).toBe('pointsAndQuote')
+        expect(res.body.snapshot?.run?.refundedCredits).toBe(2)
+      }
+      expect(state.balance).toBe(20)
+      expect(state.ledger.map((e) => e.delta)).toEqual([-2, 2])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('Step 2 创建报价草稿期间跨过 280s（前剩 1ms、建报价耗时 2ms）必须返回 502、报价表 0 残留草稿、原项目不变且单次退款', async () => {
+    state.balance = 20
+    const buffer = await makePngBuffer()
+    const okStd = makeStandardizeSuccess(2)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const origCreate = mockPayload.create.getMockImplementation()!
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      let onVisionStart!: () => void
+      const visionStarted = new Promise<void>((resolve) => {
+        onVisionStart = resolve
+      })
+      const baseVision = makeVisionPointsSuccess()
+      const slowVision = vi.fn(async (opts) => {
+        onVisionStart()
+        // 视觉回包耗时 279,999 ms：进入建报价时仅剩 1 ms
+        await new Promise((resolve) => setTimeout(resolve, SMART_POINTS_TOTAL_TIMEOUT_MS - 1))
+        return baseVision(opts)
+      }) as typeof runVisionSmartPointsForSheet
+
+      mockPayload.create.mockImplementation(async (args) => {
+        if (args.collection === 'quotes') {
+          // 模拟创建草稿报价耗时 2 ms，总时长跨过 280,000 ms（达到 280,001 ms）
+          await new Promise((resolve) => setTimeout(resolve, 2))
+        }
+        return origCreate(args)
+      })
+
+      const pending = createAndRunExpressPlan({
+        user: { id: 'u-owner' } as never,
+        role: 'owner',
+        preset: 'light',
+        include3d: false,
+        image: { kind: 'buffer', buffer, mimeType: 'image/png' },
+        deps: {
+          standardize: okStd,
+          generateVisionPoints: slowVision,
+          getCatalog: async () => SAMPLE_CATALOG,
+        },
+      })
+
+      await visionStarted
+      await vi.advanceTimersByTimeAsync(SMART_POINTS_TOTAL_TIMEOUT_MS - 1)
+      await vi.advanceTimersByTimeAsync(2)
+      const res = await pending
+
+      expect(res.status).toBe(502)
+      expect(res.body.ok).toBe(false)
+      // 必须撤回草稿报价，报价表 0 残留
+      expect(state.quotes.size).toBe(0)
+      if (!res.body.ok) {
+        const snap = res.body.snapshot!
+        expect(snap.quote).toBeNull()
+        expect(snap.run?.quoteId).toBeNull()
+        expect(snap.floorplan.areaCount).toBe(0)
+        expect(snap.floorplan.pointCount).toBe(0)
+        expect(snap.run?.failedStep).toBe('pointsAndQuote')
+        expect(snap.run?.refundedCredits).toBe(2)
+        const storedProject = state.projects.get(snap.projectId)
+        expect(storedProject?.finalQuote).toBeUndefined()
+      }
+      expect(state.balance).toBe(20)
+      expect(state.ledger.map((e) => e.delta)).toEqual([-2, 2])
+    } finally {
+      mockPayload.create.mockImplementation(origCreate)
+      vi.useRealTimers()
     }
   })
 })

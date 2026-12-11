@@ -36,7 +36,6 @@ import {
 } from '@/board/packs/smart-home/codec'
 import { coverageChanged } from '@/board/packs/smart-home/coverage'
 import {
-  autoGenerateSheetPoints,
   changePointType,
   cloneObjects,
   createArea,
@@ -56,6 +55,7 @@ import {
   isSheetObjStandardized,
   type SheetBackdropMode,
 } from '@/lib/floorplan-backdrop'
+import { FLOORPLAN_SMART_POINTS_DEFAULT_COST } from '@/lib/point-map-smart-vision-core'
 import { registerLeaveGuard } from '@/lib/leave-guard'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import { type ProjectDefaults } from '@/lib/point-map-items'
@@ -127,6 +127,7 @@ export function PointMapEditor({
   plugins,
   aiCopilot = false,
   standardizeCost = FLOORPLAN_STANDARDIZE_DEFAULT_COST,
+  smartPointsCost = FLOORPLAN_SMART_POINTS_DEFAULT_COST,
 }: {
   projectId: string
   projectName: string
@@ -146,6 +147,8 @@ export function PointMapEditor({
   aiCopilot?: boolean
   /** 单次「规范复刻」消耗的积分定额（默认 2） */
   standardizeCost?: number
+  /** 单次「AI 视觉智能生成点位」消耗的积分定额（默认 2，0 为免费） */
+  smartPointsCost?: number
 }) {
   const dwgEnabled = plugins.dwg
   // 上传按钮右侧的下拉菜单：DWG 导入启用时显示
@@ -191,6 +194,9 @@ export function PointMapEditor({
   const [tab, setTab] = useState<PanelTab>(readOnly ? 'summary' : 'devices')
   const [calib, setCalib] = useState<{ sheetId: string; units: number; value: string } | null>(null)
   const [autoGenOpen, setAutoGenOpen] = useState(false)
+  const [smartGenerating, setSmartGenerating] = useState(false)
+  const [smartGenStage, setSmartGenStage] = useState<string | null>(null)
+  const [smartGenError, setSmartGenError] = useState<string | null>(null)
   const [aiStyleOpen, setAiStyleOpen] = useState(false)
   const [standardizeConfirmSheetId, setStandardizeConfirmSheetId] = useState<string | null>(null)
   const [standardizing, setStandardizing] = useState(false)
@@ -798,6 +804,7 @@ export function PointMapEditor({
       return
     }
     if (!ensureStandardizedForAutoGen(activeSheetId)) return
+    setSmartGenError(null)
     setAutoGenOpen(true)
   }, [activeSheetId, ensureStandardizedForAutoGen, readOnly, showToast, snap.sheets.length])
 
@@ -813,43 +820,85 @@ export function PointMapEditor({
     openStandardizeConfirm(candidate.sheetId)
   }, [board, initialFocus?.action, isBlankSheetObj, openStandardizeConfirm, readOnly])
 
-  /** 智能生成点位：覆盖目标图纸上的当前点位，推入 board 历史栈，支持一键撤销 */
-  const runAutoGeneratePoints = useCallback(() => {
-    if (readOnly) return
+  /** 真云端视觉 AI 智能生成点位：调用服务端识图分房与精准布点，推入 board 历史栈支持一键撤销 */
+  const runAutoGeneratePoints = useCallback(async () => {
+    if (readOnly || smartGenerating) return
     const targetSheetId = autoGenScope === 'current' ? activeSheetId : null
     if (!ensureStandardizedForAutoGen(targetSheetId)) return
-    const res = autoGenerateSheetPoints(board.current.current.doc, {
-      sheetId: targetSheetId,
-      includeLighting: autoGenIncludeLighting,
-    })
-    setAutoGenOpen(false)
-    if (!res.addedPoints) {
-      showToast({ body: '当前还没有可生成点位的图纸，请先添加户型图', type: 'error' })
+    setSmartGenError(null)
+    if (dirty && !(await save(true))) {
+      setSmartGenError('生成点位前自动保存当前图纸失败，请先保存后重试')
       return
     }
-    commit(res.doc)
-    setSelection(new Set())
-    showToast({
-      body: (
-        <span>
-          {`已智能生成 ${res.addedPoints} 个点位${res.removedPoints ? `（已覆盖原有 ${res.removedPoints} 个点位）` : ''}${res.addedAreas ? `，并自动划分 ${res.addedAreas} 个房间区域` : ''}`}
-          <span className="mt-0.5 block text-xs opacity-80">
-            可随时点击工具栏「撤销」按钮或按 Ctrl/⌘ + Z 恢复原有点位
+    setSmartGenerating(true)
+    setSmartGenStage('正在调用视觉 AI 识别真实房间与门窗 → 正在按规范排布智能与照明点位…')
+    const stageTimer = setTimeout(() => {
+      setSmartGenStage('视觉 AI 正在结合门窗与家具位置精调全屋智能与无主灯点位，请勿关闭页面…')
+    }, 10_000)
+    try {
+      const res = await fetch(`/api/projects/${projectId}/point-map/smart-generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sheetId: targetSheetId,
+          includeLighting: autoGenIncludeLighting,
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        error?: string
+        addedPoints?: number
+        removedPoints?: number
+        addedAreas?: number
+        roomsCount?: number
+        pointMap?: StoredScene
+        revision?: string
+        savedAt?: string | null
+      }
+      if (!res.ok || !data.ok || !data.pointMap) {
+        throw new Error(data.error ?? 'AI 视觉智能布点失败，请稍后重试')
+      }
+      const nextDoc = decodeScene(data.pointMap)
+      const nextVersion = boardState.current.version + 1
+      commit(nextDoc)
+      setSavedVersion(nextVersion)
+      if (data.revision) sceneRevision.current = data.revision
+      if (data.savedAt) draftBase.current = data.savedAt
+      setSelection(new Set())
+      setAutoGenOpen(false)
+      showToast({
+        body: (
+          <span>
+            {`视觉 AI 已识别 ${data.roomsCount ?? 0} 个真实房间并生成 ${data.addedPoints ?? 0} 个点位${data.removedPoints ? `（已覆盖原有 ${data.removedPoints} 个点位）` : ''}${data.addedAreas ? `，新增 ${data.addedAreas} 个真实房间区域` : ''}`}
+            <span className="mt-0.5 block text-xs opacity-80">
+              可随时点击工具栏「撤销」按钮或按 Ctrl/⌘ + Z 恢复原有点位
+            </span>
           </span>
-        </span>
-      ),
-      endContent: (
-        <Button size="sm" variant="secondary" label="撤销" onClick={() => board.undo()} />
-      ),
-    })
+        ),
+        endContent: (
+          <Button size="sm" variant="secondary" label="撤销" onClick={() => board.undo()} />
+        ),
+      })
+    } catch (error) {
+      setSmartGenError(error instanceof Error ? error.message : 'AI 视觉智能布点失败，请稍后重试')
+    } finally {
+      clearTimeout(stageTimer)
+      setSmartGenerating(false)
+      setSmartGenStage(null)
+    }
   }, [
     readOnly,
+    smartGenerating,
     autoGenScope,
     activeSheetId,
     ensureStandardizedForAutoGen,
+    dirty,
+    save,
+    projectId,
     autoGenIncludeLighting,
-    board,
+    boardState,
     commit,
+    board,
     showToast,
   ])
 
@@ -1760,6 +1809,10 @@ export function PointMapEditor({
         autoGenIncludeLighting={autoGenIncludeLighting}
         setAutoGenIncludeLighting={setAutoGenIncludeLighting}
         activeSheetId={activeSheetId}
+        smartPointsCost={smartPointsCost}
+        smartGenerating={smartGenerating}
+        smartGenStage={smartGenStage}
+        smartGenError={smartGenError}
         runAutoGeneratePoints={runAutoGeneratePoints}
         standardizeConfirmSheetId={standardizeConfirmSheetId}
         standardizing={standardizing}

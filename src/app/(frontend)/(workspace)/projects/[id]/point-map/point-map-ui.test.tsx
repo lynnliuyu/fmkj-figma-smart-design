@@ -547,7 +547,8 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
     }
   })
 
-  it('未完成规范复刻时工具栏「智能生成点位」与 AI generate-points 均拦截并弹出复刻确认，复刻后放行生成且不限手工操作', async () => {
+  it('未完成规范复刻时工具栏「智能生成点位」与 AI generate-points 均拦截并弹出复刻确认，复刻后调用真视觉接口生成且支持撤销与透明报错', async () => {
+    let smartGenShouldFail = false
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.endsWith('/point-map/standardize')) {
@@ -570,6 +571,71 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
             standardizedMediaId: 'std-media-1',
             revision: 'rev-std-2',
             savedAt: '2026-12-07T12:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.endsWith('/point-map/smart-generate')) {
+        if (smartGenShouldFail) {
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              code: 'VISION_FAILED',
+              error: 'AI 视觉智能布点服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
+              refunded: true,
+              refundedCredits: 2,
+            }),
+            { status: 502, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+        const sheetRes = createSheet(
+          { objects: [] },
+          { name: '一层平面', fileId: 'sheet-1', mediaId: 'std-media-1' },
+        )
+        const r1 = createPoint(
+          sheetRes.doc,
+          { symbolId: 'gateway', sizeCm: null, real: false, data: { deviceType: 'gateway' } },
+          { x: 420, y: 300 },
+        )
+        const r2 = createPoint(
+          r1.doc,
+          { symbolId: 'ap-node', sizeCm: null, real: false, data: { deviceType: 'ap-node' } },
+          { x: 540, y: 320 },
+        )
+        const r3 = createPoint(
+          r2.doc,
+          {
+            symbolId: 'curtain-track',
+            sizeCm: null,
+            real: false,
+            data: { deviceType: 'curtain-track' },
+          },
+          { x: 760, y: 260 },
+        )
+        const nextScene = compactScene(encodeDoc(r3.doc), {
+          'sheet-1': {
+            id: 'sheet-1',
+            dataURL: '/api/media/file/std-floor.png',
+            mimeType: 'image/png',
+            created: 1,
+          },
+        })
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            charged: 2,
+            balanceAfter: 196,
+            modelId: 'gemini-4-neon',
+            durationMs: 1200,
+            addedPoints: 3,
+            removedPoints: 2,
+            addedAreas: 2,
+            roomsCount: 2,
+            preservedExistingAreas: false,
+            pointMap: nextScene,
+            revision: 'rev-smart-3',
+            savedAt: '2026-12-11T12:00:00.000Z',
+            notes: null,
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         )
@@ -658,25 +724,45 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
         fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/point-map/standardize')),
       ).toHaveLength(1)
 
-      // 3. 复刻完成后再次点「智能生成点位」：放行打开确认生成点位弹窗并可成功生成点位
+      // 3. 视觉 AI 失败时明确报错且绝不静默套用假 7 房覆盖原 2 个点位
+      smartGenShouldFail = true
       await click(autoGenBtn!)
       expect(
         document.body.querySelector('dialog[open] [data-slot="point-map-confirm-standardize"]'),
       ).toBeNull()
-      const confirmAutoGenBtn = Array.from(
-        document.body.querySelectorAll('dialog[open] button'),
-      ).find((b) => b.textContent?.includes('确认覆盖并生成'))
-      expect(confirmAutoGenBtn).toBeTruthy()
-      await click(confirmAutoGenBtn!)
-      expect(toastMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          body: expect.anything(),
-        }),
-      )
-      // 状态栏点位数已从 2 变为智能生成后的点位数
+      const confirmSmartBtn = document.body.querySelector(
+        'dialog[open] [data-slot="point-map-confirm-smart-generate"]',
+      ) as HTMLButtonElement | null
+      expect(confirmSmartBtn).not.toBeNull()
+      expect(confirmSmartBtn?.textContent).toContain('2 积分')
+      await click(confirmSmartBtn!)
       expect(
-        container.querySelector('[data-slot="point-map-statusbar"]')?.textContent,
-      ).not.toContain('全部 · 2 点位')
+        document.body.querySelector('[data-slot="point-map-smart-gen-error"]')?.textContent,
+      ).toContain('全额退还')
+      expect(container.querySelector('[data-slot="point-map-statusbar"]')?.textContent).toContain(
+        '2 点位',
+      )
+
+      // 4. 视觉 AI 成功时调用服务端接口写入真实点位（2 -> 3 点位），并支持 Ctrl/⌘+Z 一键撤销回到 2 点位
+      smartGenShouldFail = false
+      toastMock.mockClear()
+      await click(confirmSmartBtn!)
+      expect(
+        fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/point-map/smart-generate')),
+      ).toHaveLength(2)
+      expect(container.querySelector('[data-slot="point-map-statusbar"]')?.textContent).toContain(
+        '3 点位',
+      )
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }),
+        )
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(container.querySelector('[data-slot="point-map-statusbar"]')?.textContent).toContain(
+        '2 点位',
+      )
     } finally {
       vi.unstubAllGlobals()
     }

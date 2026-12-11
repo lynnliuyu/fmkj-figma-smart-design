@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { encodeDoc } from '@/board/packs/smart-home/codec'
-import { autoGenerateSheetPoints, createSheet } from '@/board/packs/smart-home/ops'
+import { autoGenerateSheetPoints, createArea, createSheet } from '@/board/packs/smart-home/ops'
 import type { CatalogProduct } from '@/lib/cached-data'
 import {
   buildExpressQuoteDraft,
@@ -68,10 +68,27 @@ describe('express-plan presets, subsystems, need-flow bridge & dual-role quotes'
     expect(normalizeExpressSubsystems(undefined, 'full')).toEqual([...EXPRESS_SUBSYSTEMS])
   })
 
-  it('子系统勾选严格过滤 autoGenerateSheetPoints 生成的点位类型', () => {
+  it('子系统勾选严格过滤 autoGenerateSheetPoints 生成的点位类型，且无手画房间时不伪造假 7 房', () => {
     const base = createSheet({ objects: [] }, { name: '一层平面图', fileId: 'sh-1' })
     const lightOnlySubs = normalizeExpressSubsystems(['wifi', 'switch', 'gateway'], 'light')
-    const res = autoGenerateSheetPoints(base.doc, {
+    // 无房间区域时禁止伪造假 7 房模板
+    const emptyRes = autoGenerateSheetPoints(base.doc, {
+      sheetId: base.obj.sheetId,
+      includeLighting: false,
+      filterDeviceType: (dt) => isDeviceTypeInExpressSubsystems(dt, lightOnlySubs),
+    })
+    expect(emptyRes.addedAreas).toBe(0)
+    expect(emptyRes.addedPoints).toBe(0)
+
+    // 在已有真实房间区域上按子系统过滤布点
+    let docWithRooms = createArea(base.doc, { x: 80, y: 80, w: 460, h: 360 }, 'living', '客厅').doc
+    docWithRooms = createArea(
+      docWithRooms,
+      { x: 560, y: 80, w: 360, h: 360 },
+      'bedroom',
+      '主卧',
+    ).doc
+    const res = autoGenerateSheetPoints(docWithRooms, {
       sheetId: base.obj.sheetId,
       includeLighting: false,
       filterDeviceType: (dt) => isDeviceTypeInExpressSubsystems(dt, lightOnlySubs),
@@ -141,7 +158,14 @@ describe('express-plan presets, subsystems, need-flow bridge & dual-role quotes'
 
   it('双身份报价严格区分：业主含公开参考价 + hasJdLink=/go/p/[id] 且零敏感字段泄露；集成商单价留空为 null 且不带购物跳转', () => {
     const base = createSheet({ objects: [] }, { name: '一层平面图', fileId: 'sh-1' })
-    const gen = autoGenerateSheetPoints(base.doc, {
+    let docWithRooms = createArea(base.doc, { x: 80, y: 80, w: 500, h: 400 }, 'living', '客厅').doc
+    docWithRooms = createArea(
+      docWithRooms,
+      { x: 600, y: 80, w: 380, h: 400 },
+      'bedroom',
+      '主卧',
+    ).doc
+    const gen = autoGenerateSheetPoints(docWithRooms, {
       sheetId: base.obj.sheetId,
       includeLighting: false,
       filterDeviceType: (dt) => isDeviceTypeInExpressSubsystems(dt, ['switch', 'gateway', 'wifi']),

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
 import sharp from 'sharp'
-import { APIError, type Payload } from 'payload'
+import { APIError, type Payload, type PayloadRequest } from 'payload'
 
 import { decodeScene, encodeDoc } from '@/board/packs/smart-home/codec'
-import { autoGenerateSheetPoints } from '@/board/packs/smart-home/ops'
+import type { autoGenerateSheetPoints } from '@/board/packs/smart-home/ops'
 import { relId } from '@/lib/access'
 import { getCatalog, resolveMediaUrl, type CatalogProduct } from '@/lib/cached-data'
 import {
@@ -31,6 +31,7 @@ import {
 import { getPayloadClient } from '@/lib/payload'
 import { canEditProject } from '@/lib/project-access'
 import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
+import { withProjectLock } from '@/lib/project-lock'
 import {
   buildSheetElements,
   compactScene,
@@ -44,6 +45,20 @@ import {
   type SheetSourceGeometry,
   type StoredScene,
 } from '@/lib/point-scene'
+import {
+  applyVisionSmartPlanToDoc,
+  PointMapSmartGenerateError,
+  SMART_POINTS_LIGHTING_TYPES,
+  SMART_POINTS_NON_LIGHTING_TYPES,
+  SMART_POINTS_UNAVAILABLE_MESSAGE,
+} from '@/lib/point-map-smart-vision-core'
+import {
+  createSmartPointsBudget,
+  resolveSmartPointTargetSheets,
+  runVisionSmartPointsForSheet,
+  SMART_POINTS_TOTAL_TIMEOUT_MS,
+  type SmartPointsVisionBudget,
+} from '@/lib/point-map-smart-vision'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import { generateProjectTwin3d } from '@/lib/twin3d-generate'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
@@ -129,7 +144,9 @@ export type ExpressRunnerDeps = {
   standardize?: typeof standardizeProjectFloorplan
   generateTwin3d?: typeof generateProjectTwin3d
   getCatalog?: () => Promise<CatalogProduct[]>
+  /** 仅单测兼容注入；默认走真云端视觉 AI 识图布点（绝不回退假 7 房模板） */
   autoGeneratePoints?: typeof autoGenerateSheetPoints
+  generateVisionPoints?: typeof runVisionSmartPointsForSheet
   assembleTwin3d?: typeof assembleProjectTwinPayload
 }
 
@@ -648,7 +665,8 @@ async function runPipelineFromStep(opts: {
   const standardizeFn = opts.deps?.standardize ?? standardizeProjectFloorplan
   const generateTwinFn = opts.deps?.generateTwin3d ?? generateProjectTwin3d
   const getCatalogFn = opts.deps?.getCatalog ?? getCatalog
-  const autoGenFn = opts.deps?.autoGeneratePoints ?? autoGenerateSheetPoints
+  const customAutoGenFn = opts.deps?.autoGeneratePoints
+  const generateVisionPointsFn = opts.deps?.generateVisionPoints ?? runVisionSmartPointsForSheet
   const standardizeCost = getFloorplanStandardizeCost()
   const twin3dCost = getTwin3dGenerateCost()
 
@@ -773,6 +791,14 @@ async function runPipelineFromStep(opts: {
         },
       })
 
+      let step2Budget: SmartPointsVisionBudget | null = null
+      let createdQuoteId: string | null = null
+      let projectUpdatedWithoutTx = false
+      let originalProjectSnapshot: {
+        pointMap: unknown
+        defaultProducts: unknown
+        finalQuote: unknown
+      } | null = null
       try {
         const projectDoc = (await payload.findByID({
           collection: 'projects',
@@ -780,13 +806,25 @@ async function runPipelineFromStep(opts: {
           depth: 0,
           user,
           overrideAccess: false,
-          select: { name: true, platform: true, pointMap: true, defaultProducts: true },
+          select: {
+            name: true,
+            platform: true,
+            pointMap: true,
+            defaultProducts: true,
+            finalQuote: true,
+          },
         })) as {
           id: string
           name: string
           platform?: string | null
           pointMap?: unknown
           defaultProducts?: unknown
+          finalQuote?: unknown
+        }
+        originalProjectSnapshot = {
+          pointMap: projectDoc.pointMap,
+          defaultProducts: projectDoc.defaultProducts,
+          finalQuote: projectDoc.finalQuote ?? null,
         }
         const { inspected, isStandardized } = inspectExpressFloorplanState(projectDoc.pointMap)
         if (!inspected.hasSheet || !isStandardized || !inspected.sheet) {
@@ -795,11 +833,50 @@ async function runPipelineFromStep(opts: {
 
         const normScene = normalizeScene(projectDoc.pointMap as Partial<StoredScene> | null)
         const boardDoc = decodeScene(normScene)
-        const genResult = autoGenFn(boardDoc, {
-          sheetId: inspected.sheet.id,
-          includeLighting: plan.subsystems.includes('lighting'),
-          filterDeviceType: (dt) => isDeviceTypeInExpressSubsystems(dt, plan.subsystems),
-        })
+        const includeLighting = plan.subsystems.includes('lighting')
+        const filterDeviceType = (dt: string) =>
+          isDeviceTypeInExpressSubsystems(dt, plan.subsystems)
+
+        let genResult: { doc: ReturnType<typeof decodeScene>; addedPoints: number }
+        if (customAutoGenFn) {
+          genResult = customAutoGenFn(boardDoc, {
+            sheetId: inspected.sheet.id,
+            includeLighting,
+            filterDeviceType,
+          })
+        } else {
+          const resolvedSheets = resolveSmartPointTargetSheets(
+            projectDoc.pointMap,
+            inspected.sheet.id,
+          )
+          const targetSheet = resolvedSheets.targets[0]
+          if (!targetSheet || !targetSheet.standardized) {
+            throw new APIError('底图尚未完成规范复刻，禁止执行 AI 点位生成与报价', 400)
+          }
+          const allowedDeviceTypes = (
+            includeLighting
+              ? [...SMART_POINTS_NON_LIGHTING_TYPES, ...SMART_POINTS_LIGHTING_TYPES]
+              : [...SMART_POINTS_NON_LIGHTING_TYPES]
+          ).filter(filterDeviceType)
+          if (!allowedDeviceTypes.length) {
+            throw new APIError('未能生成任何设备点位，请至少勾选 1 个智能化子系统后重试', 400)
+          }
+          step2Budget = createSmartPointsBudget(SMART_POINTS_TOTAL_TIMEOUT_MS)
+          const visionOut = await generateVisionPointsFn({
+            projectId,
+            projectName: projectDoc.name,
+            userId,
+            sheet: targetSheet,
+            boardDoc,
+            includeLighting,
+            allowedDeviceTypes,
+            filterDeviceType,
+            mediaAuthorization: opts.mediaAuthorization,
+            budget: step2Budget,
+          })
+          step2Budget.assertRemaining()
+          genResult = applyVisionSmartPlanToDoc(boardDoc, targetSheet.sheetId, visionOut.plan)
+        }
         if (!genResult.addedPoints) {
           throw new APIError('未能生成任何设备点位，请至少勾选 1 个智能化子系统后重试', 400)
         }
@@ -810,6 +887,7 @@ async function runPipelineFromStep(opts: {
           normScene.appState,
         )
         const catalog = await getCatalogFn()
+        step2Budget?.assertRemaining()
         const { draft, defaults } = buildExpressQuoteDraft({
           role: plan.role,
           projectName: projectDoc.name,
@@ -820,43 +898,91 @@ async function runPipelineFromStep(opts: {
           selectionTier: plan.selectionTier,
         })
 
-        const createdQuote = (await payload.create({
-          collection: 'quotes',
-          data: {
-            title: draft.title,
-            project: projectId,
-            status: 'draft',
-            items: draft.items as never,
-            fees: [],
-            discount: 0,
-            notes: draft.notes,
-          },
-          user,
-          overrideAccess: false,
-          depth: 0,
-        })) as { id: string }
+        const persistStep2 = async (req?: Pick<PayloadRequest, 'transactionID'>) => {
+          step2Budget?.assertRemaining()
+          const createdQuote = (await payload.create({
+            collection: 'quotes',
+            data: {
+              title: draft.title,
+              project: projectId,
+              status: 'draft',
+              items: draft.items as never,
+              fees: [],
+              discount: 0,
+              notes: draft.notes,
+            },
+            user,
+            overrideAccess: false,
+            depth: 0,
+            ...(req ? { req } : {}),
+          })) as { id: string }
 
-        currentMeta = {
-          ...currentMeta,
-          quoteId: String(createdQuote.id),
-          pendingSelectionCount: draft.pendingSelectionCount,
-          steps: { ...currentMeta.steps, pointsAndQuote: 'completed' },
-          updatedAt: new Date().toISOString(),
+          const quoteId = String(createdQuote.id)
+          if (!req) createdQuoteId = quoteId
+          // 创建草稿报价后立即复查总预算，超时则由事务回滚或无事务兜底删除草稿
+          step2Budget?.assertRemaining()
+
+          const nextMeta: PersistedExpressRun = {
+            ...currentMeta,
+            quoteId,
+            pendingSelectionCount: draft.pendingSelectionCount,
+            steps: { ...currentMeta.steps, pointsAndQuote: 'completed' },
+            updatedAt: new Date().toISOString(),
+          }
+          const persistedPointMap = writeExpressRunMetaToScene(nextPointMapRaw, nextMeta)
+          step2Budget?.assertRemaining()
+
+          await payload.update({
+            collection: 'projects',
+            id: projectId,
+            data: {
+              pointMap: persistedPointMap as never,
+              defaultProducts: defaults as never,
+              finalQuote: quoteId,
+            } as never,
+            user,
+            overrideAccess: false,
+            depth: 0,
+            ...(req ? { req } : {}),
+          })
+          if (!req) projectUpdatedWithoutTx = true
+          // 事务提交前最终复查总预算，确保最后一步写超同样完整回滚
+          step2Budget?.assertRemaining()
+          return nextMeta
         }
-        const persistedPointMap = writeExpressRunMetaToScene(nextPointMapRaw, currentMeta)
-        await payload.update({
-          collection: 'projects',
-          id: projectId,
-          data: {
-            pointMap: persistedPointMap as never,
-            defaultProducts: defaults as never,
-            finalQuote: String(createdQuote.id),
-          } as never,
-          user,
-          overrideAccess: false,
-          depth: 0,
-        })
+
+        const hasTransaction = typeof payload.db?.beginTransaction === 'function'
+        currentMeta = hasTransaction
+          ? await withProjectLock(payload, projectId, (req) => persistStep2(req))
+          : await persistStep2()
       } catch (error) {
+        // 无事务/内存替身兜底：若草稿报价或项目在超时/失败前已落盘，立即撤回确保 0 残留
+        if (projectUpdatedWithoutTx && originalProjectSnapshot) {
+          await payload
+            .update({
+              collection: 'projects',
+              id: projectId,
+              data: {
+                pointMap: originalProjectSnapshot.pointMap as never,
+                defaultProducts: originalProjectSnapshot.defaultProducts as never,
+                finalQuote: originalProjectSnapshot.finalQuote as never,
+              } as never,
+              user,
+              overrideAccess: false,
+              depth: 0,
+            })
+            .catch(() => undefined)
+        }
+        if (createdQuoteId && typeof payload.delete === 'function') {
+          await payload
+            .delete({
+              collection: 'quotes',
+              id: createdQuoteId,
+              overrideAccess: true,
+              depth: 0,
+            })
+            .catch(() => undefined)
+        }
         const accessErr = toAccessErrorResponse(error)
         if (accessErr) return accessErr
         const stepRefund =
@@ -864,17 +990,26 @@ async function runPipelineFromStep(opts: {
         if (stepRefund > 0) {
           await refundCredits(payload, userId, stepRefund, '极速方案自动布点报价失败')
         }
+        const safeStepErr =
+          error instanceof PointMapSmartGenerateError
+            ? SMART_POINTS_UNAVAILABLE_MESSAGE
+            : error instanceof APIError
+              ? error.message
+              : '智能布点或生成报价失败'
         await touch({
           status: 'failed',
           failedStep: 'pointsAndQuote',
           retryable: true,
           refundedCredits: currentMeta.refundedCredits + stepRefund,
-          error:
-            (error instanceof Error ? error.message : '智能布点或生成报价失败') +
-            (stepRefund > 0 ? `（已自动退还 ${stepRefund} 积分）` : ''),
+          error: safeStepErr + (stepRefund > 0 ? `（已自动退还 ${stepRefund} 积分）` : ''),
           steps: { ...currentMeta.steps, pointsAndQuote: 'failed' },
         })
-        const status = error instanceof APIError && error.status < 500 ? error.status : 500
+        const status =
+          error instanceof PointMapSmartGenerateError
+            ? error.status
+            : error instanceof APIError && error.status < 500
+              ? error.status
+              : 500
         return {
           status,
           body: {
@@ -884,6 +1019,8 @@ async function runPipelineFromStep(opts: {
             snapshot: await loadSnapshot(),
           },
         }
+      } finally {
+        step2Budget?.dispose()
       }
     }
 

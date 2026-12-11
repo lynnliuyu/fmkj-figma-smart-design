@@ -38,7 +38,11 @@ type Props = {
   autoGenIncludeLighting: boolean
   setAutoGenIncludeLighting: Dispatch<SetStateAction<boolean>>
   activeSheetId: string | null
-  runAutoGeneratePoints: () => void
+  smartPointsCost: number
+  smartGenerating: boolean
+  smartGenStage: string | null
+  smartGenError: string | null
+  runAutoGeneratePoints: () => Promise<void>
   standardizeConfirmSheetId: string | null
   standardizing: boolean
   setStandardizeConfirmSheetId: Dispatch<SetStateAction<string | null>>
@@ -77,6 +81,10 @@ export function PointMapDialogs({
   autoGenIncludeLighting,
   setAutoGenIncludeLighting,
   activeSheetId,
+  smartPointsCost,
+  smartGenerating,
+  smartGenStage,
+  smartGenError,
   runAutoGeneratePoints,
   standardizeConfirmSheetId,
   standardizing,
@@ -254,26 +262,36 @@ export function PointMapDialogs({
         />
       </Dialog>
 
-      <Dialog isOpen={autoGenOpen} onOpenChange={setAutoGenOpen} width={448}>
+      <Dialog
+        isOpen={autoGenOpen}
+        onOpenChange={(open) => {
+          if (!open && !smartGenerating) setAutoGenOpen(false)
+        }}
+        width={464}
+      >
         <Layout
           header={
             <DialogHeader
               title={
                 <span className="flex items-center gap-2">
                   <Sparkles className="size-4 text-primary" />
-                  智能生成点位
+                  {smartPointsCost > 0
+                    ? `AI 视觉智能生成点位（${smartPointsCost} 积分）`
+                    : 'AI 视觉智能生成点位（免费）'}
                 </span>
               }
               subtitle={
                 <>
-                  系统将根据图纸上的房间区域自动配置全屋智能设备与灯光点位。
+                  云端视觉 AI
+                  将读取规范复刻后的高清平面图，精准识别真实房间、门窗与家具位置并按规范排布点位。
                   <strong className="font-medium text-foreground">
-                    注意：此操作会覆盖目标图纸上的当前点位（生成后可随时点击「撤销」或 Ctrl/⌘ + Z
-                    恢复）。
+                    此操作会覆盖目标图纸上的当前点位（生成后可随时点击「撤销」或 Ctrl/⌘ + Z 恢复）。
                   </strong>
                 </>
               }
-              onOpenChange={setAutoGenOpen}
+              onOpenChange={(open) => {
+                if (!open && !smartGenerating) setAutoGenOpen(false)
+              }}
             />
           }
           content={
@@ -286,6 +304,7 @@ export function PointMapDialogs({
                       <Button
                         type="button"
                         size="sm"
+                        isDisabled={smartGenerating}
                         variant={autoGenScope === 'current' ? 'primary' : 'secondary'}
                         onClick={() => setAutoGenScope('current')}
                         label={`当前图纸（${activeSheet?.name ?? '当前层'}）`}
@@ -293,6 +312,7 @@ export function PointMapDialogs({
                       <Button
                         type="button"
                         size="sm"
+                        isDisabled={smartGenerating}
                         variant={autoGenScope === 'all' ? 'primary' : 'secondary'}
                         onClick={() => setAutoGenScope('all')}
                         label={`全部图纸（${snap.sheets.length} 张）`}
@@ -311,12 +331,24 @@ export function PointMapDialogs({
                   <Switch
                     label={'开关'}
                     isLabelHidden
+                    isDisabled={smartGenerating}
                     value={autoGenIncludeLighting}
                     onChange={setAutoGenIncludeLighting}
                   />
                 </div>
 
-                <div className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-muted-foreground">
+                <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-muted-foreground">
+                  <p className="text-foreground">
+                    <strong className="font-medium">费用与兜底承诺：</strong>
+                    {smartPointsCost > 0 ? (
+                      <>
+                        本次消耗 <strong className="text-primary">{smartPointsCost} 积分</strong>
+                        ，视觉识别异常或超时将自动全额退还，绝不静默套用假户型模板。
+                      </>
+                    ) : (
+                      <>当前限时免费（0 积分），视觉识别异常将明确提示，绝不静默套用假户型模板。</>
+                    )}
+                  </p>
                   {(() => {
                     const targetPts =
                       autoGenScope === 'current' && activeSheetId
@@ -327,26 +359,62 @@ export function PointMapDialogs({
                         ? snap.areas.filter((a) => a.sheetId === activeSheetId).length
                         : snap.areas.length
                     return (
-                      <span>
+                      <p>
                         {targetAreas > 0
-                          ? `将按已划分的 ${targetAreas} 个房间区域重新排布点位`
-                          : '当前图纸尚未划分房间区域，将自动生成标准户型房间区域并排布点位'}
+                          ? `将以已手画的 ${targetAreas} 个房间区域作为锚点（严格保留您的区域划分）精准排布点位`
+                          : '当前图纸尚未手画房间区域，视觉 AI 将按图纸真实墙体与功能标注自动识别并划分全部真实房间'}
                         {targetPts > 0 ? `，并覆盖现有的 ${targetPts} 个点位（可撤销）。` : '。'}
-                      </span>
+                      </p>
                     )
                   })()}
                 </div>
+
+                {smartGenerating ? (
+                  <div
+                    data-slot="point-map-smart-gen-status"
+                    className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5 text-foreground"
+                  >
+                    <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
+                    <span>
+                      {smartGenStage ||
+                        '正在调用视觉 AI 识别真实房间与门窗 → 正在按规范排布智能与照明点位…'}
+                    </span>
+                  </div>
+                ) : null}
+
+                {smartGenError ? (
+                  <p
+                    data-slot="point-map-smart-gen-error"
+                    className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive"
+                  >
+                    {smartGenError}
+                  </p>
+                ) : null}
               </div>
             </LayoutContent>
           }
           footer={
             <LayoutFooter hasDivider>
               <div className="flex w-full justify-end gap-2">
-                <Button variant="secondary" onClick={() => setAutoGenOpen(false)} label="取消" />
                 <Button
-                  onClick={runAutoGeneratePoints}
+                  variant="secondary"
+                  isDisabled={smartGenerating}
+                  onClick={() => setAutoGenOpen(false)}
+                  label="取消"
+                />
+                <Button
+                  data-slot="point-map-confirm-smart-generate"
+                  isDisabled={smartGenerating}
+                  isLoading={smartGenerating}
+                  onClick={() => void runAutoGeneratePoints()}
                   icon={<Sparkles />}
-                  label="确认覆盖并生成（可撤销）"
+                  label={
+                    smartGenerating
+                      ? '视觉 AI 布点中…'
+                      : smartPointsCost > 0
+                        ? `确认覆盖并生成（扣 ${smartPointsCost} 积分）`
+                        : '确认覆盖并生成（可撤销）'
+                  }
                 />
               </div>
             </LayoutFooter>
