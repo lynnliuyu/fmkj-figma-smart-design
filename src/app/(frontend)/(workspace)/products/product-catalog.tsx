@@ -14,6 +14,11 @@ import { categoryOf, deviceTypeOf } from '@/lib/device-types'
 import { PRICE_PENDING_LABEL, formatYuan, type ProductView } from '@/lib/product-display'
 import { cn } from '@/lib/utils'
 
+import {
+  DEFAULT_PRODUCT_CARD_SIZE,
+  useProductCardSize,
+  type ProductCardSize,
+} from './product-card-size'
 import { ProductDetailDrawer } from './product-detail-drawer'
 
 /**
@@ -39,6 +44,7 @@ export function ProductCatalog({
   isAdmin?: boolean
 }) {
   const { activeRightPanel, setActiveRightPanel } = useWorkspaceChrome()
+  const [cardSize] = useProductCardSize()
   const [openId, setOpenId] = useState<string | null>(null)
   // 保存成功后覆盖单个产品：抽屉关闭前列表立刻反映新价格，不必等整页刷新。
   const [patched, setPatched] = useState<Record<string, CatalogProduct>>({})
@@ -73,7 +79,12 @@ export function ProductCatalog({
       {view === 'list' ? (
         <ProductListView items={items} showStatus={showStatus} onOpen={openDetail} />
       ) : (
-        <ProductGalleryView items={items} showStatus={showStatus} onOpen={openDetail} />
+        <ProductGalleryView
+          items={items}
+          showStatus={showStatus}
+          onOpen={openDetail}
+          cardSize={cardSize}
+        />
       )}
       <ProductDetailDrawer
         product={selected}
@@ -86,15 +97,23 @@ export function ProductCatalog({
   )
 }
 
-const compactPlatforms = (platforms: string[]) => {
-  const shown = platforms.slice(0, 3)
+const compactPlatforms = (platforms: string[], max = 3) => {
+  const shown = platforms.slice(0, max)
   const rest = platforms.length - shown.length
   return { shown, rest }
 }
 
-function PlatformChips({ platforms, className }: { platforms: string[]; className?: string }) {
+function PlatformChips({
+  platforms,
+  max = 3,
+  className,
+}: {
+  platforms: string[]
+  max?: number
+  className?: string
+}) {
   if (!platforms.length) return null
-  const { shown, rest } = compactPlatforms(platforms)
+  const { shown, rest } = compactPlatforms(platforms, max)
   return (
     <span className={cn('flex min-w-0 flex-wrap gap-1', className)}>
       {shown.map((p) => (
@@ -114,18 +133,36 @@ function PlatformChips({ platforms, className }: { platforms: string[]; classNam
   )
 }
 
-function PriceLine({ product, size = 'sm' }: { product: CatalogProduct; size?: 'sm' | 'lg' }) {
+function PriceLine({
+  product,
+  size = 'sm',
+  showMarket = true,
+}: {
+  product: CatalogProduct
+  size?: 'xs' | 'sm' | 'lg'
+  showMarket?: boolean
+}) {
   // price = 0 是「还没定价」而不是「不要钱」：按待查价处理，别把 ¥0 印给客户看
   const price = formatYuan(product.price > 0 ? product.price : null)
-  const market = formatYuan(product.marketPrice)
+  const market = showMarket ? formatYuan(product.marketPrice) : null
   return (
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
       {price ? (
-        <span className={cn('font-semibold tabular-nums', size === 'lg' ? 'text-base' : 'text-sm')}>
+        <span
+          className={cn(
+            'font-semibold tabular-nums',
+            size === 'lg' ? 'text-base' : size === 'xs' ? 'text-xs' : 'text-sm',
+          )}
+        >
           {price}
         </span>
       ) : (
-        <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+        <span
+          className={cn(
+            'rounded-full bg-muted px-1.5 py-0.5 font-medium text-muted-foreground',
+            size === 'xs' ? 'text-[10px]' : 'text-[11px]',
+          )}
+        >
           {PRICE_PENDING_LABEL}
         </span>
       )}
@@ -136,17 +173,38 @@ function PriceLine({ product, size = 'sm' }: { product: CatalogProduct; size?: '
   )
 }
 
+export const PRODUCT_GALLERY_GRID_CLASSES: Record<ProductCardSize, string> = {
+  sm: 'grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6',
+  md: 'grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4',
+  lg: 'grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3',
+}
+
+const GALLERY_IMAGE_SIZES: Record<ProductCardSize, string> = {
+  sm: '(min-width: 1280px) 15vw, (min-width: 1024px) 19vw, (min-width: 768px) 24vw, 46vw',
+  md: '(min-width: 1024px) 23vw, (min-width: 640px) 31vw, 46vw',
+  lg: '(min-width: 1024px) 30vw, (min-width: 640px) 46vw, 94vw',
+}
+
 export function ProductGalleryView({
   items,
   showStatus,
   onOpen,
+  cardSize = DEFAULT_PRODUCT_CARD_SIZE,
 }: {
   items: CatalogProduct[]
   showStatus: boolean
   onOpen: (id: string) => void
+  cardSize?: ProductCardSize
 }) {
+  const isCompact = cardSize === 'sm'
+  const isLarge = cardSize === 'lg'
+
   return (
-    <ul className="product-gallery-grid grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+    <ul
+      data-slot="product-gallery-grid"
+      data-card-size={cardSize}
+      className={cn('grid', PRODUCT_GALLERY_GRID_CLASSES[cardSize])}
+    >
       {items.map((p) => {
         const type = deviceTypeOf(p.deviceType)
         const category = categoryOf(type?.category)
@@ -154,8 +212,10 @@ export function ProductGalleryView({
           <li key={p.id} className="min-w-0">
             <div
               data-slot="product-gallery-card"
+              data-card-size={cardSize}
               className={cn(
-                'group flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl border-0 bg-card shadow-xs ring-1 ring-border',
+                'group flex h-full w-full min-w-0 flex-col overflow-hidden border-0 bg-card shadow-xs ring-1 ring-border',
+                isCompact ? 'rounded-xl' : 'rounded-2xl',
                 'transition-[box-shadow,transform] duration-200 ease-out-quart hover:shadow-md motion-safe:hover:-translate-y-0.5',
                 'has-[button:focus-visible]:ring-3 has-[button:focus-visible]:ring-ring/35',
               )}
@@ -168,7 +228,8 @@ export function ProductGalleryView({
               >
                 <span
                   className={cn(
-                    'relative block aspect-[4/3] w-full overflow-hidden',
+                    'relative block w-full overflow-hidden',
+                    isCompact ? 'aspect-[5/4]' : 'aspect-[4/3]',
                     p.image ? 'bg-white' : 'bg-muted/50',
                   )}
                 >
@@ -178,17 +239,22 @@ export function ProductGalleryView({
                       alt={p.image.alt || p.name}
                       fill
                       loading="lazy"
-                      sizes="(min-width: 1280px) 22vw, (min-width: 1024px) 30vw, 46vw"
-                      className="object-contain p-3 transition-transform duration-200 ease-out-quart group-hover:scale-[1.03]"
+                      sizes={GALLERY_IMAGE_SIZES[cardSize]}
+                      className={cn(
+                        'object-contain transition-transform duration-200 ease-out-quart group-hover:scale-[1.03]',
+                        isCompact ? 'p-2' : isLarge ? 'p-4' : 'p-3',
+                      )}
                     />
                   ) : (
                     <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-muted-foreground">
-                      <ImageIcon className="size-5" aria-hidden />
-                      <span className="text-[11px]">缺主图</span>
+                      <ImageIcon className={isCompact ? 'size-4' : 'size-5'} aria-hidden />
+                      <span className={isCompact ? 'text-[10px]' : 'text-[11px]'}>缺主图</span>
                     </span>
                   )}
                   {showStatus ? (
-                    <span className="absolute top-2 left-2">
+                    <span
+                      className={cn('absolute', isCompact ? 'top-1.5 left-1.5' : 'top-2 left-2')}
+                    >
                       <Badge
                         variant="neutral"
                         label={p.status === 'inactive' ? '已下架' : '在售'}
@@ -197,37 +263,86 @@ export function ProductGalleryView({
                   ) : null}
                 </span>
 
-                <span className="flex w-full min-w-0 flex-1 flex-col gap-1.5 px-3 pt-3">
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm font-medium text-foreground" title={p.name}>
+                <span
+                  className={cn(
+                    'flex w-full min-w-0 flex-1 flex-col',
+                    isCompact
+                      ? 'gap-1 px-2.5 pt-2'
+                      : isLarge
+                        ? 'gap-2 px-4 pt-3.5'
+                        : 'gap-1.5 px-3 pt-2.5',
+                  )}
+                >
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span
+                      className={cn(
+                        'text-foreground',
+                        isCompact
+                          ? 'line-clamp-2 text-xs leading-snug font-medium'
+                          : isLarge
+                            ? 'truncate text-base font-semibold'
+                            : 'truncate text-sm font-medium',
+                      )}
+                      title={p.name}
+                    >
                       {p.name}
                     </span>
-                    <span className="truncate text-[11px] text-muted-foreground">
-                      {p.shortName ? `${p.shortName} · ${p.sku}` : p.sku}
-                    </span>
+                    {!isCompact ? (
+                      <span
+                        className={cn(
+                          'truncate text-muted-foreground',
+                          isLarge ? 'text-xs' : 'text-[11px]',
+                        )}
+                      >
+                        {p.shortName ? `${p.shortName} · ${p.sku}` : p.sku}
+                      </span>
+                    ) : null}
                   </span>
 
-                  <span className="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
+                  <span
+                    className={cn(
+                      'flex min-w-0 items-center text-muted-foreground',
+                      isCompact ? 'gap-1.5 text-[10px]' : 'gap-2 text-[11px]',
+                    )}
+                  >
                     {p.brand ? (
-                      <span className="truncate rounded bg-muted px-1.5 py-0.5">
+                      <span className="max-w-[50%] truncate rounded bg-muted px-1.5 py-0.5">
                         {p.brand.name}
                       </span>
                     ) : null}
                     <span className="flex min-w-0 items-center gap-1">
-                      <span className="size-3 shrink-0" style={{ color: category?.color }}>
+                      <span
+                        className={cn('shrink-0', isCompact ? 'size-2.5' : 'size-3')}
+                        style={{ color: category?.color }}
+                      >
                         <DeviceSymbol type={p.deviceType} />
                       </span>
-                      <span className="truncate">{type?.name ?? '设备类型待补'}</span>
+                      <span className="truncate">{type?.name ?? '待分类'}</span>
                     </span>
                   </span>
 
-                  <PlatformChips platforms={p.platforms} />
+                  {!isCompact ? (
+                    <PlatformChips platforms={p.platforms} max={isLarge ? 3 : 2} />
+                  ) : null}
                 </span>
               </button>
 
-              <div className="mt-auto flex items-center justify-between gap-2 px-3 pt-2 pb-3">
+              <div
+                className={cn(
+                  'mt-auto flex items-center justify-between gap-1.5',
+                  isCompact
+                    ? 'px-2.5 pt-1.5 pb-2.5'
+                    : isLarge
+                      ? 'px-4 pt-2.5 pb-4'
+                      : 'px-3 pt-2 pb-3',
+                )}
+              >
                 <div className="min-w-0">
-                  <PriceLine product={p} />
+                  <PriceLine
+                    product={p}
+                    size={isCompact ? 'xs' : isLarge ? 'lg' : 'sm'}
+                    showMarket={!isCompact}
+                  />
                 </div>
                 {p.hasJdLink === true ? (
                   <JdLinkButton productId={p.id} productName={p.name} />

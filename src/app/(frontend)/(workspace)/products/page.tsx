@@ -34,6 +34,7 @@ import { cn } from '@/lib/utils'
 import { redirectToLogin } from '@/lib/login-redirect'
 import { isPlatformOperator } from '@/lib/platform-operator'
 
+import { ProductCardSizeToggle } from './product-card-size'
 import { ProductCatalog } from './product-catalog'
 import { SortToggle } from './sort-toggle'
 
@@ -247,8 +248,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         }
       />
 
-      {/* 顶部收敛筛选区：Apple 分组白卡 + 轻柔发丝边界，菜单用 Liquid Glass */}
-      <div className="flex flex-col gap-3 rounded-2xl border-0 bg-card p-4 shadow-xs ring-1 ring-border">
+      {/* 顶部收敛筛选区：轻盈紧凑两行排布，搜索/筛选/视图/卡片尺寸一步直达 */}
+      <div className="flex flex-col gap-2.5 rounded-2xl border-0 bg-card p-3 shadow-xs ring-1 ring-border sm:p-3.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {seg(STATUSES, f.status, 'status', '销售状态')}
           <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1.5">
@@ -396,6 +397,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 )
               })}
             </nav>
+            <ProductCardSizeToggle view={view} />
             <SortToggle
               items={SORTS.map((it) => ({
                 value: it.value,
@@ -407,7 +409,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           </div>
         </div>
 
-        <div className="flex min-w-0 items-center gap-2 border-t border-border/50 pt-3">
+        <div className="flex min-w-0 items-center gap-2 border-t border-border/50 pt-2.5">
           <FilterTabs
             label="设备大类"
             className="sm:overflow-visible"

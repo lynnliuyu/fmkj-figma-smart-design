@@ -37,8 +37,13 @@ export default function TemplateCenterPage() {
 
       {/* 方案模板 */}
       <section className="flex flex-col gap-4">
-        <div>
-          <h2 className="text-base font-semibold">方案模板</h2>
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-base font-semibold tracking-[-0.01em]">方案模板</h2>
+          {ownerTemplates.length ? (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              业主方案 · {ownerTemplates.length} 套
+            </span>
+          ) : null}
         </div>
         {ownerTemplates.length === 0 && constructionTemplates.length === 0 ? (
           <EmptyState
@@ -47,23 +52,28 @@ export default function TemplateCenterPage() {
           />
         ) : (
           <>
-            {/* 业主方案：带真实封面缩略图。原来这里是纯文字卡片，
-                用户看不出「墨金 / 原木 / 海盐」的视觉差别。 */}
             {ownerTemplates.length ? (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {ownerTemplates.map((t) => (
-                  <TemplateCard key={t.value} t={t} thumb={gallery.thumbs[t.value]} />
+                  <TemplateCard key={t.value} t={t} thumb={gallery.thumbs[t.value]} compact />
                 ))}
               </div>
             ) : null}
 
             {/* 施工交底：不含价格的 A4 横版，和业主方案分开列。 */}
             {constructionTemplates.length ? (
-              <div className="mt-2 flex flex-col gap-3">
-                <h3 className="text-sm font-medium text-muted-foreground">施工交底（不含价格）</h3>
-                <div className="grid gap-4 sm:grid-cols-2">
+              <div className="mt-1 flex flex-col gap-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-sm font-medium text-muted-foreground">
+                    施工交底（不含价格）
+                  </h3>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {constructionTemplates.length} 套
+                  </span>
+                </div>
+                <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {constructionTemplates.map((t) => (
-                    <TemplateCard key={t.value} t={t} thumb={gallery.thumbs[t.value]} />
+                    <TemplateCard key={t.value} t={t} thumb={gallery.thumbs[t.value]} compact />
                   ))}
                 </div>
               </div>
@@ -72,47 +82,48 @@ export default function TemplateCenterPage() {
         )}
       </section>
 
-      {/* 点位图显示方案 */}
-      <div className="flex items-center justify-between rounded-2xl bg-card px-5 py-3.5 text-sm shadow-xs ring-1 ring-border">
-        <span className="font-medium text-foreground">点位图显示</span>
-        <span className="text-muted-foreground">在项目点位图页「显示设置」切换</span>
-      </div>
-
       {/* 文档风格 */}
-      <section className="flex flex-col gap-4">
-        <div>
-          <h2 className="text-base font-semibold tracking-[-0.01em]">文档风格</h2>
-          <p className="mt-1 text-sm text-muted-foreground">报价单与合同共用同一套文档风格。</p>
+      <section className="flex flex-col gap-3.5 border-t border-border/60 pt-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold tracking-[-0.01em]">文档风格</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              报价单与方案书统一采用以下文档风格。
+            </p>
+          </div>
+          {docStyles.length ? (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {docStyles.length} 套
+            </span>
+          ) : null}
         </div>
         {docStyles.length === 0 ? (
           <EmptyState title="还没有可用的文档风格" />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {docStyles.map((s) => (
               <div
                 key={s.id}
                 className="group flex flex-col overflow-hidden rounded-2xl border-0 bg-card shadow-xs ring-1 ring-border transition-shadow hover:shadow-md"
               >
-                {/* 真实样张：同一份报价内容在不同风格下的排版，用户能直接比字体与留白。
-                    只有色块看不出差别——原来那样用户选不出来。 */}
                 <div className="relative aspect-[4/3] overflow-hidden border-b border-border/50 bg-muted/35">
                   <Image
                     src={`/doc-styles/style-${s.id}.webp`}
                     alt={`${s.name} 文档风格样张`}
                     fill
-                    sizes="(min-width: 1024px) 360px, (min-width: 640px) 45vw, 92vw"
+                    sizes="(min-width: 1280px) 23vw, (min-width: 1024px) 30vw, (min-width: 640px) 45vw, 92vw"
                     className="object-cover object-top transition-transform duration-300 group-hover:scale-[1.02]"
                   />
                 </div>
-                <div className="flex flex-1 flex-col gap-2 p-4">
+                <div className="flex flex-1 flex-col gap-1.5 p-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-base font-semibold tracking-tight">{s.name}</h3>
-                    <div className="flex gap-1">
+                    <h3 className="truncate text-sm font-semibold tracking-tight">{s.name}</h3>
+                    <div className="flex shrink-0 gap-1">
                       {[s.colors.paper, s.colors.ink, s.colors.muted, s.colors.accent].map(
                         (c, i) => (
                           <span
                             key={`${s.id}-${i}`}
-                            className="size-4 rounded-full ring-1 ring-border"
+                            className="size-3.5 rounded-full ring-1 ring-border"
                             style={{ backgroundColor: c }}
                             aria-label={`色值 ${c}`}
                           />
@@ -120,7 +131,9 @@ export default function TemplateCenterPage() {
                       )}
                     </div>
                   </div>
-                  <p className="text-sm leading-relaxed text-muted-foreground">{s.description}</p>
+                  <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                    {s.description}
+                  </p>
                 </div>
               </div>
             ))}
