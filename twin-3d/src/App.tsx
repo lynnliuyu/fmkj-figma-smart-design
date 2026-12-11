@@ -34,6 +34,11 @@ import type {
   SmartSceneId,
 } from './smart/smartHomeTypes';
 import { AssetFxLab } from './viewer/AssetFxLab';
+import { DeviceShowcaseModal } from './viewer/DeviceShowcaseModal';
+import {
+  resolveDeviceShowcaseSnapshot,
+  type DeviceShowcaseSource,
+} from './viewer/deviceShowcaseState';
 import {
   FloorPlanViewport,
   type FocusTargetMm,
@@ -240,6 +245,7 @@ export const App: React.FC = () => {
   const lastVisualFlagsSeqRef = useRef<number>(0);
   const [selectedItem, setSelectedItem] = useState<ResolvedItem | null>(null);
   const [selectedSmartDevice, setSelectedSmartDevice] = useState<SelectedSmartDevice | null>(null);
+  const [showcaseSource, setShowcaseSource] = useState<DeviceShowcaseSource | null>(null);
   const [itemColorOverrides, setItemColorOverrides] = useState<Record<string, string>>({});
   const [focusPointMm, setFocusPointMm] = useState<FocusTargetMm | null>(null);
   const [smartCollapsed, setSmartCollapsed] = useState(() => urlConfig.embedMode === 'design');
@@ -275,6 +281,7 @@ export const App: React.FC = () => {
         e.preventDefault();
         setSelectedItem(null);
         setSelectedSmartDevice(null);
+        setShowcaseSource(null);
         setFocusPointMm(null);
         setMorphDurationSec(undefined);
         setViewDimension((prev) => (prev === '3d' ? '2d' : '3d'));
@@ -346,6 +353,7 @@ export const App: React.FC = () => {
       setCinemaCamera: (preset: CinemaCameraPresetId) => {
         setSelectedItem(null);
         setSelectedSmartDevice(null);
+        setShowcaseSource(null);
         setFocusPointMm(null);
         engine.setCinemaCameraPreset(preset);
       },
@@ -398,6 +406,7 @@ export const App: React.FC = () => {
     lastViewModeReqSeqRef.current = req.seq;
     setSelectedItem(null);
     setSelectedSmartDevice(null);
+    setShowcaseSource(null);
     setFocusPointMm(null);
     setMorphDurationSec(req.durationSec);
     setViewDimension((prev) => {
@@ -518,6 +527,8 @@ export const App: React.FC = () => {
     const target = plans.find((p) => p.meta.id === id);
     if (!target) return;
     setSelectedItem(null);
+    setSelectedSmartDevice(null);
+    setShowcaseSource(null);
     setFocusPointMm(null);
     engine.loadFloorPlan(target, { initialScene: 'home' });
   };
@@ -533,6 +544,8 @@ export const App: React.FC = () => {
       return [spec, ...prev];
     });
     setSelectedItem(null);
+    setSelectedSmartDevice(null);
+    setShowcaseSource(null);
     setFocusPointMm(null);
     engine.loadFloorPlan(spec, { initialScene: 'home' });
   };
@@ -734,6 +747,54 @@ export const App: React.FC = () => {
             active: !ch.charging,
           });
         }
+        return;
+      }
+      if (aid === 'car_sedan') {
+        const veh = smartState.vehicles.find((v) => v.itemId === item.spec.id);
+        const ch = veh
+          ? smartState.evChargers.find((c) => c.bayIndex === veh.bayIndex)
+          : undefined;
+        if (veh) {
+          engine.notifyDeviceToggled({
+            category: 'vehicle',
+            entityId: veh.id,
+            label: veh.name,
+            actionText: ch?.charging
+              ? `${veh.name} · 正在 ${ch.powerKw || ch.ratedKw || 11}kW 充电中`
+              : `${veh.name} · 已在车位 0${veh.bayIndex} 停稳就绪`,
+            active: Boolean(ch?.charging || veh.headlightsOn || veh.cabinPrecondition !== 'off'),
+          });
+        }
+        return;
+      }
+      if (aid === 'smart_camera') {
+        const cam =
+          smartState.security.cameras.find((c) => c.itemId === item.spec.id) ??
+          smartState.security.cameras.find((c) => c.roomId === item.spec.roomId) ??
+          smartState.security.cameras[0];
+        if (cam) {
+          const nextOn = !cam.on;
+          dispatchIfAllowed({ type: 'security.camera', id: cam.id, on: nextOn });
+          engine.notifyDeviceToggled({
+            category: 'lock_door_window',
+            entityId: cam.id,
+            label: cam.name,
+            actionText: nextOn ? `${cam.name}已开启扇形巡检扫描` : `${cam.name}已切至隐私休眠`,
+            active: nextOn,
+          });
+        }
+        return;
+      }
+      if (aid === 'smart_speaker') {
+        const label = item.spec.label ?? item.asset.nameZh;
+        engine.notifyDeviceToggled({
+          category: 'switch_panel',
+          entityId: item.spec.id,
+          label,
+          actionText: `${label}已唤醒 · 音乐律动与全屋语音中枢在线`,
+          active: true,
+        });
+        return;
       }
     }
 
@@ -879,6 +940,60 @@ export const App: React.FC = () => {
           }
         }
       }
+      if (device.kind === 'garage_door') {
+        const gd =
+          smartState.garageDoors.find(
+            (d) => d.id === device.entityId || d.openingId === device.entityId
+          ) ?? smartState.garageDoors[0];
+        if (gd) {
+          const nextOpenPct = gd.openPercent > 50 ? 0 : 100;
+          handleChangeGarageDoor(gd.id, nextOpenPct);
+          engine.notifyDeviceToggled({
+            category: 'garage_door',
+            entityId: gd.id,
+            label: gd.name,
+            actionText: `${gd.name}${nextOpenPct > 50 ? '已升起开启' : '已安全关闭'}`,
+            active: nextOpenPct > 50,
+          });
+          return;
+        }
+      }
+      if (device.kind === 'camera') {
+        const cam =
+          smartState.security.cameras.find(
+            (c) => c.id === device.entityId || (device.itemId && c.itemId === device.itemId)
+          ) ?? smartState.security.cameras[0];
+        if (cam) {
+          const nextOn = !cam.on;
+          dispatchIfAllowed({ type: 'security.camera', id: cam.id, on: nextOn });
+          engine.notifyDeviceToggled({
+            category: 'lock_door_window',
+            entityId: cam.id,
+            label: cam.name,
+            actionText: nextOn ? `${cam.name}已开启扇形巡检扫描` : `${cam.name}已切至隐私休眠`,
+            active: nextOn,
+          });
+          return;
+        }
+      }
+      if (device.kind === 'floor_heating') {
+        const zone =
+          smartState.floorHeating.find(
+            (f) => f.id === device.entityId || f.roomId === device.entityId
+          ) ?? smartState.floorHeating[0];
+        if (zone) {
+          const nextOn = !zone.on;
+          dispatchIfAllowed({ type: 'floor_heating', id: zone.id, on: nextOn });
+          engine.notifyDeviceToggled({
+            category: 'ac',
+            entityId: zone.id,
+            label: zone.name,
+            actionText: nextOn ? `${zone.name}已开启 · 暖流升腾中` : `${zone.name}已关闭`,
+            active: nextOn,
+          });
+          return;
+        }
+      }
     }
 
     setSelectedSmartDevice(device);
@@ -923,6 +1038,7 @@ export const App: React.FC = () => {
   const handleCinemaCameraPreset = (preset: CinemaCameraPresetId) => {
     setSelectedItem(null);
     setSelectedSmartDevice(null);
+    setShowcaseSource(null);
     setFocusPointMm(null);
     engine.setCinemaCameraPreset(preset);
   };
@@ -1255,6 +1371,63 @@ export const App: React.FC = () => {
     heroWakeRef.current = wakeFn;
   }, []);
 
+  // 仅当用户在 3D 视口内手动点击设备时打开/原位切换「设备 3D 特写橱窗」；自动演进/情景切换/剧本回放绝不自动弹窗
+  const handleViewportManualSelectItem = (item: ResolvedItem | null) => {
+    if (!item) {
+      setShowcaseSource(null);
+    } else {
+      const matchedCam =
+        item.asset.id === 'smart_camera'
+          ? smartState.security.cameras.find((c) => c.itemId === item.spec.id)
+          : undefined;
+      if (matchedCam) {
+        setShowcaseSource({
+          source: 'smart_device',
+          device: { kind: 'camera', entityId: matchedCam.id, itemId: item.spec.id },
+        });
+      } else {
+        setShowcaseSource({ source: 'item', itemId: item.spec.id });
+      }
+    }
+    handleSelectItem(item);
+  };
+
+  const handleViewportManualSelectSmartDevice = (device: SelectedSmartDevice | null) => {
+    if (device) {
+      setShowcaseSource({ source: 'smart_device', device });
+    }
+    handleSelectSmartDevice(device);
+  };
+
+  const showcaseSnapshot = useMemo(
+    () =>
+      showcaseSource
+        ? resolveDeviceShowcaseSnapshot(showcaseSource, compiled, smartState, {
+            readOnly: isReadOnlyShare,
+          })
+        : null,
+    [showcaseSource, compiled, smartState, isReadOnlyShare]
+  );
+
+  const handleCloseShowcase = useCallback(() => {
+    setShowcaseSource(null);
+    setSelectedItem(null);
+    setSelectedSmartDevice(null);
+    engine.notifyItemSelected(null, null, null);
+  }, [engine]);
+
+  const handleToggleShowcaseDevice = () => {
+    if (!showcaseSnapshot?.togglePlan || !showcaseSnapshot.canToggle) return;
+    for (const cmd of showcaseSnapshot.togglePlan.commands) {
+      if (cmd.type === 'garage_door') {
+        handleChangeGarageDoor(cmd.id, cmd.openPercent);
+      } else {
+        dispatchIfAllowed(cmd);
+      }
+    }
+    engine.notifyDeviceToggled(showcaseSnapshot.togglePlan.notification);
+  };
+
   if (assetLabOpen) {
     return (
       <AssetFxLab
@@ -1298,8 +1471,8 @@ export const App: React.FC = () => {
         selectedSmartDevice={selectedSmartDevice}
         itemColorOverrides={itemColorOverrides}
         focusPointMm={focusPointMm}
-        onSelectItem={handleSelectItem}
-        onSelectSmartDevice={handleSelectSmartDevice}
+        onSelectItem={handleViewportManualSelectItem}
+        onSelectSmartDevice={handleViewportManualSelectSmartDevice}
         onSelectRoom={handleSelectRoom}
         viewDimension={viewDimension}
         onViewDimensionChange={(nextDim) => {
@@ -1407,6 +1580,7 @@ export const App: React.FC = () => {
         selectedItemColor={selectedItem ? (itemColorOverrides[selectedItem.spec.id] ?? null) : null}
         onChangeItemColor={handleChangeItemColor}
         onClearSelection={() => {
+          setShowcaseSource(null);
           handleSelectItem(null);
           handleSelectSmartDevice(null);
         }}
@@ -1447,6 +1621,7 @@ export const App: React.FC = () => {
         onViewDimensionChange={(nextDim) => {
           setSelectedItem(null);
           setSelectedSmartDevice(null);
+          setShowcaseSource(null);
           setFocusPointMm(null);
           setMorphDurationSec(undefined);
           setViewDimension(nextDim);
@@ -1455,6 +1630,7 @@ export const App: React.FC = () => {
         onReplayMorph={() => {
           setSelectedItem(null);
           setSelectedSmartDevice(null);
+          setShowcaseSource(null);
           setFocusPointMm(null);
           setMorphDurationSec(undefined);
           setViewDimension('3d');
@@ -1470,6 +1646,14 @@ export const App: React.FC = () => {
           }
         }}
       />
+      )}
+
+      {showcaseSnapshot && (
+        <DeviceShowcaseModal
+          snapshot={showcaseSnapshot}
+          onToggleDevice={handleToggleShowcaseDevice}
+          onClose={handleCloseShowcase}
+        />
       )}
     </div>
   );

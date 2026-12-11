@@ -850,9 +850,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (built) {
         // 门扇与可开启窗扇支持 3D 直接点击交互
         pickables.push(...built.getOpeningPickables());
-        // 仅允许智能设备/照明/暖通/安防/家电/强弱电点位被射线拾取，家具软装（床/桌/椅/沙发/柜子/摆件）不可点击
-        for (const { group } of built.itemGroups.values()) {
-          if (group.visible && group.userData?.interactiveDevice === true) {
+        // 仅允许智能设备/照明/暖通/安防/家电/强弱电点位及已绑定的「人·车·家」新能源车辆被射线拾取，家具软装不可点击
+        const linkedVehicles = stateRef.current.smartState.vehicles;
+        for (const { group, resolved } of built.itemGroups.values()) {
+          const isLinkedVehicle =
+            resolved.asset.id === 'car_sedan' &&
+            linkedVehicles.some((v) => v.itemId === resolved.spec.id);
+          if (group.visible && (group.userData?.interactiveDevice === true || isLinkedVehicle)) {
             pickables.push(group);
           }
         }
@@ -913,12 +917,18 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           }
           if (
             cur.userData?.selectableType === 'item' &&
-            cur.userData.interactiveDevice === true &&
             cur.userData.itemId &&
             built
           ) {
             const entry = built.itemGroups.get(cur.userData.itemId as string);
-            if (entry && entry.group.visible) {
+            const isLinkedVehicle =
+              entry?.resolved.asset.id === 'car_sedan' &&
+              stateRef.current.smartState.vehicles.some((v) => v.itemId === entry.resolved.spec.id);
+            if (
+              entry &&
+              entry.group.visible &&
+              (cur.userData.interactiveDevice === true || isLinkedVehicle)
+            ) {
               return { kind: 'item' as const, resolved: entry.resolved };
             }
           }
@@ -946,6 +956,17 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const built = builtRef.current;
       const smartFx = smartEffectsRef.current;
       if (target.kind === 'item') {
+        if (target.resolved.asset.id === 'car_sedan') {
+          const veh = stateRef.current.smartState.vehicles.find(
+            (v) => v.itemId === target.resolved.spec.id
+          );
+          return {
+            hostObj: built?.itemGroups.get(target.resolved.spec.id)?.group ?? null,
+            accentColor: 0x22e5a8,
+            title: veh ? `${veh.name}` : target.resolved.spec.label || target.resolved.asset.nameZh,
+            hint: '点击打开 3D 车家特写与充能联动',
+          };
+        }
         const fxSpec = target.resolved.asset.poweredFx ?? getPoweredFxSpec(target.resolved.asset.id);
         return {
           hostObj: built?.itemGroups.get(target.resolved.spec.id)?.group ?? null,
@@ -1002,6 +1023,39 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           accentColor: ac?.mode === 'heat' ? 0xfb923c : 0x38bdf8,
           title: ac?.name ?? '智能空调',
           hint: ac?.on ? '点击关闭空调送风' : '点击开启空调送风',
+        };
+      }
+      if (kind === 'garage_door') {
+        const gd =
+          curSmart.garageDoors.find((d) => d.id === entityId || d.openingId === entityId) ??
+          curSmart.garageDoors[0];
+        return {
+          hostObj,
+          accentColor: 0x22e5a8,
+          title: gd?.name ?? '电动卷帘车库门',
+          hint: gd && gd.openPercent > 50 ? '点击关闭车库门' : '点击升起车库门',
+        };
+      }
+      if (kind === 'camera') {
+        const cam =
+          curSmart.security.cameras.find((c) => c.id === entityId || (itemId && c.itemId === itemId)) ??
+          curSmart.security.cameras[0];
+        return {
+          hostObj,
+          accentColor: 0x22e5a8,
+          title: cam?.name ?? '智能安防摄像头',
+          hint: cam?.on ? '点击切换隐私休眠并查看特写' : '点击开启扇形巡检扫描',
+        };
+      }
+      if (kind === 'floor_heating') {
+        const fh =
+          curSmart.floorHeating.find((f) => f.id === entityId || f.roomId === entityId) ??
+          curSmart.floorHeating[0];
+        return {
+          hostObj,
+          accentColor: 0xfb923c,
+          title: fh?.name ?? '全屋水地暖分区',
+          hint: fh?.on ? '点击关闭分区地暖' : '点击开启分区地暖',
         };
       }
       if (kind === 'light_strip' || kind === 'no_main_light') {
@@ -1588,6 +1642,48 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           y >= 0 &&
           y <= h;
         return { itemId, visible: true, x, y, inViewport };
+      },
+      getSmartDevicePoint: (kind: SmartInteractiveKind, entityId: string) => {
+        const built = builtRef.current;
+        const smartFx = smartEffectsRef.current;
+        const w = container.clientWidth || 1;
+        const h = container.clientHeight || 1;
+        const opId = entityId.replace(/^(lock|contact|curtain|garage_door)_/, '');
+        let obj: THREE.Object3D | null = null;
+        if (kind === 'lock' || kind === 'contact' || kind === 'garage_door') {
+          obj = built?.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? null;
+        }
+        if (!obj) {
+          obj = smartFx?.getDeviceObject(kind, entityId) ?? null;
+        }
+        if (!obj && built) {
+          obj = built.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? null;
+        }
+        if (!obj || !obj.visible) {
+          return { kind, entityId, visible: false, x: 0, y: 0, inViewport: false };
+        }
+        camera.updateMatrixWorld(true);
+        obj.updateMatrixWorld(true);
+        const box = new THREE.Box3();
+        obj.traverse((child) => {
+          if (child instanceof THREE.Mesh && child.visible) {
+            box.expandByObject(child);
+          }
+        });
+        const center = box.isEmpty()
+          ? obj.getWorldPosition(new THREE.Vector3())
+          : box.getCenter(new THREE.Vector3());
+        const projected = center.project(camera);
+        const x = Number((((projected.x + 1) * 0.5) * w).toFixed(1));
+        const y = Number((((1 - projected.y) * 0.5) * h).toFixed(1));
+        const inViewport =
+          projected.z >= -1 &&
+          projected.z <= 1 &&
+          x >= 0 &&
+          x <= w &&
+          y >= 0 &&
+          y <= h;
+        return { kind, entityId, visible: true, x, y, inViewport };
       },
       getHeroBoundsScreenRect: () => {
         const w = container.clientWidth || 1;
