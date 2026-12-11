@@ -44,6 +44,8 @@ vi.mock('next/image', () => ({
 }))
 
 import { CasaSerraHome } from '@/components/home-stage/casa-serra-home'
+import { HomeControlHints } from '@/components/home-stage/home-frameless-hud'
+import { resolveHomeHudTokens } from '@/components/home-stage/home-hud-tokens'
 import {
   AUTOMATION_SCRIPTS,
   DEFAULT_QUOTE_ECOSYSTEM_ID,
@@ -2042,27 +2044,35 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     }
   })
 
-  it('upgrades homepage chrome, CTAs, camera dock, preloader badge, and budget pill to pure GPU dual-theme Apple Liquid Glass without SVG readback (#449 / #458)', async () => {
+  it('turns every homepage control into a frameless gallery HUD with large progress, operation hints and zero heavy GPU layers (#468)', async () => {
     const styles = fs.readFileSync(
       path.resolve(process.cwd(), 'src/app/(frontend)/styles.css'),
       'utf8',
     )
-    expect(styles).toContain('.fm-liquid-glass-dark')
-    expect(styles).toContain('.fm-liquid-glass-light')
-    expect(styles).toContain('.fm-liquid-glass-active-dark')
-    expect(styles).toContain('.fm-liquid-glass-active-light')
-    expect(styles).toContain('.fm-liquid-glass-subtrack-dark')
-    expect(styles).toContain('.fm-liquid-glass-subtrack-light')
-    expect(styles).toContain('-webkit-backdrop-filter: blur(12px) saturate(165%)')
-    expect(styles).toContain('backdrop-filter: blur(12px) saturate(165%)')
-    expect(styles).toContain('-webkit-backdrop-filter: blur(10px) saturate(155%)')
-    expect(styles).toContain('backdrop-filter: blur(10px) saturate(155%)')
-    // #458 硬门禁：彻底移除 SVG displacement 滤镜与 20px–28px 重模糊，防止 WebGL 舞台每帧回读软件合成
+    for (const token of [
+      '.fm-hud-item-dark',
+      '.fm-hud-item-light',
+      '.fm-hud-active-dark',
+      '.fm-hud-active-light',
+      '.fm-hud-cta-dark',
+      '.fm-hud-cta-light',
+      '.fm-hud-thread',
+    ]) {
+      expect(styles).toContain(token)
+    }
+    // 激活态：香槟金发丝（暗夜 #E5CA9B / 日间深古铜 #6F522B）
+    expect(styles).toContain('#e5ca9b')
+    expect(styles).toContain('#6f522b')
+    // 胶囊液体玻璃外框体系已整体拆除（仅保留实色幕布上的户型徽标）
+    expect(styles).not.toMatch(
+      /\.fm-liquid-glass-(dark|light|track|subtrack|chip|active|cta|interactive)/,
+    )
+    // #458 / #468 硬门禁：0 SVG 滤镜、backdrop-filter 半径 <= 12px、-webkit- 前缀永远写在标准属性之前
     expect(styles).not.toContain('url(#fm-liquid-glass-refract)')
-    expect(styles).not.toMatch(/backdrop-filter:[^;]*blur\((2[0-9]|3[0-9])px\)/)
-    // 防回归门禁：所有规则内 `-webkit-backdrop-filter` 必须始终写在标准 `backdrop-filter` 之前，
-    // 否则 LightningCSS production minify 会剥离标准 `backdrop-filter` 导致 Chromium 144+ 返回 "none"
     expect(styles).not.toMatch(/\n\s*backdrop-filter:[^\n]+\n\s*-webkit-backdrop-filter:/)
+    const hudSection = styles.slice(styles.indexOf('画廊级无框隐形 HUD'))
+    expect(hudSection).not.toMatch(/backdrop-filter:[^;]*blur\((1[3-9]|[2-9][0-9])px\)/)
+    expect(hudSection).not.toMatch(/(?<!-webkit-)backdrop-filter:\s*blur/)
 
     const origGetContext = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
@@ -2081,24 +2091,43 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         )
       })
 
-      // 1) Preloader floorplan badge uses champagne Liquid Glass pill
       const badge = container.querySelector('[data-slot="preloader-floorplan-badge"]')
-      expect(badge).not.toBeNull()
       expect(badge?.className).toContain('fm-liquid-glass-badge-champagne')
 
-      // 2) Dark chrome baseline: demo switcher, CTA, cinema dock, budget pill, HUD paint containment
+      // 1) 暗夜：示例切换 / 机位条 / 方案入口 / 主次按钮全部无框，激活态为香槟金发丝
       const activeDemoBtn = container.querySelector('[data-demo-select="reference_residence_110"]')
-      expect(activeDemoBtn?.className).toContain('fm-liquid-glass-active-dark')
-      const budgetPill = container.querySelector('[data-slot="home-budget-pill"]')
-      expect(budgetPill?.className).toContain('fm-liquid-glass-dark')
+      expect(activeDemoBtn?.className).toContain('fm-hud-active-dark')
+      const idleDemoBtn = container.querySelector('[data-demo-select="villa_garage_180"]')
+      expect(idleDemoBtn?.className).toContain('fm-hud-item-dark')
+      expect(idleDemoBtn?.className).not.toContain('fm-hud-active-dark')
       const cinemaDockGroup = container.querySelector(
         '[data-slot="home-cinema-cameras"] [role="group"]',
       )
-      expect(cinemaDockGroup?.className).toContain('fm-liquid-glass-dark')
-      const primaryCta = container.querySelector('a[href="/express"]')
-      expect(primaryCta?.className).toContain('fm-liquid-glass-cta-dark')
+      expect(cinemaDockGroup?.className).not.toMatch(/rounded-full|border|bg-|fm-hud-veil/)
+      expect(
+        container.querySelector('[data-slot="home-cinema-cameras"] [data-cinema-preset="overview"]')
+          ?.className,
+      ).toContain('fm-hud-active-dark')
+      const budgetPill = container.querySelector('[data-slot="home-budget-pill"]')
+      expect(budgetPill?.className).toContain('fm-hud-item-dark')
+      expect(budgetPill?.className).not.toMatch(/rounded-2xl|fm-hud-veil|bg-/)
+      const primaryCta = container.querySelector(
+        '[data-slot="desktop-left-rail"] a[href="/express"]',
+      )
+      expect(primaryCta?.className).toContain('fm-hud-cta-dark')
+      const secondaryCta = container.querySelector(
+        '[data-slot="desktop-left-rail"] [data-action="open-proposal-drawer"]',
+      )
+      expect(secondaryCta?.className).toContain('fm-hud-item-dark')
+      expect(secondaryCta?.className).not.toMatch(/fm-hud-cta|fm-hud-veil/)
 
-      // #458 HUD 容器绘制隔离与内嵌轨道零独立 backdrop-filter
+      // 2) 左右两栏更窄更贴边、文字光晕可读，且仍做绘制隔离
+      for (const slot of ['desktop-left-rail', 'desktop-right-rail']) {
+        const rail = container.querySelector(`[data-slot="${slot}"]`)
+        expect(rail?.className).toContain('w-[204px]')
+        expect(rail?.className).toContain('xl:w-[216px]')
+        expect(rail?.className).toContain('fm-hud-halo-dark')
+      }
       for (const slot of [
         'desktop-left-rail',
         'desktop-right-rail',
@@ -2106,41 +2135,101 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         'mobile-top-mark',
         'mobile-bottom-pill',
       ]) {
-        const hud = container.querySelector(`[data-slot="${slot}"]`)
-        expect(hud?.className, `${slot} should isolate paint`).toContain(
+        expect(container.querySelector(`[data-slot="${slot}"]`)?.className).toContain(
           '[contain:layout_style_paint]',
         )
       }
       const rightRailTimeTrack = container.querySelector(
         '[data-slot="desktop-right-rail"] [aria-label="时段天光切换"]',
       )
-      expect(rightRailTimeTrack?.className).toContain('fm-liquid-glass-subtrack-dark')
-      expect(rightRailTimeTrack?.className).not.toContain('fm-liquid-glass-track-dark')
+      expect(rightRailTimeTrack?.className).toContain('fm-hud-group')
+      expect(rightRailTimeTrack?.className).not.toMatch(/rounded|border|bg-/)
 
-      // 3) Switch to day lighting mode -> light-calibrated Liquid Glass tokens kick in cleanly
+      // 3) 大字无框流程：大序号 + 中文阶段名 + 百分比 + 1px 丝线 + 文字自动演进按钮，0 底板 0 外框
+      const progress = container.querySelector('[data-slot="home-frameless-progress"]')!
+      expect(progress.className).not.toMatch(/rounded|border|bg-|fm-hud-veil|shadow/)
+      expect(progress.querySelector('[data-slot="progress-stage-code"]')?.className).toContain(
+        'text-[42px]',
+      )
+      const stageButtons = progress.querySelectorAll('nav[aria-label="空间演进阶段"] button')
+      expect(Array.from(stageButtons).map((b) => b.textContent)).toEqual([
+        '01线稿',
+        '02建墙',
+        '03软装',
+        '04智控',
+      ])
+      expect(progress.querySelector('[data-slot="progress-percent"]')?.textContent).toMatch(
+        /^\d+%$/,
+      )
+      expect(progress.querySelector('[data-slot="progress-thread"]')?.className).toContain(
+        'fm-hud-thread',
+      )
+      expect(progress.querySelector('[data-action="toggle-autoplay"]')?.className).toContain(
+        'fm-hud-item-dark',
+      )
+
+      // 4) 常驻极简无框操作说明（桌面 + 移动），零边框零底板
+      const desktopHints = container.querySelector(
+        '[data-slot="home-control-hints"][data-hint-variant="desktop"]',
+      )!
+      const mobileHints = container.querySelector(
+        '[data-slot="home-control-hints"][data-hint-variant="mobile"]',
+      )!
+      expect(desktopHints.className).not.toMatch(/rounded|border|bg-/)
+      expect(mobileHints.className).not.toMatch(/rounded|border|bg-/)
+
+      // 5) 日间：同一套无框 HUD 切换为深古铜激活态
       const dayBtn = container.querySelector('[data-time-btn="day"]') as HTMLButtonElement | null
       expect(dayBtn).not.toBeNull()
       await act(async () => {
         dayBtn!.click()
       })
-
       const rootEl = container.querySelector('[data-slot="apple-home-studio"]')!
       expect(rootEl.getAttribute('data-dark-stage')).toBe('false')
       expect(
         container.querySelector('[data-demo-select="reference_residence_110"]')?.className,
-      ).toContain('fm-liquid-glass-active-light')
+      ).toContain('fm-hud-active-light')
+      expect(container.querySelector('[data-time-btn="day"]')?.className).toContain(
+        'fm-hud-active-light',
+      )
       expect(container.querySelector('[data-slot="home-budget-pill"]')?.className).toContain(
-        'fm-liquid-glass-light',
+        'fm-hud-item-light',
       )
       expect(
-        container.querySelector('[data-slot="home-cinema-cameras"] [role="group"]')?.className,
-      ).toContain('fm-liquid-glass-light')
-      expect(container.querySelector('a[href="/express"]')?.className).toContain(
-        'fm-liquid-glass-cta-light',
+        container.querySelector('[data-slot="desktop-left-rail"] a[href="/express"]')?.className,
+      ).toContain('fm-hud-cta-light')
+      expect(container.querySelector('[data-slot="desktop-left-rail"]')?.className).toContain(
+        'fm-hud-halo-light',
       )
     } finally {
       HTMLCanvasElement.prototype.getContext = origGetContext
     }
+  })
+
+  it('renders the exact desktop and mobile operation hints once the 3D stage is explorable (#468)', () => {
+    const desktopHtml = renderToStaticMarkup(
+      <HomeControlHints
+        variant="desktop"
+        isFreeExplore
+        isDarkChrome
+        hud={resolveHomeHudTokens(true)}
+      />,
+    )
+    const mobileHtml = renderToStaticMarkup(
+      <HomeControlHints
+        variant="mobile"
+        isFreeExplore
+        isDarkChrome={false}
+        hud={resolveHomeHudTokens(false)}
+      />,
+    )
+    const toText = (html: string) => html.replace(/<[^>]+>/g, '')
+    expect(toText(desktopHtml)).toBe(
+      '左键拖拽 旋转视角 · 滚轮 缩放 · 右键 平移 · 点击设备 看 3D 动效',
+    )
+    expect(toText(mobileHtml)).toBe('单指旋转 · 双指缩放 · 点按设备看特写')
+    expect(desktopHtml).toContain('fm-hud-halo-dark')
+    expect(mobileHtml).toContain('fm-hud-halo-light')
   })
 
   it('never mounts SVG displacement refraction filter on Chromium, Safari, or Firefox (#458)', () => {
