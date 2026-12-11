@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  createArchitecturalStudioEnvironment,
+  resolveStudioEnvIntensity,
+} from '../core/studioSoftboxEnv';
 import {
   createPoweredResidenceFxController,
   createSceneInteractionFxOverlay,
@@ -726,17 +729,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // 轻量级中性棚拍环境反射贴图（PMREM）：官网首页首帧为 2D 平面图，延迟 80ms 后台静默构建并预编译着色器
+    // 定制建筑摄影棚柔光箱环境贴图（Custom Studio Softbox PMREM）：替换粗糙默认 RoomEnvironment
     const ensureEnvironmentReady = () => {
       if (envRTRef.current || !rendererRef.current || !sceneRef.current) return;
-      const pmremGenerator = new THREE.PMREMGenerator(rendererRef.current);
-      const roomEnv = new RoomEnvironment();
-      const rt = pmremGenerator.fromScene(roomEnv, 0.04);
-      sceneRef.current.environment = rt.texture;
-      sceneRef.current.environmentIntensity = 0.48;
-      envRTRef.current = rt;
-      roomEnv.dispose();
-      pmremGenerator.dispose();
+      const studioEnv = createArchitecturalStudioEnvironment(rendererRef.current);
+      sceneRef.current.environment = studioEnv.texture;
+      sceneRef.current.environmentIntensity = resolveStudioEnvIntensity(
+        stateRef.current.theme,
+        0.28
+      );
+      envRTRef.current = studioEnv.renderTarget;
       markNeedsRender();
     };
     if (!stateRef.current.embedHero) {
@@ -2127,14 +2129,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const groundMatRef = ground.material as THREE.ShadowMaterial;
       groundMatRef.opacity += (solar.shadowOpacity - groundMatRef.opacity) * lightAlpha;
       renderer.toneMappingExposure += (solar.exposure - renderer.toneMappingExposure) * lightAlpha;
-      // 夜景大幅压低 PMREM 环境光底噪（0.092），关灯时家具较现版显著压暗且保留清晰建筑轮廓，开灯后呈现强烈暖光反差
-      const targetEnvIntensity =
-        curState.theme === 'night'
-          ? Math.max(solar.envIntensity, 0.092)
-          : curState.theme === 'sunset'
-            ? Math.max(solar.envIntensity, 0.22)
-            : Math.max(solar.envIntensity, 0.48);
+      // 定制建筑棚拍柔光箱环境反射强度：夜景校准至通透克制的 0.28（告别死黑 0.092），呈现雕塑弧面丝绸高光同时守住暗夜暖光反差
+      const targetEnvIntensity = resolveStudioEnvIntensity(curState.theme, solar.envIntensity);
       scene.environmentIntensity += (targetEnvIntensity - scene.environmentIntensity) * lightAlpha;
+      built?.architecturalPolish.updateTheme(curState.theme);
+      built?.architecturalPolish.setWallMode(curState.wallMode);
 
       pedestalRef.current?.update(curState.theme, curState.weather, elapsed);
 
@@ -2613,7 +2612,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           stateRef.current.smartState.lightStrips,
           stateRef.current.theme
         );
+        built.architecturalPolish.updateTheme(stateRef.current.theme);
+        built.architecturalPolish.setWallMode(stateRef.current.wallMode);
         if (isHero && smoothedHeroProgressRef.current < 0.18) {
+          built.architecturalPolish.setMorphState(0, 0);
           const fg = built.architecture.group.getObjectByName('room_floors');
           if (fg) fg.visible = false;
           const wg = built.architecture.group.getObjectByName('walls_group');
@@ -2635,14 +2637,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         }
       }
       if (!envRTRef.current && rendererRef.current) {
-        const pmremGenerator = new THREE.PMREMGenerator(rendererRef.current);
-        const roomEnv = new RoomEnvironment();
-        const rt = pmremGenerator.fromScene(roomEnv, 0.04);
-        sceneRef.current.environment = rt.texture;
-        sceneRef.current.environmentIntensity = 0.48;
-        envRTRef.current = rt;
-        roomEnv.dispose();
-        pmremGenerator.dispose();
+        const studioEnv = createArchitecturalStudioEnvironment(rendererRef.current);
+        sceneRef.current.environment = studioEnv.texture;
+        sceneRef.current.environmentIntensity = resolveStudioEnvIntensity(
+          stateRef.current.theme,
+          0.28
+        );
+        envRTRef.current = studioEnv.renderTarget;
       }
       if (!smartEffectsRef.current) {
         const smartFx = createSmartEffectsController(compiled, {

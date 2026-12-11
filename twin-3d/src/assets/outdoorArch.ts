@@ -1203,40 +1203,45 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
       const bodyHex =
         typeof params?.bodyColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(params.bodyColor)
           ? Number.parseInt(params.bodyColor.slice(1), 16)
-          : 0xd8dfe8;
+          : 0xe3dfd6;
 
+      // 暗夜展厅双色雕塑车漆（珍珠哑白 / 深钛灰）：校准棚拍柔光箱丝绸腰线高光
       const bodyPaintMat = new THREE.MeshPhysicalMaterial({
         color: bodyHex,
-        roughness: 0.22,
-        metalness: 0.38,
-        clearcoat: 0.88,
-        clearcoatRoughness: 0.12,
+        roughness: 0.29,
+        metalness: 0.34,
+        clearcoat: 0.78,
+        clearcoatRoughness: 0.18,
+        envMapIntensity: 1.32,
       });
 
       const darkTrimMat = new THREE.MeshStandardMaterial({
-        color: 0x181c24,
-        roughness: 0.42,
-        metalness: 0.25,
+        color: 0x1a1c21,
+        roughness: 0.4,
+        metalness: 0.28,
+        envMapIntensity: 0.85,
       });
 
       const canopyGlassMat = new THREE.MeshPhysicalMaterial({
-        color: 0x0e131b,
+        color: 0x0e1117,
         roughness: 0.08,
-        metalness: 0.22,
+        metalness: 0.24,
         clearcoat: 0.96,
         clearcoatRoughness: 0.06,
+        envMapIntensity: 1.38,
       });
 
       const tireMat = new THREE.MeshStandardMaterial({
-        color: 0x17191e,
+        color: 0x18191d,
         roughness: 0.78,
         metalness: 0.06,
       });
 
       const rimMat = new THREE.MeshStandardMaterial({
-        color: 0xc2cbd6,
-        roughness: 0.22,
-        metalness: 0.86,
+        color: 0xc8c5be,
+        roughness: 0.2,
+        metalness: 0.88,
+        envMapIntensity: 1.25,
       });
 
       const caliperMat = new THREE.MeshStandardMaterial({

@@ -192,8 +192,9 @@ describe('Issue #409: 100% solid opaque three-zone realistic PBR floor materials
     expect(nightWoodLum).toBeGreaterThan(legacyNightDryLum * 3);
     expect(nightWetLum).toBeGreaterThan(legacyNightWetLum * 3);
 
-    // Warm oak wood is warmer (red > blue) while wet slate tile is cooler (blue >= red)
-    expect(floorWoodMat.color.r).toBeGreaterThan(floorWoodMat.color.b * 1.4);
+    // Issue #433: Architectural Maquette warm-limestone monochrome family (no orange oak clash, wet stays subtly cooler)
+    expect(floorWoodMat.color.r).toBeGreaterThanOrEqual(floorWoodMat.color.b);
+    expect(floorWoodMat.color.r).toBeLessThan(floorWoodMat.color.b * 1.25);
     expect(floorWetMat.color.b).toBeGreaterThan(floorWetMat.color.r);
 
     // Distinct PBR roughness targets for velvet stone / satin oak / matte anti-slip wet tile

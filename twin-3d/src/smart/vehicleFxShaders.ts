@@ -42,13 +42,13 @@ uniform float uPhase;
 
 void main() {
   float across = abs(vUv.y * 2.0 - 1.0);
-  float edgeMask = smoothstep(1.0, 0.72, across);
-  // 极细手术刀级白热核芯 + 紧致翡翠光晕
-  float core = pow(max(0.0, 1.0 - across), 5.2) * edgeMask;
-  float halo = exp(-across * 4.4) * 0.52 * edgeMask;
+  float edgeMask = smoothstep(1.0, 0.64, across);
+  // 极细手术刀级玉白核芯 + 物理高斯羽化翡翠/玉青光晕（绝无硬边发糊）
+  float core = pow(max(0.0, 1.0 - across), 6.0) * edgeMask;
+  float halo = exp(-across * across * 9.2) * 0.56 * edgeMask;
 
   // 两端柔顺羽化（贴合枪口与充电口）
-  float endFade = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
+  float endFade = smoothstep(0.0, 0.09, vUv.x) * smoothstep(1.0, 0.91, vUv.x);
 
   // 高速定向脉冲能量簇（从充电桩流向车身充电口）
   float p1 = fract(vUv.x * 2.4 - uTime * uSpeed + uPhase);
@@ -60,8 +60,8 @@ void main() {
 
   float pulse = 0.28 + 0.78 * comet1 + 0.85 * spear1 + microPulse;
 
-  vec3 col = uHaloColor * halo * (0.95 + 0.72 * comet1) + uCoreColor * core * (1.05 + 1.25 * spear1 + 0.55 * microPulse);
-  float alpha = clamp((core * 1.1 + halo * 0.78) * pulse * endFade * uIntensity, 0.0, 1.0);
+  vec3 col = uHaloColor * halo * (0.98 + 0.72 * comet1) + uCoreColor * core * (1.08 + 1.25 * spear1 + 0.55 * microPulse);
+  float alpha = clamp((core * 1.12 + halo * 0.76) * pulse * endFade * uIntensity, 0.0, 1.0);
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col, alpha);
 }
