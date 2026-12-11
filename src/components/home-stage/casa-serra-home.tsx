@@ -59,6 +59,7 @@ import {
   VillaScriptList,
   VillaStandardScenes,
 } from './home-demo-controls'
+import { HomeLuxuryPreloader } from './HomeLuxuryPreloader'
 import { ProposalDrawer } from './proposal-drawer'
 import { ReferenceFallbackStage } from './reference-fallback-stage'
 import {
@@ -596,7 +597,7 @@ export function CasaSerraHome({
               },
         )
       }
-    }, 120)
+    }, 1500)
     return () => clearTimeout(fallbackTimer)
   }, [engineReady, viewportActive])
 
@@ -1147,6 +1148,24 @@ export function CasaSerraHome({
   /** 仅在客户端完成环境检测且明确无 WebGL 或启用 reduced-motion 时才显示降级版式卡；SSR 与首屏水合前绝不闪现降级卡 */
   const isConfirmedFallback = mounted && !mountRealEngine
   const allowDirect3dInteract = mountRealEngine && engineReady && isFreeExplore && !proposalOpen
+
+  // 极端慢网 15 秒安全解锁护栏：防止资源异常或慢网把访客永久锁死在全屏加载幕布后
+  useEffect(() => {
+    if (!mountRealEngine || loadingProgress.done) return undefined
+    const safetyTimer = setTimeout(() => {
+      setLoadingProgress((prev) =>
+        prev.done
+          ? prev
+          : {
+              ...prev,
+              percent: 100,
+              stage: '已切入实时展厅',
+              done: true,
+            },
+      )
+    }, 15_000)
+    return () => clearTimeout(safetyTimer)
+  }, [demo, loadingProgress.done, mountRealEngine])
   const progressPct = Math.round(visualProgress * 100)
   const activeAutomationScript = activeAutomationScriptId
     ? (AUTOMATION_SCRIPT_MAP.get(activeAutomationScriptId) ?? null)
@@ -1296,38 +1315,18 @@ export function CasaSerraHome({
         </div>
       )}
 
-      {/* ── 1a. 首页暗夜毛玻璃真实加载进度条（首帧即现，实时 0%→100% + 阶段提示，完成即刻平滑淡出、永不遮挡交互） ── */}
+      {/* ── 1a. 首页高端暗夜建筑展厅全屏品牌加载幕布（首帧即全屏覆盖未就绪画布与浮栏，100% 后电影级丝滑揭幕） ── */}
       {!isConfirmedFallback && (
-        <div
-          data-slot="home-3d-loading-bar"
-          role="status"
-          aria-live="polite"
-          aria-hidden={loadingProgress.done}
-          className={`pointer-events-none fixed inset-x-0 bottom-20 z-30 flex justify-center px-4 transition-opacity duration-300 lg:bottom-24 ${
-            loadingProgress.done ? 'opacity-0' : 'opacity-100'
-          }`}
-        >
-          <div className="w-full max-w-[300px] rounded-2xl border border-white/[0.10] bg-[#0C0D11]/84 px-4 py-3 text-[#F4F1EA] shadow-[0_14px_40px_rgba(0,0,0,0.48)] backdrop-blur-2xl">
-            <div className="flex items-center justify-between gap-2 text-[12px]">
-              <span className="inline-flex min-w-0 items-center gap-2 font-medium">
-                <span
-                  className="inline-flex size-1.5 shrink-0 animate-pulse rounded-full bg-[#DFC293]"
-                  aria-hidden="true"
-                />
-                <span className="truncate">{loadingProgress.stage}</span>
-              </span>
-              <span className="shrink-0 font-medium text-[#DFC293] tabular-nums">
-                {loadingProgress.percent}%
-              </span>
-            </div>
-            <div className="mt-2 h-[2px] w-full overflow-hidden rounded-full bg-white/[0.10]">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-[#DFC293]/55 via-[#DFC293] to-[#F4F1EA] transition-[width] duration-200 ease-out"
-                style={{ width: `${loadingProgress.percent}%` }}
-              />
-            </div>
-          </div>
-        </div>
+        <HomeLuxuryPreloader
+          key={demo}
+          percent={loadingProgress.percent}
+          stage={loadingProgress.stage}
+          done={loadingProgress.done}
+          isVilla={isVilla}
+          loadedCount={loadingProgress.loadedCount}
+          totalCount={loadingProgress.totalCount}
+          reducedMotion={reducedMotion}
+        />
       )}
 
       {/* ── 1b. 画布顶部居中轻盈浮标：房间聚焦返回全景 + 灵动岛级超薄自动化单行顶栏 + 动态联动反馈 + 手机微温湿度条 ── */}
