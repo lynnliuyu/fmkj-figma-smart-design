@@ -2042,7 +2042,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     }
   })
 
-  it('upgrades homepage chrome, CTAs, camera dock, preloader badge, and budget pill to dual-theme Apple Liquid Glass (#449)', async () => {
+  it('upgrades homepage chrome, CTAs, camera dock, preloader badge, and budget pill to pure GPU dual-theme Apple Liquid Glass without SVG readback (#449 / #458)', async () => {
     const styles = fs.readFileSync(
       path.resolve(process.cwd(), 'src/app/(frontend)/styles.css'),
       'utf8',
@@ -2051,15 +2051,18 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(styles).toContain('.fm-liquid-glass-light')
     expect(styles).toContain('.fm-liquid-glass-active-dark')
     expect(styles).toContain('.fm-liquid-glass-active-light')
-    expect(styles).toContain('-webkit-backdrop-filter: blur(24px) saturate(185%)')
-    expect(styles).toContain('backdrop-filter: blur(24px) saturate(185%)')
-    expect(styles).toContain('url(#fm-liquid-glass-refract)')
-    // 防回归门禁：所有 .fm-liquid-glass-* 与 [data-liquid-refraction] 规则内，
-    // `-webkit-backdrop-filter` 必须始终写在标准 `backdrop-filter` 之前，
+    expect(styles).toContain('.fm-liquid-glass-subtrack-dark')
+    expect(styles).toContain('.fm-liquid-glass-subtrack-light')
+    expect(styles).toContain('-webkit-backdrop-filter: blur(12px) saturate(165%)')
+    expect(styles).toContain('backdrop-filter: blur(12px) saturate(165%)')
+    expect(styles).toContain('-webkit-backdrop-filter: blur(10px) saturate(155%)')
+    expect(styles).toContain('backdrop-filter: blur(10px) saturate(155%)')
+    // #458 硬门禁：彻底移除 SVG displacement 滤镜与 20px–28px 重模糊，防止 WebGL 舞台每帧回读软件合成
+    expect(styles).not.toContain('url(#fm-liquid-glass-refract)')
+    expect(styles).not.toMatch(/backdrop-filter:[^;]*blur\((2[0-9]|3[0-9])px\)/)
+    // 防回归门禁：所有规则内 `-webkit-backdrop-filter` 必须始终写在标准 `backdrop-filter` 之前，
     // 否则 LightningCSS production minify 会剥离标准 `backdrop-filter` 导致 Chromium 144+ 返回 "none"
-    const fmSectionStart = styles.indexOf('.fm-liquid-glass-dark')
-    const fmSection = styles.slice(fmSectionStart)
-    expect(fmSection).not.toMatch(/\n\s*backdrop-filter:[^\n]+\n\s*-webkit-backdrop-filter:/)
+    expect(styles).not.toMatch(/\n\s*backdrop-filter:[^\n]+\n\s*-webkit-backdrop-filter:/)
 
     const origGetContext = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
@@ -2083,7 +2086,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       expect(badge).not.toBeNull()
       expect(badge?.className).toContain('fm-liquid-glass-badge-champagne')
 
-      // 2) Dark chrome baseline: demo switcher, CTA, cinema dock, budget pill, mobile top CTA
+      // 2) Dark chrome baseline: demo switcher, CTA, cinema dock, budget pill, HUD paint containment
       const activeDemoBtn = container.querySelector('[data-demo-select="reference_residence_110"]')
       expect(activeDemoBtn?.className).toContain('fm-liquid-glass-active-dark')
       const budgetPill = container.querySelector('[data-slot="home-budget-pill"]')
@@ -2094,6 +2097,25 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       expect(cinemaDockGroup?.className).toContain('fm-liquid-glass-dark')
       const primaryCta = container.querySelector('a[href="/express"]')
       expect(primaryCta?.className).toContain('fm-liquid-glass-cta-dark')
+
+      // #458 HUD 容器绘制隔离与内嵌轨道零独立 backdrop-filter
+      for (const slot of [
+        'desktop-left-rail',
+        'desktop-right-rail',
+        'home-cinema-cameras',
+        'mobile-top-mark',
+        'mobile-bottom-pill',
+      ]) {
+        const hud = container.querySelector(`[data-slot="${slot}"]`)
+        expect(hud?.className, `${slot} should isolate paint`).toContain(
+          '[contain:layout_style_paint]',
+        )
+      }
+      const rightRailTimeTrack = container.querySelector(
+        '[data-slot="desktop-right-rail"] [aria-label="时段天光切换"]',
+      )
+      expect(rightRailTimeTrack?.className).toContain('fm-liquid-glass-subtrack-dark')
+      expect(rightRailTimeTrack?.className).not.toContain('fm-liquid-glass-track-dark')
 
       // 3) Switch to day lighting mode -> light-calibrated Liquid Glass tokens kick in cleanly
       const dayBtn = container.querySelector('[data-time-btn="day"]') as HTMLButtonElement | null
@@ -2121,13 +2143,13 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     }
   })
 
-  it('mounts a single shared SVG refraction filter only on Chromium and falls back gracefully on Safari/Firefox/reduced-motion (#449)', () => {
+  it('never mounts SVG displacement refraction filter on Chromium, Safari, or Firefox (#458)', () => {
     const origUaDesc = Object.getOwnPropertyDescriptor(window.navigator, 'userAgent')
     const origCssSupports = window.CSS?.supports
     const origChrome = (window as unknown as { chrome?: unknown }).chrome
 
     try {
-      // Simulate Chromium desktop with CSS.supports('backdrop-filter', 'blur(20px) url(...)')
+      // Simulate Chromium desktop with CSS.supports returning true -> MUST still mount 0 SVG filter nodes
       Object.defineProperty(window.navigator, 'userAgent', {
         configurable: true,
         value:
@@ -2150,10 +2172,10 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         )
       })
       const chromiumRoot = container.querySelector('[data-slot="apple-home-studio"]')!
-      expect(chromiumRoot.getAttribute('data-liquid-refraction')).toBe('chromium')
-      expect(container.querySelectorAll('[data-slot="liquid-glass-svg-filter"]')).toHaveLength(1)
+      expect(chromiumRoot.getAttribute('data-liquid-refraction')).toBe('gpu-css')
+      expect(container.querySelectorAll('[data-slot="liquid-glass-svg-filter"]')).toHaveLength(0)
 
-      // Simulate Safari (WebKit without Chrome marker) -> graceful CSS fallback, zero SVG filter
+      // Safari & Firefox also use pure GPU CSS with zero SVG filter
       delete (window as unknown as { chrome?: unknown }).chrome
       Object.defineProperty(window.navigator, 'userAgent', {
         configurable: true,
@@ -2175,31 +2197,7 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
         container
           .querySelector('[data-slot="apple-home-studio"]')
           ?.getAttribute('data-liquid-refraction'),
-      ).toBe('fallback')
-      expect(container.querySelectorAll('[data-slot="liquid-glass-svg-filter"]')).toHaveLength(0)
-
-      // Simulate Firefox -> graceful fallback
-      Object.defineProperty(window.navigator, 'userAgent', {
-        configurable: true,
-        value:
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:136.0) Gecko/20100101 Firefox/136.0',
-      })
-      act(() => {
-        root.render(
-          <CasaSerraHome
-            key="firefox-check"
-            desktopAllowed={false}
-            desktopReleases={UNRELEASED_MANIFEST}
-            wechatQrUrl="/brand/wechat-contact-qr.jpg"
-            wechatQrCaption="扫码添加微信"
-          />,
-        )
-      })
-      expect(
-        container
-          .querySelector('[data-slot="apple-home-studio"]')
-          ?.getAttribute('data-liquid-refraction'),
-      ).toBe('fallback')
+      ).toBe('gpu-css')
       expect(container.querySelectorAll('[data-slot="liquid-glass-svg-filter"]')).toHaveLength(0)
     } finally {
       if (origUaDesc) {
@@ -2213,6 +2211,138 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       } else {
         delete (window as unknown as { chrome?: unknown }).chrome
       }
+    }
+  })
+
+  it('caches trackSpanRef with zero offsetHeight/scrollHeight reads inside 60fps RAF auto-play ticks and throttles programmatic scrollTo (#458)', () => {
+    const origGetContext = HTMLCanvasElement.prototype.getContext
+    const origScrollHeight = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      'scrollHeight',
+    )
+    const origOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
+    const origInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
+    const origScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')
+    const origScrollTo = window.scrollTo
+    const origRaf = window.requestAnimationFrame
+    const origCancelRaf = window.cancelAnimationFrame
+    const origPerfNow = performance.now.bind(performance)
+
+    let scrollHeightVal = 9720
+    let scrollHeightReads = 0
+    let offsetHeightReads = 0
+    let currentScrollY = 0
+    let fakeNow = 2000
+    let rafId = 0
+    const rafQueue = new Map<number, FrameRequestCallback>()
+
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      getExtension: () => ({ loseContext: () => {} }),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    Object.defineProperty(window, 'scrollY', { configurable: true, get: () => currentScrollY })
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      configurable: true,
+      get: () => {
+        scrollHeightReads += 1
+        return scrollHeightVal
+      },
+    })
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get() {
+        offsetHeightReads += 1
+        return 9720
+      },
+    })
+    const scrollToSpy = vi.fn((opts?: ScrollToOptions | number, y?: number) => {
+      if (typeof opts === 'number') {
+        currentScrollY = typeof y === 'number' ? y : opts
+      } else if (opts && typeof opts.top === 'number') {
+        currentScrollY = opts.top
+      }
+    })
+    window.scrollTo = scrollToSpy as unknown as typeof window.scrollTo
+    performance.now = () => fakeNow
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      rafId += 1
+      rafQueue.set(rafId, cb)
+      return rafId
+    }) as typeof window.requestAnimationFrame
+    window.cancelAnimationFrame = ((id: number) => {
+      rafQueue.delete(id)
+    }) as typeof window.cancelAnimationFrame
+
+    const advanceFrames = (frames: number, stepMs = 16.7) => {
+      for (let i = 0; i < frames; i += 1) {
+        fakeNow += stepMs
+        const pending = Array.from(rafQueue.entries())
+        rafQueue.clear()
+        act(() => {
+          for (const [, cb] of pending) {
+            cb(fakeNow)
+          }
+        })
+      }
+    }
+
+    try {
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+
+      const autoPlayBtn = container.querySelector(
+        'button[data-action="toggle-autoplay"]',
+      ) as HTMLButtonElement
+      expect(autoPlayBtn).not.toBeNull()
+
+      // Reset counters after mount measurement; during 60fps auto-play RAF, layout reads MUST stay 0
+      scrollHeightReads = 0
+      offsetHeightReads = 0
+      scrollToSpy.mockClear()
+
+      act(() => {
+        autoPlayBtn.click()
+      })
+      advanceFrames(60, 16.7)
+
+      expect(offsetHeightReads).toBe(0)
+      expect(scrollHeightReads).toBe(0)
+      // Programmatic window.scrollTo is throttled well below 60Hz (<= 35 calls across 60 frames)
+      expect(scrollToSpy.mock.calls.length).toBeGreaterThan(0)
+      expect(scrollToSpy.mock.calls.length).toBeLessThanOrEqual(35)
+
+      // Resizing the window refreshes the cached trackSpanRef exactly via resize listener
+      scrollHeightVal = 8100
+      act(() => {
+        window.dispatchEvent(new Event('resize'))
+      })
+      expect(scrollHeightReads).toBeGreaterThan(0)
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext
+      if (origScrollHeight) {
+        Object.defineProperty(document.documentElement, 'scrollHeight', origScrollHeight)
+      }
+      if (origOffsetHeight) {
+        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', origOffsetHeight)
+      }
+      if (origInnerHeight) {
+        Object.defineProperty(window, 'innerHeight', origInnerHeight)
+      }
+      if (origScrollY) {
+        Object.defineProperty(window, 'scrollY', origScrollY)
+      }
+      window.scrollTo = origScrollTo
+      window.requestAnimationFrame = origRaf
+      window.cancelAnimationFrame = origCancelRaf
+      performance.now = origPerfNow
     }
   })
 })
