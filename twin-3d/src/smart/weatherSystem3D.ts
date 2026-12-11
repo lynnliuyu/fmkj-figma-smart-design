@@ -638,6 +638,7 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
   // =========================================================================
   const targetCloudColor = new THREE.Color();
   const lightningTint = new THREE.Color(0xdbeafe);
+  const updateResult = { lightningFlash: 0 };
 
   const update = (
     weather: WeatherType,
@@ -789,7 +790,8 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
       }
     }
 
-    return { lightningFlash };
+    updateResult.lightningFlash = lightningFlash;
+    return updateResult;
   };
 
   let disposed = false;

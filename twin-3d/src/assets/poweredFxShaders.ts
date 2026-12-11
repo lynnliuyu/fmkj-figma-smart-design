@@ -47,6 +47,29 @@ export function deriveOpticalColors(accentHex: number): { core: THREE.Color; hal
   return { core, halo };
 }
 
+const STD_UV_VERT = /* glsl */ `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`;
+
+function makeFxShaderMat(
+  kind: PoweredFxShaderKind,
+  uniforms: Record<string, THREE.IUniform>,
+  vertexShader: string,
+  fragmentShader: string,
+  doubleSide = true
+): THREE.ShaderMaterial {
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader,
+    fragmentShader,
+    transparent: true,
+    depthWrite: false,
+    ...(doubleSide ? { side: THREE.DoubleSide } : {}),
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+  mat.userData.fxShaderKind = kind;
+  return mat;
+}
+
 // ============================================================================
 // 1. 精密几何构建器（正交十字超窄流丝带 & 8 角全息取景细角标）
 // ============================================================================
@@ -209,16 +232,7 @@ export interface LaserStreamShaderOptions {
   intensity?: number;
 }
 
-const LASER_STREAM_VERT = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-const LASER_STREAM_FRAG = /* glsl */ `
-varying vec2 vUv;
+const LASER_STREAM_FRAG = /* glsl */ `varying vec2 vUv;
 uniform float uTime;
 uniform vec3 uCoreColor;
 uniform vec3 uHaloColor;
@@ -230,40 +244,28 @@ uniform float uCorePower;
 uniform float uHaloFalloff;
 uniform float uBaseVisibility;
 uniform float uIntensity;
-
 void main() {
-  float across = abs(vUv.y * 2.0 - 1.0);
-  // 边缘零硬切保障
-  float edgeMask = smoothstep(1.0, 0.72, across);
-  // 极亮白热细核 + 紧致科技光学外晕
-  float core = pow(max(0.0, 1.0 - across), uCorePower) * edgeMask;
-  float halo = exp(-across * uHaloFalloff) * 0.48 * edgeMask;
-
-  // 首尾自然羽化（零硬切边）
-  float alongFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
-
-  // 高速定向相干流光脉冲波（锋利脉冲头 + 丝滑拖尾）
-  float travel = fract(vUv.x * uPulseFreq - uTime * uSpeed + uPhase);
-  float comet = smoothstep(0.0, 0.11, travel) * smoothstep(0.84, 0.14, travel);
-  float spear = pow(max(0.0, 1.0 - abs(travel - 0.13) * 7.2), 2.8);
-  float pulse = uBaseVisibility + 0.72 * comet + 0.65 * spear;
-
-  // 细微相干干涉微闪
-  float shimmer = 0.93 + 0.07 * sin(uTime * 4.8 + vUv.x * 16.0 + uPhase * 6.2831853);
-
-  float coreMix = clamp(core * 1.45 + spear * core * 0.5, 0.0, 1.0);
-  vec3 col = mix(uHaloColor, uCoreColor, coreMix) * (uIntensity * (1.0 + 0.55 * core + 0.42 * spear));
-  float alpha = clamp((core * 0.98 + halo * 0.9) * alongFade * pulse * shimmer * uOpacity, 0.0, 1.0);
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col, alpha);
-}
-`;
+float across = abs(vUv.y * 2.0 - 1.0);
+float edgeMask = smoothstep(1.0, 0.72, across);
+float core = pow(max(0.0, 1.0 - across), uCorePower) * edgeMask;
+float halo = exp(-across * uHaloFalloff) * 0.48 * edgeMask;
+float alongFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
+float travel = fract(vUv.x * uPulseFreq - uTime * uSpeed + uPhase);
+float comet = smoothstep(0.0, 0.11, travel) * smoothstep(0.84, 0.14, travel);
+float spear = pow(max(0.0, 1.0 - abs(travel - 0.13) * 7.2), 2.8);
+float pulse = uBaseVisibility + 0.72 * comet + 0.65 * spear;
+float shimmer = 0.93 + 0.07 * sin(uTime * 4.8 + vUv.x * 16.0 + uPhase * 6.2831853);
+float coreMix = clamp(core * 1.45 + spear * core * 0.5, 0.0, 1.0);
+vec3 col = mix(uHaloColor, uCoreColor, coreMix) * (uIntensity * (1.0 + 0.55 * core + 0.42 * spear));
+float alpha = clamp((core * 0.98 + halo * 0.9) * alongFade * pulse * shimmer * uOpacity, 0.0, 1.0);
+if (alpha < 0.004) discard;
+gl_FragColor = vec4(col, alpha);
+}`;
 
 export function createLaserStreamShaderMaterial(
   options: LaserStreamShaderOptions = {}
 ): THREE.ShaderMaterial {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
+  return makeFxShaderMat('laser_stream', {
       uTime: { value: 0 },
       uCoreColor: { value: new THREE.Color(options.coreColor ?? OPTICAL_PALETTES.cool.core) },
       uHaloColor: { value: new THREE.Color(options.haloColor ?? OPTICAL_PALETTES.cool.halo) },
@@ -275,17 +277,7 @@ export function createLaserStreamShaderMaterial(
       uHaloFalloff: { value: options.haloFalloff ?? 5.2 },
       uBaseVisibility: { value: options.baseVisibility ?? 0.34 },
       uIntensity: { value: options.intensity ?? 1.42 },
-    },
-    vertexShader: LASER_STREAM_VERT,
-    fragmentShader: LASER_STREAM_FRAG,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  mat.userData.fxShaderKind = 'laser_stream' satisfies PoweredFxShaderKind;
-  return mat;
+    }, STD_UV_VERT, LASER_STREAM_FRAG);
 }
 
 // ============================================================================
@@ -326,16 +318,7 @@ export interface HoloHudRingShaderOptions {
   intensity?: number;
 }
 
-const HOLO_HUD_RING_VERT = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-const HOLO_HUD_RING_FRAG = /* glsl */ `
-varying vec2 vUv;
+const HOLO_HUD_RING_FRAG = /* glsl */ `varying vec2 vUv;
 uniform float uTime;
 uniform vec3 uCoreColor;
 uniform vec3 uHaloColor;
@@ -355,148 +338,121 @@ uniform float uExpandMode;
 uniform float uExpandSpeed;
 uniform float uProgress;
 uniform float uIntensity;
-
 const float PI = 3.14159265359;
 const float TWO_PI = 6.28318530718;
-
 float ringProfile(float r, float targetR, float sigma) {
-  float d = abs(r - targetR);
-  float core = exp(-(d * d) / max(1e-5, 2.0 * sigma * sigma));
-  float halo = exp(-d / max(1e-4, sigma * 2.55)) * 0.36;
-  return core + halo;
+float d = abs(r - targetR);
+float core = exp(-(d * d) / max(1e-5, 2.0 * sigma * sigma));
+float halo = exp(-d / max(1e-4, sigma * 2.55)) * 0.36;
+return core + halo;
 }
-
 float ringCoreOnly(float r, float targetR, float sigma) {
-  float d = abs(r - targetR);
-  return exp(-(d * d) / max(1e-5, 2.0 * sigma * sigma));
+float d = abs(r - targetR);
+return exp(-(d * d) / max(1e-5, 2.0 * sigma * sigma));
 }
-
 void main() {
-  vec2 p = vUv * 2.0 - 1.0;
-  float r = length(p);
-  if (r > 1.0) discard;
-  float outerClip = smoothstep(1.0, 0.91, r);
-  float ang = atan(p.y, p.x);
-
-  float totalSignal = 0.0;
-  float totalCore = 0.0;
-
-  if (uExpandMode < 0.5) {
-    // ---- 模式 0：精密双层全息 HUD 环 + 切段微刻度 + 旋转相干扫描光弧 ----
-    float p1 = ringProfile(r, uRadius1, uThickness1);
-    float c1 = ringCoreOnly(r, uRadius1, uThickness1);
-
-    float mod1 = 1.0;
-    if (uTickCount > 0.5) {
-      float a1 = ang + uTime * uRotSpeed1;
-      float phase = fract((a1 + PI) / TWO_PI * uTickCount);
-      float tick = smoothstep(0.0, 0.06, phase) * smoothstep(uTickDuty + 0.06, uTickDuty, phase);
-      // 保留发丝底环 + 锋利切段精密刻度（如瑞士精密仪器/Vision Pro 刻度环）
-      mod1 = 0.22 + 0.92 * tick;
-    } else if (uSweepArc > 0.05 && uRadius2 <= 0.01) {
-      // 单环扫描高光脉冲
-      float aScan = mod(ang - uTime * uRotSpeed2 + TWO_PI * 8.0, TWO_PI);
-      float arcTail = smoothstep(uSweepArc, 0.0, aScan);
-      float leadSpot = exp(-aScan * aScan * 18.0);
-      mod1 = 0.45 + 0.65 * arcTail + 0.65 * leadSpot;
-    }
-
-    totalSignal += p1 * mod1;
-    totalCore += c1 * mod1;
-
-    if (uRadius2 > 0.01) {
-      float p2 = ringProfile(r, uRadius2, uThickness2);
-      float c2 = ringCoreOnly(r, uRadius2, uThickness2);
-      float mod2 = 1.0;
-      if (uSweepArc > 0.05) {
-        float a2 = mod(ang - uTime * uRotSpeed2 + TWO_PI * 8.0, TWO_PI);
-        float arcTail = smoothstep(uSweepArc, 0.0, a2);
-        float leadSpot = exp(-a2 * a2 * 22.0);
-        // 内圈高速相干扫描水波光弧 + 连续微弱基准线
-        mod2 = 0.22 + 0.92 * pow(arcTail, 1.35) + 0.85 * leadSpot;
-
-        // 极轻的径向扫描扇面光幕（仅在内环内侧薄弱扫过，强化雷达/HUD 科技感）
-        if (uSweepFill > 0.001 && r < uRadius2) {
-          float radialFade = smoothstep(uRadius2 * 0.2, uRadius2, r) * smoothstep(uRadius2 + 0.01, uRadius2 - 0.02, r);
-          totalSignal += arcTail * radialFade * uSweepFill;
-        }
-      }
-      totalSignal += p2 * mod2;
-      totalCore += c2 * mod2;
-    }
-
-    // 4 个正交发丝定位小刻度（在悬停/仪表 HUD 时极显精密）
-    if (uTickCount > 0.5 && uTickCount <= 8.5) {
-      float card = abs(sin(ang * 2.0));
-      float crossHair = exp(-card * 38.0) * smoothstep(uRadius1 - 0.12, uRadius1 - 0.06, r) * smoothstep(uRadius1 + 0.09, uRadius1 + 0.03, r);
-      totalSignal += crossHair * 0.72;
-      totalCore += crossHair * 0.65;
-    }
-  } else if (uExpandMode < 1.5) {
-    // ---- 模式 1：持续外扩细环（uSweepArc > 0.05 时带方向扫描，<= 0.05 时为纯洁对称声波/涟漪细环） ----
-    bool hasSweep = uSweepArc > 0.05;
-    float aScan = hasSweep ? mod(ang - uTime * uRotSpeed2 + TWO_PI * 8.0, TWO_PI) : 0.0;
-    if (hasSweep) {
-      float baseGuide = ringProfile(r, uRadius1, uThickness1 * 0.85) * 0.36;
-      float scanBoost = 0.35 + 0.75 * smoothstep(max(0.6, uSweepArc), 0.0, aScan);
-      totalSignal += baseGuide * scanBoost;
-      totalCore += ringCoreOnly(r, uRadius1, uThickness1 * 0.85) * 0.34 * scanBoost;
-    }
-
-    for (int i = 0; i < 2; i++) {
-      float cyc = fract(uTime * uExpandSpeed + float(i) * 0.5);
-      float waveR = mix(0.16, 0.92, 1.0 - pow(1.0 - cyc, 1.65));
-      float waveFade = smoothstep(0.0, 0.14, cyc) * pow(1.0 - cyc, 1.45);
-      float wSig = ringProfile(r, waveR, uThickness1 * (0.85 + 0.32 * cyc));
-      float wCore = ringCoreOnly(r, waveR, uThickness1 * 0.9);
-      float dirMod = hasSweep ? (0.65 + 0.45 * smoothstep(max(1.2, uSweepArc), 0.0, aScan)) : 1.0;
-      totalSignal += wSig * waveFade * dirMod * 1.12;
-      totalCore += wCore * waveFade * dirMod * 1.08;
-    }
-  } else {
-    // ---- 模式 2：高速外扩点击激光冲击波细环（uProgress 0 -> 1）----
-    float t = clamp(uProgress, 0.0, 1.0);
-    float eased1 = 1.0 - pow(1.0 - t, 3.0);
-    float rWave1 = mix(0.20, 0.93, eased1);
-    float fade1 = smoothstep(0.0, 0.06, t) * pow(1.0 - t, 1.45);
-    totalSignal += ringProfile(r, rWave1, uThickness1) * fade1 * 1.35;
-    totalCore += ringCoreOnly(r, rWave1, uThickness1) * fade1 * 1.35;
-
-    // 第二道紧随的精密微刻度谐波环
-    float t2 = clamp((t - 0.10) / 0.90, 0.0, 1.0);
-    if (t2 > 0.0) {
-      float eased2 = 1.0 - pow(1.0 - t2, 2.6);
-      float rWave2 = mix(0.16, 0.84, eased2);
-      float fade2 = smoothstep(0.0, 0.08, t2) * pow(1.0 - t2, 1.65);
-      float seg = 0.45 + 0.55 * step(0.32, fract((ang + PI) / TWO_PI * 24.0));
-      totalSignal += ringProfile(r, rWave2, uThickness2) * fade2 * seg * 0.95;
-      totalCore += ringCoreOnly(r, rWave2, uThickness2) * fade2 * seg * 0.95;
-    }
-  }
-
-  // 可选精密中心光学核点（替代粗球体）
-  if (uCenterDot > 0.002) {
-    float dc = r / uCenterDot;
-    float dotCore = exp(-dc * dc * 3.2);
-    float dotHalo = exp(-dc * 1.35) * 0.48;
-    float beat = 0.82 + 0.18 * sin(uTime * 3.2);
-    totalSignal += (dotCore + dotHalo) * beat;
-    totalCore += dotCore * beat;
-  }
-
-  float coreMix = clamp(totalCore * 1.25, 0.0, 1.0);
-  vec3 col = mix(uHaloColor, uCoreColor, coreMix) * (uIntensity * (1.0 + 0.5 * clamp(totalCore, 0.0, 1.0)));
-  float alpha = clamp(totalSignal * outerClip * uOpacity, 0.0, 1.0);
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col, alpha);
+vec2 p = vUv * 2.0 - 1.0;
+float r = length(p);
+if (r > 1.0) discard;
+float outerClip = smoothstep(1.0, 0.91, r);
+float ang = atan(p.y, p.x);
+float totalSignal = 0.0;
+float totalCore = 0.0;
+if (uExpandMode < 0.5) {
+float p1 = ringProfile(r, uRadius1, uThickness1);
+float c1 = ringCoreOnly(r, uRadius1, uThickness1);
+float mod1 = 1.0;
+if (uTickCount > 0.5) {
+float a1 = ang + uTime * uRotSpeed1;
+float phase = fract((a1 + PI) / TWO_PI * uTickCount);
+float tick = smoothstep(0.0, 0.06, phase) * smoothstep(uTickDuty + 0.06, uTickDuty, phase);
+mod1 = 0.22 + 0.92 * tick;
+} else if (uSweepArc > 0.05 && uRadius2 <= 0.01) {
+float aScan = mod(ang - uTime * uRotSpeed2 + TWO_PI * 8.0, TWO_PI);
+float arcTail = smoothstep(uSweepArc, 0.0, aScan);
+float leadSpot = exp(-aScan * aScan * 18.0);
+mod1 = 0.45 + 0.65 * arcTail + 0.65 * leadSpot;
 }
-`;
+totalSignal += p1 * mod1;
+totalCore += c1 * mod1;
+if (uRadius2 > 0.01) {
+float p2 = ringProfile(r, uRadius2, uThickness2);
+float c2 = ringCoreOnly(r, uRadius2, uThickness2);
+float mod2 = 1.0;
+if (uSweepArc > 0.05) {
+float a2 = mod(ang - uTime * uRotSpeed2 + TWO_PI * 8.0, TWO_PI);
+float arcTail = smoothstep(uSweepArc, 0.0, a2);
+float leadSpot = exp(-a2 * a2 * 22.0);
+mod2 = 0.22 + 0.92 * pow(arcTail, 1.35) + 0.85 * leadSpot;
+if (uSweepFill > 0.001 && r < uRadius2) {
+float radialFade = smoothstep(uRadius2 * 0.2, uRadius2, r) * smoothstep(uRadius2 + 0.01, uRadius2 - 0.02, r);
+totalSignal += arcTail * radialFade * uSweepFill;
+}
+}
+totalSignal += p2 * mod2;
+totalCore += c2 * mod2;
+}
+if (uTickCount > 0.5 && uTickCount <= 8.5) {
+float card = abs(sin(ang * 2.0));
+float crossHair = exp(-card * 38.0) * smoothstep(uRadius1 - 0.12, uRadius1 - 0.06, r) * smoothstep(uRadius1 + 0.09, uRadius1 + 0.03, r);
+totalSignal += crossHair * 0.72;
+totalCore += crossHair * 0.65;
+}
+} else if (uExpandMode < 1.5) {
+bool hasSweep = uSweepArc > 0.05;
+float aScan = hasSweep ? mod(ang - uTime * uRotSpeed2 + TWO_PI * 8.0, TWO_PI) : 0.0;
+if (hasSweep) {
+float baseGuide = ringProfile(r, uRadius1, uThickness1 * 0.85) * 0.36;
+float scanBoost = 0.35 + 0.75 * smoothstep(max(0.6, uSweepArc), 0.0, aScan);
+totalSignal += baseGuide * scanBoost;
+totalCore += ringCoreOnly(r, uRadius1, uThickness1 * 0.85) * 0.34 * scanBoost;
+}
+for (int i = 0; i < 2; i++) {
+float cyc = fract(uTime * uExpandSpeed + float(i) * 0.5);
+float waveR = mix(0.16, 0.92, 1.0 - pow(1.0 - cyc, 1.65));
+float waveFade = smoothstep(0.0, 0.14, cyc) * pow(1.0 - cyc, 1.45);
+float wSig = ringProfile(r, waveR, uThickness1 * (0.85 + 0.32 * cyc));
+float wCore = ringCoreOnly(r, waveR, uThickness1 * 0.9);
+float dirMod = hasSweep ? (0.65 + 0.45 * smoothstep(max(1.2, uSweepArc), 0.0, aScan)) : 1.0;
+totalSignal += wSig * waveFade * dirMod * 1.12;
+totalCore += wCore * waveFade * dirMod * 1.08;
+}
+} else {
+float t = clamp(uProgress, 0.0, 1.0);
+float eased1 = 1.0 - pow(1.0 - t, 3.0);
+float rWave1 = mix(0.20, 0.93, eased1);
+float fade1 = smoothstep(0.0, 0.06, t) * pow(1.0 - t, 1.45);
+totalSignal += ringProfile(r, rWave1, uThickness1) * fade1 * 1.35;
+totalCore += ringCoreOnly(r, rWave1, uThickness1) * fade1 * 1.35;
+float t2 = clamp((t - 0.10) / 0.90, 0.0, 1.0);
+if (t2 > 0.0) {
+float eased2 = 1.0 - pow(1.0 - t2, 2.6);
+float rWave2 = mix(0.16, 0.84, eased2);
+float fade2 = smoothstep(0.0, 0.08, t2) * pow(1.0 - t2, 1.65);
+float seg = 0.45 + 0.55 * step(0.32, fract((ang + PI) / TWO_PI * 24.0));
+totalSignal += ringProfile(r, rWave2, uThickness2) * fade2 * seg * 0.95;
+totalCore += ringCoreOnly(r, rWave2, uThickness2) * fade2 * seg * 0.95;
+}
+}
+if (uCenterDot > 0.002) {
+float dc = r / uCenterDot;
+float dotCore = exp(-dc * dc * 3.2);
+float dotHalo = exp(-dc * 1.35) * 0.48;
+float beat = 0.82 + 0.18 * sin(uTime * 3.2);
+totalSignal += (dotCore + dotHalo) * beat;
+totalCore += dotCore * beat;
+}
+float coreMix = clamp(totalCore * 1.25, 0.0, 1.0);
+vec3 col = mix(uHaloColor, uCoreColor, coreMix) * (uIntensity * (1.0 + 0.5 * clamp(totalCore, 0.0, 1.0)));
+float alpha = clamp(totalSignal * outerClip * uOpacity, 0.0, 1.0);
+if (alpha < 0.004) discard;
+gl_FragColor = vec4(col, alpha);
+}`;
 
 export function createHoloHudRingShaderMaterial(
   options: HoloHudRingShaderOptions = {}
 ): THREE.ShaderMaterial {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
+  return makeFxShaderMat('holo_hud_ring', {
       uTime: { value: 0 },
       uCoreColor: { value: new THREE.Color(options.coreColor ?? OPTICAL_PALETTES.cool.core) },
       uHaloColor: { value: new THREE.Color(options.haloColor ?? OPTICAL_PALETTES.cool.halo) },
@@ -516,17 +472,7 @@ export function createHoloHudRingShaderMaterial(
       uExpandSpeed: { value: options.expandSpeed ?? 0.48 },
       uProgress: { value: 0 },
       uIntensity: { value: options.intensity ?? 1.4 },
-    },
-    vertexShader: HOLO_HUD_RING_VERT,
-    fragmentShader: HOLO_HUD_RING_FRAG,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  mat.userData.fxShaderKind = 'holo_hud_ring' satisfies PoweredFxShaderKind;
-  return mat;
+    }, STD_UV_VERT, HOLO_HUD_RING_FRAG);
 }
 
 // ============================================================================
@@ -554,114 +500,92 @@ export interface MicroStardustShaderOptions {
   intensity?: number;
 }
 
-const MICRO_STARDUST_VERT = /* glsl */ `
-attribute float aPhase;
+const MICRO_STARDUST_VERT = /* glsl */ `attribute float aPhase;
 attribute float aSize;
 attribute vec3 aParam;
-
 uniform float uTime;
 uniform float uSpeed;
 uniform float uSizeScale;
 uniform float uFlowMode;
-
 varying float vAlpha;
-
 void main() {
-  vec3 pos = position;
-  float alpha = 1.0;
-
-  if (uFlowMode < 0.5) {
-    // Mode 0: 精密微光呼吸闪烁
-    alpha = 0.55 + 0.45 * sin(uTime * (2.6 * uSpeed) + aPhase * 6.2831853);
-  } else if (uFlowMode < 1.5) {
-    // Mode 1: 净化器上升螺旋玉白星尘 (position = center base, aParam = [radius, riseH, angle0])
-    float cyc = fract(uTime * uSpeed + aPhase);
-    float ang = aParam.z + cyc * 4.4;
-    float rad = aParam.x * (0.48 + 0.72 * cyc);
-    pos.x += cos(ang) * rad;
-    pos.y += cyc * aParam.y;
-    pos.z += sin(ang) * rad;
-    alpha = smoothstep(0.0, 0.18, cyc) * smoothstep(1.0, 0.72, cyc);
-  } else if (uFlowMode < 2.5) {
-    // Mode 2: 空调弧垂高速前吹星尘 (aParam = [reachZ, dropY, spreadX])
-    float cyc = fract(uTime * uSpeed + aPhase);
-    float curveDrop = pow(cyc, 1.55) * aParam.y;
-    pos.x += aParam.z * cyc + sin(cyc * 7.5 + aPhase * 6.283) * 0.015;
-    pos.y -= curveDrop;
-    pos.z += cyc * aParam.x;
-    alpha = smoothstep(0.0, 0.14, cyc) * smoothstep(1.0, 0.74, cyc);
-  } else if (uFlowMode < 3.5) {
-    // Mode 3: 冰箱门缝冷气下沉冰晶星尘 (aParam = [driftZ, dropY, swayX])
-    float cyc = fract(uTime * uSpeed + aPhase);
-    pos.x += sin(uTime * 1.4 + aPhase * 6.283) * aParam.z;
-    pos.y -= cyc * aParam.y;
-    pos.z += cyc * aParam.x;
-    alpha = smoothstep(0.0, 0.18, cyc) * smoothstep(1.0, 0.76, cyc);
-  } else if (uFlowMode < 4.5) {
-    // Mode 4: 油烟机向内收束上升微粒 (aParam = [startX, riseH, startZ])
-    float cyc = fract(uTime * uSpeed + aPhase);
-    float converge = 1.0 - cyc * 0.68;
-    pos.x += aParam.x * converge + sin(uTime * 2.2 + aPhase * 6.283) * 0.014;
-    pos.y += cyc * aParam.y;
-    pos.z += aParam.z * converge;
-    alpha = smoothstep(0.0, 0.16, cyc) * smoothstep(1.0, 0.78, cyc);
-  } else if (uFlowMode < 5.5) {
-    // Mode 5: 花洒垂直光丝微光滴 (aParam = [spreadX, dropH, spreadZ])
-    float cyc = fract(uTime * uSpeed + aPhase);
-    pos.x += aParam.x * (0.55 + 0.55 * cyc);
-    pos.y -= cyc * aParam.y;
-    pos.z += aParam.z * (0.55 + 0.55 * cyc);
-    alpha = smoothstep(0.0, 0.12, cyc) * smoothstep(1.0, 0.80, cyc);
-  } else {
-    // Mode 6: 地暖轻盈升腾热尘 (aParam = [swayAmp, riseH, angle0])
-    float cyc = fract(uTime * uSpeed + aPhase);
-    float sway = sin(uTime * 1.65 + cyc * 5.2 + aParam.z) * aParam.x * (0.4 + 0.6 * cyc);
-    pos.x += cos(aParam.z) * sway;
-    pos.y += cyc * aParam.y;
-    pos.z += sin(aParam.z) * sway;
-    alpha = smoothstep(0.0, 0.22, cyc) * smoothstep(1.0, 0.62, cyc);
-  }
-
-  vAlpha = alpha;
-  vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
-  gl_Position = projectionMatrix * mvPosition;
-  float dist = max(0.35, -mvPosition.z);
-  gl_PointSize = clamp(aSize * (uSizeScale / dist), 1.8, 15.0);
+vec3 pos = position;
+float alpha = 1.0;
+if (uFlowMode < 0.5) {
+alpha = 0.55 + 0.45 * sin(uTime * (2.6 * uSpeed) + aPhase * 6.2831853);
+} else if (uFlowMode < 1.5) {
+float cyc = fract(uTime * uSpeed + aPhase);
+float ang = aParam.z + cyc * 4.4;
+float rad = aParam.x * (0.48 + 0.72 * cyc);
+pos.x += cos(ang) * rad;
+pos.y += cyc * aParam.y;
+pos.z += sin(ang) * rad;
+alpha = smoothstep(0.0, 0.18, cyc) * smoothstep(1.0, 0.72, cyc);
+} else if (uFlowMode < 2.5) {
+float cyc = fract(uTime * uSpeed + aPhase);
+float curveDrop = pow(cyc, 1.55) * aParam.y;
+pos.x += aParam.z * cyc + sin(cyc * 7.5 + aPhase * 6.283) * 0.015;
+pos.y -= curveDrop;
+pos.z += cyc * aParam.x;
+alpha = smoothstep(0.0, 0.14, cyc) * smoothstep(1.0, 0.74, cyc);
+} else if (uFlowMode < 3.5) {
+float cyc = fract(uTime * uSpeed + aPhase);
+pos.x += sin(uTime * 1.4 + aPhase * 6.283) * aParam.z;
+pos.y -= cyc * aParam.y;
+pos.z += cyc * aParam.x;
+alpha = smoothstep(0.0, 0.18, cyc) * smoothstep(1.0, 0.76, cyc);
+} else if (uFlowMode < 4.5) {
+float cyc = fract(uTime * uSpeed + aPhase);
+float converge = 1.0 - cyc * 0.68;
+pos.x += aParam.x * converge + sin(uTime * 2.2 + aPhase * 6.283) * 0.014;
+pos.y += cyc * aParam.y;
+pos.z += aParam.z * converge;
+alpha = smoothstep(0.0, 0.16, cyc) * smoothstep(1.0, 0.78, cyc);
+} else if (uFlowMode < 5.5) {
+float cyc = fract(uTime * uSpeed + aPhase);
+pos.x += aParam.x * (0.55 + 0.55 * cyc);
+pos.y -= cyc * aParam.y;
+pos.z += aParam.z * (0.55 + 0.55 * cyc);
+alpha = smoothstep(0.0, 0.12, cyc) * smoothstep(1.0, 0.80, cyc);
+} else {
+float cyc = fract(uTime * uSpeed + aPhase);
+float sway = sin(uTime * 1.65 + cyc * 5.2 + aParam.z) * aParam.x * (0.4 + 0.6 * cyc);
+pos.x += cos(aParam.z) * sway;
+pos.y += cyc * aParam.y;
+pos.z += sin(aParam.z) * sway;
+alpha = smoothstep(0.0, 0.22, cyc) * smoothstep(1.0, 0.62, cyc);
 }
-`;
+vAlpha = alpha;
+vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+gl_Position = projectionMatrix * mvPosition;
+float dist = max(0.35, -mvPosition.z);
+gl_PointSize = clamp(aSize * (uSizeScale / dist), 1.8, 15.0);
+}`;
 
-const MICRO_STARDUST_FRAG = /* glsl */ `
-uniform vec3 uCoreColor;
+const MICRO_STARDUST_FRAG = /* glsl */ `uniform vec3 uCoreColor;
 uniform vec3 uHaloColor;
 uniform float uOpacity;
 uniform float uIntensity;
-
 varying float vAlpha;
-
 void main() {
-  vec2 c = gl_PointCoord - 0.5;
-  float r = length(c) * 2.0;
-  if (r > 1.0) discard;
-
-  float edgeMask = smoothstep(1.0, 0.72, r);
-  float core = exp(-r * r * 18.0);
-  float halo = exp(-r * 5.2) * 0.46 * edgeMask;
-  // 极细十字光学星芒
-  float star = (exp(-abs(c.x) * 30.0) * exp(-abs(c.y) * 6.5) + exp(-abs(c.y) * 30.0) * exp(-abs(c.x) * 6.5)) * 0.28 * edgeMask;
-
-  float energy = core * 1.25 + halo + star;
-  vec3 col = mix(uHaloColor, uCoreColor, clamp(core * 1.45, 0.0, 1.0)) * uIntensity;
-  float alpha = clamp(energy * vAlpha * uOpacity, 0.0, 1.0);
-  if (alpha < 0.005) discard;
-  gl_FragColor = vec4(col, alpha);
-}
-`;
+vec2 c = gl_PointCoord - 0.5;
+float r = length(c) * 2.0;
+if (r > 1.0) discard;
+float edgeMask = smoothstep(1.0, 0.72, r);
+float core = exp(-r * r * 18.0);
+float halo = exp(-r * 5.2) * 0.46 * edgeMask;
+float star = (exp(-abs(c.x) * 30.0) * exp(-abs(c.y) * 6.5) + exp(-abs(c.y) * 30.0) * exp(-abs(c.x) * 6.5)) * 0.28 * edgeMask;
+float energy = core * 1.25 + halo + star;
+vec3 col = mix(uHaloColor, uCoreColor, clamp(core * 1.45, 0.0, 1.0)) * uIntensity;
+float alpha = clamp(energy * vAlpha * uOpacity, 0.0, 1.0);
+if (alpha < 0.005) discard;
+gl_FragColor = vec4(col, alpha);
+}`;
 
 export function createMicroStardustShaderMaterial(
   options: MicroStardustShaderOptions = {}
 ): THREE.ShaderMaterial {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
+  return makeFxShaderMat('micro_stardust', {
       uTime: { value: 0 },
       uCoreColor: { value: new THREE.Color(options.coreColor ?? OPTICAL_PALETTES.cool.core) },
       uHaloColor: { value: new THREE.Color(options.haloColor ?? OPTICAL_PALETTES.cool.halo) },
@@ -670,16 +594,7 @@ export function createMicroStardustShaderMaterial(
       uSpeed: { value: options.speed ?? 0.58 },
       uFlowMode: { value: options.flowMode ?? 0 },
       uIntensity: { value: options.intensity ?? 1.45 },
-    },
-    vertexShader: MICRO_STARDUST_VERT,
-    fragmentShader: MICRO_STARDUST_FRAG,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  mat.userData.fxShaderKind = 'micro_stardust' satisfies PoweredFxShaderKind;
-  return mat;
+    }, MICRO_STARDUST_VERT, MICRO_STARDUST_FRAG, false);
 }
 
 /** 创建带标准 aPhase / aSize / aParam 属性的星尘 Points BufferGeometry */
@@ -736,25 +651,20 @@ export interface SoftVolumetricConeShaderOptions {
   intensity?: number;
 }
 
-const SOFT_VOLUMETRIC_VERT = /* glsl */ `
-varying vec2 vUv;
+const SOFT_VOLUMETRIC_VERT = /* glsl */ `varying vec2 vUv;
 varying vec3 vNormalView;
 varying vec3 vViewDir;
-
 void main() {
-  vUv = uv;
-  vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-  vNormalView = normalize(normalMatrix * normal);
-  vViewDir = normalize(-mvPos.xyz);
-  gl_Position = projectionMatrix * mvPos;
-}
-`;
+vUv = uv;
+vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+vNormalView = normalize(normalMatrix * normal);
+vViewDir = normalize(-mvPos.xyz);
+gl_Position = projectionMatrix * mvPos;
+}`;
 
-const SOFT_VOLUMETRIC_FRAG = /* glsl */ `
-varying vec2 vUv;
+const SOFT_VOLUMETRIC_FRAG = /* glsl */ `varying vec2 vUv;
 varying vec3 vNormalView;
 varying vec3 vViewDir;
-
 uniform float uTime;
 uniform vec3 uColorA;
 uniform vec3 uColorB;
@@ -763,50 +673,41 @@ uniform float uShapeMode;
 uniform float uFresnelPower;
 uniform float uFalloff;
 uniform float uIntensity;
-
 void main() {
-  float mask = 0.0;
-  float colorMix = 0.5 + 0.5 * sin(uTime * 0.55 + vUv.x * 2.2);
-
-  if (uShapeMode < 0.5) {
-    // Mode 0: 体积光锥/光幕 — 顶部平滑过渡、底部柔散 + Fresnel 侧缘彻底消隐（零硬边）
-    float axial = smoothstep(0.0, 0.28, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
-    float topBias = mix(0.45, 1.0, vUv.y);
-    float ndotv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
-    float fresnelSoft = pow(clamp(ndotv, 0.0, 1.0), uFresnelPower);
-    float microShimmer = 0.94 + 0.06 * sin(uTime * 1.6 + vUv.y * 8.0);
-    mask = axial * topBias * fresnelSoft * microShimmer;
-    colorMix = vUv.y;
-  } else if (uShapeMode < 1.5) {
-    // Mode 1: 圆角矩形超羽化氛围光场（Ambilight / 门缝冷光幕）
-    vec2 q = abs(vUv * 2.0 - 1.0);
-    // 超椭圆距离，四边与四角在边界前 100% 归零
-    float d = pow(pow(q.x, 3.0) + pow(q.y, 3.0), 1.0 / 3.0);
-    float edgeZero = smoothstep(1.0, 0.78, max(q.x, q.y));
-    mask = exp(-d * d * uFalloff) * edgeZero;
-    colorMix = 0.5 + 0.5 * sin(uTime * 0.6 + vUv.x * 3.14159 - vUv.y * 1.8);
-  } else {
-    // Mode 2: 径向高斯光学柔光池（零 CanvasTexture）
-    vec2 p = vUv * 2.0 - 1.0;
-    float r = length(p);
-    if (r > 1.0) discard;
-    mask = exp(-r * r * uFalloff) * smoothstep(1.0, 0.68, r);
-    colorMix = 1.0 - r;
-  }
-
-  float breathe = 0.92 + 0.08 * sin(uTime * 1.35);
-  vec3 col = mix(uColorA, uColorB, clamp(colorMix, 0.0, 1.0)) * uIntensity;
-  float alpha = clamp(mask * breathe * uOpacity, 0.0, 1.0);
-  if (alpha < 0.003) discard;
-  gl_FragColor = vec4(col, alpha);
+float mask = 0.0;
+float colorMix = 0.5 + 0.5 * sin(uTime * 0.55 + vUv.x * 2.2);
+if (uShapeMode < 0.5) {
+float axial = smoothstep(0.0, 0.28, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+float topBias = mix(0.45, 1.0, vUv.y);
+float ndotv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+float fresnelSoft = pow(clamp(ndotv, 0.0, 1.0), uFresnelPower);
+float microShimmer = 0.94 + 0.06 * sin(uTime * 1.6 + vUv.y * 8.0);
+mask = axial * topBias * fresnelSoft * microShimmer;
+colorMix = vUv.y;
+} else if (uShapeMode < 1.5) {
+vec2 q = abs(vUv * 2.0 - 1.0);
+float d = pow(pow(q.x, 3.0) + pow(q.y, 3.0), 1.0 / 3.0);
+float edgeZero = smoothstep(1.0, 0.78, max(q.x, q.y));
+mask = exp(-d * d * uFalloff) * edgeZero;
+colorMix = 0.5 + 0.5 * sin(uTime * 0.6 + vUv.x * 3.14159 - vUv.y * 1.8);
+} else {
+vec2 p = vUv * 2.0 - 1.0;
+float r = length(p);
+if (r > 1.0) discard;
+mask = exp(-r * r * uFalloff) * smoothstep(1.0, 0.68, r);
+colorMix = 1.0 - r;
 }
-`;
+float breathe = 0.92 + 0.08 * sin(uTime * 1.35);
+vec3 col = mix(uColorA, uColorB, clamp(colorMix, 0.0, 1.0)) * uIntensity;
+float alpha = clamp(mask * breathe * uOpacity, 0.0, 1.0);
+if (alpha < 0.003) discard;
+gl_FragColor = vec4(col, alpha);
+}`;
 
 export function createSoftVolumetricConeShaderMaterial(
   options: SoftVolumetricConeShaderOptions = {}
 ): THREE.ShaderMaterial {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
+  return makeFxShaderMat('soft_volumetric_cone', {
       uTime: { value: 0 },
       uColorA: { value: new THREE.Color(options.colorA ?? OPTICAL_PALETTES.warm.halo) },
       uColorB: { value: new THREE.Color(options.colorB ?? OPTICAL_PALETTES.warm.core) },
@@ -815,17 +716,7 @@ export function createSoftVolumetricConeShaderMaterial(
       uFresnelPower: { value: options.fresnelPower ?? 1.85 },
       uFalloff: { value: options.falloff ?? 3.2 },
       uIntensity: { value: options.intensity ?? 1.15 },
-    },
-    vertexShader: SOFT_VOLUMETRIC_VERT,
-    fragmentShader: SOFT_VOLUMETRIC_FRAG,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  mat.userData.fxShaderKind = 'soft_volumetric_cone' satisfies PoweredFxShaderKind;
-  return mat;
+    }, SOFT_VOLUMETRIC_VERT, SOFT_VOLUMETRIC_FRAG);
 }
 
 // ============================================================================
@@ -843,16 +734,7 @@ export interface HoloScreenScanShaderOptions {
   intensity?: number;
 }
 
-const HOLO_SCREEN_SCAN_VERT = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-const HOLO_SCREEN_SCAN_FRAG = /* glsl */ `
-varying vec2 vUv;
+const HOLO_SCREEN_SCAN_FRAG = /* glsl */ `varying vec2 vUv;
 uniform float uTime;
 uniform vec3 uCoreColor;
 uniform vec3 uHaloColor;
@@ -861,54 +743,42 @@ uniform float uBorderWidth;
 uniform float uScanSpeed;
 uniform float uScanAxis;
 uniform float uIntensity;
-
 void main() {
-  vec2 dEdge = min(vUv, 1.0 - vUv);
-  float minEdge = min(dEdge.x, dEdge.y);
-
-  // 发丝级全息微边框 + 四角加亮角标
-  float borderCore = exp(-pow(minEdge / max(0.004, uBorderWidth), 2.0));
-  float borderHalo = exp(-minEdge / max(0.008, uBorderWidth * 3.5)) * 0.36;
-  float cornerDist = max(dEdge.x, dEdge.y);
-  float cornerAccent = smoothstep(0.18, 0.04, cornerDist) * borderCore * 0.7;
-
-  // 相干激光扫描光带
-  float scanSignal = 0.0;
-  float scanCore = 0.0;
-  if (uScanAxis < 0.5) {
-    // 斜向高频优雅扫描流光（电视 / 中控屏 / 开关面板）
-    float diag = fract((vUv.x * 0.72 + vUv.y * 0.48) - uTime * uScanSpeed);
-    float bandDist = abs(diag - 0.5);
-    scanCore = exp(-bandDist * bandDist * 420.0);
-    float scanTail = smoothstep(0.24, 0.0, diag) * 0.16;
-    scanSignal = scanCore * 0.58 + scanTail;
-  } else {
-    // 上下往复生物识别激光细线（智能门锁）
-    float sweepY = 0.14 + 0.72 * (0.5 + 0.5 * sin(uTime * uScanSpeed * 3.2));
-    float dy = abs(vUv.y - sweepY);
-    float xMask = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
-    scanCore = exp(-dy * dy * 1400.0) * xMask;
-    float scanHalo = exp(-dy * 24.0) * 0.42 * xMask;
-    scanSignal = scanCore * 1.15 + scanHalo;
-  }
-
-  // 细微 OLED 水平扫描纹理感
-  float microLine = 0.92 + 0.08 * sin(vUv.y * 90.0 + uTime * 3.0);
-  float totalCore = clamp(borderCore + cornerAccent + scanCore, 0.0, 1.2);
-  float totalSig = (borderCore * 0.85 + borderHalo + cornerAccent + scanSignal) * microLine;
-
-  vec3 col = mix(uHaloColor, uCoreColor, clamp(totalCore * 1.15, 0.0, 1.0)) * uIntensity;
-  float alpha = clamp(totalSig * uOpacity, 0.0, 1.0);
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col, alpha);
+vec2 dEdge = min(vUv, 1.0 - vUv);
+float minEdge = min(dEdge.x, dEdge.y);
+float borderCore = exp(-pow(minEdge / max(0.004, uBorderWidth), 2.0));
+float borderHalo = exp(-minEdge / max(0.008, uBorderWidth * 3.5)) * 0.36;
+float cornerDist = max(dEdge.x, dEdge.y);
+float cornerAccent = smoothstep(0.18, 0.04, cornerDist) * borderCore * 0.7;
+float scanSignal = 0.0;
+float scanCore = 0.0;
+if (uScanAxis < 0.5) {
+float diag = fract((vUv.x * 0.72 + vUv.y * 0.48) - uTime * uScanSpeed);
+float bandDist = abs(diag - 0.5);
+scanCore = exp(-bandDist * bandDist * 420.0);
+float scanTail = smoothstep(0.24, 0.0, diag) * 0.16;
+scanSignal = scanCore * 0.58 + scanTail;
+} else {
+float sweepY = 0.14 + 0.72 * (0.5 + 0.5 * sin(uTime * uScanSpeed * 3.2));
+float dy = abs(vUv.y - sweepY);
+float xMask = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+scanCore = exp(-dy * dy * 1400.0) * xMask;
+float scanHalo = exp(-dy * 24.0) * 0.42 * xMask;
+scanSignal = scanCore * 1.15 + scanHalo;
 }
-`;
+float microLine = 0.92 + 0.08 * sin(vUv.y * 90.0 + uTime * 3.0);
+float totalCore = clamp(borderCore + cornerAccent + scanCore, 0.0, 1.2);
+float totalSig = (borderCore * 0.85 + borderHalo + cornerAccent + scanSignal) * microLine;
+vec3 col = mix(uHaloColor, uCoreColor, clamp(totalCore * 1.15, 0.0, 1.0)) * uIntensity;
+float alpha = clamp(totalSig * uOpacity, 0.0, 1.0);
+if (alpha < 0.004) discard;
+gl_FragColor = vec4(col, alpha);
+}`;
 
 export function createHoloScreenScanShaderMaterial(
   options: HoloScreenScanShaderOptions = {}
 ): THREE.ShaderMaterial {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
+  return makeFxShaderMat('holo_screen_scan', {
       uTime: { value: 0 },
       uCoreColor: { value: new THREE.Color(options.coreColor ?? OPTICAL_PALETTES.cool.core) },
       uHaloColor: { value: new THREE.Color(options.haloColor ?? OPTICAL_PALETTES.cool.halo) },
@@ -917,17 +787,7 @@ export function createHoloScreenScanShaderMaterial(
       uScanSpeed: { value: options.scanSpeed ?? 0.34 },
       uScanAxis: { value: options.scanAxis ?? 0 },
       uIntensity: { value: options.intensity ?? 1.38 },
-    },
-    vertexShader: HOLO_SCREEN_SCAN_VERT,
-    fragmentShader: HOLO_SCREEN_SCAN_FRAG,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  mat.userData.fxShaderKind = 'holo_screen_scan' satisfies PoweredFxShaderKind;
-  return mat;
+    }, STD_UV_VERT, HOLO_SCREEN_SCAN_FRAG);
 }
 
 // ============================================================================
@@ -944,16 +804,7 @@ export interface ScreenLuminousShaderOptions {
   intensity?: number;
 }
 
-const SCREEN_LUMINOUS_VERT = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-const SCREEN_LUMINOUS_FRAG = /* glsl */ `
-varying vec2 vUv;
+const SCREEN_LUMINOUS_FRAG = /* glsl */ `varying vec2 vUv;
 uniform float uTime;
 uniform vec3 uColorA;
 uniform vec3 uColorB;
@@ -961,65 +812,51 @@ uniform vec3 uCoreColor;
 uniform float uOpacity;
 uniform float uVariant;
 uniform float uIntensity;
-
 float sdRoundRect(vec2 p, vec2 b, float r) {
-  vec2 q = abs(p) - b + r;
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+vec2 q = abs(p) - b + r;
+return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
-
 void main() {
-  vec2 p = vUv * 2.0 - 1.0;
-  float cornerR = uVariant < 0.5 ? 0.09 : 0.04;
-  float d = sdRoundRect(p, vec2(0.95, 0.94), cornerR);
-  // 严格收缩在物理屏幕玻璃显示框内部，边界前完全归零，屏外零光雾
-  float mask = smoothstep(0.02, -0.04, d);
-  if (mask < 0.004) discard;
-
-  // 轻微真实屏幕边缘衰减（玻璃微暗角，防止生硬裁切）
-  float vignette = smoothstep(1.38, 0.35, length(p * vec2(0.88, 1.0)));
-
-  vec3 col;
-  float alpha;
-  if (uVariant < 0.5) {
-    // 10"/4" 中控屏：干净柔和的磨砂玻璃 UI 发光面 + 极轻顶部状态亮度层次 + 柔和微光呼吸
-    float sheen = exp(-pow((vUv.x * 0.85 - vUv.y * 0.65 + 0.18), 2.0) * 6.5) * 0.22;
-    // 极轻的 UI 卡片排版亮度暗示（不凌乱、一眼看出是点亮的智能屏幕）
-    float topBar = smoothstep(0.76, 0.84, vUv.y) * smoothstep(0.94, 0.88, vUv.y) * 0.14;
-    float leftCard = smoothstep(0.08, 0.12, vUv.x) * smoothstep(0.49, 0.45, vUv.x)
-      * smoothstep(0.14, 0.18, vUv.y) * smoothstep(0.70, 0.66, vUv.y) * 0.12;
-    float rightCard = smoothstep(0.53, 0.57, vUv.x) * smoothstep(0.92, 0.88, vUv.x)
-      * smoothstep(0.14, 0.18, vUv.y) * smoothstep(0.70, 0.66, vUv.y) * 0.10;
-    float grad = clamp(0.35 + 0.45 * vUv.y + 0.20 * (1.0 - vUv.x), 0.0, 1.0);
-    float breathe = 0.94 + 0.06 * sin(uTime * 1.25);
-
-    vec3 baseCol = mix(uColorA, uColorB, grad);
-    col = mix(baseCol, uCoreColor, clamp(0.42 + sheen + topBar + leftCard + rightCard, 0.0, 1.0));
-    col *= uIntensity * breathe;
-    alpha = clamp(mask * (0.64 + 0.24 * vignette + sheen * 0.4) * uOpacity, 0.0, 1.0);
-  } else {
-    // 电视屏幕：清晰细腻的动态影院柔光画面（暖金地平线 + 深空冰蓝流动光感，无边框线）
-    float wave1 = 0.5 + 0.5 * sin(vUv.x * 3.1 + uTime * 0.42 + sin(vUv.y * 2.4 - uTime * 0.28));
-    float wave2 = 0.5 + 0.5 * cos(vUv.y * 3.6 - uTime * 0.35 + vUv.x * 1.8);
-    float horizon = exp(-pow((vUv.y - (0.44 + 0.06 * sin(uTime * 0.32))), 2.0) * 14.0);
-    float centerFocus = exp(-dot(p * vec2(0.75, 1.15), p * vec2(0.75, 1.15)) * 1.6);
-
-    vec3 cinema = mix(uColorA, uColorB, wave1 * 0.68 + wave2 * 0.32);
-    cinema = mix(cinema, uCoreColor, clamp(horizon * 0.58 + centerFocus * 0.28, 0.0, 1.0));
-    float shimmer = 0.94 + 0.06 * sin(uTime * 1.6 + vUv.x * 2.5);
-    col = cinema * uIntensity * shimmer;
-    alpha = clamp(mask * (0.44 + 0.36 * vignette + horizon * 0.22) * uOpacity, 0.0, 1.0);
-  }
-
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col, alpha);
+vec2 p = vUv * 2.0 - 1.0;
+float cornerR = uVariant < 0.5 ? 0.09 : 0.04;
+float d = sdRoundRect(p, vec2(0.95, 0.94), cornerR);
+float mask = smoothstep(0.02, -0.04, d);
+if (mask < 0.004) discard;
+float vignette = smoothstep(1.38, 0.35, length(p * vec2(0.88, 1.0)));
+vec3 col;
+float alpha;
+if (uVariant < 0.5) {
+float sheen = exp(-pow((vUv.x * 0.85 - vUv.y * 0.65 + 0.18), 2.0) * 6.5) * 0.22;
+float topBar = smoothstep(0.76, 0.84, vUv.y) * smoothstep(0.94, 0.88, vUv.y) * 0.14;
+float leftCard = smoothstep(0.08, 0.12, vUv.x) * smoothstep(0.49, 0.45, vUv.x)
+* smoothstep(0.14, 0.18, vUv.y) * smoothstep(0.70, 0.66, vUv.y) * 0.12;
+float rightCard = smoothstep(0.53, 0.57, vUv.x) * smoothstep(0.92, 0.88, vUv.x)
+* smoothstep(0.14, 0.18, vUv.y) * smoothstep(0.70, 0.66, vUv.y) * 0.10;
+float grad = clamp(0.35 + 0.45 * vUv.y + 0.20 * (1.0 - vUv.x), 0.0, 1.0);
+float breathe = 0.94 + 0.06 * sin(uTime * 1.25);
+vec3 baseCol = mix(uColorA, uColorB, grad);
+col = mix(baseCol, uCoreColor, clamp(0.42 + sheen + topBar + leftCard + rightCard, 0.0, 1.0));
+col *= uIntensity * breathe;
+alpha = clamp(mask * (0.64 + 0.24 * vignette + sheen * 0.4) * uOpacity, 0.0, 1.0);
+} else {
+float wave1 = 0.5 + 0.5 * sin(vUv.x * 3.1 + uTime * 0.42 + sin(vUv.y * 2.4 - uTime * 0.28));
+float wave2 = 0.5 + 0.5 * cos(vUv.y * 3.6 - uTime * 0.35 + vUv.x * 1.8);
+float horizon = exp(-pow((vUv.y - (0.44 + 0.06 * sin(uTime * 0.32))), 2.0) * 14.0);
+float centerFocus = exp(-dot(p * vec2(0.75, 1.15), p * vec2(0.75, 1.15)) * 1.6);
+vec3 cinema = mix(uColorA, uColorB, wave1 * 0.68 + wave2 * 0.32);
+cinema = mix(cinema, uCoreColor, clamp(horizon * 0.58 + centerFocus * 0.28, 0.0, 1.0));
+float shimmer = 0.94 + 0.06 * sin(uTime * 1.6 + vUv.x * 2.5);
+col = cinema * uIntensity * shimmer;
+alpha = clamp(mask * (0.44 + 0.36 * vignette + horizon * 0.22) * uOpacity, 0.0, 1.0);
 }
-`;
+if (alpha < 0.004) discard;
+gl_FragColor = vec4(col, alpha);
+}`;
 
 export function createScreenLuminousShaderMaterial(
   options: ScreenLuminousShaderOptions = {}
 ): THREE.ShaderMaterial {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
+  return makeFxShaderMat('screen_luminous', {
       uTime: { value: 0 },
       uColorA: { value: new THREE.Color(options.colorA ?? 0xd8ecff) },
       uColorB: { value: new THREE.Color(options.colorB ?? 0xfff5e4) },
@@ -1027,17 +864,7 @@ export function createScreenLuminousShaderMaterial(
       uOpacity: { value: options.opacity ?? 0.9 },
       uVariant: { value: options.variant ?? 0 },
       uIntensity: { value: options.intensity ?? 1.28 },
-    },
-    vertexShader: SCREEN_LUMINOUS_VERT,
-    fragmentShader: SCREEN_LUMINOUS_FRAG,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  mat.userData.fxShaderKind = 'screen_luminous' satisfies PoweredFxShaderKind;
-  return mat;
+    }, STD_UV_VERT, SCREEN_LUMINOUS_FRAG);
 }
 
 // ============================================================================
@@ -1061,16 +888,7 @@ export interface WifiSignalArcShaderOptions {
   intensity?: number;
 }
 
-const WIFI_SIGNAL_ARC_VERT = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-const WIFI_SIGNAL_ARC_FRAG = /* glsl */ `
-varying vec2 vUv;
+const WIFI_SIGNAL_ARC_FRAG = /* glsl */ `varying vec2 vUv;
 uniform float uTime;
 uniform vec3 uCoreColor;
 uniform vec3 uHaloColor;
@@ -1081,85 +899,70 @@ uniform float uWaveCount;
 uniform float uSpeed;
 uniform float uThickness;
 uniform float uIntensity;
-
 float arcLine(float r, float targetR, float sigma) {
-  float d = abs(r - targetR);
-  float core = exp(-(d * d) / max(1e-5, 2.0 * sigma * sigma));
-  float halo = exp(-d / max(1e-4, sigma * 2.8)) * 0.42;
-  return core + halo;
+float d = abs(r - targetR);
+float core = exp(-(d * d) / max(1e-5, 2.0 * sigma * sigma));
+float halo = exp(-d / max(1e-4, sigma * 2.8)) * 0.42;
+return core + halo;
 }
-
 float arcCore(float r, float targetR, float sigma) {
-  float d = abs(r - targetR);
-  return exp(-(d * d) / max(1e-5, 2.0 * sigma * sigma));
+float d = abs(r - targetR);
+return exp(-(d * d) / max(1e-5, 2.0 * sigma * sigma));
 }
-
 void main() {
-  float sig = 0.0;
-  float coreSig = 0.0;
-
-  if (uFanMode > 0.5) {
-    // 扇形 Wi-Fi 发射波：原点位于底部中点 (0.5, 0.08)，沿 +Y 呈经典扇形弧连续向外发射
-    vec2 p = vec2((vUv.x - 0.5) * 2.0, (vUv.y - 0.08) / 0.92);
-    if (p.y < -0.06) discard;
-    float r = length(p);
-    if (r > 1.0) discard;
-    float ang = abs(atan(p.x, max(0.0001, p.y)));
-    float fanMask = smoothstep(uHalfAngle + 0.09, uHalfAngle - 0.08, ang);
-    if (fanMask < 0.002 && r > 0.12) discard;
-
-    // 发射源极小中心信号点
-    float dotR = r / 0.055;
-    float emitter = exp(-dotR * dotR * 2.8) * (0.85 + 0.15 * sin(uTime * 4.0));
-    sig += emitter * 1.1;
-    coreSig += emitter * 1.1;
-
-    // 连续向外扩散的 4 层极细 Wi-Fi 弧形波纹
-    for (int i = 0; i < 4; i++) {
-      if (float(i) >= uWaveCount) break;
-      float cyc = fract(uTime * uSpeed + float(i) / max(1.0, uWaveCount));
-      float targetR = mix(0.14, 0.94, cyc);
-      float fade = smoothstep(0.0, 0.14, cyc) * pow(1.0 - cyc, 1.15);
-      float w = arcLine(r, targetR, uThickness * (0.9 + 0.25 * cyc));
-      float c = arcCore(r, targetR, uThickness * 0.92);
-      sig += w * fade * fanMask * 1.15;
-      coreSig += c * fade * fanMask * 1.12;
-    }
-  } else {
-    // 360° 全向极细无线信号涟漪（水平扩散）
-    vec2 p = vUv * 2.0 - 1.0;
-    float r = length(p);
-    if (r > 1.0) discard;
-    float outerClip = smoothstep(1.0, 0.88, r);
-    float ang = atan(p.y, p.x);
-    // 轻微对称四瓣信号呼吸，纯发丝波纹无生硬刻度
-    float lobe = 0.78 + 0.22 * cos(ang * 2.0 - uTime * 0.8);
-
-    for (int i = 0; i < 4; i++) {
-      if (float(i) >= uWaveCount) break;
-      float cyc = fract(uTime * uSpeed + float(i) / max(1.0, uWaveCount));
-      float targetR = mix(0.18, 0.93, 1.0 - pow(1.0 - cyc, 1.5));
-      float fade = smoothstep(0.0, 0.15, cyc) * pow(1.0 - cyc, 1.3);
-      float w = arcLine(r, targetR, uThickness * (0.88 + 0.3 * cyc));
-      float c = arcCore(r, targetR, uThickness * 0.9);
-      sig += w * fade * lobe * outerClip * 1.05;
-      coreSig += c * fade * lobe * outerClip * 1.02;
-    }
-  }
-
-  float coreMix = clamp(coreSig * 1.25, 0.0, 1.0);
-  vec3 col = mix(uHaloColor, uCoreColor, coreMix) * (uIntensity * (1.0 + 0.42 * clamp(coreSig, 0.0, 1.0)));
-  float alpha = clamp(sig * uOpacity, 0.0, 1.0);
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col, alpha);
+float sig = 0.0;
+float coreSig = 0.0;
+if (uFanMode > 0.5) {
+vec2 p = vec2((vUv.x - 0.5) * 2.0, (vUv.y - 0.08) / 0.92);
+if (p.y < -0.06) discard;
+float r = length(p);
+if (r > 1.0) discard;
+float ang = abs(atan(p.x, max(0.0001, p.y)));
+float fanMask = smoothstep(uHalfAngle + 0.09, uHalfAngle - 0.08, ang);
+if (fanMask < 0.002 && r > 0.12) discard;
+float dotR = r / 0.055;
+float emitter = exp(-dotR * dotR * 2.8) * (0.85 + 0.15 * sin(uTime * 4.0));
+sig += emitter * 1.1;
+coreSig += emitter * 1.1;
+for (int i = 0; i < 4; i++) {
+if (float(i) >= uWaveCount) break;
+float cyc = fract(uTime * uSpeed + float(i) / max(1.0, uWaveCount));
+float targetR = mix(0.14, 0.94, cyc);
+float fade = smoothstep(0.0, 0.14, cyc) * pow(1.0 - cyc, 1.15);
+float w = arcLine(r, targetR, uThickness * (0.9 + 0.25 * cyc));
+float c = arcCore(r, targetR, uThickness * 0.92);
+sig += w * fade * fanMask * 1.15;
+coreSig += c * fade * fanMask * 1.12;
 }
-`;
+} else {
+vec2 p = vUv * 2.0 - 1.0;
+float r = length(p);
+if (r > 1.0) discard;
+float outerClip = smoothstep(1.0, 0.88, r);
+float ang = atan(p.y, p.x);
+float lobe = 0.78 + 0.22 * cos(ang * 2.0 - uTime * 0.8);
+for (int i = 0; i < 4; i++) {
+if (float(i) >= uWaveCount) break;
+float cyc = fract(uTime * uSpeed + float(i) / max(1.0, uWaveCount));
+float targetR = mix(0.18, 0.93, 1.0 - pow(1.0 - cyc, 1.5));
+float fade = smoothstep(0.0, 0.15, cyc) * pow(1.0 - cyc, 1.3);
+float w = arcLine(r, targetR, uThickness * (0.88 + 0.3 * cyc));
+float c = arcCore(r, targetR, uThickness * 0.9);
+sig += w * fade * lobe * outerClip * 1.05;
+coreSig += c * fade * lobe * outerClip * 1.02;
+}
+}
+float coreMix = clamp(coreSig * 1.25, 0.0, 1.0);
+vec3 col = mix(uHaloColor, uCoreColor, coreMix) * (uIntensity * (1.0 + 0.42 * clamp(coreSig, 0.0, 1.0)));
+float alpha = clamp(sig * uOpacity, 0.0, 1.0);
+if (alpha < 0.004) discard;
+gl_FragColor = vec4(col, alpha);
+}`;
 
 export function createWifiSignalArcShaderMaterial(
   options: WifiSignalArcShaderOptions = {}
 ): THREE.ShaderMaterial {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
+  return makeFxShaderMat('wifi_signal_arc', {
       uTime: { value: 0 },
       uCoreColor: { value: new THREE.Color(options.coreColor ?? OPTICAL_PALETTES.cool.core) },
       uHaloColor: { value: new THREE.Color(options.haloColor ?? OPTICAL_PALETTES.cool.halo) },
@@ -1170,17 +973,7 @@ export function createWifiSignalArcShaderMaterial(
       uSpeed: { value: options.speed ?? 0.56 },
       uThickness: { value: options.thickness ?? 0.011 },
       uIntensity: { value: options.intensity ?? 1.58 },
-    },
-    vertexShader: WIFI_SIGNAL_ARC_VERT,
-    fragmentShader: WIFI_SIGNAL_ARC_FRAG,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  mat.userData.fxShaderKind = 'wifi_signal_arc' satisfies PoweredFxShaderKind;
-  return mat;
+    }, STD_UV_VERT, WIFI_SIGNAL_ARC_FRAG);
 }
 
 // ============================================================================
@@ -1200,16 +993,7 @@ export interface CameraFovScanShaderOptions {
   intensity?: number;
 }
 
-const CAMERA_FOV_SCAN_VERT = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-const CAMERA_FOV_SCAN_FRAG = /* glsl */ `
-varying vec2 vUv;
+const CAMERA_FOV_SCAN_FRAG = /* glsl */ `varying vec2 vUv;
 uniform float uTime;
 uniform vec3 uCoreColor;
 uniform vec3 uHaloColor;
@@ -1218,58 +1002,42 @@ uniform float uHalfFov;
 uniform float uSweepSpeed;
 uniform float uVeilOpacity;
 uniform float uIntensity;
-
 void main() {
-  // 原点 (0.5, 0.0) 严格贴在摄像头镜头正前方，vUv.y 沿正前方 (+Z) 延伸，绝不穿墙
-  vec2 p = vec2((vUv.x - 0.5) * 2.0, vUv.y);
-  float r = length(p);
-  if (r > 1.0 || r < 0.015) discard;
-
-  float ang = atan(p.x, max(0.0001, p.y));
-  float absAng = abs(ang);
-  float insideSector = smoothstep(uHalfFov + 0.025, uHalfFov - 0.012, absAng);
-  if (insideSector < 0.002) discard;
-
-  // 径向距离渐变：镜头近端凝聚清晰，远端柔和消散
-  float radialFade = smoothstep(0.02, 0.14, r) * smoothstep(0.96, 0.22, r);
-  float farArcClip = smoothstep(0.96, 0.88, r);
-
-  // 1. 扇形区域极淡透光幕 + 极细等距微弧参考线
-  float veil = uVeilOpacity * radialFade * insideSector;
-  float rangeArc1 = exp(-pow((r - 0.48) / 0.0042, 2.0)) * 0.24 * insideSector;
-  float rangeArc2 = exp(-pow((r - 0.90) / 0.0048, 2.0)) * 0.68 * insideSector;
-
-  // 2. 发丝级左右视锥边线（FOV 边界射线）
-  float dSide = abs(absAng - uHalfFov) * max(0.28, r);
-  float sideLine = exp(-(dSide * dSide) / 0.000022) * smoothstep(0.03, 0.10, r) * smoothstep(0.94, 0.86, r);
-  float sideHalo = exp(-dSide / 0.011) * 0.26 * insideSector * smoothstep(0.03, 0.10, r) * smoothstep(0.94, 0.86, r);
-
-  // 3. 左右往复巡检的极细高亮扫描射线 + 柔和余辉拖尾
-  float phase = uTime * uSweepSpeed;
-  float scanAng = sin(phase) * (uHalfFov * 0.88);
-  float scanVelDir = cos(phase) >= 0.0 ? 1.0 : -1.0;
-  float dScan = (ang - scanAng) * scanVelDir;
-  float perpDist = abs(ang - scanAng) * max(0.30, r);
-  float scanBeamCore = exp(-(perpDist * perpDist) / 0.000028) * insideSector * smoothstep(0.03, 0.12, r) * farArcClip;
-  float scanBeamHalo = exp(-perpDist / 0.014) * 0.34 * insideSector * smoothstep(0.03, 0.12, r) * farArcClip;
-  // 扫描线后方的细腻余辉扇面
-  float trail = smoothstep(-0.32, 0.0, dScan) * smoothstep(0.012, -0.004, dScan) * insideSector * radialFade * 0.42;
-
-  float totalCore = clamp(sideLine * 0.9 + scanBeamCore * 1.15 + rangeArc2 * 0.65, 0.0, 1.1);
-  float totalSig = veil + rangeArc1 + rangeArc2 * 0.72 + sideLine * 0.78 + sideHalo + scanBeamCore * 1.08 + scanBeamHalo + trail;
-
-  vec3 col = mix(uHaloColor, uCoreColor, clamp(totalCore, 0.0, 1.0)) * (uIntensity * (1.0 + 0.32 * clamp(scanBeamCore, 0.0, 1.0)));
-  float alpha = clamp(totalSig * uOpacity, 0.0, 1.0);
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col, alpha);
-}
-`;
+vec2 p = vec2((vUv.x - 0.5) * 2.0, vUv.y);
+float r = length(p);
+if (r > 1.0 || r < 0.015) discard;
+float ang = atan(p.x, max(0.0001, p.y));
+float absAng = abs(ang);
+float insideSector = smoothstep(uHalfFov + 0.025, uHalfFov - 0.012, absAng);
+if (insideSector < 0.002) discard;
+float radialFade = smoothstep(0.02, 0.14, r) * smoothstep(0.96, 0.22, r);
+float farArcClip = smoothstep(0.96, 0.88, r);
+float veil = uVeilOpacity * radialFade * insideSector;
+float rangeArc1 = exp(-pow((r - 0.48) / 0.0042, 2.0)) * 0.24 * insideSector;
+float rangeArc2 = exp(-pow((r - 0.90) / 0.0048, 2.0)) * 0.68 * insideSector;
+float dSide = abs(absAng - uHalfFov) * max(0.28, r);
+float sideLine = exp(-(dSide * dSide) / 0.000022) * smoothstep(0.03, 0.10, r) * smoothstep(0.94, 0.86, r);
+float sideHalo = exp(-dSide / 0.011) * 0.26 * insideSector * smoothstep(0.03, 0.10, r) * smoothstep(0.94, 0.86, r);
+float phase = uTime * uSweepSpeed;
+float scanAng = sin(phase) * (uHalfFov * 0.88);
+float scanVelDir = cos(phase) >= 0.0 ? 1.0 : -1.0;
+float dScan = (ang - scanAng) * scanVelDir;
+float perpDist = abs(ang - scanAng) * max(0.30, r);
+float scanBeamCore = exp(-(perpDist * perpDist) / 0.000028) * insideSector * smoothstep(0.03, 0.12, r) * farArcClip;
+float scanBeamHalo = exp(-perpDist / 0.014) * 0.34 * insideSector * smoothstep(0.03, 0.12, r) * farArcClip;
+float trail = smoothstep(-0.32, 0.0, dScan) * smoothstep(0.012, -0.004, dScan) * insideSector * radialFade * 0.42;
+float totalCore = clamp(sideLine * 0.9 + scanBeamCore * 1.15 + rangeArc2 * 0.65, 0.0, 1.1);
+float totalSig = veil + rangeArc1 + rangeArc2 * 0.72 + sideLine * 0.78 + sideHalo + scanBeamCore * 1.08 + scanBeamHalo + trail;
+vec3 col = mix(uHaloColor, uCoreColor, clamp(totalCore, 0.0, 1.0)) * (uIntensity * (1.0 + 0.32 * clamp(scanBeamCore, 0.0, 1.0)));
+float alpha = clamp(totalSig * uOpacity, 0.0, 1.0);
+if (alpha < 0.004) discard;
+gl_FragColor = vec4(col, alpha);
+}`;
 
 export function createCameraFovScanShaderMaterial(
   options: CameraFovScanShaderOptions = {}
 ): THREE.ShaderMaterial {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
+  return makeFxShaderMat('camera_fov_scan', {
       uTime: { value: 0 },
       uCoreColor: { value: new THREE.Color(options.coreColor ?? OPTICAL_PALETTES.eco.core) },
       uHaloColor: { value: new THREE.Color(options.haloColor ?? OPTICAL_PALETTES.eco.halo) },
@@ -1278,17 +1046,7 @@ export function createCameraFovScanShaderMaterial(
       uSweepSpeed: { value: options.sweepSpeed ?? 1.25 },
       uVeilOpacity: { value: options.veilOpacity ?? 0.22 },
       uIntensity: { value: options.intensity ?? 1.52 },
-    },
-    vertexShader: CAMERA_FOV_SCAN_VERT,
-    fragmentShader: CAMERA_FOV_SCAN_FRAG,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  mat.userData.fxShaderKind = 'camera_fov_scan' satisfies PoweredFxShaderKind;
-  return mat;
+    }, STD_UV_VERT, CAMERA_FOV_SCAN_FRAG);
 }
 
 // ============================================================================
@@ -1306,16 +1064,7 @@ export interface SmartLockIconShaderOptions {
   intensity?: number;
 }
 
-const SMART_LOCK_ICON_VERT = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-const SMART_LOCK_ICON_FRAG = /* glsl */ `
-varying vec2 vUv;
+const SMART_LOCK_ICON_FRAG = /* glsl */ `varying vec2 vUv;
 uniform float uTime;
 uniform vec3 uLockedCore;
 uniform vec3 uLockedHalo;
@@ -1329,116 +1078,88 @@ uniform float uShackleAngle;
 uniform float uUnlockColorMix;
 uniform float uWaveProgress;
 uniform float uWaveOpacity;
-
 float sdRoundBox(vec2 p, vec2 b, float r) {
-  vec2 q = abs(p) - b + r;
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+vec2 q = abs(p) - b + r;
+return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
-
 float sdSegment(vec2 p, vec2 a, vec2 b) {
-  vec2 pa = p - a;
-  vec2 ba = b - a;
-  float h = clamp(dot(pa, ba) / max(1e-5, dot(ba, ba)), 0.0, 1.0);
-  return length(pa - ba * h);
+vec2 pa = p - a;
+vec2 ba = b - a;
+float h = clamp(dot(pa, ba) / max(1e-5, dot(ba, ba)), 0.0, 1.0);
+return length(pa - ba * h);
 }
-
-// 锁梁 U 形圆弧（圆心 (0, 0.17)，半径 R=0.165，左右直脚下探至 y=0.0）
 float sdShackle(vec2 p) {
-  float R = 0.165;
-  float archY = 0.17;
-  // 上半圆弧
-  vec2 qa = p - vec2(0.0, archY);
-  float dArch = qa.y >= 0.0
-    ? abs(length(qa) - R)
-    : min(length(qa - vec2(-R, 0.0)), length(qa - vec2(R, 0.0)));
-  // 左脚与右脚
-  float dLeft = sdSegment(p, vec2(-R, 0.0), vec2(-R, archY));
-  float dRight = sdSegment(p, vec2(R, 0.0), vec2(R, archY));
-  return min(dArch, min(dLeft, dRight));
+float R = 0.165;
+float archY = 0.17;
+vec2 qa = p - vec2(0.0, archY);
+float dArch = qa.y >= 0.0
+? abs(length(qa) - R)
+: min(length(qa - vec2(-R, 0.0)), length(qa - vec2(R, 0.0)));
+float dLeft = sdSegment(p, vec2(-R, 0.0), vec2(-R, archY));
+float dRight = sdSegment(p, vec2(R, 0.0), vec2(R, archY));
+return min(dArch, min(dLeft, dRight));
 }
-
 float strokeProfile(float d, float w) {
-  float core = exp(-(d * d) / max(1e-5, 2.0 * w * w));
-  float halo = exp(-d / max(1e-4, w * 2.9)) * 0.44;
-  return core + halo;
+float core = exp(-(d * d) / max(1e-5, 2.0 * w * w));
+float halo = exp(-d / max(1e-4, w * 2.9)) * 0.44;
+return core + halo;
 }
-
 float strokeCore(float d, float w) {
-  return exp(-(d * d) / max(1e-5, 2.0 * w * w));
+return exp(-(d * d) / max(1e-5, 2.0 * w * w));
 }
-
 void main() {
-  vec2 p = (vUv - 0.5) * 2.0;
-  float rCenter = length(p);
-  if (rCenter > 1.0) discard;
-
-  // 严格由显式单次开锁状态 Uniform 驱动（彻底去除自动循环，静止态零变化）
-  float openRise = clamp(uShackleLift, 0.0, 1.0);
-  float rotAng = clamp(uShackleAngle, 0.0, 1.0);
-  float unlockColorMix = clamp(uUnlockColorMix, 0.0, 1.0);
-
-  vec3 curCore = mix(uLockedCore, uUnlockedCore, unlockColorMix);
-  vec3 curHalo = mix(uLockedHalo, uUnlockedHalo, unlockColorMix);
-
-  // 1. 锁体圆角矩形轮廓 + 内部极淡通透底光 + 锁孔图标
-  vec2 bodyP = p - vec2(0.0, -0.22);
-  float dBodySigned = sdRoundBox(bodyP, vec2(0.27, 0.21), 0.055);
-  float dBodyOutline = abs(dBodySigned);
-  float bodyFill = smoothstep(0.015, -0.025, dBodySigned) * 0.14;
-
-  // 锁孔（小圆 + 竖槽）
-  float dKeyHead = abs(length(p - vec2(0.0, -0.18)) - 0.044);
-  float dKeyStem = sdSegment(p, vec2(0.0, -0.225), vec2(0.0, -0.315));
-  float dKey = min(dKeyHead, dKeyStem);
-
-  // 2. 可活动锁梁（仅在单次开锁触发期间向上弹起 + 绕右脚枢轴向右上轻转，落定后完全静止）
-  vec2 sp = p - vec2(0.0, openRise * 0.155);
-  vec2 pivot = vec2(0.165, 0.02);
-  float cs = cos(rotAng);
-  float sn = sin(rotAng);
-  vec2 rel = sp - pivot;
-  vec2 spRot = vec2(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs) + pivot;
-  float dShackle = sdShackle(spRot);
-  // 锁梁插入锁体内部的部分裁剪干净，不交叉重叠
-  float shackleClip = smoothstep(-0.025, 0.008, dBodySigned);
-
-  float lw = uLineWidth;
-  float sigBody = strokeProfile(dBodyOutline, lw) + bodyFill;
-  float coreBody = strokeCore(dBodyOutline, lw);
-
-  float sigKey = strokeProfile(dKey, lw * 0.82) * 0.95;
-  float coreKey = strokeCore(dKey, lw * 0.82) * 0.95;
-
-  float sigShackle = strokeProfile(dShackle, lw) * shackleClip;
-  float coreShackle = strokeCore(dShackle, lw) * shackleClip;
-
-  // 3. 仅单次解锁瞬间一道极细确认光波轻扩（静止态 uWaveOpacity === 0）
-  float sigWave = 0.0;
-  float coreWave = 0.0;
-  if (uWaveOpacity > 0.001) {
-    float waveT = clamp(uWaveProgress, 0.0, 1.0);
-    float waveR = mix(0.36, 0.94, 1.0 - pow(1.0 - waveT, 2.2));
-    float dWave = abs(length(p - vec2(0.0, -0.04)) - waveR);
-    sigWave = strokeProfile(dWave, lw * 0.72) * uWaveOpacity * 0.95;
-    coreWave = strokeCore(dWave, lw * 0.72) * uWaveOpacity * 0.92;
-  }
-
-  float totalCore = clamp(coreBody + coreKey + coreShackle + coreWave, 0.0, 1.3);
-  float totalSig = sigBody + sigKey + sigShackle + sigWave;
-
-  float outerClip = smoothstep(1.0, 0.92, rCenter);
-  vec3 col = mix(curHalo, curCore, clamp(totalCore * 1.15, 0.0, 1.0)) * (uIntensity * (1.0 + 0.45 * clamp(totalCore, 0.0, 1.0)));
-  float alpha = clamp(totalSig * outerClip * uOpacity, 0.0, 1.0);
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col, alpha);
+vec2 p = (vUv - 0.5) * 2.0;
+float rCenter = length(p);
+if (rCenter > 1.0) discard;
+float openRise = clamp(uShackleLift, 0.0, 1.0);
+float rotAng = clamp(uShackleAngle, 0.0, 1.0);
+float unlockColorMix = clamp(uUnlockColorMix, 0.0, 1.0);
+vec3 curCore = mix(uLockedCore, uUnlockedCore, unlockColorMix);
+vec3 curHalo = mix(uLockedHalo, uUnlockedHalo, unlockColorMix);
+vec2 bodyP = p - vec2(0.0, -0.22);
+float dBodySigned = sdRoundBox(bodyP, vec2(0.27, 0.21), 0.055);
+float dBodyOutline = abs(dBodySigned);
+float bodyFill = smoothstep(0.015, -0.025, dBodySigned) * 0.14;
+float dKeyHead = abs(length(p - vec2(0.0, -0.18)) - 0.044);
+float dKeyStem = sdSegment(p, vec2(0.0, -0.225), vec2(0.0, -0.315));
+float dKey = min(dKeyHead, dKeyStem);
+vec2 sp = p - vec2(0.0, openRise * 0.155);
+vec2 pivot = vec2(0.165, 0.02);
+float cs = cos(rotAng);
+float sn = sin(rotAng);
+vec2 rel = sp - pivot;
+vec2 spRot = vec2(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs) + pivot;
+float dShackle = sdShackle(spRot);
+float shackleClip = smoothstep(-0.025, 0.008, dBodySigned);
+float lw = uLineWidth;
+float sigBody = strokeProfile(dBodyOutline, lw) + bodyFill;
+float coreBody = strokeCore(dBodyOutline, lw);
+float sigKey = strokeProfile(dKey, lw * 0.82) * 0.95;
+float coreKey = strokeCore(dKey, lw * 0.82) * 0.95;
+float sigShackle = strokeProfile(dShackle, lw) * shackleClip;
+float coreShackle = strokeCore(dShackle, lw) * shackleClip;
+float sigWave = 0.0;
+float coreWave = 0.0;
+if (uWaveOpacity > 0.001) {
+float waveT = clamp(uWaveProgress, 0.0, 1.0);
+float waveR = mix(0.36, 0.94, 1.0 - pow(1.0 - waveT, 2.2));
+float dWave = abs(length(p - vec2(0.0, -0.04)) - waveR);
+sigWave = strokeProfile(dWave, lw * 0.72) * uWaveOpacity * 0.95;
+coreWave = strokeCore(dWave, lw * 0.72) * uWaveOpacity * 0.92;
 }
-`;
+float totalCore = clamp(coreBody + coreKey + coreShackle + coreWave, 0.0, 1.3);
+float totalSig = sigBody + sigKey + sigShackle + sigWave;
+float outerClip = smoothstep(1.0, 0.92, rCenter);
+vec3 col = mix(curHalo, curCore, clamp(totalCore * 1.15, 0.0, 1.0)) * (uIntensity * (1.0 + 0.45 * clamp(totalCore, 0.0, 1.0)));
+float alpha = clamp(totalSig * outerClip * uOpacity, 0.0, 1.0);
+if (alpha < 0.004) discard;
+gl_FragColor = vec4(col, alpha);
+}`;
 
 export function createSmartLockIconShaderMaterial(
   options: SmartLockIconShaderOptions = {}
 ): THREE.ShaderMaterial {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
+  return makeFxShaderMat('smart_lock_icon', {
       uTime: { value: 0 },
       uLockedCore: { value: new THREE.Color(options.lockedCoreColor ?? OPTICAL_PALETTES.warm.core) },
       uLockedHalo: { value: new THREE.Color(options.lockedHaloColor ?? OPTICAL_PALETTES.warm.halo) },
@@ -1452,17 +1173,7 @@ export function createSmartLockIconShaderMaterial(
       uUnlockColorMix: { value: 0 },
       uWaveProgress: { value: 0 },
       uWaveOpacity: { value: 0 },
-    },
-    vertexShader: SMART_LOCK_ICON_VERT,
-    fragmentShader: SMART_LOCK_ICON_FRAG,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  mat.userData.fxShaderKind = 'smart_lock_icon' satisfies PoweredFxShaderKind;
-  return mat;
+    }, STD_UV_VERT, SMART_LOCK_ICON_FRAG);
 }
 
 // ============================================================================
@@ -1556,22 +1267,17 @@ export interface MusicEqBarsShaderOptions {
   intensity?: number;
 }
 
-const MUSIC_EQ_BARS_VERT = /* glsl */ `
-attribute float aBarFrac;
+const MUSIC_EQ_BARS_VERT = /* glsl */ `attribute float aBarFrac;
 varying vec2 vUv;
 varying float vBarFrac;
-
 void main() {
-  vUv = uv;
-  vBarFrac = aBarFrac;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
+vUv = uv;
+vBarFrac = aBarFrac;
+gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
 
-const MUSIC_EQ_BARS_FRAG = /* glsl */ `
-varying vec2 vUv;
+const MUSIC_EQ_BARS_FRAG = /* glsl */ `varying vec2 vUv;
 varying float vBarFrac;
-
 uniform float uTime;
 uniform vec3 uCoreColor;
 uniform vec3 uHaloColor;
@@ -1579,47 +1285,36 @@ uniform vec3 uPeakColor;
 uniform float uOpacity;
 uniform float uTempo;
 uniform float uIntensity;
-
 void main() {
-  float across = abs(vUv.x * 2.0 - 1.0);
-  float edgeMask = smoothstep(1.0, 0.72, across);
-  // 中央柱体偏高、两侧略低的自然音乐频谱包络
-  float centerBias = 1.0 - pow(abs(vBarFrac * 2.0 - 1.0), 1.45) * 0.34;
-  float idx = vBarFrac * 6.0;
-  float t = uTime * uTempo;
-  float beat1 = 0.5 + 0.5 * sin(t * 3.8 + idx * 1.45);
-  float beat2 = 0.5 + 0.5 * sin(t * 6.4 - idx * 2.15 + 0.8);
-  float bass = 0.5 + 0.5 * sin(t * 2.2 + 0.35);
-  float barH = clamp((0.24 + 0.50 * beat1 + 0.22 * beat2 + 0.10 * bass) * centerBias, 0.16, 0.94);
-
-  // 胶囊状垂直音频柱（底部柔和落地 + 顶部平滑圆头）
-  float bottomMask = smoothstep(0.0, 0.06, vUv.y);
-  float topMask = smoothstep(barH + 0.045, barH - 0.02, vUv.y);
-  float barMask = bottomMask * topMask;
-
-  // 极细白热核心 + 柔和音乐青蓝外晕
-  float core = pow(max(0.0, 1.0 - across), 5.6) * edgeMask * barMask;
-  float halo = exp(-across * 4.4) * 0.52 * edgeMask * barMask;
-
-  // 音频柱顶端轻微浮动峰值微光点
-  float peakY = min(0.97, barH + 0.055);
-  float dPeak = length(vec2(across * 0.85, (vUv.y - peakY) * 8.0));
-  float peakDot = exp(-dPeak * dPeak * 5.2) * edgeMask;
-
-  float heightGrad = clamp(vUv.y / max(0.2, barH), 0.0, 1.0);
-  vec3 barTint = mix(uHaloColor, uPeakColor, heightGrad * 0.55);
-  vec3 col = mix(barTint, uCoreColor, clamp(core * 1.35 + peakDot * 0.9, 0.0, 1.0)) * uIntensity;
-  float alpha = clamp((core * 1.05 + halo * 0.85 + peakDot * 0.88) * uOpacity, 0.0, 1.0);
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col, alpha);
-}
-`;
+float across = abs(vUv.x * 2.0 - 1.0);
+float edgeMask = smoothstep(1.0, 0.72, across);
+float centerBias = 1.0 - pow(abs(vBarFrac * 2.0 - 1.0), 1.45) * 0.34;
+float idx = vBarFrac * 6.0;
+float t = uTime * uTempo;
+float beat1 = 0.5 + 0.5 * sin(t * 3.8 + idx * 1.45);
+float beat2 = 0.5 + 0.5 * sin(t * 6.4 - idx * 2.15 + 0.8);
+float bass = 0.5 + 0.5 * sin(t * 2.2 + 0.35);
+float barH = clamp((0.24 + 0.50 * beat1 + 0.22 * beat2 + 0.10 * bass) * centerBias, 0.16, 0.94);
+float bottomMask = smoothstep(0.0, 0.06, vUv.y);
+float topMask = smoothstep(barH + 0.045, barH - 0.02, vUv.y);
+float barMask = bottomMask * topMask;
+float core = pow(max(0.0, 1.0 - across), 5.6) * edgeMask * barMask;
+float halo = exp(-across * 4.4) * 0.52 * edgeMask * barMask;
+float peakY = min(0.97, barH + 0.055);
+float dPeak = length(vec2(across * 0.85, (vUv.y - peakY) * 8.0));
+float peakDot = exp(-dPeak * dPeak * 5.2) * edgeMask;
+float heightGrad = clamp(vUv.y / max(0.2, barH), 0.0, 1.0);
+vec3 barTint = mix(uHaloColor, uPeakColor, heightGrad * 0.55);
+vec3 col = mix(barTint, uCoreColor, clamp(core * 1.35 + peakDot * 0.9, 0.0, 1.0)) * uIntensity;
+float alpha = clamp((core * 1.05 + halo * 0.85 + peakDot * 0.88) * uOpacity, 0.0, 1.0);
+if (alpha < 0.004) discard;
+gl_FragColor = vec4(col, alpha);
+}`;
 
 export function createMusicEqBarsShaderMaterial(
   options: MusicEqBarsShaderOptions = {}
 ): THREE.ShaderMaterial {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
+  return makeFxShaderMat('music_eq_bars', {
       uTime: { value: 0 },
       uCoreColor: { value: new THREE.Color(options.coreColor ?? OPTICAL_PALETTES.media.core) },
       uHaloColor: { value: new THREE.Color(options.haloColor ?? OPTICAL_PALETTES.cool.halo) },
@@ -1627,17 +1322,7 @@ export function createMusicEqBarsShaderMaterial(
       uOpacity: { value: options.opacity ?? 0.98 },
       uTempo: { value: options.tempo ?? 1.0 },
       uIntensity: { value: options.intensity ?? 1.66 },
-    },
-    vertexShader: MUSIC_EQ_BARS_VERT,
-    fragmentShader: MUSIC_EQ_BARS_FRAG,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  mat.userData.fxShaderKind = 'music_eq_bars' satisfies PoweredFxShaderKind;
-  return mat;
+    }, MUSIC_EQ_BARS_VERT, MUSIC_EQ_BARS_FRAG);
 }
 
 // ============================================================================
@@ -1724,84 +1409,57 @@ export interface ThermalConvectionShaderOptions {
   intensity?: number;
 }
 
-const THERMAL_CONVECTION_VERT = /* glsl */ `
-attribute float aPhase;
+const THERMAL_CONVECTION_VERT = /* glsl */ `attribute float aPhase;
 uniform float uTime;
 varying vec2 vUv;
 varying float vPhase;
-
 void main() {
-  vUv = uv;
-  vPhase = aPhase;
-  vec3 pos = position;
-  // 轻盈柔和的暖气流上升摇曳（贴地不动，随高度温和起伏）
-  float hFactor = pow(vUv.y, 1.15);
-  float sway = sin(uTime * 1.75 - vUv.y * 5.6 + aPhase * 6.2831853) * 0.024 * hFactor;
-  float swayZ = cos(uTime * 1.42 - vUv.y * 4.8 + aPhase * 5.1) * 0.020 * hFactor;
-  pos.x += sway;
-  pos.z += swayZ;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
-}
-`;
+vUv = uv;
+vPhase = aPhase;
+vec3 pos = position;
+float hFactor = pow(vUv.y, 1.15);
+float sway = sin(uTime * 1.75 - vUv.y * 5.6 + aPhase * 6.2831853) * 0.024 * hFactor;
+float swayZ = cos(uTime * 1.42 - vUv.y * 4.8 + aPhase * 5.1) * 0.020 * hFactor;
+pos.x += sway;
+pos.z += swayZ;
+gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+}`;
 
-const THERMAL_CONVECTION_FRAG = /* glsl */ `
-varying vec2 vUv;
+const THERMAL_CONVECTION_FRAG = /* glsl */ `varying vec2 vUv;
 varying float vPhase;
-
 uniform float uTime;
 uniform vec3 uCoreColor;
 uniform vec3 uHaloColor;
 uniform float uOpacity;
 uniform float uRiseSpeed;
 uniform float uIntensity;
-
 void main() {
-  // 随高度微妙摇曳的中心细丝路径
-  float centerShift = 0.08 * sin(vUv.y * 6.8 - uTime * 2.1 + vPhase * 6.2831853);
-  float across = abs((vUv.x - 0.5 - centerShift) * 2.0);
-  float edgeZero = smoothstep(1.0, 0.65, abs(vUv.x * 2.0 - 1.0));
-
-  // 极细暖热气流丝 + 柔和琥珀热晕
-  float core = pow(max(0.0, 1.0 - across), 4.6) * edgeZero;
-  float halo = exp(-across * 3.6) * 0.56 * edgeZero;
-
-  // 离地柔和起势 -> 顶部 0.55m 前轻盈消散
-  float heightEnv = smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, 0.42, vUv.y);
-
-  // 连续向上蒸腾的对流热波节拍
-  float riseWave1 = fract(vUv.y * 1.35 - uTime * uRiseSpeed + vPhase);
-  float packet1 = smoothstep(0.0, 0.22, riseWave1) * smoothstep(0.92, 0.24, riseWave1);
-  float riseWave2 = fract(vUv.y * 2.1 - uTime * (uRiseSpeed * 1.28) + vPhase * 1.7 + 0.45);
-  float packet2 = smoothstep(0.0, 0.24, riseWave2) * smoothstep(0.86, 0.26, riseWave2) * 0.55;
-
-  float flow = 0.28 + 0.72 * packet1 + packet2;
-  vec3 col = mix(uHaloColor, uCoreColor, clamp(core * 1.25, 0.0, 1.0)) * uIntensity;
-  float alpha = clamp((core * 0.92 + halo * 0.78) * heightEnv * flow * uOpacity, 0.0, 1.0);
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col, alpha);
-}
-`;
+float centerShift = 0.08 * sin(vUv.y * 6.8 - uTime * 2.1 + vPhase * 6.2831853);
+float across = abs((vUv.x - 0.5 - centerShift) * 2.0);
+float edgeZero = smoothstep(1.0, 0.65, abs(vUv.x * 2.0 - 1.0));
+float core = pow(max(0.0, 1.0 - across), 4.6) * edgeZero;
+float halo = exp(-across * 3.6) * 0.56 * edgeZero;
+float heightEnv = smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, 0.42, vUv.y);
+float riseWave1 = fract(vUv.y * 1.35 - uTime * uRiseSpeed + vPhase);
+float packet1 = smoothstep(0.0, 0.22, riseWave1) * smoothstep(0.92, 0.24, riseWave1);
+float riseWave2 = fract(vUv.y * 2.1 - uTime * (uRiseSpeed * 1.28) + vPhase * 1.7 + 0.45);
+float packet2 = smoothstep(0.0, 0.24, riseWave2) * smoothstep(0.86, 0.26, riseWave2) * 0.55;
+float flow = 0.28 + 0.72 * packet1 + packet2;
+vec3 col = mix(uHaloColor, uCoreColor, clamp(core * 1.25, 0.0, 1.0)) * uIntensity;
+float alpha = clamp((core * 0.92 + halo * 0.78) * heightEnv * flow * uOpacity, 0.0, 1.0);
+if (alpha < 0.004) discard;
+gl_FragColor = vec4(col, alpha);
+}`;
 
 export function createThermalConvectionShaderMaterial(
   options: ThermalConvectionShaderOptions = {}
 ): THREE.ShaderMaterial {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
+  return makeFxShaderMat('thermal_convection', {
       uTime: { value: 0 },
       uCoreColor: { value: new THREE.Color(options.coreColor ?? 0xffe6bd) },
       uHaloColor: { value: new THREE.Color(options.haloColor ?? 0xff8534) },
       uOpacity: { value: options.opacity ?? 0.78 },
       uRiseSpeed: { value: options.riseSpeed ?? 0.46 },
       uIntensity: { value: options.intensity ?? 1.48 },
-    },
-    vertexShader: THERMAL_CONVECTION_VERT,
-    fragmentShader: THERMAL_CONVECTION_FRAG,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  mat.userData.fxShaderKind = 'thermal_convection' satisfies PoweredFxShaderKind;
-  return mat;
+    }, THERMAL_CONVECTION_VERT, THERMAL_CONVECTION_FRAG);
 }

@@ -156,182 +156,131 @@ function getCommandEntityKey(cmd: EeveeDeviceCommand): string {
   return 'scene';
 }
 
+function restoreById<T extends { id: string }>(cur: T[], base: T[], id: string): T[] | null {
+  const prev = base.find((x) => x.id === id);
+  return prev ? cur.map((x) => (x.id === id ? prev : x)) : null;
+}
+
 /** 仅回滚单条指令对应的实体切片，避免误伤其他并行成功设备 */
 function rollbackEntitySlice(
   current: SmartHomeState,
   baseline: SmartHomeState,
   cmd: EeveeDeviceCommand
 ): SmartHomeState {
+  const replaceTop = <K extends 'lightStrips' | 'lights' | 'curtains' | 'acs' | 'floorHeating' | 'tvs' | 'appliances' | 'garageDoors' | 'evChargers'>(
+    key: K,
+    id: string,
+    recompute = true
+  ): SmartHomeState => {
+    const nextList = restoreById(
+      current[key] as Array<{ id: string }>,
+      baseline[key] as Array<{ id: string }>,
+      id
+    );
+    if (!nextList) return current;
+    const next = { ...current, [key]: nextList } as SmartHomeState;
+    return recompute ? recomputeTelemetry(next) : next;
+  };
+  const replaceSec = <K extends 'locks' | 'contacts' | 'cameras' | 'presence' | 'hazards'>(
+    key: K,
+    id: string,
+    opts?: { recompute?: boolean; restoreAlert?: boolean }
+  ): SmartHomeState => {
+    const nextList = restoreById(
+      current.security[key] as Array<{ id: string }>,
+      baseline.security[key] as Array<{ id: string }>,
+      id
+    );
+    if (!nextList) return current;
+    const next: SmartHomeState = {
+      ...current,
+      security: {
+        ...current.security,
+        [key]: nextList,
+        ...(opts?.restoreAlert ? { activeAlert: baseline.security.activeAlert } : {}),
+      },
+    };
+    return opts?.recompute ? recomputeTelemetry(next) : next;
+  };
+
   switch (cmd.type) {
     case 'scene':
-      return baseline;
-    case 'lighting_design':
-      return recomputeTelemetry({
-        ...current,
-        lightingDesignMode: baseline.lightingDesignMode,
-        lightStrips: baseline.lightStrips,
-      });
-    case 'ac_design':
-      return recomputeTelemetry({
-        ...current,
-        acDesignMode: baseline.acDesignMode,
-      });
-    case 'baseboard':
-      return recomputeTelemetry({ ...current, baseboardStrip: baseline.baseboardStrip });
-    case 'light_strip': {
-      const prev = baseline.lightStrips.find((s) => s.id === cmd.id);
-      if (!prev) return current;
-      return recomputeTelemetry({
-        ...current,
-        lightStrips: current.lightStrips.map((s) => (s.id === cmd.id ? prev : s)),
-      });
-    }
-    case 'light': {
-      const prev = baseline.lights.find((l) => l.id === cmd.id);
-      if (!prev) return current;
-      return recomputeTelemetry({
-        ...current,
-        lights: current.lights.map((l) => (l.id === cmd.id ? prev : l)),
-      });
-    }
-    case 'curtain': {
-      const prev = baseline.curtains.find((c) => c.id === cmd.id);
-      if (!prev) return current;
-      return {
-        ...current,
-        curtains: current.curtains.map((c) => (c.id === cmd.id ? prev : c)),
-      };
-    }
-    case 'ac': {
-      const prev = baseline.acs.find((a) => a.id === cmd.id);
-      if (!prev) return current;
-      return recomputeTelemetry({
-        ...current,
-        acs: current.acs.map((a) => (a.id === cmd.id ? prev : a)),
-      });
-    }
-    case 'floor_heating': {
-      const prev = baseline.floorHeating.find((f) => f.id === cmd.id);
-      if (!prev) return current;
-      return recomputeTelemetry({
-        ...current,
-        floorHeating: current.floorHeating.map((f) => (f.id === cmd.id ? prev : f)),
-      });
-    }
-    case 'floor_heating_all':
-      return recomputeTelemetry({
-        ...current,
-        floorHeating: baseline.floorHeating,
-      });
-    case 'floor_heating_xray':
-      return {
-        ...current,
-        floorHeatingPipeVisible: baseline.floorHeatingPipeVisible,
-      };
-    case 'tv': {
-      const prev = baseline.tvs.find((t) => t.id === cmd.id);
-      if (!prev) return current;
-      return recomputeTelemetry({
-        ...current,
-        tvs: current.tvs.map((t) => (t.id === cmd.id ? prev : t)),
-      });
-    }
-    case 'security.arm':
-      return recomputeTelemetry({
-        ...current,
-        security: {
-          ...current.security,
-          armMode: baseline.security.armMode,
-          activeAlert: baseline.security.activeAlert,
-        },
-      });
-    case 'security.lock': {
-      const prev = baseline.security.locks.find((l) => l.id === cmd.id);
-      if (!prev) return current;
-      return {
-        ...current,
-        security: {
-          ...current.security,
-          locks: current.security.locks.map((l) => (l.id === cmd.id ? prev : l)),
-        },
-      };
-    }
-    case 'security.contact': {
-      const prev = baseline.security.contacts.find((c) => c.id === cmd.id);
-      if (!prev) return current;
-      return {
-        ...current,
-        security: {
-          ...current.security,
-          contacts: current.security.contacts.map((c) => (c.id === cmd.id ? prev : c)),
-          activeAlert: baseline.security.activeAlert,
-        },
-      };
-    }
-    case 'security.camera': {
-      const prev = baseline.security.cameras.find((c) => c.id === cmd.id);
-      if (!prev) return current;
-      return recomputeTelemetry({
-        ...current,
-        security: {
-          ...current.security,
-          cameras: current.security.cameras.map((c) => (c.id === cmd.id ? prev : c)),
-        },
-      });
-    }
-    case 'security.presence': {
-      const prev = baseline.security.presence.find((p) => p.id === cmd.id);
-      if (!prev) return current;
-      return {
-        ...current,
-        security: {
-          ...current.security,
-          presence: current.security.presence.map((p) => (p.id === cmd.id ? prev : p)),
-        },
-      };
-    }
-    case 'appliance': {
-      const prev = baseline.appliances.find((a) => a.id === cmd.id);
-      if (!prev) return current;
-      return recomputeTelemetry({
-        ...current,
-        appliances: current.appliances.map((a) => (a.id === cmd.id ? prev : a)),
-      });
-    }
-    case 'security.hazard': {
-      const prev = baseline.security.hazards.find((h) => h.id === cmd.id);
-      if (!prev) return current;
-      return {
-        ...current,
-        security: {
-          ...current.security,
-          hazards: current.security.hazards.map((h) => (h.id === cmd.id ? prev : h)),
-          activeAlert: baseline.security.activeAlert,
-        },
-      };
-    }
-    case 'garage_door': {
-      const prev = baseline.garageDoors.find((gd) => gd.id === cmd.id);
-      if (!prev) return current;
-      return recomputeTelemetry({
-        ...current,
-        garageDoors: current.garageDoors.map((gd) => (gd.id === cmd.id ? prev : gd)),
-      });
-    }
-    case 'ev_charger': {
-      const prev = baseline.evChargers.find((ch) => ch.id === cmd.id);
-      if (!prev) return current;
-      return recomputeTelemetry({
-        ...current,
-        evChargers: current.evChargers.map((ch) => (ch.id === cmd.id ? prev : ch)),
-      });
-    }
     case 'vehicle.arrive':
     case 'vehicle.depart':
     case 'vehicle.precondition':
       return baseline;
+    case 'lighting_design':
+      return recomputeTelemetry({ ...current, lightingDesignMode: baseline.lightingDesignMode, lightStrips: baseline.lightStrips });
+    case 'ac_design':
+      return recomputeTelemetry({ ...current, acDesignMode: baseline.acDesignMode });
+    case 'baseboard':
+      return recomputeTelemetry({ ...current, baseboardStrip: baseline.baseboardStrip });
+    case 'light_strip':
+      return replaceTop('lightStrips', cmd.id);
+    case 'light':
+      return replaceTop('lights', cmd.id);
+    case 'curtain':
+      return replaceTop('curtains', cmd.id, false);
+    case 'ac':
+      return replaceTop('acs', cmd.id);
+    case 'floor_heating':
+      return replaceTop('floorHeating', cmd.id);
+    case 'floor_heating_all':
+      return recomputeTelemetry({ ...current, floorHeating: baseline.floorHeating });
+    case 'floor_heating_xray':
+      return { ...current, floorHeatingPipeVisible: baseline.floorHeatingPipeVisible };
+    case 'tv':
+      return replaceTop('tvs', cmd.id);
+    case 'appliance':
+      return replaceTop('appliances', cmd.id);
+    case 'garage_door':
+      return replaceTop('garageDoors', cmd.id);
+    case 'ev_charger':
+      return replaceTop('evChargers', cmd.id);
+    case 'security.arm':
+      return recomputeTelemetry({
+        ...current,
+        security: { ...current.security, armMode: baseline.security.armMode, activeAlert: baseline.security.activeAlert },
+      });
+    case 'security.lock':
+      return replaceSec('locks', cmd.id);
+    case 'security.contact':
+      return replaceSec('contacts', cmd.id, { restoreAlert: true });
+    case 'security.camera':
+      return replaceSec('cameras', cmd.id, { recompute: true });
+    case 'security.presence':
+      return replaceSec('presence', cmd.id);
+    case 'security.hazard':
+      return replaceSec('hazards', cmd.id, { restoreAlert: true });
   }
 }
+
+interface HeroStagePreset {
+  theme?: StudioTheme;
+  solarHour?: number;
+  weather?: WeatherType;
+  mepHighlight: boolean;
+  showEdges: boolean;
+  showAnnotations: boolean;
+  sceneId?: SmartSceneId;
+  fhAllOn?: boolean;
+  fhXray: boolean;
+  viewMode: '2d' | '3d';
+  defaultAnimate: boolean;
+  defaultDurationSec?: number;
+  isoResetOnStatic?: boolean;
+  alwaysIsoReset?: boolean;
+}
+
+const HERO_STAGE_PRESETS: Record<string, HeroStagePreset> = {
+  plan_2d: { theme: 'sunny', solarHour: 11.2, mepHighlight: false, showEdges: false, showAnnotations: false, fhXray: false, viewMode: '2d', defaultAnimate: false },
+  normalize: { theme: 'sunny', solarHour: 11.2, mepHighlight: false, showEdges: true, showAnnotations: false, fhXray: false, viewMode: '2d', defaultAnimate: false },
+  points: { theme: 'sunny', solarHour: 11.2, mepHighlight: true, showEdges: true, showAnnotations: true, fhXray: false, viewMode: '2d', defaultAnimate: false },
+  '3d_day': { theme: 'sunny', solarHour: 11.2, weather: 'clear', mepHighlight: false, showEdges: false, showAnnotations: true, sceneId: 'bright', fhXray: false, viewMode: '3d', defaultAnimate: true, defaultDurationSec: 1.5, isoResetOnStatic: true },
+  '3d_night': { theme: 'night', solarHour: 21.5, weather: 'clear', mepHighlight: false, showEdges: false, showAnnotations: true, sceneId: 'warm_vibe', fhXray: false, viewMode: '3d', defaultAnimate: false, isoResetOnStatic: true },
+  '3d_heating': { theme: 'night', solarHour: 21.0, weather: 'clear', mepHighlight: false, showEdges: false, showAnnotations: true, sceneId: 'warm_vibe', fhAllOn: true, fhXray: true, viewMode: '3d', defaultAnimate: false, isoResetOnStatic: true },
+  _default: { mepHighlight: false, showEdges: false, showAnnotations: false, fhXray: false, viewMode: '3d', defaultAnimate: false, alwaysIsoReset: true },
+};
 
 /**
  * 与 UI 框架（React/Vue/Electron/iframe）完全解耦的无头 3D 智控核心引擎 SDK
@@ -933,20 +882,11 @@ export class FloorPlanStudioEngine {
   }
 
   dispatchUserIntent(cmd: EeveeDeviceCommand): string {
-    if (this.rejectIfLockedDesignMode(cmd)) {
-      return '';
-    }
+    if (this.rejectIfLockedDesignMode(cmd)) return '';
     const requestId = `req_${this.intentSeq++}`;
     const outbound = this.bindings.toOutboundCommand(cmd);
     const normalized = this.bindings.normalizeInboundCommand(cmd);
-
-    if (this.syncMode === 'optimistic') {
-      const gated = this.applyCommandThroughSafetyGate(this.smartState, normalized);
-      this.smartState = gated.state;
-      if (gated.rejected) {
-        this.notify();
-        return '';
-      }
+    const emitIntent = () =>
       this.emitOutbound({
         protocol: EEVEE_PROTOCOL_VERSION,
         kind: 'twin:device_intent',
@@ -956,56 +896,43 @@ export class FloorPlanStudioEngine {
         twinEntityId: outbound.twinEntityId,
         externalEntityId: outbound.externalEntityId,
       });
-      this.notify();
-      return requestId;
-    }
 
-    if (this.syncMode === 'optimistic_confirmed') {
-      const entityKey = getCommandEntityKey(normalized);
-
-      // 若同一设备已有未确认操作（例如快速拖动滑块），保留最早未确认前的基线状态供回滚
+    if (this.syncMode === 'optimistic' || this.syncMode === 'optimistic_confirmed') {
+      const isConfirmed = this.syncMode === 'optimistic_confirmed';
+      const entityKey = isConfirmed ? getCommandEntityKey(normalized) : '';
       let baselineState = this.smartState;
-      for (const [oldReqId, oldEntry] of this.pendingIntents.entries()) {
-        if (oldEntry.entityKey === entityKey) {
-          baselineState = oldEntry.baselineState;
-          if (oldEntry.timer !== null) clearTimeout(oldEntry.timer);
-          this.pendingIntents.delete(oldReqId);
+      if (isConfirmed) {
+        for (const [oldReqId, oldEntry] of this.pendingIntents.entries()) {
+          if (oldEntry.entityKey === entityKey) {
+            baselineState = oldEntry.baselineState;
+            if (oldEntry.timer !== null) clearTimeout(oldEntry.timer);
+            this.pendingIntents.delete(oldReqId);
+          }
         }
       }
-
       const gated = this.applyCommandThroughSafetyGate(this.smartState, normalized);
       this.smartState = gated.state;
       if (gated.rejected) {
         this.notify();
         return '';
       }
-
-      const timer = setTimeout(() => {
-        this.settlePendingByRequestId(requestId, false, '设备响应超时');
-      }, this.ackTimeoutMs);
-
-      this.pendingIntents.set(requestId, {
-        requestId,
-        entityKey,
-        command: normalized,
-        baselineState,
-        timer,
-      });
-
-      this.emitOutbound({
-        protocol: EEVEE_PROTOCOL_VERSION,
-        kind: 'twin:device_intent',
-        requestId,
-        timestamp: Date.now(),
-        command: outbound.command,
-        twinEntityId: outbound.twinEntityId,
-        externalEntityId: outbound.externalEntityId,
-      });
+      if (isConfirmed) {
+        const timer = setTimeout(() => {
+          this.settlePendingByRequestId(requestId, false, '设备响应超时');
+        }, this.ackTimeoutMs);
+        this.pendingIntents.set(requestId, {
+          requestId,
+          entityKey,
+          command: normalized,
+          baselineState,
+          timer,
+        });
+      }
+      emitIntent();
       this.notify();
       return requestId;
     }
 
-    // authoritative 模式：同样先过引擎安全门禁，拒绝后直接拦截不上报意图
     if (normalized.type === 'vehicle.precondition' && normalized.mode !== 'off') {
       const gated = this.applyCommandThroughSafetyGate(this.smartState, normalized);
       if (gated.rejected) {
@@ -1014,15 +941,7 @@ export class FloorPlanStudioEngine {
         return '';
       }
     }
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:device_intent',
-      requestId,
-      timestamp: Date.now(),
-      command: outbound.command,
-      twinEntityId: outbound.twinEntityId,
-      externalEntityId: outbound.externalEntityId,
-    });
+    emitIntent();
     return requestId;
   }
 
@@ -1165,174 +1084,33 @@ export class FloorPlanStudioEngine {
 
       case 'eevee:set_hero_stage': {
         this.heroProgress = null;
-        const dur = msg.durationSec;
         this.activeRoomId = 'all';
-        if (msg.stage === 'plan_2d') {
-          this.theme = 'sunny';
-          this.solarHour = 11.2;
-          this.mepHighlight = false;
-          this.showEdges = false;
-          this.showAnnotations = false;
-          this.visualFlagsSeq += 1;
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'floor_heating_xray', visible: false },
-            this.compiled
-          );
-          this.viewModeRequest = {
-            seq: ++this.viewModeRequestSeq,
-            viewMode: '2d',
-            animate: msg.animateMorph ?? false,
-            durationSec: dur,
-          };
-        } else if (msg.stage === 'normalize') {
-          this.theme = 'sunny';
-          this.solarHour = 11.2;
-          this.mepHighlight = false;
-          this.showEdges = true;
-          this.showAnnotations = false;
-          this.visualFlagsSeq += 1;
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'floor_heating_xray', visible: false },
-            this.compiled
-          );
-          this.viewModeRequest = {
-            seq: ++this.viewModeRequestSeq,
-            viewMode: '2d',
-            animate: msg.animateMorph ?? false,
-            durationSec: dur,
-          };
-        } else if (msg.stage === 'points') {
-          this.theme = 'sunny';
-          this.solarHour = 11.2;
-          this.mepHighlight = true;
-          this.showEdges = true;
-          this.showAnnotations = true;
-          this.visualFlagsSeq += 1;
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'floor_heating_xray', visible: false },
-            this.compiled
-          );
-          this.viewModeRequest = {
-            seq: ++this.viewModeRequestSeq,
-            viewMode: '2d',
-            animate: msg.animateMorph ?? false,
-            durationSec: dur,
-          };
-        } else if (msg.stage === '3d_day') {
-          const animate = msg.animateMorph ?? true;
-          this.theme = 'sunny';
-          this.solarHour = 11.2;
-          this.weather = 'clear';
-          this.mepHighlight = false;
-          this.showEdges = false;
-          this.showAnnotations = true;
-          this.visualFlagsSeq += 1;
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'scene', sceneId: 'bright' },
-            this.compiled
-          );
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'floor_heating_xray', visible: false },
-            this.compiled
-          );
-          if (!animate) {
-            this.cameraPreset = 'iso';
-            this.cameraRequestSeq += 1;
-          }
-          this.viewModeRequest = {
-            seq: ++this.viewModeRequestSeq,
-            viewMode: '3d',
-            animate,
-            durationSec: dur ?? 1.5,
-          };
-        } else if (msg.stage === '3d_night') {
-          const animate = msg.animateMorph ?? false;
-          this.theme = 'night';
-          this.solarHour = 21.5;
-          this.weather = 'clear';
-          this.mepHighlight = false;
-          this.showEdges = false;
-          this.showAnnotations = true;
-          this.visualFlagsSeq += 1;
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'scene', sceneId: 'warm_vibe' },
-            this.compiled
-          );
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'floor_heating_xray', visible: false },
-            this.compiled
-          );
-          if (!animate) {
-            this.cameraPreset = 'iso';
-            this.cameraRequestSeq += 1;
-          }
-          this.viewModeRequest = {
-            seq: ++this.viewModeRequestSeq,
-            viewMode: '3d',
-            animate,
-            durationSec: dur,
-          };
-        } else if (msg.stage === '3d_heating') {
-          const animate = msg.animateMorph ?? false;
-          this.theme = 'night';
-          this.solarHour = 21.0;
-          this.weather = 'clear';
-          this.mepHighlight = false;
-          this.showEdges = false;
-          this.showAnnotations = true;
-          this.visualFlagsSeq += 1;
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'scene', sceneId: 'warm_vibe' },
-            this.compiled
-          );
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'floor_heating_all', on: true },
-            this.compiled
-          );
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'floor_heating_xray', visible: true },
-            this.compiled
-          );
-          if (!animate) {
-            this.cameraPreset = 'iso';
-            this.cameraRequestSeq += 1;
-          }
-          this.viewModeRequest = {
-            seq: ++this.viewModeRequestSeq,
-            viewMode: '3d',
-            animate,
-            durationSec: dur,
-          };
-        } else {
-          // quote / closing：保持完整 3D 全景等轴测展示态
-          this.mepHighlight = false;
-          this.showEdges = false;
-          this.showAnnotations = false;
-          this.visualFlagsSeq += 1;
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'floor_heating_xray', visible: false },
-            this.compiled
-          );
+        const cfg = HERO_STAGE_PRESETS[msg.stage] ?? HERO_STAGE_PRESETS._default;
+        const animate = msg.animateMorph ?? cfg.defaultAnimate;
+        if (cfg.theme) this.theme = cfg.theme;
+        if (cfg.solarHour !== undefined) this.solarHour = cfg.solarHour;
+        if (cfg.weather) this.weather = cfg.weather;
+        this.mepHighlight = cfg.mepHighlight;
+        this.showEdges = cfg.showEdges;
+        this.showAnnotations = cfg.showAnnotations;
+        this.visualFlagsSeq += 1;
+        if (cfg.sceneId) {
+          this.smartState = applyEeveeCommand(this.smartState, { type: 'scene', sceneId: cfg.sceneId }, this.compiled);
+        }
+        if (cfg.fhAllOn) {
+          this.smartState = applyEeveeCommand(this.smartState, { type: 'floor_heating_all', on: true }, this.compiled);
+        }
+        this.smartState = applyEeveeCommand(this.smartState, { type: 'floor_heating_xray', visible: cfg.fhXray }, this.compiled);
+        if (cfg.alwaysIsoReset || (cfg.isoResetOnStatic && !animate)) {
           this.cameraPreset = 'iso';
           this.cameraRequestSeq += 1;
-          this.viewModeRequest = {
-            seq: ++this.viewModeRequestSeq,
-            viewMode: '3d',
-            animate: msg.animateMorph ?? false,
-            durationSec: dur,
-          };
         }
+        this.viewModeRequest = {
+          seq: ++this.viewModeRequestSeq,
+          viewMode: cfg.viewMode,
+          animate,
+          durationSec: msg.durationSec ?? cfg.defaultDurationSec,
+        };
         this.notify();
         return;
       }

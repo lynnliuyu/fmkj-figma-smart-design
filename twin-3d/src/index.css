@@ -141,8 +141,7 @@ body,
 }
 
 .viewport-root,
-.viewport-canvas,
-.catalog-layout {
+.viewport-canvas {
   position: relative;
   width: 100%;
   height: 100%;
@@ -232,15 +231,6 @@ body,
 
 .callout-mep .callout-sub {
   color: #38bdf8;
-  font-weight: 600;
-}
-
-.callout-lit {
-  border-color: rgba(245, 158, 11, 0.72);
-}
-
-.callout-lit .callout-sub {
-  color: #fbbf24;
   font-weight: 600;
 }
 
@@ -949,133 +939,6 @@ body,
   color: var(--accent);
 }
 
-/* 资产展厅侧栏与参数卡 */
-.catalog-sidebar {
-  position: fixed;
-  top: 72px;
-  left: 20px;
-  bottom: 20px;
-  width: 288px;
-  z-index: 18;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.catalog-cats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.cat-chip {
-  border: none;
-  background: var(--chip-bg);
-  color: var(--muted-text);
-  border-radius: 7px;
-  padding: 4px 8px;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cat-chip.active {
-  background: var(--accent-bg);
-  color: var(--accent);
-}
-
-.catalog-list {
-  flex: 1;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.asset-row {
-  border: 1px solid transparent;
-  background: var(--chip-bg);
-  color: inherit;
-  border-radius: 9px;
-  padding: 8px 10px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.asset-row.active {
-  border-color: var(--accent);
-  background: var(--accent-bg);
-}
-
-.asset-row-name {
-  font-size: 12.5px;
-  font-weight: 700;
-}
-
-.asset-row-meta {
-  font-size: 11px;
-  color: var(--muted-text);
-  margin-top: 2px;
-}
-
-.catalog-inspector {
-  position: fixed;
-  top: 72px;
-  right: 20px;
-  width: 292px;
-  padding: 14px;
-  z-index: 18;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.catalog-desc {
-  font-size: 12px;
-  color: var(--muted-text);
-  line-height: 1.45;
-}
-
-.param-sliders {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.slider-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-}
-
-.slider-row input {
-  width: 100%;
-  accent-color: var(--accent);
-}
-
-.catalog-toggles {
-  display: flex;
-  gap: 6px;
-}
-
-.dock-pill {
-  border: none;
-  background: var(--chip-bg);
-  color: inherit;
-  border-radius: 8px;
-  padding: 6px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.dock-pill.active {
-  background: var(--accent-bg);
-  color: var(--accent);
-}
-
 /* 弹窗 */
 .modal-backdrop {
   position: fixed;
@@ -1141,11 +1004,6 @@ body,
   resize: vertical;
 }
 
-.theme-light .code-textarea,
-.theme-light .code-pre {
-  background: rgba(15, 23, 42, 0.04);
-}
-
 .json-error {
   padding: 8px 10px;
   border-radius: 8px;
@@ -1183,12 +1041,6 @@ body,
 .btn-secondary {
   background: var(--chip-bg);
   color: inherit;
-}
-
-.small-btn {
-  padding: 6px 10px;
-  font-size: 11.5px;
-  align-self: flex-start;
 }
 
 .standards-scroll {
@@ -1305,14 +1157,6 @@ body,
   justify-content: center;
 }
 
-.lazy-loading-overlay {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .share-modal-panel {
   width: min(640px, 92vw);
 }
@@ -1403,10 +1247,6 @@ body,
 
 .share-seg-4 {
   grid-template-columns: repeat(4, 1fr);
-}
-
-.share-seg-5 {
-  grid-template-columns: repeat(5, 1fr);
 }
 
 /* 实时太阳时刻滑条浮窗 & 天气胶囊 */
@@ -1921,310 +1761,4 @@ body,
 .ctrl-chip:disabled {
   opacity: 0.48;
   cursor: not-allowed;
-}
-
-/* ==========================================================================
-   资产库用电设备特效展台 (?mode=asset-lab)
-   ========================================================================== */
-.asset-lab-shell {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  background: #070a12;
-  color: #f8fafc;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
-  overflow: hidden;
-}
-
-.asset-lab-sidebar {
-  width: 292px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  background: rgba(13, 18, 30, 0.94);
-  border-right: 1px solid rgba(148, 163, 184, 0.16);
-  z-index: 12;
-}
-
-.asset-lab-header {
-  padding: 16px 16px 14px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-}
-
-.asset-lab-header-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.asset-lab-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #7dd3fc;
-  background: rgba(56, 189, 248, 0.14);
-  border: 1px solid rgba(56, 189, 248, 0.28);
-}
-
-.asset-lab-exit-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(255, 255, 255, 0.06);
-  color: #e2e8f0;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.asset-lab-exit-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.asset-lab-title {
-  margin: 10px 0 3px;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: #f8fafc;
-}
-
-.asset-lab-subtitle {
-  margin: 0;
-  font-size: 11.5px;
-  color: #94a3b8;
-}
-
-.asset-lab-bulk-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr auto;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.asset-lab-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(255, 255, 255, 0.06);
-  color: #e2e8f0;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.asset-lab-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.asset-lab-btn.primary {
-  background: #0071e3;
-  border-color: rgba(56, 189, 248, 0.5);
-  color: #ffffff;
-}
-
-.asset-lab-btn.primary:hover {
-  background: #0077ed;
-}
-
-.asset-lab-btn.active {
-  background: rgba(56, 189, 248, 0.22);
-  border-color: rgba(56, 189, 248, 0.65);
-  color: #bae6fd;
-}
-
-.asset-lab-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 10px 12px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.asset-lab-group-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #94a3b8;
-  margin-bottom: 5px;
-  padding: 0 4px;
-}
-
-.asset-lab-group-num {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
-  color: #38bdf8;
-}
-
-.asset-lab-group-items {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.asset-lab-item {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.03);
-  color: #e2e8f0;
-  font-size: 12.5px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.asset-lab-item:hover {
-  background: rgba(255, 255, 255, 0.07);
-}
-
-.asset-lab-item.selected {
-  background: rgba(56, 189, 248, 0.14);
-  border-color: rgba(56, 189, 248, 0.5);
-  color: #ffffff;
-}
-
-.asset-lab-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  flex-shrink: 0;
-}
-
-.asset-lab-dot.on {
-  background: #34d399;
-  box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
-}
-
-.asset-lab-dot.off {
-  background: #475569;
-}
-
-.asset-lab-item-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.asset-lab-item-state {
-  font-size: 10.5px;
-  color: #94a3b8;
-}
-
-.asset-lab-stage {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-}
-
-.asset-lab-canvas {
-  width: 100%;
-  height: 100%;
-}
-
-.asset-lab-toast {
-  position: absolute;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 15;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 16px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.86);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  color: #e0f2fe;
-  font-size: 12px;
-  font-weight: 500;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  pointer-events: none;
-  max-width: min(640px, calc(100% - 32px));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.asset-lab-inspector {
-  position: absolute;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 15;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 16px;
-  border-radius: 16px;
-  background: rgba(13, 18, 30, 0.88);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  max-width: calc(100% - 32px);
-}
-
-.asset-lab-inspector-info {
-  min-width: 0;
-}
-
-.asset-lab-inspector-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  white-space: nowrap;
-}
-
-.asset-lab-inspector-cat {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(56, 189, 248, 0.16);
-  color: #7dd3fc;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.asset-lab-inspector-desc {
-  margin: 4px 0 0;
-  font-size: 11.5px;
-  color: #94a3b8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 340px;
-}
-
-.asset-lab-inspector-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
 }
