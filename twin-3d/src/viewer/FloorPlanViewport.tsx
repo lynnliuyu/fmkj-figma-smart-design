@@ -112,6 +112,9 @@ const HERO_PEDESTAL_MARGIN_M = PEDESTAL_DECK_MARGIN_M;
 const HERO_PEDESTAL_BOTTOM_Y = -0.22;
 const HERO_PEDESTAL_TOP_Y = -0.052;
 const HERO_ISO_FOV_DEG = 32;
+/** #468 桌面大视野构图：沙盘外轮廓投影半宽 / 半高占 NDC 的目标比例（1 = 贴满视口边缘） */
+export const HERO_ISO_DESKTOP_MAX_HALF_X = 0.88;
+export const HERO_ISO_DESKTOP_MAX_HALF_Y = 0.9;
 
 const heroIsoPoseCache = new WeakMap<CompiledFloorPlan, Map<number, HeroIsoPose>>();
 
@@ -140,8 +143,8 @@ export function computeHeroIsoPose(
   const isPortrait = viewportAspect < 0.92;
   const isWideDesktop = viewportAspect >= 1.15;
 
-  // 更具建筑画册张力的近景 3/4 低俯仰角，立体呈现室内家具层次、灯光与透视墙体纵深
-  const dir = new THREE.Vector3(0.65, isPortrait ? 0.66 : 0.58, 0.76).normalize();
+  // 更具建筑画册张力的近景 3/4 俯仰角（#468：桌面略抬至 ~33°，一眼纵览车库、客厅大屏、餐厨与主卧暖光）
+  const dir = new THREE.Vector3(0.65, isPortrait ? 0.66 : 0.64, 0.76).normalize();
   const forward = dir.clone().negate();
   const worldUp = new THREE.Vector3(0, 1, 0);
   const right = new THREE.Vector3().crossVectors(forward, worldUp).normalize();
@@ -178,13 +181,14 @@ export function computeHeroIsoPose(
     );
   }
 
-  // 目标视窗安全区（NDC [-1, 1]）：
-  // - 宽屏桌面（1440×900）：紧贴窄边底座后进一步推近 ~25%，充满中间画廊同时与双栏保持干净留白、底部备案号净空 >= 52px。
+  // 目标视窗安全区（NDC [-1, 1]，#468 大视野建筑构图，对齐 boss-target-view.png）：
+  // - 宽屏桌面（1440×900）：HUD 已改为画廊级无框隐形悬浮，建筑主体不再避让双栏，
+  //   沙盘外轮廓横向铺满 ~88% 视宽、纵向 ~90% 视高，四角底座仍完整留在画面内（不裁切建筑边角）。
   // - 竖屏移动端（390×844）：水平近满幅居中，垂直略偏上避开底部控制台。
-  const desiredCenterX = isWideDesktop ? -0.018 : isPortrait ? 0 : -0.012;
-  const maxHalfX = isWideDesktop ? 0.624 : isPortrait ? 0.94 : 0.655;
-  const desiredCenterY = isPortrait ? 0.095 : 0.025;
-  const maxHalfY = isPortrait ? 0.66 : 0.86;
+  const desiredCenterX = isWideDesktop ? 0 : isPortrait ? 0 : -0.012;
+  const maxHalfX = isWideDesktop ? HERO_ISO_DESKTOP_MAX_HALF_X : isPortrait ? 0.95 : 0.78;
+  const desiredCenterY = isPortrait ? 0.095 : 0.02;
+  const maxHalfY = isPortrait ? 0.68 : HERO_ISO_DESKTOP_MAX_HALF_Y;
 
   const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(HERO_ISO_FOV_DEG * 0.5));
   const target = new THREE.Vector3(cx, defaultWallH * 0.34, cz);
@@ -199,6 +203,8 @@ export function computeHeroIsoPose(
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
+    let wallMinX = Infinity;
+    let wallMaxX = -Infinity;
 
     for (let i = 0; i < samplePts.length; i++) {
       const p = samplePts[i];
@@ -210,11 +216,18 @@ export function computeHeroIsoPose(
       if (ndcX > maxX) maxX = ndcX;
       if (ndcY < minY) minY = ndcY;
       if (ndcY > maxY) maxY = ndcY;
+      // 前 8 个为沙盘底座角点，其余为实墙顶端点
+      if (i >= 8) {
+        if (ndcX < wallMinX) wallMinX = ndcX;
+        if (ndcX > wallMaxX) wallMaxX = ndcX;
+      }
     }
 
-    const curCenterX = (minX + maxX) * 0.5;
+    // #468 宽屏桌面：以实墙外轮廓（而非含底座的沙盘）水平居中，L 型 / 带车库户型的建筑主体视觉重心落在画面正中
+    const centerOnWalls = isWideDesktop && Number.isFinite(wallMinX);
+    const curCenterX = centerOnWalls ? (wallMinX + wallMaxX) * 0.5 : (minX + maxX) * 0.5;
     const curCenterY = (minY + maxY) * 0.5;
-    const curHalfX = Math.max(0.05, (maxX - minX) * 0.5);
+    const curHalfX = Math.max(0.05, Math.max(maxX - curCenterX, curCenterX - minX));
     const curHalfY = Math.max(0.05, (maxY - minY) * 0.5);
 
     // 将投影中心精确拉齐至目标画廊中心（向右移画面 => target 沿 -right 平移，即 +right * (cur - desired)）
@@ -222,7 +235,7 @@ export function computeHeroIsoPose(
     target.addScaledVector(up, (curCenterY - desiredCenterY) * dist * tanHalfFov);
 
     const scale = Math.max(curHalfX / maxHalfX, curHalfY / maxHalfY);
-    dist = Math.max(span * 1.12, Math.min(span * 7.5, dist * scale));
+    dist = Math.max(span * 0.9, Math.min(span * 7.5, dist * scale));
   }
 
   const pose: HeroIsoPose = {

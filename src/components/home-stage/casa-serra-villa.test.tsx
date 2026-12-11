@@ -229,13 +229,18 @@ describe('homepage villa example', () => {
     ready(frame)
     expect(player.getAttribute('data-playback-status')).toBe('running')
     expect(commands.slice(1)).toEqual(expected.slice(0, 1))
-    expect(postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'eevee:camera_focus', roomId: 'villa_garage' }),
+    // #468：人·车·家剧本在当前大视野全景下直接演示，绝不强切车库近景（零 eevee:camera_focus）
+    expect(postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'eevee:camera_focus' }),
       window.location.origin,
     )
     act(() => vi.advanceTimersByTime(20_000))
     expect(commands.slice(1)).toEqual(expected)
     expect(player.getAttribute('data-playback-status')).toBe('done')
+    expect(postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'eevee:camera_focus' }),
+      window.location.origin,
+    )
   })
 
   it('stops the charge demo when closed, and reports engine-rejected preconditioning', () => {
@@ -307,6 +312,57 @@ describe('homepage villa example', () => {
         window.location.origin,
       )
     }
+  })
+
+  it('keeps the wide overview camera for scenes, time, weather, overlays, scripts and car-home controls; only bottom camera buttons fly in (#468)', () => {
+    const { frame, postMessage } = renderVilla()
+    ready(frame)
+    const cameraFocusCalls = () =>
+      postMessage.mock.calls.filter(
+        ([msg]) => (msg as { kind?: string } | undefined)?.kind === 'eevee:camera_focus',
+      )
+
+    for (const sceneId of ['home', 'bright', 'cinema', 'night', 'away'] as const) {
+      click(`[data-standard-scene-btn="${sceneId}"]`)
+    }
+    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-time-btn]')) {
+      act(() => btn.click())
+    }
+    for (const btn of container.querySelectorAll<HTMLButtonElement>('[data-weather-btn]')) {
+      act(() => btn.click())
+    }
+    for (const action of [
+      'toggle-translucent-walls',
+      'toggle-floor-heating',
+      'toggle-wifi-coverage',
+    ]) {
+      click(`[data-action="${action}"]`)
+    }
+    for (const script of [
+      'villa-arrive',
+      'villa-ev-charging',
+      'villa-depart',
+      'villa-precondition',
+    ]) {
+      click(`[data-script-btn="${script}"]`)
+      act(() => vi.advanceTimersByTime(20_000))
+    }
+    const quickControls = container.querySelector(
+      '[data-slot="desktop-right-rail"] [aria-label="人·车·家快捷控制"]',
+    )!
+    for (const btn of quickControls.querySelectorAll<HTMLButtonElement>('button')) {
+      act(() => btn.click())
+    }
+    expect(cameraFocusCalls()).toEqual([])
+
+    // 仅主动点击底部机位按钮时才平滑飞往局部特写
+    click('[data-slot="home-cinema-cameras"] [data-cinema-preset="villa_garage"]')
+    expect(cameraFocusCalls()).toEqual([
+      [
+        expect.objectContaining({ kind: 'eevee:camera_focus', roomId: 'villa_garage' }),
+        window.location.origin,
+      ],
+    ])
   })
 
   it('plays villa autoplay from 0% laser scan to 100%, supports pause/resume, and segues into car-home welcome script', () => {
