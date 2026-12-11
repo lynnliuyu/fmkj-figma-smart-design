@@ -504,7 +504,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       placement: { mode: 'wall_attach', wallId: 'W_MBATH_E', side: 'left', anchor: 'center', offsetAlongWall: 50 },
     },
 
-    // ==================== 5. 厨房 (KITCHEN - U型布局) ====================
+    // ==================== 5. 厨房 (KITCHEN - 连续 U 型整体橱柜，统一 600mm 进深 × 860mm 台面标高) ====================
     {
       id: 'kit_tall',
       assetId: 'kitchen_tall_cabinet',
@@ -518,8 +518,8 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       assetId: 'kitchen_base_cabinet',
       label: '厨房北侧操作柜',
       roomId: 'kitchen',
-      size: { width: 1200, depth: 600, height: 850 },
-      placement: { mode: 'wall_attach', wallId: 'W_BED2_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 1460 },
+      size: { width: 1200, depth: 600, height: 860 },
+      placement: { mode: 'wall_attach', wallId: 'W_BED2_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 1449 },
     },
     {
       id: 'kit_fridge',
@@ -527,14 +527,14 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       label: '厨房双开门冰箱',
       roomId: 'kitchen',
       size: { width: 900, depth: 660, height: 1880 },
-      placement: { mode: 'wall_attach', wallId: 'W_BED2_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 2560 },
+      placement: { mode: 'wall_attach', wallId: 'W_BED2_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 2503 },
     },
     {
       id: 'kit_sink',
       assetId: 'kitchen_sink_cabinet',
       label: '厨房窗下水槽柜',
       roomId: 'kitchen',
-      size: { width: 1250, depth: 600, height: 850 },
+      size: { width: 1250, depth: 600, height: 860 },
       placement: { mode: 'wall_attach', wallId: 'W_W', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 4030 },
     },
     {
@@ -542,7 +542,7 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       assetId: 'kitchen_base_cabinet',
       label: '厨房西南备餐柜',
       roomId: 'kitchen',
-      size: { width: 900, depth: 600, height: 850 },
+      size: { width: 900, depth: 600, height: 860 },
       placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 680 },
     },
     {
@@ -550,8 +550,8 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       assetId: 'kitchen_stove_cabinet',
       label: '厨房双灶地柜',
       roomId: 'kitchen',
-      size: { width: 1000, depth: 600, height: 850 },
-      placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 1650 },
+      size: { width: 1000, depth: 600, height: 860 },
+      placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 1634 },
     },
     {
       id: 'kit_hood',
@@ -559,23 +559,23 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
       label: '厨房抽油烟机',
       roomId: 'kitchen',
       size: { width: 900, depth: 480, height: 650 },
-      placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 1650 },
+      placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 1634 },
     },
     {
       id: 'kit_base_s_r',
       assetId: 'kitchen_base_cabinet',
       label: '厨房东南操作柜',
       roomId: 'kitchen',
-      size: { width: 850, depth: 600, height: 850 },
-      placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 2600 },
+      size: { width: 850, depth: 600, height: 860 },
+      placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 2563 },
     },
     {
       id: 'kit_wall_cab',
       assetId: 'kitchen_wall_cabinet',
       label: '厨房南侧吊柜',
       roomId: 'kitchen',
-      size: { width: 850, depth: 350, height: 750 },
-      placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 2600 },
+      size: { width: 850, depth: 350, height: 700 },
+      placement: { mode: 'wall_attach', wallId: 'W_KIT_S', roomId: 'kitchen', anchor: 'start', offsetAlongWall: 2563, elevation: 1500 },
     },
     {
       id: 'mep_kit_switch',

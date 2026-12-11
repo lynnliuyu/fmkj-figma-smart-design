@@ -1,8 +1,33 @@
-import React, { useEffect, useRef } from 'react';
-import { Power, RotateCcw, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { GripHorizontal, Power, RotateCcw, X } from 'lucide-react';
 import { DeviceShowcaseStageController } from './deviceShowcaseController';
 import type { DeviceShowcaseSnapshot } from './deviceShowcaseState';
 import './deviceShowcase.css';
+
+export interface ShowcaseDragPosition {
+  x: number;
+  y: number;
+}
+
+/**
+ * 将特写浮窗拖拽坐标安全夹紧在视口内（四周留出安全边距，永不拖出屏幕丢失关闭按钮）。
+ */
+export function clampShowcaseDragPosition(
+  x: number,
+  y: number,
+  cardWidth: number,
+  cardHeight: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  margin = 10
+): ShowcaseDragPosition {
+  const maxX = Math.max(margin, viewportWidth - cardWidth - margin);
+  const maxY = Math.max(margin, viewportHeight - cardHeight - margin);
+  return {
+    x: Math.round(Math.min(maxX, Math.max(margin, x))),
+    y: Math.round(Math.min(maxY, Math.max(margin, y))),
+  };
+}
 
 export interface DeviceShowcaseModalProps {
   snapshot: DeviceShowcaseSnapshot;
@@ -15,8 +40,17 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
   onToggleDevice,
   onClose,
 }) => {
+  const cardRef = useRef<HTMLElement | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<DeviceShowcaseStageController | null>(null);
+  const [dragPos, setDragPos] = useState<ShowcaseDragPosition | null>(null);
+  const dragSessionRef = useRef<{
+    pointerId: number;
+    offsetX: number;
+    offsetY: number;
+    cardW: number;
+    cardH: number;
+  } | null>(null);
 
   // 挂载单一持久化 3D 棚拍特写画布；仅在关闭窗口卸载时彻底释放 GPU 资源与 WebGL 上下文
   useEffect(() => {
@@ -41,6 +75,30 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
     controllerRef.current?.setTarget(snapshot);
   }, [snapshot]);
 
+  // 视口缩放时重新夹紧已拖拽坐标，手机端自动恢复贴底抽屉
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth <= 640) {
+        setDragPos(null);
+        return;
+      }
+      setDragPos((prev) => {
+        if (!prev || !cardRef.current) return prev;
+        const rect = cardRef.current.getBoundingClientRect();
+        return clampShowcaseDragPosition(
+          prev.x,
+          prev.y,
+          rect.width || 284,
+          rect.height || 292,
+          window.innerWidth,
+          window.innerHeight
+        );
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   // Esc 快捷键关闭特写橱窗
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -54,13 +112,62 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [onClose]);
 
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    e.stopPropagation();
+    if (e.button !== 0 || window.innerWidth <= 640) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button')) return;
+    const card = cardRef.current;
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    dragSessionRef.current = {
+      pointerId: e.pointerId,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top,
+      cardW: rect.width,
+      cardH: rect.height,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleHeaderPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const session = dragSessionRef.current;
+    if (!session || session.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    const clamped = clampShowcaseDragPosition(
+      e.clientX - session.offsetX,
+      e.clientY - session.offsetY,
+      session.cardW,
+      session.cardH,
+      window.innerWidth,
+      window.innerHeight
+    );
+    setDragPos(clamped);
+  };
+
+  const handleHeaderPointerEnd = (e: React.PointerEvent<HTMLElement>) => {
+    const session = dragSessionRef.current;
+    if (!session || session.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    dragSessionRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
   const handleReplay = () => {
     controllerRef.current?.replayFx();
   };
 
+  const inlineStyle: React.CSSProperties = {
+    '--dsm-accent': snapshot.accentHex,
+    ...(dragPos ? { left: `${dragPos.x}px`, top: `${dragPos.y}px` } : {}),
+  } as React.CSSProperties;
+
   return (
     <aside
-      className="dsm-card"
+      ref={cardRef}
+      className={`dsm-card${dragPos ? ' is-dragged' : ''}`}
       role="dialog"
       aria-modal="false"
       aria-label={`${snapshot.roomNameZh} ${snapshot.titleZh} 3D 特写`}
@@ -68,12 +175,21 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
       data-device-key={snapshot.key}
       data-device-asset={snapshot.assetId}
       data-device-active={snapshot.active ? 'true' : 'false'}
-      style={{ '--dsm-accent': snapshot.accentHex } as React.CSSProperties}
+      style={inlineStyle}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
     >
-      <header className="dsm-header">
+      <header
+        className="dsm-header"
+        data-role="showcase-drag-handle"
+        title="拖拽标题栏可自由挪动位置（双击复位）"
+        onPointerDown={handleHeaderPointerDown}
+        onPointerMove={handleHeaderPointerMove}
+        onPointerUp={handleHeaderPointerEnd}
+        onPointerCancel={handleHeaderPointerEnd}
+        onDoubleClick={() => setDragPos(null)}
+      >
         <div className="dsm-title-block">
           <div className="dsm-meta-row">
             <span className="dsm-room-chip" data-role="showcase-room">
@@ -87,9 +203,14 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
               <span>{snapshot.statusBadgeZh}</span>
             </span>
           </div>
-          <h3 className="dsm-title" data-role="showcase-title" title={snapshot.titleZh}>
-            {snapshot.titleZh}
-          </h3>
+          <div className="dsm-title-row">
+            <span className="dsm-drag-grip" aria-hidden="true">
+              <GripHorizontal size={12} />
+            </span>
+            <h3 className="dsm-title" data-role="showcase-title" title={snapshot.titleZh}>
+              {snapshot.titleZh}
+            </h3>
+          </div>
         </div>
         <button
           type="button"
@@ -99,7 +220,7 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
           aria-label="关闭设备特写窗口"
           title="关闭 (Esc)"
         >
-          <X size={16} />
+          <X size={14} />
         </button>
       </header>
 
@@ -119,7 +240,7 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
             disabled={!snapshot.canToggle}
             onClick={onToggleDevice}
           >
-            <Power size={14} />
+            <Power size={13} />
             <span>{snapshot.toggleActionLabelZh}</span>
           </button>
           <button
@@ -128,7 +249,7 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
             data-action="showcase-replay"
             onClick={handleReplay}
           >
-            <RotateCcw size={14} />
+            <RotateCcw size={13} />
             <span>重播动效</span>
           </button>
         </div>

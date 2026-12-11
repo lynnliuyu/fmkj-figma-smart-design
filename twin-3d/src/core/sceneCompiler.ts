@@ -163,10 +163,128 @@ export interface VehiclePhysicalDoorwayStatus {
   waitingForDoor: boolean;
   /** 0 = 停稳在车位，1 = 停至库外待命位 */
   driveProgress: number;
+  /** 离家出库时车身是否已完全驶出到门洞外安全线以远（可安全触发车库门闭合） */
+  clearedOutside?: boolean;
   /** 车身已完全离开门洞占用体积且停稳在车位 */
   settledHome: boolean;
   /** 车身已完全离开门洞占用体积且到达库外待命位 */
   settledAway: boolean;
+}
+
+/**
+ * 纯函数：根据车辆行进进度 driveProgress (0=库内车位 .. 1=库外终点)、门外安全线 waitOutsideProgress
+ * 与 presence 状态计算平滑淡出/淡入透明度与可见性：
+ * - 出库清空门洞（> waitOutsideProgress）后平滑淡出（1 → 0），到达终点设 visible=false 彻底消失，门外不留僵硬死车；
+ * - 回家（arriving）自库外显现（visible=true）并平滑淡入（0 → 1），穿门入库全程保持 opacity=1 实体不透明态。
+ */
+export function computeVehicleOpacityFromDriveProgress(
+  driveProgress: number,
+  waitOutsideProgress: number,
+  presence: 'parked_home' | 'arriving' | 'departing' | 'away'
+): { opacity: number; visible: boolean } {
+  const p = Math.max(0, Math.min(1, Number.isFinite(driveProgress) ? driveProgress : 0));
+  if (presence === 'away' && p >= 0.99) {
+    return { opacity: 0, visible: false };
+  }
+  const fadeStart = Math.max(0.5, Math.min(0.92, waitOutsideProgress + 0.02));
+  if (p <= fadeStart) {
+    return { opacity: 1, visible: true };
+  }
+  const t = Math.max(0, Math.min(1, (p - fadeStart) / Math.max(0.05, 1 - fadeStart)));
+  const opacity = Math.max(0, Math.min(1, (1 - t) * (1 - t)));
+  if (opacity <= 0.008 && (presence === 'away' || presence === 'departing')) {
+    return { opacity: 0, visible: false };
+  }
+  return { opacity, visible: true };
+}
+
+/**
+ * 将车辆透明度安全施加到单台车实例材质上（不污染同场景其他车辆或共享建筑材质）：
+ * - opacity < 0.995 时进入平滑淡出/淡入半透明态（transparent=true, depthWrite=false）；
+ * - opacity >= 0.995 时完整恢复原生不透明态（transparent/depthWrite 还原、opacity=1），避免半透明深度排序瑕疵。
+ */
+function applyVehicleGroupOpacity(
+  carModel: THREE.Object3D,
+  itemId: string,
+  opacity: number
+): void {
+  const isOpaque = opacity >= 0.995;
+  const ownedList: THREE.Material[] = Array.isArray(carModel.userData.ownedMaterials)
+    ? (carModel.userData.ownedMaterials as THREE.Material[])
+    : [];
+  const ownedSet = new Set<THREE.Material>(ownedList);
+  let ownedModified = false;
+
+  const ensureOwnedInstance = (mat: THREE.Material): THREE.Material => {
+    if (ownedSet.has(mat) || mat.userData.__vehicleInstanceClonedFor === itemId) {
+      return mat;
+    }
+    const cloned = mat.clone();
+    cloned.userData = { ...cloned.userData, __vehicleInstanceClonedFor: itemId };
+    ownedList.push(cloned);
+    ownedSet.add(cloned);
+    ownedModified = true;
+    return cloned;
+  };
+
+  const applyOne = (mat: THREE.Material): THREE.Material => {
+    const targetMat = isOpaque && mat.userData.__origTransparent === undefined
+      ? mat
+      : ensureOwnedInstance(mat);
+    if (targetMat.userData.__origTransparent === undefined) {
+      targetMat.userData.__origTransparent = targetMat.transparent;
+      targetMat.userData.__origDepthWrite = targetMat.depthWrite;
+      targetMat.userData.__origOpacity = targetMat.opacity;
+    }
+    const origTransparent = Boolean(targetMat.userData.__origTransparent);
+    const origDepthWrite =
+      targetMat.userData.__origDepthWrite !== undefined
+        ? Boolean(targetMat.userData.__origDepthWrite)
+        : true;
+    const origOpacity =
+      typeof targetMat.userData.__origOpacity === 'number'
+        ? (targetMat.userData.__origOpacity as number)
+        : 1;
+
+    if (isOpaque) {
+      const nextTrans = origTransparent;
+      const nextDepthWrite = origDepthWrite;
+      const nextOpacity = origOpacity;
+      if (
+        targetMat.transparent !== nextTrans ||
+        targetMat.depthWrite !== nextDepthWrite ||
+        Math.abs(targetMat.opacity - nextOpacity) > 1e-4
+      ) {
+        targetMat.transparent = nextTrans;
+        targetMat.depthWrite = nextDepthWrite;
+        targetMat.opacity = nextOpacity;
+        targetMat.needsUpdate = true;
+      }
+    } else {
+      const nextOpacity = Math.max(0, Math.min(1, origOpacity * opacity));
+      const changedMode = !targetMat.transparent || targetMat.depthWrite;
+      targetMat.transparent = true;
+      targetMat.depthWrite = false;
+      targetMat.opacity = nextOpacity;
+      if (changedMode) {
+        targetMat.needsUpdate = true;
+      }
+    }
+    return targetMat;
+  };
+
+  carModel.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map((m) => applyOne(m));
+    } else if (obj.material) {
+      obj.material = applyOne(obj.material);
+    }
+  });
+
+  if (ownedModified) {
+    carModel.userData.ownedMaterials = ownedList;
+  }
 }
 
 export interface BuiltThreeFloorPlan {
@@ -597,16 +715,46 @@ function applyCategoryMaterialTheme(
   }
 
   // =========================================================================
-  // B. 柜体品类（按空间微区分高通透亚克力：厨柜冷岩灰 / 衣柜暖雾杏 / 电视浴室胡桃 / 玄关暖灰）
+  // B. 柜体品类（整体厨房保留无缝石材台面/曜石微晶灶/深钛踢脚线/拉丝五金，其余柜体按空间微区分）
   // =========================================================================
   if (group === 'cabinet') {
-    const cabMat = KITCHEN_CABINET_IDS.has(asset.id)
-      ? materials.get('cabinetKitchen')
-      : WARDROBE_CABINET_IDS.has(asset.id)
-        ? materials.get('cabinetWardrobe')
-        : WOOD_CABINET_IDS.has(asset.id)
-          ? materials.get('cabinetWood')
-          : materials.get('cabinet');
+    if (KITCHEN_CABINET_IDS.has(asset.id)) {
+      const kitchenCabMat = materials.get('cabinetKitchen');
+      const stoneMat = materials.get('stoneCounter');
+      const gunmetalMat = materials.get('applianceGunmetal');
+      const sanitaryMetalMat = materials.get('sanitaryMetal');
+      const frameDarkMat = materials.get('windowFrame');
+      const preservedKitchenMats = new Set<THREE.Material>([
+        kitchenCabMat,
+        stoneMat,
+        gunmetalMat,
+        sanitaryMetalMat,
+        frameDarkMat,
+        glassMat,
+      ]);
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
+        const curMat = obj.material as THREE.Material;
+        if (!preservedKitchenMats.has(curMat)) {
+          if (curMat === metalMat) {
+            obj.material = sanitaryMetalMat;
+          } else if (accentSrc.has(curMat)) {
+            obj.material = frameDarkMat;
+          } else {
+            obj.material = kitchenCabMat;
+          }
+        }
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      });
+      return group;
+    }
+
+    const cabMat = WARDROBE_CABINET_IDS.has(asset.id)
+      ? materials.get('cabinetWardrobe')
+      : WOOD_CABINET_IDS.has(asset.id)
+        ? materials.get('cabinetWood')
+        : materials.get('cabinet');
     const cabAccentMat = materials.get('cabinetAccent');
     const sanitaryMetalMat = materials.get('sanitaryMetal');
     const sanitaryCeramicMat = materials.get('sanitaryCeramic');
@@ -1308,6 +1456,9 @@ export function buildThreeFloorPlan(
             task.holder.add(glbGroup);
             // 保留宿主 userData（interactiveDevice / itemId / assetId），确保 #387 三态悬停/点击/运行特效零失效
             task.holder.userData.glbSwapped = true;
+            // 若车辆 GLB 热替换完成，重算物理包围盒并重新同步当前透明度状态
+            task.holder.userData.carPhysicalBounds = undefined;
+            task.holder.userData.lastAppliedVehicleOpacity = undefined;
             swappedGlbCount += 1;
             if (wasBatched) {
               setSettledBatchEnabledInternal(true);
@@ -1675,8 +1826,8 @@ export function buildThreeFloorPlan(
             waitInsideShiftM + 0.5,
             doorOuterFaceM + rearOutwardExtentM + 0.16
           );
-          // 保证 progress=1（库外待命位）在任意墙厚（含 560mm 厚外墙）下均完整停在门洞外 ≥350mm
-          awayOffsetM = Math.max(awayOffsetM, waitOutsideShiftM + 0.35);
+          // 保证 progress=1（库外淡出终点）在任意墙厚（含 560mm 厚外墙）下均完整驶离门洞并留足 2.4m 平滑淡出滑行段
+          awayOffsetM = Math.max(awayOffsetM, waitOutsideShiftM + 2.4);
           waitInsideProgress = waitInsideShiftM / awayOffsetM;
           waitOutsideProgress = waitOutsideShiftM / awayOffsetM;
           holder.userData.doorInterlockRequiredFrac = requiredOpenFrac;
@@ -1743,7 +1894,30 @@ export function buildThreeFloorPlan(
         const nextWorldX = baseX - inwardX * nextShiftOut;
         const nextWorldZ = baseZ - inwardZ * nextShiftOut;
         holder.position.set(nextWorldX, baseY, nextWorldZ);
-        architecturalPolish.syncVehicleShadow(v.itemId, nextWorldX, nextWorldZ, rot, holder.visible);
+
+        // 离家驶出平滑透明淡出（1 → 0）直至终点隐藏（visible=false），回家显现平滑淡入（0 → 1）并还原标准不透明态
+        const fadeState = computeVehicleOpacityFromDriveProgress(
+          nextProgress,
+          waitOutsideProgress,
+          v.presence
+        );
+        holder.visible = fadeState.visible;
+        holder.userData.vehicleOpacity = fadeState.opacity;
+        const carModelForFade = holder.children[0];
+        if (carModelForFade) {
+          const prevOp = holder.userData.lastAppliedVehicleOpacity as number | undefined;
+          if (prevOp === undefined || Math.abs(prevOp - fadeState.opacity) > 0.002) {
+            applyVehicleGroupOpacity(carModelForFade, v.itemId, fadeState.opacity);
+            holder.userData.lastAppliedVehicleOpacity = fadeState.opacity;
+          }
+        }
+        architecturalPolish.syncVehicleShadow(
+          v.itemId,
+          nextWorldX,
+          nextWorldZ,
+          rot,
+          fadeState.visible && fadeState.opacity > 0.06
+        );
 
         // 更新该车的实时 3D 门洞净空体积占用与到位状态（严格基于 carWorldBox ∩ doorwayVolumeBox）
         let inDoorway = false;
@@ -1752,12 +1926,14 @@ export function buildThreeFloorPlan(
           inDoorway = computeCarBodyWorldBox(holder).intersectsBox(doorwayBox);
         }
         holder.userData.inDoorwayVolume = inDoorway;
+        const clearedOutside = !inDoorway && nextProgress >= waitOutsideProgress;
         vehicleDoorStatuses.set(v.itemId, {
           itemId: v.itemId,
           openingId: nearestDoor?.openingId ?? null,
           inDoorway,
           waitingForDoor,
           driveProgress: nextProgress,
+          clearedOutside,
           settledHome: !inDoorway && nextProgress <= 0.005,
           settledAway: !inDoorway && nextProgress >= 0.995,
         });

@@ -1768,33 +1768,21 @@ export function computeGarageDoorClearanceVolumeBox3(
   return box;
 }
 
-/** 计算分段式车库门在开度 f (0..1) 时最底段门板下缘的最低物理高度（米） */
+/** 计算暗装卷帘车库门在开度 f (0..1) 时最底段门叶下缘的最低物理高度（米） */
 export function computeGarageDoorBottomEdgeYM(
   kin: GarageDoorKinematics,
   rawFraction: number
 ): number {
   const f = Math.max(0, Math.min(1, Number.isFinite(rawFraction) ? rawFraction : 0));
-  const vEnd = Math.max(0.2, kin.doorClearHeightM - kin.curveRadiusM);
-  const arcLen = (Math.PI * 0.5) * kin.curveRadiusM;
   const bottomPadM = 0.014;
   const halfH = kin.panelVisualHeightM * 0.5;
-  const halfD = kin.panelHalfDepthM;
   const u = bottomPadM + 0.5 * kin.sectionHeightM + f * kin.travelM;
-
-  if (u <= vEnd) {
-    return u - halfH;
-  }
-  if (u <= vEnd + arcLen) {
-    const alpha = (u - vEnd) / kin.curveRadiusM;
-    const yCenter = vEnd + Math.sin(alpha) * kin.curveRadiusM;
-    return yCenter - halfH * Math.cos(alpha) - halfD * Math.sin(alpha);
-  }
-  return vEnd + kin.curveRadiusM - halfD;
+  return Math.min(kin.doorClearHeightM, u - halfH);
 }
 
 /**
  * 按车库门真实运动学几何反解车辆安全通过所需的最小门开度阈值（0..1）。
- * 保证门板最底缘高度 >= vehicleTopYM + safetyMarginM（默认 80mm 余量），绝不拍脑袋硬编码阈值。
+ * 保证门叶最底缘高度 >= vehicleTopYM + safetyMarginM（默认 80mm 余量），绝不拍脑袋硬编码阈值。
  */
 export function computeGarageDoorClearanceFraction(
   kin: GarageDoorKinematics,
@@ -1819,7 +1807,9 @@ export function computeGarageDoorClearanceFraction(
 }
 
 /**
- * 分段式电动卷帘车库门真实顶轨运动学（严格垂直抬升 + 顶弯 90° 过渡 + 吊顶水平后滑收折，绝不绕 Y 轴平开）。
+ * 现代暗装门头收卷盒电动卷帘车库门运动学：
+ * 门叶沿两侧门框暗轨严格垂直上滑，抵达门头收卷盒底口即精准裁切/隐匿收纳于暗盒内，
+ * 绝不绕 Y 轴平开、绝不伸出 2.8m 墙顶、绝不向车库内部横悬阻挡剖切视野。
  */
 export function applyGarageDoorOpenFraction(
   pivot: THREE.Object3D,
@@ -1832,38 +1822,47 @@ export function applyGarageDoorOpenFraction(
   pivot.userData.openFraction = f;
   if (!kin || !sections || sections.length === 0) return;
 
-  const { inwardSign, trackBaseZM, doorClearHeightM, curveRadiusM, sectionHeightM, travelM } = kin;
-  const vEnd = Math.max(0.2, doorClearHeightM - curveRadiusM);
-  const arcLen = (Math.PI * 0.5) * curveRadiusM;
+  const { trackBaseZM, doorClearHeightM, sectionHeightM, panelVisualHeightM, travelM } = kin;
   const bottomPadM = 0.014;
+  const halfH = panelVisualHeightM * 0.5;
+  // 门叶严格收纳截止线：位于门头暗盒底缘下方 4mm（盒底在 doorClearHeightM + 14mm，确保 >= 18mm 净空）
+  const clipYM = doorClearHeightM - 0.004;
 
   for (let i = 0; i < sections.length; i++) {
     const sec = sections[i];
     const u0 = bottomPadM + (i + 0.5) * sectionHeightM;
     const u = u0 + f * travelM;
+    const secBottom = u - halfH;
+    const secTop = u + halfH;
 
-    if (u <= vEnd) {
-      sec.position.set(0, u, trackBaseZM);
-      sec.rotation.set(0, 0, 0);
-    } else if (u <= vEnd + arcLen) {
-      const alpha = (u - vEnd) / curveRadiusM;
-      const y = vEnd + Math.sin(alpha) * curveRadiusM;
-      const z = trackBaseZM + inwardSign * (1 - Math.cos(alpha)) * curveRadiusM;
-      sec.position.set(0, y, z);
-      sec.rotation.set(inwardSign * alpha, 0, 0);
+    sec.rotation.set(0, 0, 0);
+
+    if (secBottom >= clipYM - 0.002) {
+      // 完全卷入顶部暗装收卷盒内隐藏
+      sec.visible = false;
+      sec.scale.set(1, 0.0001, 1);
+      sec.position.set(0, clipYM - 0.012, trackBaseZM);
+    } else if (secTop > clipYM) {
+      // 正在进入暗盒底口：按剩余露出高度平滑纵向收缩裁切，视觉上自然卷入暗盒
+      const visibleH = Math.max(0.004, clipYM - secBottom);
+      const scaleY = Math.max(0.001, Math.min(1, visibleH / panelVisualHeightM));
+      sec.visible = true;
+      sec.scale.set(1, scaleY, 1);
+      sec.position.set(0, secBottom + visibleH * 0.5, trackBaseZM);
     } else {
-      const horiz = u - (vEnd + arcLen);
-      const y = vEnd + curveRadiusM;
-      const z = trackBaseZM + inwardSign * (curveRadiusM + horiz);
-      sec.position.set(0, y, z);
-      sec.rotation.set(inwardSign * (Math.PI * 0.5), 0, 0);
+      // 完全露在门洞内：正常比例垂直抬升
+      sec.visible = true;
+      sec.scale.set(1, 1, 1);
+      sec.position.set(0, u, trackBaseZM);
     }
   }
 }
 
 /**
- * 构建 5400–5890mm 双车位电动分段式卷帘车库门（门框 + 双侧导轨 + 顶置驱动电机 + 5 段实心门板）。
- * 100% 不透明实心门板（doorEntry），与建筑墙体完全分离且全行程零穿模。
+ * 构建 5400–5890mm 双车位现代暗装门头收卷盒电动卷帘车库门：
+ * - 极窄深钛铝门框 + 门头暗装紧凑收卷盒（总高严格 <= 2.46m < 2.8m 墙顶，零悬空黑色顶轨与吊顶电机盒）
+ * - 两侧极细嵌入式垂直暗轨 + 6 段细条纹深钛灰实心卷帘门叶
+ * - 100% 不透明实心门叶（doorEntry），与建筑墙体完全分离且全行程零穿模。
  */
 function buildGarageDoorFixture(opts: {
   opening: OpeningSpec;
@@ -1950,51 +1949,31 @@ function buildGarageDoorFixture(opts: {
     g.add(header);
   }
 
-  // 2. 室内侧双竖导轨 + 顶棚水平滑轨 + 顶置静音电机驱动箱（严格保证 0–100% 全行程零穿模，最小净空 ≥ 15 mm）
-  const panelD = 38;
-  const panelMaxHalfDMm = (panelD + 5) / 2; // 含顶段磨砂视窗外凸半厚 21.5 mm
+  // 2. 室内侧极细垂直门框暗轨 + 紧贴门头的暗装紧凑收卷盒（彻底移除悬空顶轨与吊顶电机盒）
+  const panelD = 26;
+  const panelMaxHalfDMm = (panelD + 4) / 2; // 含顶段磨砂透光细条微凸半厚 15mm
   const railX = Math.max(200, w / 2 - jambW - 14);
   const doorClearHMm = Math.max(1200, h - headerH - 22);
-  const curveRadiusMm = 320;
+  const curveRadiusMm = 110;
   const sectionCount = 6;
-  const sectionGapMm = 6;
+  const sectionGapMm = 4;
   const sectionPitchMm = (doorClearHMm - 14) / sectionCount;
   const panelVisualH = Math.max(120, sectionPitchMm - sectionGapMm);
-  const travelMm = doorClearHMm + 180; // 保留 100% 完整开门行程不缩水
-  // 门板经过 90° 顶弯时的刚体旋转扫掠解析包络（同时约束门头外摆净空与顶部驱动轨竖向净空）
-  const sweptHypotMm = Math.hypot(curveRadiusMm + panelMaxHalfDMm, panelVisualH / 2);
-  const outwardSwingMm = Math.max(panelMaxHalfDMm, sweptHypotMm - curveRadiusMm);
-  const trackBaseZMm = zCenterMm + inwardSign * (casingD / 2 + Math.ceil(outwardSwingMm) + 18); // 门头/门框净空 ≥ 18 mm
-  const sweptPeakYMm = doorClearHMm - curveRadiusMm + sweptHypotMm;
-  // 100% 全开时顶段门板末端沿室内 Z 向最远包络
-  const arcLenMm = (Math.PI * 0.5) * curveRadiusMm;
-  const maxUAtFullOpenMm = 14 + (sectionCount - 0.5) * sectionPitchMm + travelMm;
-  const maxStowedEndZOffsetMm =
-    curveRadiusMm +
-    Math.max(0, maxUAtFullOpenMm - (doorClearHMm - curveRadiusMm + arcLenMm)) +
-    panelVisualH / 2;
-
-  const overheadTrackYMm = doorClearHMm + 42;
-  const overheadTrackLenMm = Math.max(2000, Math.ceil(maxStowedEndZOffsetMm - curveRadiusMm + 160));
-  const driveRailH = 22;
-  const driveRailCenterYMm = sweptPeakYMm + 38 + driveRailH / 2; // 距门板扫掠上确界竖向净空恒为 38 mm
-  const motorH = 112;
-  const motorD = 340;
-  const motorCenterYMm = sweptPeakYMm + 32 + motorH / 2; // 距门板扫掠上确界竖向净空 ≥ 32 mm
-  const motorCenterZOffsetMm = maxStowedEndZOffsetMm + motorD / 2 + 80; // Z 向越过 100% 顶段门板 ≥ 80 mm
-  const driveRailLenMm = Math.max(overheadTrackLenMm + 160, motorCenterZOffsetMm);
+  const travelMm = doorClearHMm + 180; // 保持完整垂直收卷行程
+  // 门叶紧贴门框内侧运行，与门框保持 14mm 净空（零穿模）
+  const trackBaseZMm = zCenterMm + inwardSign * (casingD / 2 + panelMaxHalfDMm + 14);
 
   if (!isCutMode) {
+    // 两侧极细深钛垂直暗轨（与门叶左右净空 24mm）
     for (const side of [-1, 1] as const) {
-      // 垂直侧导轨（X 向距门板外缘净空 22 mm）
       const sideRail = makeBoxPart({
-        w: 24,
-        h: doorClearHMm - curveRadiusMm * 0.4,
-        d: 26,
+        w: 20,
+        h: doorClearHMm,
+        d: 32,
         x: side * railX,
-        y: (doorClearHMm - curveRadiusMm * 0.4) / 2 + 12,
-        z: trackBaseZMm + inwardSign * 26,
-        role: 'sanitaryMetal',
+        y: doorClearHMm / 2,
+        z: trackBaseZMm,
+        role: 'windowFrame',
         materials,
         edges: false,
         castShadow: false,
@@ -2004,64 +1983,32 @@ function buildGarageDoorFixture(opts: {
       sideRail.name = `garage_side_rail_${opening.id}_${side > 0 ? 'r' : 'l'}`;
       sideRail.userData = { keepUnmerged: true };
       g.add(sideRail);
-
-      // 顶棚水平收折轨道（X 向距门板外缘净空 22 mm）
-      const overheadTrack = makeBoxPart({
-        w: 24,
-        h: 26,
-        d: overheadTrackLenMm,
-        x: side * railX,
-        y: overheadTrackYMm,
-        z: trackBaseZMm + inwardSign * (curveRadiusMm + overheadTrackLenMm / 2),
-        role: 'sanitaryMetal',
-        materials,
-        edges: false,
-        castShadow: false,
-        receiveShadow: true,
-        radiusMm: 0,
-      });
-      overheadTrack.name = `garage_overhead_track_${opening.id}_${side > 0 ? 'r' : 'l'}`;
-      overheadTrack.userData = { keepUnmerged: true };
-      g.add(overheadTrack);
     }
 
-    // 中央顶置皮带导轨 + 静音伺服驱动主机（全行程与门板扫掠体净空 ≥ 36–48 mm）
-    const driveRail = makeBoxPart({
-      w: 44,
-      h: driveRailH,
-      d: driveRailLenMm,
+    // 门头暗装紧凑卷帘收卷盒（紧贴门头上沿室内侧，盒顶 <= 2450mm < 2800mm 墙顶，盒深仅 180mm 绝不横悬上方）
+    const rollerBoxH = 200;
+    const rollerBoxD = 180;
+    const rollerBoxBottomYMm = doorClearHMm + 14; // 与门叶收纳截止线保留 18mm 竖向净空
+    const rollerBoxCenterZMm = zCenterMm + inwardSign * (casingD / 2 + rollerBoxD / 2 + 2);
+    const rollerBox = makeBoxPart({
+      w: Math.max(400, w - jambW * 2),
+      h: rollerBoxH,
+      d: rollerBoxD,
       x: 0,
-      y: driveRailCenterYMm,
-      z: trackBaseZMm + inwardSign * (driveRailLenMm / 2),
-      role: 'windowFrame',
-      materials,
-      edges: false,
-      castShadow: false,
-      radiusMm: 0,
-    });
-    driveRail.name = `garage_drive_rail_${opening.id}`;
-    driveRail.userData = { keepUnmerged: true };
-    g.add(driveRail);
-
-    const motorHousing = makeBoxPart({
-      w: 240,
-      h: motorH,
-      d: motorD,
-      x: 0,
-      y: motorCenterYMm,
-      z: trackBaseZMm + inwardSign * motorCenterZOffsetMm,
+      y: rollerBoxBottomYMm + rollerBoxH / 2,
+      z: rollerBoxCenterZMm,
       role: 'applianceGunmetal',
       materials,
       edges: false,
       castShadow: true,
       receiveShadow: true,
-      radiusMm: 14,
+      radiusMm: 6,
     });
-    motorHousing.name = `garage_drive_motor_${opening.id}`;
-    motorHousing.userData = { ...selectMeta, keepUnmerged: true };
-    g.add(motorHousing);
+    rollerBox.name = `garage_roller_box_${opening.id}`;
+    rollerBox.userData = { ...selectMeta, keepUnmerged: true };
+    g.add(rollerBox);
 
-    // 3. 5 段式实心分段门板组（openingKind: 'garage_door'，两侧距侧导轨净空 22 mm）
+    // 3. 6 段细条纹深钛灰实心卷帘门叶（两侧距侧暗轨净空 24mm）
     const panelW = Math.max(800, w - jambW * 2 - 96);
 
     const pivot = new THREE.Group();
@@ -2085,45 +2032,47 @@ function buildGarageDoorFixture(opts: {
         edges: false,
         castShadow: true,
         receiveShadow: true,
-        radiusMm: 2,
+        radiusMm: 1,
       });
       body.renderOrder = 3;
       body.userData = { ...selectMeta };
       sec.add(body);
 
-      // 横向建筑质感极细凹槽饰条（上下缘）
-      const trim = makeBoxPart({
-        w: panelW - 16,
-        h: 10,
-        d: panelD + 4,
-        x: 0,
-        y: -panelVisualH / 2 + 6,
-        z: 0,
-        role: 'windowFrame',
-        materials,
-        edges: false,
-        castShadow: false,
-        receiveShadow: true,
-        radiusMm: 0,
-      });
-      trim.renderOrder = 3;
-      trim.userData = { ...selectMeta };
-      sec.add(trim);
+      // 细条纹卷帘建筑横向微凹槽（每段双细纹，呈现高定金属卷帘质感）
+      for (const ribRatio of [-0.46, 0.02]) {
+        const rib = makeBoxPart({
+          w: panelW - 12,
+          h: 6,
+          d: panelD + 3,
+          x: 0,
+          y: panelVisualH * ribRatio,
+          z: 0,
+          role: 'windowFrame',
+          materials,
+          edges: false,
+          castShadow: false,
+          receiveShadow: true,
+          radiusMm: 0,
+        });
+        rib.renderOrder = 3;
+        rib.userData = { ...selectMeta };
+        sec.add(rib);
+      }
 
-      // 顶段配备 4 扇横向极简磨砂透光视窗条（高级别墅车库门标志细节）
+      // 顶段配备 4 扇极简纤细磨砂透光条
       if (isTopSection) {
         const winCount = w >= 4200 ? 4 : 2;
-        const winW = Math.min(820, (panelW - 420) / winCount - 80);
-        const winH = Math.min(130, panelVisualH * 0.42);
+        const winW = Math.min(800, (panelW - 420) / winCount - 80);
+        const winH = Math.min(110, panelVisualH * 0.36);
         const pitch = (panelW - 320) / winCount;
         for (let k = 0; k < winCount; k++) {
           const wx = -(panelW - 320) / 2 + (k + 0.5) * pitch;
           const pane = makeBoxPart({
             w: winW,
             h: winH,
-            d: panelD + 5,
+            d: panelD + 4,
             x: wx,
-            y: 4,
+            y: 12,
             z: 0,
             role: 'glass',
             materials,
