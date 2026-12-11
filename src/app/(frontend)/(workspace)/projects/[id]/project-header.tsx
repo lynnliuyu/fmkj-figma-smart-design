@@ -8,7 +8,7 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { GuardedLink } from '@/components/guarded-link'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
 import type { ProjectRole } from '@/lib/project-access'
-import { PROJECT_SECTIONS, sectionHref } from '@/lib/projects'
+import { PROJECT_NAV_SECTIONS, sectionHref } from '@/lib/projects'
 import { cn } from '@/lib/utils'
 
 import { ProjectShareDialog } from './project-share-dialog'
@@ -16,7 +16,7 @@ import { ProjectShareDialog } from './project-share-dialog'
 /**
  * 项目上下文同步 + 窄屏二级阶段条。
  *
- * 桌面端（md+）项目名、五阶段导航（信息/点位/报价/合同/归档）与分享按钮全部
+ * 桌面端（md+）项目名、三项核心主线导航（点位/报价/项目信息）与分享按钮全部
  * 融合进 40px 全局顶栏（WorkspaceShell），彻底消除双层叠高问题；
  * 窄屏（< md）由于顶栏收窄，这里保留紧凑横向阶段条以便切换。
  */
@@ -40,8 +40,13 @@ export function ProjectHeader({
   const { setProjectChrome } = useWorkspaceChrome()
 
   const active =
-    PROJECT_SECTIONS.find((s) => s.segment === segment)?.key ??
-    (segment === 'after-sales' ? 'archive' : segment === 'twin-3d' ? 'points' : 'info')
+    segment === 'point-map' || segment === 'twin-3d'
+      ? 'points'
+      : segment === 'quotes'
+        ? 'quotes'
+        : segment === null
+          ? 'info'
+          : null
 
   useEffect(() => {
     setProjectChrome({
@@ -85,7 +90,7 @@ export function ProjectHeader({
         aria-label="项目板块"
         className="flex h-9 w-full items-stretch overflow-x-auto border-t border-border px-2 [scrollbar-width:none]"
       >
-        {PROJECT_SECTIONS.map((s) => {
+        {PROJECT_NAV_SECTIONS.map((s) => {
           const isActive = s.key === active
           return (
             <GuardedLink

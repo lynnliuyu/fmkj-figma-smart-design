@@ -146,10 +146,6 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const catCounts = countBy('cat', (p) => p.categorySlug ?? null)
   const platformCounts = countBy('platform', (p) => p.platforms)
   const brandCounts = countBy('brand', (p) => p.brand?.slug ?? null)
-  const missingCounts = {
-    price: byStatus.filter((p) => match(p, 'missing') && p.marketPrice == null).length,
-    image: byStatus.filter((p) => match(p, 'missing') && p.image == null).length,
-  }
 
   const visibleBrands = brands
     .filter((b) => (brandCounts.get(b.slug) ?? 0) > 0 || brandSet.has(b.slug))
@@ -169,10 +165,6 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     if (next.has(slug)) next.delete(slug)
     else next.add(slug)
     return href({ brand: [...next].join(',') })
-  }
-  const toggleMissing = (value: MissingFilter) => {
-    const next = missing.includes(value) ? missing.filter((v) => v !== value) : [...missing, value]
-    return href({ missing: next.join(',') })
   }
 
   // 清空只清筛选条件，保留排序与视图（成员切到列表视图不想被重置）
@@ -266,22 +258,31 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
             <details className="relative">
               <summary
                 className={cn(
-                  chipClass(missing.length > 0),
+                  chipClass(Boolean(platform)),
                   'cursor-pointer list-none',
                   '[&::-webkit-details-marker]:hidden',
                 )}
               >
-                缺项
-                {missing.length ? <span className="tabular-nums">{missing.length}</span> : null}
+                {platform || '生态'}
                 <ChevronDown className="size-3" aria-hidden />
               </summary>
-              <div className="liquid-glass absolute right-0 z-30 mt-1.5 flex w-44 flex-col gap-1 rounded-2xl border border-glass-border p-1.5 shadow-lg">
-                {MISSING_FILTERS.map((m) => {
-                  const active = missing.includes(m.value)
+              <div className="liquid-glass absolute right-0 z-30 mt-1.5 flex w-44 flex-col gap-0.5 rounded-2xl border border-glass-border p-1.5 shadow-lg">
+                {platform ? (
+                  <Link
+                    href={href({ platform: '' })}
+                    prefetch={false}
+                    scroll={false}
+                    className="flex h-8 items-center rounded-[10px] px-2.5 text-xs text-primary hover:bg-foreground/[0.06] dark:hover:bg-white/[0.08]"
+                  >
+                    全部生态
+                  </Link>
+                ) : null}
+                {PRODUCT_PLATFORMS.map((value) => {
+                  const active = platform === value
                   return (
                     <Link
-                      key={m.value}
-                      href={toggleMissing(m.value)}
+                      key={value}
+                      href={href({ platform: active ? '' : value })}
                       prefetch={false}
                       scroll={false}
                       aria-pressed={active}
@@ -290,8 +291,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                         active ? 'font-medium text-foreground' : 'text-muted-foreground',
                       )}
                     >
-                      <span>{m.label}</span>
-                      <span className="tabular-nums">{missingCounts[m.value]}</span>
+                      <span>{value}</span>
+                      <span className="tabular-nums">{platformCounts.get(value) ?? 0}</span>
                     </Link>
                   )
                 })}
@@ -437,35 +438,13 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
             ]}
           />
         </div>
-
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border/50 pt-3">
-          <FilterTabs
-            label="适用生态"
-            items={[
-              {
-                key: 'all',
-                label: '全部生态',
-                href: href({ platform: '' }),
-                active: !platform,
-                count: byStatus.filter((p) => match(p, 'platform')).length,
-              },
-              ...PRODUCT_PLATFORMS.map((value) => ({
-                key: value,
-                label: value,
-                href: href({ platform: platform === value ? '' : value }),
-                active: platform === value,
-                count: platformCounts.get(value) ?? 0,
-              })),
-            ]}
-          />
-        </div>
       </div>
 
       {products.length === 0 ? (
         <EmptyState
           icon={<PackageSearch className="size-5" />}
           title="没有找到符合条件的产品"
-          description="换个关键词或筛选条件试试；成员与管理员均可新增、修改产品与售价。"
+          description="换个关键词或筛选条件试试。"
           action={<Button variant="secondary" size="sm" href={clearHref} label="清除筛选" />}
         />
       ) : (

@@ -28,7 +28,7 @@ import { ProjectShareDialog } from '@/app/(frontend)/(workspace)/projects/[id]/p
 import { dispatchAiPageAction } from '@/lib/ai-bridge'
 import { aiPageSuggestions, projectIdFromPath } from '@/lib/ai-page-context'
 import { hasLeaveGuard, runLeaveGuard } from '@/lib/leave-guard'
-import { PROJECT_SECTIONS, sectionHref } from '@/lib/projects'
+import { PROJECT_NAV_SECTIONS, sectionHref } from '@/lib/projects'
 import { cn } from '@/lib/utils'
 
 const AiSidebarDock = dynamic(
@@ -50,11 +50,15 @@ export type WorkspaceShellProps = {
 }
 
 function activeProjectPhaseKey(pathname: string): string {
-  if (/\/after-sales(?:\/|$)/.test(pathname) || /\/archive(?:\/|$)/.test(pathname)) return 'archive'
+  if (
+    /\/after-sales(?:\/|$)/.test(pathname) ||
+    /\/archive(?:\/|$)/.test(pathname) ||
+    /\/contract(?:\/|$)/.test(pathname)
+  ) {
+    return ''
+  }
   if (/\/quotes?(?:\/|$)/.test(pathname)) return 'quotes'
-  if (/\/twin-3d(?:\/|$)/.test(pathname)) return 'points'
-  if (/\/point-map(?:\/|$)/.test(pathname)) return 'point-map'
-  if (/\/contract(?:\/|$)/.test(pathname)) return 'contract'
+  if (/\/twin-3d(?:\/|$)/.test(pathname) || /\/point-map(?:\/|$)/.test(pathname)) return 'points'
   return 'info'
 }
 
@@ -507,7 +511,7 @@ function WorkspaceShellInner({
                       aria-label="项目阶段"
                       className="ml-1 hidden items-center gap-0.5 rounded-[11px] border border-border bg-[var(--openui-sunk)] p-[3px] md:inline-flex"
                     >
-                      {PROJECT_SECTIONS.map((section) => {
+                      {PROJECT_NAV_SECTIONS.map((section) => {
                         const isActive = section.key === activePhase
                         return (
                           <GuardedLink

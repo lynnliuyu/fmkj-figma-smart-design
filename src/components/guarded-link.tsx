@@ -31,7 +31,7 @@ export function GuardedLink({
         )
           return
         e.preventDefault()
-        void runLeaveGuard().then((ok) => {
+        void runLeaveGuard(href).then((ok) => {
           if (ok) router.push(href)
         })
       }}

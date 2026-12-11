@@ -1,10 +1,8 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import Link from 'next/link'
-import { Box, Check, ChevronRight, Pencil } from 'lucide-react'
+import { Box, MapPinned, Pencil } from 'lucide-react'
 
-import { BetaDocLink } from '@/components/beta-doc-link'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { yuan } from '@/lib/quotes'
@@ -26,9 +24,7 @@ export type ProjectOverviewData = {
   notes: string | null
   needSummary: string | null
   updated: string
-  roleText: string
   stage: { label: string; variant: 'neutral' | 'info' | 'warning' | 'success' }
-  progress: { key: string; label: string; value: string; done: boolean; href: string }[]
 }
 
 /** 一项资料：没填写时显示浅色的「未填写」，不留空白 */
@@ -60,8 +56,8 @@ function Field({
 }
 
 /**
- * 项目信息：默认是只读的项目档案（客户与房屋、方案配置、交付进度、备注），
- * 点「编辑信息」才显示表单；保存或取消后回到展示视图。删除项目只在编辑视图底部出现。
+ * 项目信息：紧凑清爽的项目核心档案（客户与房屋、方案配置、备注与需求），
+ * 点「编辑信息」进入表单；删除项目只在编辑视图底部出现。
  */
 export function ProjectOverview({
   data,
@@ -102,15 +98,16 @@ export function ProjectOverview({
             <h2 className={WORKBENCH_SECTION_HEADING_CLASS}>项目信息</h2>
             <Badge variant={data.stage.variant} label={data.stage.label} />
           </div>
-          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
-            <span>更新于 {data.updated}</span>
-            <span aria-hidden className="text-muted-foreground/75">
-              ·
-            </span>
-            <span>{data.roleText}</span>
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">更新于 {data.updated}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            href={`/projects/${data.id}/point-map`}
+            icon={<MapPinned />}
+            label="点位图"
+          />
           {twin3dEnabled ? (
             <Button
               variant="secondary"
@@ -123,7 +120,7 @@ export function ProjectOverview({
           {readOnly ? null : (
             <Button
               ref={editButton}
-              variant="secondary"
+              variant="primary"
               size="sm"
               onClick={() => setEditing(true)}
               icon={<Pencil />}
@@ -135,13 +132,7 @@ export function ProjectOverview({
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-5 lg:col-span-2">
-          <Panel
-            id="overview-customer"
-            title="客户与房屋"
-            flush
-            /* 现场勘测：目前只有一份勘测确认单（Beta），入口放在基础资料区 */
-            actions={<BetaDocLink label="现场勘测" href={`/print/projects/${data.id}/survey`} />}
-          >
+          <Panel id="overview-customer" title="客户与房屋" flush>
             <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 px-6 py-4">
               <div className="min-w-0">
                 <p className="text-xs text-muted-foreground">客户</p>
@@ -186,8 +177,7 @@ export function ProjectOverview({
               </p>
             ) : (
               <p className="px-6 py-4 text-sm text-muted-foreground">
-                还没有备注。可以记录常住成员、装修阶段、客户偏好或网络条件
-                {readOnly ? '' : '，点「编辑信息」添加'}。
+                暂无备注{readOnly ? '' : '，点「编辑信息」补充'}。
               </p>
             )}
           </Panel>
@@ -204,39 +194,6 @@ export function ProjectOverview({
               </Field>
               <Field label="项目名称" value={data.displayName} />
             </dl>
-          </Panel>
-
-          <Panel id="overview-progress" title="交付进度" flush>
-            <ol className="p-1.5">
-              {data.progress.map((step) => (
-                <li key={step.key}>
-                  <Link
-                    href={step.href}
-                    className="group flex items-center gap-3 rounded-lg px-3.5 py-2.5 transition-colors duration-150 hover:bg-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
-                  >
-                    <span
-                      aria-hidden
-                      className={cn(
-                        'flex size-5 shrink-0 items-center justify-center rounded-full',
-                        step.done
-                          ? 'bg-success/15 text-success'
-                          : 'border-[1.5px] border-border-strong',
-                      )}
-                    >
-                      {step.done ? <Check className="size-3" strokeWidth={3} /> : null}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium">{step.label}</span>
-                      <span className="block truncate text-xs tabular-nums text-muted-foreground">
-                        {step.value}
-                      </span>
-                    </span>
-                    <span className="sr-only">{step.done ? '（已完成）' : '（未完成）'}</span>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground opacity-60 transition-opacity duration-150 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100" />
-                  </Link>
-                </li>
-              ))}
-            </ol>
           </Panel>
         </div>
       </div>

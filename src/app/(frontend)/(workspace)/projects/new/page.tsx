@@ -1,49 +1,14 @@
-import Link from 'next/link'
-import { ChevronLeft } from 'lucide-react'
-
-import { PageHeader, WORKBENCH_PAGE_CLASS } from '@/components/page-header'
-import { Button } from '@astryxdesign/core/Button'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
-import { getPayloadClient } from '@/lib/payload'
-import { DEFAULT_PLATFORM, isProjectPlatform } from '@/lib/projects'
-
-import { ProjectForm } from '../project-form'
 import { redirectToLogin } from '@/lib/login-redirect'
+
+import { InstantProjectCreator } from './instant-project-creator'
 
 export const metadata = { title: pageTitle('新建项目') }
 
 export default async function NewProjectPage() {
   const user = await appAuth.getCurrentUser()
   if (!user) return redirectToLogin()
-  // 主平台默认沿用自己上一个项目，通常同一个人长期做同一个平台
-  const payload = await getPayloadClient()
-  const last = await payload.find({
-    collection: 'projects',
-    where: { owner: { equals: user.id } },
-    sort: '-createdAt',
-    limit: 1,
-    depth: 0,
-    user,
-    overrideAccess: false,
-    select: { platform: true },
-  })
-  const lastPlatform = last.docs[0]?.platform
-  const platform =
-    isProjectPlatform(lastPlatform) && lastPlatform !== '待定' ? lastPlatform : DEFAULT_PLATFORM
 
-  return (
-    <section className={WORKBENCH_PAGE_CLASS}>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="-ml-2 w-fit text-muted-foreground"
-        href="/projects"
-        icon={<ChevronLeft />}
-        label="项目"
-      />
-      <PageHeader title="新建项目" />
-      <ProjectForm initial={{ platform }} />
-    </section>
-  )
+  return <InstantProjectCreator />
 }

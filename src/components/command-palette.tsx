@@ -93,7 +93,7 @@ export function CommandPalette({
       router.push(href)
       return
     }
-    void runLeaveGuard().then((confirmed) => {
+    void runLeaveGuard(href).then((confirmed) => {
       if (confirmed) router.push(href)
     })
   }

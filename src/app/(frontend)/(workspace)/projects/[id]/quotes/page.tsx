@@ -3,7 +3,6 @@ import { AlertCircle, FileText, MapPinned } from 'lucide-react'
 
 import { Panel } from '@/components/panel'
 import { EmptyState } from '@/components/empty-state'
-import { BetaDocLink } from '@/components/beta-doc-link'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { relId } from '@/lib/access'
@@ -74,8 +73,6 @@ export default async function ProjectQuotesPage({
             icon={<MapPinned />}
             label="编辑点位图"
           />
-          {/* 采购备货：按定稿报价汇总采购清单（Beta 单据），放在报价主操作旁边 */}
-          <BetaDocLink label="采购备货" href={`/print/projects/${pid}/procurement`} />
           {readOnly ? null : <GenerateQuoteForm projectId={pid} hasPoints={points > 0} />}
         </div>
       </header>
@@ -145,7 +142,6 @@ export default async function ProjectQuotesPage({
                         variant={quoteStatusVariant(q.status)}
                         label={quoteStatusLabel(q.status)}
                       />
-                      {usedByContract ? <span>已用于合同 {contract?.number}</span> : null}
                       <span className="tabular-nums">更新于 {fmtDate(q.updatedAt)}</span>
                     </div>
                   </div>
