@@ -386,56 +386,82 @@ export function applyGlbMaterialMode(
     const tunePreservedAutomotiveMaterial = (rawMat: THREE.Material): THREE.Material => {
       const existing = perCloneCache.get(rawMat);
       if (existing) return existing;
-      const cloned = rawMat.clone();
-      const name = (cloned.name || '').toLowerCase();
-      if (cloned instanceof THREE.MeshStandardMaterial) {
-        if (mapping.doubleSided) cloned.side = THREE.DoubleSide;
-        if (name.includes('carbody')) {
-          if (bodyColorParam) {
-            cloned.color.set(bodyColorParam);
+      const rawName = rawMat.name || '';
+      const name = rawName.toLowerCase();
+      const targetSide = mapping.doubleSided ? THREE.DoubleSide : THREE.FrontSide;
+      let tuned: THREE.Material;
+
+      if (rawMat instanceof THREE.MeshStandardMaterial && name.includes('carbody')) {
+        // 汽车级双层清漆（MeshPhysicalMaterial clearcoat），单面渲染+单面阴影彻底消除薄壳双面自阴影条纹
+        const bodyMat = new THREE.MeshPhysicalMaterial({
+          name: rawName,
+          color: bodyColorParam ? new THREE.Color(bodyColorParam) : new THREE.Color(0xeae8e3),
+          metalness: 0.42,
+          roughness: 0.18,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.05,
+          envMapIntensity: 1.35,
+          side: targetSide,
+          shadowSide: THREE.FrontSide,
+        });
+        bodyMat.userData.glbPreservedMultiMaterial = true;
+        bodyMat.needsUpdate = true;
+        tuned = bodyMat;
+      } else if (rawMat instanceof THREE.MeshStandardMaterial && name.includes('carglass')) {
+        // 深色高光全景天幕玻璃（双层清漆高光反射）
+        const glassMat = new THREE.MeshPhysicalMaterial({
+          name: rawName,
+          color: new THREE.Color(0x0b0f16),
+          metalness: 0.14,
+          roughness: 0.04,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          envMapIntensity: 1.45,
+          side: targetSide,
+          shadowSide: THREE.FrontSide,
+        });
+        glassMat.userData.glbPreservedMultiMaterial = true;
+        glassMat.needsUpdate = true;
+        tuned = glassMat;
+      } else {
+        const cloned = rawMat.clone();
+        if (cloned instanceof THREE.MeshStandardMaterial) {
+          cloned.side = targetSide;
+          cloned.shadowSide = THREE.FrontSide;
+          if (name.includes('cartire')) {
+            cloned.color.setHex(0x16171a);
+            cloned.metalness = 0.02;
+            cloned.roughness = 0.88;
+            cloned.envMapIntensity = 0.25;
+          } else if (name.includes('carrim')) {
+            cloned.color.setHex(0x9ca1aa);
+            cloned.metalness = 0.88;
+            cloned.roughness = 0.18;
+            cloned.envMapIntensity = 1.25;
+          } else if (name.includes('carheadlight')) {
+            cloned.color.setHex(0xf3f7ff);
+            cloned.emissive.setHex(0xe5f4ff);
+            cloned.emissiveIntensity = 0.28;
+            cloned.metalness = 0.06;
+            cloned.roughness = 0.14;
+          } else if (name.includes('cartaillight')) {
+            cloned.color.setHex(0x7c1420);
+            cloned.emissive.setHex(0xf43f5e);
+            cloned.emissiveIntensity = 0.24;
+            cloned.metalness = 0.08;
+            cloned.roughness = 0.16;
           } else {
-            cloned.color.setHex(0xe4e0d8);
+            cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 0.55, 0.5);
           }
-          // 克制缎面车漆：低金属度保住暗夜展厅清晰轮廓与珍珠白/深钛灰辨识度，配合棚拍柔光箱泛出丝绸腰线高光
-          cloned.metalness = 0.2;
-          cloned.roughness = 0.3;
-          cloned.envMapIntensity = 1.05;
-        } else if (name.includes('carglass')) {
-          cloned.color.setHex(0x11151d);
-          cloned.metalness = 0.18;
-          cloned.roughness = 0.08;
-          cloned.envMapIntensity = 0.96;
-        } else if (name.includes('cartire')) {
-          cloned.color.setHex(0x16171a);
-          cloned.metalness = 0.02;
-          cloned.roughness = 0.88;
-          cloned.envMapIntensity = 0.25;
-        } else if (name.includes('carrim')) {
-          cloned.color.setHex(0x9ca1aa);
-          cloned.metalness = 0.82;
-          cloned.roughness = 0.26;
-          cloned.envMapIntensity = 0.86;
-        } else if (name.includes('carheadlight')) {
-          cloned.color.setHex(0xf3f7ff);
-          cloned.emissive.setHex(0xe5f4ff);
-          cloned.emissiveIntensity = 0.28;
-          cloned.metalness = 0.06;
-          cloned.roughness = 0.14;
-        } else if (name.includes('cartaillight')) {
-          cloned.color.setHex(0x7c1420);
-          cloned.emissive.setHex(0xf43f5e);
-          cloned.emissiveIntensity = 0.24;
-          cloned.metalness = 0.08;
-          cloned.roughness = 0.16;
-        } else {
-          cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 0.55, 0.5);
+          cloned.userData.glbPreservedMultiMaterial = true;
+          cloned.needsUpdate = true;
         }
-        cloned.userData.glbPreservedMultiMaterial = true;
-        cloned.needsUpdate = true;
+        tuned = cloned;
       }
-      perCloneCache.set(rawMat, cloned);
-      ownedMaterials.push(cloned);
-      return cloned;
+
+      perCloneCache.set(rawMat, tuned);
+      ownedMaterials.push(tuned);
+      return tuned;
     };
 
     clone.traverse((child) => {
@@ -858,13 +884,13 @@ const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = {
  * 独立表合并导出至 GLB_ASSET_OVERRIDES，不改动 DEFAULT_STUDIO_VISUAL_CONFIG 基线 17 项契约。
  */
 const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = {
-  // 人·车·家：特斯拉 Model 3 可动四轮真车（保留 6 语义材质）+ EV 充电桩 + 安防摄像头
+  // 人·车·家：2024 特斯拉 Model 3 焕新版无减面丝滑精模（汽车双层清漆 + 单面消除双面自阴影 + 可动四轮）+ EV 充电桩 + 安防摄像头
   car_sedan: {
     url: './models/car_sedan.glb',
     materialMode: 'preserve',
     preserveAspect: true,
     castShadow: true,
-    doubleSided: true,
+    doubleSided: false,
   },
   ev_charger_wallbox: {
     url: './models/ev_charger_wallbox.glb',
