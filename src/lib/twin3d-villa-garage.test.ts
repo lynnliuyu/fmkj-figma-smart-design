@@ -88,6 +88,10 @@ it('解析 15 房图例、保留 5890mm 门洞并按空间和已有家具补齐�
   expect(furnishings(5).map(({ assetId }) => assetId)).toEqual(['washer_dryer'])
   expect(furnishings(6).map(({ assetId }) => assetId)).toEqual(['bathroom_vanity', 'bathtub'])
   expect(furnishings(7).map(({ assetId }) => assetId)).toEqual(['wall_boiler'])
+  expect(furnishings(8).map(({ assetId }) => assetId)).toEqual(['bed_double', 'nightstand'])
+  expect(furnishings(9).map(({ assetId }) => assetId)).toEqual(['bed_master_king', 'nightstand'])
+  expect(furnishings(12).map(({ assetId }) => assetId)).toEqual(['bed_guest_minimal', 'nightstand'])
+  expect(furnishings(1).map(({ assetId }) => assetId)).toEqual(['entry_cabinet', 'shoe_bench'])
   expect(furnishings(15).map(({ assetId }) => assetId)).toEqual([
     'outdoor_dining_table',
     'outdoor_armchair',
@@ -190,6 +194,31 @@ it('俄文家具词与车家设备词典沿用生产解析和点位编号', () =
     'car_sedan',
     'car_sedan',
     'wall_boiler',
+  ])
+  expect(
+    [
+      'king_bed',
+      'master_bed',
+      '主卧大床',
+      'guest_bed',
+      'platform_bed',
+      '次卧床',
+      '客房床',
+      'single_bed',
+      'kids_bed',
+      '单人床',
+    ].map((label) => resolveTwin3dFurnitureAssetId({ label })),
+  ).toEqual([
+    'bed_master_king',
+    'bed_master_king',
+    'bed_master_king',
+    'bed_guest_minimal',
+    'bed_guest_minimal',
+    'bed_guest_minimal',
+    'bed_guest_minimal',
+    'bed_single',
+    'bed_single',
+    'bed_single',
   ])
   expect(inferDeviceType('Wallbox 家用充电桩')).toBe('ev-charger')
   expect(inferDeviceType('车库门中控')).toBe('garage-door-ctrl')

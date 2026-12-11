@@ -1,4 +1,4 @@
-import type { SupportedTwin3dFurnitureAssetId } from '@/lib/twin3d-assets'
+import type { SupportedTwin3dFurnitureAssetId, Twin3dBedAssetId } from '@/lib/twin3d-assets'
 import type {
   Twin3dFurnitureSpec,
   Twin3dRoomSpec,
@@ -8,6 +8,25 @@ import type {
 
 type Furnishing = readonly [assetId: SupportedTwin3dFurnitureAssetId, width: number, depth: number]
 
+const SMALL_BEDROOM_AREA_MM2 = 10_000_000
+const NARROW_BEDROOM_SPAN_MM = 2600
+const MASTER_KING_MIN_SPAN_MM = 2800
+const SMALL_OR_KIDS_ROOM_RE = /(?:儿童|小孩|保姆|单人|kids?|child|single|nursery)/i
+const STUDY_WITH_BED_RE = /(?:卧|床|客房|多功|榻榻米|guest|bed|tatami)/i
+
+const BED_FURNISHINGS: Record<Twin3dBedAssetId, Furnishing> = {
+  bed_master_king: ['bed_master_king', 1800, 2100],
+  bed_double: ['bed_double', 1650, 2050],
+  bed_guest_minimal: ['bed_guest_minimal', 1600, 2050],
+  bed_single: ['bed_single', 1000, 2000],
+}
+
+const NIGHTSTAND_FURNISHING: Furnishing = ['nightstand', 420, 420]
+
+/**
+ * 缺省摆件全量优先选用 52 件收集 GLB 精模；仅随墙拉伸橱柜（kitchen_sink_cabinet / kitchen_base_cabinet）
+ * 等无固定模型构件才回退程序化自建。
+ */
 const FURNISHINGS: Partial<Record<Twin3dRoomSpec['type'], Furnishing[]>> = {
   living: [
     ['sofa_curved', 2100, 900],
@@ -19,13 +38,18 @@ const FURNISHINGS: Partial<Record<Twin3dRoomSpec['type'], Furnishing[]>> = {
     ['coffee_table_round_set', 900, 650],
     ['potted_plant', 420, 420],
   ],
-  master_bedroom: [
-    ['bed_double', 1650, 2050],
-    ['nightstand', 420, 420],
+  dining: [
+    ['dining_table', 1600, 900],
+    ['dining_chair', 480, 500],
   ],
-  bedroom: [
-    ['bed_single', 1000, 2000],
-    ['nightstand', 420, 420],
+  entry: [
+    ['entry_cabinet', 1200, 380],
+    ['shoe_bench', 900, 380],
+  ],
+  study: [
+    ['desk_study', 1400, 680],
+    ['office_chair', 600, 600],
+    ['bookshelf', 900, 350],
   ],
   kitchen: [
     ['kitchen_sink_cabinet', 1000, 600],
@@ -141,7 +165,7 @@ function intersects(first: Twin3dVec2Mm[], second: Twin3dVec2Mm[]) {
   )
 }
 
-function polygonArea(polygon: Twin3dVec2Mm[]) {
+function polygonArea(polygon: readonly Twin3dVec2Mm[]) {
   return (
     Math.abs(
       polygon.reduce((sum, [x, y], index) => {
@@ -150,6 +174,66 @@ function polygonArea(polygon: Twin3dVec2Mm[]) {
       }, 0),
     ) / 2
   )
+}
+
+function polygonMinSpan(polygon: readonly Twin3dVec2Mm[]) {
+  if (polygon.length < 3) return 0
+  const xs = polygon.map(([x]) => x)
+  const ys = polygon.map(([, y]) => y)
+  return Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys))
+}
+
+function isSmallOrNarrowBedroom(room: Pick<Twin3dRoomSpec, 'name' | 'polygon'>) {
+  return (
+    polygonArea(room.polygon) < SMALL_BEDROOM_AREA_MM2 ||
+    polygonMinSpan(room.polygon) < NARROW_BEDROOM_SPAN_MM ||
+    SMALL_OR_KIDS_ROOM_RE.test(room.name)
+  )
+}
+
+/**
+ * 按房型、尺寸与次卧次序差异化匹配 4 款收集床精模：
+ * - `master_bedroom`（宽裕主卧）→ `bed_master_king`
+ * - 第 1 间常规 `bedroom`（次卧）→ `bed_double`
+ * - 第 2 间及后续常规 `bedroom`（次卧 2 / 客房）→ `bed_guest_minimal`
+ * - 面积 `< 10㎡` 或偏窄小卧室 / 儿童房 / 书房兼卧 → `bed_single`
+ */
+export function selectBedroomBedAsset(
+  room: Pick<Twin3dRoomSpec, 'type' | 'name' | 'polygon'>,
+  regularBedroomIndex = 0,
+): Twin3dBedAssetId {
+  if (room.type === 'master_bedroom') {
+    const area = polygonArea(room.polygon)
+    const minSpan = polygonMinSpan(room.polygon)
+    if (area >= SMALL_BEDROOM_AREA_MM2 && minSpan >= MASTER_KING_MIN_SPAN_MM) {
+      return 'bed_master_king'
+    }
+    if (area >= SMALL_BEDROOM_AREA_MM2 && minSpan >= NARROW_BEDROOM_SPAN_MM) {
+      return 'bed_double'
+    }
+    return 'bed_single'
+  }
+  if (room.type === 'study') {
+    return 'bed_single'
+  }
+  if (isSmallOrNarrowBedroom(room)) {
+    return 'bed_single'
+  }
+  return regularBedroomIndex === 0 ? 'bed_double' : 'bed_guest_minimal'
+}
+
+function resolveFallbackFurnishingsForRoom(
+  room: Twin3dRoomSpec,
+  regularBedroomIndex: number,
+): Furnishing[] {
+  if (room.type === 'master_bedroom' || room.type === 'bedroom') {
+    const bedId = selectBedroomBedAsset(room, regularBedroomIndex)
+    return [BED_FURNISHINGS[bedId], NIGHTSTAND_FURNISHING]
+  }
+  if (room.type === 'study' && STUDY_WITH_BED_RE.test(room.name)) {
+    return [BED_FURNISHINGS.bed_single, ['desk_study', 1200, 600]]
+  }
+  return FURNISHINGS[room.type] ?? []
 }
 
 export function furnishEmptyTwin3dRooms(
@@ -231,8 +315,15 @@ export function furnishEmptyTwin3dRooms(
       size: { width, depth },
     })
   }
+  let regularBedroomIndex = 0
   for (const room of rooms) {
-    const options = occupied.has(room.id) ? [] : (FURNISHINGS[room.type] ?? [])
+    const isRegularBedroom =
+      room.type === 'bedroom' && room.polygon.length >= 3 && !isSmallOrNarrowBedroom(room)
+    const bedroomOrdinal = regularBedroomIndex
+    if (isRegularBedroom) regularBedroomIndex += 1
+    const options = occupied.has(room.id)
+      ? []
+      : resolveFallbackFurnishingsForRoom(room, bedroomOrdinal)
     const special = SPECIAL_FURNISHINGS[room.type] ?? []
     if ((!options.length && !special.length && room.type !== 'garage') || room.polygon.length < 3) {
       continue
@@ -347,9 +438,9 @@ export function furnishEmptyTwin3dRooms(
       if (candidate) save(room, assetId, candidate, assetId === 'wall_boiler' ? 1400 : undefined)
     }
 
-    for (const [assetId, width, depth] of options) {
+    const findCircularPlacement = (width: number, depth: number) => {
       const radius = Math.hypot(width, depth) / 2
-      const center = candidates.find(
+      return candidates.find(
         (point) =>
           room.polygon.every(
             (start, index) =>
@@ -371,8 +462,31 @@ export function furnishEmptyTwin3dRooms(
               radius + other.radius + 180,
           ),
       )
-      if (!center) continue
-      save(room, assetId, { center, rotationDeg: 0, width, depth })
+    }
+
+    for (const [assetId, width, depth] of options) {
+      const center = findCircularPlacement(width, depth)
+      if (center) {
+        save(room, assetId, { center, rotationDeg: 0, width, depth })
+        continue
+      }
+      // 宽床受限于异形多边形或门洞净空时，平滑回退单人收集精模床，避免空卧室无床
+      if (
+        assetId === 'bed_master_king' ||
+        assetId === 'bed_double' ||
+        assetId === 'bed_guest_minimal'
+      ) {
+        const [fallbackId, fallbackW, fallbackD] = BED_FURNISHINGS.bed_single
+        const fallbackCenter = findCircularPlacement(fallbackW, fallbackD)
+        if (fallbackCenter) {
+          save(room, fallbackId, {
+            center: fallbackCenter,
+            rotationDeg: 0,
+            width: fallbackW,
+            depth: fallbackD,
+          })
+        }
+      }
     }
   }
   return result

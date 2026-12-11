@@ -21,7 +21,10 @@ import {
   resolveTwin3dOpeningType,
   resolveTwin3dWallType,
   SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS,
+  TWIN3D_BED_ASSET_IDS,
+  TWIN3D_GLB_ALL_IDS,
   TWIN3D_GLB_FURNISHING_IDS,
+  TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS,
 } from '@/lib/twin3d-assets'
 import { furnishEmptyTwin3dRooms, pointInTwin3dPolygon } from '@/lib/twin3d-furnishing-fallback'
 import {
@@ -360,8 +363,8 @@ export function buildTwin3dVisionPrompt(opts: {
     '住宅主入口必须用 entry_door 标注，便于引擎绑定入户门锁；室内房门、阳台门和院门按各自类型，勿猜测图上没有的门洞。',
     `5. rooms[].type 只能取 ${Array.from(ALLOWED_ROOM_TYPES).join('|')}；furniture[].assetId 只能取 ${SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS.join(', ')}，且必须使用 placement 对象（不要扁平写 position）。`,
     '房号与多语言图例配对，房名译为中文：Гараж→garage，Веранда→terrace，Крыльцо→porch，Котельная→utility，Постирочная→laundry，Гардероб→closet，Кухня-гостиная→living_dining。仅 bathroom、kitchen、laundry 是湿区。',
-    '6. 按图放家具：可确认的双车位车库输出实测宽度的 garage_door 和 2 台并排、纵轴垂直门洞的 car_sedan；露台用 outdoor_dining_table、outdoor_armchair；洗衣房用 washer_dryer，设备间用 wall_boiler。楼梯用 staircase_straight / staircase_u_shape，庭院可用 courtyard_tree、pergola_slatted，厨房中岛用 kitchen_island 配 bar_stool，卫浴按图放 bathtub、double_vanity，玄关用 shoe_bench。',
-    `7. 默认 lightingDesignMode="no_main_light"。对图中确有的家具优先选用精模 ${TWIN3D_GLB_FURNISHING_IDS.join(', ')}；开关、照明点位、传感器与窗帘电轨等设备由点位图提供。`,
+    `6. 按图放家具并严格区分 4 款床型（${TWIN3D_BED_ASSET_IDS.join(' / ')}）：master_bedroom 主卧用 bed_master_king，第 1 间常规 bedroom 次卧用 bed_double，第 2 间及后续 bedroom（次卧 2 / 客房）用 bed_guest_minimal，面积 < 10㎡ 或偏窄小卧室/书房兼卧用 bed_single，绝不把多间卧室铺成同一张床。可确认的双车位车库输出实测宽度的 garage_door 和 2 台并排、纵轴垂直门洞的 car_sedan；露台用 outdoor_dining_table、outdoor_armchair；洗衣房用 washer_dryer，设备间用 wall_boiler。厨房中岛用 kitchen_island 配 bar_stool，卫浴按图放 bathtub、double_vanity、mirror_cabinet，玄关用 entry_cabinet 与 shoe_bench；楼梯用 staircase_straight / staircase_u_shape，庭院可用 courtyard_tree、pergola_slatted。`,
+    `7. 默认 lightingDesignMode="no_main_light"。全平台已收集 ${TWIN3D_GLB_ALL_IDS.length} 件精致 GLB 资产，图中家具必须优先选用这 ${TWIN3D_GLB_FURNISHING_IDS.length} 件独立收集精模 ID：${TWIN3D_GLB_FURNISHING_IDS.join(', ')}；仅在无固定精模匹配时才回退临时自建/随墙拉伸构件（${TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS.join(', ')}）。开关、照明点位、传感器、充电桩与窗帘电轨等机电设备由点位图单源提供，勿写入 furniture。`,
     '8. 严禁输出 metadata、structural_columns、ceiling_features、smart_devices_observed、points、products、sku、unitPrice 或任何解释文本。',
     `唯一允许的返回 JSON 结构示例（请保持同样精简的 camelCase 格式）：${COMPACT_SCHEMA_EXAMPLE}`,
   )
