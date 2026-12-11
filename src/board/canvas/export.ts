@@ -1,7 +1,7 @@
 'use client'
 
 import { toDeg } from '../core/geometry'
-import { areaPoly, sheetAt } from '../core/ops'
+import { areaPoly, sheetAtIn, sheetsOf } from '../core/ops'
 import { areaLabelAnchor } from './hit'
 import { coveragePath } from './coverage-geometry'
 import type { SystemPack } from '../core/pack'
@@ -213,6 +213,7 @@ export async function exportSheetPng(opts: {
     }
   }
   const used = new Set<string>()
+  const allSheets = sheetsOf(doc)
   for (const o of doc.objects) {
     if (o.kind !== 'symbol' || hidden.has(o.id) || !inside(o.x, o.y)) continue
     // 导出跟着工具栏选的图标风格走；CAD 矢量在这里已经是内联 data URL，toDataUrl 直接透传。
@@ -221,7 +222,7 @@ export async function exportSheetPng(opts: {
       o,
       view,
       pack,
-      { productImage, defaults, mmPerUnit: sheetAt(doc, o.x, o.y)?.mmPerUnit ?? null },
+      { productImage, defaults, mmPerUnit: sheetAtIn(allSheets, o.x, o.y)?.mmPerUnit ?? null },
       cache,
     )
     if (!icon) continue

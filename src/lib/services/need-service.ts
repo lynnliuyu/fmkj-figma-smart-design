@@ -63,14 +63,9 @@ const SELECTION_PLATFORM = {
   knx: { project: 'KNX', catalog: 'KNX' },
 } as const
 
-export const deviceName = (type: string) =>
-  type === 'switch-2'
-    ? '双键开关'
-    : type === 'gas-sensor'
-      ? '燃气传感器'
-      : (NEED_DEVICE_NAMES[type] ?? deviceTypeOf(type)?.name ?? '待确认设备')
-
 const NEED_DEVICE_NAMES: Record<string, string> = {
+  'switch-2': '双键开关',
+  'gas-sensor': '燃气传感器',
   'screen-switch': '带屏开关',
   'central-screen-wall': '墙挂中控屏',
   'central-screen-desk': '桌面中控屏',
@@ -81,6 +76,8 @@ const NEED_DEVICE_NAMES: Record<string, string> = {
   'air-conditioning-control': '空调控制',
   'floor-heating-control': '地暖控制',
 }
+export const deviceName = (type: string) =>
+  NEED_DEVICE_NAMES[type] ?? deviceTypeOf(type)?.name ?? '待确认设备'
 const MAX_EDIT_QUANTITY = 1000
 
 export type NeedBuildResult = {
@@ -260,33 +257,39 @@ const colorFeatures = {
   rgb: /RGB|多彩|彩光|全彩/i,
 }
 
-function needSku(type: string, input: NeedAnswers): NeedSku | undefined {
-  switch (type) {
-    case 'screen-switch':
-      return { catalogTypes: ['touch-panel', 'switch-2'], feature: switchScreen }
-    case 'central-screen-wall':
-      return { catalogTypes: ['touch-panel'], feature: /墙挂|壁挂|墙装|嵌墙|wall[- ]?mount/i }
-    case 'central-screen-desk':
-      return { catalogTypes: ['touch-panel'], feature: /桌面|座充|底座|desktop|tabletop/i }
-    case 'smart-speaker':
-      return { catalogTypes: ['speaker'], feature: /语音|voice|小爱|小度|天猫精灵|HomePod/i }
-    case 'smart-ceiling-light':
-      return {
-        catalogTypes: ['ceiling-light', 'pendant-light'],
-        feature: colorFeatures[input.color],
-      }
-    case 'smart-downlight':
-      return { catalogTypes: ['downlight', 'spotlight'], feature: colorFeatures[input.color] }
-    case 'ambient-light-strip':
-      return { catalogTypes: ['light-strip'], feature: colorFeatures[input.color] }
-    default:
-      return undefined
-  }
+const FIXED_NEED_SKUS: Record<string, NeedSku> = {
+  'screen-switch': { catalogTypes: ['touch-panel', 'switch-2'], feature: switchScreen },
+  'central-screen-wall': {
+    catalogTypes: ['touch-panel'],
+    feature: /墙挂|壁挂|墙装|嵌墙|wall[- ]?mount/i,
+  },
+  'central-screen-desk': {
+    catalogTypes: ['touch-panel'],
+    feature: /桌面|座充|底座|desktop|tabletop/i,
+  },
+  'smart-speaker': { catalogTypes: ['speaker'], feature: /语音|voice|小爱|小度|天猫精灵|HomePod/i },
 }
+const COLOR_SKU_TYPES: Record<string, string[]> = {
+  'smart-ceiling-light': ['ceiling-light', 'pendant-light'],
+  'smart-downlight': ['downlight', 'spotlight'],
+  'ambient-light-strip': ['light-strip'],
+}
+
+function needSku(type: string, input: NeedAnswers): NeedSku | undefined {
+  return (
+    FIXED_NEED_SKUS[type] ??
+    (COLOR_SKU_TYPES[type]
+      ? { catalogTypes: COLOR_SKU_TYPES[type], feature: colorFeatures[input.color] }
+      : undefined)
+  )
+}
+
+type MarketPriceMap = Record<string, { price: number | null; name: string; source: string | null }>
 
 function estimateNeed(
   input: NeedAnswers,
   catalog: Catalog,
+  baseMarketPrices: MarketPriceMap,
   area: number,
   tier: NeedTier,
   coverage: 'essential' | 'balanced' | 'expanded',
@@ -438,7 +441,7 @@ function estimateNeed(
       selectable.find((item) => item.id === product.id && item.deviceType === deviceType)!,
     ]),
   )
-  const marketPriceByType = marketPriceByDeviceType(catalog)
+  const marketPriceByType: MarketPriceMap = { ...baseMarketPrices }
   for (const { deviceType } of devices) {
     const item = recommendations.get(deviceType)
     if (
@@ -510,13 +513,14 @@ export async function buildNeedResult(
     budgetBand,
   } = input
   const catalog = await readNeedCatalog(req)
+  const baseMarketPrices = marketPriceByDeviceType(catalog)
   const area = house.area ?? estimateArea(house)
-  const basic = estimateNeed(input, catalog, area, input.tier, 'essential')
+  const basic = estimateNeed(input, catalog, baseMarketPrices, area, input.tier, 'essential')
   const candidates = budgetBand
     ? [
         basic,
-        estimateNeed(input, catalog, area, 'full', 'balanced'),
-        estimateNeed(input, catalog, area, 'full', 'expanded'),
+        estimateNeed(input, catalog, baseMarketPrices, area, 'full', 'balanced'),
+        estimateNeed(input, catalog, baseMarketPrices, area, 'full', 'expanded'),
       ]
     : [basic]
   const cap = budgetBand?.max ?? Infinity
@@ -617,22 +621,13 @@ export async function buildNeedResult(
 
 /** 生成给销售看的项目备注（人类可读） */
 // 销售备注给人工阅读，不能出现 rough / switch-2 这类内部代号。
-const STAGE_LABEL = Object.fromEntries(STAGES.map((o) => [o.value, o.label])) as Record<
-  string,
-  string
->
-const LIGHTING_LABEL = Object.fromEntries(
-  LIGHTING_DESIGNS.map((o) => [o.value, o.label]),
-) as Record<string, string>
-const TIER_LABEL = Object.fromEntries(TIERS.map((o) => [o.value, o.label])) as Record<
-  string,
-  string
->
-const SCENE_LABEL = Object.fromEntries(SCENE_CARDS.map((o) => [o.value, o.label])) as Record<
-  string,
-  string
->
-const HOUSE_LABEL = { flat: '平层', duplex: '复式', villa: '别墅' } as Record<string, string>
+const labelMap = (opts: readonly { value: string; label: string }[]): Record<string, string> =>
+  Object.fromEntries(opts.map((o) => [o.value, o.label]))
+const STAGE_LABEL = labelMap(STAGES)
+const LIGHTING_LABEL = labelMap(LIGHTING_DESIGNS)
+const TIER_LABEL = labelMap(TIERS)
+const SCENE_LABEL = labelMap(SCENE_CARDS)
+const HOUSE_LABEL: Record<string, string> = { flat: '平层', duplex: '复式', villa: '别墅' }
 
 export function needSummary(result: NeedBuildResult) {
   const { structured, pricing } = result

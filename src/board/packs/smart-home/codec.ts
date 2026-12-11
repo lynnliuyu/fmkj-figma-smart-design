@@ -6,7 +6,7 @@
  * - 区域 customData：polygon（多边形顶点，相对元素 x / y；元素本身保存外接框，旧代码按矩形读也不出错）。
  * 引擎不认识的元素原样保留；点位代号、区域名、图纸名这些附属文字由对象派生，始终与对象一致。
  */
-import { sheetAt } from '@/board/core/ops'
+import { sheetAtIn, sheetsOf } from '@/board/core/ops'
 import { DEFAULT_SYMBOL_SIZE, symbolGeom, textWidth } from '@/board/core/symbols'
 import type {
   AreaObj,
@@ -41,7 +41,7 @@ const kindOf = (el: SceneEl) =>
   typeof el.customData?.kind === 'string' ? (el.customData.kind as string) : null
 const POINT_KEYS = new Set(['pointCode', 'symbolId', 'sizeCm', 'real'])
 
-export function parseSize(v: unknown): SizeCm | null {
+function parseSize(v: unknown): SizeCm | null {
   if (!Array.isArray(v) || typeof v[0] !== 'number' || !(v[0] > 0)) return null
   return [v[0], typeof v[1] === 'number' && v[1] > 0 ? v[1] : null]
 }
@@ -138,14 +138,14 @@ export function decodeScene(scene: { elements?: readonly SceneEl[] } | null | un
   return { objects }
 }
 
-function encodePoint(o: SymbolObj, doc: BoardDoc): SceneEl[] {
+function encodePoint(o: SymbolObj, sheetObjs: readonly SheetObj[]): SceneEl[] {
   const m = metaOf(o)
   const dt = isDeviceType(o.data.deviceType) ? (o.data.deviceType as string) : null
   const fileType = dt ?? 'other'
   let w: number = MARKER.size
   let h: number = MARKER.size
   if (o.real && o.sizeCm) {
-    const sheet = sheetAt(doc, o.x, o.y)
+    const sheet = sheetAtIn(sheetObjs, o.x, o.y)
     if (sheet?.mmPerUnit) {
       const g = symbolGeom(
         o,
@@ -297,6 +297,7 @@ function encodeSheet(o: SheetObj): SceneEl[] {
 
 /** 画板文档 → 场景元素（图纸、区域、其他元素、点位，自下而上） */
 export function encodeDoc(doc: BoardDoc): SceneEl[] {
+  const sheetObjs = sheetsOf(doc)
   const sheets: SceneEl[] = []
   const areas: SceneEl[] = []
   const raws: SceneEl[] = []
@@ -305,7 +306,7 @@ export function encodeDoc(doc: BoardDoc): SceneEl[] {
     if (o.kind === 'sheet') sheets.push(...encodeSheet(o))
     else if (o.kind === 'area') areas.push(...encodeArea(o))
     else if (o.kind === 'raw') raws.push(o.el as SceneEl)
-    else points.push(...encodePoint(o, doc))
+    else points.push(...encodePoint(o, sheetObjs))
   }
   return [...sheets, ...areas, ...raws, ...points]
 }
@@ -321,7 +322,7 @@ export function analyzeDoc(doc: BoardDoc, files: Record<string, SceneFile | Boar
 
 /* ------------------------------ 画板 JSON 导入导出 ------------------------------ */
 
-export const BOARD_FORMAT = 'fmkj-board'
+const BOARD_FORMAT = 'fmkj-board'
 
 export function exportBoardJson(doc: BoardDoc, files: Record<string, BoardFile>, name: string) {
   return JSON.stringify(

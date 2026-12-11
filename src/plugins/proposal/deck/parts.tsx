@@ -10,7 +10,7 @@ import { brandInitials } from '@/lib/brand'
 import type { DisplayProfile } from '@/lib/display-profile'
 import { markerSrc } from '@/lib/point-marker-data'
 import { buildPointDisplayEffects, type PointDisplayEffect } from '@/lib/point-display-effects'
-import { gridSpec } from '@/board/core/paper'
+import { gridPath, gridSpec } from '@/board/core/paper'
 import { areaLabelAnchor, areaOutline, type AreaInfo, type SheetInfo } from '@/lib/point-scene'
 import { MARKER } from '@/lib/sheet-spec'
 import { cn } from '@/lib/utils'
@@ -192,58 +192,60 @@ export function Chapter({
   tag: string
 }) {
   const style = ctx.theme.chapter
+  const num = pad(no)
+  const sub = subtitle ? (
+    <p className="doc-body w-full truncate text-[14px] leading-normal text-doc-muted">{subtitle}</p>
+  ) : null
   if (style === 'eyebrow') {
     return (
       <div className="flex h-[92px] w-full shrink-0 items-end gap-[24px] overflow-hidden">
         <div className="flex min-w-px flex-1 flex-col gap-[4px] overflow-hidden">
-          <p className="doc-latin text-[11px] leading-normal tracking-[0.32em] whitespace-nowrap text-doc-accent">{`CHAPTER ${pad(no)}  ·  ${tag}`}</p>
+          <p className="doc-latin text-[11px] leading-normal tracking-[0.32em] whitespace-nowrap text-doc-accent">{`CHAPTER ${num}  ·  ${tag}`}</p>
           <p className="doc-display w-full truncate text-[36px] leading-[1.3]">{title}</p>
-          {subtitle ? (
-            <p className="doc-body w-full truncate text-[14px] leading-normal text-doc-muted">
-              {subtitle}
-            </p>
-          ) : null}
+          {sub}
         </div>
         <p className="doc-numeral text-[96px] leading-[0.8] whitespace-nowrap text-doc-accent/25">
-          {pad(no)}
+          {num}
         </p>
       </div>
     )
   }
-  if (style === 'badge') {
-    return (
-      <div className="flex h-[92px] w-full shrink-0 items-end gap-[22px] overflow-hidden">
-        <span className="doc-numeral mb-[2px] flex size-[72px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-doc-accent text-[28px] text-doc-accent">
-          {pad(no)}
-        </span>
-        <div className="flex min-w-px flex-1 flex-col gap-[6px] overflow-hidden">
-          <p className="doc-display w-full truncate text-[38px] leading-[1.25]">{title}</p>
-          {subtitle ? (
-            <p className="doc-body w-full truncate text-[14px] leading-normal text-doc-muted">
-              {subtitle}
-            </p>
-          ) : null}
-        </div>
-        <p className="doc-latin text-[11px] leading-normal tracking-[0.22em] whitespace-nowrap text-doc-accent">
-          {tag}
-        </p>
-      </div>
-    )
-  }
+  const badge = style === 'badge'
   return (
-    <div className="flex h-[92px] w-full shrink-0 items-end gap-[24px] overflow-hidden">
-      <p className="doc-numeral text-[68px] leading-normal whitespace-nowrap text-doc-accent">
-        {pad(no)}
-      </p>
+    <div
+      className={cn(
+        'flex h-[92px] w-full shrink-0 items-end overflow-hidden',
+        badge ? 'gap-[22px]' : 'gap-[24px]',
+      )}
+    >
+      {badge ? (
+        <span className="doc-numeral mb-[2px] flex size-[72px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-doc-accent text-[28px] text-doc-accent">
+          {num}
+        </span>
+      ) : (
+        <p className="doc-numeral text-[68px] leading-normal whitespace-nowrap text-doc-accent">
+          {num}
+        </p>
+      )}
       <div className="flex min-w-px flex-1 flex-col gap-[6px] overflow-hidden">
-        <p className="doc-display w-full truncate text-[40px] leading-[1.25]">{title}</p>
-        {subtitle ? (
-          <p className="doc-body w-full truncate text-[14px] leading-normal text-doc-muted">
-            {subtitle}
-          </p>
-        ) : null}
+        <p
+          className={cn(
+            'doc-display w-full truncate leading-[1.25]',
+            badge ? 'text-[38px]' : 'text-[40px]',
+          )}
+        >
+          {title}
+        </p>
+        {sub}
       </div>
-      <p className="doc-latin text-[11px] leading-normal whitespace-nowrap text-doc-muted">{tag}</p>
+      <p
+        className={cn(
+          'doc-latin text-[11px] leading-normal whitespace-nowrap',
+          badge ? 'tracking-[0.22em] text-doc-accent' : 'text-doc-muted',
+        )}
+      >
+        {tag}
+      </p>
     </div>
   )
 }
@@ -362,42 +364,18 @@ export function Panel({
   )
 }
 
-/** 编号徽章（点位索引左侧的小圆） */
-export function NoBadge({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
-  return (
-    <span
-      className={cn(
-        'doc-latin flex h-[22px] shrink-0 items-center justify-center rounded-full bg-(--deck-badge) text-[11px] text-doc-accent',
-        wide ? 'min-w-[46px] px-[8px]' : 'w-[22px]',
-      )}
-    >
-      {children}
-    </span>
-  )
-}
-
-/** 照片上的点位标注位置（相对照片宽高）：标签位置 + 引线终点。照片是氛围意向图，标注只示意点位关系 */
-const CALLOUT_SLOTS = [
-  { x: 0.34, y: 0.21, tx: 0.52, ty: 0.12 },
-  { x: 0.7, y: 0.79, tx: 0.62, ty: 0.66 },
-]
-
-/** 氛围照片 + 点位标注 */
+/** 氛围照片 */
 export function Photo({
   src,
   width,
   height,
   note,
-  callouts = [],
 }: {
   src: string
   width: number
   height: number
   note?: string
-  callouts?: { no: number; code: string; deviceType?: string }[]
 }) {
-  const chipW = 112
-  const chipH = 32
   return (
     <div
       className="relative shrink-0 overflow-hidden rounded-(--deck-radius) bg-doc-stripe"
@@ -415,43 +393,6 @@ export function Photo({
           {note}
         </span>
       ) : null}
-      {callouts.length ? (
-        <svg className="absolute inset-0" width={width} height={height} aria-hidden>
-          {callouts.slice(0, 2).map((c, i) => {
-            const s = CALLOUT_SLOTS[i]
-            const x = s.x * width + chipW
-            const y = s.y * height + chipH / 2
-            const tx = s.tx * width
-            const ty = s.ty * height
-            return (
-              <g
-                key={c.code + i}
-                style={{ stroke: 'var(--deck-marker)' }}
-                fill="none"
-                strokeWidth={1.4}
-              >
-                <path d={`M${x} ${y} H${tx} V${ty}`} />
-                <circle cx={tx} cy={ty} r={3} style={{ fill: 'var(--deck-marker)' }} />
-              </g>
-            )
-          })}
-        </svg>
-      ) : null}
-      {callouts.slice(0, 2).map((c, i) => (
-        <span
-          key={c.code + i}
-          className="doc-latin absolute flex items-center gap-[8px] rounded-[calc(var(--deck-radius-sm)/2)] bg-(--deck-chip) px-[8px] text-[12px] text-(--deck-chip-fg)"
-          style={{
-            left: CALLOUT_SLOTS[i].x * width,
-            top: CALLOUT_SLOTS[i].y * height,
-            width: chipW,
-            height: chipH,
-          }}
-        >
-          <img src={markerSrc(c.deviceType ?? 'other')} alt="" className="size-[20px] shrink-0" />
-          <span className="truncate font-semibold">{c.code}</span>
-        </span>
-      ))}
     </div>
   )
 }
@@ -672,37 +613,26 @@ export function PlanView({
  */
 function PlanGrid({ x0, y0, x1, y1 }: { x0: number; y0: number; x1: number; y1: number }) {
   const spec = gridSpec(null, 1)
-  const path = (step: number | null) => {
-    if (!step || step <= 0) return ''
-    let d = ''
-    // 可显示范围按步长对齐到图纸原点，避免网格随视口偏移。
-    for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) d += `M${x} ${y0}V${y1}`
-    for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) d += `M${x0} ${y}H${x1}`
-    return d
-  }
-  const stroke = '#64748b'
   return (
     <g pointerEvents="none" data-deck-plan-grid="true">
-      {spec.major ? (
-        <path
-          d={path(spec.major)}
-          fill="none"
-          stroke={stroke}
-          strokeOpacity={0.28}
-          strokeWidth={0.8}
-          vectorEffect="non-scaling-stroke"
-        />
-      ) : null}
-      {spec.minor ? (
-        <path
-          d={path(spec.minor)}
-          fill="none"
-          stroke={stroke}
-          strokeOpacity={0.14}
-          strokeWidth={0.6}
-          vectorEffect="non-scaling-stroke"
-        />
-      ) : null}
+      {(
+        [
+          [spec.major, 0.28, 0.8],
+          [spec.minor, 0.14, 0.6],
+        ] as const
+      ).map(([step, strokeOpacity, strokeWidth], i) =>
+        step ? (
+          <path
+            key={i}
+            d={gridPath(x0, y0, x1, y1, step)}
+            fill="none"
+            stroke="#64748b"
+            strokeOpacity={strokeOpacity}
+            strokeWidth={strokeWidth}
+            vectorEffect="non-scaling-stroke"
+          />
+        ) : null,
+      )}
     </g>
   )
 }

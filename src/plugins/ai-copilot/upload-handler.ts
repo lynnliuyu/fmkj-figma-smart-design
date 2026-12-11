@@ -88,33 +88,24 @@ const visionJobs = (recognition.__fmkjRecognitionJobs ??= new Map())
 
 function toBundle(raw: unknown): CachedDetectedBundle | null {
   if (!raw) return null
-  if (Array.isArray(raw)) {
-    const pts = raw as DetectedPointItem[]
-    return {
-      points: pts,
-      switchPoints: pts.filter((p) => isSwitchFamily(String(p.type))),
-      lightPoints: pts.filter((p) => !isSwitchFamily(String(p.type))),
-      areas: [],
-    }
+  const b: Partial<CachedDetectedBundle> = Array.isArray(raw)
+    ? { points: raw as DetectedPointItem[] }
+    : (raw as Partial<CachedDetectedBundle>)
+  if (typeof b !== 'object' || !Array.isArray(b.points)) return null
+  return {
+    points: b.points,
+    switchPoints: Array.isArray(b.switchPoints)
+      ? b.switchPoints
+      : b.points.filter((p) => isSwitchFamily(String(p.type))),
+    lightPoints: Array.isArray(b.lightPoints)
+      ? b.lightPoints
+      : b.points.filter((p) => !isSwitchFamily(String(p.type))),
+    areas: Array.isArray(b.areas) ? b.areas : [],
+    summary: b.summary,
+    imageKind: b.imageKind,
+    vision: b.vision,
+    profile: b.profile,
   }
-  if (typeof raw === 'object' && Array.isArray((raw as CachedDetectedBundle).points)) {
-    const b = raw as CachedDetectedBundle
-    return {
-      points: b.points,
-      switchPoints: Array.isArray(b.switchPoints)
-        ? b.switchPoints
-        : b.points.filter((p) => isSwitchFamily(String(p.type))),
-      lightPoints: Array.isArray(b.lightPoints)
-        ? b.lightPoints
-        : b.points.filter((p) => !isSwitchFamily(String(p.type))),
-      areas: Array.isArray(b.areas) ? b.areas : [],
-      summary: b.summary,
-      imageKind: b.imageKind,
-      vision: b.vision,
-      profile: b.profile,
-    }
-  }
-  return null
 }
 
 const MAX_DETECTED_ENTRIES = 300
@@ -407,7 +398,7 @@ function startRecognitionJob(
     })
     .then(async (bundle) => {
       await saveDetectedBundle(args.mediaId, args.url, bundle)
-      recordRecognitionDiagnostic(args.fileName, args.mediaId, args.url, bundle)
+      recordBundleDiagnostic(args.fileName, args.mediaId, args.url, bundle)
       return bundle
     })
     .finally(() => {
@@ -419,22 +410,26 @@ function startRecognitionJob(
   return job
 }
 
-function recordRecognitionDiagnostic(
+function recordBundleDiagnostic(
   fileName: string,
   mediaId: string,
   url: string,
   bundle: CachedDetectedBundle,
+  method: 'dxf-vector' | 'non-plan' | 'vision' | 'empty' = bundle.vision?.status === 'done'
+    ? 'vision'
+    : 'empty',
+  durationMs = bundle.vision?.durationMs ?? 0,
 ) {
   recordUploadDiagnostic({
     fileName,
     mediaId,
     url,
-    method: bundle.vision?.status === 'done' ? 'vision' : 'empty',
+    method,
     totalPoints: bundle.points.length,
     switches: bundle.switchPoints.length,
     lights: bundle.lightPoints.length,
     areas: bundle.areas.length,
-    durationMs: bundle.vision?.durationMs ?? 0,
+    durationMs,
   })
 }
 
@@ -549,6 +544,55 @@ export async function prepareFloorPlanUpload(
   }
 }
 
+async function persistUploadMedia(
+  payload: Awaited<ReturnType<typeof getPayloadClient>>,
+  alt: string,
+  data: Buffer,
+  mimetype: string,
+  prefix: string,
+  ext: string,
+  bundle: CachedDetectedBundle,
+  failMsg = '图片保存失败，请稍后重试',
+): Promise<{ ok: false; error: Response } | { ok: true; mediaId: string; url: string }> {
+  const media = await payload.create({
+    collection: 'media',
+    data: { alt },
+    file: {
+      data,
+      mimetype,
+      name: `${prefix}-${Date.now().toString(36)}.${ext}`,
+      size: data.length,
+    },
+    overrideAccess: true,
+    depth: 0,
+  })
+  if (!media.url) return { ok: false, error: fail(500, failMsg) }
+  const mediaId = String(media.id)
+  rememberImageBuffer([mediaId, media.url], data)
+  await saveDetectedBundle(mediaId, media.url, bundle)
+  return { ok: true, mediaId, url: media.url }
+}
+
+const buildUploadResult = (
+  mediaId: string,
+  url: string,
+  name: string,
+  bundle: CachedDetectedBundle,
+  meta: {
+    width: number
+    height: number
+    cropped: boolean
+    imageKind: UploadImageKind
+    visionStatus: string
+    caption?: string
+  },
+) => ({
+  upload: { mediaId, url, name, ...meta, ...uploadFields(bundle) },
+  error: undefined as Response | undefined,
+})
+
+type UploadResult = ReturnType<typeof buildUploadResult> | { error: Response; upload?: undefined }
+
 async function prepareUpload(
   request: Request,
   userId: string,
@@ -556,12 +600,11 @@ async function prepareUpload(
   recordUsage: NonNullable<Parameters<typeof callVision>[0]['recordUsage']>,
   reserve: () => Promise<void>,
   deferSettlement: () => () => Promise<void>,
-) {
+): Promise<UploadResult> {
   const t0 = Date.now()
   const form = await request.formData().catch(() => null)
-  const profileField = form?.get('profile')
   const profile: RecognitionProfile =
-    opts.profile ?? (profileField === 'smart' ? 'smart' : 'devices')
+    opts.profile ?? (form?.get('profile') === 'smart' ? 'smart' : 'devices')
   const file = form?.get('file')
   if (!(file instanceof File) || file.size === 0) return { error: fail(400, '请选择要上传的图片') }
   if (file.size > SHEET.maxUploadBytes)
@@ -585,55 +628,37 @@ async function prepareUpload(
     }).catch(() => null)
     if (!dxfParsed)
       return { error: fail(400, 'CAD 文件无法解析，请另存为 DXF（R2013 及以下）或导出图片后上传') }
-    const media = await payload.create({
-      collection: 'media',
-      data: { alt: `CAD图纸 · ${baseName}` },
-      file: {
-        data: dxfParsed.png,
-        mimetype: 'image/png',
-        name: `dxf-${Date.now().toString(36)}.png`,
-        size: dxfParsed.png.length,
-      },
-      overrideAccess: true,
-      depth: 0,
-    })
-    if (!media.url) return { error: fail(500, 'CAD 图纸保存失败，请稍后重试') }
-    const det = dxfParsed.detection
     const bundle: CachedDetectedBundle = {
-      points: det.points,
-      switchPoints: det.switchPoints,
-      lightPoints: det.lightPoints,
-      areas: det.areas,
-      summary: det.summary,
+      ...dxfParsed.detection,
       imageKind: 'floor-plan',
       vision: { status: 'skipped', summary: 'DXF 矢量图块精确提取' },
     }
-    rememberImageBuffer([String(media.id), media.url], dxfParsed.png)
-    await saveDetectedBundle(String(media.id), media.url, bundle)
-    recordUploadDiagnostic({
-      fileName: file.name,
-      mediaId: String(media.id),
-      url: media.url,
-      method: 'dxf-vector',
-      totalPoints: det.points.length,
-      switches: det.switchPoints.length,
-      lights: det.lightPoints.length,
-      areas: det.areas.length,
-      durationMs: Date.now() - t0,
+    const saved = await persistUploadMedia(
+      payload,
+      `CAD图纸 · ${baseName}`,
+      dxfParsed.png,
+      'image/png',
+      'dxf',
+      'png',
+      bundle,
+      'CAD 图纸保存失败，请稍后重试',
+    )
+    if (!saved.ok) return { error: saved.error }
+    recordBundleDiagnostic(
+      file.name,
+      saved.mediaId,
+      saved.url,
+      bundle,
+      'dxf-vector',
+      Date.now() - t0,
+    )
+    return buildUploadResult(saved.mediaId, saved.url, baseName, bundle, {
+      width: SHEET.pixelWidth,
+      height: SHEET.pixelHeight,
+      cropped: false,
+      imageKind: 'floor-plan',
+      visionStatus: 'skipped',
     })
-    return {
-      upload: {
-        mediaId: String(media.id),
-        url: media.url,
-        name: baseName,
-        width: SHEET.pixelWidth,
-        height: SHEET.pixelHeight,
-        cropped: false,
-        imageKind: 'floor-plan' as UploadImageKind,
-        visionStatus: 'skipped',
-        ...uploadFields(bundle),
-      },
-    }
   }
 
   try {
@@ -679,47 +704,26 @@ async function prepareUpload(
       ? await pipeline.jpeg({ quality: 86, mozjpeg: true }).toBuffer()
       : await pipeline.png({ compressionLevel: 9 }).toBuffer()
     const dims = await sharp(out).metadata()
-    const media = await payload.create({
-      collection: 'media',
-      data: { alt: `${IMAGE_KIND_LABEL[kind]} · ${baseName}` },
-      file: {
-        data: out,
-        mimetype: isPhotoLike ? 'image/jpeg' : 'image/png',
-        name: `upload-${Date.now().toString(36)}.${isPhotoLike ? 'jpg' : 'png'}`,
-        size: out.length,
-      },
-      overrideAccess: true,
-      depth: 0,
-    })
-    if (!media.url) return { error: fail(500, '图片保存失败，请稍后重试') }
     const bundle = emptyBundle(kind, { ...classified?.vision, status: 'skipped', error: undefined })
-    rememberImageBuffer([String(media.id), media.url], out)
-    await saveDetectedBundle(String(media.id), media.url, bundle)
-    recordUploadDiagnostic({
-      fileName: file.name,
-      mediaId: String(media.id),
-      url: media.url,
-      method: 'non-plan',
-      totalPoints: 0,
-      switches: 0,
-      lights: 0,
-      areas: 0,
-      durationMs: Date.now() - t0,
+    const saved = await persistUploadMedia(
+      payload,
+      `${IMAGE_KIND_LABEL[kind]} · ${baseName}`,
+      out,
+      isPhotoLike ? 'image/jpeg' : 'image/png',
+      'upload',
+      isPhotoLike ? 'jpg' : 'png',
+      bundle,
+    )
+    if (!saved.ok) return { error: saved.error }
+    recordBundleDiagnostic(file.name, saved.mediaId, saved.url, bundle, 'non-plan', Date.now() - t0)
+    return buildUploadResult(saved.mediaId, saved.url, baseName, bundle, {
+      width: dims.width ?? 0,
+      height: dims.height ?? 0,
+      cropped: false,
+      imageKind: kind,
+      caption: bundle.vision?.brief,
+      visionStatus: 'skipped',
     })
-    return {
-      upload: {
-        mediaId: String(media.id),
-        url: media.url,
-        name: baseName,
-        width: dims.width ?? 0,
-        height: dims.height ?? 0,
-        cropped: false,
-        imageKind: kind,
-        caption: bundle.vision?.brief,
-        visionStatus: 'skipped',
-        ...uploadFields(bundle),
-      },
-    }
   }
 
   if (!normalized) return { error: fail(400, '图纸无法读取') }
@@ -735,52 +739,41 @@ async function prepareUpload(
   if (opts.awaitVision && bundle.vision?.error)
     return { error: fail(bundle.vision.status === 'unavailable' ? 503 : 502, bundle.vision.error) }
 
-  const media = await payload.create({
-    collection: 'media',
-    data: { alt: `户型图 · ${baseName}` },
-    file: {
-      data: normalized.png,
-      mimetype: 'image/png',
-      name: `sheet-${Date.now().toString(36)}.png`,
-      size: normalized.png.length,
-    },
-    overrideAccess: true,
-    depth: 0,
-  })
-  if (!media.url) return { error: fail(500, '图片保存失败，请稍后重试') }
-  const mediaId = String(media.id)
-  rememberImageBuffer([mediaId, media.url], normalized.png)
-  await saveDetectedBundle(mediaId, media.url, bundle)
+  const saved = await persistUploadMedia(
+    payload,
+    `户型图 · ${baseName}`,
+    normalized.png,
+    'image/png',
+    'sheet',
+    'png',
+    bundle,
+  )
+  if (!saved.ok) return { error: saved.error }
+  const { mediaId, url } = saved
 
   if (bundle.vision?.status === 'pending') {
     keepAlive(
       startRecognitionJob({
         ...scan,
         mediaId,
-        url: media.url,
+        url,
         fileName: file.name,
         settleUsage: deferSettlement(),
       }),
     )
   } else {
-    recordRecognitionDiagnostic(file.name, mediaId, media.url, bundle)
+    recordBundleDiagnostic(file.name, mediaId, url, bundle)
   }
 
-  const { status } = await getRecognitionStatus(mediaId, media.url)
-  return {
-    upload: {
-      mediaId,
-      url: media.url,
-      name: baseName,
-      width: SHEET.pixelWidth,
-      height: SHEET.pixelHeight,
-      cropped: normalized.cropped,
-      imageKind: 'floor-plan' as UploadImageKind,
-      caption: bundle.vision?.brief,
-      visionStatus: status,
-      ...uploadFields(bundle),
-    },
-  }
+  const { status } = await getRecognitionStatus(mediaId, url)
+  return buildUploadResult(mediaId, url, baseName, bundle, {
+    width: SHEET.pixelWidth,
+    height: SHEET.pixelHeight,
+    cropped: normalized.cropped,
+    imageKind: 'floor-plan',
+    caption: bundle.vision?.brief,
+    visionStatus: status,
+  })
 }
 
 export async function handleAiUpload(request: Request, userId: string): Promise<Response> {

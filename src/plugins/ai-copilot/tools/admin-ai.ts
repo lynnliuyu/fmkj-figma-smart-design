@@ -2,13 +2,10 @@ import { PRODUCT_PLATFORMS } from '@/collections/Products'
 import { DEVICE_TYPE_OPTIONS, isDeviceType } from '@/lib/device-types'
 import type { AiToolSpec } from '@/plugins/ai-types'
 
+import { arrOf, bool, enm, num, obj, str } from './schema'
+
 /**
- * AI 助手的「日常管理」工具规格与纯校验函数。
- *
- * 这个文件只放纯数据与纯函数，不导入 Payload / 服务端运行时，
- * 因此可以安全地被 ai-catalog、计费模块和客户端能力页引用。
- * 真正的数据库写入与权限校验在 admin-handlers.ts，全部以登录成员身份
- * （overrideAccess: false）调用 Local API。
+ * AI 助手的「日常管理」工具规格与纯校验函数（无 Payload 服务端依赖，可被 ai-catalog 与客户端安全引用）。
  */
 
 export type AdminFieldErrors = Record<string, string>
@@ -20,6 +17,15 @@ export type Normalized<T> =
 /* ------------------------------ 通用归一化 ------------------------------ */
 
 const trimText = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+const optionalText = (v: unknown, max: number): string | null => trimText(v, max) || null
+const failFields = <T>(
+  fieldErrors: AdminFieldErrors,
+  fallback = '请检查产品信息',
+): Normalized<T> => ({
+  ok: false,
+  error: Object.values(fieldErrors)[0] ?? fallback,
+  fieldErrors,
+})
 
 /** 接受数字或数字字符串（模型经常把「399」当字符串传），无限时返回 null。 */
 export function toNumber(v: unknown): number | null {
@@ -42,19 +48,8 @@ export function toBoolean(v: unknown): boolean | null {
   return null
 }
 
-const optionalText = (v: unknown, max: number): string | null =>
-  typeof v === 'string' ? v.trim().slice(0, max) || null : null
-
-const stringArray = (v: unknown, maxItem: number): string[] | null => {
-  if (!Array.isArray(v)) return null
-  return [
-    ...new Set(
-      v
-        .map((item) => (typeof item === 'string' ? item.trim().slice(0, maxItem) : ''))
-        .filter(Boolean),
-    ),
-  ]
-}
+const stringArray = (v: unknown, maxItem: number): string[] | null =>
+  Array.isArray(v) ? [...new Set(v.map((item) => trimText(item, maxItem)).filter(Boolean))] : null
 
 /* ------------------------------ 产品库 ------------------------------ */
 
@@ -62,7 +57,6 @@ export type CreateProductData = {
   name: string
   sku: string
   deviceType: string
-  /** 品牌名称或 ID，handler 负责解析成 brands 关系 ID */
   brandRef: string
   price: number
   unit: string
@@ -75,6 +69,7 @@ export type CreateProductData = {
 }
 
 const PRODUCT_STATUSES = ['active', 'inactive'] as const
+const ALLOWED_PLATFORMS = new Set<string>(PRODUCT_PLATFORMS)
 
 function normalizeProductPlatforms(
   raw: unknown,
@@ -85,18 +80,36 @@ function normalizeProductPlatforms(
     fieldErrors.platforms = 'platforms 需要是字符串数组'
     return undefined
   }
-  const allowed = new Set<string>(PRODUCT_PLATFORMS)
   const values: string[] = []
   for (const item of raw) {
     const value = typeof item === 'string' ? item.trim() : ''
     if (!value) continue
-    if (!allowed.has(value)) {
+    if (!ALLOWED_PLATFORMS.has(value)) {
       fieldErrors.platforms = `不支持的平台「${value}」，可选：${PRODUCT_PLATFORMS.join('、')}`
       return undefined
     }
     if (!values.includes(value)) values.push(value)
   }
   return values
+}
+
+function parseStock(raw: unknown, fieldErrors: AdminFieldErrors): number | null {
+  if (raw === undefined || raw === null || raw === '') return null
+  const n = toNumber(raw)
+  if (n === null || n < 0 || !Number.isInteger(n)) {
+    fieldErrors.stock = '库存需为非负整数'
+    return null
+  }
+  return n
+}
+
+function parseTags(raw: unknown, fieldErrors: AdminFieldErrors): string[] | undefined {
+  const parsed = stringArray(raw, 40)
+  if (parsed === null) {
+    fieldErrors.tags = 'tags 需要是字符串数组'
+    return undefined
+  }
+  return parsed
 }
 
 /** 新增产品的字段白名单与校验（与 Products 集合字段一致；品牌只接受已有品牌）。 */
@@ -120,23 +133,10 @@ export function normalizeCreateProduct(
   const price = args.price === undefined ? null : toNumber(args.price)
   if (price === null || price < 0) fieldErrors.price = '售价需为非负数字'
 
-  const unit = trimText(args.unit, 10) || '个'
-
-  let stock: number | null = null
-  if (args.stock !== undefined && args.stock !== null && args.stock !== '') {
-    const n = toNumber(args.stock)
-    if (n === null || n < 0 || !Number.isInteger(n)) fieldErrors.stock = '库存需为非负整数'
-    else stock = n
-  }
-
-  const platforms = normalizeProductPlatforms(args.platforms, fieldErrors)
-
-  let tags: string[] = []
-  if (args.tags !== undefined && args.tags !== null) {
-    const parsed = stringArray(args.tags, 40)
-    if (parsed === null) fieldErrors.tags = 'tags 需要是字符串数组'
-    else tags = parsed
-  }
+  const stock = parseStock(args.stock, fieldErrors)
+  const platforms = normalizeProductPlatforms(args.platforms, fieldErrors) ?? []
+  const tags =
+    args.tags !== undefined && args.tags !== null ? (parseTags(args.tags, fieldErrors) ?? []) : []
 
   const statusRaw = trimText(args.status, 20) || 'active'
   const status = PRODUCT_STATUSES.includes(statusRaw as 'active')
@@ -144,17 +144,7 @@ export function normalizeCreateProduct(
     : null
   if (!status) fieldErrors.status = '状态只能是 active（在售）或 inactive（下架）'
 
-  const description = optionalText(args.description, 2000)
-  const image = trimText(args.image, 64) || null
-
-  if (Object.keys(fieldErrors).length) {
-    return {
-      ok: false,
-      error: Object.values(fieldErrors)[0] ?? '请检查产品信息',
-      fieldErrors,
-    }
-  }
-
+  if (Object.keys(fieldErrors).length) return failFields(fieldErrors)
   return {
     ok: true,
     data: {
@@ -163,22 +153,20 @@ export function normalizeCreateProduct(
       deviceType,
       brandRef,
       price: Math.round(price! * 100) / 100,
-      unit,
+      unit: trimText(args.unit, 10) || '个',
       stock,
-      platforms: platforms ?? [],
-      description,
+      platforms,
+      description: optionalText(args.description, 2000),
       tags,
       status: status!,
-      image,
+      image: optionalText(args.image, 64),
     },
   }
 }
 
 export type UpdateProductData = {
   productId: string
-  /** 只包含本次明确提交的白名单字段 */
   patch: Record<string, unknown>
-  /** 需要 handler 解析成 brands 关系 ID */
   brandRef?: string
 }
 
@@ -193,20 +181,21 @@ export function normalizeUpdateProduct(
   const patch: Record<string, unknown> = {}
   let brandRef: string | undefined
 
-  if (args.name !== undefined) {
-    const name = trimText(args.name, 120)
-    if (!name) fieldErrors.name = '产品名称不能为空'
-    else patch.name = name
-  }
-  if (args.sku !== undefined) {
-    const sku = trimText(args.sku, 100)
-    if (!sku) fieldErrors.sku = '型号 / SKU 不能为空'
-    else patch.sku = sku
+  const reqStrFields: [string, number, string][] = [
+    ['name', 120, '产品名称不能为空'],
+    ['sku', 100, '型号 / SKU 不能为空'],
+    ['unit', 10, '单位不能为空'],
+  ]
+  for (const [k, max, msg] of reqStrFields) {
+    if (args[k] === undefined) continue
+    const val = trimText(args[k], max)
+    if (!val) fieldErrors[k] = msg
+    else patch[k] = val
   }
   if (args.deviceType !== undefined) {
-    const deviceType = trimText(args.deviceType, 40)
-    if (!isDeviceType(deviceType)) fieldErrors.deviceType = '设备类型无效'
-    else patch.deviceType = deviceType
+    const dt = trimText(args.deviceType, 40)
+    if (!isDeviceType(dt)) fieldErrors.deviceType = '设备类型无效'
+    else patch.deviceType = dt
   }
   if (args.brand !== undefined) {
     const ref = trimText(args.brand, 100)
@@ -218,19 +207,9 @@ export function normalizeUpdateProduct(
     if (price === null || price < 0) fieldErrors.price = '新售价需为非负数字'
     else patch.price = Math.round(price * 100) / 100
   }
-  if (args.unit !== undefined) {
-    const unit = trimText(args.unit, 10)
-    if (!unit) fieldErrors.unit = '单位不能为空'
-    else patch.unit = unit
-  }
   if (args.stock !== undefined) {
-    if (args.stock === null || args.stock === '') patch.stock = null
-    else {
-      const stock = toNumber(args.stock)
-      if (stock === null || stock < 0 || !Number.isInteger(stock))
-        fieldErrors.stock = '库存需为非负整数'
-      else patch.stock = stock
-    }
+    const stock = parseStock(args.stock, fieldErrors)
+    if (!fieldErrors.stock) patch.stock = stock
   }
   if (args.platforms !== undefined) {
     const platforms = normalizeProductPlatforms(args.platforms, fieldErrors)
@@ -238,27 +217,18 @@ export function normalizeUpdateProduct(
   }
   if (args.description !== undefined) patch.description = optionalText(args.description, 2000)
   if (args.tags !== undefined) {
-    const tags = stringArray(args.tags, 40)
-    if (tags === null) fieldErrors.tags = 'tags 需要是字符串数组'
-    else patch.tags = tags
+    const tags = parseTags(args.tags, fieldErrors)
+    if (tags !== undefined) patch.tags = tags
   }
   if (args.status !== undefined) {
     const status = trimText(args.status, 20) as 'active' | 'inactive'
     if (!PRODUCT_STATUSES.includes(status)) fieldErrors.status = '状态无效'
     else patch.status = status
   }
-  if (args.image !== undefined) patch.image = trimText(args.image, 64) || null
+  if (args.image !== undefined) patch.image = optionalText(args.image, 64)
 
-  if (Object.keys(fieldErrors).length) {
-    return {
-      ok: false,
-      error: Object.values(fieldErrors)[0] ?? '请检查产品信息',
-      fieldErrors,
-    }
-  }
-  if (!Object.keys(patch).length && !brandRef) {
-    return { ok: false, error: '没有要修改的产品字段' }
-  }
+  if (Object.keys(fieldErrors).length) return failFields(fieldErrors)
+  if (!Object.keys(patch).length && !brandRef) return { ok: false, error: '没有要修改的产品字段' }
   return { ok: true, data: { productId, patch, brandRef } }
 }
 
@@ -297,6 +267,12 @@ const COMPANY_SETTINGS_LIMITS: Record<string, number> = {
   contractTerms: 5000,
 }
 
+const fieldErr = (key: string, error: string, fieldMsg = error) => ({
+  ok: false as const,
+  error,
+  fieldErrors: { [key]: fieldMsg },
+})
+
 export function normalizeCompanySettings(
   args: Record<string, unknown>,
 ): Normalized<CompanySettingsPatch> {
@@ -314,8 +290,7 @@ export function normalizeCompanySettings(
   const patch: CompanySettingsPatch = {}
   if (args.name !== undefined) {
     const name = trimText(args.name, 60)
-    if (!name)
-      return { ok: false, error: '请填写公司名称', fieldErrors: { name: '请填写公司名称' } }
+    if (!name) return fieldErr('name', '请填写公司名称')
     patch.name = name
   }
   for (const key of [
@@ -328,17 +303,13 @@ export function normalizeCompanySettings(
   ] as const) {
     if (args[key] === undefined) continue
     if (args[key] !== null && typeof args[key] !== 'string')
-      return { ok: false, error: `${key} 需要是字符串`, fieldErrors: { [key]: '需要是字符串' } }
+      return fieldErr(key, `${key} 需要是字符串`, '需要是字符串')
     patch[key] = optionalText(args[key], COMPANY_SETTINGS_LIMITS[key])
   }
   if (args.printProductImages !== undefined) {
     const value = toBoolean(args.printProductImages)
     if (value === null)
-      return {
-        ok: false,
-        error: 'printProductImages 需要是布尔值',
-        fieldErrors: { printProductImages: '需要是布尔值' },
-      }
+      return fieldErr('printProductImages', 'printProductImages 需要是布尔值', '需要是布尔值')
     patch.printProductImages = value
   }
   if (!Object.keys(patch).length) return { ok: false, error: '没有要保存的设置' }
@@ -394,43 +365,26 @@ export function normalizeArchiveSettings(
   const finalQuoteRaw = args.finalQuoteId !== undefined ? args.finalQuoteId : args.finalQuote
   if (finalQuoteRaw !== undefined) {
     if (finalQuoteRaw !== null && typeof finalQuoteRaw !== 'string')
-      return {
-        ok: false,
-        error: 'finalQuoteId 需要是字符串',
-        fieldErrors: { finalQuoteId: '需要是字符串' },
-      }
-    deliverables.finalQuote = trimText(finalQuoteRaw, 64) || null
+      return fieldErr('finalQuoteId', 'finalQuoteId 需要是字符串', '需要是字符串')
+    deliverables.finalQuote = optionalText(finalQuoteRaw, 64)
     changed.push('交付定稿报价')
   }
   if (args.proposalTemplate !== undefined) {
     if (args.proposalTemplate !== null && typeof args.proposalTemplate !== 'string')
-      return {
-        ok: false,
-        error: 'proposalTemplate 需要是字符串',
-        fieldErrors: { proposalTemplate: '需要是字符串' },
-      }
-    deliverables.proposalTemplate = trimText(args.proposalTemplate, 60) || null
+      return fieldErr('proposalTemplate', 'proposalTemplate 需要是字符串', '需要是字符串')
+    deliverables.proposalTemplate = optionalText(args.proposalTemplate, 60)
     changed.push('交付方案模板')
   }
-
   if (args.shareEnabled !== undefined) {
     const enabled = toBoolean(args.shareEnabled)
     if (enabled === null)
-      return {
-        ok: false,
-        error: 'shareEnabled 需要是布尔值',
-        fieldErrors: { shareEnabled: '需要是布尔值' },
-      }
+      return fieldErr('shareEnabled', 'shareEnabled 需要是布尔值', '需要是布尔值')
     share.enabled = enabled
     changed.push(enabled ? '开启分享链接' : '关闭分享链接')
   }
   if (args.shareRole !== undefined) {
     if (args.shareRole !== 'read' && args.shareRole !== 'edit')
-      return {
-        ok: false,
-        error: 'shareRole 只能是 read 或 edit',
-        fieldErrors: { shareRole: '取值无效' },
-      }
+      return fieldErr('shareRole', 'shareRole 只能是 read 或 edit', '取值无效')
     share.role = args.shareRole
     changed.push(args.shareRole === 'edit' ? '分享权限设为可编辑' : '分享权限设为仅查看')
   }
@@ -442,11 +396,7 @@ export function normalizeArchiveSettings(
       typeof args.shareExpiresAt !== 'string' ||
       !Number.isFinite(Date.parse(args.shareExpiresAt))
     ) {
-      return {
-        ok: false,
-        error: 'shareExpiresAt 不是有效的日期时间',
-        fieldErrors: { shareExpiresAt: '日期格式不正确' },
-      }
+      return fieldErr('shareExpiresAt', 'shareExpiresAt 不是有效的日期时间', '日期格式不正确')
     } else {
       share.expiresAt = new Date(Date.parse(args.shareExpiresAt)).toISOString()
       changed.push(`分享链接有效期至 ${share.expiresAt.slice(0, 10)}`)
@@ -454,21 +404,12 @@ export function normalizeArchiveSettings(
   }
   if (args.sharePassword !== undefined) {
     if (args.sharePassword !== null && typeof args.sharePassword !== 'string')
-      return {
-        ok: false,
-        error: 'sharePassword 需要是字符串',
-        fieldErrors: { sharePassword: '需要是字符串' },
-      }
+      return fieldErr('sharePassword', 'sharePassword 需要是字符串', '需要是字符串')
     const password = typeof args.sharePassword === 'string' ? args.sharePassword : ''
     if (password && password.length < 4)
-      return { ok: false, error: '访问密码至少 4 位', fieldErrors: { sharePassword: '至少 4 位' } }
+      return fieldErr('sharePassword', '访问密码至少 4 位', '至少 4 位')
     if (password.length > 64)
-      return {
-        ok: false,
-        error: '访问密码不超过 64 位',
-        fieldErrors: { sharePassword: '不超过 64 位' },
-      }
-    // 空字符串表示清除密码（与归档页及小程序的三态语义一致）
+      return fieldErr('sharePassword', '访问密码不超过 64 位', '不超过 64 位')
     share.password = password || null
     changed.push(password ? '设置分享访问密码' : '清除分享访问密码')
   }
@@ -487,17 +428,29 @@ export function normalizeArchiveSettings(
   }
 }
 
-/* ------------------------------ 危险操作拦截 ------------------------------ */
-
 /* ------------------------------ 工具规格 ------------------------------ */
 
 export type AdminToolSpec = AiToolSpec & {
   pluginId: 'after-sales' | null
 }
 
-const projectIdParam = {
-  type: 'string',
-  description: '项目 ID（可选，不传则使用当前对话关联的项目）',
+const projectIdParam = str('项目 ID（可选，不传则使用当前对话关联的项目）')
+
+const sharedProductParams = {
+  name: str('产品名称（如 智能开关三键）'),
+  sku: str('型号 / SKU（产品库内唯一）'),
+  deviceType: str('设备类型代号（如 switch-3、curtain-track、motion-sensor）'),
+  brand: str('品牌名称或品牌 ID（如 Aqara）'),
+  unit: str('单位（默认「个」）'),
+  stock: num('库存（可选，非负整数）'),
+  platforms: arrOf(
+    { type: 'string', enum: [...PRODUCT_PLATFORMS] },
+    '适用平台（可选，传空数组清空）',
+  ),
+  description: str('产品说明（可选，传空字符串清空）'),
+  tags: arrOf({ type: 'string' }, '标签（可选）'),
+  status: enm(['active', 'inactive'], '状态：active 在售（默认）/ inactive 下架'),
+  image: str('产品图片 media ID（可选，传空字符串清空）'),
 }
 
 export const adminToolSpecs: AdminToolSpec[] = [
@@ -508,39 +461,16 @@ export const adminToolSpecs: AdminToolSpec[] = [
     description:
       '在产品库新增一款产品。当用户说「产品库里新增一款 Aqara 面板」「把这款新品加进产品库」时调用。成员可以新增/修改产品与售价；删除产品仍只允许后台管理员。必须提供产品名称、型号/SKU、设备类型、品牌（已有品牌名称或 ID）和售价。品牌不会自动新建，找不到时应提示用户先在后台品牌库创建。',
     creditCost: 1,
-    // 工具能力声明；真正的写权限由 Products 集合的 cmsAdminOrMember 裁决。
     permissions: ['catalog:write'],
     scope: 'workspace',
     mutates: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        name: { type: 'string', description: '产品名称（如 智能开关三键）' },
-        sku: { type: 'string', description: '型号 / SKU（产品库内唯一）' },
-        deviceType: {
-          type: 'string',
-          description: '设备类型代号（如 switch-3、curtain-track、motion-sensor）',
-        },
-        brand: { type: 'string', description: '品牌名称或品牌 ID（如 Aqara）' },
-        price: { type: 'number', description: '售价（元）' },
-        unit: { type: 'string', description: '单位（默认「个」）' },
-        stock: { type: 'number', description: '库存（可选，非负整数）' },
-        platforms: {
-          type: 'array',
-          items: { type: 'string', enum: [...PRODUCT_PLATFORMS] },
-          description: '适用平台（可选）',
-        },
-        description: { type: 'string', description: '产品说明（可选）' },
-        tags: { type: 'array', items: { type: 'string' }, description: '标签（可选）' },
-        status: {
-          type: 'string',
-          enum: ['active', 'inactive'],
-          description: '状态：active 在售（默认）/ inactive 下架',
-        },
-        image: { type: 'string', description: '产品图片的 media ID（可选）' },
-      },
-      required: ['name', 'sku', 'deviceType', 'brand', 'price'],
-    },
+    parameters: obj({ ...sharedProductParams, price: num('售价（元）') }, [
+      'name',
+      'sku',
+      'deviceType',
+      'brand',
+      'price',
+    ]),
   },
   {
     pluginId: null,
@@ -552,39 +482,14 @@ export const adminToolSpecs: AdminToolSpec[] = [
     permissions: ['catalog:write'],
     scope: 'workspace',
     mutates: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        productId: {
-          type: 'string',
-          description: '要修改的产品 ID（先用 search_products 获取）',
-        },
-        price: { type: 'number', description: '新售价（元，显式传入才会改价）' },
-        name: { type: 'string', description: '产品名称（可选）' },
-        sku: { type: 'string', description: '型号 / SKU（可选）' },
-        deviceType: {
-          type: 'string',
-          description: '设备类型（可选）',
-        },
-        brand: { type: 'string', description: '品牌名称或品牌 ID（可选）' },
-        unit: { type: 'string', description: '单位（可选）' },
-        stock: { type: 'number', description: '库存（可选）' },
-        platforms: {
-          type: 'array',
-          items: { type: 'string', enum: [...PRODUCT_PLATFORMS] },
-          description: '适用平台（可选，传空数组表示清空）',
-        },
-        description: { type: 'string', description: '产品说明（可选，传空字符串清空）' },
-        tags: { type: 'array', items: { type: 'string' }, description: '标签（可选）' },
-        status: {
-          type: 'string',
-          enum: ['active', 'inactive'],
-          description: '状态：在售 / 下架',
-        },
-        image: { type: 'string', description: '产品图片 media ID（可选，传空字符串清空）' },
+    parameters: obj(
+      {
+        productId: str('要修改的产品 ID（先用 search_products 获取）'),
+        price: num('新售价（元，显式传入才会改价）'),
+        ...sharedProductParams,
       },
-      required: ['productId'],
-    },
+      ['productId'],
+    ),
   },
   {
     pluginId: null,
@@ -597,36 +502,18 @@ export const adminToolSpecs: AdminToolSpec[] = [
     scope: 'project',
     mutates: true,
     projectArg: 'projectId',
-    // 归档页本身就是在已归档项目上配置交付资料与分享链接
     allowArchived: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        projectId: projectIdParam,
-        finalQuoteId: {
-          type: 'string',
-          description: '定稿报价 ID（必须是本项目的报价；传空字符串表示不指定，自动选择）',
-        },
-        proposalTemplate: {
-          type: 'string',
-          description: '交付方案模板标识（如 qixu、noir；传空字符串恢复默认）',
-        },
-        shareEnabled: { type: 'boolean', description: '是否开启业主分享链接' },
-        shareRole: {
-          type: 'string',
-          enum: ['read', 'edit'],
-          description: '分享权限：read 仅查看（默认）/ edit 可编辑',
-        },
-        shareExpiresAt: {
-          type: 'string',
-          description: '分享链接过期时间（ISO 时间或 YYYY-MM-DD；传 null 或空字符串表示永不过期）',
-        },
-        sharePassword: {
-          type: 'string',
-          description: '访问密码（至少 4 位；传空字符串表示清除密码）',
-        },
-      },
-    },
+    parameters: obj({
+      projectId: projectIdParam,
+      finalQuoteId: str('定稿报价 ID（必须是本项目的报价；传空字符串表示不指定，自动选择）'),
+      proposalTemplate: str('交付方案模板标识（如 qixu、noir；传空字符串恢复默认）'),
+      shareEnabled: bool('是否开启业主分享链接'),
+      shareRole: enm(['read', 'edit'], '分享权限：read 仅查看（默认）/ edit 可编辑'),
+      shareExpiresAt: str(
+        '分享链接过期时间（ISO 时间或 YYYY-MM-DD；传 null 或空字符串表示永不过期）',
+      ),
+      sharePassword: str('访问密码（至少 4 位；传空字符串表示清除密码）'),
+    }),
   },
   {
     pluginId: 'after-sales',
@@ -639,10 +526,7 @@ export const adminToolSpecs: AdminToolSpec[] = [
     scope: 'project',
     mutates: false,
     projectArg: 'projectId',
-    parameters: {
-      type: 'object',
-      properties: { projectId: projectIdParam },
-    },
+    parameters: obj({ projectId: projectIdParam }),
   },
   {
     pluginId: 'after-sales',
@@ -655,40 +539,27 @@ export const adminToolSpecs: AdminToolSpec[] = [
     scope: 'project',
     mutates: true,
     projectArg: 'projectId',
-    // 售后发生在交付之后，已归档项目仍允许登记维保记录
     allowArchived: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        projectId: projectIdParam,
-        recordId: { type: 'string', description: '要修改的已有记录 ID（不传则新增）' },
-        type: {
-          type: 'string',
-          enum: ['acceptance', 'inspection', 'repair', 'replacement', 'remote'],
-          description: '记录类型（默认 repair 上门检修）',
-        },
-        title: { type: 'string', description: '摘要（新增必填，修改可省略）' },
-        serviceDate: {
-          type: 'string',
-          description: '服务日期 YYYY-MM-DD（默认今天）',
-        },
-        status: {
-          type: 'string',
-          enum: ['open', 'scheduled', 'done'],
-          description: '状态：待处理 / 已预约 / 已完成（默认 done）',
-        },
-        detail: { type: 'string', description: '处理过程与结果（可选）' },
-        devices: { type: 'string', description: '涉及设备 / 更换明细（可选）' },
-        billing: {
-          type: 'string',
-          enum: ['warranty', 'paid', 'free'],
-          description: '收费方式：质保内免费（默认）/ 保外收费 / 赠送服务',
-        },
-        fee: { type: 'number', description: '收费金额（元，billing=paid 时必填）' },
-        technician: { type: 'string', description: '服务人员（可选）' },
-        nextVisitAt: { type: 'string', description: '下次回访日期 YYYY-MM-DD（可选）' },
-      },
-    },
+    parameters: obj({
+      projectId: projectIdParam,
+      recordId: str('要修改的已有记录 ID（不传则新增）'),
+      type: enm(
+        ['acceptance', 'inspection', 'repair', 'replacement', 'remote'],
+        '记录类型（默认 repair 上门检修）',
+      ),
+      title: str('摘要（新增必填，修改可省略）'),
+      serviceDate: str('服务日期 YYYY-MM-DD（默认今天）'),
+      status: enm(['open', 'scheduled', 'done'], '状态：待处理 / 已预约 / 已完成（默认 done）'),
+      detail: str('处理过程与结果（可选）'),
+      devices: str('涉及设备 / 更换明细（可选）'),
+      billing: enm(
+        ['warranty', 'paid', 'free'],
+        '收费方式：质保内免费（默认）/ 保外收费 / 赠送服务',
+      ),
+      fee: num('收费金额（元，billing=paid 时必填）'),
+      technician: str('服务人员（可选）'),
+      nextVisitAt: str('下次回访日期 YYYY-MM-DD（可选）'),
+    }),
   },
   {
     pluginId: 'after-sales',
@@ -702,14 +573,9 @@ export const adminToolSpecs: AdminToolSpec[] = [
     mutates: true,
     projectArg: 'projectId',
     allowArchived: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        projectId: projectIdParam,
-        recordId: { type: 'string', description: '要删除的售后记录 ID' },
-      },
-      required: ['recordId'],
-    },
+    parameters: obj({ projectId: projectIdParam, recordId: str('要删除的售后记录 ID') }, [
+      'recordId',
+    ]),
   },
   {
     pluginId: null,
@@ -721,21 +587,15 @@ export const adminToolSpecs: AdminToolSpec[] = [
     permissions: ['settings:write'],
     scope: 'workspace',
     mutates: true,
-    parameters: {
-      type: 'object',
-      properties: {
-        name: { type: 'string', description: '公司 / 抬头名称（最多 60 字）' },
-        slogan: { type: 'string', description: '副标题 / 口号（最多 80 字）' },
-        phone: { type: 'string', description: '联系电话（最多 30 字）' },
-        email: { type: 'string', description: '邮箱（最多 80 字）' },
-        address: { type: 'string', description: '地址（最多 200 字）' },
-        quoteNotes: { type: 'string', description: '新报价的默认备注（最多 2000 字）' },
-        contractTerms: { type: 'string', description: '合同默认条款（最多 5000 字）' },
-        printProductImages: {
-          type: 'boolean',
-          description: '打印报价单时是否显示产品图片',
-        },
-      },
-    },
+    parameters: obj({
+      name: str('公司 / 抬头名称（最多 60 字）'),
+      slogan: str('副标题 / 口号（最多 80 字）'),
+      phone: str('联系电话（最多 30 字）'),
+      email: str('邮箱（最多 80 字）'),
+      address: str('地址（最多 200 字）'),
+      quoteNotes: str('新报价的默认备注（最多 2000 字）'),
+      contractTerms: str('合同默认条款（最多 5000 字）'),
+      printProductImages: bool('打印报价单时是否显示产品图片'),
+    }),
   },
 ]

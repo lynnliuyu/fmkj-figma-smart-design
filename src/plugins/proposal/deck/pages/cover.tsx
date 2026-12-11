@@ -5,11 +5,14 @@
  * gallery = 画廊横幅；arch = 拱窗照片；architectural = 左图右文的建筑目录。
  */
 import { pointScopeLabel } from '@/lib/point-scopes'
+import { cn } from '@/lib/utils'
 
 import { yuanShort } from '../model'
 import { Brand, headerTagline, imgLoading, PageNumber, Slide, type DeckCtx } from '../parts'
 
 const SUBTITLE = '全屋智能 · 点位设计与服务报价'
+
+type CoverProps = { ctx: DeckCtx; no: number; total: number }
 
 function facts(ctx: DeckCtx) {
   const { m } = ctx
@@ -30,23 +33,119 @@ function facts(ctx: DeckCtx) {
   }
 }
 
-export function CoverPage({ ctx, no, total }: { ctx: DeckCtx; no: number; total: number }) {
+function CoverHeader({
+  ctx,
+  className = 'inset-x-[72px] top-[36px]',
+  taglineClassName = 'text-[11px] tracking-[0.16em] text-doc-muted',
+}: {
+  ctx: DeckCtx
+  className?: string
+  taglineClassName?: string
+}) {
+  return (
+    <div className={cn('absolute flex h-[34px] items-center justify-between', className)}>
+      <Brand ctx={ctx} large />
+      <p className={cn('doc-latin whitespace-nowrap', taglineClassName)}>
+        {ctx.theme.coverTagline}
+      </p>
+    </div>
+  )
+}
+
+function CoverFooter({
+  ctx,
+  no,
+  total,
+  left,
+  className = 'inset-x-[72px] border-t border-doc-rule',
+  leftClassName,
+}: CoverProps & { left?: React.ReactNode; className?: string; leftClassName?: string }) {
+  return (
+    <div
+      className={cn(
+        'absolute top-[906px] flex h-[44px] items-center justify-between leading-normal',
+        className,
+      )}
+    >
+      <p className={cn('doc-latin text-[11px] text-doc-muted', leftClassName)}>
+        {left ?? facts(ctx).doc}
+      </p>
+      <PageNumber ctx={ctx} no={no} total={total} />
+    </div>
+  )
+}
+
+function CoverMetaCols({
+  ctx,
+  who,
+  topClass,
+  borderClass,
+  labelClass,
+  investClass,
+  valueClass,
+}: {
+  ctx: DeckCtx
+  who: string
+  topClass: string
+  borderClass: string
+  labelClass: string
+  investClass: string
+  valueClass: string
+}) {
+  const d = ctx.m.d
+  const cols: [string, string][] = [
+    ['PROJECT', ctx.m.place],
+    ['CLIENT', who],
+    ['SCALE', `${d.rooms.length}个空间 · ${d.points.length}个点位`],
+    ['INVESTMENT', yuanShort(ctx.m.finalAmount)],
+  ]
+  return (
+    <div
+      className={cn(
+        'absolute inset-x-[56px] grid grid-cols-4 gap-[32px] border-t pt-[22px]',
+        topClass,
+        borderClass,
+      )}
+    >
+      {cols.map(([k, v]) => (
+        <div key={k} className="min-w-0">
+          <p className={cn('doc-latin text-[10.5px] tracking-[0.3em]', labelClass)}>{k}</p>
+          <p className={k === 'INVESTMENT' ? investClass : valueClass}>{v}</p>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function CoverPhoto({
+  ctx,
+  className = 'size-full object-cover',
+}: {
+  ctx: DeckCtx
+  className?: string
+}) {
+  return <img src={ctx.theme.coverPhoto} alt="" {...imgLoading(ctx)} className={className} />
+}
+
+export function CoverPage(props: CoverProps) {
+  const { ctx, no, total } = props
   const t = ctx.theme
-  if (t.cover === 'immersive') return <ImmersiveCover ctx={ctx} no={no} total={total} />
-  if (t.cover === 'split') return <SplitCover ctx={ctx} no={no} total={total} />
-  if (t.cover === 'type') return <TypeCover ctx={ctx} no={no} total={total} />
-  if (t.cover === 'gallery') return <GalleryCover ctx={ctx} no={no} total={total} />
-  if (t.cover === 'arch') return <ArchCover ctx={ctx} no={no} total={total} />
-  if (t.cover === 'architectural') return <ArchitecturalCover ctx={ctx} no={no} total={total} />
+  if (t.cover === 'immersive') return <ImmersiveCover {...props} />
+  if (t.cover === 'split') return <SplitCover {...props} />
+  if (t.cover === 'type') return <TypeCover {...props} />
+  if (t.cover === 'gallery') return <GalleryCover {...props} />
+  if (t.cover === 'arch') return <ArchCover {...props} />
+  if (t.cover === 'architectural') return <ArchitecturalCover {...props} />
   const f = facts(ctx)
   return (
     <Slide ctx={ctx} no={no} total={total} name="01 封面" cover>
-      <div className="absolute inset-x-[56px] top-[28px] flex h-[34px] items-center justify-between">
-        <Brand ctx={ctx} large />
-        <p className="doc-latin text-[12px] whitespace-nowrap text-doc-muted">{t.coverTagline}</p>
-      </div>
+      <CoverHeader
+        ctx={ctx}
+        className="inset-x-[56px] top-[28px]"
+        taglineClassName="text-[12px] text-doc-muted"
+      />
       <div className="absolute inset-x-0 top-[90px] h-[520px] overflow-hidden">
-        <img src={t.coverPhoto} alt="" {...imgLoading(ctx)} className="size-full object-cover" />
+        <CoverPhoto ctx={ctx} />
         <span className="doc-body absolute bottom-[26px] left-[56px] bg-white px-[12px] py-[5px] text-[11px] text-[#252523]">
           {t.photoNote}
         </span>
@@ -69,33 +168,24 @@ export function CoverPage({ ctx, no, total }: { ctx: DeckCtx; no: number; total:
         <p className="doc-body truncate text-[17px] leading-normal text-doc-muted">{f.who}</p>
         <p className="doc-body truncate text-[13px] leading-normal text-doc-accent">{f.accent}</p>
       </div>
-      <div className="absolute inset-x-[56px] top-[906px] flex h-[44px] items-center justify-between leading-normal">
-        <p className="doc-latin text-[11px] whitespace-pre text-doc-muted">{`${headerTagline(ctx)}      ${f.doc}`}</p>
-        <PageNumber ctx={ctx} no={no} total={total} />
-      </div>
+      <CoverFooter
+        {...props}
+        className="inset-x-[56px]"
+        leftClassName="whitespace-pre"
+        left={`${headerTagline(ctx)}      ${f.doc}`}
+      />
     </Slide>
   )
 }
 
 /** 墨金臻选：整幅照片 + 左侧深色渐变，金色眉标、衬线大标题、底部四栏信息 */
-function ImmersiveCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: number }) {
+function ImmersiveCover(props: CoverProps) {
+  const { ctx, no, total } = props
   const t = ctx.theme
   const f = facts(ctx)
-  const d = ctx.m.d
-  const cols: [string, string][] = [
-    ['PROJECT', ctx.m.place],
-    ['CLIENT', f.who],
-    ['SCALE', `${d.rooms.length}个空间 · ${d.points.length}个点位`],
-    ['INVESTMENT', yuanShort(ctx.m.finalAmount)],
-  ]
   return (
     <Slide ctx={ctx} no={no} total={total} name="01 封面" cover>
-      <img
-        src={t.coverPhoto}
-        alt=""
-        {...imgLoading(ctx)}
-        className="absolute inset-0 size-full object-cover"
-      />
+      <CoverPhoto ctx={ctx} className="absolute inset-0 size-full object-cover" />
       <div
         aria-hidden
         className="absolute inset-0 bg-linear-to-r from-doc-paper via-doc-paper/80 to-doc-paper/10"
@@ -104,12 +194,11 @@ function ImmersiveCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: n
         aria-hidden
         className="absolute inset-x-0 bottom-0 h-[420px] bg-linear-to-t from-doc-paper via-doc-paper/85 to-transparent"
       />
-      <div className="absolute inset-x-[56px] top-[36px] flex h-[34px] items-center justify-between">
-        <Brand ctx={ctx} large />
-        <p className="doc-latin text-[11px] tracking-[0.28em] whitespace-nowrap text-doc-accent">
-          {t.coverTagline}
-        </p>
-      </div>
+      <CoverHeader
+        ctx={ctx}
+        className="inset-x-[56px] top-[36px]"
+        taglineClassName="text-[11px] tracking-[0.28em] text-doc-accent"
+      />
       <div className="absolute top-[250px] left-[56px] w-[760px]">
         <p className="doc-latin text-[12px] tracking-[0.36em] text-doc-accent">
           SMART LIVING PROPOSAL · {f.year}
@@ -123,28 +212,16 @@ function ImmersiveCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: n
           {f.tags.join('　·　')}
         </p>
       </div>
-      <div className="absolute inset-x-[56px] top-[748px] grid grid-cols-4 gap-[32px] border-t border-doc-accent/40 pt-[22px]">
-        {cols.map(([k, v]) => (
-          <div key={k} className="min-w-0">
-            <p className="doc-latin text-[10.5px] tracking-[0.3em] text-doc-accent">{k}</p>
-            <p
-              className={
-                k === 'INVESTMENT'
-                  ? 'doc-numeral mt-[8px] truncate text-[24px] text-doc-accent'
-                  : 'doc-body mt-[10px] truncate text-[16px]'
-              }
-            >
-              {v}
-            </p>
-          </div>
-        ))}
-      </div>
-      <div className="absolute inset-x-[56px] top-[906px] flex h-[44px] items-center justify-between leading-normal">
-        <p className="doc-latin text-[11px] text-doc-muted">
-          {f.doc}　 ·　 {f.accent}
-        </p>
-        <PageNumber ctx={ctx} no={no} total={total} />
-      </div>
+      <CoverMetaCols
+        ctx={ctx}
+        who={f.who}
+        topClass="top-[748px]"
+        borderClass="border-doc-accent/40"
+        labelClass="text-doc-accent"
+        investClass="doc-numeral mt-[8px] truncate text-[24px] text-doc-accent"
+        valueClass="doc-body mt-[10px] truncate text-[16px]"
+      />
+      <CoverFooter {...props} className="inset-x-[56px]" left={`${f.doc}　 ·　 ${f.accent}`} />
       <span className="doc-body absolute right-[56px] bottom-[96px] text-[11px] text-doc-muted">
         {t.photoNote}
       </span>
@@ -153,7 +230,8 @@ function ImmersiveCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: n
 }
 
 /** 原木自然：左侧文字与项目卡片，右侧圆角竖幅照片 */
-function SplitCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: number }) {
+function SplitCover(props: CoverProps) {
+  const { ctx, no, total } = props
   const t = ctx.theme
   const f = facts(ctx)
   const d = ctx.m.d
@@ -197,15 +275,12 @@ function SplitCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: numbe
         </div>
       </div>
       <div className="absolute top-[36px] right-[56px] h-[888px] w-[636px] overflow-hidden rounded-[28px]">
-        <img src={t.coverPhoto} alt="" {...imgLoading(ctx)} className="size-full object-cover" />
+        <CoverPhoto ctx={ctx} />
         <span className="doc-body absolute bottom-[22px] left-[22px] rounded-full bg-(--deck-chip) px-[12px] py-[5px] text-[11px] text-(--deck-chip-ink)">
           {t.photoNote}
         </span>
       </div>
-      <div className="absolute top-[906px] left-[56px] flex h-[44px] w-[640px] items-center justify-between leading-normal">
-        <p className="doc-latin text-[11px] text-doc-muted">{f.doc}</p>
-        <PageNumber ctx={ctx} no={no} total={total} />
-      </div>
+      <CoverFooter {...props} className="left-[56px] w-[640px]" />
       <p className="doc-body absolute top-[836px] left-[56px] w-[640px] truncate text-[12px] text-doc-accent">
         {f.accent}
       </p>
@@ -214,24 +289,17 @@ function SplitCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: numbe
 }
 
 /** 纯文字封面（素白极简）：大字标题 + 超大点位数字 + 底部四栏信息，不用照片 */
-function TypeCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: number }) {
+function TypeCover(props: CoverProps) {
+  const { ctx, no, total } = props
   const t = ctx.theme
   const f = facts(ctx)
-  const d = ctx.m.d
-  const cols: [string, string][] = [
-    ['PROJECT', ctx.m.place],
-    ['CLIENT', f.who],
-    ['SCALE', `${d.rooms.length}个空间 · ${d.points.length}个点位`],
-    ['INVESTMENT', yuanShort(ctx.m.finalAmount)],
-  ]
   return (
     <Slide ctx={ctx} no={no} total={total} name="01 封面" cover>
-      <div className="absolute inset-x-[56px] top-[36px] flex h-[34px] items-center justify-between">
-        <Brand ctx={ctx} large />
-        <p className="doc-latin text-[11px] tracking-[0.32em] whitespace-nowrap text-doc-muted">
-          {t.coverTagline}
-        </p>
-      </div>
+      <CoverHeader
+        ctx={ctx}
+        className="inset-x-[56px] top-[36px]"
+        taglineClassName="text-[11px] tracking-[0.32em] text-doc-muted"
+      />
       <div aria-hidden className="absolute inset-x-[56px] top-[96px] h-px bg-doc-ink" />
       <div className="absolute top-[176px] left-[56px] w-[820px]">
         <p className="doc-latin text-[12px] tracking-[0.36em] text-doc-muted">
@@ -245,7 +313,7 @@ function TypeCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: number
       </div>
       <div className="absolute top-[176px] right-[56px] flex w-[420px] flex-col items-end text-right">
         <p className="doc-numeral text-[200px] leading-[0.9] tracking-[-0.04em]">
-          {d.points.length}
+          {ctx.m.d.points.length}
         </p>
         <p className="doc-latin mt-[10px] text-[12px] tracking-[0.3em] text-doc-muted">
           SMART POINTS · 智能点位
@@ -254,55 +322,34 @@ function TypeCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: number
           {f.accent}
         </p>
       </div>
-      <div className="absolute inset-x-[56px] top-[730px] grid grid-cols-4 gap-[32px] border-t border-doc-ink pt-[22px]">
-        {cols.map(([k, v]) => (
-          <div key={k} className="min-w-0">
-            <p className="doc-latin text-[10.5px] tracking-[0.3em] text-doc-muted">{k}</p>
-            <p
-              className={
-                k === 'INVESTMENT'
-                  ? 'doc-numeral mt-[8px] truncate text-[30px]'
-                  : 'doc-body mt-[10px] truncate text-[17px]'
-              }
-            >
-              {v}
-            </p>
-          </div>
-        ))}
-      </div>
-      <div className="absolute inset-x-[56px] top-[906px] flex h-[44px] items-center justify-between leading-normal">
-        <p className="doc-latin text-[11px] text-doc-muted">{f.doc}</p>
-        <PageNumber ctx={ctx} no={no} total={total} />
-      </div>
+      <CoverMetaCols
+        ctx={ctx}
+        who={f.who}
+        topClass="top-[730px]"
+        borderClass="border-doc-ink"
+        labelClass="text-doc-muted"
+        investClass="doc-numeral mt-[8px] truncate text-[30px]"
+        valueClass="doc-body mt-[10px] truncate text-[17px]"
+      />
+      <CoverFooter {...props} className="inset-x-[56px]" />
     </Slide>
   )
 }
 
-function CoverFooter({ ctx, no, total }: { ctx: DeckCtx; no: number; total: number }) {
-  return (
-    <div className="absolute inset-x-[72px] top-[906px] flex h-[44px] items-center justify-between border-t border-doc-rule">
-      <p className="doc-latin text-[11px] text-doc-muted">{facts(ctx).doc}</p>
-      <PageNumber ctx={ctx} no={no} total={total} />
-    </div>
-  )
-}
-
 /** 赤陶中古：标题在上，留边横幅照片与侧边项目签条构成画廊式封面。 */
-function GalleryCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: number }) {
+function GalleryCover(props: CoverProps) {
+  const { ctx, no, total } = props
   const t = ctx.theme
   const f = facts(ctx)
   return (
     <Slide ctx={ctx} no={no} total={total} name="01 封面" cover>
-      <div className="absolute inset-x-[72px] top-[36px] flex h-[34px] items-center justify-between">
-        <Brand ctx={ctx} large />
-        <p className="doc-latin text-[11px] tracking-[0.16em] text-doc-muted">{t.coverTagline}</p>
-      </div>
+      <CoverHeader ctx={ctx} />
       <div className="absolute top-[132px] left-[72px] w-[1296px] border-t border-doc-rule pt-[24px]">
         <h1 className="doc-display line-clamp-2 text-[52px] leading-[1.25]">{t.headline}</h1>
         <p className="doc-body mt-[12px] text-[22px] text-doc-muted">{SUBTITLE}</p>
       </div>
       <div className="absolute top-[306px] left-[72px] h-[480px] w-[1008px] border border-doc-rule bg-(--deck-panel) p-[12px]">
-        <img src={t.coverPhoto} alt="" {...imgLoading(ctx)} className="size-full object-cover" />
+        <CoverPhoto ctx={ctx} />
       </div>
       <div className="absolute top-[306px] right-[72px] flex w-[244px] flex-col border-t border-doc-accent pt-[20px]">
         <p className="doc-display text-[25px] leading-[1.45]">{ctx.m.place}</p>
@@ -329,21 +376,19 @@ function GalleryCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: num
       <p className="doc-body absolute top-[844px] left-[72px] text-[14px] text-doc-muted">
         {f.tags.join('　 /　 ')}
       </p>
-      <CoverFooter ctx={ctx} no={no} total={total} />
+      <CoverFooter {...props} />
     </Slide>
   )
 }
 
 /** 海盐柔雅：拱窗照片与下方题注，左侧以舒展留白承载完整项目信息。 */
-function ArchCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: number }) {
+function ArchCover(props: CoverProps) {
+  const { ctx, no, total } = props
   const t = ctx.theme
   const f = facts(ctx)
   return (
     <Slide ctx={ctx} no={no} total={total} name="01 封面" cover>
-      <div className="absolute inset-x-[72px] top-[36px] flex h-[34px] items-center justify-between">
-        <Brand ctx={ctx} large />
-        <p className="doc-latin text-[11px] tracking-[0.16em] text-doc-muted">{t.coverTagline}</p>
-      </div>
+      <CoverHeader ctx={ctx} />
       <div className="absolute top-[232px] left-[72px] w-[620px]">
         <h1 className="doc-display line-clamp-2 text-[56px] leading-[1.35]">{t.headline}</h1>
         <p className="doc-body mt-[24px] text-[23px] leading-normal text-doc-muted">{SUBTITLE}</p>
@@ -360,19 +405,20 @@ function ArchCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: number
       </div>
       <div className="absolute top-[130px] right-[72px] h-[650px] w-[560px] overflow-hidden rounded-t-[280px] border border-doc-rule bg-(--deck-panel) p-[12px]">
         <div className="size-full overflow-hidden rounded-t-[268px]">
-          <img src={t.coverPhoto} alt="" {...imgLoading(ctx)} className="size-full object-cover" />
+          <CoverPhoto ctx={ctx} />
         </div>
       </div>
       <p className="doc-body absolute top-[800px] right-[72px] w-[560px] text-center text-[11px] text-doc-muted">
         {t.photoNote}
       </p>
-      <CoverFooter ctx={ctx} no={no} total={total} />
+      <CoverFooter {...props} />
     </Slide>
   )
 }
 
 /** 岩灰建筑：左侧整张竖幅照片，右侧标题与逐行项目目录；无圆角和照片叠字。 */
-function ArchitecturalCover({ ctx, no, total }: { ctx: DeckCtx; no: number; total: number }) {
+function ArchitecturalCover(props: CoverProps) {
+  const { ctx, no, total } = props
   const t = ctx.theme
   const f = facts(ctx)
   const rows: [string, string][] = [
@@ -383,12 +429,9 @@ function ArchitecturalCover({ ctx, no, total }: { ctx: DeckCtx; no: number; tota
   ]
   return (
     <Slide ctx={ctx} no={no} total={total} name="01 封面" cover>
-      <div className="absolute inset-x-[72px] top-[36px] flex h-[34px] items-center justify-between">
-        <Brand ctx={ctx} large />
-        <p className="doc-latin text-[11px] tracking-[0.12em] text-doc-muted">{t.coverTagline}</p>
-      </div>
+      <CoverHeader ctx={ctx} taglineClassName="text-[11px] tracking-[0.12em] text-doc-muted" />
       <div className="absolute top-[136px] left-[72px] h-[664px] w-[584px] overflow-hidden border border-doc-rule">
-        <img src={t.coverPhoto} alt="" {...imgLoading(ctx)} className="size-full object-cover" />
+        <CoverPhoto ctx={ctx} />
       </div>
       <p className="doc-body absolute top-[822px] left-[72px] w-[584px] text-[11px] text-doc-muted">
         {t.photoNote}
@@ -409,7 +452,7 @@ function ArchitecturalCover({ ctx, no, total }: { ctx: DeckCtx; no: number; tota
         </dl>
         <p className="doc-body mt-[24px] text-[14px] text-doc-accent">{f.accent}</p>
       </div>
-      <CoverFooter ctx={ctx} no={no} total={total} />
+      <CoverFooter {...props} />
     </Slide>
   )
 }

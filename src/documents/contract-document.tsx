@@ -17,22 +17,7 @@ import { yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 import type { Contract, Project, Quote } from '@/payload-types'
 
-const NUMERALS = [
-  '一',
-  '二',
-  '三',
-  '四',
-  '五',
-  '六',
-  '七',
-  '八',
-  '九',
-  '十',
-  '十一',
-  '十二',
-  '十三',
-  '十四',
-]
+const NUMERALS = '一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四'.split(' ')
 
 /** 合同里可以单独编辑的部分（合同板块的预览里每块右上角有「编辑」） */
 export type ContractEditSection = 'number' | 'parties' | 'amount' | 'payments' | 'terms'
@@ -79,6 +64,7 @@ export function ContractDocument({
   const formal = layout === 'formal'
   const confirm = layout === 'confirm'
   const withAttachment = (layout === 'full' || formal) && Boolean(quote)
+  const td = (extra?: string) => cn(t.td, 'py-1.5', extra)
   const clauses: { title: string; body: React.ReactNode }[] = [
     {
       title: '项目概况',
@@ -119,12 +105,10 @@ export function ContractDocument({
           <tbody>
             {payments.map((p, i) => (
               <tr key={p.id ?? i} className={t.row(i)}>
-                <td className={cn(t.td, 'py-1.5 tabular-nums')}>{i + 1}</td>
-                <td className={cn(t.td, 'py-1.5')}>{p.name}</td>
-                <td className={cn(t.td, 'py-1.5 text-right tabular-nums text-doc-accent')}>
-                  {p.percent}%
-                </td>
-                <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>{yuan(amounts[i])}</td>
+                <td className={td('tabular-nums')}>{i + 1}</td>
+                <td className={td()}>{p.name}</td>
+                <td className={td('text-right tabular-nums text-doc-accent')}>{p.percent}%</td>
+                <td className={td('text-right tabular-nums')}>{yuan(amounts[i])}</td>
               </tr>
             ))}
           </tbody>
@@ -133,51 +117,36 @@ export function ContractDocument({
         <p>由双方另行约定。</p>
       ),
     },
-    ...(contract.durationDays
-      ? [
-          {
-            title: '工期',
-            body: <p>自甲方具备安装条件之日起 {contract.durationDays} 天内完成安装调试。</p>,
-          },
-        ]
-      : []),
-    ...(contract.warrantyMonths
-      ? [
-          {
-            title: '质保',
-            body: <p>设备质保期为 {contract.warrantyMonths} 个月，自验收合格之日起计算。</p>,
-          },
-        ]
-      : []),
-    ...(contract.terms
-      ? [{ title: '其他约定', body: <p className="whitespace-pre-line">{contract.terms}</p> }]
-      : []),
-    // 正式版补齐常见条款（条款里已经写到的不重复）
-    ...(formal && !/违约/.test(contract.terms ?? '')
-      ? [
-          {
-            title: '违约责任',
-            body: (
-              <p>
-                任何一方未按本合同约定履行义务的，应承担相应的违约责任，并赔偿由此给对方造成的直接损失。
-              </p>
-            ),
-          },
-        ]
-      : []),
-    ...(formal && !/争议|诉讼|仲裁/.test(contract.terms ?? '')
-      ? [
-          {
-            title: '争议解决',
-            body: (
-              <p>
-                因本合同引起的争议，双方应友好协商解决；协商不成的，任何一方均可依法向有管辖权的人民法院提起诉讼。
-              </p>
-            ),
-          },
-        ]
-      : []),
   ]
+  const addClause = (cond: unknown, title: string, text: ReactNode, preLine = false) => {
+    if (cond)
+      clauses.push({
+        title,
+        body: <p className={preLine ? 'whitespace-pre-line' : undefined}>{text}</p>,
+      })
+  }
+  addClause(
+    contract.durationDays,
+    '工期',
+    `自甲方具备安装条件之日起 ${contract.durationDays} 天内完成安装调试。`,
+  )
+  addClause(
+    contract.warrantyMonths,
+    '质保',
+    `设备质保期为 ${contract.warrantyMonths} 个月，自验收合格之日起计算。`,
+  )
+  addClause(contract.terms, '其他约定', contract.terms, true)
+  // 正式版补齐常见条款（条款里已经写到的不重复）
+  addClause(
+    formal && !/违约/.test(contract.terms ?? ''),
+    '违约责任',
+    '任何一方未按本合同约定履行义务的，应承担相应的违约责任，并赔偿由此给对方造成的直接损失。',
+  )
+  addClause(
+    formal && !/争议|诉讼|仲裁/.test(contract.terms ?? ''),
+    '争议解决',
+    '因本合同引起的争议，双方应友好协商解决；协商不成的，任何一方均可依法向有管辖权的人民法院提起诉讼。',
+  )
   const clauseLabel = (i: number) => (formal ? `第${NUMERALS[i]}条　` : `${NUMERALS[i]}、`)
   const signedDate = contract.signedAt ? fmtLongDate(contract.signedAt) : '　　　　年　　月　　日'
   const party = (
@@ -465,53 +434,47 @@ export function ContractDocument({
               <tbody>
                 {items.map((item, i) => (
                   <tr key={item.id ?? i} className={t.row(i)}>
-                    <td className={cn(t.td, 'py-1.5 tabular-nums')}>{i + 1}</td>
-                    <td className={cn(t.td, 'py-1.5 [overflow-wrap:anywhere]')}>{item.name}</td>
-                    <td className={cn(t.td, 'py-1.5 text-doc-muted [overflow-wrap:anywhere]')}>
-                      {item.sku}
-                    </td>
-                    <td className={cn(t.td, 'py-1.5 text-right whitespace-nowrap tabular-nums')}>
+                    <td className={td('tabular-nums')}>{i + 1}</td>
+                    <td className={td('[overflow-wrap:anywhere]')}>{item.name}</td>
+                    <td className={td('text-doc-muted [overflow-wrap:anywhere]')}>{item.sku}</td>
+                    <td className={td('text-right whitespace-nowrap tabular-nums')}>
                       {yuan(item.price)}
                     </td>
-                    <td className={cn(t.td, 'py-1.5 text-right whitespace-nowrap tabular-nums')}>
+                    <td className={td('text-right whitespace-nowrap tabular-nums')}>
                       {item.quantity}
                       {item.unit ? ` ${item.unit}` : ''}
                     </td>
-                    <td className={cn(t.td, 'py-1.5 text-right whitespace-nowrap tabular-nums')}>
+                    <td className={td('text-right whitespace-nowrap tabular-nums')}>
                       {yuan(item.price * item.quantity)}
                     </td>
                   </tr>
                 ))}
                 {fees.map((fee, i) => (
                   <tr key={fee.id ?? `fee-${i}`} className={t.row(items.length + i)}>
-                    <td className={cn(t.td, 'py-1.5 tabular-nums')}>{items.length + i + 1}</td>
-                    <td className={cn(t.td, 'py-1.5')} colSpan={4}>
+                    <td className={td('tabular-nums')}>{items.length + i + 1}</td>
+                    <td className={td()} colSpan={4}>
                       {fee.name}
                     </td>
-                    <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
-                      {yuan(fee.amount)}
-                    </td>
+                    <td className={td('text-right tabular-nums')}>{yuan(fee.amount)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <div data-pdf-block className="mt-3 ml-auto w-60 space-y-1 text-[12px]">
-              <div className="flex justify-between">
-                <span className="text-doc-muted">产品小计</span>
-                <span className="tabular-nums">{yuan(quote.productTotal)}</span>
-              </div>
-              {quote.feeTotal ? (
-                <div className="flex justify-between">
-                  <span className="text-doc-muted">附加费用</span>
-                  <span className="tabular-nums">{yuan(quote.feeTotal)}</span>
-                </div>
-              ) : null}
-              {quote.discount ? (
-                <div className="flex justify-between">
-                  <span className="text-doc-muted">优惠</span>
-                  <span className="tabular-nums">-{yuan(quote.discount)}</span>
-                </div>
-              ) : null}
+              {(
+                [
+                  ['产品小计', yuan(quote.productTotal)],
+                  quote.feeTotal ? ['附加费用', yuan(quote.feeTotal)] : null,
+                  quote.discount ? ['优惠', `-${yuan(quote.discount)}`] : null,
+                ] as ([string, string] | null)[]
+              )
+                .filter((row): row is [string, string] => row !== null)
+                .map(([label, val]) => (
+                  <div key={label} className="flex justify-between">
+                    <span className="text-doc-muted">{label}</span>
+                    <span className="tabular-nums">{val}</span>
+                  </div>
+                ))}
               <div className="flex items-baseline justify-between border-t border-doc-ink/30 pt-1.5">
                 <span className="doc-strong">报价合计</span>
                 <span className="doc-strong tabular-nums">{yuan(quote.total)}</span>

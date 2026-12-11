@@ -15,8 +15,7 @@ import type { ProjectDocsData as ProposalData, Room } from '@/lib/project-docs'
 import { cn } from '@/lib/utils'
 import { planAreaOf } from '@/lib/point-scene'
 
-const chunk = <T,>(list: T[], n: number) =>
-  Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n))
+import { byCode, chunk } from './deck/model'
 
 type Ctx = { d: ProposalData; markers: 'symbol' | 'product'; date: string }
 
@@ -110,18 +109,18 @@ function Cover({ ctx }: { ctx: Ctx }) {
           <p className="text-sm text-neutral-500">施工交底 · 点位布置与设备清单</p>
           <h1 className="text-[40px] leading-tight font-bold tracking-tight">{d.project.name}</h1>
           <div className="flex gap-10 text-[13px]">
-            <div>
-              <div className="text-3xl font-semibold tabular-nums">{d.points.length}</div>
-              <div className="text-neutral-500">智能点位</div>
-            </div>
-            <div>
-              <div className="text-3xl font-semibold tabular-nums">{d.rooms.length}</div>
-              <div className="text-neutral-500">覆盖房间</div>
-            </div>
-            <div>
-              <div className="text-3xl font-semibold tabular-nums">{d.sheets.length}</div>
-              <div className="text-neutral-500">设计图纸</div>
-            </div>
+            {(
+              [
+                ['智能点位', d.points.length],
+                ['覆盖房间', d.rooms.length],
+                ['设计图纸', d.sheets.length],
+              ] as const
+            ).map(([label, n]) => (
+              <div key={label}>
+                <div className="text-3xl font-semibold tabular-nums">{n}</div>
+                <div className="text-neutral-500">{label}</div>
+              </div>
+            ))}
           </div>
         </div>
         <dl className="grid grid-cols-5 gap-4 border-t border-neutral-200 pt-4 text-[12px]">
@@ -153,7 +152,7 @@ function Overview({ ctx, no }: { ctx: Ctx; no: number }) {
         room: r.displayName,
         codes: aps
           .map((p) => p.code)
-          .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+          .sort(byCode)
           .join('、'),
         count: aps.length,
       }
@@ -420,7 +419,7 @@ function RoomCard({ r }: { r: Room }) {
         <span className="font-medium text-neutral-900">点位：</span>
         {r.points
           .map((p) => p.code)
-          .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+          .sort(byCode)
           .join('、')}
       </p>
       <div className="mt-2 space-y-1">
@@ -650,9 +649,7 @@ export function constructionDeckPages(
         title={`设备清单${productPages.length > 1 ? `（${i + 1}/${productPages.length}）` : ''}`}
       />
     ))
-  const sorted = d.points
-    .slice()
-    .sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }))
+  const sorted = d.points.slice().sort((a, b) => byCode(a.code, b.code))
   const sch = chunk(sorted, 26)
   for (const [i, rows] of sch.entries())
     pages.push((no) => (

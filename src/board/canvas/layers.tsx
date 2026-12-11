@@ -34,63 +34,47 @@ export const SHEET_STYLE_META: Record<
   },
 }
 
-function areaStyleColors(
-  areaType: string,
-  style: SheetStyle = 'cad',
-): { fill: string; stroke: string; labelColor: string } {
-  if (style === 'cad') {
-    return {
-      fill: 'rgba(100,116,139,0.035)',
-      stroke: '#64748b',
-      labelColor: '#475569',
-    }
-  }
-  if (style === 'warm') {
-    switch (areaType) {
-      case 'living':
-      case 'dining':
-      case 'hallway':
-        return { fill: 'rgba(235, 206, 168, 0.42)', stroke: '#b58952', labelColor: '#5c3d1e' }
-      case 'master_bedroom':
-      case 'bedroom':
-      case 'study':
-      case 'cloakroom':
-        return { fill: 'rgba(224, 182, 142, 0.46)', stroke: '#9c6b3e', labelColor: '#543518' }
-      case 'kitchen':
-      case 'bathroom':
-        return { fill: 'rgba(186, 214, 226, 0.45)', stroke: '#568296', labelColor: '#234757' }
-      case 'balcony':
-      case 'courtyard':
-        return { fill: 'rgba(182, 220, 188, 0.45)', stroke: '#4f8758', labelColor: '#254f2c' }
-      default:
-        return { fill: 'rgba(222, 208, 190, 0.38)', stroke: '#8a7358', labelColor: '#4a3b2a' }
-    }
-  }
+type AreaPalette = { fill: string; stroke: string; labelColor: string }
+const AREA_GROUP: Record<string, 'living' | 'sleep' | 'wet' | 'outdoor'> = {
+  living: 'living',
+  dining: 'living',
+  hallway: 'living',
+  master_bedroom: 'sleep',
+  bedroom: 'sleep',
+  study: 'sleep',
+  cloakroom: 'sleep',
+  kitchen: 'wet',
+  bathroom: 'wet',
+  balcony: 'outdoor',
+  courtyard: 'outdoor',
+}
+const WARM_PALETTE: Record<'living' | 'sleep' | 'wet' | 'outdoor' | 'other', AreaPalette> = {
+  living: { fill: 'rgba(235, 206, 168, 0.42)', stroke: '#b58952', labelColor: '#5c3d1e' },
+  sleep: { fill: 'rgba(224, 182, 142, 0.46)', stroke: '#9c6b3e', labelColor: '#543518' },
+  wet: { fill: 'rgba(186, 214, 226, 0.45)', stroke: '#568296', labelColor: '#234757' },
+  outdoor: { fill: 'rgba(182, 220, 188, 0.45)', stroke: '#4f8758', labelColor: '#254f2c' },
+  other: { fill: 'rgba(222, 208, 190, 0.38)', stroke: '#8a7358', labelColor: '#4a3b2a' },
+}
+const MODERN_PALETTE: Record<'living' | 'sleep' | 'wet' | 'outdoor' | 'other', AreaPalette> = {
+  living: { fill: 'rgba(199, 210, 254, 0.38)', stroke: '#6366f1', labelColor: '#3730a3' },
+  sleep: { fill: 'rgba(221, 214, 254, 0.40)', stroke: '#7c3aed', labelColor: '#4c1d95' },
+  wet: { fill: 'rgba(186, 230, 253, 0.40)', stroke: '#0284c7', labelColor: '#075985' },
+  outdoor: { fill: 'rgba(167, 243, 208, 0.38)', stroke: '#059669', labelColor: '#065f46' },
+  other: { fill: 'rgba(226, 232, 240, 0.42)', stroke: '#64748b', labelColor: '#334155' },
+}
+
+function areaStyleColors(areaType: string, style: SheetStyle = 'cad'): AreaPalette {
+  if (style === 'cad')
+    return { fill: 'rgba(100,116,139,0.035)', stroke: '#64748b', labelColor: '#475569' }
+  if (style === 'warm') return WARM_PALETTE[AREA_GROUP[areaType] ?? 'other']
   if (style === 'modern') {
-    switch (areaType) {
-      case 'living':
-      case 'dining':
-        return { fill: 'rgba(199, 210, 254, 0.38)', stroke: '#6366f1', labelColor: '#3730a3' }
-      case 'master_bedroom':
-      case 'bedroom':
-      case 'study':
-        return { fill: 'rgba(221, 214, 254, 0.40)', stroke: '#7c3aed', labelColor: '#4c1d95' }
-      case 'kitchen':
-      case 'bathroom':
-        return { fill: 'rgba(186, 230, 253, 0.40)', stroke: '#0284c7', labelColor: '#075985' }
-      case 'balcony':
-      case 'courtyard':
-        return { fill: 'rgba(167, 243, 208, 0.38)', stroke: '#059669', labelColor: '#065f46' }
-      default:
-        return { fill: 'rgba(226, 232, 240, 0.42)', stroke: '#64748b', labelColor: '#334155' }
-    }
+    const g =
+      areaType === 'hallway' || areaType === 'cloakroom'
+        ? 'other'
+        : (AREA_GROUP[areaType] ?? 'other')
+    return MODERN_PALETTE[g]
   }
-  // blueprint
-  return {
-    fill: 'rgba(191, 219, 254, 0.38)',
-    stroke: '#3b82f6',
-    labelColor: '#1d4ed8',
-  }
+  return { fill: 'rgba(191, 219, 254, 0.38)', stroke: '#3b82f6', labelColor: '#1d4ed8' }
 }
 
 export const SheetView = memo(function SheetView({

@@ -1,5 +1,5 @@
 import { boxCorners, normAngle, polyArea, polyBox } from './geometry'
-import type { AreaObj, BoardDoc, BoardObj, Box, RawEl, Vec } from './types'
+import type { AreaObj, BoardDoc, BoardObj, Box, RawEl, SheetObj, Vec } from './types'
 
 /** 通用对象操作（与业务无关）。都返回新文档；没有变化时返回原文档。 */
 
@@ -83,17 +83,6 @@ export function updateObject<T extends BoardObj>(
 
 export const MIN_AREA = 16
 
-/** 调整区域范围（最小 16 × 16） */
-export function resizeArea(doc: BoardDoc, id: string, box: Box): BoardDoc {
-  return updateObject<AreaObj>(doc, id, (o) => ({
-    ...o,
-    x: box.x,
-    y: box.y,
-    w: Math.max(MIN_AREA, box.w),
-    h: Math.max(MIN_AREA, box.h),
-  }))
-}
-
 /** 区域轮廓：多边形区域取顶点，旧的矩形区域取四个角 */
 export const areaPoly = (a: Pick<AreaObj, 'x' | 'y' | 'w' | 'h' | 'poly'>): Vec[] =>
   a.poly && a.poly.length >= 3 ? a.poly : boxCorners(a)
@@ -135,12 +124,14 @@ export const symbolsOf = (doc: BoardDoc) =>
   doc.objects.filter((o): o is Extract<BoardObj, { kind: 'symbol' }> => o.kind === 'symbol')
 export const areasOf = (doc: BoardDoc) => doc.objects.filter((o): o is AreaObj => o.kind === 'area')
 
-/** 中心点所在的图纸（取最上面一张） */
-export function sheetAt(doc: BoardDoc, x: number, y: number) {
-  const sheets = sheetsOf(doc)
+/** 在已筛好的图纸列表里找中心点所在的图纸（取最上面一张），避免循环内重复扫 doc.objects */
+export function sheetAtIn(sheets: readonly SheetObj[], x: number, y: number) {
   for (let i = sheets.length - 1; i >= 0; i--) {
     const s = sheets[i]
     if (x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h) return s
   }
   return null
 }
+
+/** 中心点所在的图纸（取最上面一张） */
+export const sheetAt = (doc: BoardDoc, x: number, y: number) => sheetAtIn(sheetsOf(doc), x, y)

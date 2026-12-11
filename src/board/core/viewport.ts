@@ -11,10 +11,6 @@ export const toScene = (v: Viewport, sx: number, sy: number): Vec => ({
   x: sx / v.zoom - v.scrollX,
   y: sy / v.zoom - v.scrollY,
 })
-export const toScreen = (v: Viewport, x: number, y: number): Vec => ({
-  x: (x + v.scrollX) * v.zoom,
-  y: (y + v.scrollY) * v.zoom,
-})
 
 /** 以屏幕点 (sx, sy) 为中心缩放：该点下的场景位置不变 */
 export function zoomAt(v: Viewport, sx: number, sy: number, zoom: number): Viewport {
@@ -70,8 +66,3 @@ export function lerpViewport(a: Viewport, b: Viewport, t: number, size: Size): V
   const cy = ca.y + (cb.y - ca.y) * t
   return { zoom: z, scrollX: size.w / 2 / z - cx, scrollY: size.h / 2 / z - cy }
 }
-
-export const sameViewport = (a: Viewport, b: Viewport) =>
-  Math.abs(a.zoom - b.zoom) < 1e-6 &&
-  Math.abs(a.scrollX - b.scrollX) < 0.01 &&
-  Math.abs(a.scrollY - b.scrollY) < 0.01

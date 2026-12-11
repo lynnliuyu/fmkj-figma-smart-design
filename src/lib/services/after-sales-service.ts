@@ -1,5 +1,3 @@
-import { APIError, ValidationError } from 'payload'
-
 import { relId } from '@/lib/access'
 import {
   isServiceBilling,
@@ -19,6 +17,15 @@ import { deviceTypeOf } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
 import { loadProjectDocs, type ProjectDocsData } from '@/lib/project-docs'
 import type { User } from '@/payload-types'
+
+import {
+  deleteDocById,
+  parseShanghaiDay,
+  round2,
+  serviceFailure,
+  trimText,
+  updateDocStatus,
+} from './service-helpers'
 
 /** 售后维保业务规则（网页 Server Action 与打印页共用）。 */
 export type AfterSalesResult<T = object> =
@@ -54,24 +61,11 @@ export type ServiceRecordView = {
   createdAt: string
 }
 
-function failure(error: unknown, fallback: string) {
-  if (error instanceof ValidationError) return '有字段未通过校验，请检查后重试'
-  if (error instanceof APIError && error.status < 500) return error.message
-  const code = (error as { status?: number })?.status
-  if (code === 403) return '没有权限修改这个项目的维保记录'
-  if (code === 404) return '记录不存在或已被删除'
-  console.error('[after-sales]', fallback, error)
-  return fallback
-}
-
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
-/** 只有日期的字段按上海中午存储，避免跨时区显示成前一天 */
-const dayToIso = (day: string) => new Date(`${day}T12:00:00+08:00`).toISOString()
-const validDay = (v: unknown) =>
-  typeof v === 'string' &&
-  DAY_RE.test(v) &&
-  !Number.isNaN(new Date(`${v}T12:00:00+08:00`).getTime())
-const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+const failure = (error: unknown, fallback: string) =>
+  serviceFailure('after-sales', error, fallback, {
+    forbidden: '没有权限修改这个项目的维保记录',
+    notFound: '记录不存在或已被删除',
+  })
 
 /** 校验并整理表单输入（只接受白名单字段）；配置备份只能由系统生成 */
 export function normalizeServiceInput(
@@ -81,9 +75,10 @@ export function normalizeServiceInput(
   const fieldErrors: Record<string, string> = {}
   if (!isServiceRecordType(input.type) || (input.type === 'backup' && !opts.allowBackup))
     fieldErrors.type = '请选择记录类型'
-  const title = text(input.title, 120)
+  const title = trimText(input.title, 120)
   if (!title) fieldErrors.title = '请填写摘要'
-  if (!validDay(input.serviceDate)) fieldErrors.serviceDate = '请选择服务日期'
+  const serviceDateIso = parseShanghaiDay(input.serviceDate)
+  if (!serviceDateIso) fieldErrors.serviceDate = '请选择服务日期'
   const status: ServiceRecordStatus = isServiceRecordStatus(input.status) ? input.status : 'done'
   const billing: ServiceBilling = isServiceBilling(input.billing) ? input.billing : 'warranty'
   let fee: number | null = null
@@ -91,24 +86,25 @@ export function normalizeServiceInput(
     const n = typeof input.fee === 'string' ? Number(input.fee) : input.fee
     if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 10_000_000)
       fieldErrors.fee = '请填写有效的收费金额'
-    else fee = Math.round(n * 100) / 100
+    else fee = round2(n)
   }
   const nextVisit = input.nextVisitAt ? String(input.nextVisitAt) : ''
-  if (nextVisit && !validDay(nextVisit)) fieldErrors.nextVisitAt = '回访日期无效'
+  const nextVisitIso = nextVisit ? parseShanghaiDay(nextVisit) : null
+  if (nextVisit && !nextVisitIso) fieldErrors.nextVisitAt = '回访日期无效'
   if (Object.keys(fieldErrors).length) return { ok: false as const, fieldErrors }
   return {
     ok: true as const,
     data: {
       type: input.type as ServiceRecordType,
       title,
-      serviceDate: dayToIso(input.serviceDate),
+      serviceDate: serviceDateIso!,
       status,
-      detail: text(input.detail, 2000) || null,
-      devices: text(input.devices, 500) || null,
+      detail: trimText(input.detail, 2000) || null,
+      devices: trimText(input.devices, 500) || null,
       billing,
       fee,
-      technician: text(input.technician, 40) || null,
-      nextVisitAt: nextVisit ? dayToIso(nextVisit) : null,
+      technician: trimText(input.technician, 40) || null,
+      nextVisitAt: nextVisitIso,
     },
   }
 }
@@ -201,9 +197,7 @@ export async function loadAfterSales(user: User, projectId: string) {
       repairs: list.filter((r) => r.type === 'repair' || r.type === 'remote').length,
       replacements: list.filter((r) => r.type === 'replacement').length,
       open: list.filter((r) => r.status !== 'done').length,
-      paidTotal:
-        Math.round(list.reduce((s, r) => s + (r.billing === 'paid' ? (r.fee ?? 0) : 0), 0) * 100) /
-        100,
+      paidTotal: round2(list.reduce((s, r) => s + (r.billing === 'paid' ? (r.fee ?? 0) : 0), 0)),
     },
   }
 }
@@ -281,32 +275,13 @@ export async function setServiceRecordStatus(
   status: string,
 ): Promise<AfterSalesResult> {
   if (!isServiceRecordStatus(status)) return { ok: false, error: '状态无效' }
-  try {
-    const payload = await getPayloadClient()
-    await payload.update({
-      collection: 'service-records',
-      id,
-      data: { status },
-      user,
-      overrideAccess: false,
-      depth: 0,
-      select: { status: true },
-    })
-    return { ok: true }
-  } catch (error) {
-    return { ok: false, error: failure(error, '更新失败，请稍后重试') }
-  }
+  return updateDocStatus('service-records', user, id, status, (e) =>
+    failure(e, '更新失败，请稍后重试'),
+  )
 }
 
-export async function deleteServiceRecord(user: User, id: string): Promise<AfterSalesResult> {
-  try {
-    const payload = await getPayloadClient()
-    await payload.delete({ collection: 'service-records', id, user, overrideAccess: false })
-    return { ok: true }
-  } catch (error) {
-    return { ok: false, error: failure(error, '删除失败，请稍后重试') }
-  }
-}
+export const deleteServiceRecord = (user: User, id: string): Promise<AfterSalesResult> =>
+  deleteDocById('service-records', user, id, (e) => failure(e, '删除失败，请稍后重试'))
 
 /** 由已读取的项目文档数据生成全屋设备台账（按房间排列，房间外的设备排在最后） */
 export function snapshotFromDocs(d: ProjectDocsData): ServiceSnapshot {
@@ -368,7 +343,7 @@ export async function createConfigBackup(
         project: projectId,
         type: 'backup',
         title: `配置备份 · ${snapshot.totals.devices} 台设备 / ${snapshot.totals.rooms} 个空间`,
-        serviceDate: dayToIso(today),
+        serviceDate: parseShanghaiDay(today)!,
         status: 'done',
         billing: 'free',
         detail: snapshot.quote

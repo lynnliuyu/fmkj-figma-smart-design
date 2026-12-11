@@ -62,7 +62,6 @@ export function PlanPage({
   const maxGroups = Math.floor(avail / groupRow)
   const groups = s.groups.length > maxGroups ? s.groups.slice(0, maxGroups - 1) : s.groups
   const hidden = s.groups.length - groups.length
-  const legend = true
   const planH = first ? 514 : 586
   return (
     <Slide ctx={ctx} no={no} total={total} name={`02 住宅平面 · ${s.sheet.name}`}>
@@ -101,13 +100,11 @@ export function PlanPage({
               />
             </div>
           </PlanCard>
-          {legend ? (
-            <PlanLegend
-              points={s.points}
-              variant="inline"
-              className="doc-body max-h-[40px] overflow-hidden text-doc-ink"
-            />
-          ) : null}
+          <PlanLegend
+            points={s.points}
+            variant="inline"
+            className="doc-body max-h-[40px] overflow-hidden text-doc-ink"
+          />
           <p className="doc-body text-[13px] leading-[1.4] text-doc-muted">
             设备图标与右侧清单、报价条目对应。示意图不表示布线路由、准确尺寸或电气回路；尺寸与安装条件以现场复核为准。
           </p>

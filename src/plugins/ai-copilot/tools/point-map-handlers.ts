@@ -14,7 +14,6 @@ import { DEVICE_TYPES } from '@/lib/device-types'
 import { canEditProject } from '@/lib/project-access'
 import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
 import { getPayloadClient } from '@/lib/payload'
-import { pointMapRevision, withPointMapWrite } from '@/lib/point-map-write'
 import {
   applyPointEdits,
   summarizePointMap,
@@ -23,8 +22,14 @@ import {
 } from '@/lib/point-map-edit'
 import { analyzeScene, type SceneFile, type StoredScene } from '@/lib/point-scene'
 
-import { refreshContextProject, type AiToolHandler, type ToolContext } from './context'
+import type { AiToolHandler, ToolContext } from './context'
 import { resolveMcpSheet } from './mcp-floor-plan'
+import {
+  findUserProject,
+  resolveProjectId,
+  savePointMapAndRefresh,
+  toolError,
+} from './tool-helpers'
 
 const pointMapSpec = {
   deviceTypes: DEVICE_TYPES.map(({ value, name }) => ({ value, name })),
@@ -56,11 +61,6 @@ const MAX_BYTES = 190 * 1024
 /** 与 data/route.ts 一致：内嵌图片（data:）必须先上传媒体库，小图上限 24KB。 */
 const MAX_INLINE = 24 * 1024
 
-const projectIdOf = (args: Record<string, unknown>, ctx: ToolContext) => {
-  const fromArgs = typeof args.projectId === 'string' ? args.projectId.trim() : ''
-  return fromArgs || ctx.projectId
-}
-
 type LoadedProject = {
   payload: Awaited<ReturnType<typeof getPayloadClient>>
   project: {
@@ -78,7 +78,7 @@ async function loadProject(
   args: Record<string, unknown>,
   ctx: ToolContext,
 ): Promise<{ ok: true; data: LoadedProject } | { ok: false; error: string; summary: string }> {
-  const projectId = projectIdOf(args, ctx)
+  const projectId = resolveProjectId(args, ctx)
   if (!projectId)
     return {
       ok: false,
@@ -87,23 +87,13 @@ async function loadProject(
     }
 
   const payload = await getPayloadClient()
-  const project = await payload
-    .findByID({
-      collection: 'projects',
-      id: projectId,
-      depth: 0,
-      user: ctx.user,
-      overrideAccess: false,
-      select: {
-        name: true,
-        status: true,
-        owner: true,
-        collaborators: true,
-        pointMap: true,
-      },
-    })
-    .catch(() => null)
-
+  const project = await findUserProject(payload, projectId, ctx.user, {
+    name: true,
+    status: true,
+    owner: true,
+    collaborators: true,
+    pointMap: true,
+  })
   if (!project) return { ok: false, error: '项目不存在或你无权访问', summary: '项目不可用' }
   return { ok: true, data: { payload, project, projectId } }
 }
@@ -139,7 +129,7 @@ const summaryOf = (results: readonly PointMapEditResult[]) => {
 export const pointMapToolHandlers: Record<string, AiToolHandler> = {
   async list_point_map(args, ctx) {
     const loaded = await loadProject(args, ctx)
-    if (!loaded.ok) return { result: { error: loaded.error }, summary: loaded.summary }
+    if (!loaded.ok) return toolError(loaded.error, loaded.summary)
     const { payload, project, projectId } = loaded.data
     const scene = project.pointMap as Partial<StoredScene> | null
     const summary = summarizePointMap(scene)
@@ -182,13 +172,12 @@ export const pointMapToolHandlers: Record<string, AiToolHandler> = {
 
   async edit_point_map(args, ctx) {
     const loaded = await loadProject(args, ctx)
-    if (!loaded.ok) return { result: { error: loaded.error }, summary: loaded.summary }
+    if (!loaded.ok) return toolError(loaded.error, loaded.summary)
     const { payload, project, projectId } = loaded.data
 
     if (!canEditProject(project as never, ctx.user.id))
-      return { result: { error: READONLY_COLLAB_MESSAGE }, summary: '仅查看权限，无法修改' }
-    if (project.status === 'archived')
-      return { result: { error: ARCHIVED_MESSAGE }, summary: '项目已归档' }
+      return toolError(READONLY_COLLAB_MESSAGE, '仅查看权限，无法修改')
+    if (project.status === 'archived') return toolError(ARCHIVED_MESSAGE, '项目已归档')
 
     const applied = applyPointEdits(project.pointMap as never, args as unknown as PointMapEdits)
     if (!applied.changed) {
@@ -207,24 +196,20 @@ export const pointMapToolHandlers: Record<string, AiToolHandler> = {
 
     for (const file of Object.values(applied.scene.files)) {
       if (file && file.dataURL.startsWith('data:') && file.dataURL.length > MAX_INLINE)
-        return {
-          result: {
-            error: '场景里有图片还没有上传到媒体库，请先在点位图里重新保存后再试',
-            results: applied.results,
-          },
-          summary: '有内嵌图片未上传，未保存',
-        }
+        return toolError(
+          '场景里有图片还没有上传到媒体库，请先在点位图里重新保存后再试',
+          '有内嵌图片未上传，未保存',
+          { results: applied.results },
+        )
     }
 
     const bytes = Buffer.byteLength(JSON.stringify(applied.scene))
     if (bytes > MAX_BYTES)
-      return {
-        result: {
-          error: `修改后点位图 ${Math.round(bytes / 1024)}KB，超过 ${Math.round(MAX_BYTES / 1024)}KB 上限，未保存。请分批修改或拆分图纸`,
-          results: applied.results,
-        },
-        summary: '点位图过大，未保存',
-      }
+      return toolError(
+        `修改后点位图 ${Math.round(bytes / 1024)}KB，超过 ${Math.round(MAX_BYTES / 1024)}KB 上限，未保存。请分批修改或拆分图纸`,
+        '点位图过大，未保存',
+        { results: applied.results },
+      )
 
     // 托管数据库更新 JSON 时会合并对象：不再使用的图片键显式写 null（与 data/route.ts 一致）
     const oldFiles = (project.pointMap as { files?: Record<string, unknown> } | null)?.files
@@ -232,26 +217,14 @@ export const pointMapToolHandlers: Record<string, AiToolHandler> = {
     if (oldFiles && typeof oldFiles === 'object')
       for (const key of Object.keys(oldFiles)) if (!(key in filesToSave)) filesToSave[key] = null
 
-    await withPointMapWrite(
+    await savePointMapAndRefresh(
       payload,
+      ctx,
       projectId,
-      ctx.user,
-      pointMapRevision(project.pointMap),
-      (_stored, req) =>
-        payload.update({
-          collection: 'projects',
-          id: projectId,
-          data: { pointMap: { ...applied.scene, files: filesToSave } as never },
-          user: ctx.user,
-          req,
-          overrideAccess: false,
-          depth: 0,
-          select: { updatedAt: true },
-        }),
+      project.pointMap,
+      { ...applied.scene, files: filesToSave },
+      { updatedAt: true },
     )
-
-    ctx.mutated = true
-    await refreshContextProject(ctx, projectId)
 
     return {
       result: {

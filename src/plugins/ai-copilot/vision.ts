@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import { getVisionAiModels } from '@/lib/ai-vision-models'
 import { mcpFloorFilenameProject } from '@/lib/mcp-floor-media'
 import { getPayloadClient } from '@/lib/payload'
+import { extractJson } from '@/lib/vision-json'
 
 import type { TokenUsage } from './billing'
 import {
@@ -17,6 +18,41 @@ import {
 } from './channels'
 import { assertModelDestination, resolveModelEndpoint } from './model-endpoints'
 
+export { extractJson }
+export { visionScore } from './channels'
+
+/** 逐行读取 OpenAI 兼容 SSE 响应流，提取非空非 [DONE] 的 data 负载。 */
+export async function readSseData(
+  body: ReadableStream<Uint8Array>,
+  onData: (data: string) => void,
+  opts: { signal?: AbortSignal; onChunk?: () => void } = {},
+): Promise<void> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const emitLine = (line: string) => {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('data:')) return
+    const data = trimmed.replace(/^data:\s*/, '')
+    if (data && data !== '[DONE]') onData(data)
+  }
+  while (true) {
+    if (opts.signal?.aborted) {
+      await reader.cancel().catch(() => null)
+      break
+    }
+    const { done, value } = await reader.read()
+    if (done) break
+    opts.onChunk?.()
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const line of lines) emitLine(line)
+  }
+  buffer += decoder.decode()
+  if (buffer.trim()) emitLine(buffer)
+}
+
 export type VisionCallResult<T extends VisionCapableModelEntry = VisionCapableModelEntry> = {
   text: string
   usage: TokenUsage | null
@@ -25,8 +61,6 @@ export type VisionCallResult<T extends VisionCapableModelEntry = VisionCapableMo
 }
 
 const modelText = (m: VisionCapableModelEntry) => `${m.id} ${m.apiModel} ${m.name}`.toLowerCase()
-
-export { visionScore } from './channels'
 
 /** 思考链可能占满输出预算，识图必须留出足够的正文空间。 */
 export const isHeavyThinkingVisionModel = (model: VisionCapableModelEntry) =>
@@ -128,29 +162,13 @@ export async function callVision<
       : Math.min(Math.max(Math.round(firstByteMs * 0.6), 20_000), 45_000)
     const hardCapMs = Math.max(firstByteMs * 3, 180_000)
     const abortCtrl = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | null = setTimeout(
-      () =>
-        abortCtrl.abort(
-          new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
-        ),
-      firstByteMs,
-    )
-    const hardTimer = setTimeout(
-      () =>
-        abortCtrl.abort(
-          new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
-        ),
-      hardCapMs,
-    )
+    const abortTimeout = () =>
+      abortCtrl.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
+    let timer: ReturnType<typeof setTimeout> | null = setTimeout(abortTimeout, firstByteMs)
+    const hardTimer = setTimeout(abortTimeout, hardCapMs)
     const touchTimer = () => {
       if (timer) clearTimeout(timer)
-      timer = setTimeout(
-        () =>
-          abortCtrl.abort(
-            new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
-          ),
-        idleMs,
-      )
+      timer = setTimeout(abortTimeout, idleMs)
     }
     const clearTimers = () => {
       if (timer) clearTimeout(timer)
@@ -185,38 +203,23 @@ export async function callVision<
         text = messageText(json?.choices?.[0]?.message?.content)
         usage = json?.usage ?? null
       } else {
-        const reader = res.body.getReader()
-        const decoder = new TextDecoder()
-        let buffer = ''
-        const handleLine = (line: string) => {
-          const trimmed = line.trim()
-          if (!trimmed.startsWith('data:')) return
-          const data = trimmed.replace(/^data:\s*/, '')
-          if (!data || data === '[DONE]') return
-          try {
-            const chunk = JSON.parse(data) as {
-              choices?: { delta?: { content?: unknown } }[]
-              usage?: TokenUsage | null
+        await readSseData(
+          res.body,
+          (data) => {
+            try {
+              const chunk = JSON.parse(data) as {
+                choices?: { delta?: { content?: unknown } }[]
+                usage?: TokenUsage | null
+              }
+              if (chunk.usage) usage = chunk.usage
+              const piece = messageText(chunk.choices?.[0]?.delta?.content)
+              if (piece) text += piece
+            } catch {
+              // 忽略不完整的行
             }
-            if (chunk.usage) usage = chunk.usage
-            const piece = messageText(chunk.choices?.[0]?.delta?.content)
-            if (piece) text += piece
-          } catch {
-            // 忽略不完整的行
-          }
-        }
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          touchTimer()
-          buffer += decoder.decode(value, { stream: true })
-          const lines = buffer.split('\n')
-          buffer = lines.pop() ?? ''
-          for (const line of lines) handleLine(line)
-        }
-        // 最后一个分片（常是 usage）可能不带换行
-        buffer += decoder.decode()
-        if (buffer.trim()) handleLine(buffer)
+          },
+          { onChunk: touchTimer },
+        )
       }
       if (!text.trim()) {
         console.warn('[vision] empty response', model.id)
@@ -256,10 +259,6 @@ export type DrawingType = (typeof DRAWING_TYPES)[number]
 export function normalizeDrawingType(value: unknown): DrawingType | undefined {
   return DRAWING_TYPES.find((type) => type === value)
 }
-
-import { extractJson } from '@/lib/vision-json'
-
-export { extractJson }
 
 /** 压成视觉模型友好的 JPEG data URL（自动旋正、透明底转白、等比限制最长边）。 */
 export async function encodeImageForVision(

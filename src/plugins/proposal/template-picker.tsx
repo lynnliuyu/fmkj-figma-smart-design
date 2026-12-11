@@ -197,6 +197,32 @@ export function TemplatePicker({
     .map((id) => templates.find((t) => t.value === id))
     .filter((t): t is PickerTemplate => Boolean(t))
 
+  const backBtn = (label: string) => (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      onClick={() => setView('grid')}
+      icon={<ChevronLeft />}
+      label={label}
+    />
+  )
+  const chooseBtn = (
+    t: PickerTemplate,
+    opts?: { size?: 'sm'; className?: string; showLoading?: boolean },
+  ) =>
+    onSelect ? (
+      <Button
+        type="button"
+        size={opts?.size}
+        className={opts?.className}
+        isDisabled={!canChoose(t) || busy}
+        isLoading={opts?.showLoading ? busy : undefined}
+        onClick={() => void choose(t.value)}
+        label={chooseLabel(t)}
+      />
+    ) : null
+
   // 官方没有 `DialogTrigger`：触发物由调用点以 `trigger` prop 传入（两处都是 `<Button/>`）。
   // 把 onClick 合成到传入元素上，调用点无需改动，行为与旧适配层一致。
   const triggerNode = isValidElement(trigger)
@@ -295,14 +321,7 @@ export function TemplatePicker({
               {view === 'preview' && activeT ? (
                 <div className="flex min-h-0 flex-1 flex-col">
                   <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setView('grid')}
-                      icon={<ChevronLeft />}
-                      label="返回模板列表"
-                    />
+                    {backBtn('返回模板列表')}
                     <span className="text-sm font-medium">{activeT.label}</span>
                     <span className="hidden text-xs text-muted-foreground md:inline">
                       {activeT.pages ? `约 ${activeT.pages} 页 · ` : ''}
@@ -316,16 +335,7 @@ export function TemplatePicker({
                         icon={<ExternalLink />}
                         label="新窗口打开"
                       />
-                      {onSelect ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          isDisabled={!canChoose(activeT) || busy}
-                          isLoading={busy}
-                          onClick={() => void choose(activeT.value)}
-                          label={chooseLabel(activeT)}
-                        />
-                      ) : null}
+                      {chooseBtn(activeT, { size: 'sm', showLoading: true })}
                     </div>
                   </div>
                   <FramePreview
@@ -337,14 +347,7 @@ export function TemplatePicker({
               ) : view === 'compare' && compared.length ? (
                 <div className="min-h-0 flex-1 overflow-auto p-5">
                   <div className="mb-3 flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setView('grid')}
-                      icon={<ChevronLeft />}
-                      label="返回挑选"
-                    />
+                    {backBtn('返回挑选')}
                     <span className="text-xs text-muted-foreground">
                       并排对比 {compared.length} 套模板
                     </span>
@@ -401,16 +404,7 @@ export function TemplatePicker({
                               icon={<Eye />}
                               label="预览样张"
                             />
-                            {onSelect ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                className="w-full"
-                                isDisabled={!canChoose(t) || busy}
-                                onClick={() => void choose(t.value)}
-                                label={chooseLabel(t)}
-                              />
-                            ) : null}
+                            {chooseBtn(t, { size: 'sm', className: 'w-full' })}
                           </td>
                         ))}
                       </tr>
@@ -564,15 +558,7 @@ export function TemplatePicker({
                           icon={<Eye />}
                           label="预览"
                         />
-                        {onSelect ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            isDisabled={!canChoose(activeT) || busy}
-                            onClick={() => void choose(activeT.value)}
-                            label={chooseLabel(activeT)}
-                          />
-                        ) : null}
+                        {chooseBtn(activeT, { size: 'sm' })}
                       </div>
                     ) : null}
                   </div>
@@ -598,34 +584,26 @@ export function TemplatePicker({
                           </p>
                         </div>
                         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
-                          <div className="col-span-2">
-                            <dt className="text-muted-foreground">适合什么客户</dt>
-                            <dd className="mt-0.5 font-medium">{activeT.audience}</dd>
-                          </div>
-                          <div className="col-span-2">
-                            <dt className="text-muted-foreground">什么时候用</dt>
-                            <dd className="mt-0.5 font-medium">{activeT.occasion}</dd>
-                          </div>
-                          <div>
-                            <dt className="text-muted-foreground">版式</dt>
-                            <dd className="mt-0.5">{activeT.frameworkLabel}</dd>
-                          </div>
-                          <div>
-                            <dt className="text-muted-foreground">页数</dt>
-                            <dd className="mt-0.5 tabular-nums">
-                              {activeT.pages ? `约 ${activeT.pages} 页` : '随项目变化'}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-muted-foreground">封面</dt>
-                            <dd className="mt-0.5">{activeT.coverStyle}</dd>
-                          </div>
-                          <div>
-                            <dt className="text-muted-foreground">价格</dt>
-                            <dd className="mt-0.5">
-                              {activeT.priceShown ? '含预算与明细' : '不含价格'}
-                            </dd>
-                          </div>
+                          {(
+                            [
+                              ['适合什么客户', activeT.audience, 'col-span-2', 'font-medium'],
+                              ['什么时候用', activeT.occasion, 'col-span-2', 'font-medium'],
+                              ['版式', activeT.frameworkLabel],
+                              [
+                                '页数',
+                                activeT.pages ? `约 ${activeT.pages} 页` : '随项目变化',
+                                undefined,
+                                'tabular-nums',
+                              ],
+                              ['封面', activeT.coverStyle],
+                              ['价格', activeT.priceShown ? '含预算与明细' : '不含价格'],
+                            ] as const
+                          ).map(([label, val, wrap, ddClass]) => (
+                            <div key={label} className={wrap}>
+                              <dt className="text-muted-foreground">{label}</dt>
+                              <dd className={cn('mt-0.5', ddClass)}>{val}</dd>
+                            </div>
+                          ))}
                         </dl>
                         {activeT.sections.length ? (
                           <div>
@@ -662,16 +640,7 @@ export function TemplatePicker({
                           icon={<Eye />}
                           label="预览样张"
                         />
-                        {onSelect ? (
-                          <Button
-                            type="button"
-                            className="flex-1"
-                            isDisabled={!canChoose(activeT) || busy}
-                            isLoading={busy}
-                            onClick={() => void choose(activeT.value)}
-                            label={chooseLabel(activeT)}
-                          />
-                        ) : null}
+                        {chooseBtn(activeT, { className: 'flex-1', showLoading: true })}
                       </div>
                     </aside>
                   ) : null}

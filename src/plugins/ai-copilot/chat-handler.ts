@@ -410,12 +410,14 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
       }
       // 看图、工具调用与深度推理期间每 8 秒发一次心跳，防止小程序、移动网络或反向代理空闲断开
       const heartbeat = setInterval(() => send({ type: 'ping' }), 8000)
-      send({
-        type: 'meta',
-        conversationId,
-        modelId: activeModel.id,
-        modelName: displayModelLabel(activeModel),
-      })
+      const emitMeta = () =>
+        send({
+          type: 'meta',
+          conversationId,
+          modelId: activeModel.id,
+          modelName: displayModelLabel(activeModel),
+        })
+      emitMeta()
 
       const ledger = new UsageLedger()
       const toolLog: ToolLogEntry[] = []
@@ -563,12 +565,7 @@ export async function handleAiChat(request: Request, user: User): Promise<Respon
             })
             if (candidate.id !== activeModel.id) {
               activeModel = candidate
-              send({
-                type: 'meta',
-                conversationId,
-                modelId: activeModel.id,
-                modelName: displayModelLabel(activeModel),
-              })
+              emitMeta()
               send({
                 type: 'status',
                 text: `原模型暂时不可用，已自动切换到 ${shortName(activeModel)}`,
