@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import sharp from 'sharp'
-import { APIError, type Payload } from 'payload'
+import { APIError, type Payload, type PayloadRequest } from 'payload'
 
 import { decodeScene, encodeDoc } from '@/board/packs/smart-home/codec'
 import type { autoGenerateSheetPoints } from '@/board/packs/smart-home/ops'
@@ -31,6 +31,7 @@ import {
 import { getPayloadClient } from '@/lib/payload'
 import { canEditProject } from '@/lib/project-access'
 import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
+import { withProjectLock } from '@/lib/project-lock'
 import {
   buildSheetElements,
   compactScene,
@@ -791,6 +792,13 @@ async function runPipelineFromStep(opts: {
       })
 
       let step2Budget: SmartPointsVisionBudget | null = null
+      let createdQuoteId: string | null = null
+      let projectUpdatedWithoutTx = false
+      let originalProjectSnapshot: {
+        pointMap: unknown
+        defaultProducts: unknown
+        finalQuote: unknown
+      } | null = null
       try {
         const projectDoc = (await payload.findByID({
           collection: 'projects',
@@ -798,13 +806,25 @@ async function runPipelineFromStep(opts: {
           depth: 0,
           user,
           overrideAccess: false,
-          select: { name: true, platform: true, pointMap: true, defaultProducts: true },
+          select: {
+            name: true,
+            platform: true,
+            pointMap: true,
+            defaultProducts: true,
+            finalQuote: true,
+          },
         })) as {
           id: string
           name: string
           platform?: string | null
           pointMap?: unknown
           defaultProducts?: unknown
+          finalQuote?: unknown
+        }
+        originalProjectSnapshot = {
+          pointMap: projectDoc.pointMap,
+          defaultProducts: projectDoc.defaultProducts,
+          finalQuote: projectDoc.finalQuote ?? null,
         }
         const { inspected, isStandardized } = inspectExpressFloorplanState(projectDoc.pointMap)
         if (!inspected.hasSheet || !isStandardized || !inspected.sheet) {
@@ -878,45 +898,91 @@ async function runPipelineFromStep(opts: {
           selectionTier: plan.selectionTier,
         })
 
-        step2Budget?.assertRemaining()
-        const createdQuote = (await payload.create({
-          collection: 'quotes',
-          data: {
-            title: draft.title,
-            project: projectId,
-            status: 'draft',
-            items: draft.items as never,
-            fees: [],
-            discount: 0,
-            notes: draft.notes,
-          },
-          user,
-          overrideAccess: false,
-          depth: 0,
-        })) as { id: string }
+        const persistStep2 = async (req?: Pick<PayloadRequest, 'transactionID'>) => {
+          step2Budget?.assertRemaining()
+          const createdQuote = (await payload.create({
+            collection: 'quotes',
+            data: {
+              title: draft.title,
+              project: projectId,
+              status: 'draft',
+              items: draft.items as never,
+              fees: [],
+              discount: 0,
+              notes: draft.notes,
+            },
+            user,
+            overrideAccess: false,
+            depth: 0,
+            ...(req ? { req } : {}),
+          })) as { id: string }
 
-        currentMeta = {
-          ...currentMeta,
-          quoteId: String(createdQuote.id),
-          pendingSelectionCount: draft.pendingSelectionCount,
-          steps: { ...currentMeta.steps, pointsAndQuote: 'completed' },
-          updatedAt: new Date().toISOString(),
+          const quoteId = String(createdQuote.id)
+          if (!req) createdQuoteId = quoteId
+          // 创建草稿报价后立即复查总预算，超时则由事务回滚或无事务兜底删除草稿
+          step2Budget?.assertRemaining()
+
+          const nextMeta: PersistedExpressRun = {
+            ...currentMeta,
+            quoteId,
+            pendingSelectionCount: draft.pendingSelectionCount,
+            steps: { ...currentMeta.steps, pointsAndQuote: 'completed' },
+            updatedAt: new Date().toISOString(),
+          }
+          const persistedPointMap = writeExpressRunMetaToScene(nextPointMapRaw, nextMeta)
+          step2Budget?.assertRemaining()
+
+          await payload.update({
+            collection: 'projects',
+            id: projectId,
+            data: {
+              pointMap: persistedPointMap as never,
+              defaultProducts: defaults as never,
+              finalQuote: quoteId,
+            } as never,
+            user,
+            overrideAccess: false,
+            depth: 0,
+            ...(req ? { req } : {}),
+          })
+          if (!req) projectUpdatedWithoutTx = true
+          // 事务提交前最终复查总预算，确保最后一步写超同样完整回滚
+          step2Budget?.assertRemaining()
+          return nextMeta
         }
-        const persistedPointMap = writeExpressRunMetaToScene(nextPointMapRaw, currentMeta)
-        step2Budget?.assertRemaining()
-        await payload.update({
-          collection: 'projects',
-          id: projectId,
-          data: {
-            pointMap: persistedPointMap as never,
-            defaultProducts: defaults as never,
-            finalQuote: String(createdQuote.id),
-          } as never,
-          user,
-          overrideAccess: false,
-          depth: 0,
-        })
+
+        const hasTransaction = typeof payload.db?.beginTransaction === 'function'
+        currentMeta = hasTransaction
+          ? await withProjectLock(payload, projectId, (req) => persistStep2(req))
+          : await persistStep2()
       } catch (error) {
+        // 无事务/内存替身兜底：若草稿报价或项目在超时/失败前已落盘，立即撤回确保 0 残留
+        if (projectUpdatedWithoutTx && originalProjectSnapshot) {
+          await payload
+            .update({
+              collection: 'projects',
+              id: projectId,
+              data: {
+                pointMap: originalProjectSnapshot.pointMap as never,
+                defaultProducts: originalProjectSnapshot.defaultProducts as never,
+                finalQuote: originalProjectSnapshot.finalQuote as never,
+              } as never,
+              user,
+              overrideAccess: false,
+              depth: 0,
+            })
+            .catch(() => undefined)
+        }
+        if (createdQuoteId && typeof payload.delete === 'function') {
+          await payload
+            .delete({
+              collection: 'quotes',
+              id: createdQuoteId,
+              overrideAccess: true,
+              depth: 0,
+            })
+            .catch(() => undefined)
+        }
         const accessErr = toAccessErrorResponse(error)
         if (accessErr) return accessErr
         const stepRefund =
