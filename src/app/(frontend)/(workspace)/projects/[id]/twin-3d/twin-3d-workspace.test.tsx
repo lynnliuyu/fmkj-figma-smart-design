@@ -550,4 +550,132 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
       document.body.querySelector('dialog[open] [data-slot="twin3d-confirm-standardize"]'),
     ).not.toBeNull()
   })
+
+  it('3D 生成与规范复刻弹窗遇到 401 时在红字下方提供「去重新登录」按钮并携带安全相对路径 (#472)', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    window.history.replaceState({}, '', '/projects/proj-401/twin-3d')
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: '登录已过期，请重新登录' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    act(() => {
+      root.render(
+        React.createElement(Twin3dWorkspace, {
+          projectId: 'proj-401',
+          projectName: '401 重登测试项目',
+          readOnly: false,
+          archived: false,
+          pluginEnabled: true,
+          initialPayload: null,
+          sheetPreview: {
+            hasSheet: true,
+            isStandardized: true,
+            sheetId: 'sh-401',
+            sheetName: '标准底图',
+            imageUrl: '/api/media/file/std.png',
+            areaCount: 3,
+            pointCount: 8,
+            areaNames: ['客厅', '主卧'],
+          },
+          generateCost: 80,
+          standardizeCost: 2,
+          initialCredits: 200,
+        }),
+      )
+    })
+
+    const openBtn = host.querySelector<HTMLButtonElement>('[data-slot="twin3d-generate-button"]')!
+    act(() => openBtn.click())
+
+    const confirmBtn = document.body.querySelector<HTMLButtonElement>(
+      'dialog[open] [data-slot="twin3d-confirm-generate"]',
+    )!
+    await act(async () => {
+      confirmBtn.click()
+      await Promise.resolve()
+    })
+
+    const errBox = document.body.querySelector('dialog[open] [data-slot="twin3d-generate-error"]')!
+    expect(errBox.textContent).toContain('登录已过期')
+    const relogin = errBox.querySelector<HTMLAnchorElement>('[data-slot="auth-relogin-button"]')!
+    expect(relogin).not.toBeNull()
+    expect(relogin.textContent).toContain('去重新登录')
+    expect(relogin.getAttribute('href')).toBe('/login?from=%2Fprojects%2Fproj-401%2Ftwin-3d')
+
+    // 非 401（如 502）不展示重登按钮
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: '上游服务暂不可用' }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    await act(async () => {
+      confirmBtn.click()
+      await Promise.resolve()
+    })
+    const errBox502 = document.body.querySelector(
+      'dialog[open] [data-slot="twin3d-generate-error"]',
+    )!
+    expect(errBox502.textContent).toContain('上游服务暂不可用')
+    expect(errBox502.querySelector('[data-slot="auth-relogin-button"]')).toBeNull()
+
+    // 3D 页内的「规范复刻」弹窗遇到 401 同样展示「去重新登录」按钮
+    act(() => root.unmount())
+    root = createRoot(host)
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: '登录已过期，请重新登录' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    act(() => {
+      root.render(
+        React.createElement(Twin3dWorkspace, {
+          projectId: 'proj-401',
+          projectName: '401 复刻重登测试项目',
+          readOnly: false,
+          archived: false,
+          pluginEnabled: true,
+          initialPayload: null,
+          sheetPreview: {
+            hasSheet: true,
+            isStandardized: false,
+            sheetId: 'sh-401-raw',
+            sheetName: '未复刻底图',
+            imageUrl: '/api/media/file/raw.png',
+            areaCount: 2,
+            pointCount: 4,
+            areaNames: ['客厅'],
+          },
+          generateCost: 80,
+          standardizeCost: 2,
+          initialCredits: 200,
+        }),
+      )
+    })
+
+    const stdOpenBtn = host.querySelector<HTMLButtonElement>(
+      '[data-slot="twin3d-standardize-button"]',
+    )!
+    act(() => stdOpenBtn.click())
+    const stdConfirmBtn = document.body.querySelector<HTMLButtonElement>(
+      'dialog[open] [data-slot="twin3d-confirm-standardize"]',
+    )!
+    await act(async () => {
+      stdConfirmBtn.click()
+      await Promise.resolve()
+    })
+
+    const stdErr = document.body.querySelector(
+      'dialog[open] [data-slot="twin3d-standardize-error"]',
+    )!
+    expect(stdErr.textContent).toContain('登录已过期')
+    const stdRelogin = stdErr.querySelector<HTMLAnchorElement>('[data-slot="auth-relogin-button"]')!
+    expect(stdRelogin).not.toBeNull()
+    expect(stdRelogin.getAttribute('href')).toBe('/login?from=%2Fprojects%2Fproj-401%2Ftwin-3d')
+  })
 })

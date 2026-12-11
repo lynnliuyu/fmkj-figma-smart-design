@@ -10,10 +10,12 @@ import { pointScopeLabel, type PointScope } from '@/lib/point-scopes'
 import type { SmartPointAnnotationMode } from '@/lib/point-map-smart-vision-core'
 import { yuan } from './editor-panels'
 import { AiStyleDialog } from './ai-style-dialog'
+import { ModalErrorAlert } from './auth-expired-alert'
 import type { Dispatch, SetStateAction } from 'react'
 import type { BoardSnapshot, ProjectQuoteSummary } from './editor-model'
 
 type Props = {
+  projectId: string
   renaming: { id: string; name: string } | null
   setRenaming: Dispatch<SetStateAction<{ id: string; name: string } | null>>
   renameSheet: (sheetId: string, name: string) => void
@@ -45,12 +47,14 @@ type Props = {
   smartGenerating: boolean
   smartGenStage: string | null
   smartGenError: string | null
+  smartGenAuthExpired?: boolean
   runAutoGeneratePoints: () => Promise<void>
   standardizeConfirmSheetId: string | null
   standardizing: boolean
   setStandardizeConfirmSheetId: Dispatch<SetStateAction<string | null>>
   standardizeCost: number
   standardizeError: string | null
+  standardizeAuthExpired?: boolean
   runStandardize: () => Promise<void>
   aiStyleOpen: boolean
   setAiStyleOpen: Dispatch<SetStateAction<boolean>>
@@ -59,6 +63,7 @@ type Props = {
 }
 
 export function PointMapDialogs({
+  projectId,
   renaming,
   setRenaming,
   renameSheet,
@@ -90,12 +95,14 @@ export function PointMapDialogs({
   smartGenerating,
   smartGenStage,
   smartGenError,
+  smartGenAuthExpired = false,
   runAutoGeneratePoints,
   standardizeConfirmSheetId,
   standardizing,
   setStandardizeConfirmSheetId,
   standardizeCost,
   standardizeError,
+  standardizeAuthExpired = false,
   runStandardize,
   aiStyleOpen,
   setAiStyleOpen,
@@ -448,12 +455,12 @@ export function PointMapDialogs({
                 ) : null}
 
                 {smartGenError ? (
-                  <p
-                    data-slot="point-map-smart-gen-error"
-                    className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive"
-                  >
-                    {smartGenError}
-                  </p>
+                  <ModalErrorAlert
+                    dataSlot="point-map-smart-gen-error"
+                    message={smartGenError}
+                    requiresRelogin={smartGenAuthExpired}
+                    fallbackPath={`/projects/${projectId}/point-map`}
+                  />
                 ) : null}
               </div>
             </LayoutContent>
@@ -543,12 +550,12 @@ export function PointMapDialogs({
                 ) : null}
 
                 {standardizeError ? (
-                  <p
-                    data-slot="point-map-standardize-error"
-                    className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive"
-                  >
-                    {standardizeError}
-                  </p>
+                  <ModalErrorAlert
+                    dataSlot="point-map-standardize-error"
+                    message={standardizeError}
+                    requiresRelogin={standardizeAuthExpired}
+                    fallbackPath={`/projects/${projectId}/point-map`}
+                  />
                 ) : null}
               </div>
             </LayoutContent>

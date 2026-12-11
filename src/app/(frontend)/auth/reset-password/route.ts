@@ -1,4 +1,5 @@
 import { appAuth } from '@/lib/app-auth'
+import { withDirectResponseCookies } from '@/lib/mp/response-cookies'
 import { authRateLimit } from '@/lib/rate-limit'
 import { verifyAndConsumeEmailOtp } from '@/lib/email-otp'
 import { getPayloadClient } from '@/lib/payload'
@@ -57,6 +58,16 @@ export async function POST(request: Request) {
     depth: 0,
   })
 
-  await appAuth.login(email, password)
-  return Response.json({ ok: true })
+  const loginRes = await withDirectResponseCookies(() => appAuth.login(email, password))
+  if (!loginRes.ok) {
+    return Response.json(
+      { error: loginRes.error },
+      { status: loginRes.status ?? 500, headers: { 'Cache-Control': 'private, no-store' } },
+    )
+  }
+  const resHeaders = new Headers({ 'Cache-Control': 'private, no-store' })
+  for (const setCookie of loginRes.setCookies ?? []) {
+    resHeaders.append('Set-Cookie', setCookie)
+  }
+  return Response.json({ ok: true }, { headers: resHeaders })
 }

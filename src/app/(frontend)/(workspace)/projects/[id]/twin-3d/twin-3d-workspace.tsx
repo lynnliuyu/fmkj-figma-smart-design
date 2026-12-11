@@ -30,6 +30,7 @@ import { useToast } from '@astryxdesign/core/Toast'
 import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/Twin3dIframeHost'
 import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Twin3dEmptyState } from './twin-3d-empty-state'
+import { ModalErrorAlert } from '../point-map/auth-expired-alert'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
 import { deviceTypeOf } from '@/lib/device-types'
 import {
@@ -98,9 +99,11 @@ export function Twin3dWorkspace({
   const [confirmMode, setConfirmMode] = useState<'create' | 'regenerate'>('create')
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState<string | null>(null)
+  const [generateAuthExpired, setGenerateAuthExpired] = useState(false)
   const [standardizeOpen, setStandardizeOpen] = useState(false)
   const [standardizing, setStandardizing] = useState(false)
   const [standardizeError, setStandardizeError] = useState<string | null>(null)
+  const [standardizeAuthExpired, setStandardizeAuthExpired] = useState(false)
   const [capturing, setCapturing] = useState(false)
   const [iframeReady, setIframeReady] = useState(false)
   const [lastSnapshot, setLastSnapshot] = useState<SavedSnapshotInfo | null>(null)
@@ -163,6 +166,7 @@ export function Twin3dWorkspace({
   const openStandardizeConfirm = () => {
     if (readOnly || generating || standardizing || !preview.hasSheet) return
     setStandardizeError(null)
+    setStandardizeAuthExpired(false)
     setStandardizeOpen(true)
   }
 
@@ -171,6 +175,7 @@ export function Twin3dWorkspace({
     standardizingRef.current = true
     setStandardizing(true)
     setStandardizeError(null)
+    setStandardizeAuthExpired(false)
     try {
       const res = await fetch(`/api/projects/${projectId}/point-map/standardize`, {
         method: 'POST',
@@ -191,7 +196,10 @@ export function Twin3dWorkspace({
         if (typeof json?.currentBalance === 'number') {
           setCredits(json.currentBalance)
         }
-        const errMsg = json?.error || '底图规范复刻失败，请稍后重试'
+        const expired = res.status === 401
+        setStandardizeAuthExpired(expired)
+        const errMsg =
+          json?.error || (expired ? '登录已过期，请重新登录' : '底图规范复刻失败，请稍后重试')
         setStandardizeError(errMsg)
         showToast({ body: errMsg, type: 'error' })
         return
@@ -232,6 +240,7 @@ export function Twin3dWorkspace({
     }
     setConfirmMode(mode)
     setGenerateError(null)
+    setGenerateAuthExpired(false)
     setConfirmOpen(true)
   }
 
@@ -245,6 +254,7 @@ export function Twin3dWorkspace({
     generatingRef.current = true
     setGenerating(true)
     setGenerateError(null)
+    setGenerateAuthExpired(false)
     try {
       const res = await fetch(`/api/projects/${projectId}/twin-3d/generate`, {
         method: 'POST',
@@ -265,11 +275,15 @@ export function Twin3dWorkspace({
         if (typeof json?.currentBalance === 'number') {
           setCredits(json.currentBalance)
         }
-        const errMsg = json?.error || '生成 3D 空间失败，请稍后重试'
+        const expired = res.status === 401
+        setGenerateAuthExpired(expired)
+        const errMsg =
+          json?.error || (expired ? '登录已过期，请重新登录' : '生成 3D 空间失败，请稍后重试')
         if (json?.code === FLOORPLAN_NOT_STANDARDIZED_CODE) {
           setPreview((prev) => ({ ...prev, isStandardized: false }))
           setConfirmOpen(false)
           setStandardizeError(null)
+          setStandardizeAuthExpired(false)
           setStandardizeOpen(true)
         }
         setGenerateError(errMsg)
@@ -421,13 +435,13 @@ export function Twin3dWorkspace({
               ) : null}
 
               {generateError ? (
-                <div
-                  data-slot="twin3d-generate-error"
-                  role="alert"
-                  className="rounded-xl border border-destructive/40 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive"
-                >
-                  {generateError}
-                </div>
+                <ModalErrorAlert
+                  dataSlot="twin3d-generate-error"
+                  message={generateError}
+                  requiresRelogin={generateAuthExpired}
+                  fallbackPath={`/projects/${projectId}/twin-3d`}
+                  className="rounded-xl px-3.5 py-2.5"
+                />
               ) : null}
 
               {generating ? (
@@ -532,13 +546,14 @@ export function Twin3dWorkspace({
               </div>
 
               {standardizeError ? (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-                >
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                  <span>{standardizeError}</span>
-                </div>
+                <ModalErrorAlert
+                  dataSlot="twin3d-standardize-error"
+                  message={standardizeError}
+                  requiresRelogin={standardizeAuthExpired}
+                  fallbackPath={`/projects/${projectId}/twin-3d`}
+                  showIcon
+                  className="border-destructive/40 bg-destructive/10"
+                />
               ) : null}
 
               {standardizing ? (
