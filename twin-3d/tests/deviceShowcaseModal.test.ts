@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { DEMO_FLOOR_PLANS } from '../src/demos';
@@ -277,5 +279,29 @@ describe('DeviceShowcaseModal state resolution & 3D studio stage lifecycle (#437
     ctrl.dispose();
     expect(mockRenderer.dispose).toHaveBeenCalledTimes(1);
     expect(mockRenderer.forceContextLoss).toHaveBeenCalledTimes(1);
+  });
+
+  it('aligns deviceShowcase.css with Apple Liquid Glass optics, fallbacks, reduced-motion, and #444 layout guardrails (#449)', () => {
+    const cssPath = path.resolve(process.cwd(), 'src/viewer/deviceShowcase.css');
+    const css = fs.readFileSync(cssPath, 'utf8');
+
+    // Apple Liquid Glass frosted optics & specular rim highlight
+    expect(css).toContain('backdrop-filter: blur(26px) saturate(185%)');
+    expect(css).toContain('-webkit-backdrop-filter: blur(26px) saturate(185%)');
+    expect(css).toContain('.dsm-card::before');
+    expect(css).toContain('mask-composite: exclude');
+    expect(css).toContain('-webkit-mask-composite: xor');
+
+    // Graceful degradation + reduced motion + daylight theme contrast
+    expect(css).toContain('@supports not ((backdrop-filter: blur(1px))');
+    expect(css).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(css).toContain('.theme-sunny .dsm-card');
+    expect(css).toContain('.theme-mist .dsm-card');
+
+    // Preserve #444 non-blocking compact geometry & mobile bottom drawer bounds
+    expect(css).toContain('width: 284px;');
+    expect(css).toContain('left: 254px;');
+    expect(css).toContain('top: 68px;');
+    expect(css).toContain('max-height: 38vh;');
   });
 });

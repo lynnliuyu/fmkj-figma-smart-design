@@ -167,11 +167,12 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
   return (
     <aside
       ref={cardRef}
-      className={`dsm-card${dragPos ? ' is-dragged' : ''}`}
+      className={`dsm-card dsm-liquid-glass${dragPos ? ' is-dragged' : ''}`}
       role="dialog"
       aria-modal="false"
       aria-label={`${snapshot.roomNameZh} ${snapshot.titleZh} 3D 特写`}
       data-slot="device-showcase-modal"
+      data-surface="liquid-glass"
       data-device-key={snapshot.key}
       data-device-asset={snapshot.assetId}
       data-device-active={snapshot.active ? 'true' : 'false'}
