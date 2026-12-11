@@ -476,19 +476,19 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     {
       id: 'car_bay_1',
       assetId: 'car_sedan',
-      label: '1号位新能源轿跑 · 冰川银白',
+      label: '1号位新能源轿跑 · 珍珠哑白',
       roomId: 'villa_garage',
       size: { width: 1920, depth: 4820, height: 1440 },
-      params: { bodyColor: '#dde3ec', chargePortSide: 'left' },
+      params: { bodyColor: '#e4e0d8', chargePortSide: 'left' },
       placement: { mode: 'world', position: [2050, 15950], rotationDeg: 180 },
     },
     {
       id: 'car_bay_2',
       assetId: 'car_sedan',
-      label: '2号位新能源轿跑 · 星曜深灰',
+      label: '2号位新能源轿跑 · 深钛灰',
       roomId: 'villa_garage',
       size: { width: 1920, depth: 4820, height: 1440 },
-      params: { bodyColor: '#3a4454', chargePortSide: 'right' },
+      params: { bodyColor: '#4c5059', chargePortSide: 'right' },
       placement: { mode: 'world', position: [5150, 15950], rotationDeg: 180 },
     },
     {

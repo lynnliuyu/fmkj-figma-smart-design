@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import {
+  createArchitecturalPolishController,
+  type ArchitecturalPolishController,
+} from './architecturalPolish';
+import {
   GLB_ASSET_OVERRIDES,
   isGlbUrlCached,
   loadNormalizedGlbAsset,
@@ -168,6 +172,8 @@ export interface VehiclePhysicalDoorwayStatus {
 export interface BuiltThreeFloorPlan {
   root: THREE.Group;
   architecture: ArchitectureBuildResult;
+  /** 全屋建筑渲染质变层：墙脚地面微 AO + 家具/车辆合批接触阴影（+1 drawCall）+ 墙顶极细剖切轮廓线（+1 drawCall） */
+  architecturalPolish: ArchitecturalPolishController;
   itemGroups: Map<string, { group: THREE.Group; resolved: ResolvedItem }>;
   /** 根据当前被剖切的墙体集合，自动隐藏高处墙面件避免空中悬浮 */
   syncCutawayWallAttachments: (cutWallIds: Set<string>, cutHeightMm: number) => void;
@@ -315,16 +321,16 @@ const CABINET_ASSET_IDS = new Set([
 ]);
 
 function fixtureKelvinToHex(kelvin: number): number {
-  if (kelvin <= 2900) return 0xffcc88;
-  if (kelvin <= 3900) return 0xffe8c6;
-  return 0xf7fafc;
+  if (kelvin <= 2900) return 0xffcf92;
+  if (kelvin <= 3900) return 0xffe6c2;
+  return 0xf7f6f2;
 }
 
 function embeddedStripKelvinToHex(kelvin: number): number {
-  if (kelvin <= 2850) return 0xffab4c;
-  if (kelvin <= 3350) return 0xffc06a;
-  if (kelvin <= 4000) return 0xffdca4;
-  return 0xeef6ff;
+  if (kelvin <= 2850) return 0xffb866;
+  if (kelvin <= 3350) return 0xffcb82;
+  if (kelvin <= 4000) return 0xffe1b4;
+  return 0xf1f5f9;
 }
 
 /** 按品类将全量资产归入三大材质体系：设备/卫浴/灯具(分品类专属质感) / 柜体(分区高通透) / 软装家居(分品类独立材质) */
@@ -1058,6 +1064,10 @@ export function buildThreeFloorPlan(
 
   root.add(itemsRoot);
 
+  // 全屋墙脚地面微 AO + 家具/车辆合批接触阴影 + 墙顶极细剖切轮廓线（仅增 +2 静态 Draw Calls）
+  const architecturalPolish = createArchitecturalPolishController(compiled, architecture, 'night');
+  root.add(architecturalPolish.root);
+
   const layerState = {
     architecture: true,
     furniture: true,
@@ -1313,6 +1323,7 @@ export function buildThreeFloorPlan(
   return {
     root,
     architecture,
+    architecturalPolish,
     itemGroups,
     syncCutawayWallAttachments(cutWallIds, cutHeightMm) {
       clearSettledBatch();
@@ -1721,6 +1732,7 @@ export function buildThreeFloorPlan(
         const nextWorldX = baseX - inwardX * nextShiftOut;
         const nextWorldZ = baseZ - inwardZ * nextShiftOut;
         holder.position.set(nextWorldX, baseY, nextWorldZ);
+        architecturalPolish.syncVehicleShadow(v.itemId, nextWorldX, nextWorldZ, rot, holder.visible);
 
         // 更新该车的实时 3D 门洞净空体积占用与到位状态（严格基于 carWorldBox ∩ doorwayVolumeBox）
         let inDoorway = false;
@@ -1797,6 +1809,7 @@ export function buildThreeFloorPlan(
     disposeDynamicMaterials() {
       sceneDisposed = true;
       clearSettledBatch();
+      architecturalPolish.dispose();
       for (const entry of fixtureDiffusers) {
         entry.material.dispose();
       }

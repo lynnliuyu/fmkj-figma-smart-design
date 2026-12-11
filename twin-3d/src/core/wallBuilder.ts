@@ -1177,7 +1177,7 @@ function buildOpeningFixture(
     doorLeaf.userData = { ...selectMeta };
     pivot.add(doorLeaf);
 
-    // 极简普通室内门横执手（围绕门扇实心体中心 leafCenterZ 对称安装，无智能锁块）
+    // 极简普通室内门拉丝香槟金属横执手（围绕门扇实心体中心 leafCenterZ 对称安装，无智能锁块）
     const handleGroup = new THREE.Group();
     handleGroup.name = 'interior_lever_handle';
     const latchX = dirFromHinge * (leafWidth - 72);
@@ -1185,15 +1185,15 @@ function buildOpeningFixture(
     for (const sideSign of [-1, 1] as const) {
       handleGroup.add(
         makeCylinderPart({
-          radiusTop: 22,
-          radiusBottom: 22,
+          radiusTop: 20,
+          radiusBottom: 20,
           height: 7,
           radialSegments: 8,
           rotX: Math.PI / 2,
           x: latchX,
           y: handleY,
           z: leafCenterZ + sideSign * (leafDepth / 2 + 3.5),
-          role: 'sanitaryMetal',
+          role: 'lightingMetal',
           materials,
           edges: false,
           castShadow: false,
@@ -1201,15 +1201,15 @@ function buildOpeningFixture(
       );
       handleGroup.add(
         makeCylinderPart({
-          radiusTop: 7,
-          radiusBottom: 7,
+          radiusTop: 6.5,
+          radiusBottom: 6.5,
           height: 16,
           radialSegments: 6,
           rotX: Math.PI / 2,
           x: latchX,
           y: handleY,
           z: leafCenterZ + sideSign * (leafDepth / 2 + 12),
-          role: 'sanitaryMetal',
+          role: 'lightingMetal',
           materials,
           edges: false,
           castShadow: false,
@@ -1218,12 +1218,12 @@ function buildOpeningFixture(
       handleGroup.add(
         makeBoxPart({
           w: 112,
-          h: 13,
-          d: 11,
+          h: 11,
+          d: 10,
           x: latchX - dirFromHinge * 42,
           y: handleY,
           z: leafCenterZ + sideSign * (leafDepth / 2 + 23),
-          role: 'sanitaryMetal',
+          role: 'lightingMetal',
           materials,
           edges: false,
           castShadow: false,
@@ -1456,7 +1456,7 @@ export function buildEntryDoorWithSmartLockAssembly(
     doorLeaf.userData = { ...selectMeta };
     pivot.add(doorLeaf);
 
-    // 装甲门双侧竖向极细金属嵌线与防撬锁边压条（围绕 leafCenterZ 对称并合批）
+    // 装甲门双侧竖向极细拉丝香槟金嵌线与防撬锁边压条（围绕 leafCenterZ 对称并合批）
     const trimGroup = new THREE.Group();
     trimGroup.name = 'entry_leaf_trim';
     for (const offset of [leafWidth - 132, 84]) {
@@ -1468,7 +1468,7 @@ export function buildEntryDoorWithSmartLockAssembly(
           x: dirFromHinge * offset,
           y: leafCenterY,
           z: leafCenterZ,
-          role: 'windowFrame',
+          role: 'lightingMetal',
           materials,
           edges: false,
           castShadow: false,
@@ -1485,7 +1485,7 @@ export function buildEntryDoorWithSmartLockAssembly(
         x: dirFromHinge * (leafWidth - 3),
         y: leafCenterY,
         z: leafCenterZ,
-        role: 'windowFrame',
+        role: 'lightingMetal',
         materials,
         edges: false,
         castShadow: false,

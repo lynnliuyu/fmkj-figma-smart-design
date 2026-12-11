@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyWallFootMicroAoShader } from './architecturalPolish';
 import type { StudioTheme, WhiteMaterialRole, WhiteModelMaterials } from './types';
 
 interface ThemePalette {
@@ -54,229 +55,221 @@ interface ThemePalette {
 }
 
 /**
- * 建筑渲染级全屋独立品类材质体系（每类资产均拥有专属配色、肌理与 PBR 质感，不再一池混用）：
- * 1. 建筑地面 & 台基 (floor / floorWood / floorWet / baseboard / plinth)：
- *    100% 实心三区精装 PBR 地板（900×1800mm 暖灰大板柔光岩板 / 45° 暖橡木鱼骨拼 / 400×400mm 深雾灰哑光石砖）
- * 2. 墙体与门扇 (wall)：纤薄中性磨砂烟熏玻璃，门墙完全统一
- * 3. 窗框双色区分 (windowFrame / windowFrameUtility)：客卧落地窗香槟古铜铝 vs 厨卫功能窗哑光枪灰铝
- * 4. 吸顶灯 / 餐厅吊灯 (lightingMetal / lightingDiffuser)：拉丝香槟暖金 + 按房间独立亮灭色温柔光灯罩
- * 5. 卫浴洁具 (sanitaryCeramic / sanitaryMetal)：高光亮釉白瓷 + 镜面铂镍亮银五金
- * 6. 冰箱 / 洗烘 / 油烟机 / 电视 / 空调：各自独立钛银 / 雾银 / 枪灰 / 黑曜镜面 / 瓷白材质
- * 7. 卧室床品体系 (bedFrame / bedLinens / bedThrowMaster / bedThrowGuest)：
- *    暖亚麻灰驼床架 + 棉麻奶白床品 + 主卧焦糖驼盖毯 vs 次卧灰雾鼠尾草绿盖毯
- * 8. 客厅软装与台面 (sofaFabric / sofaPillow / rugFabric / stoneCounter / woodLight / woodWalnut / plant)：
- *    羊羔绒米白沙发 + 赤陶杏抱枕 + 程序化编织地毯 + 雪花白洞石岩板台面 + 白橡木 + 浅胡桃木 + 鼠尾草绿植
- * 9. 分区高通透柜体 (cabinet / cabinetKitchen / cabinetWardrobe / cabinetWood)：
- *    玄关暖灰 / 厨柜冷岩灰 / 衣柜暖雾杏 / 电视&浴室柜烟熏胡桃（22%~28% 透明不挡视野）
+ * 「暖石灰建筑雕塑 · Architectural Maquette」统一通用材质体系（方案 A 旗舰重构）：
+ * 1. 六区实心建筑地坪全收束进同一暖石灰 / 深钛炭灰单色族（彻底告别偏黄鱼骨木纹与红棕柚木），
+ *    仅以微明度阶差（±4%–9%）与极细低对比建筑拼缝 / 线性压纹优雅区分空间，恒保持 transparent=false, opacity=1, depthWrite=true；
+ * 2. 门体与窗框收束为极简哑光曜石深钛灰装甲门（doorEntry）+ 同色族哑光中深暖钛灰隐形门（doorInterior）+ 拉丝香槟金极细饰件（lightingMetal）；
+ * 3. 全屋软装、柜体与洁具统一在素雅暖白瓷 / 雾面暖灰织物 / 烟熏灰玻璃 / 哑光深钛金属 / 淡灰鼠尾草绿植的雕塑色板内，浑然一体绝不撞色。
  */
 const PALETTES: Record<StudioTheme, ThemePalette> = {
   night: {
-    wallSolid: 0x9c9ea4,
-    wallGlass: 0x3b404a,
-    wallSheen: 0x7c8696,
-    floor: 0x625d56,
-    floorWood: 0x7a624c,
-    floorWet: 0x4c515a,
-    floorGarage: 0x484b52,
-    floorDeck: 0x866142,
-    floorPorch: 0x52565d,
-    plinth: 0x1e2024,
-    baseboard: 0x353330,
-    // 窗框：落地/飘窗深烟熏钛灰铝 vs 厨卫功能窗浅阳极银铝
-    windowFrame: 0x363a40,
-    windowFrameUtility: 0x626770,
-    // 门体与门套专属实心材质（与墙体及透视玻璃墙形成高辨识度分层）
-    doorEntry: 0x22262f,
-    doorInterior: 0x8f745c,
-    // 灯具 / 卫浴 / 冰箱 / 家电（压低暗夜反射底色，仅受暖光照射处温润显形）
-    lightingMetal: 0x867d73,
-    lightingDiffuser: 0xbbb8b2,
-    sanitaryCeramic: 0x989c9e,
-    sanitaryMetal: 0x8c939c,
-    fridgeBody: 0x6e7178,
-    fridgeTrim: 0x3a3d42,
-    applianceMist: 0x2e343e,
-    applianceGunmetal: 0x1d2128,
-    // 床品：深邃夜态降反光，被床头 2700K 暖光灯槽照亮处才显层次
-    bedFrame: 0x54514f,
-    bedLinens: 0x8e8b85,
-    bedThrowMaster: 0x625055,
-    bedThrowGuest: 0x4b5f5b,
-    // 客厅：压暗未照亮处沙发/岩板/原木，消除关灯后自发亮感
-    sofaFabric: 0x84827d,
-    sofaPillow: 0x525e4e,
-    rugFabric: 0x4d4f54,
-    stoneCounter: 0x8c8a85,
-    woodLight: 0x766d62,
-    woodWalnut: 0x47403b,
-    // 分区高通透柜体（深邃烟熏玻璃感，无灰雾）
-    cabinet: 0x4a4c52,
-    cabinetKitchen: 0x424a54,
-    cabinetWardrobe: 0x57535c,
-    cabinetWood: 0x4c4845,
-    cabinetAccent: 0x393b40,
-    furniture: 0x7a7976,
-    furnitureSoft: 0x82807c,
-    furnitureAccent: 0x4e5054,
-    plant: 0x4c614b,
-    device: 0x2a303a,
-    deviceAccent: 0x14171c,
-    metal: 0x6d7580,
-    windowGlass: 0x14161a,
-    mep: 0x282e38,
-    edge: 0xdbe2ee,
+    wallSolid: 0xa29e98,
+    wallGlass: 0x3b3e45,
+    wallSheen: 0x8e95a1,
+    // 6 类建筑雕塑单色族地板（微明度阶差 ±5%–9%，彻底去黄去红棕，夜态仍远高于旧版死黑基线）
+    floor: 0x696661, // 客餐公区：大板暖石灰
+    floorWood: 0x625f59, // 卧室/书房：柔雾中浅暖灰直条压纹
+    floorWet: 0x56575a, // 厨卫湿区：深一阶雾面岩灰
+    floorGarage: 0x47484c, // 车库：深暖炭灰密封环氧 + 极细浅钛灰标线
+    floorDeck: 0x4f4e4b, // 露台：深暖炭灰长条建筑甲板（告别红棕柚木）
+    floorPorch: 0x545350, // 门廊：毛面暖岩灰铺装
+    plinth: 0x1d1e21,
+    baseboard: 0x32312f,
+    // 窗框：极窄深钛炭灰铝框 vs 功能窗浅钛灰铝框
+    windowFrame: 0x33353a,
+    windowFrameUtility: 0x5d6067,
+    // 门体实心材质（与墙体清晰分层，告别突兀棕色木门）
+    doorEntry: 0x27282b, // 极简哑光曜石深钛灰装甲门
+    doorInterior: 0x4d4b48, // 同色族哑光中深暖钛灰极窄隐形门
+    // 灯具 / 五金香槟金 / 卫浴暖白瓷 / 烟熏家电
+    lightingMetal: 0xbba584, // 拉丝暖香槟金（门框细线/执手/灯具金属）
+    lightingDiffuser: 0xc2beb6,
+    sanitaryCeramic: 0x9c9a95,
+    sanitaryMetal: 0x92969c,
+    fridgeBody: 0x63666d,
+    fridgeTrim: 0x32353b,
+    applianceMist: 0x33373f,
+    applianceGunmetal: 0x1e2127,
+    // 床品：暖石灰雕塑织物体系（暗夜克制反光，开灯后 2700K 暖光呈现丝绒明暗层次）
+    bedFrame: 0x52504d,
+    bedLinens: 0x908d87,
+    bedThrowMaster: 0x66615a,
+    bedThrowGuest: 0x595e5c,
+    // 客厅软装与台面：雾面暖灰织物 + 暖石灰岩板 + 烟熏灰木
+    sofaFabric: 0x87847e,
+    sofaPillow: 0x625f58,
+    rugFabric: 0x504f4c,
+    stoneCounter: 0x8e8b85,
+    woodLight: 0x736f68,
+    woodWalnut: 0x4b4844,
+    // 柜体：同色族烟熏灰与暖雾灰
+    cabinet: 0x4b4c50,
+    cabinetKitchen: 0x45484e,
+    cabinetWardrobe: 0x565452,
+    cabinetWood: 0x4d4a46,
+    cabinetAccent: 0x38393e,
+    furniture: 0x7c7974,
+    furnitureSoft: 0x84817b,
+    furnitureAccent: 0x545350,
+    plant: 0x4f5c4e,
+    device: 0x2c3038,
+    deviceAccent: 0x15171c,
+    metal: 0x73767d,
+    windowGlass: 0x15171b,
+    mep: 0x2a2f38,
+    edge: 0xe2d8c8,
     edgeOpacity: 0.06,
   },
   mist: {
-    wallSolid: 0xdcdde0,
-    wallGlass: 0xb5b7bc,
-    wallSheen: 0xf7f8fa,
-    floor: 0xb6b2aa,
-    floorWood: 0xb09679,
-    floorWet: 0x868c94,
-    floorGarage: 0x7f838a,
-    floorDeck: 0xa67c56,
-    floorPorch: 0x7a7e85,
-    plinth: 0x47494d,
-    baseboard: 0x636362,
-    windowFrame: 0x545960,
-    windowFrameUtility: 0x9aa0a8,
-    doorEntry: 0x3b3532,
-    doorInterior: 0x9b8068,
-    lightingMetal: 0xc3bab0,
-    lightingDiffuser: 0xf4f3f0,
-    sanitaryCeramic: 0xf6f8f7,
-    sanitaryMetal: 0xd0d6de,
-    fridgeBody: 0xc2c5c8,
-    fridgeTrim: 0x666a70,
-    applianceMist: 0xd5dde4,
-    applianceGunmetal: 0x636a74,
-    bedFrame: 0x9e9b99,
-    bedLinens: 0xf5f4f1,
-    bedThrowMaster: 0xa68f95,
-    bedThrowGuest: 0x86a29c,
-    sofaFabric: 0xe7e6e2,
-    sofaPillow: 0x94a48e,
-    rugFabric: 0x95979b,
-    stoneCounter: 0xebeae6,
-    woodLight: 0xc8beb0,
-    woodWalnut: 0x7d746d,
-    cabinet: 0x8e9094,
-    cabinetKitchen: 0x848f9b,
-    cabinetWardrobe: 0xa19ca6,
-    cabinetWood: 0x8b8682,
-    cabinetAccent: 0x76787d,
-    furniture: 0xd0cfcc,
-    furnitureSoft: 0xd9d8d5,
-    furnitureAccent: 0x8c8d91,
-    plant: 0x839f81,
-    device: 0xf3f4f2,
-    deviceAccent: 0x24272c,
-    metal: 0xbec2c8,
-    windowGlass: 0x2b2e33,
-    mep: 0xf4f5f3,
+    wallSolid: 0xe0ddd6,
+    wallGlass: 0xb9b8b3,
+    wallSheen: 0xf8f6f2,
+    floor: 0xc2beb6,
+    floorWood: 0xb9b4ab,
+    floorWet: 0xa9a9a8,
+    floorGarage: 0x8d8d8d,
+    floorDeck: 0x95928c,
+    floorPorch: 0x9d9992,
+    plinth: 0x46474a,
+    baseboard: 0x62605d,
+    windowFrame: 0x494b50,
+    windowFrameUtility: 0x8f9298,
+    doorEntry: 0x34363c,
+    doorInterior: 0x787570,
+    lightingMetal: 0xcab698,
+    lightingDiffuser: 0xf5f3ee,
+    sanitaryCeramic: 0xf6f5f1,
+    sanitaryMetal: 0xcfd2d6,
+    fridgeBody: 0xb9bcc0,
+    fridgeTrim: 0x5c5f65,
+    applianceMist: 0xcfd3d8,
+    applianceGunmetal: 0x585c63,
+    bedFrame: 0x9c9892,
+    bedLinens: 0xf4f1eb,
+    bedThrowMaster: 0xaea89e,
+    bedThrowGuest: 0x9ca29f,
+    sofaFabric: 0xe6e3dc,
+    sofaPillow: 0xa7a298,
+    rugFabric: 0x9a9791,
+    stoneCounter: 0xebe8e1,
+    woodLight: 0xc4beb4,
+    woodWalnut: 0x7a756e,
+    cabinet: 0x8d8c89,
+    cabinetKitchen: 0x85888e,
+    cabinetWardrobe: 0x9d9993,
+    cabinetWood: 0x8b867f,
+    cabinetAccent: 0x747476,
+    furniture: 0xd0cdc6,
+    furnitureSoft: 0xd9d6cf,
+    furnitureAccent: 0x8d8a85,
+    plant: 0x7c8c7a,
+    device: 0xebeae6,
+    deviceAccent: 0x24262b,
+    metal: 0xbabcc0,
+    windowGlass: 0x2a2c30,
+    mep: 0xedece8,
     edge: 0xffffff,
     edgeOpacity: 0.14,
   },
   sunny: {
-    wallSolid: 0xe3e4e6,
-    wallGlass: 0xc2c4c8,
-    wallSheen: 0xffffff,
-    floor: 0xc9c4bb,
-    floorWood: 0xc2a482,
-    floorWet: 0x969ba3,
-    floorGarage: 0x8f949c,
-    floorDeck: 0xb88b61,
-    floorPorch: 0x898d94,
-    plinth: 0x515358,
-    baseboard: 0x6e6d6b,
-    windowFrame: 0x52575e,
-    windowFrameUtility: 0xa0a6ae,
-    doorEntry: 0x363230,
-    doorInterior: 0xa3876e,
-    lightingMetal: 0xc7beb4,
-    lightingDiffuser: 0xf7f6f3,
-    sanitaryCeramic: 0xf9fbfa,
-    sanitaryMetal: 0xd6dce4,
-    fridgeBody: 0xc8cbcf,
-    fridgeTrim: 0x6b6f75,
-    applianceMist: 0xdbe3ea,
-    applianceGunmetal: 0x686f79,
-    bedFrame: 0xa5a2a0,
-    bedLinens: 0xf8f7f4,
-    bedThrowMaster: 0xad969c,
-    bedThrowGuest: 0x8da9a3,
-    sofaFabric: 0xecebe7,
-    sofaPillow: 0x9aa994,
-    rugFabric: 0x9d9fa3,
-    stoneCounter: 0xf0efeb,
-    woodLight: 0xcec4b6,
-    woodWalnut: 0x847b74,
-    cabinet: 0x989a9e,
-    cabinetKitchen: 0x8e99a5,
-    cabinetWardrobe: 0xaba6b0,
-    cabinetWood: 0x948f8b,
-    cabinetAccent: 0x808287,
-    furniture: 0xd3d2cf,
-    furnitureSoft: 0xdddcd9,
-    furnitureAccent: 0x939498,
-    plant: 0x88a486,
-    device: 0x3b424d,
-    deviceAccent: 0x1a1e24,
-    metal: 0xa6aeb8,
-    windowGlass: 0x2d3036,
-    mep: 0x38404b,
+    wallSolid: 0xe9e5dd,
+    wallGlass: 0xc6c4be,
+    wallSheen: 0xfffdf9,
+    floor: 0xd1cdc5,
+    floorWood: 0xc7c2b9,
+    floorWet: 0xb8b7b6,
+    floorGarage: 0x9b9b9a,
+    floorDeck: 0xa4a19b,
+    floorPorch: 0xada9a2,
+    plinth: 0x4f5053,
+    baseboard: 0x6b6965,
+    windowFrame: 0x47494e,
+    windowFrameUtility: 0x94979d,
+    doorEntry: 0x37393f,
+    doorInterior: 0x817e78,
+    lightingMetal: 0xcfbba0,
+    lightingDiffuser: 0xf8f6f1,
+    sanitaryCeramic: 0xf9f8f4,
+    sanitaryMetal: 0xd5d8dc,
+    fridgeBody: 0xc1c4c8,
+    fridgeTrim: 0x62656b,
+    applianceMist: 0xd5d9de,
+    applianceGunmetal: 0x5f636b,
+    bedFrame: 0xa5a09a,
+    bedLinens: 0xf8f5ef,
+    bedThrowMaster: 0xb6b0a6,
+    bedThrowGuest: 0xa4aaa7,
+    sofaFabric: 0xedeae3,
+    sofaPillow: 0xaea99f,
+    rugFabric: 0xa29f99,
+    stoneCounter: 0xf1eee7,
+    woodLight: 0xccc6bc,
+    woodWalnut: 0x827d75,
+    cabinet: 0x969592,
+    cabinetKitchen: 0x8e9197,
+    cabinetWardrobe: 0xa6a29c,
+    cabinetWood: 0x948f88,
+    cabinetAccent: 0x7e7e80,
+    furniture: 0xd6d3cc,
+    furnitureSoft: 0xdfdcd5,
+    furnitureAccent: 0x94918c,
+    plant: 0x81917f,
+    device: 0x3b4048,
+    deviceAccent: 0x1a1d22,
+    metal: 0xa7aaaf,
+    windowGlass: 0x2c2e33,
+    mep: 0x383e47,
     edge: 0xffffff,
     edgeOpacity: 0.14,
   },
   sunset: {
-    wallSolid: 0xd8d0c7,
-    wallGlass: 0xb9aba0,
+    wallSolid: 0xdcd3c8,
+    wallGlass: 0xbaaea2,
     wallSheen: 0xfff0dc,
-    floor: 0xc4b5a2,
-    floorWood: 0xc49c74,
-    floorWet: 0x8e867e,
-    floorGarage: 0x7e7a76,
-    floorDeck: 0xae7b4f,
-    floorPorch: 0x7d7874,
-    plinth: 0x292421,
-    baseboard: 0x4e4742,
-    windowFrame: 0x4d4a49,
-    windowFrameUtility: 0x888787,
-    doorEntry: 0x3d332e,
-    doorInterior: 0x96795f,
-    lightingMetal: 0xc4b5a2,
-    lightingDiffuser: 0xf4ece0,
-    sanitaryCeramic: 0xf5f2ec,
-    sanitaryMetal: 0xcbc8c3,
-    fridgeBody: 0xbab6b2,
-    fridgeTrim: 0x595654,
-    applianceMist: 0xcfd0d2,
-    applianceGunmetal: 0x585758,
-    bedFrame: 0x978e89,
-    bedLinens: 0xf2ece4,
-    bedThrowMaster: 0xa4888d,
-    bedThrowGuest: 0x7f948c,
-    sofaFabric: 0xe3ddd5,
-    sofaPillow: 0x8c9882,
-    rugFabric: 0x8e8986,
-    stoneCounter: 0xe8e2da,
-    woodLight: 0xc4b5a2,
-    woodWalnut: 0x786c63,
-    cabinet: 0x7e7670,
-    cabinetKitchen: 0x73767a,
-    cabinetWardrobe: 0x8e8389,
-    cabinetWood: 0x7a7069,
-    cabinetAccent: 0x635d59,
-    furniture: 0xccc6bf,
-    furnitureSoft: 0xd6d0c9,
-    furnitureAccent: 0x87817d,
-    plant: 0x829477,
-    device: 0x363b44,
+    floor: 0xc5bcb0,
+    floorWood: 0xbbb1a4,
+    floorWet: 0xa7a19c,
+    floorGarage: 0x8a8682,
+    floorDeck: 0x938c84,
+    floorPorch: 0x9b948c,
+    plinth: 0x282421,
+    baseboard: 0x4c4641,
+    windowFrame: 0x464546,
+    windowFrameUtility: 0x858485,
+    doorEntry: 0x333234,
+    doorInterior: 0x746f69,
+    lightingMetal: 0xd2b994,
+    lightingDiffuser: 0xf5ede1,
+    sanitaryCeramic: 0xf5f1eb,
+    sanitaryMetal: 0xcbc7c2,
+    fridgeBody: 0xb5b2ae,
+    fridgeTrim: 0x555352,
+    applianceMist: 0xcac9ca,
+    applianceGunmetal: 0x545456,
+    bedFrame: 0x968f88,
+    bedLinens: 0xf2ece3,
+    bedThrowMaster: 0xa79e95,
+    bedThrowGuest: 0x949894,
+    sofaFabric: 0xe4ddd4,
+    sofaPillow: 0x9e978e,
+    rugFabric: 0x918c87,
+    stoneCounter: 0xe9e2d9,
+    woodLight: 0xc1b8ac,
+    woodWalnut: 0x756f68,
+    cabinet: 0x7f7973,
+    cabinetKitchen: 0x76767a,
+    cabinetWardrobe: 0x8d8680,
+    cabinetWood: 0x7b746d,
+    cabinetAccent: 0x64605c,
+    furniture: 0xcdc6be,
+    furnitureSoft: 0xd7d0c8,
+    furnitureAccent: 0x88827c,
+    plant: 0x7b8876,
+    device: 0x363a42,
     deviceAccent: 0x181a1f,
-    metal: 0xa3a5a8,
-    windowGlass: 0x2b2420,
-    mep: 0x353942,
+    metal: 0xa2a2a4,
+    windowGlass: 0x292420,
+    mep: 0x343840,
     edge: 0xffecd2,
     edgeOpacity: 0.14,
   },
@@ -528,9 +521,9 @@ function createLargeSlabStonePbrTextures(): FloorPbrTextureSet | null {
     }
   };
 
-  strokeGrout(aCtx, 'rgba(110, 102, 92, 0.46)', 2.4);
-  strokeGrout(rCtx, 'rgb(255, 255, 255)', 3.4);
-  strokeGrout(bCtx, 'rgb(84, 84, 84)', 2.8);
+  strokeGrout(aCtx, 'rgba(118, 114, 108, 0.28)', 1.8);
+  strokeGrout(rCtx, 'rgb(252, 252, 252)', 2.8);
+  strokeGrout(bCtx, 'rgb(112, 112, 112)', 2.2);
 
   return {
     map: configureFloorCanvasTexture(aCanvas, 3.6, THREE.SRGBColorSpace),
@@ -540,12 +533,12 @@ function createLargeSlabStonePbrTextures(): FloorPbrTextureSet | null {
 }
 
 /**
- * 程序化生成卧室与多功能房「45° 暖橡木 / 浅烟熏原木鱼骨拼（Herringbone / French Chevron）地板」PBR 三通道贴图：
- * - 1024×1024 覆盖 1.2m×1.2m 真实建筑尺度（4 列 × 8 行 = 32 块独立 106mm×424mm 45° 鱼骨拼原木板）
- * - 上下左右边界 100% 周期无缝衔接，每块木板独立明暗微差、沿木板 ±45° 走向的真实橡木纤维纹理与微倒角 V 型拼缝
- * - roughnessMap 配合 material.roughness=0.56，木纹顺光微润、倒角拼缝哑光收口；bumpMap 刻画木纹与拼缝凹凸
+ * 程序化生成卧室与多功能房「柔雾中浅暖石灰直条建筑压纹（Architectural Linear Embossed Plank）」PBR 三通道贴图：
+ * - 彻底取代旧版土黄 45° 人字木纹，与公区暖石灰大板同属一套暖石灰单色建筑雕塑体系；
+ * - 1024×1024 覆盖 1.8m×1.8m（8 列 225mm 宽通长建筑直条板，极低对比 ±4% 柔雾明度微差 + 发丝直条压纹拼缝）；
+ * - roughnessMap 配合 material.roughness=0.56，柔雾哑光顺纹微润，Node/Vitest 下安全返回 null。
  */
-function createHerringboneWoodPbrTextures(): FloorPbrTextureSet | null {
+function createLinearMaquettePlankPbrTextures(): FloorPbrTextureSet | null {
   const size = 1024;
   const albedoPair = makeCanvasPair(size);
   const roughPair = makeCanvasPair(size);
@@ -556,174 +549,107 @@ function createHerringboneWoodPbrTextures(): FloorPbrTextureSet | null {
   const { canvas: rCanvas, ctx: rCtx } = roughPair;
   const { canvas: bCanvas, ctx: bCtx } = bumpPair;
 
-  aCtx.fillStyle = '#e7dfd4';
+  aCtx.fillStyle = '#e7e4de';
   aCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = 'rgb(226, 226, 226)';
+  rCtx.fillStyle = 'rgb(228, 228, 228)';
   rCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = 'rgb(208, 208, 208)';
+  bCtx.fillStyle = 'rgb(212, 212, 212)';
   bCtx.fillRect(0, 0, size, size);
 
-  const cols = 4; // 2 组完整 V 型鱼骨拼，每组 600mm 宽
-  const rows = 8; // 垂直节距 150mm -> 单板垂宽 ~106mm、长度 ~424mm
-  const colW = size / cols; // 256px
-  const rowH = size / rows; // 128px
-  const plankLen = Math.SQRT2 * colW + 24;
-  const plankWidth = rowH / Math.SQRT2 + 12;
-
-  const tracePlankPath = (
-    ctx: CanvasRenderingContext2D,
-    col: number,
-    row: number
-  ) => {
-    const x0 = col * colW;
-    const x1 = x0 + colW;
-    const y0 = row * rowH;
-    const isEven = col % 2 === 0;
-    ctx.beginPath();
-    if (isEven) {
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y0 + colW);
-      ctx.lineTo(x1, y0 + colW + rowH);
-      ctx.lineTo(x0, y0 + rowH);
-    } else {
-      ctx.moveTo(x0, y0 + colW);
-      ctx.lineTo(x1, y0);
-      ctx.lineTo(x1, y0 + rowH);
-      ctx.lineTo(x0, y0 + colW + rowH);
-    }
-    ctx.closePath();
-  };
+  const cols = 8; // 225mm 宽建筑长条板
+  const colW = size / cols; // 128px
 
   for (let col = 0; col < cols; col++) {
-    const x0 = col * colW;
-    const isEven = col % 2 === 0;
-    const angle = isEven ? Math.PI / 4 : -Math.PI / 4;
+    const rand = createSeededRand(5821 + col * 389);
+    const x = col * colW;
+    const toneShift = Math.round((rand() - 0.5) * 14);
+    const rTone = Math.min(246, Math.max(214, 232 + toneShift));
+    const gTone = Math.min(244, Math.max(211, 229 + toneShift));
+    const bTone = Math.min(240, Math.max(206, 224 + Math.round(toneShift * 0.95)));
+    const roughBase = 218 + Math.round((rand() - 0.5) * 16);
+    const bumpBase = 210 + Math.round((rand() - 0.5) * 10);
 
-    // 纵向扩画 [-2 .. rows+1]，并以 canonicalRow 取模保证 y=0 与 y=1024 像素级无缝闭合
-    for (let row = -2; row <= rows + 1; row++) {
-      const canonicalRow = ((row % rows) + rows) % rows;
-      const rand = createSeededRand(5821 + col * 389 + canonicalRow * 73);
+    aCtx.save();
+    aCtx.beginPath();
+    aCtx.rect(x, 0, colW, size);
+    aCtx.clip();
 
-      const cx = x0 + colW * 0.5;
-      const cy = row * rowH + colW * 0.5 + rowH * 0.5;
+    const grad = aCtx.createLinearGradient(x, 0, x + colW, 0);
+    grad.addColorStop(0, `rgb(${rTone - 3}, ${gTone - 3}, ${bTone - 3})`);
+    grad.addColorStop(0.5, `rgb(${rTone + 2}, ${gTone + 2}, ${bTone + 2})`);
+    grad.addColorStop(1, `rgb(${rTone - 2}, ${gTone - 2}, ${bTone - 2})`);
+    aCtx.fillStyle = grad;
+    aCtx.fillRect(x, 0, colW, size);
 
-      // 每块原木板自然色差（让鱼骨拼几何节奏在全景与近景均一眼可辨）
-      const shadeShift = Math.round((rand() - 0.5) * 34);
-      const rTone = Math.min(252, Math.max(202, 235 + shadeShift));
-      const gTone = Math.min(246, Math.max(194, 228 + Math.round(shadeShift * 0.94)));
-      const bTone = Math.min(238, Math.max(182, 217 + Math.round(shadeShift * 0.86)));
+    rCtx.save();
+    rCtx.beginPath();
+    rCtx.rect(x, 0, colW, size);
+    rCtx.clip();
+    rCtx.fillStyle = `rgb(${roughBase}, ${roughBase}, ${roughBase})`;
+    rCtx.fillRect(x, 0, colW, size);
 
-      const roughBase = 212 + Math.round((rand() - 0.5) * 26); // 199..225 (~0.78..0.88)
-      const bumpBase = 208 + Math.round((rand() - 0.5) * 14);
+    bCtx.save();
+    bCtx.beginPath();
+    bCtx.rect(x, 0, colW, size);
+    bCtx.clip();
+    bCtx.fillStyle = `rgb(${bumpBase}, ${bumpBase}, ${bumpBase})`;
+    bCtx.fillRect(x, 0, colW, size);
 
-      // 1) Albedo 木板基底 + 顺纹木纤维
-      aCtx.save();
-      tracePlankPath(aCtx, col, row);
-      aCtx.clip();
-      aCtx.translate(cx, cy);
-      aCtx.rotate(angle);
-
-      const plankGrad = aCtx.createLinearGradient(-plankLen / 2, 0, plankLen / 2, 0);
-      plankGrad.addColorStop(0, `rgb(${rTone - 5}, ${gTone - 5}, ${bTone - 6})`);
-      plankGrad.addColorStop(0.5, `rgb(${rTone + 4}, ${gTone + 3}, ${bTone + 2})`);
-      plankGrad.addColorStop(1, `rgb(${rTone - 4}, ${gTone - 4}, ${bTone - 5})`);
-      aCtx.fillStyle = plankGrad;
-      aCtx.fillRect(-plankLen / 2, -plankWidth / 2, plankLen, plankWidth);
-
-      // Roughness 与 Bump 同样裁切并旋转到木板主轴
-      rCtx.save();
-      tracePlankPath(rCtx, col, row);
-      rCtx.clip();
-      rCtx.translate(cx, cy);
-      rCtx.rotate(angle);
-      rCtx.fillStyle = `rgb(${roughBase}, ${roughBase}, ${roughBase})`;
-      rCtx.fillRect(-plankLen / 2, -plankWidth / 2, plankLen, plankWidth);
-
-      bCtx.save();
-      tracePlankPath(bCtx, col, row);
-      bCtx.clip();
-      bCtx.translate(cx, cy);
-      bCtx.rotate(angle);
-      bCtx.fillStyle = `rgb(${bumpBase}, ${bumpBase}, ${bumpBase})`;
-      bCtx.fillRect(-plankLen / 2, -plankWidth / 2, plankLen, plankWidth);
-
-      // 细腻橡木年轮与纤维纹理（严格顺木板长度延伸）
-      const grainLines = 18 + Math.floor(rand() * 8);
-      for (let g = 0; g < grainLines; g++) {
-        const gy = -plankWidth * 0.46 + (g / grainLines) * (plankWidth * 0.92) + (rand() - 0.5) * 4;
-        const amp = 1.4 + rand() * 3.8;
-        const freq = 0.012 + rand() * 0.015;
-        const phase = rand() * Math.PI * 2;
-        const darkGrain = rand() > 0.28;
-        const alpha = darkGrain ? 0.07 + rand() * 0.11 : 0.045 + rand() * 0.06;
-        const lw = 0.8 + rand() * 1.9;
-
-        const drawFiber = (ctx: CanvasRenderingContext2D) => {
-          ctx.beginPath();
-          for (let lx = -plankLen / 2; lx <= plankLen / 2; lx += 24) {
-            const ly = gy + Math.sin(lx * freq + phase) * amp;
-            if (lx === -plankLen / 2) ctx.moveTo(lx, ly);
-            else ctx.lineTo(lx, ly);
-          }
-          ctx.stroke();
-        };
-
-        aCtx.strokeStyle = darkGrain
-          ? `rgba(116, 88, 62, ${alpha})`
-          : `rgba(255, 248, 236, ${alpha})`;
-        aCtx.lineWidth = lw;
-        drawFiber(aCtx);
-
-        // 木纹处柔光微变（亮丝略柔光，深导管略哑）
-        rCtx.strokeStyle = darkGrain
-          ? `rgba(242, 242, 242, ${alpha * 1.6})`
-          : `rgba(196, 196, 196, ${alpha * 1.8})`;
-        rCtx.lineWidth = lw * 1.15;
-        drawFiber(rCtx);
-
-        bCtx.strokeStyle = darkGrain
-          ? `rgba(176, 176, 176, ${alpha * 2.2})`
-          : `rgba(232, 232, 232, ${alpha * 1.6})`;
-        bCtx.lineWidth = lw;
-        drawFiber(bCtx);
-      }
-
-      // 细微橡木导管与木射线短纹
-      for (let p = 0; p < 34; p++) {
-        const px = (rand() - 0.5) * plankLen * 0.92;
-        const py = (rand() - 0.5) * plankWidth * 0.86;
-        const pw = 6 + rand() * 14;
-        aCtx.fillStyle =
-          rand() > 0.4 ? 'rgba(108, 82, 58, 0.08)' : 'rgba(255, 246, 232, 0.055)';
-        aCtx.fillRect(px, py, pw, 1.1);
-      }
-
-      aCtx.restore();
-      rCtx.restore();
-      bCtx.restore();
-
-      // 2) 极细微倒角拼缝（V-Bevel）：明确勾勒鱼骨拼每块木板的边界立体感
-      tracePlankPath(aCtx, col, row);
-      aCtx.strokeStyle = 'rgba(78, 58, 40, 0.54)';
-      aCtx.lineWidth = 2.4;
+    // 极细低对比纵向建筑压纹丝线（无黄色/橙色杂色，保留柔和建筑肌理方向感）
+    for (let g = 0; g < 14; g++) {
+      const gx = x + 6 + rand() * (colW - 12);
+      const bright = rand() > 0.45;
+      const alpha = 0.028 + rand() * 0.032;
+      aCtx.strokeStyle = bright
+        ? `rgba(255, 254, 250, ${alpha})`
+        : `rgba(124, 120, 114, ${alpha})`;
+      aCtx.lineWidth = 0.8 + rand() * 1.2;
+      aCtx.beginPath();
+      aCtx.moveTo(gx, 0);
+      aCtx.lineTo(gx, size);
       aCtx.stroke();
 
-      tracePlankPath(rCtx, col, row);
-      rCtx.strokeStyle = 'rgb(255, 255, 255)';
-      rCtx.lineWidth = 3.2;
-      rCtx.stroke();
-
-      tracePlankPath(bCtx, col, row);
-      bCtx.strokeStyle = 'rgb(74, 74, 74)';
-      bCtx.lineWidth = 3.0;
+      bCtx.strokeStyle = bright ? 'rgba(226, 226, 226, 0.2)' : 'rgba(188, 188, 188, 0.22)';
+      bCtx.lineWidth = 1.0;
+      bCtx.beginPath();
+      bCtx.moveTo(gx, 0);
+      bCtx.lineTo(gx, size);
       bCtx.stroke();
     }
+
+    // 柔和矿物雾面微粒
+    for (let i = 0; i < 180; i++) {
+      const px = x + rand() * colW;
+      const py = rand() * size;
+      aCtx.fillStyle =
+        rand() > 0.5 ? 'rgba(255, 254, 250, 0.03)' : 'rgba(116, 112, 106, 0.032)';
+      aCtx.fillRect(px, py, 1.4, 1.4);
+    }
+
+    // 错缝横向端接发丝线（每 1.8m 一道，低对比克制）
+    const endJointY = ((col * 241 + 128) % (size - 160)) + 80;
+    aCtx.fillStyle = 'rgba(118, 114, 108, 0.24)';
+    aCtx.fillRect(x, endJointY, colW, 1.6);
+    bCtx.fillStyle = 'rgb(138, 138, 138)';
+    bCtx.fillRect(x, endJointY, colW, 2.0);
+
+    aCtx.restore();
+    rCtx.restore();
+    bCtx.restore();
+
+    // 纵向建筑发丝微凹缝
+    aCtx.fillStyle = 'rgba(112, 108, 102, 0.30)';
+    aCtx.fillRect(x, 0, 1.8, size);
+    rCtx.fillStyle = 'rgb(252, 252, 252)';
+    rCtx.fillRect(x, 0, 2.4, size);
+    bCtx.fillStyle = 'rgb(104, 104, 104)';
+    bCtx.fillRect(x, 0, 2.2, size);
   }
 
   return {
-    map: configureFloorCanvasTexture(aCanvas, 1.2, THREE.SRGBColorSpace),
-    roughnessMap: configureFloorCanvasTexture(rCanvas, 1.2, THREE.NoColorSpace),
-    bumpMap: configureFloorCanvasTexture(bCanvas, 1.2, THREE.NoColorSpace),
+    map: configureFloorCanvasTexture(aCanvas, 1.8, THREE.SRGBColorSpace),
+    roughnessMap: configureFloorCanvasTexture(rCanvas, 1.8, THREE.NoColorSpace),
+    bumpMap: configureFloorCanvasTexture(bCanvas, 1.8, THREE.NoColorSpace),
   };
 }
 
@@ -852,9 +778,9 @@ function createWetStoneTilePbrTextures(): FloorPbrTextureSet | null {
     }
   };
 
-  strokeWetGrid(aCtx, 'rgba(84, 90, 98, 0.52)', 2.4);
-  strokeWetGrid(rCtx, 'rgb(255, 255, 255)', 3.2);
-  strokeWetGrid(bCtx, 'rgb(76, 76, 76)', 2.8);
+  strokeWetGrid(aCtx, 'rgba(92, 95, 100, 0.32)', 1.8);
+  strokeWetGrid(rCtx, 'rgb(252, 252, 252)', 2.8);
+  strokeWetGrid(bCtx, 'rgb(108, 108, 108)', 2.2);
 
   return {
     map: configureFloorCanvasTexture(aCanvas, 1.6, THREE.SRGBColorSpace),
@@ -959,9 +885,9 @@ function createGarageEpoxyPbrTextures(): FloorPbrTextureSet | null {
 }
 
 /**
- * 程序化生成户外露台「通长防腐柚木甲板」PBR 三通道贴图：
- * - 512×512 覆盖 1.44m×1.44m（8 条纵向 180mm 宽防腐木条 + 清晰排水缝）
- * - 严格贴合图纸 `15. Веранда` 纵向通长木甲板排布
+ * 程序化生成户外露台「深暖炭灰长条建筑甲板（Architectural Charcoal Composite Deck）」PBR 三通道贴图：
+ * - 彻底取消旧版红棕色柚木，与建筑主体暖石灰 / 深钛炭灰单色雕塑体系无缝统一；
+ * - 512×512 覆盖 1.44m×1.44m（8 条纵向 180mm 宽哑光炭灰长条板 + 克制排水细缝）。
  */
 function createOutdoorDeckPbrTextures(): FloorPbrTextureSet | null {
   const size = 512;
@@ -974,9 +900,9 @@ function createOutdoorDeckPbrTextures(): FloorPbrTextureSet | null {
   const { canvas: rCanvas, ctx: rCtx } = roughPair;
   const { canvas: bCanvas, ctx: bCtx } = bumpPair;
 
-  aCtx.fillStyle = '#e4d6c4';
+  aCtx.fillStyle = '#dad8d4';
   aCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = 'rgb(206, 206, 206)';
+  rCtx.fillStyle = 'rgb(214, 214, 214)';
   rCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = 'rgb(212, 212, 212)';
   bCtx.fillRect(0, 0, size, size);
@@ -987,18 +913,16 @@ function createOutdoorDeckPbrTextures(): FloorPbrTextureSet | null {
   for (let col = 0; col < planks; col++) {
     const rand = createSeededRand(7331 + col * 97);
     const x = col * plankW;
-    const toneShift = Math.round((rand() - 0.5) * 24);
-    const baseR = Math.min(250, Math.max(195, 232 + toneShift));
-    const baseG = Math.min(242, Math.max(182, 216 + Math.round(toneShift * 0.85)));
-    const baseB = Math.min(230, Math.max(166, 198 + Math.round(toneShift * 0.72)));
-    const rVal = 192 + Math.round((rand() - 0.5) * 24);
-    const bVal = 208 + Math.round((rand() - 0.5) * 14);
+    const toneShift = Math.round((rand() - 0.5) * 14);
+    const v = Math.min(240, Math.max(202, 222 + toneShift));
+    const rVal = 204 + Math.round((rand() - 0.5) * 18);
+    const bVal = 208 + Math.round((rand() - 0.5) * 12);
 
     aCtx.save();
     aCtx.beginPath();
     aCtx.rect(x, 0, plankW, size);
     aCtx.clip();
-    aCtx.fillStyle = `rgb(${baseR}, ${baseG}, ${baseB})`;
+    aCtx.fillStyle = `rgb(${v + 1}, ${v}, ${v - 2})`;
     aCtx.fillRect(x, 0, plankW, size);
 
     rCtx.save();
@@ -1015,45 +939,44 @@ function createOutdoorDeckPbrTextures(): FloorPbrTextureSet | null {
     bCtx.fillStyle = `rgb(${bVal}, ${bVal}, ${bVal})`;
     bCtx.fillRect(x, 0, plankW, size);
 
-    // 纵向防腐木纤维纹理（沿 Y 方向拉丝）
-    for (let g = 0; g < 18; g++) {
-      const gx = x + 3 + rand() * (plankW - 6);
-      const dark = rand() > 0.35;
+    // 极克制纵向直条拉丝肌理（纯中性暖炭灰，无红棕杂色）
+    for (let g = 0; g < 12; g++) {
+      const gx = x + 4 + rand() * (plankW - 8);
+      const dark = rand() > 0.42;
       aCtx.strokeStyle = dark
-        ? `rgba(116, 82, 52, ${0.09 + rand() * 0.11})`
-        : `rgba(255, 245, 228, ${0.06 + rand() * 0.06})`;
-      aCtx.lineWidth = 0.8 + rand() * 1.4;
+        ? `rgba(88, 86, 82, ${0.045 + rand() * 0.055})`
+        : `rgba(248, 246, 242, ${0.03 + rand() * 0.035})`;
+      aCtx.lineWidth = 0.8 + rand() * 1.1;
       aCtx.beginPath();
       aCtx.moveTo(gx, 0);
-      aCtx.quadraticCurveTo(gx + (rand() - 0.5) * 6, size * 0.5, gx + (rand() - 0.5) * 4, size);
+      aCtx.lineTo(gx, size);
       aCtx.stroke();
 
-      bCtx.strokeStyle = dark ? 'rgba(176, 176, 176, 0.32)' : 'rgba(232, 232, 232, 0.25)';
-      bCtx.lineWidth = 1.0;
+      bCtx.strokeStyle = dark ? 'rgba(182, 182, 182, 0.25)' : 'rgba(228, 228, 228, 0.2)';
+      bCtx.lineWidth = 0.9;
       bCtx.beginPath();
       bCtx.moveTo(gx, 0);
       bCtx.lineTo(gx, size);
       bCtx.stroke();
     }
 
-    // 横向错缝对接线（每 1.44m 偶发 1 处木板端接）
     const endJointY = ((col * 173 + 96) % (size - 80)) + 40;
-    aCtx.fillStyle = 'rgba(72, 48, 28, 0.45)';
-    aCtx.fillRect(x, endJointY, plankW, 2);
-    bCtx.fillStyle = 'rgb(88, 88, 88)';
-    bCtx.fillRect(x, endJointY, plankW, 2.5);
+    aCtx.fillStyle = 'rgba(72, 70, 68, 0.34)';
+    aCtx.fillRect(x, endJointY, plankW, 1.6);
+    bCtx.fillStyle = 'rgb(112, 112, 112)';
+    bCtx.fillRect(x, endJointY, plankW, 2.0);
 
     aCtx.restore();
     rCtx.restore();
     bCtx.restore();
 
-    // 纵向排水缝（清晰深凹槽）
-    aCtx.fillStyle = 'rgba(54, 36, 20, 0.72)';
-    aCtx.fillRect(x, 0, 3.2, size);
-    rCtx.fillStyle = 'rgb(255, 255, 255)';
-    rCtx.fillRect(x, 0, 3.8, size);
-    bCtx.fillStyle = 'rgb(52, 52, 52)';
-    bCtx.fillRect(x, 0, 3.8, size);
+    // 纵向精致排水凹缝
+    aCtx.fillStyle = 'rgba(56, 55, 53, 0.56)';
+    aCtx.fillRect(x, 0, 2.4, size);
+    rCtx.fillStyle = 'rgb(252, 252, 252)';
+    rCtx.fillRect(x, 0, 3.0, size);
+    bCtx.fillStyle = 'rgb(74, 74, 74)';
+    bCtx.fillRect(x, 0, 3.0, size);
   }
 
   return {
@@ -1288,7 +1211,7 @@ export function createWhiteModelMaterials(
       metalness,
     });
 
-  // 1. 建筑墙体主角材质（含 embedHero 始终启用 MeshPhysicalMaterial 呈现苹果级水晶磨砂玻璃高光与边界层次）
+  // 1. 建筑墙体主角材质（含 embedHero 始终启用 MeshPhysicalMaterial，并注入 0–220mm 墙脚微 AO 着色）
   const wallMat = new THREE.MeshPhysicalMaterial({
     color: p.wallGlass,
     roughness: 0.2,
@@ -1304,6 +1227,7 @@ export function createWhiteModelMaterials(
     side: THREE.FrontSide,
     shadowSide: THREE.DoubleSide,
   });
+  const wallFootAoUniforms = applyWallFootMicroAoShader(wallMat);
 
   // 2. 分区高通透亚克力柜体（次要材质保持轻量 MeshStandardMaterial，玻璃展柜主角启用 MeshPhysicalMaterial）
   const makeCabinetMat = (color: number, opacity: number) =>
@@ -1447,13 +1371,13 @@ export function createWhiteModelMaterials(
     metalness: 0.58,
   });
 
-  // 独立实心门体材质：深胡桃/曜石装甲入户门 + 温润哑光木饰面室内门（透视墙开启时依然保持 100% 实心）
+  // 独立实心门体材质：极简哑光曜石深钛灰装甲入户门 + 同色族哑光中深暖钛灰隐形室内门（透视墙开启时依然保持 100% 实心）
   const doorEntryMat = new THREE.MeshPhysicalMaterial({
     color: p.doorEntry,
-    roughness: 0.36,
-    metalness: 0.24,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.32,
+    roughness: 0.34,
+    metalness: 0.28,
+    clearcoat: 0.24,
+    clearcoatRoughness: 0.34,
     transparent: false,
     opacity: 1,
     depthWrite: true,
@@ -1461,8 +1385,8 @@ export function createWhiteModelMaterials(
 
   const doorInteriorMat = new THREE.MeshStandardMaterial({
     color: p.doorInterior,
-    roughness: 0.62,
-    metalness: 0.04,
+    roughness: 0.58,
+    metalness: 0.08,
     transparent: false,
     opacity: 1,
     depthWrite: true,
@@ -1471,7 +1395,7 @@ export function createWhiteModelMaterials(
   const lightingMetalMat = new THREE.MeshStandardMaterial({
     color: p.lightingMetal,
     roughness: 0.24,
-    metalness: 0.7,
+    metalness: 0.82,
   });
 
   const lightingDiffuserMat = new THREE.MeshStandardMaterial({
@@ -1557,7 +1481,7 @@ export function createWhiteModelMaterials(
   });
 
   const floorDrySet = createLargeSlabStonePbrTextures();
-  const floorWoodSet = createHerringboneWoodPbrTextures();
+  const floorWoodSet = createLinearMaquettePlankPbrTextures();
   const floorWetSet = createWetStoneTilePbrTextures();
   const floorGarageSet = createGarageEpoxyPbrTextures();
   const floorDeckSet = createOutdoorDeckPbrTextures();
@@ -1832,6 +1756,8 @@ export function createWhiteModelMaterials(
     wallMat.depthWrite = !isTrans || t < 0.25;
     wallMat.side = THREE.FrontSide;
     wallMat.shadowSide = THREE.DoubleSide;
+    // 实墙模式强化墙脚 0–220mm 微 AO 压暗（0.36），透视玻璃墙模式柔和收敛（0.14）
+    wallFootAoUniforms.uWallFootAoStrength.value = THREE.MathUtils.lerp(0.36, 0.14, t);
     if (prevWallTrans !== wallMat.transparent) wallMat.needsUpdate = true;
 
     setCabinetStyle(cabinetMat, palette.cabinet, isNight ? 0.23 : 0.27);

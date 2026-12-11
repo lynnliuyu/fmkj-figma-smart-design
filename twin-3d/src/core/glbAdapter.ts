@@ -154,40 +154,40 @@ const LUXURY_DARK_SLOT_PRESETS: Record<
   }
 > = {
   fabric_sofa: {
-    color: 0xa6a096,
-    roughness: 0.92,
+    color: 0xa49f97, // 雾面暖灰织物（建筑雕塑统一色板）
+    roughness: 0.9,
     metalness: 0.02,
-    envMapIntensity: 0.16,
+    envMapIntensity: 0.34,
   },
   warm_wood: {
-    color: 0x665242,
-    roughness: 0.66,
+    color: 0x736f68, // 暖烟熏灰岩/深暖灰饰面（彻底消除突兀橙棕）
+    roughness: 0.62,
     metalness: 0.04,
-    envMapIntensity: 0.22,
+    envMapIntensity: 0.42,
   },
   brushed_metal: {
-    color: 0x565e69,
-    roughness: 0.34,
-    metalness: 0.82,
-    envMapIntensity: 0.45,
+    color: 0x6c6d70, // 哑光深钛金属
+    roughness: 0.3,
+    metalness: 0.84,
+    envMapIntensity: 0.78,
   },
   ceramic: {
-    color: 0xbcbab4,
-    roughness: 0.3,
+    color: 0xc6c3bc, // 素雅暖白瓷
+    roughness: 0.26,
     metalness: 0.04,
-    envMapIntensity: 0.24,
+    envMapIntensity: 0.5,
   },
   foliage: {
-    color: 0x496147,
+    color: 0x525e51, // 克制建筑鼠尾草灰绿
     roughness: 0.82,
     metalness: 0.02,
-    envMapIntensity: 0.14,
+    envMapIntensity: 0.26,
   },
   appliance_glass: {
-    color: 0x222833,
-    roughness: 0.26,
-    metalness: 0.5,
-    envMapIntensity: 0.36,
+    color: 0x25282f, // 烟熏深钛玻璃
+    roughness: 0.22,
+    metalness: 0.52,
+    envMapIntensity: 0.68,
   },
 };
 
@@ -248,10 +248,23 @@ function hasSourcePbrTexture(mat: THREE.Material): boolean {
   return Boolean(std.map || std.normalMap || std.roughnessMap || std.metalnessMap || std.emissiveMap);
 }
 
-const tunedPreservedMaterialCache = new WeakMap<THREE.Material, THREE.Material>();
+const tunedPreservedMaterialCache = new WeakMap<THREE.Material, Map<GlbMaterialSlot, THREE.Material>>();
 
-function tunePreservedPbrMaterial(sourceMat: THREE.Material): THREE.Material {
-  const cached = tunedPreservedMaterialCache.get(sourceMat);
+const MAQUETTE_HARMONIZE_TINT: Record<GlbMaterialSlot, { tintHex: number; desaturate: number }> = {
+  fabric_sofa: { tintHex: 0xd9d4cb, desaturate: 0.8 },
+  warm_wood: { tintHex: 0xbab4aa, desaturate: 0.82 },
+  brushed_metal: { tintHex: 0xb6b8bc, desaturate: 0.78 },
+  ceramic: { tintHex: 0xe6e3dc, desaturate: 0.84 },
+  foliage: { tintHex: 0x9aa698, desaturate: 0.55 },
+  appliance_glass: { tintHex: 0x9da2aa, desaturate: 0.82 },
+};
+
+function tunePreservedPbrMaterial(
+  sourceMat: THREE.Material,
+  slot: GlbMaterialSlot = 'warm_wood'
+): THREE.Material {
+  let bySlot = tunedPreservedMaterialCache.get(sourceMat);
+  const cached = bySlot?.get(slot);
   if (cached) return cached;
   const cloned = sourceMat.clone();
   if (cloned instanceof THREE.MeshStandardMaterial) {
@@ -261,18 +274,65 @@ function tunePreservedPbrMaterial(sourceMat: THREE.Material): THREE.Material {
     if (cloned.emissiveMap) {
       cloned.emissiveMap.colorSpace = THREE.SRGBColorSpace;
     }
-    // 压制暗夜模式下的塑料高光，保留高级哑光与金属层次
+
+    const emissiveLum =
+      cloned.emissive.r * 0.2126 + cloned.emissive.g * 0.7152 + cloned.emissive.b * 0.0722;
+    const isSelfLuminousScreen =
+      Boolean(cloned.emissiveMap) || (emissiveLum > 0.05 && (cloned.emissiveIntensity ?? 1) > 0.35);
+
+    // 保留屏幕自发光与灯具发光口；对其余外部杂色 PBR 贴图在 GPU 着色器内做建筑雕塑单色族调和
+    if (!isSelfLuminousScreen) {
+      const harm = MAQUETTE_HARMONIZE_TINT[slot];
+      const tintColor = new THREE.Color(harm.tintHex);
+      // 柔和收敛外来材质底色饱和度（保留原有明暗层次，彻底告别高饱和撞色）
+      const hsl = { h: 0, s: 0, l: 0 };
+      cloned.color.getHSL(hsl);
+      cloned.color.setHSL(
+        hsl.h,
+        hsl.s * Math.max(0.06, 1 - harm.desaturate * 0.96),
+        Math.min(0.88, Math.max(0.14, hsl.l))
+      );
+      cloned.color.lerp(tintColor, 0.36);
+
+      if (cloned.map) {
+        const desatStr = harm.desaturate.toFixed(3);
+        const tr = tintColor.r.toFixed(4);
+        const tg = tintColor.g.toFixed(4);
+        const tb = tintColor.b.toFixed(4);
+        cloned.customProgramCacheKey = () => `glb_maquette_harm_${slot}_v1`;
+        cloned.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <map_fragment>',
+            `#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+  float glbLuma = dot( sampledDiffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+  vec3 maquetteMono = vec3( glbLuma ) * vec3( ${tr}, ${tg}, ${tb} );
+  sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, maquetteMono, ${desatStr} );
+  diffuseColor *= sampledDiffuseColor;
+#endif`
+          );
+        };
+      }
+      cloned.userData.glbMaquetteHarmonized = true;
+      cloned.userData.glbMaterialSlot = slot;
+    }
+
+    // 校准粗糙度与建筑棚拍柔光箱反射强度（哑光克制 + 金属丝绸转折）
     if (cloned.metalness < 0.35) {
-      cloned.roughness = Math.max(cloned.roughness, 0.36);
-      cloned.envMapIntensity = Math.min(cloned.envMapIntensity ?? 1, 0.44);
+      cloned.roughness = Math.max(cloned.roughness, 0.42);
+      cloned.envMapIntensity = Math.min(Math.max(cloned.envMapIntensity ?? 0.55, 0.38), 0.62);
     } else {
       cloned.roughness = Math.max(cloned.roughness, 0.22);
-      cloned.envMapIntensity = Math.min(cloned.envMapIntensity ?? 1, 0.72);
+      cloned.envMapIntensity = Math.min(Math.max(cloned.envMapIntensity ?? 0.78, 0.65), 0.92);
     }
     cloned.userData.glbPreservedPbr = true;
     cloned.needsUpdate = true;
   }
-  tunedPreservedMaterialCache.set(sourceMat, cloned);
+  if (!bySlot) {
+    bySlot = new Map();
+    tunedPreservedMaterialCache.set(sourceMat, bySlot);
+  }
+  bySlot.set(slot, cloned);
   return cloned;
 }
 
@@ -334,7 +394,7 @@ export function applyGlbMaterialMode(
       child.material = rawMat.map((m) => {
         if (hasSourcePbrTexture(m)) {
           meshHasPbr = true;
-          return tunePreservedPbrMaterial(m);
+          return tunePreservedPbrMaterial(m, slot);
         }
         return getLuxuryDarkSlotMaterial(
           slot,
@@ -345,7 +405,7 @@ export function applyGlbMaterialMode(
       if (meshHasPbr) preservedPbrMeshCount += 1;
       else slotAssignedMeshCount += 1;
     } else if (rawMat && hasSourcePbrTexture(rawMat)) {
-      child.material = tunePreservedPbrMaterial(rawMat);
+      child.material = tunePreservedPbrMaterial(rawMat, slot);
       preservedPbrMeshCount += 1;
     } else {
       child.material = getLuxuryDarkSlotMaterial(

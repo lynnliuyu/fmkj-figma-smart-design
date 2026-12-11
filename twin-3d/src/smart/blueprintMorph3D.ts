@@ -3,6 +3,10 @@ import { clamp, mm, smoothstep } from '../core/geometryUtils';
 import { getOpeningDimensions, getWallGeometry } from '../core/placementSolver';
 import { classifyAssetMaterialGroup, type BuiltThreeFloorPlan } from '../core/sceneCompiler';
 import type { CompiledFloorPlan, ResolvedItem, StudioTheme } from '../core/types';
+import {
+  createLaserScanlineController,
+  type LaserScanlineState,
+} from './laserScanline3D';
 
 export type ViewDimensionMode = '2d' | '3d';
 
@@ -66,6 +70,8 @@ export interface BlueprintMorphController {
   isActive: () => boolean;
   getViewMode: () => ViewDimensionMode;
   getStatus: () => BlueprintMorphStatus;
+  /** 返回当前全息激光扫描光带状态（供单测核验扫描高度推进与 100% 建成后零残留） */
+  getLaserScanlineState: () => LaserScanlineState;
   /** 每帧调用：驱动 Casa Serra 级建筑图纸、球坐标环绕运镜、墙体/家具顺滑升维或降维折叠 */
   update: (
     dt: number,
@@ -1415,6 +1421,7 @@ export function createBlueprintMorphController(
 
   // 预计算每面墙的错峰波浪序位（外围承重墙先柔和波浪升起，室内隔墙错峰紧随）
   const wallWaveById = new Map<string, { isExterior: boolean; wave: number }>();
+  let maxWallHeightMm = compiled.standards.architecture.ceilingHeight;
   for (const wall of compiled.spec.walls) {
     const midX = (wall.start[0] + wall.end[0]) * 0.5;
     const midY = (wall.start[1] + wall.end[1]) * 0.5;
@@ -1424,7 +1431,14 @@ export function createBlueprintMorphController(
       isExterior: wall.type === 'exterior',
       wave: clamp(nx * 0.45 + ny * 0.55, 0, 1),
     });
+    if (typeof wall.height === 'number' && wall.height > maxWallHeightMm) {
+      maxWallHeightMm = wall.height;
+    }
   }
+
+  // 激光全息扫描升起光带（以 Group 挂入 root 末尾，不干扰既有 sheetMesh/normSheetMesh 顺序）
+  const laserScanline = createLaserScanlineController(boundsMm, Math.min(maxWallHeightMm, 2720));
+  root.add(laserScanline.root);
 
   // 正俯视 2D 平面图对齐相机位姿：略微左偏避开左侧智控面板，留出清爽上下留白完整展示原图与四边尺寸链
   const spanM = Math.max(mm(boundsMm.width), mm(boundsMm.depth), 6);
@@ -1500,7 +1514,9 @@ export function createBlueprintMorphController(
         rec.group.scale.set(0.0001, 0.0001, 0.0001);
         rec.group.position.y = entry.baseY;
       }
+      built.architecturalPolish.setMorphState(0, 0);
     }
+    laserScanline.hide();
     root.visible = true;
     if (paperStyle === 'apple') {
       sheetMesh.visible = false;
@@ -1549,7 +1565,9 @@ export function createBlueprintMorphController(
         rec.group.scale.set(1, 1, 1);
         rec.group.position.y = entry.baseY;
       }
+      built.architecturalPolish.setMorphState(1, 1);
     }
+    laserScanline.hide();
     root.visible = false;
     sheetMesh.visible = false;
     sheetMat.opacity = 0;
@@ -1752,6 +1770,7 @@ export function createBlueprintMorphController(
       if (viewMode === '2d') {
         root.visible = true;
         sheetMat.opacity = isDark ? 0.98 : 0.97;
+        laserScanline.hide();
         revealMesh.visible = false;
         inkLines.visible = false;
       }
@@ -1889,13 +1908,21 @@ export function createBlueprintMorphController(
         }
       }
 
-      // 纤细暖琥珀转场扫线（Casa Serra 风格建筑材质切换边缘，克制高级）
+      // 暖香槟/玉青全息激光扫描光带随墙体与雕塑家具生长精准扫升（建成后平滑消隐零残留）
+      const mappedLaserP = clamp(0.16 + p * 0.78, 0, 1);
+      laserScanline.update(mappedLaserP, theme, elapsedSec);
+      built?.architecturalPolish.setMorphState(
+        wallGrow,
+        smoothstep(0.32, 0.72, p)
+      );
+
+      // 纤细暖琥珀转场扫线（作为激光扫描底部辅助余晖）
       const revealT = clamp((p - 0.14) / 0.54, 0, 1);
       const revealEnv = smoothstep(0.12, 0.2, p) * (1 - smoothstep(0.6, 0.72, p));
       revealMesh.visible = revealEnv > 0.01;
       revealMesh.position.z =
         mm(boundsMm.minY - 120 + (boundsMm.depth + 240) * revealT) - revealTrailDepth * 0.45;
-      revealMat.opacity = revealEnv * (isDark ? 0.78 : 0.52);
+      revealMat.opacity = revealEnv * (isDark ? 0.45 : 0.34);
 
       lastStatus = makeStatus(0.1 + p * 0.9, true, '3d', 'to_3d');
       return lastStatus;
@@ -1948,6 +1975,8 @@ export function createBlueprintMorphController(
       inkMat.opacity = inkEnv * (isDark ? 0.56 : 0.68);
     }
 
+    laserScanline.hide();
+    built?.architecturalPolish.setMorphState(wallBack, furnBack);
     revealMesh.visible = false;
     revealMat.opacity = 0;
     const sheetFadeIn = smoothstep(0.42, 0.86, p);
@@ -2207,7 +2236,14 @@ export function createBlueprintMorphController(
       }
     }
 
-    // 6. L2 墙体拉升时的克制建筑墨线轮廓（先描外廓再柔和退场）
+    // 6. L2–L4 暖香槟/玉青激光全息扫描光带沿生长高度前沿精准扫过（100% 建成后平滑消隐零残留）
+    const laserState = laserScanline.update(p, theme, p * 4.0);
+    built?.architecturalPolish.setMorphState(
+      maxWallGrow,
+      smoothstep(0.42, 0.74, p)
+    );
+
+    // L2 墙体拉升时的克制建筑墨线轮廓（先描外廓再柔和退场）
     const inkScaleY = Math.max(0.001, easeInOutQuart(clamp((p - 0.18) / 0.16, 0, 1)));
     const inkEnv =
       easeInOutSine(clamp((p - 0.18) / 0.05, 0, 1)) *
@@ -2216,7 +2252,8 @@ export function createBlueprintMorphController(
     inkLines.scale.set(1, inkScaleY, 1);
     inkMat.opacity = inkEnv * (isDark ? 0.52 : 0.58);
 
-    root.visible = sheetMesh.visible || normSheetMesh.visible || inkLines.visible;
+    root.visible =
+      sheetMesh.visible || normSheetMesh.visible || inkLines.visible || laserState.visible;
 
     // 7. L5 (0.72..0.87)：全屋 2700K–3000K 无主灯光先行柔和点亮；L6 (0.92..0.97)：设备落位后温控气泡淡入
     const smartIgnition = easeInOutSine(clamp((p - 0.72) / 0.15, 0, 1));
@@ -2267,6 +2304,7 @@ export function createBlueprintMorphController(
 
   const dispose = (): void => {
     disposed = true;
+    laserScanline.dispose();
     for (const g of trackedGeos) g.dispose();
     for (const m of trackedMats) m.dispose();
     for (const t of trackedTexs) t.dispose();
@@ -2290,6 +2328,7 @@ export function createBlueprintMorphController(
     isActive: () => active,
     getViewMode: () => viewMode,
     getStatus: () => lastStatus,
+    getLaserScanlineState: () => laserScanline.getState(),
     update,
     applyHeroProgress,
     dispose,
