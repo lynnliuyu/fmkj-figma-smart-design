@@ -12,6 +12,15 @@ import { buildThreeFloorPlan, compileFloorPlan } from '../src/core/sceneCompiler
 import { DEMO_FLOOR_PLANS } from '../src/demos';
 import { getZonePreset } from '../src/presets';
 import {
+  buildCameraWallDistanceLut,
+  createCameraFovDynamicBuffers,
+  sampleCameraWallDistanceMm,
+  updateCameraFovBuffersInPlace,
+} from '../src/smart/cameraFovBuffer';
+import { createSmartEffectsController } from '../src/smart/smartEffects3D';
+import { applySmartScene, deriveSmartHomeState } from '../src/smart/smartHomeEngine';
+import type { SmartSceneId } from '../src/smart/smartHomeTypes';
+import {
   ADAPTIVE_DOWNGRADE_COOLDOWN_MS,
   ADAPTIVE_UPGRADE_IDLE_MS,
   createAdaptiveDprState,
@@ -19,6 +28,7 @@ import {
   evaluateShadowBakeThrottle,
   HERO_SHADOW_THROTTLE_MS,
   resolveRenderQuality,
+  shouldEnableSettledBatch,
   stepAdaptiveDpr,
 } from '../src/viewer/viewportPerfPolicy';
 
@@ -27,14 +37,14 @@ describe('Issue #459: High-FPS tiered DPR, shadow bake throttle, and Tesla <200-
     resetGlbAdapterForTest();
   });
 
-  it('configures embedHero desktop with 1.5 interactive DPR, 1.75 settled max DPR, and 1024 soft shadow map', () => {
+  it('configures embedHero desktop with constant 1.5 DPR, mobile with constant 1.25 DPR, and 1024 soft shadow map', () => {
     const heroDesktop = resolveRenderQuality('auto', true, {
       innerWidth: 1440,
       hardwareConcurrency: 8,
       coarsePointer: false,
     });
     expect(heroDesktop.interactiveDpr).toBe(1.5);
-    expect(heroDesktop.maxDpr).toBe(1.75);
+    expect(heroDesktop.maxDpr).toBe(1.5);
     expect(heroDesktop.shadowMapSize).toBe(1024);
     expect(heroDesktop.shadowRadius).toBeGreaterThanOrEqual(2.4);
 
@@ -44,11 +54,11 @@ describe('Issue #459: High-FPS tiered DPR, shadow bake throttle, and Tesla <200-
       coarsePointer: true,
     });
     expect(heroMobile.interactiveDpr).toBe(1.25);
-    expect(heroMobile.maxDpr).toBe(1.5);
+    expect(heroMobile.maxDpr).toBe(1.25);
     expect(heroMobile.shadowMapSize).toBe(1024);
   });
 
-  it('locks DPR at 1.5 during interaction, promotes to 1.75 when idle <12ms, and steps down on 6 consecutive >20ms frames with debounce', () => {
+  it('keeps constant baseline DPR with zero ping-pong resize across interaction/idle cycles and steps down monotonically on 6 consecutive >20ms frames', () => {
     const quality = resolveRenderQuality('auto', true, {
       innerWidth: 1440,
       hardwareConcurrency: 8,
@@ -57,50 +67,39 @@ describe('Issue #459: High-FPS tiered DPR, shadow bake throttle, and Tesla <200-
     const state = createAdaptiveDprState(2.0, quality, false, true);
     expect(state.currentDpr).toBe(1.5);
 
-    // During active interaction with fast frames: stays locked at 1.5 (no mid-drag resize flicker!)
+    // Alternating interacting <-> idle on fast frames must trigger ZERO DPR resizes (zero WebGL FBO reallocation!)
     let t = 1000;
-    for (let i = 0; i < 20; i++) {
-      t += 16;
-      const res = stepAdaptiveDpr(state, {
+    for (let cycle = 0; cycle < 4; cycle++) {
+      for (let i = 0; i < 10; i++) {
+        t += 16;
+        const res = stepAdaptiveDpr(state, {
+          nowMs: t,
+          frameCostMs: 7,
+          ewmaRenderMs: 7,
+          devicePixelRatio: 2.0,
+          quality,
+          isSoftware: false,
+          isInteracting: true,
+        });
+        expect(res.changed).toBe(false);
+        expect(res.nextDpr).toBe(1.5);
+      }
+      t += ADAPTIVE_UPGRADE_IDLE_MS + 100;
+      const idleRes = stepAdaptiveDpr(state, {
         nowMs: t,
-        frameCostMs: 7,
-        ewmaRenderMs: 7,
+        frameCostMs: 6,
+        ewmaRenderMs: 6,
         devicePixelRatio: 2.0,
         quality,
         isSoftware: false,
-        isInteracting: true,
+        isInteracting: false,
       });
-      expect(res.changed).toBe(false);
-      expect(res.nextDpr).toBe(1.5);
+      expect(idleRes.changed).toBe(false);
+      expect(idleRes.nextDpr).toBe(1.5);
     }
 
-    // Idle settle with ewmaRenderMs < 12ms -> promotes smoothly once to 1.75 after >= 420ms
-    t += 16;
-    stepAdaptiveDpr(state, {
-      nowMs: t,
-      frameCostMs: 8,
-      ewmaRenderMs: 8,
-      devicePixelRatio: 2.0,
-      quality,
-      isSoftware: false,
-      isInteracting: false,
-    });
-    t += ADAPTIVE_UPGRADE_IDLE_MS + 20;
-    const promoted = stepAdaptiveDpr(state, {
-      nowMs: t,
-      frameCostMs: 8,
-      ewmaRenderMs: 8,
-      devicePixelRatio: 2.0,
-      quality,
-      isSoftware: false,
-      isInteracting: false,
-    });
-    expect(promoted.changed).toBe(true);
-    expect(promoted.reason).toBe('settled_promote');
-    expect(promoted.nextDpr).toBe(1.75);
-
-    // 6 consecutive frames > 20ms -> immediate gentle step-down 1.75 -> 1.5 -> 1.25 -> 1.0 with cooldown
-    const expectedLadder = [1.5, 1.25, 1.0];
+    // 6 consecutive frames > 20ms -> one-way monotonic protection 1.5 -> 1.25 -> 1.0 with cooldown
+    const expectedLadder = [1.25, 1.0];
     for (const expectedNext of expectedLadder) {
       t += ADAPTIVE_DOWNGRADE_COOLDOWN_MS + 100;
       let lastRes = stepAdaptiveDpr(state, {
@@ -128,6 +127,20 @@ describe('Issue #459: High-FPS tiered DPR, shadow bake throttle, and Tesla <200-
       expect(lastRes.reason).toBe('downgrade_slow');
       expect(lastRes.nextDpr).toBe(expectedNext);
     }
+
+    // Even after long idle with fast frames, never ping-pongs back up
+    t += 10000;
+    const afterRecovery = stepAdaptiveDpr(state, {
+      nowMs: t,
+      frameCostMs: 5,
+      ewmaRenderMs: 5,
+      devicePixelRatio: 2.0,
+      quality,
+      isSoftware: false,
+      isInteracting: false,
+    });
+    expect(afterRecovery.changed).toBe(false);
+    expect(afterRecovery.nextDpr).toBe(1.0);
   });
 
   it('throttles continuous shadow bakes to <= 20Hz (>= 50ms) and bakes 1 final crisp settle frame, with 0 bakes on static/orbit', () => {
@@ -263,6 +276,245 @@ describe('Issue #459: High-FPS tiered DPR, shadow bake throttle, and Tesla <200-
       for (const m of carGlb.userData.ownedMaterials as THREE.Material[]) m.dispose();
       proxy!.geometry.dispose();
     } finally {
+      materials.dispose();
+    }
+  });
+});
+
+describe('Issue #464: Camera FOV zero-alloc LUT, zero batch teardown & shader-invariant scene switching', () => {
+  it('precomputes 360° wall-clipped polar LUT and updates DynamicDrawUsage camera FOV buffers in-place with sub-degree smoothness', () => {
+    const walls = [
+      { id: 'w_north', start: [0, 2000] as [number, number], end: [4000, 2000] as [number, number], type: 'exterior' as const },
+      { id: 'w_east', start: [4000, 0] as [number, number], end: [4000, 2000] as [number, number], type: 'exterior' as const },
+    ];
+    const lut = buildCameraWallDistanceLut({
+      originMm: [1000, 500],
+      rangeMm: 4500,
+      walls,
+    });
+    expect(lut.length).toBe(720);
+
+    // Facing +Y (angle 0): wall is at y=2000 (halfThickness=120 -> inner surface at 1880, dist <= 1500mm)
+    const distNorth = sampleCameraWallDistanceMm(lut, 0);
+    expect(distNorth).toBeGreaterThan(1000);
+    expect(distNorth).toBeLessThanOrEqual(1500);
+
+    // Facing -Y (angle PI): unobstructed open direction -> full range 4500mm
+    const distSouth = sampleCameraWallDistanceMm(lut, Math.PI);
+    expect(distSouth).toBeCloseTo(4500, 1);
+
+    // Sub-degree interpolation smoothness: 0.2° step changes distance smoothly rather than 1° stair-step
+    const buffers = createCameraFovDynamicBuffers(4500, 2.05);
+    expect(buffers.sectorPosAttr.usage).toBe(THREE.DynamicDrawUsage);
+    expect(buffers.conePosAttr.usage).toBe(THREE.DynamicDrawUsage);
+
+    const initialSectorGeo = buffers.sectorGeo;
+    const initialConeGeo = buffers.coneGeo;
+    const initialSectorArr = buffers.sectorPosAttr.array;
+    const initialConeArr = buffers.conePosAttr.array;
+
+    updateCameraFovBuffersInPlace(buffers, lut, 0.2, 82, 4500, 2.05, 0.045);
+    const snapA = buffers.sectorPosAttr.array[3]; // first boundary vertex X
+    updateCameraFovBuffersInPlace(buffers, lut, 0.2 + THREE.MathUtils.degToRad(0.25), 82, 4500, 2.05, 0.045);
+    const snapB = buffers.sectorPosAttr.array[3];
+    expect(Math.abs(snapB - snapA)).toBeGreaterThan(1e-5);
+
+    for (let i = 0; i < 60; i++) {
+      updateCameraFovBuffersInPlace(
+        buffers,
+        lut,
+        Math.sin(i * 0.05) * 0.36,
+        82,
+        4500,
+        2.05,
+        0.045
+      );
+    }
+
+    // Strictly zero BufferGeometry / TypedArray replacement across all 60 frames
+    expect(buffers.sectorGeo).toBe(initialSectorGeo);
+    expect(buffers.coneGeo).toBe(initialConeGeo);
+    expect(buffers.sectorPosAttr.array).toBe(initialSectorArr);
+    expect(buffers.conePosAttr.array).toBe(initialConeArr);
+    buffers.sectorGeo.dispose();
+    buffers.coneGeo.dispose();
+  });
+
+  it('cruises 180㎡ villa cameras for 180 frames with 0 geometry rebuilds and keeps visible PointLight count constant across all 5 scenes', () => {
+    const villaPlan = DEMO_FLOOR_PLANS.find((p) => p.meta.id === 'villa_garage_180')!;
+    const compiled = compileFloorPlan(villaPlan, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const fx = createSmartEffectsController(compiled, { heroMode: true });
+
+    try {
+      let state = deriveSmartHomeState(compiled, 'home');
+      // Ensure at least one camera is active & cruising
+      state = {
+        ...state,
+        security: {
+          ...state.security,
+          cameras: state.security.cameras.map((c) => ({ ...c, on: true })),
+        },
+      };
+      const emptyCut = new Set<string>();
+      fx.update(state, 0.016, 0, 'night', emptyCut);
+
+      const camIds = state.security.cameras.map((c) => c.id);
+      expect(camIds.length).toBeGreaterThan(0);
+
+      const initialGeos = new Map<string, { sector: THREE.BufferGeometry; cone: THREE.BufferGeometry }>();
+      for (const camId of camIds) {
+        const camGroup = fx.getDeviceObject('camera', camId)!;
+        let sectorGeo: THREE.BufferGeometry | null = null;
+        let coneGeo: THREE.BufferGeometry | null = null;
+        camGroup.traverse((o) => {
+          if (o instanceof THREE.LineSegments) coneGeo = o.geometry;
+          if (o instanceof THREE.Mesh && o.position.y > 0 && o.position.y < 0.3 && o.geometry.attributes.position?.count === 108) {
+            sectorGeo = o.geometry;
+          }
+        });
+        expect(sectorGeo).not.toBeNull();
+        expect(coneGeo).not.toBeNull();
+        initialGeos.set(camId, { sector: sectorGeo!, cone: coneGeo! });
+      }
+
+      const countVisiblePointLights = () => {
+        let count = 0;
+        fx.root.traverse((o) => {
+          if (!(o instanceof THREE.PointLight) || !o.visible) return;
+          let p: THREE.Object3D | null = o.parent;
+          while (p) {
+            if (!p.visible) return;
+            p = p.parent;
+          }
+          count += 1;
+        });
+        return count;
+      };
+
+      const baselinePointLights = countVisiblePointLights();
+      expect(baselinePointLights).toBeGreaterThan(0);
+
+      // Cruise 180 frames (3 seconds @ 60fps) across all 5 scenes
+      const scenes: SmartSceneId[] = ['home', 'warm_vibe', 'cinema', 'night', 'away'];
+      for (let frame = 1; frame <= 180; frame++) {
+        if (frame % 36 === 0) {
+          const nextScene = scenes[(frame / 36) % scenes.length];
+          state = applySmartScene(state, nextScene, compiled);
+          state = {
+            ...state,
+            security: {
+              ...state.security,
+              cameras: state.security.cameras.map((c) => ({ ...c, on: true })),
+            },
+          };
+        }
+        fx.update(state, 1 / 60, frame / 60, 'night', emptyCut);
+        expect(countVisiblePointLights()).toBe(baselinePointLights);
+      }
+
+      expect(fx.getCameraGeoRebuildCount?.()).toBe(0);
+      for (const camId of camIds) {
+        const camGroup = fx.getDeviceObject('camera', camId)!;
+        const expected = initialGeos.get(camId)!;
+        let foundSector = false;
+        let foundCone = false;
+        camGroup.traverse((o) => {
+          if (o instanceof THREE.LineSegments && o.geometry === expected.cone) foundCone = true;
+          if (o instanceof THREE.Mesh && o.geometry === expected.sector) foundSector = true;
+        });
+        expect(foundSector).toBe(true);
+        expect(foundCone).toBe(true);
+      }
+    } finally {
+      fx.dispose();
+    }
+  });
+
+  it('keeps static settled batch intact (0 teardowns) across camera flights, solar moves, and door/garage opening animations', () => {
+    expect(
+      shouldEnableSettledBatch({
+        isHeroScrub: true,
+        smoothedHeroProgress: 1,
+        isMorphRunning: false,
+        activeViewMode: '3d',
+        selectedItemId: null,
+        mepHighlight: false,
+        showEdges: false,
+        translucentMoving: false,
+        activePulseCount: 0,
+        glbFadeInCount: 0,
+        wallMode: 'full',
+      })
+    ).toBe(true);
+
+    // Disables when scrubbing back to 2D or switching to cutaway
+    expect(
+      shouldEnableSettledBatch({
+        isHeroScrub: true,
+        smoothedHeroProgress: 0.4,
+        isMorphRunning: false,
+        activeViewMode: '3d',
+        selectedItemId: null,
+        mepHighlight: false,
+        showEdges: false,
+        translucentMoving: false,
+        activePulseCount: 0,
+        glbFadeInCount: 0,
+        wallMode: 'full',
+      })
+    ).toBe(false);
+    expect(
+      shouldEnableSettledBatch({
+        isHeroScrub: true,
+        smoothedHeroProgress: 1,
+        isMorphRunning: false,
+        activeViewMode: '3d',
+        selectedItemId: null,
+        mepHighlight: false,
+        showEdges: false,
+        translucentMoving: false,
+        activePulseCount: 0,
+        glbFadeInCount: 0,
+        wallMode: 'cutaway',
+      })
+    ).toBe(false);
+
+    // Real villa floorplan integration: opening doors & garage doors does NOT tear down settled batch!
+    const villaPlan = DEMO_FLOOR_PLANS.find((p) => p.meta.id === 'villa_garage_180')!;
+    const compiled = compileFloorPlan(villaPlan, {
+      getAsset: getAssetDefinition,
+      getPreset: getZonePreset,
+    });
+    const materials = createWhiteModelMaterials('night');
+    const built = buildThreeFloorPlan(compiled, materials, { glbOverrides: {} });
+    try {
+      built.setSettledBatchEnabled?.(true);
+      const before = built.getSettledBatchStats?.();
+      expect(before?.active).toBe(true);
+      const beforeToggles = before?.toggleCount ?? 0;
+
+      const openMap = new Map<string, number | boolean>();
+      for (const op of compiled.spec.openings) {
+        if (op.type === 'interior_door' || op.type === 'entry_door' || op.type === 'garage_door') {
+          openMap.set(op.id, 1);
+        }
+      }
+      expect(openMap.size).toBeGreaterThan(0);
+
+      let movedAtLeastOnce = false;
+      for (let i = 0; i < 30; i++) {
+        if (built.syncOpeningStates(openMap, 0.2)) movedAtLeastOnce = true;
+      }
+      expect(movedAtLeastOnce).toBe(true);
+
+      const after = built.getSettledBatchStats?.();
+      expect(after?.active).toBe(true);
+      expect((after?.toggleCount ?? 0) - beforeToggles).toBe(0);
+    } finally {
+      built.disposeDynamicMaterials();
       materials.dispose();
     }
   });

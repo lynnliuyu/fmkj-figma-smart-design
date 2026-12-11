@@ -74,6 +74,7 @@ import {
   createShadowBakeThrottle,
   evaluateShadowBakeThrottle,
   resolveRenderQuality,
+  shouldEnableSettledBatch,
   stepAdaptiveDpr,
   type AdaptiveDprState,
   type ResolvedQualityConfig,
@@ -1508,6 +1509,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     let rafTickCount = 0;
     let renderedFrames = 0;
     let shadowBakes = 0;
+    let dprResizeCount = 0;
     let lastFrameShadowPasses = 0;
     let ewmaRenderMs = 8;
     let prevSmoothedHeroP = -1;
@@ -1550,6 +1552,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       shadowBakes,
       shadowPassesPerFrame: lastFrameShadowPasses,
       ewmaRenderMs: Number(ewmaRenderMs.toFixed(1)),
+      cameraGeoRebuilds: smartEffectsRef.current?.getCameraGeoRebuildCount?.() ?? 0,
+      dprResizeCount,
+      settledBatchActive: builtRef.current?.getSettledBatchStats?.().active ?? false,
+      settledBatchToggleCount: builtRef.current?.getSettledBatchStats?.().toggleCount ?? 0,
     });
 
     const perfProbe = {
@@ -1829,7 +1835,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           curState.smartState.floorHeatingPipeVisible ||
           curState.smartState.tvs.some((t) => t.on) ||
           curState.smartState.security.armMode === 'away_armed' ||
-          curState.smartState.security.cameras.some((c) => c.on && c.motionDetected) ||
+          (curState.smartState.security.cameras.some((c) => c.on) &&
+            (isHeroScrub ? smoothedHeroProgressRef.current >= 0.72 : viewDimensionRef.current === '3d')) ||
           openingsAnimating ||
           vehiclesAnimating ||
           curState.showWifiCoverage);
@@ -2091,25 +2098,21 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         glbFadeInsRef.current = remaining;
       }
 
-      // 仅在 3D 彻底落定静止且无点击弹性微动/精模淡入时无缝切换跨件静态合批，大幅压低 Draw Calls
+      // 3D 稳态跨件静态合批（Issue #464）：不受相机飞行、太阳光轨或独立门窗/车库门开合影响，切场景与切机位期间零拆散
       if (built) {
-        const isSettled3d = isHeroScrub
-          ? smoothedHeroProgressRef.current >= 0.985
-          : !isMorphRunning &&
-            activeViewMode === '3d' &&
-            !curState.selectedItemId &&
-            !curState.mepHighlight &&
-            !curState.showEdges;
-        const fullySettled = Boolean(
-          isSettled3d &&
-            !openingsAnimating &&
-            !camAnimRef.current.active &&
-            !solarMoving &&
-            !translucentMoving &&
-            interactionFx.getActivePulseCount() === 0 &&
-            glbFadeInsRef.current.length === 0 &&
-            curState.wallMode === 'full'
-        );
+        const fullySettled = shouldEnableSettledBatch({
+          isHeroScrub,
+          smoothedHeroProgress: smoothedHeroProgressRef.current,
+          isMorphRunning,
+          activeViewMode,
+          selectedItemId: curState.selectedItemId,
+          mepHighlight: curState.mepHighlight,
+          showEdges: curState.showEdges,
+          translucentMoving,
+          activePulseCount: interactionFx.getActivePulseCount(),
+          glbFadeInCount: glbFadeInsRef.current.length,
+          wallMode: curState.wallMode,
+        });
         built.setSettledBatchEnabled?.(fullySettled);
       }
 
@@ -2371,6 +2374,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       });
       if (dprStep.changed) {
         activeDprRef.current = dprStep.nextDpr;
+        dprResizeCount += 1;
         renderer.setPixelRatio(dprStep.nextDpr);
         markNeedsRender(120);
       }

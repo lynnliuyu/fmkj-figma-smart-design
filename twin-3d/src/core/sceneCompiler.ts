@@ -358,6 +358,8 @@ export interface BuiltThreeFloorPlan {
   ) => void;
   /** 3D 落定静态合批开关：在 p >= 0.96 全屋成型态按材质跨件合批为 ~15 个 Draw Calls，滚回演进态即时恢复单件动画 */
   setSettledBatchEnabled?: (enabled: boolean) => void;
+  /** 返回当前静态合批状态与状态切换次数（供性能回归探针监测切场景/切机位零拆散） */
+  getSettledBatchStats?: () => { active: boolean; toggleCount: number };
   /** 返回当前场景中已成功热替换为外部 GLB 的实体数 */
   getLoadedGlbCount: () => number;
   /** 全部待加载 GLB 完成（含失败静默回退）后的最终进度快照 Promise */
@@ -1284,6 +1286,7 @@ export function buildThreeFloorPlan(
 
   // 落定态跨件静态合批缓存（不破坏任何原组结构，仅在 3D 成型落定态切换展示以将架构+家居 Draw Calls 压至 ~15）
   let settledBatchActive = false;
+  let settledBatchToggleCount = 0;
   let settledBatchGroup: THREE.Group | null = null;
   let settledBatchedSources: THREE.Mesh[] = [];
   let settledBatchGeos: THREE.BufferGeometry[] = [];
@@ -1292,6 +1295,7 @@ export function buildThreeFloorPlan(
     if (settledBatchActive) {
       for (const m of settledBatchedSources) m.layers.set(0);
       settledBatchActive = false;
+      settledBatchToggleCount += 1;
     }
     if (settledBatchGroup) {
       root.remove(settledBatchGroup);
@@ -1308,21 +1312,23 @@ export function buildThreeFloorPlan(
       for (const m of settledBatchedSources) m.layers.set(0);
       if (settledBatchGroup) settledBatchGroup.visible = false;
       settledBatchActive = false;
+      settledBatchToggleCount += 1;
       return;
     }
 
     if (!settledBatchGroup) {
       const diffuserMats = new Set<THREE.Material>(fixtureDiffusers.map((f) => f.material));
       const candidates: THREE.Mesh[] = [];
-      const collectVisibleMeshes = (objRoot: THREE.Object3D) => {
+      const collectVisibleMeshes = (objRoot: THREE.Object3D, skipOpeningPivots = false) => {
         objRoot.traverse((obj) => {
           if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
           if (!Array.isArray(obj.material) && diffuserMats.has(obj.material)) return;
-          // 确认从当前节点到 objRoot 路径全部可见；静止落定态允许门窗枢轴并入非破坏性合批，
-          // 开合动画或 syncOpeningStates 变更角度时立即切回 Layer 0 并重建合批，确保零卡顿与零残影
-          let p: THREE.Object3D | null = obj.parent;
+          // 确认从当前节点到 objRoot 路径全部可见；
+          // 跳过独立开合门扇/卷帘车库门枢轴（openingPivot），使场景切换开关门或车库门收折期间静态合批全程零拆散、零重建、零残影
+          let p: THREE.Object3D | null = obj;
           while (p && p !== objRoot) {
             if (!p.visible) return;
+            if (skipOpeningPivots && p.userData?.openingPivot === true) return;
             p = p.parent;
           }
           candidates.push(obj);
@@ -1330,7 +1336,7 @@ export function buildThreeFloorPlan(
       };
 
       if (architecture.group.visible) {
-        collectVisibleMeshes(architecture.group);
+        collectVisibleMeshes(architecture.group, true);
       }
       for (const { group, resolved } of itemGroups.values()) {
         if (!group.visible) continue;
@@ -1338,7 +1344,7 @@ export function buildThreeFloorPlan(
           continue;
         }
         // 包含所有可见资产主体网格；源网格切至 Layer 2 跳过 WebGL 绘制同时保持 Raycaster 100% 可点击拾取！
-        collectVisibleMeshes(group);
+        collectVisibleMeshes(group, false);
       }
 
       const builtBatch = buildNonDestructiveMergedBatch(candidates, root);
@@ -1351,6 +1357,7 @@ export function buildThreeFloorPlan(
     for (const m of settledBatchedSources) m.layers.set(2);
     settledBatchGroup.visible = true;
     settledBatchActive = true;
+    settledBatchToggleCount += 1;
   };
 
   // 初始化时立即同步一次图层/无主灯/中央空调可见性（避免默认 central 模式下挂机残留可见）
@@ -1677,7 +1684,6 @@ export function buildThreeFloorPlan(
     },
     syncOpeningStates(openByOpeningId, lerpFactor = 0.16) {
       let moving = false;
-      let changed = false;
       architecture.group.traverse((obj) => {
         if (obj.userData?.openingPivot !== true) return;
         const openingId = obj.userData.openingId as string | undefined;
@@ -1709,10 +1715,8 @@ export function buildThreeFloorPlan(
             const nextFrac = curFrac + diff * Math.max(0.04, Math.min(1, lerpFactor));
             applyGarageDoorOpenFraction(obj, nextFrac);
             moving = true;
-            changed = true;
           } else if (curFrac !== targetFrac) {
             applyGarageDoorOpenFraction(obj, targetFrac);
-            changed = true;
           }
           if (targetFrac > requestedTargetFrac + 0.001) {
             // 门正在等待车身完全离开门洞净空体积后再继续闭合
@@ -1729,15 +1733,10 @@ export function buildThreeFloorPlan(
         if (Math.abs(diff) > 0.004) {
           obj.rotation.y += diff * lerpFactor;
           moving = true;
-          changed = true;
         } else if (obj.rotation.y !== targetRad) {
           obj.rotation.y = targetRad;
-          changed = true;
         }
       });
-      if (changed) {
-        clearSettledBatch();
-      }
       return moving;
     },
     syncVehicleStates(vehicles, dtSec = 0.016, snapImmediate = false) {
@@ -1992,6 +1991,12 @@ export function buildThreeFloorPlan(
     },
     setSettledBatchEnabled(enabled) {
       setSettledBatchEnabledInternal(enabled);
+    },
+    getSettledBatchStats() {
+      return {
+        active: settledBatchActive,
+        toggleCount: settledBatchToggleCount,
+      };
     },
     getLoadedGlbCount() {
       return swappedGlbCount;

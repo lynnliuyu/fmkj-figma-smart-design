@@ -2,9 +2,9 @@ export type ViewportQualityProfile = 'auto' | 'high' | 'balanced' | 'lite';
 
 export interface ResolvedQualityConfig {
   tier: 'high' | 'balanced' | 'lite';
-  /** 静止稳态可达到的最高 DPR（embedHero 桌面端上限 1.75，不再强拉 2.0 造成 4x 像素过载） */
+  /** 稳态与交互共享的单一恒定丝滑基线 DPR（embedHero 桌面稳锁 1.5、移动端稳锁 1.25，彻底消除 1.75↔1.5 乒乓 resize） */
   maxDpr: number;
-  /** 滚动/自动演进/轨道拖拽等动态交互期间锁定的丝滑 DPR（embedHero 桌面端默认 1.5） */
+  /** 交互期参考 DPR（embedHero 下与 maxDpr 严格一致，零帧缓冲重分配） */
   interactiveDpr: number;
   shadowMapSize: number;
   shadowRadius: number;
@@ -50,11 +50,11 @@ export function resolveRenderQuality(
   })();
 
   if (embedHero) {
-    // Issue #459: 官网展厅模式智能分层 DPR + 1024² 柔边软影（阴影 pass 降耗 75%，像素着色降耗 44%，肉眼清晰无损）
+    // Issue #464: 官网展厅模式单一恒定丝滑基线 DPR（桌面 1.5 / 移动 1.25），彻底取消 1.75↔1.5 乒乓 resize 与帧缓冲重分配
     if (effective === 'lite') {
       return {
         tier: 'balanced',
-        maxDpr: 1.5,
+        maxDpr: 1.25,
         interactiveDpr: 1.25,
         shadowMapSize: 1024,
         shadowRadius: 2.6,
@@ -64,7 +64,7 @@ export function resolveRenderQuality(
     }
     return {
       tier: 'high',
-      maxDpr: 1.75,
+      maxDpr: 1.5,
       interactiveDpr: 1.5,
       shadowMapSize: 1024,
       shadowRadius: 2.6,
@@ -131,9 +131,8 @@ export function createAdaptiveDprState(
   startInteractive = true
 ): AdaptiveDprState {
   const deviceCap = isSoftware ? 1.0 : Math.min(Math.max(1, devicePixelRatio || 1), quality.maxDpr);
-  const initialDpr = isSoftware
-    ? 1.0
-    : Math.min(deviceCap, startInteractive ? quality.interactiveDpr : quality.maxDpr);
+  // 恒定基线启动：embedHero 下 maxDpr === interactiveDpr（桌面 1.5 / 移动 1.25），启动后零帧缓冲重分配
+  const initialDpr = isSoftware ? 1.0 : deviceCap;
   return {
     currentDpr: initialDpr,
     adaptiveCapDpr: deviceCap,
@@ -162,17 +161,15 @@ export interface AdaptiveDprStepResult {
 }
 
 /**
- * 智能分层 DPR + 疾速自适应防卡顿状态机：
- * 1. 连续 6 帧单帧 > 20ms (<50fps) 且满足防抖冷却，立即温和退档（1.75 → 1.5 → 1.25 → 1.0）；
- * 2. 连续交互开始时若当前处于高于 interactiveDpr (1.5) 的静态高清档，平滑切回 1.5 稳帧，拖拽中绝不来回跳变；
- * 3. 交互结束并静止 >= 420ms 且 ewmaRenderMs < 12ms 且不在退档冷却期，平滑提升 1 次至 min(devicePixelRatio, 1.75)。
+ * 单一恒定丝滑基线 + 单向疾速掉帧保护状态机（Issue #464）：
+ * 1. 全程保持恒定基线 DPR（embedHero 桌面 1.5 / 移动 1.25），交互/切场景/切机位起止 0 次乒乓 resize、0 次 WebGL MSAA 帧缓冲重分配；
+ * 2. 仅当连续 6 帧单帧 > 20ms (<50fps) 且满足防抖冷却时，执行单向温和保护退档（1.5 → 1.25 → 1.0），不来回升档抖动。
  */
 export function stepAdaptiveDpr(
   state: AdaptiveDprState,
   input: AdaptiveDprStepInput
 ): AdaptiveDprStepResult {
-  const { nowMs, frameCostMs, ewmaRenderMs, devicePixelRatio, quality, isSoftware, isInteracting } =
-    input;
+  const { nowMs, frameCostMs, devicePixelRatio, quality, isSoftware, isInteracting } = input;
 
   if (isSoftware) {
     const changed = Math.abs(state.currentDpr - 1.0) > 1e-4;
@@ -193,7 +190,7 @@ export function stepAdaptiveDpr(
     state.idleSinceMs = nowMs;
   }
 
-  // 1. 疾速掉帧保护：连续 6 帧 > 20ms (<50fps) 立即温和退档
+  // 1. 疾速单向掉帧保护：连续 6 帧 > 20ms (<50fps) 且满足冷却防抖，单向温和退档（绝不回弹制造重分配顿挫）
   if (frameCostMs > ADAPTIVE_SLOW_FRAME_MS) {
     state.slowStreak += 1;
     if (
@@ -213,36 +210,6 @@ export function stepAdaptiveDpr(
     state.slowStreak = 0;
   }
 
-  // 2. 交互期间锁定至 interactiveDpr (1.5)，避免 1.75 满载拖拽掉帧且绝不在拖拽中途升档
-  if (isInteracting) {
-    const targetInteractive = Math.min(deviceCap, state.adaptiveCapDpr, quality.interactiveDpr);
-    if (
-      state.currentDpr > targetInteractive + 0.01 &&
-      nowMs - state.lastDprChangeMs >= ADAPTIVE_DOWNGRADE_COOLDOWN_MS
-    ) {
-      state.currentDpr = targetInteractive;
-      state.slowStreak = 0;
-      state.lastDprChangeMs = nowMs;
-      return { nextDpr: targetInteractive, changed: true, reason: 'interactive_tier' };
-    }
-    return { nextDpr: state.currentDpr, changed: false, reason: 'none' };
-  }
-
-  // 3. 静止稳态且单帧 < 12ms：平滑提升至 min(devicePixelRatio, adaptiveCapDpr, 1.75)
-  const settledTarget = Math.min(deviceCap, state.adaptiveCapDpr);
-  if (
-    state.currentDpr < settledTarget - 0.01 &&
-    ewmaRenderMs < ADAPTIVE_FAST_FRAME_MS &&
-    frameCostMs < ADAPTIVE_FAST_FRAME_MS + 4 &&
-    state.idleSinceMs !== null &&
-    nowMs - state.idleSinceMs >= ADAPTIVE_UPGRADE_IDLE_MS &&
-    nowMs - state.lastDowngradeMs >= ADAPTIVE_UPGRADE_AFTER_DOWNGRADE_MS
-  ) {
-    state.currentDpr = settledTarget;
-    state.lastDprChangeMs = nowMs;
-    return { nextDpr: settledTarget, changed: true, reason: 'settled_promote' };
-  }
-
   if (state.currentDpr > deviceCap + 0.01) {
     state.currentDpr = deviceCap;
     state.lastDprChangeMs = nowMs;
@@ -250,6 +217,43 @@ export function stepAdaptiveDpr(
   }
 
   return { nextDpr: state.currentDpr, changed: false, reason: 'none' };
+}
+
+export interface SettledBatchDecisionInput {
+  isHeroScrub: boolean;
+  smoothedHeroProgress: number;
+  isMorphRunning: boolean;
+  activeViewMode: '2d' | '3d';
+  selectedItemId: string | null;
+  mepHighlight: boolean;
+  showEdges: boolean;
+  translucentMoving: boolean;
+  activePulseCount: number;
+  glbFadeInCount: number;
+  wallMode: string;
+}
+
+/**
+ * 静态合批启用判定（Issue #464）：
+ * 静态家具/墙体合批不受相机飞镜（camAnim）、太阳光轨（solarMoving）或独立门窗/车库门开合（openingsAnimating）影响，
+ * 确保切换 5 套场景与 4 个机位期间静态合批全程零拆散、drawCalls 零尖峰。
+ */
+export function shouldEnableSettledBatch(input: SettledBatchDecisionInput): boolean {
+  const isSettled3d = input.isHeroScrub
+    ? input.smoothedHeroProgress >= 0.985
+    : !input.isMorphRunning &&
+      input.activeViewMode === '3d' &&
+      !input.selectedItemId &&
+      !input.mepHighlight &&
+      !input.showEdges;
+
+  return Boolean(
+    isSettled3d &&
+      !input.translucentMoving &&
+      input.activePulseCount === 0 &&
+      input.glbFadeInCount === 0 &&
+      input.wallMode === 'full'
+  );
 }
 
 export interface ShadowBakeThrottleState {

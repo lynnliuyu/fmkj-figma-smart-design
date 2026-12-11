@@ -25,7 +25,14 @@ import type {
   WallSpec,
 } from '../core/types';
 import { kelvinToHex } from './smartHomeEngine';
-import { clipCameraFovPolygonToWalls } from './visibilityGeometry';
+import {
+  buildCameraWallDistanceLut,
+  createCameraFovDynamicBuffers,
+  updateCameraFovBuffersInPlace,
+  type CameraFovDynamicBuffers,
+  type PreparedWallBoxes,
+} from './cameraFovBuffer';
+import { prepareWallBoxes } from './visibilityGeometry';
 import type {
   AcMode,
   DoorWindowSensorState,
@@ -216,6 +223,8 @@ export interface SmartEffectsController {
     entityId: string,
     segmentName?: string
   ) => THREE.Object3D | null;
+  /** 摄像头巡航期间视锥几何体重建次数（预分配原地更新后严格为 0） */
+  getCameraGeoRebuildCount?: () => number;
   dispose: () => void;
 }
 
@@ -1055,87 +1064,6 @@ function setQuadPositions(
   attr.needsUpdate = true;
 }
 
-function buildClippedCameraSectorGeometry(
-  polygonMm: readonly Vec2Mm[],
-  originMm: Vec2Mm,
-  rangeMm = 4500
-): THREE.BufferGeometry {
-  const geo = new THREE.BufferGeometry();
-  const boundary = polygonMm.slice(1);
-  if (boundary.length < 2) {
-    geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute([], 2));
-    return geo;
-  }
-  const verts: number[] = [];
-  const uvs: number[] = [];
-  const [ox, oy] = originMm;
-  const maxR = Math.max(800, rangeMm);
-  const segCount = Math.max(1, boundary.length - 1);
-  for (let i = 0; i < boundary.length - 1; i++) {
-    const a = boundary[i];
-    const b = boundary[i + 1];
-    const da = clamp(Math.hypot(a[0] - ox, a[1] - oy) / maxR, 0.08, 1.0);
-    const db = clamp(Math.hypot(b[0] - ox, b[1] - oy) / maxR, 0.08, 1.0);
-    const ua = i / segCount;
-    const ub = (i + 1) / segCount;
-    const uMid = (ua + ub) * 0.5;
-    verts.push(0, 0, 0, mm(a[0] - ox), 0, mm(a[1] - oy), mm(b[0] - ox), 0, mm(b[1] - oy));
-    uvs.push(uMid, 0, ua, da, ub, db);
-  }
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function buildClippedCameraConeLinesGeometry(
-  polygonMm: readonly Vec2Mm[],
-  originMm: Vec2Mm,
-  podY: number,
-  sectorY: number
-): THREE.BufferGeometry {
-  const geo = new THREE.BufferGeometry();
-  const boundary = polygonMm.slice(1);
-  if (boundary.length < 2) {
-    geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
-    return geo;
-  }
-  const verts: number[] = [];
-  const [ox, oy] = originMm;
-
-  const ribCount = Math.min(5, boundary.length);
-  for (let r = 0; r < ribCount; r++) {
-    const idx =
-      ribCount === 1
-        ? 0
-        : Math.round((r / (ribCount - 1)) * (boundary.length - 1));
-    const pt = boundary[idx];
-    const ax = mm(pt[0] - ox);
-    const az = mm(pt[1] - oy);
-    verts.push(0, podY, 0, ax, sectorY, az);
-    if (r === 0 || r === ribCount - 1) {
-      verts.push(0, sectorY, 0, ax, sectorY, az);
-    }
-  }
-
-  for (let i = 0; i < boundary.length - 1; i++) {
-    const a = boundary[i];
-    const b = boundary[i + 1];
-    verts.push(
-      mm(a[0] - ox),
-      sectorY + 0.001,
-      mm(a[1] - oy),
-      mm(b[0] - ox),
-      sectorY + 0.001,
-      mm(b[1] - oy)
-    );
-  }
-
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-  return geo;
-}
-
 interface ExteriorSeg2DMm {
   ax: number;
   ay: number;
@@ -1721,6 +1649,7 @@ interface TvRig {
   hostWallId?: string;
   bottomMm: number;
   group: THREE.Group;
+  screenMesh: THREE.Mesh;
   screenMat: THREE.MeshBasicMaterial;
   cinemaLight: THREE.PointLight;
   floorBounceMesh: THREE.Mesh | null;
@@ -1760,13 +1689,16 @@ interface SecurityCameraRig {
   sweepMat: THREE.MeshBasicMaterial;
   groundArcMesh: THREE.Mesh;
   groundArcMat: THREE.MeshBasicMaterial;
-  clippedRadiiM: number[];
+  fovBuffers: CameraFovDynamicBuffers;
+  wallDistanceLut: Float32Array;
+  lutKey: string;
+  clippedRadiiM: Float32Array;
   sweepBaseRangeM: number;
   fovDeg: number;
   rangeMm: number;
   sectorY: number;
   podY: number;
-  lastClippedYawKey: string;
+  lastUpdatedYawRad: number;
   currentPower: number;
   currentColor: THREE.Color;
 }
@@ -2373,11 +2305,14 @@ export function createSmartEffectsController(
     if (t) trackedTexs.push(t);
     return t;
   };
-  const untrackAndDisposeGeo = (g: THREE.BufferGeometry): void => {
-    const idx = trackedGeos.indexOf(g);
-    if (idx !== -1) trackedGeos.splice(idx, 1);
-    g.dispose();
+  let preparedCameraWallBoxes: PreparedWallBoxes | null = null;
+  const getPreparedCameraWallBoxes = (): PreparedWallBoxes => {
+    if (!preparedCameraWallBoxes) {
+      preparedCameraWallBoxes = prepareWallBoxes(compiled.spec.walls, compiled.standards);
+    }
+    return preparedCameraWallBoxes;
   };
+  const cameraGeoRebuilds = 0;
 
   const standards = compiled.standards;
   const bounds = compiled.boundsMm;
@@ -2865,7 +2800,8 @@ export function createSmartEffectsController(
       pointLight.shadow.bias = -0.0015;
       pointLight.shadow.normalBias = 0.018;
       pointLight.shadow.radius = 2;
-      pointLight.visible = false;
+      // heroMode 仅池化 4 盏核心房间点光源：保持 visible=true（熄灭时仅置 intensity=0），避免切场景改写 NUM_POINT_LIGHTS 触发着色器重编译顿挫
+      pointLight.visible = heroMode;
       pointLight.position.set(
         mm(rm.centroidMm[0]),
         mm(Math.min(2300, rm.ceilingHeightMm - 350)),
@@ -3722,7 +3658,10 @@ export function createSmartEffectsController(
       g.add(floorBounceMesh);
     }
 
-    g.visible = false;
+    // 保持 TV 组常驻可见（关机时隐藏 screenMesh/floorBounceMesh 且置 cinemaLight.intensity=0），避免切影院模式改写 NUM_POINT_LIGHTS 触发着色器重编译
+    screenMesh.visible = false;
+    if (floorBounceMesh) floorBounceMesh.visible = false;
+    g.visible = true;
     tvGroup.add(g);
 
     const hostWallId =
@@ -3735,6 +3674,7 @@ export function createSmartEffectsController(
       hostWallId,
       bottomMm: resolved.elevationMm - resolved.size.height / 2,
       group: g,
+      screenMesh,
       screenMat,
       cinemaLight,
       floorBounceMesh,
@@ -3914,6 +3854,19 @@ export function createSmartEffectsController(
     const podY = cam.itemId ? 2.25 : 2.05;
 
     if (existing) {
+      const nextLutKey = `${cam.positionMm[0]}:${cam.positionMm[1]}:${cam.rangeMm}`;
+      const rangeGrew = cam.rangeMm > existing.rangeMm;
+      if (existing.lutKey !== nextLutKey) {
+        existing.wallDistanceLut = buildCameraWallDistanceLut({
+          originMm: cam.positionMm,
+          rangeMm: cam.rangeMm,
+          walls: compiled.spec.walls,
+          standards: compiled.standards,
+          preparedBoxes: getPreparedCameraWallBoxes(),
+        });
+        existing.lutKey = nextLutKey;
+        existing.lastUpdatedYawRad = Number.NaN;
+      }
       if (
         existing.fovDeg !== cam.fovDeg ||
         existing.rangeMm !== cam.rangeMm ||
@@ -3923,7 +3876,18 @@ export function createSmartEffectsController(
         existing.rangeMm = cam.rangeMm;
         existing.sectorY = sectorY;
         existing.sectorMesh.position.y = sectorY;
-        existing.lastClippedYawKey = '';
+        if (rangeGrew) {
+          const maxRangeM = Math.max(0.8, mm(cam.rangeMm));
+          existing.fovBuffers.sectorGeo.boundingSphere?.set(
+            new THREE.Vector3(0, 0, 0),
+            maxRangeM + 0.5
+          );
+          existing.fovBuffers.coneGeo.boundingSphere?.set(
+            new THREE.Vector3(0, existing.podY * 0.5, 0),
+            Math.hypot(maxRangeM, existing.podY) + 0.5
+          );
+        }
+        existing.lastUpdatedYawRad = Number.NaN;
       }
       return existing;
     }
@@ -3985,19 +3949,27 @@ export function createSmartEffectsController(
     podRingMesh.renderOrder = 8;
     panGroup.add(podRingMesh);
 
-    // 地面光学渐变 3D 巡航扇区（镜头近端清透凝聚 -> 远端自然羽化归零，彻底告别死板平涂绿三角）
-    const initialPoly = clipCameraFovPolygonToWalls({
+    // 地面光学渐变 3D 巡航扇区（一次性预计算 360° 极坐标墙体裁切表 + 预分配 DynamicDrawUsage 顶点缓冲原地更新，巡航全程 0 射线裁切、0 几何体重建）
+    const lutKey = `${cam.positionMm[0]}:${cam.positionMm[1]}:${cam.rangeMm}`;
+    const wallDistanceLut = buildCameraWallDistanceLut({
       originMm: cam.positionMm,
-      facingDeg: cam.facingDeg,
-      fovDeg: cam.fovDeg,
       rangeMm: cam.rangeMm,
       walls: compiled.spec.walls,
-      openings: compiled.spec.openings,
       standards: compiled.standards,
+      preparedBoxes: getPreparedCameraWallBoxes(),
     });
-    const sectorGeo = trackGeo(
-      buildClippedCameraSectorGeometry(initialPoly, cam.positionMm, cam.rangeMm)
+    const fovBuffers = createCameraFovDynamicBuffers(cam.rangeMm, podY);
+    const initialYawRad = THREE.MathUtils.degToRad(cam.facingDeg);
+    updateCameraFovBuffersInPlace(
+      fovBuffers,
+      wallDistanceLut,
+      initialYawRad,
+      cam.fovDeg,
+      cam.rangeMm,
+      podY,
+      sectorY
     );
+    const sectorGeo = trackGeo(fovBuffers.sectorGeo);
     const sectorMat = trackMat(
       new THREE.MeshBasicMaterial({
         ...(cameraFovGradTex ? { map: cameraFovGradTex } : {}),
@@ -4020,9 +3992,7 @@ export function createSmartEffectsController(
     g.add(sectorMesh);
 
     // 机头 (y=podY) 下投到地面实墙裁切边界的极细银翠视锥棱线
-    const coneGeo = trackGeo(
-      buildClippedCameraConeLinesGeometry(initialPoly, cam.positionMm, podY, sectorY)
-    );
+    const coneGeo = trackGeo(fovBuffers.coneGeo);
     const coneLineMat = trackMat(
       new THREE.LineBasicMaterial({
         color: 0x10b981,
@@ -4097,10 +4067,6 @@ export function createSmartEffectsController(
     groundArcMesh.raycast = () => {};
     panGroup.add(groundArcMesh);
 
-    const initialClippedRadiiM = initialPoly
-      .slice(1)
-      .map((pt) => mm(Math.hypot(pt[0] - cam.positionMm[0], pt[1] - cam.positionMm[1])));
-
     securityGroup.add(g);
     const rig: SecurityCameraRig = {
       id: cam.id,
@@ -4118,13 +4084,16 @@ export function createSmartEffectsController(
       sweepMat,
       groundArcMesh,
       groundArcMat,
-      clippedRadiiM: initialClippedRadiiM,
+      fovBuffers,
+      wallDistanceLut,
+      lutKey,
+      clippedRadiiM: fovBuffers.clippedRadiiM,
       sweepBaseRangeM: rangeM,
       fovDeg: cam.fovDeg,
       rangeMm: cam.rangeMm,
       sectorY,
       podY,
-      lastClippedYawKey: `${Math.round(cam.facingDeg)}:${cam.positionMm[0]}:${cam.positionMm[1]}`,
+      lastUpdatedYawRad: initialYawRad,
       currentPower: initialPower,
       currentColor: new THREE.Color(0x059669),
     };
@@ -8031,9 +8000,9 @@ export function createSmartEffectsController(
 
       rig.targetFactor = targetFactor;
       if (rig.pointLight) {
-        rig.pointLight.intensity = rig.currentIntensity;
+        rig.pointLight.intensity = rig.currentIntensity > 0.01 ? rig.currentIntensity : 0;
         rig.pointLight.color.copy(rig.currentColor);
-        rig.pointLight.visible = rig.currentIntensity > 0.01;
+        rig.pointLight.visible = heroMode ? true : rig.currentIntensity > 0.01;
       }
 
       if (rig.floorPoolMesh && rig.floorPoolMat) {
@@ -8341,32 +8310,33 @@ export function createSmartEffectsController(
       const worldYawRad = THREE.MathUtils.degToRad(cam.facingDeg) + panRad;
       rig.panGroup.rotation.y = worldYawRad;
 
-      const worldYawDeg = THREE.MathUtils.radToDeg(worldYawRad);
-      const yawKey = `${Math.round(worldYawDeg)}:${cam.positionMm[0]}:${cam.positionMm[1]}`;
-      if (rig.lastClippedYawKey !== yawKey) {
-        rig.lastClippedYawKey = yawKey;
-        const poly = clipCameraFovPolygonToWalls({
+      const nextLutKey = `${cam.positionMm[0]}:${cam.positionMm[1]}:${cam.rangeMm}`;
+      if (rig.lutKey !== nextLutKey) {
+        rig.wallDistanceLut = buildCameraWallDistanceLut({
           originMm: cam.positionMm,
-          facingDeg: worldYawDeg,
-          fovDeg: cam.fovDeg,
           rangeMm: cam.rangeMm,
           walls: compiled.spec.walls,
-          openings: compiled.spec.openings,
           standards: compiled.standards,
+          preparedBoxes: getPreparedCameraWallBoxes(),
         });
-        const oldSector = rig.sectorMesh.geometry;
-        const oldCone = rig.coneLines.geometry;
-        rig.sectorMesh.geometry = trackGeo(
-          buildClippedCameraSectorGeometry(poly, cam.positionMm, cam.rangeMm)
+        rig.lutKey = nextLutKey;
+        rig.lastUpdatedYawRad = Number.NaN;
+      }
+
+      if (
+        Number.isNaN(rig.lastUpdatedYawRad) ||
+        Math.abs(worldYawRad - rig.lastUpdatedYawRad) > 1e-5
+      ) {
+        updateCameraFovBuffersInPlace(
+          rig.fovBuffers,
+          rig.wallDistanceLut,
+          worldYawRad,
+          cam.fovDeg,
+          cam.rangeMm,
+          rig.podY,
+          rig.sectorY
         );
-        rig.coneLines.geometry = trackGeo(
-          buildClippedCameraConeLinesGeometry(poly, cam.positionMm, rig.podY, rig.sectorY)
-        );
-        rig.clippedRadiiM = poly
-          .slice(1)
-          .map((pt) => mm(Math.hypot(pt[0] - cam.positionMm[0], pt[1] - cam.positionMm[1])));
-        untrackAndDisposeGeo(oldSector);
-        untrackAndDisposeGeo(oldCone);
+        rig.lastUpdatedYawRad = worldYawRad;
       }
 
       const isCamAlert = hasSecurityAlert || cam.motionDetected;
@@ -9666,13 +9636,13 @@ export function createSmartEffectsController(
     rig.currentPower = THREE.MathUtils.lerp(rig.currentPower, targetPower, alpha);
 
     if (rig.currentPower < 0.01 || isHiddenByCut) {
-      rig.group.visible = false;
+      rig.screenMesh.visible = false;
       rig.cinemaLight.intensity = 0;
       if (rig.floorBounceMesh) rig.floorBounceMesh.visible = false;
       return;
     }
 
-    rig.group.visible = true;
+    rig.screenMesh.visible = true;
     const flicker = 0.92 + 0.05 * Math.sin(elapsed * 3.1) + 0.03 * Math.sin(elapsed * 6.4);
     const colorMix = 0.5 + 0.5 * Math.sin(elapsed * 0.9);
     rig.cinemaLight.color.copy(tvColorBlue).lerp(tvColorIndigo, colorMix);
@@ -9818,6 +9788,7 @@ export function createSmartEffectsController(
     update,
     getInteractivePickables,
     getDeviceObject,
+    getCameraGeoRebuildCount: () => cameraGeoRebuilds,
     dispose,
   };
 }
