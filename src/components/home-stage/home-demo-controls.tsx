@@ -21,6 +21,7 @@ import {
 } from '@/lib/twin3d-standard-scenes'
 
 import type { AutomationScriptSpec } from './proposal-catalog'
+import { resolveHomeHudTokens } from './home-hud-tokens'
 import { HERO_MORPH_STAGES, type HeroMorphStageMeta } from './stage-data'
 import {
   HOME_DEMOS,
@@ -88,6 +89,7 @@ export function VillaScriptList({
   border: string
   isDarkChrome?: boolean
 }) {
+  const hud = resolveHomeHudTokens(isDarkChrome)
   return (
     <section className={`pointer-events-auto mt-3.5 border-t pt-3 ${border}`}>
       <h2 className={`text-[11px] font-medium tracking-[0.04em] ${accent}`}>人·车·家剧本</h2>
@@ -103,13 +105,7 @@ export function VillaScriptList({
                 aria-pressed={active}
                 onClick={() => onSelect(script)}
                 className={`fm-hud-item-start flex min-h-[30px] w-full items-center gap-2 px-1.5 pb-1 text-left text-[12px] font-medium whitespace-nowrap ${
-                  active
-                    ? isDarkChrome
-                      ? 'fm-hud-item fm-hud-item-dark fm-hud-active-dark'
-                      : 'fm-hud-item fm-hud-item-light fm-hud-active-light'
-                    : isDarkChrome
-                      ? 'fm-hud-item fm-hud-item-dark'
-                      : 'fm-hud-item fm-hud-item-light'
+                  active ? hud.itemActive : hud.item
                 }`}
               >
                 <Icon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -136,6 +132,7 @@ export function VillaStandardScenes({
   textSecondary: string
   accentDotBg: string
 }) {
+  const hud = resolveHomeHudTokens(isDarkChrome)
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
@@ -158,15 +155,7 @@ export function VillaStandardScenes({
               onClick={() => onSelectScene(scene)}
               className={`fm-hud-item-start flex min-h-[28px] items-center justify-between gap-1 px-1.5 pt-1 pb-1.5 text-[11.5px] font-medium ${
                 spanFull ? 'col-span-2' : ''
-              } ${
-                active
-                  ? isDarkChrome
-                    ? 'fm-hud-item fm-hud-item-dark fm-hud-active-dark'
-                    : 'fm-hud-item fm-hud-item-light fm-hud-active-light'
-                  : isDarkChrome
-                    ? 'fm-hud-item fm-hud-item-dark'
-                    : 'fm-hud-item fm-hud-item-light'
-              }`}
+              } ${active ? hud.itemActive : hud.item}`}
             >
               <span className="flex min-w-0 items-center gap-1.5">
                 <Icon
@@ -198,6 +187,7 @@ export function VillaMobileStandardScenes({
   onSelectScene: (scene: StandardTwin3dSceneSpec) => void
   isDarkChrome: boolean
 }) {
+  const hud = resolveHomeHudTokens(isDarkChrome)
   return (
     <div role="group" aria-label="移动端全屋标准场景切换" className="grid grid-cols-3 gap-1">
       {STANDARD_TWIN3D_SCENES.map((scene, index) => {
@@ -212,15 +202,7 @@ export function VillaMobileStandardScenes({
             onClick={() => onSelectScene(scene)}
             className={`flex min-h-[28px] items-center justify-center px-1.5 pt-1 pb-1.5 text-[11.5px] font-medium whitespace-nowrap ${
               spanTwo ? 'col-span-2' : ''
-            } ${
-              active
-                ? isDarkChrome
-                  ? 'fm-hud-item fm-hud-item-dark fm-hud-active-dark'
-                  : 'fm-hud-item fm-hud-item-light fm-hud-active-light'
-                : isDarkChrome
-                  ? 'fm-hud-item fm-hud-item-dark'
-                  : 'fm-hud-item fm-hud-item-light'
-            }`}
+            } ${active ? hud.itemActive : hud.item}`}
           >
             {scene.label}
           </button>
@@ -255,6 +237,7 @@ export function VillaMobileEvolutionBar({
   onToggleAutoPlay: () => void
   onOpenProposal: () => void
 }) {
+  const hud = resolveHomeHudTokens(isDarkChrome)
   return (
     <div className={`flex items-center justify-between gap-2 border-b pb-1.5 ${hairlineBorder}`}>
       <nav aria-label="移动端空间演进阶段" className="flex items-center gap-0.5">
@@ -283,9 +266,7 @@ export function VillaMobileEvolutionBar({
           type="button"
           data-action="mobile-toggle-autoplay"
           onClick={onToggleAutoPlay}
-          className={`inline-flex min-h-[26px] items-center gap-1 px-1.5 py-0.5 text-[11.5px] font-medium whitespace-nowrap ${
-            isDarkChrome ? 'fm-hud-item fm-hud-item-dark' : 'fm-hud-item fm-hud-item-light'
-          }`}
+          className={`inline-flex min-h-[26px] items-center gap-1 px-1.5 py-0.5 text-[11.5px] font-medium whitespace-nowrap ${hud.item}`}
         >
           {isAutoPlaying ? (
             <Pause aria-hidden="true" className="size-2.5" />
@@ -300,9 +281,7 @@ export function VillaMobileEvolutionBar({
           type="button"
           data-action="open-proposal-drawer"
           onClick={onOpenProposal}
-          className={`inline-flex min-h-[26px] items-center gap-0.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium whitespace-nowrap ${
-            isDarkChrome ? 'fm-hud-cta-dark' : 'fm-hud-cta-light'
-          }`}
+          className={`inline-flex min-h-[26px] items-center gap-0.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium whitespace-nowrap ${hud.cta}`}
         >
           <span>方案</span>
           <ArrowRight aria-hidden="true" className="size-3" />
@@ -327,6 +306,7 @@ export function VillaQuickControls({
   compact?: boolean
   isDarkChrome?: boolean
 }) {
+  const hud = resolveHomeHudTokens(isDarkChrome)
   return (
     <section aria-label="人·车·家快捷控制">
       {!compact && (
@@ -353,9 +333,7 @@ export function VillaQuickControls({
                   key={action.label}
                   type="button"
                   onClick={() => onCommand(action.command)}
-                  className={`min-h-[26px] px-1 pb-1 text-[11.5px] font-medium whitespace-nowrap lg:px-1.5 ${
-                    isDarkChrome ? 'fm-hud-item fm-hud-item-dark' : 'fm-hud-item fm-hud-item-light'
-                  }`}
+                  className={`min-h-[26px] px-1 pb-1 text-[11.5px] font-medium whitespace-nowrap lg:px-1.5 ${hud.item}`}
                 >
                   {action.label}
                 </button>

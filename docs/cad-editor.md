@@ -59,13 +59,12 @@
 ```
 node scripts/cad-assets.mjs            # 需要时刷新 worker
 node scripts/make-cad-sample.mjs       # 重新生成合成样例
-SMOKE_BASE=http://127.0.0.1:3001 node e2e/issue178-cad.mjs
 ```
 
 > 测试用开发句柄：`cad-editor` 在 `NODE_ENV !== 'production'` 时把引擎挂到 `window.__cad`，
-> 便于 e2e 读取实体数/图层与做坐标映射；生产构建不会挂载。
+> 便于本机浏览器调试读取实体数/图层与做坐标映射；生产构建不会挂载。
 
-e2e 覆盖（全部通过，console 错误 0，外部请求 0）：
+手工/自动化验收要点（console 错误 0，外部请求 0）：
 
 1. 能力中心出现「CAD 编辑（预览）」卡片
 2. 详情页「打开 CAD 编辑器」跳转正确
