@@ -9,12 +9,12 @@ import { PointMarker } from '@/components/point-marker'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
 import { ToggleButton } from '@astryxdesign/core/ToggleButton'
-import { categoryOfType, DEVICE_CATEGORIES, deviceTypeOf } from '@/lib/device-types'
+import { categoryOfType, DEVICE_CATEGORIES } from '@/lib/device-types'
 import type { LandingShowcase, ShowcaseLine, ShowcasePoint } from '@/lib/landing-showcase'
-
 import { cn } from '@/lib/utils'
 
 import { money } from './section'
+import { buildLineByType, deviceTypeName } from './showcase-shared'
 
 /** 点位图坐标系：标准图纸 3:2 */
 const VW = 1200
@@ -24,11 +24,11 @@ const ICON = 34
 type Row = { type: string; qty: number; line: ShowcaseLine | null; subtotal: number }
 
 const catSlug = (type: string) => categoryOfType(type)?.slug ?? 'other'
-const catOrder = (type: string) => DEVICE_CATEGORIES.findIndex((c) => c.slug === catSlug(type))
-const typeName = (type: string) => deviceTypeOf(type)?.name ?? '设备'
+const CAT_ORDER = new Map<string, number>(DEVICE_CATEGORIES.map((c, i) => [c.slug, i]))
+const catOrder = (type: string) => CAT_ORDER.get(catSlug(type)) ?? -1
 
 /**
- * 首页产品窗口：示例项目的真实户型图与点位，右侧清单按「点位数量 × 报价单价」实时汇总。
+ * 首页与分享页产品窗口：户型图与点位，右侧清单按「点位数量 × 报价单价」实时汇总。
  * 悬停（或点按）设备看价签；点清单行在图上高亮同类设备；点图例隐藏某类设备，清单即时重算。
  */
 export function PlanDemo({ data }: { data: LandingShowcase }) {
@@ -53,11 +53,7 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
     : null
   const focusType = hoverType ?? pinnedType
 
-  const lineOf = useMemo(() => {
-    const m = new Map<string, ShowcaseLine>()
-    for (const l of quote?.lines ?? []) if (!m.has(l.type)) m.set(l.type, l)
-    return m
-  }, [quote])
+  const lineOf = useMemo(() => buildLineByType(quote?.lines), [quote?.lines])
 
   const categories = useMemo(() => {
     const counts = new Map<string, number>()
@@ -73,23 +69,22 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
     () => (sheet?.points ?? []).filter((p) => !hidden.has(catSlug(p.type))),
     [sheet, hidden],
   )
-  // 入场顺序：从左到右扫过图纸
   const order = useMemo(
     () => new Map([...visible].sort((a, b) => a.rx - b.rx).map((p, i) => [p.id, i])),
     [visible],
   )
 
-  const rows: Row[] = useMemo(() => {
+  const { rows, floorTotal } = useMemo(() => {
     const qty = new Map<string, number>()
     for (const p of visible) qty.set(p.type, (qty.get(p.type) ?? 0) + 1)
-    return [...qty]
+    const list: Row[] = [...qty]
       .map(([type, n]) => {
         const line = lineOf.get(type) ?? null
         return { type, qty: n, line, subtotal: line ? line.price * n : 0 }
       })
       .sort((a, b) => catOrder(a.type) - catOrder(b.type) || b.subtotal - a.subtotal)
+    return { rows: list, floorTotal: list.reduce((s, r) => s + r.subtotal, 0) }
   }, [visible, lineOf])
-  const floorTotal = rows.reduce((s, r) => s + r.subtotal, 0)
 
   if (!sheet) return null
   const toggleCategory = (slug: string, on: boolean) =>
@@ -116,7 +111,7 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
           <span className="hidden font-normal text-muted-foreground sm:inline"> · 点位图</span>
         </p>
         {/* 仅系统内置示例项目显示「示例项目」徽标，真实客户项目严禁误标 */}
-        {isDemo ? <Badge variant="neutral" className="shrink-0" label={'示例项目'} /> : null}
+        {isDemo ? <Badge variant="neutral" className="shrink-0" label="示例项目" /> : null}
         <div className="order-last w-full sm:order-none sm:w-auto">
           <TabList
             value={sheet.id}
@@ -176,17 +171,14 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
                     style={{ background: c.color }}
                   />
                 }
-                children={
-                  <>
-                    <span className="flex-1 text-left">{c.name}</span>
-                    <span className="text-muted-foreground tabular-nums">{c.count}</span>
-                  </>
-                }
                 className={cn(
                   'h-8 justify-start gap-2 rounded-lg px-2 text-xs font-normal text-muted-foreground lg:w-full',
                   !hidden.has(c.slug) && 'text-foreground',
                 )}
-              />
+              >
+                <span className="flex-1 text-left">{c.name}</span>
+                <span className="text-muted-foreground tabular-nums">{c.count}</span>
+              </ToggleButton>
             ))}
           </div>
         </div>
@@ -197,13 +189,6 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
             id="plan-canvas"
             className="relative aspect-3/2 overflow-hidden rounded-lg bg-white ring-1 ring-border"
           >
-            {/*
-              这张 demo 户型图是 public/ 下的静态 PNG（/demo-plans/*）。
-              本项目的 next/image 用的是 Figma 自定义 loader，它在 fill 模式下
-              无法从 loader 拿到宽度，会报
-                "Image with src ... has a loader property that does not implement width"
-              静态 demo 图本来就不需要按需缩放，直接用 unoptimized 交给浏览器原样加载。
-            */}
             <Image
               src={sheet.url}
               alt={`${data.project.name} ${sheet.name}`}
@@ -294,8 +279,6 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
                 {visible.length} 个点位 → {rows.length} 行
               </p>
             </div>
-            {/* 清单：外层给固定高度、内部滚动。原来写死 `max-h-80`（320px），
-                在窄栏里只能露出 3–4 行，一屏看不全 —— 改成撑满父容器的可用高度。 */}
             <ul className="min-h-0 flex-1 divide-y divide-border/60 overflow-y-auto">
               {rows.map((r, i) => (
                 <li
@@ -303,15 +286,10 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
                   className="px-1.5 motion-safe:animate-ledger-in"
                   style={{ animationDelay: `${120 + i * 40}ms` }}
                 >
-                  {/*
-                    行结构：图标 · 名称（最多两行，不再截断成省略号）· 数量×单价 · 小计。
-                    原来型号名和副标题都 truncate，一窄就只剩「电脑屏幕挂灯护眼…」这种，
-                    业主看不出具体型号 —— 现在名称允许折两行，副行只留「数量 × 单价」。
-                  */}
                   <button
                     type="button"
                     aria-pressed={pinnedType === r.type}
-                    aria-label={`在图上高亮${typeName(r.type)}`}
+                    aria-label={`在图上高亮${deviceTypeName(r.type)}`}
                     onClick={() => setPinnedType(pinnedType === r.type ? null : r.type)}
                     onMouseEnter={() => setHoverType(r.type)}
                     onMouseLeave={() => setHoverType(null)}
@@ -323,7 +301,7 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
                     <PointMarker type={r.type} className="mt-0.5 size-6 shrink-0" />
                     <span className="min-w-0 flex-1">
                       <span className="line-clamp-2 text-sm leading-snug text-foreground">
-                        {r.line?.name ?? typeName(r.type)}
+                        {r.line?.name ?? deviceTypeName(r.type)}
                       </span>
                       <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums">
                         {r.line
@@ -383,7 +361,9 @@ function PriceTicket({ point, line }: { point: ShowcasePoint; line: ShowcaseLine
       <div className="flex items-start gap-2.5">
         <PointMarker type={point.type} className="size-8" />
         <div className="min-w-0">
-          <p className="text-sm leading-snug font-medium">{line?.name ?? typeName(point.type)}</p>
+          <p className="text-sm leading-snug font-medium">
+            {line?.name ?? deviceTypeName(point.type)}
+          </p>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{line?.sku || '尚未选型'}</p>
         </div>
       </div>

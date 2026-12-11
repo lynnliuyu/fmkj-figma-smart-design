@@ -1,19 +1,18 @@
-import Link from 'next/link'
-import { Check, ChevronRight, Circle, History } from 'lucide-react'
-
+import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 import { relId } from '@/lib/access'
 import { getCompanyInfo } from '@/lib/cached-data'
-import { contractStatusLabel, fmtLongDate, paymentAmounts } from '@/lib/contracts'
+import { fmtLongDate } from '@/lib/contracts'
 import { FINAL_QUOTE_SOURCE_LABEL, resolveFinalQuote } from '@/lib/deliverables'
 import { categoryOfType, deviceTypeOf } from '@/lib/device-types'
-import { nightScenePhotoForScene } from '@/lib/scene-night-photos'
 import { miniAppCodeForCompany } from '@/lib/mini-app-code'
-import { socialCaseTitle, socialSheetTitle } from '@/lib/social-poster'
-import { inferScopeFromTitle } from '@/lib/point-scopes'
 import { normalizeScene, planAreaOf, sceneAreas, scenePoints, sceneSheets } from '@/lib/point-scene'
+import { inferScopeFromTitle } from '@/lib/point-scopes'
+import { parseShareConfig, presentShareConfig } from '@/lib/project-access'
 import { projectDisplayName, quoteShortTitle } from '@/lib/project-name'
-import { quoteStatusLabel, yuan } from '@/lib/quotes'
-import { cn } from '@/lib/utils'
+import { yuan } from '@/lib/quotes'
+import { nightScenePhotoForScene } from '@/lib/scene-night-photos'
+import { loadAfterSales } from '@/lib/services/after-sales-service'
+import { socialCaseTitle, socialSheetTitle } from '@/lib/social-poster'
 import { buildTemplateGallery, getTemplatePreviewDocs } from '@/plugins/proposal/preview'
 import { loadProposalTemplates } from '@/plugins/proposal/registry'
 import {
@@ -24,24 +23,21 @@ import {
 import { getPluginFlags } from '@/plugins/state'
 
 import { getProject, getProjectDeals } from '../project-data'
+import { AfterSalesSummary } from './after-sales-summary'
 import { ArchiveButton } from './archive-button'
 import { CopyClientLinkButton } from './copy-client-link'
-import { ShareSettings } from './share-settings'
 import { DeliveryPackage, type DeliveryDoc } from './delivery-package'
+import { ShareSettings } from './share-settings'
 import { SocialPosterDialog, type SocialPosterData } from './social-poster-dialog'
 import { ArchiveTemplatePicker } from './template-picker-field'
-import { AfterSalesSummary } from './after-sales-summary'
-import { loadAfterSales } from '@/lib/services/after-sales-service'
-import { parseShareConfig, presentShareConfig } from '@/lib/project-access'
-import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 
 /** 归档：核对资料 → 确认定稿（一份报价、一份方案）→ 打包交付资料 → 归档（项目转为只读）。 */
 export default async function ProjectArchivePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const [{ user, payload, project, archived, role, readOnly }, { quotes, contract }] =
     await Promise.all([getProject(id), getProjectDeals(id)])
-  // 分享配置只有 CMS 管理员有字段读权限：成员身份读到的项目里没有这个字段，必须以系统身份读取，
-  // 否则每次打开归档页都会误判为「没有链接」而重新生成，已经发给业主的预览链接就失效了
+
+  // 分享配置只有 CMS 管理员有字段读权限：必须系统身份读取，避免成员打开时误判无链接而重置业主链接
   const shareDoc = await payload
     .findByID({
       collection: 'projects',
@@ -64,6 +60,7 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
       })
       .catch(() => null)
   }
+
   const ownerId = relId(project.owner) || user.id
   const [flags, templates, company, fullSceneDoc, previewDocs] = await Promise.all([
     getPluginFlags(ownerId),
@@ -80,6 +77,7 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
       .catch(() => null),
     getTemplatePreviewDocs().catch(() => null),
   ])
+
   const pid = String(project.id)
   const points = project.pointCount ?? 0
   const final = resolveFinalQuote(quotes, {
@@ -87,10 +85,9 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
     finalQuoteId: relId(project.finalQuote),
   })
   const finalQuote = final.quote
-  // 售后维保插件：质保倒计时与维保记录摘要（项目归档后仍持续使用）
   const afterSales = flags['after-sales'] ? await loadAfterSales(user, pid).catch(() => null) : null
 
-  // 组装「小红书 / 朋友圈 3:4 案例晒单海报」数据（自动脱敏，只用小区名或项目简称，不暴露业主姓名电话）
+  // 组装「小红书 / 朋友圈 3:4 案例晒单海报」脱敏数据（不暴露业主姓名与电话）
   const normalized = normalizeScene(fullSceneDoc?.pointMap as never)
   const allSheets = sceneSheets(normalized.elements, normalized.files).filter((s) => s.url)
   const allAreas = sceneAreas(normalized.elements, allSheets)
@@ -99,9 +96,6 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
   for (const pt of allPoints) {
     typeCounter.set(pt.deviceType, (typeCounter.get(pt.deviceType) ?? 0) + 1)
   }
-  const topTypes = [...typeCounter.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([type, count]) => ({ type, name: deviceTypeOf(type)?.name ?? '设备', count }))
   const hasLighting = allPoints.some((p) => categoryOfType(p.deviceType)?.slug === 'lighting')
   const sceneIdeas = [
     ...(hasLighting
@@ -148,17 +142,19 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
       url: sheet.url!,
       points: allPoints
         .filter((p) => p.sheetId === sheet.id && p.rx !== null && p.ry !== null)
-        .map((p) => ({
-          id: p.id,
-          deviceType: p.deviceType,
-          code: p.code,
-          rx: p.rx,
-          ry: p.ry,
-          angle: p.angle,
+        .map(({ id: ptId, deviceType, code, rx, ry, angle }) => ({
+          id: ptId,
+          deviceType,
+          code,
+          rx,
+          ry,
+          angle,
         })),
       areas: allAreas.filter((a) => a.sheetId === sheet.id).map((a) => planAreaOf(a, sheet)),
     })),
-    topTypes,
+    topTypes: [...typeCounter.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([type, count]) => ({ type, name: deviceTypeOf(type)?.name ?? '设备', count })),
     scenePhotos: sceneIdeas.flatMap((idea) => {
       const photo = nightScenePhotoForScene(idea.name)
       return photo
@@ -174,8 +170,8 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
         : []
     }),
   }
+
   const payments = contract?.payments ?? []
-  const amounts = paymentAmounts(contract?.amount ?? 0, payments)
   const received = payments.filter((p) => p.received).length
   const deckTemplates = ownerTemplates(templates)
   const tpl =
@@ -184,58 +180,28 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
     deckTemplates[0] ??
     null
   const construction = templates.find((t) => t.framework === 'construction') ?? null
-  const qTitle = (q: { title: string }) => quoteShortTitle(q.title, project.name)
 
-  const checks = [
-    {
-      label: '点位图',
-      done: points > 0,
-      note: points ? `${points} 个点位` : '还没有布置点位',
-      href: `/projects/${pid}/point-map`,
-    },
-    {
-      label: '定稿报价',
-      done: Boolean(
-        finalQuote &&
-        (final.source === 'contract' ||
-          final.source === 'chosen' ||
-          finalQuote.status === 'accepted'),
-      ),
-      note: finalQuote
-        ? `${qTitle(finalQuote)} · ${FINAL_QUOTE_SOURCE_LABEL[final.source!]} · ${yuan(finalQuote.total)}`
-        : '还没有报价',
-      href: finalQuote ? `/projects/${pid}/quotes/${finalQuote.id}` : `/projects/${pid}/quotes`,
-    },
-    {
-      label: '合同',
-      done: contract?.status === 'signed',
-      note: contract
-        ? `${contract.number} · ${contractStatusLabel(contract.status)}${contract.signedAt ? ` · ${fmtLongDate(contract.signedAt)}` : ''}`
-        : '还没有合同',
-      href: `/projects/${pid}/contract`,
-    },
-    {
-      label: '收款',
-      done: payments.length > 0 && received === payments.length,
-      note: payments.length
-        ? `${received}/${payments.length} 期已收 · ${yuan(payments.reduce((s, p, i) => s + (p.received ? amounts[i] : 0), 0))}`
-        : contract
-          ? '合同里没有付款计划'
-          : '签订合同后在「合同」里登记收款',
-      href: `/projects/${pid}/contract`,
-    },
-  ]
-  const ready = checks.every((c) => c.done)
+  const ready =
+    points > 0 &&
+    Boolean(
+      finalQuote &&
+      (final.source === 'contract' ||
+        final.source === 'chosen' ||
+        finalQuote.status === 'accepted'),
+    ) &&
+    contract?.status === 'signed' &&
+    payments.length > 0 &&
+    received === payments.length
 
-  const proposalUrl =
-    flags.proposal && points && tpl
-      ? `/print/projects/${pid}/proposal?${new URLSearchParams({
-          template: tpl.value,
-          ...(finalQuote
-            ? { quoteId: String(finalQuote.id), scope: inferScopeFromTitle(finalQuote.title) }
-            : {}),
-        }).toString()}`
-      : null
+  const proposalQuery = (template: string, embed?: boolean) =>
+    `/print/projects/${pid}/proposal?${new URLSearchParams({
+      template,
+      ...(embed ? { embed: '1' } : {}),
+      ...(finalQuote
+        ? { quoteId: String(finalQuote.id), scope: inferScopeFromTitle(finalQuote.title) }
+        : {}),
+    }).toString()}`
+
   const docs: DeliveryDoc[] = [
     {
       key: 'plans',
@@ -264,7 +230,7 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
             key: 'proposal' as const,
             title: tpl ? `方案（${tpl.label}）` : '方案',
             note: points ? '' : '未布置点位',
-            url: proposalUrl,
+            url: points && tpl ? proposalQuery(tpl.value) : null,
             defaultOn: true,
           },
         ]
@@ -301,18 +267,12 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
         ]
       : []),
   ]
-  const otherQuotes = quotes.filter((q) => String(q.id) !== String(finalQuote?.id ?? ''))
-  const otherTemplates =
-    flags.proposal && points ? deckTemplates.filter((t) => t.value !== tpl?.value) : []
-  // 交付方案模板选择器：缩略图用示例别墅（各项目共用缓存），预览样张用本项目的数据
+
   const gallery = flags.proposal
     ? buildTemplateGallery(deckTemplates, previewDocs, { insights: flags['room-insights'] })
     : null
   const previewLinks = Object.fromEntries(
-    deckTemplates.map((t) => [
-      t.value,
-      `/print/projects/${pid}/proposal?${new URLSearchParams({ template: t.value, embed: '1', ...(finalQuote ? { quoteId: String(finalQuote.id), scope: inferScopeFromTitle(finalQuote.title) } : {}) }).toString()}`,
-    ]),
+    deckTemplates.map((t) => [t.value, proposalQuery(t.value, true)]),
   )
 
   return (
@@ -339,7 +299,7 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
         docs={docs}
         quotes={quotes.map((q) => ({
           value: String(q.id),
-          label: `${qTitle(q)} · ${yuan(q.total)}`,
+          label: `${quoteShortTitle(q.title, project.name)} · ${yuan(q.total)}`,
         }))}
         finalQuote={{
           id: finalQuote ? String(finalQuote.id) : null,

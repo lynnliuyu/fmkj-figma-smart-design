@@ -14,20 +14,20 @@ import {
 } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
-import { Selector } from '@astryxdesign/core/Selector'
-import { TextArea } from '@astryxdesign/core/TextArea'
-import { IconButton } from '@astryxdesign/core/IconButton'
+import type { ISODateString } from '@astryxdesign/core/Calendar'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { DateInput } from '@astryxdesign/core/DateInput'
-import type { ISODateString } from '@astryxdesign/core/Calendar'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
-import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout'
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
 import { Field, FieldLabel } from '@astryxdesign/core/Field'
+import { IconButton } from '@astryxdesign/core/IconButton'
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout'
 import { NumberInput } from '@astryxdesign/core/NumberInput'
+import { Popover } from '@astryxdesign/core/Popover'
+import { Selector } from '@astryxdesign/core/Selector'
+import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useToast } from '@astryxdesign/core/Toast'
-import { Popover } from '@astryxdesign/core/Popover'
 import type { ContractEditSection } from '@/documents/contract-document'
 import {
   DEFAULT_CONTRACT_TERMS,
@@ -62,11 +62,6 @@ const SECTION: Record<ContractEditSection, { title: string; description: string 
 
 const toNum = (v: string) => (v.trim() === '' ? NaN : Number(v))
 
-/**
- * 需要「边输边算」的金额 / 比例输入仍是原生 number 输入：
- * 官方 `NumberInput` 只在失焦 / 回车时提交，会让合同金额的大写、分期金额
- * 与比例合计停止实时联动。这里就地保留原生的逐击提交语义。
- */
 const NATIVE_NUM_CLASS =
   'h-8 w-full min-w-0 rounded-[var(--radius-element)] border border-input bg-background px-2.5 py-1 text-base text-foreground shadow-xs outline-none transition-[color,box-shadow,border-color] duration-150 placeholder:text-muted-foreground/75 hover:border-border-strong focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:bg-muted/60 disabled:opacity-70 md:text-sm dark:bg-input/20'
 
@@ -98,8 +93,6 @@ export function ContractSectionEdit({
   const meta = SECTION[section]
   const receiptOnly = signed && section === 'payments'
   const title = receiptOnly ? '登记收款' : `编辑${meta.title}`
-  // 表单由内容槽里的 <form> 承载，「保存」按钮挪到 LayoutFooter 后用 form 属性关联，
-  // 这样回车提交与点按钮提交走同一条路径。
   const formId = `contract-edit-${section}`
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }))
@@ -135,8 +128,6 @@ export function ContractSectionEdit({
       router.refresh()
     })
 
-  // 官方 TextInput 没有 maxLength（也不收 className），长度上限改为受控截断，
-  // 尺寸 / 字体类挪到 controlClassName。
   const text = (
     id: 'number' | 'customerName' | 'customerPhone' | 'address',
     label: string,
@@ -205,10 +196,7 @@ export function ContractSectionEdit({
                   set({ quoteId: v, ...(q ? { amount: q.total } : {}) })
                 }}
                 width="100%"
-                options={quotes.map((q) => ({
-                  value: q.id,
-                  label: `${q.title} ${yuan(q.total)}`,
-                }))}
+                options={quotes.map((q) => ({ value: q.id, label: `${q.title} ${yuan(q.total)}` }))}
               />
             </Field>
             <div className="grid gap-2">
@@ -285,7 +273,7 @@ export function ContractSectionEdit({
                   ) : (
                     <>
                       <TextInput
-                        label={'款项名称'}
+                        label="款项名称"
                         isLabelHidden
                         aria-label={`第 ${i + 1} 期款项名称`}
                         value={p.name}
@@ -315,7 +303,7 @@ export function ContractSectionEdit({
                   </span>
                   <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
                     <CheckboxInput
-                      label={'选择'}
+                      label="选择"
                       isLabelHidden
                       value={p.received}
                       onChange={(c) => setPayment(p.key, { received: c === true })}
@@ -327,7 +315,6 @@ export function ContractSectionEdit({
                     <IconButton
                       type="button"
                       variant="ghost"
-
                       className="shrink-0 text-muted-foreground"
                       aria-label={`删除第 ${i + 1} 期`}
                       onClick={() =>
@@ -409,7 +396,6 @@ export function ContractSectionEdit({
         type="button"
         size="sm"
         variant="secondary"
-        // 按钮放在白色的合同纸上：用文档自己的纸色和墨色，深色主题下也保持清晰（不跟随应用的深色按钮）
         className="border-doc-rule bg-doc-paper text-doc-ink shadow-sm hover:bg-[color-mix(in_oklch,var(--doc-accent)_8%,var(--doc-paper))] hover:text-doc-accent aria-expanded:bg-doc-paper dark:bg-doc-paper dark:hover:bg-[color-mix(in_oklch,var(--doc-accent)_8%,var(--doc-paper))]"
         onClick={() => {
           setDraft(toDraft(values))
@@ -492,34 +478,40 @@ export function ContractActions({
   const [signDate, setSignDate] = useState(() => shanghaiDate())
   const [confirmDelete, setConfirmDelete] = useState(false)
 
-  const changeStatus = async (status: 'signed' | 'draft') => {
+  const runAction = async (
+    kind: 'sign' | 'unsign' | 'delete',
+    fn: () => Promise<{ ok: true } | { ok: false; error: string }>,
+    okMessage: string,
+    onDone?: () => void,
+  ) => {
     if (busy) return
-    setBusy(status === 'signed' ? 'sign' : 'unsign')
+    setBusy(kind)
     try {
-      const result = await setContractStatus(id, status, status === 'signed' ? signDate : undefined)
+      const result = await fn()
       if (!result.ok) return void showToast({ body: result.error, type: 'error' })
-      showToast({
-        body: status === 'signed' ? '已标记为签订，合同内容已锁定' : '已撤销签订，可以修改合同',
-      })
-      setSignOpen(false)
+      showToast({ body: okMessage })
+      onDone?.()
       router.refresh()
     } finally {
       setBusy(null)
     }
   }
 
-  const remove = async () => {
-    setBusy('delete')
-    try {
-      const result = await deleteContract(id)
-      if (!result.ok) return void showToast({ body: result.error, type: 'error' })
-      showToast({ body: '合同已删除' })
-      setConfirmDelete(false)
-      router.refresh()
-    } finally {
-      setBusy(null)
-    }
-  }
+  const changeStatus = (status: 'signed' | 'draft') =>
+    runAction(
+      status === 'signed' ? 'sign' : 'unsign',
+      () => setContractStatus(id, status, status === 'signed' ? signDate : undefined),
+      status === 'signed' ? '已标记为签订，合同内容已锁定' : '已撤销签订，可以修改合同',
+      () => setSignOpen(false),
+    )
+
+  const remove = () =>
+    runAction(
+      'delete',
+      () => deleteContract(id),
+      '合同已删除',
+      () => setConfirmDelete(false),
+    )
 
   return (
     <div className="flex flex-wrap items-center gap-2">

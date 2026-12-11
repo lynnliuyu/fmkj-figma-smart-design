@@ -52,6 +52,11 @@ async function waitForPosterImages(node: HTMLElement) {
   )
 }
 
+const POSTER_THEMES: ReadonlyArray<{ value: SocialPosterTheme; label: string }> = [
+  { value: 'qixu', label: '栖序雅致' },
+  { value: 'noir', label: '墨金臻选' },
+]
+
 export function SocialPosterDialog({ data }: { data: SocialPosterData }) {
   const [open, setOpen] = useState(false)
   const [theme, setTheme] = useState<SocialPosterTheme>('qixu')
@@ -66,7 +71,13 @@ export function SocialPosterDialog({ data }: { data: SocialPosterData }) {
   const showToast = useToast()
   const pages = useMemo(() => buildSocialPosterPages(data), [data])
   const active = Math.min(current, pages.length - 1)
-  const socialCaption = socialPosterCaption(data, hideExactPrice)
+  const socialCaption = useMemo(
+    () => socialPosterCaption(data, hideExactPrice),
+    [data, hideExactPrice],
+  )
+  const handleOpenChange = (value: boolean) => {
+    if (!busy) setOpen(value)
+  }
 
   useEffect(() => {
     setGenerated({})
@@ -164,9 +175,7 @@ export function SocialPosterDialog({ data }: { data: SocialPosterData }) {
       />
       <Dialog
         isOpen={open}
-        onOpenChange={(value) => {
-          if (!busy) setOpen(value)
-        }}
+        onOpenChange={handleOpenChange}
         width="min(96vw,1024px)"
         maxHeight="92vh"
       >
@@ -180,9 +189,7 @@ export function SocialPosterDialog({ data }: { data: SocialPosterData }) {
                 </span>
               }
               subtitle="每张都是独立的 3:4 图片，按封面、楼层点位、配置、预算与方案确认分开讲。只使用公开案例简称，隐藏业主姓名、电话和门牌。"
-              onOpenChange={(value) => {
-                if (!busy) setOpen(value)
-              }}
+              onOpenChange={handleOpenChange}
             />
           }
           content={
@@ -254,20 +261,16 @@ export function SocialPosterDialog({ data }: { data: SocialPosterData }) {
                   <div className="space-y-2">
                     <p className="text-xs font-medium text-muted-foreground">图组风格</p>
                     <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        variant={theme === 'qixu' ? 'primary' : 'secondary'}
-                        isDisabled={busy}
-                        onClick={() => setTheme('qixu')}
-                        label="栖序雅致"
-                      />
-                      <Button
-                        size="sm"
-                        variant={theme === 'noir' ? 'primary' : 'secondary'}
-                        isDisabled={busy}
-                        onClick={() => setTheme('noir')}
-                        label="墨金臻选"
-                      />
+                      {POSTER_THEMES.map((item) => (
+                        <Button
+                          key={item.value}
+                          size="sm"
+                          variant={theme === item.value ? 'primary' : 'secondary'}
+                          isDisabled={busy}
+                          onClick={() => setTheme(item.value)}
+                          label={item.label}
+                        />
+                      ))}
                     </div>
                   </div>
                   <div className="space-y-3 rounded-xl border bg-muted/20 p-3 text-xs">

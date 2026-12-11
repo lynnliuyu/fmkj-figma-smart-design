@@ -1,11 +1,9 @@
 import { Fragment } from 'react'
-import Link from 'next/link'
-import { notFound, redirect } from 'next/navigation'
+import { notFound } from 'next/navigation'
 
 import { PrintToolbar } from '@/components/print-toolbar'
 import { Button } from '@astryxdesign/core/Button'
 import { DocEmpty } from '@/documents/parts'
-import { appAuth } from '@/lib/app-auth'
 import { isPointScope, loadProjectDocs, POINT_SCOPES, type PointScope } from '@/lib/project-docs'
 import { constructionDeckPages } from '@/plugins/proposal/construction-deck'
 import {
@@ -25,6 +23,13 @@ import {
 } from '@/plugins/proposal/templates'
 import { getPluginFlags } from '@/plugins/state'
 
+import {
+  formatPrintDate,
+  projectSwitchGroup,
+  requirePrintUser,
+  scopeSwitchGroup,
+} from '../../../_components/project-print-loader'
+import { A4LandscapeStyle } from '../../../_components/project-print-shell'
 import { ProposalDisplayProfileSwitcher } from './display-profile-switcher'
 import { ProposalTemplateSwitcher } from './template-switcher'
 
@@ -50,8 +55,7 @@ export default async function ProposalPage({
   const { id } = await params
   const sp = await searchParams
   const embed = sp.embed === '1'
-  const user = await appAuth.getCurrentUser()
-  if (!user) redirect(`/login?from=/print/projects/${id}/proposal`)
+  const user = await requirePrintUser(id, 'proposal')
   let scope: PointScope = isPointScope(sp.scope) ? sp.scope : 'all'
   // 模板只依赖当前用户，和项目数据同时读取
   const templatesP = loadProposalTemplates(user)
@@ -113,12 +117,7 @@ export default async function ProposalPage({
     isProposalMarkers(sp.markers) && markerOptions.some((o) => o.value === sp.markers)
       ? sp.markers
       : 'symbol'
-  const date = new Date().toLocaleDateString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
+  const date = formatPrintDate()
   const base = `/print/projects/${id}/proposal`
   const activeQuoteId = docs.quote ? String(docs.quote.id) : ''
   const href = (patch: {
@@ -155,7 +154,7 @@ export default async function ProposalPage({
 
   return (
     <div className="min-h-screen bg-neutral-200/70 print:min-h-0 print:bg-white">
-      <style>{'@media print { @page { size: A4 landscape; margin: 0; } }'}</style>
+      <A4LandscapeStyle />
       {gallery ? (
         <PrintToolbar
           back={{ href: `/projects/${id}/archive`, label: '返回归档' }}
@@ -180,28 +179,13 @@ export default async function ProposalPage({
             />
           }
           groups={[
-            ...(docs.projectList.length > 1
-              ? [
-                  {
-                    label: '项目',
-                    value: id,
-                    options: docs.projectList.slice(0, 5).map((p) => ({
-                      value: p.id,
-                      label: `${p.name}（${p.pointCount}点）`,
-                      href: `/print/projects/${p.id}/proposal?template=${encodeURIComponent(t)}&scope=${scope}`,
-                    })),
-                  },
-                ]
-              : []),
-            {
-              label: '范围',
-              value: scope,
-              options: POINT_SCOPES.map((x) => ({
-                value: x.value,
-                label: x.label,
-                href: href({ scope: x.value }),
-              })),
-            },
+            ...projectSwitchGroup(
+              docs.projectList,
+              id,
+              (pid) =>
+                `/print/projects/${pid}/proposal?template=${encodeURIComponent(t)}&scope=${scope}`,
+            ),
+            scopeSwitchGroup(scope, (nextScope) => href({ scope: nextScope })),
             ...(docs.quotes.length > 1
               ? [
                   {
