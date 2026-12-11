@@ -546,8 +546,6 @@ function applyCategoryMaterialTheme(
 ): AssetMaterialGroup {
   const asset = resolved.asset;
   const group = classifyAssetMaterialGroup(asset);
-
-  // 先行绑定家具/展柜模型本体自带的嵌入式 LED 灯芯、阳极铝槽与极窄玻璃展柜铝框，避免被品类材质覆写
   bindEmbeddedStripMeshes(root, resolved.spec.id, embeddedStrips, hardwareMats, sharedZoneMats);
 
   const glassMat = materials.get('glass');
@@ -561,59 +559,43 @@ function applyCategoryMaterialTheme(
   const plantMat = materials.get('plant');
   const accentSrc = new Set<THREE.Material>([furnAccentMat, metalMat]);
 
-  // =========================================================================
-  // A. 软装家居品类（彻底拆开床品 / 沙发 / 地毯 / 岩板台面 / 原木 / 绿植，拒绝一池复用）
-  // =========================================================================
+  const walkMeshes = (fn: (obj: THREE.Mesh, cur: THREE.Material) => void, skipEmbedded = true) => {
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (skipEmbedded && isProtectedEmbeddedMesh(obj)) return;
+      fn(obj, obj.material as THREE.Material);
+    });
+  };
+
   if (group === 'furniture') {
     if (BED_ASSET_IDS.has(asset.id)) {
-      const roomIdLower = (resolved.spec.roomId ?? '').toLowerCase();
-      const isMasterBed =
+      const roomLower = (resolved.spec.roomId ?? '').toLowerCase();
+      const isMaster =
         asset.id === 'bed_master_king' ||
         asset.id === 'bed_double' ||
-        roomIdLower.includes('master') ||
-        roomIdLower.includes('主卧');
+        roomLower.includes('master') ||
+        roomLower.includes('主卧');
       const frameMat = materials.get('bedFrame');
       const linensMat = materials.get('bedLinens');
-      const throwMat = materials.get(isMasterBed ? 'bedThrowMaster' : 'bedThrowGuest');
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
-        if (obj.material === woodLightMat) return; // 保留温润白橡木圆脚
-        if (obj.material === furnAccentMat) {
-          obj.material = throwMat;
-        } else if (obj.material === furnSoftMat) {
-          obj.material = linensMat;
-        } else if (obj.material === furnMat) {
-          obj.material = frameMat;
-        }
+      const throwMat = materials.get(isMaster ? 'bedThrowMaster' : 'bedThrowGuest');
+      walkMeshes((obj, cur) => {
+        if (cur === woodLightMat) return;
+        if (cur === furnAccentMat) obj.material = throwMat;
+        else if (cur === furnSoftMat) obj.material = linensMat;
+        else if (cur === furnMat) obj.material = frameMat;
       });
-      return group;
-    }
-
-    if (SOFA_ASSET_IDS.has(asset.id)) {
+    } else if (SOFA_ASSET_IDS.has(asset.id)) {
       const sofaMat = materials.get('sofaFabric');
       const pillowMat = materials.get('sofaPillow');
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
-        if (obj.material === woodLightMat || obj.material === metalMat) return;
-        if (obj.material === furnAccentMat) {
-          obj.material = pillowMat;
-        } else if (obj.material === furnSoftMat || obj.material === furnMat) {
-          obj.material = sofaMat;
-        }
+      walkMeshes((obj, cur) => {
+        if (cur === woodLightMat || cur === metalMat) return;
+        if (cur === furnAccentMat) obj.material = pillowMat;
+        else if (cur === furnSoftMat || cur === furnMat) obj.material = sofaMat;
       });
-      return group;
-    }
-
-    if (RUG_ASSET_IDS.has(asset.id)) {
+    } else if (RUG_ASSET_IDS.has(asset.id)) {
       const rugMat = materials.get('rugFabric');
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
-        obj.material = rugMat;
-      });
-      return group;
-    }
-
-    if (TABLE_STONE_ASSET_IDS.has(asset.id)) {
+      walkMeshes((obj) => { obj.material = rugMat; });
+    } else if (TABLE_STONE_ASSET_IDS.has(asset.id)) {
       const stoneMat = materials.get('stoneCounter');
       const walnutMat = materials.get('woodWalnut');
       const chromeMat = materials.get('sanitaryMetal');
@@ -623,132 +605,74 @@ function applyCategoryMaterialTheme(
         asset.id === 'side_table_round' ||
         asset.id === 'dining_table_round' ||
         asset.id === 'outdoor_table_round';
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
-        if (obj.material === glassMat) return;
-        if (obj.material === metalMat) {
-          obj.material = chromeMat;
-        } else if (isIsland && obj.material === furnAccentMat) {
-          // 岛台石材包框台面 -> 哑光雪花白岩板
-          obj.material = stoneMat;
-        } else if (isRoundTable && obj.material === furnAccentMat) {
-          // 圆形茶几撞色层 -> 浅胡桃实木
-          obj.material = walnutMat;
-        } else if (obj.material === furnMat) {
-          obj.material = isIsland ? materials.get('cabinetKitchen') : stoneMat;
-        } else if (isRoundTable && obj.material === woodLightMat) {
-          obj.material = walnutMat;
-        }
+      walkMeshes((obj, cur) => {
+        if (cur === glassMat) return;
+        if (cur === metalMat) obj.material = chromeMat;
+        else if (isIsland && cur === furnAccentMat) obj.material = stoneMat;
+        else if (isRoundTable && cur === furnAccentMat) obj.material = walnutMat;
+        else if (cur === furnMat) obj.material = isIsland ? materials.get('cabinetKitchen') : stoneMat;
+        else if (isRoundTable && cur === woodLightMat) obj.material = walnutMat;
       });
-      return group;
-    }
-
-    if (WOOD_CASE_ASSET_IDS.has(asset.id)) {
+    } else if (WOOD_CASE_ASSET_IDS.has(asset.id)) {
       const walnutMat = materials.get('woodWalnut');
       const chromeMat = materials.get('sanitaryMetal');
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
-        if (obj.material === metalMat) {
-          obj.material = chromeMat;
-        } else if (obj.material === furnAccentMat || obj.material === furnMat) {
-          obj.material = walnutMat;
-        }
+      walkMeshes((obj, cur) => {
+        if (cur === metalMat) obj.material = chromeMat;
+        else if (cur === furnAccentMat || cur === furnMat) obj.material = walnutMat;
       });
-      return group;
-    }
-
-    if (asset.id === 'office_chair' || asset.id === 'dining_chair' || asset.id === 'bar_stool') {
+    } else if (asset.id === 'office_chair' || asset.id === 'dining_chair' || asset.id === 'bar_stool') {
       const fabricMat = materials.get('sofaFabric');
       const walnutMat = materials.get('woodWalnut');
       const chromeMat = materials.get('sanitaryMetal');
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
-        if (obj.material === metalMat) {
-          obj.material = chromeMat;
-        } else if (obj.material === furnSoftMat) {
-          obj.material = fabricMat;
-        } else if (obj.material === furnAccentMat) {
-          obj.material = walnutMat;
-        }
+      walkMeshes((obj, cur) => {
+        if (cur === metalMat) obj.material = chromeMat;
+        else if (cur === furnSoftMat) obj.material = fabricMat;
+        else if (cur === furnAccentMat) obj.material = walnutMat;
       });
-      return group;
-    }
-
-    if (PLANT_ASSET_IDS.has(asset.id)) {
+    } else if (PLANT_ASSET_IDS.has(asset.id)) {
       const potStoneMat = materials.get('stoneCounter');
       const soilWalnutMat = materials.get('woodWalnut');
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
-        if (obj.material === plantMat) return; // 保留莫兰迪灰鼠尾草绿叶
-        if (obj.material === furnAccentMat) {
-          obj.material = soilWalnutMat;
-        } else if (obj.material === furnMat || obj.material === furnSoftMat) {
-          obj.material = potStoneMat;
-        }
+      walkMeshes((obj, cur) => {
+        if (cur === plantMat) return;
+        if (cur === furnAccentMat) obj.material = soilWalnutMat;
+        else if (cur === furnMat || cur === furnSoftMat) obj.material = potStoneMat;
       });
-      return group;
-    }
-
-    if (asset.id === 'bathtub') {
+    } else if (asset.id === 'bathtub') {
       const ceramicMat = materials.get('sanitaryCeramic');
       const chromeMat = materials.get('sanitaryMetal');
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
-        if (obj.material === chromeMat || obj.material === furnSoftMat) return;
-        obj.material = accentSrc.has(obj.material as THREE.Material) ? chromeMat : ceramicMat;
+      walkMeshes((obj, cur) => {
+        if (cur === chromeMat || cur === furnSoftMat) return;
+        obj.material = accentSrc.has(cur) ? chromeMat : ceramicMat;
       });
-      return group;
-    }
-
-    if (asset.id === 'floor_lamp') {
+    } else if (asset.id === 'floor_lamp') {
       const stoneMat = materials.get('stoneCounter');
       const lampMetalMat = materials.get('lightingMetal');
       const diffuserMat = materials.get('lightingDiffuser');
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
-        if (obj.material === metalMat) {
-          obj.material = lampMetalMat;
-        } else if (obj.material === furnMat) {
-          obj.material = stoneMat;
-        } else if (obj.material === furnSoftMat) {
-          obj.material = diffuserMat;
-        }
+      walkMeshes((obj, cur) => {
+        if (cur === metalMat) obj.material = lampMetalMat;
+        else if (cur === furnMat) obj.material = stoneMat;
+        else if (cur === furnSoftMat) obj.material = diffuserMat;
       });
-      return group;
     }
-
     return group;
   }
 
-  // =========================================================================
-  // B. 柜体品类（整体厨房保留无缝石材台面/曜石微晶灶/深钛踢脚线/拉丝五金，其余柜体按空间微区分）
-  // =========================================================================
   if (group === 'cabinet') {
     if (KITCHEN_CABINET_IDS.has(asset.id)) {
       const kitchenCabMat = materials.get('cabinetKitchen');
-      const stoneMat = materials.get('stoneCounter');
-      const gunmetalMat = materials.get('applianceGunmetal');
       const sanitaryMetalMat = materials.get('sanitaryMetal');
       const frameDarkMat = materials.get('windowFrame');
-      const preservedKitchenMats = new Set<THREE.Material>([
+      const preserved = new Set<THREE.Material>([
         kitchenCabMat,
-        stoneMat,
-        gunmetalMat,
+        materials.get('stoneCounter'),
+        materials.get('applianceGunmetal'),
         sanitaryMetalMat,
         frameDarkMat,
         glassMat,
       ]);
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
-        const curMat = obj.material as THREE.Material;
-        if (!preservedKitchenMats.has(curMat)) {
-          if (curMat === metalMat) {
-            obj.material = sanitaryMetalMat;
-          } else if (accentSrc.has(curMat)) {
-            obj.material = frameDarkMat;
-          } else {
-            obj.material = kitchenCabMat;
-          }
+      walkMeshes((obj, cur) => {
+        if (!preserved.has(cur)) {
+          obj.material = cur === metalMat ? sanitaryMetalMat : accentSrc.has(cur) ? frameDarkMat : kitchenCabMat;
         }
         obj.castShadow = true;
         obj.receiveShadow = true;
@@ -765,23 +689,15 @@ function applyCategoryMaterialTheme(
     const sanitaryMetalMat = materials.get('sanitaryMetal');
     const sanitaryCeramicMat = materials.get('sanitaryCeramic');
     const isBathVanity = asset.id === 'bathroom_vanity' || asset.id === 'double_vanity';
-    root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh) || isProtectedEmbeddedMesh(obj)) return;
-      if (obj.material === glassMat) return;
-      if (isBathVanity && obj.material === metalMat) {
-        obj.material = sanitaryMetalMat;
+    walkMeshes((obj, cur) => {
+      if (cur === glassMat) return;
+      if (isBathVanity && (cur === metalMat || cur === furnSoftMat)) {
+        obj.material = cur === metalMat ? sanitaryMetalMat : sanitaryCeramicMat;
         obj.castShadow = true;
         obj.receiveShadow = true;
         return;
       }
-      if (isBathVanity && obj.material === furnSoftMat) {
-        obj.material = sanitaryCeramicMat;
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-        return;
-      }
-      obj.material = accentSrc.has(obj.material as THREE.Material) ? cabAccentMat : cabMat;
-      // 高通透柜体不投厚重实影，并延后渲染顺序确保背后床/灯光/地毯清晰可见
+      obj.material = accentSrc.has(cur) ? cabAccentMat : cabMat;
       obj.castShadow = false;
       obj.receiveShadow = true;
       obj.renderOrder = 2;
@@ -789,148 +705,63 @@ function applyCategoryMaterialTheme(
     return group;
   }
 
-  // =========================================================================
-  // C. 设备/灯具/卫浴品类（按具体产品品类分配完全独立材质；灯具灯罩按房间克隆独立发光实例）
-  // =========================================================================
-  if (
-    asset.id === 'car_sedan' ||
-    asset.id === 'ev_charger_wallbox' ||
-    asset.id === 'wall_boiler'
-  ) {
+  if (asset.id === 'car_sedan' || asset.id === 'ev_charger_wallbox' || asset.id === 'wall_boiler') {
     return group;
   }
   if (LIGHTING_ASSET_IDS.has(asset.id)) {
-    // 顶面主灯轻量化微透处理：避免在无顶板鸟瞰剖切视角下过于抢眼或投下硬影
-    const lightMetal =
-      asset.id === 'pendant_light' ? materials.get('lightingMetal') : materials.get('metal');
-    const baseDiffuser = materials.get('lightingDiffuser') as THREE.MeshStandardMaterial;
-    const instanceDiffuser = baseDiffuser.clone();
+    const lightMetal = asset.id === 'pendant_light' ? materials.get('lightingMetal') : metalMat;
+    const instanceDiffuser = (materials.get('lightingDiffuser') as THREE.MeshStandardMaterial).clone();
     instanceDiffuser.transparent = true;
     instanceDiffuser.opacity = 0.45;
     instanceDiffuser.depthWrite = false;
-    fixtureDiffusers.push({
-      itemId: resolved.spec.id,
-      roomId: resolved.spec.roomId ?? '',
-      material: instanceDiffuser,
-    });
-    root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      if (obj.material === glassMat || obj.material === mepHiMat) return;
-      obj.material = obj.material === mepMat ? instanceDiffuser : lightMetal;
+    fixtureDiffusers.push({ itemId: resolved.spec.id, roomId: resolved.spec.roomId ?? '', material: instanceDiffuser });
+    walkMeshes((obj, cur) => {
+      if (cur === glassMat || cur === mepHiMat) return;
+      obj.material = cur === mepMat ? instanceDiffuser : lightMetal;
       obj.castShadow = false;
       obj.receiveShadow = false;
-    });
+    }, false);
     return group;
   }
+
+  const applyDevicePair = (
+    body: THREE.Material,
+    trim: THREE.Material,
+    castShadow: boolean,
+    opts?: { skipMepHi?: boolean; skipMep?: boolean; matchMetalOnly?: boolean; preserveBody?: THREE.Material }
+  ) => {
+    walkMeshes((obj, cur) => {
+      if (cur === glassMat) return;
+      if (opts?.skipMepHi && cur === mepHiMat) return;
+      if (opts?.skipMep && cur === mepMat) return;
+      if (opts?.preserveBody) {
+        obj.material = cur === opts.preserveBody ? opts.preserveBody : body;
+      } else {
+        obj.material = (opts?.matchMetalOnly ? cur === metalMat : accentSrc.has(cur)) ? trim : body;
+      }
+      obj.castShadow = castShadow;
+      obj.receiveShadow = true;
+    }, false);
+  };
 
   if (SANITARY_ASSET_IDS.has(asset.id)) {
-    const ceramicMat = materials.get('sanitaryCeramic');
-    const chromeMat = materials.get('sanitaryMetal');
-    root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      if (obj.material === glassMat) return;
-      obj.material = accentSrc.has(obj.material as THREE.Material) ? chromeMat : ceramicMat;
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    });
-    return group;
+    applyDevicePair(materials.get('sanitaryCeramic'), materials.get('sanitaryMetal'), true);
+  } else if (asset.id === 'fridge_double') {
+    applyDevicePair(materials.get('fridgeBody'), materials.get('fridgeTrim'), true);
+  } else if (asset.id === 'washer_dryer') {
+    applyDevicePair(materials.get('applianceMist'), materials.get('applianceGunmetal'), true);
+  } else if (asset.id === 'range_hood') {
+    applyDevicePair(materials.get('applianceGunmetal'), materials.get('sanitaryMetal'), false);
+  } else if (asset.id === 'tv_wall') {
+    applyDevicePair(materials.get('deviceAccent'), materials.get('applianceGunmetal'), false, { matchMetalOnly: true });
+  } else if (asset.id === 'ac_wall_indoor') {
+    applyDevicePair(materials.get('device'), metalMat, false, { skipMepHi: true });
+  } else if (asset.id === 'wifi_ac_router' || asset.id === 'wifi_ceiling_ap' || asset.id === 'wifi_ap_panel') {
+    const gunmetal = materials.get('applianceGunmetal');
+    applyDevicePair(materials.get('device'), gunmetal, false, { skipMepHi: true, preserveBody: gunmetal });
+  } else {
+    applyDevicePair(materials.get('device'), metalMat, false, { skipMepHi: true, skipMep: true });
   }
-
-  if (asset.id === 'fridge_double') {
-    const fridgeBody = materials.get('fridgeBody');
-    const fridgeTrim = materials.get('fridgeTrim');
-    root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      if (obj.material === glassMat) return;
-      obj.material = accentSrc.has(obj.material as THREE.Material) ? fridgeTrim : fridgeBody;
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    });
-    return group;
-  }
-
-  if (asset.id === 'washer_dryer') {
-    const mistMat = materials.get('applianceMist');
-    const gunmetalMat = materials.get('applianceGunmetal');
-    root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      if (obj.material === glassMat) return;
-      obj.material = accentSrc.has(obj.material as THREE.Material) ? gunmetalMat : mistMat;
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    });
-    return group;
-  }
-
-  if (asset.id === 'range_hood') {
-    const gunmetalMat = materials.get('applianceGunmetal');
-    const chromeMat = materials.get('sanitaryMetal');
-    root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      if (obj.material === glassMat) return;
-      obj.material = accentSrc.has(obj.material as THREE.Material) ? chromeMat : gunmetalMat;
-      obj.castShadow = false;
-      obj.receiveShadow = true;
-    });
-    return group;
-  }
-
-  if (asset.id === 'tv_wall') {
-    const screenMat = materials.get('deviceAccent');
-    const frameMat = materials.get('applianceGunmetal');
-    root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      if (obj.material === glassMat) return;
-      obj.material = obj.material === metalMat ? frameMat : screenMat;
-      obj.castShadow = false;
-      obj.receiveShadow = true;
-    });
-    return group;
-  }
-
-  if (asset.id === 'ac_wall_indoor') {
-    const devMat = materials.get('device');
-    const trimMat = materials.get('metal');
-    root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      if (obj.material === glassMat || obj.material === mepHiMat) return;
-      obj.material = accentSrc.has(obj.material as THREE.Material) ? trimMat : devMat;
-      obj.castShadow = false;
-      obj.receiveShadow = true;
-    });
-    return group;
-  }
-
-  if (
-    asset.id === 'wifi_ac_router' ||
-    asset.id === 'wifi_ceiling_ap' ||
-    asset.id === 'wifi_ap_panel'
-  ) {
-    // Wi-Fi 硬件实体：高对比珠光陶瓷白外壳 + 深钛灰阳极天线/接口饰件，俯视与透视墙下清晰可辨
-    const devMat = materials.get('device');
-    const gunmetalMat = materials.get('applianceGunmetal');
-    root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      if (obj.material === glassMat || obj.material === mepHiMat) return;
-      obj.material = obj.material === gunmetalMat ? gunmetalMat : devMat;
-      obj.castShadow = false;
-      obj.receiveShadow = true;
-    });
-    return group;
-  }
-
-  // 其余机电面板（开关/插座/配电箱）：哑光白面板 + 拉丝银灰细微饰件（不投阴影，节省 Shadow Pass Draw Calls）
-  const devMat = materials.get('device');
-  const trimMat = materials.get('metal');
-  root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    if (obj.material === glassMat || obj.material === mepMat || obj.material === mepHiMat) {
-      return;
-    }
-    obj.material = accentSrc.has(obj.material as THREE.Material) ? trimMat : devMat;
-    obj.castShadow = false;
-    obj.receiveShadow = true;
-  });
   return group;
 }
 
@@ -1030,13 +861,16 @@ export function buildThreeFloorPlan(
   const itemOverrideMaterials = new Map<string, THREE.Material[]>();
   const glassMat = materials.get('glass');
 
-  // 索引全部车库门枢轴与运动学，用于「车等门让开、门等车清空」双向物理互锁
+  // 一次性索引全部可交互门窗枢轴与车库门运动学（消除每帧 architecture.group.traverse 全图遍历）
+  const openingPivots: THREE.Object3D[] = [];
   const garageDoorPivots = new Map<
     string,
     { pivot: THREE.Object3D; kin: GarageDoorKinematics }
   >();
   architecture.group.traverse((obj) => {
-    if (obj.userData?.openingPivot === true && obj.userData?.openingKind === 'garage_door') {
+    if (obj.userData?.openingPivot !== true) return;
+    openingPivots.push(obj);
+    if (obj.userData?.openingKind === 'garage_door') {
       const openingId = obj.userData.openingId as string | undefined;
       const kin = obj.userData.garageKinematics as GarageDoorKinematics | undefined;
       if (openingId && kin) {
@@ -1044,6 +878,7 @@ export function buildThreeFloorPlan(
       }
     }
   });
+  const tmpCarBox = new THREE.Box3();
   const vehicleDoorStatuses = new Map<string, VehiclePhysicalDoorwayStatus>();
 
   const findNearestGarageDoorPivot = (itemXMm: number, itemYMm: number) => {
@@ -1061,11 +896,11 @@ export function buildThreeFloorPlan(
     return best;
   };
 
-  /** 计算车辆本体（不含叠加光效）的实时世界 3D 包围盒 */
-  const computeCarBodyWorldBox = (holder: THREE.Group): THREE.Box3 => {
+  /** 计算车辆本体（不含叠加光效）的实时世界 3D 包围盒（复用 tmpCarBox 零每帧分配） */
+  const computeCarBodyWorldBox = (holder: THREE.Group, targetBox = tmpCarBox): THREE.Box3 => {
     holder.updateMatrixWorld(true);
     const body = holder.children[0] ?? holder;
-    return new THREE.Box3().setFromObject(body);
+    return targetBox.setFromObject(body);
   };
 
   /**
@@ -1632,23 +1467,23 @@ export function buildThreeFloorPlan(
     },
     getOpeningPickables() {
       const list: THREE.Object3D[] = [];
-      architecture.group.traverse((obj) => {
-        if (obj.userData?.openingPivot === true && obj.visible) {
-          list.push(obj);
-        }
-      });
+      for (let i = 0; i < openingPivots.length; i++) {
+        if (openingPivots[i].visible) list.push(openingPivots[i]);
+      }
       return list;
     },
     getGarageDoorActualOpenFraction(openingId) {
+      if (openingId) {
+        const entry = garageDoorPivots.get(openingId);
+        return entry && typeof entry.pivot.userData.openFraction === 'number'
+          ? entry.pivot.userData.openFraction
+          : 0;
+      }
       let maxFrac = 0;
-      architecture.group.traverse((obj) => {
-        if (obj.userData?.openingPivot !== true || obj.userData?.openingKind !== 'garage_door') {
-          return;
-        }
-        if (openingId && obj.userData.openingId !== openingId) return;
-        const frac = typeof obj.userData.openFraction === 'number' ? obj.userData.openFraction : 0;
+      for (const entry of garageDoorPivots.values()) {
+        const frac = typeof entry.pivot.userData.openFraction === 'number' ? entry.pivot.userData.openFraction : 0;
         if (frac > maxFrac) maxFrac = frac;
-      });
+      }
       return maxFrac;
     },
     getVehicleDoorwayStatuses() {
@@ -1684,51 +1519,34 @@ export function buildThreeFloorPlan(
     },
     syncOpeningStates(openByOpeningId, lerpFactor = 0.16) {
       let moving = false;
-      architecture.group.traverse((obj) => {
-        if (obj.userData?.openingPivot !== true) return;
+      for (let i = 0; i < openingPivots.length; i++) {
+        const obj = openingPivots[i];
         const openingId = obj.userData.openingId as string | undefined;
-        if (!openingId || !openByOpeningId.has(openingId)) return;
+        if (!openingId || !openByOpeningId.has(openingId)) continue;
         const rawVal = openByOpeningId.get(openingId);
 
-        // 分段式电动卷帘车库门：沿顶轨垂直升起并水平后滑收折，严禁绕 Y 轴平开
-        // 实时 3D 体积互锁（无下探）：若任意车身 3D 包围盒与门洞净空体积（含完整墙厚）相交，
-        // 门板严格保持当前开度（或抬升至安全净空），绝不下探压车、绝不关门夹车。
         if (obj.userData.openingKind === 'garage_door') {
           const requestedTargetFrac =
-            typeof rawVal === 'number'
-              ? Math.max(0, Math.min(1, rawVal))
-              : rawVal
-                ? 1
-                : 0;
-          const curFrac =
-            typeof obj.userData.openFraction === 'number' ? obj.userData.openFraction : 0;
+            typeof rawVal === 'number' ? Math.max(0, Math.min(1, rawVal)) : rawVal ? 1 : 0;
+          const curFrac = typeof obj.userData.openFraction === 'number' ? obj.userData.openFraction : 0;
           let targetFrac = requestedTargetFrac;
           if (requestedTargetFrac < curFrac) {
             const occ = inspectOpeningDoorwayOccupancy(openingId);
-            if (occ.occupied) {
-              // 占用时保持当前开度不做下探；若当前开度低于安全净空则立即升回安全净空
-              targetFrac = Math.max(curFrac, occ.requiredOpenFrac);
-            }
+            if (occ.occupied) targetFrac = Math.max(curFrac, occ.requiredOpenFrac);
           }
           const diff = targetFrac - curFrac;
           if (Math.abs(diff) > 0.004) {
-            const nextFrac = curFrac + diff * Math.max(0.04, Math.min(1, lerpFactor));
-            applyGarageDoorOpenFraction(obj, nextFrac);
+            applyGarageDoorOpenFraction(obj, curFrac + diff * Math.max(0.04, Math.min(1, lerpFactor)));
             moving = true;
           } else if (curFrac !== targetFrac) {
             applyGarageDoorOpenFraction(obj, targetFrac);
           }
-          if (targetFrac > requestedTargetFrac + 0.001) {
-            // 门正在等待车身完全离开门洞净空体积后再继续闭合
-            moving = true;
-          }
-          return;
+          if (targetFrac > requestedTargetFrac + 0.001) moving = true;
+          continue;
         }
 
         const isOpen = typeof rawVal === 'number' ? rawVal > 0.05 : Boolean(rawVal);
-        const closedRad = (obj.userData.closedRad as number) ?? 0;
-        const openRad = (obj.userData.openRad as number) ?? 0.6;
-        const targetRad = isOpen ? openRad : closedRad;
+        const targetRad = isOpen ? ((obj.userData.openRad as number) ?? 0.6) : ((obj.userData.closedRad as number) ?? 0);
         const diff = targetRad - obj.rotation.y;
         if (Math.abs(diff) > 0.004) {
           obj.rotation.y += diff * lerpFactor;
@@ -1736,7 +1554,7 @@ export function buildThreeFloorPlan(
         } else if (obj.rotation.y !== targetRad) {
           obj.rotation.y = targetRad;
         }
-      });
+      }
       return moving;
     },
     syncVehicleStates(vehicles, dtSec = 0.016, snapImmediate = false) {
@@ -1750,15 +1568,17 @@ export function buildThreeFloorPlan(
         const baseY = mm(entry.resolved.elevationMm);
         const baseZ = mm(entry.resolved.yMm);
         const rot = entry.resolved.rotationRad;
-        // 严格按门洞室内法向推导车辆入库方向（+inwardNormal 入库、-inwardNormal 穿门出库至车道），
-        // 彻底解耦车身朝向（无论车头朝内或朝外，均与门洞法向和门板收折方向 100% 一致）
-        const [inwardX, inwardZ] = resolveVehicleInwardNormal2D(
-          compiled,
-          entry.resolved.xMm,
-          entry.resolved.yMm,
-          rot
-        );
-        holder.userData.driveInwardNormal2D = [inwardX, inwardZ];
+        let cachedNormal = holder.userData.driveInwardNormal2D as [number, number] | undefined;
+        if (!cachedNormal) {
+          cachedNormal = resolveVehicleInwardNormal2D(
+            compiled,
+            entry.resolved.xMm,
+            entry.resolved.yMm,
+            rot
+          );
+          holder.userData.driveInwardNormal2D = cachedNormal;
+        }
+        const [inwardX, inwardZ] = cachedNormal;
         const fwdX = Math.sin(rot);
         const fwdZ = Math.cos(rot);
         // 用车辆本体模型真实包围盒读取物理车顶高度与沿行进轴前后悬伸（兼容任意造型或 GLB 热替换）

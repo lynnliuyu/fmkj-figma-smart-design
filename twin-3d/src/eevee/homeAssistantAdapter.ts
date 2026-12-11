@@ -631,6 +631,20 @@ function mapAcModeToHaHvacMode(mode: AcMode): string {
   return mode;
 }
 
+function haCall(
+  domain: string,
+  service: string,
+  entityId: string,
+  serviceData?: Record<string, unknown>
+): HaServiceCall {
+  return {
+    domain,
+    service,
+    target: { entity_id: entityId },
+    ...(serviceData && Object.keys(serviceData).length > 0 ? { service_data: serviceData } : {}),
+  };
+}
+
 /** 将 3D 孪生出站控制意图转换为 Home Assistant `call_service` 指令列表 */
 export function twinIntentToHaServiceCalls(
   intent: Extract<EeveeOutboundMessage, { kind: 'twin:device_intent' }>,
@@ -647,196 +661,84 @@ export function twinIntentToHaServiceCalls(
     case 'light':
     case 'light_strip': {
       const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
-      if (cmd.on === false) {
-        return [{ domain: 'light', service: 'turn_off', target: { entity_id: entityId } }];
-      }
-      const serviceData: Record<string, unknown> = {};
-      if (cmd.brightness !== undefined) {
-        serviceData.brightness_pct = Math.round(clamp(cmd.brightness, 0, 100));
-      }
-      if (cmd.kelvin !== undefined) {
-        serviceData.color_temp_kelvin = Math.round(clamp(cmd.kelvin, 2000, 7000));
-      }
-      return [
-        {
-          domain: 'light',
-          service: 'turn_on',
-          target: { entity_id: entityId },
-          ...(Object.keys(serviceData).length > 0 ? { service_data: serviceData } : {}),
-        },
-      ];
+      if (cmd.on === false) return [haCall('light', 'turn_off', entityId)];
+      const data: Record<string, unknown> = {};
+      if (cmd.brightness !== undefined) data.brightness_pct = Math.round(clamp(cmd.brightness, 0, 100));
+      if (cmd.kelvin !== undefined) data.color_temp_kelvin = Math.round(clamp(cmd.kelvin, 2000, 7000));
+      return [haCall('light', 'turn_on', entityId, data)];
     }
 
     case 'baseboard': {
       const entityId =
         intent.externalEntityId ?? registry?.toExternalId('baseboard_strip') ?? 'baseboard_strip';
-      if (cmd.on === false) {
-        return [{ domain: 'light', service: 'turn_off', target: { entity_id: entityId } }];
-      }
-      const serviceData: Record<string, unknown> = {};
-      if (cmd.brightness !== undefined) {
-        serviceData.brightness_pct = Math.round(clamp(cmd.brightness, 0, 100));
-      }
-      return [
-        {
-          domain: 'light',
-          service: 'turn_on',
-          target: { entity_id: entityId },
-          ...(Object.keys(serviceData).length > 0 ? { service_data: serviceData } : {}),
-        },
-      ];
+      if (cmd.on === false) return [haCall('light', 'turn_off', entityId)];
+      const data =
+        cmd.brightness !== undefined
+          ? { brightness_pct: Math.round(clamp(cmd.brightness, 0, 100)) }
+          : undefined;
+      return [haCall('light', 'turn_on', entityId, data)];
     }
 
-    case 'curtain': {
+    case 'curtain':
+    case 'garage_door': {
       const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
-      return [
-        {
-          domain: 'cover',
-          service: 'set_cover_position',
-          target: { entity_id: entityId },
-          service_data: { position: Math.round(clamp(cmd.openPercent, 0, 100)) },
-        },
-      ];
+      return [haCall('cover', 'set_cover_position', entityId, { position: Math.round(clamp(cmd.openPercent, 0, 100)) })];
     }
 
     case 'ac': {
       const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
-      if (cmd.on === false) {
-        return [{ domain: 'climate', service: 'turn_off', target: { entity_id: entityId } }];
-      }
+      if (cmd.on === false) return [haCall('climate', 'turn_off', entityId)];
       const calls: HaServiceCall[] = [];
       if (cmd.mode !== undefined) {
-        calls.push({
-          domain: 'climate',
-          service: 'set_hvac_mode',
-          target: { entity_id: entityId },
-          service_data: { hvac_mode: mapAcModeToHaHvacMode(cmd.mode) },
-        });
+        calls.push(haCall('climate', 'set_hvac_mode', entityId, { hvac_mode: mapAcModeToHaHvacMode(cmd.mode) }));
       } else if (cmd.on === true) {
-        calls.push({
-          domain: 'climate',
-          service: 'turn_on',
-          target: { entity_id: entityId },
-        });
+        calls.push(haCall('climate', 'turn_on', entityId));
       }
       if (cmd.targetTemp !== undefined) {
-        calls.push({
-          domain: 'climate',
-          service: 'set_temperature',
-          target: { entity_id: entityId },
-          service_data: { temperature: clamp(cmd.targetTemp, 16, 30) },
-        });
+        calls.push(haCall('climate', 'set_temperature', entityId, { temperature: clamp(cmd.targetTemp, 16, 30) }));
       }
       return calls;
     }
 
-    case 'tv': {
-      const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
-      return [
-        {
-          domain: 'media_player',
-          service: cmd.on ? 'turn_on' : 'turn_off',
-          target: { entity_id: entityId },
-        },
-      ];
-    }
+    case 'tv':
+      return [haCall('media_player', cmd.on ? 'turn_on' : 'turn_off', resolveOutboundEntityId(intent, cmd.id, registry))];
 
-    case 'security.lock': {
-      const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
-      return [
-        {
-          domain: 'lock',
-          service: cmd.locked ? 'lock' : 'unlock',
-          target: { entity_id: entityId },
-        },
-      ];
-    }
+    case 'security.lock':
+      return [haCall('lock', cmd.locked ? 'lock' : 'unlock', resolveOutboundEntityId(intent, cmd.id, registry))];
 
     case 'security.arm': {
-      const entityId =
-        intent.externalEntityId ?? options.alarmEntityId ?? DEFAULT_ALARM_ENTITY_ID;
+      const entityId = intent.externalEntityId ?? options.alarmEntityId ?? DEFAULT_ALARM_ENTITY_ID;
       const service =
         cmd.armMode === 'away_armed'
           ? 'alarm_arm_away'
           : cmd.armMode === 'home_armed'
             ? 'alarm_arm_home'
             : 'alarm_disarm';
-      return [
-        {
-          domain: 'alarm_control_panel',
-          service,
-          target: { entity_id: entityId },
-        },
-      ];
+      return [haCall('alarm_control_panel', service, entityId)];
     }
 
-    case 'security.camera': {
-      const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
-      return [
-        {
-          domain: 'camera',
-          service: cmd.on ? 'turn_on' : 'turn_off',
-          target: { entity_id: entityId },
-        },
-      ];
-    }
+    case 'security.camera':
+      return [haCall('camera', cmd.on ? 'turn_on' : 'turn_off', resolveOutboundEntityId(intent, cmd.id, registry))];
 
     case 'scene': {
       const sceneEntityId = options.sceneEntityMap?.[cmd.sceneId];
-      if (!sceneEntityId) return [];
-      return [
-        {
-          domain: 'scene',
-          service: 'turn_on',
-          target: { entity_id: sceneEntityId },
-        },
-      ];
+      return sceneEntityId ? [haCall('scene', 'turn_on', sceneEntityId)] : [];
     }
 
     case 'floor_heating': {
       const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
       const calls: HaServiceCall[] = [];
       if (cmd.on !== undefined) {
-        calls.push({
-          domain: 'climate',
-          service: 'set_hvac_mode',
-          target: { entity_id: entityId },
-          service_data: { hvac_mode: cmd.on ? 'heat' : 'off' },
-        });
+        calls.push(haCall('climate', 'set_hvac_mode', entityId, { hvac_mode: cmd.on ? 'heat' : 'off' }));
       }
       if (cmd.targetTemp !== undefined) {
-        calls.push({
-          domain: 'climate',
-          service: 'set_temperature',
-          target: { entity_id: entityId },
-          service_data: { temperature: clamp(cmd.targetTemp, 16, 30) },
-        });
+        calls.push(haCall('climate', 'set_temperature', entityId, { temperature: clamp(cmd.targetTemp, 16, 30) }));
       }
       return calls;
     }
 
-    case 'garage_door': {
-      const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
-      return [
-        {
-          domain: 'cover',
-          service: 'set_cover_position',
-          target: { entity_id: entityId },
-          service_data: { position: Math.round(clamp(cmd.openPercent, 0, 100)) },
-        },
-      ];
-    }
-
-    case 'ev_charger': {
-      const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
-      return [
-        {
-          domain: 'switch',
-          service: cmd.charging ? 'turn_on' : 'turn_off',
-          target: { entity_id: entityId },
-        },
-      ];
-    }
+    case 'ev_charger':
+      return [haCall('switch', cmd.charging ? 'turn_on' : 'turn_off', resolveOutboundEntityId(intent, cmd.id, registry))];
 
     case 'vehicle.arrive':
     case 'vehicle.depart':
@@ -1015,6 +917,17 @@ export class HomeAssistantWebSocketTransport implements EeveeTransportAdapter {
     this.pendingIntents.push(intent);
   }
 
+  private emitAck(requestId: string, ok: boolean, error?: string): void {
+    const ack: EeveeCommandAckMessage = {
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'eevee:command_ack',
+      requestId,
+      ok,
+      ...(error !== undefined ? { error } : {}),
+    };
+    this.onInbound?.(ack);
+  }
+
   private dispatchIntentOverSocket(
     intent: Extract<EeveeOutboundMessage, { kind: 'twin:device_intent' }>
   ): void {
@@ -1044,14 +957,7 @@ export class HomeAssistantWebSocketTransport implements EeveeTransportAdapter {
         this.pendingCallMap.delete(id);
         if (!tracker.settled) {
           tracker.settled = true;
-          const ack: EeveeCommandAckMessage = {
-            protocol: EEVEE_PROTOCOL_VERSION,
-            kind: 'eevee:command_ack',
-            requestId: tracker.requestId,
-            ok: false,
-            error: 'Failed to send Home Assistant service call',
-          };
-          this.onInbound?.(ack);
+          this.emitAck(tracker.requestId, false, 'Failed to send Home Assistant service call');
         }
         return;
       }
@@ -1149,27 +1055,14 @@ export class HomeAssistantWebSocketTransport implements EeveeTransportAdapter {
 
       if (!success) {
         tracker.settled = true;
-        const ack: EeveeCommandAckMessage = {
-          protocol: EEVEE_PROTOCOL_VERSION,
-          kind: 'eevee:command_ack',
-          requestId: tracker.requestId,
-          ok: false,
-          error: extractHaErrorMessage(msg.error),
-        };
-        this.onInbound?.(ack);
+        this.emitAck(tracker.requestId, false, extractHaErrorMessage(msg.error));
         return;
       }
 
       tracker.remaining -= 1;
       if (tracker.remaining <= 0) {
         tracker.settled = true;
-        const ack: EeveeCommandAckMessage = {
-          protocol: EEVEE_PROTOCOL_VERSION,
-          kind: 'eevee:command_ack',
-          requestId: tracker.requestId,
-          ok: true,
-        };
-        this.onInbound?.(ack);
+        this.emitAck(tracker.requestId, true);
       }
       return;
     }

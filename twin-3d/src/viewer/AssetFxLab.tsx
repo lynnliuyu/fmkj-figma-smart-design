@@ -21,6 +21,7 @@ import { getAssetDefinition } from '../assets/registry';
 import { GLB_ASSET_OVERRIDES, loadNormalizedGlbAsset } from '../core/glbAdapter';
 import { createWhiteModelMaterials } from '../core/materials';
 import type { AssetDefinition, PoweredFxCategoryId } from '../core/types';
+import './assetFxLab.css';
 
 interface LabShowcaseSlot {
   slotId: string;

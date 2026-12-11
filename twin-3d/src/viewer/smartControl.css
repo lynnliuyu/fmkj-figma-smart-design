@@ -127,7 +127,6 @@
 .sh-control-deck.is-readonly .sh-tab-pane .sh-strip-chip,
 .sh-control-deck.is-readonly .sh-tab-pane .sh-tile,
 .sh-control-deck.is-readonly .sh-tab-pane .sh-light-finetune,
-.sh-control-deck.is-readonly .sh-tab-pane .sh-arm-bar,
 .sh-control-deck.is-readonly .sh-tab-pane .sh-drill-btn,
 .sh-control-deck.is-readonly .sh-tab-pane input[type='range'] {
   pointer-events: none;
@@ -392,35 +391,83 @@
   border-color: var(--sh-tile-border-hover);
 }
 
-/* ==========================================================================
-   3. VisionOS Frosted Capsule Scene Strip
-   ========================================================================== */
-
-.sh-scene-strip {
+/* Shared VisionOS Segmented Capsules */
+.sh-scene-strip,
+.sh-domain-tabs,
+.sh-mode-capsule,
+.sh-arm-capsule {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
-  border-radius: 16px;
+  border-radius: 999px;
   background: var(--sh-seg-bg);
   border: 1px solid var(--sh-seg-border);
 }
 
-.sh-scene-pill {
+.sh-scene-strip {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-radius: 16px;
+}
+
+.sh-domain-tabs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.sh-mode-capsule,
+.sh-arm-capsule {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.sh-scene-pill,
+.sh-domain-tab,
+.sh-mode-btn,
+.sh-arm-btn {
   border: none;
   background: transparent;
   color: var(--sh-muted);
+  cursor: pointer;
+  font-weight: 500;
+  transition: all 0.18s ease;
+}
+
+.sh-scene-pill {
   border-radius: 12px;
   padding: 5px 2px 4px;
-  cursor: pointer;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
   font-size: 10.5px;
-  font-weight: 500;
-  transition: all 0.18s ease;
+}
+
+.sh-domain-tab,
+.sh-mode-btn,
+.sh-arm-btn {
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sh-domain-tab {
+  position: relative;
+  padding: 6px 4px;
+  font-size: 11px;
+  gap: 4px;
+}
+
+.sh-mode-btn {
+  padding: 5px 4px;
+  font-size: 10.5px;
+  gap: 4px;
+  transition: all 0.16s ease;
+}
+
+.sh-arm-btn {
+  padding: 7px 4px;
+  font-size: 11px;
+  gap: 5px;
 }
 
 .sh-scene-pill:hover {
@@ -428,7 +475,15 @@
   background: rgba(255, 255, 255, 0.06);
 }
 
-.sh-scene-pill.active {
+.sh-domain-tab:hover,
+.sh-mode-btn:hover,
+.sh-arm-btn:hover {
+  color: #ffffff;
+}
+
+.sh-scene-pill.active,
+.sh-domain-tab.active,
+.sh-mode-btn.active {
   background: var(--sh-seg-active);
   color: #ffffff;
   font-weight: 600;
@@ -437,48 +492,10 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
-/* ==========================================================================
-   4. VisionOS Segmented Capsule Tab Bar
-   ========================================================================== */
-
-.sh-domain-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--sh-seg-bg);
-  border: 1px solid var(--sh-seg-border);
-}
-
-.sh-domain-tab {
-  position: relative;
-  border: none;
-  background: transparent;
-  color: var(--sh-muted);
-  border-radius: 999px;
-  padding: 6px 4px;
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  transition: all 0.18s ease;
-}
-
-.sh-domain-tab:hover {
-  color: #ffffff;
-}
-
-.sh-domain-tab.active {
-  background: var(--sh-seg-active);
-  color: #ffffff;
-  font-weight: 600;
+.sh-mode-btn.active {
   box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    0 2px 8px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 .sh-tab-alert-dot {
@@ -598,7 +615,9 @@
   border-color: rgba(255, 255, 255, 0.2);
 }
 
-.sh-two-col-grid {
+.sh-two-col-grid,
+.sh-fh-grid,
+.sh-energy-hero {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
@@ -647,10 +666,6 @@
 .sh-drill-btn:focus-visible,
 .sh-collapse-btn:focus-visible {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.42);
-}
-
-.sh-tile-wide {
-  width: 100%;
 }
 
 .sh-light-tile {
@@ -784,20 +799,6 @@
   text-overflow: ellipsis;
 }
 
-.sh-baseboard-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.sh-baseboard-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
 /* Apple-Style Pill Toggle Switch */
 .sh-apple-switch {
   position: relative;
@@ -837,152 +838,104 @@
   background: #ffffff;
 }
 
-/* Warm Champagne Ivory Glow (Active Lighting) */
+/* Restrained Luxury Active Tone System (CSS custom properties) */
+.sh-tile.is-on[class*='sh-tone-'],
+.sh-sensor-chip.is-on[class*='sh-tone-'] {
+  border-color: var(--tone-border);
+  background: var(--tone-bg);
+  box-shadow: var(--tone-shadow, 0 10px 24px rgba(0, 0, 0, 0.13), inset 0 1px 0 var(--tone-rim));
+}
+
+.sh-tile.is-on[class*='sh-tone-']:hover,
+.sh-sensor-chip.is-on[class*='sh-tone-']:hover {
+  background: var(--tone-bg-hover, var(--tone-bg));
+}
+
+.sh-tile.is-on[class*='sh-tone-'] .sh-tile-icon-wrap,
+.sh-sensor-chip.is-on[class*='sh-tone-'] .sh-sensor-icon {
+  background: var(--tone-icon-bg);
+  border-color: var(--tone-icon-border, transparent);
+  color: var(--tone-accent);
+}
+
+.sh-tile.is-on[class*='sh-tone-'] .sh-tile-sub,
+.sh-sensor-chip.is-on[class*='sh-tone-'] .sh-sensor-status {
+  color: var(--tone-sub, var(--tone-accent));
+}
+
 .sh-tile.is-on.sh-tone-warm {
-  border-color: var(--sh-champagne-border);
-  background: linear-gradient(155deg, rgba(255, 236, 204, 0.24), rgba(255, 208, 146, 0.08));
-  box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.14),
-    inset 0 1px 0 rgba(255, 245, 224, 0.26);
+  --tone-border: var(--sh-champagne-border);
+  --tone-bg: linear-gradient(155deg, rgba(255, 236, 204, 0.24), rgba(255, 208, 146, 0.08));
+  --tone-bg-hover: linear-gradient(155deg, rgba(255, 236, 204, 0.28), rgba(255, 208, 146, 0.11));
+  --tone-shadow: 0 10px 24px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 245, 224, 0.26);
+  --tone-icon-bg: rgba(255, 232, 194, 0.22);
+  --tone-icon-border: rgba(255, 232, 194, 0.28);
+  --tone-accent: var(--sh-champagne);
+  --tone-sub: var(--sh-champagne-soft);
 }
 
-.sh-tile.is-on.sh-tone-warm:hover {
-  background: linear-gradient(155deg, rgba(255, 236, 204, 0.28), rgba(255, 208, 146, 0.11));
-}
-
-.sh-tile.is-on.sh-tone-warm .sh-tile-icon-wrap {
-  background: rgba(255, 232, 194, 0.22);
-  border-color: rgba(255, 232, 194, 0.28);
-  color: var(--sh-champagne);
-}
-
-.sh-tile.is-on.sh-tone-warm .sh-tile-sub {
-  color: var(--sh-champagne-soft);
-}
-
-/* Silky Glacial Mist Glass (Cool AC, Curtains, Cameras, Presence) */
 .sh-tile.is-on.sh-tone-cool,
 .sh-sensor-chip.is-on.sh-tone-cool {
-  border-color: var(--sh-glacial-border);
-  background: linear-gradient(155deg, rgba(196, 232, 255, 0.22), rgba(125, 211, 252, 0.06));
-  box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.13),
-    inset 0 1px 0 rgba(224, 242, 254, 0.24);
+  --tone-border: var(--sh-glacial-border);
+  --tone-bg: linear-gradient(155deg, rgba(196, 232, 255, 0.22), rgba(125, 211, 252, 0.06));
+  --tone-bg-hover: linear-gradient(155deg, rgba(196, 232, 255, 0.27), rgba(125, 211, 252, 0.09));
+  --tone-rim: rgba(224, 242, 254, 0.24);
+  --tone-icon-bg: rgba(196, 232, 255, 0.2);
+  --tone-icon-border: rgba(196, 232, 255, 0.24);
+  --tone-accent: var(--sh-glacial);
+  --tone-sub: var(--sh-glacial-soft);
 }
 
-.sh-tile.is-on.sh-tone-cool:hover,
-.sh-sensor-chip.is-on.sh-tone-cool:hover {
-  background: linear-gradient(155deg, rgba(196, 232, 255, 0.27), rgba(125, 211, 252, 0.09));
-}
-
-.sh-tile.is-on.sh-tone-cool .sh-tile-icon-wrap,
-.sh-sensor-chip.is-on.sh-tone-cool .sh-sensor-icon {
-  background: rgba(196, 232, 255, 0.2);
-  border-color: rgba(196, 232, 255, 0.24);
-  color: var(--sh-glacial);
-}
-
-.sh-tile.is-on.sh-tone-cool .sh-tile-sub,
-.sh-tile.is-on.sh-tone-cool .sh-tile-status-tag,
-.sh-sensor-chip.is-on.sh-tone-cool .sh-sensor-status {
+.sh-tile.is-on.sh-tone-cool .sh-tile-status-tag {
   color: var(--sh-glacial-soft);
 }
 
-/* Warm Terracotta Mist (Heat AC) */
 .sh-tile.is-on.sh-tone-heat {
-  border-color: var(--sh-heat-border);
-  background: linear-gradient(155deg, rgba(254, 215, 170, 0.22), rgba(251, 146, 60, 0.06));
-  box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.13),
-    inset 0 1px 0 rgba(254, 215, 170, 0.24);
+  --tone-border: var(--sh-heat-border);
+  --tone-bg: linear-gradient(155deg, rgba(254, 215, 170, 0.22), rgba(251, 146, 60, 0.06));
+  --tone-rim: rgba(254, 215, 170, 0.24);
+  --tone-icon-bg: rgba(254, 215, 170, 0.2);
+  --tone-icon-border: rgba(254, 215, 170, 0.26);
+  --tone-accent: var(--sh-heat);
 }
 
-.sh-tile.is-on.sh-tone-heat .sh-tile-icon-wrap {
-  background: rgba(254, 215, 170, 0.2);
-  border-color: rgba(254, 215, 170, 0.26);
-  color: var(--sh-heat);
-}
-
-.sh-tile.is-on.sh-tone-heat .sh-tile-sub {
-  color: var(--sh-heat);
-}
-
-/* Calm Emerald Jade Glass (Security Safe, Fan AC) */
 .sh-tile.is-on.sh-tone-mint {
-  border-color: var(--sh-jade-border);
-  background: linear-gradient(155deg, rgba(167, 243, 208, 0.18), rgba(52, 211, 153, 0.05));
-  box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.13),
-    inset 0 1px 0 rgba(209, 250, 229, 0.2);
+  --tone-border: var(--sh-jade-border);
+  --tone-bg: linear-gradient(155deg, rgba(167, 243, 208, 0.18), rgba(52, 211, 153, 0.05));
+  --tone-bg-hover: linear-gradient(155deg, rgba(167, 243, 208, 0.23), rgba(52, 211, 153, 0.08));
+  --tone-rim: rgba(209, 250, 229, 0.2);
+  --tone-icon-bg: rgba(167, 243, 208, 0.18);
+  --tone-icon-border: rgba(167, 243, 208, 0.24);
+  --tone-accent: var(--sh-jade);
+  --tone-sub: var(--sh-jade-soft);
 }
 
-.sh-tile.is-on.sh-tone-mint:hover {
-  background: linear-gradient(155deg, rgba(167, 243, 208, 0.23), rgba(52, 211, 153, 0.08));
-}
-
-.sh-tile.is-on.sh-tone-mint .sh-tile-icon-wrap {
-  background: rgba(167, 243, 208, 0.18);
-  border-color: rgba(167, 243, 208, 0.24);
-  color: var(--sh-jade);
-}
-
-.sh-tile.is-on.sh-tone-mint .sh-tile-sub {
-  color: var(--sh-jade-soft);
-}
-
-/* Restrained Twilight Lavender Glass (Smart TV) */
 .sh-tile.is-on.sh-tone-indigo {
-  border-color: var(--sh-lavender-border);
-  background: linear-gradient(155deg, rgba(221, 214, 254, 0.2), rgba(167, 139, 250, 0.06));
-  box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.13),
-    inset 0 1px 0 rgba(237, 233, 254, 0.22);
+  --tone-border: var(--sh-lavender-border);
+  --tone-bg: linear-gradient(155deg, rgba(221, 214, 254, 0.2), rgba(167, 139, 250, 0.06));
+  --tone-rim: rgba(237, 233, 254, 0.22);
+  --tone-icon-bg: rgba(221, 214, 254, 0.2);
+  --tone-icon-border: rgba(221, 214, 254, 0.24);
+  --tone-accent: var(--sh-lavender);
 }
 
-.sh-tile.is-on.sh-tone-indigo .sh-tile-icon-wrap {
-  background: rgba(221, 214, 254, 0.2);
-  border-color: rgba(221, 214, 254, 0.24);
-  color: var(--sh-lavender);
-}
-
-.sh-tile.is-on.sh-tone-indigo .sh-tile-sub {
-  color: var(--sh-lavender);
-}
-
-/* Restrained Amber-Apricot Warning (Unlocked / Open while disarmed) */
 .sh-tile.is-on.sh-tone-warn-orange,
 .sh-sensor-chip.is-on.sh-tone-warn-orange {
-  border-color: var(--sh-apricot-border);
-  background: linear-gradient(155deg, rgba(253, 230, 138, 0.18), rgba(245, 158, 11, 0.06));
-  box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.2);
+  --tone-border: var(--sh-apricot-border);
+  --tone-bg: linear-gradient(155deg, rgba(253, 230, 138, 0.18), rgba(245, 158, 11, 0.06));
+  --tone-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.2);
+  --tone-icon-bg: rgba(253, 230, 138, 0.2);
+  --tone-icon-border: rgba(253, 230, 138, 0.26);
+  --tone-accent: var(--sh-apricot);
 }
 
-.sh-tile.is-on.sh-tone-warn-orange .sh-tile-icon-wrap,
-.sh-sensor-chip.is-on.sh-tone-warn-orange .sh-sensor-icon {
-  background: rgba(253, 230, 138, 0.2);
-  border-color: rgba(253, 230, 138, 0.26);
-  color: var(--sh-apricot);
-}
-
-.sh-tile.is-on.sh-tone-warn-orange .sh-tile-sub,
-.sh-sensor-chip.is-on.sh-tone-warn-orange .sh-sensor-status {
-  color: var(--sh-apricot);
-}
-
-/* Refined Coral Crimson Alert (Triggered hazard or armed contact breach) */
 .sh-sensor-chip.is-on.sh-tone-crimson {
-  border-color: var(--sh-coral-border);
-  background: rgba(239, 68, 68, 0.24);
+  --tone-border: var(--sh-coral-border);
+  --tone-bg: rgba(239, 68, 68, 0.24);
+  --tone-shadow: none;
+  --tone-icon-bg: rgba(254, 202, 202, 0.2);
+  --tone-accent: var(--sh-coral);
   animation: shAlertPulse 2.4s ease-in-out infinite;
-}
-
-.sh-sensor-chip.is-on.sh-tone-crimson .sh-sensor-icon {
-  background: rgba(254, 202, 202, 0.2);
-  color: var(--sh-coral);
-}
-
-.sh-sensor-chip.is-on.sh-tone-crimson .sh-sensor-status {
-  color: var(--sh-coral);
 }
 
 /* ==========================================================================
@@ -1180,13 +1133,6 @@
   background: linear-gradient(155deg, rgba(255, 134, 68, 0.14), rgba(255, 180, 120, 0.04));
 }
 
-/* 全屋水地暖紧凑温控分区网格 */
-.sh-fh-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
 .sh-fh-card {
   padding: 10px 10px 9px;
   border-radius: 15px;
@@ -1299,7 +1245,9 @@
   gap: 8px;
 }
 
-.sh-ac-left {
+.sh-ac-left,
+.sh-tv-left,
+.sh-lock-left {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1383,60 +1331,16 @@
   text-align: center;
 }
 
-.sh-mode-capsule {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--sh-seg-bg);
-  border: 1px solid var(--sh-seg-border);
-}
-
-.sh-mode-btn {
-  border: none;
-  background: transparent;
-  color: var(--sh-muted);
-  border-radius: 999px;
-  padding: 5px 4px;
-  font-size: 10.5px;
-  font-weight: 500;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  transition: all 0.16s ease;
-}
-
-.sh-mode-btn:hover {
-  color: #ffffff;
-}
-
-.sh-mode-btn.active {
-  background: var(--sh-seg-active);
-  color: #ffffff;
-  font-weight: 600;
-  box-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.26);
-}
-
-.sh-curtain-tile {
+.sh-curtain-tile,
+.sh-camera-tile {
   gap: 8px;
 }
 
-.sh-tv-row {
+.sh-tv-row,
+.sh-lock-row {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-}
-
-.sh-tv-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
 }
 
 /* ==========================================================================
@@ -1460,36 +1364,6 @@
   color: var(--sh-coral);
 }
 
-.sh-arm-capsule {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--sh-seg-bg);
-  border: 1px solid var(--sh-seg-border);
-}
-
-.sh-arm-btn {
-  border: none;
-  background: transparent;
-  color: var(--sh-muted);
-  border-radius: 999px;
-  padding: 7px 4px;
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  transition: all 0.18s ease;
-}
-
-.sh-arm-btn:hover {
-  color: #ffffff;
-}
-
 .sh-arm-btn.arm-disarmed.active {
   background: var(--sh-seg-active);
   color: #ffffff;
@@ -1509,19 +1383,6 @@
   color: var(--sh-glacial);
   font-weight: 600;
   box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.28);
-}
-
-.sh-lock-row {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.sh-lock-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
 }
 
 .sh-lock-right {
@@ -1557,10 +1418,6 @@
   background: rgba(253, 230, 138, 0.16);
   color: var(--sh-apricot);
   border: 1px solid rgba(253, 230, 138, 0.28);
-}
-
-.sh-camera-tile {
-  gap: 8px;
 }
 
 .sh-sensor-chip {
@@ -1670,12 +1527,6 @@
 /* ==========================================================================
    10. Magazine-Grade Energy Telemetry Tab
    ========================================================================== */
-
-.sh-energy-hero {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
 
 .sh-stat-card {
   border: 1px solid var(--sh-tile-border);

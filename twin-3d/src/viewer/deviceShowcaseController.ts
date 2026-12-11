@@ -18,7 +18,7 @@ import {
   createArchitecturalStudioEnvironment,
   type ArchitecturalStudioEnvHandle,
 } from '../core/studioSoftboxEnv';
-import type { WhiteModelMaterials } from '../core/types';
+import type { WhiteMaterialRole, WhiteModelMaterials } from '../core/types';
 import {
   createCabinThermalFilamentShaderMaterial,
   createEvEnergyFlowShaderMaterial,
@@ -245,39 +245,63 @@ function buildLightStripShowcaseModel(materials: WhiteModelMaterials): {
   return { group, diffuserMat };
 }
 
+const SHARED_MATERIAL_ROLES: readonly WhiteMaterialRole[] = [
+  'wall', 'wallCutCap', 'floor', 'floorWood', 'floorWet', 'floorGarage', 'floorDeck', 'floorPorch',
+  'plinth', 'baseboard', 'windowFrame', 'windowFrameUtility', 'doorEntry', 'doorInterior',
+  'lightingMetal', 'lightingDiffuser', 'sanitaryCeramic', 'sanitaryMetal',
+  'furniture', 'furnitureSoft', 'furnitureAccent', 'woodLight', 'woodWalnut', 'stoneCounter',
+  'cabinet', 'cabinetKitchen', 'cabinetWardrobe', 'cabinetWood', 'cabinetAccent', 'glass',
+  'device', 'deviceAccent', 'metal', 'fridgeBody', 'fridgeTrim', 'applianceMist',
+  'applianceGunmetal', 'mep', 'mepHighlight', 'plant',
+];
+
+function createFxBag(name: string) {
+  const root = new THREE.Group();
+  root.name = name;
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+  return {
+    root,
+    trackGeo<T extends THREE.BufferGeometry>(g: T): T { geos.push(g); return g; },
+    trackMat<T extends THREE.Material>(m: T): T { mats.push(m); return m; },
+    addMesh(geo: THREE.BufferGeometry, mat: THREE.Material, renderOrder: number, pos?: [number, number, number]): THREE.Mesh {
+      const m = new THREE.Mesh(geo, mat);
+      if (pos) m.position.set(pos[0], pos[1], pos[2]);
+      m.renderOrder = renderOrder;
+      root.add(m);
+      return m;
+    },
+    dispose() {
+      for (const g of geos) g.dispose();
+      for (const m of mats) m.dispose();
+      root.clear();
+    },
+  };
+}
+
 function createEvVehicleShowcaseFx(
   modelBox: THREE.Box3,
   initialSnapshot: DeviceShowcaseSnapshot,
   modelHost: THREE.Group
 ): CustomShowcaseFx {
-  const root = new THREE.Group();
-  root.name = 'showcase_fx_ev_vehicle';
-  const geos: THREE.BufferGeometry[] = [];
-  const mats: THREE.Material[] = [];
-
+  const bag = createFxBag('showcase_fx_ev_vehicle');
   const size = new THREE.Vector3();
-  const center = new THREE.Vector3();
   modelBox.getSize(size);
-  modelBox.getCenter(center);
 
   // 1. 双侧迎宾前照激光光锥（沿车头 +Z 方向）
   const coneLen = Math.max(0.85, size.z * 0.42);
-  const coneGeo = new THREE.PlaneGeometry(size.x * 0.34, coneLen);
+  const coneGeo = bag.trackGeo(new THREE.PlaneGeometry(size.x * 0.34, coneLen));
   coneGeo.rotateX(-Math.PI * 0.5);
   coneGeo.translate(0, 0, coneLen * 0.5);
-  geos.push(coneGeo);
-  const headlampMat = createHeadlampConeShaderMaterial({
-    color: 0xe6f7ff,
-    intensity: 0.72,
-  });
-  mats.push(headlampMat);
+  const headlampMat = bag.trackMat(createHeadlampConeShaderMaterial({ color: 0xe6f7ff, intensity: 0.72 }));
 
   for (const side of [-1, 1] as const) {
-    const beam = new THREE.Mesh(coneGeo, headlampMat);
-    beam.position.set(side * size.x * 0.31, modelBox.min.y + size.y * 0.34, modelBox.max.z - 0.04);
+    const beam = bag.addMesh(coneGeo, headlampMat, 16, [
+      side * size.x * 0.31,
+      modelBox.min.y + size.y * 0.34,
+      modelBox.max.z - 0.04,
+    ]);
     beam.rotation.x = 0.14;
-    beam.renderOrder = 16;
-    root.add(beam);
   }
 
   // 2. 充电能量流激光弧（车侧充电口 -> 地面虚拟桩端）
@@ -287,16 +311,9 @@ function createEvVehicleShowcaseFx(
     new THREE.Vector3(portSide * (size.x * 0.5 + 0.28), modelBox.min.y + size.y * 0.68, -size.z * 0.24),
     new THREE.Vector3(portSide * (size.x * 0.48), modelBox.min.y + size.y * 0.46, -size.z * 0.28),
   ]);
-  const chargeGeo = buildCrossedRibbonGeometry(chargeCurve, 0.032, 34);
-  geos.push(chargeGeo);
-  const chargeMat = createEvEnergyFlowShaderMaterial({
-    speed: 1.55,
-    intensity: 1.15,
-  });
-  mats.push(chargeMat);
-  const chargeRibbon = new THREE.Mesh(chargeGeo, chargeMat);
-  chargeRibbon.renderOrder = 18;
-  root.add(chargeRibbon);
+  const chargeGeo = bag.trackGeo(buildCrossedRibbonGeometry(chargeCurve, 0.032, 34));
+  const chargeMat = bag.trackMat(createEvEnergyFlowShaderMaterial({ speed: 1.55, intensity: 1.15 }));
+  const chargeRibbon = bag.addMesh(chargeGeo, chargeMat, 18);
 
   // 3. 远程备车座舱热能微流丝
   const thermalMats: THREE.ShaderMaterial[] = [];
@@ -308,17 +325,10 @@ function createEvVehicleShowcaseFx(
       new THREE.Vector3(xOff + 0.04, modelBox.max.y + 0.14, zOff),
       new THREE.Vector3(xOff - 0.03, modelBox.max.y + 0.42, zOff),
     ]);
-    const g = buildCrossedRibbonGeometry(curve, 0.022, 22);
-    geos.push(g);
-    const m = createCabinThermalFilamentShaderMaterial({
-      phase: i * 0.27,
-      intensity: 0.75,
-    });
-    mats.push(m);
+    const g = bag.trackGeo(buildCrossedRibbonGeometry(curve, 0.022, 22));
+    const m = bag.trackMat(createCabinThermalFilamentShaderMaterial({ phase: i * 0.27, intensity: 0.75 }));
     thermalMats.push(m);
-    const mesh = new THREE.Mesh(g, m);
-    mesh.renderOrder = 17;
-    root.add(mesh);
+    bag.addMesh(g, m, 17);
   }
 
   let active = initialSnapshot.active;
@@ -327,65 +337,50 @@ function createEvVehicleShowcaseFx(
   let replayBoost = 0;
 
   const syncVisuals = () => {
-    const showCharge = charging || active;
-    chargeRibbon.visible = showCharge;
+    chargeRibbon.visible = charging || active;
     const showThermal = precond !== 'off' || active;
+    const isCool = precond === 'cooling';
     for (const m of thermalMats) {
-      m.uniforms.uDirection.value = precond === 'cooling' ? -1.0 : 1.0;
-      m.uniforms.uCoreColor.value.setHex(
-        precond === 'cooling' ? OPTICAL_PALETTES.cool.core : OPTICAL_PALETTES.warm.core
-      );
-      m.uniforms.uHaloColor.value.setHex(precond === 'cooling' ? 0x38d9ff : 0xf59e0b);
+      m.uniforms.uDirection.value = isCool ? -1.0 : 1.0;
+      m.uniforms.uCoreColor.value.setHex(isCool ? OPTICAL_PALETTES.cool.core : OPTICAL_PALETTES.warm.core);
+      m.uniforms.uHaloColor.value.setHex(isCool ? 0x38d9ff : 0xf59e0b);
       m.uniforms.uIntensity.value = showThermal ? (precond !== 'off' ? 0.95 : 0.42) : 0;
     }
   };
   syncVisuals();
 
   return {
-    root,
+    root: bag.root,
     setActive(nextActive, snap) {
       active = nextActive;
       charging = Boolean(snap.fxMeta?.charging ?? nextActive);
       precond = snap.fxMeta?.cabinPrecondition ?? 'off';
       syncVisuals();
     },
-    replay() {
-      replayBoost = 1.0;
-    },
+    replay() { replayBoost = 1.0; },
     update(dtSec, elapsedSec) {
       replayBoost = Math.max(0, replayBoost - dtSec * 1.15);
       const boostMult = 1 + replayBoost * 0.85;
+      const lit = active || replayBoost > 0.02;
       headlampMat.uniforms.uTime.value = elapsedSec;
-      headlampMat.uniforms.uIntensity.value = active || replayBoost > 0.02 ? 0.68 * boostMult : 0.16;
+      headlampMat.uniforms.uIntensity.value = lit ? 0.68 * boostMult : 0.16;
       chargeMat.uniforms.uTime.value = elapsedSec;
-      chargeMat.uniforms.uIntensity.value = (charging || active || replayBoost > 0.02 ? 1.08 : 0) * boostMult;
-      for (const m of thermalMats) {
-        m.uniforms.uTime.value = elapsedSec;
-      }
+      chargeMat.uniforms.uIntensity.value = (charging || lit ? 1.08 : 0) * boostMult;
+      for (const m of thermalMats) m.uniforms.uTime.value = elapsedSec;
       // 同步真实特斯拉 Model 3 GLB 前后灯发光与重播四轮缓转演出
       const carModel = modelHost.children[0];
       if (carModel) {
         const hlMat = carModel.userData.headlightMaterial as THREE.MeshStandardMaterial | undefined;
         const tlMat = carModel.userData.taillightMaterial as THREE.MeshStandardMaterial | undefined;
-        if (hlMat) {
-          hlMat.emissiveIntensity = active || replayBoost > 0.02 ? 2.2 * boostMult : 0.28;
-        }
-        if (tlMat) {
-          tlMat.emissiveIntensity = active || replayBoost > 0.02 ? 1.65 * boostMult : 0.24;
-        }
+        if (hlMat) hlMat.emissiveIntensity = lit ? 2.2 * boostMult : 0.28;
+        if (tlMat) tlMat.emissiveIntensity = lit ? 1.65 * boostMult : 0.24;
         const wheels = carModel.userData.wheelMeshes as THREE.Object3D[] | undefined;
         if (wheels && replayBoost > 0.02) {
-          for (const w of wheels) {
-            w.rotation.x += dtSec * 3.6 * replayBoost;
-          }
+          for (const w of wheels) w.rotation.x += dtSec * 3.6 * replayBoost;
         }
       }
     },
-    dispose() {
-      for (const g of geos) g.dispose();
-      for (const m of mats) m.dispose();
-      root.clear();
-    },
+    dispose: bag.dispose,
   };
 }
 
@@ -393,11 +388,7 @@ function createEvChargerShowcaseFx(
   modelBox: THREE.Box3,
   initialSnapshot: DeviceShowcaseSnapshot
 ): CustomShowcaseFx {
-  const root = new THREE.Group();
-  root.name = 'showcase_fx_ev_charger';
-  const geos: THREE.BufferGeometry[] = [];
-  const mats: THREE.Material[] = [];
-
+  const bag = createFxBag('showcase_fx_ev_charger');
   const size = new THREE.Vector3();
   const center = new THREE.Vector3();
   modelBox.getSize(size);
@@ -409,31 +400,22 @@ function createEvChargerShowcaseFx(
     new THREE.Vector3(center.x + 0.14, center.y - size.y * 0.22, modelBox.max.z + 0.24),
     new THREE.Vector3(center.x + 0.28, modelBox.min.y + 0.06, modelBox.max.z + 0.44),
   ]);
-  const beamGeo = buildCrossedRibbonGeometry(beamCurve, 0.024, 34);
-  geos.push(beamGeo);
-  const beamMat = createEvEnergyFlowShaderMaterial({
-    speed: 1.65,
-    intensity: 1.25,
-  });
-  mats.push(beamMat);
-  const beamMesh = new THREE.Mesh(beamGeo, beamMat);
-  beamMesh.renderOrder = 18;
-  root.add(beamMesh);
+  const beamGeo = bag.trackGeo(buildCrossedRibbonGeometry(beamCurve, 0.024, 34));
+  const beamMat = bag.trackMat(createEvEnergyFlowShaderMaterial({ speed: 1.65, intensity: 1.25 }));
+  const beamMesh = bag.addMesh(beamGeo, beamMat, 18);
 
   // 2. 桩体正面状态 HUD 细环
-  const ringGeo = new THREE.PlaneGeometry(Math.max(0.24, size.x * 1.12), Math.max(0.24, size.x * 1.12));
-  geos.push(ringGeo);
-  const ringMat = createHoloHudRingShaderMaterial({
-    coreColor: OPTICAL_PALETTES.eco.core,
-    haloColor: OPTICAL_PALETTES.eco.halo,
-    opacity: 0.92,
-    intensity: 1.35,
-  });
-  mats.push(ringMat);
-  const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-  ringMesh.position.set(center.x, center.y + size.y * 0.06, modelBox.max.z + 0.025);
-  ringMesh.renderOrder = 17;
-  root.add(ringMesh);
+  const ringSide = Math.max(0.24, size.x * 1.12);
+  const ringGeo = bag.trackGeo(new THREE.PlaneGeometry(ringSide, ringSide));
+  const ringMat = bag.trackMat(
+    createHoloHudRingShaderMaterial({
+      coreColor: OPTICAL_PALETTES.eco.core,
+      haloColor: OPTICAL_PALETTES.eco.halo,
+      opacity: 0.92,
+      intensity: 1.35,
+    })
+  );
+  bag.addMesh(ringGeo, ringMat, 17, [center.x, center.y + size.y * 0.06, modelBox.max.z + 0.025]);
 
   // 3. 能量星尘微粒
   const dustPts = Array.from({ length: 14 }, (_, idx) => {
@@ -446,50 +428,41 @@ function createEvChargerShowcaseFx(
       param: [0, 0.08, 0] as [number, number, number],
     };
   });
-  const dustGeo = buildStardustPointsGeometry(dustPts);
-  geos.push(dustGeo);
-  const dustMat = createMicroStardustShaderMaterial({
-    coreColor: OPTICAL_PALETTES.eco.core,
-    haloColor: OPTICAL_PALETTES.eco.halo,
-    opacity: 0.88,
-    sizeScale: 18,
-    speed: 1.1,
-    flowMode: 1,
-    intensity: 1.35,
-  });
-  mats.push(dustMat);
+  const dustGeo = bag.trackGeo(buildStardustPointsGeometry(dustPts));
+  const dustMat = bag.trackMat(
+    createMicroStardustShaderMaterial({
+      coreColor: OPTICAL_PALETTES.eco.core,
+      haloColor: OPTICAL_PALETTES.eco.halo,
+      opacity: 0.88,
+      sizeScale: 18,
+      speed: 1.1,
+      flowMode: 1,
+      intensity: 1.35,
+    })
+  );
   const dustPoints = new THREE.Points(dustGeo, dustMat);
   dustPoints.renderOrder = 19;
-  root.add(dustPoints);
+  bag.root.add(dustPoints);
 
   let active = initialSnapshot.active;
   let replayBoost = 0;
 
   return {
-    root,
-    setActive(nextActive) {
-      active = nextActive;
-    },
-    replay() {
-      replayBoost = 1.0;
-    },
+    root: bag.root,
+    setActive(nextActive) { active = nextActive; },
+    replay() { replayBoost = 1.0; },
     update(dtSec, elapsedSec) {
       replayBoost = Math.max(0, replayBoost - dtSec * 1.2);
       const show = active || replayBoost > 0.02;
       beamMesh.visible = show;
       dustPoints.visible = show;
-      const power = show ? (active ? 1.15 : 0.9) * (1 + replayBoost * 0.7) : 0;
       beamMat.uniforms.uTime.value = elapsedSec;
-      beamMat.uniforms.uIntensity.value = power;
+      beamMat.uniforms.uIntensity.value = show ? (active ? 1.15 : 0.9) * (1 + replayBoost * 0.7) : 0;
       ringMat.uniforms.uTime.value = elapsedSec;
       ringMat.uniforms.uOpacity.value = active ? 0.92 : 0.32;
       dustMat.uniforms.uTime.value = elapsedSec;
     },
-    dispose() {
-      for (const g of geos) g.dispose();
-      for (const m of mats) m.dispose();
-      root.clear();
-    },
+    dispose: bag.dispose,
   };
 }
 
@@ -498,45 +471,27 @@ function createGarageDoorShowcaseFx(
   frameHeight: number,
   initialSnapshot: DeviceShowcaseSnapshot
 ): CustomShowcaseFx {
-  const root = new THREE.Group();
-  root.name = 'showcase_fx_garage_door';
-  const geos: THREE.BufferGeometry[] = [];
-  const mats: THREE.Material[] = [];
+  const bag = createFxBag('showcase_fx_garage_door');
 
   // 车库地坪激光泊车导引双线
-  const guideGeo = new THREE.PlaneGeometry(1.25, 0.08);
+  const guideGeo = bag.trackGeo(new THREE.PlaneGeometry(1.25, 0.08));
   guideGeo.rotateX(-Math.PI * 0.5);
   guideGeo.rotateY(Math.PI * 0.5);
-  geos.push(guideGeo);
-  const guideMat = createLaserGuideLineShaderMaterial({
-    intensity: 0.95,
-    direction: 1.0,
-  });
-  mats.push(guideMat);
-
-  for (const x of [-0.42, 0.42]) {
-    const strip = new THREE.Mesh(guideGeo, guideMat);
-    strip.position.set(x, 0.012, 0.36);
-    strip.renderOrder = 16;
-    root.add(strip);
-  }
+  const guideMat = bag.trackMat(createLaserGuideLineShaderMaterial({ intensity: 0.95, direction: 1.0 }));
+  for (const x of [-0.42, 0.42]) bag.addMesh(guideGeo, guideMat, 16, [x, 0.012, 0.36]);
 
   let targetOpen = (initialSnapshot.fxMeta?.openPercent ?? (initialSnapshot.active ? 100 : 0)) / 100;
   let currentOpen = targetOpen;
   let replayPhase = 0;
 
   return {
-    root,
+    root: bag.root,
     setActive(nextActive, snap) {
       targetOpen = (snap.fxMeta?.openPercent ?? (nextActive ? 100 : 0)) / 100;
     },
-    replay() {
-      replayPhase = 1.0;
-    },
+    replay() { replayPhase = 1.0; },
     update(dtSec, elapsedSec) {
-      if (replayPhase > 0) {
-        replayPhase = Math.max(0, replayPhase - dtSec * 0.75);
-      }
+      if (replayPhase > 0) replayPhase = Math.max(0, replayPhase - dtSec * 0.75);
       const effectiveTarget = replayPhase > 0.5 ? 1 - targetOpen : targetOpen;
       currentOpen += (effectiveTarget - currentOpen) * Math.min(1, dtSec * 5.2);
 
@@ -544,15 +499,12 @@ function createGarageDoorShowcaseFx(
       const slatH = (frameHeight - 0.04) / slatCount;
       for (let i = 0; i < slatCount; i++) {
         const slat = slats[i];
-        const baseY = slatH * (i + 0.5) + 0.01;
-        const travel = currentOpen * (frameHeight - 0.06);
-        const curY = baseY + travel;
+        const curY = slatH * (i + 0.5) + 0.01 + currentOpen * (frameHeight - 0.06);
         if (curY <= frameHeight - 0.04) {
           slat.position.set(0, curY, 0);
           slat.rotation.x = 0;
         } else {
-          const over = curY - (frameHeight - 0.04);
-          slat.position.set(0, frameHeight - 0.04, -over);
+          slat.position.set(0, frameHeight - 0.04, -(curY - (frameHeight - 0.04)));
           slat.rotation.x = -Math.PI * 0.5;
         }
       }
@@ -560,11 +512,7 @@ function createGarageDoorShowcaseFx(
       guideMat.uniforms.uTime.value = elapsedSec;
       guideMat.uniforms.uIntensity.value = 0.25 + currentOpen * 0.85;
     },
-    dispose() {
-      for (const g of geos) g.dispose();
-      for (const m of mats) m.dispose();
-      root.clear();
-    },
+    dispose: bag.dispose,
   };
 }
 
@@ -572,10 +520,7 @@ function createFloorHeatingShowcaseFx(
   modelGroup: THREE.Group,
   initialSnapshot: DeviceShowcaseSnapshot
 ): CustomShowcaseFx {
-  const root = new THREE.Group();
-  root.name = 'showcase_fx_floor_heating';
-  const geos: THREE.BufferGeometry[] = [];
-  const mats: THREE.Material[] = [];
+  const bag = createFxBag('showcase_fx_floor_heating');
   const thermalMats: THREE.ShaderMaterial[] = [];
 
   for (let i = 0; i < 6; i++) {
@@ -588,53 +533,46 @@ function createFloorHeatingShowcaseFx(
       new THREE.Vector3(x + 0.04, 0.42, z - 0.03),
       new THREE.Vector3(x - 0.03, 0.74, z + 0.04),
     ]);
-    const geo = buildCrossedRibbonGeometry(curve, 0.024, 24);
-    geos.push(geo);
-    const mat = createCabinThermalFilamentShaderMaterial({
-      coreColor: OPTICAL_PALETTES.warm.core,
-      haloColor: 0xf97316,
-      direction: 1.0,
-      phase: i * 0.19,
-      intensity: 0.92,
-    });
-    mats.push(mat);
+    const geo = bag.trackGeo(buildCrossedRibbonGeometry(curve, 0.024, 24));
+    const mat = bag.trackMat(
+      createCabinThermalFilamentShaderMaterial({
+        coreColor: OPTICAL_PALETTES.warm.core,
+        haloColor: 0xf97316,
+        direction: 1.0,
+        phase: i * 0.19,
+        intensity: 0.92,
+      })
+    );
     thermalMats.push(mat);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.renderOrder = 18;
-    root.add(mesh);
+    bag.addMesh(geo, mat, 18);
   }
+
+  // 缓存盘管材质引用，避免每帧 getObjectByName 遍历子树
+  const pipeObj = modelGroup.getObjectByName('showcase_floor_heating_pipe') as THREE.Mesh | undefined;
+  const pipeMat = pipeObj?.material instanceof THREE.MeshStandardMaterial ? pipeObj.material : null;
 
   let active = initialSnapshot.active;
   let replayBoost = 0;
 
   return {
-    root,
-    setActive(nextActive) {
-      active = nextActive;
-    },
-    replay() {
-      replayBoost = 1.0;
-    },
+    root: bag.root,
+    setActive(nextActive) { active = nextActive; },
+    replay() { replayBoost = 1.0; },
     update(dtSec, elapsedSec) {
       replayBoost = Math.max(0, replayBoost - dtSec * 1.1);
       const show = active || replayBoost > 0.02;
-      const intensity = show ? (0.85 + replayBoost * 0.65) : 0;
+      const intensity = show ? 0.85 + replayBoost * 0.65 : 0;
       for (const m of thermalMats) {
         m.uniforms.uTime.value = elapsedSec;
         m.uniforms.uIntensity.value = intensity;
       }
-      const pipe = modelGroup.getObjectByName('showcase_floor_heating_pipe') as THREE.Mesh | undefined;
-      if (pipe && pipe.material instanceof THREE.MeshStandardMaterial) {
-        pipe.material.emissiveIntensity = show
+      if (pipeMat) {
+        pipeMat.emissiveIntensity = show
           ? 0.95 + 0.25 * Math.sin(elapsedSec * 2.2) + replayBoost * 0.7
           : 0.12;
       }
     },
-    dispose() {
-      for (const g of geos) g.dispose();
-      for (const m of mats) m.dispose();
-      root.clear();
-    },
+    dispose: bag.dispose,
   };
 }
 
@@ -831,46 +769,7 @@ export class DeviceShowcaseStageController {
 
     this.materials = createWhiteModelMaterials('night');
     this.sharedMaterialSet = new Set<THREE.Material>([
-      this.materials.get('wall'),
-      this.materials.get('wallCutCap'),
-      this.materials.get('floor'),
-      this.materials.get('floorWood'),
-      this.materials.get('floorWet'),
-      this.materials.get('floorGarage'),
-      this.materials.get('floorDeck'),
-      this.materials.get('floorPorch'),
-      this.materials.get('plinth'),
-      this.materials.get('baseboard'),
-      this.materials.get('windowFrame'),
-      this.materials.get('windowFrameUtility'),
-      this.materials.get('doorEntry'),
-      this.materials.get('doorInterior'),
-      this.materials.get('lightingMetal'),
-      this.materials.get('lightingDiffuser'),
-      this.materials.get('sanitaryCeramic'),
-      this.materials.get('sanitaryMetal'),
-      this.materials.get('furniture'),
-      this.materials.get('furnitureSoft'),
-      this.materials.get('furnitureAccent'),
-      this.materials.get('woodLight'),
-      this.materials.get('woodWalnut'),
-      this.materials.get('stoneCounter'),
-      this.materials.get('cabinet'),
-      this.materials.get('cabinetKitchen'),
-      this.materials.get('cabinetWardrobe'),
-      this.materials.get('cabinetWood'),
-      this.materials.get('cabinetAccent'),
-      this.materials.get('glass'),
-      this.materials.get('device'),
-      this.materials.get('deviceAccent'),
-      this.materials.get('metal'),
-      this.materials.get('fridgeBody'),
-      this.materials.get('fridgeTrim'),
-      this.materials.get('applianceMist'),
-      this.materials.get('applianceGunmetal'),
-      this.materials.get('mep'),
-      this.materials.get('mepHighlight'),
-      this.materials.get('plant'),
+      ...SHARED_MATERIAL_ROLES.map((role) => this.materials.get(role)),
       this.materials.edgeLine,
     ]);
 
@@ -1016,36 +915,28 @@ export class DeviceShowcaseStageController {
 
     this.pedestalRingMat.color.set(snapshot.accentHex);
 
+    const mountCustomModel = (group: THREE.Group, buildFx: () => CustomShowcaseFx) => {
+      this.modelHost.add(group);
+      this.normalizeAndFrame(snapshot);
+      const fx = buildFx();
+      this.fxHost.add(fx.root);
+      this.activeCustomFx = fx;
+      this.renderOnce();
+    };
+
     if (snapshot.fxKind === 'garage_door') {
       const { group, slats, frameHeight } = buildGarageDoorShowcaseModel(this.materials);
-      this.modelHost.add(group);
-      this.normalizeAndFrame(snapshot);
-      const fx = createGarageDoorShowcaseFx(slats, frameHeight, snapshot);
-      this.fxHost.add(fx.root);
-      this.activeCustomFx = fx;
-      this.renderOnce();
+      mountCustomModel(group, () => createGarageDoorShowcaseFx(slats, frameHeight, snapshot));
       return;
     }
-
     if (snapshot.fxKind === 'floor_heating') {
       const group = buildFloorHeatingShowcaseModel(this.materials);
-      this.modelHost.add(group);
-      this.normalizeAndFrame(snapshot);
-      const fx = createFloorHeatingShowcaseFx(group, snapshot);
-      this.fxHost.add(fx.root);
-      this.activeCustomFx = fx;
-      this.renderOnce();
+      mountCustomModel(group, () => createFloorHeatingShowcaseFx(group, snapshot));
       return;
     }
-
     if (snapshot.fxKind === 'light_strip') {
       const { group, diffuserMat } = buildLightStripShowcaseModel(this.materials);
-      this.modelHost.add(group);
-      this.normalizeAndFrame(snapshot);
-      const fx = createLightStripShowcaseFx(diffuserMat, snapshot);
-      this.fxHost.add(fx.root);
-      this.activeCustomFx = fx;
-      this.renderOnce();
+      mountCustomModel(group, () => createLightStripShowcaseFx(diffuserMat, snapshot));
       return;
     }
 
