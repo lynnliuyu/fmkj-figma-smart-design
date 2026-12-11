@@ -57,6 +57,7 @@ const roomSchema = z.object({
     'laundry',
     'utility',
     'closet',
+    'pool',
   ]),
   polygon: z.array(vec2Schema).min(3),
   ceilingHeight: z.number().positive().optional(),

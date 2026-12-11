@@ -1,4 +1,5 @@
 import { getOpeningDimensions, getWallGeometry } from '../core/placementSolver';
+import { isGarageRoom, isSwimmingPoolRoom } from '../core/poolWaterBuilder';
 import { clipRayToWallsMm, prepareWallBoxes } from './visibilityGeometry';
 import type { CompiledFloorPlan, RoomSpec } from '../core/types';
 import type {
@@ -32,7 +33,7 @@ export const SMART_SCENE_PRESETS: SmartScenePresetMeta[] = [
   { id: 'home', nameZh: '回家', nameEn: 'HOME', description: '客餐厅暖光 + 暗藏灯带 + 舒适空调 + 居家安防' },
   { id: 'warm_vibe', nameZh: '暖居', nameEn: 'WARM', description: '2700K 全屋暖琥珀氛围：暗藏灯带全开 + 客餐主卧地暖采暖 + 轻掩窗帘' },
   { id: 'soft_glow', nameZh: '柔光', nameEn: 'SOFT', description: '3400K 画廊级奶白柔光：客餐卧书房均衡照度 + 吊顶/床头/柜底柔光带' },
-  { id: 'cinema', nameZh: '影院', nameEn: 'CINEMA', description: '主灯关闭 + 电视微光 + 窗帘合拢 + 低亮灯带' },
+  { id: 'cinema', nameZh: '影院', nameEn: 'CINEMA', description: '低亮暖色观影氛围光 + 电视屏高亮 + 窗帘合拢 + 暖色灯带与墙脚微光' },
   { id: 'bright', nameZh: '全亮', nameEn: 'BRIGHT', description: '全屋中性白光全开 + 窗帘全开' },
   { id: 'night', nameZh: '起夜', nameEn: 'NIGHT', description: '夜间布防 + 2700K 床头与展柜柔光引导 + 卫浴微光' },
   { id: 'away', nameZh: '离家布防', nameEn: 'AWAY', description: '电器全关 + 门锁反锁 + 摄像头巡航全屋警戒' },
@@ -219,15 +220,20 @@ export function deriveSmartHomeState(
         i.spec.roomId === room.id &&
         (i.asset.id === 'ceiling_light' || i.asset.id === 'pendant_light')
     );
+    const isPool = isSwimmingPoolRoom(room);
     lights.push({
       id: `light_${room.id}`,
       roomId: room.id,
       name:
         existingFixture?.spec.label ??
-        (room.type === 'dining' ? `${room.name}主吊灯` : `${room.name}主灯`),
+        (isPool
+          ? `${room.name}水下氛围灯`
+          : room.type === 'dining'
+            ? `${room.name}主吊灯`
+            : `${room.name}主灯`),
       on: false,
       brightness: 82,
-      kelvin: 3200,
+      kelvin: isPool ? 4500 : 3200,
       ratedWatts: defaultLightWatts(room),
       itemId: existingFixture?.spec.id,
     });
@@ -331,7 +337,7 @@ export function deriveSmartHomeState(
 
     if (opening.type === 'garage_door') {
       const garageRoom =
-        compiled.spec.rooms.find((r) => r.type === 'garage') ?? nearestRoom;
+        compiled.spec.rooms.find((r) => isGarageRoom(r)) ?? nearestRoom;
       const gRoomId = garageRoom?.id ?? roomId;
       garageDoors.push({
         id: `garage_door_${opening.id}`,
@@ -372,9 +378,10 @@ export function deriveSmartHomeState(
       if (opening.type === 'standard_window' && dim.width < 1300) continue;
       if (
         !nearestRoom ||
+        isGarageRoom(nearestRoom) ||
+        isSwimmingPoolRoom(nearestRoom) ||
         nearestRoom.type === 'kitchen' ||
         nearestRoom.type === 'bathroom' ||
-        nearestRoom.type === 'garage' ||
         nearestRoom.type === 'terrace' ||
         nearestRoom.type === 'porch' ||
         nearestRoom.type === 'laundry' ||
@@ -523,7 +530,7 @@ export function deriveSmartHomeState(
   const areaByRoomId = new Map(compiled.roomMetrics.map((m) => [m.id, m.areaSqm]));
   const heatedTypes = new Set(['living', 'living_dining', 'dining', 'master_bedroom', 'bedroom', 'study']);
   for (const room of compiled.spec.rooms) {
-    if (!heatedTypes.has(room.type)) continue;
+    if (isSwimmingPoolRoom(room) || !heatedTypes.has(room.type)) continue;
     const areaSqm = areaByRoomId.get(room.id) ?? 12;
     floorHeating.push({
       id: `fh_${room.id}`,
@@ -729,7 +736,7 @@ export function deriveSmartHomeState(
   }
 
   // 4.6 扫描「人·车·家」壁挂式 EV 充电桩与车库新能源车辆
-  const fallbackGarageRoom = compiled.spec.rooms.find((r) => r.type === 'garage');
+  const fallbackGarageRoom = compiled.spec.rooms.find((r) => isGarageRoom(r));
   for (const item of compiled.resolvedItems) {
     if (item.asset.id === 'ev_charger_wallbox') {
       const roomId = item.spec.roomId ?? fallbackGarageRoom?.id ?? compiled.spec.rooms[0]?.id ?? 'garage';
@@ -845,10 +852,18 @@ export function applySmartScene(
   compiled: CompiledFloorPlan
 ): SmartHomeState {
   const roomTypeMap = new Map(compiled.spec.rooms.map((r) => [r.id, r.type]));
+  const poolRoomIds = new Set(
+    compiled.spec.rooms.filter((r) => isSwimmingPoolRoom(r)).map((r) => r.id)
+  );
+  const garageRoomIds = new Set(
+    compiled.spec.rooms.filter((r) => isGarageRoom(r)).map((r) => r.id)
+  );
 
   const nextLights = state.lights.map((l) => {
     const rt = roomTypeMap.get(l.roomId);
+    const isPool = poolRoomIds.has(l.roomId);
     if (sceneId === 'home') {
+      if (isPool) return { ...l, on: true, brightness: 72, kelvin: 4500 };
       const lit =
         rt === 'living' ||
         rt === 'living_dining' ||
@@ -864,6 +879,7 @@ export function applySmartScene(
       };
     }
     if (sceneId === 'warm_vibe') {
+      if (isPool) return { ...l, on: true, brightness: 64, kelvin: 4200 };
       // 暖居氛围：2700K 深邃暖琥珀，仅开核心活动区低照度重点光，让暗藏灯带与明暗层次唱主角
       const lit =
         rt === 'living' ||
@@ -876,6 +892,7 @@ export function applySmartScene(
       return { ...l, on: lit, brightness: b, kelvin: 2700 };
     }
     if (sceneId === 'soft_glow') {
+      if (isPool) return { ...l, on: true, brightness: 76, kelvin: 4500 };
       // 柔光氛围：3300K~3500K 奶白疗愈画廊感，客餐卧与多功能房均保持温和柔亮
       const lit =
         rt === 'living' ||
@@ -890,16 +907,33 @@ export function applySmartScene(
       return { ...l, on: lit, brightness: b, kelvin: k };
     }
     if (sceneId === 'cinema') {
-      return { ...l, on: rt === 'entry', brightness: 28, kelvin: 2700 };
+      // 家庭影院观影氛围：杜绝全屋熄灭漆黑一片，保留低亮 2700K 暖色观影柔光与动线微光，配合高对比电视屏与灯带
+      if (isPool) return { ...l, on: true, brightness: 48, kelvin: 4500 };
+      const isLivingZone = rt === 'living' || rt === 'living_dining';
+      const isSupportZone = rt === 'entry' || rt === 'dining' || rt === 'hallway';
+      return {
+        ...l,
+        on: isLivingZone || isSupportZone,
+        brightness: isLivingZone ? 26 : 24,
+        kelvin: 2700,
+      };
     }
     if (sceneId === 'bright') {
       return { ...l, on: true, brightness: 96, kelvin: 4500 };
     }
     if (sceneId === 'night') {
+      if (isPool) return { ...l, on: true, brightness: 36, kelvin: 4500 };
       return { ...l, on: rt === 'bathroom', brightness: 35, kelvin: 2700 };
     }
     return { ...l, on: false };
   });
+
+  // 影院防全黑兜底：任意自定义户型即便缺少标准客餐/玄关房型，仍保留 1 路低亮暖光避免「灯 0 开」漆黑
+  if (sceneId === 'cinema' && nextLights.length > 0 && !nextLights.some((l) => l.on)) {
+    const fallbackIdx = nextLights.findIndex((l) => !garageRoomIds.has(l.roomId));
+    const idx = fallbackIdx >= 0 ? fallbackIdx : 0;
+    nextLights[idx] = { ...nextLights[idx], on: true, brightness: 26, kelvin: 2700 };
+  }
 
   const nextCurtains = state.curtains.map((c) => {
     if (sceneId === 'home') return { ...c, openPercent: 68 };
@@ -970,15 +1004,17 @@ export function applySmartScene(
       sceneId === 'soft_glow',
   }));
 
-  // 无主灯与暖居/起夜场景轻启床底与低位踢脚线暖光氛围，影院与离家保持关闭
+  // 无主灯、暖居、家庭影院与起夜场景保留柔和低位踢脚线暖光（影院营造墙脚观影层次，防全黑）
   const nextStrip =
     sceneId === 'home' && state.lightingDesignMode === 'no_main_light'
       ? { ...state.baseboardStrip, on: true, brightness: 36, ratedWatts: 12 }
       : sceneId === 'warm_vibe'
         ? { ...state.baseboardStrip, on: true, brightness: 48, ratedWatts: 16 }
-        : sceneId === 'night'
-          ? { ...state.baseboardStrip, on: true, brightness: 26, ratedWatts: 10 }
-          : { ...state.baseboardStrip, on: false, brightness: 0, ratedWatts: 0 };
+        : sceneId === 'cinema'
+          ? { ...state.baseboardStrip, on: true, brightness: 46, ratedWatts: 14 }
+          : sceneId === 'night'
+            ? { ...state.baseboardStrip, on: true, brightness: 26, ratedWatts: 10 }
+            : { ...state.baseboardStrip, on: false, brightness: 0, ratedWatts: 0 };
 
   const nextAppliances = state.appliances.map((app) => {
     if (sceneId === 'away') {
@@ -1050,9 +1086,10 @@ export function applySmartScene(
       return { ...strip, on: true, brightness: 78, kelvin: 3300 };
     }
     if (sceneId === 'cinema') {
-      if (strip.zone === 'tv_backdrop') return { ...strip, on: true, brightness: 76, kelvin: 2700 };
-      if (strip.zone === 'ceiling_cove') return { ...strip, on: true, brightness: 36, kelvin: 2700 };
-      if (strip.zone === 'cabinet_under') return { ...strip, on: true, brightness: 32, kelvin: 2700 };
+      if (strip.zone === 'tv_backdrop') return { ...strip, on: true, brightness: 88, kelvin: 2700 };
+      if (strip.zone === 'ceiling_cove') return { ...strip, on: true, brightness: 46, kelvin: 2700 };
+      if (strip.zone === 'cabinet_under') return { ...strip, on: true, brightness: 40, kelvin: 2700 };
+      if (strip.zone === 'bed_headboard') return { ...strip, on: true, brightness: 28, kelvin: 2700 };
       return { ...strip, on: false };
     }
     if (sceneId === 'bright') {

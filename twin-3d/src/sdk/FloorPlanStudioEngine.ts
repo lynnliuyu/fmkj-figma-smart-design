@@ -1,42 +1,22 @@
 import { ALL_ASSETS, getAssetDefinition } from '../assets/registry';
-import {
-  compileFloorPlan,
-  type VehiclePhysicalDoorwayStatus,
-} from '../core/sceneCompiler';
+import { compileFloorPlan, type VehiclePhysicalDoorwayStatus } from '../core/sceneCompiler';
 import { buildCompactAiManifest } from '../core/schema';
 import type {
-  AcDesignMode,
-  CameraPreset,
-  CinemaCameraPresetId,
-  CompiledFloorPlan,
-  FloorPlanSpec,
-  LightingDesignMode,
-  StudioTheme,
-  WeatherType,
+  AcDesignMode, CameraPreset, CinemaCameraPresetId, CompiledFloorPlan,
+  FloorPlanSpec, LightingDesignMode, StudioTheme, WeatherType,
 } from '../core/types';
 import { defaultSolarHourForTheme, themeFromSolarHour } from '../smart/solarLighting';
 import { EntityBindingRegistry, discoverEntitySlots } from '../eevee/entityBinding';
 import {
-  compileEeveeProjectToFloorPlan,
-  type CompiledEeveeProjectResult,
-  type EeveeCompiledPointMeta,
-  type EeveeProjectTwinPayload,
-  type EeveeQuoteContext,
+  compileEeveeProjectToFloorPlan, type CompiledEeveeProjectResult,
+  type EeveeCompiledPointMeta, type EeveeProjectTwinPayload, type EeveeQuoteContext,
 } from '../eevee/pointMapCompiler';
 import {
-  EEVEE_PROTOCOL_VERSION,
-  parseEeveeInboundMessage,
-  type EeveeEmbedMode,
-  type EeveeInboundMessage,
-  type EeveeOutboundMessage,
-  type EntitySlotDescriptor,
+  EEVEE_PROTOCOL_VERSION, parseEeveeInboundMessage, type EeveeEmbedMode,
+  type EeveeInboundMessage, type EeveeOutboundMessage, type EntitySlotDescriptor,
 } from '../eevee/protocol';
 import { ALL_ZONE_PRESETS, getZonePreset } from '../presets';
-import {
-  applyEeveeCommand,
-  evaluateVehiclePreconditionSafety,
-  type EeveeDeviceCommand,
-} from '../smart/eeveeBridge';
+import { applyEeveeCommand, evaluateVehiclePreconditionSafety, type EeveeDeviceCommand } from '../smart/eeveeBridge';
 import { deriveSmartHomeState, recomputeTelemetry } from '../smart/smartHomeEngine';
 import type { SmartHomeState, SmartSceneId } from '../smart/smartHomeTypes';
 
@@ -145,113 +125,57 @@ interface PendingIntentEntry {
 
 const DEFAULT_ACK_TIMEOUT_MS = 5000;
 
-function getCommandEntityKey(cmd: EeveeDeviceCommand): string {
-  if ('id' in cmd) return cmd.id;
-  if (cmd.type === 'baseboard') return 'baseboard_strip';
-  if (cmd.type === 'lighting_design') return 'lighting_design';
-  if (cmd.type === 'ac_design') return 'ac_design';
-  if (cmd.type === 'floor_heating_all') return 'floor_heating_all';
-  if (cmd.type === 'floor_heating_xray') return 'floor_heating_xray';
-  if (cmd.type === 'security.arm') return 'security_arm';
-  return 'scene';
-}
+const CMD_ENTITY_KEYS: Partial<Record<EeveeDeviceCommand['type'], string>> = {
+  baseboard: 'baseboard_strip', lighting_design: 'lighting_design', ac_design: 'ac_design',
+  floor_heating_all: 'floor_heating_all', floor_heating_xray: 'floor_heating_xray', 'security.arm': 'security_arm',
+};
+const getCommandEntityKey = (cmd: EeveeDeviceCommand): string => ('id' in cmd ? cmd.id : CMD_ENTITY_KEYS[cmd.type] ?? 'scene');
 
 function restoreById<T extends { id: string }>(cur: T[], base: T[], id: string): T[] | null {
   const prev = base.find((x) => x.id === id);
   return prev ? cur.map((x) => (x.id === id ? prev : x)) : null;
 }
 
-/** 仅回滚单条指令对应的实体切片，避免误伤其他并行成功设备 */
-function rollbackEntitySlice(
-  current: SmartHomeState,
-  baseline: SmartHomeState,
-  cmd: EeveeDeviceCommand
-): SmartHomeState {
-  const replaceTop = <K extends 'lightStrips' | 'lights' | 'curtains' | 'acs' | 'floorHeating' | 'tvs' | 'appliances' | 'garageDoors' | 'evChargers'>(
-    key: K,
-    id: string,
-    recompute = true
-  ): SmartHomeState => {
-    const nextList = restoreById(
-      current[key] as Array<{ id: string }>,
-      baseline[key] as Array<{ id: string }>,
-      id
-    );
-    if (!nextList) return current;
-    const next = { ...current, [key]: nextList } as SmartHomeState;
-    return recompute ? recomputeTelemetry(next) : next;
-  };
-  const replaceSec = <K extends 'locks' | 'contacts' | 'cameras' | 'presence' | 'hazards'>(
-    key: K,
-    id: string,
-    opts?: { recompute?: boolean; restoreAlert?: boolean }
-  ): SmartHomeState => {
-    const nextList = restoreById(
-      current.security[key] as Array<{ id: string }>,
-      baseline.security[key] as Array<{ id: string }>,
-      id
-    );
-    if (!nextList) return current;
-    const next: SmartHomeState = {
-      ...current,
-      security: {
-        ...current.security,
-        [key]: nextList,
-        ...(opts?.restoreAlert ? { activeAlert: baseline.security.activeAlert } : {}),
-      },
-    };
-    return opts?.recompute ? recomputeTelemetry(next) : next;
-  };
+const TOP_ROLLBACK_KEY: Partial<Record<EeveeDeviceCommand['type'], ['lightStrips' | 'lights' | 'curtains' | 'acs' | 'floorHeating' | 'tvs' | 'appliances' | 'garageDoors' | 'evChargers', boolean]>> = {
+  light_strip: ['lightStrips', true], light: ['lights', true], curtain: ['curtains', false],
+  ac: ['acs', true], floor_heating: ['floorHeating', true], tv: ['tvs', true],
+  appliance: ['appliances', true], garage_door: ['garageDoors', true], ev_charger: ['evChargers', true],
+};
+const SEC_ROLLBACK_KEY: Partial<Record<EeveeDeviceCommand['type'], ['locks' | 'contacts' | 'cameras' | 'presence' | 'hazards', boolean, boolean]>> = {
+  'security.lock': ['locks', false, false], 'security.contact': ['contacts', false, true],
+  'security.camera': ['cameras', true, false], 'security.presence': ['presence', false, false],
+  'security.hazard': ['hazards', false, true],
+};
 
-  switch (cmd.type) {
-    case 'scene':
-    case 'vehicle.arrive':
-    case 'vehicle.depart':
-    case 'vehicle.precondition':
-      return baseline;
-    case 'lighting_design':
-      return recomputeTelemetry({ ...current, lightingDesignMode: baseline.lightingDesignMode, lightStrips: baseline.lightStrips });
-    case 'ac_design':
-      return recomputeTelemetry({ ...current, acDesignMode: baseline.acDesignMode });
-    case 'baseboard':
-      return recomputeTelemetry({ ...current, baseboardStrip: baseline.baseboardStrip });
-    case 'light_strip':
-      return replaceTop('lightStrips', cmd.id);
-    case 'light':
-      return replaceTop('lights', cmd.id);
-    case 'curtain':
-      return replaceTop('curtains', cmd.id, false);
-    case 'ac':
-      return replaceTop('acs', cmd.id);
-    case 'floor_heating':
-      return replaceTop('floorHeating', cmd.id);
-    case 'floor_heating_all':
-      return recomputeTelemetry({ ...current, floorHeating: baseline.floorHeating });
-    case 'floor_heating_xray':
-      return { ...current, floorHeatingPipeVisible: baseline.floorHeatingPipeVisible };
-    case 'tv':
-      return replaceTop('tvs', cmd.id);
-    case 'appliance':
-      return replaceTop('appliances', cmd.id);
-    case 'garage_door':
-      return replaceTop('garageDoors', cmd.id);
-    case 'ev_charger':
-      return replaceTop('evChargers', cmd.id);
-    case 'security.arm':
-      return recomputeTelemetry({
+/** 仅回滚单条指令对应的实体切片，避免误伤其他并行成功设备 */
+function rollbackEntitySlice(current: SmartHomeState, baseline: SmartHomeState, cmd: EeveeDeviceCommand): SmartHomeState {
+  if ('id' in cmd) {
+    const top = TOP_ROLLBACK_KEY[cmd.type];
+    if (top) {
+      const nextList = restoreById(current[top[0]] as Array<{ id: string }>, baseline[top[0]] as Array<{ id: string }>, cmd.id);
+      if (!nextList) return current;
+      const next = { ...current, [top[0]]: nextList } as SmartHomeState;
+      return top[1] ? recomputeTelemetry(next) : next;
+    }
+    const sec = SEC_ROLLBACK_KEY[cmd.type];
+    if (sec) {
+      const nextList = restoreById(current.security[sec[0]] as Array<{ id: string }>, baseline.security[sec[0]] as Array<{ id: string }>, cmd.id);
+      if (!nextList) return current;
+      const next: SmartHomeState = {
         ...current,
-        security: { ...current.security, armMode: baseline.security.armMode, activeAlert: baseline.security.activeAlert },
-      });
-    case 'security.lock':
-      return replaceSec('locks', cmd.id);
-    case 'security.contact':
-      return replaceSec('contacts', cmd.id, { restoreAlert: true });
-    case 'security.camera':
-      return replaceSec('cameras', cmd.id, { recompute: true });
-    case 'security.presence':
-      return replaceSec('presence', cmd.id);
-    case 'security.hazard':
-      return replaceSec('hazards', cmd.id, { restoreAlert: true });
+        security: { ...current.security, [sec[0]]: nextList, ...(sec[2] ? { activeAlert: baseline.security.activeAlert } : {}) },
+      };
+      return sec[1] ? recomputeTelemetry(next) : next;
+    }
+  }
+  switch (cmd.type) {
+    case 'lighting_design': return recomputeTelemetry({ ...current, lightingDesignMode: baseline.lightingDesignMode, lightStrips: baseline.lightStrips });
+    case 'ac_design': return recomputeTelemetry({ ...current, acDesignMode: baseline.acDesignMode });
+    case 'baseboard': return recomputeTelemetry({ ...current, baseboardStrip: baseline.baseboardStrip });
+    case 'floor_heating_all': return recomputeTelemetry({ ...current, floorHeating: baseline.floorHeating });
+    case 'floor_heating_xray': return { ...current, floorHeatingPipeVisible: baseline.floorHeatingPipeVisible };
+    case 'security.arm': return recomputeTelemetry({ ...current, security: { ...current.security, armMode: baseline.security.armMode, activeAlert: baseline.security.activeAlert } });
+    default: return baseline;
   }
 }
 
@@ -518,21 +442,14 @@ export class FloorPlanStudioEngine {
   private emitOutbound(msg: EeveeOutboundMessage): void {
     this.transport?.send(msg);
   }
+  private applyCmd(cmd: EeveeDeviceCommand): void {
+    this.smartState = applyEeveeCommand(this.smartState, cmd, this.compiled);
+  }
 
   private announceReady(): void {
     const entities = this.exportEntitySlots();
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:ready',
-      planId: this.plan.meta.id,
-      entityCount: entities.length,
-    });
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:entities_discovered',
-      planId: this.plan.meta.id,
-      entities,
-    });
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:ready', planId: this.plan.meta.id, entityCount: entities.length });
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:entities_discovered', planId: this.plan.meta.id, entities });
   }
 
   /** 加载新户型 JSON（来自本地 Demo、JSON 编辑器或 Eevee / AI 识图服务） */
@@ -1024,14 +941,9 @@ export class FloorPlanStudioEngine {
 
       case 'eevee:set_theme':
         this.theme = msg.theme;
-        this.solarHour =
-          msg.solarHour !== undefined ? msg.solarHour : defaultSolarHourForTheme(msg.theme);
-        if (msg.weather !== undefined) {
-          this.weather = msg.weather;
-        }
-        if (msg.translucentMode !== undefined) {
-          this.translucentMode = msg.translucentMode;
-        }
+        this.solarHour = msg.solarHour !== undefined ? msg.solarHour : defaultSolarHourForTheme(msg.theme);
+        if (msg.weather !== undefined) this.weather = msg.weather;
+        if (msg.translucentMode !== undefined) this.translucentMode = msg.translucentMode;
         this.notify();
         return;
 
@@ -1044,27 +956,13 @@ export class FloorPlanStudioEngine {
         return;
 
       case 'eevee:set_floor_heating_xray':
-        if (msg.turnOnAllZones) {
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'floor_heating_all', on: true },
-            this.compiled
-          );
-        }
-        this.smartState = applyEeveeCommand(
-          this.smartState,
-          { type: 'floor_heating_xray', visible: msg.visible },
-          this.compiled
-        );
+        if (msg.turnOnAllZones) this.applyCmd({ type: 'floor_heating_all', on: true });
+        this.applyCmd({ type: 'floor_heating_xray', visible: msg.visible });
         this.notify();
         return;
 
       case 'eevee:set_scene':
-        this.smartState = applyEeveeCommand(
-          this.smartState,
-          { type: 'scene', sceneId: msg.sceneId },
-          this.compiled
-        );
+        this.applyCmd({ type: 'scene', sceneId: msg.sceneId });
         this.notify();
         return;
 
@@ -1072,13 +970,8 @@ export class FloorPlanStudioEngine {
         const clamped = Math.max(0, Math.min(1, msg.progress));
         this.heroProgress = clamped;
         this.heroProgressSeq += 1;
-        if (this.heroProgressListeners.size > 0) {
-          for (const fn of this.heroProgressListeners) {
-            fn(clamped);
-          }
-        } else {
-          this.notify();
-        }
+        if (this.heroProgressListeners.size > 0) this.heroProgressListeners.forEach((fn) => fn(clamped));
+        else this.notify();
         return;
       }
 
@@ -1094,68 +987,39 @@ export class FloorPlanStudioEngine {
         this.showEdges = cfg.showEdges;
         this.showAnnotations = cfg.showAnnotations;
         this.visualFlagsSeq += 1;
-        if (cfg.sceneId) {
-          this.smartState = applyEeveeCommand(this.smartState, { type: 'scene', sceneId: cfg.sceneId }, this.compiled);
-        }
-        if (cfg.fhAllOn) {
-          this.smartState = applyEeveeCommand(this.smartState, { type: 'floor_heating_all', on: true }, this.compiled);
-        }
-        this.smartState = applyEeveeCommand(this.smartState, { type: 'floor_heating_xray', visible: cfg.fhXray }, this.compiled);
+        if (cfg.sceneId) this.applyCmd({ type: 'scene', sceneId: cfg.sceneId });
+        if (cfg.fhAllOn) this.applyCmd({ type: 'floor_heating_all', on: true });
+        this.applyCmd({ type: 'floor_heating_xray', visible: cfg.fhXray });
         if (cfg.alwaysIsoReset || (cfg.isoResetOnStatic && !animate)) {
           this.cameraPreset = 'iso';
           this.cameraRequestSeq += 1;
         }
-        this.viewModeRequest = {
-          seq: ++this.viewModeRequestSeq,
-          viewMode: cfg.viewMode,
-          animate,
-          durationSec: msg.durationSec ?? cfg.defaultDurationSec,
-        };
+        this.viewModeRequest = { seq: ++this.viewModeRequestSeq, viewMode: cfg.viewMode, animate, durationSec: msg.durationSec ?? cfg.defaultDurationSec };
         this.notify();
         return;
       }
 
       case 'eevee:request_snapshot':
-        this.snapshotRequest = {
-          seq: ++this.snapshotRequestSeq,
-          requestId: msg.requestId,
-          maxWidth: msg.maxWidth,
-        };
+        this.snapshotRequest = { seq: ++this.snapshotRequestSeq, requestId: msg.requestId, maxWidth: msg.maxWidth };
         this.notify();
         return;
 
-      case 'eevee:bind_entities':
-        this.setEntityBindings(msg.bindings);
-        return;
-
-      case 'eevee:state_patch':
-        this.applyAuthoritativeCommands(msg.commands);
-        return;
-
-      case 'eevee:command_ack':
-        this.settlePendingByRequestId(msg.requestId, msg.ok, msg.error);
-        return;
+      case 'eevee:bind_entities': this.setEntityBindings(msg.bindings); return;
+      case 'eevee:state_patch': this.applyAuthoritativeCommands(msg.commands); return;
+      case 'eevee:command_ack': this.settlePendingByRequestId(msg.requestId, msg.ok, msg.error); return;
 
       case 'eevee:telemetry_override': {
         const nextRooms = { ...this.smartState.rooms };
         if (msg.rooms) {
           for (const [roomKey, patch] of Object.entries(msg.rooms)) {
-            const roomId = roomKey.startsWith('climate_')
-              ? roomKey.slice('climate_'.length)
-              : this.bindings.toTwinId(roomKey).replace(/^climate_/, '');
+            const roomId = roomKey.startsWith('climate_') ? roomKey.slice('climate_'.length) : this.bindings.toTwinId(roomKey).replace(/^climate_/, '');
             const existing = nextRooms[roomId];
             if (!existing) continue;
-            nextRooms[roomId] = {
-              ...existing,
-              tempC: patch.tempC ?? existing.tempC,
-              humidityPct: patch.humidityPct ?? existing.humidityPct,
-              pm25: patch.pm25 ?? existing.pm25,
-            };
+            nextRooms[roomId] = { ...existing, tempC: patch.tempC ?? existing.tempC, humidityPct: patch.humidityPct ?? existing.humidityPct, pm25: patch.pm25 ?? existing.pm25 };
           }
         }
         this.smartState = {
-          ...this.smartState,
-          rooms: nextRooms,
+          ...this.smartState, rooms: nextRooms,
           totalPowerW: msg.totalPowerW ?? this.smartState.totalPowerW,
           todayEnergyKwh: msg.todayEnergyKwh ?? this.smartState.todayEnergyKwh,
           hourlyEnergySeries: msg.hourlyEnergySeries ?? this.smartState.hourlyEnergySeries,
@@ -1174,43 +1038,21 @@ export class FloorPlanStudioEngine {
         }
         if (msg.roomId !== undefined) this.activeRoomId = msg.roomId;
         if (msg.preset !== undefined) this.cameraPreset = msg.preset;
-        if (msg.preset !== undefined || msg.roomId === 'all' || msg.roomId === undefined) {
-          this.cameraRequestSeq += 1;
-        }
+        if (msg.preset !== undefined || msg.roomId === 'all' || msg.roomId === undefined) this.cameraRequestSeq += 1;
         this.notify();
         return;
 
       case 'eevee:set_viewport_active':
-        if (this.viewportActive !== msg.active) {
-          this.viewportActive = msg.active;
-          this.notify();
-        }
+        if (this.viewportActive !== msg.active) { this.viewportActive = msg.active; this.notify(); }
         return;
 
       case 'eevee:set_mood':
         this.theme = msg.theme;
-        this.solarHour =
-          msg.solarHour !== undefined ? msg.solarHour : defaultSolarHourForTheme(msg.theme);
-        if (msg.weather !== undefined) {
-          this.weather = msg.weather;
-        }
-        if (msg.translucentMode !== undefined) {
-          this.translucentMode = msg.translucentMode;
-        }
-        if (msg.lightingDesignMode !== undefined && !this.isDesignModeLocked()) {
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'lighting_design', mode: msg.lightingDesignMode },
-            this.compiled
-          );
-        }
-        if (msg.acDesignMode !== undefined && !this.isDesignModeLocked()) {
-          this.smartState = applyEeveeCommand(
-            this.smartState,
-            { type: 'ac_design', mode: msg.acDesignMode },
-            this.compiled
-          );
-        }
+        this.solarHour = msg.solarHour !== undefined ? msg.solarHour : defaultSolarHourForTheme(msg.theme);
+        if (msg.weather !== undefined) this.weather = msg.weather;
+        if (msg.translucentMode !== undefined) this.translucentMode = msg.translucentMode;
+        if (msg.lightingDesignMode !== undefined && !this.isDesignModeLocked()) this.applyCmd({ type: 'lighting_design', mode: msg.lightingDesignMode });
+        if (msg.acDesignMode !== undefined && !this.isDesignModeLocked()) this.applyCmd({ type: 'ac_design', mode: msg.acDesignMode });
         this.notify();
         return;
     }
@@ -1218,262 +1060,76 @@ export class FloorPlanStudioEngine {
 
   selectRoom(roomId: string | 'all'): void {
     this.activeRoomId = roomId;
-    if (roomId === 'all') {
-      this.cameraPreset = 'iso';
-      this.cameraRequestSeq += 1;
-    }
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:room_selected',
-      roomId,
-    });
+    if (roomId === 'all') { this.cameraPreset = 'iso'; this.cameraRequestSeq += 1; }
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:room_selected', roomId });
     this.notify();
   }
-
-  setTheme(theme: StudioTheme): void {
-    this.theme = theme;
-    this.solarHour = defaultSolarHourForTheme(theme);
-    this.notify();
-  }
-
-  setWeather(weather: WeatherType): void {
-    this.weather = weather;
-    this.notify();
-  }
-
-  setSolarHour(hour: number): void {
-    const clamped = Math.max(0, Math.min(24, hour));
-    this.solarHour = clamped;
-    this.theme = themeFromSolarHour(clamped);
-    this.notify();
-  }
-
+  setTheme(theme: StudioTheme): void { this.theme = theme; this.solarHour = defaultSolarHourForTheme(theme); this.notify(); }
+  setWeather(weather: WeatherType): void { this.weather = weather; this.notify(); }
+  setSolarHour(hour: number): void { const clamped = Math.max(0, Math.min(24, hour)); this.solarHour = clamped; this.theme = themeFromSolarHour(clamped); this.notify(); }
   setLightingDesignMode(mode: LightingDesignMode): void {
     if (this.rejectIfLockedDesignMode({ type: 'lighting_design', mode })) return;
-    this.smartState = applyEeveeCommand(
-      this.smartState,
-      { type: 'lighting_design', mode },
-      this.compiled
-    );
-    this.notify();
+    this.applyCmd({ type: 'lighting_design', mode }); this.notify();
   }
-
   setAcDesignMode(mode: AcDesignMode): void {
     if (this.rejectIfLockedDesignMode({ type: 'ac_design', mode })) return;
-    this.smartState = applyEeveeCommand(
-      this.smartState,
-      { type: 'ac_design', mode },
-      this.compiled
-    );
-    this.notify();
+    this.applyCmd({ type: 'ac_design', mode }); this.notify();
   }
+  setTranslucentMode(enabled: boolean): void { this.translucentMode = enabled; this.notify(); }
+  setWifiCoverageVisible(enabled: boolean): void { this.wifiCoverageVisible = enabled; this.notify(); }
+  setCameraPreset(preset: CameraPreset): void { this.cameraPreset = preset; this.cameraRequestSeq += 1; this.notify(); }
+  setCinemaCameraPreset(preset: CinemaCameraPresetId): void { this.activeRoomId = 'all'; this.cinemaCameraPreset = preset; this.cinemaCameraRequestSeq += 1; this.notify(); }
+  setViewportActive(active: boolean): void { if (this.viewportActive !== active) { this.viewportActive = active; this.notify(); } }
 
-  setTranslucentMode(enabled: boolean): void {
-    this.translucentMode = enabled;
-    this.notify();
+  emitLoadingProgress(payload: { percent: number; stage: string; loadedCount: number; totalCount: number; loadedBytes: number; totalBytes: number; done: boolean }): void {
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:loading_progress', ...payload, percent: Math.max(0, Math.min(100, Math.round(payload.percent))) });
   }
-
-  setWifiCoverageVisible(enabled: boolean): void {
-    this.wifiCoverageVisible = enabled;
-    this.notify();
-  }
-
-  setCameraPreset(preset: CameraPreset): void {
-    this.cameraPreset = preset;
-    this.cameraRequestSeq += 1;
-    this.notify();
-  }
-
-  setCinemaCameraPreset(preset: CinemaCameraPresetId): void {
-    this.activeRoomId = 'all';
-    this.cinemaCameraPreset = preset;
-    this.cinemaCameraRequestSeq += 1;
-    this.notify();
-  }
-
-  setViewportActive(active: boolean): void {
-    if (this.viewportActive === active) return;
-    this.viewportActive = active;
-    this.notify();
-  }
-
-  emitLoadingProgress(payload: {
-    percent: number;
-    stage: string;
-    loadedCount: number;
-    totalCount: number;
-    loadedBytes: number;
-    totalBytes: number;
-    done: boolean;
-  }): void {
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:loading_progress',
-      percent: Math.max(0, Math.min(100, Math.round(payload.percent))),
-      stage: payload.stage,
-      loadedCount: payload.loadedCount,
-      totalCount: payload.totalCount,
-      loadedBytes: payload.loadedBytes,
-      totalBytes: payload.totalBytes,
-      done: payload.done,
-    });
-  }
-
   notifyDeviceToggled(payload: {
-    category:
-      | 'lock_door_window'
-      | 'curtain'
-      | 'ac'
-      | 'washer'
-      | 'hood'
-      | 'purifier'
-      | 'switch_panel'
-      | 'fridge'
-      | 'tv'
-      | 'bathroom'
-      | 'network'
-      | 'garage_door'
-      | 'ev_charger'
-      | 'vehicle';
-    entityId: string;
-    label: string;
-    actionText: string;
-    active: boolean;
+    category: 'lock_door_window' | 'curtain' | 'ac' | 'washer' | 'hood' | 'purifier' | 'switch_panel' | 'fridge' | 'tv' | 'bathroom' | 'network' | 'garage_door' | 'ev_charger' | 'vehicle';
+    entityId: string; label: string; actionText: string; active: boolean;
   }): void {
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:device_toggled',
-      ...payload,
-    });
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:device_toggled', ...payload });
   }
-
   notifyItemSelected(itemId: string | null, assetId: string | null, roomId: string | null): void {
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:item_selected',
-      itemId,
-      assetId,
-      roomId,
-    });
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:item_selected', itemId, assetId, roomId });
     const ptMeta = itemId ? this.eeveePointMetaByItemId[itemId] : undefined;
     if (ptMeta) {
       this.emitOutbound({
-        protocol: EEVEE_PROTOCOL_VERSION,
-        kind: 'twin:point_selected',
-        pointId: ptMeta.pointId,
-        pointCode: ptMeta.pointCode,
-        deviceType: ptMeta.deviceType,
-        deviceLabel: ptMeta.deviceLabel,
-        categoryName: ptMeta.categoryName ?? null,
-        productId: ptMeta.productId ?? null,
-        productName: ptMeta.productName ?? null,
-        productModel: ptMeta.productModel ?? null,
-        brandName: ptMeta.brandName ?? null,
-        productImageUrl: ptMeta.productImageUrl ?? null,
-        unitPrice: ptMeta.unitPrice ?? null,
-        quoteId: ptMeta.quoteId ?? null,
-        quoteItemId: ptMeta.quoteItemId ?? null,
-        quoteQty: ptMeta.quoteQty ?? null,
-        itemId: ptMeta.itemId ?? itemId,
-        roomId: ptMeta.roomId,
-        roomName: ptMeta.roomName ?? null,
+        protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:point_selected',
+        pointId: ptMeta.pointId, pointCode: ptMeta.pointCode, deviceType: ptMeta.deviceType, deviceLabel: ptMeta.deviceLabel,
+        categoryName: ptMeta.categoryName ?? null, productId: ptMeta.productId ?? null, productName: ptMeta.productName ?? null,
+        productModel: ptMeta.productModel ?? null, brandName: ptMeta.brandName ?? null, productImageUrl: ptMeta.productImageUrl ?? null,
+        unitPrice: ptMeta.unitPrice ?? null, quoteId: ptMeta.quoteId ?? null, quoteItemId: ptMeta.quoteItemId ?? null,
+        quoteQty: ptMeta.quoteQty ?? null, itemId: ptMeta.itemId ?? itemId, roomId: ptMeta.roomId, roomName: ptMeta.roomName ?? null,
       });
     } else if (itemId !== null && Object.keys(this.eeveePointMetaByPointId).length === 0) {
       const resolved = this.compiled.resolvedItems.find((it) => it.spec.id === itemId);
-      if (resolved && resolved.asset.category === 'mep') {
+      if (resolved?.asset.category === 'mep') {
         const targetRoomId = resolved.spec.roomId ?? roomId ?? null;
-        const roomMetric = targetRoomId
-          ? this.compiled.roomMetrics.find((rm) => rm.id === targetRoomId)
-          : undefined;
+        const label = resolved.spec.label ?? resolved.asset.nameZh;
         this.emitOutbound({
-          protocol: EEVEE_PROTOCOL_VERSION,
-          kind: 'twin:point_selected',
-          pointId: resolved.spec.id,
-          deviceType: resolved.asset.id,
-          deviceLabel: resolved.spec.label ?? resolved.asset.nameZh,
-          categoryName: '智能与强弱电点位',
-          productId: null,
-          productName: resolved.spec.label ?? resolved.asset.nameZh,
-          productModel: null,
-          brandName: null,
-          productImageUrl: null,
-          unitPrice: null,
-          quoteId: null,
-          quoteItemId: null,
-          quoteQty: null,
-          itemId: resolved.spec.id,
-          roomId: targetRoomId,
-          roomName: roomMetric?.name ?? null,
+          protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:point_selected',
+          pointId: resolved.spec.id, deviceType: resolved.asset.id, deviceLabel: label, categoryName: '智能与强弱电点位',
+          productId: null, productName: label, productModel: null, brandName: null, productImageUrl: null,
+          unitPrice: null, quoteId: null, quoteItemId: null, quoteQty: null,
+          itemId: resolved.spec.id, roomId: targetRoomId,
+          roomName: (targetRoomId ? this.compiled.roomMetrics.find((rm) => rm.id === targetRoomId)?.name : undefined) ?? null,
         });
       }
     } else if (itemId === null) {
-      this.emitOutbound({
-        protocol: EEVEE_PROTOCOL_VERSION,
-        kind: 'twin:point_selected',
-        pointId: null,
-      });
+      this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:point_selected', pointId: null });
     }
   }
-
   notifyOpenQuoteItem(meta: EeveeCompiledPointMeta): void {
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:open_quote_item',
-      pointId: meta.pointId,
-      quoteId: meta.quoteId ?? null,
-      quoteItemId: meta.quoteItemId ?? null,
-      productId: meta.productId ?? null,
-    });
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:open_quote_item', pointId: meta.pointId, quoteId: meta.quoteId ?? null, quoteItemId: meta.quoteItemId ?? null, productId: meta.productId ?? null });
   }
-
-  notifyViewModeChanged(viewMode: '2d' | '3d'): void {
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:view_mode_changed',
-      viewMode,
-    });
+  notifyViewModeChanged(viewMode: '2d' | '3d'): void { this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:view_mode_changed', viewMode }); }
+  notifyHeroWheel(deltaY: number): void { if (Number.isFinite(deltaY) && deltaY !== 0) this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:hero_wheel', deltaY }); }
+  emitSnapshotResult(payload: { requestId: string; ok: boolean; dataUrl?: string; width?: number; height?: number; error?: string }): void {
+    this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:snapshot_ready', ...payload });
   }
-
-  notifyHeroWheel(deltaY: number): void {
-    if (!Number.isFinite(deltaY) || deltaY === 0) return;
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:hero_wheel',
-      deltaY,
-    });
-  }
-
-  emitSnapshotResult(payload: {
-    requestId: string;
-    ok: boolean;
-    dataUrl?: string;
-    width?: number;
-    height?: number;
-    error?: string;
-  }): void {
-    this.emitOutbound({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'twin:snapshot_ready',
-      ...payload,
-    });
-  }
-
-  exportEntitySlots(): EntitySlotDescriptor[] {
-    return discoverEntitySlots(this.compiled, this.smartState, this.bindings);
-  }
-
-  exportAiManifest() {
-    return buildCompactAiManifest(ALL_ASSETS, ALL_ZONE_PRESETS);
-  }
-
-  getBindings(): EntityBindingRegistry {
-    return this.bindings;
-  }
-
-  dispose(): void {
-    this.clearAllPending();
-    this.disconnectTransport();
-    this.listeners.clear();
-    this.heroProgressListeners.clear();
-  }
+  exportEntitySlots(): EntitySlotDescriptor[] { return discoverEntitySlots(this.compiled, this.smartState, this.bindings); }
+  exportAiManifest() { return buildCompactAiManifest(ALL_ASSETS, ALL_ZONE_PRESETS); }
+  getBindings(): EntityBindingRegistry { return this.bindings; }
+  dispose(): void { this.clearAllPending(); this.disconnectTransport(); this.listeners.clear(); this.heroProgressListeners.clear(); }
 }

@@ -12,6 +12,8 @@ import {
 } from './glbAdapter';
 import { mm, type EmbeddedStripZone } from './geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
+import { enhanceGarageDoubleBayItems } from './garageAutoBay';
+import { disposePoolWaterRigs, updatePoolWaterRigs } from './poolWaterBuilder';
 import {
   getPolygonAreaSqm,
   getPolygonCentroid,
@@ -67,11 +69,11 @@ export function compileFloorPlan(
     expandedItems.push(...generated);
   }
 
-  // 合并套组生成的物品与显式单体物品（显式同 ID 覆盖套组项）
+  // 合并套组生成的物品与显式单体物品（显式同 ID 覆盖套组项），并自动为双车位大车库补齐并排双车
   const mergedMap = new Map<string, ItemSpec>();
   for (const item of expandedItems) mergedMap.set(item.id, item);
   for (const item of spec.items) mergedMap.set(item.id, item);
-  const allItems = Array.from(mergedMap.values());
+  const allItems = enhanceGarageDoubleBayItems(spec, Array.from(mergedMap.values()), standards);
 
   const { resolved, missingAssetItems } = solvePlacements(
     spec,
@@ -355,6 +357,14 @@ export interface BuiltThreeFloorPlan {
       powerKw: number;
     }>,
     elapsedSec?: number
+  ) => void;
+  /** 是否包含 3D 泳池水体（供视口判断是否需要驱动柔和波纹动画） */
+  hasSwimmingPool?: boolean;
+  /** 平滑更新 3D 泳池水面波纹与水下微蓝光（无泳池时零开销跳过） */
+  syncPoolWater?: (
+    elapsedSec: number,
+    theme: StudioTheme,
+    lights?: readonly FixtureLightStateSample[]
   ) => void;
   /** 3D 落定静态合批开关：在 p >= 0.96 全屋成型态按材质跨件合批为 ~15 个 Draw Calls，滚回演进态即时恢复单件动画 */
   setSettledBatchEnabled?: (enabled: boolean) => void;
@@ -1118,6 +1128,7 @@ export function buildThreeFloorPlan(
   let lastStripSyncKey = '';
   const fixtureRoomAccum = new Map<string, { count: number; sumB: number; sumK: number }>();
   const stripByZoneCache = new Map<string, EmbeddedLightStripStateSample>();
+  const poolLightLevelCache = new Map<string, number>();
 
   // 落定态跨件静态合批缓存（不破坏任何原组结构，仅在 3D 成型落定态切换展示以将架构+家居 Draw Calls 压至 ~15）
   let settledBatchActive = false;
@@ -1157,6 +1168,7 @@ export function buildThreeFloorPlan(
       const collectVisibleMeshes = (objRoot: THREE.Object3D, skipOpeningPivots = false) => {
         objRoot.traverse((obj) => {
           if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+          if (obj.userData?.keepUnmerged === true) return;
           if (!Array.isArray(obj.material) && diffuserMats.has(obj.material)) return;
           // 确认从当前节点到 objRoot 路径全部可见；
           // 跳过独立开合门扇/卷帘车库门枢轴（openingPivot），使场景切换开关门或车库门收折期间静态合批全程零拆散、零重建、零残影
@@ -1809,6 +1821,20 @@ export function buildThreeFloorPlan(
         }
       }
     },
+    hasSwimmingPool: architecture.poolWaterRigs.length > 0,
+    syncPoolWater(elapsedSec, theme, lights) {
+      if (architecture.poolWaterRigs.length === 0) return;
+      poolLightLevelCache.clear();
+      if (lights) {
+        for (let i = 0; i < lights.length; i++) {
+          const l = lights[i];
+          if (l.on) {
+            poolLightLevelCache.set(l.roomId, Math.max(0.25, Math.min(1, l.brightness / 100)));
+          }
+        }
+      }
+      updatePoolWaterRigs(architecture.poolWaterRigs, elapsedSec, theme, poolLightLevelCache);
+    },
     setSettledBatchEnabled(enabled) {
       setSettledBatchEnabledInternal(enabled);
     },
@@ -1825,6 +1851,7 @@ export function buildThreeFloorPlan(
     disposeDynamicMaterials() {
       sceneDisposed = true;
       clearSettledBatch();
+      disposePoolWaterRigs(architecture.poolWaterRigs);
       architecturalPolish.dispose();
       for (const entry of fixtureDiffusers) {
         entry.material.dispose();

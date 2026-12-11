@@ -7,7 +7,52 @@ import {
   mm,
   type EmbeddedStripZone,
 } from '../core/geometryUtils';
-import type { AssetBuildContext, WhiteMaterialRole, WhiteModelMaterials } from '../core/types';
+import type {
+  AssetBuildContext,
+  AssetCategory,
+  AssetDefinition,
+  DimensionsMm,
+  MountType,
+  PivotY,
+  PivotZ,
+  WhiteMaterialRole,
+  WhiteModelMaterials,
+} from '../core/types';
+
+export type SizeTuple = readonly [number, number, number];
+const toSize = ([width, depth, height]: SizeTuple): DimensionsMm => ({ width, depth, height });
+
+export function defineAsset(
+  id: string,
+  nameZh: string,
+  nameEn: string,
+  category: AssetCategory,
+  sizes: [SizeTuple, SizeTuple, SizeTuple],
+  tags: string[],
+  description: string,
+  build: AssetDefinition['build'],
+  opts: Partial<
+    Pick<
+      AssetDefinition,
+      'mountType' | 'pivotY' | 'pivotZ' | 'defaultElevationKey' | 'defaultElevationMm' | 'clearance' | 'ignoreFloorCollision'
+    >
+  > = {}
+): AssetDefinition {
+  const mountType: MountType = opts.mountType ?? 'floor';
+  const pivotY: PivotY = opts.pivotY ?? (mountType === 'ceiling' ? 'top' : mountType === 'wall' ? 'center' : 'bottom');
+  const pivotZ: PivotZ = opts.pivotZ ?? (mountType === 'ceiling' ? 'center' : 'back');
+  return {
+    id, nameZh, nameEn, category, mountType, pivotY, pivotZ,
+    defaultSize: toSize(sizes[0]),
+    minSize: toSize(sizes[1]),
+    maxSize: toSize(sizes[2]),
+    ...(opts.defaultElevationKey ? { defaultElevationKey: opts.defaultElevationKey } : {}),
+    ...(opts.defaultElevationMm !== undefined ? { defaultElevationMm: opts.defaultElevationMm } : {}),
+    ...(opts.clearance ? { clearance: opts.clearance } : {}),
+    ...(opts.ignoreFloorCollision ? { ignoreFloorCollision: true } : {}),
+    tags, description, build,
+  };
+}
 
 export interface GlbFallbackHelpers {
   box: (
@@ -18,7 +63,7 @@ export interface GlbFallbackHelpers {
     y: number,
     z: number,
     role?: WhiteMaterialRole,
-    opts?: { radiusMm?: number; subtleEdges?: boolean; edges?: boolean }
+    opts?: { radiusMm?: number; subtleEdges?: boolean; edges?: boolean; exact?: boolean }
   ) => THREE.Mesh;
   cyl: (
     rTop: number,
@@ -28,7 +73,7 @@ export interface GlbFallbackHelpers {
     y: number,
     z: number,
     role?: WhiteMaterialRole,
-    opts?: { segs?: number; rotX?: number; rotY?: number; rotZ?: number; edges?: boolean }
+    opts?: { segs?: number; rotX?: number; rotY?: number; rotZ?: number; edges?: boolean; subtleEdges?: boolean; exact?: boolean }
   ) => THREE.Mesh;
   led: (
     length: number,
@@ -50,14 +95,10 @@ export function createFallbackHelpers(
   return {
     box(w, h, d, x, y, z, role = 'furniture', opts) {
       const m = makeBoxPart({
-        w: Math.max(4, w),
-        h: Math.max(4, h),
-        d: Math.max(4, d),
-        x,
-        y,
-        z,
-        role,
-        materials,
+        w: opts?.exact ? w : Math.max(4, w),
+        h: opts?.exact ? h : Math.max(4, h),
+        d: opts?.exact ? d : Math.max(4, d),
+        x, y, z, role, materials,
         edges: opts?.edges ?? edges,
         subtleEdges: opts?.subtleEdges,
         radiusMm: opts?.radiusMm,
@@ -67,19 +108,13 @@ export function createFallbackHelpers(
     },
     cyl(rTop, rBot, h, x, y, z, role = 'furniture', opts) {
       const m = makeCylinderPart({
-        radiusTop: Math.max(2, rTop),
-        radiusBottom: Math.max(2, rBot),
-        height: Math.max(4, h),
+        radiusTop: opts?.exact ? rTop : Math.max(2, rTop),
+        radiusBottom: opts?.exact ? rBot : Math.max(2, rBot),
+        height: opts?.exact ? h : Math.max(4, h),
         radialSegments: opts?.segs ?? 10,
-        x,
-        y,
-        z,
-        rotX: opts?.rotX,
-        rotY: opts?.rotY,
-        rotZ: opts?.rotZ,
-        role,
-        materials,
+        x, y, z, rotX: opts?.rotX, rotY: opts?.rotY, rotZ: opts?.rotZ, role, materials,
         edges: opts?.edges ?? edges,
+        subtleEdges: opts?.subtleEdges,
       });
       group.add(m);
       return m;

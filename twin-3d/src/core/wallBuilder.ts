@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { makeBoxPart, makeCylinderPart, mm } from './geometryUtils';
 import { mergeGroupMeshesByMaterial } from './meshMerge';
 import {
+  buildSwimmingPoolAssembly,
+  isGarageRoom,
+  isSwimmingPoolRoom,
+  type PoolWaterRig,
+} from './poolWaterBuilder';
+import {
   getOpeningDimensions,
   getPolygonCentroid,
   getWallGeometry,
@@ -34,6 +40,7 @@ export interface WallRuntimeHandle {
 export interface ArchitectureBuildResult {
   group: THREE.Group;
   wallHandles: WallRuntimeHandle[];
+  poolWaterRigs: PoolWaterRig[];
   setWallDisplayMode: (mode: WallDisplayMode, cameraPosition?: THREE.Vector3) => Set<string>;
 }
 
@@ -234,11 +241,21 @@ export function buildArchitecture(
   }
   const wallTrims = computeWallTrims(plan.walls, wallGeos, profiles);
 
-  // 1. 实心六区精装楼板与墙底托板
+  // 1. 实心六区精装楼板、泳池水体建筑与墙底托板
   const floorGroup = new THREE.Group();
   floorGroup.name = 'room_floors';
   const roomFloorRoles: Record<string, FloorMaterialRole> = {};
+  const poolWaterRigs: PoolWaterRig[] = [];
   for (const room of plan.rooms) {
+    if (isSwimmingPoolRoom(room)) {
+      roomFloorRoles[room.id] = 'floorWet';
+      const poolRig = buildSwimmingPoolAssembly(room);
+      if (poolRig) {
+        floorGroup.add(poolRig.group);
+        poolWaterRigs.push(poolRig);
+        continue;
+      }
+    }
     const floorRole = resolveRoomFloorRole(room);
     roomFloorRoles[room.id] = floorRole;
     const mesh = buildRoomFloorSlab(room, materials, floorRole);
@@ -268,7 +285,9 @@ export function buildArchitecture(
     );
     floorGroup.add(sillBase);
   }
-  mergeGroupMeshesByMaterial(floorGroup);
+  mergeGroupMeshesByMaterial(floorGroup, {
+    keepPredicate: (m) => m.userData?.keepUnmerged === true,
+  });
   root.add(floorGroup);
 
   // 2. 按墙 ID 归组门窗洞口
@@ -324,7 +343,7 @@ export function buildArchitecture(
   };
 
   setWallDisplayMode('full');
-  return { group: root, wallHandles, setWallDisplayMode };
+  return { group: root, wallHandles, poolWaterRigs, setWallDisplayMode };
 }
 
 export type FloorMaterialRole = 'floor' | 'floorWood' | 'floorWet' | 'floorGarage' | 'floorDeck' | 'floorPorch';
@@ -335,7 +354,7 @@ const WOOD_ROOM_TYPES = new Set(['master_bedroom', 'bedroom', 'study', 'closet']
 
 /** 按房间真实功能区精确分派六区精装实心楼板材质 */
 export function resolveRoomFloorRole(room: RoomSpec): FloorMaterialRole {
-  if (room.type === 'garage') return 'floorGarage';
+  if (isGarageRoom(room)) return 'floorGarage';
   if (room.type === 'terrace') return 'floorDeck';
   if (room.type === 'porch') return 'floorPorch';
   if (room.isWetArea || WET_ROOM_TYPES.has(room.type)) return 'floorWet';
@@ -819,7 +838,7 @@ export function resolveGarageDoorOrientation(
     wallGeo.wall.start[0] + wallGeo.tx * opening.offsetAlongWall,
     wallGeo.wall.start[1] + wallGeo.ty * opening.offsetAlongWall,
   ];
-  const garageRooms = rooms.filter((r) => r.type === 'garage' && r.polygon.length >= 3);
+  const garageRooms = rooms.filter((r) => isGarageRoom(r) && r.polygon.length >= 3);
   const candidates = garageRooms.length > 0 ? garageRooms : rooms.filter((r) => r.polygon.length >= 3);
 
   let refPoint: [number, number] = [boundsMm.centerX, boundsMm.centerY];

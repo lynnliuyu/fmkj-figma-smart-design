@@ -185,6 +185,7 @@ export interface CompiledEeveeProjectResult {
 export function mapEeveeAreaTypeToRoomType(areaType: string, roomName = ''): RoomType {
   const lower = areaType.toLowerCase();
   if (lower === 'garage') return 'garage';
+  if (lower === 'pool' || lower === 'swimming_pool') return 'pool';
   if (lower === 'terrace') return 'terrace';
   if (lower === 'porch') return 'porch';
   if (lower === 'laundry') return 'laundry';
@@ -202,8 +203,9 @@ export function mapEeveeAreaTypeToRoomType(areaType: string, roomName = ''): Roo
     return /主卧|套房|master/i.test(roomName) ? 'master_bedroom' : 'bedroom';
   }
   if (lower === 'kids') return 'bedroom';
-  // 多语种房名兜底（兼容俄文与中文别墅平面图）
-  if (/车库|гараж|garage/i.test(roomName)) return 'garage';
+  // 多语种房名兜底（兼容西/俄/英/中文别墅平面图）
+  if (/\bpool\b|游泳池|泳池|piscina/i.test(roomName.replace(/[_-]+/g, ' '))) return 'pool';
+  if (/车库|гараж|garage|parqueo|garaje|carport/i.test(roomName)) return 'garage';
   if (/露台|庭院|веранд|террас|terrace|veranda/i.test(roomName)) return 'terrace';
   if (/门廊|入户廊|крыльц|porch/i.test(roomName)) return 'porch';
   if (/洗衣|家政|постироч|laundry/i.test(roomName)) return 'laundry';
