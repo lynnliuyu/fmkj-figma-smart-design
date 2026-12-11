@@ -181,7 +181,7 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
     }
   });
 
-  it('animates 5890mm sectional overhead garage_door vertically along ceiling tracks with zero Y-axis swing and zero frame clipping', () => {
+  it('animates 5890mm concealed lintel roller-box garage_door vertically with zero Y-axis swing, zero overhead tracks, and clean stowing', () => {
     const compiled = compileFloorPlan(VILLA_GARAGE_180_PLAN, {
       getAsset: getAssetDefinition,
       getPreset: getZonePreset,
@@ -190,6 +190,17 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
     try {
       const built = buildThreeFloorPlan(compiled, materials);
       built.root.updateMatrixWorld(true);
+
+      // Zero protruding overhead black tracks or suspended ceiling motor box
+      expect(built.architecture.group.getObjectByName('garage_overhead_track_OP_GARAGE_l')).toBeUndefined();
+      expect(built.architecture.group.getObjectByName('garage_overhead_track_OP_GARAGE_r')).toBeUndefined();
+      expect(built.architecture.group.getObjectByName('garage_drive_rail_OP_GARAGE')).toBeUndefined();
+      expect(built.architecture.group.getObjectByName('garage_drive_motor_OP_GARAGE')).toBeUndefined();
+
+      const rollerBox = built.architecture.group.getObjectByName('garage_roller_box_OP_GARAGE');
+      expect(rollerBox).toBeDefined();
+      const rollerBoxBounds = new THREE.Box3().setFromObject(rollerBox!);
+      expect(rollerBoxBounds.max.y).toBeLessThanOrEqual(2.8);
 
       const pivot = built.architecture.group.getObjectByName('opening_pivot_OP_GARAGE');
       expect(pivot).toBeDefined();
@@ -203,14 +214,17 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
       // Step through 25%, 50%, 75%, 100% open fractions
       for (const frac of [0.25, 0.5, 0.75, 1]) {
         applyGarageDoorOpenFraction(pivot!, frac);
-        // Never rotates around Y axis (strictly sectional overhead roll-up)
+        // Never rotates around Y or X axis (strictly vertical concealed lintel roll-up)
         expect(pivot!.rotation.y).toBe(0);
+        for (const sec of sections) {
+          expect(sec.rotation.x).toBe(0);
+          expect(Math.abs(sec.position.z - closedBottomZ)).toBeLessThan(0.01);
+        }
       }
 
-      // At 100% open: all sections lifted above clear doorway and tucked horizontally along overhead track
+      // At 100% open: all sections lifted and cleanly stowed inside the lintel roller box
       expect(sections[0].position.y).toBeGreaterThan(closedBottomY + 1.5);
-      expect(Math.abs(sections[4].rotation.x)).toBeCloseTo(Math.PI * 0.5, 2);
-      expect(Math.abs(sections[4].position.z - closedBottomZ)).toBeGreaterThan(1.5);
+      expect(sections.every((sec) => !sec.visible)).toBe(true);
 
       // Verify syncOpeningStates smoothly interpolates garage_door without rotating Y
       const openingMap = new Map<string, boolean | number>([['OP_GARAGE', 0]]);
@@ -221,6 +235,7 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
       }
       expect(pivot!.userData.openFraction).toBeCloseTo(0, 2);
       expect(sections[0].position.y).toBeCloseTo(closedBottomY, 2);
+      expect(sections.every((sec) => sec.visible)).toBe(true);
 
       built.disposeDynamicMaterials();
     } finally {
@@ -641,8 +656,9 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
         );
         const vOpening = orient.inwardNormal2D;
 
-        // Vector 2: actual world overhead tuck displacement of top garage door panel (0% -> 100%)
+        // Vector 2: concealed lintel roller-box interior mount direction from wall centerline (and pure vertical slat roll-up)
         const pivot = built.architecture.group.getObjectByName(`opening_pivot_${garageOpening.id}`)!;
+        const rollerBox = built.architecture.group.getObjectByName(`garage_roller_box_${garageOpening.id}`)!;
         const sections = pivot.userData.garageSections as THREE.Group[];
         const topSec = sections[sections.length - 1];
         applyGarageDoorOpenFraction(pivot, 0);
@@ -654,12 +670,20 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
         built.root.updateMatrixWorld(true);
         const pOpen = new THREE.Vector3();
         topSec.getWorldPosition(pOpen);
+        // Pure vertical roll-up into lintel box: zero horizontal ceiling protrusion
+        expect(Math.hypot(pOpen.x - pClosed.x, pOpen.z - pClosed.z)).toBeLessThan(0.02);
+        expect(topSec.visible).toBe(false);
 
-        const tuckDx = pOpen.x - pClosed.x;
-        const tuckDz = pOpen.z - pClosed.z;
-        const tuckLen = Math.hypot(tuckDx, tuckDz);
-        expect(tuckLen).toBeGreaterThan(1.5);
-        const vDoorTuck: [number, number] = [tuckDx / tuckLen, tuckDz / tuckLen];
+        const headerObj = built.architecture.group.getObjectByName(`garage_header_${garageOpening.id}`)!;
+        const headerWorld = new THREE.Vector3();
+        headerObj.getWorldPosition(headerWorld);
+        const rollerWorld = new THREE.Vector3();
+        rollerBox.getWorldPosition(rollerWorld);
+        const boxDx = rollerWorld.x - headerWorld.x;
+        const boxDz = rollerWorld.z - headerWorld.z;
+        const boxLen = Math.hypot(boxDx, boxDz);
+        expect(boxLen).toBeGreaterThan(0.1);
+        const vDoorTuck: [number, number] = [boxDx / boxLen, boxDz / boxLen];
 
         // Vector 3: actual world vehicle arrive displacement (away -> parked_home)
         const carItem = compiled.resolvedItems.find((i) => i.asset.id === 'car_sedan')!;
@@ -781,13 +805,16 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
         built.root.updateMatrixWorld(true);
         let minClearanceMm = Number.POSITIVE_INFINITY;
         for (const sec of sections) {
+          if (!sec.visible) continue;
           const secBox = new THREE.Box3().setFromObject(sec);
           for (const stBox of staticBoxes) {
             const sep = boxSeparationMm(secBox, stBox);
             if (sep < minClearanceMm) minClearanceMm = sep;
           }
         }
-        expect(minClearanceMm).toBeGreaterThanOrEqual(5);
+        if (Number.isFinite(minClearanceMm)) {
+          expect(minClearanceMm).toBeGreaterThanOrEqual(5);
+        }
       }
 
       built.disposeDynamicMaterials();

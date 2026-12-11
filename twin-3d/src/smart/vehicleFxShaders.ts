@@ -833,14 +833,21 @@ export function createCarHomeFxController(
         const vState = state.vehicles.find((v) => v.itemId === rig.vehicleItemId);
         if (!vState) continue;
 
+        const holder = built.itemGroups.get(rig.vehicleItemId)?.group;
+        const vehicleOpacity =
+          typeof holder?.userData?.vehicleOpacity === 'number'
+            ? (holder.userData.vehicleOpacity as number)
+            : 1;
+        const vehicleVisible = holder ? holder.visible && vehicleOpacity > 0.02 : true;
+
         const showHeadlamp =
-          (vState.headlightsOn || vState.presence === 'arriving') && vState.presence !== 'away';
+          vehicleVisible &&
+          (vState.headlightsOn || vState.presence === 'arriving') &&
+          vState.presence !== 'away';
         rig.headlightConesGroup.visible = showHeadlamp;
         rig.headlightConeMat.uniforms.uTime.value = elapsedSec;
         rig.headlightConeMat.uniforms.uIntensity.value = showHeadlamp
-          ? vState.presence === 'arriving'
-            ? 1.18
-            : 0.72
+          ? (vState.presence === 'arriving' ? 1.18 : 0.72) * vehicleOpacity
           : 0;
 
         const showGuide =

@@ -723,23 +723,56 @@ export class FloorPlanStudioEngine {
 
     let nextState = this.smartState;
     let stateChanged = false;
+    const openingsReadyToAutoClose = new Set<string>();
 
-    // 1. 仅当车身完全离开门洞占用体积且停稳后才置位 parked_home / away
+    // 1. 仅当车身完全离开门洞占用体积且停稳后才置位 parked_home / away；
+    //    离家驶出清空门洞后或回家入库停稳后，安全触发对应车库门平滑关闭（严守 #430 防夹）
     const settledVehicles = nextState.vehicles.map((v) => {
       const st = this.vehicleDoorwayStatuses.get(v.itemId);
       if (!st || st.inDoorway) return v;
       if (v.presence === 'arriving' && st.settledHome) {
         stateChanged = true;
+        if (st.openingId) openingsReadyToAutoClose.add(st.openingId);
         return { ...v, presence: 'parked_home' as const, headlightsOn: false };
       }
-      if (v.presence === 'departing' && st.settledAway) {
-        stateChanged = true;
-        return { ...v, presence: 'away' as const, headlightsOn: false };
+      if (v.presence === 'departing') {
+        if (st.clearedOutside && st.openingId) {
+          openingsReadyToAutoClose.add(st.openingId);
+        }
+        if (st.settledAway) {
+          stateChanged = true;
+          if (st.openingId) openingsReadyToAutoClose.add(st.openingId);
+          return { ...v, presence: 'away' as const, headlightsOn: false };
+        }
       }
       return v;
     });
     if (stateChanged) {
       nextState = recomputeTelemetry({ ...nextState, vehicles: settledVehicles });
+    }
+
+    // 1b. 整车离洞后或回家入库停稳后平滑关闭车库门（仅当该门洞已无其他车辆占用/进出时执行）
+    if (openingsReadyToAutoClose.size > 0) {
+      for (const openingId of openingsReadyToAutoClose) {
+        const door = nextState.garageDoors.find((gd) => gd.openingId === openingId);
+        if (!door || door.openPercent <= 0.05) continue;
+        const anyCarBlockingDoor = nextState.vehicles.some((v) => {
+          const st = this.vehicleDoorwayStatuses.get(v.itemId);
+          if (!st || st.openingId !== openingId) return false;
+          if (st.inDoorway) return true;
+          if (v.presence === 'arriving') return true;
+          if (v.presence === 'departing' && !st.clearedOutside) return true;
+          return false;
+        });
+        if (!anyCarBlockingDoor) {
+          nextState = this.applyGarageDoorGuarded(nextState, {
+            type: 'garage_door',
+            id: door.id,
+            openPercent: 0,
+          });
+          stateChanged = true;
+        }
+      }
     }
 
     // 2. 若此前有关门指令因车在门洞内被暂停，待该门洞占用完全清空后平滑闭门至目标开度
