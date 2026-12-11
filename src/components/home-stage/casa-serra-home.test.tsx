@@ -2041,4 +2041,171 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
       HTMLCanvasElement.prototype.getContext = origGetContext
     }
   })
+
+  it('upgrades homepage chrome, CTAs, camera dock, preloader badge, and budget pill to dual-theme Apple Liquid Glass (#449)', async () => {
+    const styles = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/app/(frontend)/styles.css'),
+      'utf8',
+    )
+    expect(styles).toContain('.fm-liquid-glass-dark')
+    expect(styles).toContain('.fm-liquid-glass-light')
+    expect(styles).toContain('.fm-liquid-glass-active-dark')
+    expect(styles).toContain('.fm-liquid-glass-active-light')
+    expect(styles).toContain('backdrop-filter: blur(24px) saturate(185%)')
+    expect(styles).toContain('url(#fm-liquid-glass-refract)')
+
+    const origGetContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      getExtension: () => ({ loseContext: () => {} }),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext
+
+    try {
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+
+      // 1) Preloader floorplan badge uses champagne Liquid Glass pill
+      const badge = container.querySelector('[data-slot="preloader-floorplan-badge"]')
+      expect(badge).not.toBeNull()
+      expect(badge?.className).toContain('fm-liquid-glass-badge-champagne')
+
+      // 2) Dark chrome baseline: demo switcher, CTA, cinema dock, budget pill, mobile top CTA
+      const activeDemoBtn = container.querySelector('[data-demo-select="reference_residence_110"]')
+      expect(activeDemoBtn?.className).toContain('fm-liquid-glass-active-dark')
+      const budgetPill = container.querySelector('[data-slot="home-budget-pill"]')
+      expect(budgetPill?.className).toContain('fm-liquid-glass-dark')
+      const cinemaDockGroup = container.querySelector(
+        '[data-slot="home-cinema-cameras"] [role="group"]',
+      )
+      expect(cinemaDockGroup?.className).toContain('fm-liquid-glass-dark')
+      const primaryCta = container.querySelector('a[href="/express"]')
+      expect(primaryCta?.className).toContain('fm-liquid-glass-cta-dark')
+
+      // 3) Switch to day lighting mode -> light-calibrated Liquid Glass tokens kick in cleanly
+      const dayBtn = container.querySelector('[data-time-btn="day"]') as HTMLButtonElement | null
+      expect(dayBtn).not.toBeNull()
+      await act(async () => {
+        dayBtn!.click()
+      })
+
+      const rootEl = container.querySelector('[data-slot="apple-home-studio"]')!
+      expect(rootEl.getAttribute('data-dark-stage')).toBe('false')
+      expect(
+        container.querySelector('[data-demo-select="reference_residence_110"]')?.className,
+      ).toContain('fm-liquid-glass-active-light')
+      expect(container.querySelector('[data-slot="home-budget-pill"]')?.className).toContain(
+        'fm-liquid-glass-light',
+      )
+      expect(
+        container.querySelector('[data-slot="home-cinema-cameras"] [role="group"]')?.className,
+      ).toContain('fm-liquid-glass-light')
+      expect(container.querySelector('a[href="/express"]')?.className).toContain(
+        'fm-liquid-glass-cta-light',
+      )
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext
+    }
+  })
+
+  it('mounts a single shared SVG refraction filter only on Chromium and falls back gracefully on Safari/Firefox/reduced-motion (#449)', () => {
+    const origUaDesc = Object.getOwnPropertyDescriptor(window.navigator, 'userAgent')
+    const origCssSupports = window.CSS?.supports
+    const origChrome = (window as unknown as { chrome?: unknown }).chrome
+
+    try {
+      // Simulate Chromium desktop with CSS.supports('backdrop-filter', 'blur(20px) url(...)')
+      Object.defineProperty(window.navigator, 'userAgent', {
+        configurable: true,
+        value:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36',
+      })
+      ;(window as unknown as { chrome?: unknown }).chrome = {}
+      if (window.CSS) {
+        window.CSS.supports = () => true
+      }
+
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            key="chromium-check"
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+      const chromiumRoot = container.querySelector('[data-slot="apple-home-studio"]')!
+      expect(chromiumRoot.getAttribute('data-liquid-refraction')).toBe('chromium')
+      expect(container.querySelectorAll('[data-slot="liquid-glass-svg-filter"]')).toHaveLength(1)
+
+      // Simulate Safari (WebKit without Chrome marker) -> graceful CSS fallback, zero SVG filter
+      delete (window as unknown as { chrome?: unknown }).chrome
+      Object.defineProperty(window.navigator, 'userAgent', {
+        configurable: true,
+        value:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15',
+      })
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            key="safari-check"
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+      expect(
+        container
+          .querySelector('[data-slot="apple-home-studio"]')
+          ?.getAttribute('data-liquid-refraction'),
+      ).toBe('fallback')
+      expect(container.querySelectorAll('[data-slot="liquid-glass-svg-filter"]')).toHaveLength(0)
+
+      // Simulate Firefox -> graceful fallback
+      Object.defineProperty(window.navigator, 'userAgent', {
+        configurable: true,
+        value:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:136.0) Gecko/20100101 Firefox/136.0',
+      })
+      act(() => {
+        root.render(
+          <CasaSerraHome
+            key="firefox-check"
+            desktopAllowed={false}
+            desktopReleases={UNRELEASED_MANIFEST}
+            wechatQrUrl="/brand/wechat-contact-qr.jpg"
+            wechatQrCaption="扫码添加微信"
+          />,
+        )
+      })
+      expect(
+        container
+          .querySelector('[data-slot="apple-home-studio"]')
+          ?.getAttribute('data-liquid-refraction'),
+      ).toBe('fallback')
+      expect(container.querySelectorAll('[data-slot="liquid-glass-svg-filter"]')).toHaveLength(0)
+    } finally {
+      if (origUaDesc) {
+        Object.defineProperty(window.navigator, 'userAgent', origUaDesc)
+      }
+      if (window.CSS && origCssSupports) {
+        window.CSS.supports = origCssSupports
+      }
+      if (origChrome !== undefined) {
+        ;(window as unknown as { chrome?: unknown }).chrome = origChrome
+      } else {
+        delete (window as unknown as { chrome?: unknown }).chrome
+      }
+    }
+  })
 })

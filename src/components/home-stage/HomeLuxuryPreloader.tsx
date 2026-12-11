@@ -171,8 +171,11 @@ export function HomeLuxuryPreloader({
           </p>
         </div>
 
-        {/* 动态户型徽标 */}
-        <div className="mt-5 inline-flex max-w-full items-center gap-2 rounded-full border border-[#DFC293]/24 bg-[#DFC293]/[0.06] px-3.5 py-1 text-[11px] font-medium tracking-[0.06em] text-[#DFC293]">
+        {/* 动态户型徽标（Apple Liquid Glass 香槟金微光胶囊） */}
+        <div
+          data-slot="preloader-floorplan-badge"
+          className="fm-liquid-glass-badge-champagne mt-5 inline-flex max-w-full items-center gap-2 rounded-full px-4 py-1.5 text-[11px] font-medium tracking-[0.06em]"
+        >
           <span
             aria-hidden="true"
             className="size-1.5 shrink-0 rounded-full bg-[#DFC293] shadow-[0_0_8px_rgba(223,194,147,0.75)]"
