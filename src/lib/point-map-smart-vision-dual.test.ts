@@ -790,4 +790,177 @@ describe('point-map-smart-vision 双图对照识别原图点位与双模式护�
       ),
     ).toBe('检测到原图自带 24 个点位已忠实复刻，另补全 6 个智能设备')
   })
+
+  it('边界精准校验：原图画布边缘点 (x=0.006, y=0.3) 保持 0px 偏移；补全点按整数落图坐标判定间距恒 >= 24px', () => {
+    // 1) 2400x1600 图纸中原图边缘点 x=0.006, y=0.3 -> 精确落点 (14, 480)，绝不被 0.01 夹挤到 (24, 480)
+    const edgePlan = parseAndValidateSmartPointsVisionResult(
+      JSON.stringify({
+        drawingType: 'lighting_plan',
+        hasExistingAnnotations: true,
+        rooms: [
+          {
+            id: 'r-west',
+            name: '西侧走廊',
+            areaType: 'hallway',
+            poly: [
+              [0.01, 0.1],
+              [0.4, 0.1],
+              [0.4, 0.9],
+              [0.01, 0.9],
+            ],
+          },
+          {
+            id: 'r-east',
+            name: '东侧阳台',
+            areaType: 'balcony',
+            poly: [
+              [0.6, 0.1],
+              [0.99, 0.1],
+              [0.99, 0.9],
+              [0.6, 0.9],
+            ],
+          },
+        ],
+        placements: [
+          {
+            roomId: 'r-west',
+            deviceType: 'wall-light',
+            x: 0.006,
+            y: 0.3,
+            origin: 'original_plan',
+          },
+          {
+            roomId: 'r-east',
+            deviceType: 'switch-1',
+            x: 0.996,
+            y: 0.5,
+            origin: 'original_plan',
+          },
+        ],
+      }),
+      {
+        sheetX: 0,
+        sheetY: 0,
+        sheetWidth: 2400,
+        sheetHeight: 1600,
+        includeLighting: true,
+        existingAreas: [],
+        annotationMode: 'preserve_only',
+      },
+    )
+    const westWallLight = edgePlan.placements.find((p) => p.deviceType === 'wall-light')
+    const eastSwitch = edgePlan.placements.find((p) => p.deviceType === 'switch-1')
+    expect([westWallLight?.canvasX, westWallLight?.canvasY]).toEqual([14, 480])
+    expect([eastSwitch?.canvasX, eastSwitch?.canvasY]).toEqual([2390, 800])
+
+    // 2) 补全点浮点距离刚过 24px 但取整后实际整数坐标距离 23.54px < 24px：
+    // 2a) 足够空间内必须推离至整数画布距离 >= 24px
+    const spaciousPlan = parseAndValidateSmartPointsVisionResult(
+      JSON.stringify({
+        drawingType: 'lighting_plan',
+        hasExistingAnnotations: true,
+        rooms: [
+          {
+            id: 'r-living',
+            name: '客厅',
+            areaType: 'living',
+            poly: [
+              [0.2, 0.2],
+              [0.7, 0.2],
+              [0.7, 0.7],
+              [0.2, 0.7],
+            ],
+          },
+        ],
+        placements: [
+          {
+            roomId: 'r-living',
+            deviceType: 'downlight',
+            x: 424 / 1000,
+            y: 285 / 800,
+            origin: 'original_plan',
+          },
+          {
+            roomId: 'r-living',
+            deviceType: 'motion-sensor',
+            x: 400.6 / 1000,
+            y: 280.1 / 800,
+            origin: 'ai_supplement',
+          },
+        ],
+      }),
+      {
+        sheetX: 0,
+        sheetY: 0,
+        sheetWidth: 1000,
+        sheetHeight: 800,
+        includeLighting: true,
+        existingAreas: [],
+        annotationMode: 'preserve_and_supplement',
+      },
+    )
+    const spaciousOrig = spaciousPlan.placements.find((p) => p.origin === 'original_plan')!
+    const spaciousSupp = spaciousPlan.placements.find((p) => p.origin === 'ai_supplement')!
+    expect([spaciousOrig.canvasX, spaciousOrig.canvasY]).toEqual([424, 285])
+    expect(spaciousSupp).toBeDefined()
+    expect(
+      Math.hypot(
+        spaciousSupp.canvasX - spaciousOrig.canvasX,
+        spaciousSupp.canvasY - spaciousOrig.canvasY,
+      ),
+    ).toBeGreaterThanOrEqual(24)
+
+    // 2b) 极窄空间内若无 >= 24px 空位，则宁可舍弃补全点位也绝不落在 < 24px 处
+    const tightPlan = parseAndValidateSmartPointsVisionResult(
+      JSON.stringify({
+        drawingType: 'lighting_plan',
+        hasExistingAnnotations: true,
+        rooms: [
+          {
+            id: 'r-tight',
+            name: '极窄壁龛',
+            areaType: 'entry',
+            poly: [
+              [0.4, 0.34],
+              [0.44, 0.34],
+              [0.44, 0.38],
+              [0.4, 0.38],
+            ],
+          },
+        ],
+        placements: [
+          {
+            roomId: 'r-tight',
+            deviceType: 'downlight',
+            x: 420 / 1000,
+            y: 288 / 800,
+            origin: 'original_plan',
+          },
+          {
+            roomId: 'r-tight',
+            deviceType: 'motion-sensor',
+            x: 400.6 / 1000,
+            y: 284 / 800,
+            origin: 'ai_supplement',
+          },
+        ],
+      }),
+      {
+        sheetX: 0,
+        sheetY: 0,
+        sheetWidth: 1000,
+        sheetHeight: 800,
+        includeLighting: true,
+        existingAreas: [],
+        annotationMode: 'preserve_and_supplement',
+      },
+    )
+    const tightOrig = tightPlan.placements.find((p) => p.origin === 'original_plan')!
+    expect([tightOrig.canvasX, tightOrig.canvasY]).toEqual([420, 288])
+    for (const supp of tightPlan.placements.filter((p) => p.origin === 'ai_supplement')) {
+      expect(
+        Math.hypot(supp.canvasX - tightOrig.canvasX, supp.canvasY - tightOrig.canvasY),
+      ).toBeGreaterThanOrEqual(24)
+    }
+  })
 })

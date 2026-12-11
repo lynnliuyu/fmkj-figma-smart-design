@@ -488,7 +488,9 @@ function deOverlapPointInRoom(
   desiredX: number,
   desiredY: number,
   deviceType: string,
-  placed: ReadonlyArray<{ x: number; y: number; deviceType: string }>,
+  placed: ReadonlyArray<{ canvasX: number; canvasY: number; deviceType: string }>,
+  sheetX: number,
+  sheetY: number,
   sheetW: number,
   sheetH: number,
 ): NormPoint {
@@ -496,11 +498,11 @@ function deOverlapPointInRoom(
   const minSameTypeDist = 34
 
   const isFree = (nx: number, ny: number) => {
-    const px = nx * sheetW
-    const py = ny * sheetH
+    const cx = Math.round(sheetX + nx * sheetW)
+    const cy = Math.round(sheetY + ny * sheetH)
     for (const other of placed) {
       const req = other.deviceType === deviceType ? minSameTypeDist : minBaseDist
-      if (Math.hypot(px - other.x * sheetW, py - other.y * sheetH) < req) return false
+      if (Math.hypot(cx - other.canvasX, cy - other.canvasY) < req) return false
     }
     return true
   }
@@ -509,10 +511,10 @@ function deOverlapPointInRoom(
 
   const minClearance = (x: number, y: number) => {
     let best = Number.POSITIVE_INFINITY
-    const px = x * sheetW
-    const py = y * sheetH
+    const cx = Math.round(sheetX + x * sheetW)
+    const cy = Math.round(sheetY + y * sheetH)
     for (const other of placed) {
-      const d = Math.hypot(px - other.x * sheetW, py - other.y * sheetH)
+      const d = Math.hypot(cx - other.canvasX, cy - other.canvasY)
       if (d < best) best = d
     }
     return best
@@ -568,9 +570,9 @@ function preserveOriginalPointCoords(
   rawY: number,
   deviceType: string,
 ): NormPoint {
-  const sheetX = clamp(rawX, 0.01, 0.99)
-  const sheetY = clamp(rawY, 0.01, 0.99)
-  // 原图点位落在房间内或紧贴墙边/门窗洞口时，100% 保持原图坐标零推挤
+  const sheetX = clamp(rawX, 0, 1)
+  const sheetY = clamp(rawY, 0, 1)
+  // 原图点位落在房间内或紧贴墙边/门窗洞口时，100% 保持原图坐标零推挤（不强加 1% 内边距）
   if (
     pointInNormPoly(room.poly, sheetX, sheetY) ||
     minDistToPolyBoundary(room.poly, sheetX, sheetY) <= ORIGINAL_WALL_SNAP_TOLERANCE
@@ -795,15 +797,19 @@ export function parseAndValidateSmartPointsVisionResult(
         clampedY,
         deviceType,
         placements,
+        opts.sheetX,
+        opts.sheetY,
         sheetW,
         sheetH,
       )
+      const canvasX = Math.round(opts.sheetX + finalX * sheetW)
+      const canvasY = Math.round(opts.sheetY + finalY * sheetH)
 
-      // 保护原图点位：若狭窄空间内去重叠后仍会压死原图点位，宁可放弃该补全点位也绝不覆盖原图
+      // 保护原图点位：按取整后的实际画布整数坐标复核，确保实际落图间距永远 >= 24px
       if (lockedOriginalPlacements.length > 0) {
         const collidesWithOriginal = lockedOriginalPlacements.some(
           (orig) =>
-            Math.hypot((finalX - orig.x) * sheetW, (finalY - orig.y) * sheetH) <
+            Math.hypot(canvasX - orig.canvasX, canvasY - orig.canvasY) <
             MIN_SUPPLEMENT_TO_ORIGINAL_PX,
         )
         if (collidesWithOriginal) continue
@@ -820,8 +826,8 @@ export function parseAndValidateSmartPointsVisionResult(
         deviceType,
         x: Number(finalX.toFixed(4)),
         y: Number(finalY.toFixed(4)),
-        canvasX: Math.round(opts.sheetX + finalX * sheetW),
-        canvasY: Math.round(opts.sheetY + finalY * sheetH),
+        canvasX,
+        canvasY,
         origin: 'ai_supplement',
         ...(reason ? { reason } : {}),
       })
