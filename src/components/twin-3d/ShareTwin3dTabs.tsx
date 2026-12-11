@@ -8,10 +8,10 @@ import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
 
 import { Twin3dIframeHost } from './Twin3dIframeHost'
 
-/**
- * 业主分享页与公开橱窗页（/share/[token]、/showcase）共用的 2D / 3D 视图切换容器。
- * 仅当 Projects.twin3d 非空时挂载；老项目完全不渲染该容器，实现零侵入降级。
- */
+const PLACEHOLDER_CLASS =
+  'grid place-items-center rounded-xl border border-border bg-muted/20 p-6 text-center text-sm text-muted-foreground'
+
+/** 业主分享页与公开橱窗页共用的 2D / 3D 视图切换容器（仅当 Projects.twin3d 非空时挂载）。 */
 export function ShareTwin3dTabs({
   shareToken,
   shareTitle,
@@ -34,7 +34,6 @@ export function ShareTwin3dTabs({
     const ctrl = new AbortController()
     setLoading(true)
     setError(null)
-
     fetch(`/api/share/${encodeURIComponent(shareToken)}/twin-3d/data`, {
       cache: 'no-store',
       signal: ctrl.signal,
@@ -56,16 +55,13 @@ export function ShareTwin3dTabs({
         setPayload(proj)
       })
       .catch((err: unknown) => {
-        if (ctrl.signal.aborted) return
-        setError(err instanceof Error ? err.message : '3D 空间模型加载失败')
+        if (!ctrl.signal.aborted)
+          setError(err instanceof Error ? err.message : '3D 空间模型加载失败')
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false)
       })
-
-    return () => {
-      ctrl.abort()
-    }
+    return () => ctrl.abort()
   }, [tab, shareToken])
 
   return (
@@ -98,11 +94,9 @@ export function ShareTwin3dTabs({
       ) : (
         <div id="share-twin3d-panel" className="space-y-2">
           {error ? (
-            <div className="grid h-[480px] place-items-center rounded-xl border border-border bg-muted/20 p-6 text-center text-sm text-muted-foreground">
-              {error}
-            </div>
+            <div className={`${PLACEHOLDER_CLASS} h-[480px]`}>{error}</div>
           ) : loading || !payload ? (
-            <div className="grid h-[560px] place-items-center rounded-xl border border-border bg-muted/20 p-6 text-center text-sm text-muted-foreground lg:h-[640px]">
+            <div className={`${PLACEHOLDER_CLASS} h-[560px] lg:h-[640px]`}>
               正在载入只读 3D 空间漫游…
             </div>
           ) : (

@@ -3,15 +3,9 @@
 import Link from 'next/link'
 import { ArrowRight, ExternalLink } from 'lucide-react'
 import { aiPageSuggestions } from '@/lib/ai-page-context'
-import { cn } from '@/lib/utils'
 
-const CARD_CLASS = cn(
-  'flex min-w-0 w-full items-center justify-between gap-2.5 rounded-[14px] border border-border',
-  'bg-[var(--openui-sunk)] px-3.5 py-2.5 text-left transition-all',
-  'hover:border-border-strong hover:bg-[var(--openui-surface)] hover:shadow-2xs',
-  'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
-  'disabled:cursor-not-allowed disabled:opacity-50',
-)
+const CARD_CLASS =
+  'flex min-w-0 w-full items-center justify-between gap-2.5 rounded-[14px] border border-border bg-[var(--openui-sunk)] px-3.5 py-2.5 text-left transition-all hover:border-border-strong hover:bg-[var(--openui-surface)] hover:shadow-2xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50'
 
 export function AiPageSuggestions({
   pathname,
@@ -41,6 +35,7 @@ export function AiPageSuggestions({
         <h2 className="px-1 text-xs font-medium text-muted-foreground">本页快捷功能</h2>
       ) : null}
       {suggestions.map((item) => {
+        const isHref = 'href' in item
         const inner = (
           <>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -51,14 +46,13 @@ export function AiPageSuggestions({
                 </span>
               ) : null}
             </span>
-            {'href' in item ? (
+            {isHref ? (
               <ExternalLink aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             ) : (
               <ArrowRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             )}
           </>
         )
-
         if (signIn) {
           return (
             <Link key={item.label} href="/login?from=%2Fprojects" className={CARD_CLASS}>
@@ -66,7 +60,7 @@ export function AiPageSuggestions({
             </Link>
           )
         }
-        if ('href' in item) {
+        if (isHref) {
           return (
             <a
               key={item.label}

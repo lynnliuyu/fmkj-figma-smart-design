@@ -8,7 +8,7 @@ import { VILLA_CHARGE_OFF, VILLA_CHARGING_SCRIPT_ID } from './villa-stage-data'
 
 export const AUTOMATION_3D_READY_THRESHOLD = 0.94
 
-interface AutomationPlaybackState {
+export interface AutomationPlaybackState {
   scriptId: string
   currentStepIndex: number
   status: 'waiting_3d' | 'running' | 'done' | 'rejected'

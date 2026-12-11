@@ -4,90 +4,68 @@
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/preflight.css' layer(base);
 @import 'tailwindcss/utilities.css' layer(utilities);
-@import 'tw-animate-css';
 @import './shadcn.css';
 @import './harmonyos-sans.css';
-
-/* Astryx 设计系统：组件样式与主题。
-   已按官方迁移文档引入 core/reset.css（issue #180 隔离验证：它落在最低的 reset 层，
-   层序由 layers.css 最先声明；与 Tailwind preflight 同层职责，实测 /projects、/settings、
-   首页的标题边距、列表样式、box-sizing 与按钮内边距均无变化）。
-   仍不引入 core/tailwind-theme.css —— 它会把 --color-primary 重定向到 Astryx token，
-   改掉品牌色。
-
-   两个主题样式表（neutral / stone）都从这里导入，不再由 astryx-themes.ts 导入：
-   那个模块会被 layout.tsx 在 styles.css 之前引用，导致主题样式被排到本文件前面，
-   连带把 astryx.css 自带的层序声明 `@layer reset, astryx-base, astryx-theme;` 也提前，
-   从而让上面那条层序语句失效（见 astryx-themes.ts 的说明）。 */
 @import '@astryxdesign/core/astryx.css';
-/* 2026-12-05（#291）：只保留本地品牌主题。2026-12-08（#375）：升级为 OpenUI 桌面工作台双主题体系。
-   主题由 src/astryx-themes.ts 统一登记。 */
 @import '../../themes/fanmeng/fanmeng.css';
 
-/* 主题 token 字体对齐自托管鸿蒙黑体 HarmonyOS Sans SC，状态胶囊严格满足 WCAG AA ≥ 5.2:1。 */
+/* 主题 token 字体对齐自托管鸿蒙黑体 HarmonyOS Sans SC，状态胶囊满足 WCAG AA ≥ 5.2:1 */
 @layer astryx-theme {
-  :root {
+  :root,
+  [data-astryx-theme='fanmeng'] {
     --font-family-body: var(--font-sans);
     --font-family-heading: var(--font-sans);
   }
   [data-astryx-theme='fanmeng'] {
-    --font-family-body: var(--font-sans);
-    --font-family-heading: var(--font-sans);
     --astryx-theme-neutral-color-status-fill-accent: light-dark(#1d5ce6, #3b82f6);
-  }
-  /* OpenUI subtle semantic status capsules (AA ≥ 5.2:1) */
-  [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='warning'] {
-    background-color: light-dark(rgb(217 119 6 / 0.14), rgb(245 158 11 / 0.18));
-    color: light-dark(#8f4f00, #fbbf24);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(217 119 6 / 0.24), rgb(245 158 11 / 0.3));
-  }
-  [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='success'] {
-    background-color: light-dark(rgb(22 163 74 / 0.12), rgb(34 197 94 / 0.18));
-    color: light-dark(#156a36, #4ade80);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(22 163 74 / 0.22), rgb(34 197 94 / 0.3));
-  }
-  [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='info'] {
-    background-color: light-dark(rgb(29 92 230 / 0.11), rgb(59 130 246 / 0.2));
-    color: light-dark(#1d4ed8, #7db2ff);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(29 92 230 / 0.22), rgb(59 130 246 / 0.32));
-  }
-  [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='destructive'],
-  [data-astryx-theme='fanmeng'] .astryx-badge[data-variant='danger'] {
-    background-color: light-dark(rgb(220 38 38 / 0.12), rgb(239 68 68 / 0.18));
-    color: light-dark(#c4221b, #ff7b72);
-    box-shadow: inset 0 0 0 1px light-dark(rgb(220 38 38 / 0.24), rgb(239 68 68 / 0.32));
-  }
-  /* Floating menus, popovers, and selectors */
-  [data-astryx-theme='fanmeng']
-    :is(
-      .astryx-dropdown-menu,
-      .astryx-popover,
-      .astryx-context-menu,
-      .astryx-selector-popup,
-      .astryx-multi-selector-popup,
-      .astryx-complex-selector-popup,
-      .astryx-hover-card,
-      .astryx-more-menu,
-      .astryx-top-nav-menu,
-      .astryx-top-nav-mega-menu
-    ) {
-    background-color: var(--glass-bg);
-    -webkit-backdrop-filter: blur(14px) saturate(1.35);
-    backdrop-filter: blur(14px) saturate(1.35);
-    border-color: var(--glass-border);
-    box-shadow:
-      inset 0 1px 0 var(--glass-specular),
-      0 14px 36px -8px light-dark(rgb(20 21 26 / 0.12), rgb(0 0 0 / 0.56)),
-      0 2px 6px -1px light-dark(rgb(20 21 26 / 0.05), rgb(0 0 0 / 0.3));
+    & .astryx-badge[data-variant='warning'] {
+      background-color: light-dark(rgb(217 119 6 / 0.14), rgb(245 158 11 / 0.18));
+      color: light-dark(#8f4f00, #fbbf24);
+      box-shadow: inset 0 0 0 1px light-dark(rgb(217 119 6 / 0.24), rgb(245 158 11 / 0.3));
+    }
+    & .astryx-badge[data-variant='success'] {
+      background-color: light-dark(rgb(22 163 74 / 0.12), rgb(34 197 94 / 0.18));
+      color: light-dark(#156a36, #4ade80);
+      box-shadow: inset 0 0 0 1px light-dark(rgb(22 163 74 / 0.22), rgb(34 197 94 / 0.3));
+    }
+    & .astryx-badge[data-variant='info'] {
+      background-color: light-dark(rgb(29 92 230 / 0.11), rgb(59 130 246 / 0.2));
+      color: light-dark(#1d4ed8, #7db2ff);
+      box-shadow: inset 0 0 0 1px light-dark(rgb(29 92 230 / 0.22), rgb(59 130 246 / 0.32));
+    }
+    & .astryx-badge:is([data-variant='destructive'], [data-variant='danger']) {
+      background-color: light-dark(rgb(220 38 38 / 0.12), rgb(239 68 68 / 0.18));
+      color: light-dark(#c4221b, #ff7b72);
+      box-shadow: inset 0 0 0 1px light-dark(rgb(220 38 38 / 0.24), rgb(239 68 68 / 0.32));
+    }
+    &
+      :is(
+        .astryx-dropdown-menu,
+        .astryx-popover,
+        .astryx-context-menu,
+        .astryx-selector-popup,
+        .astryx-multi-selector-popup,
+        .astryx-complex-selector-popup,
+        .astryx-hover-card,
+        .astryx-more-menu,
+        .astryx-top-nav-menu,
+        .astryx-top-nav-mega-menu
+      ) {
+      background-color: var(--glass-bg);
+      -webkit-backdrop-filter: blur(14px) saturate(1.35);
+      backdrop-filter: blur(14px) saturate(1.35);
+      border-color: var(--glass-border);
+      box-shadow:
+        inset 0 1px 0 var(--glass-specular),
+        0 14px 36px -8px light-dark(rgb(20 21 26 / 0.12), rgb(0 0 0 / 0.56)),
+        0 2px 6px -1px light-dark(rgb(20 21 26 / 0.05), rgb(0 0 0 / 0.3));
+    }
   }
 }
 
 @custom-variant dark (&:is(.dark *));
 
-/* 文档模板按字体名引用的字体（来自 Figma 设计稿）。全部不走第三方 CDN：
-   - Inter：本站自托管的 Inter 可变字体（与界面同一份文件，public/fonts）；
-   - 中文黑体 / 宋体、等宽数字：优先用电脑上已装的思源 / Noto 字体，没有时用系统自带的苹方、雅黑、宋体等。
-   这样国内网络和自部署环境下文档都能立即显示，不会因为海外字体加载慢而卡住。 */
+/* 文档模板自托管与本机字体映射（零外部 CDN） */
 @font-face {
   font-family: 'Inter';
   src: url('/fonts/inter-latin-var.woff2') format('woff2');
@@ -133,7 +111,6 @@
   font-style: normal;
   font-weight: 400;
 }
-/* 文档风格「东方雅韵」等用的衬线体、「科技」的等宽数字 */
 @font-face {
   font-family: 'Noto Serif SC';
   src:
@@ -189,27 +166,19 @@
   --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
+  --color-doc-paper: var(--doc-paper);
+  --color-doc-ink: var(--doc-ink);
+  --color-doc-muted: var(--doc-muted);
+  --color-doc-accent: var(--doc-accent);
+  --color-doc-soft: var(--doc-soft);
+  --color-doc-soft-to: var(--doc-soft-to);
+  --color-doc-rule: var(--doc-rule);
+  --color-doc-head: var(--doc-head-bg);
+  --color-doc-head-fg: var(--doc-head-fg);
+  --color-doc-stripe: var(--doc-stripe);
+  --radius-doc: var(--doc-radius);
 }
 
-/*
- * Apple HIG + Liquid Glass 几何与质感（#369）：
- * 圆角：按钮 / 输入控件 10px，菜单 / 浮层 12px–16px，分组卡片 16px，抽屉 / 弹窗 20px。
- * 阴影：Apple 轻羽级阴影与极细微 0.5px–1px 边界，深色模式依靠表面明度分级与内高光。
- * 动效：Mac/iOS 弹簧指数缓出，只动 transform / opacity。
- */
 @theme {
   --radius-xs: 6px;
   --radius-sm: 8px;
@@ -219,42 +188,18 @@
   --radius-2xl: 16px;
   --radius-3xl: 20px;
   --radius-4xl: 24px;
-  /*
-   * 可交互控件边界（WCAG 2.1 非文本 ≥ 3:1）：
-   * Light #6E727E（对比 #FFF 4.80:1，#F2F3F6 4.33:1）
-   * Dark  #7C8290（对比 #14161B 4.65:1，#262B35 3.69:1）
-   */
-  --color-workspace-ink: var(--foreground);
-  --color-workspace-ink-dark: var(--foreground);
-  --color-workspace-paper: var(--card);
-  --color-workspace-canvas-dark: var(--background);
-  --color-workspace-panel-dark: var(--card);
-  --color-workspace-outline: #6e727e;
-  --color-workspace-outline-dark: #7c8290;
   --color-workspace-icon-surface: var(--muted);
   --color-workspace-icon-surface-dark: var(--muted);
+  --color-brand-gold: #ffc24b;
   --shadow-2xs: 0 1px 1px 0 rgb(0 0 0 / 0.03);
   --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.04);
   --shadow-sm: 0 2px 6px -1px rgb(0 0 0 / 0.06), 0 1px 2px -1px rgb(0 0 0 / 0.04);
   --shadow-md: 0 8px 20px -4px rgb(0 0 0 / 0.08), 0 2px 6px -2px rgb(0 0 0 / 0.04);
   --shadow-lg: 0 16px 32px -6px rgb(0 0 0 / 0.12), 0 4px 10px -2px rgb(0 0 0 / 0.05);
   --shadow-xl: 0 24px 48px -8px rgb(0 0 0 / 0.16), 0 8px 16px -4px rgb(0 0 0 / 0.06);
-  --inset-shadow-btn: inset 0 1px 0 0 rgb(255 255 255 / 0.2), inset 0 -1px 0 0 rgb(0 0 0 / 0.1);
-  --inset-shadow-btn-neutral: inset 0 -1px 0 0 rgb(0 0 0 / 0.04);
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  /* 必须指向独立关键帧 workspace-enter（避开 tw-animate-css 的同名 enter），
-     fill-mode 用 backwards：动画结束后 transform / filter 回到 none，
-     否则 animate-enter 元素会留下 matrix/blur(0)，成为 fixed 后代的包含块。 */
+  /* 独立关键帧 workspace-enter + backwards：结束后 transform 回到 none，不形成 fixed 后代的包含块 */
   --animate-enter: workspace-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-}
-
-/*
- * 公开页（首页、品牌页、下载页）的字号层级：Linear / OpenAI 式的大标题。
- * 大字号用 Inter 的 Display 光学尺寸（自动）+ 负字距；中文字形本身有字面留白，字距只收一点。
- * 产品窗口用一道带偏移的柔和投影，不用发光。
- */
-@theme {
   --text-display: clamp(2.5rem, 1.25rem + 4.2vw, 4.5rem);
   --text-display--line-height: 1.1;
   --text-display--letter-spacing: -0.022em;
@@ -267,29 +212,17 @@
     0 1px 2px oklch(0.2 0.02 270 / 0.06), 0 24px 56px -28px oklch(0.2 0.03 270 / 0.28);
 }
 
-/*
- * OpenUI 浅/深双主题分层语义变量（#375，延续 #369 对比度红线）：
- * Light: #F2F3F6 柔灰外框槽 · #FFFFFF 浮起圆角画布卡 · #F5F6F8 Sunk 凹陷卡 · #14151A 主墨 · #545864 次墨（≥6.0:1）
- * Dark:  #0A0B0E 深石墨外框 · #14161B 浮起圆角画布卡 · #1B1E25 Sunk 凹陷卡 · #20242C 胶囊/浮层 · #F4F5F7 主墨 · #A5AAB6 次墨（≥6.1:1）
- * 三件套实测对比度：
- * - caret-color: Light #14151A (18.23:1) / Dark #F4F5F7 (14.26–16.59:1)
- * - --scrollbar-thumb: Light #6E727E (4.33–4.80:1) / Dark #808694 (3.89–4.96:1)
- * - ::selection: Light #1D5CE6 + #FFFFFF (5.64:1) / Dark #60A5FA + #0A0B0E (text 7.74:1, bg 6.12–7.12:1)
- */
+/* OpenUI 浅/深双主题分层语义变量 */
 :root {
   color-scheme: light;
   --font-sans:
     'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', sans-serif;
-
-  /* OpenUI 签名分层表面令牌 */
   --openui-shell-well: #f2f3f6;
   --openui-surface: #ffffff;
   --openui-popover: #ffffff;
-  --openui-sunk-light: #fafbfc;
   --openui-sunk: #f5f6f8;
   --openui-sunk-deep: #eaecf0;
-  --openui-highlight-subtle: rgb(20 21 26 / 0.03);
   --openui-highlight: rgb(20 21 26 / 0.055);
   --openui-highlight-strong: #e6e8ee;
   --openui-chat-user-bg: #eceef2;
@@ -301,12 +234,9 @@
   --openui-accent-text: #1d4ed8;
   --openui-success: #156a36;
   --openui-success-bg: rgb(22 163 74 / 0.12);
-  --openui-alert: #8f4f00;
-  --openui-alert-bg: rgb(217 119 6 / 0.14);
   --openui-dither-dot: rgb(20 21 26 / 0.1);
   --openui-shadow-card: 0 1px 2px rgb(20 21 26 / 0.04), 0 4px 14px -4px rgb(20 21 26 / 0.05);
   --openui-shadow-composer: 0 0 0 1px rgb(20 21 26 / 0.1), 0 8px 24px -6px rgb(20 21 26 / 0.1);
-
   --background: #ffffff;
   --canvas: #f2f3f6;
   --foreground: #14151a;
@@ -320,7 +250,6 @@
   --secondary: #f5f6f8;
   --secondary-foreground: #14151a;
   --muted: #eaecf0;
-  /* 工作台正文/次级文案对比度主驱动令牌（#545864：Light 全表面 6.00:1–7.10:1） */
   --muted-foreground: #545864;
   --subtle: #f5f6f8;
   --accent: #eaecf0;
@@ -329,18 +258,10 @@
   --border-strong: rgb(20 21 26 / 0.18);
   --input: rgb(20 21 26 / 0.2);
   --ring: #1d5ce6;
-  --sidebar: #f2f3f6;
-  --sidebar-solid: #f2f3f6;
-  --sidebar-foreground: #14151a;
-  --sidebar-primary: #1d5ce6;
-  --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: rgb(20 21 26 / 0.055);
   --sidebar-active-bg: #e6e8ee;
   --sidebar-accent-foreground: #14151a;
-  --sidebar-border: rgb(20 21 26 / 0.08);
-  --sidebar-ring: #1d5ce6;
   --glass-bg: rgb(255 255 255 / 0.86);
-  --glass-topbar: rgb(255 255 255 / 0.9);
   --glass-border: rgb(20 21 26 / 0.09);
   --glass-specular: rgb(255 255 255 / 0.85);
   --selection-bg: #1d5ce6;
@@ -351,25 +272,15 @@
   --destructive-strong: #9e1a14;
   --success: #156a36;
   --warning: #8f4f00;
-  --chart-1: #1d5ce6;
-  --chart-2: #16a34a;
-  --chart-3: #0891b2;
-  --chart-4: #d97706;
-  --chart-5: #dc2626;
-  --radius: 0.625rem;
 }
 
 .dark {
   color-scheme: dark;
-
-  /* OpenUI 签名深色分层表面令牌 */
   --openui-shell-well: #0a0b0e;
   --openui-surface: #14161b;
   --openui-popover: #20242c;
-  --openui-sunk-light: #181b21;
   --openui-sunk: #1b1e25;
   --openui-sunk-deep: #262b35;
-  --openui-highlight-subtle: rgb(255 255 255 / 0.035);
   --openui-highlight: rgb(255 255 255 / 0.065);
   --openui-highlight-strong: rgb(255 255 255 / 0.11);
   --openui-chat-user-bg: #262b35;
@@ -381,12 +292,9 @@
   --openui-accent-text: #7db2ff;
   --openui-success: #4ade80;
   --openui-success-bg: rgb(34 197 94 / 0.18);
-  --openui-alert: #fbbf24;
-  --openui-alert-bg: rgb(245 158 11 / 0.18);
   --openui-dither-dot: rgb(255 255 255 / 0.11);
   --openui-shadow-card: 0 2px 12px rgb(0 0 0 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.05);
   --openui-shadow-composer: 0 0 0 1px rgb(255 255 255 / 0.15), 0 10px 28px -4px rgb(0 0 0 / 0.52);
-
   --background: #14161b;
   --canvas: #0a0b0e;
   --foreground: #f4f5f7;
@@ -395,12 +303,9 @@
   --card-foreground: #f4f5f7;
   --popover: #20242c;
   --popover-foreground: #f4f5f7;
-  --primary: #1d5ce6;
-  --primary-foreground: #ffffff;
   --secondary: #262b35;
   --secondary-foreground: #f4f5f7;
   --muted: #262b35;
-  /* 工作台正文/次级文案对比度主驱动令牌（#A5AAB6：Dark 全表面 6.10:1–8.46:1） */
   --muted-foreground: #a5aab6;
   --subtle: #1b1e25;
   --accent: #262b35;
@@ -409,18 +314,10 @@
   --border-strong: rgb(255 255 255 / 0.18);
   --input: rgb(255 255 255 / 0.22);
   --ring: #60a5fa;
-  --sidebar: #0a0b0e;
-  --sidebar-solid: #0a0b0e;
-  --sidebar-foreground: #f4f5f7;
-  --sidebar-primary: #3b82f6;
-  --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: rgb(255 255 255 / 0.065);
   --sidebar-active-bg: rgb(255 255 255 / 0.11);
   --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: rgb(255 255 255 / 0.08);
-  --sidebar-ring: #60a5fa;
   --glass-bg: rgb(32 36 44 / 0.88);
-  --glass-topbar: rgb(20 22 27 / 0.92);
   --glass-border: rgb(255 255 255 / 0.12);
   --glass-specular: rgb(255 255 255 / 0.1);
   --selection-bg: #60a5fa;
@@ -431,53 +328,28 @@
   --destructive-strong: #fca5a5;
   --success: #4ade80;
   --warning: #fbbf24;
-  --chart-1: #60a5fa;
-  --chart-2: #4ade80;
-  --chart-3: #38bdf8;
-  --chart-4: #fbbf24;
-  --chart-5: #ff7b72;
-}
-
-/*
- * 品牌色板：只用于**品牌规范页**展示官方品牌定义（色卡、渐变、应用图标底色），
- * 不参与界面配色。原先的「主题风格色块」已随 data-accent 一并删除。
- */
-@theme {
-  --color-brand-gold: #ffc24b;
-  --color-brand-gold-light: #ffdb7e;
-  --color-brand-gold-deep: #ffb536;
-  --color-brand-dusk: #1d1856;
-  --color-brand-slate: #5f5a86;
-  --color-brand-lavender: #b7b0ff;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  /* 全站统一采用自托管鸿蒙黑体 HarmonyOS Sans SC：中英文、数字与价格共用同一套字形基线，
-     并全局启用清晰抗锯齿渲染与等宽数字对齐。 */
   html {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+    scrollbar-width: thin;
+    caret-color: var(--foreground);
   }
-
   body {
     @apply bg-background text-foreground;
-    font-family: var(--font-sans);
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
   }
-
-  /* 表格与数字输入里的金额、数量、日期必须上下对齐；比例数字会让右对齐的列参差不齐。 */
   table,
   input[type='number'] {
     font-variant-numeric: tabular-nums;
   }
-
-  /* 标题均衡断行，正文避免末行孤字（不支持的浏览器保持默认换行）。 */
   h1,
   h2,
   h3 {
@@ -486,20 +358,11 @@
   p {
     text-wrap: pretty;
   }
-
-  /* 选中态：显式高对比前景色与背景色（Light 5.64:1 · Dark 文本 7.74:1 / 表面分离 ≥6.12:1）。 */
   ::selection,
   .dark ::selection,
   .dark *::selection {
     background: var(--selection-bg);
     color: var(--selection-fg);
-  }
-
-  /* 滚动条、光标和键盘焦点：双主题全部达标（光标 ≥14:1，滚动条 ≥3.89:1）。 */
-  html {
-    scrollbar-color: var(--scrollbar-thumb) transparent;
-    scrollbar-width: thin;
-    caret-color: var(--foreground);
   }
   input,
   textarea,
@@ -529,14 +392,6 @@
   a {
     text-underline-offset: 3px;
   }
-
-  body[data-density='compact'] {
-    --spacing: 0.225rem;
-  }
-
-  body[data-density='comfortable'] {
-    --spacing: 0.275rem;
-  }
 }
 
 .figma-custom-code-fragment {
@@ -558,19 +413,15 @@
     sans-serif;
   text-decoration: none;
 }
-
 .figma-bypass-link:focus {
   transform: translateY(0);
 }
 
-/* 画布类页面（点位图）铺满内容区且不留额外外边距或 Flex 间距；
-   当同级存在窄屏二级头（.project-header）时同步清除其负外边距，避免左右/顶部被裁切，
-   并锁死内容区高度与 AppShell 主区一致，让底栏始终贴合视口底边而不出现双滚动条。 */
+/* 全屏画布类页面（点位图 / 3D）铺满内容区 */
 [data-slot='workspace-body']:has(> [data-slot='workspace-page'] > .full-bleed-page) {
   height: 100%;
   overflow: hidden;
 }
-
 [data-slot='workspace-page']:has(> .full-bleed-page) {
   max-width: none;
   height: 100%;
@@ -579,20 +430,14 @@
   padding: 0;
   overflow: hidden;
 }
-
 [data-slot='workspace-page']:has(> .full-bleed-page) > .project-header {
   margin: 0;
   flex-shrink: 0;
 }
-
 [data-slot='workspace-page']:has(> .project-header) {
   max-width: none;
 }
 
-/* 侧栏滚动区域：内容按容器宽度换行，长产品名不会把面板撑宽。
-     - `[data-slot='scroll-area-viewport']` 是本仓旧适配层（radix 三段式）的标记
-     - `.scrollable-area > div` 是 Astryx 官方 ScrollableArea 的结构（实测确认类名）
-     两条都留着，迁移过程中两种结构都可能出现。 */
 .point-map-aside [data-slot='scroll-area-viewport'] > div,
 .point-map-aside .scrollable-area > div {
   display: block !important;
@@ -604,27 +449,7 @@
     size: A4;
     margin: 14mm;
   }
-
-  /*
-   * 打印交付物时隐藏所有 Astryx 浮层（toast / tooltip / popover / dialog / 下拉菜单）。
-   *
-   * 本仓没有挂 <LayerProvider>，`useToast()` 会自建一个挂在 document.body 的
-   * fallback viewport（`data-astryx-toast-fallback`，见
-   * node_modules/@astryxdesign/core/src/Toast/useToast.tsx）；打印页的
-   * PrintToolbar 在导出/复制成功或失败时都会弹 toast。它是 fixed 定位的浮层，
-   * 浏览器打印时会被排进纸面 —— 打印是交付物，提示条不能印上去。
-   *
-   * 选择器覆盖：
-   * - `[data-astryx-toast-fallback]`：useToast 无 Provider 时自建的 body 级容器；
-   * - `[data-astryx-layer-root]`：Layer 给每个浮层根节点打的标记（useLayer 渲染的
-   *    fixed/context 层、Popover、Tooltip、DropdownMenu、Dialog 的 <dialog>、
-   *   ToastViewport 都会 spread 它，见 Layer/layerClickBoundary.ts）；
-   * - `[data-astryx-submenu-host]`：DropdownMenu 跟随菜单的子菜单宿主；
-   * - `[popover]`：Astryx 的浮层同时带原生 popover 属性（auto/manual），
-   *   兜底任何未走 layer root 的顶层气泡。
-   *
-   * 只作用于打印媒体，屏幕上的显示不受影响。
-   */
+  /* 打印交付物时隐藏 Astryx 浮层（toast / popover / dialog / 下拉菜单） */
   [data-astryx-toast-fallback],
   [data-astryx-layer-root],
   [data-astryx-submenu-host],
@@ -633,35 +458,13 @@
   }
 }
 
-/*
- * 文档模板（报价单、合同、点位图、交底清单、方案）的风格变量。
- * 每份文档的根节点按所选风格设置 --doc-*（见 src/documents/theme.ts），这里映射成 Tailwind 颜色和工具类：
- * bg-doc-paper、text-doc-muted、border-doc-rule、bg-doc-head、doc-display、doc-numeral …
- */
-@theme inline {
-  --color-doc-paper: var(--doc-paper);
-  --color-doc-ink: var(--doc-ink);
-  --color-doc-muted: var(--doc-muted);
-  --color-doc-accent: var(--doc-accent);
-  --color-doc-soft: var(--doc-soft);
-  --color-doc-soft-to: var(--doc-soft-to);
-  --color-doc-rule: var(--doc-rule);
-  --color-doc-head: var(--doc-head-bg);
-  --color-doc-head-fg: var(--doc-head-fg);
-  --color-doc-stripe: var(--doc-stripe);
-  --radius-doc: var(--doc-radius);
-}
-
-/* The two view switches share a subtle Linear elevated selected state across page surfaces. */
 @utility workspace-view-tabs {
   & .astryx-tab {
     @apply h-8 rounded-md;
   }
-
   & .astryx-tab[data-selected='selected'] {
     @apply bg-card text-foreground shadow-2xs ring-1 ring-border dark:bg-accent dark:ring-border-strong;
   }
-
   & .astryx-tab-indicator {
     @apply hidden;
   }
@@ -689,41 +492,16 @@
   font-weight: 400;
 }
 
-/*
- * 文档纸面在任何颜色模式下都是浅色纸张。
- *
- * Astryx 主题在 @layer reset 里直接给 h1–h6、p 写了
- * `color: var(--color-text-primary)`；暗色模式下这个 token 是浅色，
- * 落在白纸上就看不见了（合同预览、首页报价单样张都中招）。
- * 在文档根节点把 Astryx 的文本 token 指回文档自己的墨色，作用域只在文档内部。
- */
+/* 文档纸面锁定浅色墨色（避免暗色模式下 Astryx reset 的浅色文字落到白纸上） */
 [data-doc-style] {
   --color-text-primary: var(--doc-ink);
   --color-text-secondary: var(--doc-muted);
 }
-
-/* 表格深色表头：Astryx 给 p/h 的直设颜色会压过从表头继承的 text-doc-head-fg，
-   把表头文字令牌也切到表头前景色，否则深底上会是深色字。 */
 [data-doc-style] .bg-doc-head {
   --color-text-primary: var(--doc-head-fg);
   --color-text-secondary: var(--doc-head-fg);
 }
 
-/* 繁梦空间品牌色（标志、品牌规范页使用；与 public/brand 下的标识文件一致） */
-@theme {
-  /* 2026-12-05（#291）：token 名改成与色名一致。原来 `brand-indigo` 装的是星光紫（紫），
-     `brand-violet` 装的是科技蓝（蓝），品牌页色卡按名字选类，读代码时完全是反的。 */
-  --color-brand-starlight: #8f72ff;
-  --color-brand-techblue: #4f86ff;
-  --color-brand-dawn: #3c6bff;
-  --color-brand-dawn-light: #c3b6ff;
-  --color-brand-night: #17123f;
-  --color-brand-ink: #141b3e;
-  --color-brand-paper: #ffffff;
-  --color-brand-mist: #eef1fa;
-}
-
-/* 公开页：锚点跳转时让出吸顶导航的高度，并启用平滑滚动 */
 html:has([data-landing]) {
   scroll-padding-top: 5rem;
 }
@@ -733,17 +511,8 @@ html:has([data-landing]) {
   }
 }
 
-/*
- * 暖白建筑图纸公开页（/catalog、/download、LandingNav/Footer）：
- * 1. 页面级 [data-warm-blueprint] 通过 html:has(...) 同步覆写根元素变量、caret-color、
- *    scrollbar-color 与 ::selection，防止 html.dark / data-theme="dark" 下光标、滚动条、
- *    选区及 bg-subtle 等语义令牌继续读取暗色值；
- * 2. 导航/页脚 [data-warm-blueprint-chrome] 局部锁定暖白令牌，不提前劫持未改版旧首页的根级变量；
- * 3. 覆盖 Astryx 主题 @layer reset 中 `:where(h1-h6, p) { color: var(--color-text-primary) }`。
- */
-html:has([data-warm-blueprint]),
-html.dark:has([data-warm-blueprint]),
-html[data-theme='dark']:has([data-warm-blueprint]),
+/* 暖白建筑图纸公开页（/catalog、/download、LandingNav/Footer） */
+html:is(:root, .dark, [data-theme='dark']):has([data-warm-blueprint]),
 [data-warm-blueprint],
 [data-warm-blueprint-chrome] {
   color-scheme: light;
@@ -778,14 +547,10 @@ html[data-theme='dark']:has([data-warm-blueprint]),
   --color-neutral: rgb(29 29 31 / 0.06);
   --color-border-primary: rgb(29 29 31 / 0.14);
 }
-
-html:has([data-warm-blueprint]),
-html.dark:has([data-warm-blueprint]),
-html[data-theme='dark']:has([data-warm-blueprint]) {
+html:is(:root, .dark, [data-theme='dark']):has([data-warm-blueprint]) {
   scrollbar-color: #6b6760 transparent;
   caret-color: #1d1d1f;
 }
-
 html:has([data-warm-blueprint]) ::selection,
 [data-warm-blueprint] ::selection,
 [data-warm-blueprint-chrome] ::selection {
@@ -793,33 +558,7 @@ html:has([data-warm-blueprint]) ::selection,
   color: #1d1d1f;
 }
 
-/*
- * 工作区页面入场：页面主体逐块淡入上移 6px（指数缓出），全屏画布与项目顶栏不参与。
- *
- * ⚠️ 关键帧名字必须**避开 tw-animate-css 的 `enter`**。那个库（styles.css 第 6 行
- * `@import 'tw-animate-css'`）也定义了 `@keyframes enter`，而且它的 from 帧里显式写了
- * `transform` 和 `filter: blur(...)`；两条同名 @keyframes 在层叠里后者胜出，
- * 于是本该「只在 from 帧有 transform」的入场动画，结束帧也留下了
- * `transform: matrix(...)` + `filter: blur(0px)`（`fill-mode: both` 会让结束帧样式持续生效）。
- *
- * 这不只是多算一点合成层：非 none 的 transform/filter 会让该元素成为 **fixed 后代的
- * 包含块**。名片页（capabilities/business-card）在页面里放了一个
- * `fixed top-0 left-[-20000px]` 的离屏导出节点（html-to-image 截图用），
- * 包含块一旦变成页面 section，它就被定位到 section 内、并把文档撑到 5260px，
- * 而右侧 AI 栏的包含块（sidebar-wrapper）只有 2318px —— sticky 到 2318 就跟着滚走，
- * 长页面上 AI 栏整列滚出视口。实测：scrollY 1500 时 panelY = -82，2600 时 -1182。
- *
- * 两处一起改才成立：
- * 1. 独立名字 workspace-enter —— 不再被 tw-animate-css 的同名关键帧覆盖；
- * 2. fill-mode 从 `both` 改成 `backwards` —— 入场只应该「开始前套用 from 状态」，
- *    结束后回到元素的自然样式。`both` 会让结束帧（即使只是隐式的恒等变换）持续生效，
- *    浏览器把它算成 `transform: matrix(1,0,0,1,0,0)`，仍然构成 fixed 后代的包含块。
- *    用 `backwards` 后动画结束后 transform / filter 都回到 none，延迟期间仍保持弱化初态。
- *
- * 改前实测（1440×900，名片页）：docH 5260 / sidebar-wrapper 2318，scrollY 1500 时
- * AI 栏 y=-82，2600 时 -1182；改后 docH 与 wrapper 一致，0/1000/1500/2600/5000 四档
- * AI 栏都贴在视口顶（y=0）。
- */
+/* 工作区页面逐块入场动画（workspace-enter + backwards，避免结束帧残留 transform 影响 fixed/sticky 后代） */
 [data-slot='workspace-page'] > :not(.full-bleed-page):not(.project-header) {
   animation: workspace-enter 420ms cubic-bezier(0.25, 1, 0.5, 1) backwards;
 }
@@ -841,18 +580,6 @@ html:has([data-warm-blueprint]) ::selection,
     transform: translateY(6px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
-
-/* 首页点位入场：设备从图纸上方落位（每次切换楼层播放一次，减少动态效果时不播放） */
 @keyframes marker-in {
   from {
     opacity: 0;
@@ -865,77 +592,37 @@ html:has([data-warm-blueprint]) ::selection,
     transform: translateY(6px);
   }
 }
-/* 手机与小程序窄屏预览打印页时：定宽画布按屏幕宽度等比缩放
-   （导出 PDF / 图片时通过行内 zoom:1 还原 1:1 高清尺寸）。 */
+
+/* 文档屏幕预览：定宽画布按屏宽缩放，纵向长文在窄屏上重排不缩放（导出 PDF 时带 data-exporting 豁免） */
+@media screen {
+  [data-export-page] {
+    border-radius: var(--radius-sm);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.05),
+      0 12px 32px -16px rgb(0 0 0 / 0.22);
+  }
+}
 @media screen and (max-width: 1460px) {
   section[data-export-page]:not([data-figma-frame]) {
     zoom: var(--sheet-zoom, 1);
   }
 }
-
-/*
- * 纵向长文（报价单 / 合同 / 交底清单）在窄屏上**重排**，不缩放。
- *
- * 原来这里也走 `zoom: var(--paper-zoom)`：390 宽实测 0.4710，A4 纸 374px 宽，
- * 正文 11.5px × 0.47 ≈ 5.4px 视觉字号 —— 「手机上看报价单给业主看」这个最常用的
- * 场景根本读不清（2026-11-15 视觉审计）。
- *
- * 重排后：纸张铺满屏宽、页边距收窄到 12px、表头允许换行、字号保持原尺寸。
- *
- * 导出 PDF 时 `export-pdf.ts` 会把 zoom 还原为 1、把宽度临时固定为 210mm，并给根节点
- * 打上 `data-exporting` —— 下面每条规则都用 `:not([data-exporting])` 排除该状态，
- * 所以导出结果仍是 A4 原始页边距（14mm），和桌面端导出完全一致。不要在导出期间依赖这些规则。
- *
- * 断点取 A4 纸宽 794 + 两侧留白 16 = 810：比这更宽的屏幕（1024 平板、桌面）保持
- * 原来 794px 的纸张预览不变，只有真正放不下 A4 手机的屏幕才重排。
- */
 @media screen and (max-width: 809px) {
   article[data-export-page='flow']:not([data-exporting]) {
     width: 100%;
     min-width: 0;
-    padding-left: 12px;
-    padding-right: 12px;
-    /* 纸张边框与投影保留，但左右不留白边，把宽度全部让给正文 */
-    margin-left: 0;
-    margin-right: 0;
+    padding-inline: 12px;
+    margin-inline: 0;
   }
-  /* 表格本身已是 w-full；关键是表头文字允许折行，否则「单价 / 金额」这类短列宽会把表撑出屏幕 */
   article[data-export-page='flow']:not([data-exporting]) th {
     white-space: normal;
   }
-  /* 单元格左右内距收窄，给正文多留 16–24px */
-  article[data-export-page='flow']:not([data-exporting]) td,
-  article[data-export-page='flow']:not([data-exporting]) th {
-    padding-left: 4px;
-    padding-right: 4px;
+  article[data-export-page='flow']:not([data-exporting]) :is(td, th) {
+    padding-inline: 4px;
   }
 }
 
-/*
- * `data-accent` 的圆角覆盖 —— 已随 data-accent 整套移除（2026-11-21）。
- *
- * 这段原本是给**旧的 shadcn 按钮**写的：那时按钮是 `<button data-slot="button">`
- * 加 Tailwind 类，圆角来自类，所以需要 `!important` 盖过 utilities 层。
- *
- * **换 Astryx 官方组件后它变成了破坏源**：Astryx Button 的圆角由它自己的
- * CSS 层决定（`stone` 主题下是 8–12px 的小圆角），而这里的
- * `border-radius: 9999px !important` 会把它直接顶成**全圆胶囊**，
- * 中文短标签在胶囊里显得又挤又飘 —— 这就是「页面显示乱」的观感来源。
- *
- * 实测证据（线上 /projects）：
- *   「立即兑换」按钮 border-radius = 9999px（应为 stone 的 12px 左右）
- *   「搜索」按钮     border-radius = 9999px
- *   四套 accent（official / fanmeng / jade / classic）**全部如此**
- *
- * 现在圆角统一交给 Astryx 主题决定：换主题即换几何语言，不再由 accent 层二次干预。
- * 若日后确实需要「某个 accent 用胶囊按钮」，应该在**该主题的 defineTheme 里**改
- * `components.button.base.borderRadius`，而不是用 `!important` 覆盖整个站点。
- */
-
-/*
- * 侧边栏选中项（Apple macOS Source List 柔胶囊选态，无硬边框）。
- */
-[data-slot='sidebar-menu-button'][data-active='true'],
+/* OpenUI 桌面工作台外壳、可折叠侧栏、主画布卡片与可拖拽 AI 分屏 */
 .desktop-sidebar .astryx-side-nav-item[data-selected='true'] {
   background: var(--sidebar-active-bg, var(--sidebar-accent)) !important;
   color: var(--sidebar-accent-foreground) !important;
@@ -943,54 +630,18 @@ html:has([data-warm-blueprint]) ::selection,
   border-radius: 10px;
   box-shadow: light-dark(0 1px 2px rgb(0 0 0 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.08));
 }
-
 .desktop-sidebar .astryx-side-nav-item {
   border-radius: 10px;
   transition:
     background-color 140ms var(--ease-out-quart),
     color 140ms var(--ease-out-quart);
 }
-
 .desktop-sidebar .astryx-side-nav-item[data-selected='true'] svg {
   color: var(--color-icon-accent) !important;
 }
-
 .desktop-sidebar .astryx-side-nav-section {
   gap: 2px;
 }
-
-/*
- * 屏幕上的文档预览：给纸张一个明确的边界（而不是一条看不见尽头的长白条）。
- */
-@media screen {
-  /* DocArticle（A4 纵向文档：合同 / 报价单 / 交底 / 勘测单） */
-  [data-export-page='flow'] {
-    border-radius: var(--radius-sm);
-    box-shadow:
-      0 1px 2px rgb(0 0 0 / 0.05),
-      0 12px 32px -16px rgb(0 0 0 / 0.22);
-  }
-  /* 横向 A4 单页（点位图 / 布线图等 DocSheetPage） */
-  section[data-export-page]:not([data-export-page='flow']) {
-    border-radius: var(--radius-sm);
-    box-shadow:
-      0 1px 2px rgb(0 0 0 / 0.05),
-      0 12px 32px -16px rgb(0 0 0 / 0.22);
-  }
-}
-
-/*
- * 产品库画廊的列宽（issue #297）：1440 桌面 4 列、1280 笔记本 3 列、手机 2 列。
- */
-@media (min-width: 1360px) {
-  .product-gallery-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-/*
- * OpenUI 桌面工作台外壳、极简可折叠侧栏、浮起圆角主画布卡片与可拖拽 AI 分屏（#375）。
- */
 
 .liquid-glass {
   background-color: var(--glass-bg);
@@ -1002,12 +653,10 @@ html:has([data-warm-blueprint]) ::selection,
     var(--shadow-sm);
 }
 
-/* OpenUI 外框槽：柔灰 Light #f2f3f6 / 深石墨 Dark #0a0b0e */
 .openui-shell {
   background: var(--openui-shell-well);
 }
 
-/* OpenUI 融入外框的可折叠极简侧栏（去硬竖线） */
 .desktop-sidebar,
 .openui-sidebar {
   width: 248px;
@@ -1019,14 +668,12 @@ html:has([data-warm-blueprint]) ::selection,
     min-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
     padding 220ms ease;
 }
-
 .desktop-sidebar[data-collapsed='true'],
 .openui-sidebar[data-collapsed='true'] {
   width: 60px;
   min-width: 60px;
 }
 
-/* OpenUI 浮起圆角主画布卡片（桌面 md+：margin 8px 8px 8px 0 + 22px 圆角 + 1px 极细线框） */
 .openui-main-card {
   background: var(--openui-surface);
   transition:
@@ -1034,7 +681,6 @@ html:has([data-warm-blueprint]) ::selection,
     border-radius 180ms ease,
     margin 180ms ease;
 }
-
 @media (min-width: 768px) {
   .openui-main-card:not([data-immersive='true']) {
     margin: 8px 8px 8px 0;
@@ -1043,7 +689,6 @@ html:has([data-warm-blueprint]) ::selection,
     box-shadow: var(--openui-shadow-card);
   }
 }
-
 .openui-main-card[data-immersive='true'] {
   margin: 0 !important;
   border-radius: 0 !important;
@@ -1051,13 +696,10 @@ html:has([data-warm-blueprint]) ::selection,
   box-shadow: none !important;
 }
 
-/* 拖动条：空白处拖动窗口，双击最大化 / 还原由系统按 app-region 处理。 */
 [data-desktop-platform] .desktop-drag-region {
   -webkit-app-region: drag;
   app-region: drag;
 }
-
-/* 交互元素不能落在拖动区里，否则点击、输入、展开菜单都会被窗口拖动吞掉。 */
 [data-desktop-platform]
   .desktop-drag-region
   :is(
@@ -1087,7 +729,6 @@ html:has([data-warm-blueprint]) ::selection,
   app-region: no-drag;
 }
 
-/* OpenUI 卡片内嵌柔和顶栏 */
 .desktop-topbar {
   height: 52px;
   min-height: 52px;
@@ -1096,8 +737,6 @@ html:has([data-warm-blueprint]) ::selection,
   border-bottom: 1px solid var(--border);
   background: var(--openui-surface);
 }
-
-/* 移动端窄屏紧凑 48px 顶栏（确保点位图二级头 top >= 40px 契约） */
 @media (max-width: 767px) {
   .desktop-topbar {
     height: 48px;
@@ -1106,7 +745,6 @@ html:has([data-warm-blueprint]) ::selection,
   }
 }
 
-/* macOS：左侧侧栏顶部给红黄绿三点预留 38px 拖拽安全区；侧栏收起到 60px 时顶栏额外让出 28px（60+28=88px >= 78px） */
 [data-desktop-platform='darwin'] .desktop-sidebar {
   padding-top: 38px;
 }
@@ -1116,23 +754,17 @@ html:has([data-warm-blueprint]) ::selection,
 [data-desktop-platform='darwin'] .desktop-login-header {
   padding-inline-start: 78px;
 }
-
-/* Windows：右上角给最小化 / 最大化 / 关闭原生覆盖层预留 138px 安全边距 */
 [data-desktop-platform='win32'] .desktop-topbar,
 [data-desktop-platform='win32'] .desktop-login-header {
   padding-inline-end: 138px;
 }
-
-/* 3D 全屏沉浸顶部胶囊条：在桌面无边框窗口下主动避让红黄绿与右上窗口按钮 */
 [data-desktop-platform='darwin'] .twin3d-fullscreen-top {
   padding-inline-start: 84px;
 }
-
 [data-desktop-platform='win32'] .twin3d-fullscreen-top {
   padding-inline-end: 144px;
 }
 
-/* OpenUI 可拖拽 AI 分屏分隔条（拖拽期间屏蔽所有 iframe 指针事件防止吞鼠） */
 .openui-resizer {
   width: 9px;
   cursor: col-resize;
@@ -1147,8 +779,7 @@ html:has([data-warm-blueprint]) ::selection,
 .openui-resizer::before {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
+  inset-block: 0;
   left: 4px;
   width: 1px;
   background: var(--border);
@@ -1173,12 +804,10 @@ html:has([data-warm-blueprint]) ::selection,
 .openui-resizer[data-dragging='true']::after {
   opacity: 1;
 }
-
 html[data-split-dragging='true'] iframe {
   pointer-events: none !important;
 }
 
-/* OpenUI 欢迎页微点阵光晕背景 */
 .openui-welcome-dither {
   position: absolute;
   width: min(760px, 100%);
@@ -1192,7 +821,6 @@ html[data-split-dragging='true'] iframe {
   z-index: 0;
 }
 
-/* OpenUI 54px 悬浮胶囊输入框 */
 .openui-composer {
   min-height: 54px;
   border-radius: 28px;
@@ -1208,7 +836,6 @@ html[data-split-dragging='true'] iframe {
     0 10px 28px -6px light-dark(rgb(20 21 26 / 0.12), rgb(0 0 0 / 0.56));
 }
 
-/* 内容层卡片质感：纯正表面 + 轻羽阴影 + 深色顶部细微高光（内容层不加 blur） */
 [data-slot='workspace-page'] .astryx-card {
   border-radius: 18px;
   box-shadow: 0 1px 2px rgb(20 21 26 / 0.04);
@@ -1219,12 +846,10 @@ html[data-split-dragging='true'] iframe {
     0 2px 8px rgb(0 0 0 / 0.24);
 }
 
-/* 右侧 AI / 快捷操作面板：桌面宽屏内嵌主卡表面，中窄屏自动退化为悬浮抽屉 */
 [data-slot='ai-dock-panel'] {
   background: var(--openui-surface);
 }
 
-/* 登录页没有工作台外壳，页头自身就是拖动条，同样按平台留出安全边距。 */
 [data-desktop-platform] .desktop-login-header {
   height: 40px;
   padding-block: 0;
@@ -1232,14 +857,12 @@ html[data-split-dragging='true'] iframe {
   background: var(--openui-shell-well);
 }
 
-/* 产品详情抽屉从卡片顶栏下方展开，确保顶栏 AI / 命令面板入口永不被遮挡。 */
 dialog.product-detail-drawer {
   top: 3.75rem !important;
   height: calc(100dvh - 3.75rem) !important;
   max-height: calc(100dvh - 3.75rem) !important;
 }
 
-/* ⌘K 命令面板 */
 dialog.command-palette-dialog {
   margin-top: 15vh !important;
   margin-bottom: auto !important;
@@ -1254,7 +877,6 @@ dialog.command-palette-dialog {
   color: var(--popover-foreground) !important;
 }
 
-/* macOS / 无障碍降级：降低透明度 / 增强对比度 / 减少动态效果 */
 @media (prefers-reduced-transparency: reduce) {
   .liquid-glass,
   dialog.command-palette-dialog,
@@ -1277,6 +899,290 @@ dialog.command-palette-dialog {
   }
 }
 
+.apple-home-font {
+  font-family: var(--font-sans);
+}
+
+/* ============================================================================
+   画廊级无框隐形 HUD（Issue #468）：零暗盒底板、零 HUD backdrop-filter、0 SVG 滤镜
+   ============================================================================ */
+@layer components {
+  .fm-hud-halo-dark {
+    text-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.66),
+      0 0 14px rgba(0, 0, 0, 0.46);
+  }
+  .fm-hud-halo-light {
+    text-shadow:
+      0 0 1px rgba(255, 255, 255, 0.95),
+      0 1px 2px rgba(255, 255, 255, 0.9),
+      0 0 8px rgba(255, 255, 255, 0.92),
+      0 0 18px rgba(255, 255, 255, 0.8);
+  }
+
+  .fm-hud-item {
+    position: relative;
+    isolation: isolate;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    transition:
+      color 160ms ease,
+      opacity 160ms ease;
+  }
+  .fm-hud-item::before {
+    content: '';
+    position: absolute;
+    inset: -2px -3px;
+    z-index: -1;
+    border-radius: 999px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms ease;
+  }
+  .fm-hud-item::after {
+    content: '';
+    position: absolute;
+    bottom: 1px;
+    left: 50%;
+    width: min(calc(100% - 12px), 3.4em);
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(-50%) scaleX(0.2);
+    transition:
+      opacity 200ms ease,
+      transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .fm-hud-item:hover::before,
+  .fm-hud-item:focus-visible::before {
+    opacity: 1;
+  }
+  .fm-hud-item:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  .fm-hud-item:active:not(:disabled) {
+    opacity: 0.78;
+  }
+
+  .fm-hud-item-dark {
+    color: #d3cfc6;
+  }
+  .fm-hud-item-dark:hover {
+    color: #f8f3ea;
+  }
+  .fm-hud-item-dark::before {
+    background: radial-gradient(closest-side, rgba(229, 202, 155, 0.16), rgba(229, 202, 155, 0));
+  }
+  .fm-hud-item-light {
+    color: #2b2925;
+  }
+  .fm-hud-item-light:hover {
+    color: #141412;
+  }
+  .fm-hud-item-light::before {
+    background: radial-gradient(closest-side, rgba(111, 82, 43, 0.13), rgba(111, 82, 43, 0));
+  }
+
+  .fm-hud-active-dark,
+  .fm-hud-active-dark:hover {
+    color: #e5ca9b;
+    text-shadow:
+      0 0 10px rgba(229, 202, 155, 0.34),
+      0 1px 2px rgba(0, 0, 0, 0.62);
+  }
+  .fm-hud-active-dark::after,
+  .fm-hud-active-light::after {
+    opacity: 1;
+    transform: translateX(-50%) scaleX(1);
+  }
+  .fm-hud-active-dark::after {
+    background: linear-gradient(
+      90deg,
+      rgba(229, 202, 155, 0),
+      #e5ca9b 22%,
+      #e5ca9b 78%,
+      rgba(229, 202, 155, 0)
+    );
+    box-shadow: 0 0 6px rgba(229, 202, 155, 0.5);
+  }
+  .fm-hud-active-light,
+  .fm-hud-active-light:hover {
+    color: #6f522b;
+    text-shadow:
+      0 0 1px rgba(255, 255, 255, 0.95),
+      0 0 8px rgba(255, 255, 255, 0.92),
+      0 0 16px rgba(255, 255, 255, 0.8);
+  }
+  .fm-hud-active-light::after {
+    background: linear-gradient(
+      90deg,
+      rgba(111, 82, 43, 0),
+      #6f522b 22%,
+      #6f522b 78%,
+      rgba(111, 82, 43, 0)
+    );
+  }
+
+  .fm-hud-item-start::after {
+    left: 0.375rem;
+    transform: scaleX(0.2);
+    transform-origin: left center;
+  }
+  .fm-hud-item-start.fm-hud-active-dark::after,
+  .fm-hud-item-start.fm-hud-active-light::after {
+    transform: scaleX(1);
+  }
+
+  .fm-hud-cta-dark,
+  .fm-hud-cta-light {
+    position: relative;
+    border: 0;
+    text-shadow: none;
+    transition:
+      background-color 180ms ease,
+      box-shadow 220ms ease,
+      opacity 160ms ease;
+  }
+  .fm-hud-cta-dark:active:not(:disabled),
+  .fm-hud-cta-light:active:not(:disabled) {
+    opacity: 0.86;
+  }
+  .fm-hud-cta-dark {
+    color: #22190c;
+    background: linear-gradient(
+      160deg,
+      rgba(236, 214, 176, 0.82) 0%,
+      rgba(206, 176, 128, 0.74) 100%
+    );
+    box-shadow:
+      0 10px 26px -12px rgba(229, 202, 155, 0.5),
+      inset 0 1px 0 rgba(255, 248, 232, 0.42);
+  }
+  .fm-hud-cta-dark:hover {
+    background: linear-gradient(
+      160deg,
+      rgba(242, 223, 189, 0.9) 0%,
+      rgba(214, 186, 140, 0.82) 100%
+    );
+    box-shadow:
+      0 12px 30px -12px rgba(229, 202, 155, 0.62),
+      inset 0 1px 0 rgba(255, 248, 232, 0.5);
+  }
+  .fm-hud-cta-light {
+    color: #4a3418;
+    background: rgba(111, 82, 43, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  }
+  .fm-hud-cta-light:hover {
+    background: rgba(111, 82, 43, 0.18);
+  }
+
+  .fm-hud-veil-dark,
+  .fm-hud-veil-light {
+    border: 0;
+  }
+  .fm-hud-veil-dark {
+    color: #f4f1ea;
+    background: rgba(10, 11, 15, 0.5);
+    box-shadow: 0 0 28px 14px rgba(10, 11, 15, 0.5);
+  }
+  .fm-hud-veil-light {
+    color: #18181b;
+    background: rgba(250, 249, 246, 0.66);
+    box-shadow: 0 0 26px 12px rgba(250, 249, 246, 0.66);
+  }
+
+  .fm-hud-thread {
+    position: relative;
+    height: 1px;
+    overflow: hidden;
+  }
+  .fm-hud-thread-dark {
+    background: rgba(229, 202, 155, 0.16);
+  }
+  .fm-hud-thread-light {
+    background: rgba(111, 82, 43, 0.16);
+  }
+  .fm-hud-thread-fill {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    transform-origin: left center;
+    transition: transform 240ms linear;
+  }
+  .fm-hud-thread-dark .fm-hud-thread-fill {
+    background: linear-gradient(90deg, rgba(229, 202, 155, 0.35), #e5ca9b);
+    box-shadow: 0 0 6px rgba(229, 202, 155, 0.55);
+  }
+  .fm-hud-thread-light .fm-hud-thread-fill {
+    background: linear-gradient(90deg, rgba(111, 82, 43, 0.35), #6f522b);
+  }
+  .fm-hud-thread-flowing .fm-hud-thread-fill::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 28%;
+    background: linear-gradient(
+      90deg,
+      rgba(255, 248, 232, 0),
+      rgba(255, 248, 232, 0.85),
+      rgba(255, 248, 232, 0)
+    );
+    animation: fm-hud-thread-flow 1.8s linear infinite;
+  }
+  @keyframes fm-hud-thread-flow {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(360%);
+    }
+  }
+
+  .fm-liquid-glass-badge-champagne {
+    color: #f5dfb8;
+    border: 1px solid rgba(223, 194, 147, 0.32);
+    background: linear-gradient(
+      155deg,
+      rgba(223, 194, 147, 0.16) 0%,
+      rgba(223, 194, 147, 0.07) 55%,
+      rgba(20, 22, 28, 0.4) 100%
+    );
+    box-shadow: inset 0 1px 0 rgba(255, 245, 224, 0.28);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  [data-slot='workspace-page'] > :not(.full-bleed-page):not(.project-header),
+  [class*='animate-'],
+  .fm-hud-thread-flowing .fm-hud-thread-fill::after {
+    animation: none !important;
+  }
+  .fm-hud-item,
+  .fm-hud-item::before,
+  .fm-hud-item::after,
+  .fm-hud-cta-dark,
+  .fm-hud-cta-light,
+  .fm-hud-thread-fill {
+    transition: none;
+  }
+  .fm-hud-thread-flowing .fm-hud-thread-fill::after {
+    opacity: 0;
+  }
+}
+
 @media (prefers-contrast: more) {
   :root {
     --border: rgb(20 21 26 / 0.2);
@@ -1294,349 +1200,17 @@ dialog.command-palette-dialog {
     backdrop-filter: none !important;
     background-color: var(--popover) !important;
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-slot='workspace-page'] > :not(.full-bleed-page):not(.project-header),
-  [data-animate],
-  [class*='animate-'] {
-    animation: none !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
-/* 官网首页字体栈（HarmonyOS Sans SC 置顶，避免中文字体回退宋体） */
-.apple-home-font {
-  font-family:
-    'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', sans-serif;
-}
-
-/* ============================================================================
-   画廊级无框隐形 HUD（Issue #468，取代 #449 / #458 胶囊液体玻璃外框）
-   - 常态：零边框、零暗盒底板，文字与纤细图标直接悬浮于 3D 画布边缘，靠微弱文字光晕保证暗夜 / 日间均锐利可读；
-   - 激活态：香槟金发丝下划线 + 极微弱暖光（暗夜 #E5CA9B / 日间 #6F522B），绝不使用厚边框胶囊；
-   - 悬停态：浮现极克制的轻透微晕，移走即恢复通透；
-   - 全页 0 个 HUD backdrop-filter 合成层、0 SVG 滤镜，60fps WebGL 舞台零回读；
-   - 注意：如需 backdrop-filter，`-webkit-backdrop-filter` 必须写在标准属性之前（见 #449 生产压缩剥离教训）。
-   ============================================================================ */
-@layer components {
-  /* 侧栏 / 浮层根节点挂载：文字光晕随 text-shadow 继承到全部后代 */
-  .fm-hud-halo-dark {
-    text-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.66),
-      0 0 14px rgba(0, 0, 0, 0.46);
-  }
-
-  .fm-hud-halo-light {
-    text-shadow:
-      0 0 1px rgba(255, 255, 255, 0.95),
-      0 1px 2px rgba(255, 255, 255, 0.9),
-      0 0 8px rgba(255, 255, 255, 0.92),
-      0 0 18px rgba(255, 255, 255, 0.8);
-  }
-
-  /* 无框隐形交互件基座：::before 悬停微晕、::after 激活发丝下划线 */
-  .fm-hud-item {
-    position: relative;
-    isolation: isolate;
-    border: 0;
-    background: transparent;
-    cursor: pointer;
-    transition:
-      color 160ms ease,
-      opacity 160ms ease;
-  }
-
-  .fm-hud-item::before {
-    content: '';
-    position: absolute;
-    inset: -2px -3px;
-    z-index: -1;
-    border-radius: 999px;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 200ms ease;
-  }
-
-  .fm-hud-item::after {
-    content: '';
-    position: absolute;
-    bottom: 1px;
-    left: 50%;
-    width: min(calc(100% - 12px), 3.4em);
-    height: 1px;
-    opacity: 0;
-    pointer-events: none;
-    transform: translateX(-50%) scaleX(0.2);
-    transition:
-      opacity 200ms ease,
-      transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .fm-hud-item:hover::before,
-  .fm-hud-item:focus-visible::before {
-    opacity: 1;
-  }
-
-  .fm-hud-item:focus-visible {
-    outline: 1px solid currentColor;
-    outline-offset: 2px;
-    border-radius: 6px;
-  }
-
-  .fm-hud-item:active:not(:disabled) {
-    opacity: 0.78;
-  }
-
-  .fm-hud-item-dark {
-    color: #d3cfc6;
-  }
-
-  .fm-hud-item-dark:hover {
-    color: #f8f3ea;
-  }
-
-  .fm-hud-item-dark::before {
-    background: radial-gradient(closest-side, rgba(229, 202, 155, 0.16), rgba(229, 202, 155, 0));
-  }
-
-  .fm-hud-item-light {
-    color: #2b2925;
-  }
-
-  .fm-hud-item-light:hover {
-    color: #141412;
-  }
-
-  .fm-hud-item-light::before {
-    background: radial-gradient(closest-side, rgba(111, 82, 43, 0.13), rgba(111, 82, 43, 0));
-  }
-
-  /* 激活态：香槟金发丝下划线（暗夜 #E5CA9B / 日间深古铜 #6F522B） */
-  .fm-hud-active-dark,
-  .fm-hud-active-dark:hover {
-    color: #e5ca9b;
-    text-shadow:
-      0 0 10px rgba(229, 202, 155, 0.34),
-      0 1px 2px rgba(0, 0, 0, 0.62);
-  }
-
-  .fm-hud-active-dark::after {
-    opacity: 1;
-    transform: translateX(-50%) scaleX(1);
-    background: linear-gradient(
-      90deg,
-      rgba(229, 202, 155, 0),
-      #e5ca9b 22%,
-      #e5ca9b 78%,
-      rgba(229, 202, 155, 0)
-    );
-    box-shadow: 0 0 6px rgba(229, 202, 155, 0.5);
-  }
-
-  .fm-hud-active-light,
-  .fm-hud-active-light:hover {
-    color: #6f522b;
-    text-shadow:
-      0 0 1px rgba(255, 255, 255, 0.95),
-      0 0 8px rgba(255, 255, 255, 0.92),
-      0 0 16px rgba(255, 255, 255, 0.8);
-  }
-
-  .fm-hud-active-light::after {
-    opacity: 1;
-    transform: translateX(-50%) scaleX(1);
-    background: linear-gradient(
-      90deg,
-      rgba(111, 82, 43, 0),
-      #6f522b 22%,
-      #6f522b 78%,
-      rgba(111, 82, 43, 0)
-    );
-  }
-
-  /* 左对齐列表项（剧本 / 场景）：发丝下划线从文字起点展开 */
-  .fm-hud-item-start::after {
-    left: 0.375rem;
-    transform: scaleX(0.2);
-    transform-origin: left center;
-  }
-
-  .fm-hud-item-start.fm-hud-active-dark::after,
-  .fm-hud-item-start.fm-hud-active-light::after {
-    transform: scaleX(1);
-  }
-
-  /* 主行动按钮：高定柔和磨砂香槟（暗夜柔亮不刺眼）/ 暖象牙古铜轻按钮（日间沉稳克制），零硬边框 */
-  .fm-hud-cta-dark,
-  .fm-hud-cta-light {
-    position: relative;
-    border: 0;
-    text-shadow: none;
-    transition:
-      background-color 180ms ease,
-      box-shadow 220ms ease,
-      opacity 160ms ease;
-  }
-
-  .fm-hud-cta-dark:active:not(:disabled),
-  .fm-hud-cta-light:active:not(:disabled) {
-    opacity: 0.86;
-  }
-
-  .fm-hud-cta-dark {
-    color: #22190c;
-    background: linear-gradient(
-      160deg,
-      rgba(236, 214, 176, 0.82) 0%,
-      rgba(206, 176, 128, 0.74) 100%
-    );
-    box-shadow:
-      0 10px 26px -12px rgba(229, 202, 155, 0.5),
-      inset 0 1px 0 rgba(255, 248, 232, 0.42);
-  }
-
-  .fm-hud-cta-dark:hover {
-    background: linear-gradient(
-      160deg,
-      rgba(242, 223, 189, 0.9) 0%,
-      rgba(214, 186, 140, 0.82) 100%
-    );
-    box-shadow:
-      0 12px 30px -12px rgba(229, 202, 155, 0.62),
-      inset 0 1px 0 rgba(255, 248, 232, 0.5);
-  }
-
-  .fm-hud-cta-light {
-    color: #4a3418;
-    background: rgba(111, 82, 43, 0.12);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  }
-
-  .fm-hud-cta-light:hover {
-    background: rgba(111, 82, 43, 0.18);
-  }
-
-  /* 顶部灵动演播条 / 动作提示 / 点位卡 / 手机控制台：零边框柔边暗影池（无 backdrop-filter 合成层） */
-  .fm-hud-veil-dark {
-    color: #f4f1ea;
-    border: 0;
-    background: rgba(10, 11, 15, 0.5);
-    box-shadow: 0 0 28px 14px rgba(10, 11, 15, 0.5);
-  }
-
-  .fm-hud-veil-light {
-    color: #18181b;
-    border: 0;
-    background: rgba(250, 249, 246, 0.66);
-    box-shadow: 0 0 26px 12px rgba(250, 249, 246, 0.66);
-  }
-
-  /* 大字无框流程指示器：1px 香槟金进度丝线（transform 驱动，纯合成层零回流） */
-  .fm-hud-thread {
-    position: relative;
-    height: 1px;
-    overflow: hidden;
-  }
-
-  .fm-hud-thread-dark {
-    background: rgba(229, 202, 155, 0.16);
-  }
-
-  .fm-hud-thread-light {
-    background: rgba(111, 82, 43, 0.16);
-  }
-
-  .fm-hud-thread-fill {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    transform-origin: left center;
-    transition: transform 240ms linear;
-  }
-
-  .fm-hud-thread-dark .fm-hud-thread-fill {
-    background: linear-gradient(90deg, rgba(229, 202, 155, 0.35), #e5ca9b);
-    box-shadow: 0 0 6px rgba(229, 202, 155, 0.55);
-  }
-
-  .fm-hud-thread-light .fm-hud-thread-fill {
-    background: linear-gradient(90deg, rgba(111, 82, 43, 0.35), #6f522b);
-  }
-
-  /* 仅自动演进期间流光（纯 transform 合成动画，暂停即停） */
-  .fm-hud-thread-flowing .fm-hud-thread-fill::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 28%;
-    background: linear-gradient(
-      90deg,
-      rgba(255, 248, 232, 0),
-      rgba(255, 248, 232, 0.85),
-      rgba(255, 248, 232, 0)
-    );
-    animation: fm-hud-thread-flow 1.8s linear infinite;
-  }
-
-  @keyframes fm-hud-thread-flow {
-    from {
-      transform: translateX(-100%);
-    }
-
-    to {
-      transform: translateX(360%);
-    }
-  }
-
-  /* 全屏品牌加载幕布户型徽标（幕布为实色底，不叠加于 3D 画面之上） */
-  .fm-liquid-glass-badge-champagne {
-    color: #f5dfb8;
-    border: 1px solid rgba(223, 194, 147, 0.32);
-    background: linear-gradient(
-      155deg,
-      rgba(223, 194, 147, 0.16) 0%,
-      rgba(223, 194, 147, 0.07) 55%,
-      rgba(20, 22, 28, 0.4) 100%
-    );
-    box-shadow: inset 0 1px 0 rgba(255, 245, 224, 0.28);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fm-hud-item,
-  .fm-hud-item::before,
-  .fm-hud-item::after,
-  .fm-hud-cta-dark,
-  .fm-hud-cta-light,
-  .fm-hud-thread-fill {
-    transition: none;
-  }
-
-  .fm-hud-thread-flowing .fm-hud-thread-fill::after {
-    animation: none;
-    opacity: 0;
-  }
-}
-
-@media (prefers-contrast: more) {
   .fm-hud-item-dark,
   .fm-hud-item-dark:hover {
     color: #ffffff;
   }
-
   .fm-hud-item-light,
   .fm-hud-item-light:hover {
     color: #000000;
   }
-
   .fm-hud-veil-dark {
     background: rgba(10, 11, 15, 0.9);
   }
-
   .fm-hud-veil-light {
     background: rgba(255, 255, 255, 0.95);
   }
