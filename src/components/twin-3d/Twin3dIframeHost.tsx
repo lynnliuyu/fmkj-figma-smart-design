@@ -11,6 +11,7 @@ import {
 } from 'react'
 
 import { generateProjectAutomationScripts } from '@/lib/project-automation-scripts'
+import { detectProjectHasGarage } from '@/lib/twin3d-standard-scenes'
 import {
   buildTwin3dIframeSrc,
   EEVEE_TWIN3D_PROTOCOL_VERSION,
@@ -105,7 +106,7 @@ export const Twin3dIframeHost = forwardRef<
     initialViewMode = '3d',
     initialTheme,
     interactive = false,
-    automation = false,
+    automation,
     intro,
     className,
     iframeClassName,
@@ -129,9 +130,12 @@ export const Twin3dIframeHost = forwardRef<
   const payloadDigestRef = useRef<string | null>(payloadDigest)
   const sentInitKeyRef = useRef<string | null>(null)
   const [readyProjectKey, setReadyProjectKey] = useState<string | null>(null)
+  const enableStandardBar = mode !== 'hero' && Boolean(payload)
+  const enableAutomation = (automation ?? mode !== 'hero') && Boolean(payload)
+  const hasGarage = useMemo(() => detectProjectHasGarage(payload), [payload])
   const scripts = useMemo(
-    () => (automation && payload ? generateProjectAutomationScripts(payload) : []),
-    [automation, payload],
+    () => (enableAutomation && payload ? generateProjectAutomationScripts(payload) : []),
+    [enableAutomation, payload],
   )
   const initialViewModeRef = useRef(initialViewMode)
   const modeRef = useRef(mode)
@@ -228,6 +232,30 @@ export const Twin3dIframeHost = forwardRef<
     [postToTwin],
   )
 
+  const setViewMode = useCallback(
+    (viewMode: '2d' | '3d', animate = true, durationSec?: number) => {
+      postToTwin({
+        protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+        kind: 'eevee:set_view_mode',
+        viewMode,
+        animate,
+        ...(durationSec !== undefined ? { durationSec } : {}),
+      })
+    },
+    [postToTwin],
+  )
+
+  const setScene = useCallback(
+    (sceneId: Twin3dSceneId) => {
+      postToTwin({
+        protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+        kind: 'eevee:set_scene',
+        sceneId,
+      })
+    },
+    [postToTwin],
+  )
+
   useImperativeHandle(
     ref,
     () => ({
@@ -239,15 +267,7 @@ export const Twin3dIframeHost = forwardRef<
           focus,
         })
       },
-      setViewMode: (viewMode, animate = true, durationSec) => {
-        postToTwin({
-          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
-          kind: 'eevee:set_view_mode',
-          viewMode,
-          animate,
-          ...(durationSec !== undefined ? { durationSec } : {}),
-        })
-      },
+      setViewMode,
       setWifiCoverage: (visible) => {
         postToTwin({
           protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
@@ -287,13 +307,7 @@ export const Twin3dIframeHost = forwardRef<
           ...(turnOnAllZones !== undefined ? { turnOnAllZones } : {}),
         })
       },
-      setScene: (sceneId) => {
-        postToTwin({
-          protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
-          kind: 'eevee:set_scene',
-          sceneId,
-        })
-      },
+      setScene,
       setHeroProgress: (progress) => {
         const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0))
         postToTwin({
@@ -368,7 +382,7 @@ export const Twin3dIframeHost = forwardRef<
       },
       isReady: () => readyRef.current,
     }),
-    [postToTwin, sendCommands],
+    [postToTwin, sendCommands, setScene, setViewMode],
   )
 
   const sendInitOnce = useCallback(() => {
@@ -498,7 +512,7 @@ export const Twin3dIframeHost = forwardRef<
       data-ready={ready ? 'true' : 'false'}
       className={cn(
         'relative w-full overflow-hidden rounded-xl border border-border bg-muted/20',
-        scripts.length > 0 && 'flex flex-col',
+        enableStandardBar && 'flex flex-col',
         className,
       )}
     >
@@ -510,7 +524,7 @@ export const Twin3dIframeHost = forwardRef<
           className={cn(
             'block h-[560px] w-full border-0 lg:h-[680px]',
             iframeClassName,
-            scripts.length > 0 && mode === 'design' && 'min-h-0 flex-1',
+            enableStandardBar && mode === 'design' && 'min-h-0 flex-1',
           )}
           allow="fullscreen"
         />
@@ -524,11 +538,15 @@ export const Twin3dIframeHost = forwardRef<
           正在准备 3D 空间视口…
         </div>
       )}
-      {payloadDigest && scripts.length > 0 && (
+      {payloadDigest && enableStandardBar && (
         <ProjectAutomationPlayer
           key={payloadDigest}
           scripts={scripts}
+          hasGarage={hasGarage}
+          readOnly={mode === 'share'}
           ready={readyProjectKey === `${mode}:${payloadDigest}`}
+          setScene={setScene}
+          setViewMode={setViewMode}
           sendCommands={sendCommands}
         />
       )}
