@@ -184,6 +184,98 @@ describe('添加 / 更换产品时复制短名', () => {
     })
   })
 
+  it('新增「待查价」在售商品自动标为待定价，绝不按 ¥0.00 计入已定价合计；手填正价后正常计价，正价改 0 保留赠品', async () => {
+    const pendingCatalog = product({
+      id: 'prod-pending',
+      name: '领普智能开关 T2',
+      shortName: '领普 T2',
+      sku: 'LINPTECH-OFFICIAL-T2',
+      price: 0,
+      marketPrice: null,
+      status: 'active',
+    })
+    const positiveCatalog = product({
+      id: 'prod-paid',
+      name: '易来 T3 筒灯',
+      shortName: '易来 T3',
+      sku: 'YL-T3',
+      price: 129,
+      status: 'active',
+    })
+
+    // newQuoteLine / swapQuoteLine 自动把无正价在售商品标为 pendingPrice: true
+    const addedPending = newQuoteLine(pendingCatalog)
+    expect(addedPending).toMatchObject({
+      product: 'prod-pending',
+      price: 0,
+      pendingPrice: true,
+    })
+    const swappedToPending = swapQuoteLine(newQuoteLine(positiveCatalog), pendingCatalog)
+    expect(swappedToPending).toMatchObject({
+      product: 'prod-pending',
+      price: 0,
+      pendingPrice: true,
+    })
+
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-catalog-pending',
+          title: '含待查价商品报价',
+          status: 'draft',
+          discount: 0,
+          notes: '',
+          items: [
+            { ...newQuoteLine(positiveCatalog), key: 'k-paid', price: 129, quantity: 1 },
+            {
+              ...newQuoteLine(positiveCatalog),
+              key: 'k-gift',
+              name: '正价赠品灯',
+              shortName: '',
+              price: 0,
+              quantity: 1,
+            },
+            { ...addedPending, key: 'k-pending', quantity: 2 },
+          ],
+          fees: [],
+        }}
+        project={{ id: 'p-1', name: '示例项目', customerName: '' }}
+        products={[positiveCatalog, pendingCatalog]}
+        readOnly={false}
+      />,
+    )
+
+    // 1. 待查价商品归入「待定价」区，不进入已定价 tbody，不出现 ¥0.00
+    const pendingSection = container.querySelector('section[aria-label="待定价"]')
+    expect(pendingSection?.textContent).toContain('领普智能开关 T2')
+    expect(pendingSection?.textContent).toContain('LINPTECH-OFFICIAL-T2')
+    expect(pendingSection?.textContent).not.toContain('¥0.00')
+    // 2. 正价商品改 0 仍在 tbody 显示真实 0 元赠品
+    expect(container.querySelector('tbody')?.textContent).toContain('正价赠品灯')
+    expect(container.querySelector('tbody')?.textContent).toContain('¥0.00')
+    expect(container.querySelector('tfoot')?.textContent).toContain('¥129.00')
+
+    // 3. 在待定价区为待查价商品手填有效正价 199 并失焦 → 正常按 199 × 2 = 398 计入已定价合计（129 + 398 = 527）
+    const pendingPriceInput = pendingSection?.querySelector(
+      'input[aria-label="领普智能开关 T2 单价"]',
+    ) as HTMLInputElement | null
+    expect(pendingPriceInput).not.toBeNull()
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      pendingPriceInput!.focus()
+      setter?.call(pendingPriceInput!, '199')
+      pendingPriceInput!.dispatchEvent(new Event('input', { bubbles: true }))
+      pendingPriceInput!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await act(async () => {
+      pendingPriceInput!.blur()
+    })
+    expect(container.querySelector('section[aria-label="待定价"]')).toBeNull()
+    expect(container.querySelector('tbody')?.textContent).toContain('领普 T2')
+    expect(container.querySelector('tbody')?.textContent).toContain('¥398.00')
+    expect(container.querySelector('tfoot')?.textContent).toContain('¥527.00')
+  })
+
   it('换型号时短名、名称、型号和单价一起换成新产品，数量不变', () => {
     const before = newQuoteLine(product({ id: 'prod-old', shortName: '旧短名' }))
     before.quantity = 3
@@ -208,7 +300,8 @@ it.each([0, 345])('将待定价行单列并排除存储单价 %i，保留零元�
   const pendingName = '已删除产品（OLD-1）'
   const paid = newQuoteLine(product({ price: 129 }))
   const gift = {
-    ...newQuoteLine(product({ id: 'gift', name: '配套赠品', price: 0 })),
+    ...newQuoteLine(product({ id: 'gift', name: '配套赠品', price: 129 })),
+    price: 0,
     product: null,
   }
   const pending = {

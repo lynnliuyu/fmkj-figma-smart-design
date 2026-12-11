@@ -25,9 +25,10 @@ import type { User } from '@/payload-types'
 import {
   buildWallMask,
   downloadImage,
+  getStyleTransferFallbackImageModel,
+  getStyleTransferImageModel,
   normalizeFloorplanEditSource,
   STYLE_TRANSFER_BASE_URL,
-  STYLE_TRANSFER_IMAGE_MODEL,
 } from '@/plugins/ai-copilot/style-transfer'
 
 export {
@@ -119,6 +120,38 @@ async function portraitContentOnSheet(image: Buffer, width: number, height: numb
   return { image: portrait, crop, page, target }
 }
 
+const STANDARDIZE_TOTAL_TIMEOUT_MS = 280_000
+const STANDARDIZE_MAX_RETRIES = 2
+
+type ImageEditAttempt = {
+  model: string
+  includeMask: boolean
+}
+
+function isRetryableHttpStatus(status: number): boolean {
+  return status === 400 || status === 429 || status >= 500
+}
+
+function nextImageEditAttempt(
+  current: ImageEditAttempt,
+  status: number,
+  fallbackModel: string,
+  usedFallbackModel: boolean,
+): { attempt: ImageEditAttempt; switchedToFallback: boolean } | null {
+  if (!isRetryableHttpStatus(status)) return null
+  // 400 优先降级去掉 mask 重试同模型；再次 400 或遇 429/5xx 切换到备用模型再试一次
+  if (status === 400 && current.includeMask) {
+    return { attempt: { model: current.model, includeMask: false }, switchedToFallback: false }
+  }
+  if (!usedFallbackModel && fallbackModel && fallbackModel !== current.model) {
+    return {
+      attempt: { model: fallbackModel, includeMask: status === 400 ? false : current.includeMask },
+      switchedToFallback: true,
+    }
+  }
+  return null
+}
+
 export async function runStandardizeFloorplanImageEdit(opts: {
   sourceBuffer: Buffer
   targetWidth: number
@@ -143,38 +176,82 @@ export async function runStandardizeFloorplanImageEdit(opts: {
   )
   const source = portrait?.image ?? normalized.image
   const wallMask = await buildWallMask(source)
-
-  const form = new FormData()
-  form.append('model', STYLE_TRANSFER_IMAGE_MODEL)
-  form.append('prompt', STANDARDIZE_FLOORPLAN_PROMPT)
-  form.append('size', portrait ? '1024*1536' : normalized.size)
-  form.append(
-    'image[]',
-    new Blob([new Uint8Array(source)], { type: 'image/png' }),
-    'source-plan.png',
-  )
-  form.append('mask', new Blob([new Uint8Array(wallMask)], { type: 'image/png' }), 'wall-mask.png')
-
+  const requestSize = portrait ? '1024x1536' : normalized.size
+  const primaryModel = getStyleTransferImageModel()
+  const fallbackModel = getStyleTransferFallbackImageModel()
   const fetchImpl = opts.fetchFn ?? fetch
-  let res: Response
-  try {
-    res = await fetchImpl(`${STYLE_TRANSFER_BASE_URL}/images/edits`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}` },
-      body: form,
-      signal: AbortSignal.timeout(300_000),
-    })
-  } catch {
-    console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
-    throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+
+  const buildForm = (attempt: ImageEditAttempt) => {
+    const form = new FormData()
+    form.append('model', attempt.model)
+    form.append('prompt', STANDARDIZE_FLOORPLAN_PROMPT)
+    form.append('size', requestSize)
+    form.append(
+      'image[]',
+      new Blob([new Uint8Array(source)], { type: 'image/png' }),
+      'source-plan.png',
+    )
+    if (attempt.includeMask) {
+      form.append(
+        'mask',
+        new Blob([new Uint8Array(wallMask)], { type: 'image/png' }),
+        'wall-mask.png',
+      )
+    }
+    return form
   }
 
-  if (!res.ok) {
-    void res.body?.cancel().catch(() => undefined)
-    console.warn('[floorplan-standardize] 上游生图失败', {
-      code: 'UPSTREAM_HTTP_ERROR',
-      status: res.status,
-    })
+  let attempt: ImageEditAttempt = { model: primaryModel, includeMask: true }
+  let usedFallbackModel = false
+  let res: Response | null = null
+  let succeededModel = primaryModel
+
+  for (let round = 0; round <= STANDARDIZE_MAX_RETRIES; round++) {
+    const remainingMs = STANDARDIZE_TOTAL_TIMEOUT_MS - (Date.now() - startedAt)
+    if (remainingMs <= 0) {
+      console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+      throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+    }
+
+    let currentRes: Response
+    try {
+      currentRes = await fetchImpl(`${STYLE_TRANSFER_BASE_URL}/images/edits`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}` },
+        body: buildForm(attempt),
+        signal: AbortSignal.timeout(remainingMs),
+      })
+    } catch {
+      console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+      throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+    }
+
+    if (currentRes.ok) {
+      res = currentRes
+      succeededModel = attempt.model
+      break
+    }
+
+    // 严格遵守 #422 脱敏铁律：不读取也不透传任何上游响应体
+    void currentRes.body?.cancel().catch(() => undefined)
+
+    const next =
+      round < STANDARDIZE_MAX_RETRIES
+        ? nextImageEditAttempt(attempt, currentRes.status, fallbackModel, usedFallbackModel)
+        : null
+    if (!next) {
+      console.warn('[floorplan-standardize] 上游生图失败', {
+        code: 'UPSTREAM_HTTP_ERROR',
+        status: currentRes.status,
+      })
+      throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_HTTP_ERROR')
+    }
+    if (next.switchedToFallback) usedFallbackModel = true
+    attempt = next.attempt
+  }
+
+  if (!res) {
+    console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_HTTP_ERROR' })
     throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_HTTP_ERROR')
   }
 
@@ -225,7 +302,7 @@ export async function runStandardizeFloorplanImageEdit(opts: {
   )
   return {
     buffer: aligned,
-    model: STYLE_TRANSFER_IMAGE_MODEL,
+    model: succeededModel,
     durationMs: Date.now() - startedAt,
   }
 }

@@ -35,6 +35,7 @@ import {
   type DeviceType,
 } from '@/lib/device-types'
 import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
+import { PRICE_PENDING_LABEL } from '@/lib/product-display'
 import { cn } from '@/lib/utils'
 
 export type PointProduct = {
@@ -90,7 +91,7 @@ export function ProductLine({ product, hint }: { product: PointProduct; hint?: s
       />
       <span className="min-w-0 truncate">{product.name}</span>
       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-        {yuan(product.price)}
+        {product.price > 0 ? yuan(product.price) : PRICE_PENDING_LABEL}
       </span>
       {hint ? <span className="shrink-0 text-xs text-muted-foreground">{hint}</span> : null}
     </span>

@@ -181,11 +181,15 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     state.currentUser = null
     delete process.env.FLOORPLAN_STANDARDIZE_CREDITS
     delete process.env.AI_APIKEY_FAN_KEY
+    delete process.env.AI_APIKEY_FAN_IMAGE_MODEL
+    delete process.env.AI_APIKEY_FAN_IMAGE_FALLBACK_MODEL
   })
 
   afterEach(() => {
     delete process.env.FLOORPLAN_STANDARDIZE_CREDITS
     delete process.env.AI_APIKEY_FAN_KEY
+    delete process.env.AI_APIKEY_FAN_IMAGE_MODEL
+    delete process.env.AI_APIKEY_FAN_IMAGE_FALLBACK_MODEL
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -217,46 +221,53 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
   })
 
   it.each([
-    { width: 180, height: 240, size: '1024*1536' },
-    { width: 240, height: 180, size: '1536*1024' },
-  ])('按原图方向请求 $size，细文字、尺寸线与车轮廓仍可编辑', async ({ width, height, size }) => {
-    vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
-    const png = await sharp(
-      Buffer.from(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+    { width: 180, height: 240, size: '1024x1536' },
+    { width: 240, height: 180, size: '1536x1024' },
+  ])(
+    '按原图方向请求标准尺寸 $size，细文字、尺寸线与车轮廓仍可编辑',
+    async ({ width, height, size }) => {
+      vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
+      const png = await sharp(
+        Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
         <rect width="100%" height="100%" fill="white"/>
         <path d="M30 50V140H135" stroke="#222" stroke-width="12" fill="none"/>
         <path d="M20 15H150 M40 110h20v20H40z M130 155v12m0-6h6" stroke="black" fill="none" stroke-width="1"/>
         <path d="M84 40h32v60H84z" stroke="black" fill="none" stroke-width="2"/>
         <path d="M96 40h8v60h-8z" fill="black"/>
       </svg>`,
-      ),
-    )
-      .png()
-      .toBuffer()
-    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json({
-        data: [{ b64_json: png.toString('base64') }],
-      }),
-    )
-    await runStandardizeFloorplanImageEdit({
-      sourceBuffer: png,
-      targetWidth: width,
-      targetHeight: height,
-      fetchFn,
-    })
-    const form = fetchFn.mock.calls[0][1]?.body as FormData
-    expect(form.get('size')).toBe(size)
-    const mask = form.get('mask') as Blob
-    const { data, info } = await sharp(Buffer.from(await mask.arrayBuffer()))
-      .raw()
-      .toBuffer({ resolveWithObject: true })
-    const alpha = (x: number, y: number) => data[(y * info.width + x) * 4 + 3]
-    expect([info.width, info.height]).toEqual([width, height])
-    expect([alpha(30, 80), alpha(80, 15), alpha(40, 118), alpha(130, 155), alpha(100, 70)]).toEqual(
-      [255, 0, 0, 0, 0],
-    )
-  })
+        ),
+      )
+        .png()
+        .toBuffer()
+      const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          data: [{ b64_json: png.toString('base64') }],
+        }),
+      )
+      await runStandardizeFloorplanImageEdit({
+        sourceBuffer: png,
+        targetWidth: width,
+        targetHeight: height,
+        fetchFn,
+      })
+      const form = fetchFn.mock.calls[0][1]?.body as FormData
+      expect(form.get('size')).toBe(size)
+      const mask = form.get('mask') as Blob
+      const { data, info } = await sharp(Buffer.from(await mask.arrayBuffer()))
+        .raw()
+        .toBuffer({ resolveWithObject: true })
+      const alpha = (x: number, y: number) => data[(y * info.width + x) * 4 + 3]
+      expect([info.width, info.height]).toEqual([width, height])
+      expect([
+        alpha(30, 80),
+        alpha(80, 15),
+        alpha(40, 118),
+        alpha(130, 155),
+        alpha(100, 70),
+      ]).toEqual([255, 0, 0, 0, 0])
+    },
+  )
 
   it('横版上传图纸中的竖向内容以竖版编辑，并回放到原点位坐标', async () => {
     vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
@@ -269,7 +280,7 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
       .toBuffer()
     const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
       const form = init?.body as FormData
-      expect(form.get('size')).toBe('1024*1536')
+      expect(form.get('size')).toBe('1024x1536')
       const source = Buffer.from(await (form.get('image[]') as Blob).arrayBuffer())
       expect(await sharp(source).metadata()).toMatchObject({ width: 1024, height: 1536 })
       return Response.json({ data: [{ b64_json: source.toString('base64') }] })
@@ -386,55 +397,144 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     expect(state.ledger).toHaveLength(0)
   })
 
-  it.each([
-    { status: 401, code: 'UPSTREAM_HTTP_ERROR' },
-    { status: 500, code: 'UPSTREAM_HTTP_ERROR' },
-    { status: undefined, code: 'UPSTREAM_TIMEOUT' },
-  ])('脱敏上游失败 ($status, $code) 并退款', async ({ status, code }) => {
-    process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
-    const user = makeUser()
-    state.projects.set('p-upstream', {
-      id: 'p-upstream',
-      name: '规范项目',
-      status: 'active',
-      owner: user.id,
-      collaborators: [],
-      pointMap: makeScene(),
-    })
-    const upstream = vi.fn(async () => {
-      if (status === undefined) throw new TypeError(`传输失败：${upstreamCanary}`)
-      return new Response(upstreamCanary, { status })
-    })
-    vi.stubGlobal('fetch', upstream)
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const buffer = await makePngBuffer(240, 160)
+  it('上游返回 400 时先降级去掉 mask 重试；若再次 400 则切备用模型 gpt-image-2.6-flare 成功', async () => {
+    vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
+    const png = await makePngBuffer(240, 180, true)
 
-    const response = await standardizeProjectFloorplan({
-      projectId: 'p-upstream',
-      user,
-      deps: { loadImage: async () => ({ buffer, sourceWidth: 240, sourceHeight: 160 }) },
+    // 场景 A：首轮 400 → 第二轮不带 mask 成功
+    const callsA: Array<{ model: string; size: string; hasMask: boolean }> = []
+    const fetchNoMaskOk = vi.fn<typeof fetch>(async (_input, init) => {
+      const form = init?.body as FormData
+      callsA.push({
+        model: String(form.get('model')),
+        size: String(form.get('size')),
+        hasMask: form.get('mask') !== null,
+      })
+      if (callsA.length === 1) return new Response(upstreamCanary, { status: 400 })
+      return Response.json({ data: [{ b64_json: png.toString('base64') }] })
     })
+    const resA = await runStandardizeFloorplanImageEdit({
+      sourceBuffer: png,
+      targetWidth: 240,
+      targetHeight: 180,
+      fetchFn: fetchNoMaskOk,
+    })
+    expect(callsA).toEqual([
+      { model: 'gpt-image-2.5-flare', size: '1536x1024', hasMask: true },
+      { model: 'gpt-image-2.5-flare', size: '1536x1024', hasMask: false },
+    ])
+    expect(resA.model).toBe('gpt-image-2.5-flare')
 
-    expect(upstream).toHaveBeenCalledOnce()
-    expect(response).toEqual({
-      status: 502,
-      body: {
-        ok: false,
-        code,
-        error: '规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
-        refunded: true,
-        refundedCredits: 2,
-      },
+    // 场景 B：首轮 400 + 去 mask 仍 400 → 切备用模型 gpt-image-2.6-flare（不带 mask）成功
+    const callsB: Array<{ model: string; size: string; hasMask: boolean }> = []
+    const fetchFallbackOk = vi.fn<typeof fetch>(async (_input, init) => {
+      const form = init?.body as FormData
+      callsB.push({
+        model: String(form.get('model')),
+        size: String(form.get('size')),
+        hasMask: form.get('mask') !== null,
+      })
+      if (callsB.length <= 2) return new Response(upstreamCanary, { status: 400 })
+      return Response.json({ data: [{ b64_json: png.toString('base64') }] })
     })
-    expect(warn).toHaveBeenCalledExactlyOnceWith(
-      '[floorplan-standardize] 上游生图失败',
-      status === undefined ? { code } : { code, status },
-    )
-    expect(error).not.toHaveBeenCalled()
-    expect(state.balance).toBe(20)
-    expect(state.ledger.map(({ delta }) => delta)).toEqual([-2, 2])
+    const resB = await runStandardizeFloorplanImageEdit({
+      sourceBuffer: png,
+      targetWidth: 240,
+      targetHeight: 180,
+      fetchFn: fetchFallbackOk,
+    })
+    expect(callsB).toEqual([
+      { model: 'gpt-image-2.5-flare', size: '1536x1024', hasMask: true },
+      { model: 'gpt-image-2.5-flare', size: '1536x1024', hasMask: false },
+      { model: 'gpt-image-2.6-flare', size: '1536x1024', hasMask: false },
+    ])
+    expect(resB.model).toBe('gpt-image-2.6-flare')
   })
+
+  it('上游返回 429 / 503 时切备用模型重试，并支持 AI_APIKEY_FAN_IMAGE_FALLBACK_MODEL 覆盖', async () => {
+    vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
+    vi.stubEnv('AI_APIKEY_FAN_IMAGE_FALLBACK_MODEL', 'gpt-image-2.6-custom')
+    const png = await makePngBuffer(240, 180, true)
+
+    const calls: Array<{ model: string; hasMask: boolean }> = []
+    const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
+      const form = init?.body as FormData
+      calls.push({ model: String(form.get('model')), hasMask: form.get('mask') !== null })
+      if (calls.length === 1) return new Response(upstreamCanary, { status: 429 })
+      return Response.json({ data: [{ b64_json: png.toString('base64') }] })
+    })
+    const res = await runStandardizeFloorplanImageEdit({
+      sourceBuffer: png,
+      targetWidth: 240,
+      targetHeight: 180,
+      fetchFn,
+    })
+    expect(calls).toEqual([
+      { model: 'gpt-image-2.5-flare', hasMask: true },
+      { model: 'gpt-image-2.6-custom', hasMask: true },
+    ])
+    expect(res.model).toBe('gpt-image-2.6-custom')
+  })
+
+  it.each([
+    { status: 401, code: 'UPSTREAM_HTTP_ERROR', expectedCalls: 1 },
+    { status: 400, code: 'UPSTREAM_HTTP_ERROR', expectedCalls: 3 },
+    { status: 429, code: 'UPSTREAM_HTTP_ERROR', expectedCalls: 2 },
+    { status: 500, code: 'UPSTREAM_HTTP_ERROR', expectedCalls: 2 },
+    { status: undefined, code: 'UPSTREAM_TIMEOUT', expectedCalls: 1 },
+  ])(
+    '脱敏上游失败 ($status, $code) 有界重试零泄露并全额退款',
+    async ({ status, code, expectedCalls }) => {
+      process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
+      const user = makeUser()
+      state.projects.set('p-upstream', {
+        id: 'p-upstream',
+        name: '规范项目',
+        status: 'active',
+        owner: user.id,
+        collaborators: [],
+        pointMap: makeScene(),
+      })
+      const upstream = vi.fn(async () => {
+        if (status === undefined) throw new TypeError(`传输失败：${upstreamCanary}`)
+        return new Response(upstreamCanary, { status })
+      })
+      vi.stubGlobal('fetch', upstream)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const buffer = await makePngBuffer(240, 160)
+
+      const response = await standardizeProjectFloorplan({
+        projectId: 'p-upstream',
+        user,
+        deps: { loadImage: async () => ({ buffer, sourceWidth: 240, sourceHeight: 160 }) },
+      })
+
+      expect(upstream).toHaveBeenCalledTimes(expectedCalls)
+      expect(response).toEqual({
+        status: 502,
+        body: {
+          ok: false,
+          code,
+          error: '规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
+          refunded: true,
+          refundedCredits: 2,
+        },
+      })
+      // 金丝雀零泄露校验（响应体与日志均绝不出现上游密钥/成本/内部模型名）
+      const serializedAll = JSON.stringify({ response, warnCalls: warn.mock.calls })
+      expect(serializedAll).not.toContain('sk-CANARY-LEAK-KEY-998877')
+      expect(serializedAll).not.toContain('vendor_cost')
+      expect(serializedAll).not.toContain('gpt-image-1.5-internal')
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        '[floorplan-standardize] 上游生图失败',
+        status === undefined ? { code } : { code, status },
+      )
+      expect(error).not.toHaveBeenCalled()
+      expect(state.balance).toBe(20)
+      expect(state.ledger.map(({ delta }) => delta)).toEqual([-2, 2])
+    },
+  )
 
   it('服务响应丢弃带中文的异常原文', async () => {
     const user = makeUser()

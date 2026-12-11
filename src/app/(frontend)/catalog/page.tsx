@@ -13,7 +13,8 @@ import { Button } from '@astryxdesign/core/Button'
 import { pageTitle } from '@/lib/brand'
 import { getCatalog } from '@/lib/cached-data'
 import { categoryOfType, DEVICE_GROUPS } from '@/lib/device-types'
-import { yuan } from '@/lib/quotes'
+import { PRICE_PENDING_LABEL } from '@/lib/product-display'
+import { hasCatalogPositivePrice, yuan } from '@/lib/quotes'
 import { canRequestAccessWorkspace } from '@/lib/workspace-access-server'
 import { wiringSpecOf } from '@/app/(frontend)/print/projects/[id]/wiring/page'
 
@@ -205,8 +206,18 @@ export default async function PublicCatalogPage() {
                               <JdLinkButton productId={p.id} productName={p.name} />
                             ) : null}
                             <span className="font-semibold text-[#1D1D1F] tabular-nums">
-                              {yuan(p.price)}
-                              <span className="font-normal text-[#57534E]">/{p.unit || '个'}</span>
+                              {hasCatalogPositivePrice(p) ? (
+                                <>
+                                  {yuan(p.price)}
+                                  <span className="font-normal text-[#57534E]">
+                                    /{p.unit || '个'}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="font-medium text-[#57534E]">
+                                  {PRICE_PENDING_LABEL}
+                                </span>
+                              )}
                             </span>
                           </span>
                         </div>

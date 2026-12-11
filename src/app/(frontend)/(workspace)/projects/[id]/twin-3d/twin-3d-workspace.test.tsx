@@ -442,8 +442,15 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
     expect(host.querySelector('[data-slot="twin3d-standardize-required-banner"]')).not.toBeNull()
     expect(host.querySelector('[data-slot="twin3d-standardize-button"]')).not.toBeNull()
 
-    // 未规范化时点生成 3D 按钮：拦截、绝不打开 80 积分弹窗、绝不调用 /twin-3d/generate，改为打开复刻确认弹窗
+    // 未规范复刻时明确展示直达按钮「去点位图完成规范复刻（2 积分）→」
+    const gotoLink = host.querySelector('[data-slot="twin3d-goto-point-map"]') as HTMLAnchorElement
+    expect(gotoLink).not.toBeNull()
+    expect(gotoLink.textContent).toContain('去点位图完成规范复刻（2 积分）→')
+    expect(gotoLink.getAttribute('href')).toBe('/projects/proj-unstd/point-map?action=standardize')
+
+    // 未规范化时生成 3D 按钮处于明确禁用态（绝不留伪可点按钮），点击 0 弹窗、0 请求、0 扣 80 积分
     const genBtn = host.querySelector('[data-slot="twin3d-generate-button"]') as HTMLButtonElement
+    expect(genBtn.disabled).toBe(true)
     act(() => {
       genBtn.click()
     })
@@ -451,6 +458,14 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
     expect(
       document.body.querySelector('dialog[open] [data-slot="twin3d-confirm-generate"]'),
     ).toBeNull()
+
+    // 点击「就地一键规范复刻（2 积分）」按钮打开复刻确认弹窗
+    const stdBtn = host.querySelector(
+      '[data-slot="twin3d-standardize-button"]',
+    ) as HTMLButtonElement
+    act(() => {
+      stdBtn.click()
+    })
     expect(
       document.body.querySelector('dialog[open] [data-slot="twin3d-confirm-standardize"]'),
     ).not.toBeNull()

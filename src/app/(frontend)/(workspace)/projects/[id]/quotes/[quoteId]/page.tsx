@@ -54,6 +54,7 @@ export default async function QuotePage({
     sku: p.sku,
     unit: p.unit,
     price: p.price,
+    marketPrice: p.marketPrice ?? null,
     status: p.status,
     tags: p.tags,
     deviceType: p.deviceType,
@@ -87,7 +88,7 @@ export default async function QuotePage({
           const snapshot =
             i.image && typeof i.image === 'object' ? resolveMediaUrl(i.image as Media) : null
           const live = productId ? byId.get(productId) : undefined
-          const pendingPrice = isPendingQuotePrice(i, Boolean(live))
+          const pendingPrice = isPendingQuotePrice(i, live)
           return {
             key: i.id ?? crypto.randomUUID(),
             id: i.id ?? null,

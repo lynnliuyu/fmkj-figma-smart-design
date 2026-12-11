@@ -14,6 +14,18 @@ export const STYLE_TRANSFER_BASE_URL =
   process.env.AI_APIKEY_FAN_BASE_URL || 'https://api.apikey.fan/v1'
 export const STYLE_TRANSFER_IMAGE_MODEL =
   process.env.AI_APIKEY_FAN_IMAGE_MODEL || 'gpt-image-2.5-flare'
+export const STYLE_TRANSFER_FALLBACK_IMAGE_MODEL = 'gpt-image-2.6-flare'
+
+export function getStyleTransferImageModel(): string {
+  return process.env.AI_APIKEY_FAN_IMAGE_MODEL?.trim() || STYLE_TRANSFER_IMAGE_MODEL
+}
+
+export function getStyleTransferFallbackImageModel(): string {
+  return (
+    process.env.AI_APIKEY_FAN_IMAGE_FALLBACK_MODEL?.trim() || STYLE_TRANSFER_FALLBACK_IMAGE_MODEL
+  )
+}
+
 const BASE_URL = STYLE_TRANSFER_BASE_URL
 const MODEL = STYLE_TRANSFER_IMAGE_MODEL
 
@@ -43,7 +55,7 @@ export async function normalizeFloorplanEditSource(source: Buffer) {
     image,
     width: info.width,
     height: info.height,
-    size: info.height > info.width ? '1024*1536' : '1536*1024',
+    size: info.height > info.width ? '1024x1536' : '1536x1024',
   }
 }
 
