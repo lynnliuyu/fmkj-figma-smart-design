@@ -8,6 +8,7 @@ import {
   loadActiveUser,
   MP_QR_WEB_CLIENT,
   readToken,
+  revokeToken,
   wechatConfigured,
 } from '@/lib/mp/auth'
 import { getPayloadClient } from '@/lib/payload'
@@ -16,6 +17,7 @@ import { renderQrSvgDataUrl } from '@/lib/qr-svg'
 import { safeRedirectPath } from '@/lib/safe-redirect'
 
 const QR_TTL_MS = 3 * 60 * 1000
+const NO_STORE_HEADERS = { 'Cache-Control': 'private, no-store' } as const
 
 const QR_RATE_WINDOW_MS = 60 * 1000
 const QR_RATE_MAX = 20
@@ -87,7 +89,10 @@ async function tryCreateWxacodeDataUrl(
  */
 export async function POST(request: Request) {
   if (!consumeRateLimit('wechat-qr:' + requestIp(request), QR_RATE_MAX, QR_RATE_WINDOW_MS).ok) {
-    return Response.json({ ok: false, error: '生成二维码太频繁，请稍后再试' }, { status: 429 })
+    return Response.json(
+      { ok: false, error: '生成二维码太频繁，请稍后再试' },
+      { status: 429, headers: NO_STORE_HEADERS },
+    )
   }
 
   const body = (await request.json().catch(() => ({}))) as {
@@ -128,13 +133,16 @@ export async function POST(request: Request) {
       : await tryCreateWxacodeDataUrl(ticket, body.preferMode === 'trial' ? 'trial' : undefined)
   const qrImage = wxacode ?? renderQrSvgDataUrl(`fmkj-login:${ticket}`)
 
-  return Response.json({
-    ok: true,
-    ticket,
-    qrImage,
-    mode: wxacode ? (body.preferMode === 'trial' ? 'trial' : 'wxacode') : 'qrcode',
-    expiresAt,
-  })
+  return Response.json(
+    {
+      ok: true,
+      ticket,
+      qrImage,
+      mode: wxacode ? (body.preferMode === 'trial' ? 'trial' : 'wxacode') : 'qrcode',
+      expiresAt,
+    },
+    { headers: NO_STORE_HEADERS },
+  )
 }
 
 /**
@@ -144,7 +152,7 @@ export async function POST(request: Request) {
  * - expired：票据不存在或已过期。
  */
 export async function GET(request: Request) {
-  const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
+  const noStore = { headers: NO_STORE_HEADERS }
   const ticket = new URL(request.url).searchParams.get('ticket')?.trim() ?? ''
   if (ticket.length < 20 || ticket.length > 60) {
     return Response.json({ ok: true, status: 'expired' }, noStore)
@@ -163,13 +171,27 @@ export async function GET(request: Request) {
     userId: String(user.id),
     client: MP_QR_WEB_CLIENT,
   })
-  await appAuth.startMpWebSession(webToken, expiresAt)
+  let extraClearSetCookies: string[] = []
+  try {
+    const started = await appAuth.startMpWebSession(webToken, expiresAt)
+    extraClearSetCookies = started?.extraClearSetCookies ?? []
+  } catch {
+    await revokeToken(webToken).catch(() => null)
+    return Response.json(
+      { ok: false, error: '清理旧登录状态失败，请稍后重试' },
+      { status: 500, headers: NO_STORE_HEADERS },
+    )
+  }
+  const resHeaders = new Headers(NO_STORE_HEADERS)
+  for (const setCookie of extraClearSetCookies) {
+    resHeaders.append('Set-Cookie', setCookie)
+  }
   return Response.json(
     {
       ok: true,
       status: 'confirmed',
       redirectTo: safeRedirectPath(consumed.redirect, '/projects'),
     },
-    noStore,
+    { headers: resHeaders },
   )
 }

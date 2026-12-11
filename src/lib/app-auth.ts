@@ -4,7 +4,7 @@ import { cache } from 'react'
 
 import { getPayloadClient } from '@/lib/payload'
 import { grantTaskCreditIfEligible, isRealUserEmail } from '@/lib/credit-tasks'
-import { resolveUserFromToken, revokeToken } from '@/lib/mp/auth'
+import { resolveUserFromToken, revokeToken, TokenRevocationError } from '@/lib/mp/auth'
 import type { User } from '@/payload-types'
 
 const APP_SESSION_COOKIE = 'app-session'
@@ -39,15 +39,123 @@ export function resetPendingMpCookieSyncForTest() {
   pendingMpCookieSync.clear()
 }
 
-function readCookieValues(jar: Awaited<ReturnType<typeof cookies>>, name: string): string[] {
-  if (typeof jar.getAll === 'function') {
-    return jar
-      .getAll(name)
-      .map((c) => c.value)
-      .filter(Boolean)
+/**
+ * 从原始 HTTP `Cookie` 请求头解析指定名称的全部同名 Cookie 值（保留出现顺序、去重）。
+ * Next.js `RequestCookies` 内部以 Cookie 名为单键 Map，遇到同名多值时会静默丢弃前序值，
+ * 因此必须在 `headers().get('cookie')` 上解析全部同名值以防漏撤销。
+ */
+export function parseRawCookieHeader(
+  cookieHeader: string | null | undefined,
+  name: string,
+): string[] {
+  if (!cookieHeader) return []
+  const values: string[] = []
+  const seen = new Set<string>()
+  for (const part of cookieHeader.split(';')) {
+    const trimmed = part.trim()
+    if (!trimmed) continue
+    const eq = trimmed.indexOf('=')
+    if (eq <= 0) continue
+    if (trimmed.slice(0, eq).trim() !== name) continue
+    let raw = trimmed.slice(eq + 1).trim()
+    if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+      raw = raw.slice(1, -1)
+    }
+    let decoded = raw
+    if (raw.includes('%')) {
+      try {
+        decoded = decodeURIComponent(raw)
+      } catch {
+        decoded = raw
+      }
+    }
+    if (!decoded || seen.has(decoded)) continue
+    seen.add(decoded)
+    values.push(decoded)
   }
-  const single = jar.get?.(name)?.value
-  return single ? [single] : []
+  return values
+}
+
+async function readCookieValues(
+  jar: Awaited<ReturnType<typeof cookies>>,
+  name: string,
+): Promise<string[]> {
+  const values: string[] = []
+  const seen = new Set<string>()
+  const add = (v: string | undefined | null) => {
+    if (!v || seen.has(v)) return
+    seen.add(v)
+    values.push(v)
+  }
+
+  const h = await headers().catch(() => null)
+  for (const v of parseRawCookieHeader(h?.get('cookie'), name)) {
+    add(v)
+  }
+
+  if (typeof jar.getAll === 'function') {
+    for (const c of jar.getAll(name)) {
+      add(c.value)
+    }
+  } else {
+    add(jar.get?.(name)?.value)
+  }
+  return values
+}
+
+async function revokeAllMpTokens(tokens: string[]): Promise<void> {
+  if (tokens.length === 0) return
+  const results = await Promise.allSettled(tokens.map((t) => revokeToken(t)))
+  const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+  if (failures.length > 0) {
+    throw new TokenRevocationError(
+      `服务端撤销 ${failures.length}/${tokens.length} 枚会话令牌失败`,
+      failures.map((f) => f.reason),
+    )
+  }
+}
+
+type SessionCookieOpts = {
+  httpOnly: boolean
+  sameSite: 'lax' | 'none'
+  secure: boolean
+  path: string
+  partitioned?: boolean
+}
+
+function serializeClearCookie(name: string, opts: SessionCookieOpts): string {
+  const parts = [
+    `${name}=`,
+    `Path=${opts.path}`,
+    'Max-Age=0',
+    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+  ]
+  if (opts.httpOnly) parts.push('HttpOnly')
+  if (opts.secure) parts.push('Secure')
+  parts.push(`SameSite=${opts.sameSite === 'none' ? 'None' : 'Lax'}`)
+  if (opts.partitioned) parts.push('Partitioned')
+  return parts.join('; ')
+}
+
+/**
+ * 若当前环境使用 Partitioned Cookie，或同一请求中携带了多枚同名 Cookie，
+ * 补发对侧属性组合（Partitioned ↔ 非 Partitioned）的清理 Set-Cookie 头，
+ * 避免浏览器端因分区键不同而残留旧 Cookie。
+ */
+function buildExtraClearSetCookies(
+  name: string,
+  opts: SessionCookieOpts,
+  observedCount: number,
+): string[] {
+  if (opts.partitioned) {
+    return [serializeClearCookie(name, { ...opts, sameSite: 'lax', partitioned: false })]
+  }
+  if (opts.secure && observedCount > 1) {
+    return [
+      serializeClearCookie(name, { ...opts, sameSite: 'none', secure: true, partitioned: true }),
+    ]
+  }
+  return []
 }
 
 type PreviewSessionState = { userId: string | 'signed-out' | null; at: number }
@@ -160,10 +268,7 @@ export function createAppAuth(appUserCollection: 'users') {
     // 必须在第一行调用 cookies()，确保所有鉴权路由在 Next.js 构建中始终保持 Dynamic (ƒ)，绝不被静态缓存
     const jar = await cookies()
     // 浏览器中可能同时存在旧的非 Partitioned Cookie（如 signed-out）与新的 Partitioned JWT Cookie，遍历全部同名值优先取有效 JWT
-    const allTokens = jar
-      .getAll(APP_SESSION_COOKIE)
-      .map((c) => c.value)
-      .filter(Boolean)
+    const allTokens = await readCookieValues(jar, APP_SESSION_COOKIE)
     const jwtTokens = allTokens.filter((t) => t !== SIGNED_OUT_SENTINEL)
     const hasSignedOutCookie = allTokens.includes(SIGNED_OUT_SENTINEL)
 
@@ -192,7 +297,7 @@ export function createAppAuth(appUserCollection: 'users') {
         }
       }
     }
-    const mpTokens = readCookieValues(jar, MP_WEB_COOKIE)
+    const mpTokens = await readCookieValues(jar, MP_WEB_COOKIE)
     if (mpTokens.length > 0) {
       for (const mpToken of [...mpTokens].reverse()) {
         const resolved = await resolveUserFromToken(mpToken, 'web')
@@ -220,7 +325,9 @@ export function createAppAuth(appUserCollection: 'users') {
   async function login(
     email: string,
     password: string,
-  ): Promise<{ ok: true } | { ok: false; error: string }> {
+  ): Promise<
+    { ok: true; extraClearSetCookies: string[] } | { ok: false; error: string; status?: number }
+  > {
     const payload = await getPayloadClient()
     try {
       const result = await payload.login({
@@ -237,50 +344,85 @@ export function createAppAuth(appUserCollection: 'users') {
       }
       const opts = await sessionCookieOptions()
       const jar = await cookies()
-      // 切换为邮箱密码登录时撤销并清理旧的微信会话 Cookie，避免旧 30 天会话残留串号
-      const staleMpTokens = readCookieValues(jar, MP_WEB_COOKIE)
+      // 切换为邮箱密码登录时撤销并清理全部旧的微信会话 Cookie（含同名多值），避免旧 30 天会话残留串号
+      const staleMpTokens = await readCookieValues(jar, MP_WEB_COOKIE)
       if (staleMpTokens.length > 0) {
-        await Promise.all(staleMpTokens.map((t) => revokeToken(t)))
-        jar.set(MP_WEB_COOKIE, '', { ...opts, maxAge: 0 })
+        await revokeAllMpTokens(staleMpTokens)
+        jar.set(MP_WEB_COOKIE, '', { ...opts, maxAge: 0, expires: new Date(0) })
       }
       jar.set(APP_SESSION_COOKIE, result.token, {
         ...opts,
         expires: result.exp ? new Date(result.exp * 1000) : undefined,
       })
-      return { ok: true }
-    } catch {
+      const extraClearSetCookies =
+        staleMpTokens.length > 0
+          ? buildExtraClearSetCookies(MP_WEB_COOKIE, opts, staleMpTokens.length)
+          : []
+      return { ok: true, extraClearSetCookies }
+    } catch (error) {
+      if (error instanceof TokenRevocationError) {
+        return { ok: false, error: '清理旧登录状态失败，请稍后重试', status: 500 }
+      }
       return { ok: false, error: '邮箱或密码不正确' }
     }
   }
 
-  async function logout() {
+  async function logout(): Promise<
+    { ok: true; extraClearSetCookies: string[] } | { ok: false; error: string }
+  > {
     const jar = await cookies()
     const opts = await sessionCookieOptions()
-    const mpTokens = readCookieValues(jar, MP_WEB_COOKIE)
-    if (mpTokens.length > 0) {
-      await Promise.all(mpTokens.map((t) => revokeToken(t)))
+    const [appTokens, mpTokens] = await Promise.all([
+      readCookieValues(jar, APP_SESSION_COOKIE),
+      readCookieValues(jar, MP_WEB_COOKIE),
+    ])
+    try {
+      await revokeAllMpTokens(mpTokens)
+    } catch {
+      return { ok: false, error: '退出登录失败，请稍后重试' }
     }
     if (previewDemoEnabled()) {
       writePreviewSession(SIGNED_OUT_SENTINEL)
       jar.set(APP_SESSION_COOKIE, SIGNED_OUT_SENTINEL, { ...opts, maxAge: 60 * 60 * 12 })
     } else {
-      jar.set(APP_SESSION_COOKIE, '', { ...opts, maxAge: 0 })
+      jar.set(APP_SESSION_COOKIE, '', { ...opts, maxAge: 0, expires: new Date(0) })
     }
-    jar.set(MP_WEB_COOKIE, '', { ...opts, maxAge: 0 })
+    jar.set(MP_WEB_COOKIE, '', { ...opts, maxAge: 0, expires: new Date(0) })
+    const extraClearSetCookies = [
+      ...(!previewDemoEnabled()
+        ? buildExtraClearSetCookies(APP_SESSION_COOKIE, opts, appTokens.length)
+        : []),
+      ...buildExtraClearSetCookies(MP_WEB_COOKIE, opts, mpTokens.length),
+    ]
+    return { ok: true, extraClearSetCookies }
   }
 
-  /** 写入微信会话 Cookie（桌面扫码 30 天 / 小程序 web-view 2 小时），并清理旧会话防止串号。 */
-  async function startMpWebSession(token: string, expiresAt: string) {
+  /** 写入微信会话 Cookie（桌面扫码 30 天 / 小程序 web-view 2 小时），并撤销清理全部旧会话防止串号。 */
+  async function startMpWebSession(
+    token: string,
+    expiresAt: string,
+  ): Promise<{ extraClearSetCookies: string[] }> {
     const opts = await sessionCookieOptions()
     const jar = await cookies()
-    const staleMpTokens = readCookieValues(jar, MP_WEB_COOKIE).filter((t) => t !== token)
+    const [appTokens, rawMpTokens] = await Promise.all([
+      readCookieValues(jar, APP_SESSION_COOKIE),
+      readCookieValues(jar, MP_WEB_COOKIE),
+    ])
+    const staleMpTokens = rawMpTokens.filter((t) => t !== token)
     if (staleMpTokens.length > 0) {
-      await Promise.all(staleMpTokens.map((t) => revokeToken(t)))
+      await revokeAllMpTokens(staleMpTokens)
     }
     if (!previewDemoEnabled()) {
-      jar.set(APP_SESSION_COOKIE, '', { ...opts, maxAge: 0 })
+      jar.set(APP_SESSION_COOKIE, '', { ...opts, maxAge: 0, expires: new Date(0) })
     }
     jar.set(MP_WEB_COOKIE, token, { ...opts, expires: new Date(expiresAt) })
+    const extraClearSetCookies = [
+      ...(!previewDemoEnabled()
+        ? buildExtraClearSetCookies(APP_SESSION_COOKIE, opts, appTokens.length)
+        : []),
+      ...buildExtraClearSetCookies(MP_WEB_COOKIE, opts, staleMpTokens.length > 0 ? 2 : 1),
+    ]
+    return { extraClearSetCookies }
   }
 
   async function register(input: {

@@ -2,12 +2,50 @@
 import * as React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
+}))
+
+vi.mock('next-themes', () => ({
+  useTheme: () => ({ resolvedTheme: 'light', theme: 'light', setTheme: vi.fn() }),
+}))
+
+vi.mock('@astryxdesign/core/Toast', () => ({
+  useToast: () => vi.fn(),
+}))
+
+vi.mock('@/components/workspace-chrome', () => ({
+  useWorkspaceChrome: () => ({
+    sidebarCollapsed: false,
+    setSidebarCollapsed: vi.fn(),
+    activeRightPanel: 'none',
+  }),
+}))
+
+vi.mock('@/board/canvas/board-canvas', () => ({
+  BoardCanvas: () => React.createElement('div', { 'data-testid': 'mock-board-canvas' }),
+}))
+
+vi.mock('./display-profile-action', () => ({
+  setDisplayProfile: vi.fn(async () => ({ ok: true as const })),
+}))
+
+vi.mock('../quotes/actions', () => ({
+  createQuoteFromProject: vi.fn(),
+  syncQuoteFromPointMap: vi.fn(),
+}))
+
+import { encodeDoc } from '@/board/packs/smart-home/codec'
+import { createPoint, createSheet } from '@/board/packs/smart-home/ops'
+import { compactScene } from '@/lib/point-scene'
 import { buildReloginHref, ModalErrorAlert } from './auth-expired-alert'
 import { PointMapDialogs } from './editor-dialogs'
+import { draftKey } from './editor-model'
+import { PointMapEditor } from './point-map-editor'
 
 describe('401 弹窗一键重登组件与防开放重定向 (#472)', () => {
   let host: HTMLDivElement
@@ -155,5 +193,132 @@ describe('401 弹窗一键重登组件与防开放重定向 (#472)', () => {
     expect(stdBtn.getAttribute('href')).toBe(
       '/login?from=%2Fprojects%2Fproj-472%2Fpoint-map%3Fsheet%3Ds1',
     )
+  })
+
+  it('红线 3：带内嵌图片的真实 PointMapEditor 确认规范复刻时图片上传返回 401，立即落盘本地草稿并展示「去重新登录」按钮；重试返回 502 时隐藏按钮', async () => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    if (!globalThis.ResizeObserver) {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    }
+
+    const sheetRes = createSheet(
+      { objects: [] },
+      { name: '一层平面', fileId: 'sheet-inline', mediaId: 'm1' },
+    )
+    const withPt = createPoint(
+      sheetRes.doc,
+      { symbolId: 'switch-2', sizeCm: null, real: false, data: { deviceType: 'switch-2' } },
+      { x: 100, y: 100 },
+    )
+    const inlineDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8b8AAAAASUVORK5CYII='
+    const inlineScene = compactScene(encodeDoc(withPt.doc), {
+      'sheet-inline': {
+        id: 'sheet-inline',
+        dataURL: inlineDataUrl,
+        mimeType: 'image/png',
+        created: 1,
+      },
+    })
+
+    let uploadStatus = 401
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('data:')) {
+        return new Response(new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }))
+      }
+      if (url.endsWith('/point-map/sheets')) {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error: uploadStatus === 401 ? '登录已过期，请重新登录' : '图片服务暂不可用',
+          }),
+          { status: uploadStatus, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(PointMapEditor, {
+            projectId: 'proj-472',
+            projectName: '测试项目',
+            platform: null,
+            initialScene: inlineScene,
+            serverRevision: 'rev-1',
+            warnings: [],
+            needsSave: true,
+            products: [],
+            initialDefaults: {},
+            quotes: [],
+            readOnly: false,
+            plugins: { smartSelect: false, dwg: false, roomInsights: false, proposal: true },
+          }),
+        )
+        await Promise.resolve()
+      })
+
+      const stdTrigger = host.querySelector<HTMLButtonElement>(
+        '[data-slot="point-map-standardize-button"]',
+      )!
+      expect(stdTrigger).not.toBeNull()
+      await act(async () => {
+        stdTrigger.click()
+        await Promise.resolve()
+      })
+
+      // 未触及 1 秒防抖定时器前，本地草稿为空
+      expect(localStorage.getItem(draftKey('proj-472'))).toBeNull()
+
+      const confirmBtn = document.body.querySelector<HTMLButtonElement>(
+        '[data-slot="point-map-confirm-standardize"]',
+      )!
+      expect(confirmBtn).not.toBeNull()
+
+      // 第 1 次点击确认规范复刻：内嵌图片上传接口返回 401
+      await act(async () => {
+        confirmBtn.click()
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      // 立即写入本地草稿（未推进防抖定时器）且弹窗展示「去重新登录」按钮
+      expect(localStorage.getItem(draftKey('proj-472'))).not.toBeNull()
+      const errBox = document.body.querySelector('[data-slot="point-map-standardize-error"]')!
+      expect(errBox).not.toBeNull()
+      const reloginBtn = errBox.querySelector<HTMLAnchorElement>(
+        '[data-slot="auth-relogin-button"]',
+      )
+      expect(reloginBtn).not.toBeNull()
+      expect(reloginBtn!.textContent).toContain('去重新登录')
+      expect(reloginBtn!.getAttribute('href')).toBe(
+        '/login?from=%2Fprojects%2Fproj-472%2Fpoint-map%3Fsheet%3Ds1',
+      )
+
+      // 第 2 次重试：图片上传接口返回 502（非 401），重登按钮立刻消失
+      uploadStatus = 502
+      await act(async () => {
+        confirmBtn.click()
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      const errBoxRetry = document.body.querySelector('[data-slot="point-map-standardize-error"]')!
+      expect(errBoxRetry).not.toBeNull()
+      expect(errBoxRetry.querySelector('[data-slot="auth-relogin-button"]')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+      localStorage.clear()
+    }
   })
 })

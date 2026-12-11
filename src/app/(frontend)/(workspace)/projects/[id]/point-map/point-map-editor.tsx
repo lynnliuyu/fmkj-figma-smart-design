@@ -557,8 +557,14 @@ export function PointMapEditor({
         url?: string
         mediaId?: string
       }
-      if (!res.ok || !data.ok || !data.url)
-        throw new Error(data.error ?? '图片上传失败，请稍后重试')
+      if (!res.ok || !data.ok || !data.url) {
+        const err = new Error(
+          data.error ??
+            (res.status === 401 ? '登录已过期，请重新登录' : '图片上传失败，请稍后重试'),
+        ) as Error & { status?: number }
+        err.status = res.status
+        throw err
+      }
       return { url: data.url, mediaId: data.mediaId ?? null }
     },
     [projectId],
@@ -587,9 +593,14 @@ export function PointMapEditor({
           savedAt?: string
           revision?: string
         }
-        lastSaveAuthExpiredRef.current = res.status === 401
-        if (res.status === 409 || res.status === 401) writeDraft()
-        if (!res.ok || !data.ok) throw new Error(data.error ?? '保存失败，请稍后重试')
+        if (res.status === 409) writeDraft()
+        if (!res.ok || !data.ok) {
+          const err = new Error(
+            data.error ?? (res.status === 401 ? '登录已过期，请重新登录' : '保存失败，请稍后重试'),
+          ) as Error & { status?: number }
+          err.status = res.status
+          throw err
+        }
         setSavedVersion(version)
         if (data.savedAt) draftBase.current = data.savedAt
         if (data.revision) sceneRevision.current = data.revision
@@ -604,6 +615,11 @@ export function PointMapEditor({
         if (!automatic) showToast({ body: '点位图已保存' })
         return true
       } catch (error) {
+        const status = (error as { status?: number } | null)?.status
+        if (status === 401) {
+          lastSaveAuthExpiredRef.current = true
+          writeDraft()
+        }
         showToast({
           body: error instanceof Error ? error.message : '保存失败，请稍后重试',
           type: 'error',

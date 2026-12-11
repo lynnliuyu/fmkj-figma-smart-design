@@ -1,3 +1,4 @@
+import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type SessionDoc = {
@@ -87,7 +88,7 @@ vi.mock('next/headers', () => ({
   }),
 }))
 
-import { appAuth, resetPendingMpCookieSyncForTest } from '@/lib/app-auth'
+import { appAuth, parseRawCookieHeader, resetPendingMpCookieSyncForTest } from '@/lib/app-auth'
 import {
   hashToken,
   issueToken,
@@ -97,8 +98,11 @@ import {
   MP_WEB_VIEW_CLIENT,
   MP_WEB_VIEW_TTL_MS,
   resolveUserFromToken,
+  revokeToken,
+  TokenRevocationError,
 } from '@/lib/mp/auth'
-import { GET as wechatQrGet } from '@/app/(frontend)/auth/wechat/qr/route'
+import { POST as authLogoutPost } from '@/app/(frontend)/auth/logout/route'
+import { GET as wechatQrGet, POST as wechatQrPost } from '@/app/(frontend)/auth/wechat/qr/route'
 import { GET as mpWebLoginGet } from '@/app/(frontend)/mp/web-login/route'
 
 const BASE_TIME = Date.parse('2026-12-12T00:00:00.000Z')
@@ -435,10 +439,149 @@ describe('微信扫码 30 天滑动续期 + 小程序 web-view 2 小时隔离 + 
       exp: Math.floor((BASE_TIME + 7 * 24 * 3600_000) / 1000),
     }
     const loginRes = await appAuth.login('member@fmkj.top', 'password123')
-    expect(loginRes).toEqual({ ok: true })
+    expect(loginRes).toMatchObject({ ok: true })
     expect(state.sessions.size).toBe(0)
     expect(
       state.cookieSetCalls.some((c) => c.name === 'mp-web-session' && c.options?.maxAge === 0),
     ).toBe(true)
+  })
+
+  it('红线 1：原始 Cookie 头存在多枚同名 mp-web-session（Next.js RequestCookies 仅保留 1 枚）时，logout / login / startMpWebSession 全部逐枚撤销并补发属性清理', async () => {
+    // 验证 parseRawCookieHeader 处理引号、含等号值、URL 编码、同名多值与精确键名匹配
+    expect(
+      parseRawCookieHeader(
+        'other=1; my-mp-web-session=fake; mp-web-session="tok%3D1"; mp-web-session=tok=2; mp-web-session=tok=2',
+        'mp-web-session',
+      ),
+    ).toEqual(['tok=1', 'tok=2'])
+
+    // 1) logout：模拟真实 Next.js RequestCookies 仅返回最后 1 枚，但原始 Cookie 头包含 2 枚令牌
+    const s1 = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+    const s2 = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+    const dupCookieHeader = `mp-web-session=${s1.token}; mp-web-session=${s2.token}`
+    const realReq = new NextRequest('https://fmkj.top/auth/logout', {
+      method: 'POST',
+      headers: { host: 'fmkj.top', 'x-forwarded-proto': 'https', cookie: dupCookieHeader },
+    })
+    // 确认真实 Next.js RequestCookies 确实只保留 1 枚，复现根因前提
+    expect(realReq.cookies.getAll('mp-web-session')).toHaveLength(1)
+
+    state.requestHeaders = realReq.headers
+    state.cookieMap.set(
+      'mp-web-session',
+      realReq.cookies.getAll('mp-web-session').map((c) => ({ name: c.name, value: c.value })),
+    )
+    expect(state.sessions.size).toBe(2)
+
+    const logoutRes = await authLogoutPost()
+    expect(logoutRes.status).toBe(303)
+    expect(logoutRes.headers.get('cache-control')).toBe('private, no-store')
+    // 2 枚数据库会话均已被撤销（零漏撤销）
+    expect(state.sessions.size).toBe(0)
+    // 同名多值在 HTTPS 下补发对侧 Partitioned 清理头
+    const extraSetCookies = logoutRes.headers.getSetCookie()
+    expect(
+      extraSetCookies.some((h) => h.includes('mp-web-session=') && h.includes('Partitioned')),
+    ).toBe(true)
+
+    // 2) login：同样携带 2 枚同名 mp-web-session（RequestCookies 仅返回 1 枚）时，2 枚全部撤销
+    const s3 = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+    const s4 = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+    const loginReq = new NextRequest('https://fmkj.top/auth/login', {
+      method: 'POST',
+      headers: {
+        host: 'fmkj.top',
+        'x-forwarded-proto': 'https',
+        cookie: `mp-web-session=${s3.token}; mp-web-session=${s4.token}`,
+      },
+    })
+    expect(loginReq.cookies.getAll('mp-web-session')).toHaveLength(1)
+    state.requestHeaders = loginReq.headers
+    state.cookieMap.set(
+      'mp-web-session',
+      loginReq.cookies.getAll('mp-web-session').map((c) => ({ name: c.name, value: c.value })),
+    )
+    state.payloadLoginResult = {
+      token: 'jwt-email-token',
+      user: state.users.get('u-1')!,
+      exp: Math.floor((BASE_TIME + 7 * 24 * 3600_000) / 1000),
+    }
+    const loginRes = await appAuth.login('member@fmkj.top', 'password123')
+    expect(loginRes.ok).toBe(true)
+    expect(state.sessions.size).toBe(0)
+
+    // 3) startMpWebSession：签发新会话前同样撤销原始 Cookie 头中的 2 枚旧令牌
+    const s5 = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+    const s6 = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+    const fresh = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+    const switchReq = new NextRequest('https://fmkj.top/auth/wechat/qr', {
+      headers: {
+        host: 'fmkj.top',
+        'x-forwarded-proto': 'https',
+        cookie: `mp-web-session=${s5.token}; mp-web-session=${s6.token}`,
+      },
+    })
+    state.requestHeaders = switchReq.headers
+    state.cookieMap.set(
+      'mp-web-session',
+      switchReq.cookies.getAll('mp-web-session').map((c) => ({ name: c.name, value: c.value })),
+    )
+    expect(state.sessions.size).toBe(3)
+    await appAuth.startMpWebSession(fresh.token, fresh.expiresAt)
+    expect(state.sessions.size).toBe(1)
+    expect([...state.sessions.values()][0]!.tokenHash).toBe(hashToken(fresh.token))
+  })
+
+  it('红线 2：revokeToken 遇数据库异常或 Payload 批删 errors 时显式失败，logout / POST /auth/logout 不吞错、不伪装清 Cookie', async () => {
+    const { token, expiresAt } = await issueToken('web', {
+      userId: 'u-1',
+      client: MP_QR_WEB_CLIENT,
+    })
+    await appAuth.startMpWebSession(token, expiresAt)
+    state.cookieSetCalls = []
+
+    // 2a) Payload 批删返回 errors：revokeToken 抛出 TokenRevocationError
+    payloadMock.delete.mockResolvedValueOnce({
+      docs: [],
+      errors: [{ id: 'sess-1', message: 'row locked' }],
+    })
+    await expect(revokeToken(token)).rejects.toBeInstanceOf(TokenRevocationError)
+
+    // 2b) logout 遇 Payload 批删 errors：返回 ok=false，POST /auth/logout 返回 500 且不清除浏览器 Cookie
+    payloadMock.delete.mockResolvedValueOnce({
+      docs: [],
+      errors: [{ id: 'sess-1', message: 'row locked' }],
+    })
+    const errRes1 = await authLogoutPost()
+    expect(errRes1.status).toBe(500)
+    expect(errRes1.headers.get('cache-control')).toBe('private, no-store')
+    expect(await errRes1.json()).toMatchObject({ ok: false })
+    expect(state.cookieSetCalls).toHaveLength(0)
+
+    // 2c) logout 遇数据库抛异常：同样返回 500 且不清除浏览器 Cookie
+    payloadMock.delete.mockRejectedValueOnce(new Error('db connection lost'))
+    const errRes2 = await authLogoutPost()
+    expect(errRes2.status).toBe(500)
+    expect(errRes2.headers.get('cache-control')).toBe('private, no-store')
+    expect(state.cookieSetCalls).toHaveLength(0)
+    expect(state.sessions.size).toBe(1)
+  })
+
+  it('红线 4：POST /auth/wechat/qr (200) 与 GET /mp/web-login 无效票据 (401) 均带 Cache-Control: private, no-store', async () => {
+    const postRes = await wechatQrPost(
+      new Request('https://fmkj.top/auth/wechat/qr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.47' },
+        body: JSON.stringify({ redirectTo: '/projects', preferMode: 'qrcode' }),
+      }),
+    )
+    expect(postRes.status).toBe(200)
+    expect(postRes.headers.get('cache-control')).toBe('private, no-store')
+
+    const invalidWvRes = await mpWebLoginGet(
+      new Request('https://fmkj.top/mp/web-login?ticket=invalid-short'),
+    )
+    expect(invalidWvRes.status).toBe(401)
+    expect(invalidWvRes.headers.get('cache-control')).toBe('private, no-store')
   })
 })

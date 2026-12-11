@@ -161,17 +161,35 @@ export async function confirmQrToken(token: string, userId: MpUser['id']) {
   })
 }
 
-export async function revokeToken(token: string | null | undefined) {
+export class TokenRevocationError extends Error {
+  readonly cause?: unknown
+  constructor(message = '撤销登录会话失败，请稍后重试', cause?: unknown) {
+    super(message)
+    this.name = 'TokenRevocationError'
+    this.cause = cause
+  }
+}
+
+export async function revokeToken(token: string | null | undefined): Promise<void> {
   if (!token) return
   const payload = await getPayloadClient()
-  await payload
-    .delete({
+  let result: { errors?: Array<{ id?: string | number; message?: string }> } | null | undefined
+  try {
+    result = (await payload.delete({
       collection: 'mp-sessions',
       where: { tokenHash: { equals: hashToken(token) } },
       overrideAccess: true,
       depth: 0,
-    })
-    .catch(() => null)
+    })) as { errors?: Array<{ id?: string | number; message?: string }> } | null | undefined
+  } catch (error) {
+    throw new TokenRevocationError('撤销登录会话失败，请稍后重试', error)
+  }
+  if (Array.isArray(result?.errors) && result.errors.length > 0) {
+    throw new TokenRevocationError(
+      `撤销登录会话失败（${result.errors.length} 项未完成）`,
+      result.errors,
+    )
+  }
 }
 
 /** 启用中的成员；带上 collection，Local API 的访问控制据此识别成员身份。 */
