@@ -264,4 +264,132 @@ describe('homepage villa example', () => {
       { type: 'vehicle.precondition', id: 'car_bay_1', mode: 'heating', targetTempC: 26 },
     ])
   })
+
+  it('renders top autoplay + 01-04 stages and 5 standard whole-house scenes sending real setScene messages', () => {
+    const html = renderToStaticMarkup(<CasaSerraHome {...HOME_PROPS} initialDemo={VILLA} />)
+    expect(html).toContain('自动演进')
+    expect(html).toContain('全屋场景')
+    for (const label of ['归家欢迎', '亲友会客', '家庭影院', '柔和起夜', '离家布防']) {
+      expect(html).toContain(label)
+    }
+    expect(html).not.toContain('¥')
+    expect(html).not.toContain('29,535')
+    expect(html).not.toContain('50,203')
+    expect(html).not.toContain('参考预算')
+
+    const { frame, postMessage } = renderVilla()
+    const rootEl = container.querySelector('[data-slot="apple-home-studio"]')!
+    expect(container.querySelectorAll('[data-standard-scene-btn]')).toHaveLength(5)
+    expect(container.querySelector('[data-action="toggle-autoplay"]')?.textContent).toContain(
+      '自动演进',
+    )
+
+    // Cold-start queue: clicking a standard scene before twin:ready flushes on ready
+    click('[data-standard-scene-btn="cinema"]')
+    expect(rootEl.getAttribute('data-standard-scene')).toBe('cinema')
+    ready(frame)
+    expect(postMessage).toHaveBeenCalledWith(
+      { protocol: EEVEE_TWIN3D_PROTOCOL_VERSION, kind: 'eevee:set_scene', sceneId: 'cinema' },
+      window.location.origin,
+    )
+
+    // Switching all 5 standard scenes sends genuine eevee:set_scene to twin-3d
+    for (const sceneId of ['home', 'bright', 'cinema', 'night', 'away'] as const) {
+      click(`[data-standard-scene-btn="${sceneId}"]`)
+      expect(rootEl.getAttribute('data-standard-scene')).toBe(sceneId)
+      expect(
+        container
+          .querySelector(`[data-standard-scene-btn="${sceneId}"]`)
+          ?.getAttribute('aria-pressed'),
+      ).toBe('true')
+      expect(postMessage).toHaveBeenCalledWith(
+        { protocol: EEVEE_TWIN3D_PROTOCOL_VERSION, kind: 'eevee:set_scene', sceneId },
+        window.location.origin,
+      )
+    }
+  })
+
+  it('plays villa autoplay from 0% laser scan to 100%, supports pause/resume, and segues into car-home welcome script', () => {
+    let fakeNow = 1000
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow)
+    const rafQueue = new Map<number, FrameRequestCallback>()
+    let nextRafId = 1
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb: FrameRequestCallback) => {
+        const id = nextRafId++
+        rafQueue.set(id, cb)
+        return id
+      })
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      rafQueue.delete(id)
+    })
+
+    const advanceFrames = (count: number, deltaMs: number) => {
+      act(() => {
+        for (let i = 0; i < count && rafQueue.size > 0; i += 1) {
+          fakeNow += deltaMs
+          const callbacks = Array.from(rafQueue.values())
+          rafQueue.clear()
+          for (const cb of callbacks) cb(fakeNow)
+        }
+      })
+    }
+
+    try {
+      const { frame, postMessage } = renderVilla()
+      ready(frame)
+      const rootEl = container.querySelector('[data-slot="apple-home-studio"]')!
+      const autoBtn = container.querySelector(
+        'button[data-action="toggle-autoplay"]',
+      ) as HTMLButtonElement
+      expect(rootEl.getAttribute('data-visual-progress')).toBe('1.000')
+      expect(autoBtn.textContent).toContain('自动演进')
+
+      // Start autoplay -> resets to 0% 2D and dispatches setHeroProgress(0)
+      act(() => autoBtn.click())
+      expect(rootEl.getAttribute('data-visual-progress')).toBe('0.000')
+      expect(rootEl.getAttribute('data-auto-playing')).toBe('true')
+      expect(autoBtn.textContent).toContain('暂停')
+      expect(postMessage).toHaveBeenCalledWith(
+        { protocol: EEVEE_TWIN3D_PROTOCOL_VERSION, kind: 'eevee:set_hero_progress', progress: 0 },
+        window.location.origin,
+      )
+
+      // Advance into mid laser-scan phase and pause
+      advanceFrames(50, 80)
+      const midProgress = Number(rootEl.getAttribute('data-visual-progress'))
+      expect(midProgress).toBeGreaterThan(0.25)
+      expect(midProgress).toBeLessThan(0.75)
+
+      act(() => autoBtn.click())
+      expect(rootEl.getAttribute('data-auto-playing')).toBe('false')
+      expect(autoBtn.textContent).toContain('自动演进')
+      const pausedProgress = Number(rootEl.getAttribute('data-visual-progress'))
+      advanceFrames(10, 80)
+      expect(Number(rootEl.getAttribute('data-visual-progress'))).toBeCloseTo(pausedProgress, 2)
+
+      // Resume to 100% completion -> marks replay, applies welcome scene and segues to villa-arrive script
+      act(() => autoBtn.click())
+      expect(autoBtn.textContent).toContain('暂停')
+      advanceFrames(120, 80)
+      expect(rootEl.getAttribute('data-visual-progress')).toBe('1.000')
+      expect(rootEl.getAttribute('data-auto-playing')).toBe('false')
+      expect(autoBtn.textContent).toContain('重播')
+      expect(postMessage).toHaveBeenCalledWith(
+        { protocol: EEVEE_TWIN3D_PROTOCOL_VERSION, kind: 'eevee:set_scene', sceneId: 'home' },
+        window.location.origin,
+      )
+      expect(rootEl.getAttribute('data-active-script')).toBe('villa-arrive')
+      expect(
+        container
+          .querySelector('[data-slot="automation-player-card"]')
+          ?.getAttribute('data-script-id'),
+      ).toBe('villa-arrive')
+    } finally {
+      nowSpy.mockRestore()
+      rafSpy.mockRestore()
+      cancelRafSpy.mockRestore()
+    }
+  })
 })
