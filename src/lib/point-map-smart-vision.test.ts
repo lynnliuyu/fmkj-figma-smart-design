@@ -6,6 +6,8 @@ const state = vi.hoisted(() => ({
   ledger: [] as Array<{ user: string; delta: number; reason: string; balanceAfter: number }>,
   projects: new Map<string, Record<string, unknown>>(),
   currentUser: null as Record<string, unknown> | null,
+  projectLockDelayMs: 0,
+  projectUpdateCount: 0,
 }))
 
 vi.mock('@/lib/app-auth', () => ({
@@ -16,8 +18,12 @@ vi.mock('@/lib/app-auth', () => ({
 
 vi.mock('@/lib/project-lock', () => ({
   withProjectLock: vi.fn(
-    async (_payload: unknown, _id: string, run: (req: { transactionID: string }) => unknown) =>
-      run({ transactionID: 'tx-lock-smart-1' }),
+    async (_payload: unknown, _id: string, run: (req: { transactionID: string }) => unknown) => {
+      if (state.projectLockDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, state.projectLockDelayMs))
+      }
+      return run({ transactionID: 'tx-lock-smart-1' })
+    },
   ),
 }))
 
@@ -53,6 +59,7 @@ vi.mock('@/lib/payload', () => ({
         data: Record<string, unknown>
       }) => {
         if (collection === 'projects') {
+          state.projectUpdateCount += 1
           const existing = state.projects.get(String(id))
           if (!existing) throw new Error('Not Found')
           const next = { ...existing, ...data, updatedAt: '2026-12-11T12:00:00.000Z' }
@@ -396,6 +403,8 @@ describe('point-map-smart-vision 真视觉识图布点、几何钳制、用户�
     state.ledger = []
     state.projects.clear()
     state.currentUser = null
+    state.projectLockDelayMs = 0
+    state.projectUpdateCount = 0
     delete process.env.FLOORPLAN_SMART_POINTS_CREDITS
   })
 
@@ -800,6 +809,74 @@ describe('point-map-smart-vision 真视觉识图布点、几何钳制、用户�
     const saved = state.projects.get('p-timeout')!.pointMap as StoredScene
     const sheets = sceneSheets(saved.elements, saved.files)
     expect(sceneAreas(saved.elements, sheets)).toHaveLength(0)
+  })
+
+  it('取锁边界超时：视觉在 279,999 ms 返回有效回包 + 项目行锁等待 2 ms（280,001 ms）必须返回 502、不覆盖原点位且单次退款', async () => {
+    const user = makeUser('u-lock-timeout', 20)
+    const originalPointMap = makeProjectScene({ standardized: true })
+    state.projects.set('p-lock-timeout', {
+      id: 'p-lock-timeout',
+      name: '锁等待穿透边界校验',
+      status: 'active',
+      owner: user.id,
+      collaborators: [],
+      pointMap: structuredClone(originalPointMap),
+    })
+    state.projectLockDelayMs = 2
+    const png = await makePngBuffer()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const models = [makeModel('gemini-4-neon')]
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let onVisionCall!: () => void
+    const visionStarted = new Promise<void>((resolve) => {
+      onVisionCall = resolve
+    })
+    const nearEdgeVision = vi.fn(async () => {
+      onVisionCall()
+      // 距离 280s 上限仅剩 1ms 时拿到合法视觉回包
+      await new Promise((resolve) => setTimeout(resolve, SMART_POINTS_TOTAL_TIMEOUT_MS - 1))
+      return {
+        text: VALID_LARGE_FLAT_VISION_JSON,
+        usage: null,
+        model: models[0]!,
+        durationMs: SMART_POINTS_TOTAL_TIMEOUT_MS - 1,
+      }
+    })
+
+    const pending = smartGenerateProjectPoints({
+      projectId: 'p-lock-timeout',
+      user,
+      deps: {
+        getModels: async () => models,
+        loadImage: async () => ({ buffer: png, sourceWidth: 360, sourceHeight: 240 }),
+        encodeImage: async () => 'data:image/png;base64,AA==',
+        callVisionFn: nearEdgeVision as never,
+      },
+    })
+
+    await visionStarted
+    // 推进 279,999 ms 视觉回包完成并进入 withProjectLock，再推进 2 ms 模拟行锁等待（总计 280,001 ms）
+    await vi.advanceTimersByTimeAsync(SMART_POINTS_TOTAL_TIMEOUT_MS - 1)
+    await vi.advanceTimersByTimeAsync(2)
+    const res = await pending
+
+    expect(res).toEqual({
+      status: 502,
+      body: {
+        ok: false,
+        code: 'UPSTREAM_TIMEOUT',
+        error: 'AI 视觉智能布点服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
+        refunded: true,
+        refundedCredits: 2,
+      },
+    })
+    // 绝不执行更新持久化，原房间与点位逐对象保持不变
+    expect(state.projectUpdateCount).toBe(0)
+    expect(state.projects.get('p-lock-timeout')!.pointMap).toEqual(originalPointMap)
+    // 原子单次退款 [-2, +2]，余额完整恢复
+    expect(state.balance).toBe(20)
+    expect(state.ledger.map((l) => l.delta)).toEqual([-2, 2])
   })
 
   it('FLOORPLAN_SMART_POINTS_CREDITS=0 时免费执行（0 扣费、0 账本写入）', async () => {

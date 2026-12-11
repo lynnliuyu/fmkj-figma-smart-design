@@ -63,7 +63,7 @@ export const SMART_POINTS_TOTAL_TIMEOUT_MS = 280_000
 const SMART_POINTS_VISION_SYSTEM =
   '你是资深住宅全屋智能与无主灯深化设计师。请严格依据真实户型平面图的墙体、门洞、窗户、家具与文字标注识别全部真实房间并排布语义合理、坐标准确的智能与照明点位；严禁编造图上不存在的房间，严格只输出一个合法 JSON 对象，不附带任何解释性文字。'
 
-function createSmartPointsBudget(totalMs: number) {
+export function createSmartPointsBudget(totalMs: number) {
   const startedAt = Date.now()
   const deadlineAt = startedAt + totalMs
   const controller = new AbortController()
@@ -656,6 +656,8 @@ export async function smartGenerateProjectPoints(opts: {
       budget.assertRemaining()
 
       const saved = await withProjectLock(payload, projectId, async (req) => {
+        // 拿到等待式行锁后立即复查共享 280s 总预算，避免取锁等待穿透超时上限
+        budget.assertRemaining()
         const latest = await payload.findByID({
           collection: 'projects',
           id: projectId,
@@ -665,6 +667,7 @@ export async function smartGenerateProjectPoints(opts: {
           req,
           select: { pointMap: true },
         })
+        budget.assertRemaining()
         const latestScene = normalizeScene(latest.pointMap as Partial<StoredScene> | null)
         let workingDoc = decodeScene(latestScene)
         let addedPoints = 0
@@ -690,6 +693,8 @@ export async function smartGenerateProjectPoints(opts: {
           latestScene.files,
           latestScene.appState,
         )
+        // 持久化写入前再次复查共享总预算，确保超时后绝不覆盖原点位
+        budget.assertRemaining()
         const updated = await payload.update({
           collection: 'projects',
           id: projectId,
@@ -699,6 +704,8 @@ export async function smartGenerateProjectPoints(opts: {
           depth: 0,
           req,
         })
+        // 事务提交前最终复查：若写入本身跨越上限则抛错回滚事务并触发单次退款
+        budget.assertRemaining()
         return {
           pointMap: compacted,
           revision: pointMapRevision(updated.pointMap),

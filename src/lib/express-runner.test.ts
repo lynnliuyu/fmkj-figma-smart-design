@@ -9,7 +9,10 @@ import {
   parseAndValidateSmartPointsVisionResult,
   PointMapSmartGenerateError,
 } from '@/lib/point-map-smart-vision-core'
-import type { runVisionSmartPointsForSheet } from '@/lib/point-map-smart-vision'
+import {
+  SMART_POINTS_TOTAL_TIMEOUT_MS,
+  type runVisionSmartPointsForSheet,
+} from '@/lib/point-map-smart-vision'
 import type { GenerateTwin3dResponse } from '@/lib/twin3d-generate'
 
 const state = vi.hoisted(() => ({
@@ -982,5 +985,63 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
     }
     expect(state.balance).toBe(20)
     expect(state.ledger.map((e) => e.delta)).toEqual([-2, 2])
+  })
+
+  it('Step 2 视觉回包耗时 279,999 ms + 后续查目录等待 2 ms（280,001 ms）必须中止落库并单次退还 Step 1 积分', async () => {
+    state.balance = 20
+    const buffer = await makePngBuffer()
+    const okStd = makeStandardizeSuccess(2)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      let onVisionStart!: () => void
+      const visionStarted = new Promise<void>((resolve) => {
+        onVisionStart = resolve
+      })
+      const baseVision = makeVisionPointsSuccess()
+      const slowVision = vi.fn(async (opts) => {
+        onVisionStart()
+        await new Promise((resolve) => setTimeout(resolve, SMART_POINTS_TOTAL_TIMEOUT_MS - 1))
+        return baseVision(opts)
+      }) as typeof runVisionSmartPointsForSheet
+
+      const slowCatalog = vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        return SAMPLE_CATALOG
+      })
+
+      const pending = createAndRunExpressPlan({
+        user: { id: 'u-owner' } as never,
+        role: 'owner',
+        preset: 'light',
+        include3d: false,
+        image: { kind: 'buffer', buffer, mimeType: 'image/png' },
+        deps: {
+          standardize: okStd,
+          generateVisionPoints: slowVision,
+          getCatalog: slowCatalog,
+        },
+      })
+
+      await visionStarted
+      await vi.advanceTimersByTimeAsync(SMART_POINTS_TOTAL_TIMEOUT_MS - 1)
+      await vi.advanceTimersByTimeAsync(2)
+      const res = await pending
+
+      expect(res.status).toBe(502)
+      expect(res.body.ok).toBe(false)
+      expect(state.quotes.size).toBe(0)
+      if (!res.body.ok) {
+        expect(res.body.snapshot?.floorplan.areaCount).toBe(0)
+        expect(res.body.snapshot?.floorplan.pointCount).toBe(0)
+        expect(res.body.snapshot?.run?.failedStep).toBe('pointsAndQuote')
+        expect(res.body.snapshot?.run?.refundedCredits).toBe(2)
+      }
+      expect(state.balance).toBe(20)
+      expect(state.ledger.map((e) => e.delta)).toEqual([-2, 2])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

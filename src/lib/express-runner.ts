@@ -52,8 +52,11 @@ import {
   SMART_POINTS_UNAVAILABLE_MESSAGE,
 } from '@/lib/point-map-smart-vision-core'
 import {
+  createSmartPointsBudget,
   resolveSmartPointTargetSheets,
   runVisionSmartPointsForSheet,
+  SMART_POINTS_TOTAL_TIMEOUT_MS,
+  type SmartPointsVisionBudget,
 } from '@/lib/point-map-smart-vision'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import { generateProjectTwin3d } from '@/lib/twin3d-generate'
@@ -787,6 +790,7 @@ async function runPipelineFromStep(opts: {
         },
       })
 
+      let step2Budget: SmartPointsVisionBudget | null = null
       try {
         const projectDoc = (await payload.findByID({
           collection: 'projects',
@@ -837,6 +841,7 @@ async function runPipelineFromStep(opts: {
           if (!allowedDeviceTypes.length) {
             throw new APIError('未能生成任何设备点位，请至少勾选 1 个智能化子系统后重试', 400)
           }
+          step2Budget = createSmartPointsBudget(SMART_POINTS_TOTAL_TIMEOUT_MS)
           const visionOut = await generateVisionPointsFn({
             projectId,
             projectName: projectDoc.name,
@@ -847,7 +852,9 @@ async function runPipelineFromStep(opts: {
             allowedDeviceTypes,
             filterDeviceType,
             mediaAuthorization: opts.mediaAuthorization,
+            budget: step2Budget,
           })
+          step2Budget.assertRemaining()
           genResult = applyVisionSmartPlanToDoc(boardDoc, targetSheet.sheetId, visionOut.plan)
         }
         if (!genResult.addedPoints) {
@@ -860,6 +867,7 @@ async function runPipelineFromStep(opts: {
           normScene.appState,
         )
         const catalog = await getCatalogFn()
+        step2Budget?.assertRemaining()
         const { draft, defaults } = buildExpressQuoteDraft({
           role: plan.role,
           projectName: projectDoc.name,
@@ -870,6 +878,7 @@ async function runPipelineFromStep(opts: {
           selectionTier: plan.selectionTier,
         })
 
+        step2Budget?.assertRemaining()
         const createdQuote = (await payload.create({
           collection: 'quotes',
           data: {
@@ -894,6 +903,7 @@ async function runPipelineFromStep(opts: {
           updatedAt: new Date().toISOString(),
         }
         const persistedPointMap = writeExpressRunMetaToScene(nextPointMapRaw, currentMeta)
+        step2Budget?.assertRemaining()
         await payload.update({
           collection: 'projects',
           id: projectId,
@@ -943,6 +953,8 @@ async function runPipelineFromStep(opts: {
             snapshot: await loadSnapshot(),
           },
         }
+      } finally {
+        step2Budget?.dispose()
       }
     }
 
