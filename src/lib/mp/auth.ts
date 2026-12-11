@@ -16,11 +16,31 @@ export type MpUser = User & { collection: 'users' }
 export type MpTokenKind = 'session' | 'bind' | 'web-ticket' | 'web'
 
 const HOUR = 60 * 60 * 1000
+/** 桌面/网页微信扫码登录标识：30 天有效 + 超过 24 小时活跃访问滑动续期。 */
+export const MP_QR_WEB_CLIENT = 'mp-qr-web' as const
+/** 小程序临时 web-view 打印页会话标识：严格 2 小时固定有效，绝不滑动续期。 */
+export const MP_WEB_VIEW_CLIENT = 'web-view' as const
+export const MP_SESSION_TTL_MS = 30 * 24 * HOUR
+export const MP_WEB_VIEW_TTL_MS = 2 * HOUR
+export const MP_SLIDING_RENEW_INTERVAL_MS = 24 * HOUR
+
 const TTL: Record<MpTokenKind, number> = {
-  session: 30 * 24 * HOUR,
+  session: MP_SESSION_TTL_MS,
   bind: 10 * 60 * 1000,
   'web-ticket': 2 * 60 * 1000,
-  web: 2 * HOUR,
+  web: MP_WEB_VIEW_TTL_MS,
+}
+
+/** 仅桌面/网页微信扫码登录（`mp-qr-web`）允许 30 天与滑动续期；其余 `web` 客户端严格 fail-closed 保持 2 小时固定有效。 */
+export function isSlidingWebClient(client: string | null | undefined): boolean {
+  return client === MP_QR_WEB_CLIENT
+}
+
+export function tokenTtlMs(kind: MpTokenKind, client?: string | null): number {
+  if (kind === 'web') {
+    return isSlidingWebClient(client) ? MP_SESSION_TTL_MS : MP_WEB_VIEW_TTL_MS
+  }
+  return TTL[kind]
 }
 
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -37,7 +57,8 @@ type TokenData = {
 export async function issueToken(kind: MpTokenKind, data: TokenData) {
   const payload = await getPayloadClient()
   const token = randomBytes(32).toString('base64url')
-  const expiresAt = new Date(Date.now() + TTL[kind]).toISOString()
+  const now = Date.now()
+  const expiresAt = new Date(now + tokenTtlMs(kind, data.client)).toISOString()
   await payload.create({
     collection: 'mp-sessions',
     data: {
@@ -49,7 +70,7 @@ export async function issueToken(kind: MpTokenKind, data: TokenData) {
       redirect: data.redirect ?? null,
       client: data.client ?? null,
       expiresAt,
-      lastUsedAt: new Date().toISOString(),
+      lastUsedAt: new Date(now).toISOString(),
     },
     overrideAccess: true,
     depth: 0,
@@ -170,34 +191,76 @@ export function bearerToken(request: Request) {
   return match?.[1]?.trim() || request.headers.get('x-mp-token')?.trim() || null
 }
 
-/** 小程序会话滑动续期，网页会话签发后固定两小时。 */
-export async function userFromToken(
+export type ResolvedTokenSession = {
+  user: MpUser
+  sessionId: string
+  client: string | null
+  expiresAt: string
+  sliding: boolean
+  renewed: boolean
+}
+
+/**
+ * 校验令牌并返回当前启用中的用户与会话信息：
+ * - `session`（小程序登录）与 `web` + `client='mp-qr-web'`（电脑/桌面微信扫码登录）：30 天有效，距上次活跃超过 24 小时自动滑动续期 30 天；
+ * - `web` + `client='web-view'`（小程序临时打印页）及任何未识别 client：严格 2 小时固定有效，不滑动续期；
+ * - 令牌已过期或用户已停用（`status !== 'active'`）时立刻返回 null，绝不续期。
+ */
+export async function resolveUserFromToken(
   token: string | null | undefined,
   kind: 'session' | 'web' = 'session',
-): Promise<MpUser | null> {
+): Promise<ResolvedTokenSession | null> {
   const session = await readToken(token, kind)
   if (!session) return null
   const user = await loadActiveUser(relId(session.user))
   if (!user) return null
-  if (
-    kind === 'session' &&
-    (!session.lastUsedAt || Date.now() - new Date(session.lastUsedAt).getTime() > 24 * HOUR)
-  ) {
+
+  const sliding = kind === 'session' || (kind === 'web' && isSlidingWebClient(session.client))
+  const now = Date.now()
+  const lastUsedMs = session.lastUsedAt ? Date.parse(session.lastUsedAt) : Number.NaN
+  const shouldRenew =
+    sliding && (!Number.isFinite(lastUsedMs) || now - lastUsedMs > MP_SLIDING_RENEW_INTERVAL_MS)
+
+  let effectiveExpiresAt = session.expiresAt
+  let renewed = false
+  if (shouldRenew) {
+    const nextExpiresAt = new Date(now + tokenTtlMs(kind, session.client)).toISOString()
     const payload = await getPayloadClient()
-    await payload
+    const updated = await payload
       .update({
         collection: 'mp-sessions',
         id: session.id,
         data: {
-          lastUsedAt: new Date().toISOString(),
-          expiresAt: new Date(Date.now() + TTL[kind]).toISOString(),
+          lastUsedAt: new Date(now).toISOString(),
+          expiresAt: nextExpiresAt,
         },
         overrideAccess: true,
         depth: 0,
       })
       .catch(() => null)
+    if (updated) {
+      effectiveExpiresAt = nextExpiresAt
+      renewed = true
+    }
   }
-  return user
+
+  return {
+    user,
+    sessionId: String(session.id),
+    client: session.client ?? null,
+    expiresAt: effectiveExpiresAt,
+    sliding,
+    renewed,
+  }
+}
+
+/** 小程序会话与桌面微信扫码会话自动滑动续期；小程序 web-view 网页会话签发后固定两小时。 */
+export async function userFromToken(
+  token: string | null | undefined,
+  kind: 'session' | 'web' = 'session',
+): Promise<MpUser | null> {
+  const resolved = await resolveUserFromToken(token, kind)
+  return resolved?.user ?? null
 }
 
 export const getMpUser = (request: Request) => userFromToken(bearerToken(request), 'session')

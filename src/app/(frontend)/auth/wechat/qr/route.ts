@@ -2,7 +2,14 @@ import { randomBytes } from 'node:crypto'
 
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
-import { hashToken, issueToken, loadActiveUser, readToken, wechatConfigured } from '@/lib/mp/auth'
+import {
+  hashToken,
+  issueToken,
+  loadActiveUser,
+  MP_QR_WEB_CLIENT,
+  readToken,
+  wechatConfigured,
+} from '@/lib/mp/auth'
 import { getPayloadClient } from '@/lib/payload'
 import { consumeRateLimit, requestIp } from '@/lib/rate-limit'
 import { renderQrSvgDataUrl } from '@/lib/qr-svg'
@@ -137,28 +144,32 @@ export async function POST(request: Request) {
  * - expired：票据不存在或已过期。
  */
 export async function GET(request: Request) {
+  const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
   const ticket = new URL(request.url).searchParams.get('ticket')?.trim() ?? ''
   if (ticket.length < 20 || ticket.length > 60) {
-    return Response.json({ ok: true, status: 'expired' })
+    return Response.json({ ok: true, status: 'expired' }, noStore)
   }
 
   const doc = await readToken(ticket, 'web-ticket')
-  if (doc?.client === 'qr-pending') return Response.json({ ok: true, status: 'pending' })
-  if (doc?.client !== 'qr-confirmed') return Response.json({ ok: true, status: 'expired' })
+  if (doc?.client === 'qr-pending') return Response.json({ ok: true, status: 'pending' }, noStore)
+  if (doc?.client !== 'qr-confirmed') return Response.json({ ok: true, status: 'expired' }, noStore)
 
   const consumed = await readToken(ticket, 'web-ticket', { client: 'qr-confirmed', consume: true })
-  if (!consumed) return Response.json({ ok: true, status: 'expired' })
+  if (!consumed) return Response.json({ ok: true, status: 'expired' }, noStore)
   const user = await loadActiveUser(relId(consumed.user))
-  if (!user) return Response.json({ ok: false, status: 'expired', error: '该账号已停用' })
+  if (!user) return Response.json({ ok: false, status: 'expired', error: '该账号已停用' }, noStore)
 
   const { token: webToken, expiresAt } = await issueToken('web', {
     userId: String(user.id),
-    client: 'mp-qr-web',
+    client: MP_QR_WEB_CLIENT,
   })
   await appAuth.startMpWebSession(webToken, expiresAt)
-  return Response.json({
-    ok: true,
-    status: 'confirmed',
-    redirectTo: safeRedirectPath(consumed.redirect, '/projects'),
-  })
+  return Response.json(
+    {
+      ok: true,
+      status: 'confirmed',
+      redirectTo: safeRedirectPath(consumed.redirect, '/projects'),
+    },
+    noStore,
+  )
 }

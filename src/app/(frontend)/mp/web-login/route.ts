@@ -1,12 +1,12 @@
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
-import { issueToken, loadActiveUser, readToken } from '@/lib/mp/auth'
+import { issueToken, loadActiveUser, MP_WEB_VIEW_CLIENT, readToken } from '@/lib/mp/auth'
 
 /** web-view 入口：一次性票据 → 网页会话 Cookie → 跳转到打印页。票据无效时提示回到小程序重试。 */
 export async function GET(request: Request) {
   const ticket = await readToken(new URL(request.url).searchParams.get('ticket'), 'web-ticket', {
     consume: true,
-    client: 'web-view',
+    client: MP_WEB_VIEW_CLIENT,
   })
   const user = ticket ? await loadActiveUser(relId(ticket.user)) : null
   const target = ticket?.redirect && ticket.redirect.startsWith('/print/') ? ticket.redirect : null
@@ -21,9 +21,12 @@ export async function GET(request: Request) {
   }
   const { token, expiresAt } = await issueToken('web', {
     userId: String(user.id),
-    client: 'web-view',
+    client: MP_WEB_VIEW_CLIENT,
   })
   await appAuth.startMpWebSession(token, expiresAt)
   const sep = target.includes('?') ? '&' : '?'
-  return new Response(null, { status: 303, headers: { location: `${target}${sep}mp=1` } })
+  return new Response(null, {
+    status: 303,
+    headers: { location: `${target}${sep}mp=1`, 'Cache-Control': 'private, no-store' },
+  })
 }

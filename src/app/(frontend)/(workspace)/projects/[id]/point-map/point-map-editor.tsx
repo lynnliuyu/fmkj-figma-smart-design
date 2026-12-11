@@ -203,10 +203,13 @@ export function PointMapEditor({
   const [smartGenerating, setSmartGenerating] = useState(false)
   const [smartGenStage, setSmartGenStage] = useState<string | null>(null)
   const [smartGenError, setSmartGenError] = useState<string | null>(null)
+  const [smartGenAuthExpired, setSmartGenAuthExpired] = useState(false)
   const [aiStyleOpen, setAiStyleOpen] = useState(false)
   const [standardizeConfirmSheetId, setStandardizeConfirmSheetId] = useState<string | null>(null)
   const [standardizing, setStandardizing] = useState(false)
   const [standardizeError, setStandardizeError] = useState<string | null>(null)
+  const [standardizeAuthExpired, setStandardizeAuthExpired] = useState(false)
+  const lastSaveAuthExpiredRef = useRef(false)
   const [standardizeBannerSheet, setStandardizeBannerSheet] = useState<{
     sheetId: string
     name: string
@@ -564,6 +567,7 @@ export function PointMapEditor({
   const persist = useCallback(
     async (version: number, automatic: boolean) => {
       try {
+        lastSaveAuthExpiredRef.current = false
         const scene = currentScene()
         // 导入的 JSON 里内嵌的图片先存进媒体库，场景里只留地址
         for (const id of inlineFileIds(scene)) {
@@ -583,7 +587,8 @@ export function PointMapEditor({
           savedAt?: string
           revision?: string
         }
-        if (res.status === 409) writeDraft()
+        lastSaveAuthExpiredRef.current = res.status === 401
+        if (res.status === 409 || res.status === 401) writeDraft()
         if (!res.ok || !data.ok) throw new Error(data.error ?? '保存失败，请稍后重试')
         setSavedVersion(version)
         if (data.savedAt) draftBase.current = data.savedAt
@@ -768,6 +773,7 @@ export function PointMapEditor({
 
   const openStandardizeConfirm = useCallback((sheetId: string) => {
     setStandardizeError(null)
+    setStandardizeAuthExpired(false)
     setStandardizeConfirmSheetId(sheetId)
   }, [])
 
@@ -814,6 +820,7 @@ export function PointMapEditor({
     }
     if (!ensureStandardizedForAutoGen(activeSheetId)) return
     setSmartGenError(null)
+    setSmartGenAuthExpired(false)
     setAutoGenOpen(true)
   }, [activeSheetId, ensureStandardizedForAutoGen, readOnly, showToast, snap.sheets.length])
 
@@ -835,8 +842,15 @@ export function PointMapEditor({
     const targetSheetId = autoGenScope === 'current' ? activeSheetId : null
     if (!ensureStandardizedForAutoGen(targetSheetId)) return
     setSmartGenError(null)
+    setSmartGenAuthExpired(false)
     if (dirty && !(await save(true))) {
-      setSmartGenError('生成点位前自动保存当前图纸失败，请先保存后重试')
+      const expired = lastSaveAuthExpiredRef.current
+      setSmartGenAuthExpired(expired)
+      setSmartGenError(
+        expired
+          ? '登录已过期，请重新登录后继续（未保存画布已暂存本地草稿）'
+          : '生成点位前自动保存当前图纸失败，请先保存后重试',
+      )
       return
     }
     setSmartGenerating(true)
@@ -867,7 +881,11 @@ export function PointMapEditor({
         savedAt?: string | null
       }
       if (!res.ok || !data.ok || !data.pointMap) {
-        throw new Error(data.error ?? 'AI 视觉智能布点失败，请稍后重试')
+        if (res.status === 401) setSmartGenAuthExpired(true)
+        throw new Error(
+          data.error ??
+            (res.status === 401 ? '登录已过期，请重新登录' : 'AI 视觉智能布点失败，请稍后重试'),
+        )
       }
       const nextDoc = decodeScene(data.pointMap)
       const nextVersion = boardState.current.version + 1
@@ -1471,8 +1489,15 @@ export function PointMapEditor({
     const targetId = standardizeConfirmSheetId
     if (!targetId || standardizing || readOnly) return
     setStandardizeError(null)
+    setStandardizeAuthExpired(false)
     if (dirty && !(await save(true))) {
-      setStandardizeError('规范复刻前自动保存点位图失败，请先保存后重试')
+      const expired = lastSaveAuthExpiredRef.current
+      setStandardizeAuthExpired(expired)
+      setStandardizeError(
+        expired
+          ? '登录已过期，请重新登录后继续（未保存画布已暂存本地草稿）'
+          : '规范复刻前自动保存点位图失败，请先保存后重试',
+      )
       return
     }
     setStandardizing(true)
@@ -1496,7 +1521,11 @@ export function PointMapEditor({
         savedAt?: string | null
       }
       if (!res.ok || !data.ok || !data.url || !data.sheetId) {
-        throw new Error(data.error ?? '户型图规范复刻失败，请稍后重试')
+        if (res.status === 401) setStandardizeAuthExpired(true)
+        throw new Error(
+          data.error ??
+            (res.status === 401 ? '登录已过期，请重新登录' : '户型图规范复刻失败，请稍后重试'),
+        )
       }
       const next = applyBackdropUpdateToBoard({
         doc: boardState.current.doc,
@@ -1799,6 +1828,7 @@ export function PointMapEditor({
       )}
 
       <PointMapDialogs
+        projectId={projectId}
         renaming={renaming}
         setRenaming={setRenaming}
         renameSheet={renameSheet}
@@ -1830,12 +1860,14 @@ export function PointMapEditor({
         smartGenerating={smartGenerating}
         smartGenStage={smartGenStage}
         smartGenError={smartGenError}
+        smartGenAuthExpired={smartGenAuthExpired}
         runAutoGeneratePoints={runAutoGeneratePoints}
         standardizeConfirmSheetId={standardizeConfirmSheetId}
         standardizing={standardizing}
         setStandardizeConfirmSheetId={setStandardizeConfirmSheetId}
         standardizeCost={standardizeCost}
         standardizeError={standardizeError}
+        standardizeAuthExpired={standardizeAuthExpired}
         runStandardize={runStandardize}
         aiStyleOpen={aiStyleOpen}
         setAiStyleOpen={setAiStyleOpen}

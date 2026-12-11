@@ -4,14 +4,51 @@ import { cache } from 'react'
 
 import { getPayloadClient } from '@/lib/payload'
 import { grantTaskCreditIfEligible, isRealUserEmail } from '@/lib/credit-tasks'
-import { userFromToken } from '@/lib/mp/auth'
+import { resolveUserFromToken, revokeToken } from '@/lib/mp/auth'
 import type { User } from '@/payload-types'
 
 const APP_SESSION_COOKIE = 'app-session'
 const SIGNED_OUT_SENTINEL = 'signed-out'
-/** 微信小程序 web-view 里打开网页（打印页）时的会话，由一次性票据换取，2 小时有效。 */
+/**
+ * 微信会话 Cookie：
+ * - 桌面/网页微信扫码登录（`mp-qr-web`）：30 天有效 + 超过 24 小时活跃访问自动滑动续期；
+ * - 小程序 web-view 打印页（`web-view`）：严格 2 小时固定有效，不滑动续期。
+ */
 const MP_WEB_COOKIE = 'mp-web-session'
 const PREVIEW_SESSION_FILE = '/tmp/fmkj-preview-session.json'
+
+/**
+ * 若数据库滑动续期发生在 Next.js Server Component render 阶段（此时 `cookies().set()` 为只读），
+ * 记录待同步的 sessionId，在随后首次可写 Cookie 的 Route Handler / Server Action 请求中补写
+ * HttpOnly Cookie 的最新 30 天过期时间，避免浏览器侧 Cookie 仍停留在旧过期时间导致提前掉线。
+ */
+const MAX_PENDING_COOKIE_SYNC = 4096
+const pendingMpCookieSync = new Map<string, string>()
+
+function rememberPendingMpCookieSync(sessionId: string, expiresAt: string) {
+  if (pendingMpCookieSync.has(sessionId)) pendingMpCookieSync.delete(sessionId)
+  else if (pendingMpCookieSync.size >= MAX_PENDING_COOKIE_SYNC) {
+    const oldestKey = pendingMpCookieSync.keys().next().value
+    if (oldestKey !== undefined) pendingMpCookieSync.delete(oldestKey)
+  }
+  pendingMpCookieSync.set(sessionId, expiresAt)
+}
+
+/** 仅供单测清理进程内待同步 Cookie 状态。 */
+export function resetPendingMpCookieSyncForTest() {
+  pendingMpCookieSync.clear()
+}
+
+function readCookieValues(jar: Awaited<ReturnType<typeof cookies>>, name: string): string[] {
+  if (typeof jar.getAll === 'function') {
+    return jar
+      .getAll(name)
+      .map((c) => c.value)
+      .filter(Boolean)
+  }
+  const single = jar.get?.(name)?.value
+  return single ? [single] : []
+}
 
 type PreviewSessionState = { userId: string | 'signed-out' | null; at: number }
 
@@ -155,10 +192,26 @@ export function createAppAuth(appUserCollection: 'users') {
         }
       }
     }
-    const mpToken = jar.get(MP_WEB_COOKIE)?.value
-    if (mpToken) {
-      const mpUser = await userFromToken(mpToken, 'web')
-      if (mpUser) return mpUser
+    const mpTokens = readCookieValues(jar, MP_WEB_COOKIE)
+    if (mpTokens.length > 0) {
+      for (const mpToken of [...mpTokens].reverse()) {
+        const resolved = await resolveUserFromToken(mpToken, 'web')
+        if (!resolved) continue
+        if (resolved.sliding && (resolved.renewed || pendingMpCookieSync.has(resolved.sessionId))) {
+          const opts = await sessionCookieOptions()
+          try {
+            jar.set(MP_WEB_COOKIE, mpToken, {
+              ...opts,
+              expires: new Date(resolved.expiresAt),
+            })
+            pendingMpCookieSync.delete(resolved.sessionId)
+          } catch {
+            // Next.js Server Component render 阶段 cookies() 只读；标记待补写，由下一次可写请求同步 Cookie
+            rememberPendingMpCookieSync(resolved.sessionId, resolved.expiresAt)
+          }
+        }
+        return resolved.user
+      }
     }
     if (hasSignedOutCookie || !allowPreviewFallback) return null
     return resolvePreviewFallbackUser()
@@ -184,6 +237,12 @@ export function createAppAuth(appUserCollection: 'users') {
       }
       const opts = await sessionCookieOptions()
       const jar = await cookies()
+      // 切换为邮箱密码登录时撤销并清理旧的微信会话 Cookie，避免旧 30 天会话残留串号
+      const staleMpTokens = readCookieValues(jar, MP_WEB_COOKIE)
+      if (staleMpTokens.length > 0) {
+        await Promise.all(staleMpTokens.map((t) => revokeToken(t)))
+        jar.set(MP_WEB_COOKIE, '', { ...opts, maxAge: 0 })
+      }
       jar.set(APP_SESSION_COOKIE, result.token, {
         ...opts,
         expires: result.exp ? new Date(result.exp * 1000) : undefined,
@@ -197,6 +256,10 @@ export function createAppAuth(appUserCollection: 'users') {
   async function logout() {
     const jar = await cookies()
     const opts = await sessionCookieOptions()
+    const mpTokens = readCookieValues(jar, MP_WEB_COOKIE)
+    if (mpTokens.length > 0) {
+      await Promise.all(mpTokens.map((t) => revokeToken(t)))
+    }
     if (previewDemoEnabled()) {
       writePreviewSession(SIGNED_OUT_SENTINEL)
       jar.set(APP_SESSION_COOKIE, SIGNED_OUT_SENTINEL, { ...opts, maxAge: 60 * 60 * 12 })
@@ -206,10 +269,18 @@ export function createAppAuth(appUserCollection: 'users') {
     jar.set(MP_WEB_COOKIE, '', { ...opts, maxAge: 0 })
   }
 
-  /** 小程序 web-view：用一次性票据换来的网页会话令牌写入 Cookie。 */
+  /** 写入微信会话 Cookie（桌面扫码 30 天 / 小程序 web-view 2 小时），并清理旧会话防止串号。 */
   async function startMpWebSession(token: string, expiresAt: string) {
     const opts = await sessionCookieOptions()
-    ;(await cookies()).set(MP_WEB_COOKIE, token, { ...opts, expires: new Date(expiresAt) })
+    const jar = await cookies()
+    const staleMpTokens = readCookieValues(jar, MP_WEB_COOKIE).filter((t) => t !== token)
+    if (staleMpTokens.length > 0) {
+      await Promise.all(staleMpTokens.map((t) => revokeToken(t)))
+    }
+    if (!previewDemoEnabled()) {
+      jar.set(APP_SESSION_COOKIE, '', { ...opts, maxAge: 0 })
+    }
+    jar.set(MP_WEB_COOKIE, token, { ...opts, expires: new Date(expiresAt) })
   }
 
   async function register(input: {
