@@ -24,7 +24,7 @@ import type { LandingShowcase, ShowcaseQuote } from '@/lib/landing-showcase'
 import { getPayloadClient } from '@/lib/payload'
 import { normalizeScene, planAreaOf, sceneAreas, scenePoints, sceneSheets } from '@/lib/point-scene'
 import { projectDisplayName, quoteShortTitle } from '@/lib/project-name'
-import { isPendingQuotePrice, PENDING_QUOTE_PRICE_NOTE } from '@/lib/quotes'
+import { isPendingQuotePrice, PENDING_QUOTE_PRICE_NOTE, quoteTotals } from '@/lib/quotes'
 import type { Media, Project } from '@/payload-types'
 import { PLUGIN_DOC_STYLES } from '@/plugins/doc-styles/styles'
 import { loadPublicProposalTemplates } from '@/plugins/proposal/registry'
@@ -170,12 +170,12 @@ async function loadSharedShowcase(token: string) {
       const productId = relId(item.product)
       const product = productId ? catalogById.get(productId) : undefined
       const type = text(item.deviceType) || product?.deviceType || 'other'
-      if (isPendingQuotePrice(item, Boolean(product))) {
+      if (isPendingQuotePrice(item, product)) {
         pendingPriceLines.push({
           type,
-          name: text(item.name),
-          sku: text(item.sku),
-          unit: text(item.unit) || '个',
+          name: text(item.name) || product?.name || '',
+          sku: text(item.sku) || product?.sku || '',
+          unit: text(item.unit) || product?.unit || '个',
           quantity: num(item.quantity),
         })
         continue
@@ -195,17 +195,26 @@ async function loadSharedShowcase(token: string) {
         hasJdLink: Boolean(product?.hasJdLink),
       })
     }
+    const fees = ((Array.isArray(main.fees) ? main.fees : []) as Record<string, unknown>[]).map(
+      (f) => ({
+        name: text(f.name),
+        amount: num(f.amount),
+      }),
+    )
+    const discount = num(main.discount)
+    const pricedTotals = quoteTotals(
+      lines.map((l) => ({ price: l.price, quantity: l.qty })),
+      fees,
+      discount,
+    )
     quote = {
       title: text(main.title),
       lines,
       pendingPriceLines,
-      fees: ((Array.isArray(main.fees) ? main.fees : []) as Record<string, unknown>[]).map((f) => ({
-        name: text(f.name),
-        amount: num(f.amount),
-      })),
-      discount: num(main.discount),
-      productTotal: num(main.productTotal),
-      total: num(main.total),
+      fees,
+      discount,
+      productTotal: pricedTotals.productTotal,
+      total: pricedTotals.total,
       quoteCount: docs.length,
     }
   }
@@ -224,36 +233,46 @@ async function loadSharedShowcase(token: string) {
     .filter((q): q is Record<string, unknown> => Boolean(q))
     .map((q) => {
       const items = (Array.isArray(q.items) ? q.items : []) as Record<string, unknown>[]
+      const compareFees = ((Array.isArray(q.fees) ? q.fees : []) as Record<string, unknown>[]).map(
+        (f) => ({ amount: num(f.amount) }),
+      )
+      const compareDiscount = num(q.discount)
+      const compareLines = items
+        .filter((i) => typeof i.id === 'string' && i.id)
+        .map((i) => {
+          const pid = relId(i.product)
+          const catProd = pid ? catalogById.get(pid) : undefined
+          const cat = categoryOfType(text(i.deviceType) || catProd?.deviceType || 'other')
+          const pendingPrice = isPendingQuotePrice(i, catProd)
+          return {
+            itemId: String(i.id),
+            category: cat?.slug ?? 'other',
+            categoryName: cat?.name ?? '其他',
+            name: text(i.name) || catProd?.name || '',
+            sku: text(i.sku) || catProd?.sku || '',
+            unit: text(i.unit) || catProd?.unit || '个',
+            qty: num(i.quantity),
+            amount: pendingPrice ? 0 : Math.round(num(i.price) * num(i.quantity) * 100) / 100,
+            pendingPrice,
+            brandName: catProd?.brand?.name ?? null,
+            productId: pid || null,
+            hasJdLink: Boolean(catProd?.hasJdLink),
+          }
+        })
+      const compareTotals = quoteTotals(
+        compareLines.filter((l) => !l.pendingPrice).map((l) => ({ price: l.amount, quantity: 1 })),
+        compareFees,
+        compareDiscount,
+      )
       return {
         id: String(q.id),
         title: quoteShortTitle(text(q.title), project.name) || text(q.title),
-        total: num(q.total),
-        productTotal: num(q.productTotal),
-        feeTotal: num(q.feeTotal),
-        discount: num(q.discount),
+        total: compareTotals.total,
+        productTotal: compareTotals.productTotal,
+        feeTotal: compareTotals.feeTotal,
+        discount: compareDiscount,
         isMain: String(q.id) === mainId,
-        lines: items
-          .filter((i) => typeof i.id === 'string' && i.id)
-          .map((i) => {
-            const pid = relId(i.product)
-            const catProd = pid ? catalogById.get(pid) : undefined
-            const cat = categoryOfType(text(i.deviceType) || catProd?.deviceType || 'other')
-            const pendingPrice = isPendingQuotePrice(i, Boolean(catProd))
-            return {
-              itemId: String(i.id),
-              category: cat?.slug ?? 'other',
-              categoryName: cat?.name ?? '其他',
-              name: text(i.name) || catProd?.name || '',
-              sku: text(i.sku) || catProd?.sku || '',
-              unit: text(i.unit) || catProd?.unit || '个',
-              qty: num(i.quantity),
-              amount: pendingPrice ? 0 : Math.round(num(i.price) * num(i.quantity) * 100) / 100,
-              pendingPrice,
-              brandName: catProd?.brand?.name ?? null,
-              productId: pid || null,
-              hasJdLink: Boolean(catProd?.hasJdLink),
-            }
-          }),
+        lines: compareLines,
       }
     })
     .sort((a, b) => a.total - b.total)

@@ -1,4 +1,5 @@
 /** 报价共用的取值与金额计算（服务端保存和前端编辑使用同一套算法）。 */
+import { PRICE_PENDING_LABEL } from '@/lib/product-display'
 
 export const QUOTE_STATUSES = [
   { value: 'draft', label: '草稿' },
@@ -16,12 +17,36 @@ export const quoteStatusLabel = (v?: string | null) =>
 
 export const MANUAL_QUOTE_PRODUCT_TAG = '仅限手工报价'
 
-export function requiresManualQuotePrice(product?: { status?: string; tags?: string[] | null }) {
+export type QuoteCatalogProductLike = {
+  price?: number | null
+  marketPrice?: number | null
+  status?: string | null
+  tags?: string[] | null
+}
+
+export function requiresManualQuotePrice(product?: {
+  status?: string | null
+  tags?: string[] | null
+}) {
   return product?.status === 'inactive' && product.tags?.includes(MANUAL_QUOTE_PRODUCT_TAG) === true
 }
 
-export const isPositiveQuotePrice = (price: unknown) =>
+export const isPositiveQuotePrice = (price: unknown): price is number =>
   typeof price === 'number' && Number.isFinite(price) && price > 0
+
+/**
+ * 判断目录商品是否具备有效正售价（> 0）：
+ * 产品库中售价为空或 <= 0 表示「待查价」而非「0 元免费」。
+ */
+export function hasCatalogPositivePrice(product?: QuoteCatalogProductLike | null): boolean {
+  return Boolean(product && isPositiveQuotePrice(product.price))
+}
+
+/** 选型器 / 换型弹窗中的统一价格文案：手填单价 / ¥xxx.xx / 待查价（绝不把未定价商品显示成 ¥0.00）。 */
+export function formatCatalogPickerPrice(product: QuoteCatalogProductLike): string {
+  if (requiresManualQuotePrice(product)) return '手填单价'
+  return hasCatalogPositivePrice(product) ? yuan(product.price) : PRICE_PENDING_LABEL
+}
 
 export const PENDING_QUOTE_PRICE = '待定价'
 export const PENDING_QUOTE_PRICE_NOTE = '待定价设备未计入已定价合计。'
@@ -33,9 +58,26 @@ export function deletedQuoteProductName(sku?: string | null) {
 
 export function isPendingQuotePrice(
   row: { name?: unknown; sku?: unknown; price?: unknown },
-  hasCatalogProduct: boolean,
+  catalog: boolean | QuoteCatalogProductLike | null | undefined,
+  options?: { catalogHasPositivePrice?: boolean },
 ) {
-  if (hasCatalogProduct) return false
+  // 报价行已手工填入有效正价（如 199）→ 正常计入已定价合计
+  if (isPositiveQuotePrice(row.price)) return false
+
+  const hasCatalogProduct = typeof catalog === 'boolean' ? catalog : Boolean(catalog)
+  if (hasCatalogProduct) {
+    const catalogHasPositive =
+      typeof options?.catalogHasPositivePrice === 'boolean'
+        ? options.catalogHasPositivePrice
+        : typeof catalog === 'object' && catalog !== null
+          ? hasCatalogPositivePrice(catalog)
+          : true
+    // 目录本身无正价（待查价商品）且报价行未填正价 → 待定价，绝不按 ¥0.00 计入报价
+    if (!catalogHasPositive) return true
+    // 目录本身有正价、用户手工把报价行改成 0 → 真实 0 元赠品（非待定价）；仅无效价格才算待定价
+    return typeof row.price !== 'number' || !Number.isFinite(row.price) || row.price < 0
+  }
+
   if (typeof row.price !== 'number' || !Number.isFinite(row.price) || row.price < 0) return true
   const sku = typeof row.sku === 'string' ? row.sku : undefined
   return row.price === 0 && row.name === deletedQuoteProductName(sku)

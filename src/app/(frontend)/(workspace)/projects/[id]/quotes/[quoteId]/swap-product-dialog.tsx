@@ -18,7 +18,12 @@ import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList'
 import { SelectableCard } from '@astryxdesign/core/SelectableCard'
 import { ToggleButton } from '@astryxdesign/core/ToggleButton'
 import { deviceTypeLabel } from '@/lib/device-types'
-import { yuan } from '@/lib/quotes'
+import {
+  formatCatalogPickerPrice,
+  hasCatalogPositivePrice,
+  PENDING_QUOTE_PRICE,
+  yuan,
+} from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 
 import type { ProductOption } from './quote-editor'
@@ -37,7 +42,13 @@ export function SwapProductDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  line: { name: string; product: string | null; deviceType: string | null; price: number } | null
+  line: {
+    name: string
+    product: string | null
+    deviceType: string | null
+    price: number
+    pendingPrice?: boolean
+  } | null
   products: ProductOption[]
   /** 同一设备类型的行数（含当前行） */
   sameTypeLines: number
@@ -136,8 +147,9 @@ export function SwapProductDialog({
             subtitle={
               line ? (
                 <>
-                  当前：{line.name} · {yuan(line.price)}。只列出「{deviceTypeLabel(line.deviceType)}
-                  」的在售产品。
+                  当前：{line.name} · {line.pendingPrice ? PENDING_QUOTE_PRICE : yuan(line.price)}
+                  。只列出「
+                  {deviceTypeLabel(line.deviceType)}」的在售产品。
                 </>
               ) : null
             }
@@ -203,12 +215,15 @@ export function SwapProductDialog({
                     <ul className="grid gap-1.5">
                       {items.map((p) => {
                         const isCurrent = p.id === line?.product
-                        const diff = line ? p.price - line.price : 0
+                        const hasPrice = hasCatalogPositivePrice(p)
+                        const priceText = formatCatalogPickerPrice(p)
+                        const showDiff = hasPrice && Boolean(line) && !line?.pendingPrice
+                        const diff = showDiff && line ? p.price - line.price : 0
                         const active = picked === p.id
                         return (
                           <li key={p.id}>
                             <SelectableCard
-                              label={`${p.name}，${yuan(p.price)}`}
+                              label={`${p.name}，${priceText}`}
                               isSelected={active}
                               isDisabled={isCurrent}
                               onChange={() => setPicked(p.id)}
@@ -245,12 +260,21 @@ export function SwapProductDialog({
                                   </span>
                                 </span>
                                 <span className="shrink-0 text-right">
-                                  <span className="block text-sm font-semibold tabular-nums">
-                                    {yuan(p.price)}
+                                  <span
+                                    className={cn(
+                                      'block text-sm font-semibold tabular-nums',
+                                      !hasPrice && 'text-muted-foreground',
+                                    )}
+                                  >
+                                    {priceText}
                                   </span>
                                   {isCurrent ? (
                                     <span className="text-xs text-muted-foreground">当前型号</span>
-                                  ) : (
+                                  ) : !hasPrice ? (
+                                    <span className="text-xs text-muted-foreground">
+                                      需手填单价
+                                    </span>
+                                  ) : showDiff ? (
                                     <span
                                       className={cn(
                                         'text-xs tabular-nums',
@@ -265,7 +289,7 @@ export function SwapProductDialog({
                                         ? '同价'
                                         : `${diff > 0 ? '+' : '-'}${yuan(Math.abs(diff))}`}
                                     </span>
-                                  )}
+                                  ) : null}
                                 </span>
                                 {active ? <Check className="size-4 shrink-0 text-primary" /> : null}
                               </span>

@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   applyQuoteItemEdits,
+  formatCatalogPickerPrice,
+  hasCatalogPositivePrice,
   isPendingQuotePrice,
+  MANUAL_QUOTE_PRODUCT_TAG,
   quoteTotals,
   yuan,
   quoteStatusLabel,
@@ -31,6 +34,65 @@ describe('isPendingQuotePrice', () => {
     ['仍在库的同名产品', { name: '已删除产品', price: 0 }, true, false],
   ] as const)('%s', (_label, row, hasProduct, expected) => {
     expect(isPendingQuotePrice(row, hasProduct)).toBe(expected)
+  })
+
+  it('在售「待查价」目录商品（price <= 0 / null）在未填正价时判为待定价，手填正价后正常计价，正价商品改 0 保留为赠品', () => {
+    const pendingCatalogProduct = { price: 0, marketPrice: null, status: 'active' }
+    const nullPriceCatalogProduct = { price: null, marketPrice: null, status: 'active' }
+    const positiveCatalogProduct = { price: 299, marketPrice: 299, status: 'active' }
+
+    // 待查价商品未填正价 → 待定价（绝不按 ¥0.00 计入报价）
+    expect(
+      isPendingQuotePrice(
+        { name: '领普 T2 智能开关', sku: 'LINPTECH-OFFICIAL-T2', price: 0 },
+        pendingCatalogProduct,
+      ),
+    ).toBe(true)
+    expect(
+      isPendingQuotePrice({ name: '领普 T2 智能开关', price: null }, nullPriceCatalogProduct),
+    ).toBe(true)
+    expect(
+      isPendingQuotePrice({ name: '领普 T2 智能开关', price: 0 }, true, {
+        catalogHasPositivePrice: false,
+      }),
+    ).toBe(true)
+
+    // 待查价商品手填有效正价（如 199）→ 正常计入已定价合计
+    expect(
+      isPendingQuotePrice({ name: '领普 T2 智能开关', price: 199 }, pendingCatalogProduct),
+    ).toBe(false)
+    expect(
+      isPendingQuotePrice({ name: '领普 T2 智能开关', price: 199 }, true, {
+        catalogHasPositivePrice: false,
+      }),
+    ).toBe(false)
+
+    // 原有正价商品手工改为 0 → 真实 0 元赠品（非待定价）
+    expect(isPendingQuotePrice({ name: '配套正价赠品', price: 0 }, positiveCatalogProduct)).toBe(
+      false,
+    )
+    expect(
+      isPendingQuotePrice({ name: '配套正价赠品', price: 0 }, true, {
+        catalogHasPositivePrice: true,
+      }),
+    ).toBe(false)
+  })
+
+  it('选型器价格文案：待查价在售商品显示「待查价」绝不显示 ¥0.00，正价与手工报价保持原语义', () => {
+    expect(hasCatalogPositivePrice({ price: 0, marketPrice: null })).toBe(false)
+    expect(hasCatalogPositivePrice({ price: null })).toBe(false)
+    expect(hasCatalogPositivePrice({ price: 199 })).toBe(true)
+
+    expect(formatCatalogPickerPrice({ price: 0, status: 'active' })).toBe('待查价')
+    expect(formatCatalogPickerPrice({ price: null, status: 'active' })).toBe('待查价')
+    expect(formatCatalogPickerPrice({ price: 199, status: 'active' })).toBe('¥199.00')
+    expect(
+      formatCatalogPickerPrice({
+        price: 0,
+        status: 'inactive',
+        tags: [MANUAL_QUOTE_PRODUCT_TAG],
+      }),
+    ).toBe('手填单价')
   })
 })
 

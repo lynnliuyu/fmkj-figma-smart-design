@@ -83,6 +83,7 @@ import {
   FloorplanStandardizeError,
   getFloorplanStandardizeCost,
   runStandardizeFloorplanImageEdit,
+  STANDARDIZE_TOTAL_TIMEOUT_MS,
   standardizeProjectFloorplan,
 } from '@/lib/floorplan-standardize'
 import { applyBackdropUpdateToBoard } from '@/lib/floorplan-backdrop'
@@ -181,11 +182,16 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     state.currentUser = null
     delete process.env.FLOORPLAN_STANDARDIZE_CREDITS
     delete process.env.AI_APIKEY_FAN_KEY
+    delete process.env.AI_APIKEY_FAN_IMAGE_MODEL
+    delete process.env.AI_APIKEY_FAN_IMAGE_FALLBACK_MODEL
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     delete process.env.FLOORPLAN_STANDARDIZE_CREDITS
     delete process.env.AI_APIKEY_FAN_KEY
+    delete process.env.AI_APIKEY_FAN_IMAGE_MODEL
+    delete process.env.AI_APIKEY_FAN_IMAGE_FALLBACK_MODEL
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -217,46 +223,53 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
   })
 
   it.each([
-    { width: 180, height: 240, size: '1024*1536' },
-    { width: 240, height: 180, size: '1536*1024' },
-  ])('按原图方向请求 $size，细文字、尺寸线与车轮廓仍可编辑', async ({ width, height, size }) => {
-    vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
-    const png = await sharp(
-      Buffer.from(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+    { width: 180, height: 240, size: '1024x1536' },
+    { width: 240, height: 180, size: '1536x1024' },
+  ])(
+    '按原图方向请求标准尺寸 $size，细文字、尺寸线与车轮廓仍可编辑',
+    async ({ width, height, size }) => {
+      vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
+      const png = await sharp(
+        Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
         <rect width="100%" height="100%" fill="white"/>
         <path d="M30 50V140H135" stroke="#222" stroke-width="12" fill="none"/>
         <path d="M20 15H150 M40 110h20v20H40z M130 155v12m0-6h6" stroke="black" fill="none" stroke-width="1"/>
         <path d="M84 40h32v60H84z" stroke="black" fill="none" stroke-width="2"/>
         <path d="M96 40h8v60h-8z" fill="black"/>
       </svg>`,
-      ),
-    )
-      .png()
-      .toBuffer()
-    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json({
-        data: [{ b64_json: png.toString('base64') }],
-      }),
-    )
-    await runStandardizeFloorplanImageEdit({
-      sourceBuffer: png,
-      targetWidth: width,
-      targetHeight: height,
-      fetchFn,
-    })
-    const form = fetchFn.mock.calls[0][1]?.body as FormData
-    expect(form.get('size')).toBe(size)
-    const mask = form.get('mask') as Blob
-    const { data, info } = await sharp(Buffer.from(await mask.arrayBuffer()))
-      .raw()
-      .toBuffer({ resolveWithObject: true })
-    const alpha = (x: number, y: number) => data[(y * info.width + x) * 4 + 3]
-    expect([info.width, info.height]).toEqual([width, height])
-    expect([alpha(30, 80), alpha(80, 15), alpha(40, 118), alpha(130, 155), alpha(100, 70)]).toEqual(
-      [255, 0, 0, 0, 0],
-    )
-  })
+        ),
+      )
+        .png()
+        .toBuffer()
+      const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          data: [{ b64_json: png.toString('base64') }],
+        }),
+      )
+      await runStandardizeFloorplanImageEdit({
+        sourceBuffer: png,
+        targetWidth: width,
+        targetHeight: height,
+        fetchFn,
+      })
+      const form = fetchFn.mock.calls[0][1]?.body as FormData
+      expect(form.get('size')).toBe(size)
+      const mask = form.get('mask') as Blob
+      const { data, info } = await sharp(Buffer.from(await mask.arrayBuffer()))
+        .raw()
+        .toBuffer({ resolveWithObject: true })
+      const alpha = (x: number, y: number) => data[(y * info.width + x) * 4 + 3]
+      expect([info.width, info.height]).toEqual([width, height])
+      expect([
+        alpha(30, 80),
+        alpha(80, 15),
+        alpha(40, 118),
+        alpha(130, 155),
+        alpha(100, 70),
+      ]).toEqual([255, 0, 0, 0, 0])
+    },
+  )
 
   it('横版上传图纸中的竖向内容以竖版编辑，并回放到原点位坐标', async () => {
     vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
@@ -269,7 +282,7 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
       .toBuffer()
     const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
       const form = init?.body as FormData
-      expect(form.get('size')).toBe('1024*1536')
+      expect(form.get('size')).toBe('1024x1536')
       const source = Buffer.from(await (form.get('image[]') as Blob).arrayBuffer())
       expect(await sharp(source).metadata()).toMatchObject({ width: 1024, height: 1536 })
       return Response.json({ data: [{ b64_json: source.toString('base64') }] })
@@ -386,55 +399,144 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     expect(state.ledger).toHaveLength(0)
   })
 
-  it.each([
-    { status: 401, code: 'UPSTREAM_HTTP_ERROR' },
-    { status: 500, code: 'UPSTREAM_HTTP_ERROR' },
-    { status: undefined, code: 'UPSTREAM_TIMEOUT' },
-  ])('脱敏上游失败 ($status, $code) 并退款', async ({ status, code }) => {
-    process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
-    const user = makeUser()
-    state.projects.set('p-upstream', {
-      id: 'p-upstream',
-      name: '规范项目',
-      status: 'active',
-      owner: user.id,
-      collaborators: [],
-      pointMap: makeScene(),
-    })
-    const upstream = vi.fn(async () => {
-      if (status === undefined) throw new TypeError(`传输失败：${upstreamCanary}`)
-      return new Response(upstreamCanary, { status })
-    })
-    vi.stubGlobal('fetch', upstream)
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const buffer = await makePngBuffer(240, 160)
+  it('上游返回 400 时先降级去掉 mask 重试；若再次 400 则切备用模型 gpt-image-2.6-flare 成功', async () => {
+    vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
+    const png = await makePngBuffer(240, 180, true)
 
-    const response = await standardizeProjectFloorplan({
-      projectId: 'p-upstream',
-      user,
-      deps: { loadImage: async () => ({ buffer, sourceWidth: 240, sourceHeight: 160 }) },
+    // 场景 A：首轮 400 → 第二轮不带 mask 成功
+    const callsA: Array<{ model: string; size: string; hasMask: boolean }> = []
+    const fetchNoMaskOk = vi.fn<typeof fetch>(async (_input, init) => {
+      const form = init?.body as FormData
+      callsA.push({
+        model: String(form.get('model')),
+        size: String(form.get('size')),
+        hasMask: form.get('mask') !== null,
+      })
+      if (callsA.length === 1) return new Response(upstreamCanary, { status: 400 })
+      return Response.json({ data: [{ b64_json: png.toString('base64') }] })
     })
+    const resA = await runStandardizeFloorplanImageEdit({
+      sourceBuffer: png,
+      targetWidth: 240,
+      targetHeight: 180,
+      fetchFn: fetchNoMaskOk,
+    })
+    expect(callsA).toEqual([
+      { model: 'gpt-image-2.5-flare', size: '1536x1024', hasMask: true },
+      { model: 'gpt-image-2.5-flare', size: '1536x1024', hasMask: false },
+    ])
+    expect(resA.model).toBe('gpt-image-2.5-flare')
 
-    expect(upstream).toHaveBeenCalledOnce()
-    expect(response).toEqual({
-      status: 502,
-      body: {
-        ok: false,
-        code,
-        error: '规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
-        refunded: true,
-        refundedCredits: 2,
-      },
+    // 场景 B：首轮 400 + 去 mask 仍 400 → 切备用模型 gpt-image-2.6-flare（不带 mask）成功
+    const callsB: Array<{ model: string; size: string; hasMask: boolean }> = []
+    const fetchFallbackOk = vi.fn<typeof fetch>(async (_input, init) => {
+      const form = init?.body as FormData
+      callsB.push({
+        model: String(form.get('model')),
+        size: String(form.get('size')),
+        hasMask: form.get('mask') !== null,
+      })
+      if (callsB.length <= 2) return new Response(upstreamCanary, { status: 400 })
+      return Response.json({ data: [{ b64_json: png.toString('base64') }] })
     })
-    expect(warn).toHaveBeenCalledExactlyOnceWith(
-      '[floorplan-standardize] 上游生图失败',
-      status === undefined ? { code } : { code, status },
-    )
-    expect(error).not.toHaveBeenCalled()
-    expect(state.balance).toBe(20)
-    expect(state.ledger.map(({ delta }) => delta)).toEqual([-2, 2])
+    const resB = await runStandardizeFloorplanImageEdit({
+      sourceBuffer: png,
+      targetWidth: 240,
+      targetHeight: 180,
+      fetchFn: fetchFallbackOk,
+    })
+    expect(callsB).toEqual([
+      { model: 'gpt-image-2.5-flare', size: '1536x1024', hasMask: true },
+      { model: 'gpt-image-2.5-flare', size: '1536x1024', hasMask: false },
+      { model: 'gpt-image-2.6-flare', size: '1536x1024', hasMask: false },
+    ])
+    expect(resB.model).toBe('gpt-image-2.6-flare')
   })
+
+  it('上游返回 429 / 503 时切备用模型重试，并支持 AI_APIKEY_FAN_IMAGE_FALLBACK_MODEL 覆盖', async () => {
+    vi.stubEnv('AI_APIKEY_FAN_KEY', 'test-key')
+    vi.stubEnv('AI_APIKEY_FAN_IMAGE_FALLBACK_MODEL', 'gpt-image-2.6-custom')
+    const png = await makePngBuffer(240, 180, true)
+
+    const calls: Array<{ model: string; hasMask: boolean }> = []
+    const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
+      const form = init?.body as FormData
+      calls.push({ model: String(form.get('model')), hasMask: form.get('mask') !== null })
+      if (calls.length === 1) return new Response(upstreamCanary, { status: 429 })
+      return Response.json({ data: [{ b64_json: png.toString('base64') }] })
+    })
+    const res = await runStandardizeFloorplanImageEdit({
+      sourceBuffer: png,
+      targetWidth: 240,
+      targetHeight: 180,
+      fetchFn,
+    })
+    expect(calls).toEqual([
+      { model: 'gpt-image-2.5-flare', hasMask: true },
+      { model: 'gpt-image-2.6-custom', hasMask: true },
+    ])
+    expect(res.model).toBe('gpt-image-2.6-custom')
+  })
+
+  it.each([
+    { status: 401, code: 'UPSTREAM_HTTP_ERROR', expectedCalls: 1 },
+    { status: 400, code: 'UPSTREAM_HTTP_ERROR', expectedCalls: 3 },
+    { status: 429, code: 'UPSTREAM_HTTP_ERROR', expectedCalls: 2 },
+    { status: 500, code: 'UPSTREAM_HTTP_ERROR', expectedCalls: 2 },
+    { status: undefined, code: 'UPSTREAM_TIMEOUT', expectedCalls: 1 },
+  ])(
+    '脱敏上游失败 ($status, $code) 有界重试零泄露并全额退款',
+    async ({ status, code, expectedCalls }) => {
+      process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
+      const user = makeUser()
+      state.projects.set('p-upstream', {
+        id: 'p-upstream',
+        name: '规范项目',
+        status: 'active',
+        owner: user.id,
+        collaborators: [],
+        pointMap: makeScene(),
+      })
+      const upstream = vi.fn(async () => {
+        if (status === undefined) throw new TypeError(`传输失败：${upstreamCanary}`)
+        return new Response(upstreamCanary, { status })
+      })
+      vi.stubGlobal('fetch', upstream)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const buffer = await makePngBuffer(240, 160)
+
+      const response = await standardizeProjectFloorplan({
+        projectId: 'p-upstream',
+        user,
+        deps: { loadImage: async () => ({ buffer, sourceWidth: 240, sourceHeight: 160 }) },
+      })
+
+      expect(upstream).toHaveBeenCalledTimes(expectedCalls)
+      expect(response).toEqual({
+        status: 502,
+        body: {
+          ok: false,
+          code,
+          error: '规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
+          refunded: true,
+          refundedCredits: 2,
+        },
+      })
+      // 金丝雀零泄露校验（响应体与日志均绝不出现上游密钥/成本/内部模型名）
+      const serializedAll = JSON.stringify({ response, warnCalls: warn.mock.calls })
+      expect(serializedAll).not.toContain('sk-CANARY-LEAK-KEY-998877')
+      expect(serializedAll).not.toContain('vendor_cost')
+      expect(serializedAll).not.toContain('gpt-image-1.5-internal')
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        '[floorplan-standardize] 上游生图失败',
+        status === undefined ? { code } : { code, status },
+      )
+      expect(error).not.toHaveBeenCalled()
+      expect(state.balance).toBe(20)
+      expect(state.ledger.map(({ delta }) => delta)).toEqual([-2, 2])
+    },
+  )
 
   it('服务响应丢弃带中文的异常原文', async () => {
     const user = makeUser()
@@ -610,5 +712,389 @@ describe('floorplan-standardize 计费、权限、并发、画布对齐与双底
     expect(inspectedOrig.sheet?.mediaId).toBe('std-media-2')
     expect(inspectedOrig.pointCount).toBe(1)
     expect(state.balance).toBe(6)
+  })
+
+  it('总墙钟预算 280s 含图片下载：上游第 279s 返回链接后下载只剩 1s，超时立即失败且只退一次款', async () => {
+    process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
+    const user = makeUser('u-budget-1', 20)
+    state.projects.set('p-budget-1', {
+      id: 'p-budget-1',
+      name: '总预算含下载校验项目',
+      status: 'active',
+      owner: user.id,
+      collaborators: [],
+      pointMap: makeScene(),
+    })
+    const buffer = await makePngBuffer(240, 160)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const t0 = Date.now()
+    const downloadUrl = 'https://cdn.example.invalid/out-sk-CANARY-LEAK-KEY-998877.png'
+    let downloadSignal: AbortSignal | undefined
+    let abortedAtMs: number | null = null
+    let callIndex = 0
+    let onFirstCall!: () => void
+    let onSecondCall!: () => void
+    const firstCallStarted = new Promise<void>((resolve) => {
+      onFirstCall = resolve
+    })
+    const secondCallStarted = new Promise<void>((resolve) => {
+      onSecondCall = resolve
+    })
+
+    const fetchMock = vi.fn<typeof fetch>((_input, init) => {
+      callIndex += 1
+      const currentCall = callIndex
+      if (currentCall === 1) {
+        onFirstCall()
+        // 第 1 段：上游在 279s 返回图片链接（仅剩 1s 给下载）
+        return new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            resolve(Response.json({ data: [{ url: downloadUrl }] }))
+          }, STANDARDIZE_TOTAL_TIMEOUT_MS - 1_000)
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer)
+              reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+            },
+            { once: true },
+          )
+        })
+      }
+      // 第 2 段：下载企图耗时 59s（若另起 60s 预算则会在 338s 成功；共享 280s 预算必须在 280s 被中止）
+      downloadSignal = init?.signal ?? undefined
+      onSecondCall()
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          resolve(new Response(new Uint8Array(buffer), { status: 200 }))
+        }, 59_000)
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            abortedAtMs = Date.now() - t0
+            clearTimeout(timer)
+            reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+          },
+          { once: true },
+        )
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const pending = standardizeProjectFloorplan({
+      projectId: 'p-budget-1',
+      user,
+      deps: { loadImage: async () => ({ buffer, sourceWidth: 240, sourceHeight: 160 }) },
+    })
+
+    // 等待预处理完成进入上游 POST，再推进 279s 拿到链接
+    await firstCallStarted
+    await vi.advanceTimersByTimeAsync(STANDARDIZE_TOTAL_TIMEOUT_MS - 1_000)
+    await secondCallStarted
+    expect(downloadSignal).toBeDefined()
+    expect(downloadSignal?.aborted).toBe(false)
+
+    // 再推进仅 1s（总计 280s）即应触发共享预算超时并中止下载，绝不拖到 338s
+    await vi.advanceTimersByTimeAsync(1_000)
+    const response = await pending
+
+    expect(abortedAtMs).toBe(STANDARDIZE_TOTAL_TIMEOUT_MS)
+    expect(Date.now() - t0).toBeLessThanOrEqual(STANDARDIZE_TOTAL_TIMEOUT_MS)
+    expect(downloadSignal?.aborted).toBe(true)
+    expect(response).toEqual({
+      status: 502,
+      body: {
+        ok: false,
+        code: 'UPSTREAM_TIMEOUT',
+        error: '规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
+        refunded: true,
+        refundedCredits: 2,
+      },
+    })
+    // 绝不写入媒体或更新项目底图，退款发生且仅发生一次
+    expect(state.mediaSeq).toBe(1)
+    expect(inspectProjectFloorplan(state.projects.get('p-budget-1')!.pointMap).isStandardized).toBe(
+      false,
+    )
+    expect(state.balance).toBe(20)
+    expect(state.ledger.map((l) => l.delta)).toEqual([-2, 2])
+    const serialized = JSON.stringify({ response, warnCalls: warn.mock.calls })
+    expect(serialized).not.toContain('sk-CANARY-LEAK-KEY-998877')
+    expect(serialized).not.toContain('cdn.example.invalid')
+  })
+
+  it('临界超时：上游恰好在 280s 上限处返回链接时整体必须失败且不发起下载、只退一次款', async () => {
+    process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
+    const user = makeUser('u-budget-edge', 20)
+    state.projects.set('p-budget-edge', {
+      id: 'p-budget-edge',
+      name: '临界超时项目',
+      status: 'active',
+      owner: user.id,
+      collaborators: [],
+      pointMap: makeScene(),
+    })
+    const buffer = await makePngBuffer(240, 160)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let onCall!: () => void
+    const callStarted = new Promise<void>((resolve) => {
+      onCall = resolve
+    })
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      onCall()
+      // 模拟忽略 signal 并在恰好触及 280s 上限时返回图片链接
+      await new Promise((resolve) => setTimeout(resolve, STANDARDIZE_TOTAL_TIMEOUT_MS))
+      return Response.json({ data: [{ url: 'https://cdn.example.invalid/late.png' }] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const pending = standardizeProjectFloorplan({
+      projectId: 'p-budget-edge',
+      user,
+      deps: { loadImage: async () => ({ buffer, sourceWidth: 240, sourceHeight: 160 }) },
+    })
+
+    await callStarted
+    await vi.advanceTimersByTimeAsync(STANDARDIZE_TOTAL_TIMEOUT_MS)
+    const response = await pending
+
+    // 链接虽到达但已触及上限：不得发起下载，整体必须失败且只退一次款
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(response).toEqual({
+      status: 502,
+      body: {
+        ok: false,
+        code: 'UPSTREAM_TIMEOUT',
+        error: '规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
+        refunded: true,
+        refundedCredits: 2,
+      },
+    })
+    expect(state.mediaSeq).toBe(1)
+    expect(state.balance).toBe(20)
+    expect(state.ledger.map((l) => l.delta)).toEqual([-2, 2])
+  })
+
+  it('剩余预算内快速下载成功返回（<= 280s），且多轮重试与下载共用同一预算', async () => {
+    process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
+    const png = await makePngBuffer(240, 160)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    // 场景 A：上游 279s 返回链接，下载仅用 300ms（总计 279.3s < 280s）→ 正常成功
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let callsA = 0
+    let onA1!: () => void
+    let onA2!: () => void
+    const a1Started = new Promise<void>((resolve) => {
+      onA1 = resolve
+    })
+    const a2Started = new Promise<void>((resolve) => {
+      onA2 = resolve
+    })
+    const fetchFastDownload = vi.fn<typeof fetch>((_input, init) => {
+      callsA += 1
+      if (callsA === 1) {
+        onA1()
+        return new Promise<Response>((resolve) => {
+          setTimeout(
+            () => resolve(Response.json({ data: [{ url: 'https://cdn.example.invalid/ok.png' }] })),
+            STANDARDIZE_TOTAL_TIMEOUT_MS - 1_000,
+          )
+        })
+      }
+      onA2()
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(
+          () => resolve(new Response(new Uint8Array(png), { status: 200 })),
+          300,
+        )
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer)
+            reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+          },
+          { once: true },
+        )
+      })
+    })
+
+    const okPending = runStandardizeFloorplanImageEdit({
+      sourceBuffer: png,
+      targetWidth: 240,
+      targetHeight: 160,
+      fetchFn: fetchFastDownload,
+    })
+    await a1Started
+    await vi.advanceTimersByTimeAsync(STANDARDIZE_TOTAL_TIMEOUT_MS - 1_000)
+    await a2Started
+    await vi.advanceTimersByTimeAsync(300)
+    const okResult = await okPending
+    expect(okResult.durationMs).toBeLessThanOrEqual(STANDARDIZE_TOTAL_TIMEOUT_MS)
+    expect(okResult.buffer.length).toBeGreaterThan(0)
+
+    // 场景 B：第 1 轮 400 耗时 150s + 第 2 轮返回链接耗时 128s（累计 278s）+ 下载耗时 5s（超 280s）→ 必须在 280s 失败
+    let callsB = 0
+    let onB1!: () => void
+    let onB2!: () => void
+    let onB3!: () => void
+    const b1Started = new Promise<void>((resolve) => {
+      onB1 = resolve
+    })
+    const b2Started = new Promise<void>((resolve) => {
+      onB2 = resolve
+    })
+    const b3Started = new Promise<void>((resolve) => {
+      onB3 = resolve
+    })
+    const fetchRetryPlusSlowDownload = vi.fn<typeof fetch>((_input, init) => {
+      callsB += 1
+      if (callsB === 1) {
+        onB1()
+        return new Promise<Response>((resolve) => {
+          setTimeout(() => resolve(new Response(upstreamCanary, { status: 400 })), 150_000)
+        })
+      }
+      if (callsB === 2) {
+        onB2()
+        return new Promise<Response>((resolve) => {
+          setTimeout(
+            () =>
+              resolve(Response.json({ data: [{ url: 'https://cdn.example.invalid/retry.png' }] })),
+            128_000,
+          )
+        })
+      }
+      onB3()
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(
+          () => resolve(new Response(new Uint8Array(png), { status: 200 })),
+          5_000,
+        )
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer)
+            reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+          },
+          { once: true },
+        )
+      })
+    })
+    const retryPending = runStandardizeFloorplanImageEdit({
+      sourceBuffer: png,
+      targetWidth: 240,
+      targetHeight: 160,
+      fetchFn: fetchRetryPlusSlowDownload,
+    })
+    // 提前绑定 rejection 处理避免未捕获告警
+    const retryErrorPromise = retryPending.catch((err) => err)
+    await b1Started
+    await vi.advanceTimersByTimeAsync(150_000)
+    await b2Started
+    await vi.advanceTimersByTimeAsync(128_000)
+    await b3Started
+    await vi.advanceTimersByTimeAsync(2_000)
+    const retryErr = await retryErrorPromise
+    expect(retryErr).toBeInstanceOf(FloorplanStandardizeError)
+    expect((retryErr as FloorplanStandardizeError).code).toBe('UPSTREAM_TIMEOUT')
+  })
+
+  it('真实墙钟定时器下下载与上游严格共用单一总预算，且下载 HTTP 错误脱敏不泄露', async () => {
+    process.env.AI_APIKEY_FAN_KEY = 'test-image-key'
+    const png = await makePngBuffer(240, 160)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    // 真实墙钟：总预算 180ms，上游耗时 100ms 返回链接，下载试图耗时 200ms → 在 ~180ms 被中止
+    let callCount = 0
+    let abortedAtMs: number | null = null
+    const realStart = Date.now()
+    const realFetch = vi.fn<typeof fetch>((_input, init) => {
+      callCount += 1
+      if (callCount === 1) {
+        return new Promise<Response>((resolve) => {
+          setTimeout(
+            () => resolve(Response.json({ data: [{ url: 'https://cdn.example.invalid/a.png' }] })),
+            100,
+          )
+        })
+      }
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(
+          () => resolve(new Response(new Uint8Array(png), { status: 200 })),
+          200,
+        )
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            abortedAtMs = Date.now() - realStart
+            clearTimeout(timer)
+            reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+          },
+          { once: true },
+        )
+      })
+    })
+
+    await expect(
+      runStandardizeFloorplanImageEdit({
+        sourceBuffer: png,
+        targetWidth: 240,
+        targetHeight: 160,
+        fetchFn: realFetch,
+        totalTimeoutMs: 180,
+      }),
+    ).rejects.toMatchObject({ status: 502, code: 'UPSTREAM_TIMEOUT' })
+
+    expect(abortedAtMs).not.toBeNull()
+    expect(abortedAtMs!).toBeLessThan(280)
+
+    // 下载链接返回 HTTP 500 时脱敏且单次退款
+    const user = makeUser('u-dl-500', 20)
+    state.projects.set('p-dl-500', {
+      id: 'p-dl-500',
+      name: '下载异常脱敏项目',
+      status: 'active',
+      owner: user.id,
+      collaborators: [],
+      pointMap: makeScene(),
+    })
+    let dlCalls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => {
+        dlCalls += 1
+        if (dlCalls === 1) {
+          return Response.json({
+            data: [{ url: 'https://cdn.example.invalid/sk-CANARY-LEAK-KEY-998877.png' }],
+          })
+        }
+        return new Response(upstreamCanary, { status: 500 })
+      }),
+    )
+    const dlRes = await standardizeProjectFloorplan({
+      projectId: 'p-dl-500',
+      user,
+      deps: { loadImage: async () => ({ buffer: png, sourceWidth: 240, sourceHeight: 160 }) },
+    })
+    expect(dlRes).toEqual({
+      status: 502,
+      body: {
+        ok: false,
+        code: 'UPSTREAM_HTTP_ERROR',
+        error: '规范复刻服务暂时不可用，请稍后重试（本次扣除的 2 积分已全额退还）',
+        refunded: true,
+        refundedCredits: 2,
+      },
+    })
+    expect(state.balance).toBe(20)
+    expect(state.ledger.map((l) => l.delta)).toEqual([-2, 2])
+    expect(JSON.stringify({ dlRes, warnCalls: warn.mock.calls })).not.toContain(
+      'sk-CANARY-LEAK-KEY-998877',
+    )
   })
 })

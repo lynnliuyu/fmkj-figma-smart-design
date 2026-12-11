@@ -28,7 +28,7 @@ import { categoryOfType, DEVICE_CATEGORIES } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
 import type { StoredScene } from '@/lib/point-scene'
 import { buildQuoteFloorGroups } from '@/lib/quote-areas'
-import { isPendingQuotePrice, yuan } from '@/lib/quotes'
+import { isPendingQuotePrice, quoteTotals, yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 import type { Media, Project, User } from '@/payload-types'
 import { quoteShortTitle } from '@/lib/project-name'
@@ -101,6 +101,7 @@ export default async function PrintQuotePage({
     : []
   const allItems = quote.items ?? []
   const fees = quote.fees ?? []
+  const productById = new Map(catalog.map((p) => [p.id, p]))
   const brandOf = new Map(catalog.map((p) => [p.id, p.brand]))
   const imageByProduct = new Map(catalog.map((p) => [p.id, p.image?.url ?? null]))
   const productIdOf = (i: (typeof allItems)[number]) =>
@@ -109,10 +110,12 @@ export default async function PrintQuotePage({
   const pendingPriceItems: typeof allItems = []
   for (const item of allItems) {
     const productId = productIdOf(item)
-    const pending = isPendingQuotePrice(item, Boolean(productId && imageByProduct.has(productId)))
+    const liveProduct = productId ? productById.get(productId) : undefined
+    const pending = isPendingQuotePrice(item, liveProduct)
     if (pending) pendingPriceItems.push(item)
     else items.push(item)
   }
+  const pricedTotals = quoteTotals(items, fees, quote.discount ?? 0)
   const imageOf = (i: (typeof items)[number]) => {
     if (i.image && typeof i.image === 'object') {
       const u = resolveMediaUrl(i.image as Media)
@@ -256,7 +259,7 @@ export default async function PrintQuotePage({
           <div className={layout === 'budget' ? 'mt-5' : 'mt-7'}>
             <DocTitle
               style={style}
-              no={layout === 'budget' ? undefined : yuan(quote.total).replace('.00', '')}
+              no={layout === 'budget' ? undefined : yuan(pricedTotals.total).replace('.00', '')}
               title={layout === 'budget' ? '方案预算概览' : '报价单'}
               subtitle={projectLabel ? `${projectLabel} · ${quoteLabel}` : quote.title}
               tag="QUOTATION"
@@ -448,21 +451,21 @@ export default async function PrintQuotePage({
                       {pendingPriceItems.length ? '已定价合计' : '报价合计'}
                     </div>
                     <div className="doc-numeral mt-1 text-[34px] leading-none text-doc-accent">
-                      {yuan(quote.total)}
+                      {yuan(pricedTotals.total)}
                     </div>
                     <div className="mt-2 text-[12px] text-doc-muted">
-                      大写：{rmbUpper(quote.total ?? 0)}
+                      大写：{rmbUpper(pricedTotals.total)}
                     </div>
                   </div>
                   <div className="space-y-1 text-right text-[12px]">
                     <div>
                       <span className="text-doc-muted">设备 </span>
-                      <span className="tabular-nums">{yuan(quote.productTotal)}</span>
+                      <span className="tabular-nums">{yuan(pricedTotals.productTotal)}</span>
                     </div>
-                    {quote.feeTotal ? (
+                    {pricedTotals.feeTotal ? (
                       <div>
                         <span className="text-doc-muted">服务与附加 </span>
-                        <span className="tabular-nums">{yuan(quote.feeTotal)}</span>
+                        <span className="tabular-nums">{yuan(pricedTotals.feeTotal)}</span>
                       </div>
                     ) : null}
                     {quote.discount ? (
@@ -567,7 +570,7 @@ export default async function PrintQuotePage({
                             {p.percent}%
                           </td>
                           <td className={cn(t.td, 'w-32 py-1.5 text-right tabular-nums')}>
-                            {yuan(paymentAmounts(quote.total ?? 0, DEFAULT_PAYMENTS)[i] ?? 0)}
+                            {yuan(paymentAmounts(pricedTotals.total, DEFAULT_PAYMENTS)[i] ?? 0)}
                           </td>
                         </tr>
                       ))}
@@ -858,12 +861,12 @@ export default async function PrintQuotePage({
             >
               <div className="flex justify-between">
                 <span className="text-doc-muted">产品小计</span>
-                <span className="tabular-nums">{yuan(quote.productTotal)}</span>
+                <span className="tabular-nums">{yuan(pricedTotals.productTotal)}</span>
               </div>
-              {quote.feeTotal ? (
+              {pricedTotals.feeTotal ? (
                 <div className="flex justify-between">
                   <span className="text-doc-muted">附加费用</span>
-                  <span className="tabular-nums">{yuan(quote.feeTotal)}</span>
+                  <span className="tabular-nums">{yuan(pricedTotals.feeTotal)}</span>
                 </div>
               ) : null}
               {quote.discount ? (
@@ -876,7 +879,9 @@ export default async function PrintQuotePage({
                 <span className="doc-strong">
                   {pendingPriceItems.length ? '已定价合计' : '合计'}
                 </span>
-                <span className="doc-numeral text-[20px] text-doc-accent">{yuan(quote.total)}</span>
+                <span className="doc-numeral text-[20px] text-doc-accent">
+                  {yuan(pricedTotals.total)}
+                </span>
               </div>
             </section>
           ) : null}

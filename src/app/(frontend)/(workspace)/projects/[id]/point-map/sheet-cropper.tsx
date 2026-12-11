@@ -1,13 +1,21 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Crop, Loader2, Maximize, ScanSearch } from 'lucide-react'
+import { Crop, Loader2, Maximize, RotateCcw, RotateCw, ScanSearch } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
 import { Field } from '@astryxdesign/core/Field'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useToast } from '@astryxdesign/core/Toast'
-import { clampRect, detectPlanBounds, fitIntoSheet, type Rect } from '@/lib/floor-plan-crop'
+import {
+  clampRect,
+  detectPlanBounds,
+  fitIntoSheet,
+  rotatedDimensions,
+  stepQuarterTurns,
+  type QuarterTurns,
+  type Rect,
+} from '@/lib/floor-plan-crop'
 import { SHEET } from '@/lib/sheet-spec'
 import { cn } from '@/lib/utils'
 
@@ -34,9 +42,26 @@ export function sheetNameFromFile(name: string) {
   return (base || '图纸').slice(0, 40)
 }
 
+/** 将源位图按 90° 步进旋转到独立离屏画布，保证舞台显示、自动识别与落盘导出像素完全一致。 */
+function buildRotatedCanvas(source: ImageBitmap, turns: QuarterTurns): HTMLCanvasElement {
+  const { width, height } = rotatedDimensions(source.width, source.height, turns)
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, width, height)
+  ctx.save()
+  ctx.translate(width / 2, height / 2)
+  if (turns !== 0) ctx.rotate((turns * Math.PI) / 2)
+  ctx.drawImage(source, -source.width / 2, -source.height / 2)
+  ctx.restore()
+  return canvas
+}
+
 /** 把裁切区域画进标准图纸（白底 3:2，居中留白）。 */
 function renderSheet(
-  bitmap: ImageBitmap,
+  source: CanvasImageSource,
   crop: Rect,
   canvas: HTMLCanvasElement,
   width: number,
@@ -50,7 +75,7 @@ function renderSheet(
   ctx.imageSmoothingQuality = 'high'
   const { target } = fitIntoSheet(crop, width, height, SHEET.padding)
   ctx.drawImage(
-    bitmap,
+    source,
     crop.x,
     crop.y,
     crop.width,
@@ -60,6 +85,12 @@ function renderSheet(
     target.width,
     target.height,
   )
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
 }
 
 export function SheetCropper({
@@ -72,49 +103,88 @@ export function SheetCropper({
   onConfirm: (png: Blob, name: string) => Promise<void>
 }) {
   const showToast = useToast()
-  const [bitmap, setBitmap] = useState<ImageBitmap | null>(null)
-  const [url, setUrl] = useState<string | null>(null)
+  const [sourceBitmap, setSourceBitmap] = useState<ImageBitmap | null>(null)
+  const [turns, setTurns] = useState<QuarterTurns>(0)
+  const [rotatedCanvas, setRotatedCanvas] = useState<HTMLCanvasElement | null>(null)
   const [auto, setAuto] = useState<Rect | null>(null)
   const [crop, setCrop] = useState<Rect | null>(null)
   const [name, setName] = useState(() => sheetNameFromFile(file.name))
   const [busy, setBusy] = useState(false)
   const [box, setBox] = useState({ w: 0, h: 0 })
   const stage = useRef<HTMLDivElement>(null)
+  const stageCanvas = useRef<HTMLCanvasElement>(null)
   const preview = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ h: Handle; x: number; y: number; start: Rect } | null>(null)
 
   useEffect(() => {
     let alive = true
-    const objectUrl = URL.createObjectURL(file)
-    setUrl(objectUrl)
+    let loaded: ImageBitmap | null = null
+    setSourceBitmap(null)
+    setRotatedCanvas(null)
+    setAuto(null)
+    setCrop(null)
+    setTurns(0)
     createImageBitmap(file)
       .then((bmp) => {
-        if (!alive) return
-        const canvas = document.createElement('canvas')
-        canvas.width = bmp.width
-        canvas.height = bmp.height
-        const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-        ctx.drawImage(bmp, 0, 0)
-        const { data } = ctx.getImageData(0, 0, bmp.width, bmp.height)
-        const detected = detectPlanBounds({
-          data,
-          width: bmp.width,
-          height: bmp.height,
-          channels: 4,
-        })
-        setBitmap(bmp)
-        setAuto(detected)
-        setCrop(detected)
+        if (!alive) {
+          bmp.close()
+          return
+        }
+        loaded = bmp
+        setSourceBitmap(bmp)
       })
       .catch(() => {
+        if (!alive) return
         showToast({ body: '图片读取失败，请换一张试试', type: 'error' })
         onCancel()
       })
     return () => {
       alive = false
-      URL.revokeObjectURL(objectUrl)
+      loaded?.close()
     }
   }, [file, onCancel, showToast])
+
+  // 每次原图加载或旋转 90° 时，重绘旋转画布并自动重算裁切框与 3:2 适配比例
+  useEffect(() => {
+    if (!sourceBitmap) return
+    const nextCanvas = buildRotatedCanvas(sourceBitmap, turns)
+    const ctx = nextCanvas.getContext('2d', { willReadFrequently: true })!
+    const { data } = ctx.getImageData(0, 0, nextCanvas.width, nextCanvas.height)
+    const detected = detectPlanBounds({
+      data,
+      width: nextCanvas.width,
+      height: nextCanvas.height,
+      channels: 4,
+    })
+    drag.current = null
+    setRotatedCanvas(nextCanvas)
+    setAuto(detected)
+    setCrop(detected)
+  }, [sourceBitmap, turns])
+
+  const rotate = useCallback(
+    (delta: -1 | 1) => {
+      if (!sourceBitmap || busy) return
+      setTurns((prev) => stepQuarterTurns(prev, delta))
+    },
+    [sourceBitmap, busy],
+  )
+
+  // 快捷键：[ / Q 逆时针 90°；] / E 顺时针 90°（输入框聚焦时不拦截）
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || isEditableElement(e.target)) return
+      if (e.key === '[' || e.key === 'q' || e.key === 'Q') {
+        e.preventDefault()
+        rotate(-1)
+      } else if (e.key === ']' || e.key === 'e' || e.key === 'E') {
+        e.preventDefault()
+        rotate(1)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [rotate])
 
   // 图片按舞台大小等比显示
   useEffect(() => {
@@ -126,13 +196,28 @@ export function SheetCropper({
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const scale = bitmap && box.w ? Math.min(box.w / bitmap.width, box.h / bitmap.height) : 0
+  const scale =
+    rotatedCanvas && box.w ? Math.min(box.w / rotatedCanvas.width, box.h / rotatedCanvas.height) : 0
+  const hasCrop = Boolean(crop)
 
   useEffect(() => {
-    if (!bitmap || !crop || !preview.current) return
-    const id = requestAnimationFrame(() => renderSheet(bitmap, crop, preview.current!, 480, 320))
+    const canvas = stageCanvas.current
+    if (!canvas || !rotatedCanvas) return
+    canvas.width = rotatedCanvas.width
+    canvas.height = rotatedCanvas.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(rotatedCanvas, 0, 0)
+  }, [rotatedCanvas, scale, hasCrop])
+
+  useEffect(() => {
+    if (!rotatedCanvas || !crop || !preview.current) return
+    const id = requestAnimationFrame(() =>
+      renderSheet(rotatedCanvas, crop, preview.current!, 480, 320),
+    )
     return () => cancelAnimationFrame(id)
-  }, [bitmap, crop])
+  }, [rotatedCanvas, crop])
 
   const onPointerDown = (h: Handle) => (e: React.PointerEvent) => {
     if (!crop) return
@@ -144,38 +229,39 @@ export function SheetCropper({
   const onPointerMove = useCallback(
     (e: React.PointerEvent) => {
       const d = drag.current
-      if (!d || !bitmap || !scale) return
+      if (!d || !rotatedCanvas || !scale) return
       const dx = (e.clientX - d.x) / scale
       const dy = (e.clientY - d.y) / scale
       let { x, y, width, height } = d.start
       const right = x + width
       const bottom = y + height
       if (d.h === 'move') {
-        x = Math.min(Math.max(0, x + dx), bitmap.width - width)
-        y = Math.min(Math.max(0, y + dy), bitmap.height - height)
+        x = Math.min(Math.max(0, x + dx), rotatedCanvas.width - width)
+        y = Math.min(Math.max(0, y + dy), rotatedCanvas.height - height)
       } else {
         if (d.h.includes('w')) x = Math.min(Math.max(0, x + dx), right - MIN)
         if (d.h.includes('n')) y = Math.min(Math.max(0, y + dy), bottom - MIN)
         if (d.h.includes('w')) width = right - x
         if (d.h.includes('n')) height = bottom - y
-        if (d.h.includes('e')) width = Math.min(Math.max(MIN, width + dx), bitmap.width - x)
-        if (d.h.includes('s')) height = Math.min(Math.max(MIN, height + dy), bitmap.height - y)
+        if (d.h.includes('e')) width = Math.min(Math.max(MIN, width + dx), rotatedCanvas.width - x)
+        if (d.h.includes('s'))
+          height = Math.min(Math.max(MIN, height + dy), rotatedCanvas.height - y)
       }
-      setCrop(clampRect({ x, y, width, height }, bitmap.width, bitmap.height))
+      setCrop(clampRect({ x, y, width, height }, rotatedCanvas.width, rotatedCanvas.height))
     },
-    [bitmap, scale],
+    [rotatedCanvas, scale],
   )
   const onPointerUp = () => {
     drag.current = null
   }
 
   const confirm = async () => {
-    if (!bitmap || !crop || busy) return
+    if (!rotatedCanvas || !crop || busy) return
     if (!name.trim()) return showToast({ body: '请填写图纸名称', type: 'error' })
     setBusy(true)
     try {
       const canvas = document.createElement('canvas')
-      renderSheet(bitmap, crop, canvas, SHEET.pixelWidth, SHEET.pixelHeight)
+      renderSheet(rotatedCanvas, crop, canvas, SHEET.pixelWidth, SHEET.pixelHeight)
       const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
       if (!png) throw new Error('图纸生成失败，请重试')
       await onConfirm(png, name.trim())
@@ -189,23 +275,22 @@ export function SheetCropper({
   }
 
   const ratio = crop ? (crop.width / crop.height).toFixed(2) : null
+  const rotationLabel = turns === 0 ? '原方向 0°' : `已旋转 ${turns * 90}°`
 
   return (
     <div className="flex min-h-0 flex-1">
       <div className="relative min-w-0 flex-1 bg-muted/50 p-6">
         <div ref={stage} className="relative size-full">
-          {bitmap && url && crop && scale ? (
+          {rotatedCanvas && crop && scale ? (
             <div
               className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 touch-none select-none"
-              style={{ width: bitmap.width * scale, height: bitmap.height * scale }}
+              style={{ width: rotatedCanvas.width * scale, height: rotatedCanvas.height * scale }}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={url}
-                alt="待裁切的户型图"
-                draggable={false}
+              <canvas
+                ref={stageCanvas}
+                aria-label="待裁切的户型图"
                 className="size-full bg-background shadow-sm"
               />
               {/* 裁切框外变暗 */}
@@ -215,7 +300,7 @@ export function SheetCropper({
               />
               <div
                 className="pointer-events-none absolute inset-x-0 bottom-0 bg-foreground/45"
-                style={{ height: (bitmap.height - crop.y - crop.height) * scale }}
+                style={{ height: (rotatedCanvas.height - crop.y - crop.height) * scale }}
               />
               <div
                 className="pointer-events-none absolute left-0 bg-foreground/45"
@@ -226,7 +311,7 @@ export function SheetCropper({
                 style={{
                   top: crop.y * scale,
                   height: crop.height * scale,
-                  width: (bitmap.width - crop.x - crop.width) * scale,
+                  width: (rotatedCanvas.width - crop.x - crop.width) * scale,
                 }}
               />
               <div
@@ -269,7 +354,9 @@ export function SheetCropper({
               <Crop className="size-4" />
               裁切图纸
             </h2>
-            <p className="text-xs text-muted-foreground">已收紧外围空白，可拖动边框微调。</p>
+            <p className="text-xs text-muted-foreground">
+              歪拍/竖排户型图可先旋转 90° 摆正，再拖动边框微调。
+            </p>
           </div>
           <Field label="图纸名称" inputID="sheet-name">
             <TextInput
@@ -281,6 +368,42 @@ export function SheetCropper({
               placeholder="例如：一层开关布置图"
             />
           </Field>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-muted-foreground">旋转摆正</span>
+              <span
+                data-slot="crop-rotation-angle"
+                className={cn(
+                  'tabular-nums',
+                  turns === 0 ? 'text-muted-foreground' : 'font-medium text-primary',
+                )}
+              >
+                {rotationLabel}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                data-slot="crop-rotate-ccw"
+                isDisabled={!sourceBitmap || busy}
+                onClick={() => rotate(-1)}
+                tooltip="逆时针旋转 90°（快捷键 [ 或 Q）"
+                icon={<RotateCcw />}
+                label="向左转 90°"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                data-slot="crop-rotate-cw"
+                isDisabled={!sourceBitmap || busy}
+                onClick={() => rotate(1)}
+                tooltip="顺时针旋转 90°（快捷键 ] 或 E）"
+                icon={<RotateCw />}
+                label="向右转 90°"
+              />
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <Button
               variant="secondary"
@@ -293,9 +416,10 @@ export function SheetCropper({
             <Button
               variant="secondary"
               size="sm"
-              isDisabled={!bitmap}
+              isDisabled={!rotatedCanvas}
               onClick={() =>
-                bitmap && setCrop({ x: 0, y: 0, width: bitmap.width, height: bitmap.height })
+                rotatedCanvas &&
+                setCrop({ x: 0, y: 0, width: rotatedCanvas.width, height: rotatedCanvas.height })
               }
               icon={<Maximize />}
               label="整张图"
@@ -305,11 +429,12 @@ export function SheetCropper({
             <div className="text-xs font-medium text-muted-foreground">标准图纸预览</div>
             <canvas ref={preview} className="aspect-[3/2] w-full rounded-md border bg-background" />
           </div>
-          {bitmap && crop ? (
+          {rotatedCanvas && crop ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-              <dt className="text-muted-foreground">原图</dt>
-              <dd className="tabular-nums">
-                {bitmap.width} × {bitmap.height}
+              <dt className="text-muted-foreground">当前方向</dt>
+              <dd data-slot="crop-current-size" className="tabular-nums">
+                {rotatedCanvas.width} × {rotatedCanvas.height}
+                {turns !== 0 ? `（${turns * 90}°）` : ''}
               </dd>
               <dt className="text-muted-foreground">裁切</dt>
               <dd className="tabular-nums">
