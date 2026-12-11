@@ -4,7 +4,7 @@ import sharp from 'sharp'
 import { APIError, type Payload } from 'payload'
 
 import { decodeScene, encodeDoc } from '@/board/packs/smart-home/codec'
-import { autoGenerateSheetPoints } from '@/board/packs/smart-home/ops'
+import type { autoGenerateSheetPoints } from '@/board/packs/smart-home/ops'
 import { relId } from '@/lib/access'
 import { getCatalog, resolveMediaUrl, type CatalogProduct } from '@/lib/cached-data'
 import {
@@ -44,6 +44,17 @@ import {
   type SheetSourceGeometry,
   type StoredScene,
 } from '@/lib/point-scene'
+import {
+  applyVisionSmartPlanToDoc,
+  PointMapSmartGenerateError,
+  SMART_POINTS_LIGHTING_TYPES,
+  SMART_POINTS_NON_LIGHTING_TYPES,
+  SMART_POINTS_UNAVAILABLE_MESSAGE,
+} from '@/lib/point-map-smart-vision-core'
+import {
+  resolveSmartPointTargetSheets,
+  runVisionSmartPointsForSheet,
+} from '@/lib/point-map-smart-vision'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import { generateProjectTwin3d } from '@/lib/twin3d-generate'
 import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
@@ -129,7 +140,9 @@ export type ExpressRunnerDeps = {
   standardize?: typeof standardizeProjectFloorplan
   generateTwin3d?: typeof generateProjectTwin3d
   getCatalog?: () => Promise<CatalogProduct[]>
+  /** 仅单测兼容注入；默认走真云端视觉 AI 识图布点（绝不回退假 7 房模板） */
   autoGeneratePoints?: typeof autoGenerateSheetPoints
+  generateVisionPoints?: typeof runVisionSmartPointsForSheet
   assembleTwin3d?: typeof assembleProjectTwinPayload
 }
 
@@ -648,7 +661,8 @@ async function runPipelineFromStep(opts: {
   const standardizeFn = opts.deps?.standardize ?? standardizeProjectFloorplan
   const generateTwinFn = opts.deps?.generateTwin3d ?? generateProjectTwin3d
   const getCatalogFn = opts.deps?.getCatalog ?? getCatalog
-  const autoGenFn = opts.deps?.autoGeneratePoints ?? autoGenerateSheetPoints
+  const customAutoGenFn = opts.deps?.autoGeneratePoints
+  const generateVisionPointsFn = opts.deps?.generateVisionPoints ?? runVisionSmartPointsForSheet
   const standardizeCost = getFloorplanStandardizeCost()
   const twin3dCost = getTwin3dGenerateCost()
 
@@ -795,11 +809,47 @@ async function runPipelineFromStep(opts: {
 
         const normScene = normalizeScene(projectDoc.pointMap as Partial<StoredScene> | null)
         const boardDoc = decodeScene(normScene)
-        const genResult = autoGenFn(boardDoc, {
-          sheetId: inspected.sheet.id,
-          includeLighting: plan.subsystems.includes('lighting'),
-          filterDeviceType: (dt) => isDeviceTypeInExpressSubsystems(dt, plan.subsystems),
-        })
+        const includeLighting = plan.subsystems.includes('lighting')
+        const filterDeviceType = (dt: string) =>
+          isDeviceTypeInExpressSubsystems(dt, plan.subsystems)
+
+        let genResult: { doc: ReturnType<typeof decodeScene>; addedPoints: number }
+        if (customAutoGenFn) {
+          genResult = customAutoGenFn(boardDoc, {
+            sheetId: inspected.sheet.id,
+            includeLighting,
+            filterDeviceType,
+          })
+        } else {
+          const resolvedSheets = resolveSmartPointTargetSheets(
+            projectDoc.pointMap,
+            inspected.sheet.id,
+          )
+          const targetSheet = resolvedSheets.targets[0]
+          if (!targetSheet || !targetSheet.standardized) {
+            throw new APIError('底图尚未完成规范复刻，禁止执行 AI 点位生成与报价', 400)
+          }
+          const allowedDeviceTypes = (
+            includeLighting
+              ? [...SMART_POINTS_NON_LIGHTING_TYPES, ...SMART_POINTS_LIGHTING_TYPES]
+              : [...SMART_POINTS_NON_LIGHTING_TYPES]
+          ).filter(filterDeviceType)
+          if (!allowedDeviceTypes.length) {
+            throw new APIError('未能生成任何设备点位，请至少勾选 1 个智能化子系统后重试', 400)
+          }
+          const visionOut = await generateVisionPointsFn({
+            projectId,
+            projectName: projectDoc.name,
+            userId,
+            sheet: targetSheet,
+            boardDoc,
+            includeLighting,
+            allowedDeviceTypes,
+            filterDeviceType,
+            mediaAuthorization: opts.mediaAuthorization,
+          })
+          genResult = applyVisionSmartPlanToDoc(boardDoc, targetSheet.sheetId, visionOut.plan)
+        }
         if (!genResult.addedPoints) {
           throw new APIError('未能生成任何设备点位，请至少勾选 1 个智能化子系统后重试', 400)
         }
@@ -864,17 +914,26 @@ async function runPipelineFromStep(opts: {
         if (stepRefund > 0) {
           await refundCredits(payload, userId, stepRefund, '极速方案自动布点报价失败')
         }
+        const safeStepErr =
+          error instanceof PointMapSmartGenerateError
+            ? SMART_POINTS_UNAVAILABLE_MESSAGE
+            : error instanceof APIError
+              ? error.message
+              : '智能布点或生成报价失败'
         await touch({
           status: 'failed',
           failedStep: 'pointsAndQuote',
           retryable: true,
           refundedCredits: currentMeta.refundedCredits + stepRefund,
-          error:
-            (error instanceof Error ? error.message : '智能布点或生成报价失败') +
-            (stepRefund > 0 ? `（已自动退还 ${stepRefund} 积分）` : ''),
+          error: safeStepErr + (stepRefund > 0 ? `（已自动退还 ${stepRefund} 积分）` : ''),
           steps: { ...currentMeta.steps, pointsAndQuote: 'failed' },
         })
-        const status = error instanceof APIError && error.status < 500 ? error.status : 500
+        const status =
+          error instanceof PointMapSmartGenerateError
+            ? error.status
+            : error instanceof APIError && error.status < 500
+              ? error.status
+              : 500
         return {
           status,
           body: {

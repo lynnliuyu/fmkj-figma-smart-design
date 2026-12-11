@@ -5,6 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyStandardizedSheetToStoredScene } from '@/lib/floorplan-backdrop'
 import type { CatalogProduct } from '@/lib/cached-data'
 import type { StandardizeProjectResponse } from '@/lib/floorplan-standardize'
+import {
+  parseAndValidateSmartPointsVisionResult,
+  PointMapSmartGenerateError,
+} from '@/lib/point-map-smart-vision-core'
+import type { runVisionSmartPointsForSheet } from '@/lib/point-map-smart-vision'
 import type { GenerateTwin3dResponse } from '@/lib/twin3d-generate'
 
 const state = vi.hoisted(() => ({
@@ -317,6 +322,55 @@ function makeStandardizeSuccess(chargeCost = 2) {
   )
 }
 
+function makeVisionPointsSuccess(): typeof runVisionSmartPointsForSheet {
+  return vi.fn(async (opts) => {
+    const rawJson = JSON.stringify({
+      rooms: [
+        {
+          id: 'r-living',
+          name: '客厅',
+          areaType: 'living',
+          poly: [
+            [0.12, 0.14],
+            [0.58, 0.14],
+            [0.58, 0.72],
+            [0.12, 0.72],
+          ],
+        },
+        {
+          id: 'r-master',
+          name: '主卧',
+          areaType: 'bedroom',
+          poly: [
+            [0.62, 0.14],
+            [0.9, 0.14],
+            [0.9, 0.72],
+            [0.62, 0.72],
+          ],
+        },
+      ],
+      placements: [
+        { roomId: 'r-living', room: '客厅', deviceType: 'gateway', x: 0.24, y: 0.24 },
+        { roomId: 'r-living', room: '客厅', deviceType: 'ap-node', x: 0.36, y: 0.42 },
+        { roomId: 'r-living', room: '客厅', deviceType: 'switch-2', x: 0.18, y: 0.56 },
+        { roomId: 'r-living', room: '客厅', deviceType: 'downlight', x: 0.44, y: 0.32 },
+        { roomId: 'r-master', room: '主卧', deviceType: 'switch-2', x: 0.68, y: 0.42 },
+        { roomId: 'r-master', room: '主卧', deviceType: 'curtain-track', x: 0.86, y: 0.42 },
+      ],
+    })
+    const plan = parseAndValidateSmartPointsVisionResult(rawJson, {
+      sheetX: opts.sheet.sheetObj.x,
+      sheetY: opts.sheet.sheetObj.y,
+      sheetWidth: opts.sheet.sheetObj.w,
+      sheetHeight: opts.sheet.sheetObj.h,
+      includeLighting: opts.includeLighting,
+      existingAreas: [],
+      filterDeviceType: opts.filterDeviceType,
+    })
+    return { plan, modelId: 'gemini-4-neon', durationMs: 320 }
+  }) as typeof runVisionSmartPointsForSheet
+}
+
 function makeTwin3dSuccess(chargeCost = 80) {
   return vi.fn(async ({ projectId }: { projectId: string }): Promise<GenerateTwin3dResponse> => {
     const project = state.projects.get(projectId)!
@@ -409,6 +463,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: stdSpy,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -494,6 +549,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: stdSpy,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -566,7 +622,12 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       preset: 'light',
       include3d: true,
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
-      deps: { standardize: okStd, generateTwin3d: twinSpy, getCatalog: failCatalog },
+      deps: {
+        standardize: okStd,
+        generateVisionPoints: makeVisionPointsSuccess(),
+        generateTwin3d: twinSpy,
+        getCatalog: failCatalog,
+      },
     })
     expect(r2.status).toBe(500)
     expect(state.balance).toBe(200)
@@ -599,6 +660,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: okStd,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: failTwin,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -685,6 +747,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: stdSpy,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -739,6 +802,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: stdSpy,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -824,6 +888,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: slowStd,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -836,6 +901,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: slowStd,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: twinSpy,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -869,6 +935,7 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       image: { kind: 'buffer', buffer, mimeType: 'image/png' },
       deps: {
         standardize: okStd,
+        generateVisionPoints: makeVisionPointsSuccess(),
         generateTwin3d: reject429Twin,
         getCatalog: async () => SAMPLE_CATALOG,
       },
@@ -880,5 +947,40 @@ describe('express-runner pipeline, option-A credits, failure refunds & API permi
       expect(res429.body.snapshot?.run?.refundedCredits).toBe(0)
       expect(res429.body.snapshot?.credits.refundedCredits).toBe(0)
     }
+  })
+
+  it('Step 2 视觉布点失败时严禁回退假 7 房模板，必须明确脱敏报错并全额退还 Step 1 积分', async () => {
+    state.balance = 20
+    const buffer = await makePngBuffer()
+    const okStd = makeStandardizeSuccess(2)
+    const failVision = vi.fn(async () => {
+      throw new PointMapSmartGenerateError('sk-CANARY-SHOULD-NOT-LEAK', 502, 'VISION_FAILED')
+    })
+
+    const res = await createAndRunExpressPlan({
+      user: { id: 'u-owner' } as never,
+      role: 'owner',
+      preset: 'light',
+      include3d: false,
+      image: { kind: 'buffer', buffer, mimeType: 'image/png' },
+      deps: {
+        standardize: okStd,
+        generateVisionPoints: failVision as never,
+        getCatalog: async () => SAMPLE_CATALOG,
+      },
+    })
+
+    expect(res.status).toBe(502)
+    expect(res.body.ok).toBe(false)
+    if (!res.body.ok) {
+      expect(res.body.error).not.toContain('sk-CANARY')
+      expect(res.body.error).toContain('AI 视觉智能布点服务暂时不可用')
+      expect(res.body.snapshot?.floorplan.areaCount).toBe(0)
+      expect(res.body.snapshot?.floorplan.pointCount).toBe(0)
+      expect(res.body.snapshot?.run?.failedStep).toBe('pointsAndQuote')
+      expect(res.body.snapshot?.run?.refundedCredits).toBe(2)
+    }
+    expect(state.balance).toBe(20)
+    expect(state.ledger.map((e) => e.delta)).toEqual([-2, 2])
   })
 })

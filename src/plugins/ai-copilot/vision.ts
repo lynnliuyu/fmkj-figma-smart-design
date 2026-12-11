@@ -171,8 +171,8 @@ export async function callVision<
       })
       touchTimer()
       if (!res.ok || !res.body) {
-        const detail = await res.text().catch(() => '')
-        console.warn('[vision] provider status', model.id, res.status, detail.slice(0, 200))
+        void res.body?.cancel().catch(() => undefined)
+        console.warn('[vision] provider status', model.id, res.status, '')
         continue
       }
       const ctype = res.headers.get('content-type') ?? ''
@@ -225,7 +225,10 @@ export async function callVision<
       return { text: text.trim(), usage, model, durationMs: Date.now() - t0 }
     } catch (error) {
       if (opts.signal?.aborted) return null
-      console.warn('[vision] call failed', model.id, (error as Error)?.message)
+      console.warn('[vision] call failed', {
+        modelId: model.id,
+        name: error instanceof Error ? error.name : 'Error',
+      })
     } finally {
       clearTimers()
       if (usage || text.trim())

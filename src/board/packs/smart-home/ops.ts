@@ -349,7 +349,9 @@ function roomDevicesForType(
 }
 
 /**
- * 智能生成点位（覆盖目标图纸上的已有点位，保留或自动补齐房间区域，通过 commit 推入历史栈，支持一键撤销）。
+ * 仅在目标图纸已存在真实房间区域时，按房间区域补全设备点位（通过 commit 推入历史栈，支持一键撤销）。
+ * 严禁在无房间区域时静默伪造硬编码假 7 房模板；无房间区域时应调用服务端真视觉 AI 接口
+ * `POST /api/projects/[id]/point-map/smart-generate`。
  */
 export function autoGenerateSheetPoints(
   doc: BoardDoc,
@@ -364,25 +366,9 @@ export function autoGenerateSheetPoints(
   if (!targetSheets.length) return { doc, addedPoints: 0, removedPoints: 0, addedAreas: 0 }
 
   const includeLighting = opts.includeLighting !== false
-  const inTargetSheet = (x: number, y: number) =>
-    targetSheets.some((s) => x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h)
-
-  let removedPoints = 0
-  const keptObjects: BoardObj[] = []
-  for (const o of doc.objects) {
-    if (o.kind === 'symbol' && inTargetSheet(o.x, o.y)) {
-      removedPoints++
-      continue
-    }
-    keptObjects.push(o)
-  }
-
-  let workingDoc: BoardDoc = { objects: keptObjects }
-  let addedAreas = 0
-  let addedPoints = 0
-
+  const sheetAreasMap = new Map<string, AreaObj[]>()
   for (const sheet of targetSheets) {
-    let sheetAreas = workingDoc.objects.filter(
+    const areas = doc.objects.filter(
       (o): o is AreaObj =>
         o.kind === 'area' &&
         o.x + o.w / 2 >= sheet.x &&
@@ -390,44 +376,32 @@ export function autoGenerateSheetPoints(
         o.y + o.h / 2 >= sheet.y &&
         o.y + o.h / 2 <= sheet.y + sheet.h,
     )
+    if (areas.length > 0) sheetAreasMap.set(sheet.sheetId, areas)
+  }
 
-    // 若该图纸尚未划分房间区域，自动创建一套标准户型房间区域
-    if (sheetAreas.length === 0) {
-      const defaultRooms: {
-        name: string
-        type: string
-        rx: number
-        ry: number
-        rw: number
-        rh: number
-      }[] = [
-        { name: '玄关', type: 'entrance', rx: 0.06, ry: 0.56, rw: 0.18, rh: 0.34 },
-        { name: '客厅', type: 'living', rx: 0.26, ry: 0.44, rw: 0.38, rh: 0.46 },
-        { name: '餐厅', type: 'dining', rx: 0.26, ry: 0.08, rw: 0.24, rh: 0.32 },
-        { name: '厨房', type: 'kitchen', rx: 0.06, ry: 0.08, rw: 0.18, rh: 0.44 },
-        { name: '主卧', type: 'bedroom', rx: 0.66, ry: 0.46, rw: 0.28, rh: 0.44 },
-        { name: '次卧', type: 'bedroom', rx: 0.66, ry: 0.08, rw: 0.28, rh: 0.34 },
-        { name: '主卫', type: 'bathroom', rx: 0.52, ry: 0.08, rw: 0.12, rh: 0.32 },
-      ]
-      const created: AreaObj[] = []
-      for (const r of defaultRooms) {
-        const res = createArea(
-          workingDoc,
-          {
-            x: Math.round(sheet.x + r.rx * sheet.w),
-            y: Math.round(sheet.y + r.ry * sheet.h),
-            w: Math.round(r.rw * sheet.w),
-            h: Math.round(r.rh * sheet.h),
-          },
-          r.type,
-          r.name,
-        )
-        workingDoc = res.doc
-        created.push(res.obj)
-        addedAreas++
-      }
-      sheetAreas = created
+  // 绝不伪造硬编码 7 房模板：目标图纸无真实房间区域时不改动原文档、不误删已有点位
+  const sheetsWithAreas = targetSheets.filter((s) => sheetAreasMap.has(s.sheetId))
+  if (!sheetsWithAreas.length) return { doc, addedPoints: 0, removedPoints: 0, addedAreas: 0 }
+
+  const inActiveSheet = (x: number, y: number) =>
+    sheetsWithAreas.some((s) => x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h)
+
+  let removedPoints = 0
+  const keptObjects: BoardObj[] = []
+  for (const o of doc.objects) {
+    if (o.kind === 'symbol' && inActiveSheet(o.x, o.y)) {
+      removedPoints++
+      continue
     }
+    keptObjects.push(o)
+  }
+
+  let workingDoc: BoardDoc = { objects: keptObjects }
+  const addedAreas = 0
+  let addedPoints = 0
+
+  for (const sheet of sheetsWithAreas) {
+    const sheetAreas = sheetAreasMap.get(sheet.sheetId) ?? []
 
     const floorState = { hasGateway: false, hasVrf: false, cameraCount: 0 }
     // 优先处理客厅，确保每层网关与 VRF 优先落在客厅
