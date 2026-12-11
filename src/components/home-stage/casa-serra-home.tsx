@@ -1022,6 +1022,10 @@ export function CasaSerraHome({
     [activeEcosystemPlan],
   )
   const focusedRoom = focusedRoomId ? (ROOM_MAP.get(focusedRoomId) ?? null) : null
+  const effectiveCinemaCamera =
+    isVilla && focusedRoomId && VILLA_CAMERAS.some(({ id }) => id === focusedRoomId)
+      ? focusedRoomId
+      : activeCinemaCamera
 
   const isDarkChrome = timePreset.darkChrome
   const mountRealEngine = mounted && (!reducedMotion || isVilla) && webglSupported
@@ -1120,7 +1124,7 @@ export function CasaSerraHome({
       data-floor-heating={showFloorHeatingXray ? 'true' : 'false'}
       data-wifi-coverage={showWifiCoverage ? 'true' : 'false'}
       data-focused-room={focusedRoomId ?? ''}
-      data-cinema-camera={activeCinemaCamera}
+      data-cinema-camera={effectiveCinemaCamera}
       data-viewport-active={viewportActive ? 'true' : 'false'}
       data-loading-percent={String(loadingProgress.percent)}
       data-loading-done={loadingProgress.done ? 'true' : 'false'}
@@ -1604,7 +1608,7 @@ export function CasaSerraHome({
               <p className={`truncate text-[11.5px] ${textSecondary}`}>
                 {selectedPoint.roomName ||
                   (selectedPoint.roomId ? ROOM_MAP.get(selectedPoint.roomId)?.name : null) ||
-                  '改善三居空间'}
+                  (isVilla ? '独栋别墅空间' : '改善三居空间')}
                 {selectedPoint.categoryName ? ` · ${selectedPoint.categoryName}` : ''}
               </p>
             </div>
@@ -2215,7 +2219,7 @@ export function CasaSerraHome({
           </div>
         </div>
 
-        {/* 底部：与右栏等宽的极简发丝方案书入口（象牙白等宽金额 + 暖香槟 CTA） */}
+        {/* 底部：与右栏等宽的极简发丝方案书入口（示例 01 展示生态参考预算；示例 02 仅展示中性交付方案入口，不显示 110㎡ 金额） */}
         <div className="pointer-events-auto">
           <button
             type="button"
@@ -2228,12 +2232,18 @@ export function CasaSerraHome({
                 : 'border-black/[0.08] bg-black/[0.02] hover:border-[#8B6B43]/30 hover:bg-black/[0.04]'
             }`}
           >
-            <span className={`text-[11px] font-medium ${textSecondary}`}>
-              {isVilla ? '示例 01 · 110㎡ 参考预算' : `${activeEcosystemPlan.shortName} · 参考预算`}{' '}
-              <strong className={`font-mono font-medium tabular-nums ${textPrimary}`}>
-                {formatCny(referenceTotal)}
-              </strong>
-            </span>
+            {isVilla ? (
+              <span className={`text-[11px] font-medium ${textSecondary}`}>
+                全屋交付样板 · 按户型定制
+              </span>
+            ) : (
+              <span className={`text-[11px] font-medium ${textSecondary}`}>
+                {activeEcosystemPlan.shortName} · 参考预算{' '}
+                <strong className={`font-mono font-medium tabular-nums ${textPrimary}`}>
+                  {formatCny(referenceTotal)}
+                </strong>
+              </span>
+            )}
             <span
               className={`mt-1 inline-flex items-center gap-1 text-[12px] font-medium tracking-[0.01em] ${accentText}`}
             >

@@ -111,7 +111,11 @@ describe('homepage villa example', () => {
       expect(html).toContain(`data-demo="${VILLA}"`)
       expect(html).toContain('data-visual-progress="1.000"')
       expect(html).toContain('车位快充 · 11kW 能量流')
+      expect(html).toContain('查看全屋交付方案书')
       expect(html).not.toContain('10.7m × 10.6m 改善三居')
+      expect(html).not.toContain('¥')
+      expect(html).not.toContain('29,535')
+      expect(html).not.toContain('参考预算')
     },
   )
 
@@ -137,6 +141,29 @@ describe('homepage villa example', () => {
     ready(residenceFrame, RESIDENCE)
     expect(container.querySelector('[data-ready="false"]')).not.toBeNull()
     ready(villaFrame)
+
+    const rootEl = container.querySelector('[data-slot="apple-home-studio"]')!
+    const villaProposalCardText =
+      container.querySelector('[data-slot="home-budget-pill"]')?.textContent ?? ''
+    expect(villaProposalCardText).toContain('查看全屋交付方案书')
+    expect(villaProposalCardText).not.toContain('¥')
+    expect(villaProposalCardText).not.toContain('29,535')
+    expect(villaProposalCardText).not.toContain('参考预算')
+
+    expect(rootEl.getAttribute('data-cinema-camera')).toBe('overview')
+    click('[data-cinema-preset="villa_garage"]')
+    expect(rootEl.getAttribute('data-focused-room')).toBe('villa_garage')
+    expect(rootEl.getAttribute('data-cinema-camera')).toBe('villa_garage')
+    expect(
+      container.querySelector('[data-cinema-preset="villa_garage"]')?.getAttribute('aria-pressed'),
+    ).toBe('true')
+    click('[data-cinema-preset="villa_terrace"]')
+    expect(rootEl.getAttribute('data-focused-room')).toBe('villa_terrace')
+    expect(rootEl.getAttribute('data-cinema-camera')).toBe('villa_terrace')
+    click('[data-cinema-preset="overview"]')
+    expect(rootEl.getAttribute('data-focused-room')).toBe('')
+    expect(rootEl.getAttribute('data-cinema-camera')).toBe('overview')
+
     click('[data-slot="home-budget-pill"]')
     expect(container.textContent).toContain('报价与打印均来自示例 01')
     click('[aria-label="关闭方案抽屉"]')
