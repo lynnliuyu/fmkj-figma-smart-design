@@ -72,8 +72,8 @@
       .astryx-top-nav-mega-menu
     ) {
     background-color: var(--glass-bg);
-    -webkit-backdrop-filter: blur(24px) saturate(1.35);
-    backdrop-filter: blur(24px) saturate(1.35);
+    -webkit-backdrop-filter: blur(14px) saturate(1.35);
+    backdrop-filter: blur(14px) saturate(1.35);
     border-color: var(--glass-border);
     box-shadow:
       inset 0 1px 0 var(--glass-specular),
@@ -994,8 +994,8 @@ html:has([data-warm-blueprint]) ::selection,
 
 .liquid-glass {
   background-color: var(--glass-bg);
-  -webkit-backdrop-filter: blur(24px) saturate(1.35);
-  backdrop-filter: blur(24px) saturate(1.35);
+  -webkit-backdrop-filter: blur(14px) saturate(1.35);
+  backdrop-filter: blur(14px) saturate(1.35);
   border-color: var(--glass-border);
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
@@ -1246,8 +1246,8 @@ dialog.command-palette-dialog {
   border-radius: 20px !important;
   border: 1px solid var(--glass-border) !important;
   background: var(--glass-bg) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(1.4) !important;
-  backdrop-filter: blur(28px) saturate(1.4) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(1.4) !important;
+  backdrop-filter: blur(14px) saturate(1.4) !important;
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
     0 24px 60px -12px light-dark(rgb(20 21 26 / 0.18), rgb(0 0 0 / 0.65)) !important;
@@ -1315,8 +1315,8 @@ dialog.command-palette-dialog {
 .apple-liquid-glass {
   background: rgba(255, 255, 255, 0.82);
   border: 1px solid rgba(0, 0, 0, 0.09);
-  backdrop-filter: blur(10px) saturate(1.3);
   -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  backdrop-filter: blur(10px) saturate(1.3);
   box-shadow:
     0 8px 28px rgba(0, 0, 0, 0.07),
     inset 0 1px 0 rgba(255, 255, 255, 0.82);
@@ -1325,8 +1325,8 @@ dialog.command-palette-dialog {
 .apple-liquid-glass-dark {
   background: rgba(24, 24, 28, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(10px) saturate(1.3);
   -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  backdrop-filter: blur(10px) saturate(1.3);
   box-shadow:
     0 12px 32px rgba(0, 0, 0, 0.42),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -1336,8 +1336,8 @@ dialog.command-palette-dialog {
 .apple-glass-panel {
   background: rgba(255, 255, 255, 0.78);
   border: 1px solid rgba(0, 0, 0, 0.08);
-  backdrop-filter: blur(10px) saturate(1.3);
   -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  backdrop-filter: blur(10px) saturate(1.3);
   box-shadow:
     0 10px 30px rgba(0, 0, 0, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.84);
@@ -1346,8 +1346,8 @@ dialog.command-palette-dialog {
 .apple-glass-panel-dark {
   background: rgba(22, 22, 26, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(10px) saturate(1.3);
   -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  backdrop-filter: blur(10px) saturate(1.3);
   box-shadow:
     0 12px 32px rgba(0, 0, 0, 0.4),
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
@@ -1387,16 +1387,16 @@ dialog.command-palette-dialog {
   .apple-glass-panel {
     background: #ffffff;
     border-color: rgba(0, 0, 0, 0.18);
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .apple-liquid-glass-dark,
   .apple-glass-panel-dark {
     background: #1c1c1e;
     border-color: rgba(255, 255, 255, 0.28);
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
@@ -1413,18 +1413,20 @@ dialog.command-palette-dialog {
 }
 
 /* ============================================================================
-   Apple Liquid Glass 官网首页光学质感令牌与组件类（Issue #449）
+   Apple Liquid Glass 官网首页纯 GPU 光学质感令牌与组件类（Issue #449 / #458）
    - 深邃暗夜态 & 日间通透态各一套精确光学校准；
-   - 双层镜面高光内描边（Specular Rim Highlight）+ 顶部反射渐变 + 悬停流光与按压微反馈；
-   - 单一共享轻量 SVG 折射滤镜仅在 Chromium 启用，Safari / Firefox / 减弱动态优雅降级。
+   - 双层镜面高光内描边（Specular Rim Highlight）+ 顶部反射渐变 ::before + 按压微反馈；
+   - 彻底移除 SVG displacement 滤镜挂接，全平台走轻快纯 GPU
+     backdrop-filter: blur(12px) saturate(165%)（外层独立轨道 blur(10px) saturate(155%)），
+     内嵌轨道/按钮/chip 零独立 backdrop-filter，保证 60fps WebGL 舞台零回读不掉帧。
    ============================================================================ */
 @layer components {
   .fm-liquid-glass-dark,
   .fm-liquid-glass-light {
     position: relative;
     isolation: isolate;
-    -webkit-backdrop-filter: blur(24px) saturate(185%) contrast(1.03);
-    backdrop-filter: blur(24px) saturate(185%) contrast(1.03);
+    -webkit-backdrop-filter: blur(12px) saturate(165%);
+    backdrop-filter: blur(12px) saturate(165%);
     transition:
       transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
       border-color 200ms ease,
@@ -1446,25 +1448,25 @@ dialog.command-palette-dialog {
     color: #f4f1ea;
     background: linear-gradient(
       155deg,
-      rgba(255, 255, 255, 0.09) 0%,
-      rgba(22, 24, 30, 0.56) 38%,
-      rgba(10, 11, 15, 0.7) 100%
+      rgba(255, 255, 255, 0.11) 0%,
+      rgba(22, 24, 30, 0.64) 38%,
+      rgba(10, 11, 15, 0.76) 100%
     );
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.17);
     box-shadow:
       0 14px 36px -8px rgba(0, 0, 0, 0.58),
       0 4px 12px rgba(0, 0, 0, 0.34),
-      inset 0 1px 0 rgba(255, 255, 255, 0.28),
-      inset 1px 0 0 rgba(255, 255, 255, 0.12),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.4),
-      inset -1px 0 0 rgba(255, 255, 255, 0.05);
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      inset 1px 0 0 rgba(255, 255, 255, 0.14),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.42),
+      inset -1px 0 0 rgba(255, 255, 255, 0.06);
   }
 
   .fm-liquid-glass-dark::before {
     background: linear-gradient(
       165deg,
-      rgba(255, 255, 255, 0.14) 0%,
-      rgba(223, 194, 147, 0.035) 26%,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(223, 194, 147, 0.045) 28%,
       rgba(255, 255, 255, 0) 58%
     );
   }
@@ -1473,17 +1475,17 @@ dialog.command-palette-dialog {
     color: #18181b;
     background: linear-gradient(
       155deg,
-      rgba(255, 255, 255, 0.88) 0%,
-      rgba(248, 247, 243, 0.76) 52%,
-      rgba(238, 234, 226, 0.7) 100%
+      rgba(255, 255, 255, 0.9) 0%,
+      rgba(248, 247, 243, 0.8) 52%,
+      rgba(238, 234, 226, 0.74) 100%
     );
-    border: 1px solid rgba(255, 255, 255, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.82);
     box-shadow:
       0 0 0 1px rgba(24, 24, 27, 0.08),
       0 12px 30px -8px rgba(24, 24, 27, 0.14),
       0 3px 10px rgba(24, 24, 27, 0.06),
-      inset 0 1px 0 rgba(255, 255, 255, 0.96),
-      inset 1px 0 0 rgba(255, 255, 255, 0.68),
+      inset 0 1px 0 rgba(255, 255, 255, 0.98),
+      inset 1px 0 0 rgba(255, 255, 255, 0.72),
       inset 0 -1px 0 rgba(24, 24, 27, 0.1),
       inset -1px 0 0 rgba(24, 24, 27, 0.04);
   }
@@ -1491,46 +1493,89 @@ dialog.command-palette-dialog {
   .fm-liquid-glass-light::before {
     background: linear-gradient(
       165deg,
-      rgba(255, 255, 255, 0.56) 0%,
-      rgba(255, 255, 255, 0.16) 34%,
+      rgba(255, 255, 255, 0.62) 0%,
+      rgba(255, 255, 255, 0.18) 34%,
       rgba(255, 255, 255, 0) 62%
     );
   }
 
+  /* 独立悬浮分段轨道（如左上示例切换器）：轻快 GPU 模糊 */
   .fm-liquid-glass-track-dark,
   .fm-liquid-glass-track-light {
     position: relative;
     isolation: isolate;
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(10px) saturate(155%);
+    backdrop-filter: blur(10px) saturate(155%);
     transition:
       border-color 200ms ease,
       box-shadow 220ms ease;
   }
 
   .fm-liquid-glass-track-dark {
-    background: linear-gradient(180deg, rgba(14, 15, 20, 0.64) 0%, rgba(18, 20, 26, 0.52) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: linear-gradient(180deg, rgba(16, 17, 22, 0.72) 0%, rgba(20, 22, 28, 0.6) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.13);
     box-shadow:
       0 8px 24px -8px rgba(0, 0, 0, 0.48),
       inset 0 1px 2px rgba(0, 0, 0, 0.36),
-      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16),
       inset 0 -0.5px 0 rgba(255, 255, 255, 0.08);
   }
 
   .fm-liquid-glass-track-light {
     background: linear-gradient(
       180deg,
-      rgba(244, 242, 237, 0.72) 0%,
-      rgba(255, 255, 255, 0.8) 100%
+      rgba(244, 242, 237, 0.78) 0%,
+      rgba(255, 255, 255, 0.86) 100%
     );
-    border: 1px solid rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.76);
     box-shadow:
       0 0 0 1px rgba(24, 24, 27, 0.07),
       0 6px 18px -6px rgba(24, 24, 27, 0.1),
       inset 0 1px 2px rgba(24, 24, 27, 0.06),
-      inset 0 1px 0 rgba(255, 255, 255, 0.92),
+      inset 0 1px 0 rgba(255, 255, 255, 0.94),
       inset 0 -1px 0 rgba(24, 24, 27, 0.05);
+  }
+
+  /* 侧栏与外框内嵌分段轨道 / 紧凑浮标：零独立 backdrop-filter，保留同款双层镜面高光与通透渐变，彻底削减合成层数 */
+  .fm-liquid-glass-subtrack-dark,
+  .fm-liquid-glass-subtrack-light {
+    position: relative;
+    transition:
+      border-color 200ms ease,
+      box-shadow 220ms ease;
+  }
+
+  .fm-liquid-glass-subtrack-dark {
+    color: #f4f1ea;
+    background: linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(17, 19, 25, 0.78) 46%,
+      rgba(12, 13, 18, 0.84) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    box-shadow:
+      0 6px 18px -8px rgba(0, 0, 0, 0.44),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 1px 0 0 rgba(255, 255, 255, 0.07),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.36);
+  }
+
+  .fm-liquid-glass-subtrack-light {
+    color: #18181b;
+    background: linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.86) 0%,
+      rgba(246, 244, 239, 0.82) 55%,
+      rgba(238, 234, 226, 0.78) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    box-shadow:
+      0 0 0 1px rgba(24, 24, 27, 0.07),
+      0 4px 14px -6px rgba(24, 24, 27, 0.09),
+      inset 0 1px 0 rgba(255, 255, 255, 0.96),
+      inset 1px 0 0 rgba(255, 255, 255, 0.65),
+      inset 0 -1px 0 rgba(24, 24, 27, 0.06);
   }
 
   .fm-liquid-glass-interactive {
@@ -1547,7 +1592,8 @@ dialog.command-palette-dialog {
     transform: scale(0.98);
   }
 
-  .fm-liquid-glass-dark.fm-liquid-glass-interactive:hover {
+  .fm-liquid-glass-dark.fm-liquid-glass-interactive:hover,
+  .fm-liquid-glass-subtrack-dark.fm-liquid-glass-interactive:hover {
     border-color: rgba(255, 255, 255, 0.28);
     box-shadow:
       0 16px 40px -8px rgba(0, 0, 0, 0.64),
@@ -1557,7 +1603,8 @@ dialog.command-palette-dialog {
       inset 0 -1px 0 rgba(0, 0, 0, 0.42);
   }
 
-  .fm-liquid-glass-light.fm-liquid-glass-interactive:hover {
+  .fm-liquid-glass-light.fm-liquid-glass-interactive:hover,
+  .fm-liquid-glass-subtrack-light.fm-liquid-glass-interactive:hover {
     border-color: rgba(255, 255, 255, 0.96);
     box-shadow:
       0 0 0 1px rgba(24, 24, 27, 0.12),
@@ -1627,17 +1674,16 @@ dialog.command-palette-dialog {
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
   }
 
+  /* 高不透明度主行动按钮：零独立 backdrop-filter，保留象牙金/黑曜石镜面流光 */
   .fm-liquid-glass-cta-dark {
     color: #0a0a0c;
-    border: 1px solid rgba(255, 250, 240, 0.85);
+    border: 1px solid rgba(255, 250, 240, 0.88);
     background: linear-gradient(
       160deg,
-      rgba(252, 249, 243, 0.92) 0%,
-      rgba(239, 229, 211, 0.9) 58%,
-      rgba(228, 210, 178, 0.88) 100%
+      rgba(253, 250, 245, 0.96) 0%,
+      rgba(240, 230, 212, 0.94) 58%,
+      rgba(229, 212, 181, 0.92) 100%
     );
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    backdrop-filter: blur(20px) saturate(180%);
     box-shadow:
       0 12px 28px -6px rgba(223, 194, 147, 0.34),
       0 4px 12px rgba(0, 0, 0, 0.36),
@@ -1648,9 +1694,9 @@ dialog.command-palette-dialog {
   .fm-liquid-glass-cta-dark:hover {
     background: linear-gradient(
       160deg,
-      rgba(255, 255, 255, 0.96) 0%,
-      rgba(246, 238, 223, 0.94) 60%,
-      rgba(235, 220, 192, 0.92) 100%
+      rgba(255, 255, 255, 0.98) 0%,
+      rgba(247, 239, 224, 0.96) 60%,
+      rgba(236, 221, 194, 0.94) 100%
     );
     box-shadow:
       0 14px 32px -6px rgba(223, 194, 147, 0.44),
@@ -1661,10 +1707,8 @@ dialog.command-palette-dialog {
 
   .fm-liquid-glass-cta-light {
     color: #f7f5f0;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    background: linear-gradient(160deg, rgba(36, 37, 43, 0.88) 0%, rgba(16, 17, 22, 0.9) 100%);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: linear-gradient(160deg, rgba(36, 37, 43, 0.93) 0%, rgba(16, 17, 22, 0.95) 100%);
     box-shadow:
       0 10px 24px -6px rgba(24, 24, 27, 0.28),
       0 2px 6px rgba(24, 24, 27, 0.14),
@@ -1673,7 +1717,7 @@ dialog.command-palette-dialog {
   }
 
   .fm-liquid-glass-cta-light:hover {
-    background: linear-gradient(160deg, rgba(48, 49, 56, 0.92) 0%, rgba(24, 25, 31, 0.94) 100%);
+    background: linear-gradient(160deg, rgba(48, 49, 56, 0.96) 0%, rgba(24, 25, 31, 0.98) 100%);
     box-shadow:
       0 12px 28px -6px rgba(24, 24, 27, 0.34),
       inset 0 1px 0 rgba(255, 255, 255, 0.34),
@@ -1685,12 +1729,12 @@ dialog.command-palette-dialog {
     border: 1px solid rgba(223, 194, 147, 0.38);
     background: linear-gradient(
       155deg,
-      rgba(223, 194, 147, 0.18) 0%,
-      rgba(223, 194, 147, 0.08) 55%,
-      rgba(20, 22, 28, 0.45) 100%
+      rgba(223, 194, 147, 0.2) 0%,
+      rgba(223, 194, 147, 0.09) 55%,
+      rgba(20, 22, 28, 0.52) 100%
     );
-    -webkit-backdrop-filter: blur(24px) saturate(185%);
-    backdrop-filter: blur(24px) saturate(185%);
+    -webkit-backdrop-filter: blur(12px) saturate(165%);
+    backdrop-filter: blur(12px) saturate(165%);
     box-shadow:
       0 8px 24px -6px rgba(0, 0, 0, 0.52),
       0 0 16px -4px rgba(223, 194, 147, 0.22),
@@ -1698,19 +1742,14 @@ dialog.command-palette-dialog {
       inset 1px 0 0 rgba(223, 194, 147, 0.16),
       inset 0 -1px 0 rgba(0, 0, 0, 0.34);
   }
-
-  /* Chromium 桌面端叠加单一共享轻量 SVG 边缘折射滤镜（非 Chromium 自动保持纯磨砂高光） */
-  [data-liquid-refraction='chromium'] .fm-liquid-glass-dark,
-  [data-liquid-refraction='chromium'] .fm-liquid-glass-light {
-    -webkit-backdrop-filter: blur(24px) saturate(185%) contrast(1.03) url(#fm-liquid-glass-refract);
-    backdrop-filter: blur(24px) saturate(185%) contrast(1.03) url(#fm-liquid-glass-refract);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .fm-liquid-glass-interactive,
   .fm-liquid-glass-dark,
-  .fm-liquid-glass-light {
+  .fm-liquid-glass-light,
+  .fm-liquid-glass-subtrack-dark,
+  .fm-liquid-glass-subtrack-light {
     transition: none;
   }
 
@@ -1722,6 +1761,7 @@ dialog.command-palette-dialog {
 @media (prefers-reduced-transparency: reduce) {
   .fm-liquid-glass-dark,
   .fm-liquid-glass-track-dark,
+  .fm-liquid-glass-subtrack-dark,
   .fm-liquid-glass-badge-champagne,
   .fm-liquid-glass-cta-light {
     background: #14151a;
@@ -1732,6 +1772,7 @@ dialog.command-palette-dialog {
 
   .fm-liquid-glass-light,
   .fm-liquid-glass-track-light,
+  .fm-liquid-glass-subtrack-light,
   .fm-liquid-glass-cta-dark {
     background: #ffffff;
     border-color: rgba(24, 24, 27, 0.22);
@@ -1741,12 +1782,14 @@ dialog.command-palette-dialog {
 }
 
 @media (prefers-contrast: more) {
-  .fm-liquid-glass-dark {
+  .fm-liquid-glass-dark,
+  .fm-liquid-glass-subtrack-dark {
     background: rgba(14, 15, 19, 0.94);
     border-color: rgba(255, 255, 255, 0.45);
   }
 
-  .fm-liquid-glass-light {
+  .fm-liquid-glass-light,
+  .fm-liquid-glass-subtrack-light {
     background: rgba(255, 255, 255, 0.96);
     border-color: rgba(24, 24, 27, 0.42);
   }
