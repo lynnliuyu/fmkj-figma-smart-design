@@ -398,61 +398,6 @@ function buildStaticContactShadowGeometry(compiled: CompiledFloorPlan): {
   };
 }
 
-/**
- * 构建全屋合批「墙体剖切顶面极细建筑轮廓线」（Hairline Architectural Section Rim）：
- * - 遍历每面墙的 fullGroup 实体几何体，用 EdgesGeometry(geo, 35) 精准提取位于墙顶剖切面（y ≈ fullHeight）的水平外廓线；
- * - 全部合并为 1 个 `LineSegments`（仅增 +1 Draw Call！），无内部斜线杂乱，日夜主题自动切换发丝高光/细墨线。
- */
-function buildWallSectionHairlineRimGeometry(
-  architecture: ArchitectureBuildResult
-): {
-  geometry: THREE.BufferGeometry;
-  segmentCount: number;
-} {
-  architecture.group.updateMatrixWorld(true);
-  const positions: number[] = [];
-  const vA = new THREE.Vector3();
-  const vB = new THREE.Vector3();
-  const yLift = 0.0028;
-
-  for (const wh of architecture.wallHandles) {
-    const topYM = mm(wh.fullHeightMm);
-    const tol = 0.012;
-    wh.fullGroup.updateMatrixWorld(true);
-
-    wh.fullGroup.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      // 跳过门窗洞口框扇，仅描建筑结构墙体顶面剖切边缘
-      let p: THREE.Object3D | null = obj.parent;
-      while (p && p !== wh.fullGroup) {
-        if (p.userData?.openingsGroup === true) return;
-        p = p.parent;
-      }
-
-      const edgesGeo = new THREE.EdgesGeometry(obj.geometry, 35);
-      const posAttr = edgesGeo.getAttribute('position');
-      if (posAttr) {
-        for (let i = 0; i + 1 < posAttr.count; i += 2) {
-          vA.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrixWorld);
-          vB.fromBufferAttribute(posAttr, i + 1).applyMatrix4(obj.matrixWorld);
-          if (Math.abs(vA.y - topYM) <= tol && Math.abs(vB.y - topYM) <= tol) {
-            positions.push(vA.x, vA.y + yLift, vA.z, vB.x, vB.y + yLift, vB.z);
-          }
-        }
-      }
-      edgesGeo.dispose();
-    });
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.computeBoundingSphere();
-  return {
-    geometry: geo,
-    segmentCount: positions.length / 6,
-  };
-}
-
 export interface ArchitecturalPolishStats {
   staticContactMeshCount: number;
   wallFootAoStripCount: number;
@@ -484,40 +429,30 @@ export interface ArchitecturalPolishController {
 interface PolishThemeStyle {
   shadowColor: number;
   shadowOpacity: number;
-  rimColor: number;
-  rimOpacity: number;
 }
 
 const POLISH_THEME_STYLES: Record<StudioTheme, PolishThemeStyle> = {
   night: {
     shadowColor: 0x040508,
     shadowOpacity: 0.68,
-    rimColor: 0xe3d4be, // 暗夜淡香槟银灰发丝切边高光
-    rimOpacity: 0.6,
   },
   mist: {
     shadowColor: 0x1c1b19,
     shadowOpacity: 0.46,
-    rimColor: 0x5c5852, // 晨曦深暖灰细墨线
-    rimOpacity: 0.46,
   },
   sunny: {
     shadowColor: 0x191816,
     shadowOpacity: 0.5,
-    rimColor: 0x4b4741, // 日间建筑精工细墨线
-    rimOpacity: 0.52,
   },
   sunset: {
     shadowColor: 0x140f0c,
     shadowOpacity: 0.56,
-    rimColor: 0xf4d8b0, // 黄昏暖香槟金轮廓高光
-    rimOpacity: 0.6,
   },
 };
 
 export function createArchitecturalPolishController(
   compiled: CompiledFloorPlan,
-  architecture: ArchitectureBuildResult,
+  _architecture: ArchitectureBuildResult,
   initialTheme: StudioTheme = 'night'
 ): ArchitecturalPolishController {
   const root = new THREE.Group();
@@ -573,22 +508,22 @@ export function createArchitecturalPolishController(
     root.add(vehicleShadowMesh);
   }
 
-  // 3. 墙体剖切顶面极细建筑轮廓线（1 LineSegments / +1 Draw Call）
-  const rimBuilt = buildWallSectionHairlineRimGeometry(architecture);
-  ownedGeos.push(rimBuilt.geometry);
+  // 3. Issue #453：彻底移除 3D 墙顶剖切轮廓线条（保留空占位对象兼容接口，不挂入场景、不产生额外 Draw Call）
+  const emptyRimGeo = new THREE.BufferGeometry();
+  emptyRimGeo.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+  ownedGeos.push(emptyRimGeo);
   const rimMat = new THREE.LineBasicMaterial({
-    color: POLISH_THEME_STYLES[initialTheme].rimColor,
+    color: 0x000000,
     transparent: true,
-    opacity: POLISH_THEME_STYLES[initialTheme].rimOpacity,
+    opacity: 0,
     depthWrite: false,
   });
   ownedMats.push(rimMat);
 
-  const hairlineRimLines = new THREE.LineSegments(rimBuilt.geometry, rimMat);
+  const hairlineRimLines = new THREE.LineSegments(emptyRimGeo, rimMat);
   hairlineRimLines.name = 'wall_section_hairline_rim';
-  hairlineRimLines.renderOrder = 4;
+  hairlineRimLines.visible = false;
   hairlineRimLines.frustumCulled = false;
-  root.add(hairlineRimLines);
 
   let currentTheme: StudioTheme = initialTheme;
   let currentWallMode: WallDisplayMode = 'full';
@@ -607,11 +542,9 @@ export function createArchitecturalPolishController(
       vehicleShadowMesh.visible = contactsVisible;
     }
 
-    rimMat.color.setHex(style.rimColor);
-    const rimVisible = currentWallMode === 'full' && currentWallScaleY > 0.06;
-    hairlineRimLines.visible = rimVisible;
-    hairlineRimLines.scale.set(1, Math.max(0.001, currentWallScaleY), 1);
-    rimMat.opacity = style.rimOpacity * clamp((currentWallScaleY - 0.06) / 0.35, 0, 1);
+    // 始终保持墙顶轮廓线隐藏且零不透明度（全主题 + 透视墙/实墙模式零线条残留）
+    hairlineRimLines.visible = false;
+    rimMat.opacity = 0;
   };
 
   applyThemeAndMorph();
@@ -665,8 +598,8 @@ export function createArchitecturalPolishController(
         wallFootAoStripCount: staticBuilt.wallStripCount,
         furnitureContactShadowCount: staticBuilt.furnitureShadowCount,
         vehicleContactShadowCount: carItems.length,
-        hairlineRimLineCount: 1,
-        hairlineRimSegmentCount: rimBuilt.segmentCount,
+        hairlineRimLineCount: 0,
+        hairlineRimSegmentCount: 0,
       };
     },
     dispose() {

@@ -14,7 +14,7 @@ import {
   resolveStudioEnvIntensity,
   STUDIO_SOFTBOX_PANELS,
 } from '../src/core/studioSoftboxEnv';
-import type { StudioTheme, WhiteMaterialRole } from '../src/core/types';
+import type { StudioTheme, WallDisplayMode, WhiteMaterialRole } from '../src/core/types';
 import { REFERENCE_RESIDENCE_PLAN } from '../src/demos/referenceResidence';
 import { VILLA_GARAGE_180_PLAN } from '../src/demos/villaGarageResidence';
 import { getZonePreset } from '../src/presets';
@@ -154,7 +154,7 @@ describe('Issue #433: Architectural Maquette materials, Studio Softbox PMREM, Mi
     }
   });
 
-  it('batches all static wall-foot AO + furniture contact shadows into 1 Mesh (+1 drawCall), hairline section rim into 1 LineSegments (+1 drawCall), syncs vehicle shadows, and disposes cleanly', () => {
+  it('batches static wall-foot AO + furniture contact shadows into 1 Mesh (+1 drawCall), disables wall-top hairline rim lines across all 4 themes & wall modes (#453), syncs vehicle shadows, and disposes cleanly', () => {
     const compiled180 = compileFloorPlan(VILLA_GARAGE_180_PLAN, {
       getAsset: getAssetDefinition,
       getPreset: getZonePreset,
@@ -165,21 +165,30 @@ describe('Issue #433: Architectural Maquette materials, Studio Softbox PMREM, Mi
       const polish = built.architecturalPolish;
       const stats = polish.getStats();
 
-      // 严格 1 个静态接触阴影合批网格 + 1 个墙顶轮廓 LineSegments
+      // 保留 1 个静态接触阴影合批网格，彻底移除墙顶轮廓线（0 drawCall、0 线段、未挂入场景）
       expect(stats.staticContactMeshCount).toBe(1);
-      expect(stats.hairlineRimLineCount).toBe(1);
+      expect(stats.hairlineRimLineCount).toBe(0);
+      expect(stats.hairlineRimSegmentCount).toBe(0);
       expect(stats.wallFootAoStripCount).toBeGreaterThan(15);
       expect(stats.furnitureContactShadowCount).toBeGreaterThan(15);
       expect(stats.vehicleContactShadowCount).toBe(2);
-      expect(stats.hairlineRimSegmentCount).toBeGreaterThan(20);
       expect(polish.vehicleShadowMesh).toBeInstanceOf(THREE.InstancedMesh);
+      expect(polish.root.getObjectByName('wall_section_hairline_rim')).toBeUndefined();
 
-      // 主题切换更新轮廓线色（夜态淡香槟 vs 日态深暖灰墨线）
+      // 全 4 套主题 + 实墙/剖切/低墙模式下墙顶轮廓线均保持隐藏且 opacity === 0
       const rimMat = polish.hairlineRimLines.material as THREE.LineBasicMaterial;
-      const nightRimHex = rimMat.color.getHex();
-      polish.updateTheme('sunny');
-      const sunnyRimHex = rimMat.color.getHex();
-      expect(nightRimHex).not.toBe(sunnyRimHex);
+      const allThemes: StudioTheme[] = ['night', 'mist', 'sunny', 'sunset'];
+      const allWallModes: WallDisplayMode[] = ['full', 'cutaway', 'low'];
+      for (const theme of allThemes) {
+        polish.updateTheme(theme);
+        for (const mode of allWallModes) {
+          polish.setWallMode(mode);
+          expect(polish.hairlineRimLines.visible).toBe(false);
+          expect(rimMat.opacity).toBe(0);
+        }
+      }
+      polish.setWallMode('full');
+      polish.updateTheme('night');
 
       // 车辆移动时动态接触阴影矩阵同步更新，且不污染 carHolder 包围盒
       const mBefore = new THREE.Matrix4();
@@ -209,7 +218,7 @@ describe('Issue #433: Architectural Maquette materials, Studio Softbox PMREM, Mi
       materials.dispose();
     }
 
-    // 额外校验独立构建控制器（110㎡ 无车时 0 vehicleShadowMesh）
+    // 额外校验独立构建控制器（110㎡ 无车时 0 vehicleShadowMesh，且墙顶轮廓线为 0）
     const compiled110 = compileFloorPlan(REFERENCE_RESIDENCE_PLAN, {
       getAsset: getAssetDefinition,
       getPreset: getZonePreset,
@@ -220,7 +229,9 @@ describe('Issue #433: Architectural Maquette materials, Studio Softbox PMREM, Mi
       const ctrl = createArchitecturalPolishController(compiled110, built110.architecture, 'night');
       expect(ctrl.vehicleShadowMesh).toBeNull();
       expect(ctrl.getStats().staticContactMeshCount).toBe(1);
-      expect(ctrl.getStats().hairlineRimLineCount).toBe(1);
+      expect(ctrl.getStats().hairlineRimLineCount).toBe(0);
+      expect(ctrl.getStats().hairlineRimSegmentCount).toBe(0);
+      expect(ctrl.hairlineRimLines.visible).toBe(false);
       ctrl.dispose();
       built110.disposeDynamicMaterials();
     } finally {
@@ -259,8 +270,16 @@ describe('Issue #433: Architectural Maquette materials, Studio Softbox PMREM, Mi
       expect(s37.visible).toBe(true);
       expect(s37.scanYM).toBeGreaterThan(s28.scanYM);
 
-      // 100% 建成后激光平滑消隐、零残留
-      morph.applyHeroProgress(1.0, 'night', built, camera, target, finalCamPos, finalTarget, 32);
+      // p = 0.90 与 100% 建成后：激光与建筑墨线均平滑消隐、墙顶零线条残留（#453）
+      for (const settledP of [0.9, 1.0]) {
+        morph.applyHeroProgress(settledP, 'night', built, camera, target, finalCamPos, finalTarget, 32);
+        morph.root.traverse((obj) => {
+          if (obj instanceof THREE.LineSegments) {
+            expect(obj.visible).toBe(false);
+            expect((obj.material as THREE.LineBasicMaterial).opacity).toBe(0);
+          }
+        });
+      }
       const s100 = morph.getLaserScanlineState();
       expect(s100.visible).toBe(false);
       expect(s100.intensity).toBe(0);
@@ -271,6 +290,12 @@ describe('Issue #433: Architectural Maquette materials, Studio Softbox PMREM, Mi
       morph.skip(built, '3d');
       expect(morph.getLaserScanlineState().visible).toBe(false);
       expect(morph.getLaserScanlineState().intensity).toBe(0);
+      morph.root.traverse((obj) => {
+        if (obj instanceof THREE.LineSegments) {
+          expect(obj.visible).toBe(false);
+          expect((obj.material as THREE.LineBasicMaterial).opacity).toBe(0);
+        }
+      });
 
       // 独立 LaserScanlineController dispose() 验证
       const standalone = createLaserScanlineController(compiled.boundsMm, 2680);
