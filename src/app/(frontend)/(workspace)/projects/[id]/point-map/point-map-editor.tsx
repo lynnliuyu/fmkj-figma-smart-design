@@ -55,7 +55,13 @@ import {
   isSheetObjStandardized,
   type SheetBackdropMode,
 } from '@/lib/floorplan-backdrop'
-import { FLOORPLAN_SMART_POINTS_DEFAULT_COST } from '@/lib/point-map-smart-vision-core'
+import {
+  DEFAULT_SMART_POINT_ANNOTATION_MODE,
+  FLOORPLAN_SMART_POINTS_DEFAULT_COST,
+  formatAnnotationSummaryToast,
+  type SmartPointAnnotationMode,
+  type SmartPointAnnotationSummary,
+} from '@/lib/point-map-smart-vision-core'
 import { registerLeaveGuard } from '@/lib/leave-guard'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import { type ProjectDefaults } from '@/lib/point-map-items'
@@ -208,6 +214,9 @@ export function PointMapEditor({
   const [quotePickerOpen, setQuotePickerOpen] = useState(false)
   const [autoGenScope, setAutoGenScope] = useState<'current' | 'all'>('current')
   const [autoGenIncludeLighting, setAutoGenIncludeLighting] = useState(true)
+  const [autoGenAnnotationMode, setAutoGenAnnotationMode] = useState<SmartPointAnnotationMode>(
+    DEFAULT_SMART_POINT_ANNOTATION_MODE,
+  )
   const [draft, setDraft] = useState<Draft | null>(null)
   const activeQuote = useMemo(
     () =>
@@ -831,9 +840,9 @@ export function PointMapEditor({
       return
     }
     setSmartGenerating(true)
-    setSmartGenStage('正在调用视觉 AI 识别真实房间与门窗 → 正在按规范排布智能与照明点位…')
+    setSmartGenStage('正在对照原图与规范底图识别真实房间与现有点位标注…')
     const stageTimer = setTimeout(() => {
-      setSmartGenStage('视觉 AI 正在结合门窗与家具位置精调全屋智能与无主灯点位，请勿关闭页面…')
+      setSmartGenStage('视觉 AI 正在核对原图点位坐标并按模式补全智能与照明点位，请勿关闭页面…')
     }, 10_000)
     try {
       const res = await fetch(`/api/projects/${projectId}/point-map/smart-generate`, {
@@ -842,6 +851,7 @@ export function PointMapEditor({
         body: JSON.stringify({
           sheetId: targetSheetId,
           includeLighting: autoGenIncludeLighting,
+          annotationMode: autoGenAnnotationMode,
         }),
       })
       const data = (await res.json().catch(() => ({}))) as {
@@ -851,6 +861,7 @@ export function PointMapEditor({
         removedPoints?: number
         addedAreas?: number
         roomsCount?: number
+        annotationSummary?: SmartPointAnnotationSummary
         pointMap?: StoredScene
         revision?: string
         savedAt?: string | null
@@ -866,10 +877,13 @@ export function PointMapEditor({
       if (data.savedAt) draftBase.current = data.savedAt
       setSelection(new Set())
       setAutoGenOpen(false)
+      const summaryLine = data.annotationSummary
+        ? formatAnnotationSummaryToast(data.annotationSummary, data.roomsCount ?? 0)
+        : `视觉 AI 已识别 ${data.roomsCount ?? 0} 个真实房间并生成 ${data.addedPoints ?? 0} 个点位`
       showToast({
         body: (
           <span>
-            {`视觉 AI 已识别 ${data.roomsCount ?? 0} 个真实房间并生成 ${data.addedPoints ?? 0} 个点位${data.removedPoints ? `（已覆盖原有 ${data.removedPoints} 个点位）` : ''}${data.addedAreas ? `，新增 ${data.addedAreas} 个真实房间区域` : ''}`}
+            {`${summaryLine}${data.removedPoints ? `（已覆盖原有 ${data.removedPoints} 个点位）` : ''}${data.addedAreas ? `，新增 ${data.addedAreas} 个真实房间区域` : ''}`}
             <span className="mt-0.5 block text-xs opacity-80">
               可随时点击工具栏「撤销」按钮或按 Ctrl/⌘ + Z 恢复原有点位
             </span>
@@ -896,6 +910,7 @@ export function PointMapEditor({
     save,
     projectId,
     autoGenIncludeLighting,
+    autoGenAnnotationMode,
     boardState,
     commit,
     board,
@@ -1808,6 +1823,8 @@ export function PointMapEditor({
         activeSheet={activeSheet}
         autoGenIncludeLighting={autoGenIncludeLighting}
         setAutoGenIncludeLighting={setAutoGenIncludeLighting}
+        autoGenAnnotationMode={autoGenAnnotationMode}
+        setAutoGenAnnotationMode={setAutoGenAnnotationMode}
         activeSheetId={activeSheetId}
         smartPointsCost={smartPointsCost}
         smartGenerating={smartGenerating}

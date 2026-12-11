@@ -19,15 +19,20 @@ import { compactScene, normalizeScene, sceneSheets, type StoredScene } from '@/l
 import {
   applyVisionSmartPlanToDoc,
   buildSmartPointsVisionPrompt,
+  DEFAULT_SMART_POINT_ANNOTATION_MODE,
   extractExistingSheetAreaAnchors,
   FLOORPLAN_SMART_POINTS_DEFAULT_COST,
   FLOORPLAN_SMART_POINTS_REASON,
   getFloorplanSmartPointsCost,
+  isSmartPointAnnotationMode,
   parseAndValidateSmartPointsVisionResult,
   PointMapSmartGenerateError,
   SMART_POINTS_UNAVAILABLE_MESSAGE,
   smartPointsRefundSuffix,
   smartPointsUpstreamMessage,
+  type SmartPointAnnotationMode,
+  type SmartPointAnnotationSummary,
+  type SmartPointDrawingType,
   type ValidatedSmartPointsPlan,
 } from '@/lib/point-map-smart-vision-core'
 import { canEditProject, type CollaboratorItem } from '@/lib/project-access'
@@ -46,12 +51,16 @@ import {
 } from '@/plugins/ai-copilot/vision'
 
 export {
+  DEFAULT_SMART_POINT_ANNOTATION_MODE,
   FLOORPLAN_SMART_POINTS_DEFAULT_COST,
   FLOORPLAN_SMART_POINTS_REASON,
   getFloorplanSmartPointsCost,
+  isSmartPointAnnotationMode,
   PointMapSmartGenerateError,
   SMART_POINTS_UNAVAILABLE_MESSAGE,
   smartPointsUpstreamMessage,
+  type SmartPointAnnotationMode,
+  type SmartPointAnnotationSummary,
 }
 
 /**
@@ -61,7 +70,7 @@ export {
 export const SMART_POINTS_TOTAL_TIMEOUT_MS = 280_000
 
 const SMART_POINTS_VISION_SYSTEM =
-  '你是资深住宅全屋智能与无主灯深化设计师。请严格依据真实户型平面图的墙体、门洞、窗户、家具与文字标注识别全部真实房间并排布语义合理、坐标准确的智能与照明点位；严禁编造图上不存在的房间，严格只输出一个合法 JSON 对象，不附带任何解释性文字。'
+  '你是资深住宅全屋智能与无主灯深化设计师。若同时收到原始图纸（图 1）与像素对齐的规范白底图（图 2），必须先对照图 1 判断原图是否自带灯光/开关/智能点位标注：凡原图自带点位必须 100% 忠实提取复刻到图 2 同坐标系（标 origin="original_plan"），严禁丢弃或推倒重排；仅按用户指定模式补充缺失智能设备或对纯户型图从零识房布点。严禁编造图上不存在的房间，严格只输出一个合法 JSON 对象，不附带任何解释性文字。'
 
 export function createSmartPointsBudget(totalMs: number) {
   const startedAt = Date.now()
@@ -175,6 +184,8 @@ export type SmartPointSheetTarget = {
   sheetObj: SheetObj
   standardized: boolean
   sheetPayload: NonNullable<InspectedFloorplan['sheet']>
+  /** 当原图与规范复刻图不同时保留原图载荷，供视觉 AI 双图对照忠实提取原图点位 */
+  originalSheetPayload: NonNullable<InspectedFloorplan['sheet']> | null
 }
 
 export function resolveSmartPointTargetSheets(
@@ -228,11 +239,17 @@ export function resolveSmartPointTargetSheets(
       { standardizedImageUrl },
       rawStandardizedFileId,
     )
-    // 强制读取规范复刻后的高清白底图，绝不回落到带噪原始底图
+    // 规范白底图作为空间坐标系基准；若原图不同则同步保留原图载荷供双图联合送审
     const resolvedImageUrl = standardizedImageUrl || s.url
     const resolvedMediaId = standardizedImageUrl
       ? (backdrop.standardizedMediaId ?? rawMediaId)
       : rawMediaId
+    const distinctOriginalUrl =
+      backdrop.originalImageUrl &&
+      backdrop.originalImageUrl !== resolvedImageUrl &&
+      backdrop.originalImageUrl !== BLANK_SHEET_URL
+        ? backdrop.originalImageUrl
+        : null
 
     const sheetPayload: NonNullable<InspectedFloorplan['sheet']> = {
       id: s.id,
@@ -252,12 +269,21 @@ export function resolveSmartPointTargetSheets(
       sourceHeight: s.sourceHeight ?? null,
       contentBox: s.contentBox ?? null,
     }
+    const originalSheetPayload: NonNullable<InspectedFloorplan['sheet']> | null =
+      distinctOriginalUrl
+        ? {
+            ...sheetPayload,
+            imageUrl: distinctOriginalUrl,
+            mediaId: backdrop.originalMediaId ?? null,
+          }
+        : null
     targets.push({
       sheetId: s.id,
       name: sheetPayload.name,
       sheetObj,
       standardized,
       sheetPayload,
+      originalSheetPayload,
     })
   }
 
@@ -280,10 +306,12 @@ export type RunVisionSmartPointsForSheetResult = {
   plan: ValidatedSmartPointsPlan
   modelId: string
   durationMs: number
+  dualImageUsed?: boolean
 }
 
 /**
- * 调用云端视觉大模型（Gemini 4 Neon 主 + 通义千问 3.7 Plus 备）对单张规范底图做真识别与智能布点：
+ * 调用云端视觉大模型（Gemini 4 Neon 主 + 通义千问 3.7 Plus 备）对单张图纸做真识别与智能布点：
+ * - 当原图（`originalSheetPayload`）与规范白底图不同且可读时，双图对照联合送审（图 1 = 原图，图 2 = 白底规范图）；
  * - 共用外部传入或新建的单一 280s 总墙钟预算；
  * - 绝不静默回退到硬编码 7 房模板；
  * - 所有错误与日志均严格遵循 #422 零敏感信息泄露规范。
@@ -295,6 +323,7 @@ export async function runVisionSmartPointsForSheet(opts: {
   sheet: SmartPointSheetTarget
   boardDoc: BoardDoc
   includeLighting: boolean
+  annotationMode?: SmartPointAnnotationMode
   allowedDeviceTypes?: string[]
   filterDeviceType?: (deviceType: string) => boolean
   mediaAuthorization?: string
@@ -306,6 +335,7 @@ export async function runVisionSmartPointsForSheet(opts: {
   const ownsBudget = !opts.budget
   const budget =
     opts.budget ?? createSmartPointsBudget(opts.totalTimeoutMs ?? SMART_POINTS_TOTAL_TIMEOUT_MS)
+  const annotationMode = opts.annotationMode ?? DEFAULT_SMART_POINT_ANNOTATION_MODE
 
   try {
     const loadImage = opts.deps?.loadImage ?? loadProjectFloorplanImage
@@ -332,16 +362,54 @@ export async function runVisionSmartPointsForSheet(opts: {
       }),
     )
 
-    const encoded = await budget.runWithinBudget(() =>
+    const encodedStandardized = await budget.runWithinBudget(() =>
       encodeImage(loaded.buffer, { maxSide: 2048, quality: 90 }).catch(() => null),
     )
-    if (!encoded) {
+    if (!encodedStandardized) {
       throw new PointMapSmartGenerateError(
         '户型图编码失败，请确认图纸格式清晰有效',
         400,
         'IMAGE_ENCODE_FAILED',
       )
     }
+
+    let encodedOriginal: string | null = null
+    if (opts.sheet.originalSheetPayload) {
+      try {
+        const origLoaded = await budget.runWithinBudget(() =>
+          loadImage({
+            projectId: opts.projectId,
+            sheet: opts.sheet.originalSheetPayload!,
+            mediaAuthorization: opts.mediaAuthorization,
+          }),
+        )
+        encodedOriginal = await budget.runWithinBudget(() =>
+          encodeImage(origLoaded.buffer, { maxSide: 2048, quality: 90 }).catch(() => null),
+        )
+        if (!encodedOriginal) {
+          console.warn('[point-map-smart-vision] 原图编码失败，安全降级为单图识图', {
+            code: 'ORIGINAL_IMAGE_FALLBACK',
+          })
+        }
+      } catch (err) {
+        if (err instanceof PointMapSmartGenerateError && err.code === 'UPSTREAM_TIMEOUT') {
+          throw err
+        }
+        if (err instanceof Twin3dGenerateError && err.status === 403) {
+          throw err
+        }
+        budget.assertRemaining()
+        console.warn('[point-map-smart-vision] 原图读取失败，安全降级为单图识图', {
+          code: 'ORIGINAL_IMAGE_FALLBACK',
+        })
+      }
+    }
+
+    const dualImageUsed = Boolean(encodedOriginal)
+    // 双图模式严格按顺序送入：[图 1 = 原始图纸, 图 2 = 规范白底图]
+    const visionImages = encodedOriginal
+      ? [encodedOriginal, encodedStandardized]
+      : [encodedStandardized]
 
     const existingAreas = extractExistingSheetAreaAnchors(opts.boardDoc, opts.sheet.sheetObj)
     const contentBounds = await sharp(loaded.buffer, { failOn: 'none' })
@@ -376,6 +444,8 @@ export async function runVisionSmartPointsForSheet(opts: {
       existingAreas,
       allowedDeviceTypes: opts.allowedDeviceTypes,
       contentBounds,
+      hasOriginalImage: dualImageUsed,
+      annotationMode,
     })
 
     // 主模型（Gemini 4 Neon）+ 备模型（通义千问 3.7 Plus），共用同一份剩余总预算
@@ -391,7 +461,7 @@ export async function runVisionSmartPointsForSheet(opts: {
       try {
         visionRes = await budget.runWithinBudget((signal) =>
           callVisionFn({
-            images: [encoded],
+            images: visionImages,
             system: SMART_POINTS_VISION_SYSTEM,
             prompt,
             models: [candidate],
@@ -423,12 +493,19 @@ export async function runVisionSmartPointsForSheet(opts: {
           sheetHeight: opts.sheet.sheetObj.h,
           includeLighting: opts.includeLighting,
           existingAreas,
+          annotationMode,
           filterDeviceType: opts.filterDeviceType,
         })
         budget.assertRemaining()
         console.info('[point-map-smart-vision] ok', {
           modelId: visionRes.model.id,
           durationMs: Date.now() - budget.startedAt,
+          dualImageUsed,
+          annotationMode,
+          hasExistingAnnotations: plan.annotationSummary.hasExistingAnnotations,
+          drawingType: plan.annotationSummary.drawingType,
+          preservedCount: plan.annotationSummary.preservedCount,
+          supplementedCount: plan.annotationSummary.supplementedCount,
           roomsCount: plan.rooms.length,
           pointsCount: plan.placements.length,
           preservedExistingAreas: plan.preservedExistingAreas,
@@ -437,6 +514,7 @@ export async function runVisionSmartPointsForSheet(opts: {
           plan,
           modelId: visionRes.model.id,
           durationMs: Date.now() - budget.startedAt,
+          dualImageUsed,
         }
       } catch (err) {
         if (err instanceof PointMapSmartGenerateError && err.code === 'UPSTREAM_TIMEOUT') {
@@ -486,6 +564,7 @@ export type SmartGenerateProjectPointsResponse =
         addedAreas: number
         roomsCount: number
         preservedExistingAreas: boolean
+        annotationSummary: SmartPointAnnotationSummary
         pointMap: StoredScene
         revision: string
         savedAt: string | null
@@ -517,11 +596,32 @@ export async function smartGenerateProjectPoints(opts: {
   user: User
   sheetId?: string | null
   includeLighting?: boolean
+  annotationMode?: unknown
   allowedDeviceTypes?: string[]
   filterDeviceType?: (deviceType: string) => boolean
   mediaAuthorization?: string
   deps?: SmartGenerateProjectPointsDeps
 }): Promise<SmartGenerateProjectPointsResponse> {
+  let annotationMode: SmartPointAnnotationMode = DEFAULT_SMART_POINT_ANNOTATION_MODE
+  if (
+    opts.annotationMode !== undefined &&
+    opts.annotationMode !== null &&
+    opts.annotationMode !== ''
+  ) {
+    if (!isSmartPointAnnotationMode(opts.annotationMode)) {
+      return {
+        status: 400,
+        body: {
+          ok: false,
+          code: 'INVALID_ANNOTATION_MODE',
+          error:
+            '无效的点位识别模式，仅支持 preserve_and_supplement（保留原图并智能补全）或 preserve_only（仅还原原图点位）',
+        },
+      }
+    }
+    annotationMode = opts.annotationMode
+  }
+
   const payload = await getPayloadClient()
   const projectId = String(opts.projectId).trim()
   const userId = String(opts.user.id)
@@ -639,6 +739,7 @@ export async function smartGenerateProjectPoints(opts: {
           sheet: target,
           boardDoc: resolved.boardDoc,
           includeLighting,
+          annotationMode,
           allowedDeviceTypes: opts.allowedDeviceTypes,
           filterDeviceType: opts.filterDeviceType,
           mediaAuthorization: opts.mediaAuthorization,
@@ -675,6 +776,10 @@ export async function smartGenerateProjectPoints(opts: {
         let addedAreas = 0
         let roomsCount = 0
         let preservedExistingAreas = true
+        let hasExistingAnnotations = false
+        let drawingType: SmartPointDrawingType = 'plain_floorplan'
+        let preservedCount = 0
+        let supplementedCount = 0
         const notesList: string[] = []
 
         for (const item of sheetPlans) {
@@ -685,7 +790,27 @@ export async function smartGenerateProjectPoints(opts: {
           addedAreas += applied.addedAreas
           roomsCount += item.plan.rooms.length
           if (!item.plan.preservedExistingAreas) preservedExistingAreas = false
+          const summary = item.plan.annotationSummary
+          if (summary) {
+            if (summary.hasExistingAnnotations) hasExistingAnnotations = true
+            if (drawingType === 'plain_floorplan' && summary.drawingType !== 'plain_floorplan') {
+              drawingType = summary.drawingType
+            }
+            preservedCount += summary.preservedCount
+            supplementedCount += summary.supplementedCount
+          } else {
+            supplementedCount += applied.addedPoints
+          }
           if (item.plan.notes) notesList.push(item.plan.notes)
+        }
+
+        const annotationSummary: SmartPointAnnotationSummary = {
+          hasExistingAnnotations,
+          drawingType: hasExistingAnnotations ? drawingType : 'plain_floorplan',
+          mode: annotationMode,
+          preservedCount,
+          supplementedCount,
+          totalCount: preservedCount + supplementedCount,
         }
 
         const compacted = compactScene(
@@ -715,6 +840,7 @@ export async function smartGenerateProjectPoints(opts: {
           addedAreas,
           roomsCount,
           preservedExistingAreas,
+          annotationSummary,
           notes: notesList.length ? notesList.join('；').slice(0, 180) : null,
         }
       })

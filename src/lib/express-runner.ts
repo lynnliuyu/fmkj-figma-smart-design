@@ -47,6 +47,7 @@ import {
 } from '@/lib/point-scene'
 import {
   applyVisionSmartPlanToDoc,
+  DEFAULT_SMART_POINT_ANNOTATION_MODE,
   PointMapSmartGenerateError,
   SMART_POINTS_LIGHTING_TYPES,
   SMART_POINTS_NON_LIGHTING_TYPES,
@@ -869,6 +870,7 @@ async function runPipelineFromStep(opts: {
             sheet: targetSheet,
             boardDoc,
             includeLighting,
+            annotationMode: DEFAULT_SMART_POINT_ANNOTATION_MODE,
             allowedDeviceTypes,
             filterDeviceType,
             mediaAuthorization: opts.mediaAuthorization,
