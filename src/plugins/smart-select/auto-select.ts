@@ -29,19 +29,26 @@ export type SelectableProduct = {
 }
 
 /**
- * 识别多空间/多灯具全屋组合套装 SKU（如「3室2厅 客厅灯*1+主卧*2+次卧*1+餐吊灯」「全屋灯具套装」「5件套」）：
- * 这类打包商品绝不可自动匹配给单个点位，避免单盏灯按整屋套价乘以点位数导致报价翻倍虚增。
- * 保留单点位成套配件（如「电动窗帘轨道套装」「单杆晾衣机套装」「弱电箱理线套装」）。
+ * 识别多空间/多灯具全屋组合套装 SKU（如「3室2厅 客厅灯*1+主卧*2+次卧*1+餐吊灯」「全屋灯具套装」「筒灯2只装」「两盏装客厅吊灯」「客厅＋卧室套装」「5件套」）：
+ * 这类打包商品绝不可自动匹配给单个点位，避免单盏灯按整屋或整组套价乘以点位数导致报价翻倍虚增。
+ * 保留单点位成套配件与常规单品（如「电动窗帘轨道套装」「弱电箱理线套装」「双开零火开关」「三开面板」「单火双键」「双头格栅射灯」「客厅/卧室吸顶灯」）。
  */
+const ROOM_TOKEN =
+  '(?:客厅|主卧|次卧|卧室|客卧|儿童房|餐厅|客餐厅|书房|阳台|玄关|厨房|卫生间|过道|走廊)'
+
 const MULTI_ROOM_LAYOUT_RE =
   /[一二三四五六七八九十两\d]+\s*[室房卧]\s*[一二三四五六七八九十两\d]*\s*厅/
 const WHOLE_HOME_BUNDLE_RE =
   /(?:全屋|整屋|全宅|整套).{0,6}(?:套装|套餐|组合|灯具|照明|打包)|(?:多灯|灯具组合|照明组合|全屋灯).{0,4}(?:套装|套餐)?/
-const MULTI_ITEM_FORMULA_RE = /(?:[*×xX]\s*\d+\s*\+|\+\s*[^+\s]{1,20}\s*[*×xX]\s*\d+)/
-const MULTI_ROOM_PLUS_RE =
-  /(?:客厅|主卧|次卧|卧室|餐厅|书房|阳台)[^+]{0,12}\+[^+]{0,16}(?:客厅|主卧|次卧|卧室|餐厅|书房|阳台)/
+const MULTI_ITEM_FORMULA_RE = /(?:[*×xX]\s*\d+\s*[+＋]|[+＋]\s*[^+＋\s]{1,20}\s*[*×xX]\s*\d+)/
+const MULTI_ROOM_PLUS_RE = new RegExp(`${ROOM_TOKEN}[^+＋]{0,12}[+＋][^+＋]{0,16}${ROOM_TOKEN}`)
+const MULTI_ROOM_BUNDLE_RE = new RegExp(
+  `${ROOM_TOKEN}[^+＋&＆和与、/]{0,10}[+＋&＆和与、/][^+＋&＆和与、/]{0,14}${ROOM_TOKEN}.{0,16}(?:套装|套餐|组合|打包|全套)`,
+)
+const MULTI_FIXTURE_PLUS_RE =
+  /(?:吸顶灯|吊灯|餐吊灯|筒灯|射灯|壁灯|灯带|风扇灯|轨道灯|客厅灯|卧室灯|主卧灯|次卧灯|书房灯|阳台灯|主灯)[^+＋]{0,10}[+＋][^+＋]{0,10}(?:吸顶灯|吊灯|餐吊灯|筒灯|射灯|壁灯|灯带|风扇灯|轨道灯|客厅灯|卧室灯|主卧灯|次卧灯|书房灯|阳台灯|主灯)/
 const MULTI_UNIT_PACK_RE =
-  /(?:[3-9]|\d{2,}|[三四五六七八九十])\s*(?:件套|灯套装|灯套餐|盏装|只装|个装|套组)/
+  /(?:(?:[2-9]|[1-9]\d+|[二两双三四五六七八九十])\s*(?:(?:只|盏|个|支|颗|件|台|枚)\s*(?:装|\/\s*(?:套|组|盒|箱|包))|件套|灯套装|灯套餐|灯组合|套组)|(?:多(?:只|盏|个|支|颗|件)|量贩|整箱)装|(?:\*|×)\s*(?:[2-9]|[1-9]\d+)\s*(?:只|盏|个|支|颗|件|台|枚)|\b(?:[2-9]|[1-9]\d+)\s*-?\s*(?:pack|pcs|pieces)\b)/i
 
 export function isMultiUnitBundleProduct(
   product: Pick<SelectableProduct, 'name'> & { description?: string | null },
@@ -53,6 +60,8 @@ export function isMultiUnitBundleProduct(
     WHOLE_HOME_BUNDLE_RE.test(name) ||
     MULTI_ITEM_FORMULA_RE.test(name) ||
     MULTI_ROOM_PLUS_RE.test(name) ||
+    MULTI_ROOM_BUNDLE_RE.test(name) ||
+    MULTI_FIXTURE_PLUS_RE.test(name) ||
     MULTI_UNIT_PACK_RE.test(name)
   )
 }

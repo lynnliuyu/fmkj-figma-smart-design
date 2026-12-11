@@ -540,4 +540,62 @@ describe('只保留定价与报价改单价保存（#349）', () => {
     })
     expect(quoteMocks.push).toHaveBeenCalledWith('/print/quotes/q-share-1')
   })
+
+  it('P1-5 (#475)：空白草稿报价（无产品、无费用、无优惠）两处「报价总额」显示「—」而非 ¥0.00，有真实金额时恢复正常显示', async () => {
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-empty-draft',
+          title: '空白草稿报价',
+          status: 'draft',
+          discount: 0,
+          notes: '',
+          items: [],
+          fees: [],
+        }}
+        project={{ id: 'p-1', name: '空户型项目', customerName: '陈先生' }}
+        products={[product()]}
+        readOnly={false}
+      />,
+    )
+
+    const summaryTotal = container.querySelector('[data-slot="quote-summary-total"]')
+    const settlementTotal = container.querySelector('[data-slot="quote-settlement-total"]')
+    expect(summaryTotal?.textContent).toBe('—')
+    expect(settlementTotal?.textContent).toBe('—')
+
+    const totalLabels = Array.from(container.querySelectorAll('div, span')).filter(
+      (el) => el.textContent === '报价总额',
+    )
+    expect(totalLabels).toHaveLength(2)
+    expect(totalLabels.map((label) => label.parentElement?.textContent)).toEqual([
+      '报价总额—',
+      '报价总额—',
+    ])
+    expect(container.textContent).not.toContain('¥0.00')
+
+    // 切到有真实费用或商品的报价时，立即显示真实人民币总额
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-with-fee',
+          title: '含施工费报价',
+          status: 'draft',
+          discount: 0,
+          notes: '',
+          items: [],
+          fees: [{ key: 'f-1', name: '全屋调试费', amount: 800 }],
+        }}
+        project={{ id: 'p-1', name: '空户型项目', customerName: '陈先生' }}
+        products={[product()]}
+        readOnly={false}
+      />,
+    )
+    expect(container.querySelector('[data-slot="quote-summary-total"]')?.textContent).toBe(
+      '¥800.00',
+    )
+    expect(container.querySelector('[data-slot="quote-settlement-total"]')?.textContent).toBe(
+      '¥800.00',
+    )
+  })
 })

@@ -375,4 +375,44 @@ describe('PrintQuotePage 6 种版式：待查价在售商品禁印 ¥0.00，正�
     expect(text).not.toContain('source-villa-electrical · source-villa-electrical')
     expect(text).not.toMatch(/source-villa-electrical\s+source-villa-electrical/)
   })
+
+  it.each(['standard', 'budget'])(
+    'P1-5 (#475) 版式 %s：空白草稿报价打印页总额显示「—」而非 ¥0.00',
+    async (layout) => {
+      printMocks.quote = {
+        id: 'q-print-empty',
+        title: '空白草稿报价',
+        status: 'draft',
+        updatedAt: '2026-12-12T01:00:00.000Z',
+        productTotal: 0,
+        feeTotal: 0,
+        discount: 0,
+        total: 0,
+        notes: '',
+        project: {
+          id: 'p-empty',
+          name: '空户型项目',
+          customerName: '林女士',
+          owner: 'u-1',
+          pointMap: null,
+          defaultProducts: null,
+        },
+        fees: [],
+        items: [],
+      }
+
+      const element = await PrintQuotePage({
+        params: Promise.resolve({ id: 'q-print-empty' }),
+        searchParams: Promise.resolve({ layout }),
+      })
+      await act(async () => {
+        root.render(element)
+      })
+
+      const text = container.textContent ?? ''
+      expect(text).toContain('—')
+      expect(text).not.toContain('¥0.00')
+      expect(text).not.toContain('零元整')
+    },
+  )
 })

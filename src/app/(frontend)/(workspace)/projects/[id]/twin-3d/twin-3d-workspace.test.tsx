@@ -24,15 +24,18 @@ vi.mock('@astryxdesign/core/Toast', () => ({
 }))
 
 const highlightPointsMock = vi.fn()
+let lastOnPointSelected: ((msg: { pointId?: string | null }) => void) | undefined
 
 vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
   Twin3dIframeHost: React.forwardRef(function MockTwin3dIframeHost(
     props: {
       payload: { projectName?: string } | null
       onReady?: () => void
+      onPointSelected?: (msg: { pointId?: string | null }) => void
     },
     ref,
   ) {
+    lastOnPointSelected = props.onPointSelected
     React.useImperativeHandle(ref, () => ({
       highlightPoints: highlightPointsMock,
       setViewMode: vi.fn(),
@@ -680,5 +683,73 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
     const stdRelogin = stdErr.querySelector<HTMLAnchorElement>('[data-slot="auth-relogin-button"]')!
     expect(stdRelogin).not.toBeNull()
     expect(stdRelogin.getAttribute('href')).toBe('/login?from=%2Fprojects%2Fproj-401%2Ftwin-3d')
+  })
+
+  it('在 3D 画布中直接点击设备（onPointSelected）时自动唤起黑曜石点位抽屉，且点击关闭按钮可正常关闭', () => {
+    lastOnPointSelected = undefined
+    act(() => {
+      root.render(
+        React.createElement(Twin3dWorkspace, {
+          projectId: 'proj-click',
+          projectName: '西班牙泳池别墅',
+          readOnly: false,
+          archived: false,
+          pluginEnabled: true,
+          initialPayload: {
+            ...SAMPLE_SHELL_PAYLOAD,
+            points: [
+              {
+                id: 'pt-lock',
+                code: 'D1',
+                deviceType: 'smart-lock',
+                areaId: 'a1',
+                productName: '鹿客 R1 智能门锁',
+                brandName: '鹿客',
+                productModel: 'LOOCK-R1',
+                unitPrice: 2199,
+                quoteQty: 1,
+                quoteId: 'q-1',
+              },
+            ],
+          },
+          sheetPreview: {
+            hasSheet: true,
+            isStandardized: true,
+            sheetId: 'sh-1',
+            sheetName: '标准底图',
+            imageUrl: '/api/media/file/std.png',
+            areaCount: 1,
+            pointCount: 1,
+            areaNames: ['客厅'],
+          },
+          generateCost: 80,
+          initialCredits: 200,
+        }),
+      )
+    })
+
+    // 初始抽屉收起
+    expect(host.querySelector('[data-slot="twin3d-points-drawer"]')).toBeNull()
+
+    // 从 3D 画布直接点中 D1 设备 → 自动唤起黑曜石抽屉并展示选中设备卡
+    act(() => {
+      lastOnPointSelected?.({ pointId: 'pt-lock' })
+    })
+    const drawer = host.querySelector('[data-slot="twin3d-points-drawer"]')
+    expect(drawer).not.toBeNull()
+    expect(drawer?.getAttribute('data-theme-surface')).toBe('obsidian-glass')
+    expect(host.querySelector('[data-slot="twin3d-selected-product-card"]')?.textContent).toContain(
+      '鹿客 · 鹿客 R1 智能门锁',
+    )
+
+    // 点击关闭按钮收起抽屉
+    const closeBtn = host.querySelector<HTMLButtonElement>(
+      '[data-slot="twin3d-points-drawer-close"]',
+    )
+    expect(closeBtn).not.toBeNull()
+    act(() => {
+      closeBtn!.click()
+    })
+    expect(host.querySelector('[data-slot="twin3d-points-drawer"]')).toBeNull()
   })
 })

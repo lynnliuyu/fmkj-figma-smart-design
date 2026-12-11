@@ -659,7 +659,11 @@ export function Twin3dWorkspace({
         className="h-full w-full rounded-none border-0"
         iframeClassName="block h-full w-full border-0 lg:h-full"
         onReady={() => setIframeReady(true)}
-        onPointSelected={(msg) => setSelectedPointId(msg.pointId ?? null)}
+        onPointSelected={(msg) => {
+          const nextId = msg.pointId ?? null
+          setSelectedPointId(nextId)
+          if (nextId) setPointsDrawerOpen(true)
+        }}
         onOpenQuoteItem={(msg) => {
           const targetQuoteId = msg.quoteId ?? payload.quoteContext?.quoteId
           router.push(
@@ -776,6 +780,7 @@ export function Twin3dWorkspace({
             </div>
             <button
               type="button"
+              data-slot="twin3d-points-drawer-close"
               aria-label="关闭点位浮层"
               onClick={() => setPointsDrawerOpen(false)}
               className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition-colors hover:bg-white/10 hover:text-white"

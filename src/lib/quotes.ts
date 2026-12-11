@@ -179,3 +179,32 @@ export const yuan = (n: number | null | undefined) => {
   const v = Number.isFinite(n) ? (n as number) : 0
   return `¥${v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
+
+export type EmptyDraftQuoteLike = {
+  status?: string | null
+  items?: readonly unknown[] | null
+  fees?: readonly unknown[] | null
+  discount?: number | null
+}
+
+/**
+ * 判断一份报价是否仍为「无商品、无附加费、无优惠」的空白草稿：
+ * 空白草稿尚未形成有效报价金额，页面应展示 `—` 而非 `¥0.00`；
+ * 一旦存在任意商品行（含 0 元赠品或待定价）、附加费或优惠，或状态已发出/确认，即按真实金额格式化。
+ */
+export function isEmptyDraftQuote(quote: EmptyDraftQuoteLike): boolean {
+  if ((quote.status ?? 'draft') !== 'draft') return false
+  const hasItems = (quote.items?.length ?? 0) > 0
+  const hasFees = (quote.fees?.length ?? 0) > 0
+  const hasDiscount =
+    typeof quote.discount === 'number' && Number.isFinite(quote.discount) && quote.discount > 0
+  return !hasItems && !hasFees && !hasDiscount
+}
+
+/** 报价总额统一展示：空白草稿显示 `—`，否则按人民币格式输出。 */
+export function formatQuoteTotalDisplay(
+  total: number | null | undefined,
+  quote: EmptyDraftQuoteLike,
+): string {
+  return isEmptyDraftQuote(quote) ? '—' : yuan(total)
+}

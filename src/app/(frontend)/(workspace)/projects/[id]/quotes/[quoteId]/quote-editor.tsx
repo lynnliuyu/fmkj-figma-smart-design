@@ -53,7 +53,9 @@ import { buildQuoteFloorGroups } from '@/lib/quote-areas'
 import { PendingQuotePrices } from '@/components/pending-quote-prices'
 import {
   formatCatalogPickerPrice,
+  formatQuoteTotalDisplay,
   hasCatalogPositivePrice,
+  isEmptyDraftQuote,
   isPositiveQuotePrice,
   QUOTE_STATUSES,
   quoteTotals,
@@ -140,6 +142,7 @@ export function QuoteEditor({
   const pricedItems = useMemo(() => quote.items.filter((line) => !line.pendingPrice), [quote.items])
   const pendingPriceItems = quote.items.filter((line) => line.pendingPrice)
   const totalLabel = pendingPriceItems.length ? '已定价合计' : '报价总额'
+  const emptyDraft = isEmptyDraftQuote(quote)
   const floorGroups = useMemo(
     () => buildQuoteFloorGroups(projectScene, projectDefaults, products, pricedItems),
     [projectScene, projectDefaults, products, pricedItems],
@@ -720,22 +723,31 @@ export function QuoteEditor({
           <div className="px-4 py-3 sm:px-5">
             <div className="text-xs font-medium text-muted-foreground">设备产品小计</div>
             <div className="mt-1 text-lg font-semibold text-foreground tabular-nums">
-              {yuan(totals.productTotal)}
+              {emptyDraft ? '—' : yuan(totals.productTotal)}
             </div>
           </div>
           <div className="px-4 py-3 sm:px-5">
             <div className="text-xs font-medium text-muted-foreground">附加费与优惠</div>
             <div className="mt-1 flex items-baseline gap-2 text-sm font-medium tabular-nums">
-              <span className="text-fg-secondary">+{yuan(totals.feeTotal)}</span>
-              {quote.discount > 0 ? (
-                <span className="text-success">-{yuan(quote.discount)}</span>
-              ) : null}
+              {emptyDraft ? (
+                <span className="text-muted-foreground">—</span>
+              ) : (
+                <>
+                  <span className="text-fg-secondary">+{yuan(totals.feeTotal)}</span>
+                  {quote.discount > 0 ? (
+                    <span className="text-success">-{yuan(quote.discount)}</span>
+                  ) : null}
+                </>
+              )}
             </div>
           </div>
           <div className="bg-subtle px-4 py-3 sm:px-5">
             <div className="text-xs font-medium text-muted-foreground">{totalLabel}</div>
-            <div className="mt-0.5 text-xl font-semibold tracking-tight text-foreground tabular-nums">
-              {yuan(totals.total)}
+            <div
+              data-slot="quote-summary-total"
+              className="mt-0.5 text-xl font-semibold tracking-tight text-foreground tabular-nums"
+            >
+              {formatQuoteTotalDisplay(totals.total, quote)}
             </div>
           </div>
         </div>
@@ -1369,11 +1381,11 @@ export function QuoteEditor({
           <div className="space-y-2 px-5 pt-1.5 pb-5 text-sm">
             <div className="flex justify-between">
               <span className="text-muted-foreground">产品小计</span>
-              <span className="tabular-nums">{yuan(totals.productTotal)}</span>
+              <span className="tabular-nums">{emptyDraft ? '—' : yuan(totals.productTotal)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">附加费用</span>
-              <span className="tabular-nums">{yuan(totals.feeTotal)}</span>
+              <span className="tabular-nums">{emptyDraft ? '—' : yuan(totals.feeTotal)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">优惠</span>
@@ -1381,7 +1393,9 @@ export function QuoteEditor({
             </div>
             <div className="flex items-baseline justify-between border-t pt-3">
               <span className="font-medium">{totalLabel}</span>
-              <span className="text-2xl font-bold tabular-nums">{yuan(totals.total)}</span>
+              <span data-slot="quote-settlement-total" className="text-2xl font-bold tabular-nums">
+                {formatQuoteTotalDisplay(totals.total, quote)}
+              </span>
             </div>
           </div>
         </AstryxCard>

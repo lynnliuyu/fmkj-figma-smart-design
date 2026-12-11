@@ -8,7 +8,7 @@ import { Button } from '@astryxdesign/core/Button'
 import { relId } from '@/lib/access'
 import { resolveFinalQuote } from '@/lib/deliverables'
 import { fmtDate } from '@/lib/projects'
-import { quoteStatusLabel, quoteStatusVariant, yuan } from '@/lib/quotes'
+import { formatQuoteTotalDisplay, quoteStatusLabel, quoteStatusVariant } from '@/lib/quotes'
 import { loadProjectFeedback } from '@/lib/services/client-feedback-service'
 
 import { getProject, getProjectDeals } from '../project-data'
@@ -146,7 +146,7 @@ export default async function ProjectQuotesPage({
                     </div>
                   </div>
                   <span className="shrink-0 text-right text-lg font-bold text-foreground tabular-nums">
-                    {yuan(q.total)}
+                    {formatQuoteTotalDisplay(q.total, q)}
                   </span>
                   {readOnly ? null : (
                     <div className="relative z-10 flex w-20 shrink-0 items-center justify-end gap-1 sm:w-28">
