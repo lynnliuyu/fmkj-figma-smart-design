@@ -1,10 +1,19 @@
 /* ==========================================================================
    Device 3D Showcase Modal (dsm-*)
-   Compact Non-Blocking Corner Showcase + Draggable Header + Mobile Bottom Drawer
-   Obsidian Frosted Glass + Champagne Gold Hairline Architectural Aesthetic
+   Apple Liquid Glass Optical Surface + Specular Rim Highlight
+   Compact Non-Blocking Corner Showcase (~284x303) + Draggable Header + Mobile Drawer
    ========================================================================== */
 
 .dsm-card {
+  --dsm-glass-bg-top: rgba(30, 33, 42, 0.56);
+  --dsm-glass-bg-mid: rgba(18, 20, 27, 0.64);
+  --dsm-glass-bg-bot: rgba(12, 13, 19, 0.74);
+  --dsm-glass-border: rgba(255, 246, 232, 0.16);
+  --dsm-rim-tl: rgba(255, 251, 244, 0.58);
+  --dsm-rim-gold: rgba(223, 194, 147, 0.42);
+  --dsm-rim-br: rgba(223, 194, 147, 0.24);
+  --dsm-sheen-peak: rgba(255, 252, 245, 0.12);
+
   position: fixed;
   right: 18px;
   bottom: 72px;
@@ -14,24 +23,76 @@
   max-height: calc(100vh - 96px);
   display: flex;
   flex-direction: column;
-  border-radius: 18px;
+  border-radius: 20px;
   overflow: hidden;
-  color: #f5f2ec;
-  background: linear-gradient(
-    168deg,
-    rgba(19, 20, 25, 0.88) 0%,
-    rgba(11, 12, 16, 0.94) 100%
-  );
-  border: 1px solid rgba(223, 194, 147, 0.34);
+  isolation: isolate;
+  color: #f7f4ee;
+  background:
+    radial-gradient(125% 75% at 12% 0%, var(--dsm-sheen-peak) 0%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(
+      158deg,
+      var(--dsm-glass-bg-top) 0%,
+      var(--dsm-glass-bg-mid) 48%,
+      var(--dsm-glass-bg-bot) 100%
+    );
+  border: 1px solid var(--dsm-glass-border);
   box-shadow:
-    0 22px 58px rgba(0, 0, 0, 0.56),
-    0 0 0 1px rgba(255, 255, 255, 0.06) inset,
-    0 1px 0 rgba(255, 236, 204, 0.24) inset;
-  backdrop-filter: blur(30px) saturate(165%);
-  -webkit-backdrop-filter: blur(30px) saturate(165%);
+    0 24px 60px rgba(0, 0, 0, 0.52),
+    0 6px 18px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 252, 244, 0.34),
+    inset 1px 0 0 rgba(255, 250, 240, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.42),
+    inset -1px 0 0 rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(26px) saturate(185%) brightness(1.06);
+  -webkit-backdrop-filter: blur(26px) saturate(185%) brightness(1.06);
   pointer-events: auto;
   user-select: none;
-  animation: dsmEnterCorner 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: dsmEnterCorner 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 双层镜面高光内描边（Specular Rim Highlight）：左上柔和亮边 + 右下克制暖金反光收边 */
+.dsm-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    138deg,
+    var(--dsm-rim-tl) 0%,
+    var(--dsm-rim-gold) 24%,
+    rgba(255, 255, 255, 0.08) 52%,
+    rgba(255, 255, 255, 0.03) 76%,
+    var(--dsm-rim-br) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* 顶部液态折光柔雾高光带（轻盈透镜折射感，不发灰不遮挡内容） */
+.dsm-card::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 52px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 252, 246, 0.11) 0%,
+    rgba(255, 250, 242, 0.03) 56%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+  z-index: 2;
 }
 
 /* 官网首页 embed-hero 模式：停靠画布左上安全空白区，彻底避开左右 240px 侧栏与中央 3D 房屋及双特斯拉 */
@@ -55,18 +116,27 @@
   animation: none;
 }
 
+/* 日间/浅色背景高对比液体玻璃校准：加深烟熏折射基调并提亮外沿镜面边，保证白字与香槟金高对比清晰 */
 .theme-sunny .dsm-card,
 .theme-mist .dsm-card {
+  --dsm-glass-bg-top: rgba(24, 27, 36, 0.72);
+  --dsm-glass-bg-mid: rgba(16, 18, 25, 0.78);
+  --dsm-glass-bg-bot: rgba(11, 12, 18, 0.86);
+  --dsm-rim-tl: rgba(255, 253, 248, 0.72);
+  --dsm-rim-gold: rgba(235, 208, 162, 0.5);
+  --dsm-sheen-peak: rgba(255, 255, 255, 0.16);
   box-shadow:
-    0 20px 54px rgba(10, 12, 18, 0.38),
-    0 0 0 1px rgba(255, 255, 255, 0.1) inset,
-    0 1px 0 rgba(255, 238, 210, 0.3) inset;
+    0 22px 54px rgba(10, 12, 18, 0.34),
+    0 6px 16px rgba(10, 12, 18, 0.2),
+    inset 0 1px 0 rgba(255, 253, 248, 0.42),
+    inset 1px 0 0 rgba(255, 252, 246, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.38);
 }
 
 @keyframes dsmEnterCorner {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.97);
+    transform: translateY(8px) scale(0.972);
   }
   to {
     opacity: 1;
@@ -76,12 +146,19 @@
 
 /* Draggable Header */
 .dsm-header {
+  position: relative;
+  z-index: 3;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   padding: 10px 11px 9px;
-  border-bottom: 1px solid rgba(223, 194, 147, 0.14);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0.01) 100%
+  );
+  border-bottom: 1px solid rgba(255, 246, 232, 0.12);
   cursor: grab;
   touch-action: none;
 }
@@ -110,11 +187,18 @@
 .dsm-room-chip {
   display: inline-flex;
   align-items: center;
-  padding: 1.5px 6px;
+  padding: 1.5px 6.5px;
   border-radius: 999px;
-  background: rgba(223, 194, 147, 0.14);
-  border: 1px solid rgba(223, 194, 147, 0.32);
-  color: #f3dcba;
+  background: linear-gradient(
+    165deg,
+    rgba(235, 208, 164, 0.22) 0%,
+    rgba(205, 172, 120, 0.12) 100%
+  );
+  border: 1px solid rgba(235, 211, 171, 0.38);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 240, 0.34),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2);
+  color: #f8e5c6;
   font-weight: 600;
   letter-spacing: 0.01em;
 }
@@ -123,19 +207,33 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1.5px 6px;
+  padding: 1.5px 6.5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: rgba(245, 242, 236, 0.88);
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.22);
+  color: rgba(248, 245, 240, 0.92);
   font-weight: 500;
   max-width: 100%;
 }
 
 .dsm-status-chip.is-active {
-  background: rgba(34, 229, 168, 0.12);
-  border-color: rgba(34, 229, 168, 0.34);
-  color: #d8fff0;
+  background: linear-gradient(
+    165deg,
+    rgba(48, 236, 178, 0.22) 0%,
+    rgba(24, 198, 144, 0.11) 100%
+  );
+  border-color: rgba(112, 248, 204, 0.44);
+  box-shadow:
+    inset 0 1px 0 rgba(214, 255, 240, 0.36),
+    inset 0 -1px 0 rgba(8, 72, 52, 0.28);
+  color: #e2fff4;
 }
 
 .dsm-status-dot {
@@ -143,12 +241,12 @@
   height: 5px;
   border-radius: 999px;
   flex-shrink: 0;
-  background: rgba(220, 216, 210, 0.5);
+  background: rgba(226, 222, 216, 0.58);
 }
 
 .dsm-status-chip.is-active .dsm-status-dot {
   background: var(--dsm-accent, #22e5a8);
-  box-shadow: 0 0 7px var(--dsm-accent, #22e5a8);
+  box-shadow: 0 0 8px var(--dsm-accent, #22e5a8);
 }
 
 .dsm-title-row {
@@ -160,7 +258,7 @@
 
 .dsm-drag-grip {
   flex-shrink: 0;
-  color: rgba(223, 194, 147, 0.45);
+  color: rgba(235, 211, 171, 0.56);
   display: inline-flex;
   align-items: center;
 }
@@ -170,7 +268,8 @@
   font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  color: #faf7f2;
+  color: #fcfaf6;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -182,30 +281,62 @@
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(245, 242, 236, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: radial-gradient(
+    circle at 30% 24%,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+  color: rgba(248, 245, 240, 0.9);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.14s ease;
 }
 
 .dsm-close-btn:hover {
-  background: rgba(223, 194, 147, 0.18);
-  border-color: rgba(223, 194, 147, 0.44);
-  color: #fff8eb;
+  background: radial-gradient(
+    circle at 30% 24%,
+    rgba(235, 208, 164, 0.32) 0%,
+    rgba(223, 194, 147, 0.14) 100%
+  );
+  border-color: rgba(240, 216, 176, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 244, 0.5),
+    0 0 12px rgba(223, 194, 147, 0.22);
+  color: #fffaf0;
+}
+
+.dsm-close-btn:active {
+  transform: scale(0.95);
 }
 
 /* Compact 3D Studio Stage */
 .dsm-stage-wrap {
   position: relative;
+  z-index: 1;
   width: 100%;
   height: 172px;
   flex-shrink: 0;
   background:
-    radial-gradient(circle at 50% 42%, rgba(56, 52, 47, 0.42) 0%, rgba(16, 17, 22, 0.9) 62%, rgba(9, 10, 14, 0.98) 100%);
+    radial-gradient(
+      circle at 50% 42%,
+      rgba(62, 58, 52, 0.34) 0%,
+      rgba(15, 16, 22, 0.72) 64%,
+      rgba(8, 9, 14, 0.84) 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(0, 0, 0, 0.34),
+    inset 0 -1px 0 rgba(255, 248, 236, 0.08);
   overflow: hidden;
   touch-action: none;
   cursor: grab;
@@ -226,24 +357,37 @@
   position: absolute;
   right: 8px;
   bottom: 7px;
-  padding: 2px 7px;
+  padding: 2px 7.5px;
   border-radius: 999px;
   font-size: 9.5px;
   letter-spacing: 0.02em;
-  color: rgba(235, 228, 218, 0.72);
-  background: rgba(10, 11, 15, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(244, 239, 232, 0.84);
+  background: linear-gradient(
+    165deg,
+    rgba(24, 26, 34, 0.56) 0%,
+    rgba(12, 13, 18, 0.68) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
   pointer-events: none;
 }
 
-/* Compact Footer Controls */
+/* Compact Liquid Glass Footer Controls */
 .dsm-footer {
+  position: relative;
+  z-index: 3;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 9px 11px 10px;
-  border-top: 1px solid rgba(223, 194, 147, 0.14);
-  background: rgba(9, 10, 14, 0.56);
+  border-top: 1px solid rgba(255, 246, 232, 0.13);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.04) 0%,
+    rgba(8, 9, 14, 0.34) 100%
+  );
 }
 
 .dsm-actions {
@@ -254,8 +398,10 @@
 
 .dsm-btn-primary,
 .dsm-btn-secondary {
+  position: relative;
+  overflow: hidden;
   height: 31px;
-  border-radius: 9px;
+  border-radius: 10px;
   padding: 0 10px;
   font-size: 11.5px;
   font-weight: 600;
@@ -266,76 +412,180 @@
   cursor: pointer;
   white-space: nowrap;
   transition:
-    background 0.18s ease,
-    border-color 0.18s ease,
-    color 0.18s ease,
-    transform 0.12s ease;
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.13s ease;
 }
 
+/* 液体玻璃悬停微光泽斜掠流光 */
+.dsm-btn-primary::after,
+.dsm-btn-secondary::after {
+  content: '';
+  position: absolute;
+  inset: -40% -25%;
+  background: linear-gradient(
+    112deg,
+    rgba(255, 255, 255, 0) 34%,
+    rgba(255, 252, 245, 0.22) 50%,
+    rgba(255, 255, 255, 0) 66%
+  );
+  transform: translateX(-115%);
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.dsm-btn-primary:hover:not(:disabled)::after,
+.dsm-btn-secondary:hover::after {
+  transform: translateX(115%);
+}
+
+/* 香槟金主按钮：液体玻璃折射微光 + 双层内高光 */
 .dsm-btn-primary {
   flex: 1;
   min-width: 0;
-  border: 1px solid rgba(223, 194, 147, 0.42);
+  border: 1px solid rgba(242, 219, 180, 0.48);
   background: linear-gradient(
-    180deg,
-    rgba(223, 194, 147, 0.24) 0%,
-    rgba(196, 162, 112, 0.16) 100%
+    158deg,
+    rgba(242, 218, 178, 0.32) 0%,
+    rgba(216, 182, 130, 0.19) 52%,
+    rgba(184, 148, 96, 0.24) 100%
   );
-  color: #fff3dd;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 251, 242, 0.54),
+    inset 0 -1px 0 rgba(108, 78, 36, 0.36),
+    0 4px 14px rgba(0, 0, 0, 0.26);
+  color: #fff7e8;
+  text-shadow: 0 1px 2px rgba(24, 16, 6, 0.36);
 }
 
 .dsm-btn-primary.is-active {
-  border-color: rgba(223, 194, 147, 0.62);
+  border-color: rgba(246, 224, 186, 0.68);
   background: linear-gradient(
-    180deg,
-    rgba(223, 194, 147, 0.34) 0%,
-    rgba(196, 162, 112, 0.22) 100%
+    158deg,
+    rgba(245, 222, 184, 0.42) 0%,
+    rgba(220, 186, 134, 0.26) 52%,
+    rgba(192, 156, 102, 0.3) 100%
   );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 245, 0.66),
+    inset 0 -1px 0 rgba(116, 84, 38, 0.38),
+    0 0 16px rgba(223, 194, 147, 0.2),
+    0 4px 14px rgba(0, 0, 0, 0.28);
 }
 
 .dsm-btn-primary:hover:not(:disabled) {
   background: linear-gradient(
-    180deg,
-    rgba(223, 194, 147, 0.38) 0%,
-    rgba(196, 162, 112, 0.26) 100%
+    158deg,
+    rgba(248, 228, 192, 0.46) 0%,
+    rgba(224, 190, 138, 0.3) 52%,
+    rgba(196, 160, 106, 0.34) 100%
   );
-  border-color: rgba(240, 214, 172, 0.72);
+  border-color: rgba(250, 232, 200, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 253, 248, 0.72),
+    inset 0 -1px 0 rgba(120, 88, 40, 0.38),
+    0 0 18px rgba(223, 194, 147, 0.26),
+    0 6px 16px rgba(0, 0, 0, 0.3);
 }
 
 .dsm-btn-primary:disabled {
-  opacity: 0.48;
+  opacity: 0.46;
   cursor: not-allowed;
 }
 
+/* 烟熏液体玻璃次按钮（重播动效） */
 .dsm-btn-secondary {
   flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(245, 242, 236, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.32),
+    0 4px 12px rgba(0, 0, 0, 0.22);
+  color: rgba(250, 247, 242, 0.94);
 }
 
 .dsm-btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(223, 194, 147, 0.38);
-  color: #fffaf0;
+  background: linear-gradient(
+    160deg,
+    rgba(255, 252, 246, 0.22) 0%,
+    rgba(223, 194, 147, 0.11) 100%
+  );
+  border-color: rgba(235, 211, 171, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 246, 0.48),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+    0 0 14px rgba(223, 194, 147, 0.16);
+  color: #fffcf5;
 }
 
 .dsm-btn-primary:active:not(:disabled),
 .dsm-btn-secondary:active {
-  transform: scale(0.985);
+  transform: scale(0.982);
+}
+
+.dsm-close-btn:focus-visible,
+.dsm-btn-primary:focus-visible,
+.dsm-btn-secondary:focus-visible {
+  outline: 2px solid rgba(235, 208, 162, 0.85);
+  outline-offset: 2px;
 }
 
 .dsm-desc {
   margin: 0;
   font-size: 10.5px;
   line-height: 1.35;
-  color: rgba(224, 219, 210, 0.7);
+  color: rgba(234, 229, 221, 0.78);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Mobile <= 640px: 贴底紧凑抽屉（总高 <= 38vh），上方 60%+ 3D 房屋视野完整可见，零横向溢出 */
+/* Safari/Firefox/无 backdrop-filter 优雅降级：保留镜面高光与通透渐变，零黑块零白边 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .dsm-card {
+    background:
+      radial-gradient(120% 70% at 12% 0%, rgba(255, 250, 242, 0.1) 0%, rgba(255, 255, 255, 0) 56%),
+      linear-gradient(
+        160deg,
+        rgba(24, 26, 33, 0.93) 0%,
+        rgba(14, 15, 20, 0.96) 100%
+      );
+  }
+}
+
+/* 无 mask-composite 浏览器安全退化，防止 ::before 整片遮盖 */
+@supports not ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+  .dsm-card::before {
+    display: none;
+  }
+}
+
+/* 尊重系统减弱动态效果偏好 */
+@media (prefers-reduced-motion: reduce) {
+  .dsm-card {
+    animation: none;
+  }
+
+  .dsm-btn-primary::after,
+  .dsm-btn-secondary::after {
+    display: none;
+  }
+
+  .dsm-close-btn,
+  .dsm-btn-primary,
+  .dsm-btn-secondary {
+    transition: none;
+  }
+}
+
+/* Mobile <= 640px: 贴底液体玻璃紧凑抽屉（总高 <= 38vh），上方 60%+ 3D 房屋视野完整可见，零横向溢出 */
 @media (max-width: 640px) {
   .dsm-card,
   .embed-hero .dsm-card {
@@ -346,7 +596,7 @@
     width: calc(100vw - 16px);
     max-width: calc(100vw - 16px);
     max-height: 38vh;
-    border-radius: 16px;
+    border-radius: 18px;
   }
 
   .dsm-header {
