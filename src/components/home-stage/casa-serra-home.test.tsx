@@ -2051,8 +2051,15 @@ describe('CasaSerraHome SSR, twin-3d hero integration & smoke contracts', () => 
     expect(styles).toContain('.fm-liquid-glass-light')
     expect(styles).toContain('.fm-liquid-glass-active-dark')
     expect(styles).toContain('.fm-liquid-glass-active-light')
+    expect(styles).toContain('-webkit-backdrop-filter: blur(24px) saturate(185%)')
     expect(styles).toContain('backdrop-filter: blur(24px) saturate(185%)')
     expect(styles).toContain('url(#fm-liquid-glass-refract)')
+    // 防回归门禁：所有 .fm-liquid-glass-* 与 [data-liquid-refraction] 规则内，
+    // `-webkit-backdrop-filter` 必须始终写在标准 `backdrop-filter` 之前，
+    // 否则 LightningCSS production minify 会剥离标准 `backdrop-filter` 导致 Chromium 144+ 返回 "none"
+    const fmSectionStart = styles.indexOf('.fm-liquid-glass-dark')
+    const fmSection = styles.slice(fmSectionStart)
+    expect(fmSection).not.toMatch(/\n\s*backdrop-filter:[^\n]+\n\s*-webkit-backdrop-filter:/)
 
     const origGetContext = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
