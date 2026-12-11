@@ -1,0 +1,371 @@
+/* ==========================================================================
+   Device 3D Showcase Modal (dsm-*)
+   Obsidian Frosted Glass + Champagne Gold Hairline Architectural Showcase
+   Safe framing across desktop 1440px (embed=hero & standalone) and mobile 390px
+   ========================================================================== */
+
+.dsm-card {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 44;
+  width: min(416px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 116px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px;
+  overflow: hidden;
+  color: #f5f2ec;
+  background: linear-gradient(
+    168deg,
+    rgba(19, 20, 25, 0.88) 0%,
+    rgba(11, 12, 16, 0.94) 100%
+  );
+  border: 1px solid rgba(223, 194, 147, 0.34);
+  box-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.58),
+    0 0 0 1px rgba(255, 255, 255, 0.06) inset,
+    0 1px 0 rgba(255, 236, 204, 0.24) inset;
+  backdrop-filter: blur(32px) saturate(165%);
+  -webkit-backdrop-filter: blur(32px) saturate(165%);
+  pointer-events: auto;
+  user-select: none;
+  animation: dsmEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.theme-sunny .dsm-card,
+.theme-mist .dsm-card {
+  box-shadow:
+    0 26px 68px rgba(10, 12, 18, 0.42),
+    0 0 0 1px rgba(255, 255, 255, 0.1) inset,
+    0 1px 0 rgba(255, 238, 210, 0.3) inset;
+}
+
+@keyframes dsmEnter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 10px)) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes dsmEnterDocked {
+  from {
+    opacity: 0;
+    transform: translate(12px, -50%) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%) scale(1);
+  }
+}
+
+/* 桌面宽屏安全避让：右侧停靠留出中央 3D 户型视野，方便连续点击其他设备原位切换 */
+@media (min-width: 1180px) {
+  .dsm-card {
+    left: auto;
+    right: 24px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 396px;
+    animation: dsmEnterDocked 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* 官网首页 embed=hero 左右信息栏各占 244px，停靠在其内侧 256px 处零遮挡 */
+  .embed-hero .dsm-card {
+    right: 256px;
+  }
+}
+
+/* Header */
+.dsm-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid rgba(223, 194, 147, 0.14);
+}
+
+.dsm-title-block {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dsm-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.dsm-room-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(223, 194, 147, 0.14);
+  border: 1px solid rgba(223, 194, 147, 0.32);
+  color: #f3dcba;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.dsm-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(245, 242, 236, 0.88);
+  font-weight: 500;
+  max-width: 100%;
+}
+
+.dsm-status-chip.is-active {
+  background: rgba(34, 229, 168, 0.12);
+  border-color: rgba(34, 229, 168, 0.34);
+  color: #d8fff0;
+}
+
+.dsm-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: rgba(220, 216, 210, 0.5);
+}
+
+.dsm-status-chip.is-active .dsm-status-dot {
+  background: var(--dsm-accent, #22e5a8);
+  box-shadow: 0 0 8px var(--dsm-accent, #22e5a8);
+}
+
+.dsm-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #faf7f2;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsm-close-btn {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(245, 242, 236, 0.84);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.dsm-close-btn:hover {
+  background: rgba(223, 194, 147, 0.18);
+  border-color: rgba(223, 194, 147, 0.44);
+  color: #fff8eb;
+}
+
+/* Central 3D Studio Stage */
+.dsm-stage-wrap {
+  position: relative;
+  width: 100%;
+  height: 268px;
+  flex-shrink: 0;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(56, 52, 47, 0.42) 0%, rgba(16, 17, 22, 0.9) 62%, rgba(9, 10, 14, 0.98) 100%);
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+
+.dsm-stage-wrap:active {
+  cursor: grabbing;
+}
+
+.dsm-canvas-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.dsm-stage-hint {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: rgba(235, 228, 218, 0.72);
+  background: rgba(10, 11, 15, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  pointer-events: none;
+}
+
+/* Footer Controls */
+.dsm-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid rgba(223, 194, 147, 0.14);
+  background: rgba(9, 10, 14, 0.56);
+}
+
+.dsm-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsm-btn-primary,
+.dsm-btn-secondary {
+  height: 36px;
+  border-radius: 11px;
+  padding: 0 13px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    transform 0.12s ease;
+}
+
+.dsm-btn-primary {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgba(223, 194, 147, 0.42);
+  background: linear-gradient(
+    180deg,
+    rgba(223, 194, 147, 0.24) 0%,
+    rgba(196, 162, 112, 0.16) 100%
+  );
+  color: #fff3dd;
+}
+
+.dsm-btn-primary.is-active {
+  border-color: rgba(223, 194, 147, 0.62);
+  background: linear-gradient(
+    180deg,
+    rgba(223, 194, 147, 0.34) 0%,
+    rgba(196, 162, 112, 0.22) 100%
+  );
+}
+
+.dsm-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(
+    180deg,
+    rgba(223, 194, 147, 0.38) 0%,
+    rgba(196, 162, 112, 0.26) 100%
+  );
+  border-color: rgba(240, 214, 172, 0.72);
+}
+
+.dsm-btn-primary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.dsm-btn-secondary {
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(245, 242, 236, 0.9);
+}
+
+.dsm-btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(223, 194, 147, 0.38);
+  color: #fffaf0;
+}
+
+.dsm-btn-primary:active:not(:disabled),
+.dsm-btn-secondary:active {
+  transform: scale(0.985);
+}
+
+.dsm-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: rgba(224, 219, 210, 0.72);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Mobile 390px adaptation: zero horizontal overflow, compact comfortable proportions */
+@media (max-width: 640px) {
+  .dsm-card {
+    width: calc(100vw - 24px);
+    max-width: 366px;
+    max-height: calc(100vh - 96px);
+    border-radius: 18px;
+  }
+
+  .dsm-header {
+    padding: 12px 13px 10px;
+    gap: 8px;
+  }
+
+  .dsm-title {
+    font-size: 15px;
+  }
+
+  .dsm-stage-wrap {
+    height: 224px;
+  }
+
+  .dsm-footer {
+    padding: 10px 13px 12px;
+    gap: 8px;
+  }
+
+  .dsm-actions {
+    gap: 6px;
+  }
+
+  .dsm-btn-primary,
+  .dsm-btn-secondary {
+    height: 35px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+
+  .dsm-desc {
+    font-size: 11px;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}

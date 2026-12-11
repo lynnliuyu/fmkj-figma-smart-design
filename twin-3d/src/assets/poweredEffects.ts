@@ -2828,6 +2828,11 @@ const RESIDENCE_ENHANCED_ASSET_IDS = new Set([
 ]);
 
 const COMPACT_HIT_PROXY_ASSET_IDS = new Set([
+  'air_purifier',
+  'ac_wall_indoor',
+  'washer_dryer',
+  'range_hood',
+  'toilet_standard',
   'shower_set',
   'wifi_ac_router',
   'wifi_ceiling_ap',
