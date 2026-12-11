@@ -534,4 +534,52 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
       forbiddenNumbers: [92, 155, 410],
     })
   })
+
+  it('支持新增收集精模床型（bed_master_king / bed_guest_minimal）通过白模校验与分享脱敏，0 影响点位报价', () => {
+    const pointMap = makeSampleScene()
+    const base = createDemoTwin3dShell()
+    const shellWithCollectedBeds = {
+      ...base,
+      furniture: [
+        ...(base.furniture ?? []),
+        {
+          id: 'master_king_1',
+          assetId: 'bed_master_king',
+          label: '主卧大床',
+          roomId: 'master_bedroom',
+          placement: { mode: 'world' as const, position: [2400, 2200] as [number, number] },
+        },
+        {
+          id: 'guest_minimal_1',
+          assetId: 'bed_guest_minimal',
+          label: '客房床',
+          roomId: 'bedroom_2',
+          placement: { mode: 'world' as const, position: [6200, 2200] as [number, number] },
+        },
+      ],
+    }
+
+    expect(hasForbiddenShellCommerceData(shellWithCollectedBeds)).toBe(false)
+    expect(isValidTwin3dShell(shellWithCollectedBeds)).toBe(true)
+    const normalized = normalizeTwin3dShell(shellWithCollectedBeds, { redactForShare: true })
+    expect(normalized?.furniture?.map((item) => item.assetId)).toEqual(
+      expect.arrayContaining(['bed_master_king', 'bed_guest_minimal']),
+    )
+
+    const payload = buildEeveeProjectTwinPayload({
+      project: {
+        id: 'proj-beds-440',
+        name: '四款床型校验',
+        pointMap,
+        twin3d: shellWithCollectedBeds,
+      },
+      products: SAMPLE_PRODUCTS,
+      redactForShare: true,
+    })
+    expect(payload?.points).toHaveLength(2)
+    expect(payload?.shell.furniture?.map((item) => item.assetId)).toEqual(
+      expect.arrayContaining(['bed_master_king', 'bed_guest_minimal']),
+    )
+    assertNoSensitivePayloadData(payload, { forbiddenNumbers: [155, 410] })
+  })
 })

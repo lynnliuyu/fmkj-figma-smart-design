@@ -1,6 +1,11 @@
 import type { Twin3dOpeningSpec, Twin3dRoomSpec, Twin3dWallSpec } from '@/lib/twin3d-payload'
 
+/**
+ * `public/twin-3d` 全量已收集的 52 件非 MEP 独立家具 / 车辆 / 洁具 / 露台精模 GLB 清单。
+ * 与 3 件由 `pointMap` 驱动的 MEP 精模（`TWIN3D_GLB_MEP_IDS`）合计共 55 件收集精模。
+ */
 export const TWIN3D_GLB_FURNISHING_IDS = [
+  // 基础 20 件（客厅/餐厅/书房/常规卧具/绿植/家电/基础洁具）
   'sofa_curved',
   'armchair',
   'coffee_table_round_set',
@@ -21,61 +26,85 @@ export const TWIN3D_GLB_FURNISHING_IDS = [
   'washer_dryer',
   'ac_wall_indoor',
   'air_purifier',
+  // 扩充 32 件全量收集精模（多款床型/车库轿车/客厅餐厨/卧房收纳/卫浴/露台庭院）
+  'bed_master_king',
+  'bed_guest_minimal',
+  'bed_single',
+  'car_sedan',
+  'sofa_l_shape',
+  'sofa_3seat',
+  'bathtub',
+  'bathroom_vanity',
+  'double_vanity',
+  'mirror_cabinet',
+  'dining_table',
+  'dining_table_round',
+  'coffee_table_rect',
+  'tv_console',
+  'floor_lamp',
+  'bar_stool',
+  'sideboard',
+  'tea_table',
+  'wardrobe',
+  'wardrobe_l_corner',
+  'dressing_table',
+  'bed_bench',
+  'shoe_bench',
+  'entry_cabinet',
+  'bookshelf',
+  'outdoor_dining_table',
+  'outdoor_armchair',
+  'outdoor_table_round',
+  'patio_lounge_chair',
+  'courtyard_tree',
+  'kitchen_island',
+  'wall_boiler',
 ] as const
 
-/**
- * `public/twin-3d` 实际支持的非 MEP 纯白模家具与硬装资产 ID 白名单。
- * 普通强弱电设备点位由 `pointMap` 单源投影。白模可包含图纸可见的独立家电实体。
- */
-export const SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS = [
-  ...TWIN3D_GLB_FURNISHING_IDS,
-  // 建筑与庭院设施
+export type Twin3dGlbFurnishingId = (typeof TWIN3D_GLB_FURNISHING_IDS)[number]
+
+export const TWIN3D_GLB_FURNISHING_SET = new Set<string>(TWIN3D_GLB_FURNISHING_IDS)
+
+/** 引擎侧 3 件独立收集的 MEP 精模（仅由 `pointMap` 单源投影，严禁混入纯白模 furniture）。 */
+export const TWIN3D_GLB_MEP_IDS = ['ev_charger_wallbox', 'pendant_light', 'smart_camera'] as const
+
+/** 全量 55 件收集精模清单（52 件非 MEP 家具/车辆/洁具/露台 + 3 件 MEP 精模）。 */
+export const TWIN3D_GLB_ALL_IDS = [...TWIN3D_GLB_FURNISHING_IDS, ...TWIN3D_GLB_MEP_IDS] as const
+
+/** 按卧室角色差异化分配的 4 款收集床型精模。 */
+export const TWIN3D_BED_ASSET_IDS = [
+  'bed_master_king',
+  'bed_double',
+  'bed_guest_minimal',
+  'bed_single',
+] as const
+
+export type Twin3dBedAssetId = (typeof TWIN3D_BED_ASSET_IDS)[number]
+
+/** 仅在无固定 GLB 精模匹配时才使用的 13 件随墙拉伸/建筑构件程序化兜底资产。 */
+export const TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS = [
   'staircase_straight',
   'staircase_u_shape',
   'pergola_slatted',
-  'courtyard_tree',
-  'outdoor_table_round',
-  'outdoor_dining_table',
-  'outdoor_armchair',
-  'patio_lounge_chair',
-  'car_sedan',
-  // 客厅、餐厅与玄关
-  'sofa_3seat',
-  'sofa_l_shape',
-  'coffee_table_rect',
-  'tea_table',
-  'tv_console',
-  'floor_lamp',
-  'dining_table',
-  'dining_table_round',
   'island_dining_combo',
-  'bar_stool',
-  'sideboard',
-  'entry_cabinet',
-  'shoe_bench',
   'rug_rect',
   'rug_round',
   'artwork_frame',
-  // 卧室、书房与家政
-  'bed_single',
-  'dressing_table',
-  'wardrobe',
-  'wardrobe_l_corner',
-  'wall_boiler',
-  'bed_bench',
-  'bookshelf',
-  // 厨房与卫浴洁具（纯白模构件）
-  'kitchen_island',
   'kitchen_base_cabinet',
   'kitchen_sink_cabinet',
   'kitchen_stove_cabinet',
   'kitchen_wall_cabinet',
   'kitchen_tall_cabinet',
-  'bathroom_vanity',
-  'double_vanity',
-  'mirror_cabinet',
-  'bathtub',
   'shower_enclosure',
+] as const
+
+/**
+ * `public/twin-3d` 实际支持的非 MEP 纯白模家具与硬装资产 ID 白名单（52 件收集 GLB + 13 件程序化建筑/橱柜构件 = 65 件）。
+ * 普通强弱电设备点位由 `pointMap` 单源投影。白模可包含图纸可见的独立家电实体。
+ */
+export const SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS = [
+  ...TWIN3D_GLB_FURNISHING_IDS,
+  ...TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS,
 ] as const
 
 export type SupportedTwin3dFurnitureAssetId = (typeof SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS)[number]
@@ -177,7 +206,21 @@ export function resolveTwin3dOpeningType(raw: unknown): Twin3dOpeningSpec['type'
 }
 
 const MEP_EXCLUDE_RE =
-  /(?:switch|dimmer|panel|sensor|gateway|hub|speaker|camera|lock|ap_node|wifi|router|curtain_motor|bath_heater|downlight|spotlight|strip_light|linear_light|开关|筒灯|射灯|灯带|传感器|网关|浴霸|音箱|门锁|路由器|面板)/i
+  /(?:switch|dimmer|panel|sensor|gateway|hub|speaker|camera|lock|ap_node|wifi|router|curtain_motor|bath_heater|downlight|spotlight|strip_light|linear_light|pendant_light|ev_charger|wallbox|开关|筒灯|射灯|吊灯|灯带|传感器|网关|浴霸|音箱|门锁|路由器|面板|充电桩)/i
+
+const FURNITURE_ASSET_ID_ALIASES: Record<string, SupportedTwin3dFurnitureAssetId> = {
+  king_bed: 'bed_master_king',
+  master_bed: 'bed_master_king',
+  master_king_bed: 'bed_master_king',
+  guest_bed: 'bed_guest_minimal',
+  platform_bed: 'bed_guest_minimal',
+  minimal_bed: 'bed_guest_minimal',
+  single_bed: 'bed_single',
+  kids_bed: 'bed_single',
+  child_bed: 'bed_single',
+  double_bed: 'bed_double',
+  queen_bed: 'bed_double',
+}
 
 const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFurnitureAssetId]> = [
   // 建筑与庭院专项
@@ -238,8 +281,19 @@ const FURNITURE_KEYWORD_RULES: ReadonlyArray<readonly [RegExp, SupportedTwin3dFu
     'dressing_table',
   ],
   [/(?:bed[_\s-]*bench|床尾凳)/i, 'bed_bench'],
-  [/(?:single[_\s-]*bed|bed[_\s-]*single|单人床)/i, 'bed_single'],
-  [/(?:\bdouble[_\s-]*bed\b|\bbed\b|双人床|大床|主床|кроват)/i, 'bed_double'],
+  [
+    /(?:bed[_\s-]*master[_\s-]*king|master[_\s-]*king[_\s-]*bed|king[_\s-]*bed|master[_\s-]*bed|主卧大床|主卧床|国王床|主床)/i,
+    'bed_master_king',
+  ],
+  [
+    /(?:bed[_\s-]*guest[_\s-]*minimal|guest[_\s-]*bed|minimal[_\s-]*bed|platform[_\s-]*bed|次卧床|客房床|简约床|地台床)/i,
+    'bed_guest_minimal',
+  ],
+  [
+    /(?:single[_\s-]*bed|bed[_\s-]*single|kids?[_\s-]*bed|child(?:ren)?[_\s-]*bed|twin[_\s-]*bed|单人床|儿童床)/i,
+    'bed_single',
+  ],
+  [/(?:\bdouble[_\s-]*bed\b|\bqueen[_\s-]*bed\b|\bbed\b|双人床|大床|кроват)/iu, 'bed_double'],
   [/(?:l[_\s-]*wardrobe|wardrobe[_\s-]*l|corner[_\s-]*wardrobe|转角衣柜)/i, 'wardrobe_l_corner'],
   [/(?:wardrobe|衣柜|衣橱|гардероб)/i, 'wardrobe'],
   [/(?:\bdesk\b|study[_\s-]*desk|writing[_\s-]*table|书桌|写字台|电脑桌)/i, 'desk_study'],
@@ -282,14 +336,19 @@ export function resolveTwin3dFurnitureAssetId(raw: {
         ? raw.asset_id.trim()
         : ''
   if (explicitAssetId) {
-    return SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(explicitAssetId)
-      ? (explicitAssetId as SupportedTwin3dFurnitureAssetId)
-      : null
+    if (SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(explicitAssetId)) {
+      return explicitAssetId as SupportedTwin3dFurnitureAssetId
+    }
+    return FURNITURE_ASSET_ID_ALIASES[explicitAssetId.toLowerCase()] ?? null
   }
 
   const category = typeof raw.category === 'string' ? raw.category.trim() : ''
-  if (category && SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(category)) {
-    return category as SupportedTwin3dFurnitureAssetId
+  if (category) {
+    if (SUPPORTED_TWIN3D_FURNITURE_ASSET_SET.has(category)) {
+      return category as SupportedTwin3dFurnitureAssetId
+    }
+    const categoryAlias = FURNITURE_ASSET_ID_ALIASES[category.toLowerCase()]
+    if (categoryAlias) return categoryAlias
   }
 
   const label = typeof raw.label === 'string' ? raw.label.trim() : ''

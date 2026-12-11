@@ -20,8 +20,13 @@ import { compactScene, type StoredScene } from '@/lib/point-scene'
 import {
   resolveTwin3dFurnitureAssetId,
   SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS,
+  TWIN3D_BED_ASSET_IDS,
+  TWIN3D_GLB_ALL_IDS,
   TWIN3D_GLB_FURNISHING_IDS,
+  TWIN3D_GLB_MEP_IDS,
+  TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS,
 } from '@/lib/twin3d-assets'
+import { furnishEmptyTwin3dRooms, selectBedroomBedAsset } from '@/lib/twin3d-furnishing-fallback'
 import { getTwin3dGenerateCost, TWIN_3D_GENERATE_DEFAULT_COST } from '@/lib/twin3d-credits'
 import {
   buildEeveeProjectTwinPayload,
@@ -81,27 +86,33 @@ function makeRealFloorplanScene(): StoredScene {
 }
 
 describe('twin3d-credits & twin3d-vision', () => {
-  it('覆盖引擎已登记及 #414 新增的精模，排除普通机电点位', () => {
-    expect(TWIN3D_GLB_FURNISHING_IDS).toHaveLength(20)
-    expect(TWIN3D_GLB_FURNISHING_IDS).toEqual(
+  it('覆盖全量 55 件收集精模（52 非 MEP 家具 + 3 MEP 对账），排除普通机电点位', () => {
+    expect(TWIN3D_GLB_FURNISHING_IDS).toHaveLength(52)
+    expect(new Set(TWIN3D_GLB_FURNISHING_IDS).size).toBe(52)
+    expect(TWIN3D_GLB_MEP_IDS).toEqual(['ev_charger_wallbox', 'pendant_light', 'smart_camera'])
+    expect(TWIN3D_GLB_ALL_IDS).toHaveLength(55)
+    expect(new Set(TWIN3D_GLB_ALL_IDS).size).toBe(55)
+    expect(TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS).toHaveLength(13)
+    expect(TWIN3D_BED_ASSET_IDS).toEqual([
+      'bed_master_king',
+      'bed_double',
+      'bed_guest_minimal',
+      'bed_single',
+    ])
+    expect(TWIN3D_GLB_ALL_IDS).toEqual(
       expect.arrayContaining(Object.keys(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides)),
     )
-    for (const assetId of [
-      'washer_dryer',
-      'ac_wall_indoor',
-      'air_purifier',
-      'dining_table',
-      'wardrobe',
-    ]) {
-      expect(resolveTwin3dFurnitureAssetId({ assetId })).toBe(assetId)
+    for (const assetId of TWIN3D_GLB_FURNISHING_IDS) {
+      expect(resolveTwin3dFurnitureAssetId({ assetId }), assetId).toBe(assetId)
     }
     for (const assetId of [
+      ...TWIN3D_GLB_MEP_IDS,
       'curtain_motor',
       'downlight_fixture',
       'smart_lock_hardware',
       'sensor_water',
     ]) {
-      expect(resolveTwin3dFurnitureAssetId({ assetId })).toBeNull()
+      expect(resolveTwin3dFurnitureAssetId({ assetId }), assetId).toBeNull()
     }
   })
 
@@ -1270,10 +1281,25 @@ describe('twin3d-credits & twin3d-vision', () => {
       'dressing_table',
     ] as const
 
-    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(63)
-    for (const id of new16Ids) {
+    expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toHaveLength(65)
+    expect(new Set(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).size).toBe(65)
+    for (const id of [...new16Ids, 'bed_master_king', 'bed_guest_minimal']) {
       expect(SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS).toContain(id)
       expect(resolveTwin3dFurnitureAssetId({ assetId: id })).toBe(id)
+    }
+
+    // 4 款床型别名精确路由（支持 assetId / category / 中英文 label）
+    for (const alias of ['king_bed', 'master_bed']) {
+      expect(resolveTwin3dFurnitureAssetId({ assetId: alias }), alias).toBe('bed_master_king')
+      expect(resolveTwin3dFurnitureAssetId({ category: alias }), alias).toBe('bed_master_king')
+    }
+    for (const alias of ['guest_bed', 'platform_bed']) {
+      expect(resolveTwin3dFurnitureAssetId({ assetId: alias }), alias).toBe('bed_guest_minimal')
+      expect(resolveTwin3dFurnitureAssetId({ category: alias }), alias).toBe('bed_guest_minimal')
+    }
+    for (const alias of ['single_bed', 'kids_bed']) {
+      expect(resolveTwin3dFurnitureAssetId({ assetId: alias }), alias).toBe('bed_single')
+      expect(resolveTwin3dFurnitureAssetId({ category: alias }), alias).toBe('bed_single')
     }
 
     // 中英文关键词精确区分与无歧义路由
@@ -1311,6 +1337,17 @@ describe('twin3d-credits & twin3d-vision', () => {
       ['玄关鞋柜', 'entry_cabinet'],
       ['卧室梳妆台', 'dressing_table'],
       ['dressing table', 'dressing_table'],
+      ['king_bed', 'bed_master_king'],
+      ['master_bed', 'bed_master_king'],
+      ['主卧大床', 'bed_master_king'],
+      ['guest_bed', 'bed_guest_minimal'],
+      ['platform_bed', 'bed_guest_minimal'],
+      ['次卧床', 'bed_guest_minimal'],
+      ['客房床', 'bed_guest_minimal'],
+      ['single_bed', 'bed_single'],
+      ['kids_bed', 'bed_single'],
+      ['单人床', 'bed_single'],
+      ['双人床', 'bed_double'],
     ]
     for (const [label, expectedId] of keywordCases) {
       expect(resolveTwin3dFurnitureAssetId({ label }), label).toBe(expectedId)
@@ -1339,9 +1376,17 @@ describe('twin3d-credits & twin3d-vision', () => {
       sourceWidth: 2400,
       sourceHeight: 1600,
     })
-    for (const id of new16Ids) {
+    for (const id of [
+      ...new16Ids,
+      'bed_master_king',
+      'bed_guest_minimal',
+      'bed_double',
+      'bed_single',
+    ]) {
       expect(prompt).toContain(id)
     }
+    expect(prompt).toContain('55 件精致 GLB 资产')
+    expect(prompt).toContain('52 件独立收集精模')
     expect(prompt).toContain('type="half"')
     expect(prompt).toContain('outerBoundsNorm')
     expect(prompt).toContain(
@@ -1464,5 +1509,96 @@ describe('twin3d-credits & twin3d-vision', () => {
       })!,
     )
     expect(compiled.plan.items.filter((i) => !i.params?.eeveePointId)).toHaveLength(16)
+  })
+
+  it('多卧室与功能区缺省摆件严格按房型差异化分配 4 款收集床型并优先选用收集精模 (#440)', () => {
+    const rect = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ]
+    const rooms = [
+      {
+        id: 'r_master',
+        name: '主卧套房',
+        type: 'master_bedroom' as const,
+        polygon: rect(0, 0, 4200, 4500),
+      },
+      {
+        id: 'r_bed1',
+        name: '南次卧',
+        type: 'bedroom' as const,
+        polygon: rect(4400, 0, 8200, 3800),
+      },
+      {
+        id: 'r_bed2',
+        name: '北次卧',
+        type: 'bedroom' as const,
+        polygon: rect(8400, 0, 12200, 3800),
+      },
+      {
+        id: 'r_small',
+        name: '小次卧',
+        type: 'bedroom' as const,
+        polygon: rect(0, 4700, 3000, 7700),
+      }, // 9㎡ < 10㎡
+      {
+        id: 'r_narrow',
+        name: '狭长卧',
+        type: 'bedroom' as const,
+        polygon: rect(3200, 4700, 5600, 9200),
+      }, // 2.4m < 2.6m
+      {
+        id: 'r_study_bed',
+        name: '多功能书房兼卧',
+        type: 'study' as const,
+        polygon: rect(5800, 4700, 9200, 8200),
+      },
+      {
+        id: 'r_study',
+        name: '独立书房',
+        type: 'study' as const,
+        polygon: rect(9400, 4700, 13200, 8200),
+      },
+      {
+        id: 'r_dining',
+        name: '餐厅',
+        type: 'dining' as const,
+        polygon: rect(0, 9400, 4600, 13400),
+      },
+      {
+        id: 'r_entry',
+        name: '入户玄关',
+        type: 'entry' as const,
+        polygon: rect(4800, 9400, 8200, 12400),
+      },
+    ]
+
+    expect(selectBedroomBedAsset(rooms[0]!, 0)).toBe('bed_master_king')
+    expect(selectBedroomBedAsset(rooms[1]!, 0)).toBe('bed_double')
+    expect(selectBedroomBedAsset(rooms[2]!, 1)).toBe('bed_guest_minimal')
+    expect(selectBedroomBedAsset(rooms[3]!, 2)).toBe('bed_single')
+    expect(selectBedroomBedAsset(rooms[4]!, 2)).toBe('bed_single')
+
+    const placed = furnishEmptyTwin3dRooms(rooms, [], [], [])
+    const assetsIn = (roomId: string) =>
+      placed.filter((item) => item.roomId === roomId).map((item) => item.assetId)
+
+    expect(assetsIn('r_master')).toEqual(['bed_master_king', 'nightstand'])
+    expect(assetsIn('r_bed1')).toEqual(['bed_double', 'nightstand'])
+    expect(assetsIn('r_bed2')).toEqual(['bed_guest_minimal', 'nightstand'])
+    expect(assetsIn('r_small')).toEqual(['bed_single', 'nightstand'])
+    expect(assetsIn('r_narrow')).toEqual(['bed_single', 'nightstand'])
+    expect(assetsIn('r_study_bed')).toEqual(['bed_single', 'desk_study'])
+    expect(assetsIn('r_study')).toEqual(['desk_study', 'office_chair', 'bookshelf'])
+    expect(assetsIn('r_dining')).toEqual(['dining_table', 'dining_chair'])
+    expect(assetsIn('r_entry')).toEqual(['entry_cabinet', 'shoe_bench'])
+
+    // 非厨房房间缺省自动摆件 100% 来自 52 件收集 GLB 清单
+    const glbSet = new Set<string>(TWIN3D_GLB_FURNISHING_IDS)
+    for (const item of placed) {
+      expect(glbSet.has(item.assetId), `${item.roomId}:${item.assetId}`).toBe(true)
+    }
   })
 })
