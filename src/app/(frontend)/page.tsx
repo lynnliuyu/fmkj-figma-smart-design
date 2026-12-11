@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 
 import { CasaSerraHome } from '@/components/home-stage/casa-serra-home'
+import { resolveHomeDemo } from '@/components/home-stage/villa-stage-data'
 import { APP_NAME, COMPANY_NAME } from '@/lib/brand'
 import { getCompanyInfo } from '@/lib/cached-data'
 import { getDesktopReleases } from '@/lib/desktop-releases'
@@ -41,7 +42,11 @@ const EMPTY_MANIFEST: DesktopReleaseManifest = {
   mac: null,
 }
 
-export default async function HomePage() {
+type HomePageProps = {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
+}
+
+export default async function HomePage({ searchParams }: HomePageProps) {
   const [company, desktopReleases, desktopAllowed] = await Promise.all([
     getCompanyInfo().catch(() => null),
     getDesktopReleases().catch(() => EMPTY_MANIFEST),
@@ -109,6 +114,7 @@ export default async function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <CasaSerraHome
+        initialDemo={resolveHomeDemo(await searchParams)}
         desktopAllowed={desktopAllowed}
         desktopReleases={desktopReleases}
         wechatQrUrl={wechatQrUrl}

@@ -82,6 +82,7 @@ const DRAWER_TABS: readonly {
 
 export interface ProposalDrawerProps {
   isDarkChrome: boolean
+  referenceSample?: boolean
   ecosystemId: QuoteEcosystemId
   onEcosystemChange: (id: QuoteEcosystemId) => void
   quoteMode: QuoteViewMode
@@ -108,6 +109,7 @@ export interface ProposalDrawerProps {
  */
 export function ProposalDrawer({
   isDarkChrome,
+  referenceSample = false,
   ecosystemId,
   onEcosystemChange,
   quoteMode,
@@ -203,6 +205,11 @@ export function ProposalDrawer({
                   {plan.shortName}
                 </span>
               </div>
+              {referenceSample && (
+                <p className={`mt-1 text-xs ${accentText}`}>
+                  报价与打印均来自示例 01 · 110㎡ 现代平层。预览样板房间或剧本时将切换至示例 01。
+                </p>
+              )}
             </div>
             <button
               type="button"

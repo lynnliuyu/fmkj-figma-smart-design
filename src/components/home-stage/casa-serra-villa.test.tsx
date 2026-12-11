@@ -1,0 +1,267 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { EEVEE_TWIN3D_PROTOCOL_VERSION, type Twin3dDeviceCommand } from '@/lib/twin3d-payload'
+
+import { CasaSerraHome } from './casa-serra-home'
+import { resolveHomeDemo } from './villa-stage-data'
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const VILLA = 'villa_garage_180'
+const RESIDENCE = 'reference_residence_110'
+const HOME_PROPS = {
+  desktopAllowed: false,
+  desktopReleases: { app: 'fanmeng-space', windows: null, mac: null } as const,
+  wechatQrUrl: '/brand/wechat-contact-qr.jpg',
+  wechatQrCaption: '扫码添加微信',
+}
+
+function sendFromFrame(frame: HTMLIFrameElement, data: object) {
+  act(() =>
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: window.location.origin,
+        source: frame.contentWindow!,
+        data: { protocol: EEVEE_TWIN3D_PROTOCOL_VERSION, ...data },
+      }),
+    ),
+  )
+}
+
+function ready(frame: HTMLIFrameElement, planId = VILLA) {
+  sendFromFrame(frame, { kind: 'twin:ready', planId, entityCount: 58 })
+}
+
+describe('homepage villa example', () => {
+  let container: HTMLDivElement
+  let root: ReturnType<typeof createRoot>
+  const dom = (
+    window as unknown as {
+      happyDOM: {
+        settings: { fetch: { interceptor: unknown } }
+        waitUntilComplete: () => Promise<void>
+      }
+    }
+  ).happyDOM
+  const originalFetchInterceptor = dom.settings.fetch.interceptor
+
+  function click(selector: string) {
+    const button = container.querySelector<HTMLButtonElement>(selector)
+    expect(button).not.toBeNull()
+    act(() => button!.click())
+  }
+
+  function renderVilla() {
+    act(() => root.render(<CasaSerraHome {...HOME_PROPS} initialDemo={VILLA} />))
+    const frame = container.querySelector('iframe')!
+    const commands: Twin3dDeviceCommand[][] = []
+    const postMessage = vi
+      .spyOn(frame.contentWindow!, 'postMessage')
+      .mockImplementation((message) => {
+        if (message.kind === 'eevee:state_patch') commands.push(message.commands)
+      })
+    return { frame, commands, postMessage }
+  }
+
+  beforeEach(() => {
+    dom.settings.fetch.interceptor = {
+      async beforeAsyncRequest({
+        request,
+        window: iframeWindow,
+      }: {
+        request: Request
+        window: { Response: typeof Response }
+      }) {
+        if (new URL(request.url).pathname === '/twin-3d/index.html') {
+          return new iframeWindow.Response('<!doctype html><html lang="zh-CN"></html>')
+        }
+      },
+    }
+    vi.useFakeTimers()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      vi.fn(() => ({
+        getExtension: () => ({ loseContext: () => {} }),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
+    )
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    act(() => root.unmount())
+    container.remove()
+    dom.settings.fetch.interceptor = originalFetchInterceptor
+    window.history.replaceState(null, '', '/')
+    vi.restoreAllMocks()
+  })
+
+  it.each([{ demo: VILLA }, { plan: VILLA }])(
+    'selects the villa from %o on the server',
+    (query) => {
+      const html = renderToStaticMarkup(
+        <CasaSerraHome {...HOME_PROPS} initialDemo={resolveHomeDemo(query)} />,
+      )
+      expect(html).toContain(`data-demo="${VILLA}"`)
+      expect(html).toContain('data-visual-progress="1.000"')
+      expect(html).toContain('车位快充 · 11kW 能量流')
+      expect(html).toContain('查看全屋交付方案书')
+      expect(html).not.toContain('10.7m × 10.6m 改善三居')
+      expect(html).not.toContain('¥')
+      expect(html).not.toContain('29,535')
+      expect(html).not.toContain('参考预算')
+    },
+  )
+
+  it('rebuilds the iframe, drops old readiness and restores the default controls and quote', () => {
+    act(() =>
+      root.render(
+        <CasaSerraHome {...HOME_PROPS} initialDemo={resolveHomeDemo({ demo: 'unknown' })} />,
+      ),
+    )
+    const residenceFrame = container.querySelector('iframe')!
+    ready(residenceFrame, RESIDENCE)
+    expect(new URL(residenceFrame.src).searchParams.get('view')).toBe('2d')
+
+    click(`[data-demo-select="${VILLA}"]`)
+    const villaFrame = container.querySelector('iframe')!
+    expect(villaFrame).not.toBe(residenceFrame)
+    expect(new URL(villaFrame.src).searchParams.get('plan')).toBe(VILLA)
+    expect(new URL(villaFrame.src).searchParams.get('view')).toBe('3d')
+    expect(new URL(window.location.href).searchParams.get('demo')).toBe(VILLA)
+    expect(container.querySelector('[data-ready="false"]')).not.toBeNull()
+    expect(container.querySelectorAll('[data-script-btn]')).toHaveLength(4)
+
+    ready(residenceFrame, RESIDENCE)
+    expect(container.querySelector('[data-ready="false"]')).not.toBeNull()
+    ready(villaFrame)
+
+    const rootEl = container.querySelector('[data-slot="apple-home-studio"]')!
+    const villaProposalCardText =
+      container.querySelector('[data-slot="home-budget-pill"]')?.textContent ?? ''
+    expect(villaProposalCardText).toContain('查看全屋交付方案书')
+    expect(villaProposalCardText).not.toContain('¥')
+    expect(villaProposalCardText).not.toContain('29,535')
+    expect(villaProposalCardText).not.toContain('参考预算')
+
+    expect(rootEl.getAttribute('data-cinema-camera')).toBe('overview')
+    click('[data-cinema-preset="villa_garage"]')
+    expect(rootEl.getAttribute('data-focused-room')).toBe('villa_garage')
+    expect(rootEl.getAttribute('data-cinema-camera')).toBe('villa_garage')
+    expect(
+      container.querySelector('[data-cinema-preset="villa_garage"]')?.getAttribute('aria-pressed'),
+    ).toBe('true')
+    click('[data-cinema-preset="villa_terrace"]')
+    expect(rootEl.getAttribute('data-focused-room')).toBe('villa_terrace')
+    expect(rootEl.getAttribute('data-cinema-camera')).toBe('villa_terrace')
+    click('[data-cinema-preset="overview"]')
+    expect(rootEl.getAttribute('data-focused-room')).toBe('')
+    expect(rootEl.getAttribute('data-cinema-camera')).toBe('overview')
+
+    click('[data-slot="home-budget-pill"]')
+    expect(container.textContent).toContain('报价与打印均来自示例 01')
+    click('[aria-label="关闭方案抽屉"]')
+
+    click(`[data-demo-select="${RESIDENCE}"]`)
+    const newResidenceFrame = container.querySelector('iframe')!
+    expect(newResidenceFrame).not.toBe(residenceFrame)
+    expect(newResidenceFrame).not.toBe(villaFrame)
+    expect(new URL(newResidenceFrame.src).searchParams.get('plan')).toBe(RESIDENCE)
+    expect(
+      container
+        .querySelector('[data-slot="apple-home-studio"]')
+        ?.getAttribute('data-visual-progress'),
+    ).toBe('0.000')
+    expect(container.querySelectorAll('[data-script-btn]')).toHaveLength(6)
+    expect(container.querySelector('[data-cinema-preset="living_golden"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="home-budget-pill"]')?.textContent).toContain(
+      '¥29,535',
+    )
+  })
+
+  it.each<{ id: string; commands: Twin3dDeviceCommand[][] }>([
+    {
+      id: 'villa-arrive',
+      commands: [
+        [{ type: 'garage_door', id: 'OP_GARAGE', openPercent: 100 }],
+        [{ type: 'vehicle.arrive', id: 'car_bay_1' }],
+        [{ type: 'garage_door', id: 'OP_GARAGE', openPercent: 0 }],
+      ],
+    },
+    {
+      id: 'villa-ev-charging',
+      commands: [
+        [{ type: 'ev_charger', id: 'ev_charger_1', charging: true, powerKw: 11 }],
+        [{ type: 'ev_charger', id: 'ev_charger_1', charging: false, powerKw: 0 }],
+      ],
+    },
+    {
+      id: 'villa-depart',
+      commands: [
+        [{ type: 'vehicle.depart', id: 'car_bay_1' }],
+        [{ type: 'garage_door', id: 'OP_GARAGE', openPercent: 0 }],
+        [{ type: 'scene', sceneId: 'away' }],
+      ],
+    },
+    {
+      id: 'villa-precondition',
+      commands: [
+        [{ type: 'garage_door', id: 'OP_GARAGE', openPercent: 0 }],
+        [{ type: 'vehicle.precondition', id: 'car_bay_1', mode: 'heating', targetTempC: 26 }],
+        [{ type: 'vehicle.precondition', id: 'car_bay_1', mode: 'cooling', targetTempC: 21 }],
+      ],
+    },
+  ])('queues $id at cold start and sends each protocol step once', ({ id, commands: expected }) => {
+    const { frame, commands, postMessage } = renderVilla()
+    click(`[data-script-btn="${id}"]`)
+    act(() => vi.advanceTimersByTime(20_000))
+    const player = container.querySelector('[data-slot="automation-player-card"]')!
+    expect(player.getAttribute('data-playback-status')).toBe('waiting_3d')
+    expect(player.getAttribute('data-expanded')).toBe('false')
+    expect(commands).toEqual([])
+
+    ready(frame)
+    expect(player.getAttribute('data-playback-status')).toBe('running')
+    expect(commands.slice(1)).toEqual(expected.slice(0, 1))
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'eevee:camera_focus', roomId: 'villa_garage' }),
+      window.location.origin,
+    )
+    act(() => vi.advanceTimersByTime(20_000))
+    expect(commands.slice(1)).toEqual(expected)
+    expect(player.getAttribute('data-playback-status')).toBe('done')
+  })
+
+  it('stops the charge demo when closed, and reports engine-rejected preconditioning', () => {
+    const { frame, commands } = renderVilla()
+    ready(frame)
+    click('[data-script-btn="villa-ev-charging"]')
+    click('[data-action="close-automation-player"]')
+    expect(commands.at(-1)).toEqual([
+      { type: 'ev_charger', id: 'ev_charger_1', charging: false, powerKw: 0 },
+    ])
+
+    click('[data-script-btn="villa-precondition"]')
+    act(() => vi.advanceTimersByTime(3200))
+    sendFromFrame(frame, {
+      kind: 'twin:device_toggled',
+      category: 'vehicle',
+      entityId: 'car_bay_1',
+      active: false,
+      actionText: '车库门未完全闭合',
+    })
+    act(() => vi.advanceTimersByTime(20_000))
+    expect(container.querySelector('[data-playback-status="rejected"]')?.textContent).toContain(
+      '车库门未完全闭合',
+    )
+    expect(commands.at(-1)).toEqual([
+      { type: 'vehicle.precondition', id: 'car_bay_1', mode: 'heating', targetTempC: 26 },
+    ])
+  })
+})

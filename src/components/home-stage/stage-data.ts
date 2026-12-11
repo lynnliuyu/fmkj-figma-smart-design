@@ -629,7 +629,7 @@ export function resolveHeroStageForChapter(
   return 'closing'
 }
 
-export type TimeOfDayId = 'day' | 'sunset' | 'night'
+export type TimeOfDayId = 'day' | 'sunset' | 'night' | 'dawn'
 
 export interface TimeOfDayPreset {
   id: TimeOfDayId
@@ -745,7 +745,7 @@ export const HOME_MODE_PRESETS: readonly HomeModePreset[] = [
   },
 ] as const
 
-export type HomeWeatherId = 'clear' | 'rain' | 'snow'
+export type HomeWeatherId = 'clear' | 'rain' | 'snow' | 'cloudy'
 
 export interface HomeWeatherPreset {
   id: HomeWeatherId
