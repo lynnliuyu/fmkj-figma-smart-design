@@ -1,7 +1,6 @@
 'use client'
 
-import { StatTile } from '@/components/stat-tile'
-import { useMemo, useState, useTransition } from 'react'
+import { useMemo, useState, useTransition, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -16,41 +15,26 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   ShieldX,
-  Shield,
   Trash2,
   Wrench,
 } from 'lucide-react'
+
+import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { StatTile } from '@/components/stat-tile'
 import { Badge } from '@astryxdesign/core/Badge'
-import { Selector } from '@astryxdesign/core/Selector'
 import { Button } from '@astryxdesign/core/Button'
-import { IconButton } from '@astryxdesign/core/IconButton'
 import { Card as AstryxCard } from '@astryxdesign/core/Card'
-import { DateInput, type DateInputProps } from '@astryxdesign/core/DateInput'
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
-import { FieldLabel } from '@astryxdesign/core/Field'
-// 本文件已用 Layout 承接 Dialog 的三槽，卡片槽位改用别名，避免标识符冲突
-import {
-  Layout,
-  Layout as CardLayout,
-  LayoutContent,
-  LayoutContent as CardContent,
-  LayoutFooter,
-  LayoutHeader as CardHeader,
-} from '@astryxdesign/core/Layout'
-import { NumberInput } from '@astryxdesign/core/NumberInput'
-import { TextInput } from '@astryxdesign/core/TextInput'
-import { TextArea } from '@astryxdesign/core/TextArea'
+import { IconButton } from '@astryxdesign/core/IconButton'
+import { Layout, LayoutContent, LayoutHeader } from '@astryxdesign/core/Layout'
 import { useToast } from '@astryxdesign/core/Toast'
 import {
   inWarranty,
   longDay,
-  SERVICE_BILLING,
-  SERVICE_RECORD_STATUSES,
-  SERVICE_RECORD_TYPES,
   serviceBillingLabel,
   serviceStatusLabel,
   serviceTypeLabel,
@@ -61,13 +45,15 @@ import {
 import type { AfterSalesData, ServiceRecordView } from '@/lib/services/after-sales-service'
 import { cn } from '@/lib/utils'
 
-import { WORKBENCH_PAGE_CLASS, WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
 import {
   createConfigBackupAction,
   deleteServiceRecordAction,
   saveServiceRecordAction,
   setServiceRecordStatusAction,
 } from './actions'
+import { ServiceRecordDialog, type ServiceFormState } from './after-sales-dialog'
+
+const formatFee = (n: number) => `¥${n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
 
 const TYPE_ICON: Record<ServiceRecordType, typeof Wrench> = {
   acceptance: BadgeCheck,
@@ -77,6 +63,7 @@ const TYPE_ICON: Record<ServiceRecordType, typeof Wrench> = {
   remote: Headphones,
   backup: DatabaseBackup,
 }
+
 const TITLE_SUGGESTION: Record<ServiceRecordType, string> = {
   acceptance: '竣工交付验收',
   inspection: '定期巡检',
@@ -85,39 +72,32 @@ const TITLE_SUGGESTION: Record<ServiceRecordType, string> = {
   remote: '远程调试',
   backup: '配置备份',
 }
+
 const FILTERS = [
   { key: 'all', label: '全部' },
   { key: 'service', label: '检修与更换' },
   { key: 'inspection', label: '巡检与验收' },
   { key: 'backup', label: '配置备份' },
 ] as const
+
 type FilterKey = (typeof FILTERS)[number]['key']
+
 const matchesFilter = (r: ServiceRecordView, f: FilterKey) =>
   f === 'all' ||
   (f === 'service' && (r.type === 'repair' || r.type === 'replacement' || r.type === 'remote')) ||
   (f === 'inspection' && (r.type === 'inspection' || r.type === 'acceptance')) ||
   (f === 'backup' && r.type === 'backup')
 
-type FormState = {
-  type: ServiceRecordType
-  title: string
-  serviceDate: string
-  status: string
-  billing: string
-  fee: string
-  technician: string
-  devices: string
-  detail: string
-  nextVisitAt: string
+function BoardCard({ children }: { children: ReactNode }) {
+  return (
+    <AstryxCard
+      padding={0}
+      className="border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
+    >
+      {children}
+    </AstryxCard>
+  )
 }
-
-const yuan = (n: number) => `¥${n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
-
-/**
- * 官方 `DateInput` 的 `value` 是 `ISODateString`（`YYYY-MM-DD` 模板字面量类型），
- * 而表单里存的是普通 `string`。这里只做类型收窄，空串按「未填」传 undefined。
- */
-const isoDate = (s: string) => (s || undefined) as DateInputProps['value']
 
 export function AfterSalesBoard({
   projectId,
@@ -134,32 +114,40 @@ export function AfterSalesBoard({
   const today = toShanghaiDay(new Date())!
   const showToast = useToast()
   const [filter, setFilter] = useState<FilterKey>('all')
-  const [editing, setEditing] = useState<{ id: string | null; form: FormState } | null>(null)
+  const [editing, setEditing] = useState<{ id: string | null; form: ServiceFormState } | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [pending, startTransition] = useTransition()
   const [busyId, setBusyId] = useState<string | null>(null)
   const { warranty, stats } = data
+
   const visible = useMemo(
     () => data.records.filter((r) => matchesFilter(r, filter)),
     [data.records, filter],
   )
+  const backupCount = useMemo(
+    () => data.records.filter((r) => r.type === 'backup').length,
+    [data.records],
+  )
 
-  const blankForm = (type: ServiceRecordType = 'repair'): FormState => ({
-    type,
-    title: TITLE_SUGGESTION[type],
-    serviceDate: today,
-    status: 'done',
-    billing: warranty.status === 'expired' ? 'paid' : 'warranty',
-    fee: '',
-    technician: '',
-    devices: '',
-    detail: '',
-    nextVisitAt: '',
-  })
-  const openNew = (type?: ServiceRecordType) => {
+  const openNew = (type: ServiceRecordType = 'repair') => {
     setErrors({})
-    setEditing({ id: null, form: blankForm(type) })
+    setEditing({
+      id: null,
+      form: {
+        type,
+        title: TITLE_SUGGESTION[type],
+        serviceDate: today,
+        status: 'done',
+        billing: warranty.status === 'expired' ? 'paid' : 'warranty',
+        fee: '',
+        technician: '',
+        devices: '',
+        detail: '',
+        nextVisitAt: '',
+      },
+    })
   }
+
   const openEdit = (r: ServiceRecordView) => {
     setErrors({})
     setEditing({
@@ -178,8 +166,10 @@ export function AfterSalesBoard({
       },
     })
   }
-  const patchForm = (patch: Partial<FormState>) =>
+
+  const patchForm = (patch: Partial<ServiceFormState>) =>
     setEditing((e) => (e ? { ...e, form: { ...e.form, ...patch } } : e))
+
   const changeType = (type: ServiceRecordType) =>
     setEditing((e) => {
       if (!e) return e
@@ -190,10 +180,10 @@ export function AfterSalesBoard({
         form: { ...e.form, type, title: suggested ? TITLE_SUGGESTION[type] : e.form.title },
       }
     })
+
   const changeDate = (serviceDate: string) =>
     setEditing((e) => {
       if (!e) return e
-      // 质保已开始计算时，按服务日期是否在质保期内自动带出收费方式（仍可手动修改）
       const billing =
         warranty.start && e.form.billing !== 'free'
           ? inWarranty(warranty, serviceDate)
@@ -202,6 +192,21 @@ export function AfterSalesBoard({
           : e.form.billing
       return { ...e, form: { ...e.form, serviceDate, billing } }
     })
+
+  const runItemAction = <T extends { ok: true } | { ok: false; error: string }>(
+    id: string,
+    fn: () => Promise<T>,
+    okMessage: (res: Extract<T, { ok: true }>) => string,
+  ) => {
+    setBusyId(id)
+    startTransition(async () => {
+      const res = await fn()
+      setBusyId(null)
+      if (!res.ok) return void showToast({ body: res.error, type: 'error' })
+      showToast({ body: okMessage(res as Extract<T, { ok: true }>) })
+      router.refresh()
+    })
+  }
 
   const submit = () => {
     if (!editing) return
@@ -226,39 +231,6 @@ export function AfterSalesBoard({
       router.refresh()
     })
   }
-  const markDone = (r: ServiceRecordView) => {
-    setBusyId(r.id)
-    startTransition(async () => {
-      const res = await setServiceRecordStatusAction(projectId, r.id, 'done')
-      setBusyId(null)
-      if (!res.ok) return void showToast({ body: res.error, type: 'error' })
-      showToast({ body: '已标记为完成' })
-      router.refresh()
-    })
-  }
-  const remove = (r: ServiceRecordView) => {
-    if (!window.confirm(`确定删除「${r.title}」这条记录吗？删除后无法恢复。`)) return
-    setBusyId(r.id)
-    startTransition(async () => {
-      const res = await deleteServiceRecordAction(projectId, r.id)
-      setBusyId(null)
-      if (!res.ok) return void showToast({ body: res.error, type: 'error' })
-      showToast({ body: '已删除' })
-      router.refresh()
-    })
-  }
-  const backup = () => {
-    setBusyId('__backup')
-    startTransition(async () => {
-      const res = await createConfigBackupAction(projectId)
-      setBusyId(null)
-      if (!res.ok) return void showToast({ body: res.error, type: 'error' })
-      showToast({ body: `已备份 ${res.devices} 台设备的配置台账` })
-      router.refresh()
-    })
-  }
-
-  const backups = data.records.filter((r) => r.type === 'backup')
 
   return (
     <section className={WORKBENCH_PAGE_CLASS}>
@@ -309,20 +281,16 @@ export function AfterSalesBoard({
               ? `${Number(data.nextVisit.slice(5, 7))} 月 ${Number(data.nextVisit.slice(8, 10))} 日`
               : '未安排'
           }
-          hint={stats.paidTotal ? `保外收费合计 ${yuan(stats.paidTotal)}` : undefined}
+          hint={stats.paidTotal ? `保外收费合计 ${formatFee(stats.paidTotal)}` : undefined}
         />
       </dl>
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
-        {/* 横排工具条 header + 全出血列表 content：两槽 padding={0}，内边距由内层自管 */}
-        <AstryxCard
-          padding={0}
-          className="border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
-        >
-          <CardLayout
+        <BoardCard>
+          <Layout
             height="auto"
             header={
-              <CardHeader padding={0}>
+              <LayoutHeader padding={0}>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5">
                   <div className="font-heading text-base font-semibold tracking-tight">
                     维保记录
@@ -347,10 +315,10 @@ export function AfterSalesBoard({
                     ))}
                   </div>
                 </div>
-              </CardHeader>
+              </LayoutHeader>
             }
             content={
-              <CardContent padding={0} isScrollable={false}>
+              <LayoutContent padding={0} isScrollable={false}>
                 {visible.length === 0 ? (
                   <div className="flex flex-col items-center gap-2 px-6 py-14 text-center">
                     <Shield className="size-6 text-muted-foreground/60" />
@@ -380,23 +348,33 @@ export function AfterSalesBoard({
                         canEdit={canEdit}
                         busy={busyId === r.id}
                         onEdit={() => openEdit(r)}
-                        onDone={() => markDone(r)}
-                        onDelete={() => remove(r)}
+                        onDone={() =>
+                          runItemAction(
+                            r.id,
+                            () => setServiceRecordStatusAction(projectId, r.id, 'done'),
+                            () => '已标记为完成',
+                          )
+                        }
+                        onDelete={() => {
+                          if (!window.confirm(`确定删除「${r.title}」这条记录吗？删除后无法恢复。`))
+                            return
+                          runItemAction(
+                            r.id,
+                            () => deleteServiceRecordAction(projectId, r.id),
+                            () => '已删除',
+                          )
+                        }}
                       />
                     ))}
                   </ol>
                 )}
-              </CardContent>
+              </LayoutContent>
             }
           />
-        </AstryxCard>
+        </BoardCard>
 
         <div className="flex flex-col gap-5">
-          {/* 卡级 gap-3：槽 padding={0}，槽内 div 自带 px-5 / py-3 复现「20px 左右 + 12px 块间」 */}
-          <AstryxCard
-            padding={0}
-            className="border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
-          >
+          <BoardCard>
             <div className="flex flex-row items-center justify-between gap-1.5 px-5 pt-5 pb-3">
               <div className="font-heading text-base font-semibold tracking-tight">配置备份</div>
               <DatabaseBackup className="size-4 text-muted-foreground" />
@@ -440,209 +418,69 @@ export function AfterSalesBoard({
                   className="w-full"
                   isDisabled={busyId === '__backup'}
                   isLoading={busyId === '__backup'}
-                  onClick={backup}
+                  onClick={() =>
+                    runItemAction(
+                      '__backup',
+                      () => createConfigBackupAction(projectId),
+                      (res) => `已备份 ${res.devices} 台设备的配置台账`,
+                    )
+                  }
                   icon={<DatabaseBackup />}
                   label="立即备份当前配置"
                 />
               ) : null}
-              {backups.length > 1 ? (
+              {backupCount > 1 ? (
                 <p className="text-xs text-muted-foreground">
-                  共 {backups.length} 份备份，旧的备份保留在维保记录里
+                  共 {backupCount} 份备份，旧的备份保留在维保记录里
                 </p>
               ) : null}
             </div>
-          </AstryxCard>
+          </BoardCard>
 
-          <AstryxCard
-            padding={0}
-            className="border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
-          >
+          <BoardCard>
             <div className="px-5 pt-5 pb-3 font-heading text-base font-semibold tracking-tight">
               服务依据
             </div>
             <div className="space-y-2 px-5 pt-3 pb-5 text-sm">
-              <Row label="合同">
-                {data.contract ? (
-                  <Link
-                    href={`/projects/${projectId}/contract`}
-                    className="font-medium underline-offset-4 hover:underline"
-                  >
-                    {data.contract.number}
-                  </Link>
-                ) : (
-                  <span className="text-muted-foreground">未生成</span>
-                )}
-              </Row>
-              <Row label="签订日期">{data.contract?.signedAt ?? '—'}</Row>
-              <Row label="质保期">{warranty.months} 个月</Row>
-              <Row label="交付验收">{data.acceptance ? data.acceptance.serviceDate : '未登记'}</Row>
+              {[
+                [
+                  '合同',
+                  data.contract ? (
+                    <Link
+                      href={`/projects/${projectId}/contract`}
+                      className="font-medium underline-offset-4 hover:underline"
+                    >
+                      {data.contract.number}
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground">未生成</span>
+                  ),
+                ],
+                ['签订日期', data.contract?.signedAt ?? '—'],
+                ['质保期', `${warranty.months} 个月`],
+                ['交付验收', data.acceptance ? data.acceptance.serviceDate : '未登记'],
+              ].map(([label, value]) => (
+                <div key={String(label)} className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{label}</span>
+                  <span className="text-right">{value}</span>
+                </div>
+              ))}
             </div>
-          </AstryxCard>
+          </BoardCard>
         </div>
       </div>
 
-      <Dialog
-        isOpen={Boolean(editing)}
-        onOpenChange={(o) => !o && !pending && setEditing(null)}
-        width={576}
-      >
-        <Layout
-          header={
-            <DialogHeader
-              title={editing?.id ? '编辑维保记录' : '新建维保记录'}
-              subtitle={
-                editing
-                  ? SERVICE_RECORD_TYPES.find((t) => t.value === editing.form.type)?.hint
-                  : null
-              }
-              onOpenChange={(o) => !o && !pending && setEditing(null)}
-            />
-          }
-          content={
-            <LayoutContent padding={5}>
-              {editing ? (
-                <div className="grid gap-4 py-1">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="类型" error={errors.type}>
-                      <Selector
-                        label="类型"
-                        isLabelHidden
-                        value={editing.form.type}
-                        onChange={(v) => changeType(v as ServiceRecordType)}
-                        isDisabled={editing.form.type === 'backup'}
-                        options={SERVICE_RECORD_TYPES.filter(
-                          (t) => t.value !== 'backup' || editing.form.type === 'backup',
-                        ).map((t) => ({ value: t.value, label: t.label }))}
-                      />
-                    </Field>
-                    <Field label="服务日期" error={errors.serviceDate} htmlFor="svc-date">
-                      <DateInput
-                        label="服务日期"
-                        isLabelHidden
-                        id="svc-date"
-                        value={isoDate(editing.form.serviceDate)}
-                        onChange={(v) => changeDate(v ?? '')}
-                      />
-                    </Field>
-                  </div>
-                  <Field label="摘要" error={errors.title} htmlFor="svc-title">
-                    <TextInput
-                      label={'例如：主卧窗帘电机无响应'}
-                      isLabelHidden
-                      id="svc-title"
-                      value={editing.form.title}
-                      placeholder="例如：主卧窗帘电机无响应"
-                      onChange={(v) => patchForm({ title: v })}
-                    />
-                  </Field>
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    <Field label="状态">
-                      <Selector
-                        label="状态"
-                        isLabelHidden
-                        value={editing.form.status}
-                        onChange={(v) => patchForm({ status: v })}
-                        options={SERVICE_RECORD_STATUSES.map((s) => ({
-                          value: s.value,
-                          label: s.label,
-                        }))}
-                      />
-                    </Field>
-                    <Field label="收费方式">
-                      <Selector
-                        label="收费方式"
-                        isLabelHidden
-                        value={editing.form.billing}
-                        onChange={(v) => patchForm({ billing: v })}
-                        options={SERVICE_BILLING.map((b) => ({ value: b.value, label: b.label }))}
-                      />
-                    </Field>
-                    {editing.form.billing === 'paid' ? (
-                      <Field label="收费金额（元）" error={errors.fee} htmlFor="svc-fee">
-                        <NumberInput
-                          label="收费金额（元）"
-                          isLabelHidden
-                          id="svc-fee"
-                          min={0}
-                          hasClear
-                          value={editing.form.fee === '' ? null : Number(editing.form.fee)}
-                          onChange={(v: number | null) =>
-                            patchForm({ fee: v == null ? '' : String(v) })
-                          }
-                        />
-                      </Field>
-                    ) : (
-                      <Field label="服务人员" htmlFor="svc-tech">
-                        <TextInput
-                          label={'svc-tech'}
-                          isLabelHidden
-                          id="svc-tech"
-                          value={editing.form.technician}
-                          onChange={(v) => patchForm({ technician: v })}
-                        />
-                      </Field>
-                    )}
-                  </div>
-                  {editing.form.billing === 'paid' ? (
-                    <Field label="服务人员" htmlFor="svc-tech2">
-                      <TextInput
-                        label={'svc-tech2'}
-                        isLabelHidden
-                        id="svc-tech2"
-                        value={editing.form.technician}
-                        onChange={(v) => patchForm({ technician: v })}
-                      />
-                    </Field>
-                  ) : null}
-                  <Field label="涉及设备 / 更换明细" htmlFor="svc-devices">
-                    <TextArea
-                      id="svc-devices"
-                      label="涉及设备 / 更换明细"
-                      isLabelHidden
-                      rows={2}
-                      value={editing.form.devices}
-                      placeholder="例如：主卧 C2 窗帘电机 → 更换为同型号新件（SN 后四位 8812）"
-                      onChange={(v) => patchForm({ devices: v })}
-                    />
-                  </Field>
-                  <Field label="处理过程与结果" htmlFor="svc-detail">
-                    <TextArea
-                      id="svc-detail"
-                      label="处理过程与结果"
-                      isLabelHidden
-                      rows={3}
-                      value={editing.form.detail}
-                      onChange={(v) => patchForm({ detail: v })}
-                    />
-                  </Field>
-                  <Field label="下次回访（可选）" error={errors.nextVisitAt} htmlFor="svc-next">
-                    <DateInput
-                      label="下次回访（可选）"
-                      isLabelHidden
-                      id="svc-next"
-                      controlClassName="sm:w-48"
-                      value={isoDate(editing.form.nextVisitAt)}
-                      min={isoDate(today)}
-                      onChange={(v) => patchForm({ nextVisitAt: v ?? '' })}
-                    />
-                  </Field>
-                </div>
-              ) : null}
-            </LayoutContent>
-          }
-          footer={
-            <LayoutFooter hasDivider>
-              <Button
-                variant="secondary"
-                isDisabled={pending}
-                onClick={() => setEditing(null)}
-                label="取消"
-              />
-              <Button isDisabled={pending} isLoading={pending} onClick={submit} label="保存" />
-            </LayoutFooter>
-          }
-        />
-      </Dialog>
+      <ServiceRecordDialog
+        editing={editing}
+        errors={errors}
+        pending={pending}
+        today={today}
+        onClose={() => setEditing(null)}
+        onPatch={patchForm}
+        onChangeType={changeType}
+        onChangeDate={changeDate}
+        onSubmit={submit}
+      />
     </section>
   )
 }
@@ -714,19 +552,10 @@ function WarrantyHero({
           <div>
             <p className="text-xs text-muted-foreground">{WARRANTY_STATUS_LABEL[w.status]}</p>
             <p className="text-3xl font-semibold tracking-tight tabular-nums">
-              {days >= 0 ? (
-                <>
-                  {days}
-                  <span className="ml-1 text-base font-normal text-muted-foreground">天后到期</span>
-                </>
-              ) : (
-                <>
-                  {Math.abs(days)}
-                  <span className="ml-1 text-base font-normal text-muted-foreground">
-                    天前已过保
-                  </span>
-                </>
-              )}
+              {Math.abs(days)}
+              <span className="ml-1 text-base font-normal text-muted-foreground">
+                {days >= 0 ? '天后到期' : '天前已过保'}
+              </span>
             </p>
           </div>
         </div>
@@ -817,7 +646,7 @@ function RecordItem({
             r.type === 'backup'
               ? null
               : r.billing === 'paid' && r.fee !== null
-                ? `保外收费 ${yuan(r.fee)}`
+                ? `保外收费 ${formatFee(r.fee)}`
                 : serviceBillingLabel(r.billing),
           ]
             .filter(Boolean)
@@ -866,34 +695,5 @@ function RecordItem({
         />
       ) : null}
     </li>
-  )
-}
-
-function Field({
-  label,
-  error,
-  htmlFor,
-  children,
-}: {
-  label: string
-  error?: string
-  htmlFor?: string
-  children: React.ReactNode
-}) {
-  return (
-    <div className="grid gap-1.5">
-      <FieldLabel label={label} inputID={htmlFor ?? ''} />
-      {children}
-      {error ? <p className="text-xs text-destructive-strong">{error}</p> : null}
-    </div>
-  )
-}
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="text-right">{children}</span>
-    </div>
   )
 }

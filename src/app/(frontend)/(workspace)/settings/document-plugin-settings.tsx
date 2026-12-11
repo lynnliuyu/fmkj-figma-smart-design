@@ -2,10 +2,10 @@
 
 import { useState } from 'react'
 
-import { Card } from '@astryxdesign/core/Card'
 import { FieldLabel } from '@astryxdesign/core/Field'
-import { Layout, LayoutContent, LayoutHeader } from '@astryxdesign/core/Layout'
 import { Selector } from '@astryxdesign/core/Selector'
+
+import { SettingsCard } from './settings-card'
 
 export type DocKindOption = {
   kind: string
@@ -46,7 +46,6 @@ export function DocumentTemplateSettings({
   /** 任一风格/版式变动时通知父级表单：有了未保存修改。 */
   onChange?: () => void
 }) {
-  // 官方 Selector 只有受控写法：每类文档各记一份当前风格 + 版式，提交仍靠 htmlName。
   const [selection, setSelection] = useState<Record<string, { style: string; layout: string }>>(
     () =>
       Object.fromEntries(
@@ -78,49 +77,34 @@ export function DocumentTemplateSettings({
   }))
 
   return (
-    <Card
-      padding={0}
-      className="border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
-    >
-      <Layout
-        height="auto"
-        header={
-          <LayoutHeader padding={5} paddingBlockEnd={0}>
-            <div className="font-heading text-base font-semibold tracking-tight">文档模板</div>
-          </LayoutHeader>
-        }
-        content={
-          <LayoutContent padding={5} isScrollable={false}>
-            <div className="grid gap-4">
-              {kinds.map((k) => (
-                <div key={k.kind} className="grid items-center gap-2 sm:grid-cols-[7rem_1fr_1fr]">
-                  <FieldLabel isGroupLabel label={k.label} inputID={`doc-${k.kind}-style`} />
-                  <Selector
-                    label={k.label}
-                    isLabelHidden
-                    aria-label={`${k.label}风格`}
-                    value={selection[k.kind]!.style}
-                    onChange={(v) => pick(k.kind, 'style', v)}
-                    htmlName={`doc-${k.kind}-style`}
-                    width="100%"
-                    options={styleOptions}
-                  />
-                  <Selector
-                    label={k.label}
-                    isLabelHidden
-                    aria-label={`${k.label}版式`}
-                    value={selection[k.kind]!.layout}
-                    onChange={(v) => pick(k.kind, 'layout', v)}
-                    htmlName={`doc-${k.kind}-layout`}
-                    width="100%"
-                    options={k.layouts.map((l) => ({ value: l.value, label: l.label }))}
-                  />
-                </div>
-              ))}
-            </div>
-          </LayoutContent>
-        }
-      />
-    </Card>
+    <SettingsCard title="文档模板">
+      <div className="grid gap-4">
+        {kinds.map((k) => (
+          <div key={k.kind} className="grid items-center gap-2 sm:grid-cols-[7rem_1fr_1fr]">
+            <FieldLabel isGroupLabel label={k.label} inputID={`doc-${k.kind}-style`} />
+            <Selector
+              label={k.label}
+              isLabelHidden
+              aria-label={`${k.label}风格`}
+              value={selection[k.kind]!.style}
+              onChange={(v) => pick(k.kind, 'style', v)}
+              htmlName={`doc-${k.kind}-style`}
+              width="100%"
+              options={styleOptions}
+            />
+            <Selector
+              label={k.label}
+              isLabelHidden
+              aria-label={`${k.label}版式`}
+              value={selection[k.kind]!.layout}
+              onChange={(v) => pick(k.kind, 'layout', v)}
+              htmlName={`doc-${k.kind}-layout`}
+              width="100%"
+              options={k.layouts.map((l) => ({ value: l.value, label: l.label }))}
+            />
+          </div>
+        ))}
+      </div>
+    </SettingsCard>
   )
 }

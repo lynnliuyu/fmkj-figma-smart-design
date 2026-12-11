@@ -1,5 +1,4 @@
 import { EmptyState } from '@/components/empty-state'
-import Link from 'next/link'
 import { FileSignature, Lock, ReceiptText } from 'lucide-react'
 
 import { Badge } from '@astryxdesign/core/Badge'

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, useTransition } from 'react'
+import { useMemo, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ExternalLink, FileArchive, FileStack } from 'lucide-react'
@@ -120,7 +120,7 @@ export function DeliveryPackage({
   const [toc, setToc] = useState<{ title: string; pages: string }[] | null>(null)
   const coverRef = useRef<HTMLDivElement>(null)
   const busy = progress !== null
-  const chosen = docs.filter((d) => d.url && selected[d.key])
+  const chosen = useMemo(() => docs.filter((d) => d.url && selected[d.key]), [docs, selected])
 
   const save = (patch: { finalQuote?: string | null }, ok: string) =>
     startSaving(async () => {

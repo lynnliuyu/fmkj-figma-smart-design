@@ -1,19 +1,6 @@
-import { notFound, redirect } from 'next/navigation'
+import { notFound } from 'next/navigation'
 
-import { PointMarker } from '@/components/point-marker'
-import { PrintToolbar } from '@/components/print-toolbar'
-import {
-  DocArticle,
-  DocFacts,
-  DocFooter,
-  DocHeader,
-  DocRoot,
-  DocSectionHeading,
-  DocSignatures,
-  DocTitle,
-  docTable,
-} from '@/documents/parts'
-import { resolveDocSetup } from '@/documents/registry'
+import { DocSectionHeading, docTable } from '@/documents/parts'
 import {
   longDay,
   serviceBillingLabel,
@@ -21,11 +8,18 @@ import {
   serviceTypeLabel,
   WARRANTY_STATUS_LABEL,
 } from '@/lib/after-sales'
-import { appAuth } from '@/lib/app-auth'
-import { loadProjectDocs } from '@/lib/project-docs'
-import { projectDisplayName } from '@/lib/project-name'
 import { loadAfterSales, snapshotFromDocs } from '@/lib/services/after-sales-service'
 import { cn } from '@/lib/utils'
+
+import {
+  loadProjectPrintContext,
+  styleSwitchGroup,
+} from '../../../_components/project-print-loader'
+import {
+  PrintDeviceTypeCell,
+  PrintTable,
+  ProjectArticlePrintShell,
+} from '../../../_components/project-print-shell'
 
 export const metadata = { title: '售后维保卡与配置备份单', robots: { index: false, follow: false } }
 
@@ -48,27 +42,24 @@ export default async function AfterSalesPrintPage({
 }) {
   const { id } = await params
   const sp = await searchParams
-  const user = await appAuth.getCurrentUser()
-  if (!user) redirect(`/login?from=/print/projects/${id}/after-sales`)
-
-  const d = await loadProjectDocs(id, user)
-  if (!d) notFound()
-  const ownerId = d.owner?.id ?? user.id
-  const setup = await resolveDocSetup('checklist', sp, ownerId)
+  const {
+    user,
+    docs: d,
+    setup,
+    date,
+    address,
+    projectName,
+  } = await loadProjectPrintContext({
+    projectId: id,
+    slug: 'after-sales',
+    searchParams: sp,
+  })
   if (!setup.flags['after-sales']) notFound()
   const sales = await loadAfterSales(user, String(d.project.id))
 
   const { style, company } = setup
   const t = docTable(style)
-  const date = new Date().toLocaleDateString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
   const base = `/print/projects/${id}/after-sales`
-  const address = [d.project.community, d.project.address].filter(Boolean).join(' ')
-  const projectName = projectDisplayName(d.project.name)
   const w = sales.warranty
 
   // 设备台账：指定的备份 → 最近一次备份 → 按当前点位图实时生成
@@ -91,193 +82,145 @@ export default async function AfterSalesPrintPage({
   ]
 
   return (
-    <div className="min-h-screen bg-muted/40 pb-8 print:bg-white print:pb-0">
-      <PrintToolbar
-        back={{ href: `/projects/${id}/after-sales`, label: '返回售后维保' }}
-        exportName={`${projectName}-售后维保卡`}
-        groups={
-          setup.styles.length > 1
-            ? [
-                {
-                  label: '风格',
-                  value: style.id,
-                  options: setup.styles.map((s) => ({
-                    value: s.id,
-                    label: s.name,
-                    href: `${base}?${new URLSearchParams({ style: s.id, ...(sp.backup ? { backup: sp.backup } : {}) }).toString()}`,
-                  })),
-                },
-              ]
-            : []
-        }
-      />
+    <ProjectArticlePrintShell
+      projectId={id}
+      back={{ href: `/projects/${id}/after-sales`, label: '返回售后维保' }}
+      exportName={`${projectName}-售后维保卡`}
+      groups={styleSwitchGroup(
+        setup,
+        (styleId) =>
+          `${base}?${new URLSearchParams({ style: styleId, ...(sp.backup ? { backup: sp.backup } : {}) }).toString()}`,
+      )}
+      style={style}
+      company={company}
+      headerMeta={date}
+      titleNo={String(records.length).padStart(2, '0')}
+      title="售后维保卡与配置备份单"
+      subtitle={`${projectName} · 质保权益、全屋设备台账与维保记录`}
+      tag="AFTER-SALES & WARRANTY"
+      facts={[
+        ['业主姓名', d.project.customerName],
+        ['联系电话', d.project.customerPhone],
+        ['项目地址', address || projectName],
+        ['合同编号', sales.contract?.number ?? '—'],
+        [
+          '质保期限',
+          w.start
+            ? `${longDay(w.start)} — ${longDay(w.end)}（${w.months} 个月）`
+            : `${w.months} 个月（交付验收后起算）`,
+        ],
+        [
+          '质保状态',
+          w.status === 'none'
+            ? WARRANTY_STATUS_LABEL.none
+            : `${WARRANTY_STATUS_LABEL[w.status]}${w.daysLeft !== null && w.daysLeft >= 0 ? ` · 剩余 ${w.daysLeft} 天` : ''}`,
+        ],
+        ['智能生态平台', d.project.platform ?? '全屋智能'],
+        ['售后服务电话', servicePhone],
+      ]}
+      signatures={[{ label: '业主确认签字' }, { label: `${company.name} 售后服务` }]}
+      footerLeft={address || projectName}
+      footerCenter={date}
+    >
+      <section data-pdf-block className="mt-6 break-inside-avoid">
+        <DocSectionHeading
+          style={style}
+          className="mb-2"
+          title="一、质保权益与服务承诺"
+          note="以双方签订的合同条款为准"
+        />
+        <ol className="space-y-1.5 rounded-doc border border-doc-rule p-3.5 text-[11.5px] leading-relaxed">
+          {promises.map((line, i) => (
+            <li key={line} className="flex gap-2">
+              <span className="doc-strong w-4 shrink-0 tabular-nums">{i + 1}.</span>
+              <span>{line}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
 
-      <DocRoot style={style}>
-        <DocArticle>
-          <DocHeader style={style} company={company} meta={date} />
-          <div className="mt-7">
-            <DocTitle
-              style={style}
-              no={String(records.length).padStart(2, '0')}
-              title="售后维保卡与配置备份单"
-              subtitle={`${projectName} · 质保权益、全屋设备台账与维保记录`}
-              tag="AFTER-SALES & WARRANTY"
-            />
-          </div>
+      <section className="mt-6">
+        <DocSectionHeading
+          style={style}
+          className="mb-2"
+          title="二、全屋设备台账"
+          note={`${snapshot.totals.devices} 台设备 · ${snapshotNote}`}
+        />
+        {snapshot.devices.length ? (
+          <PrintTable
+            table={t}
+            className="table-fixed text-[11px]"
+            columns={[['代号', 'w-14'], ['位置', 'w-28'], ['设备类型', 'w-28'], ['产品型号']]}
+          >
+            {snapshot.devices.map((dev, idx) => (
+              <tr key={`${dev.code}-${idx}`} className={t.row(idx)}>
+                <td className={cn(t.td, 'py-1 font-mono font-semibold text-doc-accent')}>
+                  {dev.code}
+                </td>
+                <td className={cn(t.td, 'py-1 truncate')}>{placeOf(dev.floor, dev.room)}</td>
+                <td className={cn(t.td, 'py-1')}>
+                  <PrintDeviceTypeCell type={dev.type} label={dev.typeName} />
+                </td>
+                <td className={cn(t.td, 'py-1 truncate text-doc-muted')}>
+                  {dev.product ? `${dev.product}${dev.sku ? `（${dev.sku}）` : ''}` : '按方案配置'}
+                </td>
+              </tr>
+            ))}
+          </PrintTable>
+        ) : (
+          <p className="rounded-doc border border-dashed border-doc-rule p-4 text-center text-[11px] text-doc-muted">
+            点位图里还没有设备
+          </p>
+        )}
+      </section>
 
-          <DocFacts
-            className="mt-6 border-y border-doc-rule py-4"
-            items={[
-              ['业主姓名', d.project.customerName],
-              ['联系电话', d.project.customerPhone],
-              ['项目地址', address || projectName],
-              ['合同编号', sales.contract?.number ?? '—'],
-              [
-                '质保期限',
-                w.start
-                  ? `${longDay(w.start)} — ${longDay(w.end)}（${w.months} 个月）`
-                  : `${w.months} 个月（交付验收后起算）`,
-              ],
-              [
-                '质保状态',
-                w.status === 'none'
-                  ? WARRANTY_STATUS_LABEL.none
-                  : `${WARRANTY_STATUS_LABEL[w.status]}${w.daysLeft !== null && w.daysLeft >= 0 ? ` · 剩余 ${w.daysLeft} 天` : ''}`,
-              ],
-              ['智能生态平台', d.project.platform ?? '全屋智能'],
-              ['售后服务电话', servicePhone],
-            ]}
-          />
-
-          <section data-pdf-block className="mt-6 break-inside-avoid">
-            <DocSectionHeading
-              style={style}
-              className="mb-2"
-              title="一、质保权益与服务承诺"
-              note="以双方签订的合同条款为准"
-            />
-            <ol className="space-y-1.5 rounded-doc border border-doc-rule p-3.5 text-[11.5px] leading-relaxed">
-              {promises.map((line, i) => (
-                <li key={line} className="flex gap-2">
-                  <span className="doc-strong w-4 shrink-0 tabular-nums">{i + 1}.</span>
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ol>
-          </section>
-
-          <section className="mt-6">
-            <DocSectionHeading
-              style={style}
-              className="mb-2"
-              title="二、全屋设备台账"
-              note={`${snapshot.totals.devices} 台设备 · ${snapshotNote}`}
-            />
-            {snapshot.devices.length ? (
-              <table className="w-full table-fixed border-collapse text-[11px]">
-                <thead>
-                  <tr className={t.head}>
-                    <th className={cn(t.th, 'w-14')}>代号</th>
-                    <th className={cn(t.th, 'w-28')}>位置</th>
-                    <th className={cn(t.th, 'w-28')}>设备类型</th>
-                    <th className={t.th}>产品型号</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {snapshot.devices.map((dev, idx) => (
-                    <tr key={`${dev.code}-${idx}`} className={t.row(idx)}>
-                      <td className={cn(t.td, 'py-1 font-mono font-semibold text-doc-accent')}>
-                        {dev.code}
-                      </td>
-                      <td className={cn(t.td, 'py-1 truncate')}>{placeOf(dev.floor, dev.room)}</td>
-                      <td className={cn(t.td, 'py-1')}>
-                        <span className="flex items-center gap-1.5">
-                          <PointMarker type={dev.type} className="size-3.5 shrink-0" />
-                          <span className="truncate">{dev.typeName}</span>
-                        </span>
-                      </td>
-                      <td className={cn(t.td, 'py-1 truncate text-doc-muted')}>
-                        {dev.product
-                          ? `${dev.product}${dev.sku ? `（${dev.sku}）` : ''}`
-                          : '按方案配置'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p className="rounded-doc border border-dashed border-doc-rule p-4 text-center text-[11px] text-doc-muted">
-                点位图里还没有设备
-              </p>
-            )}
-          </section>
-
-          <section className="mt-6">
-            <DocSectionHeading
-              style={style}
-              className="mb-2"
-              title="三、维保记录"
-              note={records.length ? `共 ${records.length} 条` : '交付后的巡检、检修与更换记录'}
-            />
-            <table className="w-full table-fixed border-collapse text-[11px]">
-              <thead>
-                <tr className={t.head}>
-                  <th className={cn(t.th, 'w-20')}>日期</th>
-                  <th className={cn(t.th, 'w-16')}>类型</th>
-                  <th className={t.th}>内容</th>
-                  <th className={cn(t.th, 'w-24')}>收费</th>
-                  <th className={cn(t.th, 'w-16')}>服务人员</th>
-                  <th className={cn(t.th, 'w-14 text-center')}>状态</th>
+      <section className="mt-6">
+        <DocSectionHeading
+          style={style}
+          className="mb-2"
+          title="三、维保记录"
+          note={records.length ? `共 ${records.length} 条` : '交付后的巡检、检修与更换记录'}
+        />
+        <PrintTable
+          table={t}
+          className="table-fixed text-[11px]"
+          columns={[
+            ['日期', 'w-20'],
+            ['类型', 'w-16'],
+            ['内容'],
+            ['收费', 'w-24'],
+            ['服务人员', 'w-16'],
+            ['状态', 'w-14 text-center'],
+          ]}
+        >
+          {records.length
+            ? records.map((r, idx) => (
+                <tr key={r.id} className={t.row(idx)}>
+                  <td className={cn(t.td, 'py-1.5 tabular-nums')}>{r.serviceDate}</td>
+                  <td className={cn(t.td, 'py-1.5')}>{serviceTypeLabel(r.type)}</td>
+                  <td className={cn(t.td, 'py-1.5')}>
+                    <span className="doc-strong">{r.title}</span>
+                    {r.devices ? <span className="block text-doc-muted">{r.devices}</span> : null}
+                  </td>
+                  <td className={cn(t.td, 'py-1.5')}>
+                    {r.billing === 'paid' && r.fee !== null
+                      ? yuan(r.fee)
+                      : serviceBillingLabel(r.billing)}
+                  </td>
+                  <td className={cn(t.td, 'py-1.5 truncate')}>{r.technician || '—'}</td>
+                  <td className={cn(t.td, 'py-1.5 text-center')}>{serviceStatusLabel(r.status)}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {records.length
-                  ? records.map((r, idx) => (
-                      <tr key={r.id} className={t.row(idx)}>
-                        <td className={cn(t.td, 'py-1.5 tabular-nums')}>{r.serviceDate}</td>
-                        <td className={cn(t.td, 'py-1.5')}>{serviceTypeLabel(r.type)}</td>
-                        <td className={cn(t.td, 'py-1.5')}>
-                          <span className="doc-strong">{r.title}</span>
-                          {r.devices ? (
-                            <span className="block text-doc-muted">{r.devices}</span>
-                          ) : null}
-                        </td>
-                        <td className={cn(t.td, 'py-1.5')}>
-                          {r.billing === 'paid' && r.fee !== null
-                            ? yuan(r.fee)
-                            : serviceBillingLabel(r.billing)}
-                        </td>
-                        <td className={cn(t.td, 'py-1.5 truncate')}>{r.technician || '—'}</td>
-                        <td className={cn(t.td, 'py-1.5 text-center')}>
-                          {serviceStatusLabel(r.status)}
-                        </td>
-                      </tr>
-                    ))
-                  : // 空白行供现场手写登记
-                    Array.from({ length: 4 }, (_, idx) => (
-                      <tr key={idx} className={t.row(idx)}>
-                        {Array.from({ length: 6 }, (__, c) => (
-                          <td key={c} className={cn(t.td, 'h-7')} />
-                        ))}
-                      </tr>
-                    ))}
-              </tbody>
-            </table>
-          </section>
-
-          <section data-pdf-block className="mt-8 break-inside-avoid">
-            <DocSignatures
-              parties={[{ label: '业主确认签字' }, { label: `${company.name} 售后服务` }]}
-            />
-            <DocFooter
-              className="mt-6"
-              left={address || projectName}
-              center={date}
-              right={company.name}
-            />
-          </section>
-        </DocArticle>
-      </DocRoot>
-    </div>
+              ))
+            : // 空白行供现场手写登记
+              Array.from({ length: 4 }, (_, idx) => (
+                <tr key={idx} className={t.row(idx)}>
+                  {Array.from({ length: 6 }, (__, c) => (
+                    <td key={c} className={cn(t.td, 'h-7')} />
+                  ))}
+                </tr>
+              ))}
+        </PrintTable>
+      </section>
+    </ProjectArticlePrintShell>
   )
 }
