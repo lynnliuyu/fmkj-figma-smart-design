@@ -1,8 +1,8 @@
 /**
  * 生成实心标记：node scripts/build-point-markers.mjs
  *
- * public/point-markers/<设备类型>.svg（64×64）：白色外圈 + 极浅描边 + 类别色底 + 白色线性图形（lucide 或自绘），
- * 同时生成 src/lib/point-marker-svgs.ts。墙面设备用圆角方形，其余用圆形；开关画出 1–4 个按键。
+ * public/point-markers/<设备类型>.svg（64×64）：白色外圈 + 极浅描边 + 类别色底 + 白色线性图形（lucide 或自绘）。
+ * 墙面设备用圆角方形，其余用圆形；开关画出 1–4 个按键。
  * 有选定点位图标的类型（scripts/build-point-icons.mjs）优先用点位图标，这里的标记只做没有图标时的回退。
  * 改设计后把 src/lib/point-markers.ts 的 MARKER_VERSION 加一（会写进已保存的图纸，非必要不改）。
  */
@@ -127,14 +127,9 @@ function marker(type, color) {
 
 fs.mkdirSync(markerDir, { recursive: true })
 const colorOf = new Map(DEVICE_CATEGORIES.map((c) => [c.slug, c.color]))
-const sources = {}
 for (const t of DEVICE_TYPES) {
   const color = colorOf.get(t.category)
   const svg = marker(t.value, color)
-  sources[t.value] = svg.trim()
   fs.writeFileSync(path.join(markerDir, `${t.value}.svg`), svg)
 }
-// 同一份 SVG 源码也打包进前端：画布上直接用内嵌数据，保存时再换回静态地址
-const module = `/** 由 scripts/build-point-markers.mjs 生成，请勿手动修改。 */\nexport const MARKER_SVGS: Record<string, string> = ${JSON.stringify(sources, null, 2)}\n`
-fs.writeFileSync(path.join(root, 'src/lib/point-marker-svgs.ts'), module)
 console.log(`generated ${DEVICE_TYPES.length} markers → public/point-markers`)

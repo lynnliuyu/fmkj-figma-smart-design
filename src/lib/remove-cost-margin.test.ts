@@ -110,7 +110,6 @@ import { coreToolHandlers } from '@/plugins/ai-copilot/tools/core-handlers'
 import { aiPageSuggestions } from './ai-page-context'
 import { toCatalogProduct } from './cached-data'
 import { presentProduct } from './mp/present'
-import { CORE_WORKFLOW_GUIDES } from './user-manual'
 
 function findField(fields: unknown[], targetName: string): Record<string, unknown> | null {
   for (const field of fields) {
@@ -279,12 +278,7 @@ describe('取消成本价与毛利体系（#349）', () => {
     }
   })
 
-  it('用户手册与 AI 页面快捷提示不含过时毛利与内部成本话术', () => {
-    const manualText = JSON.stringify(CORE_WORKFLOW_GUIDES)
-    expect(manualText).not.toContain('内部毛利核算')
-    expect(manualText).not.toContain('报价成本与毛利')
-    expect(manualText).not.toContain('拿货折扣')
-
+  it('AI 页面快捷提示不含过时毛利与内部成本话术', () => {
     const quoteActionsText = JSON.stringify(aiPageSuggestions('/projects/p1/quotes/q1'))
     expect(quoteActionsText).not.toContain('实际成本')
     expect(quoteActionsText).not.toContain('利润与让利')

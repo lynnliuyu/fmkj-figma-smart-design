@@ -18,7 +18,6 @@
 
 - `mcp-client.ts`：MCP `tools/call` 协议翻译与请求发送。
 - `ai-handlers.ts`：AI 工具调用入口；读环境变量、未配置时的提示。
-- `overview-loader.ts`：智能家居页面（`/smart-home`）的只读数据加载。
 - `overview.ts`：页面数据装配的纯函数与类型。
 
 ## 用户可见文案

@@ -59,7 +59,7 @@ export type SmartHomeUnconfigured = {
 /** 页面数据装配层对外暴露的最终形态（判别联合，按 configured 分支渲染） */
 export type SmartHomeData = SmartHomeOverview | SmartHomeUnconfigured
 
-/** 装配层接受的标准「源数据」形态 —— 由页面数据加载器（overview-loader.ts）从 read handler 结果里归一化而来。 */
+/** 装配层接受的标准「源数据」形态 —— 由智能家居客户端从 HA 桥接状态归一化而来。 */
 export type OverviewSource = {
   configured: boolean
   /** 区域及其实体数量（对应 ha_get_overview 的区域统计 / ha_list_areas） */

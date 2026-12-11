@@ -59,7 +59,6 @@ import {
   VillaScriptList,
   VillaStandardScenes,
 } from './home-demo-controls'
-import { HomeLiquidGlassFilter, useChromiumLiquidRefraction } from './HomeLiquidGlassFilter'
 import { HomeControlHints, HomeFramelessProgress } from './home-frameless-hud'
 import { resolveHomeHudTokens } from './home-hud-tokens'
 import { HomeLuxuryPreloader } from './HomeLuxuryPreloader'
@@ -157,6 +156,17 @@ const WEATHER_ICONS: Record<HomeWeatherId, typeof Sun> = {
   cloudy: Cloud,
   rain: CloudRain,
   snow: Snowflake,
+}
+
+function resolveStepStatus(
+  status: string,
+  currentStepIndex: number,
+  idx: number,
+): 'pending' | 'running' | 'done' {
+  if (status === 'done') return 'done'
+  if (status === 'waiting_3d') return 'pending'
+  if (idx < currentStepIndex) return 'done'
+  return idx === currentStepIndex ? 'running' : 'pending'
 }
 
 function detectWebGLSupport(): boolean {
@@ -325,45 +335,19 @@ export function CasaSerraHome({
     }
   })
 
-  const pushHeroProgress = useCallback(
-    (nextP: number, force = false) => {
-      const clamped = Math.max(0, Math.min(1, nextP))
-      const engineP = mapScrollToEngineProgress(clamped)
-      visualProgressRef.current = clamped
-
-      const prevUi = lastUiVisualRef.current
-      const crossedFreeExplore =
-        clamped >= FREE_EXPLORE_THRESHOLD !== prevUi >= FREE_EXPLORE_THRESHOLD
-      const crossedAutomationReady =
-        clamped >= AUTOMATION_3D_READY_THRESHOLD !== prevUi >= AUTOMATION_3D_READY_THRESHOLD
-      const crossedStage = resolveHeroMorphStage(clamped).id !== resolveHeroMorphStage(prevUi).id
-      const crossedLayer = resolveHeroMorphLayer(clamped).id !== resolveHeroMorphLayer(prevUi).id
-      const crossedLightingZone =
-        clamped >= LIGHTING_ZONE_THRESHOLD !== prevUi >= LIGHTING_ZONE_THRESHOLD
-      const hitEndpoints = (clamped === 0 && prevUi !== 0) || (clamped === 1 && prevUi !== 1)
-
-      const pct = Math.round(clamped * 100)
+  const syncProgressDom = useCallback(
+    (progress: number, engineP: number, syncRootAttrs: boolean, forcePct = false) => {
+      const pct = Math.round(progress * 100)
       const pctChanged = pct !== lastProgressPctRef.current
-      // 百分比文本与根属性按变化去重写入（#458）：避免 60fps 逐帧重写根节点 data-* 触发整树 RecalcStyle
-      if (progressPctRef.current && (force || pctChanged)) {
+      if (progressPctRef.current && (forcePct || pctChanged)) {
         lastProgressPctRef.current = pct
         progressPctRef.current.textContent = `${pct}%`
-        // #468 无框流程 1px 香槟金丝线：仅写 transform（合成层），与百分比同频去重、零回流
         if (progressLineRef.current) {
           progressLineRef.current.style.transform = `scaleX(${pct / 100})`
         }
       }
-      const shouldSyncRootAttrs =
-        force ||
-        pctChanged ||
-        hitEndpoints ||
-        crossedFreeExplore ||
-        crossedAutomationReady ||
-        crossedStage ||
-        crossedLayer ||
-        crossedLightingZone
-      if (rootElRef.current && shouldSyncRootAttrs) {
-        const visualAttr = clamped.toFixed(3)
+      if (rootElRef.current && (syncRootAttrs || pctChanged)) {
+        const visualAttr = progress.toFixed(3)
         const engineAttr = engineP.toFixed(3)
         if (lastVisualAttrRef.current !== visualAttr || lastEngineAttrRef.current !== engineAttr) {
           lastVisualAttrRef.current = visualAttr
@@ -372,6 +356,27 @@ export function CasaSerraHome({
           rootElRef.current.setAttribute('data-engine-progress', engineAttr)
         }
       }
+    },
+    [],
+  )
+
+  const pushHeroProgress = useCallback(
+    (nextP: number, force = false) => {
+      const clamped = Math.max(0, Math.min(1, nextP))
+      const engineP = mapScrollToEngineProgress(clamped)
+      visualProgressRef.current = clamped
+
+      const prevUi = lastUiVisualRef.current
+      const crossed =
+        clamped >= FREE_EXPLORE_THRESHOLD !== prevUi >= FREE_EXPLORE_THRESHOLD ||
+        clamped >= AUTOMATION_3D_READY_THRESHOLD !== prevUi >= AUTOMATION_3D_READY_THRESHOLD ||
+        resolveHeroMorphStage(clamped).id !== resolveHeroMorphStage(prevUi).id ||
+        resolveHeroMorphLayer(clamped).id !== resolveHeroMorphLayer(prevUi).id ||
+        clamped >= LIGHTING_ZONE_THRESHOLD !== prevUi >= LIGHTING_ZONE_THRESHOLD ||
+        (clamped === 0 && prevUi !== 0) ||
+        (clamped === 1 && prevUi !== 1)
+
+      syncProgressDom(clamped, engineP, force || crossed, force)
 
       if (twinHostRef.current?.isReady()) {
         if (force || Math.abs(lastDispatchedProgressRef.current - engineP) >= 0.00025) {
@@ -382,20 +387,12 @@ export function CasaSerraHome({
 
       if (clamped >= AUTOMATION_3D_READY_THRESHOLD) flushAutomation()
 
-      if (
-        force ||
-        crossedFreeExplore ||
-        crossedAutomationReady ||
-        crossedStage ||
-        crossedLayer ||
-        crossedLightingZone ||
-        hitEndpoints
-      ) {
+      if (force || crossed) {
         lastUiVisualRef.current = clamped
         setVisualProgress(clamped)
       }
     },
-    [flushAutomation],
+    [flushAutomation, syncProgressDom],
   )
 
   const ensurePacemakerRunning = useCallback(() => {
@@ -484,23 +481,7 @@ export function CasaSerraHome({
     if (!isAutoPlayingRef.current) return
     isAutoPlayingRef.current = false
     const curProgress = visualProgressRef.current
-    const curEngine = mapScrollToEngineProgress(curProgress)
-    const visualAttr = curProgress.toFixed(3)
-    const engineAttr = curEngine.toFixed(3)
-    lastVisualAttrRef.current = visualAttr
-    lastEngineAttrRef.current = engineAttr
-    if (rootElRef.current) {
-      rootElRef.current.setAttribute('data-visual-progress', visualAttr)
-      rootElRef.current.setAttribute('data-engine-progress', engineAttr)
-    }
-    if (progressPctRef.current) {
-      const pct = Math.round(curProgress * 100)
-      lastProgressPctRef.current = pct
-      progressPctRef.current.textContent = `${pct}%`
-      if (progressLineRef.current) {
-        progressLineRef.current.style.transform = `scaleX(${pct / 100})`
-      }
-    }
+    syncProgressDom(curProgress, mapScrollToEngineProgress(curProgress), true, true)
     if (isVillaRef.current) {
       scrollTargetRef.current = curProgress
       if (pacemakerRafRef.current) {
@@ -513,7 +494,7 @@ export function CasaSerraHome({
     prevProgrammaticScrollYRef.current = null
     lastProgrammaticScrollYRef.current = null
     setIsAutoPlaying(false)
-  }, [])
+  }, [syncProgressDom])
 
   useEffect(() => {
     return () => {
@@ -1266,15 +1247,8 @@ export function CasaSerraHome({
           ? 'bg-[#0A0A0C] text-[#F4F1EA] [--color-text-primary:#F5F5F7] [--color-text-secondary:#98958E]'
           : 'bg-[#F5F4F0] text-[#18181B] [--color-text-primary:#18181B] [--color-text-secondary:#52504A]'
 
-  const chromiumRefraction = useChromiumLiquidRefraction(reducedMotion)
-
   // #468 画廊级无框隐形 HUD：全部侧栏 / 机位栏 / 浮层统一取自 home-hud-tokens（零边框零暗盒底板）
   const hud = resolveHomeHudTokens(isDarkChrome)
-  const floatingGlass = hud.veil
-  const segmentedTrack = hud.group
-  const segmentedSubtrack = hud.group
-  const segmentedActive = hud.itemActive
-  const segmentedIdle = hud.item
   const textPrimary = isDarkChrome ? 'text-[#F4F1EA]' : 'text-[#18181B]'
   const textSecondary = isDarkChrome ? 'text-[#98958E]' : 'text-[#52504A]'
   const textMuted = isVilla
@@ -1289,8 +1263,31 @@ export function CasaSerraHome({
       ? 'text-[#6F522B]'
       : 'text-[#8B6B43] lg:text-[#6F522B]'
   const accentDotBg = isDarkChrome ? 'bg-[#E5CA9B]' : 'bg-[#6F522B]'
-  const primaryCtaClass = hud.cta
-  const secondaryCtaClass = hud.ghost
+  const playerIconBtnClass = `fm-hud-item inline-flex size-6 items-center justify-center rounded-full ${
+    isDarkChrome
+      ? 'text-[#98958E] hover:bg-white/[0.10] hover:text-[#F4F1EA]'
+      : 'text-[#52504A] hover:bg-black/[0.08] hover:text-[#18181B]'
+  }`
+  const overlayItems = [
+    {
+      action: 'toggle-translucent-walls',
+      label: '透视墙',
+      active: translucentWalls,
+      onClick: handleToggleTranslucentWalls,
+    },
+    {
+      action: 'toggle-floor-heating',
+      label: '地暖',
+      active: showFloorHeatingXray,
+      onClick: handleToggleFloorHeatingXray,
+    },
+    {
+      action: 'toggle-wifi-coverage',
+      label: 'Wi-Fi',
+      active: showWifiCoverage,
+      onClick: handleToggleWifiCoverage,
+    },
+  ] as const
 
   const showReplayIcon = isFreeExplore && (!isVilla || villaAutoPlayCompleted)
   const autoPlayLabel = isAutoPlaying ? '暂停' : showReplayIcon ? '重播' : '自动演进'
@@ -1298,9 +1295,9 @@ export function CasaSerraHome({
     <HomeDemoSwitcher
       selected={demo}
       onSelect={handleSelectDemo}
-      track={segmentedTrack}
-      active={segmentedActive}
-      idle={segmentedIdle}
+      track={hud.group}
+      active={hud.itemActive}
+      idle={hud.item}
     />
   )
 
@@ -1330,11 +1327,9 @@ export function CasaSerraHome({
       data-loading-percent={String(loadingProgress.percent)}
       data-loading-done={loadingProgress.done ? 'true' : 'false'}
       data-ecosystem={activeEcosystemId}
-      data-liquid-refraction={chromiumRefraction ? 'chromium' : 'gpu-css'}
+      data-liquid-refraction="gpu-css"
       className={`apple-home-font relative min-h-screen transition-colors duration-500 selection:bg-[#DFC293]/30 selection:text-[#F4F1EA] ${outerBgClass}`}
     >
-      {/* 纯 GPU Apple Liquid Glass 模式：零 SVG 折射滤镜节点，杜绝 WebGL 舞台每帧回读掉帧（#458） */}
-      <HomeLiquidGlassFilter enabled={chromiumRefraction} />
       {/* ── 1. 全屏真实 twin-3d 舞台（100% 纵高呈现 10.7m×10.6m 改善三居；引擎就绪后卸载暗夜无缝底防透底与省合成层） ── */}
       {!isVilla && !(mountRealEngine && engineReady) && (
         <ReferenceFallbackStage
@@ -1405,7 +1400,7 @@ export function CasaSerraHome({
                 type="button"
                 data-action="reset-panoramic"
                 onClick={handleResetPanoramic}
-                className={`pointer-events-auto inline-flex min-h-[34px] items-center gap-2 rounded-full px-4 py-1.5 text-[12px] font-medium ${floatingGlass}`}
+                className={`pointer-events-auto inline-flex min-h-[34px] items-center gap-2 rounded-full px-4 py-1.5 text-[12px] font-medium ${hud.veil}`}
               >
                 <MapPin className={`size-3.5 shrink-0 ${accentText}`} />
                 <span>当前聚焦：{focusedRoom.name}</span>
@@ -1462,7 +1457,7 @@ export function CasaSerraHome({
                   }
                   role="region"
                   aria-label={`自动化实时演示：${activePlayerScript.title}`}
-                  className={`pointer-events-auto relative overflow-hidden transition-all duration-200 ${floatingGlass} ${
+                  className={`pointer-events-auto relative overflow-hidden transition-all duration-200 ${hud.veil} ${
                     automationPlayerExpanded
                       ? 'w-[min(460px,calc(100vw-24px))] rounded-2xl'
                       : 'w-fit max-w-[min(680px,calc(100vw-24px))] rounded-[22px]'
@@ -1493,16 +1488,11 @@ export function CasaSerraHome({
                         aria-label={`执行进度 ${displayStepNum}/${totalSteps}`}
                       >
                         {activePlayerScript.steps.map((step, idx) => {
-                          const stepStatus: 'pending' | 'running' | 'done' =
-                            automationPlayback.status === 'done'
-                              ? 'done'
-                              : automationPlayback.status === 'waiting_3d'
-                                ? 'pending'
-                                : idx < automationPlayback.currentStepIndex
-                                  ? 'done'
-                                  : idx === automationPlayback.currentStepIndex
-                                    ? 'running'
-                                    : 'pending'
+                          const stepStatus = resolveStepStatus(
+                            automationPlayback.status,
+                            automationPlayback.currentStepIndex,
+                            idx,
+                          )
 
                           return (
                             <span
@@ -1570,11 +1560,7 @@ export function CasaSerraHome({
                         aria-label={automationPlayerExpanded ? '收起步骤详情' : '展开步骤详情'}
                         title={automationPlayerExpanded ? '收起详情' : '展开详情'}
                         onClick={() => setAutomationPlayerExpanded((prev) => !prev)}
-                        className={`fm-hud-item inline-flex size-6 items-center justify-center rounded-full ${
-                          isDarkChrome
-                            ? 'text-[#98958E] hover:bg-white/[0.10] hover:text-[#F4F1EA]'
-                            : 'text-[#52504A] hover:bg-black/[0.08] hover:text-[#18181B]'
-                        }`}
+                        className={playerIconBtnClass}
                       >
                         {automationPlayerExpanded ? (
                           <ChevronUp className="size-3.5" />
@@ -1588,11 +1574,7 @@ export function CasaSerraHome({
                         aria-label="重播自动化剧本"
                         title="重播"
                         onClick={handleReplayAutomation}
-                        className={`fm-hud-item inline-flex size-6 items-center justify-center rounded-full ${
-                          isDarkChrome
-                            ? 'text-[#98958E] hover:bg-white/[0.10] hover:text-[#F4F1EA]'
-                            : 'text-[#52504A] hover:bg-black/[0.08] hover:text-[#18181B]'
-                        }`}
+                        className={playerIconBtnClass}
                       >
                         <RotateCcw className="size-3" />
                       </button>
@@ -1602,11 +1584,7 @@ export function CasaSerraHome({
                         aria-label="关闭演播条"
                         title="关闭"
                         onClick={handleCloseAutomationPlayer}
-                        className={`fm-hud-item inline-flex size-6 items-center justify-center rounded-full ${
-                          isDarkChrome
-                            ? 'text-[#98958E] hover:bg-white/[0.10] hover:text-[#F4F1EA]'
-                            : 'text-[#52504A] hover:bg-black/[0.08] hover:text-[#18181B]'
-                        }`}
+                        className={playerIconBtnClass}
                       >
                         <X className="size-3.5" />
                       </button>
@@ -1626,16 +1604,11 @@ export function CasaSerraHome({
 
                       <ol className="mt-2 space-y-1">
                         {activePlayerScript.steps.map((step, idx) => {
-                          const stepStatus: 'pending' | 'running' | 'done' =
-                            automationPlayback.status === 'done'
-                              ? 'done'
-                              : automationPlayback.status === 'waiting_3d'
-                                ? 'pending'
-                                : idx < automationPlayback.currentStepIndex
-                                  ? 'done'
-                                  : idx === automationPlayback.currentStepIndex
-                                    ? 'running'
-                                    : 'pending'
+                          const stepStatus = resolveStepStatus(
+                            automationPlayback.status,
+                            automationPlayback.currentStepIndex,
+                            idx,
+                          )
 
                           return (
                             <li
@@ -1644,9 +1617,7 @@ export function CasaSerraHome({
                               data-automation-step-status={stepStatus}
                               className={`rounded-xl px-2.5 py-1.5 transition-colors ${
                                 stepStatus === 'running'
-                                  ? isDarkChrome
-                                    ? 'fm-hud-item fm-hud-item-dark fm-hud-active-dark'
-                                    : 'fm-hud-item fm-hud-item-light fm-hud-active-light'
+                                  ? hud.itemActive
                                   : stepStatus === 'done'
                                     ? isDarkChrome
                                       ? 'bg-white/[0.025]'
@@ -1746,7 +1717,7 @@ export function CasaSerraHome({
               data-slot="spatial-action-toast"
               role="status"
               aria-live="polite"
-              className={`max-w-[90vw] truncate rounded-full px-4 py-1.5 text-[12px] font-medium lg:max-w-[540px] ${floatingGlass}`}
+              className={`max-w-[90vw] truncate rounded-full px-4 py-1.5 text-[12px] font-medium lg:max-w-[540px] ${hud.veil}`}
             >
               <span className={`mr-1.5 ${accentText}`} aria-hidden="true">
                 ✦
@@ -1758,7 +1729,7 @@ export function CasaSerraHome({
           {inStage4LightingZone && !focusedRoom && !actionToast && !activePlayerScript && (
             <div
               data-slot="mobile-climate-strip"
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium tabular-nums lg:hidden ${floatingGlass}`}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium tabular-nums lg:hidden ${hud.veil}`}
             >
               <span>
                 {timePreset.label} · {weatherPreset.label} {weatherPreset.outdoorTempC}°C
@@ -1783,7 +1754,7 @@ export function CasaSerraHome({
           className="pointer-events-none fixed inset-x-0 bottom-36 z-30 flex justify-center px-4 lg:bottom-11"
         >
           <div
-            className={`pointer-events-auto flex max-w-[360px] items-center gap-3 rounded-2xl px-4 py-2.5 ${floatingGlass}`}
+            className={`pointer-events-auto flex max-w-[360px] items-center gap-3 rounded-2xl px-4 py-2.5 ${hud.veil}`}
           >
             <div className="min-w-0 flex-1">
               <p className={`truncate text-[13px] font-medium ${textPrimary}`}>
@@ -1799,7 +1770,7 @@ export function CasaSerraHome({
             <button
               type="button"
               onClick={() => setProposalOpen(true)}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[11.5px] font-medium ${primaryCtaClass}`}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[11.5px] font-medium ${hud.cta}`}
             >
               <span>查看方案</span>
               <ArrowRight className="size-3" />
@@ -1833,7 +1804,7 @@ export function CasaSerraHome({
           <div
             role="group"
             aria-label="电影级机位切换"
-            className={`pointer-events-auto inline-flex items-center gap-3 ${segmentedTrack}`}
+            className={`pointer-events-auto inline-flex items-center gap-3 ${hud.group}`}
           >
             {cameraPresets.map((preset) => {
               const active = (focusedRoomId ?? activeCinemaCamera) === preset.id
@@ -1845,7 +1816,7 @@ export function CasaSerraHome({
                   aria-pressed={active}
                   onClick={() => handleSelectCinemaCamera(preset.id)}
                   className={`min-h-[30px] px-2.5 pt-1 pb-2 text-[12.5px] font-medium tracking-[0.04em] ${
-                    active ? segmentedActive : segmentedIdle
+                    active ? hud.itemActive : hud.item
                   }`}
                 >
                   {preset.label}
@@ -2030,7 +2001,7 @@ export function CasaSerraHome({
           <div className="flex flex-col gap-2">
             <Link
               href="/express"
-              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-medium tracking-[0.01em] ${primaryCtaClass}`}
+              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-medium tracking-[0.01em] ${hud.cta}`}
             >
               <span>上传平面图</span>
               <ArrowRight className="size-3.5" />
@@ -2039,7 +2010,7 @@ export function CasaSerraHome({
               type="button"
               data-action="open-proposal-drawer"
               onClick={() => setProposalOpen(true)}
-              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[12.5px] font-medium tracking-[0.01em] ${secondaryCtaClass}`}
+              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[12.5px] font-medium tracking-[0.01em] ${hud.ghost}`}
             >
               <FileText className={`size-3.5 ${accentText}`} />
               <span>查看方案</span>
@@ -2159,7 +2130,7 @@ export function CasaSerraHome({
             <div
               role="group"
               aria-label="时段天光切换"
-              className={`mt-1.5 grid ${isVilla ? 'grid-cols-4' : 'grid-cols-3'} gap-0.5 ${segmentedSubtrack}`}
+              className={`mt-1.5 grid ${isVilla ? 'grid-cols-4' : 'grid-cols-3'} gap-0.5 ${hud.group}`}
             >
               {timePresets.map((t) => {
                 const Icon = TIME_OF_DAY_ICONS[t.id]
@@ -2172,7 +2143,7 @@ export function CasaSerraHome({
                     aria-pressed={active}
                     onClick={() => handleSelectTimeOfDay(t.id)}
                     className={`flex min-h-[26px] items-center justify-center gap-1 rounded-[9px] px-1 py-1 text-[11px] font-medium ${
-                      active ? segmentedActive : segmentedIdle
+                      active ? hud.itemActive : hud.item
                     }`}
                   >
                     {!isVilla && <Icon className="size-3 shrink-0 opacity-80" />}
@@ -2196,7 +2167,7 @@ export function CasaSerraHome({
             <div
               role="group"
               aria-label="独立天气情境切换"
-              className={`mt-1.5 grid ${isVilla ? 'grid-cols-4' : 'grid-cols-3'} gap-0.5 ${segmentedSubtrack}`}
+              className={`mt-1.5 grid ${isVilla ? 'grid-cols-4' : 'grid-cols-3'} gap-0.5 ${hud.group}`}
             >
               {weatherPresets.map((w) => {
                 const Icon = WEATHER_ICONS[w.id]
@@ -2209,7 +2180,7 @@ export function CasaSerraHome({
                     aria-pressed={active}
                     onClick={() => handleSelectWeather(w.id)}
                     className={`flex min-h-[26px] items-center justify-center gap-1 rounded-[9px] px-1 py-1 text-[11px] font-medium ${
-                      active ? segmentedActive : segmentedIdle
+                      active ? hud.itemActive : hud.item
                     }`}
                   >
                     {!isVilla && <Icon className="size-3 shrink-0 opacity-80" />}
@@ -2237,7 +2208,7 @@ export function CasaSerraHome({
                   onCommand={handleVillaCommand}
                   accent={accentText}
                   idle={textSecondary}
-                  track={segmentedSubtrack}
+                  track={hud.group}
                   isDarkChrome={isDarkChrome}
                 />
               </section>
@@ -2265,14 +2236,8 @@ export function CasaSerraHome({
                       data-script-btn={script.id}
                       aria-pressed={active}
                       onClick={() => handlePreviewAutomationScript(script)}
-                      className={`fm-hud-item fm-hud-item-start flex min-h-[30px] items-center justify-between gap-1 px-1.5 pt-1 pb-1.5 text-[11.5px] font-medium ${
-                        active
-                          ? isDarkChrome
-                            ? 'fm-hud-item fm-hud-item-dark fm-hud-active-dark'
-                            : 'fm-hud-item fm-hud-item-light fm-hud-active-light'
-                          : isDarkChrome
-                            ? 'fm-hud-item fm-hud-item-dark'
-                            : 'fm-hud-item fm-hud-item-light'
+                      className={`fm-hud-item-start flex min-h-[30px] items-center justify-between gap-1 px-1.5 pt-1 pb-1.5 text-[11.5px] font-medium ${
+                        active ? hud.itemActive : hud.item
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
@@ -2302,30 +2267,9 @@ export function CasaSerraHome({
             <div
               role="group"
               aria-label="空间透视叠加开关"
-              className={`mt-1.5 grid grid-cols-3 gap-0.5 ${segmentedSubtrack}`}
+              className={`mt-1.5 grid grid-cols-3 gap-0.5 ${hud.group}`}
             >
-              {(
-                [
-                  {
-                    action: 'toggle-translucent-walls',
-                    label: '透视墙',
-                    active: translucentWalls,
-                    onClick: handleToggleTranslucentWalls,
-                  },
-                  {
-                    action: 'toggle-floor-heating',
-                    label: '地暖',
-                    active: showFloorHeatingXray,
-                    onClick: handleToggleFloorHeatingXray,
-                  },
-                  {
-                    action: 'toggle-wifi-coverage',
-                    label: 'Wi-Fi',
-                    active: showWifiCoverage,
-                    onClick: handleToggleWifiCoverage,
-                  },
-                ] as const
-              ).map((item) => (
+              {overlayItems.map((item) => (
                 <button
                   key={item.action}
                   type="button"
@@ -2333,7 +2277,7 @@ export function CasaSerraHome({
                   aria-pressed={item.active}
                   onClick={item.onClick}
                   className={`flex min-h-[28px] items-center justify-center gap-1.5 rounded-[9px] px-1 py-1 text-[11px] font-medium ${
-                    item.active ? segmentedActive : segmentedIdle
+                    item.active ? hud.itemActive : hud.item
                   }`}
                 >
                   <span
@@ -2420,7 +2364,7 @@ export function CasaSerraHome({
           </button>
           <Link
             href="/express"
-            className={`rounded-full px-3 py-1.5 text-[11.5px] font-medium ${primaryCtaClass}`}
+            className={`rounded-full px-3 py-1.5 text-[11.5px] font-medium ${hud.cta}`}
           >
             上传平面图
           </Link>
@@ -2445,7 +2389,7 @@ export function CasaSerraHome({
         />
         {!inStage4LightingZone ? (
           <div
-            className={`pointer-events-auto flex max-w-[92vw] items-center gap-2 rounded-full px-3.5 py-2 text-[12px] ${floatingGlass}`}
+            className={`pointer-events-auto flex max-w-[92vw] items-center gap-2 rounded-full px-3.5 py-2 text-[12px] ${hud.veil}`}
           >
             <span className={`shrink-0 font-medium tabular-nums ${accentText}`}>
               {currentLayer.code} · {currentLayer.shortLabel}
@@ -2454,7 +2398,7 @@ export function CasaSerraHome({
             <button
               type="button"
               onClick={handleToggleAutoPlay}
-              className={`ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${primaryCtaClass}`}
+              className={`ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${hud.cta}`}
             >
               {isAutoPlaying ? <Pause className="size-2.5" /> : <Play className="size-2.5" />}
               <span>{isAutoPlaying ? '暂停' : '演进'}</span>
@@ -2462,7 +2406,7 @@ export function CasaSerraHome({
           </div>
         ) : (
           <div
-            className={`pointer-events-auto flex w-full max-w-[366px] flex-col gap-2 rounded-2xl px-2.5 py-2 ${floatingGlass}`}
+            className={`pointer-events-auto flex w-full max-w-[366px] flex-col gap-2 rounded-2xl px-2.5 py-2 ${hud.veil}`}
           >
             {isVilla && (
               <VillaMobileEvolutionBar
@@ -2483,7 +2427,7 @@ export function CasaSerraHome({
               <div
                 role="tablist"
                 aria-label="移动端空间控制分类"
-                className={`${isVilla ? 'grid w-full grid-cols-7' : 'inline-flex items-center'} ${segmentedSubtrack}`}
+                className={`${isVilla ? 'grid w-full grid-cols-7' : 'inline-flex items-center'} ${hud.group}`}
               >
                 {(isVilla
                   ? ([
@@ -2512,7 +2456,7 @@ export function CasaSerraHome({
                       aria-selected={active}
                       onClick={() => setMobileConsoleTab(tab.id)}
                       className={`min-h-[28px] ${isVilla ? 'px-1' : 'px-2'} pt-0.5 pb-1.5 text-[11.5px] font-medium whitespace-nowrap ${
-                        active ? segmentedActive : segmentedIdle
+                        active ? hud.itemActive : hud.item
                       }`}
                     >
                       {tab.label}
@@ -2525,7 +2469,7 @@ export function CasaSerraHome({
                   type="button"
                   data-action="open-proposal-drawer"
                   onClick={() => setProposalOpen(true)}
-                  className={`inline-flex min-h-[26px] shrink-0 items-center gap-0.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${primaryCtaClass}`}
+                  className={`inline-flex min-h-[26px] shrink-0 items-center gap-0.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${hud.cta}`}
                 >
                   <span>方案</span>
                   <ArrowRight className="size-3" />
@@ -2552,14 +2496,8 @@ export function CasaSerraHome({
                       data-mobile-script-btn={script.id}
                       aria-pressed={active}
                       onClick={() => handlePreviewAutomationScript(script)}
-                      className={`fm-hud-item flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[11px] font-medium ${
-                        active
-                          ? isDarkChrome
-                            ? 'fm-hud-item fm-hud-item-dark fm-hud-active-dark'
-                            : 'fm-hud-item fm-hud-item-light fm-hud-active-light'
-                          : isDarkChrome
-                            ? 'fm-hud-item fm-hud-item-dark'
-                            : 'fm-hud-item fm-hud-item-light'
+                      className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[11px] font-medium ${
+                        active ? hud.itemActive : hud.item
                       }`}
                     >
                       {isVilla ? script.title : script.shortTitle}
@@ -2580,7 +2518,7 @@ export function CasaSerraHome({
                       aria-pressed={active}
                       onClick={() => handleSelectTimeOfDay(t.id)}
                       className={`flex min-h-[28px] items-center justify-center rounded-xl px-1.5 py-1 text-[11px] font-medium ${
-                        active ? segmentedActive : segmentedIdle
+                        active ? hud.itemActive : hud.item
                       }`}
                     >
                       {t.label}
@@ -2601,7 +2539,7 @@ export function CasaSerraHome({
                       aria-pressed={active}
                       onClick={() => handleSelectWeather(w.id)}
                       className={`flex min-h-[28px] items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-medium tabular-nums ${
-                        active ? segmentedActive : segmentedIdle
+                        active ? hud.itemActive : hud.item
                       }`}
                     >
                       <span>{w.label}</span>
@@ -2614,38 +2552,14 @@ export function CasaSerraHome({
 
             {mobileConsoleTab === 'overlay' && (
               <div className="grid grid-cols-3 gap-1">
-                {(
-                  [
-                    {
-                      label: '透视墙',
-                      active: translucentWalls,
-                      onClick: handleToggleTranslucentWalls,
-                    },
-                    {
-                      label: '地暖',
-                      active: showFloorHeatingXray,
-                      onClick: handleToggleFloorHeatingXray,
-                    },
-                    {
-                      label: 'Wi-Fi',
-                      active: showWifiCoverage,
-                      onClick: handleToggleWifiCoverage,
-                    },
-                  ] as const
-                ).map((item) => (
+                {overlayItems.map((item) => (
                   <button
                     key={item.label}
                     type="button"
                     aria-pressed={item.active}
                     onClick={item.onClick}
-                    className={`fm-hud-item flex min-h-[28px] items-center justify-center gap-1.5 rounded-xl px-1 py-1 text-[11px] font-medium ${
-                      item.active
-                        ? isDarkChrome
-                          ? 'fm-hud-item fm-hud-item-dark fm-hud-active-dark'
-                          : 'fm-hud-item fm-hud-item-light fm-hud-active-light'
-                        : isDarkChrome
-                          ? 'fm-hud-item fm-hud-item-dark'
-                          : 'fm-hud-item fm-hud-item-light'
+                    className={`flex min-h-[28px] items-center justify-center gap-1.5 rounded-xl px-1 py-1 text-[11px] font-medium ${
+                      item.active ? hud.itemActive : hud.item
                     }`}
                   >
                     <span
@@ -2672,7 +2586,7 @@ export function CasaSerraHome({
                       aria-pressed={active}
                       onClick={() => handleSelectCinemaCamera(preset.id)}
                       className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[10.5px] font-medium whitespace-nowrap ${
-                        active ? segmentedActive : segmentedIdle
+                        active ? hud.itemActive : hud.item
                       }`}
                     >
                       {preset.label}
@@ -2687,7 +2601,7 @@ export function CasaSerraHome({
                 onCommand={handleVillaCommand}
                 accent={accentText}
                 idle={textSecondary}
-                track={segmentedSubtrack}
+                track={hud.group}
                 isDarkChrome={isDarkChrome}
               />
             )}
