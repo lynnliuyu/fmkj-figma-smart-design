@@ -34,7 +34,13 @@ const DESKTOP_UA =
 
 // 桌面客户端 UA 下可登录访问的工作台页面
 const GATED = [
-  { name: '项目列表', path: '/projects', expect: ['项目工作台'] },
+  {
+    name: '项目列表',
+    path: '/projects',
+    expect: ['项目工作台'],
+    minText: 100,
+    selectors: ['a[href="/projects/new"]'],
+  },
   { name: '项目详情', path: PID ? `/projects/${PID}` : null },
   { name: '点位图', path: PID ? `/projects/${PID}/point-map` : null },
   {
@@ -65,7 +71,13 @@ const GATED = [
   },
   { name: '产品库', path: '/products' },
   { name: '智能家居', path: '/smart-home', minText: 60 },
-  { name: '报价中心', path: '/quotes' },
+  {
+    name: '报价中心',
+    path: '/quotes',
+    expect: ['项目工作台'],
+    minText: 100,
+    selectors: ['a[href="/projects/new"]'],
+  },
 ]
 
 // 普通网页浏览器拦截面（应返回 HTTP 200 + 桌面端引导页，绝不渲染侧栏/业务数据或跳转到 /login）
