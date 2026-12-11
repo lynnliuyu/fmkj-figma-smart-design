@@ -4,15 +4,17 @@ import { appAuth } from '@/lib/app-auth'
 import { isBusinessRejection, withPrepaidAi } from '@/lib/credit-charge'
 import { getPayloadClient } from '@/lib/payload'
 import { STYLE_TEMPLATES } from '@/lib/style-templates'
-import { getPluginFlags } from '@/plugins/state'
 import {
   STYLE_TRANSFER_COST,
   StyleTransferError,
   generateStyledFloorPlan,
   styleTransferConfigured,
 } from '@/plugins/ai-copilot/style-transfer'
+import { getPluginFlags } from '@/plugins/state'
 
 export const maxDuration = 300
+
+const fail = (error: string, status: number) => NextResponse.json({ ok: false, error }, { status })
 
 export async function GET() {
   const user = await appAuth.getCurrentUser()
@@ -33,15 +35,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const user = await appAuth.getCurrentUser()
   if (!user) return NextResponse.json({ ok: false, error: '请先登录' }, { status: 401 })
-  const flags = await getPluginFlags(user.id)
-  if (!flags['ai-copilot'])
-    return NextResponse.json({ ok: false, error: 'AI 能力已关闭' }, { status: 404 })
-  if (!styleTransferConfigured()) {
-    return NextResponse.json(
-      { ok: false, error: '服务器尚未配置 AI_APIKEY_FAN_KEY' },
-      { status: 503 },
-    )
-  }
+  if (!(await getPluginFlags(user.id))['ai-copilot']) return fail('AI 能力已关闭', 404)
+  if (!styleTransferConfigured()) return fail('服务器尚未配置 AI_APIKEY_FAN_KEY', 503)
 
   const body = (await request.json().catch(() => null)) as {
     sourceImage?: unknown
@@ -51,18 +46,13 @@ export async function POST(request: Request) {
   const sourceImage = typeof body?.sourceImage === 'string' ? body.sourceImage : ''
   const styleId = typeof body?.styleId === 'string' ? body.styleId : ''
   const note = typeof body?.note === 'string' ? body.note : ''
-  if (!sourceImage) return NextResponse.json({ ok: false, error: '请上传户型图' }, { status: 400 })
-  if (!styleId) return NextResponse.json({ ok: false, error: '请选择风格模板' }, { status: 400 })
+  if (!sourceImage) return fail('请上传户型图', 400)
+  if (!styleId) return fail('请选择风格模板', 400)
 
-  const payload = await getPayloadClient()
   try {
     const { result: image, balance } = await withPrepaidAi(
-      payload,
-      {
-        user: user.id,
-        delta: -STYLE_TRANSFER_COST,
-        reason: 'AI 户型图风格化 · 风格模板',
-      },
+      await getPayloadClient(),
+      { user: user.id, delta: -STYLE_TRANSFER_COST, reason: 'AI 户型图风格化 · 风格模板' },
       () => generateStyledFloorPlan({ sourceImage, styleId, note, userId: user.id }),
     )
     return NextResponse.json({ ok: true, ...image, cost: STYLE_TRANSFER_COST, balance })
@@ -72,9 +62,6 @@ export async function POST(request: Request) {
       : error instanceof StyleTransferError
         ? 400
         : 500
-    return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : '风格化失败' },
-      { status },
-    )
+    return fail(error instanceof Error ? error.message : '风格化失败', status)
   }
 }

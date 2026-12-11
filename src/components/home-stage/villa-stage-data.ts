@@ -108,6 +108,18 @@ const PRECOOL: Twin3dDeviceCommand = {
   targetTempC: 21,
 }
 
+const VILLA_CMD_MAP: Record<string, Twin3dDeviceCommand> = {
+  open: GARAGE_OPEN,
+  close: GARAGE_CLOSE,
+  charge: CHARGE_ON,
+  stopCharge: VILLA_CHARGE_OFF,
+  arrive: { type: 'vehicle.arrive', id: PRIMARY_VEHICLE },
+  depart: { type: 'vehicle.depart', id: PRIMARY_VEHICLE },
+  away: { type: 'scene', sceneId: 'away' },
+  preheat: PREHEAT,
+  precool: PRECOOL,
+}
+
 export const VILLA_QUICK_CONTROLS = [
   {
     label: '车库门',
@@ -134,138 +146,37 @@ export const VILLA_QUICK_CONTROLS = [
 
 export const VILLA_CHARGING_SCRIPT_ID = 'villa-ev-charging'
 
-export const VILLA_AUTOMATION_SCRIPTS: readonly AutomationScriptSpec[] = [
-  {
-    id: 'villa-arrive',
-    code: '01',
-    title: '车辆回家 · 迎宾联动',
-    shortTitle: '车辆回家',
-    tag: '迎宾联动',
-    trigger: '车辆抵达车库入口',
-    actions: ['开启车库门', '车辆入库并联动全屋欢迎', '车辆停稳后闭门'],
-    devices: ['分段车库门', '1 号车位车辆', '门锁', '全屋灯光'],
-    focusRoomId: 'villa_garage',
-    previewLabel: '预览欢迎回家',
-    steps: [
-      {
-        id: 'open-garage',
-        label: '车库门升起',
-        detail: '5.89 米分段车库门开启。',
-        commands: [GARAGE_OPEN],
-        durationMs: 1800,
-      },
-      {
-        id: 'arrive',
-        label: '入库 · 撤防亮灯',
-        detail: '车灯亮起，车辆驶入。车库内门解锁，全屋撤防，客餐厅灯光亮起。',
-        commands: [{ type: 'vehicle.arrive', id: PRIMARY_VEHICLE }],
-        durationMs: 4600,
-      },
-      {
-        id: 'close-garage',
-        label: '停稳 · 车库闭门',
-        detail: '车辆回到车位，引擎执行车库门防夹闭合。',
-        commands: [GARAGE_CLOSE],
-        durationMs: 1800,
-      },
-    ],
-  },
-  {
-    id: VILLA_CHARGING_SCRIPT_ID,
-    code: '02',
-    title: '车位快充 · 11kW 能量流',
-    shortTitle: '11kW 快充',
-    tag: '车位快充',
-    trigger: '1 号车位启动充电',
-    actions: ['开启 11kW 充电', '安全停充并归零'],
-    devices: ['1 号车位壁挂充电桩'],
-    focusRoomId: 'villa_garage',
-    previewLabel: '预览车位快充',
-    steps: [
-      {
-        id: 'charge',
-        label: '11kW · 充电中',
-        detail: '充电桩点亮能量流，实时功率增加 11kW。',
-        commands: [CHARGE_ON],
-        durationMs: 6500,
-      },
-      {
-        id: 'stop-charge',
-        label: '安全停充 · 0kW',
-        detail: '能量流关闭，充电桩功率归零。',
-        commands: [VILLA_CHARGE_OFF],
-        durationMs: 1500,
-      },
-    ],
-  },
-  {
-    id: 'villa-depart',
-    code: '03',
-    title: '车辆离家 · 一键布防',
-    shortTitle: '车辆离家',
-    tag: '一键布防',
-    trigger: '发出车辆离家指令',
-    actions: ['自动停充并开门驶离', '闭合车库门', '全屋布防'],
-    devices: ['车辆', '充电桩', '车库门', '全屋安防'],
-    focusRoomId: 'villa_garage',
-    previewLabel: '预览离家布防',
-    steps: [
-      {
-        id: 'depart',
-        label: '自动停充 · 开门出库',
-        detail: '充电功率归零，车库门升起后车辆驶出。',
-        commands: [{ type: 'vehicle.depart', id: PRIMARY_VEHICLE }],
-        durationMs: 5600,
-      },
-      {
-        id: 'close-garage',
-        label: '出库完毕 · 车库闭门',
-        detail: '车辆驶离门洞，车库门开始闭合。',
-        commands: [GARAGE_CLOSE],
-        durationMs: 2000,
-      },
-      {
-        id: 'arm',
-        label: '离家布防 · 摄像头巡检',
-        detail: '关灯、关帘、落锁，开启摄像头扇形巡检。',
-        commands: [{ type: 'scene', sceneId: 'away' }],
-        durationMs: 1800,
-      },
-    ],
-  },
-  {
-    id: 'villa-precondition',
-    code: '04',
-    title: '远程备车 · 闭门预温',
-    shortTitle: '远程备车',
-    tag: '闭门预温',
-    trigger: '离家前远程备车，车库门须完全闭合',
-    actions: ['闭合车库门', '预热座舱', '预冷座舱'],
-    devices: ['车库门', '1 号车位座舱空调'],
-    focusRoomId: 'villa_garage',
-    previewLabel: '预览闭门备车',
-    steps: [
-      {
-        id: 'close-garage',
-        label: '闭门准备 · 0%',
-        detail: '等待车库门闭合，由引擎检查实际开度。',
-        commands: [GARAGE_CLOSE],
-        durationMs: 3200,
-      },
-      {
-        id: 'preheat',
-        label: '暖琥珀 · 座舱预热',
-        detail: '门保持 0% 开度，预热至 26°C。',
-        commands: [PREHEAT],
-        durationMs: 2600,
-      },
-      {
-        id: 'precool',
-        label: '冰青气流 · 座舱预冷',
-        detail: '门保持 0% 开度，切换预冷至 21°C。',
-        commands: [PRECOOL],
-        durationMs: 2200,
-      },
-    ],
-  },
-]
+export const VILLA_AUTOMATION_SCRIPTS: readonly AutomationScriptSpec[] = `
+villa-arrive|01|车辆回家 · 迎宾联动|车辆回家|迎宾联动|车辆抵达车库入口|开启车库门;车辆入库并联动全屋欢迎;车辆停稳后闭门|分段车库门;1 号车位车辆;门锁;全屋灯光|预览欢迎回家|open-garage:车库门升起:5.89 米分段车库门开启。:open:1800;arrive:入库 · 撤防亮灯:车灯亮起，车辆驶入。车库内门解锁，全屋撤防，客餐厅灯光亮起。:arrive:4600;close-garage:停稳 · 车库闭门:车辆回到车位，引擎执行车库门防夹闭合。:close:1800
+${VILLA_CHARGING_SCRIPT_ID}|02|车位快充 · 11kW 能量流|11kW 快充|车位快充|1 号车位启动充电|开启 11kW 充电;安全停充并归零|1 号车位壁挂充电桩|预览车位快充|charge:11kW · 充电中:充电桩点亮能量流，实时功率增加 11kW。:charge:6500;stop-charge:安全停充 · 0kW:能量流关闭，充电桩功率归零。:stopCharge:1500
+villa-depart|03|车辆离家 · 一键布防|车辆离家|一键布防|发出车辆离家指令|自动停充并开门驶离;闭合车库门;全屋布防|车辆;充电桩;车库门;全屋安防|预览离家布防|depart:自动停充 · 开门出库:充电功率归零，车库门升起后车辆驶出。:depart:5600;close-garage:出库完毕 · 车库闭门:车辆驶离门洞，车库门开始闭合。:close:2000;arm:离家布防 · 摄像头巡检:关灯、关帘、落锁，开启摄像头扇形巡检。:away:1800
+villa-precondition|04|远程备车 · 闭门预温|远程备车|闭门预温|离家前远程备车，车库门须完全闭合|闭合车库门;预热座舱;预冷座舱|车库门;1 号车位座舱空调|预览闭门备车|close-garage:闭门准备 · 0%:等待车库门闭合，由引擎检查实际开度。:close:3200;preheat:暖琥珀 · 座舱预热:门保持 0% 开度，预热至 26°C。:preheat:2600;precool:冰青气流 · 座舱预冷:门保持 0% 开度，切换预冷至 21°C。:precool:2200
+`
+  .trim()
+  .split('\n')
+  .map((row) => {
+    const [id, code, title, shortTitle, tag, trigger, actions, devices, previewLabel, stepsRaw] =
+      row.split('|')
+    return {
+      id,
+      code,
+      title,
+      shortTitle,
+      tag,
+      trigger,
+      actions: actions.split(';'),
+      devices: devices.split(';'),
+      focusRoomId: 'villa_garage',
+      previewLabel,
+      steps: stepsRaw.split(';').map((s) => {
+        const [stepId, label, detail, cmdKey, durationMs] = s.split(':')
+        return {
+          id: stepId,
+          label,
+          detail,
+          commands: [VILLA_CMD_MAP[cmdKey]],
+          durationMs: Number(durationMs),
+        }
+      }),
+    }
+  })

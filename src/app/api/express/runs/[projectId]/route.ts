@@ -1,69 +1,45 @@
-import { rejectCrossOrigin } from '@/lib/same-origin'
-import { appAuth } from '@/lib/app-auth'
+import {
+  failNoStore,
+  jsonNoStore,
+  readJsonObject,
+  requireApiUser,
+} from '@/app/api/_shared/route-helpers'
 import { continueExpressRun, getExpressRunByProject } from '@/lib/express-runner'
 
 export const maxDuration = 300
 
-const NO_STORE = { 'Cache-Control': 'private, no-store' }
+type Params = { params: Promise<{ projectId: string }> }
 
-/**
- * 只读查询指定项目的极速方案进度、规范化底图、点位统计、双身份报价单与 3D 空间结果。
- * 严格校验当前登录用户对项目的读取归属权。
- */
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ projectId: string }> },
-) {
-  const user = await appAuth.getCurrentUser()
-  if (!user) {
-    return Response.json(
-      { ok: false, error: '登录已过期，请重新登录' },
-      { status: 401, headers: NO_STORE },
-    )
-  }
-
+/** 只读查询指定项目的极速方案进度与结果（校验项目归属权） */
+export async function GET(_request: Request, { params }: Params) {
+  const user = await requireApiUser(undefined, { noStore: true })
+  if (user instanceof Response) return user
   const { projectId } = await params
   const res = await getExpressRunByProject({ projectId, user })
-  return Response.json(res.body, { status: res.status, headers: NO_STORE })
+  return jsonNoStore(res.body, res.status)
 }
 
-/**
- * 支持对失败步骤断点重试（`action: 'retry'`）或为已完成的 2D 方案补生 3D 实景（`action: 'generate3d'`）。
- */
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ projectId: string }> },
-) {
-  const crossOrigin = rejectCrossOrigin(request)
-  if (crossOrigin) return crossOrigin
+/** 失败步骤断点重试（retry）或为已完成 2D 方案补生 3D 实景（generate3d） */
+export async function POST(request: Request, { params }: Params) {
+  const user = await requireApiUser(request, { checkOrigin: true, noStore: true })
+  if (user instanceof Response) return user
 
-  const user = await appAuth.getCurrentUser()
-  if (!user) {
-    return Response.json(
-      { ok: false, error: '登录已过期，请重新登录' },
-      { status: 401, headers: NO_STORE },
-    )
-  }
-
-  const body = (await request.json().catch(() => null)) as { action?: unknown } | null
+  const body = await readJsonObject(request)
+  const rawAction = body?.action
   if (
-    body?.action !== undefined &&
-    body.action !== null &&
-    body.action !== 'retry' &&
-    body.action !== 'generate3d'
+    rawAction !== undefined &&
+    rawAction !== null &&
+    rawAction !== 'retry' &&
+    rawAction !== 'generate3d'
   ) {
-    return Response.json(
-      { ok: false, error: '不支持的操作类型，仅支持 retry 或 generate3d' },
-      { status: 400, headers: NO_STORE },
-    )
+    return failNoStore(400, '不支持的操作类型，仅支持 retry 或 generate3d')
   }
-  const action = body?.action === 'generate3d' ? 'generate3d' : 'retry'
   const { projectId } = await params
   const res = await continueExpressRun({
     projectId,
     user,
-    action,
+    action: rawAction === 'generate3d' ? 'generate3d' : 'retry',
     mediaAuthorization: request.headers.get('authorization') ?? undefined,
   })
-  return Response.json(res.body, { status: res.status, headers: NO_STORE })
+  return jsonNoStore(res.body, res.status)
 }

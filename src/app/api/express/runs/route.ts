@@ -1,10 +1,13 @@
-import { rejectCrossOrigin } from '@/lib/same-origin'
-import { appAuth } from '@/lib/app-auth'
+import {
+  failNoStore,
+  jsonNoStore,
+  optionalTrimmedString,
+  readJsonObject,
+  requireApiUser,
+} from '@/app/api/_shared/route-helpers'
 import { createAndRunExpressPlan, type ExpressImageInput } from '@/lib/express-runner'
 
 export const maxDuration = 300
-
-const NO_STORE = { 'Cache-Control': 'private, no-store' }
 
 function parseMaybeJson<T>(raw: FormDataEntryValue | null): T | undefined {
   if (typeof raw !== 'string' || !raw.trim()) return undefined
@@ -15,22 +18,14 @@ function parseMaybeJson<T>(raw: FormDataEntryValue | null): T | undefined {
   }
 }
 
-/**
- * 发起网页极速全自动出方案任务：
- * - 允许已登录的普通网页浏览器调用（不设桌面客户端限制），但必须已登录并校验同源 CSRF；
- * - 支持 `multipart/form-data` 上传文件，也支持 `application/json`（`imageBase64` 或站内有权访问的 `mediaId`）。
- */
+/** 发起网页极速全自动出方案任务（支持 multipart/form-data 与 application/json） */
 export async function POST(request: Request) {
-  const crossOrigin = rejectCrossOrigin(request)
-  if (crossOrigin) return crossOrigin
-
-  const user = await appAuth.getCurrentUser()
-  if (!user) {
-    return Response.json(
-      { ok: false, error: '请先登录后再使用极速出方案' },
-      { status: 401, headers: NO_STORE },
-    )
-  }
+  const user = await requireApiUser(request, {
+    checkOrigin: true,
+    noStore: true,
+    unauthorizedMessage: '请先登录后再使用极速出方案',
+  })
+  if (user instanceof Response) return user
 
   const contentType = (request.headers.get('content-type') || '').toLowerCase()
   let role: unknown
@@ -44,12 +39,7 @@ export async function POST(request: Request) {
 
   if (contentType.includes('multipart/form-data')) {
     const form = await request.formData().catch(() => null)
-    if (!form) {
-      return Response.json(
-        { ok: false, error: '表单数据解析失败' },
-        { status: 400, headers: NO_STORE },
-      )
-    }
+    if (!form) return failNoStore(400, '表单数据解析失败')
     role = form.get('role')
     preset = form.get('preset')
     const rawSubs = form.get('subsystems')
@@ -65,7 +55,7 @@ export async function POST(request: Request) {
     needAnswers = parseMaybeJson(form.get('needAnswers'))
 
     const file = form.get('file')
-    const mediaIdRaw = form.get('mediaId')
+    const mediaId = optionalTrimmedString(form.get('mediaId'))
     if (file instanceof File && file.size > 0) {
       image = {
         kind: 'buffer',
@@ -73,46 +63,30 @@ export async function POST(request: Request) {
         mimeType: file.type || 'image/png',
         fileName: file.name,
       }
-    } else if (typeof mediaIdRaw === 'string' && mediaIdRaw.trim()) {
-      image = { kind: 'media', mediaId: mediaIdRaw.trim() }
+    } else if (mediaId) {
+      image = { kind: 'media', mediaId }
     }
   } else {
-    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
-    if (!body) {
-      return Response.json(
-        { ok: false, error: '请求体 JSON 格式不正确' },
-        { status: 400, headers: NO_STORE },
-      )
-    }
-    role = body.role
-    preset = body.preset
-    subsystems = body.subsystems
+    const body = await readJsonObject(request)
+    if (!body) return failNoStore(400, '请求体 JSON 格式不正确')
+    ;({ role, preset, subsystems, platform, needAnswers } = body)
     include3d = body.include3d === true || body.include3d === 'true'
     projectName = typeof body.projectName === 'string' ? body.projectName : undefined
-    platform = body.platform
-    needAnswers = body.needAnswers
 
-    if (typeof body.imageBase64 === 'string' && body.imageBase64.trim()) {
-      const mimeType =
-        typeof body.mimeType === 'string' && body.mimeType.trim()
-          ? body.mimeType.trim()
-          : 'image/png'
+    const base64 = optionalTrimmedString(body.imageBase64)
+    const mediaId = optionalTrimmedString(body.mediaId)
+    if (base64) {
       image = {
         kind: 'buffer',
-        buffer: Buffer.from(body.imageBase64.trim(), 'base64'),
-        mimeType,
+        buffer: Buffer.from(base64, 'base64'),
+        mimeType: optionalTrimmedString(body.mimeType) ?? 'image/png',
       }
-    } else if (typeof body.mediaId === 'string' && body.mediaId.trim()) {
-      image = { kind: 'media', mediaId: body.mediaId.trim() }
+    } else if (mediaId) {
+      image = { kind: 'media', mediaId }
     }
   }
 
-  if (!image) {
-    return Response.json(
-      { ok: false, error: '请先上传户型图或提供有效图纸 ID' },
-      { status: 400, headers: NO_STORE },
-    )
-  }
+  if (!image) return failNoStore(400, '请先上传户型图或提供有效图纸 ID')
 
   const res = await createAndRunExpressPlan({
     user,
@@ -126,5 +100,5 @@ export async function POST(request: Request) {
     image,
     mediaAuthorization: request.headers.get('authorization') ?? undefined,
   })
-  return Response.json(res.body, { status: res.status, headers: NO_STORE })
+  return jsonNoStore(res.body, res.status)
 }

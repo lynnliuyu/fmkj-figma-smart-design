@@ -72,11 +72,13 @@ export function ProjectAutomationPlayer({
   const pendingSceneRef = useRef<Twin3dSceneId | null>(null)
   const orchestratorRef = useRef<StandardAutoDemoOrchestrator | null>(null)
 
-  const carHomeScripts = useMemo(() => scripts.filter(isCarHomeAutomationScript), [scripts])
-  const standardScripts = useMemo(
-    () => scripts.filter((script) => !isCarHomeAutomationScript(script)),
-    [scripts],
-  )
+  const { carHomeScripts, standardScripts } = useMemo(() => {
+    const car: ProjectAutomationScript[] = []
+    const std: ProjectAutomationScript[] = []
+    for (const s of scripts) (isCarHomeAutomationScript(s) ? car : std).push(s)
+    return { carHomeScripts: car, standardScripts: std }
+  }, [scripts])
+
   const autoDemoSteps = useMemo(
     () => buildStandardAutoDemoSteps({ scripts, hasGarage }),
     [scripts, hasGarage],
@@ -99,27 +101,23 @@ export function ProjectAutomationPlayer({
           setScene(sceneId)
         },
         sendCommands,
-        onStateChange: (snapshot) => {
-          setAutoDemo(snapshot)
-        },
+        onStateChange: setAutoDemo,
       },
     })
     orchestratorRef.current = orchestrator
     setAutoDemo(orchestrator.getSnapshot())
     return () => {
       orchestrator.dispose()
-      if (orchestratorRef.current === orchestrator) {
-        orchestratorRef.current = null
-      }
+      if (orchestratorRef.current === orchestrator) orchestratorRef.current = null
     }
   }, [autoDemoSteps, sendCommands, setScene, setViewMode])
 
   useEffect(() => {
     if (!ready) return
     if (pendingSceneRef.current) {
-      const queuedScene = pendingSceneRef.current
+      const queued = pendingSceneRef.current
       pendingSceneRef.current = null
-      setScene(queuedScene)
+      setScene(queued)
     }
     orchestratorRef.current?.notifyReady()
   }, [ready, setScene])
@@ -128,9 +126,7 @@ export function ProjectAutomationPlayer({
     if (!ready || !step || !playback) return
     const sendTimer = window.setTimeout(() => sendCommands(step.commands), 0)
     const advanceTimer = window.setTimeout(() => {
-      setPlayback((current) =>
-        current === playback ? { ...current, index: current.index + 1 } : current,
-      )
+      setPlayback((cur) => (cur === playback ? { ...cur, index: cur.index + 1 } : cur))
     }, STEP_INTERVAL_MS)
     return () => {
       window.clearTimeout(sendTimer)
@@ -138,16 +134,10 @@ export function ProjectAutomationPlayer({
     }
   }, [playback, ready, sendCommands, step])
 
-  const handleToggleAutoDemo = useCallback(() => {
+  const runAutoDemo = useCallback((action: 'toggle' | 'replay') => {
     setPlayback(undefined)
     pendingSceneRef.current = null
-    orchestratorRef.current?.toggle()
-  }, [])
-
-  const handleReplayAutoDemo = useCallback(() => {
-    setPlayback(undefined)
-    pendingSceneRef.current = null
-    orchestratorRef.current?.replay()
+    orchestratorRef.current?.[action]()
   }, [])
 
   const handleSelectScene = useCallback(
@@ -173,16 +163,14 @@ export function ProjectAutomationPlayer({
   }, [])
 
   const isAutoPlaying = autoDemo.status === 'playing' || autoDemo.status === 'waiting_3d'
-  const isAutoPaused = autoDemo.status === 'paused'
   const showAutoDemoMeta = autoDemo.status !== 'idle'
   const autoDemoButtonLabel = isAutoPlaying
     ? '暂停演示'
-    : isAutoPaused
+    : autoDemo.status === 'paused'
       ? '继续演示'
       : autoDemo.status === 'done'
         ? '重播演示'
         : '自动演示'
-
   const autoDemoStatusText =
     autoDemo.status === 'waiting_3d'
       ? '等待 3D 就绪…'
@@ -191,6 +179,31 @@ export function ProjectAutomationPlayer({
         : autoDemo.currentStep
           ? `${String(autoDemo.stepIndex + 1).padStart(2, '0')}/${String(autoDemo.totalSteps).padStart(2, '0')} · ${autoDemo.currentStep.label}`
           : ''
+
+  const renderScriptRow = (
+    list: ProjectAutomationScript[],
+    btnClass: string,
+    slot?: string,
+    heading?: React.ReactNode,
+  ) =>
+    list.length > 0 && (
+      <div data-slot={slot} className="space-y-1.5">
+        {heading}
+        <div className="flex flex-wrap gap-2">
+          {list.map((script) => (
+            <button
+              key={script.id}
+              type="button"
+              aria-pressed={playback?.script.id === script.id}
+              onClick={() => handlePlayScript(script)}
+              className={btnClass}
+            >
+              {script.title}
+            </button>
+          ))}
+        </div>
+      </div>
+    )
 
   return (
     <section
@@ -202,7 +215,6 @@ export function ProjectAutomationPlayer({
       data-readonly={readOnly ? 'true' : 'false'}
       className="shrink-0 border-t border-[#DFC293]/25 bg-[#141311] text-[#F4F1EA]"
     >
-      {/* 全平台 3D 生成标准轻奢控制条：一键自动演示（激光扫描 + 场景轮播）+ 5 套标准全屋场景 + 自动化剧本 */}
       <div
         data-slot="project-standard-scenes-bar"
         className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4"
@@ -213,7 +225,7 @@ export function ProjectAutomationPlayer({
               type="button"
               data-action="standard-autoplay"
               aria-pressed={isAutoPlaying}
-              onClick={handleToggleAutoDemo}
+              onClick={() => runAutoDemo('toggle')}
               className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E4BE81] ${
                 isAutoPlaying
                   ? 'border border-[#E4BE81]/55 bg-[#E4BE81]/18 text-[#F5E5CA] hover:bg-[#E4BE81]/28'
@@ -235,7 +247,7 @@ export function ProjectAutomationPlayer({
                 data-action="standard-autoplay-replay"
                 aria-label="重播自动演示"
                 title="从 2D→3D 激光扫描重播"
-                onClick={handleReplayAutoDemo}
+                onClick={() => runAutoDemo('replay')}
                 className="inline-flex size-[30px] items-center justify-center rounded-full border border-white/15 bg-white/[0.05] text-[#DFD7C8] transition-colors hover:border-[#DFC293]/45 hover:text-[#F4F1EA]"
               >
                 <RotateCcw aria-hidden="true" className="size-3" />
@@ -290,7 +302,6 @@ export function ProjectAutomationPlayer({
               <span className="truncate">{autoDemoStatusText}</span>
             </span>
           )}
-
           {hasGarage && (
             <span
               data-slot="project-car-home-badge"
@@ -300,13 +311,11 @@ export function ProjectAutomationPlayer({
               <span>人·车·家</span>
             </span>
           )}
-
           {readOnly && (
             <span className="inline-flex items-center rounded-full border border-white/14 bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-[#D0C7B5]">
               只读预览
             </span>
           )}
-
           {scripts.length > 0 && (
             <button
               type="button"
@@ -334,49 +343,23 @@ export function ProjectAutomationPlayer({
           id={panelId}
           className="grid max-h-[min(240px,35dvh)] gap-3 overflow-auto border-t border-white/10 px-3 py-3 sm:px-4"
         >
-          {carHomeScripts.length > 0 && (
-            <div data-slot="project-car-home-scripts" className="space-y-1.5">
-              <p className="flex items-center gap-1.5 text-[11px] font-medium text-[#E4BE81]">
-                <Car aria-hidden="true" className="size-3.5" />
-                <span>人·车·家联动剧本</span>
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {carHomeScripts.map((script) => (
-                  <button
-                    key={script.id}
-                    type="button"
-                    aria-pressed={playback?.script.id === script.id}
-                    onClick={() => handlePlayScript(script)}
-                    className="rounded-full border border-[#DFC293]/45 bg-[#DFC293]/10 px-3 py-1 text-xs font-medium text-[#F5E5CA] hover:bg-[#DFC293]/20 aria-pressed:bg-[#E4BE81] aria-pressed:text-[#1A140E]"
-                  >
-                    {script.title}
-                  </button>
-                ))}
-              </div>
-            </div>
+          {renderScriptRow(
+            carHomeScripts,
+            'rounded-full border border-[#DFC293]/45 bg-[#DFC293]/10 px-3 py-1 text-xs font-medium text-[#F5E5CA] hover:bg-[#DFC293]/20 aria-pressed:bg-[#E4BE81] aria-pressed:text-[#1A140E]',
+            'project-car-home-scripts',
+            <p className="flex items-center gap-1.5 text-[11px] font-medium text-[#E4BE81]">
+              <Car aria-hidden="true" className="size-3.5" />
+              <span>人·车·家联动剧本</span>
+            </p>,
           )}
-
-          {standardScripts.length > 0 && (
-            <div className="space-y-1.5">
-              {carHomeScripts.length > 0 && (
-                <p className="text-[11px] font-medium text-[#C8BEA8]">全屋自动化剧本</p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {standardScripts.map((script) => (
-                  <button
-                    key={script.id}
-                    type="button"
-                    aria-pressed={playback?.script.id === script.id}
-                    onClick={() => handlePlayScript(script)}
-                    className="rounded-full border border-[#bd985a]/40 px-3 py-1 text-xs text-[#F4F1EA] hover:bg-white/10 aria-pressed:bg-[#e4be81] aria-pressed:text-[#201811]"
-                  >
-                    {script.title}
-                  </button>
-                ))}
-              </div>
-            </div>
+          {renderScriptRow(
+            standardScripts,
+            'rounded-full border border-[#bd985a]/40 px-3 py-1 text-xs text-[#F4F1EA] hover:bg-white/10 aria-pressed:bg-[#e4be81] aria-pressed:text-[#201811]',
+            undefined,
+            carHomeScripts.length > 0 ? (
+              <p className="text-[11px] font-medium text-[#C8BEA8]">全屋自动化剧本</p>
+            ) : null,
           )}
-
           {playback && (
             <>
               <p className="sr-only" aria-live="polite">

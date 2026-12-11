@@ -13,30 +13,16 @@ import {
   Undo2,
 } from 'lucide-react'
 
-import { Button } from '@astryxdesign/core/Button'
-import { IconButton } from '@astryxdesign/core/IconButton'
 import { Banner } from '@astryxdesign/core/Banner'
+import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
+import { IconButton } from '@astryxdesign/core/IconButton'
 import { isSupportedCadFile } from '@/lib/cad-formats'
 import { registerLeaveGuard } from '@/lib/leave-guard'
 import { cn } from '@/lib/utils'
 
-/**
- * CAD 编辑预览（issue #178）。
- *
- * 上游：https://github.com/mlightcad/cad-viewer（MIT）。这里只用 MIT 的
- * `@mlightcad/cad-simple-viewer` DXF 链路：
- * - 文件在浏览器本地解析/渲染，**不上传**；
- * - 字体/模板/worker 全部同源自托管（/cad-data、/workers）；
- * - DWG 暂不支持：上游 DWG 解析依赖 libredwg（GPL-3.0）或商业授权解析器，
- *   本项目不引入 GPL 代码。DWG 入口会明确提示并拒绝。
- *
- * 这个组件只做「打开 → 查看/图层 → 几何编辑 → 保存 DXF 副本 → 重开」，
- * 不接项目点位图流程，属于隔离预览。
- */
-
+/** CAD 本地 DXF 编辑预览（issue #178）：浏览器本地解析与渲染，不上传，字体/worker 全同源；DWG 暂不启用。 */
 type ViewerModule = typeof import('@mlightcad/cad-simple-viewer')
-
 type CadState = {
   status: 'idle' | 'loading' | 'ready' | 'error'
   fileName: string | null
@@ -48,8 +34,7 @@ type CadState = {
 const CAD_DATA_BASE = '/cad-data/'
 const SAMPLE_URL = `${CAD_DATA_BASE}samples/demo-plan.dxf`
 const WORKER_URL = '/workers/mtext-renderer-worker.js'
-
-const initialState: CadState = {
+const INITIAL_STATE: CadState = {
   status: 'idle',
   fileName: null,
   layers: null,
@@ -57,58 +42,70 @@ const initialState: CadState = {
   error: null,
 }
 
+const TOOLBAR_GROUPS = [
+  [
+    { label: '选择', cmd: 'select', Icon: MousePointer2 },
+    { label: '平移', cmd: 'pan', Icon: MousePointer2 },
+    { label: '缩放到范围', cmd: 'zoom\nextents', Icon: Maximize },
+  ],
+  [
+    { label: '移动选中对象', cmd: 'move', Icon: Move, action: 'move' },
+    { label: '删除选中对象', cmd: 'erase', Icon: Eraser, action: 'erase' },
+  ],
+  [
+    { label: '切换画布背景', cmd: 'switchbg', Icon: SunMedium, action: 'switch-bg' },
+    { label: '撤销', cmd: 'undo', Icon: Undo2 },
+    { label: '重做', cmd: 'redo', Icon: Redo2 },
+  ],
+] as const satisfies readonly (readonly {
+  label: string
+  cmd: string
+  Icon: typeof Move
+  action?: string
+}[])[]
+
 export function CadEditor() {
   const hostRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const modRef = useRef<ViewerModule | null>(null)
   const managerRef = useRef<import('@mlightcad/cad-simple-viewer').AcApDocManager | null>(null)
   const dirtyRef = useRef(false)
-  const [state, setState] = useState<CadState>(initialState)
+  const [state, setState] = useState<CadState>(INITIAL_STATE)
   const [initError, setInitError] = useState<string | null>(null)
 
-  const setDirty = useCallback((dirty: boolean) => {
-    dirtyRef.current = dirty
-    setState((s) => ({ ...s, dirty }))
+  const setLoadError = useCallback((e: unknown) => {
+    setState((s) => ({ ...s, status: 'error', error: e instanceof Error ? e.message : String(e) }))
   }, [])
 
-  const syncLayers = useCallback(() => {
-    try {
-      const doc = managerRef.current?.curDocument
-      const layers = doc?.layerService?.getLayerSummaries?.().length ?? null
-      setState((s) => ({ ...s, layers }))
-    } catch {
-      // 图层服务还没准备好时不阻断主流程
+  const openBytes = useCallback(async (fileName: string, bytes: ArrayBuffer) => {
+    const mod = modRef.current
+    const manager = managerRef.current
+    if (!mod || !manager) throw new Error('CAD 引擎还没有就绪')
+    if (!isSupportedCadFile(fileName)) {
+      throw new Error('目前只支持可编辑的 DXF；DWG 解析器涉及 GPL/商业授权，暂不启用')
     }
+    setState((s) => ({ ...s, status: 'loading', error: null }))
+    const ok = await manager.openDocument(fileName, bytes, {
+      mode: mod.AcEdOpenMode.Write,
+      openViewMode: mod.AcApOpenViewMode.Extents,
+    })
+    if (!ok) throw new Error('文件解析失败：请确认是有效的 DXF')
+    try {
+      if (mod.readLayoutBackgroundColor(manager.curDocument.database, true) !== 0xffffff) {
+        manager.sendStringToExecute('switchbg')
+      }
+    } catch {
+      // 背景切换失败不影响打开
+    }
+    let layers: number | null = null
+    try {
+      layers = manager.curDocument?.layerService?.getLayerSummaries?.().length ?? null
+    } catch {
+      // 图层服务未就绪时不阻断
+    }
+    dirtyRef.current = false
+    setState({ status: 'ready', fileName, layers, dirty: false, error: null })
   }, [])
-
-  const openBytes = useCallback(
-    async (fileName: string, bytes: ArrayBuffer) => {
-      const mod = modRef.current
-      const manager = managerRef.current
-      if (!mod || !manager) throw new Error('CAD 引擎还没有就绪')
-      if (!isSupportedCadFile(fileName)) {
-        throw new Error('目前只支持可编辑的 DXF；DWG 解析器涉及 GPL/商业授权，暂不启用')
-      }
-      setState((s) => ({ ...s, status: 'loading', error: null }))
-      const ok = await manager.openDocument(fileName, bytes, {
-        mode: mod.AcEdOpenMode.Write,
-        // Write 模式默认恢复图纸保存视图；样例没有保存视图，显式缩放到范围。
-        openViewMode: mod.AcApOpenViewMode.Extents,
-      })
-      if (!ok) throw new Error('文件解析失败：请确认是有效的 DXF')
-      // 模型空间默认黑底；切换到白底（与页面/打印一致）。已白底时不再切换。
-      try {
-        const bg = mod.readLayoutBackgroundColor(manager.curDocument.database, true)
-        if (bg !== 0xffffff) manager.sendStringToExecute('switchbg')
-      } catch {
-        // 背景切换失败不影响打开
-      }
-      setState((s) => ({ ...s, status: 'ready', fileName, error: null, dirty: false }))
-      dirtyRef.current = false
-      syncLayers()
-    },
-    [syncLayers],
-  )
 
   const loadSample = useCallback(async () => {
     try {
@@ -116,15 +113,10 @@ export function CadEditor() {
       if (!res.ok) throw new Error(`样例加载失败（HTTP ${res.status}）`)
       await openBytes('demo-plan.dxf', await res.arrayBuffer())
     } catch (e) {
-      setState((s) => ({
-        ...s,
-        status: 'error',
-        error: e instanceof Error ? e.message : String(e),
-      }))
+      setLoadError(e)
     }
-  }, [openBytes])
+  }, [openBytes, setLoadError])
 
-  // 初始化引擎（客户端动态 import；worker/字体均同源）
   useEffect(() => {
     let cancelled = false
     const host = hostRef.current
@@ -136,8 +128,7 @@ export function CadEditor() {
         modRef.current = mod
         mod.AcApI18n.setCurrentLocale('zh')
         mod.acedApplyUiTheme('light', host)
-        const existing = mod.AcApDocManager.tryGetInstance()
-        if (existing) await existing.destroy()
+        await mod.AcApDocManager.tryGetInstance()?.destroy()
         const manager = mod.AcApDocManager.createInstance({
           container: host,
           autoResize: true,
@@ -148,23 +139,16 @@ export function CadEditor() {
         })
         if (!manager) throw new Error('CAD 引擎初始化失败')
         managerRef.current = manager
-        // 仅开发/测试环境暴露引擎句柄，便于 e2e 断言实体数量；生产构建不挂。
         if (process.env.NODE_ENV !== 'production') {
           ;(window as unknown as { __cad?: unknown }).__cad = { manager, module: mod }
         }
         setState((s) => ({ ...s, status: 'idle' }))
-
-        // 编辑提交事件：用于未保存提示（不依赖具体命令实现）
         mod.eventBus.on('session-db-edit-committed', () => {
           dirtyRef.current = true
           setState((s) => ({ ...s, dirty: true }))
         })
         mod.eventBus.on('failed-to-open-file', (e: { errorMessage?: string }) => {
-          setState((s) => ({
-            ...s,
-            status: 'error',
-            error: e?.errorMessage || '文件解析失败',
-          }))
+          setState((s) => ({ ...s, status: 'error', error: e?.errorMessage || '文件解析失败' }))
         })
       } catch (e) {
         if (!cancelled) setInitError(e instanceof Error ? e.message : String(e))
@@ -178,7 +162,6 @@ export function CadEditor() {
     }
   }, [])
 
-  // 未保存提示：关页/刷新 + 站内跳转守卫
   useEffect(() => {
     if (!state.dirty) return
     const warn = (e: BeforeUnloadEvent) => {
@@ -193,28 +176,12 @@ export function CadEditor() {
     }
   }, [state.dirty])
 
-  const runCommand = (command: string) => {
-    managerRef.current?.sendStringToExecute(command)
-  }
-
   const saveDxf = () => {
     const mod = modRef.current
     if (!mod || !managerRef.current?.curDocument) return
     new mod.AcApDxfConvertor().convert()
-    setDirty(false)
-  }
-
-  const onPickFile = async (file: File | undefined) => {
-    if (!file) return
-    try {
-      await openBytes(file.name, await file.arrayBuffer())
-    } catch (e) {
-      setState((s) => ({
-        ...s,
-        status: 'error',
-        error: e instanceof Error ? e.message : String(e),
-      }))
-    }
+    dirtyRef.current = false
+    setState((s) => ({ ...s, dirty: false }))
   }
 
   return (
@@ -224,7 +191,6 @@ export function CadEditor() {
         title="预览版 · 图纸只在浏览器本地处理"
         description="不会上传到服务器，也不会外发。支持 DXF 的打开、图层、几何编辑与保存副本；DWG 因上游解析器许可证（GPL-3.0 / 商业授权）暂未启用。"
       />
-
       {initError ? (
         <Banner status="error" title="CAD 引擎加载失败" description={initError} />
       ) : null}
@@ -257,43 +223,33 @@ export function CadEditor() {
             className="hidden"
             data-slot="cad-file-input"
             onChange={(e) => {
-              void onPickFile(e.target.files?.[0])
+              const file = e.target.files?.[0]
+              if (file)
+                void file
+                  .arrayBuffer()
+                  .then((buf) => openBytes(file.name, buf))
+                  .catch(setLoadError)
               e.currentTarget.value = ''
             }}
           />
-
-          <span className="mx-1 h-5 w-px bg-border" aria-hidden />
-
-          <IconButton label="选择" icon={<MousePointer2 />} onClick={() => runCommand('select')} />
-          <IconButton label="平移" icon={<MousePointer2 />} onClick={() => runCommand('pan')} />
-          <IconButton
-            label="缩放到范围"
-            icon={<Maximize />}
-            onClick={() => runCommand('zoom\nextents')}
-          />
-          <span className="mx-1 h-5 w-px bg-border" aria-hidden />
-          <IconButton
-            label="移动选中对象"
-            icon={<Move />}
-            onClick={() => runCommand('move')}
-            data-action="move"
-          />
-          <IconButton
-            label="删除选中对象"
-            icon={<Eraser />}
-            onClick={() => runCommand('erase')}
-            data-action="erase"
-          />
-          <span className="mx-1 h-5 w-px bg-border" aria-hidden />
-          <IconButton
-            label="切换画布背景"
-            icon={<SunMedium />}
-            onClick={() => runCommand('switchbg')}
-            data-action="switch-bg"
-          />
-          <IconButton label="撤销" icon={<Undo2 />} onClick={() => runCommand('undo')} />
-          <IconButton label="重做" icon={<Redo2 />} onClick={() => runCommand('redo')} />
-
+          {TOOLBAR_GROUPS.map((group, gi) => (
+            <div key={gi} className="contents">
+              <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+              {group.map((item) => {
+                const { label, cmd, Icon } = item
+                const action = 'action' in item ? item.action : undefined
+                return (
+                  <IconButton
+                    key={label}
+                    label={label}
+                    icon={<Icon />}
+                    onClick={() => managerRef.current?.sendStringToExecute(cmd)}
+                    {...(action ? { 'data-action': action } : {})}
+                  />
+                )
+              })}
+            </div>
+          ))}
           <div className="ml-auto flex items-center gap-1.5">
             <Button
               size="sm"

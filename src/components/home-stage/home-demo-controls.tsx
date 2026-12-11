@@ -20,8 +20,8 @@ import {
   type StandardTwin3dSceneSpec,
 } from '@/lib/twin3d-standard-scenes'
 
+import type { HomeChrome } from './home-hud-tokens'
 import type { AutomationScriptSpec } from './proposal-catalog'
-import { resolveHomeHudTokens } from './home-hud-tokens'
 import { HERO_MORPH_STAGES, type HeroMorphStageMeta } from './stage-data'
 import {
   HOME_DEMOS,
@@ -43,20 +43,16 @@ const STANDARD_SCENE_ICONS: Record<StandardTwin3dSceneIconKey, typeof Home> = {
 export function HomeDemoSwitcher({
   selected,
   onSelect,
-  track,
-  active,
-  idle,
+  chrome,
 }: {
   selected: HomeDemoId
   onSelect: (id: HomeDemoId) => void
-  track: string
-  active: string
-  idle: string
+  chrome: HomeChrome
 }) {
   return (
     <nav
       aria-label="旗舰示例切换"
-      className={`pointer-events-auto grid grid-cols-2 justify-items-center gap-1 lg:grid-cols-1 lg:justify-items-start ${track}`}
+      className={`pointer-events-auto grid grid-cols-2 justify-items-center gap-1 lg:grid-cols-1 lg:justify-items-start ${chrome.hud.group}`}
     >
       {HOME_DEMOS.map(({ id, label }) => (
         <button
@@ -66,7 +62,7 @@ export function HomeDemoSwitcher({
           aria-pressed={id === selected}
           onClick={() => onSelect(id)}
           className={`px-1.5 pt-1 pb-2 text-[12.5px] font-medium tracking-[0.02em] whitespace-nowrap ${
-            id === selected ? active : idle
+            id === selected ? chrome.hud.itemActive : chrome.hud.item
           }`}
         >
           {label}
@@ -79,20 +75,17 @@ export function HomeDemoSwitcher({
 export function VillaScriptList({
   selected,
   onSelect,
-  accent,
-  border,
-  isDarkChrome = true,
+  chrome,
 }: {
   selected: string | null
   onSelect: (script: AutomationScriptSpec) => void
-  accent: string
-  border: string
-  isDarkChrome?: boolean
+  chrome: HomeChrome
 }) {
-  const hud = resolveHomeHudTokens(isDarkChrome)
   return (
-    <section className={`pointer-events-auto mt-3.5 border-t pt-3 ${border}`}>
-      <h2 className={`text-[11px] font-medium tracking-[0.04em] ${accent}`}>人·车·家剧本</h2>
+    <section className={`pointer-events-auto mt-3.5 border-t pt-3 ${chrome.hairlineBorder}`}>
+      <h2 className={`text-[11px] font-medium tracking-[0.04em] ${chrome.accentText}`}>
+        人·车·家剧本
+      </h2>
       <ul className="mt-2 space-y-1">
         {VILLA_AUTOMATION_SCRIPTS.map((script, index) => {
           const Icon = VILLA_SCRIPT_ICONS[index] ?? Home
@@ -105,7 +98,7 @@ export function VillaScriptList({
                 aria-pressed={active}
                 onClick={() => onSelect(script)}
                 className={`fm-hud-item-start flex min-h-[30px] w-full items-center gap-2 px-1.5 pb-1 text-left text-[12px] font-medium whitespace-nowrap ${
-                  active ? hud.itemActive : hud.item
+                  active ? chrome.hud.itemActive : chrome.hud.item
                 }`}
               >
                 <Icon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -122,17 +115,66 @@ export function VillaScriptList({
 export function VillaStandardScenes({
   selectedSceneId,
   onSelectScene,
-  isDarkChrome,
-  textSecondary,
-  accentDotBg,
+  chrome,
+  mobile = false,
 }: {
   selectedSceneId: Twin3dSceneId | null
   onSelectScene: (scene: StandardTwin3dSceneSpec) => void
-  isDarkChrome: boolean
-  textSecondary: string
-  accentDotBg: string
+  chrome: HomeChrome
+  mobile?: boolean
 }) {
-  const hud = resolveHomeHudTokens(isDarkChrome)
+  const { hud, textSecondary, accentDotBg } = chrome
+  const grid = (
+    <div
+      role="group"
+      aria-label={mobile ? '移动端全屋标准场景切换' : '全屋标准场景切换'}
+      className={mobile ? 'grid grid-cols-3 gap-1' : 'mt-1.5 grid grid-cols-2 gap-1'}
+    >
+      {STANDARD_TWIN3D_SCENES.map((scene, index) => {
+        const Icon = STANDARD_SCENE_ICONS[scene.iconKey]
+        const active = selectedSceneId === scene.sceneId
+        const spanTwo = index === STANDARD_TWIN3D_SCENES.length - 1 ? 'col-span-2' : ''
+        return (
+          <button
+            key={scene.id}
+            type="button"
+            {...(mobile
+              ? { 'data-mobile-standard-scene-btn': scene.sceneId }
+              : { 'data-standard-scene-btn': scene.sceneId })}
+            aria-pressed={active}
+            onClick={() => onSelectScene(scene)}
+            className={`${
+              mobile
+                ? 'flex min-h-[28px] items-center justify-center px-1.5 pt-1 pb-1.5 text-[11.5px] font-medium whitespace-nowrap'
+                : 'fm-hud-item-start flex min-h-[28px] items-center justify-between gap-1 px-1.5 pt-1 pb-1.5 text-[11.5px] font-medium'
+            } ${spanTwo} ${active ? hud.itemActive : hud.item}`}
+          >
+            {mobile ? (
+              scene.label
+            ) : (
+              <>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Icon
+                    aria-hidden="true"
+                    className={`size-3 shrink-0 ${active ? 'opacity-100' : 'opacity-70'}`}
+                  />
+                  <span className="truncate">{scene.label}</span>
+                </span>
+                {active && (
+                  <span
+                    className={`inline-flex size-1.5 shrink-0 rounded-full ${accentDotBg}`}
+                    aria-hidden="true"
+                  />
+                )}
+              </>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+
+  if (mobile) return grid
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
@@ -141,73 +183,7 @@ export function VillaStandardScenes({
         </span>
         <span className={`text-[10px] tracking-[0.02em] ${textSecondary}`}>5 套标准</span>
       </div>
-      <div role="group" aria-label="全屋标准场景切换" className="mt-1.5 grid grid-cols-2 gap-1">
-        {STANDARD_TWIN3D_SCENES.map((scene, index) => {
-          const Icon = STANDARD_SCENE_ICONS[scene.iconKey]
-          const active = selectedSceneId === scene.sceneId
-          const spanFull = index === STANDARD_TWIN3D_SCENES.length - 1
-          return (
-            <button
-              key={scene.id}
-              type="button"
-              data-standard-scene-btn={scene.sceneId}
-              aria-pressed={active}
-              onClick={() => onSelectScene(scene)}
-              className={`fm-hud-item-start flex min-h-[28px] items-center justify-between gap-1 px-1.5 pt-1 pb-1.5 text-[11.5px] font-medium ${
-                spanFull ? 'col-span-2' : ''
-              } ${active ? hud.itemActive : hud.item}`}
-            >
-              <span className="flex min-w-0 items-center gap-1.5">
-                <Icon
-                  aria-hidden="true"
-                  className={`size-3 shrink-0 ${active ? 'opacity-100' : 'opacity-70'}`}
-                />
-                <span className="truncate">{scene.label}</span>
-              </span>
-              {active && (
-                <span
-                  className={`inline-flex size-1.5 shrink-0 rounded-full ${accentDotBg}`}
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-export function VillaMobileStandardScenes({
-  selectedSceneId,
-  onSelectScene,
-  isDarkChrome,
-}: {
-  selectedSceneId: Twin3dSceneId | null
-  onSelectScene: (scene: StandardTwin3dSceneSpec) => void
-  isDarkChrome: boolean
-}) {
-  const hud = resolveHomeHudTokens(isDarkChrome)
-  return (
-    <div role="group" aria-label="移动端全屋标准场景切换" className="grid grid-cols-3 gap-1">
-      {STANDARD_TWIN3D_SCENES.map((scene, index) => {
-        const active = selectedSceneId === scene.sceneId
-        const spanTwo = index === STANDARD_TWIN3D_SCENES.length - 1
-        return (
-          <button
-            key={scene.id}
-            type="button"
-            data-mobile-standard-scene-btn={scene.sceneId}
-            aria-pressed={active}
-            onClick={() => onSelectScene(scene)}
-            className={`flex min-h-[28px] items-center justify-center px-1.5 pt-1 pb-1.5 text-[11.5px] font-medium whitespace-nowrap ${
-              spanTwo ? 'col-span-2' : ''
-            } ${active ? hud.itemActive : hud.item}`}
-          >
-            {scene.label}
-          </button>
-        )
-      })}
+      {grid}
     </div>
   )
 }
@@ -217,10 +193,7 @@ export function VillaMobileEvolutionBar({
   isAutoPlaying,
   showReplayIcon,
   autoPlayLabel,
-  isDarkChrome,
-  hairlineBorder,
-  textSecondary,
-  accentText,
+  chrome,
   onJumpStage,
   onToggleAutoPlay,
   onOpenProposal,
@@ -229,15 +202,12 @@ export function VillaMobileEvolutionBar({
   isAutoPlaying: boolean
   showReplayIcon: boolean
   autoPlayLabel: string
-  isDarkChrome: boolean
-  hairlineBorder: string
-  textSecondary: string
-  accentText: string
+  chrome: HomeChrome
   onJumpStage: (anchorProgress: number) => void
   onToggleAutoPlay: () => void
   onOpenProposal: () => void
 }) {
-  const hud = resolveHomeHudTokens(isDarkChrome)
+  const { hud, isDarkChrome, hairlineBorder, textSecondary, accentText } = chrome
   return (
     <div className={`flex items-center justify-between gap-2 border-b pb-1.5 ${hairlineBorder}`}>
       <nav aria-label="移动端空间演进阶段" className="flex items-center gap-0.5">
@@ -293,24 +263,18 @@ export function VillaMobileEvolutionBar({
 
 export function VillaQuickControls({
   onCommand,
-  accent,
-  idle,
-  track,
+  chrome,
   compact = false,
-  isDarkChrome = true,
 }: {
   onCommand: (command: Twin3dDeviceCommand) => void
-  accent: string
-  idle: string
-  track: string
+  chrome: HomeChrome
   compact?: boolean
-  isDarkChrome?: boolean
 }) {
-  const hud = resolveHomeHudTokens(isDarkChrome)
+  const { hud, accentText, textSecondary } = chrome
   return (
     <section aria-label="人·车·家快捷控制">
       {!compact && (
-        <h2 className={`mb-1.5 text-[10.5px] font-medium tracking-[0.04em] ${accent}`}>
+        <h2 className={`mb-1.5 text-[10.5px] font-medium tracking-[0.04em] ${accentText}`}>
           人·车·家快捷控制
         </h2>
       )}
@@ -320,13 +284,15 @@ export function VillaQuickControls({
             key={label}
             aria-label={label}
             className={
-              compact ? `grid gap-0.5 ${track}` : 'flex items-center justify-between gap-1'
+              compact ? `grid gap-0.5 ${hud.group}` : 'flex items-center justify-between gap-1'
             }
           >
-            {!compact && <p className={`text-[11px] whitespace-nowrap ${idle}`}>{label}</p>}
+            {!compact && (
+              <p className={`text-[11px] whitespace-nowrap ${textSecondary}`}>{label}</p>
+            )}
             <fieldset
               aria-label={label}
-              className={`min-w-0 grid grid-cols-2 ${compact ? 'gap-0.5' : `gap-0.5 ${track}`}`}
+              className={`min-w-0 grid grid-cols-2 ${compact ? 'gap-0.5' : `gap-0.5 ${hud.group}`}`}
             >
               {actions.map((action) => (
                 <button
