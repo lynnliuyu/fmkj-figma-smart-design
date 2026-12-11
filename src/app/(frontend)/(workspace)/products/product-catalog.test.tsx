@@ -75,7 +75,18 @@ import type { CatalogProduct } from '@/lib/cached-data'
 import { getCatalog } from '@/lib/cached-data'
 import PublicCatalogPage from '@/app/(frontend)/catalog/page'
 
-import { ProductCatalog, ProductGalleryView, ProductListView } from './product-catalog'
+import {
+  DEFAULT_PRODUCT_CARD_SIZE,
+  PRODUCT_CARD_SIZE_STORAGE_KEY,
+  ProductCardSizeToggle,
+  resetProductCardSizeForTest,
+} from './product-card-size'
+import {
+  PRODUCT_GALLERY_GRID_CLASSES,
+  ProductCatalog,
+  ProductGalleryView,
+  ProductListView,
+} from './product-catalog'
 
 const SAMPLE_PRODUCTS: CatalogProduct[] = [
   {
@@ -132,6 +143,8 @@ beforeEach(() => {
   document.body.append(host)
   root = createRoot(host)
   setActiveRightPanelMock.mockReset()
+  localStorage.clear()
+  resetProductCardSizeForTest()
   document.addEventListener('click', preventAnchorNavigation)
 })
 
@@ -312,5 +325,140 @@ describe('ProductCatalog & /catalog jd.com 直达按钮', () => {
     vi.mocked(getCatalog).mockResolvedValueOnce(SAMPLE_PRODUCTS)
     const publicHtml = renderToStaticMarkup(await PublicCatalogPage())
     assertZeroLeaks(publicHtml)
+  })
+})
+
+describe('ProductCatalog 卡片尺寸切换（小 / 中 / 大，默认小卡）与待查价护栏 (#469)', () => {
+  const PENDING_PRICE_PRODUCT: CatalogProduct = {
+    ...SAMPLE_PRODUCTS[1]!,
+    id: 'prod-pending-3',
+    name: '智能毫米波雷达传感器 Pro',
+    sku: 'RADAR-PRO-03',
+    price: 0,
+    marketPrice: null,
+  }
+
+  it('无本地存储与 SSR 首屏默认渲染「小」(sm) 高密度网格，并保留待查价不退化为 ¥0.00', () => {
+    const ssrHtml = renderToStaticMarkup(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(ProductCardSizeToggle, { view: 'gallery' }),
+        React.createElement(ProductCatalog, {
+          products: [...SAMPLE_PRODUCTS, PENDING_PRICE_PRODUCT],
+          view: 'gallery',
+          showStatus: false,
+          canEdit: false,
+        }),
+      ),
+    )
+
+    expect(ssrHtml).toContain(`data-card-size="${DEFAULT_PRODUCT_CARD_SIZE}"`)
+    expect(ssrHtml).toContain('xl:grid-cols-6')
+    expect(ssrHtml).toContain('待查价')
+    expect(ssrHtml).not.toContain('¥0')
+    expect(ssrHtml).not.toContain('¥0.00')
+  })
+
+  it('点击 小 / 中 / 大 实时切换网格密度与 aria-pressed，持久化至 localStorage 且抽屉交互零破坏', () => {
+    act(() => {
+      root.render(
+        React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(ProductCardSizeToggle, { view: 'gallery' }),
+          React.createElement(ProductCatalog, {
+            products: [...SAMPLE_PRODUCTS, PENDING_PRICE_PRODUCT],
+            view: 'gallery',
+            showStatus: false,
+            canEdit: false,
+          }),
+        ),
+      )
+    })
+
+    const toggle = host.querySelector('[data-slot="product-card-size-toggle"]')!
+    const smBtn = toggle.querySelector<HTMLButtonElement>('button[data-card-size="sm"]')!
+    const mdBtn = toggle.querySelector<HTMLButtonElement>('button[data-card-size="md"]')!
+    const lgBtn = toggle.querySelector<HTMLButtonElement>('button[data-card-size="lg"]')!
+    const grid = () => host.querySelector<HTMLUListElement>('ul[data-slot="product-gallery-grid"]')!
+
+    // 默认小卡（绝不挂接旧 .product-gallery-grid 避免 styles.css 未分层 4 列覆盖）
+    expect(smBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(mdBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(lgBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(grid().getAttribute('data-card-size')).toBe('sm')
+    expect(grid().className).not.toContain('product-gallery-grid')
+    expect(grid().className).toContain(PRODUCT_GALLERY_GRID_CLASSES.sm)
+
+    // 切「中」
+    act(() => mdBtn.click())
+    expect(mdBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(smBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(grid().getAttribute('data-card-size')).toBe('md')
+    expect(grid().className).toContain(PRODUCT_GALLERY_GRID_CLASSES.md)
+    expect(localStorage.getItem(PRODUCT_CARD_SIZE_STORAGE_KEY)).toBe('md')
+
+    // 切「大」
+    act(() => lgBtn.click())
+    expect(lgBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(grid().getAttribute('data-card-size')).toBe('lg')
+    expect(grid().className).toContain(PRODUCT_GALLERY_GRID_CLASSES.lg)
+    expect(localStorage.getItem(PRODUCT_CARD_SIZE_STORAGE_KEY)).toBe('lg')
+    expect(grid().textContent).toContain('待查价')
+    expect(grid().textContent).not.toContain('¥0')
+
+    // 任意尺寸点击卡片都能正常打开详情抽屉
+    const openBtn = grid().querySelector<HTMLButtonElement>(
+      '[data-slot="product-gallery-card"] button',
+    )!
+    act(() => openBtn.click())
+    expect(host.querySelector('[data-testid="mock-detail-drawer"]')?.textContent).toBe(
+      'Aqara 智能墙壁开关 H1',
+    )
+
+    // 重新挂载时自动从 localStorage 恢复 'lg'
+    act(() => root.unmount())
+    resetProductCardSizeForTest()
+    root = createRoot(host)
+    act(() => {
+      root.render(
+        React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(ProductCardSizeToggle, { view: 'gallery' }),
+          React.createElement(ProductCatalog, {
+            products: SAMPLE_PRODUCTS,
+            view: 'gallery',
+            showStatus: false,
+            canEdit: false,
+          }),
+        ),
+      )
+    })
+    expect(grid().getAttribute('data-card-size')).toBe('lg')
+  })
+
+  it('列表视图自动隐藏卡片尺寸控件且列表渲染零破坏', () => {
+    act(() => {
+      root.render(
+        React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(ProductCardSizeToggle, { view: 'list' }),
+          React.createElement(ProductCatalog, {
+            products: [...SAMPLE_PRODUCTS, PENDING_PRICE_PRODUCT],
+            view: 'list',
+            showStatus: false,
+            canEdit: false,
+          }),
+        ),
+      )
+    })
+
+    expect(host.querySelector('[data-slot="product-card-size-toggle"]')).toBeNull()
+    expect(host.querySelectorAll('[data-slot="product-list-row"]')).toHaveLength(3)
+    expect(host.textContent).toContain('待查价')
+    expect(host.textContent).not.toContain('¥0')
   })
 })
