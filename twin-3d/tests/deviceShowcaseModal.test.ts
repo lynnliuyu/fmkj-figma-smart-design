@@ -285,9 +285,9 @@ describe('DeviceShowcaseModal state resolution & 3D studio stage lifecycle (#437
     const cssPath = path.resolve(process.cwd(), 'src/viewer/deviceShowcase.css');
     const css = fs.readFileSync(cssPath, 'utf8');
 
-    // Apple Liquid Glass frosted optics & specular rim highlight
-    expect(css).toContain('backdrop-filter: blur(26px) saturate(185%)');
-    expect(css).toContain('-webkit-backdrop-filter: blur(26px) saturate(185%)');
+    // Apple Liquid Glass frosted optics & specular rim highlight (#459 lightweight GPU blur)
+    expect(css).toContain('backdrop-filter: blur(14px) saturate(165%)');
+    expect(css).toContain('-webkit-backdrop-filter: blur(14px) saturate(165%)');
     expect(css).toContain('.dsm-card::before');
     expect(css).toContain('mask-composite: exclude');
     expect(css).toContain('-webkit-mask-composite: xor');

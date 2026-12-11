@@ -275,6 +275,10 @@ function applyVehicleGroupOpacity(
 
   carModel.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData?.isShadowProxy === true) {
+      obj.castShadow = opacity > 0.35;
+      return;
+    }
     if (Array.isArray(obj.material)) {
       obj.material = obj.material.map((m) => applyOne(m));
     } else if (obj.material) {
@@ -2012,6 +2016,10 @@ export function buildThreeFloorPlan(
           const owned = child.userData?.ownedMaterials as THREE.Material[] | undefined;
           if (owned) {
             for (const m of owned) m.dispose();
+          }
+          const shadowProxy = child.userData?.shadowProxyMesh as THREE.Mesh | undefined;
+          if (shadowProxy?.geometry) {
+            shadowProxy.geometry.dispose();
           }
         }
       }
