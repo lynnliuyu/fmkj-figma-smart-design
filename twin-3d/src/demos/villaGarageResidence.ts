@@ -476,18 +476,18 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     {
       id: 'car_bay_1',
       assetId: 'car_sedan',
-      label: '1号位新能源轿跑 · 珍珠哑白',
+      label: '1号位特斯拉 Model 3 · 珍珠哑白',
       roomId: 'villa_garage',
-      size: { width: 1920, depth: 4820, height: 1440 },
+      size: { width: 2050, depth: 4720, height: 1440 },
       params: { bodyColor: '#e4e0d8', chargePortSide: 'left' },
       placement: { mode: 'world', position: [2050, 15950], rotationDeg: 180 },
     },
     {
       id: 'car_bay_2',
       assetId: 'car_sedan',
-      label: '2号位新能源轿跑 · 深钛灰',
+      label: '2号位特斯拉 Model 3 · 深钛灰',
       roomId: 'villa_garage',
-      size: { width: 1920, depth: 4820, height: 1440 },
+      size: { width: 2050, depth: 4720, height: 1440 },
       params: { bodyColor: '#4c5059', chargePortSide: 'right' },
       placement: { mode: 'world', position: [5150, 15950], rotationDeg: 180 },
     },
@@ -611,10 +611,19 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     },
     {
       id: 'terrace_plant_nw',
-      assetId: 'potted_plant',
-      label: '露台橄榄绿植',
+      assetId: 'courtyard_tree',
+      label: '露台庭院景观乔木',
       roomId: 'villa_terrace',
-      placement: { mode: 'world', position: [8150, 850], rotationDeg: 0 },
+      size: { width: 1200, depth: 1200, height: 2650 },
+      placement: { mode: 'world', position: [8250, 780], rotationDeg: 0 },
+    },
+    {
+      id: 'terrace_lounger',
+      assetId: 'patio_lounge_chair',
+      label: '露台 LC4 休闲躺椅',
+      roomId: 'villa_terrace',
+      size: { width: 660, depth: 1840, height: 850 },
+      placement: { mode: 'world', position: [8500, 2920], rotationDeg: 0 },
     },
 
     // =========================================================================
@@ -844,10 +853,10 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     },
     {
       id: 'mbath_vanity',
-      assetId: 'bathroom_vanity',
-      label: '主卫双镜岩板浴室柜',
+      assetId: 'double_vanity',
+      label: '主卫双盆双镜岩板浴室柜',
       roomId: 'villa_master_bath',
-      size: { width: 1200, depth: 500, height: 830 },
+      size: { width: 1500, depth: 560, height: 1850 },
       placement: {
         mode: 'wall_attach',
         wallId: 'W_GARAGE_N',
@@ -932,10 +941,10 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     // =========================================================================
     {
       id: 'master_bed',
-      assetId: 'bed_double',
-      label: '主卧 1.8m 软包大床',
+      assetId: 'bed_master_king',
+      label: '主卧豪华拉扣 King 大床',
       roomId: 'villa_master_bed',
-      size: { width: 1850, depth: 2150, height: 1050 },
+      size: { width: 1950, depth: 2200, height: 1320 },
       placement: {
         mode: 'wall_attach',
         wallId: 'W_EXT_W',
@@ -999,10 +1008,10 @@ export const VILLA_GARAGE_180_PLAN: FloorPlanSpec = {
     },
     {
       id: 'bedn_bed',
-      assetId: 'bed_double',
-      label: '北次卧双人床',
+      assetId: 'bed_guest_minimal',
+      label: '北次卧极简低台双人床',
       roomId: 'villa_bed_north',
-      size: { width: 1650, depth: 2050, height: 980 },
+      size: { width: 1700, depth: 2050, height: 820 },
       placement: {
         mode: 'wall_attach',
         wallId: 'W_EXT_TERRACE_W',

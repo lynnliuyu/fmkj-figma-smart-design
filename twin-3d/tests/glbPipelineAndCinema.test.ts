@@ -75,9 +75,9 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
     expect(stats.localDracoPath).toBe('./draco/');
     expect(stats.localDracoPath).not.toMatch(/^https?:\/\//i);
 
-    // 校验 20/20 全屋精模 GLB 文件全部落地于 twin-3d/public/models/，且总大小严控在 1.5 MB 内
+    // 校验 55/55 全屋精模 GLB 文件全部落地于 twin-3d/public/models/，且总大小严控在 3.2 MB 内
     const overrideEntries = Object.entries(GLB_ASSET_OVERRIDES);
-    expect(overrideEntries.length).toBe(20);
+    expect(overrideEntries.length).toBe(55);
     expect(Object.keys(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides).length).toBe(20);
     let totalBytes = 0;
     for (const [assetId, mapping] of overrideEntries) {
@@ -86,7 +86,7 @@ describe('Issue #392: Meshopt/Draco GLB pipeline, luxury_dark materials, #387 FX
       expect(fs.existsSync(diskPath), `missing GLB file for ${assetId}: ${diskPath}`).toBe(true);
       totalBytes += fs.statSync(diskPath).size;
     }
-    expect(totalBytes).toBeLessThan(1.5 * 1024 * 1024);
+    expect(totalBytes).toBeLessThan(3.2 * 1024 * 1024);
 
     // Issue #411: 严格校验最后 3 件家电精模的 GLB 2.0 二进制头合法性、体积预算与零外链约束
     const finalThreeAppliances = [

@@ -583,7 +583,11 @@ export function deriveSmartHomeState(
   }
 
   const bedItem = compiled.resolvedItems.find(
-    (i) => i.asset.id === 'bed_double' || i.asset.id === 'bed_single'
+    (i) =>
+      i.asset.id === 'bed_double' ||
+      i.asset.id === 'bed_single' ||
+      i.asset.id === 'bed_master_king' ||
+      i.asset.id === 'bed_guest_minimal'
   );
   if (bedItem) {
     lightStrips.push({

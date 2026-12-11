@@ -5781,7 +5781,12 @@ export function createSmartEffectsController(
         segmentName: segGroup.name,
       };
       rig.segments.push({ group: segGroup, wallId: hostWallId, elevMm: item.elevationMm + 45 });
-    } else if (assetId === 'bed_double' || assetId === 'bed_single') {
+    } else if (
+      assetId === 'bed_double' ||
+      assetId === 'bed_single' ||
+      assetId === 'bed_master_king' ||
+      assetId === 'bed_guest_minimal'
+    ) {
       const rig = ensureArchStripRig('strip_bed_headboard', 'bed_headboard', 2800);
       const segGroup = new THREE.Group();
       segGroup.position.set(mm(item.xMm), mm(item.elevationMm), mm(item.yMm));
@@ -5789,7 +5794,9 @@ export function createSmartEffectsController(
 
       // 床体自身已内嵌床头后槽与床架底三边悬浮铝槽灯带，此处严格对齐床体真实尺寸挂载柔光洗墙与床底漫射
       const legHM =
-        assetId === 'bed_double' ? clamp(hM * 0.058, 0.048, 0.066) : clamp(hM * 0.078, 0.062, 0.085);
+        assetId === 'bed_double' || assetId === 'bed_master_king' || assetId === 'bed_guest_minimal'
+          ? clamp(hM * 0.058, 0.048, 0.066)
+          : clamp(hM * 0.078, 0.062, 0.085);
       const headboardDM = clamp(dM * 0.082, 0.125, 0.175);
       const frameDM = dM - headboardDM + 0.016;
       const frameCenterZ = backZ + headboardDM - 0.016 + frameDM * 0.5;
@@ -6514,7 +6521,12 @@ export function createSmartEffectsController(
       addMagneticTrack(tx, ty, 1750, dAxis, 3, floorY);
     } else if (rm.type === 'master_bedroom' || rm.type === 'bedroom') {
       const bed = compiled.resolvedItems.find(
-        (i) => i.spec.roomId === rm.id && (i.asset.id === 'bed_double' || i.asset.id === 'bed_single')
+        (i) =>
+          i.spec.roomId === rm.id &&
+          (i.asset.id === 'bed_double' ||
+            i.asset.id === 'bed_single' ||
+            i.asset.id === 'bed_master_king' ||
+            i.asset.id === 'bed_guest_minimal')
       );
       if (bed) {
         const sinR = Math.sin(bed.rotationRad);

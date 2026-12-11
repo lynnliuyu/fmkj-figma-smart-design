@@ -247,7 +247,8 @@ function buildLightStripShowcaseModel(materials: WhiteModelMaterials): {
 
 function createEvVehicleShowcaseFx(
   modelBox: THREE.Box3,
-  initialSnapshot: DeviceShowcaseSnapshot
+  initialSnapshot: DeviceShowcaseSnapshot,
+  modelHost: THREE.Group
 ): CustomShowcaseFx {
   const root = new THREE.Group();
   root.name = 'showcase_fx_ev_vehicle';
@@ -360,6 +361,24 @@ function createEvVehicleShowcaseFx(
       chargeMat.uniforms.uIntensity.value = (charging || active || replayBoost > 0.02 ? 1.08 : 0) * boostMult;
       for (const m of thermalMats) {
         m.uniforms.uTime.value = elapsedSec;
+      }
+      // 同步真实特斯拉 Model 3 GLB 前后灯发光与重播四轮缓转演出
+      const carModel = modelHost.children[0];
+      if (carModel) {
+        const hlMat = carModel.userData.headlightMaterial as THREE.MeshStandardMaterial | undefined;
+        const tlMat = carModel.userData.taillightMaterial as THREE.MeshStandardMaterial | undefined;
+        if (hlMat) {
+          hlMat.emissiveIntensity = active || replayBoost > 0.02 ? 2.2 * boostMult : 0.28;
+        }
+        if (tlMat) {
+          tlMat.emissiveIntensity = active || replayBoost > 0.02 ? 1.65 * boostMult : 0.24;
+        }
+        const wheels = carModel.userData.wheelMeshes as THREE.Object3D[] | undefined;
+        if (wheels && replayBoost > 0.02) {
+          for (const w of wheels) {
+            w.rotation.x += dtSec * 3.6 * replayBoost;
+          }
+        }
       }
     },
     dispose() {
@@ -1045,7 +1064,7 @@ export class DeviceShowcaseStageController {
 
     // 挂载专属物理语义动效
     if (snapshot.fxKind === 'ev_vehicle') {
-      const fx = createEvVehicleShowcaseFx(localBox, snapshot);
+      const fx = createEvVehicleShowcaseFx(localBox, snapshot, this.modelHost);
       this.fxHost.add(fx.root);
       this.activeCustomFx = fx;
     } else if (snapshot.fxKind === 'ev_charger') {
@@ -1065,7 +1084,7 @@ export class DeviceShowcaseStageController {
       }
     }
 
-    // 复用 glbAdapter 异步热替换真实 GLB 精模（完整保留已挂接的物理语义动效）
+    // 复用 glbAdapter 异步热替换真实 GLB 精模（完整保留已挂接的物理语义动效与单件实例参数）
     const glbMapping = GLB_ASSET_OVERRIDES[assetDef.id];
     if (glbMapping) {
       loadNormalizedGlbAsset(
@@ -1074,7 +1093,7 @@ export class DeviceShowcaseStageController {
         assetDef.pivotY,
         assetDef.pivotZ,
         this.materials,
-        { assetId: assetDef.id }
+        { assetId: assetDef.id, itemParams: snapshot.itemParams }
       )
         .then((glbGroup) => {
           if (this.disposed || token !== this.loadToken) {

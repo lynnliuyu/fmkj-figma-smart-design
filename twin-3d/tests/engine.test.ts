@@ -280,7 +280,9 @@ describe('Architectural White-Model 3D Engine', () => {
         built.syncFixtureLights(homeState.lights, 'night', false);
 
         // 单件配色覆写 + 恢复默认
-        const firstBed = compiled.resolvedItems.find((i) => i.asset.id === 'bed_double');
+        const firstBed = compiled.resolvedItems.find(
+          (i) => i.asset.id === 'bed_double' || i.asset.id === 'bed_master_king'
+        );
         expect(firstBed).toBeDefined();
         built.setItemColorOverride(firstBed!.spec.id, '#a86f58');
         let matchedOverride = false;

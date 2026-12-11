@@ -975,6 +975,40 @@ function addShowcaseBayAlongZ(
 
 export const BEDROOM_STUDY_ASSETS: AssetDefinition[] = [
   {
+    id: 'bed_master_king',
+    nameZh: '豪华拉扣主卧大床',
+    nameEn: 'Master King Tufted Bed',
+    category: 'bedroom',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 2000, depth: 2200, height: 1350 },
+    minSize: { width: 1700, depth: 2000, height: 1000 },
+    maxSize: { width: 2400, depth: 2500, height: 1550 },
+    clearance: { front: 750, left: 600, right: 600 },
+    tags: ['主卧床', '拉扣大床', '豪华双人床', 'king bed', 'master bed', 'tufted bed'],
+    description: '高背拉扣主卧 King 大床（接入外部精模，含程序化软包大床兜底）',
+    build: (ctx) => buildBedModel(ctx, 'double'),
+  },
+
+  {
+    id: 'bed_guest_minimal',
+    nameZh: '极简低台次卧床',
+    nameEn: 'Minimal Low Platform Guest Bed',
+    category: 'bedroom',
+    mountType: 'floor',
+    pivotY: 'bottom',
+    pivotZ: 'back',
+    defaultSize: { width: 1850, depth: 2150, height: 800 },
+    minSize: { width: 1450, depth: 1950, height: 650 },
+    maxSize: { width: 2200, depth: 2400, height: 1050 },
+    clearance: { front: 650, left: 500, right: 500 },
+    tags: ['极简床', '低台床', '次卧床', '客房床', 'minimal bed', 'platform bed', 'guest bed'],
+    description: '极简低台次卧/客房双人床（接入外部精模，含程序化双人床兜底）',
+    build: (ctx) => buildBedModel(ctx, 'double'),
+  },
+
+  {
     id: 'bed_double',
     nameZh: '双人床',
     nameEn: 'Double Bed',
