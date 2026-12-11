@@ -9,6 +9,7 @@ import { isValidTwin3dShell } from '@/lib/twin3d-payload'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
 
 import { refreshContextProject, type AiToolHandler } from './context'
+import { findUserProject, toolError } from './tool-helpers'
 
 function validArgs(args: Record<string, unknown>, allowSheetId = false) {
   return (
@@ -102,28 +103,16 @@ export const projectTwin3dToolHandlers = {
     const projectId = ctx.projectId
     if (!projectId) return noProject
     const payload = await getPayloadClient()
-    const project = await payload
-      .findByID({
-        collection: 'projects',
-        id: projectId,
-        depth: 0,
-        user: ctx.user,
-        overrideAccess: false,
-        select: {
-          name: true,
-          pointMap: true,
-          defaultProducts: true,
-          finalQuote: true,
-          twin3d: true,
-        },
-      })
-      .catch(() => null)
-    if (!project) {
-      return { result: { error: '项目不存在或无权查看' }, summary: '项目不可用' }
-    }
-    if (!isValidTwin3dShell(project.twin3d)) {
-      return { result: { error: '请先生成当前项目的 3D 空间' }, summary: '项目尚未配置 3D' }
-    }
+    const project = await findUserProject(payload, projectId, ctx.user, {
+      name: true,
+      pointMap: true,
+      defaultProducts: true,
+      finalQuote: true,
+      twin3d: true,
+    })
+    if (!project) return toolError('项目不存在或无权查看', '项目不可用')
+    if (!isValidTwin3dShell(project.twin3d))
+      return toolError('请先生成当前项目的 3D 空间', '项目尚未配置 3D')
     const twin = await assembleProjectTwinPayload({
       project: { ...project, id: projectId },
       redactForShare: true,

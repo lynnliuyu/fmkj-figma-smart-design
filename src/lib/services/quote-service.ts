@@ -1,7 +1,5 @@
-import { APIError, ValidationError } from 'payload'
-
 import { relId } from '@/lib/access'
-import { getCatalog, getCompanyInfo, loadCatalog } from '@/lib/cached-data'
+import { getCatalog, getCompanyInfo, loadCatalog, type CatalogProduct } from '@/lib/cached-data'
 import { DEVICE_TYPE_ORDER } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
 import {
@@ -20,7 +18,9 @@ import {
   type PointScope,
 } from '@/lib/point-scopes'
 import { isPositiveQuotePrice, QUOTE_STATUSES, requiresManualQuotePrice } from '@/lib/quotes'
-import type { Media, User } from '@/payload-types'
+import type { User } from '@/payload-types'
+
+import { deleteDocById, finiteNum, serviceFailure, trimText } from './service-helpers'
 
 /**
  * 报价业务规则（网页 Server Action 和小程序接口共用）。
@@ -28,18 +28,12 @@ import type { Media, User } from '@/payload-types'
  */
 
 /** 把保存失败的原因转成可以直接显示给用户的文字。 */
-export function quoteFailure(error: unknown, fallback: string) {
-  if (error instanceof ValidationError) return '有字段未通过校验，请检查后重试'
-  if (error instanceof APIError && error.status < 500) return error.message
-  const code = (error as { status?: number })?.status
-  if (code === 403) return '没有权限修改该报价'
-  if (code === 404) return '报价不存在或已被删除'
-  console.error('[quotes]', fallback, error)
-  return fallback
-}
+export const quoteFailure = (error: unknown, fallback: string) =>
+  serviceFailure('quotes', error, fallback, {
+    forbidden: '没有权限修改该报价',
+    notFound: '报价不存在或已被删除',
+  })
 
-const mediaId = (v: unknown) =>
-  v && typeof v === 'object' ? String((v as Media).id) : typeof v === 'string' ? v : null
 const scopeSuffix = (scope: PointScope) =>
   scope === 'all' ? '' : `（${POINT_SCOPES.find((s) => s.value === scope)!.label}）`
 
@@ -68,6 +62,39 @@ function scopedPoints(
     .filter((cd) => inPointScope(pointDeviceType(cd, byId), scope))
 }
 
+/** 从项目点位图按范围汇总产品并按设备类型顺序排好（生成报价、同步报价、AI 报价工具共用）。 */
+export function summarizePointMapForQuote(
+  pointMap: unknown,
+  defaultProducts: unknown,
+  platform: string | null | undefined,
+  catalog: CatalogProduct[],
+  scope: PointScope,
+) {
+  const byId = new Map(catalog.map((p) => [p.id, p]))
+  const defaults = fillDefaultProducts(parseDefaults(defaultProducts), catalog, platform)
+  const summary = summarizePoints(scopedPoints(pointMap, scope, byId), byId, defaults)
+  const entries = [...summary.products.entries()]
+    .map(([id, row]) => ({ p: byId.get(id)!, row }))
+    .sort(
+      (a, b) =>
+        DEVICE_TYPE_ORDER.indexOf(a.p.deviceType ?? a.row.deviceType) -
+        DEVICE_TYPE_ORDER.indexOf(b.p.deviceType ?? b.row.deviceType),
+    )
+  return { byId, summary, entries }
+}
+
+export const toQuoteItem = (p: CatalogProduct, deviceType: string, quantity: number) => ({
+  product: p.id,
+  deviceType: (p.deviceType ?? deviceType) as never,
+  image: p.image?.id ?? null,
+  name: p.name,
+  shortName: p.shortName ?? null,
+  sku: p.sku,
+  unit: p.unit,
+  price: p.price,
+  quantity,
+})
+
 /**
  * 从项目点位图生成草稿报价：点位指定产品 > 项目默认型号；都没有的点位记为待选型，不计入报价。
  * 单价取产品库当前售价，同时快照设备类型和产品图片。
@@ -93,32 +120,14 @@ export async function createQuoteForProject(
     .catch(() => null)
   if (!project) return { ok: false, error: '项目不存在或已被删除', status: 404 }
 
-  const catalog = await getCatalog()
-  const byId = new Map(catalog.map((p) => [p.id, p]))
-  const defaults = fillDefaultProducts(
-    parseDefaults(project.defaultProducts),
-    catalog,
+  const { summary, entries } = summarizePointMapForQuote(
+    project.pointMap,
+    project.defaultProducts,
     project.platform,
+    await getCatalog(),
+    scope,
   )
-  const summary = summarizePoints(scopedPoints(project.pointMap, scope, byId), byId, defaults)
-  const items = [...summary.products.entries()]
-    .map(([id, row]) => ({ p: byId.get(id)!, row }))
-    .sort(
-      (a, b) =>
-        DEVICE_TYPE_ORDER.indexOf(a.p.deviceType ?? a.row.deviceType) -
-        DEVICE_TYPE_ORDER.indexOf(b.p.deviceType ?? b.row.deviceType),
-    )
-    .map(({ p, row }) => ({
-      product: p.id,
-      deviceType: (p.deviceType ?? row.deviceType) as never,
-      image: p.image?.id ?? null,
-      name: p.name,
-      shortName: p.shortName ?? null,
-      sku: p.sku,
-      unit: p.unit,
-      price: p.price,
-      quantity: row.count,
-    }))
+  const items = entries.map(({ p, row }) => toQuoteItem(p, row.deviceType, row.count))
 
   const company = await getCompanyInfo(relId(project.owner) || user.id)
   const existing = await payload.count({
@@ -178,21 +187,20 @@ export async function syncQuoteWithPointMap(
   const scope: PointScope = isPointScope(explicitScope)
     ? explicitScope
     : inferScopeFromTitle(quote.title)
-  const catalog = await getCatalog()
-  const byId = new Map(catalog.map((p) => [p.id, p]))
-  const defaults = fillDefaultProducts(
-    parseDefaults(project.defaultProducts),
-    catalog,
+  const { byId, summary, entries } = summarizePointMapForQuote(
+    project.pointMap,
+    project.defaultProducts,
     project.platform,
+    await getCatalog(),
+    scope,
   )
-  const summary = summarizePoints(scopedPoints(project.pointMap, scope, byId), byId, defaults)
 
   const storedItems = quote.items ?? []
   const byProductId = new Map<string, (typeof storedItems)[number]>()
   const unmatchedByType = new Map<string, (typeof storedItems)[number] | null>()
   const manualItems: typeof storedItems = []
   for (const row of storedItems) {
-    const pid = mediaId(row.product)
+    const pid = relId(row.product)
     if (pid && requiresManualQuotePrice(byId.get(pid))) {
       manualItems.push(row)
       continue
@@ -214,12 +222,6 @@ export async function syncQuoteWithPointMap(
     )
   }
 
-  const entries = [...summary.products.entries()].map(([id, row]) => ({ p: byId.get(id)!, row }))
-  entries.sort(
-    (a, b) =>
-      DEVICE_TYPE_ORDER.indexOf(a.p.deviceType ?? a.row.deviceType) -
-      DEVICE_TYPE_ORDER.indexOf(b.p.deviceType ?? b.row.deviceType),
-  )
   const nextItems = entries.map(({ p, row }) => {
     const keep =
       byProductId.get(p.id) ??
@@ -227,7 +229,7 @@ export async function syncQuoteWithPointMap(
         ? unmatchedByType.get(row.deviceType)
         : null)
     if (keep) {
-      const keepProductId = mediaId(keep.product)
+      const keepProductId = relId(keep.product)
       const isSameProduct = keepProductId === p.id
       const keepProduct = keepProductId ? byId.get(keepProductId) : undefined
       // 历史报价行手工换过同类型号 B（keepProductId !== p.id）或原绑定产品已从产品库删除
@@ -245,7 +247,7 @@ export async function syncQuoteWithPointMap(
         ...(keep.id ? { id: keep.id } : {}),
         product: keepProductId ?? null,
         deviceType: (keep.deviceType ?? fallbackProduct?.deviceType ?? row.deviceType) as never,
-        image: mediaId(keep.image) ?? fallbackProduct?.image?.id ?? null,
+        image: relId(keep.image) ?? fallbackProduct?.image?.id ?? null,
         name: keepName ?? fallbackProduct?.name ?? (isSameProduct ? p.name : missingCatalogName),
         shortName: keepShortName ?? (fallbackProduct?.shortName?.trim() || null),
         sku: keep.sku ?? fallbackProduct?.sku ?? null,
@@ -254,17 +256,7 @@ export async function syncQuoteWithPointMap(
         quantity: row.count,
       }
     }
-    return {
-      product: p.id,
-      deviceType: (p.deviceType ?? row.deviceType) as never,
-      image: p.image?.id ?? null,
-      name: p.name,
-      shortName: p.shortName ?? null,
-      sku: p.sku,
-      unit: p.unit,
-      price: p.price,
-      quantity: row.count,
-    }
+    return toQuoteItem(p, row.deviceType, row.count)
   })
 
   const baseTitle = (quote.title ?? '报价').replace(/（(全部|不含灯具|仅开关|开关\+灯光)）/g, '')
@@ -303,9 +295,6 @@ export type QuoteInput = {
 }
 export type SaveQuoteResult = { ok: true; total: number } | { ok: false; error: string }
 
-const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : NaN)
-const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
-
 /** 保存报价：逐项校验白名单字段，合计由集合 hook 在服务端重新计算。 */
 export async function saveQuoteInput(
   user: User,
@@ -313,13 +302,13 @@ export async function saveQuoteInput(
   input: QuoteInput,
   options?: { enforceCatalogAccess?: boolean },
 ): Promise<SaveQuoteResult> {
-  const title = text(input?.title, 120)
+  const title = trimText(input?.title, 120)
   if (!title) return { ok: false, error: '请填写报价名称' }
   const status = QUOTE_STATUSES.some((s) => s.value === input?.status)
     ? (input.status as 'draft')
     : null
   if (!status) return { ok: false, error: '报价状态无效' }
-  const discount = num(input?.discount ?? 0)
+  const discount = finiteNum(input?.discount ?? 0)
   if (!(discount >= 0)) return { ok: false, error: '优惠金额需为非负数字' }
   if (!Array.isArray(input?.items) || !Array.isArray(input?.fees))
     return { ok: false, error: '报价数据格式无效' }
@@ -344,15 +333,15 @@ export async function saveQuoteInput(
 
   const items = []
   for (const [i, raw] of input.items.entries()) {
-    const name = text(raw?.name, 200)
-    const price = num(raw?.price)
-    const quantity = num(raw?.quantity)
+    const name = trimText(raw?.name, 200)
+    const price = finiteNum(raw?.price)
+    const quantity = finiteNum(raw?.quantity)
     if (!name) return { ok: false, error: `第 ${i + 1} 行产品缺少名称` }
     if (!(price >= 0) || !(quantity >= 0))
       return { ok: false, error: `第 ${i + 1} 行「${name}」的单价或数量无效` }
     const rowId = typeof raw.id === 'string' && storedRows.has(raw.id) ? raw.id : null
     const before = rowId ? storedRows.get(rowId)! : null
-    const beforeProduct = before ? mediaId(before.product) : null
+    const beforeProduct = before ? relId(before.product) : null
     const productId = typeof raw.product === 'string' && raw.product ? raw.product : null
     const product = productId ? catalog.get(productId) : undefined
     if (productId && !product)
@@ -363,7 +352,7 @@ export async function saveQuoteInput(
       return { ok: false, error: `第 ${i + 1} 行「${name}」请填写大于 0 的单价` }
 
     let deviceType = before?.deviceType ?? null
-    let image = before ? mediaId(before.image) : null
+    let image = before ? relId(before.image) : null
     if (product && productId !== beforeProduct) {
       if (product.status !== 'active' && !manualPrice)
         return { ok: false, error: `「${product.name}」已下架，不能加入报价` }
@@ -379,8 +368,8 @@ export async function saveQuoteInput(
     // 未换型号时显式提交优先，未提交则保留原快照。
     const shortName =
       product && productId !== beforeProduct
-        ? text(product.shortName ?? '', 24) || null
-        : text(raw.shortName, 24) || before?.shortName || null
+        ? trimText(product.shortName ?? '', 24) || null
+        : trimText(raw.shortName, 24) || before?.shortName || null
     items.push({
       ...(rowId ? { id: rowId } : {}),
       product: productId,
@@ -391,16 +380,16 @@ export async function saveQuoteInput(
       sku:
         product && manualPrice
           ? (beforeProduct === productId ? before?.sku : null) || product.sku
-          : text(raw.sku, 100) || null,
-      unit: text(raw.unit, 10) || null,
+          : trimText(raw.sku, 100) || null,
+      unit: trimText(raw.unit, 10) || null,
       price,
       quantity,
     })
   }
   const fees = []
   for (const [i, raw] of input.fees.entries()) {
-    const name = text(raw?.name, 100)
-    const amount = num(raw?.amount)
+    const name = trimText(raw?.name, 100)
+    const amount = finiteNum(raw?.amount)
     if (!name) return { ok: false, error: `第 ${i + 1} 项附加费用缺少名称` }
     if (Number.isNaN(amount)) return { ok: false, error: `附加费用「${name}」的金额无效` }
     fees.push({ name, amount })
@@ -410,7 +399,7 @@ export async function saveQuoteInput(
     const doc = await payload.update({
       collection: 'quotes',
       id,
-      data: { title, status, discount, notes: text(input.notes, 2000) || null, items, fees },
+      data: { title, status, discount, notes: trimText(input.notes, 2000) || null, items, fees },
       user,
       overrideAccess: false,
       depth: 0,
@@ -423,22 +412,10 @@ export async function saveQuoteInput(
 }
 
 /** 删除报价（已用于合同的报价、已归档项目的报价由集合 hook 拒绝）。 */
-export async function deleteQuoteById(
+export const deleteQuoteById = (
   user: User,
   id: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  try {
-    const payload = await getPayloadClient()
-    await payload.delete({
-      collection: 'quotes',
-      id,
-      user,
-      overrideAccess: false,
-      depth: 0,
-      select: { title: true },
-    })
-    return { ok: true }
-  } catch (error) {
-    return { ok: false, error: quoteFailure(error, '删除失败，请稍后重试') }
-  }
-}
+): Promise<{ ok: true } | { ok: false; error: string }> =>
+  deleteDocById('quotes', user, id, (e) => quoteFailure(e, '删除失败，请稍后重试'), {
+    title: true,
+  })

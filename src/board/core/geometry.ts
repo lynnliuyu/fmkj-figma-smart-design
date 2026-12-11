@@ -19,20 +19,11 @@ export const boxInside = (inner: Box, outer: Box) =>
   inner.y >= outer.y &&
   inner.x + inner.w <= outer.x + outer.w &&
   inner.y + inner.h <= outer.y + outer.h
-export const boxIntersects = (a: Box, b: Box) =>
-  a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
-export const boxCenter = (b: Box): Vec => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
 export const normBox = (a: Vec, b: Vec): Box => ({
   x: Math.min(a.x, b.x),
   y: Math.min(a.y, b.y),
   w: Math.abs(a.x - b.x),
   h: Math.abs(a.y - b.y),
-})
-export const padBox = (b: Box, p: number): Box => ({
-  x: b.x - p,
-  y: b.y - p,
-  w: b.w + 2 * p,
-  h: b.h + 2 * p,
 })
 
 export function unionBox(boxes: Box[]): Box | null {

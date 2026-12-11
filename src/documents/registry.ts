@@ -69,7 +69,6 @@ export const DOC_KINDS: Record<
 }
 
 export const DOC_KIND_LIST = Object.keys(DOC_KINDS) as DocKind[]
-export const isDocKind = (v: unknown): v is DocKind => DOC_KIND_LIST.includes(v as DocKind)
 
 /** 当前可用的风格：核心的「简约」+ 已启用插件提供的风格。 */
 export function availableStyles(flags: PluginFlags): DocStyle[] {
@@ -118,32 +117,25 @@ export function docToolbarGroups(
   setup: DocSetup,
   href: (patch: { style?: string; layout?: string }) => string,
 ) {
+  const group = (
+    label: string,
+    value: string,
+    options: { value: string; label: string; href: string }[],
+  ) => (options.length > 1 ? [{ label, value, options }] : [])
   return [
-    ...(setup.layouts.length > 1
-      ? [
-          {
-            label: '版式',
-            value: setup.layout,
-            options: setup.layouts.map((l) => ({
-              value: l.value,
-              label: l.label,
-              href: href({ layout: l.value }),
-            })),
-          },
-        ]
-      : []),
-    ...(setup.styles.length > 1
-      ? [
-          {
-            label: '风格',
-            value: setup.style.id,
-            options: setup.styles.map((s) => ({
-              value: s.id,
-              label: s.name,
-              href: href({ style: s.id }),
-            })),
-          },
-        ]
-      : []),
+    ...group(
+      '版式',
+      setup.layout,
+      setup.layouts.map((l) => ({
+        value: l.value,
+        label: l.label,
+        href: href({ layout: l.value }),
+      })),
+    ),
+    ...group(
+      '风格',
+      setup.style.id,
+      setup.styles.map((s) => ({ value: s.id, label: s.name, href: href({ style: s.id }) })),
+    ),
   ]
 }

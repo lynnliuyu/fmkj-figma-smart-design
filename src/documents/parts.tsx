@@ -1,6 +1,5 @@
 import { MapPinned } from 'lucide-react'
 import Image from 'next/image'
-import Link from 'next/link'
 
 import { Button } from '@astryxdesign/core/Button'
 import type { CompanyInfo } from '@/lib/cached-data'
@@ -343,39 +342,6 @@ export function DocSignatures({
           <div className="border-b border-doc-ink/40 pb-1 text-doc-muted">日期：</div>
         </div>
       ))}
-    </div>
-  )
-}
-
-/** 服务联系卡片（来自设计稿「服务商名称 / 项目顾问 / 电话」）。 */
-export function DocContactCard({
-  company,
-  contact,
-  className,
-}: {
-  company: CompanyInfo
-  contact?: { name?: string | null; phone?: string | null } | null
-  className?: string
-}) {
-  const blank = '________'
-  return (
-    <div
-      className={cn(
-        'rounded-doc bg-linear-to-r from-doc-soft to-doc-soft-to p-[18px] break-inside-avoid',
-        className,
-      )}
-    >
-      <p className="doc-strong text-[13px] leading-[1.65]">{company.name}</p>
-      <div className="text-[11px] leading-[1.65]">
-        <p>
-          项目顾问：{contact?.name || blank}　 电话：{contact?.phone || company.phone || blank}
-        </p>
-        <p>
-          服务地址 / 微信：
-          {[company.address, company.qrCaption].filter(Boolean).join(' / ') ||
-            '________________________'}
-        </p>
-      </div>
     </div>
   )
 }

@@ -37,6 +37,23 @@ export function gridSpec(mmPerUnit: number | null, zoom: number): GridSpec {
   }
 }
 
+/** 生成给定可视范围内按原点对齐的网格 SVG path（画布与方案平面图共用）。 */
+export function gridPath(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  step: number | null,
+  ox = 0,
+  oy = 0,
+): string {
+  if (!step || step <= 0) return ''
+  let d = ''
+  for (let x = ox + Math.ceil((x0 - ox) / step) * step; x <= x1; x += step) d += `M${x} ${y0}V${y1}`
+  for (let y = oy + Math.ceil((y0 - oy) / step) * step; y <= y1; y += step) d += `M${x0} ${y}H${x1}`
+  return d
+}
+
 const NICE = [1, 2, 5]
 
 /** 不小于 min 的「整」步长：1、2、5 × 10ⁿ */

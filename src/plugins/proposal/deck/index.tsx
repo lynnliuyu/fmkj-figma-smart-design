@@ -12,8 +12,8 @@ import type { ProjectDocsData } from '@/lib/project-docs'
 
 import type { DeckSection } from '../framework'
 import type { ProposalMarkers } from '../templates'
-import { buildDeck } from './model'
-import { buildNetworkCamera } from './network-camera'
+import { buildDeck, type DeckModel } from './model'
+import { buildNetworkCamera, type NetworkCameraModel } from './network-camera'
 import { CoverPage } from './pages/cover'
 import { InvestmentPage, paginateRows, type InvestRow } from './pages/investment'
 import { NetworkCameraPage } from './pages/network-camera'
@@ -76,11 +76,19 @@ export const countDeckPages = (
   opts: { insights: boolean; sections?: DeckSection[] },
 ) => deckPageRenders(d, theme, { ...opts, markers: 'symbol' }).length
 
+export type PreparedDeck = { m: DeckModel; network: NetworkCameraModel | null }
+
+/** 预构建提案内容模型，模板库渲染多套封面缩略图时只算一次（避免 11× 重复构建）。 */
+export function prepareDeck(d: ProjectDocsData): PreparedDeck {
+  const m = buildDeck(d)
+  return { m, network: buildNetworkCamera(m) }
+}
+
 /** 只渲染封面（模板缩略图）并给出总页数：封面上的页码按整套方案的总页数显示，和真实方案一致 */
 export function deckCover(
   d: ProjectDocsData,
   theme: DeckTheme,
-  opts: { insights: boolean; sections?: DeckSection[] },
+  opts: { insights: boolean; sections?: DeckSection[]; prepared?: PreparedDeck },
 ) {
   const renders = deckPageRenders(d, theme, { ...opts, markers: 'symbol', lazy: true })
   return { cover: renders[0]?.(1, renders.length) ?? null, total: renders.length }
@@ -100,10 +108,15 @@ export function deckPreviewPages(
 function deckPageRenders(
   d: ProjectDocsData,
   theme: DeckTheme,
-  opts: { markers: ProposalMarkers; insights: boolean; sections?: DeckSection[]; lazy?: boolean },
+  opts: {
+    markers: ProposalMarkers
+    insights: boolean
+    sections?: DeckSection[]
+    lazy?: boolean
+    prepared?: PreparedDeck
+  },
 ): PageRender[] {
-  const m = buildDeck(d)
-  const network = buildNetworkCamera(m)
+  const { m, network } = opts.prepared ?? prepareDeck(d)
   // 显示方案只在这里解析一次：平面页 / 空间小平面 / 覆盖页共用，避免各页各读一套。
   const profile = resolveDisplayProfile(d.project.displayProfile)
   const ctx: DeckCtx = { m, theme, markers: 'symbol', lazy: opts.lazy, profile }

@@ -1,5 +1,3 @@
-import { APIError, ValidationError } from 'payload'
-
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
 import {
@@ -16,6 +14,8 @@ import { shanghaiDate } from '@/lib/contracts'
 import { getPayloadClient } from '@/lib/payload'
 import { findProjectIdByShareToken } from '@/lib/share-link'
 import type { User } from '@/payload-types'
+
+import { round2, serviceFailure, trimText, updateDocStatus } from './service-helpers'
 
 /**
  * 业主意向反馈：业主在免登录分享页提交（凭分享链接），设计师在项目「报价」里查看、处理，
@@ -36,8 +36,6 @@ export type ClientFeedbackResult =
   | { ok: true; id: string; intentTotal: number; deferredCount: number }
   | { ok: false; error: string; fieldErrors?: Record<string, string> }
 
-const round2 = (n: number) => Math.round(n * 100) / 100
-const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 const SIGNATURE_RE = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/
 
 type QuoteItemRow = {
@@ -54,16 +52,16 @@ export async function submitClientFeedback(
   input: ClientFeedbackInput,
 ): Promise<ClientFeedbackResult> {
   const fieldErrors: Record<string, string> = {}
-  const customerName = text(input?.customerName, 40)
+  const customerName = trimText(input?.customerName, 40)
   if (!customerName) fieldErrors.customerName = '请填写您的称呼'
-  const customerPhone = text(input?.customerPhone, 30)
+  const customerPhone = trimText(input?.customerPhone, 30)
   if (customerPhone && !/^[0-9+\-\s()]{5,30}$/.test(customerPhone))
     fieldErrors.customerPhone = '电话格式不正确'
   const decision: ClientFeedbackDecision | null = isClientFeedbackDecision(input?.decision)
     ? input.decision
     : null
   if (!decision) fieldErrors.decision = '请选择您的意向'
-  const message = text(input?.message, MAX_FEEDBACK_MESSAGE)
+  const message = trimText(input?.message, MAX_FEEDBACK_MESSAGE)
   if (decision === 'revise' && !message) fieldErrors.message = '请写下希望调整的地方'
   const signature = typeof input?.signature === 'string' && input.signature ? input.signature : null
   if (signature && (!SIGNATURE_RE.test(signature) || signature.length > MAX_SIGNATURE_CHARS))
@@ -154,11 +152,14 @@ export async function submitClientFeedback(
     })
     return { ok: true, id: String(doc.id), intentTotal, deferredCount: deferred.length }
   } catch (error) {
-    if (error instanceof APIError && error.status < 500) return { ok: false, error: error.message }
-    if (error instanceof ValidationError)
-      return { ok: false, error: '提交的内容未通过校验，请检查后重试' }
-    console.error('[client-feedback] submit failed', error)
-    return { ok: false, error: '提交失败，请稍后重试' }
+    return {
+      ok: false,
+      error: serviceFailure('client-feedback', error, '提交失败，请稍后重试', {
+        forbidden: '提交失败，请稍后重试',
+        notFound: '提交失败，请稍后重试',
+        validationMessage: '提交的内容未通过校验，请检查后重试',
+      }),
+    }
   }
 }
 
@@ -215,14 +216,11 @@ export async function loadProjectFeedback(user: User, projectId: string): Promis
 
 export type FeedbackActionResult<T = object> = ({ ok: true } & T) | { ok: false; error: string }
 
-function failure(error: unknown, fallback: string) {
-  if (error instanceof APIError && error.status < 500) return error.message
-  const code = (error as { status?: number })?.status
-  if (code === 403) return '你对该项目仅有查看权限'
-  if (code === 404) return '反馈不存在或已被删除'
-  console.error('[client-feedback]', fallback, error)
-  return fallback
-}
+const failure = (error: unknown, fallback: string) =>
+  serviceFailure('client-feedback', error, fallback, {
+    forbidden: '你对该项目仅有查看权限',
+    notFound: '反馈不存在或已被删除',
+  })
 
 export async function setFeedbackStatus(
   user: User,
@@ -230,21 +228,9 @@ export async function setFeedbackStatus(
   status: string,
 ): Promise<FeedbackActionResult> {
   if (status !== 'new' && status !== 'handled') return { ok: false, error: '状态无效' }
-  try {
-    const payload = await getPayloadClient()
-    await payload.update({
-      collection: 'client-feedback',
-      id,
-      data: { status },
-      user,
-      overrideAccess: false,
-      depth: 0,
-      select: { status: true },
-    })
-    return { ok: true }
-  } catch (error) {
-    return { ok: false, error: failure(error, '更新失败，请稍后重试') }
-  }
+  return updateDocStatus('client-feedback', user, id, status, (e) =>
+    failure(e, '更新失败，请稍后重试'),
+  )
 }
 
 /** 按业主意向生成调整版报价：复制原报价、去掉业主暂缓的明细，原报价不变；生成后把反馈标记为已处理 */

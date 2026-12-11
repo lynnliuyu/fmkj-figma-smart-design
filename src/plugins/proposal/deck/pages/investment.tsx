@@ -144,62 +144,45 @@ export function InvestmentPage({
                 { label: '金额', className: 'w-[145px]' },
               ]}
               tinted={rows.map((r) => r.kind === 'fee')}
-              rows={rows.map((r) =>
-                r.kind === 'item'
-                  ? [
-                      <span key="r" className="doc-latin text-doc-accent">
-                        {r.item.ref}
-                      </span>,
-                      <span key="s" className="doc-body">
-                        {r.item.rooms.length === 1
-                          ? r.item.rooms[0]
-                          : r.item.rooms.length
-                            ? `${r.item.rooms[0]}等${r.item.rooms.length}处`
-                            : '—'}
-                      </span>,
-                      <span key="n" className="doc-body">
-                        {r.item.typeName}
-                      </span>,
-                      <span key="m" className="doc-body">
-                        {r.item.pending
-                          ? '待选型'
-                          : [r.item.brand, r.item.sku || r.item.name].filter(Boolean).join(' · ')}
-                      </span>,
-                      <span key="q" className="doc-body">
-                        {r.item.count}
-                        {r.item.unit}
-                      </span>,
-                      <span key="p" className="doc-latin">
-                        {r.item.pending ? '—' : money(r.item.price)}
-                      </span>,
-                      <span key="a" className="doc-latin">
-                        {r.item.pending ? '待选型' : money(r.item.subtotal)}
-                      </span>,
-                    ]
-                  : [
-                      <span key="r" className="doc-latin text-doc-accent">
-                        {r.fee.ref}
-                      </span>,
-                      <span key="s" className="doc-body">
-                        服务
-                      </span>,
-                      <span key="n" className="doc-body">
-                        {r.fee.name}
-                      </span>,
-                      <span key="m" className="doc-body text-doc-muted">
-                        覆盖本方案{m.d.points.length}个点位
-                      </span>,
-                      <span key="q" className="doc-body">
-                        1项
-                      </span>,
-                      <span key="p" className="doc-latin">
-                        {money(r.fee.amount)}
-                      </span>,
-                      <span key="a" className="doc-latin">
-                        {money(r.fee.amount)}
-                      </span>,
-                    ],
-              )}
+              rows={rows.map((r) => {
+                const cells =
+                  r.kind === 'item'
+                    ? [
+                        [r.item.ref, 'doc-latin text-doc-accent'],
+                        [
+                          r.item.rooms.length === 1
+                            ? r.item.rooms[0]
+                            : r.item.rooms.length
+                              ? `${r.item.rooms[0]}等${r.item.rooms.length}处`
+                              : '—',
+                          'doc-body',
+                        ],
+                        [r.item.typeName, 'doc-body'],
+                        [
+                          r.item.pending
+                            ? '待选型'
+                            : [r.item.brand, r.item.sku || r.item.name].filter(Boolean).join(' · '),
+                          'doc-body',
+                        ],
+                        [`${r.item.count}${r.item.unit}`, 'doc-body'],
+                        [r.item.pending ? '—' : money(r.item.price), 'doc-latin'],
+                        [r.item.pending ? '待选型' : money(r.item.subtotal), 'doc-latin'],
+                      ]
+                    : [
+                        [r.fee.ref, 'doc-latin text-doc-accent'],
+                        ['服务', 'doc-body'],
+                        [r.fee.name, 'doc-body'],
+                        [`覆盖本方案${m.d.points.length}个点位`, 'doc-body text-doc-muted'],
+                        ['1项', 'doc-body'],
+                        [money(r.fee.amount), 'doc-latin'],
+                        [money(r.fee.amount), 'doc-latin'],
+                      ]
+                return cells.map(([text, cls], i) => (
+                  <span key={i} className={cls}>
+                    {text}
+                  </span>
+                ))
+              })}
             />
           ) : (
             <SectionTitle title="还没有选型设备" note="在点位图布置设备后自动生成" />

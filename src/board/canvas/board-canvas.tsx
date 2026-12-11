@@ -1,32 +1,30 @@
 'use client'
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Ruler } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import { PointDisplayEffects } from '@/components/point-display-effects'
 
+import { boxContains, boxInside, normAngle, normBox, polyBox, snapAngle } from '../core/geometry'
 import {
-  boxContains,
-  boxInside,
-  normBox,
-  normAngle,
-  polyBox,
-  snapAngle,
-  toDeg,
-} from '../core/geometry'
-import { areaPoly, moveObjects, rawBox, rotateSymbols, setAreaPoly, sheetAt } from '../core/ops'
+  areaPoly,
+  moveObjects,
+  rawBox,
+  rotateSymbols,
+  setAreaPoly,
+  sheetAt,
+  sheetAtIn,
+} from '../core/ops'
 import type { CoverageShape, SystemPack } from '../core/pack'
-import { fittingScale, formatMm, gridSpec, niceStep, rulerStep } from '../core/paper'
 import {
   lookOptionsFor,
   symbolGeom,
   type DeviceDefaults,
   type ProductImageLookup,
   type SymbolGeom,
+  type SymbolLook,
 } from '../core/symbols'
 import type {
-  AreaObj,
   BoardDoc,
   BoardFile,
   BoardTool,
@@ -40,8 +38,21 @@ import type {
 } from '../core/types'
 import { panBy, toScene, visibleBox, zoomAt, type Size } from '../core/viewport'
 import { hasVisibleOverlay } from '../core/visible-overlay'
+import {
+  AreaDraft,
+  CalibLine,
+  CLOSE_PX,
+  Grid,
+  PolyDraft,
+  rectOf,
+  Rulers,
+  ScaleBar,
+  SelectionOverlay,
+  SNAP_PX,
+  snapToNeighbors,
+} from './canvas-overlays'
 import { coverageHandles, coveragePath, type CoverageHandle } from './coverage-geometry'
-import { edgeMidpoints, HANDLE_CURSOR, hitTest, rotateHandle, type Hit } from './hit'
+import { HANDLE_CURSOR, hitTest, type Hit } from './hit'
 import { AreaView, OverlayView, RawView, SheetView, SymbolLabel, SymbolView } from './layers'
 
 export type CanvasContext = { hit: Hit | null; scene: Vec; local: Vec; wrap: Size }
@@ -110,30 +121,26 @@ type Preview = { doc?: BoardDoc; marquee?: Box; draft?: Box; calib?: [Vec, Vec] 
 const EMPTY = new Set<string>()
 /** 显示尺寸小于这个像素时用小图（线条预先加粗过） */
 const SMALL_PX = 44
-/** 画区域、拖顶点时吸附到相邻顶点横 / 纵坐标的距离（屏幕像素），让墙角保持直角 */
-const SNAP_PX = 8
-/** 点回起点多近算闭合（屏幕像素） */
-const CLOSE_PX = 10
 
-/** 把点吸附到相邻顶点的 x / y 上（各取最近的一个），返回吸附后的点 */
-function snapToNeighbors(q: Vec, neighbors: readonly Vec[], tol: number): Vec {
-  let { x, y } = q
-  let bx = tol
-  let by = tol
-  for (const n of neighbors) {
-    const dx = Math.abs(n.x - q.x)
-    if (dx < bx) {
-      bx = dx
-      x = n.x
-    }
-    const dy = Math.abs(n.y - q.y)
-    if (dy < by) {
-      by = dy
-      y = n.y
-    }
-  }
-  return { x, y }
-}
+const SHEET_FILTERS: readonly [id: string, matrix: string][] = [
+  [
+    'board-sheet-warm',
+    '0.96 0.03 0.00 0 0.01  0.02 0.93 0.02 0 0.00  0.00 0.02 0.86 0 -0.02  0 0 0 1 0',
+  ],
+  [
+    'board-sheet-modern',
+    '0.93 0.04 0.03 0 0.01  0.02 0.94 0.04 0 0.01  0.02 0.04 0.98 0 0.02  0 0 0 1 0',
+  ],
+  [
+    'board-sheet-blueprint',
+    '0.82 0.06 0.08 0 0.04  0.04 0.88 0.08 0 0.06  0.06 0.10 0.98 0 0.10  0 0 0 1 0',
+  ],
+]
+
+const snapAxis = (origin: Vec, p: Vec): Vec =>
+  Math.abs(p.x - origin.x) > Math.abs(p.y - origin.y)
+    ? { x: p.x, y: origin.y }
+    : { x: origin.x, y: p.y }
 
 const neighborsOf = (poly: readonly Vec[], i: number) => [
   poly[(i - 1 + poly.length) % poly.length],
@@ -201,14 +208,23 @@ export function BoardCanvas(props: BoardCanvasProps) {
     [pack, view.iconStyle, productImage, defaults],
   )
 
-  // 符号几何（显示尺寸、外接框、代号位置）
-  const geoms = useMemo(() => {
-    const map = new Map<string, SymbolGeom>()
-    for (const o of shown.objects)
-      if (o.kind === 'symbol')
-        map.set(o.id, symbolGeom(o, lookAt(o), view, sheetAt(shown, o.x, o.y)?.mmPerUnit ?? null))
-    return map
-  }, [shown, lookAt, view])
+  const sheets = useMemo(
+    () => shown.objects.filter((o): o is SheetObj => o.kind === 'sheet'),
+    [shown],
+  )
+
+  // 一次遍厉同时算好每个符号的 look 与几何（避免渲染图标与代号时再重复查 2 次 lookAt 和扫图纸）
+  const { geoms, looks } = useMemo(() => {
+    const gMap = new Map<string, SymbolGeom>()
+    const lMap = new Map<string, SymbolLook>()
+    for (const o of shown.objects) {
+      if (o.kind !== 'symbol') continue
+      const look = lookAt(o)
+      lMap.set(o.id, look)
+      gMap.set(o.id, symbolGeom(o, look, view, sheetAtIn(sheets, o.x, o.y)?.mmPerUnit ?? null))
+    }
+    return { geoms: gMap, looks: lMap }
+  }, [shown, sheets, lookAt, view])
   const geomsRef = useRef(geoms)
   geomsRef.current = geoms
 
@@ -286,13 +302,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
     const last = pts[pts.length - 1]
     if (pts.length >= 3 && Math.hypot(p.x - pts[0].x, p.y - pts[0].y) * zoom <= CLOSE_PX)
       return closeDraft()
-    let q = p
-    if (shift)
-      q =
-        Math.abs(p.x - last.x) > Math.abs(p.y - last.y)
-          ? { x: p.x, y: last.y }
-          : { x: last.x, y: p.y }
-    else q = snapToNeighbors(p, [last, pts[0]], SNAP_PX / zoom)
+    const q = shift ? snapAxis(last, p) : snapToNeighbors(p, [last, pts[0]], SNAP_PX / zoom)
     // 双击时第二下落在同一位置：不重复加点
     if (Math.hypot(q.x - last.x, q.y - last.y) * zoom < 3) return
     setPolyDraft([...pts, q])
@@ -596,16 +606,9 @@ export function BoardCanvas(props: BoardCanvasProps) {
           setPreview({ draft: normBox(g.start, p) })
         }
         break
-      case 'calibrate': {
-        let q = p
-        if (e.shiftKey)
-          q =
-            Math.abs(p.x - g.start.x) > Math.abs(p.y - g.start.y)
-              ? { x: p.x, y: g.start.y }
-              : { x: g.start.x, y: p.y }
-        setPreview({ calib: [g.start, q] })
+      case 'calibrate':
+        setPreview({ calib: [g.start, e.shiftKey ? snapAxis(g.start, p) : p] })
         break
-      }
     }
   }
 
@@ -718,7 +721,6 @@ export function BoardCanvas(props: BoardCanvasProps) {
   const z = viewport.zoom
   const vis = visibleBox(viewport, size)
   const objs = shown.objects
-  const sheets = objs.filter((o): o is SheetObj => o.kind === 'sheet')
   const activeSheet = sheets.find((s) => s.sheetId === props.activeSheetId) ?? sheets[0] ?? null
   const cursor = gesture.current?.t === 'pan' ? 'grabbing' : space ? 'grab' : hover.cursor
   const sheetStyle = view.sheetStyle ?? 'cad'
@@ -735,7 +737,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
             ...props.armed!,
           }
           const look = lookAt(o)
-          const g = symbolGeom(o, look, view, sheetAt(doc, o.x, o.y)?.mmPerUnit ?? null)
+          const g = symbolGeom(o, look, view, sheetAtIn(sheets, o.x, o.y)?.mmPerUnit ?? null)
           return (
             <SymbolView
               o={o}
@@ -807,24 +809,11 @@ export function BoardCanvas(props: BoardCanvasProps) {
               floodOpacity={dark ? 0.48 : 0.08}
             />
           </filter>
-          <filter id="board-sheet-warm" colorInterpolationFilters="sRGB">
-            <feColorMatrix
-              type="matrix"
-              values="0.96 0.03 0.00 0 0.01  0.02 0.93 0.02 0 0.00  0.00 0.02 0.86 0 -0.02  0 0 0 1 0"
-            />
-          </filter>
-          <filter id="board-sheet-modern" colorInterpolationFilters="sRGB">
-            <feColorMatrix
-              type="matrix"
-              values="0.93 0.04 0.03 0 0.01  0.02 0.94 0.04 0 0.01  0.02 0.04 0.98 0 0.02  0 0 0 1 0"
-            />
-          </filter>
-          <filter id="board-sheet-blueprint" colorInterpolationFilters="sRGB">
-            <feColorMatrix
-              type="matrix"
-              values="0.82 0.06 0.08 0 0.04  0.04 0.88 0.08 0 0.06  0.06 0.10 0.98 0 0.10  0 0 0 1 0"
-            />
-          </filter>
+          {SHEET_FILTERS.map(([id, values]) => (
+            <filter key={id} id={id} colorInterpolationFilters="sRGB">
+              <feColorMatrix type="matrix" values={values} />
+            </filter>
+          ))}
         </defs>
         <g transform={`scale(${z}) translate(${viewport.scrollX} ${viewport.scrollY})`}>
           {view.layers.sheet
@@ -902,7 +891,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
                     key={o.id}
                     o={o}
                     g={g}
-                    look={lookAt(o)}
+                    look={looks.get(o.id)!}
                     small={Math.max(g.imgW, g.imgH) * z < SMALL_PX}
                   />
                 )
@@ -912,7 +901,12 @@ export function BoardCanvas(props: BoardCanvasProps) {
           {view.layers.symbol && view.labels
             ? objs.map((o) =>
                 o.kind === 'symbol' && o.code && !hidden.has(o.id) ? (
-                  <SymbolLabel key={o.id} o={o} g={geoms.get(o.id)!} color={lookAt(o).color} />
+                  <SymbolLabel
+                    key={o.id}
+                    o={o}
+                    g={geoms.get(o.id)!}
+                    color={looks.get(o.id)!.color}
+                  />
                 ) : null,
               )
             : null}
@@ -992,446 +986,6 @@ export function BoardCanvas(props: BoardCanvasProps) {
           pack={pack}
           left={view.rulers ? 32 : 12}
         />
-      ) : null}
-    </div>
-  )
-}
-
-const rectOf = (b: Box) => ({ x: b.x, y: b.y, width: b.w, height: b.h })
-
-function Grid({ sheet, vis, zoom }: { sheet: SheetObj; vis: Box; zoom: number }) {
-  const spec = gridSpec(sheet.mmPerUnit, zoom)
-  const x0 = Math.max(sheet.x, vis.x)
-  const y0 = Math.max(sheet.y, vis.y)
-  const x1 = Math.min(sheet.x + sheet.w, vis.x + vis.w)
-  const y1 = Math.min(sheet.y + sheet.h, vis.y + vis.h)
-  if (x1 <= x0 || y1 <= y0) return null
-  const path = (step: number | null) => {
-    if (!step) return ''
-    let d = ''
-    for (let x = sheet.x + Math.ceil((x0 - sheet.x) / step) * step; x <= x1; x += step)
-      d += `M${x} ${y0}V${y1}`
-    for (let y = sheet.y + Math.ceil((y0 - sheet.y) / step) * step; y <= y1; y += step)
-      d += `M${x0} ${y}H${x1}`
-    return d
-  }
-  const color = spec.calibrated ? '#0ea5e9' : '#64748b'
-  return (
-    <g pointerEvents="none">
-      <path
-        d={path(spec.minor)}
-        stroke={color}
-        strokeOpacity={0.14}
-        strokeWidth={0.6}
-        vectorEffect="non-scaling-stroke"
-        fill="none"
-      />
-      <path
-        d={path(spec.major)}
-        stroke={color}
-        strokeOpacity={0.28}
-        strokeWidth={0.8}
-        vectorEffect="non-scaling-stroke"
-        fill="none"
-      />
-    </g>
-  )
-}
-
-function SelectionOverlay({
-  doc,
-  geoms,
-  selection,
-  zoom,
-  readOnly,
-  coverageRotateId,
-}: {
-  doc: BoardDoc
-  geoms: Map<string, SymbolGeom>
-  selection: ReadonlySet<string>
-  zoom: number
-  readOnly: boolean
-  coverageRotateId?: string
-}) {
-  if (!selection.size) return null
-  const single = selection.size === 1
-  const hs = 7 / zoom
-  return (
-    <g pointerEvents="none">
-      {doc.objects.map((o) => {
-        if (!selection.has(o.id)) return null
-        if (o.kind === 'symbol') {
-          const g = geoms.get(o.id)
-          if (!g) return null
-          const pad = 3 / zoom + 1
-          const a = g.marker ? 0 : o.angle
-          const rh =
-            single && !readOnly && (!g.marker || coverageRotateId === o.id)
-              ? rotateHandle(o, g, zoom)
-              : null
-          return (
-            <g key={o.id}>
-              <rect
-                x={o.x - g.w / 2 - pad}
-                y={o.y - g.h / 2 - pad}
-                width={g.w + 2 * pad}
-                height={g.h + 2 * pad}
-                transform={a ? `rotate(${toDeg(a)} ${o.x} ${o.y})` : undefined}
-                fill="none"
-                stroke="var(--board-accent)"
-                strokeWidth={1.5}
-                strokeDasharray="4 3"
-                vectorEffect="non-scaling-stroke"
-              />
-              {rh ? (
-                <>
-                  <line
-                    x1={o.x}
-                    y1={o.y}
-                    x2={rh.x}
-                    y2={rh.y}
-                    stroke="var(--board-accent)"
-                    strokeWidth={1}
-                    vectorEffect="non-scaling-stroke"
-                    strokeOpacity={0.6}
-                  />
-                  <circle
-                    cx={rh.x}
-                    cy={rh.y}
-                    r={4.5 / zoom}
-                    data-rotate-handle={o.id}
-                    fill="#fff"
-                    stroke="var(--board-accent)"
-                    strokeWidth={1.5}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </>
-              ) : null}
-            </g>
-          )
-        }
-        if (o.kind === 'area') {
-          if (!single || readOnly) return null
-          const poly = areaPoly(o as AreaObj)
-          return (
-            <g key={o.id}>
-              {/* 边中点：拖动加顶点 */}
-              {edgeMidpoints(poly).map((q, i) => (
-                <circle
-                  key={`m${i}`}
-                  cx={q.x}
-                  cy={q.y}
-                  r={3.2 / zoom}
-                  fill="#fff"
-                  fillOpacity={0.9}
-                  stroke="var(--board-accent)"
-                  strokeOpacity={0.7}
-                  strokeWidth={1.2}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-              {/* 顶点：拖动改形状，双击删除 */}
-              {poly.map((q, i) => (
-                <rect
-                  key={`v${i}`}
-                  x={q.x - hs / 2}
-                  y={q.y - hs / 2}
-                  width={hs}
-                  height={hs}
-                  rx={1.5 / zoom}
-                  fill="#fff"
-                  stroke="var(--board-accent)"
-                  strokeWidth={1.5}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-            </g>
-          )
-        }
-        if (o.kind === 'raw')
-          return (
-            <rect
-              key={o.id}
-              {...rectOf(rawBox(o.el))}
-              fill="none"
-              stroke="var(--board-accent)"
-              strokeWidth={1.5}
-              strokeDasharray="4 3"
-              vectorEffect="non-scaling-stroke"
-            />
-          )
-        return null
-      })}
-    </g>
-  )
-}
-
-function AreaDraft({ box }: { box: Box }) {
-  return (
-    <g pointerEvents="none">
-      <rect
-        {...rectOf(box)}
-        fill="var(--board-accent-soft)"
-        stroke="var(--board-accent)"
-        strokeWidth={1.5}
-        vectorEffect="non-scaling-stroke"
-      />
-    </g>
-  )
-}
-
-/** 正在点出的轮廓：已点的边是实线，跟随鼠标的下一条边是虚线；能闭合时起点放大提示 */
-function PolyDraft({ pts, next, zoom }: { pts: Vec[]; next: Vec | null; zoom: number }) {
-  const first = pts[0]
-  const last = pts[pts.length - 1]
-  const closable =
-    pts.length >= 3 && !!next && Math.hypot(next.x - first.x, next.y - first.y) * zoom <= CLOSE_PX
-  const tip = next
-    ? closable
-      ? first
-      : snapToNeighbors(next, [last, first], SNAP_PX / zoom)
-    : null
-  const ring = [...pts, ...(tip ? [tip] : [])]
-  return (
-    <g pointerEvents="none">
-      {ring.length >= 3 ? (
-        <polygon
-          points={ring.map((q) => `${q.x},${q.y}`).join(' ')}
-          fill="var(--board-accent-soft)"
-          stroke="none"
-        />
-      ) : null}
-      <polyline
-        points={pts.map((q) => `${q.x},${q.y}`).join(' ')}
-        fill="none"
-        stroke="var(--board-accent)"
-        strokeWidth={2}
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
-      />
-      {tip ? (
-        <line
-          x1={last.x}
-          y1={last.y}
-          x2={tip.x}
-          y2={tip.y}
-          stroke="var(--board-accent)"
-          strokeWidth={1.5}
-          strokeDasharray="5 4"
-          vectorEffect="non-scaling-stroke"
-        />
-      ) : null}
-      {pts.map((q, i) => (
-        <circle
-          key={i}
-          cx={q.x}
-          cy={q.y}
-          r={(i === 0 && closable ? 6 : 3.5) / zoom}
-          fill={i === 0 ? 'var(--board-accent)' : '#fff'}
-          stroke="var(--board-accent)"
-          strokeWidth={1.5}
-          vectorEffect="non-scaling-stroke"
-        />
-      ))}
-    </g>
-  )
-}
-
-function CalibLine({ a, b, zoom }: { a: Vec; b: Vec; zoom: number }) {
-  const len = Math.hypot(a.x - b.x, a.y - b.y)
-  const fs = 12 / zoom
-  return (
-    <g pointerEvents="none">
-      <line
-        x1={a.x}
-        y1={a.y}
-        x2={b.x}
-        y2={b.y}
-        stroke="#f97316"
-        strokeWidth={2}
-        vectorEffect="non-scaling-stroke"
-      />
-      {[a, b].map((p, i) => (
-        <circle
-          key={i}
-          cx={p.x}
-          cy={p.y}
-          r={4 / zoom}
-          fill="#fff"
-          stroke="#f97316"
-          strokeWidth={2}
-          vectorEffect="non-scaling-stroke"
-        />
-      ))}
-      <text
-        x={(a.x + b.x) / 2}
-        y={(a.y + b.y) / 2 - fs * 0.6}
-        fontSize={fs}
-        textAnchor="middle"
-        fill="#c2410c"
-        stroke="#fff"
-        strokeWidth={fs * 0.3}
-        paintOrder="stroke"
-        fontWeight={700}
-      >
-        拖到已知长度的两端后松开（{Math.round(len)}）
-      </text>
-    </g>
-  )
-}
-
-function Rulers({
-  viewport,
-  size,
-  sheet,
-  dark,
-  onCalibrate,
-}: {
-  viewport: Viewport
-  size: Size
-  sheet: SheetObj | null
-  dark: boolean
-  onCalibrate?: () => void
-}) {
-  const R = 20
-  const mm = sheet?.mmPerUnit ?? null
-  const ox = sheet?.x ?? 0
-  const oy = sheet?.y ?? 0
-  const step = rulerStep(mm, viewport.zoom)
-  const label = (u: number) => (mm ? formatMm(Math.round(u * mm)) : String(Math.round(u)))
-  const ticks = (from: number, to: number, origin: number) => {
-    const out: { v: number; major: boolean }[] = []
-    const minor = step.units / 5
-    for (let u = Math.floor((from - origin) / minor) * minor; u <= to - origin; u += minor)
-      out.push({ v: u, major: Math.abs(u / step.units - Math.round(u / step.units)) < 1e-6 })
-    return out
-  }
-  const vx0 = -viewport.scrollX
-  const vy0 = -viewport.scrollY
-  const tx = ticks(vx0, vx0 + size.w / viewport.zoom, ox)
-  const ty = ticks(vy0, vy0 + size.h / viewport.zoom, oy)
-  const sx = (u: number) => (ox + u + viewport.scrollX) * viewport.zoom
-  const sy = (u: number) => (oy + u + viewport.scrollY) * viewport.zoom
-  const fg = dark ? '#b4b4ba' : '#52525b'
-  const bg = dark ? 'rgba(28,28,30,0.94)' : 'rgba(255,255,255,0.94)'
-  return (
-    <>
-      <svg
-        className="pointer-events-none absolute top-0 left-0"
-        width={size.w}
-        height={R}
-        style={{ background: bg }}
-        aria-hidden
-      >
-        <line x1={0} y1={R - 0.5} x2={size.w} y2={R - 0.5} stroke={fg} strokeOpacity={0.4} />
-        {tx.map((t) => {
-          const x = sx(t.v)
-          return x < R ? null : (
-            <g key={t.v}>
-              <line
-                x1={x}
-                y1={t.major ? 6 : 14}
-                x2={x}
-                y2={R}
-                stroke={fg}
-                strokeOpacity={t.major ? 0.8 : 0.4}
-              />
-              {t.major ? (
-                <text x={x + 3} y={11} fontSize={9.5} fill={fg}>
-                  {label(t.v)}
-                </text>
-              ) : null}
-            </g>
-          )
-        })}
-      </svg>
-      <svg
-        className="pointer-events-none absolute top-0 left-0"
-        width={R}
-        height={size.h}
-        style={{ background: bg }}
-        aria-hidden
-      >
-        <line x1={R - 0.5} y1={0} x2={R - 0.5} y2={size.h} stroke={fg} strokeOpacity={0.4} />
-        {ty.map((t) => {
-          const y = sy(t.v)
-          return y < R ? null : (
-            <g key={t.v}>
-              <line
-                x1={t.major ? 6 : 14}
-                y1={y}
-                x2={R}
-                y2={y}
-                stroke={fg}
-                strokeOpacity={t.major ? 0.8 : 0.4}
-              />
-              {t.major ? (
-                <text
-                  transform={`translate(11 ${y + 3}) rotate(-90)`}
-                  fontSize={9.5}
-                  fill={fg}
-                  textAnchor="end"
-                >
-                  {label(t.v)}
-                </text>
-              ) : null}
-            </g>
-          )
-        })}
-      </svg>
-      <button
-        type="button"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={onCalibrate}
-        title={
-          mm
-            ? `已标定：1 单位 = ${mm.toFixed(2)}mm，点击重新标定`
-            : '未标定比例：点击后在图纸上拖一条已知长度的线'
-        }
-        aria-label="标定比例"
-        className={cn(
-          'absolute top-0 left-0 flex size-5 items-center justify-center border-r border-b',
-          mm ? 'text-muted-foreground' : 'text-warning',
-        )}
-        style={{ background: bg }}
-      >
-        <Ruler className="size-3" />
-      </button>
-    </>
-  )
-}
-
-function ScaleBar({
-  mmPerUnit,
-  zoom,
-  sheet,
-  pack,
-  left,
-}: {
-  mmPerUnit: number
-  zoom: number
-  sheet: SheetObj
-  pack: SystemPack
-  left: number
-}) {
-  const mm = niceStep((90 / zoom) * mmPerUnit)
-  const px = (mm / mmPerUnit) * zoom
-  const fit = fittingScale(sheet.w, sheet.h, mmPerUnit, pack.paper)
-  return (
-    <div
-      className="pointer-events-none absolute bottom-4 flex flex-col gap-0.5 rounded-md bg-background/95 px-2 py-1 text-[10px] font-medium text-foreground shadow-sm ring-1 ring-border"
-      style={{ left }}
-    >
-      <div className="flex items-end gap-1.5">
-        <div className="flex h-2 border-x border-b border-foreground/80" style={{ width: px }}>
-          <div className="w-1/2 border-r border-foreground/50" />
-        </div>
-        <span className="tabular-nums text-foreground">{formatMm(mm)}</span>
-      </div>
-      {fit ? (
-        <span className="tabular-nums text-muted-foreground">
-          {pack.paper} 横版可按 1:{fit} 打印
-        </span>
       ) : null}
     </div>
   )

@@ -38,7 +38,14 @@ type Scene = {
 type DetectedPoint = { type: unknown; x: unknown; y: unknown }
 type DetectedArea = { name?: unknown; type?: unknown; rect?: unknown }
 
-async function loadScene(user: User, projectId: string) {
+type LoadedScene = { scene: Scene; storedFiles: Record<string, unknown>; revision: string }
+type PointMapFailure = { ok: false; error: string; status: number }
+const fail = (error: string, status = 400): PointMapFailure => ({ ok: false, error, status })
+
+async function loadScene(
+  user: User,
+  projectId: string,
+): Promise<LoadedScene | { error: PointMapFailure }> {
   const payload = await getPayloadClient()
   const project = await payload
     .findByID({
@@ -50,9 +57,8 @@ async function loadScene(user: User, projectId: string) {
       select: { status: true, pointMap: true },
     })
     .catch(() => null)
-  if (!project) return { error: { ok: false as const, error: '项目不存在或已被删除', status: 404 } }
-  if (project.status === 'archived')
-    return { error: { ok: false as const, error: ARCHIVED_MESSAGE, status: 403 } }
+  if (!project) return { error: fail('项目不存在或已被删除', 404) }
+  if (project.status === 'archived') return { error: fail(ARCHIVED_MESSAGE, 403) }
   const norm = normalizeScene(project.pointMap as Partial<StoredScene> | null)
   const storedFiles = ((project.pointMap as { files?: Record<string, unknown> } | null)?.files ??
     {}) as Record<string, unknown>
@@ -61,7 +67,7 @@ async function loadScene(user: User, projectId: string) {
       elements: [...norm.elements],
       files: { ...norm.files },
       appState: norm.appState,
-    } as Scene,
+    },
     storedFiles,
     revision: pointMapRevision(project.pointMap),
   }
@@ -70,9 +76,7 @@ async function loadScene(user: User, projectId: string) {
 async function persistScene(
   user: User,
   projectId: string,
-  scene: Scene,
-  storedFiles: Record<string, unknown>,
-  revision: string,
+  { scene, storedFiles, revision }: LoadedScene,
 ): Promise<PointMapResult> {
   const pointMap = compactScene(scene.elements, scene.files, scene.appState)
   const bytes = Buffer.byteLength(JSON.stringify(pointMap))
@@ -139,17 +143,17 @@ export async function addPoint(
     productId?: unknown
   },
 ): Promise<PointMapResult<{ pointId: string; code: string }>> {
-  if (!isDeviceType(input.deviceType)) return { ok: false, error: '设备类型无效', status: 400 }
+  if (!isDeviceType(input.deviceType)) return fail('设备类型无效')
   const rx = ratio(input.rx)
   const ry = ratio(input.ry)
-  if (rx === null || ry === null) return { ok: false, error: '点位坐标无效', status: 400 }
+  if (rx === null || ry === null) return fail('点位坐标无效')
   const loaded = await loadScene(user, projectId)
-  if ('error' in loaded) return loaded.error!
+  if ('error' in loaded) return loaded.error
   const { sheets, points } = analyzeScene(loaded.scene)
   const sheet = sheets.find((s) => s.id === input.sheetId) ?? sheets[0]
-  if (!sheet) return { ok: false, error: '请先上传户型图', status: 400 }
+  if (!sheet) return fail('请先上传户型图')
   const product = await checkProduct(input.productId, input.deviceType)
-  if ('error' in product) return { ok: false, error: product.error, status: 400 }
+  if ('error' in product) return fail(product.error)
   const code = nextPointCode(
     input.deviceType,
     points.map((p) => p.code),
@@ -162,13 +166,7 @@ export async function addPoint(
     productId: product.id,
   })
   loaded.scene.elements.push(...built)
-  const saved = await persistScene(
-    user,
-    projectId,
-    loaded.scene,
-    loaded.storedFiles,
-    loaded.revision,
-  )
+  const saved = await persistScene(user, projectId, loaded)
   return saved.ok ? { ok: true, pointId: built[0].id, code } : saved
 }
 
@@ -193,9 +191,9 @@ export async function updatePoint(
   patch: { deviceType?: unknown; productId?: unknown; rx?: unknown; ry?: unknown },
 ): Promise<PointMapResult<{ pointId: string; code: string }>> {
   const loaded = await loadScene(user, projectId)
-  if ('error' in loaded) return loaded.error!
+  if ('error' in loaded) return loaded.error
   const found = findPoint(loaded.scene, pointId)
-  if (!found) return { ok: false, error: '点位不存在或已被删除', status: 404 }
+  if (!found) return fail('点位不存在或已被删除', 404)
   const { el, label, group } = found
   const { sheets, points } = analyzeScene(loaded.scene)
   const info = points.find((p) => p.id === pointId)
@@ -203,13 +201,13 @@ export async function updatePoint(
 
   const currentType = String(el.customData?.deviceType ?? 'other')
   const nextType = patch.deviceType === undefined ? currentType : patch.deviceType
-  if (!isDeviceType(nextType)) return { ok: false, error: '设备类型无效', status: 400 }
+  if (!isDeviceType(nextType)) return fail('设备类型无效')
 
   let productId =
     typeof el.customData?.productId === 'string' ? (el.customData.productId as string) : null
   if (patch.productId !== undefined) {
     const checked = await checkProduct(patch.productId, nextType)
-    if ('error' in checked) return { ok: false, error: checked.error, status: 400 }
+    if ('error' in checked) return fail(checked.error)
     productId = checked.id
   } else if (nextType !== currentType && productId) {
     const checked = await checkProduct(productId, nextType)
@@ -243,13 +241,7 @@ export async function updatePoint(
   if (group) for (const b of built) b.groupIds = [group]
   const drop = new Set([el.id, label?.id].filter(Boolean) as string[])
   loaded.scene.elements = [...loaded.scene.elements.filter((e) => !drop.has(e.id)), ...built]
-  const saved = await persistScene(
-    user,
-    projectId,
-    loaded.scene,
-    loaded.storedFiles,
-    loaded.revision,
-  )
+  const saved = await persistScene(user, projectId, loaded)
   return saved.ok ? { ok: true, pointId: el.id, code } : saved
 }
 
@@ -259,12 +251,12 @@ export async function deletePoint(
   pointId: string,
 ): Promise<PointMapResult> {
   const loaded = await loadScene(user, projectId)
-  if ('error' in loaded) return loaded.error!
+  if ('error' in loaded) return loaded.error
   const found = findPoint(loaded.scene, pointId)
-  if (!found) return { ok: false, error: '点位不存在或已被删除', status: 404 }
+  if (!found) return fail('点位不存在或已被删除', 404)
   const drop = new Set([found.el.id, found.label?.id].filter(Boolean) as string[])
   loaded.scene.elements = loaded.scene.elements.filter((e) => !drop.has(e.id))
-  return persistScene(user, projectId, loaded.scene, loaded.storedFiles, loaded.revision)
+  return persistScene(user, projectId, loaded)
 }
 
 /**
@@ -360,7 +352,7 @@ export async function addSheetImage(
     )
     recognized++
   }
-  const saved = await persistScene(user, projectId, scene, loaded.storedFiles, loaded.revision)
+  const saved = await persistScene(user, projectId, loaded)
   return saved.ok
     ? { ok: true, sheetId, sheetName: name, recognizedPoints: recognized, recognizedAreas }
     : saved

@@ -80,8 +80,6 @@ export const DECK_SECTIONS = [
 export type DeckSection = (typeof DECK_SECTIONS)[number]['value']
 export const isDeckSection = (v: unknown): v is DeckSection =>
   DECK_SECTIONS.some((s) => s.value === v)
-export const deckSectionLabel = (v: DeckSection) =>
-  DECK_SECTIONS.find((s) => s.value === v)?.label ?? v
 
 /** 方案的两种用途：业主方案（给客户看，含预算）与施工交底（给安装团队，不含价格），选择器里分开展示 */
 export const PROPOSAL_KINDS = [

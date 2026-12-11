@@ -5,6 +5,9 @@ import type { PluginAiSpec } from '@/plugins/ai-types'
 
 import { adminToolSpecs } from './tools/admin-ai'
 import { pointMapToolSpecs } from './tools/point-map-ai'
+import { arr, arrOf, bool, enm, feesProp, num, obj, str } from './tools/schema'
+
+const EMPTY_STRICT = obj({}, undefined, { additionalProperties: false })
 
 /**
  * 核心工作台 AI 能力（随 ai-copilot 插件启用）：
@@ -74,11 +77,9 @@ export const coreAiSpec: PluginAiSpec = {
       creditCost: 0,
       scope: 'project',
       mutates: true,
-      parameters: {
-        type: 'object',
-        properties: { sheetId: { type: 'string', description: '指定当前项目的一张图纸，可省略' } },
+      parameters: obj({ sheetId: str('指定当前项目的一张图纸，可省略') }, undefined, {
         additionalProperties: false,
-      },
+      }),
     },
     {
       name: 'generate_twin_3d',
@@ -89,7 +90,7 @@ export const coreAiSpec: PluginAiSpec = {
       creditCost: 0,
       scope: 'project',
       mutates: true,
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      parameters: EMPTY_STRICT,
     },
     {
       name: 'generate_project_automation_scripts',
@@ -100,7 +101,7 @@ export const coreAiSpec: PluginAiSpec = {
       creditCost: 0,
       scope: 'project',
       mutates: false,
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      parameters: EMPTY_STRICT,
     },
     {
       name: 'list_projects',
@@ -111,21 +112,14 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['projects:read'],
       scope: 'workspace',
       mutates: false,
-      parameters: {
-        type: 'object',
-        properties: {
-          query: { type: 'string', description: '项目名称、客户姓名或小区关键词（可选）' },
-          status: {
-            type: 'string',
-            enum: ['active', 'archived', 'all'],
-            description: '进行中 active / 已归档 archived / 全部 all（默认 active）',
-          },
-          switchToProjectId: {
-            type: 'string',
-            description: '如果需要切换到某个项目继续操作，传入该项目 ID（可选）',
-          },
-        },
-      },
+      parameters: obj({
+        query: str('项目名称、客户姓名或小区关键词（可选）'),
+        status: enm(
+          ['active', 'archived', 'all'],
+          '进行中 active / 已归档 archived / 全部 all（默认 active）',
+        ),
+        switchToProjectId: str('如果需要切换到某个项目继续操作，传入该项目 ID（可选）'),
+      }),
     },
     {
       name: 'create_project',
@@ -136,27 +130,19 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['projects:write'],
       scope: 'workspace',
       mutates: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          name: {
-            type: 'string',
-            description: '项目名称（可选，留空自动按小区+房号或客户名生成）',
-          },
-          customerName: { type: 'string', description: '客户姓名（如 张先生）' },
-          customerPhone: { type: 'string', description: '客户电话' },
-          community: { type: 'string', description: '小区 / 楼盘名称（如 西溪壹号）' },
-          address: { type: 'string', description: '房号 / 详细地址（如 3幢1201）' },
-          platform: {
-            type: 'string',
-            enum: [...PROJECT_PLATFORMS],
-            description:
-              '主平台（米家 / Aqara Home / Apple Home / 华为鸿蒙智家 / KNX / Control4 / 网络/弱电 / 待定）',
-          },
-          budget: { type: 'number', description: '客户预算（元，可选）' },
-          notes: { type: 'string', description: '项目备注（可选）' },
-        },
-      },
+      parameters: obj({
+        name: str('项目名称（可选，留空自动按小区+房号或客户名生成）'),
+        customerName: str('客户姓名（如 张先生）'),
+        customerPhone: str('客户电话'),
+        community: str('小区 / 楼盘名称（如 西溪壹号）'),
+        address: str('房号 / 详细地址（如 3幢1201）'),
+        platform: enm(
+          PROJECT_PLATFORMS,
+          '主平台（米家 / Aqara Home / Apple Home / 华为鸿蒙智家 / KNX / Control4 / 网络/弱电 / 待定）',
+        ),
+        budget: num('客户预算（元，可选）'),
+        notes: str('项目备注（可选）'),
+      }),
     },
     {
       name: 'update_project',
@@ -169,25 +155,18 @@ export const coreAiSpec: PluginAiSpec = {
       mutates: true,
       projectArg: 'projectId',
       allowArchived: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          projectId: { type: 'string', description: '项目 ID（可选，不传则修改当前关联项目）' },
-          name: { type: 'string', description: '项目名称' },
-          customerName: { type: 'string', description: '客户姓名' },
-          customerPhone: { type: 'string', description: '客户电话' },
-          community: { type: 'string', description: '小区 / 楼盘' },
-          address: { type: 'string', description: '房号 / 详细地址' },
-          platform: { type: 'string', enum: [...PROJECT_PLATFORMS], description: '主平台' },
-          budget: { type: 'number', description: '预算（元）' },
-          notes: { type: 'string', description: '备注' },
-          status: {
-            type: 'string',
-            enum: ['active', 'archived'],
-            description: '状态：active 进行中 / archived 已归档',
-          },
-        },
-      },
+      parameters: obj({
+        projectId: str('项目 ID（可选，不传则修改当前关联项目）'),
+        name: str('项目名称'),
+        customerName: str('客户姓名'),
+        customerPhone: str('客户电话'),
+        community: str('小区 / 楼盘'),
+        address: str('房号 / 详细地址'),
+        platform: enm(PROJECT_PLATFORMS, '主平台'),
+        budget: num('预算（元）'),
+        notes: str('备注'),
+        status: enm(['active', 'archived'], '状态：active 进行中 / archived 已归档'),
+      }),
     },
     {
       name: 'add_floor_sheet',
@@ -198,54 +177,34 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['point-map:write'],
       scope: 'project',
       mutates: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          url: {
-            type: 'string',
-            description:
-              '图片 URL（如 /api/media/file/...；若是对当前项目已有图纸重新生成/切换导入模式，可省略不传）',
-          },
-          mediaId: {
-            type: 'string',
-            description: '上传后返回的 mediaId（可选，省略时自动匹配当前项目已有图纸）',
-          },
-          sheetName: { type: 'string', description: '图纸名称（如 一层平面图、二层开关布置图）' },
-          importMode: {
-            type: 'string',
-            enum: ['switches', 'all', 'none'],
-            description:
-              '点位导入范围：省略时由图纸类型决定；switches 仅导入开关与中控；all 导入识别与规划结果；none 仅挂载图纸',
-          },
-          replaceExisting: {
-            type: 'boolean',
-            description:
-              '是否清空该图纸上的旧点位与旧区域后重新生成（当用户要求「重新生成 / 重新识别 / 切换为全部导入」时设为 true，默认对同一张图纸自动原地替换）',
-          },
-          redetect: {
-            type: 'boolean',
-            description:
-              '仅当用户明确要求重新识别时设为 true。普通添加图纸或切换导入范围直接使用已完成的识别结果。',
-          },
-          detectedPoints: {
-            type: 'array',
-            description:
-              '可选：通常无需传递（传入 mediaId 后服务端会自动读取已识别点位；禁止编造坐标）',
-            items: {
-              type: 'object',
-              properties: {
-                type: {
-                  type: 'string',
-                  description: '设备类型代号（如 switch-2, switch-3, downlight, ceiling-light）',
-                },
-                x: { type: 'number', description: '0-1 水平比例坐标' },
-                y: { type: 'number', description: '0-1 垂直比例坐标' },
-              },
-              required: ['type', 'x', 'y'],
+      parameters: obj({
+        url: str(
+          '图片 URL（如 /api/media/file/...；若是对当前项目已有图纸重新生成/切换导入模式，可省略不传）',
+        ),
+        mediaId: str('上传后返回的 mediaId（可选，省略时自动匹配当前项目已有图纸）'),
+        sheetName: str('图纸名称（如 一层平面图、二层开关布置图）'),
+        importMode: enm(
+          ['switches', 'all', 'none'],
+          '点位导入范围：省略时由图纸类型决定；switches 仅导入开关与中控；all 导入识别与规划结果；none 仅挂载图纸',
+        ),
+        replaceExisting: bool(
+          '是否清空该图纸上的旧点位与旧区域后重新生成（当用户要求「重新生成 / 重新识别 / 切换为全部导入」时设为 true，默认对同一张图纸自动原地替换）',
+        ),
+        redetect: bool(
+          '仅当用户明确要求重新识别时设为 true。普通添加图纸或切换导入范围直接使用已完成的识别结果。',
+        ),
+        detectedPoints: arr(
+          obj(
+            {
+              type: str('设备类型代号（如 switch-2, switch-3, downlight, ceiling-light）'),
+              x: num('0-1 水平比例坐标'),
+              y: num('0-1 垂直比例坐标'),
             },
-          },
-        },
-      },
+            ['type', 'x', 'y'],
+          ),
+          '可选：通常无需传递（传入 mediaId 后服务端会自动读取已识别点位；禁止编造坐标）',
+        ),
+      }),
     },
     {
       name: 'import_points_json',
@@ -256,24 +215,20 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['point-map:write'],
       scope: 'project',
       mutates: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          jsonText: { type: 'string', description: '完整的点位 JSON 字符串' },
-          coordSpace: {
-            type: 'string',
-            enum: ['sheet', 'source'],
-            description:
-              'sheet 默认，坐标基于标准画布；source 基于上传原图，由服务器按目标图纸的 contentBox 换算点位和房间框。',
-          },
-          mode: {
-            type: 'string',
-            enum: ['append', 'replace'],
-            description: 'append（默认）追加点位与区域；replace 替换本次导入所针对图纸的点位与区域',
-          },
+      parameters: obj(
+        {
+          jsonText: str('完整的点位 JSON 字符串'),
+          coordSpace: enm(
+            ['sheet', 'source'],
+            'sheet 默认，坐标基于标准画布；source 基于上传原图，由服务器按目标图纸的 contentBox 换算点位和房间框。',
+          ),
+          mode: enm(
+            ['append', 'replace'],
+            'append（默认）追加点位与区域；replace 替换本次导入所针对图纸的点位与区域',
+          ),
         },
-        required: ['jsonText'],
-      },
+        ['jsonText'],
+      ),
     },
     {
       name: 'setup_rooms_and_points',
@@ -284,54 +239,42 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['point-map:write'],
       scope: 'project',
       mutates: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          sheetName: { type: 'string', description: '图纸名称（默认「一层平面图」）' },
-          mode: {
-            type: 'string',
-            enum: ['append', 'replace'],
-            description: 'append 在现有基础上追加（默认）；replace 清空当前图纸后重新生成',
-          },
-          rooms: {
-            type: 'array',
-            description: '要布置的房间及每个房间内的设备点位列表',
-            items: {
-              type: 'object',
-              properties: {
-                name: {
-                  type: 'string',
-                  description:
-                    '房间名称（如 玄关、客厅、餐厅、厨房、主卧、次卧、儿童房、书房、主卫、客卫、阳台）',
-                },
-                type: {
-                  type: 'string',
-                  description:
-                    '房间类型可选：entrance, living, dining, kitchen, bedroom, kids, study, bathroom, balcony, corridor, cloakroom, utility',
-                },
-                devices: {
-                  type: 'array',
-                  description: '该房间内要放置的设备类型及数量',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      deviceType: {
-                        type: 'string',
-                        description:
-                          '设备类型（如 switch-1, switch-2, switch-3, switch-4, socket, socket-double, socket-usb, downlight, spotlight, track-light, ceiling-light, light-strip, curtain-track, smart-lock, doorbell, camera, motion-sensor, contact-sensor, water-sensor, smoke-sensor, temp-sensor, gateway, touch-panel, speaker, ac-router, ap-node, network-panel, vrf-controller）',
-                      },
-                      count: { type: 'number', description: '数量（1–20）' },
+      parameters: obj(
+        {
+          sheetName: str('图纸名称（默认「一层平面图」）'),
+          mode: enm(
+            ['append', 'replace'],
+            'append 在现有基础上追加（默认）；replace 清空当前图纸后重新生成',
+          ),
+          rooms: arr(
+            obj(
+              {
+                name: str(
+                  '房间名称（如 玄关、客厅、餐厅、厨房、主卧、次卧、儿童房、书房、主卫、客卫、阳台）',
+                ),
+                type: str(
+                  '房间类型可选：entrance, living, dining, kitchen, bedroom, kids, study, bathroom, balcony, corridor, cloakroom, utility',
+                ),
+                devices: arr(
+                  obj(
+                    {
+                      deviceType: str(
+                        '设备类型（如 switch-1, switch-2, switch-3, switch-4, socket, socket-double, socket-usb, downlight, spotlight, track-light, ceiling-light, light-strip, curtain-track, smart-lock, doorbell, camera, motion-sensor, contact-sensor, water-sensor, smoke-sensor, temp-sensor, gateway, touch-panel, speaker, ac-router, ap-node, network-panel, vrf-controller）',
+                      ),
+                      count: num('数量（1–20）'),
                     },
-                    required: ['deviceType', 'count'],
-                  },
-                },
+                    ['deviceType', 'count'],
+                  ),
+                  '该房间内要放置的设备类型及数量',
+                ),
               },
-              required: ['name', 'devices'],
-            },
-          },
+              ['name', 'devices'],
+            ),
+            '要布置的房间及每个房间内的设备点位列表',
+          ),
         },
-        required: ['rooms'],
-      },
+        ['rooms'],
+      ),
     },
     {
       name: 'search_products',
@@ -342,26 +285,15 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['catalog:read'],
       scope: 'workspace',
       mutates: false,
-      parameters: {
-        type: 'object',
-        properties: {
-          query: {
-            type: 'string',
-            description: '搜索关键词（如 零火开关、人体存在、静音窗帘、网关）',
-          },
-          deviceType: {
-            type: 'string',
-            description:
-              '设备类型代号（如 switch-1, switch-2, switch-3, curtain-track, smart-lock, motion-sensor, water-sensor, gateway, downlight）',
-          },
-          brand: { type: 'string', description: '品牌名称（如 Aqara、小米、领普、易来）' },
-          platform: {
-            type: 'string',
-            description: '生态平台（如 米家、Apple Home、华为、涂鸦、Matter、KNX）',
-          },
-          maxPrice: { type: 'number', description: '最高单价（元）' },
-        },
-      },
+      parameters: obj({
+        query: str('搜索关键词（如 零火开关、人体存在、静音窗帘、网关）'),
+        deviceType: str(
+          '设备类型代号（如 switch-1, switch-2, switch-3, curtain-track, smart-lock, motion-sensor, water-sensor, gateway, downlight）',
+        ),
+        brand: str('品牌名称（如 Aqara、小米、领普、易来）'),
+        platform: str('生态平台（如 米家、Apple Home、华为、涂鸦、Matter、KNX）'),
+        maxPrice: num('最高单价（元）'),
+      }),
     },
     {
       name: 'set_project_defaults',
@@ -372,29 +304,20 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['defaults:write'],
       scope: 'project',
       mutates: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          items: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                deviceType: {
-                  type: 'string',
-                  description: '设备类型代号（如 switch-3, curtain-track）',
-                },
-                productId: {
-                  type: 'string',
-                  description: '产品 ID（可通过 search_products 获取）',
-                },
+      parameters: obj(
+        {
+          items: arr(
+            obj(
+              {
+                deviceType: str('设备类型代号（如 switch-3, curtain-track）'),
+                productId: str('产品 ID（可通过 search_products 获取）'),
               },
-              required: ['deviceType', 'productId'],
-            },
-          },
+              ['deviceType', 'productId'],
+            ),
+          ),
         },
-        required: ['items'],
-      },
+        ['items'],
+      ),
     },
     {
       name: 'get_project_details',
@@ -405,7 +328,7 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['projects:read', 'point-map:read', 'quotes:read', 'contracts:read'],
       scope: 'project',
       mutates: false,
-      parameters: { type: 'object', properties: {} },
+      parameters: obj({}),
     },
     {
       name: 'create_or_update_quote',
@@ -416,67 +339,30 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['quotes:write'],
       scope: 'project',
       mutates: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          quoteId: {
-            type: 'string',
-            description: '要修改的已有报价单 ID（不传则根据点位图新建一份报价单）',
-          },
-          title: { type: 'string', description: '报价单标题（可选）' },
-          status: {
-            type: 'string',
-            enum: ['draft', 'sent', 'accepted'],
-            description: '报价单状态：draft 草稿 / sent 已发送 / accepted 已确认',
-          },
-          discount: { type: 'number', description: '优惠减免金额（元，非负数字）' },
-          fees: {
-            type: 'array',
-            description: '附加费用列表（如安装调试费、线材辅料费）',
-            items: {
-              type: 'object',
-              properties: {
-                name: { type: 'string', description: '费用名称（如 安装调试费）' },
-                amount: { type: 'number', description: '金额（元）' },
-              },
-              required: ['name', 'amount'],
-            },
-          },
-          notes: { type: 'string', description: '报价单备注说明' },
-          items: {
-            type: 'array',
-            description:
-              '产品明细的局部修改：带 id 的条目修改已有行（只覆盖传入字段），不带 id 的条目新增一行。未传入的行保持原样。',
-            items: {
-              type: 'object',
-              properties: {
-                id: {
-                  type: 'string',
-                  description: '报价明细中的已有行 ID（新增行不要传）',
-                },
-                productId: {
-                  type: 'string',
-                  description:
-                    '产品 ID（来自 search_products；换型号时传，必须与原行设备类型一致）',
-                },
-                name: {
-                  type: 'string',
-                  description: '产品名称（新增行必填；换型号时传新产品名）',
-                },
-                sku: { type: 'string', description: '型号 / 规格' },
-                unit: { type: 'string', description: '单位（如 个、套）' },
-                price: { type: 'number', description: '单价（元；新增行必填）' },
-                quantity: { type: 'number', description: '数量（新增行必填）' },
-              },
-            },
-          },
-          removeItemIds: {
-            type: 'array',
-            items: { type: 'string' },
-            description: '要删除的报价明细行 ID 列表',
-          },
-        },
-      },
+      parameters: obj({
+        quoteId: str('要修改的已有报价单 ID（不传则根据点位图新建一份报价单）'),
+        title: str('报价单标题（可选）'),
+        status: enm(
+          ['draft', 'sent', 'accepted'],
+          '报价单状态：draft 草稿 / sent 已发送 / accepted 已确认',
+        ),
+        discount: num('优惠减免金额（元，非负数字）'),
+        fees: feesProp('附加费用列表（如安装调试费、线材辅料费）', '费用名称（如 安装调试费）'),
+        notes: str('报价单备注说明'),
+        items: arr(
+          obj({
+            id: str('报价明细中的已有行 ID（新增行不要传）'),
+            productId: str('产品 ID（来自 search_products；换型号时传，必须与原行设备类型一致）'),
+            name: str('产品名称（新增行必填；换型号时传新产品名）'),
+            sku: str('型号 / 规格'),
+            unit: str('单位（如 个、套）'),
+            price: num('单价（元；新增行必填）'),
+            quantity: num('数量（新增行必填）'),
+          }),
+          '产品明细的局部修改：带 id 的条目修改已有行（只覆盖传入字段），不带 id 的条目新增一行。未传入的行保持原样。',
+        ),
+        removeItemIds: arrOf({ type: 'string' }, '要删除的报价明细行 ID 列表'),
+      }),
     },
     {
       name: 'create_quote_from_competitor',
@@ -487,57 +373,32 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['catalog:read', 'quotes:write'],
       scope: 'project',
       mutates: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          competitorName: { type: 'string', description: '外店名称（可选，如 某某智能家居）' },
-          title: {
-            type: 'string',
-            description: '新报价单标题（可选，默认「竞品对比配单（外店名）」）',
-          },
-          competitorTotal: {
-            type: 'number',
-            description: '外店报价单上的合计金额（可选，用于计算差价）',
-          },
-          preferBrand: { type: 'string', description: '优先匹配的品牌（可选，如 Aqara、小米）' },
-          items: {
-            type: 'array',
-            description: '外店报价单的设备明细（不含服务项）',
-            items: {
-              type: 'object',
-              properties: {
-                name: {
-                  type: 'string',
-                  description: '品名（如 智能开关三键、电动窗帘电机、人体存在传感器）',
-                },
-                brand: { type: 'string', description: '品牌（可选）' },
-                model: { type: 'string', description: '型号 / 规格（可选）' },
-                deviceType: {
-                  type: 'string',
-                  description:
-                    '设备类型代号（可选，如 switch-3, curtain-track, downlight, motion-sensor）',
-                },
-                quantity: { type: 'number', description: '数量' },
-                unitPrice: { type: 'number', description: '外店单价（元，可选）' },
+      parameters: obj(
+        {
+          competitorName: str('外店名称（可选，如 某某智能家居）'),
+          title: str('新报价单标题（可选，默认「竞品对比配单（外店名）」）'),
+          competitorTotal: num('外店报价单上的合计金额（可选，用于计算差价）'),
+          preferBrand: str('优先匹配的品牌（可选，如 Aqara、小米）'),
+          items: arr(
+            obj(
+              {
+                name: str('品名（如 智能开关三键、电动窗帘电机、人体存在传感器）'),
+                brand: str('品牌（可选）'),
+                model: str('型号 / 规格（可选）'),
+                deviceType: str(
+                  '设备类型代号（可选，如 switch-3, curtain-track, downlight, motion-sensor）',
+                ),
+                quantity: num('数量'),
+                unitPrice: num('外店单价（元，可选）'),
               },
-              required: ['name', 'quantity'],
-            },
-          },
-          fees: {
-            type: 'array',
-            description: '外店报价里的服务项（如安装调试费、线材辅材费）',
-            items: {
-              type: 'object',
-              properties: {
-                name: { type: 'string', description: '费用名称' },
-                amount: { type: 'number', description: '金额（元）' },
-              },
-              required: ['name', 'amount'],
-            },
-          },
+              ['name', 'quantity'],
+            ),
+            '外店报价单的设备明细（不含服务项）',
+          ),
+          fees: feesProp('外店报价里的服务项（如安装调试费、线材辅材费）'),
         },
-        required: ['items'],
-      },
+        ['items'],
+      ),
     },
     {
       name: 'create_or_update_contract',
@@ -548,40 +409,25 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['contracts:write'],
       scope: 'project',
       mutates: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          quoteId: {
-            type: 'string',
-            description: '依据的报价单 ID（可选，不传则自动取项目最新报价单）',
-          },
-          amount: { type: 'number', description: '合同总金额（元，可选）' },
-          durationDays: { type: 'number', description: '工期天数（1–365，可选）' },
-          warrantyMonths: { type: 'number', description: '质保月数（0–120，可选）' },
-          payments: {
-            type: 'array',
-            description: '付款节点列表（各期 percent 合计需为 100）',
-            items: {
-              type: 'object',
-              properties: {
-                name: {
-                  type: 'string',
-                  description: '款项节点名称（如 签约预付款 / 设备到场款 / 验收尾款）',
-                },
-                percent: { type: 'number', description: '比例（0–100）' },
-                received: { type: 'boolean', description: '是否已收款' },
-              },
-              required: ['name', 'percent'],
+      parameters: obj({
+        quoteId: str('依据的报价单 ID（可选，不传则自动取项目最新报价单）'),
+        amount: num('合同总金额（元，可选）'),
+        durationDays: num('工期天数（1–365，可选）'),
+        warrantyMonths: num('质保月数（0–120，可选）'),
+        payments: arr(
+          obj(
+            {
+              name: str('款项节点名称（如 签约预付款 / 设备到场款 / 验收尾款）'),
+              percent: num('比例（0–100）'),
+              received: bool('是否已收款'),
             },
-          },
-          terms: { type: 'string', description: '合同条款正文（可选）' },
-          status: {
-            type: 'string',
-            enum: ['draft', 'signed'],
-            description: '合同状态：draft 草稿 / signed 已签订',
-          },
-        },
-      },
+            ['name', 'percent'],
+          ),
+          '付款节点列表（各期 percent 合计需为 100）',
+        ),
+        terms: str('合同条款正文（可选）'),
+        status: enm(['draft', 'signed'], '合同状态：draft 草稿 / signed 已签订'),
+      }),
     },
     {
       name: 'get_document_links',
@@ -592,22 +438,15 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['documents:read'],
       scope: 'project',
       mutates: false,
-      parameters: {
-        type: 'object',
-        properties: {
-          style: {
-            type: 'string',
-            enum: ['qixu', 'business', 'oriental', 'tech', 'noir', 'grove', 'minimal'],
-            description:
-              '文档风格：qixu 栖序雅致 / business 商务蓝 / oriental 东方雅韵 / tech 科技 / noir 墨金臻选 / grove 原木自然 / minimal 简约',
-          },
-          template: {
-            type: 'string',
-            description:
-              '方案模板标识（如 qixu, noir, grove, quick, azure, mono, dawn, jade, construction）',
-          },
-        },
-      },
+      parameters: obj({
+        style: enm(
+          ['qixu', 'business', 'oriental', 'tech', 'noir', 'grove', 'minimal'],
+          '文档风格：qixu 栖序雅致 / business 商务蓝 / oriental 东方雅韵 / tech 科技 / noir 墨金臻选 / grove 原木自然 / minimal 简约',
+        ),
+        template: str(
+          '方案模板标识（如 qixu, noir, grove, quick, azure, mono, dawn, jade, construction）',
+        ),
+      }),
     },
     {
       name: 'plan_points_with_vision',
@@ -618,34 +457,16 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['point-map:write'],
       scope: 'project',
       mutates: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          deviceTypes: {
-            type: 'array',
-            items: { type: 'string' },
-            description:
-              '要规划的设备类型代号（留空 = 按规范规划全部默认智能设备），如 ["ap-node","curtain-track","motion-sensor"]',
-          },
-          rooms: {
-            type: 'array',
-            items: { type: 'string' },
-            description: '只规划这些房间（留空 = 全屋），如 ["主卧","客厅"]',
-          },
-          sheetName: {
-            type: 'string',
-            description: '多张图纸时指定图纸名称（留空 = 全部已上传图纸，最多 3 张）',
-          },
-          requirements: {
-            type: 'string',
-            description: '客户的额外要求，如「老人房加人体传感器」「全屋 AP 用吸顶款」',
-          },
-          replacePlanned: {
-            type: 'boolean',
-            description: '是否先移除本工具之前规划的点位再重新规划（默认 true）',
-          },
-        },
-      },
+      parameters: obj({
+        deviceTypes: arrOf(
+          { type: 'string' },
+          '要规划的设备类型代号（留空 = 按规范规划全部默认智能设备），如 ["ap-node","curtain-track","motion-sensor"]',
+        ),
+        rooms: arrOf({ type: 'string' }, '只规划这些房间（留空 = 全屋），如 ["主卧","客厅"]'),
+        sheetName: str('多张图纸时指定图纸名称（留空 = 全部已上传图纸，最多 3 张）'),
+        requirements: str('客户的额外要求，如「老人房加人体传感器」「全屋 AP 用吸顶款」'),
+        replacePlanned: bool('是否先移除本工具之前规划的点位再重新规划（默认 true）'),
+      }),
     },
     {
       name: 'generate_image',
@@ -656,22 +477,17 @@ export const coreAiSpec: PluginAiSpec = {
       permissions: ['images:generate'],
       scope: 'workspace',
       mutates: false,
-      parameters: {
-        type: 'object',
-        properties: {
-          prompt: { type: 'string', description: '图片描述，包含空间、风格、材质、光线、镜头' },
-          size: {
-            type: 'string',
-            enum: ['1024*1024', '1536*1024', '1024*1536'],
-            description: '输出尺寸，默认 1024*1024；横版效果图用 1536*1024',
-          },
-          useAttachedImage: {
-            type: 'boolean',
-            description: '是否参考本轮对话里用户上传的图片（户型图 / 实景照片 / 效果图）',
-          },
+      parameters: obj(
+        {
+          prompt: str('图片描述，包含空间、风格、材质、光线、镜头'),
+          size: enm(
+            ['1024*1024', '1536*1024', '1024*1536'],
+            '输出尺寸，默认 1024*1024；横版效果图用 1536*1024',
+          ),
+          useAttachedImage: bool('是否参考本轮对话里用户上传的图片（户型图 / 实景照片 / 效果图）'),
         },
-        required: ['prompt'],
-      },
+        ['prompt'],
+      ),
     },
     ...pointMapToolSpecs,
     ...adminToolSpecs.filter((tool) => tool.pluginId === null),

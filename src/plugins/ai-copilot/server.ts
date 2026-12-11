@@ -25,6 +25,7 @@ import {
   visionScore,
   type AiModelConfig,
 } from './templates'
+import { readSseData } from './vision'
 
 export {
   AiError,
@@ -52,10 +53,7 @@ export function stripDsml(text: string | null | undefined): string {
 export const aiConfigured = (models?: AiModelConfig[]) =>
   rankModelsForScene(models, 'fast').length > 0
 
-export const findModel = (
-  id: unknown,
-  models: AiModelConfig[] = DEFAULT_AI_MODELS,
-): AiModelConfig => {
+const findModel = (id: unknown, models: AiModelConfig[] = DEFAULT_AI_MODELS): AiModelConfig => {
   if (id === 'auto') return AUTO_AI_MODEL
   const list = enabledAiModels(models)
   return list.find((m) => m.id === id) ?? list.find((m) => m.id !== 'auto') ?? DEFAULT_AI_MODELS[0]
@@ -336,9 +334,6 @@ export async function streamTurn(
       usage: json.usage ?? null,
     }
   }
-  const reader = res.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
   let content = ''
   let reasoning = ''
   let usage: TokenUsage | null = null
@@ -347,61 +342,46 @@ export async function streamTurn(
     content += t
     opts.onDelta?.(t)
   })
-  const handleLine = (line: string) => {
-    const trimmed = line.trim()
-    if (!trimmed.startsWith('data:')) return
-    const data = trimmed.replace(/^data:\s*/, '')
-    if (!data || data === '[DONE]') return
-    try {
-      const chunk = JSON.parse(data) as {
-        choices?: {
-          delta?: {
-            content?: string | null
-            reasoning_content?: string | null
-            tool_calls?: {
-              index?: number
-              id?: string
-              function?: { name?: string; arguments?: string }
-            }[]
-          }
-        }[]
-        usage?: TokenUsage | null
-      }
-      if (chunk.usage) usage = chunk.usage
-      const delta = chunk.choices?.[0]?.delta
-      if (!delta) return
-      if (delta.reasoning_content) {
-        reasoning += delta.reasoning_content
-        opts.onReasoning?.(delta.reasoning_content)
-      }
-      if (delta.content) filter.push(delta.content)
-      for (const tc of delta.tool_calls ?? []) {
-        const i = typeof tc.index === 'number' ? tc.index : calls.length
-        const slot = calls[i] ?? (calls[i] = { id: '', name: '', args: '' })
-        if (tc.id) slot.id = tc.id
-        if (tc.function?.name) slot.name += tc.function.name
-        if (tc.function?.arguments) slot.args += tc.function.arguments
-      }
-    } catch {
-      // 忽略不完整的行
-    }
-  }
   try {
-    while (true) {
-      if (opts.signal?.aborted) {
-        await reader.cancel().catch(() => null)
-        break
-      }
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
-      for (const line of lines) handleLine(line)
-    }
-    // 个别网关最后一个分片（常是 usage）不带换行
-    buffer += decoder.decode()
-    if (buffer.trim()) handleLine(buffer)
+    await readSseData(
+      res.body,
+      (data) => {
+        try {
+          const chunk = JSON.parse(data) as {
+            choices?: {
+              delta?: {
+                content?: string | null
+                reasoning_content?: string | null
+                tool_calls?: {
+                  index?: number
+                  id?: string
+                  function?: { name?: string; arguments?: string }
+                }[]
+              }
+            }[]
+            usage?: TokenUsage | null
+          }
+          if (chunk.usage) usage = chunk.usage
+          const delta = chunk.choices?.[0]?.delta
+          if (!delta) return
+          if (delta.reasoning_content) {
+            reasoning += delta.reasoning_content
+            opts.onReasoning?.(delta.reasoning_content)
+          }
+          if (delta.content) filter.push(delta.content)
+          for (const tc of delta.tool_calls ?? []) {
+            const i = typeof tc.index === 'number' ? tc.index : calls.length
+            const slot = calls[i] ?? (calls[i] = { id: '', name: '', args: '' })
+            if (tc.id) slot.id = tc.id
+            if (tc.function?.name) slot.name += tc.function.name
+            if (tc.function?.arguments) slot.args += tc.function.arguments
+          }
+        } catch {
+          // 忽略不完整的行
+        }
+      },
+      { signal: opts.signal },
+    )
   } catch (error) {
     if (opts.signal?.aborted) return { content, reasoning, tool_calls: [], usage }
     throw new AiError(
@@ -417,58 +397,6 @@ export async function streamTurn(
       function: { name: c.name, arguments: c.args || '{}' },
     }))
   return { content: stripDsml(content), reasoning, tool_calls, usage }
-}
-
-/** 流式调用：逐段回调正文和思考过程，返回完整正文。 */
-export async function stream(
-  model: AiModelConfig | string,
-  messages: LlmMessage[],
-  onDelta: (text: string) => void,
-  onReasoning: (text: string) => void,
-  signal?: AbortSignal,
-  onUsage?: (usage: TokenUsage) => void,
-) {
-  // include_usage：让 OpenAI 兼容接口在最后一个分片返回 tokens 用量，用于按量计费
-  const res = await post(
-    model,
-    { messages, stream: true, stream_options: { include_usage: true } },
-    120_000,
-  )
-  const reader = res.body!.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  let full = ''
-  while (true) {
-    if (signal?.aborted) {
-      await reader.cancel()
-      break
-    }
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() ?? ''
-    for (const line of lines) {
-      const data = line.trim().replace(/^data:\s*/, '')
-      if (!data || data === '[DONE]' || !line.trim().startsWith('data:')) continue
-      try {
-        const chunk = JSON.parse(data) as {
-          choices?: { delta?: { content?: string; reasoning_content?: string } }[]
-          usage?: TokenUsage | null
-        }
-        if (chunk.usage) onUsage?.(chunk.usage)
-        const delta = chunk.choices?.[0]?.delta
-        if (delta?.reasoning_content) onReasoning(delta.reasoning_content)
-        if (delta?.content) {
-          full += delta.content
-          onDelta(delta.content)
-        }
-      } catch {
-        // 忽略不完整的行
-      }
-    }
-  }
-  return full
 }
 
 export type PromptExtra = {

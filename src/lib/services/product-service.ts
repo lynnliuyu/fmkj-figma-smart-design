@@ -7,8 +7,6 @@
  *   - 写法：`overrideAccess: false` + 真实用户，集合级校验与 hook 仍然生效；
  *   - 缓存：products 的 afterChange hook 会清 `CACHE_TAGS.catalog`，这里不再重复清。
  */
-import { APIError, ValidationError } from 'payload'
-
 import type { CatalogProduct } from '@/lib/cached-data'
 import { toCatalogProduct } from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
@@ -22,19 +20,15 @@ import {
 } from '@/lib/product-quick-edit'
 import type { Product, User } from '@/payload-types'
 
+import { serviceFailure } from './service-helpers'
+
 /** 把保存失败翻译成成员能看懂的说明，不把 500 的原始报错丢到界面上。 */
-export function productFailure(error: unknown, fallback = '保存失败，请稍后重试'): string {
-  if (error instanceof ValidationError) {
-    const fieldError = error.data?.errors?.find((e) => e.message)?.message
-    return fieldError ?? '有字段未通过校验，请检查后重试'
-  }
-  if (error instanceof APIError && error.status < 500) return error.message
-  const status = (error as { status?: number })?.status
-  if (status === 403) return '没有权限修改该产品'
-  if (status === 404) return '产品不存在或已被删除'
-  console.error('[products]', fallback, error)
-  return fallback
-}
+export const productFailure = (error: unknown, fallback = '保存失败，请稍后重试') =>
+  serviceFailure('products', error, fallback, {
+    forbidden: '没有权限修改该产品',
+    notFound: '产品不存在或已被删除',
+    firstValidationError: true,
+  })
 
 /**
  * 抽屉内快捷更新一个产品。

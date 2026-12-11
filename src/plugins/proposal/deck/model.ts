@@ -8,7 +8,6 @@ import { relId } from '@/lib/access'
 import { categoryOfType, DEVICE_TYPE_ORDER, deviceTypeOf } from '@/lib/device-types'
 import {
   acceptanceChecks,
-  docNumber,
   type DocPoint,
   type ProjectDocsData,
   type Room,
@@ -24,14 +23,12 @@ export const yuanShort = (n: number) =>
   `¥${n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
 export const chunk = <T>(list: T[], n: number) =>
   Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n))
-const byCode = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true })
+export const byCode = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true })
 const typeOrder = (t: string) => DEVICE_TYPE_ORDER.indexOf(t)
 const CN = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十']
 /** 户型数字：1 → 一，2 → 两 */
 export const cnCount = (n: number) => (n <= 10 ? CN[n] : String(n))
 const typeName = (t: string) => deviceTypeOf(t)?.name ?? '设备'
-const join = (list: string[], max = 2) =>
-  list.length > max ? `${list.slice(0, max).join('、')}等${list.length}处` : list.join('、')
 
 /** 代号区间：编号连续时写成 K1～K12；不连续时列出前几个再写「等 N 个」，不让区间暗含没有的点位 */
 export function codeRange(codes: string[]) {
@@ -86,15 +83,6 @@ export type DeckZone = {
   subtotal: number
   points: DeckPoint[]
 }
-export type TopoBox = { title: string; sub: string; badge?: string }
-export type TopoAcNode = {
-  title: string
-  sub: string
-  badge: string
-  codes: string
-  configured: boolean
-}
-export type TopoApRoom = { room: string; codes: string; sub: string; count: number }
 export type PayNode = { name: string; percent: number; amount: number }
 export type SceneItem = { name: string; action: string }
 
@@ -166,16 +154,6 @@ export const ZONE_COPY: Record<ZoneKey, { title: string; subtitle: string; tag: 
   },
 }
 
-const PROTOCOL: Record<string, string> = {
-  米家: 'Zigbee / 蓝牙 Mesh',
-  'Aqara Home': 'Zigbee 3.0',
-  'Apple Home': 'Thread / Matter',
-  华为鸿蒙智家: 'PLC / 星闪',
-  KNX: 'KNX 总线',
-  Control4: 'Zigbee Pro / IP',
-  '网络/弱电': 'PoE / 以太网',
-}
-
 const CAT_UNIT: Record<string, string> = {
   switch: '只',
   socket: '个',
@@ -186,17 +164,6 @@ const CAT_UNIT: Record<string, string> = {
   curtain: '套',
   vrf: '台',
   other: '个',
-}
-const CAT_DESC: Record<string, string> = {
-  switch: '灯具开 / 关',
-  socket: '定时与电量',
-  lighting: '照明回路',
-  sensor: '状态上报',
-  lock: '开锁与告警',
-  security: '画面与录像',
-  curtain: '开 / 合 / 停',
-  vrf: '空调群控',
-  other: '按需接入',
 }
 
 const SWITCHES = ['switch-1', 'switch-2', 'switch-3', 'switch-4']
@@ -243,7 +210,6 @@ export function buildDeck(d: ProjectDocsData) {
   const date = new Date()
     .toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
     .replaceAll('-', '.')
-  const docNo = docNumber(d, 'QX')
   const areaById = new Map(d.areas.map((a) => [a.id, a]))
   const roomName = (p: DocPoint) =>
     p.areaId ? (areaById.get(p.areaId)?.name ?? '公共区域') : '公共区域'
@@ -450,7 +416,6 @@ export function buildDeck(d: ProjectDocsData) {
   const place = [d.project.community, d.project.address].filter(Boolean).join('') || d.project.name
   const customer = d.project.customerName || '业主'
   const platform = d.project.platform && d.project.platform !== '待定' ? d.project.platform : null
-  const protocol = (platform && PROTOCOL[platform]) || '无线协议'
   const scopeText =
     d.scope === 'no-light'
       ? '智能控制方案（不含灯具）'
@@ -518,162 +483,13 @@ export function buildDeck(d: ProjectDocsData) {
       : '场景在交付时与业主逐条确认后启用，可随时调整。',
   ].join('')
 
-  // 第 03 章：网络与中控拓扑
-  const codesOf = (pts: DocPoint[]) => codeRange(pts.map((p) => p.code))
-  const roomsOf = (pts: DocPoint[]) => join([...new Set(pts.map(roomName))], 2)
-  const acRouters = pointsOf('ac-router')
-  const netPanels = pointsOf('network-panel')
-  const routers = [...acRouters, ...netPanels]
-  const ap = pointsOf('ap-node', 'ceiling-ap')
-  const acModels = [
-    ...new Set(
-      acRouters
-        .map((p) => (p.productId ? d.productById.get(p.productId)?.name : null))
-        .filter((v): v is string => !!v),
-    ),
-  ]
-  const acNode: TopoAcNode = acRouters.length
-    ? {
-        title: `${codesOf(acRouters)} AC 控制器 / PoE 核心交换`,
-        badge: `AC 控制 · ${acRouters.length}台`,
-        sub: `统一管控 ${ap.length ? `${ap.length} 台 AP 漫游` : '全屋局域网'}与千兆 PoE 供电 · ${roomsOf(acRouters)}${acModels[0] ? ` · ${acModels[0]}` : ''}`,
-        codes: codesOf(acRouters),
-        configured: true,
-      }
-    : ap.length
-      ? {
-          title: 'AC 控制器 / PoE 核心交换机',
-          badge: '弱电箱核心',
-          sub: `统一管控全屋 ${ap.length} 台 AP 漫游与 PoE 供电 · 需核验弱电箱电源与六类网线汇聚`,
-          codes: '',
-          configured: false,
-        }
-      : {
-          title: '宽带光猫 → AC 路由 / PoE 交换机',
-          badge: '弱电箱核心',
-          sub: '业主另配 · 千兆 LAN 与供电条件先行核验',
-          codes: '',
-          configured: false,
-        }
-  const topoTop: TopoBox = { title: acNode.title, sub: acNode.sub, badge: acNode.badge }
-
-  // 每个拥有 AP 设备的房间拓扑（按楼层与房间顺序排列，确保无遗漏）
-  const apRooms: TopoApRoom[] = []
-  const seenApIds = new Set<string>()
-  for (const r of d.rooms) {
-    const rAps = r.points.filter((p) => p.deviceType === 'ap-node' || p.deviceType === 'ceiling-ap')
-    if (!rAps.length) continue
-    for (const p of rAps) seenApIds.add(p.id)
-    const rNet = r.points.filter((p) => p.deviceType === 'network-panel')
-    const hasCeiling = rAps.some((p) => p.deviceType === 'ceiling-ap')
-    const hasPanel = rAps.some((p) => p.deviceType === 'ap-node')
-    const kind = hasCeiling && hasPanel ? '吸顶+面板AP' : hasCeiling ? '吸顶AP' : '面板AP'
-    apRooms.push({
-      room: r.displayName,
-      codes: codesOf(rAps),
-      sub: `${kind}${rAps.length > 1 ? ` ×${rAps.length}` : ''}${rNet.length ? ` + 网口×${rNet.length}` : ''} · PoE 漫游`,
-      count: rAps.length,
-    })
-  }
-  const orphanAps = ap.filter((p) => !seenApIds.has(p.id))
-  if (orphanAps.length) {
-    apRooms.push({
-      room: '公共区域',
-      codes: codesOf(orphanAps),
-      sub: `AP 节点 ×${orphanAps.length} · PoE 漫游`,
-      count: orphanAps.length,
-    })
-  }
-
-  const hubs: TopoBox[] = []
-  const gw = pointsOf('gateway')
-  const shortCodes = (pts: DocPoint[]) => {
-    const c = [...new Set(pts.map((p) => p.code).filter(Boolean))].sort(byCode)
-    return c.length <= 2 ? c.join(' / ') : `${c[0]}～${c[c.length - 1]}（${c.length}处）`
-  }
-  if (gw.length)
-    hubs.push({
-      title: `${shortCodes(gw)} 智能中枢网关`,
-      badge: `网关 ×${gw.length}`,
-      sub: `${roomsOf(gw)} · LAN 接入 · ${protocol}`,
-    })
-  const tp = pointsOf('touch-panel')
-  const sp = pointsOf('speaker')
-  const vrf = pointsOf('vrf-controller')
-  const ctrl = [...tp, ...sp, ...vrf]
-  if (ctrl.length) {
-    const parts = [
-      tp.length ? `中控屏×${tp.length}` : '',
-      sp.length ? `音箱×${sp.length}` : '',
-      vrf.length ? `空调网关×${vrf.length}` : '',
-    ]
-      .filter(Boolean)
-      .join(' / ')
-    hubs.push({
-      title: `${shortCodes(ctrl)} 中控与语音交互`,
-      badge: parts,
-      sub: `${roomsOf(ctrl)} · 场景触控与语音控制`,
-    })
-  }
-  if (!hubs.length)
-    hubs.push({
-      title: '手机 App / 语音中控',
-      badge: '直连控制',
-      sub: 'Wi-Fi 设备直连局域网 · 无独立网关',
-    })
-  const leaves: TopoBox[] = d.categories
-    .filter((c) => c.slug !== 'gateway' && c.slug !== 'network')
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 4)
-    .map((c) => {
-      const pts = d.points.filter((p) => categoryOfType(p.deviceType)?.slug === c.slug)
-      return {
-        title: codesOf(pts) || c.name,
-        badge: `${c.count}${CAT_UNIT[c.slug] ?? '个'}${c.name}`,
-        sub: `${CAT_DESC[c.slug] ?? '按需接入'} · ${roomsOf(pts)}`,
-      }
-    })
-  const apLink = apRooms.length
-    ? `PoE 供电 + AC 漫游 · ${apRooms.length} 房间（${ap.length} 台 AP）`
-    : '六类网线预留 · 按需扩展 AP 节点'
-  const topology = {
-    top: topoTop,
-    ac: acNode,
-    apRooms,
-    apTotal: ap.length,
-    apLink,
-    hubs,
-    leaves,
-    link: `${protocol} · 中控联动总线`,
-  }
-
-  const missingCore = [
-    !has('smart-lock') && '智能门锁',
-    !has('motion-sensor') && '人体传感器',
-    !has('smoke-sensor') && '烟感',
-    !has('vrf-controller') && '空调控制器',
-  ].filter((v): v is string => !!v)
-  const systemNotes = [
-    `同为${protocol}不代表必然兼容。设备接入、场景指令、状态回传与App支持均须以清单及联调结果确认。`,
-    [
-      has(...SWITCHES) ? '开关仅开关灯，不默认支持调光调色' : '',
-      has('curtain-track') ? '电机须复核轨道匹配、行程与窗帘盒供电' : '',
-      has('ap-node', 'ceiling-ap') ? 'AP漫游与无线覆盖须到场实测调优' : '',
-    ]
-      .filter(Boolean)
-      .join('；') + '。',
-    missingCore.length
-      ? `本配置不含${missingCore.join('、')}；如需增加，须书面确认并同步更新点位及报价。`
-      : '全部设备以现场复核与联调验收结果为准。',
-  ].filter((n) => n.length > 1)
-
   // 第 07 章：不含项与有效期
   const exclusions = [
     has(...LIGHTS) ? null : '灯具',
     '强弱电布线',
     '开槽修补',
     has('curtain-track') ? '窗帘布料' : '窗帘轨道及布料',
-    routers.length || ap.length ? null : '路由器 / PoE交换机 / 宽带',
+    has('ac-router', 'network-panel', 'ap-node', 'ceiling-ap') ? null : '路由器 / PoE交换机 / 宽带',
     '其他装修工程',
   ].filter((v): v is string => !!v)
   const exclusionText = `${exclusions.join('、')}。不含新增设备或点位增减费用；现场差异与任何变更须书面确认，并同步更新全部点位及报价。`
@@ -695,12 +511,9 @@ export function buildDeck(d: ProjectDocsData) {
   return {
     d,
     date,
-    docNo,
-    version: 'V1.0',
     place,
     customer,
     platform,
-    protocol,
     scopeText,
     layoutText,
     advisor: d.owner?.name ?? null,
@@ -719,8 +532,6 @@ export function buildDeck(d: ProjectDocsData) {
     needs,
     scenes,
     indexNote,
-    topology,
-    systemNotes,
     exclusionText,
     valid,
     nodes,

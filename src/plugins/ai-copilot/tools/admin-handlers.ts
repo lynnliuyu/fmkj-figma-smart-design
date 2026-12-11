@@ -31,21 +31,10 @@ import {
   type Normalized,
 } from './admin-ai'
 import type { AiToolHandler, ToolContext } from './context'
+import { findUserProject, resolveProjectId, toolError, trimStr } from './tool-helpers'
 
-/**
- * 「日常管理」工具的 handler。
- *
- * 约束：
- * - 所有写入都带 `user` 且 `overrideAccess: false`，权限与业务规则由集合 access / hook 再兜底；
- * - 校验失败返回 `{ error, fieldErrors }`，不静默吞掉。
- */
-
-const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
-
-const failure = (error: string, fieldErrors?: AdminFieldErrors) => ({
-  result: fieldErrors ? { error, fieldErrors } : { error },
-  summary: error,
-})
+const failure = (error: string, fieldErrors?: AdminFieldErrors) =>
+  toolError(error, error, fieldErrors ? { fieldErrors } : undefined)
 
 /* ------------------------------ 产品库 ------------------------------ */
 
@@ -65,21 +54,19 @@ async function resolveBrandId(ref: string): Promise<string | null> {
 
 /** 与网页售后页一致：插件未启用 / 项目无权访问时不允许登记。 */
 async function afterSalesGate(user: User, projectId: string): Promise<string | null> {
-  const payload = await getPayloadClient()
-  const project = await payload
-    .findByID({
-      collection: 'projects',
-      id: projectId,
-      depth: 0,
-      user,
-      overrideAccess: false,
-      select: { owner: true },
-    })
-    .catch(() => null)
+  const project = await findUserProject(await getPayloadClient(), projectId, user, { owner: true })
   if (!project) return '项目不存在或无权访问'
   const flags = await getPluginFlags(relId(project.owner) ?? user.id)
   if (!flags['after-sales']) return '「售后维保记录」插件未启用或当前账号不可用'
   return null
+}
+
+async function requireAfterSalesProject(args: Record<string, unknown>, ctx: ToolContext) {
+  const projectId = resolveProjectId(args, ctx)
+  if (!projectId) return { ok: false as const, response: failure('没有指定或关联项目') }
+  const gate = await afterSalesGate(ctx.user, projectId)
+  if (gate) return { ok: false as const, response: failure(gate) }
+  return { ok: true as const, projectId }
 }
 
 export type AfterSalesToolData = { input: ServiceRecordInput; recordId: string | null }
@@ -93,10 +80,8 @@ export function normalizeAfterSalesToolInput(
   today: string = toShanghaiDay(new Date()) ?? '',
   previous?: ServiceRecordInput,
 ): Normalized<AfterSalesToolData> {
-  // normalizeServiceInput 对非法 status / billing 会静默回落到默认值；
-  // 工具参数必须显式报错，不能把模型传错的值悄悄改掉。
-  const explicitStatus = text(args.status, 20)
-  const explicitBilling = text(args.billing, 20)
+  const explicitStatus = trimStr(args.status, 20)
+  const explicitBilling = trimStr(args.billing, 20)
   const fieldErrors: AdminFieldErrors = {}
   if (args.status !== undefined && !isServiceRecordStatus(explicitStatus))
     fieldErrors.status = '状态只能是 open / scheduled / done'
@@ -110,15 +95,15 @@ export function normalizeAfterSalesToolInput(
     }
 
   const input: ServiceRecordInput = {
-    type: args.type === undefined ? (previous?.type ?? 'repair') : text(args.type, 30),
-    title: args.title === undefined ? (previous?.title ?? '') : text(args.title, 120),
+    type: args.type === undefined ? (previous?.type ?? 'repair') : trimStr(args.type, 30),
+    title: args.title === undefined ? (previous?.title ?? '') : trimStr(args.title, 120),
     serviceDate:
       args.serviceDate === undefined
         ? (previous?.serviceDate ?? today)
-        : text(args.serviceDate, 10),
+        : trimStr(args.serviceDate, 10),
     status: explicitStatus || previous?.status || 'done',
-    detail: args.detail === undefined ? previous?.detail : text(args.detail, 2000),
-    devices: args.devices === undefined ? previous?.devices : text(args.devices, 500),
+    detail: args.detail === undefined ? previous?.detail : trimStr(args.detail, 2000),
+    devices: args.devices === undefined ? previous?.devices : trimStr(args.devices, 500),
     billing: explicitBilling || previous?.billing || 'warranty',
     fee:
       args.fee === undefined
@@ -126,9 +111,11 @@ export function normalizeAfterSalesToolInput(
         : typeof args.fee === 'number' || typeof args.fee === 'string'
           ? args.fee
           : null,
-    technician: args.technician === undefined ? previous?.technician : text(args.technician, 40),
+    technician: args.technician === undefined ? previous?.technician : trimStr(args.technician, 40),
     nextVisitAt:
-      args.nextVisitAt === undefined ? previous?.nextVisitAt : text(args.nextVisitAt, 10) || null,
+      args.nextVisitAt === undefined
+        ? previous?.nextVisitAt
+        : trimStr(args.nextVisitAt, 10) || null,
   }
   const normalized = normalizeServiceInput(input, { allowBackup: previous?.type === 'backup' })
   if (!normalized.ok) {
@@ -138,7 +125,7 @@ export function normalizeAfterSalesToolInput(
       fieldErrors: normalized.fieldErrors,
     }
   }
-  return { ok: true, data: { input, recordId: text(args.recordId, 64) || null } }
+  return { ok: true, data: { input, recordId: trimStr(args.recordId, 64) || null } }
 }
 
 /** 读取记录并确认它属于当前项目，避免用当前项目的权限误改别的项目记录。 */
@@ -362,11 +349,9 @@ export const adminToolHandlers: Record<string, AiToolHandler> = {
   },
 
   async list_after_sales(args, ctx) {
-    const projectId = text(args.projectId, 64) || text(ctx.projectId, 64)
-    if (!projectId) return failure('没有指定或关联项目')
-
-    const gate = await afterSalesGate(ctx.user, projectId)
-    if (gate) return failure(gate)
+    const checked = await requireAfterSalesProject(args, ctx)
+    if (!checked.ok) return checked.response
+    const { projectId } = checked
 
     try {
       const data = await loadAfterSales(ctx.user, projectId)
@@ -394,13 +379,11 @@ export const adminToolHandlers: Record<string, AiToolHandler> = {
   },
 
   async save_after_sales_record(args, ctx) {
-    const projectId = text(args.projectId, 64) || text(ctx.projectId, 64)
-    if (!projectId) return failure('没有指定或关联项目')
+    const checked = await requireAfterSalesProject(args, ctx)
+    if (!checked.ok) return checked.response
+    const { projectId } = checked
 
-    const gate = await afterSalesGate(ctx.user, projectId)
-    if (gate) return failure(gate)
-
-    const recordId = text(args.recordId, 64) || null
+    const recordId = trimStr(args.recordId, 64) || null
     let previous: ServiceRecordInput | undefined
     if (recordId) {
       const found = await findOwnedServiceRecord(ctx.user, projectId, recordId)
@@ -435,13 +418,12 @@ export const adminToolHandlers: Record<string, AiToolHandler> = {
   },
 
   async delete_after_sales_record(args, ctx) {
-    const projectId = text(args.projectId, 64) || text(ctx.projectId, 64)
-    const recordId = text(args.recordId, 64)
-    if (!projectId) return failure('没有指定或关联项目')
+    const recordId = trimStr(args.recordId, 64)
+    if (!resolveProjectId(args, ctx)) return failure('没有指定或关联项目')
     if (!recordId) return failure('请提供要删除的售后记录 ID')
-
-    const gate = await afterSalesGate(ctx.user, projectId)
-    if (gate) return failure(gate)
+    const checked = await requireAfterSalesProject(args, ctx)
+    if (!checked.ok) return checked.response
+    const { projectId } = checked
 
     const found = await findOwnedServiceRecord(ctx.user, projectId, recordId)
     if (!found.ok) return failure(found.error)

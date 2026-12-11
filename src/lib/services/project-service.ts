@@ -1,10 +1,12 @@
-import { APIError, ValidationError } from 'payload'
+import { ValidationError } from 'payload'
 
 import { relId } from '@/lib/access'
 import { getPayloadClient } from '@/lib/payload'
 import { canManageProject, type CollaboratorItem } from '@/lib/project-access'
 import { DEFAULT_PLATFORM, isProjectPlatform } from '@/lib/projects'
 import type { Project, User } from '@/payload-types'
+
+import { serviceFailure } from './service-helpers'
 
 /** 项目保存规则（网页表单和小程序共用）：只接受白名单字段；名称留空时由集合按小区、房号或客户姓名自动生成。 */
 export type ProjectSaveResult =
@@ -44,12 +46,13 @@ function toFailure(error: unknown): ProjectSaveResult {
     for (const e of error.data?.errors ?? []) fieldErrors[e.path] = e.message
     return { ok: false, error: '有字段未通过校验，请检查后重试', fieldErrors }
   }
-  if (error instanceof APIError && error.status < 500) return { ok: false, error: error.message }
-  const status = (error as { status?: number })?.status
-  if (status === 403) return { ok: false, error: '没有权限修改这个项目' }
-  if (status === 404) return { ok: false, error: '项目不存在或已被删除' }
-  console.error('[projects] save failed', error)
-  return { ok: false, error: '保存失败，请稍后重试' }
+  return {
+    ok: false,
+    error: serviceFailure('projects', error, '保存失败，请稍后重试', {
+      forbidden: '没有权限修改这个项目',
+      notFound: '项目不存在或已被删除',
+    }),
+  }
 }
 
 /** 新建（id 为空）或修改项目。负责人只能是启用中的成员；新建时默认负责人是自己。 */

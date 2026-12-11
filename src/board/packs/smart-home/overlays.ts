@@ -1,6 +1,6 @@
 import type { OverlayLink, OverlayMark, OverlayShapes, PackOverlay } from '@/board/core/pack'
 import { pointInPolygon, polyArea } from '@/board/core/geometry'
-import { areaPoly, areasOf, sheetAt, symbolsOf } from '@/board/core/ops'
+import { areaPoly, areasOf, sheetAtIn, sheetsOf, symbolsOf } from '@/board/core/ops'
 import type { AreaObj, BoardDoc, SymbolObj } from '@/board/core/types'
 import { categoryOfType } from '@/lib/device-types'
 import { buildPointDisplayEffects } from '@/lib/point-display-effects'
@@ -54,9 +54,11 @@ const NEARBY_SWITCH_METERS = 3.5
  */
 export function inferLightLinks(doc: BoardDoc) {
   const syms = symbolsOf(doc)
+  const sheets = sheetsOf(doc)
+  const sheetOf = (o: SymbolObj) => sheetAtIn(sheets, o.x, o.y)
   const areaOf = areaIndex(doc)
   const hasAreas = areasOf(doc).length > 0
-  const mmAt = (o: SymbolObj) => sheetAt(doc, o.x, o.y)?.mmPerUnit ?? ESTIMATED_MM_PER_UNIT
+  const mmAt = (o: SymbolObj) => sheetOf(o)?.mmPerUnit ?? ESTIMATED_MM_PER_UNIT
   const switches = syms.filter((o) => categoryOf(o) === 'switch')
   const groups = new Map<
     string,
@@ -70,13 +72,13 @@ export function inferLightLinks(doc: BoardDoc) {
     let reach2: number | null = null
     if (hasAreas) key = areaOf(o)?.id ?? null
     else {
-      const sheet = sheetAt(doc, o.x, o.y)
+      const sheet = sheetOf(o)
       if (sheet) {
         key = sheet.id
         reach2 = (6000 / (sheet.mmPerUnit ?? ESTIMATED_MM_PER_UNIT)) ** 2
       }
     }
-    if (!key) key = `__loose:${sheetAt(doc, o.x, o.y)?.id ?? 'none'}`
+    if (!key) key = `__loose:${sheetOf(o)?.id ?? 'none'}`
     const g = groups.get(key) ?? { switches: [], lights: [], controlled: false, reach2 }
     if (cat === 'switch') g.switches.push(o)
     else if (cat === 'lighting') g.lights.push(o)
@@ -111,11 +113,11 @@ export function inferLightLinks(doc: BoardDoc) {
         continue
       }
       if (g.controlled && !loose) continue
-      const sheetId = sheetAt(doc, light.x, light.y)?.id
+      const sheetId = sheetOf(light)?.id
       const reach = (NEARBY_SWITCH_METERS * 1000) / mmAt(light)
       const outside = nearest(
         light,
-        switches.filter((s) => sheetAt(doc, s.x, s.y)?.id === sheetId),
+        switches.filter((s) => sheetOf(s)?.id === sheetId),
         reach * reach,
       )
       if (outside)

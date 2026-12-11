@@ -1,17 +1,16 @@
 import { getCatalog, loadCatalog, type CatalogProduct } from '@/lib/cached-data'
 import { inferDeviceType } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
+import { toQuoteItem } from '@/lib/services/quote-service'
 import { resolveDeviceType } from '@/plugins/ai-import/point-import'
 
+import { toNumber } from './admin-ai'
 import { refreshContextProject, type AiToolHandler } from './context'
+import { findUserProject, parseFeesArg, round2, toolError, trimStr } from './tool-helpers'
 
 /**
- * 竞品报价单转配单：把客户拿来的外店报价单（AI 识图或粘贴的 Excel 内容）逐行匹配到本平台产品库的同级型号，
+ * 竞品报价单转配单：把客户拿来的外店报价单逐行匹配到本平台产品库的同级型号，
  * 在当前项目生成一份对比报价单（草稿），并给出整单差价。
- *
- * 匹配规则：先按品名 / 型号推断设备类型，只在同类型的在售产品里挑；
- * 评分 = 文字相似度（双字切分）+ 品牌一致 + 型号命中 + 价位接近（同级）+ 指定品牌偏好。
- * 没把握的行保留外店品名和单价，标记「待匹配」，方便在报价台里一键换型号。
  */
 
 export type CompetitorLine = {
@@ -44,37 +43,51 @@ function jaccard(a: Set<string>, b: Set<string>) {
   return inter / (a.size + b.size - inter)
 }
 
-const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
-const num = (v: unknown) =>
-  typeof v === 'number' && Number.isFinite(v)
-    ? v
-    : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))
-      ? Number(v)
-      : null
-const round2 = (n: number) => Math.round(n * 100) / 100
+type IndexedProduct = { p: CatalogProduct; brand: string; sku: string; grams: Set<string> }
+type CatalogIndex = { all: IndexedProduct[]; byType: Map<string, IndexedProduct[]> }
+
+function indexCatalog(catalog: CatalogProduct[]): CatalogIndex {
+  const all: IndexedProduct[] = []
+  const byType = new Map<string, IndexedProduct[]>()
+  for (const p of catalog) {
+    if ((p.status ?? 'active') !== 'active') continue
+    const item: IndexedProduct = {
+      p,
+      brand: norm(p.brand?.name ?? ''),
+      sku: norm(p.sku),
+      grams: grams(`${p.brand?.name ?? ''} ${p.name} ${p.sku}`),
+    }
+    all.push(item)
+    if (p.deviceType) {
+      const list = byType.get(p.deviceType)
+      if (list) list.push(item)
+      else byType.set(p.deviceType, [item])
+    }
+  }
+  return { all, byType }
+}
 
 export function sanitizeCompetitorLine(raw: unknown): CompetitorLine | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
-  const name = str(r.name, 120)
-  const quantity = num(r.quantity)
+  const name = trimStr(r.name, 120)
+  const quantity = toNumber(r.quantity)
   if (!name || quantity === null || quantity <= 0) return null
-  const price = num(r.unitPrice)
+  const price = toNumber(r.unitPrice)
   return {
     name,
-    brand: str(r.brand, 40),
-    model: str(r.model, 80),
-    deviceType: str(r.deviceType, 40),
-    quantity: Math.min(9999, Math.round(quantity * 100) / 100),
+    brand: trimStr(r.brand, 40),
+    model: trimStr(r.model, 80),
+    deviceType: trimStr(r.deviceType, 40),
+    quantity: Math.min(9999, round2(quantity)),
     unitPrice: price !== null && price >= 0 ? round2(price) : null,
   }
 }
 
-/** 一行外店明细匹配到产品库的同级型号（没把握时 product 为 null） */
-export function matchCompetitorLine(
+function matchWithIndex(
   line: CompetitorLine,
-  catalog: CatalogProduct[],
-  opts: { preferBrand?: string | null } = {},
+  index: CatalogIndex,
+  prefer: string,
 ): CompetitorMatch {
   const text = [line.brand, line.name, line.model].filter(Boolean).join(' ')
   const inferred = inferDeviceType(text, /开关|键/.test(text) ? 'switch' : null)
@@ -82,23 +95,18 @@ export function matchCompetitorLine(
     resolveDeviceType(line.deviceType) ??
     resolveDeviceType(line.name) ??
     (inferred === 'other' ? null : inferred)
-  const active = catalog.filter((p) => (p.status ?? 'active') === 'active')
-  const pool = dt ? active.filter((p) => p.deviceType === dt) : active
+  const pool = dt ? (index.byType.get(dt) ?? []) : index.all
   if (!pool.length) return { line, product: null, deviceType: dt, score: 0 }
   const lineGrams = grams(text)
   const lineText = norm(text)
-  const prefer = norm(opts.preferBrand ?? '')
   let best: CatalogProduct | null = null
   let bestScore = -Infinity
   let bestText = 0
-  for (const p of pool) {
-    const brand = norm(p.brand?.name ?? '')
-    // 文字相关度：品名相似 + 品牌一致 + 型号命中
-    let text = 6 * jaccard(lineGrams, grams(`${p.brand?.name ?? ''} ${p.name} ${p.sku}`))
-    if (brand && lineText.includes(brand)) text += 2.5
-    const sku = norm(p.sku)
-    if (sku.length >= 4 && lineText.includes(sku)) text += 4
-    let score = text
+  for (const { p, brand, sku, grams: pGrams } of pool) {
+    let textScore = 6 * jaccard(lineGrams, pGrams)
+    if (brand && lineText.includes(brand)) textScore += 2.5
+    if (sku.length >= 4 && lineText.includes(sku)) textScore += 4
+    let score = textScore
     if (line.unitPrice && line.unitPrice > 0 && p.price > 0)
       score += 2 * (1 - Math.min(1, Math.abs(p.price - line.unitPrice) / line.unitPrice))
     if (prefer && brand && (brand.includes(prefer) || prefer.includes(brand))) score += 2
@@ -107,58 +115,44 @@ export function matchCompetitorLine(
     if (score > bestScore) {
       best = p
       bestScore = score
-      bestText = text
+      bestText = textScore
     }
   }
-  // 推断不出设备类型时，只接受文字本身足够相近的结果（价位接近不算数），避免把装饰条匹配成路由器
   if (!dt && bestText < 2.2) return { line, product: null, deviceType: null, score: bestScore }
   return { line, product: best, deviceType: dt ?? best?.deviceType ?? null, score: bestScore }
 }
 
+/** 一行外店明细匹配到产品库的同级型号（没把握时 product 为 null） */
+export function matchCompetitorLine(
+  line: CompetitorLine,
+  catalog: CatalogProduct[],
+  opts: { preferBrand?: string | null } = {},
+): CompetitorMatch {
+  return matchWithIndex(line, indexCatalog(catalog), norm(opts.preferBrand ?? ''))
+}
+
 export const competitorQuoteHandlers: Record<string, AiToolHandler> = {
   async create_quote_from_competitor(args, ctx) {
-    if (!ctx.projectId)
-      return { result: { error: '没有关联项目，请先新建或选择项目' }, summary: '未关联项目' }
+    if (!ctx.projectId) return toolError('没有关联项目，请先新建或选择项目', '未关联项目')
     const lines = (Array.isArray(args.items) ? args.items : [])
       .map(sanitizeCompetitorLine)
       .filter((l): l is CompetitorLine => Boolean(l))
       .slice(0, 200)
     if (!lines.length)
-      return {
-        result: { error: '没有可用的产品明细：每行至少需要品名与数量' },
-        summary: '缺少产品明细',
-      }
+      return toolError('没有可用的产品明细：每行至少需要品名与数量', '缺少产品明细')
+
     const payload = await getPayloadClient()
-    const project = await payload
-      .findByID({
-        collection: 'projects',
-        id: ctx.projectId,
-        depth: 0,
-        user: ctx.user,
-        overrideAccess: false,
-        select: { status: true },
-      })
-      .catch(() => null)
-    if (!project) return { result: { error: '项目不存在或无权限' }, summary: '项目不可用' }
-    if (project.status === 'archived')
-      return { result: { error: '项目已归档，不能新建报价' }, summary: '项目已归档' }
+    const project = await findUserProject(payload, ctx.projectId, ctx.user, { status: true })
+    if (!project) return toolError('项目不存在或无权限', '项目不可用')
+    if (project.status === 'archived') return toolError('项目已归档，不能新建报价', '项目已归档')
 
     const catalog = await (ctx.mcp ? loadCatalog(ctx.user) : getCatalog())
-    const preferBrand = str(args.preferBrand, 40) || null
-    const matches = lines.map((l) => matchCompetitorLine(l, catalog, { preferBrand }))
+    const index = indexCatalog(catalog)
+    const prefer = norm(trimStr(args.preferBrand, 40))
+    const matches = lines.map((l) => matchWithIndex(l, index, prefer))
     const items = matches.map((m) =>
       m.product
-        ? {
-            product: m.product.id,
-            deviceType: (m.product.deviceType ?? m.deviceType) as never,
-            image: m.product.image?.id ?? null,
-            name: m.product.name,
-            shortName: m.product.shortName ?? null,
-            sku: m.product.sku,
-            unit: m.product.unit,
-            price: m.product.price,
-            quantity: m.line.quantity,
-          }
+        ? toQuoteItem(m.product, m.deviceType ?? '', m.line.quantity)
         : {
             product: null,
             deviceType: (m.deviceType ?? null) as never,
@@ -171,19 +165,14 @@ export const competitorQuoteHandlers: Record<string, AiToolHandler> = {
             quantity: m.line.quantity,
           },
     )
-    const fees = Array.isArray(args.fees)
-      ? (args.fees as { name?: unknown; amount?: unknown }[])
-          .map((f) => ({ name: str(f.name, 60), amount: num(f.amount) ?? 0 }))
-          .filter((f) => f.name && f.amount > 0)
-          .map((f) => ({ name: f.name, amount: round2(f.amount) }))
-      : []
+    const fees = parseFeesArg(args.fees, true)
     const linesTotal = lines.reduce((s, l) => s + (l.unitPrice ?? 0) * l.quantity, 0)
     const competitorTotal =
-      num(args.competitorTotal) ??
+      toNumber(args.competitorTotal) ??
       (linesTotal > 0 ? round2(linesTotal + fees.reduce((s, f) => s + f.amount, 0)) : null)
-    const competitorName = str(args.competitorName, 40) || '外店'
+    const competitorName = trimStr(args.competitorName, 40) || '外店'
     const matched = matches.filter((m) => m.product).length
-    const title = str(args.title, 60) || `竞品对比配单（${competitorName}）`
+    const title = trimStr(args.title, 60) || `竞品对比配单（${competitorName}）`
     const notes = `根据客户提供的${competitorName}报价单转换${competitorTotal ? `（外店合计 ¥${competitorTotal.toLocaleString('zh-CN')}）` : ''}：已匹配 ${matched}/${lines.length} 项同级型号${matched < lines.length ? '，标「待匹配」的行请在报价台「更换型号」' : ''}。`
 
     const quote = await payload.create({

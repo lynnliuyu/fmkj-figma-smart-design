@@ -203,6 +203,37 @@ const getActiveTwin3dUsers = () =>
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
+type FailBodyExtra = Omit<Extract<ExpressRunResponse['body'], { ok: false }>, 'ok' | 'error'>
+const failRes = (status: number, error: string, extra?: FailBodyExtra): ExpressRunResponse => ({
+  status,
+  body: { ok: false, error, ...extra },
+})
+const userGenBusy = (status: number, msg: string) =>
+  failRes(status, msg, { code: 'USER_GENERATION_IN_PROGRESS' })
+const creditsLowRes = (balance: number | null, required: number, msg: string) =>
+  failRes(402, msg, {
+    code: 'INSUFFICIENT_CREDITS',
+    requiredCredits: required,
+    currentBalance: balance ?? 0,
+  })
+
+const findProject = (
+  payload: Payload,
+  id: string,
+  user: User,
+  select?: Record<string, boolean>,
+): Promise<Record<string, unknown> | null> =>
+  payload
+    .findByID({
+      collection: 'projects',
+      id,
+      depth: 0,
+      user,
+      overrideAccess: false,
+      ...(select ? { select } : {}),
+    })
+    .catch(() => null) as Promise<Record<string, unknown> | null>
+
 function hasPersistedTwin3dShell(twin3d: unknown): boolean {
   return Boolean(
     twin3d &&
@@ -235,16 +266,15 @@ function extractActualRefundedCredits(body: unknown): number {
 }
 
 function toAccessErrorResponse(error: unknown): ExpressRunResponse | null {
-  if (error instanceof APIError && error.status >= 400 && error.status < 500) {
-    return {
-      status: error.status,
-      body: { ok: false, error: error.message || '无权操作该项目' },
-    }
-  }
-  return null
+  return error instanceof APIError && error.status >= 400 && error.status < 500
+    ? failRes(error.status, error.message || '无权操作该项目')
+    : null
 }
 
-function inspectExpressFloorplanState(pointMap: unknown) {
+function inspectExpressFloorplanState(
+  pointMap: unknown,
+  preNorm?: ReturnType<typeof normalizeScene>,
+) {
   const inspected = inspectProjectFloorplan(pointMap)
   if (!inspected.hasSheet || !inspected.sheet) {
     return {
@@ -254,11 +284,10 @@ function inspectExpressFloorplanState(pointMap: unknown) {
       standardizedImageUrl: null as string | null,
     }
   }
-  const scene = normalizeScene(pointMap as Partial<StoredScene> | null)
+  const scene = preNorm ?? normalizeScene(pointMap as Partial<StoredScene> | null)
   const rawEl = scene.elements.find((e) => {
     if (!e || e.isDeleted || e.type !== 'image') return false
-    const sid = str(e.customData?.sheetId) || e.id
-    return sid === inspected.sheet?.id
+    return (str(e.customData?.sheetId) || e.id) === inspected.sheet?.id
   })
   const backdrop = readSheetBackdropMeta(rawEl?.customData, {
     url: inspected.sheet.imageUrl,
@@ -273,10 +302,9 @@ function inspectExpressFloorplanState(pointMap: unknown) {
 }
 
 function extractExpressFloorplanGeometry(
-  pointMap: unknown,
+  scene: ReturnType<typeof normalizeScene>,
   sheetId: string | null,
 ): { areas: ExpressFloorplanAreaView[]; points: ExpressFloorplanPointView[] } {
-  const scene = normalizeScene(pointMap as Partial<StoredScene> | null)
   const sheets = sceneSheets(scene.elements, scene.files)
   const targetSheet =
     (sheetId ? sheets.find((s) => s.id === sheetId) : undefined) ??
@@ -295,10 +323,7 @@ function extractExpressFloorplanGeometry(
   )
 
   return {
-    areas: areas.map((a) => ({
-      ...planAreaOf(a, targetSheet),
-      areaType: a.areaType,
-    })),
+    areas: areas.map((a) => ({ ...planAreaOf(a, targetSheet), areaType: a.areaType })),
     points: points.map((p) => ({
       id: p.id,
       type: p.deviceType,
@@ -363,16 +388,7 @@ async function persistExpressRunMeta(
   user: User,
   meta: PersistedExpressRun,
 ) {
-  const latest = await payload
-    .findByID({
-      collection: 'projects',
-      id: projectId,
-      depth: 0,
-      user,
-      overrideAccess: false,
-      select: { pointMap: true },
-    })
-    .catch(() => null)
+  const latest = await findProject(payload, projectId, user, { pointMap: true })
   if (!latest) return
   const nextPointMap = writeExpressRunMetaToScene(latest.pointMap, meta)
   await payload.update({
@@ -540,8 +556,9 @@ export async function buildExpressRunSnapshot(opts: {
   deps?: ExpressRunnerDeps
 }): Promise<ExpressRunSnapshot> {
   const projectId = String(opts.project.id)
+  const normScene = normalizeScene(opts.project.pointMap as Partial<StoredScene> | null)
   const { inspected, isStandardized, previewImageUrl, standardizedImageUrl } =
-    inspectExpressFloorplanState(opts.project.pointMap)
+    inspectExpressFloorplanState(opts.project.pointMap, normScene)
   const meta = readExpressRunMeta(opts.project.pointMap)
   const role: ExpressRole = meta?.role ?? 'owner'
   const summary = extractExpressFloorplanSummary(opts.project.pointMap)
@@ -610,10 +627,7 @@ export async function buildExpressRunSnapshot(opts: {
         }
       : rawTwin3d
 
-  const geometry = extractExpressFloorplanGeometry(
-    opts.project.pointMap,
-    inspected.sheet?.id ?? null,
-  )
+  const geometry = extractExpressFloorplanGeometry(normScene, inspected.sheet?.id ?? null)
   const currentBalance = await fetchUserBalance(opts.payload, String(opts.user.id))
   const estimate = computeExpressCreditEstimate({
     include3d: Boolean(meta?.include3d),
@@ -672,40 +686,88 @@ async function runPipelineFromStep(opts: {
   const twin3dCost = getTwin3dGenerateCost()
 
   const loadSnapshot = async () => {
-    const projectDoc = (await payload
-      .findByID({
-        collection: 'projects',
-        id: projectId,
-        depth: 0,
-        user,
-        overrideAccess: false,
-      })
-      .catch(() => null)) as Record<string, unknown> | null
-    if (!projectDoc) return undefined
-    return buildExpressRunSnapshot({ payload, project: projectDoc, user, deps: opts.deps })
+    const projectDoc = await findProject(payload, projectId, user)
+    return projectDoc
+      ? buildExpressRunSnapshot({ payload, project: projectDoc, user, deps: opts.deps })
+      : undefined
   }
 
   let currentMeta: PersistedExpressRun = { ...meta, steps: { ...meta.steps } }
   const touch = async (patch: Partial<PersistedExpressRun>) => {
-    currentMeta = {
-      ...currentMeta,
-      ...patch,
-      updatedAt: new Date().toISOString(),
-    }
+    currentMeta = { ...currentMeta, ...patch, updatedAt: new Date().toISOString() }
     await persistExpressRunMeta(payload, projectId, user, currentMeta)
   }
+  const touchRunning = (
+    step: ExpressStepName,
+    extraSteps?: Partial<ExpressRunSteps>,
+    extra?: Partial<PersistedExpressRun>,
+  ) =>
+    touch({
+      status: 'running',
+      currentStep: step,
+      failedStep: null,
+      error: null,
+      retryable: false,
+      ...extra,
+      steps: { ...currentMeta.steps, ...extraSteps, [step]: 'running' },
+    })
 
-  const loadLatestProjectState = async () =>
-    (await payload
-      .findByID({
-        collection: 'projects',
-        id: projectId,
-        depth: 0,
-        user,
-        overrideAccess: false,
-        select: { pointMap: true, twin3d: true },
+  const loadLatestProjectState = () =>
+    findProject(payload, projectId, user, { pointMap: true, twin3d: true }) as Promise<{
+      pointMap?: unknown
+      twin3d?: unknown
+    } | null>
+
+  type PaidSubstepResponse = {
+    status: number
+    body: { ok: true; charged?: number } | { ok: false; error?: string; code?: string }
+  }
+  const runPaidSubstep = async (cfg: {
+    step: 'standardize' | 'twin3d'
+    run: () => Promise<PaidSubstepResponse>
+    catchMsg: string
+    defaultCost: number
+    failStatus: 'failed' | 'partial_failed'
+    fallbackErr: (refunded: number) => string
+    fallbackCode?: string
+    runningExtra?: Partial<PersistedExpressRun>
+  }): Promise<ExpressRunResponse | null> => {
+    await touchRunning(cfg.step, undefined, cfg.runningExtra)
+
+    let res: PaidSubstepResponse
+    try {
+      res = await cfg.run()
+    } catch (error) {
+      res = { status: 500, body: { ok: false, error: (error as Error).message || cfg.catchMsg } }
+    }
+
+    if (res.status !== 200 || !res.body.ok) {
+      const refunded = extractActualRefundedCredits(res.body)
+      const errMsg = (!res.body.ok && res.body.error) || cfg.fallbackErr(refunded)
+      await touch({
+        status: cfg.failStatus,
+        failedStep: cfg.step,
+        retryable: true,
+        chargedCredits: currentMeta.chargedCredits + refunded,
+        refundedCredits: currentMeta.refundedCredits + refunded,
+        error: errMsg,
+        steps: { ...currentMeta.steps, [cfg.step]: 'failed' },
       })
-      .catch(() => null)) as { pointMap?: unknown; twin3d?: unknown } | null
+      const code =
+        !res.body.ok && 'code' in res.body && res.body.code ? res.body.code : cfg.fallbackCode
+      return failRes(res.status >= 400 ? res.status : 500, errMsg, {
+        ...(code ? { code } : {}),
+        snapshot: await loadSnapshot(),
+      })
+    }
+
+    currentMeta = {
+      ...currentMeta,
+      chargedCredits: currentMeta.chargedCredits + (res.body.charged ?? cfg.defaultCost),
+      steps: { ...currentMeta.steps, [cfg.step]: 'completed' },
+    }
+    return null
+  }
 
   try {
     // ───────── Step 1: 强制底图规范复刻 ─────────
@@ -716,61 +778,23 @@ async function runPipelineFromStep(opts: {
         inspectExpressFloorplanState(latestForStd?.pointMap).isStandardized
 
       if (!alreadyStandardized) {
-        await touch({
-          status: 'running',
-          currentStep: 'standardize',
-          failedStep: null,
-          error: null,
-          retryable: false,
-          steps: { ...currentMeta.steps, standardize: 'running' },
-        })
-
-        let stdRes: StandardizeProjectResponse
-        try {
-          stdRes = await standardizeFn({
-            projectId,
-            user,
-            mediaAuthorization: opts.mediaAuthorization,
-          })
-        } catch (error) {
-          stdRes = {
-            status: 500,
-            body: { ok: false, error: (error as Error).message || '底图规范复刻异常' },
-          }
-        }
-
-        if (stdRes.status !== 200 || !stdRes.body.ok) {
-          const stdRefunded = extractActualRefundedCredits(stdRes.body)
-          const stdErr =
-            (!stdRes.body.ok && stdRes.body.error) ||
-            (stdRefunded > 0
+        const failed = await runPaidSubstep({
+          step: 'standardize',
+          run: () =>
+            standardizeFn({
+              projectId,
+              user,
+              mediaAuthorization: opts.mediaAuthorization,
+            }) as Promise<StandardizeProjectResponse>,
+          catchMsg: '底图规范复刻异常',
+          defaultCost: standardizeCost,
+          failStatus: 'failed',
+          fallbackErr: (refunded) =>
+            refunded > 0
               ? '底图规范复刻失败（已自动退还预扣积分）'
-              : '底图规范复刻失败（本次未扣费）')
-          await touch({
-            status: 'failed',
-            failedStep: 'standardize',
-            retryable: true,
-            error: stdErr,
-            chargedCredits: currentMeta.chargedCredits + stdRefunded,
-            refundedCredits: currentMeta.refundedCredits + stdRefunded,
-            steps: { ...currentMeta.steps, standardize: 'failed' },
-          })
-          return {
-            status: stdRes.status >= 400 ? stdRes.status : 500,
-            body: {
-              ok: false,
-              code: !stdRes.body.ok && 'code' in stdRes.body ? stdRes.body.code : undefined,
-              error: stdErr,
-              snapshot: await loadSnapshot(),
-            },
-          }
-        }
-
-        currentMeta = {
-          ...currentMeta,
-          chargedCredits: currentMeta.chargedCredits + (stdRes.body.charged ?? standardizeCost),
-          steps: { ...currentMeta.steps, standardize: 'completed' },
-        }
+              : '底图规范复刻失败（本次未扣费）',
+        })
+        if (failed) return failed
       }
     }
 
@@ -779,18 +803,7 @@ async function runPipelineFromStep(opts: {
       (opts.startAt === 'standardize' || opts.startAt === 'pointsAndQuote') &&
       currentMeta.steps.pointsAndQuote !== 'completed'
     ) {
-      await touch({
-        status: 'running',
-        currentStep: 'pointsAndQuote',
-        failedStep: null,
-        error: null,
-        retryable: false,
-        steps: {
-          ...currentMeta.steps,
-          standardize: 'completed',
-          pointsAndQuote: 'running',
-        },
-      })
+      await touchRunning('pointsAndQuote', { standardize: 'completed' })
 
       let step2Budget: SmartPointsVisionBudget | null = null
       let createdQuoteId: string | null = null
@@ -1012,15 +1025,10 @@ async function runPipelineFromStep(opts: {
             : error instanceof APIError && error.status < 500
               ? error.status
               : 500
-        return {
-          status,
-          body: {
-            ok: false,
-            code: status === 400 ? EXPRESS_FLOORPLAN_NOT_STANDARDIZED_CODE : 'EXPRESS_STEP2_FAILED',
-            error: currentMeta.error || '智能布点或生成报价失败',
-            snapshot: await loadSnapshot(),
-          },
-        }
+        return failRes(status, currentMeta.error || '智能布点或生成报价失败', {
+          code: status === 400 ? EXPRESS_FLOORPLAN_NOT_STANDARDIZED_CODE : 'EXPRESS_STEP2_FAILED',
+          snapshot: await loadSnapshot(),
+        })
       } finally {
         step2Budget?.dispose()
       }
@@ -1039,63 +1047,22 @@ async function runPipelineFromStep(opts: {
           steps: { ...currentMeta.steps, twin3d: 'completed' },
         }
       } else {
-        await touch({
-          status: 'running',
-          currentStep: 'twin3d',
-          failedStep: null,
-          error: null,
-          retryable: false,
-          include3d: true,
-          steps: { ...currentMeta.steps, twin3d: 'running' },
+        const failed = await runPaidSubstep({
+          step: 'twin3d',
+          run: () =>
+            generateTwinFn({
+              projectId,
+              user,
+              mediaAuthorization: opts.mediaAuthorization,
+            }),
+          catchMsg: '3D 空间生成异常',
+          defaultCost: twin3dCost,
+          failStatus: 'partial_failed',
+          fallbackErr: () => '3D 空间生成失败（已保留 2D 方案与报价，可随时重试补生 3D）',
+          fallbackCode: 'EXPRESS_STEP3_FAILED',
+          runningExtra: { include3d: true },
         })
-
-        let twinRes: Awaited<ReturnType<typeof generateProjectTwin3d>>
-        try {
-          twinRes = await generateTwinFn({
-            projectId,
-            user,
-            mediaAuthorization: opts.mediaAuthorization,
-          })
-        } catch (error) {
-          twinRes = {
-            status: 500,
-            body: { ok: false, error: (error as Error).message || '3D 空间生成异常' },
-          }
-        }
-
-        if (twinRes.status !== 200 || !twinRes.body.ok) {
-          const twinRefunded = extractActualRefundedCredits(twinRes.body)
-          const twinErr =
-            (!twinRes.body.ok && twinRes.body.error) ||
-            '3D 空间生成失败（已保留 2D 方案与报价，可随时重试补生 3D）'
-          await touch({
-            status: 'partial_failed',
-            failedStep: 'twin3d',
-            retryable: true,
-            chargedCredits: currentMeta.chargedCredits + twinRefunded,
-            refundedCredits: currentMeta.refundedCredits + twinRefunded,
-            error: twinErr,
-            steps: { ...currentMeta.steps, twin3d: 'failed' },
-          })
-          return {
-            status: twinRes.status >= 400 ? twinRes.status : 500,
-            body: {
-              ok: false,
-              code:
-                !twinRes.body.ok && 'code' in twinRes.body
-                  ? twinRes.body.code
-                  : 'EXPRESS_STEP3_FAILED',
-              error: currentMeta.error || twinErr,
-              snapshot: await loadSnapshot(),
-            },
-          }
-        }
-
-        currentMeta = {
-          ...currentMeta,
-          chargedCredits: currentMeta.chargedCredits + (twinRes.body.charged ?? twin3dCost),
-          steps: { ...currentMeta.steps, twin3d: 'completed' },
-        }
+        if (failed) return failed
       }
     } else {
       currentMeta = {
@@ -1114,12 +1081,7 @@ async function runPipelineFromStep(opts: {
     })
 
     const snapshot = await loadSnapshot()
-    if (!snapshot) {
-      return {
-        status: 500,
-        body: { ok: false, error: '极速方案已完成但读取结果失败，请刷新页面查看' },
-      }
-    }
+    if (!snapshot) return failRes(500, '极速方案已完成但读取结果失败，请刷新页面查看')
     return { status: 200, body: { ok: true, snapshot } }
   } catch (error) {
     const accessErr = toAccessErrorResponse(error)
@@ -1140,16 +1102,8 @@ export async function createAndRunExpressPlan(
   input: StartExpressRunInput,
 ): Promise<ExpressRunResponse> {
   const userId = String(input.user.id)
-  if (expressUserLocks.has(userId)) {
-    return {
-      status: 409,
-      body: {
-        ok: false,
-        code: 'USER_GENERATION_IN_PROGRESS',
-        error: '你有极速方案正在生成中，请等待当前方案完成后再提交',
-      },
-    }
-  }
+  if (expressUserLocks.has(userId))
+    return userGenBusy(409, '你有极速方案正在生成中，请等待当前方案完成后再提交')
   expressUserLocks.add(userId)
   let lockedProjectId: string | null = null
 
@@ -1164,23 +1118,10 @@ export async function createAndRunExpressPlan(
       needAnswers: input.needAnswers,
     })
 
-    if (!plan.subsystems.length) {
-      return {
-        status: 400,
-        body: { ok: false, error: '请至少勾选 1 个智能化子系统后再生成方案' },
-      }
-    }
+    if (!plan.subsystems.length) return failRes(400, '请至少勾选 1 个智能化子系统后再生成方案')
 
-    if (plan.include3d && getActiveTwin3dUsers()?.has(userId)) {
-      return {
-        status: 429,
-        body: {
-          ok: false,
-          code: 'USER_GENERATION_IN_PROGRESS',
-          error: '你有其他 3D 空间正在生成中，请稍后再试',
-        },
-      }
-    }
+    if (plan.include3d && getActiveTwin3dUsers()?.has(userId))
+      return userGenBusy(429, '你有其他 3D 空间正在生成中，请稍后再试')
 
     const estimate = computeExpressCreditEstimate({
       include3d: plan.include3d,
@@ -1189,16 +1130,11 @@ export async function createAndRunExpressPlan(
     })
     const freshBalance = await fetchUserBalance(payload, userId)
     if (freshBalance === null || freshBalance < estimate.totalCost) {
-      return {
-        status: 402,
-        body: {
-          ok: false,
-          code: 'INSUFFICIENT_CREDITS',
-          error: `当前账户余额 ${freshBalance ?? 0} 积分，本次极速出方案需要 ${estimate.totalCost} 积分（本次未扣费）`,
-          requiredCredits: estimate.totalCost,
-          currentBalance: freshBalance ?? 0,
-        },
-      }
+      return creditsLowRes(
+        freshBalance,
+        estimate.totalCost,
+        `当前账户余额 ${freshBalance ?? 0} 积分，本次极速出方案需要 ${estimate.totalCost} 积分（本次未扣费）`,
+      )
     }
 
     const rawName =
@@ -1213,9 +1149,7 @@ export async function createAndRunExpressPlan(
       image: input.image,
       user: input.user,
     })
-    if (!uploaded.ok) {
-      return { status: uploaded.status, body: { ok: false, error: uploaded.error } }
-    }
+    if (!uploaded.ok) return failRes(uploaded.status, uploaded.error)
 
     const now = new Date().toISOString()
     const sheetId = `sh-${randomUUID().slice(0, 8)}`
@@ -1284,9 +1218,7 @@ export async function createAndRunExpressPlan(
     })) as { id: string }
 
     const projectId = String(project.id)
-    if (expressLocks.has(projectId)) {
-      return { status: 409, body: { ok: false, error: '当前极速方案正在执行，请勿重复提交' } }
-    }
+    if (expressLocks.has(projectId)) return failRes(409, '当前极速方案正在执行，请勿重复提交')
     lockedProjectId = projectId
     expressLocks.add(projectId)
 
@@ -1317,19 +1249,8 @@ export async function getExpressRunByProject(opts: {
   deps?: ExpressRunnerDeps
 }): Promise<ExpressRunResponse> {
   const payload = await getPayloadClient()
-  const project = (await payload
-    .findByID({
-      collection: 'projects',
-      id: opts.projectId,
-      depth: 0,
-      user: opts.user,
-      overrideAccess: false,
-    })
-    .catch(() => null)) as Record<string, unknown> | null
-
-  if (!project) {
-    return { status: 404, body: { ok: false, error: '未找到该项目或你无权查看' } }
-  }
+  const project = await findProject(payload, opts.projectId, opts.user)
+  if (!project) return failRes(404, '未找到该项目或你无权查看')
 
   const snapshot = await buildExpressRunSnapshot({
     payload,
@@ -1349,101 +1270,55 @@ export async function continueExpressRun(opts: {
   deps?: ExpressRunnerDeps
 }): Promise<ExpressRunResponse> {
   const payload = await getPayloadClient()
-  const project = (await payload
-    .findByID({
-      collection: 'projects',
-      id: opts.projectId,
-      depth: 0,
-      user: opts.user,
-      overrideAccess: false,
-    })
-    .catch(() => null)) as Record<string, unknown> | null
-
-  if (!project) {
-    return { status: 404, body: { ok: false, error: '未找到该项目或你无权操作' } }
-  }
-  if (!canEditProject(project as never, opts.user.id)) {
-    return { status: 403, body: { ok: false, error: READONLY_COLLAB_MESSAGE } }
-  }
-  if (project.status === 'archived') {
-    return { status: 403, body: { ok: false, error: ARCHIVED_MESSAGE } }
-  }
+  const project = await findProject(payload, opts.projectId, opts.user)
+  if (!project) return failRes(404, '未找到该项目或你无权操作')
+  if (!canEditProject(project as never, opts.user.id)) return failRes(403, READONLY_COLLAB_MESSAGE)
+  if (project.status === 'archived') return failRes(403, ARCHIVED_MESSAGE)
 
   const meta = readExpressRunMeta(project.pointMap)
-  if (!meta) {
-    return { status: 400, body: { ok: false, error: '该项目不是极速方案流水线项目' } }
-  }
+  if (!meta) return failRes(400, '该项目不是极速方案流水线项目')
 
   const projectId = String(project.id)
   const userId = String(opts.user.id)
   if (expressLocks.has(projectId)) {
-    return {
-      status: 409,
-      body: {
-        ok: false,
-        code: 'GENERATION_IN_PROGRESS',
-        error: '该项目正在执行极速生成，请稍候',
-      },
-    }
+    return failRes(409, '该项目正在执行极速生成，请稍候', { code: 'GENERATION_IN_PROGRESS' })
   }
-  if (expressUserLocks.has(userId)) {
-    return {
-      status: 409,
-      body: {
-        ok: false,
-        code: 'USER_GENERATION_IN_PROGRESS',
-        error: '你有其他极速方案正在生成中，请稍后再试',
-      },
-    }
-  }
+  if (expressUserLocks.has(userId))
+    return userGenBusy(409, '你有其他极速方案正在生成中，请稍后再试')
 
   // 在任何后续 await 前同步占位项目锁与用户锁，彻底消除并发 TOCTOU 窗口
   expressLocks.add(projectId)
   expressUserLocks.add(userId)
   try {
     const buildCurrentSnapshot = () =>
-      buildExpressRunSnapshot({
-        payload,
-        project,
-        user: opts.user,
-        deps: opts.deps,
-      })
+      buildExpressRunSnapshot({ payload, project, user: opts.user, deps: opts.deps })
+    const notStandardizedRes = () => {
+      const { inspected, isStandardized } = inspectExpressFloorplanState(project.pointMap)
+      return !inspected.hasSheet || !isStandardized
+        ? failRes(400, '底图尚未完成规范复刻，不能补生 3D 空间', {
+            code: EXPRESS_FLOORPLAN_NOT_STANDARDIZED_CODE,
+          })
+        : null
+    }
 
     let startAt: ExpressStepName
     let include3d: boolean
+    let floorplanVerified = false
 
     if (opts.action === 'generate3d') {
-      const { inspected, isStandardized } = inspectExpressFloorplanState(project.pointMap)
-      if (!inspected.hasSheet || !isStandardized) {
-        return {
-          status: 400,
-          body: {
-            ok: false,
-            code: EXPRESS_FLOORPLAN_NOT_STANDARDIZED_CODE,
-            error: '底图尚未完成规范复刻，不能补生 3D 空间',
-          },
-        }
-      }
+      const notStd = notStandardizedRes()
+      if (notStd) return notStd
+      floorplanVerified = true
       if (meta.steps.pointsAndQuote !== 'completed') {
-        return {
-          status: 400,
-          body: {
-            ok: false,
-            code: 'EXPRESS_2D_NOT_COMPLETED',
-            error: '请先完成 2D 点位布局与报价，再补生 3D 空间',
-          },
-        }
+        return failRes(400, '请先完成 2D 点位布局与报价，再补生 3D 空间', {
+          code: 'EXPRESS_2D_NOT_COMPLETED',
+        })
       }
       if (meta.steps.twin3d === 'completed' || hasPersistedTwin3dShell(project.twin3d)) {
-        return {
-          status: 409,
-          body: {
-            ok: false,
-            code: 'TWIN3D_ALREADY_COMPLETED',
-            error: '本项目已完成 3D 空间生成，无需重复生成或扣费',
-            snapshot: await buildCurrentSnapshot(),
-          },
-        }
+        return failRes(409, '本项目已完成 3D 空间生成，无需重复生成或扣费', {
+          code: 'TWIN3D_ALREADY_COMPLETED',
+          snapshot: await buildCurrentSnapshot(),
+        })
       }
       startAt = 'twin3d'
       include3d = true
@@ -1451,56 +1326,34 @@ export async function continueExpressRun(opts: {
       // `retry` 明确只重试实际失败且在原方案勾选范围内的步骤；绝不为 2D-only 项目触发未勾选的 3D 或重跑已完成步骤
       const retryStep = resolveRetryStartStep(meta)
       if (!retryStep) {
-        return {
-          status: 409,
-          body: {
-            ok: false,
+        return failRes(
+          409,
+          '当前方案没有待重试的失败步骤；如 2D 方案需补充 3D 空间请使用「补生 3D」',
+          {
             code: 'NO_FAILED_STEP',
-            error: '当前方案没有待重试的失败步骤；如 2D 方案需补充 3D 空间请使用「补生 3D」',
             snapshot: await buildCurrentSnapshot(),
           },
-        }
+        )
       }
       startAt = retryStep
       include3d = meta.include3d
     }
 
     if (startAt === 'twin3d') {
-      const { inspected, isStandardized } = inspectExpressFloorplanState(project.pointMap)
-      if (!inspected.hasSheet || !isStandardized) {
-        return {
-          status: 400,
-          body: {
-            ok: false,
-            code: EXPRESS_FLOORPLAN_NOT_STANDARDIZED_CODE,
-            error: '底图尚未完成规范复刻，不能补生 3D 空间',
-          },
-        }
+      if (!floorplanVerified) {
+        const notStd = notStandardizedRes()
+        if (notStd) return notStd
       }
-      if (getActiveTwin3dUsers()?.has(userId)) {
-        return {
-          status: 429,
-          body: {
-            ok: false,
-            code: 'USER_GENERATION_IN_PROGRESS',
-            error: '你有其他 3D 空间正在生成中，请稍后再试',
-          },
-        }
-      }
+      if (getActiveTwin3dUsers()?.has(userId))
+        return userGenBusy(429, '你有其他 3D 空间正在生成中，请稍后再试')
       const cost = getTwin3dGenerateCost()
       const bal = await fetchUserBalance(payload, userId)
-      if (bal === null || bal < cost) {
-        return {
-          status: 402,
-          body: {
-            ok: false,
-            code: 'INSUFFICIENT_CREDITS',
-            error: `当前余额 ${bal ?? 0} 积分，补生 3D 空间需要 ${cost} 积分（本次未扣费）`,
-            requiredCredits: cost,
-            currentBalance: bal ?? 0,
-          },
-        }
-      }
+      if (bal === null || bal < cost)
+        return creditsLowRes(
+          bal,
+          cost,
+          `当前余额 ${bal ?? 0} 积分，补生 3D 空间需要 ${cost} 积分（本次未扣费）`,
+        )
     }
 
     const plan = resolveExpressPlanConfig({

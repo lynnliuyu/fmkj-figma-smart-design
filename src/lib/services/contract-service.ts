@@ -1,5 +1,3 @@
-import { APIError, ValidationError } from 'payload'
-
 import { relId } from '@/lib/access'
 import { getCompanyInfo } from '@/lib/cached-data'
 import {
@@ -13,18 +11,23 @@ import {
 import { getPayloadClient } from '@/lib/payload'
 import type { User } from '@/payload-types'
 
+import {
+  deleteDocById,
+  finiteNum,
+  parseShanghaiDay,
+  round2,
+  serviceFailure,
+  trimText,
+} from './service-helpers'
+
 /** 合同业务规则（网页 Server Action 和小程序接口共用）。 */
 export type ContractResult<T = object> = ({ ok: true } & T) | { ok: false; error: string }
 
-export function contractFailure(error: unknown, fallback: string) {
-  if (error instanceof ValidationError) return '有字段未通过校验，请检查后重试'
-  if (error instanceof APIError && error.status < 500) return error.message
-  const code = (error as { status?: number })?.status
-  if (code === 403) return '没有权限修改这份合同'
-  if (code === 404) return '合同不存在或已被删除'
-  console.error('[contracts]', fallback, error)
-  return fallback
-}
+export const contractFailure = (error: unknown, fallback: string) =>
+  serviceFailure('contracts', error, fallback, {
+    forbidden: '没有权限修改这份合同',
+    notFound: '合同不存在或已被删除',
+  })
 
 /** 用项目里的一份报价生成合同：金额、甲方信息、地址、付款方式、工期、质保和条款都带上默认值。 */
 export async function createContractFromQuote(
@@ -113,7 +116,6 @@ export type ContractInput = {
   payments: { name: string; percent: number; received: boolean }[]
 }
 
-const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 const intOrNull = (v: unknown, min: number, max: number) =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null
 
@@ -143,20 +145,16 @@ export async function saveContractInput(
       })),
     }
   } else {
-    const number = text(input.number, 40)
+    const number = trimText(input.number, 40)
     if (!number) return { ok: false, error: '请填写合同编号' }
-    const amount =
-      typeof input.amount === 'number' && Number.isFinite(input.amount) && input.amount >= 0
-        ? Math.round(input.amount * 100) / 100
-        : NaN
+    const rawAmount = finiteNum(input.amount)
+    const amount = rawAmount >= 0 ? round2(rawAmount) : NaN
     if (Number.isNaN(amount)) return { ok: false, error: '合同金额需为非负数字' }
     const payments = []
     for (const [i, p] of input.payments.entries()) {
-      const name = text(p?.name, 40)
-      const percent =
-        typeof p?.percent === 'number' && Number.isFinite(p.percent)
-          ? Math.round(p.percent * 100) / 100
-          : NaN
+      const name = trimText(p?.name, 40)
+      const rawPct = finiteNum(p?.percent)
+      const percent = Number.isNaN(rawPct) ? NaN : round2(rawPct)
       if (!name) return { ok: false, error: `第 ${i + 1} 期款项缺少名称` }
       if (!(percent >= 0 && percent <= 100))
         return { ok: false, error: `「${name}」的比例需在 0–100 之间` }
@@ -167,14 +165,14 @@ export async function saveContractInput(
     }
     data = {
       number,
-      quote: text(input.quoteId, 64) || relId(stored.quote),
+      quote: trimText(input.quoteId, 64) || relId(stored.quote),
       amount,
-      customerName: text(input.customerName, 60) || null,
-      customerPhone: text(input.customerPhone, 30) || null,
-      address: text(input.address, 200) || null,
+      customerName: trimText(input.customerName, 60) || null,
+      customerPhone: trimText(input.customerPhone, 30) || null,
+      address: trimText(input.address, 200) || null,
       durationDays: intOrNull(input.durationDays, 1, 365),
       warrantyMonths: intOrNull(input.warrantyMonths, 0, 120),
-      terms: text(input.terms, 5000) || null,
+      terms: trimText(input.terms, 5000) || null,
       payments,
     }
   }
@@ -202,16 +200,13 @@ export async function setContractStatusFor(
   signedAt?: unknown,
 ): Promise<ContractResult> {
   if (!isContractStatus(status)) return { ok: false, error: '状态无效' }
+  let date: string | undefined
+  if (status === 'signed' && signedAt != null && signedAt !== '') {
+    const parsed = parseShanghaiDay(signedAt, true)
+    if (!parsed) return { ok: false, error: '签订日期无效' }
+    date = parsed
+  }
   try {
-    let date: string | undefined
-    if (status === 'signed' && signedAt != null && signedAt !== '') {
-      if (typeof signedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(signedAt))
-        return { ok: false, error: '签订日期无效' }
-      const parsed = new Date(`${signedAt}T12:00:00+08:00`)
-      if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== signedAt)
-        return { ok: false, error: '签订日期无效' }
-      date = parsed.toISOString()
-    }
     const payload = await getPayloadClient()
     await payload.update({
       collection: 'contracts',
@@ -228,19 +223,7 @@ export async function setContractStatusFor(
   }
 }
 
-export async function deleteContractById(user: User, id: string): Promise<ContractResult> {
-  try {
-    const payload = await getPayloadClient()
-    await payload.delete({
-      collection: 'contracts',
-      id,
-      user,
-      overrideAccess: false,
-      depth: 0,
-      select: { number: true },
-    })
-    return { ok: true }
-  } catch (error) {
-    return { ok: false, error: contractFailure(error, '删除失败，请稍后重试') }
-  }
-}
+export const deleteContractById = (user: User, id: string): Promise<ContractResult> =>
+  deleteDocById('contracts', user, id, (e) => contractFailure(e, '删除失败，请稍后重试'), {
+    number: true,
+  })

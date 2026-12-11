@@ -21,7 +21,9 @@ import {
   DeckFrame,
   deckCover,
   isDeckTheme,
+  prepareDeck,
   type DeckTheme,
+  type PreparedDeck,
 } from './deck'
 import { toPickerTemplate, type PickerTemplate } from './picker-data'
 import type { ProposalTemplateDef } from './templates'
@@ -115,6 +117,7 @@ export function templatePreview(
   template: ProposalTemplateDef,
   docs: ProjectDocsData | null,
   insights = true,
+  prepared?: PreparedDeck,
 ): PreviewResult {
   if (!docs) return { thumb: <SwatchThumb template={template} />, pages: null }
   if (template.kind === 'construction') {
@@ -129,7 +132,11 @@ export function templatePreview(
     }
   }
   const theme = templateTheme(template)
-  const { cover, total } = deckCover(docs, theme, { insights, sections: template.sections })
+  const { cover, total } = deckCover(docs, theme, {
+    insights,
+    sections: template.sections,
+    prepared,
+  })
   return {
     thumb: (
       <ScaledFrame width={DECK_W} height={DECK_H} label={`${template.label}封面缩略图`}>
@@ -146,9 +153,10 @@ export function buildTemplateGallery(
   docs: ProjectDocsData | null,
   opts: { insights?: boolean } = {},
 ): { items: PickerTemplate[]; thumbs: Record<string, React.ReactNode> } {
+  const prepared = docs ? prepareDeck(docs) : undefined
   const thumbs: Record<string, React.ReactNode> = {}
   const items = templates.map((t) => {
-    const p = templatePreview(t, docs, opts.insights ?? true)
+    const p = templatePreview(t, docs, opts.insights ?? true, prepared)
     thumbs[t.value] = p.thumb
     return toPickerTemplate(t, { pages: p.pages })
   })

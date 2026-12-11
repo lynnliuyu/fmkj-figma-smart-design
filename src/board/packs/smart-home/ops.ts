@@ -1,4 +1,5 @@
 /** 点位图的业务操作（代号、设备类型、灯光款式、图纸、区域）。都是纯函数，返回新文档。 */
+import { pointInPolygon } from '@/board/core/geometry'
 import { removeObjects, sheetsOf, updateObject, withPoly } from '@/board/core/ops'
 import type {
   AreaObj,
@@ -93,18 +94,20 @@ export function cloneObjects(
   offset: Vec,
 ): { doc: BoardDoc; ids: string[] } {
   const objects = [...doc.objects]
+  const codes = codesOf(doc)
   const ids: string[] = []
   for (const o of src) {
     const id = randomId()
     let n: BoardObj | null = null
     if (o.kind === 'symbol') {
-      const codes = objects.flatMap((x) => (x.kind === 'symbol' ? [x.code] : []))
+      const code = nextPointCode(String(o.data.deviceType ?? 'other'), codes)
+      codes.push(code)
       n = {
         ...o,
         id,
         x: o.x + offset.x,
         y: o.y + offset.y,
-        code: nextPointCode(String(o.data.deviceType ?? 'other'), codes),
+        code,
         meta: { group: randomId('pt-'), labelId: randomId() },
       }
     } else if (o.kind === 'area')
@@ -225,18 +228,6 @@ export function removeSheet(doc: BoardDoc, sheet: SheetObj) {
   return removeObjects(doc, ids)
 }
 
-function pointInPoly(poly: Vec[], x: number, y: number): boolean {
-  let inside = false
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i].x
-    const yi = poly[i].y
-    const xj = poly[j].x
-    const yj = poly[j].y
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
-  }
-  return inside
-}
-
 function polyCentroid(area: AreaObj): Vec {
   if (!area.poly || area.poly.length < 3) {
     return { x: area.x + area.w / 2, y: area.y + area.h / 2 }
@@ -250,102 +241,87 @@ function polyCentroid(area: AreaObj): Vec {
   return { x: sx / area.poly.length, y: sy / area.poly.length }
 }
 
+const DEFAULT_ROOM_DEVICES: readonly [base: readonly string[], light: readonly string[]] = [
+  ['switch-2', 'motion-sensor'],
+  ['downlight', 'downlight'],
+]
+
+const ROOM_DEVICES: Record<string, readonly [base: readonly string[], light: readonly string[]]> = {
+  dining: [
+    ['switch-2', 'speaker'],
+    ['ceiling-light', 'downlight', 'downlight'],
+  ],
+  kitchen: [
+    ['switch-1', 'smoke-sensor', 'water-sensor'],
+    ['downlight', 'downlight'],
+  ],
+  bedroom: [
+    ['switch-2', 'switch-2', 'curtain-track', 'motion-sensor', 'ap-node', 'temp-sensor'],
+    ['ceiling-light', 'downlight', 'downlight'],
+  ],
+  kids: [
+    ['switch-2', 'curtain-track', 'temp-sensor'],
+    ['ceiling-light', 'downlight', 'downlight'],
+  ],
+  study: [
+    ['switch-2', 'curtain-track', 'speaker', 'network-panel'],
+    ['ceiling-light', 'downlight', 'downlight'],
+  ],
+  bathroom: [
+    ['switch-1', 'motion-sensor', 'water-sensor'],
+    ['downlight', 'downlight'],
+  ],
+  balcony: [['switch-1', 'curtain-track'], ['ceiling-light']],
+  corridor: DEFAULT_ROOM_DEVICES,
+  stairs: DEFAULT_ROOM_DEVICES,
+  closet: [
+    ['switch-1', 'motion-sensor'],
+    ['light-strip', 'downlight'],
+  ],
+  theater: [
+    ['touch-panel', 'curtain-track'],
+    ['light-strip', 'spotlight', 'spotlight', 'spotlight', 'spotlight'],
+  ],
+  garage: [['motion-sensor', 'camera'], ['ceiling-light']],
+  utility: [['water-sensor', 'smoke-sensor'], ['downlight']],
+}
+
 function roomDevicesForType(
   areaType: string,
   includeLighting: boolean,
   floorState: { hasGateway: boolean; hasVrf: boolean; cameraCount: number },
 ): string[] {
-  const list: string[] = []
-  switch (areaType) {
-    case 'entrance':
-      list.push('smart-lock', 'switch-2', 'motion-sensor')
-      if (floorState.cameraCount < 2) {
-        list.push('camera')
-        floorState.cameraCount++
-      }
-      if (includeLighting) list.push('downlight')
-      break
-    case 'living':
-      if (!floorState.hasGateway) {
-        list.push('gateway')
-        floorState.hasGateway = true
-      }
-      list.push('touch-panel', 'curtain-track')
-      if (!floorState.hasVrf) {
-        list.push('vrf-controller')
-        floorState.hasVrf = true
-      }
-      if (floorState.cameraCount < 2) {
-        list.push('camera')
-        floorState.cameraCount++
-      }
-      list.push('ap-node', 'network-panel', 'switch-3')
-      if (includeLighting)
-        list.push(
-          'ceiling-light',
-          'downlight',
-          'downlight',
-          'downlight',
-          'downlight',
-          'light-strip',
-        )
-      break
-    case 'dining':
-      list.push('switch-2', 'speaker')
-      if (includeLighting) list.push('ceiling-light', 'downlight', 'downlight')
-      break
-    case 'kitchen':
-      list.push('switch-1', 'smoke-sensor', 'water-sensor')
-      if (includeLighting) list.push('downlight', 'downlight')
-      break
-    case 'bedroom':
-      list.push('switch-2', 'switch-2', 'curtain-track', 'motion-sensor', 'ap-node', 'temp-sensor')
-      if (includeLighting) list.push('ceiling-light', 'downlight', 'downlight')
-      break
-    case 'kids':
-      list.push('switch-2', 'curtain-track', 'temp-sensor')
-      if (includeLighting) list.push('ceiling-light', 'downlight', 'downlight')
-      break
-    case 'study':
-      list.push('switch-2', 'curtain-track', 'speaker', 'network-panel')
-      if (includeLighting) list.push('ceiling-light', 'downlight', 'downlight')
-      break
-    case 'bathroom':
-      list.push('switch-1', 'motion-sensor', 'water-sensor')
-      if (includeLighting) list.push('downlight', 'downlight')
-      break
-    case 'balcony':
-      list.push('switch-1', 'curtain-track')
-      if (includeLighting) list.push('ceiling-light')
-      break
-    case 'corridor':
-    case 'stairs':
-      list.push('switch-2', 'motion-sensor')
-      if (includeLighting) list.push('downlight', 'downlight')
-      break
-    case 'closet':
-      list.push('switch-1', 'motion-sensor')
-      if (includeLighting) list.push('light-strip', 'downlight')
-      break
-    case 'theater':
-      list.push('touch-panel', 'curtain-track')
-      if (includeLighting)
-        list.push('light-strip', 'spotlight', 'spotlight', 'spotlight', 'spotlight')
-      break
-    case 'garage':
-      list.push('motion-sensor', 'camera')
-      if (includeLighting) list.push('ceiling-light')
-      break
-    case 'utility':
-      list.push('water-sensor', 'smoke-sensor')
-      if (includeLighting) list.push('downlight')
-      break
-    default:
-      list.push('switch-2', 'motion-sensor')
-      if (includeLighting) list.push('downlight', 'downlight')
-      break
+  if (areaType === 'entrance') {
+    const list = ['smart-lock', 'switch-2', 'motion-sensor']
+    if (floorState.cameraCount < 2) {
+      list.push('camera')
+      floorState.cameraCount++
+    }
+    if (includeLighting) list.push('downlight')
+    return list
   }
-  return list
+  if (areaType === 'living') {
+    const list: string[] = []
+    if (!floorState.hasGateway) {
+      list.push('gateway')
+      floorState.hasGateway = true
+    }
+    list.push('touch-panel', 'curtain-track')
+    if (!floorState.hasVrf) {
+      list.push('vrf-controller')
+      floorState.hasVrf = true
+    }
+    if (floorState.cameraCount < 2) {
+      list.push('camera')
+      floorState.cameraCount++
+    }
+    list.push('ap-node', 'network-panel', 'switch-3')
+    if (includeLighting)
+      list.push('ceiling-light', 'downlight', 'downlight', 'downlight', 'downlight', 'light-strip')
+    return list
+  }
+  const [base, light] = ROOM_DEVICES[areaType] ?? DEFAULT_ROOM_DEVICES
+  return includeLighting ? [...base, ...light] : [...base]
 }
 
 /**
@@ -431,11 +407,11 @@ export function autoGenerateSheetPoints(
         let py = area.y + padY + (rows === 1 ? innerH / 2 : (r / (rows - 1)) * innerH)
 
         // 如果是异形多边形区域且网格点落在凹角外侧，向多边形重心收敛确保点位落在房间内
-        if (area.poly && area.poly.length >= 3 && !pointInPoly(area.poly, px, py)) {
+        if (area.poly && area.poly.length >= 3 && !pointInPolygon({ x: px, y: py }, area.poly)) {
           for (const t of [0.35, 0.6, 0.8, 1]) {
             const tx = px + (centroid.x - px) * t
             const ty = py + (centroid.y - py) * t
-            if (pointInPoly(area.poly, tx, ty) || t === 1) {
+            if (pointInPolygon({ x: tx, y: ty }, area.poly) || t === 1) {
               px = tx + ((idx % 3) - 1) * 14
               py = ty + (Math.floor(idx / 3) - 1) * 14
               break

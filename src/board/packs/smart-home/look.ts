@@ -5,27 +5,10 @@ import { markerUrl } from '@/lib/point-markers'
 
 import { applyIconArt, resolveIconArt, sketchArt, type IconArtInput } from './icon-styles'
 import { POINT_ICON_GEOM, POINT_ICON_VERSION } from './point-icons.generated'
-import {
-  LIGHTING_FAMILIES,
-  SYMBOL_ASSET_PAD,
-  SYMBOL_ASSET_VERSION,
-  SYMBOL_ASSETS,
-  type LightingFamilyDef,
-} from './symbols.generated'
+import { LIGHTING_FAMILIES, SYMBOL_ASSET_PAD, type LightingFamilyDef } from './symbols.generated'
 
-const BASE = '/board/symbols/smart-home'
-
-export function artOf(key: string): SymbolArt | null {
-  const a = SYMBOL_ASSETS[key]
-  if (!a) return null
-  return {
-    src: `${BASE}/${key}.png?v=${SYMBOL_ASSET_VERSION}`,
-    srcSm: `${BASE}/${key}.sm.png?v=${SYMBOL_ASSET_VERSION}`,
-    gw: a.gw,
-    gh: a.gh,
-    pad: SYMBOL_ASSET_PAD,
-  }
-}
+export { sketchArt as artOf }
+const artOf = sketchArt
 
 /** 点位图标（平面符号样式，scripts/point-icons/mapping.json 选定的原图，build-point-icons.mjs 优化）：画板、面板、导出共用 */
 export function pointIconArt(type: string): SymbolArt | null {
@@ -89,13 +72,14 @@ export const defaultVariant = (f: LightingFamily) =>
 export function deviceLook(deviceType: string): SymbolLook {
   const t = deviceTypeOf(deviceType) ?? deviceTypeOf('other')!
   // 平面符号用按设备类型生成的点位图标，没有时才回退到共用的符号；实心标记与它同一套图形
-  const own = pointIconArt(t.value) ?? artOf(t.value)
+  const icon = pointIconArt(t.value)
+  const own = icon ?? artOf(t.value)
   return {
     key: t.value,
     name: t.name,
     color: categoryOfType(t.value)?.color ?? '#525252',
     art: own ?? artOf(t.symbol),
-    marker: pointIconArt(t.value)?.src ?? markerUrl(t.value),
+    marker: icon?.src ?? markerUrl(t.value),
     badge: !own && t.keys && t.keys > 1 ? String(t.keys) : undefined,
   }
 }
