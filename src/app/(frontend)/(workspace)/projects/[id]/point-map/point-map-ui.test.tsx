@@ -797,5 +797,123 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
     expect(
       document.body.querySelector('[data-slot="point-map-confirm-standardize"]'),
     ).not.toBeNull()
+    expect(document.body.textContent).toContain(
+      '原图会完整留存，后续智能布点会自动对照原图保留现有点位',
+    )
+  })
+
+  it('智能生成点位弹窗支持双模式切换（preserve_and_supplement 默认 / preserve_only），提交对应参数并展示原图复刻统计提示 (#461)', async () => {
+    const standardizedScene: StoredScene = {
+      ...SCENE,
+      elements: SCENE.elements.map((el) =>
+        el.type === 'image'
+          ? {
+              ...el,
+              customData: {
+                ...(el.customData ?? {}),
+                activeBackdrop: 'standardized',
+                originalImageUrl: '/api/media/file/original-lighting.png',
+                standardizedImageUrl: '/api/media/file/standardized-lighting.png',
+              },
+            }
+          : el,
+      ),
+    }
+
+    const postedBodies: Array<Record<string, unknown>> = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/point-map/smart-generate')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+        postedBodies.push(body)
+        const mode =
+          body.annotationMode === 'preserve_only' ? 'preserve_only' : 'preserve_and_supplement'
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            charged: 2,
+            balanceAfter: 18,
+            modelId: 'gemini-4-neon',
+            durationMs: 1200,
+            addedPoints: mode === 'preserve_only' ? 24 : 30,
+            removedPoints: 2,
+            addedAreas: 0,
+            roomsCount: 5,
+            preservedExistingAreas: true,
+            annotationSummary: {
+              hasExistingAnnotations: true,
+              drawingType: 'lighting_plan',
+              mode,
+              preservedCount: 24,
+              supplementedCount: mode === 'preserve_only' ? 0 : 6,
+              totalCount: mode === 'preserve_only' ? 24 : 30,
+            },
+            pointMap: standardizedScene,
+            revision: 'rev-dual-1',
+            savedAt: '2026-12-11T22:30:00.000Z',
+            notes: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    try {
+      await mount(
+        <PointMapEditor
+          projectId="proj-dual"
+          projectName="一层灯光图"
+          platform={null}
+          initialScene={standardizedScene}
+          serverRevision="rev-1"
+          warnings={[]}
+          needsSave={false}
+          products={[]}
+          initialDefaults={{}}
+          quotes={[]}
+          readOnly={false}
+          plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
+        />,
+      )
+
+      const autoGenBtn = container.querySelector('[data-slot="point-map-auto-generate-button"]')
+      expect(autoGenBtn).not.toBeNull()
+      await click(autoGenBtn!)
+
+      const modeGroup = document.body.querySelector(
+        'dialog[open] [data-slot="point-map-annotation-mode-group"]',
+      )
+      expect(modeGroup).not.toBeNull()
+      const optSupplement = modeGroup!.querySelector(
+        '[data-annotation-mode="preserve_and_supplement"]',
+      ) as HTMLButtonElement | null
+      const optPreserveOnly = modeGroup!.querySelector(
+        '[data-annotation-mode="preserve_only"]',
+      ) as HTMLButtonElement | null
+      expect(optSupplement?.getAttribute('aria-checked')).toBe('true')
+      expect(optPreserveOnly?.getAttribute('aria-checked')).toBe('false')
+      expect(optSupplement?.textContent).toContain('保留原图点位 + 智能补全缺失设备（推荐）')
+      expect(optPreserveOnly?.textContent).toContain('仅还原原图点位（不额外新增设备）')
+
+      // 切换到「仅还原原图点位」并确认提交
+      await click(optPreserveOnly!)
+      expect(optPreserveOnly?.getAttribute('aria-checked')).toBe('true')
+      const confirmBtn = document.body.querySelector(
+        'dialog[open] [data-slot="point-map-confirm-smart-generate"]',
+      ) as HTMLButtonElement | null
+      expect(confirmBtn).not.toBeNull()
+      await click(confirmBtn!)
+
+      expect(postedBodies).toHaveLength(1)
+      expect(postedBodies[0]?.annotationMode).toBe('preserve_only')
+      const lastToastArg = toastMock.mock.calls.at(-1)?.[0] as { body?: unknown } | undefined
+      expect(JSON.stringify(lastToastArg?.body ?? '')).toContain(
+        '检测到原图自带 24 个点位已忠实复刻',
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

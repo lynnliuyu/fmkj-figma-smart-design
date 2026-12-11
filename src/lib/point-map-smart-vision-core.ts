@@ -2,9 +2,45 @@ import { sheetsOf } from '@/board/core/ops'
 import type { AreaObj, BoardDoc, BoardObj, SheetObj, Vec } from '@/board/core/types'
 import { createArea, createPoint } from '@/board/packs/smart-home/ops'
 import { AREA_TYPES, inferAreaType, isAreaType, type AreaType } from '@/lib/area-types'
-import { deviceTypeOf, isDeviceType } from '@/lib/device-types'
+import {
+  buildSmartPointsVisionPrompt,
+  DEFAULT_SMART_POINT_ANNOTATION_MODE,
+  formatAnnotationSummaryToast,
+  isSmartPointAnnotationMode,
+  LIGHTING_DEVICE_TYPES,
+  normalizeSmartPointDeviceType,
+  normalizeSmartPointDrawingType,
+  normalizeSmartPointOrigin,
+  SMART_POINTS_LIGHTING_TYPES,
+  SMART_POINTS_NON_LIGHTING_TYPES,
+  type ExistingSheetAreaAnchor,
+  type NormPoint,
+  type SmartPointAnnotationMode,
+  type SmartPointAnnotationSummary,
+  type SmartPointDrawingType,
+  type SmartPointOrigin,
+} from '@/lib/point-map-smart-vision-prompt'
 import { SHEET } from '@/lib/sheet-spec'
 import { extractJson } from '@/lib/vision-json'
+
+export {
+  buildSmartPointsVisionPrompt,
+  DEFAULT_SMART_POINT_ANNOTATION_MODE,
+  formatAnnotationSummaryToast,
+  isSmartPointAnnotationMode,
+  LIGHTING_DEVICE_TYPES,
+  normalizeSmartPointDeviceType,
+  normalizeSmartPointDrawingType,
+  normalizeSmartPointOrigin,
+  SMART_POINTS_LIGHTING_TYPES,
+  SMART_POINTS_NON_LIGHTING_TYPES,
+  type ExistingSheetAreaAnchor,
+  type NormPoint,
+  type SmartPointAnnotationMode,
+  type SmartPointAnnotationSummary,
+  type SmartPointDrawingType,
+  type SmartPointOrigin,
+}
 
 export const FLOORPLAN_SMART_POINTS_DEFAULT_COST = 2
 export const FLOORPLAN_SMART_POINTS_REASON = 'AI 视觉智能布点'
@@ -56,18 +92,6 @@ export function smartPointsUpstreamMessage(
   return SMART_POINTS_UNAVAILABLE_MESSAGE + smartPointsRefundSuffix(refundedCredits)
 }
 
-export const LIGHTING_DEVICE_TYPES = new Set<string>([
-  'downlight',
-  'spotlight',
-  'ceiling-light',
-  'pendant-light',
-  'light-strip',
-  'track-light',
-  'wall-light',
-  'panel-light',
-  'other-light',
-])
-
 /** 靠门/窗/墙边安装的设备，允许更贴近房间边界而不被拉向房间正中。 */
 const WALL_EDGE_DEVICE_TYPES = new Set<string>([
   'smart-lock',
@@ -85,139 +109,6 @@ const WALL_EDGE_DEVICE_TYPES = new Set<string>([
   'ev-charger',
   'wall-light',
 ])
-
-export const SMART_POINTS_NON_LIGHTING_TYPES = [
-  'smart-lock',
-  'contact-sensor',
-  'doorbell',
-  'curtain-track',
-  'gateway',
-  'touch-panel',
-  'vrf-controller',
-  'ceiling-ap',
-  'ap-node',
-  'network-panel',
-  'ac-router',
-  'switch-1',
-  'switch-2',
-  'switch-3',
-  'switch-4',
-  'motion-sensor',
-  'smoke-sensor',
-  'water-sensor',
-  'temp-sensor',
-  'camera',
-  'speaker',
-  'garage-door-ctrl',
-  'ev-charger',
-] as const
-
-export const SMART_POINTS_LIGHTING_TYPES = [
-  'downlight',
-  'spotlight',
-  'ceiling-light',
-  'pendant-light',
-  'light-strip',
-  'track-light',
-  'wall-light',
-  'panel-light',
-] as const
-
-const ALLOWED_SMART_POINT_TYPES = new Set<string>([
-  ...SMART_POINTS_NON_LIGHTING_TYPES,
-  ...SMART_POINTS_LIGHTING_TYPES,
-])
-
-const DEVICE_TYPE_ALIASES: Record<string, string> = {
-  smart_lock: 'smart-lock',
-  door_lock: 'smart-lock',
-  lock: 'smart-lock',
-  contact_sensor: 'contact-sensor',
-  door_sensor: 'contact-sensor',
-  door_contact: 'contact-sensor',
-  window_sensor: 'contact-sensor',
-  curtain: 'curtain-track',
-  curtain_track: 'curtain-track',
-  curtain_motor: 'curtain-track',
-  electric_curtain: 'curtain-track',
-  ceiling_ap: 'ceiling-ap',
-  ap_node: 'ap-node',
-  wifi_ap: 'ap-node',
-  ap: 'ap-node',
-  mesh_ap: 'ap-node',
-  network_panel: 'network-panel',
-  lan_panel: 'network-panel',
-  ac_router: 'ac-router',
-  router: 'ac-router',
-  touch_panel: 'touch-panel',
-  control_panel: 'touch-panel',
-  central_panel: 'touch-panel',
-  smart_panel: 'touch-panel',
-  vrf_controller: 'vrf-controller',
-  vrf: 'vrf-controller',
-  hvac_controller: 'vrf-controller',
-  ac_controller: 'vrf-controller',
-  hub: 'gateway',
-  smart_gateway: 'gateway',
-  motion_sensor: 'motion-sensor',
-  presence_sensor: 'motion-sensor',
-  human_sensor: 'motion-sensor',
-  radar_sensor: 'motion-sensor',
-  smoke_sensor: 'smoke-sensor',
-  smoke_detector: 'smoke-sensor',
-  water_sensor: 'water-sensor',
-  water_leak_sensor: 'water-sensor',
-  leak_sensor: 'water-sensor',
-  temp_sensor: 'temp-sensor',
-  temperature_sensor: 'temp-sensor',
-  switch_1: 'switch-1',
-  switch1: 'switch-1',
-  single_switch: 'switch-1',
-  switch_2: 'switch-2',
-  switch2: 'switch-2',
-  double_switch: 'switch-2',
-  switch_3: 'switch-3',
-  switch3: 'switch-3',
-  triple_switch: 'switch-3',
-  switch_4: 'switch-4',
-  switch4: 'switch-4',
-  quad_switch: 'switch-4',
-  ceiling_light: 'ceiling-light',
-  pendant_light: 'pendant-light',
-  light_strip: 'light-strip',
-  led_strip: 'light-strip',
-  track_light: 'track-light',
-  wall_light: 'wall-light',
-  panel_light: 'panel-light',
-  garage_door_ctrl: 'garage-door-ctrl',
-  garage_door: 'garage-door-ctrl',
-  ev_charger: 'ev-charger',
-  wallbox: 'ev-charger',
-}
-
-export function normalizeSmartPointDeviceType(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null
-  const trimmed = raw.trim().toLowerCase()
-  if (!trimmed) return null
-  const direct = ALLOWED_SMART_POINT_TYPES.has(trimmed) ? trimmed : null
-  if (direct) return direct
-  const normalizedKey = trimmed.replace(/[\s-]+/g, '_')
-  const aliased = DEVICE_TYPE_ALIASES[normalizedKey] ?? DEVICE_TYPE_ALIASES[trimmed]
-  if (aliased && ALLOWED_SMART_POINT_TYPES.has(aliased)) return aliased
-  const hyphenated = trimmed.replace(/[\s_]+/g, '-')
-  if (ALLOWED_SMART_POINT_TYPES.has(hyphenated) && isDeviceType(hyphenated)) return hyphenated
-  return null
-}
-
-export type NormPoint = [number, number]
-
-export type ExistingSheetAreaAnchor = {
-  id: string
-  name: string
-  areaType: AreaType
-  poly: NormPoint[]
-  bbox: [number, number, number, number]
-}
 
 export type ValidatedVisionRoom = {
   id: string
@@ -240,6 +131,8 @@ export type ValidatedVisionPlacement = {
   /** 画布坐标（相对目标 sheet） */
   canvasX: number
   canvasY: number
+  /** 点位来源：原图忠实提取 vs AI 智能补全 */
+  origin: SmartPointOrigin
   reason?: string
 }
 
@@ -247,6 +140,7 @@ export type ValidatedSmartPointsPlan = {
   rooms: ValidatedVisionRoom[]
   placements: ValidatedVisionPlacement[]
   preservedExistingAreas: boolean
+  annotationSummary: SmartPointAnnotationSummary
   notes: string | null
 }
 
@@ -497,76 +391,6 @@ export function extractExistingSheetAreaAnchors(
     .filter((a) => polygonArea(a.poly) >= 0.0005)
 }
 
-export function buildSmartPointsVisionPrompt(opts: {
-  projectName: string
-  sheetName: string
-  includeLighting: boolean
-  existingAreas: ExistingSheetAreaAnchor[]
-  allowedDeviceTypes?: string[]
-  contentBounds?: [number, number, number, number] | null
-}): string {
-  const validAreaTypes = AREA_TYPES.map((a) => `${a.value}(${a.label})`).join('、')
-  const baseTypes = opts.includeLighting
-    ? [...SMART_POINTS_NON_LIGHTING_TYPES, ...SMART_POINTS_LIGHTING_TYPES]
-    : [...SMART_POINTS_NON_LIGHTING_TYPES]
-  const allowedList = opts.allowedDeviceTypes?.length
-    ? baseTypes.filter((t) => opts.allowedDeviceTypes!.includes(t))
-    : baseTypes
-  const allowedText = allowedList.map((t) => `${t}（${deviceTypeOf(t)?.name ?? t}）`).join('、')
-  const boundsHint = opts.contentBounds
-    ? `提示：已检测到本图纸的有效建筑内容主体位于整图归一化区间 x∈[${opts.contentBounds[0].toFixed(3)}, ${opts.contentBounds[2].toFixed(3)}], y∈[${opts.contentBounds[1].toFixed(3)}, ${opts.contentBounds[3].toFixed(3)}]，区间外为纯白留白，所有房间多边形与点位都必须落在该有效户型区域内。`
-    : ''
-
-  const areaInstruction = opts.existingAreas.length
-    ? [
-        '【重要：用户已手画房间区域锚点】',
-        `用户在图纸上已手动划分了 ${opts.existingAreas.length} 个房间区域，请严格尊重用户划分，不要改动、删除或新增假房间，直接将每个点位落入对应已有房间的真实边界内（roomId 填写下方 id）：`,
-        JSON.stringify(
-          opts.existingAreas.map((a) => ({
-            id: a.id,
-            name: a.name,
-            areaType: a.areaType,
-            poly: a.poly,
-          })),
-        ),
-      ].join('\n')
-    : [
-        '【任务一：精准识别图纸上真实存在的全部房间区域】',
-        '请仔细观察平面图的深灰实墙、门窗洞口、家具与中文房间名称标注：',
-        '1. 逐一识别图中真实存在的每一个功能空间（主卧、次卧、儿童房、书房、客厅、餐厅、厨房、主卫、客卫/公卫、衣帽间、玄关、过道、阳台、家政间、车库等——有几个识别几个，绝不编造图上不存在的房间，也绝不漏掉有明确文字或墙体围合的真实房间）；',
-        '2. 每个房间给出紧贴墙体内边缘的 poly 多边形顶点（4~8 个归一化 [x, y] 坐标，顺时针闭合，L 形/异形空间请准确描出折角，矩形给 4 顶点）；',
-        '3. 坐标必须以整张图片的左上角 (0, 0) 到右下角 (1, 1) 为基准，把四周白边也算在内，绝不能把裁切后的户型外框当作 (0, 0)~(1, 1)！',
-        ...(boundsHint ? [`   ${boundsHint}`] : []),
-        `4. areaType 必须从以下标准枚举中选择：${validAreaTypes}。`,
-      ].join('\n')
-
-  return [
-    `请分析项目「${opts.projectName}」图纸「${opts.sheetName}」的规范建筑平面图，并完成真实房间识别与全屋智能点位规划。`,
-    '',
-    areaInstruction,
-    '',
-    '【任务二：结合门洞、窗户、家具与功能区精准排布智能点位】',
-    `本次允许输出的 deviceType 仅限：${allowedText}。`,
-    opts.includeLighting
-      ? '本次【开启照明布点】：请结合客厅/餐厅/卧室/过道/厨卫吊顶与家具位置，合理排布筒灯(downlight)、射灯(spotlight)、吸顶灯(ceiling-light)、吊灯(pendant-light)、灯带(light-strip)等无主灯及基础照明点位。'
-      : '本次【关闭照明布点】：严禁输出任何灯具类型（downlight/spotlight/ceiling-light/pendant-light/light-strip/track-light/wall-light/panel-light）。',
-    '点位落位必须遵循真实住宅弱电与安装规范：',
-    '- 入户门洞处：smart-lock（智能门锁）+ contact-sensor（门磁）；入户门内侧墙面放 touch-panel（中控屏）或 switch-2；玄关顶面放 motion-sensor（人体存在传感器）；',
-    '- 外窗/落地窗/阳台推拉门内侧紧贴窗边：curtain-track（电动窗帘轨，只放在有真实外窗/阳台门的房间窗边，不要放在房间正中）；',
-    '- 客厅：gateway（弱电箱或电视柜附近，整层 1 个）、vrf-controller（客厅墙面，整层 1 个）、touch-panel（客厅主入口墙面）、switch-3（门侧/通道墙）、ceiling-ap 或 ap-node（客厅开阔顶面）、network-panel（电视墙）；',
-    '- 餐厅：餐桌上方（开启照明时放 pendant-light）与近通道墙 switch-2、speaker（客厅或餐厅/书房按需放置）；',
-    '- 厨房：水槽/橱柜附近放 water-sensor（水浸）、顶面中部放 smoke-sensor（烟感）、门侧放 switch-1；',
-    '- 主卧 / 次卧 / 儿童房 / 书房：房门内侧墙放 switch-2，外窗内侧放 curtain-track，大平层/远处卧室顶面按覆盖需求补放 ap-node 或 ceiling-ap（避免重复扎堆），主卧可放 motion-sensor（起夜联动）与 temp-sensor，书房书桌墙面放 network-panel；',
-    '- 卫生间（主卫/客卫/公卫）：门口墙侧放 switch-1、洗手盆/马桶/淋浴旁放 water-sensor、顶面放 motion-sensor；',
-    '- 过道 / 衣帽间 / 玄关：顶面放 motion-sensor 与对应开关/筒灯；若图中有车库则放 garage-door-ctrl / ev-charger / camera；',
-    '- 摄像头 camera 整层最多 2 个（入户或客厅角落，绝不放卧室/卫生间）。',
-    '- 每个点位的 (x, y) 必须严格落在所属真实房间的多边形内部，同类点位和相邻点位之间留出清晰间距，绝不重叠堆叠或飞出户型外墙！',
-    '',
-    '严格只输出一个合法 JSON 对象（不要 Markdown 代码块前后废话）：',
-    '{"rooms":[{"id":"r1","name":"客厅","areaType":"living","poly":[[0.52,0.38],[0.90,0.38],[0.90,0.68],[0.52,0.68]]}],"placements":[{"roomId":"r1","room":"客厅","deviceType":"touch-panel","x":0.56,"y":0.44,"reason":"客厅通道门侧墙面"}],"notes":"60字以内简明说明"}',
-  ].join('\n')
-}
-
 function clampPointIntoRoom(
   room: ValidatedVisionRoom,
   rawX: number,
@@ -664,7 +488,9 @@ function deOverlapPointInRoom(
   desiredX: number,
   desiredY: number,
   deviceType: string,
-  placed: ReadonlyArray<{ x: number; y: number; deviceType: string }>,
+  placed: ReadonlyArray<{ canvasX: number; canvasY: number; deviceType: string }>,
+  sheetX: number,
+  sheetY: number,
   sheetW: number,
   sheetH: number,
 ): NormPoint {
@@ -672,11 +498,11 @@ function deOverlapPointInRoom(
   const minSameTypeDist = 34
 
   const isFree = (nx: number, ny: number) => {
-    const px = nx * sheetW
-    const py = ny * sheetH
+    const cx = Math.round(sheetX + nx * sheetW)
+    const cy = Math.round(sheetY + ny * sheetH)
     for (const other of placed) {
       const req = other.deviceType === deviceType ? minSameTypeDist : minBaseDist
-      if (Math.hypot(px - other.x * sheetW, py - other.y * sheetH) < req) return false
+      if (Math.hypot(cx - other.canvasX, cy - other.canvasY) < req) return false
     }
     return true
   }
@@ -685,10 +511,10 @@ function deOverlapPointInRoom(
 
   const minClearance = (x: number, y: number) => {
     let best = Number.POSITIVE_INFINITY
-    const px = x * sheetW
-    const py = y * sheetH
+    const cx = Math.round(sheetX + x * sheetW)
+    const cy = Math.round(sheetY + y * sheetH)
     for (const other of placed) {
-      const d = Math.hypot(px - other.x * sheetW, py - other.y * sheetH)
+      const d = Math.hypot(cx - other.canvasX, cy - other.canvasY)
       if (d < best) best = d
     }
     return best
@@ -722,12 +548,48 @@ const FLOOR_CAP_BY_TYPE: Record<string, number> = {
 }
 
 const MAX_POINTS_PER_SHEET = 120
+const MAX_ORIGINAL_POINTS_PER_SHEET = 200
+const ORIGINAL_WALL_SNAP_TOLERANCE = 0.025
+const MIN_SUPPLEMENT_TO_ORIGINAL_PX = 24
+
+function findOwningRoomForOriginal(
+  rooms: ValidatedVisionRoom[],
+  rawRoomId: unknown,
+  rawRoomName: unknown,
+  x: number,
+  y: number,
+): ValidatedVisionRoom | null {
+  const containing = rooms.find((r) => pointInNormPoly(r.poly, x, y))
+  if (containing) return containing
+  return findOwningRoom(rooms, rawRoomId, rawRoomName, x, y)
+}
+
+function preserveOriginalPointCoords(
+  room: ValidatedVisionRoom,
+  rawX: number,
+  rawY: number,
+  deviceType: string,
+): NormPoint {
+  const sheetX = clamp(rawX, 0, 1)
+  const sheetY = clamp(rawY, 0, 1)
+  // 原图点位落在房间内或紧贴墙边/门窗洞口时，100% 保持原图坐标零推挤（不强加 1% 内边距）
+  if (
+    pointInNormPoly(room.poly, sheetX, sheetY) ||
+    minDistToPolyBoundary(room.poly, sheetX, sheetY) <= ORIGINAL_WALL_SNAP_TOLERANCE
+  ) {
+    return [sheetX, sheetY]
+  }
+  return clampPointIntoRoom(room, sheetX, sheetY, deviceType)
+}
 
 /**
  * 解析并校核视觉 AI 返回的房间与点位结果：
  * - 若用户已手画房间区域，严格保留并复用用户区域，绝不覆写；
  * - 若未手画区域，严禁伪造固定 7 房模板，必须至少识别出 1 个真实房间；
- * - 每个点位均严格钳制在所属真实房间多边形内部，并在画布坐标系去重叠。
+ * - 双图对照识别原图已有标注时：
+ *   1) `original_plan` 点位最高优先级：绝不被去重叠推挤、绝不因上限被删减；
+ *   2) `preserve_only` 模式下在后端硬过滤所有 `ai_supplement` 点位（保证新增为 0）；
+ *   3) `preserve_and_supplement` 模式下仅对 `ai_supplement` 做边界钳制与避让去重叠，严禁覆盖或挤压 `original_plan`。
  */
 export function parseAndValidateSmartPointsVisionResult(
   rawText: string,
@@ -738,10 +600,13 @@ export function parseAndValidateSmartPointsVisionResult(
     sheetHeight: number
     includeLighting: boolean
     existingAreas: ExistingSheetAreaAnchor[]
+    annotationMode?: SmartPointAnnotationMode
     filterDeviceType?: (deviceType: string) => boolean
   },
 ): ValidatedSmartPointsPlan {
   const parsed = extractJson<{
+    drawingType?: unknown
+    hasExistingAnnotations?: unknown
     rooms?: unknown
     placements?: unknown
     points?: unknown
@@ -756,6 +621,7 @@ export function parseAndValidateSmartPointsVisionResult(
     )
   }
 
+  const annotationMode = opts.annotationMode ?? DEFAULT_SMART_POINT_ANNOTATION_MODE
   const sheetW = opts.sheetWidth > 0 ? opts.sheetWidth : SHEET.width
   const sheetH = opts.sheetHeight > 0 ? opts.sheetHeight : SHEET.height
   const preservedExistingAreas = opts.existingAreas.length > 0
@@ -816,11 +682,24 @@ export function parseAndValidateSmartPointsVisionResult(
       ? parsed.points
       : []
 
-  const placements: ValidatedVisionPlacement[] = []
-  const countByType = new Map<string, number>()
+  const parsedDrawingType = normalizeSmartPointDrawingType(parsed.drawingType)
+  const parsedOrigins = rawPlacements.map((item) => {
+    if (!item || typeof item !== 'object') return null
+    const rec = item as Record<string, unknown>
+    return normalizeSmartPointOrigin(rec.origin ?? rec.source)
+  })
+  const anyExplicitOriginal = parsedOrigins.some((o) => o === 'original_plan')
+  const anyExplicitOrigin = parsedOrigins.some((o) => o !== null)
+  const hasExistingAnnotations =
+    typeof parsed.hasExistingAnnotations === 'boolean'
+      ? parsed.hasExistingAnnotations
+      : parsedDrawingType !== 'plain_floorplan' || anyExplicitOriginal
 
-  for (const item of rawPlacements) {
-    if (placements.length >= MAX_POINTS_PER_SHEET) break
+  const originalCandidates: Array<{ rec: Record<string, unknown>; deviceType: string }> = []
+  const supplementCandidates: Array<{ rec: Record<string, unknown>; deviceType: string }> = []
+
+  for (let i = 0; i < rawPlacements.length; i++) {
+    const item = rawPlacements[i]
     if (!item || typeof item !== 'object') continue
     const rec = item as Record<string, unknown>
     const deviceType = normalizeSmartPointDeviceType(rec.deviceType ?? rec.type)
@@ -828,38 +707,40 @@ export function parseAndValidateSmartPointsVisionResult(
     if (!opts.includeLighting && LIGHTING_DEVICE_TYPES.has(deviceType)) continue
     if (opts.filterDeviceType && !opts.filterDeviceType(deviceType)) continue
 
-    const cap = FLOOR_CAP_BY_TYPE[deviceType]
-    if (cap !== undefined && (countByType.get(deviceType) ?? 0) >= cap) continue
+    const explicitOrigin = parsedOrigins[i]
+    let resolvedOrigin: SmartPointOrigin
+    if (!hasExistingAnnotations) {
+      resolvedOrigin = 'ai_supplement'
+    } else if (explicitOrigin) {
+      resolvedOrigin = explicitOrigin
+    } else if (annotationMode === 'preserve_only' || !anyExplicitOrigin) {
+      resolvedOrigin = 'original_plan'
+    } else {
+      resolvedOrigin = 'ai_supplement'
+    }
 
+    if (resolvedOrigin === 'original_plan') {
+      originalCandidates.push({ rec, deviceType })
+    } else {
+      supplementCandidates.push({ rec, deviceType })
+    }
+  }
+
+  const placements: ValidatedVisionPlacement[] = []
+  const countByType = new Map<string, number>()
+
+  // Pass 1：先锁定 100% 原图点位（不套数量上限、不做去重叠推挤，确保原图设计零丢弃零偏移）
+  for (const { rec, deviceType } of originalCandidates) {
+    if (placements.length >= MAX_ORIGINAL_POINTS_PER_SHEET) break
     const rawX = Number(rec.x)
     const rawY = Number(rec.y)
     if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) continue
     if (rawX < -0.05 || rawX > 1.05 || rawY < -0.05 || rawY > 1.05) continue
 
-    const ownerRoom = findOwningRoom(rooms, rec.roomId, rec.room, rawX, rawY)
+    const ownerRoom = findOwningRoomForOriginal(rooms, rec.roomId, rec.room, rawX, rawY)
     if (!ownerRoom) continue
 
-    // 卧室和卫生间禁止放置监控摄像头
-    if (
-      deviceType === 'camera' &&
-      (ownerRoom.areaType === 'bedroom' ||
-        ownerRoom.areaType === 'kids' ||
-        ownerRoom.areaType === 'bathroom')
-    ) {
-      continue
-    }
-
-    const [clampedX, clampedY] = clampPointIntoRoom(ownerRoom, rawX, rawY, deviceType)
-    const [finalX, finalY] = deOverlapPointInRoom(
-      ownerRoom,
-      clampedX,
-      clampedY,
-      deviceType,
-      placements,
-      sheetW,
-      sheetH,
-    )
-
+    const [finalX, finalY] = preserveOriginalPointCoords(ownerRoom, rawX, rawY, deviceType)
     const reason =
       typeof rec.reason === 'string' && rec.reason.trim()
         ? rec.reason.trim().slice(0, 60)
@@ -873,9 +754,85 @@ export function parseAndValidateSmartPointsVisionResult(
       y: Number(finalY.toFixed(4)),
       canvasX: Math.round(opts.sheetX + finalX * sheetW),
       canvasY: Math.round(opts.sheetY + finalY * sheetH),
+      origin: 'original_plan',
       ...(reason ? { reason } : {}),
     })
     countByType.set(deviceType, (countByType.get(deviceType) ?? 0) + 1)
+  }
+
+  const lockedOriginalPlacements = [...placements]
+  const allowSupplement = !(hasExistingAnnotations && annotationMode === 'preserve_only')
+
+  // Pass 2：再处理 AI 补全 / 纯户型点位（仅移动补全点位避让已锁定的原图点位；preserve_only 硬过滤零新增）
+  if (allowSupplement) {
+    const maxTotal = Math.max(MAX_POINTS_PER_SHEET, lockedOriginalPlacements.length + 40)
+    for (const { rec, deviceType } of supplementCandidates) {
+      if (placements.length >= maxTotal) break
+
+      const cap = FLOOR_CAP_BY_TYPE[deviceType]
+      if (cap !== undefined && (countByType.get(deviceType) ?? 0) >= cap) continue
+
+      const rawX = Number(rec.x)
+      const rawY = Number(rec.y)
+      if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) continue
+      if (rawX < -0.05 || rawX > 1.05 || rawY < -0.05 || rawY > 1.05) continue
+
+      const ownerRoom = findOwningRoom(rooms, rec.roomId, rec.room, rawX, rawY)
+      if (!ownerRoom) continue
+
+      // 卧室和卫生间禁止放置监控摄像头
+      if (
+        deviceType === 'camera' &&
+        (ownerRoom.areaType === 'bedroom' ||
+          ownerRoom.areaType === 'kids' ||
+          ownerRoom.areaType === 'bathroom')
+      ) {
+        continue
+      }
+
+      const [clampedX, clampedY] = clampPointIntoRoom(ownerRoom, rawX, rawY, deviceType)
+      const [finalX, finalY] = deOverlapPointInRoom(
+        ownerRoom,
+        clampedX,
+        clampedY,
+        deviceType,
+        placements,
+        opts.sheetX,
+        opts.sheetY,
+        sheetW,
+        sheetH,
+      )
+      const canvasX = Math.round(opts.sheetX + finalX * sheetW)
+      const canvasY = Math.round(opts.sheetY + finalY * sheetH)
+
+      // 保护原图点位：按取整后的实际画布整数坐标复核，确保实际落图间距永远 >= 24px
+      if (lockedOriginalPlacements.length > 0) {
+        const collidesWithOriginal = lockedOriginalPlacements.some(
+          (orig) =>
+            Math.hypot(canvasX - orig.canvasX, canvasY - orig.canvasY) <
+            MIN_SUPPLEMENT_TO_ORIGINAL_PX,
+        )
+        if (collidesWithOriginal) continue
+      }
+
+      const reason =
+        typeof rec.reason === 'string' && rec.reason.trim()
+          ? rec.reason.trim().slice(0, 60)
+          : undefined
+
+      placements.push({
+        roomId: ownerRoom.id,
+        roomName: ownerRoom.name,
+        deviceType,
+        x: Number(finalX.toFixed(4)),
+        y: Number(finalY.toFixed(4)),
+        canvasX,
+        canvasY,
+        origin: 'ai_supplement',
+        ...(reason ? { reason } : {}),
+      })
+      countByType.set(deviceType, (countByType.get(deviceType) ?? 0) + 1)
+    }
   }
 
   if (!placements.length) {
@@ -886,6 +843,15 @@ export function parseAndValidateSmartPointsVisionResult(
     )
   }
 
+  const preservedCount = lockedOriginalPlacements.length
+  const supplementedCount = placements.length - preservedCount
+  const effectiveHasExisting = hasExistingAnnotations && preservedCount > 0
+  const effectiveDrawingType: SmartPointDrawingType = effectiveHasExisting
+    ? parsedDrawingType === 'plain_floorplan'
+      ? 'lighting_plan'
+      : parsedDrawingType
+    : 'plain_floorplan'
+
   const notes =
     typeof parsed.notes === 'string' && parsed.notes.trim()
       ? parsed.notes.trim().slice(0, 120)
@@ -895,6 +861,14 @@ export function parseAndValidateSmartPointsVisionResult(
     rooms,
     placements,
     preservedExistingAreas,
+    annotationSummary: {
+      hasExistingAnnotations: effectiveHasExisting,
+      drawingType: effectiveDrawingType,
+      mode: annotationMode,
+      preservedCount,
+      supplementedCount,
+      totalCount: placements.length,
+    },
     notes,
   }
 }
@@ -972,6 +946,7 @@ export function applyVisionSmartPlanToDoc(
         data: {
           deviceType: pt.deviceType,
           aiPlanned: true,
+          origin: pt.origin,
           ...(pt.reason ? { aiReason: pt.reason } : {}),
         },
       },

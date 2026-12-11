@@ -7,6 +7,7 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { Switch } from '@astryxdesign/core/Switch'
 import type { SheetObj } from '@/board/core/types'
 import { pointScopeLabel, type PointScope } from '@/lib/point-scopes'
+import type { SmartPointAnnotationMode } from '@/lib/point-map-smart-vision-core'
 import { yuan } from './editor-panels'
 import { AiStyleDialog } from './ai-style-dialog'
 import type { Dispatch, SetStateAction } from 'react'
@@ -37,6 +38,8 @@ type Props = {
   activeSheet: SheetObj | null
   autoGenIncludeLighting: boolean
   setAutoGenIncludeLighting: Dispatch<SetStateAction<boolean>>
+  autoGenAnnotationMode: SmartPointAnnotationMode
+  setAutoGenAnnotationMode: Dispatch<SetStateAction<SmartPointAnnotationMode>>
   activeSheetId: string | null
   smartPointsCost: number
   smartGenerating: boolean
@@ -80,6 +83,8 @@ export function PointMapDialogs({
   activeSheet,
   autoGenIncludeLighting,
   setAutoGenIncludeLighting,
+  autoGenAnnotationMode,
+  setAutoGenAnnotationMode,
   activeSheetId,
   smartPointsCost,
   smartGenerating,
@@ -283,7 +288,7 @@ export function PointMapDialogs({
               subtitle={
                 <>
                   云端视觉 AI
-                  将读取规范复刻后的高清平面图，精准识别真实房间、门窗与家具位置并按规范排布点位。
+                  将双图对照原图与规范白底图：原图自带灯光/开关标注时忠实复刻现有点位，纯户型图则精准识别真实房间与门窗排布点位。
                   <strong className="font-medium text-foreground">
                     此操作会覆盖目标图纸上的当前点位（生成后可随时点击「撤销」或 Ctrl/⌘ + Z 恢复）。
                   </strong>
@@ -320,6 +325,66 @@ export function PointMapDialogs({
                     </div>
                   </div>
                 ) : null}
+
+                <div
+                  role="radiogroup"
+                  aria-label="原图现有点位处理方式"
+                  data-slot="point-map-annotation-mode-group"
+                  className="space-y-1.5"
+                >
+                  <span className="font-medium text-muted-foreground">原图现有点位处理方式</span>
+                  <div className="grid gap-2">
+                    {(
+                      [
+                        {
+                          value: 'preserve_and_supplement' as const,
+                          title: '保留原图点位 + 智能补全缺失设备（推荐）',
+                          desc: '若原图自带灯光/开关点位将 100% 忠实复刻，并温和补齐窗帘、传感器、网关等缺失智能设备；纯户型图则按户型智能布点',
+                        },
+                        {
+                          value: 'preserve_only' as const,
+                          title: '仅还原原图点位（不额外新增设备）',
+                          desc: '若原图自带设计点位，100% 纯还原原图不新增设备；若原图无标注则按纯户型智能布点',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = autoGenAnnotationMode === opt.value
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          data-annotation-mode={opt.value}
+                          disabled={smartGenerating}
+                          onClick={() => setAutoGenAnnotationMode(opt.value)}
+                          className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
+                            active
+                              ? 'border-primary bg-primary/10 text-foreground'
+                              : 'border-border bg-muted/20 text-foreground hover:bg-muted/40'
+                          } disabled:cursor-not-allowed disabled:opacity-60`}
+                        >
+                          <div className="flex items-center gap-2 font-medium">
+                            <span
+                              aria-hidden="true"
+                              className={`inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border ${
+                                active ? 'border-primary bg-primary' : 'border-muted-foreground/50'
+                              }`}
+                            >
+                              {active ? (
+                                <span className="size-1.5 rounded-full bg-primary-foreground" />
+                              ) : null}
+                            </span>
+                            <span>{opt.title}</span>
+                          </div>
+                          <p className="mt-1 pl-5.5 text-[11px] leading-relaxed text-muted-foreground">
+                            {opt.desc}
+                          </p>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
 
                 <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2.5">
                   <div className="space-y-0.5 pr-3">
@@ -461,7 +526,9 @@ export function PointMapDialogs({
                   <p>
                     <strong className="font-medium">原图永久保留：</strong>
                     复刻后可在顶部工具栏随时 <strong className="text-success">0 扣费</strong>{' '}
-                    在「规范底图 / 原图」之间自由切换，后续 3D 生成自动使用当前激活底图。
+                    在「规范底图 /
+                    原图」之间自由切换；原图会完整留存，后续智能布点会自动对照原图保留现有点位，后续
+                    3D 生成自动使用当前激活底图。
                   </p>
                 </div>
 
