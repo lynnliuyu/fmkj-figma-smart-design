@@ -1,4 +1,5 @@
 import { appAuth } from '@/lib/app-auth'
+import { withDirectResponseCookies } from '@/lib/mp/response-cookies'
 import { authRateLimit } from '@/lib/rate-limit'
 import { DESKTOP_ONLY_ERROR } from '@/lib/workspace-access'
 import { isAuthRequestAllowed } from '@/lib/workspace-access-server'
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
     )
   }
 
-  const result = await appAuth.login(email, password)
+  const result = await withDirectResponseCookies(() => appAuth.login(email, password))
   if (!result.ok) {
     return Response.json(
       { error: result.error },
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
     )
   }
   const resHeaders = new Headers({ 'Cache-Control': 'private, no-store' })
-  for (const setCookie of result.extraClearSetCookies ?? []) {
+  for (const setCookie of result.setCookies ?? []) {
     resHeaders.append('Set-Cookie', setCookie)
   }
   return Response.json({ ok: true }, { headers: resHeaders })

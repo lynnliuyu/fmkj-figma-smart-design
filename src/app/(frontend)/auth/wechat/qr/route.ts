@@ -162,7 +162,31 @@ export async function GET(request: Request) {
   if (doc?.client === 'qr-pending') return Response.json({ ok: true, status: 'pending' }, noStore)
   if (doc?.client !== 'qr-confirmed') return Response.json({ ok: true, status: 'expired' }, noStore)
 
-  const consumed = await readToken(ticket, 'web-ticket', { client: 'qr-confirmed', consume: true })
+  const preUser = await loadActiveUser(relId(doc.user))
+  if (!preUser)
+    return Response.json({ ok: false, status: 'expired', error: '该账号已停用' }, noStore)
+
+  // 先彻底撤销请求携带的全部旧微信会话，失败则直接中止，绝不消费票据或新建/泄漏新会话
+  let staleMpCount = 0
+  try {
+    const stale = await appAuth.revokeStaleMpWebSessions()
+    staleMpCount = stale.staleMpCount
+  } catch {
+    return Response.json(
+      { ok: false, error: '清理旧登录状态失败，请稍后重试' },
+      { status: 500, headers: NO_STORE_HEADERS },
+    )
+  }
+
+  let consumed: Awaited<ReturnType<typeof readToken>>
+  try {
+    consumed = await readToken(ticket, 'web-ticket', { client: 'qr-confirmed', consume: true })
+  } catch {
+    return Response.json(
+      { ok: false, error: '确认扫码票据失败，请重试' },
+      { status: 500, headers: NO_STORE_HEADERS },
+    )
+  }
   if (!consumed) return Response.json({ ok: true, status: 'expired' }, noStore)
   const user = await loadActiveUser(relId(consumed.user))
   if (!user) return Response.json({ ok: false, status: 'expired', error: '该账号已停用' }, noStore)
@@ -171,10 +195,14 @@ export async function GET(request: Request) {
     userId: String(user.id),
     client: MP_QR_WEB_CLIENT,
   })
-  let extraClearSetCookies: string[] = []
+  let setCookies: string[] = []
   try {
-    const started = await appAuth.startMpWebSession(webToken, expiresAt)
-    extraClearSetCookies = started?.extraClearSetCookies ?? []
+    const started = await appAuth.startMpWebSession(webToken, expiresAt, {
+      writeToJar: false,
+      skipRevoke: true,
+      hadStaleMp: staleMpCount > 0,
+    })
+    setCookies = started?.setCookies ?? []
   } catch {
     await revokeToken(webToken).catch(() => null)
     return Response.json(
@@ -183,7 +211,7 @@ export async function GET(request: Request) {
     )
   }
   const resHeaders = new Headers(NO_STORE_HEADERS)
-  for (const setCookie of extraClearSetCookies) {
+  for (const setCookie of setCookies) {
     resHeaders.append('Set-Cookie', setCookie)
   }
   return Response.json(

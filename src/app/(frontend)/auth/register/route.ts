@@ -1,4 +1,5 @@
 import { appAuth } from '@/lib/app-auth'
+import { withDirectResponseCookies } from '@/lib/mp/response-cookies'
 import { authRateLimit } from '@/lib/rate-limit'
 import { emailOtpConfigured, verifyAndConsumeEmailOtp } from '@/lib/email-otp'
 import { redeemCodeForUser } from '@/lib/services/membership-service'
@@ -37,14 +38,23 @@ export async function POST(request: Request) {
     }
   }
 
-  const result = await appAuth.register({ name, email, password, phone })
+  const result = await withDirectResponseCookies(() =>
+    appAuth.register({ name, email, password, phone }),
+  )
   if (!result.ok) {
-    return Response.json({ error: result.error }, { status: 400 })
+    return Response.json(
+      { error: result.error },
+      { status: result.status ?? 400, headers: { 'Cache-Control': 'private, no-store' } },
+    )
   }
 
   if (redeemCode) {
     await redeemCodeForUser(result.user, redeemCode).catch(() => null)
   }
 
-  return Response.json({ ok: true })
+  const resHeaders = new Headers({ 'Cache-Control': 'private, no-store' })
+  for (const setCookie of result.setCookies ?? []) {
+    resHeaders.append('Set-Cookie', setCookie)
+  }
+  return Response.json({ ok: true }, { headers: resHeaders })
 }

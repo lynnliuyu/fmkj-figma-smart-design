@@ -170,7 +170,10 @@ export class TokenRevocationError extends Error {
   }
 }
 
-export async function revokeToken(token: string | null | undefined): Promise<void> {
+export async function revokeToken(
+  token: string | null | undefined,
+  req?: Pick<PayloadRequest, 'transactionID'>,
+): Promise<void> {
   if (!token) return
   const payload = await getPayloadClient()
   let result: { errors?: Array<{ id?: string | number; message?: string }> } | null | undefined
@@ -180,6 +183,7 @@ export async function revokeToken(token: string | null | undefined): Promise<voi
       where: { tokenHash: { equals: hashToken(token) } },
       overrideAccess: true,
       depth: 0,
+      ...(req ? { req } : {}),
     })) as { errors?: Array<{ id?: string | number; message?: string }> } | null | undefined
   } catch (error) {
     throw new TokenRevocationError('撤销登录会话失败，请稍后重试', error)

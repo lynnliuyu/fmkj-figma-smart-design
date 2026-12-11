@@ -1,5 +1,18 @@
+import { createRequire } from 'node:module'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const nodeRequire = createRequire(import.meta.url)
+const { MutableRequestCookiesAdapter, appendMutableCookies } = nodeRequire(
+  'next/dist/server/web/spec-extension/adapters/request-cookies',
+) as {
+  MutableRequestCookiesAdapter: {
+    wrap: (cookies: NextRequest['cookies']) => NextRequest['cookies'] & {
+      set: (name: string, value: string, options?: Record<string, unknown>) => void
+    }
+  }
+  appendMutableCookies: (headers: Headers, mutableCookies: unknown) => boolean
+}
 
 type SessionDoc = {
   id: string
@@ -41,6 +54,13 @@ const state = vi.hoisted(() => ({
   }),
   payloadAuthUser: null as (UserDoc & { collection: 'users' }) | null,
   payloadLoginResult: null as { token: string; user: UserDoc; exp: number } | null,
+  activeMutableCookies: null as
+    | (NextRequest['cookies'] & {
+        set: (name: string, value: string, options?: Record<string, unknown>) => void
+      })
+    | null,
+  userSessionRows: [] as Array<{ id: string; tx: string | null; committed: boolean }>,
+  txSeq: 0,
 }))
 
 const payloadMock = vi.hoisted(() => ({
@@ -51,6 +71,11 @@ const payloadMock = vi.hoisted(() => ({
   delete: vi.fn(),
   auth: vi.fn(),
   login: vi.fn(),
+  db: {
+    beginTransaction: vi.fn(),
+    commitTransaction: vi.fn(),
+    rollbackTransaction: vi.fn(),
+  },
 }))
 
 vi.mock('@/lib/payload', () => ({
@@ -59,33 +84,54 @@ vi.mock('@/lib/payload', () => ({
 
 vi.mock('@/lib/pg-row-lock', () => ({
   lockRow: async () => [{ id: 'locked' }],
-  withPostgresTransaction: (_payload: unknown, run: (req: object) => Promise<unknown>) =>
-    run({ transactionID: 'tx-test' }),
+  withPostgresTransaction: async (
+    payload: {
+      db?: {
+        beginTransaction?: () => Promise<string>
+        commitTransaction?: (id: string) => Promise<void>
+        rollbackTransaction?: (id: string) => Promise<void>
+      }
+    },
+    run: (req: { transactionID: string }) => Promise<unknown>,
+  ) => {
+    const txId = (await payload.db?.beginTransaction?.()) ?? 'tx-test'
+    try {
+      const res = await run({ transactionID: txId })
+      await payload.db?.commitTransaction?.(txId)
+      return res
+    } catch (error) {
+      await payload.db?.rollbackTransaction?.(txId).catch(() => undefined)
+      throw error
+    }
+  },
 }))
 
 vi.mock('next/headers', () => ({
   headers: async () => state.requestHeaders,
-  cookies: async () => ({
-    get(name: string) {
-      const list = state.cookieMap.get(name)
-      return list && list.length ? { name, value: list[list.length - 1]!.value } : undefined
-    },
-    getAll(name: string) {
-      return (state.cookieMap.get(name) ?? []).map((c) => ({ name: c.name, value: c.value }))
-    },
-    set(name: string, value: string, options?: Record<string, unknown>) {
-      if (state.cookieSetThrows) {
-        throw new Error('Cookies can only be modified in a Server Action or Route Handler')
-      }
-      const record: CookieRecord = { name, value, options }
-      state.cookieSetCalls.push(record)
-      if (!value || options?.maxAge === 0) {
-        state.cookieMap.delete(name)
-      } else {
-        state.cookieMap.set(name, [record])
-      }
-    },
-  }),
+  cookies: async () => {
+    if (state.activeMutableCookies) return state.activeMutableCookies
+    return {
+      get(name: string) {
+        const list = state.cookieMap.get(name)
+        return list && list.length ? { name, value: list[list.length - 1]!.value } : undefined
+      },
+      getAll(name: string) {
+        return (state.cookieMap.get(name) ?? []).map((c) => ({ name: c.name, value: c.value }))
+      },
+      set(name: string, value: string, options?: Record<string, unknown>) {
+        if (state.cookieSetThrows) {
+          throw new Error('Cookies can only be modified in a Server Action or Route Handler')
+        }
+        const record: CookieRecord = { name, value, options }
+        state.cookieSetCalls.push(record)
+        if (!value || options?.maxAge === 0) {
+          state.cookieMap.delete(name)
+        } else {
+          state.cookieMap.set(name, [record])
+        }
+      },
+    }
+  },
 }))
 
 import { appAuth, parseRawCookieHeader, resetPendingMpCookieSyncForTest } from '@/lib/app-auth'
@@ -101,6 +147,7 @@ import {
   revokeToken,
   TokenRevocationError,
 } from '@/lib/mp/auth'
+import { POST as authLoginPost } from '@/app/(frontend)/auth/login/route'
 import { POST as authLogoutPost } from '@/app/(frontend)/auth/logout/route'
 import { GET as wechatQrGet, POST as wechatQrPost } from '@/app/(frontend)/auth/wechat/qr/route'
 import { GET as mpWebLoginGet } from '@/app/(frontend)/mp/web-login/route'
@@ -116,6 +163,9 @@ function setupMocks() {
   state.cookieSetThrows = false
   state.payloadAuthUser = null
   state.payloadLoginResult = null
+  state.activeMutableCookies = null
+  state.userSessionRows = []
+  state.txSeq = 0
   state.requestHeaders = new Headers({
     host: 'fmkj.top',
     'x-forwarded-proto': 'https',
@@ -188,7 +238,36 @@ function setupMocks() {
   })
 
   payloadMock.auth.mockImplementation(async () => ({ user: state.payloadAuthUser }))
-  payloadMock.login.mockImplementation(async () => state.payloadLoginResult)
+  payloadMock.db.beginTransaction.mockImplementation(async () => `tx-${++state.txSeq}`)
+  payloadMock.db.commitTransaction.mockImplementation(async (txId: string) => {
+    for (const row of state.userSessionRows) {
+      if (row.tx === txId) row.committed = true
+    }
+  })
+  payloadMock.db.rollbackTransaction.mockImplementation(async (txId: string) => {
+    state.userSessionRows = state.userSessionRows.filter((row) => row.tx !== txId)
+  })
+  payloadMock.login.mockImplementation(async (opts?: { req?: { transactionID?: string } }) => {
+    if (!state.payloadLoginResult) return null
+    const txId = opts?.req?.transactionID ?? null
+    state.userSessionRows.push({
+      id: `user-sess-${state.userSessionRows.length + 1}`,
+      tx: txId,
+      committed: txId === null,
+    })
+    return state.payloadLoginResult
+  })
+}
+
+function extractSetCookieValue(setCookies: string[], name: string): string | null {
+  for (let i = setCookies.length - 1; i >= 0; i--) {
+    const line = setCookies[i]!
+    const firstPart = line.split(';')[0] ?? ''
+    if (!firstPart.startsWith(`${name}=`)) continue
+    const val = firstPart.slice(name.length + 1)
+    if (val) return val
+  }
+  return null
 }
 
 describe('微信扫码 30 天滑动续期 + 小程序 web-view 2 小时隔离 + 主动撤销与停用鉴权 (#472)', () => {
@@ -234,16 +313,18 @@ describe('微信扫码 30 天滑动续期 + 小程序 web-view 2 小时隔离 + 
     expect(webSessions[0]!.client).toBe(MP_QR_WEB_CLIENT)
     expect(Date.parse(webSessions[0]!.expiresAt) - BASE_TIME).toBe(MP_SESSION_TTL_MS)
 
-    // HttpOnly + SameSite=Lax + Secure=true + 30 天 expires
-    const mpCookie = state.cookieSetCalls.find((c) => c.name === 'mp-web-session' && c.value)
-    expect(mpCookie).toBeDefined()
-    expect(mpCookie!.options).toMatchObject({
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: true,
-      path: '/',
-    })
-    expect((mpCookie!.options?.expires as Date).getTime() - BASE_TIME).toBe(MP_SESSION_TTL_MS)
+    // HttpOnly + SameSite=Lax + Secure + 30 天 Expires 直接写入响应 Set-Cookie（零 jar.set 避免 Next.js 合并覆盖）
+    expect(state.cookieSetCalls).toHaveLength(0)
+    const setCookies = res.headers.getSetCookie()
+    const mpHeader = setCookies.find(
+      (h) => h.startsWith('mp-web-session=') && !h.includes('Max-Age=0'),
+    )
+    expect(mpHeader).toBeDefined()
+    expect(mpHeader).toContain('HttpOnly')
+    expect(mpHeader).toContain('Secure')
+    expect(mpHeader).toContain('SameSite=Lax')
+    expect(mpHeader).toContain('Path=/')
+    expect(mpHeader).toContain(`Expires=${new Date(BASE_TIME + MP_SESSION_TTL_MS).toUTCString()}`)
   })
 
   it('超过 24 小时活跃访问自动滑动续期数据库 expiresAt 与 HttpOnly Cookie；24 小时内不重复写库写 Cookie', async () => {
@@ -370,8 +451,16 @@ describe('微信扫码 30 天滑动续期 + 小程序 web-view 2 小时隔离 + 
     expect(wvSession.client).toBe(MP_WEB_VIEW_CLIENT)
     expect(Date.parse(wvSession.expiresAt) - BASE_TIME).toBe(MP_WEB_VIEW_TTL_MS)
 
-    const wvCookie = state.cookieSetCalls.find((c) => c.name === 'mp-web-session' && c.value)!
-    expect((wvCookie.options?.expires as Date).getTime() - BASE_TIME).toBe(MP_WEB_VIEW_TTL_MS)
+    expect(state.cookieSetCalls).toHaveLength(0)
+    const wvSetCookies = res.headers.getSetCookie()
+    const wvHeader = wvSetCookies.find(
+      (h) => h.startsWith('mp-web-session=') && !h.includes('Max-Age=0'),
+    )!
+    expect(wvHeader).toBeDefined()
+    expect(wvHeader).toContain(`Expires=${new Date(BASE_TIME + MP_WEB_VIEW_TTL_MS).toUTCString()}`)
+    const wvToken = extractSetCookieValue(wvSetCookies, 'mp-web-session')!
+    expect(wvToken).toBeTruthy()
+    state.cookieMap.set('mp-web-session', [{ name: 'mp-web-session', value: wvToken }])
 
     // 即使人为把 lastUsedAt 设为 48 小时前，web-view（及未知/空 client）也绝不滑动续期
     wvSession.lastUsedAt = new Date(BASE_TIME - 48 * 3600_000).toISOString()
@@ -379,7 +468,7 @@ describe('微信扫码 30 天滑动续期 + 小程序 web-view 2 小时隔离 + 
     state.cookieSetCalls = []
 
     vi.setSystemTime(BASE_TIME + MP_WEB_VIEW_TTL_MS - 1000)
-    const resolved = await resolveUserFromToken(wvCookie.value, 'web')
+    const resolved = await resolveUserFromToken(wvToken, 'web')
     expect(resolved?.user.id).toBe('u-1')
     expect(resolved?.sliding).toBe(false)
     expect(resolved?.renewed).toBe(false)
@@ -583,5 +672,236 @@ describe('微信扫码 30 天滑动续期 + 小程序 web-view 2 小时隔离 + 
     )
     expect(invalidWvRes.status).toBe(401)
     expect(invalidWvRes.headers.get('cache-control')).toBe('private, no-store')
+  })
+
+  it('r2 红线 1：真实 Next.js 16.4.6 appendMutableCookies 响应收尾下，多条同名 Set-Cookie（普通+分区清理 / 扫码与小程序新 Cookie）零丢失、零被 Max-Age=0 覆盖', async () => {
+    const prevFigma = process.env.FIGMA
+    const prevAllowWeb = process.env.EEVEE_ALLOW_WEB_WORKSPACE
+    process.env.EEVEE_ALLOW_WEB_WORKSPACE = '1'
+    try {
+      // A) 退出登录（HTTPS 同名双 Cookie）：最终 Set-Cookie 同时包含普通清理 + 分区清理两条 mp-web-session 指令
+      const s1 = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+      const s2 = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+      const logoutReq = new NextRequest('https://fmkj.top/auth/logout', {
+        method: 'POST',
+        headers: {
+          host: 'fmkj.top',
+          'x-forwarded-proto': 'https',
+          cookie: `mp-web-session=${s1.token}; mp-web-session=${s2.token}`,
+        },
+      })
+      state.requestHeaders = logoutReq.headers
+      state.activeMutableCookies = MutableRequestCookiesAdapter.wrap(logoutReq.cookies)
+      const logoutRes = await authLogoutPost()
+      appendMutableCookies(logoutRes.headers, state.activeMutableCookies)
+      const logoutCookies = logoutRes.headers.getSetCookie()
+      const logoutMp = logoutCookies.filter((h) => h.startsWith('mp-web-session='))
+      expect(logoutMp.some((h) => h.includes('Max-Age=0') && !h.includes('Partitioned'))).toBe(true)
+      expect(logoutMp.some((h) => h.includes('Max-Age=0') && h.includes('Partitioned'))).toBe(true)
+
+      // B) 密码登录（HTTPS 存在旧微信 Cookie）：最终 Set-Cookie 同时包含普通清理 + 分区清理 + 新 app-session JWT
+      const s3 = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+      const s4 = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+      const loginReq = new NextRequest('https://fmkj.top/auth/login', {
+        method: 'POST',
+        headers: {
+          host: 'fmkj.top',
+          'x-forwarded-proto': 'https',
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.88',
+          cookie: `mp-web-session=${s3.token}; mp-web-session=${s4.token}`,
+        },
+        body: JSON.stringify({ email: 'member@fmkj.top', password: 'password123' }),
+      })
+      state.requestHeaders = loginReq.headers
+      state.activeMutableCookies = MutableRequestCookiesAdapter.wrap(loginReq.cookies)
+      state.payloadLoginResult = {
+        token: 'jwt-email-token-r3',
+        user: state.users.get('u-1')!,
+        exp: Math.floor((BASE_TIME + 7 * 24 * 3600_000) / 1000),
+      }
+      const loginRes = await authLoginPost(loginReq)
+      appendMutableCookies(loginRes.headers, state.activeMutableCookies)
+      expect(loginRes.status).toBe(200)
+      const loginCookies = loginRes.headers.getSetCookie()
+      const loginMp = loginCookies.filter((h) => h.startsWith('mp-web-session='))
+      expect(loginMp.some((h) => h.includes('Max-Age=0') && !h.includes('Partitioned'))).toBe(true)
+      expect(loginMp.some((h) => h.includes('Max-Age=0') && h.includes('Partitioned'))).toBe(true)
+      expect(loginCookies.some((h) => h.startsWith('app-session=jwt-email-token-r3;'))).toBe(true)
+
+      // C) 扫码确认（HTTPS 携带旧 Cookie）与（FIGMA=1 Partitioned 预览）：均真发出新的有效 mp-web-session Cookie
+      for (const mode of ['selfhost-with-stale', 'figma-partitioned'] as const) {
+        process.env.FIGMA = mode === 'figma-partitioned' ? '1' : '0'
+        const oldSession = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+        const qrTicket = `qr-ticket-r3-${mode}-24chars`
+        state.sessions.set(`ticket-${mode}`, {
+          id: `ticket-${mode}`,
+          tokenHash: hashToken(qrTicket),
+          kind: 'web-ticket',
+          user: 'u-1',
+          redirect: '/projects',
+          client: 'qr-confirmed',
+          expiresAt: new Date(BASE_TIME + 120_000).toISOString(),
+          lastUsedAt: new Date(BASE_TIME).toISOString(),
+        })
+        const qrReq = new NextRequest(
+          `https://fmkj.top/auth/wechat/qr?ticket=${encodeURIComponent(qrTicket)}`,
+          {
+            headers: {
+              host: 'fmkj.top',
+              'x-forwarded-proto': 'https',
+              cookie: `mp-web-session=${oldSession.token}`,
+            },
+          },
+        )
+        state.requestHeaders = qrReq.headers
+        state.activeMutableCookies = MutableRequestCookiesAdapter.wrap(qrReq.cookies)
+        const qrRes = await wechatQrGet(qrReq)
+        appendMutableCookies(qrRes.headers, state.activeMutableCookies)
+        expect(qrRes.status).toBe(200)
+        const qrCookies = qrRes.headers.getSetCookie()
+        const qrNewToken = extractSetCookieValue(qrCookies, 'mp-web-session')
+        expect(qrNewToken).toBeTruthy()
+        expect(qrNewToken).not.toBe(oldSession.token)
+        const qrNewHeader = qrCookies.find((h) => h.startsWith(`mp-web-session=${qrNewToken};`))!
+        expect(qrNewHeader).not.toContain('Max-Age=0')
+        if (mode === 'figma-partitioned') {
+          expect(qrNewHeader).toContain('Partitioned')
+          expect(
+            qrCookies.some(
+              (h) =>
+                h.startsWith('mp-web-session=;') &&
+                h.includes('Max-Age=0') &&
+                !h.includes('Partitioned'),
+            ),
+          ).toBe(true)
+        } else {
+          expect(qrNewHeader).not.toContain('Partitioned')
+          expect(
+            qrCookies.some(
+              (h) =>
+                h.startsWith('mp-web-session=;') &&
+                h.includes('Max-Age=0') &&
+                h.includes('Partitioned'),
+            ),
+          ).toBe(true)
+        }
+
+        // D) 小程序 web-login 303（携带旧 Cookie + Partitioned 预览）：同样真发出新的有效 mp-web-session Cookie
+        const oldWv = await issueToken('web', { userId: 'u-1', client: MP_WEB_VIEW_CLIENT })
+        const wvTicket = `wv-ticket-r3-${mode}-24chars`
+        state.sessions.set(`wv-ticket-${mode}`, {
+          id: `wv-ticket-${mode}`,
+          tokenHash: hashToken(wvTicket),
+          kind: 'web-ticket',
+          user: 'u-1',
+          redirect: '/print/quotes/q-9',
+          client: MP_WEB_VIEW_CLIENT,
+          expiresAt: new Date(BASE_TIME + 120_000).toISOString(),
+          lastUsedAt: new Date(BASE_TIME).toISOString(),
+        })
+        const wvReq = new NextRequest(
+          `https://fmkj.top/mp/web-login?ticket=${encodeURIComponent(wvTicket)}`,
+          {
+            headers: {
+              host: 'fmkj.top',
+              'x-forwarded-proto': 'https',
+              cookie: `mp-web-session=${oldWv.token}`,
+            },
+          },
+        )
+        state.requestHeaders = wvReq.headers
+        state.activeMutableCookies = MutableRequestCookiesAdapter.wrap(wvReq.cookies)
+        const wvRes = await mpWebLoginGet(wvReq)
+        appendMutableCookies(wvRes.headers, state.activeMutableCookies)
+        expect(wvRes.status).toBe(303)
+        const wvCookies = wvRes.headers.getSetCookie()
+        const wvNewToken = extractSetCookieValue(wvCookies, 'mp-web-session')
+        expect(wvNewToken).toBeTruthy()
+        expect(wvNewToken).not.toBe(oldWv.token)
+        const wvNewHeader = wvCookies.find((h) => h.startsWith(`mp-web-session=${wvNewToken};`))!
+        expect(wvNewHeader).not.toContain('Max-Age=0')
+      }
+    } finally {
+      if (prevFigma === undefined) delete process.env.FIGMA
+      else process.env.FIGMA = prevFigma
+      if (prevAllowWeb === undefined) delete process.env.EEVEE_ALLOW_WEB_WORKSPACE
+      else process.env.EEVEE_ALLOW_WEB_WORKSPACE = prevAllowWeb
+    }
+  })
+
+  it('r2 红线 2：旧会话撤销失败时，密码登录事务回滚（用户会话数 1→1）、直接调用 startMpWebSession 回收新令牌、扫码/小程序路由零新建 DB 会话', async () => {
+    // 1) 密码登录（login）：已有 1 条用户会话 + 1 条旧微信会话；撤销旧微信会话失败时事务整体回滚，用户会话数保持 1→1
+    state.userSessionRows.push({ id: 'existing-user-sess', tx: null, committed: true })
+    const oldQr = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+    state.cookieMap.set('mp-web-session', [{ name: 'mp-web-session', value: oldQr.token }])
+    state.payloadLoginResult = {
+      token: 'jwt-should-rollback',
+      user: state.users.get('u-1')!,
+      exp: Math.floor((BASE_TIME + 7 * 24 * 3600_000) / 1000),
+    }
+    payloadMock.delete.mockRejectedValueOnce(new Error('injected delete failure'))
+    const loginFail = await appAuth.login('member@fmkj.top', 'password123', { writeToJar: false })
+    expect(loginFail).toMatchObject({ ok: false, status: 500 })
+    expect(payloadMock.db.rollbackTransaction).toHaveBeenCalledTimes(1)
+    expect(payloadMock.db.commitTransaction).not.toHaveBeenCalled()
+    expect(state.userSessionRows).toHaveLength(1)
+    expect(state.userSessionRows[0]!.id).toBe('existing-user-sess')
+
+    // 2) 直接调用 startMpWebSession(newToken, expiresAt)：仅旧令牌删除失败时，立即回收传入的新令牌使其立刻失效
+    const newDirect = await issueToken('web', { userId: 'u-1', client: MP_QR_WEB_CLIENT })
+    payloadMock.delete.mockRejectedValueOnce(new Error('old token delete failed'))
+    await expect(
+      appAuth.startMpWebSession(newDirect.token, newDirect.expiresAt),
+    ).rejects.toBeInstanceOf(TokenRevocationError)
+    await expect(resolveUserFromToken(newDirect.token, 'web')).resolves.toBeNull()
+
+    // 3) GET /mp/web-login 与 GET /auth/wechat/qr 在「全部目标删除均失败」时：先撤后签直接返回 500，绝不新建 DB 会话（行数净增 = 0）
+    const wvTicket = 'wv-ticket-all-delete-fail-24ch'
+    state.sessions.set('ticket-wv-fail', {
+      id: 'ticket-wv-fail',
+      tokenHash: hashToken(wvTicket),
+      kind: 'web-ticket',
+      user: 'u-1',
+      redirect: '/print/quotes/q-fail',
+      client: MP_WEB_VIEW_CLIENT,
+      expiresAt: new Date(BASE_TIME + 120_000).toISOString(),
+      lastUsedAt: new Date(BASE_TIME).toISOString(),
+    })
+    const qrTicket = 'qr-ticket-all-delete-fail-24ch'
+    state.sessions.set('ticket-qr-fail', {
+      id: 'ticket-qr-fail',
+      tokenHash: hashToken(qrTicket),
+      kind: 'web-ticket',
+      user: 'u-1',
+      redirect: '/projects',
+      client: 'qr-confirmed',
+      expiresAt: new Date(BASE_TIME + 120_000).toISOString(),
+      lastUsedAt: new Date(BASE_TIME).toISOString(),
+    })
+    state.requestHeaders = new Headers({
+      host: 'fmkj.top',
+      'x-forwarded-proto': 'https',
+      cookie: `mp-web-session=${oldQr.token}`,
+    })
+    const countBeforeAllFail = state.sessions.size
+    payloadMock.create.mockClear()
+    payloadMock.delete.mockRejectedValue(new Error('all deletes down'))
+
+    const wvFailRes = await mpWebLoginGet(
+      new Request(`https://fmkj.top/mp/web-login?ticket=${encodeURIComponent(wvTicket)}`),
+    )
+    expect(wvFailRes.status).toBe(500)
+    expect(wvFailRes.headers.get('cache-control')).toBe('private, no-store')
+    expect(payloadMock.create).not.toHaveBeenCalled()
+    expect(state.sessions.size).toBe(countBeforeAllFail)
+
+    const qrFailRes = await wechatQrGet(
+      new Request(`https://fmkj.top/auth/wechat/qr?ticket=${encodeURIComponent(qrTicket)}`),
+    )
+    expect(qrFailRes.status).toBe(500)
+    expect(qrFailRes.headers.get('cache-control')).toBe('private, no-store')
+    expect(payloadMock.create).not.toHaveBeenCalled()
+    expect(state.sessions.size).toBe(countBeforeAllFail)
   })
 })
