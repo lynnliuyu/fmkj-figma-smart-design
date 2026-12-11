@@ -18,7 +18,6 @@ import {
   TableRow,
 } from '@astryxdesign/core/Table'
 import { SearchField } from '@/components/search-field'
-import { projectStageIndex, StageProgress } from '@/components/stage-progress'
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
@@ -128,8 +127,8 @@ export default async function ProjectsPage({
       })
     : { docs: [] }
 
-  // 点位、报价和合同的批量读取互相独立。
-  const [quotes, contracts, maps] = ids.length
+  // 点位与报价的批量读取互相独立。
+  const [quotes, maps] = ids.length
     ? await Promise.all([
         payload.find({
           collection: 'quotes',
@@ -142,23 +141,12 @@ export default async function ProjectsPage({
           overrideAccess: false,
           select: { project: true, total: true, status: true },
         }),
-        payload.find({
-          collection: 'contracts',
-          where: { project: { in: ids } },
-          depth: 0,
-          limit: 500,
-          pagination: false,
-          user,
-          overrideAccess: false,
-          select: { project: true, status: true, amount: true },
-        }),
         legacyMaps,
       ])
-    : [{ docs: [] }, { docs: [] }, { docs: [] }]
+    : [{ docs: [] }, { docs: [] }]
   const counts = new Map(maps.docs.map((d) => [d.id, countScenePoints(d.pointMap)]))
   for (const p of projects) if (p.pointCount == null) p.pointCount = counts.get(p.id) ?? 0
 
-  // 只留每行「方案报价 / 合同」列真正显示的两种值；条数在表格里另有出处，不再计数。
   const quoteStats = new Map<string, { latest: number; accepted: number | null }>()
   for (const quote of quotes.docs) {
     const pid = relId(quote.project)
@@ -167,15 +155,12 @@ export default async function ProjectsPage({
     if (quote.status === 'accepted' && stat.accepted === null) stat.accepted = quote.total ?? 0
     quoteStats.set(pid, stat)
   }
-  const contractOf = new Map(contracts.docs.map((c) => [relId(c.project), c]))
 
   const amountOf = (pid: string): Amount | null => {
-    const contract = contractOf.get(pid)
-    if (contract) return { value: contract.amount ?? 0, caption: '合同金额' }
     const stat = quoteStats.get(pid)
     if (!stat) return null
     return stat.accepted !== null
-      ? { value: stat.accepted, caption: '已确认报价' }
+      ? { value: stat.accepted, caption: '已确认' }
       : { value: stat.latest, caption: '最新报价' }
   }
 
@@ -271,8 +256,8 @@ export default async function ProjectsPage({
             keyword
               ? '请尝试其他关键词'
               : archived
-                ? '交付完成的项目可在「归档」页移入此处'
-                : '创建项目后即可上传户型图并布置点位'
+                ? '已归档的历史项目会集中保存在这里'
+                : '点击「新建项目」即可直接进入点位图画布'
           }
           action={
             showEmptyActions ? (
@@ -298,14 +283,11 @@ export default async function ProjectsPage({
                 <TableHeaderCell className="pl-4 text-xs font-semibold text-muted-foreground sm:pl-6">
                   项目名称与客户
                 </TableHeaderCell>
-                <TableHeaderCell className="hidden w-36 max-w-none text-xs font-semibold text-muted-foreground md:table-cell">
-                  交付阶段
-                </TableHeaderCell>
                 <TableHeaderCell className="w-28 max-w-none text-right text-xs font-semibold text-muted-foreground">
                   点位
                 </TableHeaderCell>
                 <TableHeaderCell className="hidden w-40 max-w-none text-right text-xs font-semibold text-muted-foreground sm:table-cell">
-                  方案报价 / 合同
+                  最新报价
                 </TableHeaderCell>
                 <TableHeaderCell className="hidden w-28 max-w-none pr-6 text-right text-xs font-semibold text-muted-foreground md:table-cell">
                   最近更新
@@ -322,7 +304,7 @@ export default async function ProjectsPage({
                     <TableCell className="max-w-0 py-3.5 pl-4 sm:pl-6">
                       <div className="flex min-w-0 items-center gap-2">
                         <Link
-                          href={`/projects/${pid}`}
+                          href={`/projects/${pid}/point-map`}
                           prefetch={false}
                           className="truncate text-sm font-semibold text-foreground after:absolute after:inset-0"
                         >
@@ -340,26 +322,6 @@ export default async function ProjectsPage({
                         {[p.customerName, p.community, p.platform].filter(Boolean).join(' · ') ||
                           '未填写客户与楼盘'}
                       </div>
-                      {/* 手机上「交付阶段」列被隐藏，把同样的进度放到名称下面 */}
-                      <StageProgress
-                        className="mt-2 w-24 md:hidden"
-                        index={projectStageIndex({
-                          archived: p.status === 'archived',
-                          hasContract: contractOf.has(pid),
-                          hasQuote: quoteStats.has(pid),
-                          pointCount: p.pointCount ?? 0,
-                        })}
-                      />
-                    </TableCell>
-                    <TableCell className="hidden w-36 max-w-none md:table-cell">
-                      <StageProgress
-                        index={projectStageIndex({
-                          archived: p.status === 'archived',
-                          hasContract: contractOf.has(pid),
-                          hasQuote: quoteStats.has(pid),
-                          pointCount: p.pointCount ?? 0,
-                        })}
-                      />
                     </TableCell>
                     <TableCell className="w-28 max-w-none text-right tabular-nums">
                       {p.pointCount ? (

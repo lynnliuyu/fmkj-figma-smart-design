@@ -1,7 +1,6 @@
 import Link from 'next/link'
 import { Check, ChevronRight, Circle, History } from 'lucide-react'
 
-import { BetaDocLink } from '@/components/beta-doc-link'
 import { relId } from '@/lib/access'
 import { getCompanyInfo } from '@/lib/cached-data'
 import { contractStatusLabel, fmtLongDate, paymentAmounts } from '@/lib/contracts'
@@ -347,7 +346,6 @@ export default async function ProjectArchivePage({ params }: { params: Promise<{
           sourceLabel: final.source ? FINAL_QUOTE_SOURCE_LABEL[final.source] : null,
           locked: final.source === 'contract',
         }}
-        betaDoc={<BetaDocLink label="场景移交" href={`/print/projects/${pid}/handover`} />}
         proposalPicker={
           gallery && deckTemplates.length ? (
             <ArchiveTemplatePicker

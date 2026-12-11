@@ -8,9 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const setThemeMock = vi.fn()
 let currentResolvedTheme: 'light' | 'dark' = 'light'
+let currentPathname = '/projects'
 
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/projects',
+  usePathname: () => currentPathname,
   useRouter: () => ({ push: vi.fn(), back: vi.fn(), forward: vi.fn() }),
 }))
 
@@ -60,7 +61,8 @@ const PLUGINS: SidebarPlugin[] = [
 ]
 
 function MutexProbe() {
-  const { activeRightPanel, toggleRightPanel, setImmersiveFullscreen } = useWorkspaceChrome()
+  const { activeRightPanel, toggleRightPanel, setImmersiveFullscreen, setProjectChrome } =
+    useWorkspaceChrome()
   return (
     <div>
       <span data-testid="active-panel">{activeRightPanel}</span>
@@ -74,6 +76,19 @@ function MutexProbe() {
       >
         进入全屏
       </button>
+      <button
+        type="button"
+        data-testid="set-project-chrome"
+        onClick={() =>
+          setProjectChrome({
+            projectId: 'proj-demo-1',
+            name: '113.4㎡ 改善三居 · 示范项目',
+            role: 'owner',
+          })
+        }
+      >
+        注入项目上下文
+      </button>
     </div>
   )
 }
@@ -85,6 +100,7 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
   beforeEach(() => {
     setThemeMock.mockReset()
     currentResolvedTheme = 'light'
+    currentPathname = '/projects'
     localStorage.clear()
     if (!globalThis.ResizeObserver) {
       globalThis.ResizeObserver = class ResizeObserver {
@@ -349,5 +365,34 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     ).toBe('true')
     expect(container.querySelector('[data-slot="openui-sidebar"]')).toBeNull()
     expect(container.querySelector('[data-slot="workspace-topbar"]')).toBeNull()
+  })
+
+  it('项目页桌面融合顶栏仅展示 3 个核心板块（点位/报价/项目信息）并正确高亮 /point-map，左侧主菜单原样保留', async () => {
+    currentPathname = '/projects/proj-demo-1/point-map'
+    await renderShell()
+
+    const setChromeBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="set-project-chrome"]',
+    )!
+    await act(async () => setChromeBtn.click())
+
+    const topNavLinks = [
+      ...container.querySelectorAll<HTMLAnchorElement>('nav[aria-label="项目阶段"] a'),
+    ]
+    expect(topNavLinks.map((a) => a.textContent?.trim())).toEqual(['点位', '报价', '项目信息'])
+    expect(topNavLinks[0]?.getAttribute('aria-current')).toBe('page')
+    expect(topNavLinks[0]?.getAttribute('href')).toBe('/projects/proj-demo-1/point-map')
+    expect(topNavLinks[1]?.getAttribute('href')).toBe('/projects/proj-demo-1/quotes')
+    expect(topNavLinks[2]?.getAttribute('href')).toBe('/projects/proj-demo-1')
+
+    // 左侧主菜单保持原样（核心入口均存在）
+    const sidebarText = container.querySelector('[data-slot="openui-sidebar"]')?.textContent ?? ''
+    expect(sidebarText).toContain('新建项目')
+    expect(sidebarText).toContain('项目')
+    expect(sidebarText).toContain('产品库')
+    expect(sidebarText).toContain('模板中心')
+    expect(sidebarText).toContain('全部工具')
+    expect(sidebarText).toContain('公司与报价设置')
+    expect(sidebarText).toContain('积分与账单')
   })
 })

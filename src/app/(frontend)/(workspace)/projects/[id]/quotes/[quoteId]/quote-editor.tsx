@@ -6,11 +6,9 @@ import { useRouter } from 'next/navigation'
 import {
   AlertTriangle,
   ArrowLeftRight,
-  ArrowRight,
   CheckSquare,
   ChevronDown,
   ChevronLeft,
-  FileSignature,
   Layers,
   Lock,
   MapPinned,
@@ -61,7 +59,6 @@ import {
 } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 
-import { createContract } from '../../contract/actions'
 import { AI_PAGE_ACTION, type AiPageActionDetail } from '@/lib/ai-bridge'
 import { saveQuote, setQuoteProjectDefault, syncQuoteFromPointMap } from '../actions'
 import {
@@ -430,21 +427,6 @@ export function QuoteEditor({
     )
   }, [dirty, readOnly])
 
-  const [creatingContract, setCreatingContract] = useState(false)
-  const generateContract = async () => {
-    if (creatingContract) return
-    if (dirty && !readOnly && !(await persist())) return
-    setCreatingContract(true)
-    try {
-      const result = await createContract(project.id, quote.id)
-      if (!result.ok) return void showToast({ body: result.error, type: 'error' })
-      showToast({ body: '已生成合同，请核对内容' })
-      router.push(`/projects/${project.id}/contract`)
-    } finally {
-      setCreatingContract(false)
-    }
-  }
-
   /** 无缝跳回点位图（如有未保存的临时改价或换型号，先自动保存再跳转；支持直接定位到指定楼层、房间或点位代号） */
   const switchToPointMap = (opts?: { sheet?: string; area?: string; point?: string }) => {
     const params = new URLSearchParams({ quoteId: quote.id, scope: currentScope })
@@ -712,19 +694,6 @@ export function QuoteEditor({
             查看合同
           </GuardedLink>
         </p>
-      ) : !contract && !readOnly && quote.status === 'accepted' ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3">
-          <span className="text-sm font-medium">客户已确认此报价，可直接生成合同</span>
-          <Button
-            size="sm"
-            isDisabled={creatingContract || saving}
-            isLoading={creatingContract}
-            onClick={() => void generateContract()}
-            icon={<FileSignature />}
-            endContent={<ArrowRight />}
-            label="生成合同"
-          />
-        </div>
       ) : null}
 
       {pendingPoints ? (

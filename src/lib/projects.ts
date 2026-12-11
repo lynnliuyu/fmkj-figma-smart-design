@@ -13,6 +13,17 @@ export const PROJECT_SECTIONS = [
 ] as const
 export type ProjectSectionKey = (typeof PROJECT_SECTIONS)[number]['key']
 
+/**
+ * 项目顶栏展示的 3 个高频核心板块（点位 → 报价 → 项目信息）。
+ * 合同、归档与售后等低频历史路由仍完整保留直达访问能力，不在顶部主导航平铺。
+ */
+export const PROJECT_NAV_SECTIONS = [
+  { key: 'points', label: '点位', segment: 'point-map' },
+  { key: 'quotes', label: '报价', segment: 'quotes' },
+  { key: 'info', label: '项目信息', segment: null },
+] as const
+export type ProjectNavSectionKey = (typeof PROJECT_NAV_SECTIONS)[number]['key']
+
 export const sectionHref = (projectId: string, key: ProjectSectionKey) => {
   const section = PROJECT_SECTIONS.find((s) => s.key === key)!
   return section.segment ? `/projects/${projectId}/${section.segment}` : `/projects/${projectId}`
@@ -68,6 +79,24 @@ export function autoProjectName(p: NameSource, now = new Date()) {
     day: 'numeric',
   })
   return `未命名项目 ${day}`
+}
+
+const UNNAMED_DRAFT_NAME_RE = /^未命名项目(?:\s|$)/
+
+/**
+ * 判断项目是否仍为「未补填基础信息」的快速创建草稿：
+ * 项目名称为空或仍为系统默认「未命名项目 …」，且客户姓名、小区/楼盘均未填写。
+ */
+export function isUnnamedDraftProject(project: {
+  name?: string | null
+  customerName?: string | null
+  community?: string | null
+}): boolean {
+  const name = project.name?.trim() ?? ''
+  const hasCustomName = Boolean(name) && !UNNAMED_DRAFT_NAME_RE.test(name)
+  const hasCustomer = Boolean(project.customerName?.trim())
+  const hasCommunity = Boolean(project.community?.trim())
+  return !hasCustomName && !hasCustomer && !hasCommunity
 }
 
 export type ProgressInput = {

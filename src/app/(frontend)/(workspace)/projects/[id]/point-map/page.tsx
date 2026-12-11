@@ -14,6 +14,7 @@ import { getPluginFlags } from '@/plugins/state'
 
 import { getProject, getProjectDeals } from '../project-data'
 import { PointMapEditor, type PointProduct } from './point-map-editor'
+import { ProjectInfoPromptDialog } from './project-info-prompt-dialog'
 
 export default async function PointMapPage({
   params,
@@ -74,42 +75,51 @@ export default async function PointMapPage({
   )
 
   return (
-    <PointMapEditor
-      projectId={String(project.id)}
-      projectName={project.name}
-      platform={project.platform ?? null}
-      initialScene={initialScene}
-      serverRevision={pointMapRevision(scene.pointMap)}
-      serverUpdatedAt={typeof scene.updatedAt === 'string' ? scene.updatedAt : null}
-      warnings={warnings}
-      needsSave={repaired > 0 && !readOnly}
-      products={products}
-      initialDefaults={parseDefaults(scene.defaultProducts)}
-      quotes={deals.quotes.map((q) => ({
-        id: String(q.id),
-        title: q.title,
-        status: q.status,
-        total: q.total ?? 0,
-      }))}
-      initialFocus={{
-        quoteId: typeof sp.quoteId === 'string' ? sp.quoteId : null,
-        sheet: typeof sp.sheet === 'string' ? sp.sheet : null,
-        area: typeof sp.area === 'string' ? sp.area : null,
-        point: typeof sp.point === 'string' ? sp.point : null,
-        scope: isPointScope(sp.scope) ? (sp.scope as PointScope) : null,
-        action: sp.action === 'standardize' ? 'standardize' : null,
-      }}
-      readOnly={readOnly}
-      plugins={{
-        smartSelect: flags['smart-select'],
-        dwg: flags['dwg-import'] && Boolean(getDwgSettings(payload.config)),
-        roomInsights: flags['room-insights'],
-        proposal: flags.proposal,
-        twin3d: flags['twin-3d'],
-      }}
-      aiCopilot={flags['ai-copilot']}
-      standardizeCost={getFloorplanStandardizeCost()}
-      smartPointsCost={getFloorplanSmartPointsCost()}
-    />
+    <>
+      <PointMapEditor
+        projectId={String(project.id)}
+        projectName={project.name}
+        platform={project.platform ?? null}
+        initialScene={initialScene}
+        serverRevision={pointMapRevision(scene.pointMap)}
+        serverUpdatedAt={typeof scene.updatedAt === 'string' ? scene.updatedAt : null}
+        warnings={warnings}
+        needsSave={repaired > 0 && !readOnly}
+        products={products}
+        initialDefaults={parseDefaults(scene.defaultProducts)}
+        quotes={deals.quotes.map((q) => ({
+          id: String(q.id),
+          title: q.title,
+          status: q.status,
+          total: q.total ?? 0,
+        }))}
+        initialFocus={{
+          quoteId: typeof sp.quoteId === 'string' ? sp.quoteId : null,
+          sheet: typeof sp.sheet === 'string' ? sp.sheet : null,
+          area: typeof sp.area === 'string' ? sp.area : null,
+          point: typeof sp.point === 'string' ? sp.point : null,
+          scope: isPointScope(sp.scope) ? (sp.scope as PointScope) : null,
+          action: sp.action === 'standardize' ? 'standardize' : null,
+        }}
+        readOnly={readOnly}
+        plugins={{
+          smartSelect: flags['smart-select'],
+          dwg: flags['dwg-import'] && Boolean(getDwgSettings(payload.config)),
+          roomInsights: flags['room-insights'],
+          proposal: flags.proposal,
+          twin3d: flags['twin-3d'],
+        }}
+        aiCopilot={flags['ai-copilot']}
+        standardizeCost={getFloorplanStandardizeCost()}
+        smartPointsCost={getFloorplanSmartPointsCost()}
+      />
+      <ProjectInfoPromptDialog
+        projectId={String(project.id)}
+        initialName={project.name}
+        initialCustomerName={project.customerName ?? null}
+        initialCommunity={project.community ?? null}
+        readOnly={readOnly}
+      />
+    </>
   )
 }
