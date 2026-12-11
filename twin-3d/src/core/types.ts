@@ -248,7 +248,8 @@ export type RoomType =
   | 'porch'
   | 'laundry'
   | 'utility'
-  | 'closet';
+  | 'closet'
+  | 'pool';
 
 export interface RoomSpec {
   id: string;

@@ -1,85 +1,36 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { createArchitecturalStudioEnvironment, resolveStudioEnvIntensity } from '../core/studioSoftboxEnv';
 import {
-  createArchitecturalStudioEnvironment,
-  resolveStudioEnvIntensity,
-} from '../core/studioSoftboxEnv';
-import {
-  createPoweredResidenceFxController,
-  createSceneInteractionFxOverlay,
-  getPoweredFxSpec,
-  type PoweredResidenceFxController,
-  type SceneInteractionFxOverlay,
+  createPoweredResidenceFxController, createSceneInteractionFxOverlay, getPoweredFxSpec,
+  type PoweredResidenceFxController, type SceneInteractionFxOverlay,
 } from '../assets/poweredEffects';
-import {
-  applyBreathingCameraPose,
-  computeCinemaCameraPose,
-} from '../core/cinemaCameras';
+import { applyBreathingCameraPose, computeCinemaCameraPose } from '../core/cinemaCameras';
 import { disposeObjectGeometries, mm } from '../core/geometryUtils';
-import {
-  GLB_ASSET_OVERRIDES,
-  getLoadedGlbCount,
-  type GlbLoadingProgressSnapshot,
-} from '../core/glbAdapter';
+import { GLB_ASSET_OVERRIDES, getLoadedGlbCount, type GlbLoadingProgressSnapshot } from '../core/glbAdapter';
 import { createWhiteModelMaterials } from '../core/materials';
-import {
-  buildThreeFloorPlan,
-  type BuiltThreeFloorPlan,
-  type VehiclePhysicalDoorwayStatus,
-} from '../core/sceneCompiler';
+import { buildThreeFloorPlan, type BuiltThreeFloorPlan, type VehiclePhysicalDoorwayStatus } from '../core/sceneCompiler';
 import type {
-  CameraPreset,
-  CinemaCameraPresetId,
-  CompiledFloorPlan,
-  ResolvedItem,
-  StudioTheme,
-  WallDisplayMode,
-  WeatherType,
+  CameraPreset, CinemaCameraPresetId, CompiledFloorPlan, ResolvedItem, StudioTheme, WallDisplayMode, WeatherType,
 } from '../core/types';
 import {
-  createBlueprintMorphController,
-  tweenCameraSpherical,
-  type BlueprintMorphController,
-  type BlueprintMorphStageId,
-  type ViewDimensionMode,
+  createBlueprintMorphController, tweenCameraSpherical,
+  type BlueprintMorphController, type BlueprintMorphStageId, type ViewDimensionMode,
 } from '../smart/blueprintMorph3D';
+import { createSandboxPedestal, PEDESTAL_DECK_MARGIN_M, type SandboxPedestalController } from '../smart/sandboxPedestal3D';
 import {
-  createSandboxPedestal,
-  PEDESTAL_DECK_MARGIN_M,
-  type SandboxPedestalController,
-} from '../smart/sandboxPedestal3D';
-import {
-  createSmartEffectsController,
-  type SelectedSmartDevice,
-  type SmartEffectsController,
-  type SmartInteractiveKind,
-  type SolarBeamContext,
+  createSmartEffectsController, type SelectedSmartDevice, type SmartEffectsController,
+  type SmartInteractiveKind, type SolarBeamContext,
 } from '../smart/smartEffects3D';
 import type { SmartHomeState } from '../smart/smartHomeTypes';
+import { computePhysicalSolarLighting, defaultSolarHourForTheme } from '../smart/solarLighting';
+import { createWeatherSystem, type WeatherSystemController } from '../smart/weatherSystem3D';
+import { createCarHomeFxController, type CarHomeFxController } from '../smart/vehicleFxShaders';
 import {
-  computePhysicalSolarLighting,
-  defaultSolarHourForTheme,
-} from '../smart/solarLighting';
-import {
-  createWeatherSystem,
-  type WeatherSystemController,
-} from '../smart/weatherSystem3D';
-import {
-  createCarHomeFxController,
-  type CarHomeFxController,
-} from '../smart/vehicleFxShaders';
-import {
-  createAdaptiveDprState,
-  createShadowBakeThrottle,
-  evaluateShadowBakeThrottle,
-  resolveRenderQuality,
-  shouldEnableSettledBatch,
-  stepAdaptiveDpr,
-  type AdaptiveDprState,
-  type ResolvedQualityConfig,
-  type ShadowBakeThrottleState,
-  type ViewportQualityProfile,
+  createAdaptiveDprState, createShadowBakeThrottle, evaluateShadowBakeThrottle, resolveRenderQuality,
+  shouldEnableSettledBatch, stepAdaptiveDpr, type AdaptiveDprState, type ResolvedQualityConfig,
+  type ShadowBakeThrottleState, type ViewportQualityProfile,
 } from './viewportPerfPolicy';
 
 export type RenderQualityProfile = ViewportQualityProfile;
@@ -166,6 +117,29 @@ function setStandaloneIsoVectors(
   const dist = span * 1.66;
   outPos.set(cx + dist * 0.64, dist * 0.78, cz + dist * 0.74);
   outTarget.set(cx - span * 0.14, 0.12, cz + span * 0.05);
+}
+
+function disposeSubsystemRef<T extends { root: THREE.Object3D; dispose: () => void }>(
+  scene: THREE.Scene | null,
+  ref: React.MutableRefObject<T | null>
+): void {
+  const inst = ref.current;
+  if (!inst) return;
+  scene?.remove(inst.root);
+  inst.dispose();
+  ref.current = null;
+}
+
+function disposeBuiltRef(
+  scene: THREE.Scene | null,
+  ref: React.MutableRefObject<BuiltThreeFloorPlan | null>
+): void {
+  const built = ref.current;
+  if (!built) return;
+  scene?.remove(built.root);
+  built.disposeDynamicMaterials();
+  disposeObjectGeometries(built.root);
+  ref.current = null;
 }
 
 function buildDarkMorphState(curSmart: SmartHomeState): SmartHomeState {
@@ -446,46 +420,15 @@ const ROOFTOP_TYPES = new Set([
 ]);
 
 export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
-  compiled,
-  smartState,
-  theme,
-  weather = 'clear',
-  solarHour,
-  translucentMode,
-  wallMode,
-  cameraPreset,
-  cameraTrigger,
-  cinemaCameraPreset = null,
-  cinemaCameraTrigger = 0,
-  viewportActive = true,
-  onLoadingProgress,
-  showEdges,
-  showAnnotations,
-  mepHighlight,
-  showWifiCoverage = true,
-  qualityProfile = 'auto',
-  layers,
-  selectedItemId,
-  selectedSmartDevice = null,
-  itemColorOverrides,
-  focusPointMm,
-  onSelectItem,
-  onSelectSmartDevice,
-  onSelectRoom,
-  viewDimension = '3d',
-  onViewDimensionChange,
-  morphTrigger = 0,
-  morphDurationSec,
-  autoPlayMorph = true,
-  onRegisterExportPng,
-  onRegisterCaptureSnapshot,
-  embedHero = false,
-  heroProgress = null,
-  heroProgressRef,
-  onRegisterHeroWake,
-  onHeroWheel,
-  onGarageDoorPhysicalOpenChange,
-  onVehicleDoorwayStatusesChange,
+  compiled, smartState, theme, weather = 'clear', solarHour, translucentMode, wallMode,
+  cameraPreset, cameraTrigger, cinemaCameraPreset = null, cinemaCameraTrigger = 0,
+  viewportActive = true, onLoadingProgress, showEdges, showAnnotations, mepHighlight,
+  showWifiCoverage = true, qualityProfile = 'auto', layers, selectedItemId,
+  selectedSmartDevice = null, itemColorOverrides, focusPointMm, onSelectItem,
+  onSelectSmartDevice, onSelectRoom, viewDimension = '3d', onViewDimensionChange,
+  morphTrigger = 0, morphDurationSec, autoPlayMorph = true, onRegisterExportPng,
+  onRegisterCaptureSnapshot, embedHero = false, heroProgress = null, heroProgressRef,
+  onRegisterHeroWake, onHeroWheel, onGarageDoorPhysicalOpenChange, onVehicleDoorwayStatusesChange,
 }) => {
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
 
@@ -628,30 +571,38 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   }, []);
 
   const latestState = {
-    compiled,
-    smartState,
-    theme,
-    weather,
-    solarHour: effectiveSolarHour,
-    translucentMode,
-    wallMode,
-    showEdges,
-    showAnnotations,
-    mepHighlight,
-    showWifiCoverage,
-    layers,
-    selectedItemId,
-    selectedSmartDevice,
-    focusPointMm,
-    onSelectItem,
-    onSelectSmartDevice,
-    onSelectRoom,
-    onViewDimensionChange,
-    embedHero,
-    heroProgress,
+    compiled, smartState, theme, weather, solarHour: effectiveSolarHour, translucentMode, wallMode,
+    showEdges, showAnnotations, mepHighlight, showWifiCoverage, layers, selectedItemId,
+    selectedSmartDevice, focusPointMm, onSelectItem, onSelectSmartDevice, onSelectRoom,
+    onViewDimensionChange, embedHero, heroProgress,
   };
   const stateRef = useRef(latestState);
   stateRef.current = latestState;
+
+  const ensureStudioEnvReady = useCallback(() => {
+    if (envRTRef.current || !rendererRef.current || !sceneRef.current) return false;
+    const studioEnv = createArchitecturalStudioEnvironment(rendererRef.current);
+    sceneRef.current.environment = studioEnv.texture;
+    sceneRef.current.environmentIntensity = resolveStudioEnvIntensity(stateRef.current.theme, 0.28);
+    envRTRef.current = studioEnv.renderTarget;
+    return true;
+  }, []);
+
+  const precompileCurrentScene = useCallback(() => {
+    if (!rendererRef.current || !sceneRef.current || !cameraRef.current) return;
+    const t0 = performance.now();
+    try { rendererRef.current.compile(sceneRef.current, cameraRef.current); } catch { /* headless */ }
+    precompileMsRef.current = Number((performance.now() - t0).toFixed(1));
+  }, []);
+
+  const yieldBreathingAndExit2D = useCallback((exitMorphInStandalone = true) => {
+    breathingPermYieldedRef.current = true;
+    breathingActiveRef.current = false;
+    if (exitMorphInStandalone && !stateRef.current.embedHero && (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d')) {
+      blueprintMorphRef.current?.skip(builtRef.current, '3d');
+      stateRef.current.onViewDimensionChange?.('3d');
+    }
+  }, []);
 
   const camAnimRef = useRef<{
     active: boolean;
@@ -738,21 +689,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // 定制建筑摄影棚柔光箱环境贴图（Custom Studio Softbox PMREM）：替换粗糙默认 RoomEnvironment
     const ensureEnvironmentReady = () => {
-      if (envRTRef.current || !rendererRef.current || !sceneRef.current) return;
-      const studioEnv = createArchitecturalStudioEnvironment(rendererRef.current);
-      sceneRef.current.environment = studioEnv.texture;
-      sceneRef.current.environmentIntensity = resolveStudioEnvIntensity(
-        stateRef.current.theme,
-        0.28
-      );
-      envRTRef.current = studioEnv.renderTarget;
-      markNeedsRender();
+      if (ensureStudioEnvReady()) markNeedsRender();
     };
-    if (!stateRef.current.embedHero) {
-      ensureEnvironmentReady();
-    }
+    if (!stateRef.current.embedHero) ensureEnvironmentReady();
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -965,131 +905,60 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
     const resolveTargetMeta = (
       target: NonNullable<ReturnType<typeof resolveRaycastTarget>>
-    ): {
-      hostObj: THREE.Object3D | null;
-      accentColor: number;
-      title: string;
-      hint: string;
-    } => {
+    ): { hostObj: THREE.Object3D | null; accentColor: number; title: string; hint: string } => {
       const built = builtRef.current;
       const smartFx = smartEffectsRef.current;
+      const curSmart = stateRef.current.smartState;
       if (target.kind === 'item') {
+        const hostObj = built?.itemGroups.get(target.resolved.spec.id)?.group ?? null;
+        const fallbackTitle = target.resolved.spec.label || target.resolved.asset.nameZh;
         if (target.resolved.asset.id === 'car_sedan') {
-          const veh = stateRef.current.smartState.vehicles.find(
-            (v) => v.itemId === target.resolved.spec.id
-          );
-          return {
-            hostObj: built?.itemGroups.get(target.resolved.spec.id)?.group ?? null,
-            accentColor: 0x22e5a8,
-            title: veh ? `${veh.name}` : target.resolved.spec.label || target.resolved.asset.nameZh,
-            hint: '点击打开 3D 车家特写与充能联动',
-          };
+          const veh = curSmart.vehicles.find((v) => v.itemId === target.resolved.spec.id);
+          return { hostObj, accentColor: 0x22e5a8, title: veh?.name ?? fallbackTitle, hint: '点击打开 3D 车家特写与充能联动' };
         }
         const fxSpec = target.resolved.asset.poweredFx ?? getPoweredFxSpec(target.resolved.asset.id);
-        return {
-          hostObj: built?.itemGroups.get(target.resolved.spec.id)?.group ?? null,
-          accentColor: fxSpec?.accentColor ?? 0x38bdf8,
-          title: target.resolved.spec.label || target.resolved.asset.nameZh,
-          hint: fxSpec?.actionHintZh ?? '点击切换设备状态',
-        };
+        return { hostObj, accentColor: fxSpec?.accentColor ?? 0x38bdf8, title: fallbackTitle, hint: fxSpec?.actionHintZh ?? '点击切换设备状态' };
       }
       const { kind, entityId, itemId } = target.device;
-      let hostObj: THREE.Object3D | null = null;
-      if (itemId && built) {
-        hostObj = built.itemGroups.get(itemId)?.group ?? null;
-      }
-      if (!hostObj && built) {
-        const opId = entityId.replace(/^(lock|contact|curtain)_/, '');
-        hostObj = built.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? null;
-      }
-      if (!hostObj && smartFx) {
-        hostObj = smartFx.getDeviceObject(kind, entityId);
-      }
-
-      const curSmart = stateRef.current.smartState;
+      const opId = entityId.replace(/^(lock|contact|curtain)_/, '');
+      const hostObj =
+        (itemId ? built?.itemGroups.get(itemId)?.group : null) ??
+        built?.architecture.group.getObjectByName(`opening_pivot_${opId}`) ??
+        smartFx?.getDeviceObject(kind, entityId) ??
+        null;
+      const mk = (accentColor: number, title: string, hint: string) => ({ hostObj, accentColor, title, hint });
       if (kind === 'curtain') {
         const c = curSmart.curtains.find((x) => x.id === entityId || x.openingId === entityId);
-        return {
-          hostObj,
-          accentColor: 0xfbbf24,
-          title: c?.name ?? '电动窗帘',
-          hint: c && c.openPercent > 50 ? '点击静音合拢窗帘' : '点击平滑拉开窗帘',
-        };
+        return mk(0xfbbf24, c?.name ?? '电动窗帘', c && c.openPercent > 50 ? '点击静音合拢窗帘' : '点击平滑拉开窗帘');
       }
       if (kind === 'lock') {
         const l = curSmart.security.locks.find((x) => x.id === entityId) ?? curSmart.security.locks[0];
-        return {
-          hostObj,
-          accentColor: 0x34d399,
-          title: l?.name ?? '智能入户门锁',
-          hint: l?.locked ? '点击开锁并推开入户门' : '点击关闭并反锁入户门',
-        };
+        return mk(0x34d399, l?.name ?? '智能入户门锁', l?.locked ? '点击开锁并推开入户门' : '点击关闭并反锁入户门');
       }
       if (kind === 'contact') {
         const ct = curSmart.security.contacts.find((x) => x.id === entityId || x.openingId === entityId);
-        return {
-          hostObj,
-          accentColor: 0x34d399,
-          title: ct?.name ?? '智能门窗',
-          hint: ct?.open ? '点击关闭门窗' : '点击平滑开启门窗',
-        };
+        return mk(0x34d399, ct?.name ?? '智能门窗', ct?.open ? '点击关闭门窗' : '点击平滑开启门窗');
       }
       if (kind === 'ac_unit') {
         const ac = curSmart.acs.find((x) => x.id === entityId || x.roomId === entityId);
-        return {
-          hostObj,
-          accentColor: ac?.mode === 'heat' ? 0xfb923c : 0x38bdf8,
-          title: ac?.name ?? '智能空调',
-          hint: ac?.on ? '点击关闭空调送风' : '点击开启空调送风',
-        };
+        return mk(ac?.mode === 'heat' ? 0xfb923c : 0x38bdf8, ac?.name ?? '智能空调', ac?.on ? '点击关闭空调送风' : '点击开启空调送风');
       }
       if (kind === 'garage_door') {
-        const gd =
-          curSmart.garageDoors.find((d) => d.id === entityId || d.openingId === entityId) ??
-          curSmart.garageDoors[0];
-        return {
-          hostObj,
-          accentColor: 0x22e5a8,
-          title: gd?.name ?? '电动卷帘车库门',
-          hint: gd && gd.openPercent > 50 ? '点击关闭车库门' : '点击升起车库门',
-        };
+        const gd = curSmart.garageDoors.find((d) => d.id === entityId || d.openingId === entityId) ?? curSmart.garageDoors[0];
+        return mk(0x22e5a8, gd?.name ?? '电动卷帘车库门', gd && gd.openPercent > 50 ? '点击关闭车库门' : '点击升起车库门');
       }
       if (kind === 'camera') {
-        const cam =
-          curSmart.security.cameras.find((c) => c.id === entityId || (itemId && c.itemId === itemId)) ??
-          curSmart.security.cameras[0];
-        return {
-          hostObj,
-          accentColor: 0x22e5a8,
-          title: cam?.name ?? '智能安防摄像头',
-          hint: cam?.on ? '点击切换隐私休眠并查看特写' : '点击开启扇形巡检扫描',
-        };
+        const cam = curSmart.security.cameras.find((c) => c.id === entityId || (itemId && c.itemId === itemId)) ?? curSmart.security.cameras[0];
+        return mk(0x22e5a8, cam?.name ?? '智能安防摄像头', cam?.on ? '点击切换隐私休眠并查看特写' : '点击开启扇形巡检扫描');
       }
       if (kind === 'floor_heating') {
-        const fh =
-          curSmart.floorHeating.find((f) => f.id === entityId || f.roomId === entityId) ??
-          curSmart.floorHeating[0];
-        return {
-          hostObj,
-          accentColor: 0xfb923c,
-          title: fh?.name ?? '全屋水地暖分区',
-          hint: fh?.on ? '点击关闭分区地暖' : '点击开启分区地暖',
-        };
+        const fh = curSmart.floorHeating.find((f) => f.id === entityId || f.roomId === entityId) ?? curSmart.floorHeating[0];
+        return mk(0xfb923c, fh?.name ?? '全屋水地暖分区', fh?.on ? '点击关闭分区地暖' : '点击开启分区地暖');
       }
       if (kind === 'light_strip' || kind === 'no_main_light') {
-        return {
-          hostObj,
-          accentColor: 0xfde047,
-          title: kind === 'light_strip' ? '智能氛围灯带' : '无主灯照明组',
-          hint: '点击切换照明状态',
-        };
+        return mk(0xfde047, kind === 'light_strip' ? '智能氛围灯带' : '无主灯照明组', '点击切换照明状态');
       }
-      return {
-        hostObj,
-        accentColor: 0x38bdf8,
-        title: '智能用电设备',
-        hint: '点击交互体验',
-      };
+      return mk(0x38bdf8, '智能用电设备', '点击交互体验');
     };
 
     const hideHoverTip = () => {
@@ -1120,31 +989,28 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       tip.style.opacity = '1';
     };
 
+    const clearHover = (renderMs = 0) => {
+      if (interactionFx.getHoverActive()) {
+        interactionFx.setHoverTarget(null);
+        if (renderMs > 0) markNeedsRender(renderMs);
+      }
+      hideHoverTip();
+    };
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos.set(e.clientX, e.clientY);
       isPointerDragging = true;
       yieldBreathingPermanently();
-      interactionFx.setHoverTarget(null);
-      hideHoverTip();
+      clearHover();
       bumpActivity(2000);
     };
     const onCanvasWheel = () => {
-      if (!stateRef.current.embedHero || heroFreeExploreRef.current) {
-        yieldBreathingPermanently();
-      }
+      if (!stateRef.current.embedHero || heroFreeExploreRef.current) yieldBreathingPermanently();
     };
-    const onPointerLeave = () => {
-      if (interactionFx.getHoverActive()) {
-        interactionFx.setHoverTarget(null);
-        markNeedsRender(120);
-      }
-      hideHoverTip();
-    };
+    const onPointerLeave = () => clearHover(120);
     const onPointerMove = (e: PointerEvent) => {
       if (isPointerDragging) {
         renderer.domElement.style.cursor = 'grabbing';
-        interactionFx.setHoverTarget(null);
-        hideHoverTip();
+        clearHover();
         return;
       }
       const now = performance.now();
@@ -1158,45 +1024,29 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           interactionFx.setHoverTarget(meta.hostObj, meta.accentColor);
           showHoverTip(e.clientX, e.clientY, meta.title, meta.hint);
           markNeedsRender(220);
-        } else {
-          interactionFx.setHoverTarget(null);
-          hideHoverTip();
+          return;
         }
-      } else {
-        if (interactionFx.getHoverActive()) {
-          interactionFx.setHoverTarget(null);
-          markNeedsRender(120);
-        }
-        hideHoverTip();
       }
+      clearHover(120);
     };
     const onPointerUp = (e: PointerEvent) => {
       isPointerDragging = false;
       renderer.domElement.style.cursor = 'grab';
-      if (e.button !== 0) return;
-      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      if (dist > 6) return;
-
+      if (e.button !== 0 || Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 6) return;
       const hit = resolveRaycastTarget(e.clientX, e.clientY);
       if (!hit) {
         stateRef.current.onSelectItem(null);
         stateRef.current.onSelectSmartDevice?.(null);
         return;
       }
-      // 强烈明显的点击瞬间反馈：3D 双圈扩散脉冲 + 机身闪光 + 弹性缩放微动
       const meta = resolveTargetMeta(hit);
       if (meta.hostObj) {
         builtRef.current?.setSettledBatchEnabled?.(false);
         interactionFx.triggerClickPulse(meta.hostObj, meta.accentColor);
         markNeedsRender(650);
       }
-      if (hit.kind === 'smart_device') {
-        stateRef.current.onSelectItem(null);
-        stateRef.current.onSelectSmartDevice?.(hit.device);
-        return;
-      }
-      stateRef.current.onSelectSmartDevice?.(null);
-      stateRef.current.onSelectItem(hit.resolved);
+      stateRef.current.onSelectItem(hit.kind === 'item' ? hit.resolved : null);
+      stateRef.current.onSelectSmartDevice?.(hit.kind === 'smart_device' ? hit.device : null);
     };
     renderer.domElement.style.cursor = 'grab';
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
@@ -1246,78 +1096,40 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     let lastLabelRootDisplay = '';
 
     const updateAnnotationsOverlay = () => {
-      const svg = svgOverlayRef.current;
-      const labelRoot = labelsContainerRef.current;
+      const svg = svgOverlayRef.current, labelRoot = labelsContainerRef.current;
       if (!svg || !labelRoot) return;
-
-      const {
-        compiled: curCompiled,
-        smartState: curSmart,
-        showAnnotations: showAnn,
-        mepHighlight: mepHi,
-        selectedItemId: selId,
-      } = stateRef.current;
-
-      const morph = blueprintMorphRef.current;
-      const morphStatus = morph?.getStatus();
-      const liveHeroProgress =
-        heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress;
+      const { compiled: curCompiled, smartState: curSmart, showAnnotations: showAnn, mepHighlight: mepHi, selectedItemId: selId } = stateRef.current;
+      const setRootVis = (display: string, opacity?: string) => {
+        if (lastLabelRootDisplay !== display) { lastLabelRootDisplay = display; labelRoot.style.display = display; }
+        if (opacity !== undefined && lastLabelRootOpacity !== opacity) { lastLabelRootOpacity = opacity; labelRoot.style.opacity = opacity; }
+      };
+      const morphStatus = blueprintMorphRef.current?.getStatus();
+      const liveHeroProgress = heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress;
       const isHeroScrub = stateRef.current.embedHero && liveHeroProgress !== null;
-      if (
-        morphStatus &&
-        (morphStatus.viewMode === '2d' ||
-          ((morphStatus.active || isHeroScrub) && morphStatus.annotationOpacity < 0.05))
-      ) {
+      if (morphStatus && (morphStatus.viewMode === '2d' || ((morphStatus.active || isHeroScrub) && morphStatus.annotationOpacity < 0.05))) {
         if (labelPool.size > 0 || svgPool.size > 0) clearOverlayPools();
-        if (lastLabelRootOpacity !== '0') {
-          lastLabelRootOpacity = '0';
-          labelRoot.style.opacity = '0';
-        }
-        if (lastLabelRootDisplay !== 'none') {
-          lastLabelRootDisplay = 'none';
-          labelRoot.style.display = 'none';
-        }
+        setRootVis('none', '0');
         lastOverlayCacheKey = 'hidden';
         return;
       }
-      if (lastLabelRootDisplay !== '') {
-        lastLabelRootDisplay = '';
-        labelRoot.style.display = '';
-      }
-      const targetRootOp =
-        morphStatus && (morphStatus.active || isHeroScrub)
-          ? morphStatus.annotationOpacity.toFixed(2)
-          : '1';
-      if (lastLabelRootOpacity !== targetRootOp) {
-        lastLabelRootOpacity = targetRootOp;
-        labelRoot.style.opacity = targetRootOp;
-      }
-
+      setRootVis('', morphStatus && (morphStatus.active || isHeroScrub) ? morphStatus.annotationOpacity.toFixed(2) : '1');
       if (!showAnn && !selId && !mepHi) {
         if (labelPool.size > 0 || svgPool.size > 0) clearOverlayPools();
-        if (lastLabelRootDisplay !== 'none') {
-          lastLabelRootDisplay = 'none';
-          labelRoot.style.display = 'none';
-        }
+        setRootVis('none');
         lastOverlayCacheKey = 'off';
         return;
       }
 
-      const w = cachedVpW;
-      const h = cachedVpH;
+      const w = cachedVpW, h = cachedVpH;
       let smartSig = `${showAnn ? 1 : 0}|${mepHi ? 1 : 0}|${selId ?? ''}|${curSmart.security.activeAlert?.roomId ?? ''}`;
       if (showAnn && !mepHi) {
         for (const r of curCompiled.roomMetrics) {
           const env = curSmart.rooms[r.id];
-          const lit = curSmart.lights.some((l) => l.roomId === r.id && l.on) ? 1 : 0;
-          const acOn = curSmart.acs.some((a) => a.roomId === r.id && a.on) ? 1 : 0;
-          smartSig += `|${r.id}:${env ? env.tempC.toFixed(1) : ''}:${lit}${acOn}`;
+          smartSig += `|${r.id}:${env ? env.tempC.toFixed(1) : ''}:${curSmart.lights.some((l) => l.roomId === r.id && l.on) ? 1 : 0}${curSmart.acs.some((a) => a.roomId === r.id && a.on) ? 1 : 0}`;
         }
       }
       const camCacheKey = `${w}x${h}|${camera.position.x.toFixed(3)},${camera.position.y.toFixed(3)},${camera.position.z.toFixed(3)}|${controls.target.x.toFixed(3)},${controls.target.y.toFixed(3)},${controls.target.z.toFixed(3)}|${camera.fov.toFixed(2)}|${smartSig}`;
-      if (camCacheKey === lastOverlayCacheKey) {
-        return;
-      }
+      if (camCacheKey === lastOverlayCacheKey) return;
       lastOverlayCacheKey = camCacheKey;
       const tags = tagsBuf;
       tags.length = 0;
@@ -1325,88 +1137,47 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const projectPoint = (wx: number, wy: number, wz: number, liftPx: number) => {
         tempVec.set(wx, wy, wz).project(camera);
         if (tempVec.z < -1 || tempVec.z > 1) return null;
-        const sx = (tempVec.x * 0.5 + 0.5) * w;
-        const sy = (-tempVec.y * 0.5 + 0.5) * h;
-        if (sx < 36 || sx > w - 36 || sy < 56 || sy > h - 48) return null;
-        return { anchorX: sx, anchorY: sy, labelX: sx, labelY: Math.max(66, sy - liftPx) };
+        const sx = (tempVec.x * 0.5 + 0.5) * w, sy = (-tempVec.y * 0.5 + 0.5) * h;
+        return sx < 36 || sx > w - 36 || sy < 56 || sy > h - 48
+          ? null
+          : { anchorX: sx, anchorY: sy, labelX: sx, labelY: Math.max(66, sy - liftPx) };
       };
 
       if (showAnn && !mepHi) {
         for (const r of curCompiled.roomMetrics) {
           const isAlertRoom = curSmart.security.activeAlert?.roomId === r.id;
           if (!ROOFTOP_TYPES.has(r.type) && !isAlertRoom) continue;
-          const roofHeightM = mm(Math.min(r.ceilingHeightMm, 2500)) + 0.14;
-          const p = projectPoint(mm(r.centroidMm[0]), roofHeightM, mm(r.centroidMm[1]), 0);
+          const p = projectPoint(mm(r.centroidMm[0]), mm(Math.min(r.ceilingHeightMm, 2500)) + 0.14, mm(r.centroidMm[1]), 0);
           if (!p) continue;
           const roomEnv = curSmart.rooms[r.id];
-          const lightOn = curSmart.lights.some((l) => l.roomId === r.id && l.on);
-          const acActive = curSmart.acs.some((a) => a.roomId === r.id && a.on);
           tags.push({
-            id: `room_${r.id}`,
-            kind: 'rooftop',
-            roomId: r.id,
-            title: r.name,
+            id: `room_${r.id}`, kind: 'rooftop', roomId: r.id, title: r.name,
             tempText: roomEnv ? `${roomEnv.tempC.toFixed(1)}°` : undefined,
-            lit: lightOn,
-            acActive,
-            alert: isAlertRoom,
-            ...p,
+            lit: curSmart.lights.some((l) => l.roomId === r.id && l.on),
+            acActive: curSmart.acs.some((a) => a.roomId === r.id && a.on),
+            alert: isAlertRoom, ...p,
           });
         }
       }
-
       if (mepHi) {
         const built = builtRef.current;
         for (const item of curCompiled.resolvedItems) {
-          if (item.asset.category !== 'mep') continue;
-          if (item.asset.mountType === 'ceiling') continue;
-          const entry = built?.itemGroups.get(item.spec.id);
-          if (entry && !entry.group.visible) continue;
-          const p = projectPoint(
-            mm(item.worldCenterMm.x),
-            mm(item.worldCenterMm.y),
-            mm(item.worldCenterMm.z),
-            44
-          );
-          if (!p) continue;
-          tags.push({
-            id: `mep_${item.spec.id}`,
-            kind: 'mep',
-            title: item.spec.label ?? item.asset.nameZh,
-            subtitle: `H=${Math.round(item.elevationMm)}mm`,
-            ...p,
-          });
+          if (item.asset.category !== 'mep' || item.asset.mountType === 'ceiling') continue;
+          if (built?.itemGroups.get(item.spec.id)?.group.visible === false) continue;
+          const p = projectPoint(mm(item.worldCenterMm.x), mm(item.worldCenterMm.y), mm(item.worldCenterMm.z), 44);
+          if (p) tags.push({ id: `mep_${item.spec.id}`, kind: 'mep', title: item.spec.label ?? item.asset.nameZh, subtitle: `H=${Math.round(item.elevationMm)}mm`, ...p });
         }
       }
-
       if (selId) {
         const sel = curCompiled.resolvedItems.find((i) => i.spec.id === selId);
-        if (sel) {
-          const p = projectPoint(
-            mm(sel.worldCenterMm.x),
-            mm(sel.worldCenterMm.y + sel.size.height * 0.35),
-            mm(sel.worldCenterMm.z),
-            52
-          );
-          if (p) {
-            tags.push({
-              id: `sel_${sel.spec.id}`,
-              kind: 'selected',
-              title: sel.spec.label ?? sel.asset.nameZh,
-              subtitle: `${sel.size.width}×${sel.size.depth}×${sel.size.height}`,
-              ...p,
-            });
-          }
-        }
+        const p = sel && projectPoint(mm(sel.worldCenterMm.x), mm(sel.worldCenterMm.y + sel.size.height * 0.35), mm(sel.worldCenterMm.z), 52);
+        if (sel && p) tags.push({ id: `sel_${sel.spec.id}`, kind: 'selected', title: sel.spec.label ?? sel.asset.nameZh, subtitle: `${sel.size.width}×${sel.size.depth}×${sel.size.height}`, ...p });
       }
 
       tags.sort((a, b) => a.labelX - b.labelX);
       for (let i = 1; i < tags.length; i++) {
         for (let j = Math.max(0, i - 3); j < i; j++) {
-          if (
-            Math.abs(tags[i].labelX - tags[j].labelX) < 96 &&
-            Math.abs(tags[i].labelY - tags[j].labelY) < 34
-          ) {
+          if (Math.abs(tags[i].labelX - tags[j].labelX) < 96 && Math.abs(tags[i].labelY - tags[j].labelY) < 34) {
             tags[i].labelY = Math.max(64, tags[j].labelY - 36);
           }
         }
@@ -1414,97 +1185,56 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
       activeLabelIds.clear();
       activeSvgIds.clear();
-
+      const mkSpan = (cls?: string) => { const s = document.createElement('span'); if (cls) s.className = cls; return s; };
       for (const t of tags) {
         activeLabelIds.add(t.id);
-        // 拖拽/运动中按整像素取整，避免亚像素抖动触发无意义的每帧 DOM style 重写
         const qx = isOrbitDraggingRef.current ? Math.round(t.labelX) : Math.round(t.labelX * 2) / 2;
         const qy = isOrbitDraggingRef.current ? Math.round(t.labelY) : Math.round(t.labelY * 2) / 2;
         const posKey = `${qx},${qy}`;
-
         let pooled = labelPool.get(t.id);
         if (!pooled || pooled.kind !== t.kind) {
-          if (pooled) pooled.el.remove();
-          const el =
-            t.kind === 'rooftop'
-              ? document.createElement('button')
-              : document.createElement('div');
+          pooled?.el.remove();
+          const el = document.createElement(t.kind === 'rooftop' ? 'button' : 'div');
           if (t.kind === 'rooftop') {
             (el as HTMLButtonElement).type = 'button';
             el.dataset.roomId = t.roomId ?? '';
-            const dot = document.createElement('span');
-            const roomSpan = document.createElement('span');
-            roomSpan.className = 'roof-room';
-            const tempSpan = document.createElement('span');
-            tempSpan.className = 'roof-temp';
-            el.append(dot, roomSpan, tempSpan);
+            el.append(mkSpan(), mkSpan('roof-room'), mkSpan('roof-temp'));
           } else {
-            const titleSpan = document.createElement('span');
-            titleSpan.className = 'callout-title';
-            const subSpan = document.createElement('span');
-            subSpan.className = 'callout-sub';
-            el.append(titleSpan, subSpan);
+            el.append(mkSpan('callout-title'), mkSpan('callout-sub'));
           }
           labelRoot.appendChild(el);
           pooled = { el, kind: t.kind, contentKey: '', posKey: '' };
           labelPool.set(t.id, pooled);
         }
-
-        const contentKey =
-          t.kind === 'rooftop'
-            ? `r|${t.roomId ?? ''}|${t.title}|${t.tempText ?? ''}|${t.alert ? 1 : 0}|${t.acActive ? 1 : 0}|${t.lit ? 1 : 0}`
-            : `c|${t.kind}|${t.title}|${t.subtitle ?? ''}`;
-
+        const contentKey = t.kind === 'rooftop'
+          ? `r|${t.roomId ?? ''}|${t.title}|${t.tempText ?? ''}|${t.alert ? 1 : 0}|${t.acActive ? 1 : 0}|${t.lit ? 1 : 0}`
+          : `c|${t.kind}|${t.title}|${t.subtitle ?? ''}`;
         if (pooled.contentKey !== contentKey) {
           pooled.contentKey = contentKey;
           if (t.kind === 'rooftop') {
             pooled.el.dataset.roomId = t.roomId ?? '';
-            const stateCls = t.alert
-              ? 'is-alert'
-              : t.acActive
-                ? 'is-cool'
-                : t.lit
-                  ? 'is-warm'
-                  : '';
-            pooled.el.className = stateCls ? `rooftop-temp-pill ${stateCls}` : 'rooftop-temp-pill';
-            const dot = pooled.el.children[0] as HTMLElement;
-            const roomSpan = pooled.el.children[1] as HTMLElement;
+            const tone = t.alert ? 'alert' : t.acActive ? 'cool' : t.lit ? 'warm' : '';
+            pooled.el.className = tone ? `rooftop-temp-pill is-${tone}` : 'rooftop-temp-pill';
+            (pooled.el.children[0] as HTMLElement).className = tone ? `roof-dot ${tone}` : 'roof-dot';
+            (pooled.el.children[1] as HTMLElement).textContent = t.title;
             const tempSpan = pooled.el.children[2] as HTMLElement;
-            dot.className = t.alert
-              ? 'roof-dot alert'
-              : t.acActive
-                ? 'roof-dot cool'
-                : t.lit
-                  ? 'roof-dot warm'
-                  : 'roof-dot';
-            roomSpan.textContent = t.title;
             tempSpan.textContent = t.tempText ?? '';
             tempSpan.style.display = t.tempText ? '' : 'none';
           } else {
-            pooled.el.className =
-              t.kind === 'selected'
-                ? 'callout-pill callout-selected'
-                : 'callout-pill callout-mep';
-            const titleSpan = pooled.el.children[0] as HTMLElement;
+            pooled.el.className = t.kind === 'selected' ? 'callout-pill callout-selected' : 'callout-pill callout-mep';
+            (pooled.el.children[0] as HTMLElement).textContent = t.title;
             const subSpan = pooled.el.children[1] as HTMLElement;
-            titleSpan.textContent = t.title;
             subSpan.textContent = t.subtitle ?? '';
             subSpan.style.display = t.subtitle ? '' : 'none';
           }
         }
-
         if (pooled.posKey !== posKey) {
           pooled.posKey = posKey;
-          pooled.el.style.transform =
-            t.kind === 'rooftop'
-              ? `translate3d(${qx}px, ${qy}px, 0) translate(-50%, -50%)`
-              : `translate3d(${qx}px, ${qy}px, 0) translate(-50%, -100%)`;
+          pooled.el.style.transform = `translate3d(${qx}px, ${qy}px, 0) translate(-50%, ${t.kind === 'rooftop' ? '-50%' : '-100%'})`;
         }
-
         if (t.kind !== 'rooftop') {
           activeSvgIds.add(t.id);
-          const ax = Math.round(t.anchorX * 2) / 2;
-          const ay = Math.round(t.anchorY * 2) / 2;
+          const ax = Math.round(t.anchorX * 2) / 2, ay = Math.round(t.anchorY * 2) / 2;
           const svgPosKey = `${ax},${ay},${qx},${qy}`;
           let svgNode = svgPool.get(t.id);
           if (!svgNode) {
@@ -1521,29 +1251,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           }
           if (svgNode.posKey !== svgPosKey) {
             svgNode.posKey = svgPosKey;
-            svgNode.line.setAttribute('x1', String(ax));
-            svgNode.line.setAttribute('y1', String(ay));
-            svgNode.line.setAttribute('x2', String(qx));
-            svgNode.line.setAttribute('y2', String(qy + 12));
-            svgNode.dot.setAttribute('cx', String(ax));
-            svgNode.dot.setAttribute('cy', String(ay));
+            svgNode.line.setAttribute('x1', String(ax)); svgNode.line.setAttribute('y1', String(ay));
+            svgNode.line.setAttribute('x2', String(qx)); svgNode.line.setAttribute('y2', String(qy + 12));
+            svgNode.dot.setAttribute('cx', String(ax)); svgNode.dot.setAttribute('cy', String(ay));
           }
         }
       }
-
-      for (const [id, node] of labelPool.entries()) {
-        if (!activeLabelIds.has(id)) {
-          node.el.remove();
-          labelPool.delete(id);
-        }
-      }
-      for (const [id, node] of svgPool.entries()) {
-        if (!activeSvgIds.has(id)) {
-          node.line.remove();
-          node.dot.remove();
-          svgPool.delete(id);
-        }
-      }
+      for (const [id, node] of labelPool.entries()) { if (!activeLabelIds.has(id)) { node.el.remove(); labelPool.delete(id); } }
+      for (const [id, node] of svgPool.entries()) { if (!activeSvgIds.has(id)) { node.line.remove(); node.dot.remove(); svgPool.delete(id); } }
     };
 
     let rafId = 0;
@@ -1611,56 +1326,27 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
     const perfProbe = {
       snapshot: snapshotPerf,
-      get triangles() {
-        return renderer.info.render.triangles;
-      },
-      get drawCalls() {
-        return renderer.info.render.calls;
-      },
-      get geometries() {
-        return renderer.info.memory.geometries;
-      },
-      get textures() {
-        return renderer.info.memory.textures;
-      },
-      get loadedGlbCount() {
-        return Math.max(builtRef.current?.getLoadedGlbCount() ?? 0, getLoadedGlbCount());
-      },
-      get pausedByViewport() {
-        return isPausedByViewport();
-      },
-      get renderedFrames() {
-        return renderedFrames;
-      },
-      get rafTickCount() {
-        return rafTickCount;
-      },
-      get breathingActive() {
-        return breathingActiveRef.current;
-      },
-      get breathingYielded() {
-        return breathingPermYieldedRef.current;
-      },
-      get activeCinemaPreset() {
-        return cinemaCameraPresetRef.current ?? 'overview';
-      },
+      get triangles() { return renderer.info.render.triangles; },
+      get drawCalls() { return renderer.info.render.calls; },
+      get geometries() { return renderer.info.memory.geometries; },
+      get textures() { return renderer.info.memory.textures; },
+      get loadedGlbCount() { return Math.max(builtRef.current?.getLoadedGlbCount() ?? 0, getLoadedGlbCount()); },
+      get pausedByViewport() { return isPausedByViewport(); },
+      get renderedFrames() { return renderedFrames; },
+      get rafTickCount() { return rafTickCount; },
+      get breathingActive() { return breathingActiveRef.current; },
+      get breathingYielded() { return breathingPermYieldedRef.current; },
+      get activeCinemaPreset() { return cinemaCameraPresetRef.current ?? 'overview'; },
       getSceneBreakdown: () => {
         const countObj = (rootObj: THREE.Object3D | null | undefined) => {
           if (!rootObj) return { meshes: 0, tris: 0 };
-          let meshes = 0;
-          let tris = 0;
+          let meshes = 0, tris = 0;
           rootObj.traverse((o) => {
             if (!(o instanceof THREE.Mesh) || !o.visible || !o.layers.isEnabled(0)) return;
-            let p: THREE.Object3D | null = o.parent;
-            while (p) {
-              if (!p.visible) return;
-              p = p.parent;
-            }
+            for (let p = o.parent; p; p = p.parent) if (!p.visible) return;
             meshes += 1;
-            const g = o.geometry;
-            const mult = o instanceof THREE.InstancedMesh ? o.count : 1;
-            if (g.index) tris += (g.index.count / 3) * mult;
-            else if (g.attributes.position) tris += (g.attributes.position.count / 3) * mult;
+            const g = o.geometry, mult = o instanceof THREE.InstancedMesh ? o.count : 1;
+            tris += ((g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3) * mult;
           });
           return { meshes, tris: Math.round(tris) };
         };
@@ -1677,105 +1363,53 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       getPoweredFxSnapshot: () => poweredResidenceFxRef.current?.getSnapshot() ?? {},
       getInteractiveItemPoint: (itemId: string) => {
         const entry = builtRef.current?.itemGroups.get(itemId);
-        const w = cachedVpW || 1;
-        const h = cachedVpH || 1;
-        if (!entry || !entry.group.visible) {
-          return { itemId, visible: false, x: 0, y: 0, inViewport: false };
-        }
+        const w = cachedVpW || 1, h = cachedVpH || 1;
+        if (!entry?.group.visible) return { itemId, visible: false, x: 0, y: 0, inViewport: false };
         camera.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(entry.group);
-        if (box.isEmpty()) return { itemId, visible: false, x: 0, y: 0, inViewport: false };
-        return { itemId, visible: true, ...projectPointToViewport(box.getCenter(new THREE.Vector3()), camera, w, h) };
+        return box.isEmpty() ? { itemId, visible: false, x: 0, y: 0, inViewport: false } : { itemId, visible: true, ...projectPointToViewport(box.getCenter(new THREE.Vector3()), camera, w, h) };
       },
       getSmartDevicePoint: (kind: SmartInteractiveKind, entityId: string) => {
-        const built = builtRef.current;
-        const smartFx = smartEffectsRef.current;
-        const w = cachedVpW || 1;
-        const h = cachedVpH || 1;
+        const built = builtRef.current, smartFx = smartEffectsRef.current;
+        const w = cachedVpW || 1, h = cachedVpH || 1;
         const opId = entityId.replace(/^(lock|contact|curtain|garage_door)_/, '');
-        let obj: THREE.Object3D | null = null;
-        if (kind === 'lock' || kind === 'contact' || kind === 'garage_door') {
-          obj = built?.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? null;
-        }
-        if (!obj) obj = smartFx?.getDeviceObject(kind, entityId) ?? null;
-        if (!obj && built) obj = built.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? null;
-        if (!obj || !obj.visible) {
-          return { kind, entityId, visible: false, x: 0, y: 0, inViewport: false };
-        }
+        const pivot = built?.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? null;
+        const obj = ((kind === 'lock' || kind === 'contact' || kind === 'garage_door') ? pivot : null) ?? smartFx?.getDeviceObject(kind, entityId) ?? pivot;
+        if (!obj?.visible) return { kind, entityId, visible: false, x: 0, y: 0, inViewport: false };
         camera.updateMatrixWorld(true);
         obj.updateMatrixWorld(true);
         const box = new THREE.Box3();
-        obj.traverse((child) => {
-          if (child instanceof THREE.Mesh && child.visible) box.expandByObject(child);
-        });
-        const center = box.isEmpty()
-          ? obj.getWorldPosition(new THREE.Vector3())
-          : box.getCenter(new THREE.Vector3());
+        obj.traverse((child) => { if (child instanceof THREE.Mesh && child.visible) box.expandByObject(child); });
+        const center = box.isEmpty() ? obj.getWorldPosition(new THREE.Vector3()) : box.getCenter(new THREE.Vector3());
         return { kind, entityId, visible: true, ...projectPointToViewport(center, camera, w, h) };
       },
       getHeroBoundsScreenRect: () => {
-        const w = cachedVpW || 1;
-        const h = cachedVpH || 1;
+        const w = cachedVpW || 1, h = cachedVpH || 1;
         camera.updateMatrixWorld(true);
         const box = new THREE.Box3();
         if (pedestalRef.current?.root) box.expandByObject(pedestalRef.current.root);
         if (builtRef.current?.architecture.group) box.expandByObject(builtRef.current.architecture.group);
         if (box.isEmpty()) return null;
-        const corners = [
-          new THREE.Vector3(box.min.x, box.min.y, box.min.z),
-          new THREE.Vector3(box.max.x, box.min.y, box.min.z),
-          new THREE.Vector3(box.min.x, box.max.y, box.min.z),
-          new THREE.Vector3(box.max.x, box.max.y, box.min.z),
-          new THREE.Vector3(box.min.x, box.min.y, box.max.z),
-          new THREE.Vector3(box.max.x, box.min.y, box.max.z),
-          new THREE.Vector3(box.min.x, box.max.y, box.max.z),
-          new THREE.Vector3(box.max.x, box.max.y, box.max.z),
-        ];
-        const exactPts = collectHeroSilhouettePoints(stateRef.current.compiled).map(
-          ([x, y, z]) => new THREE.Vector3(x, y, z)
-        );
+        const xs = [box.min.x, box.max.x], ys = [box.min.y, box.max.y], zs = [box.min.z, box.max.z];
+        const corners = xs.flatMap((x) => ys.flatMap((y) => zs.map((z) => new THREE.Vector3(x, y, z))));
+        const exactPts = collectHeroSilhouettePoints(stateRef.current.compiled).map(([x, y, z]) => new THREE.Vector3(x, y, z));
         const projectList = (pts: THREE.Vector3[]) => {
-          let minX = Infinity;
-          let maxX = -Infinity;
-          let minY = Infinity;
-          let maxY = -Infinity;
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
           for (const pt of pts) {
             const p = pt.clone().project(camera);
-            const sx = (p.x * 0.5 + 0.5) * w;
-            const sy = (1 - (p.y * 0.5 + 0.5)) * h;
-            if (sx < minX) minX = sx;
-            if (sx > maxX) maxX = sx;
-            if (sy < minY) minY = sy;
-            if (sy > maxY) maxY = sy;
+            const sx = (p.x * 0.5 + 0.5) * w, sy = (1 - (p.y * 0.5 + 0.5)) * h;
+            if (sx < minX) minX = sx; if (sx > maxX) maxX = sx;
+            if (sy < minY) minY = sy; if (sy > maxY) maxY = sy;
           }
-          return {
-            minX: Number(minX.toFixed(1)),
-            maxX: Number(maxX.toFixed(1)),
-            minY: Number(minY.toFixed(1)),
-            maxY: Number(maxY.toFixed(1)),
-            centerX: Number(((minX + maxX) * 0.5).toFixed(1)),
-            centerY: Number(((minY + maxY) * 0.5).toFixed(1)),
-          };
+          const r1 = (v: number) => Number(v.toFixed(1));
+          return { minX: r1(minX), maxX: r1(maxX), minY: r1(minY), maxY: r1(maxY), centerX: r1((minX + maxX) * 0.5), centerY: r1((minY + maxY) * 0.5) };
         };
+        const r3 = (v: THREE.Vector3) => [Number(v.x.toFixed(3)), Number(v.y.toFixed(3)), Number(v.z.toFixed(3))];
         return {
           viewport: { width: w, height: h },
           silhouette: projectList(exactPts),
           box3: projectList(corners),
-          camera: {
-            pos: [
-              Number(camera.position.x.toFixed(3)),
-              Number(camera.position.y.toFixed(3)),
-              Number(camera.position.z.toFixed(3)),
-            ],
-            target: [
-              Number(controls.target.x.toFixed(3)),
-              Number(controls.target.y.toFixed(3)),
-              Number(controls.target.z.toFixed(3)),
-            ],
-            fov: Number(camera.fov.toFixed(2)),
-            animActive: camAnimRef.current.active,
-            userOrbit: heroUserOrbitRef.current,
-          },
+          camera: { pos: r3(camera.position), target: r3(controls.target), fov: Number(camera.fov.toFixed(2)), animActive: camAnimRef.current.active, userOrbit: heroUserOrbitRef.current },
         };
       },
     };
@@ -1838,6 +1472,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
             (isHeroScrub ? smoothedHeroProgressRef.current >= 0.72 : viewDimensionRef.current === '3d')) ||
           openingsAnimating ||
           vehiclesAnimating ||
+          Boolean(builtRef.current?.hasSwimmingPool) ||
           curState.showWifiCoverage);
       const hasAlert = Boolean(curState.smartState.security.activeAlert);
 
@@ -2241,54 +1876,25 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       solarBeamCtx.weatherFactor = solar.weatherFactor;
 
       const smartFx = smartEffectsRef.current;
+      const syncBuiltLive = (st: SmartHomeState) => {
+        built?.syncFixtureLights(st.lights, curState.theme, curState.mepHighlight);
+        built?.syncEmbeddedLightStrips(st.lightStrips, curState.theme);
+        built?.syncPoolWater?.(elapsed, curState.theme, st.lights);
+      };
       if (smartFx) {
-        const holdDark =
-          activeViewMode === '2d' || ((isMorphRunning || isHeroScrub) && morphSmartIgnition < 0.02);
+        const holdDark = activeViewMode === '2d' || ((isMorphRunning || isHeroScrub) && morphSmartIgnition < 0.02);
         smartFx.root.visible = !holdDark;
-        const effectiveSmartState =
-          holdDark && darkMorphSmartStateRef.current
-            ? darkMorphSmartStateRef.current
-            : curState.smartState;
-        smartFx.update(
-          effectiveSmartState,
-          dt,
-          elapsed,
-          curState.theme,
-          cutWallIdsRef.current,
-          solarBeamCtx,
-          curState.showWifiCoverage
-        );
-
-        // 按各房间真实开关状态与色温同步每盏吸顶灯 / 餐厅吊灯灯罩，以及家具/展柜模型本体自带的嵌入式灯槽
-        built?.syncFixtureLights(
-          effectiveSmartState.lights,
-          curState.theme,
-          curState.mepHighlight
-        );
-        built?.syncEmbeddedLightStrips(effectiveSmartState.lightStrips, curState.theme);
-        if (poweredResidenceFxRef.current) {
-          const allowDeviceFx =
-            !holdDark && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.88);
-          poweredResidenceFxRef.current.root.visible = allowDeviceFx;
-          if (allowDeviceFx) {
-            poweredResidenceFxRef.current.update(effectiveSmartState, dt, elapsed);
-          }
-        }
-        if (carHomeFxRef.current) {
-          const allowCarFx =
-            !holdDark && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.88);
-          carHomeFxRef.current.root.visible = allowCarFx;
-          if (allowCarFx) {
-            carHomeFxRef.current.update(effectiveSmartState, dt, elapsed);
-          }
+        const effectiveSmartState = holdDark && darkMorphSmartStateRef.current ? darkMorphSmartStateRef.current : curState.smartState;
+        smartFx.update(effectiveSmartState, dt, elapsed, curState.theme, cutWallIdsRef.current, solarBeamCtx, curState.showWifiCoverage);
+        syncBuiltLive(effectiveSmartState);
+        const allowLateFx = !holdDark && (!isHeroScrub || smoothedHeroProgressRef.current >= 0.88);
+        for (const sub of [poweredResidenceFxRef.current, carHomeFxRef.current]) {
+          if (!sub) continue;
+          sub.root.visible = allowLateFx;
+          if (allowLateFx) sub.update(effectiveSmartState, dt, elapsed);
         }
       } else {
-        built?.syncFixtureLights(
-          curState.smartState.lights,
-          curState.theme,
-          curState.mepHighlight
-        );
-        built?.syncEmbeddedLightStrips(curState.smartState.lightStrips, curState.theme);
+        syncBuiltLive(curState.smartState);
       }
 
       // 更新资产级悬停高亮呼吸 + 点击扩散脉冲与弹性缩放反馈
@@ -2449,16 +2055,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       resizeObserver.disconnect();
       interactionFx.dispose();
       interactionFxRef.current = null;
-      if (poweredResidenceFxRef.current) {
-        scene.remove(poweredResidenceFxRef.current.root);
-        poweredResidenceFxRef.current.dispose();
-        poweredResidenceFxRef.current = null;
-      }
-      if (carHomeFxRef.current) {
-        scene.remove(carHomeFxRef.current.root);
-        carHomeFxRef.current.dispose();
-        carHomeFxRef.current = null;
-      }
+      disposeSubsystemRef(scene, poweredResidenceFxRef);
+      disposeSubsystemRef(scene, carHomeFxRef);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -2469,14 +2067,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       controls.removeEventListener('change', onControlChange);
       controls.dispose();
       clearOverlayPools();
-      if (builtRef.current) {
-        builtRef.current.disposeDynamicMaterials();
-        disposeObjectGeometries(builtRef.current.root);
-      }
-      smartEffectsRef.current?.dispose();
-      blueprintMorphRef.current?.dispose();
-      pedestalRef.current?.dispose();
-      weatherRef.current?.dispose();
+      disposeBuiltRef(scene, builtRef);
+      disposeSubsystemRef(scene, smartEffectsRef);
+      disposeSubsystemRef(scene, blueprintMorphRef);
+      disposeSubsystemRef(scene, pedestalRef);
+      disposeSubsystemRef(scene, weatherRef);
       groundGeo.dispose();
       groundMat.dispose();
       selBoxGeo.dispose();
@@ -2487,11 +2082,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       materials.dispose();
       renderer.dispose();
       rendererRef.current = null;
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
-      }
+      if (renderer.domElement.parentNode === container) container.removeChild(renderer.domElement);
     };
-  }, [bumpActivity, markNeedsRender]);
+  }, [bumpActivity, markNeedsRender, ensureStudioEnvReady]);
 
   // 动态响应外部视口可见性（首页滚离 3D 舞台时即时暂停 RAF，滚回毫秒恢复）
   useEffect(() => {
@@ -2590,26 +2183,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     }
     ensureDeferredReadyRef.current = null;
 
-    const disposeSubsystem = <T extends { root: THREE.Object3D; dispose: () => void }>(
-      ref: React.MutableRefObject<T | null>
-    ) => {
-      if (!ref.current) return;
-      scene.remove(ref.current.root);
-      ref.current.dispose();
-      ref.current = null;
-    };
-    if (builtRef.current) {
-      scene.remove(builtRef.current.root);
-      builtRef.current.disposeDynamicMaterials();
-      disposeObjectGeometries(builtRef.current.root);
-      builtRef.current = null;
-    }
-    disposeSubsystem(smartEffectsRef);
-    disposeSubsystem(blueprintMorphRef);
-    disposeSubsystem(pedestalRef);
-    disposeSubsystem(weatherRef);
-    disposeSubsystem(poweredResidenceFxRef);
-    disposeSubsystem(carHomeFxRef);
+    disposeBuiltRef(scene, builtRef);
+    disposeSubsystemRef(scene, smartEffectsRef);
+    disposeSubsystemRef(scene, blueprintMorphRef);
+    disposeSubsystemRef(scene, pedestalRef);
+    disposeSubsystemRef(scene, weatherRef);
+    disposeSubsystemRef(scene, poweredResidenceFxRef);
+    disposeSubsystemRef(scene, carHomeFxRef);
 
     const isHero = stateRef.current.embedHero;
     const maxAnisotropy = Math.min(16, rendererRef.current?.capabilities.getMaxAnisotropy() ?? 16);
@@ -2650,16 +2230,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           skipCutGroup: isHero && stateRef.current.wallMode === 'full',
           onGlbProgress: (snap) => {
             if (compiledGenRef.current !== myGen) return;
-            // Issue #459: 首批关键 GLB 装配完毕、发出 100% 揭幕信号前预编译全场景着色器（含清漆特斯拉物理材质），消除首次交互编译顿挫
-            if (snap.done && rendererRef.current && sceneRef.current && cameraRef.current) {
-              const tPostGlbCompile = performance.now();
-              try {
-                rendererRef.current.compile(sceneRef.current, cameraRef.current);
-              } catch {
-                // 忽略无头虚拟上下文预编译异常
-              }
-              precompileMsRef.current = Number((performance.now() - tPostGlbCompile).toFixed(1));
-            }
+            if (snap.done) precompileCurrentScene();
             onLoadingProgressRef.current?.(snap);
           },
           onGlbAssetSwapped: ({ itemId, glbGroup, fromCache }) => {
@@ -2725,60 +2296,25 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           ground.position.set(cx, pedestal.pedestalBottomY - 0.002, cz);
         }
       }
-      if (!envRTRef.current && rendererRef.current) {
-        const studioEnv = createArchitecturalStudioEnvironment(rendererRef.current);
-        sceneRef.current.environment = studioEnv.texture;
-        sceneRef.current.environmentIntensity = resolveStudioEnvIntensity(
-          stateRef.current.theme,
-          0.28
-        );
-        envRTRef.current = studioEnv.renderTarget;
+      ensureStudioEnvReady();
+      const mountFx = <T extends { root: THREE.Object3D }>(
+        ref: React.MutableRefObject<T | null>,
+        factory: () => T,
+        heroMinP: number
+      ) => {
+        if (ref.current) return;
+        const inst = factory();
+        if (isHero && smoothedHeroProgressRef.current < heroMinP) inst.root.visible = false;
+        sceneRef.current!.add(inst.root);
+        ref.current = inst;
+      };
+      mountFx(smartEffectsRef, () => createSmartEffectsController(compiled, { heroMode: isHero, qualityTier: qualityCfgRef.current.tier }), 0.72);
+      if (builtRef.current) {
+        mountFx(poweredResidenceFxRef, () => createPoweredResidenceFxController(compiled, builtRef.current!), 0.88);
+        mountFx(carHomeFxRef, () => createCarHomeFxController(compiled, builtRef.current!), 0.88);
       }
-      if (!smartEffectsRef.current) {
-        const smartFx = createSmartEffectsController(compiled, {
-          heroMode: isHero,
-          qualityTier: qualityCfgRef.current.tier,
-        });
-        if (isHero && smoothedHeroProgressRef.current < 0.72) {
-          smartFx.root.visible = false;
-        }
-        sceneRef.current.add(smartFx.root);
-        smartEffectsRef.current = smartFx;
-      }
-      if (!poweredResidenceFxRef.current && builtRef.current) {
-        const resFx = createPoweredResidenceFxController(compiled, builtRef.current);
-        if (isHero && smoothedHeroProgressRef.current < 0.88) {
-          resFx.root.visible = false;
-        }
-        sceneRef.current.add(resFx.root);
-        poweredResidenceFxRef.current = resFx;
-      }
-      if (!carHomeFxRef.current && builtRef.current) {
-        const carFx = createCarHomeFxController(compiled, builtRef.current);
-        if (isHero && smoothedHeroProgressRef.current < 0.88) {
-          carFx.root.visible = false;
-        }
-        sceneRef.current.add(carFx.root);
-        carHomeFxRef.current = carFx;
-      }
-      if (!weatherRef.current) {
-        const weatherSys = createWeatherSystem(compiled);
-        if (isHero && smoothedHeroProgressRef.current < 0.72) {
-          weatherSys.root.visible = false;
-        }
-        sceneRef.current.add(weatherSys.root);
-        weatherRef.current = weatherSys;
-      }
-      // 后台静默预编译全部 3D 材质着色器，确保用户开始滚动/自动演进第 1 帧零卡顿零掉帧
-      if (rendererRef.current && sceneRef.current && cameraRef.current) {
-        const tCompile = performance.now();
-        try {
-          rendererRef.current.compile(sceneRef.current, cameraRef.current);
-        } catch {
-          // 忽略无头虚拟上下文预编译异常
-        }
-        precompileMsRef.current = Number((performance.now() - tCompile).toFixed(1));
-      }
+      mountFx(weatherRef, () => createWeatherSystem(compiled), 0.72);
+      precompileCurrentScene();
       markShadowsDirty();
       // 若此时仍停留在 0% 纯 2D 图纸静止态，后台预热完成不额外重绘，确保 0% 静止严格 0 FPS
       if (!isHero || smoothedHeroProgressRef.current >= 0.05) {
@@ -2840,7 +2376,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
     markShadowsDirty();
     markNeedsRender(isHero ? 250 : autoPlayMorphRef.current ? 3200 : 1800);
-  }, [compiled, markNeedsRender, markShadowsDirty]);
+  }, [compiled, markNeedsRender, markShadowsDirty, ensureStudioEnvReady, precompileCurrentScene]);
 
   const refreshDarkMorphState = () => {
     darkMorphSmartStateRef.current = buildDarkMorphState(stateRef.current.smartState);
@@ -2914,11 +2450,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     bumpActivity(800);
   }, [itemColorOverrides, compiled, bumpActivity]);
 
-  // 3. 同步材质主题（物理太阳光照已在 animate 中按 solarHour 与 weather 连续驱动）
   useEffect(() => {
     materialsRef.current?.setTheme(theme);
-    markShadowsDirty();
-    markNeedsRender(heroBurstMs(1800));
+    markShadowsDirty(); markNeedsRender(heroBurstMs(1800));
   }, [theme, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
@@ -2926,8 +2460,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       curTranslucentFactorRef.current = translucentMode ? 1 : 0;
       materialsRef.current?.setTranslucentMode(translucentMode);
     }
-    markShadowsDirty();
-    markNeedsRender(heroBurstMs(900));
+    markShadowsDirty(); markNeedsRender(heroBurstMs(900));
   }, [translucentMode, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
@@ -2936,32 +2469,27 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   }, [mepHighlight, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
-    const built = builtRef.current;
-    const camera = cameraRef.current;
+    const built = builtRef.current, camera = cameraRef.current;
     if (!built || !camera) return;
     const cutWalls = built.architecture.setWallDisplayMode(wallMode, camera.position);
     cutWallIdsRef.current = cutWalls;
     built.syncCutawayWallAttachments(cutWalls, compiled.standards.architecture.cutawayWallHeight);
-    markShadowsDirty();
-    markNeedsRender(heroBurstMs(900));
+    markShadowsDirty(); markNeedsRender(heroBurstMs(900));
   }, [wallMode, compiled, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
     builtRef.current?.setLayerVisibility({ ...layers, edges: showEdges });
-    markShadowsDirty();
-    markNeedsRender(heroBurstMs(600));
+    markShadowsDirty(); markNeedsRender(heroBurstMs(600));
   }, [layers, showEdges, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
     builtRef.current?.setLightingDesignMode(smartState.lightingDesignMode);
-    markShadowsDirty();
-    markNeedsRender(heroBurstMs(900));
+    markShadowsDirty(); markNeedsRender(heroBurstMs(900));
   }, [smartState.lightingDesignMode, compiled, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   useEffect(() => {
     builtRef.current?.setAcDesignMode(smartState.acDesignMode);
-    markShadowsDirty();
-    markNeedsRender(heroBurstMs(900));
+    markShadowsDirty(); markNeedsRender(heroBurstMs(900));
   }, [smartState.acDesignMode, compiled, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
   // 4. 相机预设切换（仅当用户主动点击视角按钮时打断 2D→3D 转换动画）
@@ -2969,105 +2497,60 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const prev = lastCamPresetTriggerRef.current;
     const userTriggered = prev.preset !== cameraPreset || prev.trigger !== cameraTrigger;
     lastCamPresetTriggerRef.current = { preset: cameraPreset, trigger: cameraTrigger };
+    if (!userTriggered && (stateRef.current.embedHero || blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d')) return;
+    if (userTriggered) yieldBreathingAndExit2D(true);
 
-    if (
-      !userTriggered &&
-      (stateRef.current.embedHero ||
-        blueprintMorphRef.current?.isActive() ||
-        viewDimensionRef.current === '2d')
-    ) {
-      return;
-    }
-    if (userTriggered) {
-      breathingPermYieldedRef.current = true;
-      breathingActiveRef.current = false;
-    }
-    if (userTriggered && !stateRef.current.embedHero && (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d')) {
-      blueprintMorphRef.current?.skip(builtRef.current, '3d');
-      stateRef.current.onViewDimensionChange?.('3d');
-    }
-
-    const cx = mm(compiled.boundsMm.centerX);
-    const cz = mm(compiled.boundsMm.centerY);
+    const cx = mm(compiled.boundsMm.centerX), cz = mm(compiled.boundsMm.centerY);
     const span = Math.max(mm(compiled.boundsMm.width), mm(compiled.boundsMm.depth), 6);
-
     if (cameraPreset === 'iso') {
       if (stateRef.current.embedHero) {
-        const container = containerRef.current;
-        const vpAspect = container
-          ? container.clientWidth / Math.max(1, container.clientHeight)
-          : 1.6;
-        const heroPose = computeHeroIsoPose(compiled, vpAspect);
+        const c = containerRef.current;
+        const heroPose = computeHeroIsoPose(compiled, c ? c.clientWidth / Math.max(1, c.clientHeight) : 1.6);
         heroUserOrbitRef.current = true;
         heroResetOrbitOnArriveRef.current = true;
         startCameraFlight(heroPose.pos, heroPose.target, heroPose.fov, 1180);
       } else {
-        const destPos = new THREE.Vector3();
-        const destTarget = new THREE.Vector3();
+        const destPos = new THREE.Vector3(), destTarget = new THREE.Vector3();
         setStandaloneIsoVectors(compiled, destPos, destTarget);
         startCameraFlight(destPos, destTarget, 32, 1180);
       }
     } else if (cameraPreset === 'perspective') {
       const dist = span * 1.05;
-      startCameraFlight(
-        new THREE.Vector3(cx + dist * 0.76, dist * 0.44, cz + dist * 0.84),
-        new THREE.Vector3(cx, 0.55, cz),
-        46,
-        1180
-      );
+      startCameraFlight(new THREE.Vector3(cx + dist * 0.76, dist * 0.44, cz + dist * 0.84), new THREE.Vector3(cx, 0.55, cz), 46, 1180);
     } else {
-      const dist = span * 2.68;
-      startCameraFlight(new THREE.Vector3(cx, dist, cz + 0.08), new THREE.Vector3(cx, 0, cz), 22, 1180);
+      startCameraFlight(new THREE.Vector3(cx, span * 2.68, cz + 0.08), new THREE.Vector3(cx, 0, cz), 22, 1180);
     }
     bumpActivity(2400);
-  }, [cameraPreset, cameraTrigger, compiled, bumpActivity, startCameraFlight]);
+  }, [cameraPreset, cameraTrigger, compiled, bumpActivity, startCameraFlight, yieldBreathingAndExit2D]);
 
-  // 4b. 建筑样板间级一键电影机位平滑飞镜（位置 + 目标 + FOV 球坐标三轴插值）
+  // 4b. 建筑样板间级一键电影机位平滑飞镜
   useEffect(() => {
-    if (!cinemaCameraPreset || cinemaCameraTrigger <= 0) return;
-    if (cinemaCameraTrigger === lastCinemaTriggerRef.current) return;
+    if (!cinemaCameraPreset || cinemaCameraTrigger <= 0 || cinemaCameraTrigger === lastCinemaTriggerRef.current) return;
     lastCinemaTriggerRef.current = cinemaCameraTrigger;
-
-    // 点击机位按钮后立刻永久让权呼吸运镜，绝不与用户抢镜头
-    breathingPermYieldedRef.current = true;
-    breathingActiveRef.current = false;
-
-    if (!stateRef.current.embedHero && (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d')) {
-      blueprintMorphRef.current?.skip(builtRef.current, '3d');
-      stateRef.current.onViewDimensionChange?.('3d');
-    }
-
-    const container = containerRef.current;
-    const vpAspect = container ? container.clientWidth / Math.max(1, container.clientHeight) : 1.6;
-    const overviewOverride = stateRef.current.embedHero
-      ? computeHeroIsoPose(compiled, vpAspect)
-      : undefined;
+    yieldBreathingAndExit2D(true);
+    const c = containerRef.current;
+    const overviewOverride = stateRef.current.embedHero ? computeHeroIsoPose(compiled, c ? c.clientWidth / Math.max(1, c.clientHeight) : 1.6) : undefined;
     const pose = computeCinemaCameraPose(compiled, cinemaCameraPreset, { overviewOverride });
-
     if (stateRef.current.embedHero) {
       heroUserOrbitRef.current = true;
       heroResetOrbitOnArriveRef.current = cinemaCameraPreset === 'overview';
     }
     startCameraFlight(pose.pos, pose.target, pose.fov, pose.durationMs);
     bumpActivity(2400);
-  }, [cinemaCameraPreset, cinemaCameraTrigger, compiled, bumpActivity, startCameraFlight]);
+  }, [cinemaCameraPreset, cinemaCameraTrigger, compiled, bumpActivity, startCameraFlight, yieldBreathingAndExit2D]);
 
   // 5. 平滑聚焦（球坐标弧线飞镜）
   useEffect(() => {
     if (!focusPointMm || !cameraRef.current) return;
-    breathingPermYieldedRef.current = true;
-    breathingActiveRef.current = false;
+    yieldBreathingAndExit2D(true);
     if (stateRef.current.embedHero) {
       heroUserOrbitRef.current = true;
       heroResetOrbitOnArriveRef.current = false;
-    } else if (blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d') {
-      blueprintMorphRef.current?.skip(builtRef.current, '3d');
-      stateRef.current.onViewDimensionChange?.('3d');
     }
     const focusPose = computeDeviceFocusPose(focusPointMm);
     startCameraFlight(focusPose.pos, focusPose.target, focusPose.fov, focusPose.durationMs);
     bumpActivity(2600);
-  }, [focusPointMm, bumpActivity, startCameraFlight]);
+  }, [focusPointMm, bumpActivity, startCameraFlight, yieldBreathingAndExit2D]);
 
   // 5b. 同步外部控制面板/首页快捷按钮触发的单设备状态变化 → 同步爆发 3D 点击脉冲反馈
   useEffect(() => {

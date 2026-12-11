@@ -150,7 +150,8 @@ describe('Architectural White-Model 3D Engine', () => {
 
       const cinemaState = applySmartScene(homeState, 'cinema', compiled);
       expect(cinemaState.curtains.every((c) => c.openPercent === 0)).toBe(true);
-      expect(cinemaState.baseboardStrip.on).toBe(false);
+      expect(cinemaState.lights.some((l) => l.on)).toBe(true);
+      expect(cinemaState.baseboardStrip.on).toBe(true);
       expect(cinemaState.lightStrips.some((s) => s.zone === 'tv_backdrop' && s.on)).toBe(true);
       expect(cinemaState.lightStrips.some((s) => s.zone === 'cabinet_under' && s.on)).toBe(true);
 

@@ -538,26 +538,26 @@ const createOutdoorPorchStonePbrTextures = () =>
     speckles: 95, jointColor: 'rgba(58,62,68,0.56)', jointWidth: 2.6, jointBump: 68,
   });
 
+function makeRepeatCanvasTex(canvas: HTMLCanvasElement, repeat: number): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeat, repeat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** 程序化生成细腻地毯编织肌理贴图（Node 环境下安全跳过） */
 function createWovenRugTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
+  const pair = makeCanvasPair(256);
+  if (!pair) return null;
+  const { canvas, ctx } = pair;
   const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
   ctx.fillStyle = '#ecebe8';
   ctx.fillRect(0, 0, size, size);
-
-  let seed = 7711;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-
-  // 横纵细密梭织纱线层次
+  const rand = createSeededRand(7711);
   for (let y = 0; y < size; y += 4) {
     const tone = 228 + Math.round((rand() - 0.5) * 16);
     ctx.fillStyle = `rgba(${tone},${tone - 1},${tone - 3},0.35)`;
@@ -569,42 +569,21 @@ function createWovenRugTexture(): THREE.CanvasTexture | null {
     ctx.fillRect(x, 0, 2, size);
   }
   for (let i = 0; i < 1600; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
     ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(85,78,70,0.05)';
-    ctx.fillRect(x, y, 2, 2);
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
   }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 4);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
+  return makeRepeatCanvasTex(canvas, 4);
 }
 
 /** 程序化生成哑光雪花白岩板/洞石台面微纹贴图（Node 环境下安全跳过） */
 function createStoneCounterTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
+  const pair = makeCanvasPair(256);
+  if (!pair) return null;
+  const { canvas, ctx } = pair;
   const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
   ctx.fillStyle = '#f5f4f0';
   ctx.fillRect(0, 0, size, size);
-
-  let seed = 9091;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-
-  // 柔和洞石/岩板天然斜向云脉
+  const rand = createSeededRand(9091);
   for (let i = 0; i < 14; i++) {
     ctx.strokeStyle = `rgba(175, 168, 158, ${0.06 + rand() * 0.08})`;
     ctx.lineWidth = 1 + rand() * 2.4;
@@ -623,16 +602,24 @@ function createStoneCounterTexture(): THREE.CanvasTexture | null {
     ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(130,124,116,0.035)';
     ctx.fillRect(rand() * size, rand() * size, 1.5, 1.5);
   }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 2);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
+  return makeRepeatCanvasTex(canvas, 2);
 }
+
+const FURNITURE_TRANSLUCENCY_ROLES: readonly [WhiteMaterialRole, number][] = [
+  ['furniture', 0.88], ['furnitureSoft', 0.91], ['furnitureAccent', 0.92],
+  ['woodLight', 0.89], ['woodWalnut', 0.9], ['plant', 0.9],
+  ['bedFrame', 0.9], ['bedLinens', 0.92], ['bedThrowMaster', 0.93], ['bedThrowGuest', 0.93],
+  ['sofaFabric', 0.91], ['sofaPillow', 0.92], ['rugFabric', 0.94], ['stoneCounter', 0.92],
+];
+
+const THEME_COLOR_ROLES: readonly (WhiteMaterialRole & keyof ThemePalette)[] = [
+  'floor', 'floorWood', 'floorWet', 'floorGarage', 'floorDeck', 'floorPorch',
+  'plinth', 'baseboard', 'windowFrame', 'windowFrameUtility', 'doorEntry', 'doorInterior',
+  'lightingMetal', 'sanitaryCeramic', 'sanitaryMetal', 'fridgeBody', 'fridgeTrim',
+  'applianceMist', 'applianceGunmetal', 'bedFrame', 'bedLinens', 'bedThrowMaster',
+  'bedThrowGuest', 'sofaFabric', 'sofaPillow', 'rugFabric', 'stoneCounter',
+  'woodWalnut', 'furniture', 'furnitureSoft', 'furnitureAccent', 'woodLight', 'metal', 'plant',
+];
 
 export interface WhiteModelMaterialsOptions {
   /** 官网展厅极致性能模式：墙体也降为轻量 MeshStandardMaterial，彻底消除 MeshPhysicalMaterial 双瓣 BRDF 开销 */
@@ -652,13 +639,44 @@ export function createWhiteModelMaterials(
   const makeStd = (
     color: number,
     roughness = 0.78,
-    metalness = 0.01
+    metalness = 0.01,
+    extra?: THREE.MeshStandardMaterialParameters
   ): THREE.MeshStandardMaterial =>
-    new THREE.MeshStandardMaterial({
-      color,
-      roughness,
-      metalness,
+    new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+
+  const makeSoft = (
+    color: number,
+    roughness: number,
+    opacity: number,
+    metalness = 0,
+    mapTex?: THREE.CanvasTexture | null
+  ) =>
+    makeStd(color, roughness, metalness, {
+      transparent: true,
+      opacity,
+      depthWrite: true,
+      ...(mapTex ? { map: mapTex } : {}),
     });
+
+  const makeCabinetMat = (color: number, opacity: number) =>
+    makeStd(color, 0.24, 0.06, { transparent: true, opacity, depthWrite: false, side: THREE.FrontSide });
+
+  const makeFloorMat = (
+    color: number,
+    set: FloorPbrTextureSet | null,
+    bumpScale: number,
+    roughness: number,
+    metalness: number
+  ) =>
+    makeStd(color, roughness, metalness, {
+      transparent: false,
+      opacity: 1,
+      depthWrite: true,
+      ...(set ? { map: set.map, roughnessMap: set.roughnessMap, bumpMap: set.bumpMap, bumpScale } : {}),
+    });
+
+  const makeLine = (color: number, opacity: number) =>
+    new THREE.LineBasicMaterial({ color, transparent: true, opacity });
 
   // 1. 建筑墙体主角材质（含 embedHero 始终启用 MeshPhysicalMaterial，并注入 0–220mm 墙脚微 AO 着色）
   const wallMat = new THREE.MeshPhysicalMaterial({
@@ -678,23 +696,11 @@ export function createWhiteModelMaterials(
   });
   const wallFootAoUniforms = applyWallFootMicroAoShader(wallMat);
 
-  // 2. 分区高通透亚克力柜体（次要材质保持轻量 MeshStandardMaterial，玻璃展柜主角启用 MeshPhysicalMaterial）
-  const makeCabinetMat = (color: number, opacity: number) =>
-    new THREE.MeshStandardMaterial({
-      color,
-      roughness: 0.24,
-      metalness: 0.06,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-      side: THREE.FrontSide,
-    });
-
+  // 2. 分区高通透亚克力柜体
   const cabinetMat = makeCabinetMat(p.cabinet, 0.23);
   const cabinetKitchenMat = makeCabinetMat(p.cabinetKitchen, 0.24);
   const cabinetWardrobeMat = makeCabinetMat(p.cabinetWardrobe, 0.22);
   const cabinetWoodMat = makeCabinetMat(p.cabinetWood, 0.26);
-
   const cabinetAccentMat = new THREE.MeshPhysicalMaterial({
     color: p.cabinetAccent,
     roughness: 0.2,
@@ -707,92 +713,9 @@ export function createWhiteModelMaterials(
     side: THREE.FrontSide,
   });
 
-  // 3. 独立软装家居材质体系（床品 / 沙发 / 地毯 / 岩板台面 / 双色原木，全部采用轻量 PBR MeshStandardMaterial）
+  // 3. 独立软装与工业设计材质体系
   const rugTex = createWovenRugTexture();
   const stoneTex = createStoneCounterTexture();
-
-  const furnitureMat = new THREE.MeshStandardMaterial({
-    color: p.furniture,
-    roughness: 0.62,
-    metalness: 0.02,
-    transparent: true,
-    opacity: 0.88,
-    depthWrite: true,
-  });
-
-  const furnitureSoftMat = new THREE.MeshStandardMaterial({
-    color: p.furnitureSoft,
-    roughness: 0.82,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.91,
-    depthWrite: true,
-  });
-
-  const bedFrameMat = new THREE.MeshStandardMaterial({
-    color: p.bedFrame,
-    roughness: 0.84,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.9,
-    depthWrite: true,
-  });
-
-  const bedLinensMat = new THREE.MeshStandardMaterial({
-    color: p.bedLinens,
-    roughness: 0.86,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.92,
-    depthWrite: true,
-  });
-
-  const bedThrowMasterMat = new THREE.MeshStandardMaterial({
-    color: p.bedThrowMaster,
-    roughness: 0.88,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.93,
-    depthWrite: true,
-  });
-
-  const bedThrowGuestMat = new THREE.MeshStandardMaterial({
-    color: p.bedThrowGuest,
-    roughness: 0.88,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.93,
-    depthWrite: true,
-  });
-
-  const sofaFabricMat = new THREE.MeshStandardMaterial({
-    color: p.sofaFabric,
-    roughness: 0.88,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.91,
-    depthWrite: true,
-  });
-
-  const sofaPillowMat = new THREE.MeshStandardMaterial({
-    color: p.sofaPillow,
-    roughness: 0.86,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.92,
-    depthWrite: true,
-  });
-
-  const rugFabricMat = new THREE.MeshStandardMaterial({
-    color: p.rugFabric,
-    ...(rugTex ? { map: rugTex } : {}),
-    roughness: 0.95,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.94,
-    depthWrite: true,
-  });
-
   const stoneCounterMat = new THREE.MeshPhysicalMaterial({
     color: p.stoneCounter,
     ...(stoneTex ? { map: stoneTex } : {}),
@@ -804,23 +727,6 @@ export function createWhiteModelMaterials(
     opacity: 0.92,
     depthWrite: true,
   });
-
-  const woodWalnutMat = makeStd(p.woodWalnut, 0.58, 0.02);
-
-  // 4. 分品类专属工业设计材质（窗框双色 / 灯具 / 卫浴 / 冰箱 / 洗烘 / 油烟机 / 电视 / 开关）
-  const windowFrameMat = new THREE.MeshStandardMaterial({
-    color: p.windowFrame,
-    roughness: 0.32,
-    metalness: 0.56,
-  });
-
-  const windowFrameUtilityMat = new THREE.MeshStandardMaterial({
-    color: p.windowFrameUtility,
-    roughness: 0.34,
-    metalness: 0.58,
-  });
-
-  // 独立实心门体材质：极简哑光曜石深钛灰装甲入户门 + 同色族哑光中深暖钛灰隐形室内门（透视墙开启时依然保持 100% 实心）
   const doorEntryMat = new THREE.MeshPhysicalMaterial({
     color: p.doorEntry,
     roughness: 0.34,
@@ -831,30 +737,11 @@ export function createWhiteModelMaterials(
     opacity: 1,
     depthWrite: true,
   });
-
-  const doorInteriorMat = new THREE.MeshStandardMaterial({
-    color: p.doorInterior,
-    roughness: 0.58,
-    metalness: 0.08,
+  const doorInteriorMat = makeStd(p.doorInterior, 0.58, 0.08, {
     transparent: false,
     opacity: 1,
     depthWrite: true,
   });
-
-  const lightingMetalMat = new THREE.MeshStandardMaterial({
-    color: p.lightingMetal,
-    roughness: 0.24,
-    metalness: 0.82,
-  });
-
-  const lightingDiffuserMat = new THREE.MeshStandardMaterial({
-    color: p.lightingDiffuser,
-    emissive: 0x000000,
-    emissiveIntensity: 0,
-    roughness: 0.24,
-    metalness: 0.02,
-  });
-
   const sanitaryCeramicMat = new THREE.MeshPhysicalMaterial({
     color: p.sanitaryCeramic,
     roughness: 0.12,
@@ -862,62 +749,10 @@ export function createWhiteModelMaterials(
     clearcoat: 0.85,
     clearcoatRoughness: 0.1,
   });
-
-  const sanitaryMetalMat = new THREE.MeshStandardMaterial({
-    color: p.sanitaryMetal,
-    roughness: 0.18,
-    metalness: 0.86,
-  });
-
-  const fridgeBodyMat = new THREE.MeshStandardMaterial({
-    color: p.fridgeBody,
-    roughness: 0.26,
-    metalness: 0.58,
-  });
-
-  const fridgeTrimMat = new THREE.MeshStandardMaterial({
-    color: p.fridgeTrim,
-    roughness: 0.32,
-    metalness: 0.52,
-  });
-
-  const applianceMistMat = new THREE.MeshStandardMaterial({
-    color: p.applianceMist,
-    roughness: 0.22,
-    metalness: 0.26,
-  });
-
-  const applianceGunmetalMat = new THREE.MeshStandardMaterial({
-    color: p.applianceGunmetal,
-    roughness: 0.28,
-    metalness: 0.66,
-  });
-
-  const deviceMat = new THREE.MeshStandardMaterial({
-    color: p.device,
-    emissive: 0x000000,
-    emissiveIntensity: 0,
-    roughness: 0.24,
-    metalness: 0.16,
-  });
-
-  const deviceAccentMat = new THREE.MeshStandardMaterial({
-    color: p.deviceAccent,
-    emissive: 0x000000,
-    emissiveIntensity: 0,
-    roughness: 0.14,
-    metalness: 0.32,
-  });
-
-  const mepMat = new THREE.MeshStandardMaterial({
-    color: p.mep,
-    emissive: 0x000000,
-    emissiveIntensity: 0,
-    roughness: 0.28,
-    metalness: 0.36,
-  });
-
-  // 落地窗主角材质：MeshPhysicalMaterial + clearcoat 0.9 细腻窗面清透高光
+  const lightingDiffuserMat = makeStd(p.lightingDiffuser, 0.24, 0.02, { emissive: 0, emissiveIntensity: 0 });
+  const deviceMat = makeStd(p.device, 0.24, 0.16, { emissive: 0, emissiveIntensity: 0 });
+  const deviceAccentMat = makeStd(p.deviceAccent, 0.14, 0.32, { emissive: 0, emissiveIntensity: 0 });
+  const mepMat = makeStd(p.mep, 0.28, 0.36, { emissive: 0, emissiveIntensity: 0 });
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: p.windowGlass,
     roughness: 0.08,
@@ -929,115 +764,21 @@ export function createWhiteModelMaterials(
     depthWrite: false,
   });
 
-  const floorDrySet = createLargeSlabStonePbrTextures();
-  const floorWoodSet = createLinearMaquettePlankPbrTextures();
-  const floorWetSet = createWetStoneTilePbrTextures();
-  const floorGarageSet = createGarageEpoxyPbrTextures();
-  const floorDeckSet = createOutdoorDeckPbrTextures();
-  const floorPorchSet = createOutdoorPorchStonePbrTextures();
-
-  // 三区实心精装地板：在任何主题与透视墙混合值下恒保持 transparent=false / opacity=1 / depthWrite=true
-  const floorMat = new THREE.MeshStandardMaterial({
-    color: p.floor,
-    ...(floorDrySet
-      ? {
-          map: floorDrySet.map,
-          roughnessMap: floorDrySet.roughnessMap,
-          bumpMap: floorDrySet.bumpMap,
-          bumpScale: 0.008,
-        }
-      : {}),
-    roughness: 0.48,
-    metalness: 0.03,
-    transparent: false,
-    opacity: 1,
-    depthWrite: true,
-  });
-
-  const floorWoodMat = new THREE.MeshStandardMaterial({
-    color: p.floorWood,
-    ...(floorWoodSet
-      ? {
-          map: floorWoodSet.map,
-          roughnessMap: floorWoodSet.roughnessMap,
-          bumpMap: floorWoodSet.bumpMap,
-          bumpScale: 0.012,
-        }
-      : {}),
-    roughness: 0.56,
-    metalness: 0.02,
-    transparent: false,
-    opacity: 1,
-    depthWrite: true,
-  });
-
-  const floorWetMat = new THREE.MeshStandardMaterial({
-    color: p.floorWet,
-    ...(floorWetSet
-      ? {
-          map: floorWetSet.map,
-          roughnessMap: floorWetSet.roughnessMap,
-          bumpMap: floorWetSet.bumpMap,
-          bumpScale: 0.014,
-        }
-      : {}),
-    roughness: 0.66,
-    metalness: 0.03,
-    transparent: false,
-    opacity: 1,
-    depthWrite: true,
-  });
-
-  const floorGarageMat = new THREE.MeshStandardMaterial({
-    color: p.floorGarage,
-    ...(floorGarageSet
-      ? {
-          map: floorGarageSet.map,
-          roughnessMap: floorGarageSet.roughnessMap,
-          bumpMap: floorGarageSet.bumpMap,
-          bumpScale: 0.01,
-        }
-      : {}),
-    roughness: 0.52,
-    metalness: 0.04,
-    transparent: false,
-    opacity: 1,
-    depthWrite: true,
-  });
-
-  const floorDeckMat = new THREE.MeshStandardMaterial({
-    color: p.floorDeck,
-    ...(floorDeckSet
-      ? {
-          map: floorDeckSet.map,
-          roughnessMap: floorDeckSet.roughnessMap,
-          bumpMap: floorDeckSet.bumpMap,
-          bumpScale: 0.016,
-        }
-      : {}),
-    roughness: 0.64,
-    metalness: 0.02,
-    transparent: false,
-    opacity: 1,
-    depthWrite: true,
-  });
-
-  const floorPorchMat = new THREE.MeshStandardMaterial({
-    color: p.floorPorch,
-    ...(floorPorchSet
-      ? {
-          map: floorPorchSet.map,
-          roughnessMap: floorPorchSet.roughnessMap,
-          bumpMap: floorPorchSet.bumpMap,
-          bumpScale: 0.018,
-        }
-      : {}),
-    roughness: 0.78,
-    metalness: 0.03,
-    transparent: false,
-    opacity: 1,
-    depthWrite: true,
-  });
+  // 4. 六区实心精装地板（在任何主题与透视墙混合值下恒保持 transparent=false / opacity=1 / depthWrite=true）
+  const floorSets = [
+    createLargeSlabStonePbrTextures(),
+    createLinearMaquettePlankPbrTextures(),
+    createWetStoneTilePbrTextures(),
+    createGarageEpoxyPbrTextures(),
+    createOutdoorDeckPbrTextures(),
+    createOutdoorPorchStonePbrTextures(),
+  ] as const;
+  const floorMat = makeFloorMat(p.floor, floorSets[0], 0.008, 0.48, 0.03);
+  const floorWoodMat = makeFloorMat(p.floorWood, floorSets[1], 0.012, 0.56, 0.02);
+  const floorWetMat = makeFloorMat(p.floorWet, floorSets[2], 0.014, 0.66, 0.03);
+  const floorGarageMat = makeFloorMat(p.floorGarage, floorSets[3], 0.01, 0.52, 0.04);
+  const floorDeckMat = makeFloorMat(p.floorDeck, floorSets[4], 0.016, 0.64, 0.02);
+  const floorPorchMat = makeFloorMat(p.floorPorch, floorSets[5], 0.018, 0.78, 0.03);
 
   const map: Record<WhiteMaterialRole, THREE.Material> = {
     wall: wallMat,
@@ -1050,34 +791,34 @@ export function createWhiteModelMaterials(
     floorPorch: floorPorchMat,
     plinth: makeStd(p.plinth, 0.86, 0.03),
     baseboard: makeStd(p.baseboard, 0.82, 0.03),
-    windowFrame: windowFrameMat,
-    windowFrameUtility: windowFrameUtilityMat,
+    windowFrame: makeStd(p.windowFrame, 0.32, 0.56),
+    windowFrameUtility: makeStd(p.windowFrameUtility, 0.34, 0.58),
     doorEntry: doorEntryMat,
     doorInterior: doorInteriorMat,
-    lightingMetal: lightingMetalMat,
+    lightingMetal: makeStd(p.lightingMetal, 0.24, 0.82),
     lightingDiffuser: lightingDiffuserMat,
     sanitaryCeramic: sanitaryCeramicMat,
-    sanitaryMetal: sanitaryMetalMat,
-    fridgeBody: fridgeBodyMat,
-    fridgeTrim: fridgeTrimMat,
-    applianceMist: applianceMistMat,
-    applianceGunmetal: applianceGunmetalMat,
-    bedFrame: bedFrameMat,
-    bedLinens: bedLinensMat,
-    bedThrowMaster: bedThrowMasterMat,
-    bedThrowGuest: bedThrowGuestMat,
-    sofaFabric: sofaFabricMat,
-    sofaPillow: sofaPillowMat,
-    rugFabric: rugFabricMat,
+    sanitaryMetal: makeStd(p.sanitaryMetal, 0.18, 0.86),
+    fridgeBody: makeStd(p.fridgeBody, 0.26, 0.58),
+    fridgeTrim: makeStd(p.fridgeTrim, 0.32, 0.52),
+    applianceMist: makeStd(p.applianceMist, 0.22, 0.26),
+    applianceGunmetal: makeStd(p.applianceGunmetal, 0.28, 0.66),
+    bedFrame: makeSoft(p.bedFrame, 0.84, 0.9),
+    bedLinens: makeSoft(p.bedLinens, 0.86, 0.92),
+    bedThrowMaster: makeSoft(p.bedThrowMaster, 0.88, 0.93),
+    bedThrowGuest: makeSoft(p.bedThrowGuest, 0.88, 0.93),
+    sofaFabric: makeSoft(p.sofaFabric, 0.88, 0.91),
+    sofaPillow: makeSoft(p.sofaPillow, 0.86, 0.92),
+    rugFabric: makeSoft(p.rugFabric, 0.95, 0.94, 0, rugTex),
     stoneCounter: stoneCounterMat,
-    woodWalnut: woodWalnutMat,
+    woodWalnut: makeStd(p.woodWalnut, 0.58, 0.02),
     cabinet: cabinetMat,
     cabinetKitchen: cabinetKitchenMat,
     cabinetWardrobe: cabinetWardrobeMat,
     cabinetWood: cabinetWoodMat,
     cabinetAccent: cabinetAccentMat,
-    furniture: furnitureMat,
-    furnitureSoft: furnitureSoftMat,
+    furniture: makeSoft(p.furniture, 0.62, 0.88, 0.02),
+    furnitureSoft: makeSoft(p.furnitureSoft, 0.82, 0.91),
     furnitureAccent: makeStd(p.furnitureAccent, 0.88, 0.01),
     woodLight: makeStd(p.woodLight, 0.68, 0.01),
     device: deviceMat,
@@ -1085,46 +826,20 @@ export function createWhiteModelMaterials(
     glass: glassMat,
     metal: makeStd(p.metal, 0.28, 0.42),
     mep: mepMat,
-    mepHighlight: new THREE.MeshStandardMaterial({
-      color: MEP_HIGHLIGHT_COLOR,
+    mepHighlight: makeStd(MEP_HIGHLIGHT_COLOR, 0.32, 0.22, {
       emissive: MEP_HIGHLIGHT_EMISSIVE,
       emissiveIntensity: 0.65,
-      roughness: 0.32,
-      metalness: 0.22,
     }),
-    plant: makeStd(p.plant, 0.82, 0.0),
+    plant: makeStd(p.plant, 0.82, 0),
   };
 
-  const edgeLine = new THREE.LineBasicMaterial({
-    color: p.edge,
-    transparent: true,
-    opacity: p.edgeOpacity,
-  });
-
-  const edgeLineSubtle = new THREE.LineBasicMaterial({
-    color: p.edge,
-    transparent: true,
-    opacity: p.edgeOpacity * 0.42,
-  });
-
-  const mepEdgeLine = new THREE.LineBasicMaterial({
-    color: 0x38bdf8,
-    transparent: true,
-    opacity: 0.82,
-  });
-
-  const clearanceLine = new THREE.LineBasicMaterial({
-    color: 0xf59e0b,
-    transparent: true,
-    opacity: 0.65,
-  });
-
-  const selectionMaterial = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
+  const edgeLine = makeLine(p.edge, p.edgeOpacity);
+  const edgeLineSubtle = makeLine(p.edge, p.edgeOpacity * 0.42);
+  const mepEdgeLine = makeLine(0x38bdf8, 0.82);
+  const clearanceLine = makeLine(0xf59e0b, 0.65);
+  const selectionMaterial = makeStd(0x38bdf8, 0.5, 0.05, {
     emissive: 0x0284c7,
     emissiveIntensity: 0.25,
-    roughness: 0.5,
-    metalness: 0.05,
     transparent: true,
     opacity: 0.32,
     depthWrite: false,
@@ -1132,64 +847,30 @@ export function createWhiteModelMaterials(
 
   const applyMepState = () => {
     const palette = PALETTES[currentTheme];
-    if (mepHighlighted) {
-      mepMat.color.setHex(MEP_HIGHLIGHT_COLOR);
-      mepMat.emissive.setHex(MEP_HIGHLIGHT_EMISSIVE);
-      mepMat.emissiveIntensity = 0.72;
-      lightingDiffuserMat.color.setHex(MEP_HIGHLIGHT_COLOR);
-      lightingDiffuserMat.emissive.setHex(MEP_HIGHLIGHT_EMISSIVE);
-      lightingDiffuserMat.emissiveIntensity = 0.62;
-    } else {
-      mepMat.color.setHex(palette.mep);
-      mepMat.emissive.setHex(0x000000);
-      mepMat.emissiveIntensity = 0;
-      lightingDiffuserMat.color.setHex(palette.lightingDiffuser);
-      lightingDiffuserMat.emissive.setHex(0x000000);
-      lightingDiffuserMat.emissiveIntensity = 0;
-    }
-    deviceMat.color.setHex(palette.device);
-    deviceMat.emissive.setHex(0x000000);
-    deviceMat.emissiveIntensity = 0;
-    deviceAccentMat.color.setHex(palette.deviceAccent);
-    deviceAccentMat.emissive.setHex(0x000000);
-    deviceAccentMat.emissiveIntensity = 0;
-    mepMat.needsUpdate = true;
-    lightingDiffuserMat.needsUpdate = true;
-    deviceMat.needsUpdate = true;
-    deviceAccentMat.needsUpdate = true;
+    const setEm = (mat: THREE.MeshStandardMaterial, color: number, em: number, intensity: number) => {
+      mat.color.setHex(color);
+      mat.emissive.setHex(em);
+      mat.emissiveIntensity = intensity;
+      mat.needsUpdate = true;
+    };
+    setEm(mepMat, mepHighlighted ? MEP_HIGHLIGHT_COLOR : palette.mep, mepHighlighted ? MEP_HIGHLIGHT_EMISSIVE : 0, mepHighlighted ? 0.72 : 0);
+    setEm(lightingDiffuserMat, mepHighlighted ? MEP_HIGHLIGHT_COLOR : palette.lightingDiffuser, mepHighlighted ? MEP_HIGHLIGHT_EMISSIVE : 0, mepHighlighted ? 0.62 : 0);
+    setEm(deviceMat, palette.device, 0, 0);
+    setEm(deviceAccentMat, palette.deviceAccent, 0, 0);
   };
 
   const tmpWallSolidColor = new THREE.Color();
   const tmpWallGlassColor = new THREE.Color();
+  const solidFloorAndDoorMats = [
+    floorMat, floorWoodMat, floorWetMat, floorGarageMat, floorDeckMat, floorPorchMat,
+    doorEntryMat, doorInteriorMat,
+  ];
 
   const applyTranslucentState = () => {
     const palette = PALETTES[currentTheme];
     const isNight = currentTheme === 'night';
     const t = Math.max(0, Math.min(1, translucentFactor));
     const isTrans = t > 0.005;
-
-    const setFurnitureTranslucency = (role: WhiteMaterialRole, targetOpacity: number) => {
-      const m = map[role] as THREE.MeshStandardMaterial;
-      const prevTrans = m.transparent;
-      m.transparent = isTrans;
-      m.opacity = THREE.MathUtils.lerp(1, targetOpacity, t);
-      m.depthWrite = true;
-      if (prevTrans !== m.transparent) m.needsUpdate = true;
-    };
-
-    const setCabinetStyle = (
-      mat: THREE.MeshStandardMaterial,
-      colorHex: number,
-      transOp: number
-    ) => {
-      mat.color.setHex(colorHex);
-      const prevTrans = mat.transparent;
-      mat.transparent = isTrans;
-      mat.opacity = THREE.MathUtils.lerp(1, transOp, t);
-      mat.roughness = THREE.MathUtils.lerp(0.48, 0.22, t);
-      mat.depthWrite = !isTrans || t < 0.35;
-      if (prevTrans !== mat.transparent) mat.needsUpdate = true;
-    };
 
     const prevWallTrans = wallMat.transparent;
     tmpWallSolidColor.setHex(palette.wallSolid);
@@ -1205,48 +886,36 @@ export function createWhiteModelMaterials(
     wallMat.depthWrite = !isTrans || t < 0.25;
     wallMat.side = THREE.FrontSide;
     wallMat.shadowSide = THREE.DoubleSide;
-    // 实墙模式强化墙脚 0–220mm 微 AO 压暗（0.36），透视玻璃墙模式柔和收敛（0.14）
     wallFootAoUniforms.uWallFootAoStrength.value = THREE.MathUtils.lerp(0.36, 0.14, t);
     if (prevWallTrans !== wallMat.transparent) wallMat.needsUpdate = true;
 
-    setCabinetStyle(cabinetMat, palette.cabinet, isNight ? 0.23 : 0.27);
-    setCabinetStyle(cabinetKitchenMat, palette.cabinetKitchen, isNight ? 0.24 : 0.28);
-    setCabinetStyle(cabinetWardrobeMat, palette.cabinetWardrobe, isNight ? 0.22 : 0.26);
-    setCabinetStyle(cabinetWoodMat, palette.cabinetWood, isNight ? 0.26 : 0.3);
+    for (const [mat, hex, opNight, opDay, keepRough] of [
+      [cabinetMat, palette.cabinet, 0.23, 0.27, false],
+      [cabinetKitchenMat, palette.cabinetKitchen, 0.24, 0.28, false],
+      [cabinetWardrobeMat, palette.cabinetWardrobe, 0.22, 0.26, false],
+      [cabinetWoodMat, palette.cabinetWood, 0.26, 0.3, false],
+      [cabinetAccentMat, palette.cabinetAccent, 0.3, 0.34, true],
+    ] as const) {
+      mat.color.setHex(hex);
+      const prevTrans = mat.transparent;
+      mat.transparent = isTrans;
+      mat.opacity = THREE.MathUtils.lerp(1, isNight ? opNight : opDay, t);
+      if (!keepRough) mat.roughness = THREE.MathUtils.lerp(0.48, 0.22, t);
+      mat.depthWrite = !isTrans || t < 0.35;
+      if (prevTrans !== mat.transparent) mat.needsUpdate = true;
+    }
 
-    const prevAccentTrans = cabinetAccentMat.transparent;
-    cabinetAccentMat.color.setHex(palette.cabinetAccent);
-    cabinetAccentMat.transparent = isTrans;
-    cabinetAccentMat.opacity = THREE.MathUtils.lerp(1, isNight ? 0.3 : 0.34, t);
-    cabinetAccentMat.depthWrite = !isTrans || t < 0.35;
-    if (prevAccentTrans !== cabinetAccentMat.transparent) cabinetAccentMat.needsUpdate = true;
-
-    setFurnitureTranslucency('furniture', 0.88);
-    setFurnitureTranslucency('furnitureSoft', 0.91);
-    setFurnitureTranslucency('furnitureAccent', 0.92);
-    setFurnitureTranslucency('woodLight', 0.89);
-    setFurnitureTranslucency('woodWalnut', 0.9);
-    setFurnitureTranslucency('plant', 0.9);
-    setFurnitureTranslucency('bedFrame', 0.9);
-    setFurnitureTranslucency('bedLinens', 0.92);
-    setFurnitureTranslucency('bedThrowMaster', 0.93);
-    setFurnitureTranslucency('bedThrowGuest', 0.93);
-    setFurnitureTranslucency('sofaFabric', 0.91);
-    setFurnitureTranslucency('sofaPillow', 0.92);
-    setFurnitureTranslucency('rugFabric', 0.94);
-    setFurnitureTranslucency('stoneCounter', 0.92);
+    for (const [role, targetOpacity] of FURNITURE_TRANSLUCENCY_ROLES) {
+      const m = map[role] as THREE.MeshStandardMaterial;
+      const prevTrans = m.transparent;
+      m.transparent = isTrans;
+      m.opacity = THREE.MathUtils.lerp(1, targetOpacity, t);
+      m.depthWrite = true;
+      if (prevTrans !== m.transparent) m.needsUpdate = true;
+    }
 
     // 硬性不透明不变量：六区精装地板与全屋实心门体在任意透视墙混合值下恒为 100% 实心
-    for (const solidMat of [
-      floorMat,
-      floorWoodMat,
-      floorWetMat,
-      floorGarageMat,
-      floorDeckMat,
-      floorPorchMat,
-      doorEntryMat,
-      doorInteriorMat,
-    ]) {
+    for (const solidMat of solidFloorAndDoorMats) {
       solidMat.transparent = false;
       solidMat.opacity = 1;
       solidMat.depthWrite = true;
@@ -1257,9 +926,7 @@ export function createWhiteModelMaterials(
   applyMepState();
 
   return {
-    get(role) {
-      return map[role];
-    },
+    get: (role) => map[role],
     edgeLine,
     edgeLineSubtle,
     mepEdgeLine,
@@ -1268,40 +935,9 @@ export function createWhiteModelMaterials(
     setTheme(theme) {
       currentTheme = theme;
       const next = PALETTES[theme];
-      (map.floor as THREE.MeshStandardMaterial).color.setHex(next.floor);
-      (map.floorWood as THREE.MeshStandardMaterial).color.setHex(next.floorWood);
-      (map.floorWet as THREE.MeshStandardMaterial).color.setHex(next.floorWet);
-      (map.floorGarage as THREE.MeshStandardMaterial).color.setHex(next.floorGarage);
-      (map.floorDeck as THREE.MeshStandardMaterial).color.setHex(next.floorDeck);
-      (map.floorPorch as THREE.MeshStandardMaterial).color.setHex(next.floorPorch);
-      (map.plinth as THREE.MeshStandardMaterial).color.setHex(next.plinth);
-      (map.baseboard as THREE.MeshStandardMaterial).color.setHex(next.baseboard);
-      windowFrameMat.color.setHex(next.windowFrame);
-      windowFrameUtilityMat.color.setHex(next.windowFrameUtility);
-      doorEntryMat.color.setHex(next.doorEntry);
-      doorInteriorMat.color.setHex(next.doorInterior);
-      lightingMetalMat.color.setHex(next.lightingMetal);
-      sanitaryCeramicMat.color.setHex(next.sanitaryCeramic);
-      sanitaryMetalMat.color.setHex(next.sanitaryMetal);
-      fridgeBodyMat.color.setHex(next.fridgeBody);
-      fridgeTrimMat.color.setHex(next.fridgeTrim);
-      applianceMistMat.color.setHex(next.applianceMist);
-      applianceGunmetalMat.color.setHex(next.applianceGunmetal);
-      bedFrameMat.color.setHex(next.bedFrame);
-      bedLinensMat.color.setHex(next.bedLinens);
-      bedThrowMasterMat.color.setHex(next.bedThrowMaster);
-      bedThrowGuestMat.color.setHex(next.bedThrowGuest);
-      sofaFabricMat.color.setHex(next.sofaFabric);
-      sofaPillowMat.color.setHex(next.sofaPillow);
-      rugFabricMat.color.setHex(next.rugFabric);
-      stoneCounterMat.color.setHex(next.stoneCounter);
-      woodWalnutMat.color.setHex(next.woodWalnut);
-      (map.furniture as THREE.MeshStandardMaterial).color.setHex(next.furniture);
-      (map.furnitureSoft as THREE.MeshStandardMaterial).color.setHex(next.furnitureSoft);
-      (map.furnitureAccent as THREE.MeshStandardMaterial).color.setHex(next.furnitureAccent);
-      (map.woodLight as THREE.MeshStandardMaterial).color.setHex(next.woodLight);
-      (map.metal as THREE.MeshStandardMaterial).color.setHex(next.metal);
-      (map.plant as THREE.MeshStandardMaterial).color.setHex(next.plant);
+      for (const role of THEME_COLOR_ROLES) {
+        (map[role] as THREE.MeshStandardMaterial).color.setHex(next[role]);
+      }
       glassMat.color.setHex(next.windowGlass);
       glassMat.needsUpdate = true;
       edgeLine.color.setHex(next.edge);
@@ -1326,21 +962,11 @@ export function createWhiteModelMaterials(
       applyTranslucentState();
     },
     dispose() {
-      const unique = new Set<THREE.Material>(Object.values(map));
-      unique.forEach((m) => m.dispose());
-      disposeFloorPbrSet(floorDrySet);
-      disposeFloorPbrSet(floorWoodSet);
-      disposeFloorPbrSet(floorWetSet);
-      disposeFloorPbrSet(floorGarageSet);
-      disposeFloorPbrSet(floorDeckSet);
-      disposeFloorPbrSet(floorPorchSet);
+      new Set<THREE.Material>(Object.values(map)).forEach((m) => m.dispose());
+      floorSets.forEach(disposeFloorPbrSet);
       rugTex?.dispose();
       stoneTex?.dispose();
-      edgeLine.dispose();
-      edgeLineSubtle.dispose();
-      mepEdgeLine.dispose();
-      clearanceLine.dispose();
-      selectionMaterial.dispose();
+      [edgeLine, edgeLineSubtle, mepEdgeLine, clearanceLine, selectionMaterial].forEach((m) => m.dispose());
     },
   };
 }

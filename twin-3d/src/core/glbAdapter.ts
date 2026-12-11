@@ -925,258 +925,41 @@ export function resetGlbAdapterForTest(): void {
  * - washer_dryer（37.3 KB，Draco，+Z 朝前，底部 Y = 0）
  * - air_purifier（19.9 KB，Draco，BALMUDA The Pure，底部 Y = 0）
  */
-const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = {
-  ac_wall_indoor: {
-    url: './models/ac_wall_indoor.glb',
-    materialSlot: 'ceramic',
-    preserveAspect: false,
-    castShadow: false,
-    doubleSided: true,
-  },
-  washer_dryer: {
-    url: './models/washer_dryer.glb',
-    materialSlot: 'ceramic',
-    preserveAspect: false,
-    castShadow: true,
-    doubleSided: true,
-  },
-  air_purifier: {
-    url: './models/air_purifier.glb',
-    materialSlot: 'ceramic',
-    preserveAspect: true,
-    castShadow: true,
-    doubleSided: true,
-  },
-};
+const glbSpec = (
+  id: string,
+  materialSlot: GlbMaterialSlot | undefined,
+  preserveAspect: boolean,
+  castShadow: boolean,
+  extra?: Partial<GlbAssetMapping>
+): [string, GlbAssetMapping] => [
+  id,
+  { url: `./models/${id}.glb`, ...(materialSlot ? { materialSlot } : {}), preserveAspect, castShadow, ...extra },
+];
 
-/**
- * 外部 GLB 覆写注册表（合并 assetCatalogConfig.ts 基础 17 件与 Issue #411 最后 3 件家电精模，共计 20/20）：
- * 只要把 Meshopt / Draco / 标准 .glb 放到 twin-3d/public/models/ 并在此登记，
- * 引擎会自动归一化原点/朝向/毫米尺寸、保留 PBR 或赋予暗夜轻奢质感，失败时静默回退程序化模型。
- */
-/**
- * Issue #439: 新增 35 件 Draco 开源商用精模（20 -> 55 全屋精模覆盖，保留原 20 件零字节改动）
- * 独立表合并导出至 GLB_ASSET_OVERRIDES，不改动 DEFAULT_STUDIO_VISUAL_CONFIG 基线 17 项契约。
- */
-const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = {
-  // 人·车·家：2024 特斯拉 Model 3 焕新版无减面丝滑精模（汽车双层清漆 + 单面消除双面自阴影 + 可动四轮）+ EV 充电桩 + 安防摄像头
-  car_sedan: {
-    url: './models/car_sedan.glb',
-    materialMode: 'preserve',
-    preserveAspect: true,
-    castShadow: true,
-    doubleSided: false,
-  },
-  ev_charger_wallbox: {
-    url: './models/ev_charger_wallbox.glb',
-    materialSlot: 'brushed_metal',
-    preserveAspect: true,
-    castShadow: false,
-  },
-  smart_camera: {
-    url: './models/smart_camera.glb',
-    materialSlot: 'brushed_metal',
-    preserveAspect: true,
-    castShadow: false,
-  },
-  // 分房床型与织物软装（fabric_sofa 建筑雾面暖灰织物）
-  bed_master_king: {
-    url: './models/bed_master_king.glb',
-    materialSlot: 'fabric_sofa',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  bed_guest_minimal: {
-    url: './models/bed_guest_minimal.glb',
-    materialSlot: 'fabric_sofa',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  bed_single: {
-    url: './models/bed_single.glb',
-    materialSlot: 'fabric_sofa',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  sofa_3seat: {
-    url: './models/sofa_3seat.glb',
-    materialSlot: 'fabric_sofa',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  sofa_l_shape: {
-    url: './models/sofa_l_shape.glb',
-    materialSlot: 'fabric_sofa',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  bed_bench: {
-    url: './models/bed_bench.glb',
-    materialSlot: 'fabric_sofa',
-    preserveAspect: true,
-    castShadow: true,
-  },
-  shoe_bench: {
-    url: './models/shoe_bench.glb',
-    materialSlot: 'fabric_sofa',
-    preserveAspect: true,
-    castShadow: true,
-  },
-  // 卫浴与暖通洁具（ceramic 素雅暖白瓷）
-  bathtub: {
-    url: './models/bathtub.glb',
-    materialSlot: 'ceramic',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  bathroom_vanity: {
-    url: './models/bathroom_vanity.glb',
-    materialSlot: 'ceramic',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  double_vanity: {
-    url: './models/double_vanity.glb',
-    materialSlot: 'ceramic',
-    preserveAspect: true,
-    castShadow: true,
-  },
-  mirror_cabinet: {
-    url: './models/mirror_cabinet.glb',
-    materialSlot: 'ceramic',
-    preserveAspect: false,
-    castShadow: false,
-  },
-  wall_boiler: {
-    url: './models/wall_boiler.glb',
-    materialSlot: 'ceramic',
-    preserveAspect: true,
-    castShadow: false,
-  },
-  // 餐桌、茶几、收纳柜体与露台户外家具（warm_wood 建筑暖烟熏灰岩饰面）
-  dining_table: {
-    url: './models/dining_table.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  dining_table_round: {
-    url: './models/dining_table_round.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: true,
-    castShadow: true,
-  },
-  coffee_table_rect: {
-    url: './models/coffee_table_rect.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  tea_table: {
-    url: './models/tea_table.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: true,
-    castShadow: true,
-  },
-  tv_console: {
-    url: './models/tv_console.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  sideboard: {
-    url: './models/sideboard.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  entry_cabinet: {
-    url: './models/entry_cabinet.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  wardrobe: {
-    url: './models/wardrobe.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  wardrobe_l_corner: {
-    url: './models/wardrobe_l_corner.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  dressing_table: {
-    url: './models/dressing_table.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: true,
-    castShadow: true,
-  },
-  bookshelf: {
-    url: './models/bookshelf.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  kitchen_island: {
-    url: './models/kitchen_island.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  outdoor_dining_table: {
-    url: './models/outdoor_dining_table.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: false,
-    castShadow: true,
-  },
-  outdoor_armchair: {
-    url: './models/outdoor_armchair.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: true,
-    castShadow: true,
-  },
-  outdoor_table_round: {
-    url: './models/outdoor_table_round.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: true,
-    castShadow: true,
-  },
-  patio_lounge_chair: {
-    url: './models/patio_lounge_chair.glb',
-    materialSlot: 'warm_wood',
-    preserveAspect: true,
-    castShadow: true,
-  },
-  // 灯具与吧台椅（brushed_metal 哑光深钛金属）
-  bar_stool: {
-    url: './models/bar_stool.glb',
-    materialSlot: 'brushed_metal',
-    preserveAspect: true,
-    castShadow: true,
-  },
-  floor_lamp: {
-    url: './models/floor_lamp.glb',
-    materialSlot: 'brushed_metal',
-    preserveAspect: true,
-    castShadow: true,
-  },
-  pendant_light: {
-    url: './models/pendant_light.glb',
-    materialSlot: 'brushed_metal',
-    preserveAspect: true,
-    castShadow: false,
-  },
-  // 庭院景观乔木（foliage 建筑鼠尾草灰绿）
-  courtyard_tree: {
-    url: './models/courtyard_tree.glb',
-    materialSlot: 'foliage',
-    preserveAspect: true,
-    castShadow: false,
-  },
-};
+const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
+  glbSpec('ac_wall_indoor', 'ceramic', false, false, { doubleSided: true }),
+  glbSpec('washer_dryer', 'ceramic', false, true, { doubleSided: true }),
+  glbSpec('air_purifier', 'ceramic', true, true, { doubleSided: true }),
+]);
+
+/** Issue #439: 新增 35 件 Draco 开源商用精模（20 -> 55 全屋精模覆盖，保留原 20 件零字节改动） */
+const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
+  glbSpec('car_sedan', undefined, true, true, { materialMode: 'preserve', doubleSided: false }),
+  glbSpec('ev_charger_wallbox', 'brushed_metal', true, false),
+  glbSpec('smart_camera', 'brushed_metal', true, false),
+  ...(['bed_master_king', 'bed_guest_minimal', 'bed_single', 'sofa_3seat', 'sofa_l_shape'] as const).map((id) => glbSpec(id, 'fabric_sofa', false, true)),
+  ...(['bed_bench', 'shoe_bench'] as const).map((id) => glbSpec(id, 'fabric_sofa', true, true)),
+  ...(['bathtub', 'bathroom_vanity'] as const).map((id) => glbSpec(id, 'ceramic', false, true)),
+  glbSpec('double_vanity', 'ceramic', true, true),
+  glbSpec('mirror_cabinet', 'ceramic', false, false),
+  glbSpec('wall_boiler', 'ceramic', true, false),
+  ...(['dining_table', 'coffee_table_rect', 'tv_console', 'sideboard', 'entry_cabinet', 'wardrobe', 'wardrobe_l_corner', 'bookshelf', 'kitchen_island', 'outdoor_dining_table'] as const).map((id) => glbSpec(id, 'warm_wood', false, true)),
+  ...(['dining_table_round', 'tea_table', 'dressing_table', 'outdoor_armchair', 'outdoor_table_round', 'patio_lounge_chair'] as const).map((id) => glbSpec(id, 'warm_wood', true, true)),
+  glbSpec('bar_stool', 'brushed_metal', true, true),
+  glbSpec('floor_lamp', 'brushed_metal', true, true),
+  glbSpec('pendant_light', 'brushed_metal', true, false),
+  glbSpec('courtyard_tree', 'foliage', true, false),
+]);
 
 export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {
   ...Object.assign(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides, FINAL_APPLIANCE_GLB_OVERRIDES),

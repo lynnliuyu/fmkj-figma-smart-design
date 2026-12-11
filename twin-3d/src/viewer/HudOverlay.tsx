@@ -1,52 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
-  Camera,
-  CheckCircle2,
-  Clock,
-  Cloud,
-  CloudRain,
-  Code2,
-  Compass,
-  Copy,
-  Eye,
-  Gauge,
-  Grid,
-  Lock,
-  MoreHorizontal,
-  Ruler,
-  Share2,
-  ShieldAlert,
-  ShieldCheck,
-  Snowflake,
-  Sparkles,
-  Sun,
-  Thermometer,
-  Wifi,
-  X,
-  Zap,
+  AlertTriangle, Camera, CheckCircle2, Clock, Cloud, CloudRain, Code2, Compass,
+  Copy, Eye, Gauge, Grid, Lock, MoreHorizontal, Ruler, Share2, ShieldAlert,
+  ShieldCheck, Snowflake, Sparkles, Sun, Thermometer, Wifi, X, Zap,
 } from 'lucide-react';
 import { ALL_ASSETS, CATEGORY_LABELS } from '../assets/registry';
 import { CINEMA_CAMERA_PRESETS } from '../core/cinemaCameras';
 import { buildCompactAiManifest, parseFloorPlanJson } from '../core/schema';
 import { DEFAULT_RESIDENTIAL_STANDARDS, STANDARD_LABELS } from '../core/standards';
 import type {
-  AcDesignMode,
-  CameraPreset,
-  CinemaCameraPresetId,
-  CompiledFloorPlan,
-  FloorPlanSpec,
-  LightingDesignMode,
-  ResolvedItem,
-  StudioTheme,
-  WallDisplayMode,
-  WeatherType,
+  AcDesignMode, CameraPreset, CinemaCameraPresetId, CompiledFloorPlan,
+  FloorPlanSpec, LightingDesignMode, ResolvedItem, StudioTheme, WallDisplayMode, WeatherType,
 } from '../core/types';
-import type {
-  EeveeCompiledPointMeta,
-  EeveeEmbedMode,
-  EeveeQuoteContext,
-} from '../eevee';
+import type { EeveeCompiledPointMeta, EeveeEmbedMode, EeveeQuoteContext } from '../eevee';
 import { ALL_ZONE_PRESETS } from '../presets';
 import type { CommandNotice } from '../sdk/FloorPlanStudioEngine';
 import type { ViewDimensionMode } from '../smart/blueprintMorph3D';
@@ -141,62 +107,40 @@ const MOOD_OPTIONS = [
   { id: 'night', label: '夜晚', dot: '#38bdf8' },
   { id: 'mist', label: '晨曦', dot: '#cbd5e1' },
 ] as const;
-
+const WEATHER_OPTIONS = [
+  { id: 'clear', label: '晴朗', icon: <Sun size={13} /> },
+  { id: 'cloudy', label: '多云', icon: <Cloud size={13} /> },
+  { id: 'rain', label: '细雨', icon: <CloudRain size={13} /> },
+  { id: 'snow', label: '飘雪', icon: <Snowflake size={13} /> },
+] as const;
 const QUALITY_OPTIONS: ReadonlyArray<{ id: RenderQualityProfile; label: string }> = [
-  { id: 'auto', label: '自动' },
-  { id: 'high', label: '高画质' },
-  { id: 'balanced', label: '均衡' },
-  { id: 'lite', label: '省电' },
+  { id: 'auto', label: '自动' }, { id: 'high', label: '高画质' }, { id: 'balanced', label: '均衡' }, { id: 'lite', label: '省电' },
 ];
-
 const CAMERA_PRESET_OPTIONS: ReadonlyArray<{ id: CameraPreset; label: string }> = [
-  { id: 'iso', label: '轴测' },
-  { id: 'perspective', label: '透视' },
-  { id: 'top', label: '顶视' },
+  { id: 'iso', label: '轴测' }, { id: 'perspective', label: '透视' }, { id: 'top', label: '顶视' },
 ];
-
 const WALL_MODE_OPTIONS: ReadonlyArray<{ id: WallDisplayMode; label: string }> = [
-  { id: 'cutaway', label: '智能' },
-  { id: 'full', label: '全高' },
-  { id: 'low', label: '低矮' },
+  { id: 'cutaway', label: '智能' }, { id: 'full', label: '全高' }, { id: 'low', label: '低矮' },
 ];
-
-const KELVIN_OPTIONS = [
-  { label: '暖光', k: 2700 },
-  { label: '柔光', k: 3500 },
-  { label: '日光', k: 5000 },
-] as const;
-
+const KELVIN_OPTIONS = [{ label: '暖光', k: 2700 }, { label: '柔光', k: 3500 }, { label: '日光', k: 5000 }] as const;
 const AC_MODE_OPTIONS: ReadonlyArray<{ m: AcMode; label: string }> = [
-  { m: 'cool', label: '制冷' },
-  { m: 'heat', label: '制热' },
-  { m: 'fan', label: '送风' },
+  { m: 'cool', label: '制冷' }, { m: 'heat', label: '制热' }, { m: 'fan', label: '送风' },
 ];
-
 const ITEM_SWATCHES = [
-  { label: '棉麻奶白', hex: '#f0efec' },
-  { label: '云白羊羔绒', hex: '#e0dfdb' },
-  { label: '白蜡浅木', hex: '#beb4a5' },
-  { label: '烟熏胡桃', hex: '#6f665f' },
-  { label: '烟熏藕粉', hex: '#998288' },
-  { label: '鼠尾草青', hex: '#76928c' },
-  { label: '苔藓柔绿', hex: '#85957f' },
-  { label: '烟熏钛灰', hex: '#484c52' },
+  { label: '棉麻奶白', hex: '#f0efec' }, { label: '云白羊羔绒', hex: '#e0dfdb' },
+  { label: '白蜡浅木', hex: '#beb4a5' }, { label: '烟熏胡桃', hex: '#6f665f' },
+  { label: '烟熏藕粉', hex: '#998288' }, { label: '鼠尾草青', hex: '#76928c' },
+  { label: '苔藓柔绿', hex: '#85957f' }, { label: '烟熏钛灰', hex: '#484c52' },
 ] as const;
-
 const LIGHT_OR_SWITCH_ASSETS = new Set([
-  'ceiling_light',
-  'pendant_light',
-  'panel_light_fixture',
-  'downlight_fixture',
-  'spotlight_fixture',
-  'track_light_bar',
-  'wall_light_fixture',
-  'switch_single',
-  'switch_double',
-  'switch_triple',
-  'switch_quad',
+  'ceiling_light', 'pendant_light', 'panel_light_fixture', 'downlight_fixture', 'spotlight_fixture',
+  'track_light_bar', 'wall_light_fixture', 'switch_single', 'switch_double', 'switch_triple', 'switch_quad',
 ]);
+const SMART_DEVICE_SUBCAT: Record<string, string> = {
+  curtain: '电动窗帘 · 可直控', camera: '智能安防摄像头', lock: '智能门锁',
+  contact: '门窗磁传感器', light_strip: '建筑暗藏线性灯带 · 可直控',
+  no_main_light: '无主灯 · 防眩筒射灯 / 磁吸轨道', floor_heating: '全屋水地暖 · 智能温控面板',
+};
 
 const APPLIANCE_STATUS_MAP: Record<string, { label: string; value: string }> = {
   fridge_double: { label: '双循环温控', value: '冷藏 4°C · 冷冻 -18°C' },
@@ -232,212 +176,101 @@ function resolveApplianceStatusNote(assetId: string, totalPowerW: number) {
 }
 
 const ToggleStatusCtrl: React.FC<{
-  label: string;
-  statusText: string;
-  statusClass?: string;
-  btnText: string;
-  btnClass?: string;
-  onClick: () => void;
+  label: string; statusText: string; statusClass?: string; btnText: string; btnClass?: string; onClick: () => void;
 }> = ({ label, statusText, statusClass = '', btnText, btnClass = '', onClick }) => (
   <div className="inspector-device-ctrl">
-    <div className="ctrl-status-row">
-      <span>{label}</span>
-      <strong className={statusClass}>{statusText}</strong>
-    </div>
-    <button className={`ctrl-primary-btn ${btnClass}`} onClick={onClick}>
-      {btnText}
-    </button>
+    <div className="ctrl-status-row"><span>{label}</span><strong className={statusClass}>{statusText}</strong></div>
+    <button className={`ctrl-primary-btn ${btnClass}`} onClick={onClick}>{btnText}</button>
+  </div>
+);
+
+const TempStepper: React.FC<{ value: number; onDelta: (d: number) => void }> = ({ value, onDelta }) => (
+  <div className="ctrl-temp-row">
+    <button className="ctrl-step-btn" onClick={() => onDelta(-1)}>−</button>
+    <strong>{value}°C</strong>
+    <button className="ctrl-step-btn" onClick={() => onDelta(1)}>+</button>
   </div>
 );
 
 const DimmerKelvinCtrl: React.FC<{
-  title: string;
-  on: boolean;
-  brightness: number;
-  kelvin: number;
-  kelvinTol?: number;
-  onToggle: () => void;
-  onBrightness: (v: number) => void;
-  onKelvin: (k: number) => void;
+  title: string; on: boolean; brightness: number; kelvin: number; kelvinTol?: number;
+  onToggle: () => void; onBrightness: (v: number) => void; onKelvin: (k: number) => void;
 }> = ({ title, on, brightness, kelvin, kelvinTol = 450, onToggle, onBrightness, onKelvin }) => (
   <div className="inspector-device-ctrl">
     <div className="ctrl-status-row">
       <span>{title}</span>
-      <button className={`ctrl-pill-toggle ${on ? 'active' : ''}`} onClick={onToggle}>
-        {on ? '已开启' : '已关闭'}
-      </button>
+      <button className={`ctrl-pill-toggle ${on ? 'active' : ''}`} onClick={onToggle}>{on ? '已开启' : '已关闭'}</button>
     </div>
-    <input
-      type="range"
-      className="ctrl-range"
-      min={0}
-      max={100}
-      value={on ? Math.round(brightness) : 0}
-      onChange={(e) => onBrightness(Number(e.target.value))}
-    />
+    <input type="range" className="ctrl-range" min={0} max={100} value={on ? Math.round(brightness) : 0} onChange={(e) => onBrightness(Number(e.target.value))} />
     <div className="ctrl-btn-row">
       {KELVIN_OPTIONS.map((opt) => (
-        <button
-          key={opt.k}
-          className={`ctrl-chip ${Math.abs(kelvin - opt.k) < kelvinTol ? 'active' : ''}`}
-          onClick={() => onKelvin(opt.k)}
-        >
-          {opt.label}
-        </button>
+        <button key={opt.k} className={`ctrl-chip ${Math.abs(kelvin - opt.k) < kelvinTol ? 'active' : ''}`} onClick={() => onKelvin(opt.k)}>{opt.label}</button>
       ))}
     </div>
   </div>
 );
 
 const AcDirectCtrl: React.FC<{
-  ac: SmartAcState;
-  acDesignMode: AcDesignMode;
-  designModesLocked: boolean;
-  designStageHint: string | null;
-  deviceControls: DirectDeviceControls;
+  ac: SmartAcState; acDesignMode: AcDesignMode; designModesLocked: boolean; designStageHint: string | null; deviceControls: DirectDeviceControls;
 }> = ({ ac, acDesignMode, designModesLocked, designStageHint, deviceControls }) => (
   <div className="inspector-device-ctrl">
     <div className="ctrl-status-row">
       <span>{ac.name}</span>
-      <button
-        className={`ctrl-pill-toggle ${ac.on ? 'active' : ''}`}
-        onClick={() => deviceControls.onToggleAc(ac.id)}
-      >
-        {ac.on ? '运行中' : '已关机'}
-      </button>
+      <button className={`ctrl-pill-toggle ${ac.on ? 'active' : ''}`} onClick={() => deviceControls.onToggleAc(ac.id)}>{ac.on ? '运行中' : '已关机'}</button>
     </div>
-    <div className="ctrl-temp-row">
-      <button
-        className="ctrl-step-btn"
-        onClick={() => deviceControls.onChangeAc(ac.id, { targetTemp: ac.targetTemp - 1 })}
-      >
-        −
-      </button>
-      <strong>{ac.targetTemp}°C</strong>
-      <button
-        className="ctrl-step-btn"
-        onClick={() => deviceControls.onChangeAc(ac.id, { targetTemp: ac.targetTemp + 1 })}
-      >
-        +
-      </button>
-    </div>
+    <TempStepper value={ac.targetTemp} onDelta={(d) => deviceControls.onChangeAc(ac.id, { targetTemp: ac.targetTemp + d })} />
     <div className="ctrl-btn-row">
       {AC_MODE_OPTIONS.map((opt) => (
-        <button
-          key={opt.m}
-          className={`ctrl-chip ${ac.mode === opt.m ? 'active' : ''}`}
-          onClick={() => deviceControls.onChangeAc(ac.id, { mode: opt.m })}
-        >
-          {opt.label}
-        </button>
+        <button key={opt.m} className={`ctrl-chip ${ac.mode === opt.m ? 'active' : ''}`} onClick={() => deviceControls.onChangeAc(ac.id, { mode: opt.m })}>{opt.label}</button>
       ))}
     </div>
     <div className="ctrl-btn-row" style={TWO_COL_STYLE}>
-      {(
-        [
-          ['central', '中央空调'],
-          ['wall_split', '挂机空调'],
-        ] as const
-      ).map(([mode, label]) => (
-        <button
-          key={mode}
-          type="button"
-          disabled={designModesLocked}
-          className={`ctrl-chip ${acDesignMode === mode ? 'active' : ''}`}
-          onClick={() => deviceControls.onChangeAcDesignMode(mode)}
-        >
-          {label}
-        </button>
+      {([['central', '中央空调'], ['wall_split', '挂机空调']] as const).map(([mode, label]) => (
+        <button key={mode} type="button" disabled={designModesLocked} className={`ctrl-chip ${acDesignMode === mode ? 'active' : ''}`} onClick={() => deviceControls.onChangeAcDesignMode(mode)}>{label}</button>
       ))}
     </div>
     {designStageHint && <div className="pop-stage-hint">{designStageHint}</div>}
   </div>
 );
 
-const DesignModePopSection: React.FC<{
-  title: string;
-  lockedBadge: boolean;
-  disabled: boolean;
-  stageHint: string | null;
+const PopSegSection: React.FC<{
+  label: React.ReactNode; segClass?: string; lockedBadge?: boolean; disabled?: boolean; stageHint?: string | null;
   options: ReadonlyArray<{ active: boolean; label: string; onClick: () => void }>;
-}> = ({ title, lockedBadge, disabled, stageHint, options }) => (
+}> = ({ label, segClass = '', lockedBadge, disabled, stageHint, options }) => (
   <div className="pop-section">
     <div className="pop-label">
-      {title}{' '}
-      {lockedBadge && (
-        <span className="pop-lock-badge">
-          <Lock size={10} /> 已锁定
-        </span>
-      )}
+      {label}{' '}
+      {lockedBadge && <span className="pop-lock-badge"><Lock size={10} /> 已锁定</span>}
     </div>
-    <div className="pop-seg">
+    <div className={`pop-seg ${segClass}`}>
       {options.map((opt) => (
-        <button
-          key={opt.label}
-          type="button"
-          disabled={disabled}
-          className={opt.active ? 'active' : ''}
-          onClick={opt.onClick}
-        >
-          {opt.label}
-        </button>
+        <button key={opt.label} type="button" disabled={disabled} className={opt.active ? 'active' : ''} onClick={opt.onClick}>{opt.label}</button>
       ))}
     </div>
     {stageHint && <div className="pop-stage-hint">{stageHint}</div>}
   </div>
 );
 
+const InspectorHeader: React.FC<{ cat: string; title: string; onClose: () => void }> = ({ cat, title, onClose }) => (
+  <div className="inspector-head">
+    <div>
+      <div className="inspector-cat">{cat}</div>
+      <div className="inspector-title">{title}</div>
+    </div>
+    <button className="close-mini" onClick={onClose} aria-label="关闭"><X size={15} /></button>
+  </div>
+);
+
 export const HudOverlay: React.FC<HudOverlayProps> = ({
-  demos,
-  activeDemoId,
-  onSelectDemo,
-  compiled,
-  smartState,
-  theme,
-  onThemeChange,
-  weather,
-  onWeatherChange,
-  solarHour,
-  onSolarHourChange,
-  translucentMode,
-  onToggleTranslucent,
-  wallMode,
-  onWallModeChange,
-  cameraPreset,
-  onCameraPreset,
-  cinemaCameraPreset = 'overview',
-  onCinemaCameraPreset,
-  showEdges,
-  onToggleEdges,
-  showAnnotations,
-  onToggleAnnotations,
-  mepHighlight,
-  onToggleMepHighlight,
-  selectedItem,
-  selectedSmartDevice = null,
-  selectedItemColor = null,
-  onChangeItemColor,
-  onClearSelection,
-  deviceControls,
-  onApplyCustomPlan,
-  shareMode = 'none',
-  shareTitle,
-  embedMode = 'standalone',
-  selectedEeveePoint = null,
-  quoteContext = null,
-  showWifiCoverage = true,
-  onToggleWifiCoverage,
-  onOpenQuoteItem,
-  qualityProfile = 'auto',
-  onQualityProfileChange,
-  pendingCount = 0,
-  commandNotice,
-  onDismissCommandNotice,
-  viewDimension = '3d',
-  onViewDimensionChange,
-  onReplayMorph,
-  onExportRenderPng,
-  onOpenAssetLab,
+  demos, activeDemoId, onSelectDemo, compiled, smartState, theme, onThemeChange, weather, onWeatherChange,
+  solarHour, onSolarHourChange, translucentMode, onToggleTranslucent, wallMode, onWallModeChange,
+  cameraPreset, onCameraPreset, cinemaCameraPreset = 'overview', onCinemaCameraPreset, showEdges, onToggleEdges,
+  showAnnotations, onToggleAnnotations, mepHighlight, onToggleMepHighlight, selectedItem, selectedSmartDevice = null,
+  selectedItemColor = null, onChangeItemColor, onClearSelection, deviceControls, onApplyCustomPlan,
+  shareMode = 'none', shareTitle, embedMode = 'standalone', selectedEeveePoint = null, quoteContext = null,
+  showWifiCoverage = true, onToggleWifiCoverage, onOpenQuoteItem, qualityProfile = 'auto', onQualityProfileChange,
+  pendingCount = 0, commandNotice, onDismissCommandNotice, viewDimension = '3d', onViewDimensionChange,
+  onReplayMorph, onExportRenderPng, onOpenAssetLab,
 }) => {
   const isShareView = shareMode !== 'none' || embedMode === 'share';
   const isHostEmbedded = embedMode !== 'standalone';
@@ -688,24 +521,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
 
           <div className="glass-pill weather-switcher" title="切换 3D 实时天气系统">
-            {(
-              [
-                { id: 'clear', label: '晴朗', icon: <Sun size={13} /> },
-                { id: 'cloudy', label: '多云', icon: <Cloud size={13} /> },
-                { id: 'rain', label: '细雨', icon: <CloudRain size={13} /> },
-                { id: 'snow', label: '飘雪', icon: <Snowflake size={13} /> },
-              ] as const
-            ).map((w) => (
-              <button
-                key={w.id}
-                type="button"
-                className={`weather-btn ${weather === w.id ? 'active' : ''}`}
-                onClick={() => onWeatherChange(w.id)}
-                title={`天气：${w.label}`}
-                aria-label={`天气：${w.label}`}
-              >
-                {w.icon}
-              </button>
+            {WEATHER_OPTIONS.map((w) => (
+              <button key={w.id} type="button" className={`weather-btn ${weather === w.id ? 'active' : ''}`} onClick={() => onWeatherChange(w.id)} title={`天气：${w.label}`} aria-label={`天气：${w.label}`}>{w.icon}</button>
             ))}
           </div>
 
@@ -822,115 +639,50 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   )}
 
                   {onQualityProfileChange && (
-                    <div className="pop-section">
-                      <div className="pop-label">
-                        <Gauge size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                        渲染性能档位
-                      </div>
-                      <div className="pop-seg share-seg-4">
-                        {QUALITY_OPTIONS.map((q) => (
-                          <button
-                            key={q.id}
-                            className={qualityProfile === q.id ? 'active' : ''}
-                            onClick={() => onQualityProfileChange(q.id)}
-                          >
-                            {q.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    <PopSegSection
+                      label={<><Gauge size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />渲染性能档位</>}
+                      segClass="share-seg-4"
+                      options={QUALITY_OPTIONS.map((q) => ({ label: q.label, active: qualityProfile === q.id, onClick: () => onQualityProfileChange(q.id) }))}
+                    />
                   )}
 
                   {deviceControls && (
                     <>
-                      <DesignModePopSection
-                        title="照明方案参数"
-                        lockedBadge={Boolean(quoteContext?.lockDesignModes)}
-                        disabled={designModesLocked}
-                        stageHint={designStageHint}
+                      <PopSegSection
+                        label="照明方案参数" lockedBadge={Boolean(quoteContext?.lockDesignModes)} disabled={designModesLocked} stageHint={designStageHint}
                         options={[
-                          {
-                            label: '有主灯',
-                            active: smartState.lightingDesignMode === 'main_light',
-                            onClick: () => deviceControls.onChangeLightingDesignMode('main_light'),
-                          },
-                          {
-                            label: '无主灯',
-                            active: smartState.lightingDesignMode === 'no_main_light',
-                            onClick: () => deviceControls.onChangeLightingDesignMode('no_main_light'),
-                          },
+                          { label: '有主灯', active: smartState.lightingDesignMode === 'main_light', onClick: () => deviceControls.onChangeLightingDesignMode('main_light') },
+                          { label: '无主灯', active: smartState.lightingDesignMode === 'no_main_light', onClick: () => deviceControls.onChangeLightingDesignMode('no_main_light') },
                         ]}
                       />
-                      <DesignModePopSection
-                        title="空调配置方案"
-                        lockedBadge={Boolean(quoteContext?.lockDesignModes)}
-                        disabled={designModesLocked}
-                        stageHint={designStageHint}
+                      <PopSegSection
+                        label="空调配置方案" lockedBadge={Boolean(quoteContext?.lockDesignModes)} disabled={designModesLocked} stageHint={designStageHint}
                         options={[
-                          {
-                            label: '中央空调',
-                            active: smartState.acDesignMode === 'central',
-                            onClick: () => deviceControls.onChangeAcDesignMode('central'),
-                          },
-                          {
-                            label: '挂机空调',
-                            active: smartState.acDesignMode === 'wall_split',
-                            onClick: () => deviceControls.onChangeAcDesignMode('wall_split'),
-                          },
+                          { label: '中央空调', active: smartState.acDesignMode === 'central', onClick: () => deviceControls.onChangeAcDesignMode('central') },
+                          { label: '挂机空调', active: smartState.acDesignMode === 'wall_split', onClick: () => deviceControls.onChangeAcDesignMode('wall_split') },
                         ]}
                       />
                     </>
                   )}
 
                   {deviceControls && smartState.floorHeating.length > 0 && (
-                    <div className="pop-section">
-                      <div className="pop-label">水地暖盘管展示</div>
-                      <div className="pop-seg">
-                        <button
-                          className={smartState.floorHeatingPipeVisible ? 'active' : ''}
-                          onClick={() => deviceControls.onToggleFloorHeatingPipeVisible(true)}
-                        >
-                          透视盘管
-                        </button>
-                        <button
-                          className={!smartState.floorHeatingPipeVisible ? 'active' : ''}
-                          onClick={() => deviceControls.onToggleFloorHeatingPipeVisible(false)}
-                        >
-                          采暖显热
-                        </button>
-                      </div>
-                    </div>
+                    <PopSegSection
+                      label="水地暖盘管展示"
+                      options={[
+                        { label: '透视盘管', active: smartState.floorHeatingPipeVisible, onClick: () => deviceControls.onToggleFloorHeatingPipeVisible(true) },
+                        { label: '采暖显热', active: !smartState.floorHeatingPipeVisible, onClick: () => deviceControls.onToggleFloorHeatingPipeVisible(false) },
+                      ]}
+                    />
                   )}
 
-                  <div className="pop-section">
-                    <div className="pop-label">3D 相机视角</div>
-                    <div className="pop-seg">
-                      {CAMERA_PRESET_OPTIONS.map((cp) => (
-                        <button
-                          key={cp.id}
-                          className={cameraPreset === cp.id ? 'active' : ''}
-                          onClick={() => onCameraPreset(cp.id)}
-                        >
-                          {cp.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="pop-section">
-                    <div className="pop-label">墙体剖切</div>
-                    <div className="pop-seg">
-                      {WALL_MODE_OPTIONS.map((wm) => (
-                        <button
-                          key={wm.id}
-                          className={wallMode === wm.id ? 'active' : ''}
-                          onClick={() => onWallModeChange(wm.id)}
-                        >
-                          {wm.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <PopSegSection
+                    label="3D 相机视角"
+                    options={CAMERA_PRESET_OPTIONS.map((cp) => ({ label: cp.label, active: cameraPreset === cp.id, onClick: () => onCameraPreset(cp.id) }))}
+                  />
+                  <PopSegSection
+                    label="墙体剖切"
+                    options={WALL_MODE_OPTIONS.map((wm) => ({ label: wm.label, active: wallMode === wm.id, onClick: () => onWallModeChange(wm.id) }))}
+                  />
 
                   <div className="pop-section">
                     <div className="pop-label">工程叠加层</div>
@@ -1077,43 +829,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           '智能设备';
 
         const subCat =
-          kind === 'curtain'
-            ? '电动窗帘 · 可直控'
-            : kind === 'camera'
-              ? '智能安防摄像头'
-              : kind === 'lock'
-                ? '智能门锁'
-                : kind === 'contact'
-                  ? '门窗磁传感器'
-                  : kind === 'light_strip'
-                    ? '建筑暗藏线性灯带 · 可直控'
-                    : kind === 'no_main_light'
-                      ? '无主灯 · 防眩筒射灯 / 磁吸轨道'
-                      : kind === 'ac_unit'
-                        ? smartState.acDesignMode === 'central'
-                          ? '中央空调 · 嵌入式无边框线性风口'
-                          : '壁挂式空调室内机'
-                        : kind === 'floor_heating'
-                          ? '全屋水地暖 · 智能温控面板'
-                          : hazard?.kind === 'smoke'
-                            ? '吸顶烟雾报警器'
-                            : '贴地水浸传感器';
+          kind === 'ac_unit'
+            ? smartState.acDesignMode === 'central' ? '中央空调 · 嵌入式无边框线性风口' : '壁挂式空调室内机'
+            : SMART_DEVICE_SUBCAT[kind] ?? (hazard?.kind === 'smoke' ? '吸顶烟雾报警器' : '贴地水浸传感器');
 
         return (
           <div className="hud-inspector-compact glass-card">
-            <div className="inspector-head">
-              <div>
-                <div className="inspector-cat">
-                  {selectedEeveePoint
-                    ? `点位编号 · ${selectedEeveePoint.pointCode || selectedEeveePoint.pointId}`
-                    : subCat}
-                </div>
-                <div className="inspector-title">{selectedEeveePoint?.productName ?? title}</div>
-              </div>
-              <button className="close-mini" onClick={onClearSelection} aria-label="关闭">
-                <X size={15} />
-              </button>
-            </div>
+            <InspectorHeader
+              cat={selectedEeveePoint ? `点位编号 · ${selectedEeveePoint.pointCode || selectedEeveePoint.pointId}` : subCat}
+              title={selectedEeveePoint?.productName ?? title}
+              onClose={onClearSelection}
+            />
 
             {selectedEeveePoint && renderEeveePointQuoteCard(selectedEeveePoint)}
 
@@ -1254,56 +980,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 {floorHeatingZone && (
                   <div className="inspector-device-ctrl">
                     <div className="ctrl-status-row">
-                      <span>
-                        {floorHeatingZone.on
-                          ? `盘管供水 ${floorHeatingZone.waterTempC}°C`
-                          : '待机保温 · 22°C'}
-                      </span>
-                      <button
-                        className={`ctrl-pill-toggle ${floorHeatingZone.on ? 'active' : ''}`}
-                        onClick={() => deviceControls.onToggleFloorHeating(floorHeatingZone.id)}
-                      >
+                      <span>{floorHeatingZone.on ? `盘管供水 ${floorHeatingZone.waterTempC}°C` : '待机保温 · 22°C'}</span>
+                      <button className={`ctrl-pill-toggle ${floorHeatingZone.on ? 'active' : ''}`} onClick={() => deviceControls.onToggleFloorHeating(floorHeatingZone.id)}>
                         {floorHeatingZone.on ? '采暖中' : '已关闭'}
                       </button>
                     </div>
-                    <div className="ctrl-temp-row">
-                      <button
-                        className="ctrl-step-btn"
-                        onClick={() =>
-                          deviceControls.onChangeFloorHeatingTemp(
-                            floorHeatingZone.id,
-                            floorHeatingZone.targetTemp - 1
-                          )
-                        }
-                      >
-                        −
-                      </button>
-                      <strong>{floorHeatingZone.targetTemp}°C</strong>
-                      <button
-                        className="ctrl-step-btn"
-                        onClick={() =>
-                          deviceControls.onChangeFloorHeatingTemp(
-                            floorHeatingZone.id,
-                            floorHeatingZone.targetTemp + 1
-                          )
-                        }
-                      >
-                        +
-                      </button>
-                    </div>
+                    <TempStepper value={floorHeatingZone.targetTemp} onDelta={(d) => deviceControls.onChangeFloorHeatingTemp(floorHeatingZone.id, floorHeatingZone.targetTemp + d)} />
                     <div className="ctrl-btn-row" style={TWO_COL_STYLE}>
-                      <button
-                        className={`ctrl-chip ${smartState.floorHeatingPipeVisible ? 'active' : ''}`}
-                        onClick={() => deviceControls.onToggleFloorHeatingPipeVisible(true)}
-                      >
-                        透视盘管
-                      </button>
-                      <button
-                        className={`ctrl-chip ${!smartState.floorHeatingPipeVisible ? 'active' : ''}`}
-                        onClick={() => deviceControls.onToggleFloorHeatingPipeVisible(false)}
-                      >
-                        仅显热区
-                      </button>
+                      <button className={`ctrl-chip ${smartState.floorHeatingPipeVisible ? 'active' : ''}`} onClick={() => deviceControls.onToggleFloorHeatingPipeVisible(true)}>透视盘管</button>
+                      <button className={`ctrl-chip ${!smartState.floorHeatingPipeVisible ? 'active' : ''}`} onClick={() => deviceControls.onToggleFloorHeatingPipeVisible(false)}>仅显热区</button>
                     </div>
                   </div>
                 )}
@@ -1333,25 +1018,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
         return (
           <div className="hud-inspector-compact glass-card">
-            <div className="inspector-head">
-              <div>
-                <div className="inspector-cat">
-                  {selectedEeveePoint
-                    ? `点位编号 · ${selectedEeveePoint.pointCode || selectedEeveePoint.pointId}`
-                    : `${CATEGORY_LABELS[selectedItem.asset.category]} · ${
-                        isHostEmbedded ? '白模空间配景' : selectedItem.asset.id
-                      }`}
-                </div>
-                <div className="inspector-title">
-                  {selectedEeveePoint?.productName ??
-                    selectedItem.spec.label ??
-                    selectedItem.asset.nameZh}
-                </div>
-              </div>
-              <button className="close-mini" onClick={onClearSelection} aria-label="关闭">
-                <X size={15} />
-              </button>
-            </div>
+            <InspectorHeader
+              cat={
+                selectedEeveePoint
+                  ? `点位编号 · ${selectedEeveePoint.pointCode || selectedEeveePoint.pointId}`
+                  : `${CATEGORY_LABELS[selectedItem.asset.category]} · ${isHostEmbedded ? '白模空间配景' : selectedItem.asset.id}`
+              }
+              title={selectedEeveePoint?.productName ?? selectedItem.spec.label ?? selectedItem.asset.nameZh}
+              onClose={onClearSelection}
+            />
 
             {selectedEeveePoint && renderEeveePointQuoteCard(selectedEeveePoint)}
 
