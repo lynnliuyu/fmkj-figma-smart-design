@@ -6,7 +6,7 @@ import { DEFAULT_STUDIO_VISUAL_CONFIG } from './assetCatalogConfig';
 import { addEdgeLines, mm } from './geometryUtils';
 import type { DimensionsMm, PivotY, PivotZ, WhiteMaterialRole, WhiteModelMaterials } from './types';
 
-export type GlbMaterialMode = 'luxury_dark' | 'white_sculpture';
+export type GlbMaterialMode = 'luxury_dark' | 'white_sculpture' | 'preserve';
 
 export type GlbMaterialSlot =
   | 'fabric_sofa'
@@ -53,6 +53,7 @@ export interface GlbLoadingProgressSnapshot {
 export interface GlbLoadOptions {
   assetId?: string;
   materialMode?: GlbMaterialMode;
+  itemParams?: Record<string, number | string | boolean>;
   onProgress?: (loadedBytes: number, totalBytes: number) => void;
 }
 
@@ -98,6 +99,12 @@ export function getSharedGlbLoader(): GLTFLoader {
 export function inferGlbMaterialSlot(assetId?: string): GlbMaterialSlot {
   if (!assetId) return 'warm_wood';
   const id = assetId.toLowerCase();
+  if (id.includes('plant') || id.includes('tree') || id.includes('foliage')) {
+    return 'foliage';
+  }
+  if (id.includes('outdoor') || id.includes('patio')) {
+    return 'warm_wood';
+  }
   if (
     id.includes('sofa') ||
     id.includes('bed') ||
@@ -109,14 +116,19 @@ export function inferGlbMaterialSlot(assetId?: string): GlbMaterialSlot {
   ) {
     return 'fabric_sofa';
   }
-  if (id.includes('plant') || id.includes('tree') || id.includes('foliage')) {
-    return 'foliage';
-  }
-  if (id.includes('toilet') || id.includes('sink') || id.includes('basin') || id.includes('bath')) {
+  if (
+    id.includes('toilet') ||
+    id.includes('sink') ||
+    id.includes('basin') ||
+    id.includes('bath') ||
+    id.includes('vanity') ||
+    id.includes('mirror_cabinet') ||
+    id.includes('boiler')
+  ) {
     return 'ceramic';
   }
   if (
-    id.includes('tv') ||
+    (id.includes('tv') && !id.includes('console')) ||
     id.includes('fridge') ||
     id.includes('washer') ||
     id.includes('hood') ||
@@ -134,6 +146,8 @@ export function inferGlbMaterialSlot(assetId?: string): GlbMaterialSlot {
     id.includes('faucet') ||
     id.includes('light') ||
     id.includes('lamp') ||
+    id.includes('stool') ||
+    id.includes('ev_charger') ||
     id.includes('switch') ||
     id.includes('lock') ||
     id.includes('sensor') ||
@@ -339,20 +353,105 @@ function tunePreservedPbrMaterial(
 /**
  * 按材质模式处理已克隆的 GLB 场景树：
  * - `luxury_dark`（默认）：保留源模型 PBR 贴图并调优暗夜反射；若为无贴图白模，自动匹配暗夜轻奢语义材质槽；
+ * - `preserve`：完整保留源多材质分工（如特斯拉 Model 3 的车漆/烟熏玻璃/轮胎/轮毂/前照灯/尾灯）并微调融入方案 A 棚拍光影；
  * - `white_sculpture`：全量覆写为统一白模哑光材质并叠加建筑折边细线。
  */
 export function applyGlbMaterialMode(
   clone: THREE.Object3D,
   mapping: GlbAssetMapping,
   materials: WhiteModelMaterials,
-  assetId?: string
-): { preservedPbrMeshCount: number; slotAssignedMeshCount: number; mode: GlbMaterialMode } {
+  assetId?: string,
+  itemParams?: Record<string, number | string | boolean>
+): {
+  preservedPbrMeshCount: number;
+  slotAssignedMeshCount: number;
+  mode: GlbMaterialMode;
+  ownedMaterials: THREE.Material[];
+} {
   const mode: GlbMaterialMode =
     mapping.materialMode ?? DEFAULT_STUDIO_VISUAL_CONFIG.glbMaterialMode ?? 'luxury_dark';
   const threshold = mapping.edgeThresholdDeg ?? 28;
   const castShadow = mapping.castShadow ?? true;
   let preservedPbrMeshCount = 0;
   let slotAssignedMeshCount = 0;
+  const ownedMaterials: THREE.Material[] = [];
+
+  if (mode === 'preserve') {
+    const bodyColorParam =
+      typeof itemParams?.bodyColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(itemParams.bodyColor)
+        ? itemParams.bodyColor
+        : null;
+    const perCloneCache = new Map<THREE.Material, THREE.Material>();
+
+    const tunePreservedAutomotiveMaterial = (rawMat: THREE.Material): THREE.Material => {
+      const existing = perCloneCache.get(rawMat);
+      if (existing) return existing;
+      const cloned = rawMat.clone();
+      const name = (cloned.name || '').toLowerCase();
+      if (cloned instanceof THREE.MeshStandardMaterial) {
+        if (mapping.doubleSided) cloned.side = THREE.DoubleSide;
+        if (name.includes('carbody')) {
+          if (bodyColorParam) {
+            cloned.color.set(bodyColorParam);
+          } else {
+            cloned.color.setHex(0xe4e0d8);
+          }
+          // 克制缎面车漆：低金属度保住暗夜展厅清晰轮廓与珍珠白/深钛灰辨识度，配合棚拍柔光箱泛出丝绸腰线高光
+          cloned.metalness = 0.2;
+          cloned.roughness = 0.3;
+          cloned.envMapIntensity = 1.05;
+        } else if (name.includes('carglass')) {
+          cloned.color.setHex(0x11151d);
+          cloned.metalness = 0.18;
+          cloned.roughness = 0.08;
+          cloned.envMapIntensity = 0.96;
+        } else if (name.includes('cartire')) {
+          cloned.color.setHex(0x16171a);
+          cloned.metalness = 0.02;
+          cloned.roughness = 0.88;
+          cloned.envMapIntensity = 0.25;
+        } else if (name.includes('carrim')) {
+          cloned.color.setHex(0x9ca1aa);
+          cloned.metalness = 0.82;
+          cloned.roughness = 0.26;
+          cloned.envMapIntensity = 0.86;
+        } else if (name.includes('carheadlight')) {
+          cloned.color.setHex(0xf3f7ff);
+          cloned.emissive.setHex(0xe5f4ff);
+          cloned.emissiveIntensity = 0.28;
+          cloned.metalness = 0.06;
+          cloned.roughness = 0.14;
+        } else if (name.includes('cartaillight')) {
+          cloned.color.setHex(0x7c1420);
+          cloned.emissive.setHex(0xf43f5e);
+          cloned.emissiveIntensity = 0.24;
+          cloned.metalness = 0.08;
+          cloned.roughness = 0.16;
+        } else {
+          cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 0.55, 0.5);
+        }
+        cloned.userData.glbPreservedMultiMaterial = true;
+        cloned.needsUpdate = true;
+      }
+      perCloneCache.set(rawMat, cloned);
+      ownedMaterials.push(cloned);
+      return cloned;
+    };
+
+    clone.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.castShadow = castShadow;
+      child.receiveShadow = true;
+      const rawMat = child.material;
+      if (Array.isArray(rawMat)) {
+        child.material = rawMat.map((m) => tunePreservedAutomotiveMaterial(m));
+      } else if (rawMat) {
+        child.material = tunePreservedAutomotiveMaterial(rawMat);
+      }
+      preservedPbrMeshCount += 1;
+    });
+    return { preservedPbrMeshCount, slotAssignedMeshCount, mode, ownedMaterials };
+  }
 
   if (mode === 'white_sculpture') {
     const targetMat = materials.get(mapping.materialRole ?? 'furniture');
@@ -367,7 +466,7 @@ export function applyGlbMaterialMode(
         slotAssignedMeshCount += 1;
       }
     });
-    return { preservedPbrMeshCount, slotAssignedMeshCount, mode };
+    return { preservedPbrMeshCount, slotAssignedMeshCount, mode, ownedMaterials };
   }
 
   const slot = mapping.materialSlot ?? inferGlbMaterialSlot(assetId);
@@ -421,7 +520,7 @@ export function applyGlbMaterialMode(
     }
   });
 
-  return { preservedPbrMeshCount, slotAssignedMeshCount, mode };
+  return { preservedPbrMeshCount, slotAssignedMeshCount, mode, ownedMaterials };
 }
 
 async function loadRawGlbScene(
@@ -494,7 +593,13 @@ export async function loadNormalizedGlbAsset(
       ? { ...mapping, materialMode: options.materialMode }
       : mapping;
 
-  const matStats = applyGlbMaterialMode(clone, effectiveMapping, materials, options?.assetId);
+  const matStats = applyGlbMaterialMode(
+    clone,
+    effectiveMapping,
+    materials,
+    options?.assetId,
+    options?.itemParams
+  );
 
   // 测量源包围盒并缩放至目标毫米尺寸
   const rawBox = new THREE.Box3().setFromObject(clone);
@@ -505,11 +610,12 @@ export async function loadNormalizedGlbAsset(
   const sy = rawSize.y > 1e-5 ? mm(targetSize.height) / rawSize.y : 1;
   const sz = rawSize.z > 1e-5 ? mm(targetSize.depth) / rawSize.z : 1;
 
+  let appliedUniformScale = Math.min(sx, sy, sz);
   if (mapping.preserveAspect) {
-    const uniform = Math.min(sx, sy, sz);
-    clone.scale.multiplyScalar(uniform);
+    clone.scale.multiplyScalar(appliedUniformScale);
   } else {
     clone.scale.set(clone.scale.x * sx, clone.scale.y * sy, clone.scale.z * sz);
+    appliedUniformScale = (sx + sy + sz) / 3;
   }
   clone.updateMatrixWorld(true);
 
@@ -529,6 +635,7 @@ export async function loadNormalizedGlbAsset(
     clone.position.y + offsetY,
     clone.position.z + offsetZ
   );
+  clone.updateMatrixWorld(true);
 
   const wrapper = new THREE.Group();
   wrapper.name = `glb:${mapping.url}`;
@@ -538,9 +645,136 @@ export async function loadNormalizedGlbAsset(
     glbMaterialMode: matStats.mode,
     glbPreservedPbrMeshCount: matStats.preservedPbrMeshCount,
     glbSlotAssignedMeshCount: matStats.slotAssignedMeshCount,
+    ownedMaterials: [...matStats.ownedMaterials],
   };
   wrapper.add(clone);
+
+  // 为需要物理可动关节/锚点的外部 GLB 自动绑定运行时接口（特斯拉 4 轮/前后灯/充电口 + EV 充电桩指示灯与枪口）
+  bindDynamicGlbAnchors(
+    wrapper,
+    clone,
+    options?.assetId,
+    appliedUniformScale,
+    options?.itemParams
+  );
+
   return wrapper;
+}
+
+function bindDynamicGlbAnchors(
+  wrapper: THREE.Group,
+  clone: THREE.Object3D,
+  assetId: string | undefined,
+  uniformScale: number,
+  itemParams?: Record<string, number | string | boolean>
+): void {
+  if (!assetId) return;
+  wrapper.updateMatrixWorld(true);
+  const localBox = new THREE.Box3().setFromObject(wrapper);
+  const localSize = new THREE.Vector3();
+  localBox.getSize(localSize);
+
+  if (assetId === 'car_sedan') {
+    const wheelMeshes: THREE.Object3D[] = [];
+    let headlightMesh: THREE.Object3D | undefined;
+    let taillightMesh: THREE.Object3D | undefined;
+    let headlightMaterial: THREE.MeshStandardMaterial | undefined;
+    let taillightMaterial: THREE.MeshStandardMaterial | undefined;
+
+    const findStdMatByName = (obj: THREE.Object3D, token: string): THREE.MeshStandardMaterial | undefined => {
+      let found: THREE.MeshStandardMaterial | undefined;
+      obj.traverse((child) => {
+        if (found || !(child instanceof THREE.Mesh)) return;
+        const list = Array.isArray(child.material) ? child.material : [child.material];
+        for (const m of list) {
+          if (m instanceof THREE.MeshStandardMaterial && m.name.toLowerCase().includes(token)) {
+            found = m;
+            return;
+          }
+        }
+        if (!found && list[0] instanceof THREE.MeshStandardMaterial) {
+          found = list[0];
+        }
+      });
+      return found;
+    };
+
+    clone.traverse((obj) => {
+      const n = obj.name || '';
+      if (/^car_wheel_(L|R)_(F|R)$/i.test(n)) {
+        wheelMeshes.push(obj);
+      } else if (n === 'car_headlight_bar') {
+        headlightMesh = obj;
+        headlightMaterial = findStdMatByName(obj, 'headlight');
+      } else if (n === 'car_taillight_bar') {
+        taillightMesh = obj;
+        taillightMaterial = findStdMatByName(obj, 'taillight');
+      }
+    });
+
+    const portSideSign = itemParams?.chargePortSide === 'right' ? -1 : 1;
+    // 翼子板侧充口锚点（略收进后视镜包络内侧以贴合后翼子板）
+    const bodyHalfW = localSize.x * 0.43;
+    const chargePortLocal = new THREE.Vector3(
+      portSideSign * (bodyHalfW + 0.01),
+      localBox.min.y + localSize.y * 0.54,
+      localBox.min.z + localSize.z * 0.24
+    );
+
+    wrapper.userData.wheelMeshes = wheelMeshes;
+    wrapper.userData.wheelRadiusM = 0.333 * Math.max(0.25, uniformScale);
+    if (headlightMesh) wrapper.userData.headlightMesh = headlightMesh;
+    if (taillightMesh) wrapper.userData.taillightMesh = taillightMesh;
+    if (headlightMaterial) wrapper.userData.headlightMaterial = headlightMaterial;
+    if (taillightMaterial) wrapper.userData.taillightMaterial = taillightMaterial;
+    wrapper.userData.chargePortLocal = chargePortLocal;
+    wrapper.userData.cabinCenterLocal = new THREE.Vector3(
+      0,
+      localBox.min.y + localSize.y * 0.72,
+      -localSize.z * 0.05
+    );
+    wrapper.userData.cabinSizeM = {
+      w: localSize.x * 0.74,
+      h: localSize.y * 0.42,
+      d: localSize.z * 0.5,
+    };
+    return;
+  }
+
+  if (assetId === 'ev_charger_wallbox') {
+    const cableAnchorLocal = new THREE.Vector3(
+      0,
+      localBox.min.y + localSize.y * 0.24,
+      localBox.max.z + 0.015
+    );
+    const statusRingMaterial = new THREE.MeshStandardMaterial({
+      color: 0x1e2430,
+      emissive: new THREE.Color(0x000000),
+      emissiveIntensity: 0,
+      roughness: 0.22,
+      metalness: 0.15,
+    });
+    const stripGeo = new THREE.BoxGeometry(
+      Math.max(0.06, localSize.x * 0.56),
+      0.016,
+      0.012
+    );
+    const statusRingMesh = new THREE.Mesh(stripGeo, statusRingMaterial);
+    statusRingMesh.name = 'ev_charger_status_strip';
+    statusRingMesh.position.set(
+      0,
+      localBox.min.y + localSize.y * 0.76,
+      localBox.max.z + 0.008
+    );
+    wrapper.add(statusRingMesh);
+
+    const owned = (wrapper.userData.ownedMaterials as THREE.Material[] | undefined) ?? [];
+    owned.push(statusRingMaterial);
+    wrapper.userData.ownedMaterials = owned;
+    wrapper.userData.cableAnchorLocal = cableAnchorLocal;
+    wrapper.userData.statusRingMesh = statusRingMesh;
+    wrapper.userData.statusRingMaterial = statusRingMaterial;
+  }
 }
 
 /** 返回指定 GLB URL 是否已命中内存缓存（供端上实现二次打开零等待） */
@@ -619,7 +853,231 @@ const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = {
  * 只要把 Meshopt / Draco / 标准 .glb 放到 twin-3d/public/models/ 并在此登记，
  * 引擎会自动归一化原点/朝向/毫米尺寸、保留 PBR 或赋予暗夜轻奢质感，失败时静默回退程序化模型。
  */
-export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = Object.assign(
-  DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides,
-  FINAL_APPLIANCE_GLB_OVERRIDES
-);
+/**
+ * Issue #439: 新增 35 件 Draco 开源商用精模（20 -> 55 全屋精模覆盖，保留原 20 件零字节改动）
+ * 独立表合并导出至 GLB_ASSET_OVERRIDES，不改动 DEFAULT_STUDIO_VISUAL_CONFIG 基线 17 项契约。
+ */
+const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = {
+  // 人·车·家：特斯拉 Model 3 可动四轮真车（保留 6 语义材质）+ EV 充电桩 + 安防摄像头
+  car_sedan: {
+    url: './models/car_sedan.glb',
+    materialMode: 'preserve',
+    preserveAspect: true,
+    castShadow: true,
+    doubleSided: true,
+  },
+  ev_charger_wallbox: {
+    url: './models/ev_charger_wallbox.glb',
+    materialSlot: 'brushed_metal',
+    preserveAspect: true,
+    castShadow: false,
+  },
+  smart_camera: {
+    url: './models/smart_camera.glb',
+    materialSlot: 'brushed_metal',
+    preserveAspect: true,
+    castShadow: false,
+  },
+  // 分房床型与织物软装（fabric_sofa 建筑雾面暖灰织物）
+  bed_master_king: {
+    url: './models/bed_master_king.glb',
+    materialSlot: 'fabric_sofa',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  bed_guest_minimal: {
+    url: './models/bed_guest_minimal.glb',
+    materialSlot: 'fabric_sofa',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  bed_single: {
+    url: './models/bed_single.glb',
+    materialSlot: 'fabric_sofa',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  sofa_3seat: {
+    url: './models/sofa_3seat.glb',
+    materialSlot: 'fabric_sofa',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  sofa_l_shape: {
+    url: './models/sofa_l_shape.glb',
+    materialSlot: 'fabric_sofa',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  bed_bench: {
+    url: './models/bed_bench.glb',
+    materialSlot: 'fabric_sofa',
+    preserveAspect: true,
+    castShadow: true,
+  },
+  shoe_bench: {
+    url: './models/shoe_bench.glb',
+    materialSlot: 'fabric_sofa',
+    preserveAspect: true,
+    castShadow: true,
+  },
+  // 卫浴与暖通洁具（ceramic 素雅暖白瓷）
+  bathtub: {
+    url: './models/bathtub.glb',
+    materialSlot: 'ceramic',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  bathroom_vanity: {
+    url: './models/bathroom_vanity.glb',
+    materialSlot: 'ceramic',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  double_vanity: {
+    url: './models/double_vanity.glb',
+    materialSlot: 'ceramic',
+    preserveAspect: true,
+    castShadow: true,
+  },
+  mirror_cabinet: {
+    url: './models/mirror_cabinet.glb',
+    materialSlot: 'ceramic',
+    preserveAspect: false,
+    castShadow: false,
+  },
+  wall_boiler: {
+    url: './models/wall_boiler.glb',
+    materialSlot: 'ceramic',
+    preserveAspect: true,
+    castShadow: false,
+  },
+  // 餐桌、茶几、收纳柜体与露台户外家具（warm_wood 建筑暖烟熏灰岩饰面）
+  dining_table: {
+    url: './models/dining_table.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  dining_table_round: {
+    url: './models/dining_table_round.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: true,
+    castShadow: true,
+  },
+  coffee_table_rect: {
+    url: './models/coffee_table_rect.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  tea_table: {
+    url: './models/tea_table.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: true,
+    castShadow: true,
+  },
+  tv_console: {
+    url: './models/tv_console.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  sideboard: {
+    url: './models/sideboard.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  entry_cabinet: {
+    url: './models/entry_cabinet.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  wardrobe: {
+    url: './models/wardrobe.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  wardrobe_l_corner: {
+    url: './models/wardrobe_l_corner.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  dressing_table: {
+    url: './models/dressing_table.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: true,
+    castShadow: true,
+  },
+  bookshelf: {
+    url: './models/bookshelf.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  kitchen_island: {
+    url: './models/kitchen_island.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  outdoor_dining_table: {
+    url: './models/outdoor_dining_table.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: false,
+    castShadow: true,
+  },
+  outdoor_armchair: {
+    url: './models/outdoor_armchair.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: true,
+    castShadow: true,
+  },
+  outdoor_table_round: {
+    url: './models/outdoor_table_round.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: true,
+    castShadow: true,
+  },
+  patio_lounge_chair: {
+    url: './models/patio_lounge_chair.glb',
+    materialSlot: 'warm_wood',
+    preserveAspect: true,
+    castShadow: true,
+  },
+  // 灯具与吧台椅（brushed_metal 哑光深钛金属）
+  bar_stool: {
+    url: './models/bar_stool.glb',
+    materialSlot: 'brushed_metal',
+    preserveAspect: true,
+    castShadow: true,
+  },
+  floor_lamp: {
+    url: './models/floor_lamp.glb',
+    materialSlot: 'brushed_metal',
+    preserveAspect: true,
+    castShadow: true,
+  },
+  pendant_light: {
+    url: './models/pendant_light.glb',
+    materialSlot: 'brushed_metal',
+    preserveAspect: true,
+    castShadow: false,
+  },
+  // 庭院景观乔木（foliage 建筑鼠尾草灰绿）
+  courtyard_tree: {
+    url: './models/courtyard_tree.glb',
+    materialSlot: 'foliage',
+    preserveAspect: true,
+    castShadow: false,
+  },
+};
+
+export const GLB_ASSET_OVERRIDES: Record<string, GlbAssetMapping> = {
+  ...Object.assign(DEFAULT_STUDIO_VISUAL_CONFIG.glbOverrides, FINAL_APPLIANCE_GLB_OVERRIDES),
+  ...DRACO_35_PACK_GLB_OVERRIDES,
+};

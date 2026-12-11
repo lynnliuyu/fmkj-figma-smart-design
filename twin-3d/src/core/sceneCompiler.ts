@@ -277,7 +277,7 @@ export function isInteractiveDeviceAsset(asset: AssetDefinition): boolean {
 
 const LIGHTING_ASSET_IDS = new Set(['ceiling_light', 'pendant_light']);
 const SANITARY_ASSET_IDS = new Set(['toilet_standard', 'shower_set', 'shower_enclosure']);
-const BED_ASSET_IDS = new Set(['bed_double', 'bed_single']);
+const BED_ASSET_IDS = new Set(['bed_double', 'bed_single', 'bed_master_king', 'bed_guest_minimal']);
 const SOFA_ASSET_IDS = new Set([
   'sofa_curved',
   'sofa_3seat',
@@ -444,6 +444,7 @@ function applyCategoryMaterialTheme(
     if (BED_ASSET_IDS.has(asset.id)) {
       const roomIdLower = (resolved.spec.roomId ?? '').toLowerCase();
       const isMasterBed =
+        asset.id === 'bed_master_king' ||
         asset.id === 'bed_double' ||
         roomIdLower.includes('master') ||
         roomIdLower.includes('主卧');
@@ -1270,6 +1271,7 @@ export function buildThreeFloorPlan(
           materials,
           {
             assetId: task.resolved.asset.id,
+            itemParams: task.resolved.spec.params,
             onProgress: (loaded, total) => {
               perTaskBytes.set(idx, { loaded, total });
               emitGlbProgress(false);
@@ -1278,8 +1280,12 @@ export function buildThreeFloorPlan(
         )
           .then((glbGroup) => {
             completedCount += 1;
-            if (sceneDisposed) return;
-            // 仅在显式 white_sculpture 模式下套用白模品类主题；luxury_dark 保留源 PBR 或暗夜轻奢语义槽
+            if (sceneDisposed) {
+              const glbOwned = glbGroup.userData.ownedMaterials as THREE.Material[] | undefined;
+              if (glbOwned) for (const m of glbOwned) m.dispose();
+              return;
+            }
+            // 仅在显式 white_sculpture 模式下套用白模品类主题；luxury_dark / preserve 保留源多材质或暗夜轻奢语义槽
             if (task.mapping.materialMode === 'white_sculpture') {
               applyCategoryMaterialTheme(
                 glbGroup,
@@ -1293,6 +1299,11 @@ export function buildThreeFloorPlan(
             }
             const wasBatched = settledBatchActive;
             clearSettledBatch();
+            // 释放被热替换掉的程序化占位体自有克隆材质（如 car_sedan / ev_charger_wallbox）
+            const oldOwned = task.proceduralModel.userData?.ownedMaterials as THREE.Material[] | undefined;
+            if (oldOwned) {
+              for (const m of oldOwned) m.dispose();
+            }
             task.holder.remove(task.proceduralModel);
             task.holder.add(glbGroup);
             // 保留宿主 userData（interactiveDevice / itemId / assetId），确保 #387 三态悬停/点击/运行特效零失效

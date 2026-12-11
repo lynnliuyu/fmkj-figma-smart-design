@@ -413,10 +413,10 @@ export const REFERENCE_RESIDENCE_PLAN: FloorPlanSpec = {
     // ==================== 4. 主卧套房 (MASTER ROOM + CLOSET) ====================
     {
       id: 'master_bed',
-      assetId: 'bed_double',
-      label: '主卧 1.8m 双人床',
+      assetId: 'bed_master_king',
+      label: '主卧豪华拉扣 King 大床',
       roomId: 'master_bedroom',
-      size: { width: 1900, depth: 2150, height: 1060 },
+      size: { width: 1950, depth: 2150, height: 1320 },
       placement: { mode: 'wall_attach', wallId: 'W_N', roomId: 'master_bedroom', anchor: 'start', offsetAlongWall: 8680 },
     },
     {

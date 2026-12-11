@@ -153,6 +153,6 @@ export const DEFAULT_STUDIO_VISUAL_CONFIG: StudioVisualConfig = {
       preserveAspect: true,
       castShadow: false,
     },
-    // 注：washer_dryer / ac_wall_indoor / air_purifier 保持程序化精模回退
+    // 注：washer_dryer / ac_wall_indoor / air_purifier 及 Issue #439 新增 35 件精模在 glbAdapter.ts 的 GLB_ASSET_OVERRIDES 中合并注册
   },
 };
