@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import {
   applyQuoteItemEdits,
   formatCatalogPickerPrice,
+  formatQuoteTotalDisplay,
   hasCatalogPositivePrice,
+  isEmptyDraftQuote,
   isPendingQuotePrice,
   MANUAL_QUOTE_PRODUCT_TAG,
   quoteTotals,
@@ -259,5 +261,38 @@ describe('applyQuoteItemEdits', () => {
     expect(r.ok).toBe(false)
     if (r.ok) return
     expect(r.error).toContain('nope')
+  })
+})
+
+describe('isEmptyDraftQuote & formatQuoteTotalDisplay (#475 r2/r3)', () => {
+  it('区分空白草稿（—）、商品草稿、仅费用草稿、#445 零元赠品草稿，并对未选出明细的精简投影防误判', () => {
+    const blank = { status: 'draft', items: [], fees: [], discount: 0, total: 0 }
+    const withItem = { status: 'draft', items: [{ id: 'i1' }], fees: [], discount: 0, total: 246.9 }
+    const withFee = { status: 'draft', items: [], fees: [{ id: 'f1' }], discount: 0, total: 68.5 }
+    const zeroGift = { status: 'draft', items: [{ id: 'g1' }], fees: [], discount: 0, total: 0 }
+    const partialProjectionPositive = { status: 'draft', total: 246.9 }
+    const partialProjectionZero = { status: 'draft', total: 0 }
+
+    expect(isEmptyDraftQuote(blank)).toBe(true)
+    expect(formatQuoteTotalDisplay(blank.total, blank)).toBe('—')
+
+    expect(isEmptyDraftQuote(withItem)).toBe(false)
+    expect(formatQuoteTotalDisplay(withItem.total, withItem)).toBe('¥246.90')
+
+    expect(isEmptyDraftQuote(withFee)).toBe(false)
+    expect(formatQuoteTotalDisplay(withFee.total, withFee)).toBe('¥68.50')
+
+    expect(isEmptyDraftQuote(zeroGift)).toBe(false)
+    expect(formatQuoteTotalDisplay(zeroGift.total, zeroGift)).toBe('¥0.00')
+
+    // 投影查询未选出 items/fees 时绝不把真实报价误压成 —
+    expect(isEmptyDraftQuote(partialProjectionPositive)).toBe(false)
+    expect(
+      formatQuoteTotalDisplay(partialProjectionPositive.total, partialProjectionPositive),
+    ).toBe('¥246.90')
+    expect(isEmptyDraftQuote(partialProjectionZero)).toBe(false)
+    expect(formatQuoteTotalDisplay(partialProjectionZero.total, partialProjectionZero)).toBe(
+      '¥0.00',
+    )
   })
 })

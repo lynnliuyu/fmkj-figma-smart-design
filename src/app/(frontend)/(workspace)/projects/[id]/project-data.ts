@@ -110,7 +110,17 @@ export const getProjectDeals = cache(async (id: string) => {
       depth: 0,
       user,
       overrideAccess: false,
-      select: { title: true, status: true, total: true, updatedAt: true },
+      select: {
+        title: true,
+        status: true,
+        total: true,
+        productTotal: true,
+        feeTotal: true,
+        discount: true,
+        items: { id: true },
+        fees: { id: true },
+        updatedAt: true,
+      },
     }),
     payload.find({
       collection: 'contracts',

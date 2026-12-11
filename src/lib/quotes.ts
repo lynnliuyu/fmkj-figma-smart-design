@@ -185,20 +185,31 @@ export type EmptyDraftQuoteLike = {
   items?: readonly unknown[] | null
   fees?: readonly unknown[] | null
   discount?: number | null
+  total?: number | null
+  productTotal?: number | null
+  feeTotal?: number | null
 }
 
 /**
  * 判断一份报价是否仍为「无商品、无附加费、无优惠」的空白草稿：
- * 空白草稿尚未形成有效报价金额，页面应展示 `—` 而非 `¥0.00`；
- * 一旦存在任意商品行（含 0 元赠品或待定价）、附加费或优惠，或状态已发出/确认，即按真实金额格式化。
+ * - 空白草稿尚未形成有效报价金额，页面应展示 `—` 而非 `¥0.00`；
+ * - 一旦存在任意商品行（含 0 元赠品或待定价）、附加费、优惠或正金额，或状态已发出/确认，即按真实金额格式化；
+ * - 若调用方精简投影未选出 `items` 与 `fees`（两者均为 `undefined`），返回 `false` 防止误把非空草稿压成 `—`。
  */
 export function isEmptyDraftQuote(quote: EmptyDraftQuoteLike): boolean {
   if ((quote.status ?? 'draft') !== 'draft') return false
+  if (
+    isPositiveQuotePrice(quote.total) ||
+    isPositiveQuotePrice(quote.productTotal) ||
+    isPositiveQuotePrice(quote.feeTotal) ||
+    isPositiveQuotePrice(quote.discount)
+  ) {
+    return false
+  }
+  if (quote.items === undefined && quote.fees === undefined) return false
   const hasItems = (quote.items?.length ?? 0) > 0
   const hasFees = (quote.fees?.length ?? 0) > 0
-  const hasDiscount =
-    typeof quote.discount === 'number' && Number.isFinite(quote.discount) && quote.discount > 0
-  return !hasItems && !hasFees && !hasDiscount
+  return !hasItems && !hasFees
 }
 
 /** 报价总额统一展示：空白草稿显示 `—`，否则按人民币格式输出。 */
