@@ -84,10 +84,13 @@ describe('Issue #439: 55 GLB catalog expansion, 4 bed variants, and articulated 
       expect(jsonText, `${assetId} zero external URLs`).not.toMatch(/https?:\/\//i);
 
       if (assetId === 'car_sedan') {
+        expect(buf.length, 'car_sedan.glb <= 480 KB').toBeLessThanOrEqual(480 * 1024);
         const gltf = JSON.parse(jsonText) as {
           nodes?: Array<{ name?: string }>;
           materials?: Array<{ name?: string }>;
+          images?: unknown[];
         };
+        expect(gltf.images ?? [], 'car_sedan.glb zero embedded images').toHaveLength(0);
         const nodeNames = new Set((gltf.nodes ?? []).map((n) => n.name));
         for (const reqNode of [
           'car_body',
@@ -104,6 +107,9 @@ describe('Issue #439: 55 GLB catalog expansion, 4 bed variants, and articulated 
         for (const reqMat of ['CarBody', 'CarGlass', 'CarTire', 'CarRim', 'CarHeadlight', 'CarTaillight']) {
           expect(matNames.has(reqMat), `car_sedan.glb missing material ${reqMat}`).toBe(true);
         }
+        const credits = fs.readFileSync(path.join(modelsDir, 'CREDITS.md'), 'utf8');
+        expect(credits).toContain('RBLXSupercars / 2024 Tesla Model 3');
+        expect(credits).toContain('CC-BY-4.0');
       }
     }
 
@@ -176,6 +182,7 @@ describe('Issue #439: 55 GLB catalog expansion, 4 bed variants, and articulated 
         { assetId: 'car_sedan', itemParams: { bodyColor: '#e4e0d8', chargePortSide: 'left' } }
       );
 
+      expect(GLB_ASSET_OVERRIDES.car_sedan.doubleSided).toBe(false);
       expect(carGlb.userData.glbMaterialMode).toBe('preserve');
       expect(carGlb.userData.wheelMeshes).toHaveLength(4);
       expect(carGlb.userData.wheelRadiusM).toBeGreaterThan(0.25);
@@ -185,7 +192,52 @@ describe('Issue #439: 55 GLB catalog expansion, 4 bed variants, and articulated 
       expect(carGlb.userData.chargePortLocal).toBeInstanceOf(THREE.Vector3);
       expect((carGlb.userData.chargePortLocal as THREE.Vector3).x).toBeGreaterThan(0);
 
-      // Verify full scene hot-swap keeps 4-wheel rotation & headlight/taillight dynamic modulation working
+      // Verify Issue #452 automotive dual-layer clearcoat MeshPhysicalMaterial + FrontSide shadowSide
+      const owned = carGlb.userData.ownedMaterials as THREE.Material[];
+      expect(Array.isArray(owned) && owned.length).toBeGreaterThanOrEqual(6);
+      const bodyMat = owned.find((m) => m.name === 'CarBody') as THREE.MeshPhysicalMaterial;
+      const glassMat = owned.find((m) => m.name === 'CarGlass') as THREE.MeshPhysicalMaterial;
+      const rimMat = owned.find((m) => m.name === 'CarRim') as THREE.MeshStandardMaterial;
+      expect(bodyMat).toBeInstanceOf(THREE.MeshPhysicalMaterial);
+      expect(bodyMat.color.getHexString()).toBe('e4e0d8');
+      expect(bodyMat.metalness).toBeCloseTo(0.42, 4);
+      expect(bodyMat.roughness).toBeCloseTo(0.18, 4);
+      expect(bodyMat.clearcoat).toBeCloseTo(1.0, 4);
+      expect(bodyMat.clearcoatRoughness).toBeCloseTo(0.05, 4);
+      expect(bodyMat.envMapIntensity).toBeCloseTo(1.35, 4);
+      expect(bodyMat.side).toBe(THREE.FrontSide);
+      expect(bodyMat.shadowSide).toBe(THREE.FrontSide);
+
+      expect(glassMat).toBeInstanceOf(THREE.MeshPhysicalMaterial);
+      expect(glassMat.color.getHex()).toBe(0x0b0f16);
+      expect(glassMat.metalness).toBeCloseTo(0.14, 4);
+      expect(glassMat.roughness).toBeCloseTo(0.04, 4);
+      expect(glassMat.clearcoat).toBeCloseTo(1.0, 4);
+      expect(glassMat.clearcoatRoughness).toBeCloseTo(0.03, 4);
+      expect(glassMat.envMapIntensity).toBeCloseTo(1.45, 4);
+      expect(glassMat.side).toBe(THREE.FrontSide);
+
+      expect(rimMat.metalness).toBeCloseTo(0.88, 4);
+      expect(rimMat.roughness).toBeCloseTo(0.18, 4);
+      expect(rimMat.envMapIntensity).toBeCloseTo(1.25, 4);
+
+      // Verify default CarBody color fallback (0xeae8e3) when bodyColor param is omitted
+      const defaultCarGlb = await loadNormalizedGlbAsset(
+        GLB_ASSET_OVERRIDES.car_sedan,
+        { width: 2050, depth: 4720, height: 1440 },
+        'bottom',
+        'center',
+        materials,
+        { assetId: 'car_sedan' }
+      );
+      const defaultOwned = defaultCarGlb.userData.ownedMaterials as THREE.Material[];
+      const defaultBody = defaultOwned.find((m) => m.name === 'CarBody') as THREE.MeshPhysicalMaterial;
+      expect(defaultBody).toBeInstanceOf(THREE.MeshPhysicalMaterial);
+      expect(defaultBody.color.getHex()).toBe(0xeae8e3);
+      for (const m of defaultOwned) m.dispose();
+      for (const m of owned) m.dispose();
+
+      // Verify full scene hot-swap keeps 4-wheel rotation, light modulation, and depart fade/arrive restore working on MeshPhysicalMaterial
       const villaPlan = DEMO_FLOOR_PLANS.find((p) => p.meta.id === 'villa_garage_180')!;
       const compiled = compileFloorPlan(villaPlan, {
         getAsset: getAssetDefinition,
@@ -204,6 +256,11 @@ describe('Issue #439: 55 GLB catalog expansion, 4 bed variants, and articulated 
         const holder = built.itemGroups.get('car_bay_1')!.group;
         expect(holder.userData.glbSwapped).toBe(true);
         const swappedModel = holder.children[0];
+        const swappedBody = (swappedModel.userData.ownedMaterials as THREE.Material[]).find(
+          (m) => m.name === 'CarBody'
+        ) as THREE.MeshPhysicalMaterial;
+        expect(swappedBody).toBeInstanceOf(THREE.MeshPhysicalMaterial);
+
         const wheels = swappedModel.userData.wheelMeshes as THREE.Object3D[];
         expect(wheels).toHaveLength(4);
         const startRot = wheels[0].rotation.x;
@@ -216,6 +273,25 @@ describe('Issue #439: 55 GLB catalog expansion, 4 bed variants, and articulated 
         );
         expect(wheels[0].rotation.x).not.toBeCloseTo(startRot, 4);
         expect(hlMat.emissiveIntensity).toBeGreaterThan(2.0);
+
+        // Depart to away -> invisible; return to parked_home -> opaque MeshPhysicalMaterial restored cleanly
+        built.syncVehicleStates(
+          [{ itemId: 'car_bay_1', presence: 'away', headlightsOn: false, cabinPrecondition: 'off' }],
+          0.016,
+          true
+        );
+        expect(holder.visible).toBe(false);
+        expect(swappedBody.opacity).toBe(0);
+
+        built.syncVehicleStates(
+          [{ itemId: 'car_bay_1', presence: 'parked_home', headlightsOn: false, cabinPrecondition: 'off' }],
+          0.016,
+          true
+        );
+        expect(holder.visible).toBe(true);
+        expect(swappedBody.transparent).toBe(false);
+        expect(swappedBody.depthWrite).toBe(true);
+        expect(swappedBody.opacity).toBe(1);
       } finally {
         built.disposeDynamicMaterials();
       }

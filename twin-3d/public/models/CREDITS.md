@@ -8,7 +8,7 @@ All 35 Draco-compressed `.glb` assets added in Issue #439 (expanding `twin-3d/pu
 
 | Asset File | Model | License | Author & Source |
 |---|---|---|---|
-| `car_sedan.glb` | Tesla Model 3 (4 independent articulated wheels `car_wheel_L_F / R_F / L_R / R_R`, `car_headlight_bar`, `car_taillight_bar`, 6 semantic materials) | **CC BY 4.0** | `community-m3-rigged.glb` via `Olrik-WP/TeslaHub` (embedded credit `aarajesh`, distribution credit `ChoochooLi`); Highland/lightweight references by RBLXSupercars / brandonleong28 & David_Holiday (CC BY 4.0) |
+| `car_sedan.glb` | 2024 Tesla Model 3 Highland (un-decimated smooth Class-A body shell, 4 independent articulated wheels `car_wheel_L_F / R_F / L_R / R_R`, `car_headlight_bar`, `car_taillight_bar`, 6 semantic materials) | **CC-BY-4.0** | Sketchfab `RBLXSupercars / 2024 Tesla Model 3` (CC-BY-4.0), normalized & Draco-compressed in Blender with preserved custom normals |
 | `ev_charger_wallbox.glb` | EV Wallbox / Supercharger inspired charger | **CC BY 4.0** | Suyog modak (`https://sketchfab.com/3d-models/tesla-super-charger-low-poly-b9fc975778f542babbb2e861d32b1acd`), via `Olrik-WP/TeslaHub` |
 
 ## 2. Furniture, Bath, Terrace, Lighting & Security (33 Draco GLB Assets)
