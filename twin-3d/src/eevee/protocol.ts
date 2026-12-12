@@ -205,6 +205,11 @@ const eeveePointPayloadSchema = z.object({
   rx: z.number().finite().nullable().optional(),
   ry: z.number().finite().nullable().optional(),
   angle: z.number().finite().optional(),
+  stripPath: z
+    .array(z.tuple([z.number().finite(), z.number().finite()]))
+    .nullish()
+    .transform((v) => v ?? undefined),
+  stripLengthMm: z.number().finite().nonnegative().nullable().optional(),
   customData: z.record(z.unknown()).optional(),
 });
 

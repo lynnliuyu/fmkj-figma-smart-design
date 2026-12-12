@@ -13,7 +13,9 @@ import type {
 import type { GlbLoadingProgressSnapshot } from './core/glbAdapter';
 import { DEMO_FLOOR_PLANS } from './demos';
 import {
+  findLightStripStateForItem,
   FloorPlanStudioEngine,
+  getCanonicalLightStripItemId,
   MockLocalTransport,
   PostMessageTransport,
   WebSocketTransport,
@@ -466,6 +468,14 @@ export const App: React.FC = () => {
           return;
         }
       }
+      if (aid === 'light_strip_bar') {
+        const curStrip = findLightStripStateForItem(item, smartState.lightStrips);
+        if (curStrip) {
+          const nextOn = !curStrip.on;
+          emitHeroToggle('switch_panel', curStrip.id, curStrip.name, `${curStrip.name}${nextOn ? '已点亮' : '已关闭'}`, nextOn, { type: 'light_strip', id: curStrip.id, on: nextOn });
+          return;
+        }
+      }
       if (aid.startsWith('switch_') || aid === 'smart_panel_10' || aid === 'smart_panel_4' || aid === 'smart_control_panel') {
         const roomLights = smartState.lights.filter((l) => !item.spec.roomId || l.roomId === item.spec.roomId);
         const nextOn = !roomLights.some((l) => l.on);
@@ -513,16 +523,21 @@ export const App: React.FC = () => {
       }
     }
 
-    const matchedCam = item.asset.id === 'smart_camera' ? smartState.security.cameras.find((c) => c.itemId === item.spec.id) : undefined;
+    const canonicalId = getCanonicalLightStripItemId(item.spec);
+    const canonicalItem =
+      canonicalId !== item.spec.id
+        ? (compiled.resolvedItems.find((i) => i.spec.id === canonicalId) ?? item)
+        : item;
+    const matchedCam = canonicalItem.asset.id === 'smart_camera' ? smartState.security.cameras.find((c) => c.itemId === canonicalItem.spec.id) : undefined;
     if (matchedCam) {
-      setSelectedSmartDevice({ kind: 'camera', entityId: matchedCam.id, itemId: item.spec.id });
+      setSelectedSmartDevice({ kind: 'camera', entityId: matchedCam.id, itemId: canonicalItem.spec.id });
       setSelectedItem(null);
     } else {
-      setSelectedItem(item);
+      setSelectedItem(canonicalItem);
       setSelectedSmartDevice(null);
     }
-    setFocusPointMm(buildItemFocusTargetMm(item, compiled));
-    engine.notifyItemSelected(item.spec.id, item.asset.id, item.spec.roomId ?? null);
+    setFocusPointMm(buildItemFocusTargetMm(canonicalItem, compiled));
+    engine.notifyItemSelected(canonicalItem.spec.id, canonicalItem.asset.id, canonicalItem.spec.roomId ?? null);
   };
 
   const handleSelectSmartDevice = (device: SelectedSmartDevice | null) => {
@@ -745,11 +760,12 @@ export const App: React.FC = () => {
     if (!item) {
       setShowcaseSource(null);
     } else {
+      const canonicalId = getCanonicalLightStripItemId(item.spec);
       const matchedCam = item.asset.id === 'smart_camera' ? smartState.security.cameras.find((c) => c.itemId === item.spec.id) : undefined;
       setShowcaseSource(
         matchedCam
           ? { source: 'smart_device', device: { kind: 'camera', entityId: matchedCam.id, itemId: item.spec.id } }
-          : { source: 'item', itemId: item.spec.id }
+          : { source: 'item', itemId: canonicalId }
       );
     }
     handleSelectItem(item);

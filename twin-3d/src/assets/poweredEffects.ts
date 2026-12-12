@@ -48,6 +48,7 @@ export {
   FX_STOPPING_DURATION_SEC,
   type PoweredAssetFxStateSnapshot,
   type SceneInteractionFxOverlay,
+  type SceneInteractionHostTarget,
 } from './poweredEffectsLifecycle';
 
 const NO_RAYCAST = () => {};

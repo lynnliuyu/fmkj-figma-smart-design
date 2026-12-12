@@ -567,7 +567,9 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
                       <div key={strip.id} role="button" tabIndex={0} aria-pressed={strip.on} className={`sh-strip-chip ${strip.on ? 'is-on' : ''} ${isFocused ? 'is-focused' : ''}`} onClick={toggle} onKeyDown={(e) => handleCardKeyDown(e, toggle)} title={`${strip.name}（点击开关，也可直接在 3D 场景点击灯带直控）`}>
                         <div className="sh-strip-chip-top">
                           <span className={`sh-strip-dot ${strip.on ? 'is-on' : ''}`} />
-                          <span className="sh-strip-name">{STRIP_ZONE_SHORT[strip.zone] ?? '展柜柜体'}</span>
+                          <span className="sh-strip-name">
+                            {strip.eeveePointId ? strip.name : (STRIP_ZONE_SHORT[strip.zone] ?? '展柜柜体')}
+                          </span>
                           {strip.on && (
                             <button type="button" className={`sh-tile-micro-btn ${isFocused ? 'active-warm' : ''}`} aria-label={`细调${strip.name}`} onClick={(e) => { e.stopPropagation(); setFocusedStripId(isFocused ? null : strip.id); }} onPointerDown={stopCardEvent} onKeyDown={stopCardEvent}>
                               <SlidersHorizontal size={10} />

@@ -11,6 +11,7 @@ import {
   type WallGeometryInfo,
 } from '../core/placementSolver';
 import { isSwimmingPoolRoom } from '../core/poolWaterBuilder';
+import { groupLightStripItems } from '../eevee/polylineStripCompiler';
 import type {
   CompiledFloorPlan,
   OpeningSpec,
@@ -1952,9 +1953,13 @@ export function createSmartEffectsController(
       hitPadM?: number;
       /** true 表示该段灯带的实体铝槽与发光灯芯已内嵌在家具 3D 模型本体中，此处仅挂载柔光漫射/洗墙光幕与点击热区 */
       embeddedGeometry?: boolean;
+      /** true 表示光晕与洗墙光幕严格按 lenM 截齐，不向两端外延（确保折线灯带零外墙溢出） */
+      exactLength?: boolean;
+      /** true 表示跳过隐形点击热区（由 itemGroups 实体热区承接点选，避免抢占 Eevee 点位元数据） */
+      skipHitBox?: boolean;
     }
   ): void => {
-    if (lenM < 0.16) return;
+    if (lenM < 0.12) return;
     const segHolder = new THREE.Group();
     segHolder.position.set(pos[0], pos[1], pos[2]);
     if (opts?.rotY) segHolder.rotation.y = opts.rotY;
@@ -1965,22 +1970,26 @@ export function createSmartEffectsController(
       fxMesh(segHolder, isVert ? new THREE.BoxGeometry(0.014, Math.max(0.1, lenM - 0.01), 0.013) : new THREE.BoxGeometry(Math.max(0.1, lenM - 0.01), 0.014, 0.013), rig.diffuserMat, 0, [0, 0, 0.005]);
     }
     if (rig.bloomMat) {
-      const bloomGeo = trackGeo(new THREE.PlaneGeometry(opts?.embeddedGeometry ? lenM : lenM + 0.04, opts?.bloomWidthM ?? (opts?.embeddedGeometry ? 0.095 : 0.115)));
+      const bloomLen = opts?.exactLength || opts?.embeddedGeometry ? lenM : lenM + 0.04;
+      const bloomGeo = trackGeo(new THREE.PlaneGeometry(bloomLen, opts?.bloomWidthM ?? (opts?.embeddedGeometry ? 0.095 : 0.115)));
       const bz = opts?.embeddedGeometry ? 0.004 : 0.013;
       fxMesh(segHolder, bloomGeo, rig.bloomMat, 3, [0, 0, bz], { rotZ: isVert ? Math.PI / 2 : 0, skipRaycast: true, untrackGeo: true });
       if (!isVert) fxMesh(segHolder, bloomGeo, rig.bloomMat, 3, [0, 0, bz], { rotX: Math.PI / 2, skipRaycast: true, untrackGeo: true });
     }
-    const hitPad = opts?.hitPadM ?? 0.11;
-    fxMesh(segHolder, isVert ? new THREE.BoxGeometry(hitPad, lenM + 0.04, hitPad) : new THREE.BoxGeometry(lenM + 0.04, hitPad, hitPad), invisibleHitMat, 0);
+    if (!opts?.skipHitBox) {
+      const hitPad = opts?.hitPadM ?? 0.11;
+      fxMesh(segHolder, isVert ? new THREE.BoxGeometry(hitPad, lenM + 0.04, hitPad) : new THREE.BoxGeometry(lenM + 0.04, hitPad, hitPad), invisibleHitMat, 0);
+    }
     if (rig.washMat && opts?.washDir) {
       const washDepth = opts.washDepthM ?? 0.48;
       const wDir = opts.washDir;
       const wPos: [number, number, number] =
-        wDir === 'down' ? [0, -washDepth * 0.5 - 0.004, 0.011]
+        wDir === 'down' ? [0, -washDepth * 0.5 - 0.004, opts?.exactLength ? 0 : 0.011]
           : wDir === 'up' ? [0, washDepth * 0.5 + 0.004, 0.011]
             : wDir === 'floor_out' ? [0, -0.022, washDepth * 0.5]
               : [0, 0, -0.006];
-      fxMesh(segHolder, new THREE.PlaneGeometry(Math.min(lenM * 1.06, lenM + 0.14), washDepth), rig.washMat, 2, wPos, {
+      const washLen = opts?.exactLength ? lenM : Math.min(lenM * 1.06, lenM + 0.14);
+      fxMesh(segHolder, new THREE.PlaneGeometry(washLen, washDepth), rig.washMat, 2, wPos, {
         rotX: wDir === 'floor_out' ? -Math.PI / 2 : 0,
         rotZ: wDir === 'up' ? Math.PI : wDir === 'back_halo' && isVert ? Math.PI / 2 : 0,
         skipRaycast: true,
@@ -2285,6 +2294,37 @@ export function createSmartEffectsController(
       addLinearBar(segGroup, rig, Math.max(0.18, wM - 0.028), [0, topY - 0.005, backZ + 0.016], { washDir: 'up', washDepthM: 0.32, bloomWidthM: 0.085, hitPadM: 0.1, embeddedGeometry: true });
       addLinearBar(segGroup, rig, Math.max(0.18, wM - 0.028), [0, bottomY + 0.012, backZ + Math.min(0.044, boxDM * 0.42)], { washDir: 'down', washDepthM: 0.36, bloomWidthM: 0.085, hitPadM: 0.1, embeddedGeometry: true });
       registerStripSeg(rig, segGroup, { wallId: hostWallId, elevMm: item.elevationMm });
+    }
+  }
+
+  // 12.3 Eevee 点位线性/折线暗藏灯带 (strip_point_*)：同一条折线灯带各拐段共用同一 ArchLightStripRig，
+  //      与 5 大场景（含家庭影院 2700K 暖光）和单灯开关 100% 同步柔光洗墙，且严格按段长截齐零外墙溢出
+  for (const stripGroup of groupLightStripItems(compiled.resolvedItems)) {
+    const rig = ensureArchStripRig(stripGroup.stripId, 'ceiling_cove', 3000);
+    const longestItem = stripGroup.items.reduce(
+      (best, cur) => (cur.size.width > best.size.width ? cur : best),
+      stripGroup.items[0]
+    );
+    for (const segItem of stripGroup.items) {
+      const segGroup = makeItemStripSeg(segItem);
+      segGroup.position.y -= mm(segItem.size.height) * 0.72;
+      addLinearBar(segGroup, rig, mm(segItem.size.width), [0, 0, 0], {
+        washDir: 'down',
+        washDepthM: 0.62,
+        bloomWidthM: 0.095,
+        embeddedGeometry: true,
+        exactLength: true,
+        skipHitBox: true,
+      });
+      if (segItem === longestItem && segItem.size.width >= 900) {
+        addStripAccentLight(segGroup, rig, [0, -0.24, 0], 1.85, 3.6, 1.75);
+      }
+      registerStripSeg(rig, segGroup, { elevMm: segItem.elevationMm }, false);
+      segGroup.userData.roomId = segItem.spec.roomId;
+      segGroup.userData.spanLenMm = segItem.size.width;
+      if (stripGroup.eeveePointId) {
+        segGroup.userData.eeveePointId = stripGroup.eeveePointId;
+      }
     }
   }
 

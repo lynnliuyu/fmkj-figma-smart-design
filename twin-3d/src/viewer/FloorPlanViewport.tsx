@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createArchitecturalStudioEnvironment, resolveStudioEnvIntensity } from '../core/studioSoftboxEnv';
 import {
   createPoweredResidenceFxController, createSceneInteractionFxOverlay, getPoweredFxSpec,
-  type PoweredResidenceFxController, type SceneInteractionFxOverlay,
+  type PoweredResidenceFxController, type SceneInteractionFxOverlay, type SceneInteractionHostTarget,
 } from '../assets/poweredEffects';
 import { applyBreathingCameraPose, computeCinemaCameraPose } from '../core/cinemaCameras';
 import { disposeObjectGeometries, mm } from '../core/geometryUtils';
@@ -46,6 +46,31 @@ export interface SnapshotCaptureResult {
   dataUrl: string;
   width: number;
   height: number;
+}
+
+/** 收集单件设备或多段折线灯带同 eeveePointId 全部可见段的 3D 容器，供 #488 微光底环与脉冲同步覆盖整条灯带 */
+function collectItemHostTargets(
+  built: BuiltThreeFloorPlan | null,
+  itemId: string
+): SceneInteractionHostTarget {
+  if (!built) return null;
+  const primary = built.itemGroups.get(itemId);
+  if (!primary) return null;
+  const ptId = primary.resolved.spec.params?.eeveePointId;
+  if (typeof ptId !== 'string' || primary.resolved.asset.id !== 'light_strip_bar') {
+    return primary.group;
+  }
+  const siblings: THREE.Object3D[] = [];
+  for (const entry of built.itemGroups.values()) {
+    if (
+      entry.group.visible &&
+      entry.resolved.asset.id === 'light_strip_bar' &&
+      entry.resolved.spec.params?.eeveePointId === ptId
+    ) {
+      siblings.push(entry.group);
+    }
+  }
+  return siblings.length > 1 ? siblings : primary.group;
 }
 
 function detectSoftwareWebGLRenderer(renderer: THREE.WebGLRenderer): boolean {
@@ -855,12 +880,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
     const resolveTargetMeta = (
       target: NonNullable<ReturnType<typeof resolveRaycastTarget>>
-    ): { hostObj: THREE.Object3D | null; accentColor: number; title: string; hint: string } => {
+    ): { hostObj: SceneInteractionHostTarget; accentColor: number; title: string; hint: string } => {
       const built = builtRef.current;
       const smartFx = smartEffectsRef.current;
       const curSmart = stateRef.current.smartState;
       if (target.kind === 'item') {
-        const hostObj = built?.itemGroups.get(target.resolved.spec.id)?.group ?? null;
+        const hostObj = collectItemHostTargets(built, target.resolved.spec.id);
         const fallbackTitle = target.resolved.spec.label || target.resolved.asset.nameZh;
         if (target.resolved.asset.id === 'car_sedan') {
           const veh = curSmart.vehicles.find((v) => v.itemId === target.resolved.spec.id);
@@ -1113,6 +1138,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         const built = builtRef.current;
         for (const item of curCompiled.resolvedItems) {
           if (item.asset.category !== 'mep' || item.asset.mountType === 'ceiling') continue;
+          if (Number(item.spec.params?.eeveeStripSegmentIndex ?? 0) > 0) continue;
           if (built?.itemGroups.get(item.spec.id)?.group.visible === false) continue;
           const p = projectPoint(mm(item.worldCenterMm.x), mm(item.worldCenterMm.y), mm(item.worldCenterMm.z), 44);
           if (p) tags.push({ id: `mep_${item.spec.id}`, kind: 'mep', title: item.spec.label ?? item.asset.nameZh, subtitle: `H=${Math.round(item.elevationMm)}mm`, ...p });
@@ -1121,7 +1147,17 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (selId) {
         const sel = curCompiled.resolvedItems.find((i) => i.spec.id === selId);
         const p = sel && projectPoint(mm(sel.worldCenterMm.x), mm(sel.worldCenterMm.y + sel.size.height * 0.35), mm(sel.worldCenterMm.z), 52);
-        if (sel && p) tags.push({ id: `sel_${sel.spec.id}`, kind: 'selected', title: sel.spec.label ?? sel.asset.nameZh, subtitle: `${sel.size.width}×${sel.size.depth}×${sel.size.height}`, ...p });
+        const segCount = Number(sel?.spec.params?.eeveeStripSegmentCount ?? 1);
+        const totalLenMm = Number(sel?.spec.params?.eeveeStripLengthMm ?? 0);
+        const selSub =
+          sel && sel.asset.id === 'light_strip_bar' && totalLenMm > 0
+            ? segCount > 1
+              ? `${Math.round(totalLenMm)}mm · ${segCount}段`
+              : `${Math.round(totalLenMm)}mm`
+            : sel
+              ? `${sel.size.width}×${sel.size.depth}×${sel.size.height}`
+              : '';
+        if (sel && p) tags.push({ id: `sel_${sel.spec.id}`, kind: 'selected', title: sel.spec.label ?? sel.asset.nameZh, subtitle: selSub, ...p });
       }
 
       tags.sort((a, b) => a.labelX - b.labelX);
@@ -2517,7 +2553,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     if (!prev || !fx || !built) return;
     if (embedHero && smoothedHeroProgressRef.current < 0.72) return;
 
-    const pulseTargets: Array<{ obj: THREE.Object3D; color: number }> = [];
+    const pulseTargets: Array<{ obj: SceneInteractionHostTarget; color: number }> = [];
+    for (const strip of smartState.lightStrips) {
+      if (!strip.itemId) continue;
+      const oldStrip = prev.lightStrips.find((s) => s.id === strip.id);
+      if (oldStrip && oldStrip.on !== strip.on) {
+        const host = collectItemHostTargets(built, strip.itemId);
+        if (host) pulseTargets.push({ obj: host, color: 0xf5c77e });
+      }
+    }
     for (const app of smartState.appliances ?? []) {
       const oldApp = prev.appliances?.find((a) => a.id === app.id);
       if (oldApp && (oldApp.on !== app.on || oldApp.mode !== app.mode)) {
@@ -2593,11 +2637,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const built = builtRef.current;
     if (!fx || !built) return;
 
-    let targetObj: THREE.Object3D | null = null;
+    let targetObj: SceneInteractionHostTarget = null;
     let accentColor = 0x38d9ff;
     if (selectedItemId) {
       const entry = built.itemGroups.get(selectedItemId);
-      targetObj = entry?.group ?? null;
+      targetObj = collectItemHostTargets(built, selectedItemId);
       if (entry) {
         const spec = entry.resolved.asset.poweredFx ?? getPoweredFxSpec(entry.resolved.asset.id);
         accentColor = spec?.accentColor ?? 0x38d9ff;

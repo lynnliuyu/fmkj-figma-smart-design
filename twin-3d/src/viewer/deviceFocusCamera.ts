@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mm } from '../core/geometryUtils';
 import { facingToRotationY, getPolygonCentroid } from '../core/placementSolver';
 import type { CompiledFloorPlan, MountType, ResolvedItem, Vec2Mm } from '../core/types';
+import { getLightStripEntityIdForSpec, groupLightStripItems } from '../eevee/polylineStripCompiler';
 import { findNearestWallMountPose, type NearestWallMountPose } from '../smart/roomContourClamp';
 import { clipRayToWallsMm, prepareWallBoxes } from '../smart/visibilityGeometry';
 
@@ -24,6 +25,8 @@ export interface FocusTargetMm {
   wallFocusMode?: WallFocusMode;
   /** 沿选中正面斜角方向到对面/侧方实墙的净空距离 (mm)，防止小房间内穿墙遮挡 */
   wallClearanceMm?: number;
+  /** 多段折线灯带水平最大跨度 (mm)，用于自适应拉远以完整收纳 L/U 型全段 */
+  spanMm?: number;
 }
 
 export interface DeviceFocusPose {
@@ -90,6 +93,22 @@ export function buildItemFocusTargetMm(
   item: ResolvedItem,
   compiled: CompiledFloorPlan
 ): FocusTargetMm {
+  // 多段折线灯带聚焦至整条灯带全段联合包围中心，点击任意一段都能完整构图
+  if (item.asset.id === 'light_strip_bar') {
+    const stripId = getLightStripEntityIdForSpec(item.spec);
+    const group = groupLightStripItems(compiled.resolvedItems).find((g) => g.stripId === stripId);
+    if (group && group.items.length > 1) {
+      return {
+        x: group.boundsCenterMm.x,
+        y: group.boundsCenterMm.y,
+        z: group.boundsCenterMm.z,
+        closeUp: true,
+        rotationRad: group.primaryItem.rotationRad,
+        spanMm: group.spanMm,
+      };
+    }
+  }
+
   const base: FocusTargetMm = {
     x: item.worldCenterMm.x,
     y: item.worldCenterMm.y,
@@ -234,6 +253,18 @@ export function computeDeviceFocusPose(focusPointMm: FocusTargetMm): DeviceFocus
         durationMs: 1180,
       };
     }
+  }
+
+  if (focusPointMm.closeUp && focusPointMm.spanMm && focusPointMm.spanMm > 1400) {
+    const spanM = mm(focusPointMm.spanMm);
+    const horizM = Math.max(2.95, spanM * 1.34);
+    const elevM = Math.max(2.6, horizM * 0.92);
+    return {
+      pos: new THREE.Vector3(tx + horizM * 0.68, ty + elevM, tz + horizM * 0.73),
+      target,
+      fov: 36,
+      durationMs: 1180,
+    };
   }
 
   if (focusPointMm.closeUp) {
