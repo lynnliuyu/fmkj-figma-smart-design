@@ -329,6 +329,8 @@ export const App: React.FC = () => {
     if (!ids.length) return;
     const firstMeta = snapshot.eeveePointMetaByPointId[ids[0]];
     if (!firstMeta) return;
+    // 抽屉下发点位高亮时互斥关闭 3D 特写窗，确保右下角始终仅渲染 1 张点位卡片
+    setShowcaseSource(null);
     const found = firstMeta.itemId ? snapshot.compiled.resolvedItems.find((i) => i.spec.id === firstMeta.itemId) : undefined;
     if (found) {
       const matchedCam = found.asset.id === 'smart_camera' ? snapshot.smartState.security.cameras.find((c) => c.itemId === found.spec.id) : undefined;
@@ -943,8 +945,8 @@ export const App: React.FC = () => {
           onToggleMepHighlight={() => setMepHighlight((v) => !v)}
           showWifiCoverage={wifiCoverageVisible}
           onToggleWifiCoverage={() => engine.setWifiCoverageVisible(!wifiCoverageVisible)}
-          selectedItem={selectedItem}
-          selectedSmartDevice={selectedSmartDevice}
+          selectedItem={showcaseSnapshot ? null : selectedItem}
+          selectedSmartDevice={showcaseSnapshot ? null : selectedSmartDevice}
           selectedItemColor={selectedItem ? (itemColorOverrides[selectedItem.spec.id] ?? null) : null}
           onChangeItemColor={handleChangeItemColor}
           onClearSelection={() => {
@@ -1009,6 +1011,12 @@ export const App: React.FC = () => {
       {showcaseSnapshot && (
         <DeviceShowcaseModal
           snapshot={showcaseSnapshot}
+          eeveePoint={selectedEeveePoint}
+          onOpenQuoteItem={
+            !isReadOnlyShare && effectiveEmbedMode === 'design'
+              ? (meta) => engine.notifyOpenQuoteItem(meta)
+              : undefined
+          }
           onToggleDevice={handleToggleShowcaseDevice}
           onClose={handleCloseShowcase}
         />

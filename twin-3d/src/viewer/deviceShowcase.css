@@ -390,6 +390,62 @@
   );
 }
 
+.dsm-eevee-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 246, 232, 0.11);
+}
+
+.dsm-eevee-meta-items {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsm-eevee-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 10.5px;
+  color: rgba(244, 239, 232, 0.68);
+  white-space: nowrap;
+}
+
+.dsm-eevee-pill strong {
+  font-size: 11px;
+  font-weight: 600;
+  color: #f6e7c8;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsm-eevee-quote-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(223, 194, 147, 0.34);
+  background: rgba(223, 194, 147, 0.12);
+  color: #f6e7c8;
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.dsm-eevee-quote-btn:hover {
+  background: rgba(223, 194, 147, 0.24);
+  border-color: rgba(240, 216, 176, 0.54);
+}
+
 .dsm-actions {
   display: flex;
   align-items: center;
