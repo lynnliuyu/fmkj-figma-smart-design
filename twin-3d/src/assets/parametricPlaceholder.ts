@@ -209,14 +209,14 @@ export function buildBedFallback(ctx: AssetBuildContext, kind: 'double' | 'singl
 
   addFourLegs(g, w, d, legH, 36, 95, ctx.materials, { zOrigin: 'back', role: 'woodWalnut', round: true });
   hlp.box(w, frameH, d, 0, legH + frameH * 0.5, d * 0.5, 'bedFrame');
-  hlp.box(w, h - legH, hbD, 0, legH + (h - legH) * 0.5, hbD * 0.5, 'bedFrame');
-  hlp.box(w - 50, mattH, sleepD - 30, 0, legH + frameH + mattH * 0.5, hbD + sleepD * 0.5, 'bedLinens');
-  hlp.box(w - 40, 34, sleepD * 0.58, 0, legH + frameH + mattH + 17, d - sleepD * 0.29 - 15, throwRole);
+  hlp.box(w, h - legH, hbD, 0, legH + (h - legH) * 0.5, hbD * 0.5, 'bedFrame', { radiusMm: 45 });
+  hlp.box(w - 50, mattH, sleepD - 30, 0, legH + frameH + mattH * 0.5, hbD + sleepD * 0.5, 'bedLinens', { radiusMm: 42 });
+  hlp.box(w - 40, 34, sleepD * 0.58, 0, legH + frameH + mattH + 17, d - sleepD * 0.29 - 15, throwRole, { radiusMm: 14 });
   const pillows = kind === 'double' ? 2 : 1;
   const pw = kind === 'double' ? Math.min(640, (w - 220) * 0.46) : Math.min(680, w - 260);
   for (let i = 0; i < pillows; i++) {
     const px = pillows === 1 ? 0 : (i === 0 ? -1 : 1) * (pw * 0.54);
-    hlp.box(pw, 120, 340, px, legH + frameH + mattH + 60, hbD + 210, 'sofaPillow');
+    hlp.box(pw, 120, 340, px, legH + frameH + mattH + 60, hbD + 210, 'sofaPillow', { radiusMm: 54 }).rotation.x = 0.12;
   }
   hlp.led(w - 140, 0, h - 18, 22, 'up', 'bed_headboard', { channelWidthMm: 16, channelDepthMm: 9 });
   hlp.led(Math.max(320, h - legH - 120), -w * 0.5 + 28, legH + (h - legH) * 0.5, 22, 'front', 'bed_headboard', { vertical: true });
@@ -331,6 +331,7 @@ export function buildCabinetFallback(
   opts: {
     pivotZ?: 'back' | 'center';
     bodyRole?: WhiteMaterialRole;
+    front?: 'wardrobe' | 'drawers' | 'shelves';
     topRole?: WhiteMaterialRole;
     kickH?: number;
     lCorner?: boolean;
@@ -360,11 +361,21 @@ export function buildCabinetFallback(
     const armD = Math.min(600, Math.min(w, d) * 0.48);
     const wingSide = ctx.params?.wingSide === 'left' ? -1 : 1;
     hlp.box(w, kickH, armD - 20, 0, kickH * 0.5, armD * 0.5, 'plinth');
-    const mainBody = hlp.box(w, h - kickH, armD, 0, kickH + (h - kickH) * 0.5, armD * 0.5, bodyRole);
+    const mainBody = hlp.box(w, h - kickH, armD - 18, 0, kickH + (h - kickH) * 0.5, (armD - 18) * 0.5, bodyRole);
     const wingD = Math.max(200, d - armD);
     const wingX = wingSide * (w * 0.5 - armD * 0.5);
     hlp.box(armD - 20, kickH, wingD, wingX, kickH * 0.5, armD + wingD * 0.5, 'plinth');
-    const wingBody = hlp.box(armD, h - kickH, wingD, wingX, kickH + (h - kickH) * 0.5, armD + wingD * 0.5, bodyRole);
+    const wingBody = hlp.box(armD - 18, h - kickH, wingD, wingX + wingSide * 9, kickH + (h - kickH) * 0.5, armD + wingD * 0.5, bodyRole);
+    const faceW = w - armD;
+    for (const wing of [false, true]) {
+      const span = wing ? wingD : faceW, count = Math.max(1, Math.round(span / 480));
+      const pitch = span / count;
+      for (let i = 0; i < count; i++) {
+        const x = wing ? wingX - wingSide * (armD / 2 - 9) : -wingSide * armD / 2 + pitch * (i - (count - 1) / 2);
+        const z = wing ? armD + (i + 0.5) * pitch : armD - 9;
+        hlp.box(wing ? 18 : pitch - 4, bodyH - 6, wing ? pitch - 4 : 18, x, kickH + bodyH / 2, z, bodyRole, { radiusMm: 3 });
+      }
+    }
     if (isShowcase) {
       mainBody.userData.isShowcaseFrame = true;
       wingBody.userData.isShowcaseFrame = true;
@@ -373,7 +384,26 @@ export function buildCabinetFallback(
     if (kickH > 0) {
       hlp.box(w - 32, kickH, Math.max(20, d - 28), 0, kickH * 0.5, zCenter, 'plinth');
     }
-    const bodyMesh = hlp.box(w, bodyH, d, 0, kickH + bodyH * 0.5, zCenter, bodyRole);
+    const inset = opts.front === 'shelves' ? d - 16 : opts.front ? 18 : 0;
+    const front = zCenter + d / 2;
+    const bodyMesh = hlp.box(w, bodyH, d - inset, 0, kickH + bodyH * 0.5, zCenter - inset / 2, bodyRole);
+    if (opts.front === 'shelves') {
+      for (const x of [-1, 1]) hlp.box(18, bodyH, inset, x * (w / 2 - 9), kickH + bodyH / 2, front - inset / 2, bodyRole);
+      for (let i = 0; i <= 5; i++) hlp.box(w - 36, 20, inset, 0, kickH + 10 + i * (bodyH - 20) / 5, front - inset / 2, bodyRole);
+    } else if (opts.front === 'drawers') {
+      for (const dy of [0.25, 0.75]) {
+        const y = kickH + dy * bodyH;
+        hlp.box(w - 10, bodyH / 2 - 6, inset, 0, y, front - inset / 2, bodyRole, { radiusMm: 7 });
+        hlp.box(w * 0.25, 8, 7, 0, y + bodyH * 0.14, front, 'lightingMetal', { radiusMm: 3, edges: false });
+      }
+    } else if (opts.front === 'wardrobe') {
+      const count = Math.max(2, Math.round(w / 500)), pitch = w / count;
+      for (let i = 0; i < count; i++) {
+        const x = (i - (count - 1) / 2) * pitch;
+        hlp.box(pitch - 4, bodyH - 6, inset, x, kickH + bodyH / 2, front - inset / 2, bodyRole, { radiusMm: 3 });
+        hlp.box(8, bodyH * 0.38, 6, x + (i % 2 ? -1 : 1) * (pitch / 2 - 17), kickH + bodyH * 0.42, front, 'lightingMetal', { edges: false });
+      }
+    }
     if (isShowcase) {
       bodyMesh.userData.isShowcaseFrame = true;
     }
@@ -434,7 +464,6 @@ export function buildApplianceFallback(
     | 'toilet_standard'
     | 'shower_set'
     | 'floor_lamp'
-    | 'pendant_light'
     | 'ac_wall_indoor'
     | 'smart_camera'
     | 'wall_boiler'
@@ -483,13 +512,6 @@ export function buildApplianceFallback(
       hlp.cyl(r * 0.65, r * 0.7, 26, 0, 13, 0, 'lightingMetal', { segs: 12 });
       hlp.cyl(12, 12, h - 260, 0, (h - 260) * 0.5 + 26, 0, 'lightingMetal');
       hlp.cyl(r * 0.62, r * 0.95, 240, 0, h - 120, 0, 'lightingDiffuser', { segs: 14 });
-      return g;
-    }
-    case 'pendant_light': {
-      const r = Math.min(w, d) * 0.5;
-      hlp.cyl(65, 65, 26, 0, -13, 0, 'lightingMetal', { segs: 10 });
-      hlp.cyl(8, 8, Math.max(40, h - 150), 0, -(h - 150) * 0.5 - 26, 0, 'lightingMetal');
-      hlp.cyl(r * 0.35, r, Math.min(140, h * 0.45), 0, -h + Math.min(70, h * 0.225), 0, 'lightingDiffuser', { segs: 14 });
       return g;
     }
     case 'ac_wall_indoor':

@@ -339,14 +339,13 @@ export function createWifiCoverageFxSubsystem(opts: {
       : compiled.spec.walls.map((w) => ({ ax: w.start[0], ay: w.start[1], bx: w.end[0], by: w.end[1] }));
   const defaultCeilingHeightM = mm(compiled.standards.architecture.ceilingHeight);
 
-  const ceilingLedRingGeo = trackGeo(new THREE.RingGeometry(0.085, 0.099, 16));
+  const ceilingLedRingGeo = trackGeo(new THREE.RingGeometry(0.145, 0.155, 64));
   ceilingLedRingGeo.rotateX(Math.PI / 2);
   const hardwareMicroHaloGeo = trackGeo(new THREE.PlaneGeometry(0.28, 0.28));
   hardwareMicroHaloGeo.rotateX(-Math.PI / 2);
   const panelMicroHaloGeo = trackGeo(new THREE.PlaneGeometry(0.22, 0.22));
-  const routerLedBarGeo = trackGeo(new THREE.BoxGeometry(0.19, 0.011, 0.01));
-  const routerAntTipGeo = trackGeo(new THREE.SphereGeometry(0.0105, 8, 6));
-  const panelLedBarGeo = trackGeo(new THREE.BoxGeometry(0.078, 0.009, 0.008));
+  const routerLedBarGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.0014, 0.0006));
+  const panelLedBarGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.0012, 0.0006));
 
   for (const item of compiled.resolvedItems) {
     const isWifi =
@@ -472,32 +471,22 @@ export function createWifiCoverageFxSubsystem(opts: {
     if (deviceKind === 'wifi_ceiling_ap') {
       const maxRadiusM = customCoverageMm ? THREE.MathUtils.clamp(customCoverageMm / 1000, 2.2, 6.2) : 3.6;
       const emitY = -hM - 0.006;
-      addMesh(hwGroup, ceilingLedRingGeo, hardwareLedMat, 9, [0, emitY + 0.002, 0]);
+      addMesh(hwGroup, ceilingLedRingGeo, hardwareLedMat, 9, [0, -hM - 0.0006, 0]).scale.setScalar(Math.min(wM, dM));
       if (hardwareHaloMat) addMesh(hwHaloGroup, hardwareMicroHaloGeo, hardwareHaloMat, 8, [0, emitY - 0.002, 0]);
       scheduleWifiCoverage({ emitterPos: [0, emitY, 0], emitOriginMm: originMm, emitWorldYM: deviceWorldY + emitY, fieldFloorOffsetM: 0.02, maxRadiusM, minRadiusM: 0.28, fanHalfAngleRad: null, ringThicknessM: 0.024, capDropM: 1.02 });
     } else if (deviceKind === 'wifi_ac_router') {
       const maxRadiusM = customCoverageMm ? THREE.MathUtils.clamp(customCoverageMm / 1000, 2.1, 6.0) : 3.45;
-      const bodyH = hM * 0.44;
-      const bodyCenterY = -hM * 0.22;
-      const antCenterY = bodyCenterY + bodyH * 0.5 + hM * 0.34;
-      const antCenterZ = dM * 0.22;
+      const antCenterY = hM * 0.5;
+      const antCenterZ = dM * 0.18;
       const emitOriginMm: Vec2Mm = [originMm[0] + Math.sin(item.rotationRad) * antCenterZ * 1000, originMm[1] + Math.cos(item.rotationRad) * antCenterZ * 1000];
-      addMesh(hwGroup, routerLedBarGeo, hardwareLedMat, 9, [0, bodyCenterY + bodyH * 0.14, dM + 0.004]);
-      for (const [ax, ay, az] of [
-        [-wM * 0.39, bodyCenterY + bodyH * 0.5 + hM * 0.62, dM * 0.24],
-        [-wM * 0.15, bodyCenterY + bodyH * 0.5 + hM * 0.54, dM * 0.2],
-        [wM * 0.15, bodyCenterY + bodyH * 0.5 + hM * 0.54, dM * 0.2],
-        [wM * 0.39, bodyCenterY + bodyH * 0.5 + hM * 0.62, dM * 0.24],
-      ] as Array<[number, number, number]>) {
-        addMesh(hwGroup, routerAntTipGeo, hardwareLedMat, 9, [ax, ay + 0.004, az]);
-      }
-      if (hardwareHaloMat) addMesh(hwHaloGroup, hardwareMicroHaloGeo, hardwareHaloMat, 8, [0, bodyCenterY - bodyH * 0.5, dM * 0.5]);
+      addMesh(hwGroup, routerLedBarGeo, hardwareLedMat, 9, [0, -hM * 0.333, dM + 0.0006]).scale.x = wM;
+      if (hardwareHaloMat) addMesh(hwHaloGroup, hardwareMicroHaloGeo, hardwareHaloMat, 8, [0, -hM * 0.5, dM * 0.5]);
       scheduleWifiCoverage({ emitterPos: [0, antCenterY, antCenterZ], emitOriginMm, emitWorldYM: deviceWorldY + antCenterY, fieldFloorOffsetM: 0.025, maxRadiusM, minRadiusM: 0.24, fanHalfAngleRad: null, ringThicknessM: 0.022 });
     } else {
       const maxRadiusM = customCoverageMm ? THREE.MathUtils.clamp(customCoverageMm / 1000, 1.8, 4.8) : 2.85;
       const emitZ = dM + 0.008;
       const emitOriginMm: Vec2Mm = [originMm[0] + Math.sin(item.rotationRad) * emitZ * 1000, originMm[1] + Math.cos(item.rotationRad) * emitZ * 1000];
-      addMesh(hwGroup, panelLedBarGeo, hardwareLedMat, 9, [0, hM * 0.32, dM + 0.003]);
+      addMesh(hwGroup, panelLedBarGeo, hardwareLedMat, 9, [0, hM * 0.28, dM * 0.99 + 0.0006]).scale.x = wM;
       if (hardwareHaloMat) addMesh(hwHaloGroup, panelMicroHaloGeo, hardwareHaloMat, 8, [0, 0, dM + 0.005]);
       scheduleWifiCoverage({ emitterPos: [0, 0, emitZ], emitOriginMm, emitWorldYM: deviceWorldY, fieldFloorOffsetM: 0.015, maxRadiusM, minRadiusM: 0.2, fanHalfAngleRad: THREE.MathUtils.degToRad(70), ringThicknessM: 0.02, useArcTipTex: true });
     }
@@ -521,15 +510,15 @@ export function createWifiCoverageFxSubsystem(opts: {
     hardwareHaloGroup.visible = showWifiField && wifiRigs.length > 0;
     if (wifiRigs.length === 0) return;
 
-    const primaryHex = isLightBg ? 0x0284c7 : 0x38bdf8;
-    const fieldHex = isLightBg ? 0x0ea5e9 : 0x22d3ee;
+    const primaryHex = isLightBg ? 0x598395 : 0xacd4de;
+    const fieldHex = isLightBg ? 0x719cab : 0x96becb;
     const peakArcOpacity = isLightBg ? 0.54 : 0.62;
     const baseFieldOpacity = isLightBg ? 0.15 : 0.2;
 
     for (let phaseIdx = 0; phaseIdx < 2; phaseIdx++) {
       const ledPulse = 0.5 + 0.5 * Math.sin(elapsedSec * 2.5 + phaseIdx * 1.65);
       const ledMat = sharedWifiLedMats[phaseIdx];
-      ledMat.color.setHex(showWifiField ? primaryHex : 0x38bdf8);
+      ledMat.color.setHex(showWifiField ? primaryHex : 0xa8c6c9);
       ledMat.opacity = showWifiField ? 0.92 + 0.08 * ledPulse : (isLightBg ? 0.62 : 0.78) + 0.16 * ledPulse;
       if (sharedWifiHaloMats && showWifiField) {
         const haloMat = sharedWifiHaloMats[phaseIdx];

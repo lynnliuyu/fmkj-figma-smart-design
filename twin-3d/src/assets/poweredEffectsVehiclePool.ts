@@ -18,18 +18,15 @@ import {
   createRubyTaillightSweepShaderMaterial,
   createWelcomePuddleShaderMaterial,
 } from '../smart/evCableBuilder3D';
-import { createLaserGuideLineShaderMaterial } from '../smart/vehicleFxShaders';
+import { makeOpticalMaterial } from './poweredEffectsOptics';
 import type { ModelLocalBounds } from './poweredEffectsLifecycle';
 import {
   createLaserStreamShaderMaterial,
-  createMicroStardustShaderMaterial,
   createPoolCausticsShaderMaterial,
   OPTICAL_PALETTES,
 } from './poweredFxShaders';
 
 type Vec3Tuple = [number, number, number];
-type StardustDef = { pos: Vec3Tuple; phase: number; size: number; param: Vec3Tuple };
-
 export interface VehiclePoolFxBuildHelpers {
   activeGroup: THREE.Group;
   b: ModelLocalBounds;
@@ -62,12 +59,6 @@ export interface VehiclePoolFxBuildHelpers {
     matOpts: Parameters<typeof createLaserStreamShaderMaterial>[0],
     renderOrder: number
   ) => THREE.ShaderMaterial;
-  addStardust: (
-    parent: THREE.Object3D,
-    pts: StardustDef[],
-    matOpts: Parameters<typeof createMicroStardustShaderMaterial>[0],
-    renderOrder: number
-  ) => THREE.ShaderMaterial;
 }
 
 export interface VehiclePoolSlotAnimator {
@@ -91,23 +82,6 @@ function resolveCarModelNode(bounceTarget?: THREE.Object3D): THREE.Object3D | nu
     return bounceTarget;
   }
   return bounceTarget.children[0] ?? null;
-}
-
-function buildFlatStripGeo(lengthM: number, widthM: number): THREE.BufferGeometry {
-  const hw = widthM * 0.5;
-  const hl = lengthM * 0.5;
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute(
-    'position',
-    new THREE.BufferAttribute(
-      new Float32Array([-hw, 0, -hl, hw, 0, -hl, -hw, 0, hl, hw, 0, hl]),
-      3
-    )
-  );
-  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 1, 0, 1, 1]), 2));
-  geo.setIndex([0, 1, 2, 1, 3, 2]);
-  geo.computeBoundingSphere();
-  return geo;
 }
 
 /**
@@ -253,7 +227,7 @@ export function buildEvVehicleActiveFx(h: VehiclePoolFxBuildHelpers): VehiclePoo
       welcomeSweepAge = 0;
     },
     onActiveChange(next) {
-      if (next) welcomeSweepAge = 0;
+      welcomeSweepAge = next ? 0 : -1;
     },
     update(elapsed, _active, mode, dtSec, powerLevel, clickResponse) {
       let sweepBoost = 0;
@@ -326,132 +300,35 @@ export function buildEvVehicleActiveFx(h: VehiclePoolFxBuildHelpers): VehiclePoo
 
 /**
  * 14. 智能车库卷帘门 (`garage_door`)：
- * - 选停底光 + 点击/启动触发 6 段卷帘门平顺垂直升降 + 顶部导轨安全激光束 + 地坪泊车双导引线
+ * - 选停底光 + 点击/启动触发 6 段卷帘门平顺垂直升降 + 导轨红外微光与地坪洗光
  */
 export function buildGarageDoorActiveFx(h: VehiclePoolFxBuildHelpers): VehiclePoolSlotAnimator {
-  const { activeGroup, b, bounceTarget, addMesh, addRibbon, addStardust } = h;
-  const { eco, cool, warm } = OPTICAL_PALETTES;
-
-  // 1) 顶部导轨红外安全光束（沿门头横梁下沿）
-  const beamY = b.maxY - 0.12;
-  const topSafetyMat = addRibbon(
-    activeGroup,
-    [
-      new THREE.Vector3(-b.w * 0.46, beamY, b.maxZ * 0.35),
-      new THREE.Vector3(0, beamY, b.maxZ * 0.42),
-      new THREE.Vector3(b.w * 0.46, beamY, b.maxZ * 0.35),
-    ],
-    0.032,
-    30,
-    {
-      coreColor: eco.core,
-      haloColor: eco.halo,
-      opacity: 0,
-      speed: 1.25,
-      pulseFreq: 2.0,
-      corePower: 6.4,
-      haloFalloff: 4.4,
-      baseVisibility: 0.56,
-      intensity: 1.72,
-    },
-    22
-  );
-
-  // 2) 底部光电防夹安全光幕（跨门洞下沿 0.16m 高）
-  const lowSafetyMat = addRibbon(
-    activeGroup,
-    [
-      new THREE.Vector3(-b.w * 0.45, b.minY + 0.16, 0.02),
-      new THREE.Vector3(0, b.minY + 0.16, 0.04),
-      new THREE.Vector3(b.w * 0.45, b.minY + 0.16, 0.02),
-    ],
-    0.018,
-    24,
-    {
-      coreColor: warm.core,
-      haloColor: warm.halo,
-      opacity: 0,
-      speed: 0.9,
-      pulseFreq: 1.5,
-      corePower: 7.0,
-      haloFalloff: 5.0,
-      baseVisibility: 0.45,
-      intensity: 1.5,
-    },
-    21
-  );
-
-  // 3) 地坪激光泊车导引双线（引导车辆安全进出）
-  const guideMat = createLaserGuideLineShaderMaterial({
-    coreColor: eco.core,
-    haloColor: eco.halo,
-    direction: 1.0,
-    intensity: 0,
-  });
-  for (const sx of [-1, 1] as const) {
-    addMesh(
-      activeGroup,
-      buildFlatStripGeo(1.75, 0.068),
-      guideMat,
-      19,
-      [sx * b.w * 0.34, b.minY + 0.02, 0.62],
-      sx < 0 ? 'fx_garage_guide_l' : 'fx_garage_guide_r'
-    );
+  const { activeGroup, b, bounceTarget, addPlane } = h;
+  const beam = makeOpticalMaterial('infrared_barrier', `
+    float lens=exp(-abs(p.y)*5.-(1.-abs(p.x))*96.);
+    float thread=line(p.y,.037)*.42+.13*exp(-abs(p.y)*7.);
+    emit(vec3(1.,.52,.34),thread*(.9+.1*sin(uTime*1.6))+lens);
+  `);
+  const guide = makeOpticalMaterial('garage_wash', `
+    float pool=exp(-5.*p.x*p.x)*(1.-smoothstep(.18,1.,abs(p.y)));
+    emit(vec3(.97,.81,.63),pool*(.25+.04*sin(3.*p.y-uTime)));
+  `);
+  for(const top of [true,false]){
+    const y=top?b.maxY-.135:b.minY+.155;
+    addPlane(activeGroup,b.w*.944,.061,beam,21,[0,y,b.maxZ+.002],{name:top?'fx_garage_header':'fx_garage_sill'});
+    addPlane(activeGroup,.42,1.6,guide,19,[(top?-1:1)*b.w*.38,b.minY+.007,.37],
+      {flat:true,name:top?'fx_garage_guide_l':'fx_garage_guide_r'});
   }
-
-  // 4) 门头左右导轨光电传感器微光点
-  const sensorDotMat = addStardust(
-    activeGroup,
-    [
-      { pos: [-b.w * 0.45, beamY, 0.04], phase: 0, size: 15, param: [0, 0, 0] },
-      { pos: [b.w * 0.45, beamY, 0.04], phase: 0.5, size: 15, param: [0, 0, 0] },
-    ],
-    { coreColor: cool.core, haloColor: cool.halo, opacity: 0, sizeScale: 24, speed: 1.1, flowMode: 0, intensity: 1.58 },
-    23
-  );
-
-  let currentOpenFrac = 0;
-  let clickMotionPulse = 0;
-
+  const model = bounceTarget?.children[0] ?? bounceTarget;
+  const pivot=(model?.userData.garagePivot as THREE.Object3D | undefined) ?? model?.getObjectByName('garage_door_asset_pivot');
   return {
-    alwaysTick: true,
-    onTriggerClick() {
-      clickMotionPulse = 1.0;
-    },
-    update(elapsed, active, _mode, dtSec, powerLevel, clickResponse) {
-      if (clickMotionPulse > 0) {
-        clickMotionPulse = Math.max(0, clickMotionPulse - dtSec * 1.15);
-      }
-      // 运行态将 6 段卷帘门平顺升至 82% 露顶采光（既展露净空又清晰可见卷帘结构），待机顺滑闭合归零
-      const targetOpen = active
-        ? 0.82 * powerLevel
-        : Math.max(0, 0.24 * Math.sin(clickMotionPulse * Math.PI));
-      const stepAlpha = Math.min(1, dtSec * 6.5);
-      currentOpenFrac += (targetOpen - currentOpenFrac) * stepAlpha;
-      if (Math.abs(targetOpen - currentOpenFrac) < 0.002) {
-        currentOpenFrac = targetOpen;
-      }
-
-      const modelRoot = bounceTarget?.children[0] ?? bounceTarget;
-      const garagePivot =
-        (modelRoot?.userData?.garagePivot as THREE.Object3D | undefined) ??
-        modelRoot?.getObjectByName('garage_door_asset_pivot');
-      if (garagePivot) {
-        applyGarageDoorOpenFraction(garagePivot, currentOpenFrac);
-      }
-
-      const env = Math.max(powerLevel, clickResponse * 0.85, clickMotionPulse * 0.7);
-      const isMoving = Math.abs(targetOpen - currentOpenFrac) > 0.015;
-      topSafetyMat.uniforms.uTime.value = elapsed * (isMoving ? 1.6 : 1.0);
-      topSafetyMat.uniforms.uOpacity.value = Math.min(1, env * (0.88 + clickResponse * 0.22));
-      lowSafetyMat.uniforms.uTime.value = elapsed;
-      lowSafetyMat.uniforms.uOpacity.value = Math.min(1, env * (isMoving ? 0.92 : 0.56));
-      guideMat.uniforms.uTime.value = elapsed;
-      guideMat.uniforms.uIntensity.value = env * (1.1 + clickResponse * 0.45);
-      sensorDotMat.uniforms.uTime.value = elapsed;
-      sensorDotMat.uniforms.uOpacity.value = env * 0.95;
-
-      return env > 0.004 || isMoving;
+    alwaysTick:true,
+    update(elapsed, _active, _mode, _dtSec, power, click){
+      const value=Math.max(power,.28*click);
+      if(pivot)applyGarageDoorOpenFraction(pivot,.82*value);
+      beam.uniforms.uTime.value=guide.uniforms.uTime.value=elapsed;
+      beam.uniforms.uOpacity.value=guide.uniforms.uOpacity.value=value;
+      return value>0;
     },
   };
 }
@@ -562,76 +439,35 @@ export function buildEvChargerActiveFx(h: VehiclePoolFxBuildHelpers): VehiclePoo
 /**
  * 16. 泳池水体与池底灯 (`swimming_pool`)：
  * - 水面微涟漪清漆质感持续灵动
- * - 点击/启动 0.4s 渐亮水下蔚蓝池底光、动态焦散波纹光网与微光水珠星尘
+ * - 点击/启动 0.4s 渐亮水下蔚蓝池底光、动态焦散波纹光网与水面波峰反射
  */
 export function buildSwimmingPoolActiveFx(h: VehiclePoolFxBuildHelpers): VehiclePoolSlotAnimator {
-  const { activeGroup, b, bounceTarget, addPlane, addRibbon, addStardust } = h;
-  const { cool } = OPTICAL_PALETTES;
-
-  const innerW = Math.max(0.4, b.w * 0.84);
-  const innerD = Math.max(0.4, b.d * 0.82);
-  const waterSurfaceY = b.minY + 0.088;
-
-  // 1) GLSL 水下蔚蓝池底焦散光网 + 点击扩散水波纹
-  const causticMat = createPoolCausticsShaderMaterial({
-    coreColor: 0xe0faff,
-    haloColor: 0x16b8f3,
-    opacity: 0,
-    intensity: 1.52,
-    speed: 0.92,
+  const {activeGroup, b, bounceTarget, addPlane}=h;
+  const model=bounceTarget?.children[0] ?? bounceTarget;
+  const poolRig=model?.userData.poolWaterRig as PoolWaterRig | undefined;
+  // Follow the physical water polygon, including the variable-width coping.
+  const water=poolRig?.waterMesh;
+  water?.geometry.computeBoundingBox();
+  const size=water?.geometry.boundingBox?.getSize(new THREE.Vector3());
+  const w=size?.x ?? b.w-.48, d=size?.y ?? b.d-.48;
+  const surface=(water?.position.y ?? .077)+(poolRig?.group.position.y ?? .055);
+  const causticMat=createPoolCausticsShaderMaterial({
+    coreColor:0xd6f1e7,haloColor:0x64babd,opacity:0,intensity:1.06,speed:.58,
   });
-  addPlane(activeGroup, innerW, innerD, causticMat, 19, [0, waterSurfaceY, b.centerZ], {
-    flat: true,
-    name: 'fx_pool_underwater_caustics',
+  causticMat.uniforms.uAspect.value=w/d;
+  addPlane(activeGroup,w,d,causticMat,19,[0,surface-.047,b.centerZ],{
+    flat:true,name:'fx_pool_underwater_caustics',
   });
-
-  // 2) 四周水下暗藏池底灯微光线条（双侧长边柔和蔚蓝水下灯带）
-  const edgeMats: THREE.ShaderMaterial[] = [];
-  for (const sz of [-1, 1] as const) {
-    const zPos = b.centerZ + sz * (innerD * 0.46);
-    edgeMats.push(
-      addRibbon(
-        activeGroup,
-        [
-          new THREE.Vector3(-innerW * 0.46, waterSurfaceY - 0.004, zPos),
-          new THREE.Vector3(0, waterSurfaceY - 0.004, zPos),
-          new THREE.Vector3(innerW * 0.46, waterSurfaceY - 0.004, zPos),
-        ],
-        0.042,
-        28,
-        {
-          coreColor: 0xd8f8ff,
-          haloColor: 0x18b4ee,
-          opacity: 0,
-          speed: 0.45,
-          pulseFreq: 1.4,
-          phase: sz > 0 ? 0.5 : 0,
-          corePower: 5.5,
-          haloFalloff: 3.8,
-          baseVisibility: 0.65,
-          intensity: 1.56,
-        },
-        20
-      )
-    );
-  }
-
-  // 3) 水面上升微光水珠/蔚蓝光斑星尘
-  const glintMat = addStardust(
-    activeGroup,
-    Array.from({ length: 22 }, (_, idx) => {
-      const fx = (((idx * 0.6180339) % 1) - 0.5) * innerW * 0.85;
-      const fz = ((((idx * 0.381966) + 0.21) % 1) - 0.5) * innerD * 0.85;
-      return {
-        pos: [fx, waterSurfaceY + 0.015, b.centerZ + fz] as Vec3Tuple,
-        phase: idx / 22,
-        size: 9 + (idx % 4) * 2.5,
-        param: [0.05, 0.24, idx * 0.7] as Vec3Tuple,
-      };
-    }),
-    { coreColor: cool.core, haloColor: 0x22d3ee, opacity: 0, sizeScale: 16, speed: 0.55, flowMode: 1, intensity: 1.46 },
-    21
-  );
+  const specular=makeOpticalMaterial('pool_reflection',`
+    vec2 q=p*vec2(uAspect,1.);
+    float ridge=sin(q.y*34.+uTime+2.*sin(q.x*12.+uTime*.42));
+    float swell=cos(q.x*18.-q.y*37.+.8*sin(q.y*11.+uTime))+.54*sin(q.y*21.-uTime);
+    float sun=pow(max(0.,.5+.2*(ridge+swell)),16.);
+    float edge=1.-smoothstep(.88,1.,max(abs(p.x),abs(p.y)));
+    emit(vec3(.86,.97,1.),edge*(sun*(.42+.58*fresnel)+.085*fresnel));
+  `,'uniform float uAspect;');
+  specular.uniforms.uAspect={value:w/d};
+  addPlane(activeGroup,w,d,specular,20,[0,surface+.001,b.centerZ],{flat:true,name:'fx_pool_swell'});
 
   let ripplePulseAge = -1;
   const RIPPLE_PULSE_SEC = 0.95;
@@ -642,7 +478,7 @@ export function buildSwimmingPoolActiveFx(h: VehiclePoolFxBuildHelpers): Vehicle
       ripplePulseAge = 0;
     },
     onActiveChange(next) {
-      if (next) ripplePulseAge = 0;
+      ripplePulseAge = next ? 0 : -1;
     },
     update(elapsed, _active, mode, dtSec, powerLevel, clickResponse) {
       let pulseProg = 1;
@@ -666,16 +502,9 @@ export function buildSwimmingPoolActiveFx(h: VehiclePoolFxBuildHelpers): Vehicle
       causticMat.uniforms.uPulseProgress.value = pulseProg;
       causticMat.uniforms.uPulseStrength.value = pulseStr;
 
-      for (const em of edgeMats) {
-        em.uniforms.uTime.value = elapsed * speedMult;
-        em.uniforms.uOpacity.value = Math.min(1, powerLevel * 0.88 + clickResponse * 0.35);
-      }
-      glintMat.uniforms.uTime.value = elapsed * speedMult;
-      glintMat.uniforms.uOpacity.value = powerLevel * 0.78;
+      specular.uniforms.uTime.value=elapsed*speedMult;
+      specular.uniforms.uOpacity.value=env;
 
-      // 同步真实 3D 泳池模型水面清漆波纹贴图与水下蓝光自发光强度
-      const modelRoot = bounceTarget?.children[0] ?? bounceTarget;
-      const poolRig = modelRoot?.userData?.poolWaterRig as PoolWaterRig | undefined;
       if (poolRig) {
         if (poolRig.rippleTex) {
           poolRig.rippleTex.offset.set((elapsed * 0.028 * speedMult) % 1, (elapsed * 0.019 * speedMult) % 1);

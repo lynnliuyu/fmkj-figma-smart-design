@@ -158,41 +158,30 @@ uniform float uSpeed;
 uniform float uPulseProgress;
 uniform float uPulseStrength;
 
-float causticLayer(vec2 uv, float t) {
-  vec2 p = uv * 6.2831853;
-  float a = sin(p.x * 1.35 + t * 0.95 + cos(p.y * 1.15 - t * 0.72) * 0.9);
-  float b = cos(p.y * 1.45 - t * 0.82 + sin(p.x * 1.25 + t * 0.64) * 0.9);
-  float c = sin((p.x + p.y) * 0.95 + t * 0.58);
-  float ridge = 1.0 - min(abs(a + b * 0.55), abs(b - c * 0.55));
-  return pow(clamp(ridge, 0.0, 1.0), 4.2);
+uniform float uAspect;
+
+// The local area change of a refracted grid concentrates light along folds.
+// Two wave scales drift independently in metre-proportional coordinates.
+float focus(vec2 p,float t){
+  vec2 a=p+vec2(sin(p.y*.84+t),cos(p.x*.78-t))*.77;
+  a+=.51*vec2(cos(a.x+a.y*.67+t*.64),sin(a.y-a.x*.48-t*.72));
+  vec2 dx=dFdx(a),dy=dFdy(a);
+  float area=abs(dx.x*dy.y-dx.y*dy.x)/max(1.e-9,abs(dFdx(p).x*dFdy(p).y-dFdx(p).y*dFdy(p).x));
+  return exp(-abs(area-.37)*9.);
 }
 
-void main() {
-  vec2 centered = vUv * 2.0 - 1.0;
-  vec2 edgeDist = 1.0 - abs(centered);
-  float borderFade = smoothstep(0.0, 0.14, min(edgeDist.x, edgeDist.y));
-
-  float t = uTime * uSpeed;
-  float c1 = causticLayer(vUv * 1.65 + vec2(t * 0.04, -t * 0.03), t);
-  float c2 = causticLayer(vUv * 2.25 - vec2(t * 0.032, t * 0.042), t * 1.18 + 1.7);
-  float web = clamp(c1 * 0.72 + c2 * 0.56, 0.0, 1.0);
-
-  // 池壁内沿水下池底灯柔光漫射（四角+四边柔和渐变）
-  float perimeterGlow = smoothstep(0.45, 0.05, min(edgeDist.x, edgeDist.y)) * borderFade * 0.62;
-  float centerPool = exp(-dot(centered, centered) * 1.4) * 0.28;
-
-  // 点击瞬时触发的水面涟漪光圈
-  float r = length(centered);
-  float pT = clamp(uPulseProgress, 0.0, 1.0);
-  float waveR = mix(0.08, 0.96, 1.0 - pow(1.0 - pT, 2.4));
-  float waveBand = exp(-pow((r - waveR) / 0.055, 2.0)) * smoothstep(0.0, 0.08, pT) * pow(1.0 - pT, 1.3) * uPulseStrength;
-
-  float total = (web * 0.88 + perimeterGlow + centerPool) * borderFade + waveBand * 1.25;
-  float coreMix = clamp(web * 0.85 + waveBand * 1.1, 0.0, 1.0);
-  vec3 col = mix(uHaloColor, uCoreColor, coreMix) * (uIntensity * (0.95 + 0.6 * coreMix));
-  float alpha = clamp(total * uOpacity, 0.0, 1.0);
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(col, alpha);
+void main(){
+  vec2 p=(vUv*2.-1.)*vec2(uAspect,1.);
+  float t=uTime*uSpeed;
+  vec2 q=p*9.;
+  float web=.46*focus(q,t)+.23*focus(mat2(1.36,.73,-.73,1.36)*q,-t*1.23);
+  vec2 border=(1.-abs(2.*vUv-1.))*vec2(uAspect,1.);
+  float edge=min(border.x,border.y);
+  float bounce=.27*exp(-4.*edge)*(.77+.23*cos(7.*p.x));
+  float wave=length(p)-1.35*(1.-pow(1.-uPulseProgress,2.));
+  float pulse=exp(-wave*wave*900.)*uPulseStrength*(1.-uPulseProgress);
+  float light=(web+bounce+.48*pulse)*smoothstep(0.,.044,edge);
+  gl_FragColor=vec4(mix(uHaloColor,uCoreColor,web+.25*pulse)*uIntensity,light*uOpacity);
 }`;
 
 export function createPoolCausticsShaderMaterial(
@@ -207,6 +196,7 @@ export function createPoolCausticsShaderMaterial(
       uOpacity: { value: options.opacity ?? 0.82 },
       uIntensity: { value: options.intensity ?? 1.48 },
       uSpeed: { value: options.speed ?? 0.92 },
+      uAspect: { value: 1 },
       uPulseProgress: { value: 1 },
       uPulseStrength: { value: 0 },
     },

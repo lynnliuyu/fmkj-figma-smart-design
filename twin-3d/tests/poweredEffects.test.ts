@@ -172,13 +172,13 @@ describe('Asset-Level Powered Device 5-State FX System (#386 / #415 / #488 Model
 
     expect(seenKinds.has('laser_stream')).toBe(true);
     expect(seenKinds.has('holo_hud_ring')).toBe(true);
-    expect(seenKinds.has('micro_stardust')).toBe(true);
+    expect(seenKinds.has('micro_stardust')).toBe(false);
     expect(seenKinds.has('soft_volumetric_cone')).toBe(true);
     expect(seenKinds.has('screen_luminous')).toBe(true);
     expect(seenKinds.has('wifi_signal_arc')).toBe(true);
     expect(seenKinds.has('camera_fov_scan')).toBe(true);
     expect(seenKinds.has('smart_lock_icon')).toBe(true);
-    expect(seenKinds.has('music_eq_bars')).toBe(true);
+    expect(seenKinds.has('music_eq_bars')).toBe(false);
   });
 
   it('disposes all tracked GLSL ShaderMaterials and BufferGeometries cleanly when rig.dispose() is called', () => {
@@ -580,7 +580,7 @@ describe('Asset-Level Powered Device 5-State FX System (#386 / #415 / #488 Model
     }
   });
 
-  it('enforces real physical semantics per device: pure tunable light colors, camera FOV scan, padlock unlock icon, speaker music EQ, and clutter-free washer/purifier/screens', () => {
+  it('enforces real physical semantics per device: pure tunable light colors, camera FOV scan, padlock unlock icon, speaker acoustic field, and clutter-free washer/purifier/screens', () => {
     // 1. Smart lights: ZERO holo_hud_ring radar/ticks, pure soft_volumetric_cone light beam/aperture/pool with tunable color temperature cycling
     const lightAssetIds = Object.keys(POWERED_ASSET_FX_MAP).filter(
       (id) => id.includes('light') || id.includes('lamp') || id.includes('spotlight') || id.includes('downlight')
@@ -668,18 +668,20 @@ describe('Asset-Level Powered Device 5-State FX System (#386 / #415 / #488 Model
       }
     }
 
-    // 4. Smart speaker: 3D music EQ bars + symmetric soundwave ripples, ZERO floating humidifier stardust
+    // 4. Smart speaker: curved soundwave fronts + a flush volume rim, ZERO floating humidifier stardust
     {
       const spkAsset = getAssetDefinition('smart_speaker')!;
       const rig = createPoweredAssetFxRig(spkAsset, spkAsset.defaultSize, { showcaseContext: true });
       try {
         const activeLayer = rig.root.getObjectByName('fx_active_layer')!;
-        const eqMesh = activeLayer.getObjectByName('fx_speaker_music_eq') as THREE.Mesh;
+        const rimMesh = activeLayer.getObjectByName('fx_speaker_rim') as THREE.Mesh;
         const waveMesh = activeLayer.getObjectByName('fx_speaker_soundwave') as THREE.Mesh;
-        expect(eqMesh).toBeDefined();
+        expect(rimMesh).toBeDefined();
         expect(waveMesh).toBeDefined();
-        expect((eqMesh.material as THREE.ShaderMaterial).userData.fxShaderKind).toBe('music_eq_bars');
-        expect((waveMesh.material as THREE.ShaderMaterial).uniforms.uSweepArc.value).toBe(0);
+        expect((rimMesh.material as THREE.ShaderMaterial).userData.fxShaderKind).toBe('acoustic_rim');
+        expect((waveMesh.material as THREE.ShaderMaterial).userData.fxShaderKind).toBe('acoustic_field');
+        waveMesh.geometry.computeBoundingBox();
+        expect(waveMesh.geometry.boundingBox!.max.z - waveMesh.geometry.boundingBox!.min.z).toBeGreaterThan(0.03);
         const kinds = collectRenderableMaterials(activeLayer)
           .filter((m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial)
           .map((m) => m.userData.fxShaderKind);
@@ -731,7 +733,16 @@ describe('Asset-Level Powered Device 5-State FX System (#386 / #415 / #488 Model
           (m): m is THREE.ShaderMaterial =>
             m instanceof THREE.ShaderMaterial && m.userData.fxShaderKind === 'holo_hud_ring'
         );
-        expect(ringMats.length).toBeGreaterThanOrEqual(1);
+        if (cleanId === 'air_purifier') expect(ringMats.length).toBeGreaterThanOrEqual(1);
+        else {
+          expect(ringMats).toHaveLength(0);
+          const kinds = collectRenderableMaterials(activeLayer)
+            .filter((m) => m instanceof THREE.ShaderMaterial)
+            .map((m) => m.userData.fxShaderKind);
+          expect(kinds).toEqual(cleanId === 'washer_dryer'
+            ? ['washer_refraction', 'washer_progress']
+            : ['porcelain_nightlight', 'porcelain_bounce']);
+        }
         for (const rm of ringMats) {
           expect(rm.uniforms.uTickCount.value, `${cleanId} should have zero outer ticks`).toBe(0);
         }

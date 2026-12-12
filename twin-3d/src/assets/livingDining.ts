@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp } from '../core/geometryUtils';
+import { clamp, mm } from '../core/geometryUtils';
 import type { AssetBuildContext, AssetDefinition } from '../core/types';
 import {
   buildApplianceFallback,
@@ -23,22 +23,26 @@ function buildIslandDiningCombo(ctx: AssetBuildContext): THREE.Group {
   const cabH = Math.max(120, h - kickH - counterT);
 
   hlp.box(Math.max(120, islandW - 55), kickH, Math.max(120, d - 70), islandCenterX + 10, kickH * 0.5, 0, 'furnitureAccent', { subtleEdges: true, exact: true });
-  hlp.box(islandW, cabH, d - 16, islandCenterX, kickH + cabH * 0.5, 0, 'furniture', { exact: true });
+  hlp.box(islandW, cabH - sinkH, d - 16, islandCenterX, kickH + (cabH - sinkH) * 0.5, 0, 'cabinetKitchen', { exact: true });
+  for (const sx of [-1, 1]) {
+    hlp.box(18, sinkH, d - 16, islandCenterX + sx * (islandW * 0.5 - 9), h - counterT - sinkH * 0.5, 0, 'cabinetKitchen', { exact: true });
+  }
   const doorW = (islandW - 14) * 0.5;
   for (const sz of [-1, 1] as const) {
     for (const sx of [-1, 1] as const) {
-      hlp.box(doorW, Math.max(60, cabH - 12), 8, islandCenterX + sx * (doorW * 0.5 + 2), kickH + cabH * 0.5, sz * (d * 0.5 - 4), 'furniture', { subtleEdges: true, exact: true });
+      hlp.box(doorW, Math.max(60, cabH - 12), 8, islandCenterX + sx * (doorW * 0.5 + 2), kickH + cabH * 0.5, sz * (d * 0.5 - 4), 'cabinetKitchen', { radiusMm: 3, subtleEdges: true, exact: true });
     }
   }
   const sideStripW = (islandW - sinkW) * 0.5, frontStripD = (d - sinkD) * 0.5, counterY = h - counterT * 0.5;
-  for (const sx of [-1, 1] as const) hlp.box(sideStripW, counterT, d, islandCenterX + sx * (sinkW * 0.5 + sideStripW * 0.5), counterY, 0, 'furnitureAccent', { exact: true });
-  for (const sz of [-1, 1] as const) hlp.box(sinkW, counterT, frontStripD, islandCenterX, counterY, sz * (sinkD * 0.5 + frontStripD * 0.5), 'furnitureAccent', { exact: true });
+  for (const sx of [-1, 1] as const) hlp.box(sideStripW, counterT, d, islandCenterX + sx * (sinkW * 0.5 + sideStripW * 0.5), counterY, 0, 'stoneCounter', { exact: true });
+  for (const sz of [-1, 1] as const) hlp.box(sinkW, counterT, frontStripD, islandCenterX, counterY, sz * (sinkD * 0.5 + frontStripD * 0.5), 'stoneCounter', { exact: true });
 
   const sinkWall = 8, basinBottomY = h - sinkH;
   hlp.box(sinkW, sinkWall, sinkD, islandCenterX, basinBottomY + sinkWall * 0.5, 0, 'metal', { subtleEdges: true, exact: true });
   for (const sx of [-1, 1] as const) hlp.box(sinkWall, sinkH - 4, sinkD, islandCenterX + sx * (sinkW * 0.5 - sinkWall * 0.5), h - (sinkH + 4) * 0.5, 0, 'metal', { subtleEdges: true, exact: true });
   for (const sz of [-1, 1] as const) hlp.box(sinkW - 2 * sinkWall, sinkH - 4, sinkWall, islandCenterX, h - (sinkH + 4) * 0.5, sz * (sinkD * 0.5 - sinkWall * 0.5), 'metal', { subtleEdges: true, exact: true });
 
+  hlp.cyl(27, 27, 4, islandCenterX, basinBottomY + sinkWall + 2, sinkD * 0.16, 'applianceGunmetal', { edges: false });
   const tapDeckH = clamp(sinkH * 0.25, 24, 38), tapDeckY = basinBottomY + sinkWall + tapDeckH, tapZ = -sinkD * 0.5 + 34;
   hlp.box(clamp(sinkW * 0.4, 80, 140), tapDeckH, 48, islandCenterX, basinBottomY + sinkWall + tapDeckH * 0.5, tapZ, 'furnitureAccent', { subtleEdges: true, exact: true });
   const tapTopY = h - 2, stemH = Math.max(40, tapTopY - tapDeckY - 12), spoutReach = clamp(sinkD * 0.34, 65, 115);
@@ -50,7 +54,7 @@ function buildIslandDiningCombo(ctx: AssetBuildContext): THREE.Group {
   const legSlabW = clamp(diningW * 0.05, 50, 90), legSlabD = Math.max(120, d * 0.78);
   const legX = w * 0.5 - clamp(diningW * 0.09, 90, 180), beamSpan = Math.max(80, legX - (-w * 0.5 + islandW));
   const glideH = 12, legPanelH = Math.max(100, tableH - slabT - glideH);
-  hlp.box(diningW + 4, slabT, d - 40, diningCenterX - 2, tableH - slabT * 0.5, 0, 'woodLight', { exact: true });
+  hlp.box(diningW + 4, slabT, d - 40, diningCenterX - 2, tableH - slabT * 0.5, 0, 'woodLight', { radiusMm: 7, exact: true });
   hlp.box(beamSpan, 28, Math.max(80, legSlabD * 0.5), -w * 0.5 + islandW + beamSpan * 0.5, tableH - slabT - 14, 0, 'metal', { subtleEdges: true, exact: true });
   hlp.box(legSlabW - 12, glideH, legSlabD - 24, legX, glideH * 0.5, 0, 'metal', { subtleEdges: true, exact: true });
   hlp.box(legSlabW, legPanelH, legSlabD, legX, glideH + legPanelH * 0.5, 0, 'furnitureAccent', { exact: true });
@@ -73,7 +77,15 @@ function buildArtworkFrame(ctx: AssetBuildContext): THREE.Group {
     hlp.box(artW, artH, canvasD, 0, 0, backD + canvasD * 0.5, 'furnitureSoft', { subtleEdges: true, exact: true });
     hlp.box(artW * 0.42, artH * 0.54, reliefD, -artW * 0.14, artH * 0.06, backD + canvasD + reliefD * 0.5, 'furnitureAccent', { subtleEdges: true, exact: true });
     const r = Math.min(artW, artH) * 0.18;
-    hlp.cyl(r, r, reliefD, artW * 0.16, -artH * 0.14, backD + canvasD + reliefD * 0.5, 'furniture', { segs: 16, rotX: Math.PI / 2, subtleEdges: true, exact: true });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(mm(r), mm(r), mm(reliefD), 56), ctx.materials.get('lightingMetal'));
+    disc.rotation.x = Math.PI / 2;
+    disc.position.set(mm(artW * 0.16), mm(-artH * 0.14), mm(backD + canvasD + reliefD * 1.5));
+    g.add(disc);
+    for (let i = 0; i < 5; i++) {
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(mm(r * (1.2 + i * 0.16)), mm(r * 0.015), 4, 28, Math.PI), ctx.materials.get('woodWalnut'));
+      arc.position.set(mm(artW * 0.07), mm(artH * 0.06), disc.position.z + mm(reliefD));
+      g.add(arc);
+    }
   } else {
     hlp.box(matOuterW, innerH, matD, 0, 0, matZ, 'furnitureSoft', { subtleEdges: true, exact: true });
   }
@@ -169,21 +181,39 @@ export const LIVING_DINING_ASSETS: AssetDefinition[] = [
       const { width: w, depth: d, height: h } = ctx.size, g = new THREE.Group();
       const hlp = createFallbackHelpers(g, ctx.materials, ctx.showEdges);
       const baseH = h * 0.42, topH = h - baseH, inset = clamp(Math.min(w, d) * 0.012, 10, 24);
-      hlp.box(w, baseH, d, 0, baseH * 0.5, 0, 'furnitureAccent', { subtleEdges: true, exact: true });
-      hlp.box(Math.max(80, w - inset), topH, Math.max(80, d - inset), 0, baseH + topH * 0.5, 0, 'furnitureAccent', { subtleEdges: true, exact: true });
+      hlp.box(w, baseH, d, 0, baseH * 0.5, 0, 'sofaPillow', { radiusMm: 4, subtleEdges: true, exact: true });
+      hlp.box(w - inset, topH, d - inset, 0, baseH + topH * 0.5, 0, 'rugFabric', { radiusMm: 4, subtleEdges: true, exact: true });
+      for (const side of [-1, 1]) {
+        for (const distance of [2.2, 3.1]) {
+          hlp.box(inset * 0.34, 0.4, d - inset * 4, side * (w / 2 - distance * inset), h, 0, 'sofaPillow', { exact: true, edges: false });
+          hlp.box(w - inset * 4, 0.4, inset * 0.34, 0, h + 0.1, side * (d / 2 - distance * inset), 'sofaPillow', { exact: true, edges: false });
+        }
+      }
       return g;
     }, { pivotZ: 'center', ignoreFloorCollision: true }),
   defineAsset('rug_round', '圆形地毯', 'Round Area Rug', 'living',
     [[2000, 2000, 14], [900, 900, 6], [3800, 3800, 30]],
     ['圆形地毯', '地毯', '软装', '客厅', 'round rug'],
-    '24 分段低多边形超薄圆形软装地毯，含微台阶织边层次。',
+    '圆形编织地毯，含双圈嵌线与微台阶织边。',
     (ctx) => {
       const { width: w, depth: d, height: h } = ctx.size, g = new THREE.Group();
-      const hlp = createFallbackHelpers(g, ctx.materials, ctx.showEdges);
-      const rx = w * 0.5, rz = d * 0.5, rBase = Math.min(rx, rz), scaleX = rx / rBase, scaleZ = rz / rBase;
-      const baseH = h * 0.42, topH = h - baseH;
-      hlp.cyl(rBase, rBase, baseH, 0, baseH * 0.5, 0, 'furnitureAccent', { segs: 24, subtleEdges: true, exact: true }).scale.set(scaleX, 1, scaleZ);
-      hlp.cyl(Math.max(40, rBase - 10), Math.max(40, rBase - 6), topH, 0, baseH + topH * 0.5, 0, 'furnitureAccent', { segs: 24, subtleEdges: true, exact: true }).scale.set(scaleX, 1, scaleZ);
+      const r = Math.min(w, d) * 0.5;
+      for (const [radius, y, thickness, role] of [
+        [r, h * 0.25, h * 0.5, 'sofaPillow'],
+        [r * 0.987, h * 0.75, h * 0.5, 'rugFabric'],
+      ] as const) {
+        const layer = new THREE.Mesh(new THREE.CylinderGeometry(mm(radius - 2), mm(radius), mm(thickness), 72), ctx.materials.get(role));
+        layer.position.y = mm(y);
+        layer.receiveShadow = true;
+        g.add(layer);
+      }
+      for (const ratio of [0.91, 0.93]) {
+        const piping = new THREE.Mesh(new THREE.RingGeometry(mm(r * ratio - 5), mm(r * ratio), 72), ctx.materials.get('sofaPillow'));
+        piping.rotation.x = -Math.PI / 2;
+        piping.position.y = mm(h + 0.25);
+        g.add(piping);
+      }
+      g.scale.set(w / (2 * r), 1, d / (2 * r));
       return g;
     }, { pivotZ: 'center', ignoreFloorCollision: true }),
   defineAsset('indoor_planter', '室内景观绿植槽', 'Architectural Indoor Planter', 'decor',

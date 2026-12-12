@@ -3,13 +3,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
-  ArrowLeft,
   Eye,
   Maximize2,
   MousePointerClick,
   Power,
   PowerOff,
-  Sparkles,
   Target,
   Zap,
 } from 'lucide-react';
@@ -19,41 +17,18 @@ import {
   POWERED_FX_CATEGORIES,
   type PoweredAssetFxRig,
 } from '../assets/poweredEffects';
-import { getAssetDefinition } from '../assets/registry';
-import { GLB_ASSET_OVERRIDES, loadNormalizedGlbAsset } from '../core/glbAdapter';
+import { AssetLabGallery } from '../assets/assetLabGallery';
+import { createCooktop, mountLabModel } from '../assets/assetLabModel';
+import { buildLabSlots, showcaseFrame, studioBackdrop, type LabShowcaseSlot, type ShowcaseEntry } from '../assets/assetLabFraming';
 import { createWhiteModelMaterials } from '../core/materials';
-import type { AssetDefinition, PoweredFxCategoryId } from '../core/types';
 import './assetFxLab.css';
 
-interface LabShowcaseSlot {
-  slotId: string;
-  asset: AssetDefinition;
-  categoryId: PoweredFxCategoryId;
-  categoryOrder: number;
-  categoryTitle: string;
-  gridCol: number;
-  gridRow: number;
-  worldX: number;
-  worldZ: number;
-  mountY: number;
-  scaleFactor: number;
-  plinthKind: 'round' | 'wide';
-  focusDistance: number;
-}
-
-const LAB_SHOWCASE_ORDER: Array<{
-  assetId: string;
-  categoryId: PoweredFxCategoryId;
-  mountY: number;
-  scaleFactor?: number;
-  plinthKind?: 'round' | 'wide';
-  focusDistance?: number;
-}> = [
+const LAB_SHOWCASE_ORDER: ShowcaseEntry[] = [
   // Row 0: 暖通与环境家电
   { assetId: 'ac_wall_indoor', categoryId: 'hvac_ac', mountY: 1.35, scaleFactor: 1.15 },
   { assetId: 'air_purifier', categoryId: 'air_purifier', mountY: 0.04, scaleFactor: 1.35 },
   { assetId: 'range_hood', categoryId: 'range_hood', mountY: 1.15, scaleFactor: 1.05 },
-  { assetId: 'washer_dryer', categoryId: 'washer_dryer', mountY: 0.04, scaleFactor: 1.15 },
+  { assetId: 'washer_dryer', categoryId: 'washer_dryer', mountY: 0.06, scaleFactor: 1.15 },
   // Row 1: 厨房影音与遮阳安防
   { assetId: 'fridge_double', categoryId: 'fridge', mountY: 0.04, scaleFactor: 0.78 },
   { assetId: 'tv_wall', categoryId: 'tv_media', mountY: 0.52, scaleFactor: 0.92 },
@@ -63,12 +38,12 @@ const LAB_SHOWCASE_ORDER: Array<{
   { assetId: 'switch_quad', categoryId: 'smart_switch', mountY: 0.78, scaleFactor: 2.6 },
   { assetId: 'smart_panel_10', categoryId: 'smart_panel', mountY: 0.78, scaleFactor: 2.1 },
   { assetId: 'smart_panel_4', categoryId: 'smart_panel', mountY: 0.78, scaleFactor: 2.6 },
-  { assetId: 'smart_speaker', categoryId: 'smart_panel', mountY: 0.04, scaleFactor: 2.2 },
+  { assetId: 'smart_speaker', categoryId: 'smart_panel', mountY: 0.06, scaleFactor: 2.2 },
   // Row 3: 卫浴与网络传感照明
-  { assetId: 'toilet_standard', categoryId: 'smart_bath', mountY: 0.04, scaleFactor: 1.15 },
+  { assetId: 'toilet_standard', categoryId: 'smart_bath', mountY: 0.06, scaleFactor: 1.15 },
   { assetId: 'shower_set', categoryId: 'smart_bath', mountY: 0.12, scaleFactor: 0.85 },
-  { assetId: 'wifi_ac_router', categoryId: 'network_sensor_light', mountY: 0.04, scaleFactor: 1.9 },
-  { assetId: 'spotlight_fixture', categoryId: 'network_sensor_light', mountY: 1.32, scaleFactor: 2.4 },
+  { assetId: 'wifi_ac_router', categoryId: 'network_sensor_light', mountY: 0.26, scaleFactor: 1.9 },
+  { assetId: 'spotlight_fixture', categoryId: 'network_sensor_light', mountY: 1.314, scaleFactor: 2.4 },
   // Row 4: 车家互联与景观泳池重头资产（13–16 大类）
   { assetId: 'car_sedan', categoryId: 'ev_vehicle', mountY: 0.06, scaleFactor: 0.42, plinthKind: 'wide', focusDistance: 2.85 },
   { assetId: 'garage_door', categoryId: 'garage_door', mountY: 0.06, scaleFactor: 0.52, plinthKind: 'wide', focusDistance: 2.75 },
@@ -76,50 +51,14 @@ const LAB_SHOWCASE_ORDER: Array<{
   { assetId: 'swimming_pool', categoryId: 'swimming_pool', mountY: 0.06, scaleFactor: 0.48, plinthKind: 'wide', focusDistance: 2.8 },
 ];
 
-const GRID_COLS = 4;
-const CELL_SPACING_X = 3.05;
-const CELL_SPACING_Z = 3.1;
 const TOTAL_POWERED_ASSET_COUNT = Object.keys(POWERED_ASSET_FX_MAP).length;
-
-function buildLabSlots(): LabShowcaseSlot[] {
-  const catMap = new Map(POWERED_FX_CATEGORIES.map((c) => [c.id, c]));
-  const totalRows = Math.ceil(LAB_SHOWCASE_ORDER.length / GRID_COLS);
-  const slots: LabShowcaseSlot[] = [];
-
-  LAB_SHOWCASE_ORDER.forEach((entry, idx) => {
-    const asset = getAssetDefinition(entry.assetId);
-    const cat = catMap.get(entry.categoryId);
-    if (!asset || !cat) return;
-    const col = idx % GRID_COLS;
-    const row = Math.floor(idx / GRID_COLS);
-    const worldX = (col - (GRID_COLS - 1) * 0.5) * CELL_SPACING_X;
-    const worldZ = (row - (totalRows - 1) * 0.5) * CELL_SPACING_Z;
-    slots.push({
-      slotId: `${entry.categoryId}_${entry.assetId}`,
-      asset,
-      categoryId: entry.categoryId,
-      categoryOrder: cat.order,
-      categoryTitle: cat.titleZh,
-      gridCol: col,
-      gridRow: row,
-      worldX,
-      worldZ,
-      mountY: entry.mountY,
-      scaleFactor: entry.scaleFactor ?? 1,
-      plinthKind: entry.plinthKind ?? 'round',
-      focusDistance: entry.focusDistance ?? 2.45,
-    });
-  });
-
-  return slots;
-}
 
 export interface AssetFxLabProps {
   onExitLab: () => void;
 }
 
 export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
-  const slots = useMemo(() => buildLabSlots(), []);
+  const slots = useMemo(() => buildLabSlots(LAB_SHOWCASE_ORDER), []);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const hoverTipRef = useRef<HTMLDivElement | null>(null);
 
@@ -137,6 +76,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     `资产库 ${POWERED_FX_CATEGORIES.length} 大类 / ${TOTAL_POWERED_ASSET_COUNT} 款智控模型五态展台就绪 · 悬停 / 选中 / 点击脉冲 / 0.4s 渐进启动 / 待机`
   );
 
+  const focusedCell = useRef<string | null>(null);
   const rigsRef = useRef<Map<string, PoweredAssetFxRig>>(new Map());
   const camFlyRef = useRef<{
     active: boolean;
@@ -191,6 +131,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
   }, []);
 
   const handleOverview = useCallback(() => {
+    focusedCell.current = null;
     setLockedHoverSlotId(null);
     for (const rig of rigsRef.current.values()) {
       rig.setHovered(false);
@@ -204,31 +145,15 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     (slot: LabShowcaseSlot, triggerPulse = false) => {
       setSelectedSlotId(slot.slotId);
       syncSelectedOverlay(slot.slotId);
-      const isPool = slot.asset.id === 'swimming_pool';
-      const isCar = slot.asset.id === 'car_sedan';
-      const focusY =
-        slot.asset.id === 'smart_lock_hardware'
-          ? 0.85
-          : isPool
-            ? 0.24
-            : isCar
-              ? 0.38
-              : Math.max(0.48, slot.mountY + 0.35);
-      const dist = slot.focusDistance;
-      flyCameraTo(
-        new THREE.Vector3(
-          slot.worldX + dist * 0.64,
-          focusY + (isPool ? 1.55 : isCar ? 1.02 : 1.15),
-          slot.worldZ + dist
-        ),
-        new THREE.Vector3(slot.worldX, focusY, slot.worldZ),
-        640
-      );
+      showToast(slot.asset.nameZh + ' · 拖动旋转 · 滚轮或双指缩放');
+      focusedCell.current = slot.slotId;
+      const { position, target } = showcaseFrame(slot, cameraRef.current?.aspect ?? 1);
+      flyCameraTo(position, target, 640);
       if (triggerPulse) {
         rigsRef.current.get(slot.slotId)?.triggerClickPulse();
       }
     },
-    [flyCameraTo, syncSelectedOverlay]
+    [flyCameraTo, showToast, syncSelectedOverlay]
   );
 
   const handleSetSlotRunning = useCallback(
@@ -356,7 +281,9 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     if (!host) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x070a12);
+    const overviewBackground = new THREE.Color(0x070a12);
+    scene.background = overviewBackground;
+    const backdrop = studioBackdrop();
 
     const width = host.clientWidth || 1200;
     const height = host.clientHeight || 800;
@@ -391,7 +318,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI * 0.48;
-    controls.minDistance = 1.6;
+    controls.minDistance = 0.16;
     controls.maxDistance = 30;
     controls.update();
     controlsRef.current = controls;
@@ -433,10 +360,12 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
 
     // Build all 20 Showcase Pedestals (16 Categories) + Powered Assets + Unified 5-State FX Rigs
     const materials = createWhiteModelMaterials('night');
+    materials.setTranslucentMode(false);
+    const unmountModels: (() => void)[] = [];
     const pickables: THREE.Object3D[] = [];
+    const exhibits = new Map<string, THREE.Group>();
     const trackedGeos: THREE.BufferGeometry[] = [floorGeo];
     const trackedMats: THREE.Material[] = [floorMat];
-    const trackedTexs: THREE.Texture[] = [];
     const pedestalGeo = new THREE.CylinderGeometry(0.88, 0.94, 0.06, 36);
     const pedestalRimGeo = new THREE.TorusGeometry(0.91, 0.009, 8, 40);
     pedestalRimGeo.rotateX(Math.PI / 2);
@@ -466,6 +395,13 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       cellGroup.position.set(slot.worldX, 0, slot.worldZ);
       cellGroup.userData = { labSlotId: slot.slotId };
       scene.add(cellGroup);
+      exhibits.set(slot.slotId, cellGroup);
+      if (slot.asset.id === 'range_hood') {
+        const slab = createCooktop();
+        trackedGeos.push(slab.geometry);
+        trackedMats.push(slab.material);
+        cellGroup.add(slab);
+      }
 
       const accentHex = slot.asset.poweredFx?.accentColor ?? 0x38bdf8;
       if (slot.plinthKind === 'wide') {
@@ -522,44 +458,10 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       modelHost.userData = { labSlotId: slot.slotId };
       mountGroup.add(modelHost);
 
-      const modelGroup = slot.asset.build({
-        size: slot.asset.defaultSize,
-        materials,
-        showEdges: slot.asset.id !== 'swimming_pool' && slot.asset.id !== 'car_sedan',
-      });
-      modelGroup.userData = { ...modelGroup.userData, labSlotId: slot.slotId };
-      modelHost.add(modelGroup);
-
-      const ownedMats = modelGroup.userData.ownedMaterials as THREE.Material[] | undefined;
-      if (ownedMats) trackedMats.push(...ownedMats);
-      const ownedTexs = modelGroup.userData.ownedTextures as THREE.Texture[] | undefined;
-      if (ownedTexs) trackedTexs.push(...ownedTexs);
-
-      // 若该资产配置了外部 .glb（含特斯拉 Model 3 / 充电桩 / 家电），异步热替换并 100% 保留五态模型特效
-      const glbMapping = GLB_ASSET_OVERRIDES[slot.asset.id];
-      if (glbMapping) {
-        loadNormalizedGlbAsset(
-          glbMapping,
-          slot.asset.defaultSize,
-          slot.asset.pivotY,
-          slot.asset.pivotZ,
-          materials,
-          {
-            assetId: slot.asset.id,
-            itemParams: slot.asset.id === 'car_sedan' ? { bodyColor: '#e4e0d8', chargePortSide: 'left' } : undefined,
-          }
-        )
-          .then((glbGroup) => {
-            glbGroup.userData = { ...glbGroup.userData, labSlotId: slot.slotId };
-            modelHost.remove(modelGroup);
-            modelHost.add(glbGroup);
-          })
-          .catch(() => {
-            // 静默保留程序化占位体
-          });
-      }
+      unmountModels.push(mountLabModel(modelHost, slot.asset, materials));
 
       // Invisible generous pick-box so small switches/locks/pools are effortless to hover & click
+      modelHost.updateWorldMatrix(true, true);
       const hitBox = new THREE.Box3().setFromObject(modelHost);
       const hitSize = new THREE.Vector3();
       const hitCenter = new THREE.Vector3();
@@ -583,6 +485,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       const rig = createPoweredAssetFxRig(slot.asset, slot.asset.defaultSize, {
         bounceTarget: modelHost,
         showcaseContext: slot.asset.id !== 'smart_lock_hardware',
+        receiverY: slot.categoryId === 'smart_bath' ? (0.06 - slot.mountY) / slot.scaleFactor : undefined,
       });
       rig.setActive(Boolean(activeMapRef.current[slot.slotId]), {
         mode: slot.categoryId === 'hvac_ac' ? 'cool' : 'auto',
@@ -608,7 +511,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         -((clientY - rect.top) / rect.height) * 2 + 1
       );
       raycaster.setFromCamera(ndc, camera);
-      const hits = raycaster.intersectObjects(pickables, true);
+      const hits = raycaster.intersectObjects(pickables.filter(item => item.parent?.visible), true);
       for (const h of hits) {
         let cur: THREE.Object3D | null = h.object;
         while (cur) {
@@ -769,11 +672,15 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     let rafId = 0;
     const startMs = performance.now();
     let prevMs = startMs;
+    let isolated: string | null = null;
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      // Keep the camera, five-state rigs and loaded models intact between tabs,
+      // but suspend all FX work while the product turntable owns the viewport.
+      if (!host.clientWidth) return;
       const now = performance.now();
-      const dt = Math.min(0.08, Math.max(0.001, (now - prevMs) / 1000));
+      const dt = Math.max(0.001, (now - prevMs) / 1000);
       const elapsed = (now - startMs) / 1000;
       prevMs = now;
 
@@ -786,6 +693,18 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         if (rawT >= 1) fly.active = false;
       }
       controls.update();
+
+      const focus = focusedCell.current;
+      if (isolated !== focus) {
+        isolated = focus;
+        for (const [id, cell] of exhibits) cell.visible = !focus || id === focus;
+        scene.background = focus ? backdrop : overviewBackground;
+        floorMesh.visible = grid.visible = !focus;
+        backWallMat.visible = !focus;
+        const neutralRim = focus && !['hvac_ac', 'air_purifier', 'fridge', 'curtain', 'ev_charger', 'ev_vehicle'].includes(rigs.get(focus)?.spec.category ?? '');
+        rimLight.color.setHex(neutralRim ? 0xb7c4dc : 0x38bdf8);
+        rimLight.intensity = neutralRim ? 0.38 : 0.68;
+      }
 
       for (const rig of rigs.values()) {
         rig.update(dt, elapsed);
@@ -810,7 +729,10 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       rigs.clear();
       for (const g of trackedGeos) g.dispose();
       for (const m of trackedMats) m.dispose();
-      for (const t of trackedTexs) t.dispose();
+      for (const unmount of unmountModels) unmount();
+      grid.dispose();
+      backdrop.dispose();
+      keyLight.shadow.dispose();
       envRt.dispose();
       materials.dispose();
       renderer.dispose();
@@ -828,25 +750,10 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
   const activeCount = Object.values(activeMap).filter(Boolean).length;
 
   return (
-    <div className="asset-lab-shell" data-slot="asset-fx-lab">
+    <AssetLabGallery onExitLab={onExitLab} slotCount={slots.length}>
       {/* Left Apple Dark-Glass Asset Sidebar */}
       <aside className="asset-lab-sidebar" aria-label="16 大类智控模型资产列表">
         <div className="asset-lab-header">
-          <div className="asset-lab-header-top">
-            <span className="asset-lab-badge">
-              <Sparkles size={12} />
-              <span>ASSET FX LAB</span>
-            </span>
-            <button
-              type="button"
-              className="asset-lab-exit-btn"
-              onClick={onExitLab}
-              title="返回 3D 户型空间"
-            >
-              <ArrowLeft size={13} />
-              <span>返回空间</span>
-            </button>
-          </div>
           <h1 className="asset-lab-title">资产库五态交互特效展台</h1>
           <p className="asset-lab-subtitle">
             {POWERED_FX_CATEGORIES.length} 大类 · {TOTAL_POWERED_ASSET_COUNT} 款资产 · 运行中 {activeCount}/{slots.length}
@@ -1033,6 +940,6 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
           </div>
         )}
       </main>
-    </div>
+    </AssetLabGallery>
   );
 };

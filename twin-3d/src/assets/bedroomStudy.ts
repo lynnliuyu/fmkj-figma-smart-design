@@ -33,13 +33,13 @@ export const BEDROOM_STUDY_ASSETS: AssetDefinition[] = [
     [[500, 420, 500], [350, 320, 380], [800, 550, 700]],
     ['床头柜', '边柜', '储物柜', 'nightstand', 'bedside table'],
     'Q版圆润面包感床头柜，配矮胖实木锥脚、大圆角柜身、微内凹双抽面板及可爱木质椭圆拉钮',
-    (ctx) => buildCabinetFallback(ctx, { bodyRole: 'cabinetWood', topRole: 'woodLight', kickH: 80 }), { clearance: { front: 450 } }),
+    (ctx) => buildCabinetFallback(ctx, { bodyRole: 'cabinetWood', front: 'drawers', topRole: 'woodLight', kickH: 80 }), { clearance: { front: 450 } }),
   defineAsset('wardrobe', '参数化通顶衣柜', 'Parametric Wardrobe', 'bedroom',
     [[2000, 600, 2400], [800, 450, 1800], [4500, 800, 3000]],
     ['衣柜', '通顶衣柜', '定制衣柜', '衣橱', 'wardrobe', 'closet', 'cabinet'],
     '建筑化通顶定制衣柜，门板数量随宽度按 500mm 模数自动细分，含内退踢脚线与竖向隐形拉手',
     (ctx) => buildCabinetFallback(ctx, {
-      bodyRole: 'cabinetWardrobe', kickH: 90, showcaseOnlyLeds: true,
+      bodyRole: 'cabinetWardrobe', front: 'wardrobe', kickH: 90, showcaseOnlyLeds: true,
       leds: [
         { zone: 'cabinet_under', facing: 'down', yFrac: 0.94, zFrac: 0.45 },
         { zone: 'cabinet_under', facing: 'down', yFrac: 0.52, zFrac: 0.45 },
@@ -52,7 +52,7 @@ export const BEDROOM_STUDY_ASSETS: AssetDefinition[] = [
     ['转角衣柜', 'L型衣柜', '衣帽间', 'corner wardrobe', 'l-shape closet'],
     'L型转角嵌入式衣柜，支持通过 params.wingSide 指定左侧或右侧延伸翼',
     (ctx) => buildCabinetFallback(ctx, {
-      bodyRole: 'cabinetWardrobe', kickH: 90, lCorner: true, showcaseOnlyLeds: true,
+      bodyRole: 'cabinetWardrobe', front: 'wardrobe', kickH: 90, lCorner: true, showcaseOnlyLeds: true,
       leds: [
         { zone: 'cabinet_under', facing: 'down', yFrac: 0.94, zFrac: 0.25 },
         { zone: 'cabinet_under', facing: 'down', yFrac: 0.52, zFrac: 0.25 },
@@ -82,7 +82,7 @@ export const BEDROOM_STUDY_ASSETS: AssetDefinition[] = [
     ['书柜', '书架', '置物架', '展示柜', 'bookshelf', 'bookcase', 'shelving'],
     '开放式建筑感书柜，含外框、5层水平搁板及错落白模书籍摆件体块',
     (ctx) => buildCabinetFallback(ctx, {
-      bodyRole: 'cabinetWood', kickH: 60,
+      bodyRole: 'cabinetWood', front: 'shelves', kickH: 60,
       leds: [
         { zone: 'cabinet_under', facing: 'down', yFrac: 0.96, zFrac: 0.4 },
         { zone: 'cabinet_under', facing: 'down', yFrac: 0.56, zFrac: 0.4 },
