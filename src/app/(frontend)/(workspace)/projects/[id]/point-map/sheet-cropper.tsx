@@ -6,7 +6,7 @@ import { Crop, Loader2, Maximize, RotateCcw, RotateCw, ScanSearch } from 'lucide
 import { Button } from '@astryxdesign/core/Button'
 import { Field } from '@astryxdesign/core/Field'
 import { TextInput } from '@astryxdesign/core/TextInput'
-import { useToast } from '@astryxdesign/core/Toast'
+import { usePointMapToast } from './point-map-toast'
 import {
   clampRect,
   detectPlanBounds,
@@ -102,7 +102,7 @@ export function SheetCropper({
   onCancel: () => void
   onConfirm: (png: Blob, name: string) => Promise<void>
 }) {
-  const showToast = useToast()
+  const showToast = usePointMapToast()
   const [sourceBitmap, setSourceBitmap] = useState<ImageBitmap | null>(null)
   const [turns, setTurns] = useState<QuarterTurns>(0)
   const [rotatedCanvas, setRotatedCanvas] = useState<HTMLCanvasElement | null>(null)

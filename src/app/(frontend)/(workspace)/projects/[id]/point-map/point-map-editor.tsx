@@ -6,7 +6,7 @@ import { useTheme } from 'next-themes'
 import { Button } from '@astryxdesign/core/Button'
 import type { StyleTransferHandoff } from '@/lib/style-templates'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
-import { useToast } from '@astryxdesign/core/Toast'
+import { PointMapToastViewport, usePointMapToast } from './point-map-toast'
 import { type CanvasContext } from '@/board/canvas/board-canvas'
 import { download, exportSheetPng } from '@/board/canvas/export'
 import { useViewSettings } from '@/board/canvas/use-view-settings'
@@ -116,25 +116,7 @@ function isTyping() {
   )
 }
 
-export function PointMapEditor({
-  projectId,
-  projectName,
-  platform,
-  initialScene,
-  serverUpdatedAt = null,
-  serverRevision,
-  warnings,
-  needsSave,
-  products,
-  initialDefaults,
-  quotes = [],
-  initialFocus,
-  readOnly,
-  plugins,
-  aiCopilot = false,
-  standardizeCost = FLOORPLAN_STANDARDIZE_DEFAULT_COST,
-  smartPointsCost = FLOORPLAN_SMART_POINTS_DEFAULT_COST,
-}: {
+type PointMapEditorProps = {
   projectId: string
   projectName: string
   platform: string | null
@@ -155,7 +137,35 @@ export function PointMapEditor({
   standardizeCost?: number
   /** 单次「AI 视觉智能生成点位」消耗的积分定额（默认 2，0 为免费） */
   smartPointsCost?: number
-}) {
+}
+
+export function PointMapEditor(props: PointMapEditorProps) {
+  return (
+    <PointMapToastViewport>
+      <PointMapEditorInner {...props} />
+    </PointMapToastViewport>
+  )
+}
+
+function PointMapEditorInner({
+  projectId,
+  projectName,
+  platform,
+  initialScene,
+  serverUpdatedAt = null,
+  serverRevision,
+  warnings,
+  needsSave,
+  products,
+  initialDefaults,
+  quotes = [],
+  initialFocus,
+  readOnly,
+  plugins,
+  aiCopilot = false,
+  standardizeCost = FLOORPLAN_STANDARDIZE_DEFAULT_COST,
+  smartPointsCost = FLOORPLAN_SMART_POINTS_DEFAULT_COST,
+}: PointMapEditorProps) {
   const dwgEnabled = plugins.dwg
   // 上传按钮右侧的下拉菜单：DWG 导入启用时显示
   const uploadMenuEnabled = dwgEnabled
@@ -164,7 +174,7 @@ export function PointMapEditor({
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
   const { sidebarCollapsed, setSidebarCollapsed, activeRightPanel } = useWorkspaceChrome()
-  const showToast = useToast()
+  const showToast = usePointMapToast()
   const board = useBoardHistory(() => decodeScene(initialScene))
   const { doc, commit, current: boardState } = board
   const [files, setFiles] = useState<Record<string, BoardFile>>(() => ({ ...initialScene.files }))
@@ -201,7 +211,6 @@ export function PointMapEditor({
   const [calib, setCalib] = useState<{ sheetId: string; units: number; value: string } | null>(null)
   const [autoGenOpen, setAutoGenOpen] = useState(false)
   const [smartGenerating, setSmartGenerating] = useState(false)
-  const [smartGenStage, setSmartGenStage] = useState<string | null>(null)
   const [smartGenError, setSmartGenError] = useState<string | null>(null)
   const [smartGenAuthExpired, setSmartGenAuthExpired] = useState(false)
   const [aiStyleOpen, setAiStyleOpen] = useState(false)
@@ -875,10 +884,6 @@ export function PointMapEditor({
       return
     }
     setSmartGenerating(true)
-    setSmartGenStage('正在对照原图与规范底图识别真实房间与现有点位标注…')
-    const stageTimer = setTimeout(() => {
-      setSmartGenStage('视觉 AI 正在核对原图点位坐标并按模式补全智能与照明点位，请勿关闭页面…')
-    }, 10_000)
     try {
       const res = await fetch(`/api/projects/${projectId}/point-map/smart-generate`, {
         method: 'POST',
@@ -936,9 +941,7 @@ export function PointMapEditor({
     } catch (error) {
       setSmartGenError(error instanceof Error ? error.message : 'AI 视觉智能布点失败，请稍后重试')
     } finally {
-      clearTimeout(stageTimer)
       setSmartGenerating(false)
-      setSmartGenStage(null)
     }
   }, [
     readOnly,
@@ -1882,7 +1885,7 @@ export function PointMapEditor({
         activeSheetId={activeSheetId}
         smartPointsCost={smartPointsCost}
         smartGenerating={smartGenerating}
-        smartGenStage={smartGenStage}
+        smartGenStage={null}
         smartGenError={smartGenError}
         smartGenAuthExpired={smartGenAuthExpired}
         runAutoGeneratePoints={runAutoGeneratePoints}

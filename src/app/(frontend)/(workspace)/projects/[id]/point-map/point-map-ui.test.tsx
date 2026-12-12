@@ -28,6 +28,7 @@ vi.mock('next-themes', () => ({
 
 vi.mock('@astryxdesign/core/Toast', () => ({
   useToast: () => toastMock,
+  ToastViewport: ({ children }: { children?: React.ReactNode }) => children,
 }))
 
 vi.mock('@/components/workspace-chrome', () => ({
@@ -913,6 +914,152 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
         '检测到原图自带 24 个点位已忠实复刻',
       )
     } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('规范复刻与 AI 智能布点加载态均展示实时读秒计时与 3 段步骤安抚 (#492)', async () => {
+    vi.useFakeTimers()
+    let resolveStd!: (res: Response) => void
+    let resolveSmart!: (res: Response) => void
+    let standardizedSheetId = 'sheet-1'
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/point-map/standardize')) {
+        if (typeof init?.body === 'string') {
+          const parsed = JSON.parse(init.body) as { sheetId?: string }
+          if (parsed.sheetId) standardizedSheetId = parsed.sheetId
+        }
+        return new Promise<Response>((resolve) => {
+          resolveStd = resolve
+        })
+      }
+      if (url.endsWith('/point-map/smart-generate')) {
+        return new Promise<Response>((resolve) => {
+          resolveSmart = resolve
+        })
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    try {
+      await mount(
+        <PointMapEditor
+          projectId="proj-progress"
+          projectName="大平层进度测试"
+          platform={null}
+          initialScene={SCENE}
+          serverRevision="rev-1"
+          warnings={[]}
+          needsSave={false}
+          products={[]}
+          initialDefaults={{}}
+          quotes={[]}
+          readOnly={false}
+          plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
+        />,
+      )
+
+      // 1. 触发规范复刻并保持请求挂起 → 展示实时读秒与 3 段步骤
+      const stdBtn = container.querySelector<HTMLButtonElement>(
+        '[data-slot="point-map-standardize-button"]',
+      )!
+      await click(stdBtn)
+      const confirmStdBtn = document.body.querySelector<HTMLButtonElement>(
+        'dialog[open] [data-slot="point-map-confirm-standardize"]',
+      )!
+      await act(async () => {
+        confirmStdBtn.click()
+        await Promise.resolve()
+      })
+
+      const stdStatus = document.body.querySelector('[data-slot="point-map-standardize-status"]')!
+      expect(stdStatus).not.toBeNull()
+      expect(stdStatus.textContent).toContain('已耗时 0 秒')
+      expect(stdStatus.textContent).toContain('1/3')
+      expect(stdStatus.textContent).toContain('2/3')
+      expect(stdStatus.textContent).toContain('3/3')
+
+      act(() => {
+        vi.advanceTimersByTime(15_000)
+      })
+      expect(stdStatus.textContent).toContain('已耗时 15 秒')
+      expect(
+        stdStatus
+          .querySelector('[data-slot="ai-task-steps"] > li[data-step-index="1"]')
+          ?.getAttribute('data-step-state'),
+      ).toBe('active')
+
+      // 完成规范复刻
+      await act(async () => {
+        resolveStd(
+          new Response(
+            JSON.stringify({
+              ok: true,
+              charged: 2,
+              sheetId: standardizedSheetId,
+              mediaId: 'm-std',
+              url: '/api/media/file/std.png',
+              originalImageUrl: '/sample-floor.png',
+              originalMediaId: 'm1',
+              standardizedImageUrl: '/api/media/file/std.png',
+              standardizedMediaId: 'm-std',
+              revision: 'rev-std',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      // 2. 触发 AI 智能布点并保持请求挂起 → 展示实时读秒与 3 段步骤
+      const autoGenBtn = container.querySelector<HTMLButtonElement>(
+        '[data-slot="point-map-auto-generate-button"]',
+      )!
+      await click(autoGenBtn)
+      const confirmSmartBtn = document.body.querySelector<HTMLButtonElement>(
+        'dialog[open] [data-slot="point-map-confirm-smart-generate"]',
+      )!
+      await act(async () => {
+        confirmSmartBtn.click()
+        await Promise.resolve()
+      })
+
+      const smartStatus = document.body.querySelector('[data-slot="point-map-smart-gen-status"]')!
+      expect(smartStatus).not.toBeNull()
+      expect(smartStatus.textContent).toContain('已耗时 0 秒')
+      expect(smartStatus.textContent).toContain('1/3')
+      expect(smartStatus.textContent).toContain('2/3')
+      expect(smartStatus.textContent).toContain('3/3')
+
+      act(() => {
+        vi.advanceTimersByTime(60_000)
+      })
+      expect(smartStatus.textContent).toContain('已耗时 1 分 00 秒')
+      expect(
+        smartStatus
+          .querySelector('[data-slot="ai-task-steps"] > li[data-step-index="2"]')
+          ?.getAttribute('data-step-state'),
+      ).toBe('active')
+
+      await act(async () => {
+        resolveSmart(
+          new Response(JSON.stringify({ ok: false, error: 'done' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+        await Promise.resolve()
+      })
+    } finally {
+      vi.useRealTimers()
       vi.unstubAllGlobals()
     }
   })

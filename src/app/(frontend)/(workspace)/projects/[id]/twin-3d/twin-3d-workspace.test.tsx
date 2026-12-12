@@ -752,4 +752,141 @@ describe('Twin3dWorkspace 交互与 80 积分规则', () => {
     })
     expect(host.querySelector('[data-slot="twin3d-points-drawer"]')).toBeNull()
   })
+
+  it('3D 点位抽屉列表每行统一展示「方案共 N 件」而非易误导的「×N」(#492)', () => {
+    act(() => {
+      root.render(
+        React.createElement(Twin3dWorkspace, {
+          projectId: 'proj-qty',
+          projectName: '万科朗拾',
+          readOnly: false,
+          archived: false,
+          pluginEnabled: true,
+          initialPayload: {
+            ...SAMPLE_SHELL_PAYLOAD,
+            areas: [
+              {
+                id: 'a-guest',
+                name: '次卧',
+                areaType: 'bedroom',
+                x: 0,
+                y: 0,
+                width: 320,
+                height: 300,
+              },
+            ],
+            points: [
+              {
+                id: 'pt-downlight',
+                code: 'L1',
+                deviceType: 'downlight',
+                areaId: 'a-guest',
+                productName: '苏米深防眩智能筒灯',
+                brandName: '苏米',
+                productModel: 'SM-DL01',
+                unitPrice: 129,
+                quoteQty: 33,
+                quoteId: 'q-33',
+              },
+            ],
+          },
+          sheetPreview: {
+            hasSheet: true,
+            isStandardized: true,
+            sheetId: 'sh-qty',
+            sheetName: '标准底图',
+            imageUrl: '/api/media/file/std.png',
+            areaCount: 1,
+            pointCount: 1,
+            areaNames: ['次卧'],
+          },
+          generateCost: 80,
+          initialCredits: 200,
+        }),
+      )
+    })
+
+    const drawerToggle = host.querySelector<HTMLButtonElement>(
+      '[data-slot="twin3d-points-drawer-toggle"]',
+    )!
+    act(() => {
+      drawerToggle.click()
+    })
+
+    const rowBtn = host.querySelector<HTMLButtonElement>('[data-point-id="pt-downlight"]')!
+    expect(rowBtn).not.toBeNull()
+    expect(rowBtn.textContent).toContain('次卧 · SM-DL01 · 方案共 33 件')
+    expect(rowBtn.textContent).not.toContain('×33')
+
+    // 选中后上方详情卡同样统一口径
+    act(() => {
+      rowBtn.click()
+    })
+    const card = host.querySelector('[data-slot="twin3d-selected-product-card"]')!
+    expect(card.textContent).toContain('次卧 · 方案共 33 件')
+    expect(card.textContent).not.toContain('×33')
+  })
+
+  it('生成 3D 与就地规范复刻加载态均展示实时读秒计时与 3 段步骤安抚 (#492)', () => {
+    vi.useFakeTimers()
+    try {
+      const pendingFetch = new Promise<Response>(() => {})
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => pendingFetch),
+      )
+
+      act(() => {
+        root.render(
+          React.createElement(Twin3dWorkspace, {
+            projectId: 'proj-progress',
+            projectName: '汤臣一品 500㎡',
+            readOnly: false,
+            archived: false,
+            pluginEnabled: true,
+            initialPayload: null,
+            sheetPreview: {
+              hasSheet: true,
+              isStandardized: true,
+              sheetId: 'sh-p',
+              sheetName: '大平层标准底图',
+              imageUrl: '/api/media/file/std.png',
+              areaCount: 8,
+              pointCount: 42,
+              areaNames: ['客厅', '主卧'],
+            },
+            generateCost: 80,
+            initialCredits: 200,
+          }),
+        )
+      })
+
+      act(() => {
+        host.querySelector<HTMLButtonElement>('[data-slot="twin3d-generate-button"]')!.click()
+      })
+      act(() => {
+        document.body
+          .querySelector<HTMLButtonElement>('[data-slot="twin3d-confirm-generate"]')!
+          .click()
+      })
+
+      const status = document.body.querySelector('[data-slot="twin3d-generating-status"]')!
+      expect(status.textContent).toContain('已耗时 0 秒')
+      expect(status.textContent).toContain('1/3 识图解析墙体与空间')
+      expect(status.textContent).toContain('2/3 匹配精模与点位')
+      expect(status.textContent).toContain('3/3 写入交互场景')
+
+      act(() => {
+        vi.advanceTimersByTime(25_000)
+      })
+      expect(status.textContent).toContain('已耗时 25 秒')
+      expect(
+        status
+          .querySelector('[data-slot="ai-task-steps"] > li[data-step-index="1"]')
+          ?.getAttribute('data-step-state'),
+      ).toBe('active')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

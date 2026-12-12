@@ -66,6 +66,37 @@ export function isMultiUnitBundleProduct(
   )
 }
 
+/**
+ * 自动选型品类防错配过滤 (#492)：
+ * 1. 灯带 / 灯槽 / 线性灯（`light-strip`）绝不把纯配件（电源、驱动、变压器、控制器、盒、模块、铝槽）
+ *    当作灯带本体塞给点位（例如「苏米线性灯一体电源Mesh2.0」）；库内无本体宁可留作「待选型」。
+ * 2. 普通吸顶灯（`ceiling-light`）绝不把带风扇功能的扇灯/风扇/吊扇/循环扇（例如「苏米空气循环扇灯Mesh2.0」）
+ *    塞给普通卧室/保姆房吸顶灯，防止单房虚增高价风扇灯。
+ * 仅拦截自动选型与自动兜底，不影响设计师在报价单或点位属性栏里主动手动指定。
+ */
+const LIGHT_STRIP_ACCESSORY_RE = /电源|驱动|变压器|控制器|盒|模块|铝槽/
+const CEILING_LIGHT_FAN_RE = /扇灯|风扇|吊扇|循环扇/
+
+export function isAutoSelectMismatchedProduct(
+  product: Pick<SelectableProduct, 'name'> & { deviceType?: string | null },
+  targetDeviceType?: string | null,
+): boolean {
+  const name = (product.name ?? '').trim()
+  if (!name) return false
+  const deviceType = (targetDeviceType ?? product.deviceType ?? '').trim()
+  if (
+    deviceType === 'light-strip' ||
+    deviceType === 'linear-light' ||
+    /灯带|灯槽|线性灯/.test(deviceType)
+  ) {
+    return LIGHT_STRIP_ACCESSORY_RE.test(name)
+  }
+  if (deviceType === 'ceiling-light' || deviceType === '吸顶灯') {
+    return CEILING_LIGHT_FAN_RE.test(name)
+  }
+  return false
+}
+
 type Pref = { brands?: RegExp; platforms?: string[] }
 /** 项目主平台 → 逐级放宽的候选条件 */
 export const PLATFORM_PREFS: Record<string, Pref[]> = {
@@ -95,7 +126,8 @@ function candidates(
     (p) =>
       (p.status ?? 'active') === 'active' &&
       p.deviceType === deviceType &&
-      !isMultiUnitBundleProduct(p),
+      !isMultiUnitBundleProduct(p) &&
+      !isAutoSelectMismatchedProduct(p, deviceType),
   )
   if (!pool.length) return { pool, level: -1 }
   const priced = pool.filter((p) => p.price > 0)

@@ -1,6 +1,7 @@
 import { DEVICE_TYPE_ORDER, isDeviceType, isWifiApAlias } from '@/lib/device-types'
 import {
   autoSelectProducts,
+  isAutoSelectMismatchedProduct,
   isMultiUnitBundleProduct,
   type SelectableProduct,
   type SelectionTier,
@@ -78,7 +79,12 @@ export function fillDefaultProducts(
   })
   if (!missing.length) return out
   const { chosen } = autoSelectProducts(
-    catalog.filter((product) => !isMislabeledAp(product) && !isMultiUnitBundleProduct(product)),
+    catalog.filter(
+      (product) =>
+        !isMislabeledAp(product) &&
+        !isMultiUnitBundleProduct(product) &&
+        !isAutoSelectMismatchedProduct(product),
+    ),
     missing,
     { platform, tier },
   )
@@ -120,11 +126,13 @@ export function resolvePoint(
   const def = defaults[deviceType] ? byId.get(defaults[deviceType]) : undefined
   if (def && matchesDeviceType(def, deviceType))
     return { deviceType, productId: def.id, source: 'default' }
-  // 未配置项目默认型号时，自动兜底同设备类型的单件在售产品（过滤多空间/多灯全屋套装，优先有价格、有图片）
+  // 未配置项目默认型号时，自动兜底同设备类型的单件在售产品（过滤多空间/多灯全屋套装与品类错配 SKU，优先有价格、有图片）
   let fallback: ResolvableProduct | undefined
   for (const p of byId.values()) {
     if (!matchesDeviceType(p, deviceType)) continue
     if (isMultiUnitBundleProduct({ name: p.name ?? '' })) continue
+    if (isAutoSelectMismatchedProduct({ name: p.name ?? '', deviceType: p.deviceType }, deviceType))
+      continue
     if (!fallback) {
       fallback = p
       continue
