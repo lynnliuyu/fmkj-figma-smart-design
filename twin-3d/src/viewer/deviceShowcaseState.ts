@@ -1,5 +1,9 @@
 import { getPoweredFxSpec } from '../assets/poweredEffects';
 import type { CompiledFloorPlan, DimensionsMm } from '../core/types';
+import {
+  findLightStripStateForItem,
+  getCanonicalLightStripItemId,
+} from '../eevee/polylineStripCompiler';
 import type { EeveeDeviceCommand } from '../smart/eeveeBridge';
 import type { SelectedSmartDevice } from '../smart/smartEffects3D';
 import type { SmartHomeState } from '../smart/smartHomeTypes';
@@ -454,6 +458,44 @@ export function resolveDeviceShowcaseSnapshot(
         canToggle: canToggleBase && togglePlan !== null,
         descriptionZh: '实时演绎镜头前向扇形 FOV 巡检光幕 · 双向同步安防布防态',
         togglePlan,
+      };
+    }
+
+    // 6.5 线性 / 多段折线暗藏灯带（点击任意拐段同步控整条折线灯带）
+    if (aid === 'light_strip_bar') {
+      const strip = findLightStripStateForItem(item, smartState.lightStrips);
+      const canonicalId = getCanonicalLightStripItemId(item.spec);
+      const active = Boolean(strip?.on);
+      const nextOn = !active;
+      const kelvin = strip?.kelvin ?? 3000;
+      const label = strip?.name ?? item.spec.label ?? item.asset.nameZh;
+      const togglePlan = strip
+        ? makeTogglePlan(
+            [{ type: 'light_strip', id: strip.id, on: nextOn }],
+            'switch_panel',
+            strip.id,
+            label,
+            `${label}${nextOn ? '已点亮' : '已关闭'}`,
+            nextOn
+          )
+        : null;
+
+      return {
+        key: `item:${canonicalId}`,
+        titleZh: label,
+        roomNameZh,
+        statusBadgeZh: active ? `已点亮 · ${kelvin}K` : '已关闭',
+        active,
+        fxMode: kelvin >= 4800 ? 'cool' : 'auto',
+        accentHex: '#f6d39c',
+        assetId: 'light_strip',
+        sizeMm: item.size,
+        fxKind: 'light_strip',
+        toggleActionLabelZh: active ? '关闭灯带' : '点亮灯带',
+        canToggle: canToggleBase && togglePlan !== null,
+        descriptionZh: '纯净暗藏线性漫反射光感 · 多段折线灯带全段同步联动开关与场景色温',
+        togglePlan,
+        fxMeta: { kelvin },
       };
     }
 

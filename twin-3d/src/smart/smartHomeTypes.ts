@@ -35,6 +35,10 @@ export interface SmartLightStripState {
   kelvin: number;
   /** 满载额定功率 (W) */
   ratedWatts: number;
+  /** 若由 Eevee pointMap 真实灯带点位投影，关联主段 itemId、全量拐段 itemIds 与点位 ID */
+  itemId?: string;
+  itemIds?: string[];
+  eeveePointId?: string;
 }
 
 export interface SmartLightState {

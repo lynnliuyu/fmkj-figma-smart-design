@@ -12,7 +12,12 @@ import type {
   AcDesignMode, CameraPreset, CinemaCameraPresetId, CompiledFloorPlan,
   FloorPlanSpec, LightingDesignMode, ResolvedItem, StudioTheme, WallDisplayMode, WeatherType,
 } from '../core/types';
-import type { EeveeCompiledPointMeta, EeveeEmbedMode, EeveeQuoteContext } from '../eevee';
+import {
+  findLightStripStateForItem,
+  type EeveeCompiledPointMeta,
+  type EeveeEmbedMode,
+  type EeveeQuoteContext,
+} from '../eevee';
 import { ALL_ZONE_PRESETS } from '../presets';
 import type { CommandNotice } from '../sdk/FloorPlanStudioEngine';
 import type { ViewDimensionMode } from '../smart/blueprintMorph3D';
@@ -311,6 +316,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <div className="ctrl-status-row">
             <span>所属区域</span>
             <strong>{meta.roomName}</strong>
+          </div>
+        )}
+        {typeof meta.stripLengthMm === 'number' && meta.stripLengthMm > 0 && (
+          <div className="ctrl-status-row">
+            <span>灯带总长</span>
+            <strong>{(meta.stripLengthMm / 1000).toFixed(2)} m</strong>
           </div>
         )}
         {typeof meta.unitPrice === 'number' && (
@@ -1001,6 +1012,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       {selectedItem && (() => {
         const assetId = selectedItem.asset.id;
         const roomId = selectedItem.spec.roomId;
+        const pointStrip =
+          assetId === 'light_strip_bar'
+            ? findLightStripStateForItem(selectedItem, smartState.lightStrips)
+            : undefined;
         const roomLight = LIGHT_OR_SWITCH_ASSETS.has(assetId)
           ? smartState.lights.find((l) => l.roomId === roomId) ?? smartState.lights[0]
           : undefined;
@@ -1029,6 +1044,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             />
 
             {selectedEeveePoint && renderEeveePointQuoteCard(selectedEeveePoint)}
+
+            {pointStrip && deviceControls && (
+              <DimmerKelvinCtrl
+                title={`亮度 · ${pointStrip.on ? `${Math.round(pointStrip.brightness)}%` : '已关'}`}
+                on={pointStrip.on}
+                brightness={pointStrip.brightness}
+                kelvin={pointStrip.kelvin}
+                onToggle={() => deviceControls.onToggleLightStrip(pointStrip.id)}
+                onBrightness={(brightness) => deviceControls.onChangeLightStrip(pointStrip.id, { brightness })}
+                onKelvin={(kelvin) => deviceControls.onChangeLightStrip(pointStrip.id, { kelvin })}
+              />
+            )}
 
             {roomLight && deviceControls && (
               <DimmerKelvinCtrl

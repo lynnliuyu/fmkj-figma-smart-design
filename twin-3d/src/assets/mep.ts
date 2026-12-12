@@ -103,10 +103,14 @@ function buildLightFixture(
       hlp.box(w, h, d * 0.45, 0, 0, d * 0.225, 'metal', { subtleEdges: true });
       hlp.box(w * 0.76, h * 0.86, d * 0.55, 0, 0, d * 0.725, 'lightingDiffuser', { edges: false });
       return g;
-    case 'strip':
-      hlp.box(w, h * 0.5, d, 0, -h * 0.25, 0, 'metal', { edges: false });
-      hlp.box(w, h * 0.5, d * 0.72, 0, -h * 0.75, 0, 'lightingDiffuser', { edges: false });
+    case 'strip': {
+      const channel = hlp.box(w, h * 0.5, d, 0, -h * 0.25, 0, 'metal', { edges: false });
+      channel.userData.isEmbeddedLightHousing = true;
+      const diffuser = hlp.box(w, h * 0.5, d * 0.72, 0, -h * 0.75, 0, 'lightingDiffuser', { edges: false });
+      diffuser.userData.isLightStripDiffuser = true;
+      diffuser.userData.isDynamicPart = true;
       return g;
+    }
   }
 }
 
@@ -322,7 +326,7 @@ export const MEP_ASSETS: AssetDefinition[] = [
   mep('wall_light_fixture', '建筑氛围壁灯', 'Architectural Wall Sconce', [[180, 75, 68], [90, 45, 45], [320, 140, 180]],
     ['壁灯', '床头壁灯', '走廊灯', 'wall-light'], '上下洗墙式极简金属壁灯。',
     (ctx) => buildLightFixture(ctx, 'wall'), { defaultElevationMm: 1850 }),
-  mep('light_strip_bar', '线性暗藏灯带', 'Linear LED Strip Channel', [[760, 24, 18], [240, 14, 12], [2000, 50, 40]],
+  mep('light_strip_bar', '线性暗藏灯带', 'Linear LED Strip Channel', [[760, 24, 18], [120, 14, 12], [12000, 50, 40]],
     ['灯带', '线性灯', '灯槽', 'light-strip'], '嵌入式铝合金线型灯槽与均光 PC 灯罩。',
     (ctx) => buildLightFixture(ctx, 'strip'), { pivotZ: 'center', defaultElevationMm: 2520 }),
   mep('curtain_motor', '电动窗帘轨电机', 'Smart Curtain Track Motor', [[220, 64, 240], [120, 42, 160], [500, 110, 360]],

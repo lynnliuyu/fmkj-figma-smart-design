@@ -20,6 +20,7 @@ import {
 } from '../smart/roomContourClamp';
 
 import { resolveEeveeDeviceSpec, type EeveeSmartKind } from './deviceSpec';
+import { compilePolylineLightStripSegments } from './polylineStripCompiler';
 
 const WALL_SURFACE_SNAP_ASSETS = new Set<string>([
   'switch_single',
@@ -122,6 +123,10 @@ export interface EeveePointPayload {
   ry?: number | null;
   /** 图标旋转弧度 */
   angle?: number;
+  /** 仅线性/折线灯带可选：相对底图 0~1 归一化折点数组（>=2 点，支持直线/L型/U型） */
+  stripPath?: Array<[number, number]>;
+  /** 可选：标定图纸时的真实总长度（mm） */
+  stripLengthMm?: number | null;
   customData?: Record<string, unknown>;
 }
 
@@ -185,8 +190,12 @@ export interface EeveeCompiledPointMeta {
   roomName?: string | null;
   xMm: number;
   yMm: number;
-  /** 若映射为 3D ItemSpec，此处记录对应 item.id */
+  /** 若映射为 3D ItemSpec，此处记录对应 item.id（多段折线灯带为主段 ID） */
   itemId?: string;
+  /** 多段折线灯带拆出的全部 3D ItemSpec ID（含主段与所有后续拐段） */
+  itemIds?: string[];
+  /** 可选：标定图纸时的真实总长度或编译后有效总长度（mm） */
+  stripLengthMm?: number | null;
   /** 对应的智能域分类 */
   smartKind: EeveeSmartKind;
   productId?: string | null;
@@ -462,16 +471,44 @@ export function compileEeveeProjectToFloorPlan(
   let projectedItemCount = 0;
 
   for (const pt of points) {
+    const validStripPath =
+      pt.deviceType === 'light-strip' && Array.isArray(pt.stripPath) && pt.stripPath.length >= 2
+        ? pt.stripPath.filter(
+            (v): v is [number, number] =>
+              Array.isArray(v) && v.length >= 2 && Number.isFinite(v[0]) && Number.isFinite(v[1])
+          )
+        : [];
+    const hasStripPath = validStripPath.length >= 2;
+
     const [xMm, yMm] =
       typeof pt.rx === 'number' && typeof pt.ry === 'number'
         ? projector.projectRelativeXY(pt.rx, pt.ry)
-        : projector.projectSceneXY(pt.cx ?? 0, pt.cy ?? 0);
+        : hasStripPath
+          ? projector.projectRelativeXY(validStripPath[0][0], validStripPath[0][1])
+          : projector.projectSceneXY(pt.cx ?? 0, pt.cy ?? 0);
 
-    // 房间归属：优先用 Eevee areaId，否则按多边形命中兜底
+    // 房间归属：优先用 Eevee areaId，否则按多边形命中兜底（折线灯带同步探测全部折点与首段中点）
     let roomId = pt.areaId && roomById.has(pt.areaId) ? pt.areaId : '';
     if (!roomId) {
       const hit = rooms.find((r) => r.polygon.length >= 3 && pointInPolygon(xMm, yMm, r.polygon));
-      roomId = hit?.id ?? rooms[0]?.id ?? 'default_room';
+      if (hit) {
+        roomId = hit.id;
+      } else if (hasStripPath) {
+        const pathWorld = validStripPath.map(([vx, vy]) => projector.projectRelativeXY(vx, vy));
+        const probePoints: Vec2Mm[] = [...pathWorld];
+        for (let i = 0; i < pathWorld.length - 1; i++) {
+          probePoints.push([
+            (pathWorld[i][0] + pathWorld[i + 1][0]) * 0.5,
+            (pathWorld[i][1] + pathWorld[i + 1][1]) * 0.5,
+          ]);
+        }
+        const pathHit = rooms.find(
+          (r) => r.polygon.length >= 3 && probePoints.some(([px, py]) => pointInPolygon(px, py, r.polygon))
+        );
+        roomId = pathHit?.id ?? rooms[0]?.id ?? 'default_room';
+      } else {
+        roomId = rooms[0]?.id ?? 'default_room';
+      }
     }
     const room = roomById.get(roomId);
 
@@ -500,11 +537,80 @@ export function compileEeveeProjectToFloorPlan(
       coverageRadiusMm: pt.coverageRadiusMm ?? mapped.defaultCoverageRangeMm ?? null,
       coverageAngleDeg: pt.coverageAngleDeg ?? mapped.defaultCoverageFovDeg ?? null,
       angleRad: hasAngle ? pt.angle : undefined,
+      ...(typeof pt.stripLengthMm === 'number' && Number.isFinite(pt.stripLengthMm)
+        ? { stripLengthMm: pt.stripLengthMm }
+        : {}),
     };
 
     const itemId = `eevee_pt_${pt.id}`;
     const assetId =
       room?.isWetArea && mapped.wetAssetId ? mapped.wetAssetId : mapped.assetId;
+    const itemLabel = pt.productName ? `${pt.code} · ${pt.productName}` : `${pt.code} · ${mapped.labelZh}`;
+
+    // 多段折线灯带（light-strip + stripPath >= 2 折点）：逐段编译为连续 light_strip_bar 并严格钳制在房间轮廓内
+    if (hasStripPath && assetId === 'light_strip_bar') {
+      const polylineCompiled = compilePolylineLightStripSegments({
+        stripPath: validStripPath,
+        projectRelativeXY: projector.projectRelativeXY,
+        roomPolygon: room && room.polygon.length >= 3 ? room.polygon : undefined,
+      });
+
+      if (polylineCompiled && polylineCompiled.segments.length > 0) {
+        const roomCeilMm =
+          room?.ceilingHeight ??
+          (room?.isWetArea ? standards.architecture.wetAreaCeilingHeight : standards.architecture.ceilingHeight);
+        const stripElevationMm =
+          mapped.elevationMm !== undefined ? Math.min(mapped.elevationMm, roomCeilMm - 120) : undefined;
+        const resolvedLengthMm =
+          typeof pt.stripLengthMm === 'number' && Number.isFinite(pt.stripLengthMm) && pt.stripLengthMm > 0
+            ? Math.round(pt.stripLengthMm)
+            : polylineCompiled.totalLengthMm;
+        const segIds: string[] = [];
+
+        meta.xMm = polylineCompiled.boundsCenterMm[0];
+        meta.yMm = polylineCompiled.boundsCenterMm[1];
+        meta.itemId = itemId;
+        meta.stripLengthMm = resolvedLengthMm;
+
+        polylineCompiled.segments.forEach((seg, segIdx) => {
+          const segItemId = segIdx === 0 ? itemId : `${itemId}__seg${segIdx}`;
+          segIds.push(segItemId);
+          items.push({
+            id: segItemId,
+            assetId,
+            label: itemLabel,
+            roomId,
+            size: { width: seg.lengthMm },
+            placement: {
+              mode: 'world',
+              position: [seg.cxMm, seg.cyMm],
+              rotationDeg: seg.rotationDeg,
+              ...(stripElevationMm !== undefined ? { elevation: stripElevationMm } : {}),
+            },
+            params: {
+              eeveePointId: pt.id,
+              eeveePointCode: pt.code,
+              eeveeDeviceType: pt.deviceType,
+              eeveeDeviceLabel: mapped.labelZh,
+              ...(pt.productId ? { eeveeProductId: pt.productId } : {}),
+              ...(hasAngle ? { eeveeAngleRad: pt.angle! } : {}),
+              eeveeStripPrimaryItemId: itemId,
+              eeveeStripSegmentIndex: segIdx,
+              eeveeStripSegmentCount: polylineCompiled.segments.length,
+              eeveeStripLengthMm: resolvedLengthMm,
+            },
+          });
+          pointMetaByItemId[segItemId] = meta;
+        });
+
+        meta.itemIds = segIds;
+        // 多段折线灯带在业务上仍是 1 个点位，绝不虚增 projectedItemCount
+        projectedItemCount += 1;
+        pointMetaByPointId[pt.id] = meta;
+        continue;
+      }
+    }
+
     const hasExplicitNonZeroAngle = hasAngle && Math.abs(pt.angle!) >= 1e-3;
     let rotDeg = hasAngle ? Math.round((-pt.angle! * 180) / Math.PI) : 0;
     let posX = xMm;
@@ -579,7 +685,7 @@ export function compileEeveeProjectToFloorPlan(
     items.push({
       id: itemId,
       assetId,
-      label: pt.productName ? `${pt.code} · ${pt.productName}` : `${pt.code} · ${mapped.labelZh}`,
+      label: itemLabel,
       roomId,
       ...(clampedSize ? { size: clampedSize } : {}),
       placement: {
@@ -601,6 +707,7 @@ export function compileEeveeProjectToFloorPlan(
       },
     });
     meta.itemId = itemId;
+    meta.itemIds = [itemId];
     pointMetaByItemId[itemId] = meta;
     projectedItemCount += 1;
 

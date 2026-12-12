@@ -1,6 +1,7 @@
 export * from './protocol';
 export * from './deviceSpec';
 export * from './pointMapCompiler';
+export * from './polylineStripCompiler';
 export * from './entityBinding';
 export * from './transports';
 export * from './homeAssistantAdapter';

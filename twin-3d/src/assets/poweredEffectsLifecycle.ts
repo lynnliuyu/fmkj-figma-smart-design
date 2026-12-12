@@ -413,11 +413,16 @@ export function buildModelInteractionLayers(
 // 全场景统一五态交互叠加层（供 FloorPlanViewport 住宅 3D 沙盘与官网首页 3D 共用）
 // ============================================================================
 
+export type SceneInteractionHostTarget =
+  | THREE.Object3D
+  | ReadonlyArray<THREE.Object3D>
+  | null;
+
 export interface SceneInteractionFxOverlay {
   root: THREE.Group;
-  setHoverTarget: (hostObj: THREE.Object3D | null, accentColor?: number) => void;
-  setSelectedTarget: (hostObj: THREE.Object3D | null, accentColor?: number) => void;
-  triggerClickPulse: (hostObj: THREE.Object3D | null, accentColor?: number) => void;
+  setHoverTarget: (hostObj: SceneInteractionHostTarget, accentColor?: number) => void;
+  setSelectedTarget: (hostObj: SceneInteractionHostTarget, accentColor?: number) => void;
+  triggerClickPulse: (hostObj: SceneInteractionHostTarget, accentColor?: number) => void;
   update: (dtSec: number, elapsedSec: number) => boolean;
   getHoverActive: () => boolean;
   getSelectedActive: () => boolean;
@@ -437,20 +442,36 @@ interface ActiveClickPulse {
   duration: number;
 }
 
-/** 仅统计可见且具备真实颜色写入的实体网格包围盒，避免 Layer 2 隐形热区与特效线撑大投影底环 */
-function computeSolidObjectBounds(hostObj: THREE.Object3D, targetBox: THREE.Box3, scratchBox: THREE.Box3): boolean {
-  hostObj.updateWorldMatrix(true, true);
+function isHostArray(
+  target: SceneInteractionHostTarget
+): target is readonly THREE.Object3D[] {
+  return Array.isArray(target);
+}
+
+/** 仅统计可见且具备真实颜色写入的实体网格包围盒，避免 Layer 2 隐形热区与特效线撑大投影底环；支持多段折线灯带合组计算 */
+function computeSolidObjectBounds(
+  hostTarget: THREE.Object3D | ReadonlyArray<THREE.Object3D>,
+  targetBox: THREE.Box3,
+  scratchBox: THREE.Box3
+): boolean {
+  const hosts: readonly THREE.Object3D[] = isHostArray(hostTarget) ? hostTarget : [hostTarget];
   targetBox.makeEmpty();
-  hostObj.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
-    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-    if (!mat || mat.colorWrite === false) return;
-    if (obj.raycast !== THREE.Mesh.prototype.raycast) return;
-    scratchBox.setFromObject(obj);
-    if (!scratchBox.isEmpty()) targetBox.union(scratchBox);
-  });
+  for (const hostObj of hosts) {
+    hostObj.updateWorldMatrix(true, true);
+    hostObj.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+      const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      if (!mat || mat.colorWrite === false) return;
+      if (obj.raycast !== THREE.Mesh.prototype.raycast) return;
+      scratchBox.setFromObject(obj);
+      if (!scratchBox.isEmpty()) targetBox.union(scratchBox);
+    });
+  }
   if (targetBox.isEmpty()) {
-    targetBox.setFromObject(hostObj);
+    for (const hostObj of hosts) {
+      scratchBox.setFromObject(hostObj);
+      if (!scratchBox.isEmpty()) targetBox.union(scratchBox);
+    }
   }
   return !targetBox.isEmpty();
 }
@@ -554,8 +575,8 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   selectedGroup.add(selectedBrackets);
   root.add(selectedGroup);
 
-  let hoveredHost: THREE.Object3D | null = null;
-  let selectedHost: THREE.Object3D | null = null;
+  let hoveredHost: SceneInteractionHostTarget = null;
+  let selectedHost: SceneInteractionHostTarget = null;
   let selectedAnchorBaseScale = 0.5;
   const activePulses: ActiveClickPulse[] = [];
 
@@ -567,22 +588,36 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
     minY: number,
     yLift: number,
     expandMult: number,
-    pal: { core: THREE.Color; halo: THREE.Color }
+    pal: { core: THREE.Color; halo: THREE.Color },
+    baseIntensity: number
   ) => {
     const fw = Math.max(0.24, size.x);
     const fd = Math.max(0.24, size.z);
+    const maxSpan = Math.max(fw, fd);
+    const isRoomScaleSpan = maxSpan > 1.8;
+    // 房间级大跨度多段折线灯带收紧外扩系数贴齐灯槽周界（0.72 * 1.38 ≈ 0.994），避免光环越出房间外墙并保持柔光精致度
+    const effectiveExpand = isRoomScaleSpan ? Math.min(expandMult, 1.38) : expandMult;
     const aspect = THREE.MathUtils.clamp(fw / fd, 0.25, 4.2);
     mesh.position.set(center.x, Math.max(0.02, minY + yLift), center.z);
-    mesh.scale.set(fw * expandMult, 1, fd * expandMult);
+    mesh.scale.set(fw * effectiveExpand, 1, fd * effectiveExpand);
     mat.uniforms.uAspect.value = aspect;
-    mat.uniforms.uCornerRadius.value = aspect > 1.8 || aspect < 0.55 ? 0.16 : 0.28;
+    mat.uniforms.uCornerRadius.value = isRoomScaleSpan
+      ? 0.08
+      : aspect > 1.8 || aspect < 0.55
+        ? 0.16
+        : 0.28;
     mat.uniforms.uCoreColor.value.copy(pal.core);
     mat.uniforms.uHaloColor.value.copy(pal.halo);
+    mat.uniforms.uIntensity.value = isRoomScaleSpan ? baseIntensity * 0.6 : baseIntensity;
   };
 
-  const setHoverTarget = (hostObj: THREE.Object3D | null, accentColor = 0x38d9ff) => {
+  const setHoverTarget = (hostObj: SceneInteractionHostTarget, accentColor = 0x38d9ff) => {
     hoveredHost = hostObj;
-    if (!hostObj || !computeSolidObjectBounds(hostObj, tmpBox, scratchBox)) {
+    if (
+      !hostObj ||
+      (isHostArray(hostObj) && hostObj.length === 0) ||
+      !computeSolidObjectBounds(hostObj, tmpBox, scratchBox)
+    ) {
       hoverGroup.visible = false;
       return;
     }
@@ -597,13 +632,17 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
       Math.max(0.12, tmpSize.z + Math.max(0.024, tmpSize.z * 0.05))
     );
     hoverBracketMat.color.copy(pal.core);
-    syncFittedContour(hoverContour, hoverContourMat, tmpCenter, tmpSize, tmpBox.min.y, 0.016, 1.36, pal);
+    syncFittedContour(hoverContour, hoverContourMat, tmpCenter, tmpSize, tmpBox.min.y, 0.016, 1.36, pal, 1.46);
     hoverGroup.visible = true;
   };
 
-  const setSelectedTarget = (hostObj: THREE.Object3D | null, accentColor = 0x38d9ff) => {
+  const setSelectedTarget = (hostObj: SceneInteractionHostTarget, accentColor = 0x38d9ff) => {
     selectedHost = hostObj;
-    if (!hostObj || !computeSolidObjectBounds(hostObj, tmpBox, scratchBox)) {
+    if (
+      !hostObj ||
+      (isHostArray(hostObj) && hostObj.length === 0) ||
+      !computeSolidObjectBounds(hostObj, tmpBox, scratchBox)
+    ) {
       selectedGroup.visible = false;
       return;
     }
@@ -611,7 +650,7 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
     tmpBox.getSize(tmpSize);
 
     const pal = deriveOpticalColors(accentColor);
-    syncFittedContour(selectedContour, selectedContourMat, tmpCenter, tmpSize, tmpBox.min.y, 0.02, 1.44, pal);
+    syncFittedContour(selectedContour, selectedContourMat, tmpCenter, tmpSize, tmpBox.min.y, 0.02, 1.44, pal, 1.66);
 
     selectedAnchorBaseScale = Math.max(0.28, Math.min(Math.min(tmpSize.x, tmpSize.z) * 0.92, 1.35));
     selectedAnchor.position.set(tmpCenter.x, Math.max(0.024, tmpBox.min.y + 0.024), tmpCenter.z);
@@ -629,8 +668,14 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
     selectedGroup.visible = true;
   };
 
-  const triggerClickPulse = (hostObj: THREE.Object3D | null, accentColor = 0x38d9ff) => {
-    if (!hostObj || !computeSolidObjectBounds(hostObj, tmpBox, scratchBox)) return;
+  const triggerClickPulse = (hostObj: SceneInteractionHostTarget, accentColor = 0x38d9ff) => {
+    if (
+      !hostObj ||
+      (isHostArray(hostObj) && hostObj.length === 0) ||
+      !computeSolidObjectBounds(hostObj, tmpBox, scratchBox)
+    ) {
+      return;
+    }
     tmpBox.getCenter(tmpCenter);
     tmpBox.getSize(tmpSize);
 
@@ -674,16 +719,19 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
     pulseGrp.add(flashBrackets);
     root.add(pulseGrp);
 
+    const singleHost: THREE.Object3D | null = isHostArray(hostObj) ? null : hostObj;
     const canBounce =
-      hostObj.userData?.selectableType === 'item' && !activePulses.some((p) => p.bounceTarget === hostObj);
+      singleHost !== null &&
+      singleHost.userData?.selectableType === 'item' &&
+      !activePulses.some((p) => p.bounceTarget === singleHost);
     activePulses.push({
       group: pulseGrp,
       waveMat,
       flashBrackets,
       flashMat,
       baseBracketScale,
-      bounceTarget: canBounce ? hostObj : null,
-      origScale: hostObj.scale.clone(),
+      bounceTarget: canBounce ? singleHost : null,
+      origScale: singleHost ? singleHost.scale.clone() : new THREE.Vector3(1, 1, 1),
       age: 0,
       duration: FX_CLICK_PULSE_DURATION_SEC,
     });

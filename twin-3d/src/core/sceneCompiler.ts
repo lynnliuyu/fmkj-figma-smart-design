@@ -21,6 +21,7 @@ import {
   solvePlacements,
 } from './placementSolver';
 import { resolveStandards } from './standards';
+import { getLightStripEntityIdForSpec } from '../eevee/polylineStripCompiler';
 import { validateFloorPlan } from './validator';
 import {
   applyGarageDoorOpenFraction,
@@ -150,6 +151,7 @@ export interface FixtureLightStateSample {
 }
 
 export interface EmbeddedLightStripStateSample {
+  id?: string;
   zone: EmbeddedStripZone | string;
   on: boolean;
   brightness: number;
@@ -486,7 +488,8 @@ interface FixtureDiffuserEntry {
 
 interface EmbeddedLightStripEntry {
   itemId: string;
-  zone: EmbeddedStripZone;
+  zone: EmbeddedStripZone | 'ceiling_cove';
+  stripId?: string;
   material: THREE.MeshStandardMaterial;
 }
 
@@ -506,14 +509,35 @@ function isProtectedEmbeddedMesh(obj: THREE.Mesh): boolean {
 
 function bindEmbeddedStripMeshes(
   root: THREE.Object3D,
-  itemId: string,
+  resolved: ResolvedItem,
   embeddedStrips: EmbeddedLightStripEntry[],
   hardwareMats: EmbeddedHardwareMats,
-  sharedZoneMats: Map<EmbeddedStripZone, THREE.MeshStandardMaterial>
+  sharedZoneMats: Map<EmbeddedStripZone, THREE.MeshStandardMaterial>,
+  sharedPointStripMats: Map<string, THREE.MeshStandardMaterial>
 ): void {
+  const itemId = resolved.spec.id;
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
-    if (obj.userData?.isEmbeddedLightStrip) {
+    if (obj.userData?.isLightStripDiffuser) {
+      // 同条折线灯带（同 eeveePointId）所有拐段共用同一个自发光材质，确保开关/色温 100% 同步且合批 1 Draw Call
+      const stripId = getLightStripEntityIdForSpec(resolved.spec);
+      let stripMat = sharedPointStripMats.get(stripId);
+      if (!stripMat) {
+        stripMat = new THREE.MeshStandardMaterial({
+          color: 0x454a54,
+          emissive: 0xffd79b,
+          emissiveIntensity: 0,
+          roughness: 0.22,
+          metalness: 0.04,
+        });
+        sharedPointStripMats.set(stripId, stripMat);
+        embeddedStrips.push({ itemId, zone: 'ceiling_cove', stripId, material: stripMat });
+      }
+      obj.material = stripMat;
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+      obj.renderOrder = 3;
+    } else if (obj.userData?.isEmbeddedLightStrip) {
       const zone = (obj.userData.embeddedStripZone as EmbeddedStripZone | undefined) ?? 'cabinet_under';
       let stripMat = sharedZoneMats.get(zone);
       if (!stripMat) {
@@ -552,11 +576,12 @@ function applyCategoryMaterialTheme(
   fixtureDiffusers: FixtureDiffuserEntry[],
   embeddedStrips: EmbeddedLightStripEntry[],
   hardwareMats: EmbeddedHardwareMats,
-  sharedZoneMats: Map<EmbeddedStripZone, THREE.MeshStandardMaterial>
+  sharedZoneMats: Map<EmbeddedStripZone, THREE.MeshStandardMaterial>,
+  sharedPointStripMats: Map<string, THREE.MeshStandardMaterial>
 ): AssetMaterialGroup {
   const asset = resolved.asset;
   const group = classifyAssetMaterialGroup(asset);
-  bindEmbeddedStripMeshes(root, resolved.spec.id, embeddedStrips, hardwareMats, sharedZoneMats);
+  bindEmbeddedStripMeshes(root, resolved, embeddedStrips, hardwareMats, sharedZoneMats, sharedPointStripMats);
 
   const glassMat = materials.get('glass');
   const mepMat = materials.get('mep');
@@ -715,7 +740,12 @@ function applyCategoryMaterialTheme(
     return group;
   }
 
-  if (asset.id === 'car_sedan' || asset.id === 'ev_charger_wallbox' || asset.id === 'wall_boiler') {
+  if (
+    asset.id === 'car_sedan' ||
+    asset.id === 'ev_charger_wallbox' ||
+    asset.id === 'wall_boiler' ||
+    asset.id === 'light_strip_bar'
+  ) {
     return group;
   }
   if (LIGHTING_ASSET_IDS.has(asset.id)) {
@@ -856,6 +886,14 @@ export function buildThreeFloorPlan(
   const fixtureDiffusers: FixtureDiffuserEntry[] = [];
   const embeddedStrips: EmbeddedLightStripEntry[] = [];
   const sharedEmbeddedZoneMats = new Map<EmbeddedStripZone, THREE.MeshStandardMaterial>();
+  const sharedPointStripMats = new Map<string, THREE.MeshStandardMaterial>();
+  const stripHitProxyGeos: THREE.BufferGeometry[] = [];
+  const stripHitProxyMat = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    colorWrite: false,
+  });
   const embeddedHardwareMats: EmbeddedHardwareMats = {
     housing: new THREE.MeshStandardMaterial({
       color: 0x343942,
@@ -1038,13 +1076,26 @@ export function buildThreeFloorPlan(
       fixtureDiffusers,
       embeddedStrips,
       embeddedHardwareMats,
-      sharedEmbeddedZoneMats
+      sharedEmbeddedZoneMats,
+      sharedPointStripMats
     );
     // 同件家具/柜体/设备内静态同材质子网格自动合批，单件从 10~40 Draw Calls 压降至 1~2 Draw Calls
     mergeGroupMeshesByMaterial(proceduralModel, {
       keepPredicate: (mesh) => isProtectedEmbeddedMesh(mesh),
     });
     holder.add(proceduralModel);
+
+    // 线性暗藏灯带细窄铝槽附加 Layer 2 隐形交互热区（零渲染 Draw Call、零包围盒膨胀、永不并入静态合批），确保任意拐段一击即中
+    if (resolved.asset.id === 'light_strip_bar') {
+      const hitGeo = new THREE.BoxGeometry(Math.max(0.24, mm(resolved.size.width)), 0.12, 0.12);
+      stripHitProxyGeos.push(hitGeo);
+      const hitMesh = new THREE.Mesh(hitGeo, stripHitProxyMat);
+      hitMesh.name = `strip_hit_proxy_${resolved.spec.id}`;
+      hitMesh.position.set(0, -mm(resolved.size.height) * 0.5, 0);
+      hitMesh.layers.set(2);
+      hitMesh.userData.keepUnmerged = true;
+      holder.add(hitMesh);
+    }
 
     // 若在 glbOverrides 中配置了外部 .glb，记录热替换任务（待合批控制器就绪后并发拉取）
     const glbMapping = activeGlbOverrides[resolved.asset.id];
@@ -1128,6 +1179,7 @@ export function buildThreeFloorPlan(
   let lastStripSyncKey = '';
   const fixtureRoomAccum = new Map<string, { count: number; sumB: number; sumK: number }>();
   const stripByZoneCache = new Map<string, EmbeddedLightStripStateSample>();
+  const stripByIdCache = new Map<string, EmbeddedLightStripStateSample>();
   const poolLightLevelCache = new Map<string, number>();
 
   // 落定态跨件静态合批缓存（不破坏任何原组结构，仅在 3D 成型落定态切换展示以将架构+家居 Draw Calls 压至 ~15）
@@ -1300,7 +1352,8 @@ export function buildThreeFloorPlan(
                 fixtureDiffusers,
                 embeddedStrips,
                 embeddedHardwareMats,
-                sharedEmbeddedZoneMats
+                sharedEmbeddedZoneMats,
+                sharedPointStripMats
               );
             }
             const wasBatched = settledBatchActive;
@@ -1436,7 +1489,7 @@ export function buildThreeFloorPlan(
       let sig = theme;
       for (let i = 0; i < strips.length; i++) {
         const s = strips[i];
-        if (s.on && s.brightness > 0) sig += `|${s.zone}:${s.brightness}:${s.kelvin}`;
+        if (s.on && s.brightness > 0) sig += `|${s.id ?? s.zone}:${s.brightness}:${s.kelvin}`;
       }
       if (sig === lastStripSyncKey) return;
       lastStripSyncKey = sig;
@@ -1450,13 +1503,19 @@ export function buildThreeFloorPlan(
       embeddedHardwareMats.showcaseFrame.color.setHex(isNight ? 0x353b45 : 0x525864);
 
       stripByZoneCache.clear();
+      stripByIdCache.clear();
       for (let i = 0; i < strips.length; i++) {
-        stripByZoneCache.set(strips[i].zone, strips[i]);
+        const st = strips[i];
+        if (st.id) stripByIdCache.set(st.id, st);
+        // 建筑级分区优先保留主分区灯带（避免独立点位灯带覆盖通用 ceiling_cove 缓存）
+        if (!st.id || !st.id.startsWith('strip_point_') || !stripByZoneCache.has(st.zone)) {
+          stripByZoneCache.set(st.zone, st);
+        }
       }
 
       for (const entry of embeddedStrips) {
         const mat = entry.material;
-        const s = stripByZoneCache.get(entry.zone);
+        const s = (entry.stripId ? stripByIdCache.get(entry.stripId) : undefined) ?? stripByZoneCache.get(entry.zone);
         if (s && s.on && s.brightness > 0) {
           const factor = Math.max(0.1, Math.min(1, s.brightness / 100));
           const kHex = embeddedStripKelvinToHex(s.kelvin);
@@ -1861,6 +1920,11 @@ export function buildThreeFloorPlan(
         entry.material.dispose();
       }
       embeddedStrips.length = 0;
+      sharedEmbeddedZoneMats.clear();
+      sharedPointStripMats.clear();
+      for (const g of stripHitProxyGeos) g.dispose();
+      stripHitProxyGeos.length = 0;
+      stripHitProxyMat.dispose();
       embeddedHardwareMats.housing.dispose();
       embeddedHardwareMats.showcaseFrame.dispose();
       for (const { group } of itemGroups.values()) {

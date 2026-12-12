@@ -140,7 +140,7 @@ export function applyEeveeCommand(
         ...state,
         activeScene: 'custom',
         lightStrips: state.lightStrips.map((s) =>
-          s.id === cmd.id
+          s.id === cmd.id || s.itemId === cmd.id || (s.eeveePointId && s.eeveePointId === cmd.id)
             ? {
                 ...s,
                 on: cmd.on ?? s.on,

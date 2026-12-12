@@ -1,5 +1,6 @@
 import { getOpeningDimensions, getWallGeometry } from '../core/placementSolver';
 import { isGarageRoom, isSwimmingPoolRoom } from '../core/poolWaterBuilder';
+import { groupLightStripItems } from '../eevee/polylineStripCompiler';
 import { clipRayToWallsMm, prepareWallBoxes } from './visibilityGeometry';
 import type { CompiledFloorPlan, RoomSpec } from '../core/types';
 import type {
@@ -632,6 +633,23 @@ export function deriveSmartHomeState(
       brightness: 82,
       kelvin: 3200,
       ratedWatts: 36,
+    });
+  }
+
+  // 5.1 Eevee 真实灯带点位（支持单点与多段折线 stripPath）：按 eeveePointId 合并为唯一 1 条逻辑灯带，不虚增数量
+  for (const stripGroup of groupLightStripItems(compiled.resolvedItems)) {
+    lightStrips.push({
+      id: stripGroup.stripId,
+      roomId: stripGroup.primaryItem.spec.roomId ?? primaryLivingRoomId,
+      zone: 'ceiling_cove',
+      name: stripGroup.primaryItem.spec.label ?? '线性暗藏灯带',
+      on: true,
+      brightness: 72,
+      kelvin: 3000,
+      ratedWatts: Math.max(8, Math.min(96, Math.round((stripGroup.totalLengthMm / 1000) * 12))),
+      itemId: stripGroup.primaryItem.spec.id,
+      itemIds: stripGroup.items.map((it) => it.spec.id),
+      ...(stripGroup.eeveePointId ? { eeveePointId: stripGroup.eeveePointId } : {}),
     });
   }
 

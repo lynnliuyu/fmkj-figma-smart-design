@@ -13,7 +13,9 @@ import type {
 import type { GlbLoadingProgressSnapshot } from './core/glbAdapter';
 import { DEMO_FLOOR_PLANS } from './demos';
 import {
+  findLightStripStateForItem,
   FloorPlanStudioEngine,
+  getCanonicalLightStripItemId,
   MockLocalTransport,
   PostMessageTransport,
   WebSocketTransport,
@@ -327,6 +329,8 @@ export const App: React.FC = () => {
     if (!ids.length) return;
     const firstMeta = snapshot.eeveePointMetaByPointId[ids[0]];
     if (!firstMeta) return;
+    // 抽屉下发点位高亮时互斥关闭 3D 特写窗，确保右下角始终仅渲染 1 张点位卡片
+    setShowcaseSource(null);
     const found = firstMeta.itemId ? snapshot.compiled.resolvedItems.find((i) => i.spec.id === firstMeta.itemId) : undefined;
     if (found) {
       const matchedCam = found.asset.id === 'smart_camera' ? snapshot.smartState.security.cameras.find((c) => c.itemId === found.spec.id) : undefined;
@@ -466,6 +470,14 @@ export const App: React.FC = () => {
           return;
         }
       }
+      if (aid === 'light_strip_bar') {
+        const curStrip = findLightStripStateForItem(item, smartState.lightStrips);
+        if (curStrip) {
+          const nextOn = !curStrip.on;
+          emitHeroToggle('switch_panel', curStrip.id, curStrip.name, `${curStrip.name}${nextOn ? '已点亮' : '已关闭'}`, nextOn, { type: 'light_strip', id: curStrip.id, on: nextOn });
+          return;
+        }
+      }
       if (aid.startsWith('switch_') || aid === 'smart_panel_10' || aid === 'smart_panel_4' || aid === 'smart_control_panel') {
         const roomLights = smartState.lights.filter((l) => !item.spec.roomId || l.roomId === item.spec.roomId);
         const nextOn = !roomLights.some((l) => l.on);
@@ -513,16 +525,21 @@ export const App: React.FC = () => {
       }
     }
 
-    const matchedCam = item.asset.id === 'smart_camera' ? smartState.security.cameras.find((c) => c.itemId === item.spec.id) : undefined;
+    const canonicalId = getCanonicalLightStripItemId(item.spec);
+    const canonicalItem =
+      canonicalId !== item.spec.id
+        ? (compiled.resolvedItems.find((i) => i.spec.id === canonicalId) ?? item)
+        : item;
+    const matchedCam = canonicalItem.asset.id === 'smart_camera' ? smartState.security.cameras.find((c) => c.itemId === canonicalItem.spec.id) : undefined;
     if (matchedCam) {
-      setSelectedSmartDevice({ kind: 'camera', entityId: matchedCam.id, itemId: item.spec.id });
+      setSelectedSmartDevice({ kind: 'camera', entityId: matchedCam.id, itemId: canonicalItem.spec.id });
       setSelectedItem(null);
     } else {
-      setSelectedItem(item);
+      setSelectedItem(canonicalItem);
       setSelectedSmartDevice(null);
     }
-    setFocusPointMm(buildItemFocusTargetMm(item, compiled));
-    engine.notifyItemSelected(item.spec.id, item.asset.id, item.spec.roomId ?? null);
+    setFocusPointMm(buildItemFocusTargetMm(canonicalItem, compiled));
+    engine.notifyItemSelected(canonicalItem.spec.id, canonicalItem.asset.id, canonicalItem.spec.roomId ?? null);
   };
 
   const handleSelectSmartDevice = (device: SelectedSmartDevice | null) => {
@@ -745,11 +762,12 @@ export const App: React.FC = () => {
     if (!item) {
       setShowcaseSource(null);
     } else {
+      const canonicalId = getCanonicalLightStripItemId(item.spec);
       const matchedCam = item.asset.id === 'smart_camera' ? smartState.security.cameras.find((c) => c.itemId === item.spec.id) : undefined;
       setShowcaseSource(
         matchedCam
           ? { source: 'smart_device', device: { kind: 'camera', entityId: matchedCam.id, itemId: item.spec.id } }
-          : { source: 'item', itemId: item.spec.id }
+          : { source: 'item', itemId: canonicalId }
       );
     }
     handleSelectItem(item);
@@ -927,8 +945,8 @@ export const App: React.FC = () => {
           onToggleMepHighlight={() => setMepHighlight((v) => !v)}
           showWifiCoverage={wifiCoverageVisible}
           onToggleWifiCoverage={() => engine.setWifiCoverageVisible(!wifiCoverageVisible)}
-          selectedItem={selectedItem}
-          selectedSmartDevice={selectedSmartDevice}
+          selectedItem={showcaseSnapshot ? null : selectedItem}
+          selectedSmartDevice={showcaseSnapshot ? null : selectedSmartDevice}
           selectedItemColor={selectedItem ? (itemColorOverrides[selectedItem.spec.id] ?? null) : null}
           onChangeItemColor={handleChangeItemColor}
           onClearSelection={() => {
@@ -993,6 +1011,12 @@ export const App: React.FC = () => {
       {showcaseSnapshot && (
         <DeviceShowcaseModal
           snapshot={showcaseSnapshot}
+          eeveePoint={selectedEeveePoint}
+          onOpenQuoteItem={
+            !isReadOnlyShare && effectiveEmbedMode === 'design'
+              ? (meta) => engine.notifyOpenQuoteItem(meta)
+              : undefined
+          }
           onToggleDevice={handleToggleShowcaseDevice}
           onClose={handleCloseShowcase}
         />
