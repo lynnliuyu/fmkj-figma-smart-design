@@ -278,18 +278,19 @@ export function buildModelInteractionLayers(
   hoverGroup.name = 'fx_hover_layer';
   hoverGroup.visible = false;
 
+  const isLargeFootprint = Math.max(footW, footD) > 2.2;
   const hoverContourMat = createFootprintContourGlowShaderMaterial({
     coreColor: specOptical.core.getHex(),
     haloColor: specOptical.halo.getHex(),
-    opacity: 0.78,
+    opacity: isLargeFootprint ? 0.36 : 0.78,
     aspect,
     cornerRadius,
     mode: 0,
-    intensity: 1.48,
+    intensity: isLargeFootprint ? 0.68 : 1.48,
   });
-  makeFloorPlane(footW * 1.38, footD * 1.38, hoverContourMat, 22, b.minY + 0.014, hoverGroup, 'fx_hover_contour_glow');
+  makeFloorPlane(footW * (isLargeFootprint ? 1.2 : 1.38), footD * (isLargeFootprint ? 1.18 : 1.38), hoverContourMat, 22, b.minY + 0.014, hoverGroup, 'fx_hover_contour_glow');
 
-  const hoverBracket = makeBrackets(1.8, 0.22, specOptical.core, 0.62, 24, hoverGroup);
+  const hoverBracket = makeBrackets(1.8, 0.22, specOptical.core, isLargeFootprint ? 0.28 : 0.62, 24, hoverGroup);
 
   // 2. Selected 图层：贴合模型投影尺寸的精雕微光底环 + 锚点聚焦呼吸环（零穿模、零 Z-fighting）
   const selectedGroup = new THREE.Group();
@@ -299,13 +300,13 @@ export function buildModelInteractionLayers(
   const selectedContourMat = createFootprintContourGlowShaderMaterial({
     coreColor: specOptical.core.getHex(),
     haloColor: specOptical.halo.getHex(),
-    opacity: 0.94,
+    opacity: isLargeFootprint ? 0.42 : 0.94,
     aspect,
     cornerRadius,
     mode: 1,
-    intensity: 1.66,
+    intensity: isLargeFootprint ? 0.72 : 1.66,
   });
-  makeFloorPlane(footW * 1.44, footD * 1.44, selectedContourMat, 24, b.minY + 0.018, selectedGroup, 'fx_selected_base_ring');
+  makeFloorPlane(footW * (isLargeFootprint ? 1.22 : 1.44), footD * (isLargeFootprint ? 1.2 : 1.44), selectedContourMat, 24, b.minY + 0.018, selectedGroup, 'fx_selected_base_ring');
 
   const anchorRingSize = Math.max(0.28, Math.min(Math.min(footW, footD) * 0.92, footprintR * 1.45));
   const selectedAnchorMat = createHoloHudRingShaderMaterial({

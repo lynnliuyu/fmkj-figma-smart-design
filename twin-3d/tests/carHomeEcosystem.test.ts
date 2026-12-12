@@ -546,9 +546,9 @@ describe('Issue #428: Car-Home-Human 3D Ecosystem & 180㎡ Dual-Garage Villa', (
         expect(ringMat.emissive.getHex()).toBe(0x22e5a8);
         expect(ringMat.emissiveIntensity).toBeGreaterThan(0.7);
         const activeGpu = fx.getActiveGpuResourceCounts();
-        // 6 charger energy/spark/ring resources + 1 roofChargeBar resource = +7
+        // Issue #501: 实体悬链黑缆 + 沿缆脉冲外鞘 + 枪头 + 桩端护套 + 2 微光环 + 车口微指示条 = +7 geo / +6 mat（共享枪头护套材质，零火星点点）
         expect(activeGpu.geometries).toBe(baseGpu.geometries + 7);
-        expect(activeGpu.materials).toBe(baseGpu.materials + 7);
+        expect(activeGpu.materials).toBe(baseGpu.materials + 6);
 
         // Stop charging -> wallbox LED completely extinguished (0x000000, 0) & ALL EV GPU FX (including roofChargeBar) released immediately
         state = applyEeveeCommand(

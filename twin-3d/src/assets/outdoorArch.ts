@@ -220,7 +220,7 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
       const chargePortLocal = new THREE.Vector3((params?.chargePortSide === 'right' ? -1 : 1) * (bodyHalfW + 0.012), beltY * 0.86, -dM * 0.27);
       addDyn(new THREE.BoxGeometry(0.014, 0.12, 0.14), darkTrimMat, chargePortLocal.x, chargePortLocal.y, chargePortLocal.z, 'car_charge_port_flap');
       Object.assign(g.userData, {
-        wheelMeshes, wheelRadiusM: wheelR, headlightMesh, taillightMesh, headlightMaterial, taillightMaterial, chargePortLocal,
+        wheelMeshes, wheelRadiusM: wheelR, headlightMesh, taillightMesh, headlightMaterial, taillightMaterial, canopyGlassMaterial: canopyGlassMat, chargePortLocal,
         cabinCenterLocal: new THREE.Vector3(0, (cabinBaseY + hM) * 0.5, -dM * 0.08),
         cabinSizeM: { w: cabinWidth, h: hM - cabinBaseY, d: dM * 0.52 },
         ownedMaterials: [bodyPaintMat, darkTrimMat, canopyGlassMat, tireMat, rimMat, headlightMaterial, taillightMaterial],

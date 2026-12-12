@@ -8,6 +8,7 @@ import type {
   PoweredFxSpec,
 } from '../core/types';
 import type { BuiltThreeFloorPlan } from '../core/sceneCompiler';
+import { buildShowcaseSerpentineCurtainRig } from '../smart/curtainDrape3D';
 import type { SmartHomeState } from '../smart/smartHomeTypes';
 import {
   buildCrossedRibbonGeometry,
@@ -73,17 +74,17 @@ export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
   { id: 'air_purifier', order: 2, titleZh: '空气净化器', subtitleZh: '紧贴顶沿翡翠 AQI 光圈 + 螺旋洁净微流丝 + 玉白星尘', accentColor: 0x22e5a8, showcaseAssetId: 'air_purifier' },
   { id: 'range_hood', order: 3, titleZh: '抽油烟机', subtitleZh: '柔羽化暖白灶台光幕 + 收束上升吸气激光微流丝', accentColor: 0xf5c77e, showcaseAssetId: 'range_hood' },
   { id: 'washer_dryer', order: 4, titleZh: '洗烘一体机', subtitleZh: '滚筒双层极细旋转水流光弧 + 顶部极细进度激光丝', accentColor: 0x38d9ff, showcaseAssetId: 'washer_dryer' },
-  { id: 'fridge', order: 5, titleZh: '双开门冰箱', subtitleZh: '门缝发丝冰白激光线 + 下沉冷气微流丝与冰晶星尘', accentColor: 0x38d9ff, showcaseAssetId: 'fridge_double' },
+  { id: 'fridge', order: 5, titleZh: '双开门冰箱', subtitleZh: '门缝发丝级低饱和冰白微光 + 贴地无颗粒冰雾薄晕 + 极简温控细条', accentColor: 0x9ec5d8, showcaseAssetId: 'fridge_double' },
   { id: 'tv_media', order: 6, titleZh: '电视影音', subtitleZh: '动态影院柔光自发光屏 + 墙背柔羽化 Ambilight 溢彩', accentColor: 0x60a5fa, showcaseAssetId: 'tv_wall' },
-  { id: 'curtain', order: 7, titleZh: '电动窗帘', subtitleZh: '导轨极细静音滑行微光点', accentColor: 0xf5c77e, showcaseAssetId: 'curtain_motor' },
+  { id: 'curtain', order: 7, titleZh: '电动窗帘', subtitleZh: '顶装嵌入式哑光双轨 + 静音电机 + 双层蛇形垂坠自然收拢动画', accentColor: 0xd8c3a5, showcaseAssetId: 'curtain_motor' },
   { id: 'lock_door', order: 8, titleZh: '智能门锁门窗', subtitleZh: '悬浮极细发光锁形图标开锁动画 + 解锁微光波', accentColor: 0x22e5a8, showcaseAssetId: 'smart_lock_hardware' },
   { id: 'smart_switch', order: 9, titleZh: '智能开关', subtitleZh: '1/2/3/4 开按键边缘柔和暖白微光背光指示灯', accentColor: 0xf5c77e, showcaseAssetId: 'switch_quad' },
   { id: 'smart_panel', order: 10, titleZh: '中控屏与音箱', subtitleZh: '10"/4" 屏幕玻璃柔光自发光 + 音箱 3D 音乐 EQ 律动条与声波细环', accentColor: 0x38d9ff, showcaseAssetId: 'smart_panel_10' },
   { id: 'smart_bath', order: 11, titleZh: '智能卫浴', subtitleZh: '马桶底座暖光起夜柔光夜灯 + 花洒垂直水流光丝', accentColor: 0x38d9ff, showcaseAssetId: 'toilet_standard' },
   { id: 'network_sensor_light', order: 12, titleZh: '网络传感灯具', subtitleZh: '路由器向外 Wi-Fi 信号弧波 + 摄像头 FOV 扇形扫描 + 灯具真实色温光束', accentColor: 0x38d9ff, showcaseAssetId: 'wifi_ac_router' },
-  { id: 'ev_vehicle', order: 13, titleZh: '特斯拉 Model 3', subtitleZh: '迎宾大灯+尾灯渐亮扫描 + 座舱微暖预温光 + 呼吸车灯与充电联动', accentColor: 0x22e5a8, showcaseAssetId: 'car_sedan' },
+  { id: 'ev_vehicle', order: 13, titleZh: '特斯拉 Model 3', subtitleZh: '柔羽化前照光毯 + 贯穿宝石红尾灯扫光 + 全景天幕内部暖/冷漫反射与车门迎宾光池', accentColor: 0x94b8d8, showcaseAssetId: 'car_sedan' },
   { id: 'garage_door', order: 14, titleZh: '智能车库卷帘门', subtitleZh: '选停柔光底框 + 卷帘门平顺垂直升降 + 顶部导轨安全光束', accentColor: 0x22e5a8, showcaseAssetId: 'garage_door' },
-  { id: 'ev_charger', order: 15, titleZh: '11kW 智能充电桩', subtitleZh: '枪头与指示环呼吸光 + 0.4s 平滑拉起 11kW 流动能量光束', accentColor: 0x22e5a8, showcaseAssetId: 'ev_charger_wallbox' },
+  { id: 'ev_charger', order: 15, titleZh: '11kW 智能充电桩', subtitleZh: '哑光黑实体柔性悬链充电缆 + 沿缆翡翠青→纯白脉冲光波 + 竖向极简 LED 灯条', accentColor: 0x18d69c, showcaseAssetId: 'ev_charger_wallbox' },
   { id: 'swimming_pool', order: 16, titleZh: '泳池水体与池底灯', subtitleZh: '清漆微涟漪水面 + 渐亮水下蔚蓝池底光与动态焦散波纹', accentColor: 0x18b4ee, showcaseAssetId: 'swimming_pool' },
 ] as const;
 
@@ -115,11 +116,11 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
   // 4. 洗烘一体机
   washer_dryer: fxSpec('washer_dryer', 0x38d9ff, '点击启停洗烘程序', '洗烘运转中 · 滚筒双层极细旋转水流光弧与进度光丝', '洗烘机待机', { secondaryColor: 0x60a5fa, animated: true, defaultActive: true }),
   // 5. 双开门冰箱
-  fridge_double: fxSpec('fridge', 0x38d9ff, '点击切换速冷保鲜 / 节能静默', '零度保鲜中 · 门缝冰白激光线与下沉冷气微流丝', '节能静默中', { secondaryColor: 0xe8f8ff, animated: true, defaultActive: true }),
+  fridge_double: fxSpec('fridge', 0x9ec5d8, '点击切换零度速冷 / 节能静默', '零度保鲜中 · 门缝发丝冰白微光 + 贴地极淡冰雾薄晕与温控细条', '节能静默中', { secondaryColor: 0xf2f7fb, animated: true, defaultActive: true }),
   // 6. 电视 / 影音
   tv_wall: fxSpec('tv_media', 0x60a5fa, '点击开关电视与溢彩', '观影点亮中 · 屏幕柔光画面自发光与墙背 Ambilight 溢彩', '电视息屏待机', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
   // 7. 电动窗帘 & 电机
-  curtain_motor: fxSpec('curtain', 0xf5c77e, '点击开合电动窗帘', '窗帘静音运行中 · 导轨极细滑行微光点', '窗帘合拢遮光', { secondaryColor: 0xfff7e6, animated: true, defaultActive: true }),
+  curtain_motor: fxSpec('curtain', 0xd8c3a5, '点击开合双层蛇形电动窗帘', '双层蛇形帘静音开合中 · 嵌入式哑光双轨与自然褶皱堆叠', '窗帘合拢遮光', { secondaryColor: 0xf5efe6, animated: true, defaultActive: true }),
   // 8. 智能门锁 & 门窗磁 / 门铃
   smart_lock_hardware: fxSpec('lock_door', 0x22e5a8, '点击开锁 / 反锁入户门', '智能开锁中 · 锁形图标锁梁弹起解锁动画与确认光波', '已反锁布防', { secondaryColor: 0xf5c77e, animated: true, defaultActive: true }),
   sensor_contact: fxSpec('lock_door', 0x22e5a8, '点击模拟门窗开合', '门窗开启 · 光学传感微光提示', '门窗闭合守护', { secondaryColor: 0x38d9ff, animated: true }),
@@ -160,11 +161,11 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
   wall_light_fixture: fxSpec('network_sensor_light', 0xf5c77e, '点击开关洗墙壁灯', '上下柔羽化洗墙光晕点亮', '壁灯关闭', { animated: true }),
   light_strip_bar: fxSpec('network_sensor_light', 0xf5c77e, '点击开关暗藏灯带', '智能可调色暗藏氛围灯带点亮', '灯带关闭', { animated: true }),
   // 13. 特斯拉 Model 3 车家互联座驾
-  car_sedan: fxSpec('ev_vehicle', 0x22e5a8, '点击触发迎宾大灯/尾灯扫描与座舱预温', '迎宾备车与充能联动中 · 呼吸车灯 + 座舱预温微光 + 能量流丝', '座驾静默泊停中', { secondaryColor: 0xf5c77e, animated: true, defaultActive: true }),
+  car_sedan: fxSpec('ev_vehicle', 0x94b8d8, '点击触发迎宾光毯/尾灯扫光与天幕内部预温', '迎宾备车与充能中 · 柔羽化光毯 + 贯穿宝石红尾灯 + 全景天幕内部漫反射', '座驾静默泊停中', { secondaryColor: 0xe6a15c, animated: true, defaultActive: true }),
   // 14. 智能车库卷帘门
   garage_door: fxSpec('garage_door', 0x22e5a8, '点击升降卷帘门并激活顶部安全光束', '车库门平顺升起 · 顶部导轨安全光束与泊车导引线激活', '车库门严密闭合布防', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
   // 15. 11kW 直流/交流智能充电桩
-  ev_charger_wallbox: fxSpec('ev_charger', 0x22e5a8, '点击启动 11kW 流动能量光束充能', '11kW 高效充电中 · 枪头与指示环呼吸光 + 流动能量光束', '充电桩待机守候', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
+  ev_charger_wallbox: fxSpec('ev_charger', 0x18d69c, '点击启动 11kW 实体悬链充电缆脉冲充能', '11kW 高效充电中 · 哑光黑实缆脉冲光波 + 竖向极简 LED 状态呼吸', '充电桩待机守候', { secondaryColor: 0xf4fffc, animated: true, defaultActive: true }),
   // 16. 泳池水体与水下池底灯
   swimming_pool: fxSpec('swimming_pool', 0x18b4ee, '点击渐亮水下蔚蓝池底灯与焦散波纹', '泳池夜光开启 · 清漆微涟漪水面 + 水下蔚蓝池底光与动态焦散', '泳池静谧微涟漪待机', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
 };
@@ -585,74 +586,126 @@ export function createPoweredAssetFxRig(
       }
 
       case 'fridge': {
-        // 5. 双开门冰箱：门缝发丝冰白激光线 + 柔羽化冷气门缝场 + 4 股下沉冷气微流丝 + 冰晶星尘
-        const seamZ = b.maxZ + 0.013;
+        // 5. 双开门冰箱（Issue #501 卡萨帝/博世顶奢极简冷感重做）：
+        // 彻底移除正面乱飞的 microStardust 亮青雪花点与突兀外喷光丝，
+        // 改为：对开门中缝发丝级低饱和冰白微光 + 极轻门缝倒角漫射 + 门面极简微光温控细条 + 贴地双层极淡无颗粒冰雾薄晕
+        const iceCore = 0xf4f8fc;
+        const iceMist = 0x9ec4d8;
+        const iceSoft = 0xb8d4e3;
+        const seamZ = b.maxZ + 0.014;
+
+        // 5a) 对开门中缝发丝级低饱和冰白微光（远看融入黑曜石厨房，近看精致细腻）
         const seamMat = addRibbon(
           activeGroup,
           [
-            new THREE.Vector3(0, b.maxY - b.h * 0.12, seamZ),
-            new THREE.Vector3(0, b.centerY, seamZ + 0.004),
-            new THREE.Vector3(0, b.minY + b.h * 0.12, seamZ),
+            new THREE.Vector3(0, b.maxY - b.h * 0.08, seamZ),
+            new THREE.Vector3(0, b.centerY, seamZ + 0.002),
+            new THREE.Vector3(0, b.minY + b.h * 0.08, seamZ),
           ],
-          0.013,
-          32,
-          { coreColor: cool.core, haloColor: cool.halo, opacity: 0.96, speed: 0.62, pulseFreq: 1.8, corePower: 6.4, haloFalloff: 4.8, baseVisibility: 0.52, intensity: 1.5 },
+          0.0062,
+          28,
+          {
+            coreColor: iceCore,
+            haloColor: iceMist,
+            opacity: 0.56,
+            speed: 0.24,
+            pulseFreq: 1.1,
+            corePower: 8.8,
+            haloFalloff: 7.8,
+            baseVisibility: 0.68,
+            intensity: 1.28,
+          },
           21
         );
+        const seamMesh = activeGroup.children[activeGroup.children.length - 1];
+        if (seamMesh) seamMesh.name = 'fx_fridge_seam_hairline';
 
-        const glowMat = createSoftVolumetricConeShaderMaterial({ colorA: cool.halo, colorB: cool.core, opacity: 0.2, shapeMode: 1, falloff: 3.8, intensity: 1.15 });
-        addPlane(activeGroup, b.w * 0.52, b.h * 0.86, glowMat, 18, [0, b.centerY, seamZ - 0.003]);
+        // 5b) 门缝极克制倒角微漫射（贴门不外溢）
+        const seamFeatherMat = createSoftVolumetricConeShaderMaterial({
+          colorA: iceSoft,
+          colorB: iceCore,
+          opacity: 0.085,
+          shapeMode: 1,
+          falloff: 5.2,
+          intensity: 1.04,
+        });
+        addPlane(activeGroup, b.w * 0.14, b.h * 0.8, seamFeatherMat, 18, [0, b.centerY, seamZ - 0.002], {
+          name: 'fx_fridge_seam_feather',
+        });
 
-        const chillMats: THREE.ShaderMaterial[] = [];
-        for (let i = 0; i < 4; i++) {
-          const side = i < 2 ? -1 : 1;
-          const tier = i % 2;
-          const x0 = side * (0.015 + tier * 0.03);
-          const y0 = b.maxY - b.h * (0.24 + tier * 0.18);
-          chillMats.push(
-            addRibbon(
-              activeGroup,
-              [
-                new THREE.Vector3(x0, y0, seamZ + 0.008),
-                new THREE.Vector3(x0 + side * 0.08, y0 - b.h * 0.2, seamZ + 0.09),
-                new THREE.Vector3(x0 + side * 0.17, y0 - b.h * 0.42, seamZ + 0.18),
-                new THREE.Vector3(x0 + side * 0.24, b.minY + 0.06, seamZ + 0.26),
-              ],
-              0.018,
-              36,
-              { coreColor: cool.core, haloColor: cool.halo, opacity: 0.86, speed: 0.62 + tier * 0.1, pulseFreq: 2.0, phase: i * 0.25, corePower: 6.5, haloFalloff: 5.2, baseVisibility: 0.3, intensity: 1.38 },
-              20
-            )
-          );
-        }
-
-        const dustMat = addStardust(
+        // 5c) 门面极简微光温控显示细条（右门上方卡萨帝/博世式嵌入式发丝温控条）
+        const tempY = b.minY + b.h * 0.78;
+        const tempCenterX = b.w * 0.24;
+        const tempHalfW = b.w * 0.11;
+        const tempStripMat = addRibbon(
           activeGroup,
-          Array.from({ length: 20 }, (_, idx) => ({
-            pos: [((idx % 5) - 2) * 0.075, b.maxY - 0.28 - (idx % 4) * 0.14, seamZ + 0.035] as Vec3Tuple,
-            phase: idx / 20,
-            size: 8.5 + (idx % 3) * 2.5,
-            param: [0.22, b.h * 0.56, 0.025] as Vec3Tuple,
-          })),
-          { coreColor: cool.core, haloColor: cool.halo, opacity: 0.88, sizeScale: 24, speed: 0.32, flowMode: 3, intensity: 1.42 },
-          21
+          [
+            new THREE.Vector3(tempCenterX - tempHalfW, tempY, seamZ + 0.002),
+            new THREE.Vector3(tempCenterX, tempY, seamZ + 0.003),
+            new THREE.Vector3(tempCenterX + tempHalfW, tempY, seamZ + 0.002),
+          ],
+          0.0056,
+          16,
+          {
+            coreColor: iceCore,
+            haloColor: iceMist,
+            opacity: 0.66,
+            speed: 0.18,
+            pulseFreq: 0.85,
+            corePower: 8.4,
+            haloFalloff: 7.2,
+            baseVisibility: 0.82,
+            intensity: 1.26,
+          },
+          22
         );
+        const tempMesh = activeGroup.children[activeGroup.children.length - 1];
+        if (tempMesh) tempMesh.name = 'fx_fridge_temp_strip';
+
+        // 5d) 贴地极淡无颗粒冰雾薄晕（核心薄雾 + 外圈羽化过渡，零粒子点）
+        const floorMistCoreMat = createSoftVolumetricConeShaderMaterial({
+          colorA: iceMist,
+          colorB: iceCore,
+          opacity: 0.105,
+          shapeMode: 2,
+          falloff: 3.3,
+          intensity: 1.06,
+        });
+        addPlane(activeGroup, b.w * 1.12, 0.46, floorMistCoreMat, 17, [0, b.minY + 0.013, b.maxZ + 0.18], {
+          flat: true,
+          name: 'fx_fridge_floor_mist_core',
+        });
+
+        const floorMistOuterMat = createSoftVolumetricConeShaderMaterial({
+          colorA: 0x8db4c8,
+          colorB: 0xdcebf4,
+          opacity: 0.052,
+          shapeMode: 2,
+          falloff: 4.2,
+          intensity: 0.98,
+        });
+        addPlane(activeGroup, b.w * 1.44, 0.68, floorMistOuterMat, 16, [0, b.minY + 0.01, b.maxZ + 0.24], {
+          flat: true,
+          name: 'fx_fridge_floor_mist_outer',
+        });
 
         animators.push({
           update(elapsed, _active, mode) {
             const isBoost = mode === 'boost';
-            const t = elapsed * (isBoost ? 1.48 : 1.0);
+            const t = elapsed * (isBoost ? 1.32 : 1.0);
+            const calmBreath = 0.92 + 0.08 * Math.sin(elapsed * 1.4);
             seamMat.uniforms.uTime.value = t;
-            seamMat.uniforms.uOpacity.value = isBoost ? 1.0 : 0.94;
-            seamMat.uniforms.uIntensity.value = isBoost ? 1.72 : 1.5;
-            glowMat.uniforms.uTime.value = t;
-            glowMat.uniforms.uOpacity.value = isBoost ? 0.28 : 0.2;
-            dustMat.uniforms.uTime.value = t;
-            dustMat.uniforms.uOpacity.value = isBoost ? 0.98 : 0.88;
-            for (const m of chillMats) {
-              m.uniforms.uTime.value = t;
-              m.uniforms.uOpacity.value = isBoost ? 0.96 : 0.86;
-            }
+            seamMat.uniforms.uOpacity.value = (isBoost ? 0.74 : 0.54) * calmBreath;
+            seamMat.uniforms.uIntensity.value = isBoost ? 1.68 : 1.28;
+            seamFeatherMat.uniforms.uTime.value = t;
+            seamFeatherMat.uniforms.uOpacity.value = (isBoost ? 0.125 : 0.082) * calmBreath;
+            tempStripMat.uniforms.uTime.value = t;
+            tempStripMat.uniforms.uOpacity.value = (isBoost ? 0.84 : 0.64) * calmBreath;
+            tempStripMat.uniforms.uIntensity.value = isBoost ? 1.54 : 1.26;
+            floorMistCoreMat.uniforms.uTime.value = t;
+            floorMistCoreMat.uniforms.uOpacity.value = (isBoost ? 0.14 : 0.1) * calmBreath;
+            floorMistOuterMat.uniforms.uTime.value = t;
+            floorMistOuterMat.uniforms.uOpacity.value = (isBoost ? 0.075 : 0.05) * calmBreath;
           },
         });
         break;
@@ -684,49 +737,46 @@ export function createPoweredAssetFxRig(
       }
 
       case 'curtain': {
-        // 7. 电动窗帘：导轨极细静音滑行微光点
-        const railW = options.showcaseContext ? 1.4 : Math.max(b.w, 0.9);
-        const railY = b.maxY + 0.02;
-        const railZ = b.centerZ + 0.05;
-        const railOpts = { coreColor: warm.core, haloColor: warm.halo, opacity: 0.42, speed: 0.58, pulseFreq: 1.4, corePower: 7.4, haloFalloff: 6.2, baseVisibility: 0.3, intensity: 1.18 };
+        // 7. 电动窗帘（Issue #501 顶装极简双轨 + 静音电机 + 双层蛇形帘自然收拢堆叠展台同步重做）
+        const railW = options.showcaseContext ? 1.48 : Math.max(b.w, 0.9);
+        const railY = b.maxY + 0.012;
+        const railZ = b.centerZ + 0.056;
+        const railOpts = { coreColor: warm.core, haloColor: warm.halo, opacity: 0.36, speed: 0.48, pulseFreq: 1.2, corePower: 7.8, haloFalloff: 6.4, baseVisibility: 0.26, intensity: 1.12 };
 
-        const leftRailMat = addRibbon(activeGroup, [new THREE.Vector3(0, railY, railZ), new THREE.Vector3(-railW * 0.25, railY, railZ), new THREE.Vector3(-railW * 0.5, railY, railZ)], 0.0085, 22, railOpts, 21);
-        const rightRailMat = addRibbon(activeGroup, [new THREE.Vector3(0, railY, railZ), new THREE.Vector3(railW * 0.25, railY, railZ), new THREE.Vector3(railW * 0.5, railY, railZ)], 0.0085, 22, { ...railOpts, phase: 0.5 }, 21);
+        const leftRailMat = addRibbon(activeGroup, [new THREE.Vector3(0, railY, railZ), new THREE.Vector3(-railW * 0.25, railY, railZ), new THREE.Vector3(-railW * 0.5, railY, railZ)], 0.007, 22, railOpts, 21);
+        const rightRailMat = addRibbon(activeGroup, [new THREE.Vector3(0, railY, railZ), new THREE.Vector3(railW * 0.25, railY, railZ), new THREE.Vector3(railW * 0.5, railY, railZ)], 0.007, 22, { ...railOpts, phase: 0.5 }, 21);
 
-        const runnerGeo = trackGeo(buildStardustPointsGeometry([{ pos: [0, 0, 0], phase: 0, size: 17, param: [0, 0, 0] }]));
-        const runnerMat = trackMat(createMicroStardustShaderMaterial({ coreColor: warm.core, haloColor: warm.halo, opacity: 0.96, sizeScale: 28, speed: 0.72, flowMode: 0, intensity: 1.56 }));
+        const runnerGeo = trackGeo(buildStardustPointsGeometry([{ pos: [0, 0, 0], phase: 0, size: 14, param: [0, 0, 0] }]));
+        const runnerMat = trackMat(createMicroStardustShaderMaterial({ coreColor: warm.core, haloColor: warm.halo, opacity: 0.88, sizeScale: 24, speed: 0.65, flowMode: 0, intensity: 1.42 }));
         const runnerL = disableRaycast(new THREE.Points(runnerGeo, runnerMat));
         const runnerR = disableRaycast(new THREE.Points(runnerGeo, runnerMat));
         runnerL.renderOrder = runnerR.renderOrder = 22;
         activeGroup.add(runnerL, runnerR);
 
-        let leftWing: THREE.Mesh | null = null;
-        let rightWing: THREE.Mesh | null = null;
-        if (options.showcaseContext) {
-          const drapeH = 1.05;
-          const wingGeo = trackGeo(new THREE.BoxGeometry(railW * 0.46, drapeH, 0.04));
-          const wingMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x8a837b, roughness: 0.84, metalness: 0.02, transparent: true, opacity: 0.92 }));
-          leftWing = disableRaycast(new THREE.Mesh(wingGeo, wingMat));
-          rightWing = disableRaycast(new THREE.Mesh(wingGeo, wingMat));
-          leftWing.position.set(-railW * 0.25, b.maxY - drapeH * 0.5, b.centerZ + 0.02);
-          rightWing.position.set(railW * 0.25, b.maxY - drapeH * 0.5, b.centerZ + 0.02);
-          activeGroup.add(leftWing, rightWing);
+        const showcaseCurtain = options.showcaseContext
+          ? buildShowcaseSerpentineCurtainRig({
+              railWidthM: railW,
+              drapeHeightM: 1.08,
+              railTopY: b.maxY,
+              baseZ: b.centerZ + 0.015,
+              trackGeo,
+              trackMat,
+              disableRaycast,
+            })
+          : null;
+        if (showcaseCurtain) {
+          activeGroup.add(showcaseCurtain.group);
         }
 
         const curtainMats = [leftRailMat, rightRailMat, runnerMat];
         animators.push({
           update(elapsed) {
             syncTime(curtainMats, elapsed);
-            const openFrac = 0.22 + 0.68 * (0.5 + 0.5 * Math.sin(elapsed * 0.72));
-            const offset = railW * (0.1 + 0.36 * openFrac);
-            runnerL.position.set(-offset, railY, railZ + 0.01);
-            runnerR.position.set(offset, railY, railZ + 0.01);
-            if (leftWing && rightWing) {
-              const wingScale = 1 - openFrac * 0.72;
-              leftWing.scale.x = rightWing.scale.x = wingScale;
-              leftWing.position.x = -railW * 0.5 + railW * 0.46 * wingScale * 0.5;
-              rightWing.position.x = railW * 0.5 - railW * 0.46 * wingScale * 0.5;
-            }
+            const openFrac = 0.18 + 0.72 * (0.5 + 0.5 * Math.sin(elapsed * 0.65));
+            const offset = railW * (0.08 + 0.38 * openFrac);
+            runnerL.position.set(-offset, railY, railZ + 0.008);
+            runnerR.position.set(offset, railY, railZ + 0.008);
+            showcaseCurtain?.update(openFrac, elapsed);
           },
         });
         break;

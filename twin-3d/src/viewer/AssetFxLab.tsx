@@ -477,9 +477,9 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         cellGroup.add(ped);
 
         const wideRimMat = new THREE.LineBasicMaterial({
-          color: accentHex,
+          color: slot.asset.id === 'car_sedan' ? 0x8da4ba : accentHex,
           transparent: true,
-          opacity: 0.52,
+          opacity: slot.asset.id === 'car_sedan' ? 0.24 : 0.42,
         });
         trackedMats.push(wideRimMat);
         const wideRim = new THREE.LineSegments(wideRimGeo, wideRimMat);

@@ -340,13 +340,14 @@ export function createModelSpecialsFxSubsystem(opts: {
           : resolved.elevationMm;
 
     if (assetId === 'fridge_double') {
+      // Issue #501: 卡萨帝/博世顶奢极简克制冷感（发丝中缝微光 + 极简温控细条 + 贴地极淡无颗粒冰雾）
       const g = makeItemGroup('fx_fridge', resolved);
-      const seamMat = fxBasicMat(0xebeae6, 0.42);
-      fxMesh(g, new THREE.BoxGeometry(0.008, hM * 0.78, 0.004), seamMat, 4, [0, hM * 0.49, frontZ + 0.004]);
-      const freshBarMat = fxBasicMat(0xf2f0eb, 0.36);
-      fxMesh(g, new THREE.BoxGeometry(wM * 0.44, 0.008, 0.004), freshBarMat, 4, [0, hM * 0.89, frontZ + 0.004]);
-      const floorGlowMat = radialGlowTex ? fxBasicMat(0xe8e6e1, 0.08, { map: radialGlowTex, blending: THREE.AdditiveBlending, poly: -3 }) : null;
-      const floorGlowMesh = floorGlowMat ? fxMesh(g, new THREE.PlaneGeometry(wM * 1.35, 0.72), floorGlowMat, 3, [0, 0.014, frontZ + 0.14], { rotX: -Math.PI / 2 }) : null;
+      const seamMat = fxBasicMat(0xdce8f0, 0.22);
+      fxMesh(g, new THREE.BoxGeometry(0.0045, hM * 0.76, 0.003), seamMat, 4, [0, hM * 0.5, frontZ + 0.003]);
+      const freshBarMat = fxBasicMat(0xe8f2f8, 0.24);
+      fxMesh(g, new THREE.BoxGeometry(wM * 0.22, 0.0045, 0.003), freshBarMat, 4, [wM * 0.24, hM * 0.72, frontZ + 0.003]);
+      const floorGlowMat = radialGlowTex ? fxBasicMat(0xb8d4e3, 0.045, { map: radialGlowTex, blending: THREE.AdditiveBlending, poly: -3 }) : null;
+      const floorGlowMesh = floorGlowMat ? fxMesh(g, new THREE.PlaneGeometry(wM * 1.18, 0.52), floorGlowMat, 3, [0, 0.012, frontZ + 0.16], { rotX: -Math.PI / 2 }) : null;
       deviceSpecialsGroup.add(g);
       deviceSpecialRigs.push({ kind: 'fridge_double', group: g, seamMat, freshBarMat, floorGlowMesh, floorGlowMat });
       continue;
@@ -589,10 +590,10 @@ export function createModelSpecialsFxSubsystem(opts: {
         if (hidden) continue;
       }
       if (rig.kind === 'fridge_double') {
-        const breath = 0.5 + 0.5 * Math.sin(elapsedSec * 1.9);
-        rig.seamMat.opacity = (isNight ? 0.4 : isDark ? 0.32 : 0.24) + 0.12 * breath;
-        rig.freshBarMat.opacity = (isNight ? 0.34 : isDark ? 0.26 : 0.2) + 0.1 * breath;
-        if (rig.floorGlowMesh && rig.floorGlowMat) rig.floorGlowMat.opacity = (isNight ? 0.1 : isDark ? 0.07 : 0.04) + 0.03 * breath;
+        const breath = 0.5 + 0.5 * Math.sin(elapsedSec * 1.45);
+        rig.seamMat.opacity = (isNight ? 0.2 : isDark ? 0.16 : 0.12) + 0.05 * breath;
+        rig.freshBarMat.opacity = (isNight ? 0.24 : isDark ? 0.18 : 0.14) + 0.06 * breath;
+        if (rig.floorGlowMesh && rig.floorGlowMat) rig.floorGlowMat.opacity = (isNight ? 0.045 : isDark ? 0.032 : 0.02) + 0.015 * breath;
       } else if (rig.kind === 'washer_dryer') {
         const isRunning = Boolean(applianceByItemId.get(rig.itemId)?.on);
         rig.powerLevel = stepPowerRamp(rig.powerLevel, isRunning ? 1 : 0, dtSec, isFirstFrame);
