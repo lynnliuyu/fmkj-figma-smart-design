@@ -61,7 +61,7 @@ export interface DeviceShowcaseSnapshot {
   /** 当前是否处于运行/开启/解锁/充电等活跃状态 */
   active: boolean;
   /** 3D 动效子模式 */
-  fxMode: 'cool' | 'heat' | 'auto' | 'boost';
+  fxMode: 'cool' | 'heat' | 'fan' | 'auto' | 'boost';
   /** 主强调色（用于状态点、徽章与微边） */
   accentHex: string;
   /** 对应资产库 3D 模型 ID（用于复用 glbAdapter / 程序化模型与 poweredEffects） */
@@ -82,6 +82,7 @@ export interface DeviceShowcaseSnapshot {
   togglePlan: DeviceShowcaseTogglePlan | null;
   /** 额外动态展示元数据（如车库门开合百分比、EV 充电功率等） */
   fxMeta?: {
+    pm25?: number;
     openPercent?: number;
     charging?: boolean;
     powerKw?: number;
@@ -305,7 +306,7 @@ export function resolveDeviceShowcaseSnapshot(
             ac.id,
             ac.name,
             !active
-              ? `${ac.name}已开启 · ${ac.mode === 'heat' ? '制热暖流' : '制冷气流'} ${ac.targetTemp}°C`
+              ? `${ac.name}已开启 · ${modeZh} ${ac.targetTemp}°C`
               : `${ac.name}已关闭`,
             !active
           )
@@ -317,14 +318,14 @@ export function resolveDeviceShowcaseSnapshot(
         roomNameZh,
         statusBadgeZh: active ? `${modeZh} ${ac?.targetTemp ?? 24}°C` : '待机中',
         active,
-        fxMode: ac?.mode === 'heat' ? 'heat' : 'cool',
+        fxMode: ac?.mode ?? 'cool',
         accentHex: ac?.mode === 'heat' ? '#fb923c' : '#38d9ff',
         assetId: aid,
         sizeMm: item.size,
         fxKind: 'powered_rig',
         toggleActionLabelZh: active ? '关闭空调' : '开启送风',
         canToggle: canToggleBase && togglePlan !== null,
-        descriptionZh: '近距离展示空气动力学温控气流微丝 · 双向同步主场景送风态',
+        descriptionZh: '近距离展示弧面层流风幕 · 双向同步主场景送风态',
         togglePlan,
       };
     }
@@ -411,7 +412,8 @@ export function resolveDeviceShowcaseSnapshot(
         roomNameZh,
         statusBadgeZh,
         active,
-        fxMode: isNetwork && active ? 'boost' : 'auto',
+        fxMode: (isNetwork && active) || (aid === 'air_purifier' && matchedApp?.mode === 'boost') ? 'boost' : 'auto',
+        fxMeta: aid === 'air_purifier' ? { pm25: matchedApp?.pm25 } : undefined,
         accentHex: defaultAccent,
         assetId: aid,
         sizeMm: item.size,
@@ -763,19 +765,19 @@ export function resolveDeviceShowcaseSnapshot(
       roomNameZh: findRoomName(compiled, ac.roomId),
       statusBadgeZh: ac.on ? `${modeZh} ${ac.targetTemp}°C` : '已关闭',
       active: ac.on,
-      fxMode: ac.mode === 'heat' ? 'heat' : 'cool',
+      fxMode: ac.mode,
       accentHex: ac.mode === 'heat' ? '#fb923c' : '#38d9ff',
       assetId: 'ac_wall_indoor',
       fxKind: 'powered_rig',
       toggleActionLabelZh: ac.on ? '关闭空调' : '开启送风',
       canToggle: canToggleBase,
-      descriptionZh: '实时呈现冷暖温控气流微丝与顺流星尘 · 同步主场景出风状态',
+      descriptionZh: '实时呈现冷暖与自然送风风幕 · 同步主场景出风状态',
       togglePlan: makeTogglePlan(
         [{ type: 'ac', id: ac.id, on: nextOn }],
         'ac',
         ac.id,
         ac.name,
-        nextOn ? `${ac.name}已开启 · ${ac.mode === 'heat' ? '暖风气流' : '冷风气流'} ${ac.targetTemp}°C` : `${ac.name}已关闭`,
+        nextOn ? `${ac.name}已开启 · ${modeZh} ${ac.targetTemp}°C` : `${ac.name}已关闭`,
         nextOn
       ),
     };

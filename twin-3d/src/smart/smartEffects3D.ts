@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mountRoomAirflow, unitOutlet } from '../assets/poweredEffectsClimateFx';
 import { createFloorHeatingFxSubsystem } from '../assets/poweredEffectsFloorHeating';
 import { createModelSpecialsFxSubsystem } from '../assets/poweredEffectsModelSpecials';
 import { createWifiCoverageFxSubsystem } from '../assets/poweredEffectsWifiCoverage';
@@ -35,7 +36,6 @@ import {
   type PreparedWallBoxes,
 } from './cameraFovBuffer';
 import {
-  createAirflowRibbonTexture,
   createBaseboardWashTexture,
   createCameraFovGradientTexture,
   createDownlightBeamTexture,
@@ -59,7 +59,6 @@ import {
 } from './roomContourClamp';
 import { intersectRaySegment2D, prepareWallBoxes } from './visibilityGeometry';
 import type {
-  AcMode,
   DoorWindowSensorState,
   HazardSensorState,
   SecurityCameraState,
@@ -253,8 +252,6 @@ export interface SmartEffectsController {
   dispose: () => void;
 }
 
-const AC_MODE_COLORS: Record<AcMode, number> = { cool: 0x7bc6e8, heat: 0xfb923c, fan: 0xa7f3d0 };
-
 const expLerpFactor = (speed: number, dtSec: number): number =>
   1 - Math.exp(-speed * (Number.isFinite(dtSec) && dtSec > 0 ? Math.min(dtSec, 1) : 0));
 
@@ -375,21 +372,6 @@ function setQuadPositions(
   attr.needsUpdate = true;
 }
 
-function buildCurvedAirflowGeometry(lengthM = 0.96, widthM = 0.056, dropM = 0.54): THREE.BufferGeometry {
-  const segments = 14;
-  const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments, halfW = widthM * 0.5 * (0.78 + 0.38 * Math.sin(t * Math.PI));
-    positions.push(-halfW, -dropM * Math.pow(t, 1.35), lengthM * t, halfW, -dropM * Math.pow(t, 1.35), lengthM * t);
-    uvs.push(t, 0, t, 1);
-    if (i < segments) {
-      const a = 2 * i;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-  }
-  return makeIndexedGeo(positions, uvs, indices, { normals: true });
-}
-
 /** 按房间真实多边形裁剪地面柔光光池（防止光池越过隔墙溢散到相邻未开灯的暗房） */
 function buildRoomClippedFloorPoolGeometry(polygon: Vec2Mm[] | undefined, centroidMm: Vec2Mm, poolRadiusM: number): THREE.BufferGeometry {
   if (!polygon || polygon.length < 3) return new THREE.PlaneGeometry(poolRadiusM * 2, poolRadiusM * 2);
@@ -413,14 +395,7 @@ interface RoomLightRig {
   currentIntensity: number; currentPoolOpacity: number; currentHaloOpacity: number; currentColor: THREE.Color;
 }
 type CurtainRig = ResidentialCurtainRig;
-interface AcRibbonSlot {
-  mesh: THREE.Mesh; material: THREE.MeshBasicMaterial;
-  baseX: number; baseY: number; baseZ: number; dirX: number; dirZ: number; phaseOffset: number;
-}
-interface AcRig {
-  itemId?: string; roomId: string; hostWallId?: string; group: THREE.Group; airflowGroup?: THREE.Group;
-  ledMat: THREE.MeshBasicMaterial; ribbons: AcRibbonSlot[]; currentPower: number; currentColor: THREE.Color;
-}
+type AcRig = ReturnType<typeof mountRoomAirflow>;
 interface BaseboardSegment { wallId: string; stripTopMm: number; stripMesh: THREE.Mesh; washMesh: THREE.Mesh | null; }
 interface SecurityCameraRig {
   id: string; itemId?: string; group: THREE.Group; panGroup: THREE.Group;
@@ -621,12 +596,12 @@ export function createSmartEffectsController(
     if (cur < endLim) spans.push([cur, endLim]);
     return spans;
   };
-  let preparedCameraWallBoxes: PreparedWallBoxes | null = null;
-  const getPreparedCameraWallBoxes = (): PreparedWallBoxes => {
-    if (!preparedCameraWallBoxes) {
-      preparedCameraWallBoxes = prepareWallBoxes(compiled.spec.walls, compiled.standards);
+  let preparedWallBoxes: PreparedWallBoxes | null = null;
+  const getPreparedWallBoxes = (): PreparedWallBoxes => {
+    if (!preparedWallBoxes) {
+      preparedWallBoxes = prepareWallBoxes(compiled.spec.walls, compiled.standards);
     }
-    return preparedCameraWallBoxes;
+    return preparedWallBoxes;
   };
   const cameraGeoRebuilds = 0;
 
@@ -666,7 +641,6 @@ export function createSmartEffectsController(
   const radialGlowTex = trackTex(createRadialGlowTexture());
   const baseboardWashTex = heroMode ? null : trackTex(createBaseboardWashTexture());
   const moonlightTex = trackTex(createMoonlightTexture());
-  const airflowTex = trackTex(createAirflowRibbonTexture());
   const hazardColumnTex = trackTex(createHazardColumnTexture());
   const solarPatchTex = trackTex(createSolarPatchTexture());
   const solarShaftTex = trackTex(createSolarShaftTexture());
@@ -903,7 +877,6 @@ export function createSmartEffectsController(
   const acRigsByItemId = new Map<string, AcRig>();
   const centralAcRigsByRoomId = new Map<string, AcRig>();
   const splitFallbackAcRigsByRoomId = new Map<string, AcRig>();
-  const sharedRibbonGeo = trackGeo(buildCurvedAirflowGeometry(0.92, 0.052, 0.4));
 
   const acSoffitMat = fxStdMat(0x262a33, 0.36, 0.48);
   const acVentSlotMat = fxStdMat(0x0e1116, 0.42, 0.38);
@@ -1056,36 +1029,12 @@ export function createSmartEffectsController(
     return best;
   };
 
-  const createAcRibbonArray = (
-    parent: THREE.Group,
-    widthM: number,
-    yOffsetM: number,
-    zOffsetM: number,
-    count: number
-  ): AcRibbonSlot[] => {
-    const ribbons: AcRibbonSlot[] = [];
-    for (let idx = 0; idx < count; idx++) {
-      const ribbonMat = fxBasicMat(AC_MODE_COLORS.cool, 0, { map: airflowTex, side: THREE.DoubleSide });
-      const mesh = new THREE.Mesh(sharedRibbonGeo, ribbonMat);
-      mesh.rotation.order = 'YXZ';
-      mesh.raycast = noRaycast;
-      const frac = count === 1 ? 0 : -0.36 + (0.72 * idx) / (count - 1);
-      const bx = widthM * frac;
-      mesh.position.set(bx, yOffsetM, zOffsetM);
-      mesh.renderOrder = 4;
-      parent.add(mesh);
-      ribbons.push({
-        mesh,
-        material: ribbonMat,
-        baseX: bx,
-        baseY: yOffsetM,
-        baseZ: zOffsetM,
-        dirX: 0,
-        dirZ: 1,
-        phaseOffset: idx * 0.25,
-      });
-    }
-    return ribbons;
+  const mountAc = (host: THREE.Group, roomId: string, outlet: ReturnType<typeof unitOutlet>, wallId?: string) => {
+    acGroup.add(host);
+    return mountRoomAirflow(
+      { host, polygon: roomMap.get(roomId)?.polygon, walls: getPreparedWallBoxes() },
+      { trackGeo, trackMat }, outlet, wallId
+    );
   };
 
   const createAcRigForWallUnit = (resolved: ResolvedItem): AcRig => {
@@ -1098,40 +1047,9 @@ export function createSmartEffectsController(
         ? resolved.spec.placement.wallId
         : undefined;
 
-    const ledGeo = trackGeo(
-      new THREE.BoxGeometry(mm(resolved.size.width * 0.14), 0.011, 0.008)
-    );
-    const ledMat = fxBasicMat(AC_MODE_COLORS.cool, 0);
-    const ledMesh = new THREE.Mesh(ledGeo, ledMat);
-    ledMesh.position.set(
-      mm(resolved.size.width * 0.32),
-      mm(resolved.size.height * 0.45),
-      mm(resolved.size.depth) + 0.005
-    );
-    ledMesh.renderOrder = 3;
-    ledMesh.raycast = noRaycast;
-    g.add(ledMesh);
-
-    const ribbons = createAcRibbonArray(
-      g,
-      mm(resolved.size.width),
-      mm(resolved.size.height * 0.06),
-      mm(resolved.size.depth * 0.88),
-      4
-    );
-
-    g.visible = false;
-    acGroup.add(g);
-    return {
-      itemId: resolved.spec.id,
-      roomId: resolved.spec.roomId ?? '',
-      hostWallId,
-      group: g,
-      ledMat,
-      ribbons,
-      currentPower: 0,
-      currentColor: new THREE.Color(AC_MODE_COLORS.cool),
-    };
+    const { width, height, depth } = resolved.size;
+    const outlet = unitOutlet(mm(width), mm(height), mm(depth));
+    return mountAc(g, resolved.spec.roomId ?? '', outlet, hostWallId);
   };
 
   /**
@@ -1193,37 +1111,10 @@ export function createSmartEffectsController(
     fxMesh(g, bladeGeo, acSplitTrimMat, 0, [0, -0.012, frameD + 0.005], { untrackGeo: true });
     fxMesh(g, new THREE.BoxGeometry(0.007, ventH - 0.006, 0.014), acSoffitMat, 0, [0, -0.002, frameD + 0.005]);
 
-    // 4. 右侧极细呼吸状态光缝（冷蓝/暖橙/柔青）
-    const ledMat = fxBasicMat(AC_MODE_COLORS.cool, 0);
-    fxMesh(g, new THREE.BoxGeometry(0.044, 0.0045, 0.006), ledMat, 3, [targetLenM * 0.44, frameH * 0.38, frameD + 0.004], { skipRaycast: true });
-
     // 隐形点击热区（点击 3D 风口即弹出空调直控卡）
     fxMesh(g, new THREE.BoxGeometry(targetLenM + 0.16, frameH + 0.16, frameD + 0.16), acHitMat, 0, [0, 0, frameD * 0.5 + 0.03]);
 
-    // 5. 克制顺向 Coanda 柔和气流飘带（从超薄线性风口正向柔和吹出）
-    const airflowGroup = new THREE.Group();
-    const ribbons = createAcRibbonArray(
-      airflowGroup,
-      targetLenM * 0.84,
-      -0.008,
-      frameD + 0.02,
-      3
-    );
-    airflowGroup.visible = false;
-    g.add(airflowGroup);
-
-    g.visible = false;
-    acGroup.add(g);
-    return {
-      roomId,
-      hostWallId: mount.wallId,
-      group: g,
-      airflowGroup,
-      ledMat,
-      ribbons,
-      currentPower: 0,
-      currentColor: new THREE.Color(AC_MODE_COLORS.cool),
-    };
+    return mountAc(g, roomId, { width: targetLenM * .9, y: -.002, z: frameD + .014, reach: 1.54 }, mount.wallId);
   };
 
   /** 为无预设壁挂机的房间（如客厅）在「挂机空调」模式下自动挂装实体极简瓷白壁挂空调室内机 */
@@ -1270,27 +1161,9 @@ export function createSmartEffectsController(
 
     fxMesh(g, new THREE.BoxGeometry(wM * 0.86, 0.01, dM * 0.18), acSplitTrimMat, 0, [0, hM * 0.06, dM * 0.82]);
     fxMesh(g, new THREE.BoxGeometry(wM * 0.92, 0.008, 0.008), acSplitTrimMat, 0, [0, hM * 0.32, dM * 0.975]);
-    const ledMat = fxBasicMat(AC_MODE_COLORS.cool, 0);
-    fxMesh(g, new THREE.BoxGeometry(0.08, 0.011, 0.008), ledMat, 3, [wM * 0.3, hM * 0.56, dM * 0.97], { skipRaycast: true });
     fxMesh(g, new THREE.BoxGeometry(wM + 0.14, hM + 0.14, dM + 0.14), acHitMat, 0, [0, hM * 0.5, dM * 0.5]);
 
-    const airflowGroup = new THREE.Group();
-    const ribbons = createAcRibbonArray(airflowGroup, wM * 0.86, hM * 0.06, dM * 0.88, 4);
-    airflowGroup.visible = false;
-    g.add(airflowGroup);
-
-    g.visible = false;
-    acGroup.add(g);
-    return {
-      roomId,
-      hostWallId: mount.wallId,
-      group: g,
-      airflowGroup,
-      ledMat,
-      ribbons,
-      currentPower: 0,
-      currentColor: new THREE.Color(AC_MODE_COLORS.cool),
-    };
+    return mountAc(g, roomId, { width: wM * .86, y: hM * .06, z: dM * .92, reach: 1.35 }, mount.wallId);
   };
 
   const roomsWithJsonWallAc = new Set<string>();
@@ -1424,7 +1297,7 @@ export function createSmartEffectsController(
       rangeMm: cam.rangeMm,
       walls: compiled.spec.walls,
       standards: compiled.standards,
-      preparedBoxes: getPreparedCameraWallBoxes(),
+      preparedBoxes: getPreparedWallBoxes(),
     });
     rig.lutKey = nextLutKey;
     rig.lastUpdatedYawRad = Number.NaN;
@@ -1471,7 +1344,7 @@ export function createSmartEffectsController(
 
     const lutKey = `${cam.positionMm[0]}:${cam.positionMm[1]}:${cam.rangeMm}`;
     const wallDistanceLut = buildCameraWallDistanceLut({
-      originMm: cam.positionMm, rangeMm: cam.rangeMm, walls: compiled.spec.walls, standards: compiled.standards, preparedBoxes: getPreparedCameraWallBoxes(),
+      originMm: cam.positionMm, rangeMm: cam.rangeMm, walls: compiled.spec.walls, standards: compiled.standards, preparedBoxes: getPreparedWallBoxes(),
     });
     const fovBuffers = createCameraFovDynamicBuffers(cam.rangeMm, podY);
     const initialYawRad = THREE.MathUtils.degToRad(cam.facingDeg);
@@ -2570,7 +2443,7 @@ export function createSmartEffectsController(
   }
   for (const rig of centralAcRigsByRoomId.values()) {
     mergeGroupMeshesByMaterial(rig.group, {
-      keepPredicate: (mesh) => mesh.material === rig.ledMat || Boolean(rig.airflowGroup && mesh.parent === rig.airflowGroup),
+      keepPredicate: (mesh) => mesh.parent === rig.airflowGroup,
       disposeOriginals: false, onCreatedGeometry: trackGeo,
     });
   }
@@ -3016,21 +2889,12 @@ export function createSmartEffectsController(
     for (const ac of state.acs) {
       if (!isCentralAc && ac.itemId && acRigsByItemId.has(ac.itemId)) {
         activeWallAcIds.add(ac.itemId);
-        updateSingleAcRig(
-          acRigsByItemId.get(ac.itemId)!,
-          true,
-          ac.on,
-          ac.mode,
-          safeElapsed,
-          lerpSmooth,
-          isNight,
-          cutWallIds
-        );
+        acRigsByItemId.get(ac.itemId)!.update(true, ac.on, ac.mode, safeElapsed, dtSec, isFirstFrame, cutWallIds);
       }
     }
     for (const [itemId, rig] of acRigsByItemId.entries()) {
       if (!activeWallAcIds.has(itemId)) {
-        updateSingleAcRig(rig, false, false, 'cool', safeElapsed, lerpSmooth, isNight, cutWallIds);
+        rig.update(false, false, 'cool', safeElapsed, dtSec, isFirstFrame, cutWallIds);
       }
     }
 
@@ -3038,16 +2902,7 @@ export function createSmartEffectsController(
     for (const [roomId, rig] of centralAcRigsByRoomId.entries()) {
       const ac = roomAcStateMap.get(roomId);
       const showHardware = isCentralAc && Boolean(ac);
-      updateSingleAcRig(
-        rig,
-        showHardware,
-        showHardware && Boolean(ac?.on),
-        ac ? ac.mode : 'cool',
-        safeElapsed,
-        lerpSmooth,
-        isNight,
-        cutWallIds
-      );
+      rig.update(showHardware, Boolean(ac?.on), ac?.mode ?? 'cool', safeElapsed, dtSec, isFirstFrame, cutWallIds);
     }
     {
       let centralSig = '';
@@ -3066,16 +2921,7 @@ export function createSmartEffectsController(
     for (const [roomId, rig] of splitFallbackAcRigsByRoomId.entries()) {
       const ac = roomAcStateMap.get(roomId);
       const showHardware = !isCentralAc && Boolean(ac);
-      updateSingleAcRig(
-        rig,
-        showHardware,
-        showHardware && Boolean(ac?.on),
-        ac ? ac.mode : 'cool',
-        safeElapsed,
-        lerpSmooth,
-        isNight,
-        cutWallIds
-      );
+      rig.update(showHardware, Boolean(ac?.on), ac?.mode ?? 'cool', safeElapsed, dtSec, isFirstFrame, cutWallIds);
     }
 
     // -----------------------------------------------------------------------
@@ -3677,68 +3523,6 @@ export function createSmartEffectsController(
     // -----------------------------------------------------------------------
     floorHeatingFx.update(state, safeElapsed, theme, cutWallIds, cutHeightMm, lerpSmooth);
   };
-
-  function updateSingleAcRig(
-    rig: AcRig,
-    showHardware: boolean,
-    on: boolean,
-    mode: AcMode,
-    elapsed: number,
-    alpha: number,
-    isNight: boolean,
-    cutWallIds: Set<string>
-  ): void {
-    const isWallCut = Boolean(rig.hostWallId && cutWallIds.has(rig.hostWallId));
-    const targetPower = showHardware && on && !isWallCut ? 1 : 0;
-    rig.currentPower = THREE.MathUtils.lerp(rig.currentPower, targetPower, alpha);
-
-    tmpColorB.setHex(AC_MODE_COLORS[mode]);
-    rig.currentColor.lerp(tmpColorB, alpha);
-
-    // 若包含实体硬件组（中央空调风口 / 实体挂机），硬件本体在对应模式下常显，仅气流组随开关显隐
-    if (rig.airflowGroup) {
-      if (!showHardware || isWallCut) {
-        rig.group.visible = false;
-        rig.airflowGroup.visible = false;
-        return;
-      }
-      rig.group.visible = true;
-      rig.ledMat.color.copy(rig.currentColor);
-      rig.ledMat.opacity = rig.currentPower > 0.02 ? rig.currentPower * (isNight ? 0.92 : 0.72) : 0.14;
-      if (rig.currentPower < 0.01) {
-        rig.airflowGroup.visible = false;
-        return;
-      }
-      rig.airflowGroup.visible = true;
-    } else {
-      if (!showHardware || rig.currentPower < 0.01 || isWallCut) {
-        rig.group.visible = false;
-        return;
-      }
-      rig.group.visible = true;
-      rig.ledMat.color.copy(rig.currentColor);
-      rig.ledMat.opacity = rig.currentPower * (isNight ? 0.92 : 0.72);
-    }
-
-    const baseOpacity = rig.currentPower * (isNight ? 0.44 : 0.34);
-
-    for (let i = 0; i < rig.ribbons.length; i++) {
-      const slot = rig.ribbons[i];
-      const cycle = (elapsed * 0.68 + slot.phaseOffset) % 1;
-      const travel = cycle * 0.48;
-      const fadeEnvelope = Math.pow(Math.sin(cycle * Math.PI), 1.2);
-      const sway = Math.sin(elapsed * 2.9 + i * 1.4) * 0.042;
-      slot.material.color.copy(rig.currentColor);
-      slot.material.opacity = baseOpacity * fadeEnvelope;
-      slot.mesh.scale.set(0.72 + 0.16 * fadeEnvelope, 0.68, 0.82 + 0.2 * fadeEnvelope);
-      slot.mesh.position.set(
-        slot.baseX + slot.dirX * travel,
-        slot.baseY - cycle * 0.22,
-        slot.baseZ + slot.dirZ * travel
-      );
-      slot.mesh.rotation.x = sway;
-    }
-  }
 
   const dispose = (): void => {
     for (const rig of roomLightRigs) {

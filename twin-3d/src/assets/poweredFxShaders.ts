@@ -361,8 +361,16 @@ float ang = atan(p.y, p.x);
 float totalSignal = 0.0;
 float totalCore = 0.0;
 if (uExpandMode < 0.5) {
+#ifdef CLIMATE_HAIRLINE
+// Integrate the narrow grille rim over the pixel footprint at grazing angles.
+float sigma = max(uThickness1, min(.06, fwidth(r)*.52));
+float coverage = sqrt(uThickness1/sigma);
+float p1 = ringProfile(r, uRadius1, sigma)*coverage;
+float c1 = ringCoreOnly(r, uRadius1, sigma)*coverage;
+#else
 float p1 = ringProfile(r, uRadius1, uThickness1);
 float c1 = ringCoreOnly(r, uRadius1, uThickness1);
+#endif
 float mod1 = 1.0;
 if (uTickCount > 0.5) {
 float a1 = ang + uTime * uRotSpeed1;

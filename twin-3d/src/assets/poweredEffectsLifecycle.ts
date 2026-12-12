@@ -79,7 +79,7 @@ export interface PoweredFxLifecycleTracker {
  * 统一模型中心五态交互生命周期状态机：
  * `idle` / `hover` / `selected` / `click` / `starting (0.40s 渐进启动)` → `running`（关机 0.36s 平滑归零）
  */
-export function createPoweredFxLifecycleTracker(): PoweredFxLifecycleTracker {
+export function createPoweredFxLifecycleTracker(stoppingDuration?: number): PoweredFxLifecycleTracker {
   let hovered = false;
   let selected = false;
   let active = false;
@@ -133,7 +133,7 @@ export function createPoweredFxLifecycleTracker(): PoweredFxLifecycleTracker {
         rampFrom = powerLevel;
         rampTo = target;
         rampElapsed = 0;
-        rampDuration = next ? FX_STARTING_DURATION_SEC : FX_STOPPING_DURATION_SEC;
+        rampDuration = next ? FX_STARTING_DURATION_SEC : stoppingDuration ?? FX_STOPPING_DURATION_SEC;
         ramping = true;
       } else {
         powerLevel = target;
@@ -144,7 +144,10 @@ export function createPoweredFxLifecycleTracker(): PoweredFxLifecycleTracker {
     step(dtSec) {
       const safeDt = Number.isFinite(dtSec) && dtSec > 0 ? Math.min(dtSec, 0.1) : 0.016;
       if (ramping) {
-        rampElapsed = Math.min(rampDuration, rampElapsed + safeDt);
+        // A dropped frame still counts towards a timed shutdown. Keep bounce integration bounded.
+        const rampDt = !active && stoppingDuration !== undefined && Number.isFinite(dtSec)
+          ? Math.max(safeDt, dtSec) : safeDt;
+        rampElapsed = Math.min(rampDuration, rampElapsed + rampDt);
         const rawT = rampDuration > 1e-5 ? rampElapsed / rampDuration : 1;
         const eased = rampTo > rampFrom ? easeOutCubic(rawT) : easeInOutQuad(rawT);
         powerLevel = rampFrom + (rampTo - rampFrom) * eased;

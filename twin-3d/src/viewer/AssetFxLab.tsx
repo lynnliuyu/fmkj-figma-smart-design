@@ -130,7 +130,8 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     for (const s of slots) init[s.slotId] = true;
     return init;
   });
-  const [acMode, setAcMode] = useState<'cool' | 'heat'>('cool');
+  const [acMode, setAcMode] = useState<'cool' | 'heat' | 'fan'>('cool');
+  const [purifierMode, setPurifierMode] = useState<'auto' | 'boost'>('auto');
   const [lockedHoverSlotId, setLockedHoverSlotId] = useState<string | null>(null);
   const [toastText, setToastText] = useState<string>(
     `资产库 ${POWERED_FX_CATEGORIES.length} 大类 / ${TOTAL_POWERED_ASSET_COUNT} 款智控模型五态展台就绪 · 悬停 / 选中 / 点击脉冲 / 0.4s 渐进启动 / 待机`
@@ -158,8 +159,6 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
   const controlsRef = useRef<OrbitControls | null>(null);
   const activeMapRef = useRef(activeMap);
   activeMapRef.current = activeMap;
-  const acModeRef = useRef(acMode);
-  acModeRef.current = acMode;
   const lockedHoverRef = useRef(lockedHoverSlotId);
   lockedHoverRef.current = lockedHoverSlotId;
   const selectedFxRef = useRef(selectedFxSlotId);
@@ -240,7 +239,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       const rig = rigsRef.current.get(slotId);
       if (rig) {
         if (next) rig.triggerClickPulse();
-        rig.setActive(next, { mode: slot.categoryId === 'hvac_ac' ? acModeRef.current : 'auto' });
+        rig.setActive(next);
       }
       const spec = slot.asset.poweredFx;
       showToast(
@@ -327,7 +326,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         next[s.slotId] = on;
         const rig = rigsRef.current.get(s.slotId);
         if (rig) {
-          rig.setActive(on, { mode: s.categoryId === 'hvac_ac' ? acModeRef.current : 'auto' });
+          rig.setActive(on);
           if (on) rig.triggerClickPulse();
         }
       }
@@ -341,15 +340,15 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     [showToast, slots]
   );
 
-  // Sync AC cool/heat mode to AC rig immediately
+  // Preserve each mode across standby and bulk power changes.
   useEffect(() => {
     for (const s of slots) {
-      if (s.categoryId === 'hvac_ac') {
+      if (s.categoryId === 'hvac_ac' || s.categoryId === 'air_purifier') {
         const rig = rigsRef.current.get(s.slotId);
-        rig?.setActive(Boolean(activeMapRef.current[s.slotId]), { mode: acMode });
+        rig?.setActive(Boolean(activeMapRef.current[s.slotId]), { mode: s.categoryId === 'hvac_ac' ? acMode : purifierMode });
       }
     }
-  }, [acMode, slots]);
+  }, [acMode, purifierMode, slots]);
 
   // Mount Three.js Dark Gallery Lab Scene
   useEffect(() => {
@@ -586,7 +585,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         showcaseContext: slot.asset.id !== 'smart_lock_hardware',
       });
       rig.setActive(Boolean(activeMapRef.current[slot.slotId]), {
-        mode: slot.categoryId === 'hvac_ac' ? acModeRef.current : 'auto',
+        mode: slot.categoryId === 'hvac_ac' ? 'cool' : 'auto',
         immediate: true,
       });
       mountGroup.add(rig.root);
@@ -741,7 +740,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         setActiveByAssetId: (
           assetId: string,
           active: boolean,
-          mode?: 'cool' | 'heat' | 'auto' | 'boost'
+          mode?: 'cool' | 'heat' | 'fan' | 'auto' | 'boost'
         ) => {
           const found = slots.find((s) => s.asset.id === assetId);
           if (!found) return false;
@@ -1010,14 +1009,24 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
                 <span>待机</span>
               </button>
 
+              {selectedSlot.categoryId === 'air_purifier' && (
+                <button
+                  type="button"
+                  data-action="lab-toggle-purifier-mode"
+                  className="asset-lab-btn"
+                  onClick={() => setPurifierMode(m => m === 'auto' ? 'boost' : 'auto')}
+                >
+                  {purifierMode === 'auto' ? '切强劲净化' : '切自动净化'}
+                </button>
+              )}
               {selectedSlot.categoryId === 'hvac_ac' && (
                 <button
                   type="button"
                   data-action="lab-toggle-ac-mode"
                   className="asset-lab-btn"
-                  onClick={() => setAcMode((m) => (m === 'cool' ? 'heat' : 'cool'))}
+                  onClick={() => setAcMode((m) => (m === 'cool' ? 'heat' : m === 'heat' ? 'fan' : 'cool'))}
                 >
-                  <span>{acMode === 'cool' ? '切制热暖风' : '切制冷蓝风'}</span>
+                  <span>{acMode === 'cool' ? '切制热暖风' : acMode === 'heat' ? '切自然送风' : '切制冷蓝风'}</span>
                 </button>
               )}
             </div>
