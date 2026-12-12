@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { clamp, makeBoxPart, mm } from '../core/geometryUtils';
+import { buildSwimmingPoolAssembly } from '../core/poolWaterBuilder';
 import type { AssetBuildContext, AssetDefinition } from '../core/types';
+import { applyGarageDoorOpenFraction, type GarageDoorKinematics } from '../core/wallBuilder';
 import {
   buildPlantFallback,
   buildSofaFallback,
@@ -226,4 +228,134 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
       void materials;
       return g;
     }, { pivotZ: 'center' }),
+
+  defineAsset('garage_door', '智能车库卷帘门', 'Smart Sectional Roller Garage Door', 'architectural',
+    [[3200, 280, 2200], [2200, 200, 1800], [6000, 420, 2800]],
+    ['车库门', '卷帘门', '智能车库门', '电动卷帘门', '车库卷帘门', 'garage door', 'roller door'],
+    '现代暗装门头收卷盒电动卷帘车库门，含深炭阳极门框、暗装门头收卷箱、6 段带加强肋与顶部磨砂采光窗的静音卷帘门叶，支持 0–100% 垂直顺滑升降与顶部安全光束联动。',
+    ({ size: { width: w, depth: d, height: h }, materials, showEdges }) => {
+      const g = new THREE.Group();
+      g.name = 'garage_door_asset_root';
+      const edges = showEdges !== false;
+      const hlp = createFallbackHelpers(g, materials, edges);
+      const jambW = 54;
+      const headerH = 60;
+      const casingD = clamp(d * 0.58, 120, 240);
+      const doorClearHMm = Math.max(1200, h - headerH - 22);
+      const sectionCount = 6;
+      const sectionPitchMm = (doorClearHMm - 14) / sectionCount;
+      const panelVisualH = Math.max(120, sectionPitchMm - 4);
+      const panelD = 26;
+      const railX = Math.max(240, w * 0.5 - jambW - 14);
+      const trackBaseZMm = -(casingD * 0.5 + panelD * 0.5 + 10);
+      const rollerBoxH = 190;
+      const rollerBoxD = 165;
+
+      // 外框立柱、顶梁、侧导轨与暗装收卷盒
+      for (const side of [-1, 1] as const) {
+        hlp.box(jambW, h, casingD, side * (w * 0.5 - jambW * 0.5), h * 0.5, 0, 'windowFrame', { exact: true });
+        hlp.box(22, doorClearHMm, 30, side * railX, doorClearHMm * 0.5, trackBaseZMm, 'metal', { subtleEdges: true, exact: true });
+      }
+      hlp.box(Math.max(400, w - jambW * 2), headerH, casingD, 0, h - headerH * 0.5, 0, 'windowFrame', { exact: true });
+      hlp.box(
+        Math.max(400, w - jambW * 2),
+        rollerBoxH,
+        rollerBoxD,
+        0,
+        doorClearHMm + 14 + rollerBoxH * 0.5,
+        -(casingD * 0.5 + rollerBoxD * 0.5 + 2),
+        'applianceGunmetal',
+        { radiusMm: 6, exact: true }
+      );
+
+      // 6 段可垂直顺滑收卷入盒的卷帘门叶（顶段带采光磨砂条窗）
+      const panelW = Math.max(800, w - jambW * 2 - 80);
+      const pivot = new THREE.Group();
+      pivot.name = 'garage_door_asset_pivot';
+      const sections: THREE.Group[] = [];
+      for (let i = 0; i < sectionCount; i++) {
+        const sec = new THREE.Group();
+        sec.name = `garage_asset_section_${i}`;
+        const sh = createFallbackHelpers(sec, materials, edges);
+        sh.box(panelW, panelVisualH, panelD, 0, 0, 0, 'doorEntry', { radiusMm: 1, subtleEdges: true, exact: true });
+        for (const ribRatio of [-0.46, 0.02]) {
+          sh.box(panelW - 12, 6, panelD + 3, 0, panelVisualH * ribRatio, 0, 'windowFrame', { edges: false, exact: true });
+        }
+        if (i === sectionCount - 1) {
+          const winCount = w >= 4200 ? 4 : 2;
+          const winW = Math.min(620, (panelW - 360) / winCount - 60);
+          const winH = Math.min(105, panelVisualH * 0.36);
+          const pitch = (panelW - 260) / winCount;
+          for (let k = 0; k < winCount; k++) {
+            sh.box(winW, winH, panelD + 4, -(panelW - 260) * 0.5 + (k + 0.5) * pitch, 10, 0, 'glass', { edges: false, radiusMm: 2, exact: true });
+          }
+        }
+        sections.push(sec);
+        pivot.add(sec);
+      }
+
+      const kinematics: GarageDoorKinematics = {
+        inwardSign: -1,
+        inwardNormal2D: [0, -1],
+        openingCenterMm: [0, 0],
+        trackBaseZM: mm(trackBaseZMm),
+        doorClearHeightM: mm(doorClearHMm),
+        curveRadiusM: mm(110),
+        sectionHeightM: mm(sectionPitchMm),
+        panelVisualHeightM: mm(panelVisualH),
+        panelHalfDepthM: mm((panelD + 4) * 0.5),
+        inwardPanelPlaneOffsetM: mm(Math.abs(trackBaseZMm) + panelD * 0.5),
+        outwardWallFaceOffsetM: mm(casingD * 0.5),
+        doorwayClearWidthM: mm(w),
+        doorwayClearHeightM: mm(h),
+        doorwayVolumeInwardM: mm(Math.abs(trackBaseZMm) + panelD * 0.5),
+        doorwayVolumeOutwardM: mm(casingD * 0.5),
+        sectionCount,
+        travelM: mm(doorClearHMm + 180),
+      };
+      pivot.userData = {
+        openingPivot: true,
+        openingKind: 'garage_door',
+        openFraction: 0,
+        garageKinematics: kinematics,
+        garageSections: sections,
+      };
+      applyGarageDoorOpenFraction(pivot, 0);
+      g.add(pivot);
+      g.userData.garagePivot = pivot;
+      g.userData.garageSections = sections;
+      g.userData.garageKinematics = kinematics;
+      return g;
+    }, { mountType: 'opening', pivotY: 'bottom', pivotZ: 'center', ignoreFloorCollision: true }),
+
+  defineAsset('swimming_pool', '泳池水体与池底灯', 'Smart Architectural Swimming Pool', 'balcony',
+    [[4200, 2600, 180], [2200, 1600, 120], [9000, 5200, 320]],
+    ['泳池', '游泳池', '泳池水体', '水下灯', '池底灯', '景观泳池', 'pool', 'swimming pool', 'piscina'],
+    '度假别墅级下沉式 3D 泳池水体与智能池底灯系统，含浅色石材压顶池沿、湛蓝焦散马赛克池床、浅石三级入水台阶与 clearcoat 清漆反光微涟漪水面。',
+    ({ size: { width: w, depth: d } }) => {
+      const g = new THREE.Group();
+      g.name = 'swimming_pool_asset_root';
+      const hw = w * 0.5;
+      const hd = d * 0.5;
+      const poolRig = buildSwimmingPoolAssembly({
+        id: 'asset_pool',
+        name: '智能景观泳池',
+        type: 'pool',
+        polygon: [
+          [-hw, -hd],
+          [hw, -hd],
+          [hw, hd],
+          [-hw, hd],
+        ],
+        floorElevationMm: 55,
+      });
+      if (poolRig) {
+        poolRig.group.position.y = 0.055;
+        g.add(poolRig.group);
+        g.userData.poolWaterRig = poolRig;
+        g.userData.ownedMaterials = poolRig.ownedMaterials;
+        g.userData.ownedTextures = poolRig.ownedTextures;
+      }
+      return g;
+    }, { mountType: 'floor', pivotY: 'bottom', pivotZ: 'center', ignoreFloorCollision: true }),
 ];

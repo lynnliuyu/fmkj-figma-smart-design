@@ -126,7 +126,7 @@ export interface AssetBuildContext {
   showEdges?: boolean;
 }
 
-/** 资产库 12 大类用电设备统一特效分类 */
+/** 资产库 16 大类用电/智控设备统一特效分类 */
 export type PoweredFxCategoryId =
   | 'hvac_ac'
   | 'air_purifier'
@@ -139,11 +139,24 @@ export type PoweredFxCategoryId =
   | 'smart_switch'
   | 'smart_panel'
   | 'smart_bath'
-  | 'network_sensor_light';
+  | 'network_sensor_light'
+  | 'ev_vehicle'
+  | 'garage_door'
+  | 'ev_charger'
+  | 'swimming_pool';
 
-/** 资产级统一三态（悬停高亮 / 点击脉冲 / 运行动效）元数据规范 */
+/** 统一模型中心五态交互生命周期（待机 / 悬停 / 选中 / 点击脉冲 / 渐进启动 -> 运行） */
+export type PoweredFxLifecycleState =
+  | 'idle'
+  | 'hover'
+  | 'selected'
+  | 'click'
+  | 'starting'
+  | 'running';
+
+/** 资产级统一五态（待机 / 悬停 / 选中 / 点击脉冲 / 渐进启动与运行）元数据规范 */
 export interface PoweredFxSpec {
-  /** 所属 12 大类用电设备分类 */
+  /** 所属 16 大类智控设备分类 */
   category: PoweredFxCategoryId;
   /** 特效主视觉色（十六进制） */
   accentColor: number;

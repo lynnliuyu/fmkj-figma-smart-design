@@ -1,11 +1,7 @@
 import * as THREE from 'three';
-import tvBlockbusterWallpaperUrl from '../assets/tv-blockbuster.jpg';
-import {
-  buildRisingThermalWispsGeometry,
-  buildStardustPointsGeometry,
-  createMicroStardustShaderMaterial,
-  createThermalConvectionShaderMaterial,
-} from '../assets/poweredFxShaders';
+import { createFloorHeatingFxSubsystem } from '../assets/poweredEffectsFloorHeating';
+import { createModelSpecialsFxSubsystem } from '../assets/poweredEffectsModelSpecials';
+import { createWifiCoverageFxSubsystem } from '../assets/poweredEffectsWifiCoverage';
 import { clamp, mm, smoothstep } from '../core/geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from '../core/meshMerge';
 import {
@@ -35,7 +31,6 @@ import {
 } from './cameraFovBuffer';
 import {
   createAirflowRibbonTexture,
-  createArcTipFadeTexture,
   createBaseboardWashTexture,
   createCameraFovGradientTexture,
   createDownlightBeamTexture,
@@ -44,13 +39,10 @@ import {
   createMoonlightTexture,
   createOpticalSweepBeamTexture,
   createRadialGlowTexture,
-  createShowerMistTexture,
   createSolarPatchTexture,
   createSolarShaftTexture,
   createSubFloorPipeTexture,
-  createTvCinemaTexture,
   createVerticalWispTexture,
-  createWifiVeilFieldTexture,
 } from './fxTextures';
 import { intersectRaySegment2D, prepareWallBoxes } from './visibilityGeometry';
 import type {
@@ -370,139 +362,6 @@ function setQuadPositions(
   attr.needsUpdate = true;
 }
 
-interface ExteriorSeg2DMm { ax: number; ay: number; bx: number; by: number; }
-
-/** 计算沿世界 XZ 方向收束于建筑外轮廓内的最大半径（m） */
-function computeExteriorRayLimitM(
-  originMm: Vec2Mm, worldDirX: number, worldDirZ: number,
-  maxRadiusM: number, segments: readonly ExteriorSeg2DMm[], insetMm = 95
-): number {
-  const len = Math.hypot(worldDirX, worldDirZ);
-  if (len < 1e-6) return maxRadiusM;
-  const dx = worldDirX / len, dy = worldDirZ / len;
-  let minHit = Infinity;
-  for (let i = 0; i < segments.length; i++) {
-    const s = segments[i];
-    const t = intersectRaySegment2D(originMm[0], originMm[1], dx, dy, s.ax, s.ay, s.bx, s.by, 1);
-    if (t < minHit) minHit = t;
-  }
-  return Number.isFinite(minHit) ? Math.max(0.16, Math.min(maxRadiusM, (minHit - insetMm) / 1000)) : maxRadiusM;
-}
-
-/** 逐顶点安全钳位：确保 Wi-Fi 光弧网格任意时刻不越出外墙、不穿透楼板/吊顶 */
-function clampWifiGeometryToBuilding(
-  geo: THREE.BufferGeometry, emitterWorldOriginMm: Vec2Mm, emitterWorldYM: number, rotYRad: number,
-  maxRadiusM: number, floorYM: number, ceilYM: number, segments: readonly ExteriorSeg2DMm[],
-  insetMm = 75, scaleYWithRadius = true
-): THREE.BufferGeometry {
-  const pos = geo.getAttribute('position');
-  if (!pos) return geo;
-  const cosR = Math.cos(rotYRad), sinR = Math.sin(rotYRad);
-  const minDeltaY = floorYM - emitterWorldYM, maxDeltaY = ceilYM - emitterWorldYM;
-  for (let i = 0; i < pos.count; i++) {
-    let lx = pos.getX(i), ly = pos.getY(i), lz = pos.getZ(i);
-    const dxM = (lx * cosR + lz * sinR) * maxRadiusM;
-    const dzM = (-lx * sinR + lz * cosR) * maxRadiusM;
-    const horizDistM = Math.hypot(dxM, dzM);
-    if (horizDistM > 1e-5) {
-      const limitM = computeExteriorRayLimitM(emitterWorldOriginMm, dxM / horizDistM, dzM / horizDistM, Infinity, segments, insetMm);
-      if (horizDistM > limitM) {
-        const shrink = limitM / horizDistM;
-        lx *= shrink;
-        lz *= shrink;
-      }
-    }
-    const yLo = scaleYWithRadius ? minDeltaY / maxRadiusM : minDeltaY;
-    const yHi = scaleYWithRadius ? maxDeltaY / maxRadiusM : maxDeltaY;
-    ly = clamp(ly, yLo, yHi);
-    pos.setXYZ(i, lx, ly, lz);
-  }
-  pos.needsUpdate = true;
-  geo.computeBoundingSphere();
-  return geo;
-}
-
-/** 按真实建筑外轮廓裁剪的柔和半透明 Wi-Fi 空间覆盖光域面片（0 越界、0 穿地板） */
-function buildClippedWifiCoverageFieldGeometry(
-  emitterWorldOriginMm: Vec2Mm, fieldWorldYM: number, emitterWorldYM: number, rotYRad: number,
-  maxRadiusM: number, halfAngleRad: number | null, floorYM: number, ceilYM: number, segments: readonly ExteriorSeg2DMm[]
-): THREE.BufferGeometry {
-  const cosR = Math.cos(rotYRad), sinR = Math.sin(rotYRad);
-  const localY = fieldWorldYM - emitterWorldYM;
-  const isFullCircle = halfAngleRad === null;
-  const angularSteps = isFullCircle ? 40 : 24;
-  const radialRings = 3;
-  const positions: number[] = [0, localY, 0];
-  const uvs: number[] = [0, 0.5];
-  const indices: number[] = [];
-  const ringCount = angularSteps + 1;
-  for (let ri = 1; ri <= radialRings; ri++) {
-    const radialFrac = ri / radialRings;
-    for (let ai = 0; ai <= angularSteps; ai++) {
-      const t = ai / angularSteps;
-      const a = isFullCircle ? t * Math.PI * 2 : THREE.MathUtils.lerp(-halfAngleRad, halfAngleRad, t);
-      const lx = isFullCircle ? Math.cos(a) : Math.sin(a);
-      const lz = isFullCircle ? Math.sin(a) : Math.cos(a);
-      const rM = computeExteriorRayLimitM(emitterWorldOriginMm, lx * cosR + lz * sinR, -lx * sinR + lz * cosR, maxRadiusM, segments, 95) * radialFrac;
-      positions.push(lx * rM, localY, lz * rM);
-      uvs.push(Math.min(1, rM / maxRadiusM), t);
-    }
-  }
-  for (let ai = 0; ai < angularSteps; ai++) indices.push(0, 1 + ai, 2 + ai);
-  for (let ri = 1; ri < radialRings; ri++) {
-    const baseA = 1 + (ri - 1) * ringCount, baseB = 1 + ri * ringCount;
-    for (let ai = 0; ai < angularSteps; ai++) {
-      const a0 = baseA + ai, a1 = a0 + 1, b0 = baseB + ai, b1 = b0 + 1;
-      indices.push(a0, b0, b1, a0, b1, a1);
-    }
-  }
-  return clampWifiGeometryToBuilding(makeIndexedGeo(positions, uvs, indices, { normals: true }), emitterWorldOriginMm, emitterWorldYM, rotYRad, 1, floorYM, ceilYM, segments, 75, false);
-}
-
-/** 沿水平 3D 轮廓点列生成双面柔边扁平光带 */
-function buildHorizontalWaveRibbonGeometry(points: THREE.Vector3[], halfWidth: number, closed: boolean): THREE.BufferGeometry {
-  const n = points.length;
-  const segCount = closed ? n : Math.max(1, n - 1);
-  const vertRows = closed ? n + 1 : n;
-  const positions = new Float32Array(vertRows * 6);
-  const uvs = new Float32Array(vertRows * 4);
-  const indices: number[] = [];
-  for (let i = 0; i < vertRows; i++) {
-    const idx = closed ? i % n : i;
-    const p = points[idx];
-    const prev = points[closed ? (idx - 1 + n) % n : Math.max(0, idx - 1)];
-    const next = points[closed ? (idx + 1) % n : Math.min(n - 1, idx + 1)];
-    const tx = next.x - prev.x, tz = next.z - prev.z, tLen = Math.hypot(tx, tz) || 1;
-    const nx = (-tz / tLen) * halfWidth, nz = (tx / tLen) * halfWidth;
-    const vi = i * 2;
-    positions.set([p.x - nx, p.y, p.z - nz, p.x + nx, p.y, p.z + nz], vi * 3);
-    const u = i / segCount;
-    uvs.set([u, 0, u, 1], vi * 2);
-    if (i < vertRows - 1) indices.push(vi, vi + 2, vi + 1, vi + 1, vi + 2, vi + 3);
-  }
-  return makeIndexedGeo(positions, uvs, indices, { normals: true });
-}
-
-/** 按真实建筑外轮廓逐方位角裁剪的水平 Wi-Fi 柔波环/前向扇形柔波（单位化到 maxRadiusM） */
-function buildClippedWifiWaveGeometry(
-  halfAngleRad: number | null, emitterWorldOriginMm: Vec2Mm, emitterWorldYM: number, rotYRad: number,
-  maxRadiusM: number, floorYM: number, ceilYM: number, segments: readonly ExteriorSeg2DMm[], tubeRadiusM = 0.022
-): THREE.BufferGeometry {
-  const isFullCircle = halfAngleRad === null;
-  const cosR = Math.cos(rotYRad), sinR = Math.sin(rotYRad);
-  const steps = isFullCircle ? 40 : 22;
-  const pts: THREE.Vector3[] = [];
-  for (let i = 0; i <= (isFullCircle ? steps - 1 : steps); i++) {
-    const a = isFullCircle ? (i / steps) * Math.PI * 2 : THREE.MathUtils.lerp(-halfAngleRad, halfAngleRad, i / steps);
-    const lx = isFullCircle ? Math.cos(a) : Math.sin(a);
-    const lz = isFullCircle ? Math.sin(a) : Math.cos(a);
-    const u = Math.max(0.05, computeExteriorRayLimitM(emitterWorldOriginMm, lx * cosR + lz * sinR, -lx * sinR + lz * cosR, maxRadiusM, segments, 95)) / maxRadiusM;
-    pts.push(new THREE.Vector3(lx * u, 0, lz * u));
-  }
-  const geo = buildHorizontalWaveRibbonGeometry(pts, (tubeRadiusM * 1.15) / maxRadiusM, isFullCircle);
-  return clampWifiGeometryToBuilding(geo, emitterWorldOriginMm, emitterWorldYM, rotYRad, maxRadiusM, floorYM, ceilYM, segments, 75, !isFullCircle);
-}
-
 function buildPleatedDrapeGeometry(xStart: number, xEnd: number, curtainHeightM: number): THREE.BufferGeometry {
   const steps = 20, h = Math.max(0.1, curtainHeightM);
   const positions = new Float32Array((steps + 1) * 6);
@@ -570,11 +429,6 @@ interface AcRig {
   itemId?: string; roomId: string; hostWallId?: string; group: THREE.Group; airflowGroup?: THREE.Group;
   ledMat: THREE.MeshBasicMaterial; ribbons: AcRibbonSlot[]; currentPower: number; currentColor: THREE.Color;
 }
-interface TvRig {
-  itemId: string; hostWallId?: string; bottomMm: number; group: THREE.Group;
-  screenMesh: THREE.Mesh; screenMat: THREE.MeshBasicMaterial; cinemaLight: THREE.PointLight;
-  floorBounceMesh: THREE.Mesh | null; floorBounceMat: THREE.MeshBasicMaterial | null; currentPower: number;
-}
 interface BaseboardSegment { wallId: string; stripTopMm: number; stripMesh: THREE.Mesh; washMesh: THREE.Mesh | null; }
 interface SecurityCameraRig {
   id: string; itemId?: string; group: THREE.Group; panGroup: THREE.Group;
@@ -585,15 +439,6 @@ interface SecurityCameraRig {
   fovBuffers: CameraFovDynamicBuffers; wallDistanceLut: Float32Array; lutKey: string;
   clippedRadiiM: Float32Array; sweepBaseRangeM: number; fovDeg: number; rangeMm: number;
   sectorY: number; podY: number; lastUpdatedYawRad: number; currentPower: number; currentColor: THREE.Color;
-}
-interface WifiWaveArcSlot {
-  node: THREE.Object3D; materials: THREE.MeshBasicMaterial[];
-  phaseOffset: number; minRadiusM: number; maxRadiusM: number; capDropM?: number;
-}
-interface WifiCoverageRig {
-  group: THREE.Group; deviceKind: 'wifi_ac_router' | 'wifi_ceiling_ap' | 'wifi_ap_panel';
-  waveArcs: WifiWaveArcSlot[]; fieldMat: THREE.MeshBasicMaterial | null;
-  hardwareLedMat: THREE.MeshBasicMaterial; hardwareHaloMat: THREE.MeshBasicMaterial | null;
 }
 interface SecurityLockRig {
   id: string; wallId: string; group: THREE.Group; ringMesh: THREE.Mesh; ringMat: THREE.MeshBasicMaterial;
@@ -613,19 +458,6 @@ interface SecurityHazardRig {
   dotMesh: THREE.Mesh; dotMat: THREE.MeshBasicMaterial; columnMesh: THREE.Mesh; columnMat: THREE.MeshBasicMaterial;
   alarmRings: PhasedRingSlot[]; alarmLight: THREE.PointLight; floorY: number; currentTriggerLevel: number;
 }
-type RangeHoodWispSlot = PhasedRingSlot & { baseX: number };
-type AirPurifierStreamSlot = PhasedRingSlot & { angleOffset: number };
-type ShowerShimmerRingSlot = PhasedRingSlot;
-type DeviceSpecialRig =
-  | { kind: 'fridge_double'; group: THREE.Group; seamMat: THREE.MeshBasicMaterial; freshBarMat: THREE.MeshBasicMaterial; floorGlowMesh: THREE.Mesh | null; floorGlowMat: THREE.MeshBasicMaterial | null }
-  | { kind: 'washer_dryer'; itemId: string; group: THREE.Group; haloMat: THREE.MeshBasicMaterial; arcMesh: THREE.Mesh; arcMat: THREE.MeshBasicMaterial; phaseOffset: number }
-  | { kind: 'range_hood'; itemId: string; group: THREE.Group; hostWallId?: string; bottomMm: number; ledMat: THREE.MeshBasicMaterial; frontLipMat: THREE.MeshBasicMaterial; cooktopGlowMesh: THREE.Mesh | null; cooktopGlowMat: THREE.MeshBasicMaterial | null; wisps: RangeHoodWispSlot[]; travelH: number }
-  | { kind: 'air_purifier'; itemId: string; group: THREE.Group; aqiRingMat: THREE.MeshBasicMaterial; oledDotMat: THREE.MeshBasicMaterial; topGlowMat: THREE.MeshBasicMaterial | null; streams: AirPurifierStreamSlot[]; topY: number; radiusM: number; phaseOffset: number }
-  | { kind: 'toilet_standard'; group: THREE.Group; roomId: string; floorHaloMesh: THREE.Mesh | null; floorHaloMat: THREE.MeshBasicMaterial | null; seatDotMat: THREE.MeshBasicMaterial; phaseOffset: number }
-  | { kind: 'shower_set'; group: THREE.Group; hostWallId?: string; bottomMm: number; mistConeMat: THREE.MeshBasicMaterial; shimmerRings: ShowerShimmerRingSlot[]; discBottomY: number; fallHeight: number; valveRingMat: THREE.MeshBasicMaterial; phaseOffset: number }
-  | { kind: 'panel_box'; group: THREE.Group; hostWallId?: string; bottomMm: number; ledMats: THREE.MeshBasicMaterial[]; rippleMesh: THREE.Mesh; rippleMat: THREE.MeshBasicMaterial; phaseOffset: number }
-  | { kind: 'switch'; group: THREE.Group; roomId: string; hostWallId?: string; bottomMm: number; ledMat: THREE.MeshBasicMaterial; currentOnLevel: number; currentColor: THREE.Color }
-  | { kind: 'smart_screen'; group: THREE.Group; roomId: string; hostWallId?: string; bottomMm: number; screenMat: THREE.MeshBasicMaterial; accentMat: THREE.MeshBasicMaterial; phaseOffset: number };
 interface SolarBeamRig {
   openingId: string; wallId: string; wxMm: number; wyMm: number; inwardNormal: Vec2Mm;
   wallHalfThickMm: number; sillHeightMm: number; floorY: number; winWidthM: number;
@@ -647,118 +479,6 @@ interface NoMainRoomRig {
   beamMat: THREE.MeshBasicMaterial | null; spotPoolMat: THREE.MeshBasicMaterial | null;
   beamMeshes: THREE.Mesh[]; poolMeshes: THREE.Mesh[];
   levelTrack: ScalarEaseTrack; currentLevel: number; currentColor: THREE.Color;
-}
-interface FloorHeatingWispSlot { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial; baseX: number; baseY: number; baseZ: number; phaseOffset: number; }
-interface FloorHeatingZoneRig {
-  zoneId: string; roomId: string; group: THREE.Group; coilGroup: THREE.Group; coilHitMesh: THREE.Mesh;
-  coreRibbonMat: THREE.MeshBasicMaterial; haloRibbonMat: THREE.MeshBasicMaterial;
-  heatWashMesh: THREE.Mesh; heatWashMat: THREE.MeshBasicMaterial; wisps: FloorHeatingWispSlot[];
-  thermalWispsMesh: THREE.Mesh | null; thermalWispsMat: THREE.ShaderMaterial | null;
-  thermalDustPoints: THREE.Points | null; thermalDustMat: THREE.ShaderMaterial | null;
-  thermostatGroup: THREE.Group | null; thermostatWallId?: string; thermostatElevMm: number;
-  thermostatRingMat: THREE.MeshBasicMaterial | null;
-  currentHeatLevel: number; currentXrayLevel: number; currentColor: THREE.Color;
-}
-
-/**
- * 解析圆弧蛇形水地暖盘管中心线（2D mm 坐标）：
- * - 每个 180° 折弯均为 16 步精确数学半圆弧（C¹ 切线连续）
- * - 遇 L 型台阶缺口采用 8 步精确 90° 圆角过渡
- * - 彻底告别低多边形折角与棱角锯齿感，严格内缩于房间多边形内部
- */
-function buildFloorHeatingSerpentineArcs2D(polygon: Vec2Mm[], spacingMm = 280, insetMm = 270): Vec2Mm[] {
-  if (polygon.length < 3) return [];
-  const { minX, maxX, minY, maxY } = getPolygonBounds(polygon);
-  const spanX = maxX - minX, spanY = maxY - minY;
-  if (spanX < insetMm * 2 + 300 || spanY < insetMm * 2 + 300) return [];
-  const swapAxes = spanY > spanX * 1.12;
-  const polyWork: Vec2Mm[] = swapAxes ? polygon.map(([x, y]) => [y, x]) : polygon;
-  const wMinY = swapAxes ? minX : minY, wMaxY = swapAxes ? maxX : maxY;
-  const rows: Array<{ y: number; x0: number; x1: number }> = [];
-  for (let y = wMinY + insetMm; y <= wMaxY - insetMm + 1; y += spacingMm) {
-    const xs: number[] = [];
-    for (let i = 0, j = polyWork.length - 1; i < polyWork.length; j = i++) {
-      const [xi, yi] = polyWork[i], [xj, yj] = polyWork[j];
-      if ((yi > y) !== (yj > y)) xs.push(xj + ((y - yj) * (xi - xj)) / (yi - yj));
-    }
-    xs.sort((a, b) => a - b);
-    let bestSpan: [number, number] | null = null;
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      const s0 = xs[k] + insetMm, s1 = xs[k + 1] - insetMm;
-      if (s1 - s0 >= 380 && (!bestSpan || s1 - s0 > bestSpan[1] - bestSpan[0])) bestSpan = [s0, s1];
-    }
-    if (bestSpan) rows.push({ y, x0: bestSpan[0], x1: bestSpan[1] });
-  }
-  if (rows.length < 2) return [];
-  const pts2d: Vec2Mm[] = [];
-  const pushWorkPt = (u: number, v: number) => {
-    const wx = swapAxes ? v : u, wy = swapAxes ? u : v;
-    const prev = pts2d[pts2d.length - 1];
-    if (!prev || Math.hypot(prev[0] - wx, prev[1] - wy) >= 12) pts2d.push([wx, wy]);
-  };
-  const pushArc = (cx: number, cy: number, radius: number, aStart: number, aEnd: number, steps: number) => {
-    for (let s = 0; s <= steps; s++) {
-      const a = aStart + (aEnd - aStart) * (s / steps);
-      pushWorkPt(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius);
-    }
-  };
-  const pushStraight = (u0: number, v0: number, u1: number, v1: number) => {
-    const segs = Math.max(1, Math.ceil(Math.hypot(u1 - u0, v1 - v0) / 260));
-    for (let s = 0; s <= segs; s++) pushWorkPt(u0 + (u1 - u0) * (s / segs), v0 + (v1 - v0) * (s / segs));
-  };
-  let curStartX = rows[0].x0;
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i], goingRight = i % 2 === 0, dir = goingRight ? 1 : -1;
-    const rowEndX = goingRight ? row.x1 : row.x0;
-    if (i + 1 >= rows.length) { pushStraight(curStartX, row.y, rowEndX, row.y); break; }
-    const next = rows[i + 1], nextSideX = goingRight ? next.x1 : next.x0;
-    const halfDy = (next.y - row.y) * 0.5, safeX = goingRight ? Math.min(rowEndX, nextSideX) : Math.max(rowEndX, nextSideX);
-    if (Math.abs(rowEndX - nextSideX) <= 55) {
-      const R = Math.min(halfDy, Math.abs(safeX - curStartX) * 0.42), arcCx = safeX - dir * R;
-      pushStraight(curStartX, row.y, arcCx, row.y);
-      pushArc(arcCx, (row.y + next.y) * 0.5, R, -Math.PI / 2, goingRight ? Math.PI / 2 : -Math.PI * 1.5, 16);
-      curStartX = arcCx;
-    } else {
-      const r = Math.min(halfDy * 0.88, 110), cx1 = safeX - dir * r;
-      pushStraight(curStartX, row.y, cx1, row.y);
-      pushArc(cx1, row.y + r, r, -Math.PI / 2, goingRight ? 0 : -Math.PI, 8);
-      const nextGoingDir = (goingRight ? next.x0 : next.x1) >= safeX ? 1 : -1;
-      const cx2 = safeX + nextGoingDir * r;
-      pushArc(cx2, next.y - r, r, nextGoingDir < 0 ? 0 : Math.PI, Math.PI / 2, 8);
-      curStartX = cx2;
-    }
-  }
-  return pts2d;
-}
-
-function buildSubFloorThermalRibbonGeometry(ptsMm: Vec2Mm[], widthM: number, yM: number): THREE.BufferGeometry {
-  const n = ptsMm.length;
-  const positions = new Float32Array(n * 6), uvs = new Float32Array(n * 4), colors = new Float32Array(n * 6);
-  const indices: number[] = [], cumDist = new Float32Array(n);
-  for (let i = 1; i < n; i++) cumDist[i] = cumDist[i - 1] + Math.hypot(ptsMm[i][0] - ptsMm[i - 1][0], ptsMm[i][1] - ptsMm[i - 1][1]);
-  const totalDist = Math.max(1, cumDist[n - 1]), halfW = widthM * 0.5;
-  const cSupply = new THREE.Color(0xff6b35), cMid = new THREE.Color(0xff9b48), cReturn = new THREE.Color(0xffcf75), cTmp = new THREE.Color();
-  for (let i = 0; i < n; i++) {
-    const px = mm(ptsMm[i][0]), pz = mm(ptsMm[i][1]);
-    let tx = 1, tz = 0;
-    if (i === 0) { tx = ptsMm[1][0] - ptsMm[0][0]; tz = ptsMm[1][1] - ptsMm[0][1]; }
-    else if (i === n - 1) { tx = ptsMm[n - 1][0] - ptsMm[n - 2][0]; tz = ptsMm[n - 1][1] - ptsMm[n - 2][1]; }
-    else {
-      const ax = ptsMm[i][0] - ptsMm[i - 1][0], az = ptsMm[i][1] - ptsMm[i - 1][1], al = Math.hypot(ax, az) || 1;
-      const bx = ptsMm[i + 1][0] - ptsMm[i][0], bz = ptsMm[i + 1][1] - ptsMm[i][1], bl = Math.hypot(bx, bz) || 1;
-      tx = ax / al + bx / bl; tz = az / al + bz / bl;
-    }
-    const tl = Math.hypot(tx, tz) || 1, nx = (-tz / tl) * halfW, nz = (tx / tl) * halfW;
-    const u = cumDist[i] / totalDist;
-    if (u <= 0.5) cTmp.copy(cSupply).lerp(cMid, u * 2);
-    else cTmp.copy(cMid).lerp(cReturn, (u - 0.5) * 2);
-    const v0 = i * 2;
-    positions.set([px - nx, yM, pz - nz, px + nx, yM, pz + nz], v0 * 3);
-    uvs.set([u, 0, u, 1], v0 * 2);
-    colors.set([cTmp.r, cTmp.g, cTmp.b, cTmp.r, cTmp.g, cTmp.b], v0 * 3);
-    if (i + 1 < n) indices.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
-  }
-  return makeIndexedGeo(positions, uvs, indices, { colors });
 }
 
 export function createSmartEffectsController(
@@ -832,13 +552,6 @@ export function createSmartEffectsController(
   const trackTex = <T extends THREE.Texture | null>(t: T): T => {
     if (t) trackedTexs.push(t);
     return t;
-  };
-  const makeItemGroup = (prefix: string, item: ResolvedItem): THREE.Group => {
-    const g = new THREE.Group();
-    g.name = `${prefix}_${item.spec.id}`;
-    g.position.set(mm(item.xMm), mm(item.elevationMm), mm(item.yMm));
-    g.rotation.y = item.rotationRad;
-    return g;
   };
   const makeSmartGroup = (
     name: string,
@@ -960,18 +673,13 @@ export function createSmartEffectsController(
   const baseboardWashTex = heroMode ? null : trackTex(createBaseboardWashTexture());
   const moonlightTex = trackTex(createMoonlightTexture());
   const airflowTex = trackTex(createAirflowRibbonTexture());
-  let isDisposed = false;
-  const tvCinemaTex = trackTex(createTvCinemaTexture());
-  let tvBlockbusterImg: HTMLImageElement | null = null;
   const hazardColumnTex = trackTex(createHazardColumnTexture());
   const solarPatchTex = trackTex(createSolarPatchTexture());
   const solarShaftTex = trackTex(createSolarShaftTexture());
   const verticalWispTex = trackTex(createVerticalWispTexture());
-  const showerMistTex = trackTex(createShowerMistTexture());
   const linearWashTex = trackTex(createLinearWashTexture());
   const downlightBeamTex = trackTex(createDownlightBeamTexture());
   const floorPipeCoreTex = trackTex(createSubFloorPipeTexture(0.18, true));
-  const floorPipeHaloTex = trackTex(createSubFloorPipeTexture(0.3));
   const cameraFovGradTex = trackTex(createCameraFovGradientTexture());
   const opticalSweepBeamTex = trackTex(createOpticalSweepBeamTexture());
 
@@ -1647,102 +1355,16 @@ export function createSmartEffectsController(
   root.add(acGroup);
 
   // =========================================================================
-  // 8. 电视智慧屏环境影院光晕（屏幕叠加层 + 前向柔光点光源）
+  // 8 & 10. 模型级电视影音与智能家电特效子系统（收敛至 poweredEffectsModelSpecials.ts）
   // =========================================================================
-  const tvGroup = new THREE.Group();
-  tvGroup.name = 'fx_tv_cinema';
-  const tvRigsByItemId = new Map<string, TvRig>();
-
-  for (const resolved of compiled.resolvedItems) {
-    if (resolved.asset.id !== 'tv_wall') continue;
-
-    const g = new THREE.Group();
-    g.position.set(mm(resolved.xMm), mm(resolved.elevationMm), mm(resolved.yMm));
-    g.rotation.y = resolved.rotationRad;
-
-    const bezel = clamp(Math.min(resolved.size.width, resolved.size.height) * 0.015, 8, 16);
-    const innerW = Math.max(40, resolved.size.width - 2 * bezel);
-    const innerH = Math.max(40, resolved.size.height - 2 * bezel);
-
-    const screenGeo = trackGeo(new THREE.PlaneGeometry(mm(innerW), mm(innerH)));
-    const screenMat = fxBasicMat(0xffffff, 0, { map: tvCinemaTex, toneMapped: false });
-    const screenMesh = new THREE.Mesh(screenGeo, screenMat);
-    screenMesh.position.set(0, 0, mm(resolved.size.depth) + 0.003);
-    screenMesh.renderOrder = 3;
-    g.add(screenMesh);
-
-    const cinemaLight = new THREE.PointLight(0xffb56b, 0, 5.6, 1.65);
-    cinemaLight.castShadow = false;
-    cinemaLight.position.set(0, 0, mm(resolved.size.depth) + 0.52);
-    g.add(cinemaLight);
-
-    // 客厅地毯与沙发前的影院银幕柔和环境反光投影（观影模式层次感倍增）
-    let floorBounceMesh: THREE.Mesh | null = null;
-    let floorBounceMat: THREE.MeshBasicMaterial | null = null;
-    if (radialGlowTex) {
-      const bounceGeo = trackGeo(new THREE.PlaneGeometry(2.5, 2.2));
-      bounceGeo.rotateX(-Math.PI / 2);
-      floorBounceMat = fxBasicMat(0x6cb8e6, 0, { map: radialGlowTex, side: THREE.DoubleSide, poly: -2 });
-      floorBounceMesh = new THREE.Mesh(bounceGeo, floorBounceMat);
-      floorBounceMesh.position.set(
-        0,
-        -mm(resolved.elevationMm) + 0.022,
-        mm(resolved.size.depth) + 1.15
-      );
-      floorBounceMesh.renderOrder = 3;
-      floorBounceMesh.raycast = noRaycast;
-      g.add(floorBounceMesh);
-    }
-
-    // 保持 TV 组常驻可见（关机时隐藏 screenMesh/floorBounceMesh 且置 cinemaLight.intensity=0），避免切影院模式改写 NUM_POINT_LIGHTS 触发着色器重编译
-    screenMesh.visible = false;
-    if (floorBounceMesh) floorBounceMesh.visible = false;
-    g.visible = true;
-    tvGroup.add(g);
-
-    const hostWallId =
-      resolved.spec.placement.mode === 'wall_attach'
-        ? resolved.spec.placement.wallId
-        : undefined;
-
-    tvRigsByItemId.set(resolved.spec.id, {
-      itemId: resolved.spec.id,
-      hostWallId,
-      bottomMm: resolved.elevationMm - resolved.size.height / 2,
-      group: g,
-      screenMesh,
-      screenMat,
-      cinemaLight,
-      floorBounceMesh,
-      floorBounceMat,
-      currentPower: 0,
-    });
-  }
-  if (
-    tvRigsByItemId.size > 0 &&
-    typeof window !== 'undefined' &&
-    typeof Image !== 'undefined' &&
-    tvBlockbusterWallpaperUrl
-  ) {
-    tvBlockbusterImg = new Image();
-    tvBlockbusterImg.crossOrigin = 'anonymous';
-    tvBlockbusterImg.onload = () => {
-      if (isDisposed || !tvBlockbusterImg) return;
-      const hiResTex = trackTex(new THREE.Texture(tvBlockbusterImg));
-      if (!hiResTex) return;
-      hiResTex.colorSpace = THREE.SRGBColorSpace;
-      hiResTex.minFilter = THREE.LinearMipmapLinearFilter;
-      hiResTex.magFilter = THREE.LinearFilter;
-      hiResTex.anisotropy = 4;
-      hiResTex.needsUpdate = true;
-      for (const rig of tvRigsByItemId.values()) {
-        rig.screenMat.map = hiResTex;
-        rig.screenMat.needsUpdate = true;
-      }
-    };
-    tvBlockbusterImg.src = tvBlockbusterWallpaperUrl;
-  }
-  root.add(tvGroup);
+  const modelSpecialsFx = createModelSpecialsFxSubsystem({
+    compiled,
+    roomMap,
+    heroMode,
+    radialGlowTex,
+    verticalWispTex,
+  });
+  root.add(modelSpecialsFx.tvGroup);
 
   // =========================================================================
   // 9. 智能安防全息态势层 (fx_security):
@@ -2117,196 +1739,7 @@ export function createSmartEffectsController(
     return rig;
   };
 
-  // =========================================================================
-  // 10. 功能驱动智能家电与机电设备 3D 特效层 (fx_device_specials)
-  // =========================================================================
-  const deviceSpecialsGroup = new THREE.Group();
-  deviceSpecialsGroup.name = 'fx_device_specials';
-  root.add(deviceSpecialsGroup);
-
-  const deviceSpecialRigs: DeviceSpecialRig[] = [];
-  const sharedPanelLedGeo = trackGeo(new THREE.BoxGeometry(0.022, 0.007, 0.004));
-  const sharedPanelRippleGeo = trackGeo(new THREE.RingGeometry(0.018, 0.026, 16));
-  const sharedToiletDotGeo = trackGeo(new THREE.SphereGeometry(0.011, 6, 5));
-  const sharedShowerValveRingGeo = trackGeo(new THREE.RingGeometry(0.014, 0.022, 14));
-  const sharedWispGeo = trackGeo(new THREE.PlaneGeometry(0.085, 0.28));
-
-  const SWITCH_LAYOUTS: Record<string, { barWidthRatio: number; points: Array<[number, number]> }> = {
-    switch_single: { barWidthRatio: 0.42, points: [[0, -0.24]] },
-    switch_double: { barWidthRatio: 0.24, points: [[-0.195, -0.24], [0.195, -0.24]] },
-    switch_triple: { barWidthRatio: 0.16, points: [[-0.27, -0.24], [0, -0.24], [0.27, -0.24]] },
-    switch_quad: { barWidthRatio: 0.18, points: [[-0.2, 0.105], [0.2, 0.105], [-0.2, -0.295], [0.2, -0.295]] },
-  };
-
-  // 官网 heroMode 跳过微观 1-2px 级装饰子特效（开关微小 LED/花洒微环/油烟机微汽），压降 ~120 Draw Calls
-  for (let idx = 0; !heroMode && idx < compiled.resolvedItems.length; idx++) {
-    const resolved = compiled.resolvedItems[idx];
-    const assetId = resolved.asset.id;
-    const wM = mm(resolved.size.width);
-    const dM = mm(resolved.size.depth);
-    const hM = mm(resolved.size.height);
-    const frontZ = resolved.asset.pivotZ === 'back' ? dM : dM * 0.5;
-    const hostWallId = resolved.spec.placement.mode === 'wall_attach' ? resolved.spec.placement.wallId : undefined;
-    const roomFloorElevMm = (resolved.spec.roomId ? roomMap.get(resolved.spec.roomId)?.floorElevationMm : undefined) ?? 0;
-    const bottomMm =
-      resolved.asset.pivotY === 'center'
-        ? resolved.elevationMm - resolved.size.height * 0.5
-        : resolved.asset.pivotY === 'top'
-          ? resolved.elevationMm - resolved.size.height
-          : resolved.elevationMm;
-
-    if (assetId === 'fridge_double') {
-      const g = makeItemGroup('fx_fridge', resolved);
-      const seamMat = fxBasicMat(0xebeae6, 0.42);
-      fxMesh(g, new THREE.BoxGeometry(0.008, hM * 0.78, 0.004), seamMat, 4, [0, hM * 0.49, frontZ + 0.004]);
-      const freshBarMat = fxBasicMat(0xf2f0eb, 0.36);
-      fxMesh(g, new THREE.BoxGeometry(wM * 0.44, 0.008, 0.004), freshBarMat, 4, [0, hM * 0.89, frontZ + 0.004]);
-      const floorGlowMat = radialGlowTex ? fxBasicMat(0xe8e6e1, 0.08, { map: radialGlowTex, blending: THREE.AdditiveBlending, poly: -3 }) : null;
-      const floorGlowMesh = floorGlowMat ? fxMesh(g, new THREE.PlaneGeometry(wM * 1.35, 0.72), floorGlowMat, 3, [0, 0.014, frontZ + 0.14], { rotX: -Math.PI / 2 }) : null;
-      deviceSpecialsGroup.add(g);
-      deviceSpecialRigs.push({ kind: 'fridge_double', group: g, seamMat, freshBarMat, floorGlowMesh, floorGlowMat });
-      continue;
-    }
-
-    if (assetId === 'washer_dryer') {
-      const g = makeItemGroup('fx_washer', resolved);
-      const drumY = hM * 0.5438;
-      const drumR = Math.min(wM, hM) * 0.285;
-      const haloMat = fxBasicMat(0xe8dfd0, 0.3, { blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-      fxMesh(g, new THREE.RingGeometry(drumR * 0.89, drumR * 0.93, 48), haloMat, 4, [0, drumY, frontZ + 0.004], { name: `fx_washer_halo_${resolved.spec.id}` });
-      const arcMat = fxBasicMat(0xe2e6ec, 0.52, { blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-      const arcMesh = fxMesh(g, new THREE.RingGeometry(drumR * 0.88, drumR * 0.94, 32, 1, 0, Math.PI * 0.58), arcMat, 5, [0, drumY, frontZ + 0.006], { name: `fx_washer_arc_${resolved.spec.id}` });
-      deviceSpecialsGroup.add(g);
-      deviceSpecialRigs.push({ kind: 'washer_dryer', itemId: resolved.spec.id, group: g, haloMat, arcMesh, arcMat, phaseOffset: idx * 0.41 });
-      continue;
-    }
-
-    if (assetId === 'air_purifier') {
-      const g = makeItemGroup('fx_purifier', resolved);
-      const bodyHalfM = Math.min(wM * 0.5, dM * 0.5, hM * 0.1845);
-      const grilleR = Math.min(bodyHalfM * 0.86, hM * 0.159);
-      const topY = hM - 0.0003;
-      const aqiRingGeo = new THREE.RingGeometry(grilleR * 0.93, grilleR * 1.02, 32);
-      aqiRingGeo.rotateX(-Math.PI / 2);
-      const aqiRingMat = fxBasicMat(0x10b981, 0.9, { side: THREE.DoubleSide });
-      fxMesh(g, aqiRingGeo, aqiRingMat, 6, [0, topY, 0], { name: `fx_purifier_aqi_ring_${resolved.spec.id}` });
-      const oledDotMat = fxBasicMat(0x38bdf8, 0.85);
-      fxMesh(g, new THREE.CircleGeometry(bodyHalfM * 0.14, 12), oledDotMat, 6, [0, hM * 0.78, bodyHalfM + 0.002]);
-      let topGlowMat: THREE.MeshBasicMaterial | null = null;
-      if (radialGlowTex) {
-        topGlowMat = fxBasicMat(0x34d399, 0.22, { map: radialGlowTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-        const topGlowGeo = new THREE.PlaneGeometry(bodyHalfM * 1.92, bodyHalfM * 1.92);
-        topGlowGeo.rotateX(-Math.PI / 2);
-        fxMesh(g, topGlowGeo, topGlowMat, 5, [0, topY + 0.001, 0]);
-      }
-      const streams: AirPurifierStreamSlot[] = Array.from({ length: 4 }, (_, sIdx) => {
-        const material = fxBasicMat(0x67e8f9, 0, { map: verticalWispTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-        const mesh = fxMesh(g, sharedWispGeo, material, 6, [0, topY + 0.08, 0], { untrackGeo: true });
-        return { mesh, material, angleOffset: (sIdx * Math.PI) / 2, phaseOffset: sIdx * 0.25 };
-      });
-      deviceSpecialsGroup.add(g);
-      deviceSpecialRigs.push({ kind: 'air_purifier', itemId: resolved.spec.id, group: g, aqiRingMat, oledDotMat, topGlowMat, streams, topY, radiusM: grilleR, phaseOffset: idx * 0.37 });
-      continue;
-    }
-
-    if (assetId === 'range_hood') {
-      const g = makeItemGroup('fx_hood', resolved);
-      const ledMat = fxBasicMat(0xfef3c7, 0.8);
-      fxMesh(g, new THREE.BoxGeometry(wM * 0.72, 0.006, 0.028), ledMat, 4, [0, -0.003, dM * 0.24]);
-      const frontLipMat = fxBasicMat(0xfde68a, 0.65);
-      fxMesh(g, new THREE.BoxGeometry(wM * 0.44, 0.006, 0.004), frontLipMat, 4, [0, 0.01, frontZ + 0.003]);
-      const travelH = clamp(-mm(roomFloorElevMm + standards.ergonomics.kitchenCounterHeight - resolved.elevationMm), 0.28, 0.92);
-      const cooktopGlowMat = radialGlowTex ? fxBasicMat(0xfde68a, 0.16, { map: radialGlowTex, blending: THREE.AdditiveBlending, poly: -3 }) : null;
-      const cooktopGlowMesh = cooktopGlowMat ? fxMesh(g, new THREE.PlaneGeometry(wM * 0.85, dM * 0.9), cooktopGlowMat, 4, [0, -travelH + 0.016, dM * 0.54], { rotX: -Math.PI / 2 }) : null;
-      const wisps: RangeHoodWispSlot[] = [-0.21, -0.07, 0.07, 0.21].map((xf, wIdx) => {
-        const material = fxBasicMat(0xe2e8f0, 0, { map: verticalWispTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-        const baseX = wM * xf;
-        const mesh = fxMesh(g, sharedWispGeo, material, 5, [baseX, -travelH * 0.5, dM * 0.52], { rotY: [-0.46, -0.15, 0.15, 0.46][wIdx], untrackGeo: true });
-        return { mesh, material, baseX, phaseOffset: wIdx * 0.25 };
-      });
-      deviceSpecialsGroup.add(g);
-      deviceSpecialRigs.push({ kind: 'range_hood', itemId: resolved.spec.id, group: g, hostWallId, bottomMm, ledMat, frontLipMat, cooktopGlowMesh, cooktopGlowMat, wisps, travelH });
-      continue;
-    }
-
-    if (assetId === 'toilet_standard') {
-      const g = makeItemGroup('fx_toilet', resolved);
-      const tankD = Math.min(180, resolved.size.depth * 0.27);
-      const seatH = Math.min(410, resolved.size.height * 0.56);
-      const floorHaloMat = radialGlowTex ? fxBasicMat(0xfde68a, 0.2, { map: radialGlowTex, blending: THREE.AdditiveBlending, poly: -3 }) : null;
-      const floorHaloMesh = floorHaloMat ? fxMesh(g, new THREE.PlaneGeometry(wM * 1.65, dM * 1.15), floorHaloMat, 3, [0, 0.015, dM * 0.56], { rotX: -Math.PI / 2 }) : null;
-      const seatDotMat = fxBasicMat(0xe8eae6, 0.68);
-      fxMesh(g, sharedToiletDotGeo, seatDotMat, 4, [mm(resolved.size.width * 0.44) + 0.006, mm(seatH - 12), mm(tankD + 55)], { untrackGeo: true });
-      deviceSpecialsGroup.add(g);
-      deviceSpecialRigs.push({ kind: 'toilet_standard', group: g, roomId: resolved.spec.roomId ?? '', floorHaloMesh, floorHaloMat, seatDotMat, phaseOffset: idx * 0.53 });
-      continue;
-    }
-
-    if (assetId === 'shower_set') {
-      const g = makeItemGroup('fx_shower', resolved);
-      const escX = Math.min(75, Math.min(resolved.size.width, 250) * 0.34);
-      const showerR = Math.min(resolved.size.width * 0.4, resolved.size.depth * 0.31, 108);
-      const showerZ = Math.min(resolved.size.depth - showerR, Math.max(54 + showerR + 30, 240));
-      const discBottomY = mm(resolved.size.height - 74);
-      const fallHeight = Math.max(0.65, discBottomY - (mm(roomFloorElevMm - resolved.elevationMm) + 0.08));
-      const mistConeMat = fxBasicMat(0xf3efe8, 0.11, { map: showerMistTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-      fxMesh(g, new THREE.CylinderGeometry(mm(showerR * 0.84), mm(showerR * 1.56), fallHeight, 24, 1, true), mistConeMat, 5, [0, discBottomY - fallHeight * 0.5, mm(showerZ)]);
-      const shimmerRingGeo = trackGeo(new THREE.RingGeometry(mm(showerR * 0.58), mm(showerR * 1.05), 24));
-      shimmerRingGeo.rotateX(-Math.PI / 2);
-      const shimmerRings: ShowerShimmerRingSlot[] = [0, 0.5].map((phaseOffset) => {
-        const material = fxBasicMat(0xf3efe8, 0.1, { blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-        const mesh = fxMesh(g, shimmerRingGeo, material, 5, [0, discBottomY - fallHeight * 0.4, mm(showerZ)], { untrackGeo: true });
-        return { mesh, material, phaseOffset };
-      });
-      const valveRingMat = fxBasicMat(0xe4e8ec, 0.58, { side: THREE.DoubleSide });
-      fxMesh(g, sharedShowerValveRingGeo, valveRingMat, 4, [mm(escX), 0.025, 0.073], { untrackGeo: true });
-      deviceSpecialsGroup.add(g);
-      deviceSpecialRigs.push({ kind: 'shower_set', group: g, hostWallId, bottomMm, mistConeMat, shimmerRings, discBottomY, fallHeight, valveRingMat, phaseOffset: idx * 0.37 });
-      continue;
-    }
-
-    if (assetId === 'distribution_box' || assetId === 'weak_current_box') {
-      const isWeak = assetId === 'weak_current_box';
-      const g = makeItemGroup('fx_panel', resolved);
-      const ledY = isWeak ? hM * 0.8 : hM * 0.56;
-      const ledMats = [0xdde0e5, 0xeae8e2, 0xdde0e5].map((hex, b) => {
-        const m = fxBasicMat(hex, 0.45);
-        fxMesh(g, sharedPanelLedGeo, m, 4, [[-0.036, 0, 0.036][b], ledY, frontZ + 0.004], { untrackGeo: true });
-        return m;
-      });
-      const rippleMat = fxBasicMat(0xe2e5ea, 0.14, { blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-      const rippleMesh = fxMesh(g, sharedPanelRippleGeo, rippleMat, 5, [0, isWeak ? hM * 0.46 : hM * 0.34, frontZ + 0.005], { untrackGeo: true });
-      deviceSpecialsGroup.add(g);
-      deviceSpecialRigs.push({ kind: 'panel_box', group: g, hostWallId, bottomMm, ledMats, rippleMesh, rippleMat, phaseOffset: idx * 0.31 });
-      continue;
-    }
-
-    if (assetId === 'smart_control_panel' || assetId === 'smart_panel_10' || assetId === 'smart_panel_4') {
-      const g = makeItemGroup('fx_screen', resolved);
-      const isTenInch = assetId === 'smart_panel_10';
-      const screenW = wM * (isTenInch ? 0.84 : 0.78);
-      const screenH = hM * (isTenInch ? 0.8 : 0.74);
-      const screenMat = fxBasicMat(0x38bdf8, 0.24, { side: THREE.DoubleSide });
-      fxMesh(g, new THREE.PlaneGeometry(screenW, screenH), screenMat, 5, [0, hM * (isTenInch ? 0.015 : 0.02), frontZ + 0.0038]);
-      const accentMat = fxBasicMat(0xe0f2fe, 0.56);
-      fxMesh(g, new THREE.BoxGeometry(screenW * (isTenInch ? 0.42 : 0.54), 0.0055, 0.0025), accentMat, 6, [-screenW * 0.14, screenH * 0.28, frontZ + 0.0046]);
-      deviceSpecialsGroup.add(g);
-      deviceSpecialRigs.push({ kind: 'smart_screen', group: g, roomId: resolved.spec.roomId ?? '', hostWallId, bottomMm, screenMat, accentMat, phaseOffset: idx * 0.29 });
-      continue;
-    }
-
-    const switchLayout = SWITCH_LAYOUTS[assetId];
-    if (switchLayout) {
-      const g = makeItemGroup('fx_switch', resolved);
-      const ledMat = fxBasicMat(0xd4d0c8, 0.24);
-      const barGeo = trackGeo(new THREE.BoxGeometry(wM * switchLayout.barWidthRatio, 0.0055, 0.003));
-      for (const [rx, ry] of switchLayout.points) {
-        fxMesh(g, barGeo, ledMat, 4, [wM * rx, hM * ry, frontZ + 0.003], { untrackGeo: true });
-      }
-      deviceSpecialsGroup.add(g);
-      deviceSpecialRigs.push({ kind: 'switch', group: g, roomId: resolved.spec.roomId ?? '', hostWallId, bottomMm, ledMat, currentOnLevel: 0, currentColor: new THREE.Color(0xd4d0c8) });
-    }
-  }
+  root.add(modelSpecialsFx.deviceSpecialsGroup);
 
   // =========================================================================
   // 11. 物理方向感太阳光/月光束层 (fx_solar_beams)
@@ -2998,419 +2431,30 @@ export function createSmartEffectsController(
   }
 
   // =========================================================================
-  // 14. 全屋水地暖系统与 3D 盘管热力展示层 (fx_floor_heating)：
-  //     真实蛇形 PEX 盘管 + 地面柔暖辐射热场 + 微升暖流热晕 + 墙面 86 型黑曜地暖温控器 + 厨房分集水器
+  // 14. 全屋水地暖系统子系统（收敛至 poweredEffectsFloorHeating.ts）
   // =========================================================================
-  const floorHeatingGroup = new THREE.Group();
-  floorHeatingGroup.name = 'fx_floor_heating';
-  root.add(floorHeatingGroup);
-
-  const floorHeatingRigsByZoneId = new Map<string, FloorHeatingZoneRig>();
-  const heatedRoomTypes = new Set<RoomType>([
-    'living',
-    'living_dining',
-    'dining',
-    'master_bedroom',
-    'bedroom',
-    'study',
-  ]);
-
-  const thermostatBodyMat = fxStdMat(0x1a1d24, 0.18, 0.34);
-  const thermostatFrameMat = fxStdMat(0xc2b6a3, 0.34, 0.68);
-  const thermostatFrameGeo = trackGeo(new THREE.BoxGeometry(0.094, 0.094, 0.011));
-  const thermostatFaceGeo = trackGeo(new THREE.BoxGeometry(0.084, 0.084, 0.008));
-  const thermostatRingGeo = trackGeo(new THREE.RingGeometry(0.019, 0.025, 16));
-  const thermostatHitGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.24, 0.14));
-  const fhWispGeo = trackGeo(new THREE.PlaneGeometry(0.32, 0.36));
-
-  for (const rm of compiled.roomMetrics) {
-    const roomSpec = roomMap.get(rm.id);
-    if (!roomSpec || !heatedRoomTypes.has(roomSpec.type)) continue;
-
-    const zoneId = `fh_${rm.id}`;
-    const floorElevMm = roomSpec.floorElevationMm ?? 0;
-    const pts2d = buildFloorHeatingSerpentineArcs2D(roomSpec.polygon);
-    if (pts2d.length < 6) continue;
-
-    const zoneGroup = makeSmartGroup(`fx_${zoneId}`, 'floor_heating', zoneId);
-    const coilGroup = new THREE.Group();
-    coilGroup.name = `coil_${zoneId}`;
-    const floorBaseM = mm(floorElevMm);
-    const haloRibbonMat = trackMat(new THREE.MeshBasicMaterial({
-      ...(floorPipeHaloTex ? { map: floorPipeHaloTex } : {}),
-      color: 0xffffff, vertexColors: true, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-    }));
-    fxMesh(coilGroup, buildSubFloorThermalRibbonGeometry(pts2d, 0.165, floorBaseM + 0.0022), haloRibbonMat, 1, undefined, { skipRaycast: true });
-    const coreRibbonMat = fxBasicMat(0xffa058, 0, { map: floorPipeCoreTex, side: THREE.DoubleSide, poly: -2 });
-    fxMesh(coilGroup, buildSubFloorThermalRibbonGeometry(pts2d, 0.058, floorBaseM + 0.003), coreRibbonMat, 1);
-
-    const washGeo = trackGeo(new THREE.ShapeGeometry(makeRoomShape(roomSpec.polygon)));
-    washGeo.rotateX(-Math.PI / 2);
-    const heatWashMat = fxBasicMat(0xff7a33, 0, { blending: THREE.AdditiveBlending, side: THREE.DoubleSide, poly: -1 });
-    const heatWashMesh = fxMesh(coilGroup, washGeo, heatWashMat, 1, [0, floorBaseM + 0.0015, 0], { skipRaycast: true, untrackGeo: true });
-    const coilHitMesh = fxMesh(coilGroup, washGeo, invisibleHitMat, 0, [0, floorBaseM + 0.008, 0], { visible: false, untrackGeo: true });
-
-    const wisps: FloorHeatingWispSlot[] = [];
-    if (verticalWispTex) {
-      ([[-0.38, -0.22], [0.42, 0.18], [0, 0.34]] as Array<[number, number]>).forEach(([ox, oz], wIdx) => {
-        const wxMm = rm.centroidMm[0] + ox * 1000, wyMm = rm.centroidMm[1] + oz * 1000;
-        if (!isPointInPolygon(wxMm, wyMm, roomSpec.polygon)) return;
-        const wMat = fxBasicMat(0xff9a52, 0, { map: verticalWispTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-        const wMesh = fxMesh(coilGroup, fhWispGeo, wMat, 4, [mm(wxMm), floorBaseM + 0.18, mm(wyMm)], { rotY: wIdx * 1.1, skipRaycast: true, visible: false, untrackGeo: true });
-        wisps.push({ mesh: wMesh, material: wMat, baseX: mm(wxMm), baseY: floorBaseM + 0.14, baseZ: mm(wyMm), phaseOffset: wIdx * 0.33 });
-      });
-    }
-
-    let thermalWispsMesh: THREE.Mesh | null = null, thermalWispsMat: THREE.ShaderMaterial | null = null;
-    let thermalDustPoints: THREE.Points | null = null, thermalDustMat: THREE.ShaderMaterial | null = null;
-    const wispCount = clamp(Math.floor(pts2d.length / 7), 8, 18);
-    const thermalAnchors: Array<{ x: number; yBase: number; z: number; height: number; phase: number }> = [];
-    const thermalDustParticles: Array<{ pos: [number, number, number]; phase: number; size: number; param: [number, number, number] }> = [];
-    for (let wi = 0; wi < wispCount; wi++) {
-      const [pxMm, pyMm] = pts2d[Math.min(pts2d.length - 1, Math.floor(((wi + 0.5) / wispCount) * pts2d.length))];
-      if (!isPointInPolygon(pxMm, pyMm, roomSpec.polygon)) continue;
-      const wx = mm(pxMm), wz = mm(pyMm), phase = ((wi * 0.6180339) % 1 + 1) % 1;
-      thermalAnchors.push({ x: wx, yBase: floorBaseM + 0.05, z: wz, height: 0.38 + (wi % 4) * 0.032, phase });
-      for (let dj = 0; dj < 2; dj++) {
-        const ang = (wi * 2.39996 + dj * 3.14159) % (Math.PI * 2), rad = 0.05 + dj * 0.07;
-        thermalDustParticles.push({
-          pos: [wx + Math.cos(ang) * rad, floorBaseM + 0.05, wz + Math.sin(ang) * rad],
-          phase: (phase + dj * 0.47) % 1, size: 7.5 + ((wi + dj) % 3) * 2.2,
-          param: [0.028 + dj * 0.012, 0.36 + ((wi + dj) % 3) * 0.045, ang],
-        });
-      }
-    }
-    if (thermalAnchors.length > 0) {
-      thermalWispsMat = trackMat(createThermalConvectionShaderMaterial({ coreColor: 0xffe8c2, haloColor: 0xff8534, opacity: 0, riseSpeed: 0.44, intensity: 1.56 }));
-      thermalWispsMesh = fxMesh(coilGroup, buildRisingThermalWispsGeometry(thermalAnchors, 0.062, 14), thermalWispsMat, 5, undefined, { name: `thermal_wisps_${zoneId}`, skipRaycast: true, visible: false });
-    }
-    if (thermalDustParticles.length > 0) {
-      const dustGeo = trackGeo(buildStardustPointsGeometry(thermalDustParticles));
-      dustGeo.computeBoundingSphere();
-      if (dustGeo.boundingSphere) dustGeo.boundingSphere.radius += 0.65;
-      thermalDustMat = trackMat(createMicroStardustShaderMaterial({ coreColor: 0xfff0d4, haloColor: 0xff8c3a, opacity: 0, sizeScale: 16, speed: 0.26, flowMode: 6, intensity: 1.52 }));
-      thermalDustPoints = new THREE.Points(dustGeo, thermalDustMat);
-      thermalDustPoints.name = `thermal_dust_${zoneId}`;
-      thermalDustPoints.renderOrder = 6;
-      thermalDustPoints.raycast = noRaycast;
-      thermalDustPoints.visible = false;
-      coilGroup.add(thermalDustPoints);
-    }
-
-    coilGroup.visible = false;
-    zoneGroup.add(coilGroup);
-
-    const wallMount = findBestAcWallMount(rm.id, rm.centroidMm);
-    let thermostatGroup: THREE.Group | null = null, thermostatRingMat: THREE.MeshBasicMaterial | null = null;
-    const thermostatElevMm = floorElevMm + 1380;
-    if (wallMount) {
-      const tg = new THREE.Group();
-      tg.name = `thermostat_${zoneId}`;
-      tg.position.set(mm(wallMount.xMm), mm(thermostatElevMm), mm(wallMount.yMm));
-      tg.rotation.y = wallMount.rotationY;
-      fxMesh(tg, thermostatFrameGeo, thermostatFrameMat, 0, [0, 0, 0.006], { untrackGeo: true });
-      fxMesh(tg, thermostatFaceGeo, thermostatBodyMat, 0, [0, 0, 0.011], { untrackGeo: true });
-      thermostatRingMat = fxBasicMat(0x6b7280, 0.45);
-      fxMesh(tg, thermostatRingGeo, thermostatRingMat, 4, [0, 0.004, 0.0165], { untrackGeo: true });
-      fxMesh(tg, thermostatHitGeo, invisibleHitMat, 0, [0, 0, 0.03], { untrackGeo: true });
-      zoneGroup.add(tg);
-      thermostatGroup = tg;
-    }
-
-    floorHeatingGroup.add(zoneGroup);
-    floorHeatingRigsByZoneId.set(zoneId, {
-      zoneId, roomId: rm.id, group: zoneGroup, coilGroup, coilHitMesh, coreRibbonMat, haloRibbonMat,
-      heatWashMesh, heatWashMat, wisps, thermalWispsMesh, thermalWispsMat, thermalDustPoints, thermalDustMat,
-      thermostatGroup, thermostatWallId: wallMount?.wallId, thermostatElevMm, thermostatRingMat,
-      currentHeatLevel: 0, currentXrayLevel: 0, currentColor: new THREE.Color(0xff7d38),
-    });
-  }
-
-  let manifoldGroup: THREE.Group | null = null, manifoldWallId: string | undefined;
-  let manifoldSupplyMat: THREE.MeshBasicMaterial | null = null, manifoldReturnMat: THREE.MeshBasicMaterial | null = null;
-  const kitchenRoomMetric = compiled.roomMetrics.find((r) => r.type === 'kitchen') ?? compiled.roomMetrics.find((r) => r.type === 'entry');
-  const mMount = kitchenRoomMetric ? findBestAcWallMount(kitchenRoomMetric.id, kitchenRoomMetric.centroidMm) : null;
-  if (mMount) {
-    const mg = new THREE.Group();
-    mg.name = 'fx_floor_heating_manifold';
-    mg.position.set(mm(mMount.xMm), 0.62, mm(mMount.yMm));
-    mg.rotation.y = mMount.rotationY;
-    fxMesh(mg, new THREE.BoxGeometry(0.36, 0.24, 0.036), acSplitBodyMat, 0, [0, 0, 0.018]);
-    const barGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.012, 0.008));
-    manifoldSupplyMat = fxBasicMat(0xff6b2b, 0.22);
-    manifoldReturnMat = fxBasicMat(0xf59e0b, 0.18);
-    fxMesh(mg, barGeo, manifoldSupplyMat, 0, [0, 0.042, 0.038], { untrackGeo: true });
-    fxMesh(mg, barGeo, manifoldReturnMat, 0, [0, -0.042, 0.038], { untrackGeo: true });
-    floorHeatingGroup.add(mg);
-    manifoldGroup = mg;
-    manifoldWallId = mMount.wallId;
-  }
-
-  // =========================================================================
-  // 15. 全屋柔和半透明空间 Wi-Fi 光域覆盖 + 克制 2 道柔波 + 真实硬件呼吸灯 (fx_wifi_coverage)
-  //     彻底淘汰交叉蜘蛛网细线：每节点仅渲染「1 层外轮廓裁剪柔边光域面 + 2 道平滑扩散柔波」；
-  //     全链路按 compiled.spec.walls 建筑外轮廓 + 房间楼板/吊顶真实 3D 射线裁剪（0 越界、0 穿地板、10/10 全覆盖）。
-  // =========================================================================
-  const wifiCoverageGroup = new THREE.Group();
-  wifiCoverageGroup.name = 'fx_wifi_coverage';
-  wifiCoverageGroup.visible = false;
-  const wifiHardwareLedGroup = new THREE.Group();
-  wifiHardwareLedGroup.name = 'fx_wifi_hardware_leds';
-  const wifiHardwareHaloGroup = new THREE.Group();
-  wifiHardwareHaloGroup.name = 'fx_wifi_hardware_halos';
-  wifiHardwareHaloGroup.visible = false;
-  const sharedWifiLedMats: [THREE.MeshBasicMaterial, THREE.MeshBasicMaterial] = [
-    fxBasicMat(0x38bdf8, 0.85),
-    fxBasicMat(0x38bdf8, 0.85),
-  ];
-  const sharedWifiHaloMats: [THREE.MeshBasicMaterial, THREE.MeshBasicMaterial] | null =
-    radialGlowTex
-      ? [
-          fxBasicMat(0x0ea5e9, 0, { map: radialGlowTex, side: THREE.DoubleSide }),
-          fxBasicMat(0x0ea5e9, 0, { map: radialGlowTex, side: THREE.DoubleSide }),
-        ]
-      : null;
-  const wifiRigs: WifiCoverageRig[] = [];
-  const wifiCoverageBuilders: Array<() => void> = [];
-  const wifiCoverageGeos: THREE.BufferGeometry[] = [];
-  const wifiCoverageMats: THREE.Material[] = [];
-  const trackWifiGeo = <T extends THREE.BufferGeometry>(geo: T): T => {
-    wifiCoverageGeos.push(geo);
-    return geo;
-  };
-  const trackWifiMat = <T extends THREE.Material>(mat: T): T => {
-    wifiCoverageMats.push(mat);
-    return mat;
-  };
-  let wifiCoverageBuilt = false;
-  let wifiVeilFieldTex: THREE.CanvasTexture | null = null;
-  let arcTipFadeTex: THREE.CanvasTexture | null = null;
-  const ensureWifiCoverageBuilt = () => {
-    if (wifiCoverageBuilt) return;
-    wifiCoverageBuilt = true;
-    wifiVeilFieldTex = createWifiVeilFieldTexture();
-    arcTipFadeTex = createArcTipFadeTexture();
-    for (const buildNodeCoverage of wifiCoverageBuilders) {
-      buildNodeCoverage();
-    }
-  };
-  const disposeWifiCoverage = () => {
-    if (!wifiCoverageBuilt) return;
-    wifiCoverageBuilt = false;
-    for (const wr of wifiRigs) {
-      wr.group.clear();
-      wr.waveArcs.length = 0;
-      wr.fieldMat = null;
-    }
-    wifiCoverageGroup.clear();
-    for (const g of wifiCoverageGeos) g.dispose();
-    wifiCoverageGeos.length = 0;
-    for (const m of wifiCoverageMats) m.dispose();
-    wifiCoverageMats.length = 0;
-    if (wifiVeilFieldTex) {
-      wifiVeilFieldTex.dispose();
-      wifiVeilFieldTex = null;
-    }
-    if (arcTipFadeTex) {
-      arcTipFadeTex.dispose();
-      arcTipFadeTex = null;
-    }
-  };
-
-  // 提取建筑外墙轮廓线段用于 3D Wi-Fi 真实射线裁剪（若无 exterior 墙则回退全墙集）
-  const exteriorWallSegmentsMm: ExteriorSeg2DMm[] = compiled.spec.walls
-    .filter((w) => w.type === 'exterior')
-    .map((w) => ({
-      ax: w.start[0],
-      ay: w.start[1],
-      bx: w.end[0],
-      by: w.end[1],
-    }));
-  const wifiBoundarySegmentsMm: ExteriorSeg2DMm[] =
-    exteriorWallSegmentsMm.length > 0
-      ? exteriorWallSegmentsMm
-      : compiled.spec.walls.map((w) => ({
-          ax: w.start[0],
-          ay: w.start[1],
-          bx: w.end[0],
-          by: w.end[1],
-        }));
-  const defaultCeilingHeightM = mm(compiled.standards.architecture.ceilingHeight);
-
-  // 真实设备本体极简呼吸指示灯与克制微光点缀
-  const ceilingLedRingGeo = trackGeo(new THREE.RingGeometry(0.085, 0.099, 16));
-  ceilingLedRingGeo.rotateX(Math.PI / 2);
-  const hardwareMicroHaloGeo = trackGeo(new THREE.PlaneGeometry(0.28, 0.28));
-  hardwareMicroHaloGeo.rotateX(-Math.PI / 2);
-  const panelMicroHaloGeo = trackGeo(new THREE.PlaneGeometry(0.22, 0.22));
-  const routerLedBarGeo = trackGeo(new THREE.BoxGeometry(0.19, 0.011, 0.01));
-  const routerAntTipGeo = trackGeo(new THREE.SphereGeometry(0.0105, 8, 6));
-  const panelLedBarGeo = trackGeo(new THREE.BoxGeometry(0.078, 0.009, 0.008));
-
-  for (const item of compiled.resolvedItems) {
-    const isWifi =
-      item.asset.id === 'wifi_ac_router' ||
-      item.asset.id === 'wifi_ceiling_ap' ||
-      item.asset.id === 'wifi_ap_panel' ||
-      Boolean(item.spec.params?.eeveeWifiSource);
-    if (!isWifi) continue;
-
-    const deviceKind: WifiCoverageRig['deviceKind'] =
-      item.asset.id === 'wifi_ac_router'
-        ? 'wifi_ac_router'
-        : item.asset.id === 'wifi_ceiling_ap'
-          ? 'wifi_ceiling_ap'
-          : 'wifi_ap_panel';
-
-    const originMm: Vec2Mm = [item.xMm, item.yMm];
-    const deviceWorldY = mm(item.elevationMm);
-    const wM = mm(item.size.width);
-    const dM = mm(item.size.depth);
-    const hM = mm(item.size.height);
-    const hostRoomSpec = item.spec.roomId ? roomMap.get(item.spec.roomId) : undefined;
-    const nodeFloorYM = mm(hostRoomSpec?.floorElevationMm ?? 0) + 0.055;
-    const nodeCeilYM = Math.max(nodeFloorYM + 1.2, defaultCeilingHeightM - 0.06);
-
-    const hwGroup = new THREE.Group();
-    hwGroup.position.set(mm(originMm[0]), deviceWorldY, mm(originMm[1]));
-    hwGroup.rotation.y = item.rotationRad;
-
-    const hwHaloGroup = new THREE.Group();
-    hwHaloGroup.position.set(mm(originMm[0]), deviceWorldY, mm(originMm[1]));
-    hwHaloGroup.rotation.y = item.rotationRad;
-
-    const wg = new THREE.Group();
-    wg.position.set(mm(originMm[0]), deviceWorldY, mm(originMm[1]));
-    wg.rotation.y = item.rotationRad;
-
-    const wifiPhaseIdx = wifiRigs.length % 2;
-    const hardwareLedMat = sharedWifiLedMats[wifiPhaseIdx];
-    const hardwareHaloMat = sharedWifiHaloMats ? sharedWifiHaloMats[wifiPhaseIdx] : null;
-    const waveArcs: WifiWaveArcSlot[] = [];
-
-    const customCoverageMm =
-      typeof item.spec.params?.eeveeCoverageRadiusMm === 'number' &&
-      item.spec.params.eeveeCoverageRadiusMm >= 800
-        ? item.spec.params.eeveeCoverageRadiusMm
-        : undefined;
-
-    const createWifiFieldMat = () =>
-      trackWifiMat(
-        new THREE.MeshBasicMaterial({
-          ...(wifiVeilFieldTex ? { map: wifiVeilFieldTex } : {}),
-          color: 0x38bdf8,
-          transparent: true,
-          opacity: 0.16,
-          blending: THREE.NormalBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        })
-      );
-
-    const wifiRig: WifiCoverageRig = {
-      group: wg,
-      deviceKind,
-      waveArcs,
-      fieldMat: null,
-      hardwareLedMat,
-      hardwareHaloMat: null,
-    };
-
-    const scheduleWifiCoverage = (cfg: {
-      emitterPos: [number, number, number];
-      emitOriginMm: Vec2Mm;
-      emitWorldYM: number;
-      fieldFloorOffsetM: number;
-      maxRadiusM: number;
-      minRadiusM: number;
-      fanHalfAngleRad: number | null;
-      ringThicknessM: number;
-      capDropM?: number;
-      useArcTipTex?: boolean;
-    }) => {
-      wifiCoverageBuilders.push(() => {
-        const fieldMat = createWifiFieldMat();
-        wifiRig.fieldMat = fieldMat;
-        wifiCoverageGroup.add(wg);
-        const emitterRoot = new THREE.Group();
-        emitterRoot.position.set(cfg.emitterPos[0], cfg.emitterPos[1], cfg.emitterPos[2]);
-        wg.add(emitterRoot);
-
-        const fieldGeo = trackWifiGeo(
-          buildClippedWifiCoverageFieldGeometry(
-            cfg.emitOriginMm, nodeFloorYM + cfg.fieldFloorOffsetM, cfg.emitWorldYM,
-            item.rotationRad, cfg.maxRadiusM, cfg.fanHalfAngleRad, nodeFloorYM, nodeCeilYM, wifiBoundarySegmentsMm
-          )
-        );
-        fxMesh(emitterRoot, fieldGeo, fieldMat, 6, undefined, { skipRaycast: true, untrackGeo: true });
-
-        const ringGeo = trackWifiGeo(
-          buildClippedWifiWaveGeometry(
-            cfg.fanHalfAngleRad, cfg.emitOriginMm, cfg.emitWorldYM, item.rotationRad,
-            cfg.maxRadiusM, nodeFloorYM, nodeCeilYM, wifiBoundarySegmentsMm, cfg.ringThicknessM
-          )
-        );
-        for (let i = 0; i < 2; i++) {
-          const mat = trackWifiMat(
-            new THREE.MeshBasicMaterial({
-              ...(cfg.useArcTipTex && arcTipFadeTex ? { map: arcTipFadeTex } : {}),
-              color: 0x38bdf8, transparent: true, opacity: 0, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide,
-            })
-          );
-          const mesh = fxMesh(emitterRoot, ringGeo, mat, 8, undefined, { skipRaycast: true, untrackGeo: true });
-          waveArcs.push({ node: mesh, materials: [mat], phaseOffset: i / 2, minRadiusM: cfg.minRadiusM, maxRadiusM: cfg.maxRadiusM, ...(cfg.capDropM !== undefined ? { capDropM: cfg.capDropM } : {}) });
-        }
-      });
-    };
-
-    if (deviceKind === 'wifi_ceiling_ap') {
-      const maxRadiusM = customCoverageMm ? THREE.MathUtils.clamp(customCoverageMm / 1000, 2.2, 6.2) : 3.6;
-      const emitY = -hM - 0.006;
-      fxMesh(hwGroup, ceilingLedRingGeo, hardwareLedMat, 9, [0, emitY + 0.002, 0], { skipRaycast: true, untrackGeo: true });
-      if (hardwareHaloMat) fxMesh(hwHaloGroup, hardwareMicroHaloGeo, hardwareHaloMat, 8, [0, emitY - 0.002, 0], { skipRaycast: true, untrackGeo: true });
-      scheduleWifiCoverage({ emitterPos: [0, emitY, 0], emitOriginMm: originMm, emitWorldYM: deviceWorldY + emitY, fieldFloorOffsetM: 0.02, maxRadiusM, minRadiusM: 0.28, fanHalfAngleRad: null, ringThicknessM: 0.024, capDropM: 1.02 });
-    } else if (deviceKind === 'wifi_ac_router') {
-      const maxRadiusM = customCoverageMm ? THREE.MathUtils.clamp(customCoverageMm / 1000, 2.1, 6.0) : 3.45;
-      const bodyH = hM * 0.44;
-      const bodyCenterY = -hM * 0.22;
-      const antCenterY = bodyCenterY + bodyH * 0.5 + hM * 0.34;
-      const antCenterZ = dM * 0.22;
-      const emitOriginMm: Vec2Mm = [originMm[0] + Math.sin(item.rotationRad) * antCenterZ * 1000, originMm[1] + Math.cos(item.rotationRad) * antCenterZ * 1000];
-      fxMesh(hwGroup, routerLedBarGeo, hardwareLedMat, 9, [0, bodyCenterY + bodyH * 0.14, dM + 0.004], { skipRaycast: true, untrackGeo: true });
-      for (const [ax, ay, az] of [[-wM * 0.39, bodyCenterY + bodyH * 0.5 + hM * 0.62, dM * 0.24], [-wM * 0.15, bodyCenterY + bodyH * 0.5 + hM * 0.54, dM * 0.2], [wM * 0.15, bodyCenterY + bodyH * 0.5 + hM * 0.54, dM * 0.2], [wM * 0.39, bodyCenterY + bodyH * 0.5 + hM * 0.62, dM * 0.24]] as Array<[number, number, number]>) {
-        fxMesh(hwGroup, routerAntTipGeo, hardwareLedMat, 9, [ax, ay + 0.004, az], { skipRaycast: true, untrackGeo: true });
-      }
-      if (hardwareHaloMat) fxMesh(hwHaloGroup, hardwareMicroHaloGeo, hardwareHaloMat, 8, [0, bodyCenterY - bodyH * 0.5, dM * 0.5], { skipRaycast: true, untrackGeo: true });
-      scheduleWifiCoverage({ emitterPos: [0, antCenterY, antCenterZ], emitOriginMm, emitWorldYM: deviceWorldY + antCenterY, fieldFloorOffsetM: 0.025, maxRadiusM, minRadiusM: 0.24, fanHalfAngleRad: null, ringThicknessM: 0.022 });
-    } else {
-      const maxRadiusM = customCoverageMm ? THREE.MathUtils.clamp(customCoverageMm / 1000, 1.8, 4.8) : 2.85;
-      const emitZ = dM + 0.008;
-      const emitOriginMm: Vec2Mm = [originMm[0] + Math.sin(item.rotationRad) * emitZ * 1000, originMm[1] + Math.cos(item.rotationRad) * emitZ * 1000];
-      fxMesh(hwGroup, panelLedBarGeo, hardwareLedMat, 9, [0, hM * 0.32, dM + 0.003], { skipRaycast: true, untrackGeo: true });
-      if (hardwareHaloMat) fxMesh(hwHaloGroup, panelMicroHaloGeo, hardwareHaloMat, 8, [0, 0, dM + 0.005], { skipRaycast: true, untrackGeo: true });
-      scheduleWifiCoverage({ emitterPos: [0, 0, emitZ], emitOriginMm, emitWorldYM: deviceWorldY, fieldFloorOffsetM: 0.015, maxRadiusM, minRadiusM: 0.2, fanHalfAngleRad: THREE.MathUtils.degToRad(70), ringThicknessM: 0.02, useArcTipTex: true });
-    }
-
-    wifiRig.hardwareHaloMat = hardwareHaloMat;
-    wifiHardwareLedGroup.add(hwGroup);
-    if (hwHaloGroup.children.length > 0) {
-      wifiHardwareHaloGroup.add(hwHaloGroup);
-    }
-    wifiRigs.push(wifiRig);
-  }
-  mergeGroupMeshesByMaterial(wifiHardwareLedGroup, {
-    disposeOriginals: false,
-    onCreatedGeometry: trackGeo,
+  const floorHeatingFx = createFloorHeatingFxSubsystem({
+    compiled,
+    roomMap,
+    floorPipeCoreTex,
+    verticalWispTex,
+    invisibleHitMat,
+    manifoldBodyMat: acSplitBodyMat,
+    findBestWallMount: findBestAcWallMount,
   });
-  mergeGroupMeshesByMaterial(wifiHardwareHaloGroup, {
-    disposeOriginals: false,
-    onCreatedGeometry: trackGeo,
+  root.add(floorHeatingFx.root);
+
+  // =========================================================================
+  // 15. 全屋建筑裁剪 Wi-Fi 空间覆盖子系统（收敛至 poweredEffectsWifiCoverage.ts）
+  // =========================================================================
+  const wifiCoverageFx = createWifiCoverageFxSubsystem({
+    compiled,
+    roomMap,
+    radialGlowTex,
   });
-  root.add(wifiHardwareLedGroup);
-  root.add(wifiHardwareHaloGroup);
-  root.add(wifiCoverageGroup);
+  root.add(wifiCoverageFx.hardwareLedGroup);
+  root.add(wifiCoverageFx.hardwareHaloGroup);
+  root.add(wifiCoverageFx.coverageGroup);
 
   // =========================================================================
   // 15.5 离家布防玄关/客厅安防极细雷达波纹层 (fx_security_radar，严格内切于室内房间，绝不越墙外溢)
@@ -3649,7 +2693,6 @@ export function createSmartEffectsController(
 
   const securityStaticBatch = createDynamicStaticBatch();
   const centralAcStaticBatch = createDynamicStaticBatch();
-  const thermostatStaticBatch = createDynamicStaticBatch();
   const curtainRodStaticBatch = createDynamicStaticBatch();
   const baseboardFullStaticBatch = createDynamicStaticBatch();
   const archStripsFullStaticBatch = createDynamicStaticBatch();
@@ -3660,21 +2703,12 @@ export function createSmartEffectsController(
     camPodAccentMat,
   ]);
   const centralAcStaticMats = new Set<THREE.Material>([acSoffitMat, acVentSlotMat]);
-  const thermostatStaticMats = new Set<THREE.Material>([thermostatFrameMat, thermostatBodyMat]);
 
   // =========================================================================
   // 状态更新辅助色对象（零每帧 GC 分配）
   // =========================================================================
   const tmpColorA = new THREE.Color();
   const tmpColorB = new THREE.Color();
-  const tvColorBlue = new THREE.Color(0xffb56b);
-  const tvColorIndigo = new THREE.Color(0x52a8d8);
-  const switchOnColor = new THREE.Color(0xf6d89c);
-  const switchOffColor = new THREE.Color(0xd4d0c8);
-  const washerCyanColor = new THREE.Color(0xdce2ea);
-  const washerVioletColor = new THREE.Color(0xedf0f4);
-  const toiletWarmColor = new THREE.Color(0xf7dfa8);
-  const toiletAquaColor = new THREE.Color(0xf0e4cf);
 
   // 预分配每帧复用集合与累加器（彻底消除热循环 GC 抖动）
   const shadowWinnerIds = new Set<string>();
@@ -3682,16 +2716,12 @@ export function createSmartEffectsController(
   const curtainStateByOpeningId = new Map<string, SmartHomeState['curtains'][number]>();
   const roomAcStateMap = new Map<string, SmartHomeState['acs'][number]>();
   const activeWallAcIds = new Set<string>();
-  const activeTvIds = new Set<string>();
   const seenCamIds = new Set<string>();
   const seenLockIds = new Set<string>();
   const seenContactIds = new Set<string>();
   const seenHazardIds = new Set<string>();
   const hazardsByRoom = new Map<string, HazardSensorState[]>();
-  const litRoomIds = new Set<string>();
   const stripStateById = new Map<string, SmartHomeState['lightStrips'][number]>();
-  const fhStateById = new Map<string, SmartHomeState['floorHeating'][number]>();
-  const applianceByItemId = new Map<string, SmartHomeState['appliances'][number]>();
   const roomLightStats = new Map<string, { count: number; sumB: number; sumK: number }>();
 
   let initialized = false;
@@ -4086,20 +3116,9 @@ export function createSmartEffectsController(
     }
 
     // -----------------------------------------------------------------------
-    // 8. 电视智慧屏环境影院光晕
+    // 8 & 10. 电视智慧屏环境影院光晕与住宅家电微件更新（收敛至 poweredEffectsModelSpecials.ts）
     // -----------------------------------------------------------------------
-    activeTvIds.clear();
-    for (const tv of state.tvs) {
-      const rig = tvRigsByItemId.get(tv.itemId);
-      if (!rig) continue;
-      activeTvIds.add(tv.itemId);
-      updateSingleTvRig(rig, tv.on, safeElapsed, lerpSmooth, isNight, isSunset, isCinema, cutWallIds, cutHeightMm);
-    }
-    for (const [itemId, rig] of tvRigsByItemId.entries()) {
-      if (!activeTvIds.has(itemId)) {
-        updateSingleTvRig(rig, false, safeElapsed, lerpSmooth, isNight, isSunset, isCinema, cutWallIds, cutHeightMm);
-      }
-    }
+    modelSpecialsFx.update(state, dtSec, safeElapsed, theme, cutWallIds, cutHeightMm, lerpFast, lerpSmooth, isFirstFrame);
 
     // -----------------------------------------------------------------------
     // 9. 智能安防全息态势层 (fx_security)
@@ -4214,80 +3233,8 @@ export function createSmartEffectsController(
       if (!seenCamIds.has(id)) rig.group.visible = false;
     }
 
-    // 9.15 全屋柔和半透明空间 Wi-Fi 光域覆盖 + 克制 2 道柔波 + 真实硬件呼吸指示灯更新
-    //      按需懒创建；关闭覆盖层时立即 dispose 全部 21 个网格的几何、材质与贴图，GPU 内存精确回落至冷启动基线
-    const showWifiField = wifiCoverageVisible && wifiRigs.length > 0;
-    if (showWifiField && !wifiCoverageBuilt) {
-      ensureWifiCoverageBuilt();
-    } else if (!showWifiField && wifiCoverageBuilt) {
-      disposeWifiCoverage();
-    }
-    wifiCoverageGroup.visible = showWifiField;
-    wifiHardwareLedGroup.visible = wifiRigs.length > 0;
-    wifiHardwareHaloGroup.visible = showWifiField && wifiRigs.length > 0;
-    if (wifiRigs.length > 0) {
-      const isWifiLightBg = isSunny || isMist;
-      const primaryHex = isWifiLightBg ? 0x0284c7 : 0x38bdf8;
-      const fieldHex = isWifiLightBg ? 0x0ea5e9 : 0x22d3ee;
-      const peakArcOpacity = isWifiLightBg ? 0.54 : 0.62;
-      const baseFieldOpacity = isWifiLightBg ? 0.15 : 0.2;
-
-      // 真实硬件本体呼吸灯（2 组错峰相位）常驻清晰点亮；外围微光晕仅在 Wi-Fi 覆盖开启时显示，OFF 态零隐形 Draw Call
-      for (let phaseIdx = 0; phaseIdx < 2; phaseIdx++) {
-        const ledPulse = 0.5 + 0.5 * Math.sin(safeElapsed * 2.5 + phaseIdx * 1.65);
-        const ledMat = sharedWifiLedMats[phaseIdx];
-        ledMat.color.setHex(showWifiField ? primaryHex : 0x38bdf8);
-        ledMat.opacity = showWifiField
-          ? 0.92 + 0.08 * ledPulse
-          : (isWifiLightBg ? 0.62 : 0.78) + 0.16 * ledPulse;
-        if (sharedWifiHaloMats && showWifiField) {
-          const haloMat = sharedWifiHaloMats[phaseIdx];
-          haloMat.color.setHex(fieldHex);
-          haloMat.opacity = (isWifiLightBg ? 0.11 : 0.15) + 0.04 * ledPulse;
-        }
-      }
-
-      for (let wIdx = 0; wIdx < wifiRigs.length; wIdx++) {
-        const wr = wifiRigs[wIdx];
-        if (!showWifiField) continue;
-
-        // 柔和半透明空间覆盖光域：缓慢呼吸脉动，保留底层家具与地面通透质感
-        if (wr.fieldMat) {
-          wr.fieldMat.color.setHex(fieldHex);
-          wr.fieldMat.opacity =
-            baseFieldOpacity * (0.88 + 0.12 * Math.sin(safeElapsed * 1.4 + wIdx * 0.9));
-        }
-
-        // 每节点仅 2 道平滑扩散柔波（零蜘蛛网、零外墙越界）
-        for (let aIdx = 0; aIdx < wr.waveArcs.length; aIdx++) {
-          const arc = wr.waveArcs[aIdx];
-          const cycle = (safeElapsed * 0.34 + arc.phaseOffset + wIdx * 0.17) % 1;
-          const env = Math.pow(Math.sin(cycle * Math.PI), 0.7) * (1 - 0.18 * cycle);
-          const arcOpacity = env * peakArcOpacity;
-
-          if (wr.deviceKind === 'wifi_ceiling_ap') {
-            const phi = THREE.MathUtils.lerp(0.16, 1.04, cycle);
-            const sinMax = Math.sin(1.04);
-            const r = THREE.MathUtils.lerp(arc.minRadiusM, arc.maxRadiusM, Math.sin(phi) / sinMax);
-            const drop = (arc.capDropM ?? 1.02) * ((1 - Math.cos(phi)) / (1 - Math.cos(1.04)));
-            arc.node.position.y = -drop;
-            arc.node.scale.set(r, 1, r);
-          } else if (wr.deviceKind === 'wifi_ac_router') {
-            const r = THREE.MathUtils.lerp(arc.minRadiusM, arc.maxRadiusM, cycle);
-            arc.node.scale.set(r, 1, r);
-          } else {
-            const r = THREE.MathUtils.lerp(arc.minRadiusM, arc.maxRadiusM, cycle);
-            arc.node.scale.setScalar(r);
-          }
-
-          for (let mi = 0; mi < arc.materials.length; mi++) {
-            const mat = arc.materials[mi];
-            mat.color.setHex(primaryHex);
-            mat.opacity = arcOpacity;
-          }
-        }
-      }
-    }
+    // 9.15 全屋空间 Wi-Fi 光域覆盖 + 硬件呼吸灯更新（收敛至 poweredEffectsWifiCoverage.ts）
+    wifiCoverageFx.update(safeElapsed, theme, wifiCoverageVisible);
 
     // 9.2–9.5 智能门锁 / 门窗磁 / 安防雷达 / 烟感水浸
     const isAwayArmed = security.armMode === 'away_armed';
@@ -4434,112 +3381,6 @@ export function createSmartEffectsController(
         securityStaticBatch, securityGroup, cutWallIds.size === 0 && secSig.length > 0, secSig,
         () => collectMeshesFromRoots([...lockRigs.values(), ...contactRigs.values(), ...hazardRigs.values()].map((r) => r.group), (m) => !Array.isArray(m.material) && securityStaticMats.has(m.material))
       );
-    }
-
-    // 10. 功能驱动智能家电与机电设备 3D 特效层 (fx_device_specials)
-    litRoomIds.clear();
-    for (const light of state.lights) if (light.on) litRoomIds.add(light.roomId);
-    applianceByItemId.clear();
-    if (state.appliances) for (const app of state.appliances) if (app.itemId) applianceByItemId.set(app.itemId, app);
-
-    for (const rig of deviceSpecialRigs) {
-      if ('bottomMm' in rig) {
-        const hidden = isWallCutHidden(rig.hostWallId, rig.bottomMm, cutWallIds, cutHeightMm);
-        rig.group.visible = !hidden;
-        if (hidden) continue;
-      }
-      if (rig.kind === 'fridge_double') {
-        const breath = 0.5 + 0.5 * Math.sin(safeElapsed * 1.9);
-        rig.seamMat.opacity = (isNight ? 0.4 : isDark ? 0.32 : 0.24) + 0.12 * breath;
-        rig.freshBarMat.opacity = (isNight ? 0.34 : isDark ? 0.26 : 0.2) + 0.1 * breath;
-        if (rig.floorGlowMesh && rig.floorGlowMat) rig.floorGlowMat.opacity = (isNight ? 0.1 : isDark ? 0.07 : 0.04) + 0.03 * breath;
-      } else if (rig.kind === 'washer_dryer') {
-        const isRunning = Boolean(applianceByItemId.get(rig.itemId)?.on), pulse = 0.5 + 0.5 * Math.sin(safeElapsed * 3.0 + rig.phaseOffset);
-        rig.haloMat.color.setHex(isRunning ? 0x38bdf8 : 0x64748b);
-        rig.haloMat.opacity = isRunning ? (isNight ? 0.72 : isDark ? 0.56 : 0.4) + 0.18 * pulse : isNight ? 0.2 : 0.12;
-        rig.arcMesh.visible = isRunning;
-        if (isRunning) {
-          rig.arcMesh.rotation.z = -safeElapsed * 3.4 - rig.phaseOffset;
-          rig.arcMat.color.copy(washerCyanColor).lerp(washerVioletColor, 0.35 + 0.45 * pulse);
-          rig.arcMat.opacity = (isNight ? 0.94 : isDark ? 0.82 : 0.68) + 0.06 * pulse;
-        }
-      } else if (rig.kind === 'air_purifier') {
-        const appState = applianceByItemId.get(rig.itemId), isRunning = appState ? appState.on : true, isBoost = appState?.mode === 'boost';
-        const pulse = 0.5 + 0.5 * Math.sin(safeElapsed * (isBoost ? 3.8 : 2.2) + rig.phaseOffset);
-        rig.aqiRingMat.color.setHex(isRunning ? (isBoost ? 0x38bdf8 : 0x10b981) : 0xf59e0b);
-        rig.aqiRingMat.opacity = isRunning ? (isNight ? 0.96 : 0.86) + 0.04 * pulse : (isNight ? 0.56 : 0.42) + 0.1 * pulse;
-        rig.oledDotMat.color.setHex(isRunning ? 0x34d399 : 0xfbbf24);
-        rig.oledDotMat.opacity = isRunning ? 0.9 + 0.1 * pulse : 0.52;
-        if (rig.topGlowMat) {
-          if (isRunning) rig.topGlowMat.color.setHex(isBoost ? 0x38bdf8 : 0x34d399);
-          rig.topGlowMat.opacity = isRunning ? (isNight ? 0.55 : isDark ? 0.4 : 0.28) + 0.12 * pulse : 0.04;
-        }
-        const speed = isBoost ? 0.88 : 0.58, streamBaseOp = isNight ? 0.68 : isDark ? 0.52 : 0.4;
-        for (const slot of rig.streams) {
-          slot.mesh.visible = isRunning;
-          if (!isRunning) { slot.material.opacity = 0; continue; }
-          const cycle = (safeElapsed * speed + slot.phaseOffset) % 1, fade = Math.sin(cycle * Math.PI);
-          const ang = slot.angleOffset + cycle * Math.PI * 1.45, r = rig.radiusM * (0.28 + 0.65 * cycle);
-          slot.mesh.position.set(Math.cos(ang) * r, rig.topY + 0.04 + cycle * 0.78, Math.sin(ang) * r);
-          slot.mesh.rotation.y = -ang; slot.mesh.scale.set(0.65 + 0.45 * fade, 0.95 + 0.55 * fade, 1);
-          slot.material.color.setHex(isBoost ? 0x7dd3fc : 0x6ee7b7); slot.material.opacity = streamBaseOp * fade;
-        }
-      } else if (rig.kind === 'range_hood') {
-        const isRunning = Boolean(applianceByItemId.get(rig.itemId)?.on), glowBreath = 0.88 + 0.12 * Math.sin(safeElapsed * 2.1);
-        rig.ledMat.opacity = isRunning ? (isNight ? 0.96 : isDark ? 0.88 : 0.76) * glowBreath : isNight ? 0.16 : 0.08;
-        rig.frontLipMat.opacity = isRunning ? (isNight ? 0.9 : isDark ? 0.76 : 0.64) * glowBreath : isNight ? 0.24 : 0.14;
-        if (rig.cooktopGlowMesh && rig.cooktopGlowMat) {
-          rig.cooktopGlowMesh.visible = isRunning;
-          rig.cooktopGlowMat.opacity = isRunning ? (isNight ? 0.56 : isDark ? 0.38 : 0.24) * glowBreath : 0;
-        }
-        const wispBaseOp = isNight ? 0.62 : isDark ? 0.46 : 0.34;
-        for (let wIdx = 0; wIdx < rig.wisps.length; wIdx++) {
-          const slot = rig.wisps[wIdx];
-          slot.mesh.visible = isRunning;
-          if (!isRunning) { slot.material.opacity = 0; continue; }
-          const cycle = (safeElapsed * 0.72 + slot.phaseOffset) % 1, fade = Math.sin(cycle * Math.PI);
-          slot.mesh.position.x = slot.baseX + Math.sin(safeElapsed * 2.8 + wIdx * 1.7) * 0.022;
-          slot.mesh.position.y = THREE.MathUtils.lerp(-rig.travelH + 0.08, -0.02, cycle);
-          slot.mesh.scale.set(1.18 - 0.48 * cycle, 0.88 + 0.42 * fade, 1);
-          slot.material.opacity = wispBaseOp * fade;
-        }
-      } else if (rig.kind === 'toilet_standard') {
-        const breath = 0.5 + 0.5 * Math.sin(safeElapsed * 1.8 + rig.phaseOffset);
-        if (rig.floorHaloMesh && rig.floorHaloMat) {
-          const roomLit = Boolean(rig.roomId && litRoomIds.has(rig.roomId));
-          rig.floorHaloMat.color.copy(toiletWarmColor).lerp(toiletAquaColor, isNight ? 0.18 : 0.45);
-          rig.floorHaloMat.opacity = (isNight ? (roomLit ? 0.34 : 0.44) : isSunset ? 0.22 : 0.11) + 0.06 * breath;
-        }
-        rig.seatDotMat.opacity = (isNight ? 0.88 : 0.68) + 0.12 * breath;
-      } else if (rig.kind === 'shower_set') {
-        const shimmer = 0.5 + 0.5 * Math.sin(safeElapsed * 3.4 + rig.phaseOffset);
-        rig.mistConeMat.opacity = (isNight ? 0.11 : isDark ? 0.09 : 0.08) + 0.04 * shimmer;
-        for (const ring of rig.shimmerRings) {
-          const cycle = (safeElapsed * 0.68 + rig.phaseOffset + ring.phaseOffset) % 1, rScale = THREE.MathUtils.lerp(0.76, 1.38, cycle);
-          ring.mesh.position.y = THREE.MathUtils.lerp(rig.discBottomY - 0.06, rig.discBottomY - rig.fallHeight + 0.08, cycle);
-          ring.mesh.scale.set(rScale, 1, rScale);
-          ring.material.opacity = Math.sin(cycle * Math.PI) * (isNight ? 0.12 : 0.09);
-        }
-        rig.valveRingMat.opacity = (isNight ? 0.65 : 0.5) + 0.12 * shimmer;
-      } else if (rig.kind === 'panel_box') {
-        for (let b = 0; b < rig.ledMats.length; b++) {
-          rig.ledMats[b].opacity = (isNight ? 0.58 : 0.44) + 0.38 * (0.5 + 0.5 * Math.sin(safeElapsed * (2.6 + b * 0.9) + rig.phaseOffset + b * 1.4));
-        }
-        const rc = (safeElapsed * 0.55 + rig.phaseOffset) % 1, rs = THREE.MathUtils.lerp(0.72, 1.95, rc);
-        rig.rippleMesh.scale.set(rs, rs, 1);
-        rig.rippleMat.opacity = Math.sin(rc * Math.PI) * (isNight ? 0.44 : isDark ? 0.34 : 0.24);
-      } else if (rig.kind === 'smart_screen') {
-        const isRoomLit = Boolean(rig.roomId && litRoomIds.has(rig.roomId)), breathe = 0.5 + 0.5 * Math.sin(safeElapsed * 2.1 + rig.phaseOffset);
-        rig.screenMat.color.setHex(isNight ? 0x38bdf8 : isRoomLit ? 0x0ea5e9 : 0x60a5fa);
-        rig.screenMat.opacity = (isNight ? 0.48 : isDark ? 0.36 : 0.28) + (isRoomLit ? 0.12 : 0.04) + 0.05 * breathe;
-        rig.accentMat.opacity = (isNight ? 0.88 : isDark ? 0.72 : 0.56) + 0.12 * breathe;
-      } else if (rig.kind === 'switch') {
-        const isRoomLit = Boolean(rig.roomId && litRoomIds.has(rig.roomId));
-        rig.currentOnLevel = THREE.MathUtils.lerp(rig.currentOnLevel, isRoomLit ? 1 : 0, lerpFast);
-        rig.currentColor.lerp(tmpColorA.copy(switchOffColor).lerp(switchOnColor, rig.currentOnLevel), lerpFast);
-        rig.ledMat.color.copy(rig.currentColor);
-        rig.ledMat.opacity = THREE.MathUtils.lerp(isNight ? 0.52 : 0.32, isNight ? 0.98 : isDark ? 0.86 : 0.74, rig.currentOnLevel);
-      }
     }
 
     // -----------------------------------------------------------------------
@@ -4869,147 +3710,9 @@ export function createSmartEffectsController(
     }
 
     // -----------------------------------------------------------------------
-    // 14. 全屋水地暖系统与 3D 盘管热力实时更新 (fx_floor_heating)
+    // 14. 全屋水地暖系统实时更新（收敛至 poweredEffectsFloorHeating.ts）
     // -----------------------------------------------------------------------
-    fhStateById.clear();
-    let anyFloorHeatingOn = false;
-    for (const fh of state.floorHeating) {
-      fhStateById.set(fh.id, fh);
-      if (fh.on) anyFloorHeatingOn = true;
-    }
-
-    const pipeXrayAll = Boolean(state.floorHeatingPipeVisible);
-    const coreThemeGain = isNight ? 0.96 : isSunset ? 0.88 : isMist ? 0.78 : 0.76;
-    const haloThemeGain = isNight ? 0.68 : isSunset ? 0.56 : isMist ? 0.44 : 0.42;
-    const washThemeGain = isNight ? 0.3 : isSunset ? 0.24 : isMist ? 0.17 : 0.15;
-    const wispThemeGain = isNight ? 0.28 : isSunset ? 0.2 : 0.14;
-    const thermalConvectionGain = isNight ? 0.78 : isSunset ? 0.62 : isMist ? 0.46 : 0.42;
-    const thermalDustGain = isNight ? 0.82 : isSunset ? 0.64 : isMist ? 0.48 : 0.44;
-
-    // 沿蛇形 PEX 盘管缓缓流动的暖橙红/琥珀热力脉冲波（黑夜/日间一眼直观且不过曝）
-    if (floorPipeCoreTex && anyFloorHeatingOn) {
-      floorPipeCoreTex.offset.x = -((safeElapsed * 0.22) % 1);
-    }
-
-    for (const rig of floorHeatingRigsByZoneId.values()) {
-      const zoneState = fhStateById.get(rig.zoneId);
-      const isOn = Boolean(zoneState?.on);
-      const tempFactor = zoneState
-        ? clamp((zoneState.targetTemp - 16) / 14, 0.25, 1)
-        : 0.55;
-
-      const targetHeat = isOn ? 0.58 + 0.42 * tempFactor : 0;
-      const targetXray = isOn || pipeXrayAll ? 1 : 0;
-      rig.currentHeatLevel = THREE.MathUtils.lerp(rig.currentHeatLevel, targetHeat, lerpSmooth);
-      rig.currentXrayLevel = THREE.MathUtils.lerp(rig.currentXrayLevel, targetXray, lerpSmooth);
-
-      // 温度越高色相越偏炽暖珊瑚橙红，低温保温偏温润琥珀金
-      tmpColorA.setHex(0xff9f45);
-      tmpColorB.setHex(0xff4d1a);
-      tmpColorA.lerp(tmpColorB, tempFactor);
-      rig.currentColor.lerp(tmpColorA, lerpSmooth);
-
-      // 14.1 埋地强暖感蛇形 PEX 盘管与底层热辐射
-      const showCoils = rig.currentHeatLevel > 0.01 || rig.currentXrayLevel > 0.02;
-      rig.coilGroup.visible = showCoils;
-      rig.coilHitMesh.visible = showCoils;
-
-      if (showCoils) {
-        const pulse = 0.92 + 0.08 * Math.sin(safeElapsed * 2.1 + rig.roomId.length * 0.7);
-        if (rig.currentHeatLevel > 0.02) {
-          // 采暖中：暖橙红/琥珀自发光盘管 + 饱满柔和地面热辐射层，不过曝发白
-          rig.coreRibbonMat.color.copy(rig.currentColor).lerp(tmpColorA.setHex(0xffd6a0), 0.22);
-          rig.coreRibbonMat.opacity = clamp(rig.currentHeatLevel * coreThemeGain * pulse, 0, 0.94);
-          rig.haloRibbonMat.color.copy(rig.currentColor).lerp(tmpColorA.setHex(0xffbe7a), 0.35);
-          rig.haloRibbonMat.opacity = clamp(rig.currentHeatLevel * haloThemeGain * pulse, 0, 0.66);
-        } else {
-          // 仅透视模式（未开启采暖）：温润暖铜琥珀埋地盘管清晰可见，不再发灰隐形
-          rig.coreRibbonMat.color.setHex(isNight ? 0xe0824a : 0xc86432);
-          rig.coreRibbonMat.opacity = rig.currentXrayLevel * (isNight ? 0.56 : 0.46);
-          rig.haloRibbonMat.color.setHex(0xff9850);
-          rig.haloRibbonMat.opacity = rig.currentXrayLevel * (isNight ? 0.22 : 0.16);
-        }
-
-        const washOp = rig.currentHeatLevel * washThemeGain * pulse;
-        rig.heatWashMesh.visible = washOp > 0.004;
-        rig.heatWashMat.color.copy(rig.currentColor);
-        rig.heatWashMat.opacity = washOp;
-
-        for (let i = 0; i < rig.wisps.length; i++) {
-          const w = rig.wisps[i];
-          if (rig.currentHeatLevel < 0.05) {
-            w.mesh.visible = false;
-            continue;
-          }
-          w.mesh.visible = true;
-          const cycle = (safeElapsed * 0.34 + w.phaseOffset) % 1;
-          const env = Math.sin(cycle * Math.PI);
-          w.mesh.position.set(
-            w.baseX + Math.sin(safeElapsed * 1.4 + i) * 0.035,
-            w.baseY + cycle * 0.34,
-            w.baseZ
-          );
-          w.material.color.copy(rig.currentColor);
-          w.material.opacity = rig.currentHeatLevel * wispThemeGain * env;
-        }
-
-        const thermalLevel = Math.max(rig.currentHeatLevel, rig.currentXrayLevel * 0.9);
-        const showThermal = thermalLevel > 0.03;
-        const syncThermal = (obj: THREE.Object3D | null, mat: THREE.ShaderMaterial | null, gain: number, maxOp: number) => {
-          if (!obj || !mat) return;
-          obj.visible = showThermal;
-          if (showThermal) {
-            mat.uniforms.uTime.value = safeElapsed;
-            mat.uniforms.uHaloColor.value.copy(rig.currentColor);
-            mat.uniforms.uOpacity.value = clamp(thermalLevel * gain * pulse, 0, maxOp);
-          }
-        };
-        syncThermal(rig.thermalWispsMesh, rig.thermalWispsMat, thermalConvectionGain, 0.84);
-        syncThermal(rig.thermalDustPoints, rig.thermalDustMat, thermalDustGain, 0.86);
-      } else {
-        if (rig.thermalWispsMesh) rig.thermalWispsMesh.visible = false;
-        if (rig.thermalDustPoints) rig.thermalDustPoints.visible = false;
-      }
-
-      // 14.2 墙面 86 型黑曜地暖温控面板（随墙体剖切自动隐显）
-      if (rig.thermostatGroup && rig.thermostatRingMat) {
-        const hideStat = isWallCutHidden(
-          rig.thermostatWallId,
-          rig.thermostatElevMm - 50,
-          cutWallIds,
-          cutHeightMm
-        );
-        rig.thermostatGroup.visible = !hideStat;
-        if (!hideStat) {
-          if (isOn) {
-            const breathe = 0.85 + 0.15 * Math.sin(safeElapsed * 3.0);
-            rig.thermostatRingMat.color.copy(rig.currentColor);
-            rig.thermostatRingMat.opacity = 0.92 * breathe;
-          } else {
-            rig.thermostatRingMat.color.setHex(0x64748b);
-            rig.thermostatRingMat.opacity = isNight ? 0.42 : 0.28;
-          }
-        }
-      }
-    }
-    syncDynamicStaticBatch(
-      thermostatStaticBatch, floorHeatingGroup, cutWallIds.size === 0 && floorHeatingRigsByZoneId.size >= 2, `fh_stats:${floorHeatingRigsByZoneId.size}`,
-      () => collectMeshesFromRoots(
-        Array.from(floorHeatingRigsByZoneId.values()).map((r) => r.thermostatGroup).filter((g): g is THREE.Group => Boolean(g)),
-        (m) => !Array.isArray(m.material) && thermostatStaticMats.has(m.material)
-      )
-    );
-
-    // 14.3 分集水器供回水微光指示
-    if (manifoldGroup && manifoldSupplyMat && manifoldReturnMat) {
-      const hideManifold = Boolean(manifoldWallId && cutWallIds.has(manifoldWallId));
-      manifoldGroup.visible = !hideManifold;
-      if (!hideManifold) {
-        const flowPulse = 0.84 + 0.16 * Math.sin(safeElapsed * 2.6);
-        manifoldSupplyMat.opacity = anyFloorHeatingOn ? 0.9 * flowPulse : 0.18;
-        manifoldReturnMat.opacity = anyFloorHeatingOn ? 0.72 * flowPulse : 0.14;
-      }
-    }
+    floorHeatingFx.update(state, safeElapsed, theme, cutWallIds, cutHeightMm, lerpSmooth);
   };
 
   function updateSingleAcRig(
@@ -5074,65 +3777,26 @@ export function createSmartEffectsController(
     }
   }
 
-  function updateSingleTvRig(
-    rig: TvRig,
-    on: boolean,
-    elapsed: number,
-    alpha: number,
-    isNight: boolean,
-    isSunset: boolean,
-    isCinema: boolean,
-    cutWallIds: Set<string>,
-    cutHeightMm: number
-  ): void {
-    const isHiddenByCut = isWallCutHidden(rig.hostWallId, rig.bottomMm, cutWallIds, cutHeightMm);
-    const targetPower = on && !isHiddenByCut ? 1 : 0;
-    rig.currentPower = THREE.MathUtils.lerp(rig.currentPower, targetPower, alpha);
-
-    if (rig.currentPower < 0.01 || isHiddenByCut) {
-      rig.screenMesh.visible = false;
-      rig.cinemaLight.intensity = 0;
-      if (rig.floorBounceMesh) rig.floorBounceMesh.visible = false;
-      return;
-    }
-
-    rig.screenMesh.visible = true;
-    const flicker = 0.92 + 0.05 * Math.sin(elapsed * 3.1) + 0.03 * Math.sin(elapsed * 6.4);
-    const colorMix = 0.5 + 0.5 * Math.sin(elapsed * 0.9);
-    rig.cinemaLight.color.copy(tvColorBlue).lerp(tvColorIndigo, colorMix);
-    rig.cinemaLight.intensity =
-      rig.currentPower * (isNight ? (isCinema ? 5.3 : 4.4) : isSunset ? 2.6 : 1.35) * flicker;
-
-    if (rig.floorBounceMesh && rig.floorBounceMat) {
-      rig.floorBounceMesh.visible = true;
-      rig.floorBounceMat.color.copy(rig.cinemaLight.color);
-      rig.floorBounceMat.opacity =
-        rig.currentPower * (isNight ? (isCinema ? 0.31 : 0.24) : isSunset ? 0.18 : 0.09) * flicker;
-    }
-
-    rig.screenMat.opacity = rig.currentPower * (isNight ? (isCinema ? 0.99 : 0.97) : 0.91);
-  }
-
   const dispose = (): void => {
-    isDisposed = true;
-    if (tvBlockbusterImg) { tvBlockbusterImg.onload = null; tvBlockbusterImg = null; }
     for (const rig of roomLightRigs) {
       if (rig.pointLight) { rig.pointLight.shadow.map?.dispose(); rig.pointLight.shadow.map = null; }
     }
+    modelSpecialsFx.dispose();
+    floorHeatingFx.dispose();
+    wifiCoverageFx.dispose();
     trackedGeos.forEach((g) => g.dispose());
     trackedMats.forEach((m) => m.dispose());
     trackedTexs.forEach((t) => t.dispose());
     trackedGeos.length = trackedMats.length = trackedTexs.length = 0;
-    [cameraRigs, lockRigs, contactRigs, hazardRigs, curtainRigByOpeningId, archStripRigs, noMainLightRigs, centralAcRigsByRoomId, splitFallbackAcRigsByRoomId, floorHeatingRigsByZoneId].forEach((m) => m.clear());
-    disposeWifiCoverage();
+    [cameraRigs, lockRigs, contactRigs, hazardRigs, curtainRigByOpeningId, archStripRigs, noMainLightRigs, centralAcRigsByRoomId, splitFallbackAcRigsByRoomId].forEach((m) => m.clear());
     (
       [
         [securityStaticBatch, securityGroup], [centralAcStaticBatch, acGroup],
-        [thermostatStaticBatch, floorHeatingGroup], [curtainRodStaticBatch, curtainsGroup],
+        [curtainRodStaticBatch, curtainsGroup],
         [baseboardFullStaticBatch, baseboardGroup], [archStripsFullStaticBatch, archStripsGroup],
       ] as const
     ).forEach(([b, grp]) => clearDynamicStaticBatch(b, grp));
-    wifiCoverageBuilders.length = wifiRigs.length = securityRadarRigs.length = deviceSpecialRigs.length = solarBeamRigs.length = 0;
+    securityRadarRigs.length = solarBeamRigs.length = 0;
     root.clear();
   };
 
@@ -5150,9 +3814,7 @@ export function createSmartEffectsController(
     if (noMainLightingGroup.visible) pushVisible(noMainLightRigs.values());
     pushVisible(centralAcRigsByRoomId.values());
     pushVisible(splitFallbackAcRigsByRoomId.values());
-    for (const rig of floorHeatingRigsByZoneId.values()) {
-      if (rig.coilGroup.visible || rig.thermostatGroup?.visible) out.push(rig.group);
-    }
+    out.push(...floorHeatingFx.getInteractivePickables());
     return out;
   };
 
@@ -5191,9 +3853,7 @@ export function createSmartEffectsController(
       return central?.group ?? split?.group ?? null;
     }
     if (kind === 'floor_heating') {
-      const rig = floorHeatingRigsByZoneId.get(entityId);
-      if (!rig) return null;
-      return rig.coilGroup.visible ? rig.coilGroup : rig.thermostatGroup ?? rig.group;
+      return floorHeatingFx.getDeviceObject(entityId);
     }
     return null;
   };
