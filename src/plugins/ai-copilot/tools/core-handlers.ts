@@ -3,15 +3,8 @@ import { randomBytes } from 'node:crypto'
 import { allStyles } from '@/documents/registry'
 import { relId } from '@/lib/access'
 import { getCatalog, getCompanyInfo, loadCatalog } from '@/lib/cached-data'
-import {
-  contractNumberPrefix,
-  DEFAULT_CONTRACT_TERMS,
-  DEFAULT_DURATION_DAYS,
-  DEFAULT_PAYMENTS,
-  DEFAULT_WARRANTY_MONTHS,
-  isContractStatus,
-  paymentPercentTotal,
-} from '@/lib/contracts'
+import { contractNumberPrefix, isContractStatus, paymentPercentTotal } from '@/lib/contracts'
+import { buildDefaultContractData } from '@/lib/services/contract-service'
 import { chargeAiCredits } from '@/lib/credit-charge'
 import { deviceTypeOf, isDeviceType } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
@@ -96,6 +89,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
       ...(status !== 'all' ? { where: { status: { equals: status } } } : {}),
       sort: '-updatedAt',
       limit: 30,
+      pagination: false,
       depth: 0,
       user: ctx.user,
       overrideAccess: false,
@@ -609,6 +603,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         collection: 'contracts',
         where: { project: { equals: ctx.projectId } },
         limit: 1,
+        pagination: false,
         depth: 0,
         user: ctx.user,
         overrideAccess: false,
@@ -618,9 +613,11 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
         where: { project: { equals: ctx.projectId } },
         sort: '-updatedAt',
         limit: 5,
+        pagination: false,
         depth: 0,
         user: ctx.user,
         overrideAccess: false,
+        select: { total: true },
       }),
       loadDocumentDefaults(ctx),
     ])
@@ -649,21 +646,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
           ...(ctx.mcp
             ? { number: contractNumberPrefix() + '-M' + randomBytes(10).toString('hex') }
             : {}),
-          project: project.id,
-          quote: quote.id,
-          status: 'draft',
-          amount: quote.total ?? 0,
-          customerName: project.customerName ?? null,
-          customerPhone: project.customerPhone ?? null,
-          address: [project.community, project.address].filter(Boolean).join(' ') || null,
-          durationDays: DEFAULT_DURATION_DAYS,
-          warrantyMonths: DEFAULT_WARRANTY_MONTHS,
-          payments: DEFAULT_PAYMENTS.map((p) => ({
-            name: p.name,
-            percent: p.percent,
-            received: false,
-          })),
-          terms: company.contractTerms?.trim() || DEFAULT_CONTRACT_TERMS,
+          ...buildDefaultContractData(project, quote, company.contractTerms),
         } as never,
         user: ctx.user,
         overrideAccess: false,

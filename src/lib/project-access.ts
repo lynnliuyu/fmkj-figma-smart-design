@@ -135,13 +135,6 @@ export function getProjectRole(
   return collab.role === 'edit' ? 'edit' : 'read'
 }
 
-export function canReadProject(
-  project: Pick<Project, 'owner'> & { collaborators?: CollaboratorItem[] | null },
-  userId: string | number | null | undefined,
-): boolean {
-  return getProjectRole(project, userId) !== null
-}
-
 export function canEditProject(
   project: Pick<Project, 'owner'> & { collaborators?: CollaboratorItem[] | null },
   userId: string | number | null | undefined,
@@ -155,10 +148,4 @@ export function canManageProject(
   userId: string | number | null | undefined,
 ): boolean {
   return getProjectRole(project, userId) === 'owner'
-}
-
-export function roleLabel(role: ProjectRole): string {
-  if (role === 'owner') return '项目管理员'
-  if (role === 'edit') return '可编辑'
-  return '仅查看'
 }

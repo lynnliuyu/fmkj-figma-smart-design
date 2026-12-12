@@ -1,5 +1,6 @@
 'use client'
 
+import { memo } from 'react'
 import { Keyboard } from 'lucide-react'
 
 import { Kbd } from '@astryxdesign/core/Kbd'
@@ -113,7 +114,7 @@ function KeyHint({ keys, extraKey }: { keys: string; extraKey?: string }) {
  * - 左侧：当前楼层、显示范围与点位数、比例标定状态；
  * - 右侧：高频快捷键位 `<kbd>` 提示（窄屏渐进隐藏不折行）+ 「全部快捷键」弹出速查。
  */
-export function PointMapStatusBar({
+export const PointMapStatusBar = memo(function PointMapStatusBar({
   sheetName,
   sheetIndex,
   totalSheets,
@@ -316,4 +317,4 @@ export function PointMapStatusBar({
       </div>
     </footer>
   )
-}
+})

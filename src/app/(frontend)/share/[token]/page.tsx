@@ -61,6 +61,7 @@ async function loadSharedShowcase(token: string) {
       collection: 'projects',
       where: { isDemoTemplate: { equals: true } },
       limit: 1,
+      pagination: false,
       depth: 0,
       overrideAccess: true,
     })
@@ -70,6 +71,7 @@ async function loadSharedShowcase(token: string) {
     const res = await payload.find({
       collection: 'projects',
       limit: 1000,
+      pagination: false,
       depth: 0,
       overrideAccess: true,
       select: { shareConfig: true } as never,
@@ -108,6 +110,7 @@ async function loadSharedShowcase(token: string) {
       where: { project: { equals: project.id } },
       sort: '-updatedAt',
       limit: 10,
+      pagination: false,
       depth: 0,
       overrideAccess: true,
     }),
@@ -165,8 +168,10 @@ async function loadSharedShowcase(token: string) {
           collection: 'media',
           where: { id: { in: imageIds } },
           limit: imageIds.length,
+          pagination: false,
           depth: 0,
           overrideAccess: true,
+          select: { url: true, filename: true },
         })
       : { docs: [] as Media[] }
     const imageUrl = new Map(media.docs.map((m) => [String(m.id), resolveMediaUrl(m)]))

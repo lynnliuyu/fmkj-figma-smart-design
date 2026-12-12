@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   AlertTriangle,
   Box as BoxIcon,
@@ -140,7 +141,7 @@ type Props = {
   save: (automatic?: boolean) => Promise<boolean>
 }
 
-export function PointMapToolbar({
+export const PointMapToolbar = memo(function PointMapToolbar({
   snap,
   activeSheet,
   sheetObjs,
@@ -912,4 +913,4 @@ export function PointMapToolbar({
       </header>
     </>
   )
-}
+})

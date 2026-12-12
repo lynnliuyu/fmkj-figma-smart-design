@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { CircleAlert, Info, RotateCcw, RotateCw, Trash2, X } from 'lucide-react'
 import { Button } from '@astryxdesign/core/Button'
 import { IconButton } from '@astryxdesign/core/IconButton'
@@ -109,7 +109,7 @@ type Props = {
   scope: PointScope
 }
 
-export function PointMapInspector({
+export const PointMapInspector = memo(function PointMapInspector({
   products,
   scopedPoints,
   productById,
@@ -628,4 +628,4 @@ export function PointMapInspector({
       </aside>
     </>
   )
-}
+})

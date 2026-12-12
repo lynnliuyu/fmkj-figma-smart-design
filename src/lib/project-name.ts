@@ -7,10 +7,6 @@ export const isDemoProjectName = (name: string) => name.startsWith(DEMO_PREFIX)
 export const projectDisplayName = (name: string) =>
   (isDemoProjectName(name) ? name.slice(DEMO_PREFIX.length) : name).trim()
 
-/** 项目头像首字：跳过括号、标点，英文转大写 */
-export const projectInitial = (name: string) =>
-  (projectDisplayName(name).match(/[\p{L}\p{N}]/u)?.[0] ?? '项').toUpperCase()
-
 /**
  * 项目内显示的报价名称：报价名常以项目名开头（如「XX 方案 报价（不含灯具）」），
  * 在已经显示项目名的地方去掉重复部分。去完为空时回落为「报价」。

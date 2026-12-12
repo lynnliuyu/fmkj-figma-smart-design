@@ -4,8 +4,8 @@ import { HoverPrefetchLink } from '@/components/hover-prefetch-link'
 import type { PickerTemplate } from '@/plugins/proposal/picker-data'
 import { cn } from '@/lib/utils'
 
-/** 轻量服务端色板组件：避免把 686 行客户端 template-picker 模块拖入模板中心首屏包体。 */
-function TemplateSwatches({ colors, className }: { colors: string[]; className?: string }) {
+/** 轻量服务端色板组件：避免把客户端 template-picker 模块拖入模板中心首屏包体。 */
+export function TemplateSwatches({ colors, className }: { colors: string[]; className?: string }) {
   const counts = new Map<string, number>()
   return (
     <span

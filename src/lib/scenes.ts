@@ -31,7 +31,23 @@ export async function loadScenes(payload: Payload, user: User | null): Promise<M
     where: { enabled: { equals: true } },
     sort: 'sortOrder',
     limit: 200,
+    pagination: false,
     depth: 1,
+    select: {
+      name: true,
+      summary: true,
+      headline: true,
+      subtitle: true,
+      tagline: true,
+      steps: true,
+      image: true,
+      scope: true,
+      chapter: true,
+      roomTypes: true,
+      requiredDevices: true,
+      anyDevices: true,
+    },
+    populate: { media: { url: true, alt: true } },
     ...access,
   })
   return res.docs.map((d) => {

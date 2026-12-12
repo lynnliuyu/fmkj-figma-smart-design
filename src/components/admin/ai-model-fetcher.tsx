@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 
 import { AI_PROVIDER_CHANNEL_LIST, DEFAULT_AI_MODELS } from '@/plugins/ai-copilot/templates'
 
@@ -23,21 +23,17 @@ type ExistingModel = {
 }
 
 const API = '/api/globals/ai-settings'
-const box: React.CSSProperties = {
-  border: '1px solid var(--theme-elevation-150)',
-  borderRadius: 8,
-  padding: 18,
-  margin: '12px 0 24px',
-  background: 'var(--theme-elevation-50)',
+const DEFAULT_TEST_MODELS: Record<string, string> = {
+  deepseek: 'deepseek-flash',
+  newapi: 'gemini-4-neon',
+  dashscope: 'qwen-plus',
+  ark: 'doubao-1-5-pro-32k-250115',
+  zhipu: 'glm-4-flash',
+  moonshot: 'kimi-k2-0711-preview',
+  siliconflow: 'deepseek-ai/DeepSeek-V3',
 }
-const sectionCard: React.CSSProperties = {
-  border: '1px solid var(--theme-elevation-150)',
-  borderRadius: 6,
-  padding: 14,
-  marginTop: 14,
-  background: 'var(--theme-elevation-0)',
-}
-const btn: React.CSSProperties = {
+
+const btn: CSSProperties = {
   padding: '6px 14px',
   borderRadius: 4,
   border: '1px solid var(--theme-elevation-250)',
@@ -45,12 +41,45 @@ const btn: React.CSSProperties = {
   cursor: 'pointer',
   fontSize: 13,
 }
-const primaryBtn: React.CSSProperties = {
-  ...btn,
-  background: 'var(--theme-elevation-800)',
-  color: 'var(--theme-elevation-0)',
-  borderColor: 'var(--theme-elevation-800)',
-  fontWeight: 500,
+const S = {
+  box: {
+    border: '1px solid var(--theme-elevation-150)',
+    borderRadius: 8,
+    padding: 18,
+    margin: '12px 0 24px',
+    background: 'var(--theme-elevation-50)',
+  } as CSSProperties,
+  card: {
+    border: '1px solid var(--theme-elevation-150)',
+    borderRadius: 6,
+    padding: 14,
+    marginTop: 14,
+    background: 'var(--theme-elevation-0)',
+  } as CSSProperties,
+  btn,
+  smBtn: { ...btn, padding: '3px 8px', fontSize: 12 } as CSSProperties,
+  primaryBtn: {
+    ...btn,
+    background: 'var(--theme-elevation-800)',
+    color: 'var(--theme-elevation-0)',
+    borderColor: 'var(--theme-elevation-800)',
+    fontWeight: 500,
+  } as CSSProperties,
+  title: { fontWeight: 600, fontSize: 13, marginBottom: 8 } as CSSProperties,
+  row: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } as CSSProperties,
+  between: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  } as CSSProperties,
+  mono: {
+    fontSize: 11,
+    color: 'var(--theme-elevation-500)',
+    fontFamily: 'monospace',
+  } as CSSProperties,
+  truncate: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as CSSProperties,
 }
 
 export function AiModelFetcher() {
@@ -86,58 +115,41 @@ export function AiModelFetcher() {
     refreshStatus()
   }, [refreshStatus])
 
-  const body = () =>
+  const channelBody = () =>
     channel.startsWith('custom:')
       ? { channelId: 'custom', customChannel: channel.slice(7) }
       : { channelId: channel }
 
-  const addPresets = async () => {
+  const postAction = async <T extends { ok?: boolean; error?: string }>(
+    subpath: string,
+    payload: unknown,
+    opts: {
+      requireOkField?: boolean
+      fallbackError: string
+      reloadMs?: number
+      onSuccess: (data: T) => string
+    },
+  ) => {
     setBusy(true)
     setMsg(null)
     try {
-      const r = await fetch(`${API}/presets`, {
+      const r = await fetch(`${API}/${subpath}`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify(payload),
       })
-      const d = (await r.json()) as { added?: number; skipped?: number; error?: string }
-      if (!r.ok || d.error) {
-        setMsg({ ok: false, text: d.error ?? '添加预设失败' })
+      const d = (await r.json()) as T
+      const failed = !r.ok || (opts.requireOkField ? !d.ok : Boolean(d.error))
+      if (failed) {
+        setMsg({ ok: false, text: d.error ?? opts.fallbackError })
         setBusy(false)
         return
       }
-      setMsg({
-        ok: true,
-        text: `已导入 ${d.added ?? 0} 个模型${d.skipped ? `（${d.skipped} 个已在列表中，自动跳过）` : ''}，正在刷新下方模型列表…`,
-      })
-      setTimeout(() => window.location.reload(), 700)
-    } catch {
-      setMsg({ ok: false, text: '网络错误' })
-      setBusy(false)
-    }
-  }
-
-  const probeChannel = async () => {
-    setBusy(true)
-    setMsg(null)
-    try {
-      const r = await fetch(`${API}/test`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...body(), testModel }),
-      })
-      const d = (await r.json()) as {
-        ok?: boolean
-        latencyMs?: number
-        reply?: string
-        error?: string
-      }
-      if (!r.ok || !d.ok) {
-        setMsg({ ok: false, text: d.error ?? '连通性测试未通过' })
-      } else {
-        setMsg({ ok: true, text: `连通性正常（耗时 ${d.latencyMs}ms，模型返回：${d.reply}）` })
+      setMsg({ ok: true, text: opts.onSuccess(d) })
+      if (opts.reloadMs) {
+        setTimeout(() => window.location.reload(), opts.reloadMs)
+        return
       }
     } catch {
       setMsg({ ok: false, text: '网络错误' })
@@ -145,31 +157,45 @@ export function AiModelFetcher() {
     setBusy(false)
   }
 
-  const load = async () => {
-    setBusy(true)
-    setMsg(null)
+  const addPresets = () =>
+    postAction<{ added?: number; skipped?: number; error?: string }>(
+      'presets',
+      {},
+      {
+        fallbackError: '添加预设失败',
+        reloadMs: 700,
+        onSuccess: (d) =>
+          `已导入 ${d.added ?? 0} 个模型${d.skipped ? `（${d.skipped} 个已在列表中，自动跳过）` : ''}，正在刷新下方模型列表…`,
+      },
+    )
+
+  const runProbe = (payload: Record<string, unknown>, namePrefix?: string) =>
+    postAction<{ ok?: boolean; latencyMs?: number; reply?: string; error?: string }>(
+      'test',
+      payload,
+      {
+        requireOkField: true,
+        fallbackError: namePrefix ? `「${namePrefix}」测试未通过：请求失败` : '连通性测试未通过',
+        onSuccess: (d) =>
+          namePrefix
+            ? `「${namePrefix}」连通正常（耗时 ${d.latencyMs}ms，返回：${d.reply}）`
+            : `连通性正常（耗时 ${d.latencyMs}ms，模型返回：${d.reply}）`,
+      },
+    )
+
+  const load = () => {
     setModels([])
     setPicked(new Set())
-    try {
-      const r = await fetch(`${API}/models`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body()),
-      })
-      const d = (await r.json()) as { models?: string[]; error?: string }
-      if (!r.ok || d.error) setMsg({ ok: false, text: d.error ?? '获取失败' })
-      else {
+    return postAction<{ models?: string[]; error?: string }>('models', channelBody(), {
+      fallbackError: '获取失败',
+      onSuccess: (d) => {
         setModels(d.models ?? [])
-        setMsg({ ok: true, text: `获取到 ${d.models?.length ?? 0} 个模型，勾选要启用的模型` })
-      }
-    } catch {
-      setMsg({ ok: false, text: '网络错误' })
-    }
-    setBusy(false)
+        return `获取到 ${d.models?.length ?? 0} 个模型，勾选要启用的模型`
+      },
+    })
   }
 
-  const add = async () => {
+  const add = () => {
     const list = [
       ...picked,
       ...manual
@@ -178,30 +204,29 @@ export function AiModelFetcher() {
         .filter(Boolean),
     ]
     if (!list.length) return setMsg({ ok: false, text: '请勾选或手动填写模型名' })
-    setBusy(true)
-    try {
-      const r = await fetch(`${API}/models/add`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...body(), models: list }),
-      })
-      const d = (await r.json()) as { added?: number; skipped?: number; error?: string }
-      if (!r.ok || d.error) {
-        setMsg({ ok: false, text: d.error ?? '添加失败' })
-        setBusy(false)
-        return
-      }
-      setMsg({
-        ok: true,
-        text: `已启用 ${d.added} 个模型${d.skipped ? `（${d.skipped} 个已存在，已跳过）` : ''}，正在刷新…`,
-      })
-      setTimeout(() => window.location.reload(), 800)
-    } catch {
-      setMsg({ ok: false, text: '网络错误' })
-      setBusy(false)
-    }
+    return postAction<{ added?: number; skipped?: number; error?: string }>(
+      'models/add',
+      { ...channelBody(), models: list },
+      {
+        fallbackError: '添加失败',
+        reloadMs: 800,
+        onSuccess: (d) =>
+          `已启用 ${d.added} 个模型${d.skipped ? `（${d.skipped} 个已存在，已跳过）` : ''}，正在刷新…`,
+      },
+    )
   }
+
+  const quickUpdateRow = (payload: {
+    index?: number
+    patch?: Record<string, unknown>
+    deleteIndex?: number
+  }) =>
+    postAction<{ ok?: boolean; error?: string }>('quick-update', payload, {
+      requireOkField: true,
+      fallbackError: '更新失败',
+      reloadMs: 500,
+      onSuccess: () => '已保存修改，正在同步刷新…',
+    })
 
   const shown = models.filter((m) => m.toLowerCase().includes(filter.toLowerCase()))
   const toggle = (m: string) =>
@@ -215,85 +240,13 @@ export function AiModelFetcher() {
   const isPresetAdded = (channelId: string, apiModel: string) =>
     existingModels.some((m) => m.channelId === channelId && m.apiModel === apiModel)
 
-  const quickUpdateRow = async (payload: {
-    index?: number
-    patch?: Record<string, unknown>
-    deleteIndex?: number
-  }) => {
-    setBusy(true)
-    setMsg(null)
-    try {
-      const r = await fetch(`${API}/quick-update`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      const d = (await r.json()) as { ok?: boolean; error?: string }
-      if (!r.ok || !d.ok) {
-        setMsg({ ok: false, text: d.error ?? '更新失败' })
-        setBusy(false)
-        return
-      }
-      setMsg({ ok: true, text: '已保存修改，正在同步刷新…' })
-      setTimeout(() => window.location.reload(), 500)
-    } catch {
-      setMsg({ ok: false, text: '网络错误' })
-      setBusy(false)
-    }
-  }
-
-  const testSpecificModel = async (m: ExistingModel) => {
-    setBusy(true)
-    setMsg(null)
-    try {
-      const r = await fetch(`${API}/test`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          channelId: m.channelId,
-          customChannel: m.customChannel,
-          testModel: m.apiModel,
-        }),
-      })
-      const d = (await r.json()) as {
-        ok?: boolean
-        latencyMs?: number
-        reply?: string
-        error?: string
-      }
-      if (!r.ok || !d.ok) {
-        setMsg({ ok: false, text: `「${m.name}」测试未通过：${d.error ?? '请求失败'}` })
-      } else {
-        setMsg({
-          ok: true,
-          text: `「${m.name}」连通正常（耗时 ${d.latencyMs}ms，返回：${d.reply}）`,
-        })
-      }
-    } catch {
-      setMsg({ ok: false, text: '网络错误' })
-    }
-    setBusy(false)
-  }
-
   return (
-    <div style={box}>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          gap: 12,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div>
-          <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>AI 模型配置</div>
-          <div style={{ fontSize: 12, color: 'var(--theme-elevation-500)' }}>
-            配置文本主力 DeepSeek 和视觉主力 Gemini 4
-            Neon。可从渠道拉取其他模型、测试连通性并调整计费。
-          </div>
+    <div style={S.box}>
+      <div>
+        <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>AI 模型配置</div>
+        <div style={{ fontSize: 12, color: 'var(--theme-elevation-500)' }}>
+          配置文本主力 DeepSeek 和视觉主力 Gemini 4
+          Neon。可从渠道拉取其他模型、测试连通性并调整计费。
         </div>
       </div>
 
@@ -312,10 +265,9 @@ export function AiModelFetcher() {
         </div>
       ) : null}
 
-      {/* 0. 当前已生效给客户使用的模型速览与快捷调级 */}
       {existingModels.length > 0 ? (
-        <div style={sectionCard}>
-          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
+        <div style={S.card}>
+          <div style={S.title}>
             当前开放给客户使用的 AI 模型（共 {existingModels.length} 个 ·
             可直接调整计费倍率或启停，详细字段可在页面最下方表单编辑）
           </div>
@@ -324,11 +276,7 @@ export function AiModelFetcher() {
               <div
                 key={`${m.channelId}:${m.apiModel}:${idx}`}
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 8,
+                  ...S.between,
                   padding: '8px 12px',
                   borderRadius: 6,
                   border: '1px solid var(--theme-elevation-150)',
@@ -337,15 +285,7 @@ export function AiModelFetcher() {
                   fontSize: 12,
                 }}
               >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                    minWidth: 220,
-                  }}
-                >
+                <div style={{ ...S.row, minWidth: 220 }}>
                   <span style={{ fontWeight: 600, fontSize: 13 }}>{m.name}</span>
                   <code
                     style={{
@@ -374,7 +314,7 @@ export function AiModelFetcher() {
                   ) : null}
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={S.row}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                     <span style={{ color: 'var(--theme-elevation-500)' }}>倍率:</span>
                     <select
@@ -383,7 +323,7 @@ export function AiModelFetcher() {
                       onChange={(e) =>
                         void quickUpdateRow({ index: idx, patch: { cost: Number(e.target.value) } })
                       }
-                      style={{ ...btn, padding: '3px 8px', fontSize: 12 }}
+                      style={S.smBtn}
                     >
                       <option value="1">1x 标准</option>
                       <option value="2">2x 高阶</option>
@@ -391,18 +331,16 @@ export function AiModelFetcher() {
                       <option value="5">5x 尊享</option>
                     </select>
                   </label>
-
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() =>
                       void quickUpdateRow({ index: idx, patch: { enabled: !m.enabled } })
                     }
-                    style={{ ...btn, padding: '3px 8px', fontSize: 12 }}
+                    style={S.smBtn}
                   >
                     {m.enabled ? '已启用（点此停用）' : '已停用（点此启用）'}
                   </button>
-
                   {!m.isDefault ? (
                     <button
                       type="button"
@@ -410,27 +348,34 @@ export function AiModelFetcher() {
                       onClick={() =>
                         void quickUpdateRow({ index: idx, patch: { isDefault: true } })
                       }
-                      style={{ ...btn, padding: '3px 8px', fontSize: 12 }}
+                      style={S.smBtn}
                     >
                       设为默认
                     </button>
                   ) : null}
-
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void testSpecificModel(m)}
-                    style={{ ...btn, padding: '3px 8px', fontSize: 12 }}
+                    onClick={() =>
+                      void runProbe(
+                        {
+                          channelId: m.channelId,
+                          customChannel: m.customChannel,
+                          testModel: m.apiModel,
+                        },
+                        m.name,
+                      )
+                    }
+                    style={S.smBtn}
                   >
                     测试连接
                   </button>
-
                   {existingModels.length > 1 ? (
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void quickUpdateRow({ deleteIndex: idx })}
-                      style={{ ...btn, padding: '3px 8px', fontSize: 12, color: '#dc2626' }}
+                      style={{ ...S.smBtn, color: '#dc2626' }}
                     >
                       移除
                     </button>
@@ -442,12 +387,9 @@ export function AiModelFetcher() {
         </div>
       ) : null}
 
-      {/* 1. 服务端渠道环境变量状态 */}
       {channelStatuses.length > 0 ? (
-        <div style={sectionCard}>
-          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
-            1. 渠道密钥（环境变量）就绪状态
-          </div>
+        <div style={S.card}>
+          <div style={S.title}>1. 渠道密钥（环境变量）就绪状态</div>
           <div
             style={{
               display: 'grid',
@@ -459,10 +401,8 @@ export function AiModelFetcher() {
               <div
                 key={ch.id}
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
+                  ...S.between,
+                  flexWrap: 'nowrap',
                   padding: '6px 10px',
                   borderRadius: 5,
                   border: '1px solid var(--theme-elevation-150)',
@@ -470,25 +410,8 @@ export function AiModelFetcher() {
                 }}
               >
                 <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontWeight: 500,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {ch.label}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 11,
-                      color: 'var(--theme-elevation-500)',
-                      fontFamily: 'monospace',
-                    }}
-                  >
-                    {ch.envKey}
-                  </div>
+                  <div style={{ fontWeight: 500, ...S.truncate }}>{ch.label}</div>
+                  <div style={S.mono}>{ch.envKey}</div>
                 </div>
                 <span
                   style={{
@@ -511,32 +434,20 @@ export function AiModelFetcher() {
         </div>
       ) : null}
 
-      {/* 文本与视觉主力配置 */}
-      <div style={sectionCard}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 8,
-            marginBottom: 10,
-          }}
-        >
+      <div style={S.card}>
+        <div style={{ ...S.between, marginBottom: 10 }}>
           <div style={{ fontWeight: 600, fontSize: 13 }}>文本与视觉主力</div>
           <button
             type="button"
-            style={btn}
+            style={S.btn}
             disabled={
-              busy ||
-              DEFAULT_AI_MODELS.every((model) => isPresetAdded(model.channelId, model.apiModel))
+              busy || DEFAULT_AI_MODELS.every((m) => isPresetAdded(m.channelId, m.apiModel))
             }
-            onClick={addPresets}
+            onClick={() => void addPresets()}
           >
             添加主力模型
           </button>
         </div>
-
         <div
           style={{
             display: 'grid',
@@ -545,11 +456,10 @@ export function AiModelFetcher() {
           }}
         >
           {DEFAULT_AI_MODELS.map((p) => {
-            const key = `${p.channelId}:${p.apiModel}`
             const added = isPresetAdded(p.channelId, p.apiModel)
             return (
               <div
-                key={key}
+                key={`${p.channelId}:${p.apiModel}`}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
@@ -562,25 +472,11 @@ export function AiModelFetcher() {
                 }}
               >
                 <div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 6,
-                    }}
-                  >
+                  <div style={{ ...S.between, gap: 6 }}>
                     <span style={{ fontWeight: 600, fontSize: 13 }}>{p.name}</span>
                     <span>{p.tag}</span>
                   </div>
-                  <div
-                    style={{
-                      fontSize: 11,
-                      color: 'var(--theme-elevation-500)',
-                      marginTop: 3,
-                      fontFamily: 'monospace',
-                    }}
-                  >
+                  <div style={{ ...S.mono, marginTop: 3 }}>
                     {p.provider} · {p.apiModel}
                   </div>
                   <div
@@ -594,42 +490,24 @@ export function AiModelFetcher() {
                     {p.description}
                   </div>
                 </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginTop: 4,
-                  }}
-                >
-                  {added ? <span style={{ fontSize: 11 }}>已在模型列表中</span> : null}
-                </div>
+                {added ? <span style={{ fontSize: 11, marginTop: 4 }}>已在模型列表中</span> : null}
               </div>
             )
           })}
         </div>
       </div>
 
-      {/* 3. 从渠道接口在线拉取模型 / 连通性测试 / 手动输入添加 */}
-      <div style={sectionCard}>
-        <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
-          3. 在线拉取渠道模型列表 / 测试连通性 / 手动添加
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div style={S.card}>
+        <div style={S.title}>3. 在线拉取渠道模型列表 / 测试连通性 / 手动添加</div>
+        <div style={S.row}>
           <select
             value={channel}
             onChange={(e) => {
               const v = e.target.value
               setChannel(v)
-              if (v === 'deepseek') setTestModel('deepseek-flash')
-              else if (v === 'newapi') setTestModel('gemini-4-neon')
-              else if (v === 'dashscope') setTestModel('qwen-plus')
-              else if (v === 'ark') setTestModel('doubao-1-5-pro-32k-250115')
-              else if (v === 'zhipu') setTestModel('glm-4-flash')
-              else if (v === 'moonshot') setTestModel('kimi-k2-0711-preview')
-              else if (v === 'siliconflow') setTestModel('deepseek-ai/DeepSeek-V3')
+              if (DEFAULT_TEST_MODELS[v]) setTestModel(DEFAULT_TEST_MODELS[v])
             }}
-            style={{ ...btn, minWidth: 240 }}
+            style={{ ...S.btn, minWidth: 240 }}
           >
             {AI_PROVIDER_CHANNEL_LIST.map((c) => (
               <option key={c.id} value={c.id}>
@@ -642,36 +520,41 @@ export function AiModelFetcher() {
               </option>
             ))}
           </select>
-          <button type="button" style={btn} disabled={busy} onClick={load}>
+          <button type="button" style={S.btn} disabled={busy} onClick={() => void load()}>
             {busy ? '处理中…' : '从接口拉取 /models 列表'}
           </button>
           <input
             placeholder="测试用模型名（如 deepseek-flash）"
             value={testModel}
             onChange={(e) => setTestModel(e.target.value)}
-            style={{ ...btn, width: 200, cursor: 'text', fontFamily: 'monospace', fontSize: 12 }}
+            style={{ ...S.btn, width: 200, cursor: 'text', fontFamily: 'monospace', fontSize: 12 }}
           />
-          <button type="button" style={btn} disabled={busy} onClick={probeChannel}>
+          <button
+            type="button"
+            style={S.btn}
+            disabled={busy}
+            onClick={() => void runProbe({ ...channelBody(), testModel })}
+          >
             测试渠道连通性
           </button>
         </div>
         {models.length ? (
           <>
-            <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }}>
+            <div style={{ ...S.row, marginTop: 12 }}>
               <input
                 placeholder="搜索拉取到的模型"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
-                style={{ ...btn, flex: 1, cursor: 'text' }}
+                style={{ ...S.btn, flex: 1, cursor: 'text' }}
               />
               <button
                 type="button"
-                style={btn}
+                style={S.btn}
                 onClick={() => setPicked(new Set([...picked, ...shown]))}
               >
                 全选
               </button>
-              <button type="button" style={btn} onClick={() => setPicked(new Set())}>
+              <button type="button" style={S.btn} onClick={() => setPicked(new Set())}>
                 清空
               </button>
             </div>
@@ -702,95 +585,23 @@ export function AiModelFetcher() {
                   }}
                 >
                   <input type="checkbox" checked={picked.has(m)} onChange={() => toggle(m)} />
-                  <span
-                    style={{
-                      fontFamily: 'monospace',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {m}
-                  </span>
+                  <span style={{ fontFamily: 'monospace', ...S.truncate }}>{m}</span>
                 </label>
               ))}
             </div>
           </>
         ) : null}
-        <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }}>
+        <div style={{ ...S.row, marginTop: 12 }}>
           <input
             placeholder="或手动填写模型名（如 qwen-vl-max, glm-4v-plus，多个用逗号分隔）"
             value={manual}
             onChange={(e) => setManual(e.target.value)}
-            style={{ ...btn, flex: 1, cursor: 'text' }}
+            style={{ ...S.btn, flex: 1, cursor: 'text' }}
           />
-          <button type="button" style={primaryBtn} disabled={busy} onClick={add}>
+          <button type="button" style={S.primaryBtn} disabled={busy} onClick={() => void add()}>
             启用所选{picked.size ? `（${picked.size}）` : ''}
           </button>
         </div>
-      </div>
-    </div>
-  )
-}
-
-/** 挂载在 /admin 首页顶部的快捷配置入口卡片，方便管理员一进后台就能直接点进「AI 设置」与「会员设置」 */
-export function AdminAiQuickBanner() {
-  return (
-    <div
-      style={{
-        border: '1px solid var(--theme-elevation-150)',
-        borderRadius: 8,
-        padding: '16px 20px',
-        marginBottom: 20,
-        background: 'var(--theme-elevation-50)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: 12,
-      }}
-    >
-      <div>
-        <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>AI 模型与积分配置</div>
-        <div style={{ fontSize: 12, color: 'var(--theme-elevation-500)' }}>
-          配置文本和视觉模型、调整计费，或管理积分兑换码。
-        </div>
-      </div>
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-        <a
-          href="/admin/globals/ai-settings"
-          style={{
-            ...primaryBtn,
-            textDecoration: 'none',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-          }}
-        >
-          配置 AI 模型与渠道 →
-        </a>
-        <a
-          href="/admin/globals/membership-settings"
-          style={{
-            ...btn,
-            textDecoration: 'none',
-            display: 'inline-flex',
-            alignItems: 'center',
-          }}
-        >
-          会员限制模式设置
-        </a>
-        <a
-          href="/admin/collections/redemption-codes"
-          style={{
-            ...btn,
-            textDecoration: 'none',
-            display: 'inline-flex',
-            alignItems: 'center',
-          }}
-        >
-          会员/积分兑换码
-        </a>
       </div>
     </div>
   )

@@ -9,6 +9,7 @@ import {
   polylineMidpoints,
 } from '../core/light-strip-path'
 import type { Vec } from '../core/types'
+import { LightStripGlowLayers } from '@/components/light-strip-svg-group'
 import {
   offsetPolyline,
   polylinePathD,
@@ -34,32 +35,26 @@ export const LightStripView = memo(function LightStripView({
 }) {
   if (pts.length < 2) return null
   const s = widthScale
-  const d = polylinePathD(pts)
-  const caps = stripEndcapSegments(pts, 4.6 * s)
 
   if (cad) {
+    const caps = stripEndcapSegments(pts, 4.6 * s)
     const gap = 2.1 * s
     const leftD = polylinePathD(offsetPolyline(pts, gap))
     const rightD = polylinePathD(offsetPolyline(pts, -gap))
     const ticks = stripCadHatchSegments(pts, gap, 13 * s)
     return (
       <g opacity={ghost ? 0.55 : undefined} pointerEvents="none" data-light-strip-style="cad">
-        <path
-          d={leftD}
-          fill="none"
-          stroke="#1f2937"
-          strokeWidth={1.25 * s}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path
-          d={rightD}
-          fill="none"
-          stroke="#1f2937"
-          strokeWidth={1.25 * s}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        {[leftD, rightD].map((pd, i) => (
+          <path
+            key={i}
+            d={pd}
+            fill="none"
+            stroke="#1f2937"
+            strokeWidth={1.25 * s}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ))}
         {caps.map((c, i) => (
           <line
             key={`cap-${i}`}
@@ -106,105 +101,15 @@ export const LightStripView = memo(function LightStripView({
 
   return (
     <g opacity={ghost ? 0.58 : undefined} pointerEvents="none" data-light-strip-style="glow">
-      {/* 柔和线性洗墙光晕：透明叠层不遮挡底图墙线 */}
-      <path
-        d={d}
-        fill="none"
-        stroke="#f59e0b"
-        strokeOpacity={0.18}
-        strokeWidth={11.5 * s}
-        strokeLinecap="round"
-        strokeLinejoin="round"
+      <LightStripGlowLayers
+        pts={pts}
+        widthScale={s}
+        lengthLabel={lengthLabel}
+        labelPoint={labelPoint}
+        labelFontSize={8.5}
+        labelOffset={6.5}
+        labelStrokeWidth={2.6}
       />
-      <path
-        d={d}
-        fill="none"
-        stroke="#fbbf24"
-        strokeOpacity={0.34}
-        strokeWidth={6.6 * s}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* 主发光灯槽外沿 + 高亮暖金灯芯 */}
-      <path
-        d={d}
-        fill="none"
-        stroke="#b45309"
-        strokeOpacity={0.92}
-        strokeWidth={3.6 * s}
-        strokeLinecap="butt"
-        strokeLinejoin="round"
-      />
-      <path
-        d={d}
-        fill="none"
-        stroke="#f59e0b"
-        strokeOpacity={0.96}
-        strokeWidth={2.5 * s}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d={d}
-        fill="none"
-        stroke="#fef9c3"
-        strokeOpacity={0.98}
-        strokeWidth={1.3 * s}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* L / U 型拐角微光节点 */}
-      {pts.slice(1, -1).map((pt, i) => (
-        <circle
-          key={`bend-${i}`}
-          cx={pt.x}
-          cy={pt.y}
-          r={2.1 * s}
-          fill="#fef08a"
-          stroke="#92400e"
-          strokeWidth={1.1 * s}
-        />
-      ))}
-      {/* 起止垂直封头 */}
-      {caps.map((c, i) => (
-        <g key={`cap-${i}`}>
-          <line
-            x1={c.x1}
-            y1={c.y1}
-            x2={c.x2}
-            y2={c.y2}
-            stroke="#ffffff"
-            strokeOpacity={0.9}
-            strokeWidth={3.4 * s}
-            strokeLinecap="round"
-          />
-          <line
-            x1={c.x1}
-            y1={c.y1}
-            x2={c.x2}
-            y2={c.y2}
-            stroke="#92400e"
-            strokeWidth={1.8 * s}
-            strokeLinecap="round"
-          />
-        </g>
-      ))}
-      {lengthLabel && labelPoint ? (
-        <text
-          x={labelPoint.x}
-          y={labelPoint.y - 6.5 * s}
-          textAnchor="middle"
-          fontSize={8.5 * s}
-          fontWeight={700}
-          fill="#92400e"
-          stroke="#ffffff"
-          strokeWidth={2.6 * s}
-          paintOrder="stroke"
-          strokeLinejoin="round"
-        >
-          {lengthLabel}
-        </text>
-      ) : null}
     </g>
   )
 })

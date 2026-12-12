@@ -2,10 +2,6 @@ import type { Vec } from '@/board/core/types'
 
 const fmt = (n: number) => String(Number(n.toFixed(2)))
 
-export function polylinePointsAttr(pts: readonly Vec[]): string {
-  return pts.map((p) => `${fmt(p.x)},${fmt(p.y)}`).join(' ')
-}
-
 export function polylinePathD(pts: readonly Vec[]): string {
   return pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${fmt(p.x)} ${fmt(p.y)}`).join(' ')
 }

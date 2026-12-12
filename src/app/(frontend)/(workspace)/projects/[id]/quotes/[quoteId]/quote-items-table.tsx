@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import Image from 'next/image'
 import { ArrowLeftRight, ImageIcon, RotateCcw, Trash2 } from 'lucide-react'
 
@@ -17,7 +17,7 @@ import {
   TableHeaderCell,
   TableRow,
 } from '@astryxdesign/core/Table'
-import { deviceTypeLabel } from '@/lib/device-types'
+import { DEVICE_TYPE_ORDER, deviceTypeLabel } from '@/lib/device-types'
 import {
   hasCatalogPositivePrice,
   isPositiveQuotePrice,
@@ -205,20 +205,184 @@ export function EditableNumber({
   )
 }
 
+/** 共享产品缩略图（桌面行 / 手机行 / 选品下拉统一复用） */
+export function LineThumb({
+  image,
+  deviceType,
+  className = 'size-10 rounded-md border bg-muted',
+  size = 40,
+}: {
+  image: string | null
+  deviceType: string | null
+  className?: string
+  size?: number
+}) {
+  return (
+    <span className={cn('flex shrink-0 items-center justify-center overflow-hidden', className)}>
+      {image ? (
+        <Image
+          src={image}
+          alt=""
+          width={size}
+          height={size}
+          className="size-full bg-white object-contain"
+        />
+      ) : deviceType ? (
+        <span className="size-5">
+          <DeviceSymbol type={deviceType} />
+        </span>
+      ) : (
+        <ImageIcon className="size-4 text-muted-foreground/50" />
+      )}
+    </span>
+  )
+}
+
+/** 改价后的目录原价提示与一键恢复（桌面行 / 手机行 / 按房间视图复用） */
+export function OriginPriceHint({
+  originPrice,
+  currentPrice,
+  readOnly,
+  onRestore,
+  className,
+}: {
+  originPrice: number | undefined
+  currentPrice: number
+  readOnly: boolean
+  onRestore: (price: number) => void
+  className?: string
+}) {
+  if (originPrice === undefined || Math.abs(originPrice - currentPrice) <= 0.001) return null
+  return (
+    <span
+      className={cn(
+        'flex items-center justify-end gap-1 text-xs text-warning tabular-nums',
+        className,
+      )}
+    >
+      <span>原价 {yuan(originPrice)}</span>
+      {!readOnly ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-auto shrink-0 p-0 text-xs whitespace-nowrap"
+          onClick={() => onRestore(originPrice)}
+          icon={<RotateCcw />}
+          label="恢复"
+        />
+      ) : null}
+    </span>
+  )
+}
+
+function LineMetaRow({
+  line,
+  readOnly,
+  onSwapLine,
+  className,
+}: {
+  line: QuoteEditorLine
+  readOnly: boolean
+  onSwapLine: (key: string) => void
+  className?: string
+}) {
+  const typeText =
+    line.deviceType && deviceTypeLabel(line.deviceType) !== line.name
+      ? deviceTypeLabel(line.deviceType)
+      : null
+  const meta = [typeText, line.sku, line.unit && `单位：${line.unit}`].filter(Boolean).join(' · ')
+  return (
+    <div
+      className={cn('mt-0.5 flex min-w-0 items-center text-xs text-muted-foreground', className)}
+    >
+      <span className="min-w-0 truncate">{meta}</span>
+      {!readOnly && line.deviceType ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-auto shrink-0 p-0 text-xs text-muted-foreground no-underline hover:text-primary hover:no-underline"
+          onClick={() => onSwapLine(line.key)}
+          icon={<ArrowLeftRight />}
+          label="更换型号"
+        />
+      ) : null}
+    </div>
+  )
+}
+
+export type PickerGroup = {
+  type: string
+  items: { product: ProductOption; search: string }[]
+}
+
+export type QuoteCatalogIndex = {
+  manualPriceIds: Set<string>
+  pendingCatalogIds: Set<string>
+  jdLinkedIds: Set<string>
+  pickerGroups: PickerGroup[]
+  catalogPriceOf: (productId: string | null) => number | undefined
+}
+
+/** 单次 O(P) 构建产品目录索引与按设备类型分组（替代原先多次 filter/map + O(D×P) 嵌套分组） */
+export function buildQuoteCatalogIndex(products: ProductOption[]): QuoteCatalogIndex {
+  const manualPriceIds = new Set<string>()
+  const pendingCatalogIds = new Set<string>()
+  const priceMap = new Map<string, number>()
+  const jdLinkedIds = new Set<string>()
+  const byType = new Map<string, { product: ProductOption; search: string }[]>()
+
+  for (const p of products) {
+    priceMap.set(p.id, p.price)
+    if (p.hasJdLink) jdLinkedIds.add(p.id)
+    const isManual = requiresManualQuotePrice(p)
+    if (isManual) manualPriceIds.add(p.id)
+    else if (!hasCatalogPositivePrice(p)) pendingCatalogIds.add(p.id)
+    if (p.status === 'active' || isManual) {
+      const typeKey = p.deviceType || ''
+      let bucket = byType.get(typeKey)
+      if (!bucket) {
+        bucket = []
+        byType.set(typeKey, bucket)
+      }
+      bucket.push({
+        product: p,
+        search:
+          `${p.name} ${p.shortName} ${p.sku} ${p.brand?.name ?? ''} ${deviceTypeLabel(p.deviceType)}`.toLowerCase(),
+      })
+    }
+  }
+
+  const pickerGroups: PickerGroup[] = []
+  for (const t of DEVICE_TYPE_ORDER) {
+    const items = byType.get(t)
+    if (items?.length) pickerGroups.push({ type: t, items })
+  }
+  const uncategorized = byType.get('')
+  if (uncategorized?.length) pickerGroups.push({ type: '', items: uncategorized })
+
+  // 产品库未定价（0 元）时没有可参照的原价，不提示「已改价」
+  const catalogPriceOf = (productId: string | null) => {
+    if (!productId || manualPriceIds.has(productId)) return undefined
+    const price = priceMap.get(productId)
+    return price && price > 0 ? price : undefined
+  }
+
+  return { manualPriceIds, pendingCatalogIds, jdLinkedIds, pickerGroups, catalogPriceOf }
+}
+
 /**
  * 整单汇总视图：移动端（< md）采用自适应卡片行，桌面端（>= md）采用固定列宽数据表，
  * 确保 1100px 等常见桌面宽度下「小计金额」列完整可见、零裁剪。
  */
-export function QuoteSummaryItemsView({
+export const QuoteSummaryItemsView = memo(function QuoteSummaryItemsView({
   pricedItems,
   filteredItems,
   productTotal,
   readOnly,
   activeSelectedKeys,
   allFilteredSelected,
-  manualPriceIds,
-  pendingCatalogIds,
-  catalogPriceOf,
+  catalog,
   onToggleSelectAll,
   onToggleSelectLine,
   onUpdateLine,
@@ -231,15 +395,14 @@ export function QuoteSummaryItemsView({
   readOnly: boolean
   activeSelectedKeys: Set<string>
   allFilteredSelected: boolean
-  manualPriceIds: Set<string>
-  pendingCatalogIds: Set<string>
-  catalogPriceOf: (productId: string | null) => number | undefined
+  catalog: QuoteCatalogIndex
   onToggleSelectAll: (checked: boolean) => void
   onToggleSelectLine: (key: string, checked: boolean) => void
   onUpdateLine: (key: string, patch: Partial<QuoteEditorLine>) => void
   onDeleteLine: (key: string) => void
   onSwapLine: (key: string) => void
 }) {
+  const { manualPriceIds, pendingCatalogIds, catalogPriceOf } = catalog
   const handlePriceBlur = (line: QuoteEditorLine, value: number) => {
     // 待查价目录商品若把已填单价清空/归零，失焦后退回「待定价」，绝不按 ¥0.00 计入报价；
     // 目录原本有正价的商品手工改 0 仍保留为真实 ¥0.00 赠品。
@@ -255,48 +418,15 @@ export function QuoteSummaryItemsView({
         {pricedItems.map((l) => (
           <div key={l.key} className="space-y-2.5 px-4 py-3">
             <div className="flex items-start gap-2.5">
-              <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
-                {l.image ? (
-                  <Image
-                    src={l.image}
-                    alt=""
-                    width={40}
-                    height={40}
-                    className="size-full bg-white object-contain"
-                  />
-                ) : l.deviceType ? (
-                  <span className="size-5">
-                    <DeviceSymbol type={l.deviceType} />
-                  </span>
-                ) : (
-                  <ImageIcon className="size-4 text-muted-foreground/50" />
-                )}
-              </span>
+              <LineThumb image={l.image} deviceType={l.deviceType} />
               <div className="min-w-0 flex-1">
                 <QuoteItemName item={l} className="text-sm font-medium leading-snug" />
-                <div className="mt-0.5 flex min-w-0 items-center gap-x-2.5 text-xs text-muted-foreground">
-                  <span className="min-w-0 truncate">
-                    {[
-                      l.deviceType && deviceTypeLabel(l.deviceType) !== l.name
-                        ? deviceTypeLabel(l.deviceType)
-                        : null,
-                      l.sku,
-                      l.unit && `单位：${l.unit}`,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                  {!readOnly && l.deviceType ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-auto shrink-0 p-0 text-xs text-muted-foreground no-underline hover:text-primary hover:no-underline"
-                      onClick={() => onSwapLine(l.key)}
-                      icon={<ArrowLeftRight />}
-                      label="更换型号"
-                    />
-                  ) : null}
-                </div>
+                <LineMetaRow
+                  line={l}
+                  readOnly={readOnly}
+                  onSwapLine={onSwapLine}
+                  className="gap-x-2.5"
+                />
               </div>
               {readOnly ? null : (
                 <IconButton
@@ -333,26 +463,13 @@ export function QuoteSummaryItemsView({
               </div>
               <div className="ml-auto text-sm font-semibold">{yuan(l.price * l.quantity)}</div>
             </div>
-            {(() => {
-              const originPrice = catalogPriceOf(l.product)
-              if (originPrice === undefined || Math.abs(originPrice - l.price) <= 0.001) return null
-              return (
-                <div className="flex items-center justify-end gap-1 pl-[calc(var(--spacing)*10+var(--spacing)*2.5)] text-xs text-warning tabular-nums">
-                  <span>原价 {yuan(originPrice)}</span>
-                  {!readOnly ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-auto p-0 text-xs"
-                      onClick={() => onUpdateLine(l.key, { price: originPrice })}
-                      icon={<RotateCcw />}
-                      label="恢复"
-                    />
-                  ) : null}
-                </div>
-              )
-            })()}
+            <OriginPriceHint
+              originPrice={catalogPriceOf(l.product)}
+              currentPrice={l.price}
+              readOnly={readOnly}
+              onRestore={(price) => onUpdateLine(l.key, { price })}
+              className="pl-[calc(var(--spacing)*10+var(--spacing)*2.5)]"
+            />
           </div>
         ))}
         <div className="flex items-center justify-between bg-muted/40 px-4 py-3 text-sm">
@@ -431,48 +548,19 @@ export function QuoteSummaryItemsView({
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-background">
-                        {l.image ? (
-                          <Image
-                            src={l.image}
-                            alt=""
-                            width={40}
-                            height={40}
-                            className="size-full bg-white object-contain"
-                          />
-                        ) : l.deviceType ? (
-                          <span className="size-5">
-                            <DeviceSymbol type={l.deviceType} />
-                          </span>
-                        ) : (
-                          <ImageIcon className="size-4 text-muted-foreground/50" />
-                        )}
-                      </span>
+                      <LineThumb
+                        image={l.image}
+                        deviceType={l.deviceType}
+                        className="size-10 rounded-lg border border-border bg-background"
+                      />
                       <div className="min-w-0 flex-1">
                         <QuoteItemName item={l} className="font-medium" />
-                        <div className="mt-0.5 flex min-w-0 items-center gap-x-2 text-xs text-muted-foreground">
-                          <span className="min-w-0 truncate">
-                            {[
-                              l.deviceType && deviceTypeLabel(l.deviceType) !== l.name
-                                ? deviceTypeLabel(l.deviceType)
-                                : null,
-                              l.sku,
-                              l.unit && `单位：${l.unit}`,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </span>
-                          {!readOnly && l.deviceType ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-auto shrink-0 p-0 text-xs text-muted-foreground no-underline hover:text-primary hover:no-underline"
-                              onClick={() => onSwapLine(l.key)}
-                              icon={<ArrowLeftRight />}
-                              label="更换型号"
-                            />
-                          ) : null}
-                        </div>
+                        <LineMetaRow
+                          line={l}
+                          readOnly={readOnly}
+                          onSwapLine={onSwapLine}
+                          className="gap-x-2"
+                        />
                       </div>
                     </div>
                   </TableCell>
@@ -487,27 +575,13 @@ export function QuoteSummaryItemsView({
                         onChange={(n) => onUpdateLine(l.key, { price: n })}
                         onBlurValue={(n) => handlePriceBlur(l, n)}
                       />
-                      {(() => {
-                        const originPrice = catalogPriceOf(l.product)
-                        if (originPrice === undefined || Math.abs(originPrice - l.price) <= 0.001)
-                          return null
-                        return (
-                          <span className="flex flex-wrap items-center justify-end gap-x-1 gap-y-0.5 text-xs whitespace-nowrap text-warning tabular-nums">
-                            <span>原价 {yuan(originPrice)}</span>
-                            {!readOnly ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-auto shrink-0 p-0 text-xs whitespace-nowrap"
-                                onClick={() => onUpdateLine(l.key, { price: originPrice })}
-                                icon={<RotateCcw />}
-                                label="恢复"
-                              />
-                            ) : null}
-                          </span>
-                        )
-                      })()}
+                      <OriginPriceHint
+                        originPrice={catalogPriceOf(l.product)}
+                        currentPrice={l.price}
+                        readOnly={readOnly}
+                        onRestore={(price) => onUpdateLine(l.key, { price })}
+                        className="flex-wrap gap-x-1 gap-y-0.5 whitespace-nowrap"
+                      />
                     </div>
                   </TableCell>
                   <TableCell className="max-w-none px-2 text-right">
@@ -563,4 +637,4 @@ export function QuoteSummaryItemsView({
       </div>
     </>
   )
-}
+})

@@ -14,32 +14,17 @@ import {
   type StoredScene,
 } from '@/lib/point-scene'
 import { SHEET } from '@/lib/sheet-spec'
-import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import {
   ALLOWED_ROOM_TYPES,
-  resolveTwin3dFurnitureAssetId,
-  resolveTwin3dOpeningType,
-  resolveTwin3dWallType,
   SUPPORTED_TWIN3D_FURNITURE_ASSET_IDS,
   TWIN3D_BED_ASSET_IDS,
   TWIN3D_GLB_ALL_IDS,
   TWIN3D_GLB_FURNISHING_IDS,
   TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS,
 } from '@/lib/twin3d-assets'
-import { furnishEmptyTwin3dRooms, pointInTwin3dPolygon } from '@/lib/twin3d-furnishing-fallback'
-import {
-  hasForbiddenShellCommerceData,
-  normalizeTwin3dShell,
-  type Twin3dBackdrop2d,
-  type Twin3dFurnitureSpec,
-  type Twin3dOpeningSpec,
-  type Twin3dPlacementSpec,
-  type Twin3dRoomSpec,
-  type Twin3dShell,
-  type Twin3dVec2Mm,
-  type Twin3dWallSpec,
-} from '@/lib/twin3d-payload'
-import { extractJson } from '@/lib/vision-json'
+import type { Twin3dRoomSpec } from '@/lib/twin3d-payload'
+
+export { parseAndAlignTwin3dVisionResult } from '@/lib/twin3d-vision-parse'
 
 export class Twin3dGenerateError extends Error {
   constructor(
@@ -91,7 +76,18 @@ export type InspectedFloorplan = {
   areaNames: string[]
 }
 
-const clamp01 = (n: number) => Math.max(0, Math.min(1, n))
+export const clamp01 = (n: number) => Math.max(0, Math.min(1, n))
+
+export const WET_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['bathroom', 'kitchen', 'laundry'])
+
+const DIRECT_INFERRED_TYPES = new Set([
+  'garage',
+  'terrace',
+  'porch',
+  'laundry',
+  'utility',
+  'closet',
+])
 
 /** Maps Eevee area types or alternative vision room type labels to Twin3D `RoomType`. */
 export function mapEeveeAreaTypeToTwinRoomType(
@@ -102,15 +98,7 @@ export function mapEeveeAreaTypeToTwinRoomType(
   const hint = `${lower} ${roomName}`.trim()
   if (/living.*dining|客餐|кухн\p{L}*[-\s–]+гостин/iu.test(hint)) return 'living_dining'
   const inferred = inferAreaType(hint)
-  if (
-    inferred === 'garage' ||
-    inferred === 'terrace' ||
-    inferred === 'porch' ||
-    inferred === 'laundry' ||
-    inferred === 'utility' ||
-    inferred === 'closet'
-  )
-    return inferred
+  if (DIRECT_INFERRED_TYPES.has(inferred)) return inferred as Twin3dRoomSpec['type']
   if (lower === 'bedroom' || inferred === 'bedroom') {
     if (/主卧|套房|\bmaster\b|(?:главн|хозяйск)\p{L}*\s+спальн/iu.test(hint)) {
       return 'master_bedroom'
@@ -142,12 +130,15 @@ export function mapEeveeAreaTypeToTwinRoomType(
   return 'living'
 }
 
-const WET_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['bathroom', 'kitchen', 'laundry'])
+const trimStr = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
 /** Inspects `Projects.pointMap` for an uploaded floorplan sheet, normalized areas, and points. */
-export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
+export function inspectProjectFloorplan(
+  pointMap: unknown,
+  preNorm?: ReturnType<typeof normalizeScene>,
+): InspectedFloorplan {
   const rawScene = pointMap as Partial<StoredScene> | null | undefined
-  if (!rawScene || typeof rawScene !== 'object') {
+  if (!preNorm && (!rawScene || typeof rawScene !== 'object')) {
     return {
       hasSheet: false,
       isStandardized: false,
@@ -159,7 +150,7 @@ export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
     }
   }
 
-  const scene = normalizeScene(rawScene)
+  const scene = preNorm ?? normalizeScene(rawScene)
   const sheets = sceneSheets(scene.elements, scene.files)
   const areas = sceneAreas(scene.elements, sheets)
   const points = scenePoints(scene.elements, sheets, areas)
@@ -186,23 +177,12 @@ export function inspectProjectFloorplan(pointMap: unknown): InspectedFloorplan {
   const sheetW = candidate.width > 0 ? candidate.width : SHEET.width
   const sheetH = candidate.height > 0 ? candidate.height : SHEET.height
   const rawEl = scene.elements.find((e) => e.id === candidate.elementId)
-  const rawMediaId = rawEl?.customData?.mediaId
-  const mediaId = typeof rawMediaId === 'string' && rawMediaId.trim() ? rawMediaId.trim() : null
-  const rawStandardizedFileId = rawEl?.customData?.standardizedFileId
-  const standardizedFileId =
-    typeof rawStandardizedFileId === 'string' && rawStandardizedFileId.trim()
-      ? rawStandardizedFileId.trim()
-      : null
-  const standardizedFileUrl =
-    standardizedFileId &&
-    typeof scene.files?.[standardizedFileId]?.dataURL === 'string' &&
-    scene.files[standardizedFileId]!.dataURL.trim()
-      ? scene.files[standardizedFileId]!.dataURL.trim()
-      : null
-  const backdrop = readSheetBackdropMeta(rawEl?.customData, {
-    url: candidate.url,
-    mediaId,
-  })
+  const mediaId = trimStr(rawEl?.customData?.mediaId)
+  const standardizedFileId = trimStr(rawEl?.customData?.standardizedFileId)
+  const standardizedFileUrl = standardizedFileId
+    ? trimStr(scene.files?.[standardizedFileId]?.dataURL)
+    : null
+  const backdrop = readSheetBackdropMeta(rawEl?.customData, { url: candidate.url, mediaId })
   const standardizedImageUrl = backdrop.standardizedImageUrl ?? standardizedFileUrl
   const standardized = isSheetBackdropStandardized({ standardizedImageUrl }, standardizedFileId)
   const activeImageUrl =
@@ -369,719 +349,4 @@ export function buildTwin3dVisionPrompt(opts: {
     `唯一允许的返回 JSON 结构示例（请保持同样精简的 camelCase 格式）：${COMPACT_SCHEMA_EXAMPLE}`,
   )
   return lines.join('\n')
-}
-
-function finiteNum(v: unknown): number | null {
-  return typeof v === 'number' && Number.isFinite(v) ? v : null
-}
-
-function parsePoint2Raw(raw: unknown): [number, number] | null {
-  if (!Array.isArray(raw) || raw.length < 2) return null
-  const x = finiteNum(raw[0])
-  const y = finiteNum(raw[1])
-  if (x === null || y === null) return null
-  return [x, y]
-}
-
-function parsePoint2Mm(raw: unknown, unitScale = 1): Twin3dVec2Mm | null {
-  const pt = parsePoint2Raw(raw)
-  if (!pt) return null
-  return [Math.round(pt[0] * unitScale), Math.round(pt[1] * unitScale)]
-}
-
-function scaleDim(val: number | null, unitScale: number): number | null {
-  return val === null ? null : val * unitScale
-}
-
-type WallMeasure = {
-  wall: Twin3dWallSpec
-  length: number
-}
-
-function detectUnitScale(raw: Record<string, unknown>, rawWalls: unknown[]): number {
-  const meta =
-    raw.metadata && typeof raw.metadata === 'object' && !Array.isArray(raw.metadata)
-      ? (raw.metadata as Record<string, unknown>)
-      : null
-  const metaUnit =
-    typeof meta?.unit === 'string'
-      ? meta.unit.trim().toLowerCase()
-      : typeof raw.unit === 'string'
-        ? raw.unit.trim().toLowerCase()
-        : ''
-
-  let minX = Infinity
-  let maxX = -Infinity
-  let minY = Infinity
-  let maxY = -Infinity
-  for (const item of rawWalls) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-    const w = item as Record<string, unknown>
-    for (const rawPt of [w.start, w.end]) {
-      const pt = parsePoint2Raw(rawPt)
-      if (!pt) continue
-      minX = Math.min(minX, pt[0])
-      maxX = Math.max(maxX, pt[0])
-      minY = Math.min(minY, pt[1])
-      maxY = Math.max(maxY, pt[1])
-    }
-  }
-  const maxSpan = Number.isFinite(minX) ? Math.max(maxX - minX, maxY - minY) : 0
-
-  if ((metaUnit === 'm' || metaUnit === 'meter' || metaUnit === 'meters') && maxSpan < 200) {
-    return 1000
-  }
-  if (
-    (metaUnit === 'cm' || metaUnit === 'centimeter' || metaUnit === 'centimeters') &&
-    maxSpan < 15_000
-  ) {
-    return 10
-  }
-  if (metaUnit !== 'mm') {
-    if (maxSpan >= 1.5 && maxSpan < 120) return 1000
-    if (!metaUnit && maxSpan >= 300 && maxSpan < 1200) return 10
-  }
-  return 1
-}
-
-function resolveRoomRef(
-  rawRoomId: unknown,
-  roomIdRemap: Map<string, string>,
-  roomIds: Set<string>,
-) {
-  if (typeof rawRoomId !== 'string' || !rawRoomId.trim()) return undefined
-  const mapped = roomIdRemap.get(rawRoomId.trim()) ?? rawRoomId.trim()
-  return roomIds.has(mapped) ? mapped : undefined
-}
-
-function sanitizePlacement(
-  rawEntry: Record<string, unknown>,
-  unitScale: number,
-  shiftX: number,
-  shiftY: number,
-  wallIds: Set<string>,
-  openingIds: Set<string>,
-  roomIds: Set<string>,
-  roomIdRemap: Map<string, string>,
-): Twin3dPlacementSpec | null {
-  const raw = rawEntry.placement
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    const pos = parsePoint2Mm(rawEntry.position, unitScale)
-    if (!pos) return null
-    const rotationDeg = finiteNum(rawEntry.rotationDeg ?? rawEntry.rotation_deg)
-    const elevation = scaleDim(finiteNum(rawEntry.elevation), unitScale)
-    return {
-      mode: 'world',
-      position: [pos[0] + shiftX, pos[1] + shiftY],
-      ...(rotationDeg !== null ? { rotationDeg: Math.round(rotationDeg) } : {}),
-      ...(elevation !== null ? { elevation: Math.round(elevation) } : {}),
-    }
-  }
-
-  const r = raw as Record<string, unknown>
-  if (r.mode === 'wall_attach') {
-    const wallId = String(r.wallId ?? r.wall_id ?? '').trim()
-    if (!wallId || !wallIds.has(wallId)) return null
-    const roomId = resolveRoomRef(r.roomId ?? r.room_id, roomIdRemap, roomIds)
-    const rawOpeningId = String(r.openingId ?? r.opening_id ?? '').trim()
-    const openingId = rawOpeningId && openingIds.has(rawOpeningId) ? rawOpeningId : undefined
-    const anchor =
-      r.anchor === 'start' ||
-      r.anchor === 'end' ||
-      r.anchor === 'center' ||
-      r.anchor === 'opening_latch' ||
-      r.anchor === 'opening_hinge' ||
-      r.anchor === 'opening_center'
-        ? r.anchor
-        : undefined
-    const offsetAlongWall = scaleDim(finiteNum(r.offsetAlongWall ?? r.offset_along_wall), unitScale)
-    const wallGap = scaleDim(finiteNum(r.wallGap ?? r.wall_gap), unitScale)
-    const elevation = scaleDim(finiteNum(r.elevation), unitScale)
-    const extraRotationDeg = finiteNum(r.extraRotationDeg ?? r.extra_rotation_deg)
-    return {
-      mode: 'wall_attach',
-      wallId,
-      ...(r.side === 'left' || r.side === 'right' ? { side: r.side } : {}),
-      ...(roomId ? { roomId } : {}),
-      ...(anchor ? { anchor } : {}),
-      ...(openingId && anchor?.startsWith('opening_') ? { openingId } : {}),
-      ...(offsetAlongWall !== null ? { offsetAlongWall: Math.round(offsetAlongWall) } : {}),
-      ...(wallGap !== null ? { wallGap: Math.round(wallGap) } : {}),
-      ...(elevation !== null ? { elevation: Math.round(elevation) } : {}),
-      ...(extraRotationDeg !== null ? { extraRotationDeg: Math.round(extraRotationDeg) } : {}),
-    }
-  }
-  if (r.mode === 'corner_attach') {
-    const wallAId = String(r.wallAId ?? r.wall_a_id ?? '').trim()
-    const wallBId = String(r.wallBId ?? r.wall_b_id ?? '').trim()
-    if (!wallAId || !wallBId || !wallIds.has(wallAId) || !wallIds.has(wallBId)) return null
-    const roomId = resolveRoomRef(r.roomId ?? r.room_id, roomIdRemap, roomIds)
-    const primaryWall = r.primaryWall ?? r.primary_wall
-    const offsetAlongPrimary = scaleDim(
-      finiteNum(r.offsetAlongPrimary ?? r.offset_along_primary),
-      unitScale,
-    )
-    const offsetFromSecondary = scaleDim(
-      finiteNum(r.offsetFromSecondary ?? r.offset_from_secondary),
-      unitScale,
-    )
-    const elevation = scaleDim(finiteNum(r.elevation), unitScale)
-    return {
-      mode: 'corner_attach',
-      wallAId,
-      wallBId,
-      ...(primaryWall === 'A' || primaryWall === 'B' ? { primaryWall } : {}),
-      ...(roomId ? { roomId } : {}),
-      ...(offsetAlongPrimary !== null
-        ? { offsetAlongPrimary: Math.round(offsetAlongPrimary) }
-        : {}),
-      ...(offsetFromSecondary !== null
-        ? { offsetFromSecondary: Math.round(offsetFromSecondary) }
-        : {}),
-      ...(elevation !== null ? { elevation: Math.round(elevation) } : {}),
-    }
-  }
-  if (r.mode === 'relative_to') {
-    const targetItemId = String(r.targetItemId ?? r.target_item_id ?? '').trim()
-    const relation =
-      r.relation === 'front' ||
-      r.relation === 'back' ||
-      r.relation === 'left' ||
-      r.relation === 'right' ||
-      r.relation === 'above' ||
-      r.relation === 'on_top' ||
-      r.relation === 'center_above'
-        ? r.relation
-        : null
-    if (!targetItemId || !relation) return null
-    const gap = scaleDim(finiteNum(r.gap), unitScale)
-    const lateralOffset = scaleDim(finiteNum(r.lateralOffset ?? r.lateral_offset), unitScale)
-    const rotationOffsetDeg = finiteNum(r.rotationOffsetDeg ?? r.rotation_offset_deg)
-    const elevation = scaleDim(finiteNum(r.elevation), unitScale)
-    return {
-      mode: 'relative_to',
-      targetItemId,
-      relation,
-      ...(gap !== null ? { gap: Math.round(gap) } : {}),
-      ...(lateralOffset !== null ? { lateralOffset: Math.round(lateralOffset) } : {}),
-      ...(rotationOffsetDeg !== null ? { rotationOffsetDeg: Math.round(rotationOffsetDeg) } : {}),
-      ...(elevation !== null ? { elevation: Math.round(elevation) } : {}),
-    }
-  }
-  if (r.mode === 'world') {
-    const pos = parsePoint2Mm(r.position, unitScale)
-    if (!pos) return null
-    const rotationDeg = finiteNum(r.rotationDeg ?? r.rotation_deg)
-    const elevation = scaleDim(finiteNum(r.elevation), unitScale)
-    return {
-      mode: 'world',
-      position: [pos[0] + shiftX, pos[1] + shiftY],
-      ...(rotationDeg !== null ? { rotationDeg: Math.round(rotationDeg) } : {}),
-      ...(elevation !== null ? { elevation: Math.round(elevation) } : {}),
-    }
-  }
-  return null
-}
-
-function parseFurnitureSize(rawSizeInput: unknown, unitScale: number) {
-  let w: number | null = null
-  let d: number | null = null
-  let h: number | null = null
-  if (Array.isArray(rawSizeInput) && rawSizeInput.length >= 2) {
-    w = scaleDim(finiteNum(rawSizeInput[0]), unitScale)
-    d = scaleDim(finiteNum(rawSizeInput[1]), unitScale)
-    h = scaleDim(finiteNum(rawSizeInput[2]), unitScale)
-  } else if (rawSizeInput && typeof rawSizeInput === 'object') {
-    const s = rawSizeInput as Record<string, unknown>
-    w = scaleDim(finiteNum(s.width), unitScale)
-    d = scaleDim(finiteNum(s.depth), unitScale)
-    h = scaleDim(finiteNum(s.height), unitScale)
-  }
-  const out = {
-    ...(w !== null && w > 20 && w <= 10_000 ? { width: Math.round(w) } : {}),
-    ...(d !== null && d > 20 && d <= 10_000 ? { depth: Math.round(d) } : {}),
-    ...(h !== null && h > 10 && h <= 5_000 ? { height: Math.round(h) } : {}),
-  }
-  return Object.keys(out).length > 0 ? out : undefined
-}
-
-function resolveOuterBoundsNorm(
-  raw: unknown,
-  areas: InspectedSheetArea[],
-): { west: number; east: number; north: number; south: number } {
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    const b = raw as Record<string, unknown>
-    const westRaw = finiteNum(b.west)
-    const eastRaw = finiteNum(b.east)
-    const northRaw = finiteNum(b.north)
-    const southRaw = finiteNum(b.south)
-    if (
-      westRaw !== null &&
-      eastRaw !== null &&
-      northRaw !== null &&
-      southRaw !== null &&
-      westRaw >= -0.05 &&
-      eastRaw <= 1.05 &&
-      northRaw >= -0.05 &&
-      southRaw <= 1.05
-    ) {
-      const west = clamp01(westRaw)
-      const east = clamp01(eastRaw)
-      const north = clamp01(northRaw)
-      const south = clamp01(southRaw)
-      if (east - west >= 0.06 && south - north >= 0.06) {
-        return { west, east, north, south }
-      }
-    }
-  }
-  if (areas.length > 0) {
-    let minX = 1
-    let maxX = 0
-    let minY = 1
-    let maxY = 0
-    for (const a of areas) {
-      minX = Math.min(minX, a.rx0)
-      maxX = Math.max(maxX, a.rx1)
-      minY = Math.min(minY, a.ry0)
-      maxY = Math.max(maxY, a.ry1)
-    }
-    if (maxX - minX >= 0.15 && maxY - minY >= 0.15) {
-      return { west: minX, east: maxX, north: minY, south: maxY }
-    }
-  }
-  return {
-    west: SHEET.padding,
-    east: 1 - SHEET.padding,
-    north: SHEET.padding,
-    south: 1 - SHEET.padding,
-  }
-}
-
-function parseWallSpecs(rawWalls: unknown[], unitScale: number): Twin3dWallSpec[] {
-  const parsed: Twin3dWallSpec[] = []
-  const usedIds = new Set<string>()
-  for (let i = 0; i < rawWalls.length; i++) {
-    const item = rawWalls[i]
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-    const w = item as Record<string, unknown>
-    const start = parsePoint2Mm(w.start, unitScale)
-    const end = parsePoint2Mm(w.end, unitScale)
-    if (!start || !end) continue
-    if (Math.hypot(end[0] - start[0], end[1] - start[1]) < 100) continue
-    let id = typeof w.id === 'string' && w.id.trim() ? w.id.trim().slice(0, 48) : `W_${i + 1}`
-    if (usedIds.has(id)) id = `${id}_${i + 1}`
-    usedIds.add(id)
-    const thickness = scaleDim(finiteNum(w.thickness), unitScale)
-    const height = scaleDim(finiteNum(w.height), unitScale)
-    parsed.push({
-      id,
-      start,
-      end,
-      type: resolveTwin3dWallType(w.type),
-      ...(thickness !== null && thickness >= 40 && thickness <= 600
-        ? { thickness: Math.round(thickness) }
-        : {}),
-      ...(height !== null && height >= 150 && height <= 6000 ? { height: Math.round(height) } : {}),
-    })
-  }
-  return parsed
-}
-
-function projectOpeningAlongWall(
-  wm: WallMeasure,
-  opStart: Twin3dVec2Mm,
-  opEnd: Twin3dVec2Mm,
-): { offsetAlongWall: number; width: number } | null {
-  if (wm.length <= 0) return null
-  const tx = (wm.wall.end[0] - wm.wall.start[0]) / wm.length
-  const ty = (wm.wall.end[1] - wm.wall.start[1]) / wm.length
-  const t0 = (opStart[0] - wm.wall.start[0]) * tx + (opStart[1] - wm.wall.start[1]) * ty
-  const t1 = (opEnd[0] - wm.wall.start[0]) * tx + (opEnd[1] - wm.wall.start[1]) * ty
-  const offsetAlongWall = Math.max(0, Math.min(Math.round(wm.length), Math.round((t0 + t1) / 2)))
-  const width = Math.round(
-    Math.max(Math.abs(t1 - t0), Math.hypot(opEnd[0] - opStart[0], opEnd[1] - opStart[1])),
-  )
-  return { offsetAlongWall, width }
-}
-
-function parseOpeningSpecs(
-  rawOpenings: unknown[],
-  unitScale: number,
-  shiftX: number,
-  shiftY: number,
-  wallMeasureMap: Map<string, WallMeasure>,
-): Twin3dOpeningSpec[] {
-  const openings: Twin3dOpeningSpec[] = []
-  const usedIds = new Set<string>()
-  for (let i = 0; i < rawOpenings.length; i++) {
-    const item = rawOpenings[i]
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-    const o = item as Record<string, unknown>
-    const wallId = String(o.wallId ?? o.wall_id ?? '').trim()
-    const wm = wallMeasureMap.get(wallId)
-    if (!wm) continue
-    const openingType = resolveTwin3dOpeningType(o.type)
-    const entryLabel = [o.id, o.name, o.label].some(
-      (value) =>
-        typeof value === 'string' &&
-        /入户门|入户大门|户门|(?:^|[_ -])(?:front|main|entry|entrance)[_ -]door(?:$|[_ -])|(?:^|[_ -])door[_ -](?:front|main|entry|entrance)(?:$|[_ -])/i.test(
-          value,
-        ),
-    )
-    const type = openingType === 'interior_door' && entryLabel ? 'entry_door' : openingType
-    if (!type) continue
-
-    let rawOffset = scaleDim(finiteNum(o.offsetAlongWall ?? o.offset_along_wall), unitScale)
-    let rawWidth = scaleDim(finiteNum(o.width), unitScale)
-    if (rawOffset === null) {
-      const opStart = parsePoint2Mm(o.start, unitScale)
-      const opEnd = parsePoint2Mm(o.end, unitScale)
-      if (!opStart || !opEnd) continue
-      const projected = projectOpeningAlongWall(
-        wm,
-        [opStart[0] + shiftX, opStart[1] + shiftY],
-        [opEnd[0] + shiftX, opEnd[1] + shiftY],
-      )
-      if (!projected) continue
-      rawOffset = projected.offsetAlongWall
-      if (rawWidth === null) rawWidth = projected.width
-    }
-
-    let id = typeof o.id === 'string' && o.id.trim() ? o.id.trim().slice(0, 48) : `OP_${i + 1}`
-    if (usedIds.has(id)) id = `${id}_${i + 1}`
-    usedIds.add(id)
-    const offsetAlongWall = Math.max(0, Math.min(Math.round(wm.length), Math.round(rawOffset)))
-    const clampedWidth =
-      rawWidth !== null && rawWidth > 100
-        ? rawWidth <= wm.length
-          ? Math.round(rawWidth)
-          : rawWidth <= wm.length + 120 && wm.length > 200
-            ? Math.max(120, Math.round(wm.length) - 40)
-            : null
-        : null
-    const height = scaleDim(finiteNum(o.height), unitScale)
-    const sillHeight = scaleDim(finiteNum(o.sillHeight ?? o.sill_height), unitScale)
-    const swingSide = o.swingSide ?? o.swing_side
-    const hingeAt = o.hingeAt ?? o.hinge_at
-    const openAngleDeg = finiteNum(o.openAngleDeg ?? o.open_angle_deg)
-    openings.push({
-      id,
-      wallId,
-      type,
-      offsetAlongWall,
-      ...(clampedWidth !== null ? { width: clampedWidth } : {}),
-      ...(height !== null && height > 100 && height <= 4000 ? { height: Math.round(height) } : {}),
-      ...(sillHeight !== null && sillHeight >= 0 && sillHeight <= 2500
-        ? { sillHeight: Math.round(sillHeight) }
-        : {}),
-      ...(swingSide === 'left' || swingSide === 'right' ? { swingSide } : {}),
-      ...(hingeAt === 'start' || hingeAt === 'end' ? { hingeAt } : {}),
-      ...(openAngleDeg !== null && openAngleDeg >= 0 && openAngleDeg <= 160
-        ? { openAngleDeg: Math.round(openAngleDeg) }
-        : {}),
-    })
-  }
-  return openings
-}
-
-/**
- * Parses vision JSON output into a verified, calibrated `Twin3dShell` aligned with
- * the project's 2D sheet (`backdrop2d`) and room areas (`sceneAreas`).
- */
-export function parseAndAlignTwin3dVisionResult(
-  rawText: string,
-  ctx: {
-    imageUrl: string
-    sourceWidth: number
-    sourceHeight: number
-    areas: InspectedSheetArea[]
-  },
-): Twin3dShell {
-  const refundText = () => `本次扣除的 ${getTwin3dGenerateCost()} 积分已全额退还`
-  const raw = extractJson<Record<string, unknown>>(rawText)
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Twin3dGenerateError(
-      `视觉模型返回结果格式无效，${refundText()}，可换一张更清晰的户型图重试`,
-      502,
-    )
-  }
-  if (hasForbiddenShellCommerceData(raw)) {
-    throw new Twin3dGenerateError(
-      `视觉识别输出越界包含商品或点位字段，${refundText()}，已中止保存`,
-      502,
-    )
-  }
-
-  const rawWalls = Array.isArray(raw.walls) ? raw.walls : []
-  const unitScale = detectUnitScale(raw, rawWalls)
-  const parsedWalls = parseWallSpecs(rawWalls, unitScale)
-  if (parsedWalls.length < 3) {
-    throw new Twin3dGenerateError(
-      `这张图纸暂未能识别出完整空间结构，${refundText()}，可换一张更清晰的户型图重试`,
-      502,
-    )
-  }
-
-  let minX = Infinity
-  let maxX = -Infinity
-  let minY = Infinity
-  let maxY = -Infinity
-  for (const w of parsedWalls) {
-    for (const [x, y] of [w.start, w.end]) {
-      minX = Math.min(minX, x)
-      maxX = Math.max(maxX, x)
-      minY = Math.min(minY, y)
-      maxY = Math.max(maxY, y)
-    }
-  }
-  const spanX = maxX - minX
-  const spanY = maxY - minY
-  if (
-    !Number.isFinite(spanX) ||
-    !Number.isFinite(spanY) ||
-    spanX < 1500 ||
-    spanY < 1500 ||
-    spanX > 80_000 ||
-    spanY > 80_000
-  ) {
-    throw new Twin3dGenerateError(
-      `识别到的户型尺寸超出合理住宅范围，${refundText()}，请确认图纸比例后重试`,
-      502,
-    )
-  }
-
-  const shiftX = -minX
-  const shiftY = -minY
-  const walls: Twin3dWallSpec[] = parsedWalls.map((w) => ({
-    ...w,
-    start: [w.start[0] + shiftX, w.start[1] + shiftY],
-    end: [w.end[0] + shiftX, w.end[1] + shiftY],
-  }))
-  const wallMeasureMap = new Map<string, WallMeasure>(
-    walls.map((wall) => [
-      wall.id,
-      { wall, length: Math.hypot(wall.end[0] - wall.start[0], wall.end[1] - wall.start[1]) },
-    ]),
-  )
-  const wallIds = new Set(wallMeasureMap.keys())
-
-  const normBounds = resolveOuterBoundsNorm(raw.outerBoundsNorm ?? raw.outer_bounds_norm, ctx.areas)
-  const backdrop2d: Twin3dBackdrop2d = {
-    imageUrl: ctx.imageUrl,
-    sourceWidth: ctx.sourceWidth,
-    sourceHeight: ctx.sourceHeight,
-    wallBoundsPx: {
-      west: Math.round(normBounds.west * ctx.sourceWidth),
-      east: Math.round(normBounds.east * ctx.sourceWidth),
-      north: Math.round(normBounds.north * ctx.sourceHeight),
-      south: Math.round(normBounds.south * ctx.sourceHeight),
-    },
-    wallBoundsMm: { minX: 0, maxX: Math.round(spanX), minY: 0, maxY: Math.round(spanY) },
-  }
-
-  const projectNormToMm = (rx: number, ry: number): Twin3dVec2Mm => [
-    Math.round(((rx - normBounds.west) / (normBounds.east - normBounds.west)) * spanX),
-    Math.round(((ry - normBounds.north) / (normBounds.south - normBounds.north)) * spanY),
-  ]
-
-  const rawOpenings = Array.isArray(raw.openings) ? raw.openings : []
-  const openings = parseOpeningSpecs(rawOpenings, unitScale, shiftX, shiftY, wallMeasureMap)
-  const openingIds = new Set(openings.map((o) => o.id))
-
-  const rawRooms = Array.isArray(raw.rooms) ? raw.rooms : []
-  const visionRooms: Twin3dRoomSpec[] = []
-  for (let i = 0; i < rawRooms.length; i++) {
-    const item = rawRooms[i]
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-    const rm = item as Record<string, unknown>
-    const name = typeof rm.name === 'string' && rm.name.trim() ? rm.name.trim().slice(0, 40) : ''
-    const rawId =
-      typeof rm.id === 'string' && rm.id.trim() ? rm.id.trim().slice(0, 64) : `room_${i + 1}`
-    const rawType = typeof rm.type === 'string' ? rm.type.trim() : ''
-    const type = mapEeveeAreaTypeToTwinRoomType(rawType, name)
-    const rawPoly = Array.isArray(rm.polygon) ? rm.polygon : []
-    const poly = rawPoly
-      .map((pt) => parsePoint2Mm(pt, unitScale))
-      .filter((pt): pt is Twin3dVec2Mm => pt !== null)
-      .map(([px, py]) => [px + shiftX, py + shiftY] as Twin3dVec2Mm)
-    if (!name || poly.length < 3) continue
-    const ceilingHeight = scaleDim(finiteNum(rm.ceilingHeight ?? rm.ceiling_height), unitScale)
-    const floorElevationMm = finiteNum(rm.floorElevationMm)
-    const isWetArea = rm.isWetArea ?? rm.is_wet_area
-    visionRooms.push({
-      id: rawId,
-      name,
-      type,
-      polygon: poly,
-      ...(WET_ROOM_TYPES.has(type)
-        ? { isWetArea: isWetArea !== false }
-        : isWetArea === undefined
-          ? {}
-          : { isWetArea: false }),
-      ...(ceilingHeight !== null && ceilingHeight >= 1800 && ceilingHeight <= 6000
-        ? { ceilingHeight: Math.round(ceilingHeight) }
-        : {}),
-      ...(floorElevationMm !== null && floorElevationMm >= 0 && floorElevationMm <= 1200
-        ? { floorElevationMm: Math.round(floorElevationMm) }
-        : {}),
-    })
-  }
-
-  const rooms: Twin3dRoomSpec[] = []
-  const matchedVisionIndices = new Set<number>()
-  const usedRoomIds = new Set<string>()
-  const roomIdRemap = new Map<string, string>()
-
-  for (const area of ctx.areas) {
-    const expectedCenter = projectNormToMm((area.rx0 + area.rx1) / 2, (area.ry0 + area.ry1) / 2)
-    const canonicalPoly: Twin3dVec2Mm[] =
-      area.polyNorm && area.polyNorm.length >= 3
-        ? area.polyNorm.map(([rx, ry]) => projectNormToMm(rx, ry))
-        : [
-            projectNormToMm(area.rx0, area.ry0),
-            projectNormToMm(area.rx1, area.ry0),
-            projectNormToMm(area.rx1, area.ry1),
-            projectNormToMm(area.rx0, area.ry1),
-          ]
-
-    let idx = visionRooms.findIndex((vr, vi) => !matchedVisionIndices.has(vi) && vr.id === area.id)
-    if (idx < 0) {
-      idx = visionRooms.findIndex(
-        (vr, vi) =>
-          !matchedVisionIndices.has(vi) &&
-          (vr.name === area.name ||
-            pointInTwin3dPolygon(expectedCenter[0], expectedCenter[1], vr.polygon)),
-      )
-    }
-
-    const mappedType = mapEeveeAreaTypeToTwinRoomType(area.areaType, area.name)
-    if (idx >= 0) {
-      matchedVisionIndices.add(idx)
-      const matched = visionRooms[idx]
-      const containsExpected = pointInTwin3dPolygon(
-        expectedCenter[0],
-        expectedCenter[1],
-        matched.polygon,
-      )
-      usedRoomIds.add(area.id)
-      roomIdRemap.set(matched.id, area.id)
-      rooms.push({
-        ...matched,
-        id: area.id,
-        name: area.name || matched.name,
-        type: matched.type || mappedType,
-        polygon: containsExpected ? matched.polygon : canonicalPoly,
-      })
-    } else {
-      usedRoomIds.add(area.id)
-      rooms.push({
-        id: area.id,
-        name: area.name,
-        type: mappedType,
-        polygon: canonicalPoly,
-        ...(WET_ROOM_TYPES.has(mappedType) ? { isWetArea: true } : {}),
-      })
-    }
-  }
-
-  for (let i = 0; i < visionRooms.length; i++) {
-    if (matchedVisionIndices.has(i)) continue
-    const vr = visionRooms[i]
-    let id = vr.id
-    if (usedRoomIds.has(id)) id = `${id}_${i + 1}`
-    usedRoomIds.add(id)
-    roomIdRemap.set(vr.id, id)
-    rooms.push({ ...vr, id })
-  }
-
-  if (rooms.length === 0) {
-    throw new Twin3dGenerateError(
-      `这张图纸暂未能识别出完整空间结构，${refundText()}，可换一张更清晰的户型图重试`,
-      502,
-    )
-  }
-  const roomIds = new Set(rooms.map((r) => r.id))
-
-  const rawFurniture = Array.isArray(raw.furniture) ? raw.furniture : []
-  const stagedFurniture: Array<{ item: Twin3dFurnitureSpec; dependsOn?: string }> = []
-  const acceptedItemIds = new Set<string>()
-  for (let i = 0; i < rawFurniture.length; i++) {
-    const entry = rawFurniture[i]
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
-    const f = entry as Record<string, unknown>
-    const assetId = resolveTwin3dFurnitureAssetId({
-      assetId: f.assetId,
-      asset_id: f.asset_id,
-      category: f.category,
-      label: f.label,
-      name: f.name,
-    })
-    if (!assetId) continue
-    const placement = sanitizePlacement(
-      f,
-      unitScale,
-      shiftX,
-      shiftY,
-      wallIds,
-      openingIds,
-      roomIds,
-      roomIdRemap,
-    )
-    if (!placement) continue
-    let id = typeof f.id === 'string' && f.id.trim() ? f.id.trim().slice(0, 48) : `F_${i + 1}`
-    if (acceptedItemIds.has(id)) id = `${id}_${i + 1}`
-    acceptedItemIds.add(id)
-    const rawLabel = f.label ?? f.name
-    const label =
-      typeof rawLabel === 'string' && rawLabel.trim() ? rawLabel.trim().slice(0, 48) : undefined
-    const roomId = resolveRoomRef(f.roomId ?? f.room_id, roomIdRemap, roomIds)
-    const size = parseFurnitureSize(f.size, unitScale)
-    stagedFurniture.push({
-      item: {
-        id,
-        assetId,
-        ...(label ? { label } : {}),
-        ...(roomId ? { roomId } : {}),
-        placement,
-        ...(size ? { size } : {}),
-      },
-      dependsOn: placement.mode === 'relative_to' ? placement.targetItemId : undefined,
-    })
-  }
-  const visionFurniture = stagedFurniture
-    .filter(
-      ({ item, dependsOn }) =>
-        !dependsOn || (dependsOn !== item.id && acceptedItemIds.has(dependsOn)),
-    )
-    .map(({ item }) => item)
-
-  const furniture = furnishEmptyTwin3dRooms(rooms, walls, openings, visionFurniture)
-  const lightingDesignMode =
-    raw.lightingDesignMode === 'main_light' ? 'main_light' : 'no_main_light'
-  const acDesignMode =
-    raw.acDesignMode === 'central' || raw.acDesignMode === 'wall_split'
-      ? raw.acDesignMode
-      : undefined
-
-  const candidate: Twin3dShell = {
-    backdrop2d,
-    walls,
-    openings,
-    rooms,
-    ...(furniture.length > 0 ? { furniture } : {}),
-    lightingDesignMode,
-    ...(acDesignMode ? { acDesignMode } : {}),
-  }
-
-  if (hasForbiddenShellCommerceData(candidate)) {
-    throw new Twin3dGenerateError(`生成的 3D 壳存在非法业务字段，${refundText()}，已中止保存`, 502)
-  }
-  const normalized = normalizeTwin3dShell(candidate, { redactForShare: false })
-  if (!normalized) {
-    throw new Twin3dGenerateError(
-      `生成的 3D 空间壳未能通过几何校验，${refundText()}，可换一张更清晰的户型图重试`,
-      502,
-    )
-  }
-  return normalized
 }

@@ -19,7 +19,6 @@ export type Box = { x: number; y: number; w: number; h: number }
 
 /** 图层（自下而上绘制） */
 export type LayerId = 'sheet' | 'area' | 'shape' | 'symbol'
-export const LAYER_ORDER: LayerId[] = ['sheet', 'area', 'shape', 'symbol']
 
 /** 真实尺寸（cm）：[宽, 深]；深为 null 时按图形比例（宽 = 图形长边） */
 export type SizeCm = [number, number | null]
@@ -98,8 +97,6 @@ export type BoardObj = SymbolObj | AreaObj | SheetObj | RawObj
 export type BoardDoc = { objects: BoardObj[] }
 
 export type BoardFile = { id: string; dataURL: string; mimeType: string; created?: number }
-
-export const layerOf = (o: BoardObj): LayerId => (o.kind === 'raw' ? 'shape' : o.kind)
 
 /** 视口：屏幕坐标 = (场景坐标 + scroll) × zoom */
 export type Viewport = { zoom: number; scrollX: number; scrollY: number }

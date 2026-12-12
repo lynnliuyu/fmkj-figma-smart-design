@@ -4,13 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import {
-  Check,
   ChevronDown,
   ChevronLeft,
-  Copy,
-  ExternalLink,
   FileDown,
-  FolderDown,
   ImageDown,
   Lock,
   Printer,
@@ -18,15 +14,18 @@ import {
 } from 'lucide-react'
 
 import { Button } from '@astryxdesign/core/Button'
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu'
-import { Layout, LayoutContent } from '@astryxdesign/core/Layout'
 import { Popover } from '@astryxdesign/core/Popover'
 import { useToast } from '@astryxdesign/core/Toast'
+import {
+  PdfExportResultDialog,
+  savePdfBlobWithPicker,
+  uploadExportedPdf,
+  type PdfExportResultState,
+} from '@/components/pdf-export-dialog'
 import { COLLECT_MESSAGE, type CollectResult } from '@/lib/doc-collect'
 import {
-  downloadBlob,
   exportPagesAsPdfBundle,
   renderPagesToJpegs,
   renderPagesToPngDataUrls,
@@ -36,16 +35,6 @@ import { A4_LANDSCAPE_PX, A4_PORTRAIT_PX, resolvePrintPreview } from '@/lib/prin
 import { cn } from '@/lib/utils'
 
 type Option = { value: string; label: string; href: string }
-type ExportResultState = {
-  kind: 'pdf' | 'img'
-  fileName: string
-  pageCount: number
-  sizeKb: number
-  blob: Blob | null
-  downloadUrl: string | null
-  previewUrl: string | null
-  previewImages: string[]
-}
 
 /**
  * 打印页顶部工具条：切换模板 / 选项、直接导出 PDF、导出图片。
@@ -78,7 +67,7 @@ export function PrintToolbar({
   localExport?: boolean
 }) {
   const [busy, setBusy] = useState<'pdf' | 'img' | null>(null)
-  const [exportResult, setExportResult] = useState<ExportResultState | null>(null)
+  const [exportResult, setExportResult] = useState<PdfExportResultState | null>(null)
   const [copied, setCopied] = useState(false)
   const [inMiniProgram, setInMiniProgram] = useState(false)
   const showToast = useToast()
@@ -150,30 +139,9 @@ export function PrintToolbar({
       if (!pages.length) return
       const bundle = await exportPagesAsPdfBundle(pages, exportName)
       const fullFileName = `${exportName}.pdf`
-      let downloadUrl: string | null = null
-      let previewUrl: string | null = null
-      if (!localExport) {
-        try {
-          const res = await fetch(`/print/export-file?name=${encodeURIComponent(fullFileName)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/pdf' },
-            body: bundle.blob,
-          })
-          const data = (await res.json().catch(() => null)) as {
-            ok?: boolean
-            url?: string
-            previewUrl?: string
-          } | null
-          if (res.ok && data?.ok && data.url) {
-            downloadUrl = new URL(data.url, window.location.origin).toString()
-            previewUrl = data.previewUrl
-              ? new URL(data.previewUrl, window.location.origin).toString()
-              : downloadUrl
-          }
-        } catch {
-          // ignore upload fallback error
-        }
-      }
+      const { downloadUrl, previewUrl } = localExport
+        ? { downloadUrl: null, previewUrl: null }
+        : await uploadExportedPdf(bundle.blob, fullFileName)
       setCopied(false)
       setExportResult({
         kind: 'pdf',
@@ -276,36 +244,7 @@ export function PrintToolbar({
       await copyDownloadUrl()
       return
     }
-    const picker = (
-      window as unknown as {
-        showSaveFilePicker?: (opts: unknown) => Promise<{
-          createWritable: () => Promise<{
-            write: (b: Blob) => Promise<void>
-            close: () => Promise<void>
-          }>
-        }>
-      }
-    ).showSaveFilePicker
-    if (typeof picker === 'function') {
-      try {
-        const handle = await picker({
-          suggestedName: exportResult.fileName,
-          types: [{ description: 'PDF 文档', accept: { 'application/pdf': ['.pdf'] } }],
-        })
-        const writable = await handle.createWritable()
-        await writable.write(exportResult.blob)
-        await writable.close()
-        showToast({ body: '已保存到您选择的文件夹' })
-        return
-      } catch (e) {
-        if (e instanceof Error && e.name === 'AbortError') return
-      }
-    }
-    if (exportResult.downloadUrl) {
-      window.location.assign(exportResult.downloadUrl)
-    } else {
-      downloadBlob(exportResult.blob, exportResult.fileName)
-    }
+    await savePdfBlobWithPicker(exportResult, () => showToast({ body: '已保存到您选择的文件夹' }))
   }
 
   const copyDownloadUrl = async () => {
@@ -477,114 +416,14 @@ export function PrintToolbar({
         </div>
       </div>
 
-      <Dialog
-        isOpen={exportResult !== null}
-        onOpenChange={(open) => !open && setExportResult(null)}
-        width={512}
-        maxHeight="88vh"
-      >
-        <Layout
-          header={
-            <DialogHeader
-              title={exportResult?.kind === 'img' ? '高清图片已生成' : 'PDF 文档已生成'}
-              subtitle={`${exportResult?.fileName}（共 ${exportResult?.pageCount} 页${exportResult?.sizeKb ? ` · 约 ${exportResult.sizeKb} KB` : ''}）`}
-              onOpenChange={(open) => !open && setExportResult(null)}
-            />
-          }
-          content={
-            <LayoutContent padding={5}>
-              <div className="space-y-2.5 rounded-xl border bg-muted/35 p-3.5 text-xs leading-relaxed">
-                <p className="font-medium text-foreground">文件导出到哪里了？</p>
-                <ul className="list-disc space-y-1.5 pl-4 text-muted-foreground">
-                  {!isMpView ? (
-                    <li>
-                      <strong className="text-foreground">电脑浏览器</strong>
-                      ：已自动下载到系统默认的
-                      <strong className="text-foreground">「下载 (Downloads)」文件夹</strong>
-                      （可在浏览器右上角下载图标中查看，或点击下方「选择位置另存为」指定目录）。
-                    </li>
-                  ) : null}
-                  <li>
-                    <strong className="text-foreground">微信小程序 / 手机端</strong>
-                    {exportResult?.downloadUrl ? (
-                      <>
-                        ：点击下方<strong className="text-foreground">「复制 PDF 下载链接」</strong>
-                        后，可在微信聊天或手机浏览器打开保存。也可
-                      </>
-                    ) : (
-                      '：可以'
-                    )}
-                    <strong className="text-foreground">长按下方预览图</strong>
-                    保存到手机相册、转发给客户。
-                  </li>
-                </ul>
-              </div>
-
-              {exportResult?.kind === 'pdf' ? (
-                <div className="flex flex-wrap gap-2">
-                  {!isMpView ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => void savePdfWithPicker()}
-                      icon={<FolderDown />}
-                      label="下载 / 选择位置另存为"
-                    />
-                  ) : null}
-                  {exportResult.downloadUrl ? (
-                    <Button
-                      type="button"
-                      variant={isMpView ? 'primary' : 'secondary'}
-                      size="sm"
-                      onClick={() => void copyDownloadUrl()}
-                      icon={<Check />}
-                      endContent={<Copy />}
-                      label={copied ? '已复制下载链接' : '复制 PDF 下载链接'}
-                    />
-                  ) : null}
-                  {!isMpView && exportResult.previewUrl ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      href={exportResult.previewUrl}
-                      icon={<ExternalLink />}
-                      label="新窗口打开 PDF"
-                    />
-                  ) : null}
-                </div>
-              ) : null}
-
-              {exportResult?.previewImages.length ? (
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    页面高清预览（手机 / 小程序内可直接长按下方图片保存到相册或转发给微信好友）：
-                  </p>
-                  <div
-                    className={cn(
-                      'space-y-2.5 overflow-y-auto rounded-xl border bg-muted/20 p-2.5',
-                      isMpView ? 'max-h-[48vh]' : 'max-h-64',
-                    )}
-                  >
-                    {exportResult.previewImages.map((src, idx) => (
-                      <div
-                        key={idx}
-                        className="overflow-hidden rounded-lg border bg-white shadow-2xs"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={src}
-                          alt={`第 ${idx + 1} 页预览`}
-                          className="block h-auto w-full"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </LayoutContent>
-          }
-        />
-      </Dialog>
+      <PdfExportResultDialog
+        result={exportResult}
+        onClose={() => setExportResult(null)}
+        copied={copied}
+        onSaveWithPicker={() => void savePdfWithPicker()}
+        onCopyLink={() => void copyDownloadUrl()}
+        isMpView={isMpView}
+      />
     </div>
   )
 }

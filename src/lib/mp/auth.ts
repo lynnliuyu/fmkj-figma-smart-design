@@ -291,8 +291,6 @@ export const getMpUser = (request: Request) => userFromToken(bearerToken(request
 
 export const wechatConfigured = () =>
   Boolean(process.env.WECHAT_MP_APPID && process.env.WECHAT_MP_SECRET)
-export const wechatOpenConfigured = () =>
-  Boolean(process.env.WECHAT_OPEN_APPID && process.env.WECHAT_OPEN_SECRET)
 
 /**
  * 电脑网页的「小程序扫码登录」只能在小程序连接的那台服务器上完成：自托管部署（docker-compose 要求设置 PUBLIC_URL）。

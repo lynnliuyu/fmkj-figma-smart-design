@@ -139,32 +139,28 @@ function withAlpha(hex: string, alpha: number): string {
 /** 每套版面一层极淡的结构底纹；都不靠装饰取胜，只是让白纸有骨。 */
 function geometry(key: CardLayout['key'], accent: string, side: CardSide): string {
   switch (key) {
-    case 'axis':
-      // 轴线这套靠留白与居中立骨，**不画通高中线** —— 实测它正好穿过公司名和标语，
-      // 印出来像印刷缺陷而不是版面。
-      return ''
     case 'grid':
       return [
         `linear-gradient(90deg, transparent 71.8%, ${accent}1f 71.8%, ${accent}1f 72%, transparent 72%)`,
         `repeating-linear-gradient(0deg, transparent 0 71px, ${accent}12 71px 72px)`,
       ].join(', ')
-    case 'split':
-      return ''
     case 'editorial':
       return side === 'front'
         ? `radial-gradient(ellipse at 88% 8%, ${accent}14, transparent 58%)`
         : ''
     case 'masthead':
       return `linear-gradient(0deg, ${accent}0f 0 30%, transparent 30%)`
-    case 'minimal':
+    default:
       return ''
   }
 }
 
+type ContactRow = { key: CardField; label: string; text: string }
+
 type BodyProps = {
   side: CardSide
   fields: Record<CardField, string>
-  contacts: { key: CardField; label: string; text: string }[]
+  contacts: ContactRow[]
   qr: string
   mark: string
   /** 实色色带上用的标志（深浅自动反转） */
@@ -173,35 +169,136 @@ type BodyProps = {
   compact: boolean
 }
 
+const isMultiLineContact = (key: CardField) =>
+  key === 'address' || key === 'email' || key === 'site'
+
+function CardLogo({ src, className }: { src: string; className: string }) {
+  return (
+    <img
+      data-card-image="logo"
+      src={src}
+      alt=""
+      className={cn('block object-contain', className)}
+    />
+  )
+}
+
+function CardAvatar({ src, className }: { src: string; className: string }) {
+  if (!src) return null
+  return (
+    <img
+      data-card-image="avatar"
+      src={src}
+      alt=""
+      className={cn('flex-none rounded-full object-cover', className)}
+    />
+  )
+}
+
+function CardText({
+  value,
+  className,
+  longAt,
+  longClass,
+  shortClass,
+}: {
+  value: string
+  className: string
+  longAt?: number
+  longClass?: string
+  shortClass?: string
+}) {
+  if (!value) return null
+  return (
+    <p
+      className={cn(
+        className,
+        longAt !== undefined && (value.length > longAt ? longClass : shortClass),
+      )}
+    >
+      {value}
+    </p>
+  )
+}
+
+function CardContactsGrid({
+  contacts,
+  dlClass,
+  dtClass,
+  longThreshold,
+  longTextClass,
+  normalTextClass,
+}: {
+  contacts: ContactRow[]
+  dlClass: string
+  dtClass: string
+  longThreshold: number
+  longTextClass: string
+  normalTextClass: string
+}) {
+  return (
+    <dl className={dlClass} style={{ gridTemplateColumns: 'auto minmax(0,1fr)' }}>
+      {contacts.map((row) => (
+        <section key={row.key} className="contents">
+          <dt className={dtClass}>{row.label}</dt>
+          <dd
+            className={cn(
+              'leading-[1.2] break-words text-(--card-ink) tabular-nums',
+              isMultiLineContact(row.key) ? 'line-clamp-2' : 'line-clamp-1',
+              row.text.length > longThreshold ? longTextClass : normalTextClass,
+            )}
+          >
+            {row.text}
+          </dd>
+        </section>
+      ))}
+    </dl>
+  )
+}
+
+function CardQrFigure({
+  qr,
+  figureClass,
+  imgClass,
+  captionClass,
+}: {
+  qr: string
+  figureClass: string
+  imgClass: string
+  captionClass: string
+}) {
+  if (!qr) return null
+  return (
+    <figure className={figureClass}>
+      <img
+        data-card-image="wechatQr"
+        src={qr}
+        alt=""
+        className={cn('bg-white object-contain', imgClass)}
+      />
+      <figcaption className={captionClass}>微信扫码</figcaption>
+    </figure>
+  )
+}
+
 /* ───────────────────────────── 1. 经典轴线 ───────────────────────────── */
-/** 正面：正中竖轴，标志 → 细线 → 公司名 → 标语层层收束。
- *  背面：姓名头衔居中压轴，底部一条横线之下左双列联络、右二维码。 */
 function axisLayout({ side, fields, contacts, qr, mark, avatar, compact }: BodyProps) {
   if (side === 'front') {
     return (
       <section className="flex h-full min-h-0 flex-col items-center justify-center text-center">
-        <img
-          data-card-image="logo"
-          src={mark}
-          alt=""
-          className="block h-[96px] w-[220px] object-contain"
-        />
+        <CardLogo src={mark} className="h-[96px] w-[220px]" />
         <i aria-hidden className="mt-[36px] mb-[30px] block h-[2px] w-[72px] bg-(--card-accent)" />
-        {fields.company ? (
-          <p
-            className={cn(
-              'line-clamp-2 max-w-full leading-[1.14] font-semibold break-words tracking-[-0.02em] text-(--card-ink)',
-              fields.company.length > 24 ? 'text-[40px]' : 'text-[54px]',
-            )}
-          >
-            {fields.company}
-          </p>
-        ) : null}
-        {fields.tagline ? (
-          <p className="mt-[20px] line-clamp-2 max-w-[76%] text-[24px] leading-[1.35] break-words tracking-[0.06em] text-(--card-muted)">
-            {fields.tagline}
-          </p>
-        ) : null}
+        <CardText
+          value={fields.company}
+          className="line-clamp-2 max-w-full leading-[1.14] font-semibold break-words tracking-[-0.02em] text-(--card-ink)"
+          longAt={24}
+          longClass="text-[40px]"
+          shortClass="text-[54px]"
+        />
+        <CardText
+          value={fields.tagline}
+          className="mt-[20px] line-clamp-2 max-w-[76%] text-[24px] leading-[1.35] break-words tracking-[0.06em] text-(--card-muted)"
+        />
       </section>
     )
   }
@@ -209,34 +306,22 @@ function axisLayout({ side, fields, contacts, qr, mark, avatar, compact }: BodyP
   return (
     <section className="flex h-full min-h-0 flex-col">
       <header className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
-        {avatar ? (
-          <img
-            data-card-image="avatar"
-            src={avatar}
-            alt=""
-            className="mb-[24px] size-[92px] flex-none rounded-full object-cover"
-          />
-        ) : null}
-        {fields.name ? (
-          <p
-            className={cn(
-              'line-clamp-2 max-w-full leading-[1.1] font-semibold break-words tracking-[-0.01em] text-(--card-ink)',
-              fields.name.length > 12 ? 'text-[34px]' : 'text-[50px]',
-            )}
-          >
-            {fields.name}
-          </p>
-        ) : null}
-        {fields.title ? (
-          <p className="mt-[12px] line-clamp-1 max-w-full text-[23px] leading-[1.25] break-words tracking-[0.08em] text-(--card-muted)">
-            {fields.title}
-          </p>
-        ) : null}
-        {fields.company ? (
-          <p className="mt-[10px] line-clamp-1 max-w-full text-[19px] leading-[1.25] break-words text-(--card-muted)">
-            {fields.company}
-          </p>
-        ) : null}
+        <CardAvatar src={avatar} className="mb-[24px] size-[92px]" />
+        <CardText
+          value={fields.name}
+          className="line-clamp-2 max-w-full leading-[1.1] font-semibold break-words tracking-[-0.01em] text-(--card-ink)"
+          longAt={12}
+          longClass="text-[34px]"
+          shortClass="text-[50px]"
+        />
+        <CardText
+          value={fields.title}
+          className="mt-[12px] line-clamp-1 max-w-full text-[23px] leading-[1.25] break-words tracking-[0.08em] text-(--card-muted)"
+        />
+        <CardText
+          value={fields.company}
+          className="mt-[10px] line-clamp-1 max-w-full text-[19px] leading-[1.25] break-words text-(--card-muted)"
+        />
       </header>
 
       <section
@@ -245,82 +330,48 @@ function axisLayout({ side, fields, contacts, qr, mark, avatar, compact }: BodyP
           compact ? 'pb-[2px]' : 'pb-[6px]',
         )}
       >
-        <dl
-          className={cn(
-            'grid min-w-0 flex-1 gap-x-[16px]',
-            compact ? 'gap-y-[7px]' : 'gap-y-[10px]',
-          )}
-          style={{ gridTemplateColumns: 'auto minmax(0,1fr)' }}
-        >
-          {contacts.map((row) => (
-            <section key={row.key} className="contents">
-              <dt className="text-[18px] leading-[1.3] text-(--card-muted)">{row.label}</dt>
-              <dd
-                className={cn(
-                  'leading-[1.2] break-words text-(--card-ink) tabular-nums',
-                  row.key === 'address' || row.key === 'email' || row.key === 'site'
-                    ? 'line-clamp-2'
-                    : 'line-clamp-1',
-                  row.text.length > 34 ? 'text-[17px]' : 'text-[21px]',
-                )}
-              >
-                {row.text}
-              </dd>
-            </section>
-          ))}
-        </dl>
-        {qr ? (
-          <figure className="flex flex-none flex-col items-center gap-[10px]">
-            <img
-              data-card-image="wechatQr"
-              src={qr}
-              alt=""
-              className="size-[152px] bg-white p-[7px] object-contain"
-            />
-            <figcaption className="text-[16px] leading-normal text-(--card-muted)">
-              微信扫码
-            </figcaption>
-          </figure>
-        ) : null}
+        <CardContactsGrid
+          contacts={contacts}
+          dlClass={cn('grid min-w-0 flex-1 gap-x-[16px]', compact ? 'gap-y-[7px]' : 'gap-y-[10px]')}
+          dtClass="text-[18px] leading-[1.3] text-(--card-muted)"
+          longThreshold={34}
+          longTextClass="text-[17px]"
+          normalTextClass="text-[21px]"
+        />
+        <CardQrFigure
+          qr={qr}
+          figureClass="flex flex-none flex-col items-center gap-[10px]"
+          imgClass="size-[152px] p-[7px]"
+          captionClass="text-[16px] leading-normal text-(--card-muted)"
+        />
       </section>
     </section>
   )
 }
 
 /* ───────────────────────────── 2. 瑞士网格 ───────────────────────────── */
-/** 正面：左上标志，右下压角大字号公司名，靠极细参考线立骨。
- *  背面：左右严格分栏，竖线隔开左侧对齐联络表与右侧扫码区。 */
 function gridLayout({ side, fields, contacts, qr, mark, compact }: BodyProps) {
   if (side === 'front') {
     return (
       <section className="flex h-full min-h-0 flex-col">
         <header className="flex flex-none items-start justify-between gap-[24px]">
-          <img
-            data-card-image="logo"
-            src={mark}
-            alt=""
-            className="block h-[62px] w-[150px] object-contain object-left"
-          />
+          <CardLogo src={mark} className="h-[62px] w-[150px] object-left" />
           <p className="max-w-[42%] text-right text-[17px] leading-[1.5] tracking-[0.16em] text-(--card-muted) uppercase">
             名片 / Front
           </p>
         </header>
         <section className="flex min-h-0 flex-1 flex-col items-end justify-end text-right">
-          {fields.company ? (
-            <p
-              className={cn(
-                'line-clamp-3 max-w-full leading-[1.04] font-semibold break-words tracking-[-0.035em] text-(--card-ink)',
-                fields.company.length > 26 ? 'text-[52px]' : 'text-[68px]',
-              )}
-            >
-              {fields.company}
-            </p>
-          ) : null}
-          {fields.tagline ? (
-            <p className="mt-[18px] line-clamp-1 max-w-full border-t border-(--card-accent) pt-[14px] text-[21px] leading-[1.3] break-words tracking-[0.02em] text-(--card-muted)">
-              {fields.tagline}
-            </p>
-          ) : null}
+          <CardText
+            value={fields.company}
+            className="line-clamp-3 max-w-full leading-[1.04] font-semibold break-words tracking-[-0.035em] text-(--card-ink)"
+            longAt={26}
+            longClass="text-[52px]"
+            shortClass="text-[68px]"
+          />
+          <CardText
+            value={fields.tagline}
+            className="mt-[18px] line-clamp-1 max-w-full border-t border-(--card-accent) pt-[14px] text-[21px] leading-[1.3] break-words tracking-[0.02em] text-(--card-muted)"
+          />
         </section>
       </section>
     )
@@ -330,79 +381,46 @@ function gridLayout({ side, fields, contacts, qr, mark, compact }: BodyProps) {
     <section className="grid h-full min-h-0 grid-cols-[minmax(0,1.32fr)_minmax(0,1fr)] gap-[38px]">
       <section className="flex min-w-0 flex-col justify-between">
         <header className="min-w-0">
-          {fields.name ? (
-            <p
-              className={cn(
-                'line-clamp-2 leading-[1.06] font-semibold break-words tracking-[-0.02em] text-(--card-ink)',
-                fields.name.length > 12 ? 'text-[30px]' : 'text-[46px]',
-              )}
-            >
-              {fields.name}
-            </p>
-          ) : null}
-          {fields.title ? (
-            <p className="mt-[10px] line-clamp-1 text-[21px] leading-[1.25] break-words text-(--card-muted)">
-              {fields.title}
-            </p>
-          ) : null}
+          <CardText
+            value={fields.name}
+            className="line-clamp-2 leading-[1.06] font-semibold break-words tracking-[-0.02em] text-(--card-ink)"
+            longAt={12}
+            longClass="text-[30px]"
+            shortClass="text-[46px]"
+          />
+          <CardText
+            value={fields.title}
+            className="mt-[10px] line-clamp-1 text-[21px] leading-[1.25] break-words text-(--card-muted)"
+          />
         </header>
-        <dl
-          className={cn(
+        <CardContactsGrid
+          contacts={contacts}
+          dlClass={cn(
             'grid min-w-0 gap-x-[14px] border-t border-(--card-accent) pt-[18px]',
             compact ? 'gap-y-[6px]' : 'gap-y-[9px]',
           )}
-          style={{ gridTemplateColumns: 'auto minmax(0,1fr)' }}
-        >
-          {contacts.map((row) => (
-            <section key={row.key} className="contents">
-              <dt className="text-[16px] leading-[1.35] tracking-[0.1em] text-(--card-muted)">
-                {row.label}
-              </dt>
-              <dd
-                className={cn(
-                  'leading-[1.2] break-words text-(--card-ink) tabular-nums',
-                  row.key === 'address' || row.key === 'email' || row.key === 'site'
-                    ? 'line-clamp-2'
-                    : 'line-clamp-1',
-                  row.text.length > 30 ? 'text-[16px]' : 'text-[20px]',
-                )}
-              >
-                {row.text}
-              </dd>
-            </section>
-          ))}
-        </dl>
+          dtClass="text-[16px] leading-[1.35] tracking-[0.1em] text-(--card-muted)"
+          longThreshold={30}
+          longTextClass="text-[16px]"
+          normalTextClass="text-[20px]"
+        />
       </section>
 
       <aside className="flex min-w-0 flex-col items-center justify-between border-l border-(--card-accent) pl-[30px]">
-        <img
-          data-card-image="logo"
-          src={mark}
-          alt=""
-          className="block h-[46px] w-[128px] object-contain self-start"
+        <CardLogo src={mark} className="h-[46px] w-[128px] self-start" />
+        <CardQrFigure
+          qr={qr}
+          figureClass="flex flex-col items-center gap-[9px]"
+          imgClass="size-[136px] p-[6px]"
+          captionClass="text-[15px] leading-normal text-(--card-muted)"
         />
-        {qr ? (
-          <figure className="flex flex-col items-center gap-[9px]">
-            <img
-              data-card-image="wechatQr"
-              src={qr}
-              alt=""
-              className="size-[136px] bg-white p-[6px] object-contain"
-            />
-            <figcaption className="text-[15px] leading-normal text-(--card-muted)">
-              微信扫码
-            </figcaption>
-          </figure>
-        ) : null}
       </aside>
     </section>
   )
 }
 
 /* ───────────────────────────── 3. 双栏色带 ───────────────────────────── */
-/** 正面：左侧 36% 实色色带承托标志，右侧留白排公司名与标语。
- *  背面：左侧宽信息区，右侧竖色带收二维码与徽标。 */
-function splitLayout({ side, fields, contacts, qr, mark, bandMark, compact }: BodyProps) {
+function splitLayout({ side, fields, contacts, qr, bandMark, compact }: BodyProps) {
   if (side === 'front') {
     return (
       <section className="flex h-full min-h-0 w-full">
@@ -410,37 +428,27 @@ function splitLayout({ side, fields, contacts, qr, mark, bandMark, compact }: Bo
           aria-hidden
           className="flex w-[36%] flex-none items-center justify-center bg-(--card-accent)"
         >
-          <img
-            data-card-image="logo"
-            src={bandMark}
-            alt=""
-            className="block h-[86px] w-[196px] object-contain"
-          />
+          <CardLogo src={bandMark} className="h-[86px] w-[196px]" />
         </section>
         <section
           className="flex min-w-0 flex-1 flex-col justify-center"
           style={{ paddingInline: 'var(--card-pad)' }}
         >
-          {fields.company ? (
-            <p
-              className={cn(
-                'line-clamp-3 leading-[1.1] font-semibold break-words tracking-[-0.03em] text-(--card-ink)',
-                fields.company.length > 24 ? 'text-[42px]' : 'text-[56px]',
-              )}
-            >
-              {fields.company}
-            </p>
-          ) : null}
-          {fields.tagline ? (
-            <p className="mt-[20px] line-clamp-2 text-[22px] leading-[1.4] break-words text-(--card-muted)">
-              {fields.tagline}
-            </p>
-          ) : null}
-          {fields.site ? (
-            <p className="mt-[26px] text-[17px] leading-[1.3] tracking-[0.12em] break-words text-(--card-accent) uppercase">
-              {fields.site}
-            </p>
-          ) : null}
+          <CardText
+            value={fields.company}
+            className="line-clamp-3 leading-[1.1] font-semibold break-words tracking-[-0.03em] text-(--card-ink)"
+            longAt={24}
+            longClass="text-[42px]"
+            shortClass="text-[56px]"
+          />
+          <CardText
+            value={fields.tagline}
+            className="mt-[20px] line-clamp-2 text-[22px] leading-[1.4] break-words text-(--card-muted)"
+          />
+          <CardText
+            value={fields.site}
+            className="mt-[26px] text-[17px] leading-[1.3] tracking-[0.12em] break-words text-(--card-accent) uppercase"
+          />
         </section>
       </section>
     )
@@ -453,109 +461,67 @@ function splitLayout({ side, fields, contacts, qr, mark, bandMark, compact }: Bo
         style={{ paddingBlock: 'var(--card-pad)', paddingInline: 'calc(var(--card-pad) + 6px)' }}
       >
         <header className="min-w-0">
-          {fields.name ? (
-            <p
-              className={cn(
-                'line-clamp-1 leading-[1.06] font-semibold break-words tracking-[-0.02em] text-(--card-ink)',
-                fields.name.length > 12 ? 'text-[38px]' : 'text-[48px]',
-              )}
-            >
-              {fields.name}
-            </p>
-          ) : null}
-          {fields.title ? (
-            <p className="mt-[10px] line-clamp-1 text-[22px] leading-[1.25] break-words text-(--card-muted)">
-              {fields.title}
-            </p>
-          ) : null}
+          <CardText
+            value={fields.name}
+            className="line-clamp-1 leading-[1.06] font-semibold break-words tracking-[-0.02em] text-(--card-ink)"
+            longAt={12}
+            longClass="text-[38px]"
+            shortClass="text-[48px]"
+          />
+          <CardText
+            value={fields.title}
+            className="mt-[10px] line-clamp-1 text-[22px] leading-[1.25] break-words text-(--card-muted)"
+          />
         </header>
-        <dl
-          className={cn('grid min-w-0 gap-x-[16px]', compact ? 'gap-y-[7px]' : 'gap-y-[11px]')}
-          style={{ gridTemplateColumns: 'auto minmax(0,1fr)' }}
-        >
-          {contacts.map((row) => (
-            <section key={row.key} className="contents">
-              <dt className="text-[16px] leading-[1.35] tracking-[0.1em] text-(--card-muted)">
-                {row.label}
-              </dt>
-              <dd
-                className={cn(
-                  'leading-[1.2] break-words text-(--card-ink) tabular-nums',
-                  row.key === 'address' || row.key === 'email' || row.key === 'site'
-                    ? 'line-clamp-2'
-                    : 'line-clamp-1',
-                  row.text.length > 32 ? 'text-[17px]' : 'text-[21px]',
-                )}
-              >
-                {row.text}
-              </dd>
-            </section>
-          ))}
-        </dl>
+        <CardContactsGrid
+          contacts={contacts}
+          dlClass={cn('grid min-w-0 gap-x-[16px]', compact ? 'gap-y-[7px]' : 'gap-y-[11px]')}
+          dtClass="text-[16px] leading-[1.35] tracking-[0.1em] text-(--card-muted)"
+          longThreshold={32}
+          longTextClass="text-[17px]"
+          normalTextClass="text-[21px]"
+        />
       </section>
 
       <aside
         className="flex w-[30%] flex-none flex-col items-center justify-between bg-(--card-accent)"
         style={{ paddingBlock: 'var(--card-pad)' }}
       >
-        {qr ? (
-          <figure className="flex flex-col items-center gap-[10px]">
-            <img
-              data-card-image="wechatQr"
-              src={qr}
-              alt=""
-              className="size-[142px] bg-white p-[7px] object-contain"
-            />
-            <figcaption className="text-[15px] leading-normal text-(--card-on-accent) opacity-80">
-              微信扫码
-            </figcaption>
-          </figure>
-        ) : null}
-        <img
-          data-card-image="logo"
-          src={bandMark}
-          alt=""
-          className="block h-[44px] w-[118px] object-contain"
+        <CardQrFigure
+          qr={qr}
+          figureClass="flex flex-col items-center gap-[10px]"
+          imgClass="size-[142px] p-[7px]"
+          captionClass="text-[15px] leading-normal text-(--card-on-accent) opacity-80"
         />
+        <CardLogo src={bandMark} className="h-[44px] w-[118px]" />
       </aside>
     </section>
   )
 }
 
 /* ───────────────────────────── 4. 杂志留白 ───────────────────────────── */
-/** 正面：左上角标，右下大标语，对角平衡。
- *  背面：顶部通栏姓名职位，细横线分割，底部左右分置联络与扫码。 */
 function editorialLayout({ side, fields, contacts, qr, mark, compact }: BodyProps) {
   if (side === 'front') {
     return (
       <section className="flex h-full min-h-0 flex-col justify-between">
         <header className="flex flex-none items-start justify-between gap-[20px]">
-          <img
-            data-card-image="logo"
-            src={mark}
-            alt=""
-            className="block h-[54px] w-[136px] object-contain object-left"
-          />
+          <CardLogo src={mark} className="h-[54px] w-[136px] object-left" />
           <p className="text-[15px] leading-[1.5] tracking-[0.24em] text-(--card-muted) uppercase">
             {fields.site || '名片'}
           </p>
         </header>
         <section className="flex min-h-0 flex-1 flex-col items-end justify-end text-right">
-          {fields.tagline ? (
-            <p
-              className={cn(
-                'line-clamp-3 max-w-[86%] leading-[1.12] font-medium break-words tracking-[-0.02em] text-(--card-ink)',
-                fields.tagline.length > 30 ? 'text-[34px]' : 'text-[44px]',
-              )}
-            >
-              {fields.tagline}
-            </p>
-          ) : null}
-          {fields.company ? (
-            <p className="mt-[20px] line-clamp-1 max-w-full text-[21px] leading-[1.3] break-words tracking-[0.06em] text-(--card-muted)">
-              {fields.company}
-            </p>
-          ) : null}
+          <CardText
+            value={fields.tagline}
+            className="line-clamp-3 max-w-[86%] leading-[1.12] font-medium break-words tracking-[-0.02em] text-(--card-ink)"
+            longAt={30}
+            longClass="text-[34px]"
+            shortClass="text-[44px]"
+          />
+          <CardText
+            value={fields.company}
+            className="mt-[20px] line-clamp-1 max-w-full text-[21px] leading-[1.3] break-words tracking-[0.06em] text-(--card-muted)"
+          />
         </section>
       </section>
     )
@@ -565,111 +531,69 @@ function editorialLayout({ side, fields, contacts, qr, mark, compact }: BodyProp
     <section className="flex h-full min-h-0 flex-col">
       <header className="flex min-w-0 flex-none items-end justify-between gap-[24px] border-b border-(--card-accent) pb-[22px]">
         <section className="min-w-0">
-          {fields.name ? (
-            <p
-              className={cn(
-                'line-clamp-2 leading-[1.05] font-semibold break-words tracking-[-0.025em] text-(--card-ink)',
-                fields.name.length > 12 ? 'text-[30px]' : 'text-[50px]',
-              )}
-            >
-              {fields.name}
-            </p>
-          ) : null}
-          {fields.title ? (
-            <p className="mt-[10px] line-clamp-1 text-[21px] leading-[1.25] break-words tracking-[0.06em] text-(--card-muted)">
-              {fields.title}
-            </p>
-          ) : null}
+          <CardText
+            value={fields.name}
+            className="line-clamp-2 leading-[1.05] font-semibold break-words tracking-[-0.025em] text-(--card-ink)"
+            longAt={12}
+            longClass="text-[30px]"
+            shortClass="text-[50px]"
+          />
+          <CardText
+            value={fields.title}
+            className="mt-[10px] line-clamp-1 text-[21px] leading-[1.25] break-words tracking-[0.06em] text-(--card-muted)"
+          />
         </section>
-        {fields.company ? (
-          <p className="max-w-[38%] flex-none text-right text-[17px] leading-[1.4] break-words text-(--card-muted)">
-            {fields.company}
-          </p>
-        ) : null}
+        <CardText
+          value={fields.company}
+          className="max-w-[38%] flex-none text-right text-[17px] leading-[1.4] break-words text-(--card-muted)"
+        />
       </header>
 
       <section className="flex min-h-0 flex-1 items-end justify-between gap-[36px] pt-[22px]">
-        <dl
-          className={cn(
-            'grid min-w-0 flex-1 gap-x-[14px]',
-            compact ? 'gap-y-[7px]' : 'gap-y-[10px]',
-          )}
-          style={{ gridTemplateColumns: 'auto minmax(0,1fr)' }}
-        >
-          {contacts.map((row) => (
-            <section key={row.key} className="contents">
-              <dt className="text-[15px] leading-[1.4] tracking-[0.12em] text-(--card-muted)">
-                {row.label}
-              </dt>
-              <dd
-                className={cn(
-                  'leading-[1.2] break-words text-(--card-ink) tabular-nums',
-                  row.key === 'address' || row.key === 'email' || row.key === 'site'
-                    ? 'line-clamp-2'
-                    : 'line-clamp-1',
-                  row.text.length > 32 ? 'text-[17px]' : 'text-[21px]',
-                )}
-              >
-                {row.text}
-              </dd>
-            </section>
-          ))}
-        </dl>
-        {qr ? (
-          <figure className="flex flex-none flex-col items-center gap-[9px]">
-            <img
-              data-card-image="wechatQr"
-              src={qr}
-              alt=""
-              className="size-[134px] bg-white p-[6px] object-contain"
-            />
-            <figcaption className="text-[15px] leading-normal text-(--card-muted)">
-              微信扫码
-            </figcaption>
-          </figure>
-        ) : null}
+        <CardContactsGrid
+          contacts={contacts}
+          dlClass={cn('grid min-w-0 flex-1 gap-x-[14px]', compact ? 'gap-y-[7px]' : 'gap-y-[10px]')}
+          dtClass="text-[15px] leading-[1.4] tracking-[0.12em] text-(--card-muted)"
+          longThreshold={32}
+          longTextClass="text-[17px]"
+          normalTextClass="text-[21px]"
+        />
+        <CardQrFigure
+          qr={qr}
+          figureClass="flex flex-none flex-col items-center gap-[9px]"
+          imgClass="size-[134px] p-[6px]"
+          captionClass="text-[15px] leading-normal text-(--card-muted)"
+        />
       </section>
     </section>
   )
 }
 
 /* ───────────────────────────── 5. 眉栏名录 ───────────────────────────── */
-/** 正面：顶部细眉栏里标志与公司名同排，中部大字标语。
- *  背面：上方头像姓名职位横排，下方浅底分隔条承载联络项与二维码。 */
 function mastheadLayout({ side, fields, contacts, qr, mark, avatar, compact }: BodyProps) {
   if (side === 'front') {
     return (
       <section className="flex h-full min-h-0 flex-col">
         <header className="flex flex-none items-center justify-between gap-[20px] border-b border-(--card-accent) pb-[18px]">
-          <img
-            data-card-image="logo"
-            src={mark}
-            alt=""
-            className="block h-[50px] w-[124px] object-contain object-left"
+          <CardLogo src={mark} className="h-[50px] w-[124px] object-left" />
+          <CardText
+            value={fields.company}
+            className="min-w-0 truncate text-[20px] leading-[1.3] font-medium tracking-[0.06em] text-(--card-ink)"
           />
-          {fields.company ? (
-            <p className="min-w-0 truncate text-[20px] leading-[1.3] font-medium tracking-[0.06em] text-(--card-ink)">
-              {fields.company}
-            </p>
-          ) : null}
         </header>
         <section className="flex min-h-0 flex-1 flex-col justify-center">
-          {fields.tagline ? (
-            <p
-              className={cn(
-                'line-clamp-3 max-w-[88%] leading-[1.16] font-medium break-words tracking-[-0.02em] text-(--card-ink)',
-                fields.tagline.length > 28 ? 'text-[36px]' : 'text-[46px]',
-              )}
-            >
-              {fields.tagline}
-            </p>
-          ) : null}
+          <CardText
+            value={fields.tagline}
+            className="line-clamp-3 max-w-[88%] leading-[1.16] font-medium break-words tracking-[-0.02em] text-(--card-ink)"
+            longAt={28}
+            longClass="text-[36px]"
+            shortClass="text-[46px]"
+          />
         </section>
-        {fields.site ? (
-          <p className="flex-none text-[17px] leading-[1.3] tracking-[0.18em] break-words text-(--card-muted) uppercase">
-            {fields.site}
-          </p>
-        ) : null}
+        <CardText
+          value={fields.site}
+          className="flex-none text-[17px] leading-[1.3] tracking-[0.18em] break-words text-(--card-muted) uppercase"
+        />
       </section>
     )
   }
@@ -677,37 +601,21 @@ function mastheadLayout({ side, fields, contacts, qr, mark, avatar, compact }: B
   return (
     <section className="flex h-full min-h-0 flex-col">
       <header className="flex min-w-0 flex-none items-center gap-[26px]">
-        {avatar ? (
-          <img
-            data-card-image="avatar"
-            src={avatar}
-            alt=""
-            className="size-[104px] flex-none rounded-full object-cover"
-          />
-        ) : null}
+        <CardAvatar src={avatar} className="size-[104px]" />
         <section className="min-w-0 flex-1">
-          {fields.name ? (
-            <p
-              className={cn(
-                'line-clamp-2 leading-[1.06] font-semibold break-words tracking-[-0.02em] text-(--card-ink)',
-                fields.name.length > 12 ? 'text-[30px]' : 'text-[46px]',
-              )}
-            >
-              {fields.name}
-            </p>
-          ) : null}
-          {fields.title ? (
-            <p className="mt-[10px] line-clamp-1 text-[21px] leading-[1.25] break-words text-(--card-muted)">
-              {fields.title}
-            </p>
-          ) : null}
+          <CardText
+            value={fields.name}
+            className="line-clamp-2 leading-[1.06] font-semibold break-words tracking-[-0.02em] text-(--card-ink)"
+            longAt={12}
+            longClass="text-[30px]"
+            shortClass="text-[46px]"
+          />
+          <CardText
+            value={fields.title}
+            className="mt-[10px] line-clamp-1 text-[21px] leading-[1.25] break-words text-(--card-muted)"
+          />
         </section>
-        <img
-          data-card-image="logo"
-          src={mark}
-          alt=""
-          className="block h-[46px] w-[118px] flex-none object-contain"
-        />
+        <CardLogo src={mark} className="h-[46px] w-[118px] flex-none" />
       </header>
 
       <section
@@ -716,79 +624,43 @@ function mastheadLayout({ side, fields, contacts, qr, mark, avatar, compact }: B
           compact ? 'py-[18px]' : 'py-[24px]',
         )}
       >
-        <dl
-          className={cn(
-            'grid min-w-0 flex-1 gap-x-[16px]',
-            compact ? 'gap-y-[6px]' : 'gap-y-[9px]',
-          )}
-          style={{ gridTemplateColumns: 'auto minmax(0,1fr)' }}
-        >
-          {contacts.map((row) => (
-            <section key={row.key} className="contents">
-              <dt className="text-[15px] leading-[1.4] tracking-[0.1em] text-(--card-muted)">
-                {row.label}
-              </dt>
-              <dd
-                className={cn(
-                  'leading-[1.2] break-words text-(--card-ink) tabular-nums',
-                  row.key === 'address' || row.key === 'email' || row.key === 'site'
-                    ? 'line-clamp-2'
-                    : 'line-clamp-1',
-                  row.text.length > 30 ? 'text-[16px]' : 'text-[20px]',
-                )}
-              >
-                {row.text}
-              </dd>
-            </section>
-          ))}
-        </dl>
-        {qr ? (
-          <figure className="flex flex-none flex-col items-center gap-[8px]">
-            <img
-              data-card-image="wechatQr"
-              src={qr}
-              alt=""
-              className="size-[122px] bg-white p-[6px] object-contain"
-            />
-            <figcaption className="text-[14px] leading-normal text-(--card-muted)">
-              微信扫码
-            </figcaption>
-          </figure>
-        ) : null}
+        <CardContactsGrid
+          contacts={contacts}
+          dlClass={cn('grid min-w-0 flex-1 gap-x-[16px]', compact ? 'gap-y-[6px]' : 'gap-y-[9px]')}
+          dtClass="text-[15px] leading-[1.4] tracking-[0.1em] text-(--card-muted)"
+          longThreshold={30}
+          longTextClass="text-[16px]"
+          normalTextClass="text-[20px]"
+        />
+        <CardQrFigure
+          qr={qr}
+          figureClass="flex flex-none flex-col items-center gap-[8px]"
+          imgClass="size-[122px] p-[6px]"
+          captionClass="text-[14px] leading-normal text-(--card-muted)"
+        />
       </section>
     </section>
   )
 }
 
 /* ───────────────────────────── 6. 极简纯印 ───────────────────────────── */
-/** 正面：大留白，只有标志、公司名与精炼标语。
- *  背面：大字号核心联系方式，紧凑扫码块贴在右侧。 */
-function minimalLayout({ side, fields, contacts, qr, mark, compact }: BodyProps) {
+function minimalLayout({ side, fields, contacts, qr, mark }: BodyProps) {
   if (side === 'front') {
     return (
       <section className="flex h-full min-h-0 flex-col justify-between">
-        <img
-          data-card-image="logo"
-          src={mark}
-          alt=""
-          className="block h-[46px] w-[112px] flex-none object-contain object-left"
-        />
+        <CardLogo src={mark} className="h-[46px] w-[112px] flex-none object-left" />
         <section className="min-h-0 flex-none">
-          {fields.company ? (
-            <p
-              className={cn(
-                'line-clamp-2 max-w-[92%] leading-[1.08] font-semibold break-words tracking-[-0.035em] text-(--card-ink)',
-                fields.company.length > 26 ? 'text-[44px]' : 'text-[58px]',
-              )}
-            >
-              {fields.company}
-            </p>
-          ) : null}
-          {fields.tagline ? (
-            <p className="mt-[18px] line-clamp-2 max-w-[80%] text-[21px] leading-[1.4] break-words text-(--card-muted)">
-              {fields.tagline}
-            </p>
-          ) : null}
+          <CardText
+            value={fields.company}
+            className="line-clamp-2 max-w-[92%] leading-[1.08] font-semibold break-words tracking-[-0.035em] text-(--card-ink)"
+            longAt={26}
+            longClass="text-[44px]"
+            shortClass="text-[58px]"
+          />
+          <CardText
+            value={fields.tagline}
+            className="mt-[18px] line-clamp-2 max-w-[80%] text-[21px] leading-[1.4] break-words text-(--card-muted)"
+          />
         </section>
       </section>
     )
@@ -797,21 +669,17 @@ function minimalLayout({ side, fields, contacts, qr, mark, compact }: BodyProps)
   return (
     <section className="flex h-full min-h-0 flex-col justify-between">
       <header className="min-w-0 flex-none">
-        {fields.name ? (
-          <p
-            className={cn(
-              'line-clamp-2 leading-[1.05] font-semibold break-words tracking-[-0.02em] text-(--card-ink)',
-              fields.name.length > 12 ? 'text-[28px]' : 'text-[42px]',
-            )}
-          >
-            {fields.name}
-          </p>
-        ) : null}
-        {fields.title ? (
-          <p className="mt-[8px] line-clamp-1 text-[20px] leading-[1.25] break-words text-(--card-muted)">
-            {fields.title}
-          </p>
-        ) : null}
+        <CardText
+          value={fields.name}
+          className="line-clamp-2 leading-[1.05] font-semibold break-words tracking-[-0.02em] text-(--card-ink)"
+          longAt={12}
+          longClass="text-[28px]"
+          shortClass="text-[42px]"
+        />
+        <CardText
+          value={fields.title}
+          className="mt-[8px] line-clamp-1 text-[20px] leading-[1.25] break-words text-(--card-muted)"
+        />
       </header>
 
       <section className="flex min-h-0 flex-1 items-end justify-between gap-[30px]">
@@ -824,9 +692,7 @@ function minimalLayout({ side, fields, contacts, qr, mark, compact }: BodyProps)
               <dd
                 className={cn(
                   'min-w-0 leading-[1.2] font-medium break-words text-(--card-ink) tabular-nums',
-                  row.key === 'address' || row.key === 'email' || row.key === 'site'
-                    ? 'line-clamp-2'
-                    : 'line-clamp-1',
+                  isMultiLineContact(row.key) ? 'line-clamp-2' : 'line-clamp-1',
                   row.key === 'phone' && row.text.length <= 20
                     ? 'text-[30px]'
                     : row.text.length > 30

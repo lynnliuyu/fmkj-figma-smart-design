@@ -85,13 +85,16 @@ export function redactAnalyticsText(raw: string, maxLen = MAX_ERROR_SUMMARY_LEN)
       /([?&](?:[a-z0-9_-]*(?:password|passwd|pwd|passcode|token|secret|key|auth|open[_-]?id|union[_-]?id|session|cookie)|code)=)[^&\s#]+/gi,
       '$1[REDACTED]',
     )
-    // 3) JSON / 日志 / 表单键值形式的密码、密钥、Cookie 与微信 OpenID/UnionID（支持引号、=、:、：）
+    // 3) JSON / 转义 JSON / 日志 / 表单键值形式的密码、密钥、Cookie 与微信 OpenID/UnionID（支持 \"、引号、=、:、：）
     .replace(
-      /((?:["']?)(?:\b[a-z0-9_-]*(?:password|passwd|pwd|passcode|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|session(?:[_-]?id)?|auth(?:orization)?|set-cookie|cookie|token|open[_-]?id|union[_-]?id)\b|密码|口令|密钥)(?:["']?)\s*(?:=|:|：)\s*)(?:"[^"]*"|'[^']*'|[^\s,&;'"}\])，。；]+)/gi,
+      /((?:\\?["'])?(?:\b[a-z0-9_-]*(?:password|passwd|pwd|passcode|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|session(?:[_-]?id)?|auth(?:orization)?|set-cookie|cookie|token|open[_-]?id|union[_-]?id)\b|密码|口令|密钥)(?:\\?["'])?\s*(?:=|:|：)\s*)(?:\\"(?:\\\\(?:\\\\|\\"|[^\\"])|[^\\"])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,&;'"}\])，。；]+)/gi,
       '$1[REDACTED]',
     )
-    // 3b) 空格分隔但带引号的密码字面量（如 password "MySecret123"）
-    .replace(/((?:\b(?:password|passwd|pwd)\b|密码)\s+["'])([^"']+)(["'])/gi, '$1[REDACTED]$3')
+    // 3b) 空格分隔但带引号的密码字面量（如 password "My\"Secret123"）
+    .replace(
+      /((?:\b(?:password|passwd|pwd)\b|密码)\s+)(?:\\"(?:\\\\(?:\\\\|\\"|[^\\"])|[^\\"])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/gi,
+      '$1"[REDACTED]"',
+    )
     // 4) 带常见前缀的密钥与微信 OpenID/UnionID 标识（如 sk_...、wx_openid_...、openid-...）
     .replace(/\b(?:sk|pk|ak|token|secret|key)[_-][A-Za-z0-9_-]{10,}\b/gi, '[KEY_REDACTED]')
     .replace(
@@ -103,18 +106,21 @@ export function redactAnalyticsText(raw: string, maxLen = MAX_ERROR_SUMMARY_LEN)
     // 6) 邮箱与手机号
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[EMAIL]')
     .replace(/(?<!\d)1[3-9]\d{9}(?!\d)/g, '[PHONE]')
-    // 7) IPv6（含方括号 [2001:db8::1]、IPv4 映射 ::ffff:1.2.3.4、完整 8 段、压缩 ::、混合尾段与 zone id，兼容中文标点紧邻）
+    // 7) IPv6（含方括号 [2001:db8::1] / 外置与内置 %en0/%25en0 ZoneID、IPv4 映射 ::ffff:1.2.3.4、完整 8 段、压缩 ::、混合尾段，兼容中文标点与端口紧邻）
     .replace(
-      /\[(?:::ffff:(?:\d{1,3}\.){3}\d{1,3}|(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?(?::(?:\d{1,3}\.){3}\d{1,3})?|::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?(?::(?:\d{1,3}\.){3}\d{1,3})?)(?:%[A-Za-z0-9._-]+)?\]/gi,
-      '[IP]',
-    )
-    .replace(/(?<![0-9a-fA-F:])::ffff:(?:\d{1,3}\.){3}\d{1,3}(?![0-9.])/gi, '[IP]')
-    .replace(
-      /(?<![0-9a-fA-F:])(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}(?:%[A-Za-z0-9._-]+)?(?![0-9a-fA-F:])/gi,
+      /\[(?:::ffff:(?:\d{1,3}\.){3}\d{1,3}|(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?(?::(?:\d{1,3}\.){3}\d{1,3})?|::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?(?::(?:\d{1,3}\.){3}\d{1,3})?)(?:%(?:25)?[A-Za-z0-9._-]+)?\](?:%(?:25)?[A-Za-z0-9._-]+)?/gi,
       '[IP]',
     )
     .replace(
-      /(?<![0-9a-fA-F:])(?:(?:[0-9a-fA-F]{1,4}:){2,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?|[0-9a-fA-F]{1,4}::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?|::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*))(?:(?::(?:\d{1,3}\.){3}\d{1,3})|(?:%[A-Za-z0-9._-]+))?(?![0-9a-fA-F:])/gi,
+      /(?<![0-9a-fA-F:])::ffff:(?:\d{1,3}\.){3}\d{1,3}(?![0-9.])(?:%(?:25)?[A-Za-z0-9._-]+)?/gi,
+      '[IP]',
+    )
+    .replace(
+      /(?<![0-9a-fA-F:])(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}(?![0-9a-fA-F:])(?:%(?:25)?[A-Za-z0-9._-]+)?/gi,
+      '[IP]',
+    )
+    .replace(
+      /(?<![0-9a-fA-F:])(?:(?:[0-9a-fA-F]{1,4}:){2,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?|[0-9a-fA-F]{1,4}::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?|::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*))(?::(?:\d{1,3}\.){3}\d{1,3})?(?![0-9a-fA-F:])(?:%(?:25)?[A-Za-z0-9._-]+)?/gi,
       '[IP]',
     )
     // 8) IPv4

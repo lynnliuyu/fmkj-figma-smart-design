@@ -11,13 +11,16 @@
 import type { Payload } from 'payload'
 
 import { rejectCrossOrigin } from '@/lib/ai-channels-http'
-import { authenticateAdminForJdSync, type AdminJdSyncDeps } from '@/lib/admin-jd-sync'
-import { CACHE_TAGS, expireTag } from '@/lib/cache-tags'
-import { toCatalogProduct, type CatalogProduct } from '@/lib/cached-data'
+import {
+  authenticateAdminForJdSync,
+  updateSyncedProduct,
+  uploadSyncedProductImage,
+  type AdminJdSyncDeps,
+} from '@/lib/admin-jd-sync'
 import { getPayloadClient } from '@/lib/payload'
 import { resolveTbFields, validateTbTpwd } from '@/lib/product-tb'
 import { executeTbProductSync, type FetchLike, type TaobaoUnionConfig } from '@/lib/taobao-union'
-import type { Media, Product } from '@/payload-types'
+import type { Product } from '@/payload-types'
 
 export type AdminTbSyncDeps = Pick<
   AdminJdSyncDeps,
@@ -37,11 +40,6 @@ function json(body: unknown, status: number): Response {
     status,
     headers: { 'Cache-Control': 'no-store' },
   })
-}
-
-function sanitizeImageFilename(itemId: string | null, productId: string, ext: string): string {
-  const base = (itemId || productId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'product'
-  return `tb-${base}-${Date.now().toString(36)}.${ext}`
 }
 
 async function resolveAuthAndProduct(
@@ -134,40 +132,41 @@ export async function handleAdminProductTbSync(
   const { payload, product: existing } = ctx
   const nowIso = (deps.now?.() ?? new Date()).toISOString()
 
-  // 清空全部淘宝私有字段
-  if (body.clear === true) {
-    const updated = (await payload.update({
-      collection: 'products',
-      id: existing.id,
-      data: {
-        tbItemId: null,
-        tbUrl: null,
-        tbTpwd: null,
-        tbSyncedAt: null,
-      } as never,
-      depth: 2,
-      overrideAccess: true,
-    })) as Product
-
-    expireTag(CACHE_TAGS.catalog)
-    expireTag(CACHE_TAGS.showcase)
-
+  const respondTbUpdate = async (
+    data: Record<string, unknown>,
+    mode: 'clear' | 'manual' | 'top',
+    extra: {
+      tbItemId?: string | null
+      tbUrl?: string | null
+      tbTpwd?: string | null
+      tbSyncedAt?: string | null
+      imageUpdated?: boolean
+      marketPriceHint?: number | null
+    } = {},
+  ) => {
+    const { updated, catalogProduct } = await updateSyncedProduct(payload, existing.id, data)
+    const isClear = mode === 'clear'
     return json(
       {
         ok: true,
-        product: toCatalogProduct(updated) as CatalogProduct,
+        product: catalogProduct,
         synced: {
-          mode: 'clear',
-          tbItemId: null,
-          tbUrl: null,
-          tbTpwd: null,
-          tbSyncedAt: null,
-          imageUpdated: false,
-          marketPriceHint: null,
+          mode,
+          tbItemId: isClear ? null : (updated.tbItemId ?? extra.tbItemId ?? null),
+          tbUrl: isClear ? null : (updated.tbUrl ?? extra.tbUrl ?? null),
+          tbTpwd: isClear ? null : (updated.tbTpwd ?? extra.tbTpwd ?? null),
+          tbSyncedAt: isClear ? null : (updated.tbSyncedAt ?? extra.tbSyncedAt ?? null),
+          imageUpdated: extra.imageUpdated ?? false,
+          marketPriceHint: extra.marketPriceHint ?? null,
         },
       },
       200,
     )
+  }
+
+  // 清空全部淘宝私有字段
+  if (body.clear === true) {
+    return respondTbUpdate({ tbItemId: null, tbUrl: null, tbTpwd: null, tbSyncedAt: null }, 'clear')
   }
 
   const manualTpwdStr = typeof body.tbTpwd === 'string' ? body.tbTpwd.trim() : ''
@@ -178,48 +177,22 @@ export async function handleAdminProductTbSync(
       body.tbItemId !== undefined ? body.tbItemId : (body.input ?? existing.tbItemId ?? ''),
       body.tbUrl !== undefined ? body.tbUrl : (existing.tbUrl ?? ''),
     )
-    if (!resolved.ok) {
-      return json({ ok: false, error: resolved.error }, 400)
-    }
+    if (!resolved.ok) return json({ ok: false, error: resolved.error }, 400)
 
     const tpwdCheck = validateTbTpwd(
       body.tbTpwd !== undefined ? body.tbTpwd : (existing.tbTpwd ?? null),
     )
-    if (!tpwdCheck.ok) {
-      return json({ ok: false, error: tpwdCheck.error }, 400)
-    }
+    if (!tpwdCheck.ok) return json({ ok: false, error: tpwdCheck.error }, 400)
 
-    const updated = (await payload.update({
-      collection: 'products',
-      id: existing.id,
-      data: {
+    return respondTbUpdate(
+      {
         tbItemId: resolved.tbItemId,
         tbUrl: resolved.tbUrl,
         tbTpwd: tpwdCheck.value,
         tbSyncedAt: nowIso,
-      } as never,
-      depth: 2,
-      overrideAccess: true,
-    })) as Product
-
-    expireTag(CACHE_TAGS.catalog)
-    expireTag(CACHE_TAGS.showcase)
-
-    return json(
-      {
-        ok: true,
-        product: toCatalogProduct(updated) as CatalogProduct,
-        synced: {
-          mode: 'manual',
-          tbItemId: updated.tbItemId ?? null,
-          tbUrl: updated.tbUrl ?? null,
-          tbTpwd: updated.tbTpwd ?? null,
-          tbSyncedAt: updated.tbSyncedAt ?? nowIso,
-          imageUpdated: false,
-          marketPriceHint: null,
-        },
       },
-      200,
+      'manual',
+      { tbSyncedAt: nowIso },
     )
   }
 
@@ -246,31 +219,18 @@ export async function handleAdminProductTbSync(
     gatewayUrl: deps.gatewayUrl,
     timestamp: deps.timestamp,
   })
-
-  if (!syncRes.ok) {
-    return json({ ok: false, error: syncRes.error }, syncRes.status)
-  }
+  if (!syncRes.ok) return json({ ok: false, error: syncRes.error }, syncRes.status)
 
   let uploadedMediaId: string | null = null
   if (syncRes.image) {
     try {
-      const media = (await payload.create({
-        collection: 'media',
-        data: { alt: existing.name },
-        file: {
-          data: syncRes.image.data,
-          mimetype: syncRes.image.mimetype,
-          name: sanitizeImageFilename(
-            syncRes.tbItemId,
-            String(existing.id),
-            syncRes.image.extension,
-          ),
-          size: syncRes.image.data.length,
-        },
-        overrideAccess: true,
-        depth: 0,
-      })) as Media
-      uploadedMediaId = String(media.id)
+      uploadedMediaId = await uploadSyncedProductImage(payload, {
+        prefix: 'tb',
+        alt: existing.name,
+        itemKey: syncRes.tbItemId,
+        productId: existing.id,
+        image: syncRes.image,
+      })
     } catch {
       return json({ ok: false, error: '淘宝主图转存到本地媒体库失败' }, 500)
     }
@@ -284,31 +244,12 @@ export async function handleAdminProductTbSync(
   if (syncRes.tbItemId) patchData.tbItemId = syncRes.tbItemId
   if (uploadedMediaId) patchData.image = uploadedMediaId
 
-  const updated = (await payload.update({
-    collection: 'products',
-    id: existing.id,
-    data: patchData as never,
-    depth: 2,
-    overrideAccess: true,
-  })) as Product
-
-  expireTag(CACHE_TAGS.catalog)
-  expireTag(CACHE_TAGS.showcase)
-
-  return json(
-    {
-      ok: true,
-      product: toCatalogProduct(updated) as CatalogProduct,
-      synced: {
-        mode: 'top',
-        tbItemId: updated.tbItemId ?? syncRes.tbItemId,
-        tbUrl: updated.tbUrl ?? syncRes.tbUrl,
-        tbTpwd: updated.tbTpwd ?? syncRes.tbTpwd,
-        tbSyncedAt: updated.tbSyncedAt ?? nowIso,
-        imageUpdated: Boolean(uploadedMediaId),
-        marketPriceHint: syncRes.marketPriceHint,
-      },
-    },
-    200,
-  )
+  return respondTbUpdate(patchData, 'top', {
+    tbItemId: syncRes.tbItemId,
+    tbUrl: syncRes.tbUrl,
+    tbTpwd: syncRes.tbTpwd,
+    tbSyncedAt: nowIso,
+    imageUpdated: Boolean(uploadedMediaId),
+    marketPriceHint: syncRes.marketPriceHint,
+  })
 }

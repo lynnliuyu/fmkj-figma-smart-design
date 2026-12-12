@@ -122,15 +122,6 @@ function matchWithIndex(
   return { line, product: best, deviceType: dt ?? best?.deviceType ?? null, score: bestScore }
 }
 
-/** 一行外店明细匹配到产品库的同级型号（没把握时 product 为 null） */
-export function matchCompetitorLine(
-  line: CompetitorLine,
-  catalog: CatalogProduct[],
-  opts: { preferBrand?: string | null } = {},
-): CompetitorMatch {
-  return matchWithIndex(line, indexCatalog(catalog), norm(opts.preferBrand ?? ''))
-}
-
 export const competitorQuoteHandlers: Record<string, AiToolHandler> = {
   async create_quote_from_competitor(args, ctx) {
     if (!ctx.projectId) return toolError('没有关联项目，请先新建或选择项目', '未关联项目')

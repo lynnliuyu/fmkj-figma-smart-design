@@ -3,7 +3,12 @@ import sharp from 'sharp'
 import { decodeScene, encodeDoc } from '@/board/packs/smart-home/codec'
 import type { BoardDoc, SheetObj } from '@/board/core/types'
 import { sheetsOf } from '@/board/core/ops'
-import { relId } from '@/lib/access'
+import {
+  buildInsufficientCreditsResponse,
+  createWallClockBudget,
+  getProjectPipelineLock,
+  loadEditableProjectForAi,
+} from '@/lib/ai-pipeline-guard'
 import { withPrepaidAi } from '@/lib/credit-charge'
 import { detectPlanBounds } from '@/lib/floor-plan-crop'
 import {
@@ -35,8 +40,6 @@ import {
   type SmartPointDrawingType,
   type ValidatedSmartPointsPlan,
 } from '@/lib/point-map-smart-vision-core'
-import { canEditProject, type CollaboratorItem } from '@/lib/project-access'
-import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
 import { withProjectLock } from '@/lib/project-lock'
 import { SHEET } from '@/lib/sheet-spec'
 import { loadProjectFloorplanImage, Twin3dGenerateError } from '@/lib/twin3d-vision'
@@ -73,107 +76,19 @@ const SMART_POINTS_VISION_SYSTEM =
   '你是资深住宅全屋智能与无主灯深化设计师。若同时收到原始图纸（图 1）与像素对齐的规范白底图（图 2），必须先对照图 1 判断原图是否自带灯光/开关/智能点位标注：凡原图自带点位必须 100% 忠实提取复刻到图 2 同坐标系（标 origin="original_plan"），严禁丢弃或推倒重排；仅按用户指定模式补充缺失智能设备或对纯户型图从零识房布点。严禁编造图上不存在的房间，严格只输出一个合法 JSON 对象，不附带任何解释性文字。'
 
 export function createSmartPointsBudget(totalMs: number) {
-  const startedAt = Date.now()
-  const deadlineAt = startedAt + totalMs
-  const controller = new AbortController()
-  let expired = totalMs <= 0
-  let timer: ReturnType<typeof setTimeout> | null = null
-
-  const clearTimer = () => {
-    if (timer !== null) {
-      clearTimeout(timer)
-      timer = null
-    }
-  }
-
-  const markExpired = () => {
-    expired = true
-    clearTimer()
-    if (!controller.signal.aborted) {
-      controller.abort(new DOMException('Smart points vision budget exceeded', 'TimeoutError'))
-    }
-  }
-
-  const armTimer = (delayMs: number) => {
-    clearTimer()
-    if (delayMs <= 0) {
-      markExpired()
-      return
-    }
-    timer = setTimeout(markExpired, delayMs)
-    if (typeof timer === 'object' && timer !== null && 'unref' in timer) {
-      timer.unref()
-    }
-  }
-
-  armTimer(totalMs)
-
-  const throwTimeout = (): never => {
-    markExpired()
-    console.warn('[point-map-smart-vision] 视觉布点失败', { code: 'UPSTREAM_TIMEOUT' })
-    throw new PointMapSmartGenerateError(SMART_POINTS_UNAVAILABLE_MESSAGE, 502, 'UPSTREAM_TIMEOUT')
-  }
-
-  const remainingMs = () => {
-    const left = deadlineAt - Date.now()
-    if (left <= 0) {
-      markExpired()
-      return 0
-    }
-    return left
-  }
-
-  const assertRemaining = (): number => {
-    if (expired || controller.signal.aborted) throwTimeout()
-    const left = remainingMs()
-    if (left <= 0) throwTimeout()
-    return left
-  }
-
-  const runWithinBudget = async <T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> => {
-    const left = assertRemaining()
-    armTimer(left)
-
-    let onAbort: (() => void) | null = null
-    const abortPromise = new Promise<never>((_resolve, reject) => {
-      onAbort = () =>
-        reject(new DOMException('Smart points vision budget exceeded', 'TimeoutError'))
-      if (controller.signal.aborted) {
-        onAbort()
-      } else {
-        controller.signal.addEventListener('abort', onAbort, { once: true })
-      }
-    })
-    const workPromise = work(controller.signal)
-    workPromise.catch(() => undefined)
-    abortPromise.catch(() => undefined)
-
-    try {
-      const value = await Promise.race([workPromise, abortPromise])
-      if (expired || controller.signal.aborted || Date.now() >= deadlineAt) {
-        throwTimeout()
-      }
-      return value
-    } catch (err) {
-      if (err instanceof PointMapSmartGenerateError) throw err
-      if (expired || controller.signal.aborted || Date.now() >= deadlineAt) {
-        throwTimeout()
-      }
-      throw err
-    } finally {
-      if (onAbort) controller.signal.removeEventListener('abort', onAbort)
-    }
-  }
-
-  return {
-    startedAt,
-    deadlineAt,
-    signal: controller.signal,
-    remainingMs,
-    assertRemaining,
-    runWithinBudget,
-    dispose: clearTimer,
-  }
+  return createWallClockBudget({
+    totalMs,
+    timeoutLabel: 'Smart points vision budget exceeded',
+    onTimeout: () => {
+      console.warn('[point-map-smart-vision] 视觉布点失败', { code: 'UPSTREAM_TIMEOUT' })
+      throw new PointMapSmartGenerateError(
+        SMART_POINTS_UNAVAILABLE_MESSAGE,
+        502,
+        'UPSTREAM_TIMEOUT',
+      )
+    },
+    isPassthroughError: (err) => err instanceof PointMapSmartGenerateError,
+  })
 }
 
 export type SmartPointsVisionBudget = ReturnType<typeof createSmartPointsBudget>
@@ -540,10 +455,7 @@ export async function runVisionSmartPointsForSheet(opts: {
   }
 }
 
-const lockGlobal = globalThis as typeof globalThis & {
-  __fmkjSmartPointProjects?: Set<string>
-}
-const activeSmartPointProjects = (lockGlobal.__fmkjSmartPointProjects ??= new Set<string>())
+const activeSmartPointProjects = getProjectPipelineLock('__fmkjSmartPointProjects')
 
 export type SmartGenerateProjectPointsDeps = VisionSmartPointsDeps & {
   runVisionForSheet?: typeof runVisionSmartPointsForSheet
@@ -627,41 +539,9 @@ export async function smartGenerateProjectPoints(opts: {
   const userId = String(opts.user.id)
   const includeLighting = opts.includeLighting !== false
 
-  const rawProject = await payload
-    .findByID({
-      collection: 'projects',
-      id: projectId,
-      depth: 0,
-      overrideAccess: true,
-      select: {
-        name: true,
-        status: true,
-        owner: true,
-        collaborators: true,
-        pointMap: true,
-      },
-    })
-    .catch(() => null)
-
-  if (!rawProject) {
-    return { status: 404, body: { ok: false, error: '项目不存在或已被删除' } }
-  }
-
-  const collabs =
-    (rawProject as unknown as { collaborators?: CollaboratorItem[] | null }).collaborators ?? []
-  const accessTarget = { owner: rawProject.owner, collaborators: collabs }
-  const ownerId = relId(rawProject.owner)
-  const isMember = ownerId === userId || collabs.some((c) => relId(c.user) === userId)
-
-  if (!isMember) {
-    return { status: 403, body: { ok: false, error: '无权操作该项目' } }
-  }
-  if (!canEditProject(accessTarget, userId)) {
-    return { status: 403, body: { ok: false, error: READONLY_COLLAB_MESSAGE } }
-  }
-  if (rawProject.status === 'archived') {
-    return { status: 403, body: { ok: false, error: ARCHIVED_MESSAGE } }
-  }
+  const guard = await loadEditableProjectForAi({ payload, projectId, userId })
+  if (!guard.ok) return { status: guard.status, body: { ok: false, error: guard.error } }
+  const rawProject = guard.project
 
   const resolved = resolveSmartPointTargetSheets(rawProject.pointMap, opts.sheetId)
   if (!resolved.targets.length) {
@@ -890,28 +770,13 @@ export async function smartGenerateProjectPoints(opts: {
   } catch (error) {
     const errStatus = (error as { status?: unknown } | null | undefined)?.status
     if (errStatus === 402 && !enteredRun && cost > 0) {
-      const freshUser = await payload
-        .findByID({
-          collection: 'users',
-          id: userId,
-          depth: 0,
-          overrideAccess: true,
-          select: { aiCredits: true },
-        })
-        .catch(() => null)
-      const currentBalance = Number(
-        (freshUser as { aiCredits?: number | null } | null)?.aiCredits ?? opts.user.aiCredits ?? 0,
-      )
-      return {
-        status: 402,
-        body: {
-          ok: false,
-          code: 'INSUFFICIENT_CREDITS',
-          requiredCredits: cost,
-          currentBalance,
-          error: `积分不足：AI 视觉智能布点需要 ${cost} 积分，当前可用余额 ${currentBalance} 积分`,
-        },
-      }
+      return buildInsufficientCreditsResponse({
+        payload,
+        userId,
+        fallbackBalance: opts.user.aiCredits,
+        requiredCredits: cost,
+        actionLabel: 'AI 视觉智能布点',
+      })
     }
 
     const status =

@@ -14,7 +14,6 @@ import {
   X,
 } from 'lucide-react'
 
-import { BrandLogo } from '@/components/brand-logo'
 import { PointMarker } from '@/components/point-marker'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
@@ -22,7 +21,6 @@ import { IconButton } from '@astryxdesign/core/IconButton'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { ScrollableArea } from '@astryxdesign/core/ScrollableArea'
 import { Selector, SelectorOption } from '@astryxdesign/core/Selector'
-import { ProgressBar } from '@astryxdesign/core/ProgressBar'
 import { LEVEL_LABEL, type AreaAnalysis } from '@/lib/area-analysis'
 import { AREA_TYPES, areaTypeLabel } from '@/lib/area-types'
 import {
@@ -35,7 +33,6 @@ import {
   type DeviceType,
 } from '@/lib/device-types'
 import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
-import { PRICE_PENDING_LABEL } from '@/lib/product-display'
 import { cn } from '@/lib/utils'
 
 export type PointProduct = {
@@ -50,9 +47,6 @@ export type PointProduct = {
   brandLogo: string | null
   image: string | null
 }
-
-export const DEFAULT_VALUE = '__default'
-export const NONE_VALUE = '__none'
 
 /** 区域类型的下拉选项。提到模块作用域，避免每次渲染重建数组导致 Selector 重算选项。 */
 const AREA_TYPE_OPTIONS = AREA_TYPES.map((t) => ({ value: t.value, label: t.label }))
@@ -80,23 +74,6 @@ const DEVICE_TYPE_SECTIONS = DEVICE_GROUPS.map(({ category, types }) => ({
 }))
 export const yuan = (n: number) => `¥${n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
 export const DRAG_TYPE = 'application/x-fmkj-device'
-
-export function ProductLine({ product, hint }: { product: PointProduct; hint?: string }) {
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <BrandLogo
-        name={product.brand}
-        logo={product.brandLogo}
-        className="h-3.5 max-w-12 shrink-0"
-      />
-      <span className="min-w-0 truncate">{product.name}</span>
-      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-        {product.price > 0 ? yuan(product.price) : PRICE_PENDING_LABEL}
-      </span>
-      {hint ? <span className="shrink-0 text-xs text-muted-foreground">{hint}</span> : null}
-    </span>
-  )
-}
 
 /* ------------------------------ 放置设备 ------------------------------ */
 
@@ -870,35 +847,5 @@ export function PointMapContextMenu({
         <span>图纸铺满画布（100%）</span>
       </button>
     </div>
-  )
-}
-
-/**
- * 点位覆盖率条：官方 `ProgressBar` 的轨道默认 8px，这里压到 6px。
- *
- * ⚠️ 这条覆盖能生效靠的是 **CSS 级联层序**，不是选择器权重。
- * 官方的高度规则是 `astryx.css:1949` 的
- * `.xdk7pt:not(#\#):not(#\#):not(#\#):not(#\#){height:8px}`，实际权重 **(4,1,0)**；
- * 本行 Tailwind 任意变体 `[&_…]:h-1.5` 编译出的规则权重只有 **(0,2,0)**。
- * 也就是说**按权重本行会输**（这正是「靠特定度压过去」那类说法错的地方）。
- * 它真正生效的原因是 `src/app/(frontend)/layers.css` 声明了
- * `@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;`：
- * 官方高度规则落在 `astryx-base` 层，Tailwind 工具类落在**最后的 `utilities` 层**，
- * 层序决定胜负，与权重无关。
- *
- * 🚨 因此这行依赖「`utilities` 排在最后」这一前提，**层序一改就会静默失效**（不报错、只是高度回到 8px）。
- *
- * 当前全仓没有渲染点（只有这里一个定义）；保留是为了暂存覆盖率展示，`hasValueLabel`
- * 保证日后一旦启用会显示数值，而不是只画一根没有数字的条。
- */
-export function CoverageBar({ value }: { value: number }) {
-  return (
-    <ProgressBar
-      label="点位覆盖率"
-      isLabelHidden
-      hasValueLabel
-      value={value}
-      className="[&_.astryx-progress-bar-track]:h-1.5"
-    />
   )
 }

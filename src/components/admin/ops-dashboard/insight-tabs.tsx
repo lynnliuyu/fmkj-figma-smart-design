@@ -1,71 +1,122 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 
 import type { AnalyticsPlatform } from '@/collections/SiteAnalyticsEvents'
 import type { AdminAnalyticsOverview, AdminErrorStreamItem } from '@/lib/admin-analytics'
+
+const PLATFORM_LABELS: Record<AnalyticsPlatform, string> = {
+  'desktop-win': 'Windows 桌面',
+  'desktop-mac': 'macOS 桌面',
+  mobile: '移动端',
+  web: '网页端',
+}
+
+const HEALTH_BADGES: Record<
+  AdminAnalyticsOverview['customers'][number]['healthStatus'],
+  { text: string; cls: string }
+> = {
+  stuck_zero: { text: '0 点位卡住', cls: 'fmkj-ops-pill-amber' },
+  has_error: { text: '有报错记录', cls: 'fmkj-ops-pill-red' },
+  low_credits: { text: '低积分', cls: 'fmkj-ops-pill-blue' },
+  healthy: { text: '使用正常', cls: 'fmkj-ops-pill-green' },
+}
+
+const S = {
+  rowBetween: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  } as CSSProperties,
+  row: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 } as CSSProperties,
+  col: { display: 'flex', flexDirection: 'column', gap: 4 } as CSSProperties,
+  muted12: { fontSize: 12, color: 'var(--ops-muted)' } as CSSProperties,
+  muted115: { fontSize: 11.5, color: 'var(--ops-muted)' } as CSSProperties,
+  truncate: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as CSSProperties,
+}
 
 function formatShortTime(iso: string): string {
   if (!iso || iso.startsWith('1970-')) return '—'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mi = String(d.getMinutes()).padStart(2, '0')
-  return `${mm}-${dd} ${hh}:${mi}`
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-function platformLabel(platform: AnalyticsPlatform | null): string {
-  if (platform === 'desktop-win') return 'Windows 桌面'
-  if (platform === 'desktop-mac') return 'macOS 桌面'
-  if (platform === 'mobile') return '移动端'
-  if (platform === 'web') return '网页端'
-  return '—'
-}
+const platformLabel = (platform: AnalyticsPlatform | null) =>
+  (platform && PLATFORM_LABELS[platform]) || '—'
 
-function healthBadge(status: AdminAnalyticsOverview['customers'][number]['healthStatus']) {
-  if (status === 'stuck_zero') return { text: '0 点位卡住', cls: 'fmkj-ops-pill-amber' }
-  if (status === 'has_error') return { text: '有报错记录', cls: 'fmkj-ops-pill-red' }
-  if (status === 'low_credits') return { text: '低积分', cls: 'fmkj-ops-pill-blue' }
-  return { text: '使用正常', cls: 'fmkj-ops-pill-green' }
+function MetricBarCard({
+  title,
+  desc,
+  empty,
+  gap = 10,
+  rows,
+}: {
+  title: string
+  desc: string
+  empty?: string
+  gap?: number
+  rows: { key: string; left: ReactNode; right: ReactNode; pct: number; fillBg?: string }[]
+}) {
+  return (
+    <div className="fmkj-ops-card">
+      <div className="fmkj-ops-card-head">
+        <div>
+          <h4 className="fmkj-ops-card-title">{title}</h4>
+          <p className="fmkj-ops-card-desc">{desc}</p>
+        </div>
+      </div>
+      <div className="fmkj-ops-card-body" style={{ display: 'flex', flexDirection: 'column', gap }}>
+        {rows.length === 0 && empty ? (
+          <div style={S.muted12}>{empty}</div>
+        ) : (
+          rows.map((r) => (
+            <div key={r.key} style={S.col}>
+              <div
+                style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, gap: 8 }}
+              >
+                <span style={{ fontWeight: 600 }}>{r.left}</span>
+                <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                  {r.right}
+                </span>
+              </div>
+              <div className="fmkj-ops-bar-track">
+                <div
+                  className="fmkj-ops-bar-fill"
+                  style={{ width: `${r.pct}%`, ...(r.fillBg ? { background: r.fillBg } : {}) }}
+                />
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  )
 }
 
 function DailyTrendChart({ data }: { data: AdminAnalyticsOverview['dailyTrend'] }) {
   const maxPv = Math.max(1, ...data.map((d) => d.pv))
   const maxDl = Math.max(1, ...data.map((d) => d.downloads))
-  const chartW = 720
-  const chartH = 190
-  const padL = 36
-  const padR = 36
-  const padT = 18
-  const padB = 30
+  const [chartW, chartH, padL, padR, padT, padB] = [720, 190, 36, 36, 18, 30]
   const plotW = chartW - padL - padR
   const plotH = chartH - padT - padB
   const stepX = data.length > 0 ? plotW / data.length : plotW
   const barW = Math.max(6, Math.min(28, stepX * 0.56))
-
   const dlPoints = data
-    .map((d, i) => {
-      const x = padL + i * stepX + stepX / 2
-      const y = padT + plotH - (d.downloads / maxDl) * (plotH - 6)
-      return `${x.toFixed(1)},${y.toFixed(1)}`
-    })
+    .map(
+      (d, i) =>
+        `${(padL + i * stepX + stepX / 2).toFixed(1)},${(padT + plotH - (d.downloads / maxDl) * (plotH - 6)).toFixed(1)}`,
+    )
     .join(' ')
-
   const labelStep = data.length > 14 ? 5 : 1
 
   return (
     <div style={{ width: '100%', overflowX: 'auto' }}>
       <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 16,
-          fontSize: 12,
-          color: 'var(--ops-muted)',
-          marginBottom: 8,
-        }}
+        style={{ display: 'flex', alignItems: 'center', gap: 16, ...S.muted12, marginBottom: 8 }}
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <span
@@ -139,12 +190,11 @@ function DailyTrendChart({ data }: { data: AdminAnalyticsOverview['dailyTrend'] 
         {data.map((d, i) => {
           const cx = padL + i * stepX + stepX / 2
           const h = (d.pv / maxPv) * (plotH - 6)
-          const y = padT + plotH - h
           return (
             <g key={d.date}>
               <rect
                 x={cx - barW / 2}
-                y={y}
+                y={padT + plotH - h}
                 width={barW}
                 height={Math.max(h, d.pv > 0 ? 3 : 0)}
                 rx={3}
@@ -185,17 +235,19 @@ function DailyTrendChart({ data }: { data: AdminAnalyticsOverview['dailyTrend'] 
           />
         ) : null}
 
-        {data.map((d, i) => {
-          const cx = padL + i * stepX + stepX / 2
-          const cy = padT + plotH - (d.downloads / maxDl) * (plotH - 6)
-          return (
-            <circle key={`dl-${d.date}`} cx={cx} cy={cy} r={3.2} fill="#1d4ed8">
-              <title>
-                {d.date}: 下载 {d.downloads} 次（Win {d.downloadsWin} / Mac {d.downloadsMac}）
-              </title>
-            </circle>
-          )
-        })}
+        {data.map((d, i) => (
+          <circle
+            key={`dl-${d.date}`}
+            cx={padL + i * stepX + stepX / 2}
+            cy={padT + plotH - (d.downloads / maxDl) * (plotH - 6)}
+            r={3.2}
+            fill="#1d4ed8"
+          >
+            <title>
+              {d.date}: 下载 {d.downloads} 次（Win {d.downloadsWin} / Mac {d.downloadsMac}）
+            </title>
+          </circle>
+        ))}
       </svg>
     </div>
   )
@@ -239,9 +291,18 @@ export function OpsInsightTabs({
     })
   }, [data.sheetInspections, customerQuery, onlyZero])
 
-  const filteredErrors = useMemo(() => {
-    if (errorFilter === 'all') return data.errorStream
-    return data.errorStream.filter((e) => e.source === errorFilter)
+  const { filteredErrors, clientErrCount, aiErrCount } = useMemo(() => {
+    let clientCount = 0
+    let aiCount = 0
+    for (const e of data.errorStream) {
+      if (e.source === 'client') clientCount++
+      else if (e.source === 'ai') aiCount++
+    }
+    const list =
+      errorFilter === 'all'
+        ? data.errorStream
+        : data.errorStream.filter((e) => e.source === errorFilter)
+    return { filteredErrors: list, clientErrCount: clientCount, aiErrCount: aiCount }
   }, [data.errorStream, errorFilter])
 
   const copyError = (item: AdminErrorStreamItem) => {
@@ -253,60 +314,49 @@ export function OpsInsightTabs({
   return (
     <div className="fmkj-ops-card">
       <div className="fmkj-ops-tabs" role="tablist" aria-label="运营洞察维度">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'customers'}
-          className="fmkj-ops-tab"
-          data-active={activeTab === 'customers'}
-          onClick={() => onTabChange('customers')}
-        >
-          客户使用明细 ({data.customers.length})
-          {data.health.zeroPointSheets > 0 ? (
-            <span className="fmkj-ops-pill fmkj-ops-pill-amber">
-              {data.health.zeroPointSheets} 张 0 点位
-            </span>
-          ) : null}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'trends'}
-          className="fmkj-ops-tab"
-          data-active={activeTab === 'trends'}
-          onClick={() => onTabChange('trends')}
-        >
-          访问与下载趋势
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'errors'}
-          className="fmkj-ops-tab"
-          data-active={activeTab === 'errors'}
-          onClick={() => onTabChange('errors')}
-        >
-          AI 与前端报错排障 ({data.errorStream.length})
-          {data.health.errors24h > 0 ? (
-            <span className="fmkj-ops-pill fmkj-ops-pill-red">{data.health.errors24h}</span>
-          ) : null}
-        </button>
+        {(
+          [
+            [
+              'customers',
+              <>
+                客户使用明细 ({data.customers.length})
+                {data.health.zeroPointSheets > 0 ? (
+                  <span className="fmkj-ops-pill fmkj-ops-pill-amber">
+                    {data.health.zeroPointSheets} 张 0 点位
+                  </span>
+                ) : null}
+              </>,
+            ],
+            ['trends', '访问与下载趋势'],
+            [
+              'errors',
+              <>
+                AI 与前端报错排障 ({data.errorStream.length})
+                {data.health.errors24h > 0 ? (
+                  <span className="fmkj-ops-pill fmkj-ops-pill-red">{data.health.errors24h}</span>
+                ) : null}
+              </>,
+            ],
+          ] as const
+        ).map(([tabKey, content]) => (
+          <button
+            key={tabKey}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tabKey}
+            className="fmkj-ops-tab"
+            data-active={activeTab === tabKey}
+            onClick={() => onTabChange(tabKey)}
+          >
+            {content}
+          </button>
+        ))}
       </div>
 
-      {/* Tab 1: 客户使用明细 + 户型图缩略图预览 */}
       {activeTab === 'customers' ? (
         <div className="fmkj-ops-card-body">
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              marginBottom: 14,
-            }}
-          >
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <div style={{ ...S.rowBetween, marginBottom: 14 }}>
+            <div style={S.row}>
               <input
                 type="search"
                 className="fmkj-ops-input"
@@ -324,7 +374,7 @@ export function OpsInsightTabs({
                   : `只看 0 点位卡住客户（${data.health.zeroPointSheets}）`}
               </button>
             </div>
-            <span style={{ fontSize: 12, color: 'var(--ops-muted)' }}>
+            <span style={S.muted12}>
               匹配 {filteredCustomers.length} 位客户 · {filteredSheets.length} 张户型图
             </span>
           </div>
@@ -359,15 +409,14 @@ export function OpsInsightTabs({
                   </tr>
                 ) : (
                   filteredCustomers.slice(0, 40).map((c) => {
-                    const badge = healthBadge(c.healthStatus)
+                    const badge = HEALTH_BADGES[c.healthStatus] ?? HEALTH_BADGES.healthy
                     return (
                       <tr key={c.userId}>
                         <td>
                           <div style={{ fontWeight: 600 }}>{c.name}</div>
                           <div
                             style={{
-                              fontSize: 11.5,
-                              color: 'var(--ops-muted)',
+                              ...S.muted115,
                               display: 'flex',
                               alignItems: 'center',
                               gap: 6,
@@ -434,15 +483,12 @@ export function OpsInsightTabs({
             </table>
           </div>
 
-          {/* 户型图缩略图复盘网格（整合原 /settings/reports 诊断能力） */}
           <div style={{ marginTop: 20 }}>
             <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>
               客户户型图缩略图排查（点击缩略图放大核查原图）
             </div>
             {filteredSheets.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--ops-muted)', padding: '12px 0' }}>
-                暂无符合条件的客户户型图。
-              </div>
+              <div style={{ ...S.muted12, padding: '12px 0' }}>暂无符合条件的客户户型图。</div>
             ) : (
               <div className="fmkj-ops-sheets-grid">
                 {filteredSheets.slice(0, 12).map((sh) => (
@@ -463,18 +509,10 @@ export function OpsInsightTabs({
                         <img src={sh.url} alt={sh.sheetName} />
                       </button>
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div
-                          style={{
-                            fontWeight: 600,
-                            fontSize: 12.5,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
+                        <div style={{ fontWeight: 600, fontSize: 12.5, ...S.truncate }}>
                           {sh.projectName}
                         </div>
-                        <div style={{ fontSize: 11.5, color: 'var(--ops-muted)', marginTop: 2 }}>
+                        <div style={{ ...S.muted115, marginTop: 2 }}>
                           {sh.ownerName} · {sh.sheetName}
                         </div>
                         <div
@@ -499,11 +537,8 @@ export function OpsInsightTabs({
                     </div>
                     <div
                       style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        fontSize: 11.5,
-                        color: 'var(--ops-muted)',
+                        ...S.rowBetween,
+                        ...S.muted115,
                         borderTop: '1px solid var(--ops-border)',
                         paddingTop: 8,
                       }}
@@ -528,7 +563,6 @@ export function OpsInsightTabs({
         </div>
       ) : null}
 
-      {/* Tab 2: 访问与下载趋势 */}
       {activeTab === 'trends' ? (
         <div
           className="fmkj-ops-card-body"
@@ -540,116 +574,59 @@ export function OpsInsightTabs({
             </div>
             <DailyTrendChart data={data.dailyTrend} />
           </div>
-
           <div className="fmkj-ops-two-col">
-            <div className="fmkj-ops-card">
-              <div className="fmkj-ops-card-head">
-                <div>
-                  <h4 className="fmkj-ops-card-title">热门页面 Top 排行</h4>
-                  <p className="fmkj-ops-card-desc">已自动过滤爬虫与 /admin 自身流量</p>
-                </div>
-              </div>
-              <div
-                className="fmkj-ops-card-body"
-                style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
-              >
-                {data.traffic.topPages.length === 0 ? (
-                  <div style={{ fontSize: 12, color: 'var(--ops-muted)' }}>
-                    当前周期暂无访问记录
-                  </div>
-                ) : (
-                  data.traffic.topPages.map((p) => (
-                    <div key={p.path} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          fontSize: 12.5,
-                          gap: 8,
-                        }}
-                      >
-                        <span style={{ fontWeight: 600 }}>
-                          {p.label}{' '}
-                          <code style={{ fontSize: 11, color: 'var(--ops-muted)' }}>{p.path}</code>
-                        </span>
-                        <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                          <strong>{p.pv}</strong> PV · {p.uv} UV ({p.sharePct}%)
-                        </span>
-                      </div>
-                      <div className="fmkj-ops-bar-track">
-                        <div
-                          className="fmkj-ops-bar-fill"
-                          style={{ width: `${Math.max(4, p.sharePct)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="fmkj-ops-card">
-              <div className="fmkj-ops-card-head">
-                <div>
-                  <h4 className="fmkj-ops-card-title">桌面客户端下载渠道分布</h4>
-                  <p className="fmkj-ops-card-desc">按 Windows / macOS Apple / macOS Intel 分拆</p>
-                </div>
-              </div>
-              <div
-                className="fmkj-ops-card-body"
-                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-              >
-                {data.downloads.channels.map((ch) => (
-                  <div key={ch.target} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <div
-                      style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}
-                    >
-                      <span style={{ fontWeight: 600 }}>{ch.label}</span>
-                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        <strong>{ch.count}</strong> 次 ({ch.sharePct}%)
-                      </span>
-                    </div>
-                    <div className="fmkj-ops-bar-track">
-                      <div
-                        className="fmkj-ops-bar-fill"
-                        style={{
-                          width: `${ch.count > 0 ? Math.max(5, ch.sharePct) : 0}%`,
-                          background: ch.target === 'win-nsis' ? '#1d4ed8' : '#b8452a',
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <MetricBarCard
+              title="热门页面 Top 排行"
+              desc="已自动过滤爬虫与 /admin 自身流量"
+              empty="当前周期暂无访问记录"
+              rows={data.traffic.topPages.map((p) => ({
+                key: p.path,
+                left: (
+                  <>
+                    {p.label}{' '}
+                    <code style={{ fontSize: 11, color: 'var(--ops-muted)' }}>{p.path}</code>
+                  </>
+                ),
+                right: (
+                  <>
+                    <strong>{p.pv}</strong> PV · {p.uv} UV ({p.sharePct}%)
+                  </>
+                ),
+                pct: Math.max(4, p.sharePct),
+              }))}
+            />
+            <MetricBarCard
+              title="桌面客户端下载渠道分布"
+              desc="按 Windows / macOS Apple / macOS Intel 分拆"
+              gap={12}
+              rows={data.downloads.channels.map((ch) => ({
+                key: ch.target,
+                left: ch.label,
+                right: (
+                  <>
+                    <strong>{ch.count}</strong> 次 ({ch.sharePct}%)
+                  </>
+                ),
+                pct: ch.count > 0 ? Math.max(5, ch.sharePct) : 0,
+                fillBg: ch.target === 'win-nsis' ? '#1d4ed8' : '#b8452a',
+              }))}
+            />
           </div>
         </div>
       ) : null}
 
-      {/* Tab 3: AI 与前端报错排障流水 */}
       {activeTab === 'errors' ? (
         <div
           className="fmkj-ops-card-body"
           style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
         >
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-            }}
-          >
+          <div style={S.rowBetween}>
             <div className="fmkj-ops-seg">
               {(
                 [
                   ['all', `全部异常 (${data.errorStream.length})`],
-                  [
-                    'client',
-                    `前端/桌面端 (${data.errorStream.filter((e) => e.source === 'client').length})`,
-                  ],
-                  ['ai', `AI 服务 (${data.errorStream.filter((e) => e.source === 'ai').length})`],
+                  ['client', `前端/桌面端 (${clientErrCount})`],
+                  ['ai', `AI 服务 (${aiErrCount})`],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -663,7 +640,7 @@ export function OpsInsightTabs({
                 </button>
               ))}
             </div>
-            <span style={{ fontSize: 12, color: 'var(--ops-muted)' }}>
+            <span style={S.muted12}>
               所有日志已自动脱敏（剥离邮箱/手机号/令牌/明文 IP），支持一键复制排障
             </span>
           </div>
@@ -685,16 +662,8 @@ export function OpsInsightTabs({
             <div className="fmkj-ops-err-list">
               {filteredErrors.map((err) => (
                 <div key={err.id} className="fmkj-ops-err-item">
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ ...S.rowBetween, gap: 8 }}>
+                    <div style={S.row}>
                       <span
                         className={`fmkj-ops-pill ${err.source === 'ai' ? 'fmkj-ops-pill-amber' : 'fmkj-ops-pill-red'}`}
                       >
@@ -702,7 +671,7 @@ export function OpsInsightTabs({
                       </span>
                       <strong style={{ fontSize: 13 }}>{err.title}</strong>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
+                    <div style={{ ...S.row, fontSize: 11.5 }}>
                       <span style={{ color: 'var(--ops-muted)' }}>
                         {formatShortTime(err.createdAt)}
                       </span>
@@ -712,15 +681,7 @@ export function OpsInsightTabs({
                     </div>
                   </div>
                   <div style={{ fontSize: 12.5, lineHeight: 1.5 }}>{err.summary}</div>
-                  <div
-                    style={{
-                      fontSize: 11.5,
-                      color: 'var(--ops-muted)',
-                      display: 'flex',
-                      gap: 12,
-                      flexWrap: 'wrap',
-                    }}
-                  >
+                  <div style={{ ...S.row, ...S.muted115, gap: 12 }}>
                     <span>触发方：{err.actorLabel}</span>
                     {err.platform ? (
                       <span>
@@ -740,10 +701,7 @@ export function OpsInsightTabs({
               <div className="fmkj-ops-card-head">
                 <h4 className="fmkj-ops-card-title">AI 模型调用分布</h4>
               </div>
-              <div
-                className="fmkj-ops-card-body"
-                style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}
-              >
+              <div className="fmkj-ops-card-body" style={S.row}>
                 {data.modelStats.map((m) => (
                   <span key={m.model} className="fmkj-ops-pill fmkj-ops-pill-neutral">
                     {m.model}：{m.calls} 次（{m.credits} 积分）
@@ -755,7 +713,6 @@ export function OpsInsightTabs({
         </div>
       ) : null}
 
-      {/* 户型图原图放大弹窗 */}
       {previewImg ? (
         <div
           className="fmkj-ops-modal"
@@ -766,9 +723,7 @@ export function OpsInsightTabs({
           <div className="fmkj-ops-modal-box" onClick={(e) => e.stopPropagation()}>
             <div
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
+                ...S.rowBetween,
                 padding: '12px 16px',
                 borderBottom: '1px solid var(--ops-border)',
                 fontWeight: 600,

@@ -58,15 +58,6 @@ export function checkBrowserSupport(): BrowserCheckResult {
   return { decision: 'unknown' }
 }
 
-/** 给 UI 用的中文提示文案（旧内核可见；新版/未知显示为空，不占位）。 */
-export function browserWarningHtml(result: BrowserCheckResult): string {
-  if (result.decision !== 'too-old') return ''
-  return (
-    `⚠️ 您的浏览器版本过旧（${result.info}），界面可能显示异常。` +
-    `更新方法：Edge → 设置 → 关于 Microsoft Edge；Chrome → 设置 → 关于 Chrome，更新后刷新页面。`
-  )
-}
-
 /**
  * 内联早期脚本（服务器渲染，语言兼容旧内核，受现有 CSP 允许：script-src 含 'unsafe-inline'）。
  * 在 App chunk/CSS 可能失效时仍能挂上提示 DOM。

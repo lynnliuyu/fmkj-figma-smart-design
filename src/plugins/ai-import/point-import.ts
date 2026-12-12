@@ -13,12 +13,11 @@
  * }
  * 只给一张图纸时可以省略 sheets，直接写 { "points": [...] }，导入到当前图纸。
  */
-import { AREA_TYPES, inferAreaType, isAreaType, type AreaType } from '@/lib/area-types'
+import { inferAreaType, isAreaType, type AreaType } from '@/lib/area-types'
 import {
   categoryOf,
   categoryOfType,
   DEVICE_TYPES,
-  deviceTypeOf,
   inferDeviceType,
   isDeviceType,
   isWifiApAlias,
@@ -28,14 +27,11 @@ import {
   buildPointElements,
   nextPointCode,
   type AreaInfo,
-  type PointInfo,
   type SceneEl,
   type SheetInfo,
 } from '@/lib/point-scene'
-import { DESIGN_RULE_TEXT, isDrawingOnlyType, NEEDS_SWITCH_TYPES } from '@/lib/design-rules'
+import { isDrawingOnlyType, NEEDS_SWITCH_TYPES } from '@/lib/design-rules'
 import { SHEET } from '@/lib/sheet-spec'
-
-export const IMPORT_FORMAT = 'fmkj-points'
 
 type PlanPoint = {
   deviceType: string
@@ -305,70 +301,3 @@ export function planToElements(plan: ImportPlan, usedCodes: Iterable<string>) {
   }
   return { areas, points }
 }
-
-const r3 = (n: number | null) => (n === null ? null : Math.round(n * 1000) / 1000)
-
-/** 导出当前点位为同一格式（备份、交给 AI 继续修改）。 */
-export function exportPoints(sheets: SheetInfo[], areas: AreaInfo[], points: PointInfo[]) {
-  return {
-    format: IMPORT_FORMAT,
-    version: 1,
-    sheets: sheets.map((s) => ({
-      name: s.name,
-      index: s.index + 1,
-      unit: 'ratio',
-      areas: areas
-        .filter((a) => a.sheetId === s.id)
-        .map((a) => ({
-          name: a.name,
-          type: a.areaType,
-          rect: [
-            r3((a.x - s.x) / s.width),
-            r3((a.y - s.y) / s.height),
-            r3((a.x + a.width - s.x) / s.width),
-            r3((a.y + a.height - s.y) / s.height),
-          ],
-        })),
-      points: points
-        .filter((p) => p.sheetId === s.id)
-        .map((p) => ({ type: p.deviceType, x: r3(p.rx), y: r3(p.ry), code: p.code })),
-    })),
-  }
-}
-
-/** 给 AI 的识别提示词：附上标准图纸图片一起发送。 */
-export function recognitionPrompt(sheetName: string) {
-  const types = DEVICE_TYPES.map(
-    (t) => `- ${t.value}：${categoryOf(t.category)?.name}·${t.name}`,
-  ).join('\n')
-  const areas = AREA_TYPES.filter((a) => a.value !== 'other')
-    .map((a) => `${a.value}（${a.label}）`)
-    .join('、')
-  return `你是全屋智能设计助手。附图是一张已适配标准画幅的户型图（标准图纸，宽高比 3:2，图名「${sheetName}」）。
-请划分房间区域并输出点位，只输出 JSON，不要其他文字。
-
-设计规范（必须遵守）：${DESIGN_RULE_TEXT}
-- 识别：图上已画出的设备符号（开关、灯具、插座等）按符号中心照图输出，source 为 "drawing"。
-- 设计：按房间功能布置上述默认设备，source 为 "design"。没有准确开关 / 灯光点位的图纸，只输出默认设计设备。
-
-坐标规则：以图片左上角为原点，x 向右、y 向下，用 0–1 的比例表示（x = 距左边 / 图片宽度，y = 距上边 / 图片高度），保留 3 位小数。点位坐标取图例符号的中心。
-
-设备类型只能用下面的值：
-${types}
-
-区域类型可选：${areas}。区域用矩形 rect [左, 上, 右, 下] 表示。
-
-输出格式：
-{
-  "format": "fmkj-points",
-  "version": 1,
-  "sheets": [{
-    "name": "${sheetName}",
-    "unit": "ratio",
-    "areas": [{ "name": "客厅", "type": "living", "rect": [0.30, 0.10, 0.72, 0.58] }],
-    "points": [{ "type": "ap-node", "x": 0.412, "y": 0.233, "source": "design", "note": "可选，原图标注" }]
-  }]
-}`
-}
-
-export const typeLabel = (v: string) => deviceTypeOf(v)?.name ?? '其他设备'

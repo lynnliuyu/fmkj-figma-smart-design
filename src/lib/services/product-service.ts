@@ -7,8 +7,12 @@
  *   - 写法：`overrideAccess: false` + 真实用户，集合级校验与 hook 仍然生效；
  *   - 缓存：products 的 afterChange hook 会清 `CACHE_TAGS.catalog`，这里不再重复清。
  */
-import type { CatalogProduct } from '@/lib/cached-data'
-import { toCatalogProduct } from '@/lib/cached-data'
+import {
+  CATALOG_BASE_SELECT,
+  CATALOG_POPULATE,
+  toCatalogProduct,
+  type CatalogProduct,
+} from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
 import { deriveHasJdLink } from '@/lib/product-jd'
 import { deriveHasTaobao, TB_CATALOG_SELECT_FIELDS } from '@/lib/product-tb'
@@ -51,31 +55,8 @@ export async function updateProductQuick(
       depth: 2,
       user: user as User,
       overrideAccess: false,
-      select: {
-        name: true,
-        shortName: true,
-        sku: true,
-        price: true,
-        marketPrice: true,
-        priceCheckedAt: true,
-        unit: true,
-        stock: true,
-        description: true,
-        platforms: true,
-        status: true,
-        deviceType: true,
-        jdPriceSyncedAt: true,
-        tags: true,
-        updatedAt: true,
-        brand: true,
-        category: true,
-        image: true,
-      },
-      populate: {
-        brands: { name: true, slug: true, logo: true },
-        categories: { name: true, slug: true },
-        media: { url: true, filename: true, alt: true },
-      },
+      select: CATALOG_BASE_SELECT,
+      populate: CATALOG_POPULATE,
     })
     const catalogProduct = toCatalogProduct(updated as Product)
     // 成员调用时 overrideAccess: false 会隐藏 jdAffiliateUrl 与 tb*；这里仅派生纯布尔 hasJdLink / hasTaobao，绝不回传私密字段

@@ -97,23 +97,6 @@ function parseRpc(body: string): unknown {
   return envelope.result
 }
 
-/** 握手。多数 MCP Server 允许同一连接上直接 tools/call，但先握手更稳。 */
-export async function initialize(config: HaMcpConfig): Promise<void> {
-  await rpc(config, 'initialize', {
-    protocolVersion: '2025-06-18',
-    capabilities: {},
-    clientInfo: { name: 'fanmeng-ha-mcp', version: '1.0.0' },
-  })
-}
-
-/** 列工具（调试用；正常运行不需要） */
-export async function listTools(config: HaMcpConfig): Promise<string[]> {
-  const result = (await rpc(config, 'tools/list', {})) as {
-    tools?: Array<{ name?: string }>
-  } | null
-  return (result?.tools ?? []).map((t) => t.name ?? '').filter(Boolean)
-}
-
 /** 调一个工具 */
 export async function callTool(
   config: HaMcpConfig,

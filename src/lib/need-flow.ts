@@ -89,77 +89,53 @@ export const STAGES: NeedOption<NeedStage>[] = [
   { value: 'moved', label: '已入住', explain: '已住人，优先无线方案' },
 ]
 
+const opt = <T extends string>(
+  value: T,
+  label: string,
+  explain: string,
+  extra?: Partial<NeedOption<T>>,
+): NeedOption<T> => ({ value, label, explain, ...extra })
+
 export const LIGHTING_DESIGNS: NeedOption<NeedLightingDesign>[] = [
-  {
-    value: 'main',
-    label: '传统主灯',
-    explain: '一盏大灯照亮整间，便宜、施工简单',
-    ...lightingAsset('lighting-main-vs-none.png'),
-  },
-  {
-    value: 'none',
-    label: '全屋无主灯',
-    explain: '用筒灯/灯带/射灯分层照明，氛围好、造价高',
-    ...lightingAsset('lighting-main-vs-none.png'),
-  },
-  {
-    value: 'partial',
-    label: '客厅无主灯，其余主灯',
-    explain: '客厅做氛围，卧室书房省预算',
-    ...lightingAsset('lighting-main-vs-none.png'),
-  },
+  opt(
+    'main',
+    '传统主灯',
+    '一盏大灯照亮整间，便宜、施工简单',
+    lightingAsset('lighting-main-vs-none.png'),
+  ),
+  opt(
+    'none',
+    '全屋无主灯',
+    '用筒灯/灯带/射灯分层照明，氛围好、造价高',
+    lightingAsset('lighting-main-vs-none.png'),
+  ),
+  opt(
+    'partial',
+    '客厅无主灯，其余主灯',
+    '客厅做氛围，卧室书房省预算',
+    lightingAsset('lighting-main-vs-none.png'),
+  ),
 ]
 
 export const LIGHTING_COLORS: NeedOption<NeedLightingColor>[] = [
-  {
-    value: 'warm',
-    label: '单色暖光',
-    explain: '固定 3000K 左右，最便宜',
-    ...lightingAsset('color-temp-3up.png'),
-  },
-  {
-    value: 'tunable',
-    label: '冷暖可调',
-    explain: '2700K–6500K 可调，日常够用',
-    ...lightingAsset('color-temp-3up.png'),
-  },
-  {
-    value: 'rgb',
-    label: '多彩可调',
-    explain: '能变颜色，适合氛围与观影',
-    ...lightingAsset('color-rgb.gif'),
-  },
+  opt('warm', '单色暖光', '固定 3000K 左右，最便宜', lightingAsset('color-temp-3up.png')),
+  opt('tunable', '冷暖可调', '2700K–6500K 可调，日常够用', lightingAsset('color-temp-3up.png')),
+  opt('rgb', '多彩可调', '能变颜色，适合氛围与观影', lightingAsset('color-rgb.gif')),
 ]
 
 export const TIERS: NeedOption<NeedTier>[] = [
-  {
-    value: 'light',
-    label: '轻智能',
-    explain: '灯、窗帘、门锁能手机/语音控制，预算友好',
+  opt('light', '轻智能', '灯、窗帘、门锁能手机/语音控制，预算友好', {
     asset: '/need-assets/tier-matrix.png',
-  },
-  {
-    value: 'full',
-    label: '全屋智能',
-    explain: '全屋联动、场景自动化、传感器齐全',
+  }),
+  opt('full', '全屋智能', '全屋联动、场景自动化、传感器齐全', {
     asset: '/need-assets/tier-matrix.png',
-  },
+  }),
 ]
 
 export const HABITS: NeedOption<NeedHabit>[] = [
-  {
-    value: 'button',
-    label: '手按为主',
-    explain: '习惯按开关，智能只做补充',
-    asset: '/need-assets/interaction.gif',
-  },
-  {
-    value: 'voice',
-    label: '语音为主',
-    explain: '一句话搞定，适合老人小孩',
-    asset: '/need-assets/interaction.gif',
-  },
-  { value: 'mixed', label: '混合', explain: '手按 + 语音 + 自动，最常见' },
+  opt('button', '手按为主', '习惯按开关，智能只做补充', { asset: '/need-assets/interaction.gif' }),
+  opt('voice', '语音为主', '一句话搞定，适合老人小孩', { asset: '/need-assets/interaction.gif' }),
+  opt('mixed', '混合', '手按 + 语音 + 自动，最常见'),
 ]
 
 export const CAMERA_CHOICES: NeedOption<NeedCamera>[] = [
@@ -195,95 +171,82 @@ export const PANEL_OPTIONS = {
 } as const
 
 export const SCENES: NeedOption[] = [
-  {
-    value: 'home',
-    label: '回家',
-    explain: '开门后玄关灯亮、客厅灯渐亮、窗帘打开',
+  opt('home', '回家', '开门后玄关灯亮、客厅灯渐亮、窗帘打开', {
     asset: '/need-assets/scene-home.png',
-  },
-  {
-    value: 'away',
-    label: '离家',
-    explain: '一键全关灯、窗帘合、非必要插座断电',
+  }),
+  opt('away', '离家', '一键全关灯、窗帘合、非必要插座断电', {
     asset: '/need-assets/scene-away.png',
-  },
-  {
-    value: 'sleep',
-    label: '睡眠',
-    explain: '主灯灭、灯带 5%、空调睡眠模式',
-    asset: '/need-assets/scene-sleep.png',
-  },
-  {
-    value: 'movie',
-    label: '观影',
-    explain: '灯光调暗、窗帘关闭、影音启动',
-    asset: '/need-assets/scene-movie.png',
-  },
-  { value: 'wake', label: '起床', explain: '灯光渐亮、窗帘缓开、播报天气' },
-  { value: 'dining', label: '用餐', explain: '餐厅暖光、氛围灯点亮' },
-  { value: 'eco', label: '节能', explain: '无人房间自动关灯关空调' },
-  { value: 'guest', label: '访客', explain: '门口提醒、临时密码、玄关引导灯' },
+  }),
+  opt('sleep', '睡眠', '主灯灭、灯带 5%、空调睡眠模式', { asset: '/need-assets/scene-sleep.png' }),
+  opt('movie', '观影', '灯光调暗、窗帘关闭、影音启动', { asset: '/need-assets/scene-movie.png' }),
+  opt('wake', '起床', '灯光渐亮、窗帘缓开、播报天气'),
+  opt('dining', '用餐', '餐厅暖光、氛围灯点亮'),
+  opt('eco', '节能', '无人房间自动关灯关空调'),
+  opt('guest', '访客', '门口提醒、临时密码、玄关引导灯'),
 ]
+
+const eco = <const V extends string>(
+  value: V,
+  label: string,
+  positioning: string,
+  pros: string,
+  cons: string,
+  who: string,
+) => ({ value, explain: positioning, label, positioning, pros, cons, who })
 
 /**
  * 生态对比（P3 知识库同一份数据；这里先给结构化字段供 UI 与 AI 共用）。
  * 不逼业主二选一：支持「主体 + 面板层」混合。
  */
 export const ECOSYSTEMS = [
-  {
-    value: 'apple',
-    explain: '苹果生态，稳定省心',
-    label: 'Apple Home',
-    positioning: '苹果生态，稳定省心',
-    pros: '隐私好、稳定、界面统一',
-    cons: '设备选择少且贵、需 Apple 中枢',
-    who: '全家用 iPhone、预算充足',
-  },
-  {
-    value: 'mijia',
-    explain: '设备最多最便宜',
-    label: '米家',
-    positioning: '设备最多最便宜',
-    pros: '品类全、价格低、上手快',
-    cons: '跨品牌体验参差、依赖云端',
-    who: '预算敏感、愿意折腾',
-  },
-  {
-    value: 'harmony',
-    explain: '稳定优先',
-    label: '华为鸿蒙智家',
-    positioning: '稳定优先',
-    pros: '连接稳定、售后强',
-    cons: '生态在成长、溢价明显',
-    who: '重稳定、要品牌背书',
-  },
-  {
-    value: 'orvibo',
-    explain: '面板颜值派',
-    label: '欧瑞博',
-    positioning: '面板颜值派',
-    pros: '面板好看、整体方案完整',
-    cons: '相对封闭、价格偏高',
-    who: '重颜值和整体感',
-  },
-  {
-    value: 'knx',
-    explain: '有线楼控标准',
-    label: 'KNX',
-    positioning: '有线楼控标准',
-    pros: '最稳定、寿命长、可扩展',
-    cons: '造价最高、必须预埋、需专业施工',
-    who: '别墅/大宅、正在水电阶段',
-  },
-  {
-    value: 'ha',
-    explain: '极客本地化',
-    label: 'Home Assistant',
-    positioning: '极客本地化',
-    pros: '完全本地、可玩性高',
-    cons: '需自己维护、不适合普通业主',
-    who: '技术型业主',
-  },
+  eco(
+    'apple',
+    'Apple Home',
+    '苹果生态，稳定省心',
+    '隐私好、稳定、界面统一',
+    '设备选择少且贵、需 Apple 中枢',
+    '全家用 iPhone、预算充足',
+  ),
+  eco(
+    'mijia',
+    '米家',
+    '设备最多最便宜',
+    '品类全、价格低、上手快',
+    '跨品牌体验参差、依赖云端',
+    '预算敏感、愿意折腾',
+  ),
+  eco(
+    'harmony',
+    '华为鸿蒙智家',
+    '稳定优先',
+    '连接稳定、售后强',
+    '生态在成长、溢价明显',
+    '重稳定、要品牌背书',
+  ),
+  eco(
+    'orvibo',
+    '欧瑞博',
+    '面板颜值派',
+    '面板好看、整体方案完整',
+    '相对封闭、价格偏高',
+    '重颜值和整体感',
+  ),
+  eco(
+    'knx',
+    'KNX',
+    '有线楼控标准',
+    '最稳定、寿命长、可扩展',
+    '造价最高、必须预埋、需专业施工',
+    '别墅/大宅、正在水电阶段',
+  ),
+  eco(
+    'ha',
+    'Home Assistant',
+    '极客本地化',
+    '完全本地、可玩性高',
+    '需自己维护、不适合普通业主',
+    '技术型业主',
+  ),
 ] as const
 
 export const ECOSYSTEM_NOTES = {

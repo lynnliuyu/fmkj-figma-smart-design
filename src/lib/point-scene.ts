@@ -347,6 +347,51 @@ export function sceneAreas(elements: readonly SceneEl[], sheets: SheetInfo[]): A
     })
 }
 
+/** 将画布折线路径归一化到指定图纸坐标系 `[rx, ry]`，并在已标定时换算物理长度（mm）。 */
+export function normalizeRawStripPath(
+  rawPath: unknown,
+  sheet: Pick<SheetInfo, 'x' | 'y' | 'width' | 'height' | 'mmPerUnit'> | null,
+): { stripPath: [number, number][]; stripLengthMm: number | null } | null {
+  if (!sheet || !(sheet.width > 0) || !(sheet.height > 0) || !Array.isArray(rawPath)) return null
+  const scenePts: [number, number][] = []
+  for (const item of rawPath) {
+    let px = Number.NaN
+    let py = Number.NaN
+    if (Array.isArray(item) && item.length >= 2) {
+      px = Number(item[0])
+      py = Number(item[1])
+    } else if (item && typeof item === 'object') {
+      const rec = item as { x?: unknown; y?: unknown }
+      px = Number(rec.x)
+      py = Number(rec.y)
+    }
+    if (!Number.isFinite(px) || !Number.isFinite(py)) continue
+    const prev = scenePts[scenePts.length - 1]
+    if (!prev || Math.hypot(px - prev[0], py - prev[1]) >= 0.5) scenePts.push([px, py])
+  }
+  if (scenePts.length < 2) return null
+  const stripPath: [number, number][] = scenePts.map(([px, py]) => [
+    Math.round(((px - sheet.x) / sheet.width) * 100000) / 100000,
+    Math.round(((py - sheet.y) / sheet.height) * 100000) / 100000,
+  ])
+  let stripLengthMm: number | null = null
+  if (
+    typeof sheet.mmPerUnit === 'number' &&
+    Number.isFinite(sheet.mmPerUnit) &&
+    sheet.mmPerUnit > 0
+  ) {
+    let totalUnits = 0
+    for (let i = 1; i < scenePts.length; i++) {
+      totalUnits += Math.hypot(
+        scenePts[i][0] - scenePts[i - 1][0],
+        scenePts[i][1] - scenePts[i - 1][1],
+      )
+    }
+    stripLengthMm = Math.round(totalUnits * sheet.mmPerUnit)
+  }
+  return { stripPath, stripLengthMm }
+}
+
 export function scenePoints(
   elements: readonly SceneEl[],
   sheets: SheetInfo[],
@@ -378,46 +423,8 @@ export function scenePoints(
       const deviceType = isDeviceType(e.customData?.deviceType)
         ? (e.customData!.deviceType as string)
         : 'other'
-      let stripPath: [number, number][] | undefined
-      let stripLengthMm: number | null | undefined
-      if (deviceType === 'light-strip' && sheet && Array.isArray(e.customData?.path)) {
-        const scenePts: [number, number][] = []
-        for (const item of e.customData.path) {
-          let px = Number.NaN
-          let py = Number.NaN
-          if (Array.isArray(item) && item.length >= 2) {
-            px = Number(item[0])
-            py = Number(item[1])
-          } else if (item && typeof item === 'object') {
-            const rec = item as { x?: unknown; y?: unknown }
-            px = Number(rec.x)
-            py = Number(rec.y)
-          }
-          if (!Number.isFinite(px) || !Number.isFinite(py)) continue
-          const prev = scenePts[scenePts.length - 1]
-          if (!prev || Math.hypot(px - prev[0], py - prev[1]) >= 0.5) {
-            scenePts.push([px, py])
-          }
-        }
-        if (scenePts.length >= 2 && sheet.width > 0 && sheet.height > 0) {
-          stripPath = scenePts.map(([px, py]) => [
-            Math.round(((px - sheet.x) / sheet.width) * 100000) / 100000,
-            Math.round(((py - sheet.y) / sheet.height) * 100000) / 100000,
-          ])
-          if (sheet.mmPerUnit && sheet.mmPerUnit > 0) {
-            let totalUnits = 0
-            for (let i = 1; i < scenePts.length; i++) {
-              totalUnits += Math.hypot(
-                scenePts[i][0] - scenePts[i - 1][0],
-                scenePts[i][1] - scenePts[i - 1][1],
-              )
-            }
-            stripLengthMm = Math.round(totalUnits * sheet.mmPerUnit)
-          } else {
-            stripLengthMm = null
-          }
-        }
-      }
+      const strip =
+        deviceType === 'light-strip' ? normalizeRawStripPath(e.customData?.path, sheet) : null
       return {
         id: e.id,
         deviceType,
@@ -430,7 +437,7 @@ export function scenePoints(
         rx: sheet ? (cx - sheet.x) / sheet.width : null,
         ry: sheet ? (cy - sheet.y) / sheet.height : null,
         areaId: area?.id ?? null,
-        ...(stripPath ? { stripPath, stripLengthMm } : {}),
+        ...(strip ?? {}),
       }
     })
 }
@@ -846,6 +853,3 @@ export const inlineFileIds = (scene: StoredScene) =>
 /** 点位代号用的显示名，例如「L12 筒灯」 */
 export const pointTitle = (p: Pick<PointInfo, 'code' | 'deviceType'>) =>
   `${p.code} ${deviceTypeOf(p.deviceType)?.name ?? '设备'}`.trim()
-
-export const areaTitle = (a: Pick<AreaInfo, 'name' | 'areaType'>) =>
-  a.name === areaTypeLabel(a.areaType) ? a.name : `${a.name}（${areaTypeLabel(a.areaType)}）`

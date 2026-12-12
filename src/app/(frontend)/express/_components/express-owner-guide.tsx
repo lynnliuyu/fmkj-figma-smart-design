@@ -27,46 +27,20 @@ import { cn } from '@/lib/utils'
 
 export type ExpressOwnerAnswers = {
   house: NeedHouse
-  lighting: {
-    design: NeedLightingDesign
-    color: NeedLightingColor
-  }
-  level: {
-    tier: NeedTier
-  }
-  security: {
-    sensors: string[]
-    camera: NeedCamera
-  }
+  lighting: { design: NeedLightingDesign; color: NeedLightingColor }
+  level: { tier: NeedTier }
+  security: { sensors: string[]; camera: NeedCamera }
   scenes: string[]
-  ecosystem: {
-    primary: string
-  }
+  ecosystem: { primary: string }
 }
 
 export const DEFAULT_OWNER_ANSWERS: ExpressOwnerAnswers = {
-  house: {
-    type: 'flat',
-    bedrooms: 3,
-    livingRooms: 2,
-    area: 110,
-    stage: 'rough',
-  },
-  lighting: {
-    design: 'main',
-    color: 'tunable',
-  },
-  level: {
-    tier: 'full',
-  },
-  security: {
-    sensors: ['water', 'smoke'],
-    camera: 'door',
-  },
+  house: { type: 'flat', bedrooms: 3, livingRooms: 2, area: 110, stage: 'rough' },
+  lighting: { design: 'main', color: 'tunable' },
+  level: { tier: 'full' },
+  security: { sensors: ['water', 'smoke'], camera: 'door' },
   scenes: ['lighting', 'curtain', 'lock'],
-  ecosystem: {
-    primary: 'mijia',
-  },
+  ecosystem: { primary: 'mijia' },
 }
 
 const PHOTO_TIPS = [
@@ -74,6 +48,78 @@ const PHOTO_TIPS = [
   '如用手机拍纸质户型图，请正对图纸居中拍摄，关闭闪光灯避免局部反光或阴影遮挡',
   '尽量保持「客厅 / 卧室 / 卫生间」等房间文字清晰可辨，门窗开口完整落在画面内',
 ] as const
+
+const CARD_ACTIVE = 'border-primary bg-primary/8 ring-1 ring-primary/30'
+const CARD_IDLE = 'border-border bg-background hover:bg-muted/40'
+
+function ChoiceCard({
+  active,
+  label,
+  explain,
+  onClick,
+  compact,
+  checkSize = 'size-4',
+  className,
+}: {
+  active: boolean
+  label: string
+  explain: string
+  onClick: () => void
+  compact?: boolean
+  checkSize?: string
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        'rounded-xl border text-left transition-colors',
+        compact ? 'p-3' : 'p-3.5',
+        active ? CARD_ACTIVE : CARD_IDLE,
+        className,
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium">{label}</span>
+        {active ? <Check className={cn('shrink-0 text-primary', checkSize)} /> : null}
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">{explain}</p>
+    </button>
+  )
+}
+
+function NumField({
+  label,
+  min,
+  max,
+  value,
+  placeholder,
+  onChange,
+}: {
+  label: string
+  min: number
+  max: number
+  value: number | string
+  placeholder?: string
+  onChange: (raw: string) => void
+}) {
+  return (
+    <label className="space-y-1 text-xs text-muted-foreground">
+      <span>{label}</span>
+      <input
+        type="number"
+        min={min}
+        max={max}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground tabular-nums outline-none focus:border-primary"
+      />
+    </label>
+  )
+}
 
 export function ExpressOwnerGuide({
   value,
@@ -84,25 +130,15 @@ export function ExpressOwnerGuide({
 }) {
   const houseType: NeedHouseType = value.house.type
   const stage: NeedStage = value.house.stage
-  const bedrooms = value.house.bedrooms
-  const livingRooms = value.house.livingRooms
-  const area = value.house.area
-  const lightingDesign: NeedLightingDesign = value.lighting.design
-  const lightingColor: NeedLightingColor = value.lighting.color
-  const tier: NeedTier = value.level.tier
-  const sensors = value.security.sensors
-  const camera: NeedCamera = value.security.camera
-  const scenes = value.scenes
+  const { bedrooms, livingRooms, area } = value.house
+  const { design: lightingDesign, color: lightingColor } = value.lighting
+  const { tier } = value.level
+  const { sensors, camera } = value.security
+  const { scenes } = value
   const ecoPrimary = value.ecosystem.primary
 
   const house: NeedHouse = useMemo(
-    () => ({
-      type: houseType,
-      bedrooms,
-      livingRooms,
-      area,
-      stage,
-    }),
+    () => ({ type: houseType, bedrooms, livingRooms, area, stage }),
     [area, bedrooms, houseType, livingRooms, stage],
   )
 
@@ -119,30 +155,10 @@ export function ExpressOwnerGuide({
     [camera, house, lightingDesign, scenes, sensors, tier],
   )
 
-  const updateHouse = (patch: Partial<NeedHouse>) => {
-    onChange({
-      ...value,
-      house: { ...house, ...patch },
-    })
-  }
-
-  const toggleSensor = (sensorKey: string) => {
-    const next = sensors.includes(sensorKey)
-      ? sensors.filter((s) => s !== sensorKey)
-      : [...sensors, sensorKey]
-    onChange({
-      ...value,
-      security: { ...value.security, sensors: next },
-    })
-  }
-
-  const toggleScene = (sceneKey: string) => {
-    const next = scenes.includes(sceneKey)
-      ? scenes.filter((s) => s !== sceneKey)
-      : [...scenes, sceneKey]
-    onChange({ ...value, scenes: next })
-  }
-
+  const updateHouse = (patch: Partial<NeedHouse>) =>
+    onChange({ ...value, house: { ...house, ...patch } })
+  const toggleItem = (list: string[], key: string) =>
+    list.includes(key) ? list.filter((s) => s !== key) : [...list, key]
   const activeColorOption =
     LIGHTING_COLORS.find((c) => c.value === lightingColor) ?? LIGHTING_COLORS[1]!
 
@@ -167,7 +183,6 @@ export function ExpressOwnerGuide({
         </div>
       </div>
 
-      {/* 拍图清晰度引导 */}
       <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
         <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
           <Sparkles className="size-4 text-primary" />
@@ -183,147 +198,88 @@ export function ExpressOwnerGuide({
         </ul>
       </div>
 
-      {/* 1. 户型与装修阶段 */}
       <div className="space-y-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Home className="size-4 text-primary" />
           <span>1. 房子基本情况</span>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          {HOUSE_TYPES.map((opt) => {
-            const active = houseType === opt.value
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => updateHouse({ type: opt.value })}
-                className={cn(
-                  'rounded-xl border p-3.5 text-left transition-colors',
-                  active
-                    ? 'border-primary bg-primary/8 ring-1 ring-primary/30'
-                    : 'border-border bg-background hover:bg-muted/40',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium">{opt.label}</span>
-                  {active ? <Check className="size-4 text-primary" /> : null}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">{opt.explain}</p>
-              </button>
-            )
-          })}
+          {HOUSE_TYPES.map((opt) => (
+            <ChoiceCard
+              key={opt.value}
+              active={houseType === opt.value}
+              label={opt.label}
+              explain={opt.explain}
+              onClick={() => updateHouse({ type: opt.value })}
+            />
+          ))}
         </div>
-
         <div className="grid gap-3 sm:grid-cols-3">
-          {STAGES.map((opt) => {
-            const active = stage === opt.value
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => updateHouse({ stage: opt.value })}
-                className={cn(
-                  'rounded-xl border p-3.5 text-left transition-colors',
-                  active
-                    ? 'border-primary bg-primary/8 ring-1 ring-primary/30'
-                    : 'border-border bg-background hover:bg-muted/40',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium">{opt.label}</span>
-                  {active ? <Check className="size-4 text-primary" /> : null}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">{opt.explain}</p>
-              </button>
-            )
-          })}
+          {STAGES.map((opt) => (
+            <ChoiceCard
+              key={opt.value}
+              active={stage === opt.value}
+              label={opt.label}
+              explain={opt.explain}
+              onClick={() => updateHouse({ stage: opt.value })}
+            />
+          ))}
         </div>
-
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <label className="space-y-1 text-xs text-muted-foreground">
-            <span>卧室数量（间）</span>
-            <input
-              type="number"
-              min={1}
-              max={10}
-              value={bedrooms}
-              onChange={(e) =>
-                updateHouse({ bedrooms: Math.max(1, Math.min(10, Number(e.target.value) || 1)) })
-              }
-              className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground tabular-nums outline-none focus:border-primary"
-            />
-          </label>
-          <label className="space-y-1 text-xs text-muted-foreground">
-            <span>客餐厅（个）</span>
-            <input
-              type="number"
-              min={1}
-              max={5}
-              value={livingRooms}
-              onChange={(e) =>
-                updateHouse({ livingRooms: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })
-              }
-              className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground tabular-nums outline-none focus:border-primary"
-            />
-          </label>
-          <label className="space-y-1 text-xs text-muted-foreground">
-            <span>建筑面积（㎡）</span>
-            <input
-              type="number"
-              min={20}
-              max={2000}
-              value={area ?? ''}
-              placeholder={String(estimateArea(house))}
-              onChange={(e) => {
-                const raw = e.target.value.trim()
-                updateHouse({
-                  area: raw ? Math.max(20, Math.min(2000, Number(raw) || 0)) : null,
-                })
-              }}
-              className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground tabular-nums outline-none focus:border-primary"
-            />
-          </label>
+          <NumField
+            label="卧室数量（间）"
+            min={1}
+            max={10}
+            value={bedrooms}
+            onChange={(raw) =>
+              updateHouse({ bedrooms: Math.max(1, Math.min(10, Number(raw) || 1)) })
+            }
+          />
+          <NumField
+            label="客餐厅（个）"
+            min={1}
+            max={5}
+            value={livingRooms}
+            onChange={(raw) =>
+              updateHouse({ livingRooms: Math.max(1, Math.min(5, Number(raw) || 1)) })
+            }
+          />
+          <NumField
+            label="建筑面积（㎡）"
+            min={20}
+            max={2000}
+            value={area ?? ''}
+            placeholder={String(estimateArea(house))}
+            onChange={(raw) => {
+              const trimmed = raw.trim()
+              updateHouse({
+                area: trimmed ? Math.max(20, Math.min(2000, Number(trimmed) || 0)) : null,
+              })
+            }}
+          />
         </div>
       </div>
 
-      {/* 2. 灯光设计与色温图解 */}
       <div className="space-y-4 border-t border-border/70 pt-5">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Lightbulb className="size-4 text-primary" />
           <span>2. 灯光风格与色温对照</span>
         </div>
-
         <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
           <div className="space-y-2.5">
-            {LIGHTING_DESIGNS.map((opt) => {
-              const active = lightingDesign === opt.value
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() =>
-                    onChange({ ...value, lighting: { ...value.lighting, design: opt.value } })
-                  }
-                  className={cn(
-                    'flex w-full items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors',
-                    active
-                      ? 'border-primary bg-primary/8 ring-1 ring-primary/30'
-                      : 'border-border bg-background hover:bg-muted/40',
-                  )}
-                >
-                  <div>
-                    <div className="text-sm font-medium">{opt.label}</div>
-                    <p className="mt-0.5 text-xs text-muted-foreground">{opt.explain}</p>
-                  </div>
-                  {active ? <Check className="mt-0.5 size-4 shrink-0 text-primary" /> : null}
-                </button>
-              )
-            })}
+            {LIGHTING_DESIGNS.map((opt) => (
+              <ChoiceCard
+                key={opt.value}
+                active={lightingDesign === opt.value}
+                label={opt.label}
+                explain={opt.explain}
+                className="w-full"
+                onClick={() =>
+                  onChange({ ...value, lighting: { ...value.lighting, design: opt.value } })
+                }
+              />
+            ))}
           </div>
-
           <div className="overflow-hidden rounded-xl border border-border bg-muted/25">
             <div className="bg-white p-2">
               <Image
@@ -348,31 +304,18 @@ export function ExpressOwnerGuide({
             <span>灯光色温偏好（点击切换下方效果图）</span>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            {LIGHTING_COLORS.map((opt) => {
-              const active = lightingColor === opt.value
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() =>
-                    onChange({ ...value, lighting: { ...value.lighting, color: opt.value } })
-                  }
-                  className={cn(
-                    'rounded-xl border p-3 text-left transition-colors',
-                    active
-                      ? 'border-primary bg-primary/8 ring-1 ring-primary/30'
-                      : 'border-border bg-background hover:bg-muted/40',
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium">{opt.label}</span>
-                    {active ? <Check className="size-4 text-primary" /> : null}
-                  </div>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{opt.explain}</p>
-                </button>
-              )
-            })}
+            {LIGHTING_COLORS.map((opt) => (
+              <ChoiceCard
+                key={opt.value}
+                compact
+                active={lightingColor === opt.value}
+                label={opt.label}
+                explain={opt.explain}
+                onClick={() =>
+                  onChange({ ...value, lighting: { ...value.lighting, color: opt.value } })
+                }
+              />
+            ))}
           </div>
           {activeColorOption.asset ? (
             <div className="overflow-hidden rounded-xl border border-border bg-muted/25">
@@ -402,7 +345,6 @@ export function ExpressOwnerGuide({
         </div>
       </div>
 
-      {/* 3. 核心场景 + 智能程度 */}
       <div className="space-y-4 border-t border-border/70 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-semibold">3. 最想实现的智能场景（可多选）</span>
@@ -429,33 +371,20 @@ export function ExpressOwnerGuide({
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {SCENE_CARDS.map((card) => {
-            const active = scenes.includes(card.value)
-            return (
-              <button
-                key={card.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => toggleScene(card.value)}
-                className={cn(
-                  'rounded-xl border p-3 text-left transition-colors',
-                  active
-                    ? 'border-primary bg-primary/8 ring-1 ring-primary/30'
-                    : 'border-border bg-background hover:bg-muted/40',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium">{card.label}</span>
-                  {active ? <Check className="size-3.5 text-primary" /> : null}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">{card.explain}</p>
-              </button>
-            )
-          })}
+          {SCENE_CARDS.map((card) => (
+            <ChoiceCard
+              key={card.value}
+              compact
+              checkSize="size-3.5"
+              active={scenes.includes(card.value)}
+              label={card.label}
+              explain={card.explain}
+              onClick={() => onChange({ ...value, scenes: toggleItem(scenes, card.value) })}
+            />
+          ))}
         </div>
       </div>
 
-      {/* 4. 安防与生态偏好 */}
       <div className="grid gap-5 border-t border-border/70 pt-5 lg:grid-cols-2">
         <div className="space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold">
@@ -470,7 +399,12 @@ export function ExpressOwnerGuide({
                   key={s.value}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => toggleSensor(s.value)}
+                  onClick={() =>
+                    onChange({
+                      ...value,
+                      security: { ...value.security, sensors: toggleItem(sensors, s.value) },
+                    })
+                  }
                   className={cn(
                     'rounded-full border px-3 py-1.5 text-xs transition-colors',
                     active
@@ -526,9 +460,7 @@ export function ExpressOwnerGuide({
                   }
                   className={cn(
                     'rounded-lg border p-2.5 text-left transition-colors',
-                    active
-                      ? 'border-primary bg-primary/8 ring-1 ring-primary/30'
-                      : 'border-border bg-background hover:bg-muted/40',
+                    active ? CARD_ACTIVE : CARD_IDLE,
                   )}
                 >
                   <div className="text-xs font-medium">{eco.label}</div>

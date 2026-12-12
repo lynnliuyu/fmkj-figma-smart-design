@@ -15,6 +15,7 @@ import {
 } from '@/lib/contracts'
 import { quoteShortTitle } from '@/lib/project-name'
 import { yuan } from '@/lib/quotes'
+import { findPopulatedContract } from '@/lib/services/contract-service'
 import type { Project, Quote } from '@/payload-types'
 
 import { getProject, getProjectDeals } from '../project-data'
@@ -85,27 +86,7 @@ export default async function ProjectContractPage({ params }: { params: Promise<
 
   // 预览与打印页同样的取数：带上项目名称、平台和依据报价的明细
   const [full, setup] = await Promise.all([
-    payload
-      .findByID({
-        collection: 'contracts',
-        id: contract.id,
-        depth: 1,
-        user,
-        overrideAccess: false,
-        populate: {
-          projects: { name: true, platform: true, owner: true },
-          quotes: {
-            title: true,
-            items: true,
-            fees: true,
-            discount: true,
-            productTotal: true,
-            feeTotal: true,
-            total: true,
-          },
-        },
-      })
-      .catch(() => null),
+    findPopulatedContract(payload, contract.id, user),
     resolveDocSetup('contract', {}, relId(project.owner) || user.id),
   ])
   const doc = full ?? contract

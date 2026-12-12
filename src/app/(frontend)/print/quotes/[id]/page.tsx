@@ -1,20 +1,14 @@
 import Image from 'next/image'
 import { notFound, redirect } from 'next/navigation'
 
-import { BrandLogo } from '@/components/brand-logo'
 import { PendingQuotePrices } from '@/components/pending-quote-prices'
-import { PlanFigure } from '@/components/plan-figure'
-import { PlanLegend } from '@/components/plan-legend'
-import { PointMarker } from '@/components/point-marker'
 import { PrintToolbar } from '@/components/print-toolbar'
-import { ProductThumb } from '@/components/product-thumb'
 import {
   DocArticle,
   DocFacts,
   DocFooter,
   DocHeader,
   DocRoot,
-  DocSectionHeading,
   DocSignatures,
   DocTitle,
   docTable,
@@ -23,15 +17,24 @@ import { docToolbarGroups, resolveDocSetup } from '@/documents/registry'
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
 import { getCatalog, resolveMediaUrl } from '@/lib/cached-data'
-import { DEFAULT_PAYMENTS, paymentAmounts, rmbUpper } from '@/lib/contracts'
 import { categoryOfType, DEVICE_CATEGORIES } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
 import type { StoredScene } from '@/lib/point-scene'
+import { quoteShortTitle } from '@/lib/project-name'
 import { buildQuoteFloorGroups } from '@/lib/quote-areas'
 import { isEmptyDraftQuote, isPendingQuotePrice, quoteTotals, yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 import type { Media, Project, User } from '@/payload-types'
-import { quoteShortTitle } from '@/lib/project-name'
+import {
+  QuoteAppendixPlans,
+  QuoteBudgetLayout,
+  QuoteDetailedLayout,
+  QuoteStandardLayout,
+  QuoteSystemLayout,
+  type PrintQuoteItem,
+  type QuotePrintContext,
+  type QuoteSystemGroup,
+} from './quote-print-layouts'
 
 export const metadata = { title: '报价单', robots: { index: false, follow: false } }
 
@@ -56,26 +59,27 @@ export default async function PrintQuotePage({
   const user = await appAuth.getCurrentUser()
   if (!user) redirect(`/login?from=/print/quotes/${id}`)
   const payload = await getPayloadClient()
+  // depth: 1 填充 quote.project 与 items[].image，避免 depth: 2 递归展开所有产品嵌套关系与关联草稿
   const [quote, catalog] = await Promise.all([
     payload
-      .findByID({ collection: 'quotes', id, depth: 2, user, overrideAccess: false })
+      .findByID({ collection: 'quotes', id, depth: 1, user, overrideAccess: false })
       .catch(() => null),
     getCatalog(),
   ])
   if (!quote) notFound()
+
   const project = typeof quote.project === 'object' ? (quote.project as Project) : null
   const ownerId = project ? relId(project.owner) : null
-  const setup = await resolveDocSetup(
-    'quote',
-    { style: sp.style, layout: sp.layout ?? sp.template },
-    ownerId || user.id,
-  )
-  const { style, company } = setup
-  const owner =
+  const [setup, owner, siblingQuotes] = await Promise.all([
+    resolveDocSetup(
+      'quote',
+      { style: sp.style, layout: sp.layout ?? sp.template },
+      ownerId || user.id,
+    ),
     project && typeof project.owner === 'object' && project.owner
-      ? (project.owner as User)
+      ? Promise.resolve(project.owner as User)
       : ownerId
-        ? ((await payload
+        ? (payload
             .findByID({
               collection: 'users',
               id: ownerId,
@@ -83,38 +87,40 @@ export default async function PrintQuotePage({
               overrideAccess: true,
               select: { name: true, phone: true },
             })
-            .catch(() => null)) as User | null)
-        : null
-  const siblingQuotes = project
-    ? (
-        await payload.find({
-          collection: 'quotes',
-          where: { project: { equals: project.id } },
-          sort: '-updatedAt',
-          limit: 6,
-          depth: 0,
-          user,
-          overrideAccess: false,
-          select: { title: true, total: true },
-        })
-      ).docs
-    : []
+            .catch(() => null) as Promise<User | null>)
+        : Promise.resolve(null),
+    project
+      ? payload
+          .find({
+            collection: 'quotes',
+            where: { project: { equals: project.id } },
+            sort: '-updatedAt',
+            limit: 6,
+            depth: 0,
+            user,
+            overrideAccess: false,
+            select: { title: true, total: true },
+          })
+          .then((res) => res.docs)
+      : Promise.resolve([]),
+  ])
+
+  const { style, company } = setup
   const allItems = quote.items ?? []
   const fees = quote.fees ?? []
   const productById = new Map(catalog.map((p) => [p.id, p]))
-  const brandOf = new Map(catalog.map((p) => [p.id, p.brand]))
-  const imageByProduct = new Map(catalog.map((p) => [p.id, p.image?.url ?? null]))
-  const productIdOf = (i: (typeof allItems)[number]) =>
+  const productIdOf = (i: PrintQuoteItem) =>
     typeof i.product === 'object' ? (i.product ? String(i.product.id) : null) : (i.product ?? null)
-  const items: typeof allItems = []
-  const pendingPriceItems: typeof allItems = []
+
+  const items: PrintQuoteItem[] = []
+  const pendingPriceItems: PrintQuoteItem[] = []
   for (const item of allItems) {
     const productId = productIdOf(item)
     const liveProduct = productId ? productById.get(productId) : undefined
-    const pending = isPendingQuotePrice(item, liveProduct)
-    if (pending) pendingPriceItems.push(item)
+    if (isPendingQuotePrice(item, liveProduct)) pendingPriceItems.push(item)
     else items.push(item)
   }
+
   const pricedTotals = quoteTotals(items, fees, quote.discount ?? 0)
   const emptyDraft = isEmptyDraftQuote({
     status: quote.status,
@@ -123,14 +129,15 @@ export default async function PrintQuotePage({
     discount: quote.discount,
   })
   const totalDisplay = emptyDraft ? '—' : yuan(pricedTotals.total)
-  const imageOf = (i: (typeof items)[number]) => {
+  const imageOf = (i: PrintQuoteItem) => {
     if (i.image && typeof i.image === 'object') {
       const u = resolveMediaUrl(i.image as Media)
       if (u) return u
     }
     const pid = productIdOf(i)
-    return pid ? (imageByProduct.get(pid) ?? null) : null
+    return pid ? (productById.get(pid)?.image?.url ?? null) : null
   }
+
   // 分区版：按点位图里的「楼层 → 房间」统计设备，单价与型号取自当前报价单
   const floors = project
     ? buildQuoteFloorGroups(
@@ -149,7 +156,7 @@ export default async function PrintQuotePage({
         })),
       )
     : []
-  // 没有楼层分区时，分区版退回标准版
+
   const layout = setup.layout === 'area' && floors.length === 0 ? 'standard' : setup.layout
   const hasPlans = floors.some((f) => Boolean(f.sheetUrl))
   const markers: 'symbol' | 'product' = sp.markers === 'product' ? 'product' : 'symbol'
@@ -159,29 +166,33 @@ export default async function PrintQuotePage({
     layout !== 'budget' &&
     company.printProductImages &&
     items.some((i) => imageOf(i))
-  const groups = DEVICE_CATEGORIES.map((c) => ({
-    c,
-    rows: items
-      .map((item, i) => ({ item, i }))
-      .filter(({ item }) => categoryOfType(item.deviceType)?.slug === c.slug),
-  })).filter((g) => g.rows.length)
-  const ungrouped = items
-    .map((item, i) => ({ item, i }))
-    .filter(({ item }) => !categoryOfType(item.deviceType))
-  // 按系统版、预算概览：各系统（设备类别）的小计与占比
-  const systems = [
-    ...groups.map((g) => ({
-      key: g.c.slug,
-      name: g.c.name,
-      color: g.c.color as string,
-      rows: g.rows,
-    })),
+
+  // 单趟 O(N) 按设备系统分组汇总，供按系统 / 预算概览 / 图文版复用
+  const rowsByCat = new Map<string, { item: PrintQuoteItem; i: number }[]>()
+  const ungrouped: { item: PrintQuoteItem; i: number }[] = []
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    const slug = categoryOfType(item.deviceType)?.slug
+    if (slug) {
+      const list = rowsByCat.get(slug)
+      if (list) list.push({ item, i })
+      else rowsByCat.set(slug, [{ item, i }])
+    } else {
+      ungrouped.push({ item, i })
+    }
+  }
+  const systems: QuoteSystemGroup[] = [
+    ...DEVICE_CATEGORIES.flatMap((c) => {
+      const rows = rowsByCat.get(c.slug)
+      return rows?.length ? [{ key: c.slug, name: c.name, color: c.color as string, rows }] : []
+    }),
     ...(ungrouped.length ? [{ key: 'none', name: '其他', color: '#525252', rows: ungrouped }] : []),
   ].map((g) => ({
     ...g,
     subtotal: g.rows.reduce((s, { item }) => s + item.price * item.quantity, 0),
     quantity: g.rows.reduce((s, { item }) => s + item.quantity, 0),
   }))
+
   const productSum = systems.reduce((s, g) => s + g.subtotal, 0) || 1
   const share = (n: number) => `${Math.round((n / productSum) * 100)}%`
   const date = new Date(quote.updatedAt).toLocaleDateString('zh-CN', {
@@ -210,9 +221,23 @@ export default async function PrintQuotePage({
     return `${base}?${q.toString()}`
   }
   const address = [project?.community, project?.address].filter(Boolean).join(' ')
-  // 报价名称常带项目名（如「XX 方案 报价（不含灯具）」），副标题和导出文件名里去掉重复部分
   const projectLabel = project?.name ?? null
   const quoteLabel = quoteShortTitle(quote.title, project?.name)
+  const layoutCtx: QuotePrintContext = {
+    style,
+    t,
+    systems,
+    floors,
+    items,
+    fees,
+    showImages,
+    showPlans,
+    markers,
+    share,
+    productById,
+    productIdOf,
+    imageOf,
+  }
 
   return (
     <div className="min-h-screen bg-muted/40 pb-8 print:bg-white print:pb-0">
@@ -301,577 +326,20 @@ export default async function PrintQuotePage({
 
           <div className={layout === 'budget' ? 'mt-4' : 'mt-6'}>
             {layout === 'system' ? (
-              <div className="space-y-5">
-                <section data-pdf-block className="break-inside-avoid">
-                  <DocSectionHeading
-                    style={style}
-                    className="mb-2"
-                    title="系统汇总"
-                    note={`${systems.length} 个系统 · ${items.length} 行设备`}
-                  />
-                  <table className="w-full border-collapse text-[12px]">
-                    <thead>
-                      <tr className={t.head}>
-                        <th className={t.th}>系统</th>
-                        <th className={cn(t.th, 'w-20 text-right')}>设备行数</th>
-                        <th className={cn(t.th, 'w-20 text-right')}>数量</th>
-                        <th className={cn(t.th, 'w-28 text-right')}>小计</th>
-                        <th className={cn(t.th, 'w-36')}>占比</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {systems.map((g, i) => (
-                        <tr key={g.key} className={t.row(i)}>
-                          <td className={cn(t.td, 'py-1.5')}>
-                            <span className="flex items-center gap-2">
-                              <span
-                                className="size-2 rounded-full"
-                                style={{ backgroundColor: g.color }}
-                              />
-                              {g.name}
-                            </span>
-                          </td>
-                          <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
-                            {g.rows.length}
-                          </td>
-                          <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
-                            {g.quantity}
-                          </td>
-                          <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
-                            {yuan(g.subtotal)}
-                          </td>
-                          <td className={cn(t.td, 'py-1.5')}>
-                            <span className="flex items-center gap-2">
-                              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-doc-stripe">
-                                <span
-                                  className="block h-full rounded-full"
-                                  style={{ width: share(g.subtotal), backgroundColor: g.color }}
-                                />
-                              </span>
-                              <span className="w-9 text-right text-[11px] text-doc-muted tabular-nums">
-                                {share(g.subtotal)}
-                              </span>
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
-                {systems.map((g) => (
-                  <section key={g.key}>
-                    <DocSectionHeading
-                      style={style}
-                      className="mb-2"
-                      title={
-                        <span className="flex items-center gap-2">
-                          <span
-                            className="size-2 rounded-full"
-                            style={{ backgroundColor: g.color }}
-                          />
-                          {g.name}系统
-                        </span>
-                      }
-                      note={`${g.rows.length} 行 · 小计 ${yuan(g.subtotal)}`}
-                    />
-                    {/* 各系统的表格列宽一致，上下对齐 */}
-                    <table className="w-full table-fixed border-collapse text-[12px]">
-                      <thead>
-                        <tr className={t.head}>
-                          <th className={cn(t.th, 'w-10')}>序号</th>
-                          {showImages ? <th className={cn(t.th, 'w-14')}>图片</th> : null}
-                          <th className={t.th}>产品</th>
-                          <th className={cn(t.th, 'w-36')}>型号</th>
-                          <th className={cn(t.th, 'w-20 text-right')}>单价</th>
-                          <th className={cn(t.th, 'w-16 text-right')}>数量</th>
-                          <th className={cn(t.th, 'w-24 text-right')}>金额</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {g.rows.map(({ item, i }, k) => (
-                          <tr key={item.id ?? i} className={t.row(k)}>
-                            <td className={cn(t.td, 'py-1.5 tabular-nums')}>{i + 1}</td>
-                            {showImages ? (
-                              <td className={cn(t.td, 'py-1')}>
-                                <ProductThumb
-                                  src={imageOf(item)}
-                                  alt={item.name}
-                                  className="size-9"
-                                />
-                              </td>
-                            ) : null}
-                            <td className={cn(t.td, 'py-1.5')}>{item.name}</td>
-                            <td className={cn(t.td, 'py-1.5 break-all text-doc-muted')}>
-                              {item.sku}
-                            </td>
-                            <td
-                              className={cn(
-                                t.td,
-                                'py-1.5 text-right whitespace-nowrap tabular-nums',
-                              )}
-                            >
-                              {yuan(item.price)}
-                            </td>
-                            <td
-                              className={cn(
-                                t.td,
-                                'py-1.5 text-right whitespace-nowrap tabular-nums',
-                              )}
-                            >
-                              {item.quantity}
-                              {item.unit ? ` ${item.unit}` : ''}
-                            </td>
-                            <td
-                              className={cn(
-                                t.td,
-                                'py-1.5 text-right whitespace-nowrap tabular-nums',
-                              )}
-                            >
-                              {yuan(item.price * item.quantity)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </section>
-                ))}
-                {fees.length ? (
-                  <section className="break-inside-avoid">
-                    <DocSectionHeading style={style} className="mb-2" title="服务与附加费用" />
-                    <table className="w-full border-collapse text-[12px]">
-                      <tbody>
-                        {fees.map((fee, i) => (
-                          <tr key={fee.id ?? i} className={t.row(i)}>
-                            <td className={cn(t.td, 'py-1.5')}>{fee.name}</td>
-                            <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
-                              {yuan(fee.amount)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </section>
-                ) : null}
-              </div>
+              <QuoteSystemLayout ctx={layoutCtx} />
             ) : layout === 'budget' ? (
-              <div className="space-y-4">
-                <section
-                  data-pdf-block
-                  className="grid grid-cols-[1fr_auto] items-end gap-6 rounded-doc border border-doc-rule p-4 break-inside-avoid"
-                >
-                  <div>
-                    <div className="text-[12px] text-doc-muted">
-                      {pendingPriceItems.length ? '已定价合计' : '报价合计'}
-                    </div>
-                    <div className="doc-numeral mt-1 text-[34px] leading-none text-doc-accent">
-                      {totalDisplay}
-                    </div>
-                    {emptyDraft ? null : (
-                      <div className="mt-2 text-[12px] text-doc-muted">
-                        大写：{rmbUpper(pricedTotals.total)}
-                      </div>
-                    )}
-                  </div>
-                  <div className="space-y-1 text-right text-[12px]">
-                    <div>
-                      <span className="text-doc-muted">设备 </span>
-                      <span className="tabular-nums">
-                        {emptyDraft ? '—' : yuan(pricedTotals.productTotal)}
-                      </span>
-                    </div>
-                    {pricedTotals.feeTotal ? (
-                      <div>
-                        <span className="text-doc-muted">服务与附加 </span>
-                        <span className="tabular-nums">{yuan(pricedTotals.feeTotal)}</span>
-                      </div>
-                    ) : null}
-                    {quote.discount ? (
-                      <div>
-                        <span className="text-doc-muted">优惠 </span>
-                        <span className="tabular-nums">-{yuan(quote.discount)}</span>
-                      </div>
-                    ) : null}
-                    <div className="text-doc-muted">
-                      {items.length} 行设备 · 共 {items.reduce((s, i) => s + i.quantity, 0)} 件
-                    </div>
-                  </div>
-                </section>
-                <div className={cn('grid gap-5', floors.length ? 'grid-cols-2' : 'grid-cols-1')}>
-                  <section data-pdf-block className="min-w-0 break-inside-avoid">
-                    <DocSectionHeading
-                      style={style}
-                      className="mb-2"
-                      title="各系统预算"
-                      note="按设备类别汇总"
-                    />
-                    <div className="space-y-2 text-[11.5px]">
-                      {systems.map((g) => (
-                        <div
-                          key={g.key}
-                          className="grid grid-cols-[4.5rem_minmax(1rem,1fr)_5.5rem_2rem] items-center gap-2"
-                        >
-                          <span className="flex items-center gap-2">
-                            <span
-                              className="size-2 rounded-full"
-                              style={{ backgroundColor: g.color }}
-                            />
-                            {g.name}
-                          </span>
-                          <span className="h-2 overflow-hidden rounded-full bg-doc-stripe">
-                            <span
-                              className="block h-full rounded-full"
-                              style={{ width: share(g.subtotal), backgroundColor: g.color }}
-                            />
-                          </span>
-                          <span className="text-right whitespace-nowrap tabular-nums">
-                            {yuan(g.subtotal)}
-                          </span>
-                          <span className="text-right whitespace-nowrap text-doc-muted tabular-nums">
-                            {share(g.subtotal)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                  {floors.length ? (
-                    <section data-pdf-block className="min-w-0 break-inside-avoid">
-                      <DocSectionHeading
-                        style={style}
-                        className="mb-2"
-                        title="各楼层设备"
-                        note="按点位图统计"
-                      />
-                      <table className="w-full border-collapse text-[12px]">
-                        <thead>
-                          <tr className={t.head}>
-                            <th className={t.th}>楼层</th>
-                            <th className={cn(t.th, 'text-right')}>房间</th>
-                            <th className={cn(t.th, 'text-right')}>点位</th>
-                            <th className={cn(t.th, 'text-right')}>设备金额</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {floors.map((f, i) => (
-                            <tr key={f.sheetId} className={t.row(i)}>
-                              <td className={cn(t.td, 'py-1.5')}>{f.floorName}</td>
-                              <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
-                                {f.rooms.length}
-                              </td>
-                              <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
-                                {f.pointCount}
-                              </td>
-                              <td className={cn(t.td, 'py-1.5 text-right tabular-nums')}>
-                                {yuan(f.subtotal)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </section>
-                  ) : null}
-                </div>
-                <section data-pdf-block className="break-inside-avoid">
-                  <DocSectionHeading
-                    style={style}
-                    className="mb-2"
-                    title="参考付款节点"
-                    note="签订合同后以合同约定为准"
-                  />
-                  <table className="w-full border-collapse text-[12px]">
-                    <tbody>
-                      {DEFAULT_PAYMENTS.map((p, i) => (
-                        <tr key={p.name} className={t.row(i)}>
-                          <td className={cn(t.td, 'w-10 py-1.5 tabular-nums')}>{i + 1}</td>
-                          <td className={cn(t.td, 'py-1.5')}>{p.name}</td>
-                          <td className={cn(t.td, 'w-16 py-1.5 text-right tabular-nums')}>
-                            {p.percent}%
-                          </td>
-                          <td className={cn(t.td, 'w-32 py-1.5 text-right tabular-nums')}>
-                            {emptyDraft
-                              ? '—'
-                              : yuan(paymentAmounts(pricedTotals.total, DEFAULT_PAYMENTS)[i] ?? 0)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
-              </div>
+              <QuoteBudgetLayout
+                ctx={layoutCtx}
+                pricedTotals={pricedTotals}
+                discount={quote.discount ?? 0}
+                emptyDraft={emptyDraft}
+                totalDisplay={totalDisplay}
+                hasPendingPrices={pendingPriceItems.length > 0}
+              />
             ) : layout === 'detailed' ? (
-              <div className="space-y-5">
-                {[
-                  ...groups.map((g) => ({
-                    key: g.c.slug,
-                    name: g.c.name,
-                    color: g.c.color as string,
-                    rows: g.rows,
-                  })),
-                  ...(ungrouped.length
-                    ? [{ key: 'none', name: '其他', color: '#525252', rows: ungrouped }]
-                    : []),
-                ].map((g) => (
-                  <section key={g.key} className="break-inside-avoid-page">
-                    <DocSectionHeading
-                      style={style}
-                      className="mb-2"
-                      title={
-                        <span className="flex items-center gap-2">
-                          <span
-                            className="size-2 rounded-full"
-                            style={{ backgroundColor: g.color }}
-                          />
-                          {g.name}
-                        </span>
-                      }
-                      note={`小计 ${yuan(g.rows.reduce((s, { item }) => s + item.price * item.quantity, 0))}`}
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      {g.rows.map(({ item, i }) => {
-                        const brand = brandOf.get(productIdOf(item) ?? '')
-                        return (
-                          <div
-                            key={item.id ?? i}
-                            className="flex gap-3 rounded-doc border border-doc-rule p-2 break-inside-avoid"
-                          >
-                            {imageOf(item) ? (
-                              <ProductThumb
-                                src={imageOf(item)}
-                                alt={item.name}
-                                className="size-16"
-                              />
-                            ) : (
-                              <PointMarker
-                                type={item.deviceType ?? 'other'}
-                                className="size-16 rounded-doc bg-doc-soft p-2"
-                              />
-                            )}
-                            <div className="flex min-w-0 flex-1 flex-col text-[11px]">
-                              {brand ? (
-                                <BrandLogo
-                                  name={brand.name}
-                                  logo={brand.logo}
-                                  className="h-3 max-w-14"
-                                />
-                              ) : null}
-                              <div className="doc-strong mt-0.5 leading-snug [overflow-wrap:anywhere]">
-                                {item.name}
-                              </div>
-                              <div className="mt-1 text-[10px] leading-relaxed text-doc-muted [overflow-wrap:anywhere]">
-                                {item.sku}
-                              </div>
-                              <div className="mt-2 flex justify-between gap-2 tabular-nums">
-                                <span className="text-doc-muted">
-                                  {yuan(item.price)} × {item.quantity}
-                                  {item.unit ?? ''}
-                                </span>
-                                <span className="doc-strong">
-                                  {yuan(item.price * item.quantity)}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </section>
-                ))}
-                {fees.length ? (
-                  <table className="w-full border-collapse text-[12px]">
-                    <tbody>
-                      {fees.map((fee, i) => (
-                        <tr key={fee.id ?? i} className={t.row(i)}>
-                          <td className={cn(t.td, 'py-2')}>{fee.name}</td>
-                          <td className={cn(t.td, 'py-2 text-right tabular-nums')}>
-                            {yuan(fee.amount)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : null}
-              </div>
+              <QuoteDetailedLayout ctx={layoutCtx} />
             ) : (
-              <>
-                {layout === 'area' ? (
-                  <section className="mb-6 space-y-5">
-                    <DocSectionHeading
-                      style={style}
-                      title="按楼层 · 点位图与房间配置"
-                      note={`${floors.length} 层 · ${floors.reduce((s, f) => s + f.rooms.length, 0)} 个房间`}
-                    />
-                    {floors.map((floor) => (
-                      <div key={floor.sheetId} className="space-y-2.5">
-                        <div
-                          data-pdf-keep-next
-                          className="flex items-baseline justify-between bg-doc-stripe px-2.5 py-1.5 text-[12px]"
-                        >
-                          <div>
-                            <span className="doc-strong">{floor.floorName}</span>
-                            <span className="ml-2 text-[11px] text-doc-muted">
-                              {floor.sheetName && floor.sheetName !== floor.floorName
-                                ? `${floor.sheetName} · `
-                                : ''}
-                              {floor.rooms.length} 个房间 · {floor.pointCount} 个点位
-                            </span>
-                          </div>
-                          <span className="doc-strong tabular-nums">
-                            楼层小计 {yuan(floor.subtotal)}
-                          </span>
-                        </div>
-                        {showPlans && floor.sheetUrl ? (
-                          <div
-                            data-pdf-block
-                            className="overflow-hidden rounded-doc border border-doc-rule bg-white break-inside-avoid"
-                          >
-                            <PlanFigure
-                              sheetUrl={floor.sheetUrl}
-                              points={floor.planPoints}
-                              areas={floor.planAreas}
-                              mode={markers}
-                              className="w-full"
-                            />
-                          </div>
-                        ) : null}
-                        {showPlans && floor.sheetUrl ? (
-                          <PlanLegend points={floor.planPoints} className="break-inside-avoid" />
-                        ) : null}
-                        <div className="grid grid-cols-2 gap-2.5">
-                          {floor.rooms.map((r) => (
-                            <div
-                              key={r.id}
-                              className="rounded-doc border border-doc-rule p-2.5 text-[11px] break-inside-avoid"
-                            >
-                              <div className="doc-strong mb-1.5 flex items-baseline justify-between border-b border-doc-rule/60 pb-1">
-                                <span>
-                                  {r.name}
-                                  <span className="doc-body ml-1.5 text-doc-muted">
-                                    （{r.pointCount} 点位）
-                                  </span>
-                                </span>
-                                <span className="tabular-nums">{yuan(r.subtotal)}</span>
-                              </div>
-                              <div className="divide-y divide-doc-rule/60">
-                                {r.lines.map((l) => (
-                                  <div
-                                    key={`${r.id}-${l.deviceType}-${l.productId}`}
-                                    className="flex items-center gap-1.5 py-1 first:pt-0 last:pb-0"
-                                  >
-                                    <PointMarker type={l.deviceType} className="size-3.5" />
-                                    <div className="min-w-0 flex-1">
-                                      <div className="leading-snug [overflow-wrap:anywhere]">
-                                        {l.name}
-                                      </div>
-                                      <div className="mt-0.5 text-[10px] leading-relaxed text-doc-muted [overflow-wrap:anywhere]">
-                                        {l.typeName}
-                                        {l.sku ? ` · ${l.sku}` : ''}
-                                      </div>
-                                    </div>
-                                    <div className="shrink-0 text-right tabular-nums">
-                                      <div>{yuan(l.subtotal)}</div>
-                                      <div className="text-[10px] text-doc-muted">
-                                        {yuan(l.price)} × {l.quantity}
-                                        {l.unit || '个'}
-                                      </div>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                    <DocSectionHeading style={style} className="pt-2" title="整单产品汇总" />
-                  </section>
-                ) : null}
-                <table
-                  className={cn(
-                    'w-full border-collapse',
-                    layout === 'compact' ? 'text-[11px]' : 'text-[12px]',
-                  )}
-                >
-                  <thead>
-                    <tr className={t.head}>
-                      <th className={cn(t.th, 'w-10')}>序号</th>
-                      {showImages ? <th className={cn(t.th, 'w-14')}>图片</th> : null}
-                      <th className={t.th}>产品</th>
-                      <th className={t.th}>型号</th>
-                      <th className={cn(t.th, 'min-w-[64px] text-right')}>单价</th>
-                      <th className={cn(t.th, 'min-w-[48px] text-right')}>数量</th>
-                      <th className={cn(t.th, 'min-w-[76px] text-right')}>金额</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {items.map((item, i) => (
-                      <tr key={item.id ?? i} className={t.row(i)}>
-                        <td
-                          className={cn(
-                            t.td,
-                            'tabular-nums',
-                            layout === 'compact' ? 'py-1' : 'py-2',
-                          )}
-                        >
-                          {i + 1}
-                        </td>
-                        {showImages ? (
-                          <td className={cn(t.td, 'py-1.5')}>
-                            {imageOf(item) ? (
-                              <ProductThumb
-                                src={imageOf(item)}
-                                alt={item.name}
-                                className="size-10"
-                              />
-                            ) : (
-                              <PointMarker
-                                type={item.deviceType ?? 'other'}
-                                className="size-10 rounded-doc bg-doc-soft p-1"
-                              />
-                            )}
-                          </td>
-                        ) : null}
-                        <td
-                          className={cn(
-                            t.td,
-                            'max-w-[210px] [overflow-wrap:anywhere]',
-                            layout === 'compact' ? 'py-1' : 'py-2',
-                          )}
-                        >
-                          {item.name}
-                        </td>
-                        <td
-                          className={cn(
-                            t.td,
-                            'max-w-[150px] text-doc-muted [overflow-wrap:anywhere]',
-                          )}
-                        >
-                          {item.sku}
-                        </td>
-                        <td className={cn(t.td, 'text-right whitespace-nowrap tabular-nums')}>
-                          {yuan(item.price)}
-                        </td>
-                        <td className={cn(t.td, 'text-right whitespace-nowrap tabular-nums')}>
-                          {item.quantity}
-                          {item.unit ? ` ${item.unit}` : ''}
-                        </td>
-                        <td className={cn(t.td, 'text-right whitespace-nowrap tabular-nums')}>
-                          {yuan(item.price * item.quantity)}
-                        </td>
-                      </tr>
-                    ))}
-                    {fees.map((fee, i) => (
-                      <tr key={fee.id ?? `fee-${i}`} className={t.row(items.length + i)}>
-                        <td className={cn(t.td, 'py-2 tabular-nums')}>{items.length + i + 1}</td>
-                        <td className={cn(t.td, 'py-2')} colSpan={showImages ? 5 : 4}>
-                          {fee.name}
-                        </td>
-                        <td className={cn(t.td, 'py-2 text-right tabular-nums')}>
-                          {yuan(fee.amount)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
+              <QuoteStandardLayout ctx={layoutCtx} layout={layout} />
             )}
           </div>
 
@@ -908,39 +376,7 @@ export default async function PrintQuotePage({
           ) : null}
 
           {layout !== 'area' && layout !== 'budget' && showPlans ? (
-            <section className="mt-6 space-y-4">
-              <DocSectionHeading style={style} title="附：各层点位布置图" />
-              {floors
-                .filter((f) => f.sheetUrl)
-                .map((floor) => (
-                  <div
-                    key={floor.sheetId}
-                    data-pdf-block
-                    className="space-y-1.5 break-inside-avoid"
-                  >
-                    <div className="flex items-baseline justify-between text-[12px]">
-                      <span className="doc-strong">
-                        {floor.sheetName && floor.sheetName !== floor.floorName
-                          ? `${floor.floorName} · ${floor.sheetName}`
-                          : floor.floorName}
-                      </span>
-                      <span className="text-[11px] text-doc-muted">
-                        {floor.pointCount} 个点位 · 小计 {yuan(floor.subtotal)}
-                      </span>
-                    </div>
-                    <div className="overflow-hidden rounded-doc border border-doc-rule bg-white">
-                      <PlanFigure
-                        sheetUrl={floor.sheetUrl}
-                        points={floor.planPoints}
-                        areas={floor.planAreas}
-                        mode={markers}
-                        className="w-full"
-                      />
-                    </div>
-                    <PlanLegend points={floor.planPoints} className="pt-1" />
-                  </div>
-                ))}
-            </section>
+            <QuoteAppendixPlans ctx={layoutCtx} />
           ) : null}
 
           <PendingQuotePrices
