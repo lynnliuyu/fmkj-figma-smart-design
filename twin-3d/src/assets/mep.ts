@@ -160,7 +160,12 @@ function buildSensorOrNode(
   const hlp = createFallbackHelpers(g, ctx.materials, ctx.showEdges);
   switch (kind) {
     case 'curtain_motor':
-      hlp.cyl(Math.min(w, d) * 0.45, Math.min(w, d) * 0.45, h, 0, -h * 0.5, 0, 'metal', { segs: 10 });
+      // 现代精装嵌入式极简双轨短段 + 侧置静音立式电驱马达机身（告别原始圆柱杆）
+      hlp.box(w * 1.15, 18, Math.max(82, d * 1.15), 0, -9, 0, 'windowFrame', { subtleEdges: true, radiusMm: 3 });
+      hlp.box(w * 1.12, 16, 20, 0, -24, 24, 'applianceGunmetal', { edges: false });
+      hlp.box(w * 1.12, 16, 18, 0, -24, -24, 'applianceGunmetal', { edges: false });
+      hlp.box(46, 32, 48, w * 0.34, -34, 18, 'windowFrame', { edges: false, radiusMm: 4 });
+      hlp.cyl(21, 21, Math.max(120, h - 52), w * 0.34, -46 - Math.max(120, h - 52) * 0.5, 18, 'applianceGunmetal', { segs: 16 });
       return g;
     case 'doorbell':
       hlp.box(w, h, d, 0, 0, d * 0.5, 'device', { radiusMm: 4, subtleEdges: true });

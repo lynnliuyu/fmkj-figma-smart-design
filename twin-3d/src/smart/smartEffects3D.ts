@@ -22,6 +22,10 @@ import type {
   Vec2Mm,
   WallSpec,
 } from '../core/types';
+import {
+  createResidentialCurtainSubsystem,
+  type ResidentialCurtainRig,
+} from './curtainDrape3D';
 import { kelvinToHex } from './smartHomeEngine';
 import {
   buildCameraWallDistanceLut,
@@ -371,20 +375,6 @@ function setQuadPositions(
   attr.needsUpdate = true;
 }
 
-function buildPleatedDrapeGeometry(xStart: number, xEnd: number, curtainHeightM: number): THREE.BufferGeometry {
-  const steps = 20, h = Math.max(0.1, curtainHeightM);
-  const positions = new Float32Array((steps + 1) * 6);
-  const uvs = new Float32Array((steps + 1) * 4);
-  const indices: number[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const u = i / steps, x = xStart + (xEnd - xStart) * u, z = Math.sin(u * Math.PI * 9) * 0.022, vi = i * 2;
-    positions.set([x, 0, z, x, h, z], vi * 3);
-    uvs.set([u, 0, u, 1], vi * 2);
-    if (i < steps) indices.push(vi, vi + 2, vi + 1, vi + 1, vi + 2, vi + 3);
-  }
-  return makeIndexedGeo(positions, uvs, indices, { normals: true });
-}
-
 function buildCurvedAirflowGeometry(lengthM = 0.96, widthM = 0.056, dropM = 0.54): THREE.BufferGeometry {
   const segments = 14;
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
@@ -422,14 +412,7 @@ interface RoomLightRig {
   targetFactor: number; levelTrack: ScalarEaseTrack;
   currentIntensity: number; currentPoolOpacity: number; currentHaloOpacity: number; currentColor: THREE.Color;
 }
-interface CurtainRig {
-  openingId: string; wallId: string; roomType: string;
-  rootGroup: THREE.Group; rodGroup: THREE.Group; wingsGroup: THREE.Group;
-  leftPivot: THREE.Group; rightPivot: THREE.Group; drapeMat: THREE.MeshStandardMaterial;
-  moonlightMesh: THREE.Mesh | null; moonlightMat: THREE.MeshBasicMaterial | null;
-  bottomYmm: number; fullHeightMm: number; openTrack: ScalarEaseTrack;
-  currentOpenPercent: number; currentMoonOpacity: number;
-}
+type CurtainRig = ResidentialCurtainRig;
 interface AcRibbonSlot {
   mesh: THREE.Mesh; material: THREE.MeshBasicMaterial;
   baseX: number; baseY: number; baseZ: number; dirX: number; dirZ: number; phaseOffset: number;
@@ -892,118 +875,25 @@ export function createSmartEffectsController(
   root.add(roomLightsGroup);
 
   // =========================================================================
-  // 6. 3D 电动开合百褶窗帘 + 夜间窗边月光溢散贴花
   // =========================================================================
-  const curtainsGroup = new THREE.Group();
-  curtainsGroup.name = 'fx_curtains';
-  const curtainRigs: CurtainRig[] = [];
-
-  const rodMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x9e9d9a,
-      roughness: 0.45,
-      metalness: 0.42,
-    })
-  );
-
-  for (const opening of compiled.spec.openings) {
-    if (
-      opening.type !== 'floor_window' &&
-      opening.type !== 'bay_window' &&
-      opening.type !== 'standard_window'
-    ) {
-      continue;
-    }
-    const dim = getOpeningDimensions(opening, standards);
-    if (opening.type === 'standard_window' && dim.width < 1300) continue;
-
-    const wall = wallMap.get(opening.wallId);
-    const wallGeo = wallGeoMap.get(opening.wallId);
-    if (!wall || !wallGeo) continue;
-
-    const wx = wall.start[0] + wallGeo.tx * opening.offsetAlongWall;
-    const wy = wall.start[1] + wallGeo.ty * opening.offsetAlongWall;
-    const { inwardNormal, interiorRoom } = resolveWallInteriorSide(
-      wallGeo,
-      wx,
-      wy,
-      compiled.spec.rooms,
-      boundsCenter
-    );
-
-    const floorElevMm = interiorRoom?.floorElevationMm ?? 0;
-    const ceilingMm = getRoomCeilingHeightMm(interiorRoom, compiled);
-    const rodYmm = Math.min(ceilingMm - 80, dim.sillHeight + dim.height + 80);
-    const bottomYmm = dim.sillHeight > 300 ? dim.sillHeight + 36 : floorElevMm + 22;
-    const fullHeightMm = Math.max(240, rodYmm - bottomYmm);
-
-    const rootGroup = makeSmartGroup(`fx_curtain_${opening.id}`, 'curtain', `curtain_${opening.id}`, [mm(wx), 0, mm(wy)], facingToRotationY(inwardNormal[0], inwardNormal[1]), { openingId: opening.id });
-    const mountZm = mm(wallGeo.thickness / 2 + 56);
-    const rodWidthM = mm(dim.width + 240);
-    const wingSpanM = rodWidthM * 0.5;
-    const fullHeightM = mm(fullHeightMm);
-
-    const rodGroup = new THREE.Group();
-    rodGroup.position.set(0, mm(rodYmm), 0);
-    fxMesh(rodGroup, new THREE.CylinderGeometry(0.011, 0.011, rodWidthM, 10), rodMat, 0, [0, 0, mountZm], { rotZ: Math.PI / 2 });
-    const bracketDepthM = Math.max(0.02, mountZm - mm(wallGeo.thickness / 2));
-    const bracketGeo = trackGeo(new THREE.BoxGeometry(0.016, 0.024, bracketDepthM));
-    for (const bx of [-wingSpanM + 0.06, wingSpanM - 0.06]) {
-      fxMesh(rodGroup, bracketGeo, rodMat, 0, [bx, 0, mm(wallGeo.thickness / 2) + bracketDepthM * 0.5], { untrackGeo: true });
-    }
-    const finialGeo = trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.024, 8));
-    for (const fx of [-wingSpanM - 0.012, wingSpanM + 0.012]) {
-      fxMesh(rodGroup, finialGeo, rodMat, 0, [fx, 0, mountZm], { rotZ: Math.PI / 2, untrackGeo: true });
-    }
-    rootGroup.add(rodGroup);
-
-    const wingsGroup = new THREE.Group();
-    wingsGroup.position.set(0, mm(bottomYmm), mountZm);
-    const drapeMat = fxStdMat(0xeae7e1, 0.9, 0.02, { side: THREE.DoubleSide });
-    const makeWingPivot = (pivotX: number, x0: number, x1: number) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(pivotX, 0, 0);
-      fxMesh(pivot, buildPleatedDrapeGeometry(x0, x1, fullHeightM), drapeMat, 0, undefined, { castShadow: false, receiveShadow: true });
-      wingsGroup.add(pivot);
-      return pivot;
-    };
-    const leftPivot = makeWingPivot(-wingSpanM, 0, wingSpanM);
-    const rightPivot = makeWingPivot(wingSpanM, -wingSpanM, 0);
-    rootGroup.add(wingsGroup);
-
-    let moonlightMesh: THREE.Mesh | null = null;
-    let moonlightMat: THREE.MeshBasicMaterial | null = null;
-    if (moonlightTex) {
-      const spillDepthM = clamp(mm(dim.height) * 0.72, 0.95, 1.85);
-      moonlightMat = fxBasicMat(0xe4e5e8, 0, { map: moonlightTex, blending: THREE.AdditiveBlending, poly: -4 });
-      moonlightMesh = fxMesh(rootGroup, new THREE.PlaneGeometry(mm(dim.width) * 0.94, spillDepthM), moonlightMat, 6, [0, mm(floorElevMm) + 0.024, mm(wallGeo.thickness / 2) + spillDepthM * 0.5 + 0.02], { rotX: -Math.PI / 2, visible: false, skipRaycast: true });
-    }
-
-    curtainsGroup.add(rootGroup);
-    curtainRigs.push({
-      openingId: opening.id,
-      wallId: opening.wallId,
-      roomType: interiorRoom?.type ?? 'living',
-      rootGroup,
-      rodGroup,
-      wingsGroup,
-      leftPivot,
-      rightPivot,
-      drapeMat,
-      moonlightMesh,
-      moonlightMat,
-      bottomYmm,
-      fullHeightMm,
-      openTrack: createScalarEaseTrack(35, CURTAIN_TRANSITION_DURATION_SEC),
-      currentOpenPercent: 35,
-      currentMoonOpacity: 0,
-    });
-  }
+  // 6. 3D 电动开合高定双层蛇形窗帘 + 顶装嵌入式双轨 + 静音电机盒（抽离至 curtainDrape3D.ts）
+  // =========================================================================
+  const curtainSubsystem = createResidentialCurtainSubsystem({
+    compiled,
+    wallMap,
+    wallGeoMap,
+    boundsCenter,
+    moonlightTex,
+    curtainTransitionDurationSec: CURTAIN_TRANSITION_DURATION_SEC,
+    resolveWallInteriorSide,
+    getRoomCeilingHeightMm,
+    makeSmartGroup: (name, kind, entityId, pos, rotY, extraUserData) =>
+      makeSmartGroup(name, kind, entityId, pos, rotY, extraUserData),
+  });
+  const curtainsGroup = curtainSubsystem.curtainsGroup;
+  const curtainRigs: CurtainRig[] = curtainSubsystem.curtainRigs;
+  const curtainRigByOpeningId = curtainSubsystem.curtainRigByOpeningId;
   root.add(curtainsGroup);
-  const curtainRigByOpeningId = new Map<string, CurtainRig>();
-  for (const cRig of curtainRigs) {
-    curtainRigByOpeningId.set(cRig.openingId, cRig);
-  }
 
   // =========================================================================
   // 7. 3D 空调硬件与送风系统（支持「中央空调吊顶线性风口 / 壁挂式分体空调」双模式实时切换）
@@ -3072,91 +2962,30 @@ export function createSmartEffectsController(
       curtainStateByOpeningId.set(c.openingId, c);
     }
 
-    // 窗帘按房间区分面料色系（客餐厅暖米亚麻 / 主卧燕麦驼亚麻 / 次卧与书房柔雾浅灰绿亚麻）
-    for (const curtain of curtainRigs) {
-      const cState = curtainStateByOpeningId.get(curtain.openingId);
-      if (!cState) {
-        curtain.rootGroup.visible = false;
-        continue;
-      }
-      curtain.rootGroup.visible = true;
-
-      const targetOpen = clamp(cState.openPercent, 0, 100);
-      curtain.currentOpenPercent = stepScalarEaseTrack(
-        curtain.openTrack,
-        targetOpen,
-        dtSec,
-        CURTAIN_TRANSITION_DURATION_SEC,
-        isFirstFrame
-      );
-      const openFrac = curtain.currentOpenPercent / 100;
-      const wingScaleX = 1.0 - openFrac * 0.82;
-      curtain.leftPivot.scale.x = wingScaleX;
-      curtain.rightPivot.scale.x = wingScaleX;
-      const drapeColorHex =
-        curtain.roomType === 'master_bedroom'
-          ? isNight
-            ? 0x6f6963
-            : 0xeae0d3
-          : curtain.roomType === 'bedroom' || curtain.roomType === 'study'
-            ? isNight
-              ? 0x656c69
-              : 0xe0e8e3
-            : isNight
-              ? 0x736f6a
-              : 0xf4efe8;
-      curtain.drapeMat.color.setHex(drapeColorHex);
-
-      // 剖切墙体防悬空处理
-      const isWallCut = cutWallIds.has(curtain.wallId);
-      if (isWallCut) {
-        curtain.rodGroup.visible = false;
-        if (curtain.bottomYmm >= cutHeightMm - 30) {
-          curtain.wingsGroup.visible = false;
-        } else {
-          curtain.wingsGroup.visible = true;
-          const clampedHeightMm = Math.max(40, cutHeightMm - curtain.bottomYmm);
-          curtain.wingsGroup.scale.y = clamp(clampedHeightMm / curtain.fullHeightMm, 0.05, 1);
-        }
-      } else {
-        curtain.rodGroup.visible = true;
-        curtain.wingsGroup.visible = true;
-        curtain.wingsGroup.scale.y = 1;
-      }
-
-      // 窗外自然光/月光/落日金光自然透射进室内地面（当 solar 实时光束启用时自动退隐，避免双层重影刺眼）
-      if (curtain.moonlightMesh && curtain.moonlightMat) {
-        const beamHex = isNight
-          ? 0xe4e5e8
-          : isMist
-            ? 0xf2f3f5
-            : isSunny
-              ? 0xffffff
-              : 0xffcf88;
-        const maxBeamOp = isNight ? 0.44 : isMist ? 0.52 : isSunny ? 0.66 : 0.58;
-        const rawBeamStrength =
-          curtain.currentOpenPercent > 5
-            ? ((curtain.currentOpenPercent - 5) / 95) * maxBeamOp
-            : 0;
-        const beamStrength = solar ? 0 : rawBeamStrength;
-        curtain.currentMoonOpacity = THREE.MathUtils.lerp(
-          curtain.currentMoonOpacity,
-          beamStrength,
-          lerpSmooth
-        );
-        if (curtain.currentMoonOpacity < 0.004) {
-          curtain.moonlightMesh.visible = false;
-        } else {
-          curtain.moonlightMesh.visible = true;
-          curtain.moonlightMat.color.setHex(beamHex);
-          curtain.moonlightMat.opacity = curtain.currentMoonOpacity;
-          curtain.moonlightMesh.scale.x = 0.42 + 0.58 * openFrac;
-        }
-      }
-    }
+    const hasActiveSolarBeam = Boolean(solar && solar.elevationDeg > 0.5 && solar.intensity > 0.05);
+    curtainSubsystem.update({
+      state,
+      dtSec,
+      elapsedSec,
+      theme,
+      cutWallIds,
+      cutHeightMm,
+      lerpSmooth,
+      isFirstFrame,
+      hasActiveSolarBeam,
+      curtainTransitionDurationSec: CURTAIN_TRANSITION_DURATION_SEC,
+      stepTrack: stepScalarEaseTrack,
+    });
     syncDynamicStaticBatch(
-      curtainRodStaticBatch, curtainsGroup, cutWallIds.size === 0 && curtainRigs.length >= 2, `rods:${curtainRigs.length}`,
-      () => collectMeshesFromRoots(curtainRigs.filter((c) => c.rootGroup.visible).map((c) => c.rodGroup), (m) => m.material === rodMat)
+      curtainRodStaticBatch,
+      curtainsGroup,
+      cutWallIds.size === 0 && curtainRigs.length >= 2,
+      `rods:${curtainRigs.length}`,
+      () =>
+        collectMeshesFromRoots(
+          curtainRigs.filter((c) => c.rootGroup.visible).map((c) => c.rodGroup),
+          (m) => m.material === curtainSubsystem.trackMat || m.material === curtainSubsystem.motorMat
+        )
     );
 
     // -----------------------------------------------------------------------
@@ -3916,6 +3745,7 @@ export function createSmartEffectsController(
       if (rig.pointLight) { rig.pointLight.shadow.map?.dispose(); rig.pointLight.shadow.map = null; }
     }
     modelSpecialsFx.dispose();
+    curtainSubsystem.dispose();
     floorHeatingFx.dispose();
     wifiCoverageFx.dispose();
     trackedGeos.forEach((g) => g.dispose());

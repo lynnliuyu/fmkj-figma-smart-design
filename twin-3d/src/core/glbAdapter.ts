@@ -706,6 +706,7 @@ function bindDynamicGlbAnchors(
     let taillightMesh: THREE.Object3D | undefined;
     let headlightMaterial: THREE.MeshStandardMaterial | undefined;
     let taillightMaterial: THREE.MeshStandardMaterial | undefined;
+    let canopyGlassMaterial: THREE.MeshStandardMaterial | undefined;
 
     const findStdMatByName = (obj: THREE.Object3D, token: string): THREE.MeshStandardMaterial | undefined => {
       let found: THREE.MeshStandardMaterial | undefined;
@@ -730,6 +731,15 @@ function bindDynamicGlbAnchors(
       // 由下方紧贴车身轮廓的轻量低模代理体（<200 面）承接阴影 pass，单车立减 61,000+ 阴影三角面！
       if (obj instanceof THREE.Mesh) {
         obj.castShadow = false;
+        if (!canopyGlassMaterial) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial && m.name.toLowerCase().includes('carglass')) {
+              canopyGlassMaterial = m;
+              break;
+            }
+          }
+        }
       }
       const n = obj.name || '';
       if (/^car_wheel_(L|R)_(F|R)$/i.test(n)) {
@@ -828,6 +838,7 @@ function bindDynamicGlbAnchors(
     if (taillightMesh) wrapper.userData.taillightMesh = taillightMesh;
     if (headlightMaterial) wrapper.userData.headlightMaterial = headlightMaterial;
     if (taillightMaterial) wrapper.userData.taillightMaterial = taillightMaterial;
+    if (canopyGlassMaterial) wrapper.userData.canopyGlassMaterial = canopyGlassMaterial;
     wrapper.userData.chargePortLocal = chargePortLocal;
     wrapper.userData.cabinCenterLocal = new THREE.Vector3(
       0,
@@ -845,8 +856,8 @@ function bindDynamicGlbAnchors(
   if (assetId === 'ev_charger_wallbox') {
     const cableAnchorLocal = new THREE.Vector3(
       0,
-      localBox.min.y + localSize.y * 0.24,
-      localBox.max.z + 0.015
+      localBox.min.y + localSize.y * 0.14,
+      localBox.max.z + 0.014
     );
     const statusRingMaterial = new THREE.MeshStandardMaterial({
       color: 0x1e2430,
@@ -855,17 +866,18 @@ function bindDynamicGlbAnchors(
       roughness: 0.22,
       metalness: 0.15,
     });
+    // Issue #501: 壁挂桩正面极简竖向 LED 状态灯条（对标 Tesla Wall Connector Gen 3 工业设计）
     const stripGeo = new THREE.BoxGeometry(
-      Math.max(0.06, localSize.x * 0.56),
-      0.016,
-      0.012
+      0.011,
+      Math.max(0.11, localSize.y * 0.44),
+      0.009
     );
     const statusRingMesh = new THREE.Mesh(stripGeo, statusRingMaterial);
     statusRingMesh.name = 'ev_charger_status_strip';
     statusRingMesh.position.set(
       0,
-      localBox.min.y + localSize.y * 0.76,
-      localBox.max.z + 0.008
+      localBox.min.y + localSize.y * 0.56,
+      localBox.max.z + 0.006
     );
     wrapper.add(statusRingMesh);
 

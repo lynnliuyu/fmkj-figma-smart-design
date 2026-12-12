@@ -1,20 +1,36 @@
 import * as THREE from 'three';
-import {
-  buildCrossedRibbonGeometry,
-  createHoloHudRingShaderMaterial,
-  createMicroStardustShaderMaterial,
-  OPTICAL_PALETTES,
-} from '../assets/poweredFxShaders';
+import { OPTICAL_PALETTES } from '../assets/poweredFxShaders';
 import { mm } from '../core/geometryUtils';
 import { resolveVehicleInwardNormal2D, type BuiltThreeFloorPlan } from '../core/sceneCompiler';
 import type { CompiledFloorPlan } from '../core/types';
+import {
+  applyCarCanopyPreconditionGlow,
+  buildCabinInnerShellGeometry,
+  buildCatenaryCableCurve,
+  buildCurvedTaillightBarGeometry,
+  buildFeatheredBeamArchGeometry,
+  buildGroundLightCarpetGeometry,
+  buildPhysicalEvCableAssembly,
+  createCabinInteriorGlowShaderMaterial,
+  createEvCablePulseSheathShaderMaterial,
+  createLampApertureBloomShaderMaterial,
+  createLuxuryHeadlampGroundShaderMaterial,
+  createLuxuryHeadlampVolumetricShaderMaterial,
+  createRubyFloorWashShaderMaterial,
+  createRubyTaillightSweepShaderMaterial,
+  createWelcomePuddleShaderMaterial,
+  type PhysicalEvCableAssembly,
+} from './evCableBuilder3D';
 import type { SmartHomeState } from './smartHomeTypes';
 
 export type VehicleFxShaderKind =
   | 'ev_energy_flow'
   | 'headlamp_cone'
   | 'laser_guide_line'
-  | 'cabin_thermal_filament';
+  | 'cabin_thermal_filament'
+  | 'taillight_ruby_sweep'
+  | 'cabin_interior_glow'
+  | 'welcome_puddle';
 
 const STD_UV_VERT = `varying vec2 vUv;
 void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
@@ -44,32 +60,16 @@ void main() {
   float across = abs(vUv.y * 2.0 - 1.0);
   float edgeMask = smoothstep(1.0, 0.64, across);
   float core = pow(max(0.0, 1.0 - across), 6.0) * edgeMask;
-  float halo = exp(-across * across * 9.2) * 0.56 * edgeMask;
-  float endFade = smoothstep(0.0, 0.09, vUv.x) * smoothstep(1.0, 0.91, vUv.x);
-  float p1 = fract(vUv.x * 2.4 - uTime * uSpeed + uPhase);
-  float comet1 = smoothstep(0.0, 0.08, p1) * smoothstep(0.62, 0.1, p1);
-  float spear1 = pow(max(0.0, 1.0 - abs(p1 - 0.1) * 9.5), 3.0);
-  float p2 = fract(vUv.x * 4.8 - uTime * (uSpeed * 1.35) + uPhase * 1.7 + 0.45);
-  float microPulse = pow(max(0.0, 1.0 - abs(p2 - 0.15) * 11.0), 2.6) * 0.55;
-  float pulse = 0.28 + 0.78 * comet1 + 0.85 * spear1 + microPulse;
-  vec3 col = uHaloColor * halo * (0.98 + 0.72 * comet1) + uCoreColor * core * (1.08 + 1.25 * spear1 + 0.55 * microPulse);
-  float alpha = clamp((core * 1.12 + halo * 0.76) * pulse * endFade * uIntensity, 0.0, 1.0);
+  float halo = exp(-across * across * 9.2) * 0.48 * edgeMask;
+  float endFade = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
+  float p1 = fract(vUv.x * 1.6 - uTime * uSpeed + uPhase);
+  float comet1 = smoothstep(0.0, 0.08, p1) * smoothstep(0.52, 0.1, p1);
+  float spear1 = pow(max(0.0, 1.0 - abs(p1 - 0.1) * 10.5), 3.0);
+  float pulse = 0.22 + 0.72 * comet1 + 0.9 * spear1;
+  vec3 col = uHaloColor * halo * (0.9 + 0.65 * comet1) + uCoreColor * core * (1.02 + 1.2 * spear1);
+  float alpha = clamp((core * 1.05 + halo * 0.68) * pulse * endFade * uIntensity, 0.0, 0.95);
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col, alpha);
-}`;
-
-const HEADLAMP_CONE_FRAG = `varying vec2 vUv;
-uniform float uTime, uIntensity;
-uniform vec3 uColor;
-void main() {
-  float axial = smoothstep(0.0, 0.08, vUv.y) * pow(max(0.0, 1.0 - vUv.y), 1.65);
-  float lateral = abs(vUv.x * 2.0 - 1.0);
-  float edge = pow(max(0.0, 1.0 - lateral), 2.3) * smoothstep(1.0, 0.72, lateral);
-  float centerBeam = exp(-lateral * 4.5) * 0.45;
-  float shimmer = 0.94 + 0.06 * sin(uTime * 3.0 + vUv.y * 6.0);
-  float alpha = clamp((edge * 0.48 + centerBeam * 0.34) * axial * shimmer * uIntensity, 0.0, 0.75);
-  if (alpha < 0.003) discard;
-  gl_FragColor = vec4(mix(uColor, vec3(1.0), centerBeam * 0.55), alpha);
 }`;
 
 const LASER_GUIDE_FRAG = `varying vec2 vUv;
@@ -119,10 +119,10 @@ export function createEvEnergyFlowShaderMaterial(opts?: {
 }): THREE.ShaderMaterial {
   return makeVehicleShaderMat('ev_energy_flow', EV_ENERGY_FRAG, {
     uTime: { value: 0 },
-    uCoreColor: { value: new THREE.Color(opts?.coreColor ?? OPTICAL_PALETTES.eco.core) },
-    uHaloColor: { value: new THREE.Color(opts?.haloColor ?? OPTICAL_PALETTES.eco.halo) },
+    uCoreColor: { value: new THREE.Color(opts?.coreColor ?? 0xf4fffc) },
+    uHaloColor: { value: new THREE.Color(opts?.haloColor ?? 0x18d69c) },
     uIntensity: { value: opts?.intensity ?? 1.0 },
-    uSpeed: { value: opts?.speed ?? 1.4 },
+    uSpeed: { value: opts?.speed ?? 0.9 },
     uPhase: { value: opts?.phase ?? 0 },
   });
 }
@@ -131,10 +131,9 @@ export function createHeadlampConeShaderMaterial(opts?: {
   color?: number;
   intensity?: number;
 }): THREE.ShaderMaterial {
-  return makeVehicleShaderMat('headlamp_cone', HEADLAMP_CONE_FRAG, {
-    uTime: { value: 0 },
-    uColor: { value: new THREE.Color(opts?.color ?? 0xdff5ff) },
-    uIntensity: { value: opts?.intensity ?? 0 },
+  return createLuxuryHeadlampVolumetricShaderMaterial({
+    color: opts?.color ?? 0xe4f5ff,
+    intensity: opts?.intensity ?? 0,
   });
 }
 
@@ -170,6 +169,8 @@ export function createCabinThermalFilamentShaderMaterial(opts?: {
   });
 }
 
+export { createEvCablePulseSheathShaderMaterial };
+
 export interface CarHomeFxController {
   root: THREE.Group;
   update: (state: SmartHomeState, dtSec: number, elapsedSec: number) => void;
@@ -178,7 +179,7 @@ export interface CarHomeFxController {
   dispose: () => void;
 }
 
-interface ActiveRoofChargeBundle {
+interface ActivePortStatusBundle {
   mesh: THREE.Mesh;
   geo: THREE.BufferGeometry;
   mat: THREE.ShaderMaterial;
@@ -190,70 +191,51 @@ interface VehicleFxRig {
   roomId: string;
   carHolder: THREE.Group;
   inwardDotForwardSign: 1 | -1;
-  roofChargeY: number;
-  roofChargeZ: number;
+  chargePortStatusLocal: THREE.Vector3;
   headlightConesGroup: THREE.Group;
-  headlightConeMat: THREE.ShaderMaterial;
+  headlightGroundMat: THREE.ShaderMaterial;
+  headlightHazeMat: THREE.ShaderMaterial;
+  headlightApertureMat: THREE.ShaderMaterial;
+  taillightGroup: THREE.Group;
+  taillightSweepMat: THREE.ShaderMaterial;
+  taillightFloorMat: THREE.ShaderMaterial;
   thermalGroup: THREE.Group;
-  thermalMats: THREE.ShaderMaterial[];
-  thermalDustMat: THREE.ShaderMaterial;
+  cabinInteriorMats: THREE.ShaderMaterial[];
   bayGuideGroup: THREE.Group;
-  bayGuideMats: THREE.ShaderMaterial[];
-  activeRoofCharge: ActiveRoofChargeBundle | null;
+  welcomePuddleMat: THREE.ShaderMaterial;
+  activeRoofCharge: ActivePortStatusBundle | null;
 }
 
 interface ActiveChargerFxBundle {
-  geos: THREE.BufferGeometry[];
-  mats: THREE.ShaderMaterial[];
-  flowMats: THREE.ShaderMaterial[];
-  dustMat: THREE.ShaderMaterial;
-  portRingMat: THREE.ShaderMaterial;
-  wallRingMat: THREE.ShaderMaterial;
+  assembly: PhysicalEvCableAssembly;
+  boundChargerModel: THREE.Object3D | undefined;
+  boundCarModel: THREE.Object3D | undefined;
 }
 
 interface ChargerFxRig {
   chargerItemId: string;
   bayIndex: 1 | 2;
   roomId: string;
+  chargerHolder: THREE.Group;
+  carHolder: THREE.Group;
   group: THREE.Group;
-  startWorld: THREE.Vector3;
-  endWorld: THREE.Vector3;
   activeBundle: ActiveChargerFxBundle | null;
 }
 
-function buildQuadGeo(pos: number[], uvs: number[]): THREE.BufferGeometry {
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
-  geo.setIndex([0, 1, 2, 1, 3, 2]);
-  geo.computeBoundingSphere();
-  return geo;
-}
-
-const buildHeadlampConeGeometry = (lengthM: number, startW: number, endW: number) =>
-  buildQuadGeo(
-    [-startW * 0.5, 0, 0, startW * 0.5, 0, 0, -endW * 0.5, -0.36, lengthM, endW * 0.5, -0.36, lengthM],
-    [0, 0, 1, 0, 0, 1, 1, 1]
-  );
-
-const buildFlatStripGeometry = (lengthM: number, widthM: number) => {
+function buildFlatStripGeometry(lengthM: number, widthM: number): THREE.BufferGeometry {
   const hw = widthM * 0.5;
   const hl = lengthM * 0.5;
-  return buildQuadGeo([-hw, 0, -hl, hw, 0, -hl, -hw, 0, hl, hw, 0, hl], [0, 0, 0, 1, 1, 0, 1, 1]);
-};
-
-function buildStardustGeo(
-  count: number,
-  fill: (i: number, pos: Float32Array, seed: Float32Array, size: Float32Array) => void
-): THREE.BufferGeometry {
-  const pos = new Float32Array(count * 3);
-  const seed = new Float32Array(count);
-  const size = new Float32Array(count);
-  for (let i = 0; i < count; i++) fill(i, pos, seed, size);
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
-  geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  geo.setAttribute(
+    'position',
+    new THREE.BufferAttribute(
+      new Float32Array([-hw, 0, -hl, hw, 0, -hl, -hw, 0, hl, hw, 0, hl]),
+      3
+    )
+  );
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 1, 0, 1, 1]), 2));
+  geo.setIndex([0, 1, 2, 1, 3, 2]);
+  geo.computeBoundingSphere();
   return geo;
 }
 
@@ -286,123 +268,140 @@ export function createCarHomeFxController(
     const dM = mm(carResolved.size.depth);
     const hM = mm(carResolved.size.height);
 
-    // A) 迎宾前照激光光锥
+    // A) 迎宾前照灯：三层柔羽化体积感地面投射光束（贴地柔光毯 + 弧形空气微光束 + 灯口冰白星晕，无硬边梯形板）
     const headlightConesGroup = new THREE.Group();
     headlightConesGroup.name = `car_headlight_cones_${carResolved.spec.id}`;
-    const headlightConeMat = trackMat(createHeadlampConeShaderMaterial({ color: 0xe6f6ff, intensity: 0 }));
-    const coneGeo = trackGeo(buildHeadlampConeGeometry(3.35, 0.34, 1.56));
+    const headlightGroundMat = trackMat(
+      createLuxuryHeadlampGroundShaderMaterial({ color: 0xe6f5ff, intensity: 0 })
+    );
+    const headlightHazeMat = trackMat(
+      createLuxuryHeadlampVolumetricShaderMaterial({ color: 0xe2f3ff, intensity: 0 })
+    );
+    const headlightApertureMat = trackMat(
+      createLampApertureBloomShaderMaterial({ color: 0xf4fbff, intensity: 0 })
+    );
+
+    const carpetGeo = trackGeo(buildGroundLightCarpetGeometry(1.92, 3.65));
+    const archGeo = trackGeo(buildFeatheredBeamArchGeometry(3.25, 0.28, 1.54, hM * 0.36, 0.085));
+    const apertureGeo = trackGeo(new THREE.PlaneGeometry(0.42, 0.22));
+
     for (const sx of [-1, 1] as const) {
-      const cone = new THREE.Mesh(coneGeo, headlightConeMat);
-      cone.position.set(sx * (wM * 0.3), hM * 0.44, dM * 0.49);
-      cone.renderOrder = 6;
-      headlightConesGroup.add(cone);
+      const carpet = new THREE.Mesh(carpetGeo, headlightGroundMat);
+      carpet.name = sx < 0 ? 'car_headlight_carpet_l' : 'car_headlight_carpet_r';
+      carpet.position.set(sx * (wM * 0.26), 0.015, dM * 0.44);
+      carpet.renderOrder = 5;
+      headlightConesGroup.add(carpet);
+
+      const arch = new THREE.Mesh(archGeo, headlightHazeMat);
+      arch.name = sx < 0 ? 'car_headlight_arch_l' : 'car_headlight_arch_r';
+      arch.position.set(sx * (wM * 0.3), hM * 0.42, dM * 0.48);
+      arch.renderOrder = 6;
+      headlightConesGroup.add(arch);
+
+      const aperture = new THREE.Mesh(apertureGeo, headlightApertureMat);
+      aperture.name = sx < 0 ? 'car_headlight_aperture_l' : 'car_headlight_aperture_r';
+      aperture.position.set(sx * (wM * 0.31), hM * 0.43, dM * 0.504);
+      aperture.renderOrder = 7;
+      headlightConesGroup.add(aperture);
     }
     headlightConesGroup.visible = false;
     carHolder.add(headlightConesGroup);
 
-    // B) 车位地坪激光泊车导引线
+    // A2) 贯穿式宝石红尾灯由中向两侧流畅扫光 + 尾后地面极柔绯红倒影
+    const taillightGroup = new THREE.Group();
+    taillightGroup.name = `car_taillight_sweep_${carResolved.spec.id}`;
+    const taillightSweepMat = trackMat(
+      createRubyTaillightSweepShaderMaterial({
+        coreColor: 0xffdfe5,
+        rubyColor: 0xdc143c,
+        intensity: 0,
+      })
+    );
+    const tailBarMesh = new THREE.Mesh(
+      trackGeo(buildCurvedTaillightBarGeometry(wM * 0.84, 0.044, 0.056, 28)),
+      taillightSweepMat
+    );
+    tailBarMesh.name = `car_taillight_ruby_bar_${carResolved.spec.id}`;
+    tailBarMesh.position.set(0, hM * 0.51, -dM * 0.498);
+    tailBarMesh.renderOrder = 7;
+    taillightGroup.add(tailBarMesh);
+
+    const taillightFloorMat = trackMat(
+      createRubyFloorWashShaderMaterial({ rubyColor: 0xc81538, intensity: 0 })
+    );
+    const tailFloorGeo = trackGeo(new THREE.PlaneGeometry(wM * 1.24, 0.88));
+    tailFloorGeo.rotateX(-Math.PI * 0.5);
+    const tailFloorMesh = new THREE.Mesh(tailFloorGeo, taillightFloorMat);
+    tailFloorMesh.name = `car_taillight_floor_wash_${carResolved.spec.id}`;
+    tailFloorMesh.position.set(0, 0.013, -dM * 0.5 - 0.34);
+    tailFloorMesh.renderOrder = 5;
+    taillightGroup.add(tailFloorMesh);
+    taillightGroup.visible = false;
+    carHolder.add(taillightGroup);
+
+    // B) 极克制车门两侧贴地迎宾柔光光池（彻底告别刺眼荧光绿青方框）
     const bayGuideGroup = new THREE.Group();
     bayGuideGroup.name = `car_bay_guide_${carResolved.spec.id}`;
-    bayGuideGroup.position.set(mm(carResolved.xMm), 0.009, mm(carResolved.yMm));
-    bayGuideGroup.rotation.y = carResolved.rotationRad;
-    const sideStripGeo = trackGeo(buildFlatStripGeometry(dM + 0.96, 0.052));
-    const sideMat = trackMat(
-      createLaserGuideLineShaderMaterial({
-        coreColor: OPTICAL_PALETTES.eco.core,
-        haloColor: OPTICAL_PALETTES.eco.halo,
-        direction: 1.0,
+    const welcomePuddleMat = trackMat(
+      createWelcomePuddleShaderMaterial({
+        coreColor: 0xf4f8fc,
+        edgeColor: 0xb0c8de,
         intensity: 0,
       })
     );
+    const puddleGeo = trackGeo(new THREE.PlaneGeometry(0.96, 1.88));
+    puddleGeo.rotateX(-Math.PI * 0.5);
     for (const sx of [-1, 1] as const) {
-      const strip = new THREE.Mesh(sideStripGeo, sideMat);
-      strip.position.set(sx * (wM * 0.5 + 0.18), 0, -0.15);
-      strip.renderOrder = 5;
-      bayGuideGroup.add(strip);
+      const puddle = new THREE.Mesh(puddleGeo, welcomePuddleMat);
+      puddle.name = sx < 0 ? 'car_welcome_puddle_l' : 'car_welcome_puddle_r';
+      puddle.position.set(sx * (wM * 0.5 + 0.24), 0.013, -dM * 0.04);
+      puddle.renderOrder = 5;
+      bayGuideGroup.add(puddle);
     }
-    const stopMat = trackMat(
-      createLaserGuideLineShaderMaterial({
-        coreColor: OPTICAL_PALETTES.cool.core,
-        haloColor: OPTICAL_PALETTES.cool.halo,
-        direction: 1.0,
-        intensity: 0,
-      })
-    );
-    const stopBar = new THREE.Mesh(trackGeo(buildFlatStripGeometry(wM + 0.44, 0.056)), stopMat);
-    stopBar.rotation.y = Math.PI * 0.5;
-    stopBar.position.set(0, 0, dM * 0.5 + 0.16);
-    stopBar.renderOrder = 5;
-    bayGuideGroup.add(stopBar);
     bayGuideGroup.visible = false;
-    root.add(bayGuideGroup);
+    carHolder.add(bayGuideGroup);
 
-    // C) 远程备车座舱热能微流丝 + 星尘
+    // C) 座舱预热/预冷：全景玻璃天幕与车窗内部克制柔和氛围漫反射（零车顶外部悬浮水草丝线、零散点）
     const thermalGroup = new THREE.Group();
     thermalGroup.name = `car_cabin_thermal_${carResolved.spec.id}`;
     const cabinCenter =
       (carModel?.userData?.cabinCenterLocal as THREE.Vector3 | undefined)?.clone() ??
-      new THREE.Vector3(0, hM * 0.76, -dM * 0.06);
+      new THREE.Vector3(0, hM * 0.72, -dM * 0.06);
     const cabinSize = (carModel?.userData?.cabinSizeM as
       | { w: number; h: number; d: number }
-      | undefined) ?? { w: wM * 0.74, h: hM * 0.44, d: dM * 0.5 };
-    const thermalMats: THREE.ShaderMaterial[] = [];
-
-    const filamentCount = 14;
-    const rx = cabinSize.w * 0.62;
-    const rz = cabinSize.d * 0.6;
-    const y0 = cabinCenter.y - cabinSize.h * 0.14;
-    const y1 = cabinCenter.y + cabinSize.h * 0.58 + 0.56;
-    for (let i = 0; i < filamentCount; i++) {
-      const ang = (i / filamentCount) * Math.PI * 2;
-      const swirl = (i % 2 === 0 ? 1 : -1) * 0.32;
-      const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(Math.cos(ang) * rx, y0, cabinCenter.z + Math.sin(ang) * rz),
-        new THREE.Vector3(
-          Math.cos(ang + swirl * 0.4) * rx * 0.96,
-          y0 + (y1 - y0) * 0.36,
-          cabinCenter.z + Math.sin(ang + swirl * 0.4) * rz * 0.96
-        ),
-        new THREE.Vector3(
-          Math.cos(ang + swirl * 0.85) * rx * 0.82,
-          y0 + (y1 - y0) * 0.72,
-          cabinCenter.z + Math.sin(ang + swirl * 0.85) * rz * 0.84
-        ),
-        new THREE.Vector3(
-          Math.cos(ang + swirl * 1.2) * rx * 0.56,
-          y1,
-          cabinCenter.z + Math.sin(ang + swirl * 1.2) * rz * 0.58
-        ),
-      ]);
-      const ribMat = trackMat(createCabinThermalFilamentShaderMaterial({ phase: i * 0.21, intensity: 0 }));
-      thermalMats.push(ribMat);
-      const ribMesh = new THREE.Mesh(trackGeo(buildCrossedRibbonGeometry(curve, 0.034, 30)), ribMat);
-      ribMesh.renderOrder = 7;
-      thermalGroup.add(ribMesh);
-    }
-
-    const dustGeo = trackGeo(
-      buildStardustGeo(42, (i, pos, seed, size) => {
-        const a = (i * 2.39996) % (Math.PI * 2);
-        const rFactor = 0.55 + (i % 5) * 0.11;
-        pos[i * 3] = Math.cos(a) * cabinSize.w * 0.54 * rFactor;
-        pos[i * 3 + 1] = cabinCenter.y - cabinSize.h * 0.2 + ((i * 0.17) % 1) * 0.72;
-        pos[i * 3 + 2] = cabinCenter.z + Math.sin(a) * cabinSize.d * 0.5 * rFactor;
-        seed[i] = (i * 0.31) % 1;
-        size[i] = 0.8 + (i % 3) * 0.35;
+      | undefined) ?? { w: wM * 0.72, h: hM * 0.4, d: dM * 0.5 };
+    // 严格确保内壳顶高不超过车顶玻璃轮廓（<= hM * 0.96），绝不伸出车顶
+    const safeShellH = Math.min(cabinSize.h * 0.88, Math.max(0.24, (hM * 0.96 - cabinCenter.y) * 2));
+    const shellMat = trackMat(
+      createCabinInteriorGlowShaderMaterial({
+        coreColor: 0xffe2b0,
+        haloColor: 0xd97d26,
+        intensity: 0,
       })
     );
-    const thermalDustMat = trackMat(
-      createMicroStardustShaderMaterial({
-        coreColor: OPTICAL_PALETTES.warm.core,
-        haloColor: 0xf59e0b,
-        opacity: 0,
-        sizeScale: 1.48,
-        speed: 1.15,
+    const innerShellMesh = new THREE.Mesh(
+      trackGeo(buildCabinInnerShellGeometry(cabinSize.w * 0.92, safeShellH, cabinSize.d * 0.92)),
+      shellMat
+    );
+    innerShellMesh.name = `car_cabin_inner_shell_${carResolved.spec.id}`;
+    innerShellMesh.position.set(0, Math.min(cabinCenter.y, hM * 0.95 - safeShellH * 0.5), cabinCenter.z);
+    innerShellMesh.renderOrder = 6;
+    thermalGroup.add(innerShellMesh);
+
+    const dashGlowMat = trackMat(
+      createCabinInteriorGlowShaderMaterial({
+        coreColor: 0xffe6bd,
+        haloColor: 0xd97d26,
+        intensity: 0,
       })
     );
-    const thermalDust = new THREE.Points(dustGeo, thermalDustMat);
-    thermalDust.renderOrder = 7;
-    thermalGroup.add(thermalDust);
+    const dashGeo = trackGeo(new THREE.PlaneGeometry(cabinSize.w * 0.68, cabinSize.d * 0.56));
+    dashGeo.rotateX(-Math.PI * 0.5);
+    const dashMesh = new THREE.Mesh(dashGeo, dashGlowMat);
+    dashMesh.name = `car_cabin_interior_bounce_${carResolved.spec.id}`;
+    dashMesh.position.set(0, cabinCenter.y - safeShellH * 0.24, cabinCenter.z);
+    dashMesh.renderOrder = 6;
+    thermalGroup.add(dashMesh);
     thermalGroup.visible = false;
     carHolder.add(thermalGroup);
 
@@ -417,43 +416,60 @@ export function createCarHomeFxController(
         ? 1
         : -1;
 
+    const portSideSign = carResolved.spec.params?.chargePortSide === 'right' ? -1 : 1;
+    const chargePortStatusLocal = new THREE.Vector3(
+      portSideSign * (wM * 0.44),
+      hM * 0.56,
+      -dM * 0.27
+    );
+
     vehicleRigs.push({
       vehicleItemId: carResolved.spec.id,
       bayIndex,
       roomId: carResolved.spec.roomId ?? 'garage',
       carHolder,
       inwardDotForwardSign,
-      roofChargeY: hM + 0.055,
-      roofChargeZ: -dM * 0.06,
+      chargePortStatusLocal,
       headlightConesGroup,
-      headlightConeMat,
+      headlightGroundMat,
+      headlightHazeMat,
+      headlightApertureMat,
+      taillightGroup,
+      taillightSweepMat,
+      taillightFloorMat,
       thermalGroup,
-      thermalMats,
-      thermalDustMat,
+      cabinInteriorMats: [shellMat, dashGlowMat],
       bayGuideGroup,
-      bayGuideMats: [sideMat, stopMat],
+      welcomePuddleMat,
       activeRoofCharge: null,
     });
   });
 
-  const mountRoofCharge = (rig: VehicleFxRig): ActiveRoofChargeBundle => {
+  // 充能状态微指示条（贴合车侧充口沿线，零悬浮车顶绿条）
+  const mountPortChargeStatus = (rig: VehicleFxRig): ActivePortStatusBundle => {
     if (rig.activeRoofCharge) return rig.activeRoofCharge;
     const mat = createEvEnergyFlowShaderMaterial({
-      coreColor: OPTICAL_PALETTES.eco.core,
-      haloColor: OPTICAL_PALETTES.eco.halo,
-      speed: 0.9,
+      coreColor: 0xf2fffb,
+      haloColor: 0x18d69c,
+      speed: 0.72,
       intensity: 0,
     });
-    const geo = buildFlatStripGeometry(0.96, 0.038);
+    const geo = buildFlatStripGeometry(0.16, 0.012);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = `car_roof_charge_bar_${rig.vehicleItemId}`;
-    mesh.position.set(0, rig.roofChargeY, rig.roofChargeZ);
-    mesh.renderOrder = 7;
+    const livePort = rig.carHolder.children[0]?.userData?.chargePortLocal as THREE.Vector3 | undefined;
+    if (livePort) {
+      mesh.position.set(livePort.x, livePort.y + 0.065, livePort.z);
+    } else {
+      mesh.position.copy(rig.chargePortStatusLocal);
+    }
+    mesh.rotation.z = Math.PI * 0.5;
+    mesh.renderOrder = 8;
     rig.carHolder.add(mesh);
     return (rig.activeRoofCharge = { mesh, geo, mat });
   };
 
-  const releaseRoofCharge = (rig: VehicleFxRig): void => {
+  const releasePortChargeStatus = (rig: VehicleFxRig): void => {
     const bundle = rig.activeRoofCharge;
     if (!bundle) return;
     rig.carHolder.remove(bundle.mesh);
@@ -462,126 +478,70 @@ export function createCarHomeFxController(
     rig.activeRoofCharge = null;
   };
 
-  const mountChargerBundle = (chRig: ChargerFxRig): ActiveChargerFxBundle => {
-    if (chRig.activeBundle) return chRig.activeBundle;
-    const { startWorld, endWorld, group: fxGroup } = chRig;
-    const geos: THREE.BufferGeometry[] = [];
-    const mats: THREE.ShaderMaterial[] = [];
-    const flowMats: THREE.ShaderMaterial[] = [];
-
-    const mid1 = startWorld.clone().lerp(endWorld, 0.34);
-    mid1.y = startWorld.y * 0.62 + endWorld.y * 0.38 - 0.02;
-    const mid2 = startWorld.clone().lerp(endWorld, 0.68);
-    mid2.y = startWorld.y * 0.35 + endWorld.y * 0.65 - 0.03;
-    const mainCurve = new THREE.CatmullRomCurve3([startWorld, mid1, mid2, endWorld]);
-
-    const addFlowRibbon = (
-      curve: THREE.CatmullRomCurve3,
-      width: number,
-      segs: number,
-      matOpts: Parameters<typeof createEvEnergyFlowShaderMaterial>[0]
-    ) => {
-      const g = buildCrossedRibbonGeometry(curve, width, segs);
-      const m = createEvEnergyFlowShaderMaterial(matOpts);
-      geos.push(g);
-      mats.push(m);
-      flowMats.push(m);
-      const mesh = new THREE.Mesh(g, m);
-      mesh.renderOrder = 8;
-      fxGroup.add(mesh);
-    };
-
-    addFlowRibbon(mainCurve, 0.052, 48, {
-      coreColor: OPTICAL_PALETTES.eco.core,
-      haloColor: OPTICAL_PALETTES.eco.halo,
-      speed: 1.45,
-      phase: 0,
-      intensity: 0,
-    });
-
-    for (let strand = 0; strand < 2; strand++) {
-      const strandPts: THREE.Vector3[] = [];
-      for (let s = 0; s <= 20; s++) {
-        const t = s / 20;
-        const base = mainCurve.getPoint(t);
-        const phaseAngle = t * Math.PI * 5 + strand * Math.PI;
-        const rad = 0.028 * Math.sin(t * Math.PI);
-        strandPts.push(
-          new THREE.Vector3(
-            base.x + Math.cos(phaseAngle) * rad,
-            base.y + Math.sin(phaseAngle) * rad,
-            base.z + Math.cos(phaseAngle + 0.8) * rad * 0.6
-          )
-        );
-      }
-      addFlowRibbon(new THREE.CatmullRomCurve3(strandPts), 0.028, 36, {
-        coreColor: 0xe8fbff,
-        haloColor: 0x38d9ff,
-        speed: 1.85,
-        phase: strand * 0.5 + 0.2,
-        intensity: 0,
-      });
-    }
-
-    const sparkGeo = buildStardustGeo(34, (i, pos, seed, size) => {
-      const t = (i + 0.5) / 34;
-      const pt = mainCurve.getPoint(t);
-      pos[i * 3] = pt.x + Math.sin(i * 1.9) * 0.025;
-      pos[i * 3 + 1] = pt.y + Math.cos(i * 2.3) * 0.025;
-      pos[i * 3 + 2] = pt.z + Math.sin(i * 2.7) * 0.025;
-      seed[i] = t;
-      size[i] = 0.75 + (i % 3) * 0.35;
-    });
-    geos.push(sparkGeo);
-    const dustMat = createMicroStardustShaderMaterial({
-      coreColor: OPTICAL_PALETTES.eco.core,
-      haloColor: OPTICAL_PALETTES.eco.halo,
-      opacity: 0,
-      sizeScale: 0.95,
-      speed: 1.4,
-    });
-    mats.push(dustMat);
-    const sparkPts = new THREE.Points(sparkGeo, dustMat);
-    sparkPts.renderOrder = 8;
-    fxGroup.add(sparkPts);
-
-    const addHudRing = (
-      sizeM: number,
-      radius1: number,
-      pos: THREE.Vector3,
-      lookTarget: THREE.Vector3
-    ) => {
-      const g = new THREE.PlaneGeometry(sizeM, sizeM);
-      const m = createHoloHudRingShaderMaterial({
-        coreColor: OPTICAL_PALETTES.eco.core,
-        haloColor: OPTICAL_PALETTES.eco.halo,
-        opacity: 0,
-        radius1,
-        thickness1: 0.018,
-      });
-      geos.push(g);
-      mats.push(m);
-      const mesh = new THREE.Mesh(g, m);
-      mesh.position.copy(pos);
-      mesh.lookAt(lookTarget.x, pos.y, lookTarget.z);
-      mesh.renderOrder = 8;
-      fxGroup.add(mesh);
-      return m;
-    };
-
-    const portRingMat = addHudRing(0.3, 0.68, endWorld, startWorld);
-    const wallRingMat = addHudRing(0.24, 0.72, startWorld, endWorld);
-
-    return (chRig.activeBundle = { geos, mats, flowMats, dustMat, portRingMat, wallRingMat });
-  };
-
   const releaseChargerBundle = (chRig: ChargerFxRig): void => {
     const bundle = chRig.activeBundle;
     if (!bundle) return;
     chRig.group.clear();
-    for (const g of bundle.geos) g.dispose();
-    for (const m of bundle.mats) m.dispose();
+    for (const g of bundle.assembly.geos) g.dispose();
+    for (const m of bundle.assembly.mats) m.dispose();
     chRig.activeBundle = null;
+  };
+
+  const mountChargerBundle = (chRig: ChargerFxRig): ActiveChargerFxBundle => {
+    const liveChModel = chRig.chargerHolder.children[0];
+    const liveCarModel = chRig.carHolder.children[0];
+    if (
+      chRig.activeBundle &&
+      chRig.activeBundle.boundChargerModel === liveChModel &&
+      chRig.activeBundle.boundCarModel === liveCarModel
+    ) {
+      return chRig.activeBundle;
+    }
+    if (chRig.activeBundle) {
+      releaseChargerBundle(chRig);
+    }
+
+    chRig.chargerHolder.updateMatrixWorld(true);
+    chRig.carHolder.updateMatrixWorld(true);
+    const startLocal =
+      (liveChModel?.userData?.cableAnchorLocal as THREE.Vector3 | undefined)?.clone() ??
+      new THREE.Vector3(0.0, -0.14, 0.09);
+    const endLocal =
+      (liveCarModel?.userData?.chargePortLocal as THREE.Vector3 | undefined)?.clone() ??
+      new THREE.Vector3(0.92, 0.72, -1.25);
+
+    const startWorld = chRig.chargerHolder.localToWorld(startLocal);
+    const endWorld = chRig.carHolder.localToWorld(endLocal);
+    const catenaryCurve = buildCatenaryCableCurve(startWorld, endWorld, {
+      minFloorY: 0.048,
+      sagFactor: 0.34,
+      segments: 12,
+    });
+
+    const assembly = buildPhysicalEvCableAssembly({
+      parent: chRig.group,
+      curve: catenaryCurve,
+      cableRadiusM: 0.012,
+      tubularSegments: 56,
+      pulseSpeed: 0.56,
+      initialPulseIntensity: 0,
+      plugScale: 1.0,
+      includePortRing: true,
+      includeWallRing: true,
+      ringSizeM: 0.16,
+      cableMeshName: `ev_catenary_cable_${chRig.chargerItemId}`,
+      pulseMeshName: `ev_cable_pulse_${chRig.chargerItemId}`,
+      plugMeshName: `ev_charging_plug_${chRig.chargerItemId}`,
+      portRingName: `ev_port_ring_${chRig.chargerItemId}`,
+      wallRingName: `ev_wall_ring_${chRig.chargerItemId}`,
+      renderOrderBase: 7,
+    });
+
+    return (chRig.activeBundle = {
+      assembly,
+      boundChargerModel: liveChModel,
+      boundCarModel: liveCarModel,
+    });
   };
 
   chargerItems.forEach((chargerResolved, idx) => {
@@ -590,15 +550,6 @@ export function createCarHomeFxController(
     const bayIndex: 1 | 2 = idx === 0 ? 1 : 2;
     const targetCarRig = vehicleRigs.find((v) => v.bayIndex === bayIndex) ?? vehicleRigs[0];
     if (!targetCarRig) return;
-
-    const chModel = chEntry.group.children[0];
-    const carModel = targetCarRig.carHolder.children[0];
-    const startLocal =
-      (chModel?.userData?.cableAnchorLocal as THREE.Vector3 | undefined)?.clone() ??
-      new THREE.Vector3(0.15, -0.1, 0.09);
-    const endLocal =
-      (carModel?.userData?.chargePortLocal as THREE.Vector3 | undefined)?.clone() ??
-      new THREE.Vector3(0.92, 0.72, -1.25);
 
     const fxGroup = new THREE.Group();
     fxGroup.name = `ev_charging_fx_${chargerResolved.spec.id}`;
@@ -609,17 +560,17 @@ export function createCarHomeFxController(
       chargerItemId: chargerResolved.spec.id,
       bayIndex,
       roomId: chargerResolved.spec.roomId ?? 'garage',
+      chargerHolder: chEntry.group,
+      carHolder: targetCarRig.carHolder,
       group: fxGroup,
-      startWorld: chEntry.group.localToWorld(startLocal.clone()),
-      endWorld: targetCarRig.carHolder.localToWorld(endLocal.clone()),
       activeBundle: null,
     });
   });
 
-  const warmCore = new THREE.Color(OPTICAL_PALETTES.warm.core);
-  const warmHalo = new THREE.Color(0xf59e0b);
-  const coolCore = new THREE.Color(OPTICAL_PALETTES.cool.core);
-  const coolHalo = new THREE.Color(OPTICAL_PALETTES.cool.halo);
+  const warmCore = new THREE.Color(0xffe2b0);
+  const warmHalo = new THREE.Color(0xd97d26);
+  const coolCore = new THREE.Color(0xdcf3ff);
+  const coolHalo = new THREE.Color(0x2d9be2);
 
   return {
     root,
@@ -631,33 +582,66 @@ export function createCarHomeFxController(
         if (!vState) continue;
 
         const holder = built.itemGroups.get(rig.vehicleItemId)?.group;
+        const liveCarModel = holder?.children[0];
         const vehicleOpacity =
           typeof holder?.userData?.vehicleOpacity === 'number'
             ? (holder.userData.vehicleOpacity as number)
             : 1;
         const vehicleVisible = holder ? holder.visible && vehicleOpacity > 0.02 : true;
 
+        const bayCharger = state.evChargers.find(
+          (ch) => ch.bayIndex === rig.bayIndex && ch.charging && ch.powerKw > 0
+        );
+        const isChargingAtBay = Boolean(bayCharger && vState.presence === 'parked_home');
+
+        // 1. 多层柔羽化迎宾前照灯
         const showHeadlamp =
           vehicleVisible &&
-          (vState.headlightsOn || vState.presence === 'arriving') &&
+          (vState.headlightsOn || vState.presence === 'arriving' || isChargingAtBay) &&
           vState.presence !== 'away';
         rig.headlightConesGroup.visible = showHeadlamp;
-        rig.headlightConeMat.uniforms.uTime.value = elapsedSec;
-        rig.headlightConeMat.uniforms.uIntensity.value = showHeadlamp
-          ? (vState.presence === 'arriving' ? 1.18 : 0.72) * vehicleOpacity
+        const headlampStrength = showHeadlamp
+          ? (vState.presence === 'arriving' ? 1.15 : vState.headlightsOn ? 0.95 : 0.78) * vehicleOpacity
           : 0;
+        rig.headlightGroundMat.uniforms.uTime.value = elapsedSec;
+        rig.headlightGroundMat.uniforms.uIntensity.value = headlampStrength;
+        rig.headlightHazeMat.uniforms.uTime.value = elapsedSec;
+        rig.headlightHazeMat.uniforms.uIntensity.value = headlampStrength;
+        rig.headlightApertureMat.uniforms.uTime.value = elapsedSec;
+        rig.headlightApertureMat.uniforms.uIntensity.value = headlampStrength;
 
-        const showGuide =
-          anyGarageDoorOpen || vState.presence === 'arriving' || vState.presence === 'departing';
-        rig.bayGuideGroup.visible = showGuide;
-        const motionDir = (vState.presence === 'departing' ? -1.0 : 1.0) * rig.inwardDotForwardSign;
-        for (const gm of rig.bayGuideMats) {
-          gm.uniforms.uTime.value = elapsedSec;
-          gm.uniforms.uDirection.value = motionDir;
-          gm.uniforms.uIntensity.value = showGuide ? 1.25 : 0;
-        }
+        // 2. 贯穿式宝石红尾灯由中向两侧流畅扫光
+        const showTaillight =
+          vehicleVisible &&
+          vState.presence !== 'away' &&
+          (vState.headlightsOn ||
+            isChargingAtBay ||
+            vState.presence === 'arriving' ||
+            vState.presence === 'departing' ||
+            vState.cabinPrecondition !== 'off');
+        rig.taillightGroup.visible = showTaillight;
+        const tailStrength = showTaillight
+          ? (vState.presence === 'departing' ? 1.18 : 0.96) * vehicleOpacity
+          : 0;
+        rig.taillightSweepMat.uniforms.uTime.value = elapsedSec;
+        rig.taillightSweepMat.uniforms.uIntensity.value = tailStrength;
+        rig.taillightFloorMat.uniforms.uTime.value = elapsedSec;
+        rig.taillightFloorMat.uniforms.uIntensity.value = tailStrength;
 
-        // 无分配二次安全门禁：逻辑与 3D 物理门板均必须完全闭合（<= 0.5%）才允许呈现座舱预温热流丝
+        // 3. 车门两侧极克制贴地迎宾柔光光池（告别过曝刺眼荧光绿方框）
+        const showWelcomePuddle =
+          vehicleVisible &&
+          vState.presence !== 'away' &&
+          (anyGarageDoorOpen ||
+            vState.headlightsOn ||
+            isChargingAtBay ||
+            vState.presence === 'arriving' ||
+            vState.presence === 'departing');
+        rig.bayGuideGroup.visible = showWelcomePuddle;
+        rig.welcomePuddleMat.uniforms.uTime.value = elapsedSec;
+        rig.welcomePuddleMat.uniforms.uIntensity.value = showWelcomePuddle ? 0.92 * vehicleOpacity : 0;
+
+        // 4. 无分配二次安全门禁：逻辑与 3D 物理门板均必须完全闭合（<= 0.5%）才允许呈现座舱预温内部柔光
         let hasRoomDoor = false;
         let allDoorsClosed = true;
         for (const gd of state.garageDoors) {
@@ -684,35 +668,29 @@ export function createCarHomeFxController(
           const isHeat = preMode === 'heating';
           const cCore = isHeat ? warmCore : coolCore;
           const cHalo = isHeat ? warmHalo : coolHalo;
-          const dir = isHeat ? 1.0 : -1.0;
-          for (const tm of rig.thermalMats) {
-            tm.uniforms.uTime.value = elapsedSec;
-            tm.uniforms.uCoreColor.value.copy(cCore);
-            tm.uniforms.uHaloColor.value.copy(cHalo);
-            tm.uniforms.uDirection.value = dir;
-            tm.uniforms.uIntensity.value = 1.38;
+          for (const cm of rig.cabinInteriorMats) {
+            cm.uniforms.uTime.value = elapsedSec;
+            cm.uniforms.uCoreColor.value.copy(cCore);
+            cm.uniforms.uHaloColor.value.copy(cHalo);
+            cm.uniforms.uIntensity.value = 0.92 * vehicleOpacity;
           }
-          rig.thermalDustMat.uniforms.uTime.value = elapsedSec;
-          rig.thermalDustMat.uniforms.uCoreColor.value.copy(cCore);
-          rig.thermalDustMat.uniforms.uHaloColor.value.copy(cHalo);
-          rig.thermalDustMat.uniforms.uOpacity.value = 0.96;
+          applyCarCanopyPreconditionGlow(liveCarModel, preMode, vehicleOpacity, elapsedSec);
         } else {
-          for (const tm of rig.thermalMats) tm.uniforms.uIntensity.value = 0;
-          rig.thermalDustMat.uniforms.uOpacity.value = 0;
+          for (const cm of rig.cabinInteriorMats) cm.uniforms.uIntensity.value = 0;
+          applyCarCanopyPreconditionGlow(liveCarModel, 'off', 0, elapsedSec);
         }
 
-        const bayCharger = state.evChargers.find(
-          (ch) => ch.bayIndex === rig.bayIndex && ch.charging && ch.powerKw > 0
-        );
-        if (bayCharger && vState.presence === 'parked_home') {
-          const roof = mountRoofCharge(rig);
-          roof.mat.uniforms.uTime.value = elapsedSec;
-          roof.mat.uniforms.uIntensity.value = 1.18;
+        // 5. 充电端口侧微光指示条（仅在驻车充电时动态挂载）
+        if (isChargingAtBay) {
+          const portBar = mountPortChargeStatus(rig);
+          portBar.mat.uniforms.uTime.value = elapsedSec;
+          portBar.mat.uniforms.uIntensity.value = 0.85;
         } else {
-          releaseRoofCharge(rig);
+          releasePortChargeStatus(rig);
         }
       }
 
+      // 6. 11kW 壁挂充电桩实体悬链线柔性充电缆 + 沿缆翡翠青→纯白能量脉冲光波
       for (const chRig of chargerRigs) {
         const chState = state.evChargers.find((c) => c.itemId === chRig.chargerItemId);
         const bayVehicle = state.vehicles.find((v) => v.bayIndex === chRig.bayIndex);
@@ -725,19 +703,19 @@ export function createCarHomeFxController(
         chRig.group.visible = active;
         if (active && chState) {
           const bundle = mountChargerBundle(chRig);
-          const speedScale = Math.max(0.75, Math.min(2.0, chState.powerKw / 7.5));
-          for (let i = 0; i < bundle.flowMats.length; i++) {
-            const fm = bundle.flowMats[i];
-            fm.uniforms.uTime.value = elapsedSec;
-            fm.uniforms.uSpeed.value = (i === 0 ? 1.3 : 1.7) * speedScale;
-            fm.uniforms.uIntensity.value = i === 0 ? 1.32 : 0.98;
+          const speedScale = Math.max(0.75, Math.min(1.65, chState.powerKw / 9.5));
+          const breath = 0.78 + 0.22 * Math.sin(elapsedSec * 3.0);
+          bundle.assembly.pulseMat.uniforms.uTime.value = elapsedSec;
+          bundle.assembly.pulseMat.uniforms.uSpeed.value = 0.56 * speedScale;
+          bundle.assembly.pulseMat.uniforms.uIntensity.value = 1.05;
+          if (bundle.assembly.portRingMat) {
+            bundle.assembly.portRingMat.uniforms.uTime.value = elapsedSec;
+            bundle.assembly.portRingMat.uniforms.uOpacity.value = 0.78 * breath;
           }
-          bundle.dustMat.uniforms.uTime.value = elapsedSec;
-          bundle.dustMat.uniforms.uOpacity.value = 0.98;
-          bundle.portRingMat.uniforms.uTime.value = elapsedSec;
-          bundle.portRingMat.uniforms.uOpacity.value = 1.0;
-          bundle.wallRingMat.uniforms.uTime.value = elapsedSec;
-          bundle.wallRingMat.uniforms.uOpacity.value = 0.95;
+          if (bundle.assembly.wallRingMat) {
+            bundle.assembly.wallRingMat.uniforms.uTime.value = elapsedSec;
+            bundle.assembly.wallRingMat.uniforms.uOpacity.value = 0.56 * breath;
+          }
         } else {
           releaseChargerBundle(chRig);
         }
@@ -746,7 +724,9 @@ export function createCarHomeFxController(
     getShaderMaterials() {
       const live: THREE.ShaderMaterial[] = [...ownedMats];
       for (const rig of vehicleRigs) if (rig.activeRoofCharge) live.push(rig.activeRoofCharge.mat);
-      for (const chRig of chargerRigs) if (chRig.activeBundle) live.push(...chRig.activeBundle.mats);
+      for (const chRig of chargerRigs) {
+        if (chRig.activeBundle) live.push(...chRig.activeBundle.assembly.shaderMats);
+      }
       return live;
     },
     getActiveGpuResourceCounts() {
@@ -760,8 +740,8 @@ export function createCarHomeFxController(
       }
       for (const chRig of chargerRigs) {
         if (chRig.activeBundle) {
-          geometries += chRig.activeBundle.geos.length;
-          materials += chRig.activeBundle.mats.length;
+          geometries += chRig.activeBundle.assembly.geos.length;
+          materials += chRig.activeBundle.assembly.mats.length;
         }
       }
       return { geometries, materials };
@@ -769,9 +749,13 @@ export function createCarHomeFxController(
     dispose() {
       for (const chRig of chargerRigs) releaseChargerBundle(chRig);
       for (const rig of vehicleRigs) {
-        releaseRoofCharge(rig);
+        const liveCarModel = rig.carHolder.children[0];
+        applyCarCanopyPreconditionGlow(liveCarModel, 'off', 0, 0);
+        releasePortChargeStatus(rig);
         rig.carHolder.remove(rig.headlightConesGroup);
+        rig.carHolder.remove(rig.taillightGroup);
         rig.carHolder.remove(rig.thermalGroup);
+        rig.carHolder.remove(rig.bayGuideGroup);
       }
       for (const g of ownedGeos) g.dispose();
       for (const m of ownedMats) m.dispose();

@@ -6,9 +6,7 @@ import {
 } from '../assets/poweredEffects';
 import {
   buildCrossedRibbonGeometry,
-  buildStardustPointsGeometry,
-  createHoloHudRingShaderMaterial,
-  createMicroStardustShaderMaterial,
+  createLaserStreamShaderMaterial,
   OPTICAL_PALETTES,
 } from '../assets/poweredFxShaders';
 import { getAssetDefinition } from '../assets/registry';
@@ -20,9 +18,24 @@ import {
 } from '../core/studioSoftboxEnv';
 import type { WhiteMaterialRole, WhiteModelMaterials } from '../core/types';
 import {
+  applyCarCanopyPreconditionGlow,
+  buildCabinInnerShellGeometry,
+  buildCatenaryCableCurve,
+  buildCurvedTaillightBarGeometry,
+  buildFeatheredBeamArchGeometry,
+  buildGroundLightCarpetGeometry,
+  buildPhysicalEvCableAssembly,
+  buildShowcaseHangingCableCurve,
+  createCabinInteriorGlowShaderMaterial,
+  createLampApertureBloomShaderMaterial,
+  createLuxuryHeadlampGroundShaderMaterial,
+  createLuxuryHeadlampVolumetricShaderMaterial,
+  createRubyFloorWashShaderMaterial,
+  createRubyTaillightSweepShaderMaterial,
+  createWelcomePuddleShaderMaterial,
+} from '../smart/evCableBuilder3D';
+import {
   createCabinThermalFilamentShaderMaterial,
-  createEvEnergyFlowShaderMaterial,
-  createHeadlampConeShaderMaterial,
   createLaserGuideLineShaderMaterial,
 } from '../smart/vehicleFxShaders';
 import type { DeviceShowcaseSnapshot } from './deviceShowcaseState';
@@ -286,50 +299,83 @@ function createEvVehicleShowcaseFx(
 ): CustomShowcaseFx {
   const bag = createFxBag('showcase_fx_ev_vehicle');
   const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
   modelBox.getSize(size);
+  modelBox.getCenter(center);
 
-  // 1. 双侧迎宾前照激光光锥（沿车头 +Z 方向）
-  const coneLen = Math.max(0.85, size.z * 0.42);
-  const coneGeo = bag.trackGeo(new THREE.PlaneGeometry(size.x * 0.34, coneLen));
-  coneGeo.rotateX(-Math.PI * 0.5);
-  coneGeo.translate(0, 0, coneLen * 0.5);
-  const headlampMat = bag.trackMat(createHeadlampConeShaderMaterial({ color: 0xe6f7ff, intensity: 0.72 }));
+  // 1. 多层柔羽化地面迎宾前照投射光束（无硬边梯形板）
+  const beamLen = Math.max(0.95, size.z * 0.46);
+  const carpetGeo = bag.trackGeo(buildGroundLightCarpetGeometry(size.x * 0.72, beamLen));
+  const archGeo = bag.trackGeo(buildFeatheredBeamArchGeometry(beamLen * 0.85, size.x * 0.14, size.x * 0.56, size.y * 0.3, 0.045));
+  const apertureGeo = bag.trackGeo(new THREE.PlaneGeometry(size.x * 0.2, size.y * 0.14));
+  const headlampGroundMat = bag.trackMat(createLuxuryHeadlampGroundShaderMaterial({ color: 0xe8f6ff, intensity: 0.78 }));
+  const headlampHazeMat = bag.trackMat(createLuxuryHeadlampVolumetricShaderMaterial({ color: 0xe2f3ff, intensity: 0.72 }));
+  const headlampApertureMat = bag.trackMat(createLampApertureBloomShaderMaterial({ color: 0xf4fbff, intensity: 0.75 }));
 
   for (const side of [-1, 1] as const) {
-    const beam = bag.addMesh(coneGeo, headlampMat, 16, [
-      side * size.x * 0.31,
-      modelBox.min.y + size.y * 0.34,
-      modelBox.max.z - 0.04,
-    ]);
-    beam.rotation.x = 0.14;
+    bag.addMesh(carpetGeo, headlampGroundMat, 16, [side * size.x * 0.27, modelBox.min.y + 0.012, modelBox.max.z - 0.06]);
+    bag.addMesh(archGeo, headlampHazeMat, 17, [side * size.x * 0.3, modelBox.min.y + size.y * 0.41, modelBox.max.z - 0.03]);
+    bag.addMesh(apertureGeo, headlampApertureMat, 18, [side * size.x * 0.31, modelBox.min.y + size.y * 0.42, modelBox.max.z + 0.008]);
   }
 
-  // 2. 充电能量流激光弧（车侧充电口 -> 地面虚拟桩端）
-  const portSide = initialSnapshot.itemParams?.chargePortSide === 'right' ? 1 : -1;
-  const chargeCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(portSide * (size.x * 0.5 + 0.55), modelBox.min.y + 0.18, -size.z * 0.2),
-    new THREE.Vector3(portSide * (size.x * 0.5 + 0.28), modelBox.min.y + size.y * 0.68, -size.z * 0.24),
-    new THREE.Vector3(portSide * (size.x * 0.48), modelBox.min.y + size.y * 0.46, -size.z * 0.28),
-  ]);
-  const chargeGeo = bag.trackGeo(buildCrossedRibbonGeometry(chargeCurve, 0.032, 34));
-  const chargeMat = bag.trackMat(createEvEnergyFlowShaderMaterial({ speed: 1.55, intensity: 1.15 }));
-  const chargeRibbon = bag.addMesh(chargeGeo, chargeMat, 18);
+  // 2. 贯穿式宝石红尾灯由中向两侧流畅扫光 + 车尾极柔倒影
+  const tailSweepMat = bag.trackMat(createRubyTaillightSweepShaderMaterial({ coreColor: 0xffdfe5, rubyColor: 0xdc143c, intensity: 0.86 }));
+  bag.addMesh(
+    bag.trackGeo(buildCurvedTaillightBarGeometry(size.x * 0.84, 0.038, 0.042, 26)),
+    tailSweepMat,
+    18,
+    [center.x, modelBox.min.y + size.y * 0.51, modelBox.min.z - 0.014]
+  );
+  const tailFloorMat = bag.trackMat(createRubyFloorWashShaderMaterial({ rubyColor: 0xc81538, intensity: 0.72 }));
+  const tailFloorGeo = bag.trackGeo(new THREE.PlaneGeometry(size.x * 1.12, size.x * 0.52));
+  tailFloorGeo.rotateX(-Math.PI * 0.5);
+  bag.addMesh(tailFloorGeo, tailFloorMat, 15, [center.x, modelBox.min.y + 0.011, modelBox.min.z - 0.24]);
 
-  // 3. 远程备车座舱热能微流丝
-  const thermalMats: THREE.ShaderMaterial[] = [];
-  for (let i = 0; i < 4; i++) {
-    const xOff = (i - 1.5) * size.x * 0.16;
-    const zOff = (i % 2 === 0 ? -0.1 : 0.12) * size.z;
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(xOff, modelBox.min.y + size.y * 0.52, zOff),
-      new THREE.Vector3(xOff + 0.04, modelBox.max.y + 0.14, zOff),
-      new THREE.Vector3(xOff - 0.03, modelBox.max.y + 0.42, zOff),
-    ]);
-    const g = bag.trackGeo(buildCrossedRibbonGeometry(curve, 0.022, 22));
-    const m = bag.trackMat(createCabinThermalFilamentShaderMaterial({ phase: i * 0.27, intensity: 0.75 }));
-    thermalMats.push(m);
-    bag.addMesh(g, m, 17);
+  // 3. 车门两侧极克制贴地迎宾柔光光池
+  const puddleMat = bag.trackMat(createWelcomePuddleShaderMaterial({ coreColor: 0xf4f8fc, edgeColor: 0xb0c8de, intensity: 0.75 }));
+  const puddleGeo = bag.trackGeo(new THREE.PlaneGeometry(size.x * 0.42, size.z * 0.38));
+  puddleGeo.rotateX(-Math.PI * 0.5);
+  for (const side of [-1, 1] as const) {
+    bag.addMesh(puddleGeo, puddleMat, 15, [center.x + side * (size.x * 0.5 + size.x * 0.14), modelBox.min.y + 0.01, center.z - size.z * 0.04]);
   }
+
+  // 4. 哑光黑实体柔性充电缆 + 精致插头 + 沿缆翡翠青→纯白脉冲光波
+  const portSide = initialSnapshot.itemParams?.chargePortSide === 'right' ? -1 : 1;
+  const chargeCurve = buildCatenaryCableCurve(
+    new THREE.Vector3(center.x + portSide * (size.x * 0.5 + 0.46), modelBox.min.y + 0.07, center.z - size.z * 0.22),
+    new THREE.Vector3(center.x + portSide * (size.x * 0.45), modelBox.min.y + size.y * 0.52, center.z - size.z * 0.26),
+    { minFloorY: modelBox.min.y + 0.036, sagFactor: 0.22, segments: 10 }
+  );
+  const chargeGroup = new THREE.Group();
+  chargeGroup.name = 'showcase_tesla_charge_cable';
+  bag.root.add(chargeGroup);
+  const cableAssembly = buildPhysicalEvCableAssembly({
+    parent: chargeGroup,
+    curve: chargeCurve,
+    cableRadiusM: 0.011,
+    tubularSegments: 42,
+    pulseSpeed: 0.58,
+    initialPulseIntensity: 1.0,
+    plugScale: 0.88,
+    includePortRing: true,
+    includeWallRing: false,
+    ringSizeM: 0.15,
+    renderOrderBase: 17,
+  });
+  for (const g of cableAssembly.geos) bag.trackGeo(g);
+  for (const m of cableAssembly.mats) bag.trackMat(m);
+
+  // 5. 座舱预热/预冷：严格内嵌全景玻璃天幕与车窗内部的柔光内壳（零车顶外部悬浮水草丝线）
+  const cabinH = size.y * 0.36;
+  const cabinMat = bag.trackMat(
+    createCabinInteriorGlowShaderMaterial({ coreColor: 0xffe2b0, haloColor: 0xd97d26, intensity: 0.72 })
+  );
+  const cabinShell = bag.addMesh(
+    bag.trackGeo(buildCabinInnerShellGeometry(size.x * 0.72, cabinH, size.z * 0.48)),
+    cabinMat,
+    17,
+    [center.x, Math.min(modelBox.min.y + size.y * 0.72, modelBox.max.y - cabinH * 0.52), center.z - size.z * 0.05]
+  );
 
   let active = initialSnapshot.active;
   let charging = Boolean(initialSnapshot.fxMeta?.charging ?? initialSnapshot.active);
@@ -337,15 +383,13 @@ function createEvVehicleShowcaseFx(
   let replayBoost = 0;
 
   const syncVisuals = () => {
-    chargeRibbon.visible = charging || active;
+    chargeGroup.visible = charging || active;
     const showThermal = precond !== 'off' || active;
     const isCool = precond === 'cooling';
-    for (const m of thermalMats) {
-      m.uniforms.uDirection.value = isCool ? -1.0 : 1.0;
-      m.uniforms.uCoreColor.value.setHex(isCool ? OPTICAL_PALETTES.cool.core : OPTICAL_PALETTES.warm.core);
-      m.uniforms.uHaloColor.value.setHex(isCool ? 0x38d9ff : 0xf59e0b);
-      m.uniforms.uIntensity.value = showThermal ? (precond !== 'off' ? 0.95 : 0.42) : 0;
-    }
+    cabinShell.visible = showThermal;
+    cabinMat.uniforms.uCoreColor.value.setHex(isCool ? 0xdcf3ff : 0xffe2b0);
+    cabinMat.uniforms.uHaloColor.value.setHex(isCool ? 0x2d9be2 : 0xd97d26);
+    cabinMat.uniforms.uIntensity.value = showThermal ? (precond !== 'off' ? 0.92 : 0.48) : 0;
   };
   syncVisuals();
 
@@ -360,27 +404,55 @@ function createEvVehicleShowcaseFx(
     replay() { replayBoost = 1.0; },
     update(dtSec, elapsedSec) {
       replayBoost = Math.max(0, replayBoost - dtSec * 1.15);
-      const boostMult = 1 + replayBoost * 0.85;
+      const boostMult = 1 + replayBoost * 0.65;
       const lit = active || replayBoost > 0.02;
-      headlampMat.uniforms.uTime.value = elapsedSec;
-      headlampMat.uniforms.uIntensity.value = lit ? 0.68 * boostMult : 0.16;
-      chargeMat.uniforms.uTime.value = elapsedSec;
-      chargeMat.uniforms.uIntensity.value = (charging || lit ? 1.08 : 0) * boostMult;
-      for (const m of thermalMats) m.uniforms.uTime.value = elapsedSec;
-      // 同步真实特斯拉 Model 3 GLB 前后灯发光与重播四轮缓转演出
+      const hlVal = lit ? 0.88 * boostMult : 0.16;
+      headlampGroundMat.uniforms.uTime.value = elapsedSec;
+      headlampGroundMat.uniforms.uIntensity.value = hlVal;
+      headlampHazeMat.uniforms.uTime.value = elapsedSec;
+      headlampHazeMat.uniforms.uIntensity.value = hlVal;
+      headlampApertureMat.uniforms.uTime.value = elapsedSec;
+      headlampApertureMat.uniforms.uIntensity.value = hlVal;
+
+      tailSweepMat.uniforms.uTime.value = elapsedSec;
+      tailSweepMat.uniforms.uIntensity.value = lit ? 0.96 * boostMult : 0.22;
+      tailFloorMat.uniforms.uTime.value = elapsedSec;
+      tailFloorMat.uniforms.uIntensity.value = lit ? 0.85 * boostMult : 0.14;
+      puddleMat.uniforms.uTime.value = elapsedSec;
+      puddleMat.uniforms.uIntensity.value = lit ? 0.82 * boostMult : 0.12;
+
+      cabinMat.uniforms.uTime.value = elapsedSec;
+      cableAssembly.pulseMat.uniforms.uTime.value = elapsedSec;
+      cableAssembly.pulseMat.uniforms.uIntensity.value = (charging || lit ? 1.04 : 0) * boostMult;
+      if (cableAssembly.portRingMat) {
+        cableAssembly.portRingMat.uniforms.uTime.value = elapsedSec;
+        cableAssembly.portRingMat.uniforms.uOpacity.value = charging || lit ? 0.75 : 0;
+      }
+
+      // 同步真实特斯拉 Model 3 GLB 前后灯发光、全景天幕内部柔光与重播四轮缓转演出
       const carModel = modelHost.children[0];
       if (carModel) {
         const hlMat = carModel.userData.headlightMaterial as THREE.MeshStandardMaterial | undefined;
         const tlMat = carModel.userData.taillightMaterial as THREE.MeshStandardMaterial | undefined;
         if (hlMat) hlMat.emissiveIntensity = lit ? 2.2 * boostMult : 0.28;
         if (tlMat) tlMat.emissiveIntensity = lit ? 1.65 * boostMult : 0.24;
+        const effectivePrecond = precond !== 'off' ? precond : lit ? 'heating' : 'off';
+        applyCarCanopyPreconditionGlow(
+          carModel,
+          effectivePrecond,
+          precond !== 'off' ? 1.0 : lit ? 0.55 : 0,
+          elapsedSec
+        );
         const wheels = carModel.userData.wheelMeshes as THREE.Object3D[] | undefined;
         if (wheels && replayBoost > 0.02) {
           for (const w of wheels) w.rotation.x += dtSec * 3.6 * replayBoost;
         }
       }
     },
-    dispose: bag.dispose,
+    dispose() {
+      applyCarCanopyPreconditionGlow(modelHost.children[0], 'off', 0, 0);
+      bag.dispose();
+    },
   };
 }
 
@@ -394,55 +466,52 @@ function createEvChargerShowcaseFx(
   modelBox.getSize(size);
   modelBox.getCenter(center);
 
-  // 1. 充电桩 11kW 翡翠激光能量流丝
-  const beamCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(center.x, center.y - size.y * 0.1, modelBox.max.z + 0.02),
-    new THREE.Vector3(center.x + 0.14, center.y - size.y * 0.22, modelBox.max.z + 0.24),
-    new THREE.Vector3(center.x + 0.28, modelBox.min.y + 0.06, modelBox.max.z + 0.44),
+  // 1. 壁挂桩正面极简竖向 LED 状态呼吸灯条
+  const ledHalfH = Math.max(0.06, size.y * 0.22);
+  const ledCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(center.x, center.y + size.y * 0.06 + ledHalfH, modelBox.max.z + 0.014),
+    new THREE.Vector3(center.x, center.y + size.y * 0.06, modelBox.max.z + 0.016),
+    new THREE.Vector3(center.x, center.y + size.y * 0.06 - ledHalfH, modelBox.max.z + 0.014),
   ]);
-  const beamGeo = bag.trackGeo(buildCrossedRibbonGeometry(beamCurve, 0.024, 34));
-  const beamMat = bag.trackMat(createEvEnergyFlowShaderMaterial({ speed: 1.65, intensity: 1.25 }));
-  const beamMesh = bag.addMesh(beamGeo, beamMat, 18);
-
-  // 2. 桩体正面状态 HUD 细环
-  const ringSide = Math.max(0.24, size.x * 1.12);
-  const ringGeo = bag.trackGeo(new THREE.PlaneGeometry(ringSide, ringSide));
-  const ringMat = bag.trackMat(
-    createHoloHudRingShaderMaterial({
-      coreColor: OPTICAL_PALETTES.eco.core,
-      haloColor: OPTICAL_PALETTES.eco.halo,
-      opacity: 0.92,
-      intensity: 1.35,
+  const ledMat = bag.trackMat(
+    createLaserStreamShaderMaterial({
+      coreColor: 0xf4fffc,
+      haloColor: 0x18d69c,
+      opacity: 0.9,
+      speed: 0.48,
+      pulseFreq: 1.2,
+      corePower: 7.2,
+      haloFalloff: 5.4,
+      baseVisibility: 0.62,
+      intensity: 1.45,
     })
   );
-  bag.addMesh(ringGeo, ringMat, 17, [center.x, center.y + size.y * 0.06, modelBox.max.z + 0.025]);
+  bag.addMesh(bag.trackGeo(buildCrossedRibbonGeometry(ledCurve, 0.011, 20)), ledMat, 19);
 
-  // 3. 能量星尘微粒
-  const dustPts = Array.from({ length: 14 }, (_, idx) => {
-    const t = idx / 13;
-    const p = beamCurve.getPoint(t);
-    return {
-      pos: [p.x, p.y, p.z] as [number, number, number],
-      phase: t * 6.28,
-      size: 11 + (idx % 3) * 3,
-      param: [0, 0.08, 0] as [number, number, number],
-    };
+  // 2. 精致悬垂哑光黑实体枪线 + 枪头 + 沿缆翡翠青→纯白脉冲光波 + 枪口微光环（零散乱火星点点）
+  const { curve: hangingCurve } = buildShowcaseHangingCableCurve({
+    w: size.x,
+    h: size.y,
+    d: size.z,
+    minY: modelBox.min.y,
+    centerY: center.y,
+    maxZ: modelBox.max.z,
   });
-  const dustGeo = bag.trackGeo(buildStardustPointsGeometry(dustPts));
-  const dustMat = bag.trackMat(
-    createMicroStardustShaderMaterial({
-      coreColor: OPTICAL_PALETTES.eco.core,
-      haloColor: OPTICAL_PALETTES.eco.halo,
-      opacity: 0.88,
-      sizeScale: 18,
-      speed: 1.1,
-      flowMode: 1,
-      intensity: 1.35,
-    })
-  );
-  const dustPoints = new THREE.Points(dustGeo, dustMat);
-  dustPoints.renderOrder = 19;
-  bag.root.add(dustPoints);
+  const cableAssembly = buildPhysicalEvCableAssembly({
+    parent: bag.root,
+    curve: hangingCurve,
+    cableRadiusM: 0.0085,
+    tubularSegments: 48,
+    pulseSpeed: 0.62,
+    initialPulseIntensity: 1.0,
+    plugScale: 0.72,
+    includePortRing: true,
+    includeWallRing: false,
+    ringSizeM: 0.13,
+    renderOrderBase: 17,
+  });
+  for (const g of cableAssembly.geos) bag.trackGeo(g);
+  for (const m of cableAssembly.mats) bag.trackMat(m);
 
   let active = initialSnapshot.active;
   let replayBoost = 0;
@@ -454,13 +523,16 @@ function createEvChargerShowcaseFx(
     update(dtSec, elapsedSec) {
       replayBoost = Math.max(0, replayBoost - dtSec * 1.2);
       const show = active || replayBoost > 0.02;
-      beamMesh.visible = show;
-      dustPoints.visible = show;
-      beamMat.uniforms.uTime.value = elapsedSec;
-      beamMat.uniforms.uIntensity.value = show ? (active ? 1.15 : 0.9) * (1 + replayBoost * 0.7) : 0;
-      ringMat.uniforms.uTime.value = elapsedSec;
-      ringMat.uniforms.uOpacity.value = active ? 0.92 : 0.32;
-      dustMat.uniforms.uTime.value = elapsedSec;
+      const breath = 0.82 + 0.18 * Math.sin(elapsedSec * 2.6);
+      cableAssembly.pulseMesh.visible = show;
+      cableAssembly.pulseMat.uniforms.uTime.value = elapsedSec;
+      cableAssembly.pulseMat.uniforms.uIntensity.value = show ? (active ? 1.08 : 0.88) * (1 + replayBoost * 0.5) : 0;
+      ledMat.uniforms.uTime.value = elapsedSec;
+      ledMat.uniforms.uOpacity.value = active ? 0.9 * breath : 0.24;
+      if (cableAssembly.portRingMat) {
+        cableAssembly.portRingMat.uniforms.uTime.value = elapsedSec;
+        cableAssembly.portRingMat.uniforms.uOpacity.value = show ? 0.76 * breath : 0.12;
+      }
     },
     dispose: bag.dispose,
   };
