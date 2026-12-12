@@ -30,6 +30,7 @@ import type { SelectedSmartDevice } from './smart/smartEffects3D';
 import type { AcMode, SecurityArmMode, SmartHomeState, SmartSceneId } from './smart/smartHomeTypes';
 const AssetFxLab = lazy(() => import('./viewer/AssetFxLab').then((m) => ({ default: m.AssetFxLab })));
 import { DeviceShowcaseModal } from './viewer/DeviceShowcaseModal';
+import { buildItemFocusTargetMm } from './viewer/deviceFocusCamera';
 import { resolveDeviceShowcaseSnapshot, type DeviceShowcaseSource } from './viewer/deviceShowcaseState';
 import {
   FloorPlanViewport,
@@ -338,13 +339,16 @@ export const App: React.FC = () => {
       }
     }
     if (snapshot.highlightedPointFocus) {
-      setFocusPointMm({
-        x: found ? found.worldCenterMm.x : firstMeta.xMm,
-        y: found ? found.worldCenterMm.y : 1200,
-        z: found ? found.worldCenterMm.z : firstMeta.yMm,
-        closeUp: true,
-        rotationRad: found?.rotationRad,
-      });
+      setFocusPointMm(
+        found
+          ? buildItemFocusTargetMm(found, snapshot.compiled)
+          : {
+              x: firstMeta.xMm,
+              y: 1200,
+              z: firstMeta.yMm,
+              closeUp: true,
+            }
+      );
     }
   }, [snapshot.highlightSeq, snapshot.highlightedPointIds, snapshot.highlightedPointFocus, snapshot.eeveePointMetaByPointId, snapshot.compiled, snapshot.smartState.security.cameras]);
 
@@ -517,7 +521,7 @@ export const App: React.FC = () => {
       setSelectedItem(item);
       setSelectedSmartDevice(null);
     }
-    setFocusPointMm({ x: item.worldCenterMm.x, y: item.worldCenterMm.y, z: item.worldCenterMm.z, closeUp: true, rotationRad: item.rotationRad });
+    setFocusPointMm(buildItemFocusTargetMm(item, compiled));
     engine.notifyItemSelected(item.spec.id, item.asset.id, item.spec.roomId ?? null);
   };
 
@@ -596,7 +600,7 @@ export const App: React.FC = () => {
       setSelectedItem(null);
       if (device.itemId) {
         const found = compiled.resolvedItems.find((i) => i.spec.id === device.itemId);
-        if (found) setFocusPointMm({ x: found.worldCenterMm.x, y: found.worldCenterMm.y, z: found.worldCenterMm.z, closeUp: true, rotationRad: found.rotationRad });
+        if (found) setFocusPointMm(buildItemFocusTargetMm(found, compiled));
         engine.notifyItemSelected(device.itemId, found?.asset.id ?? null, found?.spec.roomId ?? null);
       }
     }

@@ -28,10 +28,17 @@ import { computePhysicalSolarLighting, defaultSolarHourForTheme } from '../smart
 import { createWeatherSystem, type WeatherSystemController } from '../smart/weatherSystem3D';
 import { createCarHomeFxController, type CarHomeFxController } from '../smart/vehicleFxShaders';
 import {
+  computeDeviceFocusPose,
+  type DeviceFocusPose,
+  type FocusTargetMm,
+} from './deviceFocusCamera';
+import {
   createAdaptiveDprState, createShadowBakeThrottle, evaluateShadowBakeThrottle, resolveRenderQuality,
   shouldEnableSettledBatch, stepAdaptiveDpr, type AdaptiveDprState, type ResolvedQualityConfig,
   type ShadowBakeThrottleState, type ViewportQualityProfile,
 } from './viewportPerfPolicy';
+
+export { computeDeviceFocusPose, type DeviceFocusPose, type FocusTargetMm };
 
 export type RenderQualityProfile = ViewportQualityProfile;
 
@@ -266,50 +273,6 @@ export function computeHeroIsoPose(
   }
   byAspect.set(aspectBucket, pose);
   return pose;
-}
-
-export interface FocusTargetMm {
-  x: number;
-  y: number;
-  z: number;
-  closeUp?: boolean;
-  rotationRad?: number;
-}
-
-export interface DeviceFocusPose {
-  pos: THREE.Vector3;
-  target: THREE.Vector3;
-  fov: number;
-  durationMs: number;
-}
-
-/**
- * 设备/空间点击聚焦相机位姿（#397 项 8）：
- * - 单设备特写较原版拉远约 +70%（~2.73–2.94m，FOV 34°），避免贴脸过近，完整露出设备本体与周边 2–3m 空间语境
- * - 1180ms 球坐标弧线飞镜配合 easeInOutQuint 缓动，丝滑无突兀跳变
- */
-export function computeDeviceFocusPose(focusPointMm: FocusTargetMm): DeviceFocusPose {
-  const tx = mm(focusPointMm.x);
-  const ty = mm(focusPointMm.y);
-  const tz = mm(focusPointMm.z);
-  const target = new THREE.Vector3(tx, ty, tz);
-  if (focusPointMm.closeUp) {
-    const rot = focusPointMm.rotationRad;
-    const dx = rot !== undefined ? Math.sin(rot) * 1.95 + Math.cos(rot) * 0.92 : 1.62;
-    const dz = rot !== undefined ? Math.cos(rot) * 1.95 - Math.sin(rot) * 0.92 : 1.78;
-    return {
-      pos: new THREE.Vector3(tx + dx, Math.max(1.78, ty + 1.68), tz + dz),
-      target,
-      fov: 34,
-      durationMs: 1180,
-    };
-  }
-  return {
-    pos: new THREE.Vector3(tx + 4.2, Math.max(3.4, ty + 3.6), tz + 4.4),
-    target,
-    fov: 35,
-    durationMs: 1180,
-  };
 }
 
 export interface FloorPlanViewportProps {
