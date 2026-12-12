@@ -25,13 +25,21 @@ function buildKitchenBaseShell(group: THREE.Group, opts: KitchenBaseShellOpts): 
   const toeD = Math.max(120, d - 58);
 
   hlp.box(w - 2, toeH, toeD, 0, toeH / 2, toeD / 2, 'windowFrame', { edges: false, exact: true });
-  hlp.box(w, bodyH, carcassD, 0, toeH + bodyH / 2, carcassD / 2, 'cabinetKitchen', { edges: false, exact: true });
+  // Leave a real recess under the worktop, otherwise the carcass seals the sink.
+  const recess = opts.counterCutout ? 166 : 0;
+  hlp.box(w, bodyH - recess, carcassD, 0, toeH + (bodyH - recess) / 2, carcassD / 2, 'cabinetKitchen', { edges: false, exact: true });
+  if (recess) {
+    for (const side of [-1, 1]) {
+      hlp.box(18, recess, carcassD, side * (w / 2 - 9), h - counterT - recess / 2, carcassD / 2, 'cabinetKitchen', { edges: false });
+    }
+    hlp.box(w - 36, recess, 16, 0, h - counterT - recess / 2, 8, 'cabinetKitchen', { edges: false });
+  }
   hlp.box(w - 1, shadowGrooveH, 14, 0, toeH + bodyH - shadowGrooveH / 2, carcassD + 3, 'windowFrame', { edges: false, exact: true });
 
   const doorCount = w <= 560 ? 1 : Math.max(2, Math.round(w / 460));
   const gap = 3, doorW = (w - gap * (doorCount - 1) - 2) / doorCount, doorH = Math.max(120, bodyH - shadowGrooveH - 4);
   for (let i = 0; i < doorCount; i++) {
-    hlp.box(doorW, doorH, doorT, -(w - 2) / 2 + doorW / 2 + i * (doorW + gap), toeH + 2 + doorH / 2, carcassD + doorT / 2, 'cabinetKitchen', { subtleEdges: true, exact: true });
+    hlp.box(doorW, doorH, doorT, -(w - 2) / 2 + doorW / 2 + i * (doorW + gap), toeH + 2 + doorH / 2, carcassD + doorT / 2, 'cabinetKitchen', { radiusMm: 3, subtleEdges: true, exact: true });
   }
 
   const counterY = h - counterT / 2;
@@ -45,7 +53,7 @@ function buildKitchenBaseShell(group: THREE.Group, opts: KitchenBaseShellOpts): 
     hlp.box(cutW, counterT, zBackEnd, 0, counterY, zBackEnd / 2, 'stoneCounter', { edges: false, exact: true });
     hlp.box(cutW, counterT, frontBridgeD, 0, counterY, d - frontBridgeD / 2, 'stoneCounter', { edges: false, exact: true });
   }
-  hlp.box(w, 4, 4, 0, h - 2, d - 1, 'stoneCounter', { edges: false, exact: true });
+  hlp.box(w - 4, 3, 8, 0, h - counterT - 1.5, d - 5, 'windowFrame', { edges: false, exact: true });
   if (opts.backsplash !== false) hlp.box(w, 44, 14, 0, h + 22, 7, 'stoneCounter', { edges: false, exact: true });
   return { counterT, carcassD };
 }
@@ -77,14 +85,15 @@ function addMinimalistFaucet(
   const archCenterY = baseY + stemH, archCenterZ = baseZ + archR;
   hlp.cyl(15, 18, 12, 0, baseY + 6, baseZ, 'sanitaryMetal', { segs: 14, edges: false, exact: true });
   hlp.cyl(8, 8.5, stemH, 0, baseY + stemH / 2 + 4, baseZ, 'sanitaryMetal', { segs: 12, edges: false, exact: true });
-  const segs = 4;
-  for (let i = 0; i < segs; i++) {
-    const a0 = Math.PI - (i / segs) * Math.PI, a1 = Math.PI - ((i + 1) / segs) * Math.PI, midA = (a0 + a1) * 0.5;
-    const segLen = Math.hypot((Math.cos(a1) - Math.cos(a0)) * archR, (Math.sin(a1) - Math.sin(a0)) * archR);
-    hlp.cyl(7.5, 7.5, segLen + 4, 0, archCenterY + Math.sin(midA) * archR, archCenterZ + Math.cos(midA) * archR, 'sanitaryMetal', { segs: 10, rotX: Math.PI / 2 - midA, edges: false, exact: true });
-  }
+  const bend = new THREE.TorusGeometry(mm(archR), mm(7.8), 10, 24, Math.PI);
+  const spout = new THREE.Mesh(bend, materials.get('sanitaryMetal'));
+  spout.position.set(0, mm(archCenterY), mm(archCenterZ));
+  spout.rotation.y = Math.PI / 2;
+  spout.castShadow = spout.receiveShadow = true;
+  group.add(spout);
   hlp.cyl(7.5, 9, 28, 0, archCenterY - 12, archCenterZ + archR, 'sanitaryMetal', { segs: 12, edges: false, exact: true });
-  hlp.box(7, 7, 42, 15, baseY + 34, baseZ + 10, 'sanitaryMetal', { subtleEdges: true, exact: true });
+  hlp.cyl(12, 12, 18, 10, baseY + 34, baseZ, 'sanitaryMetal', { rotZ: Math.PI / 2, edges: false });
+  hlp.box(7, 7, 42, 15, baseY + 34, baseZ + 10, 'sanitaryMetal', { radiusMm: 3, exact: true });
 }
 
 export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
@@ -128,10 +137,14 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
       hlp.box(hobW - 6, 1.5, hobD - 6, 0, h + 5.6, hobZ, 'glass', { edges: false, exact: true });
       const zoneOffsetX = hobW * 0.24, zoneR = Math.min(98, hobW * 0.16, hobD * 0.27);
       for (const s of [-1, 1]) {
-        hlp.cyl(zoneR, zoneR, 1.5, s * zoneOffsetX, h + 6.8, hobZ - 10, 'sanitaryMetal', { segs: 24, edges: false, exact: true });
-        hlp.cyl(zoneR - 6, zoneR - 6, 1.8, s * zoneOffsetX, h + 7, hobZ - 10, 'applianceGunmetal', { segs: 24, edges: false, exact: true });
+        const zone = new THREE.Mesh(new THREE.RingGeometry(mm(zoneR - 2), mm(zoneR), 64), materials.get('sanitaryMetal'));
+        zone.rotation.x = -Math.PI / 2;
+        zone.position.set(mm(s * zoneOffsetX), mm(h + 6.7), mm(hobZ - 10));
+        group.add(zone);
       }
-      hlp.box(hobW * 0.34, 1.6, 14, 0, h + 6.8, hobZ + hobD * 0.37, 'sanitaryMetal', { edges: false, exact: true });
+      for (let i = -4; i <= 4; i++) {
+        hlp.box(hobW * 0.021, 0.5, 2, i * hobW * 0.034, h + 6.6, hobZ + hobD * 0.37, 'sanitaryMetal', { edges: false, exact: true });
+      }
       return group;
     }, { clearance: { front: 900 } }),
 
@@ -151,7 +164,7 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
       const doorCount = w <= 560 ? 1 : Math.max(2, Math.round(w / 460));
       const gap = 3, doorW = (w - gap * (doorCount - 1) - 2) / doorCount;
       for (let i = 0; i < doorCount; i++) {
-        hlp.box(doorW, h, doorT, -(w - 2) / 2 + doorW / 2 + i * (doorW + gap), h / 2, d - doorT / 2, 'cabinetKitchen', { subtleEdges: true, exact: true });
+        hlp.box(doorW, h, doorT, -(w - 2) / 2 + doorW / 2 + i * (doorW + gap), h / 2, d - doorT / 2, 'cabinetKitchen', { radiusMm: 3, subtleEdges: true, exact: true });
       }
       return group;
     }, { mountType: 'wall', pivotY: 'bottom', defaultElevationKey: 'ergonomics.kitchenWallCabinetBottom', defaultElevationMm: 1500 }),
@@ -171,13 +184,16 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
       const nicheBottom = Math.min(860, h * 0.39), nicheTop = Math.min(h - 360, h * 0.74);
       const lowerH = Math.max(200, nicheBottom - toeH - 18), drawerGap = 4, drawerH = (lowerH - drawerGap) / 2;
       for (let i = 0; i < 2; i++) {
-        hlp.box(innerW - 3, drawerH, 18, 0, toeH + 2 + drawerH / 2 + i * (drawerH + drawerGap), d - 9, 'cabinetKitchen', { subtleEdges: true, exact: true });
+        hlp.box(innerW - 3, drawerH, 18, 0, toeH + 2 + drawerH / 2 + i * (drawerH + drawerGap), d - 9, 'cabinetKitchen', { radiusMm: 3, subtleEdges: true, exact: true });
       }
       const addBuiltinApp = (cy: number, ch: number, winInset: number, winScale: number, winOff: number, handleH: number, handleD: number) => {
         const appFrontZ = d - 20;
         hlp.box(innerW - 4, ch, 22, 0, cy, appFrontZ, 'applianceGunmetal', { edges: false, exact: true });
         hlp.box(innerW - winInset, ch * winScale, 4, 0, cy - ch * winOff, appFrontZ + 12, 'glass', { edges: false, exact: true });
-        hlp.box(innerW - 60, handleH, handleD, 0, cy + ch * 0.28, appFrontZ + 14, 'sanitaryMetal', { edges: false, exact: true });
+        hlp.box(innerW - 60, handleH, handleD, 0, cy + ch * 0.28, appFrontZ + 14, 'sanitaryMetal', { radiusMm: 3, edges: false, exact: true });
+        for (const side of [-1, 1]) {
+          hlp.cyl(13, 13, 7, side * innerW * 0.35, cy + ch * 0.4, appFrontZ + 14, 'sanitaryMetal', { rotX: Math.PI / 2, edges: false });
+        }
       };
       const nicheH = Math.max(360, nicheTop - nicheBottom), ovenH = Math.min(460, nicheH * 0.56);
       addBuiltinApp(nicheBottom + 8 + ovenH / 2, ovenH, 44, 0.54, 0.08, 9, 12);
@@ -192,7 +208,7 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
       const upperH = Math.max(120, h - nicheTop - 4), upperDoors = w >= 760 ? Math.max(2, Math.round(w / 440)) : 1;
       const uGap = 3, uDoorW = (innerW - 3 - uGap * (upperDoors - 1)) / upperDoors;
       for (let i = 0; i < upperDoors; i++) {
-        hlp.box(uDoorW, upperH, 18, -(innerW - 3) / 2 + uDoorW / 2 + i * (uDoorW + uGap), nicheTop + 4 + upperH / 2, d - 9, 'cabinetKitchen', { subtleEdges: true, exact: true });
+        hlp.box(uDoorW, upperH, 18, -(innerW - 3) / 2 + uDoorW / 2 + i * (uDoorW + uGap), nicheTop + 4 + upperH / 2, d - 9, 'cabinetKitchen', { radiusMm: 3, subtleEdges: true, exact: true });
       }
       return group;
     }, { clearance: { front: 900 } }),
@@ -240,7 +256,8 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
       const curbH = 52, curbW = 48, frameT = 24, glassH = Math.max(400, h - curbH - 46), glassY = curbH + 20 + glassH / 2;
       const cornerX = w / 2 - curbW / 2, frontZ = d - curbW / 2;
       hlp.box(w - 8, 22, d - 8, 0, 11, d / 2, 'furnitureSoft', { subtleEdges: true, exact: true });
-      hlp.box(90, 3, 90, 0, 23.5, d / 2, 'metal', { subtleEdges: true, exact: true });
+      hlp.box(w * 0.62, 3, 42, 0, 23.5, d * 0.16, 'applianceGunmetal', { edges: false, exact: true });
+      hlp.box(w * 0.60, 3, 30, 0, 24, d * 0.16, 'sanitaryMetal', { edges: false, exact: true });
       hlp.box(w, curbH, curbW, 0, curbH / 2, d - curbW / 2, 'furnitureAccent', { exact: true });
       hlp.box(curbW, curbH, d - curbW, w / 2 - curbW / 2, curbH / 2, (d - curbW) / 2, 'furnitureAccent', { exact: true });
       for (const [px, pz] of [[-w / 2 + frameT / 2, frontZ], [cornerX, frontZ], [cornerX, frameT / 2]] as Array<[number, number]>) {
@@ -257,6 +274,10 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
       hlp.box(fixedW, glassH, 10, frontStart + fixedW / 2, glassY, frontZ, 'glass', { subtleEdges: true, exact: true });
       hlp.box(doorW, glassH, 10, frontStart + fixedW + 8 + doorW / 2, glassY, frontZ, 'glass', { subtleEdges: true, exact: true });
       hlp.cyl(10, 10, 320, frontStart + fixedW + 46, Math.min(h - 240, 1100), frontZ + 14, 'metal', { segs: 10, subtleEdges: true, exact: true });
+      for (const offset of [-130, 130]) {
+        hlp.box(16, 14, 16, frontStart + fixedW + 46, Math.min(h - 240, 1100) + offset, frontZ + 9, 'metal', { radiusMm: 3 });
+        hlp.box(55, 80, 14, cornerX - 30, glassY + Math.sign(offset) * glassH * 0.36, frontZ, 'metal', { radiusMm: 4 });
+      }
       hlp.box(10, glassH, sideGlassD, cornerX, glassY, frameT + sideGlassD / 2, 'glass', { subtleEdges: true, exact: true });
       return group;
     }, { clearance: { front: 650 } }),

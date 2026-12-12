@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { PoweredFxLifecycleState } from '../core/types';
+import { mm } from '../core/geometryUtils';
+import type { AssetDefinition, DimensionsMm, PoweredFxLifecycleState } from '../core/types';
 import {
   buildHoloCornerBracketsGeometry,
   createFootprintContourGlowShaderMaterial,
@@ -10,8 +11,8 @@ import {
 
 /** 渐进启动过渡时长（0.40s，严格落在 0.35–0.45s 区间，告别生硬瞬切） */
 export const FX_STARTING_DURATION_SEC = 0.4;
-/** 平滑关机衰减时长（0.36s 平滑衰减归零） */
-export const FX_STOPPING_DURATION_SEC = 0.36;
+/** 平滑关机衰减时长（0.35s 平滑衰减归零） */
+export const FX_STOPPING_DURATION_SEC = 0.35;
 /** 点击反馈脉冲波纹时长 */
 export const FX_CLICK_PULSE_DURATION_SEC = 0.52;
 
@@ -42,6 +43,17 @@ export interface PoweredAssetFxStateSnapshot {
   powerLevel: number;
   /** 统一五态生命周期聚合态 */
   lifecycleState: PoweredFxLifecycleState;
+}
+
+export function getLocalBoundsFromSpec(asset: AssetDefinition, sizeMm: DimensionsMm): ModelLocalBounds {
+  const w = mm(sizeMm.width);
+  const h = mm(sizeMm.height);
+  const d = mm(sizeMm.depth);
+  const minY = asset.pivotY === 'center' ? -h * 0.5 : asset.pivotY === 'top' ? -h : 0;
+  const maxY = minY + h;
+  const minZ = asset.pivotZ === 'back' ? 0 : -d * 0.5;
+  const maxZ = minZ + d;
+  return { w, h, d, minY, maxY, centerY: (minY + maxY) * 0.5, minZ, maxZ, centerZ: (minZ + maxZ) * 0.5 };
 }
 
 export interface ModelLocalBounds {
@@ -77,7 +89,7 @@ export interface PoweredFxLifecycleTracker {
 
 /**
  * 统一模型中心五态交互生命周期状态机：
- * `idle` / `hover` / `selected` / `click` / `starting (0.40s 渐进启动)` → `running`（关机 0.36s 平滑归零）
+ * `idle` / `hover` / `selected` / `click` / `starting (0.40s 渐进启动)` → `running`（关机 0.35s 平滑归零）
  */
 export function createPoweredFxLifecycleTracker(stoppingDuration?: number): PoweredFxLifecycleTracker {
   let hovered = false;
@@ -145,7 +157,7 @@ export function createPoweredFxLifecycleTracker(stoppingDuration?: number): Powe
       const safeDt = Number.isFinite(dtSec) && dtSec > 0 ? Math.min(dtSec, 0.1) : 0.016;
       if (ramping) {
         // A dropped frame still counts towards a timed shutdown. Keep bounce integration bounded.
-        const rampDt = !active && stoppingDuration !== undefined && Number.isFinite(dtSec)
+        const rampDt = !active && Number.isFinite(dtSec)
           ? Math.max(safeDt, dtSec) : safeDt;
         rampElapsed = Math.min(rampDuration, rampElapsed + rampDt);
         const rawT = rampDuration > 1e-5 ? rampElapsed / rampDuration : 1;
@@ -194,7 +206,7 @@ export function createPoweredFxLifecycleTracker(stoppingDuration?: number): Powe
       };
     },
     isPowerVisible() {
-      return active || powerLevel > 0.002;
+      return active || powerLevel > 0;
     },
   };
 }
@@ -222,14 +234,15 @@ export function buildModelInteractionLayers(
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
   trackMat: <T extends THREE.Material>(m: T) => T
 ): ModelInteractionLayers {
-  const footprintR = Math.max(0.16, Math.hypot(b.w, b.d) * 0.54);
-  const footW = Math.max(0.24, b.w);
-  const footD = Math.max(0.24, b.d);
+  const footprintR = Math.hypot(b.w, b.d) * 0.54;
+  const footW = b.w;
+  const footD = Math.max(0.25 * b.w, b.d);
   const aspect = THREE.MathUtils.clamp(footW / footD, 0.25, 4.2);
   const cornerRadius = aspect > 1.8 || aspect < 0.55 ? 0.16 : 0.28;
   const specOptical = deriveOpticalColors(accentColor);
-  const pad = Math.min(0.04, Math.max(0.018, Math.min(b.w, b.h, b.d) * 0.09));
+  const pad = Math.min(0.04, Math.max(0.003, Math.min(b.w, b.h, b.d) * 0.09));
 
+  const baseY = b.minY === 0 ? 0.003 : b.minY - Math.min(0.012, b.h * 0.045);
   const makeBrackets = (
     padMult: number,
     frac: number,
@@ -246,7 +259,8 @@ export function buildModelInteractionLayers(
         color,
         transparent: true,
         opacity,
-        depthTest: false,
+        depthTest: true,
+        depthWrite: false,
         blending: THREE.AdditiveBlending,
       })
     );
@@ -285,13 +299,13 @@ export function buildModelInteractionLayers(
   const hoverContourMat = createFootprintContourGlowShaderMaterial({
     coreColor: specOptical.core.getHex(),
     haloColor: specOptical.halo.getHex(),
-    opacity: isLargeFootprint ? 0.36 : 0.78,
+    opacity: isLargeFootprint ? 0.35 : 0.78,
     aspect,
     cornerRadius,
     mode: 0,
-    intensity: isLargeFootprint ? 0.68 : 1.48,
+    intensity: isLargeFootprint ? 0.52 : 0.85,
   });
-  makeFloorPlane(footW * (isLargeFootprint ? 1.2 : 1.38), footD * (isLargeFootprint ? 1.18 : 1.38), hoverContourMat, 22, b.minY + 0.014, hoverGroup, 'fx_hover_contour_glow');
+  makeFloorPlane(footW * (isLargeFootprint ? 1.2 : 1.38), footD * (isLargeFootprint ? 1.18 : 1.38), hoverContourMat, 22, baseY, hoverGroup, 'fx_hover_contour_glow');
 
   const hoverBracket = makeBrackets(1.8, 0.22, specOptical.core, isLargeFootprint ? 0.28 : 0.62, 24, hoverGroup);
 
@@ -307,11 +321,11 @@ export function buildModelInteractionLayers(
     aspect,
     cornerRadius,
     mode: 1,
-    intensity: isLargeFootprint ? 0.72 : 1.66,
+    intensity: isLargeFootprint ? 0.55 : 0.92,
   });
-  makeFloorPlane(footW * (isLargeFootprint ? 1.22 : 1.44), footD * (isLargeFootprint ? 1.2 : 1.44), selectedContourMat, 24, b.minY + 0.018, selectedGroup, 'fx_selected_base_ring');
+  makeFloorPlane(footW * (isLargeFootprint ? 1.22 : 1.44), footD * (isLargeFootprint ? 1.2 : 1.44), selectedContourMat, 24, baseY, selectedGroup, 'fx_selected_base_ring');
 
-  const anchorRingSize = Math.max(0.28, Math.min(Math.min(footW, footD) * 0.92, footprintR * 1.45));
+  const anchorRingSize = Math.min(Math.min(footW, footD) * 0.92, footprintR * 1.45);
   const selectedAnchorMat = createHoloHudRingShaderMaterial({
     coreColor: specOptical.core.getHex(),
     haloColor: specOptical.halo.getHex(),
@@ -320,15 +334,15 @@ export function buildModelInteractionLayers(
     thickness1: 0.011,
     radius2: 0.48,
     thickness2: 0.008,
-    tickCount: 8,
+    tickCount: 0,
     tickDuty: 0.34,
     rotSpeed1: -0.35,
     rotSpeed2: 1.45,
-    sweepArc: 1.55,
+    sweepArc: 0,
     sweepFill: 0.08,
-    centerDot: 0.045,
+    centerDot: 0,
     expandMode: 0,
-    intensity: 1.52,
+    intensity: 0.65,
   });
   selectedAnchorMat.polygonOffset = true;
   selectedAnchorMat.polygonOffsetFactor = -4;
@@ -338,7 +352,7 @@ export function buildModelInteractionLayers(
     anchorRingSize,
     selectedAnchorMat,
     25,
-    b.minY + 0.022,
+    baseY,
     selectedGroup,
     'fx_selected_anchor_ring'
   );
@@ -361,7 +375,7 @@ export function buildModelInteractionLayers(
   pulseWaveMat.polygonOffset = true;
   pulseWaveMat.polygonOffsetFactor = -5;
   pulseWaveMat.polygonOffsetUnits = -5;
-  makeFloorPlane(footprintR * 4.2, footprintR * 4.2, pulseWaveMat, 27, b.minY + 0.024, pulseGroup, 'fx_click_pulse_wave');
+  makeFloorPlane(footprintR * 4.2, footprintR * 4.2, pulseWaveMat, 27, baseY, pulseGroup, 'fx_click_pulse_wave');
 
   const pulseFlash = makeBrackets(2.5, 0.26, 0xffffff, 0, 28, pulseGroup);
 
@@ -388,18 +402,18 @@ export function buildModelInteractionLayers(
     },
     updateHover(elapsedSec) {
       const breath = 0.5 + 0.5 * Math.sin(elapsedSec * 2.4);
-      hoverBracket.mat.opacity = 0.46 + 0.24 * breath;
+      hoverBracket.mat.opacity = 0.29 + 0.13 * breath;
       hoverContourMat.uniforms.uTime.value = elapsedSec;
-      hoverContourMat.uniforms.uOpacity.value = 0.72 + 0.16 * breath;
+      hoverContourMat.uniforms.uOpacity.value = 0.38 + 0.1 * breath;
     },
     updateSelected(elapsedSec) {
       const breath = 0.5 + 0.5 * Math.sin(elapsedSec * 2.2);
       selectedContourMat.uniforms.uTime.value = elapsedSec;
-      selectedContourMat.uniforms.uOpacity.value = 0.88 + 0.1 * breath;
+      selectedContourMat.uniforms.uOpacity.value = 0.42 + 0.1 * breath;
       selectedAnchorMat.uniforms.uTime.value = elapsedSec;
-      selectedAnchorMat.uniforms.uOpacity.value = 0.78 + 0.18 * breath;
+      selectedAnchorMat.uniforms.uOpacity.value = 0.3 + 0.1 * breath;
       selectedAnchorMesh.scale.setScalar(0.96 + 0.06 * breath);
-      selectedBracket.mat.opacity = 0.44 + 0.22 * breath;
+      selectedBracket.mat.opacity = 0.23 + 0.13 * breath;
     },
     updatePulse(progress, elapsedSec) {
       pulseWaveMat.uniforms.uProgress.value = progress;
