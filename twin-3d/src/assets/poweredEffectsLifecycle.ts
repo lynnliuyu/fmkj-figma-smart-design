@@ -103,6 +103,14 @@ export function createPoweredFxLifecycleTracker(stoppingDuration?: number): Powe
   let ramping = false;
   let pulseAge = -1;
   let clickResponse = 0;
+  const stepResult: PoweredFxLifecycleStepResult = {
+    powerLevel: 0,
+    clickResponse: 0,
+    pulseProgress: -1,
+    pulseActive: false,
+    pulseJustFinished: false,
+    ramping: false,
+  };
 
   const computeLifecycleState = (): PoweredFxLifecycleState => {
     if (pulseAge >= 0) return 'click';
@@ -186,14 +194,13 @@ export function createPoweredFxLifecycleTracker(stoppingDuration?: number): Powe
         clickResponse = 0;
       }
 
-      return {
-        powerLevel,
-        clickResponse,
-        pulseProgress,
-        pulseActive: pulseAge >= 0,
-        pulseJustFinished,
-        ramping,
-      };
+      stepResult.powerLevel = powerLevel;
+      stepResult.clickResponse = clickResponse;
+      stepResult.pulseProgress = pulseProgress;
+      stepResult.pulseActive = pulseAge >= 0;
+      stepResult.pulseJustFinished = pulseJustFinished;
+      stepResult.ramping = ramping;
+      return stepResult;
     },
     getSnapshot() {
       return {

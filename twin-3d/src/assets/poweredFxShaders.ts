@@ -312,10 +312,8 @@ export interface HoloHudRingShaderOptions {
   sweepFill?: number;
   /** 中心精密激光微点半径（0 关闭，推荐 0.032~0.055） */
   centerDot?: number;
-  /** 模式：0 = HUD/雷达双细环；1 = 持续外扩双雷达波环；2 = 点击单发激光冲击波 */
-  expandMode?: 0 | 1 | 2;
-  /** 持续外扩模式波速（Hz） */
-  expandSpeed?: number;
+  /** 模式：0 = HUD/雷达双细环；2 = 点击单发激光冲击波 */
+  expandMode?: 0 | 2;
   /** 整体亮度增益 */
   intensity?: number;
 }
@@ -337,7 +335,6 @@ uniform float uSweepArc;
 uniform float uSweepFill;
 uniform float uCenterDot;
 uniform float uExpandMode;
-uniform float uExpandSpeed;
 uniform float uProgress;
 uniform float uIntensity;
 const float PI = 3.14159265359;
@@ -408,25 +405,6 @@ float crossHair = exp(-card * 38.0) * smoothstep(uRadius1 - 0.12, uRadius1 - 0.0
 totalSignal += crossHair * 0.72;
 totalCore += crossHair * 0.65;
 }
-} else if (uExpandMode < 1.5) {
-bool hasSweep = uSweepArc > 0.05;
-float aScan = hasSweep ? mod(ang - uTime * uRotSpeed2 + TWO_PI * 8.0, TWO_PI) : 0.0;
-if (hasSweep) {
-float baseGuide = ringProfile(r, uRadius1, uThickness1 * 0.85) * 0.36;
-float scanBoost = 0.35 + 0.75 * smoothstep(max(0.6, uSweepArc), 0.0, aScan);
-totalSignal += baseGuide * scanBoost;
-totalCore += ringCoreOnly(r, uRadius1, uThickness1 * 0.85) * 0.34 * scanBoost;
-}
-for (int i = 0; i < 2; i++) {
-float cyc = fract(uTime * uExpandSpeed + float(i) * 0.5);
-float waveR = mix(0.16, 0.92, 1.0 - pow(1.0 - cyc, 1.65));
-float waveFade = smoothstep(0.0, 0.14, cyc) * pow(1.0 - cyc, 1.45);
-float wSig = ringProfile(r, waveR, uThickness1 * (0.85 + 0.32 * cyc));
-float wCore = ringCoreOnly(r, waveR, uThickness1 * 0.9);
-float dirMod = hasSweep ? (0.65 + 0.45 * smoothstep(max(1.2, uSweepArc), 0.0, aScan)) : 1.0;
-totalSignal += wSig * waveFade * dirMod * 1.12;
-totalCore += wCore * waveFade * dirMod * 1.08;
-}
 } else {
 float t = clamp(uProgress, 0.0, 1.0);
 float eased1 = 1.0 - pow(1.0 - t, 3.0);
@@ -479,7 +457,6 @@ export function createHoloHudRingShaderMaterial(
       uSweepFill: { value: options.sweepFill ?? 0.14 },
       uCenterDot: { value: options.centerDot ?? 0 },
       uExpandMode: { value: options.expandMode ?? 0 },
-      uExpandSpeed: { value: options.expandSpeed ?? 0.48 },
       uProgress: { value: 0 },
       uIntensity: { value: options.intensity ?? 1.4 },
     }, STD_UV_VERT, HOLO_HUD_RING_FRAG);
@@ -607,94 +584,34 @@ export function createMicroStardustShaderMaterial(
     }, MICRO_STARDUST_VERT, MICRO_STARDUST_FRAG, false);
 }
 
-/** 创建带标准 aPhase / aSize / aParam 属性的星尘 Points BufferGeometry */
-export function buildStardustPointsGeometry(
-  particles: Array<{
-    pos: [number, number, number];
-    phase: number;
-    size: number;
-    param: [number, number, number];
-  }>
-): THREE.BufferGeometry {
-  const count = particles.length;
-  const positions = new Float32Array(count * 3);
-  const phases = new Float32Array(count);
-  const sizes = new Float32Array(count);
-  const params = new Float32Array(count * 3);
-
-  for (let i = 0; i < count; i++) {
-    const p = particles[i];
-    positions[i * 3] = p.pos[0];
-    positions[i * 3 + 1] = p.pos[1];
-    positions[i * 3 + 2] = p.pos[2];
-    phases[i] = p.phase;
-    sizes[i] = p.size;
-    params[i * 3] = p.param[0];
-    params[i * 3 + 1] = p.param[1];
-    params[i * 3 + 2] = p.param[2];
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
-  geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
-  geo.setAttribute('aParam', new THREE.BufferAttribute(params, 3));
-  // 留出宽裕包围球以覆盖 GPU 顶点动画位移，避免视锥误裁剪
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 2.5);
-  return geo;
-}
-
 // ============================================================================
 // 5. Shader 4：柔羽化光幕 / 氛围光场（Soft Volumetric Cone & Field ShaderMaterial）
 // ============================================================================
 
-export type VolumetricShapeMode = 0 | 1 | 2;
+export type VolumetricShapeMode = 1 | 2;
 
 export interface SoftVolumetricConeShaderOptions {
   colorA?: number;
   colorB?: number;
   opacity?: number;
-  /** 0 = 体积光锥/光幕（轴向+Fresnel 边缘消隐）；1 = 圆角矩形柔光场（电视溢彩/面板背光）；2 = 径向柔光池 */
+  /** 1 = 圆角矩形柔光场（电视溢彩/面板背光）；2 = 径向柔光池 */
   shapeMode?: VolumetricShapeMode;
-  fresnelPower?: number;
   falloff?: number;
   intensity?: number;
 }
 
-const SOFT_VOLUMETRIC_VERT = /* glsl */ `varying vec2 vUv;
-varying vec3 vNormalView;
-varying vec3 vViewDir;
-void main() {
-vUv = uv;
-vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-vNormalView = normalize(normalMatrix * normal);
-vViewDir = normalize(-mvPos.xyz);
-gl_Position = projectionMatrix * mvPos;
-}`;
-
 const SOFT_VOLUMETRIC_FRAG = /* glsl */ `varying vec2 vUv;
-varying vec3 vNormalView;
-varying vec3 vViewDir;
 uniform float uTime;
 uniform vec3 uColorA;
 uniform vec3 uColorB;
 uniform float uOpacity;
 uniform float uShapeMode;
-uniform float uFresnelPower;
 uniform float uFalloff;
 uniform float uIntensity;
 void main() {
 float mask = 0.0;
 float colorMix = 0.5 + 0.5 * sin(uTime * 0.55 + vUv.x * 2.2);
-if (uShapeMode < 0.5) {
-float axial = smoothstep(0.0, 0.28, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
-float topBias = mix(0.45, 1.0, vUv.y);
-float ndotv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
-float fresnelSoft = pow(clamp(ndotv, 0.0, 1.0), uFresnelPower);
-float microShimmer = 0.94 + 0.06 * sin(uTime * 1.6 + vUv.y * 8.0);
-mask = axial * topBias * fresnelSoft * microShimmer;
-colorMix = vUv.y;
-} else if (uShapeMode < 1.5) {
+if (uShapeMode < 1.5) {
 vec2 q = abs(vUv * 2.0 - 1.0);
 float d = pow(pow(q.x, 3.0) + pow(q.y, 3.0), 1.0 / 3.0);
 float edgeZero = smoothstep(1.0, 0.78, max(q.x, q.y));
@@ -722,11 +639,10 @@ export function createSoftVolumetricConeShaderMaterial(
       uColorA: { value: new THREE.Color(options.colorA ?? OPTICAL_PALETTES.warm.halo) },
       uColorB: { value: new THREE.Color(options.colorB ?? OPTICAL_PALETTES.warm.core) },
       uOpacity: { value: options.opacity ?? 0.34 },
-      uShapeMode: { value: options.shapeMode ?? 0 },
-      uFresnelPower: { value: options.fresnelPower ?? 1.85 },
+      uShapeMode: { value: options.shapeMode ?? 1 },
       uFalloff: { value: options.falloff ?? 3.2 },
       uIntensity: { value: options.intensity ?? 1.15 },
-    }, SOFT_VOLUMETRIC_VERT, SOFT_VOLUMETRIC_FRAG);
+    }, STD_UV_VERT, SOFT_VOLUMETRIC_FRAG);
 }
 
 // ============================================================================

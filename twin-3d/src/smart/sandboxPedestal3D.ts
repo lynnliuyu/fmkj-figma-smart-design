@@ -556,6 +556,7 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
     trackedGeos.length = 0;
     trackedMats.length = 0;
     trackedTexs.length = 0;
+    root.clear();
   };
 
   return {

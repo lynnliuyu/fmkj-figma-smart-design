@@ -745,36 +745,6 @@ function buildArchitecturalWallInkGeometry(compiled: CompiledFloorPlan): THREE.B
   return buf;
 }
 
-const RAW_HERO_SHEET_FRAG = `
-uniform sampler2D uPhotoMap;
-uniform sampler2D uMaskMap;
-uniform float uHasPhoto;
-uniform float uHasMask;
-uniform vec2 uPhotoRepeat;
-uniform vec2 uPhotoOffset;
-uniform vec3 uPaperColor;
-uniform vec3 uInkColor;
-uniform float uOpacity;
-uniform float uDissolve;
-varying vec2 vUv;
-void main(){
-  if(uHasPhoto<0.5) discard;
-  vec4 rawTex=texture2D(uPhotoMap,vUv*uPhotoRepeat+uPhotoOffset);
-  float mask=uHasMask>0.5?texture2D(uMaskMap,vUv).a:1.0;
-  if(mask<0.008) discard;
-  float diag=vUv.x*0.42+(1.0-vUv.y)*0.58;
-  float edge=mix(-0.50,1.50,uDissolve);
-  float keepRaw=smoothstep(edge-0.48,edge+0.48,diag);
-  float lum=dot(rawTex.rgb,vec3(0.299,0.587,0.114));
-  float sat=max(max(rawTex.r,rawTex.g),rawTex.b)-min(min(rawTex.r,rawTex.g),rawTex.b);
-  vec3 mapped=mix(uInkColor,uPaperColor,smoothstep(0.16,0.87,lum));
-  float botanicalKeep=smoothstep(0.055,0.16,sat)*(1.0-smoothstep(0.72,0.86,lum))*0.58;
-  float alpha=mask*keepRaw*uOpacity;
-  if(alpha<0.004) discard;
-  gl_FragColor=vec4(mix(mapped,rawTex.rgb,botanicalKeep),alpha);
-  #include <colorspace_fragment>
-}`;
-
 const NORM_SHEET_FRAG = `
 uniform sampler2D uMap;
 uniform float uOpacity;
@@ -861,10 +831,6 @@ export function createBlueprintMorphController(
         sheetW = mm(baseSpanW);
         sheetD = mm(baseSpanW / aspect);
       }
-      sheetMinXMm = boundsMm.centerX - sheetW * 500;
-      sheetMaxXMm = boundsMm.centerX + sheetW * 500;
-      sheetMinYMm = boundsMm.centerY - sheetD * 500;
-      sheetMaxYMm = boundsMm.centerY + sheetD * 500;
     }
   }
 
@@ -910,26 +876,6 @@ export function createBlueprintMorphController(
     })
   );
 
-  const rawHeroSheetUniforms = {
-    uPhotoMap: { value: (lightPlanTex ?? darkPlanTex) as THREE.Texture | null },
-    uMaskMap: { value: null as THREE.CanvasTexture | null },
-    uHasPhoto: { value: 0 },
-    uHasMask: { value: 0 },
-    uPhotoRepeat: { value: new THREE.Vector2(photoUvRepeat[0], photoUvRepeat[1]) },
-    uPhotoOffset: { value: new THREE.Vector2(photoUvOffset[0], photoUvOffset[1]) },
-    uPaperColor: { value: new THREE.Color(0xf5f5f7) },
-    uInkColor: { value: new THREE.Color(0x28282c) },
-    uOpacity: { value: 0 },
-    uDissolve: { value: 0 },
-  };
-  const rawHeroSheetMat = trackMat(
-    new THREE.ShaderMaterial({
-      uniforms: rawHeroSheetUniforms, transparent: true, depthWrite: false, toneMapped: false,
-      polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5,
-      vertexShader: PLAN_UV_VERT, fragmentShader: RAW_HERO_SHEET_FRAG,
-    })
-  );
-
   if (paperStyle !== 'apple' && backdrop2d?.imageUrl && typeof window !== 'undefined' && typeof Image !== 'undefined') {
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin('anonymous');
@@ -950,13 +896,11 @@ export function createBlueprintMorphController(
       trackedTexs.push(loadedTex);
       sheetMat.map = loadedTex;
       sheetMat.needsUpdate = true;
-      rawHeroSheetUniforms.uPhotoMap.value = loadedTex;
-      rawHeroSheetUniforms.uHasPhoto.value = 1;
       onPhotoLoaded?.();
     });
   }
 
-  const sheetMesh = new THREE.Mesh(makeFlatPlane(sheetW, sheetD), paperStyle === 'apple' ? rawHeroSheetMat : sheetMat);
+  const sheetMesh = new THREE.Mesh(makeFlatPlane(sheetW, sheetD), sheetMat);
   sheetMesh.position.set(cxM, 0.026, czM);
   sheetMesh.renderOrder = 8;
   sheetMesh.raycast = NO_RAYCAST;
@@ -1084,7 +1028,13 @@ export function createBlueprintMorphController(
     }
   };
 
+  let lastSyncedTheme: StudioTheme | null = null;
+  let lastSyncedPhotoTex: THREE.Texture | null = null;
+
   const syncThemePalette = (theme: StudioTheme) => {
+    if (theme === lastSyncedTheme && photoPlanTex === lastSyncedPhotoTex) return;
+    lastSyncedTheme = theme;
+    lastSyncedPhotoTex = photoPlanTex;
     const isDark = theme === 'night';
     const desiredTex = isDark ? ensurePlanTex(true) : ensurePlanTex(false);
     if (photoPlanTex && paperStyle !== 'apple') {
@@ -1104,8 +1054,6 @@ export function createBlueprintMorphController(
     revealMat.color.setHex(isDark ? 0xf59e42 : 0xd95b16);
     if (desiredTex && normSheetUniforms.uMap.value !== desiredTex) normSheetUniforms.uMap.value = desiredTex;
     normSheetUniforms.uMistColor.value.setHex(isDark ? 0x12151b : 0xf5f5f7);
-    rawHeroSheetUniforms.uPaperColor.value.setHex(isDark ? 0x0a0a0c : 0xf5f5f7);
-    rawHeroSheetUniforms.uInkColor.value.setHex(isDark ? 0x9aa3b2 : 0x28282c);
   };
 
   const applyFlat2DPose = (built: BuiltThreeFloorPlan | null, isDark: boolean) => {
@@ -1130,8 +1078,6 @@ export function createBlueprintMorphController(
     const isApple = paperStyle === 'apple';
     sheetMesh.visible = !isApple;
     sheetMat.opacity = isApple ? 0 : isDark ? 0.98 : 0.97;
-    rawHeroSheetUniforms.uOpacity.value = isApple ? 0 : 1;
-    rawHeroSheetUniforms.uDissolve.value = isApple ? 1 : 0;
     normSheetMesh.visible = isApple;
     normSheetUniforms.uDissolve.value = 1;
     normSheetUniforms.uMistStrength.value = 0;
@@ -1163,7 +1109,7 @@ export function createBlueprintMorphController(
     }
     laserScanline.hide();
     root.visible = sheetMesh.visible = normSheetMesh.visible = revealMesh.visible = inkLines.visible = false;
-    sheetMat.opacity = rawHeroSheetUniforms.uOpacity.value = normSheetUniforms.uOpacity.value = revealMat.opacity = inkMat.opacity = 0;
+    sheetMat.opacity = normSheetUniforms.uOpacity.value = revealMat.opacity = inkMat.opacity = 0;
   };
 
   const makeStatus = (progress: number, isRunning: boolean, curViewMode: ViewDimensionMode, curDir: 'to_3d' | 'to_2d'): BlueprintMorphStatus => {
@@ -1469,8 +1415,6 @@ export function createBlueprintMorphController(
     const normFadeOut = 1 - easeInOutSine(clamp((p - 0.34) / 0.16, 0, 1));
     if (paperStyle === 'apple') {
       sheetMesh.visible = false;
-      rawHeroSheetUniforms.uDissolve.value = 1;
-      rawHeroSheetUniforms.uOpacity.value = 0;
       const normShow = normFadeOut > 0.005;
       normSheetMesh.visible = normShow;
       normSheetUniforms.uDissolve.value = 1;

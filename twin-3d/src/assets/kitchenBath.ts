@@ -17,7 +17,7 @@ interface KitchenBaseShellOpts {
 }
 
 /** 构造厨房地柜公共骨架（95mm 内退深钛灰踢脚线、无拉手隐形扣槽平板门板、无缝浅石灰岩一体台面与后挡水条） */
-function buildKitchenBaseShell(group: THREE.Group, opts: KitchenBaseShellOpts): { counterT: number; carcassD: number } {
+function buildKitchenBaseShell(group: THREE.Group, opts: KitchenBaseShellOpts): void {
   const { w, d, h, materials, edges } = opts;
   const hlp = createFallbackHelpers(group, materials, edges);
   const toeH = Math.min(95, h * 0.12), counterT = 32, doorT = 18;
@@ -55,7 +55,6 @@ function buildKitchenBaseShell(group: THREE.Group, opts: KitchenBaseShellOpts): 
   }
   hlp.box(w - 4, 3, 8, 0, h - counterT - 1.5, d - 5, 'windowFrame', { edges: false, exact: true });
   if (opts.backsplash !== false) hlp.box(w, 44, 14, 0, h + 22, 7, 'stoneCounter', { edges: false, exact: true });
-  return { counterT, carcassD };
 }
 
 /** 创建带凹槽下沉盆体的台面内胆（供厨房水槽柜和浴室洗手台柜复用） */

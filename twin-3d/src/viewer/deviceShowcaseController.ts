@@ -99,26 +99,44 @@ function disposeObjectTree(
   const seenMat = new Set<THREE.Material>();
   const seenTex = new Set<THREE.Texture>();
 
-  root.traverse((obj) => {
-    const anyObj = obj as THREE.Mesh | THREE.Line | THREE.Points;
-    if (anyObj.geometry && !seenGeo.has(anyObj.geometry)) {
-      seenGeo.add(anyObj.geometry);
+  const visit = (obj: THREE.Object3D): void => {
+    // 跳过缓存共享的 GLB 资产子树，仅释放包装层自有克隆材质/纹理/代理几何，避免破坏 glbCache
+    if (obj.userData?.isGlbAsset === true) {
+      const ownedMats = obj.userData.ownedMaterials as THREE.Material[] | undefined;
+      if (ownedMats) {
+        for (const m of ownedMats) if (m && !sharedMaterials.has(m)) seenMat.add(m);
+      }
+      const ownedTexs = obj.userData.ownedTextures as THREE.Texture[] | undefined;
+      if (ownedTexs) for (const t of ownedTexs) if (t) seenTex.add(t);
+      const shadowProxy = obj.userData.shadowProxyMesh as THREE.Mesh | undefined;
+      if (shadowProxy?.geometry) seenGeo.add(shadowProxy.geometry);
+      const statusRing = obj.userData.statusRingMesh as THREE.Mesh | undefined;
+      if (statusRing?.geometry) seenGeo.add(statusRing.geometry);
+      return;
     }
+
+    const anyObj = obj as THREE.Mesh | THREE.Line | THREE.Points;
+    if (anyObj.geometry) seenGeo.add(anyObj.geometry);
     const matOrArr = anyObj.material;
-    if (!matOrArr) return;
-    const list = Array.isArray(matOrArr) ? matOrArr : [matOrArr];
-    for (const mat of list) {
-      if (!mat || sharedMaterials.has(mat) || seenMat.has(mat)) continue;
-      seenMat.add(mat);
-      const record = mat as unknown as Record<string, unknown>;
-      for (const prop of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap']) {
-        const tex = record[prop];
-        if (tex instanceof THREE.Texture) {
-          seenTex.add(tex);
+    if (matOrArr) {
+      const list = Array.isArray(matOrArr) ? matOrArr : [matOrArr];
+      for (const mat of list) {
+        if (!mat || sharedMaterials.has(mat) || seenMat.has(mat)) continue;
+        seenMat.add(mat);
+        const record = mat as unknown as Record<string, unknown>;
+        for (const prop of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap']) {
+          const tex = record[prop];
+          if (tex instanceof THREE.Texture) seenTex.add(tex);
         }
       }
     }
-  });
+    const ownedTexs = obj.userData?.ownedTextures as THREE.Texture[] | undefined;
+    if (ownedTexs) for (const t of ownedTexs) if (t) seenTex.add(t);
+
+    const children = obj.children;
+    for (let i = 0; i < children.length; i++) visit(children[i]);
+  };
+  visit(root);
 
   for (const geo of seenGeo) geo.dispose();
   for (const tex of seenTex) tex.dispose();
@@ -708,6 +726,7 @@ export class DeviceShowcaseStageController {
   private readonly stageMats: THREE.Material[] = [];
   private readonly stageTextures: THREE.Texture[] = [];
   private readonly resizeObserver: ResizeObserver | null;
+  private readonly keyLight: THREE.DirectionalLight;
 
   private activeRig: PoweredAssetFxRig | null = null;
   private activeCustomFx: CustomShowcaseFx | null = null;
@@ -767,6 +786,7 @@ export class DeviceShowcaseStageController {
     // 棚拍三点布光：暖白主光 + 冷蓝天光补光 + 香槟金侧轮廓灯
     const hemi = new THREE.HemisphereLight(0xf6efe4, 0x16181f, 0.72);
     const keyLight = new THREE.DirectionalLight(0xfff5e8, 1.55);
+    this.keyLight = keyLight;
     keyLight.position.set(3.8, 5.6, 4.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -886,6 +906,11 @@ export class DeviceShowcaseStageController {
       this.lastFrameMs = performance.now();
       const tick = (nowMs: number) => {
         if (this.disposed) return;
+        if (typeof document !== 'undefined' && document.hidden) {
+          this.lastFrameMs = nowMs;
+          this.rafId = requestAnimationFrame(tick);
+          return;
+        }
         const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
         this.lastFrameMs = nowMs;
         this.step(dt);
@@ -1162,6 +1187,7 @@ export class DeviceShowcaseStageController {
     this.stageTextures.length = 0;
     this.stageMats.length = 0;
 
+    this.keyLight.shadow.dispose();
     this.scene.clear();
     this.renderer.dispose();
     if (typeof this.renderer.forceContextLoss === 'function') {

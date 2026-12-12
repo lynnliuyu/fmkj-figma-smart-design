@@ -19,12 +19,10 @@ export interface QualityEnvHint {
 }
 
 export const HERO_SHADOW_THROTTLE_MS = 50; // <= 20 Hz 连续演进/日照阴影烘焙节流间隔
-export const ADAPTIVE_SLOW_FRAME_MS = 20; // < 50 fps 即视为潜在掉帧
-export const ADAPTIVE_SLOW_STREAK_TRIGGER = 6; // 连续 6 帧 > 20ms 立刻温和退档
-export const ADAPTIVE_FAST_FRAME_MS = 12; // 静止后单帧 < 12ms 才允许回升至 settledMaxDpr
+const ADAPTIVE_SLOW_FRAME_MS = 20; // < 50 fps 即视为潜在掉帧
+const ADAPTIVE_SLOW_STREAK_TRIGGER = 6; // 连续 6 帧 > 20ms 立刻温和退档
 export const ADAPTIVE_DOWNGRADE_COOLDOWN_MS = 650; // 退档防抖，杜绝频繁 resize 闪烁
-export const ADAPTIVE_UPGRADE_IDLE_MS = 420; // 交互停止并静止至少 420ms 后再平滑提升
-export const ADAPTIVE_UPGRADE_AFTER_DOWNGRADE_MS = 3200; // 退档后冷却期，避免上下抖动
+export const ADAPTIVE_UPGRADE_IDLE_MS = 420; // 兼容导出（#464 单向退档）
 
 const DPR_LADDER = [1.0, 1.25, 1.5, 1.75, 2.0] as const;
 
@@ -120,16 +118,15 @@ export interface AdaptiveDprState {
   adaptiveCapDpr: number;
   slowStreak: number;
   lastDowngradeMs: number;
-  lastDprChangeMs: number;
-  idleSinceMs: number | null;
 }
 
 export function createAdaptiveDprState(
   devicePixelRatio: number,
   quality: ResolvedQualityConfig,
   isSoftware: boolean,
-  startInteractive = true
+  _startInteractive = true
 ): AdaptiveDprState {
+  void _startInteractive;
   const deviceCap = isSoftware ? 1.0 : Math.min(Math.max(1, devicePixelRatio || 1), quality.maxDpr);
   // 恒定基线启动：embedHero 下 maxDpr === interactiveDpr（桌面 1.5 / 移动 1.25），启动后零帧缓冲重分配
   const initialDpr = isSoftware ? 1.0 : deviceCap;
@@ -138,8 +135,6 @@ export function createAdaptiveDprState(
     adaptiveCapDpr: deviceCap,
     slowStreak: 0,
     lastDowngradeMs: -Infinity,
-    lastDprChangeMs: -Infinity,
-    idleSinceMs: startInteractive ? null : 0,
   };
 }
 
@@ -157,7 +152,7 @@ export interface AdaptiveDprStepInput {
 export interface AdaptiveDprStepResult {
   nextDpr: number;
   changed: boolean;
-  reason: 'none' | 'downgrade_slow' | 'interactive_tier' | 'settled_promote' | 'cap_clamp';
+  reason: 'none' | 'downgrade_slow' | 'cap_clamp';
 }
 
 /**
@@ -169,7 +164,7 @@ export function stepAdaptiveDpr(
   state: AdaptiveDprState,
   input: AdaptiveDprStepInput
 ): AdaptiveDprStepResult {
-  const { nowMs, frameCostMs, devicePixelRatio, quality, isSoftware, isInteracting } = input;
+  const { nowMs, frameCostMs, devicePixelRatio, quality, isSoftware } = input;
 
   if (isSoftware) {
     const changed = Math.abs(state.currentDpr - 1.0) > 1e-4;
@@ -182,12 +177,6 @@ export function stepAdaptiveDpr(
   const deviceCap = Math.min(Math.max(1, devicePixelRatio || 1), quality.maxDpr);
   if (state.adaptiveCapDpr > deviceCap) {
     state.adaptiveCapDpr = deviceCap;
-  }
-
-  if (isInteracting) {
-    state.idleSinceMs = null;
-  } else if (state.idleSinceMs === null) {
-    state.idleSinceMs = nowMs;
   }
 
   // 1. 疾速单向掉帧保护：连续 6 帧 > 20ms (<50fps) 且满足冷却防抖，单向温和退档（绝不回弹制造重分配顿挫）
@@ -203,7 +192,6 @@ export function stepAdaptiveDpr(
       state.adaptiveCapDpr = Math.min(state.adaptiveCapDpr, lowered);
       state.currentDpr = lowered;
       state.lastDowngradeMs = nowMs;
-      state.lastDprChangeMs = nowMs;
       return { nextDpr: lowered, changed: true, reason: 'downgrade_slow' };
     }
   } else {
@@ -212,7 +200,6 @@ export function stepAdaptiveDpr(
 
   if (state.currentDpr > deviceCap + 0.01) {
     state.currentDpr = deviceCap;
-    state.lastDprChangeMs = nowMs;
     return { nextDpr: deviceCap, changed: true, reason: 'cap_clamp' };
   }
 

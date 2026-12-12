@@ -638,7 +638,7 @@ export function createPoweredAssetFxRig(
           swimming_pool: buildSwimmingPoolActiveFx,
         }[spec.category];
         animators.push(build({
-          activeGroup, b, bounceTarget: options.bounceTarget, showcaseContext: options.showcaseContext,
+          activeGroup, b, bounceTarget: options.bounceTarget,
           trackGeo, trackMat, addMesh, addPlane, addRibbon,
         }));
         break;
@@ -912,11 +912,33 @@ export function createPoweredResidenceFxController(
     entries.push({ itemId: resolved.spec.id, assetId: resolved.asset.id, roomId: resolved.spec.roomId ?? '', hostGroup: itemEntry.group, rig });
   }
 
+  const tvByItemId = new Map<string, SmartHomeState['tvs'][number]>();
+  const tvByRoomId = new Map<string, SmartHomeState['tvs'][number]>();
+  const acByItemId = new Map<string, SmartHomeState['acs'][number]>();
+  const acByRoomId = new Map<string, SmartHomeState['acs'][number]>();
+  const appByItemId = new Map<string, NonNullable<SmartHomeState['appliances']>[number]>();
+
   const update = (state: SmartHomeState, dtSec: number, elapsedSec: number): boolean => {
     const snapImmediate = !initialized;
     initialized = true;
     let anyAnimated = false;
     for (const { proxy, host } of proxyHosts) proxy.visible = host.visible;
+
+    tvByItemId.clear(); tvByRoomId.clear();
+    for (const t of state.tvs) {
+      if (t.itemId) tvByItemId.set(t.itemId, t);
+      if (!tvByRoomId.has(t.roomId)) tvByRoomId.set(t.roomId, t);
+    }
+    acByItemId.clear(); acByRoomId.clear();
+    for (const a of state.acs) {
+      if (a.itemId) acByItemId.set(a.itemId, a);
+      if (!acByRoomId.has(a.roomId)) acByRoomId.set(a.roomId, a);
+    }
+    appByItemId.clear();
+    if (state.appliances) {
+      for (const a of state.appliances) appByItemId.set(a.itemId, a);
+    }
+
     for (const e of entries) {
       e.rig.root.visible = e.hostGroup.visible;
       if (!e.hostGroup.visible) {
@@ -929,15 +951,15 @@ export function createPoweredResidenceFxController(
       let mode: AcMode | 'auto' | 'boost' = 'auto';
       let pm25: number | undefined;
       if (e.assetId === 'tv_wall') {
-        isOn = Boolean(state.tvs.find((t) => t.itemId === e.itemId || t.roomId === e.roomId)?.on);
+        isOn = Boolean((tvByItemId.get(e.itemId) ?? tvByRoomId.get(e.roomId))?.on);
       } else if (e.assetId === 'ac_wall_indoor') {
-        const ac = state.acs.find(a => a.itemId === e.itemId) ?? state.acs.find(a => a.roomId === e.roomId);
+        const ac = acByItemId.get(e.itemId) ?? acByRoomId.get(e.roomId);
         isOn = state.acDesignMode !== 'central' && Boolean(ac?.on);
         mode = ac?.mode ?? 'cool';
       } else if (e.assetId === 'smart_panel_10' || e.assetId === 'smart_panel_4' || e.assetId === 'smart_speaker') {
         isOn = state.activeScene !== 'away';
       } else {
-        const app = state.appliances?.find((a) => a.itemId === e.itemId);
+        const app = appByItemId.get(e.itemId);
         isOn = Boolean(app?.on);
         mode = app?.mode === 'boost' ? 'boost' : 'auto';
         pm25 = app?.pm25;
@@ -981,6 +1003,8 @@ export function createPoweredResidenceFxController(
     hitProxyGeos.length = 0;
     hitProxyMat.dispose();
     entries.length = proxyHosts.length = 0;
+    tvByItemId.clear(); tvByRoomId.clear(); acByItemId.clear(); acByRoomId.clear(); appByItemId.clear();
+    root.clear();
   };
 
   return { root, update, getSnapshot, dispose };

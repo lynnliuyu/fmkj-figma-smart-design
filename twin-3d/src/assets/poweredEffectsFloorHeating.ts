@@ -257,8 +257,8 @@ export interface FloorHeatingFxSubsystem {
 export function createFloorHeatingFxSubsystem(opts: {
   compiled: CompiledFloorPlan;
   roomMap: ReadonlyMap<string, RoomSpec>;
-  floorPipeCoreTex: THREE.Texture | null;
-  verticalWispTex: THREE.Texture | null;
+  floorPipeCoreTex?: THREE.Texture | null;
+  verticalWispTex?: THREE.Texture | null;
   invisibleHitMat: THREE.Material;
   manifoldBodyMat: THREE.Material;
   findBestWallMount: (roomId: string, centroidMm: Vec2Mm) => WallMountPlacement | null;
@@ -383,7 +383,7 @@ export function createFloorHeatingFxSubsystem(opts: {
   }
 
   // 非破坏性动态温控器合批
-  let batchSig = '';
+  let batchSig = -1;
   let batchActive = false;
   let batchGroup: THREE.Group | null = null;
   let batchSources: THREE.Mesh[] = [];
@@ -400,7 +400,7 @@ export function createFloorHeatingFxSubsystem(opts: {
     for (const g of batchGeos) g.dispose();
     batchGeos = [];
     batchSources = [];
-    batchSig = '';
+    batchSig = -1;
   };
 
   const fhStateById = new Map<string, SmartHomeState['floorHeating'][number]>();
@@ -466,21 +466,22 @@ export function createFloorHeatingFxSubsystem(opts: {
     }
 
     const wantBatch = cutWallIds.size === 0 && rigsByZoneId.size >= 2;
-    const nextSig = `fh_stats:${rigsByZoneId.size}`;
+    const nextSig = rigsByZoneId.size;
     if (!wantBatch) {
       if (batchActive) {
         for (const m of batchSources) m.layers.set(0);
         if (batchGroup) batchGroup.visible = false;
         batchActive = false;
       }
-    } else if (batchGroup && batchSig === nextSig) {
-      if (!batchActive) {
+    } else if (batchSig === nextSig) {
+      if (batchGroup && !batchActive) {
         for (const m of batchSources) m.layers.set(2);
         batchGroup.visible = true;
         batchActive = true;
       }
     } else {
       clearBatch();
+      batchSig = nextSig;
       const candidates: THREE.Mesh[] = [];
       for (const r of rigsByZoneId.values()) {
         if (!r.thermostatGroup || !r.thermostatGroup.visible) continue;
@@ -496,7 +497,6 @@ export function createFloorHeatingFxSubsystem(opts: {
           batchGroup = builtBatch.group;
           batchSources = builtBatch.batchedSources;
           batchGeos = builtBatch.createdGeometries;
-          batchSig = nextSig;
           for (const m of batchSources) m.layers.set(2);
           root.add(batchGroup);
           batchActive = true;

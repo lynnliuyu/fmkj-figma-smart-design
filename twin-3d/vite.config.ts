@@ -17,7 +17,6 @@ export default defineConfig({
           if (id.includes('node_modules/react') || id.includes('node_modules/scheduler')) {
             return 'vendor-react';
           }
-          if (id.includes('node_modules/zod')) return 'vendor-zod';
           if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
           return undefined;
         },

@@ -5,6 +5,13 @@ import type { EeveeDeviceCommand } from '../smart/eeveeBridge';
 import type { AcMode, SecurityArmMode, SmartSceneId } from '../smart/smartHomeTypes';
 import { EntityBindingRegistry } from './entityBinding';
 import { EEVEE_PROTOCOL_VERSION, type EeveeInboundMessage, type EeveeOutboundMessage } from './protocol';
+import {
+  DEFAULT_WS_MAX_QUEUE_SIZE,
+  enqueueBounded,
+  ReconnectingJsonSocket,
+  type MinimalWebSocket,
+  type ReconnectingSocketConfig,
+} from './transports';
 
 export interface HaEntityState {
   entity_id: string;
@@ -44,118 +51,87 @@ export interface EeveeCommandAckMessage {
   error?: string;
 }
 
-export type HomeAssistantTransportStatus =
-  | 'connecting'
-  | 'authenticating'
-  | 'ready'
-  | 'reconnecting'
-  | 'closed';
+export type HomeAssistantTransportStatus = 'connecting' | 'authenticating' | 'ready' | 'reconnecting' | 'closed';
+export type HaMinimalWebSocket = MinimalWebSocket;
 
-/** 与浏览器原生 WebSocket 及测试 Mock 均兼容的最小 WebSocket 抽象接口 */
-export interface HaMinimalWebSocket {
-  readonly readyState: number;
-  send(data: string): void;
-  close(code?: number, reason?: string): void;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onopen: ((ev: any) => any) | null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onmessage: ((ev: any) => any) | null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onclose: ((ev: any) => any) | null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onerror: ((ev: any) => any) | null;
-}
-
-export interface HomeAssistantWebSocketTransportOptions extends HaTranslatorOptions {
-  url: string;
+export interface HomeAssistantWebSocketTransportOptions extends HaTranslatorOptions, ReconnectingSocketConfig {
   accessToken: string;
-  reconnect?: boolean;
-  initialRetryMs?: number;
-  maxRetryMs?: number;
   maxQueueSize?: number;
   onStatusChange?: (status: HomeAssistantTransportStatus) => void;
   onError?: (error: string) => void;
-  WebSocketCtor?: new (url: string) => HaMinimalWebSocket;
 }
 
 type RoomTelemetryPatch = { tempC?: number; humidityPct?: number; pm25?: number };
+type DeviceIntent = Extract<EeveeOutboundMessage, { kind: 'twin:device_intent' }>;
 
-const WS_READY_STATE_OPEN = 1;
-const DEFAULT_WS_INITIAL_RETRY_MS = 1000;
-const DEFAULT_WS_MAX_RETRY_MS = 30_000;
-const DEFAULT_WS_MAX_QUEUE_SIZE = 50;
 const DEFAULT_ALARM_ENTITY_ID = 'alarm_control_panel.home';
+const CONTACT_CLASSES = new Set(['door', 'window', 'opening', 'garage_door']);
+const PRESENCE_CLASSES = new Set(['occupancy', 'motion', 'presence', 'moving']);
+const HAZARD_CLASSES = new Set(['smoke', 'moisture', 'gas', 'carbon_monoxide', 'safety', 'heat']);
 
-const CONTACT_DEVICE_CLASSES = new Set(['door', 'window', 'opening', 'garage_door']);
-const PRESENCE_DEVICE_CLASSES = new Set(['occupancy', 'motion', 'presence', 'moving']);
-const HAZARD_DEVICE_CLASSES = new Set([
-  'smoke',
-  'moisture',
-  'gas',
-  'carbon_monoxide',
-  'safety',
-  'heat',
-]);
+const HA_CLIMATE_MODES: Record<string, { on: boolean; mode?: AcMode }> = {
+  off: { on: false },
+  cool: { on: true, mode: 'cool' },
+  heat: { on: true, mode: 'heat' },
+  fan_only: { on: true, mode: 'fan' },
+  heat_cool: { on: true, mode: 'cool' },
+  auto: { on: true, mode: 'cool' },
+  dry: { on: true, mode: 'cool' },
+};
 
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
+const HA_ALARM_MODES: Record<string, SecurityArmMode> = {
+  armed_away: 'away_armed',
+  armed_home: 'home_armed',
+  armed_night: 'home_armed',
+  armed_vacation: 'home_armed',
+  disarmed: 'disarmed',
+};
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+const HA_WEATHER_MAP: Record<string, { weather: WeatherType; theme?: StudioTheme }> = {
+  sunny: { weather: 'clear', theme: 'sunny' },
+  'clear-night': { weather: 'clear', theme: 'night' },
+  partlycloudy: { weather: 'cloudy' },
+  cloudy: { weather: 'cloudy' },
+  windy: { weather: 'cloudy' },
+  'windy-variant': { weather: 'cloudy' },
+  rainy: { weather: 'rain' },
+  pouring: { weather: 'rain' },
+  lightning: { weather: 'rain' },
+  'lightning-rainy': { weather: 'rain' },
+  hail: { weather: 'rain' },
+  snowy: { weather: 'snow' },
+  'snowy-rainy': { weather: 'snow' },
+};
 
-function isUnavailableState(state: string): boolean {
-  return state === 'unavailable' || state === 'unknown';
-}
+const isFin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isUnavailable = (s: string): boolean => s === 'unavailable' || s === 'unknown';
+const lowerStr = (v: unknown): string => (typeof v === 'string' ? v.toLowerCase() : '');
 
-function resolveBindingRegistry(
-  bindings?: EntityBindingRegistry | Record<string, string>
-): EntityBindingRegistry | undefined {
-  if (!bindings) return undefined;
-  if (bindings instanceof EntityBindingRegistry) return bindings;
-  return new EntityBindingRegistry(bindings);
-}
-
-function getEntityDomain(entityId: string): string {
-  const dotIndex = entityId.indexOf('.');
-  return dotIndex > 0 ? entityId.slice(0, dotIndex) : '';
-}
+const resolveBindingRegistry = (
+  bindings?: EntityBindingRegistry | Record<string, string>,
+): EntityBindingRegistry | undefined =>
+  !bindings ? undefined : bindings instanceof EntityBindingRegistry ? bindings : new EntityBindingRegistry(bindings);
 
 function resolveLightKelvin(attrs: Record<string, unknown>): number | undefined {
-  if (isFiniteNumber(attrs.color_temp_kelvin) && attrs.color_temp_kelvin > 0) {
-    return clamp(Math.round(attrs.color_temp_kelvin), 2000, 7000);
-  }
-  if (isFiniteNumber(attrs.color_temp) && attrs.color_temp > 0) {
-    return clamp(Math.round(1_000_000 / attrs.color_temp), 2000, 7000);
-  }
+  if (isFin(attrs.color_temp_kelvin) && attrs.color_temp_kelvin > 0) return clamp(Math.round(attrs.color_temp_kelvin), 2000, 7000);
+  if (isFin(attrs.color_temp) && attrs.color_temp > 0) return clamp(Math.round(1_000_000 / attrs.color_temp), 2000, 7000);
   return undefined;
 }
 
 function resolveClimateRoomKey(entityId: string, registry?: EntityBindingRegistry): string {
   const twinId = registry?.toTwinId(entityId);
   if (!twinId || twinId === entityId) return entityId;
-  if (twinId.startsWith('climate_')) return twinId.slice('climate_'.length);
-  if (twinId.startsWith('ac_central_')) return twinId.slice('ac_central_'.length);
-  if (twinId.startsWith('ac_')) return twinId.slice('ac_'.length);
+  for (const prefix of ['climate_', 'ac_central_', 'ac_']) {
+    if (twinId.startsWith(prefix)) return twinId.slice(prefix.length);
+  }
   return entityId;
 }
 
-function mergeRoomTelemetry(
-  rooms: Record<string, RoomTelemetryPatch>,
-  roomId: string,
-  patch: RoomTelemetryPatch
-): void {
-  if (
-    patch.tempC === undefined &&
-    patch.humidityPct === undefined &&
-    patch.pm25 === undefined
-  ) {
-    return;
-  }
-  const existing = rooms[roomId];
+function mergeRoomTelemetry(rooms: Record<string, RoomTelemetryPatch>, roomId: string, patch: RoomTelemetryPatch): void {
+  if (patch.tempC === undefined && patch.humidityPct === undefined && patch.pm25 === undefined) return;
   rooms[roomId] = {
-    ...(existing ?? {}),
+    ...(rooms[roomId] ?? {}),
     ...(patch.tempC !== undefined ? { tempC: patch.tempC } : {}),
     ...(patch.humidityPct !== undefined ? { humidityPct: patch.humidityPct } : {}),
     ...(patch.pm25 !== undefined ? { pm25: patch.pm25 } : {}),
@@ -166,82 +142,38 @@ function translateLightEntity(
   entityId: string,
   state: string,
   attrs: Record<string, unknown>,
-  registry?: EntityBindingRegistry
+  registry?: EntityBindingRegistry,
 ): EeveeDeviceCommand | null {
-  if (isUnavailableState(state)) return null;
   if (state !== 'on' && state !== 'off') return null;
-
   const on = state === 'on';
-  const brightness = isFiniteNumber(attrs.brightness)
-    ? clamp(Math.round((attrs.brightness / 255) * 100), 0, 100)
-    : undefined;
-
+  const brightness = isFin(attrs.brightness) ? clamp(Math.round((attrs.brightness / 255) * 100), 0, 100) : undefined;
   const twinId = registry?.toTwinId(entityId);
   if (twinId === 'baseboard_strip' || entityId === 'baseboard_strip') {
-    return {
-      type: 'baseboard',
-      on,
-      ...(brightness !== undefined ? { brightness } : {}),
-    };
+    return { type: 'baseboard', on, ...(brightness !== undefined ? { brightness } : {}) };
   }
-
   const kelvin = resolveLightKelvin(attrs);
-  if (twinId?.startsWith('strip_') || entityId.startsWith('strip_')) {
-    return {
-      type: 'light_strip',
-      id: entityId,
-      on,
-      ...(brightness !== undefined ? { brightness } : {}),
-      ...(kelvin !== undefined ? { kelvin } : {}),
-    };
-  }
-
-  return {
-    type: 'light',
-    id: entityId,
-    on,
-    ...(brightness !== undefined ? { brightness } : {}),
-    ...(kelvin !== undefined ? { kelvin } : {}),
-  };
+  const type = twinId?.startsWith('strip_') || entityId.startsWith('strip_') ? 'light_strip' : 'light';
+  return { type, id: entityId, on, ...(brightness !== undefined ? { brightness } : {}), ...(kelvin !== undefined ? { kelvin } : {}) };
 }
 
 function translateCoverEntity(
   entityId: string,
   state: string,
   attrs: Record<string, unknown>,
-  registry?: EntityBindingRegistry
+  registry?: EntityBindingRegistry,
 ): EeveeDeviceCommand | null {
-  if (isUnavailableState(state)) return null;
-
-  let openPercent: number | undefined;
-  if (isFiniteNumber(attrs.current_position)) {
-    openPercent = clamp(attrs.current_position, 0, 100);
-  } else if (state === 'open' || state === 'opening') {
-    openPercent = 100;
-  } else if (state === 'closed' || state === 'closing') {
-    openPercent = 0;
-  }
-
+  if (isUnavailable(state)) return null;
+  const openPercent = isFin(attrs.current_position)
+    ? clamp(attrs.current_position, 0, 100)
+    : state === 'open' || state === 'opening'
+      ? 100
+      : state === 'closed' || state === 'closing'
+        ? 0
+        : undefined;
   if (openPercent === undefined) return null;
-  const deviceClass =
-    typeof attrs.device_class === 'string' ? attrs.device_class.toLowerCase() : '';
   const twinId = registry?.toTwinId(entityId) ?? '';
-  if (
-    deviceClass === 'garage' ||
-    twinId.startsWith('garage_door_') ||
-    entityId.toLowerCase().includes('garage')
-  ) {
-    return {
-      type: 'garage_door',
-      id: entityId,
-      openPercent,
-    };
-  }
-  return {
-    type: 'curtain',
-    id: entityId,
-    openPercent,
-  };
+  const isGarage = lowerStr(attrs.device_class) === 'garage' || twinId.startsWith('garage_door_') || entityId.toLowerCase().includes('garage');
+  return { type: isGarage ? 'garage_door' : 'curtain', id: entityId, openPercent };
 }
 
 function translateClimateEntity(
@@ -249,52 +181,22 @@ function translateClimateEntity(
   state: string,
   attrs: Record<string, unknown>,
   registry: EntityBindingRegistry | undefined,
-  rooms: Record<string, RoomTelemetryPatch>
+  rooms: Record<string, RoomTelemetryPatch>,
 ): EeveeDeviceCommand | null {
-  if (isUnavailableState(state)) return null;
-
-  let on: boolean | undefined;
-  let mode: AcMode | undefined;
-
-  if (state === 'off') {
-    on = false;
-  } else if (state === 'cool') {
-    on = true;
-    mode = 'cool';
-  } else if (state === 'heat') {
-    on = true;
-    mode = 'heat';
-  } else if (state === 'fan_only') {
-    on = true;
-    mode = 'fan';
-  } else if (state === 'heat_cool' || state === 'auto' || state === 'dry') {
-    on = true;
-    mode = 'cool';
-  }
-
+  if (isUnavailable(state)) return null;
   const roomPatch: RoomTelemetryPatch = {};
-  if (isFiniteNumber(attrs.current_temperature)) {
-    roomPatch.tempC = attrs.current_temperature;
-  }
-  if (isFiniteNumber(attrs.current_humidity)) {
-    roomPatch.humidityPct = clamp(attrs.current_humidity, 0, 100);
-  }
-  if (roomPatch.tempC !== undefined || roomPatch.humidityPct !== undefined) {
-    const roomKey = resolveClimateRoomKey(entityId, registry);
-    mergeRoomTelemetry(rooms, roomKey, roomPatch);
-  }
+  if (isFin(attrs.current_temperature)) roomPatch.tempC = attrs.current_temperature;
+  if (isFin(attrs.current_humidity)) roomPatch.humidityPct = clamp(attrs.current_humidity, 0, 100);
+  mergeRoomTelemetry(rooms, resolveClimateRoomKey(entityId, registry), roomPatch);
 
-  if (on === undefined) return null;
-
-  const targetTemp = isFiniteNumber(attrs.temperature)
-    ? clamp(attrs.temperature, 16, 30)
-    : undefined;
-
+  const mapped = HA_CLIMATE_MODES[state];
+  if (!mapped) return null;
+  const targetTemp = isFin(attrs.temperature) ? clamp(attrs.temperature, 16, 30) : undefined;
   return {
     type: 'ac',
     id: entityId,
-    on,
-    ...(mode !== undefined ? { mode } : {}),
+    on: mapped.on,
+    ...(mapped.mode !== undefined ? { mode: mapped.mode } : {}),
     ...(targetTemp !== undefined ? { targetTemp } : {}),
   };
 }
@@ -303,53 +205,16 @@ function translateBinarySensorEntity(
   entityId: string,
   state: string,
   attrs: Record<string, unknown>,
-  registry?: EntityBindingRegistry
+  registry?: EntityBindingRegistry,
 ): EeveeDeviceCommand | null {
   if (state !== 'on' && state !== 'off') return null;
-
   const active = state === 'on';
-  const deviceClass =
-    typeof attrs.device_class === 'string' ? attrs.device_class.toLowerCase() : '';
-
-  if (CONTACT_DEVICE_CLASSES.has(deviceClass)) {
-    return { type: 'security.contact', id: entityId, open: active };
-  }
-  if (PRESENCE_DEVICE_CLASSES.has(deviceClass)) {
-    return { type: 'security.presence', id: entityId, occupied: active };
-  }
-  if (HAZARD_DEVICE_CLASSES.has(deviceClass)) {
-    return { type: 'security.hazard', id: entityId, triggered: active };
-  }
-
+  const cls = lowerStr(attrs.device_class);
   const twinId = registry?.toTwinId(entityId) ?? '';
-  if (twinId.startsWith('contact_')) {
-    return { type: 'security.contact', id: entityId, open: active };
-  }
-  if (twinId.startsWith('presence_')) {
-    return { type: 'security.presence', id: entityId, occupied: active };
-  }
-  if (
-    twinId.startsWith('hazard_') ||
-    twinId.startsWith('leak_') ||
-    twinId.startsWith('smoke_')
-  ) {
-    return { type: 'security.hazard', id: entityId, triggered: active };
-  }
-
+  if (CONTACT_CLASSES.has(cls) || twinId.startsWith('contact_')) return { type: 'security.contact', id: entityId, open: active };
+  if (PRESENCE_CLASSES.has(cls) || twinId.startsWith('presence_')) return { type: 'security.presence', id: entityId, occupied: active };
+  if (HAZARD_CLASSES.has(cls) || /^(?:hazard_|leak_|smoke_)/.test(twinId)) return { type: 'security.hazard', id: entityId, triggered: active };
   return null;
-}
-
-function translateAlarmEntity(state: string): EeveeDeviceCommand | null {
-  let armMode: SecurityArmMode | undefined;
-  if (state === 'armed_away') {
-    armMode = 'away_armed';
-  } else if (state === 'armed_home' || state === 'armed_night' || state === 'armed_vacation') {
-    armMode = 'home_armed';
-  } else if (state === 'disarmed') {
-    armMode = 'disarmed';
-  }
-
-  return armMode ? { type: 'security.arm', armMode } : null;
 }
 
 function applySensorTelemetry(
@@ -358,125 +223,56 @@ function applySensorTelemetry(
   attrs: Record<string, unknown>,
   options: HaTranslatorOptions,
   registry: EntityBindingRegistry | undefined,
-  telemetry: {
-    totalPowerW?: number;
-    todayEnergyKwh?: number;
-    rooms: Record<string, RoomTelemetryPatch>;
-  }
+  telemetry: { totalPowerW?: number; todayEnergyKwh?: number; rooms: Record<string, RoomTelemetryPatch> },
 ): void {
   const trimmed = state.trim();
-  if (!trimmed) return;
-  const numericValue = Number(trimmed);
-  if (!Number.isFinite(numericValue)) return;
+  const val = trimmed ? Number(trimmed) : Number.NaN;
+  if (!Number.isFinite(val)) return;
 
-  const deviceClass =
-    typeof attrs.device_class === 'string' ? attrs.device_class.toLowerCase() : '';
-  const unit =
-    typeof attrs.unit_of_measurement === 'string' ? attrs.unit_of_measurement.trim() : '';
+  const cls = lowerStr(attrs.device_class);
+  const unit = lowerStr(attrs.unit_of_measurement).trim();
   const twinId = registry?.toTwinId(entityId);
 
-  if (
-    entityId === options.wholeHomePowerEntityId ||
-    (twinId === 'meter_whole_home' && deviceClass === 'power')
-  ) {
-    const watts = unit.toLowerCase() === 'kw' ? numericValue * 1000 : numericValue;
-    telemetry.totalPowerW = Math.max(0, watts);
+  if (entityId === options.wholeHomePowerEntityId || (twinId === 'meter_whole_home' && cls === 'power')) {
+    telemetry.totalPowerW = Math.max(0, unit === 'kw' ? val * 1000 : val);
+  }
+  if (entityId === options.wholeHomeEnergyEntityId || (twinId === 'meter_whole_home' && cls === 'energy')) {
+    telemetry.todayEnergyKwh = Math.max(0, val);
   }
 
-  if (
-    entityId === options.wholeHomeEnergyEntityId ||
-    (twinId === 'meter_whole_home' && deviceClass === 'energy')
-  ) {
-    telemetry.todayEnergyKwh = Math.max(0, numericValue);
-  }
-
-  let matchedRoomSensor = false;
+  let matched = false;
   if (options.roomClimateSensors) {
-    for (const [roomId, sensorMap] of Object.entries(options.roomClimateSensors)) {
-      if (sensorMap.temp === entityId) {
-        mergeRoomTelemetry(telemetry.rooms, roomId, { tempC: numericValue });
-        matchedRoomSensor = true;
-      }
-      if (sensorMap.humidity === entityId) {
-        mergeRoomTelemetry(telemetry.rooms, roomId, {
-          humidityPct: clamp(numericValue, 0, 100),
-        });
-        matchedRoomSensor = true;
-      }
-      if (sensorMap.pm25 === entityId) {
-        mergeRoomTelemetry(telemetry.rooms, roomId, { pm25: Math.max(0, numericValue) });
-        matchedRoomSensor = true;
-      }
+    for (const [roomId, map] of Object.entries(options.roomClimateSensors)) {
+      if (map.temp === entityId) { mergeRoomTelemetry(telemetry.rooms, roomId, { tempC: val }); matched = true; }
+      if (map.humidity === entityId) { mergeRoomTelemetry(telemetry.rooms, roomId, { humidityPct: clamp(val, 0, 100) }); matched = true; }
+      if (map.pm25 === entityId) { mergeRoomTelemetry(telemetry.rooms, roomId, { pm25: Math.max(0, val) }); matched = true; }
     }
   }
-
-  if (!matchedRoomSensor && twinId && twinId.startsWith('climate_')) {
+  if (!matched && twinId?.startsWith('climate_')) {
     const roomId = twinId.slice('climate_'.length);
-    if (deviceClass === 'temperature') {
-      mergeRoomTelemetry(telemetry.rooms, roomId, { tempC: numericValue });
-    } else if (deviceClass === 'humidity') {
-      mergeRoomTelemetry(telemetry.rooms, roomId, {
-        humidityPct: clamp(numericValue, 0, 100),
-      });
-    } else if (deviceClass === 'pm25') {
-      mergeRoomTelemetry(telemetry.rooms, roomId, { pm25: Math.max(0, numericValue) });
-    }
+    if (cls === 'temperature') mergeRoomTelemetry(telemetry.rooms, roomId, { tempC: val });
+    else if (cls === 'humidity') mergeRoomTelemetry(telemetry.rooms, roomId, { humidityPct: clamp(val, 0, 100) });
+    else if (cls === 'pm25') mergeRoomTelemetry(telemetry.rooms, roomId, { pm25: Math.max(0, val) });
   }
 }
 
-/**
- * 批量将 Home Assistant 实体状态数组转换为 3D 孪生入站协议消息。
- * 最多输出 1 条合并后的 `eevee:state_patch` 与 1 条合并后的 `eevee:telemetry_override`。
- */
-function mapHaWeatherState(state: string): { weather: WeatherType; theme?: StudioTheme } | null {
-  switch (state) {
-    case 'sunny':
-      return { weather: 'clear', theme: 'sunny' };
-    case 'clear-night':
-      return { weather: 'clear', theme: 'night' };
-    case 'partlycloudy':
-    case 'cloudy':
-    case 'windy':
-    case 'windy-variant':
-      return { weather: 'cloudy' };
-    case 'rainy':
-    case 'pouring':
-    case 'lightning':
-    case 'lightning-rainy':
-    case 'hail':
-      return { weather: 'rain' };
-    case 'snowy':
-    case 'snowy-rainy':
-      return { weather: 'snow' };
-    default:
-      return null;
-  }
-}
-
+/** 批量将 Home Assistant 实体状态数组转换为 3D 孪生入站协议消息 */
 export function haStatesToTwinMessages(
   states: HaEntityState[],
-  options: HaTranslatorOptions = {}
+  options: HaTranslatorOptions = {},
 ): EeveeInboundMessage[] {
   const registry = resolveBindingRegistry(options.bindings);
   const commands: EeveeDeviceCommand[] = [];
   let weatherMood: { weather: WeatherType; theme: StudioTheme } | null = null;
-  const telemetry: {
-    totalPowerW?: number;
-    todayEnergyKwh?: number;
-    rooms: Record<string, RoomTelemetryPatch>;
-  } = {
-    rooms: {},
-  };
+  const telemetry: { totalPowerW?: number; todayEnergyKwh?: number; rooms: Record<string, RoomTelemetryPatch> } = { rooms: {} };
 
   for (const entity of states) {
-    if (!entity || typeof entity.entity_id !== 'string' || typeof entity.state !== 'string') {
-      continue;
-    }
-
+    if (!entity || typeof entity.entity_id !== 'string' || typeof entity.state !== 'string') continue;
     const entityId = entity.entity_id;
     const state = entity.state.trim().toLowerCase();
     const attrs = entity.attributes ?? {};
-    const domain = getEntityDomain(entityId);
+    const dot = entityId.indexOf('.');
+    const domain = dot > 0 ? entityId.slice(0, dot) : '';
 
     if (domain === 'light' || entityId === 'baseboard_strip') {
       const cmd = translateLightEntity(entityId, state, attrs, registry);
@@ -484,271 +280,122 @@ export function haStatesToTwinMessages(
       continue;
     }
 
-    switch (domain) {
-      case 'cover': {
-        const cmd = translateCoverEntity(entityId, state, attrs, registry);
-        if (cmd) commands.push(cmd);
-        break;
+    let cmd: EeveeDeviceCommand | null = null;
+    if (domain === 'cover') cmd = translateCoverEntity(entityId, state, attrs, registry);
+    else if (domain === 'climate') cmd = translateClimateEntity(entityId, state, attrs, registry, telemetry.rooms);
+    else if (domain === 'binary_sensor') cmd = translateBinarySensorEntity(entityId, state, attrs, registry);
+    else if (domain === 'alarm_control_panel') {
+      const armMode = HA_ALARM_MODES[state];
+      if (armMode) cmd = { type: 'security.arm', armMode };
+    } else if (domain === 'media_player') {
+      cmd = { type: 'tv', id: entityId, on: !['off', 'standby', 'unavailable', 'unknown'].includes(state) };
+    } else if (domain === 'camera') {
+      cmd = { type: 'security.camera', id: entityId, on: !['off', 'unavailable', 'unknown'].includes(state) };
+    } else if (domain === 'lock' && /^(?:un)?lock(?:ed|ing)$/.test(state)) {
+      cmd = { type: 'security.lock', id: entityId, locked: state === 'locked' || state === 'locking' };
+    } else if (domain === 'switch' && (state === 'on' || state === 'off')) {
+      const twinId = registry?.toTwinId(entityId) ?? '';
+      if (twinId.startsWith('ev_charger_') || entityId.toLowerCase().includes('ev_charger')) {
+        cmd = { type: 'ev_charger', id: entityId, charging: state === 'on', ...(isFin(attrs.power_kw) ? { powerKw: attrs.power_kw } : {}) };
       }
-      case 'switch': {
-        const twinId = registry?.toTwinId(entityId) ?? '';
-        if (
-          (state === 'on' || state === 'off') &&
-          (twinId.startsWith('ev_charger_') || entityId.toLowerCase().includes('ev_charger'))
-        ) {
-          const powerKw = isFiniteNumber(attrs.power_kw) ? attrs.power_kw : undefined;
-          commands.push({
-            type: 'ev_charger',
-            id: entityId,
-            charging: state === 'on',
-            ...(powerKw !== undefined ? { powerKw } : {}),
-          });
-        }
-        break;
-      }
-      case 'climate': {
-        const cmd = translateClimateEntity(entityId, state, attrs, registry, telemetry.rooms);
-        if (cmd) commands.push(cmd);
-        break;
-      }
-      case 'media_player': {
-        commands.push({
-          type: 'tv',
-          id: entityId,
-          on: !['off', 'standby', 'unavailable', 'unknown'].includes(state),
-        });
-        break;
-      }
-      case 'lock': {
-        if (
-          state === 'locked' ||
-          state === 'locking' ||
-          state === 'unlocked' ||
-          state === 'unlocking'
-        ) {
-          commands.push({
-            type: 'security.lock',
-            id: entityId,
-            locked: state === 'locked' || state === 'locking',
-          });
-        }
-        break;
-      }
-      case 'alarm_control_panel': {
-        const cmd = translateAlarmEntity(state);
-        if (cmd) commands.push(cmd);
-        break;
-      }
-      case 'camera': {
-        commands.push({
-          type: 'security.camera',
-          id: entityId,
-          on: !['off', 'unavailable', 'unknown'].includes(state),
-        });
-        break;
-      }
-      case 'binary_sensor': {
-        const cmd = translateBinarySensorEntity(entityId, state, attrs, registry);
-        if (cmd) commands.push(cmd);
-        break;
-      }
-      case 'sensor': {
-        applySensorTelemetry(entityId, entity.state, attrs, options, registry, telemetry);
-        break;
-      }
-      case 'weather': {
-        const mapped = mapHaWeatherState(state);
-        if (mapped) {
-          weatherMood = {
-            weather: mapped.weather,
-            theme: mapped.theme ?? (attrs.is_daytime === false ? 'night' : 'mist'),
-          };
-        }
-        break;
-      }
-      default:
-        break;
+    } else if (domain === 'sensor') {
+      applySensorTelemetry(entityId, entity.state, attrs, options, registry, telemetry);
+    } else if (domain === 'weather') {
+      const mapped = HA_WEATHER_MAP[state];
+      if (mapped) weatherMood = { weather: mapped.weather, theme: mapped.theme ?? (attrs.is_daytime === false ? 'night' : 'mist') };
     }
+    if (cmd) commands.push(cmd);
   }
 
   const messages: EeveeInboundMessage[] = [];
-  if (commands.length > 0) {
-    messages.push({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'eevee:state_patch',
-      commands,
-    });
-  }
-
+  if (commands.length > 0) messages.push({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'eevee:state_patch', commands });
   const hasRooms = Object.keys(telemetry.rooms).length > 0;
-  if (
-    telemetry.totalPowerW !== undefined ||
-    telemetry.todayEnergyKwh !== undefined ||
-    hasRooms
-  ) {
+  if (telemetry.totalPowerW !== undefined || telemetry.todayEnergyKwh !== undefined || hasRooms) {
     messages.push({
       protocol: EEVEE_PROTOCOL_VERSION,
       kind: 'eevee:telemetry_override',
       ...(telemetry.totalPowerW !== undefined ? { totalPowerW: telemetry.totalPowerW } : {}),
-      ...(telemetry.todayEnergyKwh !== undefined
-        ? { todayEnergyKwh: telemetry.todayEnergyKwh }
-        : {}),
+      ...(telemetry.todayEnergyKwh !== undefined ? { todayEnergyKwh: telemetry.todayEnergyKwh } : {}),
       ...(hasRooms ? { rooms: telemetry.rooms } : {}),
     });
   }
-
-  if (weatherMood) {
-    messages.push({
-      protocol: EEVEE_PROTOCOL_VERSION,
-      kind: 'eevee:set_mood',
-      theme: weatherMood.theme,
-      weather: weatherMood.weather,
-    });
-  }
-
+  if (weatherMood) messages.push({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'eevee:set_mood', theme: weatherMood.theme, weather: weatherMood.weather });
   return messages;
 }
 
 /** 单条 Home Assistant 实体状态转换为 3D 孪生入站消息 */
-export function haStateToTwinMessages(
-  state: HaEntityState,
-  options?: HaTranslatorOptions
-): EeveeInboundMessage[] {
+export function haStateToTwinMessages(state: HaEntityState, options?: HaTranslatorOptions): EeveeInboundMessage[] {
   return haStatesToTwinMessages([state], options);
 }
 
-function resolveOutboundEntityId(
-  intent: Extract<EeveeOutboundMessage, { kind: 'twin:device_intent' }>,
-  cmdId: string,
-  registry?: EntityBindingRegistry
-): string {
-  const rawId = intent.externalEntityId ?? cmdId;
-  return registry ? registry.toExternalId(rawId) : rawId;
-}
-
-function mapAcModeToHaHvacMode(mode: AcMode): string {
-  if (mode === 'fan') return 'fan_only';
-  return mode;
-}
-
-function haCall(
-  domain: string,
-  service: string,
-  entityId: string,
-  serviceData?: Record<string, unknown>
-): HaServiceCall {
-  return {
-    domain,
-    service,
-    target: { entity_id: entityId },
-    ...(serviceData && Object.keys(serviceData).length > 0 ? { service_data: serviceData } : {}),
-  };
-}
+const haCall = (domain: string, service: string, entityId: string, serviceData?: Record<string, unknown>): HaServiceCall => ({
+  domain,
+  service,
+  target: { entity_id: entityId },
+  ...(serviceData && Object.keys(serviceData).length > 0 ? { service_data: serviceData } : {}),
+});
 
 /** 将 3D 孪生出站控制意图转换为 Home Assistant `call_service` 指令列表 */
-export function twinIntentToHaServiceCalls(
-  intent: Extract<EeveeOutboundMessage, { kind: 'twin:device_intent' }>,
-  options: HaTranslatorOptions = {}
-): HaServiceCall[] {
+export function twinIntentToHaServiceCalls(intent: DeviceIntent, options: HaTranslatorOptions = {}): HaServiceCall[] {
   const registry = resolveBindingRegistry(options.bindings);
   const cmd = intent.command;
+  const outId = (cmdId: string): string => {
+    const raw = intent.externalEntityId ?? cmdId;
+    return registry ? registry.toExternalId(raw) : raw;
+  };
 
   switch (cmd.type) {
-    case 'lighting_design':
-    case 'ac_design':
-      return [];
-
     case 'light':
     case 'light_strip': {
-      const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
-      if (cmd.on === false) return [haCall('light', 'turn_off', entityId)];
+      const id = outId(cmd.id);
+      if (cmd.on === false) return [haCall('light', 'turn_off', id)];
       const data: Record<string, unknown> = {};
       if (cmd.brightness !== undefined) data.brightness_pct = Math.round(clamp(cmd.brightness, 0, 100));
       if (cmd.kelvin !== undefined) data.color_temp_kelvin = Math.round(clamp(cmd.kelvin, 2000, 7000));
-      return [haCall('light', 'turn_on', entityId, data)];
+      return [haCall('light', 'turn_on', id, data)];
     }
-
     case 'baseboard': {
-      const entityId =
-        intent.externalEntityId ?? registry?.toExternalId('baseboard_strip') ?? 'baseboard_strip';
-      if (cmd.on === false) return [haCall('light', 'turn_off', entityId)];
-      const data =
-        cmd.brightness !== undefined
-          ? { brightness_pct: Math.round(clamp(cmd.brightness, 0, 100)) }
-          : undefined;
-      return [haCall('light', 'turn_on', entityId, data)];
+      const id = intent.externalEntityId ?? registry?.toExternalId('baseboard_strip') ?? 'baseboard_strip';
+      if (cmd.on === false) return [haCall('light', 'turn_off', id)];
+      return [haCall('light', 'turn_on', id, cmd.brightness !== undefined ? { brightness_pct: Math.round(clamp(cmd.brightness, 0, 100)) } : undefined)];
     }
-
     case 'curtain':
-    case 'garage_door': {
-      const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
-      return [haCall('cover', 'set_cover_position', entityId, { position: Math.round(clamp(cmd.openPercent, 0, 100)) })];
-    }
-
+    case 'garage_door':
+      return [haCall('cover', 'set_cover_position', outId(cmd.id), { position: Math.round(clamp(cmd.openPercent, 0, 100)) })];
     case 'ac': {
-      const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
-      if (cmd.on === false) return [haCall('climate', 'turn_off', entityId)];
+      const id = outId(cmd.id);
+      if (cmd.on === false) return [haCall('climate', 'turn_off', id)];
       const calls: HaServiceCall[] = [];
-      if (cmd.mode !== undefined) {
-        calls.push(haCall('climate', 'set_hvac_mode', entityId, { hvac_mode: mapAcModeToHaHvacMode(cmd.mode) }));
-      } else if (cmd.on === true) {
-        calls.push(haCall('climate', 'turn_on', entityId));
-      }
-      if (cmd.targetTemp !== undefined) {
-        calls.push(haCall('climate', 'set_temperature', entityId, { temperature: clamp(cmd.targetTemp, 16, 30) }));
-      }
+      if (cmd.mode !== undefined) calls.push(haCall('climate', 'set_hvac_mode', id, { hvac_mode: cmd.mode === 'fan' ? 'fan_only' : cmd.mode }));
+      else if (cmd.on === true) calls.push(haCall('climate', 'turn_on', id));
+      if (cmd.targetTemp !== undefined) calls.push(haCall('climate', 'set_temperature', id, { temperature: clamp(cmd.targetTemp, 16, 30) }));
       return calls;
     }
-
-    case 'tv':
-      return [haCall('media_player', cmd.on ? 'turn_on' : 'turn_off', resolveOutboundEntityId(intent, cmd.id, registry))];
-
-    case 'security.lock':
-      return [haCall('lock', cmd.locked ? 'lock' : 'unlock', resolveOutboundEntityId(intent, cmd.id, registry))];
-
-    case 'security.arm': {
-      const entityId = intent.externalEntityId ?? options.alarmEntityId ?? DEFAULT_ALARM_ENTITY_ID;
-      const service =
-        cmd.armMode === 'away_armed'
-          ? 'alarm_arm_away'
-          : cmd.armMode === 'home_armed'
-            ? 'alarm_arm_home'
-            : 'alarm_disarm';
-      return [haCall('alarm_control_panel', service, entityId)];
-    }
-
-    case 'security.camera':
-      return [haCall('camera', cmd.on ? 'turn_on' : 'turn_off', resolveOutboundEntityId(intent, cmd.id, registry))];
-
-    case 'scene': {
-      const sceneEntityId = options.sceneEntityMap?.[cmd.sceneId];
-      return sceneEntityId ? [haCall('scene', 'turn_on', sceneEntityId)] : [];
-    }
-
     case 'floor_heating': {
-      const entityId = resolveOutboundEntityId(intent, cmd.id, registry);
+      const id = outId(cmd.id);
       const calls: HaServiceCall[] = [];
-      if (cmd.on !== undefined) {
-        calls.push(haCall('climate', 'set_hvac_mode', entityId, { hvac_mode: cmd.on ? 'heat' : 'off' }));
-      }
-      if (cmd.targetTemp !== undefined) {
-        calls.push(haCall('climate', 'set_temperature', entityId, { temperature: clamp(cmd.targetTemp, 16, 30) }));
-      }
+      if (cmd.on !== undefined) calls.push(haCall('climate', 'set_hvac_mode', id, { hvac_mode: cmd.on ? 'heat' : 'off' }));
+      if (cmd.targetTemp !== undefined) calls.push(haCall('climate', 'set_temperature', id, { temperature: clamp(cmd.targetTemp, 16, 30) }));
       return calls;
     }
-
+    case 'tv':
+      return [haCall('media_player', cmd.on ? 'turn_on' : 'turn_off', outId(cmd.id))];
+    case 'security.lock':
+      return [haCall('lock', cmd.locked ? 'lock' : 'unlock', outId(cmd.id))];
+    case 'security.camera':
+      return [haCall('camera', cmd.on ? 'turn_on' : 'turn_off', outId(cmd.id))];
     case 'ev_charger':
-      return [haCall('switch', cmd.charging ? 'turn_on' : 'turn_off', resolveOutboundEntityId(intent, cmd.id, registry))];
-
-    case 'vehicle.arrive':
-    case 'vehicle.depart':
-    case 'vehicle.precondition':
-    case 'floor_heating_all':
-    case 'floor_heating_xray':
-    case 'appliance':
-    case 'security.contact':
-    case 'security.presence':
-    case 'security.hazard':
+      return [haCall('switch', cmd.charging ? 'turn_on' : 'turn_off', outId(cmd.id))];
+    case 'security.arm': {
+      const id = intent.externalEntityId ?? options.alarmEntityId ?? DEFAULT_ALARM_ENTITY_ID;
+      const service = cmd.armMode === 'away_armed' ? 'alarm_arm_away' : cmd.armMode === 'home_armed' ? 'alarm_arm_home' : 'alarm_disarm';
+      return [haCall('alarm_control_panel', service, id)];
+    }
+    case 'scene': {
+      const id = options.sceneEntityMap?.[cmd.sceneId];
+      return id ? [haCall('scene', 'turn_on', id)] : [];
+    }
+    default:
       return [];
   }
 }
@@ -759,75 +406,43 @@ interface PendingIntentTracker {
   settled: boolean;
 }
 
-function isHaEntityStatePayload(value: unknown): value is HaEntityState {
-  return (
-    isRecord(value) &&
-    typeof value.entity_id === 'string' &&
-    typeof value.state === 'string'
-  );
-}
+const isHaEntityStatePayload = (v: unknown): v is HaEntityState =>
+  isRec(v) && typeof v.entity_id === 'string' && typeof v.state === 'string';
 
-function extractHaErrorMessage(error: unknown): string {
-  if (isRecord(error) && typeof error.message === 'string' && error.message.length > 0) {
-    return error.message;
-  }
-  return 'Home Assistant service call failed';
-}
+const extractHaErrorMessage = (error: unknown): string =>
+  isRec(error) && typeof error.message === 'string' && error.message.length > 0
+    ? error.message
+    : 'Home Assistant service call failed';
 
-/**
- * Home Assistant WebSocket API (`/api/websocket`) 双向通信传输适配器。
- * 自动处理 token 鉴权、`get_states` 全量同步、`state_changed` 增量订阅、
- * 3D 控制意图转 `call_service` 以及 `eevee:command_ack` 指令回执。
- */
+/** Home Assistant WebSocket API (`/api/websocket`) 双向通信传输适配器 */
 export class HomeAssistantWebSocketTransport implements EeveeTransportAdapter {
   readonly name: string;
-
-  private readonly url: string;
   private readonly accessToken: string;
-  private readonly shouldReconnect: boolean;
-  private readonly initialRetryMs: number;
-  private readonly maxRetryMs: number;
   private readonly maxQueueSize: number;
   private readonly onStatusChange?: (status: HomeAssistantTransportStatus) => void;
   private readonly onError?: (error: string) => void;
-  private readonly webSocketCtor?: new (url: string) => HaMinimalWebSocket;
+  private readonly conn: ReconnectingJsonSocket;
 
   private translatorOptions: HaTranslatorOptions;
   private bindingsRegistry: EntityBindingRegistry;
-
-  private socket: HaMinimalWebSocket | null = null;
   private onInbound: ((rawMessage: unknown) => void) | null = null;
   private status: HomeAssistantTransportStatus = 'closed';
   private authenticated = false;
-  private manuallyDisconnected = false;
   private authRejected = false;
-  private retryAttempt = 0;
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-
   private nextMsgId = 1;
   private getStatesMsgId: number | null = null;
   private subscribeEventsMsgId: number | null = null;
-  private readonly pendingIntents: Array<
-    Extract<EeveeOutboundMessage, { kind: 'twin:device_intent' }>
-  > = [];
+  private readonly pendingIntents: DeviceIntent[] = [];
   private readonly pendingCallMap = new Map<number, PendingIntentTracker>();
 
   constructor(options: HomeAssistantWebSocketTransportOptions) {
-    this.url = options.url;
     this.accessToken = options.accessToken;
     this.name = `ha-ws:${options.url}`;
-    this.shouldReconnect = options.reconnect !== false;
-    this.initialRetryMs = Math.max(0, options.initialRetryMs ?? DEFAULT_WS_INITIAL_RETRY_MS);
-    this.maxRetryMs = Math.max(this.initialRetryMs, options.maxRetryMs ?? DEFAULT_WS_MAX_RETRY_MS);
     this.maxQueueSize = Math.max(0, options.maxQueueSize ?? DEFAULT_WS_MAX_QUEUE_SIZE);
     this.onStatusChange = options.onStatusChange;
     this.onError = options.onError;
-    this.webSocketCtor = options.WebSocketCtor;
-
     this.bindingsRegistry =
-      options.bindings instanceof EntityBindingRegistry
-        ? options.bindings
-        : new EntityBindingRegistry(options.bindings);
+      options.bindings instanceof EntityBindingRegistry ? options.bindings : new EntityBindingRegistry(options.bindings);
     this.translatorOptions = {
       bindings: this.bindingsRegistry,
       sceneEntityMap: options.sceneEntityMap,
@@ -836,20 +451,27 @@ export class HomeAssistantWebSocketTransport implements EeveeTransportAdapter {
       wholeHomeEnergyEntityId: options.wholeHomeEnergyEntityId,
       roomClimateSensors: options.roomClimateSensors,
     };
+
+    this.conn = new ReconnectingJsonSocket(options, {
+      canReconnect: () => !this.authRejected,
+      onBeforeOpen: () => this.resetSessionTracking(),
+      onSocketDropped: () => this.resetSessionTracking(),
+      onConnecting: () => this.setStatus('connecting'),
+      onOpen: () => this.setStatus('authenticating'),
+      onMessage: (parsed) => { if (isRec(parsed)) this.handleHaMessage(parsed); },
+      onReconnecting: () => this.setStatus('reconnecting'),
+      onClosed: () => this.setStatus('closed'),
+    });
   }
 
   getStatus(): HomeAssistantTransportStatus {
     return this.status;
   }
 
-  /** 动态更新实体绑定映射表，使在线重绑定立即生效 */
   updateBindings(bindings: EntityBindingRegistry | Record<string, string>): void {
     if (bindings instanceof EntityBindingRegistry) {
       this.bindingsRegistry = bindings;
-      this.translatorOptions = {
-        ...this.translatorOptions,
-        bindings: this.bindingsRegistry,
-      };
+      this.translatorOptions = { ...this.translatorOptions, bindings };
       return;
     }
     this.bindingsRegistry.setBindings(bindings);
@@ -861,60 +483,11 @@ export class HomeAssistantWebSocketTransport implements EeveeTransportAdapter {
     this.onStatusChange?.(next);
   }
 
-  private clearReconnectTimer(): void {
-    if (this.reconnectTimer !== null) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-  }
-
   private resetSessionTracking(): void {
     this.authenticated = false;
     this.getStatesMsgId = null;
     this.subscribeEventsMsgId = null;
     this.pendingCallMap.clear();
-  }
-
-  private teardownSocket(): void {
-    if (!this.socket) return;
-    const prev = this.socket;
-    this.socket = null;
-    prev.onopen = null;
-    prev.onmessage = null;
-    prev.onclose = null;
-    prev.onerror = null;
-    try {
-      prev.close();
-    } catch {
-      // 忽略已关闭 socket 抛出的异常
-    }
-  }
-
-  private resolveWebSocketCtor(): (new (url: string) => HaMinimalWebSocket) | undefined {
-    if (this.webSocketCtor) return this.webSocketCtor;
-    return typeof WebSocket !== 'undefined' ? WebSocket : undefined;
-  }
-
-  private sendJson(payload: Record<string, unknown>): boolean {
-    if (!this.socket || this.socket.readyState !== WS_READY_STATE_OPEN) {
-      return false;
-    }
-    try {
-      this.socket.send(JSON.stringify(payload));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  private enqueueIntent(
-    intent: Extract<EeveeOutboundMessage, { kind: 'twin:device_intent' }>
-  ): void {
-    if (this.maxQueueSize <= 0) return;
-    while (this.pendingIntents.length >= this.maxQueueSize) {
-      this.pendingIntents.shift();
-    }
-    this.pendingIntents.push(intent);
   }
 
   private emitAck(requestId: string, ok: boolean, error?: string): void {
@@ -928,23 +501,15 @@ export class HomeAssistantWebSocketTransport implements EeveeTransportAdapter {
     this.onInbound?.(ack);
   }
 
-  private dispatchIntentOverSocket(
-    intent: Extract<EeveeOutboundMessage, { kind: 'twin:device_intent' }>
-  ): void {
+  private dispatchIntentOverSocket(intent: DeviceIntent): void {
     const calls = twinIntentToHaServiceCalls(intent, this.translatorOptions);
     if (calls.length === 0) return;
 
-    const tracker: PendingIntentTracker = {
-      requestId: intent.requestId,
-      remaining: calls.length,
-      settled: false,
-    };
-
+    const tracker: PendingIntentTracker = { requestId: intent.requestId, remaining: calls.length, settled: false };
     for (const call of calls) {
       const id = this.nextMsgId++;
       this.pendingCallMap.set(id, tracker);
-
-      const sent = this.sendJson({
+      const sent = this.conn.sendJson({
         id,
         type: 'call_service',
         domain: call.domain,
@@ -952,7 +517,6 @@ export class HomeAssistantWebSocketTransport implements EeveeTransportAdapter {
         ...(call.target ? { target: call.target } : {}),
         ...(call.service_data ? { service_data: call.service_data } : {}),
       });
-
       if (!sent) {
         this.pendingCallMap.delete(id);
         if (!tracker.settled) {
@@ -965,16 +529,9 @@ export class HomeAssistantWebSocketTransport implements EeveeTransportAdapter {
   }
 
   private flushPendingIntents(): void {
-    while (
-      this.pendingIntents.length > 0 &&
-      this.authenticated &&
-      this.socket &&
-      this.socket.readyState === WS_READY_STATE_OPEN
-    ) {
+    while (this.pendingIntents.length > 0 && this.authenticated && this.conn.isOpen) {
       const next = this.pendingIntents.shift();
-      if (next) {
-        this.dispatchIntentOverSocket(next);
-      }
+      if (next) this.dispatchIntentOverSocket(next);
     }
   }
 
@@ -983,244 +540,107 @@ export class HomeAssistantWebSocketTransport implements EeveeTransportAdapter {
 
     if (type === 'auth_required') {
       this.setStatus('authenticating');
-      this.sendJson({ type: 'auth', access_token: this.accessToken });
+      this.conn.sendJson({ type: 'auth', access_token: this.accessToken });
       return;
     }
 
     if (type === 'auth_invalid') {
-      const errMsg =
-        typeof msg.message === 'string' && msg.message.length > 0
-          ? msg.message
-          : 'Home Assistant authentication failed';
+      const errMsg = typeof msg.message === 'string' && msg.message.length > 0 ? msg.message : 'Home Assistant authentication failed';
       this.authRejected = true;
       this.onError?.(errMsg);
       this.resetSessionTracking();
-      this.teardownSocket();
+      this.conn.teardown();
       this.setStatus('closed');
       return;
     }
 
     if (type === 'auth_ok') {
       this.authenticated = true;
-      this.retryAttempt = 0;
+      this.conn.resetBackoff();
       this.setStatus('ready');
-
-      const getStatesId = this.nextMsgId++;
-      this.getStatesMsgId = getStatesId;
-      this.sendJson({ id: getStatesId, type: 'get_states' });
-
-      const subId = this.nextMsgId++;
-      this.subscribeEventsMsgId = subId;
-      this.sendJson({
-        id: subId,
-        type: 'subscribe_events',
-        event_type: 'state_changed',
-      });
-
+      this.getStatesMsgId = this.nextMsgId++;
+      this.conn.sendJson({ id: this.getStatesMsgId, type: 'get_states' });
+      this.subscribeEventsMsgId = this.nextMsgId++;
+      this.conn.sendJson({ id: this.subscribeEventsMsgId, type: 'subscribe_events', event_type: 'state_changed' });
       this.flushPendingIntents();
       return;
     }
 
     if (type === 'result' && typeof msg.id === 'number') {
-      const id = msg.id;
       const success = msg.success === true;
-
-      if (id === this.getStatesMsgId) {
+      if (msg.id === this.getStatesMsgId) {
         this.getStatesMsgId = null;
         if (success && Array.isArray(msg.result)) {
-          const states = msg.result.filter(isHaEntityStatePayload);
-          const inboundMessages = haStatesToTwinMessages(states, this.translatorOptions);
-          for (const inbound of inboundMessages) {
+          for (const inbound of haStatesToTwinMessages(msg.result.filter(isHaEntityStatePayload), this.translatorOptions)) {
             this.onInbound?.(inbound);
           }
-        } else if (!success) {
-          this.onError?.(extractHaErrorMessage(msg.error));
-        }
+        } else if (!success) this.onError?.(extractHaErrorMessage(msg.error));
         return;
       }
-
-      if (id === this.subscribeEventsMsgId) {
+      if (msg.id === this.subscribeEventsMsgId) {
         this.subscribeEventsMsgId = null;
-        if (!success) {
-          this.onError?.(extractHaErrorMessage(msg.error));
-        }
+        if (!success) this.onError?.(extractHaErrorMessage(msg.error));
         return;
       }
 
-      const tracker = this.pendingCallMap.get(id);
+      const tracker = this.pendingCallMap.get(msg.id);
       if (!tracker) return;
-      this.pendingCallMap.delete(id);
-
+      this.pendingCallMap.delete(msg.id);
       if (tracker.settled) return;
-
       if (!success) {
         tracker.settled = true;
         this.emitAck(tracker.requestId, false, extractHaErrorMessage(msg.error));
-        return;
-      }
-
-      tracker.remaining -= 1;
-      if (tracker.remaining <= 0) {
+      } else if (--tracker.remaining <= 0) {
         tracker.settled = true;
         this.emitAck(tracker.requestId, true);
       }
       return;
     }
 
-    if (type === 'event' && isRecord(msg.event)) {
-      const eventType = msg.event.event_type;
-      if (eventType !== undefined && eventType !== 'state_changed') {
-        return;
-      }
-      if (isRecord(msg.event.data) && isHaEntityStatePayload(msg.event.data.new_state)) {
-        const inboundMessages = haStateToTwinMessages(
-          msg.event.data.new_state,
-          this.translatorOptions
-        );
-        for (const inbound of inboundMessages) {
+    if (type === 'event' && isRec(msg.event)) {
+      if (msg.event.event_type !== undefined && msg.event.event_type !== 'state_changed') return;
+      if (isRec(msg.event.data) && isHaEntityStatePayload(msg.event.data.new_state)) {
+        for (const inbound of haStateToTwinMessages(msg.event.data.new_state, this.translatorOptions)) {
           this.onInbound?.(inbound);
         }
       }
     }
   }
 
-  private scheduleReconnect(): void {
-    if (this.manuallyDisconnected || this.authRejected || !this.shouldReconnect) {
-      this.setStatus('closed');
-      return;
-    }
-
-    this.clearReconnectTimer();
-    const delayMs = Math.min(this.maxRetryMs, this.initialRetryMs * 2 ** this.retryAttempt);
-    this.retryAttempt += 1;
-    this.setStatus('reconnecting');
-
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
-      if (!this.manuallyDisconnected && !this.authRejected) {
-        this.openSocket(true);
-      }
-    }, delayMs);
-  }
-
-  private openSocket(isReconnect: boolean): void {
-    if (this.manuallyDisconnected || this.authRejected) return;
-
-    this.clearReconnectTimer();
-    this.resetSessionTracking();
-    this.teardownSocket();
-
-    const Ctor = this.resolveWebSocketCtor();
-    if (!Ctor) {
-      this.setStatus('closed');
-      return;
-    }
-
-    if (!isReconnect) {
-      this.setStatus('connecting');
-    }
-
-    let ws: HaMinimalWebSocket;
-    try {
-      ws = new Ctor(this.url);
-    } catch {
-      this.scheduleReconnect();
-      return;
-    }
-
-    this.socket = ws;
-
-    ws.onopen = () => {
-      if (this.socket !== ws || this.manuallyDisconnected) return;
-      this.setStatus('authenticating');
-    };
-
-    ws.onmessage = (event: { data?: unknown }) => {
-      if (this.socket !== ws || this.manuallyDisconnected) return;
-      if (!event || typeof event.data !== 'string') return;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (!isRecord(parsed)) return;
-      this.handleHaMessage(parsed);
-    };
-
-    ws.onerror = () => {
-      // 断线与退避重连统一在 onclose 中处理
-    };
-
-    ws.onclose = () => {
-      if (this.socket !== ws) return;
-      this.socket = null;
-      ws.onopen = null;
-      ws.onmessage = null;
-      ws.onclose = null;
-      ws.onerror = null;
-      this.resetSessionTracking();
-
-      if (this.manuallyDisconnected || this.authRejected) {
-        this.setStatus('closed');
-        return;
-      }
-      this.scheduleReconnect();
-    };
-
-    if (ws.readyState === WS_READY_STATE_OPEN && this.status === 'connecting') {
-      this.setStatus('authenticating');
-    }
-  }
-
   connect(onInbound: (rawMessage: unknown) => void): void {
-    this.clearReconnectTimer();
     this.resetSessionTracking();
-    this.teardownSocket();
     this.onInbound = onInbound;
-    this.manuallyDisconnected = false;
     this.authRejected = false;
-    this.retryAttempt = 0;
     this.nextMsgId = 1;
-    this.openSocket(false);
+    this.conn.start();
   }
 
   send(message: EeveeOutboundMessage): void {
-    if (this.manuallyDisconnected) return;
-
+    if (this.conn.isStopped) return;
     if (message.kind === 'twin:entities_discovered') {
-      const discoveredBindings: Record<string, string> = {};
+      const discovered: Record<string, string> = {};
       for (const slot of message.entities) {
         if (typeof slot.boundExternalId === 'string' && slot.boundExternalId.length > 0) {
-          discoveredBindings[slot.twinEntityId] = slot.boundExternalId;
+          discovered[slot.twinEntityId] = slot.boundExternalId;
         }
       }
-      if (Object.keys(discoveredBindings).length > 0) {
-        this.updateBindings(discoveredBindings);
-      }
+      if (Object.keys(discovered).length > 0) this.updateBindings(discovered);
       return;
     }
+    if (message.kind !== 'twin:device_intent') return;
 
-    if (message.kind !== 'twin:device_intent') {
-      return;
-    }
-
-    if (this.authenticated && this.socket && this.socket.readyState === WS_READY_STATE_OPEN) {
+    if (this.authenticated && this.conn.isOpen) {
       this.flushPendingIntents();
       this.dispatchIntentOverSocket(message);
       return;
     }
-
-    this.enqueueIntent(message);
+    enqueueBounded(this.pendingIntents, message, this.maxQueueSize);
   }
 
   disconnect(): void {
-    this.manuallyDisconnected = true;
-    this.clearReconnectTimer();
     this.resetSessionTracking();
-    this.teardownSocket();
     this.onInbound = null;
     this.pendingIntents.length = 0;
-    this.setStatus('closed');
+    this.conn.stop();
   }
 }

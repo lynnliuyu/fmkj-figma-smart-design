@@ -31,7 +31,6 @@ export interface VehiclePoolFxBuildHelpers {
   activeGroup: THREE.Group;
   b: ModelLocalBounds;
   bounceTarget?: THREE.Object3D;
-  showcaseContext?: boolean;
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
   trackMat: <T extends THREE.Material>(m: T) => T;
   addMesh: (

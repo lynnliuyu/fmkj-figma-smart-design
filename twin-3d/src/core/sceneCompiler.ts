@@ -10,7 +10,7 @@ import {
   type GlbAssetMapping,
   type GlbLoadingProgressSnapshot,
 } from './glbAdapter';
-import { mm, type EmbeddedStripZone } from './geometryUtils';
+import { disposeObjectGeometries, mm, type EmbeddedStripZone } from './geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
 import { enhanceGarageDoubleBayItems } from './garageAutoBay';
 import { disposePoolWaterRigs, updatePoolWaterRigs } from './poolWaterBuilder';
@@ -1167,11 +1167,28 @@ export function buildThreeFloorPlan(
       group.visible = visible;
     }
 
-    root.traverse((obj) => {
-      if (obj.userData?.isEdgeLine) {
-        obj.visible = layerState.edges;
-      }
-    });
+    if (lastAppliedEdges !== layerState.edges) {
+      lastAppliedEdges = layerState.edges;
+      root.traverse((obj) => {
+        if (obj.userData?.isEdgeLine) {
+          obj.visible = layerState.edges;
+        }
+      });
+    }
+  };
+
+  let lastAppliedEdges: boolean | null = null;
+  let hasAppliedCutaway = false;
+  const doorwayBoxScratch = new THREE.Box3();
+  const disposeOwnedResources = (obj: THREE.Object3D) => {
+    const owned = obj.userData?.ownedMaterials as THREE.Material[] | undefined;
+    if (owned) for (const m of owned) m.dispose();
+    const ownedTex = obj.userData?.ownedTextures as THREE.Texture[] | undefined;
+    if (ownedTex) for (const t of ownedTex) t.dispose();
+    const shadowProxy = obj.userData?.shadowProxyMesh as THREE.Mesh | undefined;
+    if (shadowProxy?.geometry) shadowProxy.geometry.dispose();
+    const statusRing = obj.userData?.statusRingMesh as THREE.Mesh | undefined;
+    if (statusRing?.geometry) statusRing.geometry.dispose();
   };
 
   // 预分配每帧复用缓存与状态签名，避免 syncFixtureLights / syncEmbeddedLightStrips 热循环重复计算与 GC
@@ -1339,8 +1356,7 @@ export function buildThreeFloorPlan(
           .then((glbGroup) => {
             completedCount += 1;
             if (sceneDisposed) {
-              const glbOwned = glbGroup.userData.ownedMaterials as THREE.Material[] | undefined;
-              if (glbOwned) for (const m of glbOwned) m.dispose();
+              disposeOwnedResources(glbGroup);
               return;
             }
             // 仅在显式 white_sculpture 模式下套用白模品类主题；luxury_dark / preserve 保留源多材质或暗夜轻奢语义槽
@@ -1358,11 +1374,9 @@ export function buildThreeFloorPlan(
             }
             const wasBatched = settledBatchActive;
             clearSettledBatch();
-            // 释放被热替换掉的程序化占位体自有克隆材质（如 car_sedan / ev_charger_wallbox）
-            const oldOwned = task.proceduralModel.userData?.ownedMaterials as THREE.Material[] | undefined;
-            if (oldOwned) {
-              for (const m of oldOwned) m.dispose();
-            }
+            // 释放被热替换掉的程序化占位体自有克隆材质、纹理与几何体（零几何体泄漏）
+            disposeOwnedResources(task.proceduralModel);
+            disposeObjectGeometries(task.proceduralModel);
             task.holder.remove(task.proceduralModel);
             task.holder.add(glbGroup);
             // 保留宿主 userData（interactiveDevice / itemId / assetId），确保 #387 三态悬停/点击/运行特效零失效
@@ -1399,8 +1413,16 @@ export function buildThreeFloorPlan(
     architecturalPolish,
     itemGroups,
     syncCutawayWallAttachments(cutWallIds, cutHeightMm) {
+      if (hasAppliedCutaway && lastCutHeight === cutHeightMm && lastCutWalls.size === cutWallIds.size) {
+        let same = true;
+        for (const id of cutWallIds) {
+          if (!lastCutWalls.has(id)) { same = false; break; }
+        }
+        if (same) return;
+      }
+      hasAppliedCutaway = true;
       clearSettledBatch();
-      lastCutWalls = cutWallIds;
+      lastCutWalls = new Set(cutWallIds);
       lastCutHeight = cutHeightMm;
       applyVisibility();
     },
@@ -1569,7 +1591,7 @@ export function buildThreeFloorPlan(
         const nearestDoor = findNearestGarageDoorPivot(entry.resolved.xMm, entry.resolved.yMm);
         let inDoorway = false;
         if (nearestDoor) {
-          const doorwayBox = computeGarageDoorClearanceVolumeBox3(nearestDoor.pivot, 0.02);
+          const doorwayBox = computeGarageDoorClearanceVolumeBox3(nearestDoor.pivot, 0.02, doorwayBoxScratch);
           inDoorway = computeCarBodyWorldBox(entry.group).intersectsBox(doorwayBox);
         }
         const prog =
@@ -1816,7 +1838,7 @@ export function buildThreeFloorPlan(
         // 更新该车的实时 3D 门洞净空体积占用与到位状态（严格基于 carWorldBox ∩ doorwayVolumeBox）
         let inDoorway = false;
         if (nearestDoor) {
-          const doorwayBox = computeGarageDoorClearanceVolumeBox3(nearestDoor.pivot, 0.02);
+          const doorwayBox = computeGarageDoorClearanceVolumeBox3(nearestDoor.pivot, 0.02, doorwayBoxScratch);
           inDoorway = computeCarBodyWorldBox(holder).intersectsBox(doorwayBox);
         }
         holder.userData.inDoorwayVolume = inDoorway;
@@ -1929,14 +1951,7 @@ export function buildThreeFloorPlan(
       embeddedHardwareMats.showcaseFrame.dispose();
       for (const { group } of itemGroups.values()) {
         for (const child of group.children) {
-          const owned = child.userData?.ownedMaterials as THREE.Material[] | undefined;
-          if (owned) {
-            for (const m of owned) m.dispose();
-          }
-          const shadowProxy = child.userData?.shadowProxyMesh as THREE.Mesh | undefined;
-          if (shadowProxy?.geometry) {
-            shadowProxy.geometry.dispose();
-          }
+          disposeOwnedResources(child);
         }
       }
       for (const list of itemOverrideMaterials.values()) {

@@ -805,6 +805,7 @@ export function createWeatherSystem(compiled: CompiledFloorPlan): WeatherSystemC
     trackedGeos.length = 0;
     trackedMats.length = 0;
     trackedTexs.length = 0;
+    root.clear();
   };
 
   return {

@@ -1,225 +1,206 @@
-import { z } from 'zod';
 import { DEFAULT_RESIDENTIAL_STANDARDS, STANDARD_LABELS } from './standards';
 import type { AssetDefinition, FloorPlanSpec, ZonePresetDefinition } from './types';
+import {
+  createSchema,
+  vArr,
+  vBool,
+  vEnum,
+  vLit,
+  vNum,
+  vObj,
+  vOpt,
+  vPrim,
+  vRec,
+  vStr,
+  vUnion,
+  vVec2,
+} from './validate';
 
-const vec2Schema = z.tuple([z.number().finite(), z.number().finite()]);
+const str1 = vStr(true);
+const strOpt = vOpt(vStr());
+const fin = vNum();
+const finOpt = vOpt(fin);
+const pos = vNum({ positive: true });
+const posOpt = vOpt(pos);
+const nonNeg = vNum({ min: 0 });
+const nonNegOpt = vOpt(nonNeg);
 
-const wallSchema = z.object({
-  id: z.string().min(1),
-  start: vec2Schema,
-  end: vec2Schema,
-  type: z.enum(['exterior', 'interior', 'partition', 'half']).optional(),
-  thickness: z.number().positive().optional(),
-  height: z.number().positive().optional(),
-  cutawayPriority: z.enum(['auto', 'always_cut', 'never_cut']).optional(),
+const wallV = vObj({
+  id: str1,
+  start: vVec2,
+  end: vVec2,
+  type: vOpt(vEnum(['exterior', 'interior', 'partition', 'half'])),
+  thickness: posOpt,
+  height: posOpt,
+  cutawayPriority: vOpt(vEnum(['auto', 'always_cut', 'never_cut'])),
 });
 
-const openingSchema = z.object({
-  id: z.string().min(1),
-  wallId: z.string().min(1),
-  type: z.enum([
-    'entry_door',
-    'interior_door',
-    'sliding_door',
-    'garage_door',
-    'archway',
-    'standard_window',
-    'bay_window',
-    'floor_window',
+const openingV = vObj({
+  id: str1,
+  wallId: str1,
+  type: vEnum(['entry_door', 'interior_door', 'sliding_door', 'garage_door', 'archway', 'standard_window', 'bay_window', 'floor_window']),
+  offsetAlongWall: fin,
+  width: posOpt,
+  height: posOpt,
+  sillHeight: nonNegOpt,
+  swingSide: vOpt(vEnum(['left', 'right'])),
+  hingeAt: vOpt(vEnum(['start', 'end'])),
+  openAngleDeg: vOpt(vNum({ min: 0, max: 160 })),
+});
+
+const roomV = vObj({
+  id: str1,
+  name: str1,
+  type: vEnum([
+    'living', 'dining', 'living_dining', 'bedroom', 'master_bedroom', 'study',
+    'kitchen', 'bathroom', 'entry', 'balcony', 'hallway', 'garage', 'terrace',
+    'porch', 'laundry', 'utility', 'closet', 'pool',
   ]),
-  offsetAlongWall: z.number().finite(),
-  width: z.number().positive().optional(),
-  height: z.number().positive().optional(),
-  sillHeight: z.number().min(0).optional(),
-  swingSide: z.enum(['left', 'right']).optional(),
-  hingeAt: z.enum(['start', 'end']).optional(),
-  openAngleDeg: z.number().min(0).max(160).optional(),
+  polygon: vArr(vVec2, 3),
+  ceilingHeight: posOpt,
+  floorElevationMm: nonNegOpt,
+  isWetArea: vOpt(vBool),
 });
 
-const roomSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  type: z.enum([
-    'living',
-    'dining',
-    'living_dining',
-    'bedroom',
-    'master_bedroom',
-    'study',
-    'kitchen',
-    'bathroom',
-    'entry',
-    'balcony',
-    'hallway',
-    'garage',
-    'terrace',
-    'porch',
-    'laundry',
-    'utility',
-    'closet',
-    'pool',
-  ]),
-  polygon: z.array(vec2Schema).min(3),
-  ceilingHeight: z.number().positive().optional(),
-  floorElevationMm: z.number().min(0).optional(),
-  isWetArea: z.boolean().optional(),
-});
-
-const placementSchema = z.discriminatedUnion('mode', [
-  z.object({
-    mode: z.literal('wall_attach'),
-    wallId: z.string().min(1),
-    side: z.enum(['left', 'right']).optional(),
-    roomId: z.string().optional(),
-    anchor: z
-      .enum(['start', 'end', 'center', 'opening_latch', 'opening_hinge', 'opening_center'])
-      .optional(),
-    openingId: z.string().optional(),
-    offsetAlongWall: z.number().finite().optional(),
-    wallGap: z.number().finite().optional(),
-    elevation: z.number().finite().optional(),
-    extraRotationDeg: z.number().finite().optional(),
+const placementV = vUnion('mode', {
+  wall_attach: vObj({
+    mode: vLit('wall_attach'),
+    wallId: str1,
+    side: vOpt(vEnum(['left', 'right'])),
+    roomId: strOpt,
+    anchor: vOpt(vEnum(['start', 'end', 'center', 'opening_latch', 'opening_hinge', 'opening_center'])),
+    openingId: strOpt,
+    offsetAlongWall: finOpt,
+    wallGap: finOpt,
+    elevation: finOpt,
+    extraRotationDeg: finOpt,
   }),
-  z.object({
-    mode: z.literal('corner_attach'),
-    wallAId: z.string().min(1),
-    wallBId: z.string().min(1),
-    primaryWall: z.enum(['A', 'B']).optional(),
-    roomId: z.string().optional(),
-    offsetAlongPrimary: z.number().finite().optional(),
-    offsetFromSecondary: z.number().finite().optional(),
-    elevation: z.number().finite().optional(),
+  corner_attach: vObj({
+    mode: vLit('corner_attach'),
+    wallAId: str1,
+    wallBId: str1,
+    primaryWall: vOpt(vEnum(['A', 'B'])),
+    roomId: strOpt,
+    offsetAlongPrimary: finOpt,
+    offsetFromSecondary: finOpt,
+    elevation: finOpt,
   }),
-  z.object({
-    mode: z.literal('relative_to'),
-    targetItemId: z.string().min(1),
-    relation: z.enum(['front', 'back', 'left', 'right', 'above', 'on_top', 'center_above']),
-    gap: z.number().finite().optional(),
-    lateralOffset: z.number().finite().optional(),
-    rotationOffsetDeg: z.number().finite().optional(),
-    elevation: z.number().finite().optional(),
+  relative_to: vObj({
+    mode: vLit('relative_to'),
+    targetItemId: str1,
+    relation: vEnum(['front', 'back', 'left', 'right', 'above', 'on_top', 'center_above']),
+    gap: finOpt,
+    lateralOffset: finOpt,
+    rotationOffsetDeg: finOpt,
+    elevation: finOpt,
   }),
-  z.object({
-    mode: z.literal('world'),
-    position: vec2Schema,
-    rotationDeg: z.number().finite().optional(),
-    elevation: z.number().finite().optional(),
+  world: vObj({
+    mode: vLit('world'),
+    position: vVec2,
+    rotationDeg: finOpt,
+    elevation: finOpt,
   }),
-]);
-
-const itemSchema = z.object({
-  id: z.string().min(1),
-  assetId: z.string().min(1),
-  label: z.string().optional(),
-  roomId: z.string().optional(),
-  placement: placementSchema,
-  size: z
-    .object({
-      width: z.number().positive().optional(),
-      depth: z.number().positive().optional(),
-      height: z.number().positive().optional(),
-    })
-    .optional(),
-  params: z.record(z.union([z.number(), z.string(), z.boolean()])).optional(),
-  sourceZoneId: z.string().optional(),
 });
 
-const zoneSchema = z.object({
-  id: z.string().min(1),
-  presetId: z.string().min(1),
-  roomId: z.string().min(1),
-  primaryWallId: z.string().min(1),
-  secondaryWallId: z.string().optional(),
-  oppositeWallId: z.string().optional(),
-  offsetAlongWall: z.number().finite().optional(),
-  mirror: z.boolean().optional(),
-  options: z.record(z.union([z.number(), z.string(), z.boolean()])).optional(),
+const itemV = vObj({
+  id: str1,
+  assetId: str1,
+  label: strOpt,
+  roomId: strOpt,
+  placement: placementV,
+  size: vOpt(vObj({ width: posOpt, depth: posOpt, height: posOpt })),
+  params: vOpt(vRec(vPrim)),
+  sourceZoneId: strOpt,
 });
 
-const backdrop2dSchema = z.object({
-  imageUrl: z.string().min(1),
-  sourceWidth: z.number().positive(),
-  sourceHeight: z.number().positive(),
-  cropPx: z
-    .object({
-      left: z.number().min(0),
-      top: z.number().min(0),
-      right: z.number().positive(),
-      bottom: z.number().positive(),
-    })
-    .optional(),
-  wallBoundsPx: z
-    .object({
-      west: z.number().finite(),
-      east: z.number().finite(),
-      north: z.number().finite(),
-      south: z.number().finite(),
-    })
-    .optional(),
-  wallBoundsMm: z
-    .object({
-      minX: z.number().finite(),
-      maxX: z.number().finite(),
-      minY: z.number().finite(),
-      maxY: z.number().finite(),
-    })
-    .optional(),
+const zoneV = vObj({
+  id: str1,
+  presetId: str1,
+  roomId: str1,
+  primaryWallId: str1,
+  secondaryWallId: strOpt,
+  oppositeWallId: strOpt,
+  offsetAlongWall: finOpt,
+  mirror: vOpt(vBool),
+  options: vOpt(vRec(vPrim)),
 });
 
-export const floorPlanSchema = z.object({
-  meta: z.object({
-    id: z.string().min(1),
-    name: z.string().min(1),
-    description: z.string().optional(),
-    unit: z.literal('mm'),
-    lightingDesignMode: z.enum(['main_light', 'no_main_light']).optional(),
-    acDesignMode: z.enum(['central', 'wall_split']).optional(),
-    backdrop2d: backdrop2dSchema.optional(),
-    standards: z
-      .object({
-        architecture: z.record(z.number()).optional(),
-        mep: z.record(z.number()).optional(),
-        ergonomics: z.record(z.number()).optional(),
-      })
-      .optional(),
+const backdrop2dV = vObj({
+  imageUrl: str1,
+  sourceWidth: pos,
+  sourceHeight: pos,
+  cropPx: vOpt(vObj({ left: nonNeg, top: nonNeg, right: pos, bottom: pos })),
+  wallBoundsPx: vOpt(vObj({ west: fin, east: fin, north: fin, south: fin })),
+  wallBoundsMm: vOpt(vObj({ minX: fin, maxX: fin, minY: fin, maxY: fin })),
+});
+
+const standardsV = vObj({
+  architecture: vOpt(vRec(vNum({ finite: false }))),
+  mep: vOpt(vRec(vNum({ finite: false }))),
+  ergonomics: vOpt(vRec(vNum({ finite: false }))),
+});
+
+const wallsV = vArr(wallV, 1);
+const openingsV = vArr(openingV);
+const roomsV = vArr(roomV);
+const zonesOptV = vOpt(vArr(zoneV));
+const itemsV = vArr(itemV);
+
+export const floorPlanFieldValidators = {
+  backdrop2dOpt: vOpt(backdrop2dV),
+  standardsOpt: vOpt(standardsV),
+  walls: wallsV,
+  openings: openingsV,
+  rooms: roomsV,
+  zonesOpt: zonesOptV,
+  items: itemsV,
+};
+
+export const floorPlanSchema = createSchema<FloorPlanSpec>(
+  vObj({
+    meta: vObj({
+      id: str1,
+      name: str1,
+      description: strOpt,
+      unit: vLit('mm'),
+      lightingDesignMode: vOpt(vEnum(['main_light', 'no_main_light'])),
+      acDesignMode: vOpt(vEnum(['central', 'wall_split'])),
+      backdrop2d: vOpt(backdrop2dV),
+      standards: vOpt(standardsV),
+    }),
+    walls: wallsV,
+    openings: openingsV,
+    rooms: roomsV,
+    zones: zonesOptV,
+    items: itemsV,
   }),
-  walls: z.array(wallSchema).min(1),
-  openings: z.array(openingSchema),
-  rooms: z.array(roomSchema),
-  zones: z.array(zoneSchema).optional(),
-  items: z.array(itemSchema),
-});
+);
 
 /** 校验并解析 JSON 字符串为 FloorPlanSpec */
 export function parseFloorPlanJson(
-  rawJson: string
+  rawJson: string,
 ): { ok: true; data: FloorPlanSpec } | { ok: false; error: string } {
   try {
-    const parsed = JSON.parse(rawJson);
-    const result = floorPlanSchema.safeParse(parsed);
+    const result = floorPlanSchema.safeParse(JSON.parse(rawJson));
     if (!result.success) {
-      const issues = result.error.issues
-        .slice(0, 6)
-        .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
-        .join('\n');
-      return { ok: false, error: issues };
+      return {
+        ok: false,
+        error: result.error.issues
+          .slice(0, 6)
+          .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
+          .join('\n'),
+      };
     }
-    return { ok: true, data: result.data as FloorPlanSpec };
+    return { ok: true, data: result.data };
   } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : 'JSON 解析失败',
-    };
+    return { ok: false, error: err instanceof Error ? err.message : 'JSON 解析失败' };
   }
 }
 
-/**
- * 导出面向下游识图 AI 的极简资产与标准字典（最小化 Prompt Token）
- * 识图 AI 只需要读这份字典，即可输出符合协议的 FloorPlanSpec JSON
- */
+/** 导出面向下游识图 AI 的极简资产与标准字典（最小化 Prompt Token） */
 export function buildCompactAiManifest(
   assets: AssetDefinition[],
-  presets: ZonePresetDefinition[]
+  presets: ZonePresetDefinition[],
 ) {
   return {
     protocolVersion: '1.0',

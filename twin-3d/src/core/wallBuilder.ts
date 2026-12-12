@@ -881,12 +881,8 @@ export interface GarageDoorKinematics {
   openingCenterMm: [number, number];
   trackBaseZM: number;
   doorClearHeightM: number;
-  curveRadiusM: number;
   sectionHeightM: number;
   panelVisualHeightM: number;
-  panelHalfDepthM: number;
-  inwardPanelPlaneOffsetM: number;
-  outwardWallFaceOffsetM: number;
   doorwayClearWidthM: number;
   doorwayClearHeightM: number;
   doorwayVolumeInwardM: number;
@@ -896,10 +892,14 @@ export interface GarageDoorKinematics {
 }
 
 /** 计算车库门洞完整 3D 净空占用体积（世界坐标系 Box3） */
-export function computeGarageDoorClearanceVolumeBox3(pivot: THREE.Object3D, marginM = 0.02): THREE.Box3 {
+export function computeGarageDoorClearanceVolumeBox3(
+  pivot: THREE.Object3D,
+  marginM = 0.02,
+  out?: THREE.Box3
+): THREE.Box3 {
   pivot.updateMatrixWorld(true);
   const kin = pivot.userData.garageKinematics as GarageDoorKinematics | undefined;
-  const box = new THREE.Box3();
+  const box = out ? out.makeEmpty() : new THREE.Box3();
   if (!kin) return box;
 
   const halfW = kin.doorwayClearWidthM * 0.5 + marginM;
@@ -927,16 +927,10 @@ export function computeGarageDoorBottomEdgeYM(kin: GarageDoorKinematics, rawFrac
 /** 按车库门真实运动学几何反解车辆安全通过所需的最小门开度阈值（0..1） */
 export function computeGarageDoorClearanceFraction(kin: GarageDoorKinematics, vehicleTopYM: number, safetyMarginM = 0.08): number {
   const reqY = vehicleTopYM + Math.max(0.01, safetyMarginM);
-  if (computeGarageDoorBottomEdgeYM(kin, 0) >= reqY) return 0;
+  const bottom0 = computeGarageDoorBottomEdgeYM(kin, 0);
+  if (bottom0 >= reqY) return 0;
   if (computeGarageDoorBottomEdgeYM(kin, 1) <= reqY) return 1;
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0; i < 24; i++) {
-    const mid = (lo + hi) * 0.5;
-    if (computeGarageDoorBottomEdgeYM(kin, mid) >= reqY) hi = mid;
-    else lo = mid;
-  }
-  return hi;
+  return kin.travelM > 1e-6 ? Math.max(0, Math.min(1, (reqY - bottom0) / kin.travelM)) : 1;
 }
 
 /** 现代暗装门头收卷盒电动卷帘车库门运动学 */
@@ -1064,10 +1058,8 @@ function buildGarageDoorFixture(opts: {
     const structuralHalfMm = Math.max(wallThickness, structuralWallThickness) * 0.5;
     const kinematics: GarageDoorKinematics = {
       inwardSign, inwardNormal2D: orientation.inwardNormal2D, openingCenterMm: orientation.openingCenterMm,
-      trackBaseZM: mm(trackBaseZMm), doorClearHeightM: mm(doorClearHMm), curveRadiusM: mm(110),
-      sectionHeightM: mm(sectionPitchMm), panelVisualHeightM: mm(panelVisualH), panelHalfDepthM: mm(panelMaxHalfDMm),
-      inwardPanelPlaneOffsetM: mm(trackBaseZMm * inwardSign + panelMaxHalfDMm),
-      outwardWallFaceOffsetM: mm(-zCenterMm * inwardSign + casingD / 2),
+      trackBaseZM: mm(trackBaseZMm), doorClearHeightM: mm(doorClearHMm),
+      sectionHeightM: mm(sectionPitchMm), panelVisualHeightM: mm(panelVisualH),
       doorwayClearWidthM: mm(w), doorwayClearHeightM: mm(h),
       doorwayVolumeInwardM: mm(Math.max(structuralHalfMm, zCenterMm * inwardSign + casingD / 2, trackBaseZMm * inwardSign + panelMaxHalfDMm)),
       doorwayVolumeOutwardM: mm(Math.max(structuralHalfMm, -zCenterMm * inwardSign + casingD / 2, -trackBaseZMm * inwardSign + panelMaxHalfDMm)),

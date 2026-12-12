@@ -2,10 +2,8 @@ import * as THREE from 'three';
 import type { Vec2Mm } from '../core/types';
 import { isPointInPolygon2D } from '../smart/roomContourClamp';
 import type { prepareWallBoxes } from '../smart/visibilityGeometry';
-import { createPoweredFxLifecycleTracker } from './poweredEffectsLifecycle';
+import { createPoweredFxLifecycleTracker, FX_STOPPING_DURATION_SEC } from './poweredEffectsLifecycle';
 import { createHoloHudRingShaderMaterial, OPTICAL_PALETTES } from './poweredFxShaders';
-
-export const CLIMATE_STOP_SEC = 0.35;
 
 interface Resources {
   trackGeo: <T extends THREE.BufferGeometry>(geo: T) => T;
@@ -18,13 +16,13 @@ export interface AirflowRoom {
   walls: ReturnType<typeof prepareWallBoxes>;
 }
 
-export interface ClimateFx {
+interface ClimateFx {
   update: (elapsed: number, mode: string, power: number, dt: number, pm25?: number) => void;
 }
 
 /** Smart rigs share the asset lab's reversible power envelope, including a cold first frame. */
 export function climateController(group: THREE.Group, fx: ClimateFx) {
-  const lifecycle = createPoweredFxLifecycleTracker(CLIMATE_STOP_SEC);
+  const lifecycle = createPoweredFxLifecycleTracker(FX_STOPPING_DURATION_SEC);
   group.visible = false;
   return (on: boolean, mode: string, dt: number, elapsed: number, snap: boolean, pm25?: number) => {
     lifecycle.setActive(on, snap);

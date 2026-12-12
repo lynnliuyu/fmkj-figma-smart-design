@@ -59,7 +59,6 @@ export function createModelSpecialsFxSubsystem(opts: {
   roomMap: ReadonlyMap<string, RoomSpec>;
   heroMode: boolean;
   radialGlowTex: THREE.Texture | null;
-  verticalWispTex: THREE.Texture | null;
 }): ModelSpecialsFxSubsystem {
   const { compiled, roomMap, heroMode, radialGlowTex } = opts;
   const standards = compiled.standards;
@@ -164,6 +163,7 @@ export function createModelSpecialsFxSubsystem(opts: {
         lifecycle.setActive(Boolean(appliance?.on), first);
         const { powerLevel } = lifecycle.step(dt);
         g.visible = powerLevel > 0;
+        if (powerLevel <= 0) return;
         const isNight = theme === 'night',
           isDark = isNight || theme === 'sunset';
         const boost = appliance?.mode === 'boost';
