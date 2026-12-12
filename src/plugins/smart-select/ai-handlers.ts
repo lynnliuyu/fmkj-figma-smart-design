@@ -1,7 +1,7 @@
 import { getCatalog } from '@/lib/cached-data'
 import { deviceTypeOf, isDeviceType } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
-import { parseDefaults } from '@/lib/point-map-items'
+import { mergeAutoSelectedDefaults, parseDefaults } from '@/lib/point-map-items'
 import { analyzeScene, type StoredScene } from '@/lib/point-scene'
 import { refreshContextProject, type AiToolHandler } from '@/plugins/ai-copilot/tools/context'
 import { autoSelectProducts, isSelectionTier } from './auto-select'
@@ -27,25 +27,29 @@ export const smartSelectHandlers: Record<string, AiToolHandler> = {
     const types = [...new Set(points.map((p) => p.deviceType))].filter(
       (t) => isDeviceType(t) && t !== 'other',
     )
-    const { chosen, missing } = autoSelectProducts(await getCatalog(), types, {
+    const catalog = await getCatalog()
+    const byId = new Map(catalog.map((p) => [p.id, p]))
+    const { chosen, missing } = autoSelectProducts(catalog, types, {
       platform: project.platform,
       tier,
     })
     let applied = false
-    if (shouldApply && project.status !== 'archived' && chosen.length > 0) {
+    if (shouldApply && project.status !== 'archived') {
       const defaults = parseDefaults(project.defaultProducts)
-      for (const r of chosen) defaults[r.deviceType] = r.product.id
-      await payload.update({
-        collection: 'projects',
-        id: ctx.projectId,
-        data: { defaultProducts: defaults },
-        user: ctx.user,
-        overrideAccess: false,
-        depth: 0,
-      })
-      applied = true
-      ctx.mutated = true
-      await refreshContextProject(ctx, ctx.projectId)
+      const { persisted, cleared } = mergeAutoSelectedDefaults(defaults, byId, chosen, missing)
+      if (chosen.length > 0 || cleared.length > 0) {
+        await payload.update({
+          collection: 'projects',
+          id: ctx.projectId,
+          data: { defaultProducts: persisted },
+          user: ctx.user,
+          overrideAccess: false,
+          depth: 0,
+        })
+        applied = true
+        ctx.mutated = true
+        await refreshContextProject(ctx, ctx.projectId)
+      }
     }
     return {
       result: {

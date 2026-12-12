@@ -3,7 +3,7 @@ import { getCatalog } from '@/lib/cached-data'
 import { deviceTypeOf, isDeviceType } from '@/lib/device-types'
 import { fail, mpRoute, ok, readJson } from '@/lib/mp/http'
 import { getPayloadClient } from '@/lib/payload'
-import { parseDefaults } from '@/lib/point-map-items'
+import { mergeAutoSelectedDefaults, parseDefaults } from '@/lib/point-map-items'
 import { analyzeScene, type StoredScene } from '@/lib/point-scene'
 import { autoSelectProducts, isSelectionTier } from '@/plugins/smart-select/auto-select'
 import { getPluginFlags } from '@/plugins/state'
@@ -32,21 +32,25 @@ export const POST = mpRoute<{ id: string }>(async ({ request, user, params }) =>
     (t) => isDeviceType(t) && t !== 'other',
   )
   if (!types.length) return fail(400, '点位图里还没有点位')
-  const { chosen, missing } = autoSelectProducts(await getCatalog(), types, {
+  const catalog = await getCatalog()
+  const byId = new Map(catalog.map((p) => [p.id, p]))
+  const { chosen, missing } = autoSelectProducts(catalog, types, {
     platform: project.platform,
     tier,
   })
   const defaults = parseDefaults(project.defaultProducts)
-  for (const r of chosen) defaults[r.deviceType] = r.product.id
-  await payload.update({
-    collection: 'projects',
-    id: params.id,
-    data: { defaultProducts: defaults },
-    user,
-    overrideAccess: false,
-    depth: 0,
-    select: { updatedAt: true },
-  })
+  const { persisted, cleared } = mergeAutoSelectedDefaults(defaults, byId, chosen, missing)
+  if (chosen.length > 0 || cleared.length > 0) {
+    await payload.update({
+      collection: 'projects',
+      id: params.id,
+      data: { defaultProducts: persisted },
+      user,
+      overrideAccess: false,
+      depth: 0,
+      select: { updatedAt: true },
+    })
+  }
   return ok({
     applied: chosen.length,
     picks: chosen.map((r) => ({

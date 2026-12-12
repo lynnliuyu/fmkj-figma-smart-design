@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   fillDefaultProducts,
+  isValidAutoDefaultProduct,
+  mergeAutoSelectedDefaults,
   resolvePoint,
   summarizePoints,
   type ResolvableProduct,
@@ -408,5 +410,92 @@ describe('SKU 自动选型防错配：拦截灯带纯配件与吸顶灯风扇灯
     )
     expect(missing).toEqual([])
     expect(chosen[0]?.product.id).toBe('prod-strip-pending-price')
+  })
+
+  it('历史项目已保存的失效默认型号（灯带→一体电源、吸顶灯→循环扇灯、吊灯→全屋套装）在 fillDefaultProducts / resolvePoint / mergeAutoSelectedDefaults 中绝不沿用 (#492 r2)', () => {
+    const downlight: SelectableProduct = {
+      id: 'prod-downlight-real',
+      name: '真智能筒灯 7W',
+      price: 159,
+      status: 'active',
+      deviceType: 'downlight',
+      platforms: ['米家'],
+      brand: { name: '易来/yeelight' },
+      image: { url: '/media/dl.png' },
+    }
+    const catalog = [
+      downlight,
+      SINGLE_CEILING,
+      FAN_CEILING_LIGHT,
+      LINEAR_POWER_SUPPLY,
+      BUNDLE_3BED_2LIVING,
+    ]
+    const legacyDefaults = {
+      downlight: downlight.id,
+      'ceiling-light': FAN_CEILING_LIGHT.id,
+      'light-strip': LINEAR_POWER_SUPPLY.id,
+      'pendant-light': BUNDLE_3BED_2LIVING.id,
+    }
+
+    // 1. fillDefaultProducts：自动剔除失效旧默认值，普通吸顶灯换为真吸顶灯，无灯带本体时留空待选型
+    const filled = fillDefaultProducts(legacyDefaults, catalog, '米家', 'standard')
+    expect(filled.downlight).toBe(downlight.id)
+    expect(filled['ceiling-light']).toBe(SINGLE_CEILING.id)
+    expect(filled['light-strip']).toBeUndefined()
+    expect(filled['pendant-light']).toBeUndefined()
+
+    // 2. 直接把未经清洗的 legacyDefaults 传入 resolvePoint / summarizePoints：依然拦截并回落合规型号或待选型
+    const byId = new Map<string, ResolvableProduct>(
+      catalog.map((p) => [
+        p.id,
+        {
+          id: p.id,
+          deviceType: p.deviceType,
+          name: p.name,
+          status: p.status,
+          price: p.price,
+          image: p.image,
+        },
+      ]),
+    )
+    expect(isValidAutoDefaultProduct(byId.get(FAN_CEILING_LIGHT.id), 'ceiling-light')).toBe(false)
+    expect(isValidAutoDefaultProduct(byId.get(LINEAR_POWER_SUPPLY.id), 'light-strip')).toBe(false)
+    expect(isValidAutoDefaultProduct(byId.get(SINGLE_CEILING.id), 'ceiling-light')).toBe(true)
+
+    expect(resolvePoint({ deviceType: 'light-strip' }, byId, legacyDefaults)).toEqual({
+      deviceType: 'light-strip',
+      productId: null,
+      source: 'pending',
+    })
+    expect(resolvePoint({ deviceType: 'ceiling-light' }, byId, legacyDefaults)).toEqual({
+      deviceType: 'ceiling-light',
+      productId: SINGLE_CEILING.id,
+      source: 'default',
+    })
+
+    const summary = summarizePoints(
+      [{ deviceType: 'downlight' }, { deviceType: 'ceiling-light' }, { deviceType: 'light-strip' }],
+      byId,
+      legacyDefaults,
+    )
+    const totalPrice = [...summary.products.entries()].reduce(
+      (sum, [pid, row]) => sum + (byId.get(pid)?.price ?? 0) * row.count,
+      0,
+    )
+    expect(totalPrice).toBe(159 + 399)
+    expect(summary.pending.get('light-strip')).toBe(1)
+    expect(summary.pendingTotal).toBe(1)
+
+    // 3. mergeAutoSelectedDefaults：把落入 missing 的历史失效默认项显式置 null 以便持久化清理
+    const merged = mergeAutoSelectedDefaults(
+      legacyDefaults,
+      byId,
+      [{ deviceType: 'ceiling-light', product: SINGLE_CEILING }],
+      ['light-strip'],
+    )
+    expect(merged.defaults['ceiling-light']).toBe(SINGLE_CEILING.id)
+    expect(merged.defaults['light-strip']).toBeUndefined()
+    expect(merged.cleared).toEqual(['light-strip'])
+    expect(merged.persisted['light-strip']).toBeNull()
   })
 })

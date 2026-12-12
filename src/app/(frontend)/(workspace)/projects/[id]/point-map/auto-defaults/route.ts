@@ -5,7 +5,11 @@ import { getPluginFlags } from '@/plugins/state'
 import { getCatalog } from '@/lib/cached-data'
 import { isDeviceType } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
-import { parseDefaults } from '@/lib/point-map-items'
+import {
+  isValidAutoDefaultProduct,
+  mergeAutoSelectedDefaults,
+  parseDefaults,
+} from '@/lib/point-map-items'
 import { analyzeScene, type StoredScene } from '@/lib/point-scene'
 import { inPointScope, isPointScope } from '@/lib/point-scopes'
 
@@ -50,9 +54,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const inUse = [
     ...new Set(points.filter((p) => inPointScope(p.deviceType, scope)).map((p) => p.deviceType)),
   ].filter((t) => isDeviceType(t) && t !== 'other')
-  // 已设置且仍在售的默认型号保留（除非要求全部重选）
+  // 已设置且通过防错配/套装护栏的在售默认型号保留（除非要求全部重选）；
+  // 历史项目曾自动写入的失效默认型号（如灯带→一体电源、吸顶灯→循环扇灯、全屋套装）即使 overwrite=false 也重新选型或清理。
   const targets = inUse.filter(
-    (t) => body.overwrite === true || !(defaults[t] && byId.get(defaults[t])?.status === 'active'),
+    (t) =>
+      body.overwrite === true ||
+      !(defaults[t] && isValidAutoDefaultProduct(byId.get(defaults[t]), t)),
   )
   if (!targets.length) return Response.json({ ok: true, defaults, changed: [], missing: [] })
 
@@ -60,25 +67,31 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     platform: project.platform,
     tier: body.tier,
   })
-  for (const r of chosen) defaults[r.deviceType] = r.product.id
-  try {
-    await payload.update({
-      collection: 'projects',
-      id,
-      data: { defaultProducts: defaults },
-      user,
-      overrideAccess: false,
-      depth: 0,
-      select: { updatedAt: true },
-    })
-  } catch (error) {
-    if ((error as { status?: number })?.status === 403) return fail(403, '没有权限修改该项目')
-    console.error('[auto-defaults] save failed', error)
-    return fail(500, '保存失败，请稍后重试')
+  const {
+    defaults: nextDefaults,
+    persisted,
+    cleared,
+  } = mergeAutoSelectedDefaults(defaults, byId, chosen, missing)
+  if (chosen.length > 0 || cleared.length > 0) {
+    try {
+      await payload.update({
+        collection: 'projects',
+        id,
+        data: { defaultProducts: persisted },
+        user,
+        overrideAccess: false,
+        depth: 0,
+        select: { updatedAt: true },
+      })
+    } catch (error) {
+      if ((error as { status?: number })?.status === 403) return fail(403, '没有权限修改该项目')
+      console.error('[auto-defaults] save failed', error)
+      return fail(500, '保存失败，请稍后重试')
+    }
   }
   return Response.json({
     ok: true,
-    defaults,
+    defaults: nextDefaults,
     changed: chosen.map((r) => ({
       deviceType: r.deviceType,
       productId: r.product.id,

@@ -52,6 +52,58 @@ function matchesDeviceType(product: ResolvableProduct | undefined, deviceType: s
   )
 }
 
+/**
+ * 该产品是否可作为「设备类型级默认型号」或自动兜底候选：
+ * 必须在售、设备类型匹配、非误标 AP，且未命中多灯/全屋套装（#482）或品类防错配护栏（#492）。
+ * 历史项目曾由旧版自动选型保存的失效默认型号（如灯带→一体电源、吸顶灯→空气循环扇灯）也会被拦截。
+ */
+export function isValidAutoDefaultProduct(
+  product: ResolvableProduct | undefined,
+  deviceType: string,
+): product is ResolvableProduct {
+  return (
+    matchesDeviceType(product, deviceType) &&
+    !isMultiUnitBundleProduct({ name: product?.name ?? '' }) &&
+    !isAutoSelectMismatchedProduct(
+      { name: product?.name ?? '', deviceType: product?.deviceType },
+      deviceType,
+    )
+  )
+}
+
+/**
+ * 将自动选型结果合并回项目默认型号，同时清理落入 `missing` 的历史失效默认项。
+ * `persisted` 为被清理的键显式写 `null`，确保浅合并 JSONB 的持久化层也能真正移除旧值。
+ */
+export function mergeAutoSelectedDefaults(
+  currentDefaults: ProjectDefaults,
+  byId: Map<string, ResolvableProduct>,
+  chosen: ReadonlyArray<{ deviceType: string; product: { id: string } }>,
+  missing: readonly string[],
+): {
+  defaults: ProjectDefaults
+  persisted: Record<string, string | null>
+  cleared: string[]
+} {
+  const defaults: ProjectDefaults = { ...currentDefaults }
+  const cleared: string[] = []
+  for (const r of chosen) {
+    defaults[r.deviceType] = r.product.id
+  }
+  for (const t of missing) {
+    const existingId = defaults[t]
+    if (existingId && !isValidAutoDefaultProduct(byId.get(existingId), t)) {
+      delete defaults[t]
+      cleared.push(t)
+    }
+  }
+  const persisted: Record<string, string | null> = { ...defaults }
+  for (const t of cleared) {
+    persisted[t] = null
+  }
+  return { defaults, persisted, cleared }
+}
+
 export function parseDefaults(value: unknown): ProjectDefaults {
   const out: ProjectDefaults = {}
   if (!value || typeof value !== 'object' || Array.isArray(value)) return out
@@ -75,7 +127,9 @@ export function fillDefaultProducts(
   const missing = DEVICE_TYPE_ORDER.filter((t) => {
     const id = out[t]
     const p = id ? byId.get(id) : undefined
-    return !matchesDeviceType(p, t)
+    if (isValidAutoDefaultProduct(p, t)) return false
+    if (id) delete out[t]
+    return true
   })
   if (!missing.length) return out
   const { chosen } = autoSelectProducts(
@@ -124,15 +178,12 @@ export function resolvePoint(
   if (own && matchesDeviceType(own, deviceType))
     return { deviceType, productId: own.id, source: 'point' }
   const def = defaults[deviceType] ? byId.get(defaults[deviceType]) : undefined
-  if (def && matchesDeviceType(def, deviceType))
+  if (def && isValidAutoDefaultProduct(def, deviceType))
     return { deviceType, productId: def.id, source: 'default' }
-  // 未配置项目默认型号时，自动兜底同设备类型的单件在售产品（过滤多空间/多灯全屋套装与品类错配 SKU，优先有价格、有图片）
+  // 未配置项目默认型号（或历史默认型号命中防错配/套装护栏）时，自动兜底同设备类型的单件合规在售产品（优先有价格、有图片）
   let fallback: ResolvableProduct | undefined
   for (const p of byId.values()) {
-    if (!matchesDeviceType(p, deviceType)) continue
-    if (isMultiUnitBundleProduct({ name: p.name ?? '' })) continue
-    if (isAutoSelectMismatchedProduct({ name: p.name ?? '', deviceType: p.deviceType }, deviceType))
-      continue
+    if (!isValidAutoDefaultProduct(p, deviceType)) continue
     if (!fallback) {
       fallback = p
       continue
