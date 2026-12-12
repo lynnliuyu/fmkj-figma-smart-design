@@ -39,7 +39,7 @@ export const SiteAnalyticsEvents: CollectionConfig = {
     read: cmsAdminOnly,
     create: () => false,
     update: () => false,
-    delete: cmsAdminOnly,
+    delete: () => false,
   },
   fields: [
     {

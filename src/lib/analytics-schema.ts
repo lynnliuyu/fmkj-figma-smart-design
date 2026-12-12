@@ -66,19 +66,58 @@ export function isKnownCrawlerUserAgent(userAgent: string | null | undefined): b
 }
 
 /**
- * 脱敏错误摘要/文本：移除邮箱、中国大陆手机号、JWT/Bearer/API Key、带参 token 与明文 IPv4，
- * 并截断到 240 字符以内，保证落库与排障复制零隐私泄露。
+ * 脱敏错误摘要/文本：移除邮箱、中国大陆手机号、微信 OpenID/UnionID、密码/密钥/Cookie/JWT/Bearer、
+ * 带参敏感 query、明文 IPv4 与 IPv6（含压缩/回环/IPv4 映射/方括号/ZoneID），
+ * 并截断到 240 字符以内，保证落库与排障复制零明文隐私留存。
  */
 export function redactAnalyticsText(raw: string, maxLen = MAX_ERROR_SUMMARY_LEN): string {
   const cleaned = raw
     .replace(/\r?\n+/g, ' ')
     .replace(/\s+/g, ' ')
-    .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
+    // 1) HTTP Authorization / JWT / Bearer / Basic 凭据
+    .replace(/\b(?:Bearer|Basic|JWT)\s+[A-Za-z0-9._~+/-]+=*/gi, (m) => {
+      const scheme = m.split(/\s+/)[0] ?? 'Auth'
+      return `${scheme} [REDACTED]`
+    })
     .replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{6,}/g, '[JWT_REDACTED]')
+    // 2) URL 查询参数中的敏感字段（含 password / openid / unionid / token / secret / session）
+    .replace(
+      /([?&](?:[a-z0-9_-]*(?:password|passwd|pwd|passcode|token|secret|key|auth|open[_-]?id|union[_-]?id|session|cookie)|code)=)[^&\s#]+/gi,
+      '$1[REDACTED]',
+    )
+    // 3) JSON / 日志 / 表单键值形式的密码、密钥、Cookie 与微信 OpenID/UnionID（支持引号、=、:、：）
+    .replace(
+      /((?:["']?)(?:\b[a-z0-9_-]*(?:password|passwd|pwd|passcode|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|session(?:[_-]?id)?|auth(?:orization)?|set-cookie|cookie|token|open[_-]?id|union[_-]?id)\b|密码|口令|密钥)(?:["']?)\s*(?:=|:|：)\s*)(?:"[^"]*"|'[^']*'|[^\s,&;'"}\])，。；]+)/gi,
+      '$1[REDACTED]',
+    )
+    // 3b) 空格分隔但带引号的密码字面量（如 password "MySecret123"）
+    .replace(/((?:\b(?:password|passwd|pwd)\b|密码)\s+["'])([^"']+)(["'])/gi, '$1[REDACTED]$3')
+    // 4) 带常见前缀的密钥与微信 OpenID/UnionID 标识（如 sk_...、wx_openid_...、openid-...）
     .replace(/\b(?:sk|pk|ak|token|secret|key)[_-][A-Za-z0-9_-]{10,}\b/gi, '[KEY_REDACTED]')
-    .replace(/([?&](?:token|key|secret|password|auth|code)=)[^&\s]+/gi, '$1[REDACTED]')
+    .replace(
+      /\b(?:wx[_-]?openid|wx[_-]?unionid|openid|unionid|wx)[_-][A-Za-z0-9_-]{6,}\b/gi,
+      '[OPENID]',
+    )
+    // 5) 裸微信 OpenID / UnionID（25–36 位 o 开头含数字的 base64url，避开普通英文单词）
+    .replace(/\bo(?=[A-Za-z0-9_-]{24,35}\b)(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]+\b/g, '[OPENID]')
+    // 6) 邮箱与手机号
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[EMAIL]')
     .replace(/(?<!\d)1[3-9]\d{9}(?!\d)/g, '[PHONE]')
+    // 7) IPv6（含方括号 [2001:db8::1]、IPv4 映射 ::ffff:1.2.3.4、完整 8 段、压缩 ::、混合尾段与 zone id，兼容中文标点紧邻）
+    .replace(
+      /\[(?:::ffff:(?:\d{1,3}\.){3}\d{1,3}|(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?(?::(?:\d{1,3}\.){3}\d{1,3})?|::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?(?::(?:\d{1,3}\.){3}\d{1,3})?)(?:%[A-Za-z0-9._-]+)?\]/gi,
+      '[IP]',
+    )
+    .replace(/(?<![0-9a-fA-F:])::ffff:(?:\d{1,3}\.){3}\d{1,3}(?![0-9.])/gi, '[IP]')
+    .replace(
+      /(?<![0-9a-fA-F:])(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}(?:%[A-Za-z0-9._-]+)?(?![0-9a-fA-F:])/gi,
+      '[IP]',
+    )
+    .replace(
+      /(?<![0-9a-fA-F:])(?:(?:[0-9a-fA-F]{1,4}:){2,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?|[0-9a-fA-F]{1,4}::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?|::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*))(?:(?::(?:\d{1,3}\.){3}\d{1,3})|(?:%[A-Za-z0-9._-]+))?(?![0-9a-fA-F:])/gi,
+      '[IP]',
+    )
+    // 8) IPv4
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[IP]')
     .trim()
   return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1)}…` : cleaned
@@ -119,6 +158,9 @@ export function normalizeAnalyticsPath(raw: unknown): string | null {
     if (UUID_SEG_RE.test(seg)) return '[id]'
     if (prev === 'projects' && seg !== 'new' && LONG_TOKEN_SEG_RE.test(seg)) return '[id]'
     if (LONG_TOKEN_SEG_RE.test(seg) && prev !== 'desktop') return '[token]'
+    // 兜底屏蔽路径段中误带的邮箱、手机号、OpenID 或 IP
+    const redactedSeg = redactAnalyticsText(seg, 80)
+    if (redactedSeg !== seg) return '[redacted]'
     return seg
   })
 
@@ -167,7 +209,11 @@ function parseMeta(
     if (typeof src.file !== 'string' || !SAFE_FILE_RE.test(src.file.trim())) {
       return { ok: false, error: '非法的文件名 file' }
     }
-    out.file = src.file.trim()
+    const cleanFile = src.file.trim()
+    if (redactAnalyticsText(cleanFile, 120) !== cleanFile) {
+      return { ok: false, error: '文件名包含敏感字段' }
+    }
+    out.file = cleanFile
   }
 
   if (src.version !== undefined) {
@@ -203,7 +249,11 @@ function parseMeta(
     if (typeof src.source !== 'string' || !SAFE_SOURCE_RE.test(src.source.trim())) {
       return { ok: false, error: '非法的来源标记 source' }
     }
-    out.source = src.source.trim()
+    const cleanSource = src.source.trim()
+    if (redactAnalyticsText(cleanSource, 40) !== cleanSource) {
+      return { ok: false, error: '来源标记包含敏感字段' }
+    }
+    out.source = cleanSource
   }
 
   return { ok: true, value: Object.keys(out).length > 0 ? out : undefined }
@@ -247,14 +297,40 @@ export function parseAnalyticsEventPayload(
   const metaRes = parseMeta(obj.meta)
   if (!metaRes.ok) return metaRes
 
+  // 按事件类型二次收口 meta 允许字段，避免非相关字段夹带冗余内容
+  const rawMeta = metaRes.value
+  let scopedMeta: AnalyticsEventMeta | undefined
+  if (rawMeta) {
+    if (obj.eventType === 'download') {
+      scopedMeta = {
+        ...(rawMeta.target ? { target: rawMeta.target } : {}),
+        ...(rawMeta.file ? { file: rawMeta.file } : {}),
+        ...(rawMeta.version ? { version: rawMeta.version } : {}),
+        ...(rawMeta.source ? { source: rawMeta.source } : {}),
+      }
+    } else if (obj.eventType === 'funnel') {
+      scopedMeta = {
+        ...(rawMeta.step ? { step: rawMeta.step } : {}),
+        ...(rawMeta.durationMs !== undefined ? { durationMs: rawMeta.durationMs } : {}),
+        ...(rawMeta.source ? { source: rawMeta.source } : {}),
+      }
+    } else if (obj.eventType === 'client_error') {
+      scopedMeta = {
+        ...(rawMeta.errorSummary ? { errorSummary: rawMeta.errorSummary } : {}),
+        ...(rawMeta.source ? { source: rawMeta.source } : {}),
+      }
+    }
+    if (scopedMeta && Object.keys(scopedMeta).length === 0) scopedMeta = undefined
+  }
+
   // 事件级约束：download 必须带 target；funnel 必须带 step；client_error 必须带 errorSummary
-  if (obj.eventType === 'download' && !metaRes.value?.target) {
+  if (obj.eventType === 'download' && !scopedMeta?.target) {
     return { ok: false, error: 'download 事件缺少 meta.target' }
   }
-  if (obj.eventType === 'funnel' && !metaRes.value?.step) {
+  if (obj.eventType === 'funnel' && !scopedMeta?.step) {
     return { ok: false, error: 'funnel 事件缺少 meta.step' }
   }
-  if (obj.eventType === 'client_error' && !metaRes.value?.errorSummary) {
+  if (obj.eventType === 'client_error' && !scopedMeta?.errorSummary) {
     return { ok: false, error: 'client_error 事件缺少 meta.errorSummary' }
   }
 
@@ -266,7 +342,7 @@ export function parseAnalyticsEventPayload(
       platform: rawPlatform as AnalyticsPlatform,
       ...(appVersion ? { appVersion } : {}),
       visitorHash: obj.visitorHash.trim().toLowerCase(),
-      ...(metaRes.value ? { meta: metaRes.value } : {}),
+      ...(scopedMeta ? { meta: scopedMeta } : {}),
     },
   }
 }

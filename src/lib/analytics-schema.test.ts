@@ -34,7 +34,7 @@ describe('analytics-schema 白名单与隐私脱敏校验', () => {
     expect(isKnownCrawlerUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe(false)
   })
 
-  it('严格脱敏错误文本中的邮箱、手机号、JWT、Bearer、密钥与 IPv4', () => {
+  it('严格脱敏错误文本中的邮箱、手机号、微信 OpenID/UnionID、密码字段、JWT/Bearer、密钥、IPv4 与 IPv6', () => {
     const raw =
       'Failed for alice@example.com phone 13812345678 from 192.168.1.9 with Bearer abc.def.ghi and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.sig123456 ?token=supersecret'
     const redacted = redactAnalyticsText(raw)
@@ -47,6 +47,33 @@ describe('analytics-schema 白名单与隐私脱敏校验', () => {
     expect(redacted).toContain('[PHONE]')
     expect(redacted).toContain('[IP]')
     expect(redacted.length).toBeLessThanOrEqual(240)
+
+    // PR #516 独立复核红线回归：微信 OpenID（裸 28 位与前缀）、密码字段（多形态）、IPv6（全量/压缩/方括号/IPv4映射/中文紧邻）
+    const piiDiag =
+      'openid=o6_bmjrPTlm6_2sgVt7hMZOPfL2M bare oX9kLm2NoPqRs3TuVwXyZ0123456 wx_openid_test_516 password=MySecretPass99! "userPassword":"TopSecret88" 密码：Abc123456 ip=2001:0db8:85a3:0000:0000:8a2e:0370:7334 来源：fe80::1ff:fe23:4567:890a%en0 [2001:db8::42]:443 ::ffff:192.0.2.128 ::1'
+    const redactedDiag = redactAnalyticsText(piiDiag, 500)
+    for (const secret of [
+      'o6_bmjrPTlm6_2sgVt7hMZOPfL2M',
+      'oX9kLm2NoPqRs3TuVwXyZ0123456',
+      'wx_openid_test_516',
+      'MySecretPass99!',
+      'TopSecret88',
+      'Abc123456',
+      '2001:0db8:85a3:0000:0000:8a2e:0370:7334',
+      'fe80::1ff:fe23:4567:890a',
+      '2001:db8::42',
+      '192.0.2.128',
+    ]) {
+      expect(redactedDiag).not.toContain(secret)
+    }
+    expect(redactedDiag).toContain('[OPENID]')
+    expect(redactedDiag).toContain('[REDACTED]')
+    expect(redactedDiag).toContain('[IP]')
+
+    // 正常时间戳与栈帧行号不被误伤
+    expect(redactAnalyticsText('TypeError at 23:54:33 in app.ts:128:14')).toBe(
+      'TypeError at 23:54:33 in app.ts:128:14',
+    )
   })
 
   it('正确识别安装包下载目标并解析合法/非法事件载荷', () => {

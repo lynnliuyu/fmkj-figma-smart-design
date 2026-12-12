@@ -402,6 +402,19 @@ describe('Payload /admin 中文化与菜单瘦身（零物理删表）护栏', (
         'wechat-accounts',
       ].sort(),
     )
+
+    // SiteAnalyticsEvents 必须严格只读：禁止 create / update / delete（即便 admins 也不可删除）
+    const analyticsCol = sharedConfig.collections.find((c) => c.slug === 'site-analytics-events')
+    expect(analyticsCol).toBeDefined()
+    const adminReq = { req: { user: { id: 'a1', collection: 'admins' } } } as never
+    const memberReq = {
+      req: { user: { id: 'u1', collection: 'users', status: 'active' } },
+    } as never
+    expect(analyticsCol?.access?.read?.(adminReq)).toBe(true)
+    expect(analyticsCol?.access?.read?.(memberReq)).toBe(false)
+    expect(analyticsCol?.access?.create?.(adminReq)).toBe(false)
+    expect(analyticsCol?.access?.update?.(adminReq)).toBe(false)
+    expect(analyticsCol?.access?.delete?.(adminReq)).toBe(false)
     expect(vi.fn).toBeDefined()
   })
 })

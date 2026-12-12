@@ -76,7 +76,7 @@ export function AdminOpsDashboard() {
         <div>
           <div className="fmkj-ops-eyebrow">
             <span className="fmkj-ops-dot" aria-hidden />
-            FMKJ OPERATIONS COCKPIT
+            繁梦空间 · 实时运营驾驶舱
           </div>
           <h1 className="fmkj-ops-title">客户体验与运营驾驶舱</h1>
           <p className="fmkj-ops-sub">
