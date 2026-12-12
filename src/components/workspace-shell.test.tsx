@@ -35,6 +35,7 @@ vi.mock('next/dynamic', () => ({
     ),
 }))
 
+import { AppearanceMenuItems } from './appearance-menu'
 import { WorkspaceShell } from './workspace-shell'
 import { useWorkspaceChrome } from './workspace-chrome'
 import type { SidebarPlugin } from './app-sidebar'
@@ -385,14 +386,78 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     expect(topNavLinks[1]?.getAttribute('href')).toBe('/projects/proj-demo-1/quotes')
     expect(topNavLinks[2]?.getAttribute('href')).toBe('/projects/proj-demo-1')
 
-    // 左侧主菜单保持原样（核心入口均存在）
+    // 左侧主菜单保持原样（核心入口均存在，#509 更名与精简同步）
     const sidebarText = container.querySelector('[data-slot="openui-sidebar"]')?.textContent ?? ''
     expect(sidebarText).toContain('新建项目')
     expect(sidebarText).toContain('项目')
     expect(sidebarText).toContain('产品库')
     expect(sidebarText).toContain('模板中心')
-    expect(sidebarText).toContain('全部工具')
+    expect(sidebarText).toContain('HomeAssistant')
+    expect(sidebarText).toContain('实用小工具')
+    expect(sidebarText).not.toContain('全部工具')
+    expect(sidebarText).not.toContain('智能家居')
+    expect(sidebarText).not.toContain('名片')
     expect(sidebarText).toContain('公司与报价设置')
     expect(sidebarText).toContain('积分与账单')
+  })
+
+  it('侧栏移除重复主题开关与名片项；访问 /capabilities/business-card 高亮实用小工具；顶栏外观菜单展示 ⌘J 提示（#509）', async () => {
+    currentPathname = '/capabilities/business-card'
+    await renderShell()
+
+    // 侧栏不再出现重复主题切换按钮与独立名片入口
+    expect(container.querySelector('[data-slot="sidebar-theme-toggle"]')).toBeNull()
+    expect(
+      container.querySelector('[data-slot="openui-sidebar"] a[href="/capabilities/business-card"]'),
+    ).toBeNull()
+
+    // 访问名片页时侧栏「实用小工具」保持高亮
+    const toolsLink = container.querySelector<HTMLAnchorElement>(
+      '[data-slot="openui-sidebar"] a[href="/capabilities/tools"]',
+    )
+    expect(toolsLink?.textContent).toContain('实用小工具')
+    expect(toolsLink?.getAttribute('aria-current')).toBe('page')
+    expect(toolsLink?.getAttribute('data-selected')).toBe('true')
+
+    // 顶栏与主画布分离挂载于 workspace-stage，供 Windows 桌面端抬升 40px 同色顶栏
+    const stage = container.querySelector('[data-slot="workspace-stage"]')
+    const topbar = container.querySelector('[data-slot="workspace-topbar"]')
+    const card = container.querySelector('[data-slot="workspace-card"]')
+    expect(stage?.contains(topbar!)).toBe(true)
+    expect(stage?.contains(card!)).toBe(true)
+    expect(card?.contains(topbar!)).toBe(false)
+
+    // 顶栏右侧外观按钮提示 ⌘J 快捷键
+    const themeBtn = container.querySelector<HTMLButtonElement>(
+      '[data-slot="workspace-topbar"] button[aria-label*="外观：颜色模式"]',
+    )
+    expect(themeBtn).not.toBeNull()
+    expect(themeBtn?.getAttribute('aria-label')).toContain('⌘J')
+
+    // 浅色态下菜单项「深色」旁提示 ⌘J，切深色态后「浅色」旁提示 ⌘J
+    const menuHost = document.createElement('div')
+    document.body.append(menuHost)
+    const menuRoot = createRoot(menuHost)
+    try {
+      await act(async () => {
+        menuRoot.render(<AppearanceMenuItems />)
+      })
+      const lightRows = Array.from(menuHost.querySelectorAll('[role="menuitem"]')).map((el) =>
+        el.textContent?.trim(),
+      )
+      expect(lightRows.some((text) => text?.includes('深色') && text.includes('⌘J'))).toBe(true)
+
+      currentResolvedTheme = 'dark'
+      await act(async () => {
+        menuRoot.render(<AppearanceMenuItems />)
+      })
+      const darkRows = Array.from(menuHost.querySelectorAll('[role="menuitem"]')).map((el) =>
+        el.textContent?.trim(),
+      )
+      expect(darkRows.some((text) => text?.includes('浅色') && text.includes('⌘J'))).toBe(true)
+    } finally {
+      await act(async () => menuRoot.unmount())
+      menuHost.remove()
+    }
   })
 })

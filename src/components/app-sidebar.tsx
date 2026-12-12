@@ -1,25 +1,21 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   Activity,
   Crown,
   FolderKanban,
   Home,
-  IdCard,
   LayoutTemplate,
   LogOut,
   MessageSquareText,
-  Moon,
   PackageSearch,
   PanelLeft,
   Plus,
   Settings,
-  Sun,
   Wrench,
 } from 'lucide-react'
-import { useTheme } from 'next-themes'
 
 import { Avatar } from '@astryxdesign/core/Avatar'
 import {
@@ -78,16 +74,21 @@ const workNav: readonly SidebarNavEntry[] = [
   },
 ] as const
 
-/** HA 智能家居入口元数据（供能力检测与导航单测复用） */
+/** HA HomeAssistant 入口元数据（供能力检测与导航单测复用） */
 export const homeNav: readonly SidebarNavEntry[] = [
-  { icon: Home, label: '智能家居', url: '/smart-home', desktopOnly: true, requires: 'ha-mcp' },
+  {
+    icon: Home,
+    label: 'HomeAssistant',
+    url: '/smart-home',
+    desktopOnly: true,
+    requires: 'ha-mcp',
+  },
 ]
 
-/** 组 2 · 工具与交付辅助 */
+/** 组 2 · 工具与交付辅助（名片等实用工具统一归口至「实用小工具」） */
 const toolNav: readonly SidebarNavEntry[] = [
   ...homeNav,
-  { icon: IdCard, label: '名片', url: '/capabilities/business-card', requires: 'business-card' },
-  { icon: Wrench, label: '全部工具', url: '/capabilities/tools' },
+  { icon: Wrench, label: '实用小工具', url: '/capabilities/tools' },
 ]
 
 /** 低频入口不占侧栏：收在左下角齿轮的「设置」菜单里 */
@@ -207,12 +208,6 @@ export function AppSidebar({
 }) {
   const pathname = usePathname()
   const navigate = useGuardedNavigate(onNavigate)
-  const { resolvedTheme, setTheme } = useTheme()
-  const [mounted, setMounted] = useState(false)
-
-  useEffect(() => {
-    setMounted(true)
-  }, [])
 
   const enabledCapabilities = useMemo(
     () =>
@@ -238,13 +233,20 @@ export function AppSidebar({
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [membershipOpen, setMembershipOpen] = useState(false)
 
-  const activeUrl = useMemo(() => activeNavUrl(pathname, ALL_NAV_URLS), [pathname])
+  const activeUrl = useMemo(() => {
+    if (
+      pathname === '/capabilities/business-card' ||
+      pathname.startsWith('/capabilities/business-card/')
+    ) {
+      return '/capabilities/tools'
+    }
+    return activeNavUrl(pathname, ALL_NAV_URLS)
+  }, [pathname])
   const isActive = (url: string) => activeUrl === url
   const visibleSettingsNav = settingsNav.filter(
     (item) => showOperatorReports || item.url !== '/settings/reports',
   )
   const inSettings = visibleSettingsNav.some((item) => isActive(item.url))
-  const isDark = mounted && resolvedTheme === 'dark'
   const recentProjects = useMemo(() => projects.slice(0, 5), [projects])
 
   async function handleLogout() {
@@ -270,6 +272,7 @@ export function AppSidebar({
     >
       {/* 顶部品牌头 + 折叠开关（桌面端同时作为可拖拽区域） */}
       <div
+        data-slot="sidebar-header"
         className={cn(
           'desktop-drag-region flex h-9 shrink-0 items-center',
           collapsed ? 'justify-center' : 'justify-between px-1',
@@ -413,37 +416,8 @@ export function AppSidebar({
         ) : null}
       </nav>
 
-      {/* 底部：一键浅/深主题切换 + 账户 / 桌面客户端菜单 / 设置 */}
+      {/* 底部：账户 / 桌面客户端菜单 / 设置（主题切换统一归口至顶栏右侧 AppearanceMenu） */}
       <div className="mt-auto flex shrink-0 flex-col gap-1.5 border-t border-border pt-2.5">
-        <button
-          type="button"
-          data-slot="sidebar-theme-toggle"
-          onClick={() => setTheme(isDark ? 'light' : 'dark')}
-          aria-label={isDark ? '切换到浅色模式' : '切换到深色模式'}
-          title={isDark ? '深色模式 · 点击切浅色 (⌘J)' : '浅色模式 · 点击切深色 (⌘J)'}
-          className={cn(
-            'flex items-center rounded-[10px] text-[13px] font-medium text-muted-foreground transition-colors',
-            'hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
-            collapsed ? 'mx-auto size-9 justify-center p-0' : 'h-8 w-full justify-between px-2.5',
-          )}
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            {isDark ? (
-              <Moon aria-hidden className="size-4 shrink-0" />
-            ) : (
-              <Sun aria-hidden className="size-4 shrink-0" />
-            )}
-            {collapsed ? null : (
-              <span className="truncate">{isDark ? '深色模式 · 切浅色' : '浅色模式 · 切深色'}</span>
-            )}
-          </span>
-          {collapsed ? null : (
-            <kbd className="shrink-0 font-mono text-[11px] text-[var(--openui-text-tertiary)]">
-              ⌘J
-            </kbd>
-          )}
-        </button>
-
         <div className={cn('flex items-center gap-1', collapsed && 'flex-col')}>
           <DropdownMenu
             placement="above"

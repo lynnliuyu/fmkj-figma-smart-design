@@ -54,7 +54,7 @@ const GATED = [
   { name: '售后', path: PID ? `/projects/${PID}/after-sales` : null },
   { name: '能力中心', path: '/capabilities', expect: ['能力中心'] },
   { name: '模板中心', path: '/capabilities/templates', expect: ['模板中心', '文档风格'] },
-  { name: '全部工具', path: '/capabilities/tools' },
+  { name: '实用小工具', path: '/capabilities/tools' },
   // #301：名片页断言与具体按钮/标题文案解耦，改为结构化的 [data-card-*] 与 role 选择器。
   {
     name: '名片',
@@ -70,7 +70,7 @@ const GATED = [
     selectors: ['[role="tablist"]', '[role="tab"]', '[role="tabpanel"]'],
   },
   { name: '产品库', path: '/products' },
-  { name: '智能家居', path: '/smart-home', minText: 60 },
+  { name: 'HomeAssistant', path: '/smart-home', minText: 60 },
   {
     name: '报价中心',
     path: '/quotes',

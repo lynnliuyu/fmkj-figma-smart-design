@@ -30,36 +30,52 @@ function SelectionCheck({ selected }: { selected: boolean }) {
  * 因此菜单里不再有第二组选项——顶栏保持一套统一外观。
  */
 export function AppearanceMenuItems() {
-  const { theme, setTheme } = useTheme()
+  const { theme, resolvedTheme, setTheme } = useTheme()
   const mode = theme ?? 'system'
+  const quickToggleTarget = resolvedTheme === 'dark' ? 'light' : 'dark'
 
   return (
     <DropdownMenuGroup title="颜色模式">
-      {MODES.map(({ value, label, icon: Icon }) => (
-        <DropdownMenuItem
-          key={value}
-          label={label}
-          icon={<Icon className="size-4" />}
-          endContent={<SelectionCheck selected={mode === value} />}
-          onClick={() => setTheme(value)}
-        />
-      ))}
+      {MODES.map(({ value, label, icon: Icon }) => {
+        const selected = mode === value
+        const showShortcut = value === quickToggleTarget && !selected
+        return (
+          <DropdownMenuItem
+            key={value}
+            label={label}
+            icon={<Icon className="size-4" />}
+            endContent={
+              selected ? (
+                <SelectionCheck selected />
+              ) : showShortcut ? (
+                <kbd
+                  aria-label="快捷键 Command+J"
+                  className="font-mono text-[11px] text-muted-foreground"
+                >
+                  ⌘J
+                </kbd>
+              ) : null
+            }
+            onClick={() => setTheme(value)}
+          />
+        )
+      })}
     </DropdownMenuGroup>
   )
 }
 
-/** 顶栏外观按钮 */
+/** 顶栏外观按钮（工作台唯一主题入口，保留 ⌘J / Ctrl+J 快捷键） */
 export function AppearanceMenu() {
   return (
     <DropdownMenu
       alignment="end"
-      menuWidth={176}
+      menuWidth={188}
       renderTrigger={(props) => (
         <IconButton
           {...props}
           variant="ghost"
           className="text-muted-foreground hover:text-foreground"
-          label="外观：颜色模式"
+          label="外观：颜色模式 (⌘J)"
           icon={<Palette />}
           size="sm"
         />

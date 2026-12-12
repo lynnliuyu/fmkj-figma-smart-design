@@ -10,17 +10,25 @@ import { homeNav, sidebarSections } from './app-sidebar'
  * 这些断言只在 nav 常量层面，避免为测试硬改组件结构与渲染。
  */
 describe('侧边栏导航配置', () => {
-  it('HA 智能家居入口标记为客户端可用（desktopOnly），且不再标 beta', () => {
+  it('HA 入口更名为 HomeAssistant，保持客户端可用（desktopOnly）与 requires 契约且不标 beta', () => {
     const ha = homeNav.find((i) => i.url === '/smart-home')
     expect(ha).toBeDefined()
-    // 用「beta 取值 === false」显式断言：既不是 undefined 也不是 true。
+    expect(ha!.label).toBe('HomeAssistant')
     expect(ha!.desktopOnly).toBe(true)
+    expect(ha!.requires).toBe('ha-mcp')
     expect('beta' in ha!).toBe(false)
   })
 
-  it('KNX 不再作为侧栏入口', () => {
+  it('KNX 与名片不再作为独立侧栏入口，工具组收敛为 HomeAssistant 与实用小工具', () => {
     const urls = sidebarSections.flatMap((s) => s.items.map((i) => i.url))
     expect(urls).not.toContain('/knx')
+    expect(urls).not.toContain('/capabilities/business-card')
+
+    const toolsSection = sidebarSections.find((s) => s.title === '工具')
+    expect(toolsSection?.items.map((i) => ({ label: i.label, url: i.url }))).toEqual([
+      { label: 'HomeAssistant', url: '/smart-home' },
+      { label: '实用小工具', url: '/capabilities/tools' },
+    ])
   })
 
   it('侧栏收敛为「工作区 / 工具」两组', () => {
@@ -32,7 +40,7 @@ describe('侧边栏导航配置', () => {
       .flatMap((s) => s.items)
       .map((i) => i.requires)
       .filter((id): id is NonNullable<typeof id> => Boolean(id))
-    // 智能家居（ha-mcp）、名片（business-card）、模板中心（proposal）
-    expect(new Set(requires)).toEqual(new Set(['ha-mcp', 'business-card', 'proposal']))
+    // HomeAssistant（ha-mcp）、模板中心（proposal）；名片已归口至「实用小工具」
+    expect(new Set(requires)).toEqual(new Set(['ha-mcp', 'proposal']))
   })
 })

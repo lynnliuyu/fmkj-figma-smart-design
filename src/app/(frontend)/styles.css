@@ -674,6 +674,7 @@ html:has([data-warm-blueprint]) ::selection,
   min-width: 60px;
 }
 
+.openui-workspace-stage,
 .openui-main-card {
   background: var(--openui-surface);
   transition:
@@ -682,13 +683,14 @@ html:has([data-warm-blueprint]) ::selection,
     margin 180ms ease;
 }
 @media (min-width: 768px) {
-  .openui-main-card:not([data-immersive='true']) {
+  .openui-workspace-stage:not([data-immersive='true']) {
     margin: 8px 8px 8px 0;
     border-radius: 22px;
     border: 1px solid var(--border);
     box-shadow: var(--openui-shadow-card);
   }
 }
+.openui-workspace-stage[data-immersive='true'],
 .openui-main-card[data-immersive='true'] {
   margin: 0 !important;
   border-radius: 0 !important;
@@ -754,9 +756,70 @@ html:has([data-warm-blueprint]) ::selection,
 [data-desktop-platform='darwin'] .desktop-login-header {
   padding-inline-start: 78px;
 }
-[data-desktop-platform='win32'] .desktop-topbar,
+/* Windows 桌面端一体式 40px 顶栏（#509）：
+   Electron 原生 titleBarOverlay 贴顶高 40px、宽 138px、底色与 --openui-shell-well 严格一致
+   （浅色 #f2f3f6 / 深色 #0a0b0e）。将顶栏提升为贴顶 40px 外框槽通栏并右留 138px+8px，
+   下方 .openui-main-card 保留完整四周 22px 圆角零缺口，按钮中轴与原生 − □ × 严格齐平。 */
+[data-desktop-platform='win32'] .openui-workspace-stage:not([data-immersive='true']) {
+  margin: 0;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  background: var(--openui-shell-well);
+}
+[data-desktop-platform='win32'] .desktop-topbar {
+  height: 40px;
+  min-height: 40px;
+  padding-block: 0;
+  padding-inline-start: 8px;
+  padding-inline-end: calc(138px + 8px);
+  border-bottom: none;
+  background: var(--openui-shell-well);
+}
+[data-desktop-platform='win32'] .desktop-topbar [data-slot='cmdk-trigger'],
+[data-desktop-platform='win32'] .desktop-topbar [data-slot='ai-dock-toggle'],
+[data-desktop-platform='win32'] .desktop-topbar [data-slot='page-title'] {
+  height: 28px;
+  padding-block: 0;
+}
+[data-desktop-platform='win32'] .desktop-topbar [data-slot='cmdk-trigger'],
+[data-desktop-platform='win32'] .desktop-topbar [data-slot='page-title'] {
+  background: var(--openui-surface);
+}
+[data-desktop-platform='win32'] .desktop-topbar nav[aria-label='项目阶段'] {
+  padding: 2px;
+  background: var(--openui-highlight);
+}
+[data-desktop-platform='win32'] .desktop-topbar nav[aria-label='项目阶段'] a {
+  padding-block: 2px;
+  line-height: 1.25;
+}
+[data-desktop-platform='win32'] .desktop-sidebar {
+  padding-top: 0;
+}
+[data-desktop-platform='win32'] .desktop-sidebar [data-slot='sidebar-header'] {
+  height: 40px;
+}
+@media (min-width: 768px) {
+  [data-desktop-platform='win32'] .openui-main-card:not([data-immersive='true']) {
+    margin: 0 8px 8px 0;
+    border-radius: 22px;
+    border: 1px solid var(--border);
+    box-shadow: var(--openui-shadow-card);
+  }
+}
+@media (max-width: 767px) {
+  [data-desktop-platform='win32'] .openui-main-card:not([data-immersive='true']) {
+    border-top: 1px solid var(--border);
+  }
+}
 [data-desktop-platform='win32'] .desktop-login-header {
   padding-inline-end: 138px;
+}
+[data-desktop-platform='win32'] dialog.product-detail-drawer {
+  top: 40px !important;
+  height: calc(100dvh - 40px) !important;
+  max-height: calc(100dvh - 40px) !important;
 }
 [data-desktop-platform='darwin'] .twin3d-fullscreen-top {
   padding-inline-start: 84px;

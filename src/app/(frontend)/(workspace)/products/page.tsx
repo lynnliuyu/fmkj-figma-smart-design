@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 
 import { FilterTabs } from '@/components/filter-tabs'
+import { LinkPending } from '@/components/link-pending'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@astryxdesign/core/Button'
 import { SearchField } from '@/components/search-field'
@@ -409,36 +410,80 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           </div>
         </div>
 
-        <div className="flex min-w-0 items-center gap-2 border-t border-border/50 pt-2.5">
-          <FilterTabs
-            label="设备大类"
-            className="sm:overflow-visible"
-            trackClassName="sm:h-auto sm:min-w-0 sm:flex-wrap sm:py-0.5"
-            items={[
-              {
-                key: 'all',
-                label: '全部',
-                href: href({ cat: '' }),
-                active: !f.cat,
-                count: byStatus.filter((p) => match(p, 'cat')).length,
-              },
-              ...DEVICE_GROUPS.map(({ category }) => ({
-                key: category.slug,
-                label: (
-                  <span className="flex items-center gap-1.5">
+        <div className="min-w-0 border-t border-border/50 pt-2.5">
+          <nav
+            aria-label="设备大类"
+            data-slot="product-category-filter"
+            className="flex max-w-full min-w-0 items-center overflow-x-auto [scrollbar-width:none] sm:overflow-visible"
+          >
+            <div className="flex min-w-max items-center gap-1.5 sm:min-w-0 sm:flex-wrap">
+              {[
+                {
+                  key: 'all',
+                  name: '全部',
+                  color: null as string | null,
+                  href: href({ cat: '' }),
+                  active: !f.cat,
+                  count: byStatus.filter((p) => match(p, 'cat')).length,
+                },
+                ...DEVICE_GROUPS.map(({ category }) => ({
+                  key: category.slug,
+                  name: category.name,
+                  color: category.color,
+                  href: href({ cat: f.cat === category.slug ? '' : category.slug }),
+                  active: f.cat === category.slug,
+                  count: catCounts.get(category.slug) ?? 0,
+                })),
+              ].map((item) => {
+                const empty = item.key !== 'all' && item.count === 0
+                return (
+                  <Link
+                    key={item.key}
+                    href={item.href}
+                    prefetch={false}
+                    scroll={false}
+                    aria-current={item.active ? 'true' : undefined}
+                    data-active={item.active ? 'true' : 'false'}
+                    data-empty={empty ? 'true' : 'false'}
+                    className={cn(
+                      'relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-150',
+                      'focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
+                      item.active
+                        ? 'border-transparent bg-[var(--openui-inverted-bg)] text-[var(--openui-text-inverted)] shadow-2xs'
+                        : empty
+                          ? 'border-border/60 bg-transparent text-muted-foreground/60 hover:border-border hover:bg-muted/40 hover:text-muted-foreground'
+                          : 'border-border bg-background text-fg-secondary hover:border-border-strong hover:bg-muted/45 hover:text-foreground dark:bg-white/[0.03] dark:hover:bg-white/[0.08]',
+                    )}
+                  >
+                    <LinkPending />
+                    {item.color ? (
+                      <span
+                        aria-hidden
+                        className={cn(
+                          'size-2 shrink-0 rounded-full',
+                          empty && !item.active && 'opacity-45',
+                        )}
+                        style={{ background: item.color }}
+                      />
+                    ) : null}
+                    <span>{item.name}</span>
                     <span
-                      className="size-2 shrink-0 rounded-full"
-                      style={{ background: category.color }}
-                    />
-                    {category.name}
-                  </span>
-                ),
-                href: href({ cat: f.cat === category.slug ? '' : category.slug }),
-                active: f.cat === category.slug,
-                count: catCounts.get(category.slug) ?? 0,
-              })),
-            ]}
-          />
+                      className={cn(
+                        'text-[11px] font-normal tabular-nums',
+                        item.active
+                          ? 'opacity-75'
+                          : empty
+                            ? 'text-muted-foreground/50'
+                            : 'text-muted-foreground/80',
+                      )}
+                    >
+                      {item.count}
+                    </span>
+                  </Link>
+                )
+              })}
+            </div>
+          </nav>
         </div>
       </div>
 

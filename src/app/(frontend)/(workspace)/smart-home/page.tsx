@@ -5,7 +5,7 @@ import { redirectToLogin } from '@/lib/login-redirect'
 
 import { SmartHomeClient } from './smart-home-client'
 
-export const metadata = { title: pageTitle('智能家居') }
+export const metadata = { title: pageTitle('HomeAssistant') }
 
 /** 校验工作台登录，设备数据由桌面客户端直连读取。 */
 export default async function SmartHomePage() {
@@ -14,7 +14,7 @@ export default async function SmartHomePage() {
 
   return (
     <PageShell className="gap-5">
-      <PageHeader title="智能家居" />
+      <PageHeader title="HomeAssistant" />
       <SmartHomeClient />
     </PageShell>
   )
