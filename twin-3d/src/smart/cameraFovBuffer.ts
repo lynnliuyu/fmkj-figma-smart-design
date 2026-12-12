@@ -11,7 +11,6 @@ export const CAMERA_WALL_LUT_SLOTS = 720;
 export const CAMERA_FOV_ARC_SEGMENTS = 36;
 
 const TWO_PI = Math.PI * 2;
-const RIB_COUNT = 5;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -78,8 +77,33 @@ export interface CameraFovDynamicBuffers {
   boundaryZM: Float32Array;
 }
 
+export interface CameraOptics {
+  sectorMesh: THREE.Mesh;
+  sectorMat: THREE.ShaderMaterial;
+  arc: THREE.LineSegments;
+  arcMat: THREE.LineBasicMaterial;
+  podMat: THREE.MeshBasicMaterial;
+}
+
+export function updateCameraOptics(
+  rig: CameraOptics, power: number, alert: boolean, daylight: boolean, elapsed: number
+) {
+  const active = power >= 0.01;
+  rig.sectorMesh.visible = rig.arc.visible = rig.podMat.visible = active;
+  if (!active) return;
+  const pulse = alert ? 0.75 + 0.25 * Math.sin(elapsed * 9) : 1;
+  const uniforms = rig.sectorMat.uniforms;
+  uniforms.uTime.value = elapsed;
+  uniforms.uIntensity.value = power * pulse * (alert ? 1.65 : daylight ? 0.85 : 0.58);
+  uniforms.uColorA.value.setHex(alert ? 0xff6958 : 0xa9e6de).convertLinearToSRGB();
+  rig.arcMat.color.setHex(alert ? 0xff725f : daylight ? 0x287978 : 0x9ad6d4);
+  rig.arcMat.opacity = power * pulse * (alert ? 0.78 : 0.36);
+  rig.podMat.color.copy(rig.arcMat.color);
+  rig.podMat.opacity = power * pulse * 0.84;
+}
+
 /**
- * 预分配固定顶点数 DynamicDrawUsage 的视锥扇区与棱线 BufferGeometry。
+ * 预分配固定顶点数 DynamicDrawUsage 的光学扇面与地面弧线 BufferGeometry。
  * 整个巡航生命周期内仅原地修改 TypedArray 並置 needsUpdate = true，0 new BufferGeometry / 0 dispose。
  */
 export function createCameraFovDynamicBuffers(
@@ -107,16 +131,20 @@ export function createCameraFovDynamicBuffers(
   sectorGeo.setAttribute('position', sectorPosAttr);
   sectorGeo.setAttribute('uv', sectorUvAttr);
   sectorGeo.setAttribute('normal', new THREE.BufferAttribute(sectorNormArr, 3));
-  sectorGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), maxRangeM + 0.5);
+  sectorGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Math.max(maxRangeM, podY) + 0.5);
 
-  // 2. 视锥棱线：5 条斜棱 + 2 条地面侧边 + segCount 条地面裁切弧线段
-  const coneSegCount = RIB_COUNT + 2 + segCount;
-  const conePosArr = new Float32Array(coneSegCount * 2 * 3);
+  const conePosArr = new Float32Array(segCount * 2 * 3);
   const conePosAttr = new THREE.BufferAttribute(conePosArr, 3);
   conePosAttr.setUsage(THREE.DynamicDrawUsage);
 
   const coneGeo = new THREE.BufferGeometry();
   coneGeo.setAttribute('position', conePosAttr);
+  const arcColors = new THREE.Float32BufferAttribute(new Float32Array(segCount * 2 * 4), 4);
+  for (let vertex = 0; vertex < arcColors.count; vertex++) {
+    const phase = Math.ceil(vertex / 2) / segCount;
+    arcColors.setXYZW(vertex, 1, 1, 1, Math.sin(phase * Math.PI) ** 2);
+  }
+  coneGeo.setAttribute('color', arcColors);
   coneGeo.boundingSphere = new THREE.Sphere(
     new THREE.Vector3(0, podY * 0.5, 0),
     Math.hypot(maxRangeM, podY) + 0.5
@@ -136,7 +164,7 @@ export function createCameraFovDynamicBuffers(
 }
 
 /**
- * 按连续平滑弧度 worldYawRad 原地更新摄像头扇区与棱线顶点缓冲（零堆分配、零几何体重建）。
+ * 按连续平滑弧度 worldYawRad 原地更新摄像头扇面与地面弧线顶点缓冲（零堆分配、零几何体重建）。
  */
 export function updateCameraFovBuffersInPlace(
   buffers: CameraFovDynamicBuffers,
@@ -151,7 +179,6 @@ export function updateCameraFovBuffersInPlace(
   const clampedFov = clamp(fovDeg, 10, 170);
   const halfFov = (clampedFov * Math.PI) / 360;
   const stepAngle = (2 * halfFov) / segCount;
-  const maxR = Math.max(800, rangeMm);
 
   const radiiM = buffers.clippedRadiiM;
   const bxArr = buffers.boundaryXM;
@@ -160,7 +187,7 @@ export function updateCameraFovBuffersInPlace(
   for (let i = 0; i <= segCount; i++) {
     const worldA = worldYawRad - halfFov + stepAngle * i;
     const distMm = sampleCameraWallDistanceMm(lut, worldA);
-    const distM = distMm * 0.001;
+    const distM = Math.min(distMm, rangeMm) * 0.001;
     radiiM[i] = distM;
     bxArr[i] = Math.sin(worldA) * distM;
     bzArr[i] = Math.cos(worldA) * distM;
@@ -170,7 +197,6 @@ export function updateCameraFovBuffersInPlace(
   const sectorPos = buffers.sectorPosAttr.array as Float32Array;
   const sectorUv = buffers.sectorUvAttr.array as Float32Array;
   const invSeg = 1 / segCount;
-  const invMaxRM = 1000 / maxR;
 
   let pOff = 0;
   let uvOff = 0;
@@ -180,15 +206,11 @@ export function updateCameraFovBuffersInPlace(
     const bx = bxArr[i + 1];
     const bz = bzArr[i + 1];
 
-    const da = clamp(radiiM[i] * invMaxRM, 0.08, 1.0);
-    const db = clamp(radiiM[i + 1] * invMaxRM, 0.08, 1.0);
     const ua = i * invSeg;
     const ub = (i + 1) * invSeg;
-    const uMid = (ua + ub) * 0.5;
 
-    // v0 = (0, 0, 0), v1 = (ax, 0, az), v2 = (bx, 0, bz)
     sectorPos[pOff++] = 0;
-    sectorPos[pOff++] = 0;
+    sectorPos[pOff++] = podY - sectorY;
     sectorPos[pOff++] = 0;
     sectorPos[pOff++] = ax;
     sectorPos[pOff++] = 0;
@@ -197,42 +219,18 @@ export function updateCameraFovBuffersInPlace(
     sectorPos[pOff++] = 0;
     sectorPos[pOff++] = bz;
 
-    sectorUv[uvOff++] = uMid;
+    sectorUv[uvOff++] = 0.5;
     sectorUv[uvOff++] = 0;
     sectorUv[uvOff++] = ua;
-    sectorUv[uvOff++] = da;
+    sectorUv[uvOff++] = 1;
     sectorUv[uvOff++] = ub;
-    sectorUv[uvOff++] = db;
+    sectorUv[uvOff++] = 1;
   }
   buffers.sectorPosAttr.needsUpdate = true;
   buffers.sectorUvAttr.needsUpdate = true;
 
-  // 2. 原地写入视锥棱线 position
   const conePos = buffers.conePosAttr.array as Float32Array;
   let cOff = 0;
-
-  for (let r = 0; r < RIB_COUNT; r++) {
-    const idx = Math.round((r / (RIB_COUNT - 1)) * segCount);
-    const ax = bxArr[idx];
-    const az = bzArr[idx];
-
-    conePos[cOff++] = 0;
-    conePos[cOff++] = podY;
-    conePos[cOff++] = 0;
-    conePos[cOff++] = ax;
-    conePos[cOff++] = sectorY;
-    conePos[cOff++] = az;
-
-    if (r === 0 || r === RIB_COUNT - 1) {
-      conePos[cOff++] = 0;
-      conePos[cOff++] = sectorY;
-      conePos[cOff++] = 0;
-      conePos[cOff++] = ax;
-      conePos[cOff++] = sectorY;
-      conePos[cOff++] = az;
-    }
-  }
-
   const arcY = sectorY + 0.001;
   for (let i = 0; i < segCount; i++) {
     conePos[cOff++] = bxArr[i];

@@ -42,11 +42,11 @@ export const STUDIO_SOFTBOX_PANELS: readonly SoftboxPanelSpec[] = [
   },
   {
     name: 'softbox_cool_sky_reflector',
-    size: [18, 9.5],
+    size: [22, 11],
     position: [-14, 5.5, 13],
     lookAt: [0, 1.4, 0],
     color: 0xcbdaf0,
-    intensity: 1.55,
+    intensity: 1.85,
   },
   {
     name: 'softbox_champagne_rim_strip',
@@ -58,11 +58,19 @@ export const STUDIO_SOFTBOX_PANELS: readonly SoftboxPanelSpec[] = [
   },
   {
     name: 'softbox_warm_front_kick',
-    size: [15, 6.2],
+    size: [17, 8],
     position: [13, 5.0, 14],
     lookAt: [0, 1.2, 0],
     color: 0xf2e4cf,
     intensity: 1.38,
+  },
+  {
+    name: 'softbox_north_clerestory',
+    size: [24, 4.2],
+    position: [-6, 8, -16],
+    lookAt: [0, 1, 0],
+    color: 0xc3d9ff,
+    intensity: 2.4,
   },
 ];
 
@@ -84,7 +92,7 @@ export function buildArchitecturalStudioSoftboxScene(): {
   const enclosureGeo = new THREE.BoxGeometry(36, 28, 36);
   geos.push(enclosureGeo);
   const enclosureMat = new THREE.MeshBasicMaterial({
-    color: 0x1d2027,
+    color: 0x393e49,
     side: THREE.BackSide,
   });
   mats.push(enclosureMat);
@@ -97,7 +105,7 @@ export function buildArchitecturalStudioSoftboxScene(): {
   const darkFloorGeo = new THREE.PlaneGeometry(36, 36);
   geos.push(darkFloorGeo);
   const darkFloorMat = new THREE.MeshBasicMaterial({
-    color: 0x040507,
+    color: 0x241e1b,
   });
   mats.push(darkFloorMat);
   const darkFloor = new THREE.Mesh(darkFloorGeo, darkFloorMat);
@@ -106,7 +114,6 @@ export function buildArchitecturalStudioSoftboxScene(): {
   darkFloor.position.y = -7.8;
   scene.add(darkFloor);
 
-  // 2. 五组高动态棚拍柔光箱与反光板（HDR 线性乘数通过 ACES Filmic 输出丝绸感高光）
   const panelGeo = new THREE.PlaneGeometry(1, 1);
   geos.push(panelGeo);
 
@@ -157,12 +164,6 @@ export function createArchitecturalStudioEnvironment(
   };
 }
 
-/**
- * 校准各主题下的棚拍环境反射强度：
- * - 暗夜（night）从死黑发闷的 0.092 抬升至通透克制的 0.28，令门框、家具倒角与车身腰线泛出丝绸立体高光，
- *   同时完整守住暗夜静谧氛围与 2700K 暖光开灯反差；
- * - 黄昏（sunset）0.34；晨曦（mist）0.52；日间（sunny）0.58。
- */
 export function resolveStudioEnvIntensity(theme: StudioTheme, solarEnvIntensity: number): number {
   switch (theme) {
     case 'night':

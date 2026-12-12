@@ -374,6 +374,21 @@ export interface WallSideRoomClip {
   spans: Array<[number, number]>;
 }
 
+export function fitCoveInset(
+  geo: WallGeometryInfo, clip: WallSideRoomClip, preferred: number, fallback: number,
+  blockingWalls: BlockingWallSegment[]
+): number {
+  if (preferred <= 0 || preferred >= fallback) return fallback;
+  for (const [start, end] of clip.spans) {
+    const spans = clipWallSpanToRoomContour(
+      geo.wall.start, [geo.tx, geo.ty], clip.normal, start, end, preferred, clip.room.polygon,
+      { endClearanceMm: 140, minLengthMm: 480, deepProbeExtraMm: 85, blockingWalls, excludeWallId: geo.wall.id }
+    );
+    if (!spans.some(([low, high]) => low <= start && high >= end)) return fallback;
+  }
+  return preferred;
+}
+
 /**
  * 针对单条墙体的单段自由区间，在左右两侧筛选全部符合条件的房间，并将每段灯带精确裁剪到对应房间多边形内。
  * 对外墙（`wall.type === 'exterior'`）严格保证仅取朝向室内的一侧，杜绝外墙外侧出现溢出光条。

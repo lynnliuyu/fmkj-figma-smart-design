@@ -6,7 +6,7 @@ import {
   createPoweredResidenceFxController, createSceneInteractionFxOverlay, getPoweredFxSpec,
   type PoweredResidenceFxController, type SceneInteractionFxOverlay, type SceneInteractionHostTarget,
 } from '../assets/poweredEffects';
-import { applyBreathingCameraPose, computeCinemaCameraPose } from '../core/cinemaCameras';
+import { applyBreathingCameraPose, computeCinemaCameraPose, overviewDirection } from '../core/cinemaCameras';
 import { disposeObjectGeometries, mm } from '../core/geometryUtils';
 import { GLB_ASSET_OVERRIDES, getLoadedGlbCount, type GlbLoadingProgressSnapshot } from '../core/glbAdapter';
 import { createWhiteModelMaterials } from '../core/materials';
@@ -18,7 +18,7 @@ import {
   createBlueprintMorphController, tweenCameraSpherical,
   type BlueprintMorphController, type BlueprintMorphStageId, type ViewDimensionMode,
 } from '../smart/blueprintMorph3D';
-import { createSandboxPedestal, PEDESTAL_DECK_MARGIN_M, type SandboxPedestalController } from '../smart/sandboxPedestal3D';
+import { createPedestalShadow, createSandboxPedestal, fitPedestalShadow, PEDESTAL_DECK_MARGIN_M, type SandboxPedestalController } from '../smart/sandboxPedestal3D';
 import {
   createSmartEffectsController, type SelectedSmartDevice, type SmartEffectsController,
   type SmartInteractiveKind, type SolarBeamContext,
@@ -110,8 +110,8 @@ const HERO_PEDESTAL_BOTTOM_Y = -0.22;
 const HERO_PEDESTAL_TOP_Y = -0.052;
 const HERO_ISO_FOV_DEG = 32;
 /** #468 桌面大视野构图：沙盘外轮廓投影半宽 / 半高占 NDC 的目标比例（1 = 贴满视口边缘） */
-export const HERO_ISO_DESKTOP_MAX_HALF_X = 0.88;
-export const HERO_ISO_DESKTOP_MAX_HALF_Y = 0.9;
+export const HERO_ISO_DESKTOP_MAX_HALF_X = 0.91;
+export const HERO_ISO_DESKTOP_MAX_HALF_Y = 0.92;
 
 const heroIsoPoseCache = new WeakMap<CompiledFloorPlan, Map<number, HeroIsoPose>>();
 
@@ -150,19 +150,6 @@ function collectHeroSilhouettePoints(compiled: CompiledFloorPlan): Array<[number
     );
   }
   return pts;
-}
-
-function setStandaloneIsoVectors(
-  compiled: CompiledFloorPlan,
-  outPos: THREE.Vector3,
-  outTarget: THREE.Vector3
-): void {
-  const cx = mm(compiled.boundsMm.centerX);
-  const cz = mm(compiled.boundsMm.centerY);
-  const span = Math.max(mm(compiled.boundsMm.width), mm(compiled.boundsMm.depth), 6);
-  const dist = span * 1.66;
-  outPos.set(cx + dist * 0.64, dist * 0.78, cz + dist * 0.74);
-  outTarget.set(cx - span * 0.14, 0.12, cz + span * 0.05);
 }
 
 function disposeSubsystemRef<T extends { root: THREE.Object3D; dispose: () => void }>(
@@ -235,7 +222,7 @@ export function computeHeroIsoPose(
   const isPortrait = viewportAspect < 0.92;
   const isWideDesktop = viewportAspect >= 1.15;
 
-  const dir = new THREE.Vector3(0.65, isPortrait ? 0.66 : 0.64, 0.76).normalize();
+  const dir = overviewDirection(compiled, isPortrait);
   const forward = dir.clone().negate();
   const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
   const up = new THREE.Vector3().crossVectors(right, forward).normalize();
@@ -247,7 +234,7 @@ export function computeHeroIsoPose(
   // - 竖屏移动端（390×844）：水平近满幅居中，垂直略偏上避开底部控制台。
   const desiredCenterX = isWideDesktop ? 0 : isPortrait ? 0 : -0.012;
   const maxHalfX = isWideDesktop ? HERO_ISO_DESKTOP_MAX_HALF_X : isPortrait ? 0.95 : 0.78;
-  const desiredCenterY = isPortrait ? 0.095 : 0.02;
+  const desiredCenterY = isPortrait ? 0.095 : 0.008;
   const maxHalfY = isPortrait ? 0.68 : HERO_ISO_DESKTOP_MAX_HALF_Y;
 
   const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(HERO_ISO_FOV_DEG * 0.5));
@@ -822,8 +809,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const effectiveShadowSize = isSoftware ? Math.min(1024, quality.shadowMapSize) : quality.shadowMapSize;
     keyLight.shadow.mapSize.set(effectiveShadowSize, effectiveShadowSize);
     keyLight.shadow.radius = quality.shadowRadius;
-    keyLight.shadow.bias = -0.00045;
-    keyLight.shadow.normalBias = 0.032;
+    keyLight.shadow.bias = -0.00055;
+    keyLight.shadow.normalBias = 0.05;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 68;
     scene.add(keyLight);
@@ -831,21 +818,18 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     keyLightRef.current = keyLight;
 
     const fillLight = new THREE.DirectionalLight(0xc9d1dc, 0.22);
+    fillLight.target = keyLight.target;
     fillLight.position.set(-14, 10, -10);
     scene.add(fillLight);
     fillLightRef.current = fillLight;
 
     const rimLight = new THREE.DirectionalLight(0xffffff, 0.28);
+    rimLight.target = keyLight.target;
     rimLight.position.set(0, 9, -18);
     scene.add(rimLight);
     rimLightRef.current = rimLight;
 
-    const groundGeo = new THREE.CircleGeometry(34, 48);
-    const groundMat = new THREE.ShadowMaterial({ opacity: 0.5 });
-    const ground = new THREE.Mesh(groundGeo, groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.36;
-    ground.receiveShadow = true;
+    const ground = createPedestalShadow();
     scene.add(ground);
     groundPlaneRef.current = ground;
 
@@ -1684,13 +1668,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         6
       );
       const viewportAspect = cachedVpW / Math.max(1, cachedVpH);
-      if (isHeroScrub) {
-        const heroPose = computeHeroIsoPose(curState.compiled, viewportAspect);
-        finalIsoPosVec.copy(heroPose.pos);
-        finalIsoTargetVec.copy(heroPose.target);
-      } else {
-        setStandaloneIsoVectors(curState.compiled, finalIsoPosVec, finalIsoTargetVec);
-      }
+      const overview = computeHeroIsoPose(curState.compiled, viewportAspect);
+      finalIsoPosVec.copy(overview.pos);
+      finalIsoTargetVec.copy(overview.target);
 
       let morphSmartIgnition = 1;
       let isMorphRunning = false;
@@ -2051,21 +2031,21 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       fillLight.position.set(
         cx - solar.sunDir.x * span * 1.4,
         span * 0.9,
-        cz - solar.sunDir.z * span * 1.4
+        cz + (0.86 - solar.sunDir.z * 1.4) * span
       );
 
       rimLight.color.lerp(solar.rimColor, lightAlpha);
       rimLight.intensity += (solar.rimIntensity - rimLight.intensity) * lightAlpha;
       rimLight.position.set(
-        cx - solar.sunDir.x * span * 1.1,
+        cx + solar.sunDir.z * span * 1.1,
         span * 0.65,
-        cz - solar.sunDir.z * span * 1.5
+        cz - solar.sunDir.x * span * 1.5
       );
 
-      const groundMatRef = ground.material as THREE.ShadowMaterial;
-      groundMatRef.opacity += (solar.shadowOpacity - groundMatRef.opacity) * lightAlpha;
+      const deck = pedestalRef.current?.root;
+      ground.visible = Boolean(deck?.visible);
+      ground.material.opacity = solar.shadowOpacity * (deck?.scale.y ?? 0);
       renderer.toneMappingExposure += (solar.exposure - renderer.toneMappingExposure) * lightAlpha;
-      // 定制建筑棚拍柔光箱环境反射强度：夜景校准至通透克制的 0.28（告别死黑 0.092），呈现雕塑弧面丝绸高光同时守住暗夜暖光反差
       const targetEnvIntensity = resolveStudioEnvIntensity(curState.theme, solar.envIntensity);
       scene.environmentIntensity += (targetEnvIntensity - scene.environmentIntensity) * lightAlpha;
       built?.architecturalPolish.updateTheme(curState.theme);
@@ -2292,8 +2272,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       disposeSubsystemRef(scene, blueprintMorphRef);
       disposeSubsystemRef(scene, pedestalRef);
       disposeSubsystemRef(scene, weatherRef);
-      groundGeo.dispose();
-      groundMat.dispose();
+      ground.geometry.dispose();
+      ground.material.dispose();
       envRTRef.current?.dispose();
       envRTRef.current = null;
       scene.environment = null;
@@ -2524,7 +2504,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const cz = mm(compiled.boundsMm.centerY);
     const span = Math.max(mm(compiled.boundsMm.width), mm(compiled.boundsMm.depth), 6);
     // 扩大阴影视锥以完整容纳黄昏低斜阳投射在整块沙盘底座上的长投影
-    const halfFrustum = span * 1.18;
+    const halfFrustum = span * 0.89;
 
     keyLight.target.position.set(cx, 0, cz);
     keyLight.shadow.camera.left = -halfFrustum;
@@ -2555,8 +2535,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         camAnimRef.current.active = false;
         blueprintMorph.skip(builtRef.current, '2d');
       } else {
-        setStandaloneIsoVectors(compiled, camera.position, controls.target);
-        camera.fov = 32;
+        const overview = computeHeroIsoPose(compiled, camera.aspect);
+        camera.position.copy(overview.pos);
+        controls.target.copy(overview.target);
+        camera.fov = overview.fov;
         blueprintMorph.skip(builtRef.current, '3d');
       }
       const allowRot = curView !== '2d';
@@ -2570,26 +2552,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (!directorLockedRef.current) {
         controls.update();
       }
-      // 在揭开黑曜石幕布与启动动画前执行唯一一次全场景 Shader 预编译（覆盖建筑、GLB、扫描线与智能特效），
-      // 彻底消灭动画中途 smartFx/scanline 首次显影触发的 WebGL 懒编译掉帧
-      const tempRestores: Array<{ obj: THREE.Object3D; visible: boolean }> = [];
-      const markTemporarilyVisible = (rootObj: THREE.Object3D | null | undefined) => {
-        if (!rootObj) return;
-        rootObj.traverse((node) => {
-          if (!node.visible) {
-            tempRestores.push({ obj: node, visible: false });
-            node.visible = true;
-          }
-        });
-      };
-      markTemporarilyVisible(blueprintMorph.root);
-      markTemporarilyVisible(smartEffectsRef.current?.root);
-      markTemporarilyVisible(poweredResidenceFxRef.current?.root);
-      markTemporarilyVisible(carHomeFxRef.current?.root);
+      const smartFx = smartEffectsRef.current;
+      const { smartState, theme, showWifiCoverage } = stateRef.current;
+      smartFx?.update(smartState, 0, 0, theme, cutWallIdsRef.current, undefined, showWifiCoverage);
       precompileCurrentScene({ force: true });
-      for (let i = tempRestores.length - 1; i >= 0; i -= 1) {
-        tempRestores[i].obj.visible = tempRestores[i].visible;
-      }
+      if (smartFx) smartFx.root.visible = !shouldPlayMorph && curView === '3d';
       if (shouldPlayMorph) {
         blueprintMorph.skip(builtRef.current, '2d');
       }
@@ -2724,7 +2691,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         sceneRef.current.add(pedestal.root);
         pedestalRef.current = pedestal;
         if (ground) {
-          ground.position.set(cx, pedestal.pedestalBottomY - 0.002, cz);
+          fitPedestalShadow(ground, compiled);
         }
       }
       ensureStudioEnvReady();
@@ -2813,8 +2780,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         });
       }
     } else {
-      setStandaloneIsoVectors(compiled, camera.position, controls.target);
-      camera.fov = 32;
+      const overview = computeHeroIsoPose(compiled, camera.aspect);
+      camera.position.copy(overview.pos);
+      controls.target.copy(overview.target);
+      camera.fov = overview.fov;
       if (!directorLockedRef.current) {
         controls.enableRotate = true;
         controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
@@ -3007,17 +2976,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const cx = mm(compiled.boundsMm.centerX), cz = mm(compiled.boundsMm.centerY);
     const span = Math.max(mm(compiled.boundsMm.width), mm(compiled.boundsMm.depth), 6);
     if (cameraPreset === 'iso') {
+      const overview = computeHeroIsoPose(compiled, cameraRef.current?.aspect ?? 1.6);
       if (stateRef.current.embedHero) {
-        const c = containerRef.current;
-        const heroPose = computeHeroIsoPose(compiled, c ? c.clientWidth / Math.max(1, c.clientHeight) : 1.6);
         heroUserOrbitRef.current = true;
         heroResetOrbitOnArriveRef.current = true;
-        startCameraFlight(heroPose.pos, heroPose.target, heroPose.fov, 1180);
-      } else {
-        const destPos = new THREE.Vector3(), destTarget = new THREE.Vector3();
-        setStandaloneIsoVectors(compiled, destPos, destTarget);
-        startCameraFlight(destPos, destTarget, 32, 1180);
       }
+      startCameraFlight(overview.pos, overview.target, overview.fov, 1180);
     } else if (cameraPreset === 'perspective') {
       const dist = span * 1.05;
       startCameraFlight(new THREE.Vector3(cx + dist * 0.76, dist * 0.44, cz + dist * 0.84), new THREE.Vector3(cx, 0.55, cz), 46, 1180);
@@ -3035,7 +2999,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     camAnimIsDirectorRef.current = false;
     yieldBreathingAndExit2D(true);
     const c = containerRef.current;
-    const overviewOverride = stateRef.current.embedHero ? computeHeroIsoPose(compiled, c ? c.clientWidth / Math.max(1, c.clientHeight) : 1.6) : undefined;
+    const overviewOverride = computeHeroIsoPose(compiled, c ? c.clientWidth / Math.max(1, c.clientHeight) : 1.6);
     const pose = computeCinemaCameraPose(compiled, cinemaCameraPreset, { overviewOverride });
     if (stateRef.current.embedHero) {
       heroUserOrbitRef.current = true;
@@ -3292,10 +3256,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const planPose = morph.getPlanCameraPose();
       startCameraFlight(planPose.pos, planPose.target, planPose.fov, 650);
     } else {
-      const destPos = new THREE.Vector3();
-      const destTarget = new THREE.Vector3();
-      setStandaloneIsoVectors(compiled, destPos, destTarget);
-      startCameraFlight(destPos, destTarget, 32, 650);
+      const overview = computeHeroIsoPose(compiled, cameraRef.current?.aspect ?? 1.6);
+      startCameraFlight(overview.pos, overview.target, overview.fov, 650);
     }
     const nextStage = targetMode === '2d' ? 'plan_2d' : 'complete';
     lastMorphHudKeyRef.current = `false:${targetMode}:${morph.getStatus().direction}:${nextStage}`;

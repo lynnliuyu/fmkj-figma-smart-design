@@ -102,13 +102,22 @@ function waveFront(radius: number, rise: number) {
   return geo;
 }
 
-const scan = /* glsl */ `
+const scanProfile = /* glsl */ `
   float x=abs(p.x), z=vUv.y;
   float edge=(1.-smoothstep(.79,1.,x))*(1.-smoothstep(.69,1.,z))*smoothstep(0.,.08,z);
   float waist=abs(p.x-.37*sin(uTime*.95));
   float grain=.08+.16*exp(-waist*6.)+.22*line(waist,.008);
-  emit(vec3(.62,.86,.83),edge*grain*(1.-.56*z));
 `;
+
+const scan = `${scanProfile}emit(vec3(.62,.86,.83),edge*grain*(1.-.56*z));`;
+
+export function createRoomCameraFanMaterial() {
+  return makeOpticalMaterial('camera_fov_scan', `
+    p.x /= max(vUv.y, .001);
+    ${scanProfile}
+    emit(uColorA,edge*grain*(1.-.56*z));
+  `);
+}
 
 function cameraFan() {
   const geo = new THREE.PlaneGeometry(1, 1, 44, 9);

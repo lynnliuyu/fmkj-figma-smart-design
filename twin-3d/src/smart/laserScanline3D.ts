@@ -37,19 +37,19 @@ void main() {
   // 建筑边界发丝级双色激光框（极细暖香槟主边 + 内侧玉青折射微晕）
   vec2 edgeDist = min( vUv, 1.0 - vUv );
   float minEdge = min( edgeDist.x, edgeDist.y );
-  float perimeterCore = smoothstep( 0.011, 0.0015, minEdge );
-  float perimeterHalo = exp( -minEdge * 34.0 ) * 0.42;
+  float perimeterCore = 1.0 - smoothstep(0.0004, max(0.002, fwidth(minEdge)), minEdge);
+  float perimeterHalo = exp( -minEdge * 55.0 ) * 0.28;
 
   // 内部极克制建筑模数激光测绘格网与微扫描波前沿
   vec2 gridUv = fract( vUv * 12.0 );
   vec2 gridLine = min( gridUv, 1.0 - gridUv );
-  float fineGrid = smoothstep( 0.022, 0.003, min( gridLine.x, gridLine.y ) );
-  float gridNodes = smoothstep( 0.055, 0.008, length( gridLine ) );
+  float fineGrid = 1.0 - smoothstep(0.003, 0.022, min(gridLine.x, gridLine.y));
+  float gridNodes = 1.0 - smoothstep(0.008, 0.055, length(gridLine));
 
   // 沿对角/纵轴缓缓游走的全息扫描激光前沿丝
-  float wavePos = fract( uSweepPhase + uTime * 0.22 );
-  float sweepLine = exp( -abs( vUv.y - wavePos ) * 36.0 );
-  float softField = 0.065 + 0.14 * sweepLine;
+  float wave = length((vUv - vec2(.42,.46)) * vec2(1.08,1.0)) - uSweepPhase;
+  float sweepLine = exp(-abs(wave)*120.0) + 0.25*exp(-abs(wave+.045)*75.0);
+  float softField = 0.04 + 0.38 * exp(-abs(wave)*14.0);
 
   vec3 edgeCol = mix( uChampagneColor, uJadeColor, 0.36 + 0.28 * sin( vUv.x * 6.2831 + uTime * 1.6 ) );
   vec3 gridCol = mix( uJadeColor, uChampagneColor, 0.45 );
@@ -87,7 +87,7 @@ void main() {
   // vUv.y = 1.0 为激光扫描前沿顶边（锐利高亮），向下 220mm 柔和羽化消散
   float topEdge = pow( smoothstep( 0.78, 1.0, vUv.y ), 2.2 );
   float bodyTail = pow( clamp( vUv.y, 0.0, 1.0 ), 3.2 ) * 0.46;
-  float shimmer = 0.84 + 0.16 * sin( vUv.x * 28.0 - uTime * 3.2 );
+  float shimmer = 0.72 + 0.12 * sin( vUv.x * 12.566 - uTime * 1.6 );
 
   vec3 col = mix( uJadeColor, uChampagneColor, smoothstep( 0.42, 0.98, vUv.y ) ) * shimmer;
   float alpha = clamp( ( topEdge * 0.95 + bodyTail ) * uIntensity, 0.0, 0.85 );
@@ -95,6 +95,11 @@ void main() {
   gl_FragColor = vec4( col, alpha );
 }
 `;
+
+export function wallRise(progress: number, exterior: boolean, wave: number) {
+  const start = (exterior ? 0.17 : 0.225) + wave * 0.043;
+  return smoothstep(start, start + 0.11, progress);
+}
 
 function buildPerimeterRibbonGeometry(widthM: number, depthM: number, bandHeightM: number): THREE.BufferGeometry {
   const hw = widthM * 0.5;
@@ -247,10 +252,6 @@ export function createLaserScanlineController(
         return state;
       }
 
-      // 激光高度轨迹：
-      // - 0.16..0.38：紧贴建筑墙体拉升前沿，从 0.04m 精准扫升至墙顶 maxHeightM；
-      // - 0.38..0.76：随门窗落位与雕塑家具微弹跳定型，从低区家具高度平滑校准扫至 1.85m；
-      // - 0.76..0.89：向上轻盈滑出墙顶消隐。
       let scanYM: number;
       if (p <= 0.38) {
         const u = clamp((p - 0.16) / 0.22, 0, 1);
@@ -259,19 +260,19 @@ export function createLaserScanlineController(
       } else if (p <= 0.76) {
         const u = clamp((p - 0.38) / 0.38, 0, 1);
         // 先平滑回落扫过门窗/家具基准面，再随家具弹跳定型稳步上升
-        const wave = Math.sin(u * Math.PI);
-        scanYM = THREE.MathUtils.lerp(maxHeightM * 0.86, 0.42, wave * 0.72) + u * 0.35;
+        const wave = Math.sin(u * Math.PI) ** 2;
+        scanYM = THREE.MathUtils.lerp(maxHeightM, 0.42, wave * 0.64);
       } else {
         const u = clamp((p - 0.76) / 0.13, 0, 1);
-        scanYM = THREE.MathUtils.lerp(maxHeightM * 0.88, maxHeightM + 0.28, u);
+        scanYM = THREE.MathUtils.lerp(maxHeightM, maxHeightM + 0.28, smoothstep(0, 1, u));
       }
 
       const isDark = theme === 'night' || theme === 'sunset';
-      const themeGain = isDark ? 1.05 : 0.72;
+      const themeGain = isDark ? 0.82 : 0.64;
       const intensity = rawEnv * themeGain;
 
       planeMat.uniforms.uTime.value = elapsedSec + p * 6.0;
-      planeMat.uniforms.uSweepPhase.value = p * 2.4;
+      planeMat.uniforms.uSweepPhase.value = (p - 0.16) * 1.32;
       curtainMat.uniforms.uTime.value = elapsedSec + p * 6.0;
 
       if (isDark) {

@@ -122,7 +122,7 @@ interface WallTrimInfo {
 }
 
 /** 计算纤薄视觉墙体参数（外墙 92mm 紧贴内壁、内墙 60mm、半墙 88mm） */
-function computeVisualProfile(geo: WallGeometryInfo): WallVisualProfile {
+export function computeVisualProfile(geo: WallGeometryInfo): WallVisualProfile {
   const origHalfMm = geo.thickness / 2;
   if (geo.wall.type === 'exterior') {
     const visualThickMm = Math.min(geo.thickness, 92);
