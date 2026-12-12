@@ -1,3 +1,5 @@
+import { getPolygonCentroid } from '../core/placementSolver';
+import { resolveStandards } from '../core/standards';
 import type {
   AcDesignMode,
   Backdrop2dCalibration,
@@ -12,8 +14,44 @@ import type {
   WallSpec,
   ZonePresetInvocation,
 } from '../core/types';
+import {
+  clampLinearFixtureToRoomContour,
+  findNearestWallMountPose,
+} from '../smart/roomContourClamp';
 
 import { resolveEeveeDeviceSpec, type EeveeSmartKind } from './deviceSpec';
+
+const WALL_SURFACE_SNAP_ASSETS = new Set<string>([
+  'switch_single',
+  'switch_double',
+  'switch_triple',
+  'switch_quad',
+  'smart_control_panel',
+  'smart_panel_10',
+  'smart_panel_4',
+  'vrf_thermostat',
+  'smart_doorbell',
+  'wifi_ap_panel',
+  'network_panel',
+  'socket_general',
+  'socket_bedside',
+  'socket_counter',
+  'socket_splash',
+  'socket_ac',
+  'socket_usb',
+  'socket_double_panel',
+  'sensor_climate',
+  'sensor_contact',
+  'wall_light_fixture',
+  'ev_charger_wallbox',
+  'smart_gateway',
+  'smart_generic_node',
+]);
+
+const LINEAR_CLAMP_ASSET_WIDTHS: Record<string, { defaultMm: number; minMm: number }> = {
+  light_strip_bar: { defaultMm: 760, minMm: 240 },
+  track_light_bar: { defaultMm: 900, minMm: 400 },
+};
 
 /**
  * Eevee 点位图图纸描述（字段口径与 Eevee `src/lib/point-scene.ts` 的 `SheetInfo` / `SheetObj` 一致）
@@ -388,6 +426,11 @@ export function compileEeveeProjectToFloorPlan(
         });
 
   const roomById = new Map(rooms.map((r) => [r.id, r]));
+  const standards = resolveStandards(shell.standards);
+  const boundsCenter: Vec2Mm = [
+    (wallBoundsMm.minX + wallBoundsMm.maxX) * 0.5,
+    (wallBoundsMm.minY + wallBoundsMm.maxY) * 0.5,
+  ];
 
   // 2. 根据 Eevee 真实点位与报价阶段推导照明/空调设计方案（定稿报价阶段强制以报价结论为准）
   const hasNoMainLights = points.some((p) => {
@@ -462,16 +505,86 @@ export function compileEeveeProjectToFloorPlan(
     const itemId = `eevee_pt_${pt.id}`;
     const assetId =
       room?.isWetArea && mapped.wetAssetId ? mapped.wetAssetId : mapped.assetId;
-    const rotDeg = hasAngle ? Math.round((-pt.angle! * 180) / Math.PI) : 0;
+    const hasExplicitNonZeroAngle = hasAngle && Math.abs(pt.angle!) >= 1e-3;
+    let rotDeg = hasAngle ? Math.round((-pt.angle! * 180) / Math.PI) : 0;
+    let posX = xMm;
+    let posY = yMm;
+    let clampedSize: ItemSpec['size'] | undefined;
+
+    // 贴墙设备（86 开关 / 中控屏 / 门铃 / 温控器 / 插座等）靠近实墙时，自动贴合室侧内墙面并朝向室内，避免埋入墙体或背向镜头
+    if (WALL_SURFACE_SNAP_ASSETS.has(assetId) && shell.walls.length > 0) {
+      const wallMount = findNearestWallMountPose({
+        xMm: posX,
+        yMm: posY,
+        room,
+        walls: shell.walls,
+        standards,
+        boundsCenter,
+        maxDistMm: 420,
+      });
+      if (wallMount) {
+        if (!hasExplicitNonZeroAngle) {
+          rotDeg = Math.round((wallMount.rotationRad * 180) / Math.PI);
+        }
+        if (wallMount.distMm <= wallMount.halfThicknessMm + 12 || (!hasExplicitNonZeroAngle && wallMount.distMm <= 260)) {
+          posX = Math.round(wallMount.surfacePoint[0]);
+          posY = Math.round(wallMount.surfacePoint[1]);
+        }
+      }
+    }
+
+    // 线性灯带 / 轨道灯点位严格钳制在所属房间多边形轮廓内，杜绝越出外墙顶缘的溢出白条
+    const linearSpec = LINEAR_CLAMP_ASSET_WIDTHS[assetId];
+    if (linearSpec && room && room.polygon.length >= 3) {
+      const rotRad = (rotDeg * Math.PI) / 180;
+      let clamped = clampLinearFixtureToRoomContour(
+        posX,
+        posY,
+        linearSpec.defaultMm,
+        rotRad,
+        room.polygon,
+        { endClearanceMm: 110, minLengthMm: linearSpec.minMm }
+      );
+      if (!clamped.inside) {
+        const [rcx, rcy] = getPolygonCentroid(room.polygon);
+        for (const alpha of [0.25, 0.5, 0.75, 1.0]) {
+          const tryX = posX + (rcx - posX) * alpha;
+          const tryY = posY + (rcy - posY) * alpha;
+          const attempt = clampLinearFixtureToRoomContour(
+            tryX,
+            tryY,
+            linearSpec.defaultMm,
+            rotRad,
+            room.polygon,
+            { endClearanceMm: 110, minLengthMm: linearSpec.minMm }
+          );
+          if (attempt.inside) {
+            clamped = attempt;
+            break;
+          }
+        }
+      }
+      if (clamped.inside) {
+        posX = Math.round(clamped.cxMm);
+        posY = Math.round(clamped.cyMm);
+        if (clamped.lengthMm < linearSpec.defaultMm - 10) {
+          clampedSize = { width: Math.round(clamped.lengthMm) };
+        }
+      }
+    }
+
+    meta.xMm = posX;
+    meta.yMm = posY;
 
     items.push({
       id: itemId,
       assetId,
       label: pt.productName ? `${pt.code} · ${pt.productName}` : `${pt.code} · ${mapped.labelZh}`,
       roomId,
+      ...(clampedSize ? { size: clampedSize } : {}),
       placement: {
         mode: 'world',
-        position: [xMm, yMm],
+        position: [posX, posY],
         rotationDeg: rotDeg,
         ...(mapped.elevationMm !== undefined ? { elevation: mapped.elevationMm } : {}),
       },

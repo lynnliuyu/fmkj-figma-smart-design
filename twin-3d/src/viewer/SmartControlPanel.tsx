@@ -99,6 +99,27 @@ const ARM_MODE_OPTIONS: Array<{ mode: SecurityArmMode; label: string; toneClass:
 ];
 const ARM_MODE_SUMMARY: Record<SecurityArmMode, string> = { disarmed: '已撤防', home_armed: '居家布防', away_armed: '离家布防' };
 
+export const ACTIVE_SCENE_STATUS_LABEL: Record<SmartSceneId, string> = {
+  home: '归家欢迎',
+  warm_vibe: '暖居氛围',
+  soft_glow: '柔光氛围',
+  cinema: '家庭影院',
+  bright: '亲友会客',
+  night: '柔和起夜',
+  away: '离家布防',
+};
+
+export function formatSmartControlStatusSummary(
+  smartState: Pick<SmartHomeState, 'activeScene' | 'lights' | 'security'>
+): string {
+  const litLightsCount = smartState.lights.filter((l) => l.on).length;
+  const modeLabel =
+    smartState.activeScene !== 'custom'
+      ? ACTIVE_SCENE_STATUS_LABEL[smartState.activeScene]
+      : ARM_MODE_SUMMARY[smartState.security.armMode];
+  return `灯 ${litLightsCount} 开 · ${modeLabel}`;
+}
+
 const STANDBY_WATTS = 42;
 const HOURLY_LABELS = ['00', '03', '06', '09', '12', '15', '18', '21'];
 const STRIP_ZONE_SHORT: Record<string, string> = {
@@ -395,7 +416,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
   const openContactsCount = smartState.security.contacts.filter((c) => c.open).length;
   const isKw = smartState.totalPowerW >= 1000;
   const powerDisplayVal = isKw ? (smartState.totalPowerW / 1000).toFixed(2) : String(Math.round(smartState.totalPowerW));
-  const statusSummary = `灯 ${litLightsCount} 开 · ${ARM_MODE_SUMMARY[armMode]}`;
+  const statusSummary = formatSmartControlStatusSummary(smartState);
   const veh0 = smartState.vehicles[0];
   const gd0 = smartState.garageDoors[0];
   const ch0 = smartState.evChargers[0];
@@ -420,7 +441,12 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
             {readOnly && <span className="sh-readonly-chip">只读</span>}
             {!readOnly && pendingCount > 0 && <span className="sh-sync-chip">确认中</span>}
           </div>
-          <div className="sh-deck-summary" title={activeAlert ? activeAlert.message : statusSummary}>
+          <div
+            className="sh-deck-summary"
+            data-slot="smart-control-summary"
+            data-active-scene={smartState.activeScene}
+            title={activeAlert ? activeAlert.message : statusSummary}
+          >
             {isCollapsed && activeAlert ? `告警 · ${activeAlert.message}` : statusSummary}
           </div>
         </div>

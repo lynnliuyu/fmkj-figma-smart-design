@@ -248,7 +248,10 @@ export function applyEeveeCommand(
         }),
       });
     case 'security.arm':
-      return applySecurityArmMode(state, cmd.armMode);
+      return {
+        ...applySecurityArmMode(state, cmd.armMode),
+        activeScene: 'custom',
+      };
     case 'security.lock': {
       const targetLock = state.security.locks.find((l) => l.id === cmd.id);
       const openingId = targetLock?.openingId;

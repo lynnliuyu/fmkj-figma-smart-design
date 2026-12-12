@@ -44,6 +44,14 @@ import {
   createSubFloorPipeTexture,
   createVerticalWispTexture,
 } from './fxTextures';
+import {
+  buildBlockingWallSegments,
+  buildRoomPolygonIndex,
+  clampLinearFixtureToRoomContour,
+  clipWallSpanToRoomContour,
+  isPointInPolygon2D,
+  resolveWallSideRoomClips,
+} from './roomContourClamp';
 import { intersectRaySegment2D, prepareWallBoxes } from './visibilityGeometry';
 import type {
   AcMode,
@@ -653,6 +661,8 @@ export function createSmartEffectsController(
   for (const room of compiled.spec.rooms) {
     roomMap.set(room.id, room);
   }
+  const roomPolygonIndex = buildRoomPolygonIndex(compiled.spec.rooms);
+  const blockingWallSegments = buildBlockingWallSegments(wallGeoMap.values());
 
   const roomMetricMap = new Map<string, (typeof compiled.roomMetrics)[number]>();
   for (const rm of compiled.roomMetrics) {
@@ -700,43 +710,70 @@ export function createSmartEffectsController(
     for (const [segStart, segEnd] of freeIntervals) {
       const segLen = segEnd - segStart;
       if (segLen < 60) continue;
-      const midS = (segStart + segEnd) / 2;
-      const midX = wall.start[0] + geo.tx * midS, midY = wall.start[1] + geo.ty * midS;
-      const rightRoom = findRoomAtProbe(midX, midY, geo.normalRight, geo.thickness, compiled.spec.rooms);
-      const leftRoom = findRoomAtProbe(midX, midY, geo.normalLeft, geo.thickness, compiled.spec.rooms);
-      const rightOk = rightRoom && !isSwimmingPoolRoom(rightRoom) ? rightRoom : undefined;
-      const leftOk = leftRoom && !isSwimmingPoolRoom(leftRoom) ? leftRoom : undefined;
-      const sidesToBuild: Array<{ normal: Vec2Mm; floorElevMm: number }> = [];
-      if (wall.type === 'exterior') {
-        if (rightOk) sidesToBuild.push({ normal: geo.normalRight, floorElevMm: rightOk.floorElevationMm ?? 0 });
-        else if (leftOk) sidesToBuild.push({ normal: geo.normalLeft, floorElevMm: leftOk.floorElevationMm ?? 0 });
-        else if (!rightRoom && !leftRoom) {
-          const dotR = (boundsCenter[0] - midX) * geo.normalRight[0] + (boundsCenter[1] - midY) * geo.normalRight[1];
-          sidesToBuild.push({ normal: dotR >= 0 ? geo.normalRight : geo.normalLeft, floorElevMm: 0 });
+      const stripOutMm = geo.thickness / 2 + 5;
+      const clippedSides: Array<{ normal: Vec2Mm; floorElevMm: number; spans: Array<[number, number]> }> = [];
+      if (roomPolygonIndex.length > 0) {
+        const roomClips = resolveWallSideRoomClips(
+          geo,
+          segStart,
+          segEnd,
+          stripOutMm,
+          roomPolygonIndex,
+          boundsCenter,
+          (room) => !isSwimmingPoolRoom(room),
+          {
+            endClearanceMm: 35,
+            minLengthMm: 60,
+            deepProbeExtraMm: 55,
+            blockingWalls: blockingWallSegments,
+            excludeWallId: wall.id,
+            wallCrossingPadMm: 16,
+          }
+        );
+        for (const clip of roomClips) {
+          clippedSides.push({
+            normal: clip.normal,
+            floorElevMm: clip.room.floorElevationMm ?? 0,
+            spans: clip.spans,
+          });
         }
-      } else if (rightRoom || leftRoom) {
-        if (rightOk) sidesToBuild.push({ normal: geo.normalRight, floorElevMm: rightOk.floorElevationMm ?? 0 });
-        if (leftOk) sidesToBuild.push({ normal: geo.normalLeft, floorElevMm: leftOk.floorElevationMm ?? 0 });
       } else {
-        sidesToBuild.push({ normal: geo.normalRight, floorElevMm: 0 }, { normal: geo.normalLeft, floorElevMm: 0 });
+        const midS = (segStart + segEnd) / 2;
+        const midX = wall.start[0] + geo.tx * midS;
+        const midY = wall.start[1] + geo.ty * midS;
+        if (wall.type === 'exterior') {
+          const dotR = (boundsCenter[0] - midX) * geo.normalRight[0] + (boundsCenter[1] - midY) * geo.normalRight[1];
+          clippedSides.push({ normal: dotR >= 0 ? geo.normalRight : geo.normalLeft, floorElevMm: 0, spans: [[segStart, segEnd]] });
+        } else {
+          clippedSides.push(
+            { normal: geo.normalRight, floorElevMm: 0, spans: [[segStart, segEnd]] },
+            { normal: geo.normalLeft, floorElevMm: 0, spans: [[segStart, segEnd]] }
+          );
+        }
       }
 
-      const stripGeo = trackGeo(new THREE.BoxGeometry(mm(segLen), mm(18), mm(8)));
-      const washGeo = baseboardWashTex ? trackGeo(new THREE.PlaneGeometry(mm(segLen), 0.14)) : null;
-      for (const sideInfo of sidesToBuild) {
-        const stripOutMm = geo.thickness / 2 + 5;
-        const stripCenterYmm = sideInfo.floorElevMm + 26;
-        const stripMesh = fxMesh(baseboardGroup, stripGeo, baseboardMat, 2, [mm(midX + sideInfo.normal[0] * stripOutMm), mm(stripCenterYmm), mm(midY + sideInfo.normal[1] * stripOutMm)], { rotY: geo.rotationY, untrackGeo: true });
-        let washMesh: THREE.Mesh | null = null;
-        if (washGeo && baseboardWashMat) {
-          const washOutMm = geo.thickness / 2 + 72;
-          const holder = new THREE.Group();
-          holder.position.set(mm(midX + sideInfo.normal[0] * washOutMm), mm(sideInfo.floorElevMm) + 0.012, mm(midY + sideInfo.normal[1] * washOutMm));
-          holder.rotation.y = facingToRotationY(sideInfo.normal[0], sideInfo.normal[1]);
-          washMesh = fxMesh(holder, washGeo, baseboardWashMat, 1, undefined, { rotX: -Math.PI / 2, skipRaycast: true, untrackGeo: true });
-          baseboardGroup.add(holder);
+      for (const sideInfo of clippedSides) {
+        for (const [subStart, subEnd] of sideInfo.spans) {
+          const subLen = subEnd - subStart;
+          if (subLen < 60) continue;
+          const midS = (subStart + subEnd) / 2;
+          const midX = wall.start[0] + geo.tx * midS;
+          const midY = wall.start[1] + geo.ty * midS;
+          const stripGeo = trackGeo(new THREE.BoxGeometry(mm(subLen), mm(18), mm(8)));
+          const washGeo = baseboardWashTex ? trackGeo(new THREE.PlaneGeometry(mm(subLen), 0.14)) : null;
+          const stripCenterYmm = sideInfo.floorElevMm + 26;
+          const stripMesh = fxMesh(baseboardGroup, stripGeo, baseboardMat, 2, [mm(midX + sideInfo.normal[0] * stripOutMm), mm(stripCenterYmm), mm(midY + sideInfo.normal[1] * stripOutMm)], { rotY: geo.rotationY, untrackGeo: true });
+          let washMesh: THREE.Mesh | null = null;
+          if (washGeo && baseboardWashMat) {
+            const washOutMm = geo.thickness / 2 + 72;
+            const holder = new THREE.Group();
+            holder.position.set(mm(midX + sideInfo.normal[0] * washOutMm), mm(sideInfo.floorElevMm) + 0.012, mm(midY + sideInfo.normal[1] * washOutMm));
+            holder.rotation.y = facingToRotationY(sideInfo.normal[0], sideInfo.normal[1]);
+            washMesh = fxMesh(holder, washGeo, baseboardWashMat, 1, undefined, { rotX: -Math.PI / 2, skipRaycast: true, untrackGeo: true });
+            baseboardGroup.add(holder);
+          }
+          baseboardSegments.push({ wallId: wall.id, stripTopMm: stripCenterYmm + 9, stripMesh, washMesh });
         }
-        baseboardSegments.push({ wallId: wall.id, stripTopMm: stripCenterYmm + 9, stripMesh, washMesh });
       }
     }
   }
@@ -1051,47 +1088,76 @@ export function createSmartEffectsController(
       if (!geo || geo.length < 1300) continue;
 
       const spans = computeWallFreeSpans(wall.id, geo.length, 220, 150);
+      const targetRoom = roomMap.get(roomId);
 
-      for (const [s0, s1] of spans) {
-        const spanLen = s1 - s0;
-        if (spanLen < 1100) continue;
-        // 取最靠近房间质心的安装中点（限制在实墙段内）
-        const projS =
-          (centroidMm[0] - wall.start[0]) * geo.tx + (centroidMm[1] - wall.start[1]) * geo.ty;
-        const mountS = clamp(projS, s0 + 520, s1 - 520);
-        const mx = wall.start[0] + geo.tx * mountS;
-        const my = wall.start[1] + geo.ty * mountS;
+      for (const [rawS0, rawS1] of spans) {
+        if (rawS1 - rawS0 < 1100) continue;
+        const candidatePairs: Array<{ s0: number; s1: number; normal: Vec2Mm }> = [];
+        if (targetRoom && targetRoom.polygon.length >= 3) {
+          for (const normal of [geo.normalRight, geo.normalLeft] as const) {
+            const clipped = clipWallSpanToRoomContour(
+              wall.start,
+              [geo.tx, geo.ty],
+              normal,
+              rawS0,
+              rawS1,
+              geo.thickness / 2 + 24,
+              targetRoom.polygon,
+              {
+                endClearanceMm: 140,
+                minLengthMm: 900,
+                deepProbeExtraMm: 85,
+                blockingWalls: blockingWallSegments,
+                excludeWallId: wall.id,
+                wallCrossingPadMm: 28,
+              }
+            );
+            for (const [cs0, cs1] of clipped) {
+              candidatePairs.push({ s0: cs0, s1: cs1, normal });
+            }
+          }
+        } else {
+          const projS0 = (centroidMm[0] - wall.start[0]) * geo.tx + (centroidMm[1] - wall.start[1]) * geo.ty;
+          const ms = clamp(projS0, rawS0 + 520, rawS1 - 520);
+          const mpx = wall.start[0] + geo.tx * ms;
+          const mpy = wall.start[1] + geo.ty * ms;
+          const rr = findRoomAtProbe(mpx, mpy, geo.normalRight, geo.thickness, compiled.spec.rooms);
+          const lr = findRoomAtProbe(mpx, mpy, geo.normalLeft, geo.thickness, compiled.spec.rooms);
+          const mn = rr?.id === roomId ? geo.normalRight : lr?.id === roomId ? geo.normalLeft : null;
+          if (mn) candidatePairs.push({ s0: rawS0, s1: rawS1, normal: mn });
+        }
 
-        const rightRoom = findRoomAtProbe(mx, my, geo.normalRight, geo.thickness, compiled.spec.rooms);
-        const leftRoom = findRoomAtProbe(mx, my, geo.normalLeft, geo.thickness, compiled.spec.rooms);
+        for (const { s0, s1, normal: matchNormal } of candidatePairs) {
+          const spanLen = s1 - s0;
+          if (spanLen < 900) continue;
+          const halfMargin = Math.min(520, spanLen * 0.45);
+          // 取最靠近房间质心的安装中点（严格限制在房间内实墙段内）
+          const projS =
+            (centroidMm[0] - wall.start[0]) * geo.tx + (centroidMm[1] - wall.start[1]) * geo.ty;
+          const mountS = clamp(projS, s0 + halfMargin, s1 - halfMargin);
+          const mx = wall.start[0] + geo.tx * mountS;
+          const my = wall.start[1] + geo.ty * mountS;
 
-        const matchNormal =
-          rightRoom?.id === roomId
-            ? geo.normalRight
-            : leftRoom?.id === roomId
-              ? geo.normalLeft
-              : null;
-        if (!matchNormal) continue;
+          const distToCentroid = Math.hypot(mx - centroidMm[0], my - centroidMm[1]);
+          // 优先室内实体背墙（如客厅北墙 W_MASTER_S），更贴合真实中央空调吊顶边吊与挂机落位
+          const interiorBonus = wall.type === 'interior' ? 1200 : wall.type === 'partition' ? 700 : 0;
+          // 优先面向室内南/东向（从默认东南轴测镜头清晰可见）
+          const viewBonus = matchNormal[0] * 360 + matchNormal[1] * 420;
+          const score = interiorBonus + viewBonus + Math.min(spanLen, 2600) * 0.35 - distToCentroid * 0.4;
 
-        const distToCentroid = Math.hypot(mx - centroidMm[0], my - centroidMm[1]);
-        // 优先室内实体背墙（如客厅北墙 W_MASTER_S），更贴合真实中央空调吊顶边吊与挂机落位
-        const interiorBonus = wall.type === 'interior' ? 1200 : wall.type === 'partition' ? 700 : 0;
-        // 优先面向室内南/东向（从默认东南轴测镜头清晰可见）
-        const viewBonus = matchNormal[0] * 360 + matchNormal[1] * 420;
-        const score = interiorBonus + viewBonus + Math.min(spanLen, 2600) * 0.35 - distToCentroid * 0.4;
-
-        if (!best || score > best.score) {
-          const surfaceOffset = geo.thickness / 2;
-          best = {
-            score,
-            wallId: wall.id,
-            mountSMm: mountS,
-            xMm: mx + matchNormal[0] * surfaceOffset,
-            yMm: my + matchNormal[1] * surfaceOffset,
-            normal: matchNormal,
-            rotationY: facingToRotationY(matchNormal[0], matchNormal[1]),
-            usableLenMm: spanLen,
-          };
+          if (!best || score > best.score) {
+            const surfaceOffset = geo.thickness / 2;
+            best = {
+              score,
+              wallId: wall.id,
+              mountSMm: mountS,
+              xMm: mx + matchNormal[0] * surfaceOffset,
+              yMm: my + matchNormal[1] * surfaceOffset,
+              normal: matchNormal,
+              rotationY: facingToRotationY(matchNormal[0], matchNormal[1]),
+              usableLenMm: spanLen,
+            };
+          }
         }
       }
     }
@@ -1914,7 +1980,7 @@ export function createSmartEffectsController(
           : wDir === 'up' ? [0, washDepth * 0.5 + 0.004, 0.011]
             : wDir === 'floor_out' ? [0, -0.022, washDepth * 0.5]
               : [0, 0, -0.006];
-      fxMesh(segHolder, new THREE.PlaneGeometry(lenM * 1.06, washDepth), rig.washMat, 2, wPos, {
+      fxMesh(segHolder, new THREE.PlaneGeometry(Math.min(lenM * 1.06, lenM + 0.14), washDepth), rig.washMat, 2, wPos, {
         rotX: wDir === 'floor_out' ? -Math.PI / 2 : 0,
         rotZ: wDir === 'up' ? Math.PI : wDir === 'back_halo' && isVert ? Math.PI / 2 : 0,
         skipRaycast: true,
@@ -1966,83 +2032,92 @@ export function createSmartEffectsController(
     for (const [s0, s1] of freeSpans) {
       const spanLen = s1 - s0;
       if (spanLen < 900) continue;
-      const midS = (s0 + s1) / 2;
-      const midX = wall.start[0] + geo.tx * midS;
-      const midY = wall.start[1] + geo.ty * midS;
+      const insetOutMm = geo.thickness / 2 + 28;
+      const clippedRooms = resolveWallSideRoomClips(
+        geo,
+        s0,
+        s1,
+        insetOutMm,
+        roomPolygonIndex,
+        boundsCenter,
+        (room) => covePrimaryRoomTypes.has(room.type) || coveNoMainExtraRoomTypes.has(room.type),
+        {
+          endClearanceMm: 140,
+          minLengthMm: 480,
+          deepProbeExtraMm: 85,
+          blockingWalls: blockingWallSegments,
+          excludeWallId: wall.id,
+          wallCrossingPadMm: 28,
+        }
+      );
 
-      const rightRoom = findRoomAtProbe(midX, midY, geo.normalRight, geo.thickness, compiled.spec.rooms);
-      const leftRoom = findRoomAtProbe(midX, midY, geo.normalLeft, geo.thickness, compiled.spec.rooms);
-      const candidates: Array<{ room: RoomSpec; normal: Vec2Mm }> = [];
-      if (rightRoom) candidates.push({ room: rightRoom, normal: geo.normalRight });
-      if (leftRoom && wall.type !== 'exterior') candidates.push({ room: leftRoom, normal: geo.normalLeft });
-
-      for (const { room, normal } of candidates) {
+      for (const { room, normal, spans: roomSpans } of clippedRooms) {
         const isPrimary = covePrimaryRoomTypes.has(room.type);
-        const isExtraNoMain = coveNoMainExtraRoomTypes.has(room.type);
-        if (!isPrimary && !isExtraNoMain) continue;
-
         const ceilMm = getRoomCeilingHeightMm(room, compiled);
         const coveYmm = ceilMm - 150;
-        const insetOutMm = geo.thickness / 2 + 28;
 
-        // 检查该墙同房间是否挂载了中央空调嵌入式线性风口，若重叠则自动拆分灯槽：
-        // - 风口两侧区段常显，在风口边缘 150mm 干净收口
-        // - 风口正对区段标记 hideWhenCentralAc=true（中央空调模式下自动隐藏，切回挂机模式自动补齐连续灯槽）
-        const acBlocks = (centralAcBlockedByWall.get(wall.id) ?? []).filter(
-          (b) => b.roomId === room.id && b.s1 > s0 && b.s0 < s1
-        );
+        for (const [rs0, rs1] of roomSpans) {
+          // 检查该墙同房间是否挂载了中央空调嵌入式线性风口，若重叠则自动拆分灯槽：
+          // - 风口两侧区段常显，在风口边缘 150mm 干净收口
+          // - 风口正对区段标记 hideWhenCentralAc=true（中央空调模式下自动隐藏，切回挂机模式自动补齐连续灯槽）
+          const acBlocks = (centralAcBlockedByWall.get(wall.id) ?? []).filter(
+            (b) => b.roomId === room.id && b.s1 > rs0 && b.s0 < rs1
+          );
 
-        const subSpans: Array<{ a: number; b: number; hideWhenCentralAc: boolean }> = [];
-        if (acBlocks.length === 0) {
-          subSpans.push({ a: s0, b: s1, hideWhenCentralAc: false });
-        } else {
-          const sortedBlocks = [...acBlocks].sort((x, y) => x.s0 - y.s0);
-          let cursorS = s0;
-          for (const blk of sortedBlocks) {
-            const ov0 = Math.max(cursorS, blk.s0);
-            const ov1 = Math.min(s1, blk.s1);
-            if (ov0 - cursorS >= 420) {
-              subSpans.push({ a: cursorS, b: ov0, hideWhenCentralAc: false });
+          const subSpans: Array<{ a: number; b: number; hideWhenCentralAc: boolean }> = [];
+          if (acBlocks.length === 0) {
+            subSpans.push({ a: rs0, b: rs1, hideWhenCentralAc: false });
+          } else {
+            const sortedBlocks = [...acBlocks].sort((x, y) => x.s0 - y.s0);
+            let cursorS = rs0;
+            for (const blk of sortedBlocks) {
+              const ov0 = Math.max(cursorS, blk.s0);
+              const ov1 = Math.min(rs1, blk.s1);
+              if (ov0 - cursorS >= 420) {
+                subSpans.push({ a: cursorS, b: ov0, hideWhenCentralAc: false });
+              }
+              if (ov1 - ov0 >= 300) {
+                subSpans.push({ a: ov0, b: ov1, hideWhenCentralAc: true });
+              }
+              cursorS = Math.max(cursorS, ov1);
             }
-            if (ov1 - ov0 >= 300) {
-              subSpans.push({ a: ov0, b: ov1, hideWhenCentralAc: true });
+            if (rs1 - cursorS >= 420) {
+              subSpans.push({ a: cursorS, b: rs1, hideWhenCentralAc: false });
             }
-            cursorS = Math.max(cursorS, ov1);
-          }
-          if (s1 - cursorS >= 420) {
-            subSpans.push({ a: cursorS, b: s1, hideWhenCentralAc: false });
-          }
-        }
-
-        for (const sub of subSpans) {
-          const subLen = sub.b - sub.a;
-          const subMidS = (sub.a + sub.b) / 2;
-          const subMidX = wall.start[0] + geo.tx * subMidS;
-          const subMidY = wall.start[1] + geo.ty * subMidS;
-          const cx = subMidX + normal[0] * insetOutMm;
-          const cz = subMidY + normal[1] * insetOutMm;
-
-          const segGroup = new THREE.Group();
-          segGroup.position.set(mm(cx), mm(coveYmm), mm(cz));
-          segGroup.rotation.y = facingToRotationY(normal[0], normal[1]);
-
-          addLinearBar(segGroup, coveRig, mm(subLen), [0, 0, 0], {
-            washDir: 'down',
-            washDepthM: 0.68,
-            bloomWidthM: 0.135,
-            hitPadM: 0.14,
-          });
-          // 主要空间长灯槽附带真实局部漫反射补光（仅在灯槽段可见且开启时照亮墙面）
-          if (isPrimary && subLen >= 1350 && !sub.hideWhenCentralAc) {
-            addStripAccentLight(segGroup, coveRig, [0, -0.22, 0.32], 2.1, 4.0, 1.75);
           }
 
-          registerStripSeg(coveRig, segGroup, {
-            wallId: wall.id,
-            elevMm: coveYmm,
-            noMainOnly: !isPrimary,
-            hideWhenCentralAcRoomId: sub.hideWhenCentralAc ? room.id : undefined,
-          });
+          for (const sub of subSpans) {
+            const subLen = sub.b - sub.a;
+            const subMidS = (sub.a + sub.b) / 2;
+            const subMidX = wall.start[0] + geo.tx * subMidS;
+            const subMidY = wall.start[1] + geo.ty * subMidS;
+            const cx = subMidX + normal[0] * insetOutMm;
+            const cz = subMidY + normal[1] * insetOutMm;
+
+            const segGroup = new THREE.Group();
+            segGroup.position.set(mm(cx), mm(coveYmm), mm(cz));
+            segGroup.rotation.y = facingToRotationY(normal[0], normal[1]);
+
+            addLinearBar(segGroup, coveRig, mm(subLen), [0, 0, 0], {
+              washDir: 'down',
+              washDepthM: 0.68,
+              bloomWidthM: 0.135,
+              hitPadM: 0.14,
+            });
+            // 主要空间长灯槽附带真实局部漫反射补光（仅在灯槽段可见且开启时照亮墙面）
+            if (isPrimary && subLen >= 1350 && !sub.hideWhenCentralAc) {
+              addStripAccentLight(segGroup, coveRig, [0, -0.22, 0.32], 2.1, 4.0, 1.75);
+            }
+
+            registerStripSeg(coveRig, segGroup, {
+              wallId: wall.id,
+              elevMm: coveYmm,
+              noMainOnly: !isPrimary,
+              hideWhenCentralAcRoomId: sub.hideWhenCentralAc ? room.id : undefined,
+            });
+            segGroup.userData.roomId = room.id;
+            segGroup.userData.spanLenMm = subLen;
+          }
         }
       }
     }
@@ -2278,6 +2353,7 @@ export function createSmartEffectsController(
     };
 
     const addDownlight = (xMm: number, yMm: number) => {
+      if (roomSpec.polygon.length >= 3 && !isPointInPolygon2D(xMm, yMm, roomSpec.polygon)) return;
       const x = mm(xMm), z = mm(yMm);
       const dropH = Math.max(1.1, ceilY - floorY - 0.12);
       const apertureTopR = DOWNLIGHT_BEAM_SPEC.apertureTopRadiusM;
@@ -2300,9 +2376,26 @@ export function createSmartEffectsController(
     };
 
     const addMagneticTrack = (cxMm: number, cyMm: number, lengthMm: number, axis: 'x' | 'z', spotCount: number, poolElevM = floorY) => {
-      const lenM = clamp(mm(lengthMm), 0.9, 3.2);
+      let clampedCxMm = cxMm;
+      let clampedCyMm = cyMm;
+      let clampedLenMm = clamp(lengthMm, 900, 3200);
+      if (roomSpec.polygon.length >= 3) {
+        const clamped = clampLinearFixtureToRoomContour(
+          cxMm,
+          cyMm,
+          clampedLenMm,
+          axis === 'z' ? Math.PI / 2 : 0,
+          roomSpec.polygon,
+          { endClearanceMm: 160, minLengthMm: 450 }
+        );
+        if (!clamped.inside) return;
+        clampedCxMm = clamped.cxMm;
+        clampedCyMm = clamped.cyMm;
+        clampedLenMm = clamped.lengthMm;
+      }
+      const lenM = mm(clampedLenMm);
       const trackGrp = new THREE.Group();
-      trackGrp.position.set(mm(cxMm), ceilY - 0.008, mm(cyMm));
+      trackGrp.position.set(mm(clampedCxMm), ceilY - 0.008, mm(clampedCyMm));
       if (axis === 'z') trackGrp.rotation.y = Math.PI / 2;
       fxMesh(trackGrp, new THREE.BoxGeometry(lenM, 0.01, 0.014), trackRailMat, 0);
       fxMesh(trackGrp, new THREE.BoxGeometry(Math.min(lenM * 0.34, 0.44), 0.004, 0.007), slotMat, 0, [0, -0.0055, 0]);
@@ -2326,8 +2419,8 @@ export function createSmartEffectsController(
         };
         fxMesh(headTilt, trackHeadBodyGeo, trackRailMat, 0, undefined, { untrackGeo: true });
         fxMesh(headTilt, downlightLensGeo, lensMat, 0, [0, -0.0195, 0], { untrackGeo: true });
-        const worldX = mm(cxMm) + (axis === 'x' ? localX : 0);
-        const worldZ = mm(cyMm) + (axis === 'z' ? localX : 0);
+        const worldX = mm(clampedCxMm) + (axis === 'x' ? localX : 0);
+        const worldZ = mm(clampedCyMm) + (axis === 'z' ? localX : 0);
         addBeamAndPool(headTilt, 'spotlight', SPOTLIGHT_BEAM_SPEC, [0, -0.0195 - headDropH * 0.5, 0], [worldX, poolElevM, worldZ], spotTopR, spotBottomR, headDropH, spotPoolRadiusM);
         headHolder.add(headTilt);
         trackGrp.add(headHolder);
@@ -2541,6 +2634,7 @@ export function createSmartEffectsController(
     return out;
   };
 
+  root.updateMatrixWorld(true);
   for (const curtain of curtainRigs) {
     mergeGroupMeshesByMaterial(curtain.rodGroup, { disposeOriginals: false, onCreatedGeometry: trackGeo });
   }

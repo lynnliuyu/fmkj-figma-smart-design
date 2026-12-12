@@ -213,6 +213,7 @@ export function mergeGroupMeshesByMaterial(
     const prepared: THREE.BufferGeometry[] = [];
     const validMeshes: THREE.Mesh[] = [];
     for (const mesh of bucket.meshes) {
+      mesh.updateWorldMatrix(true, false);
       relMatrix.multiplyMatrices(rootInv, mesh.matrixWorld);
       const geo = prepareGeometryForBatchMerge(mesh.geometry, relMatrix, bucket.hasUv);
       if (!geo) continue;
@@ -311,6 +312,7 @@ export function buildNonDestructiveMergedBatch(
     const prepared: THREE.BufferGeometry[] = [];
     const validMeshes: THREE.Mesh[] = [];
     for (const mesh of bucket.meshes) {
+      mesh.updateWorldMatrix(true, false);
       relMatrix.multiplyMatrices(rootInv, mesh.matrixWorld);
       const geo = prepareGeometryForBatchMerge(mesh.geometry, relMatrix, bucket.hasUv);
       if (!geo) continue;
