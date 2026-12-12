@@ -1,5 +1,6 @@
 import { useId } from 'react'
 
+import { effectiveStripWidthScale, sheetSymbolScaleFactor } from '@/board/core/scale'
 import { deviceSymbolScale } from '@/board/core/symbols'
 import { LightStripSvgGroup, resolveNormStripPoints } from '@/components/light-strip-svg-group'
 import { PointDisplayEffects } from '@/components/point-display-effects'
@@ -50,6 +51,9 @@ export const planAreaLabelAt = (a: PlanArea): [number, number] =>
  */
 export function PlanFigure({
   sheetUrl,
+  sheetWidth,
+  sheetHeight,
+  mmPerUnit = null,
   points,
   areas = [],
   mode = 'symbol',
@@ -60,6 +64,9 @@ export function PlanFigure({
   className,
 }: {
   sheetUrl: string | null
+  sheetWidth?: number
+  sheetHeight?: number
+  mmPerUnit?: number | null
   points: PlanPoint[]
   areas?: PlanArea[]
   mode?: 'symbol' | 'product'
@@ -70,8 +77,12 @@ export function PlanFigure({
   dim?: number
   className?: string
 }) {
-  const W = SHEET.pixelWidth
-  const H = SHEET.pixelHeight
+  const sw = sheetWidth && sheetWidth > 0 ? sheetWidth : SHEET.width
+  const sh = sheetHeight && sheetHeight > 0 ? sheetHeight : SHEET.height
+  const W = Math.round(sw * 2)
+  const H = Math.round(sh * 2)
+  const scaleFactor = sheetSymbolScaleFactor(mmPerUnit)
+  const stripWidthScale = (W / sw) * effectiveStripWidthScale(mmPerUnit)
   const S = mode === 'product' ? 78 : 64
   const productClipPrefix = useId().replace(/:/g, '')
   const placed = points.filter((p) => p.rx !== null && p.ry !== null)
@@ -86,11 +97,14 @@ export function PlanFigure({
             y: p.ry! * H,
             angle: p.angle,
           })),
-        (MARKER.size * W) / SHEET.width,
+        (MARKER.size * W * scaleFactor) / sw,
       )
     : []
   return (
-    <div className={cn('relative aspect-[3/2] overflow-hidden bg-white', className)}>
+    <div
+      className={cn('relative overflow-hidden bg-white', className)}
+      style={{ aspectRatio: `${W} / ${H}` }}
+    >
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="pointer-events-none absolute inset-0 size-full"
@@ -146,7 +160,9 @@ export function PlanFigure({
           const color = categoryOfType(p.deviceType)?.color ?? '#525252'
           const isProd = mode === 'product' && Boolean(p.image)
           const isStrip = !isProd && p.deviceType === 'light-strip'
-          const itemS = isProd ? S : S * deviceSymbolScale(p.deviceType)
+          const itemS = isProd
+            ? S * Math.max(0.65, scaleFactor)
+            : S * deviceSymbolScale(p.deviceType) * scaleFactor
           const typeLabel = deviceTypeOf(p.deviceType)?.name ?? '设备'
           return (
             <g key={p.id}>
@@ -157,7 +173,7 @@ export function PlanFigure({
                     W,
                     H,
                   )}
-                  widthScale={W / SHEET.width}
+                  widthScale={stripWidthScale}
                   lengthMm={p.stripPath ? (p.stripLengthMm ?? null) : null}
                 />
               ) : isProd ? (

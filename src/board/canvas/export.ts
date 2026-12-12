@@ -13,10 +13,10 @@ import { areaPoly, sheetAtIn, sheetsOf } from '../core/ops'
 import { areaLabelAnchor } from './hit'
 import { coveragePath } from './coverage-geometry'
 import type { SystemPack } from '../core/pack'
-import { fittingScale, formatMm, PAPERS } from '../core/paper'
+import { fittingScale, formatMm, paperSize } from '../core/paper'
+import { effectiveStripWidthScale } from '../core/scale'
 import {
   artAspectRatio,
-  LABEL_SIZE,
   lookOptionsFor,
   symbolGeom,
   type DeviceDefaults,
@@ -118,12 +118,7 @@ export async function resolveExportIcon(
   return null
 }
 
-/**
- * 导出一张图纸为 PNG（A3 / A4 横版，150dpi）：图纸 + 区域 + 展示效果 + 点位 + 图例 + 标题栏。
- * 图纸已标定时按标准比例（1:20 / 1:50 / 1:100）出图，打印时选「实际大小 100%」即为准确比例；
- * 未标定时按纸张铺满，标题栏注明「比例未标定」。网格、标尺不出图。图片全部内嵌，不会漏图。
- */
-export async function exportSheetPng(opts: {
+export type ExportSheetOptions = {
   doc: BoardDoc
   files: Record<string, BoardFile>
   sheet: SheetObj
@@ -135,23 +130,44 @@ export async function exportSheetPng(opts: {
   productImage?: ProductImageLookup | null
   /** 项目默认型号（可选）：点位没有自己的 productId 时按设备类型取照片 */
   defaults?: DeviceDefaults | null
-}) {
+}
+
+/**
+ * 构建图纸导出 SVG（A3 / A4 横竖版自适应，150dpi）：图纸 + 区域 + 展示效果 + 点位 + 图例 + 标题栏。
+ * 与画布共用同一套 `symbolGeom` 标尺联动引擎；竖向图纸自动选用竖版纸张以获得更大比例与零浪费版面。
+ */
+export async function buildSheetExportSvg(opts: ExportSheetOptions): Promise<{
+  svg: string
+  width: number
+  height: number
+  scale: number | null
+  orientation: 'landscape' | 'portrait'
+}> {
   const { doc, files, sheet, pack, view, hidden, productImage = null, defaults = null } = opts
-  const paper = PAPERS[pack.paper]
+  const orientation: 'landscape' | 'portrait' = sheet.h > sheet.w ? 'portrait' : 'landscape'
+  const paper = paperSize(pack.paper, orientation)
   const DPI = 150
   const k = DPI / 25.4
   const W = Math.round(paper.w * k)
   const H = Math.round(paper.h * k)
   const margin = 10
-  const legendW = 62
+  const legendW = orientation === 'portrait' ? 54 : 62
   const titleH = 16
   const availW = paper.w - 2 * margin - legendW - 4
   const availH = paper.h - 2 * margin - titleH - 4
   const scale = sheet.mmPerUnit
-    ? fittingScale(sheet.w, sheet.h, sheet.mmPerUnit, pack.paper, margin, {
-        w: legendW + 4,
-        h: titleH + 4,
-      })
+    ? fittingScale(
+        sheet.w,
+        sheet.h,
+        sheet.mmPerUnit,
+        pack.paper,
+        margin,
+        {
+          w: legendW + 4,
+          h: titleH + 4,
+        },
+        orientation,
+      )
     : null
   // 纸面毫米 / 场景单位
   const mmPerUnitPaper =
@@ -235,6 +251,7 @@ export async function exportSheetPng(opts: {
       parts.push(
         renderLightStripSvgMarkup(pts, {
           cad: view.iconStyle === 'cad',
+          widthScale: effectiveStripWidthScale(ptMmPerUnit),
           lengthLabel,
           labelPoint,
         }),
@@ -304,21 +321,27 @@ export async function exportSheetPng(opts: {
     ly += rowH
   }
 
-  // 标题栏
+  // 标题栏（横竖版按纸宽等比分配栏位，避免竖版标题栏文字挤压）
   const ty = (paper.h - margin - titleH) * k
+  const innerW = paper.w - 2 * margin
+  const sourceSuffix = sheet.scaleSource === 'auto' ? '自动估算' : '实际大小打印'
   const scaleText = scale
-    ? `比例 1:${scale}（${pack.paper} 实际大小打印）`
+    ? `比例 1:${scale}（${paper.label} · ${sourceSuffix}）`
     : '比例未标定（按纸张铺满）'
   parts.push(
-    `<rect x="${margin * k}" y="${ty}" width="${(paper.w - 2 * margin) * k}" height="${titleH * k}" fill="none" stroke="#111" stroke-width="${0.35 * k}"/>`,
+    `<rect x="${margin * k}" y="${ty}" width="${innerW * k}" height="${titleH * k}" fill="none" stroke="#111" stroke-width="${0.35 * k}"/>`,
   )
   const cell = (x: number, label: string, value: string) =>
-    `<text x="${(margin + x) * k}" y="${ty + 5.5 * k}" font-size="${2.6 * k}" fill="#666" font-family="system-ui,sans-serif">${esc(label)}</text><text x="${(margin + x) * k}" y="${ty + 12 * k}" font-size="${4 * k}" font-weight="600" fill="#111" font-family="system-ui,sans-serif">${esc(value)}</text>`
+    `<text x="${(margin + x) * k}" y="${ty + 5.5 * k}" font-size="${2.6 * k}" fill="#666" font-family="system-ui,sans-serif">${esc(label)}</text><text x="${(margin + x) * k}" y="${ty + 12 * k}" font-size="${3.6 * k}" font-weight="600" fill="#111" font-family="system-ui,sans-serif">${esc(value)}</text>`
   parts.push(
-    cell(4, '项目', opts.project.slice(0, 24)),
-    cell(110, '图纸', `${pack.export.title} · ${sheet.name}`.slice(0, 30)),
-    cell(230, '比例', scaleText),
-    cell(paper.w - 2 * margin - 52, '日期', new Date().toLocaleDateString('zh-CN')),
+    cell(4, '项目', opts.project.slice(0, orientation === 'portrait' ? 16 : 24)),
+    cell(
+      Math.round(innerW * 0.27),
+      '图纸',
+      `${pack.export.title} · ${sheet.name}`.slice(0, orientation === 'portrait' ? 20 : 30),
+    ),
+    cell(Math.round(innerW * 0.56), '比例', scaleText),
+    cell(innerW - 46, '日期', new Date().toLocaleDateString('zh-CN')),
   )
   if (scale && sheet.mmPerUnit) {
     const bar = 1000 / scale // 1m 在纸面的毫米数
@@ -330,6 +353,16 @@ export async function exportSheetPng(opts: {
   }
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff"/>${parts.join('')}</svg>`
+  return { svg, width: W, height: H, scale, orientation }
+}
+
+/**
+ * 导出一张图纸为 PNG（A3 / A4 横竖版自适应，150dpi）：图纸 + 区域 + 展示效果 + 点位 + 图例 + 标题栏。
+ * 图纸已标定时按标准比例（1:20 / 1:50 / 1:100 / 1:150 / 1:200）出图，打印时选「实际大小 100%」即为准确比例；
+ * 未标定时按纸张铺满，标题栏注明「比例未标定」。网格、标尺不出图。图片全部内嵌，不会漏图。
+ */
+export async function exportSheetPng(opts: ExportSheetOptions) {
+  const { svg, width: W, height: H, scale } = await buildSheetExportSvg(opts)
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
   try {
     const img = new Image()

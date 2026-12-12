@@ -74,6 +74,8 @@ export type SheetObj = {
   mediaId?: string | null
   /** 标定结果：每个场景单位代表的真实毫米数；null = 未标定 */
   mmPerUnit: number | null
+  /** 比例来源：auto = AI 自动估算；manual = 用户手动拉线标定（AI 绝不覆盖） */
+  scaleSource?: 'auto' | 'manual' | null
   meta?: Record<string, unknown>
 }
 

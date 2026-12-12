@@ -20,6 +20,14 @@ export type ShowcaseSheet = {
   name: string
   floor: string
   url: string
+  /** 图纸场景宽度（缺省 1200） */
+  width?: number
+  /** 图纸场景高度（缺省 800） */
+  height?: number
+  /** 标定/自动估算比例（mm/场景单位） */
+  mmPerUnit?: number | null
+  /** 比例来源：auto | manual */
+  scaleSource?: 'auto' | 'manual' | null
   points: ShowcasePoint[]
   areas: ShowcaseArea[]
 }

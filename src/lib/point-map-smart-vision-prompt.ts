@@ -1,3 +1,4 @@
+import { parseAreaM2Hint } from '@/board/core/scale'
 import { AREA_TYPES, type AreaType } from '@/lib/area-types'
 import { deviceTypeOf, isDeviceType } from '@/lib/device-types'
 
@@ -275,6 +276,17 @@ export function buildSmartPointsVisionPrompt(opts: {
   const boundsHint = opts.contentBounds
     ? `提示：已检测到本图纸的有效建筑内容主体位于整图归一化区间 x∈[${opts.contentBounds[0].toFixed(3)}, ${opts.contentBounds[2].toFixed(3)}], y∈[${opts.contentBounds[1].toFixed(3)}, ${opts.contentBounds[3].toFixed(3)}]，区间外为纯白留白，所有房间多边形与点位都必须落在该有效户型区域内。`
     : ''
+  const areaHint = parseAreaM2Hint(`${opts.projectName} ${opts.sheetName}`)
+  const scaleInstruction = [
+    '【任务三：推算户型真实建筑尺度（scaleEstimate，用于自动标尺与图标比例联动）】',
+    '请综合以下客观建筑线索估算整个户型外轮廓的真实宽度（widthMm）与高度（heightMm，单位毫米）及建筑面积（areaM2）：',
+    '1. 优先直接读取图面印刷的尺寸标注链（如 17200、3600、4200 等轴线/开间进深毫米数）；',
+    '2. 无尺寸标注时，以标准建筑构件做比例尺反推：入户门宽 900–1000mm、室内房门宽 800–850mm、标准双人床 1800×2000mm、马桶 400×700mm、标准单部电梯井约 2000×2200mm；',
+    ...(areaHint
+      ? [`3. 项目名称/图纸名参考面积线索：约 ${areaHint}㎡（仅作量级校核，仍以实际户型跨度为准）；`]
+      : []),
+    '在顶层 JSON 输出 "scaleEstimate": {"widthMm": 16800, "heightMm": 23500, "areaM2": 320, "basis": "按图面双人床1800mm与三部电梯井跨度估算"}（若确实无法判断可省略）。',
+  ].join('\n')
 
   const dualImageHeader = hasOriginalImage
     ? [
@@ -349,9 +361,11 @@ export function buildSmartPointsVisionPrompt(opts: {
     '- 摄像头 camera 整层最多 2 个（入户或客厅角落，绝不放卧室/卫生间）。',
     '- 每个点位的 (x, y) 必须严格落在所属真实房间的多边形内部（原图点位按图 1 原坐标精确映射），补全点位与原图点位之间留出清晰间距，绝不重叠堆叠或飞出户型外墙！',
     '',
+    scaleInstruction,
+    '',
     '严格只输出一个合法 JSON 对象（不要 Markdown 代码块前后废话）：',
     opts.includeLighting
-      ? '{"drawingType":"lighting_plan","hasExistingAnnotations":true,"rooms":[{"id":"r1","name":"客厅","areaType":"living","poly":[[0.52,0.38],[0.90,0.38],[0.90,0.68],[0.52,0.68]]}],"placements":[{"roomId":"r1","room":"客厅","deviceType":"downlight","x":0.62,"y":0.48,"origin":"original_plan","reason":"原图客厅顶面筒灯标注"},{"roomId":"r1","room":"客厅","deviceType":"light-strip","x":0.71,"y":0.40,"path":[[0.56,0.40],[0.86,0.40]],"origin":"ai_supplement","reason":"电视墙吊顶贴墙灯带"},{"roomId":"r1","room":"客厅","deviceType":"curtain-track","x":0.87,"y":0.42,"origin":"ai_supplement","reason":"原图窗边补全电动窗帘轨"}],"notes":"60字以内简明说明"}'
-      : '{"drawingType":"lighting_plan","hasExistingAnnotations":true,"rooms":[{"id":"r1","name":"客厅","areaType":"living","poly":[[0.52,0.38],[0.90,0.38],[0.90,0.68],[0.52,0.68]]}],"placements":[{"roomId":"r1","room":"客厅","deviceType":"switch-3","x":0.55,"y":0.64,"origin":"original_plan","reason":"原图客厅入口开关"},{"roomId":"r1","room":"客厅","deviceType":"curtain-track","x":0.87,"y":0.42,"origin":"ai_supplement","reason":"原图窗边补全电动窗帘轨"}],"notes":"60字以内简明说明"}',
+      ? '{"drawingType":"lighting_plan","hasExistingAnnotations":true,"scaleEstimate":{"widthMm":14200,"heightMm":9800,"areaM2":125,"basis":"按主卧1800mm床宽与入户门1000mm估算"},"rooms":[{"id":"r1","name":"客厅","areaType":"living","poly":[[0.52,0.38],[0.90,0.38],[0.90,0.68],[0.52,0.68]]}],"placements":[{"roomId":"r1","room":"客厅","deviceType":"downlight","x":0.62,"y":0.48,"origin":"original_plan","reason":"原图客厅顶面筒灯标注"},{"roomId":"r1","room":"客厅","deviceType":"light-strip","x":0.71,"y":0.40,"path":[[0.56,0.40],[0.86,0.40]],"origin":"ai_supplement","reason":"电视墙吊顶贴墙灯带"},{"roomId":"r1","room":"客厅","deviceType":"curtain-track","x":0.87,"y":0.42,"origin":"ai_supplement","reason":"原图窗边补全电动窗帘轨"}],"notes":"60字以内简明说明"}'
+      : '{"drawingType":"lighting_plan","hasExistingAnnotations":true,"scaleEstimate":{"widthMm":14200,"heightMm":9800,"areaM2":125,"basis":"按主卧1800mm床宽与入户门1000mm估算"},"rooms":[{"id":"r1","name":"客厅","areaType":"living","poly":[[0.52,0.38],[0.90,0.38],[0.90,0.68],[0.52,0.68]]}],"placements":[{"roomId":"r1","room":"客厅","deviceType":"switch-3","x":0.55,"y":0.64,"origin":"original_plan","reason":"原图客厅入口开关"},{"roomId":"r1","room":"客厅","deviceType":"curtain-track","x":0.87,"y":0.42,"origin":"ai_supplement","reason":"原图窗边补全电动窗帘轨"}],"notes":"60字以内简明说明"}',
   ].join('\n')
 }

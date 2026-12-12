@@ -8,7 +8,8 @@ import { toDeg } from '../core/geometry'
 import { stripPathOf } from '../core/light-strip-path'
 import { areaPoly, rawBox, sheetAtIn, sheetsOf } from '../core/ops'
 import type { CoverageShape, SystemPack } from '../core/pack'
-import { fittingScale, formatMm, gridPath, gridSpec, niceStep, rulerStep } from '../core/paper'
+import { formatMm, gridPath, gridSpec, niceStep, rulerStep } from '../core/paper'
+import { resolveArchScaleSummary } from '../core/scale'
 import type { SymbolGeom } from '../core/symbols'
 import type { AreaObj, BoardDoc, Box, SheetObj, Vec, Viewport } from '../core/types'
 import type { Size } from '../core/viewport'
@@ -415,6 +416,16 @@ export function Rulers({
     )
   }
 
+  const scaleSummary =
+    mm && sheet
+      ? resolveArchScaleSummary({
+          sheetW: sheet.w,
+          sheetH: sheet.h,
+          mmPerUnit: mm,
+          scaleSource: sheet.scaleSource,
+        })
+      : null
+
   return (
     <>
       {renderAxis('x')}
@@ -424,14 +435,14 @@ export function Rulers({
         onPointerDown={(e) => e.stopPropagation()}
         onClick={onCalibrate}
         title={
-          mm
-            ? `已标定：1 单位 = ${mm.toFixed(2)}mm，点击重新标定`
-            : '未标定比例：点击后在图纸上拖一条已知长度的线'
+          scaleSummary
+            ? `${scaleSummary.statusText}（1 单位 = ${mm!.toFixed(2)}mm），点击拉线精校准（C）`
+            : '未标定比例：点击后在图纸上拖一条已知长度的线（C）'
         }
         aria-label="标定比例"
         className={cn(
           'absolute top-0 left-0 flex size-5 items-center justify-center border-r border-b',
-          mm ? 'text-muted-foreground' : 'text-warning',
+          scaleSummary?.source === 'manual' ? 'text-muted-foreground' : 'text-warning',
         )}
         style={{ background: bg }}
       >
@@ -447,32 +458,71 @@ export function ScaleBar({
   sheet,
   pack,
   left,
+  onCalibrate,
 }: {
   mmPerUnit: number
   zoom: number
   sheet: SheetObj
   pack: SystemPack
   left: number
+  onCalibrate?: () => void
 }) {
   const mm = niceStep((90 / zoom) * mmPerUnit)
   const px = (mm / mmPerUnit) * zoom
-  const fit = fittingScale(sheet.w, sheet.h, mmPerUnit, pack.paper)
-  return (
-    <div
-      className="pointer-events-none absolute bottom-4 flex flex-col gap-0.5 rounded-md bg-background/95 px-2 py-1 text-[10px] font-medium text-foreground shadow-sm ring-1 ring-border"
-      style={{ left }}
-    >
+  const summary = resolveArchScaleSummary({
+    sheetW: sheet.w,
+    sheetH: sheet.h,
+    mmPerUnit,
+    scaleSource: sheet.scaleSource,
+    paper: pack.paper,
+  })
+  const isAuto = summary.source === 'auto'
+  const inner = (
+    <>
       <div className="flex items-end gap-1.5">
         <div className="flex h-2 border-x border-b border-foreground/80" style={{ width: px }}>
           <div className="w-1/2 border-r border-foreground/50" />
         </div>
         <span className="tabular-nums text-foreground">{formatMm(mm)}</span>
       </div>
-      {fit ? (
-        <span className="tabular-nums text-muted-foreground">
-          {pack.paper} 横版可按 1:{fit} 打印
-        </span>
-      ) : null}
+      <span
+        data-slot="scale-bar-label"
+        className={cn(
+          'flex items-center gap-1 tabular-nums',
+          isAuto ? 'text-[#8A4D00] dark:text-[#FFB340]' : 'text-muted-foreground',
+        )}
+      >
+        <span>{summary.scaleBarText}</span>
+        {isAuto && onCalibrate ? <span className="underline">精校准</span> : null}
+      </span>
+    </>
+  )
+  if (onCalibrate) {
+    return (
+      <button
+        type="button"
+        data-slot="board-scale-bar"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={onCalibrate}
+        title={
+          isAuto
+            ? '当前为自动估算比例，点击按已知墙段/门洞拉线精校准（快捷键 C）'
+            : '点击重新拉线标定图纸比例（快捷键 C）'
+        }
+        className="absolute bottom-4 flex flex-col items-start gap-0.5 rounded-md bg-background/95 px-2 py-1 text-left text-[10px] font-medium text-foreground shadow-sm ring-1 ring-border transition-colors hover:bg-muted/80"
+        style={{ left }}
+      >
+        {inner}
+      </button>
+    )
+  }
+  return (
+    <div
+      data-slot="board-scale-bar"
+      className="pointer-events-none absolute bottom-4 flex flex-col gap-0.5 rounded-md bg-background/95 px-2 py-1 text-[10px] font-medium text-foreground shadow-sm ring-1 ring-border"
+      style={{ left }}
+    >
+      {inner}
     </div>
   )
 }

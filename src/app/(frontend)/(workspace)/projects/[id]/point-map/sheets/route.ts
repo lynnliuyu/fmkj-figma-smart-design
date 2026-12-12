@@ -1,7 +1,7 @@
 import { appAuth } from '@/lib/app-auth'
 import { getPayloadClient } from '@/lib/payload'
 import { loadEditableProject, readableError } from '@/lib/project-guards'
-import { SHEET } from '@/lib/sheet-spec'
+import { isValidSheetAspect, SHEET } from '@/lib/sheet-spec'
 
 const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status })
 const TYPES: Record<string, string> = {
@@ -52,13 +52,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   } catch {
     return fail(400, '图片无法读取，请换一张试试')
   }
-  if (
-    kind === 'sheet' &&
-    width &&
-    height &&
-    Math.abs(width / height - SHEET.pixelWidth / SHEET.pixelHeight) > 0.02
-  ) {
-    return fail(400, '图纸需要先裁切成标准尺寸（3:2）')
+  if (kind === 'sheet' && width && height && !isValidSheetAspect(width, height)) {
+    return fail(400, '图纸需要先裁切成标准自适应画幅（长宽比 3:5 至 5:3）')
   }
 
   try {

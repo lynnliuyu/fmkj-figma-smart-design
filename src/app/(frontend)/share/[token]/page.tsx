@@ -128,6 +128,9 @@ async function loadSharedShowcase(token: string) {
       name: s.name,
       floor: floorTagFromSheetName(s.name) || `第${i + 1}层`,
       url: s.url!,
+      width: s.width,
+      height: s.height,
+      ...(s.mmPerUnit ? { mmPerUnit: s.mmPerUnit, scaleSource: s.scaleSource ?? null } : {}),
       points: points
         .filter((p) => p.sheetId === s.id && p.rx != null && p.ry != null)
         .map((p) => ({

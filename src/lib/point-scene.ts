@@ -67,6 +67,8 @@ export type SheetInfo = Partial<SheetSourceGeometry> & {
   missing: boolean
   /** 图纸比例标定（mm/场景单位）；未标定为 null */
   mmPerUnit?: number | null
+  /** 比例来源：auto = AI 自动估算；manual = 手动拉线标定 */
+  scaleSource?: 'auto' | 'manual' | null
 }
 export type AreaInfo = {
   id: string
@@ -168,6 +170,9 @@ export function sceneSheets(
       const rawMm = e.customData?.mmPerUnit
       const mmPerUnit =
         typeof rawMm === 'number' && Number.isFinite(rawMm) && rawMm > 0 ? rawMm : null
+      const rawSrc = e.customData?.scaleSource
+      const scaleSource: 'auto' | 'manual' | null =
+        rawSrc === 'auto' ? 'auto' : rawSrc === 'manual' || mmPerUnit !== null ? 'manual' : null
       return {
         id: str(e.customData?.sheetId) || e.id,
         elementId: e.id,
@@ -181,6 +186,7 @@ export function sceneSheets(
         url: file?.dataURL ?? null,
         missing: !file,
         mmPerUnit,
+        scaleSource,
         ...sheetSourceGeometry(e.customData),
       }
     })
@@ -507,7 +513,7 @@ export function buildPointElements(opts: {
   ]
 }
 
-/** 标准图纸：图片（锁定、半透明）+ 上方的图纸名。 */
+/** 标准图纸：图片（锁定、半透明）+ 上方的图纸名。支持竖向自适应宽高，缺省 1200×800 保持历史兼容。 */
 export function buildSheetElements(opts: {
   index: number
   name: string
@@ -515,17 +521,27 @@ export function buildSheetElements(opts: {
   mediaId?: string | null
   sheetId?: string
   sourceGeometry?: SheetSourceGeometry
+  width?: number
+  height?: number
 }): SceneEl[] {
   const { x, y } = sheetOrigin(opts.index)
   const sheetId = opts.sheetId ?? randomId('sh-')
+  const width =
+    typeof opts.width === 'number' && Number.isFinite(opts.width) && opts.width > 0
+      ? opts.width
+      : SHEET.width
+  const height =
+    typeof opts.height === 'number' && Number.isFinite(opts.height) && opts.height > 0
+      ? opts.height
+      : SHEET.height
   return [
     {
       id: randomId(),
       type: 'image',
       x,
       y,
-      width: SHEET.width,
-      height: SHEET.height,
+      width,
+      height,
       locked: true,
       opacity: SHEET.opacity,
       fileId: opts.fileId,

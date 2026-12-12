@@ -271,6 +271,8 @@ export async function addSheetImage(
     url: string
     mediaId: string | null
     name: string
+    width?: number
+    height?: number
     detectedPoints?: DetectedPoint[]
     detectedAreas?: DetectedArea[]
   },
@@ -300,6 +302,8 @@ export async function addSheetImage(
     name,
     fileId,
     mediaId: input.mediaId,
+    width: input.width,
+    height: input.height,
   })
   scene.elements = onlyEmptyBlank
     ? [

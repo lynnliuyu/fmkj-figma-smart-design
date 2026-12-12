@@ -930,6 +930,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
           sheet={activeSheet}
           pack={pack}
           left={view.rulers ? 32 : 12}
+          onCalibrate={readOnly ? undefined : props.onCalibrateRequest}
         />
       ) : null}
     </div>

@@ -16,7 +16,7 @@ import {
   type QuarterTurns,
   type Rect,
 } from '@/lib/floor-plan-crop'
-import { SHEET } from '@/lib/sheet-spec'
+import { adaptiveSheetDimensions, SHEET } from '@/lib/sheet-spec'
 import { cn } from '@/lib/utils'
 
 type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
@@ -211,13 +211,22 @@ export function SheetCropper({
     ctx.drawImage(rotatedCanvas, 0, 0)
   }, [rotatedCanvas, scale, hasCrop])
 
+  const sheetDims = crop
+    ? adaptiveSheetDimensions(crop.width, crop.height)
+    : adaptiveSheetDimensions(SHEET.width, SHEET.height)
+
   useEffect(() => {
     if (!rotatedCanvas || !crop || !preview.current) return
+    const maxPreview = 440
+    const pw =
+      sheetDims.aspect >= 1 ? maxPreview : Math.max(180, Math.round(maxPreview * sheetDims.aspect))
+    const ph =
+      sheetDims.aspect >= 1 ? Math.max(180, Math.round(maxPreview / sheetDims.aspect)) : maxPreview
     const id = requestAnimationFrame(() =>
-      renderSheet(rotatedCanvas, crop, preview.current!, 480, 320),
+      renderSheet(rotatedCanvas, crop, preview.current!, pw, ph),
     )
     return () => cancelAnimationFrame(id)
-  }, [rotatedCanvas, crop])
+  }, [rotatedCanvas, crop, sheetDims.aspect])
 
   const onPointerDown = (h: Handle) => (e: React.PointerEvent) => {
     if (!crop) return
@@ -261,7 +270,7 @@ export function SheetCropper({
     setBusy(true)
     try {
       const canvas = document.createElement('canvas')
-      renderSheet(rotatedCanvas, crop, canvas, SHEET.pixelWidth, SHEET.pixelHeight)
+      renderSheet(rotatedCanvas, crop, canvas, sheetDims.pixelWidth, sheetDims.pixelHeight)
       const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
       if (!png) throw new Error('图纸生成失败，请重试')
       await onConfirm(png, name.trim())
@@ -426,8 +435,17 @@ export function SheetCropper({
             />
           </div>
           <div className="space-y-1.5">
-            <div className="text-xs font-medium text-muted-foreground">标准图纸预览</div>
-            <canvas ref={preview} className="aspect-[3/2] w-full rounded-md border bg-background" />
+            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+              <span>自适应图纸预览</span>
+              <span>{sheetDims.orientation === 'portrait' ? '竖版画幅' : '横版画幅'}</span>
+            </div>
+            <div className="flex justify-center rounded-md border bg-muted/30 p-2">
+              <canvas
+                ref={preview}
+                className="max-h-44 max-w-full rounded-sm bg-background shadow-xs"
+                style={{ aspectRatio: `${sheetDims.sceneWidth} / ${sheetDims.sceneHeight}` }}
+              />
+            </div>
           </div>
           {rotatedCanvas && crop ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
@@ -441,8 +459,9 @@ export function SheetCropper({
                 {crop.width} × {crop.height}（{ratio}:1）
               </dd>
               <dt className="text-muted-foreground">输出</dt>
-              <dd className="tabular-nums">
-                {SHEET.pixelWidth} × {SHEET.pixelHeight} PNG
+              <dd data-slot="crop-output-size" className="tabular-nums">
+                {sheetDims.pixelWidth} × {sheetDims.pixelHeight} PNG
+                {sheetDims.orientation === 'portrait' ? '（竖幅）' : ''}
               </dd>
             </dl>
           ) : null}

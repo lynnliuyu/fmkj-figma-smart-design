@@ -1,5 +1,6 @@
 import { clamp, rotatedAabb } from './geometry'
 import { polylineBounds, stripPathOf } from './light-strip-path'
+import { effectiveLabelSize, effectiveStripWidthScale, sheetSymbolScaleFactor } from './scale'
 import type { Box, IconStyle, LookOptions, SymbolObj, ViewSettings } from './types'
 
 /**
@@ -42,22 +43,62 @@ export type SymbolLook = {
 }
 
 /**
- * 灯具视觉主次分级相对缩放系数（非灯具默认 1.0；与 view.symbolSize 档位联动；
- * 真实尺寸 real && sizeCm && mmPerUnit 模式保持原真实比例不乘此系数）。
+ * 全品类设备视觉主次分级相对缩放系数（Issue #506）：
+ * - 视觉主体（主灯）：pendant-light 1.35、ceiling-light 1.20、panel-light 1.15；
+ * - 常规结构设备：wall-light 0.85、窗帘/网关/摄像头/门锁/中控屏/空调等 0.85–1.00；
+ * - 精致小件（根治大平层开关与传感器压房）：
+ *   开关面板（switch*：0.68）、全部传感器（0.65）、插座（0.65）、筒灯（0.60）、射灯（0.64）。
+ * 与标尺比例系数 sheetSymbolScaleFactor(mmPerUnit) 及右上角「小/中/大」档位正交相乘；
+ * 真实尺寸 real && sizeCm && mmPerUnit 模式保持物理精确换算不叠加此系数。
  */
 export const DEVICE_SYMBOL_SCALE: Readonly<Record<string, number>> = {
+  // 视觉主体
+  'pendant-light': 1.35,
+  'ceiling-light': 1.2,
+  'panel-light': 1.15,
+  // 常规结构设备
+  'wall-light': 0.85,
+  'track-light': 1,
+  'other-light': 1,
+  'curtain-track': 0.92,
+  gateway: 0.92,
+  'touch-panel': 0.9,
+  speaker: 0.88,
+  'smart-lock': 0.92,
+  doorbell: 0.85,
+  camera: 1,
+  'ac-router': 0.92,
+  'ceiling-ap': 0.92,
+  'ap-node': 0.88,
+  'network-panel': 0.85,
+  'vrf-controller': 0.9,
+  'garage-door-ctrl': 0.92,
+  'ev-charger': 0.95,
+  // 精致小件：开关、传感器、插座、筒灯、射灯
+  'switch-1': 0.68,
+  'switch-2': 0.68,
+  'switch-3': 0.68,
+  'switch-4': 0.68,
+  'motion-sensor': 0.65,
+  'smoke-sensor': 0.65,
+  'water-sensor': 0.65,
+  'temp-sensor': 0.65,
+  'contact-sensor': 0.65,
+  socket: 0.65,
+  'socket-double': 0.65,
+  'socket-usb': 0.65,
   downlight: 0.6,
   spotlight: 0.64,
-  'wall-light': 0.85,
-  'ceiling-light': 1.25,
-  'pendant-light': 1.4,
-  'panel-light': 1.2,
 }
 
 export function deviceSymbolScale(deviceType: string | null | undefined): number {
   if (!deviceType) return 1
   const s = DEVICE_SYMBOL_SCALE[deviceType]
-  return typeof s === 'number' && s > 0 ? s : 1
+  if (typeof s === 'number' && s > 0) return s
+  if (deviceType.startsWith('switch')) return 0.68
+  if (deviceType.endsWith('-sensor')) return 0.65
+  if (deviceType.startsWith('socket')) return 0.65
+  return 1
 }
 
 /** 固定显示尺寸的默认大小（场景单位，图形长边；标准图纸宽 1200） */
@@ -128,14 +169,18 @@ export type SymbolGeom = {
   aabb: Box
   /** 代号文字基线 */
   labelY: number
+  /** 随图纸比例联动的代号字号 */
+  labelSize: number
+  /** 当前图纸标尺联动缩放系数（未标定为 1.0） */
+  scaleFactor: number
   marker: boolean
 }
 
 /**
  * 符号的显示尺寸：
- * - 「标记」样式：固定直径的圆形标记；
- * - 按真实尺寸且图纸已标定：sizeCm 换算成场景单位（宽 × 深，深为 null 时宽 = 图形长边）；
- * - 其余固定显示尺寸（NTS）；线形灯具按长度示意（60cm 起，最长 5 倍）。
+ * - 「标记」样式：按设备分级 × 标尺联动缩放的圆形标记；
+ * - 按真实尺寸且图纸已标定：sizeCm 换算成场景单位（宽 × 深，深为 null 时宽 = 图形长边），不叠加比例联动系数；
+ * - 其余固定显示尺寸（NTS）：view.symbolSize × 设备主次系数 × 标尺联动系数；线形灯具按长度示意（60cm 起，最长 5 倍）。
  */
 export function symbolGeom(
   o: Pick<SymbolObj, 'x' | 'y' | 'angle' | 'sizeCm' | 'real'> & { data?: Record<string, unknown> },
@@ -143,10 +188,14 @@ export function symbolGeom(
   view: Pick<ViewSettings, 'symbolStyle' | 'symbolSize'>,
   mmPerUnit: number | null,
 ): SymbolGeom {
+  const scaleFactor = sheetSymbolScaleFactor(mmPerUnit)
+  const labelSize = effectiveLabelSize(mmPerUnit, LABEL_SIZE)
+  const stripWidthScale = effectiveStripWidthScale(mmPerUnit)
+
   // 折线发光灯带（选项 A）：携带 data.path (>=2 顶点) 时按折线包络计算外接框与代号位置
   const stripPath = stripPathOf(o)
   if (stripPath) {
-    const aabb = polylineBounds(stripPath, 6)
+    const aabb = polylineBounds(stripPath, 6 * stripWidthScale)
     return {
       w: aabb.w,
       h: aabb.h,
@@ -154,7 +203,9 @@ export function symbolGeom(
       imgW: aabb.w,
       imgH: aabb.h,
       aabb,
-      labelY: o.y + 8 + LABEL_GAP + LABEL_SIZE * 0.82,
+      labelY: o.y + 8 * stripWidthScale + LABEL_GAP + labelSize * 0.82,
+      labelSize,
+      scaleFactor,
       marker: false,
     }
   }
@@ -168,7 +219,7 @@ export function symbolGeom(
   let real = false
   let pad = 0
   if (marker) {
-    w = h = MARKER_BASE * (view.symbolSize / DEFAULT_SYMBOL_SIZE) * scale
+    w = h = MARKER_BASE * (view.symbolSize / DEFAULT_SYMBOL_SIZE) * scale * scaleFactor
   } else {
     // 线形灯具在 CAD / 照片风格下带 geom 覆盖，仍然按默认图标的细长比例落图
     const { gw, gh } = artGeom(art!)
@@ -186,7 +237,7 @@ export function symbolGeom(
         h = gh * k
       }
     } else {
-      let L = view.symbolSize * scale
+      let L = view.symbolSize * scale * scaleFactor
       if (look.linear && o.sizeCm) L *= clamp(o.sizeCm[0] / 60, 1, 5)
       w = L * gw
       h = L * gh
@@ -204,7 +255,9 @@ export function symbolGeom(
     imgW,
     imgH,
     aabb,
-    labelY: aabb.y + aabb.h + LABEL_GAP + LABEL_SIZE * 0.82,
+    labelY: aabb.y + aabb.h + LABEL_GAP + labelSize * 0.82,
+    labelSize,
+    scaleFactor,
     marker,
   }
 }
@@ -214,6 +267,7 @@ export const textWidth = (text: string, size: number) =>
   [...text].reduce((w, ch) => w + (/[\u0000-\u00ff]/.test(ch) ? size * 0.62 : size), 0)
 
 export const labelBox = (o: Pick<SymbolObj, 'x' | 'code'>, g: SymbolGeom): Box => {
-  const w = textWidth(o.code, LABEL_SIZE) + 2
-  return { x: o.x - w / 2, y: g.labelY - LABEL_SIZE * 0.85, w, h: LABEL_SIZE * 1.1 }
+  const ls = g.labelSize || LABEL_SIZE
+  const w = textWidth(o.code, ls) + 2
+  return { x: o.x - w / 2, y: g.labelY - ls * 0.85, w, h: ls * 1.1 }
 }

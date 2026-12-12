@@ -4,7 +4,9 @@ import { Keyboard } from 'lucide-react'
 
 import { Kbd } from '@astryxdesign/core/Kbd'
 import { Popover } from '@astryxdesign/core/Popover'
+import { resolveArchScaleSummary, type ScaleSource } from '@/board/core/scale'
 import { POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
+import { SHEET } from '@/lib/sheet-spec'
 import { cn } from '@/lib/utils'
 
 type ShortcutItem = {
@@ -119,6 +121,10 @@ export function PointMapStatusBar({
   scopedPointCount,
   totalPointCount,
   calibrated,
+  mmPerUnit = null,
+  scaleSource = null,
+  sheetW,
+  sheetH,
   readOnly,
   onCalibrateClick,
 }: {
@@ -129,10 +135,23 @@ export function PointMapStatusBar({
   scopedPointCount: number
   totalPointCount: number
   calibrated: boolean
+  mmPerUnit?: number | null
+  scaleSource?: ScaleSource | null
+  sheetW?: number
+  sheetH?: number
   readOnly: boolean
   onCalibrateClick?: () => void
 }) {
   const scopeLabel = POINT_SCOPES.find((s) => s.value === scope)?.label ?? '全部'
+  const scaleSummary =
+    typeof mmPerUnit === 'number' && Number.isFinite(mmPerUnit) && mmPerUnit > 0
+      ? resolveArchScaleSummary({
+          sheetW: sheetW ?? SHEET.width,
+          sheetH: sheetH ?? SHEET.height,
+          mmPerUnit,
+          scaleSource,
+        })
+      : null
   const floorLabel = sheetName
     ? sheetIndex >= 0
       ? `${sheetIndex + 1}F · ${sheetName}`
@@ -164,20 +183,57 @@ export function PointMapStatusBar({
         {totalSheets > 0 && sheetName ? (
           <>
             <span aria-hidden className="hidden h-3 w-px shrink-0 bg-border sm:inline-block" />
-            {calibrated ? (
+            {scaleSummary ? (
+              !readOnly && onCalibrateClick ? (
+                <button
+                  type="button"
+                  data-slot="statusbar-scale"
+                  onClick={onCalibrateClick}
+                  title={
+                    scaleSummary.source === 'auto'
+                      ? '当前比例由 AI 自动估算，点击按已知墙段拉线精校准（C）'
+                      : '已手动标定，点击可重新拉线校准（C）'
+                  }
+                  className={cn(
+                    'hidden shrink-0 tabular-nums font-medium transition-colors hover:underline sm:inline-block',
+                    scaleSummary.source === 'auto'
+                      ? 'text-[#8A4D00] dark:text-[#FFB340]'
+                      : 'text-[#16652B] dark:text-[#4CD964]',
+                  )}
+                >
+                  {scaleSummary.statusText}
+                </button>
+              ) : (
+                <span
+                  data-slot="statusbar-scale"
+                  className={cn(
+                    'hidden shrink-0 tabular-nums font-medium sm:inline-block',
+                    scaleSummary.source === 'auto'
+                      ? 'text-[#8A4D00] dark:text-[#FFB340]'
+                      : 'text-[#16652B] dark:text-[#4CD964]',
+                  )}
+                >
+                  {scaleSummary.statusText}
+                </span>
+              )
+            ) : calibrated ? (
               <span className="hidden shrink-0 font-medium text-[#16652B] sm:inline-block dark:text-[#4CD964]">
                 比例已标定
               </span>
             ) : !readOnly && onCalibrateClick ? (
               <button
                 type="button"
+                data-slot="statusbar-scale"
                 onClick={onCalibrateClick}
                 className="hidden shrink-0 font-medium text-[#8A4D00] transition-colors hover:underline sm:inline-block dark:text-[#FFB340]"
               >
                 未标定比例
               </button>
             ) : (
-              <span className="hidden shrink-0 text-muted-foreground sm:inline-block">
+              <span
+                data-slot="statusbar-scale"
+                className="hidden shrink-0 text-muted-foreground sm:inline-block"
+              >
                 未标定比例
               </span>
             )}

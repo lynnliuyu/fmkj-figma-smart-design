@@ -139,13 +139,14 @@ export function hitTest(p: Vec, c: HitCtx): Hit | null {
       const g = geoms.get(o.id)
       if (!g) continue
       const stripPath = stripPathOf(o)
+      const hitPad = Math.max(1.2, Math.min(tol * 0.5, 4.5 * Math.max(0.65, g.scaleFactor)))
+      const stripTol = Math.max(4.5 * Math.max(0.7, g.scaleFactor), tol + 3)
       if (stripPath) {
-        if (distToPolyline(p, stripPath) <= Math.max(6, tol + 4))
-          return { kind: 'symbol', id: o.id }
+        if (distToPolyline(p, stripPath) <= stripTol) return { kind: 'symbol', id: o.id }
       } else if (isLightStripSymbol(o) && !g.marker) {
         const fb = fallbackStripPath(o, null, view.symbolSize)
-        if (distToPolyline(p, fb) <= Math.max(6, tol + 3)) return { kind: 'symbol', id: o.id }
-      } else if (inRotatedRect(p, o, g.w, g.h, g.marker ? 0 : o.angle, Math.max(1.5, tol * 0.5))) {
+        if (distToPolyline(p, fb) <= stripTol) return { kind: 'symbol', id: o.id }
+      } else if (inRotatedRect(p, o, g.w, g.h, g.marker ? 0 : o.angle, hitPad)) {
         return { kind: 'symbol', id: o.id }
       }
       if (view.labels && o.code && boxContains(labelBox(o, g), p))

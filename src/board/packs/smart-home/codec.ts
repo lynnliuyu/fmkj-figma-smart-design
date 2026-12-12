@@ -90,6 +90,16 @@ export function decodeScene(scene: { elements?: readonly SceneEl[] } | null | un
       for (const g of el.groupIds ?? []) pointByGroup.set(g, o)
     } else if (el.type === 'image' && (k === 'sheet' || (!k && el.width >= 400))) {
       sheetNo++
+      const mmPerUnit =
+        typeof cd.mmPerUnit === 'number' && Number.isFinite(cd.mmPerUnit) && cd.mmPerUnit > 0
+          ? cd.mmPerUnit
+          : null
+      const scaleSource: 'auto' | 'manual' | null =
+        cd.scaleSource === 'auto'
+          ? 'auto'
+          : cd.scaleSource === 'manual' || mmPerUnit !== null
+            ? 'manual'
+            : null
       const s: SheetObj = {
         kind: 'sheet',
         id: el.id,
@@ -101,7 +111,8 @@ export function decodeScene(scene: { elements?: readonly SceneEl[] } | null | un
         h: el.height,
         fileId: typeof el.fileId === 'string' ? el.fileId : null,
         mediaId: str(cd.mediaId) || null,
-        mmPerUnit: typeof cd.mmPerUnit === 'number' && cd.mmPerUnit > 0 ? cd.mmPerUnit : null,
+        mmPerUnit,
+        scaleSource,
         meta: { el },
       }
       objects.push(s)
@@ -268,8 +279,13 @@ function encodeSheet(o: SheetObj): SceneEl[] {
     name: o.name,
   }
   if (o.mediaId) cd.mediaId = o.mediaId
-  if (o.mmPerUnit) cd.mmPerUnit = Math.round(o.mmPerUnit * 10000) / 10000
-  else delete cd.mmPerUnit
+  if (o.mmPerUnit) {
+    cd.mmPerUnit = Math.round(o.mmPerUnit * 10000) / 10000
+    cd.scaleSource = o.scaleSource === 'auto' ? 'auto' : 'manual'
+  } else {
+    delete cd.mmPerUnit
+    delete cd.scaleSource
+  }
   const image: SceneEl = {
     ...(m.el ?? { opacity: SHEET.opacity }),
     id: o.id,
