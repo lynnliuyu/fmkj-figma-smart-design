@@ -2,6 +2,7 @@ import { FilePlus2, Loader2, Sparkles, Trash2, Wand2 } from 'lucide-react'
 import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout'
+import { AiTaskProgressCard } from '@/components/ai-task-progress'
 import type { StyleTransferHandoff } from '@/lib/style-templates'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Switch } from '@astryxdesign/core/Switch'
@@ -309,6 +310,14 @@ export function PointMapDialogs({
           content={
             <LayoutContent padding={5}>
               <div className="space-y-3 text-xs">
+                <AiTaskProgressCard
+                  task="smart-points"
+                  active={smartGenerating}
+                  dataSlot="point-map-smart-gen-status"
+                  detailNote={smartGenStage}
+                  className="rounded-lg px-3 py-2.5"
+                />
+
                 {snap.sheets.length > 1 ? (
                   <div className="space-y-1.5">
                     <span className="font-medium text-muted-foreground">生成目标图纸</span>
@@ -441,19 +450,6 @@ export function PointMapDialogs({
                   })()}
                 </div>
 
-                {smartGenerating ? (
-                  <div
-                    data-slot="point-map-smart-gen-status"
-                    className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5 text-foreground"
-                  >
-                    <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-                    <span>
-                      {smartGenStage ||
-                        '正在调用视觉 AI 识别真实房间与门窗 → 正在按规范排布智能与照明点位…'}
-                    </span>
-                  </div>
-                ) : null}
-
                 {smartGenError ? (
                   <ModalErrorAlert
                     dataSlot="point-map-smart-gen-error"
@@ -477,9 +473,8 @@ export function PointMapDialogs({
                 <Button
                   data-slot="point-map-confirm-smart-generate"
                   isDisabled={smartGenerating}
-                  isLoading={smartGenerating}
                   onClick={() => void runAutoGeneratePoints()}
-                  icon={<Sparkles />}
+                  icon={smartGenerating ? <Loader2 className="animate-spin" /> : <Sparkles />}
                   label={(() => {
                     if (smartGenerating) return '视觉 AI 布点中…'
                     const targetPts =
@@ -547,15 +542,12 @@ export function PointMapDialogs({
                   </p>
                 </div>
 
-                {standardizing ? (
-                  <div
-                    data-slot="point-map-standardize-status"
-                    className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5 text-foreground"
-                  >
-                    <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-                    <span>正在规范复刻为设计院标准白底图，通常需要约 45–120 秒，请勿关闭页面…</span>
-                  </div>
-                ) : null}
+                <AiTaskProgressCard
+                  task="standardize"
+                  active={standardizing}
+                  dataSlot="point-map-standardize-status"
+                  className="rounded-lg px-3 py-2.5"
+                />
 
                 {standardizeError ? (
                   <ModalErrorAlert
@@ -580,9 +572,8 @@ export function PointMapDialogs({
                 <Button
                   data-slot="point-map-confirm-standardize"
                   isDisabled={standardizing}
-                  isLoading={standardizing}
                   onClick={() => void runStandardize()}
-                  icon={<Wand2 />}
+                  icon={standardizing ? <Loader2 className="animate-spin" /> : <Wand2 />}
                   label={standardizing ? '正在复刻…' : `确认规范复刻（扣 ${standardizeCost} 积分）`}
                 />
               </div>

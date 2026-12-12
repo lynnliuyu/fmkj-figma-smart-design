@@ -30,6 +30,7 @@ import { useToast } from '@astryxdesign/core/Toast'
 import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/Twin3dIframeHost'
 import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Twin3dEmptyState } from './twin-3d-empty-state'
+import { AiTaskProgressCard } from '@/components/ai-task-progress'
 import { ModalErrorAlert } from '../point-map/auth-expired-alert'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
 import { deviceTypeOf } from '@/lib/device-types'
@@ -444,25 +445,12 @@ export function Twin3dWorkspace({
                 />
               ) : null}
 
-              {generating ? (
-                <div
-                  data-slot="twin3d-generating-status"
-                  role="status"
-                  aria-live="polite"
-                  className="flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-xs text-foreground"
-                >
-                  <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
-                  <div className="space-y-0.5">
-                    <p className="font-medium">
-                      正在识别户型并生成 3D，通常需要 1–2 分钟，请勿关闭页面
-                    </p>
-                    <p className="text-muted-foreground">
-                      正在提取墙体、门窗洞口与房间布局；生成完成后将自动进入 3D 空间，失败会全额退还{' '}
-                      {generateCost} 积分。
-                    </p>
-                  </div>
-                </div>
-              ) : null}
+              <AiTaskProgressCard
+                task="twin-3d"
+                active={generating}
+                dataSlot="twin3d-generating-status"
+                detailNote={`大图约需 1–3 分钟；生成完成后将自动进入 3D 空间，失败会全额退还 ${generateCost} 积分。`}
+              />
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 {credits < generateCost ? (
@@ -556,20 +544,12 @@ export function Twin3dWorkspace({
                 />
               ) : null}
 
-              {standardizing ? (
-                <div
-                  aria-live="polite"
-                  className="flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-xs text-foreground"
-                >
-                  <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
-                  <div className="space-y-0.5">
-                    <p className="font-medium">正在执行底图规范复刻，请稍候…</p>
-                    <p className="text-muted-foreground">
-                      完成后将自动同步为标准建筑白底图，并解锁「生成本项目 3D 空间」。
-                    </p>
-                  </div>
-                </div>
-              ) : null}
+              <AiTaskProgressCard
+                task="standardize"
+                active={standardizing}
+                dataSlot="twin3d-standardizing-status"
+                detailNote="完成后将自动同步为标准建筑白底图，并解锁「生成本项目 3D 空间」。"
+              />
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 {credits < standardizeCost ? (
@@ -907,7 +887,7 @@ export function Twin3dWorkspace({
                           areaLabel,
                           pt.productModel ? pt.productModel : null,
                           typeof pt.quoteQty === 'number' && pt.quoteQty > 0
-                            ? `×${pt.quoteQty}`
+                            ? `方案共 ${pt.quoteQty} 件`
                             : null,
                         ]
                           .filter(Boolean)

@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest'
 
-import { fillDefaultProducts, resolvePoint, type ResolvableProduct } from '@/lib/point-map-items'
+import {
+  fillDefaultProducts,
+  isValidAutoDefaultProduct,
+  mergeAutoSelectedDefaults,
+  resolvePoint,
+  summarizePoints,
+  type ResolvableProduct,
+} from '@/lib/point-map-items'
 
-import { autoSelectProducts, isMultiUnitBundleProduct, type SelectableProduct } from './auto-select'
+import {
+  autoSelectProducts,
+  isAutoSelectMismatchedProduct,
+  isMultiUnitBundleProduct,
+  type SelectableProduct,
+} from './auto-select'
 
 const SINGLE_PENDANT: SelectableProduct = {
   id: 'prod-pendant-single',
@@ -39,13 +51,46 @@ const BUNDLE_WHOLE_HOME: SelectableProduct = {
 
 const SINGLE_CEILING: SelectableProduct = {
   id: 'prod-ceiling-single',
-  name: '苏米空气循环扇灯 Mesh2.0',
+  name: 'Yeelight 纤玉智能吸顶灯 36W',
+  price: 399,
+  status: 'active',
+  deviceType: 'ceiling-light',
+  platforms: ['米家'],
+  brand: { name: '易来/yeelight' },
+  image: { url: '/media/ceiling-single.png' },
+}
+
+const FAN_CEILING_LIGHT: SelectableProduct = {
+  id: 'prod-ceiling-fan',
+  name: '苏米空气循环扇灯Mesh2.0',
   price: 899,
   status: 'active',
   deviceType: 'ceiling-light',
   platforms: ['米家'],
   brand: { name: '苏米' },
-  image: { url: '/media/ceiling-single.png' },
+  image: { url: '/media/ceiling-fan.png' },
+}
+
+const LINEAR_POWER_SUPPLY: SelectableProduct = {
+  id: 'prod-strip-power',
+  name: '苏米线性灯一体电源Mesh2.0',
+  price: 299,
+  status: 'active',
+  deviceType: 'light-strip',
+  platforms: ['米家'],
+  brand: { name: '苏米' },
+  image: { url: '/media/strip-power.png' },
+}
+
+const REAL_LIGHT_STRIP: SelectableProduct = {
+  id: 'prod-strip-body',
+  name: 'Yeelight A1 低压智能灯带 2米',
+  price: 199,
+  status: 'active',
+  deviceType: 'light-strip',
+  platforms: ['米家'],
+  brand: { name: '易来/yeelight' },
+  image: { url: '/media/strip-body.png' },
 }
 
 describe('P0-2 点位自动选型过滤多空间/多灯全屋组合套装 SKU (#475)', () => {
@@ -71,6 +116,7 @@ describe('P0-2 点位自动选型过滤多空间/多灯全屋组合套装 SKU (#
     // 单点位单件商品或单点位配套件必须保留（绝不误杀）
     expect(isMultiUnitBundleProduct(SINGLE_PENDANT)).toBe(false)
     expect(isMultiUnitBundleProduct(SINGLE_CEILING)).toBe(false)
+    expect(isMultiUnitBundleProduct(FAN_CEILING_LIGHT)).toBe(false)
     expect(isMultiUnitBundleProduct({ name: '双开零火开关' })).toBe(false)
     expect(isMultiUnitBundleProduct({ name: '三开面板' })).toBe(false)
     expect(isMultiUnitBundleProduct({ name: '单火双键' })).toBe(false)
@@ -107,7 +153,13 @@ describe('P0-2 点位自动选型过滤多空间/多灯全屋组合套装 SKU (#
   )
 
   it('autoSelectProducts 与 fillDefaultProducts 绝不把 ¥3,499 全屋套装匹配给单盏吊灯点位', () => {
-    const catalog = [BUNDLE_3BED_2LIVING, SINGLE_PENDANT, BUNDLE_WHOLE_HOME, SINGLE_CEILING]
+    const catalog = [
+      BUNDLE_3BED_2LIVING,
+      SINGLE_PENDANT,
+      BUNDLE_WHOLE_HOME,
+      FAN_CEILING_LIGHT,
+      SINGLE_CEILING,
+    ]
 
     const { chosen } = autoSelectProducts(catalog, ['pendant-light', 'ceiling-light'], {
       platform: '米家',
@@ -142,5 +194,308 @@ describe('P0-2 点位自动选型过滤多空间/多灯全屋组合套装 SKU (#
       productId: null,
       source: 'pending',
     })
+  })
+})
+
+describe('SKU 自动选型防错配：拦截灯带纯配件与吸顶灯风扇灯 (#492)', () => {
+  it.each([
+    '苏米线性灯一体电源Mesh2.0',
+    '灯带恒压驱动 100W',
+    '24V LED 灯带变压器',
+    '米家灯带控制器 Mesh2.0',
+    '线性灯电源控制盒',
+    'Zigbee 灯带调光模块',
+    '嵌入式无边框线性灯铝槽 2米',
+  ])('灯带点位（light-strip）显式排除纯配件词：「%s」', (accessoryName) => {
+    expect(isAutoSelectMismatchedProduct({ name: accessoryName, deviceType: 'light-strip' })).toBe(
+      true,
+    )
+    expect(isAutoSelectMismatchedProduct({ name: accessoryName }, 'light-strip')).toBe(true)
+  })
+
+  it.each([
+    'Yeelight A1 低压智能灯带 2米',
+    'Aqara 流光溢彩灯带 T1',
+    '米家追光氛围灯带',
+    '雷士 COB 高显指柔性灯带 5米',
+    '欧普嵌入式线性灯 24W',
+  ])('灯带本体不误杀：「%s」', (stripName) => {
+    expect(isAutoSelectMismatchedProduct({ name: stripName, deviceType: 'light-strip' })).toBe(
+      false,
+    )
+  })
+
+  it.each([
+    '苏米空气循环扇灯Mesh2.0',
+    '雷士隐形风扇灯 42寸',
+    '米家智能吊扇灯',
+    '客厅变频循环扇吸顶灯',
+  ])('普通吸顶灯（ceiling-light）显式排除风扇/扇灯词：「%s」', (fanLampName) => {
+    expect(isAutoSelectMismatchedProduct({ name: fanLampName, deviceType: 'ceiling-light' })).toBe(
+      true,
+    )
+    expect(isAutoSelectMismatchedProduct({ name: fanLampName }, 'ceiling-light')).toBe(true)
+  })
+
+  it.each([
+    'Yeelight 纤玉智能吸顶灯 36W',
+    '米家智能吸顶灯卧室版',
+    'Aqara 吸顶灯 L1-350',
+    '客厅/卧室超薄智能吸顶灯',
+  ])('普通智能吸顶灯不误杀：「%s」', (ceilingName) => {
+    expect(isAutoSelectMismatchedProduct({ name: ceilingName, deviceType: 'ceiling-light' })).toBe(
+      false,
+    )
+  })
+
+  it('库内灯带仅有「苏米线性灯一体电源Mesh2.0 (¥299)」时：autoSelectProducts / fillDefaultProducts / resolvePoint 宁可留「待选型」绝不硬塞电源', () => {
+    const onlyPowerSupply = [LINEAR_POWER_SUPPLY]
+
+    for (const tier of ['economy', 'standard', 'premium'] as const) {
+      const { chosen, missing } = autoSelectProducts(onlyPowerSupply, ['light-strip'], {
+        platform: '米家',
+        tier,
+      })
+      expect(chosen).toEqual([])
+      expect(missing).toEqual(['light-strip'])
+    }
+
+    const defaults = fillDefaultProducts({}, onlyPowerSupply, '米家', 'standard')
+    expect(defaults['light-strip']).toBeUndefined()
+
+    const byId = new Map<string, ResolvableProduct>([
+      [
+        LINEAR_POWER_SUPPLY.id,
+        {
+          id: LINEAR_POWER_SUPPLY.id,
+          deviceType: 'light-strip',
+          name: LINEAR_POWER_SUPPLY.name,
+          status: 'active',
+          price: LINEAR_POWER_SUPPLY.price,
+          image: LINEAR_POWER_SUPPLY.image,
+        },
+      ],
+    ])
+    expect(resolvePoint({ deviceType: 'light-strip' }, byId, {})).toEqual({
+      deviceType: 'light-strip',
+      productId: null,
+      source: 'pending',
+    })
+
+    const summary = summarizePoints([{ deviceType: 'light-strip' }], byId, defaults)
+    expect(summary.products.size).toBe(0)
+    expect(summary.pending.get('light-strip')).toBe(1)
+    expect(summary.pendingTotal).toBe(1)
+  })
+
+  it('库内普通吸顶灯仅有「苏米空气循环扇灯Mesh2.0 (¥899)」时同样不硬塞风扇灯，留作待选型', () => {
+    const onlyFanLamp = [FAN_CEILING_LIGHT]
+
+    const { chosen, missing } = autoSelectProducts(onlyFanLamp, ['ceiling-light'], {
+      platform: '米家',
+      tier: 'standard',
+    })
+    expect(chosen).toEqual([])
+    expect(missing).toEqual(['ceiling-light'])
+
+    const defaults = fillDefaultProducts({}, onlyFanLamp, '米家', 'standard')
+    expect(defaults['ceiling-light']).toBeUndefined()
+
+    const byId = new Map<string, ResolvableProduct>([
+      [
+        FAN_CEILING_LIGHT.id,
+        {
+          id: FAN_CEILING_LIGHT.id,
+          deviceType: 'ceiling-light',
+          name: FAN_CEILING_LIGHT.name,
+          status: 'active',
+          price: FAN_CEILING_LIGHT.price,
+          image: FAN_CEILING_LIGHT.image,
+        },
+      ],
+    ])
+    expect(resolvePoint({ deviceType: 'ceiling-light' }, byId, {})).toEqual({
+      deviceType: 'ceiling-light',
+      productId: null,
+      source: 'pending',
+    })
+  })
+
+  it('即使照明主品牌为「苏米」且档次为高端，品牌统一与档位选型也绝不回退选中线性灯电源或空气循环扇灯', () => {
+    const sumiDownlight: SelectableProduct = {
+      id: 'prod-sumi-downlight',
+      name: '苏米深防眩智能筒灯 Mesh2.0',
+      price: 129,
+      status: 'active',
+      deviceType: 'downlight',
+      platforms: ['米家'],
+      brand: { name: '苏米' },
+      image: { url: '/media/sumi-dl.png' },
+    }
+    const sumiSpotlight: SelectableProduct = {
+      id: 'prod-sumi-spotlight',
+      name: '苏米深度调光射灯 Ultra',
+      price: 169,
+      status: 'active',
+      deviceType: 'spotlight',
+      platforms: ['米家'],
+      brand: { name: '苏米' },
+      image: { url: '/media/sumi-sp.png' },
+    }
+    const catalog = [
+      sumiDownlight,
+      sumiSpotlight,
+      LINEAR_POWER_SUPPLY,
+      REAL_LIGHT_STRIP,
+      FAN_CEILING_LIGHT,
+      SINGLE_CEILING,
+    ]
+
+    for (const tier of ['economy', 'standard', 'premium'] as const) {
+      const { chosen, missing } = autoSelectProducts(
+        catalog,
+        ['downlight', 'spotlight', 'light-strip', 'ceiling-light'],
+        { platform: '米家', tier },
+      )
+      expect(missing).toEqual([])
+      expect(chosen.find((c) => c.deviceType === 'light-strip')?.product.id).toBe('prod-strip-body')
+      expect(chosen.find((c) => c.deviceType === 'ceiling-light')?.product.id).toBe(
+        'prod-ceiling-single',
+      )
+    }
+
+    const defaults = fillDefaultProducts({}, catalog, '米家', 'premium')
+    expect(defaults['light-strip']).toBe('prod-strip-body')
+    expect(defaults['ceiling-light']).toBe('prod-ceiling-single')
+  })
+
+  it('设计师手动指定的单点产品或显式项目默认型号仍被尊重，不被自动选型护栏误拦', () => {
+    const byId = new Map<string, ResolvableProduct>([
+      [
+        FAN_CEILING_LIGHT.id,
+        {
+          id: FAN_CEILING_LIGHT.id,
+          deviceType: 'ceiling-light',
+          name: FAN_CEILING_LIGHT.name,
+          status: 'active',
+          price: FAN_CEILING_LIGHT.price,
+          image: FAN_CEILING_LIGHT.image,
+        },
+      ],
+    ])
+    expect(
+      resolvePoint({ deviceType: 'ceiling-light', productId: FAN_CEILING_LIGHT.id }, byId, {}),
+    ).toEqual({
+      deviceType: 'ceiling-light',
+      productId: FAN_CEILING_LIGHT.id,
+      source: 'point',
+    })
+  })
+
+  it('有价的线性灯电源绝不抢占待查价的真实灯带本体，同时兼容 #445 待查价语义', () => {
+    const pendingPriceStrip: SelectableProduct = {
+      id: 'prod-strip-pending-price',
+      name: 'Aqara 流光溢彩灯带 T1 2米',
+      price: 0,
+      status: 'active',
+      deviceType: 'light-strip',
+      platforms: ['米家'],
+      brand: { name: 'Aqara' },
+      image: { url: '/media/strip-t1.png' },
+    }
+    const { chosen, missing } = autoSelectProducts(
+      [LINEAR_POWER_SUPPLY, pendingPriceStrip],
+      ['light-strip'],
+      { platform: '米家', tier: 'standard' },
+    )
+    expect(missing).toEqual([])
+    expect(chosen[0]?.product.id).toBe('prod-strip-pending-price')
+  })
+
+  it('历史项目已保存的失效默认型号（灯带→一体电源、吸顶灯→循环扇灯、吊灯→全屋套装）在 fillDefaultProducts / resolvePoint / mergeAutoSelectedDefaults 中绝不沿用 (#492 r2)', () => {
+    const downlight: SelectableProduct = {
+      id: 'prod-downlight-real',
+      name: '真智能筒灯 7W',
+      price: 159,
+      status: 'active',
+      deviceType: 'downlight',
+      platforms: ['米家'],
+      brand: { name: '易来/yeelight' },
+      image: { url: '/media/dl.png' },
+    }
+    const catalog = [
+      downlight,
+      SINGLE_CEILING,
+      FAN_CEILING_LIGHT,
+      LINEAR_POWER_SUPPLY,
+      BUNDLE_3BED_2LIVING,
+    ]
+    const legacyDefaults = {
+      downlight: downlight.id,
+      'ceiling-light': FAN_CEILING_LIGHT.id,
+      'light-strip': LINEAR_POWER_SUPPLY.id,
+      'pendant-light': BUNDLE_3BED_2LIVING.id,
+    }
+
+    // 1. fillDefaultProducts：自动剔除失效旧默认值，普通吸顶灯换为真吸顶灯，无灯带本体时留空待选型
+    const filled = fillDefaultProducts(legacyDefaults, catalog, '米家', 'standard')
+    expect(filled.downlight).toBe(downlight.id)
+    expect(filled['ceiling-light']).toBe(SINGLE_CEILING.id)
+    expect(filled['light-strip']).toBeUndefined()
+    expect(filled['pendant-light']).toBeUndefined()
+
+    // 2. 直接把未经清洗的 legacyDefaults 传入 resolvePoint / summarizePoints：依然拦截并回落合规型号或待选型
+    const byId = new Map<string, ResolvableProduct>(
+      catalog.map((p) => [
+        p.id,
+        {
+          id: p.id,
+          deviceType: p.deviceType,
+          name: p.name,
+          status: p.status,
+          price: p.price,
+          image: p.image,
+        },
+      ]),
+    )
+    expect(isValidAutoDefaultProduct(byId.get(FAN_CEILING_LIGHT.id), 'ceiling-light')).toBe(false)
+    expect(isValidAutoDefaultProduct(byId.get(LINEAR_POWER_SUPPLY.id), 'light-strip')).toBe(false)
+    expect(isValidAutoDefaultProduct(byId.get(SINGLE_CEILING.id), 'ceiling-light')).toBe(true)
+
+    expect(resolvePoint({ deviceType: 'light-strip' }, byId, legacyDefaults)).toEqual({
+      deviceType: 'light-strip',
+      productId: null,
+      source: 'pending',
+    })
+    expect(resolvePoint({ deviceType: 'ceiling-light' }, byId, legacyDefaults)).toEqual({
+      deviceType: 'ceiling-light',
+      productId: SINGLE_CEILING.id,
+      source: 'default',
+    })
+
+    const summary = summarizePoints(
+      [{ deviceType: 'downlight' }, { deviceType: 'ceiling-light' }, { deviceType: 'light-strip' }],
+      byId,
+      legacyDefaults,
+    )
+    const totalPrice = [...summary.products.entries()].reduce(
+      (sum, [pid, row]) => sum + (byId.get(pid)?.price ?? 0) * row.count,
+      0,
+    )
+    expect(totalPrice).toBe(159 + 399)
+    expect(summary.pending.get('light-strip')).toBe(1)
+    expect(summary.pendingTotal).toBe(1)
+
+    // 3. mergeAutoSelectedDefaults：把落入 missing 的历史失效默认项显式置 null 以便持久化清理
+    const merged = mergeAutoSelectedDefaults(
+      legacyDefaults,
+      byId,
+      [{ deviceType: 'ceiling-light', product: SINGLE_CEILING }],
+      ['light-strip'],
+    )
+    expect(merged.defaults['ceiling-light']).toBe(SINGLE_CEILING.id)
+    expect(merged.defaults['light-strip']).toBeUndefined()
+    expect(merged.cleared).toEqual(['light-strip'])
+    expect(merged.persisted['light-strip']).toBeNull()
   })
 })

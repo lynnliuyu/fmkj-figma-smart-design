@@ -16,6 +16,7 @@ vi.mock('next-themes', () => ({
 
 vi.mock('@astryxdesign/core/Toast', () => ({
   useToast: () => vi.fn(),
+  ToastViewport: ({ children }: { children?: React.ReactNode }) => children,
 }))
 
 vi.mock('@/components/workspace-chrome', () => ({
