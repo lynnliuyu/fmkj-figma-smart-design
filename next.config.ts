@@ -33,6 +33,12 @@ const nextConfig: NextConfig = {
       // - 旧 /quotes 壳页删除，报价都在各项目的「报价」里，统一跳项目列表的报价视图。
       { source: '/knx', destination: '/smart-home', permanent: true },
       { source: '/quotes', destination: '/projects?context=quotes', permanent: true },
+      // 2026-12-12（#489）：
+      // - 补齐 twin-3d 静态入口短链，自动透传 query 参数（如 ?mode=asset-lab、?plan=...），
+      //   仅精确匹配 /twin-3d，避免影响 /twin-3d/index.html 与 /twin-3d/assets/** 静态资源直出。
+      // - 补齐 /asset-lab 直达短链，进入资产特效展台并保留附加 query 参数。
+      { source: '/twin-3d', destination: '/twin-3d/index.html', permanent: false },
+      { source: '/asset-lab', destination: '/twin-3d/index.html?mode=asset-lab', permanent: false },
     ]
   },
   async headers() {
