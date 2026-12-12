@@ -30,7 +30,7 @@ export const Users: CollectionConfig = {
   admin: {
     useAsTitle: 'name',
     defaultColumns: ['name', 'email', 'aiCredits', 'status'],
-    group: '账号',
+    group: '运营与账号',
   },
   auth: {
     tokenExpiration: 60 * 60 * 24 * 7,

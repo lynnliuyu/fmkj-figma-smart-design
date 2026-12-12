@@ -24,6 +24,7 @@ export const NeedLeads: CollectionConfig = {
     useAsTitle: 'token',
     defaultColumns: ['token', 'status', 'source', 'phone', 'createdAt'],
     group: '营销与线索',
+    hidden: true,
   },
   access: {
     // 匿名创建只经需求单接口，避免绕过草稿凭证、字段校验与限流。

@@ -17,6 +17,7 @@ export const AiMessages: CollectionConfig = {
     useAsTitle: 'role',
     defaultColumns: ['conversation', 'role', 'model', 'cost', 'createdAt'],
     group: 'AI 对话',
+    hidden: true,
   },
   access: {
     read: ownOnly,

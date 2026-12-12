@@ -9,7 +9,7 @@ import { aiModelsField } from './AiSettings'
 export const CompanySettings: GlobalConfig = {
   slug: 'company-settings',
   label: '抬头与默认内容',
-  admin: { group: '设置' },
+  admin: { group: '设置', hidden: true },
   access: {
     read: ({ req }) => isCmsAdmin(req) || isMember(req),
     update: ({ req }) => isCmsAdmin(req),

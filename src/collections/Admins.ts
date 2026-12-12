@@ -4,6 +4,7 @@ const isPayloadAdmin: Access = ({ req }) => req.user?.collection === 'admins'
 
 export const Admins: CollectionConfig = {
   slug: 'admins',
+  labels: { singular: '管理员', plural: '管理员' },
   access: {
     create: () => false,
     delete: isPayloadAdmin,
@@ -12,6 +13,7 @@ export const Admins: CollectionConfig = {
   },
   admin: {
     useAsTitle: 'email',
+    group: '系统与 AI',
   },
   auth: true,
   fields: [

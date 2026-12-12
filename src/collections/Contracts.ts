@@ -70,6 +70,7 @@ export const Contracts: CollectionConfig = {
     useAsTitle: 'number',
     defaultColumns: ['number', 'project', 'status', 'amount', 'signedAt'],
     group: '项目',
+    hidden: true,
   },
   defaultSort: '-updatedAt',
   access: {

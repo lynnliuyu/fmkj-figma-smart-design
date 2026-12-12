@@ -81,6 +81,7 @@ export const Projects: CollectionConfig = {
     useAsTitle: 'name',
     defaultColumns: ['name', 'customerName', 'status', 'pointCount', 'updatedAt'],
     group: '项目',
+    hidden: true,
   },
   defaultSort: '-updatedAt',
   access: {

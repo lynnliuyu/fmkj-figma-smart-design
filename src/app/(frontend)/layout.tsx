@@ -7,6 +7,7 @@ import type { Metadata } from 'next'
 import Script from 'next/script'
 import { ThemeProvider } from '@/components/theme-provider'
 import { DesktopChromeBridge } from '@/components/desktop-chrome'
+import { AnalyticsTracker } from '@/components/analytics-tracker'
 import { AstryxThemeProvider } from '@/components/astryx-theme-provider'
 import { BROWSER_WARN_INIT_SCRIPT } from '@/lib/browser-check'
 import { BANNER_OFFSET_CSS } from '@/lib/browser-warn-style'
@@ -101,6 +102,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <ThemeProvider>
             {/* #296：只在 Eevee 桌面端里启用顶栏融合/主题同步；浏览器里是空组件。 */}
             <DesktopChromeBridge />
+            {/* #513：自家轻量脱敏访问、心跳、下载与异常上报，静默执行不阻断前台。 */}
+            <AnalyticsTracker />
             <AstryxThemeProvider>{children}</AstryxThemeProvider>
           </ThemeProvider>
         </div>

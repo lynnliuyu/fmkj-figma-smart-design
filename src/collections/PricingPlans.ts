@@ -13,6 +13,7 @@ export const PricingPlans: CollectionConfig = {
     useAsTitle: 'name',
     defaultColumns: ['name', 'region', 'scope', 'isDefault', 'status'],
     group: '营销与线索',
+    hidden: true,
   },
   access: {
     // 业主端只读「当前生效版本」通过接口；管理后台由 CMS 管理员维护

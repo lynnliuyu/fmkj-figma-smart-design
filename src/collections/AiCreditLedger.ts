@@ -42,7 +42,7 @@ export const AiCreditLedger: CollectionConfig = {
   admin: {
     useAsTitle: 'reason',
     defaultColumns: ['user', 'delta', 'balanceAfter', 'reason', 'createdAt'],
-    group: 'AI 对话',
+    group: '运营与账号',
     description: '给成员发放积分：新建一条流水，填写成员和正数积分。',
   },
   access: {

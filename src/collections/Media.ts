@@ -18,6 +18,7 @@ const publicMedia: Where = {
 
 export const Media: CollectionConfig = {
   slug: 'media',
+  admin: { hidden: true },
   access: {
     create: ({ req }) =>
       isCmsAdmin(req) ||

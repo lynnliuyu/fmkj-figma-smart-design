@@ -14,6 +14,7 @@ export const WechatAccounts: CollectionConfig = {
     useAsTitle: 'openid',
     defaultColumns: ['openid', 'user', 'nickname', 'lastLoginAt'],
     group: '账号',
+    hidden: true,
     description:
       '成员在微信小程序里绑定的微信账号。删除记录即解除绑定，成员下次需要重新用账号密码绑定。',
   },

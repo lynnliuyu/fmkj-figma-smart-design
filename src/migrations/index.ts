@@ -26,6 +26,7 @@ import * as migration_20261206_120000_add_project_twin3d from './20261206_120000
 import * as migration_20261207_120000_add_product_jd_union_fields from './20261207_120000_add_product_jd_union_fields'
 import * as migration_20261209_160000_add_product_tb_fields from './20261209_160000_add_product_tb_fields'
 import * as villaDeviceRoomOptions from './20261211_120000_add_villa_device_room_options'
+import * as siteAnalyticsEvents from './20261212_180000_add_site_analytics_events'
 
 export const migrations = [
   {
@@ -155,4 +156,5 @@ export const migrations = [
     name: '20261209_160000_add_product_tb_fields',
   },
   { ...villaDeviceRoomOptions, name: '20261211_120000_add_villa_device_room_options' },
+  { ...siteAnalyticsEvents, name: '20261212_180000_add_site_analytics_events' },
 ]

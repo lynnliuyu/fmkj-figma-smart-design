@@ -24,7 +24,7 @@ export const Products: CollectionConfig = {
   admin: {
     useAsTitle: 'name',
     defaultColumns: ['name', 'sku', 'brand', 'deviceType', 'price', 'status'],
-    group: '产品库',
+    group: '产品与模板',
   },
   defaultSort: 'name',
   // 所有常规字段成员可查看与新增/改价（2026-11-13 owner 批准），删除仅允许后台 CMS 管理员；

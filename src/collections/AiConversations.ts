@@ -18,6 +18,7 @@ export const AiConversations: CollectionConfig = {
     useAsTitle: 'title',
     defaultColumns: ['title', 'owner', 'model', 'updatedAt'],
     group: 'AI 对话',
+    hidden: true,
   },
   access: {
     read: ownOnly,

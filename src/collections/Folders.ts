@@ -4,6 +4,7 @@ export const Folders: CollectionConfig = {
   slug: 'folders',
   admin: {
     useAsTitle: 'name',
+    hidden: true,
   },
   folders: true,
   fields: [

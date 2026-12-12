@@ -18,6 +18,7 @@ export const MpSessions: CollectionConfig = {
     useAsTitle: 'kind',
     defaultColumns: ['kind', 'user', 'client', 'lastUsedAt', 'expiresAt'],
     group: '账号',
+    hidden: true,
     description: '微信小程序的登录记录。删除某条记录，对应设备会立即退出登录。',
   },
   access: {

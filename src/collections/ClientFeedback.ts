@@ -57,6 +57,7 @@ export const ClientFeedback: CollectionConfig = {
     useAsTitle: 'customerName',
     defaultColumns: ['customerName', 'project', 'decision', 'intentTotal', 'status', 'createdAt'],
     group: '项目',
+    hidden: true,
   },
   defaultSort: '-createdAt',
   access: {

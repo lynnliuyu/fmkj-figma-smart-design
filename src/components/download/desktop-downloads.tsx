@@ -15,6 +15,8 @@ import {
   type DesktopArch,
   type DesktopReleaseManifest,
 } from '@/lib/desktop-release-shared'
+import { trackDesktopDownload } from '@/lib/analytics-client'
+import type { DownloadTarget } from '@/lib/analytics-schema'
 import { cn } from '@/lib/utils'
 
 /** 桌面客户端预加载脚本暴露的接口（desktop/src/preload.js） */
@@ -139,6 +141,12 @@ function assetFor(manifest: DesktopReleaseManifest | null, target: Target) {
   return pickDesktopAsset(manifest?.[target.platform], target.arch, true)
 }
 
+function downloadTargetOf(target: Target): DownloadTarget {
+  if (target.id === 'windows') return 'win-nsis'
+  if (target.id === 'mac-arm64') return 'mac-arm64'
+  return 'mac-x64'
+}
+
 /** 首屏下载按钮：按访客的系统推荐对应安装包 */
 export function DesktopHeroActions() {
   const { loading, manifest } = useDesktopReleases()
@@ -198,6 +206,15 @@ export function DesktopHeroActions() {
             size="lg"
             className="h-11 rounded-full bg-[#1D1D1F] px-6 text-base text-[#EFEBE2] hover:bg-[#B8452A] hover:text-[#FAF8F4]"
             href={asset.url}
+            onClick={() =>
+              trackDesktopDownload({
+                target: downloadTargetOf(target),
+                href: asset.url,
+                file: asset.file,
+                version: version ?? undefined,
+                source: 'hero',
+              })
+            }
             icon={<Download />}
             label={target.cta}
           />
@@ -263,7 +280,19 @@ export function DesktopInlineDownload() {
       <>
         {/* ⚠️ 安装包必须用原生 <a>，不能换成 next/link：App Router 会把
             /downloads/desktop/<文件> 当站内路由预取，进首页就可能静默拉走整个安装包。 */}
-        <a href={asset.url} className={inlineLinkClass}>
+        <a
+          href={asset.url}
+          onClick={() =>
+            trackDesktopDownload({
+              target: downloadTargetOf(target),
+              href: asset.url,
+              file: asset.file,
+              version: manifest?.[target.platform]?.version ?? undefined,
+              source: 'inline',
+            })
+          }
+          className={inlineLinkClass}
+        >
           <Download aria-hidden className="size-3.5" />
           {target.cta}
         </a>
@@ -367,6 +396,15 @@ export function DesktopPlatformCards() {
                       : 'border border-[#1D1D1F]/18 bg-[#EFEBE2]/75 text-[#1D1D1F] hover:bg-[#E5E0D5]',
                   )}
                   href={asset.url}
+                  onClick={() =>
+                    trackDesktopDownload({
+                      target: downloadTargetOf(target),
+                      href: asset.url,
+                      file: asset.file,
+                      version: release.version,
+                      source: 'card',
+                    })
+                  }
                   icon={<Download />}
                   label="下载"
                 />

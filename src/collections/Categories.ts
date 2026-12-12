@@ -10,7 +10,7 @@ export const Categories: CollectionConfig = {
   admin: {
     useAsTitle: 'name',
     defaultColumns: ['name', 'slug', 'sortOrder'],
-    group: '产品库',
+    group: '产品与模板',
     description: '类别固定为设备类型字典中的 11 个，由系统维护，不能在后台增删改。',
   },
   defaultSort: 'sortOrder',

@@ -1,6 +1,7 @@
 import type { Config } from 'payload'
 import path from 'path'
-import { en as adminLanguage } from '@payloadcms/translations/languages/en'
+import { en as enAdminLanguage } from '@payloadcms/translations/languages/en'
+import { zh as zhAdminLanguage } from '@payloadcms/translations/languages/zh'
 import { fileURLToPath } from 'url'
 import { Admins } from './collections/Admins'
 import { AiConversations } from './collections/AiConversations'
@@ -24,6 +25,7 @@ import { Projects } from './collections/Projects'
 import { Quotes } from './collections/Quotes'
 import { RedemptionCodes } from './collections/RedemptionCodes'
 import { ServiceRecords } from './collections/ServiceRecords'
+import { SiteAnalyticsEvents } from './collections/SiteAnalyticsEvents'
 import { Tags } from './collections/Tags'
 import { Users } from './collections/Users'
 import { WechatAccounts } from './collections/WechatAccounts'
@@ -46,22 +48,19 @@ export const sharedConfig = {
     user: Admins.slug,
     constrainWidth: true,
     components: {
-      beforeDashboard: ['@/components/admin/ai-model-fetcher#AdminAiQuickBanner'],
+      beforeDashboard: ['@/components/admin/ops-dashboard#AdminOpsDashboard'],
     },
     dashboard: {
       widgets: [],
-      defaultLayout: [
-        { widgetSlug: 'activity', width: 'full' },
-        { widgetSlug: 'collections', width: 'full' },
-      ],
+      defaultLayout: [{ widgetSlug: 'collections', width: 'full' }],
     },
     importMap: {
       baseDir: path.resolve(dirname),
     },
   },
   i18n: {
-    fallbackLanguage: 'en',
-    supportedLanguages: { en: adminLanguage },
+    fallbackLanguage: 'zh',
+    supportedLanguages: { zh: zhAdminLanguage, en: enAdminLanguage },
   },
   collections: [
     Admins,
@@ -89,6 +88,7 @@ export const sharedConfig = {
     NeedLeads,
     PricingPlans,
     PricingVersions,
+    SiteAnalyticsEvents,
   ],
   globals: [CompanySettings, AiSettings, MembershipSettings],
   typescript: {
