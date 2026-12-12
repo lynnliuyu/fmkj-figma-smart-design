@@ -1,4 +1,5 @@
 import { clamp, rotatedAabb } from './geometry'
+import { polylineBounds, stripPathOf } from './light-strip-path'
 import type { Box, IconStyle, LookOptions, SymbolObj, ViewSettings } from './types'
 
 /**
@@ -36,6 +37,27 @@ export type SymbolLook = {
   badge?: string
   /** 线形灯具：未标定时按长度示意 */
   linear?: boolean
+  /** 设备类型相对显示比例（默认 1.0；与 view.symbolSize 相乘，真实尺寸模式不变） */
+  scale?: number
+}
+
+/**
+ * 灯具视觉主次分级相对缩放系数（非灯具默认 1.0；与 view.symbolSize 档位联动；
+ * 真实尺寸 real && sizeCm && mmPerUnit 模式保持原真实比例不乘此系数）。
+ */
+export const DEVICE_SYMBOL_SCALE: Readonly<Record<string, number>> = {
+  downlight: 0.6,
+  spotlight: 0.64,
+  'wall-light': 0.85,
+  'ceiling-light': 1.25,
+  'pendant-light': 1.4,
+  'panel-light': 1.2,
+}
+
+export function deviceSymbolScale(deviceType: string | null | undefined): number {
+  if (!deviceType) return 1
+  const s = DEVICE_SYMBOL_SCALE[deviceType]
+  return typeof s === 'number' && s > 0 ? s : 1
 }
 
 /** 固定显示尺寸的默认大小（场景单位，图形长边；标准图纸宽 1200） */
@@ -116,20 +138,37 @@ export type SymbolGeom = {
  * - 其余固定显示尺寸（NTS）；线形灯具按长度示意（60cm 起，最长 5 倍）。
  */
 export function symbolGeom(
-  o: Pick<SymbolObj, 'x' | 'y' | 'angle' | 'sizeCm' | 'real'>,
+  o: Pick<SymbolObj, 'x' | 'y' | 'angle' | 'sizeCm' | 'real'> & { data?: Record<string, unknown> },
   look: SymbolLook,
   view: Pick<ViewSettings, 'symbolStyle' | 'symbolSize'>,
   mmPerUnit: number | null,
 ): SymbolGeom {
+  // 折线发光灯带（选项 A）：携带 data.path (>=2 顶点) 时按折线包络计算外接框与代号位置
+  const stripPath = stripPathOf(o)
+  if (stripPath) {
+    const aabb = polylineBounds(stripPath, 6)
+    return {
+      w: aabb.w,
+      h: aabb.h,
+      real: Boolean(mmPerUnit),
+      imgW: aabb.w,
+      imgH: aabb.h,
+      aabb,
+      labelY: o.y + 8 + LABEL_GAP + LABEL_SIZE * 0.82,
+      marker: false,
+    }
+  }
+
   // 矢量图标（CAD）也带 art（内联 data URL），所以这里不需要单独分支
   const art = look.art
   const marker = view.symbolStyle === 'marker' || !art
+  const scale = typeof look.scale === 'number' && look.scale > 0 ? look.scale : 1
   let w: number
   let h: number
   let real = false
   let pad = 0
   if (marker) {
-    w = h = MARKER_BASE * (view.symbolSize / DEFAULT_SYMBOL_SIZE)
+    w = h = MARKER_BASE * (view.symbolSize / DEFAULT_SYMBOL_SIZE) * scale
   } else {
     // 线形灯具在 CAD / 照片风格下带 geom 覆盖，仍然按默认图标的细长比例落图
     const { gw, gh } = artGeom(art!)
@@ -147,7 +186,7 @@ export function symbolGeom(
         h = gh * k
       }
     } else {
-      let L = view.symbolSize
+      let L = view.symbolSize * scale
       if (look.linear && o.sizeCm) L *= clamp(o.sizeCm[0] / 60, 1, 5)
       w = L * gw
       h = L * gh

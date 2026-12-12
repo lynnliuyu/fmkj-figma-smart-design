@@ -753,4 +753,130 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
     expect(spotPt?.productId).toBe('prod-sumi-spot')
     expect(spotPt?.brandName).toBe('苏米')
   })
+
+  it('serializes light-strip polyline stripPath (0..1 sheet-normalized) and stripLengthMm while preserving backward-compatible cx/cy/rx/ry/angle', () => {
+    const shell = createDemoTwin3dShell()
+    const makeScene = (mmPerUnit: number | null) => ({
+      elements: [
+        {
+          id: 'sh-strip',
+          type: 'image',
+          x: 100,
+          y: 50,
+          width: 1000,
+          height: 800,
+          fileId: 'file-sheet',
+          customData: {
+            kind: 'sheet',
+            sheetId: 'sh-strip',
+            name: '一层',
+            ...(mmPerUnit ? { mmPerUnit } : {}),
+          },
+        },
+        {
+          id: 'pt-strip-l',
+          type: 'image',
+          x: 340 - 14,
+          y: 150 - 14,
+          width: 28,
+          height: 28,
+          angle: 0,
+          customData: {
+            deviceType: 'light-strip',
+            pointCode: 'L1',
+            path: [
+              { x: 200, y: 150 },
+              { x: 500, y: 150 },
+              { x: 500, y: 350 },
+            ],
+          },
+        },
+        {
+          id: 'pt-strip-legacy',
+          type: 'image',
+          x: 600 - 14,
+          y: 450 - 14,
+          width: 28,
+          height: 28,
+          angle: 0.5,
+          customData: {
+            deviceType: 'light-strip',
+            pointCode: 'L2',
+          },
+        },
+        {
+          id: 'pt-pendant',
+          type: 'image',
+          x: 400 - 14,
+          y: 450 - 14,
+          width: 28,
+          height: 28,
+          angle: 0,
+          customData: {
+            deviceType: 'pendant-light',
+            pointCode: 'L3',
+          },
+        },
+      ],
+      files: {
+        'file-sheet': { mimeType: 'image/png', dataURL: '/api/media/file/sheet.png' },
+      },
+    })
+
+    // Calibrated sheet (mmPerUnit = 12): polyline length = 300 + 200 = 500 units => 6000 mm
+    const calibrated = buildEeveeProjectTwinPayload({
+      project: {
+        id: 'proj-strip-cal',
+        name: '折线灯带测试',
+        pointMap: makeScene(12),
+        twin3d: shell,
+      },
+      products: SAMPLE_PRODUCTS,
+      redactForShare: false,
+    })
+
+    const stripL = calibrated?.points?.find((p) => p.code === 'L1')
+    expect(stripL?.deviceType).toBe('light-strip')
+    expect(stripL?.stripPath).toEqual([
+      [0.1, 0.125],
+      [0.4, 0.125],
+      [0.4, 0.375],
+    ])
+    expect(stripL?.stripLengthMm).toBe(6000)
+    // Backward compatibility: cx, cy, rx, ry, angle all retained
+    expect(stripL?.cx).toBeCloseTo(340, 2)
+    expect(stripL?.cy).toBeCloseTo(150, 2)
+    expect(stripL?.rx).toBeCloseTo(0.24, 4)
+    expect(stripL?.ry).toBeCloseTo(0.125, 4)
+    expect(stripL?.angle).toBe(0)
+
+    // Legacy single-point strip & non-strip device omit stripPath/stripLengthMm
+    const legacy = calibrated?.points?.find((p) => p.code === 'L2')
+    expect(legacy?.stripPath).toBeUndefined()
+    expect(legacy?.stripLengthMm).toBeUndefined()
+    expect(legacy?.angle).toBe(0.5)
+
+    const pendant = calibrated?.points?.find((p) => p.code === 'L3')
+    expect(pendant?.stripPath).toBeUndefined()
+    expect(pendant?.stripLengthMm).toBeUndefined()
+
+    // Uncalibrated sheet: stripPath still serialized, stripLengthMm is null
+    const uncalibrated = buildEeveeProjectTwinPayload({
+      project: {
+        id: 'proj-strip-uncal',
+        name: '未标定灯带测试',
+        pointMap: makeScene(null),
+        twin3d: shell,
+      },
+      products: SAMPLE_PRODUCTS,
+      redactForShare: false,
+    })
+    const stripUncal = uncalibrated?.points?.find((p) => p.code === 'L1')
+    expect(stripUncal?.stripPath).toEqual([
+      [0.1, 0.125],
+      [0.4, 0.125],
+      [0.4, 0.375],
+    ])
+    expect(stripUncal?.stripLengthMm).toBeNull()
+  })
 })

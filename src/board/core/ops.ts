@@ -1,5 +1,6 @@
 import { boxCorners, normAngle, polyArea, polyBox } from './geometry'
-import type { AreaObj, BoardDoc, BoardObj, Box, RawEl, SheetObj, Vec } from './types'
+import { rotateStripPath, stripPathOf, translateStripPath, withStripPath } from './light-strip-path'
+import type { AreaObj, BoardDoc, BoardObj, Box, RawEl, SheetObj, SymbolObj, Vec } from './types'
 
 /** 通用对象操作（与业务无关）。都返回新文档；没有变化时返回原文档。 */
 
@@ -36,8 +37,17 @@ export function moveObjects(
   if (!dx && !dy) return doc
   return mapObjects(doc, ids, (o) => {
     switch (o.kind) {
-      case 'symbol':
-        return { ...o, x: o.x + dx, y: o.y + dy }
+      case 'symbol': {
+        const path = stripPathOf(o)
+        return path
+          ? {
+              ...o,
+              x: o.x + dx,
+              y: o.y + dy,
+              data: { ...o.data, path: translateStripPath(path, dx, dy) },
+            }
+          : { ...o, x: o.x + dx, y: o.y + dy }
+      }
       case 'area':
         return {
           ...o,
@@ -69,7 +79,13 @@ export function rotateSymbols(
   return mapObjects(doc, ids, (o) => {
     if (o.kind !== 'symbol') return o
     const next = normAngle(angle.absolute ?? o.angle + (angle.delta ?? 0))
-    return Math.abs(next - o.angle) < 1e-9 ? o : { ...o, angle: next }
+    if (Math.abs(next - o.angle) < 1e-9) return o
+    const path = stripPathOf(o)
+    if (path) {
+      const rotated = rotateStripPath(path, { x: o.x, y: o.y }, next - o.angle)
+      return { ...o, angle: next, data: { ...o.data, path: rotated } }
+    }
+    return { ...o, angle: next }
   })
 }
 
@@ -103,6 +119,13 @@ export function withPoly<T extends AreaObj>(a: T, poly: Vec[]): T | null {
 
 export function setAreaPoly(doc: BoardDoc, id: string, poly: Vec[]): BoardDoc {
   return updateObject<AreaObj>(doc, id, (o) => withPoly(o, poly))
+}
+
+/** 更新折线发光灯带的顶点路径（同步中点 x/y 与主方向角 angle；顶点数不足 2 或过短时不改） */
+export function setSymbolPath(doc: BoardDoc, id: string, path: Vec[]): BoardDoc {
+  return updateObject<SymbolObj>(doc, id, (o) =>
+    o.kind === 'symbol' ? withStripPath(o, path) : null,
+  )
 }
 
 /** 原始元素的外接框（考虑旋转） */

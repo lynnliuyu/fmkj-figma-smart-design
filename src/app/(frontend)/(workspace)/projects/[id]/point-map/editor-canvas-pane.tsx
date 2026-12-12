@@ -2,6 +2,7 @@ import { AlertTriangle, ImagePlus, Info, Wand2, X } from 'lucide-react'
 import { Button } from '@astryxdesign/core/Button'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { BoardCanvas, type CanvasContext } from '@/board/canvas/board-canvas'
+import { isLightStripSymbol } from '@/board/core/light-strip-path'
 import type { useBoardHistory } from '@/board/core/history'
 import type {
   BoardFile,
@@ -46,6 +47,7 @@ type Props = {
   activeSheetId: string | null
   commit: ReturnType<typeof useBoardHistory>['commit']
   placePoint: (tpl: SymbolTemplate, at: Vec) => void
+  placeStripPath?: (tpl: SymbolTemplate, path: Vec[]) => void
   createAreaBox: (box: Box, poly?: Vec[]) => void
   onCalibrateLine: (sheet: SheetObj, a: Vec, b: Vec) => void
   startCalibrate: () => void
@@ -104,6 +106,7 @@ export function PointMapCanvasPane({
   activeSheetId,
   commit,
   placePoint,
+  placeStripPath,
   createAreaBox,
   onCalibrateLine,
   startCalibrate,
@@ -168,6 +171,7 @@ export function PointMapCanvasPane({
             activeSheetId={activeSheetId}
             onCommit={commit}
             onPlace={(at) => armed && placePoint(armed, at)}
+            onPlaceStrip={(path) => armed && placeStripPath?.(armed, path)}
             onCreateArea={createAreaBox}
             onCalibrateLine={onCalibrateLine}
             onCalibrateRequest={readOnly ? undefined : startCalibrate}
@@ -180,7 +184,9 @@ export function PointMapCanvasPane({
           {armed || tool === 'area' || tool === 'calibrate' ? (
             <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-primary/30 bg-background/95 px-3 py-1.5 text-xs shadow-sm">
               {armed
-                ? `点击图纸放置「${armedLabel}」，右键或 Esc 结束`
+                ? isLightStripSymbol(armed)
+                  ? '逐点点击拉出直线 / L / U 型灯带（自动 0°/45°/90° 吸附），双击 / Enter / Esc 结束；直接拖拽或双击单点可速落直线灯带'
+                  : `点击图纸放置「${armedLabel}」，右键或 Esc 结束`
                 : tool === 'area'
                   ? '点击房间拐角描出轮廓，点回起点或双击完成；直接拖动画矩形'
                   : '沿已知长度拖一条线（按住 Shift 水平 / 垂直）'}

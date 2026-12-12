@@ -5,17 +5,15 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { PointDisplayEffects } from '@/components/point-display-effects'
 
-import { boxContains, boxInside, normAngle, normBox, polyBox, snapAngle } from '../core/geometry'
+import { polyBox } from '../core/geometry'
 import {
-  areaPoly,
-  moveObjects,
-  rawBox,
-  rotateSymbols,
-  setAreaPoly,
-  sheetAt,
-  sheetAtIn,
-} from '../core/ops'
-import type { CoverageShape, SystemPack } from '../core/pack'
+  buildDefaultWallStripPath,
+  isLightStripSymbol,
+  snapStripTarget,
+  stripPathOf,
+} from '../core/light-strip-path'
+import { areaPoly, areasOf, sheetAt, sheetAtIn } from '../core/ops'
+import type { SystemPack } from '../core/pack'
 import {
   lookOptionsFor,
   symbolGeom,
@@ -40,8 +38,10 @@ import { panBy, toScene, visibleBox, zoomAt, type Size } from '../core/viewport'
 import { hasVisibleOverlay } from '../core/visible-overlay'
 import {
   AreaDraft,
+  BoardSvgDefs,
   CalibLine,
   CLOSE_PX,
+  CoverageHandlesOverlay,
   Grid,
   PolyDraft,
   rectOf,
@@ -51,9 +51,19 @@ import {
   SNAP_PX,
   snapToNeighbors,
 } from './canvas-overlays'
-import { coverageHandles, coveragePath, type CoverageHandle } from './coverage-geometry'
-import { HANDLE_CURSOR, hitTest, type Hit } from './hit'
+import { coverageHandles, coveragePath } from './coverage-geometry'
+import { hitTest, type Hit } from './hit'
 import { AreaView, OverlayView, RawView, SheetView, SymbolLabel, SymbolView } from './layers'
+import { isTyping, snapAxis } from './light-strip-interaction'
+import { LightStripDraft } from './light-strip-render'
+import {
+  computeDragPreview,
+  computeMarqueeSelection,
+  deleteHitVertex,
+  resolveHoverCursor,
+  type Gesture,
+  type Preview,
+} from './board-gestures'
 
 export type CanvasContext = { hit: Hit | null; scene: Vec; local: Vec; wrap: Size }
 
@@ -76,6 +86,8 @@ export type BoardCanvasProps = {
   activeSheetId?: string | null
   onCommit: (doc: BoardDoc) => void
   onPlace: (at: Vec) => void
+  /** 完成折线灯带绘制（直线 / L / U 型路径） */
+  onPlaceStrip?: (path: Vec[]) => void
   /** 画完区域：box 是外接框；poly 有值时是多边形（点出来的轮廓），否则是拖出来的矩形 */
   onCreateArea: (box: Box, poly?: Vec[]) => void
   onCalibrateLine: (sheet: SheetObj, a: Vec, b: Vec) => void
@@ -96,67 +108,9 @@ export type BoardCanvasProps = {
   className?: string
 }
 
-type Gesture =
-  | { t: 'pan'; last: Vec; moved: boolean; clearOnTap: boolean }
-  | { t: 'pinch'; startDist: number; startZoom: number; anchor: Vec }
-  | { t: 'move'; start: Vec; startLocal: Vec; ids: string[]; moved: boolean }
-  | { t: 'marquee'; start: Vec; startLocal: Vec; additive: boolean }
-  | {
-      t: 'vertex'
-      id: string
-      index: number
-      orig: Vec[]
-      start: Vec
-      startLocal: Vec
-      moved: boolean
-    }
-  | { t: 'insert'; id: string; index: number; orig: Vec[]; start: Vec }
-  | { t: 'rotate'; id: string; center: Vec; origAngle: number; startAngle: number }
-  | { t: 'coverage'; shape: CoverageShape; handle: CoverageHandle; start: Vec; startLocal: Vec }
-  | { t: 'area'; start: Vec; startLocal: Vec; drag: boolean }
-  | { t: 'calibrate'; sheet: SheetObj; start: Vec }
-
-type Preview = { doc?: BoardDoc; marquee?: Box; draft?: Box; calib?: [Vec, Vec] }
-
 const EMPTY = new Set<string>()
 /** 显示尺寸小于这个像素时用小图（线条预先加粗过） */
 const SMALL_PX = 44
-
-const SHEET_FILTERS: readonly [id: string, matrix: string][] = [
-  [
-    'board-sheet-warm',
-    '0.96 0.03 0.00 0 0.01  0.02 0.93 0.02 0 0.00  0.00 0.02 0.86 0 -0.02  0 0 0 1 0',
-  ],
-  [
-    'board-sheet-modern',
-    '0.93 0.04 0.03 0 0.01  0.02 0.94 0.04 0 0.01  0.02 0.04 0.98 0 0.02  0 0 0 1 0',
-  ],
-  [
-    'board-sheet-blueprint',
-    '0.82 0.06 0.08 0 0.04  0.04 0.88 0.08 0 0.06  0.06 0.10 0.98 0 0.10  0 0 0 1 0',
-  ],
-]
-
-const snapAxis = (origin: Vec, p: Vec): Vec =>
-  Math.abs(p.x - origin.x) > Math.abs(p.y - origin.y)
-    ? { x: p.x, y: origin.y }
-    : { x: origin.x, y: p.y }
-
-const neighborsOf = (poly: readonly Vec[], i: number) => [
-  poly[(i - 1 + poly.length) % poly.length],
-  poly[(i + 1) % poly.length],
-]
-
-function isTyping() {
-  const el = document.activeElement as HTMLElement | null
-  return (
-    !!el &&
-    (el.tagName === 'INPUT' ||
-      el.tagName === 'TEXTAREA' ||
-      el.tagName === 'SELECT' ||
-      el.isContentEditable)
-  )
-}
 
 export function BoardCanvas(props: BoardCanvasProps) {
   const {
@@ -184,6 +138,13 @@ export function BoardCanvas(props: BoardCanvasProps) {
   const setPolyDraft = (pts: Vec[]) => {
     polyDraftRef.current = pts
     setPolyDraftState(pts)
+  }
+  // 正在逐点拉出的折线发光灯带
+  const [stripDraft, setStripDraftState] = useState<Vec[]>([])
+  const stripDraftRef = useRef<Vec[]>([])
+  const setStripDraft = (pts: Vec[]) => {
+    stripDraftRef.current = pts
+    setStripDraftState(pts)
   }
   const gesture = useRef<Gesture | null>(null)
   const pointers = useRef(new Map<number, Vec>())
@@ -308,15 +269,46 @@ export function BoardCanvas(props: BoardCanvasProps) {
     setPolyDraft([...pts, q])
   }
 
-  // 换工具时丢弃没画完的轮廓
+  const commitStripDraft = useCallback((pts: Vec[], fallbackAt?: Vec) => {
+    const c = latest.current
+    if (pts.length >= 2) {
+      if (c.onPlaceStrip) c.onPlaceStrip(pts)
+      else c.onPlace(pts[0])
+    } else if (pts.length === 1 && fallbackAt) {
+      const mm = sheetAt(c.doc, fallbackAt.x, fallbackAt.y)?.mmPerUnit ?? null
+      const defaultPath = buildDefaultWallStripPath(fallbackAt, areasOf(c.doc), mm)
+      if (c.onPlaceStrip) c.onPlaceStrip(defaultPath)
+      else c.onPlace(fallbackAt)
+    }
+    stripDraftRef.current = []
+    setStripDraftState([])
+  }, [])
+
+  // 换工具 / 取消灯带装备时丢弃没画完的草稿
   useEffect(() => {
     if (props.tool !== 'area' && polyDraftRef.current.length) setPolyDraft([])
   }, [props.tool])
+  useEffect(() => {
+    if (!isLightStripSymbol(props.armed) && stripDraftRef.current.length) setStripDraft([])
+  }, [props.armed])
 
-  // 画轮廓时的快捷键：Enter 完成、Esc 取消、Backspace 撤回一个点（在编辑器的快捷键之前处理）
+  // 画轮廓 / 折线灯带时的快捷键：Enter 完成、Esc 结束、Backspace 撤回一个点
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!polyDraftRef.current.length || isTyping()) return
+      if (isTyping()) return
+      if (stripDraftRef.current.length) {
+        const pts = stripDraftRef.current
+        if (e.key === 'Enter') commitStripDraft(pts, pts[0])
+        else if (e.key === 'Escape') {
+          if (pts.length >= 2) commitStripDraft(pts)
+          else setStripDraft([])
+        } else if (e.key === 'Backspace' || e.key === 'Delete') setStripDraft(pts.slice(0, -1))
+        else return
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        return
+      }
+      if (!polyDraftRef.current.length) return
       if (e.key === 'Enter') closeDraft()
       else if (e.key === 'Escape') setPolyDraft([])
       else if (e.key === 'Backspace' || e.key === 'Delete')
@@ -327,7 +319,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [closeDraft])
+  }, [closeDraft, commitStripDraft])
 
   // 滚轮：平移；Ctrl / ⌘ + 滚轮（含触控板双指捏合）：缩放
   useEffect(() => {
@@ -403,6 +395,10 @@ export function BoardCanvas(props: BoardCanvasProps) {
       return
     }
     if (c.armed && !c.readOnly) {
+      if (isLightStripSymbol(c.armed)) {
+        gesture.current = { t: 'strip-draw', start: p, startLocal: l, drag: false }
+        return
+      }
       c.onPlace(p)
       return
     }
@@ -435,12 +431,14 @@ export function BoardCanvas(props: BoardCanvasProps) {
     const hit = hitAt(p)
     if (hit?.kind === 'vertex' || hit?.kind === 'mid') {
       const o = c.doc.objects.find((x) => x.id === hit.id)
-      if (o?.kind === 'area') {
-        const orig = areaPoly(o)
+      const orig = o?.kind === 'area' ? areaPoly(o) : o?.kind === 'symbol' ? stripPathOf(o) : null
+      if (o && orig) {
+        const target = o.kind === 'symbol' ? 'symbol' : 'area'
         gesture.current =
           hit.kind === 'vertex'
             ? {
                 t: 'vertex',
+                target,
                 id: o.id,
                 index: hit.index,
                 orig,
@@ -448,7 +446,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
                 startLocal: l,
                 moved: false,
               }
-            : { t: 'insert', id: o.id, index: hit.index, orig, start: p }
+            : { t: 'insert', target, id: o.id, index: hit.index, orig, start: p }
       }
       return
     }
@@ -490,126 +488,60 @@ export function BoardCanvas(props: BoardCanvasProps) {
     const g = gesture.current
     const p = toScene(c.viewport, l.x, l.y)
     if (!g) {
-      let cursor = 'default'
-      if (spaceRef.current || c.tool === 'pan') cursor = 'grab'
-      else if (c.armed || c.tool === 'area' || c.tool === 'calibrate') cursor = 'crosshair'
-      else {
-        const hit = hitAt(p)
-        if (hit?.kind === 'handle') cursor = HANDLE_CURSOR[hit.handle]
-        else if (hit?.kind === 'vertex') cursor = 'move'
-        else if (hit?.kind === 'mid') cursor = 'copy'
-        else if (hit && hit.kind !== 'sheet') cursor = c.readOnly ? 'pointer' : 'move'
-      }
+      const hit =
+        spaceRef.current ||
+        c.tool === 'pan' ||
+        c.armed ||
+        c.tool === 'area' ||
+        c.tool === 'calibrate'
+          ? null
+          : hitAt(p)
+      const cursor = resolveHoverCursor({
+        space: spaceRef.current,
+        tool: c.tool,
+        armed: Boolean(c.armed),
+        readOnly: Boolean(c.readOnly),
+        hit,
+      })
       const pos = c.armed || (c.tool === 'area' && !c.readOnly) ? p : null
       if (cursor !== hover.cursor || pos || hover.pos) setHover({ cursor, pos })
       return
     }
-    switch (g.t) {
-      case 'pan': {
-        const dx = l.x - g.last.x
-        const dy = l.y - g.last.y
-        if (Math.abs(dx) + Math.abs(dy) > 0) {
-          c.onViewport(panBy(c.viewport, dx, dy))
-          g.last = l
-          g.moved = true
-        }
-        break
-      }
-      case 'pinch': {
-        const pts = [...pointers.current.values()]
-        if (pts.length < 2) break
-        const [a, b] = pts
-        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
-        const z = Math.min(
-          16,
-          Math.max(0.05, (g.startZoom * Math.hypot(a.x - b.x, a.y - b.y)) / g.startDist),
-        )
-        c.onViewport({ zoom: z, scrollX: mid.x / z - g.anchor.x, scrollY: mid.y / z - g.anchor.y })
-        break
-      }
-      case 'move': {
-        if (!g.moved && Math.hypot(l.x - g.startLocal.x, l.y - g.startLocal.y) < 3) break
+    if (g.t === 'pan') {
+      const dx = l.x - g.last.x
+      const dy = l.y - g.last.y
+      if (Math.abs(dx) + Math.abs(dy) > 0) {
+        c.onViewport(panBy(c.viewport, dx, dy))
+        g.last = l
         g.moved = true
-        let dx = p.x - g.start.x
-        let dy = p.y - g.start.y
-        if (e.shiftKey) {
-          if (Math.abs(dx) > Math.abs(dy)) dy = 0
-          else dx = 0
-        }
-        setPreview({ doc: moveObjects(c.doc, g.ids, dx, dy) })
-        break
       }
-      case 'marquee':
-        setPreview({ marquee: normBox(g.start, p) })
-        break
-      case 'vertex': {
-        if (!g.moved && Math.hypot(l.x - g.startLocal.x, l.y - g.startLocal.y) < 2) break
-        g.moved = true
-        const raw = {
-          x: g.orig[g.index].x + p.x - g.start.x,
-          y: g.orig[g.index].y + p.y - g.start.y,
-        }
-        const poly = g.orig.slice()
-        poly[g.index] = e.altKey
-          ? raw
-          : snapToNeighbors(raw, neighborsOf(g.orig, g.index), SNAP_PX / c.viewport.zoom)
-        setPreview({ doc: setAreaPoly(c.doc, g.id, poly) })
-        break
-      }
-      case 'insert': {
-        const a = g.orig[g.index]
-        const b = g.orig[(g.index + 1) % g.orig.length]
-        const raw = { x: (a.x + b.x) / 2 + p.x - g.start.x, y: (a.y + b.y) / 2 + p.y - g.start.y }
-        const q = e.altKey ? raw : snapToNeighbors(raw, [a, b], SNAP_PX / c.viewport.zoom)
-        setPreview({
-          doc: setAreaPoly(c.doc, g.id, [
-            ...g.orig.slice(0, g.index + 1),
-            q,
-            ...g.orig.slice(g.index + 1),
-          ]),
-        })
-        break
-      }
-      case 'coverage': {
-        if (!c.pack.coverage || c.readOnly) break
-        if (Math.hypot(l.x - g.startLocal.x, l.y - g.startLocal.y) < 2) {
-          setPreview(null)
-          break
-        }
-        const { shape, start, handle } = g
-        const radial = (q: Vec) => Math.hypot(q.x - shape.x, q.y - shape.y)
-        const bearing = (q: Vec) => Math.atan2(q.y - shape.y, q.x - shape.x)
-        const delta = normAngle(bearing(p) - bearing(start) + Math.PI) - Math.PI
-        const next =
-          handle.kind === 'radius'
-            ? {
-                radiusM:
-                  Math.round((1 + (radial(p) - radial(start)) / shape.r) * shape.radiusM * 10) / 10,
-              }
-            : { angleDeg: Math.round(shape.angleDeg! + (delta * handle.side * 360) / Math.PI) }
-        setPreview({ doc: c.pack.coverage.update(c.doc, shape.id, next) })
-        break
-      }
-      case 'rotate': {
-        let a = g.origAngle + Math.atan2(p.y - g.center.y, p.x - g.center.x) - g.startAngle
-        a = e.altKey ? normAngle(a) : snapAngle(a)
-        setPreview({ doc: rotateSymbols(c.doc, [g.id], { absolute: a }) })
-        break
-      }
-      case 'area':
-        // 还没开始点轮廓时按住拖动：画矩形
-        if (
-          !polyDraftRef.current.length &&
-          (g.drag || Math.hypot(l.x - g.startLocal.x, l.y - g.startLocal.y) > 4)
-        ) {
-          g.drag = true
-          setPreview({ draft: normBox(g.start, p) })
-        }
-        break
-      case 'calibrate':
-        setPreview({ calib: [g.start, e.shiftKey ? snapAxis(g.start, p) : p] })
-        break
+      return
     }
+    if (g.t === 'pinch') {
+      const pts = [...pointers.current.values()]
+      if (pts.length < 2) return
+      const [a, b] = pts
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+      const z = Math.min(
+        16,
+        Math.max(0.05, (g.startZoom * Math.hypot(a.x - b.x, a.y - b.y)) / g.startDist),
+      )
+      c.onViewport({ zoom: z, scrollX: mid.x / z - g.anchor.x, scrollY: mid.y / z - g.anchor.y })
+      return
+    }
+    const nextPreview = computeDragPreview(g, {
+      doc: c.doc,
+      pack: c.pack,
+      readOnly: Boolean(c.readOnly),
+      viewport: c.viewport,
+      p,
+      l,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      hasPolyDraft: polyDraftRef.current.length > 0,
+      hasStripDraft: stripDraftRef.current.length > 0,
+    })
+    if (nextPreview !== undefined) setPreview(nextPreview)
   }
 
   const finish = (e: React.PointerEvent, cancel = false) => {
@@ -648,21 +580,16 @@ export function BoardCanvas(props: BoardCanvasProps) {
           if (!g.additive) c.onSelection(new Set())
           break
         }
-        const sel = new Set(g.additive ? c.selection : [])
-        const hid = c.hidden ?? EMPTY
-        for (const o of c.doc.objects) {
-          if (o.kind === 'symbol' && c.view.layers.symbol && !hid.has(o.id) && boxContains(box, o))
-            sel.add(o.id)
-          else if (o.kind === 'area' && c.view.layers.area && boxInside(o, box)) sel.add(o.id)
-          else if (
-            o.kind === 'raw' &&
-            c.view.layers.shape &&
-            !o.el.locked &&
-            boxInside(rawBox(o.el), box)
-          )
-            sel.add(o.id)
-        }
-        c.onSelection(sel)
+        c.onSelection(
+          computeMarqueeSelection({
+            doc: c.doc,
+            view: c.view,
+            hidden: c.hidden ?? EMPTY,
+            selection: c.selection,
+            box,
+            additive: g.additive,
+          }),
+        )
         break
       }
       case 'area': {
@@ -671,6 +598,32 @@ export function BoardCanvas(props: BoardCanvasProps) {
         } else {
           const l = local(e)
           addDraftPoint(toScene(c.viewport, l.x, l.y), e.shiftKey)
+        }
+        break
+      }
+      case 'strip-draw': {
+        if (g.drag) {
+          if (pv?.stripDrag?.next) commitStripDraft([g.start, pv.stripDrag.next])
+        } else {
+          const l = local(e)
+          const pt = toScene(c.viewport, l.x, l.y)
+          const pts = stripDraftRef.current
+          if (!pts.length) {
+            setStripDraft([pt])
+          } else {
+            const last = pts[pts.length - 1]
+            if (Math.hypot(pt.x - last.x, pt.y - last.y) * c.viewport.zoom <= 7) {
+              commitStripDraft(pts, pts[0])
+            } else {
+              const { point: q } = snapStripTarget(last, pt, {
+                forceAngle: e.shiftKey,
+                disableSnap: e.altKey,
+                neighbors: pts,
+                axisTol: SNAP_PX / c.viewport.zoom,
+              })
+              setStripDraft([...pts, q])
+            }
+          }
         }
         break
       }
@@ -685,36 +638,39 @@ export function BoardCanvas(props: BoardCanvasProps) {
 
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault()
+    if (stripDraftRef.current.length) {
+      if (stripDraftRef.current.length >= 2) commitStripDraft(stripDraftRef.current)
+      else setStripDraft([])
+      return
+    }
     const c = latest.current
     const l = local(e)
     const p = toScene(c.viewport, l.x, l.y)
     let hit = hitAt(p)
     if (hit?.kind === 'handle') hit = { kind: 'symbol', id: hit.id }
-    else if (hit?.kind === 'vertex' || hit?.kind === 'mid') hit = { kind: 'area', id: hit.id }
+    else if (hit?.kind === 'vertex' || hit?.kind === 'mid') {
+      const owner = c.doc.objects.find((x) => x.id === hit!.id)
+      hit = { kind: owner?.kind === 'symbol' ? 'symbol' : 'area', id: hit.id }
+    }
     if (hit && hit.kind !== 'sheet' && !c.selection.has(hit.id)) c.onSelection(new Set([hit.id]))
     c.onContextMenu({ hit, scene: p, local: l, wrap: size })
   }
 
-  /** 双击：画轮廓时完成；选中区域时双击顶点删除这个顶点（至少保留 3 个） */
+  /** 双击：画轮廓/灯带时完成；选中区域或折线灯带时双击顶点删除（区域>=3、灯带>=2） */
   const onDoubleClick = (e: React.MouseEvent) => {
     const c = latest.current
     if (c.readOnly) return
+    if (isLightStripSymbol(c.armed)) {
+      if (stripDraftRef.current.length)
+        commitStripDraft(stripDraftRef.current, stripDraftRef.current[0])
+      return
+    }
     if (c.tool === 'area') {
       if (polyDraftRef.current.length >= 3) closeDraft()
       return
     }
     const l = local(e)
-    const hit = hitAt(toScene(c.viewport, l.x, l.y))
-    if (hit?.kind !== 'vertex') return
-    const o = c.doc.objects.find((x) => x.id === hit.id)
-    if (o?.kind !== 'area') return
-    const poly = areaPoly(o)
-    if (poly.length <= 3) return
-    const next = setAreaPoly(
-      c.doc,
-      o.id,
-      poly.filter((_, i) => i !== hit.index),
-    )
+    const next = deleteHitVertex(c.doc, hitAt(toScene(c.viewport, l.x, l.y)))
     if (next !== c.doc) c.onCommit(next)
   }
 
@@ -724,8 +680,16 @@ export function BoardCanvas(props: BoardCanvasProps) {
   const activeSheet = sheets.find((s) => s.sheetId === props.activeSheetId) ?? sheets[0] ?? null
   const cursor = gesture.current?.t === 'pan' ? 'grabbing' : space ? 'grab' : hover.cursor
   const sheetStyle = view.sheetStyle ?? 'cad'
+  const stripArmed = !readOnly && isLightStripSymbol(props.armed)
+  const stripHoverSnap =
+    stripArmed && stripDraft.length > 0 && hover.pos
+      ? snapStripTarget(stripDraft[stripDraft.length - 1], hover.pos, {
+          neighbors: stripDraft,
+          axisTol: SNAP_PX / z,
+        })
+      : null
   const ghost =
-    props.armed && hover.pos
+    props.armed && hover.pos && !stripArmed
       ? (() => {
           const o: SymbolObj = {
             kind: 'symbol',
@@ -745,6 +709,9 @@ export function BoardCanvas(props: BoardCanvasProps) {
               look={look}
               small={Math.max(g.imgW, g.imgH) * z < SMALL_PX}
               ghost
+              iconStyle={view.iconStyle}
+              mmPerUnit={sheetAtIn(sheets, o.x, o.y)?.mmPerUnit ?? null}
+              symbolSize={view.symbolSize}
             />
           )
         })()
@@ -794,27 +761,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
         )}
         aria-hidden
       >
-        <defs>
-          <clipPath id={effectsClipId}>
-            {sheets.map((s) => (
-              <rect key={s.id} x={s.x} y={s.y} width={s.w} height={s.h} />
-            ))}
-          </clipPath>
-          <filter id="board-paper-shadow" x="-5%" y="-5%" width="110%" height="110%">
-            <feDropShadow
-              dx="0"
-              dy="2"
-              stdDeviation="6"
-              floodColor="#0f172a"
-              floodOpacity={dark ? 0.48 : 0.08}
-            />
-          </filter>
-          {SHEET_FILTERS.map(([id, values]) => (
-            <filter key={id} id={id} colorInterpolationFilters="sRGB">
-              <feColorMatrix type="matrix" values={values} />
-            </filter>
-          ))}
-        </defs>
+        <BoardSvgDefs effectsClipId={effectsClipId} sheets={sheets} dark={dark} />
         <g transform={`scale(${z}) translate(${viewport.scrollX} ${viewport.scrollY})`}>
           {view.layers.sheet
             ? sheets.map((s) => (
@@ -893,6 +840,10 @@ export function BoardCanvas(props: BoardCanvasProps) {
                     g={g}
                     look={looks.get(o.id)!}
                     small={Math.max(g.imgW, g.imgH) * z < SMALL_PX}
+                    iconStyle={view.iconStyle}
+                    mmPerUnit={sheetAtIn(sheets, o.x, o.y)?.mmPerUnit ?? null}
+                    symbolSize={view.symbolSize}
+                    selected={selection.has(o.id)}
                   />
                 )
               })
@@ -919,35 +870,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
             coverageRotateId={coverageRotateId}
           />
           {editableCoverage ? (
-            <g>
-              {coverageHandles(editableCoverage, vis, z).map(({ kind, x, y }) => (
-                <g key={kind} transform={`translate(${x} ${y}) scale(${1 / z})`}>
-                  {kind === 'radius' ? (
-                    <circle
-                      r={6}
-                      fill="var(--background)"
-                      stroke={editableCoverage.color}
-                      strokeWidth={2}
-                    />
-                  ) : (
-                    <path
-                      d="M0 -7L7 0L0 7L-7 0Z"
-                      fill="var(--background)"
-                      stroke={editableCoverage.color}
-                      strokeWidth={2}
-                    />
-                  )}
-                  <circle
-                    r={13}
-                    fill="transparent"
-                    className={kind === 'radius' ? 'cursor-grab' : 'cursor-crosshair'}
-                    data-coverage-handle={kind}
-                  >
-                    <title>{kind === 'radius' ? '拖拽调整覆盖半径' : '拖拽调整感应角度'}</title>
-                  </circle>
-                </g>
-              ))}
-            </g>
+            <CoverageHandlesOverlay editableCoverage={editableCoverage} vis={vis} zoom={z} />
           ) : null}
           {preview?.marquee ? (
             <rect
@@ -960,6 +883,28 @@ export function BoardCanvas(props: BoardCanvasProps) {
           ) : null}
           {preview?.draft ? <AreaDraft box={preview.draft} /> : null}
           {polyDraft.length ? <PolyDraft pts={polyDraft} next={hover.pos} zoom={z} /> : null}
+          {preview?.stripDrag ? (
+            <LightStripDraft
+              pts={preview.stripDrag.pts}
+              next={preview.stripDrag.next}
+              snappedDeg={preview.stripDrag.snappedDeg}
+              zoom={z}
+              mmPerUnit={
+                sheetAtIn(sheets, preview.stripDrag.pts[0].x, preview.stripDrag.pts[0].y)
+                  ?.mmPerUnit ?? null
+              }
+              cad={view.iconStyle === 'cad'}
+            />
+          ) : stripDraft.length ? (
+            <LightStripDraft
+              pts={stripDraft}
+              next={stripHoverSnap?.point ?? null}
+              snappedDeg={stripHoverSnap?.snappedDeg ?? null}
+              zoom={z}
+              mmPerUnit={sheetAtIn(sheets, stripDraft[0].x, stripDraft[0].y)?.mmPerUnit ?? null}
+              cad={view.iconStyle === 'cad'}
+            />
+          ) : null}
           {preview?.calib ? <CalibLine a={preview.calib[0]} b={preview.calib[1]} zoom={z} /> : null}
           {ghost}
         </g>

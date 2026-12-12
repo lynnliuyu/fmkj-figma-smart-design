@@ -12,7 +12,21 @@ import { download, exportSheetPng } from '@/board/canvas/export'
 import { useViewSettings } from '@/board/canvas/use-view-settings'
 import { fromDeg, unionBox } from '@/board/core/geometry'
 import { useBoardHistory } from '@/board/core/history'
-import { moveObjects, rawBox, removeObjects, rotateSymbols, sheetsOf } from '@/board/core/ops'
+import {
+  buildDefaultWallStripPath,
+  isLightStripSymbol,
+  polylineBounds,
+  stripPathOf,
+} from '@/board/core/light-strip-path'
+import {
+  areasOf,
+  moveObjects,
+  rawBox,
+  removeObjects,
+  rotateSymbols,
+  sheetAt,
+  sheetsOf,
+} from '@/board/core/ops'
 import type {
   BoardFile,
   BoardObj,
@@ -98,12 +112,13 @@ type InitialFocus = {
   action?: string | null
 }
 
-const boxOf = (o: BoardObj): Box | null =>
-  o.kind === 'symbol'
-    ? { x: o.x - 14, y: o.y - 14, w: 28, h: 28 }
-    : o.kind === 'raw'
-      ? rawBox(o.el)
-      : { x: o.x, y: o.y, w: o.w, h: o.h }
+const boxOf = (o: BoardObj): Box | null => {
+  if (o.kind === 'symbol') {
+    const sp = stripPathOf(o)
+    return sp ? polylineBounds(sp, 8) : { x: o.x - 14, y: o.y - 14, w: 28, h: 28 }
+  }
+  return o.kind === 'raw' ? rawBox(o.el) : { x: o.x, y: o.y, w: o.w, h: o.h }
+}
 
 function isTyping() {
   const el = document.activeElement as HTMLElement | null
@@ -758,6 +773,20 @@ function PointMapEditorInner({
     [readOnly, commit],
   )
 
+  const placeStripPath = useCallback(
+    (tpl: SymbolTemplate, path: Vec[]) => {
+      if (readOnly || path.length < 2) return
+      const r = createPoint(
+        board.current.current.doc,
+        { ...tpl, data: { ...tpl.data, deviceType: 'light-strip', path } },
+        path[0],
+      )
+      commit(r.doc)
+      setSelection(new Set([r.obj.id]))
+    },
+    [readOnly, board, commit],
+  )
+
   const updatePointType = useCallback(
     (pointId: string, newType: string) => {
       commit((d) => changePointType(d, pointId, newType))
@@ -1287,9 +1316,15 @@ function PointMapEditorInner({
       } catch {
         return
       }
+      if (isLightStripSymbol(tpl)) {
+        const curDoc = board.current.current.doc
+        const mm = sheetAt(curDoc, at.x, at.y)?.mmPerUnit ?? null
+        placeStripPath(tpl, buildDefaultWallStripPath(at, areasOf(curDoc), mm))
+        return
+      }
       placePoint(tpl, at)
     },
-    [readOnly, placePoint],
+    [readOnly, board, placePoint, placeStripPath],
   )
 
   const onCalibrateLine = useCallback((sheet: SheetObj, a: Vec, b: Vec) => {
@@ -1763,6 +1798,7 @@ function PointMapEditorInner({
           activeSheetId={activeSheetId}
           commit={commit}
           placePoint={placePoint}
+          placeStripPath={placeStripPath}
           createAreaBox={createAreaBox}
           onCalibrateLine={onCalibrateLine}
           startCalibrate={startCalibrate}

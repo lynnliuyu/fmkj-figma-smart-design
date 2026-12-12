@@ -332,7 +332,10 @@ export function buildSmartPointsVisionPrompt(opts: {
     '【任务二：结合门洞、窗户、家具与功能区精准排布/复刻智能点位】',
     `本次允许输出的 deviceType 仅限：${allowedText}。`,
     opts.includeLighting
-      ? '本次【开启照明布点】：原图已有灯具标注时必须逐一忠实提取；纯户型图或补全场景下结合客厅/餐厅/卧室/过道/厨卫吊顶与家具位置合理排布筒灯(downlight)、射灯(spotlight)、吸顶灯(ceiling-light)、吊灯(pendant-light)、灯带(light-strip)、面板灯(panel-light)等照明点位。'
+      ? [
+          '本次【开启照明布点】：原图已有灯具标注时必须逐一忠实提取；纯户型图或补全场景下结合客厅/餐厅/卧室/过道/厨卫吊顶与家具位置合理排布筒灯(downlight)、射灯(spotlight)、吸顶灯(ceiling-light)、吊灯(pendant-light)、灯带(light-strip)、面板灯(panel-light)等照明点位。',
+          '- 折线发光灯带（light-strip）规范：当输出 deviceType="light-strip" 时，必须沿电视背景墙、沙发吊顶边、床头暗槽、橱柜底边或客厅/餐厅 L 型/U 型吊顶轮廓输出 "path": [[x1,y1],[x2,y2],...]（2~5 个 0..1 归一化顶点，所有折点严格落在所属房间多边形内部，直线给 2 点，L 型给 3 点，U 型给 4 点），并将 (x, y) 设为该灯带的中点坐标。',
+        ].join('\n')
       : '本次【关闭照明布点】：严禁输出任何灯具类型（downlight/spotlight/ceiling-light/pendant-light/light-strip/track-light/wall-light/panel-light）。',
     '纯户型布点与缺失设备补全遵循真实住宅弱电与安装规范：',
     '- 入户门洞处：smart-lock（智能门锁）+ contact-sensor（门磁）；入户门内侧墙面放 touch-panel（中控屏）或 switch-2；玄关顶面放 motion-sensor（人体存在传感器）；',
@@ -347,6 +350,8 @@ export function buildSmartPointsVisionPrompt(opts: {
     '- 每个点位的 (x, y) 必须严格落在所属真实房间的多边形内部（原图点位按图 1 原坐标精确映射），补全点位与原图点位之间留出清晰间距，绝不重叠堆叠或飞出户型外墙！',
     '',
     '严格只输出一个合法 JSON 对象（不要 Markdown 代码块前后废话）：',
-    '{"drawingType":"lighting_plan","hasExistingAnnotations":true,"rooms":[{"id":"r1","name":"客厅","areaType":"living","poly":[[0.52,0.38],[0.90,0.38],[0.90,0.68],[0.52,0.68]]}],"placements":[{"roomId":"r1","room":"客厅","deviceType":"downlight","x":0.62,"y":0.48,"origin":"original_plan","reason":"原图客厅顶面筒灯标注"},{"roomId":"r1","room":"客厅","deviceType":"curtain-track","x":0.87,"y":0.42,"origin":"ai_supplement","reason":"原图窗边补全电动窗帘轨"}],"notes":"60字以内简明说明"}',
+    opts.includeLighting
+      ? '{"drawingType":"lighting_plan","hasExistingAnnotations":true,"rooms":[{"id":"r1","name":"客厅","areaType":"living","poly":[[0.52,0.38],[0.90,0.38],[0.90,0.68],[0.52,0.68]]}],"placements":[{"roomId":"r1","room":"客厅","deviceType":"downlight","x":0.62,"y":0.48,"origin":"original_plan","reason":"原图客厅顶面筒灯标注"},{"roomId":"r1","room":"客厅","deviceType":"light-strip","x":0.71,"y":0.40,"path":[[0.56,0.40],[0.86,0.40]],"origin":"ai_supplement","reason":"电视墙吊顶贴墙灯带"},{"roomId":"r1","room":"客厅","deviceType":"curtain-track","x":0.87,"y":0.42,"origin":"ai_supplement","reason":"原图窗边补全电动窗帘轨"}],"notes":"60字以内简明说明"}'
+      : '{"drawingType":"lighting_plan","hasExistingAnnotations":true,"rooms":[{"id":"r1","name":"客厅","areaType":"living","poly":[[0.52,0.38],[0.90,0.38],[0.90,0.68],[0.52,0.68]]}],"placements":[{"roomId":"r1","room":"客厅","deviceType":"switch-3","x":0.55,"y":0.64,"origin":"original_plan","reason":"原图客厅入口开关"},{"roomId":"r1","room":"客厅","deviceType":"curtain-track","x":0.87,"y":0.42,"origin":"ai_supplement","reason":"原图窗边补全电动窗帘轨"}],"notes":"60字以内简明说明"}',
   ].join('\n')
 }

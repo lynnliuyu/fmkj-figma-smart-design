@@ -1,6 +1,14 @@
 'use client'
 
 import { toDeg } from '../core/geometry'
+import {
+  fallbackStripPath,
+  formatStripLength,
+  isLightStripSymbol,
+  polylineAnchor,
+  polylineLength,
+  stripPathOf,
+} from '../core/light-strip-path'
 import { areaPoly, sheetAtIn, sheetsOf } from '../core/ops'
 import { areaLabelAnchor } from './hit'
 import { coveragePath } from './coverage-geometry'
@@ -17,6 +25,7 @@ import {
 import type { BoardDoc, BoardFile, SheetObj, SymbolObj, ViewSettings } from '../core/types'
 import type { SymbolArt } from '../core/symbols'
 import { downloadBlob } from '@/lib/export-pdf'
+import { renderLightStripSvgMarkup } from '@/lib/light-strip-svg'
 import { renderPointDisplayEffectsSvg } from '@/lib/point-display-effects'
 
 const esc = (s: string) =>
@@ -216,13 +225,30 @@ export async function exportSheetPng(opts: {
   const allSheets = sheetsOf(doc)
   for (const o of doc.objects) {
     if (o.kind !== 'symbol' || hidden.has(o.id) || !inside(o.x, o.y)) continue
+    const ptMmPerUnit = sheetAtIn(allSheets, o.x, o.y)?.mmPerUnit ?? null
+    // 折线发光灯带（含历史单点兜底）：平面模式下直接导出精确发光灯槽 / CAD 双平行线矢量
+    if (isLightStripSymbol(o) && view.symbolStyle !== 'marker') {
+      const sp = stripPathOf(o)
+      const pts = sp ?? fallbackStripPath(o, ptMmPerUnit, view.symbolSize)
+      const lengthLabel = sp ? formatStripLength(polylineLength(sp), ptMmPerUnit) : null
+      const labelPoint = lengthLabel ? polylineAnchor(pts).labelPoint : null
+      parts.push(
+        renderLightStripSvgMarkup(pts, {
+          cad: view.iconStyle === 'cad',
+          lengthLabel,
+          labelPoint,
+        }),
+      )
+      used.add(o.id)
+      continue
+    }
     // 导出跟着工具栏选的图标风格走；CAD 矢量在这里已经是内联 data URL，toDataUrl 直接透传。
     // 任何一张图取不到（照片 404 / 跨域）都回退默认图标，整张图纸照常导出。
     const icon = await resolveExportIcon(
       o,
       view,
       pack,
-      { productImage, defaults, mmPerUnit: sheetAtIn(allSheets, o.x, o.y)?.mmPerUnit ?? null },
+      { productImage, defaults, mmPerUnit: ptMmPerUnit },
       cache,
     )
     if (!icon) continue
