@@ -143,6 +143,9 @@ export default async function PlansPrintPage({
                   <div className="flex min-h-0 items-center justify-center overflow-hidden rounded-doc border border-doc-rule bg-white p-[1.5mm]">
                     <PlanFigure
                       sheetUrl={sheet.url}
+                      sheetWidth={sheet.width}
+                      sheetHeight={sheet.height}
+                      mmPerUnit={sheet.mmPerUnit ?? null}
                       points={pts.map((p) => ({
                         ...p,
                         image: p.productId ? d.productById.get(p.productId)?.image?.url : null,

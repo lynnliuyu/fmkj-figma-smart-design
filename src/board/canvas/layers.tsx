@@ -13,6 +13,7 @@ import {
 } from '../core/light-strip-path'
 import { areaPoly } from '../core/ops'
 import type { OverlayShapes } from '../core/pack'
+import { effectiveStripWidthScale } from '../core/scale'
 import { artAspectRatio, LABEL_SIZE, type SymbolGeom, type SymbolLook } from '../core/symbols'
 import type { AreaObj, IconStyle, RawEl, SheetObj, SheetStyle, SymbolObj } from '../core/types'
 import { AREA_LABEL, areaLabelAnchor } from './hit'
@@ -210,6 +211,7 @@ export const SymbolView = memo(function SymbolView({
       <LightStripView
         pts={pts}
         cad={cad}
+        widthScale={effectiveStripWidthScale(mmPerUnit)}
         ghost={ghost}
         lengthLabel={lengthLabel}
         labelPoint={labelPoint}
@@ -238,12 +240,12 @@ export const SymbolView = memo(function SymbolView({
         <text
           x={g.aabb.x + g.aabb.w}
           y={g.aabb.y + 3}
-          fontSize={8}
+          fontSize={Math.max(5.8, Math.round(8 * g.scaleFactor * 10) / 10)}
           fontWeight={800}
           textAnchor="middle"
           fill={look.color}
           stroke="#ffffff"
-          strokeWidth={2.4}
+          strokeWidth={Math.max(1.6, Math.round(2.4 * g.scaleFactor * 10) / 10)}
           paintOrder="stroke"
         >
           {look.badge}
@@ -263,16 +265,17 @@ export const SymbolLabel = memo(function SymbolLabel({
   g: SymbolGeom
   color: string
 }) {
+  const fs = g.labelSize || LABEL_SIZE
   return (
     <text
       x={o.x}
       y={g.labelY}
       textAnchor="middle"
-      fontSize={LABEL_SIZE}
+      fontSize={fs}
       fontWeight={700}
       fill={color}
       stroke="#ffffff"
-      strokeWidth={2.2}
+      strokeWidth={Math.max(1.5, Math.round(fs * 0.24 * 10) / 10)}
       paintOrder="stroke"
       strokeLinejoin="round"
       pointerEvents="none"

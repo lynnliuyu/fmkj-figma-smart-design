@@ -1,6 +1,12 @@
 import { sheetsOf } from '@/board/core/ops'
+import {
+  computeAutoSheetScale,
+  effectiveDeOverlapGapPx,
+  parseRawVisionScaleEstimate,
+  type AutoSheetScale,
+} from '@/board/core/scale'
 import type { AreaObj, BoardDoc, BoardObj, SheetObj, Vec } from '@/board/core/types'
-import { createArea, createPoint } from '@/board/packs/smart-home/ops'
+import { createArea, createPoint, updateSheet } from '@/board/packs/smart-home/ops'
 import { AREA_TYPES, inferAreaType, isAreaType, type AreaType } from '@/lib/area-types'
 import {
   buildSmartPointsVisionPrompt,
@@ -161,6 +167,8 @@ export type ValidatedSmartPointsPlan = {
   placements: ValidatedVisionPlacement[]
   preservedExistingAreas: boolean
   annotationSummary: SmartPointAnnotationSummary
+  /** AI 自动估算的初始标尺比例（带物理护栏；仅在图纸未手动标定时落库） */
+  scaleEstimate?: AutoSheetScale | null
   notes: string | null
 }
 
@@ -410,9 +418,10 @@ function deOverlapPointInRoom(
   sheetY: number,
   sheetW: number,
   sheetH: number,
+  mmPerUnit?: number | null,
 ): NormPoint {
-  const minBaseDist = 26
-  const minSameTypeDist = 34
+  const minBaseDist = effectiveDeOverlapGapPx(mmPerUnit, 26)
+  const minSameTypeDist = effectiveDeOverlapGapPx(mmPerUnit, 34)
 
   const isFree = (nx: number, ny: number) => {
     const cx = Math.round(sheetX + nx * sheetW)
@@ -440,7 +449,8 @@ function deOverlapPointInRoom(
   let fallbackPt: NormPoint = [desiredX, desiredY]
   let fallbackClearance = minClearance(desiredX, desiredY)
 
-  for (const radiusPx of [28, 38, 50, 64, 80]) {
+  for (const mul of [1.08, 1.46, 1.92, 2.46, 3.08]) {
+    const radiusPx = Math.round(minBaseDist * mul)
     for (let k = 0; k < 12; k++) {
       const angle = (k * Math.PI * 2) / 12
       const nx = clamp(desiredX + (Math.cos(angle) * radiusPx) / sheetW, 0.015, 0.985)
@@ -519,11 +529,16 @@ export function parseAndValidateSmartPointsVisionResult(
     existingAreas: ExistingSheetAreaAnchor[]
     annotationMode?: SmartPointAnnotationMode
     filterDeviceType?: (deviceType: string) => boolean
+    /** 可选项目建筑面积线索（㎡），用于交叉校核 AI 自动标尺估算 */
+    projectAreaM2?: number | null
+    /** 可选底图有效内容归一化包围盒 */
+    contentBounds?: [number, number, number, number] | null
   },
 ): ValidatedSmartPointsPlan {
   const parsed = extractJson<{
     drawingType?: unknown
     hasExistingAnnotations?: unknown
+    scaleEstimate?: unknown
     rooms?: unknown
     placements?: unknown
     points?: unknown
@@ -592,6 +607,21 @@ export function parseAndValidateSmartPointsVisionResult(
       )
     }
   }
+
+  const rawScale = parseRawVisionScaleEstimate(parsed.scaleEstimate)
+  const scaleEstimate = computeAutoSheetScale({
+    sheetWidth: sheetW,
+    sheetHeight: sheetH,
+    contentBounds: opts.contentBounds,
+    estimatedWidthMm: rawScale.estimatedWidthMm,
+    estimatedHeightMm: rawScale.estimatedHeightMm,
+    estimatedAreaM2: rawScale.estimatedAreaM2,
+    projectAreaM2: opts.projectAreaM2,
+    roomsCount: rooms.length,
+    basis: rawScale.basis,
+  })
+  const autoMmPerUnit = scaleEstimate?.mmPerUnit ?? null
+  const minSuppToOrigPx = effectiveDeOverlapGapPx(autoMmPerUnit, MIN_SUPPLEMENT_TO_ORIGINAL_PX)
 
   const rawPlacements = Array.isArray(parsed.placements)
     ? parsed.placements
@@ -786,16 +816,15 @@ export function parseAndValidateSmartPointsVisionResult(
         opts.sheetY,
         sheetW,
         sheetH,
+        autoMmPerUnit,
       )
       const canvasX = Math.round(opts.sheetX + finalX * sheetW)
       const canvasY = Math.round(opts.sheetY + finalY * sheetH)
 
-      // 保护原图点位：按取整后的实际画布整数坐标复核，确保实际落图间距永远 >= 24px
+      // 保护原图点位：按取整后的实际画布整数坐标复核，确保实际落图间距随标尺动态保底
       if (lockedOriginalPlacements.length > 0) {
         const collidesWithOriginal = lockedOriginalPlacements.some(
-          (orig) =>
-            Math.hypot(canvasX - orig.canvasX, canvasY - orig.canvasY) <
-            MIN_SUPPLEMENT_TO_ORIGINAL_PX,
+          (orig) => Math.hypot(canvasX - orig.canvasX, canvasY - orig.canvasY) < minSuppToOrigPx,
         )
         if (collidesWithOriginal) continue
       }
@@ -849,6 +878,7 @@ export function parseAndValidateSmartPointsVisionResult(
       supplementedCount,
       totalCount: placements.length,
     },
+    ...(scaleEstimate ? { scaleEstimate } : {}),
     notes,
   }
 }
@@ -884,6 +914,14 @@ export function applyVisionSmartPlanToDoc(
 
   let workingDoc: BoardDoc = { objects: keptObjects }
   let addedAreas = 0
+
+  // AI 自动标尺落盘：仅当图纸尚未标定或之前也是自动估算时回填，绝不覆盖用户手动标定（scaleSource === 'manual'）
+  if (plan.scaleEstimate && (sheet.mmPerUnit == null || sheet.scaleSource !== 'manual')) {
+    workingDoc = updateSheet(workingDoc, sheetId, {
+      mmPerUnit: plan.scaleEstimate.mmPerUnit,
+      scaleSource: 'auto',
+    })
+  }
 
   if (!plan.preservedExistingAreas) {
     for (const room of plan.rooms) {

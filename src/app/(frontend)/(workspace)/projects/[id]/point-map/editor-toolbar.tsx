@@ -327,7 +327,10 @@ export function PointMapToolbar({
                                 ),
                                 onClick: () =>
                                   commit((d) =>
-                                    updateSheet(d, activeSheet.sheetId, { mmPerUnit: null }),
+                                    updateSheet(d, activeSheet.sheetId, {
+                                      mmPerUnit: null,
+                                      scaleSource: null,
+                                    }),
                                   ),
                               },
                             ]

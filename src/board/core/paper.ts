@@ -1,8 +1,8 @@
 /**
  * 纸张、比例、网格、标尺（画板规范）。
- * - 纸张 A3 / A4 横版；比例 1:50、1:100，预留 1:20 和自定义；打印 100%，不能「缩放到适合」。
+ * - 纸张 A3 / A4 支持横版与竖版自适应；标准建筑比例 1:20 / 1:50 / 1:100 / 1:150 / 1:200；打印 100%，不能「缩放到适合」。
  * - 网格 25cm 一格（1:50 时纸面 5mm），每 1m 一条粗线。
- * - 图纸是位图：用「标定」得到每个场景单位代表多少毫米（mmPerUnit），之后才有真实尺度。
+ * - 图纸是位图：用自动估算或手动「标定（C）」得到每个场景单位代表多少毫米（mmPerUnit），之后才有真实尺度。
  * 网格、标尺、比例尺都是覆盖层，不写进图纸数据；导出时单独合成。
  */
 
@@ -11,8 +11,21 @@ export const PAPERS = {
   A4: { w: 297, h: 210, label: 'A4 横版' },
 } as const
 export type PaperId = keyof typeof PAPERS
+export type PaperOrientation = 'landscape' | 'portrait'
 
-export const SCALES = [20, 50, 100] as const
+export const SCALES = [20, 50, 100, 150, 200] as const
+
+/** 按横版 / 竖版返回对应纸张物理尺寸（mm）与中文名。 */
+export function paperSize(
+  paper: PaperId,
+  orientation: PaperOrientation = 'landscape',
+): { w: number; h: number; label: string } {
+  const base = PAPERS[paper]
+  if (orientation === 'portrait') {
+    return { w: base.h, h: base.w, label: `${paper} 竖版` }
+  }
+  return base
+}
 
 /** 网格：25cm 一格，1m 一条粗线 */
 export const GRID_MM = 250
@@ -90,7 +103,7 @@ export const printedSize = (wUnits: number, hUnits: number, mmPerUnit: number, s
   h: (hUnits * mmPerUnit) / scale,
 })
 
-/** 能把图纸完整放进纸张（留 margin mm 边距）的最小标准比例；放不下时返回 null */
+/** 能把图纸完整放进纸张（留 margin mm 边距）的最小标准比例；竖向图纸自动按竖版纸适配；放不下时返回 null */
 export function fittingScale(
   wUnits: number,
   hUnits: number,
@@ -98,11 +111,13 @@ export function fittingScale(
   paper: PaperId,
   margin = 12,
   reserve = { w: 0, h: 0 },
+  orientation?: PaperOrientation,
 ) {
-  const P = PAPERS[paper]
+  const orient: PaperOrientation = orientation ?? (hUnits > wUnits ? 'portrait' : 'landscape')
+  const P = paperSize(paper, orient)
   const availW = P.w - 2 * margin - reserve.w
   const availH = P.h - 2 * margin - reserve.h
-  for (const s of [...SCALES, 200]) {
+  for (const s of SCALES) {
     const sz = printedSize(wUnits, hUnits, mmPerUnit, s)
     if (sz.w <= availW && sz.h <= availH) return s
   }

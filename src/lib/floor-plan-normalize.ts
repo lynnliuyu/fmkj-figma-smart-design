@@ -1,10 +1,10 @@
 import { detectPlanBounds, fitIntoSheet, type Pixels } from './floor-plan-crop'
-import { SHEET } from './sheet-spec'
+import { adaptiveSheetDimensions, SHEET } from './sheet-spec'
 
 /**
  * 服务端户型图标准化（与点位图编辑器里的裁切算法一致）：
- * 自动收紧外围空白 → 等比放进 3:2 白底标准图纸（2400×1600）。
- * 返回标准图纸 PNG 与原图裁切范围。
+ * 自动收紧外围空白 → 按裁切后长宽比自适应匹配标准画幅（长边锚定 2400px / 1200 场景单位，
+ * 3:2 附近横图保持 2400×1600，竖长户型自动匹配竖幅画布消除左右死白边）。
  */
 export async function normalizeFloorPlan(
   input: Buffer,
@@ -29,10 +29,11 @@ export async function normalizeFloorPlan(
     opts.crop === false
       ? { x: 0, y: 0, width: info.width, height: info.height }
       : detectPlanBounds(source)
+  const dims = adaptiveSheetDimensions(crop.width, crop.height)
   const { target } = fitIntoSheet(
     crop,
-    SHEET.pixelWidth,
-    SHEET.pixelHeight,
+    dims.pixelWidth,
+    dims.pixelHeight,
     opts.padding ?? SHEET.padding,
   )
 
@@ -45,8 +46,8 @@ export async function normalizeFloorPlan(
     .toBuffer()
   const png = await sharp({
     create: {
-      width: SHEET.pixelWidth,
-      height: SHEET.pixelHeight,
+      width: dims.pixelWidth,
+      height: dims.pixelHeight,
       channels: 3,
       background: '#ffffff',
     },
@@ -58,5 +59,15 @@ export async function normalizeFloorPlan(
     png,
     crop,
     cropped: opts.crop !== false && (crop.width < info.width || crop.height < info.height),
+    pixelWidth: dims.pixelWidth,
+    pixelHeight: dims.pixelHeight,
+    sceneWidth: dims.sceneWidth,
+    sceneHeight: dims.sceneHeight,
+    contentBox: {
+      x: target.x / dims.pixelWidth,
+      y: target.y / dims.pixelHeight,
+      width: target.width / dims.pixelWidth,
+      height: target.height / dims.pixelHeight,
+    },
   }
 }

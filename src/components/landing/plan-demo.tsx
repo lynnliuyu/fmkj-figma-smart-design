@@ -3,6 +3,11 @@
 import { useMemo, useState } from 'react'
 import Image from 'next/image'
 
+import {
+  effectiveStripWidthScale,
+  resolveArchScaleSummary,
+  sheetSymbolScaleFactor,
+} from '@/board/core/scale'
 import { deviceSymbolScale } from '@/board/core/symbols'
 import { deviceLook } from '@/board/packs/smart-home/look'
 import {
@@ -94,6 +99,20 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
   }, [visible, lineOf])
 
   if (!sheet) return null
+  const vw = sheet.width && sheet.width > 0 ? sheet.width : VW
+  const vh = sheet.height && sheet.height > 0 ? sheet.height : VH
+  const isPortrait = vh > vw
+  const scaleFactor = sheetSymbolScaleFactor(sheet.mmPerUnit)
+  const stripWidthScale = effectiveStripWidthScale(sheet.mmPerUnit) * 1.05
+  const archScale =
+    sheet.mmPerUnit && sheet.mmPerUnit > 0
+      ? resolveArchScaleSummary({
+          sheetW: vw,
+          sheetH: vh,
+          mmPerUnit: sheet.mmPerUnit,
+          scaleSource: sheet.scaleSource,
+        })
+      : null
   const toggleCategory = (slug: string, on: boolean) =>
     setHidden((prev) => {
       const next = new Set(prev)
@@ -190,11 +209,15 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
           </div>
         </div>
 
-        {/* 户型图与点位：图纸始终是白纸 */}
-        <div className="border-b border-border p-3 sm:p-4 lg:border-r lg:border-b-0">
+        {/* 户型图与点位：图纸始终是白纸，竖向户型自适应竖幅画布 */}
+        <div className="flex flex-col items-center justify-center border-b border-border p-3 sm:p-4 lg:border-r lg:border-b-0">
           <div
             id="plan-canvas"
-            className="relative aspect-3/2 overflow-hidden rounded-lg bg-white ring-1 ring-border"
+            className={cn(
+              'relative w-full overflow-hidden rounded-lg bg-white ring-1 ring-border',
+              isPortrait && 'max-w-[540px]',
+            )}
+            style={{ aspectRatio: `${vw} / ${vh}` }}
           >
             <Image
               src={sheet.url}
@@ -205,8 +228,16 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
               unoptimized
               priority
             />
+            {archScale ? (
+              <span
+                data-slot="share-scale-badge"
+                className="pointer-events-none absolute bottom-2 left-2 z-10 rounded bg-white/90 px-2 py-0.5 text-[11px] font-medium text-neutral-700 tabular-nums shadow-xs ring-1 ring-neutral-200"
+              >
+                {archScale.statusText}
+              </span>
+            ) : null}
             <svg
-              viewBox={`0 0 ${VW} ${VH}`}
+              viewBox={`0 0 ${vw} ${vh}`}
               className="absolute inset-0 size-full"
               role="img"
               aria-label={`${sheet.floor}点位图，显示 ${visible.length} 个设备点位`}
@@ -214,9 +245,9 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
               {sheet.areas.map((a) => (
                 <text
                   key={a.id}
-                  x={planAreaLabelAt(a)[0] * VW + 8}
-                  y={planAreaLabelAt(a)[1] * VH + 22}
-                  fontSize={15}
+                  x={planAreaLabelAt(a)[0] * vw + 8}
+                  y={planAreaLabelAt(a)[1] * vh + 22}
+                  fontSize={Math.max(11, Math.round(15 * Math.pow(scaleFactor, 0.45)))}
                   fontWeight={500}
                   className="fill-neutral-500"
                   stroke="white"
@@ -229,9 +260,9 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
               {visible.map((p) => {
                 const dim = focusType != null && p.type !== focusType
                 const isStrip = p.type === 'light-strip'
-                const iconSize = ICON * deviceSymbolScale(p.type)
+                const iconSize = ICON * deviceSymbolScale(p.type) * scaleFactor
                 const src = deviceLook(p.type).art?.srcSm
-                const stripPts = isStrip ? resolveNormStripPoints(p, VW, VH) : null
+                const stripPts = isStrip ? resolveNormStripPoints(p, vw, vh) : null
                 return (
                   <g
                     key={`${sheet.id}-${p.id}`}
@@ -249,7 +280,7 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
                         <>
                           <LightStripSvgGroup
                             pts={stripPts}
-                            widthScale={1.05}
+                            widthScale={stripWidthScale}
                             highlighted={focusType === p.type}
                             lengthMm={p.stripPath ? (p.stripLengthMm ?? null) : null}
                           />
@@ -266,8 +297,8 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
                         <>
                           {focusType === p.type ? (
                             <circle
-                              cx={p.rx * VW}
-                              cy={p.ry * VH}
+                              cx={p.rx * vw}
+                              cy={p.ry * vh}
                               r={iconSize * 0.7}
                               className="fill-primary/15 stroke-primary"
                               strokeWidth={1.5}
@@ -276,23 +307,23 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
                           {src ? (
                             <image
                               href={src}
-                              x={p.rx * VW - iconSize / 2}
-                              y={p.ry * VH - iconSize / 2}
+                              x={p.rx * vw - iconSize / 2}
+                              y={p.ry * vh - iconSize / 2}
                               width={iconSize}
                               height={iconSize}
                             />
                           ) : (
                             <circle
-                              cx={p.rx * VW}
-                              cy={p.ry * VH}
-                              r={Math.max(5, 8 * deviceSymbolScale(p.type))}
+                              cx={p.rx * vw}
+                              cy={p.ry * vh}
+                              r={Math.max(4, 8 * deviceSymbolScale(p.type) * scaleFactor)}
                               fill={categoryOfType(p.type)?.color}
                             />
                           )}
                           <circle
-                            cx={p.rx * VW}
-                            cy={p.ry * VH}
-                            r={Math.max(14, iconSize * 0.6)}
+                            cx={p.rx * vw}
+                            cy={p.ry * vh}
+                            r={Math.max(12, iconSize * 0.6)}
                             fill="transparent"
                           />
                         </>

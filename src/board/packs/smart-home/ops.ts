@@ -194,13 +194,17 @@ export function updateArea(doc: BoardDoc, id: string, patch: { name?: string; ar
   })
 }
 
-/** 新图纸放在最右侧图纸的右边 */
+/** 新图纸放在最右侧图纸的右边；支持自适应竖向画幅宽高（缺省 1200×800 保持历史兼容） */
 export function createSheet(
   doc: BoardDoc,
-  opts: { name: string; fileId: string; mediaId?: string | null },
+  opts: { name: string; fileId: string; mediaId?: string | null; w?: number; h?: number },
 ): { doc: BoardDoc; obj: SheetObj } {
   const sheets = sheetsOf(doc)
   const x = sheets.length ? Math.max(...sheets.map((s) => s.x + s.w)) + SHEET.gap : 0
+  const w =
+    typeof opts.w === 'number' && Number.isFinite(opts.w) && opts.w > 0 ? opts.w : SHEET.width
+  const h =
+    typeof opts.h === 'number' && Number.isFinite(opts.h) && opts.h > 0 ? opts.h : SHEET.height
   const obj: SheetObj = {
     kind: 'sheet',
     id: randomId(),
@@ -208,11 +212,12 @@ export function createSheet(
     name: opts.name,
     x,
     y: 0,
-    w: SHEET.width,
-    h: SHEET.height,
+    w,
+    h,
     fileId: opts.fileId,
     mediaId: opts.mediaId ?? null,
     mmPerUnit: null,
+    scaleSource: null,
   }
   return { doc: { objects: [obj, ...doc.objects] }, obj }
 }
@@ -220,7 +225,7 @@ export function createSheet(
 export const updateSheet = (
   doc: BoardDoc,
   sheetId: string,
-  patch: Partial<Pick<SheetObj, 'name' | 'mmPerUnit'>>,
+  patch: Partial<Pick<SheetObj, 'name' | 'mmPerUnit' | 'scaleSource'>>,
 ) => {
   const s = sheetsOf(doc).find((x) => x.sheetId === sheetId)
   return s ? updateObject<SheetObj>(doc, s.id, (o) => ({ ...o, ...patch })) : doc

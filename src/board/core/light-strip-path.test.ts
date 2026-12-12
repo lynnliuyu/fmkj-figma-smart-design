@@ -44,23 +44,30 @@ function makeSymbol(overrides: Partial<SymbolObj> = {}): SymbolObj {
 }
 
 describe('Lighting visual hierarchy scaling (symbolGeom + deviceSymbolScale)', () => {
-  it('assigns the exact hierarchy scale ratios per lighting device type and 1.0 for non-lighting', () => {
+  it('assigns the exact hierarchy scale ratios per device category (Issue #496 + #506)', () => {
     expect(DEVICE_SYMBOL_SCALE).toMatchObject({
       downlight: 0.6,
       spotlight: 0.64,
       'wall-light': 0.85,
-      'ceiling-light': 1.25,
-      'pendant-light': 1.4,
-      'panel-light': 1.2,
+      'ceiling-light': 1.2,
+      'pendant-light': 1.35,
+      'panel-light': 1.15,
+      'switch-1': 0.68,
+      'switch-2': 0.68,
+      'motion-sensor': 0.65,
+      'water-sensor': 0.65,
+      socket: 0.65,
     })
     expect(deviceSymbolScale('downlight')).toBe(0.6)
     expect(deviceSymbolScale('spotlight')).toBe(0.64)
     expect(deviceSymbolScale('wall-light')).toBe(0.85)
-    expect(deviceSymbolScale('ceiling-light')).toBe(1.25)
-    expect(deviceSymbolScale('pendant-light')).toBe(1.4)
-    expect(deviceSymbolScale('panel-light')).toBe(1.2)
-    expect(deviceSymbolScale('switch-1')).toBe(1)
-    expect(deviceSymbolScale('gateway')).toBe(1)
+    expect(deviceSymbolScale('ceiling-light')).toBe(1.2)
+    expect(deviceSymbolScale('pendant-light')).toBe(1.35)
+    expect(deviceSymbolScale('panel-light')).toBe(1.15)
+    expect(deviceSymbolScale('switch-1')).toBe(0.68)
+    expect(deviceSymbolScale('motion-sensor')).toBe(0.65)
+    expect(deviceSymbolScale('socket')).toBe(0.65)
+    expect(deviceSymbolScale('gateway')).toBe(0.92)
     expect(deviceSymbolScale('camera')).toBe(1)
   })
 
@@ -78,8 +85,10 @@ describe('Lighting visual hierarchy scaling (symbolGeom + deviceSymbolScale)', (
     })
     const panelLight = makeSymbol({ symbolId: 'panel-light', data: { deviceType: 'panel-light' } })
     const switch1 = makeSymbol({ symbolId: 'switch-1', data: { deviceType: 'switch-1' } })
+    const sensor = makeSymbol({ symbolId: 'motion-sensor', data: { deviceType: 'motion-sensor' } })
+    const camera = makeSymbol({ symbolId: 'camera', data: { deviceType: 'camera' } })
 
-    for (const symbolSize of [20, 28, 36]) {
+    for (const symbolSize of [22, 28, 36]) {
       const view = { symbolStyle: 'plan' as const, symbolSize }
       const gDown = symbolGeom(downlight, lookOf(downlight), view, null)
       const gSpot = symbolGeom(spotlight, lookOf(spotlight), view, null)
@@ -88,20 +97,25 @@ describe('Lighting visual hierarchy scaling (symbolGeom + deviceSymbolScale)', (
       const gPend = symbolGeom(pendantLight, lookOf(pendantLight), view, null)
       const gPanel = symbolGeom(panelLight, lookOf(panelLight), view, null)
       const gSw = symbolGeom(switch1, lookOf(switch1), view, null)
+      const gSen = symbolGeom(sensor, lookOf(sensor), view, null)
+      const gCam = symbolGeom(camera, lookOf(camera), view, null)
 
       expect(Math.max(gDown.w, gDown.h)).toBeCloseTo(symbolSize * 0.6, 4)
       expect(Math.max(gSpot.w, gSpot.h)).toBeCloseTo(symbolSize * 0.64, 4)
       expect(Math.max(gWall.w, gWall.h)).toBeCloseTo(symbolSize * 0.85, 4)
-      expect(Math.max(gCeil.w, gCeil.h)).toBeCloseTo(symbolSize * 1.25, 4)
-      expect(Math.max(gPend.w, gPend.h)).toBeCloseTo(symbolSize * 1.4, 4)
-      expect(Math.max(gPanel.w, gPanel.h)).toBeCloseTo(symbolSize * 1.2, 4)
-      expect(Math.max(gSw.w, gSw.h)).toBeCloseTo(symbolSize, 4)
-      // Strict visual hierarchy: pendant > ceiling > panel > non-lighting > wall > spotlight > downlight
+      expect(Math.max(gCeil.w, gCeil.h)).toBeCloseTo(symbolSize * 1.2, 4)
+      expect(Math.max(gPend.w, gPend.h)).toBeCloseTo(symbolSize * 1.35, 4)
+      expect(Math.max(gPanel.w, gPanel.h)).toBeCloseTo(symbolSize * 1.15, 4)
+      expect(Math.max(gSw.w, gSw.h)).toBeCloseTo(symbolSize * 0.68, 4)
+      expect(Math.max(gSen.w, gSen.h)).toBeCloseTo(symbolSize * 0.65, 4)
+      expect(Math.max(gCam.w, gCam.h)).toBeCloseTo(symbolSize, 4)
+      // Strict visual hierarchy: pendant > ceiling > panel > camera > wall > switch > sensor > downlight
       expect(Math.max(gPend.w, gPend.h)).toBeGreaterThan(Math.max(gCeil.w, gCeil.h))
       expect(Math.max(gCeil.w, gCeil.h)).toBeGreaterThan(Math.max(gPanel.w, gPanel.h))
-      expect(Math.max(gSw.w, gSw.h)).toBeGreaterThan(Math.max(gWall.w, gWall.h))
-      expect(Math.max(gWall.w, gWall.h)).toBeGreaterThan(Math.max(gSpot.w, gSpot.h))
-      expect(Math.max(gSpot.w, gSpot.h)).toBeGreaterThan(Math.max(gDown.w, gDown.h))
+      expect(Math.max(gCam.w, gCam.h)).toBeGreaterThan(Math.max(gWall.w, gWall.h))
+      expect(Math.max(gWall.w, gWall.h)).toBeGreaterThan(Math.max(gSw.w, gSw.h))
+      expect(Math.max(gSw.w, gSw.h)).toBeGreaterThan(Math.max(gSen.w, gSen.h))
+      expect(Math.max(gSen.w, gSen.h)).toBeGreaterThan(Math.max(gDown.w, gDown.h))
     }
   })
 

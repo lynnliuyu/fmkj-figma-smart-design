@@ -81,6 +81,7 @@ import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
 import { type ProjectDefaults } from '@/lib/point-map-items'
 import { inferScopeFromTitle, inPointScope, type PointScope } from '@/lib/point-scopes'
 import { compactScene, inlineFileIds, type SceneFile, type StoredScene } from '@/lib/point-scene'
+import { sceneDimensionsFromPixels } from '@/lib/sheet-spec'
 import { cn } from '@/lib/utils'
 import type { SelectionTier } from '@/plugins/smart-select/auto-select'
 import { createQuoteFromProject, syncQuoteFromPointMap } from '../quotes/actions'
@@ -583,6 +584,8 @@ function PointMapEditorInner({
         error?: string
         url?: string
         mediaId?: string
+        width?: number | null
+        height?: number | null
       }
       if (!res.ok || !data.ok || !data.url) {
         const err = new Error(
@@ -592,7 +595,12 @@ function PointMapEditorInner({
         err.status = res.status
         throw err
       }
-      return { url: data.url, mediaId: data.mediaId ?? null }
+      return {
+        url: data.url,
+        mediaId: data.mediaId ?? null,
+        width: data.width ?? null,
+        height: data.height ?? null,
+      }
     },
     [projectId],
   )
@@ -994,13 +1002,20 @@ function PointMapEditorInner({
 
   const addSheet = useCallback(
     async (png: Blob, name: string) => {
-      const { url, mediaId } = await uploadImage(png, name, 'sheet')
+      const { url, mediaId, width, height } = await uploadImage(png, name, 'sheet')
       const fileId = `sheet-${mediaId ?? Date.now().toString(36)}`
       setFiles((f) => ({
         ...f,
         [fileId]: { id: fileId, dataURL: url, mimeType: 'image/png', created: Date.now() },
       }))
-      const r = createSheet(board.current.current.doc, { name, fileId, mediaId })
+      const dims = sceneDimensionsFromPixels(width, height)
+      const r = createSheet(board.current.current.doc, {
+        name,
+        fileId,
+        mediaId,
+        w: dims.w,
+        h: dims.h,
+      })
       commit(r.doc)
       setCropFile(null)
       setTimeout(() => fitSheet(r.obj.sheetId), 80)
@@ -1088,11 +1103,13 @@ function PointMapEditorInner({
     const m = Number(calib.value.replace(/[^\d.]/g, ''))
     if (!(m > 0)) return showToast({ body: '请输入大于 0 的长度（米）', type: 'error' })
     const mmPerUnit = (m * 1000) / calib.units
-    commit((d) => updateSheet(d, calib.sheetId, { mmPerUnit }))
+    commit((d) => updateSheet(d, calib.sheetId, { mmPerUnit, scaleSource: 'manual' }))
     setCalib(null)
     setTool('select')
     if (!view.grid) setView({ grid: true })
-    showToast({ body: `已标定：1 米 ≈ ${Math.round(1000 / mmPerUnit)} 个单位，网格按 25cm 显示` })
+    showToast({
+      body: `已手动标定：1 米 ≈ ${Math.round(1000 / mmPerUnit)} 个单位，网格按 25cm 显示`,
+    })
   }, [calib, commit, view.grid, setView, showToast])
 
   /* ---------------- 区域 ---------------- */
@@ -1885,6 +1902,10 @@ function PointMapEditorInner({
           scopedPointCount={scopedPoints.length}
           totalPointCount={snap.points.length}
           calibrated={Boolean(activeSheet?.mmPerUnit)}
+          mmPerUnit={activeSheet?.mmPerUnit ?? null}
+          scaleSource={activeSheet?.scaleSource ?? null}
+          sheetW={activeSheet?.w}
+          sheetH={activeSheet?.h}
           readOnly={readOnly}
           onCalibrateClick={startCalibrate}
         />

@@ -49,12 +49,20 @@ const point = (
   data: { deviceType, ...extra },
 })
 
-const geomOf = (o: SymbolObj, style: ViewSettings['iconStyle'], mmPerUnit = 1) => {
+const geomOf = (
+  o: SymbolObj,
+  style: ViewSettings['iconStyle'],
+  mmPerUnit: number | null = o.real ? 1 : null,
+) => {
   const look = lookOf(o, { iconStyle: style })
   return symbolGeom(o, look, view(style), mmPerUnit)
 }
 
-const wh = (o: SymbolObj, style: ViewSettings['iconStyle'], mmPerUnit = 1) => {
+const wh = (
+  o: SymbolObj,
+  style: ViewSettings['iconStyle'],
+  mmPerUnit: number | null = o.real ? 1 : null,
+) => {
   const g = geomOf(o, style, mmPerUnit)
   return { w: +g.w.toFixed(1), h: +g.h.toFixed(1) }
 }
