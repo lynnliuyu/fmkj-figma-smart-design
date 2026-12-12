@@ -42,7 +42,6 @@ import {
 } from './viewer/FloorPlanViewport';
 import { HudOverlay, type ShareViewMode } from './viewer/HudOverlay';
 import {
-  buildCarScriptCommands,
   computeSceneBounds,
   normalizeDirectorCameraPose,
   normalizeStudioOptionsPatch,
@@ -335,14 +334,7 @@ export const App: React.FC = () => {
       },
       triggerCarScript: (scriptId: CarScriptId) => {
         clearCarSequenceTimer();
-        const curSnap = engine.getSnapshot();
-        const result = buildCarScriptCommands(scriptId, curSnap.smartState);
-        if (result.ok) {
-          for (const cmd of result.commands) {
-            engine.dispatchUserIntent(cmd);
-          }
-        }
-        return result;
+        return engine.executeCarScript(scriptId);
       },
     };
 

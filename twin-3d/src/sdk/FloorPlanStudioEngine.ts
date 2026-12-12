@@ -19,6 +19,16 @@ import { ALL_ZONE_PRESETS, getZonePreset } from '../presets';
 import { applyEeveeCommand, evaluateVehiclePreconditionSafety, type EeveeDeviceCommand } from '../smart/eeveeBridge';
 import { deriveSmartHomeState, recomputeTelemetry } from '../smart/smartHomeEngine';
 import type { SmartHomeState, SmartSceneId } from '../smart/smartHomeTypes';
+import {
+  areGarageDoorsClosedForVehicle,
+  buildCarScriptCommands,
+  filterStaleArrivalDoorwayStatus,
+  planSerializedCabinScript,
+  shouldCancelPendingCabinPrecondition,
+  type CarScriptId,
+  type CarScriptTriggerResult,
+  type PendingCabinPrecondition,
+} from '../viewer/reelDirector';
 
 /**
  * 状态同步策略：
@@ -241,6 +251,8 @@ export class FloorPlanStudioEngine {
   private garageDoorPhysicalOpenPct = new Map<string, number>();
   private vehicleDoorwayStatuses = new Map<string, VehiclePhysicalDoorwayStatus>();
   private deferredGarageDoorClose = new Map<string, { doorId: string; openPercent: number }>();
+  private awaitingArrivalLeaveHome = new Set<string>();
+  private pendingCabinPrecondition: PendingCabinPrecondition | null = null;
   private lastCommandNotice: CommandNotice | null = null;
   private eeveePointMetaByPointId: Record<string, EeveeCompiledPointMeta> = {};
   private eeveePointMetaByItemId: Record<string, EeveeCompiledPointMeta> = {};
@@ -471,6 +483,8 @@ export class FloorPlanStudioEngine {
     this.garageDoorPhysicalOpenPct.clear();
     this.vehicleDoorwayStatuses.clear();
     this.deferredGarageDoorClose.clear();
+    this.awaitingArrivalLeaveHome.clear();
+    this.pendingCabinPrecondition = null;
     this.lastCommandNotice = null;
     this.plan = plan;
     if (!opts?.keepEeveePointMeta) {
@@ -575,10 +589,62 @@ export class FloorPlanStudioEngine {
     return true;
   }
 
-  /** 由 3D 视口上报车库门门板实时物理开度（0..100），供引擎侧座舱预温安全硬门禁与无下探保持校验 */
+  /** 由 3D 视口上报车库门门板实时物理开度（0..100），供引擎侧座舱预温安全硬门禁、闭门序列化续发与无下探保持校验 */
   reportGarageDoorPhysicalOpenPercent(openingId: string, openPercent: number): void {
     const clamped = Math.max(0, Math.min(100, Number.isFinite(openPercent) ? openPercent : 0));
     this.garageDoorPhysicalOpenPct.set(openingId, clamped);
+    if (
+      this.pendingCabinPrecondition &&
+      areGarageDoorsClosedForVehicle(
+        this.smartState,
+        this.pendingCabinPrecondition.command.id,
+        this.garageDoorPhysicalOpenPct
+      )
+    ) {
+      const pending = this.pendingCabinPrecondition;
+      this.pendingCabinPrecondition = null;
+      this.dispatchUserIntent(pending.command);
+    }
+  }
+
+  /** 取消挂起中的闭门后座舱预温序列 */
+  cancelPendingCarScripts(): void {
+    this.pendingCabinPrecondition = null;
+  }
+
+  /** 执行「人·车·家」一键导演脚本（cabin 在车库门未物理归零时自动先闭门，待物理开度到达 0% 后经 #430 安全门禁续发预温） */
+  executeCarScript(scriptId: CarScriptId): CarScriptTriggerResult {
+    this.pendingCabinPrecondition = null;
+    if (scriptId === 'cabin') {
+      const plan = planSerializedCabinScript(this.smartState, this.garageDoorPhysicalOpenPct);
+      if (!plan.result.ok) return plan.result;
+      for (const cmd of plan.immediateCommands) {
+        this.dispatchUserIntent(cmd);
+      }
+      if (plan.deferredPrecondition) {
+        if (
+          areGarageDoorsClosedForVehicle(
+            this.smartState,
+            plan.deferredPrecondition.command.id,
+            this.garageDoorPhysicalOpenPct
+          )
+        ) {
+          this.dispatchUserIntent(plan.deferredPrecondition.command);
+          return { ...plan.result, pending: false };
+        }
+        this.pendingCabinPrecondition = plan.deferredPrecondition;
+        return { ...plan.result, pending: true };
+      }
+      return plan.result;
+    }
+
+    const result = buildCarScriptCommands(scriptId, this.smartState);
+    if (result.ok) {
+      for (const cmd of result.commands) {
+        this.dispatchUserIntent(cmd);
+      }
+    }
+    return result;
   }
 
   /**
@@ -588,6 +654,9 @@ export class FloorPlanStudioEngine {
    */
   reportVehicleDoorwayStatuses(statuses: ReadonlyArray<VehiclePhysicalDoorwayStatus>): void {
     for (const st of statuses) {
+      if (!filterStaleArrivalDoorwayStatus(this.awaitingArrivalLeaveHome, st)) {
+        continue;
+      }
       this.vehicleDoorwayStatuses.set(st.itemId, st);
     }
 
@@ -754,6 +823,35 @@ export class FloorPlanStudioEngine {
     baseState: SmartHomeState,
     normalized: EeveeDeviceCommand
   ): { state: SmartHomeState; rejected: boolean } {
+    if (
+      this.pendingCabinPrecondition &&
+      shouldCancelPendingCabinPrecondition(normalized, this.pendingCabinPrecondition)
+    ) {
+      this.pendingCabinPrecondition = null;
+    }
+
+    if (normalized.type === 'vehicle.arrive') {
+      const targetVehicle = baseState.vehicles.find(
+        (v) => v.id === normalized.id || v.itemId === normalized.id
+      );
+      if (targetVehicle) {
+        const cachedSt = this.vehicleDoorwayStatuses.get(targetVehicle.itemId);
+        if (
+          targetVehicle.presence === 'parked_home' ||
+          cachedSt?.settledHome ||
+          (cachedSt !== undefined && cachedSt.driveProgress < 0.15)
+        ) {
+          this.awaitingArrivalLeaveHome.add(targetVehicle.itemId);
+          this.vehicleDoorwayStatuses.delete(targetVehicle.itemId);
+        }
+        for (const gd of baseState.garageDoors) {
+          if (gd.roomId === targetVehicle.roomId) {
+            this.deferredGarageDoorClose.delete(gd.openingId);
+          }
+        }
+      }
+    }
+
     if (normalized.type === 'vehicle.precondition' && normalized.mode !== 'off') {
       const safety = evaluateVehiclePreconditionSafety(
         baseState,
@@ -796,8 +894,16 @@ export class FloorPlanStudioEngine {
       };
     }
 
+    const nextState = applyEeveeCommand(baseState, normalized, this.compiled);
+    if (this.awaitingArrivalLeaveHome.size > 0) {
+      for (const v of nextState.vehicles) {
+        if (v.presence !== 'arriving') {
+          this.awaitingArrivalLeaveHome.delete(v.itemId);
+        }
+      }
+    }
     return {
-      state: applyEeveeCommand(baseState, normalized, this.compiled),
+      state: nextState,
       rejected: false,
     };
   }
@@ -1180,5 +1286,5 @@ export class FloorPlanStudioEngine {
   exportEntitySlots(): EntitySlotDescriptor[] { return discoverEntitySlots(this.compiled, this.smartState, this.bindings); }
   exportAiManifest() { return buildCompactAiManifest(ALL_ASSETS, ALL_ZONE_PRESETS); }
   getBindings(): EntityBindingRegistry { return this.bindings; }
-  dispose(): void { this.clearAllPending(); this.disconnectTransport(); this.listeners.clear(); this.heroProgressListeners.clear(); }
+  dispose(): void { this.pendingCabinPrecondition = null; this.awaitingArrivalLeaveHome.clear(); this.clearAllPending(); this.disconnectTransport(); this.listeners.clear(); this.heroProgressListeners.clear(); }
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { describe, expect, it } from 'vitest';
 import { getAssetDefinition } from '../src/assets/registry';
 import { createWhiteModelMaterials } from '../src/core/materials';
@@ -9,6 +10,7 @@ import { getZonePreset } from '../src/presets';
 import { FloorPlanStudioEngine } from '../src/sdk/FloorPlanStudioEngine';
 import { createBlueprintMorphController } from '../src/smart/blueprintMorph3D';
 import {
+  applyOrbitControlsDirectorLock,
   buildCarScriptCommands,
   computeSceneBounds,
   normalizeDirectorCameraPose,
@@ -371,6 +373,264 @@ describe('Issue #500 — 9:16 竖屏电影直录导演控制口', () => {
 
       built.disposeDynamicMaterials();
       materials.dispose();
+    });
+  });
+
+  describe('PR #502 r2 回归门禁：锁镜禁交互 / 闭门序列化座舱预温 / parked_home 原地迎宾入库', () => {
+    it('锁镜期间禁用真实 OrbitControls DOM 交互（滚轮/拖拽零偏移），释放后精确恢复交互', () => {
+      type Listener = (ev: Record<string, unknown>) => void;
+      const listeners = new Map<string, Set<Listener>>();
+      const mockEl = {
+        style: { touchAction: '' },
+        clientWidth: 1080,
+        clientHeight: 1920,
+        addEventListener(type: string, fn: Listener) {
+          const set = listeners.get(type) ?? new Set<Listener>();
+          set.add(fn);
+          listeners.set(type, set);
+        },
+        removeEventListener(type: string, fn: Listener) {
+          listeners.get(type)?.delete(fn);
+        },
+        dispatchEvent(ev: Record<string, unknown>) {
+          const type = String(ev.type ?? '');
+          for (const fn of Array.from(listeners.get(type) ?? [])) {
+            fn(ev);
+          }
+          return true;
+        },
+        setPointerCapture() {},
+        releasePointerCapture() {},
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 1080, height: 1920 }),
+        getRootNode: () => mockEl,
+        ownerDocument: null as unknown,
+      };
+      mockEl.ownerDocument = mockEl;
+
+      const cam = new THREE.PerspectiveCamera(34, 1080 / 1920, 0.4, 160);
+      cam.position.set(2.45, 2.2, 21.75);
+      const controls = new OrbitControls(cam, mockEl as unknown as HTMLElement);
+      controls.target.set(2.05, 0.9, 15.95);
+      controls.enableDamping = false;
+      controls.update();
+
+      const lockedPos = cam.position.clone();
+      const lockedTarget = controls.target.clone();
+
+      // 1. 导演锁镜：禁用 OrbitControls 全部交互位
+      const saved = applyOrbitControlsDirectorLock(controls, true, null);
+      expect(controls.enabled).toBe(false);
+      expect(controls.enableRotate).toBe(false);
+      expect(controls.enableZoom).toBe(false);
+      expect(controls.enablePan).toBe(false);
+
+      // 模拟真实滚轮 + 拖拽指针事件，相机偏移必须严格为 0
+      mockEl.dispatchEvent({
+        type: 'wheel',
+        deltaY: -420,
+        deltaMode: 0,
+        preventDefault() {},
+      });
+      mockEl.dispatchEvent({
+        type: 'pointerdown',
+        pointerId: 1,
+        pointerType: 'mouse',
+        button: 0,
+        clientX: 540,
+        clientY: 960,
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        preventDefault() {},
+      });
+      mockEl.dispatchEvent({
+        type: 'pointermove',
+        pointerId: 1,
+        pointerType: 'mouse',
+        clientX: 720,
+        clientY: 820,
+        preventDefault() {},
+      });
+      mockEl.dispatchEvent({
+        type: 'pointerup',
+        pointerId: 1,
+        pointerType: 'mouse',
+      });
+
+      expect(cam.position.distanceTo(lockedPos)).toBe(0);
+      expect(controls.target.distanceTo(lockedTarget)).toBe(0);
+
+      // 2. setCameraPose(null) 释放锁镜：恢复锁前全部交互状态，滚轮可重新控制相机
+      const cleared = applyOrbitControlsDirectorLock(controls, false, saved);
+      expect(cleared).toBeNull();
+      expect(controls.enabled).toBe(true);
+      expect(controls.enableRotate).toBe(true);
+      expect(controls.enableZoom).toBe(true);
+      expect(controls.enablePan).toBe(true);
+
+      mockEl.dispatchEvent({
+        type: 'wheel',
+        deltaY: -420,
+        deltaMode: 0,
+        preventDefault() {},
+      });
+      expect(cam.position.distanceTo(lockedPos)).toBeGreaterThan(0.1);
+      controls.dispose();
+    });
+
+    it('车库门开启时 executeCarScript(cabin) 严格等待物理门板归零后再经 #430 安全门禁续发预温，且不绕过直接拒单门禁', () => {
+      const engine = new FloorPlanStudioEngine({
+        initialPlan: VILLA_GARAGE_180_PLAN,
+        syncMode: 'optimistic',
+      });
+      const initialDoor = engine.getSnapshot().smartState.garageDoors[0];
+      const initialVehicle = engine.getSnapshot().smartState.vehicles[0];
+
+      // 模拟车库门全开（逻辑 100% + 物理 100%）
+      engine.dispatchUserIntent({ type: 'garage_door', id: initialDoor.id, openPercent: 100 });
+      engine.reportGarageDoorPhysicalOpenPercent(initialDoor.openingId, 100);
+
+      // #430 安全门禁硬核不变量：直接下发 vehicle.precondition 仍必须被拒绝
+      const directReqId = engine.dispatchUserIntent({
+        type: 'vehicle.precondition',
+        id: initialVehicle.id,
+        mode: 'heating',
+        targetTempC: 24,
+      });
+      expect(directReqId).toBe('');
+      expect(engine.getSnapshot().smartState.lastCommandRejection?.code).toBe('GARAGE_DOOR_OPEN');
+      expect(engine.getSnapshot().smartState.vehicles[0].cabinPrecondition).toBe('off');
+
+      // 换干净实例测 executeCarScript('cabin') 全流程零拒单
+      const cleanEngine = new FloorPlanStudioEngine({
+        initialPlan: VILLA_GARAGE_180_PLAN,
+        syncMode: 'optimistic',
+      });
+      const door = cleanEngine.getSnapshot().smartState.garageDoors[0];
+      cleanEngine.dispatchUserIntent({ type: 'garage_door', id: door.id, openPercent: 100 });
+      cleanEngine.reportGarageDoorPhysicalOpenPercent(door.openingId, 100);
+
+      const res = cleanEngine.executeCarScript('cabin');
+      expect(res.ok).toBe(true);
+      expect(res.pending).toBe(true);
+      // 第一阶段仅闭门，未撞 #430 门禁
+      let st = cleanEngine.getSnapshot().smartState;
+      expect(st.garageDoors[0].openPercent).toBe(0);
+      expect(st.vehicles[0].cabinPrecondition).toBe('off');
+      expect(st.lastCommandRejection ?? null).toBeNull();
+
+      // 物理门板关到 59.8% / 8.5% 时仍处于等待态，严禁提前敞门预温
+      cleanEngine.reportGarageDoorPhysicalOpenPercent(door.openingId, 59.8);
+      expect(cleanEngine.getSnapshot().smartState.vehicles[0].cabinPrecondition).toBe('off');
+      expect(cleanEngine.getSnapshot().smartState.lastCommandRejection ?? null).toBeNull();
+
+      cleanEngine.reportGarageDoorPhysicalOpenPercent(door.openingId, 8.5);
+      expect(cleanEngine.getSnapshot().smartState.vehicles[0].cabinPrecondition).toBe('off');
+
+      // 物理门板彻底归零 0% 后，自动经 #430 安全门禁续发座舱预温并成功开启
+      cleanEngine.reportGarageDoorPhysicalOpenPercent(door.openingId, 0);
+      st = cleanEngine.getSnapshot().smartState;
+      expect(st.vehicles[0].cabinPrecondition).toBe('heating');
+      expect(st.vehicles[0].targetCabinTempC).toBe(24);
+      expect(st.vehicles[0].headlightsOn).toBe(true);
+      expect(st.lastCommandRejection ?? null).toBeNull();
+
+      // 若等待闭门期间用户重新开门，挂起中的座舱预温自动取消，后续归零不会误触发
+      cleanEngine.dispatchUserIntent({ type: 'vehicle.precondition', id: st.vehicles[0].id, mode: 'off' });
+      cleanEngine.dispatchUserIntent({ type: 'garage_door', id: door.id, openPercent: 100 });
+      cleanEngine.reportGarageDoorPhysicalOpenPercent(door.openingId, 80);
+      expect(cleanEngine.executeCarScript('cabin').pending).toBe(true);
+      cleanEngine.dispatchUserIntent({ type: 'garage_door', id: door.id, openPercent: 100 });
+      cleanEngine.dispatchUserIntent({ type: 'garage_door', id: door.id, openPercent: 0 });
+      cleanEngine.reportGarageDoorPhysicalOpenPercent(door.openingId, 0);
+      expect(cleanEngine.getSnapshot().smartState.vehicles[0].cabinPrecondition).toBe('off');
+    });
+
+    it('页面初载 parked_home + doorOpen=0 直接调 arrival 不会被过时 settledHome 帧覆写归位，能完整演绎入库再安全闭门', () => {
+      const engine = new FloorPlanStudioEngine({
+        initialPlan: VILLA_GARAGE_180_PLAN,
+        syncMode: 'optimistic',
+      });
+      const snap = engine.getSnapshot();
+      const materials = createWhiteModelMaterials('night', { slimMaterials: true });
+      const built = buildThreeFloorPlan(snap.compiled, materials, { skipEdges: true });
+
+      try {
+        const door = snap.smartState.garageDoors[0];
+        const car1 = snap.smartState.vehicles[0];
+        expect(car1.presence).toBe('parked_home');
+        expect(door.openPercent).toBe(0);
+
+        // 模拟初载稳态帧：3D 已上报 car_bay_1 settledHome=true, driveProgress=0
+        built.syncVehicleStates(snap.smartState.vehicles, 0.016, false);
+        engine.reportVehicleDoorwayStatuses(built.getVehicleDoorwayStatuses());
+        engine.reportGarageDoorPhysicalOpenPercent(door.openingId, 0);
+
+        // 直接调用 arrival
+        const arrivalRes = engine.executeCarScript('arrival');
+        expect(arrivalRes.ok).toBe(true);
+
+        // 模拟 React 提交前 3 帧 3D 仍上报过时的 parked_home / settledHome=true：严禁把 arriving 覆写回 parked_home 或自动关门
+        for (let stale = 0; stale < 3; stale += 1) {
+          engine.reportVehicleDoorwayStatuses([
+            {
+              itemId: car1.itemId,
+              openingId: door.openingId,
+              inDoorway: false,
+              waitingForDoor: false,
+              driveProgress: 0,
+              settledHome: true,
+              settledAway: false,
+            },
+          ]);
+          const mid = engine.getSnapshot().smartState;
+          expect(mid.vehicles[0].presence).toBe('arriving');
+          expect(mid.vehicles[0].headlightsOn).toBe(true);
+          expect(mid.garageDoors[0].openPercent).toBe(100);
+        }
+
+        // React 提交新状态后，真实 3D 物理帧驱动车辆复位到库外车道并完整演播迎宾入库直至安全停稳与自动闭门
+        let sawOutsideStart = false;
+        let sawInDoorway = false;
+        let settledAfterArrival = false;
+        for (let frame = 0; frame < 320; frame += 1) {
+          const cur = engine.getSnapshot().smartState;
+          const openMap = new Map<string, number>();
+          for (const gd of cur.garageDoors) openMap.set(gd.openingId, gd.openPercent / 100);
+          built.syncOpeningStates(openMap, 0.2);
+          for (const gd of cur.garageDoors) {
+            engine.reportGarageDoorPhysicalOpenPercent(
+              gd.openingId,
+              built.getGarageDoorActualOpenFraction(gd.openingId) * 100
+            );
+          }
+          built.syncVehicleStates(cur.vehicles, 0.03, false);
+          const statuses = built.getVehicleDoorwayStatuses();
+          const car1St = statuses.find((s) => s.itemId === car1.itemId)!;
+          if (!car1St.settledHome && car1St.driveProgress >= 0.85) sawOutsideStart = true;
+          if (car1St.inDoorway) sawInDoorway = true;
+          engine.reportVehicleDoorwayStatuses(statuses);
+
+          const after = engine.getSnapshot().smartState;
+          if (
+            sawInDoorway &&
+            after.vehicles[0].presence === 'parked_home' &&
+            built.getGarageDoorActualOpenFraction(door.openingId) <= 0.01
+          ) {
+            settledAfterArrival = true;
+            break;
+          }
+        }
+
+        expect(sawOutsideStart).toBe(true);
+        expect(sawInDoorway).toBe(true);
+        expect(settledAfterArrival).toBe(true);
+        expect(engine.getSnapshot().smartState.garageDoors[0].openPercent).toBe(0);
+        expect(engine.getSnapshot().smartState.vehicles[0].headlightsOn).toBe(false);
+      } finally {
+        built.disposeDynamicMaterials();
+        materials.dispose();
+      }
     });
   });
 });

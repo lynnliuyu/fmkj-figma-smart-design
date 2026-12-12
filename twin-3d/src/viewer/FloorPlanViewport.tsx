@@ -32,7 +32,11 @@ import {
   type DeviceFocusPose,
   type FocusTargetMm,
 } from './deviceFocusCamera';
-import type { NormalizedDirectorCameraPose } from './reelDirector';
+import {
+  applyOrbitControlsDirectorLock,
+  type NormalizedDirectorCameraPose,
+  type SavedOrbitControlsInteractionState,
+} from './reelDirector';
 import {
   createAdaptiveDprState, createShadowBakeThrottle, evaluateShadowBakeThrottle, resolveRenderQuality,
   shouldEnableSettledBatch, stepAdaptiveDpr, type AdaptiveDprState, type ResolvedQualityConfig,
@@ -517,7 +521,18 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         : 0
   );
   const directorLockedRef = useRef<boolean>(false);
+  const savedDirectorControlsStateRef = useRef<SavedOrbitControlsInteractionState | null>(null);
   const camAnimIsDirectorRef = useRef<boolean>(false);
+  const setDirectorCameraLock = useCallback((locked: boolean) => {
+    directorLockedRef.current = locked;
+    const ctrl = controlsRef.current;
+    if (!ctrl) return;
+    savedDirectorControlsStateRef.current = applyOrbitControlsDirectorLock(
+      ctrl,
+      locked,
+      savedDirectorControlsStateRef.current
+    );
+  }, []);
   const precompileMsRef = useRef<number | null>(null);
   const heroUserOrbitRef = useRef<boolean>(false);
   const heroResetOrbitOnArriveRef = useRef<boolean>(false);
@@ -992,12 +1007,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     };
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos.set(e.clientX, e.clientY);
+      if (directorLockedRef.current) return;
       isPointerDragging = true;
       yieldBreathingPermanently();
       clearHover();
       bumpActivity(2000);
     };
     const onCanvasWheel = () => {
+      if (directorLockedRef.current) return;
       if (!stateRef.current.embedHero || heroFreeExploreRef.current) yieldBreathingPermanently();
     };
     const onPointerLeave = () => clearHover(120);
@@ -1310,6 +1327,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       breathingActive: breathingActiveRef.current,
       breathingYielded: breathingPermYieldedRef.current,
       directorCameraLocked: directorLockedRef.current,
+      controlsEnabled: controls.enabled,
       activeCinemaPreset: cinemaCameraPresetRef.current ?? 'overview',
       dpr: Number(renderer.getPixelRatio().toFixed(2)),
       configuredMaxDpr: qualityCfgRef.current.maxDpr,
@@ -1665,21 +1683,30 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
       // 2D 平面图静态模式下禁用旋转、左键改为图纸平移，还原真正 CAD 平面交互；3D 模式恢复自由旋转
       // 官网连续滚轮模式：仅在 3D 展示完整收尾 (p >= 0.96) 解锁完整自由探索（拖拽旋转 + 滚轮缩放 + 平移）
+      // 导演锁镜期间严格禁用 OrbitControls（enabled/rotate/zoom/pan 全关），杜绝滚轮或拖拽抢镜
       const isHeroFreeExplore = isHeroScrub && smoothedHeroProgressRef.current >= 0.94;
       heroFreeExploreRef.current = isHeroFreeExplore;
-      const allowRotateNow = isHeroScrub
-        ? isHeroFreeExplore
-        : !(!isMorphRunning && activeViewMode === '2d');
-      if (controls.enableRotate !== allowRotateNow) {
-        controls.enableRotate = allowRotateNow;
-        controls.mouseButtons.LEFT = allowRotateNow ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
-      }
-      const allowZoomPanNow = isHeroScrub ? isHeroFreeExplore : true;
-      if (controls.enableZoom !== allowZoomPanNow) {
-        controls.enableZoom = allowZoomPanNow;
-      }
-      if (controls.enablePan !== allowZoomPanNow) {
-        controls.enablePan = allowZoomPanNow;
+      if (directorLockedRef.current) {
+        if (controls.enabled) controls.enabled = false;
+        if (controls.enableRotate) controls.enableRotate = false;
+        if (controls.enableZoom) controls.enableZoom = false;
+        if (controls.enablePan) controls.enablePan = false;
+      } else {
+        if (!controls.enabled) controls.enabled = true;
+        const allowRotateNow = isHeroScrub
+          ? isHeroFreeExplore
+          : !(!isMorphRunning && activeViewMode === '2d');
+        if (controls.enableRotate !== allowRotateNow) {
+          controls.enableRotate = allowRotateNow;
+          controls.mouseButtons.LEFT = allowRotateNow ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+        }
+        const allowZoomPanNow = isHeroScrub ? isHeroFreeExplore : true;
+        if (controls.enableZoom !== allowZoomPanNow) {
+          controls.enableZoom = allowZoomPanNow;
+        }
+        if (controls.enablePan !== allowZoomPanNow) {
+          controls.enablePan = allowZoomPanNow;
+        }
       }
 
       // 球坐标弧线飞镜（easeInOutQuint，绕户型优雅滑行，彻底杜绝直线穿墙）
@@ -2151,7 +2178,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   useEffect(() => {
     const controls = controlsRef.current;
     if (!controls) return;
-    const allow = !embedHero || heroFreeExploreRef.current;
+    const isHeroScrubNow =
+      embedHero && (heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress) !== null;
+    const allow = !isHeroScrubNow || heroFreeExploreRef.current;
+    if (directorLockedRef.current) {
+      if (savedDirectorControlsStateRef.current) {
+        savedDirectorControlsStateRef.current.enableZoom = allow;
+        savedDirectorControlsStateRef.current.enablePan = allow;
+      }
+      return;
+    }
     controls.enableZoom = allow;
     controls.enablePan = allow;
   }, [embedHero]);
@@ -2172,7 +2208,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     if (!onRegisterDirectorCamera) return;
     const applyDirectorPose = (pose: NormalizedDirectorCameraPose | null) => {
       if (!pose) {
-        directorLockedRef.current = false;
+        setDirectorCameraLock(false);
         if (camAnimRef.current.active && camAnimIsDirectorRef.current) {
           camAnimRef.current.active = false;
         }
@@ -2185,7 +2221,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         ensureStudioEnvReady();
         ensureDeferredReadyRef.current();
       }
-      directorLockedRef.current = true;
+      setDirectorCameraLock(true);
       breathingPermYieldedRef.current = true;
       breathingActiveRef.current = false;
       heroResetOrbitOnArriveRef.current = false;
@@ -2221,7 +2257,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     return () => {
       onRegisterDirectorCamera(null);
     };
-  }, [onRegisterDirectorCamera, ensureStudioEnvReady, startCameraFlight, markNeedsRender, bumpActivity]);
+  }, [onRegisterDirectorCamera, ensureStudioEnvReady, startCameraFlight, markNeedsRender, bumpActivity, setDirectorCameraLock]);
 
   const didMountStateSyncRef = useRef<boolean>(false);
   useEffect(() => {
@@ -2230,8 +2266,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       markNeedsRender(embedHero ? 260 : 1800);
       return;
     }
-    const curHeroP = heroExternalProgressRef.current?.current ?? heroProgress ?? 0;
-    if (embedHero && curHeroP < 0.05) {
+    const liveHeroP = heroExternalProgressRef.current?.current ?? heroProgress;
+    if (embedHero && liveHeroP !== null && liveHeroP < 0.05) {
       // 0% 纯 2D 图纸静止态：宿主初始同步智能状态/天气/时辰不影响 2D 图纸，不打断冷启动也不额外重绘
       return;
     }
@@ -2431,8 +2467,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       camera.fov = planPose.fov;
       camAnimRef.current.active = false;
       const allowRot = !isHeroScrubInit && viewDimensionRef.current !== '2d';
-      controls.enableRotate = allowRot;
-      controls.mouseButtons.LEFT = allowRot ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+      if (!directorLockedRef.current) {
+        controls.enableRotate = allowRot;
+        controls.mouseButtons.LEFT = allowRot ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+      } else if (savedDirectorControlsStateRef.current) {
+        savedDirectorControlsStateRef.current.enableRotate = allowRot;
+      }
       if (!isHeroScrubInit && viewDimensionRef.current === '2d') {
         blueprintMorph.skip(builtRef.current, '2d');
       } else if (!isHeroScrubInit && autoPlayMorphRef.current) {
@@ -2444,11 +2484,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     } else {
       setStandaloneIsoVectors(compiled, camera.position, controls.target);
       camera.fov = 32;
-      controls.enableRotate = true;
-      controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+      if (!directorLockedRef.current) {
+        controls.enableRotate = true;
+        controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+      } else if (savedDirectorControlsStateRef.current) {
+        savedDirectorControlsStateRef.current.enableRotate = true;
+      }
     }
     camera.updateProjectionMatrix();
-    if (!isHeroScrubInit) {
+    if (!isHeroScrubInit && !directorLockedRef.current) {
       controls.update();
     }
 
@@ -2489,8 +2533,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       });
       bumpActivity(Math.round((morphDurationRef.current ?? 1.4) * 1000) + 600);
     } else {
-      controls.enableRotate = true;
-      controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+      if (!directorLockedRef.current) {
+        controls.enableRotate = true;
+        controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+      }
       morph.enter3D(stateRef.current.theme, {
         durationSec: morphDurationRef.current,
         holdPlanSec: 0.08,
@@ -2517,7 +2563,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         pedestalRef.current.root.scale.set(1, 1, 1);
       }
     }
-    if (controls) {
+    if (controls && !directorLockedRef.current) {
       controls.enableRotate = true;
       controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
     }
@@ -2601,7 +2647,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     lastCamPresetTriggerRef.current = { preset: cameraPreset, trigger: cameraTrigger };
     if (!userTriggered && (stateRef.current.embedHero || blueprintMorphRef.current?.isActive() || viewDimensionRef.current === '2d')) return;
     if (userTriggered) {
-      directorLockedRef.current = false;
+      setDirectorCameraLock(false);
       camAnimIsDirectorRef.current = false;
       yieldBreathingAndExit2D(true);
     }
@@ -2627,13 +2673,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       startCameraFlight(new THREE.Vector3(cx, span * 2.68, cz + 0.08), new THREE.Vector3(cx, 0, cz), 22, 1180);
     }
     bumpActivity(2400);
-  }, [cameraPreset, cameraTrigger, compiled, bumpActivity, startCameraFlight, yieldBreathingAndExit2D]);
+  }, [cameraPreset, cameraTrigger, compiled, bumpActivity, startCameraFlight, yieldBreathingAndExit2D, setDirectorCameraLock]);
 
   // 4b. 建筑样板间级一键电影机位平滑飞镜
   useEffect(() => {
     if (!cinemaCameraPreset || cinemaCameraTrigger <= 0 || cinemaCameraTrigger === lastCinemaTriggerRef.current) return;
     lastCinemaTriggerRef.current = cinemaCameraTrigger;
-    directorLockedRef.current = false;
+    setDirectorCameraLock(false);
     camAnimIsDirectorRef.current = false;
     yieldBreathingAndExit2D(true);
     const c = containerRef.current;
@@ -2645,12 +2691,12 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     }
     startCameraFlight(pose.pos, pose.target, pose.fov, pose.durationMs);
     bumpActivity(2400);
-  }, [cinemaCameraPreset, cinemaCameraTrigger, compiled, bumpActivity, startCameraFlight, yieldBreathingAndExit2D]);
+  }, [cinemaCameraPreset, cinemaCameraTrigger, compiled, bumpActivity, startCameraFlight, yieldBreathingAndExit2D, setDirectorCameraLock]);
 
   // 5. 平滑聚焦（球坐标弧线飞镜）
   useEffect(() => {
     if (!focusPointMm || !cameraRef.current) return;
-    directorLockedRef.current = false;
+    setDirectorCameraLock(false);
     camAnimIsDirectorRef.current = false;
     yieldBreathingAndExit2D(true);
     if (stateRef.current.embedHero) {
@@ -2660,7 +2706,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const focusPose = computeDeviceFocusPose(focusPointMm);
     startCameraFlight(focusPose.pos, focusPose.target, focusPose.fov, focusPose.durationMs);
     bumpActivity(2600);
-  }, [focusPointMm, bumpActivity, startCameraFlight, yieldBreathingAndExit2D]);
+  }, [focusPointMm, bumpActivity, startCameraFlight, yieldBreathingAndExit2D, setDirectorCameraLock]);
 
   // 5b. 同步外部控制面板/首页快捷按钮触发的单设备状态变化 → 同步爆发 3D 点击脉冲反馈
   useEffect(() => {

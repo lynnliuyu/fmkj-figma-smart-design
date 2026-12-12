@@ -9,6 +9,7 @@ import type {
   WeatherType,
 } from '../core/types';
 import type { EeveeEmbedMode } from '../eevee/protocol';
+import type { VehiclePhysicalDoorwayStatus } from '../core/sceneCompiler';
 import type { EeveeDeviceCommand } from '../smart/eeveeBridge';
 import type { SmartHomeState } from '../smart/smartHomeTypes';
 
@@ -98,7 +99,34 @@ export interface CarScriptTriggerResult {
   ok: boolean;
   scriptId: CarScriptId;
   commands: EeveeDeviceCommand[];
+  /** 当脚本需先等待物理门板完全闭合后再续发指令（如闭门后座舱预温）时为 true */
+  pending?: boolean;
   reason?: string;
+}
+
+export interface OrbitControlsLockTarget {
+  enabled: boolean;
+  enableRotate: boolean;
+  enableZoom: boolean;
+  enablePan: boolean;
+}
+
+export interface SavedOrbitControlsInteractionState {
+  enabled: boolean;
+  enableRotate: boolean;
+  enableZoom: boolean;
+  enablePan: boolean;
+}
+
+export interface PendingCabinPrecondition {
+  vehicleItemId: string;
+  command: Extract<EeveeDeviceCommand, { type: 'vehicle.precondition' }>;
+}
+
+export interface SerializedCabinScriptPlan {
+  result: CarScriptTriggerResult;
+  immediateCommands: EeveeDeviceCommand[];
+  deferredPrecondition: PendingCabinPrecondition | null;
 }
 
 const VALID_THEMES = new Set<string>(['night', 'mist', 'sunny', 'sunset']);
@@ -207,6 +235,40 @@ export function normalizeDirectorCameraPose(
     fov,
     durationMs: rawDurationSec === 0 ? 0 : Math.round(rawDurationSec * 1000),
   };
+}
+
+/**
+ * 导演锁镜期禁用 OrbitControls 交互（enabled + rotate/zoom/pan 全关闭），
+ * 防止 Three.js DOM 滚轮/拖拽监听在锁镜期间直接改写相机坐标；
+ * 释放锁镜时精确恢复锁前交互状态。
+ */
+export function applyOrbitControlsDirectorLock(
+  controls: OrbitControlsLockTarget,
+  locked: boolean,
+  saved: SavedOrbitControlsInteractionState | null
+): SavedOrbitControlsInteractionState | null {
+  if (locked) {
+    const snapshot = saved ?? {
+      enabled: controls.enabled,
+      enableRotate: controls.enableRotate,
+      enableZoom: controls.enableZoom,
+      enablePan: controls.enablePan,
+    };
+    controls.enabled = false;
+    controls.enableRotate = false;
+    controls.enableZoom = false;
+    controls.enablePan = false;
+    return snapshot;
+  }
+  if (saved) {
+    controls.enabled = saved.enabled;
+    controls.enableRotate = saved.enableRotate;
+    controls.enableZoom = saved.enableZoom;
+    controls.enablePan = saved.enablePan;
+  } else {
+    controls.enabled = true;
+  }
+  return null;
 }
 
 /** 校验并过滤 setStudioOptions 入参 */
@@ -533,4 +595,118 @@ export function buildCarScriptCommands(
     commands: [],
     reason: `不支持的车家脚本标识：${String(scriptId)}`,
   };
+}
+
+/** 校验目标车辆所在车库的所有车库门是否逻辑与物理开度均已严格闭合至 <= 0.05%（与 #430 安全门禁口径一致） */
+export function areGarageDoorsClosedForVehicle(
+  state: SmartHomeState,
+  vehicleId: string,
+  physicalDoorOpenPct: ReadonlyMap<string, number>
+): boolean {
+  const targetVehicle = state.vehicles.find(
+    (v) => v.id === vehicleId || v.itemId === vehicleId
+  );
+  if (!targetVehicle) return true;
+  const roomDoors = state.garageDoors.filter((gd) => gd.roomId === targetVehicle.roomId);
+  const doorsToCheck = roomDoors.length > 0 ? roomDoors : state.garageDoors;
+  for (const gd of doorsToCheck) {
+    const logicalPct = Math.max(0, Math.min(100, gd.openPercent));
+    const physicalPct = Math.max(0, Math.min(100, physicalDoorOpenPct.get(gd.openingId) ?? 0));
+    if (Math.max(logicalPct, physicalPct) > 0.05) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * 序列化编排 `cabin` 座舱预温脚本：
+ * 若车库门逻辑或 3D 物理开度 > 0.05%，仅先下发关门命令并挂起 `vehicle.precondition`，
+ * 等待 3D 物理门板真实闭合到 0% 后再通过引擎侧 #430 安全门禁自动续发预温，严禁并发撞门禁或绕过门禁。
+ */
+export function planSerializedCabinScript(
+  state: SmartHomeState,
+  physicalDoorOpenPct: ReadonlyMap<string, number>
+): SerializedCabinScriptPlan {
+  const primaryVehicle = state.vehicles[0];
+  if (!primaryVehicle) {
+    return {
+      result: {
+        ok: false,
+        scriptId: 'cabin',
+        commands: [],
+        reason: '当前户型未配置车库车辆',
+      },
+      immediateCommands: [],
+      deferredPrecondition: null,
+    };
+  }
+
+  const roomDoors = state.garageDoors.filter((gd) => gd.roomId === primaryVehicle.roomId);
+  const doorsToCheck = roomDoors.length > 0 ? roomDoors : state.garageDoors;
+  const closeCommands: EeveeDeviceCommand[] = [];
+  let hasPhysicalDoorOpen = false;
+
+  for (const gd of doorsToCheck) {
+    const physicalPct = Math.max(0, Math.min(100, physicalDoorOpenPct.get(gd.openingId) ?? 0));
+    if (physicalPct > 0.05) {
+      hasPhysicalDoorOpen = true;
+    }
+    if (gd.openPercent > 0.05 || physicalPct > 0.05) {
+      closeCommands.push({ type: 'garage_door', id: gd.id, openPercent: 0 });
+    }
+  }
+
+  const preconditionCmd: Extract<EeveeDeviceCommand, { type: 'vehicle.precondition' }> = {
+    type: 'vehicle.precondition',
+    id: primaryVehicle.id,
+    mode: 'heating',
+    targetTempC: 24,
+  };
+  const plannedCommands: EeveeDeviceCommand[] = [...closeCommands, preconditionCmd];
+
+  return {
+    result: {
+      ok: true,
+      scriptId: 'cabin',
+      commands: plannedCommands,
+      pending: hasPhysicalDoorOpen,
+    },
+    immediateCommands: closeCommands,
+    deferredPrecondition: {
+      vehicleItemId: primaryVehicle.itemId,
+      command: preconditionCmd,
+    },
+  };
+}
+
+/** 判断后续命令是否与待执行的闭门预温序列冲突，若冲突则取消待续发预温 */
+export function shouldCancelPendingCabinPrecondition(
+  cmd: EeveeDeviceCommand,
+  pending: PendingCabinPrecondition
+): boolean {
+  if (cmd.type === 'scene') return true;
+  if (cmd.type === 'garage_door') return cmd.openPercent > 0.05;
+  if (cmd.type === 'vehicle.arrive' || cmd.type === 'vehicle.depart') return true;
+  if (cmd.type === 'vehicle.precondition') {
+    return cmd.id === pending.command.id || cmd.id === pending.vehicleItemId;
+  }
+  return false;
+}
+
+/**
+ * 过滤「车辆已在库内停稳（parked_home）时直接触发 arrival」的跨帧过时状态上报：
+ * 在 3D 视口把车辆复位至库外车道（!settledHome && driveProgress >= 0.15）之前，
+ * 忽略旧帧继续上报的 settledHome: true，避免将刚下发的 arriving 瞬时覆写回 parked_home 并自动关门。
+ */
+export function filterStaleArrivalDoorwayStatus(
+  awaitingArrivalLeaveHome: Set<string>,
+  st: VehiclePhysicalDoorwayStatus
+): boolean {
+  if (!awaitingArrivalLeaveHome.has(st.itemId)) return true;
+  if (!st.settledHome && st.driveProgress >= 0.15) {
+    awaitingArrivalLeaveHome.delete(st.itemId);
+    return true;
+  }
+  return false;
 }
