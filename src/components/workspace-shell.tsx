@@ -430,13 +430,13 @@ function WorkspaceShellInner({
           </div>
         ) : null}
 
-        {/* OpenUI 浮起圆角主画布卡片（全屏沉浸模式时自动零边距铺满视口） */}
+        {/* OpenUI 浮起圆角主画布卡片（Web / macOS 顶栏内嵌卡片；Windows 下顶栏提升为贴顶 40px 一体外框槽通栏，下方主卡片四角完整） */}
         <div
-          data-slot="workspace-card"
+          data-slot="workspace-stage"
           data-immersive={immersiveFullscreen ? 'true' : 'false'}
-          className="openui-main-card relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+          className="openui-workspace-stage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         >
-          {/* 卡片内嵌柔和顶栏（全屏沉浸态自动隐藏） */}
+          {/* 顶栏（全屏沉浸态自动隐藏） */}
           {!immersiveFullscreen ? (
             <header
               role="banner"
@@ -621,125 +621,134 @@ function WorkspaceShellInner({
             </header>
           ) : null}
 
-          {/* 主内容区 + 可拖拽分屏分隔条 + AI 副驾工作区 */}
+          {/* 主画布圆角卡片（Web / macOS 与外层共享卡片容器；Windows 桌面端独立在 40px 顶栏下方保留完整四周圆角） */}
           <div
-            ref={splitContainerRef}
-            data-slot="workspace-split"
-            className="relative flex min-h-0 flex-1 overflow-hidden"
+            data-slot="workspace-card"
+            data-immersive={immersiveFullscreen ? 'true' : 'false'}
+            className="openui-main-card relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
           >
-            <main
-              id="astryx-app-shell-main"
-              data-slot="workspace-body"
-              className={cn(
-                'min-h-0 min-w-0 flex-1 bg-background',
-                immersiveFullscreen ? 'h-dvh overflow-hidden' : 'overflow-x-hidden overflow-y-auto',
-              )}
+            {/* 主内容区 + 可拖拽分屏分隔条 + AI 副驾工作区 */}
+            <div
+              ref={splitContainerRef}
+              data-slot="workspace-split"
+              className="relative flex min-h-0 flex-1 overflow-hidden"
             >
-              <div
-                data-slot="workspace-page"
+              <main
+                id="astryx-app-shell-main"
+                data-slot="workspace-body"
                 className={cn(
-                  'flex min-w-0 flex-col',
+                  'min-h-0 min-w-0 flex-1 bg-background',
                   immersiveFullscreen
-                    ? 'h-full w-full overflow-hidden p-0'
-                    : 'mx-auto min-h-full w-full max-w-[1360px] gap-6 px-6 py-6 md:px-8 md:py-7',
+                    ? 'h-dvh overflow-hidden'
+                    : 'overflow-x-hidden overflow-y-auto',
                 )}
               >
-                {children}
-              </div>
-            </main>
+                <div
+                  data-slot="workspace-page"
+                  className={cn(
+                    'flex min-w-0 flex-col',
+                    immersiveFullscreen
+                      ? 'h-full w-full overflow-hidden p-0'
+                      : 'mx-auto min-h-full w-full max-w-[1360px] gap-6 px-6 py-6 md:px-8 md:py-7',
+                  )}
+                >
+                  {children}
+                </div>
+              </main>
 
-            {/* 中窄屏（< lg，如 768×1024）展开 AI 抽屉时的半透明遮罩 */}
-            {aiOpenedOnce && aiToggleVisible && aiOpen ? (
-              <button
-                type="button"
-                aria-label="关闭 AI 副驾"
-                onClick={closeRightPanel}
-                className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[2px] lg:hidden"
-              />
-            ) : null}
+              {/* 中窄屏（< lg，如 768×1024）展开 AI 抽屉时的半透明遮罩 */}
+              {aiOpenedOnce && aiToggleVisible && aiOpen ? (
+                <button
+                  type="button"
+                  aria-label="关闭 AI 副驾"
+                  onClick={closeRightPanel}
+                  className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[2px] lg:hidden"
+                />
+              ) : null}
 
-            {/* 桌面宽屏（lg+）可拖拽分屏分隔条 */}
-            {aiOpenedOnce && aiToggleVisible && aiOpen ? (
-              <div
-                ref={resizerRef}
-                role="separator"
-                aria-orientation="vertical"
-                aria-label="拖动调整 AI 副驾宽度"
-                aria-valuemin={AI_PANE_MIN_WIDTH}
-                aria-valuemax={AI_PANE_MAX_WIDTH}
-                aria-valuenow={aiPaneWidth}
-                tabIndex={0}
-                data-slot="ai-split-resizer"
-                data-dragging="false"
-                title="左右拖动调整主画布与 AI 副驾比例"
-                onPointerDown={handleResizeStart}
-                onKeyDown={handleResizeKeyDown}
-                className="openui-resizer hidden lg:flex"
-              />
-            ) : null}
+              {/* 桌面宽屏（lg+）可拖拽分屏分隔条 */}
+              {aiOpenedOnce && aiToggleVisible && aiOpen ? (
+                <div
+                  ref={resizerRef}
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="拖动调整 AI 副驾宽度"
+                  aria-valuemin={AI_PANE_MIN_WIDTH}
+                  aria-valuemax={AI_PANE_MAX_WIDTH}
+                  aria-valuenow={aiPaneWidth}
+                  tabIndex={0}
+                  data-slot="ai-split-resizer"
+                  data-dragging="false"
+                  title="左右拖动调整主画布与 AI 副驾比例"
+                  onPointerDown={handleResizeStart}
+                  onKeyDown={handleResizeKeyDown}
+                  className="openui-resizer hidden lg:flex"
+                />
+              ) : null}
 
-            {/* 右侧停靠式 AI 副驾（桌面宽屏分屏持久化宽度；中窄屏退化为圆角抽屉无溢出） */}
-            {aiOpenedOnce && aiToggleVisible ? (
-              <aside
-                id={aiPanelId}
-                ref={aiPanelRef}
-                tabIndex={-1}
-                aria-label={localOnly ? '点位快捷操作' : 'AI 副驾'}
-                data-slot="ai-dock-panel"
-                hidden={!aiOpen}
-                inert={!aiOpen}
-                style={{ ['--ai-pane-width' as string]: `${aiPaneWidth}px` }}
-                className={cn(
-                  'flex shrink-0 flex-col outline-none',
-                  'fixed inset-y-2 right-2 z-40 w-[min(360px,calc(100vw-16px))] overflow-hidden rounded-[20px] border border-border shadow-xl',
-                  'lg:static lg:inset-auto lg:z-auto lg:h-full lg:w-[var(--ai-pane-width,400px)] lg:rounded-none lg:border-0 lg:shadow-none',
-                  !aiOpen && 'hidden',
-                )}
-              >
-                {aiSession ? (
-                  <AiSidebarDock
-                    {...aiSession}
-                    floating
-                    pageContext={pageContext}
-                    onClose={closeRightPanel}
-                  />
-                ) : (
-                  <>
-                    <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3.5">
-                      <span className="text-xs font-semibold text-foreground">点位快捷操作</span>
-                      <IconButton
-                        label="关闭快捷操作"
-                        icon={<X />}
-                        onClick={closeRightPanel}
-                        variant="ghost"
-                        size="sm"
-                      />
-                    </header>
-                    <section className="min-h-0 flex-1 overflow-auto p-3.5">
-                      <AiPageSuggestions
-                        pathname={pathname}
-                        signIn={false}
-                        localOnly
-                        onAction={(name) => {
-                          const pid = projectIdFromPath(pathname)
-                          const item = aiPageSuggestions(pathname).find(
-                            (entry) => entry.label === name,
-                          )
-                          if (
-                            pid &&
-                            item &&
-                            'action' in item &&
-                            dispatchAiPageAction(item.action, pid)
-                          ) {
-                            closeRightPanel()
-                          }
-                        }}
-                      />
-                    </section>
-                  </>
-                )}
-              </aside>
-            ) : null}
+              {/* 右侧停靠式 AI 副驾（桌面宽屏分屏持久化宽度；中窄屏退化为圆角抽屉无溢出） */}
+              {aiOpenedOnce && aiToggleVisible ? (
+                <aside
+                  id={aiPanelId}
+                  ref={aiPanelRef}
+                  tabIndex={-1}
+                  aria-label={localOnly ? '点位快捷操作' : 'AI 副驾'}
+                  data-slot="ai-dock-panel"
+                  hidden={!aiOpen}
+                  inert={!aiOpen}
+                  style={{ ['--ai-pane-width' as string]: `${aiPaneWidth}px` }}
+                  className={cn(
+                    'flex shrink-0 flex-col outline-none',
+                    'fixed inset-y-2 right-2 z-40 w-[min(360px,calc(100vw-16px))] overflow-hidden rounded-[20px] border border-border shadow-xl',
+                    'lg:static lg:inset-auto lg:z-auto lg:h-full lg:w-[var(--ai-pane-width,400px)] lg:rounded-none lg:border-0 lg:shadow-none',
+                    !aiOpen && 'hidden',
+                  )}
+                >
+                  {aiSession ? (
+                    <AiSidebarDock
+                      {...aiSession}
+                      floating
+                      pageContext={pageContext}
+                      onClose={closeRightPanel}
+                    />
+                  ) : (
+                    <>
+                      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3.5">
+                        <span className="text-xs font-semibold text-foreground">点位快捷操作</span>
+                        <IconButton
+                          label="关闭快捷操作"
+                          icon={<X />}
+                          onClick={closeRightPanel}
+                          variant="ghost"
+                          size="sm"
+                        />
+                      </header>
+                      <section className="min-h-0 flex-1 overflow-auto p-3.5">
+                        <AiPageSuggestions
+                          pathname={pathname}
+                          signIn={false}
+                          localOnly
+                          onAction={(name) => {
+                            const pid = projectIdFromPath(pathname)
+                            const item = aiPageSuggestions(pathname).find(
+                              (entry) => entry.label === name,
+                            )
+                            if (
+                              pid &&
+                              item &&
+                              'action' in item &&
+                              dispatchAiPageAction(item.action, pid)
+                            ) {
+                              closeRightPanel()
+                            }
+                          }}
+                        />
+                      </section>
+                    </>
+                  )}
+                </aside>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>

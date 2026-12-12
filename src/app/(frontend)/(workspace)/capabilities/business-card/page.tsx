@@ -1,5 +1,7 @@
 import type { Metadata } from 'next'
+import { ArrowLeft } from 'lucide-react'
 
+import { Button } from '@astryxdesign/core/Button'
 import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { appAuth } from '@/lib/app-auth'
 import { pageTitle } from '@/lib/brand'
@@ -25,6 +27,14 @@ export default async function BusinessCardPage() {
   if (company.disabledPlugins.includes('business-card')) {
     return (
       <section className={WORKBENCH_PAGE_CLASS}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-ml-2 w-fit text-muted-foreground"
+          href="/capabilities/tools"
+          icon={<ArrowLeft />}
+          label="返回实用小工具"
+        />
         <h1 className="font-heading text-xl font-semibold">名片</h1>
         <p className="text-sm text-muted-foreground">
           「名片」能力已在「设置 → 能力开关」里关闭。重新启用后即可导出名片。

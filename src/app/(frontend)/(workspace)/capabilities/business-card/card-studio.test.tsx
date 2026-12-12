@@ -81,6 +81,11 @@ describe('CardStudio (/capabilities/business-card · #469)', () => {
     const studio = host.querySelector('[data-card-studio]')!
     expect(studio).not.toBeNull()
 
+    // #509：名片已归口至「实用小工具」，提供清晰的返回链接
+    const backLink = studio.querySelector<HTMLAnchorElement>('a[href="/capabilities/tools"]')
+    expect(backLink).not.toBeNull()
+    expect(backLink?.textContent).toContain('返回实用小工具')
+
     const tabs = [...studio.querySelectorAll('[role="tab"]')]
     expect(tabs).toHaveLength(3)
     expect(tabs.map((t) => t.getAttribute('aria-controls'))).toEqual([

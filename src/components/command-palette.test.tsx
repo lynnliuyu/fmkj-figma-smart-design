@@ -206,4 +206,26 @@ describe('CommandPalette (⌘K)', () => {
       detailDrawer.remove()
     }
   })
+
+  it('工作区命令同步展示 HomeAssistant 与实用小工具，并保留名片直达（#509）', async () => {
+    await act(async () => {
+      root.render(
+        <WorkspaceChromeProvider>
+          <Harness initialOpen />
+        </WorkspaceChromeProvider>,
+      )
+    })
+
+    const items = Array.from(document.body.querySelectorAll<HTMLElement>('[cmdk-item]'))
+    const labels = items.map((el) => el.textContent?.trim() ?? '')
+    expect(labels).toContain('HomeAssistant')
+    expect(labels).toContain('实用小工具')
+    expect(labels).toContain('名片')
+    expect(labels).not.toContain('全部工具')
+    expect(labels).not.toContain('智能家居')
+
+    const haItem = items.find((el) => el.textContent?.trim() === 'HomeAssistant')!
+    await act(async () => haItem.click())
+    expect(pushMock).toHaveBeenCalledWith('/smart-home')
+  })
 })

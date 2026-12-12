@@ -13,7 +13,7 @@ import { getPluginFlags } from '@/plugins/state'
 import { redirectToLogin } from '@/lib/login-redirect'
 import { filterFeaturedTools, TOOL_CARD_META } from './page-data'
 
-export const metadata = { title: pageTitle('工具') }
+export const metadata = { title: pageTitle('实用小工具') }
 
 export default async function PluginToolsPage() {
   const user = await appAuth.getCurrentUser()
@@ -32,7 +32,7 @@ export default async function PluginToolsPage() {
         icon={<ArrowLeft />}
         label="返回能力中心"
       />
-      <PageHeader title="工具" />
+      <PageHeader title="实用小工具" />
       <div className="grid gap-4 sm:grid-cols-2">
         {tools.map((tool) => {
           const meta = TOOL_CARD_META[tool.id as keyof typeof TOOL_CARD_META]

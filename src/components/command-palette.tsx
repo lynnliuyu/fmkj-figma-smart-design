@@ -179,13 +179,13 @@ export function CommandPalette({
               ) : null}
               {enabledPlugins.has('ha-mcp') ? (
                 <CommandItem
-                  value="智能家居 /smart-home ha"
+                  value="HomeAssistant 智能家居 /smart-home ha"
                   onSelect={() => navigateTo('/smart-home')}
                   className={ITEM_CLASS}
                 >
                   <span className="flex items-center gap-2.5">
                     <Home className="size-4 text-muted-foreground" />
-                    <span>智能家居</span>
+                    <span>HomeAssistant</span>
                   </span>
                 </CommandItem>
               ) : null}
@@ -202,13 +202,13 @@ export function CommandPalette({
                 </CommandItem>
               ) : null}
               <CommandItem
-                value="全部工具 /capabilities/tools"
+                value="实用小工具 全部工具 /capabilities/tools"
                 onSelect={() => navigateTo('/capabilities/tools')}
                 className={ITEM_CLASS}
               >
                 <span className="flex items-center gap-2.5">
                   <Wrench className="size-4 text-muted-foreground" />
-                  <span>全部工具</span>
+                  <span>实用小工具</span>
                 </span>
               </CommandItem>
               <CommandItem

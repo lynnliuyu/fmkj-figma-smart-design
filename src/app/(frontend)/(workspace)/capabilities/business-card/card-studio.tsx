@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import dynamic from 'next/dynamic'
-import { ChevronDown, Download, ImagePlus, RotateCcw, Upload } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Download, ImagePlus, RotateCcw, Upload } from 'lucide-react'
 import { Button } from '@astryxdesign/core/Button'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
@@ -266,6 +266,14 @@ export function CardStudio({
 
   return (
     <section data-card-studio="" className={cn(WORKBENCH_PAGE_CLASS, 'min-w-0 pb-10')}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-ml-2 w-fit text-muted-foreground"
+        href="/capabilities/tools"
+        icon={<ArrowLeft />}
+        label="返回实用小工具"
+      />
       <PageHeader
         title="名片"
         description={`${layout.name} · ${tone.name} · ${CARD_MM.w}×${CARD_MM.h}mm`}
