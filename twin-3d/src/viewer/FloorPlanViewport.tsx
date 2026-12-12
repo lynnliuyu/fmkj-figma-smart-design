@@ -38,6 +38,15 @@ import {
   type SavedOrbitControlsInteractionState,
 } from './reelDirector';
 import {
+  CLIENT_MORPH_WARMUP_MAX_MS,
+  MORPH_SHADOW_THROTTLE_MS,
+  computeTailGlbRevealBudget,
+  resolveTailGlbSwapAction,
+  shouldAllowScenePrecompile,
+  shouldWarmupBeforeClientMorph,
+  summarizeMorphFrameDeltas,
+} from './client3dBootPolicy';
+import {
   createAdaptiveDprState, createShadowBakeThrottle, evaluateShadowBakeThrottle, resolveRenderQuality,
   shouldEnableSettledBatch, stepAdaptiveDpr, type AdaptiveDprState, type ResolvedQualityConfig,
   type ShadowBakeThrottleState, type ViewportQualityProfile,
@@ -370,6 +379,12 @@ export interface FloorPlanViewportProps {
   ) => void;
   /** 展厅模式下将未拦截的页面滚轮事件回传宿主实现无缝滚动 */
   onHeroWheel?: (deltaY: number) => void;
+  /** 客户端嵌入式待命态：不编译示范屋、不加载示范贴图与 GLB，静待宿主下发真实项目载荷 */
+  standby?: boolean;
+  /** 客户端收到真实项目后启用短预热窗口（GLB 就绪或 <=900ms 超时 + 单次 precompile 后再淡出遮罩播 2D→3D 动画） */
+  warmupBeforeMorph?: boolean;
+  /** 通知外层控制黑曜石入场幕布显隐（true=待命/预热中，false=预热完成平滑淡出） */
+  onIntroCurtainChange?: (visible: boolean) => void;
   /** 上报车库门 3D 门板当前真实物理开度（0..100），供引擎侧座舱预温安全门禁实时校验 */
   onGarageDoorPhysicalOpenChange?: (openingId: string, openPercent: number) => void;
   /** 上报车辆实时 3D 门洞净空体积占用与到位状态，供引擎侧防早闭与防早报 parked_home */
@@ -425,7 +440,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   onSelectSmartDevice, onSelectRoom, viewDimension = '3d', onViewDimensionChange,
   morphTrigger = 0, morphDurationSec, autoPlayMorph = true, onRegisterExportPng,
   onRegisterCaptureSnapshot, embedHero = false, heroProgress = null, heroProgressRef,
-  onRegisterHeroWake, onRegisterDirectorCamera, onHeroWheel, onGarageDoorPhysicalOpenChange, onVehicleDoorwayStatusesChange,
+  onRegisterHeroWake, onRegisterDirectorCamera, onHeroWheel,
+  standby = false, warmupBeforeMorph = false, onIntroCurtainChange,
+  onGarageDoorPhysicalOpenChange, onVehicleDoorwayStatusesChange,
 }) => {
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
 
@@ -480,6 +497,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const pauseRafRef = useRef<(() => void) | null>(null);
   const onLoadingProgressRef = useRef(onLoadingProgress);
   onLoadingProgressRef.current = onLoadingProgress;
+  const onIntroCurtainChangeRef = useRef(onIntroCurtainChange);
+  onIntroCurtainChangeRef.current = onIntroCurtainChange;
   const onGarageDoorPhysicalOpenRef = useRef(onGarageDoorPhysicalOpenChange);
   onGarageDoorPhysicalOpenRef.current = onGarageDoorPhysicalOpenChange;
   const onVehicleDoorwayStatusesRef = useRef(onVehicleDoorwayStatusesChange);
@@ -488,6 +507,23 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const glbFadeInsRef = useRef<
     Array<{ group: THREE.Group; startMs: number; durationMs: number }>
   >([]);
+  const tailGlbRevealQueueRef = useRef<
+    Array<{ itemId: string; glbGroup: THREE.Group; fromCache: boolean }>
+  >([]);
+  const tailGlbDeferredCountRef = useRef<number>(0);
+  const morphWarmupActiveRef = useRef<boolean>(false);
+  const morphWarmupTimerRef = useRef<number>(0);
+  const deferredPrecompileAfterMorphRef = useRef<boolean>(false);
+  const deferredPrecompileTimerRef = useRef<number>(0);
+  const hasTailGlbSwappedAfterPrecompileRef = useRef<boolean>(false);
+  const standbyEnvWarmupTimerRef = useRef<number>(0);
+  const sceneBuildCountRef = useRef<number>(0);
+  const builtPlanIdsRef = useRef<string[]>([]);
+  const precompileCountRef = useRef<number>(0);
+  const precompileCountDuringMorphRef = useRef<number>(0);
+  const morphFrameDeltasRef = useRef<number[]>([]);
+  const wasMorphActiveRef = useRef<boolean>(false);
+  const lastMorphFrameNowRef = useRef<number>(0);
   const breathingPermYieldedRef = useRef<boolean>(false);
   const breathingActiveRef = useRef<boolean>(false);
   const breathingBasePosRef = useRef<THREE.Vector3 | null>(null);
@@ -591,7 +627,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     compiled, smartState, theme, weather, solarHour: effectiveSolarHour, translucentMode, wallMode,
     showEdges, showAnnotations, mepHighlight, showWifiCoverage, layers, selectedItemId,
     selectedSmartDevice, focusPointMm, onSelectItem, onSelectSmartDevice, onSelectRoom,
-    onViewDimensionChange, embedHero, heroProgress,
+    onViewDimensionChange, embedHero, heroProgress, standby, warmupBeforeMorph,
   };
   const stateRef = useRef(latestState);
   stateRef.current = latestState;
@@ -605,11 +641,29 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     return true;
   }, []);
 
-  const precompileCurrentScene = useCallback(() => {
+  const precompileCurrentScene = useCallback((options?: { force?: boolean }) => {
     if (!rendererRef.current || !sceneRef.current || !cameraRef.current) return;
+    const morphActive = Boolean(blueprintMorphRef.current?.isActive());
+    const decision = shouldAllowScenePrecompile({
+      morphActive,
+      warmingUp: morphWarmupActiveRef.current,
+      force: options?.force,
+    });
+    if (!decision.allowNow) {
+      if (decision.deferUntilAfterMorph) {
+        deferredPrecompileAfterMorphRef.current = true;
+      }
+      return;
+    }
     const t0 = performance.now();
     try { rendererRef.current.compile(sceneRef.current, cameraRef.current); } catch { /* headless */ }
     precompileMsRef.current = Number((performance.now() - t0).toFixed(1));
+    precompileCountRef.current += 1;
+    if (morphActive) {
+      precompileCountDuringMorphRef.current += 1;
+    }
+    hasTailGlbSwappedAfterPrecompileRef.current = false;
+    deferredPrecompileAfterMorphRef.current = false;
   }, []);
 
   const yieldBreathingAndExit2D = useCallback((exitMorphInStandalone = true) => {
@@ -709,7 +763,16 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const ensureEnvironmentReady = () => {
       if (ensureStudioEnvReady()) markNeedsRender();
     };
-    if (!stateRef.current.embedHero) ensureEnvironmentReady();
+    if (!stateRef.current.embedHero) {
+      if (stateRef.current.standby) {
+        standbyEnvWarmupTimerRef.current = window.setTimeout(() => {
+          standbyEnvWarmupTimerRef.current = 0;
+          if (!disposed) ensureEnvironmentReady();
+        }, 16);
+      } else {
+        ensureEnvironmentReady();
+      }
+    }
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -1336,6 +1399,17 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         renderer.shadowMap.type === THREE.PCFSoftShadowMap ? 'PCFSoftShadowMap' : 'PCFShadowMap',
       isSoftwareRenderer: isSoftwareRendererRef.current,
       precompileMs: precompileMsRef.current,
+      precompileCount: precompileCountRef.current,
+      precompileCountDuringMorph: precompileCountDuringMorphRef.current,
+      standby: stateRef.current.standby,
+      warmingUp: morphWarmupActiveRef.current,
+      sceneBuildCount: sceneBuildCountRef.current,
+      builtPlanIds: [...builtPlanIdsRef.current],
+      tailGlbDeferredCount: tailGlbDeferredCountRef.current,
+      tailGlbQueueLength: tailGlbRevealQueueRef.current.length,
+      morphActive: Boolean(blueprintMorphRef.current?.isActive()),
+      morphProgress: Number((blueprintMorphRef.current?.getStatus().progress ?? 1).toFixed(3)),
+      morphFrameStats: summarizeMorphFrameDeltas(morphFrameDeltasRef.current),
       canvasWidth: renderer.domElement.width,
       canvasHeight: renderer.domElement.height,
       renderedFrames,
@@ -1442,6 +1516,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       (window as unknown as Record<string, unknown>).__TWIN3D_PERF__ = perfProbe;
     }
 
+    let skippedForStandbyOrWarmup = false;
+
     const animate = () => {
       if (disposed || document.hidden || isPausedByViewport()) {
         rafId = 0;
@@ -1453,6 +1529,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const now = performance.now();
       const q = qualityCfgRef.current;
       const curState = stateRef.current;
+      if (curState.standby || morphWarmupActiveRef.current) {
+        skippedForStandbyOrWarmup = true;
+        return;
+      }
+      if (skippedForStandbyOrWarmup) {
+        prevRenderMs = now;
+        skippedForStandbyOrWarmup = false;
+      }
       const morph = blueprintMorphRef.current;
       const liveHeroProgress = heroExternalProgressRef.current?.current ?? curState.heroProgress;
       const isHeroScrub = curState.embedHero && liveHeroProgress !== null;
@@ -1510,7 +1594,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         ensureDeferredReadyRef.current();
       }
 
-      const hasGlbFadeIn = glbFadeInsRef.current.length > 0;
+      const hasGlbFadeIn = glbFadeInsRef.current.length > 0 || tailGlbRevealQueueRef.current.length > 0;
       const canBreathNight =
         curState.theme === 'night' &&
         !directorLockedRef.current &&
@@ -1761,6 +1845,77 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         materialsRef.current?.setTranslucentBlend?.(transNext);
       }
 
+      // 采样 2D→3D 入场动画帧间隔，并在动画结束时补烘终帧精影与延后编译尾包 Shader
+      if (isMorphRunning) {
+        if (!wasMorphActiveRef.current) {
+          wasMorphActiveRef.current = true;
+          morphFrameDeltasRef.current = [];
+          lastMorphFrameNowRef.current = now;
+        } else if (lastMorphFrameNowRef.current > 0) {
+          if (morphFrameDeltasRef.current.length < 300) {
+            morphFrameDeltasRef.current.push(Number((now - lastMorphFrameNowRef.current).toFixed(2)));
+          }
+          lastMorphFrameNowRef.current = now;
+        }
+      } else if (wasMorphActiveRef.current) {
+        wasMorphActiveRef.current = false;
+        lastMorphFrameNowRef.current = 0;
+        shadowsDirtyRef.current = true;
+        if (
+          deferredPrecompileAfterMorphRef.current &&
+          hasTailGlbSwappedAfterPrecompileRef.current &&
+          tailGlbRevealQueueRef.current.length === 0 &&
+          !deferredPrecompileTimerRef.current
+        ) {
+          deferredPrecompileTimerRef.current = window.setTimeout(() => {
+            deferredPrecompileTimerRef.current = 0;
+            if (!disposed && !blueprintMorphRef.current?.isActive() && hasTailGlbSwappedAfterPrecompileRef.current) {
+              precompileCurrentScene();
+            }
+          }, 180);
+        }
+      }
+
+      // 尾包 GLB 按帧限流显影（动画中每帧最多 1 个、动画后每帧最多 2 个），避免多模型同帧上传卡顿
+      const tailQueue = tailGlbRevealQueueRef.current;
+      if (tailQueue.length > 0) {
+        const revealBudget = computeTailGlbRevealBudget(isMorphRunning);
+        const count = Math.min(revealBudget, tailQueue.length);
+        for (let i = 0; i < count; i++) {
+          const item = tailQueue.shift()!;
+          item.glbGroup.visible = true;
+          if (!isMorphRunning && !item.fromCache) {
+            item.glbGroup.scale.set(0.94, 0.88, 0.94);
+            glbFadeInsRef.current.push({
+              group: item.glbGroup,
+              startMs: now,
+              durationMs: 260,
+            });
+          } else {
+            item.glbGroup.scale.set(1, 1, 1);
+          }
+          if (curState.selectedItemId === item.itemId) {
+            setGlbSwapSeq((v) => v + 1);
+          }
+        }
+        needsRenderRef.current = true;
+        if (tailQueue.length === 0 && !isMorphRunning) {
+          shadowsDirtyRef.current = true;
+          if (
+            deferredPrecompileAfterMorphRef.current &&
+            hasTailGlbSwappedAfterPrecompileRef.current &&
+            !deferredPrecompileTimerRef.current
+          ) {
+            deferredPrecompileTimerRef.current = window.setTimeout(() => {
+              deferredPrecompileTimerRef.current = 0;
+              if (!disposed && !blueprintMorphRef.current?.isActive() && hasTailGlbSwappedAfterPrecompileRef.current) {
+                precompileCurrentScene();
+              }
+            }, 180);
+          }
+        }
+      }
+
       // 更新外部精模平滑淡入生长（260ms 缓动，缓存命中时跳过零等待；原地压缩零每帧数组分配）
       const fadeList = glbFadeInsRef.current;
       if (fadeList.length > 0) {
@@ -1792,7 +1947,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           showEdges: curState.showEdges,
           translucentMoving,
           activePulseCount: interactionFx.getActivePulseCount(),
-          glbFadeInCount: glbFadeInsRef.current.length,
+          glbFadeInCount: glbFadeInsRef.current.length + tailGlbRevealQueueRef.current.length,
           wallMode: curState.wallMode,
         });
         built.setSettledBatchEnabled?.(fullySettled);
@@ -1970,13 +2125,15 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
 
       const isContinuousChange = heroMorphChanged || solarMoving || morphActiveNow;
+      const morphProgressNow = morph?.getStatus().progress ?? 1;
       const bakeDecision = evaluateShadowBakeThrottle(shadowThrottleRef.current, {
         nowMs: now,
         shadowsDirty: shadowsDirtyRef.current,
         isContinuousChange,
-        skipInPure2D: curPForShadow < 0.18 && isHeroScrub,
+        skipInPure2D: (curPForShadow < 0.18 && isHeroScrub) || (morphActiveNow && morphProgressNow < 0.12),
+        minIntervalMs: morphActiveNow ? MORPH_SHADOW_THROTTLE_MS : undefined,
         minFramesBetweenContinuousBakes:
-          isSoftwareRendererRef.current || ewmaRenderMs > 16 ? 3 : 1,
+          isSoftwareRendererRef.current || ewmaRenderMs > 16 ? 3 : morphActiveNow ? 2 : 1,
       });
       let willBakeShadow = false;
       if (bakeDecision.shouldBake) {
@@ -2094,6 +2251,20 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         window.clearTimeout(deferredInitTimerRef.current);
         deferredInitTimerRef.current = 0;
       }
+      if (morphWarmupTimerRef.current) {
+        window.clearTimeout(morphWarmupTimerRef.current);
+        morphWarmupTimerRef.current = 0;
+      }
+      if (deferredPrecompileTimerRef.current) {
+        window.clearTimeout(deferredPrecompileTimerRef.current);
+        deferredPrecompileTimerRef.current = 0;
+      }
+      if (standbyEnvWarmupTimerRef.current) {
+        window.clearTimeout(standbyEnvWarmupTimerRef.current);
+        standbyEnvWarmupTimerRef.current = 0;
+      }
+      morphWarmupActiveRef.current = false;
+      tailGlbRevealQueueRef.current = [];
       ensureDeferredReadyRef.current = null;
       if (typeof window !== 'undefined') {
         delete (window as unknown as Record<string, unknown>).__EEVEE_PERF__;
@@ -2131,7 +2302,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       rendererRef.current = null;
       if (renderer.domElement.parentNode === container) container.removeChild(renderer.domElement);
     };
-  }, [bumpActivity, markNeedsRender, ensureStudioEnvReady]);
+  }, [bumpActivity, markNeedsRender, ensureStudioEnvReady, precompileCurrentScene]);
 
   // 动态响应外部视口可见性（首页滚离 3D 舞台时即时暂停 RAF，滚回毫秒恢复）
   useEffect(() => {
@@ -2293,7 +2464,29 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       window.clearTimeout(deferredInitTimerRef.current);
       deferredInitTimerRef.current = 0;
     }
+    if (morphWarmupTimerRef.current) {
+      window.clearTimeout(morphWarmupTimerRef.current);
+      morphWarmupTimerRef.current = 0;
+    }
+    if (deferredPrecompileTimerRef.current) {
+      window.clearTimeout(deferredPrecompileTimerRef.current);
+      deferredPrecompileTimerRef.current = 0;
+    }
+    morphWarmupActiveRef.current = false;
+    deferredPrecompileAfterMorphRef.current = false;
+    hasTailGlbSwappedAfterPrecompileRef.current = false;
+    tailGlbRevealQueueRef.current = [];
+    wasMorphActiveRef.current = false;
+    lastMorphFrameNowRef.current = 0;
     ensureDeferredReadyRef.current = null;
+
+    if (standby) {
+      onIntroCurtainChangeRef.current?.(true);
+      return;
+    }
+
+    sceneBuildCountRef.current += 1;
+    builtPlanIdsRef.current.push(compiled.spec.meta.id);
 
     disposeBuiltRef(scene, builtRef);
     disposeSubsystemRef(scene, smartEffectsRef);
@@ -2304,6 +2497,14 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     disposeSubsystemRef(scene, carHomeFxRef);
 
     const isHero = stateRef.current.embedHero;
+    const liveInitHeroP = heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress;
+    const isHeroScrubInit = isHero && liveInitHeroP !== null;
+    const useClientWarmup = shouldWarmupBeforeClientMorph({
+      warmupBeforeMorph: stateRef.current.warmupBeforeMorph,
+      standby: false,
+      isHeroScrub: isHeroScrubInit,
+      viewDimension: viewDimensionRef.current,
+    });
     const maxAnisotropy = Math.min(16, rendererRef.current?.capabilities.getMaxAnisotropy() ?? 16);
     const blueprintMorph = createBlueprintMorphController(compiled, {
       paperStyle: isHero ? 'apple' : 'warm',
@@ -2332,6 +2533,96 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     keyLight.shadow.camera.bottom = -halfFrustum;
     keyLight.shadow.camera.updateProjectionMatrix();
 
+    const planPose = blueprintMorph.getPlanCameraPose();
+    let heavySubsystemsReady = false;
+    let glbAlreadyDoneDuringInit = false;
+    let warmupFinished = false;
+
+    const finishWarmupAndLaunchMorph = () => {
+      if (warmupFinished || compiledGenRef.current !== myGen || !sceneRef.current) return;
+      warmupFinished = true;
+      if (morphWarmupTimerRef.current) {
+        window.clearTimeout(morphWarmupTimerRef.current);
+        morphWarmupTimerRef.current = 0;
+      }
+      morphWarmupActiveRef.current = false;
+      const curView = viewDimensionRef.current;
+      const shouldPlayMorph = curView === '3d' && autoPlayMorphRef.current;
+      if (curView === '2d' || shouldPlayMorph) {
+        camera.position.copy(planPose.pos);
+        controls.target.copy(planPose.target);
+        camera.fov = planPose.fov;
+        camAnimRef.current.active = false;
+        blueprintMorph.skip(builtRef.current, '2d');
+      } else {
+        setStandaloneIsoVectors(compiled, camera.position, controls.target);
+        camera.fov = 32;
+        blueprintMorph.skip(builtRef.current, '3d');
+      }
+      const allowRot = curView !== '2d';
+      if (!directorLockedRef.current) {
+        controls.enableRotate = allowRot;
+        controls.mouseButtons.LEFT = allowRot ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+      } else if (savedDirectorControlsStateRef.current) {
+        savedDirectorControlsStateRef.current.enableRotate = allowRot;
+      }
+      camera.updateProjectionMatrix();
+      if (!directorLockedRef.current) {
+        controls.update();
+      }
+      // 在揭开黑曜石幕布与启动动画前执行唯一一次全场景 Shader 预编译（覆盖建筑、GLB、扫描线与智能特效），
+      // 彻底消灭动画中途 smartFx/scanline 首次显影触发的 WebGL 懒编译掉帧
+      const tempRestores: Array<{ obj: THREE.Object3D; visible: boolean }> = [];
+      const markTemporarilyVisible = (rootObj: THREE.Object3D | null | undefined) => {
+        if (!rootObj) return;
+        rootObj.traverse((node) => {
+          if (!node.visible) {
+            tempRestores.push({ obj: node, visible: false });
+            node.visible = true;
+          }
+        });
+      };
+      markTemporarilyVisible(blueprintMorph.root);
+      markTemporarilyVisible(smartEffectsRef.current?.root);
+      markTemporarilyVisible(poweredResidenceFxRef.current?.root);
+      markTemporarilyVisible(carHomeFxRef.current?.root);
+      precompileCurrentScene({ force: true });
+      for (let i = tempRestores.length - 1; i >= 0; i -= 1) {
+        tempRestores[i].obj.visible = tempRestores[i].visible;
+      }
+      if (shouldPlayMorph) {
+        blueprintMorph.skip(builtRef.current, '2d');
+      }
+      if (rendererRef.current && sceneRef.current && cameraRef.current) {
+        try {
+          rendererRef.current.shadowMap.needsUpdate = true;
+          rendererRef.current.render(sceneRef.current, cameraRef.current);
+          shadowsDirtyRef.current = false;
+        } catch {
+          /* headless */
+        }
+      }
+      if (shouldPlayMorph) {
+        morphFrameDeltasRef.current = [];
+        lastMorphFrameNowRef.current = 0;
+        wasMorphActiveRef.current = false;
+        blueprintMorph.enter3D(stateRef.current.theme, {
+          durationSec: morphDurationRef.current,
+          holdPlanSec: 0.28,
+        });
+        markNeedsRender(Math.round((morphDurationRef.current ?? 1.95) * 1000) + 1200);
+      } else {
+        markShadowsDirty();
+        markNeedsRender(1200);
+      }
+      onIntroCurtainChangeRef.current?.(false);
+    };
+
+    if (useClientWarmup) {
+      morphWarmupActiveRef.current = true;
+      onIntroCurtainChangeRef.current?.(true);
+    }
+
     const initHeavySubsystems = () => {
       if (compiledGenRef.current !== myGen || !sceneRef.current) return;
       ensureDeferredReadyRef.current = null;
@@ -2342,11 +2633,39 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           skipCutGroup: isHero && stateRef.current.wallMode === 'full',
           onGlbProgress: (snap) => {
             if (compiledGenRef.current !== myGen) return;
-            if (snap.done) precompileCurrentScene();
+            if (snap.done) {
+              if (!heavySubsystemsReady) {
+                glbAlreadyDoneDuringInit = true;
+              } else if (morphWarmupActiveRef.current) {
+                finishWarmupAndLaunchMorph();
+              } else if (hasTailGlbSwappedAfterPrecompileRef.current) {
+                precompileCurrentScene();
+              }
+            }
             onLoadingProgressRef.current?.(snap);
           },
           onGlbAssetSwapped: ({ itemId, glbGroup, fromCache }) => {
             if (compiledGenRef.current !== myGen) return;
+            const action = resolveTailGlbSwapAction({
+              warmingUp: morphWarmupActiveRef.current,
+              morphActive: Boolean(blueprintMorphRef.current?.isActive()),
+            });
+            if (action === 'immediate_silent') {
+              glbGroup.visible = true;
+              glbGroup.scale.set(1, 1, 1);
+              if (stateRef.current.selectedItemId === itemId) {
+                setGlbSwapSeq((v) => v + 1);
+              }
+              return;
+            }
+            if (action === 'queue_throttled') {
+              glbGroup.visible = false;
+              tailGlbDeferredCountRef.current += 1;
+              hasTailGlbSwappedAfterPrecompileRef.current = true;
+              tailGlbRevealQueueRef.current.push({ itemId, glbGroup, fromCache });
+              return;
+            }
+            hasTailGlbSwappedAfterPrecompileRef.current = true;
             // 非缓存首次热替换时平滑缩放淡入（260ms），缓存命中二次打开零等待
             if (!fromCache) {
               glbGroup.scale.set(0.94, 0.88, 0.94);
@@ -2426,16 +2745,17 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         mountFx(carHomeFxRef, () => createCarHomeFxController(compiled, builtRef.current!), 0.88);
       }
       mountFx(weatherRef, () => createWeatherSystem(compiled), 0.72);
-      precompileCurrentScene();
-      markShadowsDirty();
-      // 若此时仍停留在 0% 纯 2D 图纸静止态，后台预热完成不额外重绘，确保 0% 静止严格 0 FPS
-      if (!isHero || smoothedHeroProgressRef.current >= 0.05) {
-        markNeedsRender(120);
+      heavySubsystemsReady = true;
+      if (!useClientWarmup) {
+        precompileCurrentScene();
+        markShadowsDirty();
+        // 若此时仍停留在 0% 纯 2D 图纸静止态，后台预热完成不额外重绘，确保 0% 静止严格 0 FPS
+        if (!isHero || smoothedHeroProgressRef.current >= 0.05) {
+          markNeedsRender(120);
+        }
       }
     };
 
-    const liveInitHeroP = heroExternalProgressRef.current?.current ?? stateRef.current.heroProgress;
-    const isHeroScrubInit = isHero && liveInitHeroP !== null;
     const deferAll3D = isHeroScrubInit && liveInitHeroP <= 0.05;
     if (deferAll3D) {
       const pendingExternalCount = compiled.resolvedItems.filter((it) =>
@@ -2460,7 +2780,18 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       initHeavySubsystems();
     }
 
-    const planPose = blueprintMorph.getPlanCameraPose();
+    if (useClientWarmup) {
+      if (glbAlreadyDoneDuringInit) {
+        morphWarmupTimerRef.current = window.setTimeout(finishWarmupAndLaunchMorph, 16);
+      } else {
+        morphWarmupTimerRef.current = window.setTimeout(
+          finishWarmupAndLaunchMorph,
+          CLIENT_MORPH_WARMUP_MAX_MS
+        );
+      }
+      return;
+    }
+
     if (isHeroScrubInit || viewDimensionRef.current === '2d' || autoPlayMorphRef.current) {
       camera.position.copy(planPose.pos);
       controls.target.copy(planPose.target);
@@ -2495,10 +2826,13 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     if (!isHeroScrubInit && !directorLockedRef.current) {
       controls.update();
     }
+    if (stateRef.current.warmupBeforeMorph) {
+      onIntroCurtainChangeRef.current?.(false);
+    }
 
     markShadowsDirty();
     markNeedsRender(isHero ? 250 : autoPlayMorphRef.current ? 3200 : 1800);
-  }, [compiled, markNeedsRender, markShadowsDirty, ensureStudioEnvReady, precompileCurrentScene]);
+  }, [compiled, standby, markNeedsRender, markShadowsDirty, ensureStudioEnvReady, precompileCurrentScene]);
 
   const refreshDarkMorphState = () => {
     darkMorphSmartStateRef.current = buildDarkMorphState(stateRef.current.smartState);
@@ -2528,11 +2862,29 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     }
 
     if (viewDimension === '2d') {
+      if (morphWarmupActiveRef.current) {
+        if (morphWarmupTimerRef.current) {
+          window.clearTimeout(morphWarmupTimerRef.current);
+          morphWarmupTimerRef.current = 0;
+        }
+        morphWarmupActiveRef.current = false;
+        const planPose = morph.getPlanCameraPose();
+        camera.position.copy(planPose.pos);
+        controls.target.copy(planPose.target);
+        camera.fov = planPose.fov;
+        camera.updateProjectionMatrix();
+        morph.skip(builtRef.current, '2d');
+        precompileCurrentScene({ force: true });
+        onIntroCurtainChangeRef.current?.(false);
+        markNeedsRender(600);
+        return;
+      }
       morph.exitTo2D(stateRef.current.theme, camera.position, controls.target, camera.fov, {
         durationSec: morphDurationRef.current,
       });
       bumpActivity(Math.round((morphDurationRef.current ?? 1.4) * 1000) + 600);
     } else {
+      if (morphWarmupActiveRef.current) return;
       if (!directorLockedRef.current) {
         controls.enableRotate = true;
         controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
@@ -2543,11 +2895,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       });
       bumpActivity(Math.round((morphDurationRef.current ?? 1.95) * 1000) + 900);
     }
-  }, [viewDimension, bumpActivity, ensureStudioEnvReady]);
+  }, [viewDimension, bumpActivity, ensureStudioEnvReady, markNeedsRender, precompileCurrentScene]);
 
   // 2b. 随时手动重播「2D 建筑平面图 → 3D 智控空间」完整演示动画
   useEffect(() => {
-    if (morphTrigger <= 0) return;
+    if (morphTrigger <= 0 || morphWarmupActiveRef.current) return;
     const morph = blueprintMorphRef.current;
     const controls = controlsRef.current;
     if (!morph) return;
