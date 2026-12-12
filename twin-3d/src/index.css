@@ -1762,3 +1762,61 @@ body,
   opacity: 0.48;
   cursor: not-allowed;
 }
+
+/* 客户端嵌入式 3D 黑曜石轻量待命与短预热幕布（零示范户型图闪现、仅 GPU opacity 丝滑淡出） */
+.client-3d-boot-curtain {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 54% 48%, #16161a 0%, #0b0b0e 52%, #050507 100%);
+  opacity: 1;
+  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
+}
+
+.client-3d-boot-curtain.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.client-3d-boot-curtain.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.client-3d-boot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(18, 18, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(12px);
+  color: rgba(245, 243, 239, 0.86);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.client-3d-boot-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f6d39c;
+  animation: clientBootPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes clientBootPulse {
+  0%,
+  100% {
+    opacity: 0.38;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}

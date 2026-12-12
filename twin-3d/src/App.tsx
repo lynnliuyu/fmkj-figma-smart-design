@@ -33,6 +33,10 @@ import type { AcMode, SecurityArmMode, SmartHomeState, SmartSceneId } from './sm
 const AssetFxLab = lazy(() => import('./viewer/AssetFxLab').then((m) => ({ default: m.AssetFxLab })));
 import { DeviceShowcaseModal } from './viewer/DeviceShowcaseModal';
 import { buildItemFocusTargetMm } from './viewer/deviceFocusCamera';
+import {
+  isClientStandbyPlanId,
+  resolveInitialBootPlan,
+} from './viewer/client3dBootPolicy';
 import { resolveDeviceShowcaseSnapshot, type DeviceShowcaseSource } from './viewer/deviceShowcaseState';
 import {
   FloorPlanViewport,
@@ -90,6 +94,7 @@ function parseInitialUrlConfig() {
       shareMode: 'none' as ShareViewMode,
       shareTitle: undefined as string | undefined,
       initialPlan: DEMO_FLOOR_PLANS[0],
+      awaitHostProject: false,
       initialTheme: 'night' as StudioTheme,
       initialWeather: 'clear' as WeatherType,
       initialSolarHour: undefined as number | undefined,
@@ -113,13 +118,14 @@ function parseInitialUrlConfig() {
   const shareMode: ShareViewMode = params.get('share')
     ? params.get('perm') === 'view' || params.get('readonly') === '1' ? 'view' : 'control'
     : 'none';
-  const planParam = params.get('plan');
-  const initialPlan = (planParam ? DEMO_FLOOR_PLANS.find((p) => p.meta.id === planParam) : undefined) ?? DEMO_FLOOR_PLANS[0];
   const embedRaw = params.get('embed') ?? params.get('transport');
   const embedMode: EeveeEmbedMode =
     embedRaw && EMBED_MODES.has(embedRaw)
       ? (embedRaw as EeveeEmbedMode)
       : embedRaw === 'iframe' || embedRaw === 'postmessage' ? 'design' : 'standalone';
+  const initialAssetLab = params.get('mode') === 'asset-lab';
+  const bootPlan = resolveInitialBootPlan(params, embedMode, DEMO_FLOOR_PLANS, initialAssetLab);
+  const initialPlan = bootPlan.initialPlan;
   const themeParam = params.get('theme');
   const initialTheme: StudioTheme =
     themeParam && THEMES.has(themeParam) ? (themeParam as StudioTheme) : embedMode === 'hero' ? 'sunny' : 'night';
@@ -150,6 +156,7 @@ function parseInitialUrlConfig() {
     shareMode,
     shareTitle: params.get('title') ?? undefined,
     initialPlan,
+    awaitHostProject: bootPlan.awaitHostProject,
     initialTheme,
     initialWeather,
     initialSolarHour,
@@ -165,7 +172,7 @@ function parseInitialUrlConfig() {
     embed: embedRaw,
     embedMode,
     originParam: params.get('origin'),
-    initialAssetLab: params.get('mode') === 'asset-lab',
+    initialAssetLab,
   };
 }
 
@@ -237,6 +244,23 @@ export const App: React.FC = () => {
   const lastViewModeReqSeqRef = useRef(0);
   const lastSnapshotReqSeqRef = useRef(0);
   const lastFocusedRoomIdRef = useRef<string | 'all'>('all');
+  const wasAwaitingHostPlanRef = useRef<boolean>(urlConfig.awaitHostProject);
+  const [introCurtainVisible, setIntroCurtainVisible] = useState<boolean>(() => urlConfig.awaitHostProject);
+  const [introCurtainMounted, setIntroCurtainMounted] = useState<boolean>(() => urlConfig.awaitHostProject);
+  const handleIntroCurtainChange = useCallback((visible: boolean) => {
+    if (visible) {
+      setIntroCurtainMounted(true);
+      setIntroCurtainVisible(true);
+    } else {
+      setIntroCurtainVisible(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (introCurtainVisible || !introCurtainMounted) return;
+    const t = window.setTimeout(() => setIntroCurtainMounted(false), 320);
+    return () => window.clearTimeout(t);
+  }, [introCurtainVisible, introCurtainMounted]);
 
   const clearSelectionState = useCallback(() => {
     setSelectedItem(null);
@@ -369,15 +393,25 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const req = snapshot.viewModeRequest;
+    const stillStandby = isClientStandbyPlanId(snapshot.plan.meta.id);
+    const justLeftStandby = wasAwaitingHostPlanRef.current && !stillStandby;
+    wasAwaitingHostPlanRef.current = stillStandby;
     if (!req || req.seq === lastViewModeReqSeqRef.current) return;
     lastViewModeReqSeqRef.current = req.seq;
     clearSelectionState();
     setMorphDurationSec(req.durationSec);
     setViewDimension((prev) => {
-      if (prev === '3d' && req.viewMode === '3d' && req.animate) setMorphSeq((v) => v + 1);
+      if (
+        prev === '3d' &&
+        req.viewMode === '3d' &&
+        req.animate &&
+        !(justLeftStandby && urlConfig.autoPlayMorph)
+      ) {
+        setMorphSeq((v) => v + 1);
+      }
       return req.viewMode;
     });
-  }, [snapshot.viewModeRequest, clearSelectionState]);
+  }, [snapshot.viewModeRequest, snapshot.plan.meta.id, clearSelectionState, urlConfig.autoPlayMorph]);
 
   useEffect(() => {
     const req = snapshot.snapshotRequest;
@@ -429,6 +463,17 @@ export const App: React.FC = () => {
 
   const effectiveEmbedMode: EeveeEmbedMode = snapshot.embedModeOverride ?? urlConfig.embedMode;
   const isHeroEmbed = effectiveEmbedMode === 'hero';
+  const isAwaitingHostPlan = isClientStandbyPlanId(snapshot.plan.meta.id);
+  const shouldWarmupClientMorph = effectiveEmbedMode === 'design' || effectiveEmbedMode === 'share';
+  const pendingViewModeReq =
+    snapshot.viewModeRequest && snapshot.viewModeRequest.seq !== lastViewModeReqSeqRef.current
+      ? snapshot.viewModeRequest
+      : null;
+  const effectiveViewDimension: ViewDimensionMode = pendingViewModeReq
+    ? pendingViewModeReq.viewMode
+    : viewDimension;
+  const showBootCurtain = isAwaitingHostPlan || introCurtainVisible;
+  const mountBootCurtain = isAwaitingHostPlan || introCurtainMounted;
   const selectedEeveePoint = selectedItem
     ? (snapshot.eeveePointMetaByItemId[selectedItem.spec.id] ?? null)
     : selectedSmartDevice?.itemId
@@ -920,7 +965,7 @@ export const App: React.FC = () => {
         onSelectItem={handleViewportManualSelectItem}
         onSelectSmartDevice={handleViewportManualSelectSmartDevice}
         onSelectRoom={(id) => engine.selectRoom(id)}
-        viewDimension={viewDimension}
+        viewDimension={effectiveViewDimension}
         onViewDimensionChange={(nextDim) => {
           setMorphDurationSec(undefined);
           setViewDimension(nextDim);
@@ -930,6 +975,9 @@ export const App: React.FC = () => {
         morphDurationSec={morphDurationSec}
         autoPlayMorph={urlConfig.autoPlayMorph}
         embedHero={isHeroEmbed}
+        standby={isAwaitingHostPlan}
+        warmupBeforeMorph={shouldWarmupClientMorph}
+        onIntroCurtainChange={shouldWarmupClientMorph ? handleIntroCurtainChange : undefined}
         heroProgress={isHeroEmbed && heroScrubEnabled ? (snapshot.heroProgress ?? 0) : null}
         heroProgressRef={isHeroEmbed && heroScrubEnabled ? heroProgressRef : undefined}
         onRegisterHeroWake={isHeroEmbed ? handleRegisterHeroWake : undefined}
@@ -940,7 +988,21 @@ export const App: React.FC = () => {
         onGarageDoorPhysicalOpenChange={(openingId, openPercent) => engine.reportGarageDoorPhysicalOpenPercent(openingId, openPercent)}
         onVehicleDoorwayStatusesChange={(statuses) => engine.reportVehicleDoorwayStatuses(statuses)}
       />
-      {!isHeroEmbed && (
+      {mountBootCurtain && (
+        <div
+          className={`client-3d-boot-curtain${showBootCurtain ? ' is-visible' : ' is-hidden'}`}
+          data-stage={isAwaitingHostPlan ? 'awaiting-project' : 'warming-up'}
+          aria-live="polite"
+        >
+          <div className="client-3d-boot-pill">
+            <span className="client-3d-boot-dot" />
+            <span className="client-3d-boot-text">
+              {isAwaitingHostPlan ? '正在连接项目 3D 空间…' : '正在准备 3D 场景与模型…'}
+            </span>
+          </div>
+        </div>
+      )}
+      {!isHeroEmbed && !isAwaitingHostPlan && (
         <SmartControlPanel
           compiled={compiled}
           smartState={smartState}
@@ -985,7 +1047,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {!isHeroEmbed && (
+      {!isHeroEmbed && !isAwaitingHostPlan && (
         <HudOverlay
           demos={plans}
           activeDemoId={activePlan.meta.id}
