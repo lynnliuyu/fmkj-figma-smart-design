@@ -738,100 +738,52 @@ describe('Asset-Level Powered Device 5-State FX System (#386 / #415 / #488 Model
     }
   });
 
-  it('renders rising thermal convection wisps & warm thermal dust (0.05m-0.55m) when floor heating X-ray is on, hides with 0 residue when off, and disposes cleanly', () => {
+  it('integrates the floor-clipped coil and diffusion pass without floating geometry, then cools and disposes', () => {
     const compiled = compileFloorPlan(DEMO_FLOOR_PLANS[0], {
       getAsset: getAssetDefinition,
       getPreset: getZonePreset,
     });
     const fx = createSmartEffectsController(compiled, { heroMode: true, qualityTier: 'high' });
     const noCutWalls = new Set<string>();
-
     try {
-      const fhGroup = fx.root.getObjectByName('fx_floor_heating')!;
-      expect(fhGroup).toBeDefined();
-
-      const thermalWispMeshes: THREE.Mesh[] = [];
-      const thermalDustClouds: THREE.Points[] = [];
-      fhGroup.traverse((obj) => {
-        if (obj instanceof THREE.Mesh && obj.name.startsWith('thermal_wisps_')) {
-          thermalWispMeshes.push(obj);
-        } else if (obj instanceof THREE.Points && obj.name.startsWith('thermal_dust_')) {
-          thermalDustClouds.push(obj);
-        }
+      const state = deriveSmartHomeState(compiled, 'home');
+      const root = fx.root.getObjectByName('fx_floor_heating')!;
+      root.traverse((obj) => {
+        expect(obj).not.toBeInstanceOf(THREE.Points);
+        expect(obj.name).not.toMatch(/^thermal_(dust|wisps)_/);
       });
-
-      expect(thermalWispMeshes.length).toBeGreaterThanOrEqual(4);
-      expect(thermalDustClouds.length).toBeGreaterThanOrEqual(4);
-
-      // Verify restrained vertical envelope (0.05m <= height above room floor <= 0.55m) and custom GLSL ShaderMaterial
-      const floorElevByZoneId = new Map(
-        compiled.spec.rooms.map((r) => [`fh_${r.id}`, (r.floorElevationMm ?? 0) / 1000])
-      );
-      for (const wm of thermalWispMeshes) {
-        const sm = wm.material as THREE.ShaderMaterial;
-        expect(sm).toBeInstanceOf(THREE.ShaderMaterial);
-        expect(sm.userData.fxShaderKind).toBe('thermal_convection');
-        expect(sm.depthWrite).toBe(false);
-        const zoneId = wm.name.replace(/^thermal_wisps_/, '');
-        const floorBaseM = floorElevByZoneId.get(zoneId) ?? 0;
-        const pos = wm.geometry.getAttribute('position');
-        let minRelY = Infinity;
-        let maxRelY = -Infinity;
-        for (let i = 0; i < pos.count; i++) {
-          const relY = pos.getY(i) - floorBaseM;
-          minRelY = Math.min(minRelY, relY);
-          maxRelY = Math.max(maxRelY, relY);
-        }
-        expect(minRelY).toBeGreaterThanOrEqual(0.049);
-        expect(maxRelY).toBeLessThanOrEqual(0.551);
-      }
-
-      // Turn floor heating pipe X-ray ON -> wisps & dust become visible and animate
-      const baseState = deriveSmartHomeState(compiled, 'home');
-      const xrayOnState = { ...baseState, floorHeatingPipeVisible: true };
-      for (let i = 0; i < 16; i++) {
-        fx.update(xrayOnState, 0.1, 1.0 + i * 0.1, 'night', noCutWalls);
-      }
-      for (const wm of thermalWispMeshes) {
-        expect(wm.visible).toBe(true);
-        const sm = wm.material as THREE.ShaderMaterial;
-        expect(sm.uniforms.uOpacity.value).toBeGreaterThan(0.25);
-        expect(sm.uniforms.uTime.value).toBeGreaterThan(1.5);
-      }
-      for (const dp of thermalDustClouds) {
-        expect(dp.visible).toBe(true);
-        const sm = dp.material as THREE.ShaderMaterial;
-        expect(sm.uniforms.uOpacity.value).toBeGreaterThan(0.25);
-      }
-
-      // Turn floor heating pipe X-ray OFF (and all heating zones off) -> 0 residue
-      const xrayOffState = {
-        ...baseState,
-        floorHeatingPipeVisible: false,
-        floorHeating: baseState.floorHeating.map((z) => ({ ...z, on: false })),
+      const floors = state.floorHeating.map(({ id }) => {
+        const mesh = root.getObjectByName(`thermal_floor_${id}`) as THREE.Mesh<THREE.ShapeGeometry, THREE.ShaderMaterial>;
+        expect(mesh.geometry).toBeInstanceOf(THREE.ShapeGeometry);
+        expect(mesh.material).toBeInstanceOf(THREE.ShaderMaterial);
+        expect(mesh.material.userData.fxShaderKind).toBe('floor_heating');
+        expect(mesh.material.depthWrite).toBe(false);
+        expect(mesh.material.uniforms.uRuns.value).toBeInstanceOf(THREE.DataTexture);
+        expect(mesh.material.fragmentShader).toContain('fwidth');
+        expect(mesh.material.fragmentShader).toContain('breath');
+        return mesh;
+      });
+      expect(floors.length).toBeGreaterThanOrEqual(4);
+      const heating = {
+        ...state, floorHeatingPipeVisible: true,
+        floorHeating: state.floorHeating.map((z) => ({ ...z, on: true, waterTempC: 40 })),
       };
-      for (let i = 0; i < 40; i++) {
-        fx.update(xrayOffState, 0.12, 3.0 + i * 0.12, 'night', noCutWalls);
+      for (let i = 0; i < 16; i++) fx.update(heating, 0.1, 1 + i * 0.1, 'night', noCutWalls);
+      for (const mesh of floors) {
+        expect(mesh.parent!.visible).toBe(true);
+        expect(mesh.material.uniforms.uHeat.value).toBe(1);
+        expect(mesh.material.uniforms.uTime.value).toBeGreaterThan(1.5);
       }
-      for (const wm of thermalWispMeshes) {
-        expect(wm.visible).toBe(false);
-      }
-      for (const dp of thermalDustClouds) {
-        expect(dp.visible).toBe(false);
-      }
-
-      // Verify clean GPU disposal of all thermal ShaderMaterials & BufferGeometries
-      const matSpies = [
-        ...thermalWispMeshes.map((m) => vi.spyOn(m.material as THREE.Material, 'dispose')),
-        ...thermalDustClouds.map((p) => vi.spyOn(p.material as THREE.Material, 'dispose')),
-      ];
-      const geoSpies = [
-        ...thermalWispMeshes.map((m) => vi.spyOn(m.geometry, 'dispose')),
-        ...thermalDustClouds.map((p) => vi.spyOn(p.geometry, 'dispose')),
-      ];
+      const off = { ...state, floorHeatingPipeVisible: false, floorHeating: state.floorHeating.map((z) => ({ ...z, on: false })) };
+      fx.update(off, 0.1, 3, 'night', noCutWalls);
+      fx.update(off, 0.1, 3.45, 'night', noCutWalls);
+      const spies = floors.flatMap((mesh) => {
+        expect(mesh.parent!.visible).toBe(false);
+        expect(mesh.material.uniforms.uHeat.value).toBe(0);
+        return [vi.spyOn(mesh.material, 'dispose'), vi.spyOn(mesh.geometry, 'dispose')];
+      });
       fx.dispose();
-      for (const spy of matSpies) expect(spy).toHaveBeenCalledTimes(1);
-      for (const spy of geoSpies) expect(spy).toHaveBeenCalledTimes(1);
+      for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
     } finally {
       fx.dispose();
     }
