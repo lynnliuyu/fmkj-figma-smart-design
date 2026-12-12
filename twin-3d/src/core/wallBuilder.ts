@@ -30,6 +30,8 @@ export interface WallRuntimeHandle {
   wall: WallSpec;
   fullGroup: THREE.Group;
   cutGroup: THREE.Group;
+  /** 当 skipCutGroup 启用时按需懒构建剖切低墙，首帧零开销且切 cutaway/low 时立即可见 */
+  ensureCutGroup?: () => void;
   outwardNormal2D: [number, number] | null;
   midpointWorldM: THREE.Vector3;
   fullHeightMm: number;
@@ -335,6 +337,7 @@ export function buildArchitecture(
         }
       }
       h.isCut = shouldCut;
+      if (shouldCut && h.ensureCutGroup) h.ensureCutGroup();
       h.fullGroup.visible = !shouldCut;
       h.cutGroup.visible = shouldCut;
       if (shouldCut) cutWallIds.add(h.wallId);
@@ -473,8 +476,7 @@ function buildSingleSeamlessWall(
   const xStart = -trim.startExtMm;
   const xEnd = geo.length + trim.endExtMm;
 
-  const createShell = (targetHeight: number, isCutMode: boolean): THREE.Group => {
-    const g = new THREE.Group();
+  const populateShell = (g: THREE.Group, targetHeight: number, isCutMode: boolean): THREE.Group => {
     g.name = `wall_${wall.id}_${isCutMode ? 'cut' : 'full'}`;
     g.position.set(mm(wall.start[0]), 0, mm(wall.start[1]));
     g.rotation.y = geo.rotationY;
@@ -519,6 +521,8 @@ function buildSingleSeamlessWall(
     }
     return g;
   };
+  const createShell = (targetHeight: number, isCutMode: boolean): THREE.Group =>
+    populateShell(new THREE.Group(), targetHeight, isCutMode);
 
   let outwardNormal2D: [number, number] | null = null;
   if (wall.type === 'exterior') {
@@ -528,11 +532,24 @@ function buildSingleSeamlessWall(
 
   const fullGroup = createShell(fullHeight, false);
   const cutGroup = skipCutGroup ? new THREE.Group() : createShell(cutHeight, true);
-  if (skipCutGroup) cutGroup.name = `wall_${wall.id}_cut`;
+  let cutBuilt = !skipCutGroup;
+  if (skipCutGroup) {
+    cutGroup.name = `wall_${wall.id}_cut`;
+    cutGroup.position.set(mm(wall.start[0]), 0, mm(wall.start[1]));
+    cutGroup.rotation.y = geo.rotationY;
+    cutGroup.userData = { selectableType: 'wall', wallId: wall.id };
+  }
   cutGroup.visible = false;
+  const ensureCutGroup = skipCutGroup
+    ? () => {
+        if (cutBuilt) return;
+        cutBuilt = true;
+        populateShell(cutGroup, cutHeight, true);
+      }
+    : undefined;
 
   return {
-    wallId: wall.id, wall, fullGroup, cutGroup, outwardNormal2D,
+    wallId: wall.id, wall, fullGroup, cutGroup, ensureCutGroup, outwardNormal2D,
     midpointWorldM: new THREE.Vector3(mm(geo.mid[0]), mm(fullHeight / 2), mm(geo.mid[1])),
     fullHeightMm: fullHeight, cutHeightMm: cutHeight, isCut: false,
   };

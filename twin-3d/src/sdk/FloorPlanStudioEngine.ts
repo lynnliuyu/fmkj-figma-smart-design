@@ -109,6 +109,7 @@ export interface StudioEngineOptions {
   initialWeather?: WeatherType;
   initialSolarHour?: number;
   initialTranslucent?: boolean;
+  initialShowAnnotations?: boolean;
   syncMode?: EngineSyncMode;
   /** optimistic_confirmed 模式下等待回执的超时毫秒数（默认 5000ms） */
   ackTimeoutMs?: number;
@@ -266,6 +267,9 @@ export class FloorPlanStudioEngine {
     this.weather = options.initialWeather ?? 'clear';
     this.solarHour = options.initialSolarHour ?? defaultSolarHourForTheme(this.theme);
     this.translucentMode = options.initialTranslucent ?? true;
+    if (options.initialShowAnnotations !== undefined) {
+      this.showAnnotations = options.initialShowAnnotations;
+    }
     this.syncMode = options.syncMode ?? 'optimistic';
     this.ackTimeoutMs = Math.max(200, options.ackTimeoutMs ?? DEFAULT_ACK_TIMEOUT_MS);
     this.bindings = new EntityBindingRegistry(options.bindings);
@@ -1077,6 +1081,51 @@ export class FloorPlanStudioEngine {
   }
   setTranslucentMode(enabled: boolean): void { this.translucentMode = enabled; this.notify(); }
   setWifiCoverageVisible(enabled: boolean): void { this.wifiCoverageVisible = enabled; this.notify(); }
+  /** 原子更新导演控制口视觉与环境参数（单次 notify，避免多帧级联重渲染） */
+  applyStudioOptions(opts: {
+    theme?: StudioTheme;
+    translucent?: boolean;
+    wifi?: boolean;
+    underfloorHeating?: boolean;
+    weather?: WeatherType;
+    solarHour?: number;
+    showAnnotations?: boolean;
+  }): void {
+    let changed = false;
+    if (opts.theme !== undefined) {
+      this.theme = opts.theme;
+      if (opts.solarHour === undefined) this.solarHour = defaultSolarHourForTheme(opts.theme);
+      changed = true;
+    }
+    if (opts.solarHour !== undefined && Number.isFinite(opts.solarHour)) {
+      const clamped = Math.max(0, Math.min(24, opts.solarHour));
+      this.solarHour = clamped;
+      if (opts.theme === undefined) this.theme = themeFromSolarHour(clamped);
+      changed = true;
+    }
+    if (opts.weather !== undefined) {
+      this.weather = opts.weather;
+      changed = true;
+    }
+    if (opts.translucent !== undefined) {
+      this.translucentMode = opts.translucent;
+      changed = true;
+    }
+    if (opts.wifi !== undefined) {
+      this.wifiCoverageVisible = opts.wifi;
+      changed = true;
+    }
+    if (opts.showAnnotations !== undefined) {
+      this.showAnnotations = opts.showAnnotations;
+      changed = true;
+    }
+    if (opts.underfloorHeating !== undefined) {
+      this.applyCmd({ type: 'floor_heating_all', on: opts.underfloorHeating });
+      this.applyCmd({ type: 'floor_heating_xray', visible: opts.underfloorHeating });
+      changed = true;
+    }
+    if (changed) this.notify();
+  }
   setCameraPreset(preset: CameraPreset): void { this.cameraPreset = preset; this.cameraRequestSeq += 1; this.notify(); }
   setCinemaCameraPreset(preset: CinemaCameraPresetId): void { this.activeRoomId = 'all'; this.cinemaCameraPreset = preset; this.cinemaCameraRequestSeq += 1; this.notify(); }
   setViewportActive(active: boolean): void { if (this.viewportActive !== active) { this.viewportActive = active; this.notify(); } }

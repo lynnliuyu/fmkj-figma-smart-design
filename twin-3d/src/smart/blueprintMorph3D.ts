@@ -65,7 +65,12 @@ export interface BlueprintMorphController {
     finalCamPos: THREE.Vector3,
     finalTarget: THREE.Vector3,
     finalFov: number,
-    options?: { aspect?: number; userOrbitOverride?: boolean; pedestalRoot?: THREE.Group | null }
+    options?: {
+      aspect?: number;
+      userOrbitOverride?: boolean;
+      directorCameraLocked?: boolean;
+      pedestalRoot?: THREE.Group | null;
+    }
   ) => BlueprintMorphStatus;
   dispose: () => void;
 }
@@ -1277,9 +1282,16 @@ export function createBlueprintMorphController(
     }
 
     const p = clamp(Math.max(0, elapsedSec - holdPlanSec) / durationSec, 0, 1);
-    root.visible = sheetMesh.visible = true;
-    normSheetMesh.visible = false;
-    normSheetUniforms.uOpacity.value = 0;
+    const isApple = paperStyle === 'apple';
+    root.visible = true;
+    sheetMesh.visible = !isApple;
+    normSheetMesh.visible = isApple;
+    if (isApple) {
+      normSheetUniforms.uDissolve.value = 1;
+      normSheetUniforms.uMistStrength.value = 0;
+    } else {
+      normSheetUniforms.uOpacity.value = 0;
+    }
 
     const arch = built ? getCachedArchGroups(built) : null;
     if (arch?.floorGroup) arch.floorGroup.visible = true;
@@ -1289,7 +1301,13 @@ export function createBlueprintMorphController(
       if (camera && targetVec) {
         tweenCameraSpherical(camera, targetVec, planCamPos, planTarget, planFov, finalCamPos, finalTarget, finalFov, easeInOutCubic(clamp(p / 0.86, 0, 1)));
       }
-      sheetMat.opacity = (1 - smoothstep(0.56, 0.84, p)) * sheetFullAlpha;
+      const fadeAlpha = (1 - smoothstep(0.56, 0.84, p)) * sheetFullAlpha;
+      if (isApple) {
+        normSheetUniforms.uOpacity.value = fadeAlpha;
+        normSheetMesh.visible = fadeAlpha > 0.005;
+      } else {
+        sheetMat.opacity = fadeAlpha;
+      }
 
       const wallGrow = easeInOutCubic(clamp((p - 0.06) / 0.5, 0, 1));
       const floorGrow = easeOutCubic(clamp((p - 0.44) / 0.2, 0, 1));
@@ -1364,7 +1382,13 @@ export function createBlueprintMorphController(
     built?.architecturalPolish.setMorphState(wallBack, furnBack);
     revealMesh.visible = false;
     revealMat.opacity = 0;
-    sheetMat.opacity = smoothstep(0.42, 0.86, p) * sheetFullAlpha;
+    const foldAlpha = smoothstep(0.42, 0.86, p) * sheetFullAlpha;
+    if (isApple) {
+      normSheetUniforms.uOpacity.value = foldAlpha;
+      normSheetMesh.visible = foldAlpha > 0.005;
+    } else {
+      sheetMat.opacity = foldAlpha;
+    }
 
     lastStatus = makeStatus(p, true, '2d', 'to_2d');
     return lastStatus;
@@ -1388,11 +1412,17 @@ export function createBlueprintMorphController(
     finalCamPos: THREE.Vector3,
     finalTarget: THREE.Vector3,
     finalFov: number,
-    opts?: { aspect?: number; userOrbitOverride?: boolean; pedestalRoot?: THREE.Group | null }
+    opts?: {
+      aspect?: number;
+      userOrbitOverride?: boolean;
+      directorCameraLocked?: boolean;
+      pedestalRoot?: THREE.Group | null;
+    }
   ): BlueprintMorphStatus => {
     const p = clamp(rawProgress, 0, 1);
     const aspect = Math.max(0.38, opts?.aspect ?? 1.6);
-    const allowOrbitOverride = Boolean(opts?.userOrbitOverride) && p >= 0.94;
+    const allowOrbitOverride =
+      Boolean(opts?.directorCameraLocked) || (Boolean(opts?.userOrbitOverride) && p >= 0.94);
     const pedestalRoot = opts?.pedestalRoot ?? null;
     if (
       Math.abs(p - lastHeroP) < 1e-5 && theme === lastHeroTheme &&

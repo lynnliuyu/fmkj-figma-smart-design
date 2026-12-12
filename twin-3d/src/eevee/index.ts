@@ -16,3 +16,4 @@ export {
 } from '../sdk/FloorPlanStudioEngine';
 
 export { applyEeveeCommand, type EeveeDeviceCommand } from '../smart/eeveeBridge';
+export * from '../viewer/reelDirector';
