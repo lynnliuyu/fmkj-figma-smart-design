@@ -63,7 +63,7 @@ export function HomeFramelessProgress({
     <section
       data-slot="home-frameless-progress"
       aria-label="空间演进流程"
-      className="pointer-events-auto"
+      className="fm-hud-progress pointer-events-auto"
     >
       <div className="flex items-center justify-between gap-2">
         <p
@@ -111,7 +111,7 @@ export function HomeFramelessProgress({
         </span>
       </div>
 
-      <nav aria-label="空间演进阶段" className="mt-3 grid grid-cols-4">
+      <nav aria-label="空间演进阶段" className="mt-3 grid grid-cols-4 gap-1">
         {stages.map((stage) => {
           const isCurrent = currentStage.id === stage.id
           const isPassed = currentStage.index > stage.index
@@ -122,11 +122,11 @@ export function HomeFramelessProgress({
               title={`${stage.code} ${stage.shortLabel}`}
               aria-current={isCurrent ? 'step' : undefined}
               onClick={() => onJumpStage(stage.anchorProgress)}
-              className={`${isCurrent ? hud.itemActive : hud.item} flex flex-col items-center gap-0.5 pt-0.5 pb-2 ${
+              className={`${isCurrent ? hud.itemActive : hud.item} flex flex-col items-center gap-1.5 pt-1 pb-2.5 ${
                 isCurrent || isPassed ? '' : 'opacity-60 hover:opacity-100'
               }`}
             >
-              <span className="font-mono text-[13px] leading-none tracking-[0.04em] tabular-nums">
+              <span className="font-mono text-xs leading-none tracking-wider tabular-nums">
                 {stage.code}
               </span>
               <span className="text-[11.5px] leading-none font-medium">
@@ -209,7 +209,7 @@ export function HomeControlHints({
       } ${className}`}
     >
       {hints.map((hint, index) => (
-        <span key={hint.key}>
+        <span key={hint.key} className="fm-hud-hint">
           {index > 0 && (
             <span aria-hidden="true" className="opacity-50">
               {' · '}

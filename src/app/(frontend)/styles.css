@@ -970,6 +970,37 @@ dialog.command-palette-dialog {
    画廊级无框隐形 HUD（Issue #468）：零暗盒底板、零 HUD backdrop-filter、0 SVG 滤镜
    ============================================================================ */
 @layer components {
+  .fm-hud-stage {
+    --hud-accent: #d6b788;
+    --hud-ink: #f4f1ea;
+    --hud-surface: #0a0a0c;
+    --hud-muted: #a6a29b;
+    --hud-secondary: #beb9b0;
+    --hud-line: color-mix(in srgb, var(--hud-ink) 13%, transparent);
+    --hud-tint: color-mix(in srgb, var(--hud-accent) 14%, transparent);
+    --hud-edge: color-mix(in srgb, var(--hud-accent) 28%, transparent);
+  }
+  .fm-hud-stage[data-dark-stage='false'] {
+    --hud-accent: #594326;
+    --hud-ink: #1d1d20;
+    --hud-surface: #faf9f5;
+    --hud-muted: #595750;
+    --hud-secondary: #47453f;
+    --hud-tint: color-mix(in srgb, var(--hud-ink) 9%, transparent);
+    --hud-edge: color-mix(in srgb, var(--hud-ink) 17%, transparent);
+  }
+  .fm-hud-accent {
+    color: var(--hud-accent);
+  }
+  .fm-hud-secondary {
+    color: var(--hud-secondary);
+  }
+  .fm-hud-muted {
+    color: var(--hud-muted);
+  }
+  .fm-hud-hairline {
+    border-color: var(--hud-line);
+  }
   .fm-hud-halo-dark {
     text-shadow:
       0 1px 2px rgba(0, 0, 0, 0.66),
@@ -986,7 +1017,7 @@ dialog.command-palette-dialog {
   .fm-hud-item {
     position: relative;
     isolation: isolate;
-    border: 0;
+    border: 0 solid var(--hud-line);
     background: transparent;
     cursor: pointer;
     transition:
@@ -996,7 +1027,7 @@ dialog.command-palette-dialog {
   .fm-hud-item::before {
     content: '';
     position: absolute;
-    inset: -2px -3px;
+    inset: 0;
     z-index: -1;
     border-radius: 999px;
     opacity: 0;
@@ -1115,11 +1146,7 @@ dialog.command-palette-dialog {
   }
   .fm-hud-cta-dark {
     color: #22190c;
-    background: linear-gradient(
-      160deg,
-      rgba(236, 214, 176, 0.82) 0%,
-      rgba(206, 176, 128, 0.74) 100%
-    );
+    background: linear-gradient(160deg, #ecd6b0 0%, var(--hud-accent) 100%);
     box-shadow:
       0 10px 26px -12px rgba(229, 202, 155, 0.5),
       inset 0 1px 0 rgba(255, 248, 232, 0.42);
@@ -1135,12 +1162,12 @@ dialog.command-palette-dialog {
       inset 0 1px 0 rgba(255, 248, 232, 0.5);
   }
   .fm-hud-cta-light {
-    color: #4a3418;
-    background: rgba(111, 82, 43, 0.12);
+    color: var(--hud-surface);
+    background: var(--hud-ink);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
   }
   .fm-hud-cta-light:hover {
-    background: rgba(111, 82, 43, 0.18);
+    background: var(--hud-secondary);
   }
 
   .fm-hud-veil-dark,
@@ -1161,7 +1188,7 @@ dialog.command-palette-dialog {
   .fm-hud-thread {
     position: relative;
     height: 1px;
-    overflow: hidden;
+    box-shadow: 0 0 0.5rem var(--hud-edge);
   }
   .fm-hud-thread-dark {
     background: rgba(229, 202, 155, 0.16);
@@ -1175,6 +1202,219 @@ dialog.command-palette-dialog {
     overflow: hidden;
     transform-origin: left center;
     transition: transform 240ms linear;
+  }
+  .fm-hud-rail {
+    --hud-direction: to right;
+    background: linear-gradient(
+      var(--hud-direction),
+      color-mix(in srgb, var(--hud-surface) 90%, transparent),
+      transparent
+    );
+  }
+  .fm-hud-rail[data-slot='desktop-right-rail'] {
+    --hud-direction: to left;
+  }
+  .fm-hud-rail > * {
+    flex-shrink: 0;
+  }
+  .fm-hud-choice {
+    display: flex;
+    min-width: 0;
+    min-height: 2rem;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    font-size: 0.71875rem;
+    border-radius: 100vmax;
+  }
+  .fm-hud-choice::after {
+    display: none;
+  }
+  .fm-hud-choice::before {
+    background: var(--hud-tint);
+  }
+  .fm-hud-choice[aria-pressed='true'] {
+    text-shadow: none;
+    color: var(--hud-accent);
+    background: var(--hud-tint);
+    box-shadow:
+      inset 0 0 0 1px var(--hud-edge),
+      inset 0 1px 0 rgb(255 255 255 / 12%);
+  }
+  .fm-hud-stage[data-dark-stage='false'] .fm-hud-choice[aria-pressed='true'] {
+    color: var(--hud-ink);
+  }
+  .fm-hud-choice svg {
+    stroke-width: 1.6;
+  }
+  .fm-hud-choice:focus-visible {
+    border-radius: 100vmax;
+  }
+  .fm-hud-demos .fm-hud-choice {
+    min-height: 2.25rem;
+    letter-spacing: 0.02em;
+  }
+  .fm-hud-demos small {
+    color: var(--hud-accent);
+  }
+  .fm-hud-control-row {
+    display: grid;
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .fm-hud-segments {
+    border-radius: 100vmax;
+    background: color-mix(in srgb, var(--hud-ink) 5%, transparent);
+    box-shadow: inset 0 0 0 1px var(--hud-line);
+    padding: 0.125rem;
+  }
+  .fm-hud-segments .fm-hud-choice {
+    min-height: 1.625rem;
+    font-size: 0.6875rem;
+  }
+  .fm-hud-segments [aria-pressed='true'] {
+    background: var(--hud-accent);
+    color: var(--hud-surface);
+  }
+  .fm-hud-stage[data-dark-stage='false'] .fm-hud-segments [aria-pressed='true'] {
+    background: var(--hud-ink);
+    color: var(--hud-surface);
+  }
+  .fm-hud-progress nav [aria-current]::after {
+    bottom: 0;
+    height: 2px;
+    width: 60%;
+  }
+  .fm-hud-cameras {
+    font-size: 0.8125rem;
+  }
+  .fm-hud-cameras button {
+    font-size: inherit;
+    min-height: 2.25rem;
+  }
+  .fm-hud-hint {
+    color: var(--hud-muted);
+  }
+  .fm-hud-hint + .fm-hud-hint > [aria-hidden] {
+    margin-inline: 0.375rem;
+  }
+  .fm-hud-player,
+  .fm-hud-scene {
+    border-radius: 1.375rem;
+    background: color-mix(in srgb, var(--hud-surface) 94%, transparent);
+    box-shadow:
+      inset 0 0 0 1px var(--hud-line),
+      0 0.5rem 1.5rem rgb(0 0 0 / 8%);
+  }
+  .fm-hud-signal {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 50%;
+    background: var(--hud-accent);
+    box-shadow: 0 0 0 0.1875rem var(--hud-tint);
+  }
+  .fm-hud-chain {
+    font-size: 0.75rem;
+    text-align: center;
+    color: var(--hud-secondary);
+    border-inline-start: 1px solid var(--hud-line);
+    padding-inline-start: 0.75rem;
+  }
+  .fm-hud-chain [aria-current] {
+    color: var(--hud-accent);
+    font-weight: 700;
+  }
+  .fm-hud-player[data-playback-status='done'] .fm-hud-signal {
+    background: #32ad81;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .fm-hud-player[data-playback-status='running'] .fm-hud-signal,
+    .fm-hud-scene .fm-hud-signal {
+      animation: fm-hud-pulse 1.6s ease-in-out infinite;
+    }
+  }
+  @keyframes fm-hud-pulse {
+    50% {
+      box-shadow:
+        0 0 0 0.3125rem var(--hud-tint),
+        0 0 0.75rem var(--hud-accent);
+    }
+  }
+  .fm-hud-player[data-expanded='true'] .fm-hud-playback {
+    flex-wrap: wrap;
+  }
+  .fm-hud-player[data-expanded='true'] .fm-hud-chain {
+    order: 1;
+    width: 100%;
+    padding: 0;
+    border: 0;
+  }
+  @media (width >= 64rem) {
+    .fm-hud-demos .fm-hud-choice {
+      justify-content: flex-start;
+      padding-inline-start: 0.875rem;
+    }
+    .fm-hud-console .fm-hud-choice {
+      font-size: 0.75rem;
+    }
+    .fm-hud-console .fm-hud-segments .fm-hud-choice {
+      font-size: 0.6875rem;
+    }
+  }
+  @media (width >= 64rem) and (height < 50rem) {
+    .fm-hud-console > * {
+      padding-top: 0.375rem;
+      margin-bottom: 0.375rem;
+    }
+    .fm-hud-rail .fm-hud-choice {
+      min-height: 1.625rem;
+    }
+    .fm-hud-rail > :nth-child(2) {
+      pointer-events: auto;
+      flex-shrink: 1;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      overscroll-behavior: contain;
+    }
+  }
+  @media (width < 64rem) {
+    .fm-hud-playback {
+      flex-wrap: wrap;
+    }
+    .fm-hud-chain {
+      order: 1;
+      width: 100%;
+      padding: 0;
+      border: 0;
+    }
+    .fm-hud-player[data-expanded='false'] {
+      min-width: min(21rem, 100% - 0.5rem);
+    }
+    .fm-hud-player button,
+    .fm-hud-stage [data-slot='mobile-bottom-pill'] .fm-hud-choice,
+    .fm-hud-stage [data-slot='mobile-top-mark'] :is(button, a) {
+      min-height: 2.25rem;
+    }
+    .fm-hud-player button {
+      min-width: 2rem;
+    }
+  }
+  @media (width < 23rem) {
+    .fm-hud-assets svg,
+    .fm-hud-stage [data-slot='mobile-top-mark'] > a svg {
+      display: none;
+    }
+    .fm-hud-stage .fm-hud-choice {
+      font-size: 0.625rem;
+      gap: 0.125rem;
+    }
+    .fm-hud-segments {
+      grid-template-columns: 1fr;
+      border-radius: 1rem;
+    }
   }
   .fm-hud-thread-dark .fm-hud-thread-fill {
     background: linear-gradient(90deg, rgba(229, 202, 155, 0.35), #e5ca9b);

@@ -1,5 +1,8 @@
 import {
   ArrowRight,
+  ArrowUpRight,
+  Box,
+  Boxes,
   Car,
   Film,
   Home,
@@ -12,7 +15,9 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react'
+import Link from 'next/link'
 
+import { APP_NAME } from '@/lib/brand'
 import type { Twin3dDeviceCommand, Twin3dSceneId } from '@/lib/twin3d-payload'
 import {
   STANDARD_TWIN3D_SCENES,
@@ -25,12 +30,14 @@ import type { AutomationScriptSpec } from './proposal-catalog'
 import { HERO_MORPH_STAGES, type HeroMorphStageMeta } from './stage-data'
 import {
   HOME_DEMOS,
+  isVillaActionSelected,
   VILLA_AUTOMATION_SCRIPTS,
   VILLA_QUICK_CONTROLS,
   type HomeDemoId,
+  type VillaControls,
 } from './villa-stage-data'
 
-const VILLA_SCRIPT_ICONS = [Car, Zap, ShieldCheck, Snowflake]
+export const VILLA_SCRIPT_ICONS = [Car, Zap, ShieldCheck, Snowflake]
 
 const STANDARD_SCENE_ICONS: Record<StandardTwin3dSceneIconKey, typeof Home> = {
   home: Home,
@@ -38,6 +45,32 @@ const STANDARD_SCENE_ICONS: Record<StandardTwin3dSceneIconKey, typeof Home> = {
   film: Film,
   moon: Moon,
   shield: ShieldCheck,
+}
+
+export function HomeBrand({ chrome }: { chrome: HomeChrome }) {
+  return (
+    <Link
+      href="/"
+      className={`pointer-events-auto inline-flex shrink-0 items-center gap-1.5 text-sm font-bold whitespace-nowrap lg:gap-2 lg:text-lg ${chrome.textPrimary}`}
+    >
+      <Box aria-hidden="true" className={`size-5 stroke-[1.5] ${chrome.accentText}`} />
+      {APP_NAME}
+    </Link>
+  )
+}
+
+export function AssetLabLink({ chrome }: { chrome: HomeChrome }) {
+  return (
+    <Link
+      href="/asset-lab"
+      prefetch={false}
+      className={`fm-hud-assets inline-flex items-center gap-1.5 text-xs font-medium ${chrome.hud.item}`}
+    >
+      <Boxes aria-hidden="true" className="size-3.5" />
+      3D 资产展台
+      <ArrowUpRight aria-hidden="true" className="hidden size-3 xl:block" />
+    </Link>
+  )
 }
 
 export function HomeDemoSwitcher({
@@ -52,20 +85,20 @@ export function HomeDemoSwitcher({
   return (
     <nav
       aria-label="旗舰示例切换"
-      className={`pointer-events-auto grid grid-cols-2 justify-items-center gap-1 lg:grid-cols-1 lg:justify-items-start ${chrome.hud.group}`}
+      className={`fm-hud-demos pointer-events-auto grid w-full max-w-sm grid-cols-2 gap-1 lg:grid-cols-1 ${chrome.hud.group}`}
     >
-      {HOME_DEMOS.map(({ id, label }) => (
+      {HOME_DEMOS.map(({ id, label, code }) => (
         <button
           key={id}
           type="button"
           data-demo-select={id}
           aria-pressed={id === selected}
           onClick={() => onSelect(id)}
-          className={`px-1.5 pt-1 pb-2 text-[12.5px] font-medium tracking-[0.02em] whitespace-nowrap ${
+          className={`fm-hud-choice gap-2 text-xs font-medium ${
             id === selected ? chrome.hud.itemActive : chrome.hud.item
           }`}
         >
-          {label}
+          <small className="font-mono text-xs tabular-nums">{code}</small> · {label}
         </button>
       ))}
     </nav>
@@ -97,7 +130,7 @@ export function VillaScriptList({
                 data-script-btn={script.id}
                 aria-pressed={active}
                 onClick={() => onSelect(script)}
-                className={`fm-hud-item-start flex min-h-[30px] w-full items-center gap-2 px-1.5 pb-1 text-left text-[12px] font-medium whitespace-nowrap ${
+                className={`fm-hud-choice w-full justify-start gap-2 px-2 text-left text-xs font-medium ${
                   active ? chrome.hud.itemActive : chrome.hud.item
                 }`}
               >
@@ -123,7 +156,7 @@ export function VillaStandardScenes({
   chrome: HomeChrome
   mobile?: boolean
 }) {
-  const { hud, textSecondary, accentDotBg } = chrome
+  const { hud, textSecondary } = chrome
   const grid = (
     <div
       role="group"
@@ -133,7 +166,7 @@ export function VillaStandardScenes({
       {STANDARD_TWIN3D_SCENES.map((scene, index) => {
         const Icon = STANDARD_SCENE_ICONS[scene.iconKey]
         const active = selectedSceneId === scene.sceneId
-        const spanTwo = index === STANDARD_TWIN3D_SCENES.length - 1 ? 'col-span-2' : ''
+        const spanTwo = mobile && index === STANDARD_TWIN3D_SCENES.length - 1 ? 'col-span-2' : ''
         return (
           <button
             key={scene.id}
@@ -143,31 +176,10 @@ export function VillaStandardScenes({
               : { 'data-standard-scene-btn': scene.sceneId })}
             aria-pressed={active}
             onClick={() => onSelectScene(scene)}
-            className={`${
-              mobile
-                ? 'flex min-h-[28px] items-center justify-center px-1.5 pt-1 pb-1.5 text-[11.5px] font-medium whitespace-nowrap'
-                : 'fm-hud-item-start flex min-h-[28px] items-center justify-between gap-1 px-1.5 pt-1 pb-1.5 text-[11.5px] font-medium'
-            } ${spanTwo} ${active ? hud.itemActive : hud.item}`}
+            className={`fm-hud-choice gap-1.5 text-xs font-medium ${spanTwo} ${active ? hud.itemActive : hud.item}`}
           >
-            {mobile ? (
-              scene.label
-            ) : (
-              <>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <Icon
-                    aria-hidden="true"
-                    className={`size-3 shrink-0 ${active ? 'opacity-100' : 'opacity-70'}`}
-                  />
-                  <span className="truncate">{scene.label}</span>
-                </span>
-                {active && (
-                  <span
-                    className={`inline-flex size-1.5 shrink-0 rounded-full ${accentDotBg}`}
-                    aria-hidden="true"
-                  />
-                )}
-              </>
-            )}
+            <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+            {scene.label}
           </button>
         )
       })}
@@ -263,10 +275,12 @@ export function VillaMobileEvolutionBar({
 
 export function VillaQuickControls({
   onCommand,
+  controls,
   chrome,
   compact = false,
 }: {
-  onCommand: (command: Twin3dDeviceCommand) => void
+  onCommand: (command: Twin3dDeviceCommand, label: string) => void
+  controls: VillaControls
   chrome: HomeChrome
   compact?: boolean
 }) {
@@ -278,32 +292,32 @@ export function VillaQuickControls({
           人·车·家快捷控制
         </h2>
       )}
-      <ul className={compact ? 'grid grid-cols-3 gap-1' : 'space-y-1'}>
+      <ul className={compact ? 'grid grid-cols-3 gap-1' : 'space-y-1.5'}>
         {VILLA_QUICK_CONTROLS.map(({ label, actions }) => (
           <li
             key={label}
             aria-label={label}
-            className={
-              compact ? `grid gap-0.5 ${hud.group}` : 'flex items-center justify-between gap-1'
-            }
+            className={compact ? 'grid gap-1 text-center' : 'fm-hud-control-row'}
           >
-            {!compact && (
-              <p className={`text-[11px] whitespace-nowrap ${textSecondary}`}>{label}</p>
-            )}
+            <p className={`text-[11px] whitespace-nowrap ${textSecondary}`}>{label}</p>
             <fieldset
               aria-label={label}
-              className={`min-w-0 grid grid-cols-2 ${compact ? 'gap-0.5' : `gap-0.5 ${hud.group}`}`}
+              className={`fm-hud-segments grid min-w-0 grid-cols-2 ${hud.group}`}
             >
-              {actions.map((action) => (
-                <button
-                  key={action.label}
-                  type="button"
-                  onClick={() => onCommand(action.command)}
-                  className={`min-h-[26px] px-1 pb-1 text-[11.5px] font-medium whitespace-nowrap lg:px-1.5 ${hud.item}`}
-                >
-                  {action.label}
-                </button>
-              ))}
+              {actions.map((action) => {
+                const selected = isVillaActionSelected(controls, action.command)
+                return (
+                  <button
+                    key={action.label}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => onCommand(action.command, `${label} · ${action.label}`)}
+                    className={`fm-hud-choice font-medium ${selected ? hud.itemActive : hud.item}`}
+                  >
+                    {action.label}
+                  </button>
+                )
+              })}
             </fieldset>
           </li>
         ))}

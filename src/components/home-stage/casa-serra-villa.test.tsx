@@ -270,6 +270,47 @@ describe('homepage villa example', () => {
     ])
   })
 
+  it('keeps the live chain, scene and segmented controls in sync across interruptions', () => {
+    const { frame } = renderVilla()
+    ready(frame)
+    const selected = (label: string) =>
+      container.querySelector(`fieldset[aria-label="${label}"] [aria-pressed="true"]`)?.textContent
+    const chain = () => container.querySelector('[data-slot="home-device-chain"]')
+    expect(container.querySelector('a[href="/asset-lab"]')?.textContent).toContain('3D 资产展台')
+    click('[data-standard-scene-btn="cinema"]')
+    expect(chain()?.textContent).toContain('家庭影院')
+    expect(chain()?.textContent).toContain('窗帘静音合拢')
+    click('[data-script-btn="villa-arrive"]')
+    expect(selected('车库门')).toBe('开门')
+    expect(chain()?.querySelector('[aria-current="step"]')?.textContent).toBe('车库开门')
+    act(() => vi.advanceTimersByTime(1800))
+    expect(chain()?.querySelector('[aria-current="step"]')?.textContent).toBe('入库亮灯')
+    expect(
+      container.querySelector('[data-standard-scene-btn="home"][aria-pressed="true"]'),
+    ).not.toBeNull()
+    click('[data-script-btn="villa-ev-charging"]')
+    expect(selected('11kW 车位')).toBe('启动充电')
+    click('[data-action="close-automation-player"]')
+    expect(selected('11kW 车位')).toBe('停止充电')
+    expect(chain()).toBeNull()
+    click('fieldset[aria-label="座舱备车"] button')
+    expect(selected('座舱备车')).toBe('备车预热')
+    sendFromFrame(frame, {
+      kind: 'twin:device_toggled',
+      category: 'vehicle',
+      entityId: 'vehicle_car_bay_1',
+      active: false,
+      actionText: '车库门未完全闭合',
+    })
+    expect(selected('座舱备车')).toBeUndefined()
+    expect(container.querySelector('[data-slot="spatial-action-toast"]')?.textContent).toContain(
+      '车库门未完全闭合',
+    )
+    click(`[data-demo-select="${RESIDENCE}"]`)
+    click(`[data-demo-select="${VILLA}"]`)
+    expect(selected('车库门')).toBe('关门')
+  })
+
   it('renders top autoplay + 01-04 stages and 5 standard whole-house scenes sending real setScene messages', () => {
     const html = renderToStaticMarkup(<CasaSerraHome {...HOME_PROPS} initialDemo={VILLA} />)
     expect(html).toContain('自动演进')

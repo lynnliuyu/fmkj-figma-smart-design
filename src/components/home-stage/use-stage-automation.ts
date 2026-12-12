@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
 import type { Twin3dIframeHandle } from '@/components/twin-3d/Twin3dIframeHost'
-import type { Twin3dOutboundDeviceToggled } from '@/lib/twin3d-payload'
+import type { Twin3dDeviceCommand, Twin3dOutboundDeviceToggled } from '@/lib/twin3d-payload'
 
 import type { AutomationScriptSpec } from './proposal-catalog'
-import { VILLA_CHARGE_OFF, VILLA_CHARGING_SCRIPT_ID } from './villa-stage-data'
+import {
+  INITIAL_VILLA_CONTROLS,
+  projectVillaControls,
+  VILLA_CHARGE_OFF,
+  VILLA_CHARGING_SCRIPT_ID,
+} from './villa-stage-data'
 
 export const AUTOMATION_3D_READY_THRESHOLD = 0.94
 
@@ -23,6 +28,10 @@ export function useStageAutomation(
   const [automationPlayback, setAutomationPlayback] = useState<AutomationPlaybackState | null>(null)
   const [activeAutomationScriptId, setActiveAutomationScriptId] = useState<string | null>(null)
   const [automationPlayerExpanded, setAutomationPlayerExpanded] = useState(false)
+  const [villaControls, setVillaControls] = useState(INITIAL_VILLA_CONTROLS)
+  const recordVillaCommand = useCallback((command: Twin3dDeviceCommand) => {
+    setVillaControls((state) => projectVillaControls(state, command))
+  }, [])
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingRef = useRef<AutomationScriptSpec | null>(null)
   const chargeDemoActiveRef = useRef(false)
@@ -42,9 +51,10 @@ export function useStageAutomation(
     preconditionStepRef.current = false
     if (chargeDemoActiveRef.current) {
       twinHostRef.current?.sendCommands([VILLA_CHARGE_OFF])
+      recordVillaCommand(VILLA_CHARGE_OFF)
       chargeDemoActiveRef.current = false
     }
-  }, [twinHostRef])
+  }, [recordVillaCommand, twinHostRef])
 
   const canPlay = useCallback(
     () =>
@@ -65,6 +75,7 @@ export function useStageAutomation(
       preconditionStepRef.current = step.commands.some(
         (command) => command.type === 'vehicle.precondition',
       )
+      if (script.id.startsWith('villa-')) step.commands.forEach(recordVillaCommand)
       host.sendCommands([...step.commands])
       timerRef.current = setTimeout(() => {
         timerRef.current = null
@@ -80,7 +91,7 @@ export function useStageAutomation(
         }
       }, step.durationMs)
     },
-    [twinHostRef],
+    [recordVillaCommand, twinHostRef],
   )
 
   const flush = useCallback(() => {
@@ -113,12 +124,13 @@ export function useStageAutomation(
 
   const onVehicleCommandFeedback = useCallback(
     (message: Twin3dOutboundDeviceToggled) => {
-      if (
-        !preconditionStepRef.current ||
-        message.category !== 'vehicle' ||
-        message.active !== false
-      )
-        return
+      if (message.category === 'garage_door' && message.entityId === 'OP_GARAGE')
+        setVillaControls((state) => ({ ...state, open: message.active }))
+      if (message.category === 'ev_charger' && message.entityId === 'ev_charger_1')
+        setVillaControls((state) => ({ ...state, charging: message.active }))
+      if (message.category !== 'vehicle' || message.active) return
+      setVillaControls((state) => ({ ...state, cabin: 'off' }))
+      if (!preconditionStepRef.current) return
       cancel()
       setAutomationPlayback(
         (current) => current && { ...current, status: 'rejected', rejection: message.actionText },
@@ -127,7 +139,12 @@ export function useStageAutomation(
     [cancel],
   )
 
+  const resetVillaControls = useCallback(() => setVillaControls(INITIAL_VILLA_CONTROLS), [])
+
   return {
+    villaControls,
+    recordVillaCommand,
+    resetVillaControls,
     automationPlayback,
     activeAutomationScriptId,
     setActiveAutomationScriptId,
