@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { FilePlus2, Loader2, Sparkles, Trash2, Wand2 } from 'lucide-react'
 import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
@@ -63,7 +64,7 @@ type Props = {
   aiCopilot: boolean
 }
 
-export function PointMapDialogs({
+export const PointMapDialogs = memo(function PointMapDialogs({
   projectId,
   renaming,
   setRenaming,
@@ -592,4 +593,4 @@ export function PointMapDialogs({
       ) : null}
     </>
   )
-}
+})

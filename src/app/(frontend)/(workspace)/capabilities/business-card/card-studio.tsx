@@ -65,6 +65,39 @@ const FACES = [
   { value: 'both', label: '双面' },
 ] as const
 
+const FINISH_SELECTS = [
+  {
+    key: 'material',
+    label: '材质',
+    ariaLabel: '背景材质',
+    options: [
+      ['template', '版面默认'],
+      ['matte', '哑面'],
+      ['grain', '细纹'],
+      ['satin', '缎面'],
+    ],
+  },
+  {
+    key: 'density',
+    label: '密度',
+    ariaLabel: '排版密度',
+    options: [
+      ['airy', '舒展'],
+      ['compact', '紧凑'],
+    ],
+  },
+  {
+    key: 'edge',
+    label: '边缘',
+    ariaLabel: '边缘',
+    options: [
+      ['square', '直角'],
+      ['rounded', '圆角'],
+      ['framed', '细边框'],
+    ],
+  },
+] as const
+
 export function CardStudio({
   defaultInfo,
   defaultName,
@@ -241,8 +274,15 @@ export function CardStudio({
     }
   }
 
-  const card = (side: CardSide, useLayout: CardLayout = layout, useTone: CardTone = tone) => (
+  const card = (
+    side: CardSide,
+    useLayout: CardLayout = layout,
+    useTone: CardTone = tone,
+    canvasRef?: React.Ref<HTMLElement>,
+    key?: string,
+  ) => (
     <BusinessCard
+      key={key}
       layout={useLayout}
       tone={useTone}
       side={side}
@@ -250,6 +290,7 @@ export function CardStudio({
       images={images}
       hidden={hidden}
       finish={finish}
+      canvasRef={canvasRef}
     />
   )
   const preview = (side: CardSide, label?: string) => (
@@ -301,30 +342,17 @@ export function CardStudio({
               <SegmentedControlItem value="3d" label="3D" />
               <SegmentedControlItem value="phone" label="手机" />
             </SegmentedControl>
-            {view === 'flat' ? (
-              <SegmentedControl
-                label="卡面"
-                value={face}
-                onChange={(value) => setFace(value as Face)}
-                size="sm"
-                layout="hug"
-              >
-                {FACES.map((item) => (
-                  <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
-                ))}
-              </SegmentedControl>
-            ) : (
-              <SegmentedControl
-                label="卡面"
-                value={soloSide}
-                onChange={(value) => setFace(value as Face)}
-                size="sm"
-                layout="hug"
-              >
-                <SegmentedControlItem value="front" label="正面" />
-                <SegmentedControlItem value="back" label="背面" />
-              </SegmentedControl>
-            )}
+            <SegmentedControl
+              label="卡面"
+              value={view === 'flat' ? face : soloSide}
+              onChange={(value) => setFace(value as Face)}
+              size="sm"
+              layout="hug"
+            >
+              {(view === 'flat' ? FACES : FACES.slice(0, 2)).map((item) => (
+                <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
+              ))}
+            </SegmentedControl>
           </header>
 
           <section className="bg-muted/45 px-4 py-6 sm:px-8 sm:py-8" data-preview-mode={view}>
@@ -436,35 +464,25 @@ export function CardStudio({
             data-card-export-actions=""
             className="flex flex-wrap items-center gap-2 border-t border-border/70 px-3.5 py-3 sm:px-4"
           >
-            <Button
-              size="sm"
-              variant="primary"
-              data-card-export="zip"
-              icon={<Download />}
-              label="导出双面 ZIP"
-              isDisabled={exporting !== null}
-              isLoading={exporting === 'zip'}
-              onClick={() => void exportCard('zip')}
-            />
-            <Button
-              size="sm"
-              variant="secondary"
-              data-card-export="front"
-              icon={<ImagePlus />}
-              label="正面 PNG"
-              isDisabled={exporting !== null}
-              isLoading={exporting === 'front'}
-              onClick={() => void exportCard('front')}
-            />
-            <Button
-              size="sm"
-              variant="secondary"
-              data-card-export="back"
-              label="背面 PNG"
-              isDisabled={exporting !== null}
-              isLoading={exporting === 'back'}
-              onClick={() => void exportCard('back')}
-            />
+            {(
+              [
+                ['zip', 'primary', <Download key="zip" />, '导出双面 ZIP'],
+                ['front', 'secondary', <ImagePlus key="front" />, '正面 PNG'],
+                ['back', 'secondary', undefined, '背面 PNG'],
+              ] as const
+            ).map(([target, variant, icon, label]) => (
+              <Button
+                key={target}
+                size="sm"
+                variant={variant}
+                data-card-export={target}
+                icon={icon}
+                label={label}
+                isDisabled={exporting !== null}
+                isLoading={exporting === target}
+                onClick={() => void exportCard(target)}
+              />
+            ))}
             <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">
               {CARD_DPI} dpi 高清
             </span>
@@ -573,72 +591,34 @@ export function CardStudio({
                   </summary>
                   <div className="mt-3 space-y-2.5">
                     <section className="grid grid-cols-3 gap-2">
-                      <label className="space-y-1 text-[11px] font-medium text-fg-secondary">
-                        材质
-                        <span className="relative block">
-                          <select
-                            className={selectClass}
-                            aria-label="背景材质"
-                            value={finish.material}
-                            onChange={(event) =>
-                              setFinishValue(
-                                'material',
-                                event.target.value as CardFinish['material'],
-                              )
-                            }
-                          >
-                            <option value="template">版面默认</option>
-                            <option value="matte">哑面</option>
-                            <option value="grain">细纹</option>
-                            <option value="satin">缎面</option>
-                          </select>
-                          <ChevronDown
-                            className="pointer-events-none absolute top-1/2 right-1.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                            aria-hidden
-                          />
-                        </span>
-                      </label>
-                      <label className="space-y-1 text-[11px] font-medium text-fg-secondary">
-                        密度
-                        <span className="relative block">
-                          <select
-                            className={selectClass}
-                            aria-label="排版密度"
-                            value={finish.density}
-                            onChange={(event) =>
-                              setFinishValue('density', event.target.value as CardFinish['density'])
-                            }
-                          >
-                            <option value="airy">舒展</option>
-                            <option value="compact">紧凑</option>
-                          </select>
-                          <ChevronDown
-                            className="pointer-events-none absolute top-1/2 right-1.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                            aria-hidden
-                          />
-                        </span>
-                      </label>
-                      <label className="space-y-1 text-[11px] font-medium text-fg-secondary">
-                        边缘
-                        <span className="relative block">
-                          <select
-                            className={selectClass}
-                            aria-label="边缘"
-                            value={finish.edge}
-                            onChange={(event) =>
-                              setFinishValue('edge', event.target.value as CardFinish['edge'])
-                            }
-                          >
-                            <option value="square">直角</option>
-                            <option value="rounded">圆角</option>
-                            <option value="framed">细边框</option>
-                          </select>
-                          <ChevronDown
-                            className="pointer-events-none absolute top-1/2 right-1.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                            aria-hidden
-                          />
-                        </span>
-                      </label>
+                      {FINISH_SELECTS.map(({ key, label, ariaLabel, options }) => (
+                        <label
+                          key={key}
+                          className="space-y-1 text-[11px] font-medium text-fg-secondary"
+                        >
+                          {label}
+                          <span className="relative block">
+                            <select
+                              className={selectClass}
+                              aria-label={ariaLabel}
+                              value={finish[key]}
+                              onChange={(event) =>
+                                setFinishValue(key, event.target.value as CardFinish[typeof key])
+                              }
+                            >
+                              {options.map(([v, text]) => (
+                                <option key={v} value={v}>
+                                  {text}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDown
+                              className="pointer-events-none absolute top-1/2 right-1.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                              aria-hidden
+                            />
+                          </span>
+                        </label>
+                      ))}
                     </section>
                     <section className="grid grid-cols-2 gap-2">
                       {(
@@ -858,41 +838,12 @@ export function CardStudio({
               className="pointer-events-none fixed top-0 left-0 -translate-x-[200%] -translate-y-[200%] opacity-100"
               style={{ width: CARD_W, zIndex: -1 }}
             >
-              <BusinessCard
-                layout={layout}
-                tone={tone}
-                side="front"
-                info={info}
-                images={images}
-                hidden={hidden}
-                finish={finish}
-                canvasRef={front}
-              />
-              <BusinessCard
-                layout={layout}
-                tone={tone}
-                side="back"
-                info={info}
-                images={images}
-                hidden={hidden}
-                finish={finish}
-                canvasRef={back}
-              />
+              {card('front', layout, tone, front)}
+              {card('back', layout, tone, back)}
               {CARD_LAYOUTS.filter(
                 (item) => item.key !== layout.key && extraLayouts.includes(item.key),
               ).flatMap((item) =>
-                CARD_SIDES.map((side) => (
-                  <BusinessCard
-                    key={`${item.key}-${side}`}
-                    layout={item}
-                    tone={tone}
-                    side={side}
-                    info={info}
-                    images={images}
-                    hidden={hidden}
-                    finish={finish}
-                  />
-                )),
+                CARD_SIDES.map((side) => card(side, item, tone, undefined, `${item.key}-${side}`)),
               )}
             </section>,
             document.body,

@@ -9,8 +9,6 @@
  * - 实时查价接口遇 `403` / 无权限时静默降级为 `priceSynced: false`，待权限开通后自动写入
  *   `marketPrice` 与 `jdPriceSyncedAt`，绝不修改对外售价 `price`。
  */
-import crypto from 'node:crypto'
-
 import {
   isValidJdItemId,
   normalizeJdImageUrl,
@@ -19,6 +17,15 @@ import {
   parseJdSyncInput,
   type JdSyncParsedInput,
 } from '@/lib/product-jd'
+import {
+  fetchWhitelistedImageResponse,
+  formatCstTimestamp,
+  isSafeHttpsHostUrl,
+  signUnionMd5Params,
+  type UnionFetchLike,
+} from '@/lib/union-http'
+
+const SAFE_JD_GATEWAY_HOSTS = new Set(['api.jd.com'])
 
 export const JD_UNION_GATEWAY_URL = 'https://api.jd.com/routerjson'
 export const JD_UNION_TIMEOUT_MS = 15_000
@@ -64,7 +71,7 @@ export type JdGatewayEnvelopeResult<T = unknown> =
   | { ok: true; data: T }
   | { ok: false; code: 'FORBIDDEN' | 'UPSTREAM_ERROR'; status?: number; error: string }
 
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
+export type FetchLike = UnionFetchLike
 
 /** 从环境变量读取京东联盟凭证；任一缺失返回优雅提示，不抛异常、不泄密钥。 */
 export function readJdUnionConfig(
@@ -80,48 +87,14 @@ export function readJdUnionConfig(
 }
 
 /** 校验网关地址必须为 `https://api.jd.com/...`（防环境变量或代理注入 SSRF）。 */
-export function isSafeJdGatewayUrl(rawUrl: string): boolean {
-  try {
-    const u = new URL(rawUrl)
-    return (
-      u.protocol === 'https:' &&
-      !u.username &&
-      !u.password &&
-      u.hostname.trim().toLowerCase() === 'api.jd.com'
-    )
-  } catch {
-    return false
-  }
-}
+export const isSafeJdGatewayUrl = (rawUrl: string): boolean =>
+  isSafeHttpsHostUrl(rawUrl, SAFE_JD_GATEWAY_HOSTS)
 
 /** 按北京时间（UTC+8）格式化京东网关要求的 `YYYY-MM-DD HH:mm:ss`。 */
-export function formatJdTimestamp(date: Date = new Date()): string {
-  const cstMs = date.getTime() + 8 * 60 * 60 * 1000
-  const d = new Date(cstMs)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
-}
+export const formatJdTimestamp = formatCstTimestamp
 
-/**
- * 京东宙斯 / 联盟网关标准 MD5 签名：
- * 1. 排除 `sign` 与空值；
- * 2. 参数名 ASCII 升序；
- * 3. `secret + key1value1key2value2... + secret` UTF-8 MD5 转 32 位大写。
- */
-export function signJdUnionParams(
-  params: Record<string, string | undefined | null>,
-  secretKey: string,
-): string {
-  const keys = Object.keys(params)
-    .filter((k) => k !== 'sign' && params[k] != null && params[k] !== '')
-    .sort()
-  const joined = keys.map((k) => `${k}${params[k]}`).join('')
-  return crypto
-    .createHash('md5')
-    .update(`${secretKey}${joined}${secretKey}`, 'utf8')
-    .digest('hex')
-    .toUpperCase()
-}
+/** 京东宙斯 / 联盟网关标准 MD5 签名。 */
+export const signJdUnionParams = signUnionMd5Params
 
 function isForbiddenHint(code: unknown, message: string): boolean {
   const numCode = Number(code)
@@ -451,47 +424,19 @@ export async function downloadJdMainImage(
   rawImageUrl: string,
   opts: { fetchFn?: FetchLike } = {},
 ): Promise<JdImageDownloadResult> {
-  const fetchImpl = opts.fetchFn ?? fetch
-  let currentUrl = normalizeJdImageUrl(rawImageUrl)
-  if (!currentUrl) {
-    return { ok: false, error: '主图地址不在 *.360buyimg.com 白名单内' }
-  }
-
-  let res: Response | null = null
-  for (let hop = 0; hop < 4; hop += 1) {
-    try {
-      res = await fetchImpl(currentUrl, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: AbortSignal.timeout(JD_UNION_TIMEOUT_MS),
-      })
-    } catch {
-      return { ok: false, error: '下载京东主图失败或超时' }
-    }
-
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get('location')
-      void res.body?.cancel().catch(() => undefined)
-      if (!location) return { ok: false, error: '主图重定向缺少目标地址' }
-      let nextUrl: string
-      try {
-        nextUrl = new URL(location, currentUrl).toString()
-      } catch {
-        return { ok: false, error: '主图重定向地址无效' }
-      }
-      const checked = normalizeJdImageUrl(nextUrl)
-      if (!checked) {
-        return { ok: false, error: '主图重定向目标不在 *.360buyimg.com 白名单内' }
-      }
-      currentUrl = checked
-      continue
-    }
-    break
-  }
-
-  if (!res || !res.ok) {
-    return { ok: false, error: `下载主图失败（HTTP ${res?.status ?? 0}）` }
-  }
+  const fetched = await fetchWhitelistedImageResponse({
+    rawImageUrl,
+    normalizeUrl: normalizeJdImageUrl,
+    timeoutMs: JD_UNION_TIMEOUT_MS,
+    fetchFn: opts.fetchFn,
+    errors: {
+      invalidUrl: '主图地址不在 *.360buyimg.com 白名单内',
+      networkFailed: '下载京东主图失败或超时',
+      invalidRedirectTarget: '主图重定向目标不在 *.360buyimg.com 白名单内',
+    },
+  })
+  if (!fetched.ok) return fetched
+  const { res, finalUrl: currentUrl } = fetched
 
   const contentLength = Number(res.headers.get('content-length') || 0)
   if (contentLength > JD_IMAGE_MAX_BYTES) {

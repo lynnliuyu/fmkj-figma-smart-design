@@ -61,10 +61,6 @@ export const TWIN3D_GLB_FURNISHING_IDS = [
   'wall_boiler',
 ] as const
 
-export type Twin3dGlbFurnishingId = (typeof TWIN3D_GLB_FURNISHING_IDS)[number]
-
-export const TWIN3D_GLB_FURNISHING_SET = new Set<string>(TWIN3D_GLB_FURNISHING_IDS)
-
 /** 引擎侧 3 件独立收集的 MEP 精模（仅由 `pointMap` 单源投影，严禁混入纯白模 furniture）。 */
 export const TWIN3D_GLB_MEP_IDS = ['ev_charger_wallbox', 'pendant_light', 'smart_camera'] as const
 

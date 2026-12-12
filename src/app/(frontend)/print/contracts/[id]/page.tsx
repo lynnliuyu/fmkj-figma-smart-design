@@ -6,6 +6,7 @@ import { docToolbarGroups, resolveDocSetup } from '@/documents/registry'
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
 import { getPayloadClient } from '@/lib/payload'
+import { findPopulatedContract } from '@/lib/services/contract-service'
 import type { Project, Quote } from '@/payload-types'
 
 export const metadata = { title: '合同', robots: { index: false, follow: false } }
@@ -26,27 +27,7 @@ export default async function PrintContractPage({
   const user = await appAuth.getCurrentUser()
   if (!user) redirect(`/login?from=/print/contracts/${id}`)
   const payload = await getPayloadClient()
-  const contract = await payload
-    .findByID({
-      collection: 'contracts',
-      id,
-      depth: 1,
-      user,
-      overrideAccess: false,
-      populate: {
-        projects: { name: true, platform: true, owner: true },
-        quotes: {
-          title: true,
-          items: true,
-          fees: true,
-          discount: true,
-          productTotal: true,
-          feeTotal: true,
-          total: true,
-        },
-      },
-    })
-    .catch(() => null)
+  const contract = await findPopulatedContract(payload, id, user)
   if (!contract) notFound()
   const project = typeof contract.project === 'object' ? (contract.project as Project) : null
   const setup = await resolveDocSetup(

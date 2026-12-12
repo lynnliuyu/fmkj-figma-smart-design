@@ -174,6 +174,21 @@ export type ValidatedSmartPointsPlan = {
 
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 
+const rectToPoly = (a: number, b: number, c: number, d: number): NormPoint[] | null => {
+  const x0 = clamp(Math.min(a, c), 0.01, 0.99)
+  const y0 = clamp(Math.min(b, d), 0.01, 0.99)
+  const x1 = clamp(Math.max(a, c), 0.01, 0.99)
+  const y1 = clamp(Math.max(b, d), 0.01, 0.99)
+  return x1 - x0 >= 0.03 && y1 - y0 >= 0.03
+    ? [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+      ]
+    : null
+}
+
 function normalizePolyFromRaw(raw: Record<string, unknown>): NormPoint[] | null {
   const rawPoly = Array.isArray(raw.poly)
     ? raw.poly
@@ -197,14 +212,13 @@ function normalizePolyFromRaw(raw: Record<string, unknown>): NormPoint[] | null 
       const nx = clamp(x, 0.01, 0.99)
       const ny = clamp(y, 0.01, 0.99)
       const prev = pts[pts.length - 1]
-      if (!prev || Math.hypot(prev[0] - nx, prev[1] - ny) >= 0.004) {
-        pts.push([nx, ny])
-      }
+      if (!prev || Math.hypot(prev[0] - nx, prev[1] - ny) >= 0.004) pts.push([nx, ny])
     }
-    if (pts.length >= 3) {
-      const first = pts[0]
-      const last = pts[pts.length - 1]
-      if (Math.hypot(first[0] - last[0], first[1] - last[1]) < 0.004) pts.pop()
+    if (
+      pts.length >= 3 &&
+      Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.004
+    ) {
+      pts.pop()
     }
     if (pts.length >= 3 && polygonArea(pts) >= 0.0015) return pts
   }
@@ -212,51 +226,13 @@ function normalizePolyFromRaw(raw: Record<string, unknown>): NormPoint[] | null 
   // 支持 rect: [x0, y0, x1, y1] 或 bbox: [x0, y0, x1, y1] 或 { x, y, w, h }
   const rect = raw.rect ?? raw.bbox
   if (Array.isArray(rect) && rect.length >= 4) {
-    const a = Number(rect[0])
-    const b = Number(rect[1])
-    const c = Number(rect[2])
-    const d = Number(rect[3])
-    if ([a, b, c, d].every(Number.isFinite)) {
-      const x0 = clamp(Math.min(a, c), 0.01, 0.99)
-      const y0 = clamp(Math.min(b, d), 0.01, 0.99)
-      const x1 = clamp(Math.max(a, c), 0.01, 0.99)
-      const y1 = clamp(Math.max(b, d), 0.01, 0.99)
-      if (x1 - x0 >= 0.03 && y1 - y0 >= 0.03) {
-        return [
-          [x0, y0],
-          [x1, y0],
-          [x1, y1],
-          [x0, y1],
-        ]
-      }
-    }
+    const nums = rect.slice(0, 4).map(Number)
+    if (nums.every(Number.isFinite)) return rectToPoly(nums[0], nums[1], nums[2], nums[3])
   } else if (rect && typeof rect === 'object') {
-    const r = rect as {
-      x?: unknown
-      y?: unknown
-      w?: unknown
-      h?: unknown
-      width?: unknown
-      height?: unknown
-    }
-    const x = Number(r.x)
-    const y = Number(r.y)
-    const w = Number(r.w ?? r.width)
-    const h = Number(r.h ?? r.height)
-    if ([x, y, w, h].every(Number.isFinite) && w >= 0.03 && h >= 0.03) {
-      const x0 = clamp(x, 0.01, 0.99)
-      const y0 = clamp(y, 0.01, 0.99)
-      const x1 = clamp(x + w, 0.01, 0.99)
-      const y1 = clamp(y + h, 0.01, 0.99)
-      if (x1 - x0 >= 0.03 && y1 - y0 >= 0.03) {
-        return [
-          [x0, y0],
-          [x1, y0],
-          [x1, y1],
-          [x0, y1],
-        ]
-      }
-    }
+    const r = rect as Record<string, unknown>
+    const [x, y, w, h] = [Number(r.x), Number(r.y), Number(r.w ?? r.width), Number(r.h ?? r.height)]
+    if ([x, y, w, h].every(Number.isFinite) && w >= 0.03 && h >= 0.03)
+      return rectToPoly(x, y, x + w, y + h)
   }
   return null
 }
@@ -268,49 +244,35 @@ export function extractExistingSheetAreaAnchors(
 ): ExistingSheetAreaAnchor[] {
   const sw = sheet.w > 0 ? sheet.w : SHEET.width
   const sh = sheet.h > 0 ? sheet.h : SHEET.height
-  const areas = doc.objects.filter(
-    (o): o is AreaObj =>
-      o.kind === 'area' &&
-      o.x + o.w / 2 >= sheet.x &&
-      o.x + o.w / 2 <= sheet.x + sw &&
-      o.y + o.h / 2 >= sheet.y &&
-      o.y + o.h / 2 <= sheet.y + sh,
-  )
-
-  return areas
+  const normPt = (x: number, y: number): NormPoint => [
+    Number(clamp((x - sheet.x) / sw, 0.005, 0.995).toFixed(4)),
+    Number(clamp((y - sheet.y) / sh, 0.005, 0.995).toFixed(4)),
+  ]
+  return doc.objects
+    .filter(
+      (o): o is AreaObj =>
+        o.kind === 'area' &&
+        o.x + o.w / 2 >= sheet.x &&
+        o.x + o.w / 2 <= sheet.x + sw &&
+        o.y + o.h / 2 >= sheet.y &&
+        o.y + o.h / 2 <= sheet.y + sh,
+    )
     .map((a) => {
       const poly: NormPoint[] =
         a.poly && a.poly.length >= 3
-          ? a.poly.map((p) => [
-              Number(clamp((p.x - sheet.x) / sw, 0.005, 0.995).toFixed(4)),
-              Number(clamp((p.y - sheet.y) / sh, 0.005, 0.995).toFixed(4)),
-            ])
+          ? a.poly.map((p) => normPt(p.x, p.y))
           : [
-              [
-                Number(clamp((a.x - sheet.x) / sw, 0.005, 0.995).toFixed(4)),
-                Number(clamp((a.y - sheet.y) / sh, 0.005, 0.995).toFixed(4)),
-              ],
-              [
-                Number(clamp((a.x + a.w - sheet.x) / sw, 0.005, 0.995).toFixed(4)),
-                Number(clamp((a.y - sheet.y) / sh, 0.005, 0.995).toFixed(4)),
-              ],
-              [
-                Number(clamp((a.x + a.w - sheet.x) / sw, 0.005, 0.995).toFixed(4)),
-                Number(clamp((a.y + a.h - sheet.y) / sh, 0.005, 0.995).toFixed(4)),
-              ],
-              [
-                Number(clamp((a.x - sheet.x) / sw, 0.005, 0.995).toFixed(4)),
-                Number(clamp((a.y + a.h - sheet.y) / sh, 0.005, 0.995).toFixed(4)),
-              ],
+              normPt(a.x, a.y),
+              normPt(a.x + a.w, a.y),
+              normPt(a.x + a.w, a.y + a.h),
+              normPt(a.x, a.y + a.h),
             ]
-      const bbox = polygonBounds(poly)
-      const areaType: AreaType = isAreaType(a.areaType) ? a.areaType : inferAreaType(a.name)
       return {
         id: a.id,
         name: a.name,
-        areaType,
+        areaType: isAreaType(a.areaType) ? a.areaType : inferAreaType(a.name),
         poly,
-        bbox,
+        bbox: polygonBounds(poly),
       }
     })
     .filter((a) => polygonArea(a.poly) >= 0.0005)
@@ -676,51 +638,64 @@ export function parseAndValidateSmartPointsVisionResult(
   const placements: ValidatedVisionPlacement[] = []
   const countByType = new Map<string, number>()
 
+  const parseRawXY = (rec: Record<string, unknown>, deviceType: string): NormPoint | null => {
+    const rawStrip = deviceType === 'light-strip' ? parseRawVisionStripPath(rec) : null
+    const mid = rawStrip ? normPolylineMidpoint(rawStrip) : null
+    const rawX = Number.isFinite(Number(rec.x)) ? Number(rec.x) : (mid?.[0] ?? Number.NaN)
+    const rawY = Number.isFinite(Number(rec.y)) ? Number(rec.y) : (mid?.[1] ?? Number.NaN)
+    if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) return null
+    if (rawX < -0.05 || rawX > 1.05 || rawY < -0.05 || rawY > 1.05) return null
+    return [rawX, rawY]
+  }
+  const parseReason = (rec: Record<string, unknown>) =>
+    typeof rec.reason === 'string' && rec.reason.trim() ? rec.reason.trim().slice(0, 60) : undefined
+  const pushStrip = (
+    ownerRoom: ValidatedVisionRoom,
+    rec: Record<string, unknown>,
+    anchorX: number,
+    anchorY: number,
+    isOriginal: boolean,
+    reason?: string,
+  ) => {
+    const strip = resolveVisionLightStrip({
+      rec,
+      room: ownerRoom,
+      anchorX,
+      anchorY,
+      sheetX: opts.sheetX,
+      sheetY: opts.sheetY,
+      sheetWidth: sheetW,
+      sheetHeight: sheetH,
+      isOriginal,
+    })
+    placements.push({
+      roomId: ownerRoom.id,
+      roomName: ownerRoom.name,
+      deviceType: 'light-strip',
+      x: strip.x,
+      y: strip.y,
+      canvasX: strip.canvasX,
+      canvasY: strip.canvasY,
+      path: strip.path,
+      canvasPath: strip.canvasPath,
+      angle: strip.angle,
+      origin: isOriginal ? 'original_plan' : 'ai_supplement',
+      ...(reason ? { reason } : {}),
+    })
+    countByType.set('light-strip', (countByType.get('light-strip') ?? 0) + 1)
+  }
+
   // Pass 1：先锁定 100% 原图点位（不套数量上限、不做去重叠推挤，确保原图设计零丢弃零偏移）
   for (const { rec, deviceType } of originalCandidates) {
     if (placements.length >= MAX_ORIGINAL_POINTS_PER_SHEET) break
-    const rawStrip = deviceType === 'light-strip' ? parseRawVisionStripPath(rec) : null
-    const rawStripMid = rawStrip ? normPolylineMidpoint(rawStrip) : null
-    const rawX = Number.isFinite(Number(rec.x)) ? Number(rec.x) : (rawStripMid?.[0] ?? Number.NaN)
-    const rawY = Number.isFinite(Number(rec.y)) ? Number(rec.y) : (rawStripMid?.[1] ?? Number.NaN)
-    if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) continue
-    if (rawX < -0.05 || rawX > 1.05 || rawY < -0.05 || rawY > 1.05) continue
-
-    const ownerRoom = findOwningRoomForOriginal(rooms, rec.roomId, rec.room, rawX, rawY)
+    const raw = parseRawXY(rec, deviceType)
+    if (!raw) continue
+    const ownerRoom = findOwningRoomForOriginal(rooms, rec.roomId, rec.room, raw[0], raw[1])
     if (!ownerRoom) continue
-
-    const [finalX, finalY] = preserveOriginalPointCoords(ownerRoom, rawX, rawY, deviceType)
-    const reason =
-      typeof rec.reason === 'string' && rec.reason.trim()
-        ? rec.reason.trim().slice(0, 60)
-        : undefined
-
+    const [finalX, finalY] = preserveOriginalPointCoords(ownerRoom, raw[0], raw[1], deviceType)
+    const reason = parseReason(rec)
     if (deviceType === 'light-strip') {
-      const strip = resolveVisionLightStrip({
-        rec,
-        room: ownerRoom,
-        anchorX: finalX,
-        anchorY: finalY,
-        sheetX: opts.sheetX,
-        sheetY: opts.sheetY,
-        sheetWidth: sheetW,
-        sheetHeight: sheetH,
-        isOriginal: true,
-      })
-      placements.push({
-        roomId: ownerRoom.id,
-        roomName: ownerRoom.name,
-        deviceType,
-        x: strip.x,
-        y: strip.y,
-        canvasX: strip.canvasX,
-        canvasY: strip.canvasY,
-        path: strip.path,
-        canvasPath: strip.canvasPath,
-        angle: strip.angle,
-        origin: 'original_plan',
-        ...(reason ? { reason } : {}),
-      })
+      pushStrip(ownerRoom, rec, finalX, finalY, true, reason)
     } else {
       placements.push({
         roomId: ownerRoom.id,
@@ -733,8 +708,8 @@ export function parseAndValidateSmartPointsVisionResult(
         origin: 'original_plan',
         ...(reason ? { reason } : {}),
       })
+      countByType.set(deviceType, (countByType.get(deviceType) ?? 0) + 1)
     }
-    countByType.set(deviceType, (countByType.get(deviceType) ?? 0) + 1)
   }
 
   const lockedOriginalPlacements = [...placements]
@@ -745,20 +720,12 @@ export function parseAndValidateSmartPointsVisionResult(
     const maxTotal = Math.max(MAX_POINTS_PER_SHEET, lockedOriginalPlacements.length + 40)
     for (const { rec, deviceType } of supplementCandidates) {
       if (placements.length >= maxTotal) break
-
       const cap = FLOOR_CAP_BY_TYPE[deviceType]
       if (cap !== undefined && (countByType.get(deviceType) ?? 0) >= cap) continue
-
-      const rawStrip = deviceType === 'light-strip' ? parseRawVisionStripPath(rec) : null
-      const rawStripMid = rawStrip ? normPolylineMidpoint(rawStrip) : null
-      const rawX = Number.isFinite(Number(rec.x)) ? Number(rec.x) : (rawStripMid?.[0] ?? Number.NaN)
-      const rawY = Number.isFinite(Number(rec.y)) ? Number(rec.y) : (rawStripMid?.[1] ?? Number.NaN)
-      if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) continue
-      if (rawX < -0.05 || rawX > 1.05 || rawY < -0.05 || rawY > 1.05) continue
-
-      const ownerRoom = findOwningRoom(rooms, rec.roomId, rec.room, rawX, rawY)
+      const raw = parseRawXY(rec, deviceType)
+      if (!raw) continue
+      const ownerRoom = findOwningRoom(rooms, rec.roomId, rec.room, raw[0], raw[1])
       if (!ownerRoom) continue
-
       // 卧室和卫生间禁止放置监控摄像头
       if (
         deviceType === 'camera' &&
@@ -769,43 +736,13 @@ export function parseAndValidateSmartPointsVisionResult(
         continue
       }
 
-      const reason =
-        typeof rec.reason === 'string' && rec.reason.trim()
-          ? rec.reason.trim().slice(0, 60)
-          : undefined
-
+      const reason = parseReason(rec)
+      const [clampedX, clampedY] = clampPointIntoRoom(ownerRoom, raw[0], raw[1], deviceType)
       if (deviceType === 'light-strip') {
-        const [clampedX, clampedY] = clampPointIntoRoom(ownerRoom, rawX, rawY, deviceType)
-        const strip = resolveVisionLightStrip({
-          rec,
-          room: ownerRoom,
-          anchorX: clampedX,
-          anchorY: clampedY,
-          sheetX: opts.sheetX,
-          sheetY: opts.sheetY,
-          sheetWidth: sheetW,
-          sheetHeight: sheetH,
-          isOriginal: false,
-        })
-        placements.push({
-          roomId: ownerRoom.id,
-          roomName: ownerRoom.name,
-          deviceType,
-          x: strip.x,
-          y: strip.y,
-          canvasX: strip.canvasX,
-          canvasY: strip.canvasY,
-          path: strip.path,
-          canvasPath: strip.canvasPath,
-          angle: strip.angle,
-          origin: 'ai_supplement',
-          ...(reason ? { reason } : {}),
-        })
-        countByType.set(deviceType, (countByType.get(deviceType) ?? 0) + 1)
+        pushStrip(ownerRoom, rec, clampedX, clampedY, false, reason)
         continue
       }
 
-      const [clampedX, clampedY] = clampPointIntoRoom(ownerRoom, rawX, rawY, deviceType)
       const [finalX, finalY] = deOverlapPointInRoom(
         ownerRoom,
         clampedX,
@@ -820,15 +757,14 @@ export function parseAndValidateSmartPointsVisionResult(
       )
       const canvasX = Math.round(opts.sheetX + finalX * sheetW)
       const canvasY = Math.round(opts.sheetY + finalY * sheetH)
-
       // 保护原图点位：按取整后的实际画布整数坐标复核，确保实际落图间距随标尺动态保底
-      if (lockedOriginalPlacements.length > 0) {
-        const collidesWithOriginal = lockedOriginalPlacements.some(
+      if (
+        lockedOriginalPlacements.some(
           (orig) => Math.hypot(canvasX - orig.canvasX, canvasY - orig.canvasY) < minSuppToOrigPx,
         )
-        if (collidesWithOriginal) continue
+      ) {
+        continue
       }
-
       placements.push({
         roomId: ownerRoom.id,
         roomName: ownerRoom.name,

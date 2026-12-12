@@ -7,6 +7,7 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { Layout, LayoutContent } from '@astryxdesign/core/Layout'
+import { TemplateSwatches as Swatches } from '@/components/proposal-template-card'
 import { cn } from '@/lib/utils'
 
 import type { ProposalKind } from './framework'
@@ -18,27 +19,7 @@ const KIND_TABS: { value: ProposalKind; label: string; hint: string }[] = [
 ]
 const MAX_COMPARE = 3
 const pad = (n: number) => String(n).padStart(2, '0')
-
-/** 主题色板：纸色、主色、强调色、浅色面板 */
-export function Swatches({ colors, className }: { colors: string[]; className?: string }) {
-  const counts = new Map<string, number>()
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'flex shrink-0 overflow-hidden rounded-sm ring-1 ring-foreground/10',
-        className,
-      )}
-    >
-      {colors.map((c) => {
-        const nth = counts.get(c) ?? 0
-        counts.set(c, nth + 1)
-        // 按同色值出现次序生成稳定 key，既允许重复色值，又完全脱离数组下标 i
-        return <span key={`${c}:${nth}`} className="size-3" style={{ backgroundColor: c }} />
-      })}
-    </span>
-  )
-}
+export { Swatches }
 
 /** 把 1440px 宽的打印页按容器宽度缩放显示（只读预览） */
 function FramePreview({

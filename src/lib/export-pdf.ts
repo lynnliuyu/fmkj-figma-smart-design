@@ -631,12 +631,6 @@ function bytesToDataUrl(bytes: Uint8Array, mime = 'image/jpeg'): string {
   return `data:${mime};base64,${btoa(bin)}`
 }
 
-export async function exportPagesAsPdf(elements: HTMLElement[], fileName: string) {
-  const pdfPages = await renderPagesToJpegs(elements)
-  downloadBlob(buildPdfFromJpegs(pdfPages), `${fileName}.pdf`)
-  return pdfPages.length
-}
-
 export async function exportPagesAsPdfBundle(
   elements: HTMLElement[],
   fileName: string,

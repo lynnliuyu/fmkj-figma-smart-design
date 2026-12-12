@@ -16,18 +16,25 @@ const anyOf =
 const LIGHT = cat('lighting')
 const CONTROL = (t: string) => cat('switch')(t) || t === 'touch-panel'
 
-const light = (reason = '基础照明与氛围照明'): Need => ({
-  label: '照明',
-  match: LIGHT,
-  level: 'core',
+const need = (
+  label: string,
+  match: (t: string) => boolean,
+  level: Level,
+  reason: string,
+): Need => ({
+  label,
+  match,
+  level,
   reason,
 })
-const control = (reason = '灯光可本地控制，也能接入场景'): Need => ({
-  label: '智能开关 / 面板',
-  match: CONTROL,
-  level: 'core',
-  reason,
-})
+const light = (reason = '基础照明与氛围照明') => need('照明', LIGHT, 'core', reason)
+const control = (reason = '灯光可本地控制，也能接入场景') =>
+  need('智能开关 / 面板', CONTROL, 'core', reason)
+const motion = (reason: string, level: Level = 'recommended') =>
+  need('人体传感器', anyOf('motion-sensor'), level, reason)
+const water = (reason: string) => need('水浸传感器', anyOf('water-sensor'), 'recommended', reason)
+const curtain = (reason: string, level: Level = 'recommended') =>
+  need('电动窗帘', anyOf('curtain-track'), level, reason)
 
 const RULES: Record<AreaType, { needs: Need[]; scenes: string[] }> = {
   terrace: {
@@ -39,44 +46,21 @@ const RULES: Record<AreaType, { needs: Need[]; scenes: string[] }> = {
     scenes: ['门廊迎宾：访客到达后点亮门口照明'],
   },
   laundry: {
-    needs: [
-      light('洗烘和整理衣物时的操作照明'),
-      {
-        label: '水浸传感器',
-        match: anyOf('water-sensor'),
-        level: 'recommended',
-        reason: '洗衣机或排水口漏水及时告警',
-      },
-    ],
+    needs: [light('洗烘和整理衣物时的操作照明'), water('洗衣机或排水口漏水及时告警')],
     scenes: ['洗衣防漏：检测到积水时推送告警'],
   },
   entrance: {
     needs: [
-      {
-        label: '智能门锁',
-        match: anyOf('smart-lock'),
-        level: 'core',
-        reason: '指纹 / 人脸开门，开锁即触发回家模式',
-      },
+      need('智能门锁', anyOf('smart-lock'), 'core', '指纹 / 人脸开门，开锁即触发回家模式'),
       light('进门第一盏灯'),
-      {
-        label: '人体传感器',
-        match: anyOf('motion-sensor'),
-        level: 'recommended',
-        reason: '进门自动亮灯，离开后自动关闭',
-      },
-      {
-        label: '场景面板',
-        match: CONTROL,
-        level: 'recommended',
-        reason: '门口一键「回家 / 离家」',
-      },
-      {
-        label: '门铃 / 摄像头',
-        match: anyOf('doorbell', 'camera', 'contact-sensor'),
-        level: 'optional',
-        reason: '访客识别、入户门状态提醒',
-      },
+      motion('进门自动亮灯，离开后自动关闭'),
+      need('场景面板', CONTROL, 'recommended', '门口一键「回家 / 离家」'),
+      need(
+        '门铃 / 摄像头',
+        anyOf('doorbell', 'camera', 'contact-sensor'),
+        'optional',
+        '访客识别、入户门状态提醒',
+      ),
     ],
     scenes: [
       '回家模式：开锁后玄关灯、客厅主灯依次亮起，窗帘自动打开',
@@ -87,24 +71,19 @@ const RULES: Record<AreaType, { needs: Need[]; scenes: string[] }> = {
     needs: [
       light('主照明 + 筒射灯 + 灯带，分组控制营造层次'),
       control('分回路控制，支持会客、观影等场景'),
-      {
-        label: '电动窗帘',
-        match: anyOf('curtain-track'),
-        level: 'recommended',
-        reason: '观影、起床场景联动窗帘开合',
-      },
-      {
-        label: '中控屏 / 智能音箱',
-        match: anyOf('touch-panel', 'speaker'),
-        level: 'recommended',
-        reason: '集中控制和语音控制全屋设备',
-      },
-      {
-        label: '温湿度 / 空调控制',
-        match: anyOf('temp-sensor', 'vrf-controller'),
-        level: 'optional',
-        reason: '按温湿度自动调节空调',
-      },
+      curtain('观影、起床场景联动窗帘开合'),
+      need(
+        '中控屏 / 智能音箱',
+        anyOf('touch-panel', 'speaker'),
+        'recommended',
+        '集中控制和语音控制全屋设备',
+      ),
+      need(
+        '温湿度 / 空调控制',
+        anyOf('temp-sensor', 'vrf-controller'),
+        'optional',
+        '按温湿度自动调节空调',
+      ),
     ],
     scenes: ['会客模式：主灯与筒灯全亮，窗帘打开', '观影模式：主灯关闭，灯带 30% 暖光，窗帘闭合'],
   },
@@ -112,7 +91,7 @@ const RULES: Record<AreaType, { needs: Need[]; scenes: string[] }> = {
     needs: [
       light('餐吊灯或筒灯，显色好、可调光'),
       control(),
-      { label: '智能音箱', match: anyOf('speaker'), level: 'optional', reason: '用餐背景音乐' },
+      need('智能音箱', anyOf('speaker'), 'optional', '用餐背景音乐'),
     ],
     scenes: ['用餐模式：餐吊灯 80% 暖光，其余区域灯光调暗'],
   },
@@ -120,24 +99,9 @@ const RULES: Record<AreaType, { needs: Need[]; scenes: string[] }> = {
     needs: [
       light('操作台面无阴影照明'),
       control(),
-      {
-        label: '烟雾 / 燃气报警',
-        match: anyOf('smoke-sensor'),
-        level: 'core',
-        reason: '火情、燃气泄漏早期报警',
-      },
-      {
-        label: '水浸传感器',
-        match: anyOf('water-sensor'),
-        level: 'recommended',
-        reason: '水槽下方漏水及时告警',
-      },
-      {
-        label: '人体传感器',
-        match: anyOf('motion-sensor'),
-        level: 'optional',
-        reason: '双手占用时人来灯亮',
-      },
+      need('烟雾 / 燃气报警', anyOf('smoke-sensor'), 'core', '火情、燃气泄漏早期报警'),
+      water('水槽下方漏水及时告警'),
+      motion('双手占用时人来灯亮', 'optional'),
     ],
     scenes: ['安全联动：烟雾或燃气报警时推送手机，并联动声光提醒'],
   },
@@ -145,24 +109,14 @@ const RULES: Record<AreaType, { needs: Need[]; scenes: string[] }> = {
     needs: [
       light('主灯 + 床头阅读 + 夜灯'),
       control('门口与床头双控'),
-      {
-        label: '电动窗帘',
-        match: anyOf('curtain-track'),
-        level: 'recommended',
-        reason: '定时开合，起床自然光唤醒',
-      },
-      {
-        label: '人体传感器',
-        match: anyOf('motion-sensor'),
-        level: 'recommended',
-        reason: '起夜自动亮起低亮度夜灯',
-      },
-      {
-        label: '温湿度 / 空调控制',
-        match: anyOf('temp-sensor', 'vrf-controller'),
-        level: 'optional',
-        reason: '睡眠时自动调节空调',
-      },
+      curtain('定时开合，起床自然光唤醒'),
+      motion('起夜自动亮起低亮度夜灯'),
+      need(
+        '温湿度 / 空调控制',
+        anyOf('temp-sensor', 'vrf-controller'),
+        'optional',
+        '睡眠时自动调节空调',
+      ),
     ],
     scenes: [
       '睡眠模式：关闭全部灯光，窗帘闭合，空调切换睡眠温度',
@@ -173,50 +127,26 @@ const RULES: Record<AreaType, { needs: Need[]; scenes: string[] }> = {
     needs: [
       light('护眼、无频闪照明'),
       control(),
-      {
-        label: '温湿度传感器',
-        match: anyOf('temp-sensor'),
-        level: 'recommended',
-        reason: '关注孩子房间温湿度',
-      },
-      {
-        label: '电动窗帘',
-        match: anyOf('curtain-track'),
-        level: 'optional',
-        reason: '午睡、晚睡定时闭合',
-      },
+      need('温湿度传感器', anyOf('temp-sensor'), 'recommended', '关注孩子房间温湿度'),
+      curtain('午睡、晚睡定时闭合', 'optional'),
     ],
     scenes: ['学习模式：书桌区域 4000K 中性光，亮度 80%', '晚安模式：21:30 灯光渐暗，窗帘闭合'],
   },
   study: {
-    needs: [
-      light('工作照明 + 氛围照明'),
-      control(),
-      {
-        label: '电动窗帘',
-        match: anyOf('curtain-track'),
-        level: 'optional',
-        reason: '视频会议时一键遮光',
-      },
-    ],
+    needs: [light('工作照明 + 氛围照明'), control(), curtain('视频会议时一键遮光', 'optional')],
     scenes: ['专注模式：主灯 4000K 全亮，音箱静音'],
   },
   bathroom: {
     needs: [
       light('镜前与淋浴区照明'),
-      {
-        label: '感应或开关控制',
-        match: (t) => CONTROL(t) || t === 'motion-sensor',
-        level: 'core',
-        reason: '人来灯亮，人走自动关闭',
-      },
-      {
-        label: '水浸传感器',
-        match: anyOf('water-sensor'),
-        level: 'recommended',
-        reason: '地漏、洗衣机漏水告警',
-      },
-      { label: '浴霸 / 换气', match: anyOf('other'), level: 'optional', reason: '洗浴前远程预热' },
+      need(
+        '感应或开关控制',
+        (t) => CONTROL(t) || t === 'motion-sensor',
+        'core',
+        '人来灯亮，人走自动关闭',
+      ),
+      water('地漏、洗衣机漏水告警'),
+      need('浴霸 / 换气', anyOf('other'), 'optional', '洗浴前远程预热'),
     ],
     scenes: [
       '人来灯亮：感应到有人自动亮灯，无人 3 分钟后关闭',
@@ -226,109 +156,57 @@ const RULES: Record<AreaType, { needs: Need[]; scenes: string[] }> = {
   balcony: {
     needs: [
       light(),
-      {
-        label: '电动窗帘',
-        match: anyOf('curtain-track'),
-        level: 'recommended',
-        reason: '遮阳、隐私，随日照自动开合',
-      },
-      { label: '智能晾衣架', match: anyOf('other'), level: 'optional', reason: '一键升降、烘干' },
+      curtain('遮阳、隐私，随日照自动开合'),
+      need('智能晾衣架', anyOf('other'), 'optional', '一键升降、烘干'),
     ],
     scenes: ['日落模式：日落后阳台灯自动亮起，22:00 关闭'],
   },
   corridor: {
     needs: [
       light(),
-      {
-        label: '人体传感器',
-        match: anyOf('motion-sensor'),
-        level: 'recommended',
-        reason: '夜间经过自动亮灯，不用摸黑找开关',
-      },
-      { label: '开关', match: CONTROL, level: 'optional', reason: '两端双控' },
+      motion('夜间经过自动亮灯，不用摸黑找开关'),
+      need('开关', CONTROL, 'optional', '两端双控'),
     ],
     scenes: ['夜间通行：22:00 后感应亮灯，亮度 30%'],
   },
   stairs: {
     needs: [
       light('踏步灯 + 筒灯'),
-      {
-        label: '人体传感器',
-        match: anyOf('motion-sensor'),
-        level: 'recommended',
-        reason: '踏步灯逐级点亮，30 秒后熄灭',
-      },
-      { label: '上下双控', match: CONTROL, level: 'optional', reason: '楼上楼下都能控制' },
+      motion('踏步灯逐级点亮，30 秒后熄灭'),
+      need('上下双控', CONTROL, 'optional', '楼上楼下都能控制'),
     ],
     scenes: ['感应照明：有人上下楼时踏步灯逐级点亮，无人后自动熄灭'],
   },
   closet: {
-    needs: [
-      light('柜内灯带 + 顶灯'),
-      {
-        label: '人体传感器',
-        match: anyOf('motion-sensor'),
-        level: 'recommended',
-        reason: '进门即亮，离开即关',
-      },
-    ],
+    needs: [light('柜内灯带 + 顶灯'), motion('进门即亮，离开即关')],
     scenes: ['进门即亮：感应到有人时柜内灯带亮起'],
   },
   theater: {
     needs: [
       light('可调光的氛围照明'),
       control(),
-      {
-        label: '电动窗帘',
-        match: anyOf('curtain-track'),
-        level: 'recommended',
-        reason: '观影一键遮光',
-      },
-      {
-        label: '中控屏',
-        match: anyOf('touch-panel'),
-        level: 'recommended',
-        reason: '影音、灯光、窗帘集中控制',
-      },
+      curtain('观影一键遮光'),
+      need('中控屏', anyOf('touch-panel'), 'recommended', '影音、灯光、窗帘集中控制'),
     ],
     scenes: ['影院模式：灯光渐暗至 5%，窗帘闭合，投影开启'],
   },
   leisure: {
-    needs: [
-      light(),
-      control(),
-      { label: '智能音箱', match: anyOf('speaker'), level: 'optional', reason: '背景音乐' },
-    ],
+    needs: [light(), control(), need('智能音箱', anyOf('speaker'), 'optional', '背景音乐')],
     scenes: ['休闲模式：氛围灯 50%，播放背景音乐'],
   },
   garage: {
     needs: [
       light(),
-      {
-        label: '人体传感器',
-        match: anyOf('motion-sensor'),
-        level: 'recommended',
-        reason: '停车自动亮灯',
-      },
-      { label: '摄像头', match: anyOf('camera'), level: 'recommended', reason: '车辆与出入安全' },
+      motion('停车自动亮灯'),
+      need('摄像头', anyOf('camera'), 'recommended', '车辆与出入安全'),
     ],
     scenes: ['到家联动：车库门打开时灯光自动亮起'],
   },
   utility: {
     needs: [
       light(),
-      {
-        label: '水浸传感器',
-        match: anyOf('water-sensor'),
-        level: 'recommended',
-        reason: '热水器、洗衣机漏水告警',
-      },
-      {
-        label: '烟雾报警',
-        match: anyOf('smoke-sensor'),
-        level: 'optional',
-        reason: '设备间火情报警',
-      },
+      water('热水器、洗衣机漏水告警'),
+      need('烟雾报警', anyOf('smoke-sensor'), 'optional', '设备间火情报警'),
     ],
     scenes: ['漏水告警：检测到漏水立即推送手机'],
   },

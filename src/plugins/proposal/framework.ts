@@ -11,71 +11,38 @@
  * 6. 施工交底是独立版式（不含价格），不和业主方案混排、不参与章节编排。
  */
 
+const sec = <const V extends string>(
+  value: V,
+  label: string,
+  description: string,
+  pages: string,
+  needsPoints: boolean,
+  price: boolean,
+) => ({ value, label, description, pages, needsPoints, price })
+
 export const DECK_SECTIONS = [
-  {
-    value: 'cover',
-    label: '封面',
-    description: '品牌、标题、项目与预算',
-    pages: '1 页',
-    needsPoints: false,
-    price: false,
-  },
-  {
-    value: 'plans',
-    label: '住宅平面',
-    description: '每张图纸一页，点位编号与索引',
-    pages: '每张图纸 1 页',
-    needsPoints: true,
-    price: false,
-  },
-  {
-    value: 'system',
-    label: '系统与设备',
-    description: '网络拓扑、设备类别与配置原则',
-    pages: '1 页',
-    needsPoints: true,
-    price: false,
-  },
-  {
-    value: 'zones',
-    label: '空间章节',
-    description: '进门、休息、看护、专注四个空间章节',
-    pages: '每个有设备的空间 1 页（最多 4 页）',
-    needsPoints: true,
-    price: true,
-  },
-  {
-    value: 'scenes',
-    label: '生活场景',
-    description: '场景库匹配到的场景：图片、联动步骤与实际产品',
-    pages: '每 2 个场景 1 页',
-    needsPoints: true,
-    price: false,
-  },
-  {
-    value: 'rooms',
-    label: '其余空间',
-    description: '没有展开的房间：设备与小计',
-    pages: '按房间数分页',
-    needsPoints: true,
-    price: true,
-  },
-  {
-    value: 'investment',
-    label: '投资明细',
-    description: '设备清单、费用与合计',
-    pages: '每 12 行 1 页',
-    needsPoints: false,
-    price: true,
-  },
-  {
-    value: 'service',
-    label: '服务交付',
-    description: '服务流程、付款节点与签字确认',
-    pages: '1 页',
-    needsPoints: false,
-    price: false,
-  },
+  sec('cover', '封面', '品牌、标题、项目与预算', '1 页', false, false),
+  sec('plans', '住宅平面', '每张图纸一页，点位编号与索引', '每张图纸 1 页', true, false),
+  sec('system', '系统与设备', '网络拓扑、设备类别与配置原则', '1 页', true, false),
+  sec(
+    'zones',
+    '空间章节',
+    '进门、休息、看护、专注四个空间章节',
+    '每个有设备的空间 1 页（最多 4 页）',
+    true,
+    true,
+  ),
+  sec(
+    'scenes',
+    '生活场景',
+    '场景库匹配到的场景：图片、联动步骤与实际产品',
+    '每 2 个场景 1 页',
+    true,
+    false,
+  ),
+  sec('rooms', '其余空间', '没有展开的房间：设备与小计', '按房间数分页', true, true),
+  sec('investment', '投资明细', '设备清单、费用与合计', '每 12 行 1 页', false, true),
+  sec('service', '服务交付', '服务流程、付款节点与签字确认', '1 页', false, false),
 ] as const
 export type DeckSection = (typeof DECK_SECTIONS)[number]['value']
 export const isDeckSection = (v: unknown): v is DeckSection =>

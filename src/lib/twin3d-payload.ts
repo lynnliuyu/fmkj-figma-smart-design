@@ -12,71 +12,18 @@ import {
 } from '@/lib/point-scene'
 import { projectDisplayName } from '@/lib/project-name'
 import { resolveTwin3dStripFields } from '@/lib/twin3d-strip-path'
-import {
-  EEVEE_TWIN3D_PROTOCOL_VERSION,
-  type EeveeAreaPayload,
-  type EeveePointPayload,
-  type EeveeProjectTwinPayload,
-  type EeveeSheetPayload,
-  type Twin3dBackdrop2d,
-  type Twin3dCinemaCameraPreset,
-  type Twin3dDeviceCommand,
-  type Twin3dEmbedMode,
-  type Twin3dFurnitureSpec,
-  type Twin3dHeroStage,
-  type Twin3dInboundMessage,
-  type Twin3dOpeningSpec,
-  type Twin3dOutboundDeviceToggled,
-  type Twin3dOutboundLoadingProgress,
-  type Twin3dOutboundMessage,
-  type Twin3dOutboundOpenQuoteItem,
-  type Twin3dOutboundPointSelected,
-  type Twin3dOutboundSnapshotReady,
-  type Twin3dPlacementSpec,
-  type Twin3dQuoteContext,
-  type Twin3dRoomSpec,
-  type Twin3dSceneId,
-  type Twin3dShell,
-  type Twin3dStudioTheme,
-  type Twin3dTelemetryOverride,
-  type Twin3dVec2Mm,
-  type Twin3dWallSpec,
-  type Twin3dWeatherType,
-  type Twin3dZoneInvocation,
+import type {
+  EeveeAreaPayload,
+  EeveePointPayload,
+  EeveeProjectTwinPayload,
+  EeveeSheetPayload,
+  Twin3dQuoteContext,
+  Twin3dShell,
+  Twin3dStudioTheme,
+  Twin3dVec2Mm,
 } from '@/lib/twin3d-types'
 
-export {
-  EEVEE_TWIN3D_PROTOCOL_VERSION,
-  type EeveeAreaPayload,
-  type EeveePointPayload,
-  type EeveeProjectTwinPayload,
-  type EeveeSheetPayload,
-  type Twin3dBackdrop2d,
-  type Twin3dCinemaCameraPreset,
-  type Twin3dDeviceCommand,
-  type Twin3dEmbedMode,
-  type Twin3dFurnitureSpec,
-  type Twin3dHeroStage,
-  type Twin3dInboundMessage,
-  type Twin3dOpeningSpec,
-  type Twin3dOutboundDeviceToggled,
-  type Twin3dOutboundLoadingProgress,
-  type Twin3dOutboundMessage,
-  type Twin3dOutboundOpenQuoteItem,
-  type Twin3dOutboundPointSelected,
-  type Twin3dOutboundSnapshotReady,
-  type Twin3dPlacementSpec,
-  type Twin3dQuoteContext,
-  type Twin3dRoomSpec,
-  type Twin3dSceneId,
-  type Twin3dShell,
-  type Twin3dStudioTheme,
-  type Twin3dTelemetryOverride,
-  type Twin3dVec2Mm,
-  type Twin3dWallSpec,
-  type Twin3dWeatherType,
-  type Twin3dZoneInvocation,
-}
+export * from '@/lib/twin3d-types'
 
 const FORBIDDEN_TOP_KEYS = new Set([
   'points',
@@ -122,6 +69,19 @@ function isPlainRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v && typeof v === 'object' && !Array.isArray(v))
 }
 
+const isNonEmptyStr = (v: unknown): v is string => typeof v === 'string' && Boolean(v.trim())
+const isPosNum = (v: unknown): v is number => typeof v === 'number' && v > 0
+const isNonNegNum = (v: unknown): v is number => typeof v === 'number' && v >= 0
+
+function cleanStringRecord(raw: unknown): Record<string, string> | undefined {
+  if (!isPlainRecord(raw)) return undefined
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string' && v.trim()) out[k] = v.trim()
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 /** 禁止把 SKU、单价、成本或点位集合塞进 Projects.twin3d 纯空间白模壳 */
 export function hasForbiddenShellCommerceData(raw: unknown): boolean {
   if (!isPlainRecord(raw)) return false
@@ -140,43 +100,64 @@ export function hasForbiddenShellCommerceData(raw: unknown): boolean {
 }
 
 export function isValidTwin3dShell(raw: unknown): raw is Twin3dShell {
-  if (!isPlainRecord(raw)) return false
-  if (hasForbiddenShellCommerceData(raw)) return false
-  if (!Array.isArray(raw.walls) || raw.walls.length === 0) return false
-  if (!Array.isArray(raw.openings)) return false
-
-  for (const w of raw.walls) {
-    if (!isPlainRecord(w)) return false
-    if (typeof w.id !== 'string' || !w.id.trim()) return false
-    if (!isVec2(w.start) || !isVec2(w.end)) return false
+  if (
+    !isPlainRecord(raw) ||
+    hasForbiddenShellCommerceData(raw) ||
+    !Array.isArray(raw.walls) ||
+    !raw.walls.length ||
+    !Array.isArray(raw.openings)
+  ) {
+    return false
   }
-  for (const o of raw.openings) {
-    if (!isPlainRecord(o)) return false
-    if (typeof o.id !== 'string' || !o.id.trim()) return false
-    if (typeof o.wallId !== 'string' || !o.wallId.trim()) return false
-    if (typeof o.type !== 'string' || !o.type.trim()) return false
-    if (typeof o.offsetAlongWall !== 'number' || !Number.isFinite(o.offsetAlongWall)) return false
+  if (
+    !raw.walls.every(
+      (w) => isPlainRecord(w) && isNonEmptyStr(w.id) && isVec2(w.start) && isVec2(w.end),
+    )
+  ) {
+    return false
   }
-  if (raw.rooms !== undefined) {
-    if (!Array.isArray(raw.rooms)) return false
-    for (const r of raw.rooms) {
-      if (!isPlainRecord(r)) return false
-      if (typeof r.id !== 'string' || !r.id.trim()) return false
-      if (typeof r.name !== 'string' || !r.name.trim()) return false
-      if (typeof r.type !== 'string' || !r.type.trim()) return false
-      if (!Array.isArray(r.polygon) || r.polygon.length < 3 || !r.polygon.every(isVec2)) {
-        return false
-      }
-    }
+  if (
+    !raw.openings.every(
+      (o) =>
+        isPlainRecord(o) &&
+        isNonEmptyStr(o.id) &&
+        isNonEmptyStr(o.wallId) &&
+        isNonEmptyStr(o.type) &&
+        typeof o.offsetAlongWall === 'number' &&
+        Number.isFinite(o.offsetAlongWall),
+    )
+  ) {
+    return false
   }
-  if (raw.furniture !== undefined) {
-    if (!Array.isArray(raw.furniture)) return false
-    for (const item of raw.furniture) {
-      if (!isPlainRecord(item)) return false
-      if (typeof item.id !== 'string' || !item.id.trim()) return false
-      if (typeof item.assetId !== 'string' || !item.assetId.trim()) return false
-      if (!isPlainRecord(item.placement) || typeof item.placement.mode !== 'string') return false
-    }
+  if (
+    raw.rooms !== undefined &&
+    (!Array.isArray(raw.rooms) ||
+      !raw.rooms.every(
+        (r) =>
+          isPlainRecord(r) &&
+          isNonEmptyStr(r.id) &&
+          isNonEmptyStr(r.name) &&
+          isNonEmptyStr(r.type) &&
+          Array.isArray(r.polygon) &&
+          r.polygon.length >= 3 &&
+          r.polygon.every(isVec2),
+      ))
+  ) {
+    return false
+  }
+  if (
+    raw.furniture !== undefined &&
+    (!Array.isArray(raw.furniture) ||
+      !raw.furniture.every(
+        (item) =>
+          isPlainRecord(item) &&
+          isNonEmptyStr(item.id) &&
+          isNonEmptyStr(item.assetId) &&
+          isPlainRecord(item.placement) &&
+          typeof item.placement.mode === 'string',
+      ))
+  ) {
+    return false
   }
   return true
 }
@@ -198,8 +179,8 @@ export function normalizeTwin3dShell(
       start: [w.start[0], w.start[1]],
       end: [w.end[0], w.end[1]],
       ...(w.type ? { type: w.type } : {}),
-      ...(typeof w.thickness === 'number' && w.thickness > 0 ? { thickness: w.thickness } : {}),
-      ...(typeof w.height === 'number' && w.height > 0 ? { height: w.height } : {}),
+      ...(isPosNum(w.thickness) ? { thickness: w.thickness } : {}),
+      ...(isPosNum(w.height) ? { height: w.height } : {}),
       ...(w.cutawayPriority ? { cutawayPriority: w.cutawayPriority } : {}),
     })),
     openings: r.openings.map((o) => ({
@@ -207,11 +188,9 @@ export function normalizeTwin3dShell(
       wallId: o.wallId,
       type: o.type,
       offsetAlongWall: o.offsetAlongWall,
-      ...(typeof o.width === 'number' && o.width > 0 ? { width: o.width } : {}),
-      ...(typeof o.height === 'number' && o.height > 0 ? { height: o.height } : {}),
-      ...(typeof o.sillHeight === 'number' && o.sillHeight >= 0
-        ? { sillHeight: o.sillHeight }
-        : {}),
+      ...(isPosNum(o.width) ? { width: o.width } : {}),
+      ...(isPosNum(o.height) ? { height: o.height } : {}),
+      ...(isNonNegNum(o.sillHeight) ? { sillHeight: o.sillHeight } : {}),
       ...(o.swingSide ? { swingSide: o.swingSide } : {}),
       ...(o.hingeAt ? { hingeAt: o.hingeAt } : {}),
       ...(typeof o.openAngleDeg === 'number' ? { openAngleDeg: o.openAngleDeg } : {}),
@@ -227,12 +206,8 @@ export function normalizeTwin3dShell(
       name: rm.name,
       type: rm.type,
       polygon: rm.polygon.map(([px, py]) => [px, py]),
-      ...(typeof rm.ceilingHeight === 'number' && rm.ceilingHeight > 0
-        ? { ceilingHeight: rm.ceilingHeight }
-        : {}),
-      ...(typeof rm.floorElevationMm === 'number' && rm.floorElevationMm >= 0
-        ? { floorElevationMm: rm.floorElevationMm }
-        : {}),
+      ...(isPosNum(rm.ceilingHeight) ? { ceilingHeight: rm.ceilingHeight } : {}),
+      ...(isNonNegNum(rm.floorElevationMm) ? { floorElevationMm: rm.floorElevationMm } : {}),
       ...(typeof rm.isWetArea === 'boolean' ? { isWetArea: rm.isWetArea } : {}),
     }))
   }
@@ -250,31 +225,19 @@ export function normalizeTwin3dShell(
         : {}),
     }))
   }
-  if (Array.isArray(r.zones) && r.zones.length > 0) {
-    shell.zones = r.zones.map((z) => ({ ...z }))
-  }
+  if (Array.isArray(r.zones) && r.zones.length > 0) shell.zones = r.zones.map((z) => ({ ...z }))
   if (r.lightingDesignMode === 'main_light' || r.lightingDesignMode === 'no_main_light') {
     shell.lightingDesignMode = r.lightingDesignMode
   }
   if (r.acDesignMode === 'central' || r.acDesignMode === 'wall_split') {
     shell.acDesignMode = r.acDesignMode
   }
-  if (r.standards && isPlainRecord(r.standards)) {
-    shell.standards = { ...r.standards }
-  }
-  if (r.itemColorOverrides && isPlainRecord(r.itemColorOverrides)) {
-    const cleanColors: Record<string, string> = {}
-    for (const [k, v] of Object.entries(r.itemColorOverrides)) {
-      if (typeof v === 'string' && v.trim()) cleanColors[k] = v.trim()
-    }
-    if (Object.keys(cleanColors).length > 0) shell.itemColorOverrides = cleanColors
-  }
-  if (!opts?.redactForShare && r.entityBindings && isPlainRecord(r.entityBindings)) {
-    const cleanBindings: Record<string, string> = {}
-    for (const [k, v] of Object.entries(r.entityBindings)) {
-      if (typeof v === 'string' && v.trim()) cleanBindings[k] = v.trim()
-    }
-    if (Object.keys(cleanBindings).length > 0) shell.entityBindings = cleanBindings
+  if (r.standards && isPlainRecord(r.standards)) shell.standards = { ...r.standards }
+  const cleanColors = cleanStringRecord(r.itemColorOverrides)
+  if (cleanColors) shell.itemColorOverrides = cleanColors
+  if (!opts?.redactForShare) {
+    const cleanBindings = cleanStringRecord(r.entityBindings)
+    if (cleanBindings) shell.entityBindings = cleanBindings
   }
   return shell
 }
@@ -432,19 +395,13 @@ export function buildEeveeProjectTwinPayload(opts: {
   const primarySheet = sheets.find((s) => s.url) ?? sheets[0] ?? null
   let sheetPayload: EeveeSheetPayload | null = null
   if (primarySheet) {
-    const rawSheetEl = scene.elements.find((e) => e.id === primarySheet.elementId)
+    const rawSheetEl = elById.get(primarySheet.elementId)
     const rawMmPerUnit = rawSheetEl?.customData?.mmPerUnit
     const mmPerUnit =
       typeof rawMmPerUnit === 'number' && Number.isFinite(rawMmPerUnit) && rawMmPerUnit > 0
         ? rawMmPerUnit
         : null
-    const safeUrl =
-      typeof primarySheet.url === 'string' &&
-      (primarySheet.url.startsWith('/') ||
-        primarySheet.url.startsWith('https://') ||
-        primarySheet.url.startsWith('http://'))
-        ? primarySheet.url
-        : null
+    const safeUrl = safePublicImageUrl(primarySheet.url)
 
     sheetPayload = {
       id: primarySheet.id,

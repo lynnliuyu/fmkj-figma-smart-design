@@ -1,12 +1,10 @@
-import { relId } from '@/lib/access'
+import { buildInsufficientCreditsResponse, loadEditableProjectForAi } from '@/lib/ai-pipeline-guard'
 import { withPrepaidAi } from '@/lib/credit-charge'
 import {
   FLOORPLAN_NOT_STANDARDIZED_CODE,
   FLOORPLAN_STANDARDIZE_REQUIRED_FOR_3D_ERROR,
 } from '@/lib/floorplan-backdrop'
 import { getPayloadClient } from '@/lib/payload'
-import { canEditProject, type CollaboratorItem } from '@/lib/project-access'
-import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
 import { getTwin3dGenerateCost, TWIN_3D_GENERATE_REASON } from '@/lib/twin3d-credits'
 import type { EeveeProjectTwinPayload, Twin3dShell } from '@/lib/twin3d-payload'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
@@ -75,46 +73,37 @@ export async function generateProjectTwin3d(opts: {
   const userId = String(opts.user.id)
 
   // 使用 overrideAccess 校验存在性与精确区分 404 / 403（非成员 / 只读协作者 / 已归档）
-  const rawProject = await payload
-    .findByID({
-      collection: 'projects',
-      id: projectId,
-      depth: 0,
-      overrideAccess: true,
-      select: {
-        name: true,
-        community: true,
-        platform: true,
-        status: true,
-        owner: true,
-        collaborators: true,
-        pointMap: true,
-        defaultProducts: true,
-        finalQuote: true,
-        twin3d: true,
-      },
-    })
-    .catch(() => null)
-
-  if (!rawProject) {
-    return { status: 404, body: { ok: false, error: '项目不存在或已被删除' } }
-  }
-
-  const collabs =
-    (rawProject as unknown as { collaborators?: CollaboratorItem[] | null }).collaborators ?? []
-  const projectAccessTarget = { owner: rawProject.owner, collaborators: collabs }
-  const ownerId = relId(rawProject.owner)
-  const isProjectMember = ownerId === userId || collabs.some((c) => relId(c.user) === userId)
-
-  if (!isProjectMember) {
-    return { status: 403, body: { ok: false, error: '无权操作该项目' } }
-  }
-  if (!canEditProject(projectAccessTarget, userId)) {
-    return { status: 403, body: { ok: false, error: READONLY_COLLAB_MESSAGE } }
-  }
-  if (rawProject.status === 'archived') {
-    return { status: 403, body: { ok: false, error: ARCHIVED_MESSAGE } }
-  }
+  const guard = await loadEditableProjectForAi<{
+    id: string | number
+    name: string
+    community?: string | null
+    platform?: string | null
+    status?: string | null
+    owner?: string | null | User
+    collaborators?: never
+    pointMap?: unknown
+    defaultProducts?: unknown
+    finalQuote?: unknown
+    twin3d?: unknown
+  }>({
+    payload,
+    projectId,
+    userId,
+    select: {
+      name: true,
+      community: true,
+      platform: true,
+      status: true,
+      owner: true,
+      collaborators: true,
+      pointMap: true,
+      defaultProducts: true,
+      finalQuote: true,
+      twin3d: true,
+    },
+  })
+  if (!guard.ok) return { status: guard.status, body: { ok: false, error: guard.error } }
+  const { project: rawProject, ownerId } = guard
 
   const getFlags = opts.deps?.getFlags ?? getPluginFlags
   const flags = await getFlags(ownerId || userId)
@@ -279,28 +268,13 @@ export async function generateProjectTwin3d(opts: {
   } catch (error) {
     const errStatus = (error as { status?: unknown } | null | undefined)?.status
     if (errStatus === 402) {
-      const freshUser = await payload
-        .findByID({
-          collection: 'users',
-          id: userId,
-          depth: 0,
-          overrideAccess: true,
-          select: { aiCredits: true },
-        })
-        .catch(() => null)
-      const currentBalance = Number(
-        (freshUser as { aiCredits?: number | null } | null)?.aiCredits ?? opts.user.aiCredits ?? 0,
-      )
-      return {
-        status: 402,
-        body: {
-          ok: false,
-          code: 'INSUFFICIENT_CREDITS',
-          requiredCredits: cost,
-          currentBalance,
-          error: `积分不足：生成本项目 3D 空间需要 ${cost} 积分，当前可用余额 ${currentBalance} 积分`,
-        },
-      }
+      return buildInsufficientCreditsResponse({
+        payload,
+        userId,
+        fallbackBalance: opts.user.aiCredits,
+        requiredCredits: cost,
+        actionLabel: '生成本项目 3D 空间',
+      })
     }
 
     const status =

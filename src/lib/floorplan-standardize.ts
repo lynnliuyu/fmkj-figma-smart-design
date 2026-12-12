@@ -1,6 +1,11 @@
 import sharp from 'sharp'
 
-import { relId } from '@/lib/access'
+import {
+  buildInsufficientCreditsResponse,
+  createWallClockBudget,
+  getProjectPipelineLock,
+  loadEditableProjectForAi,
+} from '@/lib/ai-pipeline-guard'
 import { withPrepaidAi } from '@/lib/credit-charge'
 import { detectPlanBounds, fitIntoSheet } from '@/lib/floor-plan-crop'
 import {
@@ -15,8 +20,6 @@ import { getPayloadClient } from '@/lib/payload'
 import { pointMapRevision } from '@/lib/point-map-write'
 import { normalizeScene, sceneSheets, type StoredScene } from '@/lib/point-scene'
 import { BLANK_SHEET_FILE_ID, BLANK_SHEET_URL } from '@/lib/point-markers'
-import { canEditProject, type CollaboratorItem } from '@/lib/project-access'
-import { ARCHIVED_MESSAGE, READONLY_COLLAB_MESSAGE } from '@/lib/project-guards'
 import { withProjectLock } from '@/lib/project-lock'
 import { SHEET } from '@/lib/sheet-spec'
 import { loadProjectFloorplanImage, Twin3dGenerateError } from '@/lib/twin3d-vision'
@@ -136,95 +139,15 @@ type ImageEditAttempt = {
 }
 
 function createStandardizeBudget(totalMs: number) {
-  const startedAt = Date.now()
-  const deadlineAt = startedAt + totalMs
-  const controller = new AbortController()
-  let expired = totalMs <= 0
-  let timer: ReturnType<typeof setTimeout> | null = null
-
-  const clearTimer = () => {
-    if (timer !== null) {
-      clearTimeout(timer)
-      timer = null
-    }
-  }
-
-  const markExpired = () => {
-    expired = true
-    clearTimer()
-    if (!controller.signal.aborted) {
-      controller.abort(new DOMException('Standardize budget exceeded', 'TimeoutError'))
-    }
-  }
-
-  const armTimer = (delayMs: number) => {
-    clearTimer()
-    if (delayMs <= 0) {
-      markExpired()
-      return
-    }
-    timer = setTimeout(markExpired, delayMs)
-    if (typeof timer === 'object' && timer !== null && 'unref' in timer) {
-      timer.unref()
-    }
-  }
-
-  armTimer(totalMs)
-
-  const throwTimeout = (): never => {
-    markExpired()
-    console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
-    throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
-  }
-
-  const assertRemaining = (): number => {
-    if (expired || controller.signal.aborted) throwTimeout()
-    const left = deadlineAt - Date.now()
-    if (left <= 0) throwTimeout()
-    return left
-  }
-
-  const runWithinBudget = async <T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> => {
-    const left = assertRemaining()
-    armTimer(left)
-
-    let onAbort: (() => void) | null = null
-    const abortPromise = new Promise<never>((_resolve, reject) => {
-      onAbort = () => reject(new DOMException('Standardize budget exceeded', 'TimeoutError'))
-      if (controller.signal.aborted) {
-        onAbort()
-      } else {
-        controller.signal.addEventListener('abort', onAbort, { once: true })
-      }
-    })
-    const workPromise = work(controller.signal)
-    workPromise.catch(() => undefined)
-    abortPromise.catch(() => undefined)
-
-    try {
-      const value = await Promise.race([workPromise, abortPromise])
-      if (expired || controller.signal.aborted || Date.now() >= deadlineAt) {
-        throwTimeout()
-      }
-      return value
-    } catch (err) {
-      if (err instanceof FloorplanStandardizeError) throw err
-      if (expired || controller.signal.aborted || Date.now() >= deadlineAt) {
-        throwTimeout()
-      }
-      throw err
-    } finally {
-      if (onAbort) controller.signal.removeEventListener('abort', onAbort)
-    }
-  }
-
-  return {
-    startedAt,
-    deadlineAt,
-    assertRemaining,
-    runWithinBudget,
-    dispose: clearTimer,
-  }
+  return createWallClockBudget({
+    totalMs,
+    timeoutLabel: 'Standardize budget exceeded',
+    onTimeout: () => {
+      console.warn('[floorplan-standardize] 上游生图失败', { code: 'UPSTREAM_TIMEOUT' })
+      throw new FloorplanStandardizeError(upstreamUnavailable, 502, 'UPSTREAM_TIMEOUT')
+    },
+    isPassthroughError: (err) => err instanceof FloorplanStandardizeError,
+  })
 }
 
 function isRetryableHttpStatus(status: number): boolean {
@@ -431,11 +354,7 @@ export async function runStandardizeFloorplanImageEdit(opts: {
   }
 }
 
-const lockGlobal = globalThis as typeof globalThis & {
-  __fmkjFloorplanStandardizeProjects?: Set<string>
-}
-const activeStandardizeProjects = (lockGlobal.__fmkjFloorplanStandardizeProjects ??=
-  new Set<string>())
+const activeStandardizeProjects = getProjectPipelineLock('__fmkjFloorplanStandardizeProjects')
 
 export type StandardizeProjectDeps = {
   loadImage?: typeof loadProjectFloorplanImage
@@ -552,41 +471,9 @@ export async function standardizeProjectFloorplan(opts: {
   const projectId = String(opts.projectId).trim()
   const userId = String(opts.user.id)
 
-  const rawProject = await payload
-    .findByID({
-      collection: 'projects',
-      id: projectId,
-      depth: 0,
-      overrideAccess: true,
-      select: {
-        name: true,
-        status: true,
-        owner: true,
-        collaborators: true,
-        pointMap: true,
-      },
-    })
-    .catch(() => null)
-
-  if (!rawProject) {
-    return { status: 404, body: { ok: false, error: '项目不存在或已被删除' } }
-  }
-
-  const collabs =
-    (rawProject as unknown as { collaborators?: CollaboratorItem[] | null }).collaborators ?? []
-  const accessTarget = { owner: rawProject.owner, collaborators: collabs }
-  const ownerId = relId(rawProject.owner)
-  const isMember = ownerId === userId || collabs.some((c) => relId(c.user) === userId)
-
-  if (!isMember) {
-    return { status: 403, body: { ok: false, error: '无权操作该项目' } }
-  }
-  if (!canEditProject(accessTarget, userId)) {
-    return { status: 403, body: { ok: false, error: READONLY_COLLAB_MESSAGE } }
-  }
-  if (rawProject.status === 'archived') {
-    return { status: 403, body: { ok: false, error: ARCHIVED_MESSAGE } }
-  }
+  const guard = await loadEditableProjectForAi({ payload, projectId, userId })
+  if (!guard.ok) return { status: guard.status, body: { ok: false, error: guard.error } }
+  const rawProject = guard.project
 
   const target = findTargetSheetForStandardize(rawProject.pointMap, opts.sheetId)
   if (!target) {
@@ -758,28 +645,13 @@ export async function standardizeProjectFloorplan(opts: {
   } catch (error) {
     const errStatus = (error as { status?: unknown } | null | undefined)?.status
     if (errStatus === 402 && !enteredRun) {
-      const freshUser = await payload
-        .findByID({
-          collection: 'users',
-          id: userId,
-          depth: 0,
-          overrideAccess: true,
-          select: { aiCredits: true },
-        })
-        .catch(() => null)
-      const currentBalance = Number(
-        (freshUser as { aiCredits?: number | null } | null)?.aiCredits ?? opts.user.aiCredits ?? 0,
-      )
-      return {
-        status: 402,
-        body: {
-          ok: false,
-          code: 'INSUFFICIENT_CREDITS',
-          requiredCredits: cost,
-          currentBalance,
-          error: `积分不足：规范复刻户型图需要 ${cost} 积分，当前可用余额 ${currentBalance} 积分`,
-        },
-      }
+      return buildInsufficientCreditsResponse({
+        payload,
+        userId,
+        fallbackBalance: opts.user.aiCredits,
+        requiredCredits: cost,
+        actionLabel: '规范复刻户型图',
+      })
     }
 
     const status =

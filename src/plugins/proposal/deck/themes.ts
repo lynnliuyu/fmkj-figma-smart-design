@@ -4,7 +4,7 @@
 import type { CSSProperties } from 'react'
 
 import type { DocStyle } from '@/documents/types'
-import { GROVE_STYLE, QIXU_STYLE } from '@/plugins/doc-styles/styles'
+import { docColorsFromHex as toColors, GROVE_STYLE, QIXU_STYLE } from '@/plugins/doc-styles/styles'
 
 const NOTO_FALLBACK = "'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif"
 const SERIF = "'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif"
@@ -19,11 +19,6 @@ const NOTO_SANS_FONTS: DocStyle['fonts'] = {
   latin: font('Inter:Regular', SANS),
 }
 const SERIF_FONTS: DocStyle['fonts'] = { ...NOTO_SANS_FONTS, display: SERIF, numeral: SERIF }
-
-const toColors = (hex: string): DocStyle['colors'] => {
-  const [paper, ink, muted, accent, soft, softTo, rule, headBg, headFg, stripe] = hex.split(' ')
-  return { paper, ink, muted, accent, soft, softTo, rule, headBg, headFg, stripe }
-}
 
 const mkStyle = (base: DocStyle, spec: string, extra?: Partial<DocStyle>): DocStyle => {
   const [id, name, description, hex] = spec.split('|')

@@ -42,9 +42,49 @@ function parseOptionalMarketPrice(
   return { ok: true, value: Math.round(num * 100) / 100 }
 }
 
-function sanitizeImageFilename(sku: string | null, id: string, ext: string): string {
-  const base = (sku || id).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'product'
-  return `jd-${base}-${Date.now().toString(36)}.${ext}`
+export async function uploadSyncedProductImage(
+  payload: Awaited<ReturnType<typeof getPayloadClient>>,
+  opts: {
+    prefix: 'jd' | 'tb'
+    alt: string
+    itemKey: string | null
+    productId: string | number
+    image: { data: Buffer; mimetype: string; extension: string }
+  },
+): Promise<string> {
+  const base =
+    (opts.itemKey || String(opts.productId)).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) ||
+    'product'
+  const media = (await payload.create({
+    collection: 'media',
+    data: { alt: opts.alt },
+    file: {
+      data: opts.image.data,
+      mimetype: opts.image.mimetype,
+      name: `${opts.prefix}-${base}-${Date.now().toString(36)}.${opts.image.extension}`,
+      size: opts.image.data.length,
+    },
+    overrideAccess: true,
+    depth: 0,
+  })) as Media
+  return String(media.id)
+}
+
+export async function updateSyncedProduct(
+  payload: Awaited<ReturnType<typeof getPayloadClient>>,
+  productId: string | number,
+  data: Record<string, unknown>,
+): Promise<{ updated: Product; catalogProduct: CatalogProduct }> {
+  const updated = (await payload.update({
+    collection: 'products',
+    id: productId,
+    data: data as never,
+    depth: 2,
+    overrideAccess: true,
+  })) as Product
+  expireTag(CACHE_TAGS.catalog)
+  expireTag(CACHE_TAGS.showcase)
+  return { updated, catalogProduct: toCatalogProduct(updated) }
 }
 
 export type AdminAuthCheckResult = { ok: true } | { ok: false; status: 401 | 403; error: string }
@@ -197,23 +237,13 @@ export async function handleAdminProductJdSync(
   let uploadedMediaId: string | null = null
   if (syncRes.image) {
     try {
-      const media = (await payload.create({
-        collection: 'media',
-        data: { alt: existing.name },
-        file: {
-          data: syncRes.image.data,
-          mimetype: syncRes.image.mimetype,
-          name: sanitizeImageFilename(
-            syncRes.jdSkuId ?? syncRes.jdItemId,
-            String(existing.id),
-            syncRes.image.extension,
-          ),
-          size: syncRes.image.data.length,
-        },
-        overrideAccess: true,
-        depth: 0,
-      })) as Media
-      uploadedMediaId = String(media.id)
+      uploadedMediaId = await uploadSyncedProductImage(payload, {
+        prefix: 'jd',
+        alt: existing.name,
+        itemKey: syncRes.jdSkuId ?? syncRes.jdItemId,
+        productId: existing.id,
+        image: syncRes.image,
+      })
     } catch {
       return json({ ok: false, error: '主图转存到本地媒体库失败' }, 500)
     }
@@ -221,9 +251,7 @@ export async function handleAdminProductJdSync(
 
   const nowIso = new Date().toISOString()
   // 绝不写入 `price`（对外售价）：只更新关联图片、私有跳转字段与参考价。
-  const patchData: Record<string, unknown> = {
-    jdAffiliateUrl: syncRes.jdAffiliateUrl,
-  }
+  const patchData: Record<string, unknown> = { jdAffiliateUrl: syncRes.jdAffiliateUrl }
   if (syncRes.jdItemId) patchData.jdItemId = syncRes.jdItemId
   if (syncRes.jdSkuId) patchData.jdSkuId = syncRes.jdSkuId
   if (uploadedMediaId) patchData.image = uploadedMediaId
@@ -237,18 +265,7 @@ export async function handleAdminProductJdSync(
     patchData.priceCheckedAt = nowIso
   }
 
-  const updated = (await payload.update({
-    collection: 'products',
-    id: existing.id,
-    data: patchData as never,
-    depth: 2,
-    overrideAccess: true,
-  })) as Product
-
-  expireTag(CACHE_TAGS.catalog)
-  expireTag(CACHE_TAGS.showcase)
-
-  const catalogProduct: CatalogProduct = toCatalogProduct(updated)
+  const { catalogProduct } = await updateSyncedProduct(payload, existing.id, patchData)
 
   return json(
     {

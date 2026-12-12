@@ -1,0 +1,720 @@
+'use client'
+
+import { memo } from 'react'
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  Lock,
+  MapPinned,
+  Plus,
+  Printer,
+  Save,
+  Share2,
+  Sparkles,
+  Trash2,
+} from 'lucide-react'
+import { Badge } from '@astryxdesign/core/Badge'
+import { Button } from '@astryxdesign/core/Button'
+import { Card as AstryxCard } from '@astryxdesign/core/Card'
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
+import { Field } from '@astryxdesign/core/Field'
+import { IconButton } from '@astryxdesign/core/IconButton'
+import { Link } from '@astryxdesign/core/Link'
+import { Selector } from '@astryxdesign/core/Selector'
+import { TextArea } from '@astryxdesign/core/TextArea'
+import { TextInput } from '@astryxdesign/core/TextInput'
+import { GuardedLink } from '@/components/guarded-link'
+import { WORKBENCH_SECTION_HEADING_CLASS } from '@/components/page-header'
+import { PlanFigure } from '@/components/plan-figure'
+import { PointMarker } from '@/components/point-marker'
+import { ProductThumb } from '@/components/product-thumb'
+import { contractStatusLabel } from '@/lib/contracts'
+import type { QuoteFloorGroup } from '@/lib/quote-areas'
+import { isPositiveQuotePrice, QUOTE_STATUSES, yuan } from '@/lib/quotes'
+import { cn } from '@/lib/utils'
+import {
+  EditableNumber,
+  INLINE_NUM,
+  OriginPriceHint,
+  QuoteItemName,
+  type QuoteCatalogIndex,
+  type QuoteEditorLine as Line,
+} from './quote-items-table'
+
+export type QuoteFee = { key: string; name: string; amount: number }
+
+export type QuoteSummaryMeta = {
+  totals: { productTotal: number; feeTotal: number; total: number }
+  discount: number
+  totalLabel: string
+  totalDisplay: string
+  emptyDraft: boolean
+}
+
+const CARD_SHELL_CLASS =
+  'border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border'
+const TOOLBAR_BTN_CLASS = 'h-8 border-border bg-background text-xs font-medium shadow-2xs'
+const QUOTE_STATUS_OPTIONS = QUOTE_STATUSES.map((s) => ({ value: s.value, label: s.label }))
+
+/** 顶部标题操作行、锁定提示、报价概览 KPI 条、合同与待匹配点位提示条 */
+export const QuoteOverviewCard = memo(function QuoteOverviewCard({
+  quote,
+  itemCount,
+  totalQuantity,
+  summary,
+  statusFlags,
+  lockReason,
+  contract,
+  projectId,
+  projectQuotes,
+  ownerShareToken,
+  copiedOwnerShare,
+  pendingPoints,
+  actions,
+}: {
+  quote: { id: string; title: string; status: string }
+  itemCount: number
+  totalQuantity: number
+  summary: QuoteSummaryMeta
+  statusFlags: { dirty: boolean; saving: boolean; syncing: boolean; readOnly: boolean }
+  lockReason: string | null
+  contract: { number: string; status: string; usesThisQuote: boolean } | null
+  projectId: string
+  projectQuotes: { id: string; title: string; total: number }[]
+  ownerShareToken: string | null
+  copiedOwnerShare: boolean
+  pendingPoints: number
+  actions: {
+    onTitleChange: (title: string) => void
+    onStatusChange: (status: string) => void
+    onSelectQuote: (id: string) => void
+    onPrint: () => void
+    onCopyOwnerShare: () => void
+    onSwitchToPointMap: () => void
+    onSave: () => void
+  }
+}) {
+  const { id: quoteId, title, status } = quote
+  const { totals, discount, totalLabel, totalDisplay, emptyDraft } = summary
+  const { dirty, saving, syncing, readOnly } = statusFlags
+  const {
+    onTitleChange,
+    onStatusChange,
+    onSelectQuote,
+    onPrint,
+    onCopyOwnerShare,
+    onSwitchToPointMap,
+    onSave,
+  } = actions
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Button
+            as={GuardedLink}
+            href={`/projects/${projectId}/quotes`}
+            variant="ghost"
+            size="sm"
+            className="-ml-2 h-8 text-xs font-medium text-muted-foreground hover:text-foreground"
+            icon={<ChevronLeft />}
+            label="全部报价"
+          />
+          <h2 className={cn(WORKBENCH_SECTION_HEADING_CLASS, 'truncate')}>报价</h2>
+          {projectQuotes.length > 1 ? (
+            <DropdownMenu
+              alignment="start"
+              menuWidth="16rem"
+              renderTrigger={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className={cn(TOOLBAR_BTN_CLASS, 'text-fg-secondary')}
+                  aria-label="切换到项目里的其他报价"
+                  icon={<ChevronDown />}
+                  label={`切换报价（${projectQuotes.length}）`}
+                />
+              )}
+              items={projectQuotes.map((q) => ({
+                id: q.id,
+                label: (
+                  <span
+                    className={cn(
+                      'flex-1 truncate',
+                      q.id === quoteId && 'font-semibold text-[#0051A8] dark:text-[#66B0FF]',
+                    )}
+                  >
+                    {q.title}
+                  </span>
+                ),
+                endContent: (
+                  <span className="ml-3 text-xs text-muted-foreground tabular-nums">
+                    {yuan(q.total)}
+                  </span>
+                ),
+                onClick: () => {
+                  if (q.id !== quoteId) onSelectQuote(q.id)
+                },
+              }))}
+            />
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {readOnly ? (
+            <Badge variant="neutral" label={'只读'} />
+          ) : dirty ? (
+            <Badge
+              variant="neutral"
+              className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+              label={'未保存修改'}
+            />
+          ) : null}
+          <Button
+            variant="secondary"
+            size="sm"
+            data-slot="quote-print-button"
+            className={TOOLBAR_BTN_CLASS}
+            isDisabled={saving || syncing}
+            onClick={onPrint}
+            icon={<Printer />}
+            label="打印 / 导出 PDF"
+          />
+          {ownerShareToken ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              data-slot="quote-owner-share-button"
+              className={TOOLBAR_BTN_CLASS}
+              tooltip="发给业主免登录查看方案、点位图与报价（区别于同事协作）"
+              onClick={onCopyOwnerShare}
+              icon={copiedOwnerShare ? <Check className="text-success" /> : <Share2 />}
+              label={copiedOwnerShare ? '已复制分享链接' : '复制业主分享链接'}
+            />
+          ) : null}
+          <Button
+            variant="secondary"
+            size="sm"
+            className={TOOLBAR_BTN_CLASS}
+            isDisabled={saving || syncing}
+            onClick={onSwitchToPointMap}
+            icon={<MapPinned />}
+            label="调整点位图"
+          />
+          {readOnly ? null : (
+            <Button
+              variant="primary"
+              size="sm"
+              className="h-8 text-xs font-medium shadow-xs"
+              isDisabled={saving}
+              isLoading={saving}
+              onClick={onSave}
+              icon={<Save />}
+              label="保存报价"
+            />
+          )}
+        </div>
+      </div>
+      {lockReason ? (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-lg border bg-muted/50 px-4 py-3 text-sm"
+        >
+          <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <span>{lockReason}</span>
+        </div>
+      ) : null}
+
+      <div className="overflow-hidden rounded-2xl border-0 bg-card shadow-xs ring-1 ring-border">
+        <div className="grid gap-4 border-b border-border/60 p-5 sm:p-6 md:grid-cols-[1fr_11rem]">
+          <Field label="报价方案名称" inputID="title">
+            <TextInput
+              label={'title'}
+              isLabelHidden
+              id="title"
+              value={title}
+              isDisabled={readOnly}
+              onChange={onTitleChange}
+              controlClassName="h-9 rounded-[10px] border-border bg-subtle/60 text-base font-semibold text-foreground focus-visible:bg-background"
+            />
+          </Field>
+          <Field label="报价状态" inputID="status">
+            <Selector
+              id="status"
+              label="报价状态"
+              isLabelHidden
+              size="sm"
+              width="100%"
+              value={status}
+              options={QUOTE_STATUS_OPTIONS}
+              isDisabled={readOnly}
+              onChange={onStatusChange}
+              controlClassName="h-9 rounded-[10px] border-border bg-subtle/60 text-xs font-medium"
+            />
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-2 divide-x divide-y divide-border/60 bg-subtle/40 sm:grid-cols-4 sm:divide-y-0">
+          <div className="px-4 py-3 sm:px-5">
+            <div className="text-xs font-medium text-muted-foreground">设备总件数</div>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-lg font-semibold text-foreground tabular-nums">
+                {totalQuantity}
+              </span>
+              <span className="text-xs text-muted-foreground">件 · {itemCount} 项型号</span>
+            </div>
+          </div>
+          <div className="px-4 py-3 sm:px-5">
+            <div className="text-xs font-medium text-muted-foreground">设备产品小计</div>
+            <div className="mt-1 text-lg font-semibold text-foreground tabular-nums">
+              {emptyDraft ? '—' : yuan(totals.productTotal)}
+            </div>
+          </div>
+          <div className="px-4 py-3 sm:px-5">
+            <div className="text-xs font-medium text-muted-foreground">附加费与优惠</div>
+            <div className="mt-1 flex items-baseline gap-2 text-sm font-medium tabular-nums">
+              {emptyDraft ? (
+                <span className="text-muted-foreground">—</span>
+              ) : (
+                <>
+                  <span className="text-fg-secondary">+{yuan(totals.feeTotal)}</span>
+                  {discount > 0 ? <span className="text-success">-{yuan(discount)}</span> : null}
+                </>
+              )}
+            </div>
+          </div>
+          <div className="bg-subtle px-4 py-3 sm:px-5">
+            <div className="text-xs font-medium text-muted-foreground">{totalLabel}</div>
+            <div
+              data-slot="quote-summary-total"
+              className="mt-0.5 text-xl font-semibold tracking-tight text-foreground tabular-nums"
+            >
+              {totalDisplay}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {contract?.usesThisQuote ? (
+        <p className="-mt-2 text-sm text-muted-foreground">
+          已用于合同 {contract.number}（{contractStatusLabel(contract.status)}）
+          <GuardedLink
+            href={`/projects/${projectId}/contract`}
+            className="ml-2 font-medium text-foreground underline-offset-4 hover:underline"
+          >
+            查看合同
+          </GuardedLink>
+        </p>
+      ) : null}
+
+      {pendingPoints ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2.5 text-sm">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="size-4 shrink-0 text-warning" />
+            <span>点位图中有 {pendingPoints} 个点位尚未匹配型号，未计入本报价</span>
+          </span>
+          <Link type="inherit" hasUnderline onClick={onSwitchToPointMap}>
+            去点位图查看
+          </Link>
+        </div>
+      ) : null}
+    </>
+  )
+})
+
+/** 按楼层 / 房间展示的点位明细与图纸视图（独立 memo 边界，编辑备注/标题/筛选时不重渲染） */
+export const QuoteFloorsView = memo(function QuoteFloorsView({
+  floorGroups,
+  planMode,
+  hasProject,
+  readOnly,
+  catalog,
+  onSwitchToPointMap,
+  onSwapLine,
+  onUpdateLine,
+}: {
+  floorGroups: QuoteFloorGroup[]
+  planMode: 'symbol' | 'product' | 'hide'
+  hasProject: boolean
+  readOnly: boolean
+  catalog: QuoteCatalogIndex
+  onSwitchToPointMap: (opts?: { sheet?: string; area?: string; point?: string }) => void
+  onSwapLine: (key: string) => void
+  onUpdateLine: (key: string, patch: Partial<Line>) => void
+}) {
+  const { manualPriceIds, pendingCatalogIds, jdLinkedIds, catalogPriceOf } = catalog
+  return (
+    <div className="divide-y">
+      {floorGroups.map((floor) => (
+        <div key={floor.sheetId} className="space-y-3 p-4 md:p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h3 className="text-base font-semibold">{floor.floorName}</h3>
+              <span className="text-xs text-muted-foreground">
+                {floor.sheetName && floor.sheetName !== floor.floorName
+                  ? `${floor.sheetName} · `
+                  : ''}
+                {floor.rooms.length} 个区域 · {floor.pointCount} 个点位
+              </span>
+              {hasProject ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto p-0 text-xs"
+                  onClick={() => onSwitchToPointMap({ sheet: floor.sheetId })}
+                  icon={<MapPinned />}
+                  label="去点位图看本层"
+                />
+              ) : null}
+            </div>
+            <div className="text-sm font-semibold tabular-nums">
+              楼层小计 {yuan(floor.subtotal)}
+            </div>
+          </div>
+          {planMode !== 'hide' && floor.sheetUrl ? (
+            <div className="overflow-hidden rounded-xl border border-border bg-background">
+              <PlanFigure
+                sheetUrl={floor.sheetUrl}
+                points={floor.planPoints}
+                areas={floor.planAreas}
+                mode={planMode}
+                className="mx-auto max-h-80 w-full"
+              />
+            </div>
+          ) : null}
+          {/* 瀑布流两列：房间卡片高度差别大，网格会留下大块空白 */}
+          <div className="gap-3 md:columns-2">
+            {floor.rooms.map((room) => (
+              <div
+                key={room.id}
+                className="mb-3 flex break-inside-avoid flex-col rounded-xl border bg-background p-3.5"
+              >
+                <div className="mb-2.5 flex items-baseline justify-between border-b pb-2">
+                  <div className="flex flex-wrap items-baseline gap-1.5">
+                    <span className="text-sm font-semibold">{room.name}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {room.typeLabel} · {room.pointCount} 个点位
+                    </span>
+                    {hasProject && room.typeLabel !== '未分区' ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto p-0 text-xs text-muted-foreground hover:text-foreground"
+                        onClick={() => onSwitchToPointMap({ area: room.name })}
+                        label="定位房间"
+                      />
+                    ) : null}
+                  </div>
+                  <span className="text-sm font-semibold tabular-nums">{yuan(room.subtotal)}</span>
+                </div>
+                <div className="divide-y">
+                  {room.lines.map((line) => (
+                    <div
+                      key={`${room.id}-${line.deviceType}-${line.productId}`}
+                      className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:gap-2.5"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <ProductThumb
+                          src={line.image}
+                          alt={line.name}
+                          size={96}
+                          loading="lazy"
+                          className="size-10 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <PointMarker type={line.deviceType} className="size-4 shrink-0" />
+                            <QuoteItemName item={line} className="text-sm font-medium" />
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                            <span>{line.typeName}</span>
+                            {line.sku ? <span>· {line.sku}</span> : null}
+                            {line.codes.length ? (
+                              <span className="inline-flex flex-wrap items-center gap-1 font-mono text-xs">
+                                （
+                                {line.codes.map((code, idx) => (
+                                  <span key={code}>
+                                    {hasProject ? (
+                                      <Link
+                                        type="inherit"
+                                        hasUnderline
+                                        tooltip={`在点位图中定位并选中 ${code}`}
+                                        onClick={() => onSwitchToPointMap({ point: code })}
+                                      >
+                                        {code}
+                                      </Link>
+                                    ) : (
+                                      code
+                                    )}
+                                    {idx < line.codes.length - 1 ? '、' : ''}
+                                  </span>
+                                ))}
+                                ）
+                              </span>
+                            ) : null}
+                            {!readOnly && line.lineKey ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-auto p-0 text-xs text-muted-foreground no-underline hover:text-primary hover:no-underline"
+                                onClick={() => onSwapLine(line.lineKey!)}
+                                icon={<ArrowLeftRight />}
+                                label="更换型号"
+                              />
+                            ) : null}
+                            {line.productId && jdLinkedIds.has(line.productId) ? (
+                              <a
+                                href={`/go/p/${line.productId}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-xs font-medium text-[#0051A8] hover:underline dark:text-[#66B0FF]"
+                              >
+                                去京东查看
+                              </a>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pl-[calc(var(--spacing)*10+var(--spacing)*2.5)] text-xs tabular-nums sm:shrink-0 sm:flex-col sm:items-end sm:justify-center sm:gap-0 sm:pl-0 sm:text-right">
+                        <div className="flex items-center gap-1 text-muted-foreground sm:order-2 sm:mt-1 sm:justify-end">
+                          <span>¥</span>
+                          <EditableNumber
+                            value={line.price}
+                            disabled={readOnly || !line.lineKey}
+                            label={`${room.name} ${line.name} 单价`}
+                            manualPrice={Boolean(
+                              line.productId && manualPriceIds.has(line.productId),
+                            )}
+                            className={cn('h-6 w-20 px-1.5 text-xs', INLINE_NUM)}
+                            onChange={(n) =>
+                              line.lineKey && onUpdateLine(line.lineKey, { price: n })
+                            }
+                            onBlurValue={(n) => {
+                              if (
+                                line.lineKey &&
+                                line.productId &&
+                                pendingCatalogIds.has(line.productId) &&
+                                !isPositiveQuotePrice(n)
+                              ) {
+                                onUpdateLine(line.lineKey, { price: 0, pendingPrice: true })
+                              }
+                            }}
+                          />
+                          <span>
+                            × {line.quantity}
+                            {line.unit || '个'}
+                          </span>
+                        </div>
+                        <div className="text-sm font-semibold sm:order-1">
+                          {yuan(line.subtotal)}
+                        </div>
+                        {line.lineKey ? (
+                          <OriginPriceHint
+                            originPrice={catalogPriceOf(line.productId)}
+                            currentPrice={line.price}
+                            readOnly={readOnly}
+                            onRestore={(price) => onUpdateLine(line.lineKey!, { price })}
+                            className="mt-0.5 w-full sm:order-3 sm:w-auto"
+                          />
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+})
+
+/** 附加费用、结算汇总与报价备注底部卡片区 */
+export const QuoteSettlementPanels = memo(function QuoteSettlementPanels({
+  fees,
+  notes,
+  summary,
+  readOnly,
+  onAddFee,
+  onUpdateFee,
+  onDeleteFee,
+  onDiscountChange,
+  onNotesChange,
+  onRoundDownTotal,
+}: {
+  fees: QuoteFee[]
+  notes: string
+  summary: QuoteSummaryMeta
+  readOnly: boolean
+  onAddFee: (name?: string, amount?: number) => void
+  onUpdateFee: (key: string, patch: Partial<QuoteFee>) => void
+  onDeleteFee: (key: string) => void
+  onDiscountChange: (discount: number) => void
+  onNotesChange: (notes: string) => void
+  onRoundDownTotal: (unit: 100 | 1000) => void
+}) {
+  const { totals, discount, totalLabel, totalDisplay, emptyDraft } = summary
+  const gross = totals.productTotal + totals.feeTotal
+  const feePresets = [
+    {
+      name: '全屋设备安装调试费',
+      amount: Math.max(800, Math.round((totals.productTotal * 0.08) / 100) * 100),
+    },
+    { name: '强弱电布线技术交底', amount: 600 },
+    { name: '专属场景定制与一年上门维保', amount: 0 },
+  ]
+
+  return (
+    <>
+      <div className="grid items-start gap-5 md:grid-cols-2">
+        <AstryxCard padding={0} className={CARD_SHELL_CLASS}>
+          <div className="flex flex-row items-center justify-between gap-1.5 px-5 pt-5 pb-1.5">
+            <div className="font-heading text-base font-semibold tracking-tight">附加费用</div>
+            {readOnly ? null : (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => onAddFee()}
+                icon={<Plus />}
+                label="添加费用"
+              />
+            )}
+          </div>
+          <div className="space-y-2.5 px-5 pt-1.5 pb-5">
+            {!readOnly ? (
+              <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                <span className="text-xs text-muted-foreground">快捷填入：</span>
+                {feePresets.map((preset) => (
+                  <Button
+                    key={preset.name}
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    icon={<Plus />}
+                    label={preset.name}
+                    onClick={() => onAddFee(preset.name, preset.amount)}
+                  />
+                ))}
+              </div>
+            ) : null}
+            {fees.length === 0 ? (
+              <p className="text-sm text-muted-foreground">如安装调试费、布线费、上门费等</p>
+            ) : null}
+            {fees.map((f) => (
+              <div key={f.key} className="flex items-center gap-2">
+                <TextInput
+                  label={'费用名称'}
+                  isLabelHidden
+                  value={f.name}
+                  placeholder="费用名称"
+                  aria-label="费用名称"
+                  controlClassName="h-8"
+                  isDisabled={readOnly}
+                  onChange={(v) => onUpdateFee(f.key, { name: v })}
+                />
+                <EditableNumber
+                  value={f.amount}
+                  onChange={(n) => onUpdateFee(f.key, { amount: n })}
+                  label={`${f.name || '费用'} 金额`}
+                  disabled={readOnly}
+                  className="h-8 w-28"
+                />
+                {readOnly ? null : (
+                  <IconButton
+                    variant="ghost"
+                    aria-label="删除费用"
+                    onClick={() => onDeleteFee(f.key)}
+                    label="删除费用"
+                    icon={<Trash2 />}
+                    size="sm"
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        </AstryxCard>
+
+        <AstryxCard padding={0} className={CARD_SHELL_CLASS}>
+          <div className="flex flex-row items-center justify-between gap-1.5 px-5 pt-5 pb-1.5">
+            <div className="font-heading text-base font-semibold tracking-tight">结算汇总</div>
+            {!readOnly && gross > 100 ? (
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onRoundDownTotal(100)}
+                  className="h-6 px-2 text-xs text-[#0051A8] hover:bg-primary/10 hover:text-[#004A99] dark:text-[#66B0FF] dark:hover:text-[#99CCFF]"
+                  tooltip="自动计算优惠金额，使报价总额抹去零头至整百"
+                  icon={<Sparkles />}
+                  label="抹零至百位"
+                />
+                {gross > 1000 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onRoundDownTotal(1000)}
+                    className="h-6 px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                    tooltip="自动计算优惠金额，使报价总额抹去零头至整千"
+                    label="抹零至千位"
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <div className="space-y-2 px-5 pt-1.5 pb-5 text-sm">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">产品小计</span>
+              <span className="tabular-nums">{emptyDraft ? '—' : yuan(totals.productTotal)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">附加费用</span>
+              <span className="tabular-nums">{emptyDraft ? '—' : yuan(totals.feeTotal)}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">优惠</span>
+              <EditableNumber
+                value={discount}
+                onChange={onDiscountChange}
+                label="优惠金额"
+                disabled={readOnly}
+                className="h-8 w-28"
+              />
+            </div>
+            <div className="flex items-baseline justify-between border-t pt-3">
+              <span className="font-medium">{totalLabel}</span>
+              <span data-slot="quote-settlement-total" className="text-2xl font-bold tabular-nums">
+                {totalDisplay}
+              </span>
+            </div>
+          </div>
+        </AstryxCard>
+      </div>
+
+      <AstryxCard padding={0} className={CARD_SHELL_CLASS}>
+        <div className="px-5 pt-4 pb-5">
+          <Field label="报价备注" inputID="notes">
+            <TextArea
+              id="notes"
+              label="报价备注"
+              isLabelHidden
+              rows={3}
+              value={notes}
+              isDisabled={readOnly}
+              placeholder="例如：报价有效期 30 天；含一年免费上门维护"
+              onChange={onNotesChange}
+            />
+          </Field>
+        </div>
+      </AstryxCard>
+    </>
+  )
+})

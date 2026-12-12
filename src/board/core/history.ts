@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 
 import type { BoardDoc } from './types'
 
@@ -68,16 +68,22 @@ export function useBoardHistory(initial: () => BoardDoc) {
     setState((s) => ({ doc, past: [], future: [], version: s.version + 1 }))
   }, [])
 
-  return {
-    doc: state.doc,
-    version: state.version,
-    canUndo: state.past.length > 0,
-    canRedo: state.future.length > 0,
-    /** 最新状态（事件回调里读，避免闭包拿到旧文档） */
-    current: ref,
-    commit,
-    undo,
-    redo,
-    reset,
-  }
+  const canUndo = state.past.length > 0
+  const canRedo = state.future.length > 0
+
+  return useMemo(
+    () => ({
+      doc: state.doc,
+      version: state.version,
+      canUndo,
+      canRedo,
+      /** 最新状态（事件回调里读，避免闭包拿到旧文档） */
+      current: ref,
+      commit,
+      undo,
+      redo,
+      reset,
+    }),
+    [state.doc, state.version, canUndo, canRedo, commit, undo, redo, reset],
+  )
 }

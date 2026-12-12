@@ -31,27 +31,45 @@ export function formatMmMeters(mm: number | null | undefined): string | null {
   return `${(Math.round(m * 10) / 10).toFixed(1)}m`
 }
 
-/** 服务端 / 客户端通用的折线发光灯带 SVG 渲染节点（供分享页、打印图、方案幻灯片共用）。 */
-export function LightStripSvgGroup({
+const GLOW_STROKE_LAYERS: ReadonlyArray<{
+  stroke: string
+  opacity: number
+  width: number
+  cap: 'round' | 'butt'
+}> = [
+  { stroke: '#f59e0b', opacity: 0.2, width: 11.5, cap: 'round' },
+  { stroke: '#fbbf24', opacity: 0.38, width: 6.6, cap: 'round' },
+  { stroke: '#b45309', opacity: 0.94, width: 3.6, cap: 'butt' },
+  { stroke: '#f59e0b', opacity: 0.98, width: 2.5, cap: 'round' },
+  { stroke: '#fef9c3', opacity: 0.98, width: 1.3, cap: 'round' },
+]
+
+/** 发光折线灯带的共享核心 SVG 图层（供画布、分享页、打印图、方案幻灯片共用）。 */
+export function LightStripGlowLayers({
   pts,
   widthScale = 1,
   highlighted = false,
-  lengthMm = null,
+  lengthLabel = null,
+  labelPoint = null,
+  labelFontSize = 9,
+  labelOffset = 7,
+  labelStrokeWidth = 2.8,
 }: {
   pts: readonly Vec[]
   widthScale?: number
   highlighted?: boolean
-  lengthMm?: number | null
+  lengthLabel?: string | null
+  labelPoint?: Vec | null
+  labelFontSize?: number
+  labelOffset?: number
+  labelStrokeWidth?: number
 }) {
-  if (pts.length < 2) return null
   const s = widthScale
   const d = polylinePathD(pts)
   const caps = stripEndcapSegments(pts, 4.6 * s)
-  const lengthLabel = formatMmMeters(lengthMm)
-  const { labelPoint } = polylineAnchor(pts)
 
   return (
-    <g data-share-light-strip="true">
+    <>
       {highlighted ? (
         <path
           d={d}
@@ -62,51 +80,18 @@ export function LightStripSvgGroup({
           strokeLinejoin="round"
         />
       ) : null}
-      <path
-        d={d}
-        fill="none"
-        stroke="#f59e0b"
-        strokeOpacity={0.2}
-        strokeWidth={11.5 * s}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d={d}
-        fill="none"
-        stroke="#fbbf24"
-        strokeOpacity={0.38}
-        strokeWidth={6.6 * s}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d={d}
-        fill="none"
-        stroke="#b45309"
-        strokeOpacity={0.94}
-        strokeWidth={3.6 * s}
-        strokeLinecap="butt"
-        strokeLinejoin="round"
-      />
-      <path
-        d={d}
-        fill="none"
-        stroke="#f59e0b"
-        strokeOpacity={0.98}
-        strokeWidth={2.5 * s}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d={d}
-        fill="none"
-        stroke="#fef9c3"
-        strokeOpacity={0.98}
-        strokeWidth={1.3 * s}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      {GLOW_STROKE_LAYERS.map((layer, i) => (
+        <path
+          key={i}
+          d={d}
+          fill="none"
+          stroke={layer.stroke}
+          strokeOpacity={layer.opacity}
+          strokeWidth={layer.width * s}
+          strokeLinecap={layer.cap}
+          strokeLinejoin="round"
+        />
+      ))}
       {pts.slice(1, -1).map((pt, i) => (
         <circle
           key={`b-${i}`}
@@ -141,22 +126,50 @@ export function LightStripSvgGroup({
           />
         </g>
       ))}
-      {lengthLabel ? (
+      {lengthLabel && labelPoint ? (
         <text
           x={labelPoint.x}
-          y={labelPoint.y - 7 * s}
+          y={labelPoint.y - labelOffset * s}
           textAnchor="middle"
-          fontSize={9 * s}
+          fontSize={labelFontSize * s}
           fontWeight={700}
           fill="#92400e"
           stroke="#ffffff"
-          strokeWidth={2.8 * s}
+          strokeWidth={labelStrokeWidth * s}
           paintOrder="stroke"
           strokeLinejoin="round"
         >
           {lengthLabel}
         </text>
       ) : null}
+    </>
+  )
+}
+
+/** 服务端 / 客户端通用的折线发光灯带 SVG 渲染节点（供分享页、打印图、方案幻灯片共用）。 */
+export function LightStripSvgGroup({
+  pts,
+  widthScale = 1,
+  highlighted = false,
+  lengthMm = null,
+}: {
+  pts: readonly Vec[]
+  widthScale?: number
+  highlighted?: boolean
+  lengthMm?: number | null
+}) {
+  if (pts.length < 2) return null
+  const { labelPoint } = polylineAnchor(pts)
+
+  return (
+    <g data-share-light-strip="true">
+      <LightStripGlowLayers
+        pts={pts}
+        widthScale={widthScale}
+        highlighted={highlighted}
+        lengthLabel={formatMmMeters(lengthMm)}
+        labelPoint={labelPoint}
+      />
     </g>
   )
 }

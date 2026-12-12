@@ -107,6 +107,33 @@ export const getCatalog = memoize('catalog-products-v10', [CACHE_TAGS.catalog], 
   loadCatalog(),
 )
 
+export const CATALOG_BASE_SELECT = {
+  name: true,
+  shortName: true,
+  sku: true,
+  price: true,
+  marketPrice: true,
+  priceCheckedAt: true,
+  unit: true,
+  stock: true,
+  description: true,
+  platforms: true,
+  status: true,
+  deviceType: true,
+  jdPriceSyncedAt: true,
+  tags: true,
+  updatedAt: true,
+  brand: true,
+  category: true,
+  image: true,
+} as const
+
+export const CATALOG_POPULATE = {
+  brands: { name: true, slug: true, logo: true },
+  categories: { name: true, slug: true },
+  media: { url: true, filename: true, alt: true },
+} as const
+
 export async function loadCatalog(user?: User): Promise<CatalogProduct[]> {
   const payload = await getPayloadClient()
   const result = await payload.find({
@@ -117,53 +144,15 @@ export async function loadCatalog(user?: User): Promise<CatalogProduct[]> {
     sort: 'name',
     ...(user ? { user, overrideAccess: false } : { overrideAccess: true }),
     select: {
-      name: true,
-      shortName: true,
-      sku: true,
-      price: true,
-      marketPrice: true,
-      priceCheckedAt: true,
-      unit: true,
-      stock: true,
-      description: true,
-      platforms: true,
-      status: true,
-      deviceType: true,
+      ...CATALOG_BASE_SELECT,
       jdSkuId: true,
       jdUrl: true,
-      jdPriceSyncedAt: true,
       ...(user ? {} : { jdAffiliateUrl: true, ...TB_CATALOG_SELECT_FIELDS }),
-      tags: true,
-      updatedAt: true,
-      brand: true,
-      category: true,
-      image: true,
     },
-    populate: {
-      brands: { name: true, slug: true, logo: true },
-      categories: { name: true, slug: true },
-      media: { url: true, filename: true, alt: true },
-    },
+    populate: CATALOG_POPULATE,
   })
   return (result.docs as Product[]).map(toCatalogProduct)
 }
-
-export const getCategories = memoize(
-  'catalog-categories-v1',
-  [CACHE_TAGS.catalog],
-  TTL,
-  async () => {
-    const payload = await getPayloadClient()
-    const r = await payload.find({
-      collection: 'categories',
-      limit: 200,
-      depth: 0,
-      overrideAccess: true,
-      select: { name: true, slug: true, sortOrder: true },
-    })
-    return (r.docs as Category[]).map((c) => ({ id: String(c.id), name: c.name, slug: c.slug }))
-  },
-)
 
 export const getBrands = memoize('catalog-brands-v3', [CACHE_TAGS.catalog], TTL, async () => {
   const payload = await getPayloadClient()

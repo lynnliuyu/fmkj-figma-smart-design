@@ -29,6 +29,33 @@ export const contractFailure = (error: unknown, fallback: string) =>
     notFound: '合同不存在或已被删除',
   })
 
+/** 构造从报价新建草稿合同的默认字段（Web Server Action 与 AI 工具共用）。 */
+export function buildDefaultContractData(
+  project: {
+    id: string | number
+    customerName?: string | null
+    customerPhone?: string | null
+    community?: string | null
+    address?: string | null
+  },
+  quote: { id: string | number; total?: number | null },
+  contractTerms?: string | null,
+) {
+  return {
+    project: project.id,
+    quote: quote.id,
+    status: 'draft' as const,
+    amount: quote.total ?? 0,
+    customerName: project.customerName ?? null,
+    customerPhone: project.customerPhone ?? null,
+    address: [project.community, project.address].filter(Boolean).join(' ') || null,
+    durationDays: DEFAULT_DURATION_DAYS,
+    warrantyMonths: DEFAULT_WARRANTY_MONTHS,
+    payments: DEFAULT_PAYMENTS.map((p) => ({ name: p.name, percent: p.percent, received: false })),
+    terms: contractTerms?.trim() || DEFAULT_CONTRACT_TERMS,
+  }
+}
+
 /** 用项目里的一份报价生成合同：金额、甲方信息、地址、付款方式、工期、质保和条款都带上默认值。 */
 export async function createContractFromQuote(
   user: User,
@@ -75,23 +102,7 @@ export async function createContractFromQuote(
   try {
     const doc = await payload.create({
       collection: 'contracts',
-      data: {
-        project: project.id,
-        quote: quote.id,
-        status: 'draft',
-        amount: quote.total ?? 0,
-        customerName: project.customerName ?? null,
-        customerPhone: project.customerPhone ?? null,
-        address: [project.community, project.address].filter(Boolean).join(' ') || null,
-        durationDays: DEFAULT_DURATION_DAYS,
-        warrantyMonths: DEFAULT_WARRANTY_MONTHS,
-        payments: DEFAULT_PAYMENTS.map((p) => ({
-          name: p.name,
-          percent: p.percent,
-          received: false,
-        })),
-        terms: ownerCompany.contractTerms?.trim() || DEFAULT_CONTRACT_TERMS,
-      } as never,
+      data: buildDefaultContractData(project, quote, ownerCompany.contractTerms) as never,
       user,
       overrideAccess: false,
       depth: 0,
@@ -221,6 +232,35 @@ export async function setContractStatusFor(
   } catch (error) {
     return { ok: false, error: contractFailure(error, '操作失败，请稍后重试') }
   }
+}
+
+/** 读取带项目名称/平台和依据报价明细的合同（合同预览页与打印页共用）。 */
+export async function findPopulatedContract(
+  payload: Awaited<ReturnType<typeof getPayloadClient>>,
+  id: string | number,
+  user: User,
+) {
+  return payload
+    .findByID({
+      collection: 'contracts',
+      id,
+      depth: 1,
+      user,
+      overrideAccess: false,
+      populate: {
+        projects: { name: true, platform: true, owner: true },
+        quotes: {
+          title: true,
+          items: true,
+          fees: true,
+          discount: true,
+          productTotal: true,
+          feeTotal: true,
+          total: true,
+        },
+      },
+    })
+    .catch(() => null)
 }
 
 export const deleteContractById = (user: User, id: string): Promise<ContractResult> =>

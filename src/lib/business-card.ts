@@ -93,55 +93,64 @@ export type CardLayout = {
   material: CardFinish['material']
 }
 
+const mkLayout = <K extends CardLayoutKey>(
+  key: K,
+  name: string,
+  summary: string,
+  front: string,
+  back: string,
+  material: CardFinish['material'],
+) => ({ key, name, summary, front, back, material })
+
 export const CARD_LAYOUTS = [
-  {
-    key: 'axis',
-    name: '经典轴线',
-    summary: '居中礼序，细线分节',
-    front: '居中标志 · 细线 · 公司名与标语层层收束',
-    back: '姓名头衔居中压轴 · 底部双列联络与二维码',
-    material: 'matte',
-  },
-  {
-    key: 'grid',
-    name: '瑞士网格',
-    summary: '建筑分栏，参考线立骨',
-    front: '左上标志 · 右下大字号公司名 · 极细参考线',
-    back: '左右严格分栏 · 竖线隔开扫码区',
-    material: 'matte',
-  },
-  {
-    key: 'split',
-    name: '双栏色带',
-    summary: '撞色分屏，色带承托',
-    front: '左侧色带承托标志 · 右侧留白排公司名与标语',
-    back: '左宽信息区 · 右侧竖色带放二维码',
-    material: 'satin',
-  },
-  {
-    key: 'editorial',
-    name: '杂志留白',
-    summary: '编辑排版，强字号层级',
-    front: '左上角标 · 右下大标语对角平衡',
-    back: '顶部通栏姓名职位 · 细横线 · 底部左右分置联络与扫码',
-    material: 'matte',
-  },
-  {
-    key: 'masthead',
-    name: '眉栏名录',
-    summary: '顶部眉栏，上下分层',
-    front: '细眉栏同排标志与公司名 · 中部大字标语',
-    back: '上方头像姓名职位横排 · 下方浅底分隔条承载联络与二维码',
-    material: 'grain',
-  },
-  {
-    key: 'minimal',
-    name: '极简纯印',
-    summary: '无装饰线，靠字重与间距',
-    front: '大留白 · 精炼标语 · 只留标志与公司名',
-    back: '大字号核心联系方式 · 紧凑右侧扫码块',
-    material: 'matte',
-  },
+  mkLayout(
+    'axis',
+    '经典轴线',
+    '居中礼序，细线分节',
+    '居中标志 · 细线 · 公司名与标语层层收束',
+    '姓名头衔居中压轴 · 底部双列联络与二维码',
+    'matte',
+  ),
+  mkLayout(
+    'grid',
+    '瑞士网格',
+    '建筑分栏，参考线立骨',
+    '左上标志 · 右下大字号公司名 · 极细参考线',
+    '左右严格分栏 · 竖线隔开扫码区',
+    'matte',
+  ),
+  mkLayout(
+    'split',
+    '双栏色带',
+    '撞色分屏，色带承托',
+    '左侧色带承托标志 · 右侧留白排公司名与标语',
+    '左宽信息区 · 右侧竖色带放二维码',
+    'satin',
+  ),
+  mkLayout(
+    'editorial',
+    '杂志留白',
+    '编辑排版，强字号层级',
+    '左上角标 · 右下大标语对角平衡',
+    '顶部通栏姓名职位 · 细横线 · 底部左右分置联络与扫码',
+    'matte',
+  ),
+  mkLayout(
+    'masthead',
+    '眉栏名录',
+    '顶部眉栏，上下分层',
+    '细眉栏同排标志与公司名 · 中部大字标语',
+    '上方头像姓名职位横排 · 下方浅底分隔条承载联络与二维码',
+    'grain',
+  ),
+  mkLayout(
+    'minimal',
+    '极简纯印',
+    '无装饰线，靠字重与间距',
+    '大留白 · 精炼标语 · 只留标志与公司名',
+    '大字号核心联系方式 · 紧凑右侧扫码块',
+    'matte',
+  ),
 ] as const satisfies readonly CardLayout[]
 
 /* ────────────────────────────── 色系（什么颜色） ────────────────────────────── */
@@ -157,51 +166,35 @@ export type CardTone = {
   back: CardPalette
 }
 
+const mkTone = <K extends CardToneKey>(
+  key: K,
+  name: string,
+  frontBase: string,
+  backBase: string,
+  accent: string,
+  ink: string,
+  muted: string,
+  lightMark?: true,
+) => {
+  const shared = { accent, ink, muted, ...(lightMark ? { lightMark } : {}) }
+  return {
+    key,
+    name,
+    swatch: frontBase,
+    front: { base: frontBase, ...shared },
+    back: { base: backBase, ...shared },
+  }
+}
+
 /**
  * 4 套克制的建筑/设计工作室色系。深浅各两套，保证任何版面在两种明度下都成立：
  * 浅色系靠深墨压住字重，深色系靠暖白提亮，不靠花哨的强调色撑场面。
  */
 export const CARD_TONES = [
-  {
-    key: 'paper',
-    name: '纸白',
-    swatch: '#FAF9F6',
-    front: { base: '#FAF9F6', accent: '#6E5B3E', ink: '#1A1A17', muted: '#5B584F' },
-    back: { base: '#F2F0EA', accent: '#6E5B3E', ink: '#1A1A17', muted: '#5B584F' },
-  },
-  {
-    key: 'stone',
-    name: '暖石',
-    swatch: '#E7DFD2',
-    front: { base: '#E7DFD2', accent: '#6E5B45', ink: '#26221C', muted: '#58503F' },
-    back: { base: '#F1EBE0', accent: '#6E5B45', ink: '#26221C', muted: '#58503F' },
-  },
-  {
-    key: 'ink',
-    name: '墨黑',
-    swatch: '#171613',
-    front: {
-      base: '#171613',
-      accent: '#C8A97A',
-      ink: '#F7F3E8',
-      muted: '#BDB5A4',
-      lightMark: true,
-    },
-    back: { base: '#201F1A', accent: '#C8A97A', ink: '#F7F3E8', muted: '#BDB5A4', lightMark: true },
-  },
-  {
-    key: 'teal',
-    name: '深青',
-    swatch: '#123029',
-    front: {
-      base: '#123029',
-      accent: '#D8C79B',
-      ink: '#F1F3EC',
-      muted: '#B7C6BE',
-      lightMark: true,
-    },
-    back: { base: '#1A3A32', accent: '#D8C79B', ink: '#F1F3EC', muted: '#B7C6BE', lightMark: true },
-  },
+  mkTone('paper', '纸白', '#FAF9F6', '#F2F0EA', '#6E5B3E', '#1A1A17', '#5B584F'),
+  mkTone('stone', '暖石', '#E7DFD2', '#F1EBE0', '#6E5B45', '#26221C', '#58503F'),
+  mkTone('ink', '墨黑', '#171613', '#201F1A', '#C8A97A', '#F7F3E8', '#BDB5A4', true),
+  mkTone('teal', '深青', '#123029', '#1A3A32', '#D8C79B', '#F1F3EC', '#B7C6BE', true),
 ] as const satisfies readonly CardTone[]
 
 export function cardPalette(tone: CardTone, side: CardSide, finish: CardFinish): CardPalette {

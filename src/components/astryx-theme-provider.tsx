@@ -8,18 +8,6 @@ import { useTheme } from 'next-themes'
 
 import { themes, defaultThemeSlug } from '@/astryx-themes'
 
-type AstryxThemeContextValue = {
-  themeId: typeof defaultThemeSlug
-}
-
-const AstryxThemeContext = React.createContext<AstryxThemeContextValue>({
-  themeId: defaultThemeSlug,
-})
-
-export function useAstryxTheme() {
-  return React.useContext(AstryxThemeContext)
-}
-
 /**
  * 组件主题（Astryx）的 Provider。
  *
@@ -52,19 +40,15 @@ export function AstryxThemeProvider({ children }: { children: React.ReactNode })
         ? 'light'
         : 'system'
 
-  const value = React.useMemo(() => ({ themeId: defaultThemeSlug }), [])
-
   return (
-    <AstryxThemeContext.Provider value={value}>
-      <Theme theme={themes[defaultThemeSlug]} mode={mode}>
-        {/* 组件内置文案（日历「选择日期 / 选择时间」、对话框「关闭」等）默认是英文。
-            产品是全中文的，所以固定中文目录；日期控件此前在归档页显示英文占位符
-            （Select a date / Select a time），2026-11-14 修复。
-            locale 是常量、不随用户状态变化，SSR 与客户端首帧一致，不会 hydration mismatch。 */}
-        <InternationalizationProvider locale="zh-CN" messages={{ 'zh-CN': zhCN }}>
-          {children}
-        </InternationalizationProvider>
-      </Theme>
-    </AstryxThemeContext.Provider>
+    <Theme theme={themes[defaultThemeSlug]} mode={mode}>
+      {/* 组件内置文案（日历「选择日期 / 选择时间」、对话框「关闭」等）默认是英文。
+          产品是全中文的，所以固定中文目录；日期控件此前在归档页显示英文占位符
+          （Select a date / Select a time），2026-11-14 修复。
+          locale 是常量、不随用户状态变化，SSR 与客户端首帧一致，不会 hydration mismatch。 */}
+      <InternationalizationProvider locale="zh-CN" messages={{ 'zh-CN': zhCN }}>
+        {children}
+      </InternationalizationProvider>
+    </Theme>
   )
 }

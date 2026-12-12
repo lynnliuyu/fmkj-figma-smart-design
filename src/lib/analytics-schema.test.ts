@@ -76,6 +76,39 @@ describe('analytics-schema 白名单与隐私脱敏校验', () => {
     )
   })
 
+  it('#516 r2 回归：完整脱敏 JSON.stringify 内嵌转义引号密码（单层与双层转义）', () => {
+    const singleJson = JSON.stringify({ password: 'part"suffix516', ok: true })
+    const doubleJson = JSON.stringify({ payload: singleJson })
+    const spacedEscaped = 'login failed password "part\\"suffix516" end'
+
+    for (const sample of [singleJson, doubleJson, spacedEscaped]) {
+      const redacted = redactAnalyticsText(sample, 400)
+      expect(redacted).not.toContain('part')
+      expect(redacted).not.toContain('suffix516')
+      expect(redacted).toContain('[REDACTED]')
+    }
+  })
+
+  it('#516 r2 回归：完整脱敏 IPv6 内置/外置/带端口/IPv4 映射的 %en0 ZoneID 后缀', () => {
+    const raw =
+      'src=[fe80::1]%en0 url=[fe80::1%25en0]:443 mapped=::ffff:192.0.2.128%en0 bare=fe80::1ff:fe23:4567:890a%en0:8080 full=fe80:0000:0000:0000:0202:b3ff:fe1e:8329%eth0.1:8443'
+    const redacted = redactAnalyticsText(raw, 400)
+    for (const leaked of [
+      'fe80',
+      '192.0.2.128',
+      '890a',
+      '8329',
+      '%en0',
+      '%25en0',
+      'en0',
+      '%eth0',
+      'eth0.1',
+    ]) {
+      expect(redacted).not.toContain(leaked)
+    }
+    expect(redacted).toBe('src=[IP] url=[IP]:443 mapped=[IP] bare=[IP]:8080 full=[IP]:8443')
+  })
+
   it('正确识别安装包下载目标并解析合法/非法事件载荷', () => {
     expect(inferDownloadTarget('/downloads/desktop/FanmengSpace-Setup-1.5.2.exe')).toBe('win-nsis')
     expect(inferDownloadTarget('/downloads/desktop/FanmengSpace-1.5.2-arm64.dmg')).toBe('mac-arm64')

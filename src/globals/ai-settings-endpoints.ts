@@ -20,6 +20,8 @@ type Body = {
   deleteIndex?: number
 }
 
+const json = (data: unknown, status = 200) => Response.json(data, { status })
+
 async function readBody(req: PayloadRequest): Promise<Body> {
   try {
     return ((await req.json?.()) ?? {}) as Body
@@ -28,10 +30,29 @@ async function readBody(req: PayloadRequest): Promise<Body> {
   }
 }
 
+const readAiSettings = (req: PayloadRequest) =>
+  req.payload.findGlobal({ slug: 'ai-settings', depth: 0, overrideAccess: true })
+
+const readAiModelRows = async (req: PayloadRequest) => {
+  const g = await readAiSettings(req)
+  return (((g as { aiModels?: unknown }).aiModels as Record<string, unknown>[] | null) ?? []).map(
+    ({ id: _id, ...r }) => ({ ...r }),
+  )
+}
+
+const saveAiModelRows = (req: PayloadRequest, rows: Record<string, unknown>[]) =>
+  req.payload.updateGlobal({
+    slug: 'ai-settings',
+    data: { aiModels: rows } as never,
+    overrideAccess: false,
+    user: req.user,
+    req,
+  })
+
 /** 按渠道解析接口地址与密钥（自定义渠道只认已保存、已校验的配置，不接受请求里传来的地址或变量名） */
 async function resolveChannel(req: PayloadRequest, body: Body) {
   if (body.channelId === 'custom') {
-    const g = await req.payload.findGlobal({ slug: 'ai-settings', depth: 0, overrideAccess: true })
+    const g = await readAiSettings(req)
     const ch = parseCustomChannels((g as { customChannels?: unknown }).customChannels).find(
       (c) => c.key === body.customChannel,
     )
@@ -48,31 +69,25 @@ async function resolveChannel(req: PayloadRequest, body: Body) {
   return { ...ep, label: AI_PROVIDER_CHANNELS[body.channelId].label, customChannel: undefined }
 }
 
-const json = (data: unknown, status = 200) => Response.json(data, { status })
+const adminEndpoint = (
+  path: string,
+  method: 'get' | 'post',
+  run: (req: PayloadRequest) => Promise<Response>,
+): Endpoint => ({
+  path,
+  method,
+  handler: async (req) => (!isCmsAdmin(req) ? json({ error: '无权限' }, 403) : run(req)),
+})
 
 export const aiSettingsEndpoints: Endpoint[] = [
-  {
-    // 查询所有内置渠道与自定义渠道的密钥配置状态 + 当前已配置的模型列表摘要
-    path: '/status',
-    method: 'get',
-    handler: async (req) => {
-      if (!isCmsAdmin(req)) return json({ error: '无权限' }, 403)
-      const g = await req.payload.findGlobal({
-        slug: 'ai-settings',
-        depth: 0,
-        overrideAccess: true,
-      })
-      const customs = parseCustomChannels((g as { customChannels?: unknown }).customChannels)
-      const rows =
-        ((g as { aiModels?: unknown }).aiModels as Record<string, unknown>[] | null) ?? []
+  // 查询所有内置渠道与自定义渠道的密钥配置状态 + 当前已配置的模型列表摘要
+  adminEndpoint('/status', 'get', async (req) => {
+    const g = await readAiSettings(req)
+    const customs = parseCustomChannels((g as { customChannels?: unknown }).customChannels)
+    const rows = ((g as { aiModels?: unknown }).aiModels as Record<string, unknown>[] | null) ?? []
 
-      const channels: {
-        id: string
-        label: string
-        envKey: string
-        configured: boolean
-        isCustom: boolean
-      }[] = Object.values(AI_PROVIDER_CHANNELS).map((ch) => {
+    const channels = [
+      ...Object.values(AI_PROVIDER_CHANNELS).map((ch) => {
         const ep = resolveModelEndpoint({ channelId: ch.id })
         return {
           id: ch.id,
@@ -81,297 +96,223 @@ export const aiSettingsEndpoints: Endpoint[] = [
           configured: Boolean(ep.apiKey && ep.url),
           isCustom: false,
         }
-      })
-      for (const c of customs) {
+      }),
+      ...customs.map((c) => {
         const ep = resolveModelEndpoint({
           channelId: 'custom',
           baseUrl: c.baseUrl,
           apiKeyEnv: c.apiKeyEnv,
         })
-        channels.push({
+        return {
           id: `custom:${c.key}`,
           label: `自定义 · ${c.label || c.key}`,
           envKey: c.apiKeyEnv,
           configured: Boolean(ep.apiKey && ep.url),
           isCustom: true,
-        })
+        }
+      }),
+    ]
+
+    const existingModels = rows.map((r) => ({
+      name: String(r.name ?? ''),
+      channelId: String(r.channelId ?? 'deepseek'),
+      customChannel: r.customChannel ? String(r.customChannel) : undefined,
+      apiModel: String(r.apiModel ?? ''),
+      cost: Number(r.cost ?? 1),
+      enabled: r.enabled !== false,
+      isDefault: Boolean(r.isDefault),
+    }))
+    return json({ channels, existingModels })
+  }),
+
+  // 在 /admin 的 AI 设置工作台中直接快速修改某一行模型的等级、倍率、启用、默认状态或删除某行（仅限 CMS 管理员）
+  adminEndpoint('/quick-update', 'post', async (req) => {
+    const body = await readBody(req)
+    const rows = await readAiModelRows(req)
+    const inRange = (n: unknown): n is number =>
+      typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < rows.length
+
+    if (inRange(body.deleteIndex)) {
+      rows.splice(body.deleteIndex, 1)
+    } else if (inRange(body.index) && body.patch && typeof body.patch === 'object') {
+      const p = body.patch
+      if (p.isDefault === true) for (const r of rows) r.isDefault = false
+      const target = rows[body.index]
+      if (typeof p.cost === 'number' && Number.isFinite(p.cost) && p.cost >= 0 && p.cost <= 100)
+        target.cost = Math.round(p.cost)
+      if (typeof p.enabled === 'boolean') target.enabled = p.enabled
+      if (typeof p.isDefault === 'boolean') {
+        target.isDefault = p.isDefault
+        if (p.isDefault) target.enabled = true
       }
+      if (typeof p.reasoning === 'boolean') target.reasoning = p.reasoning
+    } else {
+      return json({ error: '参数无效' }, 400)
+    }
+    await saveAiModelRows(req, rows)
+    return json({ ok: true })
+  }),
 
-      const existingModels = rows.map((r) => ({
-        name: String(r.name ?? ''),
-        channelId: String(r.channelId ?? 'deepseek'),
-        customChannel: r.customChannel ? String(r.customChannel) : undefined,
-        apiModel: String(r.apiModel ?? ''),
-        cost: Number(r.cost ?? 1),
-        enabled: r.enabled !== false,
-        isDefault: Boolean(r.isDefault),
-      }))
+  // 导入文本与视觉主力配置，或通过 presetKeys 指定其中一个。
+  adminEndpoint('/presets', 'post', async (req) => {
+    const body = await readBody(req)
+    const requestedKeys = Array.isArray(body.presetKeys) ? body.presetKeys.map(String) : null
+    const selectedPresets = requestedKeys?.length
+      ? DEFAULT_AI_MODELS.filter((p) => requestedKeys.includes(`${p.channelId}:${p.apiModel}`))
+      : DEFAULT_AI_MODELS
+    if (!selectedPresets.length) return json({ error: '未找到匹配的预设模型' }, 400)
 
-      return json({ channels, existingModels })
-    },
-  },
-  {
-    // 在 /admin 的 AI 设置工作台中直接快速修改某一行模型的等级、倍率、启用、默认状态或删除某行（仅限 CMS 管理员）
-    path: '/quick-update',
-    method: 'post',
-    handler: async (req) => {
-      if (!isCmsAdmin(req)) return json({ error: '无权限' }, 403)
-      const body = await readBody(req)
-      const g = await req.payload.findGlobal({
-        slug: 'ai-settings',
-        depth: 0,
-        overrideAccess: true,
-      })
-      const rows = (
-        ((g as { aiModels?: unknown }).aiModels as Record<string, unknown>[] | null) ?? []
-      ).map(({ id: _id, ...r }) => ({ ...r }))
-
-      if (
-        typeof body.deleteIndex === 'number' &&
-        Number.isInteger(body.deleteIndex) &&
-        body.deleteIndex >= 0 &&
-        body.deleteIndex < rows.length
-      ) {
-        rows.splice(body.deleteIndex, 1)
-      } else if (
-        typeof body.index === 'number' &&
-        Number.isInteger(body.index) &&
-        body.index >= 0 &&
-        body.index < rows.length &&
-        body.patch &&
-        typeof body.patch === 'object'
-      ) {
-        const p = body.patch
-        if (p.isDefault === true) {
-          for (const r of rows) r.isDefault = false
-        }
-        const target = rows[body.index]
-        if (typeof p.cost === 'number' && Number.isFinite(p.cost) && p.cost >= 0 && p.cost <= 100)
-          target.cost = Math.round(p.cost)
-        if (typeof p.enabled === 'boolean') target.enabled = p.enabled
-        if (typeof p.isDefault === 'boolean') {
-          target.isDefault = p.isDefault
-          if (p.isDefault) target.enabled = true
-        }
-        if (typeof p.reasoning === 'boolean') target.reasoning = p.reasoning
-      } else {
-        return json({ error: '参数无效' }, 400)
+    const rows = await readAiModelRows(req)
+    const hasDefault = rows.some((r) => Boolean(r.isDefault))
+    let added = 0
+    let skipped = 0
+    for (const p of selectedPresets) {
+      if (rows.some((r) => r.channelId === p.channelId && r.apiModel === p.apiModel)) {
+        skipped++
+        continue
       }
-
-      await req.payload.updateGlobal({
-        slug: 'ai-settings',
-        data: { aiModels: rows } as never,
-        overrideAccess: false,
-        user: req.user,
-        req,
+      rows.push({
+        name: p.name,
+        channelId: p.channelId,
+        apiModel: p.apiModel,
+        cost: p.cost,
+        tag: p.tag,
+        description: p.description,
+        enabled: true,
+        isDefault: !hasDefault && Boolean(p.isDefault),
+        ...(p.pricing && {
+          peakInputPrice: p.pricing.peak.input,
+          peakOutputPrice: p.pricing.peak.output,
+          peakCachedInputPrice: p.pricing.peak.cachedInput,
+          offPeakInputPrice: p.pricing.offPeak.input,
+          offPeakOutputPrice: p.pricing.offPeak.output,
+          offPeakCachedInputPrice: p.pricing.offPeak.cachedInput,
+        }),
+        reasoning: Boolean(p.reasoning),
       })
-      return json({ ok: true })
-    },
-  },
-  {
-    // 导入文本与视觉主力配置，或通过 presetKeys 指定其中一个。
-    path: '/presets',
-    method: 'post',
-    handler: async (req) => {
-      if (!isCmsAdmin(req)) return json({ error: '无权限' }, 403)
-      const body = await readBody(req)
-      const requestedKeys = Array.isArray(body.presetKeys) ? body.presetKeys.map(String) : null
-      const selectedPresets = requestedKeys?.length
-        ? DEFAULT_AI_MODELS.filter((p) => requestedKeys.includes(`${p.channelId}:${p.apiModel}`))
-        : DEFAULT_AI_MODELS
+      added++
+    }
+    await saveAiModelRows(req, rows)
+    return json({ added, skipped })
+  }),
 
-      if (!selectedPresets.length) return json({ error: '未找到匹配的预设模型' }, 400)
+  // 测试指定渠道与模型的连通性
+  adminEndpoint('/test', 'post', async (req) => {
+    const body = await readBody(req)
+    const ch = await resolveChannel(req, body)
+    if ('error' in ch) return json({ error: ch.error }, 400)
+    if (!ch.url) return json({ error: '接口地址未配置或不是公网 HTTPS' }, 400)
+    if (!ch.apiKey) return json({ error: `尚未配置密钥环境变量 ${ch.envKey}` }, 400)
 
-      const g = await req.payload.findGlobal({
-        slug: 'ai-settings',
-        depth: 0,
-        overrideAccess: true,
+    const testModel =
+      (typeof body.testModel === 'string' && body.testModel.trim()) || 'deepseek-flash'
+    const t0 = Date.now()
+    try {
+      const res = await fetch(ch.url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ch.apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: testModel,
+          max_tokens: 12,
+          messages: [{ role: 'user', content: '请回复OK' }],
+        }),
+        signal: AbortSignal.timeout(15000),
       })
-      const rows = (
-        ((g as { aiModels?: unknown }).aiModels as Record<string, unknown>[] | null) ?? []
-      ).map(({ id: _id, ...r }) => r)
-      const hasDefault = rows.some((r) => Boolean(r.isDefault))
-
-      let added = 0
-      let skipped = 0
-      for (const p of selectedPresets) {
-        const exists = rows.some((r) => r.channelId === p.channelId && r.apiModel === p.apiModel)
-        if (exists) {
-          skipped++
-          continue
-        }
-        rows.push({
-          name: p.name,
-          channelId: p.channelId,
-          apiModel: p.apiModel,
-          cost: p.cost,
-          tag: p.tag,
-          description: p.description,
-          enabled: true,
-          isDefault: !hasDefault && Boolean(p.isDefault),
-          ...(p.pricing && {
-            peakInputPrice: p.pricing.peak.input,
-            peakOutputPrice: p.pricing.peak.output,
-            peakCachedInputPrice: p.pricing.peak.cachedInput,
-            offPeakInputPrice: p.pricing.offPeak.input,
-            offPeakOutputPrice: p.pricing.offPeak.output,
-            offPeakCachedInputPrice: p.pricing.offPeak.cachedInput,
-          }),
-          reasoning: Boolean(p.reasoning),
-        })
-        added++
-      }
-
-      await req.payload.updateGlobal({
-        slug: 'ai-settings',
-        data: { aiModels: rows } as never,
-        overrideAccess: false,
-        user: req.user,
-        req,
-      })
-      return json({ added, skipped })
-    },
-  },
-  {
-    // 测试指定渠道与模型的连通性
-    path: '/test',
-    method: 'post',
-    handler: async (req) => {
-      if (!isCmsAdmin(req)) return json({ error: '无权限' }, 403)
-      const body = await readBody(req)
-      const ch = await resolveChannel(req, body)
-      if ('error' in ch) return json({ error: ch.error }, 400)
-      if (!ch.url) return json({ error: '接口地址未配置或不是公网 HTTPS' }, 400)
-      if (!ch.apiKey) return json({ error: `尚未配置密钥环境变量 ${ch.envKey}` }, 400)
-
-      const testModel =
-        (typeof body.testModel === 'string' && body.testModel.trim()) || 'deepseek-flash'
-      const t0 = Date.now()
-      try {
-        const res = await fetch(ch.url, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${ch.apiKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: testModel,
-            max_tokens: 12,
-            messages: [{ role: 'user', content: '请回复OK' }],
-          }),
-          signal: AbortSignal.timeout(15000),
-        })
-        const latencyMs = Date.now() - t0
-        const data = (await res.json().catch(() => null)) as {
-          choices?: { message?: { content?: string } }[]
-          error?: { message?: string }
-        } | null
-        if (!res.ok) {
-          return json({
-            ok: false,
-            error: `HTTP ${res.status}：${data?.error?.message || '请求被拒绝，请检查模型名称或账户余额'}`,
-          })
-        }
-        const reply = data?.choices?.[0]?.message?.content?.trim() || 'OK'
-        return json({ ok: true, latencyMs, reply: reply.slice(0, 40) })
-      } catch {
+      const latencyMs = Date.now() - t0
+      const data = (await res.json().catch(() => null)) as {
+        choices?: { message?: { content?: string } }[]
+        error?: { message?: string }
+      } | null
+      if (!res.ok) {
         return json({
           ok: false,
-          error:
-            '连接超时或网络不可达（在预览沙盒中部分外部接口受限，可在正式站点或自建服务器测试）',
+          error: `HTTP ${res.status}：${data?.error?.message || '请求被拒绝，请检查模型名称或账户余额'}`,
         })
       }
-    },
-  },
-  {
-    // 拉取渠道的模型列表（OpenAI 兼容 GET /models）
-    path: '/models',
-    method: 'post',
-    handler: async (req) => {
-      if (!isCmsAdmin(req)) return json({ error: '无权限' }, 403)
-      const body = await readBody(req)
-      const ch = await resolveChannel(req, body)
-      if ('error' in ch) return json({ error: ch.error }, 400)
-      if (!ch.url) return json({ error: '接口地址未配置或不是公网 HTTPS' }, 400)
-      if (!ch.apiKey)
-        return json(
-          { error: `没有读到密钥：请在 Figma Make「设置 → Secrets」中添加 ${ch.envKey}` },
-          400,
-        )
-      const url = ch.url.replace(/\/chat\/completions$/, '/models')
-      try {
-        const res = await fetch(url, {
-          headers: { Authorization: `Bearer ${ch.apiKey}` },
-          signal: AbortSignal.timeout(15000),
-        })
-        if (!res.ok)
-          return json(
-            { error: `接口返回 ${res.status}：该服务可能不支持 /models，可直接手动添加模型名` },
-            502,
-          )
-        const data = (await res.json()) as {
-          data?: { id?: unknown }[]
-          models?: { id?: unknown; name?: unknown }[]
-        }
-        const list = (data.data ?? data.models ?? [])
-          .map((m) => String(m.id ?? (m as { name?: unknown }).name ?? ''))
-          .filter(Boolean)
-        return json({ models: [...new Set(list)].sort() })
-      } catch {
-        return json({ error: '请求超时或无法连接该地址' }, 502)
-      }
-    },
-  },
-  {
-    // 把勾选的模型加入「AI 模型」（已存在的同渠道同模型名跳过）
-    path: '/models/add',
-    method: 'post',
-    handler: async (req) => {
-      if (!isCmsAdmin(req)) return json({ error: '无权限' }, 403)
-      const body = await readBody(req)
-      const ch = await resolveChannel(req, body)
-      if ('error' in ch) return json({ error: ch.error }, 400)
-      const picks = (Array.isArray(body.models) ? body.models : [])
-        .map((m) => String(m).trim().slice(0, 120))
-        .filter(Boolean)
-        .slice(0, 50)
-      if (!picks.length) return json({ error: '请至少勾选一个模型' }, 400)
-      const g = await req.payload.findGlobal({
-        slug: 'ai-settings',
-        depth: 0,
-        overrideAccess: true,
+      return json({
+        ok: true,
+        latencyMs,
+        reply: (data?.choices?.[0]?.message?.content?.trim() || 'OK').slice(0, 40),
       })
-      const rows = (
-        ((g as { aiModels?: unknown }).aiModels as Record<string, unknown>[] | null) ?? []
-      ).map(({ id: _id, ...r }) => r)
-      const exists = (m: string) =>
-        rows.some(
+    } catch {
+      return json({
+        ok: false,
+        error: '连接超时或网络不可达（在预览沙盒中部分外部接口受限，可在正式站点或自建服务器测试）',
+      })
+    }
+  }),
+
+  // 拉取渠道的模型列表（OpenAI 兼容 GET /models）
+  adminEndpoint('/models', 'post', async (req) => {
+    const body = await readBody(req)
+    const ch = await resolveChannel(req, body)
+    if ('error' in ch) return json({ error: ch.error }, 400)
+    if (!ch.url) return json({ error: '接口地址未配置或不是公网 HTTPS' }, 400)
+    if (!ch.apiKey)
+      return json(
+        { error: `没有读到密钥：请在 Figma Make「设置 → Secrets」中添加 ${ch.envKey}` },
+        400,
+      )
+    try {
+      const res = await fetch(ch.url.replace(/\/chat\/completions$/, '/models'), {
+        headers: { Authorization: `Bearer ${ch.apiKey}` },
+        signal: AbortSignal.timeout(15000),
+      })
+      if (!res.ok)
+        return json(
+          { error: `接口返回 ${res.status}：该服务可能不支持 /models，可直接手动添加模型名` },
+          502,
+        )
+      const data = (await res.json()) as {
+        data?: { id?: unknown }[]
+        models?: { id?: unknown; name?: unknown }[]
+      }
+      const list = (data.data ?? data.models ?? [])
+        .map((m) => String(m.id ?? (m as { name?: unknown }).name ?? ''))
+        .filter(Boolean)
+      return json({ models: [...new Set(list)].sort() })
+    } catch {
+      return json({ error: '请求超时或无法连接该地址' }, 502)
+    }
+  }),
+
+  // 把勾选的模型加入「AI 模型」（已存在的同渠道同模型名跳过）
+  adminEndpoint('/models/add', 'post', async (req) => {
+    const body = await readBody(req)
+    const ch = await resolveChannel(req, body)
+    if ('error' in ch) return json({ error: ch.error }, 400)
+    const picks = (Array.isArray(body.models) ? body.models : [])
+      .map((m) => String(m).trim().slice(0, 120))
+      .filter(Boolean)
+      .slice(0, 50)
+    if (!picks.length) return json({ error: '请至少勾选一个模型' }, 400)
+
+    const rows = await readAiModelRows(req)
+    const added = picks.filter(
+      (m) =>
+        !rows.some(
           (r) =>
             r.apiModel === m &&
             r.channelId === body.channelId &&
             (body.channelId !== 'custom' || r.customChannel === ch.customChannel),
-        )
-      const added = picks.filter((m) => !exists(m))
-      for (const m of added) {
-        const isPro = /reason|r1|qwq|qvq|think/i.test(m)
-        const isPlus = !isPro && /vl|vision|qwen-max|glm-4v|kimi/i.test(m)
-        rows.push({
-          name: m,
-          channelId: body.channelId,
-          ...(ch.customChannel ? { customChannel: ch.customChannel } : {}),
-          apiModel: m,
-          cost: isPro ? 3 : isPlus ? 2 : 1,
-          tag: ch.label,
-          enabled: true,
-          isDefault: false,
-          reasoning: isPro,
-        })
-      }
-      await req.payload.updateGlobal({
-        slug: 'ai-settings',
-        data: { aiModels: rows } as never,
-        overrideAccess: false,
-        user: req.user,
-        req,
+        ),
+    )
+    for (const m of added) {
+      const isPro = /reason|r1|qwq|qvq|think/i.test(m)
+      const isPlus = !isPro && /vl|vision|qwen-max|glm-4v|kimi/i.test(m)
+      rows.push({
+        name: m,
+        channelId: body.channelId,
+        ...(ch.customChannel ? { customChannel: ch.customChannel } : {}),
+        apiModel: m,
+        cost: isPro ? 3 : isPlus ? 2 : 1,
+        tag: ch.label,
+        enabled: true,
+        isDefault: false,
+        reasoning: isPro,
       })
-      return json({ added: added.length, skipped: picks.length - added.length })
-    },
-  },
+    }
+    await saveAiModelRows(req, rows)
+    return json({ added: added.length, skipped: picks.length - added.length })
+  }),
 ]

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import Image from 'next/image'
 import {
   AlertCircle,
@@ -36,6 +36,118 @@ const rememberMethod = (method: 'wechat' | 'password') => {
   } catch {}
 }
 
+async function requestIframeStorageAccess() {
+  if (
+    typeof document !== 'undefined' &&
+    window.self !== window.top &&
+    'requestStorageAccess' in document
+  ) {
+    await (document as Document & { requestStorageAccess?: () => Promise<void> })
+      .requestStorageAccess?.()
+      .catch(() => {})
+  }
+}
+
+function IconTextField({
+  id,
+  label,
+  icon,
+  inputLabel,
+  type = 'text',
+  placeholder,
+  autoComplete,
+  inputMode,
+  hasAutoFocus,
+  controlClassName = 'h-10 rounded-lg pl-9',
+  value,
+  onChange,
+}: {
+  id: string
+  label: string
+  icon: ReactNode
+  inputLabel?: string
+  type?: 'text' | 'email' | 'password' | 'tel'
+  placeholder: string
+  autoComplete?: string
+  inputMode?: 'email' | 'numeric'
+  hasAutoFocus?: boolean
+  controlClassName?: string
+  value: string
+  onChange: (v: string) => void
+}) {
+  return (
+    <div className="grid gap-2">
+      <Field label={label} inputID={id}>
+        <div className="relative">
+          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground [&_svg]:size-4">
+            {icon}
+          </span>
+          <TextInput
+            id={id}
+            label={inputLabel ?? placeholder}
+            isLabelHidden
+            type={type}
+            controlClassName={controlClassName}
+            placeholder={placeholder}
+            autoComplete={autoComplete}
+            inputMode={inputMode}
+            hasAutoFocus={hasAutoFocus}
+            value={value}
+            onChange={onChange}
+          />
+        </div>
+      </Field>
+    </div>
+  )
+}
+
+function OtpRow({
+  id,
+  value,
+  sending,
+  countdown,
+  onChange,
+  onSend,
+}: {
+  id: string
+  value: string
+  sending: boolean
+  countdown: number
+  onChange: (v: string) => void
+  onSend: () => void
+}) {
+  return (
+    <div className="grid gap-2">
+      <FieldLabel label="邮箱验证码" inputID={id} />
+      <div className="flex gap-2">
+        <div className="relative flex-1">
+          <ShieldCheck className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <TextInput
+            id={id}
+            label="6位数字验证码"
+            isLabelHidden
+            type="text"
+            controlClassName="h-10 rounded-lg pl-9 font-mono tracking-widest"
+            inputMode="numeric"
+            placeholder="6位数字验证码"
+            value={value}
+            onChange={(v) => onChange(v.replace(/\D/g, '').slice(0, 6))}
+          />
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          className="h-10 shrink-0 rounded-lg px-3.5 text-xs"
+          isDisabled={sending || countdown > 0}
+          isLoading={sending}
+          onClick={onSend}
+          label={countdown > 0 ? `${countdown}s 后重发` : '获取验证码'}
+        />
+      </div>
+    </div>
+  )
+}
+
 /**
  * 登录表单。qrAvailable 由服务端判断（见 qrLoginAvailable）：只有小程序连接的那台服务器才显示扫码登录；
  * 其他环境（Figma Make 预览、Figma 托管站点、本地开发）直接显示邮箱密码表单。
@@ -59,7 +171,6 @@ export function LoginForm({
   const [loginTab, setLoginTab] = useState<'wechat' | 'password'>(
     qrAvailable ? 'wechat' : 'password',
   )
-  // 记住上次成功登录的方式：用邮箱登录过的人下次直接看到邮箱表单
   useEffect(() => {
     if (!qrAvailable) return
     try {
@@ -83,15 +194,43 @@ export function LoginForm({
     return () => clearTimeout(t)
   }, [countdown])
 
+  const submitAuth = async (opts: {
+    endpoint: string
+    payload: Record<string, unknown>
+    fallbackError: string
+    credentials?: RequestCredentials
+    requestStorage?: boolean
+    saveMethod?: boolean
+    replace?: boolean
+  }) => {
+    setLoading(true)
+    setError('')
+    try {
+      if (opts.requestStorage) await requestIframeStorageAccess()
+      const res = await fetch(authEndpoint(opts.endpoint, redirectTo), {
+        method: 'POST',
+        ...(opts.credentials ? { credentials: opts.credentials } : {}),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(opts.payload),
+      })
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
+      if (!res.ok) {
+        setError(data.error ?? opts.fallbackError)
+        setLoading(false)
+        return
+      }
+      if (opts.saveMethod) rememberMethod('password')
+      if (opts.replace) window.location.replace(redirectTo)
+      else window.location.assign(redirectTo)
+    } catch {
+      setError('网络错误，请稍后重试')
+      setLoading(false)
+    }
+  }
+
   async function handleSendOtp(purpose: 'register' | 'reset') {
-    if (!email.trim()) {
-      setError('请先输入邮箱地址')
-      return
-    }
-    if (!EMAIL_RE.test(email.trim())) {
-      setError('邮箱格式不正确，请检查后重试')
-      return
-    }
+    if (!email.trim()) return setError('请先输入邮箱地址')
+    if (!EMAIL_RE.test(email.trim())) return setError('邮箱格式不正确，请检查后重试')
     setSendingOtp(true)
     setError('')
     try {
@@ -101,10 +240,7 @@ export function LoginForm({
         body: JSON.stringify({ email: email.trim(), purpose }),
       })
       const data = (await res.json().catch(() => ({}))) as { error?: string }
-      if (!res.ok) {
-        setError(data.error ?? '验证码发送失败，请稍后重试')
-        return
-      }
+      if (!res.ok) return setError(data.error ?? '验证码发送失败，请稍后重试')
       setCountdown(60)
     } catch {
       setError('网络错误，请稍后重试')
@@ -123,24 +259,20 @@ export function LoginForm({
 
   const createQr = useCallback(
     async (modeOverride?: 'wxacode' | 'qrcode') => {
-      const activeMode = modeOverride ?? qrPreferMode
       setQrStatus('loading')
       setError('')
       try {
         const res = await fetch('/auth/wechat/qr', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ redirectTo, preferMode: activeMode }),
+          body: JSON.stringify({ redirectTo, preferMode: modeOverride ?? qrPreferMode }),
         })
         const data = (await res.json().catch(() => null)) as {
           ok?: boolean
           ticket?: string
           qrImage?: string
         } | null
-        if (!res.ok || !data?.ok || !data.ticket || !data.qrImage) {
-          setQrStatus('expired')
-          return
-        }
+        if (!res.ok || !data?.ok || !data.ticket || !data.qrImage) return setQrStatus('expired')
         setQrTicket(data.ticket)
         setQrImage(data.qrImage)
         setQrStatus('pending')
@@ -187,158 +319,59 @@ export function LoginForm({
   }, [loginTab, qrStatus, qrTicket, redirectTo])
 
   async function doLogin(targetEmail: string, targetPassword: string) {
-    if (!targetEmail.trim() || !targetPassword) {
-      setError('请输入邮箱和密码')
-      return
-    }
-    if (!EMAIL_RE.test(targetEmail.trim())) {
-      setError('邮箱格式不正确，请检查后重试')
-      return
-    }
-    setLoading(true)
-    setError('')
-    try {
-      if (
-        typeof document !== 'undefined' &&
-        window.self !== window.top &&
-        'requestStorageAccess' in document
-      ) {
-        await (document as Document & { requestStorageAccess?: () => Promise<void> })
-          .requestStorageAccess?.()
-          .catch(() => {})
-      }
-      const response = await fetch(authEndpoint('/auth/login', redirectTo), {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: targetEmail.trim(),
-          password: targetPassword,
-          redirectTo,
-        }),
-      })
-      const data = (await response.json().catch(() => ({}))) as { error?: string }
-      if (!response.ok) {
-        setError(data.error ?? '登录失败，请重试')
-        setLoading(false)
-        return
-      }
-      rememberMethod('password')
-      window.location.replace(redirectTo)
-    } catch {
-      setError('网络错误，请稍后重试')
-      setLoading(false)
-    }
-  }
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault()
-    await doLogin(email, password)
+    if (!targetEmail.trim() || !targetPassword) return setError('请输入邮箱和密码')
+    if (!EMAIL_RE.test(targetEmail.trim())) return setError('邮箱格式不正确，请检查后重试')
+    await submitAuth({
+      endpoint: '/auth/login',
+      payload: { email: targetEmail.trim(), password: targetPassword, redirectTo },
+      fallbackError: '登录失败，请重试',
+      credentials: 'include',
+      requestStorage: true,
+      saveMethod: true,
+      replace: true,
+    })
   }
 
   async function submitRegister(event: React.FormEvent) {
     event.preventDefault()
-    if (!name.trim()) {
-      setError('请输入你的姓名或工作室名称')
-      return
-    }
-    if (!email.trim()) {
-      setError('请输入邮箱地址')
-      return
-    }
-    if (!EMAIL_RE.test(email.trim())) {
-      setError('邮箱格式不正确，请检查后重试')
-      return
-    }
-    if (otpRequired && !/^\d{6}$/.test(otpCode.trim())) {
-      setError('请输入 6 位数字邮箱验证码')
-      return
-    }
-    if (!password || password.length < 8) {
-      setError('密码长度至少为 8 位')
-      return
-    }
-    setLoading(true)
-    setError('')
-    try {
-      if (
-        typeof document !== 'undefined' &&
-        window.self !== window.top &&
-        'requestStorageAccess' in document
-      ) {
-        await (document as Document & { requestStorageAccess?: () => Promise<void> })
-          .requestStorageAccess?.()
-          .catch(() => {})
-      }
-      const response = await fetch(authEndpoint('/auth/register', redirectTo), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
-          code: otpCode.trim() || undefined,
-          password,
-          phone: phone.trim() || undefined,
-          redeemCode: redeemCode.trim() || undefined,
-          redirectTo,
-        }),
-      })
-      const data = (await response.json().catch(() => ({}))) as { error?: string }
-      if (!response.ok) {
-        setError(data.error ?? '注册失败，请重试')
-        setLoading(false)
-        return
-      }
-      rememberMethod('password')
-      window.location.assign(redirectTo)
-    } catch {
-      setError('网络错误，请稍后重试')
-      setLoading(false)
-    }
+    if (!name.trim()) return setError('请输入你的姓名或工作室名称')
+    if (!email.trim()) return setError('请输入邮箱地址')
+    if (!EMAIL_RE.test(email.trim())) return setError('邮箱格式不正确，请检查后重试')
+    if (otpRequired && !/^\d{6}$/.test(otpCode.trim())) return setError('请输入 6 位数字邮箱验证码')
+    if (!password || password.length < 8) return setError('密码长度至少为 8 位')
+    await submitAuth({
+      endpoint: '/auth/register',
+      payload: {
+        name: name.trim(),
+        email: email.trim(),
+        code: otpCode.trim() || undefined,
+        password,
+        phone: phone.trim() || undefined,
+        redeemCode: redeemCode.trim() || undefined,
+        redirectTo,
+      },
+      fallbackError: '注册失败，请重试',
+      requestStorage: true,
+      saveMethod: true,
+    })
   }
 
   async function submitReset(event: React.FormEvent) {
     event.preventDefault()
-    if (!email.trim()) {
-      setError('请输入注册邮箱')
-      return
-    }
-    if (!EMAIL_RE.test(email.trim())) {
-      setError('邮箱格式不正确，请检查后重试')
-      return
-    }
-    if (!/^\d{6}$/.test(otpCode.trim())) {
-      setError('请输入 6 位数字邮箱验证码')
-      return
-    }
-    if (!password || password.length < 8) {
-      setError('新密码长度至少为 8 位')
-      return
-    }
-    setLoading(true)
+    if (!email.trim()) return setError('请输入注册邮箱')
+    if (!EMAIL_RE.test(email.trim())) return setError('邮箱格式不正确，请检查后重试')
+    if (!/^\d{6}$/.test(otpCode.trim())) return setError('请输入 6 位数字邮箱验证码')
+    if (!password || password.length < 8) return setError('新密码长度至少为 8 位')
+    await submitAuth({
+      endpoint: '/auth/reset-password',
+      payload: { email: email.trim(), code: otpCode.trim(), password, redirectTo },
+      fallbackError: '重置失败，请重试',
+    })
+  }
+
+  const updateAndClear = (setter: (v: string) => void) => (v: string) => {
+    setter(v)
     setError('')
-    try {
-      const res = await fetch(authEndpoint('/auth/reset-password', redirectTo), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: email.trim(),
-          code: otpCode.trim(),
-          password,
-          redirectTo,
-        }),
-      })
-      const data = (await res.json().catch(() => ({}))) as { error?: string }
-      if (!res.ok) {
-        setError(data.error ?? '重置失败，请重试')
-        setLoading(false)
-        return
-      }
-      window.location.assign(redirectTo)
-    } catch {
-      setError('网络错误，请稍后重试')
-      setLoading(false)
-    }
   }
 
   const errorAlert = error ? (
@@ -352,31 +385,29 @@ export function LoginForm({
   ) : null
 
   const passwordForm = (
-    <form className="space-y-4" onSubmit={submit} noValidate>
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void doLogin(email, password)
+      }}
+      noValidate
+    >
       {errorAlert}
-      <div className="grid gap-2">
-        <Field label="邮箱" inputID="email">
-          <div className="relative">
-            <Mail className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <TextInput
-              id="email"
-              label="邮箱"
-              isLabelHidden
-              type="email"
-              controlClassName="h-10 rounded-[10px] pl-9"
-              placeholder="name@example.com"
-              autoComplete="email"
-              inputMode="email"
-              hasAutoFocus={!qrAvailable}
-              value={email}
-              onChange={(v) => {
-                setEmail(v)
-                setError('')
-              }}
-            />
-          </div>
-        </Field>
-      </div>
+      <IconTextField
+        id="email"
+        label="邮箱"
+        inputLabel="邮箱"
+        icon={<Mail />}
+        type="email"
+        controlClassName="h-10 rounded-[10px] pl-9"
+        placeholder="name@example.com"
+        autoComplete="email"
+        inputMode="email"
+        hasAutoFocus={!qrAvailable}
+        value={email}
+        onChange={updateAndClear(setEmail)}
+      />
       <div className="grid gap-2">
         <div className="flex items-center justify-between">
           <FieldLabel label="密码" inputID="password" />
@@ -399,17 +430,14 @@ export function LoginForm({
           <KeyRound className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <TextInput
             id="password"
-            label={'输入密码'}
+            label="输入密码"
             isLabelHidden
             type="password"
             controlClassName="h-10 rounded-[10px] pl-9"
             placeholder="输入密码"
             autoComplete="current-password"
             value={password}
-            onChange={(v) => {
-              setPassword(v)
-              setError('')
-            }}
+            onChange={updateAndClear(setPassword)}
           />
         </div>
       </div>
@@ -428,32 +456,25 @@ export function LoginForm({
             <span className="font-mono text-xs">密码：demo1234</span>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              isDisabled={loading}
-              onClick={() => {
-                setEmail('demo@fmkj.dev')
-                setPassword('demo1234')
-                void doLogin('demo@fmkj.dev', 'demo1234')
-              }}
-              className="h-8 text-xs"
-              label="演示管理员登录"
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              isDisabled={loading}
-              onClick={() => {
-                setEmail('sales@fmkj.dev')
-                setPassword('demo1234')
-                void doLogin('sales@fmkj.dev', 'demo1234')
-              }}
-              className="h-8 text-xs"
-              label="销售小王登录"
-            />
+            {[
+              { mail: 'demo@fmkj.dev', label: '演示管理员登录' },
+              { mail: 'sales@fmkj.dev', label: '销售小王登录' },
+            ].map((demo) => (
+              <Button
+                key={demo.mail}
+                type="button"
+                variant="secondary"
+                size="sm"
+                isDisabled={loading}
+                onClick={() => {
+                  setEmail(demo.mail)
+                  setPassword('demo1234')
+                  void doLogin(demo.mail, 'demo1234')
+                }}
+                className="h-8 text-xs"
+                label={demo.label}
+              />
+            ))}
           </div>
         </div>
       ) : null}
@@ -463,140 +484,67 @@ export function LoginForm({
   const registerForm = (
     <form className="space-y-4" onSubmit={submitRegister} noValidate>
       {errorAlert}
-      <div className="grid gap-2">
-        <Field label="姓名 / 团队名称" inputID="reg-name">
-          <div className="relative">
-            <UserRound className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <TextInput
-              id="reg-name"
-              label={'例如：张工 / 栖序智能设计'}
-              isLabelHidden
-              type="text"
-              controlClassName="h-10 rounded-lg pl-9"
-              placeholder="例如：张工 / 栖序智能设计"
-              autoComplete="name"
-              hasAutoFocus
-              value={name}
-              onChange={(v) => {
-                setName(v)
-                setError('')
-              }}
-            />
-          </div>
-        </Field>
-      </div>
-      <div className="grid gap-2">
-        <Field label="邮箱" inputID="reg-email">
-          <div className="relative">
-            <Mail className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <TextInput
-              id="reg-email"
-              label={'name@example.com'}
-              isLabelHidden
-              type="email"
-              controlClassName="h-10 rounded-lg pl-9"
-              placeholder="name@example.com"
-              autoComplete="email"
-              value={email}
-              onChange={(v) => {
-                setEmail(v)
-                setError('')
-              }}
-            />
-          </div>
-        </Field>
-      </div>
+      <IconTextField
+        id="reg-name"
+        label="姓名 / 团队名称"
+        icon={<UserRound />}
+        placeholder="例如：张工 / 栖序智能设计"
+        autoComplete="name"
+        hasAutoFocus
+        value={name}
+        onChange={updateAndClear(setName)}
+      />
+      <IconTextField
+        id="reg-email"
+        label="邮箱"
+        icon={<Mail />}
+        type="email"
+        placeholder="name@example.com"
+        autoComplete="email"
+        value={email}
+        onChange={updateAndClear(setEmail)}
+      />
       {otpRequired ? (
-        <div className="grid gap-2">
-          <FieldLabel label="邮箱验证码" inputID="reg-otp" />
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <ShieldCheck className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <TextInput
-                id="reg-otp"
-                label={'6位数字验证码'}
-                isLabelHidden
-                type="text"
-                controlClassName="h-10 rounded-lg pl-9 font-mono tracking-widest"
-                inputMode="numeric"
-                placeholder="6位数字验证码"
-                value={otpCode}
-                onChange={(v) => {
-                  setOtpCode(v.replace(/\D/g, '').slice(0, 6))
-                  setError('')
-                }}
-              />
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              className="h-10 shrink-0 rounded-lg px-3.5 text-xs"
-              isDisabled={sendingOtp || countdown > 0}
-              isLoading={sendingOtp}
-              onClick={() => void handleSendOtp('register')}
-              label={countdown > 0 ? `${countdown}s 后重发` : '获取验证码'}
-            />
-          </div>
-        </div>
+        <OtpRow
+          id="reg-otp"
+          value={otpCode}
+          sending={sendingOtp}
+          countdown={countdown}
+          onChange={updateAndClear(setOtpCode)}
+          onSend={() => void handleSendOtp('register')}
+        />
       ) : null}
-      <div className="grid gap-2">
-        <Field label="设置密码" inputID="reg-password">
-          <div className="relative">
-            <KeyRound className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <TextInput
-              id="reg-password"
-              label={'至少 8 位密码'}
-              isLabelHidden
-              type="password"
-              controlClassName="h-10 rounded-lg pl-9"
-              placeholder="至少 8 位密码"
-              autoComplete="new-password"
-              value={password}
-              onChange={(v) => {
-                setPassword(v)
-                setError('')
-              }}
-            />
-          </div>
-        </Field>
-      </div>
+      <IconTextField
+        id="reg-password"
+        label="设置密码"
+        icon={<KeyRound />}
+        type="password"
+        placeholder="至少 8 位密码"
+        autoComplete="new-password"
+        value={password}
+        onChange={updateAndClear(setPassword)}
+      />
       {/* 375px 窄屏单列（#291）：原来固定两列，手机上一格只有 ~150px，输入内容被截断 */}
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <div className="grid gap-2">
-          <Field label="手机号（选填）" inputID="reg-phone">
-            <div className="relative">
-              <Phone className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <TextInput
-                id="reg-phone"
-                label={'报价单联系人'}
-                isLabelHidden
-                type="tel"
-                controlClassName="h-10 rounded-lg pl-9"
-                placeholder="报价单联系人"
-                autoComplete="tel"
-                value={phone}
-                onChange={(v) => setPhone(v)}
-              />
-            </div>
-          </Field>
-        </div>
-        <div className="grid gap-2">
-          <Field label="兑换码（选填）" inputID="reg-code">
-            <div className="relative">
-              <Gift className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <TextInput
-                id="reg-code"
-                label={'FMKJ-...'}
-                isLabelHidden
-                type="text"
-                controlClassName="h-10 rounded-lg pl-9 font-mono uppercase"
-                placeholder="FMKJ-..."
-                value={redeemCode}
-                onChange={(v) => setRedeemCode(v.toUpperCase())}
-              />
-            </div>
-          </Field>
-        </div>
+        <IconTextField
+          id="reg-phone"
+          label="手机号（选填）"
+          icon={<Phone />}
+          type="tel"
+          placeholder="报价单联系人"
+          autoComplete="tel"
+          value={phone}
+          onChange={setPhone}
+        />
+        <IconTextField
+          id="reg-code"
+          label="兑换码（选填）"
+          icon={<Gift />}
+          controlClassName="h-10 rounded-lg pl-9 font-mono uppercase"
+          placeholder="FMKJ-..."
+          value={redeemCode}
+          onChange={(v) => setRedeemCode(v.toUpperCase())}
+        />
       </div>
       <Button
         type="submit"
@@ -644,80 +592,34 @@ export function LoginForm({
       ) : authMode === 'reset' ? (
         <form className="space-y-4" onSubmit={submitReset} noValidate>
           {errorAlert}
-          <div className="grid gap-2">
-            <Field label="注册邮箱" inputID="reset-email">
-              <div className="relative">
-                <Mail className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <TextInput
-                  id="reset-email"
-                  label={'name@example.com'}
-                  isLabelHidden
-                  type="email"
-                  controlClassName="h-10 rounded-lg pl-9"
-                  placeholder="name@example.com"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(v) => {
-                    setEmail(v)
-                    setError('')
-                  }}
-                />
-              </div>
-            </Field>
-          </div>
-          <div className="grid gap-2">
-            <Field label="邮箱验证码" inputID="reset-otp">
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <ShieldCheck className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <TextInput
-                    id="reset-otp"
-                    label={'6位数字验证码'}
-                    isLabelHidden
-                    type="text"
-                    controlClassName="h-10 rounded-lg pl-9 font-mono tracking-widest"
-                    inputMode="numeric"
-                    placeholder="6位数字验证码"
-                    value={otpCode}
-                    onChange={(v) => {
-                      setOtpCode(v.replace(/\D/g, '').slice(0, 6))
-                      setError('')
-                    }}
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="h-10 shrink-0 rounded-lg px-3.5 text-xs"
-                  isDisabled={sendingOtp || countdown > 0}
-                  isLoading={sendingOtp}
-                  onClick={() => void handleSendOtp('reset')}
-                  label={countdown > 0 ? `${countdown}s 后重发` : '获取验证码'}
-                />
-              </div>
-            </Field>
-          </div>
-          <div className="grid gap-2">
-            <Field label="设置新密码" inputID="reset-password">
-              <div className="relative">
-                <KeyRound className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <TextInput
-                  id="reset-password"
-                  label={'至少 8 位新密码'}
-                  isLabelHidden
-                  type="password"
-                  controlClassName="h-10 rounded-lg pl-9"
-                  placeholder="至少 8 位新密码"
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(v) => {
-                    setPassword(v)
-                    setError('')
-                  }}
-                />
-              </div>
-            </Field>
-          </div>
+          <IconTextField
+            id="reset-email"
+            label="注册邮箱"
+            icon={<Mail />}
+            type="email"
+            placeholder="name@example.com"
+            autoComplete="email"
+            value={email}
+            onChange={updateAndClear(setEmail)}
+          />
+          <OtpRow
+            id="reset-otp"
+            value={otpCode}
+            sending={sendingOtp}
+            countdown={countdown}
+            onChange={updateAndClear(setOtpCode)}
+            onSend={() => void handleSendOtp('reset')}
+          />
+          <IconTextField
+            id="reset-password"
+            label="设置新密码"
+            icon={<KeyRound />}
+            type="password"
+            placeholder="至少 8 位新密码"
+            autoComplete="new-password"
+            value={password}
+            onChange={updateAndClear(setPassword)}
+          />
           <Button
             type="submit"
             className="h-10 w-full rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"

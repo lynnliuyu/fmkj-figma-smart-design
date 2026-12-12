@@ -8,14 +8,19 @@
  * - 接口传出/传入链接及主图地址一律经过 `product-tb.ts` 域名白名单与 SSRF 重定向检查；
  * - 绝不修改产品对外售价 `price`。
  */
-import crypto from 'node:crypto'
-
 import {
   normalizeTaobaoImageUrl,
   normalizeTbTpwd,
   normalizeTbUrl,
   parseTbSyncInput,
 } from '@/lib/product-tb'
+import {
+  fetchWhitelistedImageResponse,
+  formatCstTimestamp,
+  isSafeHttpsHostUrl,
+  signUnionMd5Params,
+  type UnionFetchLike,
+} from '@/lib/union-http'
 
 export const TB_UNION_GATEWAY_URL = 'https://eco.taobao.com/router/rest'
 export const TB_UNION_TIMEOUT_MS = 15_000
@@ -25,7 +30,7 @@ export const TB_MISSING_CONFIG_ERROR =
 
 const SAFE_TB_GATEWAY_HOSTS = new Set(['eco.taobao.com', 'gw.api.taobao.com'])
 
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
+export type FetchLike = UnionFetchLike
 
 export type TaobaoUnionConfig = {
   appKey: string
@@ -91,41 +96,15 @@ export function readTaobaoUnionConfig(
 }
 
 /** 网关地址安全校验：仅允许淘宝官方 HTTPS TOP 网关。 */
-export function isSafeTaobaoGatewayUrl(rawUrl: string): boolean {
-  try {
-    const url = new URL(rawUrl)
-    const host = url.hostname.trim().toLowerCase().replace(/\.$/, '')
-    return (
-      url.protocol === 'https:' && !url.username && !url.password && SAFE_TB_GATEWAY_HOSTS.has(host)
-    )
-  } catch {
-    return false
-  }
-}
+export const isSafeTaobaoGatewayUrl = (rawUrl: string): boolean =>
+  isSafeHttpsHostUrl(rawUrl, SAFE_TB_GATEWAY_HOSTS)
 
 /** 格式化为淘宝 TOP 网关要求的北京时间 `YYYY-MM-DD HH:mm:ss`。 */
-export function formatTopTimestamp(date: Date = new Date()): string {
-  const shanghai = new Date(date.getTime() + 8 * 60 * 60 * 1000)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${shanghai.getUTCFullYear()}-${pad(shanghai.getUTCMonth() + 1)}-${pad(shanghai.getUTCDate())} ${pad(shanghai.getUTCHours())}:${pad(shanghai.getUTCMinutes())}:${pad(shanghai.getUTCSeconds())}`
-}
+export const formatTopTimestamp = formatCstTimestamp
 
-/**
- * 标准淘宝开放平台（TOP）MD5 签名算法：
- * 1. 过滤 `sign` 与空值参数；
- * 2. 按参数名 ASCII 升序拼接 `${key}${value}`；
- * 3. 首尾拼 `appSecret` 后做 UTF-8 MD5 并转大写十六进制。
- */
-export function signTaobaoTopParams(params: Record<string, string>, appSecret: string): string {
-  const pairs = Object.entries(params)
-    .filter(
-      ([key, value]) => key !== 'sign' && value !== undefined && value !== null && value !== '',
-    )
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-
-  const base = `${appSecret}${pairs.map(([k, v]) => `${k}${v}`).join('')}${appSecret}`
-  return crypto.createHash('md5').update(base, 'utf8').digest('hex').toUpperCase()
-}
+/** 标准淘宝开放平台（TOP）MD5 签名算法。 */
+export const signTaobaoTopParams = (params: Record<string, string>, appSecret: string): string =>
+  signUnionMd5Params(params, appSecret)
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
@@ -487,47 +466,19 @@ export async function downloadTaobaoMainImage(
   rawImageUrl: string,
   opts: { fetchFn?: FetchLike } = {},
 ): Promise<TbImageDownloadResult> {
-  const fetchImpl = opts.fetchFn ?? fetch
-  let currentUrl = normalizeTaobaoImageUrl(rawImageUrl)
-  if (!currentUrl) {
-    return { ok: false, error: '淘宝主图地址不在允许的 CDN 白名单内' }
-  }
-
-  let res: Response | null = null
-  for (let hop = 0; hop < 4; hop += 1) {
-    try {
-      res = await fetchImpl(currentUrl, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: AbortSignal.timeout(TB_UNION_TIMEOUT_MS),
-      })
-    } catch {
-      return { ok: false, error: '下载淘宝主图失败或超时' }
-    }
-
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get('location')
-      void res.body?.cancel().catch(() => undefined)
-      if (!location) return { ok: false, error: '主图重定向缺少目标地址' }
-      let nextUrl: string
-      try {
-        nextUrl = new URL(location, currentUrl).toString()
-      } catch {
-        return { ok: false, error: '主图重定向地址无效' }
-      }
-      const checked = normalizeTaobaoImageUrl(nextUrl)
-      if (!checked) {
-        return { ok: false, error: '主图重定向目标不在 CDN 白名单内' }
-      }
-      currentUrl = checked
-      continue
-    }
-    break
-  }
-
-  if (!res || !res.ok) {
-    return { ok: false, error: `下载主图失败（HTTP ${res?.status ?? 0}）` }
-  }
+  const fetched = await fetchWhitelistedImageResponse({
+    rawImageUrl,
+    normalizeUrl: normalizeTaobaoImageUrl,
+    timeoutMs: TB_UNION_TIMEOUT_MS,
+    fetchFn: opts.fetchFn,
+    errors: {
+      invalidUrl: '淘宝主图地址不在允许的 CDN 白名单内',
+      networkFailed: '下载淘宝主图失败或超时',
+      invalidRedirectTarget: '主图重定向目标不在 CDN 白名单内',
+    },
+  })
+  if (!fetched.ok) return fetched
+  const { res } = fetched
 
   const contentType = res.headers.get('content-type') || ''
   const ext = extensionForMime(contentType)
