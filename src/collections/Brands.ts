@@ -7,7 +7,7 @@ import { cmsAdminOnly, cmsAdminOrMember } from '@/lib/access'
 export const Brands: CollectionConfig = {
   slug: 'brands',
   labels: { singular: '品牌', plural: '品牌' },
-  admin: { useAsTitle: 'name', defaultColumns: ['name', 'slug'], group: '产品库' },
+  admin: { useAsTitle: 'name', defaultColumns: ['name', 'slug'], group: '产品与模板' },
   access: {
     read: cmsAdminOrMember,
     create: cmsAdminOnly,

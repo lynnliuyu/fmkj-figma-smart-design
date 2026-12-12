@@ -105,6 +105,7 @@ export interface Config {
     'need-leads': NeedLead;
     'pricing-plans': PricingPlan;
     'pricing-versions': PricingVersion;
+    'site-analytics-events': SiteAnalyticsEvent;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -138,6 +139,7 @@ export interface Config {
     'need-leads': NeedLeadsSelect<false> | NeedLeadsSelect<true>;
     'pricing-plans': PricingPlansSelect<false> | PricingPlansSelect<true>;
     'pricing-versions': PricingVersionsSelect<false> | PricingVersionsSelect<true>;
+    'site-analytics-events': SiteAnalyticsEventsSelect<false> | SiteAnalyticsEventsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -164,7 +166,6 @@ export interface Config {
     collections: CollectionsWidget;
     'collection-query': CollectionQueryWidget;
     activity: ActivityWidget;
-    'upload-dropzone': UploadDropzoneWidget;
   };
   user: Admin | User;
   jobs: {
@@ -1730,6 +1731,32 @@ export interface PricingVersion {
   createdAt: string;
 }
 /**
+ * 前台自动上报的脱敏访问、在线心跳、下载、体验漏斗与前端异常日志（只读，不含明文 IP/邮箱/手机号）。
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "site-analytics-events".
+ */
+export interface SiteAnalyticsEvent {
+  id: string;
+  eventType: 'pageview' | 'heartbeat' | 'download' | 'funnel' | 'client_error';
+  path: string;
+  platform: 'web' | 'desktop-win' | 'desktop-mac' | 'mobile';
+  appVersion?: string | null;
+  visitorHash: string;
+  user?: (string | null) | User;
+  meta?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
@@ -2542,6 +2569,21 @@ export interface PricingVersionsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "site-analytics-events_select".
+ */
+export interface SiteAnalyticsEventsSelect<T extends boolean = true> {
+  eventType?: T;
+  path?: T;
+  platform?: T;
+  appVersion?: T;
+  visitorHash?: T;
+  user?: T;
+  meta?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv_select".
  */
 export interface PayloadKvSelect<T extends boolean = true> {
@@ -2932,28 +2974,13 @@ export interface CollectionQueryWidget {
     relatedCollection:
       | 'admins'
       | 'users'
-      | 'projects'
-      | 'quotes'
-      | 'contracts'
-      | 'service-records'
-      | 'client-feedback'
       | 'products'
-      | 'scenes'
       | 'proposal-templates'
       | 'brands'
       | 'categories'
-      | 'media'
-      | 'folders'
-      | 'tags'
-      | 'ai-conversations'
-      | 'ai-messages'
       | 'ai-credit-ledger'
       | 'redemption-codes'
-      | 'wechat-accounts'
-      | 'mp-sessions'
-      | 'need-leads'
-      | 'pricing-plans'
-      | 'pricing-versions';
+      | 'site-analytics-events';
     where?:
       | {
           [k: string]: unknown;
@@ -2979,42 +3006,17 @@ export interface ActivityWidget {
       | (
           | 'admins'
           | 'users'
-          | 'projects'
-          | 'quotes'
-          | 'contracts'
-          | 'service-records'
-          | 'client-feedback'
           | 'products'
-          | 'scenes'
           | 'proposal-templates'
           | 'brands'
           | 'categories'
-          | 'media'
-          | 'folders'
-          | 'tags'
-          | 'ai-conversations'
-          | 'ai-messages'
           | 'ai-credit-ledger'
           | 'redemption-codes'
-          | 'wechat-accounts'
-          | 'mp-sessions'
-          | 'need-leads'
-          | 'pricing-plans'
-          | 'pricing-versions'
+          | 'site-analytics-events'
         )[]
       | null;
   };
   width: 'small' | 'medium' | 'large' | 'x-large' | 'full';
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "upload-dropzone_widget".
- */
-export interface UploadDropzoneWidget {
-  data?: {
-    excludedCollections?: 'media'[] | null;
-  };
-  width: 'x-small' | 'small' | 'medium' | 'large' | 'x-large' | 'full';
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

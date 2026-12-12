@@ -250,9 +250,9 @@ const customChannelsField: Field = {
 /** 后台「设置 → AI 设置」：仅 CMS 管理员可见可改。 */
 export const AiSettings: GlobalConfig = {
   slug: 'ai-settings',
-  label: 'AI 设置',
+  label: 'AI 模型配置',
   admin: {
-    group: '设置',
+    group: '系统与 AI',
     description:
       'API 密钥不在这里填写：请在 Figma Make「设置 → Secrets」中添加对应环境变量（如 DEEPSEEK_API_KEY、DASHSCOPE_API_KEY、ARK_API_KEY；聚合网关为 NEWAPI_BASE_URL + NEWAPI_API_KEY）。这里只配置给用户使用的模型列表。',
   },

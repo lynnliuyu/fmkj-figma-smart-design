@@ -32,7 +32,7 @@ export const ProposalTemplates: CollectionConfig = {
   admin: {
     useAsTitle: 'name',
     defaultColumns: ['name', 'framework', 'theme', 'tier', 'enabled', 'sortOrder'],
-    group: '方案',
+    group: '产品与模板',
     description: `模板 = 版式框架（有哪些章节）+ 视觉主题（配色与版式），再换上自己的强调色、封面图和标语。编排规范：${ORCHESTRATION_RULES.slice(0, 3).join('；')}。保存后模板库与选择器里的缩略图自动更新。`,
     components: { beforeListTable: ['@/components/admin/library-banner#TemplatesLibraryBanner'] },
   },

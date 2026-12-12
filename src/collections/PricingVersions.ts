@@ -15,6 +15,7 @@ export const PricingVersions: CollectionConfig = {
     useAsTitle: 'label',
     defaultColumns: ['label', 'plan', 'version', 'status', 'effectiveFrom'],
     group: '营销与线索',
+    hidden: true,
   },
   access: {
     read: () => true,

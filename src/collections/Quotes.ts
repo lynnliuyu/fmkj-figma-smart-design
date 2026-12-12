@@ -54,6 +54,7 @@ export const Quotes: CollectionConfig = {
     useAsTitle: 'title',
     defaultColumns: ['title', 'project', 'status', 'total', 'updatedAt'],
     group: '项目',
+    hidden: true,
   },
   defaultSort: '-updatedAt',
   access: {

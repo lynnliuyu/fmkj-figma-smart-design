@@ -34,6 +34,7 @@ export const ServiceRecords: CollectionConfig = {
     useAsTitle: 'title',
     defaultColumns: ['title', 'project', 'type', 'serviceDate', 'status'],
     group: '项目',
+    hidden: true,
   },
   defaultSort: '-serviceDate',
   access: {

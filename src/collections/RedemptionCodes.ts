@@ -23,7 +23,7 @@ export const RedemptionCodes: CollectionConfig = {
   admin: {
     useAsTitle: 'code',
     defaultColumns: ['code', 'label', 'credits', 'usedCount', 'maxUses', 'status'],
-    group: '账号',
+    group: '运营与账号',
     description: '新建兑换码发放 AI 积分（兑换码留空时自动生成 FMKJ-XXXX-XXXX-XXXX）。',
   },
   access: {

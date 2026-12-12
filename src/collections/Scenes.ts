@@ -19,6 +19,7 @@ export const Scenes: CollectionConfig = {
     useAsTitle: 'name',
     defaultColumns: ['name', 'scope', 'chapter', 'enabled', 'sortOrder'],
     group: '方案',
+    hidden: true,
     description:
       '方案中的智能场景。生成方案时按房间类型和设备自动匹配，条件不满足的场景不会出现；文案只写匹配条件里的设备能做到的事。全部停用时方案改用内置场景库。',
     components: { beforeListTable: ['@/components/admin/library-banner#ScenesLibraryBanner'] },
