@@ -189,7 +189,10 @@ describe('Asset-Level Powered Device 5-State FX System (#386 / #415 / #488 Model
       (m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial
     );
     const uniqueMats = [...new Set(shaderMats)];
-    expect(uniqueMats.length).toBeGreaterThanOrEqual(8);
+    // Four interaction shaders plus the outlet and one continuous airflow shell (#507).
+    expect(uniqueMats).toHaveLength(6);
+    expect(rig.root.getObjectByName('fx_active_layer')!.children.map(o => o.name))
+      .toEqual(['fx_ac_slot', 'fx_ac_laminar']);
 
     const uniqueGeos = new Set<THREE.BufferGeometry>();
     rig.root.traverse((obj) => {

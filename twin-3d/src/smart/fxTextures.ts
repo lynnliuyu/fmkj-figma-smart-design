@@ -110,15 +110,6 @@ export const createMoonlightTexture = (): THREE.CanvasTexture | null =>
     [[0, 0], [0.18, 1], [0.82, 1], [1, 0]]
   );
 
-export const createAirflowRibbonTexture = (): THREE.CanvasTexture | null =>
-  makeDualGradTex(
-    128,
-    32,
-    [[0, 0], [0.2, 0.92], [0.65, 0.72], [1, 0]],
-    [[0, 0.15], [0.5, 1], [1, 0.15]],
-    { horizontalPrimary: true }
-  );
-
 export const createHazardColumnTexture = (): THREE.CanvasTexture | null =>
   makeDualGradTex(32, 128, [[0, 0], [0.38, 0.28], [0.75, 0.72], [1, 0.96]]);
 

@@ -2422,7 +2422,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       };
       mountFx(smartEffectsRef, () => createSmartEffectsController(compiled, { heroMode: isHero, qualityTier: qualityCfgRef.current.tier }), 0.72);
       if (builtRef.current) {
-        mountFx(poweredResidenceFxRef, () => createPoweredResidenceFxController(compiled, builtRef.current!), 0.88);
+        mountFx(poweredResidenceFxRef, () => createPoweredResidenceFxController(compiled, builtRef.current!, smartEffectsRef.current?.root), 0.88);
         mountFx(carHomeFxRef, () => createCarHomeFxController(compiled, builtRef.current!), 0.88);
       }
       mountFx(weatherRef, () => createWeatherSystem(compiled), 0.72);

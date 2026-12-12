@@ -9,7 +9,9 @@ import type {
 } from '../core/types';
 import type { BuiltThreeFloorPlan } from '../core/sceneCompiler';
 import { buildShowcaseSerpentineCurtainRig } from '../smart/curtainDrape3D';
-import type { SmartHomeState } from '../smart/smartHomeTypes';
+import type { AcMode, SmartHomeState } from '../smart/smartHomeTypes';
+import { prepareWallBoxes } from '../smart/visibilityGeometry';
+import { buildAirflow, buildPurifier, CLIMATE_STOP_SEC, unitOutlet, type AirflowRoom } from './poweredEffectsClimateFx';
 import {
   buildCrossedRibbonGeometry,
   buildMusicEqBarsGeometry,
@@ -70,8 +72,8 @@ export interface PoweredFxCategoryMeta {
 
 /** 资产库 16 大类核心智控设备元数据（含车家互联与泳池水体，用于统一注册、展台陈列与验收校验） */
 export const POWERED_FX_CATEGORIES: readonly PoweredFxCategoryMeta[] = [
-  { id: 'hvac_ac', order: 1, titleZh: '空调暖通', subtitleZh: '空气动力学激光微流丝 + 出风温控光丝 + 顺流星尘', accentColor: 0x38d9ff, showcaseAssetId: 'ac_wall_indoor' },
-  { id: 'air_purifier', order: 2, titleZh: '空气净化器', subtitleZh: '紧贴顶沿翡翠 AQI 光圈 + 螺旋洁净微流丝 + 玉白星尘', accentColor: 0x22e5a8, showcaseAssetId: 'air_purifier' },
+  { id: 'hvac_ac', order: 1, titleZh: '空调暖通', subtitleZh: '弧面层流风幕与冷暖送风指示', accentColor: 0x38d9ff, showcaseAssetId: 'ac_wall_indoor' },
+  { id: 'air_purifier', order: 2, titleZh: '空气净化器', subtitleZh: '翡翠空气质量光环与层流洁净气旋', accentColor: 0x22e5a8, showcaseAssetId: 'air_purifier' },
   { id: 'range_hood', order: 3, titleZh: '抽油烟机', subtitleZh: '柔羽化暖白灶台光幕 + 收束上升吸气激光微流丝', accentColor: 0xf5c77e, showcaseAssetId: 'range_hood' },
   { id: 'washer_dryer', order: 4, titleZh: '洗烘一体机', subtitleZh: '滚筒双层极细旋转水流光弧 + 顶部极细进度激光丝', accentColor: 0x38d9ff, showcaseAssetId: 'washer_dryer' },
   { id: 'fridge', order: 5, titleZh: '双开门冰箱', subtitleZh: '门缝发丝级低饱和冰白微光 + 贴地无颗粒冰雾薄晕 + 极简温控细条', accentColor: 0x9ec5d8, showcaseAssetId: 'fridge_double' },
@@ -106,11 +108,11 @@ function fxSpec(
 /** 资产库全部用电设备资产 ID → 统一三态特效声明（排除普通强电插座 socket_*） */
 export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
   // 1. 空调暖通
-  ac_wall_indoor: fxSpec('hvac_ac', 0x38d9ff, '点击启停空调送风', '送风运行中 · 空气动力学微流丝与顺流星尘', '空调待机中', { secondaryColor: 0xf5c77e, animated: true, defaultActive: true }),
-  vrf_thermostat: fxSpec('hvac_ac', 0x38d9ff, '点击切换暖通控温', '恒温联动中 · 精密温控激光流丝点亮', '温控待机中', { secondaryColor: 0xf5c77e, animated: true }),
-  wall_boiler: fxSpec('hvac_ac', 0xf5c77e, '点击启停壁挂采暖锅炉', '恒温暖流循环中 · 冷凝采暖温控流丝运行', '采暖锅炉待机中', { secondaryColor: 0x38d9ff, animated: true }),
+  ac_wall_indoor: fxSpec('hvac_ac', 0x38d9ff, '点击启停空调送风', '送风运行中 · 弧面层流风幕', '空调待机中', { secondaryColor: 0xf5c77e, animated: true, defaultActive: true }),
+  vrf_thermostat: fxSpec('hvac_ac', 0x38d9ff, '点击切换暖通控温', '恒温联动中 · 温控风幕点亮', '温控待机中', { secondaryColor: 0xf5c77e, animated: true }),
+  wall_boiler: fxSpec('hvac_ac', 0xf5c77e, '点击启停壁挂采暖锅炉', '恒温暖流循环中 · 采暖温控指示运行', '采暖锅炉待机中', { secondaryColor: 0x38d9ff, animated: true }),
   // 2. 空气净化器
-  air_purifier: fxSpec('air_purifier', 0x22e5a8, '点击启停空气净化', '洁净净化中 · 顶沿翡翠 AQI 光圈与螺旋洁净微流丝', '净化器待机 · 监测守候', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
+  air_purifier: fxSpec('air_purifier', 0x22e5a8, '点击启停空气净化', '洁净净化中 · 空气质量光环与洁净气旋', '净化器待机 · 监测守候', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
   // 3. 抽油烟机
   range_hood: fxSpec('range_hood', 0xf5c77e, '点击启停油烟机抽排', '强力抽排中 · 柔羽化灶台光幕与收束吸气微流丝', '油烟机关闭', { secondaryColor: 0xfff7e6, animated: true, defaultActive: true }),
   // 4. 洗烘一体机
@@ -193,6 +195,7 @@ export interface PoweredAssetFxRigOptions {
   showcaseContext?: boolean;
   /** 仅构建运行特效层（供住宅场景叠加，不重复创建 hover/click 层） */
   activeOnly?: boolean;
+  airflowRoom?: AirflowRoom;
 }
 
 export interface PoweredAssetFxRig {
@@ -202,7 +205,7 @@ export interface PoweredAssetFxRig {
   setHovered: (hovered: boolean) => void;
   setSelected: (selected: boolean) => void;
   triggerClickPulse: (overrideColor?: number) => void;
-  setActive: (active: boolean, opts?: { mode?: 'cool' | 'heat' | 'auto' | 'boost'; immediate?: boolean }) => void;
+  setActive: (active: boolean, opts?: { mode?: AcMode | 'auto' | 'boost'; immediate?: boolean; pm25?: number }) => void;
   getState: () => PoweredAssetFxStateSnapshot;
   update: (dtSec: number, elapsedSec: number) => boolean;
   dispose: () => void;
@@ -326,153 +329,14 @@ export function createPoweredAssetFxRig(
   const syncTime = (mats: THREE.ShaderMaterial[], t: number) => {
     for (const m of mats) m.uniforms.uTime.value = t;
   };
-  const syncCoreHalo = (mats: THREE.ShaderMaterial[], t: number, pal: { core: number; halo: number }) => {
-    for (const m of mats) {
-      m.uniforms.uTime.value = t;
-      m.uniforms.uCoreColor.value.setHex(pal.core);
-      m.uniforms.uHaloColor.value.setHex(pal.halo);
-    }
-  };
+  const resources = { trackGeo, trackMat };
+  const climate = spec.category === 'hvac_ac'
+    ? buildAirflow(activeGroup, resources, unitOutlet(b.w, b.h, b.maxZ, b.minY), options.airflowRoom)
+    : spec.category === 'air_purifier' ? buildPurifier(activeGroup, resources, b) : null;
 
   const buildCategoryActiveFx = () => {
+    if (climate) return;
     switch (spec.category) {
-      case 'hvac_ac': {
-        // 1. 壁挂空调：5 股空气动力学弯曲激光微流丝 + 出风口发丝温控光丝 + 28 颗顺流高速星尘
-        const outletY = b.minY + 0.032;
-        const outletZ = b.maxZ + 0.012;
-        const streamMats: THREE.ShaderMaterial[] = [];
-        const laneCount = 5;
-        const scaleSpan = Math.min(1.15, Math.max(0.28, b.w / 0.86));
-        const halfSpan = b.w * 0.39;
-
-        for (let i = 0; i < laneCount; i++) {
-          const u = (i / (laneCount - 1)) * 2 - 1;
-          const x0 = u * halfSpan;
-          const archBoost = 1 - Math.abs(u) * 0.16;
-          const reachZ = (1.04 + 0.22 * archBoost) * scaleSpan * (i % 2 === 0 ? 1.0 : 0.93);
-          const dropY = (0.46 + 0.17 * (1 - Math.abs(u) * 0.32)) * scaleSpan;
-          const fanOutX = u * 0.21 * scaleSpan;
-          streamMats.push(
-            addRibbon(
-              activeGroup,
-              [
-                new THREE.Vector3(x0, outletY, outletZ),
-                new THREE.Vector3(x0 + fanOutX * 0.26, outletY - dropY * 0.12, outletZ + reachZ * 0.32),
-                new THREE.Vector3(x0 + fanOutX * 0.68, outletY - dropY * 0.48, outletZ + reachZ * 0.72),
-                new THREE.Vector3(x0 + fanOutX, outletY - dropY, outletZ + reachZ),
-              ],
-              0.026,
-              44,
-              { coreColor: cool.core, haloColor: cool.halo, opacity: 0.98, speed: 1.08 + (i % 3) * 0.11, pulseFreq: 2.2, phase: i * 0.2, corePower: 7.4, haloFalloff: 4.4, baseVisibility: 0.54, intensity: 1.82 },
-              20
-            )
-          );
-        }
-
-        streamMats.push(
-          addRibbon(
-            activeGroup,
-            [
-              new THREE.Vector3(-b.w * 0.4, outletY + 0.012, outletZ + 0.004),
-              new THREE.Vector3(0, outletY + 0.012, outletZ + 0.008),
-              new THREE.Vector3(b.w * 0.4, outletY + 0.012, outletZ + 0.004),
-            ],
-            0.011,
-            24,
-            { coreColor: cool.core, haloColor: cool.halo, opacity: 0.98, speed: 0.55, pulseFreq: 1.2, phase: 0.25, corePower: 6.2, haloFalloff: 4.8, baseVisibility: 0.56, intensity: 1.55 },
-            21
-          )
-        );
-
-        const dustMat = addStardust(
-          activeGroup,
-          Array.from({ length: 28 }, (_, idx) => {
-            const lane = ((idx % 7) / 6) * 2 - 1;
-            return {
-              pos: [lane * halfSpan + Math.sin(idx * 12.9898) * 0.024, outletY - 0.01, outletZ + 0.02] as Vec3Tuple,
-              phase: (idx / 28 + (idx % 3) * 0.11) % 1,
-              size: 10 + (idx % 4) * 2.8,
-              param: [1.05 + (idx % 3) * 0.12, 0.54 + (idx % 4) * 0.06, lane * 0.2] as Vec3Tuple,
-            };
-          }),
-          { coreColor: cool.core, haloColor: cool.halo, opacity: 0.94, sizeScale: 19, speed: 0.62, flowMode: 2, intensity: 1.56 },
-          22
-        );
-        const allMats = [...streamMats, dustMat];
-
-        animators.push({
-          update(elapsed, _active, mode) {
-            syncCoreHalo(allMats, elapsed, mode === 'heat' ? warm : cool);
-          },
-        });
-        break;
-      }
-
-      case 'air_purifier': {
-        // 2. 空气净化器：紧贴巴慕达 air_purifier.glb 顶沿 639.7mm（<0.5mm 零穿模、零外伸）
-        const bodyHalfSpan = Math.min(b.w * 0.5, b.d * 0.5, b.h * 0.1845);
-        const grilleR = Math.min(bodyHalfSpan * 0.87, b.h * 0.16);
-        const aqiPlaneSize = bodyHalfSpan * 1.97;
-
-        const aqiMat = createHoloHudRingShaderMaterial({
-          coreColor: eco.core, haloColor: eco.halo, opacity: 0.92, radius1: 0.86, thickness1: 0.014,
-          radius2: 0, tickCount: 0, rotSpeed1: 0, rotSpeed2: 0, sweepArc: 0, sweepFill: 0, expandMode: 0, intensity: 1.52,
-        });
-        addPlane(activeGroup, aqiPlaneSize, aqiPlaneSize, aqiMat, 21, [0, b.maxY - 0.0003, b.centerZ], { flat: true, name: 'fx_purifier_top_ring' });
-
-        const spiralHost = new THREE.Group();
-        spiralHost.name = 'fx_purifier_spiral_host';
-        spiralHost.position.set(0, b.maxY - 0.006, b.centerZ);
-        activeGroup.add(spiralHost);
-
-        const spiralMats: THREE.ShaderMaterial[] = [];
-        const helixCount = 3;
-        const riseH = 0.84;
-        for (let i = 0; i < helixCount; i++) {
-          const baseAng = (i / helixCount) * Math.PI * 2;
-          const pts: THREE.Vector3[] = [];
-          for (let s = 0; s <= 14; s++) {
-            const frac = s / 14;
-            const ang = baseAng + frac * Math.PI * 2.45;
-            const rad = grilleR * (0.36 + 0.78 * Math.pow(frac, 0.85));
-            pts.push(new THREE.Vector3(Math.cos(ang) * rad, frac * riseH, Math.sin(ang) * rad));
-          }
-          spiralMats.push(
-            addRibbon(
-              spiralHost,
-              pts,
-              0.02,
-              52,
-              { coreColor: eco.core, haloColor: eco.halo, opacity: 0.98, speed: 0.92, pulseFreq: 2.1, phase: i / helixCount, corePower: 7.2, haloFalloff: 4.6, baseVisibility: 0.52, intensity: 1.76 },
-              20
-            )
-          );
-        }
-
-        const dustMat = addStardust(
-          activeGroup,
-          Array.from({ length: 26 }, (_, idx) => ({
-            pos: [0, b.maxY + 0.004, b.centerZ] as Vec3Tuple,
-            phase: idx / 26,
-            size: 9.5 + (idx % 4) * 2.6,
-            param: [grilleR * (0.68 + (idx % 3) * 0.2), riseH * 1.04, (idx * 2.39996) % (Math.PI * 2)] as Vec3Tuple,
-          })),
-          { coreColor: eco.core, haloColor: eco.halo, opacity: 0.94, sizeScale: 19, speed: 0.44, flowMode: 1, intensity: 1.56 },
-          22
-        );
-        const allMats = [aqiMat, ...spiralMats, dustMat];
-
-        animators.push({
-          update(elapsed, _active, mode) {
-            const isBoost = mode === 'boost';
-            syncCoreHalo(allMats, elapsed * (isBoost ? 1.45 : 1.0), isBoost ? cool : eco);
-            aqiMat.uniforms.uOpacity.value = 0.88 + 0.1 * Math.sin(elapsed * 2.1);
-            spiralHost.rotation.y = elapsed * (isBoost ? 0.52 : 0.32);
-          },
-        });
-        break;
-      }
-
       case 'range_hood': {
         // 3. 抽油烟机：柔羽化暖白灶台光幕 + 4 股向内收束上升吸气微流丝 + 进风激光条 + 上升微粒
         const coneH = 0.72;
@@ -1247,7 +1111,7 @@ export function createPoweredAssetFxRig(
 
   // 记录经典 12 大类运行态 ShaderMaterial 基础不透明度，供 0.40s 渐进启动 / 0.36s 平滑关机与点击微亮响应统一包络驱动
   const activeFadeBindings: Array<{ mat: THREE.ShaderMaterial; baseOpacity: number }> = [];
-  if (!managedPowerEnvelope) {
+  if (!managedPowerEnvelope && !climate) {
     const seenFadeMats = new Set<THREE.ShaderMaterial>();
     activeGroup.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh || obj instanceof THREE.Points)) return;
@@ -1259,7 +1123,9 @@ export function createPoweredAssetFxRig(
     });
   }
 
-  const lifecycle = createPoweredFxLifecycleTracker();
+  const lifecycle = createPoweredFxLifecycleTracker(climate ? CLIMATE_STOP_SEC : undefined);
+  let pm25: number | undefined;
+  let climateVisible = false;
   let activeMode = 'auto';
   const baseScale = options.bounceTarget ? options.bounceTarget.scale.clone() : new THREE.Vector3(1, 1, 1);
 
@@ -1286,8 +1152,9 @@ export function createPoweredAssetFxRig(
     interactionLayers?.triggerClickVisual(overrideColor);
   };
 
-  const setActive = (next: boolean, opts?: { mode?: 'cool' | 'heat' | 'auto' | 'boost'; immediate?: boolean }) => {
+  const setActive = (next: boolean, opts?: { mode?: AcMode | 'auto' | 'boost'; immediate?: boolean; pm25?: number }) => {
     if (opts?.mode) activeMode = opts.mode;
+    pm25 = opts?.pm25;
     const wasActive = lifecycle.getSnapshot().active;
     const changed = lifecycle.setActive(next, Boolean(opts?.immediate));
     activeGroup.visible = lifecycle.isPowerVisible();
@@ -1299,7 +1166,7 @@ export function createPoweredAssetFxRig(
   const update = (dtSec: number, elapsedSec: number): boolean => {
     const safeDt = Number.isFinite(dtSec) && dtSec > 0 ? Math.min(dtSec, 0.1) : 0.016;
     const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
-    const step = lifecycle.step(safeDt);
+    const step = lifecycle.step(climate ? dtSec : safeDt);
     const snap = lifecycle.getSnapshot();
     let animating = step.ramping;
 
@@ -1321,6 +1188,15 @@ export function createPoweredAssetFxRig(
       interactionLayers.updatePulse(step.pulseProgress, safeElapsed);
       const t = step.pulseProgress;
       applyBounceScale(1 + Math.sin(t * Math.PI * 1.85) * Math.exp(-t * 4.4) * 0.026);
+    }
+
+    if (climate) {
+      const visible = step.powerLevel > 0;
+      if (visible || climateVisible) {
+        climate.update(safeElapsed, activeMode, step.powerLevel * (1 + .12 * step.clickResponse), safeDt, pm25);
+      }
+      climateVisible = activeGroup.visible = visible;
+      return animating || visible;
     }
 
     const powerVisible = lifecycle.isPowerVisible();
@@ -1422,7 +1298,8 @@ const COMPACT_HIT_PROXY_ASSET_IDS = new Set([
 
 export function createPoweredResidenceFxController(
   compiled: CompiledFloorPlan,
-  built: BuiltThreeFloorPlan
+  built: BuiltThreeFloorPlan,
+  smartRoot?: THREE.Group
 ): PoweredResidenceFxController {
   const root = new THREE.Group();
   root.name = 'powered_residence_asset_fx';
@@ -1430,6 +1307,8 @@ export function createPoweredResidenceFxController(
   const hitProxyMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
   const hitProxyGeos: THREE.BufferGeometry[] = [];
   const entries: Array<{ itemId: string; assetId: string; roomId: string; hostGroup: THREE.Group; rig: PoweredAssetFxRig }> = [];
+  const proxyHosts: Array<{ proxy: THREE.Group; host: THREE.Group }> = [];
+  let walls: ReturnType<typeof prepareWallBoxes> | undefined;
   let initialized = false;
 
   for (const resolved of compiled.resolvedItems) {
@@ -1437,10 +1316,23 @@ export function createPoweredResidenceFxController(
     const itemEntry = built.itemGroups.get(resolved.spec.id);
     if (!itemEntry) continue;
 
-    const rig = createPoweredAssetFxRig(resolved.asset, resolved.size, { activeOnly: true });
-    rig.root.position.copy(itemEntry.group.position);
-    rig.root.rotation.copy(itemEntry.group.rotation);
-    rig.root.userData = { itemId: resolved.spec.id, assetId: resolved.asset.id, roomId: resolved.spec.roomId ?? '' };
+    // The full studio already owns these effects. Hero omits model specials, so it
+    // still needs the asset purifier. In either case keep exactly one pick proxy.
+    const isAc = resolved.asset.id === 'ac_wall_indoor';
+    const owned = smartRoot && (isAc || (resolved.asset.id === 'air_purifier' &&
+      smartRoot.getObjectByName(`fx_purifier_${resolved.spec.id}`)));
+    const rig = owned ? null : createPoweredAssetFxRig(resolved.asset, resolved.size, {
+      activeOnly: true,
+      airflowRoom: isAc ? {
+        host: itemEntry.group,
+        polygon: compiled.spec.rooms.find(r => r.id === resolved.spec.roomId)?.polygon,
+        walls: walls ??= prepareWallBoxes(compiled.spec.walls, compiled.standards),
+      } : undefined,
+    });
+    const mount = rig?.root ?? new THREE.Group();
+    mount.position.copy(itemEntry.group.position);
+    mount.rotation.copy(itemEntry.group.rotation);
+    mount.userData = { itemId: resolved.spec.id, assetId: resolved.asset.id, roomId: resolved.spec.roomId ?? '' };
 
     if (COMPACT_HIT_PROXY_ASSET_IDS.has(resolved.asset.id)) {
       const b = getLocalBoundsFromSpec(resolved.asset, resolved.size);
@@ -1457,10 +1349,14 @@ export function createPoweredResidenceFxController(
       hitMesh.position.set(0, b.centerY, isWallPanel ? Math.max(b.centerZ, hitD * 0.5) : b.centerZ);
       hitMesh.layers.set(2);
       hitMesh.userData = { selectableType: 'item', interactiveDevice: true, itemId: resolved.spec.id };
-      rig.root.add(hitMesh);
+      mount.add(hitMesh);
     }
 
-    root.add(rig.root);
+    root.add(mount);
+    if (!rig) {
+      proxyHosts.push({ proxy: mount, host: itemEntry.group });
+      continue;
+    }
     entries.push({ itemId: resolved.spec.id, assetId: resolved.asset.id, roomId: resolved.spec.roomId ?? '', hostGroup: itemEntry.group, rig });
   }
 
@@ -1468,6 +1364,7 @@ export function createPoweredResidenceFxController(
     const snapImmediate = !initialized;
     initialized = true;
     let anyAnimated = false;
+    for (const { proxy, host } of proxyHosts) proxy.visible = host.visible;
     for (const e of entries) {
       e.rig.root.visible = e.hostGroup.visible;
       if (!e.hostGroup.visible) {
@@ -1476,22 +1373,24 @@ export function createPoweredResidenceFxController(
       }
 
       let isOn = false;
-      let mode: 'cool' | 'heat' | 'auto' | 'boost' = 'auto';
+      let mode: AcMode | 'auto' | 'boost' = 'auto';
+      let pm25: number | undefined;
       if (e.assetId === 'tv_wall') {
         isOn = Boolean(state.tvs.find((t) => t.itemId === e.itemId || t.roomId === e.roomId)?.on);
       } else if (e.assetId === 'ac_wall_indoor') {
-        const ac = state.acs.find((a) => a.roomId === e.roomId);
-        isOn = Boolean(ac?.on);
-        mode = ac?.mode === 'heat' ? 'heat' : 'cool';
+        const ac = state.acs.find(a => a.itemId === e.itemId) ?? state.acs.find(a => a.roomId === e.roomId);
+        isOn = state.acDesignMode !== 'central' && Boolean(ac?.on);
+        mode = ac?.mode ?? 'cool';
       } else if (e.assetId === 'smart_panel_10' || e.assetId === 'smart_panel_4' || e.assetId === 'smart_speaker') {
         isOn = state.activeScene !== 'away';
       } else {
         const app = state.appliances?.find((a) => a.itemId === e.itemId);
         isOn = Boolean(app?.on);
         mode = app?.mode === 'boost' ? 'boost' : 'auto';
+        pm25 = app?.pm25;
       }
 
-      e.rig.setActive(isOn, { mode, immediate: snapImmediate });
+      e.rig.setActive(isOn, { mode, immediate: snapImmediate, pm25 });
       if (e.rig.update(dtSec, elapsedSec)) anyAnimated = true;
     }
     return anyAnimated;
@@ -1528,7 +1427,7 @@ export function createPoweredResidenceFxController(
     for (const g of hitProxyGeos) g.dispose();
     hitProxyGeos.length = 0;
     hitProxyMat.dispose();
-    entries.length = 0;
+    entries.length = proxyHosts.length = 0;
   };
 
   return { root, update, getSnapshot, dispose };

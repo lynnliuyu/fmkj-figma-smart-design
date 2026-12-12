@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildPurifier, climateController } from './poweredEffectsClimateFx';
 import { clamp, mm } from '../core/geometryUtils';
 import type { CompiledFloorPlan, ResolvedItem, RoomSpec, StudioTheme } from '../core/types';
 import { createShowerMistTexture, createTvCinemaTexture } from '../smart/fxTextures';
@@ -16,7 +17,6 @@ const isWallCutHidden = (
 
 type PhasedSlot = { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial; phaseOffset: number };
 type RangeHoodWispSlot = PhasedSlot & { baseX: number };
-type AirPurifierStreamSlot = PhasedSlot & { angleOffset: number };
 
 interface TvRig {
   itemId: string;
@@ -68,14 +68,7 @@ type DeviceSpecialRig =
       kind: 'air_purifier';
       itemId: string;
       group: THREE.Group;
-      aqiRingMat: THREE.MeshBasicMaterial;
-      oledDotMat: THREE.MeshBasicMaterial;
-      topGlowMat: THREE.MeshBasicMaterial | null;
-      streams: AirPurifierStreamSlot[];
-      topY: number;
-      radiusM: number;
-      phaseOffset: number;
-      powerLevel: number;
+      update: ReturnType<typeof climateController>;
     }
   | {
       kind: 'toilet_standard';
@@ -368,29 +361,10 @@ export function createModelSpecialsFxSubsystem(opts: {
 
     if (assetId === 'air_purifier') {
       const g = makeItemGroup('fx_purifier', resolved);
-      const bodyHalfM = Math.min(wM * 0.5, dM * 0.5, hM * 0.1845);
-      const grilleR = Math.min(bodyHalfM * 0.86, hM * 0.159);
-      const topY = hM - 0.0003;
-      const aqiRingGeo = new THREE.RingGeometry(grilleR * 0.93, grilleR * 1.02, 32);
-      aqiRingGeo.rotateX(-Math.PI / 2);
-      const aqiRingMat = fxBasicMat(0x10b981, 0.9, { side: THREE.DoubleSide });
-      fxMesh(g, aqiRingGeo, aqiRingMat, 6, [0, topY, 0], { name: `fx_purifier_aqi_ring_${resolved.spec.id}` });
-      const oledDotMat = fxBasicMat(0x38bdf8, 0.85);
-      fxMesh(g, new THREE.CircleGeometry(bodyHalfM * 0.14, 12), oledDotMat, 6, [0, hM * 0.78, bodyHalfM + 0.002]);
-      let topGlowMat: THREE.MeshBasicMaterial | null = null;
-      if (radialGlowTex) {
-        topGlowMat = fxBasicMat(0x34d399, 0.22, { map: radialGlowTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-        const topGlowGeo = new THREE.PlaneGeometry(bodyHalfM * 1.92, bodyHalfM * 1.92);
-        topGlowGeo.rotateX(-Math.PI / 2);
-        fxMesh(g, topGlowGeo, topGlowMat, 5, [0, topY + 0.001, 0]);
-      }
-      const streams: AirPurifierStreamSlot[] = Array.from({ length: 4 }, (_, sIdx) => {
-        const material = fxBasicMat(0x67e8f9, 0, { map: verticalWispTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-        const mesh = fxMesh(g, sharedWispGeo, material, 6, [0, topY + 0.08, 0], { untrackGeo: true });
-        return { mesh, material, angleOffset: (sIdx * Math.PI) / 2, phaseOffset: sIdx * 0.25 };
-      });
+      const fx = buildPurifier(g, { trackGeo, trackMat },
+        { w: wM, d: dM, h: hM, maxY: hM, centerZ: 0 }, resolved.spec.id);
       deviceSpecialsGroup.add(g);
-      deviceSpecialRigs.push({ kind: 'air_purifier', itemId: resolved.spec.id, group: g, aqiRingMat, oledDotMat, topGlowMat, streams, topY, radiusM: grilleR, phaseOffset: idx * 0.37, powerLevel: 1 });
+      deviceSpecialRigs.push({ kind: 'air_purifier', itemId: resolved.spec.id, group: g, update: climateController(g, fx) });
       continue;
     }
 
@@ -612,40 +586,7 @@ export function createModelSpecialsFxSubsystem(opts: {
         }
       } else if (rig.kind === 'air_purifier') {
         const appState = applianceByItemId.get(rig.itemId);
-        const isRunning = appState ? appState.on : true;
-        const isBoost = appState?.mode === 'boost';
-        rig.powerLevel = stepPowerRamp(rig.powerLevel, isRunning ? 1 : 0, dtSec, isFirstFrame);
-        const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * (isBoost ? 3.8 : 2.2) + rig.phaseOffset);
-        rig.aqiRingMat.color.setHex(rig.powerLevel > 0.05 ? (isBoost ? 0x38bdf8 : 0x10b981) : 0xf59e0b);
-        rig.aqiRingMat.opacity = THREE.MathUtils.lerp(
-          (isNight ? 0.56 : 0.42) + 0.1 * pulse,
-          (isNight ? 0.96 : 0.86) + 0.04 * pulse,
-          rig.powerLevel
-        );
-        rig.oledDotMat.color.setHex(rig.powerLevel > 0.05 ? 0x34d399 : 0xfbbf24);
-        rig.oledDotMat.opacity = THREE.MathUtils.lerp(0.52, 0.9 + 0.1 * pulse, rig.powerLevel);
-        if (rig.topGlowMat) {
-          if (rig.powerLevel > 0.05) rig.topGlowMat.color.setHex(isBoost ? 0x38bdf8 : 0x34d399);
-          rig.topGlowMat.opacity = THREE.MathUtils.lerp(0.04, (isNight ? 0.55 : isDark ? 0.4 : 0.28) + 0.12 * pulse, rig.powerLevel);
-        }
-        const speed = isBoost ? 0.88 : 0.58;
-        const streamBaseOp = (isNight ? 0.68 : isDark ? 0.52 : 0.4) * rig.powerLevel;
-        for (const slot of rig.streams) {
-          slot.mesh.visible = rig.powerLevel > 0.01;
-          if (!slot.mesh.visible) {
-            slot.material.opacity = 0;
-            continue;
-          }
-          const cycle = (elapsedSec * speed + slot.phaseOffset) % 1;
-          const fade = Math.sin(cycle * Math.PI);
-          const ang = slot.angleOffset + cycle * Math.PI * 1.45;
-          const r = rig.radiusM * (0.28 + 0.65 * cycle);
-          slot.mesh.position.set(Math.cos(ang) * r, rig.topY + 0.04 + cycle * 0.78, Math.sin(ang) * r);
-          slot.mesh.rotation.y = -ang;
-          slot.mesh.scale.set(0.65 + 0.45 * fade, 0.95 + 0.55 * fade, 1);
-          slot.material.color.setHex(isBoost ? 0x7dd3fc : 0x6ee7b7);
-          slot.material.opacity = streamBaseOp * fade;
-        }
+        rig.update(Boolean(appState?.on), appState?.mode ?? 'auto', dtSec, elapsedSec, isFirstFrame, appState?.pm25);
       } else if (rig.kind === 'range_hood') {
         const isRunning = Boolean(applianceByItemId.get(rig.itemId)?.on);
         rig.powerLevel = stepPowerRamp(rig.powerLevel, isRunning ? 1 : 0, dtSec, isFirstFrame);

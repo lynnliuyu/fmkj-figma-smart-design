@@ -1039,7 +1039,7 @@ export class DeviceShowcaseStageController {
         showcaseContext: true,
         bounceTarget: this.modelHost,
       });
-      rig.setActive(snapshot.active, { mode: snapshot.fxMode });
+      rig.setActive(snapshot.active, { mode: snapshot.fxMode, pm25: snapshot.fxMeta?.pm25 });
       this.fxHost.add(rig.root);
       this.activeRig = rig;
       if (snapshot.active) {
@@ -1082,7 +1082,7 @@ export class DeviceShowcaseStageController {
     if (this.disposed) return;
     this.pedestalRingMat.color.set(snapshot.accentHex);
     if (this.activeRig) {
-      this.activeRig.setActive(snapshot.active, { mode: snapshot.fxMode });
+      this.activeRig.setActive(snapshot.active, { mode: snapshot.fxMode, pm25: snapshot.fxMeta?.pm25 });
       this.activeRig.triggerClickPulse();
     }
     if (this.activeCustomFx) {
