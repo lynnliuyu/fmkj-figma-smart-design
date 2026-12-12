@@ -1,4 +1,4 @@
-import type { SymbolArt, SymbolLook } from '@/board/core/symbols'
+import { deviceSymbolScale, type SymbolArt, type SymbolLook } from '@/board/core/symbols'
 import type { LookOptions, SizeCm, SymbolObj } from '@/board/core/types'
 import { categoryOfType, deviceTypeOf, isDeviceType } from '@/lib/device-types'
 import { markerUrl } from '@/lib/point-markers'
@@ -81,6 +81,7 @@ export function deviceLook(deviceType: string): SymbolLook {
     art: own ?? artOf(t.symbol),
     marker: icon?.src ?? markerUrl(t.value),
     badge: !own && t.keys && t.keys > 1 ? String(t.keys) : undefined,
+    scale: deviceSymbolScale(t.value),
   }
 }
 

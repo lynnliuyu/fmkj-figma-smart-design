@@ -201,9 +201,11 @@ describe('A2. 共享符号键的灯具按「这个点位」选 CAD 画面（回�
     )
     expect(vertical.length, '没有竖长款式，断言形同虚设').toBeGreaterThan(0)
     for (const c of vertical) {
+      const look = lookOf(c.o, { iconStyle: 'cad' })
       const g = geomOf(c.o, 'cad')
-      // 未标定（mmPerUnit = 1 但 real = false）走固定尺寸分支：长边必须是 symbolSize
-      expect(+Math.max(g.w, g.h).toFixed(4), `${c.name} CAD 长边`).toBe(28)
+      // 未标定（mmPerUnit = 1 但 real = false）走固定尺寸分支：长边必须等于 symbolSize × scale（不被放大 2.5 倍）
+      const expectedLong = +(28 * (look.scale ?? 1)).toFixed(4)
+      expect(+Math.max(g.w, g.h).toFixed(4), `${c.name} CAD 长边`).toBe(expectedLong)
       expect(g.h, `${c.name} 应为竖长`).toBeGreaterThan(g.w)
       const [wc, hc] = c.o.sizeCm as [number, number]
       expect(g.h / g.w, c.name).toBeCloseTo(hc / wc, 9)

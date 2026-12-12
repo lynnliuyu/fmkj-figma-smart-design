@@ -20,18 +20,32 @@ import {
   type SmartPointDrawingType,
   type SmartPointOrigin,
 } from '@/lib/point-map-smart-vision-prompt'
+import {
+  computeInteriorAnchor,
+  minDistToPolyBoundary,
+  normPolylineMidpoint,
+  parseRawVisionStripPath,
+  pointInNormPoly,
+  polygonArea,
+  polygonBounds,
+  resolveVisionLightStrip,
+} from '@/lib/point-map-smart-vision-strip'
 import { SHEET } from '@/lib/sheet-spec'
 import { extractJson } from '@/lib/vision-json'
 
 export {
   buildSmartPointsVisionPrompt,
+  computeInteriorAnchor,
   DEFAULT_SMART_POINT_ANNOTATION_MODE,
   formatAnnotationSummaryToast,
   isSmartPointAnnotationMode,
   LIGHTING_DEVICE_TYPES,
+  minDistToPolyBoundary,
   normalizeSmartPointDeviceType,
   normalizeSmartPointDrawingType,
   normalizeSmartPointOrigin,
+  pointInNormPoly,
+  polygonArea,
   SMART_POINTS_LIGHTING_TYPES,
   SMART_POINTS_NON_LIGHTING_TYPES,
   type ExistingSheetAreaAnchor,
@@ -131,6 +145,12 @@ export type ValidatedVisionPlacement = {
   /** 画布坐标（相对目标 sheet） */
   canvasX: number
   canvasY: number
+  /** 折线灯带归一化顶点（>=2 点，仅 deviceType === 'light-strip'） */
+  path?: NormPoint[]
+  /** 折线灯带画布场景顶点（>=2 点，仅 deviceType === 'light-strip'） */
+  canvasPath?: Vec[]
+  /** 折线灯带主段方向角（弧度） */
+  angle?: number
   /** 点位来源：原图忠实提取 vs AI 智能补全 */
   origin: SmartPointOrigin
   reason?: string
@@ -145,109 +165,6 @@ export type ValidatedSmartPointsPlan = {
 }
 
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
-
-export function pointInNormPoly(poly: ReadonlyArray<NormPoint>, x: number, y: number): boolean {
-  if (poly.length < 3) return false
-  let inside = false
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i]
-    const [xj, yj] = poly[j]
-    const intersects = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi
-    if (intersects) inside = !inside
-  }
-  return inside
-}
-
-function distPointToSegment(
-  px: number,
-  py: number,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-): number {
-  const dx = bx - ax
-  const dy = by - ay
-  const lenSq = dx * dx + dy * dy
-  if (lenSq <= 1e-12) return Math.hypot(px - ax, py - ay)
-  const t = clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1)
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
-}
-
-export function minDistToPolyBoundary(
-  poly: ReadonlyArray<NormPoint>,
-  x: number,
-  y: number,
-): number {
-  if (poly.length < 2) return 0
-  let best = Number.POSITIVE_INFINITY
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [ax, ay] = poly[j]
-    const [bx, by] = poly[i]
-    const d = distPointToSegment(x, y, ax, ay, bx, by)
-    if (d < best) best = d
-  }
-  return best
-}
-
-function polygonBounds(poly: ReadonlyArray<NormPoint>): [number, number, number, number] {
-  let minX = 1
-  let minY = 1
-  let maxX = 0
-  let maxY = 0
-  for (const [x, y] of poly) {
-    if (x < minX) minX = x
-    if (y < minY) minY = y
-    if (x > maxX) maxX = x
-    if (y > maxY) maxY = y
-  }
-  return [minX, minY, maxX, maxY]
-}
-
-export function polygonArea(poly: ReadonlyArray<NormPoint>): number {
-  if (poly.length < 3) return 0
-  let sum = 0
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    sum += poly[j][0] * poly[i][1] - poly[i][0] * poly[j][1]
-  }
-  return Math.abs(sum) / 2
-}
-
-/** 计算多边形内部最稳健的锚点（兼容 L 形/凹多边形，保证严格落在多边形内部）。 */
-export function computeInteriorAnchor(poly: ReadonlyArray<NormPoint>): NormPoint {
-  const [minX, minY, maxX, maxY] = polygonBounds(poly)
-  const w = Math.max(1e-4, maxX - minX)
-  const h = Math.max(1e-4, maxY - minY)
-
-  // 先试顶点平均质心
-  let cx = 0
-  let cy = 0
-  for (const [x, y] of poly) {
-    cx += x
-    cy += y
-  }
-  cx /= poly.length
-  cy /= poly.length
-
-  let best: NormPoint = [cx, cy]
-  let bestClearance = pointInNormPoly(poly, cx, cy) ? minDistToPolyBoundary(poly, cx, cy) : -1
-
-  // 再在包围盒内做 9x9 细网格搜索最大内切距离点，解决凹多边形质心落在外部的问题
-  const steps = 9
-  for (let ix = 1; ix < steps; ix++) {
-    const tx = minX + (w * ix) / steps
-    for (let iy = 1; iy < steps; iy++) {
-      const ty = minY + (h * iy) / steps
-      if (!pointInNormPoly(poly, tx, ty)) continue
-      const clearance = minDistToPolyBoundary(poly, tx, ty)
-      if (clearance > bestClearance) {
-        bestClearance = clearance
-        best = [tx, ty]
-      }
-    }
-  }
-  return best
-}
 
 function normalizePolyFromRaw(raw: Record<string, unknown>): NormPoint[] | null {
   const rawPoly = Array.isArray(raw.poly)
@@ -732,8 +649,10 @@ export function parseAndValidateSmartPointsVisionResult(
   // Pass 1：先锁定 100% 原图点位（不套数量上限、不做去重叠推挤，确保原图设计零丢弃零偏移）
   for (const { rec, deviceType } of originalCandidates) {
     if (placements.length >= MAX_ORIGINAL_POINTS_PER_SHEET) break
-    const rawX = Number(rec.x)
-    const rawY = Number(rec.y)
+    const rawStrip = deviceType === 'light-strip' ? parseRawVisionStripPath(rec) : null
+    const rawStripMid = rawStrip ? normPolylineMidpoint(rawStrip) : null
+    const rawX = Number.isFinite(Number(rec.x)) ? Number(rec.x) : (rawStripMid?.[0] ?? Number.NaN)
+    const rawY = Number.isFinite(Number(rec.y)) ? Number(rec.y) : (rawStripMid?.[1] ?? Number.NaN)
     if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) continue
     if (rawX < -0.05 || rawX > 1.05 || rawY < -0.05 || rawY > 1.05) continue
 
@@ -746,17 +665,45 @@ export function parseAndValidateSmartPointsVisionResult(
         ? rec.reason.trim().slice(0, 60)
         : undefined
 
-    placements.push({
-      roomId: ownerRoom.id,
-      roomName: ownerRoom.name,
-      deviceType,
-      x: Number(finalX.toFixed(4)),
-      y: Number(finalY.toFixed(4)),
-      canvasX: Math.round(opts.sheetX + finalX * sheetW),
-      canvasY: Math.round(opts.sheetY + finalY * sheetH),
-      origin: 'original_plan',
-      ...(reason ? { reason } : {}),
-    })
+    if (deviceType === 'light-strip') {
+      const strip = resolveVisionLightStrip({
+        rec,
+        room: ownerRoom,
+        anchorX: finalX,
+        anchorY: finalY,
+        sheetX: opts.sheetX,
+        sheetY: opts.sheetY,
+        sheetWidth: sheetW,
+        sheetHeight: sheetH,
+        isOriginal: true,
+      })
+      placements.push({
+        roomId: ownerRoom.id,
+        roomName: ownerRoom.name,
+        deviceType,
+        x: strip.x,
+        y: strip.y,
+        canvasX: strip.canvasX,
+        canvasY: strip.canvasY,
+        path: strip.path,
+        canvasPath: strip.canvasPath,
+        angle: strip.angle,
+        origin: 'original_plan',
+        ...(reason ? { reason } : {}),
+      })
+    } else {
+      placements.push({
+        roomId: ownerRoom.id,
+        roomName: ownerRoom.name,
+        deviceType,
+        x: Number(finalX.toFixed(4)),
+        y: Number(finalY.toFixed(4)),
+        canvasX: Math.round(opts.sheetX + finalX * sheetW),
+        canvasY: Math.round(opts.sheetY + finalY * sheetH),
+        origin: 'original_plan',
+        ...(reason ? { reason } : {}),
+      })
+    }
     countByType.set(deviceType, (countByType.get(deviceType) ?? 0) + 1)
   }
 
@@ -772,8 +719,10 @@ export function parseAndValidateSmartPointsVisionResult(
       const cap = FLOOR_CAP_BY_TYPE[deviceType]
       if (cap !== undefined && (countByType.get(deviceType) ?? 0) >= cap) continue
 
-      const rawX = Number(rec.x)
-      const rawY = Number(rec.y)
+      const rawStrip = deviceType === 'light-strip' ? parseRawVisionStripPath(rec) : null
+      const rawStripMid = rawStrip ? normPolylineMidpoint(rawStrip) : null
+      const rawX = Number.isFinite(Number(rec.x)) ? Number(rec.x) : (rawStripMid?.[0] ?? Number.NaN)
+      const rawY = Number.isFinite(Number(rec.y)) ? Number(rec.y) : (rawStripMid?.[1] ?? Number.NaN)
       if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) continue
       if (rawX < -0.05 || rawX > 1.05 || rawY < -0.05 || rawY > 1.05) continue
 
@@ -787,6 +736,42 @@ export function parseAndValidateSmartPointsVisionResult(
           ownerRoom.areaType === 'kids' ||
           ownerRoom.areaType === 'bathroom')
       ) {
+        continue
+      }
+
+      const reason =
+        typeof rec.reason === 'string' && rec.reason.trim()
+          ? rec.reason.trim().slice(0, 60)
+          : undefined
+
+      if (deviceType === 'light-strip') {
+        const [clampedX, clampedY] = clampPointIntoRoom(ownerRoom, rawX, rawY, deviceType)
+        const strip = resolveVisionLightStrip({
+          rec,
+          room: ownerRoom,
+          anchorX: clampedX,
+          anchorY: clampedY,
+          sheetX: opts.sheetX,
+          sheetY: opts.sheetY,
+          sheetWidth: sheetW,
+          sheetHeight: sheetH,
+          isOriginal: false,
+        })
+        placements.push({
+          roomId: ownerRoom.id,
+          roomName: ownerRoom.name,
+          deviceType,
+          x: strip.x,
+          y: strip.y,
+          canvasX: strip.canvasX,
+          canvasY: strip.canvasY,
+          path: strip.path,
+          canvasPath: strip.canvasPath,
+          angle: strip.angle,
+          origin: 'ai_supplement',
+          ...(reason ? { reason } : {}),
+        })
+        countByType.set(deviceType, (countByType.get(deviceType) ?? 0) + 1)
         continue
       }
 
@@ -814,11 +799,6 @@ export function parseAndValidateSmartPointsVisionResult(
         )
         if (collidesWithOriginal) continue
       }
-
-      const reason =
-        typeof rec.reason === 'string' && rec.reason.trim()
-          ? rec.reason.trim().slice(0, 60)
-          : undefined
 
       placements.push({
         roomId: ownerRoom.id,
@@ -943,11 +923,13 @@ export function applyVisionSmartPlanToDoc(
         symbolId: pt.deviceType,
         sizeCm: null,
         real: false,
+        angle: pt.angle ?? 0,
         data: {
           deviceType: pt.deviceType,
           aiPlanned: true,
           origin: pt.origin,
           ...(pt.reason ? { aiReason: pt.reason } : {}),
+          ...(pt.canvasPath && pt.canvasPath.length >= 2 ? { path: pt.canvasPath } : {}),
         },
       },
       { x: pt.canvasX, y: pt.canvasY },

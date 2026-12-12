@@ -65,6 +65,8 @@ export type SheetInfo = Partial<SheetSourceGeometry> & {
   fileId: string | null
   url: string | null
   missing: boolean
+  /** 图纸比例标定（mm/场景单位）；未标定为 null */
+  mmPerUnit?: number | null
 }
 export type AreaInfo = {
   id: string
@@ -94,6 +96,10 @@ export type PointInfo = {
   /** 已有图标旋转，供展示扇形与灯带在各出图入口保持同向。 */
   angle?: number
   areaId: string | null
+  /** 折线灯带（light-strip）相对所在图纸的 0–1 归一化折点数组（>= 2 点） */
+  stripPath?: [number, number][]
+  /** 图纸标定时的折线灯带真实总长度（mm）；未标定为 null */
+  stripLengthMm?: number | null
 }
 
 const live = (els: readonly SceneEl[]) => els.filter((e) => e && !e.isDeleted)
@@ -159,6 +165,9 @@ export function sceneSheets(
     .map((e, index) => {
       const fileId = typeof e.fileId === 'string' ? e.fileId : null
       const file = fileId ? files[fileId] : undefined
+      const rawMm = e.customData?.mmPerUnit
+      const mmPerUnit =
+        typeof rawMm === 'number' && Number.isFinite(rawMm) && rawMm > 0 ? rawMm : null
       return {
         id: str(e.customData?.sheetId) || e.id,
         elementId: e.id,
@@ -171,6 +180,7 @@ export function sceneSheets(
         fileId,
         url: file?.dataURL ?? null,
         missing: !file,
+        mmPerUnit,
         ...sheetSourceGeometry(e.customData),
       }
     })
@@ -359,11 +369,52 @@ export function scenePoints(
         typeof e.customData?.productId === 'string' && e.customData.productId
           ? (e.customData.productId as string)
           : null
+      const deviceType = isDeviceType(e.customData?.deviceType)
+        ? (e.customData!.deviceType as string)
+        : 'other'
+      let stripPath: [number, number][] | undefined
+      let stripLengthMm: number | null | undefined
+      if (deviceType === 'light-strip' && sheet && Array.isArray(e.customData?.path)) {
+        const scenePts: [number, number][] = []
+        for (const item of e.customData.path) {
+          let px = Number.NaN
+          let py = Number.NaN
+          if (Array.isArray(item) && item.length >= 2) {
+            px = Number(item[0])
+            py = Number(item[1])
+          } else if (item && typeof item === 'object') {
+            const rec = item as { x?: unknown; y?: unknown }
+            px = Number(rec.x)
+            py = Number(rec.y)
+          }
+          if (!Number.isFinite(px) || !Number.isFinite(py)) continue
+          const prev = scenePts[scenePts.length - 1]
+          if (!prev || Math.hypot(px - prev[0], py - prev[1]) >= 0.5) {
+            scenePts.push([px, py])
+          }
+        }
+        if (scenePts.length >= 2 && sheet.width > 0 && sheet.height > 0) {
+          stripPath = scenePts.map(([px, py]) => [
+            Math.round(((px - sheet.x) / sheet.width) * 100000) / 100000,
+            Math.round(((py - sheet.y) / sheet.height) * 100000) / 100000,
+          ])
+          if (sheet.mmPerUnit && sheet.mmPerUnit > 0) {
+            let totalUnits = 0
+            for (let i = 1; i < scenePts.length; i++) {
+              totalUnits += Math.hypot(
+                scenePts[i][0] - scenePts[i - 1][0],
+                scenePts[i][1] - scenePts[i - 1][1],
+              )
+            }
+            stripLengthMm = Math.round(totalUnits * sheet.mmPerUnit)
+          } else {
+            stripLengthMm = null
+          }
+        }
+      }
       return {
         id: e.id,
-        deviceType: isDeviceType(e.customData?.deviceType)
-          ? (e.customData!.deviceType as string)
-          : 'other',
+        deviceType,
         productId,
         code: str(e.customData?.pointCode),
         angle: typeof e.angle === 'number' && Number.isFinite(e.angle) ? e.angle : 0,
@@ -373,6 +424,7 @@ export function scenePoints(
         rx: sheet ? (cx - sheet.x) / sheet.width : null,
         ry: sheet ? (cy - sheet.y) / sheet.height : null,
         areaId: area?.id ?? null,
+        ...(stripPath ? { stripPath, stripLengthMm } : {}),
       }
     })
 }

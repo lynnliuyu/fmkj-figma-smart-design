@@ -9,6 +9,7 @@ import type { SymbolTemplate } from '@/board/core/types'
 import {
   artOf,
   defaultVariant,
+  deviceLook,
   LIGHTING_GROUPS,
   type LightingFamily,
 } from '@/board/packs/smart-home/look'
@@ -30,12 +31,12 @@ export const variantTemplate = (
   }
 }
 
-function Art({ id, className }: { id: string; className?: string }) {
-  const art = artOf(id)
+function FamilyIcon({ deviceType, cover }: { deviceType: string; cover: string }) {
+  const art = deviceLook(deviceType).art ?? artOf(cover)
   if (!art) return null
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={art.srcSm} alt="" draggable={false} className={cn('object-contain', className)} />
+    <img src={art.srcSm} alt="" draggable={false} className="size-6 object-contain" />
   )
 }
 
@@ -96,7 +97,7 @@ export function LightingPanel({
                       f.id === famId &&
                         'border-primary bg-primary/8 font-medium text-primary ring-2 ring-primary/20',
                     )}
-                    icon={<Art id="lighting" />}
+                    icon={<FamilyIcon deviceType={f.deviceType} cover={f.cover} />}
                     label={f.name}
                   />
                 ))}
@@ -138,15 +139,16 @@ export function LightingPanel({
                   : 'border-border bg-background text-fg-secondary hover:bg-subtle',
               )}
               onClick={() => onArm(armedId === v.id ? null : variantTemplate(fam, v.id, real))}
-              icon={<Art id="lighting" />}
               label={v.label}
             />
           ))}
         </div>
         <p className="text-xs text-muted-foreground">
-          {real && !calibrated
-            ? '当前图纸未标定，按比例的灯具先按固定大小示意；标定后自动换成真实尺寸。'
-            : `计入报价：按设备类型统计（${fam.variants.length} 个尺寸档）。`}
+          {fam.deviceType === 'light-strip'
+            ? '选定后在图纸上逐点点击拉出直线 / L / U 型发光灯带（自动 0°/45°/90° 贴墙吸附），双击或 Enter 结束。'
+            : real && !calibrated
+              ? '当前图纸未标定，按比例的灯具先按固定大小示意；标定后自动换成真实尺寸。'
+              : `计入报价：按设备类型统计（${fam.variants.length} 个尺寸档）。`}
         </p>
       </div>
     </div>

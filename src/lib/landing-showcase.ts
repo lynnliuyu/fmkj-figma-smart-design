@@ -10,6 +10,9 @@ export type ShowcasePoint = {
   rx: number
   ry: number
   room: string | null
+  angle?: number
+  stripPath?: [number, number][]
+  stripLengthMm?: number | null
 }
 export type ShowcaseArea = PlanAreaShape
 export type ShowcaseSheet = {

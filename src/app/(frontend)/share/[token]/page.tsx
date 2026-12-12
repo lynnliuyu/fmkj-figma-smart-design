@@ -137,6 +137,9 @@ async function loadSharedShowcase(token: string) {
           rx: p.rx!,
           ry: p.ry!,
           room: p.areaId ? (areaName.get(p.areaId) ?? null) : null,
+          ...(typeof p.angle === 'number' && Number.isFinite(p.angle) ? { angle: p.angle } : {}),
+          ...(p.stripPath ? { stripPath: p.stripPath } : {}),
+          ...(p.stripLengthMm !== undefined ? { stripLengthMm: p.stripLengthMm } : {}),
         })),
       areas: areas.filter((a) => a.sheetId === s.id).map((a) => planAreaOf(a, s)),
     }))

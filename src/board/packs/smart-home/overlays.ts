@@ -18,7 +18,8 @@ function displayEffects(doc: BoardDoc): OverlayShapes {
   return {
     effects: buildPointDisplayEffects(
       symbolsOf(doc)
-        .filter((o) => !coverageSpec(deviceTypeOf(o)))
+        // 灯带（折线与单段兜底）已在画布本体绘制精确贴墙线性洗墙光晕，避免叠加错位椭圆光斑
+        .filter((o) => !coverageSpec(deviceTypeOf(o)) && deviceTypeOf(o) !== 'light-strip')
         .map((o) => ({
           id: o.id,
           deviceType: deviceTypeOf(o),

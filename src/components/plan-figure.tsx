@@ -1,5 +1,7 @@
 import { useId } from 'react'
 
+import { deviceSymbolScale } from '@/board/core/symbols'
+import { LightStripSvgGroup, resolveNormStripPoints } from '@/components/light-strip-svg-group'
 import { PointDisplayEffects } from '@/components/point-display-effects'
 import { categoryOfType, deviceTypeOf } from '@/lib/device-types'
 import { buildPointDisplayEffects } from '@/lib/point-display-effects'
@@ -16,6 +18,8 @@ export type PlanPoint = {
   ry: number | null
   image?: string | null
   angle?: number
+  stripPath?: [number, number][]
+  stripLengthMm?: number | null
 }
 /** 区域：比例坐标的外接框，多边形区域带 poly 轮廓（用 planAreaOf 生成） */
 export type PlanArea = PlanAreaShape
@@ -73,13 +77,15 @@ export function PlanFigure({
   const placed = points.filter((p) => p.rx !== null && p.ry !== null)
   const displayEffects = effects
     ? buildPointDisplayEffects(
-        placed.map((p) => ({
-          id: p.id,
-          deviceType: p.deviceType,
-          x: p.rx! * W,
-          y: p.ry! * H,
-          angle: p.angle,
-        })),
+        placed
+          .filter((p) => p.deviceType !== 'light-strip')
+          .map((p) => ({
+            id: p.id,
+            deviceType: p.deviceType,
+            x: p.rx! * W,
+            y: p.ry! * H,
+            angle: p.angle,
+          })),
         (MARKER.size * W) / SHEET.width,
       )
     : []
@@ -139,10 +145,22 @@ export function PlanFigure({
           const cy = p.ry! * H
           const color = categoryOfType(p.deviceType)?.color ?? '#525252'
           const isProd = mode === 'product' && Boolean(p.image)
+          const isStrip = !isProd && p.deviceType === 'light-strip'
+          const itemS = isProd ? S : S * deviceSymbolScale(p.deviceType)
           const typeLabel = deviceTypeOf(p.deviceType)?.name ?? '设备'
           return (
             <g key={p.id}>
-              {isProd ? (
+              {isStrip ? (
+                <LightStripSvgGroup
+                  pts={resolveNormStripPoints(
+                    { rx: p.rx!, ry: p.ry!, angle: p.angle, stripPath: p.stripPath },
+                    W,
+                    H,
+                  )}
+                  widthScale={W / SHEET.width}
+                  lengthMm={p.stripPath ? (p.stripLengthMm ?? null) : null}
+                />
+              ) : isProd ? (
                 <>
                   <circle cx={cx} cy={cy} r={S / 2} fill="#f1f1f1" stroke={color} strokeWidth={5} />
                   <defs>
@@ -163,16 +181,16 @@ export function PlanFigure({
               ) : (
                 <image
                   href={markerSrc(p.deviceType)}
-                  x={cx - S / 2}
-                  y={cy - S / 2}
-                  width={S}
-                  height={S}
+                  x={cx - itemS / 2}
+                  y={cy - itemS / 2}
+                  width={itemS}
+                  height={itemS}
                 />
               )}
               {showCodes && typeLabel ? (
                 <text
                   x={cx}
-                  y={cy + S / 2 + 24}
+                  y={cy + itemS / 2 + 24}
                   textAnchor="middle"
                   fontSize={22}
                   fontWeight={700}

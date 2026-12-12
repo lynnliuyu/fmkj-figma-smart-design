@@ -3,9 +3,16 @@
 import { useMemo, useState } from 'react'
 import Image from 'next/image'
 
+import { deviceSymbolScale } from '@/board/core/symbols'
 import { deviceLook } from '@/board/packs/smart-home/look'
+import {
+  formatMmMeters,
+  LightStripSvgGroup,
+  resolveNormStripPoints,
+} from '@/components/light-strip-svg-group'
 import { planAreaLabelAt } from '@/components/plan-figure'
 import { PointMarker } from '@/components/point-marker'
+import { polylinePathD } from '@/lib/light-strip-svg'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
 import { ToggleButton } from '@astryxdesign/core/ToggleButton'
@@ -221,7 +228,10 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
               ))}
               {visible.map((p) => {
                 const dim = focusType != null && p.type !== focusType
+                const isStrip = p.type === 'light-strip'
+                const iconSize = ICON * deviceSymbolScale(p.type)
                 const src = deviceLook(p.type).art?.srcSm
+                const stripPts = isStrip ? resolveNormStripPoints(p, VW, VH) : null
                 return (
                   <g
                     key={`${sheet.id}-${p.id}`}
@@ -235,32 +245,58 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
                       className="transition-opacity duration-200"
                       style={{ opacity: dim ? 0.14 : 1 }}
                     >
-                      {focusType === p.type ? (
-                        <circle
-                          cx={p.rx * VW}
-                          cy={p.ry * VH}
-                          r={ICON * 0.7}
-                          className="fill-primary/15 stroke-primary"
-                          strokeWidth={1.5}
-                        />
-                      ) : null}
-                      {src ? (
-                        <image
-                          href={src}
-                          x={p.rx * VW - ICON / 2}
-                          y={p.ry * VH - ICON / 2}
-                          width={ICON}
-                          height={ICON}
-                        />
+                      {stripPts ? (
+                        <>
+                          <LightStripSvgGroup
+                            pts={stripPts}
+                            widthScale={1.05}
+                            highlighted={focusType === p.type}
+                            lengthMm={p.stripPath ? (p.stripLengthMm ?? null) : null}
+                          />
+                          <path
+                            d={polylinePathD(stripPts)}
+                            fill="none"
+                            stroke="transparent"
+                            strokeWidth={18}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </>
                       ) : (
-                        <circle
-                          cx={p.rx * VW}
-                          cy={p.ry * VH}
-                          r={8}
-                          fill={categoryOfType(p.type)?.color}
-                        />
+                        <>
+                          {focusType === p.type ? (
+                            <circle
+                              cx={p.rx * VW}
+                              cy={p.ry * VH}
+                              r={iconSize * 0.7}
+                              className="fill-primary/15 stroke-primary"
+                              strokeWidth={1.5}
+                            />
+                          ) : null}
+                          {src ? (
+                            <image
+                              href={src}
+                              x={p.rx * VW - iconSize / 2}
+                              y={p.ry * VH - iconSize / 2}
+                              width={iconSize}
+                              height={iconSize}
+                            />
+                          ) : (
+                            <circle
+                              cx={p.rx * VW}
+                              cy={p.ry * VH}
+                              r={Math.max(5, 8 * deviceSymbolScale(p.type))}
+                              fill={categoryOfType(p.type)?.color}
+                            />
+                          )}
+                          <circle
+                            cx={p.rx * VW}
+                            cy={p.ry * VH}
+                            r={Math.max(14, iconSize * 0.6)}
+                            fill="transparent"
+                          />
+                        </>
                       )}
-                      <circle cx={p.rx * VW} cy={p.ry * VH} r={ICON * 0.6} fill="transparent" />
                     </g>
                   </g>
                 )
@@ -371,6 +407,7 @@ function PriceTicket({ point, line }: { point: ShowcasePoint; line: ShowcaseLine
         <span className="text-muted-foreground">
           {point.room ?? '未分区'}
           {point.code ? ` · ${point.code}` : ''}
+          {point.stripLengthMm ? ` · ${formatMmMeters(point.stripLengthMm)}` : ''}
         </span>
         <span className="text-base font-semibold tabular-nums">
           {line ? money(line.price) : '—'}

@@ -7,6 +7,13 @@ import {
   pointInPolygon,
   rotatePoint,
 } from '../core/geometry'
+import {
+  distToPolyline,
+  fallbackStripPath,
+  isLightStripSymbol,
+  polylineMidpoints,
+  stripPathOf,
+} from '../core/light-strip-path'
 import { areaPoly, rawBox } from '../core/ops'
 import { labelBox, textWidth, type SymbolGeom } from '../core/symbols'
 import type { AreaObj, BoardDoc, Box, RawEl, Vec, ViewSettings } from '../core/types'
@@ -106,11 +113,22 @@ export function hitTest(p: Vec, c: HitCtx): Hit | null {
           return { kind: 'mid', id, index: i }
     }
     if (o?.kind === 'symbol' && view.layers.symbol && !hidden.has(id)) {
-      const g = geoms.get(id)
-      if (g && (!g.marker || id === c.coverageRotateId)) {
-        const q = rotateHandle(o, g, zoom)
-        if (Math.hypot(p.x - q.x, p.y - q.y) <= tol + 1 / zoom)
-          return { kind: 'handle', id, handle: 'rotate' }
+      const stripPath = stripPathOf(o)
+      if (stripPath) {
+        for (let i = 0; i < stripPath.length; i++)
+          if (Math.hypot(p.x - stripPath[i].x, p.y - stripPath[i].y) <= tol + 2.5 / zoom)
+            return { kind: 'vertex', id, index: i }
+        const mids = polylineMidpoints(stripPath)
+        for (let i = 0; i < mids.length; i++)
+          if (Math.hypot(p.x - mids[i].x, p.y - mids[i].y) <= tol + 1 / zoom)
+            return { kind: 'mid', id, index: i }
+      } else {
+        const g = geoms.get(id)
+        if (g && (!g.marker || id === c.coverageRotateId)) {
+          const q = rotateHandle(o, g, zoom)
+          if (Math.hypot(p.x - q.x, p.y - q.y) <= tol + 1 / zoom)
+            return { kind: 'handle', id, handle: 'rotate' }
+        }
       }
     }
   }
@@ -120,8 +138,16 @@ export function hitTest(p: Vec, c: HitCtx): Hit | null {
       if (o.kind !== 'symbol' || hidden.has(o.id)) continue
       const g = geoms.get(o.id)
       if (!g) continue
-      if (inRotatedRect(p, o, g.w, g.h, g.marker ? 0 : o.angle, Math.max(1.5, tol * 0.5)))
+      const stripPath = stripPathOf(o)
+      if (stripPath) {
+        if (distToPolyline(p, stripPath) <= Math.max(6, tol + 4))
+          return { kind: 'symbol', id: o.id }
+      } else if (isLightStripSymbol(o) && !g.marker) {
+        const fb = fallbackStripPath(o, null, view.symbolSize)
+        if (distToPolyline(p, fb) <= Math.max(6, tol + 3)) return { kind: 'symbol', id: o.id }
+      } else if (inRotatedRect(p, o, g.w, g.h, g.marker ? 0 : o.angle, Math.max(1.5, tol * 0.5))) {
         return { kind: 'symbol', id: o.id }
+      }
       if (view.labels && o.code && boxContains(labelBox(o, g), p))
         return { kind: 'symbol', id: o.id }
     }

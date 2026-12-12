@@ -1,5 +1,12 @@
 /** 点位图的业务操作（代号、设备类型、灯光款式、图纸、区域）。都是纯函数，返回新文档。 */
 import { pointInPolygon } from '@/board/core/geometry'
+import {
+  buildDefaultWallStripPath,
+  parseStripPath,
+  stripPathOf,
+  translateStripPath,
+  withStripPath,
+} from '@/board/core/light-strip-path'
 import { removeObjects, sheetsOf, updateObject, withPoly } from '@/board/core/ops'
 import type {
   AreaObj,
@@ -27,7 +34,8 @@ export function createPoint(
   at: Vec,
 ): { doc: BoardDoc; obj: SymbolObj } {
   const deviceType = String(tpl.data.deviceType ?? 'other')
-  const obj: SymbolObj = {
+  const rawPath = deviceType === 'light-strip' ? parseStripPath(tpl.data.path) : null
+  const baseObj: SymbolObj = {
     kind: 'symbol',
     id: randomId(),
     symbolId: tpl.symbolId,
@@ -40,6 +48,7 @@ export function createPoint(
     data: { ...tpl.data },
     meta: { group: randomId('pt-'), labelId: randomId() },
   }
+  const obj = (rawPath ? withStripPath(baseObj, rawPath) : null) ?? baseObj
   return { doc: { objects: [...doc.objects, obj] }, obj }
 }
 
@@ -52,12 +61,22 @@ export function changePointType(doc: BoardDoc, id: string, newType: string) {
       pointCodePrefix(oldType) === pointCodePrefix(newType) && o.code
         ? o.code
         : nextPointCode(newType, codesOf(doc))
-    const { productId: _p, coverageRadiusM: _radius, coverageAngleDeg: _angle, ...rest } = o.data
+    const {
+      productId: _p,
+      coverageRadiusM: _radius,
+      coverageAngleDeg: _angle,
+      path: _path,
+      ...rest
+    } = o.data
     const keep = lightingVariant(o.symbolId)?.family.deviceType === newType
     return {
       ...o,
       code,
-      data: { ...rest, deviceType: newType },
+      data: {
+        ...rest,
+        ...(newType === 'light-strip' && _path ? { path: _path } : {}),
+        deviceType: newType,
+      },
       symbolId: keep ? o.symbolId : newType,
       sizeCm: keep ? o.sizeCm : null,
       real: keep ? o.real : false,
@@ -102,12 +121,16 @@ export function cloneObjects(
     if (o.kind === 'symbol') {
       const code = nextPointCode(String(o.data.deviceType ?? 'other'), codes)
       codes.push(code)
+      const path = stripPathOf(o)
       n = {
         ...o,
         id,
         x: o.x + offset.x,
         y: o.y + offset.y,
         code,
+        data: path
+          ? { ...o.data, path: translateStripPath(path, offset.x, offset.y) }
+          : { ...o.data },
         meta: { group: randomId('pt-'), labelId: randomId() },
       }
     } else if (o.kind === 'area')
@@ -419,10 +442,18 @@ export function autoGenerateSheetPoints(
           }
         }
 
+        const ptPos = { x: Math.round(px), y: Math.round(py) }
+        const stripPath =
+          dt === 'light-strip' ? buildDefaultWallStripPath(ptPos, [area], sheet.mmPerUnit) : null
         const createdPt = createPoint(
           workingDoc,
-          { symbolId: dt, sizeCm: null, real: false, data: { deviceType: dt } },
-          { x: Math.round(px), y: Math.round(py) },
+          {
+            symbolId: dt,
+            sizeCm: null,
+            real: false,
+            data: stripPath ? { deviceType: dt, path: stripPath } : { deviceType: dt },
+          },
+          ptPos,
         )
         workingDoc = createdPt.doc
         addedPoints++

@@ -3,6 +3,8 @@
 /* eslint-disable @next/next/no-img-element -- 1440×960 方案画布同源静态图片直接渲染以保持与打印导出完全一致 */
 import { memo, useMemo } from 'react'
 
+import { deviceSymbolScale } from '@/board/core/symbols'
+import { LightStripSvgGroup, resolveNormStripPoints } from '@/components/light-strip-svg-group'
 import { PointMarker } from '@/components/point-marker'
 import { brandLatin, DocCheckbox } from '@/documents/parts'
 import type { CompanyInfo } from '@/lib/cached-data'
@@ -533,16 +535,42 @@ function PlanSlide({
       <div className="flex min-h-0 flex-1 items-stretch gap-[28px] overflow-hidden">
         <div className="relative flex-1 overflow-hidden rounded-(--deck-radius) border border-(--deck-card-border) bg-white p-4">
           <img src={sheet.url} alt={sheet.name} className="size-full object-contain opacity-75" />
+          <svg
+            viewBox="0 0 1200 800"
+            className="pointer-events-none absolute inset-0 size-full"
+            aria-hidden
+          >
+            {sheet.points
+              .filter((p) => p.type === 'light-strip')
+              .map((p) => (
+                <LightStripSvgGroup
+                  key={p.id}
+                  pts={resolveNormStripPoints(p, 1200, 800)}
+                  widthScale={1}
+                  lengthMm={p.stripPath ? (p.stripLengthMm ?? null) : null}
+                />
+              ))}
+          </svg>
           <div className="pointer-events-none absolute inset-0">
-            {sheet.points.map((p) => (
-              <img
-                key={p.id}
-                src={markerSrc(p.type)}
-                alt=""
-                className="absolute size-[22px] -translate-x-1/2 -translate-y-1/2 object-contain"
-                style={{ left: `${(p.rx * 100).toFixed(2)}%`, top: `${(p.ry * 100).toFixed(2)}%` }}
-              />
-            ))}
+            {sheet.points
+              .filter((p) => p.type !== 'light-strip')
+              .map((p) => {
+                const px = Math.round(22 * deviceSymbolScale(p.type))
+                return (
+                  <img
+                    key={p.id}
+                    src={markerSrc(p.type)}
+                    alt=""
+                    className="absolute -translate-x-1/2 -translate-y-1/2 object-contain"
+                    style={{
+                      width: `${px}px`,
+                      height: `${px}px`,
+                      left: `${(p.rx * 100).toFixed(2)}%`,
+                      top: `${(p.ry * 100).toFixed(2)}%`,
+                    }}
+                  />
+                )
+              })}
           </div>
         </div>
         <div className="flex w-[520px] shrink-0 flex-col gap-[12px]">

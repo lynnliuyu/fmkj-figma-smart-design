@@ -9,8 +9,9 @@ import { Selector } from '@astryxdesign/core/Selector'
 import { Switch } from '@astryxdesign/core/Switch'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
 import { fromDeg, toDeg } from '@/board/core/geometry'
+import { formatStripLength, polylineLength, stripPathOf } from '@/board/core/light-strip-path'
 import type { useBoardHistory } from '@/board/core/history'
-import { rotateSymbols } from '@/board/core/ops'
+import { rotateSymbols, sheetAt } from '@/board/core/ops'
 import type { CheckIssue, CoveragePatch } from '@/board/core/pack'
 import type { BoardTool, SheetObj, SymbolObj, SymbolTemplate, BoardDoc } from '@/board/core/types'
 import { pointCoverage } from '@/board/packs/smart-home/coverage'
@@ -202,6 +203,14 @@ export function PointMapInspector({
   const selectedArea =
     selectedIds.length === 1 ? snap.areas.find((a) => a.id === selectedIds[0]) : undefined
   const variant = selectedSymbol ? lightingVariant(selectedSymbol.symbolId) : undefined
+  const selectedStripPath = selectedSymbol ? stripPathOf(selectedSymbol) : null
+  const selectedStripLength =
+    selectedSymbol && selectedStripPath
+      ? formatStripLength(
+          polylineLength(selectedStripPath),
+          sheetAt(doc, selectedSymbol.x, selectedSymbol.y)?.mmPerUnit ?? null,
+        )
+      : null
   const selectedCoverage = selectedSymbol ? pointCoverage(doc, selectedSymbol) : null
   const changeCoverage = (patch: CoveragePatch) => {
     if (selectedCoverage && !readOnly)
@@ -251,6 +260,26 @@ export function PointMapInspector({
               onDuplicate={() => duplicate([selectedPoint.id])}
               onDelete={() => removeIds([selectedPoint.id])}
             />
+            {selectedStripPath ? (
+              <section
+                aria-label="折线灯带参数"
+                className="space-y-1 border-b border-border bg-subtle/80 px-3.5 py-2.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-foreground">
+                    {selectedStripLength ? `灯带总长 ${selectedStripLength}` : '折线发光灯带'}
+                  </span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {selectedStripPath.length - 1} 段 · {selectedStripPath.length} 个端点/拐点
+                  </span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  {selectedStripLength
+                    ? '按图纸标定比例实时计算；拖端点改长短，拖线段中点增拐点，双击拐点删除。'
+                    : '标定图纸比例后实时显示米数；拖端点改长短，拖线段中点增拐点，双击拐点删除。'}
+                </p>
+              </section>
+            ) : null}
             {selectedCoverage ? (
               <section
                 aria-label="设备范围"

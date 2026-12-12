@@ -3,11 +3,20 @@
 import { memo } from 'react'
 
 import { toDeg } from '../core/geometry'
+import {
+  fallbackStripPath,
+  formatStripLength,
+  isLightStripSymbol,
+  polylineAnchor,
+  polylineLength,
+  stripPathOf,
+} from '../core/light-strip-path'
 import { areaPoly } from '../core/ops'
 import type { OverlayShapes } from '../core/pack'
 import { artAspectRatio, LABEL_SIZE, type SymbolGeom, type SymbolLook } from '../core/symbols'
-import type { AreaObj, RawEl, SheetObj, SheetStyle, SymbolObj } from '../core/types'
+import type { AreaObj, IconStyle, RawEl, SheetObj, SheetStyle, SymbolObj } from '../core/types'
 import { AREA_LABEL, areaLabelAnchor } from './hit'
+import { LightStripView } from './light-strip-render'
 
 export const SHEET_STYLE_META: Record<
   SheetStyle,
@@ -174,13 +183,39 @@ export const SymbolView = memo(function SymbolView({
   look,
   small,
   ghost,
+  iconStyle = 'default',
+  mmPerUnit = null,
+  symbolSize = 28,
+  selected = false,
 }: {
   o: SymbolObj
   g: SymbolGeom
   look: SymbolLook
   small: boolean
   ghost?: boolean
+  iconStyle?: IconStyle
+  mmPerUnit?: number | null
+  symbolSize?: number
+  selected?: boolean
 }) {
+  if (isLightStripSymbol(o) && !g.marker) {
+    const path = stripPathOf(o)
+    const pts = path ?? fallbackStripPath(o, mmPerUnit, symbolSize)
+    const cad = iconStyle === 'cad'
+    // 选中态由 SelectionOverlay 显示高亮标定米数，非选中态在标定图纸上直接常驻精致米数提示
+    const lengthLabel =
+      path && !selected ? formatStripLength(polylineLength(path), mmPerUnit) : null
+    const labelPoint = lengthLabel ? polylineAnchor(pts).labelPoint : null
+    return (
+      <LightStripView
+        pts={pts}
+        cad={cad}
+        ghost={ghost}
+        lengthLabel={lengthLabel}
+        labelPoint={labelPoint}
+      />
+    )
+  }
   const art = look.art
   return (
     <g opacity={ghost ? 0.55 : undefined} pointerEvents="none">

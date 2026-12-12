@@ -6,6 +6,7 @@
  * - 区域 customData：polygon（多边形顶点，相对元素 x / y；元素本身保存外接框，旧代码按矩形读也不出错）。
  * 引擎不认识的元素原样保留；点位代号、区域名、图纸名这些附属文字由对象派生，始终与对象一致。
  */
+import { parseStripPath, polylineAnchor } from '@/board/core/light-strip-path'
 import { sheetAtIn, sheetsOf } from '@/board/core/ops'
 import { DEFAULT_SYMBOL_SIZE, symbolGeom, textWidth } from '@/board/core/symbols'
 import type {
@@ -68,13 +69,17 @@ export function decodeScene(scene: { elements?: readonly SceneEl[] } | null | un
       const data: Record<string, unknown> = {}
       for (const [key, v] of Object.entries(cd)) if (!POINT_KEYS.has(key)) data[key] = v
       const dt = isDeviceType(cd.deviceType) ? (cd.deviceType as string) : 'other'
+      const parsedPath = dt === 'light-strip' ? parseStripPath(cd.path) : null
+      if (parsedPath) data.path = parsedPath
+      else if ('path' in data) delete data.path
+      const anchor = parsedPath ? polylineAnchor(parsedPath) : null
       const o: SymbolObj = {
         kind: 'symbol',
         id: el.id,
         symbolId: str(cd.symbolId) || dt,
-        x: el.x + el.width / 2,
-        y: el.y + el.height / 2,
-        angle: typeof el.angle === 'number' ? el.angle : 0,
+        x: anchor ? anchor.point.x : el.x + el.width / 2,
+        y: anchor ? anchor.point.y : el.y + el.height / 2,
+        angle: anchor ? anchor.angle : typeof el.angle === 'number' ? el.angle : 0,
         code: str(cd.pointCode),
         sizeCm: parseSize(cd.sizeCm),
         real: cd.real === true,

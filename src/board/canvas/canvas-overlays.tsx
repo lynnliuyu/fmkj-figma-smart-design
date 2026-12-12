@@ -5,13 +5,17 @@ import { Ruler } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 import { toDeg } from '../core/geometry'
-import { areaPoly, rawBox } from '../core/ops'
-import type { SystemPack } from '../core/pack'
+import { stripPathOf } from '../core/light-strip-path'
+import { areaPoly, rawBox, sheetAtIn, sheetsOf } from '../core/ops'
+import type { CoverageShape, SystemPack } from '../core/pack'
 import { fittingScale, formatMm, gridPath, gridSpec, niceStep, rulerStep } from '../core/paper'
 import type { SymbolGeom } from '../core/symbols'
 import type { AreaObj, BoardDoc, Box, SheetObj, Vec, Viewport } from '../core/types'
 import type { Size } from '../core/viewport'
+import { coverageHandles } from './coverage-geometry'
 import { edgeMidpoints, rotateHandle } from './hit'
+import { SHEET_FILTERS } from './light-strip-interaction'
+import { LightStripSelectionOverlay } from './light-strip-render'
 
 /** 画区域、拖顶点时吸附到相邻顶点横 / 纵坐标的距离（屏幕像素），让墙角保持直角 */
 export const SNAP_PX = 8
@@ -88,11 +92,26 @@ export function SelectionOverlay({
   if (!selection.size) return null
   const single = selection.size === 1
   const hs = 7 / zoom
+  const sheets = sheetsOf(doc)
   return (
     <g pointerEvents="none">
       {doc.objects.map((o) => {
         if (!selection.has(o.id)) return null
         if (o.kind === 'symbol') {
+          const stripPath = stripPathOf(o)
+          if (stripPath) {
+            return (
+              <LightStripSelectionOverlay
+                key={o.id}
+                id={o.id}
+                path={stripPath}
+                zoom={zoom}
+                single={single}
+                readOnly={readOnly}
+                mmPerUnit={sheetAtIn(sheets, o.x, o.y)?.mmPerUnit ?? null}
+              />
+            )
+          }
           const g = geoms.get(o.id)
           if (!g) return null
           const pad = 3 / zoom + 1
@@ -455,5 +474,81 @@ export function ScaleBar({
         </span>
       ) : null}
     </div>
+  )
+}
+
+export function BoardSvgDefs({
+  effectsClipId,
+  sheets,
+  dark,
+}: {
+  effectsClipId: string
+  sheets: readonly SheetObj[]
+  dark: boolean
+}) {
+  return (
+    <defs>
+      <clipPath id={effectsClipId}>
+        {sheets.map((s) => (
+          <rect key={s.id} x={s.x} y={s.y} width={s.w} height={s.h} />
+        ))}
+      </clipPath>
+      <filter id="board-paper-shadow" x="-5%" y="-5%" width="110%" height="110%">
+        <feDropShadow
+          dx="0"
+          dy="2"
+          stdDeviation="6"
+          floodColor="#0f172a"
+          floodOpacity={dark ? 0.48 : 0.08}
+        />
+      </filter>
+      {SHEET_FILTERS.map(([id, values]) => (
+        <filter key={id} id={id} colorInterpolationFilters="sRGB">
+          <feColorMatrix type="matrix" values={values} />
+        </filter>
+      ))}
+    </defs>
+  )
+}
+
+export function CoverageHandlesOverlay({
+  editableCoverage,
+  vis,
+  zoom,
+}: {
+  editableCoverage: CoverageShape
+  vis: Box
+  zoom: number
+}) {
+  return (
+    <g>
+      {coverageHandles(editableCoverage, vis, zoom).map(({ kind, x, y }) => (
+        <g key={kind} transform={`translate(${x} ${y}) scale(${1 / zoom})`}>
+          {kind === 'radius' ? (
+            <circle
+              r={6}
+              fill="var(--background)"
+              stroke={editableCoverage.color}
+              strokeWidth={2}
+            />
+          ) : (
+            <path
+              d="M0 -7L7 0L0 7L-7 0Z"
+              fill="var(--background)"
+              stroke={editableCoverage.color}
+              strokeWidth={2}
+            />
+          )}
+          <circle
+            r={13}
+            fill="transparent"
+            className={kind === 'radius' ? 'cursor-grab' : 'cursor-crosshair'}
+            data-coverage-handle={kind}
+          >
+            <title>{kind === 'radius' ? '拖拽调整覆盖半径' : '拖拽调整感应角度'}</title>
+          </circle>
+        </g>
+      ))}
+    </g>
   )
 }
