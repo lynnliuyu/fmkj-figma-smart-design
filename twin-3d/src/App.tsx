@@ -41,6 +41,18 @@ import {
   type SnapshotCaptureResult,
 } from './viewer/FloorPlanViewport';
 import { HudOverlay, type ShareViewMode } from './viewer/HudOverlay';
+import {
+  computeSceneBounds,
+  normalizeDirectorCameraPose,
+  normalizeStudioOptionsPatch,
+  resolveInitialUrlDirectorFlags,
+  type CarScriptId,
+  type CarScriptTriggerResult,
+  type DirectorCameraPoseInput,
+  type NormalizedDirectorCameraPose,
+  type SceneBoundsSnapshot,
+  type StudioOptionsPatch,
+} from './viewer/reelDirector';
 import { SmartControlPanel } from './viewer/SmartControlPanel';
 
 declare global {
@@ -58,6 +70,10 @@ declare global {
       setViewDimension: (mode: ViewDimensionMode, durationSec?: number) => void;
       setCinemaCamera: (preset: CinemaCameraPresetId) => void;
       setViewportActive: (active: boolean) => void;
+      setCameraPose: (opts: DirectorCameraPoseInput | null) => void;
+      getSceneBounds: () => SceneBoundsSnapshot;
+      setStudioOptions: (opts: StudioOptionsPatch) => void;
+      triggerCarScript: (scriptId: CarScriptId) => CarScriptTriggerResult;
     };
   }
 }
@@ -77,6 +93,8 @@ function parseInitialUrlConfig() {
       initialTheme: 'night' as StudioTheme,
       initialWeather: 'clear' as WeatherType,
       initialSolarHour: undefined as number | undefined,
+      initialTranslucent: false,
+      initialShowAnnotations: true,
       initialLightingDesignMode: undefined as LightingDesignMode | undefined,
       initialAcDesignMode: undefined as AcDesignMode | undefined,
       initialQuality: 'auto' as RenderQualityProfile,
@@ -126,6 +144,7 @@ function parseInitialUrlConfig() {
   const initialViewDimension: ViewDimensionMode =
     viewParam === '2d' || viewParam === '3d' ? viewParam : embedMode === 'hero' ? '2d' : '3d';
   const introParam = params.get('intro');
+  const directorFlags = resolveInitialUrlDirectorFlags(params, embedMode);
 
   return {
     shareMode,
@@ -134,6 +153,8 @@ function parseInitialUrlConfig() {
     initialTheme,
     initialWeather,
     initialSolarHour,
+    initialTranslucent: directorFlags.initialTranslucent,
+    initialShowAnnotations: directorFlags.initialShowAnnotations,
     initialLightingDesignMode,
     initialAcDesignMode,
     initialQuality,
@@ -169,7 +190,8 @@ export const App: React.FC = () => {
       initialTheme: urlConfig.initialTheme,
       initialWeather: urlConfig.initialWeather,
       initialSolarHour: urlConfig.initialSolarHour,
-      initialTranslucent: false,
+      initialTranslucent: urlConfig.initialTranslucent,
+      initialShowAnnotations: urlConfig.initialShowAnnotations,
       syncMode: urlConfig.syncMode,
       ackTimeoutMs: 5000,
     });
@@ -180,7 +202,7 @@ export const App: React.FC = () => {
   const [snapshot, setSnapshot] = useState<StudioEngineSnapshot>(() => engine.getSnapshot());
   const [wallMode, setWallMode] = useState<WallDisplayMode>('full');
   const [showEdges, setShowEdges] = useState(false);
-  const [showAnnotations, setShowAnnotations] = useState(() => urlConfig.embedMode !== 'hero');
+  const [showAnnotations, setShowAnnotations] = useState(() => urlConfig.initialShowAnnotations);
   const [mepHighlight, setMepHighlight] = useState(false);
   const lastVisualFlagsSeqRef = useRef(0);
   const [selectedItem, setSelectedItem] = useState<ResolvedItem | null>(null);
@@ -194,8 +216,24 @@ export const App: React.FC = () => {
   const [morphDurationSec, setMorphDurationSec] = useState<number | undefined>(undefined);
   const exportRenderRef = useRef<(() => void) | null>(null);
   const captureSnapshotRef = useRef<((maxWidth?: number) => SnapshotCaptureResult | null) | null>(null);
-  const heroProgressRef = useRef<number | null>(urlConfig.embedMode === 'hero' ? 0 : null);
+  const [heroScrubEnabled, setHeroScrubEnabled] = useState<boolean>(
+    () => urlConfig.embedMode === 'hero' && urlConfig.initialViewDimension === '2d'
+  );
+  const heroScrubEnabledRef = useRef<boolean>(heroScrubEnabled);
+  heroScrubEnabledRef.current = heroScrubEnabled;
+  const heroProgressRef = useRef<number | null>(
+    urlConfig.embedMode === 'hero' && urlConfig.initialViewDimension === '2d' ? 0 : null
+  );
   const heroWakeRef = useRef<(() => void) | null>(null);
+  const directorCameraSetterRef = useRef<((pose: NormalizedDirectorCameraPose | null) => void) | null>(null);
+  const pendingDirectorPoseRef = useRef<NormalizedDirectorCameraPose | null | undefined>(undefined);
+  const carSequenceTimerRef = useRef<number | null>(null);
+  const clearCarSequenceTimer = useCallback(() => {
+    if (carSequenceTimerRef.current !== null) {
+      window.clearTimeout(carSequenceTimerRef.current);
+      carSequenceTimerRef.current = null;
+    }
+  }, []);
   const lastViewModeReqSeqRef = useRef(0);
   const lastSnapshotReqSeqRef = useRef(0);
   const lastFocusedRoomIdRef = useRef<string | 'all'>('all');
@@ -257,11 +295,15 @@ export const App: React.FC = () => {
       getState: () => engine.getSnapshot().smartState,
       loadEeveeProject: (payload) => engine.loadEeveeProject(payload),
       replayMorph: (durationSec?: number) => {
+        heroProgressRef.current = null;
+        if (heroScrubEnabledRef.current) setHeroScrubEnabled(false);
         setViewDimension('3d');
         setMorphDurationSec(durationSec);
         setMorphSeq((v) => v + 1);
       },
       setViewDimension: (nextMode: ViewDimensionMode, durationSec?: number) => {
+        heroProgressRef.current = null;
+        if (heroScrubEnabledRef.current) setHeroScrubEnabled(false);
         setMorphDurationSec(durationSec);
         setViewDimension(nextMode);
       },
@@ -270,6 +312,30 @@ export const App: React.FC = () => {
         engine.setCinemaCameraPreset(preset);
       },
       setViewportActive: (active: boolean) => engine.setViewportActive(active),
+      setCameraPose: (opts: DirectorCameraPoseInput | null) => {
+        const normalized = opts === null ? null : normalizeDirectorCameraPose(opts);
+        if (opts !== null && !normalized) return;
+        if (directorCameraSetterRef.current) {
+          pendingDirectorPoseRef.current = undefined;
+          directorCameraSetterRef.current(normalized);
+        } else {
+          pendingDirectorPoseRef.current = normalized;
+        }
+      },
+      getSceneBounds: () => {
+        const curSnap = engine.getSnapshot();
+        return computeSceneBounds(curSnap.compiled, { smartState: curSnap.smartState });
+      },
+      setStudioOptions: (opts: StudioOptionsPatch) => {
+        const normalized = normalizeStudioOptionsPatch(opts);
+        engine.applyStudioOptions(normalized);
+        if (normalized.wallMode !== undefined) setWallMode(normalized.wallMode);
+        if (normalized.showAnnotations !== undefined) setShowAnnotations(normalized.showAnnotations);
+      },
+      triggerCarScript: (scriptId: CarScriptId) => {
+        clearCarSequenceTimer();
+        return engine.executeCarScript(scriptId);
+      },
     };
 
     return () => {
@@ -277,11 +343,12 @@ export const App: React.FC = () => {
       engine.disconnectTransport();
       delete window.__EEVEE_3D__;
     };
-  }, [engine, urlConfig, clearSelectionState]);
+  }, [engine, urlConfig, clearSelectionState, clearCarSequenceTimer]);
 
   useEffect(() => {
     return engine.subscribeHeroProgress((p) => {
       heroProgressRef.current = p;
+      if (!heroScrubEnabledRef.current) setHeroScrubEnabled(true);
       heroWakeRef.current?.();
     });
   }, [engine]);
@@ -378,13 +445,6 @@ export const App: React.FC = () => {
     if (!isReadOnlyShare) engine.dispatchUserIntent(cmd);
   };
 
-  const carSequenceTimerRef = useRef<number | null>(null);
-  const clearCarSequenceTimer = useCallback(() => {
-    if (carSequenceTimerRef.current !== null) {
-      window.clearTimeout(carSequenceTimerRef.current);
-      carSequenceTimerRef.current = null;
-    }
-  }, []);
   useEffect(() => clearCarSequenceTimer, [clearCarSequenceTimer, activePlan.meta.id]);
 
   const handleChangeGarageDoor = (doorId: string, openPercent: number) => {
@@ -636,6 +696,17 @@ export const App: React.FC = () => {
   const handleRegisterHeroWake = useCallback((wakeFn: (() => void) | null) => {
     heroWakeRef.current = wakeFn;
   }, []);
+  const handleRegisterDirectorCamera = useCallback(
+    (setter: ((pose: NormalizedDirectorCameraPose | null) => void) | null) => {
+      directorCameraSetterRef.current = setter;
+      if (setter && pendingDirectorPoseRef.current !== undefined) {
+        const queued = pendingDirectorPoseRef.current;
+        pendingDirectorPoseRef.current = undefined;
+        setter(queued);
+      }
+    },
+    []
+  );
 
   const handleChangeLightingDesignMode = (nextMode: LightingDesignMode) => {
     dispatchIfAllowed({ type: 'lighting_design', mode: nextMode });
@@ -859,9 +930,10 @@ export const App: React.FC = () => {
         morphDurationSec={morphDurationSec}
         autoPlayMorph={urlConfig.autoPlayMorph}
         embedHero={isHeroEmbed}
-        heroProgress={isHeroEmbed ? (snapshot.heroProgress ?? 0) : null}
-        heroProgressRef={isHeroEmbed ? heroProgressRef : undefined}
+        heroProgress={isHeroEmbed && heroScrubEnabled ? (snapshot.heroProgress ?? 0) : null}
+        heroProgressRef={isHeroEmbed && heroScrubEnabled ? heroProgressRef : undefined}
         onRegisterHeroWake={isHeroEmbed ? handleRegisterHeroWake : undefined}
+        onRegisterDirectorCamera={handleRegisterDirectorCamera}
         onHeroWheel={isHeroEmbed ? (deltaY) => engine.notifyHeroWheel(deltaY) : undefined}
         onRegisterExportPng={(fn) => { exportRenderRef.current = fn; }}
         onRegisterCaptureSnapshot={(fn) => { captureSnapshotRef.current = fn; }}
