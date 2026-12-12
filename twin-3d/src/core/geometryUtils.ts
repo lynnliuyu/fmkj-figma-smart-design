@@ -180,42 +180,27 @@ export function addFourLegs(
   ];
 
   for (const [lx, lz] of coords) {
-    if (opts?.round) {
-      group.add(
-        makeCylinderPart({
-          radiusTop: legSizeMm / 2,
-          radiusBottom: legSizeMm * 0.42,
-          height: legHeightMm,
-          radialSegments: 10,
-          x: lx,
-          y: legHeightMm / 2,
-          z: lz,
-          role: opts.role ?? 'metal',
-          materials,
-          subtleEdges: true,
-        })
-      );
-    } else {
-      group.add(
-        makeBoxPart({
-          w: legSizeMm,
-          h: legHeightMm,
-          d: legSizeMm,
-          x: lx,
-          y: legHeightMm / 2,
-          z: lz,
-          role: opts?.role ?? 'woodLight',
-          materials,
-          subtleEdges: true,
-        })
-      );
-    }
+    group.add(
+      makeCylinderPart({
+        radiusTop: legSizeMm / 2,
+        radiusBottom: legSizeMm * 0.42,
+        height: legHeightMm,
+        radialSegments: 10,
+        x: lx,
+        y: legHeightMm / 2,
+        z: lz,
+        role: opts?.role ?? 'metal',
+        materials,
+        subtleEdges: true,
+      })
+    );
   }
 }
 
-/** 释放某个 Three.js Object3D 树下全部几何体 */
+/** 释放某个 Three.js Object3D 树下全部程序化几何体（跳过缓存共享的 GLB 资产子树，防止损坏 glbCache） */
 export function disposeObjectGeometries(root: THREE.Object3D): void {
-  root.traverse((obj) => {
+  const visit = (obj: THREE.Object3D): void => {
+    if (obj.userData?.isGlbAsset === true) return;
     if (
       'geometry' in obj &&
       obj.geometry &&
@@ -223,7 +208,12 @@ export function disposeObjectGeometries(root: THREE.Object3D): void {
     ) {
       (obj.geometry as THREE.BufferGeometry).dispose();
     }
-  });
+    const children = obj.children;
+    for (let i = 0; i < children.length; i++) {
+      visit(children[i]);
+    }
+  };
+  visit(root);
 }
 
 /** 家具模型原生嵌入式灯槽对应的智能灯带分区 */

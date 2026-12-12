@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OPTICAL_PALETTES } from '../assets/poweredFxShaders';
 import { mm } from '../core/geometryUtils';
-import { resolveVehicleInwardNormal2D, type BuiltThreeFloorPlan } from '../core/sceneCompiler';
+import type { BuiltThreeFloorPlan } from '../core/sceneCompiler';
 import type { CompiledFloorPlan } from '../core/types';
 import {
   applyCarCanopyPreconditionGlow,
@@ -190,7 +190,6 @@ interface VehicleFxRig {
   bayIndex: 1 | 2;
   roomId: string;
   carHolder: THREE.Group;
-  inwardDotForwardSign: 1 | -1;
   chargePortStatusLocal: THREE.Vector3;
   headlightConesGroup: THREE.Group;
   headlightGroundMat: THREE.ShaderMaterial;
@@ -405,17 +404,6 @@ export function createCarHomeFxController(
     thermalGroup.visible = false;
     carHolder.add(thermalGroup);
 
-    const [inwardX, inwardZ] = resolveVehicleInwardNormal2D(
-      compiled,
-      carResolved.xMm,
-      carResolved.yMm,
-      carResolved.rotationRad
-    );
-    const inwardDotForwardSign: 1 | -1 =
-      inwardX * Math.sin(carResolved.rotationRad) + inwardZ * Math.cos(carResolved.rotationRad) >= 0
-        ? 1
-        : -1;
-
     const portSideSign = carResolved.spec.params?.chargePortSide === 'right' ? -1 : 1;
     const chargePortStatusLocal = new THREE.Vector3(
       portSideSign * (wM * 0.44),
@@ -428,7 +416,6 @@ export function createCarHomeFxController(
       bayIndex,
       roomId: carResolved.spec.roomId ?? 'garage',
       carHolder,
-      inwardDotForwardSign,
       chargePortStatusLocal,
       headlightConesGroup,
       headlightGroundMat,

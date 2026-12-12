@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DEFAULT_STUDIO_VISUAL_CONFIG } from './assetCatalogConfig';
+import { DEFAULT_STUDIO_VISUAL_CONFIG, glbSpec } from './assetCatalogConfig';
 import { addEdgeLines, mm } from './geometryUtils';
 import type { DimensionsMm, PivotY, PivotZ, WhiteMaterialRole, WhiteModelMaterials } from './types';
 
@@ -931,23 +931,7 @@ export function resetGlbAdapterForTest(): void {
   luxuryDarkSlotCache.clear();
 }
 
-/**
- * 最后 3 件核心智能家电精模（Issue #411，达成全屋 20/20 全精模）：
- * - ac_wall_indoor（67.5 KB，Draco，+Z 朝前，背板贴齐背面 Z = -0.1166）
- * - washer_dryer（37.3 KB，Draco，+Z 朝前，底部 Y = 0）
- * - air_purifier（19.9 KB，Draco，BALMUDA The Pure，底部 Y = 0）
- */
-const glbSpec = (
-  id: string,
-  materialSlot: GlbMaterialSlot | undefined,
-  preserveAspect: boolean,
-  castShadow: boolean,
-  extra?: Partial<GlbAssetMapping>
-): [string, GlbAssetMapping] => [
-  id,
-  { url: `./models/${id}.glb`, ...(materialSlot ? { materialSlot } : {}), preserveAspect, castShadow, ...extra },
-];
-
+/** 最后 3 件核心智能家电精模（Issue #411，达成全屋 20/20 全精模） */
 const FINAL_APPLIANCE_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.fromEntries([
   glbSpec('ac_wall_indoor', 'ceramic', false, false, { doubleSided: true }),
   glbSpec('washer_dryer', 'ceramic', false, true, { doubleSided: true }),

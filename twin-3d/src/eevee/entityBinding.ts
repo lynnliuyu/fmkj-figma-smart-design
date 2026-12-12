@@ -1,11 +1,9 @@
 import type { CompiledFloorPlan } from '../core/types';
 import type { EeveeDeviceCommand } from '../smart/eeveeBridge';
 import type { SmartHomeState } from '../smart/smartHomeTypes';
-import type { EntitySlotDescriptor } from './protocol';
+import type { EntitySlotDescriptor, SmartEntityDomain } from './protocol';
 
-/**
- * 双向设备绑定表：负责在 Eevee 真实设备 ID 与 3D 孪生内部实体 ID 之间无感互译
- */
+/** 双向设备绑定表：负责在 Eevee 真实设备 ID 与 3D 孪生内部实体 ID 之间无感互译 */
 export class EntityBindingRegistry {
   private twinToExternal = new Map<string, string>();
   private externalToTwin = new Map<string, string>();
@@ -32,12 +30,10 @@ export class EntityBindingRegistry {
     this.externalToTwin.clear();
   }
 
-  /** 将入站 ID（可能是 Eevee 外部 ID，也可能已是 twinId）解析为内部 twinEntityId */
   toTwinId(id: string): string {
     return this.externalToTwin.get(id) ?? id;
   }
 
-  /** 将内部 twinEntityId 解析为外部 Eevee ID（未绑定时返回原 twinId） */
   toExternalId(twinId: string): string {
     return this.twinToExternal.get(twinId) ?? twinId;
   }
@@ -50,15 +46,10 @@ export class EntityBindingRegistry {
     return Object.fromEntries(this.twinToExternal.entries());
   }
 
-  /** 转换一条入站指令中的 id：Eevee 外部 ID -> 3D 内部 twinEntityId */
   normalizeInboundCommand(cmd: EeveeDeviceCommand): EeveeDeviceCommand {
-    if ('id' in cmd) {
-      return { ...cmd, id: this.toTwinId(cmd.id) };
-    }
-    return cmd;
+    return 'id' in cmd ? { ...cmd, id: this.toTwinId(cmd.id) } : cmd;
   }
 
-  /** 转换一条出站意图中的 id：3D 内部 twinEntityId -> Eevee 外部 ID */
   toOutboundCommand(cmd: EeveeDeviceCommand): {
     command: EeveeDeviceCommand;
     twinEntityId?: string;
@@ -67,11 +58,7 @@ export class EntityBindingRegistry {
     if ('id' in cmd) {
       const twinEntityId = cmd.id;
       const externalEntityId = this.toExternalId(twinEntityId);
-      return {
-        command: { ...cmd, id: externalEntityId },
-        twinEntityId,
-        externalEntityId,
-      };
+      return { command: { ...cmd, id: externalEntityId }, twinEntityId, externalEntityId };
     }
     return { command: cmd };
   }
@@ -81,232 +68,59 @@ export class EntityBindingRegistry {
 export function discoverEntitySlots(
   compiled: CompiledFloorPlan,
   smartState: SmartHomeState,
-  bindings?: EntityBindingRegistry
+  bindings?: EntityBindingRegistry,
 ): EntitySlotDescriptor[] {
   const roomNameMap = new Map(compiled.spec.rooms.map((r) => [r.id, r.name]));
   const slots: EntitySlotDescriptor[] = [];
 
-  const withBinding = (slot: Omit<EntitySlotDescriptor, 'boundExternalId'>): EntitySlotDescriptor => ({
-    ...slot,
-    boundExternalId: bindings?.getBoundExternalId(slot.twinEntityId),
-  });
+  const push = (
+    twinEntityId: string,
+    domain: SmartEntityDomain,
+    roomId: string,
+    name: string,
+    capabilities: string[],
+    roomName?: string,
+  ): void => {
+    slots.push({
+      twinEntityId,
+      domain,
+      roomId,
+      roomName: roomName ?? roomNameMap.get(roomId) ?? roomId,
+      name,
+      capabilities,
+      boundExternalId: bindings?.getBoundExternalId(twinEntityId),
+    });
+  };
 
-  slots.push(
-    withBinding({
-      twinEntityId: 'baseboard_strip',
-      domain: 'baseboard',
-      roomId: 'all',
-      roomName: '全屋',
-      name: '全屋踢脚线氛围灯带',
-      capabilities: ['on_off', 'brightness'],
-    })
-  );
+  const pushGroup = <T extends { id: string; roomId: string; name: string }>(
+    list: readonly T[],
+    domain: SmartEntityDomain,
+    capabilities: string[] | ((item: T) => string[]),
+  ): void => {
+    for (const item of list) {
+      push(item.id, domain, item.roomId, item.name, typeof capabilities === 'function' ? capabilities(item) : capabilities);
+    }
+  };
 
-  for (const strip of smartState.lightStrips) {
-    slots.push(
-      withBinding({
-        twinEntityId: strip.id,
-        domain: 'light_strip',
-        roomId: strip.roomId,
-        roomName: roomNameMap.get(strip.roomId) ?? strip.roomId,
-        name: strip.name,
-        capabilities: ['on_off', 'brightness', 'color_temp_kelvin'],
-      })
-    );
-  }
-
-  for (const l of smartState.lights) {
-    slots.push(
-      withBinding({
-        twinEntityId: l.id,
-        domain: 'light',
-        roomId: l.roomId,
-        roomName: roomNameMap.get(l.roomId) ?? l.roomId,
-        name: l.name,
-        capabilities: ['on_off', 'brightness', 'color_temp_kelvin'],
-      })
-    );
-  }
-
-  for (const c of smartState.curtains) {
-    slots.push(
-      withBinding({
-        twinEntityId: c.id,
-        domain: 'curtain',
-        roomId: c.roomId,
-        roomName: roomNameMap.get(c.roomId) ?? c.roomId,
-        name: c.name,
-        capabilities: ['position_percent'],
-      })
-    );
-  }
-
-  for (const a of smartState.acs) {
-    slots.push(
-      withBinding({
-        twinEntityId: a.id,
-        domain: 'ac',
-        roomId: a.roomId,
-        roomName: roomNameMap.get(a.roomId) ?? a.roomId,
-        name: a.name,
-        capabilities: ['on_off', 'mode_cool_heat_fan', 'target_temp_c'],
-      })
-    );
-  }
-
-  for (const fh of smartState.floorHeating) {
-    slots.push(
-      withBinding({
-        twinEntityId: fh.id,
-        domain: 'floor_heating',
-        roomId: fh.roomId,
-        roomName: roomNameMap.get(fh.roomId) ?? fh.roomId,
-        name: fh.name,
-        capabilities: ['on_off', 'target_temp_c', 'pipe_xray'],
-      })
-    );
-  }
-
-  for (const t of smartState.tvs) {
-    slots.push(
-      withBinding({
-        twinEntityId: t.id,
-        domain: 'tv',
-        roomId: t.roomId,
-        roomName: roomNameMap.get(t.roomId) ?? t.roomId,
-        name: t.name,
-        capabilities: ['on_off'],
-      })
-    );
-  }
-
-  for (const lk of smartState.security.locks) {
-    slots.push(
-      withBinding({
-        twinEntityId: lk.id,
-        domain: 'lock',
-        roomId: lk.roomId,
-        roomName: roomNameMap.get(lk.roomId) ?? lk.roomId,
-        name: lk.name,
-        capabilities: ['lock_unlock', 'battery_pct'],
-      })
-    );
-  }
-
-  for (const ct of smartState.security.contacts) {
-    slots.push(
-      withBinding({
-        twinEntityId: ct.id,
-        domain: 'contact',
-        roomId: ct.roomId,
-        roomName: roomNameMap.get(ct.roomId) ?? ct.roomId,
-        name: ct.name,
-        capabilities: ['open_closed'],
-      })
-    );
-  }
-
-  for (const cam of smartState.security.cameras) {
-    slots.push(
-      withBinding({
-        twinEntityId: cam.id,
-        domain: 'camera',
-        roomId: cam.roomId,
-        roomName: roomNameMap.get(cam.roomId) ?? cam.roomId,
-        name: cam.name,
-        capabilities: ['privacy_on_off', 'motion_alert', 'fov_overlay'],
-      })
-    );
-  }
-
-  for (const p of smartState.security.presence) {
-    slots.push(
-      withBinding({
-        twinEntityId: p.id,
-        domain: 'presence',
-        roomId: p.roomId,
-        roomName: roomNameMap.get(p.roomId) ?? p.roomId,
-        name: p.name,
-        capabilities: ['occupied'],
-      })
-    );
-  }
-
-  for (const h of smartState.security.hazards) {
-    slots.push(
-      withBinding({
-        twinEntityId: h.id,
-        domain: 'hazard',
-        roomId: h.roomId,
-        roomName: roomNameMap.get(h.roomId) ?? h.roomId,
-        name: h.name,
-        capabilities: [h.kind === 'smoke' ? 'smoke_alert' : 'water_leak_alert'],
-      })
-    );
-  }
-
-  for (const gd of smartState.garageDoors) {
-    slots.push(
-      withBinding({
-        twinEntityId: gd.id,
-        domain: 'garage_door',
-        roomId: gd.roomId,
-        roomName: roomNameMap.get(gd.roomId) ?? gd.roomId,
-        name: gd.name,
-        capabilities: ['open_percent'],
-      })
-    );
-  }
-
-  for (const ev of smartState.evChargers) {
-    slots.push(
-      withBinding({
-        twinEntityId: ev.id,
-        domain: 'ev_charger',
-        roomId: ev.roomId,
-        roomName: roomNameMap.get(ev.roomId) ?? ev.roomId,
-        name: ev.name,
-        capabilities: ['charging_on_off', 'power_kw', 'soc_pct'],
-      })
-    );
-  }
-
-  for (const v of smartState.vehicles) {
-    slots.push(
-      withBinding({
-        twinEntityId: v.id,
-        domain: 'vehicle',
-        roomId: v.roomId,
-        roomName: roomNameMap.get(v.roomId) ?? v.roomId,
-        name: v.name,
-        capabilities: ['arrive', 'depart', 'cabin_precondition'],
-      })
-    );
-  }
-
+  push('baseboard_strip', 'baseboard', 'all', '全屋踢脚线氛围灯带', ['on_off', 'brightness'], '全屋');
+  pushGroup(smartState.lightStrips, 'light_strip', ['on_off', 'brightness', 'color_temp_kelvin']);
+  pushGroup(smartState.lights, 'light', ['on_off', 'brightness', 'color_temp_kelvin']);
+  pushGroup(smartState.curtains, 'curtain', ['position_percent']);
+  pushGroup(smartState.acs, 'ac', ['on_off', 'mode_cool_heat_fan', 'target_temp_c']);
+  pushGroup(smartState.floorHeating, 'floor_heating', ['on_off', 'target_temp_c', 'pipe_xray']);
+  pushGroup(smartState.tvs, 'tv', ['on_off']);
+  pushGroup(smartState.security.locks, 'lock', ['lock_unlock', 'battery_pct']);
+  pushGroup(smartState.security.contacts, 'contact', ['open_closed']);
+  pushGroup(smartState.security.cameras, 'camera', ['privacy_on_off', 'motion_alert', 'fov_overlay']);
+  pushGroup(smartState.security.presence, 'presence', ['occupied']);
+  pushGroup(smartState.security.hazards, 'hazard', (h) => [h.kind === 'smoke' ? 'smoke_alert' : 'water_leak_alert']);
+  pushGroup(smartState.garageDoors, 'garage_door', ['open_percent']);
+  pushGroup(smartState.evChargers, 'ev_charger', ['charging_on_off', 'power_kw', 'soc_pct']);
+  pushGroup(smartState.vehicles, 'vehicle', ['arrive', 'depart', 'cabin_precondition']);
   for (const r of compiled.spec.rooms) {
-    slots.push(
-      withBinding({
-        twinEntityId: `climate_${r.id}`,
-        domain: 'climate_sensor',
-        roomId: r.id,
-        roomName: r.name,
-        name: `${r.name}温湿度传感`,
-        capabilities: ['temp_c', 'humidity_pct', 'pm25'],
-      })
-    );
+    push(`climate_${r.id}`, 'climate_sensor', r.id, `${r.name}温湿度传感`, ['temp_c', 'humidity_pct', 'pm25'], r.name);
   }
-
-  slots.push(
-    withBinding({
-      twinEntityId: 'meter_whole_home',
-      domain: 'power_meter',
-      roomId: 'all',
-      roomName: '全屋',
-      name: '全屋实时电表',
-      capabilities: ['power_w', 'today_kwh', 'hourly_series'],
-    })
-  );
+  push('meter_whole_home', 'power_meter', 'all', '全屋实时电表', ['power_w', 'today_kwh', 'hourly_series'], '全屋');
 
   return slots;
 }

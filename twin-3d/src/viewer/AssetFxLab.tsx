@@ -213,18 +213,17 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     (slotId: string) => {
       const slot = slots.find((s) => s.slotId === slotId);
       if (!slot) return;
-      setLockedHoverSlotId((prev) => {
-        const next = prev === slotId ? null : slotId;
-        for (const [id, rig] of rigsRef.current.entries()) {
-          rig.setHovered(id === next);
-        }
-        showToast(
-          next
-            ? `${slot.asset.nameZh} · 悬停贴合模型底座轻泛光已锁定预览`
-            : `${slot.asset.nameZh} · 悬停预览已关闭（零残留）`
-        );
-        return next;
-      });
+      const next = lockedHoverRef.current === slotId ? null : slotId;
+      lockedHoverRef.current = next;
+      setLockedHoverSlotId(next);
+      for (const [id, rig] of rigsRef.current.entries()) {
+        rig.setHovered(id === next);
+      }
+      showToast(
+        next
+          ? `${slot.asset.nameZh} · 悬停贴合模型底座轻泛光已锁定预览`
+          : `${slot.asset.nameZh} · 悬停预览已关闭（零残留）`
+      );
     },
     [showToast, slots]
   );
@@ -370,9 +369,14 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     const pedestalRimGeo = new THREE.TorusGeometry(0.91, 0.009, 8, 40);
     pedestalRimGeo.rotateX(Math.PI / 2);
     const widePedestalGeo = new THREE.BoxGeometry(2.35, 0.06, 2.35);
-    const wideRimGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.37, 0.012, 2.37));
+    const wideRimSrcGeo = new THREE.BoxGeometry(2.37, 0.012, 2.37);
+    const wideRimGeo = new THREE.EdgesGeometry(wideRimSrcGeo);
+    wideRimSrcGeo.dispose();
     const backWallGeo = new THREE.BoxGeometry(1.52, 1.85, 0.05);
     trackedGeos.push(pedestalGeo, pedestalRimGeo, widePedestalGeo, wideRimGeo, backWallGeo);
+
+    const sharedHitMat = new THREE.MeshBasicMaterial({ visible: false });
+    trackedMats.push(sharedHitMat);
 
     const pedestalMat = new THREE.MeshStandardMaterial({
       color: 0x151b2a,
@@ -474,9 +478,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         Math.max(0.24, hitSize.z / slot.scaleFactor + 0.08)
       );
       trackedGeos.push(hitGeo);
-      const hitMat = new THREE.MeshBasicMaterial({ visible: false });
-      trackedMats.push(hitMat);
-      const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+      const hitMesh = new THREE.Mesh(hitGeo, sharedHitMat);
       hitMesh.position.copy(localCenter);
       hitMesh.userData = { labSlotId: slot.slotId };
       mountGroup.add(hitMesh);
@@ -500,17 +502,18 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     // Raycast Hover & Click
     const raycaster = new THREE.Raycaster();
     const downPos = new THREE.Vector2();
+    const pointerNdc = new THREE.Vector2();
     let dragging = false;
     let hoveredSlotId: string | null = null;
 
     const findSlotId = (clientX: number, clientY: number): string | null => {
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
-      const ndc = new THREE.Vector2(
+      pointerNdc.set(
         ((clientX - rect.left) / rect.width) * 2 - 1,
         -((clientY - rect.top) / rect.height) * 2 + 1
       );
-      raycaster.setFromCamera(ndc, camera);
+      raycaster.setFromCamera(pointerNdc, camera);
       const hits = raycaster.intersectObjects(pickables.filter(item => item.parent?.visible), true);
       for (const h of hits) {
         let cur: THREE.Object3D | null = h.object;
@@ -678,7 +681,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       rafId = requestAnimationFrame(animate);
       // Keep the camera, five-state rigs and loaded models intact between tabs,
       // but suspend all FX work while the product turntable owns the viewport.
-      if (!host.clientWidth) return;
+      if (!host.clientWidth || document.hidden) return;
       const now = performance.now();
       const dt = Math.max(0.001, (now - prevMs) / 1000);
       const elapsed = (now - startMs) / 1000;

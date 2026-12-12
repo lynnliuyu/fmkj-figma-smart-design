@@ -218,12 +218,41 @@ const KEYFRAMES: SolarKeyframe[] = [
   { ...moonlight, hour: 24 },
 ];
 
+const _tmpColor = new THREE.Color();
+const _beamColor = new THREE.Color();
+
 function lerpNum(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-function lerpColorHex(hexA: number, hexB: number, t: number): THREE.Color {
-  return new THREE.Color(hexA).lerp(new THREE.Color(hexB), t);
+function lerpColorHexInto(target: THREE.Color, hexA: number, hexB: number, t: number): THREE.Color {
+  target.setHex(hexA);
+  _tmpColor.setHex(hexB);
+  return target.lerp(_tmpColor, t);
+}
+
+export function createPhysicalSolarLightingScratch(): PhysicalSolarLighting {
+  return {
+    sunDir: new THREE.Vector3(0, 1, 0),
+    elevationDeg: 0,
+    azimuthDeg: 0,
+    isNightLunar: false,
+    keyColor: new THREE.Color(),
+    keyIntensity: 0,
+    hemiSkyColor: new THREE.Color(),
+    hemiGroundColor: new THREE.Color(),
+    hemiIntensity: 0,
+    fillColor: new THREE.Color(),
+    fillIntensity: 0,
+    rimColor: new THREE.Color(),
+    rimIntensity: 0,
+    shadowOpacity: 0,
+    exposure: 1,
+    envIntensity: 0,
+    beamColorHex: 0xffffff,
+    beamIntensity: 0,
+    weatherFactor: 1,
+  };
 }
 
 /**
@@ -235,8 +264,10 @@ function lerpColorHex(hexA: number, hexB: number, t: number): THREE.Color {
  */
 export function computePhysicalSolarLighting(
   solarHour: number,
-  weather: WeatherType
+  weather: WeatherType,
+  out?: PhysicalSolarLighting
 ): PhysicalSolarLighting {
+  const res = out ?? createPhysicalSolarLightingScratch();
   const h = ((solarHour % 24) + 24) % 24;
 
   // 1. 插值关键帧光学参数
@@ -274,24 +305,20 @@ export function computePhysicalSolarLighting(
   const elRad = THREE.MathUtils.degToRad(elevationDeg);
   const cosEl = Math.cos(elRad);
   // 0°=北(-Z), 90°=东(+X), 180°=南(+Z), 270°=西(-X)
-  const sunDir = new THREE.Vector3(
-    Math.sin(azRad) * cosEl,
-    Math.sin(elRad),
-    -Math.cos(azRad) * cosEl
-  ).normalize();
+  res.sunDir.set(Math.sin(azRad) * cosEl, Math.sin(elRad), -Math.cos(azRad) * cosEl).normalize();
 
-  const keyColor = lerpColorHex(kfA.keyHex, kfB.keyHex, t);
-  const hemiSkyColor = lerpColorHex(kfA.hemiSkyHex, kfB.hemiSkyHex, t);
-  const hemiGroundColor = lerpColorHex(kfA.hemiGroundHex, kfB.hemiGroundHex, t);
-  const fillColor = lerpColorHex(kfA.fillHex, kfB.fillHex, t);
-  const rimColor = lerpColorHex(kfA.rimHex, kfB.rimHex, t);
-  const beamColor = lerpColorHex(kfA.beamHex, kfB.beamHex, t);
+  lerpColorHexInto(res.keyColor, kfA.keyHex, kfB.keyHex, t);
+  lerpColorHexInto(res.hemiSkyColor, kfA.hemiSkyHex, kfB.hemiSkyHex, t);
+  lerpColorHexInto(res.hemiGroundColor, kfA.hemiGroundHex, kfB.hemiGroundHex, t);
+  lerpColorHexInto(res.fillColor, kfA.fillHex, kfB.fillHex, t);
+  lerpColorHexInto(res.rimColor, kfA.rimHex, kfB.rimHex, t);
+  lerpColorHexInto(_beamColor, kfA.beamHex, kfB.beamHex, t);
 
   let keyIntensity = lerpNum(kfA.keyIntensity, kfB.keyIntensity, t);
   let hemiIntensity = lerpNum(kfA.hemiIntensity, kfB.hemiIntensity, t);
   let fillIntensity = lerpNum(kfA.fillIntensity, kfB.fillIntensity, t);
-  let rimIntensity = lerpNum(kfA.rimIntensity, kfB.rimIntensity, t);
-  let beamIntensity = lerpNum(kfA.beamIntensity, kfB.beamIntensity, t);
+  const rimIntensity = lerpNum(kfA.rimIntensity, kfB.rimIntensity, t);
+  const beamIntensity = lerpNum(kfA.beamIntensity, kfB.beamIntensity, t);
   let shadowOpacity = lerpNum(kfA.shadowOpacity, kfB.shadowOpacity, t);
   let exposure = lerpNum(kfA.exposure, kfB.exposure, t);
   let envIntensity = lerpNum(kfA.envIntensity, kfB.envIntensity, t);
@@ -304,48 +331,41 @@ export function computePhysicalSolarLighting(
     fillIntensity *= 1.1;
     shadowOpacity *= 0.56;
     weatherFactor = 0.28;
-    keyColor.lerp(new THREE.Color(0xd6d7da), 0.35);
-    hemiSkyColor.lerp(new THREE.Color(0xa6a8ac), 0.3);
+    res.keyColor.lerp(_tmpColor.setHex(0xd6d7da), 0.35);
+    res.hemiSkyColor.lerp(_tmpColor.setHex(0xa6a8ac), 0.3);
   } else if (weather === 'rain') {
     keyIntensity *= 0.32;
     hemiIntensity *= 0.92;
     fillIntensity *= 0.95;
     shadowOpacity *= 0.42;
     exposure *= 0.95;
-    envIntensity *= 1.15; // 湿润反光略增
+    envIntensity *= 1.15;
     weatherFactor = 0.1;
-    keyColor.lerp(new THREE.Color(0x9ea1a6), 0.45);
-    hemiSkyColor.lerp(new THREE.Color(0x63666c), 0.45);
+    res.keyColor.lerp(_tmpColor.setHex(0x9ea1a6), 0.45);
+    res.hemiSkyColor.lerp(_tmpColor.setHex(0x63666c), 0.45);
   } else if (weather === 'snow') {
     keyIntensity *= 0.45;
     hemiIntensity *= 1.24;
     fillIntensity *= 1.2;
     shadowOpacity *= 0.5;
     weatherFactor = 0.18;
-    keyColor.lerp(new THREE.Color(0xeeeff2), 0.42);
-    hemiSkyColor.lerp(new THREE.Color(0xdcdde0), 0.35);
-    hemiGroundColor.lerp(new THREE.Color(0x8e9094), 0.35); // 雪地柔白漫反射补光
+    res.keyColor.lerp(_tmpColor.setHex(0xeeeff2), 0.42);
+    res.hemiSkyColor.lerp(_tmpColor.setHex(0xdcdde0), 0.35);
+    res.hemiGroundColor.lerp(_tmpColor.setHex(0x8e9094), 0.35);
   }
 
-  return {
-    sunDir,
-    elevationDeg,
-    azimuthDeg,
-    isNightLunar,
-    keyColor,
-    keyIntensity,
-    hemiSkyColor,
-    hemiGroundColor,
-    hemiIntensity,
-    fillColor,
-    fillIntensity,
-    rimColor,
-    rimIntensity,
-    shadowOpacity,
-    exposure,
-    envIntensity,
-    beamColorHex: beamColor.getHex(),
-    beamIntensity,
-    weatherFactor,
-  };
+  res.elevationDeg = elevationDeg;
+  res.azimuthDeg = azimuthDeg;
+  res.isNightLunar = isNightLunar;
+  res.keyIntensity = keyIntensity;
+  res.hemiIntensity = hemiIntensity;
+  res.fillIntensity = fillIntensity;
+  res.rimIntensity = rimIntensity;
+  res.shadowOpacity = shadowOpacity;
+  res.exposure = exposure;
+  res.envIntensity = envIntensity;
+  res.beamColorHex = _beamColor.getHex();
+  res.beamIntensity = beamIntensity;
+  res.weatherFactor = weatherFactor;
+  return res;
 }

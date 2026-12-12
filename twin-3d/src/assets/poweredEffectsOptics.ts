@@ -369,8 +369,10 @@ export function buildOpticalFx(id: string, parent: THREE.Group, b: ModelLocalBou
         mesh.material.dispose();
         mesh.removeFromParent();
       }
+      meshes.length = 0;
       pan?.removeFromParent();
       faceMap?.dispose();
+      faceMap = null;
     },
   };
 }

@@ -368,18 +368,6 @@ export class FloorPlanStudioEngine {
     }
   }
 
-  setSyncMode(mode: EngineSyncMode): void {
-    this.syncMode = mode;
-    if (mode !== 'optimistic_confirmed') {
-      this.clearAllPending();
-    }
-    this.notify();
-  }
-
-  setAckTimeoutMs(timeoutMs: number): void {
-    this.ackTimeoutMs = Math.max(200, timeoutMs);
-  }
-
   clearCommandNotice(): void {
     if (this.lastCommandNotice) {
       this.lastCommandNotice = null;
@@ -605,11 +593,6 @@ export class FloorPlanStudioEngine {
       this.pendingCabinPrecondition = null;
       this.dispatchUserIntent(pending.command);
     }
-  }
-
-  /** 取消挂起中的闭门后座舱预温序列 */
-  cancelPendingCarScripts(): void {
-    this.pendingCabinPrecondition = null;
   }
 
   /** 执行「人·车·家」一键导演脚本（cabin 在车库门未物理归零时自动先闭门，待物理开度到达 0% 后经 #430 安全门禁续发预温） */

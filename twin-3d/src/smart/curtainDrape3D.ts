@@ -251,6 +251,16 @@ export interface LuxuryCurtainPalette {
   sheerOpacity: number;
 }
 
+const CURTAIN_PAL_MASTER_NIGHT: LuxuryCurtainPalette = { mainColor: 0x564f47, sheenColor: 0x8d8276, sheerColor: 0xa4aab3, sheerOpacity: 0.34 };
+const CURTAIN_PAL_MASTER_SUNSET: LuxuryCurtainPalette = { mainColor: 0x9b8d7e, sheenColor: 0xcab8a4, sheerColor: 0xf4e8d8, sheerOpacity: 0.42 };
+const CURTAIN_PAL_MASTER_DAY: LuxuryCurtainPalette = { mainColor: 0xcabfaf, sheenColor: 0xe6ddd0, sheerColor: 0xf3f0ea, sheerOpacity: 0.46 };
+const CURTAIN_PAL_BED_NIGHT: LuxuryCurtainPalette = { mainColor: 0x4f5450, sheenColor: 0x808982, sheerColor: 0x9ea7ad, sheerOpacity: 0.33 };
+const CURTAIN_PAL_BED_SUNSET: LuxuryCurtainPalette = { mainColor: 0x8f928a, sheenColor: 0xbfc2b8, sheerColor: 0xefe9df, sheerOpacity: 0.41 };
+const CURTAIN_PAL_BED_DAY: LuxuryCurtainPalette = { mainColor: 0xc2c6bf, sheenColor: 0xe0e4de, sheerColor: 0xf1f2ee, sheerOpacity: 0.45 };
+const CURTAIN_PAL_PUB_NIGHT: LuxuryCurtainPalette = { mainColor: 0x5d574f, sheenColor: 0x958c80, sheerColor: 0xa8aeb7, sheerOpacity: 0.35 };
+const CURTAIN_PAL_PUB_SUNSET: LuxuryCurtainPalette = { mainColor: 0xa59889, sheenColor: 0xd4c3ae, sheerColor: 0xf7ebd9, sheerOpacity: 0.44 };
+const CURTAIN_PAL_PUB_DAY: LuxuryCurtainPalette = { mainColor: 0xd1c8bc, sheenColor: 0xebe4da, sheerColor: 0xf4f2ec, sheerOpacity: 0.48 };
+
 /**
  * 高定低饱和暖灰/燕麦织物色阶（彻底告别惨白塑料感 0xeae7e1，暗夜下温润克制受光）
  */
@@ -258,25 +268,12 @@ export function resolveCurtainFabricPalette(roomType: string, theme: StudioTheme
   const isNight = theme === 'night';
   const isSunset = theme === 'sunset';
   if (roomType === 'master_bedroom') {
-    return isNight
-      ? { mainColor: 0x564f47, sheenColor: 0x8d8276, sheerColor: 0xa4aab3, sheerOpacity: 0.34 }
-      : isSunset
-        ? { mainColor: 0x9b8d7e, sheenColor: 0xcab8a4, sheerColor: 0xf4e8d8, sheerOpacity: 0.42 }
-        : { mainColor: 0xcabfaF, sheenColor: 0xe6ddd0, sheerColor: 0xf3f0ea, sheerOpacity: 0.46 };
+    return isNight ? CURTAIN_PAL_MASTER_NIGHT : isSunset ? CURTAIN_PAL_MASTER_SUNSET : CURTAIN_PAL_MASTER_DAY;
   }
   if (roomType === 'bedroom' || roomType === 'study') {
-    return isNight
-      ? { mainColor: 0x4f5450, sheenColor: 0x808982, sheerColor: 0x9ea7ad, sheerOpacity: 0.33 }
-      : isSunset
-        ? { mainColor: 0x8f928a, sheenColor: 0xbfc2b8, sheerColor: 0xefe9df, sheerOpacity: 0.41 }
-        : { mainColor: 0xc2c6bf, sheenColor: 0xe0e4de, sheerColor: 0xf1f2ee, sheerOpacity: 0.45 };
+    return isNight ? CURTAIN_PAL_BED_NIGHT : isSunset ? CURTAIN_PAL_BED_SUNSET : CURTAIN_PAL_BED_DAY;
   }
-  // 客餐厅等公区：高定暖灰 / 燕麦绒面亚麻
-  return isNight
-    ? { mainColor: 0x5d574f, sheenColor: 0x958c80, sheerColor: 0xa8aeb7, sheerOpacity: 0.35 }
-    : isSunset
-      ? { mainColor: 0xa59889, sheenColor: 0xd4c3ae, sheerColor: 0xf7ebd9, sheerOpacity: 0.44 }
-      : { mainColor: 0xd1c8bc, sheenColor: 0xebe4da, sheerColor: 0xf4f2ec, sheerOpacity: 0.48 };
+  return isNight ? CURTAIN_PAL_PUB_NIGHT : isSunset ? CURTAIN_PAL_PUB_SUNSET : CURTAIN_PAL_PUB_DAY;
 }
 
 export interface CurtainKinematicsResult {
@@ -300,7 +297,8 @@ export function computeSerpentineCurtainKinematics(
   mainAmplitudeM: number,
   sheerAmplitudeM: number,
   elapsedSec = 0,
-  motionVelocity = 0
+  motionVelocity = 0,
+  out?: CurtainKinematicsResult
 ): CurtainKinematicsResult {
   const openFrac = clamp(openFracRaw, 0, 1);
   // 室内侧主帘先拉开
@@ -320,15 +318,17 @@ export function computeSerpentineCurtainKinematics(
   const swayAmp = 0.0012 + activeVel * 0.011;
   const swayRad = Math.sin(elapsedSec * 1.65) * swayAmp;
 
-  return {
-    mainScaleX,
-    mainScaleZ,
-    mainZOffsetM,
-    sheerScaleX,
-    sheerScaleZ,
-    sheerZOffsetM,
-    swayRad,
-  };
+  if (out) {
+    out.mainScaleX = mainScaleX;
+    out.mainScaleZ = mainScaleZ;
+    out.mainZOffsetM = mainZOffsetM;
+    out.sheerScaleX = sheerScaleX;
+    out.sheerScaleZ = sheerScaleZ;
+    out.sheerZOffsetM = sheerZOffsetM;
+    out.swayRad = swayRad;
+    return out;
+  }
+  return { mainScaleX, mainScaleZ, mainZOffsetM, sheerScaleX, sheerScaleZ, sheerZOffsetM, swayRad };
 }
 
 // ============================================================================
@@ -679,6 +679,11 @@ export function createResidentialCurtainSubsystem(
     curtainRigByOpeningId.set(cRig.openingId, cRig);
   }
   const curtainStateByOpeningId = new Map<string, SmartHomeState['curtains'][number]>();
+  const kinScratch: CurtainKinematicsResult = {
+    mainScaleX: 1, mainScaleZ: 1, mainZOffsetM: 0,
+    sheerScaleX: 1, sheerScaleZ: 1, sheerZOffsetM: 0, swayRad: 0,
+  };
+  let lastAppliedTheme: StudioTheme | null = null;
 
   return {
     curtainsGroup,
@@ -702,10 +707,13 @@ export function createResidentialCurtainSubsystem(
       const isNight = theme === 'night';
       const isMist = theme === 'mist';
       const isSunny = theme === 'sunny';
+      const themeChanged = theme !== lastAppliedTheme;
 
-      // 轨道金属质感随昼夜平滑调校（暗夜沉稳哑光深灰香槟 / 日间温润香槟钛银）
-      dualTrackMat.color.setHex(isNight ? 0x4b4641 : isMist ? 0x7a756e : 0x6f685f);
-      motorMat.color.setHex(isNight ? 0x363330 : 0x5c5751);
+      if (themeChanged) {
+        lastAppliedTheme = theme;
+        dualTrackMat.color.setHex(isNight ? 0x4b4641 : isMist ? 0x7a756e : 0x6f685f);
+        motorMat.color.setHex(isNight ? 0x363330 : 0x5c5751);
+      }
 
       curtainStateByOpeningId.clear();
       for (const c of state.curtains) {
@@ -739,7 +747,8 @@ export function createResidentialCurtainSubsystem(
           curtain.mainAmplitudeM,
           curtain.sheerAmplitudeM,
           elapsedSec + i * 0.7,
-          vel
+          vel,
+          kinScratch
         );
         curtain.leftPivot.scale.set(kin.mainScaleX, 1, kin.mainScaleZ);
         curtain.rightPivot.scale.set(kin.mainScaleX, 1, kin.mainScaleZ);
@@ -753,12 +762,14 @@ export function createResidentialCurtainSubsystem(
         curtain.sheerLeftPivot.position.z = curtain.sheerBaseZ + kin.sheerZOffsetM;
         curtain.sheerRightPivot.position.z = curtain.sheerBaseZ + kin.sheerZOffsetM;
 
-        // 2. 分房间与昼夜微绒织物色温同步（零惨白塑料感）
-        const pal = resolveCurtainFabricPalette(curtain.roomType, theme);
-        curtain.drapeMat.color.setHex(pal.mainColor);
-        curtain.drapeMat.sheenColor.setHex(pal.sheenColor);
-        curtain.sheerMat.color.setHex(pal.sheerColor);
-        curtain.sheerMat.opacity = pal.sheerOpacity;
+        // 2. 分房间与昼夜微绒织物色温同步（仅主题切换时更新）
+        if (themeChanged) {
+          const pal = resolveCurtainFabricPalette(curtain.roomType, theme);
+          curtain.drapeMat.color.setHex(pal.mainColor);
+          curtain.drapeMat.sheenColor.setHex(pal.sheenColor);
+          curtain.sheerMat.color.setHex(pal.sheerColor);
+          curtain.sheerMat.opacity = pal.sheerOpacity;
+        }
 
         // 3. 剖切墙体防悬空处理
         const isWallCut = cutWallIds.has(curtain.wallId);
@@ -942,13 +953,17 @@ export function buildShowcaseSerpentineCurtainRig(opts: {
   const sheerR = makeWing('fx_curtain_sheer_r', wingSpanM, sheerTrackZ, -wingSpanM - 0.006, 0, sheerMat, false);
 
   let prevOpenFrac = 0.25;
+  const showcaseKinScratch: CurtainKinematicsResult = {
+    mainScaleX: 1, mainScaleZ: 1, mainZOffsetM: 0,
+    sheerScaleX: 1, sheerScaleZ: 1, sheerZOffsetM: 0, swayRad: 0,
+  };
 
   return {
     group,
     update(openFrac, elapsedSec) {
       const vel = (openFrac - prevOpenFrac) * 8;
       prevOpenFrac = openFrac;
-      const kin = computeSerpentineCurtainKinematics(openFrac, mainAmpM, sheerAmpM, elapsedSec, vel);
+      const kin = computeSerpentineCurtainKinematics(openFrac, mainAmpM, sheerAmpM, elapsedSec, vel, showcaseKinScratch);
 
       mainL.scale.set(kin.mainScaleX, 1, kin.mainScaleZ);
       mainR.scale.set(kin.mainScaleX, 1, kin.mainScaleZ);

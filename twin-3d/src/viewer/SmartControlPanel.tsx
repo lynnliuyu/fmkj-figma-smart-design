@@ -23,8 +23,6 @@ export interface SmartControlPanelProps {
   onChangeAcDesignMode: (mode: AcDesignMode) => void;
   onToggleLightStrip: (stripId: string) => void;
   onChangeLightStrip: (stripId: string, patch: { brightness?: number; kelvin?: number }) => void;
-  onToggleBaseboard?: () => void;
-  onChangeBaseboardBrightness?: (brightness: number) => void;
   onToggleAllLights: (on: boolean) => void;
   onToggleLight: (lightId: string) => void;
   onChangeLight: (lightId: string, patch: { brightness?: number; kelvin?: number }) => void;
@@ -85,10 +83,10 @@ const KELVIN_PRESETS = [
   { kelvin: 5000, label: '日光 5000K', dotClass: 'k-cool' },
 ] as const;
 
-const AC_MODE_META: Record<AcMode, { label: string; toneClass: string; btnClass: string; icon: React.ReactNode }> = {
-  cool: { label: '制冷', toneClass: 'sh-tone-cool', btnClass: 'mode-cool', icon: <Snowflake size={11} strokeWidth={1.9} /> },
-  heat: { label: '制热', toneClass: 'sh-tone-heat', btnClass: 'mode-heat', icon: <Flame size={11} strokeWidth={1.9} /> },
-  fan: { label: '送风', toneClass: 'sh-tone-mint', btnClass: 'mode-fan', icon: <Wind size={11} strokeWidth={1.9} /> },
+const AC_MODE_META: Record<AcMode, { label: string; toneClass: string; icon: React.ReactNode }> = {
+  cool: { label: '制冷', toneClass: 'sh-tone-cool', icon: <Snowflake size={11} strokeWidth={1.9} /> },
+  heat: { label: '制热', toneClass: 'sh-tone-heat', icon: <Flame size={11} strokeWidth={1.9} /> },
+  fan: { label: '送风', toneClass: 'sh-tone-mint', icon: <Wind size={11} strokeWidth={1.9} /> },
 };
 const AC_MODE_ORDER: AcMode[] = ['cool', 'heat', 'fan'];
 
@@ -690,7 +688,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
                                     const meta = AC_MODE_META[mode];
                                     const active = ac.mode === mode;
                                     return (
-                                      <button key={mode} type="button" aria-pressed={active} className={`sh-mode-btn ${active ? `active ${meta.btnClass}` : ''}`} onClick={(e) => { e.stopPropagation(); onChangeAc(ac.id, { mode }); }}>
+                                      <button key={mode} type="button" aria-pressed={active} className={`sh-mode-btn ${active ? 'active' : ''}`} onClick={(e) => { e.stopPropagation(); onChangeAc(ac.id, { mode }); }}>
                                         {meta.icon}<span>{meta.label}</span>
                                       </button>
                                     );

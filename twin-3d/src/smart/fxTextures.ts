@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, smoothstep } from '../core/geometryUtils';
+import { smoothstep } from '../core/geometryUtils';
 
 type AlphaStop = readonly [number, number];
 type ColorStop = readonly [number, string];
@@ -129,26 +129,6 @@ export const createSolarShaftTexture = (): THREE.CanvasTexture | null =>
     [[0, 0], [0.18, 0.86], [0.5, 1], [0.82, 0.86], [1, 0]]
   );
 
-export const createVerticalWispTexture = (): THREE.CanvasTexture | null =>
-  makeDualGradTex(
-    64,
-    128,
-    [[0, 0], [0.24, 0.72], [0.62, 0.86], [1, 0]],
-    [[0, 0], [0.35, 1], [0.65, 1], [1, 0]]
-  );
-
-export const createShowerMistTexture = (): THREE.CanvasTexture | null =>
-  makeCanvasTex(128, 128, (ctx, w, h) => {
-    fillAlphaGrad(ctx, ctx.createLinearGradient(0, 0, 0, h), [[0, 0.85], [0.32, 0.56], [0.75, 0.24], [1, 0]], w, h);
-    ctx.globalCompositeOperation = 'destination-in';
-    const mask = ctx.createLinearGradient(0, 0, w, 0);
-    for (let i = 0; i <= 16; i++) {
-      mask.addColorStop(i / 16, `rgba(255,255,255,${i % 2 === 0 ? 0.52 : 0.96})`);
-    }
-    ctx.fillStyle = mask;
-    ctx.fillRect(0, 0, w, h);
-  });
-
 export const createLinearWashTexture = (): THREE.CanvasTexture | null =>
   makeDualGradTex(
     256,
@@ -216,39 +196,6 @@ export const createWifiVeilFieldTexture = (): THREE.CanvasTexture | null =>
       ),
     { clampEdge: true, srgb: false }
   );
-
-export function createSubFloorPipeTexture(
-  sigma = 0.16,
-  withThermalPulse = false
-): THREE.CanvasTexture | null {
-  return makeCanvasTex(
-    128,
-    64,
-    (ctx, w, h) => {
-      const img = ctx.createImageData(w, h);
-      const data = img.data;
-      for (let y = 0; y < h; y++) {
-        const v = (y + 0.5) / h;
-        const dy = (v - 0.5) / sigma;
-        const crossAlpha = Math.exp(-dy * dy * 1.15);
-        const edgeFade = smoothstep(0, 0.12, v) * smoothstep(0, 0.12, 1 - v);
-        for (let x = 0; x < w; x++) {
-          const u = (x + 0.5) / w;
-          const axial = withThermalPulse
-            ? 0.72 + 0.28 * (0.5 + 0.5 * Math.sin(u * Math.PI * 6))
-            : smoothstep(0, 0.035, u) * smoothstep(0, 0.035, 1 - u);
-          const idx = (y * w + x) * 4;
-          data[idx] = 255;
-          data[idx + 1] = 255;
-          data[idx + 2] = 255;
-          data[idx + 3] = Math.round(clamp(crossAlpha * edgeFade * axial, 0, 1) * 255);
-        }
-      }
-      ctx.putImageData(img, 0, 0);
-    },
-    { repeatS: withThermalPulse, clampEdge: !withThermalPulse }
-  );
-}
 
 export function createTvCinemaTexture(): THREE.CanvasTexture | null {
   return makeCanvasTex(512, 288, (ctx) => {

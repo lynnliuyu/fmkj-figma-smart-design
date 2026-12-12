@@ -537,9 +537,7 @@ export function createArchitecturalPolishController(
   hairlineRimLines.frustumCulled = false;
 
   let currentTheme: StudioTheme = initialTheme;
-  let currentWallMode: WallDisplayMode = 'full';
   let currentContactOpacityFactor = 1;
-  let currentWallScaleY = 1;
 
   const applyThemeAndMorph = () => {
     const style = POLISH_THEME_STYLES[currentTheme];
@@ -570,21 +568,12 @@ export function createArchitecturalPolishController(
       currentTheme = theme;
       applyThemeAndMorph();
     },
-    setWallMode(mode: WallDisplayMode) {
-      if (mode === currentWallMode) return;
-      currentWallMode = mode;
-      applyThemeAndMorph();
+    setWallMode() {
+      // 保留接口兼容：Issue #453 后墙顶轮廓线全模式恒隐
     },
-    setMorphState(wallScaleY: number, contactOpacityFactor: number) {
-      const nextWallY = clamp(wallScaleY, 0, 1);
+    setMorphState(_wallScaleY: number, contactOpacityFactor: number) {
       const nextContactOp = clamp(contactOpacityFactor, 0, 1);
-      if (
-        Math.abs(nextWallY - currentWallScaleY) < 0.002 &&
-        Math.abs(nextContactOp - currentContactOpacityFactor) < 0.002
-      ) {
-        return;
-      }
-      currentWallScaleY = nextWallY;
+      if (Math.abs(nextContactOp - currentContactOpacityFactor) < 0.002) return;
       currentContactOpacityFactor = nextContactOp;
       applyThemeAndMorph();
     },

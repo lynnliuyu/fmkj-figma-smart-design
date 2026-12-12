@@ -72,7 +72,6 @@ export interface CameraFovDynamicBuffers {
   sectorUvAttr: THREE.BufferAttribute;
   coneGeo: THREE.BufferGeometry;
   conePosAttr: THREE.BufferAttribute;
-  clippedRadiiM: Float32Array;
   boundaryXM: Float32Array;
   boundaryZM: Float32Array;
 }
@@ -157,7 +156,6 @@ export function createCameraFovDynamicBuffers(
     sectorUvAttr,
     coneGeo,
     conePosAttr,
-    clippedRadiiM: new Float32Array(segCount + 1),
     boundaryXM: new Float32Array(segCount + 1),
     boundaryZM: new Float32Array(segCount + 1),
   };
@@ -180,7 +178,6 @@ export function updateCameraFovBuffersInPlace(
   const halfFov = (clampedFov * Math.PI) / 360;
   const stepAngle = (2 * halfFov) / segCount;
 
-  const radiiM = buffers.clippedRadiiM;
   const bxArr = buffers.boundaryXM;
   const bzArr = buffers.boundaryZM;
 
@@ -188,7 +185,6 @@ export function updateCameraFovBuffersInPlace(
     const worldA = worldYawRad - halfFov + stepAngle * i;
     const distMm = sampleCameraWallDistanceMm(lut, worldA);
     const distM = Math.min(distMm, rangeMm) * 0.001;
-    radiiM[i] = distM;
     bxArr[i] = Math.sin(worldA) * distM;
     bzArr[i] = Math.cos(worldA) * distM;
   }

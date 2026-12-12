@@ -134,19 +134,15 @@ function prepareGeometryForBatchMerge(
     out.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2, false));
   }
 
-  out.applyMatrix4(relMatrix);
-
-  const transformedPos = out.getAttribute('position');
-  for (let i = 0; i < transformedPos.count; i++) {
-    if (
-      !Number.isFinite(transformedPos.getX(i)) ||
-      !Number.isFinite(transformedPos.getY(i)) ||
-      !Number.isFinite(transformedPos.getZ(i))
-    ) {
+  const mElems = relMatrix.elements;
+  for (let i = 0; i < 16; i++) {
+    if (!Number.isFinite(mElems[i])) {
       out.dispose();
       return null;
     }
   }
+
+  out.applyMatrix4(relMatrix);
 
   if (!out.getAttribute('normal')) {
     out.computeVertexNormals();

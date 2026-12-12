@@ -716,12 +716,13 @@ export function createWhiteModelMaterials(
     side: THREE.FrontSide,
   });
 
-  // 3. 独立软装与工业设计材质体系
-  const rugTex = createWovenRugTexture();
-  const stoneTex = createStoneCounterTexture();
+  // 3. 独立软装与工业设计材质体系（程序化贴图按需懒加载，避免单件展台/110㎡提前生成未用到的 512px 画布）
+  let rugTex: THREE.CanvasTexture | null = null;
+  let rugTexLoaded = false;
+  let stoneTex: THREE.CanvasTexture | null = null;
+  let stoneTexLoaded = false;
   const stoneCounterMat = new THREE.MeshPhysicalMaterial({
     color: p.stoneCounter,
-    ...(stoneTex ? { map: stoneTex } : {}),
     roughness: 0.26,
     metalness: 0.04,
     clearcoat: 0.65,
@@ -767,21 +768,25 @@ export function createWhiteModelMaterials(
     depthWrite: false,
   });
 
-  // 4. 六区实心精装地板（在任何主题与透视墙混合值下恒保持 transparent=false / opacity=1 / depthWrite=true）
-  const floorSets = [
-    createLargeSlabStonePbrTextures(),
-    createLinearMaquettePlankPbrTextures(),
-    createWetStoneTilePbrTextures(),
-    createGarageEpoxyPbrTextures(),
-    createOutdoorDeckPbrTextures(),
-    createOutdoorPorchStonePbrTextures(),
-  ] as const;
-  const floorMat = makeFloorMat(p.floor, floorSets[0], 0.006, 0.48, 0.02);
-  const floorWoodMat = makeFloorMat(p.floorWood, floorSets[1], 0.012, 0.56, 0.01);
-  const floorWetMat = makeFloorMat(p.floorWet, floorSets[2], 0.014, 0.66, 0.02);
-  const floorGarageMat = makeFloorMat(p.floorGarage, floorSets[3], 0.008, 0.83, 0.04);
-  const floorDeckMat = makeFloorMat(p.floorDeck, floorSets[4], 0.016, 0.64, 0.02);
-  const floorPorchMat = makeFloorMat(p.floorPorch, floorSets[5], 0.018, 0.78, 0.03);
+  // 4. 六区实心精装地板（按需在首次 materials.get(role) 时生成对应 512px PBR 贴图，单件展台与无车库/露台户型零冗余显存）
+  const floorSets: Array<FloorPbrTextureSet | null> = [null, null, null, null, null, null];
+  const floorSetLoaded = [false, false, false, false, false, false];
+  const floorMat = makeFloorMat(p.floor, null, 0.006, 0.48, 0.02);
+  const floorWoodMat = makeFloorMat(p.floorWood, null, 0.012, 0.56, 0.01);
+  const floorWetMat = makeFloorMat(p.floorWet, null, 0.014, 0.66, 0.02);
+  const floorGarageMat = makeFloorMat(p.floorGarage, null, 0.008, 0.83, 0.04);
+  const floorDeckMat = makeFloorMat(p.floorDeck, null, 0.016, 0.64, 0.02);
+  const floorPorchMat = makeFloorMat(p.floorPorch, null, 0.018, 0.78, 0.03);
+  const lazyFloorConfigs: Partial<
+    Record<WhiteMaterialRole, { idx: number; mat: THREE.MeshStandardMaterial; bumpScale: number; create: () => FloorPbrTextureSet | null }>
+  > = {
+    floor: { idx: 0, mat: floorMat, bumpScale: 0.006, create: createLargeSlabStonePbrTextures },
+    floorWood: { idx: 1, mat: floorWoodMat, bumpScale: 0.012, create: createLinearMaquettePlankPbrTextures },
+    floorWet: { idx: 2, mat: floorWetMat, bumpScale: 0.014, create: createWetStoneTilePbrTextures },
+    floorGarage: { idx: 3, mat: floorGarageMat, bumpScale: 0.008, create: createGarageEpoxyPbrTextures },
+    floorDeck: { idx: 4, mat: floorDeckMat, bumpScale: 0.016, create: createOutdoorDeckPbrTextures },
+    floorPorch: { idx: 5, mat: floorPorchMat, bumpScale: 0.018, create: createOutdoorPorchStonePbrTextures },
+  };
 
   const map: Record<WhiteMaterialRole, THREE.Material> = {
     wall: wallMat,
@@ -812,7 +817,7 @@ export function createWhiteModelMaterials(
     bedThrowGuest: makeSoft(p.bedThrowGuest, 0.88, 0.93),
     sofaFabric: makeSoft(p.sofaFabric, 0.88, 0.91),
     sofaPillow: makeSoft(p.sofaPillow, 0.86, 0.92),
-    rugFabric: makeSoft(p.rugFabric, 0.95, 0.94, 0, rugTex),
+    rugFabric: makeSoft(p.rugFabric, 0.95, 0.94, 0),
     stoneCounter: stoneCounterMat,
     woodWalnut: makeStd(p.woodWalnut, 0.58, 0.02),
     cabinet: cabinetMat,
@@ -929,8 +934,42 @@ export function createWhiteModelMaterials(
   applyTranslucentState();
   applyMepState();
 
+  const ensureRoleTextures = (role: WhiteMaterialRole) => {
+    const floorCfg = lazyFloorConfigs[role];
+    if (floorCfg && !floorSetLoaded[floorCfg.idx]) {
+      floorSetLoaded[floorCfg.idx] = true;
+      const set = floorCfg.create();
+      floorSets[floorCfg.idx] = set;
+      if (set) {
+        floorCfg.mat.map = set.map;
+        floorCfg.mat.roughnessMap = set.roughnessMap;
+        floorCfg.mat.bumpMap = set.bumpMap;
+        floorCfg.mat.bumpScale = floorCfg.bumpScale;
+        floorCfg.mat.needsUpdate = true;
+      }
+    } else if (role === 'rugFabric' && !rugTexLoaded) {
+      rugTexLoaded = true;
+      rugTex = createWovenRugTexture();
+      if (rugTex) {
+        const rugMat = map.rugFabric as THREE.MeshStandardMaterial;
+        rugMat.map = rugTex;
+        rugMat.needsUpdate = true;
+      }
+    } else if (role === 'stoneCounter' && !stoneTexLoaded) {
+      stoneTexLoaded = true;
+      stoneTex = createStoneCounterTexture();
+      if (stoneTex) {
+        stoneCounterMat.map = stoneTex;
+        stoneCounterMat.needsUpdate = true;
+      }
+    }
+  };
+
   return {
-    get: (role) => map[role],
+    get: (role) => {
+      ensureRoleTextures(role);
+      return map[role];
+    },
     edgeLine,
     edgeLineSubtle,
     mepEdgeLine,
