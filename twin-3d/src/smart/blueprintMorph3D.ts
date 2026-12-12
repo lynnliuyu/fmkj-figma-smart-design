@@ -3,7 +3,7 @@ import { clamp, mm, smoothstep } from '../core/geometryUtils';
 import { getOpeningDimensions, getWallGeometry } from '../core/placementSolver';
 import { classifyAssetMaterialGroup, type BuiltThreeFloorPlan } from '../core/sceneCompiler';
 import type { CompiledFloorPlan, ResolvedItem, StudioTheme } from '../core/types';
-import { createLaserScanlineController, type LaserScanlineState } from './laserScanline3D';
+import { createLaserScanlineController, wallRise, type LaserScanlineState } from './laserScanline3D';
 
 export type ViewDimensionMode = '2d' | '3d';
 
@@ -1309,12 +1309,17 @@ export function createBlueprintMorphController(
         sheetMat.opacity = fadeAlpha;
       }
 
-      const wallGrow = easeInOutCubic(clamp((p - 0.06) / 0.5, 0, 1));
+      const wallPhase = 0.16 + (p - 0.04) * 0.44;
+      const wallGrow = smoothstep(0.17, 0.378, wallPhase);
       const floorGrow = easeOutCubic(clamp((p - 0.44) / 0.2, 0, 1));
       if (built) {
         if (arch?.floorGroup) arch.floorGroup.scale.set(1, Math.max(0.001, floorGrow), 1);
         const wallScaleY = Math.max(0.001, wallGrow);
-        setAllWallsScaleY(built, wallScaleY);
+        for (const wall of built.architecture.wallHandles) {
+          const meta = wallWaveById.get(wall.wallId);
+          const height = Math.max(0.001, meta ? wallRise(wallPhase, meta.isExterior, meta.wave) : wallGrow);
+          wall.fullGroup.scale.y = wall.cutGroup.scale.y = height;
+        }
 
         const inkEnv = smoothstep(0.04, 0.16, p) * (1 - smoothstep(0.58, 0.8, p));
         inkLines.visible = inkEnv > 0.01;
@@ -1339,7 +1344,7 @@ export function createBlueprintMorphController(
         }
       }
 
-      laserScanline.update(clamp(0.16 + p * 0.78, 0, 1), theme, elapsedSec);
+      laserScanline.update(wallPhase + 0.37 * smoothstep(0.48, 1, p), theme, elapsedSec);
       built?.architecturalPolish.setMorphState(wallGrow, smoothstep(0.32, 0.72, p));
 
       const revealT = clamp((p - 0.14) / 0.54, 0, 1);
@@ -1501,7 +1506,7 @@ export function createBlueprintMorphController(
 
       for (const wh of built.architecture.wallHandles) {
         const meta = wallWaveById.get(wh.wallId) ?? { isExterior: false, wave: 0.5 };
-        const wGrow = easeInOutQuart(clamp((p - ((meta.isExterior ? 0.18 : 0.25) + meta.wave * 0.05)) / 0.06, 0, 1));
+        const wGrow = wallRise(p, meta.isExterior, meta.wave);
         if (wGrow > maxWallGrow) maxWallGrow = wGrow;
         const wScaleY = Math.max(0.001, wGrow);
         wh.fullGroup.scale.set(1, wScaleY, 1);

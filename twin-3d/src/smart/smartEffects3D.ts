@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mountRoomAirflow, unitOutlet } from '../assets/poweredEffectsClimateFx';
 import { createFloorHeatingFxSubsystem } from '../assets/poweredEffectsFloorHeating';
 import { createModelSpecialsFxSubsystem } from '../assets/poweredEffectsModelSpecials';
+import { createRoomCameraFanMaterial } from '../assets/poweredEffectsOptics';
 import { createWifiCoverageFxSubsystem } from '../assets/poweredEffectsWifiCoverage';
 import { clamp, mm, smoothstep } from '../core/geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from '../core/meshMerge';
@@ -12,6 +13,7 @@ import {
   type WallGeometryInfo,
 } from '../core/placementSolver';
 import { isSwimmingPoolRoom } from '../core/poolWaterBuilder';
+import { computeVisualProfile } from '../core/wallBuilder';
 import { groupLightStripItems } from '../eevee/polylineStripCompiler';
 import type {
   CompiledFloorPlan,
@@ -32,17 +34,19 @@ import {
   buildCameraWallDistanceLut,
   createCameraFovDynamicBuffers,
   updateCameraFovBuffersInPlace,
+  updateCameraOptics,
+  type CameraOptics,
   type CameraFovDynamicBuffers,
   type PreparedWallBoxes,
 } from './cameraFovBuffer';
 import {
   createBaseboardWashTexture,
-  createCameraFovGradientTexture,
+  createCoveBloomTexture,
+  softenBeamSilhouette,
   createDownlightBeamTexture,
   createHazardColumnTexture,
   createLinearWashTexture,
   createMoonlightTexture,
-  createOpticalSweepBeamTexture,
   createRadialGlowTexture,
   createSolarPatchTexture,
   createSolarShaftTexture,
@@ -54,6 +58,7 @@ import {
   buildRoomPolygonIndex,
   clampLinearFixtureToRoomContour,
   clipWallSpanToRoomContour,
+  fitCoveInset,
   isPointInPolygon2D,
   resolveWallSideRoomClips,
 } from './roomContourClamp';
@@ -397,15 +402,11 @@ interface RoomLightRig {
 type CurtainRig = ResidentialCurtainRig;
 type AcRig = ReturnType<typeof mountRoomAirflow>;
 interface BaseboardSegment { wallId: string; stripTopMm: number; stripMesh: THREE.Mesh; washMesh: THREE.Mesh | null; }
-interface SecurityCameraRig {
+interface SecurityCameraRig extends CameraOptics {
   id: string; itemId?: string; group: THREE.Group; panGroup: THREE.Group;
-  podMat: THREE.MeshBasicMaterial; podRingMesh: THREE.Mesh;
-  sectorMesh: THREE.Mesh; sectorMat: THREE.MeshBasicMaterial;
-  coneLines: THREE.LineSegments; coneLineMat: THREE.LineBasicMaterial;
-  sweepPivot: THREE.Group; sweepBeamMesh: THREE.Mesh; sweepMat: THREE.MeshBasicMaterial;
   fovBuffers: CameraFovDynamicBuffers; wallDistanceLut: Float32Array; lutKey: string;
-  clippedRadiiM: Float32Array; sweepBaseRangeM: number; fovDeg: number; rangeMm: number;
-  sectorY: number; podY: number; lastUpdatedYawRad: number; currentPower: number; currentColor: THREE.Color;
+  fovDeg: number; rangeMm: number;
+  sectorY: number; podY: number; lastUpdatedYawRad: number; currentPower: number;
 }
 interface SecurityLockRig {
   id: string; wallId: string; group: THREE.Group; ringMesh: THREE.Mesh; ringMat: THREE.MeshBasicMaterial;
@@ -646,10 +647,9 @@ export function createSmartEffectsController(
   const solarShaftTex = trackTex(createSolarShaftTexture());
   const verticalWispTex = trackTex(createVerticalWispTexture());
   const linearWashTex = trackTex(createLinearWashTexture());
+  const coveBloomTex = trackTex(createCoveBloomTexture());
   const downlightBeamTex = trackTex(createDownlightBeamTexture());
   const floorPipeCoreTex = trackTex(createSubFloorPipeTexture(0.18, true));
-  const cameraFovGradTex = trackTex(createCameraFovGradientTexture());
-  const opticalSweepBeamTex = trackTex(createOpticalSweepBeamTexture());
 
   // =========================================================================
   // 4. 全屋踢脚线暖琥珀色 LED 灯带（自动避让门洞，支持抬高地台）
@@ -1213,9 +1213,7 @@ export function createSmartEffectsController(
   const camPodLensGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.046, 0.095, 10));
   camPodLensGeo.rotateX(Math.PI / 2);
   const camPodAccentRingGeo = trackGeo(new THREE.TorusGeometry(0.039, 0.0065, 5, 14));
-  const camPodLedGeo = trackGeo(new THREE.SphereGeometry(0.036, 8, 6));
-  const camPodRingGeo = trackGeo(new THREE.RingGeometry(0.11, 0.165, 16));
-  camPodRingGeo.rotateX(-Math.PI / 2);
+  const camPodLedGeo = trackGeo(new THREE.SphereGeometry(0.012, 8, 6));
   // 旗舰安防摄像头独立三色材质：珠光陶瓷白机身 + 黑曜光学镜头 + 阳极玫瑰铜金镜头环（轻量 MeshStandardMaterial）
   const camPodBodyMat = fxStdMat(0xf1eee9, 0.24, 0.08);
   const camPodLensMat = fxStdMat(0x1b1d22, 0.14, 0.42);
@@ -1306,7 +1304,7 @@ export function createSmartEffectsController(
   const ensureCameraRig = (cam: SecurityCameraState, initialPower: number): SecurityCameraRig => {
     const existing = cameraRigs.get(cam.id);
     const floorY = mm(roomMap.get(cam.roomId)?.floorElevationMm ?? 0);
-    const sectorY = floorY + 0.045;
+    const sectorY = floorY + 0.012;
     const podY = cam.itemId ? 2.25 : 2.05;
 
     if (existing) {
@@ -1319,7 +1317,7 @@ export function createSmartEffectsController(
         existing.sectorMesh.position.y = sectorY;
         if (rangeGrew) {
           const maxRangeM = Math.max(0.8, mm(cam.rangeMm));
-          existing.fovBuffers.sectorGeo.boundingSphere?.set(new THREE.Vector3(0, 0, 0), maxRangeM + 0.5);
+          existing.fovBuffers.sectorGeo.boundingSphere?.set(new THREE.Vector3(), Math.max(maxRangeM, podY) + 0.5);
           existing.fovBuffers.coneGeo.boundingSphere?.set(new THREE.Vector3(0, existing.podY * 0.5, 0), Math.hypot(maxRangeM, existing.podY) + 0.5);
         }
         existing.lastUpdatedYawRad = Number.NaN;
@@ -1340,7 +1338,6 @@ export function createSmartEffectsController(
     fxMesh(panGroup, camHitGeo, invisibleHitMat, 0, [0, podY, 0.01], { untrackGeo: true, layer: 2 });
     const podMat = fxBasicMat(0xe2e5ea, 0.72, { side: THREE.DoubleSide });
     fxMesh(panGroup, camPodLedGeo, podMat, 8, [0, podY, 0.072], { untrackGeo: true });
-    const podRingMesh = fxMesh(panGroup, camPodRingGeo, podMat, 8, [0, podY + 0.02, 0], { untrackGeo: true, visible: false, skipRaycast: true });
 
     const lutKey = `${cam.positionMm[0]}:${cam.positionMm[1]}:${cam.rangeMm}`;
     const wallDistanceLut = buildCameraWallDistanceLut({
@@ -1349,34 +1346,21 @@ export function createSmartEffectsController(
     const fovBuffers = createCameraFovDynamicBuffers(cam.rangeMm, podY);
     const initialYawRad = THREE.MathUtils.degToRad(cam.facingDeg);
     updateCameraFovBuffersInPlace(fovBuffers, wallDistanceLut, initialYawRad, cam.fovDeg, cam.rangeMm, podY, sectorY);
-    const sectorMat = fxBasicMat(0x059669, 0, { map: cameraFovGradTex, side: THREE.DoubleSide, poly: -4 });
+    const sectorMat = trackMat(createRoomCameraFanMaterial());
     const sectorMesh = fxMesh(g, fovBuffers.sectorGeo, sectorMat, 8, [0, sectorY, 0], { visible: false, skipRaycast: true });
 
-    const coneLineMat = trackMat(new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0, depthWrite: false }));
-    const coneLines = new THREE.LineSegments(trackGeo(fovBuffers.coneGeo), coneLineMat);
-    coneLines.renderOrder = 9;
-    coneLines.visible = false;
-    coneLines.raycast = noRaycast;
-    g.add(coneLines);
-
-    const rangeM = Math.max(1.2, mm(cam.rangeMm) * 0.84);
-    const sweepPivot = new THREE.Group();
-    sweepPivot.position.set(0, sectorY + 0.014, 0);
-    sweepPivot.visible = false;
-    const sweepBeamGeo = new THREE.PlaneGeometry(0.052, rangeM);
-    sweepBeamGeo.rotateX(-Math.PI / 2);
-    sweepBeamGeo.translate(0, 0, rangeM * 0.5);
-    const sweepMat = fxBasicMat(0x10b981, 0, { map: opticalSweepBeamTex, side: THREE.DoubleSide, poly: -5 });
-    const sweepBeamMesh = fxMesh(sweepPivot, sweepBeamGeo, sweepMat, 9, undefined, { skipRaycast: true });
-    panGroup.add(sweepPivot);
+    const arcMat = trackMat(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false }));
+    const arc = new THREE.LineSegments(trackGeo(fovBuffers.coneGeo), arcMat);
+    arc.renderOrder = 9;
+    arc.visible = false;
+    arc.raycast = noRaycast;
+    g.add(arc);
 
     securityGroup.add(g);
     const rig: SecurityCameraRig = {
-      id: cam.id, itemId: cam.itemId, group: g, panGroup, podMat, podRingMesh,
-      sectorMesh, sectorMat, coneLines, coneLineMat, sweepPivot, sweepBeamMesh, sweepMat,
-      fovBuffers, wallDistanceLut, lutKey, clippedRadiiM: fovBuffers.clippedRadiiM,
-      sweepBaseRangeM: rangeM, fovDeg: cam.fovDeg, rangeMm: cam.rangeMm, sectorY, podY,
-      lastUpdatedYawRad: initialYawRad, currentPower: initialPower, currentColor: new THREE.Color(0x059669),
+      id: cam.id, itemId: cam.itemId, group: g, panGroup, podMat, sectorMesh, sectorMat, arc, arcMat,
+      fovBuffers, wallDistanceLut, lutKey, fovDeg: cam.fovDeg, rangeMm: cam.rangeMm, sectorY, podY,
+      lastUpdatedYawRad: initialYawRad, currentPower: initialPower,
     };
     cameraRigs.set(cam.id, rig);
     return rig;
@@ -1671,7 +1655,7 @@ export function createSmartEffectsController(
     archStripsGroup.add(grp);
     const initHex = kelvinToHex(defaultKelvin);
     const diffuserMat = fxStdMat(0xfcf9f2, 0.24, 0.04, { emissive: new THREE.Color(initHex), emissiveIntensity: 0 });
-    const bloomMat = floorPipeCoreTex ? fxBasicMat(initHex, 0, { map: floorPipeCoreTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }) : null;
+    const bloomMat = coveBloomTex ? fxBasicMat(initHex, 0, { map: coveBloomTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }) : null;
     const washMat = linearWashTex ? fxBasicMat(initHex, 0, { map: linearWashTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, poly: -2 }) : null;
     const rig: ArchLightStripRig = {
       id, zone, group: grp, diffuserMat, bloomMat, washMat, segments: [], accentLights: [],
@@ -1737,7 +1721,7 @@ export function createSmartEffectsController(
       const bloomGeo = trackGeo(new THREE.PlaneGeometry(bloomLen, opts?.bloomWidthM ?? (opts?.embeddedGeometry ? 0.095 : 0.115)));
       const bz = opts?.embeddedGeometry ? 0.004 : 0.013;
       fxMesh(segHolder, bloomGeo, rig.bloomMat, 3, [0, 0, bz], { rotZ: isVert ? Math.PI / 2 : 0, skipRaycast: true, untrackGeo: true });
-      if (!isVert) fxMesh(segHolder, bloomGeo, rig.bloomMat, 3, [0, 0, bz], { rotX: Math.PI / 2, skipRaycast: true, untrackGeo: true });
+      if (!isVert && !opts?.exactLength) fxMesh(segHolder, bloomGeo, rig.bloomMat, 3, [0, 0, bz], { rotX: Math.PI / 2, skipRaycast: true, untrackGeo: true });
     }
     if (!opts?.skipHitBox) {
       const hitPad = opts?.hitPadM ?? 0.11;
@@ -1823,10 +1807,14 @@ export function createSmartEffectsController(
         }
       );
 
-      for (const { room, normal, spans: roomSpans } of clippedRooms) {
+      for (const clip of clippedRooms) {
+        const { room, normal, spans: roomSpans } = clip;
         const isPrimary = covePrimaryRoomTypes.has(room.type);
         const ceilMm = getRoomCeilingHeightMm(room, compiled);
-        const coveYmm = ceilMm - 150;
+        const coveYmm = Math.min(ceilMm - 150, (wall.height ?? Math.min(geo.height, 2680)) - 90);
+        const { visualThickMm, zCenterMm } = computeVisualProfile(geo);
+        const side = normal[0] * geo.normalRight[0] + normal[1] * geo.normalRight[1];
+        const channelOffset = fitCoveInset(geo, clip, visualThickMm / 2 + zCenterMm * side + 4, insetOutMm, blockingWallSegments);
 
         for (const [rs0, rs1] of roomSpans) {
           // 检查该墙同房间是否挂载了中央空调嵌入式线性风口，若重叠则自动拆分灯槽：
@@ -1863,17 +1851,20 @@ export function createSmartEffectsController(
             const subMidS = (sub.a + sub.b) / 2;
             const subMidX = wall.start[0] + geo.tx * subMidS;
             const subMidY = wall.start[1] + geo.ty * subMidS;
-            const cx = subMidX + normal[0] * insetOutMm;
-            const cz = subMidY + normal[1] * insetOutMm;
+            const cx = subMidX + normal[0] * channelOffset;
+            const cz = subMidY + normal[1] * channelOffset;
 
             const segGroup = new THREE.Group();
             segGroup.position.set(mm(cx), mm(coveYmm), mm(cz));
             segGroup.rotation.y = facingToRotationY(normal[0], normal[1]);
 
+            fxMesh(segGroup, new THREE.BoxGeometry(mm(subLen), 0.009, 0.006), archChannelMat, 0, [0, 0.012, 0.001]);
             addLinearBar(segGroup, coveRig, mm(subLen), [0, 0, 0], {
               washDir: 'down',
-              washDepthM: 0.68,
-              bloomWidthM: 0.135,
+              washDepthM: 1.06,
+              bloomWidthM: 0.24,
+              embeddedGeometry: true,
+              exactLength: true,
               hitPadM: 0.14,
             });
             // 主要空间长灯槽附带真实局部漫反射补光（仅在灯槽段可见且开启时照亮墙面）
@@ -1913,15 +1904,11 @@ export function createSmartEffectsController(
       const rig = ensureArchStripRig('strip_tv_backdrop', 'tv_backdrop', 3000);
       const segGroup = makeItemStripSeg(item);
       const centerY = (bottomY + topY) / 2;
-      const sideX = wM * 0.5 + 0.028;
-      addLinearBar(segGroup, rig, hM * 1.08, [-sideX, centerY, backZ + 0.012], { vertical: true, bloomWidthM: 0.13, hitPadM: 0.1 });
-      addLinearBar(segGroup, rig, hM * 1.08, [sideX, centerY, backZ + 0.012], { vertical: true, bloomWidthM: 0.13, hitPadM: 0.1 });
-      addLinearBar(segGroup, rig, wM * 1.06, [0, topY + 0.022, backZ + 0.012], { washDir: 'up', washDepthM: 0.52, bloomWidthM: 0.135, hitPadM: 0.1 });
-      addLinearBar(segGroup, rig, wM * 1.06, [0, bottomY - 0.022, backZ + 0.012], { washDir: 'down', washDepthM: 0.48, bloomWidthM: 0.135, hitPadM: 0.1 });
-      addStripAccentLight(segGroup, rig, [0, centerY, backZ + 0.24], 3.1, 3.6, 1.75);
+      fxMesh(segGroup, new THREE.BoxGeometry(wM + 0.16, hM + 0.16, 0.012), invisibleHitMat, 0, [0, centerY, backZ]);
+      addStripAccentLight(segGroup, rig, [0, centerY, backZ + 0.32], 2.25, 3.6, 1.75);
       if (radialGlowTex && rig.washMat) {
         const haloMat = fxBasicMat(rig.currentColor.getHex(), 0, { map: radialGlowTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-        const haloMesh = fxMesh(segGroup, new THREE.PlaneGeometry(wM * 1.78, hM * 1.95), haloMat, 2, [0, centerY, backZ + 0.008], { skipRaycast: true });
+        const haloMesh = fxMesh(segGroup, new THREE.PlaneGeometry(wM * 2.05, hM * 2.34), haloMat, 2, [0, centerY, backZ + 0.008], { skipRaycast: true });
         haloMesh.userData.__tvHaloMat = haloMat;
       }
       registerStripSeg(rig, segGroup, { wallId: hostWallId, elevMm: item.elevationMm }, false);
@@ -2131,7 +2118,7 @@ export function createSmartEffectsController(
 
     const lensMat = fxStdMat(0xf7f2e8, 0.32, 0.04, { emissive: new THREE.Color(0xffdfa8), emissiveIntensity: 0, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
     const slotMat = fxStdMat(0xe6e0d4, 0.42, 0.05, { emissive: new THREE.Color(0xffdfa8), emissiveIntensity: 0, transparent: true, opacity: 0.12, depthWrite: false });
-    const beamMat = downlightBeamTex ? fxBasicMat(0xffdfa8, 0, { map: downlightBeamTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }) : null;
+    const beamMat = downlightBeamTex ? softenBeamSilhouette(fxBasicMat(0xffdfa8, 0, { map: downlightBeamTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })) : null;
     const spotPoolMat = radialGlowTex ? fxBasicMat(0xffdfa8, 0, { map: radialGlowTex, blending: THREE.AdditiveBlending, poly: -4 }) : null;
     const beamMeshes: THREE.Mesh[] = [];
     const poolMeshes: THREE.Mesh[] = [];
@@ -2774,7 +2761,7 @@ export function createSmartEffectsController(
       if (rig.pointLight) {
         rig.pointLight.intensity = rig.currentIntensity > 0.01 ? rig.currentIntensity : 0;
         rig.pointLight.color.copy(rig.currentColor);
-        rig.pointLight.visible = heroMode ? true : rig.currentIntensity > 0.01;
+        rig.pointLight.visible = heroMode || targetFactor > 0 || rig.currentIntensity > 0.01;
       }
 
       if (rig.floorPoolMesh && rig.floorPoolMat) {
@@ -2794,7 +2781,7 @@ export function createSmartEffectsController(
     if (activeShadowBudget.maxShadowLights > 0 && isDark) {
       shadowCandidates.length = 0;
       for (const rig of roomLightRigs) {
-        if (rig.pointLight && rig.pointLight.visible && rig.currentIntensity > 0.05) {
+        if (rig.pointLight && rig.pointLight.visible && (rig.targetFactor > 0 || rig.currentIntensity > 0.05)) {
           shadowCandidates.push(rig);
         }
       }
@@ -2968,75 +2955,7 @@ export function createSmartEffectsController(
         rig.lastUpdatedYawRad = worldYawRad;
       }
 
-      const isCamAlert = hasSecurityAlert || cam.motionDetected;
-      const isLightBg = isSunny || isMist;
-
-      if (rig.currentPower < 0.01) {
-        rig.sectorMesh.visible = false;
-        rig.coneLines.visible = false;
-        rig.sweepPivot.visible = false;
-        rig.podRingMesh.visible = false;
-        if (isCamAlert) {
-          const flash = 0.5 + 0.5 * Math.sin(safeElapsed * 9.0);
-          rig.podMat.color.setHex(0xef4444);
-          rig.podMat.opacity = 0.65 + 0.35 * flash;
-        } else {
-          rig.podMat.color.setHex(0x64748b);
-          rig.podMat.opacity = isNight ? 0.55 : 0.35;
-        }
-      } else {
-        rig.sectorMesh.visible = true;
-        rig.coneLines.visible = true;
-        rig.sweepPivot.visible = true;
-        rig.podRingMesh.visible = true;
-
-        const fovRad = THREE.MathUtils.degToRad(Math.max(24, Math.min(130, cam.fovDeg)));
-        const halfSweepRad = THREE.MathUtils.degToRad(Math.max(12, cam.fovDeg * 0.42));
-        const sweepYaw = Math.sin(safeElapsed * 2.15 + idx * 1.1) * halfSweepRad;
-        rig.sweepPivot.rotation.y = sweepYaw;
-        if (rig.clippedRadiiM.length >= 2) {
-          const frac = clamp(0.5 + sweepYaw / Math.max(0.1, fovRad), 0, 1);
-          const rIdx = Math.min(
-            rig.clippedRadiiM.length - 1,
-            Math.max(0, Math.round(frac * (rig.clippedRadiiM.length - 1)))
-          );
-          const clippedLen = Math.max(0.25, rig.clippedRadiiM[rIdx] - 0.08);
-          rig.sweepBeamMesh.scale.z = clamp(clippedLen / Math.max(0.4, rig.sweepBaseRangeM), 0.08, 1.0);
-        }
-
-        if (isCamAlert) {
-          const flash = 0.5 + 0.5 * Math.sin(safeElapsed * 9.0);
-          tmpColorA.setHex(0xef4444);
-          rig.currentColor.lerp(tmpColorA, lerpFast);
-          rig.sectorMat.opacity = rig.currentPower * (0.24 + 0.22 * flash);
-          rig.coneLineMat.opacity = rig.currentPower * (0.62 + 0.24 * flash);
-          rig.sweepMat.opacity = rig.currentPower * (0.65 + 0.22 * flash);
-          rig.podMat.opacity = 0.78 + 0.22 * flash;
-        } else {
-          const scanPulse = 0.9 + 0.1 * Math.sin(safeElapsed * 2.8 + idx);
-          const breatheRing = 0.5 + 0.5 * Math.sin(safeElapsed * 3.2 + idx * 0.9);
-          // 建筑光学渐隐翡翠视锥（镜头近端清透凝聚 -> 远端平滑归零，永不死板平涂）
-          tmpColorA.setHex(isLightBg ? 0x059669 : 0x34d399);
-          rig.currentColor.lerp(tmpColorA, lerpFast);
-          rig.sectorMat.opacity =
-            rig.currentPower * (isLightBg ? 0.25 : 0.28) * scanPulse;
-          rig.coneLineMat.opacity =
-            rig.currentPower * (isLightBg ? 0.48 : 0.56);
-          rig.sweepMat.opacity =
-            rig.currentPower * (isLightBg ? 0.58 : 0.68) * scanPulse;
-          rig.podMat.opacity = 0.78 + 0.18 * breatheRing;
-          rig.podRingMesh.scale.setScalar(1.0 + 0.24 * breatheRing);
-        }
-
-        rig.sectorMat.color.copy(rig.currentColor);
-        rig.coneLineMat.color.setHex(
-          isCamAlert ? 0xef4444 : isLightBg ? 0x10b981 : 0x6ee7b7
-        );
-        rig.sweepMat.color.setHex(
-          isCamAlert ? 0xf87171 : isLightBg ? 0x059669 : 0x6ee7b7
-        );
-        rig.podMat.color.copy(rig.coneLineMat.color);
-      }
+      updateCameraOptics(rig, cam.on ? rig.currentPower : 0, hasSecurityAlert || cam.motionDetected, isSunny || isMist, safeElapsed + idx);
     }
     for (const [id, rig] of cameraRigs.entries()) {
       if (!seenCamIds.has(id)) rig.group.visible = false;
@@ -3413,7 +3332,7 @@ export function createSmartEffectsController(
 
       // 实时同步灯带本地 PBR 真实补光点光源（展柜内部/电视背墙/床头/吊顶槽真正照亮周边材质）
       for (const acc of rig.accentLights) {
-        const active = anySegVisible && acc.segGroup.visible && effectiveLevel > 0.02;
+        const active = anySegVisible && acc.segGroup.visible && (targetLevel > 0 || effectiveLevel > 0.02);
         acc.light.visible = active;
         if (active) {
           acc.light.color.copy(rig.currentColor);
@@ -3463,8 +3382,8 @@ export function createSmartEffectsController(
 
       const noMainLensGain = isNight ? 1.55 : isSunset ? 0.82 : isMist ? 0.42 : 0.28;
       const noMainSlotGain = isNight ? 0.58 : isSunset ? 0.32 : isMist ? 0.16 : 0.12;
-      const noMainBeamGain = isNight ? 0.11 : isSunset ? 0.08 : isMist ? 0.03 : 0.015;
-      const noMainPoolGain = isNight ? 0.54 : isSunset ? 0.26 : isMist ? 0.065 : 0.035;
+      const noMainBeamGain = isNight ? 0.068 : isSunset ? 0.048 : isMist ? 0.025 : 0.012;
+      const noMainPoolGain = isNight ? 0.42 : isSunset ? 0.23 : isMist ? 0.065 : 0.035;
 
       for (const rig of noMainLightRigs.values()) {
         const stats = roomLightStats.get(rig.roomId);

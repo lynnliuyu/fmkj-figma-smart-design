@@ -43,6 +43,13 @@ export interface CinemaCameraPose {
   durationMs: number;
 }
 
+export function overviewDirection(compiled: CompiledFloorPlan, portrait: boolean): THREE.Vector3 {
+  const { width, depth } = compiled.boundsMm;
+  const bias = THREE.MathUtils.clamp((width - depth) / Math.max(width, depth, 1), -0.5, 0.5);
+  const azimuth = THREE.MathUtils.degToRad(36 + bias * (portrait ? 35 : -14));
+  return new THREE.Vector3(Math.sin(azimuth), portrait ? 0.92 : 0.746, Math.cos(azimuth)).normalize();
+}
+
 function findRoomCentroidM(
   compiled: CompiledFloorPlan,
   predicate: (r: CompiledFloorPlan['roomMetrics'][number]) => boolean
@@ -79,10 +86,10 @@ export function computeCinemaCameraPose(
         durationMs: 1200,
       };
     }
-    const dist = span * 1.62;
+    const target = new THREE.Vector3(cx, 0.24, cz);
     return {
-      pos: new THREE.Vector3(cx + dist * 0.65, dist * 0.72, cz + dist * 0.74),
-      target: new THREE.Vector3(cx - span * 0.1, 0.24, cz + span * 0.04),
+      pos: target.clone().addScaledVector(overviewDirection(compiled, false), span * 2.05),
+      target,
       fov: 32,
       durationMs: 1200,
     };

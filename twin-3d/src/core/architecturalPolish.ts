@@ -7,7 +7,7 @@ import type {
   StudioTheme,
   WallDisplayMode,
 } from './types';
-import type { ArchitectureBuildResult } from './wallBuilder';
+import { computeVisualProfile, type ArchitectureBuildResult } from './wallBuilder';
 
 export interface WallFootAoUniforms {
   uWallFootAoHeight: { value: number };
@@ -27,7 +27,7 @@ export function applyWallFootMicroAoShader(
     uWallFootAoStrength: { value: 0.34 },
   };
   wallMat.userData.wallFootAoUniforms = uniforms;
-  wallMat.customProgramCacheKey = () => 'wall_foot_micro_ao_v1';
+  wallMat.customProgramCacheKey = () => 'architectural_wall_v2';
   wallMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWallFootAoHeight = uniforms.uWallFootAoHeight;
     shader.uniforms.uWallFootAoStrength = uniforms.uWallFootAoStrength;
@@ -36,7 +36,8 @@ export function applyWallFootMicroAoShader(
       .replace(
         '#include <common>',
         `#include <common>
-varying float vWallFootWorldY;`
+varying float vWallFootWorldY;
+varying float vWallCrown;`
       )
       .replace(
         '#include <worldpos_vertex>',
@@ -46,7 +47,8 @@ vec4 wallFootWp = vec4( transformed, 1.0 );
   wallFootWp = instanceMatrix * wallFootWp;
 #endif
 wallFootWp = modelMatrix * wallFootWp;
-vWallFootWorldY = wallFootWp.y;`
+vWallFootWorldY = wallFootWp.y;
+vWallCrown = max(0.0, normal.y);`
       );
 
     shader.fragmentShader = shader.fragmentShader
@@ -54,6 +56,7 @@ vWallFootWorldY = wallFootWp.y;`
         '#include <common>',
         `#include <common>
 varying float vWallFootWorldY;
+varying float vWallCrown;
 uniform float uWallFootAoHeight;
 uniform float uWallFootAoStrength;`
       )
@@ -67,6 +70,16 @@ uniform float uWallFootAoStrength;`
   reflectedLight.directDiffuse *= wallFootAo;
   reflectedLight.indirectDiffuse *= wallFootAo;
 }`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `float glass = 1.0 - smoothstep(0.4, 1.0, opacity);
+         float grazing = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+         float fresnel = grazing * grazing * grazing;
+         float rim = 0.16 * fresnel + 0.22 * vWallCrown;
+         outgoingLight += glass * vec3(0.68, 0.82, 1.0) * (0.012 + rim);
+         diffuseColor.a *= mix(1.0, 0.68 + 0.36 * fresnel + 0.72 * vWallCrown, glass);
+         #include <opaque_fragment>`
       );
   };
   wallMat.needsUpdate = true;
@@ -107,7 +120,7 @@ void main() {
 
   if ( mode > 0.5 ) {
     // mode = 1.0: 墙脚地面单侧渐变微 AO 条带（vUv.y = 0 紧贴墙根最暗 -> vUv.y = 1 外扩 220mm 平滑归零）
-    float edgeFade = smoothstep( 0.0, 0.08, vUv.x ) * smoothstep( 1.0, 0.92, vUv.x );
+    float edgeFade = smoothstep( 0.0, 0.055, min(vUv.x, 1.0 - vUv.x) );
     float distFade = pow( clamp( 1.0 - vUv.y, 0.0, 1.0 ), 2.25 );
     float tightCrease = exp( -vUv.y * 6.5 ) * 0.42;
     mask = ( distFade * 0.62 + tightCrease ) * edgeFade;
@@ -119,8 +132,8 @@ void main() {
     vec2 q = abs( p ) - halfCore;
     float sdf = length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) - cornerR;
     // sdf < 0 在阴影椭圆/圆角框内部；中心紧致咬合暗区 + 边界丝滑高斯羽化
-    float outerPenumbra = smoothstep( 0.0, -0.46, sdf );
-    float innerUmbra = smoothstep( -0.06, -0.64, sdf );
+    float outerPenumbra = 1.0 - smoothstep( -0.34, 0.0, sdf );
+    float innerUmbra = 1.0 - smoothstep( -0.57, -0.08, sdf );
     float softRadial = exp( -max( 0.0, sdf + 0.44 ) * 3.8 );
     mask = clamp( outerPenumbra * 0.52 + innerUmbra * 0.54, 0.0, 1.0 ) * ( 0.78 + 0.22 * softRadial );
   }
@@ -274,12 +287,7 @@ function buildStaticContactShadowGeometry(compiled: CompiledFloorPlan): {
   // 1. 墙脚地面微 AO 条带（自动避让落地门洞与车库门，内墙双侧 + 外墙室内侧）
   for (const wall of compiled.spec.walls) {
     const geo = getWallGeometry(wall, compiled.standards);
-    const visualThickMm =
-      wall.type === 'exterior'
-        ? Math.min(geo.thickness, 92)
-        : Math.min(geo.thickness, wall.type === 'half' ? 88 : 60);
-    const origHalfMm = geo.thickness * 0.5;
-    const zCenterMm = wall.type === 'exterior' ? origHalfMm - visualThickMm * 0.5 : 0;
+    const { visualThickMm, zCenterMm } = computeVisualProfile(geo);
 
     // 计算当前墙段扣除落地门洞后的实墙子区间
     const cutters = (openingsByWall.get(wall.id) ?? [])
@@ -353,24 +361,27 @@ function buildStaticContactShadowGeometry(compiled: CompiledFloorPlan): {
 
   // 3. 全屋落地家具 / 柜体 / 卫浴 / 家电柔和接触阴影
   let furnitureShadowCount = 0;
+  const floorHeights = new Map(compiled.spec.rooms.map((room) => [room.id, room.floorElevationMm ?? 0]));
   for (const item of compiled.resolvedItems) {
     if (SKIP_CONTACT_SHADOW_ASSET_IDS.has(item.asset.id)) continue;
     if (item.asset.mountType === 'ceiling') continue;
-    if (item.asset.mountType === 'wall' && item.elevationMm > 140) continue;
-    if (item.elevationMm > 260) continue;
+    const floorMm = item.spec.roomId ? floorHeights.get(item.spec.roomId) ?? 0 : 0;
+    const clearanceMm = item.elevationMm - floorMm;
+    if (item.asset.mountType === 'wall' && clearanceMm > 140) continue;
+    if (clearanceMm > 260) continue;
     if (item.size.width < 120 || item.size.depth < 120) continue;
 
     const wM = mm(item.size.width);
     const dM = mm(item.size.depth);
     const isRound = ROUND_CONTACT_SHADOW_ASSET_IDS.has(item.asset.id);
-    const padX = clamp(wM * 0.14, 0.11, 0.26);
-    const padZ = clamp(dM * 0.14, 0.11, 0.26);
+    const padX = clamp(wM * 0.17, 0.11, 0.32);
+    const padZ = clamp(dM * 0.17, 0.11, 0.32);
     const onRug = isPointInsideRug(item.xMm, item.yMm, rugs);
-    const shadowY = onRug ? 0.0165 : 0.0038;
+    const shadowY = mm(floorMm) + (onRug ? 0.0165 : 0.0038);
 
     // 悬空电视柜/落地大沙发/床体分层阴影权重
     const weight =
-      item.elevationMm > 80
+      clearanceMm > 80
         ? 0.62
         : item.asset.category === 'living' || item.asset.category === 'bedroom'
           ? 0.86

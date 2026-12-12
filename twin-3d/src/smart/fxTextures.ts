@@ -93,7 +93,7 @@ export const createRadialGlowTexture = (): THREE.CanvasTexture | null =>
     fillAlphaGrad(
       ctx,
       ctx.createRadialGradient(64, 64, 0, 64, 64, 64),
-      [[0, 0.94], [0.28, 0.56], [0.58, 0.18], [0.84, 0.04], [1, 0]],
+      [[0, 0.86], [0.15, 0.8], [0.32, 0.53], [0.55, 0.21], [0.76, 0.06], [0.92, 0.009], [1, 0]],
       w,
       h
     )
@@ -153,36 +153,45 @@ export const createLinearWashTexture = (): THREE.CanvasTexture | null =>
   makeDualGradTex(
     256,
     128,
-    [[0, 0.92], [0.18, 0.56], [0.52, 0.19], [0.84, 0.04], [1, 0]],
-    [[0, 0], [0.09, 0.92], [0.5, 1], [0.91, 0.92], [1, 0]]
+    Array.from({ length: 33 }, (_, index) => {
+      const depth = index / 32;
+      return [depth, (0.67 * Math.exp(-4.6 * depth) + 0.21 * Math.exp(-1.9 * depth)) *
+        smoothstep(0, 0.045, depth) * (1 - smoothstep(0.68, 1, depth))] as const;
+    }),
+    [[0, 0], [0.045, 0.35], [0.13, 0.88], [0.3, 1], [0.7, 1], [0.87, 0.88], [0.955, 0.35], [1, 0]]
+  );
+
+export const createCoveBloomTexture = () =>
+  makeDualGradTex(256, 64,
+    [[0, 0], [0.3, 0.09], [0.45, 0.4], [0.5, 0.88], [0.55, 0.4], [0.7, 0.09], [1, 0]],
+    [[0, 0], [0.04, 0.64], [0.12, 1], [0.88, 1], [0.96, 0.64], [1, 0]]
   );
 
 export const createDownlightBeamTexture = (): THREE.CanvasTexture | null =>
-  makeDualGradTex(64, 256, [[0, 0.34], [0.16, 0.24], [0.46, 0.1], [0.78, 0.022], [1, 0]]);
+  makeDualGradTex(16, 128, [[0, 0.45], [0.12, 0.32], [0.3, 0.19], [0.58, 0.074], [0.86, 0.016], [1, 0]]);
+
+export function softenBeamSilhouette(material: THREE.MeshBasicMaterial) {
+  material.forceSinglePass = true;
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = `varying float vBeamChord;\n${shader.vertexShader}`.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+       vBeamChord = dot(normalize(normalMatrix * normal), normalize(-mvPosition.xyz));`
+    );
+    shader.fragmentShader = `varying float vBeamChord;\n${shader.fragmentShader}`.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+       diffuseColor.a *= smoothstep(0.0, 0.92, abs(vBeamChord));`
+    );
+  };
+  return material;
+}
 
 export const createArcTipFadeTexture = (): THREE.CanvasTexture | null =>
   makeDualGradTex(128, 16, [[0, 0], [0.16, 0.88], [0.5, 1], [0.84, 0.88], [1, 0]], undefined, {
     horizontalPrimary: true,
     clampEdge: true,
   });
-
-export const createCameraFovGradientTexture = (): THREE.CanvasTexture | null =>
-  makeDualGradTex(
-    128,
-    128,
-    [[0, 0.96], [0.24, 0.64], [0.56, 0.26], [0.84, 0.07], [1, 0]],
-    [[0, 0.42], [0.12, 0.96], [0.5, 1], [0.88, 0.96], [1, 0.42]],
-    { flipV: true, clampEdge: true }
-  );
-
-export const createOpticalSweepBeamTexture = (): THREE.CanvasTexture | null =>
-  makeDualGradTex(
-    64,
-    128,
-    [[0, 0.92], [0.35, 0.62], [0.75, 0.22], [1, 0]],
-    [[0, 0], [0.34, 0.45], [0.5, 1], [0.66, 0.45], [1, 0]],
-    { clampEdge: true }
-  );
 
 export const createWifiVeilFieldTexture = (): THREE.CanvasTexture | null =>
   makeCanvasTex(

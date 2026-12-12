@@ -18,9 +18,9 @@ const PEDESTAL_BOTTOM_Y = -0.22;
 const DECK_HEIGHT = 0.082;
 const DECK_CENTER_Y = PEDESTAL_TOP_Y - DECK_HEIGHT / 2; // -0.093m, top at -0.052m, bottom at -0.134m
 export const PEDESTAL_DECK_MARGIN_M = 0.9;
-const DECK_CORNER_RADIUS = 0.16;
+const DECK_CORNER_RADIUS = 0.085;
 
-const LOWER_INSET = 0.056;
+const LOWER_INSET = 0.14;
 const LOWER_HEIGHT = 0.058;
 const LOWER_CENTER_Y = PEDESTAL_BOTTOM_Y + LOWER_HEIGHT / 2; // -0.191m, bottom at -0.220m, top at -0.162m
 
@@ -45,12 +45,12 @@ interface PedestalThemeStyle {
 // 纯净中性建筑石材沙盘配色（彻底去除蓝色霓虹感，夜幕下改用克制暖香槟微光腰线）
 const PEDESTAL_THEME_STYLES: Record<StudioTheme, PedestalThemeStyle> = {
   night: {
-    deckColor: 0x262628,
-    lowerColor: 0x18181a,
+    deckColor: 0x515863,
+    lowerColor: 0x353b44,
     collarColor: 0x0e0e10,
-    rimColor: 0xd6d8dc,
-    rimBaseOpacity: 0.36,
-    rimPulseAmp: 0.14,
+    rimColor: 0xded2bd,
+    rimBaseOpacity: 0.29,
+    rimPulseAmp: 0.05,
     lineColor: 0xb4b6ba,
     lineOpacity: 0.26,
     compassColor: 0xe6e7ea,
@@ -71,8 +71,8 @@ const PEDESTAL_THEME_STYLES: Record<StudioTheme, PedestalThemeStyle> = {
     plaqueTint: 0xf3f2ee,
   },
   sunny: {
-    deckColor: 0x7b7c7e,
-    lowerColor: 0x5c5e61,
+    deckColor: 0xadaaa5,
+    lowerColor: 0x736e67,
     collarColor: 0x3c3e41,
     rimColor: 0xf0eee9,
     rimBaseOpacity: 0.22,
@@ -99,6 +99,36 @@ const PEDESTAL_THEME_STYLES: Record<StudioTheme, PedestalThemeStyle> = {
 };
 
 const FROST_TINT = new THREE.Color(0xeceef0);
+
+export function createPedestalShadow() {
+  const material = new THREE.ShadowMaterial({ opacity: 0.5, depthWrite: false });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vDeck;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec2 extent = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));
+        vDeck = vec4(position.xy * extent, 0.5 * extent - 2.0);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vDeck;')
+      .replace('#include <tonemapping_fragment>', `
+        float dist = length(max(abs(vDeck.xy) - vDeck.zw, vec2(0.0)));
+        float ambient = 0.65 * exp(-dist * 6.0) + 0.32 * exp(-dist * dist * 1.55);
+        gl_FragColor.a = opacity * ambient + gl_FragColor.a * 0.18 * exp(-dist * 2.6);
+        #include <tonemapping_fragment>`);
+  };
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  ground.visible = false;
+  return ground;
+}
+
+export function fitPedestalShadow(ground: THREE.Mesh, compiled: CompiledFloorPlan) {
+  const bounds = compiled.boundsMm;
+  const margin = PEDESTAL_DECK_MARGIN_M + 4;
+  ground.position.set(mm(bounds.centerX), PEDESTAL_BOTTOM_Y - 0.002, mm(bounds.centerY));
+  ground.scale.set(mm(bounds.width) + margin, mm(bounds.depth) + margin, 1);
+}
 
 /**
  * Builds a RoundedBoxGeometry with a true XZ corner radius even when height < 2 * cornerRadius.
@@ -288,7 +318,7 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   const collarW = Math.max(0.5, deckW - 0.11);
   const collarD = Math.max(0.5, deckD - 0.11);
   const collarGeo = trackGeo(
-    createBeveledDeckGeometry(collarW, 0.018, collarD, Math.max(0.06, DECK_CORNER_RADIUS - 0.055), 1)
+    createBeveledDeckGeometry(collarW, 0.034, collarD, 0.05, 2)
   );
   const collarMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -306,13 +336,14 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   const rimW = Math.max(0.5, deckW - 0.054);
   const rimD = Math.max(0.5, deckD - 0.054);
   const rimGeo = trackGeo(
-    createBeveledDeckGeometry(rimW, 0.006, rimD, Math.max(0.08, DECK_CORNER_RADIUS - 0.027), 1)
+    createBeveledDeckGeometry(rimW, 0.009, rimD, 0.045, 2)
   );
   const rimMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: PEDESTAL_THEME_STYLES.night.rimColor,
       transparent: true,
       opacity: PEDESTAL_THEME_STYLES.night.rimBaseOpacity,
+      depthWrite: false,
     })
   );
   const rimMesh = new THREE.Mesh(rimGeo, rimMat);
@@ -388,7 +419,7 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
   let nameplateBezelMat: THREE.MeshStandardMaterial | null = null;
   if (nameplateTex) {
     const plaqueW = clamp(deckW * 0.24, 0.96, 1.56);
-    const plaqueH = plaqueW * (128 / 768);
+    const plaqueH = plaqueW * 0.085;
     const bezelD = 0.024;
 
     const bezelGeo = trackGeo(new THREE.BoxGeometry(plaqueW + 0.02, plaqueH + 0.012, bezelD));
@@ -401,7 +432,8 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
     );
     const bezelMesh = new THREE.Mesh(bezelGeo, nameplateBezelMat);
     bezelMesh.name = 'pedestal_nameplate_bezel';
-    bezelMesh.position.set(0, DECK_CENTER_Y, deckD / 2 - bezelD * 0.25);
+    const plaqueY = (PEDESTAL_TOP_Y + PEDESTAL_BOTTOM_Y) * 0.5;
+    bezelMesh.position.set(0, plaqueY, deckD / 2 - bezelD * 0.25);
     root.add(bezelMesh);
 
     const plaqueGeo = trackGeo(new THREE.PlaneGeometry(plaqueW, plaqueH));
@@ -418,7 +450,7 @@ export function createSandboxPedestal(compiled: CompiledFloorPlan): SandboxPedes
     );
     const plaqueMesh = new THREE.Mesh(plaqueGeo, nameplateMat);
     plaqueMesh.name = 'pedestal_nameplate';
-    plaqueMesh.position.set(0, DECK_CENTER_Y, deckD / 2 + bezelD * 0.25 + 0.001);
+    plaqueMesh.position.set(0, plaqueY, deckD / 2 + bezelD * 0.25 + 0.001);
     plaqueMesh.renderOrder = 3;
     root.add(plaqueMesh);
   }

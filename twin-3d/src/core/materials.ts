@@ -64,23 +64,23 @@ interface ThemePalette {
 const PALETTES: Record<StudioTheme, ThemePalette> = {
   night: {
     wallSolid: 0xa29e98,
-    wallGlass: 0x3b3e45,
+    wallGlass: 0x626e80,
     wallSheen: 0x8e95a1,
     // 6 类建筑雕塑单色族地板（微明度阶差 ±5%–9%，彻底去黄去红棕，夜态仍远高于旧版死黑基线）
-    floor: 0x696661, // 客餐公区：大板暖石灰
-    floorWood: 0x625f59, // 卧室/书房：柔雾中浅暖灰直条压纹
-    floorWet: 0x56575a, // 厨卫湿区：深一阶雾面岩灰
-    floorGarage: 0x47484c, // 车库：深暖炭灰密封环氧 + 极细浅钛灰标线
-    floorDeck: 0x4f4e4b, // 露台：深暖炭灰长条建筑甲板（告别红棕柚木）
-    floorPorch: 0x545350, // 门廊：毛面暖岩灰铺装
+    floor: 0x85817c,
+    floorWood: 0x807b75,
+    floorWet: 0x70747a,
+    floorGarage: 0x626670,
+    floorDeck: 0x6c6963,
+    floorPorch: 0x777572,
     plinth: 0x1d1e21,
     baseboard: 0x32312f,
     // 窗框：极窄深钛炭灰铝框 vs 功能窗浅钛灰铝框
-    windowFrame: 0x33353a,
+    windowFrame: 0x484e59,
     windowFrameUtility: 0x5d6067,
     // 门体实心材质（与墙体清晰分层，告别突兀棕色木门）
-    doorEntry: 0x27282b, // 极简哑光曜石深钛灰装甲门
-    doorInterior: 0x4d4b48, // 同色族哑光中深暖钛灰极窄隐形门
+    doorEntry: 0x4c5056,
+    doorInterior: 0x696663,
     // 灯具 / 五金香槟金 / 卫浴暖白瓷 / 烟熏家电
     lightingMetal: 0xbba584, // 拉丝暖香槟金（门框细线/执手/灯具金属）
     lightingDiffuser: 0xc2beb6,
@@ -176,7 +176,7 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     wallGlass: 0xc6c4be,
     wallSheen: 0xfffdf9,
     floor: 0xd1cdc5,
-    floorWood: 0xc7c2b9,
+    floorWood: 0xc8bfb2,
     floorWet: 0xb8b7b6,
     floorGarage: 0x9b9b9a,
     floorDeck: 0xa4a19b,
@@ -185,7 +185,7 @@ const PALETTES: Record<StudioTheme, ThemePalette> = {
     baseboard: 0x6b6965,
     windowFrame: 0x47494e,
     windowFrameUtility: 0x94979d,
-    doorEntry: 0x37393f,
+    doorEntry: 0x515359,
     doorInterior: 0x817e78,
     lightingMetal: 0xcfbba0,
     lightingDiffuser: 0xf8f6f1,
@@ -427,6 +427,9 @@ function buildFloorPbrSet(cfg: FloorPbrSpec): FloorPbrTextureSet | null {
         aCtx.lineWidth = 0.8 + rand() * 1.1;
         aCtx.beginPath();
         aCtx.moveTo(sx, y);
+        const drift = (rand() - 0.5) * 4;
+        aCtx.lineTo(sx + drift, y + cellH * 0.35);
+        aCtx.lineTo(sx - drift, y + cellH * 0.75);
         aCtx.lineTo(sx, y + cellH);
         aCtx.stroke();
         bCtx.strokeStyle = bright ? 'rgba(226,226,226,0.2)' : 'rgba(186,186,186,0.2)';
@@ -494,23 +497,23 @@ const createLargeSlabStonePbrTextures = () =>
   buildFloorPbrSet({
     size: 1024, tileWorldMeters: 3.6, seed: 3107, baseHex: '#eeece8', baseRough: 228, baseBump: 212,
     cols: 2, rows: 4, staggerOddRows: true, toneBase: [236, 235, 232], toneSpread: 18,
-    roughBase: 222, roughSpread: 20, bumpBase: 212, bumpSpread: 12,
+    roughBase: 194, roughSpread: 24, bumpBase: 212, bumpSpread: 12,
     clouds: 9, speckles: 160, jointColor: 'rgba(128,124,118,0.26)', jointWidth: 1.8,
   });
 
 const createLinearMaquettePlankPbrTextures = () =>
   buildFloorPbrSet({
     size: 1024, tileWorldMeters: 1.8, seed: 5821, baseHex: '#e7e4de', baseRough: 228, baseBump: 212,
-    cols: 8, rows: 1, toneBase: [232, 229, 224], toneSpread: 14,
-    roughBase: 218, roughSpread: 16, bumpBase: 210, bumpSpread: 10,
-    streaks: 12, speckles: 140, jointColor: 'rgba(112,108,102,0.3)', jointWidth: 1.8, endJoints: true,
+    cols: 8, rows: 1, toneBase: [238, 232, 223], toneSpread: 22,
+    roughBase: 244, roughSpread: 18, bumpBase: 210, bumpSpread: 10,
+    streaks: 38, speckles: 140, jointColor: 'rgba(112,108,102,0.3)', jointWidth: 1.8, endJoints: true,
   });
 
 const createWetStoneTilePbrTextures = () =>
   buildFloorPbrSet({
     size: 512, tileWorldMeters: 1.6, seed: 4242, baseHex: '#e8eaed', baseRough: 236, baseBump: 210,
     cols: 4, rows: 4, toneBase: [232, 232, 234], toneSpread: 18,
-    roughBase: 228, roughSpread: 18, bumpBase: 208, bumpSpread: 12,
+    roughBase: 208, roughSpread: 22, bumpBase: 208, bumpSpread: 12,
     clouds: 2, speckles: 70, jointColor: 'rgba(98,102,108,0.34)', jointWidth: 2.0,
   });
 
@@ -773,10 +776,10 @@ export function createWhiteModelMaterials(
     createOutdoorDeckPbrTextures(),
     createOutdoorPorchStonePbrTextures(),
   ] as const;
-  const floorMat = makeFloorMat(p.floor, floorSets[0], 0.008, 0.48, 0.03);
-  const floorWoodMat = makeFloorMat(p.floorWood, floorSets[1], 0.012, 0.56, 0.02);
-  const floorWetMat = makeFloorMat(p.floorWet, floorSets[2], 0.014, 0.66, 0.03);
-  const floorGarageMat = makeFloorMat(p.floorGarage, floorSets[3], 0.01, 0.52, 0.04);
+  const floorMat = makeFloorMat(p.floor, floorSets[0], 0.006, 0.48, 0.02);
+  const floorWoodMat = makeFloorMat(p.floorWood, floorSets[1], 0.012, 0.56, 0.01);
+  const floorWetMat = makeFloorMat(p.floorWet, floorSets[2], 0.014, 0.66, 0.02);
+  const floorGarageMat = makeFloorMat(p.floorGarage, floorSets[3], 0.008, 0.83, 0.04);
   const floorDeckMat = makeFloorMat(p.floorDeck, floorSets[4], 0.016, 0.64, 0.02);
   const floorPorchMat = makeFloorMat(p.floorPorch, floorSets[5], 0.018, 0.78, 0.03);
 
@@ -878,7 +881,8 @@ export function createWhiteModelMaterials(
     wallMat.color.copy(tmpWallSolidColor).lerp(tmpWallGlassColor, t);
     wallMat.transparent = isTrans;
     wallMat.opacity = THREE.MathUtils.lerp(1, isNight ? 0.4 : 0.46, t);
-    wallMat.roughness = THREE.MathUtils.lerp(0.82, isNight ? 0.22 : 0.2, t);
+    wallMat.roughness = THREE.MathUtils.lerp(0.89, isNight ? 0.24 : 0.2, t);
+    wallMat.metalness = t * 0.05;
     wallMat.sheenColor.setHex(palette.wallSheen);
     wallMat.clearcoat = THREE.MathUtils.lerp(0.08, isNight ? 0.22 : 0.72, t);
     wallMat.clearcoatRoughness = THREE.MathUtils.lerp(0.45, isNight ? 0.18 : 0.14, t);
