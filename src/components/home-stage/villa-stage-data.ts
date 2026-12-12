@@ -1,4 +1,4 @@
-import type { Twin3dDeviceCommand } from '@/lib/twin3d-payload'
+import type { Twin3dDeviceCommand, Twin3dSceneId } from '@/lib/twin3d-payload'
 
 import type { AutomationScriptSpec } from './proposal-catalog'
 import {
@@ -13,8 +13,8 @@ export const VILLA_PLAN_ID = 'villa_garage_180'
 export type HomeDemoId = typeof REFERENCE_RESIDENCE_PLAN_ID | typeof VILLA_PLAN_ID
 
 export const HOME_DEMOS = [
-  { id: REFERENCE_RESIDENCE_PLAN_ID, label: '示例 01 · 110㎡ 现代平层' },
-  { id: VILLA_PLAN_ID, label: '示例 02 · 180㎡ 车家别墅' },
+  { id: REFERENCE_RESIDENCE_PLAN_ID, code: '01', label: '110㎡ 现代平层' },
+  { id: VILLA_PLAN_ID, code: '02', label: '180㎡ 车家独栋' },
 ] as const
 
 export function resolveHomeDemo(query: { demo?: unknown; plan?: unknown }): HomeDemoId {
@@ -143,6 +143,55 @@ export const VILLA_QUICK_CONTROLS = [
     ],
   },
 ] as const
+
+export type VillaControls = {
+  scene: Twin3dSceneId
+  open: boolean
+  charging: boolean
+  cabin: 'off' | 'heating' | 'cooling'
+}
+
+export const INITIAL_VILLA_CONTROLS: VillaControls = {
+  scene: 'home',
+  open: false,
+  charging: false,
+  cabin: 'off',
+}
+
+export function projectVillaControls(
+  state: VillaControls,
+  command: Twin3dDeviceCommand,
+): VillaControls {
+  switch (command.type) {
+    case 'scene':
+      return { ...state, scene: command.sceneId }
+    case 'garage_door':
+      return { ...state, open: command.openPercent > 0 }
+    case 'ev_charger':
+      return { ...state, charging: command.charging }
+    case 'vehicle.precondition':
+      return { ...state, cabin: command.mode }
+    case 'vehicle.depart':
+      return { ...state, open: true, charging: false, cabin: 'off' }
+    case 'vehicle.arrive':
+      return { ...state, scene: 'home' }
+    default:
+      return state
+  }
+}
+
+export function isVillaActionSelected(state: VillaControls, command: Twin3dDeviceCommand) {
+  switch (command.type) {
+    case 'garage_door':
+      return state.open ? command.openPercent > 0 : command.openPercent === 0
+    case 'ev_charger':
+      return state.charging === command.charging
+    case 'vehicle.precondition':
+      return state.cabin === command.mode
+    default:
+      return false
+  }
+}
 
 export const VILLA_CHARGING_SCRIPT_ID = 'villa-ev-charging'
 

@@ -131,7 +131,6 @@ export function CasaSerraHome({
 
   const [demo, setDemo] = useState(initialDemo)
   const isVilla = demo === VILLA_PLAN_ID
-  const [activeVillaScene, setActiveVillaScene] = useState<Twin3dSceneId>('home')
   const [proposalOpen, setProposalOpen] = useState(false)
   const [activeTimeOfDay, setActiveTimeOfDay] = useState<TimeOfDayId>('night')
   const [activeMode, setActiveMode] = useState<HomeModeId>('home')
@@ -143,7 +142,11 @@ export function CasaSerraHome({
   const [focusedRoomId, setFocusedRoomId] = useState<string | null>(null)
   const [activeCinemaCamera, setActiveCinemaCamera] = useState<Twin3dCinemaCameraPreset>('overview')
   const [selectedPoint, setSelectedPoint] = useState<Twin3dOutboundPointSelected | null>(null)
-  const [actionToast, setActionToast] = useState<{ id: number; text: string } | null>(null)
+  const [actionToast, setActionToast] = useState<{
+    id: number
+    text: string
+    scene?: StandardTwin3dSceneSpec
+  } | null>(null)
   const [mobileConsoleTab, setMobileConsoleTab] = useState<MobileConsoleTab>(
     isVilla ? 'scene' : 'script',
   )
@@ -185,6 +188,9 @@ export function CasaSerraHome({
   engineReadyRef.current = engineReady
 
   const {
+    villaControls,
+    recordVillaCommand,
+    resetVillaControls,
     automationPlayback,
     activeAutomationScriptId,
     setActiveAutomationScriptId,
@@ -229,10 +235,10 @@ export function CasaSerraHome({
     onVillaAutoPlayComplete: () => villaAutoPlaySegueRef.current?.(),
   })
 
-  const showToast = useCallback((text: string) => {
+  const showToast = useCallback((text: string, scene?: StandardTwin3dSceneSpec) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
     const id = Date.now()
-    setActionToast({ id, text })
+    setActionToast({ id, text, scene })
     toastTimerRef.current = setTimeout(() => {
       setActionToast((cur) => (cur?.id === id ? null : cur))
     }, 3200)
@@ -470,8 +476,8 @@ export function CasaSerraHome({
       const nextVilla = next === VILLA_PLAN_ID
       resetForDemo(nextVilla)
       handleCloseAutomationPlayer()
+      resetVillaControls()
       setActiveAutomationScriptId(null)
-      setActiveVillaScene('home')
       setActionToast(null)
       setProposalOpen(false)
       setSelectedPoint(null)
@@ -506,7 +512,13 @@ export function CasaSerraHome({
       window.history.replaceState(null, '', url)
       setDemo(next)
     },
-    [demo, handleCloseAutomationPlayer, resetForDemo, setActiveAutomationScriptId],
+    [
+      demo,
+      handleCloseAutomationPlayer,
+      resetForDemo,
+      resetVillaControls,
+      setActiveAutomationScriptId,
+    ],
   )
 
   const handlePreviewAutomationScript = useCallback(
@@ -533,18 +545,27 @@ export function CasaSerraHome({
   }, [handleFocusRoom, handlePreviewAutomationScript, isVilla])
 
   const handleVillaCommand = useCallback(
-    (command: Twin3dDeviceCommand) => {
+    (command: Twin3dDeviceCommand, label: string) => {
       stopAutoPlay()
       handleCloseAutomationPlayer()
       setActiveAutomationScriptId(null)
       setProposalOpen(false)
       setSelectedPoint(null)
+      recordVillaCommand(command)
+      showToast(`${label} · ${twinHostRef.current?.isReady() ? '已发送指令' : '等待 3D 引擎就绪'}`)
       if (twinHostRef.current?.isReady()) twinHostRef.current.sendCommands([command])
       else pendingVillaCommandsRef.current.push(command)
       if (visualProgressRef.current < FREE_EXPLORE_THRESHOLD)
         scrollToProgress(1.0, { fastSettle: true })
     },
-    [handleCloseAutomationPlayer, scrollToProgress, setActiveAutomationScriptId, stopAutoPlay],
+    [
+      handleCloseAutomationPlayer,
+      recordVillaCommand,
+      scrollToProgress,
+      setActiveAutomationScriptId,
+      showToast,
+      stopAutoPlay,
+    ],
   )
 
   const handleSelectVillaScene = useCallback(
@@ -553,9 +574,9 @@ export function CasaSerraHome({
       handleCloseAutomationPlayer()
       setActiveAutomationScriptId(null)
       setSelectedPoint(null)
-      setActiveVillaScene(scene.sceneId)
+      recordVillaCommand({ type: 'scene', sceneId: scene.sceneId })
       if (scene.turnsOffFloorHeating) setShowFloorHeatingXray(false)
-      showToast(`${scene.label} · ${scene.summary}`)
+      showToast(scene.summary, scene)
       if (twinHostRef.current?.isReady()) {
         pendingVillaSceneRef.current = null
         twinHostRef.current.setScene(scene.sceneId)
@@ -567,6 +588,7 @@ export function CasaSerraHome({
     },
     [
       handleCloseAutomationPlayer,
+      recordVillaCommand,
       scrollToProgress,
       setActiveAutomationScriptId,
       showToast,
@@ -575,7 +597,7 @@ export function CasaSerraHome({
   )
 
   villaAutoPlaySegueRef.current = () => {
-    setActiveVillaScene('home')
+    recordVillaCommand({ type: 'scene', sceneId: 'home' })
     if (twinHostRef.current?.isReady()) twinHostRef.current.setScene('home')
     if (VILLA_AUTOMATION_SCRIPTS[0]) handlePreviewAutomationScript(VILLA_AUTOMATION_SCRIPTS[0])
   }
@@ -686,7 +708,7 @@ export function CasaSerraHome({
   })
   const desktopVersion = desktopReleases.windows?.version || desktopReleases.mac?.version || null
 
-  const chrome = resolveHomeChrome(isDarkChrome, isVilla)
+  const chrome = resolveHomeChrome(isDarkChrome)
   const showReplayIcon = isFreeExplore && (!isVilla || villaAutoPlayCompleted)
   const hudModel: HomeStageHudModel = {
     isVilla,
@@ -709,7 +731,8 @@ export function CasaSerraHome({
     activeDeviceSummary,
     activeTimeOfDay,
     activeWeather,
-    activeVillaScene,
+    activeVillaScene: villaControls.scene,
+    villaControls,
     activeAutomationScriptId,
     focusedRoomId,
     activeCinemaCamera,
@@ -784,7 +807,7 @@ export function CasaSerraHome({
       data-free-explore={isFreeExplore ? 'true' : 'false'}
       data-time-of-day={activeTimeOfDay}
       data-mode={activeMode}
-      data-standard-scene={isVilla ? activeVillaScene : ''}
+      data-standard-scene={isVilla ? villaControls.scene : ''}
       data-auto-playing={isAutoPlaying ? 'true' : 'false'}
       data-active-script={activeAutomationScriptId ?? ''}
       data-weather={activeWeather}
@@ -798,7 +821,7 @@ export function CasaSerraHome({
       data-loading-done={loadingProgress.done ? 'true' : 'false'}
       data-ecosystem={activeEcosystemId}
       data-liquid-refraction="gpu-css"
-      className={`apple-home-font relative min-h-screen transition-colors duration-500 selection:bg-[#DFC293]/30 selection:text-[#F4F1EA] ${OUTER_BG_BY_THEME[effectiveTheme]}`}
+      className={`apple-home-font fm-hud-stage relative min-h-screen transition-colors duration-500 selection:bg-[#DFC293]/30 selection:text-[#F4F1EA] ${OUTER_BG_BY_THEME[effectiveTheme]}`}
     >
       {!isVilla && !(mountRealEngine && engineReady) && (
         <ReferenceFallbackStage

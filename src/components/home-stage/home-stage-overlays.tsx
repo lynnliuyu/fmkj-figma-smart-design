@@ -5,6 +5,7 @@ import Link from 'next/link'
 import {
   ArrowRight,
   ArrowUpRight,
+  Aperture,
   Cloud,
   CloudRain,
   Download,
@@ -20,15 +21,18 @@ import {
   Snowflake,
   Sparkles,
   Sun,
+  Sunrise,
   Sunset,
 } from 'lucide-react'
 
-import { APP_NAME } from '@/lib/brand'
 import { DESKTOP_DOWNLOADS_PATH, type DesktopAsset } from '@/lib/desktop-release-shared'
 import type { Twin3dDeviceCommand, Twin3dSceneId } from '@/lib/twin3d-payload'
 import type { StandardTwin3dSceneSpec } from '@/lib/twin3d-standard-scenes'
 
 import {
+  AssetLabLink,
+  HomeBrand,
+  VILLA_SCRIPT_ICONS,
   VillaMobileEvolutionBar,
   VillaQuickControls,
   VillaScriptList,
@@ -51,7 +55,7 @@ import {
   type TimeOfDayId,
   type TimeOfDayPreset,
 } from './stage-data'
-import { VILLA_METRICS } from './villa-stage-data'
+import { VILLA_METRICS, type VillaControls } from './villa-stage-data'
 
 export type MobileConsoleTab =
   | 'scene'
@@ -91,6 +95,7 @@ export interface HomeStageHudModel {
   activeTimeOfDay: TimeOfDayId
   activeWeather: HomeWeatherId
   activeVillaScene: Twin3dSceneId
+  villaControls: VillaControls
   activeAutomationScriptId: string | null
   focusedRoomId: string | null
   activeCinemaCamera: string
@@ -108,7 +113,7 @@ export interface HomeStageHudModel {
   onSelectTime: (id: TimeOfDayId) => void
   onSelectWeather: (id: HomeWeatherId) => void
   onSelectVillaScene: (scene: StandardTwin3dSceneSpec) => void
-  onVillaCommand: (cmd: Twin3dDeviceCommand) => void
+  onVillaCommand: (cmd: Twin3dDeviceCommand, label: string) => void
   onPreviewScript: (script: AutomationScriptSpec) => void
   onSelectCamera: (id: string) => void
   onOpenProposal: () => void
@@ -125,7 +130,7 @@ const TIME_ICONS: Record<TimeOfDayId, typeof Sun> = {
   day: Sun,
   sunset: Sunset,
   night: Moon,
-  dawn: Sun,
+  dawn: Sunrise,
 }
 const WEATHER_ICONS: Record<HomeWeatherId, typeof Sun> = {
   clear: Sun,
@@ -177,12 +182,10 @@ function TimeGrid({ s, mobile = false }: { s: HomeStageHudModel; mobile?: boolea
             {...(mobile ? {} : { 'data-time-btn': t.id })}
             aria-pressed={active}
             onClick={() => s.onSelectTime(t.id)}
-            className={`flex items-center justify-center font-medium text-[11px] py-1 ${
-              mobile ? 'min-h-[28px] rounded-xl px-1.5' : 'min-h-[26px] gap-1 rounded-[9px] px-1'
-            } ${active ? hud.itemActive : hud.item}`}
+            className={`fm-hud-choice gap-1 font-medium ${active ? hud.itemActive : hud.item}`}
           >
-            {!mobile && !s.isVilla && <Icon className="size-3 shrink-0 opacity-80" />}
-            <span>{t.label}</span>
+            <Icon aria-hidden="true" className="size-3 shrink-0" />
+            {t.label}
           </button>
         )
       })}
@@ -209,14 +212,10 @@ function WeatherGrid({ s, mobile = false }: { s: HomeStageHudModel; mobile?: boo
             {...(mobile ? {} : { 'data-weather-btn': w.id })}
             aria-pressed={active}
             onClick={() => s.onSelectWeather(w.id)}
-            className={`flex items-center justify-center px-1 py-1 text-[11px] font-medium ${
-              mobile
-                ? 'min-h-[28px] gap-0.5 rounded-xl tabular-nums'
-                : 'min-h-[26px] gap-1 rounded-[9px]'
-            } ${active ? hud.itemActive : hud.item}`}
+            className={`fm-hud-choice gap-1 font-medium tabular-nums ${active ? hud.itemActive : hud.item}`}
           >
-            {!mobile && !s.isVilla && <Icon className="size-3 shrink-0 opacity-80" />}
-            <span>{w.label}</span>
+            <Icon aria-hidden="true" className="size-3 shrink-0" />
+            {w.label}
             {mobile && <span className="opacity-70">{w.outdoorTempC}°</span>}
           </button>
         )
@@ -240,9 +239,7 @@ function OverlayGrid({ s, mobile = false }: { s: HomeStageHudModel; mobile?: boo
           {...(mobile ? {} : { 'data-action': item.action })}
           aria-pressed={item.active}
           onClick={item.onClick}
-          className={`flex min-h-[28px] items-center justify-center gap-1.5 px-1 py-1 text-[11px] font-medium ${
-            mobile ? 'rounded-xl' : 'rounded-[9px]'
-          } ${item.active ? hud.itemActive : hud.item}`}
+          className={`fm-hud-choice gap-1.5 font-medium ${item.active ? hud.itemActive : hud.item}`}
         >
           <span
             className={`inline-flex size-1.5 shrink-0 rounded-full transition-colors ${
@@ -275,7 +272,7 @@ function CameraButtons({ s, mobile = false }: { s: HomeStageHudModel; mobile?: b
       className={
         mobile
           ? 'grid grid-cols-4 gap-1'
-          : `pointer-events-auto inline-flex items-center gap-3 ${hud.group}`
+          : `fm-hud-cameras pointer-events-auto inline-flex items-center gap-1 ${hud.group}`
       }
     >
       {s.cameraPresets.map((preset) => {
@@ -287,12 +284,11 @@ function CameraButtons({ s, mobile = false }: { s: HomeStageHudModel; mobile?: b
             data-cinema-preset={preset.id}
             aria-pressed={active}
             onClick={() => s.onSelectCamera(preset.id)}
-            className={`${
-              mobile
-                ? 'flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[10.5px] font-medium whitespace-nowrap'
-                : 'min-h-[30px] px-2.5 pt-1 pb-2 text-[12.5px] font-medium tracking-[0.04em]'
-            } ${active ? hud.itemActive : hud.item}`}
+            className={`fm-hud-choice gap-1.5 font-medium tracking-wide lg:px-4 ${active ? hud.itemActive : hud.item}`}
           >
+            {!mobile && preset.id === 'overview' && (
+              <Aperture aria-hidden="true" className="size-3.5" />
+            )}
             {preset.label}
           </button>
         )
@@ -341,34 +337,21 @@ export function HomeStageChrome({
       <aside
         aria-label="品牌与空间演进解说"
         data-slot="desktop-left-rail"
-        className={`pointer-events-none fixed inset-y-0 left-0 z-30 hidden w-[204px] flex-col justify-between px-4 pt-6 pb-10 [contain:layout_style_paint] lg:flex xl:w-[216px] xl:px-4 ${hud.halo}`}
+        className={`fm-hud-rail pointer-events-none fixed inset-y-0 left-0 z-30 hidden w-[204px] flex-col justify-between px-4 pt-6 pb-10 [contain:layout_style_paint] lg:flex xl:w-[216px] min-[88rem]:w-64 min-[88rem]:px-6 ${hud.halo}`}
       >
         <div className="pointer-events-auto">
-          <Link
-            href="/"
-            className={`inline-flex items-center gap-2 text-[15.5px] font-semibold tracking-[-0.015em] ${textPrimary}`}
-          >
-            <span
-              className={`inline-flex size-1.5 rounded-full ${
-                isDarkChrome
-                  ? 'bg-[#DFC293] shadow-[0_0_8px_rgba(223,194,147,0.65)]'
-                  : 'bg-[#8B6B43]'
-              }`}
-              aria-hidden="true"
-            />
-            <span>{APP_NAME}</span>
-          </Link>
+          <HomeBrand chrome={s.chrome} />
+          <section className="mt-4">{s.demoSwitcher}</section>
           {!s.isVilla && (
-            <p className={`mt-1 text-[11.5px] tracking-tight tabular-nums ${textSecondary}`}>
+            <p className={`mt-2 pl-2 text-xs tracking-tight tabular-nums ${textSecondary}`}>
               {REFERENCE_RESIDENCE_META.name}
             </p>
           )}
-          <section className="mt-3">{s.demoSwitcher}</section>
         </div>
 
         <div className="my-auto py-3">
           <h1
-            className={`text-[18px] leading-[1.3] font-semibold tracking-[-0.025em] xl:text-[19.5px] ${textPrimary}`}
+            className={`text-lg leading-snug font-bold tracking-tight xl:text-xl min-[88rem]:text-[22px] ${textPrimary}`}
           >
             {s.isVilla ? (
               <>
@@ -397,7 +380,7 @@ export function HomeStageChrome({
                   {s.currentStage.code} / 04
                 </span>
               </div>
-              <p className={`mt-1 min-h-[40px] text-[12px] leading-[1.58] ${textSecondary}`}>
+              <p className={`mt-1 min-h-10 text-xs leading-relaxed text-balance ${textSecondary}`}>
                 {s.currentLayer.caption}
               </p>
               <div
@@ -453,7 +436,7 @@ export function HomeStageChrome({
                     {m.label}
                   </dt>
                   <dd
-                    className={`mt-0.5 text-[14.5px] font-medium tracking-tight tabular-nums transition-colors duration-300 ${lit ? textPrimary : textMuted}`}
+                    className={`mt-0.5 text-base font-medium tracking-tight tabular-nums transition-colors duration-300 ${lit ? textPrimary : textMuted}`}
                   >
                     {m.value}
                   </dd>
@@ -496,7 +479,7 @@ export function HomeStageChrome({
           <div className="flex flex-col gap-2">
             <Link
               href="/express"
-              className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-medium tracking-[0.01em] ${hud.cta}`}
+              className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium tracking-wide ${hud.cta}`}
             >
               <span>上传平面图</span>
               <ArrowRight className="size-3.5" />
@@ -516,7 +499,7 @@ export function HomeStageChrome({
             id="desktop"
             className={`space-y-1.5 border-t pt-2.5 text-[11.5px] ${hairlineBorder} ${textSecondary}`}
           >
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-y-1">
               <Link
                 href="/download"
                 className={`inline-flex items-center gap-1 transition-colors hover:underline underline-offset-4 ${textSecondary}`}
@@ -524,6 +507,7 @@ export function HomeStageChrome({
                 <Download className="size-3" />
                 <span>下载专业版</span>
               </Link>
+              <AssetLabLink chrome={s.chrome} />
               {s.desktopAllowed && (
                 <Link
                   href="/projects"
@@ -555,7 +539,7 @@ export function HomeStageChrome({
       <aside
         aria-label="演进进度与空间互动控制台"
         data-slot="desktop-right-rail"
-        className={`pointer-events-none fixed inset-y-0 right-0 z-30 hidden w-[204px] flex-col justify-between px-4 pt-6 pb-10 [contain:layout_style_paint] lg:flex xl:w-[216px] xl:px-4 ${hud.halo}`}
+        className={`fm-hud-rail pointer-events-none fixed inset-y-0 right-0 z-30 hidden w-[204px] flex-col justify-between px-4 pt-6 pb-10 [contain:layout_style_paint] lg:flex xl:w-[216px] min-[88rem]:w-64 min-[88rem]:px-6 ${hud.halo}`}
       >
         <HomeFramelessProgress
           stages={HERO_MORPH_STAGES}
@@ -583,9 +567,7 @@ export function HomeStageChrome({
           onToggleAutoPlay={s.onToggleAutoPlay}
         />
 
-        <div
-          className={`pointer-events-auto my-auto ${s.isVilla ? 'space-y-2.5 py-2' : 'space-y-3.5 py-3'}`}
-        >
+        <div className="fm-hud-console pointer-events-auto my-auto space-y-3 py-3">
           <div>
             <div className="flex items-baseline justify-between gap-2">
               <span className={`text-[10.5px] font-medium tracking-[0.04em] ${textSecondary}`}>
@@ -620,7 +602,11 @@ export function HomeStageChrome({
                 />
               </div>
               <section className={`border-t pt-2.5 ${hairlineBorder}`}>
-                <VillaQuickControls onCommand={s.onVillaCommand} chrome={s.chrome} />
+                <VillaQuickControls
+                  controls={s.villaControls}
+                  onCommand={s.onVillaCommand}
+                  chrome={s.chrome}
+                />
               </section>
             </>
           ) : (
@@ -646,22 +632,12 @@ export function HomeStageChrome({
                       data-script-btn={script.id}
                       aria-pressed={active}
                       onClick={() => s.onPreviewScript(script)}
-                      className={`fm-hud-item-start flex min-h-[30px] items-center justify-between gap-1 px-1.5 pt-1 pb-1.5 text-[11.5px] font-medium ${
+                      className={`fm-hud-choice gap-1.5 text-xs font-medium ${
                         active ? hud.itemActive : hud.item
                       }`}
                     >
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <Icon
-                          className={`size-3 shrink-0 ${active ? 'opacity-100' : 'opacity-60'}`}
-                        />
-                        <span className="truncate">{script.shortTitle}</span>
-                      </span>
-                      {active && (
-                        <span
-                          className={`inline-flex size-1.5 shrink-0 rounded-full ${accentDotBg}`}
-                          aria-hidden="true"
-                        />
-                      )}
+                      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                      {script.shortTitle}
                     </button>
                   )
                 })}
@@ -718,32 +694,22 @@ export function HomeStageChrome({
       {/* 移动端浮标 */}
       <div
         data-slot="mobile-top-mark"
-        className={`pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-4 pt-3.5 pb-3 [contain:layout_style_paint] lg:hidden ${hud.halo}`}
+        className={`pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-3 pt-3 pb-1 whitespace-nowrap [contain:layout_style_paint] lg:hidden ${hud.halo}`}
       >
-        <Link
-          href="/"
-          className={`pointer-events-auto inline-flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] ${textPrimary}`}
-        >
-          <span
-            className={`inline-flex size-1.5 rounded-full ${
-              isDarkChrome ? 'bg-[#E5CA9B] shadow-[0_0_8px_rgba(229,202,155,0.65)]' : 'bg-[#6F522B]'
-            }`}
-            aria-hidden="true"
-          />
-          <span>{APP_NAME}</span>
-        </Link>
+        <HomeBrand chrome={s.chrome} />
         <div className="pointer-events-auto flex items-center gap-1.5">
+          <AssetLabLink chrome={s.chrome} />
           <button
             type="button"
             data-action="open-proposal-drawer"
             onClick={s.onOpenProposal}
-            className={`${hud.ghost} ${hud.halo} rounded-full px-2.5 py-1.5 text-[11.5px] font-medium`}
+            className={`${hud.ghost} ${hud.halo} rounded-full px-2 py-1.5 text-xs font-medium`}
           >
             查看方案
           </button>
           <Link
             href="/express"
-            className={`rounded-full px-3 py-1.5 text-[11.5px] font-medium ${hud.cta}`}
+            className={`inline-flex items-center justify-center rounded-full px-3 py-1.5 text-xs font-medium ${hud.cta}`}
           >
             上传平面图
           </Link>
@@ -751,7 +717,7 @@ export function HomeStageChrome({
       </div>
 
       <section
-        className={`pointer-events-none fixed inset-x-0 top-12 z-30 flex justify-center px-3 lg:hidden ${hud.halo}`}
+        className={`pointer-events-none fixed inset-x-0 top-14 z-30 flex justify-center px-3 lg:hidden ${hud.halo}`}
       >
         {s.demoSwitcher}
       </section>
@@ -803,7 +769,7 @@ export function HomeStageChrome({
               <div
                 role="tablist"
                 aria-label="移动端空间控制分类"
-                className={`${s.isVilla ? 'grid w-full grid-cols-7' : 'inline-flex items-center'} ${hud.group}`}
+                className={`grid flex-1 ${s.isVilla ? 'grid-cols-7' : 'grid-cols-5'} ${hud.group}`}
               >
                 {mobileTabs.map((tab) => (
                   <button
@@ -812,7 +778,7 @@ export function HomeStageChrome({
                     role="tab"
                     aria-selected={s.mobileConsoleTab === tab.id}
                     onClick={() => s.onSelectMobileTab(tab.id)}
-                    className={`min-h-[28px] ${s.isVilla ? 'px-1' : 'px-2'} pt-0.5 pb-1.5 text-[11.5px] font-medium whitespace-nowrap ${
+                    className={`min-h-9 pt-0.5 pb-1.5 text-xs font-medium whitespace-nowrap ${
                       s.mobileConsoleTab === tab.id ? hud.itemActive : hud.item
                     }`}
                   >
@@ -843,20 +809,25 @@ export function HomeStageChrome({
             )}
             {s.mobileConsoleTab === 'script' && (
               <div className={`grid gap-1 ${s.isVilla ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                {s.scripts.map((script) => (
-                  <button
-                    key={script.id}
-                    type="button"
-                    data-mobile-script-btn={script.id}
-                    aria-pressed={s.activeAutomationScriptId === script.id}
-                    onClick={() => s.onPreviewScript(script)}
-                    className={`flex min-h-[28px] items-center justify-center rounded-xl px-1 py-1 text-[11px] font-medium ${
-                      s.activeAutomationScriptId === script.id ? hud.itemActive : hud.item
-                    }`}
-                  >
-                    {s.isVilla ? script.title : script.shortTitle}
-                  </button>
-                ))}
+                {s.scripts.map((script, index) => {
+                  const Icon =
+                    (s.isVilla ? VILLA_SCRIPT_ICONS[index] : SCRIPT_ICONS[script.id]) ?? Sparkles
+                  return (
+                    <button
+                      key={script.id}
+                      type="button"
+                      data-mobile-script-btn={script.id}
+                      aria-pressed={s.activeAutomationScriptId === script.id}
+                      onClick={() => s.onPreviewScript(script)}
+                      className={`fm-hud-choice gap-1.5 font-medium ${
+                        s.activeAutomationScriptId === script.id ? hud.itemActive : hud.item
+                      }`}
+                    >
+                      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                      {s.isVilla ? script.title : script.shortTitle}
+                    </button>
+                  )
+                })}
               </div>
             )}
             {s.mobileConsoleTab === 'time' && <TimeGrid s={s} mobile />}
@@ -864,7 +835,12 @@ export function HomeStageChrome({
             {s.mobileConsoleTab === 'overlay' && <OverlayGrid s={s} mobile />}
             {s.mobileConsoleTab === 'camera' && <CameraButtons s={s} mobile />}
             {s.mobileConsoleTab === 'garage' && s.isVilla && (
-              <VillaQuickControls compact onCommand={s.onVillaCommand} chrome={s.chrome} />
+              <VillaQuickControls
+                compact
+                controls={s.villaControls}
+                onCommand={s.onVillaCommand}
+                chrome={s.chrome}
+              />
             )}
           </div>
         )}

@@ -3,7 +3,9 @@
 import { ArrowRight, Check, ChevronDown, ChevronUp, MapPin, RotateCcw, X, Zap } from 'lucide-react'
 
 import type { Twin3dOutboundPointSelected } from '@/lib/twin3d-payload'
+import type { StandardTwin3dSceneSpec } from '@/lib/twin3d-standard-scenes'
 
+import { HomeDeviceChain } from './home-device-chain'
 import type { HomeChrome } from './home-hud-tokens'
 import type { AutomationScriptSpec, HomeWeatherPreset, TimeOfDayPreset } from './stage-data'
 import type { AutomationPlaybackState } from './use-stage-automation'
@@ -43,7 +45,7 @@ export function TopStageBanners({
   automationPlayback: AutomationPlaybackState | null
   automationPlayerExpanded: boolean
   engineReady: boolean
-  actionToast: { id: number; text: string } | null
+  actionToast: { id: number; text: string; scene?: StandardTwin3dSceneSpec } | null
   timePreset: TimeOfDayPreset
   weatherPreset: HomeWeatherPreset
   chrome: HomeChrome
@@ -107,28 +109,17 @@ export function TopStageBanners({
         data-current-step={waiting ? '0' : String(pb.currentStepIndex + 1)}
         role="region"
         aria-label={`自动化实时演示：${script.title}`}
-        className={`pointer-events-auto relative overflow-hidden transition-all duration-200 ${hud.veil} ${
+        className={`fm-hud-player pointer-events-auto relative overflow-hidden transition-all duration-200 ${hud.veil} ${
           automationPlayerExpanded
             ? 'w-[min(460px,calc(100vw-24px))] rounded-2xl'
             : 'w-fit max-w-[min(680px,calc(100vw-24px))] rounded-[22px]'
         }`}
       >
-        <div className="flex min-h-[40px] items-center justify-between gap-2.5 px-3.5 py-2 sm:gap-3">
+        <div className="fm-hud-playback flex items-center justify-between gap-x-3 gap-y-1 px-3.5 py-2">
           <div className="flex shrink-0 items-center gap-2">
-            <span
-              className={`inline-flex size-1.5 shrink-0 rounded-full ${
-                done
-                  ? isDarkChrome
-                    ? 'bg-[#6EE7B7] shadow-[0_0_8px_rgba(110,231,183,0.6)]'
-                    : 'bg-emerald-600'
-                  : isDarkChrome
-                    ? 'animate-pulse bg-[#DFC293] shadow-[0_0_8px_rgba(223,194,147,0.65)]'
-                    : 'animate-pulse bg-[#8B6B43]'
-              }`}
-              aria-hidden="true"
-            />
+            <i className="fm-hud-signal" aria-hidden="true" />
             <span className="text-[12px] font-medium tracking-[0.01em] whitespace-nowrap">
-              {script.shortTitle}
+              {isVilla ? script.title : script.shortTitle}
             </span>
             <span
               className="inline-flex items-center gap-1"
@@ -154,20 +145,7 @@ export function TopStageBanners({
             </span>
           </div>
 
-          <span
-            className={`hidden h-3 w-px shrink-0 sm:block ${isDarkChrome ? 'bg-white/[0.12]' : 'bg-black/[0.10]'}`}
-            aria-hidden="true"
-          />
-
-          <span
-            key={`${script.id}-${pb.status}-${idx}`}
-            title={pb.rejection}
-            className={`min-w-0 flex-1 truncate text-[12px] tracking-[-0.005em] transition-opacity duration-200 ${
-              done ? (isDarkChrome ? 'text-[#6EE7B7]' : 'text-emerald-800') : textPrimary
-            }`}
-          >
-            {headline}
-          </span>
+          <HomeDeviceChain script={script} playback={pb} headline={headline} />
 
           <div className="flex shrink-0 items-center gap-0.5">
             <button
@@ -318,7 +296,7 @@ export function TopStageBanners({
   }
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-24 z-30 flex flex-col items-center gap-2 px-3 lg:top-4 lg:px-4">
+    <div className="pointer-events-none fixed inset-x-0 top-26 z-30 flex flex-col items-center gap-2 px-3 lg:top-3 lg:px-4">
       {focusedRoomName && !isVilla && (
         <div data-slot="focused-room-pill">
           <button
@@ -337,18 +315,32 @@ export function TopStageBanners({
         </div>
       )}
       {renderPlayer()}
-      {actionToast && (
-        <div
-          data-slot="spatial-action-toast"
+      {actionToast?.scene ? (
+        <section
+          key={actionToast.id}
           role="status"
-          aria-live="polite"
-          className={`max-w-[90vw] truncate rounded-full px-4 py-1.5 text-[12px] font-medium lg:max-w-[540px] ${hud.veil}`}
+          data-slot="home-device-chain"
+          className={`fm-hud-scene flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-2 text-xs ${hud.veil}`}
         >
-          <span className={`mr-1.5 ${accentText}`} aria-hidden="true">
-            ✦
-          </span>
-          <span>{actionToast.text}</span>
-        </div>
+          <strong className="inline-flex items-center gap-2 font-medium">
+            <i className="fm-hud-signal" aria-hidden="true" />
+            {actionToast.scene.label}
+          </strong>
+          <p>{engineReady ? actionToast.text : '等待 3D 引擎就绪…'}</p>
+        </section>
+      ) : (
+        actionToast &&
+        automationPlayback?.rejection !== actionToast.text && (
+          <div
+            data-slot="spatial-action-toast"
+            role="status"
+            aria-live="polite"
+            className={`max-w-[90vw] rounded-2xl px-4 py-1.5 text-center text-xs font-medium lg:max-w-[540px] ${hud.veil}`}
+          >
+            <i className="fm-hud-signal mr-2" aria-hidden="true" />
+            <span>{actionToast.text}</span>
+          </div>
+        )
       )}
       {inStage4LightingZone && !focusedRoomName && !actionToast && !activePlayerScript && (
         <div
