@@ -499,7 +499,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
-  const selectionBoxRef = useRef<THREE.LineSegments | null>(null);
   const groundPlaneRef = useRef<THREE.Mesh | null>(null);
   const interactionFxRef = useRef<SceneInteractionFxOverlay | null>(null);
   const poweredResidenceFxRef = useRef<PoweredResidenceFxController | null>(null);
@@ -774,18 +773,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     });
     materials.setTranslucentMode(stateRef.current.translucentMode);
     materialsRef.current = materials;
-
-    const selBoxGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
-    const selBoxMat = new THREE.LineBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.95,
-    });
-    const selBox = new THREE.LineSegments(selBoxGeo, selBoxMat);
-    selBox.visible = false;
-    selBox.renderOrder = 10;
-    scene.add(selBox);
-    selectionBoxRef.current = selBox;
 
     const raycaster = new THREE.Raycaster();
     // 禁用默认 1m 的 Line 射线容差，防止物体轮廓 LineSegments 在 1 米外误吸点击
@@ -1498,9 +1485,11 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
           ? viewDimensionRef.current === '3d'
           : smoothedHeroProgressRef.current >= 0.99 && !heroUserOrbitRef.current);
 
-      // 1. 交互态 / 原生满帧 (60/120fps ProMotion)：拖拽、滚轮演进、弧线飞镜、天光、透明墙与悬停/点击脉冲特效
+      // 1. 交互态 / 原生满帧 (60/120fps ProMotion)：拖拽、滚轮演进、弧线飞镜、天光、透明墙与悬停/选中/点击脉冲特效
       const hasInteractionFx =
-        interactionFx.getHoverActive() || interactionFx.getActivePulseCount() > 0;
+        interactionFx.getHoverActive() ||
+        interactionFx.getSelectedActive() ||
+        interactionFx.getActivePulseCount() > 0;
       const isInteractiveActive =
         morphActiveNow ||
         heroScrubMoving ||
@@ -2074,8 +2063,6 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       disposeSubsystemRef(scene, weatherRef);
       groundGeo.dispose();
       groundMat.dispose();
-      selBoxGeo.dispose();
-      selBoxMat.dispose();
       envRTRef.current?.dispose();
       envRTRef.current = null;
       scene.environment = null;
@@ -2601,6 +2588,32 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         if (obj) pulseTargets.push({ obj, color: 0xfbbf24 });
       }
     }
+    for (const gd of smartState.garageDoors) {
+      const oldGd = prev.garageDoors.find((d) => d.id === gd.id);
+      if (oldGd && Math.abs(oldGd.openPercent - gd.openPercent) >= 10) {
+        const pivot = built.architecture.group.getObjectByName(`opening_pivot_${gd.openingId}`);
+        if (pivot) pulseTargets.push({ obj: pivot, color: 0x22e5a8 });
+      }
+    }
+    for (const ch of smartState.evChargers) {
+      const oldCh = prev.evChargers.find((c) => c.id === ch.id);
+      if (oldCh && oldCh.charging !== ch.charging) {
+        const entry = built.itemGroups.get(ch.itemId);
+        if (entry?.group.visible) pulseTargets.push({ obj: entry.group, color: 0x22e5a8 });
+      }
+    }
+    for (const veh of smartState.vehicles) {
+      const oldVeh = prev.vehicles.find((v) => v.id === veh.id);
+      if (
+        oldVeh &&
+        (oldVeh.headlightsOn !== veh.headlightsOn ||
+          oldVeh.cabinPrecondition !== veh.cabinPrecondition ||
+          oldVeh.presence !== veh.presence)
+      ) {
+        const entry = built.itemGroups.get(veh.itemId);
+        if (entry?.group.visible) pulseTargets.push({ obj: entry.group, color: 0x22e5a8 });
+      }
+    }
 
     if (pulseTargets.length > 0 && pulseTargets.length <= 4) {
       built.setSettledBatchEnabled?.(false);
@@ -2611,61 +2624,42 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     }
   }, [smartState, embedHero, markNeedsRender]);
 
-  // 6. 选中框（同时支持所有标准资产 + 智能窗帘/摄像头/门锁/门窗磁/烟感水浸）
+  // 6. 统一模型中心选中态底环 + 锚点聚焦呼吸环（零穿模、零 Z-fighting，与资产展台 / 官网首页 100% 共用）
   useEffect(() => {
-    const selBox = selectionBoxRef.current;
+    const fx = interactionFxRef.current;
     const built = builtRef.current;
-    if (!selBox || !built) return;
+    if (!fx || !built) return;
 
     let targetObj: THREE.Object3D | null = null;
+    let accentColor = 0x38d9ff;
     if (selectedItemId) {
-      targetObj = built.itemGroups.get(selectedItemId)?.group ?? null;
+      const entry = built.itemGroups.get(selectedItemId);
+      targetObj = entry?.group ?? null;
+      if (entry) {
+        const spec = entry.resolved.asset.poweredFx ?? getPoweredFxSpec(entry.resolved.asset.id);
+        accentColor = spec?.accentColor ?? 0x38d9ff;
+      }
     } else if (selectedSmartDevice && smartEffectsRef.current) {
-      targetObj = smartEffectsRef.current.getDeviceObject(
-        selectedSmartDevice.kind,
-        selectedSmartDevice.entityId,
-        selectedSmartDevice.segmentName
-      );
+      const { kind, entityId, segmentName } = selectedSmartDevice;
+      if (kind === 'garage_door') {
+        const opId = entityId.replace(/^garage_door_/, '');
+        targetObj = built.architecture.group.getObjectByName(`opening_pivot_${opId}`) ?? null;
+        accentColor = 0x22e5a8;
+      } else {
+        targetObj = smartEffectsRef.current.getDeviceObject(kind, entityId, segmentName);
+        accentColor =
+          kind === 'curtain' || kind === 'light_strip' || kind === 'no_main_light'
+            ? 0xf5c77e
+            : kind === 'floor_heating'
+              ? 0xfb923c
+              : kind === 'camera' || kind === 'lock' || kind === 'contact'
+                ? 0x22e5a8
+                : 0x38d9ff;
+      }
     }
 
-    if (!targetObj) {
-      selBox.visible = false;
-      bumpActivity(600);
-      return;
-    }
-
-    // 仅统计可见且具实体色彩的网格，排除隐形点击热区与视锥特效线，确保选中框精准贴合硬件本体
-    targetObj.updateWorldMatrix(true, true);
-    const box = new THREE.Box3();
-    const tmpBox = new THREE.Box3();
-    targetObj.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
-      const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-      if (!mat || mat.colorWrite === false) return;
-      if (obj.raycast !== THREE.Mesh.prototype.raycast) return;
-      tmpBox.setFromObject(obj);
-      if (!tmpBox.isEmpty()) box.union(tmpBox);
-    });
-    if (box.isEmpty()) {
-      box.setFromObject(targetObj);
-    }
-    if (box.isEmpty()) {
-      selBox.visible = false;
-      return;
-    }
-
-    const size = new THREE.Vector3();
-    const center = new THREE.Vector3();
-    box.getSize(size);
-    box.getCenter(center);
-    selBox.position.copy(center);
-    selBox.scale.set(
-      Math.max(0.12, size.x + 0.05),
-      Math.max(0.12, size.y + 0.05),
-      Math.max(0.12, size.z + 0.05)
-    );
-    selBox.visible = true;
-    bumpActivity(1200);
+    fx.setSelectedTarget(targetObj, accentColor);
+    bumpActivity(targetObj ? 1200 : 600);
   }, [selectedItemId, selectedSmartDevice, compiled, glbSwapSeq, bumpActivity]);
 
   // 7. 注册高清无 UI 渲染出图（本地下载 PNG + 供 Eevee 宿主通过 postMessage 抓图插入方案 PDF）

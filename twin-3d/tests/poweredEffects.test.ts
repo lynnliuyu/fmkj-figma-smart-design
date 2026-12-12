@@ -47,10 +47,10 @@ function collectRenderableMaterials(root: THREE.Object3D): THREE.Material[] {
   return mats;
 }
 
-describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optical Shaders)', () => {
-  it('binds poweredFx metadata across all 12 powered device categories with zero orphan references and zero ordinary sockets', () => {
-    expect(POWERED_FX_CATEGORIES).toHaveLength(12);
-    expect(Object.keys(POWERED_ASSET_FX_MAP)).toHaveLength(42);
+describe('Asset-Level Powered Device 5-State FX System (#386 / #415 / #488 Model-Centric FX)', () => {
+  it('binds poweredFx metadata across all 16 powered device categories with zero orphan references and zero ordinary sockets', () => {
+    expect(POWERED_FX_CATEGORIES).toHaveLength(16);
+    expect(Object.keys(POWERED_ASSET_FX_MAP)).toHaveLength(47);
 
     // Every mapped asset ID must exist in ALL_ASSETS and carry attached poweredFx metadata
     for (const [assetId, expectedSpec] of Object.entries(POWERED_ASSET_FX_MAP)) {
@@ -212,7 +212,7 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
     }
   });
 
-  it('drives hover 8-corner brackets + radar, click GLSL laser shockwave + restrained bounce, and active shader FX across all 12 categories', () => {
+  it('drives hover contour+brackets, selected anchor ring, click GLSL shockwave + restrained bounce, and smooth starting->running shader FX across all 16 categories', () => {
     const materials = createWhiteModelMaterials('night');
     try {
       for (const cat of POWERED_FX_CATEGORIES) {
@@ -229,15 +229,24 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
 
         try {
           // Initial state: clean standby
-          expect(rig.getState()).toEqual({ hovered: false, active: false, pulseActive: false });
+          expect(rig.getState()).toEqual({
+            hovered: false,
+            selected: false,
+            active: false,
+            pulseActive: false,
+            powerLevel: 0,
+            lifecycleState: 'idle',
+          });
           const hoverLayer = rig.root.getObjectByName('fx_hover_layer')!;
+          const selectedLayer = rig.root.getObjectByName('fx_selected_layer')!;
           const pulseLayer = rig.root.getObjectByName('fx_click_pulse_layer')!;
           const activeLayer = rig.root.getObjectByName('fx_active_layer')!;
           expect(hoverLayer.visible).toBe(false);
+          expect(selectedLayer.visible).toBe(false);
           expect(pulseLayer.visible).toBe(false);
           expect(activeLayer.visible).toBe(false);
 
-          // Hover layer contains 8-corner brackets (48 vertices) + GLSL radar ring
+          // Hover layer contains 8-corner brackets (48 vertices) + GLSL fitted contour glow
           const hoverLines = hoverLayer.children.find(
             (c): c is THREE.LineSegments => c instanceof THREE.LineSegments
           );
@@ -251,10 +260,19 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
           // 1. Hover state: clearly visible & resets with zero residue
           rig.setHovered(true);
           expect(hoverLayer.visible).toBe(true);
+          expect(rig.getState().lifecycleState).toBe('hover');
           expect(rig.update(0.016, 0.42)).toBe(true);
           expect(hoverShaders[0].uniforms.uTime.value).toBeCloseTo(0.42, 4);
           rig.setHovered(false);
           expect(hoverLayer.visible).toBe(false);
+
+          // 1b. Selected state: sculpted double-contour base ring + anchor breathing ring
+          rig.setSelected(true);
+          expect(selectedLayer.visible).toBe(true);
+          expect(rig.getState().lifecycleState).toBe('selected');
+          expect(rig.update(0.016, 0.5)).toBe(true);
+          rig.setSelected(false);
+          expect(selectedLayer.visible).toBe(false);
 
           // 2. Click feedback state: GLSL shockwave + restrained elastic bounce -> restores exact scale(1,1,1)
           const pulseShaders = collectRenderableMaterials(pulseLayer).filter(
@@ -281,7 +299,7 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
           expect(modelGroup.scale.y).toBeCloseTo(1, 4);
           expect(modelGroup.scale.z).toBeCloseTo(1, 4);
 
-          // 3. Active running state: visible + GLSL uniforms animate + mode switching works + clean standby
+          // 3. Active starting (~0.40s) -> running state + smooth 0.36s fade-out to idle
           const activeShaders = collectRenderableMaterials(activeLayer).filter(
             (m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial
           );
@@ -291,17 +309,36 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
           rig.setActive(true, { mode: cat.id === 'hvac_ac' ? 'heat' : 'boost' });
           expect(activeLayer.visible).toBe(true);
           expect(activeLayer.children.length).toBeGreaterThanOrEqual(minActiveCount);
-          expect(rig.update(0.032, 1.25)).toBe(true);
+          expect(rig.update(0.08, 1.25)).toBe(true);
+          expect(rig.getState().lifecycleState).toBe('starting');
+          expect(rig.getState().powerLevel).toBeGreaterThan(0);
+          expect(rig.getState().powerLevel).toBeLessThan(1);
           expect(activeShaders[0].uniforms.uTime.value).toBeGreaterThan(0);
+
+          // Complete 0.40s progressive startup into steady running
+          for (let step = 0; step < 6; step++) {
+            rig.update(0.08, 1.35 + step * 0.08);
+          }
+          expect(rig.getState().lifecycleState).toBe('running');
+          expect(rig.getState().powerLevel).toBeCloseTo(1, 3);
 
           if (cat.id === 'hvac_ac') {
             expect(activeShaders[0].uniforms.uHaloColor.value.getHex()).toBe(OPTICAL_PALETTES.warm.halo);
             rig.setActive(true, { mode: 'cool' });
-            rig.update(0.032, 1.5);
+            rig.update(0.032, 1.9);
             expect(activeShaders[0].uniforms.uHaloColor.value.getHex()).toBe(OPTICAL_PALETTES.cool.halo);
           }
 
+          // Smooth shutdown (~0.36s decay back to clean idle, zero residue)
           rig.setActive(false);
+          rig.update(0.08, 2.0);
+          expect(rig.getState().powerLevel).toBeGreaterThan(0);
+          expect(rig.getState().powerLevel).toBeLessThan(1);
+          for (let step = 0; step < 8; step++) {
+            rig.update(0.08, 2.1 + step * 0.08);
+          }
+          expect(rig.getState().powerLevel).toBe(0);
+          expect(rig.getState().lifecycleState).toBe('idle');
           expect(activeLayer.visible).toBe(false);
         } finally {
           rig.dispose();
@@ -388,9 +425,11 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
       expect(hoodRig?.getObjectByName('fx_active_layer')?.visible).toBe(true);
       expect(purifierRig?.getObjectByName('fx_active_layer')?.visible).toBe(true);
 
-      // Away mode shuts down all running FX cleanly
+      // Away mode smoothly decays all running FX over ~0.36s down to clean standby
       const awayState = applyEeveeCommand(withWasherAndHood, { type: 'scene', sceneId: 'away' }, compiled);
-      resFx.update(awayState, 0.032, 2.0);
+      for (let i = 0; i < 6; i++) {
+        resFx.update(awayState, 0.08, 2.0 + i * 0.08);
+      }
       expect(washerRig?.getObjectByName('fx_active_layer')?.visible).toBe(false);
       expect(hoodRig?.getObjectByName('fx_active_layer')?.visible).toBe(false);
       expect(purifierRig?.getObjectByName('fx_active_layer')?.visible).toBe(false);
@@ -476,7 +515,9 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
         compiled
       );
 
-      resFx.update(state, 0.032, 2.0);
+      for (let i = 0; i < 6; i++) {
+        resFx.update(state, 0.08, 2.0 + i * 0.08);
+      }
       snap = resFx.getSnapshot();
       expect(snap.kit_fridge?.activeLayerVisible).toBe(false);
       expect(snap.living_tv_wall?.activeLayerVisible).toBe(false);
@@ -514,7 +555,9 @@ describe('Asset-Level Powered Device 3-State FX System (#386 / #415 Sci-Fi Optic
         compiled
       );
 
-      resFx.update(state, 0.032, 3.0);
+      for (let i = 0; i < 6; i++) {
+        resFx.update(state, 0.08, 3.0 + i * 0.08);
+      }
       snap = resFx.getSnapshot();
       expect(snap.kit_fridge?.activeLayerVisible).toBe(true);
       expect(snap.living_tv_wall?.activeLayerVisible).toBe(true);

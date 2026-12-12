@@ -19,7 +19,9 @@ export type PoweredFxShaderKind =
   | 'smart_lock_icon'
   | 'music_eq_bars'
   | 'screen_luminous'
-  | 'thermal_convection';
+  | 'thermal_convection'
+  | 'footprint_contour_glow'
+  | 'pool_caustics';
 
 export interface OpticalPalette {
   core: number;
@@ -1463,3 +1465,10 @@ export function createThermalConvectionShaderMaterial(
       uIntensity: { value: options.intensity ?? 1.48 },
     }, THERMAL_CONVECTION_VERT, THERMAL_CONVECTION_FRAG);
 }
+
+export {
+  createFootprintContourGlowShaderMaterial,
+  createPoolCausticsShaderMaterial,
+  type FootprintContourGlowShaderOptions,
+  type PoolCausticsShaderOptions,
+} from './poweredFxShadersExtra';

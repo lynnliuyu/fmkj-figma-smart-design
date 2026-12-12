@@ -10,10 +10,12 @@ import {
   Power,
   PowerOff,
   Sparkles,
+  Target,
   Zap,
 } from 'lucide-react';
 import {
   createPoweredAssetFxRig,
+  POWERED_ASSET_FX_MAP,
   POWERED_FX_CATEGORIES,
   type PoweredAssetFxRig,
 } from '../assets/poweredEffects';
@@ -35,6 +37,8 @@ interface LabShowcaseSlot {
   worldZ: number;
   mountY: number;
   scaleFactor: number;
+  plinthKind: 'round' | 'wide';
+  focusDistance: number;
 }
 
 const LAB_SHOWCASE_ORDER: Array<{
@@ -42,6 +46,8 @@ const LAB_SHOWCASE_ORDER: Array<{
   categoryId: PoweredFxCategoryId;
   mountY: number;
   scaleFactor?: number;
+  plinthKind?: 'round' | 'wide';
+  focusDistance?: number;
 }> = [
   // Row 0: 暖通与环境家电
   { assetId: 'ac_wall_indoor', categoryId: 'hvac_ac', mountY: 1.35, scaleFactor: 1.15 },
@@ -63,11 +69,17 @@ const LAB_SHOWCASE_ORDER: Array<{
   { assetId: 'shower_set', categoryId: 'smart_bath', mountY: 0.12, scaleFactor: 0.85 },
   { assetId: 'wifi_ac_router', categoryId: 'network_sensor_light', mountY: 0.04, scaleFactor: 1.9 },
   { assetId: 'spotlight_fixture', categoryId: 'network_sensor_light', mountY: 1.32, scaleFactor: 2.4 },
+  // Row 4: 车家互联与景观泳池重头资产（13–16 大类）
+  { assetId: 'car_sedan', categoryId: 'ev_vehicle', mountY: 0.06, scaleFactor: 0.42, plinthKind: 'wide', focusDistance: 2.85 },
+  { assetId: 'garage_door', categoryId: 'garage_door', mountY: 0.06, scaleFactor: 0.52, plinthKind: 'wide', focusDistance: 2.75 },
+  { assetId: 'ev_charger_wallbox', categoryId: 'ev_charger', mountY: 0.82, scaleFactor: 2.1, plinthKind: 'round', focusDistance: 2.25 },
+  { assetId: 'swimming_pool', categoryId: 'swimming_pool', mountY: 0.06, scaleFactor: 0.48, plinthKind: 'wide', focusDistance: 2.8 },
 ];
 
 const GRID_COLS = 4;
-const CELL_SPACING_X = 2.75;
-const CELL_SPACING_Z = 2.85;
+const CELL_SPACING_X = 3.05;
+const CELL_SPACING_Z = 3.1;
+const TOTAL_POWERED_ASSET_COUNT = Object.keys(POWERED_ASSET_FX_MAP).length;
 
 function buildLabSlots(): LabShowcaseSlot[] {
   const catMap = new Map(POWERED_FX_CATEGORIES.map((c) => [c.id, c]));
@@ -94,6 +106,8 @@ function buildLabSlots(): LabShowcaseSlot[] {
       worldZ,
       mountY: entry.mountY,
       scaleFactor: entry.scaleFactor ?? 1,
+      plinthKind: entry.plinthKind ?? 'round',
+      focusDistance: entry.focusDistance ?? 2.45,
     });
   });
 
@@ -110,6 +124,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
   const hoverTipRef = useRef<HTMLDivElement | null>(null);
 
   const [selectedSlotId, setSelectedSlotId] = useState<string>(slots[0]?.slotId ?? '');
+  const [selectedFxSlotId, setSelectedFxSlotId] = useState<string | null>(null);
   const [activeMap, setActiveMap] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
     for (const s of slots) init[s.slotId] = true;
@@ -118,7 +133,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
   const [acMode, setAcMode] = useState<'cool' | 'heat'>('cool');
   const [lockedHoverSlotId, setLockedHoverSlotId] = useState<string | null>(null);
   const [toastText, setToastText] = useState<string>(
-    '资产库 12 大类用电设备特效展台就绪 · 悬停高亮 · 点击爆发脉冲并切换运行态'
+    `资产库 ${POWERED_FX_CATEGORIES.length} 大类 / ${TOTAL_POWERED_ASSET_COUNT} 款智控模型五态展台就绪 · 悬停 / 选中 / 点击脉冲 / 0.4s 渐进启动 / 待机`
   );
 
   const rigsRef = useRef<Map<string, PoweredAssetFxRig>>(new Map());
@@ -147,6 +162,8 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
   acModeRef.current = acMode;
   const lockedHoverRef = useRef(lockedHoverSlotId);
   lockedHoverRef.current = lockedHoverSlotId;
+  const selectedFxRef = useRef(selectedFxSlotId);
+  selectedFxRef.current = selectedFxSlotId;
 
   const showToast = useCallback((msg: string) => {
     setToastText(msg);
@@ -167,19 +184,44 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     };
   }, []);
 
+  const syncSelectedOverlay = useCallback((slotId: string | null) => {
+    setSelectedFxSlotId(slotId);
+    for (const [id, rig] of rigsRef.current.entries()) {
+      rig.setSelected(id === slotId);
+    }
+  }, []);
+
   const handleOverview = useCallback(() => {
     setLockedHoverSlotId(null);
-    flyCameraTo(new THREE.Vector3(0, 8.8, 12.6), new THREE.Vector3(0, 0.55, 0.2), 720);
-    showToast('全景俯瞰 · 展示全部 12 大类 16 件核心用电设备');
-  }, [flyCameraTo, showToast]);
+    for (const rig of rigsRef.current.values()) {
+      rig.setHovered(false);
+    }
+    syncSelectedOverlay(null);
+    flyCameraTo(new THREE.Vector3(0, 12.6, 18.2), new THREE.Vector3(0, 0.2, 1.35), 720);
+    showToast(`全景俯瞰 · 展示全部 ${POWERED_FX_CATEGORIES.length} 大类 ${slots.length} 件核心智控展位`);
+  }, [flyCameraTo, showToast, slots.length, syncSelectedOverlay]);
 
   const handleFocusSlot = useCallback(
     (slot: LabShowcaseSlot, triggerPulse = false) => {
       setSelectedSlotId(slot.slotId);
+      syncSelectedOverlay(slot.slotId);
+      const isPool = slot.asset.id === 'swimming_pool';
+      const isCar = slot.asset.id === 'car_sedan';
       const focusY =
-        slot.asset.id === 'smart_lock_hardware' ? 0.85 : Math.max(0.48, slot.mountY + 0.35);
+        slot.asset.id === 'smart_lock_hardware'
+          ? 0.85
+          : isPool
+            ? 0.24
+            : isCar
+              ? 0.38
+              : Math.max(0.48, slot.mountY + 0.35);
+      const dist = slot.focusDistance;
       flyCameraTo(
-        new THREE.Vector3(slot.worldX + 1.55, focusY + 1.15, slot.worldZ + 2.45),
+        new THREE.Vector3(
+          slot.worldX + dist * 0.64,
+          focusY + (isPool ? 1.55 : isCar ? 1.02 : 1.15),
+          slot.worldZ + dist
+        ),
         new THREE.Vector3(slot.worldX, focusY, slot.worldZ),
         640
       );
@@ -187,24 +229,48 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         rigsRef.current.get(slot.slotId)?.triggerClickPulse();
       }
     },
-    [flyCameraTo]
+    [flyCameraTo, syncSelectedOverlay]
   );
 
-  const handleToggleSlotActive = useCallback(
-    (slotId: string) => {
+  const handleSetSlotRunning = useCallback(
+    (slotId: string, next: boolean) => {
       const slot = slots.find((s) => s.slotId === slotId);
       if (!slot) return;
-      const next = !activeMapRef.current[slotId];
       setActiveMap((prev) => ({ ...prev, [slotId]: next }));
       const rig = rigsRef.current.get(slotId);
       if (rig) {
-        rig.triggerClickPulse();
+        if (next) rig.triggerClickPulse();
         rig.setActive(next, { mode: slot.categoryId === 'hvac_ac' ? acModeRef.current : 'auto' });
       }
       const spec = slot.asset.poweredFx;
       showToast(
-        `${slot.asset.nameZh}：${next ? (spec?.runningLabelZh ?? '已启动运行') : (spec?.standbyLabelZh ?? '已切换待机')}`
+        `${slot.asset.nameZh}：${next ? `0.4s 渐进启动 → ${spec?.runningLabelZh ?? '运行中'}` : `平滑衰减 → ${spec?.standbyLabelZh ?? '已待机'}`}`
       );
+    },
+    [showToast, slots]
+  );
+
+  const handleToggleSlotActive = useCallback(
+    (slotId: string) => {
+      handleSetSlotRunning(slotId, !activeMapRef.current[slotId]);
+    },
+    [handleSetSlotRunning]
+  );
+
+  const handleSetSlotIdle = useCallback(
+    (slotId: string) => {
+      const slot = slots.find((s) => s.slotId === slotId);
+      if (!slot) return;
+      if (lockedHoverRef.current === slotId) setLockedHoverSlotId(null);
+      if (selectedFxRef.current === slotId) setSelectedFxSlotId(null);
+      setActiveMap((prev) => ({ ...prev, [slotId]: false }));
+      const rig = rigsRef.current.get(slotId);
+      if (rig) {
+        rig.setHovered(false);
+        rig.setSelected(false);
+        rig.setActive(false);
+      }
+      showToast(`${slot.asset.nameZh} · 已切回待机（平滑衰减归零、零残留）`);
     },
     [showToast, slots]
   );
@@ -214,7 +280,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       const slot = slots.find((s) => s.slotId === slotId);
       if (!slot) return;
       rigsRef.current.get(slotId)?.triggerClickPulse();
-      showToast(`${slot.asset.nameZh} · 已爆发 3D 扩散波纹 + 机身闪光 + 弹性微动`);
+      showToast(`${slot.asset.nameZh} · 点击反馈脉冲波纹 + 模型物理响应`);
     },
     [showToast, slots]
   );
@@ -230,13 +296,28 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         }
         showToast(
           next
-            ? `${slot.asset.nameZh} · 悬停高亮轮廓框与呼吸环已锁定预览`
+            ? `${slot.asset.nameZh} · 悬停贴合模型底座轻泛光已锁定预览`
             : `${slot.asset.nameZh} · 悬停预览已关闭（零残留）`
         );
         return next;
       });
     },
     [showToast, slots]
+  );
+
+  const handleToggleSelectedLock = useCallback(
+    (slotId: string) => {
+      const slot = slots.find((s) => s.slotId === slotId);
+      if (!slot) return;
+      const next = selectedFxRef.current === slotId ? null : slotId;
+      syncSelectedOverlay(next);
+      showToast(
+        next
+          ? `${slot.asset.nameZh} · 选中精雕微光底环 + 锚点聚焦呼吸环已激活`
+          : `${slot.asset.nameZh} · 选中底环已关闭`
+      );
+    },
+    [showToast, slots, syncSelectedOverlay]
   );
 
   const handleSetAllActive = useCallback(
@@ -251,7 +332,11 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         }
       }
       setActiveMap(next);
-      showToast(on ? '已一键全部启动 12 大类用电设备运行特效' : '已切换全部 12 大类设备为待机态');
+      showToast(
+        on
+          ? `已一键启动全部 ${POWERED_FX_CATEGORIES.length} 大类智控资产（0.4s 渐进拉起）`
+          : `已切换全部 ${POWERED_FX_CATEGORIES.length} 大类资产为待机（平滑衰减归零）`
+      );
     },
     [showToast, slots]
   );
@@ -276,8 +361,8 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
 
     const width = host.clientWidth || 1200;
     const height = host.clientHeight || 800;
-    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 120);
-    camera.position.set(0, 8.8, 12.6);
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 140);
+    camera.position.set(0, 12.6, 18.2);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({
@@ -298,41 +383,41 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     const roomEnv = new RoomEnvironment();
     const envRt = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envRt.texture;
-    scene.environmentIntensity = 0.42;
+    scene.environmentIntensity = 0.48;
     roomEnv.dispose();
     pmrem.dispose();
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 0.55, 0.2);
+    controls.target.set(0, 0.2, 1.35);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI * 0.48;
     controls.minDistance = 1.6;
-    controls.maxDistance = 26;
+    controls.maxDistance = 30;
     controls.update();
     controlsRef.current = controls;
 
     // 3-Point Dark Gallery Lighting
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 0.52);
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 0.56);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xf8fafc, 1.35);
-    keyLight.position.set(7.5, 13.5, 9.0);
+    const keyLight = new THREE.DirectionalLight(0xf8fafc, 1.4);
+    keyLight.position.set(8.5, 14.5, 10.0);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.camera.left = -9;
-    keyLight.shadow.camera.right = 9;
-    keyLight.shadow.camera.top = 9;
-    keyLight.shadow.camera.bottom = -9;
+    keyLight.shadow.camera.left = -11;
+    keyLight.shadow.camera.right = 11;
+    keyLight.shadow.camera.top = 11;
+    keyLight.shadow.camera.bottom = -11;
     keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.65);
-    rimLight.position.set(-8.5, 6.0, -7.5);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.68);
+    rimLight.position.set(-9.5, 6.5, -8.5);
     scene.add(rimLight);
 
     // Gallery Floor + Architectural Grid
-    const floorGeo = new THREE.PlaneGeometry(34, 34);
+    const floorGeo = new THREE.PlaneGeometry(42, 42);
     floorGeo.rotateX(-Math.PI / 2);
     const floorMat = new THREE.MeshStandardMaterial({
       color: 0x0c101b,
@@ -343,20 +428,23 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
     floorMesh.receiveShadow = true;
     scene.add(floorMesh);
 
-    const grid = new THREE.GridHelper(28, 28, 0x1e293b, 0x131a29);
+    const grid = new THREE.GridHelper(36, 36, 0x1e293b, 0x131a29);
     grid.position.y = 0.003;
     scene.add(grid);
 
-    // Build all 16 Showcase Pedestals + Powered Assets + 3-State FX Rigs
+    // Build all 20 Showcase Pedestals (16 Categories) + Powered Assets + Unified 5-State FX Rigs
     const materials = createWhiteModelMaterials('night');
     const pickables: THREE.Object3D[] = [];
     const trackedGeos: THREE.BufferGeometry[] = [floorGeo];
     const trackedMats: THREE.Material[] = [floorMat];
+    const trackedTexs: THREE.Texture[] = [];
     const pedestalGeo = new THREE.CylinderGeometry(0.88, 0.94, 0.06, 36);
     const pedestalRimGeo = new THREE.TorusGeometry(0.91, 0.009, 8, 40);
     pedestalRimGeo.rotateX(Math.PI / 2);
+    const widePedestalGeo = new THREE.BoxGeometry(2.35, 0.06, 2.35);
+    const wideRimGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.37, 0.012, 2.37));
     const backWallGeo = new THREE.BoxGeometry(1.52, 1.85, 0.05);
-    trackedGeos.push(pedestalGeo, pedestalRimGeo, backWallGeo);
+    trackedGeos.push(pedestalGeo, pedestalRimGeo, widePedestalGeo, wideRimGeo, backWallGeo);
 
     const pedestalMat = new THREE.MeshStandardMaterial({
       color: 0x151b2a,
@@ -380,23 +468,40 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       cellGroup.userData = { labSlotId: slot.slotId };
       scene.add(cellGroup);
 
-      // Sleek Dark-Slate Pedestal + Accent Rim
-      const ped = new THREE.Mesh(pedestalGeo, pedestalMat);
-      ped.position.y = 0.03;
-      ped.receiveShadow = true;
-      ped.castShadow = true;
-      cellGroup.add(ped);
-
       const accentHex = slot.asset.poweredFx?.accentColor ?? 0x38bdf8;
-      const rimMat = new THREE.MeshBasicMaterial({
-        color: accentHex,
-        transparent: true,
-        opacity: 0.55,
-      });
-      trackedMats.push(rimMat);
-      const rim = new THREE.Mesh(pedestalRimGeo, rimMat);
-      rim.position.y = 0.062;
-      cellGroup.add(rim);
+      if (slot.plinthKind === 'wide') {
+        const ped = new THREE.Mesh(widePedestalGeo, pedestalMat);
+        ped.position.y = 0.03;
+        ped.receiveShadow = true;
+        ped.castShadow = true;
+        cellGroup.add(ped);
+
+        const wideRimMat = new THREE.LineBasicMaterial({
+          color: accentHex,
+          transparent: true,
+          opacity: 0.52,
+        });
+        trackedMats.push(wideRimMat);
+        const wideRim = new THREE.LineSegments(wideRimGeo, wideRimMat);
+        wideRim.position.y = 0.064;
+        cellGroup.add(wideRim);
+      } else {
+        const ped = new THREE.Mesh(pedestalGeo, pedestalMat);
+        ped.position.y = 0.03;
+        ped.receiveShadow = true;
+        ped.castShadow = true;
+        cellGroup.add(ped);
+
+        const rimMat = new THREE.MeshBasicMaterial({
+          color: accentHex,
+          transparent: true,
+          opacity: 0.55,
+        });
+        trackedMats.push(rimMat);
+        const rim = new THREE.Mesh(pedestalRimGeo, rimMat);
+        rim.position.y = 0.062;
+        cellGroup.add(rim);
+      }
 
       // Wall-mounted devices receive a subtle translucent architectural gallery backing panel
       if (slot.asset.mountType === 'wall' || slot.asset.mountType === 'ceiling') {
@@ -406,7 +511,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         cellGroup.add(wall);
       }
 
-      // Mount container for asset + unified 3-state FX rig
+      // Mount container for asset + unified 5-state FX rig
       const mountGroup = new THREE.Group();
       const mountZ = slot.asset.mountType === 'wall' ? -0.28 : 0;
       mountGroup.position.set(0, slot.mountY, mountZ);
@@ -421,12 +526,17 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       const modelGroup = slot.asset.build({
         size: slot.asset.defaultSize,
         materials,
-        showEdges: true,
+        showEdges: slot.asset.id !== 'swimming_pool' && slot.asset.id !== 'car_sedan',
       });
-      modelGroup.userData = { labSlotId: slot.slotId };
+      modelGroup.userData = { ...modelGroup.userData, labSlotId: slot.slotId };
       modelHost.add(modelGroup);
 
-      // 若该用电设备在资产表配置了外部 .glb，则异步热替换模型本体，100% 保留 #387 悬停/点击/运行三态特效
+      const ownedMats = modelGroup.userData.ownedMaterials as THREE.Material[] | undefined;
+      if (ownedMats) trackedMats.push(...ownedMats);
+      const ownedTexs = modelGroup.userData.ownedTextures as THREE.Texture[] | undefined;
+      if (ownedTexs) trackedTexs.push(...ownedTexs);
+
+      // 若该资产配置了外部 .glb（含特斯拉 Model 3 / 充电桩 / 家电），异步热替换并 100% 保留五态模型特效
       const glbMapping = GLB_ASSET_OVERRIDES[slot.asset.id];
       if (glbMapping) {
         loadNormalizedGlbAsset(
@@ -435,7 +545,10 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
           slot.asset.pivotY,
           slot.asset.pivotZ,
           materials,
-          { assetId: slot.asset.id }
+          {
+            assetId: slot.asset.id,
+            itemParams: slot.asset.id === 'car_sedan' ? { bodyColor: '#e4e0d8', chargePortSide: 'left' } : undefined,
+          }
         )
           .then((glbGroup) => {
             glbGroup.userData = { ...glbGroup.userData, labSlotId: slot.slotId };
@@ -447,7 +560,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
           });
       }
 
-      // Invisible generous pick-box so small switches/locks are effortless to hover & click
+      // Invisible generous pick-box so small switches/locks/pools are effortless to hover & click
       const hitBox = new THREE.Box3().setFromObject(modelHost);
       const hitSize = new THREE.Vector3();
       const hitCenter = new THREE.Vector3();
@@ -474,6 +587,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       });
       rig.setActive(Boolean(activeMapRef.current[slot.slotId]), {
         mode: slot.categoryId === 'hvac_ac' ? acModeRef.current : 'auto',
+        immediate: true,
       });
       mountGroup.add(rig.root);
       rigs.set(slot.slotId, rig);
@@ -524,7 +638,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       const tNode = tip.querySelector('[data-role="title"]');
       const hNode = tip.querySelector('[data-role="hint"]');
       if (tNode) tNode.textContent = `${slot.asset.nameZh} · ${slot.categoryTitle}`;
-      if (hNode) hNode.textContent = slot.asset.poweredFx?.actionHintZh ?? '点击触发特效与切换状态';
+      if (hNode) hNode.textContent = slot.asset.poweredFx?.actionHintZh ?? '点击触发五态特效与切换运行';
       tip.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
       tip.style.visibility = 'visible';
       tip.style.opacity = '1';
@@ -579,6 +693,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       const slot = slots.find((s) => s.slotId === hitId);
       if (!slot) return;
       setSelectedSlotId(slot.slotId);
+      syncSelectedOverlay(slot.slotId);
       handleToggleSlotActive(slot.slotId);
     };
 
@@ -603,21 +718,52 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       (window as unknown as Record<string, unknown>).__ASSET_FX_LAB__ = {
         slotCount: slots.length,
         categoryCount: POWERED_FX_CATEGORIES.length,
+        totalAssetCount: TOTAL_POWERED_ASSET_COUNT,
+        overview: () => handleOverview(),
         focusByAssetId: (assetId: string) => {
           const found = slots.find((s) => s.asset.id === assetId);
           if (found) handleFocusSlot(found, false);
           return Boolean(found);
         },
         setHoverByAssetId: (assetId: string | null) => {
+          const found = assetId ? slots.find((s) => s.asset.id === assetId) : null;
+          setLockedHoverSlotId(found?.slotId ?? null);
           for (const [id, rig] of rigs.entries()) {
-            rig.setHovered(Boolean(assetId && id.endsWith(`_${assetId}`)));
+            rig.setHovered(Boolean(found && id === found.slotId));
           }
+        },
+        setSelectedByAssetId: (assetId: string | null) => {
+          const found = assetId ? slots.find((s) => s.asset.id === assetId) : null;
+          syncSelectedOverlay(found?.slotId ?? null);
+          if (found) setSelectedSlotId(found.slotId);
+          return Boolean(found);
+        },
+        setActiveByAssetId: (
+          assetId: string,
+          active: boolean,
+          mode?: 'cool' | 'heat' | 'auto' | 'boost'
+        ) => {
+          const found = slots.find((s) => s.asset.id === assetId);
+          if (!found) return false;
+          setActiveMap((prev) => ({ ...prev, [found.slotId]: active }));
+          rigs.get(found.slotId)?.setActive(active, { mode });
+          return true;
         },
         triggerClickByAssetId: (assetId: string) => {
           const found = slots.find((s) => s.asset.id === assetId);
           if (found) rigs.get(found.slotId)?.triggerClickPulse();
           return Boolean(found);
         },
+        getRigStateByAssetId: (assetId: string) => {
+          const found = slots.find((s) => s.asset.id === assetId);
+          return found ? (rigs.get(found.slotId)?.getState() ?? null) : null;
+        },
+        getRendererInfo: () => ({
+          drawCalls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+        }),
       };
     }
 
@@ -665,6 +811,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
       rigs.clear();
       for (const g of trackedGeos) g.dispose();
       for (const m of trackedMats) m.dispose();
+      for (const t of trackedTexs) t.dispose();
       envRt.dispose();
       materials.dispose();
       renderer.dispose();
@@ -672,16 +819,19 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
         host.removeChild(renderer.domElement);
       }
     };
-  }, [handleFocusSlot, handleToggleSlotActive, slots]);
+  }, [handleFocusSlot, handleOverview, handleToggleSlotActive, slots, syncSelectedOverlay]);
 
   const selectedSlot = slots.find((s) => s.slotId === selectedSlotId) ?? slots[0];
   const selectedActive = selectedSlot ? Boolean(activeMap[selectedSlot.slotId]) : false;
+  const selectedHoverLocked = selectedSlot ? lockedHoverSlotId === selectedSlot.slotId : false;
+  const selectedRingActive = selectedSlot ? selectedFxSlotId === selectedSlot.slotId : false;
+  const isSlotIdle = !selectedActive && !selectedHoverLocked && !selectedRingActive;
   const activeCount = Object.values(activeMap).filter(Boolean).length;
 
   return (
     <div className="asset-lab-shell" data-slot="asset-fx-lab">
       {/* Left Apple Dark-Glass Asset Sidebar */}
-      <aside className="asset-lab-sidebar" aria-label="12 大类用电设备资产列表">
+      <aside className="asset-lab-sidebar" aria-label="16 大类智控模型资产列表">
         <div className="asset-lab-header">
           <div className="asset-lab-header-top">
             <span className="asset-lab-badge">
@@ -698,9 +848,9 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
               <span>返回空间</span>
             </button>
           </div>
-          <h1 className="asset-lab-title">资产库用电设备特效展台</h1>
+          <h1 className="asset-lab-title">资产库五态交互特效展台</h1>
           <p className="asset-lab-subtitle">
-            12 大类 · {slots.length} 件核心设备 · 运行中 {activeCount}/{slots.length}
+            {POWERED_FX_CATEGORIES.length} 大类 · {TOTAL_POWERED_ASSET_COUNT} 款资产 · 运行中 {activeCount}/{slots.length}
           </p>
 
           <div className="asset-lab-bulk-row">
@@ -789,7 +939,7 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
           <span>{toastText}</span>
         </div>
 
-        {/* Bottom Focused Device Tri-State Inspector Bar */}
+        {/* Bottom Focused Device 5-State Inspector Bar */}
         {selectedSlot && (
           <div className="asset-lab-inspector" data-slot="lab-inspector">
             <div className="asset-lab-inspector-info">
@@ -804,25 +954,60 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
               </p>
             </div>
 
-            <div className="asset-lab-inspector-actions">
+            <div className="asset-lab-inspector-actions" role="group" aria-label="模型五态一键点验">
               <button
                 type="button"
                 data-action="lab-test-hover"
-                className={`asset-lab-btn ${lockedHoverSlotId === selectedSlot.slotId ? 'active' : ''}`}
+                data-state-btn="hover"
+                className={`asset-lab-btn ${selectedHoverLocked ? 'active' : ''}`}
                 onClick={() => handleToggleHoverLock(selectedSlot.slotId)}
               >
                 <Eye size={13} />
-                <span>{lockedHoverSlotId === selectedSlot.slotId ? '取消悬停' : '测试悬停'}</span>
+                <span>悬停</span>
+              </button>
+
+              <button
+                type="button"
+                data-action="lab-test-selected"
+                data-state-btn="selected"
+                className={`asset-lab-btn ${selectedRingActive ? 'active' : ''}`}
+                onClick={() => handleToggleSelectedLock(selectedSlot.slotId)}
+              >
+                <Target size={13} />
+                <span>选中</span>
               </button>
 
               <button
                 type="button"
                 data-action="lab-test-click"
+                data-state-btn="click"
                 className="asset-lab-btn"
                 onClick={() => handleTriggerClickFx(selectedSlot.slotId)}
               >
                 <MousePointerClick size={13} />
-                <span>触发点击特效</span>
+                <span>点击脉冲</span>
+              </button>
+
+              <button
+                type="button"
+                data-action="lab-toggle-active"
+                data-state-btn="running"
+                className={`asset-lab-btn ${selectedActive ? 'primary' : ''}`}
+                onClick={() => handleSetSlotRunning(selectedSlot.slotId, true)}
+              >
+                <Power size={13} />
+                <span>启动运行</span>
+              </button>
+
+              <button
+                type="button"
+                data-action="lab-state-idle"
+                data-state-btn="idle"
+                className={`asset-lab-btn ${isSlotIdle ? 'active' : ''}`}
+                onClick={() => handleSetSlotIdle(selectedSlot.slotId)}
+              >
+                <PowerOff size={13} />
+                <span>待机</span>
               </button>
 
               {selectedSlot.categoryId === 'hvac_ac' && (
@@ -835,16 +1020,6 @@ export const AssetFxLab: React.FC<AssetFxLabProps> = ({ onExitLab }) => {
                   <span>{acMode === 'cool' ? '切制热暖风' : '切制冷蓝风'}</span>
                 </button>
               )}
-
-              <button
-                type="button"
-                data-action="lab-toggle-active"
-                className={`asset-lab-btn ${selectedActive ? 'primary' : ''}`}
-                onClick={() => handleToggleSlotActive(selectedSlot.slotId)}
-              >
-                <Power size={13} />
-                <span>{selectedActive ? '切为待机' : '开机运行'}</span>
-              </button>
             </div>
           </div>
         )}
