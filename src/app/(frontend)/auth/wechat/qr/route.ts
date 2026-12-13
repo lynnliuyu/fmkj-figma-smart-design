@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 
 import { relId } from '@/lib/access'
 import { appAuth } from '@/lib/app-auth'
+import { grantWelcomeBonusIfEligible } from '@/lib/credit-tasks'
 import {
   hashToken,
   issueToken,
@@ -210,6 +211,9 @@ export async function GET(request: Request) {
       { status: 500, headers: NO_STORE_HEADERS },
     )
   }
+  // 网页微信扫码注册/首登兜底发放新用户欢迎礼 +100 积分（幂等防并发双发，与存量回馈互斥）
+  await grantWelcomeBonusIfEligible(String(user.id)).catch(() => null)
+
   const resHeaders = new Headers(NO_STORE_HEADERS)
   for (const setCookie of setCookies) {
     resHeaders.append('Set-Cookie', setCookie)

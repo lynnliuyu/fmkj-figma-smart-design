@@ -1,6 +1,35 @@
+import { sql } from '@payloadcms/db-postgres'
+import type { Payload, PayloadRequest } from 'payload'
+
 import { relId } from './access'
+import {
+  classifyLaunchBonusReason,
+  getLaunchBonusSpec,
+  LAUNCH_EXISTING_BONUS_ID,
+  LAUNCH_EXISTING_BONUS_LEDGER_REASON,
+  WELCOME_BONUS_LEDGER_REASON,
+  WELCOME_BONUS_TASK_ID,
+  type LaunchBonusKind,
+} from './credit-tasks-constants'
 import { getPayloadClient } from './payload'
+import { lockRow, withPostgresTransaction } from './pg-row-lock'
 import type { User } from '@/payload-types'
+
+export {
+  classifyLaunchBonusReason,
+  getLaunchBonusSpec,
+  LAUNCH_BONUS_LEDGER_REASONS,
+  LAUNCH_EXISTING_BONUS_CREDITS,
+  LAUNCH_EXISTING_BONUS_ID,
+  LAUNCH_EXISTING_BONUS_LEDGER_REASON,
+  LAUNCH_EXISTING_BONUS_PROMO_KEY,
+  launchExistingBonusIdempotencyKey,
+  WELCOME_BONUS_CREDITS,
+  WELCOME_BONUS_LEDGER_REASON,
+  WELCOME_BONUS_TASK_ID,
+  welcomeBonusIdempotencyKey,
+  type LaunchBonusKind,
+} from './credit-tasks-constants'
 
 export type CreditTaskId =
   | 'bind_email'
@@ -167,6 +196,170 @@ async function grantTaskCreditUnlocked(
   })
 
   return { granted: true, credits: spec.credits, reason: spec.ledgerReason }
+}
+
+export type LaunchBonusGrantResult = {
+  granted: boolean
+  credits: number
+  reason: string
+  idempotencyKey: string
+  alreadyClaimedKind?: LaunchBonusKind
+}
+
+function supportsPostgresTransactions(payload: Payload): boolean {
+  return (
+    typeof payload.db?.beginTransaction === 'function' &&
+    typeof payload.db?.commitTransaction === 'function' &&
+    typeof payload.db?.rollbackTransaction === 'function'
+  )
+}
+
+/**
+ * 统一幂等发放新老用户 +100 赠送积分（支持 `welcome_bonus_100` 与 `launch_existing_bonus_100`）：
+ * - 进程内按 `launch_bonus_100:<userId>` 串行化，防止同进程并发重入；
+ * - 数据库侧在 Postgres 事务内先执行 `SELECT id, status FROM users WHERE id = $1 FOR UPDATE` 行锁，
+ *   再同事务查重 `ai-credit-ledger` 并写流水，彻底杜绝多进程 / 补发脚本与实时注册并发造成的双发；
+ * - 新用户欢迎礼（`welcome_bonus_100`）与存量老用户回馈（`launch_existing_bonus_100`）严格互斥，
+ *   确保同一账号终生最多领取一次 +100 赠送积分，绝不新老叠加双领 200；
+ * - 停用账号（`status !== 'active'`）直接拒绝发放。
+ */
+export async function grantLaunchBonusIfEligible(
+  userId: string,
+  kind: LaunchBonusKind,
+  opts: { payload?: Payload } = {},
+): Promise<LaunchBonusGrantResult> {
+  const cleanUserId = String(userId ?? '').trim()
+  const spec = getLaunchBonusSpec(kind, cleanUserId)
+  if (!cleanUserId) {
+    return {
+      granted: false,
+      credits: 0,
+      reason: '缺少用户标识',
+      idempotencyKey: spec.idempotencyKey,
+    }
+  }
+
+  return withGrantLock(`launch_bonus_100:${cleanUserId}`, async () => {
+    const payload = opts.payload ?? (await getPayloadClient())
+
+    const executeCore = async (
+      req?: Pick<PayloadRequest, 'transactionID'>,
+    ): Promise<LaunchBonusGrantResult> => {
+      if (req?.transactionID !== undefined) {
+        const rows = await lockRow(
+          payload,
+          req.transactionID,
+          sql`SELECT id, status FROM users WHERE id = ${cleanUserId} FOR UPDATE`,
+        )
+        const lockedUser = rows[0] as { id?: string | number; status?: string } | undefined
+        if (!lockedUser) {
+          return {
+            granted: false,
+            credits: 0,
+            reason: '用户不存在',
+            idempotencyKey: spec.idempotencyKey,
+          }
+        }
+        if (lockedUser.status && lockedUser.status !== 'active') {
+          return {
+            granted: false,
+            credits: 0,
+            reason: '账号已停用，不发放赠送积分',
+            idempotencyKey: spec.idempotencyKey,
+          }
+        }
+      } else if (typeof payload.findByID === 'function') {
+        const userDoc = (await payload
+          .findByID({
+            collection: 'users',
+            id: cleanUserId,
+            depth: 0,
+            overrideAccess: true,
+          })
+          .catch(() => null)) as { status?: string } | null
+        if (userDoc && userDoc.status && userDoc.status !== 'active') {
+          return {
+            granted: false,
+            credits: 0,
+            reason: '账号已停用，不发放赠送积分',
+            idempotencyKey: spec.idempotencyKey,
+          }
+        }
+      }
+
+      const existing = await payload.find({
+        collection: 'ai-credit-ledger',
+        where: {
+          and: [
+            { user: { equals: cleanUserId } },
+            {
+              or: [
+                { reason: { like: `${WELCOME_BONUS_LEDGER_REASON}%` } },
+                { reason: { like: `${LAUNCH_EXISTING_BONUS_LEDGER_REASON}%` } },
+              ],
+            },
+          ],
+        },
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+        select: { reason: true },
+        ...(req ? { req } : {}),
+      })
+
+      if (existing.docs.length > 0) {
+        const priorReason = String(existing.docs[0]?.reason ?? '')
+        const alreadyClaimedKind = classifyLaunchBonusReason(priorReason) ?? undefined
+        return {
+          granted: false,
+          credits: 0,
+          reason: '已领取过 +100 赠送积分',
+          idempotencyKey: spec.idempotencyKey,
+          ...(alreadyClaimedKind ? { alreadyClaimedKind } : {}),
+        }
+      }
+
+      await payload.create({
+        collection: 'ai-credit-ledger',
+        data: {
+          user: cleanUserId,
+          delta: spec.credits,
+          reason: spec.ledgerReason,
+        },
+        overrideAccess: true,
+        depth: 0,
+        ...(req ? { req } : {}),
+      })
+
+      return {
+        granted: true,
+        credits: spec.credits,
+        reason: spec.ledgerReason,
+        idempotencyKey: spec.idempotencyKey,
+      }
+    }
+
+    if (supportsPostgresTransactions(payload)) {
+      return withPostgresTransaction(payload, (req) => executeCore(req))
+    }
+    return executeCore()
+  })
+}
+
+/** 新用户全通道注册欢迎礼 +100 积分（幂等，与存量老用户补发互斥） */
+export function grantWelcomeBonusIfEligible(
+  userId: string,
+  opts: { payload?: Payload } = {},
+): Promise<LaunchBonusGrantResult> {
+  return grantLaunchBonusIfEligible(userId, WELCOME_BONUS_TASK_ID, opts)
+}
+
+/** 存量老用户宣传上线回馈 +100 积分（幂等，与新用户欢迎礼互斥） */
+export function grantLaunchExistingBonusIfEligible(
+  userId: string,
+  opts: { payload?: Payload } = {},
+): Promise<LaunchBonusGrantResult> {
+  return grantLaunchBonusIfEligible(userId, LAUNCH_EXISTING_BONUS_ID, opts)
 }
 
 export type UserCreditTaskStatus = CreditTaskSpec & {

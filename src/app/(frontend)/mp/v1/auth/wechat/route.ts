@@ -7,6 +7,7 @@ import {
   loadActiveUser,
   presentMe,
 } from '@/lib/mp/auth'
+import { grantWelcomeBonusIfEligible } from '@/lib/credit-tasks'
 import { fail, mpPublicRoute, ok, readJson, text } from '@/lib/mp/http'
 import { relId } from '@/lib/access'
 
@@ -56,6 +57,8 @@ export const POST = mpPublicRoute(async (request: Request) => {
     session.unionid,
     text(body.nickname, 40) || null,
   )
+  // 新用户全通道欢迎礼 +100 积分（幂等防并发双发，与存量老用户回馈互斥）
+  await grantWelcomeBonusIfEligible(String(newUser.id)).catch(() => null)
   const { token, expiresAt } = await issueToken('session', {
     userId: String(newUser.id),
     openid: session.openid,
