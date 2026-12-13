@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { failJson } from '@/app/api/_shared/route-helpers'
+import { isMcpFloorMediaOwnedByProject } from '@/lib/mcp-floor-media'
 import { getPayloadClient } from '@/lib/payload'
 import { collectProjectBackdropAllowlist, resolveShareProjectAccess } from '@/lib/share-link'
 
@@ -17,17 +18,31 @@ const MIME_BY_EXT: Record<string, string> = {
 
 const ALLOWED_IMAGE_MIME_RE = /^image\/(png|jpeg|jpg|webp|gif|avif|svg\+xml)$/i
 
-function isSafeFilenameParam(raw: string): boolean {
+function hasUnsafePathToken(value: string): boolean {
   return (
-    raw.length > 0 &&
-    raw.length <= 255 &&
-    !raw.includes('/') &&
-    !raw.includes('\\') &&
-    !raw.includes('\0') &&
-    raw !== '.' &&
-    raw !== '..' &&
-    !raw.includes('..')
+    value.length === 0 ||
+    value.length > 255 ||
+    value.includes('/') ||
+    value.includes('\\') ||
+    value.includes('\0') ||
+    value === '.' ||
+    value === '..' ||
+    value.includes('..')
   )
+}
+
+function isSafeFilenameParam(raw: string): boolean {
+  if (hasUnsafePathToken(raw)) return false
+  // 同步拦截双重 URL 编码夹带的路径穿越/分隔符（如 %252e%252e%252f 或 %255c）
+  if (raw.includes('%')) {
+    try {
+      const nested = decodeURIComponent(raw)
+      if (hasUnsafePathToken(nested)) return false
+    } catch {
+      return false
+    }
+  }
+  return true
 }
 
 function imageResponse(bytes: Uint8Array, contentType: string): Response {
@@ -76,6 +91,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   let target: { kind: 'media' | 'demo'; filename: string } | null = null
   if (fileParam) {
     if (!isSafeFilenameParam(fileParam)) return failJson(403, '无权访问该资源')
+    if (!isMcpFloorMediaOwnedByProject(fileParam, access.project.id)) {
+      return failJson(403, '无权访问其他项目的私有底图资源')
+    }
     if (allowlist.allowedMediaFiles.has(fileParam)) {
       target = { kind: 'media', filename: fileParam }
     } else if (allowlist.allowedDemoFiles.has(fileParam)) {
@@ -97,6 +115,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     if (!buf) return failJson(404, '底图文件不存在')
     const ext = path.extname(target.filename).toLowerCase()
     return imageResponse(buf, MIME_BY_EXT[ext] || 'image/png')
+  }
+
+  // 纵深防御：即使按 sheetId / 默认主底图解析，也再次强制校验私有图纸归属当前项目
+  if (!isMcpFloorMediaOwnedByProject(target.filename, access.project.id)) {
+    return failJson(403, '无权访问其他项目的私有底图资源')
   }
 
   const payload = await getPayloadClient()

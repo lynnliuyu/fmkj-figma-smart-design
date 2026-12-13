@@ -889,4 +889,75 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
     ])
     expect(stripUncal?.stripLengthMm).toBeNull()
   })
+
+  it('normalizes legacy/minimal backdrop2d, opening & room types so twin-3d protocol never silently drops init_from_project', () => {
+    const normalized = buildEeveeProjectTwinPayload({
+      project: {
+        id: 'proj-minimal-526',
+        name: '最小化合成夹具',
+        pointMap: {
+          elements: [
+            {
+              id: 'sh-el-1',
+              type: 'image',
+              x: 0,
+              y: 0,
+              width: 1440,
+              height: 960,
+              fileId: 'f1',
+              customData: { kind: 'sheet', sheetId: 'sh-1', name: '' },
+            },
+            {
+              id: 'ar-1',
+              type: 'rectangle',
+              x: 100,
+              y: 100,
+              width: 400,
+              height: 300,
+              customData: { kind: 'area', sheetId: 'sh-1', areaType: 'living', name: '' },
+            },
+          ],
+          files: {
+            f1: { id: 'f1', dataURL: '/demo-plans/gy-1f-light.png', mimeType: 'image/png' },
+          },
+        },
+        twin3d: {
+          backdrop2d: {
+            imageUrl: '/demo-plans/gy-1f-light.png',
+            widthPx: 1440,
+            heightPx: 960,
+          },
+          walls: [{ id: 'w1', start: [0, 0], end: [6000, 0], type: 'load_bearing' }],
+          openings: [{ id: 'o1', wallId: 'w1', type: 'door', offsetAlongWall: 1200 }],
+          rooms: [
+            {
+              id: 'r1',
+              name: '客厅',
+              type: 'living_room',
+              polygon: [
+                [0, 0],
+                [6000, 0],
+                [6000, 4000],
+                [0, 4000],
+              ],
+            },
+          ],
+        },
+      },
+      products: SAMPLE_PRODUCTS,
+      redactForShare: true,
+    })
+
+    expect(normalized).not.toBeNull()
+    expect(normalized?.shell.backdrop2d).toEqual({
+      imageUrl: '/demo-plans/gy-1f-light.png',
+      sourceWidth: 1440,
+      sourceHeight: 960,
+    })
+    expect(normalized?.shell.walls[0]?.type).toBeUndefined()
+    expect(normalized?.shell.openings[0]?.type).toBe('interior_door')
+    expect(normalized?.shell.rooms?.[0]?.type).toBe('living')
+    expect(normalized?.sheet?.name).toBe('图纸 1')
+    expect(normalized?.areas?.[0]?.name).toBe('未命名区域')
+  })
 })

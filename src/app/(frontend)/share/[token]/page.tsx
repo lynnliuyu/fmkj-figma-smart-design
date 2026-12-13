@@ -92,31 +92,36 @@ async function loadSharedShowcase(token: string) {
   const points = scenePoints(scene.elements, allSheets, areas)
   const areaName = new Map(areas.map((a) => [a.id, a.name]))
 
-  const sheets = allSheets
-    .filter((s) => s.url)
-    .map((s, i) => ({
-      id: s.id,
-      name: s.name,
-      floor: floorTagFromSheetName(s.name) || `第${i + 1}层`,
-      url: toShareBackdropUrl(trimmed, s.url!) ?? s.url!,
-      width: s.width,
-      height: s.height,
-      ...(s.mmPerUnit ? { mmPerUnit: s.mmPerUnit, scaleSource: s.scaleSource ?? null } : {}),
-      points: points
-        .filter((p) => p.sheetId === s.id && p.rx != null && p.ry != null)
-        .map((p) => ({
-          id: p.id,
-          type: p.deviceType,
-          code: p.code,
-          rx: p.rx!,
-          ry: p.ry!,
-          room: p.areaId ? (areaName.get(p.areaId) ?? null) : null,
-          ...(typeof p.angle === 'number' && Number.isFinite(p.angle) ? { angle: p.angle } : {}),
-          ...(p.stripPath ? { stripPath: p.stripPath } : {}),
-          ...(p.stripLengthMm !== undefined ? { stripLengthMm: p.stripLengthMm } : {}),
-        })),
-      areas: areas.filter((a) => a.sheetId === s.id).map((a) => planAreaOf(a, s)),
-    }))
+  const sheets = allSheets.flatMap((s, i) => {
+    if (!s.url) return []
+    const safeSheetUrl = toShareBackdropUrl(trimmed, s.url, project.id)
+    if (!safeSheetUrl) return []
+    return [
+      {
+        id: s.id,
+        name: s.name,
+        floor: floorTagFromSheetName(s.name) || `第${i + 1}层`,
+        url: safeSheetUrl,
+        width: s.width,
+        height: s.height,
+        ...(s.mmPerUnit ? { mmPerUnit: s.mmPerUnit, scaleSource: s.scaleSource ?? null } : {}),
+        points: points
+          .filter((p) => p.sheetId === s.id && p.rx != null && p.ry != null)
+          .map((p) => ({
+            id: p.id,
+            type: p.deviceType,
+            code: p.code,
+            rx: p.rx!,
+            ry: p.ry!,
+            room: p.areaId ? (areaName.get(p.areaId) ?? null) : null,
+            ...(typeof p.angle === 'number' && Number.isFinite(p.angle) ? { angle: p.angle } : {}),
+            ...(p.stripPath ? { stripPath: p.stripPath } : {}),
+            ...(p.stripLengthMm !== undefined ? { stripLengthMm: p.stripLengthMm } : {}),
+          })),
+        areas: areas.filter((a) => a.sheetId === s.id).map((a) => planAreaOf(a, s)),
+      },
+    ]
+  })
 
   const docs = quotesRes.docs as unknown as Record<string, unknown>[]
   const finalQuoteId = relId((project as { finalQuote?: unknown }).finalQuote)

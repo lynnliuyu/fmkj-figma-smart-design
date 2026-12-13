@@ -1,4 +1,8 @@
-import { mcpFloorFilenameProject } from '@/lib/mcp-floor-media'
+import {
+  isMcpFloorMediaOwnedByProject,
+  MCP_FLOOR_PREFIX,
+  mcpFloorFilenameProject,
+} from '@/lib/mcp-floor-media'
 import { getPayloadClient } from '@/lib/payload'
 import { normalizeScene, sceneSheets, type StoredScene } from '@/lib/point-scene'
 import {
@@ -212,24 +216,32 @@ export function extractDemoPlanFilename(rawUrl: string | null | undefined): stri
 
 /**
  * 分享页底图 URL 代理改写：
- * 仅对私有项目图纸（`mcp-floor-*`）改写为带 share token 校验的只读代理路由；
- * 常规公开媒体与内置静态图保持原 URL 不变。
+ * - 仅对归属当前项目的私有图纸（`mcp-floor-<projectId>-*`）改写为带 share token 校验的只读代理路由；
+ * - 若传入 `projectId` 且 `mcp-floor-*` 文件不属于该项目（跨项目引用污染），直接返回 `null` 阻断；
+ * - 常规公开媒体与内置静态图保持原 URL 不变。
  */
 export function toShareBackdropUrl(
   shareToken: string,
   rawUrl: string | null | undefined,
+  projectId?: string | number | null,
 ): string | null {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null
   const trimmedUrl = rawUrl.trim()
   const filename = extractMediaFilenameFromUrl(trimmedUrl)
-  if (filename && mcpFloorFilenameProject(filename)) {
+  if (filename && filename.toLowerCase().startsWith(MCP_FLOOR_PREFIX)) {
+    if (projectId != null && !isMcpFloorMediaOwnedByProject(filename, projectId)) {
+      return null
+    }
+    if (!mcpFloorFilenameProject(filename)) {
+      return null
+    }
     return `/api/share/${encodeURIComponent(shareToken.trim())}/twin-3d/backdrop?file=${encodeURIComponent(filename)}`
   }
   return trimmedUrl
 }
 
 export type ProjectBackdropAllowlist = {
-  /** 本项目点位图/3D 实际引用的媒体文件名白名单 */
+  /** 本项目点位图/3D 实际引用的媒体文件名白名单（已过滤跨项目私有图纸） */
   allowedMediaFiles: Set<string>
   /** 本项目引用的内置示例图文件名白名单（仅 demo-plans） */
   allowedDemoFiles: Set<string>
@@ -241,9 +253,10 @@ export type ProjectBackdropAllowlist = {
 
 /**
  * 提取单个项目实际引用的全部底图白名单（仅限 `pointMap` sheets 与 `twin3d.backdrop2d`）。
- * 用于 `/api/share/[token]/twin-3d/backdrop` 严格防越权代理，绝不放行未被引用的任意媒体文件。
+ * 同步复用 `isMcpFloorMediaOwnedByProject` 校验私有图纸项目归属：即使项目 JSON 被注入其他项目的 `mcp-floor-*` 文件名，也绝不放行。
  */
 export function collectProjectBackdropAllowlist(project: {
+  id?: string | number | null
   pointMap?: unknown
   twin3d?: unknown
 }): ProjectBackdropAllowlist {
@@ -255,6 +268,12 @@ export function collectProjectBackdropAllowlist(project: {
   const registerUrl = (rawUrl: string | null | undefined) => {
     const mediaFile = extractMediaFilenameFromUrl(rawUrl)
     if (mediaFile) {
+      if (
+        mediaFile.toLowerCase().startsWith(MCP_FLOOR_PREFIX) &&
+        !isMcpFloorMediaOwnedByProject(mediaFile, project.id)
+      ) {
+        return null
+      }
       allowedMediaFiles.add(mediaFile)
       return { kind: 'media' as const, filename: mediaFile }
     }

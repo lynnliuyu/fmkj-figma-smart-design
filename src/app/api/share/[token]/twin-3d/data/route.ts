@@ -29,21 +29,24 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   })
   if (!safePayload) return failJson(404, '该方案未配置 3D 空间')
 
-  // 将私有 mcp-floor-* 底图改写为带 share token 校验的只读代理路由，不放宽 Media 全局读权限
+  // 将本项目私有 mcp-floor-* 底图改写为带 share token 校验的只读代理路由，拒绝跨项目私有底图泄漏
   const proxiedSheet = safePayload.sheet
     ? {
         ...safePayload.sheet,
-        imageUrl: toShareBackdropUrl(trimmed, safePayload.sheet.imageUrl),
+        imageUrl: toShareBackdropUrl(trimmed, safePayload.sheet.imageUrl, access.project.id),
       }
     : null
-  const proxiedBackdrop2d = safePayload.shell.backdrop2d
-    ? {
-        ...safePayload.shell.backdrop2d,
-        imageUrl:
-          toShareBackdropUrl(trimmed, safePayload.shell.backdrop2d.imageUrl) ??
-          safePayload.shell.backdrop2d.imageUrl,
-      }
-    : undefined
+  const proxiedBackdropUrl = safePayload.shell.backdrop2d
+    ? toShareBackdropUrl(trimmed, safePayload.shell.backdrop2d.imageUrl, access.project.id)
+    : null
+  const proxiedBackdrop2d =
+    safePayload.shell.backdrop2d && proxiedBackdropUrl
+      ? {
+          ...safePayload.shell.backdrop2d,
+          imageUrl: proxiedBackdropUrl,
+        }
+      : undefined
+  const { backdrop2d: _ignoredBackdrop, ...shellWithoutBackdrop } = safePayload.shell
 
   return jsonNoStore({
     ok: true,
@@ -51,7 +54,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
       ...safePayload,
       sheet: proxiedSheet,
       shell: {
-        ...safePayload.shell,
+        ...shellWithoutBackdrop,
         ...(proxiedBackdrop2d ? { backdrop2d: proxiedBackdrop2d } : {}),
       },
     },

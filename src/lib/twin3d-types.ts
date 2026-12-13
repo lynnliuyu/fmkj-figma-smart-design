@@ -119,6 +119,7 @@ export type Twin3dRoomSpec = {
     | 'laundry'
     | 'utility'
     | 'closet'
+    | 'pool'
   polygon: Twin3dVec2Mm[]
   ceilingHeight?: number
   floorElevationMm?: number

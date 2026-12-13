@@ -302,6 +302,45 @@ it('preserves explicit readonly=1 / perm=view compatibility on share host', asyn
     expect(iframe.src).toContain('perm=view')
     expect(iframe.src).toContain('readonly=1')
     expect(container.textContent).toContain('只读预览')
+
+    // Re-handshakes cleanly when iframe emits standby twin:ready even after reload or mode switch
+    const frameWindow = iframe.contentWindow!
+    const post = vi.spyOn(frameWindow, 'postMessage').mockImplementation(() => undefined)
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: window.location.origin,
+          source: frameWindow,
+          data: {
+            protocol: '1.0',
+            kind: 'twin:ready',
+            planId: '__eevee_client_standby__',
+            entityCount: 0,
+          },
+        }),
+      )
+    })
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post.mock.calls[0]?.[0]).toMatchObject({
+      kind: 'eevee:init_from_project',
+      embedMode: 'share',
+    })
+    // Simulating iframe reload sending standby twin:ready again must re-deliver init_from_project
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: window.location.origin,
+          source: frameWindow,
+          data: {
+            protocol: '1.0',
+            kind: 'twin:ready',
+            planId: '__eevee_client_standby__',
+            entityCount: 0,
+          },
+        }),
+      )
+    })
+    expect(post).toHaveBeenCalledTimes(2)
   } finally {
     await act(async () => root.unmount())
     container.remove()

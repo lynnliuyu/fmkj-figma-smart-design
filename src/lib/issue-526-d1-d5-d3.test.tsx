@@ -666,16 +666,71 @@ describe('Issue #526 D5 · 索引直查 + 私有底图代理 + /join 与 /share 
     expect(rOk.headers.get('x-content-type-options')).toBe('nosniff')
     expect(Buffer.from(await rOk.arrayBuffer())).toEqual(pngBytes)
 
-    // 7. 3D 分享数据接口自动把私有 mcp-floor-* 改写为代理路由，普通公开媒体保持不变
-    expect(toShareBackdropUrl(TOKEN, `/api/media/file/${ownFile}`)).toBe(
+    // 7. 3D 分享数据接口自动把本项目私有 mcp-floor-* 改写为代理路由，普通公开媒体保持不变，跨项目私图严格拒放
+    expect(toShareBackdropUrl(TOKEN, `/api/media/file/${ownFile}`, PROJ_UUID)).toBe(
       `/api/share/${TOKEN}/twin-3d/backdrop?file=${encodeURIComponent(ownFile)}`,
     )
-    expect(toShareBackdropUrl(TOKEN, '/api/media/file/public-img.png')).toBe(
+    expect(toShareBackdropUrl(TOKEN, `/api/media/file/${otherFile}`, PROJ_UUID)).toBeNull()
+    expect(toShareBackdropUrl(TOKEN, '/api/media/file/public-img.png', PROJ_UUID)).toBe(
       '/api/media/file/public-img.png',
     )
-    const allowlist = collectProjectBackdropAllowlist({ twin3d: shell })
+    const allowlist = collectProjectBackdropAllowlist({ id: PROJ_UUID, twin3d: shell })
     expect(allowlist.allowedMediaFiles.has(ownFile)).toBe(true)
     expect(allowlist.allowedMediaFiles.has(otherFile)).toBe(false)
+
+    // 7b. 纵深防御：即使项目 A 的 twin3d/pointMap 被恶意注入项目 B 的 mcp-floor-* 文件名，仍须返回 403 且禁止代理
+    const poisonedShell = {
+      ...shell,
+      backdrop2d: {
+        imageUrl: `/api/media/file/${otherFile}`,
+        sourceWidth: 1200,
+        sourceHeight: 800,
+      },
+    }
+    const poisonedAllowlist = collectProjectBackdropAllowlist({
+      id: PROJ_UUID,
+      twin3d: poisonedShell,
+    })
+    expect(poisonedAllowlist.allowedMediaFiles.size).toBe(0)
+    expect(poisonedAllowlist.primary).toBeNull()
+
+    mocks.find.mockResolvedValueOnce({
+      docs: [
+        {
+          id: PROJ_UUID,
+          shareConfig: { enabled: true, token: TOKEN, passwordHash },
+          twin3d: poisonedShell,
+        },
+      ],
+    })
+    const rPoisoned = await getBackdrop(
+      new Request(`http://localhost/api/share/${TOKEN}/twin-3d/backdrop?file=${otherFile}`),
+      { params: Promise.resolve({ token: TOKEN }) },
+    )
+    expect(rPoisoned.status).toBe(403)
+
+    // 7c. 路径穿越与双重编码穿越（%2e%2e%2f / %252e%252e%252f / ..%5c）均严格 403
+    for (const malicious of [
+      '../etc/passwd',
+      '%2e%2e%2fetc%2fpasswd',
+      '%252e%252e%252fetc%252fpasswd',
+      '..%5csecret.png',
+    ]) {
+      mocks.find.mockResolvedValueOnce({
+        docs: [
+          {
+            id: PROJ_UUID,
+            shareConfig: { enabled: true, token: TOKEN, passwordHash },
+            twin3d: shell,
+          },
+        ],
+      })
+      const rTrav = await getBackdrop(
+        new Request(`http://localhost/api/share/${TOKEN}/twin-3d/backdrop?file=${malicious}`),
+        { params: Promise.resolve({ token: TOKEN }) },
+      )
+      expect(rTrav.status).toBe(403)
+    }
 
     mocks.find
       .mockResolvedValueOnce({
