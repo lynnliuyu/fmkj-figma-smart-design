@@ -18,7 +18,14 @@ import {
   createBlueprintMorphController, tweenCameraSpherical,
   type BlueprintMorphController, type ViewDimensionMode,
 } from '../smart/blueprintMorph3D';
-import { createPedestalShadow, createSandboxPedestal, fitPedestalShadow, type SandboxPedestalController } from '../smart/sandboxPedestal3D';
+import {
+  createPedestalShadow,
+  createSandboxPedestal,
+  createStudioBackdrop,
+  fitPedestalShadow,
+  type SandboxPedestalController,
+  type StudioBackdropController,
+} from '../smart/sandboxPedestal3D';
 import {
   createSmartEffectsController, type SelectedSmartDevice, type SmartEffectsController,
   type SolarBeamContext,
@@ -286,6 +293,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const groundPlaneRef = useRef<THREE.Mesh | null>(null);
+  const studioBackdropRef = useRef<StudioBackdropController | null>(null);
   const interactionFxRef = useRef<SceneInteractionFxOverlay | null>(null);
   const poweredResidenceFxRef = useRef<PoweredResidenceFxController | null>(null);
   const carHomeFxRef = useRef<CarHomeFxController | null>(null);
@@ -524,8 +532,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const effectiveShadowSize = isSoftware ? Math.min(1024, quality.shadowMapSize) : quality.shadowMapSize;
     keyLight.shadow.mapSize.set(effectiveShadowSize, effectiveShadowSize);
     keyLight.shadow.radius = quality.shadowRadius;
-    keyLight.shadow.bias = -0.00055;
-    keyLight.shadow.normalBias = 0.05;
+    keyLight.shadow.bias = effectiveShadowSize >= 2048 ? -0.00032 : -0.00052;
+    keyLight.shadow.normalBias = effectiveShadowSize >= 2048 ? 0.028 : 0.045;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 68;
     scene.add(keyLight);
@@ -545,6 +553,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const ground = createPedestalShadow();
     scene.add(ground);
     groundPlaneRef.current = ground;
+
+    const studioBackdrop = createStudioBackdrop();
+    scene.add(studioBackdrop.root);
+    studioBackdropRef.current = studioBackdrop;
 
     const materials = createWhiteModelMaterials(stateRef.current.theme, { slimMaterials: stateRef.current.embedHero });
     if (stateRef.current.embedHero) materials.setTranslucentBlend?.(curTranslucentFactorRef.current);
@@ -1185,8 +1197,23 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       const deck = pedestalRef.current?.root;
       ground.visible = Boolean(deck?.visible);
       ground.material.opacity = solar.shadowOpacity * (deck?.scale.y ?? 0);
+      const backdropOpacity = isHeroScrub
+        ? Math.max(0, Math.min(1, (smoothedHeroProgressRef.current - 0.16) / 0.26))
+        : activeViewMode === '2d'
+          ? 0
+          : isMorphRunning
+            ? Math.max(0, Math.min(1, ((morph?.getStatus().progress ?? 1) - 0.12) / 0.3))
+            : 1;
+      studioBackdrop.update(solar, cx, cz, backdropOpacity, lightAlpha);
       renderer.toneMappingExposure += (solar.exposure - renderer.toneMappingExposure) * lightAlpha;
-      scene.environmentIntensity += (resolveStudioEnvIntensity(curState.theme, solar.envIntensity) - scene.environmentIntensity) * lightAlpha;
+      const continuousEnvTarget = Math.max(
+        0.26 + (1 - solar.indoorWarmBalance) * 0.34,
+        solar.envIntensity
+      );
+      scene.environmentIntensity +=
+        (Math.min(resolveStudioEnvIntensity(curState.theme, solar.envIntensity), continuousEnvTarget) -
+          scene.environmentIntensity) *
+        lightAlpha;
       built?.architecturalPolish.updateTheme(curState.theme);
       built?.architecturalPolish.setWallMode(curState.wallMode);
       pedestalRef.current?.update(curState.theme, curState.weather, elapsed);
@@ -1353,6 +1380,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       keyLight.shadow.dispose();
       ground.geometry.dispose();
       ground.material.dispose();
+      studioBackdrop.dispose();
+      studioBackdropRef.current = null;
       envRTRef.current?.dispose();
       envRTRef.current = null;
       scene.environment = null;
@@ -1381,6 +1410,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     const targetShadowSize = isSoftwareRendererRef.current ? Math.min(1024, nextQ.shadowMapSize) : nextQ.shadowMapSize;
     if (keyLight) {
       keyLight.shadow.radius = nextQ.shadowRadius;
+      keyLight.shadow.bias = targetShadowSize >= 2048 ? -0.00032 : -0.00052;
+      keyLight.shadow.normalBias = targetShadowSize >= 2048 ? 0.028 : 0.045;
       if (keyLight.shadow.mapSize.x !== targetShadowSize) {
         keyLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
         keyLight.shadow.map?.dispose();
@@ -1521,7 +1552,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
     const cx = mm(compiled.boundsMm.centerX), cz = mm(compiled.boundsMm.centerY);
     const span = Math.max(mm(compiled.boundsMm.width), mm(compiled.boundsMm.depth), 6);
-    const halfFrustum = span * 0.89;
+    const halfFrustum = span * 0.86;
     keyLight.target.position.set(cx, 0, cz);
     keyLight.shadow.camera.left = -halfFrustum;
     keyLight.shadow.camera.right = halfFrustum;
@@ -1801,6 +1832,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
 
   useEffect(() => {
     materialsRef.current?.setTheme(theme);
+    builtRef.current?.invalidateSettledBatch?.();
     markShadowsDirty(); markNeedsRender(heroBurstMs(1800));
   }, [theme, markShadowsDirty, markNeedsRender, heroBurstMs]);
 
@@ -1809,6 +1841,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       curTranslucentFactorRef.current = translucentMode ? 1 : 0;
       materialsRef.current?.setTranslucentMode(translucentMode);
     }
+    builtRef.current?.invalidateSettledBatch?.();
     markShadowsDirty(); markNeedsRender(heroBurstMs(900));
   }, [translucentMode, markShadowsDirty, markNeedsRender, heroBurstMs]);
 

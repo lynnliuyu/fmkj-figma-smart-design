@@ -29,10 +29,11 @@ describe('Sandbox Pedestal 3D & Weather System 3D', () => {
       expect(pedestal.root.children.length).toBeGreaterThanOrEqual(5);
 
       // Flush-seated 3mm into the -0.055m room floor slab (zero air gap, strictly below y=0 floor)
+      // Issue #559: thickened sculpted architectural stone plinth (-0.052m -> -0.380m = 32.8cm museum weight)
       expect(pedestal.pedestalTopY).toBeLessThanOrEqual(-0.048);
       expect(pedestal.pedestalTopY).toBeGreaterThanOrEqual(-0.06);
       expect(pedestal.pedestalTopY).toBeCloseTo(-0.052, 4);
-      expect(pedestal.pedestalBottomY).toBeCloseTo(-0.22, 4);
+      expect(pedestal.pedestalBottomY).toBeCloseTo(-0.38, 4);
 
       const box = new THREE.Box3().setFromObject(pedestal.root);
       expect(box.isEmpty()).toBe(false);

@@ -50,14 +50,15 @@ export function resolveRenderQuality(
   })();
 
   if (embedHero) {
-    // Issue #464: 官网展厅模式单一恒定丝滑基线 DPR（桌面 1.5 / 移动 1.25），彻底取消 1.75↔1.5 乒乓 resize 与帧缓冲重分配
+    // Issue #464 + #559: 官网展厅模式单一恒定丝滑基线 DPR（桌面 1.5 / 移动 1.25），零乒乓 resize；
+    // 桌面硬件渲染阴影升级至 2048 清晰度（移动端/软渲染器继续安全兜底 1024）
     if (effective === 'lite') {
       return {
         tier: 'balanced',
         maxDpr: 1.25,
         interactiveDpr: 1.25,
         shadowMapSize: 1024,
-        shadowRadius: 2.6,
+        shadowRadius: 2.5,
         idleFps: 0,
         overlaySkipFrames: 1,
       };
@@ -66,8 +67,8 @@ export function resolveRenderQuality(
       tier: 'high',
       maxDpr: 1.5,
       interactiveDpr: 1.5,
-      shadowMapSize: 1024,
-      shadowRadius: 2.6,
+      shadowMapSize: 2048,
+      shadowRadius: 2.1,
       idleFps: 0,
       overlaySkipFrames: 1,
     };

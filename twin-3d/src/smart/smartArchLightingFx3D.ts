@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { clamp, mm } from '../core/geometryUtils';
+import {
+  createArchStripLightingBatcher,
+  createNoMainLightingBatcher,
+} from '../core/archLightingBatch';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from '../core/meshMerge';
 import { facingToRotationY, type WallGeometryInfo } from '../core/placementSolver';
 import { isSwimmingPoolRoom } from '../core/poolWaterBuilder';
@@ -743,6 +747,33 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
     return out;
   };
 
+  const noMainBatchLensMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 1, depthWrite: false, side: THREE.DoubleSide }));
+  const noMainBatchSlotMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 1, depthWrite: false }));
+  const noMainBatchBeamMat = downlightBeamTex ? softenBeamSilhouette(fxBasicMat(0xffffff, 1, { map: downlightBeamTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })) : null;
+  if (noMainBatchBeamMat) noMainBatchBeamMat.vertexColors = true;
+  const noMainBatchPoolMat = radialGlowTex ? fxBasicMat(0xffffff, 1, { map: radialGlowTex, blending: THREE.AdditiveBlending, poly: -4 }) : null;
+  if (noMainBatchPoolMat) noMainBatchPoolMat.vertexColors = true;
+
+  const archBatchDiffuserMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }));
+  const archBatchBloomMat = coveBloomTex ? fxBasicMat(0xffffff, 1, { map: coveBloomTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }) : null;
+  if (archBatchBloomMat) archBatchBloomMat.vertexColors = true;
+  const archBatchWashMat = linearWashTex ? fxBasicMat(0xffffff, 1, { map: linearWashTex, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, poly: -2 }) : null;
+  if (archBatchWashMat) archBatchWashMat.vertexColors = true;
+
+  const noMainBatcher = createNoMainLightingBatcher({
+    parentGroup: noMainLightingGroup,
+    lensMat: noMainBatchLensMat,
+    slotMat: noMainBatchSlotMat,
+    beamMat: noMainBatchBeamMat,
+    poolMat: noMainBatchPoolMat,
+  });
+  const archStripBatcher = createArchStripLightingBatcher({
+    parentGroup: archStripsGroup,
+    diffuserMat: archBatchDiffuserMat,
+    bloomMat: archBatchBloomMat,
+    washMat: archBatchWashMat,
+  });
+
   const mergeStaticMeshes = () => {
     for (const rig of archStripRigs.values()) {
       if (heroMode) {
@@ -787,6 +818,7 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
       for (const m of batch.batchedSources) m.layers.set(2);
       noMainLightingGroup.add(batch.group);
     }
+    noMainBatcher.build(noMainLightRigs.values());
   };
 
   const archStripsFullStaticBatch = createDynamicStaticBatch();
@@ -829,11 +861,12 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
 
     stripStateById.clear();
     for (const s of state.lightStrips) stripStateById.set(s.id, s);
-    const stripEmissiveGain = isNight ? 2.45 : isSunset ? 1.75 : isMist ? 0.96 : 0.68;
-    const stripBloomGain = isNight ? 0.44 : isSunset ? 0.34 : isMist ? 0.19 : 0.14;
-    const stripWashGain = isNight ? 0.58 : isSunset ? 0.42 : isMist ? 0.22 : 0.16;
-    const stripLightGain = isNight ? 1.35 : isSunset ? 0.62 : isMist ? 0.22 : 0.12;
-    const tvHaloThemeGain = isNight ? 0.42 : isSunset ? 0.26 : 0.1;
+    // Issue #559: 日间克制室内人工泛光避免发灰过曝，黄金日落平滑唤醒，月夜烘托强烈 2700K–3000K 暖金戏剧反差
+    const stripEmissiveGain = isNight ? 2.74 : isSunset ? 1.98 : isMist ? 0.78 : 0.42;
+    const stripBloomGain = isNight ? 0.46 : isSunset ? 0.36 : isMist ? 0.14 : 0.08;
+    const stripWashGain = isNight ? 0.6 : isSunset ? 0.44 : isMist ? 0.16 : 0.09;
+    const stripLightGain = isNight ? 1.48 : isSunset ? 0.68 : isMist ? 0.18 : 0.08;
+    const tvHaloThemeGain = isNight ? 0.44 : isSunset ? 0.28 : isMist ? 0.1 : 0.06;
 
     for (const rig of archStripRigs.values()) {
       const stripState = stripStateById.get(rig.id);
@@ -905,18 +938,26 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
       }
       archSig = (isNoMainMode ? 1 : 0) | (isCentralAc ? 2 : 0) | (visSegCount << 2);
     }
+    const archFullBatchActive = cutWallIds.size === 0 && (archSig >> 2) > 0;
+    // 铝槽走静态合批，发光散光条 / 柔光晕 / 洗墙光带走跨分区顶点色动态合批（每类仅 1 Draw Call）
     syncDynamicStaticBatch(
       archStripsFullStaticBatch,
       archStripsGroup,
-      cutWallIds.size === 0 && (archSig >> 2) > 0,
+      archFullBatchActive,
       archSig,
       () =>
         collectMeshesFromRoots(Array.from(archStripRigs.values(), (r) => r.group), (m, rigGrp) => {
-          if (m.material === invisibleHitMat || m.userData?.__tvHaloMat) return false;
+          if (m.material !== archChannelMat) return false;
           for (let p = m.parent; p && p !== rigGrp; p = p.parent) if (!p.visible) return false;
           return true;
         })
     );
+    archStripBatcher.sync(archFullBatchActive, archSig, archStripRigs.values(), {
+      isNoMainMode,
+      emissiveGain: stripEmissiveGain,
+      bloomGain: stripBloomGain,
+      washGain: stripWashGain,
+    });
 
     // 13. 无主灯照明系统实时联动更新
     noMainLightingGroup.visible = isNoMainMode;
@@ -930,10 +971,10 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
         downlightBaffleMat.opacity = isNight ? 0.24 : 0.3;
       }
 
-      const noMainLensGain = isNight ? 1.55 : isSunset ? 0.82 : isMist ? 0.42 : 0.28;
-      const noMainSlotGain = isNight ? 0.58 : isSunset ? 0.32 : isMist ? 0.16 : 0.12;
-      const noMainBeamGain = isNight ? 0.068 : isSunset ? 0.048 : isMist ? 0.025 : 0.012;
-      const noMainPoolGain = isNight ? 0.42 : isSunset ? 0.23 : isMist ? 0.065 : 0.035;
+      const noMainLensGain = isNight ? 1.72 : isSunset ? 0.96 : isMist ? 0.38 : 0.22;
+      const noMainSlotGain = isNight ? 0.64 : isSunset ? 0.38 : isMist ? 0.15 : 0.09;
+      const noMainBeamGain = isNight ? 0.072 : isSunset ? 0.052 : isMist ? 0.022 : 0.008;
+      const noMainPoolGain = isNight ? 0.45 : isSunset ? 0.28 : isMist ? 0.055 : 0.02;
 
       for (const rig of noMainLightRigs.values()) {
         const stats = roomLightStats.get(rig.roomId);
@@ -972,6 +1013,13 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
         }
         for (const pm of rig.poolMeshes) pm.visible = poolOp > 0.004;
       }
+
+      noMainBatcher.sync(noMainLightRigs.values(), {
+        lens: noMainLensGain,
+        slot: noMainSlotGain,
+        beam: noMainBeamGain,
+        pool: noMainPoolGain,
+      });
     }
   };
 
@@ -998,6 +1046,8 @@ export function createArchLightingFxSubsystem(deps: ArchLightingFxSubsystemDeps)
 
   const dispose = () => {
     clearDynamicStaticBatch(archStripsFullStaticBatch, archStripsGroup);
+    archStripBatcher.dispose();
+    noMainBatcher.dispose();
     archStripRigs.clear();
     noMainLightRigs.clear();
     stripStateById.clear();
