@@ -203,6 +203,7 @@ export interface FloorPlanViewportProps {
   standby?: boolean;
   warmupBeforeMorph?: boolean;
   onIntroCurtainChange?: (visible: boolean) => void;
+  onMorphActiveChange?: (active: boolean) => void;
   onGarageDoorPhysicalOpenChange?: (openingId: string, openPercent: number) => void;
   onVehicleDoorwayStatusesChange?: (statuses: ReadonlyArray<VehiclePhysicalDoorwayStatus>) => void;
 }
@@ -217,7 +218,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   morphTrigger = 0, morphDurationSec, autoPlayMorph = true, onRegisterExportPng,
   onRegisterCaptureSnapshot, embedHero = false, embedMode = 'standalone', heroProgress = null, heroProgressRef,
   onRegisterHeroWake, onRegisterDirectorCamera, onHeroWheel,
-  standby = false, warmupBeforeMorph = false, onIntroCurtainChange,
+  standby = false, warmupBeforeMorph = false, onIntroCurtainChange, onMorphActiveChange,
   onGarageDoorPhysicalOpenChange, onVehicleDoorwayStatusesChange,
 }) => {
   const effectiveSolarHour = solarHour ?? defaultSolarHourForTheme(theme);
@@ -263,6 +264,8 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   onLoadingProgressRef.current = onLoadingProgress;
   const onIntroCurtainChangeRef = useRef(onIntroCurtainChange);
   onIntroCurtainChangeRef.current = onIntroCurtainChange;
+  const onMorphActiveChangeRef = useRef(onMorphActiveChange);
+  onMorphActiveChangeRef.current = onMorphActiveChange;
   const onGarageDoorPhysicalOpenRef = useRef(onGarageDoorPhysicalOpenChange);
   onGarageDoorPhysicalOpenRef.current = onGarageDoorPhysicalOpenChange;
   const onVehicleDoorwayStatusesRef = useRef(onVehicleDoorwayStatusesChange);
@@ -1054,6 +1057,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       if (isMorphRunning) {
         if (!wasMorphActiveRef.current) {
           wasMorphActiveRef.current = true;
+          onMorphActiveChangeRef.current?.(true);
           morphFrameDeltasRef.current = [];
           lastMorphFrameNowRef.current = now;
         } else if (lastMorphFrameNowRef.current > 0) {
@@ -1064,6 +1068,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
         }
       } else if (wasMorphActiveRef.current) {
         wasMorphActiveRef.current = false;
+        onMorphActiveChangeRef.current?.(false);
         lastMorphFrameNowRef.current = 0;
         shadowsDirtyRef.current = true;
         if (tailGlbRevealQueueRef.current.length === 0) scheduleDeferredPrecompile();

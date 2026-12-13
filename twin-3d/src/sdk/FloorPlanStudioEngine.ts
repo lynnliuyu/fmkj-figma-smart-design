@@ -102,6 +102,10 @@ export interface StudioEngineSnapshot {
   shellItemColorOverrides: Record<string, string>;
   /** 宿主指定的嵌入模式（standalone / design / share / live / hero） */
   embedModeOverride: EeveeEmbedMode | null;
+  /** 宿主指定的 HUD 外框模式（default / frameless） */
+  hudModeOverride: 'default' | 'frameless' | null;
+  /** 宿主触发的全屋智控面板展开/收起请求 */
+  smartPanelToggleRequest: { seq: number; collapsed?: boolean } | null;
   /** 宿主驱动的强弱电/智能点位高亮与线框/标注显隐状态 */
   mepHighlight: boolean;
   showEdges: boolean;
@@ -272,6 +276,9 @@ export class FloorPlanStudioEngine {
   private snapshotRequest: StudioEngineSnapshot['snapshotRequest'] = null;
   private shellItemColorOverrides: Record<string, string> = {};
   private embedModeOverride: EeveeEmbedMode | null = null;
+  private hudModeOverride: 'default' | 'frameless' | null = null;
+  private smartPanelToggleSeq = 0;
+  private smartPanelToggleRequest: StudioEngineSnapshot['smartPanelToggleRequest'] = null;
   private mepHighlight = false;
   private showEdges = false;
   private showAnnotations = true;
@@ -348,6 +355,8 @@ export class FloorPlanStudioEngine {
       snapshotRequest: this.snapshotRequest,
       shellItemColorOverrides: this.shellItemColorOverrides,
       embedModeOverride: this.embedModeOverride,
+      hudModeOverride: this.hudModeOverride,
+      smartPanelToggleRequest: this.smartPanelToggleRequest,
       mepHighlight: this.mepHighlight,
       showEdges: this.showEdges,
       showAnnotations: this.showAnnotations,
@@ -1079,12 +1088,26 @@ export class FloorPlanStudioEngine {
         this.notify();
         return;
 
+      case 'eevee:toggle_wifi':
+        this.wifiCoverageVisible = msg.visible !== undefined ? msg.visible : !this.wifiCoverageVisible;
+        this.notify();
+        return;
+
       case 'eevee:set_theme':
         this.theme = msg.theme;
         this.solarHour = msg.solarHour !== undefined ? msg.solarHour : defaultSolarHourForTheme(msg.theme);
         if (msg.weather !== undefined) this.weather = msg.weather;
         if (msg.translucentMode !== undefined) this.translucentMode = msg.translucentMode;
         this.notify();
+        return;
+
+      case 'eevee:set_weather':
+        this.weather = msg.weather;
+        this.notify();
+        return;
+
+      case 'eevee:set_solar_hour':
+        this.setSolarHour(msg.solarHour);
         return;
 
       case 'eevee:set_mep_highlight':
@@ -1102,7 +1125,21 @@ export class FloorPlanStudioEngine {
         return;
 
       case 'eevee:set_scene':
+      case 'eevee:apply_scene':
         this.applyCmd({ type: 'scene', sceneId: msg.sceneId });
+        this.notify();
+        return;
+
+      case 'eevee:toggle_smart_panel':
+        this.smartPanelToggleRequest = {
+          seq: ++this.smartPanelToggleSeq,
+          collapsed: msg.collapsed,
+        };
+        this.notify();
+        return;
+
+      case 'eevee:set_hud_mode':
+        this.hudModeOverride = msg.hud;
         this.notify();
         return;
 
