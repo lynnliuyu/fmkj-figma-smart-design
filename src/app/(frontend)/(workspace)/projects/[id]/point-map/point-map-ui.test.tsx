@@ -39,8 +39,13 @@ vi.mock('@/components/workspace-chrome', () => ({
   }),
 }))
 
+const boardCanvasSpy = vi.fn()
+
 vi.mock('@/board/canvas/board-canvas', () => ({
-  BoardCanvas: () => <div data-testid="mock-board-canvas" />,
+  BoardCanvas: (props: Record<string, unknown>) => {
+    boardCanvasSpy(props)
+    return <div data-testid="mock-board-canvas" />
+  },
 }))
 
 vi.mock('./display-profile-action', () => ({
@@ -121,6 +126,7 @@ beforeEach(() => {
   pushMock.mockReset()
   refreshMock.mockReset()
   toastMock.mockReset()
+  boardCanvasSpy.mockReset()
   setDisplayProfileMock.mockReset().mockResolvedValue({ ok: true })
   syncQuoteMock.mockReset().mockResolvedValue({
     ok: true,
@@ -460,6 +466,22 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
         />,
       )
 
+      const getLatestCanvasProps = () =>
+        boardCanvasSpy.mock.calls.at(-1)?.[0] as {
+          doc: { objects: Array<{ kind: string }> }
+          view: { layers: { area: boolean; shape: boolean; symbol: boolean; sheet: boolean } }
+          readOnly: boolean
+          dropType?: string
+          onDrop?: unknown
+        }
+
+      // 未规范复刻前：原上传图正常显示全部 2 个点位且允许编辑与拖放
+      expect(getLatestCanvasProps().doc.objects.filter((o) => o.kind === 'symbol')).toHaveLength(2)
+      expect(getLatestCanvasProps().view.layers.symbol).toBe(true)
+      expect(getLatestCanvasProps().readOnly).toBe(false)
+      expect(getLatestCanvasProps().dropType).toBeTruthy()
+      expect(container.querySelector('[data-slot="point-map-original-backdrop-banner"]')).toBeNull()
+
       const stdBtn = container.querySelector(
         '[data-slot="point-map-standardize-button"]',
       ) as HTMLButtonElement | null
@@ -489,8 +511,11 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
       ) as HTMLButtonElement | null
       expect(stdSwitchBtn?.getAttribute('aria-pressed')).toBe('true')
       expect(origSwitchBtn?.getAttribute('aria-pressed')).toBe('false')
+      expect(getLatestCanvasProps().doc.objects.filter((o) => o.kind === 'symbol')).toHaveLength(2)
+      expect(getLatestCanvasProps().view.layers.symbol).toBe(true)
+      expect(getLatestCanvasProps().readOnly).toBe(false)
 
-      // 切换回原图：0 次额外 /standardize 扣费调用，点位数量保持 2 个
+      // 切换回原图：0 次额外 /standardize 扣费调用；画布彻底隐藏点位/区域/灯带并禁放，底层 2 个点位 100% 保留
       await click(origSwitchBtn!)
       expect(origSwitchBtn?.getAttribute('aria-pressed')).toBe('true')
       expect(
@@ -499,6 +524,41 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
       expect(toastMock).toHaveBeenCalledWith(
         expect.objectContaining({ body: expect.stringContaining('0 扣费') }),
       )
+
+      const origCanvasProps = getLatestCanvasProps()
+      expect(origCanvasProps.doc.objects.every((o) => o.kind === 'sheet')).toBe(true)
+      expect(origCanvasProps.view.layers.symbol).toBe(false)
+      expect(origCanvasProps.view.layers.area).toBe(false)
+      expect(origCanvasProps.view.layers.shape).toBe(false)
+      expect(origCanvasProps.view.layers.sheet).toBe(true)
+      expect(origCanvasProps.readOnly).toBe(true)
+      expect(origCanvasProps.dropType).toBeUndefined()
+      expect(origCanvasProps.onDrop).toBeUndefined()
+      // 底层点位数量完好保留（状态栏仍显示 2 点位）
+      expect(container.querySelector('[data-slot="point-map-statusbar"]')?.textContent).toContain(
+        '2 点位',
+      )
+
+      const origBanner = container.querySelector('[data-slot="point-map-original-backdrop-banner"]')
+      expect(origBanner).not.toBeNull()
+      expect(origBanner?.textContent).toContain('当前为原始底图对照视图（点位已按规范图隐藏）')
+
+      // 点击提示条中的「切回规范底图」立即恢复全部 2 个点位与可编辑状态
+      const switchBackBtn = container.querySelector(
+        '[data-slot="point-map-switch-back-standardized"]',
+      ) as HTMLButtonElement | null
+      expect(switchBackBtn).not.toBeNull()
+      await click(switchBackBtn!)
+
+      expect(stdSwitchBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(container.querySelector('[data-slot="point-map-original-backdrop-banner"]')).toBeNull()
+      const restoredCanvasProps = getLatestCanvasProps()
+      expect(restoredCanvasProps.doc.objects.filter((o) => o.kind === 'symbol')).toHaveLength(2)
+      expect(restoredCanvasProps.view.layers.symbol).toBe(true)
+      expect(restoredCanvasProps.view.layers.area).toBe(true)
+      expect(restoredCanvasProps.readOnly).toBe(false)
+      expect(restoredCanvasProps.dropType).toBeTruthy()
+      expect(restoredCanvasProps.onDrop).toBeTypeOf('function')
     } finally {
       vi.unstubAllGlobals()
     }

@@ -112,6 +112,29 @@ const RELATIVE_RELATIONS = new Set([
 ])
 const ENTRY_DOOR_RE =
   /入户门|入户大门|户门|(?:^|[_ -])(?:front|main|entry|entrance)[_ -]door(?:$|[_ -])|(?:^|[_ -])door[_ -](?:front|main|entry|entrance)(?:$|[_ -])/i
+const SLIDING_GLASS_DOOR_RE =
+  /推拉门|移门|落地玻璃门|玻璃移门|玻璃推拉门|露台门|阳台门|庭院门|sliding|patio[_ -]?door|terrace[_ -]?door|balcony[_ -]?door|french[_ -]?doors?|correder|corrediz/iu
+const GARAGE_DOOR_RE =
+  /车库门|卷帘门|翻板门|车库出入口|garage[_ -]?door|sectional[_ -]?door|roll[_ -]?up|port[oó]n/iu
+const LEGEND_OR_CLUTTER_ROOM_RE =
+  /(?:instalaciones\s+el[eé]ctricas|electrical\s+symbols?|\blegend\b|общая\s+площадь|экспликация|图例|标题栏|说明表|面积表|符号说明|图签|比例尺|指北针|备注栏)/iu
+const LIVING_OR_BEDROOM_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>([
+  'living',
+  'dining',
+  'living_dining',
+  'master_bedroom',
+  'bedroom',
+])
+const TERRACE_OR_BALCONY_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['terrace', 'balcony'])
+const OUTDOOR_CLUTTER_EXEMPT_ASSETS = new Set<string>([
+  'courtyard_tree',
+  'pergola_slatted',
+  'outdoor_dining_table',
+  'outdoor_armchair',
+  'outdoor_table_round',
+  'patio_lounge_chair',
+  'entry_steps',
+])
 
 function detectUnitScale(raw: Record<string, unknown>, rawWalls: unknown[]): number {
   const meta =
@@ -396,10 +419,29 @@ function parseOpeningSpecs(
     const wm = wallMeasureMap.get(wallId)
     if (!wm) continue
     const openingType = resolveTwin3dOpeningType(o.type)
+    const rawHints = [o.id, o.name, o.label, o.doorStyle, o.door_style, o.style].filter(
+      (value): value is string => typeof value === 'string' && value.trim().length > 0,
+    )
     const entryLabel = [o.id, o.name, o.label].some(
       (value) => typeof value === 'string' && ENTRY_DOOR_RE.test(value),
     )
-    const type = openingType === 'interior_door' && entryLabel ? 'entry_door' : openingType
+    const slidingLabel = rawHints.some((value) => SLIDING_GLASS_DOOR_RE.test(value))
+    const garageLabel = rawHints.some((value) => GARAGE_DOOR_RE.test(value))
+    let type = openingType === 'interior_door' && entryLabel ? 'entry_door' : openingType
+    if (
+      garageLabel &&
+      (type === 'interior_door' || type === 'entry_door' || type === 'archway' || type === null)
+    ) {
+      type = 'garage_door'
+    } else if (
+      slidingLabel &&
+      (type === 'interior_door' ||
+        type === 'entry_door' ||
+        type === 'floor_window' ||
+        type === null)
+    ) {
+      type = 'sliding_door'
+    }
     if (!type) continue
 
     let rawOffset = scaleDim(finiteNum(o.offsetAlongWall ?? o.offset_along_wall), unitScale)
@@ -568,6 +610,7 @@ export function parseAndAlignTwin3dVisionResult(
       .filter((pt): pt is Twin3dVec2Mm => pt !== null)
       .map(([px, py]) => [px + shiftX, py + shiftY] as Twin3dVec2Mm)
     if (!name || poly.length < 3) continue
+    if (LEGEND_OR_CLUTTER_ROOM_RE.test(name)) continue
     const ceilingHeight = optInt(
       scaleDim(finiteNum(rm.ceilingHeight ?? rm.ceiling_height), unitScale),
       1800,
@@ -662,6 +705,63 @@ export function parseAndAlignTwin3dVisionResult(
   }
   const roomIds = new Set(rooms.map((r) => r.id))
 
+  // 后处理加固：结合房间拓扑自动纠正被错标为实心平开门的露台/阳台/庭院大跨度落地玻璃移门，以及车库外墙宽门洞
+  const findRoomAt = (x: number, y: number): Twin3dRoomSpec | null =>
+    rooms.find((r) => pointInTwin3dPolygon(x, y, r.polygon)) ?? null
+  const entryDoorCount = openings.filter((op) => op.type === 'entry_door').length
+  for (let i = 0; i < openings.length; i++) {
+    const op = openings[i]
+    const wm = wallMeasureMap.get(op.wallId)
+    if (!wm || wm.length <= 0) continue
+    const tx = (wm.wall.end[0] - wm.wall.start[0]) / wm.length
+    const ty = (wm.wall.end[1] - wm.wall.start[1]) / wm.length
+    const ox = wm.wall.start[0] + tx * op.offsetAlongWall
+    const oy = wm.wall.start[1] + ty * op.offsetAlongWall
+    const nx = -ty
+    const ny = tx
+    const probeDist = Math.max(320, Math.round((wm.wall.thickness ?? 240) / 2 + 240))
+    const roomA = findRoomAt(ox + nx * probeDist, oy + ny * probeDist)
+    const roomB = findRoomAt(ox - nx * probeDist, oy - ny * probeDist)
+    const width = op.width ?? 0
+
+    // 1) 车库外墙宽门洞（>=2200mm）自动识别为 garage_door
+    if (
+      (op.type === 'interior_door' || op.type === 'entry_door' || op.type === 'archway') &&
+      width >= 2200 &&
+      ((roomA?.type === 'garage' && !roomB) || (roomB?.type === 'garage' && !roomA))
+    ) {
+      openings[i] = { ...op, type: 'garage_door' }
+      continue
+    }
+
+    // 2) 客厅/餐厅/主卧/卧室朝向露台/阳台/庭院的大跨度落地玻璃移门强制映射为 sliding_door（严禁实心平开门）
+    const isLivingOrBedA = roomA ? LIVING_OR_BEDROOM_ROOM_TYPES.has(roomA.type) : false
+    const isLivingOrBedB = roomB ? LIVING_OR_BEDROOM_ROOM_TYPES.has(roomB.type) : false
+    const isTerraceOrBalconyA = roomA ? TERRACE_OR_BALCONY_ROOM_TYPES.has(roomA.type) : false
+    const isTerraceOrBalconyB = roomB ? TERRACE_OR_BALCONY_ROOM_TYPES.has(roomB.type) : false
+    const connectsIndoorAndTerrace =
+      (isLivingOrBedA && isTerraceOrBalconyB) || (isLivingOrBedB && isTerraceOrBalconyA)
+    const connectsIndoorToOutside =
+      wm.wall.type === 'exterior' && ((isLivingOrBedA && !roomB) || (isLivingOrBedB && !roomA))
+
+    if (
+      op.type === 'interior_door' &&
+      ((connectsIndoorAndTerrace && (width >= 1200 || wm.wall.type === 'exterior')) ||
+        (connectsIndoorToOutside && width >= 1500))
+    ) {
+      openings[i] = { ...op, type: 'sliding_door' }
+    } else if (
+      op.type === 'entry_door' &&
+      connectsIndoorAndTerrace &&
+      width >= 1600 &&
+      entryDoorCount > 1
+    ) {
+      openings[i] = { ...op, type: 'sliding_door' }
+    }
+  }
+
+  const roomBounds = pointsBounds(rooms.flatMap((r) => r.polygon))
+
   const rawFurniture = Array.isArray(raw.furniture) ? raw.furniture : []
   const stagedFurniture: Array<{ item: Twin3dFurnitureSpec; dependsOn?: string }> = []
   const acceptedItemIds = new Set<string>()
@@ -693,6 +793,22 @@ export function parseAndAlignTwin3dVisionResult(
     const label =
       typeof rawLabel === 'string' && rawLabel.trim() ? rawLabel.trim().slice(0, 48) : undefined
     const roomId = resolveRoomRef(f.roomId ?? f.room_id, roomIdRemap, roomIds)
+    // 外缘杂块过滤：无合法所属房间且远离建筑房间包络的浮空杂块（如图例区误识别块）直接丢弃
+    if (placement.mode === 'world' && !roomId) {
+      const [px, py] = placement.position
+      const insideAnyRoom = rooms.some((r) => pointInTwin3dPolygon(px, py, r.polygon))
+      if (!insideAnyRoom) {
+        const margin = OUTDOOR_CLUTTER_EXEMPT_ASSETS.has(assetId) ? 3500 : 1200
+        if (
+          px < roomBounds.minX - margin ||
+          px > roomBounds.maxX + margin ||
+          py < roomBounds.minY - margin ||
+          py > roomBounds.maxY + margin
+        ) {
+          continue
+        }
+      }
+    }
     const size = clampParsedFurnitureSize(assetId, parseFurnitureSize(f.size, unitScale))
     stagedFurniture.push({
       item: {

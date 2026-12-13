@@ -66,12 +66,67 @@ export function isMultiUnitBundleProduct(
   )
 }
 
+export type RoomContext = {
+  areaType?: string | null
+  name?: string | null
+}
+
+const SMALL_OR_UTILITY_AREA_TYPES = new Set([
+  'laundry',
+  'utility',
+  'bathroom',
+  'balcony',
+  'corridor',
+  'entrance',
+  'closet',
+  'porch',
+  'stairs',
+])
+const SMALL_OR_UTILITY_ROOM_NAME_RE =
+  /洗衣|洗烘|家政|储藏|杂物|设备间|锅炉|卫生间|主卫|客卫|公卫|洗手间|浴室|阳台|过道|走廊|走道|玄关|门厅|衣帽间|衣柜间|更衣|门廊|楼梯|lavander[ií]a|lavadero|despensa|ba[nñ]o|vestidor/iu
+const LIVING_ROOM_NAME_RE = /客厅|客餐厅|起居|会客|living/i
+
+/** 判断空间是否属于小空间/功能间（洗衣房、储藏间、家政间、卫生间、阳台、过道、玄关、衣帽间等）。 */
+export function isSmallOrUtilityRoom(room?: RoomContext | null): boolean {
+  if (!room) return false
+  const areaType = (room.areaType ?? '').trim().toLowerCase()
+  const name = (room.name ?? '').trim()
+  if (areaType && SMALL_OR_UTILITY_AREA_TYPES.has(areaType)) return true
+  if (areaType === 'living' || LIVING_ROOM_NAME_RE.test(name)) return false
+  return Boolean(name && SMALL_OR_UTILITY_ROOM_NAME_RE.test(name))
+}
+
+const HIGH_POWER_LIVING_CEILING_NAME_RE =
+  /客厅(?:主|大)?(?:吸顶)?灯|大客厅|客餐厅(?:主|大)?(?:吸顶)?灯/
+const WATTAGE_RE = /(?:^|[^\d.])(\d{2,4})\s*[wW瓦](?![a-zA-Z0-9])/g
+
 /**
- * 自动选型品类防错配过滤 (#492)：
+ * 判断吸顶灯 SKU 是否为大功率客厅主灯（名称含「客厅灯 / 客厅主灯 / 客厅吸顶灯 / 大客厅」或标称功率 >= 80W，
+ * 如 `160W Yeelight YLXDD-0292 客厅灯`）。
+ * 常规卧室/小空间通用吸顶灯（如「客厅/卧室吸顶灯 36W」「米家吸顶灯卧室版」「纤玉智能吸顶灯 36W」）不会被误判。
+ */
+export function isHighPowerLivingCeilingLight(
+  product: Pick<SelectableProduct, 'name'> & { deviceType?: string | null },
+): boolean {
+  const name = (product.name ?? '').trim()
+  if (!name) return false
+  if (HIGH_POWER_LIVING_CEILING_NAME_RE.test(name)) return true
+  WATTAGE_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = WATTAGE_RE.exec(name)) !== null) {
+    const watts = Number(match[1])
+    if (Number.isFinite(watts) && watts >= 80) return true
+  }
+  return false
+}
+
+/**
+ * 自动选型品类防错配过滤 (#492 / #584)：
  * 1. 灯带 / 灯槽 / 线性灯（`light-strip`）绝不把纯配件（电源、驱动、变压器、控制器、盒、模块、铝槽）
  *    当作灯带本体塞给点位（例如「苏米线性灯一体电源Mesh2.0」）；库内无本体宁可留作「待选型」。
  * 2. 普通吸顶灯（`ceiling-light`）绝不把带风扇功能的扇灯/风扇/吊扇/循环扇（例如「苏米空气循环扇灯Mesh2.0」）
  *    塞给普通卧室/保姆房吸顶灯，防止单房虚增高价风扇灯。
+ * 3. 小空间/功能间（洗衣房、储藏间、家政间、卫生间、阳台、过道、玄关、衣帽间）禁止默认匹配大功率客厅主灯（`客厅灯` / `>= 80W`）。
  * 仅拦截自动选型与自动兜底，不影响设计师在报价单或点位属性栏里主动手动指定。
  */
 const LIGHT_STRIP_ACCESSORY_RE = /电源|驱动|变压器|控制器|盒|模块|铝槽/
@@ -80,6 +135,7 @@ const CEILING_LIGHT_FAN_RE = /扇灯|风扇|吊扇|循环扇/
 export function isAutoSelectMismatchedProduct(
   product: Pick<SelectableProduct, 'name'> & { deviceType?: string | null },
   targetDeviceType?: string | null,
+  opts?: { room?: RoomContext | null; excludeHighPowerLivingCeilingLight?: boolean },
 ): boolean {
   const name = (product.name ?? '').trim()
   if (!name) return false
@@ -92,7 +148,13 @@ export function isAutoSelectMismatchedProduct(
     return LIGHT_STRIP_ACCESSORY_RE.test(name)
   }
   if (deviceType === 'ceiling-light' || deviceType === '吸顶灯') {
-    return CEILING_LIGHT_FAN_RE.test(name)
+    if (CEILING_LIGHT_FAN_RE.test(name)) return true
+    if (
+      (opts?.excludeHighPowerLivingCeilingLight || isSmallOrUtilityRoom(opts?.room)) &&
+      isHighPowerLivingCeilingLight(product)
+    ) {
+      return true
+    }
   }
   return false
 }
@@ -121,14 +183,40 @@ function candidates(
   all: SelectableProduct[],
   deviceType: string,
   platform: string | null | undefined,
+  roomContexts?: ReadonlyArray<RoomContext>,
 ) {
+  const isCeilingLight = deviceType === 'ceiling-light'
+  const onlySmallRooms =
+    isCeilingLight &&
+    Boolean(
+      roomContexts && roomContexts.length > 0 && roomContexts.every((r) => isSmallOrUtilityRoom(r)),
+    )
+  const onlyLivingRooms =
+    isCeilingLight &&
+    Boolean(
+      roomContexts &&
+      roomContexts.length > 0 &&
+      roomContexts.every(
+        (r) =>
+          (r.areaType ?? '').trim().toLowerCase() === 'living' ||
+          LIVING_ROOM_NAME_RE.test((r.name ?? '').trim()),
+      ),
+    )
+
   let pool = all.filter(
     (p) =>
       (p.status ?? 'active') === 'active' &&
       p.deviceType === deviceType &&
       !isMultiUnitBundleProduct(p) &&
-      !isAutoSelectMismatchedProduct(p, deviceType),
+      !isAutoSelectMismatchedProduct(p, deviceType, {
+        excludeHighPowerLivingCeilingLight: onlySmallRooms,
+      }),
   )
+  // 项目级默认吸顶灯若非纯客厅场景，优先使用中小功率通用吸顶灯，防止 160W 大客厅灯成为全屋默认型号
+  if (isCeilingLight && !onlySmallRooms && !onlyLivingRooms) {
+    const generalPool = pool.filter((p) => !isHighPowerLivingCeilingLight(p))
+    if (generalPool.length) pool = generalPool
+  }
   if (!pool.length) return { pool, level: -1 }
   const priced = pool.filter((p) => p.price > 0)
   if (priced.length) pool = priced
@@ -156,7 +244,11 @@ export type SelectionResult = {
 export function autoSelectProducts(
   all: SelectableProduct[],
   deviceTypes: string[],
-  opts: { platform?: string | null; tier: SelectionTier },
+  opts: {
+    platform?: string | null
+    tier: SelectionTier
+    roomContextsByType?: Partial<Record<string, ReadonlyArray<RoomContext>>>
+  },
 ) {
   const percentile = SELECTION_TIERS.find((t) => t.value === opts.tier)?.percentile ?? 0.5
   const prefs = (opts.platform && PLATFORM_PREFS[opts.platform]) || []
@@ -164,7 +256,7 @@ export function autoSelectProducts(
   const pools = new Map<string, SelectableProduct[]>()
   const missing: string[] = []
   for (const t of deviceTypes) {
-    const { pool, level } = candidates(all, t, opts.platform)
+    const { pool, level } = candidates(all, t, opts.platform, opts.roomContextsByType?.[t])
     if (!pool.length) {
       missing.push(t)
       continue

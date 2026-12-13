@@ -397,6 +397,24 @@ export const FURNITURE_FOOTPRINT_SPECS: Partial<
     maxWidth: 2250,
     maxDepth: 5400,
   },
+  pantry_shelving: {
+    width: 1200,
+    depth: 450,
+    minWidth: 600,
+    minDepth: 320,
+    maxWidth: 2800,
+    maxDepth: 650,
+    wallBacked: true,
+  },
+  entry_steps: {
+    width: 1800,
+    depth: 1100,
+    minWidth: 900,
+    minDepth: 600,
+    maxWidth: 4200,
+    maxDepth: 2200,
+    wallBacked: true,
+  },
 }
 
 const OUTDOOR_ROOM_TYPES = new Set<Twin3dRoomSpec['type']>(['terrace', 'porch', 'balcony'])
@@ -407,6 +425,7 @@ const OUTDOOR_ASSET_IDS = new Set<string>([
   'outdoor_armchair',
   'outdoor_table_round',
   'patio_lounge_chair',
+  'entry_steps',
 ])
 const WALL_MOUNTED_ASSET_IDS = new Set<string>([
   'tv_wall',

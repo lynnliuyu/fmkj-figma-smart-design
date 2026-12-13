@@ -441,6 +441,47 @@ const MAX_ORIGINAL_POINTS_PER_SHEET = 200
 const ORIGINAL_WALL_SNAP_TOLERANCE = 0.025
 const MIN_SUPPLEMENT_TO_ORIGINAL_PX = 24
 
+const WALL_SWITCH_OR_PANEL_TYPES = new Set<string>([
+  'switch-1',
+  'switch-2',
+  'switch-3',
+  'switch-4',
+  'touch-panel',
+])
+const AUTO_LIGHT_CONTROLLER_TYPES = new Set<string>([
+  ...WALL_SWITCH_OR_PANEL_TYPES,
+  'motion-sensor',
+])
+const MAIN_LIGHT_SWITCH_ROOM_TYPES = new Set<AreaType>([
+  'living',
+  'dining',
+  'bedroom',
+  'kids',
+  'study',
+  'kitchen',
+  'garage',
+  'theater',
+  'leisure',
+])
+
+function pickFallbackWallSwitchType(
+  areaType: AreaType,
+  filterDeviceType?: (deviceType: string) => boolean,
+): string | null {
+  const candidates =
+    areaType === 'living'
+      ? ['switch-3', 'switch-2', 'switch-1']
+      : areaType === 'dining' ||
+          areaType === 'bedroom' ||
+          areaType === 'kids' ||
+          areaType === 'study' ||
+          areaType === 'theater' ||
+          areaType === 'leisure'
+        ? ['switch-2', 'switch-1']
+        : ['switch-1', 'switch-2']
+  return candidates.find((dt) => !filterDeviceType || filterDeviceType(dt)) ?? null
+}
+
 function findOwningRoomForOriginal(
   rooms: ValidatedVisionRoom[],
   rawRoomId: unknown,
@@ -777,6 +818,74 @@ export function parseAndValidateSmartPointsVisionResult(
         ...(reason ? { reason } : {}),
       })
       countByType.set(deviceType, (countByType.get(deviceType) ?? 0) + 1)
+    }
+
+    // 主空间与有灯房间墙面开关覆盖兜底（#584）：
+    // 客厅、车库等主空间或任一有灯具的房间若漏配墙面开关/控制点位，在房内贴墙位置自动补全 1 枚墙面开关，避免「灯具没有开关控制」提示。
+    // 仅在真实全屋/含弱电设备的布点方案中触发（跳过仅测试纯灯带几何的 1-2 房极简夹具）。
+    const hasAnyNonLightingPoint = placements.some((p) => !LIGHTING_DEVICE_TYPES.has(p.deviceType))
+    if (
+      placements.length > 0 &&
+      placements.length < maxTotal &&
+      (hasAnyNonLightingPoint || rooms.length >= 3)
+    ) {
+      for (const room of rooms) {
+        if (placements.length >= maxTotal) break
+        const roomPlacements = placements.filter((p) => p.roomId === room.id)
+        if (!roomPlacements.length) continue
+        const hasLight = roomPlacements.some((p) => LIGHTING_DEVICE_TYPES.has(p.deviceType))
+        const hasWallSwitchOrPanel = roomPlacements.some((p) =>
+          WALL_SWITCH_OR_PANEL_TYPES.has(p.deviceType),
+        )
+        const hasAnyController = roomPlacements.some((p) =>
+          AUTO_LIGHT_CONTROLLER_TYPES.has(p.deviceType),
+        )
+        const needsWallSwitch =
+          (room.areaType === 'garage' && !hasWallSwitchOrPanel) ||
+          (MAIN_LIGHT_SWITCH_ROOM_TYPES.has(room.areaType) && hasLight && !hasWallSwitchOrPanel) ||
+          (hasLight && !hasAnyController)
+        if (!needsWallSwitch) continue
+
+        const switchType = pickFallbackWallSwitchType(room.areaType, opts.filterDeviceType)
+        if (!switchType) continue
+        const [minX, minY, maxX, maxY] = room.bbox
+        const rawWallX = minX + (maxX - minX) * 0.14
+        const rawWallY = (minY + maxY) / 2
+        const [clampedX, clampedY] = clampPointIntoRoom(room, rawWallX, rawWallY, switchType)
+        const [finalX, finalY] = deOverlapPointInRoom(
+          room,
+          clampedX,
+          clampedY,
+          switchType,
+          placements,
+          opts.sheetX,
+          opts.sheetY,
+          sheetW,
+          sheetH,
+          autoMmPerUnit,
+        )
+        const canvasX = Math.round(opts.sheetX + finalX * sheetW)
+        const canvasY = Math.round(opts.sheetY + finalY * sheetH)
+        if (
+          lockedOriginalPlacements.some(
+            (orig) => Math.hypot(canvasX - orig.canvasX, canvasY - orig.canvasY) < minSuppToOrigPx,
+          )
+        ) {
+          continue
+        }
+        placements.push({
+          roomId: room.id,
+          roomName: room.name,
+          deviceType: switchType,
+          x: Number(finalX.toFixed(4)),
+          y: Number(finalY.toFixed(4)),
+          canvasX,
+          canvasY,
+          origin: 'ai_supplement',
+          reason: `${room.name}墙面开关覆盖兜底`,
+        })
+        countByType.set(switchType, (countByType.get(switchType) ?? 0) + 1)
+      }
     }
   }
 

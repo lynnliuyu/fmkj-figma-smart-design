@@ -63,6 +63,7 @@ export type { PointMapPlugins } from './editor-model'
 export type { PointProduct } from './editor-panels'
 
 const pack = smartHomePack
+const EMPTY_SELECTION = new Set<string>()
 
 type PointMapEditorProps = {
   projectId: string
@@ -227,19 +228,47 @@ function PointMapEditorInner({
 
   const { fitSheet, sizeRef, viewportRef, activeSheet } = vp
   const { uploadImage, saveRef, setStandardizeBannerSheet } = session
+  const isOriginalReferenceView = Boolean(
+    session.activeBackdrop?.standardizedImageUrl &&
+    session.activeBackdrop.activeBackdrop === 'original',
+  )
+  const canvasReadOnly = readOnly || isOriginalReferenceView
+  const canvasDoc = useMemo(
+    () =>
+      isOriginalReferenceView ? { objects: doc.objects.filter((o) => o.kind === 'sheet') } : doc,
+    [doc, isOriginalReferenceView],
+  )
+  const canvasView = useMemo(
+    () =>
+      isOriginalReferenceView
+        ? {
+            ...view,
+            layers: { ...view.layers, area: false, shape: false, symbol: false },
+          }
+        : view,
+    [view, isOriginalReferenceView],
+  )
+
+  useEffect(() => {
+    if (!isOriginalReferenceView) return
+    setArmed(null)
+    setSelection(new Set())
+    setCtxMenu(null)
+    setTool((prev) => (prev === 'area' || prev === 'calibrate' ? 'select' : prev))
+  }, [isOriginalReferenceView])
 
   /* ---------------- 点位 / 图纸 / 区域编辑 ---------------- */
 
   const placePoint = useCallback(
     (tpl: SymbolTemplate, at: Vec) => {
-      if (!readOnly) commit((d) => createPoint(d, tpl, at).doc)
+      if (!canvasReadOnly) commit((d) => createPoint(d, tpl, at).doc)
     },
-    [readOnly, commit],
+    [canvasReadOnly, commit],
   )
 
   const placeStripPath = useCallback(
     (tpl: SymbolTemplate, path: Vec[]) => {
-      if (readOnly || path.length < 2) return
+      if (canvasReadOnly || path.length < 2) return
       const r = createPoint(
         board.current.current.doc,
         { ...tpl, data: { ...tpl.data, deviceType: 'light-strip', path } },
@@ -248,7 +277,7 @@ function PointMapEditorInner({
       commit(r.doc)
       setSelection(new Set([r.obj.id]))
     },
-    [readOnly, board, commit],
+    [canvasReadOnly, board, commit],
   )
 
   const updatePointType = useCallback(
@@ -261,7 +290,7 @@ function PointMapEditorInner({
 
   const duplicate = useCallback(
     (ids: string[]) => {
-      if (readOnly) return
+      if (canvasReadOnly) return
       const idSet = new Set(ids)
       const d = board.current.current.doc
       const src = d.objects.filter((o) => idSet.has(o.id) && o.kind !== 'sheet')
@@ -270,12 +299,12 @@ function PointMapEditorInner({
       commit(r.doc)
       setSelection(new Set(r.ids))
     },
-    [readOnly, board, commit],
+    [canvasReadOnly, board, commit],
   )
 
   const removeIds = useCallback(
     (ids: Iterable<string>) => {
-      if (readOnly) return
+      if (canvasReadOnly) return
       const set = new Set(ids)
       commit((d) =>
         removeObjects(
@@ -285,7 +314,7 @@ function PointMapEditorInner({
       )
       setSelection(new Set())
     },
-    [readOnly, commit],
+    [canvasReadOnly, commit],
   )
 
   const rotate = useCallback(
@@ -386,11 +415,11 @@ function PointMapEditorInner({
 
   /** 标定：在图纸上拖一条线，输入真实长度 */
   const startCalibrate = useCallback(() => {
-    if (readOnly) return
+    if (canvasReadOnly) return
     setArmed(null)
     setTool('calibrate')
     showToast({ body: '在图纸上沿一段已知长度（如门洞、墙段尺寸）拖一条线，松开后输入真实长度' })
-  }, [readOnly, showToast])
+  }, [canvasReadOnly, showToast])
 
   const applyCalibration = useCallback(() => {
     if (!calib) return
@@ -408,6 +437,7 @@ function PointMapEditorInner({
 
   const addAreaAt = useCallback(
     (cx: number, cy: number, areaType = 'living') => {
+      if (canvasReadOnly) return
       const r = createArea(
         board.current.current.doc,
         { x: cx - 110, y: cy - 75, w: 220, h: 150 },
@@ -417,26 +447,28 @@ function PointMapEditorInner({
       setSelection(new Set([r.obj.id]))
       showToast({ body: '已添加区域：拖动顶点调整形状，拖动边的中点可以加顶点' })
     },
-    [board, commit, showToast],
+    [canvasReadOnly, board, commit, showToast],
   )
 
   const addArea = useCallback(
     (areaType: string) => {
+      if (canvasReadOnly) return
       const s = sizeRef.current
       const c = toScene(viewportRef.current, s.w / 2, s.h / 2)
       addAreaAt(c.x, c.y, areaType)
     },
-    [sizeRef, viewportRef, addAreaAt],
+    [canvasReadOnly, sizeRef, viewportRef, addAreaAt],
   )
 
   const createAreaBox = useCallback(
     (box: Box, poly?: Vec[]) => {
+      if (canvasReadOnly) return
       const r = createArea(board.current.current.doc, box, 'living', undefined, poly)
       commit(r.doc)
       setSelection(new Set([r.obj.id]))
       setTool('select')
     },
-    [board, commit],
+    [canvasReadOnly, board, commit],
   )
 
   const updateArea = useCallback(
@@ -503,7 +535,7 @@ function PointMapEditorInner({
 
   const onContextMenu = useCallback(
     ({ hit, scene, local, wrap }: CanvasContext) => {
-      if (readOnly) return
+      if (canvasReadOnly) return
       if (armed) return setArmed(null)
       const base = { x: local.x, y: local.y, wrapW: wrap.w, wrapH: wrap.h }
       if (hit?.kind === 'symbol') {
@@ -523,12 +555,12 @@ function PointMapEditorInner({
           setCtxMenu({ kind: 'area', areaId: a.id, name: a.name, areaType: a.areaType, ...base })
       } else setCtxMenu({ kind: 'canvas', sceneX: scene.x, sceneY: scene.y, ...base })
     },
-    [readOnly, armed, snap],
+    [canvasReadOnly, armed, snap],
   )
 
   const onDrop = useCallback(
     (data: string, at: Vec) => {
-      if (readOnly) return
+      if (canvasReadOnly) return
       let tpl: SymbolTemplate
       try {
         tpl = data.startsWith('{') ? (JSON.parse(data) as SymbolTemplate) : deviceTpl(data)
@@ -543,7 +575,7 @@ function PointMapEditorInner({
       }
       placePoint(tpl, at)
     },
-    [readOnly, board, placePoint, placeStripPath],
+    [canvasReadOnly, board, placePoint, placeStripPath],
   )
 
   const onCalibrateLine = useCallback((sheet: SheetObj, a: Vec, b: Vec) => {
@@ -555,7 +587,7 @@ function PointMapEditorInner({
   usePointMapShortcuts({
     selection,
     setSelection,
-    readOnly,
+    readOnly: canvasReadOnly,
     save: session.save,
     fitSheet: vp.fitSheet,
     activeSheetId: vp.activeSheetId,
@@ -680,19 +712,21 @@ function PointMapEditorInner({
 
       <div className={cn('flex min-h-0 flex-1 flex-col lg:flex-row', cropFile && 'hidden')}>
         <PointMapCanvasPane
-          doc={doc}
+          doc={canvasDoc}
           files={files}
-          view={view}
+          view={canvasView}
           viewport={vp.viewport}
           setViewport={vp.setViewport}
           onSize={vp.onSize}
-          tool={tool}
-          armed={armed}
-          selection={selection}
+          tool={isOriginalReferenceView ? 'pan' : tool}
+          armed={isOriginalReferenceView ? null : armed}
+          selection={isOriginalReferenceView ? EMPTY_SELECTION : selection}
           setSelection={setSelection}
           setCtxMenu={setCtxMenu}
           hidden={hidden}
           readOnly={readOnly}
+          isOriginalReferenceView={isOriginalReferenceView}
+          switchSheetBackdrop={session.switchSheetBackdrop}
           mounted={mounted}
           resolvedTheme={resolvedTheme}
           ready={vp.ready}
@@ -746,8 +780,9 @@ function PointMapEditorInner({
           plugins={plugins}
           snap={snap}
           doc={doc}
-          selection={selection}
+          selection={isOriginalReferenceView ? EMPTY_SELECTION : selection}
           readOnly={readOnly}
+          isOriginalReferenceView={isOriginalReferenceView}
           commit={commit}
           isFullscreen={vp.isFullscreen}
           activeRightPanel={activeRightPanel}

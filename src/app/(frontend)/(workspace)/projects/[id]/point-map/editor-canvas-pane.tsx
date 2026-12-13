@@ -23,7 +23,7 @@ import { DRAG_TYPE, PointMapContextMenu, type CanvasContextMenuTarget } from './
 import { smartHomePack as pack } from '@/board/packs/smart-home'
 import type { Dispatch, SetStateAction } from 'react'
 import type { ShowToastFn } from '@astryxdesign/core/Toast'
-import type { SheetBackdropMeta } from '@/lib/floorplan-backdrop'
+import type { SheetBackdropMeta, SheetBackdropMode } from '@/lib/floorplan-backdrop'
 import type { BoardSnapshot, Draft } from './editor-model'
 import { deviceTpl, draftKey } from './editor-model'
 
@@ -41,6 +41,8 @@ type Props = {
   setCtxMenu: Dispatch<SetStateAction<CanvasContextMenuTarget | null>>
   hidden: Set<string>
   readOnly: boolean
+  isOriginalReferenceView?: boolean
+  switchSheetBackdrop?: (mode: SheetBackdropMode) => void
   mounted: boolean
   resolvedTheme: string | undefined
   ready: boolean
@@ -100,6 +102,8 @@ export function PointMapCanvasPane({
   setCtxMenu,
   hidden,
   readOnly,
+  isOriginalReferenceView = false,
+  switchSheetBackdrop,
   mounted,
   resolvedTheme,
   ready,
@@ -161,27 +165,48 @@ export function PointMapCanvasPane({
             armed={armed}
             selection={selection}
             onSelection={(ids) => {
+              if (isOriginalReferenceView) return
               setSelection(ids)
               setCtxMenu(null)
             }}
             hidden={hidden}
-            readOnly={readOnly}
+            readOnly={readOnly || isOriginalReferenceView}
             dark={mounted && resolvedTheme === 'dark'}
             ready={ready}
             activeSheetId={activeSheetId}
             onCommit={commit}
-            onPlace={(at) => armed && placePoint(armed, at)}
-            onPlaceStrip={(path) => armed && placeStripPath?.(armed, path)}
+            onPlace={(at) => !isOriginalReferenceView && armed && placePoint(armed, at)}
+            onPlaceStrip={(path) =>
+              !isOriginalReferenceView && armed && placeStripPath?.(armed, path)
+            }
             onCreateArea={createAreaBox}
             onCalibrateLine={onCalibrateLine}
-            onCalibrateRequest={readOnly ? undefined : startCalibrate}
+            onCalibrateRequest={readOnly || isOriginalReferenceView ? undefined : startCalibrate}
             onContextMenu={onContextMenu}
-            dropType={DRAG_TYPE}
-            onDrop={onDrop}
+            dropType={isOriginalReferenceView ? undefined : DRAG_TYPE}
+            onDrop={isOriginalReferenceView ? undefined : onDrop}
             productImage={productImage}
             defaults={defaults}
           />
-          {armed || tool === 'area' || tool === 'calibrate' ? (
+          {isOriginalReferenceView ? (
+            <div
+              data-slot="point-map-original-backdrop-banner"
+              className="liquid-glass absolute top-3 left-1/2 z-10 flex w-max max-w-[min(44rem,calc(100%-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-primary/25 px-3.5 py-2 text-xs shadow-lg"
+            >
+              <Info className="size-3.5 shrink-0 text-primary" />
+              <span className="text-foreground">
+                当前为原始底图对照视图（点位已按规范图隐藏），点击「切回规范底图」继续编辑
+              </span>
+              {!readOnly && switchSheetBackdrop ? (
+                <Button
+                  data-slot="point-map-switch-back-standardized"
+                  size="sm"
+                  onClick={() => switchSheetBackdrop('standardized')}
+                  label="切回规范底图"
+                />
+              ) : null}
+            </div>
+          ) : armed || tool === 'area' || tool === 'calibrate' ? (
             <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-primary/30 bg-background/95 px-3 py-1.5 text-xs shadow-sm">
               {armed
                 ? isLightStripSymbol(armed)

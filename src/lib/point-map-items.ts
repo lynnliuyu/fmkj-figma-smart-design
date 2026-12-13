@@ -2,7 +2,10 @@ import { DEVICE_TYPE_ORDER, isDeviceType, isWifiApAlias } from '@/lib/device-typ
 import {
   autoSelectProducts,
   isAutoSelectMismatchedProduct,
+  isHighPowerLivingCeilingLight,
   isMultiUnitBundleProduct,
+  isSmallOrUtilityRoom,
+  type RoomContext,
   type SelectableProduct,
   type SelectionTier,
 } from '@/plugins/smart-select/auto-select'
@@ -25,6 +28,8 @@ export type PointCustomData = {
   symbolId?: unknown
   sizeCm?: unknown
   real?: unknown
+  /** 运行时房间上下文（仅用于按空间匹配合理型号，不写入持久化点位 JSON） */
+  room?: RoomContext | null
 }
 export type ResolvableProduct = {
   id: string
@@ -60,6 +65,7 @@ function matchesDeviceType(product: ResolvableProduct | undefined, deviceType: s
 export function isValidAutoDefaultProduct(
   product: ResolvableProduct | undefined,
   deviceType: string,
+  opts?: { room?: RoomContext | null; excludeHighPowerLivingCeilingLight?: boolean },
 ): product is ResolvableProduct {
   return (
     matchesDeviceType(product, deviceType) &&
@@ -67,6 +73,7 @@ export function isValidAutoDefaultProduct(
     !isAutoSelectMismatchedProduct(
       { name: product?.name ?? '', deviceType: product?.deviceType },
       deviceType,
+      opts,
     )
   )
 }
@@ -121,13 +128,21 @@ export function fillDefaultProducts(
   catalog: SelectableProduct[],
   platform?: string | null,
   tier: SelectionTier = 'standard',
+  opts?: { roomContextsByType?: Partial<Record<string, ReadonlyArray<RoomContext>>> },
 ): ProjectDefaults {
   const out: ProjectDefaults = { ...defaults }
   const byId = new Map(catalog.map((p) => [p.id, p]))
+  const ceilingRooms = opts?.roomContextsByType?.['ceiling-light']
+  const ceilingOnlySmallRooms = Boolean(
+    ceilingRooms && ceilingRooms.length > 0 && ceilingRooms.every((r) => isSmallOrUtilityRoom(r)),
+  )
   const missing = DEVICE_TYPE_ORDER.filter((t) => {
     const id = out[t]
     const p = id ? byId.get(id) : undefined
-    if (isValidAutoDefaultProduct(p, t)) return false
+    const valid = isValidAutoDefaultProduct(p, t, {
+      excludeHighPowerLivingCeilingLight: t === 'ceiling-light' && ceilingOnlySmallRooms,
+    })
+    if (valid) return false
     if (id) delete out[t]
     return true
   })
@@ -140,7 +155,7 @@ export function fillDefaultProducts(
         !isAutoSelectMismatchedProduct(product),
     ),
     missing,
-    { platform, tier },
+    { platform, tier, roomContextsByType: opts?.roomContextsByType },
   )
   for (const c of chosen) out[c.deviceType] = c.product.id
   return out
@@ -178,15 +193,24 @@ export function resolvePoint(
   if (own && matchesDeviceType(own, deviceType))
     return { deviceType, productId: own.id, source: 'point' }
   const def = defaults[deviceType] ? byId.get(defaults[deviceType]) : undefined
-  if (def && isValidAutoDefaultProduct(def, deviceType))
+  if (def && isValidAutoDefaultProduct(def, deviceType, { room: cd.room }))
     return { deviceType, productId: def.id, source: 'default' }
-  // 未配置项目默认型号（或历史默认型号命中防错配/套装护栏）时，自动兜底同设备类型的单件合规在售产品（优先有价格、有图片）
+  // 未配置项目默认型号（或历史默认型号命中防错配/套装/小空间客厅主灯护栏）时，自动兜底同设备类型的单件合规在售产品（优先中小功率通用灯、有价格、有图片）
   let fallback: ResolvableProduct | undefined
   for (const p of byId.values()) {
-    if (!isValidAutoDefaultProduct(p, deviceType)) continue
+    if (!isValidAutoDefaultProduct(p, deviceType, { room: cd.room })) continue
     if (!fallback) {
       fallback = p
       continue
+    }
+    if (deviceType === 'ceiling-light') {
+      const fbHigh = isHighPowerLivingCeilingLight({ name: fallback.name ?? '' })
+      const curHigh = isHighPowerLivingCeilingLight({ name: p.name ?? '' })
+      if (fbHigh && !curHigh) {
+        fallback = p
+        continue
+      }
+      if (!fbHigh && curHigh) continue
     }
     const fbHasPrice = (fallback.price ?? 0) > 0
     const curHasPrice = (p.price ?? 0) > 0

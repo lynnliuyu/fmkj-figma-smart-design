@@ -995,4 +995,134 @@ describe('point-map-smart-vision 真视觉识图布点、几何钳制、用户�
       }
     },
   )
+
+  it('Issue #584：主空间（客厅、车库等）漏配墙面开关时自动兜底补齐，且 preserve_only 模式绝不擅自新增', () => {
+    const prompt = buildSmartPointsVisionPrompt({
+      projectName: '西班牙独栋别墅',
+      sheetName: '一层平面',
+      includeLighting: true,
+      existingAreas: [],
+    })
+    expect(prompt).toContain('开关覆盖核查')
+    expect(prompt).toContain('车库则必配入口墙面开关 switch-1')
+    expect(normalizeSmartPointDeviceType('ev_charger_wallbox')).toBe('ev-charger')
+    expect(normalizeSmartPointDeviceType('cargador')).toBe('ev-charger')
+
+    const rawMissedSwitch = JSON.stringify({
+      drawingType: 'plain_floorplan',
+      hasExistingAnnotations: false,
+      rooms: [
+        {
+          id: 'r-living',
+          name: '客厅',
+          areaType: 'living',
+          poly: [
+            [0.1, 0.1],
+            [0.45, 0.1],
+            [0.45, 0.55],
+            [0.1, 0.55],
+          ],
+        },
+        {
+          id: 'r-garage',
+          name: '车库',
+          areaType: 'garage',
+          poly: [
+            [0.5, 0.1],
+            [0.9, 0.1],
+            [0.9, 0.55],
+            [0.5, 0.55],
+          ],
+        },
+        {
+          id: 'r-laundry',
+          name: '洗衣房',
+          areaType: 'laundry',
+          poly: [
+            [0.5, 0.6],
+            [0.85, 0.6],
+            [0.85, 0.88],
+            [0.5, 0.88],
+          ],
+        },
+      ],
+      placements: [
+        // 客厅有筒灯与网关，但漏配墙面开关
+        { roomId: 'r-living', room: '客厅', deviceType: 'downlight', x: 0.25, y: 0.3 },
+        { roomId: 'r-living', room: '客厅', deviceType: 'gateway', x: 0.35, y: 0.45 },
+        // 车库有充电桩与车库门控，但漏配墙面开关
+        { roomId: 'r-garage', room: '车库', deviceType: 'ev_charger_wallbox', x: 0.55, y: 0.3 },
+        { roomId: 'r-garage', room: '车库', deviceType: 'garage_door_ctrl', x: 0.72, y: 0.16 },
+        // 洗衣房有吸顶灯但无任何开关/传感器
+        { roomId: 'r-laundry', room: '洗衣房', deviceType: 'ceiling-light', x: 0.68, y: 0.74 },
+      ],
+    })
+
+    const plan = parseAndValidateSmartPointsVisionResult(rawMissedSwitch, {
+      sheetX: 0,
+      sheetY: 0,
+      sheetWidth: 1200,
+      sheetHeight: 800,
+      includeLighting: true,
+      existingAreas: [],
+      annotationMode: 'preserve_and_supplement',
+    })
+
+    const livingSwitch = plan.placements.find(
+      (p) => p.roomId === 'r-living' && p.deviceType === 'switch-3',
+    )
+    const garageSwitch = plan.placements.find(
+      (p) => p.roomId === 'r-garage' && p.deviceType === 'switch-1',
+    )
+    const laundrySwitch = plan.placements.find(
+      (p) => p.roomId === 'r-laundry' && p.deviceType === 'switch-1',
+    )
+    expect(livingSwitch).toBeDefined()
+    expect(garageSwitch).toBeDefined()
+    expect(laundrySwitch).toBeDefined()
+    // 兜底开关必须落在对应房间多边形内
+    expect(pointInNormPoly(plan.rooms[0]!.poly, livingSwitch!.x, livingSwitch!.y)).toBe(true)
+    expect(pointInNormPoly(plan.rooms[1]!.poly, garageSwitch!.x, garageSwitch!.y)).toBe(true)
+    expect(pointInNormPoly(plan.rooms[2]!.poly, laundrySwitch!.x, laundrySwitch!.y)).toBe(true)
+
+    // preserve_only 模式面对原图自带标注时严禁兜底新增开关
+    const rawOriginalOnly = JSON.stringify({
+      drawingType: 'lighting_plan',
+      hasExistingAnnotations: true,
+      rooms: [
+        {
+          id: 'r-living',
+          name: '客厅',
+          areaType: 'living',
+          poly: [
+            [0.1, 0.1],
+            [0.5, 0.1],
+            [0.5, 0.6],
+            [0.1, 0.6],
+          ],
+        },
+      ],
+      placements: [
+        {
+          roomId: 'r-living',
+          room: '客厅',
+          deviceType: 'downlight',
+          x: 0.3,
+          y: 0.35,
+          origin: 'original_plan',
+        },
+      ],
+    })
+    const preserveOnlyPlan = parseAndValidateSmartPointsVisionResult(rawOriginalOnly, {
+      sheetX: 0,
+      sheetY: 0,
+      sheetWidth: 1200,
+      sheetHeight: 800,
+      includeLighting: true,
+      existingAreas: [],
+      annotationMode: 'preserve_only',
+    })
+    expect(preserveOnlyPlan.placements).toHaveLength(1)
+    expect(preserveOnlyPlan.annotationSummary.supplementedCount).toBe(0)
+  })
 })
