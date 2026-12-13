@@ -1,7 +1,34 @@
 /*
  * 客户端本地页面（离线页、服务器设置）共用 Linear 样式。
  * 与 window-chrome.js 的浅/深双主题严格对齐（历史设计稿见 docs/archive/DESIGN.md）。
+ * 自托管鸿蒙黑体 HarmonyOS Sans SC（Version 2.400，离线子集，零外链）：
+ * 由 scripts/build-offline-fonts.py 按 desktop/src 全量文案子集化生成（Regular / Medium / Bold）。
+ * License: HarmonyOS Sans Fonts License Agreement (Copyright 2021-2025 Huawei Device Co., Ltd.)
  */
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('./fonts/HarmonyOS_Sans_SC_Regular.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('./fonts/HarmonyOS_Sans_SC_Medium.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('./fonts/HarmonyOS_Sans_SC_Bold.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light dark;
   --paper: #f6f7f7;

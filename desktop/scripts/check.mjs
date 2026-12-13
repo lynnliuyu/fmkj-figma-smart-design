@@ -225,10 +225,31 @@ check('图标与本地页面资源齐全', () => {
   for (const page of ['offline.html', 'settings.html']) {
     const html = readFileSync(path.join(root, 'src/renderer', page), 'utf8')
     assert.match(html, /Content-Security-Policy/, `${page} 缺少 CSP`)
+    assert.match(html, /font-src\s+'self'/, `${page} CSP 缺少 font-src 'self'（离线鸿蒙黑体将被阻止加载）`)
     for (const [, ref] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
       assert.ok(existsSync(path.join(root, 'src/renderer', ref)), `${page} 引用的 ${ref} 不存在`)
     }
   }
+
+  // 离线自托管鸿蒙黑体（#393 / #597）：校验 @font-face 声明、woff2 魔数、体积预算（< 500KB）及打包清单覆盖
+  const pagesCss = readFileSync(path.join(root, 'src/renderer/pages.css'), 'utf8')
+  assert.match(pagesCss, /@font-face[\s\S]*font-family:\s*'HarmonyOS Sans SC'/, 'pages.css 缺少 HarmonyOS Sans SC @font-face')
+  const fontRefs = [...pagesCss.matchAll(/url\(['"](\.\/fonts\/[^'"]+\.woff2)['"]\)/g)].map((m) => m[1])
+  assert.ok(fontRefs.length >= 3, `pages.css 应声明至少 3 个字重（400/500/700），当前仅 ${fontRefs.length}`)
+  let totalFontBytes = 0
+  for (const relRef of new Set(fontRefs)) {
+    const absFont = path.join(root, 'src/renderer', relRef)
+    assert.ok(existsSync(absFont), `pages.css 引用的本地字体不存在：${relRef}`)
+    const buf = readFileSync(absFont)
+    assert.equal(buf.toString('ascii', 0, 4), 'wOF2', `${relRef} 不是合法 WOFF2 文件`)
+    totalFontBytes += buf.length
+  }
+  assert.ok(
+    totalFontBytes < 500 * 1024,
+    `离线鸿蒙黑体总增量 ${(totalFontBytes / 1024).toFixed(1)} KB 超出 500 KB 预算`,
+  )
+  const yml = readFileSync(path.join(root, 'electron-builder.yml'), 'utf8')
+  assert.match(yml, /^\s*-\s+src\/\*\*\/\*$/m, 'electron-builder.yml 未包含 src/**/*，离线字体无法打入 app.asar')
 })
 
 check('主进程安全选项与 updater openExternal', () => {

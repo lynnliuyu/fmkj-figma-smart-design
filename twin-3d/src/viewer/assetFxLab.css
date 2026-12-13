@@ -20,8 +20,13 @@
   inset: 0;
   background: #070a12;
   color: #f8fafc;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
+  font-family: 'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
   overflow: hidden;
+}
+
+.asset-lab-shell button,
+.asset-lab-shell input {
+  font-family: inherit;
 }
 
 .asset-lab-sidebar {
