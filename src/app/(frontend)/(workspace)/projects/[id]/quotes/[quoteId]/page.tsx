@@ -154,6 +154,7 @@ export default async function QuotePage({
       }))}
       projectScene={projectScene}
       projectDefaults={populated?.defaultProducts ?? null}
+      projectPlatform={project.platform ?? null}
       products={options}
       readOnly={Boolean(lockReason)}
       lockReason={lockReason}

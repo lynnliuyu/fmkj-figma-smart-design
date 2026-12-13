@@ -32,7 +32,7 @@ import { PlanFigure } from '@/components/plan-figure'
 import { PointMarker } from '@/components/point-marker'
 import { ProductThumb } from '@/components/product-thumb'
 import { contractStatusLabel } from '@/lib/contracts'
-import type { QuoteFloorGroup } from '@/lib/quote-areas'
+import type { QuoteFloorView } from './quote-plan-helpers'
 import { isPositiveQuotePrice, QUOTE_STATUSES, yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 import {
@@ -329,7 +329,6 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
 /** 按楼层 / 房间展示的点位明细与图纸视图（独立 memo 边界，编辑备注/标题/筛选时不重渲染） */
 export const QuoteFloorsView = memo(function QuoteFloorsView({
   floorGroups,
-  planMode,
   hasProject,
   readOnly,
   catalog,
@@ -337,8 +336,7 @@ export const QuoteFloorsView = memo(function QuoteFloorsView({
   onSwapLine,
   onUpdateLine,
 }: {
-  floorGroups: QuoteFloorGroup[]
-  planMode: 'symbol' | 'product' | 'hide'
+  floorGroups: QuoteFloorView[]
   hasProject: boolean
   readOnly: boolean
   catalog: QuoteCatalogIndex
@@ -348,9 +346,9 @@ export const QuoteFloorsView = memo(function QuoteFloorsView({
 }) {
   const { manualPriceIds, pendingCatalogIds, jdLinkedIds, catalogPriceOf } = catalog
   return (
-    <div className="divide-y">
+    <div className="divide-y" data-slot="quote-floors-view">
       {floorGroups.map((floor) => (
-        <div key={floor.sheetId} className="space-y-3 p-4 md:p-6">
+        <div key={floor.sheetId} className="space-y-4 p-4 md:p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div className="flex flex-wrap items-baseline gap-2">
               <h3 className="text-base font-semibold">{floor.floorName}</h3>
@@ -360,30 +358,26 @@ export const QuoteFloorsView = memo(function QuoteFloorsView({
                   : ''}
                 {floor.rooms.length} 个区域 · {floor.pointCount} 个点位
               </span>
-              {hasProject ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-auto p-0 text-xs"
-                  onClick={() => onSwitchToPointMap({ sheet: floor.sheetId })}
-                  icon={<MapPinned />}
-                  label="去点位图看本层"
-                />
-              ) : null}
             </div>
             <div className="text-sm font-semibold tabular-nums">
               楼层小计 {yuan(floor.subtotal)}
             </div>
           </div>
-          {planMode !== 'hide' && floor.sheetUrl ? (
-            <div className="overflow-hidden rounded-xl border border-border bg-background">
+          {floor.sheetUrl ? (
+            <div
+              data-slot="quote-floor-plan"
+              className="overflow-hidden rounded-xl border border-border bg-white"
+            >
               <PlanFigure
                 sheetUrl={floor.sheetUrl}
+                sheetWidth={floor.sheetWidth}
+                sheetHeight={floor.sheetHeight}
+                mmPerUnit={floor.mmPerUnit}
                 points={floor.planPoints}
                 areas={floor.planAreas}
-                mode={planMode}
-                className="mx-auto max-h-80 w-full"
+                mode="product"
+                dim={0.72}
+                className="w-full"
               />
             </div>
           ) : null}
@@ -562,14 +556,6 @@ export const QuoteSettlementPanels = memo(function QuoteSettlementPanels({
 }) {
   const { totals, discount, totalLabel, totalDisplay, emptyDraft } = summary
   const gross = totals.productTotal + totals.feeTotal
-  const feePresets = [
-    {
-      name: '全屋设备安装调试费',
-      amount: Math.max(800, Math.round((totals.productTotal * 0.08) / 100) * 100),
-    },
-    { name: '强弱电布线技术交底', amount: 600 },
-    { name: '专属场景定制与一年上门维保', amount: 0 },
-  ]
 
   return (
     <>
@@ -581,6 +567,7 @@ export const QuoteSettlementPanels = memo(function QuoteSettlementPanels({
               <Button
                 variant="secondary"
                 size="sm"
+                data-slot="quote-add-fee-button"
                 onClick={() => onAddFee()}
                 icon={<Plus />}
                 label="添加费用"
@@ -588,24 +575,10 @@ export const QuoteSettlementPanels = memo(function QuoteSettlementPanels({
             )}
           </div>
           <div className="space-y-2.5 px-5 pt-1.5 pb-5">
-            {!readOnly ? (
-              <div className="flex flex-wrap items-center gap-1.5 pb-1">
-                <span className="text-xs text-muted-foreground">快捷填入：</span>
-                {feePresets.map((preset) => (
-                  <Button
-                    key={preset.name}
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    icon={<Plus />}
-                    label={preset.name}
-                    onClick={() => onAddFee(preset.name, preset.amount)}
-                  />
-                ))}
-              </div>
-            ) : null}
             {fees.length === 0 ? (
-              <p className="text-sm text-muted-foreground">如安装调试费、布线费、上门费等</p>
+              <p className="text-sm text-muted-foreground">
+                点击「+ 添加费用」默认填入安装调试费，如需改名可直接删除填写
+              </p>
             ) : null}
             {fees.map((f) => (
               <div key={f.key} className="flex items-center gap-2">
@@ -615,6 +588,7 @@ export const QuoteSettlementPanels = memo(function QuoteSettlementPanels({
                   value={f.name}
                   placeholder="费用名称"
                   aria-label="费用名称"
+                  hasClear={!readOnly}
                   controlClassName="h-8"
                   isDisabled={readOnly}
                   onChange={(v) => onUpdateFee(f.key, { name: v })}

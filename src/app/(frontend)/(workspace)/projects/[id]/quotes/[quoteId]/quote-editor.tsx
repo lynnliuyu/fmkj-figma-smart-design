@@ -11,12 +11,13 @@ import {
 } from 'react'
 import { useRouter } from 'next/navigation'
 import {
+  Check,
   CheckSquare,
   ChevronDown,
   Layers,
+  Loader2,
   Percent,
   Plus,
-  RefreshCw,
   RotateCcw,
   Search,
   Trash2,
@@ -28,8 +29,6 @@ import { Button } from '@astryxdesign/core/Button'
 import { Card as AstryxCard } from '@astryxdesign/core/Card'
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
 import { IconButton } from '@astryxdesign/core/IconButton'
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
-import { Tab, TabList } from '@astryxdesign/core/TabList'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useToast } from '@astryxdesign/core/Toast'
 import { AI_PAGE_ACTION, type AiPageActionDetail } from '@/lib/ai-bridge'
@@ -37,7 +36,6 @@ import { deviceTypeLabel } from '@/lib/device-types'
 import { registerLeaveGuard } from '@/lib/leave-guard'
 import { inferScopeFromTitle, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
 import type { StoredScene } from '@/lib/point-scene'
-import { buildQuoteFloorGroups } from '@/lib/quote-areas'
 import {
   formatCatalogPickerPrice,
   formatQuoteTotalDisplay,
@@ -49,7 +47,12 @@ import {
   yuan,
 } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
-import { saveQuote, setQuoteProjectDefault, syncQuoteFromPointMap } from '../actions'
+import {
+  saveQuote,
+  setQuoteProjectDefault,
+  syncQuoteFromPointMap,
+  type PreservedQuoteRow,
+} from '../actions'
 import {
   buildQuoteCatalogIndex,
   EditableNumber,
@@ -63,6 +66,14 @@ import {
   type QuoteEditorLine as Line,
 } from './quote-items-table'
 import {
+  buildQuoteFloorViews,
+  evaluateQuotePointMapSync,
+  mergePreservedRows,
+  readQuoteOverrideStash,
+  removePreservedRow,
+  writeQuoteOverrideStash,
+} from './quote-plan-helpers'
+import {
   QuoteFloorsView,
   QuoteOverviewCard,
   QuoteSettlementPanels,
@@ -71,6 +82,7 @@ import {
 import { SwapProductDialog, type SwapScope } from './swap-product-dialog'
 
 export { newQuoteLine, QuoteItemName, quoteItemLabel, swapQuoteLine, type ProductOption }
+export const DEFAULT_QUOTE_FEE_NAME = '安装调试费'
 
 type QuoteState = {
   id: string
@@ -88,6 +100,7 @@ export function QuoteEditor({
   projectQuotes = [],
   projectScene,
   projectDefaults,
+  projectPlatform = null,
   products,
   readOnly,
   lockReason = null,
@@ -100,6 +113,7 @@ export function QuoteEditor({
   projectQuotes?: { id: string; title: string; total: number }[]
   projectScene?: Partial<StoredScene> | null
   projectDefaults?: unknown
+  projectPlatform?: string | null
   products: ProductOption[]
   readOnly: boolean
   /** 只读原因：项目已归档，或报价已用于已签订的合同 */
@@ -123,14 +137,39 @@ export function QuoteEditor({
   const [saving, startSaving] = useTransition()
   const [syncing, setSyncing] = useState(false)
   const [copiedOwnerShare, setCopiedOwnerShare] = useState(false)
-  const [viewMode, setViewMode] = useState<'floors' | 'summary'>('summary')
-  const [planMode, setPlanMode] = useState<'symbol' | 'product' | 'hide'>('symbol')
+  const mountedRef = useRef(true)
+  const lastAutoSyncKeyRef = useRef<string | null>(null)
+  const quoteRef = useRef(quote)
+  quoteRef.current = quote
+  const overrideStashRef = useRef<{ quoteId: string; rows: PreservedQuoteRow[] }>({
+    quoteId: initial.id,
+    rows: [],
+  })
+
+  const captureOverrideStash = useCallback((quoteId: string, lines: readonly Line[]) => {
+    const base =
+      overrideStashRef.current.quoteId === quoteId && overrideStashRef.current.rows.length > 0
+        ? overrideStashRef.current.rows
+        : readQuoteOverrideStash(quoteId)
+    const merged = mergePreservedRows(base, lines)
+    overrideStashRef.current = { quoteId, rows: merged }
+    writeQuoteOverrideStash(quoteId, merged)
+    return merged
+  }, [])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     setQuote(initial)
     setDirty(false)
     setSelectedKeys(new Set())
-  }, [initial])
+    captureOverrideStash(initial.id, initial.items)
+  }, [initial, captureOverrideStash])
 
   // 单次 O(N) 归并：一次遍历计算已定价行、待定价行、总件数与 key 索引，消除重复扫描
   const { pricedItems, pendingPriceItems, itemKeySet, totalQuantity } = useMemo(() => {
@@ -161,14 +200,70 @@ export function QuoteEditor({
   const totalDisplay = allPendingQuote ? '待报价' : formatQuoteTotalDisplay(totals.total, quote)
 
   const floorGroups = useMemo(
-    () => buildQuoteFloorGroups(projectScene, projectDefaults, products, pricedItems),
+    () => buildQuoteFloorViews(projectScene, projectDefaults, products, pricedItems),
     [projectScene, projectDefaults, products, pricedItems],
   )
+  const showFloorsView = floorGroups.length > 0
   const roomCount = useMemo(
     () => floorGroups.reduce((sum, floor) => sum + floor.rooms.length, 0),
     [floorGroups],
   )
+  const initialScope = useMemo(() => inferScopeFromTitle(initial.title), [initial.title])
   const currentScope = useMemo(() => inferScopeFromTitle(quote.title), [quote.title])
+  const currentScopeMeta = useMemo(
+    () => POINT_SCOPES.find((s) => s.value === currentScope) ?? POINT_SCOPES[0],
+    [currentScope],
+  )
+  const syncCheck = useMemo(
+    () =>
+      evaluateQuotePointMapSync({
+        scene: projectScene,
+        defaults: projectDefaults,
+        platform: projectPlatform,
+        products,
+        items: initial.items,
+        scope: initialScope,
+      }),
+    [projectScene, projectDefaults, projectPlatform, products, initial.items, initialScope],
+  )
+  const autoSyncKey = syncCheck.hasPoints
+    ? `${initial.id}|${initialScope}|${syncCheck.pointMapSignature}`
+    : null
+
+  // 进入项目报价页时自动比对点位图与当前报价快照；仅在非只读且点位确实有变动时静默同步一次，无变化不写库、不死循环
+  useEffect(() => {
+    if (readOnly || !project || !autoSyncKey) return
+    if (lastAutoSyncKeyRef.current === autoSyncKey) return
+    lastAutoSyncKeyRef.current = autoSyncKey
+    if (!syncCheck.needsSync) return
+    setSyncing(true)
+    void syncQuoteFromPointMap(initial.id, initialScope)
+      .then((res) => {
+        if (!mountedRef.current) return
+        if (!res.ok) {
+          showToast({ body: res.error, type: 'error' })
+          return
+        }
+        router.refresh()
+      })
+      .catch(() => {
+        if (mountedRef.current) {
+          showToast({ body: '自动同步点位图失败，请稍后重试', type: 'error' })
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current) setSyncing(false)
+      })
+  }, [
+    autoSyncKey,
+    initial.id,
+    initialScope,
+    project,
+    readOnly,
+    router,
+    showToast,
+    syncCheck.needsSync,
+  ])
 
   // 函数式稳定回调：保证 React.memo 子视图在编辑备注/搜索/开关下拉时不触发无意义重渲染
   const update = useCallback((patch: Partial<QuoteState>) => {
@@ -182,7 +277,19 @@ export function QuoteEditor({
   }, [])
 
   const deleteLine = useCallback((key: string) => {
-    setQuote((q) => ({ ...q, items: q.items.filter((x) => x.key !== key) }))
+    setQuote((q) => {
+      const target = q.items.find((x) => x.key === key)
+      if (target) {
+        const base =
+          overrideStashRef.current.quoteId === q.id && overrideStashRef.current.rows.length > 0
+            ? overrideStashRef.current.rows
+            : readQuoteOverrideStash(q.id)
+        const nextRows = removePreservedRow(base, target)
+        overrideStashRef.current = { quoteId: q.id, rows: nextRows }
+        writeQuoteOverrideStash(q.id, nextRows)
+      }
+      return { ...q, items: q.items.filter((x) => x.key !== key) }
+    })
     setDirty(true)
   }, [])
 
@@ -194,10 +301,7 @@ export function QuoteEditor({
   const addFee = useCallback((name?: string, amount = 0) => {
     setQuote((q) => ({
       ...q,
-      fees: [
-        ...q.fees,
-        { key: crypto.randomUUID(), name: name ?? (q.fees.length ? '' : '安装调试费'), amount },
-      ],
+      fees: [...q.fees, { key: crypto.randomUUID(), name: name ?? DEFAULT_QUOTE_FEE_NAME, amount }],
     }))
     setDirty(true)
   }, [])
@@ -426,6 +530,7 @@ export function QuoteEditor({
       return false
     }
     setDirty(false)
+    captureOverrideStash(quote.id, quote.items)
     showToast({ body: '报价已保存' })
     router.refresh()
     return true
@@ -491,23 +596,26 @@ export function QuoteEditor({
     }
   }, [ownerShareToken, showToast])
 
-  /** 从点位图同步最新点位数量到当前报价（保留临时改价、换过的型号与附加费用） */
+  /** 切换同步范围或由 AI 触发时，从点位图同步最新点位数量到当前报价（保留临时改价、换过的型号、待报价、同范围增项与附加费用） */
   const syncFromPointMap = async (targetScope: PointScope = currentScope) => {
     if (syncing || saving) return
     const runSync = async () => {
       setSyncing(true)
       try {
-        const res = await syncQuoteFromPointMap(quote.id, targetScope)
+        const latest = quoteRef.current
+        const preservedRows = captureOverrideStash(latest.id, latest.items)
+        const res = await syncQuoteFromPointMap(latest.id, targetScope, preservedRows)
         if (!res.ok) {
           showToast({ body: res.error, type: 'error' })
           return
         }
+        lastAutoSyncKeyRef.current = null
         showToast({
-          body: `已从点位图同步（${POINT_SCOPES.find((s) => s.value === res.scope)?.fullLabel}）`,
+          body: `已按「${POINT_SCOPES.find((s) => s.value === res.scope)?.fullLabel}」自动同步`,
         })
         router.refresh()
       } finally {
-        setSyncing(false)
+        if (mountedRef.current) setSyncing(false)
       }
     }
     if (dirty && !readOnly) save(() => void runSync())
@@ -601,7 +709,7 @@ export function QuoteEditor({
         padding={0}
         className="gap-0 overflow-hidden border-0 bg-card text-sm text-card-foreground shadow-xs ring-1 ring-border"
       >
-        {activeSelectedKeys.size > 0 && viewMode === 'summary' && !readOnly ? (
+        {activeSelectedKeys.size > 0 && !showFloorsView && !readOnly ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary bg-primary px-4 py-2.5 text-primary-foreground sm:px-5">
             <div className="flex items-center gap-3 text-xs font-medium">
               <span className="inline-flex items-center gap-1.5 font-semibold">
@@ -664,41 +772,14 @@ export function QuoteEditor({
             <div className="shrink-0 font-heading text-sm font-semibold whitespace-nowrap text-foreground">
               设备明细清单
             </div>
-            {floorGroups.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <TabList
-                  role="tablist"
-                  aria-label="明细视图"
-                  className="workspace-view-tabs"
-                  size="sm"
-                  value={viewMode}
-                  onChange={(v) => setViewMode(v as 'floors' | 'summary')}
-                >
-                  <Tab
-                    value="floors"
-                    panelId="quote-lines-panel"
-                    icon={<Layers />}
-                    label="按房间"
-                    endContent={<span className="text-xs tabular-nums">{roomCount}</span>}
-                  />
-                  <Tab value="summary" panelId="quote-lines-panel" label="整单汇总" />
-                </TabList>
-                {viewMode === 'floors' ? (
-                  <SegmentedControl
-                    label="点位图显示"
-                    size="sm"
-                    layout="hug"
-                    value={planMode}
-                    onChange={(v) => setPlanMode(v as 'symbol' | 'product' | 'hide')}
-                  >
-                    <SegmentedControlItem value="symbol" label="设备图标" />
-                    <SegmentedControlItem value="product" label="产品图" />
-                    <SegmentedControlItem value="hide" label="隐藏图纸" />
-                  </SegmentedControl>
-                ) : null}
-              </div>
+            {showFloorsView ? (
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Layers className="size-3.5" />
+                <span>按房间</span>
+                <span className="tabular-nums">· {roomCount} 个区域</span>
+              </span>
             ) : null}
-            {viewMode === 'summary' && pricedItems.length > 0 ? (
+            {!showFloorsView && pricedItems.length > 0 ? (
               <div className="relative w-48 sm:w-56">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <TextInput
@@ -714,43 +795,54 @@ export function QuoteEditor({
             ) : null}
           </div>
           {readOnly ? null : (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {project && (syncing || syncCheck.hasPoints) ? (
+                <span
+                  data-slot="quote-auto-sync-status"
+                  className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+                >
+                  {syncing ? (
+                    <>
+                      <Loader2 className="size-3 animate-spin" />
+                      <span>同步中…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="size-3 text-success" />
+                      <span>已自动同步</span>
+                    </>
+                  )}
+                </span>
+              ) : null}
               {project ? (
-                <div className="flex items-center">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    isDisabled={syncing || saving}
-                    className="rounded-r-none border-r-0"
-                    onClick={() => void syncFromPointMap(currentScope)}
-                    isLoading={syncing}
-                    icon={<RefreshCw />}
-                    label="从点位图同步"
-                  />
-                  <DropdownMenu
-                    alignment="end"
-                    renderTrigger={(props) => (
-                      <Button
-                        {...props}
-                        variant="secondary"
-                        size="sm"
-                        isDisabled={syncing || saving}
-                        className="rounded-l-none px-1.5"
-                        label="选择同步范围"
-                        icon={<ChevronDown />}
-                      />
-                    )}
-                    items={POINT_SCOPES.map((s) => ({
-                      id: s.value,
-                      label: (
-                        <span className={cn('flex-1', s.value === currentScope && 'font-semibold')}>
-                          按「{s.fullLabel}」同步
-                        </span>
-                      ),
-                      onClick: () => void syncFromPointMap(s.value),
-                    }))}
-                  />
-                </div>
+                <DropdownMenu
+                  alignment="end"
+                  renderTrigger={(props) => (
+                    <Button
+                      {...props}
+                      variant="secondary"
+                      size="sm"
+                      data-slot="quote-sync-scope-trigger"
+                      isDisabled={syncing || saving}
+                      isLoading={syncing}
+                      label={`同步范围：${currentScopeMeta.label}`}
+                      icon={<ChevronDown />}
+                    />
+                  )}
+                  items={POINT_SCOPES.map((s) => ({
+                    id: s.value,
+                    label: (
+                      <span className={cn('flex-1', s.value === currentScope && 'font-semibold')}>
+                        {s.fullLabel}
+                      </span>
+                    ),
+                    endContent:
+                      s.value === currentScope ? <Check className="size-3.5 text-primary" /> : null,
+                    onClick: () => {
+                      if (s.value !== currentScope) void syncFromPointMap(s.value)
+                    },
+                  }))}
+                />
               ) : null}
               <DropdownMenu
                 alignment="end"
@@ -792,10 +884,9 @@ export function QuoteEditor({
             <p className="px-6 py-10 text-center text-sm text-muted-foreground">
               还没有产品。可以在点位图里放置设备后重新生成，或点击「添加产品」。
             </p>
-          ) : !pricedItems.length ? null : viewMode === 'floors' && floorGroups.length > 0 ? (
+          ) : !pricedItems.length ? null : showFloorsView ? (
             <QuoteFloorsView
               floorGroups={floorGroups}
-              planMode={planMode}
               hasProject={Boolean(project)}
               readOnly={readOnly}
               catalog={catalog}
