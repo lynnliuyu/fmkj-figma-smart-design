@@ -62,6 +62,18 @@
   translate: -50% 0;
 }
 
+/* 2D 蓝图模式：整条右侧纵列平滑隐退，绝不遮挡 4K 建筑蓝图 */
+.home-gallery[data-view-mode='2d'] .gallery-rail {
+  opacity: 0;
+  translate: 1.5rem 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 200ms ease,
+    translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 260ms;
+}
+
 /* 右侧竖列弹层：向触发项左侧展开，顶部与触发项对齐，绝不越过视口右边界 */
 .gallery-rail .gallery-picker .gallery-menu {
   top: -0.375rem;
@@ -410,7 +422,10 @@
   .gallery-solar-popover {
     width: min(19rem, calc(100vw - 1.5rem));
   }
-  /* 手机：右侧时间 / 场景弹层改为向下、右对齐展开，始终保持在视口内 */
+  /* 手机：右侧智控 / 时间 / 场景三项单行紧凑排布，弹层向下右对齐展开，零横向溢出 */
+  .gallery-rail {
+    gap: 0.625rem;
+  }
   .gallery-rail .gallery-picker {
     position: static;
   }
@@ -428,6 +443,12 @@
   }
   .proposal-eco-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 30rem) {
+  .gallery-rail [data-picker='time'] .gallery-select em {
+    display: none;
   }
 }
 

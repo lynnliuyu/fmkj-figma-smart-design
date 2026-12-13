@@ -139,13 +139,86 @@ describe('homepage villa example', () => {
     expect(document.activeElement?.getAttribute('aria-expanded')).toBe('false')
     expect(container.querySelector('main')?.dataset.timeOfDay).toBe('dawn')
     click('.gallery-rail [data-picker="time"] .gallery-select')
-    click('.gallery-rail .gallery-picker:nth-child(2) button')
+    click('.gallery-rail [data-picker="scene"] .gallery-select')
     expect(container.querySelectorAll('[role="listbox"]')).toHaveLength(1)
     expect(container.querySelector('[role="listbox"]')?.getAttribute('aria-label')).toBe('场景')
     act(() => {
       frame.contentDocument!.dispatchEvent(new PointerEvent('pointerdown'))
     })
     expect(container.querySelector('[role="listbox"]')).toBeNull()
+  })
+
+  it('右侧三合一纵列（智控 / 时间 / 场景）严格互斥，Esc、报价抽屉、2D 模式与跨帧回传全同步 (#589)', () => {
+    const { frame, postMessage } = renderVilla()
+    ready(frame)
+    const smartBtn = () =>
+      container.querySelector<HTMLButtonElement>(
+        '.gallery-rail [data-action="smart-control-toggle"]',
+      )!
+    const rail = container.querySelector<HTMLFieldSetElement>('[data-slot="gallery-rail"]')!
+    const sentSmart = () =>
+      postMessage.mock.calls
+        .map(([msg]) => msg)
+        .filter((msg) => msg.kind === 'eevee:set_smart_panel_open')
+        .map((msg) => msg.open)
+
+    expect(smartBtn().getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelector('main')?.dataset.smartPanelOpen).toBe('false')
+
+    // 点「智控」→ 发 open: true；再点「时间」→ 自动发 open: false 并切到时间浮层
+    click('.gallery-rail [data-action="smart-control-toggle"]')
+    expect(smartBtn().getAttribute('aria-expanded')).toBe('true')
+    expect(sentSmart()).toEqual([true])
+
+    click('.gallery-rail [data-picker="time"] .gallery-select')
+    expect(smartBtn().getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelector('[data-slot="solar-time-popover"]')).not.toBeNull()
+    expect(sentSmart()).toEqual([true, false])
+
+    // 在时间浮层打开时点「智控」→ 自动收起时间浮层并打开智控
+    click('.gallery-rail [data-action="smart-control-toggle"]')
+    expect(container.querySelector('[data-slot="solar-time-popover"]')).toBeNull()
+    expect(smartBtn().getAttribute('aria-expanded')).toBe('true')
+    expect(sentSmart()).toEqual([true, false, true])
+
+    // 点「场景」→ 自动收起智控并打开场景浮层
+    click('.gallery-rail [data-picker="scene"] .gallery-select')
+    expect(smartBtn().getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelector('[role="listbox"]')?.getAttribute('aria-label')).toBe('场景')
+    expect(sentSmart()).toEqual([true, false, true, false])
+
+    // Esc 关闭已展开的智控
+    click('.gallery-rail [data-action="smart-control-toggle"]')
+    expect(smartBtn().getAttribute('aria-expanded')).toBe('true')
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(smartBtn().getAttribute('aria-expanded')).toBe('false')
+    expect(sentSmart()).toEqual([true, false, true, false, true, false])
+
+    // iframe 内部回传 eevee:smart_panel_state 同步宿主按钮激活态
+    sendFromFrame(frame, { kind: 'eevee:smart_panel_state', open: true })
+    expect(smartBtn().getAttribute('aria-expanded')).toBe('true')
+    sendFromFrame(frame, { kind: 'eevee:smart_panel_state', open: false })
+    expect(smartBtn().getAttribute('aria-expanded')).toBe('false')
+
+    // 打开报价抽屉时同步关闭智控并隐藏右侧纵列
+    click('.gallery-rail [data-action="smart-control-toggle"]')
+    click('[aria-haspopup="dialog"]')
+    expect(smartBtn().getAttribute('aria-expanded')).toBe('false')
+    expect(rail.inert).toBe(true)
+    click('[aria-label="关闭方案抽屉"]')
+    expect(rail.inert).toBe(false)
+
+    // 切到 2D 蓝图模式时同步关闭智控且右侧纵列隐退，回 3D 后恢复
+    click('.gallery-rail [data-action="smart-control-toggle"]')
+    sendFromFrame(frame, { kind: 'twin:view_mode_changed', viewMode: '2d' })
+    expect(smartBtn().getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelector('main')?.dataset.viewMode).toBe('2d')
+    expect(rail.inert).toBe(true)
+    sendFromFrame(frame, { kind: 'twin:view_mode_changed', viewMode: '3d' })
+    expect(container.querySelector('main')?.dataset.viewMode).toBe('3d')
+    expect(rail.inert).toBe(false)
   })
 
   it('天气点击即切：晴 → 阴 → 雨 → 雪 → 晴 循环，无下拉、同步引擎与日志', () => {

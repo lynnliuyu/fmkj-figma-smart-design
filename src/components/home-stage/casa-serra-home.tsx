@@ -19,6 +19,7 @@ import {
   GallerySelect,
   PlaybackButton,
   SCENES,
+  SmartControlRailButton,
   SolarTimePicker,
   WEATHER,
   WeatherCycleButton,
@@ -154,9 +155,13 @@ export function CasaSerraHome({
   const [playing, setPlaying] = useState(false)
   const [preview, setPreview] = useState<AutomationScriptSpec | null>(null)
   const [proposalOpen, setProposalOpen] = useState(false)
+  const [activeRailPanel, setActiveRailPanel] = useState<'smart' | 'time' | 'scene' | null>(null)
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d')
   const [ecosystem, setEcosystem] = useState<QuoteEcosystemId>(DEFAULT_QUOTE_ECOSYSTEM_ID)
   const [quoteMode, setQuoteMode] = useState<QuoteViewMode>('owner')
   const [triggerLogs, setTriggerLogs] = useState<TriggerLogEntry[]>([])
+
+  const smartPanelOpen = activeRailPanel === 'smart'
 
   const ready = status === 'ready'
   const active = visible && !proposalOpen
@@ -175,6 +180,37 @@ export function CasaSerraHome({
     setPlaying(false)
     setPreview(null)
   }, [])
+
+  const closeSmartPanel = useCallback(() => {
+    setActiveRailPanel((prev) => (prev === 'smart' ? null : prev))
+    engine.current?.setSmartPanelOpen(false)
+  }, [])
+
+  const closeAllRailPanels = useCallback(() => {
+    setActiveRailPanel(null)
+    engine.current?.setSmartPanelOpen(false)
+  }, [])
+
+  const toggleSmartPanel = useCallback(() => {
+    stopPlayback()
+    setActiveRailPanel((prev) => {
+      const nextOpen = prev !== 'smart'
+      engine.current?.setSmartPanelOpen(nextOpen)
+      return nextOpen ? 'smart' : null
+    })
+  }, [stopPlayback])
+
+  useEffect(() => {
+    if (!smartPanelOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeSmartPanel()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [smartPanelOpen, closeSmartPanel])
 
   const dispatchSolarTheme = useCallback(
     (hour: number, weatherId: (typeof WEATHER)[number]['id'], immediate: boolean) => {
@@ -402,6 +438,8 @@ export function CasaSerraHome({
   function selectDemo(next: HomeDemoId) {
     if (next === demo) return
     stopPlayback()
+    closeAllRailPanels()
+    setViewMode('3d')
     setDemo(next)
     if (status !== 'unsupported') setStatus('loading')
     pushLog({
@@ -480,6 +518,18 @@ export function CasaSerraHome({
     [pushLog, stopPlayback],
   )
 
+  const handleSmartPanelStateChange = useCallback((open: boolean) => {
+    setActiveRailPanel((prev) => (open ? 'smart' : prev === 'smart' ? null : prev))
+  }, [])
+
+  const handleViewModeChanged = useCallback((nextMode: '2d' | '3d') => {
+    setViewMode(nextMode)
+    if (nextMode === '2d') {
+      setActiveRailPanel(null)
+      engine.current?.setSmartPanelOpen(false)
+    }
+  }, [])
+
   return (
     <Theme theme={themes[defaultThemeSlug]} mode={isDarkStage ? 'dark' : 'light'}>
       <main
@@ -494,6 +544,8 @@ export function CasaSerraHome({
         data-standard-scene={scene.sceneId}
         data-auto-playing={playing}
         data-proposal-open={proposalOpen}
+        data-smart-panel-open={smartPanelOpen}
+        data-view-mode={viewMode}
       >
         {!failed && (
           <Twin3dIframeViewport
@@ -521,6 +573,8 @@ export function CasaSerraHome({
             }}
             onPointSelected={handlePointSelected}
             onDeviceToggled={handleDeviceToggled}
+            onSmartPanelStateChange={handleSmartPanelStateChange}
+            onViewModeChanged={handleViewModeChanged}
           />
         )}
         {!ready && (
@@ -551,6 +605,7 @@ export function CasaSerraHome({
           onDemo={selectDemo}
           onProposal={() => {
             stopPlayback()
+            closeAllRailPanels()
             setProposalOpen(true)
           }}
           desktopAllowed={desktopAllowed}
@@ -563,7 +618,10 @@ export function CasaSerraHome({
                 playing={playing || Boolean(preview)}
                 onToggle={() => {
                   if (playing || preview) stopPlayback()
-                  else setPlaying(true)
+                  else {
+                    closeAllRailPanels()
+                    setPlaying(true)
+                  }
                 }}
               />
             </fieldset>
@@ -574,19 +632,39 @@ export function CasaSerraHome({
             className="gallery-rail"
             data-slot="gallery-rail"
             disabled={!ready}
-            aria-label="时间与场景"
-            inert={proposalOpen}
+            aria-label="智控、时间与场景"
+            inert={proposalOpen || viewMode === '2d'}
           >
+            <SmartControlRailButton open={smartPanelOpen} onToggle={toggleSmartPanel} />
             <SolarTimePicker
               solarHour={solarHour}
+              open={activeRailPanel === 'time'}
+              onOpenChange={(next) => {
+                if (next) {
+                  if (smartPanelOpen) engine.current?.setSmartPanelOpen(false)
+                  setActiveRailPanel('time')
+                } else {
+                  setActiveRailPanel((prev) => (prev === 'time' ? null : prev))
+                }
+              }}
               onPresetSelect={handlePresetTime}
               onSolarChange={handleSolarSliderChange}
               onSolarChangeEnd={handleSolarSliderEnd}
             />
             <GallerySelect
               label="场景"
+              pickerId="scene"
               options={SCENES}
               value={scene}
+              open={activeRailPanel === 'scene'}
+              onOpenChange={(next) => {
+                if (next) {
+                  if (smartPanelOpen) engine.current?.setSmartPanelOpen(false)
+                  setActiveRailPanel('scene')
+                } else {
+                  setActiveRailPanel((prev) => (prev === 'scene' ? null : prev))
+                }
+              }}
               onSelect={(next) => {
                 stopPlayback()
                 setScene(next)

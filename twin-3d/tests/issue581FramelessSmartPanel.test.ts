@@ -1,19 +1,25 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { REFERENCE_RESIDENCE_PLAN } from '../src/demos/referenceResidence';
-import { FloorPlanStudioEngine, parseEeveeInboundMessage } from '../src/eevee';
+import { VILLA_GARAGE_180_PLAN } from '../src/demos/villaGarageResidence';
+import { FloorPlanStudioEngine, MockLocalTransport, parseEeveeInboundMessage } from '../src/eevee';
 import {
   HERO_PANEL_EXPAND_BREAKPOINT_PX,
   resolveHudChromeMode,
   shouldCollapseSmartPanelByDefault,
   shouldFadeHideSmartControlPanel,
   shouldHideAllUiControls,
+  shouldHideOwnSmartPanelTrigger,
   shouldRenderLegacyHudOverlay,
   shouldRenderSmartControlPanel,
 } from '../src/viewer/client3dBootPolicy';
 import {
+  SMART_PANEL_TABS,
+  SmartControlPanel,
   formatSmartControlStatusSummary,
   isLightSmartPanelTheme,
 } from '../src/viewer/SmartControlPanel';
@@ -21,19 +27,61 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-describe('Issue #581: Frameless Architectural Gallery SmartControlPanel + embed=hero + hud=frameless', () => {
-  it('enforces completely frameless container CSS with zero dark box, zero backdrop blur, and 4-theme adaptive contrast', () => {
+const NOOP = () => {};
+
+function renderPanelHtml(
+  engine: FloorPlanStudioEngine,
+  overrides: Partial<React.ComponentProps<typeof SmartControlPanel>> = {}
+): string {
+  const snap = engine.getSnapshot();
+  return renderToStaticMarkup(
+    React.createElement(SmartControlPanel, {
+      compiled: snap.compiled,
+      smartState: snap.smartState,
+      theme: snap.theme,
+      activeRoomId: 'all',
+      onSelectRoom: NOOP,
+      onToggleLightStrip: NOOP,
+      onChangeLightStrip: NOOP,
+      onToggleAllLights: NOOP,
+      onToggleLight: NOOP,
+      onChangeLight: NOOP,
+      onChangeCurtain: NOOP,
+      onToggleAllCurtains: NOOP,
+      onToggleAc: NOOP,
+      onChangeAc: NOOP,
+      onToggleFloorHeating: NOOP,
+      onChangeFloorHeatingTemp: NOOP,
+      onToggleAllFloorHeating: NOOP,
+      onToggleTv: NOOP,
+      onSetArmMode: NOOP,
+      onToggleLock: NOOP,
+      onToggleCamera: NOOP,
+      onClearAlert: NOOP,
+      onChangeGarageDoor: NOOP,
+      onToggleEvCharger: NOOP,
+      ...overrides,
+    })
+  );
+}
+
+describe('Issue #581 / #589: Right-Anchored Ultra-Minimal Frameless SmartControlPanel + Unified Host Rail', () => {
+  it('enforces right-anchored frameless CSS with zero dark box, zero backdrop blur, and 4-theme adaptive contrast', () => {
     const css = readFileSync(resolve(__dirname, '../src/viewer/smartControl.css'), 'utf8');
     expect(css).toContain('background: transparent;');
     expect(css).toContain('border: none;');
     expect(css).toContain('box-shadow: none;');
     expect(css).toContain('backdrop-filter: none;');
-    expect(css).toContain('left: 24px;');
-    expect(css).toContain('top: 68px;');
-    expect(css).toContain('width: 248px;');
-    expect(css).toContain('max-height: calc(100vh - 180px);');
+    expect(css).toContain('left: auto;');
+    expect(css).toContain('right: 24px;');
+    expect(css).toContain('top: 112px;');
+    expect(css).toContain('width: 256px;');
     expect(css).toContain('height: 1.5px;');
+    expect(css).not.toContain('left: 24px;');
     expect(css).not.toContain('backdrop-filter: blur(');
+    expect(css).not.toContain('.sh-car-home');
+    expect(css).not.toContain('.sh-scene-strip');
+    expect(css).not.toContain('.sh-energy-hero');
 
     // 4-theme light/dark classification: sunny & mist -> light surface; night & sunset -> dark surface
     expect(isLightSmartPanelTheme('sunny')).toBe(true);
@@ -42,16 +90,12 @@ describe('Issue #581: Frameless Architectural Gallery SmartControlPanel + embed=
     expect(isLightSmartPanelTheme('sunset')).toBe(false);
   });
 
-  it('enables SmartControlPanel on embed=hero with desktop >= 1024px expanded and < 1024px collapsed while honoring ui=0/controls=0', () => {
+  it('defaults SmartControlPanel to collapsed and hides own trigger on embed=hero / hud=frameless while keeping standalone right-edge control', () => {
     expect(HERO_PANEL_EXPAND_BREAKPOINT_PX).toBe(1024);
 
-    // embed=hero desktop expands by default; narrow/mobile collapses by default
-    expect(shouldCollapseSmartPanelByDefault({ embedMode: 'hero', shareMode: 'none', viewportWidth: 1440 })).toBe(false);
-    expect(shouldCollapseSmartPanelByDefault({ embedMode: 'hero', shareMode: 'none', viewportWidth: 1024 })).toBe(false);
-    expect(shouldCollapseSmartPanelByDefault({ embedMode: 'hero', shareMode: 'none', viewportWidth: 1023 })).toBe(true);
+    // #589: embed=hero & hud=frameless start collapsed on ALL viewports (controlled by host right rail)
+    expect(shouldCollapseSmartPanelByDefault({ embedMode: 'hero', shareMode: 'none', viewportWidth: 1440 })).toBe(true);
     expect(shouldCollapseSmartPanelByDefault({ embedMode: 'hero', shareMode: 'none', viewportWidth: 390 })).toBe(true);
-
-    // hud=frameless on share also expands on desktop >= 1024px and collapses on mobile < 1024px
     expect(
       shouldCollapseSmartPanelByDefault({
         embedMode: 'share',
@@ -59,15 +103,27 @@ describe('Issue #581: Frameless Architectural Gallery SmartControlPanel + embed=
         hudMode: 'frameless',
         viewportWidth: 1440,
       })
+    ).toBe(true);
+    expect(
+      shouldCollapseSmartPanelByDefault({
+        embedMode: 'standalone',
+        shareMode: 'none',
+        viewportWidth: 1440,
+      })
     ).toBe(false);
     expect(
       shouldCollapseSmartPanelByDefault({
-        embedMode: 'share',
-        shareMode: 'sandbox',
-        hudMode: 'frameless',
+        embedMode: 'standalone',
+        shareMode: 'none',
         viewportWidth: 390,
       })
     ).toBe(true);
+
+    // Host rail owns the trigger on embed=hero and hud=frameless -> no duplicate trigger button
+    expect(shouldHideOwnSmartPanelTrigger({ embedMode: 'hero', hudMode: 'default' })).toBe(true);
+    expect(shouldHideOwnSmartPanelTrigger({ embedMode: 'share', hudMode: 'frameless' })).toBe(true);
+    expect(shouldHideOwnSmartPanelTrigger({ embedMode: 'standalone', hudMode: 'default' })).toBe(false);
+    expect(shouldHideOwnSmartPanelTrigger({ embedMode: 'design', hudMode: 'default' })).toBe(false);
 
     // ui=0 / controls=0 hides all UI controls cleanly
     expect(shouldHideAllUiControls(new URLSearchParams('embed=hero&ui=0'))).toBe(true);
@@ -78,6 +134,49 @@ describe('Issue #581: Frameless Architectural Gallery SmartControlPanel + embed=
     expect(shouldRenderSmartControlPanel({ embedMode: 'hero', awaitHostProject: false, hideAllUi: false })).toBe(true);
     expect(shouldRenderSmartControlPanel({ embedMode: 'hero', awaitHostProject: false, hideAllUi: true })).toBe(false);
     expect(shouldRenderSmartControlPanel({ embedMode: 'design', awaitHostProject: true, hideAllUi: false })).toBe(false);
+  });
+
+  it('renders zero DOM when collapsed with hideOwnTrigger=true, and renders minimal 2 tabs (灯光/设备) with zero 人车家/场景/能耗 modules', () => {
+    const engine110 = new FloorPlanStudioEngine({
+      initialPlan: REFERENCE_RESIDENCE_PLAN,
+      initialScene: 'home',
+      initialTheme: 'night',
+    });
+
+    expect(SMART_PANEL_TABS.map((t) => t.label)).toEqual(['灯光', '设备']);
+
+    // embed=hero collapsed -> zero trigger button in iframe
+    expect(renderPanelHtml(engine110, { collapsed: true, hideOwnTrigger: true })).toBe('');
+    // standalone collapsed -> single right-edge frameless trigger
+    const standaloneCollapsed = renderPanelHtml(engine110, { collapsed: true, hideOwnTrigger: false });
+    expect(standaloneCollapsed).toContain('data-action="smart-panel-toggle"');
+    expect(standaloneCollapsed).toContain('智控');
+
+    // expanded -> only 灯光 / 设备 tabs, 全开 / 全关, zero redundant scene grid / energy / design-mode / 人车家
+    const expanded110 = renderPanelHtml(engine110, { collapsed: false, hideOwnTrigger: true });
+    expect(expanded110).toContain('data-tab="lighting"');
+    expect(expanded110).toContain('data-tab="devices"');
+    expect(expanded110).toContain('全开');
+    expect(expanded110).toContain('全关');
+    expect(expanded110).not.toMatch(/人\s*·?\s*车\s*·?\s*家|car-home-ecosystem|照明方案|空调方案|能耗|分时用电/);
+    expect(expanded110).not.toContain('sh-scene-strip');
+
+    // 180㎡ villa expanded -> zero 人车家 standalone module anywhere
+    const engine180 = new FloorPlanStudioEngine({
+      initialPlan: VILLA_GARAGE_180_PLAN,
+      initialScene: 'home',
+      initialTheme: 'night',
+    });
+    const expanded180 = renderPanelHtml(engine180, { collapsed: false, hideOwnTrigger: true });
+    expect(expanded180).not.toMatch(/人\s*·?\s*车\s*·?\s*家|car-home-ecosystem|在库待命|闭门安全预温/);
+
+    const panelSrc = readFileSync(resolve(__dirname, '../src/viewer/SmartControlPanel.tsx'), 'utf8');
+    expect(panelSrc).not.toMatch(/人\s*·?\s*车\s*·?\s*家|car-home-ecosystem/);
+    expect(panelSrc).toContain('data-device-kind="garage-door"');
+    expect(panelSrc).toContain('data-device-kind="ev-charger"');
+
+    engine110.dispose();
+    engine180.dispose();
   });
 
   it('hides legacy boxed HudOverlay when embed=hero or hud=frameless while preserving SmartControlPanel', () => {
@@ -176,14 +275,18 @@ describe('Issue #581: Frameless Architectural Gallery SmartControlPanel + embed=
     ).toBe(false);
   });
 
-  it('handles host postMessage controls including eevee:toggle_smart_panel, eevee:set_hud_mode, weather, solarHour, apply_scene, and toggle_wifi', () => {
+  it('handles bidirectional smart panel protocol (eevee:set_smart_panel_open & eevee:smart_panel_state) plus existing host controls', () => {
     const engine = new FloorPlanStudioEngine({
       initialPlan: REFERENCE_RESIDENCE_PLAN,
       initialScene: 'home',
       initialTheme: 'night',
       initialWifiCoverageVisible: true,
     });
+    const transport = new MockLocalTransport();
+    engine.connectTransport(transport);
 
+    expect(parseEeveeInboundMessage({ kind: 'eevee:set_smart_panel_open', open: true }).ok).toBe(true);
+    expect(parseEeveeInboundMessage({ kind: 'eevee:set_smart_panel_open', open: false }).ok).toBe(true);
     expect(parseEeveeInboundMessage({ kind: 'eevee:toggle_smart_panel' }).ok).toBe(true);
     expect(parseEeveeInboundMessage({ kind: 'eevee:toggle_smart_panel', collapsed: true }).ok).toBe(true);
     expect(parseEeveeInboundMessage({ kind: 'eevee:set_hud_mode', hud: 'frameless' }).ok).toBe(true);
@@ -192,14 +295,28 @@ describe('Issue #581: Frameless Architectural Gallery SmartControlPanel + embed=
     expect(parseEeveeInboundMessage({ kind: 'eevee:apply_scene', sceneId: 'cinema' }).ok).toBe(true);
     expect(parseEeveeInboundMessage({ kind: 'eevee:toggle_wifi' }).ok).toBe(true);
 
+    engine.receiveRawMessage({ kind: 'eevee:set_smart_panel_open', open: true });
+    expect(engine.getSnapshot().smartPanelToggleRequest).toEqual({ seq: 1, collapsed: false });
+
+    engine.receiveRawMessage({ kind: 'eevee:set_smart_panel_open', open: false });
+    expect(engine.getSnapshot().smartPanelToggleRequest).toEqual({ seq: 2, collapsed: true });
+
+    engine.notifySmartPanelState(true);
+    engine.notifySmartPanelState(false);
+    const panelStateMsgs = transport.sentMessages.filter((m) => m.kind === 'eevee:smart_panel_state');
+    expect(panelStateMsgs).toEqual([
+      { protocol: '1.0', kind: 'eevee:smart_panel_state', open: true },
+      { protocol: '1.0', kind: 'eevee:smart_panel_state', open: false },
+    ]);
+
     engine.receiveRawMessage({ kind: 'eevee:set_hud_mode', hud: 'frameless' });
     expect(engine.getSnapshot().hudModeOverride).toBe('frameless');
 
     engine.receiveRawMessage({ kind: 'eevee:toggle_smart_panel', collapsed: true });
-    expect(engine.getSnapshot().smartPanelToggleRequest).toEqual({ seq: 1, collapsed: true });
+    expect(engine.getSnapshot().smartPanelToggleRequest).toEqual({ seq: 3, collapsed: true });
 
     engine.receiveRawMessage({ kind: 'eevee:toggle_smart_panel' });
-    expect(engine.getSnapshot().smartPanelToggleRequest).toEqual({ seq: 2, collapsed: undefined });
+    expect(engine.getSnapshot().smartPanelToggleRequest).toEqual({ seq: 4, collapsed: undefined });
 
     engine.receiveRawMessage({ kind: 'eevee:set_weather', weather: 'snow' });
     expect(engine.getSnapshot().weather).toBe('snow');

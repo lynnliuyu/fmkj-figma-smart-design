@@ -14,7 +14,7 @@ import {
 } from './eevee';
 import type { ViewDimensionMode } from './smart/blueprintMorph3D';
 import type { SelectedSmartDevice } from './smart/smartEffects3D';
-import type { AcMode, SecurityArmMode, SmartHomeState, SmartSceneId } from './smart/smartHomeTypes';
+import type { AcMode, SecurityArmMode, SmartHomeState } from './smart/smartHomeTypes';
 import { buildItemFocusTargetMm } from './viewer/deviceFocusCamera';
 import {
   HERO_PANEL_EXPAND_BREAKPOINT_PX,
@@ -28,6 +28,7 @@ import {
   shouldCollapseSmartPanelByDefault,
   shouldFadeHideSmartControlPanel,
   shouldHideAllUiControls,
+  shouldHideOwnSmartPanelTrigger,
   shouldHideWifiCoverageByDefault,
   shouldRenderLegacyHudOverlay,
   shouldRenderSmartControlPanel,
@@ -215,6 +216,7 @@ export const App: React.FC = () => {
   const heroInBlueprintOrMorphRef = useRef(heroInBlueprintOrMorph);
   heroInBlueprintOrMorphRef.current = heroInBlueprintOrMorph;
   const lastSmartPanelToggleSeqRef = useRef(0);
+  const lastNotifiedSmartPanelOpenRef = useRef<boolean | null>(null);
   const [viewDimension, setViewDimension] = useState<ViewDimensionMode>(urlConfig.initialViewDimension);
   const [morphSeq, setMorphSeq] = useState(0);
   const [morphDurationSec, setMorphDurationSec] = useState<number | undefined>(undefined);
@@ -270,12 +272,20 @@ export const App: React.FC = () => {
     setFocusPointMm(null);
   }, []);
 
-  // 快捷键 T 平滑切换 2D ⇄ 3D
+  // 快捷键 T 平滑切换 2D ⇄ 3D；Esc 收起已展开的智控面板
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (e.key === 'Escape') {
+        setSmartCollapsed((prev) => {
+          if (prev) return prev;
+          userToggledSmartPanelRef.current = true;
+          return true;
+        });
+        return;
+      }
       if (e.key === 't' || e.key === 'T') {
         e.preventDefault();
         clearSelectionState();
@@ -464,13 +474,19 @@ export const App: React.FC = () => {
     }
   }, [engine, effectiveSyncMode, effectiveSandboxMode, effectiveEmbedMode, effectiveShareMode, effectiveHudMode]);
 
-  // 宿主 postMessage 触发全屋智控面板展开/收起（eevee:toggle_smart_panel）
+  // 宿主 postMessage 触发全屋智控面板展开/收起（eevee:set_smart_panel_open / eevee:toggle_smart_panel）
   useEffect(() => {
     const req = snapshot.smartPanelToggleRequest;
     if (!req || req.seq === lastSmartPanelToggleSeqRef.current) return;
     lastSmartPanelToggleSeqRef.current = req.seq;
     userToggledSmartPanelRef.current = true;
-    setSmartCollapsed((prev) => (req.collapsed !== undefined ? req.collapsed : !prev));
+    setSmartCollapsed((prev) => {
+      const nextCollapsed = req.collapsed !== undefined ? req.collapsed : !prev;
+      if (!nextCollapsed) {
+        setShowcaseSource(null);
+      }
+      return nextCollapsed;
+    });
   }, [snapshot.smartPanelToggleRequest]);
 
   // 窄屏自动收起全屋智控面板（hero/frameless 为 < 1024px，其余为 <= 768px；用户手动操作后尊重用户意图）
@@ -702,7 +718,6 @@ export const App: React.FC = () => {
   const handleToggleLock = (id: string) => { const cur = smartState.security.locks.find((l) => l.id === id); if (cur) dispatchIfAllowed({ type: 'security.lock', id, locked: !cur.locked }); };
   const handleToggleContact = (id: string) => { const cur = smartState.security.contacts.find((c) => c.id === id); if (cur) dispatchIfAllowed({ type: 'security.contact', id, open: !cur.open }); };
   const handleToggleCamera = (id: string) => { const cur = smartState.security.cameras.find((c) => c.id === id); if (cur) dispatchIfAllowed({ type: 'security.camera', id, on: !cur.on }); };
-  const handleTogglePresence = (id: string) => { const cur = smartState.security.presence.find((p) => p.id === id); if (cur) dispatchIfAllowed({ type: 'security.presence', id, occupied: !cur.occupied }); };
   const handleToggleHazardAlert = (hazardId?: string) => {
     const target = hazardId ? smartState.security.hazards.find((h) => h.id === hazardId) : (smartState.security.hazards.find((h) => h.kind === 'water_leak') ?? smartState.security.hazards[0]);
     if (!target) return;
@@ -716,26 +731,6 @@ export const App: React.FC = () => {
   const handleClearAlert = () => {
     for (const c of smartState.security.contacts) if (c.open) dispatchIfAllowed({ type: 'security.contact', id: c.id, open: false });
     for (const h of smartState.security.hazards) if (h.triggered) dispatchIfAllowed({ type: 'security.hazard', id: h.id, triggered: false });
-  };
-  const handleVehicleArrive = (id: string) => {
-    clearCarSequenceTimer();
-    dispatchIfAllowed({ type: 'vehicle.arrive', id });
-    const gd = smartState.garageDoors[0];
-    if (gd) carSequenceTimerRef.current = window.setTimeout(() => { dispatchIfAllowed({ type: 'garage_door', id: gd.id, openPercent: 0 }); carSequenceTimerRef.current = null; }, 3400);
-  };
-  const handleVehicleDepart = (id: string) => {
-    clearCarSequenceTimer();
-    dispatchIfAllowed({ type: 'vehicle.depart', id });
-    const gd = smartState.garageDoors[0];
-    carSequenceTimerRef.current = window.setTimeout(() => {
-      if (gd) dispatchIfAllowed({ type: 'garage_door', id: gd.id, openPercent: 0 });
-      dispatchIfAllowed({ type: 'scene', sceneId: 'away' });
-      carSequenceTimerRef.current = null;
-    }, 3000);
-  };
-  const handleVehiclePrecondition = (id: string, mode: 'off' | 'cooling' | 'heating', targetTempC?: number) => {
-    clearCarSequenceTimer();
-    dispatchIfAllowed({ type: 'vehicle.precondition', id, mode, targetTempC });
   };
 
   const handleViewportManualSelectItem = (item: ResolvedItem | null) => {
@@ -796,14 +791,6 @@ export const App: React.FC = () => {
     onToggleContact: handleToggleContact, onToggleHazardAlert: handleToggleHazardAlert,
   } : undefined;
 
-  if (assetLabOpen) {
-    return (
-      <Suspense fallback={null}>
-        <AssetFxLab onExitLab={() => { setAssetLabOpen(false); updateUrlMode(null); }} />
-      </Suspense>
-    );
-  }
-
   const renderSmartPanel = shouldRenderSmartControlPanel({
     embedMode: effectiveEmbedMode,
     awaitHostProject: isAwaitingHostPlan,
@@ -822,6 +809,50 @@ export const App: React.FC = () => {
     isMorphing,
     heroInBlueprintOrMorph,
   });
+  const hideOwnSmartTrigger = shouldHideOwnSmartPanelTrigger({
+    embedMode: effectiveEmbedMode,
+    hudMode: effectiveHudMode,
+  });
+  const isSmartPanelOpen = renderSmartPanel && !smartCollapsed && !hideSmartPanelForTransition;
+
+  // 进入 2D 蓝图、2D→3D 升维期间，或打开右下全息单品特写时自动收起智控面板，绝不遮挡
+  useEffect(() => {
+    if ((hideSmartPanelForTransition || Boolean(showcaseSource)) && !smartCollapsed) {
+      setSmartCollapsed(true);
+    }
+  }, [hideSmartPanelForTransition, showcaseSource, smartCollapsed]);
+
+  // 面板内部状态变化时向宿主回传 eevee:smart_panel_state，保证宿主右侧「智控」激活态 100% 同步
+  useEffect(() => {
+    if (lastNotifiedSmartPanelOpenRef.current === null) {
+      lastNotifiedSmartPanelOpenRef.current = isSmartPanelOpen;
+      return;
+    }
+    if (lastNotifiedSmartPanelOpenRef.current !== isSmartPanelOpen) {
+      lastNotifiedSmartPanelOpenRef.current = isSmartPanelOpen;
+      engine.notifySmartPanelState(isSmartPanelOpen);
+    }
+  }, [engine, isSmartPanelOpen]);
+
+  const notifyPanelAction = (
+    category: NotifyPayload['category'],
+    entityId: string,
+    label: string,
+    actionText: string,
+    active: boolean,
+  ) => {
+    if (!isReadOnlyShare) {
+      engine.notifyDeviceToggled({ category, entityId, label, actionText, active });
+    }
+  };
+
+  if (assetLabOpen) {
+    return (
+      <Suspense fallback={null}>
+        <AssetFxLab onExitLab={() => { setAssetLabOpen(false); updateUrlMode(null); }} />
+      </Suspense>
+    );
+  }
 
   return (
     <div className={`app-shell theme-${theme} weather-${weather}${effectiveEmbedMode === 'design' ? ' embed-design' : ''}${isHeroEmbed ? ' embed-hero' : ''}${effectiveHudMode === 'frameless' ? ' hud-frameless' : ''}`}>
@@ -861,32 +892,89 @@ export const App: React.FC = () => {
       {renderSmartPanel && (
         <Suspense fallback={null}>
           <SmartControlPanel
-            compiled={compiled} smartState={smartState} theme={theme} hidden={hideSmartPanelForTransition}
+            compiled={compiled} smartState={smartState} theme={theme}
+            hidden={hideSmartPanelForTransition} hideOwnTrigger={hideOwnSmartTrigger}
             activeRoomId={activeRoomId} onSelectRoom={handleSelectRoom}
-            onApplyScene={(sceneId: SmartSceneId) => dispatchIfAllowed({ type: 'scene', sceneId })}
-            onChangeLightingDesignMode={handleChangeLightingDesignMode} onChangeAcDesignMode={handleChangeAcDesignMode}
-            onToggleLightStrip={handleToggleLightStrip} onChangeLightStrip={handleChangeLightStrip}
-            onToggleAllLights={handleToggleAllLights} onToggleLight={handleToggleLight} onChangeLight={handleChangeLight}
-            onChangeCurtain={handleChangeCurtain} onToggleAllCurtains={handleToggleAllCurtains}
-            onToggleAc={handleToggleAc} onChangeAc={handleChangeAc} onToggleFloorHeating={handleToggleFloorHeating}
-            onChangeFloorHeatingTemp={handleChangeFloorHeatingTemp}
-            onToggleAllFloorHeating={(on) => dispatchIfAllowed({ type: 'floor_heating_all', on })}
-            onToggleFloorHeatingPipeVisible={handleToggleFloorHeatingPipeVisible} onToggleTv={handleToggleTv}
-            onSetArmMode={(armMode: SecurityArmMode) => dispatchIfAllowed({ type: 'security.arm', armMode })}
-            onToggleLock={handleToggleLock} onToggleContact={handleToggleContact} onToggleCamera={handleToggleCamera}
-            onTogglePresence={handleTogglePresence} onToggleHazardAlert={handleToggleHazardAlert}
-            onClearAlert={handleClearAlert} onChangeGarageDoor={handleChangeGarageDoor}
-            onToggleEvCharger={handleToggleEvCharger} onVehicleArrive={handleVehicleArrive}
-            onVehicleDepart={handleVehicleDepart} onVehiclePrecondition={handleVehiclePrecondition}
-            collapsed={smartCollapsed}
-            onToggleCollapsed={() => {
-              userToggledSmartPanelRef.current = true;
-              setSmartCollapsed((v) => !v);
+            onToggleLightStrip={(id) => {
+              const cur = smartState.lightStrips.find((s) => s.id === id);
+              handleToggleLightStrip(id);
+              if (cur) notifyPanelAction('switch_panel', id, cur.name, !cur.on ? '已点亮' : '已关闭', !cur.on);
             }}
-            readOnly={isReadOnlyShare}
-            sandboxMode={effectiveSandboxMode && !isReadOnlyShare}
-            quoteContext={quoteContext}
-            pendingCount={pendingCount}
+            onChangeLightStrip={handleChangeLightStrip}
+            onToggleAllLights={(on) => {
+              handleToggleAllLights(on);
+              for (const s of smartState.lightStrips) dispatchIfAllowed({ type: 'light_strip', id: s.id, on, brightness: on && s.brightness < 20 ? 72 : undefined });
+              notifyPanelAction('switch_panel', 'all_lights', '全屋灯光', on ? '全屋灯光已全开' : '全屋灯光已全关', on);
+            }}
+            onToggleLight={(id) => {
+              const cur = smartState.lights.find((l) => l.id === id);
+              handleToggleLight(id);
+              if (cur) notifyPanelAction('switch_panel', id, cur.name, !cur.on ? '已点亮' : '已关闭', !cur.on);
+            }}
+            onChangeLight={handleChangeLight}
+            onChangeCurtain={(id, openPercent) => {
+              const cur = smartState.curtains.find((c) => c.id === id);
+              handleChangeCurtain(id, openPercent);
+              if (cur) notifyPanelAction('curtain', id, cur.name, openPercent > 0 ? '已开启' : '已闭合', openPercent > 0);
+            }}
+            onToggleAllCurtains={(openPercent) => {
+              handleToggleAllCurtains(openPercent);
+              notifyPanelAction('curtain', 'all_curtains', '全屋窗帘', openPercent > 0 ? '全屋窗帘已全开' : '全屋窗帘已全关', openPercent > 0);
+            }}
+            onToggleAc={(id) => {
+              const cur = smartState.acs.find((a) => a.id === id);
+              handleToggleAc(id);
+              if (cur) notifyPanelAction('ac', id, cur.name, !cur.on ? `已开启 · ${cur.targetTemp}°C` : '已关闭', !cur.on);
+            }}
+            onChangeAc={(id, patch) => {
+              const cur = smartState.acs.find((a) => a.id === id);
+              handleChangeAc(id, patch);
+              if (cur) notifyPanelAction('ac', id, cur.name, patch.targetTemp !== undefined ? `温度调至 ${patch.targetTemp}°C` : `切换${patch.mode === 'heat' ? '制热' : patch.mode === 'fan' ? '送风' : '制冷'}`, cur.on);
+            }}
+            onToggleFloorHeating={(id) => {
+              const cur = smartState.floorHeating.find((f) => f.id === id);
+              handleToggleFloorHeating(id);
+              if (cur) notifyPanelAction('ac', id, cur.name, !cur.on ? `地暖已开启 · ${cur.targetTemp}°C` : '地暖已关闭', !cur.on);
+            }}
+            onChangeFloorHeatingTemp={handleChangeFloorHeatingTemp}
+            onToggleAllFloorHeating={(on) => {
+              dispatchIfAllowed({ type: 'floor_heating_all', on });
+              notifyPanelAction('ac', 'all_floor_heating', '全屋地暖', on ? '全屋地暖已全开' : '全屋地暖已全关', on);
+            }}
+            onToggleTv={(id) => {
+              const cur = smartState.tvs.find((t) => t.id === id);
+              handleToggleTv(id);
+              if (cur) notifyPanelAction('tv', id, cur.name, !cur.on ? '已开启' : '已待机', !cur.on);
+            }}
+            onSetArmMode={(armMode: SecurityArmMode) => {
+              dispatchIfAllowed({ type: 'security.arm', armMode });
+              notifyPanelAction('lock_door_window', 'security_arm', '全屋安防', armMode === 'disarmed' ? '已撤防' : armMode === 'away_armed' ? '离家布防' : '居家布防', armMode !== 'disarmed');
+            }}
+            onToggleLock={(id) => {
+              const cur = smartState.security.locks.find((l) => l.id === id);
+              handleToggleLock(id);
+              if (cur) notifyPanelAction('lock_door_window', id, cur.name, !cur.locked ? '已反锁' : '已解锁', !cur.locked);
+            }}
+            onToggleCamera={(id) => {
+              const cur = smartState.security.cameras.find((c) => c.id === id);
+              handleToggleCamera(id);
+              if (cur) notifyPanelAction('lock_door_window', id, cur.name, !cur.on ? '已开启巡航' : '已切至休眠', !cur.on);
+            }}
+            onClearAlert={handleClearAlert}
+            onChangeGarageDoor={(id, openPercent) => {
+              const cur = smartState.garageDoors.find((g) => g.id === id);
+              handleChangeGarageDoor(id, openPercent);
+              if (cur) notifyPanelAction('garage_door', id, cur.name || '车库门', openPercent > 0 ? '已开启' : '已关闭', openPercent > 0);
+            }}
+            onToggleEvCharger={(id, powerKw) => {
+              const cur = smartState.evChargers.find((c) => c.id === id);
+              handleToggleEvCharger(id, powerKw);
+              if (cur) notifyPanelAction('ev_charger', id, cur.name || '充电桩', !cur.charging ? `开始 ${powerKw || cur.ratedKw || 11}kW 充电` : '已停止充电', !cur.charging);
+            }}
+            collapsed={smartCollapsed}
+            onToggleCollapsed={() => { userToggledSmartPanelRef.current = true; setSmartCollapsed((v) => !v); }}
+            readOnly={isReadOnlyShare} sandboxMode={effectiveSandboxMode && !isReadOnlyShare}
+            quoteContext={quoteContext} pendingCount={pendingCount}
           />
         </Suspense>
       )}

@@ -1138,6 +1138,14 @@ export class FloorPlanStudioEngine {
         this.notify();
         return;
 
+      case 'eevee:set_smart_panel_open':
+        this.smartPanelToggleRequest = {
+          seq: ++this.smartPanelToggleSeq,
+          collapsed: !msg.open,
+        };
+        this.notify();
+        return;
+
       case 'eevee:set_hud_mode':
         this.hudModeOverride = msg.hud;
         this.notify();
@@ -1369,6 +1377,7 @@ export class FloorPlanStudioEngine {
     this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:open_quote_item', pointId: meta.pointId, quoteId: meta.quoteId ?? null, quoteItemId: meta.quoteItemId ?? null, productId: meta.productId ?? null });
   }
   notifyViewModeChanged(viewMode: '2d' | '3d'): void { this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:view_mode_changed', viewMode }); }
+  notifySmartPanelState(open: boolean): void { this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'eevee:smart_panel_state', open }); }
   notifyHeroWheel(deltaY: number): void { if (Number.isFinite(deltaY) && deltaY !== 0) this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:hero_wheel', deltaY }); }
   emitSnapshotResult(payload: { requestId: string; ok: boolean; dataUrl?: string; width?: number; height?: number; error?: string }): void {
     this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:snapshot_ready', ...payload });
