@@ -3,6 +3,7 @@ import { clamp, disposeObjectGeometries, mm } from '../core/geometryUtils';
 import type { AssetBuildContext, AssetDefinition } from '../core/types';
 import { buildEntryDoorWithSmartLockAssembly } from '../core/wallBuilder';
 import { buildApplianceFallback, createFallbackHelpers, defineAsset, type SizeTuple } from './parametricPlaceholder';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { industrialParts, type Profile } from './industrialParts';
 
 function buildWallSwitch(ctx: AssetBuildContext, gangs: 1 | 2 | 3 | 4): THREE.Group {
@@ -193,14 +194,12 @@ function buildSmartHardware(
 ): THREE.Group {
   const { width: w, depth: d, height: h } = ctx.size;
   if (kind === 'thermostat') return buildSmartScreen(ctx, 'thermostat');
+  if (kind === 'gateway' || kind === 'router' || kind === 'ceiling_ap' || kind === 'ap_panel') {
+    return buildNetworkHardware(ctx, kind);
+  }
   const { box, turn, disc, studio, complete } = industrialParts(ctx);
   const r = Math.min(w, d) / 2;
   switch (kind) {
-    case 'gateway':
-      box(w, h, d * 0.77, 0, 0, d * 0.385, 'porcelain', 10);
-      box(w * 0.985, h * 0.985, d * 0.3, 0, 0, d * 0.845, 'porcelain', 5);
-      box(w * 0.23, h * 0.015, d * 0.01, 0, -h * 0.29, d * 0.995, 'champagne', 0.15);
-      break;
     case 'speaker':
       disc(r * 0.81, h * 0.07, 0, h * 0.035, 0, 'deviceAccent');
       turn([[0, h * 0.04], [0.86 * r, h * 0.04], [0.97 * r, h * 0.06], [r, h * 0.08],
@@ -215,40 +214,11 @@ function buildSmartHardware(
         disc(2, 0.2, 0, h, 0, 'metal');
       }
       break;
-    case 'router': {
-      const base = -h * 0.5;
-      box(w * 0.93, h * 0.08, d * 0.84, 0, base + h * 0.04, d / 2, 'deviceAccent', 5);
-      box(w, h * 0.22, d, 0, base + h * 0.16, d / 2, 'applianceGunmetal', 10);
-      box(w * 0.988, h * 0.05, d * 0.98, 0, base + h * 0.275, d / 2, 'deviceAccent', 3);
-      box(w, h * 0.065, d, 0, base + h * 0.32, d / 2, 'metal', 6);
-      box(w * 0.25, 1.6, 1, 0, base + h * 0.167, d - 0.4, 'deviceAccent', 0.45);
-      for (const s of [-3, -1, 1, 3]) {
-        const x = s * w * 0.125;
-        disc(w * 0.035, h * 0.055, x, base + h * 0.37, d * 0.18, 'applianceGunmetal');
-        box(w * 0.052, h * 0.61, d * 0.09, x, h * 0.195, d * 0.18, 'device', d * 0.044);
-      }
-      if (studio) {
-        for (let i = -16; i <= 16; i++) {
-          box(w * 0.006, 0.3, d * 0.29, i * w * 0.025, base + h * 0.3525, d * 0.55, 'deviceAccent');
-        }
-      }
-      break;
-    }
-    case 'ceiling_ap':
-      disc(r * 0.75, h * 0.20, 0, -h * 0.10, 0, 'porcelain');
-      turn([[0, -h], [r * 0.27, -h], [r * 0.32, -h * 0.98], [r * 0.52, -h * 0.95],
-        [r * 0.74, -h * 0.83], [r * 0.91, -h * 0.64], [r * 0.98, -h * 0.48],
-        [r, -h * 0.36], [r * 0.99, -h * 0.25], [r * 0.94, -h * 0.17], [0, -h * 0.17]], 'porcelain');
-      turn([[r * 0.28, -h], [r * 0.32, -h * 0.985]], 'pilot');
-      break;
-    case 'ap_panel':
     case 'network_panel': {
-      const ap = kind === 'ap_panel';
       box(w, h, d * 0.79, 0, 0, d * 0.395, 'champagne', 3);
       box(w - 2.4, h - 2.4, d * 0.55, 0, 0, d * 0.725, 'porcelain', 2.4);
-      if (ap) box(w * 0.14, 0.85, 0.4, 0, h * 0.28, d, 'pilot', 0.18);
       for (const side of [-1, 1]) {
-        const x = side * w * 0.15, y = ap ? -h * 0.31 : 0;
+        const x = side * w * 0.15, y = 0;
         box(w * 0.22, h * 0.19, 0.5, x, y, d, 'titanium', 0.24);
         box(w * 0.16, h * 0.12, 0.6, x, y, d, 'slot');
         box(w * 0.07, h * 0.06, 0.6, x, y - h * 0.06, d, 'slot');
@@ -263,6 +233,242 @@ function buildSmartHardware(
 }
 
 type Tooling = ReturnType<typeof industrialParts>;
+
+// #551 network hardware. Every part uses an architectural hardware finish, so a
+// room instance still batches into the single atlas surface (one draw call).
+type Trim = 'porcelain' | 'pearl' | 'champagne' | 'titanium' | 'opal' | 'slot' | 'pilot' | 'iris'
+  | 'applianceGunmetal' | 'deviceAccent';
+const sharedHouseFinish = (role: Trim) => role === 'applianceGunmetal' || role === 'deviceAccent';
+
+/** Replace a placeholder part with a custom geometry authored in millimetres.
+ * Room views copy the placeholder's single atlas texel onto every vertex. */
+function sculpt(t: Tooling, geo: THREE.BufferGeometry, role: Trim, x = 0, y = 0, z = 0) {
+  const mesh = t.box(1, 1, 1, x, y, z, role);
+  const texel = mesh.geometry.getAttribute('uv');
+  geo.scale(0.001, 0.001, 0.001);
+  if (!t.studio && !sharedHouseFinish(role)) {
+    const uv = geo.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, texel.getX(0), texel.getY(0));
+  }
+  mesh.geometry.dispose();
+  mesh.geometry = geo;
+  return mesh;
+}
+
+/** Finely turned shell. Room views use `segments`, the turntable twice as many. */
+function lathe(t: Tooling, profile: Profile, role: Trim, segments: number, x = 0, y = 0, z = 0) {
+  const points = profile.map(([r, py]) => new THREE.Vector2(r, py));
+  return sculpt(t, new THREE.LatheGeometry(points, t.studio ? segments * 2 : segments), role, x, y, z);
+}
+
+/** Extrude an elevation outline along +Z with rounded (bevelled) edges and smooth normals. */
+function extrude(t: Tooling, shape: THREE.Shape, depth: number, bevel: number, role: Trim, x = 0, y = 0, z = 0) {
+  const raw = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(depth - bevel * 2, 0.1),
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: t.studio ? 5 : 2,
+    curveSegments: t.studio ? 20 : 8,
+  });
+  raw.translate(0, 0, bevel);
+  // Crease before scaling: the helper hashes vertices at 0.01 unit resolution.
+  const geo = toCreasedNormals(raw, Math.PI / 3.2);
+  if (geo !== raw) raw.dispose();
+  return sculpt(t, geo, role, x, y, z);
+}
+
+function roundedOutline(halfBottom: number, halfTop: number, y0: number, y1: number, r: number) {
+  const s = new THREE.Shape();
+  s.moveTo(-halfBottom + r, y0);
+  s.lineTo(halfBottom - r, y0);
+  s.quadraticCurveTo(halfBottom, y0, halfBottom + (halfTop - halfBottom) * (r / (y1 - y0)), y0 + r);
+  s.lineTo(halfTop - (halfTop - halfBottom) * (r / (y1 - y0)), y1 - r);
+  s.quadraticCurveTo(halfTop, y1, halfTop - r, y1);
+  s.lineTo(-halfTop + r, y1);
+  s.quadraticCurveTo(-halfTop, y1, -halfTop + (halfTop - halfBottom) * (r / (y1 - y0)), y1 - r);
+  s.lineTo(-halfBottom - (halfTop - halfBottom) * (r / (y1 - y0)), y0 + r);
+  s.quadraticCurveTo(-halfBottom, y0, -halfBottom + r, y0);
+  return s;
+}
+
+/** A turned part whose local +Y (the profile height) faces the room along +Z. */
+function faceLathe(t: Tooling, profile: Profile, role: Trim, segments: number, x: number, y: number, z: number) {
+  lathe(t, profile, role, segments, x, y, z).rotation.x = Math.PI / 2;
+}
+
+// Ceiling AP: a softly domed porcelain saucer floats below a recessed brushed
+// titanium mount. The light ring groove matches the Wi-Fi LED overlay radius.
+function ceilingAccessPoint(t: Tooling, w: number, d: number, h: number) {
+  const r = Math.min(w, d) / 2;
+  // Authored for the 256 × 44 mm default; [radius, depth below ceiling].
+  const p = (pts: Array<[number, number]>): Profile => pts.map(([k, v]) => [r * k / 128, -h * v / 44]);
+  lathe(t, p([[0, 9.6], [86, 9.6], [86.8, 9], [86.8, 0.8], [86, 0], [0, 0]]), 'titanium', 40);
+  lathe(t, p([[0, 43.94], [20, 43.9], [30, 43.78], [33.8, 43.58], [34.6, 43.34]]), 'pearl', 40);
+  lathe(t, p([[34.6, 43.34], [35.3, 42.1], [36.6, 41.55]]), 'titanium', 40);
+  lathe(t, p([[36.6, 41.55], [38.4, 41.42], [40.2, 41.55]]), 'opal', 48);
+  lathe(t, p([[40.2, 41.55], [41.5, 42.1], [42.2, 43.2]]), 'titanium', 40);
+  lathe(t, p([[42.2, 43.2], [44, 43.68], [56, 43.74], [70, 43.36], [86, 42.32], [100, 40.62],
+    [111, 38.32], [119, 35.3], [124.3, 31.8], [127.2, 27.8], [128, 23.6], [127.8, 20.6]]), 'porcelain', 48);
+  // Concealed micro vent slit, then a champagne hairline parting seam.
+  lathe(t, p([[127.8, 20.6], [127, 20.3], [127, 19.3], [127.7, 19]]), 'slot', 48);
+  lathe(t, p([[127.7, 19], [127.2, 17.6], [126.4, 17]]), 'porcelain', 48);
+  lathe(t, p([[126.4, 17], [125.5, 16.6], [125.5, 15.9], [126, 15.5]]), 'champagne', 48);
+  lathe(t, p([[126, 15.5], [124.4, 13.2], [121.4, 11.4], [116, 10.2], [106, 9.7], [88, 9.6], [86.8, 9.6]]), 'porcelain', 48);
+  // Centre mark: a fine champagne ring and pin on the pearl badge.
+  lathe(t, p([[0, 44], [1.5, 44]]), 'champagne', 16);
+  lathe(t, p([[4.4, 44], [6.2, 44]]), 'champagne', 32);
+}
+
+// 86-type in-wall AP: frameless porcelain face over a brushed champagne mid frame,
+// a hairline status slit, a micro perforated grille and recessed shielded RJ45 ports.
+function panelAccessPoint(t: Tooling, w: number, d: number, h: number) {
+  const { box, disc, studio } = t;
+  const hole: Trim = studio ? 'deviceAccent' : 'slot';
+  box(w * 0.92, h * 0.92, d * 0.24, 0, 0, d * 0.12, 'titanium', 2);
+  box(w - 0.4, h - 0.4, d * 0.3, 0, 0, d * 0.36, 'champagne', 2.6);
+  box(w, h, d * 0.52, 0, 0, d * 0.74, 'porcelain', 3.4);
+  // Status slit aligned with the Wi-Fi LED overlay at 0.28 h.
+  box(w * 0.16, 1.5, 0.3, 0, h * 0.28, d + 0.05, 'titanium', 0.3);
+  box(w * 0.14, 0.56, 0.3, 0, h * 0.28, d + 0.12, 'pilot');
+  if (studio) {
+    // Micro perforated breathing grille.
+    for (let row = 0; row < 4; row++) {
+      for (let i = 0; i < 15; i++) {
+        const x = (i - 7 + (row % 2) * 0.5) * 1.9;
+        if (row % 2 && i === 14) continue;
+        disc(0.42, 0.3, x, -h * 0.1 + (row - 1.5) * 1.65, d + 0.02, hole).rotation.x = Math.PI / 2;
+      }
+    }
+  }
+  for (const side of [-1, 1]) {
+    const x = side * w * 0.115, y = -h * 0.335;
+    box(15, 12.6, 0.5, x, y, d + 0.05, 'titanium', 0.8);
+    box(13.2, 10.8, 0.5, x, y, d + 0.15, 'slot', 0.4);
+    box(11.4, 8.2, 0.5, x, y + 0.7, d + 0.25, hole, 0.2);
+    box(5.2, 2.4, 0.5, x, y - 4.2, d + 0.25, hole);
+    for (let i = 0; i < 8; i++) box(0.45, 2.4, 0.3, x + (i - 3.5) * 1.2, y + 2.9, d + 0.38, 'champagne');
+    box(1.4, 1, 0.3, x + 5.2, y - 4.4, d + 0.3, 'pilot');
+  }
+}
+
+// AC router: a dark anodised titanium chassis tucked over a shadow plinth, a
+// hairline champagne break and an arched porcelain cover. Four flat blade
+// antennas pivot on metal damping hinges near the rear edge, where the Wi-Fi
+// field originates. Room views add one shared gunmetal surface to the atlas.
+function acRouter(t: Tooling, w: number, d: number, h: number) {
+  const { box, disc, studio } = t;
+  const y0 = -h / 2, dark: Trim = 'applianceGunmetal';
+  box(w * 0.84, h * 0.04, d * 0.72, 0, y0 + h * 0.02, d / 2, dark, 3);
+  const b = 3.5, cBot = y0 + h * 0.03, cTop = y0 + h * 0.235;
+  extrude(t, roundedOutline(w * 0.47 - b, w / 2 - b, cBot + b, cTop - b, 6), d, b, dark);
+  const slope = (w * 0.03) / (cTop - cBot - b * 2), flare = Math.atan(slope);
+  if (studio) {
+    // Lateral heat-sink grooves follow the flared chassis ends.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 7; i++) {
+        const y = cBot + 7 + i * (cTop - cBot - 14) / 6;
+        const half = w * 0.47 + slope * (y - cBot - b);
+        box(1.4, 1.1, d * 0.72, side * (half - 0.35), y, d / 2, 'deviceAccent').rotation.z = side * flare;
+      }
+    }
+  }
+  box(w * 0.955, h * 0.03, d * 0.9, 0, cTop + 2.4, d / 2, dark, 1.5);
+  box(w * 0.966, 1.1, d * 0.94, 0, cTop + 5.1, d / 2, 'champagne', 0.5);
+  // Arched cover: the crown rises a little above the edges at the centre.
+  const b2 = 4, coverBot = cTop + 5.6, edge = coverBot + h * 0.082, crown = h * 0.028;
+  const hw = w / 2 - b2, rc = 6, ye = edge - b2, hwArc = hw - rc * 1.4, yArc = ye + crown * 0.08;
+  const cover = new THREE.Shape();
+  cover.moveTo(-hw + rc, coverBot + b2);
+  cover.lineTo(hw - rc, coverBot + b2);
+  cover.quadraticCurveTo(hw, coverBot + b2, hw, coverBot + b2 + rc);
+  cover.lineTo(hw, ye - rc);
+  cover.quadraticCurveTo(hw, ye, hwArc, yArc);
+  cover.quadraticCurveTo(0, yArc + crown * 2, -hwArc, yArc);
+  cover.quadraticCurveTo(-hw, ye, -hw, ye - rc);
+  cover.lineTo(-hw, coverBot + b2 + rc);
+  cover.quadraticCurveTo(-hw, coverBot + b2, -hw + rc, coverBot + b2);
+  extrude(t, cover, d, b2, 'porcelain');
+  const topAt = (x: number) => yArc + crown * (1 - Math.min(1, (x / hwArc) ** 2)) + b2;
+  if (studio) {
+    // Fine top vents across the middle of the cover, following the arch.
+    for (let i = -14; i <= 14; i++) {
+      const x = i * w * 0.0215, tilt = Math.atan(-2 * crown * x / (hwArc * hwArc));
+      box(1.1, 0.6, d * 0.34, x, topAt(x) - 0.12, d * 0.57, 'deviceAccent').rotation.z = tilt;
+    }
+  }
+  // Restrained front indicator slit at h/3 below centre (Wi-Fi LED overlay).
+  box(w * 0.262, 2.8, 0.6, 0, -h / 3, d + 0.1, 'titanium', 0.5);
+  box(w * 0.238, 0.9, 0.5, 0, -h / 3, d + 0.3, 'pilot');
+  // Flat blade antennas with a softly pointed tip.
+  const z = d * 0.18;
+  const blade = (len: number) => {
+    const s = new THREE.Shape(), bw = 8.2, tw = 6.4, tip = 15;
+    s.moveTo(-bw, 0);
+    s.lineTo(bw, 0);
+    s.lineTo(tw, len - tip);
+    s.quadraticCurveTo(tw * 1.02, len - tip * 0.06, 0, len);
+    s.quadraticCurveTo(-tw * 1.02, len - tip * 0.06, -tw, len - tip);
+    s.lineTo(-bw, 0);
+    return s;
+  };
+  for (const k of [-3, -1, 1, 3]) {
+    const x = k * w * 0.13, top = topAt(x);
+    box(28, 3, 15, x, top + 0.6, z, dark, 1.4);
+    const hingeY = top + 6.4;
+    disc(5.2, 22, x, hingeY, z, 'titanium').rotation.z = Math.PI / 2;
+    for (const s of [-1, 1]) disc(5.5, 1.6, x + s * 11.8, hingeY, z, 'champagne').rotation.z = Math.PI / 2;
+    const len = (h / 2 - 1.2 - hingeY) / Math.cos(0.1) - 1.4;
+    const tilt = Math.min(0.1, Math.max(0, (z - 4.5) / len));
+    const splay = -Math.sign(k) * (Math.abs(k) === 3 ? 0.055 : 0.018);
+    const parts: Array<[THREE.Shape, number, number, Trim]> = [
+      [blade(len), 2.8, 1.3, 'porcelain'],
+      [roundedOutline(8.9, 8.7, 0, 17, 1.2), 4, 1.6, dark],
+      [roundedOutline(9.05, 9, 17, 18.3, 0.5), 4.2, 1.6, 'champagne'],
+    ];
+    for (const [shape, depth, bevel, role] of parts) {
+      const mesh = extrude(t, shape, depth, bevel, role, x, hingeY, z);
+      mesh.geometry.translate(0, 0, -depth / 2000);
+      mesh.rotation.set(-tilt, 0, splay);
+    }
+  }
+}
+
+// Wall gateway hub: rounded porcelain shell, champagne anodised mid frame, a soft
+// recessed light ring, status pips and a USB-C service port under the frame.
+function smartGateway(t: Tooling, w: number, d: number, h: number) {
+  const { box, disc } = t;
+  box(w * 0.88, h * 0.88, d * 0.16, 0, 0, d * 0.08, 'titanium', 4);
+  box(w - 1, h - 1, d * 0.22, 0, 0, d * 0.24, 'champagne', 5);
+  box(w, h, d * 0.68, 0, 0, d * 0.645, 'porcelain', 10);
+  const face = d * 0.985, s = Math.min(w, h) / 120, y = h * 0.07;
+  const ring = (pts: Array<[number, number]>): Profile => pts.map(([k, v]) => [k * s, v]);
+  faceLathe(t, ring([[22.4, 0], [22, 0.42], [20.8, 0.42], [20.6, 0.2]]), 'titanium', 48, 0, y, face);
+  faceLathe(t, ring([[20.6, 0.2], [17.4, 0.2]]), 'opal', 48, 0, y, face);
+  faceLathe(t, ring([[17.4, 0.2], [17.2, 0.42], [16.2, 0.42], [15.9, 0.3]]), 'titanium', 48, 0, y, face);
+  faceLathe(t, ring([[15.9, 0.3], [10, 0.44], [0, 0.48]]), 'pearl', 48, 0, y, face);
+  faceLathe(t, ring([[2.4, 0.5], [1.6, 0.5]]), 'champagne', 24, 0, y, face);
+  for (const k of [-1, 0, 1]) {
+    disc(k ? 0.8 : 1.1, 0.3, k * 6 * s, -h * 0.25, face + 0.1, k ? 'titanium' : 'pilot').rotation.x = Math.PI / 2;
+  }
+  box(w * 0.14, 0.6, 0.3, 0, -h * 0.33, face + 0.05, 'champagne');
+  if (t.studio) {
+    // Service port and reset pin on the underside of the champagne frame.
+    const yb = -h / 2 + 0.55;
+    box(9, 0.5, 3, -w * 0.08, yb, d * 0.24, 'deviceAccent', 1.4);
+    disc(0.8, 0.5, w * 0.06, yb, d * 0.24, 'deviceAccent');
+  }
+}
+
+function buildNetworkHardware(ctx: AssetBuildContext, kind: 'gateway' | 'router' | 'ceiling_ap' | 'ap_panel'): THREE.Group {
+  const { width: w, depth: d, height: h } = ctx.size;
+  const tooling = industrialParts(ctx);
+  if (kind === 'ceiling_ap') ceilingAccessPoint(tooling, w, d, h);
+  else if (kind === 'ap_panel') panelAccessPoint(tooling, w, d, h);
+  else if (kind === 'router') acRouter(tooling, w, d, h);
+  else smartGateway(tooling, w, d, h);
+  return tooling.complete();
+}
 
 // A turned bezel, recessed iris and convex front element shared by both cameras.
 // The lens faces local +Z, the same axis used by the scanning fan.
