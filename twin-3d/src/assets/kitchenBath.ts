@@ -5,6 +5,7 @@ import {
   buildApplianceFallback,
   buildCabinetFallback,
   buildChairFallback,
+  buildPantryShelving,
   buildTableFallback,
   createFallbackHelpers,
   defineAsset,
@@ -211,6 +212,12 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
       }
       return group;
     }, { clearance: { front: 900 } }),
+
+  defineAsset('pantry_shelving', '储藏间置物架/家政高柜', 'Pantry Shelving & Utility Cabinet', 'kitchen',
+    [[1200, 420, 2150], [550, 280, 1400], [2600, 650, 2700]],
+    ['储藏间', '家政间', '洗衣房', '置物架', '家政高柜', '储物架', '货架', 'Despensa', 'Lavadero', 'pantry', 'pantry shelving', 'utility', 'utility cabinet', 'shelving'],
+    '现代工业/极简原木储藏间置物架与家政高柜，含纤细哑光炭黑金属立柱、暖木纹多层搁板、顶部/底部羊绒灰封闭家政柜门、暗藏洗架灯槽及克制收纳盒/瓶罐轮廓细节，支持自适应贴墙零穿模缩放。',
+    buildPantryShelving, { clearance: { front: 700 } }),
 
   defineAsset('range_hood', '抽油烟机', 'Range Hood', 'kitchen',
     [[900, 480, 650], [600, 380, 450], [1200, 600, 1000]],
