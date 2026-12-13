@@ -68,12 +68,14 @@ export function ClientDecisionPanel({
   companyName,
   defaultName,
   canSubmit,
+  compact = false,
 }: {
   shareToken: string
   quotes: CompareQuote[]
   companyName: string
   defaultName: string
   canSubmit: boolean
+  compact?: boolean
 }) {
   const initial = quotes.find((q) => q.isMain) ?? quotes[0]
   const [selectedId, setSelectedId] = useState(initial?.id ?? '')
@@ -164,20 +166,34 @@ export function ClientDecisionPanel({
     <section
       id="decide"
       aria-labelledby="decide-title"
-      className="px-4 pt-20 sm:px-6 sm:pt-28 lg:px-8"
+      className={compact ? 'pt-2' : 'px-4 pt-20 sm:px-6 sm:pt-28 lg:px-8'}
     >
-      <div className="mx-auto max-w-6xl">
-        <SectionHeader
-          id="decide-title"
-          title={
-            quotes.length > 1
-              ? `${quotes.length} 套方案，选出最适合您家的那一套`
-              : '确认您的意向方案'
-          }
-        >
-          {quotes.length > 1 ? '对比各方案的配置差异与差价，' : ''}
-          把暂时不需要的设备标记为「暂缓」，签名后提交给设计师。这是购买意向，不是正式合同，设计师会据此为您调整方案。
-        </SectionHeader>
+      <div className={compact ? 'w-full' : 'mx-auto max-w-6xl'}>
+        {compact ? (
+          <div className="space-y-1.5">
+            <h3 id="decide-title" className="text-base font-semibold tracking-tight">
+              {quotes.length > 1
+                ? `${quotes.length} 套方案，选出最适合您家的那一套`
+                : '确认您的意向方案'}
+            </h3>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {quotes.length > 1 ? '对比各方案的配置差异与差价，' : ''}
+              把暂时不需要的设备标记为「暂缓」，签名后提交给设计师。这是购买意向，不是正式合同，设计师会据此为您调整方案。
+            </p>
+          </div>
+        ) : (
+          <SectionHeader
+            id="decide-title"
+            title={
+              quotes.length > 1
+                ? `${quotes.length} 套方案，选出最适合您家的那一套`
+                : '确认您的意向方案'
+            }
+          >
+            {quotes.length > 1 ? '对比各方案的配置差异与差价，' : ''}
+            把暂时不需要的设备标记为「暂缓」，签名后提交给设计师。这是购买意向，不是正式合同，设计师会据此为您调整方案。
+          </SectionHeader>
+        )}
 
         {quotes.length > 1 ? (
           <>
@@ -185,9 +201,9 @@ export function ClientDecisionPanel({
               role="group"
               aria-label="选择方案"
               className={cn(
-                'mt-10 grid gap-3',
-                quotes.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2',
-                quotes.length === 4 && 'lg:grid-cols-4',
+                compact ? 'mt-4 grid gap-3 sm:grid-cols-2' : 'mt-10 grid gap-3',
+                !compact && (quotes.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'),
+                !compact && quotes.length === 4 && 'lg:grid-cols-4',
               )}
             >
               {quotes.map((q) => {
@@ -315,7 +331,13 @@ export function ClientDecisionPanel({
           </>
         ) : null}
 
-        <div className="mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+        <div
+          className={
+            compact
+              ? 'mt-5 grid items-start gap-4'
+              : 'mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]'
+          }
+        >
           <div className="overflow-hidden rounded-2xl border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5">
               <span className="font-medium">{selected.title} · 设备清单</span>
@@ -413,7 +435,9 @@ export function ClientDecisionPanel({
           </div>
 
           {done ? (
-            <div className="rounded-2xl border bg-card p-6 lg:sticky lg:top-24">
+            <div
+              className={cn('rounded-2xl border bg-card p-6', !compact && 'lg:sticky lg:top-24')}
+            >
               <CheckCircle2 className="size-8 text-success" />
               <h3 className="mt-3 text-lg font-semibold">已提交给 {companyName}</h3>
               <p className="mt-1 text-sm text-muted-foreground">
@@ -440,7 +464,7 @@ export function ClientDecisionPanel({
             <form
               onSubmit={submit}
               noValidate
-              className="rounded-2xl border bg-card p-5 lg:sticky lg:top-24"
+              className={cn('rounded-2xl border bg-card p-5', !compact && 'lg:sticky lg:top-24')}
             >
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-sm text-muted-foreground">意向合计</span>

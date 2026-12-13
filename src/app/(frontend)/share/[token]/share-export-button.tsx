@@ -17,10 +17,14 @@ export function ShareExportButton({
   projectName,
   shareToken,
   projectId,
+  variant = 'primary',
+  label = '下载方案与报价 PDF',
 }: {
   projectName: string
   shareToken: string
   projectId: string
+  variant?: 'primary' | 'secondary' | 'ghost'
+  label?: string
 }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<PdfExportResultState | null>(null)
@@ -85,13 +89,13 @@ export function ShareExportButton({
       <Button
         type="button"
         size="sm"
-        variant="primary"
+        variant={variant}
         className="h-8 gap-1.5 text-xs"
         isDisabled={busy}
         isLoading={busy}
         onClick={() => void handleExport()}
-        icon={<FileDown />}
-        label={busy ? '生成 PDF 中…' : '下载方案与报价 PDF'}
+        icon={<FileDown className="size-3.5" />}
+        label={busy ? '生成 PDF 中…' : label}
       />
       <PdfExportResultDialog
         result={result}
