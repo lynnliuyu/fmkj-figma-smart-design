@@ -32,6 +32,47 @@ const signalRanges = {
 /** 面板 AP 主瓣半角：主瓣内满强度，墙后半圆衰减到约 0.4 倍（波纹仍为完整同心圆） */
 export const WIFI_PANEL_HALF_ANGLE = THREE.MathUtils.degToRad(89);
 
+/** 每台 AP / 路由同心圆波纹的发射周期（秒/圈，#560：调慢至约 1.0 秒 1 圈，从容优雅） */
+export const WIFI_WAVE_EMIT_PERIOD_SEC = 1.0;
+/** 单台 AP 同时循环的同心圆波纹槽位数（配合柔和淡出，画面中常驻仅 1–2 圈，稀朗不急促） */
+export const WIFI_WAVE_RING_COUNT = 3;
+/** 单圈波纹自圆心滑行至覆盖外缘淡出的总行程周期（秒）= 槽位数 × 发射周期 */
+export const WIFI_WAVE_CYCLE_SEC = WIFI_WAVE_EMIT_PERIOD_SEC * WIFI_WAVE_RING_COUNT;
+/** 硬件 LED 与原点核的柔和微呼吸周期（秒，为波纹发射周期的整数倍，保持统一从容节律） */
+export const WIFI_LED_BREATH_PERIOD_SEC = 4.0;
+/** 底层覆盖光幕的超慢呼吸周期（秒） */
+export const WIFI_FIELD_BREATH_PERIOD_SEC = 6.0;
+
+const WIFI_WAVE_CYCLE_HZ = 1 / WIFI_WAVE_CYCLE_SEC;
+const WIFI_WAVE_EMIT_HZ = 1 / WIFI_WAVE_EMIT_PERIOD_SEC;
+const WIFI_LED_BREATH_RAD_PER_SEC = (Math.PI * 2) / WIFI_LED_BREATH_PERIOD_SEC;
+const WIFI_FIELD_BREATH_RAD_PER_SEC = (Math.PI * 2) / WIFI_FIELD_BREATH_PERIOD_SEC;
+
+const fract = (v: number): number => v - Math.floor(v);
+
+/** 采样单台 AP 在时刻 t 的同心圆波纹进度与发射节拍（与片元着色器同源，供单测与时序验收） */
+export function sampleWifiWaveCadence(elapsedSec: number, phase = 0): {
+  emitPeriodSec: number;
+  cycleSec: number;
+  ringCount: number;
+  ledBreathPeriodSec: number;
+  emitPhase: number;
+  ringProgress: number[];
+} {
+  const ringProgress: number[] = [];
+  for (let i = 0; i < WIFI_WAVE_RING_COUNT; i++) {
+    ringProgress.push(fract(elapsedSec * WIFI_WAVE_CYCLE_HZ + phase + i / WIFI_WAVE_RING_COUNT));
+  }
+  return {
+    emitPeriodSec: WIFI_WAVE_EMIT_PERIOD_SEC,
+    cycleSec: WIFI_WAVE_CYCLE_SEC,
+    ringCount: WIFI_WAVE_RING_COUNT,
+    ledBreathPeriodSec: WIFI_LED_BREATH_PERIOD_SEC,
+    emitPhase: fract(elapsedSec * WIFI_WAVE_EMIT_HZ + phase * WIFI_WAVE_RING_COUNT),
+    ringProgress,
+  };
+}
+
 export function wifiRadiusM(item: CompiledFloorPlan['resolvedItems'][number]): number {
   const limits = signalRanges[item.asset.id as WifiCoverageRig['deviceKind']] ?? signalRanges.wifi_ap_panel;
   const configured = item.spec.params?.eeveeCoverageRadiusMm;
@@ -201,20 +242,19 @@ const WIFI_WAVE_FRAG = /* glsl */ `
     float lobe=mix(1.,mix(.4,1.,smoothstep(uPanelCos-.32,uPanelCos+.18,fwd)),uPanel);
     float edge=1.-smoothstep(.8,1.,vEdge);
     float waves=0.;
-    for(int i=0;i<3;i++){
-      float c=fract(uTime*.2+uPhase+float(i)/3.);
-      float rad=mix(.1,uRadius,c);
+    for(int i=0;i<${WIFI_WAVE_RING_COUNT};i++){
+      float c=fract(uTime*${WIFI_WAVE_CYCLE_HZ.toFixed(6)}+uPhase+float(i)/${WIFI_WAVE_RING_COUNT}.);
+      float rad=mix(.06,uRadius,c);
       float d=r-rad;
-      float env=smoothstep(0.,.07,c)*(1.-smoothstep(.62,1.,c));
-      float trail=d<0.?exp(d*5.)*.11:0.;
-      waves+=(line(d,.011)+.22*exp(-abs(d)*20.)+trail)*env;
+      float env=smoothstep(0.,.12,c)*(1.-smoothstep(.46,.88,c));
+      float trail=d<0.?exp(d*4.5)*.09:0.;
+      waves+=(line(d,.011)+.2*exp(-abs(d)*18.)+trail)*env;
     }
     float veil=.55*(1.-smoothstep(0.,1.,n))+.45*exp(-n*n*10.);
-    float beat=fract(uTime*.85+uPhase);
-    float pr=mix(.05,.62,beat);
-    float pulse=(line(r-pr,.008)*.85+.26*exp(-abs(r-pr)*22.))*(1.-beat)*smoothstep(0.,.12,beat);
-    float breath=.82+.18*sin(uTime*2.3+uPhase*6.2832);
-    float core=exp(-r*r*240.)+.55*exp(-r*7.5)*breath+pulse;
+    float emitBeat=fract(uTime*${WIFI_WAVE_EMIT_HZ.toFixed(6)}+uPhase*${WIFI_WAVE_RING_COUNT}.);
+    float originSwell=.88+.12*cos(emitBeat*6.283185);
+    float breath=.86+.14*sin(uTime*${WIFI_LED_BREATH_RAD_PER_SEC.toFixed(6)}+uPhase*6.283185);
+    float core=exp(-r*r*240.)*originSwell+.52*exp(-r*7.5)*breath;
     float waveA=waves*uWaveOpacity*lobe*edge;
     float fieldA=veil*uFieldOpacity*lobe*edge;
     float coreA=core*uCoreOpacity;
@@ -490,7 +530,7 @@ export function createWifiCoverageFxSubsystem(opts: {
     const coreOpacity = isLightBg ? 0.78 : 0.92;
 
     for (let phaseIdx = 0; phaseIdx < 2; phaseIdx++) {
-      const ledPulse = 0.5 + 0.5 * Math.sin(elapsedSec * 2.5 + phaseIdx * 1.65);
+      const ledPulse = 0.5 + 0.5 * Math.sin(elapsedSec * WIFI_LED_BREATH_RAD_PER_SEC + phaseIdx * 1.65);
       const ledMat = sharedWifiLedMats[phaseIdx];
       ledMat.color.setHex(primaryHex);
       ledMat.opacity = 0.84 + 0.08 * ledPulse;
@@ -513,7 +553,7 @@ export function createWifiCoverageFxSubsystem(opts: {
       u.uFieldColor.value.setHex(fieldHex);
       u.uCoreColor.value.setHex(coreHex);
       u.uWaveOpacity.value = peakWaveOpacity;
-      u.uFieldOpacity.value = baseFieldOpacity * (0.9 + 0.1 * Math.sin(elapsedSec * 1.4 + wIdx * 0.9));
+      u.uFieldOpacity.value = baseFieldOpacity * (0.9 + 0.1 * Math.sin(elapsedSec * WIFI_FIELD_BREATH_RAD_PER_SEC + wIdx * 0.9));
       u.uCoreOpacity.value = coreOpacity;
     }
   };

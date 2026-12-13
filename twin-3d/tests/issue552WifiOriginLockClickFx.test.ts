@@ -2,7 +2,15 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createSceneInteractionFxOverlay, deriveRefinedInteractionColors } from '../src/assets/poweredEffectsLifecycle';
 import { buildOpticalFx } from '../src/assets/poweredEffectsOptics';
-import { wifiRadiusM } from '../src/assets/poweredEffectsWifiCoverage';
+import {
+  sampleWifiWaveCadence,
+  WIFI_FIELD_BREATH_PERIOD_SEC,
+  WIFI_LED_BREATH_PERIOD_SEC,
+  WIFI_WAVE_CYCLE_SEC,
+  WIFI_WAVE_EMIT_PERIOD_SEC,
+  WIFI_WAVE_RING_COUNT,
+  wifiRadiusM,
+} from '../src/assets/poweredEffectsWifiCoverage';
 import { getAssetDefinition } from '../src/assets/registry';
 import { compileFloorPlan } from '../src/core/sceneCompiler';
 import { DEMO_FLOOR_PLANS } from '../src/demos';
@@ -57,6 +65,56 @@ describe('#552 origin-centred Wi-Fi waves, ghost-lock removal and refined click 
       fx.update(state, 0.016, 1.5, 'night', new Set(), undefined, false);
       expect(wifiGroup.visible).toBe(false);
       expect(meshesOf(wifiGroup)).toHaveLength(0);
+    } finally {
+      fx.dispose();
+    }
+  });
+
+  it('slows concentric Wi-Fi wave emission to ~1.0s per ring and synchronizes calm hardware LED breathing (#560)', () => {
+    // 1. Exported cadence constants enforce ~1.0s emission interval, sparse ring loop, and slow LED breath
+    expect(WIFI_WAVE_EMIT_PERIOD_SEC).toBeCloseTo(1.0, 3);
+    expect(WIFI_WAVE_CYCLE_SEC / WIFI_WAVE_RING_COUNT).toBeCloseTo(1.0, 3);
+    expect(WIFI_WAVE_CYCLE_SEC).toBeGreaterThanOrEqual(2.5);
+    expect(WIFI_LED_BREATH_PERIOD_SEC).toBeGreaterThanOrEqual(3.5);
+    expect(WIFI_FIELD_BREATH_PERIOD_SEC).toBeGreaterThanOrEqual(5.0);
+
+    // 2. Time-series verification: ring progress wraps cleanly every 1.0s (emitPhase repeats at t + 1.0s)
+    const t0 = sampleWifiWaveCadence(0.25, 0.13);
+    const t1 = sampleWifiWaveCadence(1.25, 0.13);
+    expect(t1.emitPhase).toBeCloseTo(t0.emitPhase, 6);
+    // At t = 0.0 (phase = 0), exactly one ring launches at 0.0; at t = 1.0, the next slot launches at 0.0
+    expect(sampleWifiWaveCadence(0.0, 0).ringProgress[0]).toBeCloseTo(0, 6);
+    expect(sampleWifiWaveCadence(1.0, 0).ringProgress[2]).toBeCloseTo(0, 6);
+    expect(sampleWifiWaveCadence(2.0, 0).ringProgress[1]).toBeCloseTo(0, 6);
+    expect(sampleWifiWaveCadence(3.0, 0).ringProgress[0]).toBeCloseTo(0, 6);
+
+    // 3. Live shader material & hardware LED opacity cadence on compiled floorplan
+    const fx = createSmartEffectsController(reference);
+    const state = deriveSmartHomeState(reference, 'home');
+    try {
+      fx.update(state, 0.016, 0, 'night', new Set(), undefined, true);
+      const wifiGroup = fx.root.getObjectByName('fx_wifi_coverage')!;
+      const firstDisc = meshesOf(wifiGroup.children[0])[0];
+      const mat = firstDisc.material as THREE.ShaderMaterial;
+      // Removes the old fast 0.85 Hz competing pulse & 2.3 rad/s breath while retaining #552 origin core
+      expect(mat.fragmentShader).not.toContain('uTime*.85');
+      expect(mat.fragmentShader).not.toContain('uTime*2.3');
+      expect(mat.fragmentShader).toContain('exp(-r*r*240.)');
+      expect(mat.fragmentShader).toContain(`uTime*${(1 / WIFI_WAVE_CYCLE_SEC).toFixed(6)}`);
+      expect(mat.fragmentShader).toContain(`uTime*${(1 / WIFI_WAVE_EMIT_PERIOD_SEC).toFixed(6)}`);
+
+      // Hardware LED opacity repeats every WIFI_LED_BREATH_PERIOD_SEC (4.0s) rather than fast 2.5 rad/s
+      const ledGroup = fx.root.getObjectByName('fx_wifi_hardware_leds')!;
+      const ledMesh = meshesOf(ledGroup)[0];
+      const ledMat = ledMesh.material as THREE.MeshBasicMaterial;
+      fx.update(state, 0.016, 0.5, 'night', new Set(), undefined, true);
+      const opAt05 = ledMat.opacity;
+      fx.update(state, 0.016, 0.5 + WIFI_LED_BREATH_PERIOD_SEC / 2, 'night', new Set(), undefined, true);
+      const opAtHalf = ledMat.opacity;
+      fx.update(state, 0.016, 0.5 + WIFI_LED_BREATH_PERIOD_SEC, 'night', new Set(), undefined, true);
+      const opAtFull = ledMat.opacity;
+      expect(Math.abs(opAtHalf - opAt05)).toBeGreaterThan(0.01);
+      expect(opAtFull).toBeCloseTo(opAt05, 5);
     } finally {
       fx.dispose();
     }
