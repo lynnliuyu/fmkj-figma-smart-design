@@ -293,50 +293,6 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
     expect(status?.textContent).toContain('仅开关 · 1/2 点位')
   })
 
-  it('有未保存改动时点击「打开报价」自动静默保存并直达目标报价（不弹确认框）', async () => {
-    const confirmMock = vi.fn(() => false)
-    vi.stubGlobal('confirm', confirmMock)
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ ok: true, savedAt: '2026-12-06T00:00:00.000Z', revision: 'rev-2' }),
-    }))
-    vi.stubGlobal('fetch', fetchMock)
-
-    await mount(
-      <PointMapEditor
-        projectId="proj-1"
-        projectName="湖山赋"
-        platform={null}
-        initialScene={SCENE}
-        serverRevision="rev-1"
-        warnings={[]}
-        needsSave={true}
-        products={[]}
-        initialDefaults={{}}
-        quotes={[
-          { id: 'q1', title: '湖山赋 方案一', status: 'draft', total: 1000 },
-          { id: 'q2', title: '湖山赋 仅开关版', status: 'draft', total: 600 },
-        ]}
-        initialFocus={{ quoteId: 'q2', sheet: null, area: null, point: null, scope: 'switch' }}
-        readOnly={false}
-        plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
-      />,
-    )
-
-    const rightGroup = container.querySelector('[data-slot="point-map-workflow-actions"]')
-    const openQuoteBtn = findButton(rightGroup, '打开报价')
-    expect(openQuoteBtn).toBeTruthy()
-    await click(openQuoteBtn!)
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/projects/proj-1/point-map/data',
-      expect.objectContaining({ method: 'PUT' }),
-    )
-    expect(confirmMock).not.toHaveBeenCalled()
-    expect(pushMock).toHaveBeenCalledWith('/projects/proj-1/quotes/q2')
-  })
-
   it('隐藏的 dialog/menu 不应拦截 H/V/G 快捷键，真实可见浮层打开时应拦截', async () => {
     // 模拟页面常驻的未打开 Astryx 浮层/菜单 DOM
     const hiddenDialog = document.createElement('div')

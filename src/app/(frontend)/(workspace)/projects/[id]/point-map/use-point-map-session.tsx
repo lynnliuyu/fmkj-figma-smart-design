@@ -46,6 +46,22 @@ function buildHttpError(
   return err
 }
 
+/** 判断目标路由是否属于当前项目内的同项目页签（报价 / 3D 空间 / 项目信息等） */
+export function isSameProjectHref(projectId: string, targetHref?: string): boolean {
+  if (!targetHref) return false
+  let pathname = targetHref
+  if (/^https?:\/\//i.test(targetHref)) {
+    try {
+      pathname = new URL(targetHref).pathname
+    } catch {
+      return false
+    }
+  }
+  const cleanPath = pathname.split(/[?#]/)[0]?.replace(/\/+$/, '') ?? ''
+  const base = `/projects/${projectId}`
+  return cleanPath === base || cleanPath.startsWith(`${base}/`)
+}
+
 /** 统一管理点位图持久化（自动保存/本地草稿/冲突保护/报价同步）与 AI 识图、规范复刻及侧边栏动作桥接 */
 export function usePointMapSession({
   projectId,
@@ -104,7 +120,6 @@ export function usePointMapSession({
   const [saving, setSaving] = useState(false)
   const [selecting, setSelecting] = useState(false)
   const [syncingQuote, setSyncingQuote] = useState(false)
-  const [openingQuote, setOpeningQuote] = useState(false)
   const [quotePickerOpen, setQuotePickerOpen] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
 
@@ -318,7 +333,7 @@ export function usePointMapSession({
   )
 
   const save = useCallback(
-    async (automatic = false) => {
+    async (automatic = false, { ensureLatest = !automatic }: { ensureLatest?: boolean } = {}) => {
       if (readOnly) return false
       // 报价同步和离开页面需要等到最新版本落盘。自动保存和手动保存共用单条写入队列。
       while (true) {
@@ -333,7 +348,7 @@ export function usePointMapSession({
         }
         const { version, result } = inFlightSave.current
         if (!(await result)) return false
-        if (automatic || version === boardState.current.version) return true
+        if (!ensureLatest || version === boardState.current.version) return true
       }
     },
     [readOnly, boardState, persist],
@@ -364,14 +379,15 @@ export function usePointMapSession({
 
   useEffect(() => {
     if (!dirty || readOnly) return
-    return registerLeaveGuard(async () => {
+    return registerLeaveGuard(async (targetHref) => {
       if (suppressLeaveRef.current) return true
-      return (
-        (await saveRef.current()) ||
-        window.confirm('点位图保存失败，仍要离开吗？未保存的修改会丢失。')
-      )
+      const saved = await saveRef.current(true, { ensureLatest: true })
+      if (saved) return true
+      // 同项目内切换（报价 / 3D 空间 / 项目信息等）：保存报错时已弹错误 toast，直接阻断切页防丢数据，不弹确认框
+      if (isSameProjectHref(projectId, targetHref)) return false
+      return window.confirm('点位图保存失败，仍要离开吗？未保存的修改会丢失。')
     })
-  }, [dirty, readOnly])
+  }, [dirty, projectId, readOnly])
 
   /** 接上智能选型插件的真实接口：先保存点位图，再按档次补全或重选默认型号 */
   const autoSelect = useCallback(
@@ -416,37 +432,21 @@ export function usePointMapSession({
   /** 跳转前先保存，避免把未保存的点位图带走 */
   const openLinkedPage = useCallback(
     async (href: string) => {
-      if (dirty && !readOnly && !(await save(true))) return
+      if (dirty && !readOnly && !(await save(true, { ensureLatest: true }))) return
       suppressLeaveRef.current = true
       router.push(href)
     },
     [dirty, readOnly, save, router],
   )
 
-  const openQuote = useCallback(
-    async (quoteId: string) => {
-      if (saving || openingQuote || quotePending.current) return
-      setOpeningQuote(true)
-      try {
-        if (dirty && !readOnly && !(await save(true))) return
-        suppressLeaveRef.current = true
-        setQuotePickerOpen(false)
-        router.push(`/projects/${projectId}/quotes/${quoteId}`)
-      } finally {
-        setOpeningQuote(false)
-      }
-    },
-    [saving, openingQuote, dirty, readOnly, save, router, projectId],
-  )
-
   const syncQuote = useCallback(
     async (quoteId: string | null) => {
-      if (readOnly || saving || openingQuote || quotePending.current) return
+      if (readOnly || saving || quotePending.current) return
       quotePending.current = true
       setSyncingQuote(true)
       let submitted = false
       try {
-        if (dirty && !(await save(true))) return
+        if (dirty && !(await save(true, { ensureLatest: true }))) return
         if (quoteId === null) {
           suppressLeaveRef.current = true
           await new Promise((r) => setTimeout(r, 0))
@@ -470,7 +470,7 @@ export function usePointMapSession({
         }
       }
     },
-    [saving, openingQuote, dirty, save, readOnly, router, projectId, scope, showToast],
+    [saving, dirty, save, readOnly, router, projectId, scope, showToast],
   )
 
   /* ---------------- AI 识图布点 / 规范复刻 / 侧边栏桥接 ---------------- */
@@ -826,7 +826,6 @@ export function usePointMapSession({
     setDraft,
     selecting,
     syncingQuote,
-    openingQuote,
     quotePickerOpen,
     setQuotePickerOpen,
     quoteForm,
@@ -835,7 +834,6 @@ export function usePointMapSession({
     saveRef,
     autoSelect,
     openLinkedPage,
-    openQuote,
     syncQuote,
     autoGenOpen,
     setAutoGenOpen,
