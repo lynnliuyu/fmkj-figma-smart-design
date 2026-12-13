@@ -80,6 +80,7 @@ export function createViewportPerfProbe(deps: PerfProbeRuntimeDeps) {
       activeCinemaPreset: c.activeCinemaPreset,
       dpr: Number(renderer.getPixelRatio().toFixed(2)),
       configuredMaxDpr: deps.getQualityCfg().maxDpr,
+      configuredIdleFps: deps.getQualityCfg().idleFps,
       shadowMapSize: keyLight.shadow.mapSize.x,
       shadowMapType:
         renderer.shadowMap.type === THREE.PCFSoftShadowMap ? 'PCFSoftShadowMap' : 'PCFShadowMap',

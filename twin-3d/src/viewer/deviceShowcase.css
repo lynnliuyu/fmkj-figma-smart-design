@@ -259,36 +259,105 @@
 
 .dsm-eevee-meta {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 6px;
-  padding: 5px 8px;
-  border-radius: 9px;
+  padding: 6px 8px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 246, 232, 0.11);
+  border: 1px solid rgba(255, 246, 232, 0.12);
 }
 
-.dsm-eevee-meta-items { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.dsm-eevee-pill { display: inline-flex; align-items: baseline; gap: 4px; font-size: 10.5px; color: rgba(244, 239, 232, 0.68); white-space: nowrap; }
+.dsm-eevee-product-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsm-eevee-thumb {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 246, 232, 0.18);
+  background: rgba(14, 16, 22, 0.72);
+}
+
+.dsm-eevee-product-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dsm-eevee-spec-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.dsm-eevee-brand {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(223, 194, 147, 0.18);
+  border: 1px solid rgba(223, 194, 147, 0.34);
+  color: #f6e7c8;
+  font-weight: 600;
+}
+
+.dsm-eevee-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(244, 239, 232, 0.74);
+  font-variant-numeric: tabular-nums;
+}
+
+.dsm-eevee-meta-items { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.dsm-eevee-pill { display: inline-flex; align-items: baseline; gap: 3px; font-size: 10px; color: rgba(244, 239, 232, 0.68); white-space: nowrap; }
 .dsm-eevee-pill strong { font-size: 11px; font-weight: 600; color: #f6e7c8; font-variant-numeric: tabular-nums; }
+.dsm-eevee-pill.is-pending strong { color: rgba(244, 239, 232, 0.8); font-weight: 500; }
+
+.dsm-eevee-links {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
 
 .dsm-eevee-quote-btn {
-  flex-shrink: 0;
+  flex: 1;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
-  border-radius: 999px;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 8px;
   border: 1px solid rgba(223, 194, 147, 0.34);
   background: rgba(223, 194, 147, 0.12);
   color: #f6e7c8;
   font-size: 10px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.16s ease, border-color 0.16s ease;
 }
 
+.dsm-eevee-quote-btn.is-secondary {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(244, 239, 232, 0.9);
+}
+
 .dsm-eevee-quote-btn:hover { background: rgba(223, 194, 147, 0.24); border-color: rgba(240, 216, 176, 0.54); }
+.dsm-eevee-quote-btn.is-secondary:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.32); }
 .dsm-actions { display: flex; align-items: center; gap: 6px; }
 
 .dsm-btn-primary,
@@ -409,7 +478,8 @@
   .dsm-header { padding: 8px 10px 7px; cursor: default; }
   .dsm-drag-grip, .dsm-desc { display: none; }
   .dsm-title { font-size: 13px; }
-  .dsm-stage-wrap { height: 126px; flex: 1 1 126px; min-height: 102px; max-height: 132px; }
-  .dsm-footer { padding: 7px 10px 8px; gap: 5px; }
+  .dsm-stage-wrap { height: 112px; flex: 1 1 112px; min-height: 92px; max-height: 120px; }
+  .dsm-footer { padding: 7px 10px 8px; gap: 5px; overflow-y: auto; }
+  .dsm-eevee-thumb { width: 30px; height: 30px; }
   .dsm-btn-primary, .dsm-btn-secondary { height: 30px; padding: 0 10px; font-size: 11.5px; }
 }

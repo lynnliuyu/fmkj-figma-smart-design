@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, ExternalLink, Lock, ShieldCheck, Sliders, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Lock, ShieldCheck, Sliders, Sparkles, X } from 'lucide-react';
 import type { AcDesignMode, LightingDesignMode, StudioTheme, WeatherType } from '../core/types';
 import type { RenderQualityProfile } from './FloorPlanViewport';
 
@@ -52,7 +52,7 @@ export const ShareLinkModal: React.FC<ShareLinkModalProps> = ({
   currentLightingDesignMode = 'main_light', currentAcDesignMode = 'central', currentQuality, onClose,
 }) => {
   const [title, setTitle] = useState(`${planName.split('·')[0].trim()} · 3D 智控空间`);
-  const [permission, setPermission] = useState<'control' | 'view'>('control');
+  const [permission, setPermission] = useState<'sandbox' | 'control' | 'view'>('sandbox');
   const [theme, setTheme] = useState<StudioTheme>(currentTheme);
   const [weather, setWeather] = useState<WeatherType>(currentWeather);
   const [lightingMode, setLightingMode] = useState<LightingDesignMode>(currentLightingDesignMode);
@@ -102,9 +102,13 @@ export const ShareLinkModal: React.FC<ShareLinkModalProps> = ({
           <div className="share-field">
             <span>访问权限</span>
             <div className="share-perm-grid">
+              <button type="button" className={`share-perm-card ${permission === 'sandbox' ? 'active' : ''}`} onClick={() => setPermission('sandbox')}>
+                <Sparkles size={15} />
+                <div><strong>3D 沙盒试玩（推荐）</strong><small>业主可自由试开关灯、拉窗帘、切 5 套场景，纯前端零回写</small></div>
+              </button>
               <button type="button" className={`share-perm-card ${permission === 'control' ? 'active' : ''}`} onClick={() => setPermission('control')}>
                 <Sliders size={15} />
-                <div><strong>可实时控设备</strong><small>客户可触发灯光/窗帘/空调/场景（走乐观动效 + HA 回执）</small></div>
+                <div><strong>可实时控设备</strong><small>连接网关时可触发真实设备（走乐观动效 + HA 回执）</small></div>
               </button>
               <button type="button" className={`share-perm-card ${permission === 'view' ? 'active' : ''}`} onClick={() => setPermission('view')}>
                 <Lock size={15} />

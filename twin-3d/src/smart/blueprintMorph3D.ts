@@ -768,7 +768,13 @@ void main(){
 /** 创建双向「2D 建筑平面图 ⇄ 3D 智控空间」实时转换控制器 */
 export function createBlueprintMorphController(
   compiled: CompiledFloorPlan,
-  options?: { paperStyle?: 'warm' | 'apple'; maxAnisotropy?: number; onPhotoLoaded?: () => void }
+  options?: {
+    paperStyle?: 'warm' | 'apple';
+    maxAnisotropy?: number;
+    onPhotoLoaded?: () => void;
+    /** 2D 俯视/入场起点的水平左偏系数（默认 0 严格居中，避免收起面板时向左硬偏） */
+    planLeftOffsetRatio?: number;
+  }
 ): BlueprintMorphController {
   const paperStyle = options?.paperStyle ?? 'warm';
   const maxAnisotropy = Math.max(1, Math.min(16, options?.maxAnisotropy ?? 16));
@@ -980,7 +986,8 @@ export function createBlueprintMorphController(
   root.add(laserScanline.root);
 
   const spanM = Math.max(mm(boundsMm.width), mm(boundsMm.depth), 6);
-  const planTarget = new THREE.Vector3(cxM - spanM * 0.155, 0.0, czM + spanM * 0.005);
+  const planLeftOffsetRatio = options?.planLeftOffsetRatio ?? 0;
+  const planTarget = new THREE.Vector3(cxM - spanM * planLeftOffsetRatio, 0.0, czM + spanM * 0.005);
   const planCamPos = new THREE.Vector3(planTarget.x, spanM * 3.52, planTarget.z + spanM * 0.24);
   const planFov = 24;
 

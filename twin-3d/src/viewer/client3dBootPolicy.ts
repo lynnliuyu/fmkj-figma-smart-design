@@ -1,6 +1,12 @@
 import type { FloorPlanSpec } from '../core/types';
 import type { EeveeEmbedMode } from '../eevee/protocol';
 
+export type ShareModePolicy = 'none' | 'sandbox' | 'control' | 'view';
+export type SyncModePolicy = 'optimistic' | 'optimistic_confirmed' | 'authoritative';
+
+/** 移动端默认收起全屋智控面板的视口宽度阈值（px） */
+export const MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX = 768;
+
 /** 客户端嵌入式视口（embed=design / embed=share 未显式带 ?plan=）的轻量待命占位 ID */
 export const CLIENT_STANDBY_PLAN_ID = '__eevee_client_standby__';
 
@@ -173,4 +179,104 @@ export function summarizeMorphFrameDeltas(deltasMs: readonly number[]): MorphFra
     maxMs: Number(valid[valid.length - 1].toFixed(2)),
     longFrameCount50Ms: longCount,
   };
+}
+
+/**
+ * 解析分享页权限模式（Issue #527 · D3）：
+ * - 显式 `perm=view` 或 `readonly=1/true` 严格保留只读查看兼容；
+ * - 显式 `perm=sandbox` 进入纯前端 WebGL 沙盒体验（可自由开关设备与场景，严格零回写）；
+ * - `?share=1` / `?embed=share` 未显式传 `readonly=1` / `perm=view` 时：仅当同时显式 `perm=control` 且连有实机 (`ws=` / `embed=live`) 走 `control`，否则默认走 `sandbox`。
+ */
+export function resolveShareViewMode(
+  params: URLSearchParams,
+  embedMode: EeveeEmbedMode
+): ShareModePolicy {
+  const perm = (params.get('perm') ?? '').trim().toLowerCase();
+  const readonlyRaw = (params.get('readonly') ?? '').trim().toLowerCase();
+  const isExplicitReadOnly = perm === 'view' || readonlyRaw === '1' || readonlyRaw === 'true';
+  const hasShareFlag = Boolean(params.get('share')) || embedMode === 'share';
+  const hasWs = Boolean(params.get('ws')?.trim());
+
+  if (isExplicitReadOnly && (hasShareFlag || perm === 'view' || readonlyRaw === '1' || readonlyRaw === 'true')) {
+    return 'view';
+  }
+  if (perm === 'sandbox') {
+    return 'sandbox';
+  }
+  if (hasShareFlag) {
+    if (perm === 'control' && (hasWs || embedMode === 'live')) {
+      return 'control';
+    }
+    return 'sandbox';
+  }
+  return 'none';
+}
+
+/**
+ * 判定引擎默认同步模式（Issue #527 · 根治真实项目 5s 回滚）：
+ * - 显式 `?sync=` 参数优先；
+ * - 仅实机直连（`embed=live` 或显式 `ws=`）保留 `optimistic_confirmed` 回执确认/超时回滚；
+ * - 虚拟设计工作台（`design`）、业主分享沙盒（`share` / `sandbox`）与官网展厅（`hero`）默认走 `optimistic`，点击秒响应且永不 5 秒超时回滚。
+ */
+export function resolveEngineSyncMode(opts: {
+  syncParam: string | null;
+  embedMode: EeveeEmbedMode;
+  wsUrl: string | null;
+  shareMode: ShareModePolicy;
+}): SyncModePolicy {
+  if (opts.syncParam === 'authoritative') return 'authoritative';
+  if (opts.syncParam === 'optimistic') return 'optimistic';
+  if (opts.syncParam === 'optimistic_confirmed') return 'optimistic_confirmed';
+
+  const hasWs = Boolean(opts.wsUrl && opts.wsUrl.trim().length > 0);
+  if (hasWs || opts.embedMode === 'live') {
+    return 'optimistic_confirmed';
+  }
+  if (
+    opts.embedMode === 'hero' ||
+    opts.embedMode === 'design' ||
+    opts.embedMode === 'share' ||
+    opts.shareMode !== 'none'
+  ) {
+    return 'optimistic';
+  }
+  return 'optimistic_confirmed';
+}
+
+/** 判定当前是否处于纯前端 3D 沙盒零回写模式（严禁向父窗口或网关发送 `twin:device_intent` 实机写指令） */
+export function isSandboxZeroWritebackMode(opts: {
+  embedMode: EeveeEmbedMode;
+  shareMode: ShareModePolicy;
+  wsUrl: string | null;
+}): boolean {
+  if (opts.shareMode === 'sandbox') return true;
+  if (opts.shareMode === 'view') return true;
+  const hasWs = Boolean(opts.wsUrl && opts.wsUrl.trim().length > 0);
+  return opts.embedMode === 'share' && opts.shareMode !== 'control' && !hasWs;
+}
+
+/** 判定全屋智控面板是否应默认收起：`design`/`share`/任意分享页及 `<= 768px` 视口默认收起 */
+export function shouldCollapseSmartPanelByDefault(opts: {
+  embedMode: EeveeEmbedMode;
+  shareMode: ShareModePolicy;
+  viewportWidth?: number;
+}): boolean {
+  if (opts.embedMode === 'design' || opts.embedMode === 'share' || opts.shareMode !== 'none') {
+    return true;
+  }
+  const w = opts.viewportWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 1440);
+  return w <= MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX;
+}
+
+/** 判定默认是否关闭 Wi-Fi 波纹杂讯（保留 HUD 一键开关）：hero / design / share 均默认关闭 */
+export function shouldHideWifiCoverageByDefault(opts: {
+  embedMode: EeveeEmbedMode;
+  shareMode: ShareModePolicy;
+}): boolean {
+  return (
+    opts.embedMode === 'hero' ||
+    opts.embedMode === 'design' ||
+    opts.embedMode === 'share' ||
+    opts.shareMode !== 'none'
+  );
 }

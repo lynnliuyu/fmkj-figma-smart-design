@@ -16,7 +16,16 @@ import type { ViewDimensionMode } from './smart/blueprintMorph3D';
 import type { SelectedSmartDevice } from './smart/smartEffects3D';
 import type { AcMode, SecurityArmMode, SmartHomeState, SmartSceneId } from './smart/smartHomeTypes';
 import { buildItemFocusTargetMm } from './viewer/deviceFocusCamera';
-import { isClientStandbyPlanId, resolveInitialBootPlan } from './viewer/client3dBootPolicy';
+import {
+  isClientStandbyPlanId,
+  isSandboxZeroWritebackMode,
+  MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX,
+  resolveEngineSyncMode,
+  resolveInitialBootPlan,
+  resolveShareViewMode,
+  shouldCollapseSmartPanelByDefault,
+  shouldHideWifiCoverageByDefault,
+} from './viewer/client3dBootPolicy';
 import { resolveDeviceShowcaseSnapshot, type DeviceShowcaseSource } from './viewer/deviceShowcaseState';
 import {
   FloorPlanViewport, type FocusTargetMm, type RenderQualityProfile, type SnapshotCaptureResult,
@@ -93,19 +102,21 @@ function parseInitialUrlConfig() {
       initialPlan: DEMO_FLOOR_PLANS[0], awaitHostProject: false,
       initialTheme: 'night' as StudioTheme, initialWeather: 'clear' as WeatherType,
       initialSolarHour: undefined as number | undefined, initialTranslucent: false, initialShowAnnotations: true,
+      initialWifiCoverageVisible: true,
       initialLightingDesignMode: undefined as LightingDesignMode | undefined,
       initialAcDesignMode: undefined as AcDesignMode | undefined,
       initialQuality: 'auto' as RenderQualityProfile, initialViewDimension: '3d' as ViewDimensionMode,
-      autoPlayMorph: true, syncMode: 'optimistic_confirmed' as EngineSyncMode,
+      autoPlayMorph: true, syncParam: null as string | null, syncMode: 'optimistic_confirmed' as EngineSyncMode,
+      sandboxMode: false, rawSearch: '',
       wsUrl: null as string | null, embed: null as string | null,
       embedMode: 'standalone' as EeveeEmbedMode, originParam: null as string | null, initialAssetLab: false,
     };
   }
   const p = new URLSearchParams(window.location.search);
-  const shareMode: ShareViewMode = p.get('share') ? (p.get('perm') === 'view' || p.get('readonly') === '1' ? 'view' : 'control') : 'none';
   const embedRaw = p.get('embed') ?? p.get('transport');
   const embedMode: EeveeEmbedMode = embedRaw && EMBED_MODES.has(embedRaw)
     ? (embedRaw as EeveeEmbedMode) : embedRaw === 'iframe' || embedRaw === 'postmessage' ? 'design' : 'standalone';
+  const shareMode: ShareViewMode = resolveShareViewMode(p, embedMode);
   const initialAssetLab = p.get('mode') === 'asset-lab';
   const bootPlan = resolveInitialBootPlan(p, embedMode, DEMO_FLOOR_PLANS, initialAssetLab);
   const themeParam = p.get('theme');
@@ -115,9 +126,13 @@ function parseInitialUrlConfig() {
   const acParam = p.get('ac');
   const perfParam = p.get('perf');
   const syncParam = p.get('sync');
+  const wsUrl = p.get('ws');
   const viewParam = p.get('view');
   const initialViewDimension: ViewDimensionMode = viewParam === '2d' || viewParam === '3d' ? viewParam : embedMode === 'hero' ? '2d' : '3d';
   const directorFlags = resolveInitialUrlDirectorFlags(p, embedMode);
+  const syncMode: EngineSyncMode = resolveEngineSyncMode({ syncParam, embedMode, wsUrl, shareMode });
+  const sandboxMode = isSandboxZeroWritebackMode({ embedMode, shareMode, wsUrl });
+  const initialWifiCoverageVisible = !shouldHideWifiCoverageByDefault({ embedMode, shareMode });
 
   return {
     shareMode, shareTitle: p.get('title') ?? undefined,
@@ -126,20 +141,20 @@ function parseInitialUrlConfig() {
     initialWeather: (weatherParam && WEATHERS.has(weatherParam) ? weatherParam : 'clear') as WeatherType,
     initialSolarHour: Number.isFinite(parsedHour) && parsedHour >= 0 && parsedHour <= 24 ? parsedHour : undefined,
     ...directorFlags,
+    initialWifiCoverageVisible,
     initialLightingDesignMode: (lightingParam === 'no_main_light' || lightingParam === 'main_light' ? lightingParam : undefined) as LightingDesignMode | undefined,
     initialAcDesignMode: (acParam === 'central' || acParam === 'wall_split' ? acParam : undefined) as AcDesignMode | undefined,
     initialQuality: (perfParam && PERF_PROFILES.has(perfParam) ? perfParam : 'auto') as RenderQualityProfile,
     initialViewDimension,
     autoPlayMorph: initialViewDimension === '3d' && p.get('intro') !== '0' && p.get('intro') !== 'false',
-    syncMode: (syncParam === 'authoritative' ? 'authoritative' : syncParam === 'optimistic' || embedMode === 'hero' ? 'optimistic' : 'optimistic_confirmed') as EngineSyncMode,
-    wsUrl: p.get('ws'), embed: embedRaw, embedMode, originParam: p.get('origin'), initialAssetLab,
+    syncParam, syncMode, sandboxMode, rawSearch: window.location.search,
+    wsUrl, embed: embedRaw, embedMode, originParam: p.get('origin'), initialAssetLab,
   };
 }
 
 export const App: React.FC = () => {
   const urlConfig = useMemo(() => parseInitialUrlConfig(), []);
-  const { shareMode, shareTitle } = urlConfig;
-  const isReadOnlyShare = shareMode === 'view';
+  const { shareTitle } = urlConfig;
 
   const [plans, setPlans] = useState<FloorPlanSpec[]>(DEMO_FLOOR_PLANS);
   const [assetLabOpen, setAssetLabOpen] = useState<boolean>(urlConfig.initialAssetLab);
@@ -153,9 +168,12 @@ export const App: React.FC = () => {
       initialAcDesignMode: urlConfig.initialAcDesignMode,
       initialTheme: urlConfig.initialTheme, initialWeather: urlConfig.initialWeather,
       initialSolarHour: urlConfig.initialSolarHour, initialTranslucent: urlConfig.initialTranslucent,
-      initialShowAnnotations: urlConfig.initialShowAnnotations, syncMode: urlConfig.syncMode, ackTimeoutMs: 5000,
+      initialWifiCoverageVisible: urlConfig.initialWifiCoverageVisible,
+      initialShowAnnotations: urlConfig.initialShowAnnotations,
+      syncMode: urlConfig.syncMode,
+      sandboxMode: urlConfig.sandboxMode,
+      ackTimeoutMs: 5000,
     });
-    if (urlConfig.embedMode === 'hero') engineRef.current.setWifiCoverageVisible(false);
   }
   const engine = engineRef.current;
 
@@ -170,7 +188,14 @@ export const App: React.FC = () => {
   const [showcaseSource, setShowcaseSource] = useState<DeviceShowcaseSource | null>(null);
   const [itemColorOverrides, setItemColorOverrides] = useState<Record<string, string>>({});
   const [focusPointMm, setFocusPointMm] = useState<FocusTargetMm | null>(null);
-  const [smartCollapsed, setSmartCollapsed] = useState(() => urlConfig.embedMode === 'design');
+  const userToggledSmartPanelRef = useRef(false);
+  const userToggledWifiRef = useRef(false);
+  const [smartCollapsed, setSmartCollapsed] = useState(() =>
+    shouldCollapseSmartPanelByDefault({
+      embedMode: urlConfig.embedMode,
+      shareMode: urlConfig.shareMode,
+    })
+  );
   const [viewDimension, setViewDimension] = useState<ViewDimensionMode>(urlConfig.initialViewDimension);
   const [morphSeq, setMorphSeq] = useState(0);
   const [morphDurationSec, setMorphDurationSec] = useState<number | undefined>(undefined);
@@ -366,6 +391,64 @@ export const App: React.FC = () => {
   useEffect(() => { setItemColorOverrides(snapshot.shellItemColorOverrides); }, [snapshot.shellItemColorOverrides]);
 
   const effectiveEmbedMode: EeveeEmbedMode = snapshot.embedModeOverride ?? urlConfig.embedMode;
+  const effectiveShareMode: ShareViewMode = useMemo(() => {
+    if (snapshot.embedModeOverride === null) return urlConfig.shareMode;
+    return resolveShareViewMode(new URLSearchParams(urlConfig.rawSearch), effectiveEmbedMode);
+  }, [snapshot.embedModeOverride, urlConfig.shareMode, urlConfig.rawSearch, effectiveEmbedMode]);
+  const isReadOnlyShare = effectiveShareMode === 'view';
+  const effectiveSyncMode: EngineSyncMode = useMemo(
+    () =>
+      resolveEngineSyncMode({
+        syncParam: urlConfig.syncParam,
+        embedMode: effectiveEmbedMode,
+        wsUrl: urlConfig.wsUrl,
+        shareMode: effectiveShareMode,
+      }),
+    [urlConfig.syncParam, effectiveEmbedMode, urlConfig.wsUrl, effectiveShareMode]
+  );
+  const effectiveSandboxMode = useMemo(
+    () =>
+      isSandboxZeroWritebackMode({
+        embedMode: effectiveEmbedMode,
+        shareMode: effectiveShareMode,
+        wsUrl: urlConfig.wsUrl,
+      }),
+    [effectiveEmbedMode, effectiveShareMode, urlConfig.wsUrl]
+  );
+
+  // 宿主动态切换 embedMode（如 eevee:init_from_project 下发 share/design/live）时同步策略
+  useEffect(() => {
+    engine.setSyncMode(effectiveSyncMode);
+    engine.setSandboxMode(effectiveSandboxMode);
+    if (
+      !userToggledWifiRef.current &&
+      shouldHideWifiCoverageByDefault({ embedMode: effectiveEmbedMode, shareMode: effectiveShareMode })
+    ) {
+      engine.setWifiCoverageVisible(false);
+    }
+    if (!userToggledSmartPanelRef.current) {
+      setSmartCollapsed(
+        shouldCollapseSmartPanelByDefault({
+          embedMode: effectiveEmbedMode,
+          shareMode: effectiveShareMode,
+        })
+      );
+    }
+  }, [engine, effectiveSyncMode, effectiveSandboxMode, effectiveEmbedMode, effectiveShareMode]);
+
+  // 窄屏 <= 768px 自动收起全屋智控面板（用户手动展开/收起后以用户意图为准）
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      if (userToggledSmartPanelRef.current) return;
+      if (window.innerWidth <= MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX) {
+        setSmartCollapsed(true);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   const isHeroEmbed = effectiveEmbedMode === 'hero';
   const isAwaitingHostPlan = isClientStandbyPlanId(snapshot.plan.meta.id);
   const shouldWarmupClientMorph = effectiveEmbedMode === 'design' || effectiveEmbedMode === 'share';
@@ -629,8 +712,14 @@ export const App: React.FC = () => {
   };
 
   const showcaseSnapshot = useMemo(
-    () => (showcaseSource ? resolveDeviceShowcaseSnapshot(showcaseSource, compiled, smartState, { readOnly: isReadOnlyShare }) : null),
-    [showcaseSource, compiled, smartState, isReadOnlyShare],
+    () =>
+      showcaseSource
+        ? resolveDeviceShowcaseSnapshot(showcaseSource, compiled, smartState, {
+            readOnly: isReadOnlyShare,
+            eeveePoint: selectedEeveePoint,
+          })
+        : null,
+    [showcaseSource, compiled, smartState, isReadOnlyShare, selectedEeveePoint],
   );
   const handleCloseShowcase = useCallback(() => {
     setShowcaseSource(null);
@@ -688,7 +777,7 @@ export const App: React.FC = () => {
         onSelectRoom={handleSelectRoom} viewDimension={effectiveViewDimension}
         onViewDimensionChange={(nextDim) => { setMorphDurationSec(undefined); setViewDimension(nextDim); engine.notifyViewModeChanged(nextDim); }}
         morphTrigger={morphSeq} morphDurationSec={morphDurationSec} autoPlayMorph={urlConfig.autoPlayMorph}
-        embedHero={isHeroEmbed} standby={isAwaitingHostPlan} warmupBeforeMorph={shouldWarmupClientMorph}
+        embedHero={isHeroEmbed} embedMode={effectiveEmbedMode} standby={isAwaitingHostPlan} warmupBeforeMorph={shouldWarmupClientMorph}
         onIntroCurtainChange={shouldWarmupClientMorph ? handleIntroCurtainChange : undefined}
         heroProgress={isHeroEmbed && heroScrubEnabled ? (snapshot.heroProgress ?? 0) : null}
         heroProgressRef={isHeroEmbed && heroScrubEnabled ? heroProgressRef : undefined}
@@ -727,8 +816,15 @@ export const App: React.FC = () => {
             onClearAlert={handleClearAlert} onChangeGarageDoor={handleChangeGarageDoor}
             onToggleEvCharger={handleToggleEvCharger} onVehicleArrive={handleVehicleArrive}
             onVehicleDepart={handleVehicleDepart} onVehiclePrecondition={handleVehiclePrecondition}
-            collapsed={smartCollapsed} onToggleCollapsed={() => setSmartCollapsed((v) => !v)}
-            readOnly={isReadOnlyShare} quoteContext={quoteContext} pendingCount={pendingCount}
+            collapsed={smartCollapsed}
+            onToggleCollapsed={() => {
+              userToggledSmartPanelRef.current = true;
+              setSmartCollapsed((v) => !v);
+            }}
+            readOnly={isReadOnlyShare}
+            sandboxMode={effectiveSandboxMode && !isReadOnlyShare}
+            quoteContext={quoteContext}
+            pendingCount={pendingCount}
           />
           <HudOverlay
             demos={plans} activeDemoId={activePlan.meta.id} onSelectDemo={handleSelectDemo}
@@ -745,14 +841,17 @@ export const App: React.FC = () => {
             showAnnotations={showAnnotations} onToggleAnnotations={() => setShowAnnotations((v) => !v)}
             mepHighlight={mepHighlight} onToggleMepHighlight={() => setMepHighlight((v) => !v)}
             showWifiCoverage={wifiCoverageVisible}
-            onToggleWifiCoverage={() => engine.setWifiCoverageVisible(!wifiCoverageVisible)}
+            onToggleWifiCoverage={() => {
+              userToggledWifiRef.current = true;
+              engine.setWifiCoverageVisible(!wifiCoverageVisible);
+            }}
             selectedItem={showcaseSnapshot ? null : selectedItem}
             selectedSmartDevice={showcaseSnapshot ? null : selectedSmartDevice}
             selectedItemColor={selectedItem ? (itemColorOverrides[selectedItem.spec.id] ?? null) : null}
             onChangeItemColor={handleChangeItemColor}
             onClearSelection={() => { setShowcaseSource(null); handleSelectItem(null); handleSelectSmartDevice(null); }}
             deviceControls={deviceControls} onApplyCustomPlan={handleApplyCustomPlan}
-            shareMode={shareMode} shareTitle={shareTitle} embedMode={effectiveEmbedMode}
+            shareMode={effectiveShareMode} shareTitle={shareTitle} embedMode={effectiveEmbedMode}
             selectedEeveePoint={selectedEeveePoint} quoteContext={quoteContext}
             onOpenQuoteItem={(meta) => engine.notifyOpenQuoteItem(meta)} qualityProfile={qualityProfile}
             onQualityProfileChange={setQualityProfile} pendingCount={pendingCount} commandNotice={lastCommandNotice}
@@ -767,9 +866,26 @@ export const App: React.FC = () => {
       {showcaseSnapshot && (
         <Suspense fallback={null}>
           <DeviceShowcaseModal
-            snapshot={showcaseSnapshot} eeveePoint={selectedEeveePoint}
-            onOpenQuoteItem={!isReadOnlyShare && effectiveEmbedMode === 'design' ? (meta) => engine.notifyOpenQuoteItem(meta) : undefined}
-            onToggleDevice={handleToggleShowcaseDevice} onClose={handleCloseShowcase}
+            snapshot={showcaseSnapshot}
+            eeveePoint={selectedEeveePoint}
+            onOpenQuoteItem={
+              !isReadOnlyShare && effectiveEmbedMode === 'design'
+                ? (meta) => engine.notifyOpenQuoteItem(meta)
+                : undefined
+            }
+            onJumpTo2dPoint={
+              !isReadOnlyShare && effectiveEmbedMode === 'design'
+                ? (meta) => {
+                    clearSelectionState();
+                    engine.notifyPointSelected(meta);
+                    setMorphDurationSec(undefined);
+                    setViewDimension('2d');
+                    engine.notifyViewModeChanged('2d');
+                  }
+                : undefined
+            }
+            onToggleDevice={handleToggleShowcaseDevice}
+            onClose={handleCloseShowcase}
           />
         </Suspense>
       )}
