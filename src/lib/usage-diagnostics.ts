@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { relId } from './access'
+import { redactAnalyticsText } from './analytics-schema'
 import { getPayloadClient } from './payload'
 import { normalizeScene, scenePoints, sceneSheets, type StoredScene } from './point-scene'
 
@@ -90,6 +91,8 @@ export function recordAiErrorDiagnostic(ev: Omit<AiErrorDiagnosticEvent, 'id' | 
   const store = readDiagnostics()
   store.errors.unshift({
     ...ev,
+    promptPreview: redactAnalyticsText(ev.promptPreview, 160),
+    errorMessage: redactAnalyticsText(ev.errorMessage, 240),
     id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     createdAt: new Date().toISOString(),
   })

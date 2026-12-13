@@ -145,4 +145,53 @@ describe('POST /api/analytics/event 防刷、脱敏与入库边界', () => {
     }
     expect(hit429).toBe(true)
   })
+
+  it('#604 兼容接收宣传期语义事件并对同指纹错误做防风暴限频', async () => {
+    const vid = 'v1_fedcba9876543210fedcba9876543210'
+
+    const wxRes = await POST(
+      makeReq(
+        JSON.stringify({
+          eventType: 'wechat_qr_open',
+          path: '/',
+          platform: 'web',
+          visitorHash: vid,
+          meta: { source: 'home-fab' },
+        }),
+      ),
+    )
+    expect(wxRes.status).toBe(202)
+    expect(mocks.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          eventType: 'funnel',
+          meta: expect.objectContaining({ step: 'wechat_qr_open', action: 'wechat_qr_open' }),
+        }),
+      }),
+    )
+
+    let hitErrStorm429 = false
+    for (let i = 0; i < 15; i++) {
+      const r = await POST(
+        makeReq(
+          JSON.stringify({
+            eventType: 'client_error',
+            path: '/projects/550e8400-e29b-41d4-a716-446655440000/3d',
+            platform: 'web',
+            visitorHash: vid,
+            meta: {
+              errorName: 'WebGLContextLost',
+              errorSummary: 'WebGL context lost',
+              fingerprint: 'fp_aaaa1111bbbb2222',
+            },
+          }),
+        ),
+      )
+      if (r.status === 429) {
+        hitErrStorm429 = true
+        break
+      }
+    }
+    expect(hitErrStorm429).toBe(true)
+  })
 })

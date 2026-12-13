@@ -7,6 +7,19 @@ import {
   type DownloadTarget,
   type FunnelStep,
 } from '@/lib/analytics-schema'
+import {
+  buildAiActionHealth,
+  buildCreditsGuardSummary,
+  buildErrorFingerprints,
+  buildLaunchFunnel,
+  computePercentile,
+  type AiActionHealthRow,
+  type CreditsGuardSummary,
+  type ErrorFingerprintRow,
+  type LaunchFunnelStageItem,
+  type LaunchFunnelStageKey,
+  type LaunchFunnelSummary,
+} from '@/lib/admin-analytics-triage'
 import { getPayloadClient } from '@/lib/payload'
 import { normalizeScene, scenePoints, sceneSheets, type StoredScene } from '@/lib/point-scene'
 import {
@@ -18,7 +31,16 @@ import {
   type UploadDiagnosticEvent,
 } from '@/lib/usage-diagnostics'
 
-export type OverviewRange = 'today' | '7d' | '30d' | 'all'
+export type {
+  AiActionHealthRow,
+  CreditsGuardSummary,
+  ErrorFingerprintRow,
+  LaunchFunnelStageItem,
+  LaunchFunnelStageKey,
+  LaunchFunnelSummary,
+}
+
+export type OverviewRange = '24h' | 'today' | '7d' | '30d' | 'all'
 
 export type AnalyticsEventDoc = {
   id: string
@@ -31,6 +53,8 @@ export type AnalyticsEventDoc = {
   meta?: AnalyticsEventMeta | null
   createdAt: string
 }
+
+type CoreFunnelStep = 'upload' | 'standardize' | 'smart_points' | 'twin3d' | 'quote' | 'share'
 
 export type FunnelStageItem = {
   key: FunnelStep
@@ -150,12 +174,20 @@ export type AdminAnalyticsOverview = {
     aiSuccessRatePct: number | null
     aiCalls: number
     median3dLoadMs: number | null
+    p953dLoadMs: number | null
     errors24h: number
     clientErrorsInRange: number
     aiErrorsTotal: number
+    uniqueErrorFingerprints: number
+    creditsInsufficientCount: number
+    wechatQrOpensInRange: number
     zeroPointProjects: number
     zeroPointSheets: number
   }
+  launchFunnel: LaunchFunnelSummary
+  errorFingerprints: ErrorFingerprintRow[]
+  aiActionHealth: AiActionHealthRow[]
+  creditsGuard: CreditsGuardSummary
   dailyTrend: DailyTrendPoint[]
   customers: AdminCustomerDetailRow[]
   sheetInspections: AdminSheetInspectionRow[]
@@ -170,6 +202,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const ONLINE_WINDOW_MS = 5 * 60 * 1000
 
 const RANGE_LABELS: Record<OverviewRange, string> = {
+  '24h': '今日（24h）',
   today: '今日',
   '7d': '近 7 天',
   '30d': '近 30 天',
@@ -177,7 +210,9 @@ const RANGE_LABELS: Record<OverviewRange, string> = {
 }
 
 export function parseOverviewRange(raw: string | null | undefined): OverviewRange {
-  if (raw === 'today' || raw === '7d' || raw === '30d' || raw === 'all') return raw
+  if (raw === '24h' || raw === 'today' || raw === '7d' || raw === '30d' || raw === 'all') {
+    return raw
+  }
   return '7d'
 }
 
@@ -196,6 +231,7 @@ function startOfChinaDayMs(ms: number): number {
 }
 
 export function rangeStartIso(range: OverviewRange, nowMs = Date.now()): string | null {
+  if (range === '24h') return new Date(nowMs - DAY_MS).toISOString()
   const todayStart = startOfChinaDayMs(nowMs)
   if (range === 'today') return new Date(todayStart).toISOString()
   if (range === '7d') return new Date(todayStart - 6 * DAY_MS).toISOString()
@@ -224,16 +260,10 @@ function isSyntheticWechatEmail(email: string): boolean {
   )
 }
 
-function computeMedian(values: number[]): number | null {
-  if (values.length === 0) return null
-  const sorted = [...values].sort((a, b) => a - b)
-  const mid = Math.floor(sorted.length / 2)
-  if (sorted.length % 2 === 1) return sorted[mid]!
-  return Math.round((sorted[mid - 1]! + sorted[mid]!) / 2)
-}
-
-function buildFunnelStages(counts: Record<FunnelStep, number>): AdminAnalyticsOverview['funnel'] {
-  const defs: Array<{ key: FunnelStep; label: string }> = [
+function buildFunnelStages(
+  counts: Record<CoreFunnelStep, number>,
+): AdminAnalyticsOverview['funnel'] {
+  const defs: Array<{ key: CoreFunnelStep; label: string }> = [
     { key: 'upload', label: '上传户型图' },
     { key: 'standardize', label: '规范复刻' },
     { key: 'smart_points', label: '点位生成' },
@@ -352,7 +382,7 @@ export function aggregateAdminOverview(input: {
     other: 0,
   }
 
-  const funnelEventCounts: Record<FunnelStep, number> = {
+  const funnelEventCounts: Record<CoreFunnelStep, number> = {
     upload: 0,
     standardize: 0,
     smart_points: 0,
@@ -363,6 +393,17 @@ export function aggregateAdminOverview(input: {
   const twin3dDurations: number[] = []
   let clientErrorsInRange = 0
   let clientErrors24h = 0
+  let wechatQrOpensInRange = 0
+  const visitFunnelVisitors = new Set<string>()
+  const downloadOrWechatVisitors = new Set<string>()
+  const registerVisitors = new Set<string>()
+  const createProjectVisitors = new Set<string>()
+  const design2dVisitors = new Set<string>()
+  const quoteVisitors = new Set<string>()
+  const twin3dVisitors = new Set<string>()
+  const shareVisitors = new Set<string>()
+  const scopedEventsInRange: AnalyticsEventDoc[] = []
+  const scopedClientErrorEvents: AnalyticsEventDoc[] = []
 
   const latestUserClient = new Map<
     string,
@@ -390,6 +431,7 @@ export function aggregateAdminOverview(input: {
 
   for (const ev of input.rangeEvents) {
     const inSelectedRange = !startIso || ev.createdAt >= startIso
+    if (inSelectedRange) scopedEventsInRange.push(ev)
     const uid = relId(ev.user)
     if (uid && inSelectedRange) {
       activeUsersFromEvents.add(uid)
@@ -414,6 +456,7 @@ export function aggregateAdminOverview(input: {
       if (!inSelectedRange) continue
       pv++
       uvVisitors.add(ev.visitorHash)
+      visitFunnelVisitors.add(ev.visitorHash)
       const ps = pageStats.get(ev.path) ?? { pv: 0, visitors: new Set<string>() }
       ps.pv++
       ps.visitors.add(ev.visitorHash)
@@ -427,18 +470,33 @@ export function aggregateAdminOverview(input: {
       }
       if (!inSelectedRange) continue
       dlCounts[target] = (dlCounts[target] ?? 0) + 1
+      downloadOrWechatVisitors.add(ev.visitorHash)
     } else if (ev.eventType === 'funnel') {
       if (!inSelectedRange) continue
       const step = ev.meta?.step
+      const actorKey = uid ? `u:${uid}` : ev.visitorHash
       if (step && step in funnelEventCounts) {
-        funnelEventCounts[step]++
+        funnelEventCounts[step as CoreFunnelStep]++
       }
+      if (step === 'visit') visitFunnelVisitors.add(ev.visitorHash)
+      if (step === 'wechat_qr_open' || ev.meta?.action === 'wechat_qr_open') {
+        wechatQrOpensInRange++
+        downloadOrWechatVisitors.add(ev.visitorHash)
+      }
+      if (step === 'download_click') downloadOrWechatVisitors.add(ev.visitorHash)
+      if (step === 'register') registerVisitors.add(actorKey)
+      if (step === 'create_project') createProjectVisitors.add(actorKey)
+      if (step === 'standardize' || step === 'smart_points') design2dVisitors.add(actorKey)
+      if (step === 'quote') quoteVisitors.add(actorKey)
+      if (step === 'twin3d') twin3dVisitors.add(actorKey)
+      if (step === 'share') shareVisitors.add(actorKey)
       if (step === 'twin3d' && typeof ev.meta?.durationMs === 'number' && ev.meta.durationMs > 0) {
         twin3dDurations.push(ev.meta.durationMs)
       }
     } else if (ev.eventType === 'client_error') {
       if (ev.createdAt >= cutoff24hIso) clientErrors24h++
       if (!inSelectedRange) continue
+      scopedClientErrorEvents.push(ev)
       clientErrorsInRange++
       if (uid) userClientErrors.set(uid, (userClientErrors.get(uid) ?? 0) + 1)
       const summary = redactAnalyticsText(ev.meta?.errorSummary || '未捕获前端异常')
@@ -448,9 +506,9 @@ export function aggregateAdminOverview(input: {
       clientErrorItems.push({
         id: `ce-${ev.id}`,
         createdAt: ev.createdAt,
-        source: 'client',
+        source: ev.meta?.action === 'ai_step_failed' ? 'ai' : 'client',
         severity: 'error',
-        title: `前端异常 · ${ev.path}`,
+        title: `${ev.meta?.errorName || '前端异常'} · ${ev.path}`,
         summary,
         path: ev.path,
         platform: ev.platform,
@@ -460,6 +518,7 @@ export function aggregateAdminOverview(input: {
         copyText: [
           `[前端异常排障日志]`,
           `时间: ${ev.createdAt}`,
+          ...(ev.meta?.fingerprint ? [`指纹: ${ev.meta.fingerprint}`] : []),
           `平台: ${ev.platform}${ev.appVersion ? ` v${ev.appVersion}` : ''}`,
           `路径: ${ev.path}`,
           `触发方: ${actor}`,
@@ -537,7 +596,7 @@ export function aggregateAdminOverview(input: {
   const scopedProjects = startIso
     ? input.projects.filter((p) => p.updatedAt >= startIso || p.createdAt >= startIso)
     : input.projects
-  const projCounts: Record<FunnelStep, number> = {
+  const projCounts: Record<CoreFunnelStep, number> = {
     upload: scopedProjects.filter((p) => p.hasSheets).length,
     standardize: scopedProjects.filter((p) => p.hasStandardized).length,
     smart_points: scopedProjects.filter((p) => p.pointCount > 0).length,
@@ -545,7 +604,7 @@ export function aggregateAdminOverview(input: {
     quote: scopedProjects.filter((p) => p.hasQuote).length,
     share: scopedProjects.filter((p) => p.hasShare).length,
   }
-  const mergedFunnelCounts: Record<FunnelStep, number> = {
+  const mergedFunnelCounts: Record<CoreFunnelStep, number> = {
     upload: Math.max(projCounts.upload, funnelEventCounts.upload),
     standardize: Math.max(projCounts.standardize, funnelEventCounts.standardize),
     smart_points: Math.max(projCounts.smart_points, funnelEventCounts.smart_points),
@@ -555,8 +614,53 @@ export function aggregateAdminOverview(input: {
   }
   const funnel = buildFunnelStages(mergedFunnelCounts)
 
-  // 5. 体验健康度与统一报错排障流
-  const aiErrorItems: AdminErrorStreamItem[] = input.report.errorLogs.map((err) => {
+  const launchFunnel = buildLaunchFunnel({
+    visitCount: Math.max(uvVisitors.size, visitFunnelVisitors.size),
+    downloadOrWechatCount: Math.max(
+      downloadOrWechatVisitors.size,
+      downloadsTotal + wechatQrOpensInRange > 0 ? downloadOrWechatVisitors.size : 0,
+    ),
+    downloadsCount: downloadsTotal,
+    wechatQrOpenCount: wechatQrOpensInRange,
+    registerCount: Math.max(newInRange, registerVisitors.size),
+    createProjectCount: Math.max(scopedProjects.length, createProjectVisitors.size),
+    design2dCount: Math.max(
+      scopedProjects.filter((p) => p.hasStandardized || p.pointCount > 0).length,
+      design2dVisitors.size,
+    ),
+    quoteCount: Math.max(projCounts.quote, quoteVisitors.size),
+    twin3dCount: Math.max(projCounts.twin3d, twin3dVisitors.size),
+    shareCount: Math.max(projCounts.share, shareVisitors.size),
+  })
+
+  // 5. 体验健康度、高频报错 Top 10 指纹聚合、AI 核心动作健康与积分不足拦截
+  const scopedAiErrors = startIso
+    ? input.report.errorLogs.filter((err) => err.createdAt >= startIso)
+    : input.report.errorLogs
+  const scopedUploadLogs = startIso
+    ? input.report.uploadLogs.filter((up) => up.createdAt >= startIso)
+    : input.report.uploadLogs
+
+  const { topFingerprints: errorFingerprints, uniqueCount: uniqueErrorFingerprints } =
+    buildErrorFingerprints({
+      clientErrorEvents: scopedClientErrorEvents,
+      aiErrors: scopedAiErrors,
+      topLimit: 10,
+    })
+
+  const aiActionHealth = buildAiActionHealth({
+    scopedEvents: scopedEventsInRange,
+    uploadLogs: scopedUploadLogs,
+    modelStats: input.report.modelStats,
+    aiErrors: scopedAiErrors,
+  })
+
+  const creditsGuard = buildCreditsGuardSummary({
+    scopedEvents: scopedEventsInRange,
+    aiErrors: scopedAiErrors,
+  })
+
+  const aiErrorItems: AdminErrorStreamItem[] = scopedAiErrors.map((err) => {
     const cleanMsg = redactAnalyticsText(err.errorMessage)
     const cleanPrompt = redactAnalyticsText(err.promptPreview, 120)
     return {
@@ -585,10 +689,14 @@ export function aggregateAdminOverview(input: {
   const aiErrors24h = input.report.errorLogs.filter((e) => e.createdAt >= cutoff24hIso).length
   const aiCalls = input.report.modelStats.reduce((s, m) => s + m.calls, 0)
   const aiErrorsTotal = input.report.errorLogs.length
+  const actionTotal = aiActionHealth.reduce((s, row) => s + row.total, 0)
+  const actionSuccess = aiActionHealth.reduce((s, row) => s + row.successCount, 0)
   const aiSuccessRatePct =
     aiCalls + aiErrorsTotal > 0
       ? Math.round((aiCalls / (aiCalls + aiErrorsTotal)) * 1000) / 10
-      : null
+      : actionTotal > 0
+        ? Math.round((actionSuccess / actionTotal) * 1000) / 10
+        : null
 
   const zeroPointProjects = input.projects.filter((p) => p.hasSheets && p.pointCount === 0).length
 
@@ -707,13 +815,21 @@ export function aggregateAdminOverview(input: {
     health: {
       aiSuccessRatePct,
       aiCalls,
-      median3dLoadMs: computeMedian(twin3dDurations),
+      median3dLoadMs: computePercentile(twin3dDurations, 50),
+      p953dLoadMs: computePercentile(twin3dDurations, 95),
       errors24h: aiErrors24h + clientErrors24h,
       clientErrorsInRange,
       aiErrorsTotal,
+      uniqueErrorFingerprints,
+      creditsInsufficientCount: creditsGuard.insufficientCount,
+      wechatQrOpensInRange,
       zeroPointProjects,
       zeroPointSheets: input.report.kpis.zeroPointSheets,
     },
+    launchFunnel,
+    errorFingerprints,
+    aiActionHealth,
+    creditsGuard,
     dailyTrend,
     customers,
     sheetInspections,
@@ -726,17 +842,18 @@ export function aggregateAdminOverview(input: {
 
 export async function loadAdminAnalyticsOverview(
   range: OverviewRange = '7d',
+  options?: { report?: CustomerUsageReport },
 ): Promise<AdminAnalyticsOverview> {
   const payload = await getPayloadClient()
   const nowMs = Date.now()
   const onlineCutoffIso = new Date(nowMs - ONLINE_WINDOW_MS).toISOString()
   const startIso = rangeStartIso(range, nowMs)
-  // 「今日」模式下仍拉取近 7 天事件以支撑趋势对比图，KPI 口径在聚合阶段严格按 startIso 过滤
-  const queryStartIso = range === 'today' ? rangeStartIso('7d', nowMs) : startIso
+  // 「今日 / 24h」模式下仍拉取近 7 天事件以支撑趋势对比图，KPI 口径在聚合阶段严格按 startIso 过滤
+  const queryStartIso = range === 'today' || range === '24h' ? rangeStartIso('7d', nowMs) : startIso
 
   const [report, onlineRes, rangeEventsRes, usersRes, wechatRes, projectsRes, quotesRes] =
     await Promise.all([
-      loadCustomerUsageReport(),
+      options?.report ? Promise.resolve(options.report) : loadCustomerUsageReport(),
       payload
         .find({
           collection: 'site-analytics-events',

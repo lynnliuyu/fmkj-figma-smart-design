@@ -14,8 +14,51 @@ export const FUNNEL_STEPS = [
   'twin3d',
   'quote',
   'share',
+  'visit',
+  'wechat_qr_open',
+  'download_click',
+  'register',
+  'create_project',
+  'credits_insufficient',
+  'ai_step_succeeded',
+  'ai_step_failed',
 ] as const
 export type FunnelStep = (typeof FUNNEL_STEPS)[number]
+
+export const AI_ACTION_KEYS = [
+  'standardize',
+  'smart_points',
+  'twin3d',
+  'quote',
+  'upload_detect',
+  'ai_chat',
+  'floorplan_import',
+  'other',
+] as const
+export type AiActionKey = (typeof AI_ACTION_KEYS)[number]
+
+export const ANALYTICS_SEMANTIC_ACTIONS = [
+  'wechat_qr_open',
+  'credits_insufficient',
+  'ai_step_failed',
+  'ai_step_succeeded',
+  'funnel_step',
+] as const
+export type AnalyticsSemanticAction = (typeof ANALYTICS_SEMANTIC_ACTIONS)[number]
+
+export const ANALYTICS_INPUT_EVENT_TYPES = [
+  'pageview',
+  'heartbeat',
+  'download',
+  'funnel',
+  'client_error',
+  'funnel_step',
+  'wechat_qr_open',
+  'credits_insufficient',
+  'ai_step_failed',
+  'ai_step_succeeded',
+] as const
+export type AnalyticsInputEventType = (typeof ANALYTICS_INPUT_EVENT_TYPES)[number]
 
 export type AnalyticsEventMeta = {
   target?: DownloadTarget
@@ -24,7 +67,12 @@ export type AnalyticsEventMeta = {
   step?: FunnelStep
   durationMs?: number
   errorSummary?: string
+  errorName?: string
+  fingerprint?: string
   source?: string
+  action?: AnalyticsSemanticAction
+  aiAction?: AiActionKey
+  reasonCode?: string
 }
 
 export type ValidatedAnalyticsEvent = {
@@ -36,23 +84,21 @@ export type ValidatedAnalyticsEvent = {
   meta?: AnalyticsEventMeta
 }
 
-const VALID_EVENT_TYPES = new Set<string>([
-  'pageview',
-  'heartbeat',
-  'download',
-  'funnel',
-  'client_error',
-])
-
+const VALID_INPUT_EVENT_TYPES = new Set<string>(ANALYTICS_INPUT_EVENT_TYPES)
 const VALID_PLATFORMS = new Set<string>(['web', 'desktop-win', 'desktop-mac', 'mobile'])
 const VALID_DOWNLOAD_TARGETS = new Set<string>(DOWNLOAD_TARGETS)
 const VALID_FUNNEL_STEPS = new Set<string>(FUNNEL_STEPS)
+const VALID_AI_ACTIONS = new Set<string>(AI_ACTION_KEYS)
+const VALID_SEMANTIC_ACTIONS = new Set<string>(ANALYTICS_SEMANTIC_ACTIONS)
 
 /** 仅允许匿名随机哈希字符（禁止夹带邮箱/手机号/明文身份） */
 const VISITOR_HASH_RE = /^(?:v1_)?[a-fA-F0-9]{16,56}$/
 const APP_VERSION_RE = /^[0-9A-Za-z._-]{1,32}$/
 const SAFE_FILE_RE = /^[0-9A-Za-z._-]{1,120}$/
 const SAFE_SOURCE_RE = /^[0-9A-Za-z._:-]{1,40}$/
+const SAFE_ERROR_NAME_RE = /^[A-Za-z][A-Za-z0-9._-]{0,47}$/
+const SAFE_REASON_CODE_RE = /^[A-Za-z0-9._:-]{1,48}$/
+const FINGERPRINT_RE = /^fp_[a-f0-9]{12,16}$/
 
 const UUID_SEG_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const LONG_TOKEN_SEG_RE = /^[A-Za-z0-9_-]{18,}$/
@@ -80,14 +126,14 @@ export function redactAnalyticsText(raw: string, maxLen = MAX_ERROR_SUMMARY_LEN)
       return `${scheme} [REDACTED]`
     })
     .replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{6,}/g, '[JWT_REDACTED]')
-    // 2) URL 查询参数中的敏感字段（含 password / openid / unionid / token / secret / session）
+    // 2) URL 查询参数中的敏感字段（含 password / openid / unionid / token / secret / session / email / phone）
     .replace(
-      /([?&](?:[a-z0-9_-]*(?:password|passwd|pwd|passcode|token|secret|key|auth|open[_-]?id|union[_-]?id|session|cookie)|code)=)[^&\s#]+/gi,
+      /([?&](?:[a-z0-9_-]*(?:password|passwd|pwd|passcode|token|secret|key|auth|open[_-]?id|union[_-]?id|session|cookie|credential|signature|ticket|nonce|email|phone|mobile)|code|sig)=)[^&\s#]+/gi,
       '$1[REDACTED]',
     )
-    // 3) JSON / 转义 JSON / 日志 / 表单键值形式的密码、密钥、Cookie 与微信 OpenID/UnionID（支持 \"、引号、=、:、：）
+    // 3) JSON / 转义 JSON / 日志 / 表单键值形式的密码、密钥、Cookie 与微信 OpenID/UnionID（支持 \"、引号、=、:、：；跳过已脱敏占位符避免双重替换）
     .replace(
-      /((?:\\?["'])?(?:\b[a-z0-9_-]*(?:password|passwd|pwd|passcode|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|session(?:[_-]?id)?|auth(?:orization)?|set-cookie|cookie|token|open[_-]?id|union[_-]?id)\b|密码|口令|密钥)(?:\\?["'])?\s*(?:=|:|：)\s*)(?:\\"(?:\\\\(?:\\\\|\\"|[^\\"])|[^\\"])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,&;'"}\])，。；]+)/gi,
+      /((?:\\?["'])?(?:\b[a-z0-9_-]*(?:password|passwd|pwd|passcode|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|session(?:[_-]?id)?|auth(?:orization)?|set-cookie|cookie|token|open[_-]?id|union[_-]?id)\b|密码|口令|密钥)(?:\\?["'])?\s*(?:=|:|：)\s*)(?!\[[A-Z_]+\])(?:(?:Bearer|Basic|JWT)\s+\[REDACTED\]|\\"(?:\\\\(?:\\\\|\\"|[^\\"])|[^\\"])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,&;'"}\])，。；]+)/gi,
       '$1[REDACTED]',
     )
     // 3b) 空格分隔但带引号的密码字面量（如 password "My\"Secret123"）
@@ -185,6 +231,98 @@ export function isIgnoredAnalyticsPath(pathname: string): boolean {
   )
 }
 
+/** 规范化错误类名（如 TypeError / WebGLContextLost），拒绝任意文本或敏感串 */
+export function sanitizeErrorName(raw: unknown, fallback = 'ClientError'): string {
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().replace(/[^A-Za-z0-9._-]/g, '')
+    if (cleaned && SAFE_ERROR_NAME_RE.test(cleaned)) return cleaned
+  }
+  return fallback
+}
+
+/** 提取结构化 errorName 与脱敏 errorSummary（兼容 Error / 对象 / 字符串） */
+export function extractClientErrorDetail(
+  raw: unknown,
+  fallbackName = 'ClientError',
+): { errorName: string; errorSummary: string } {
+  if (raw instanceof Error) {
+    const errorName = sanitizeErrorName(raw.name || fallbackName, fallbackName)
+    const msg = raw.message ? `${errorName}: ${raw.message}` : errorName
+    return { errorName, errorSummary: redactAnalyticsText(msg) }
+  }
+  if (typeof raw === 'string') {
+    const summary = redactAnalyticsText(raw)
+    if (!summary) return { errorName: fallbackName, errorSummary: '' }
+    const prefixMatch = /^([A-Za-z][A-Za-z0-9._-]{1,47})\s*[:：]/.exec(summary)
+    const errorName = prefixMatch ? sanitizeErrorName(prefixMatch[1], fallbackName) : fallbackName
+    return { errorName, errorSummary: summary }
+  }
+  if (raw && typeof raw === 'object') {
+    const obj = raw as {
+      name?: unknown
+      message?: unknown
+      statusMessage?: unknown
+      code?: unknown
+    }
+    const rawMsg =
+      typeof obj.message === 'string' && obj.message.trim()
+        ? obj.message
+        : typeof obj.statusMessage === 'string' && obj.statusMessage.trim()
+          ? obj.statusMessage
+          : typeof obj.code === 'string' && obj.code.trim()
+            ? obj.code
+            : ''
+    const errorName = sanitizeErrorName(obj.name ?? fallbackName, fallbackName)
+    const combined = rawMsg
+      ? rawMsg.startsWith(`${errorName}:`)
+        ? rawMsg
+        : `${errorName}: ${rawMsg}`
+      : ''
+    return { errorName, errorSummary: redactAnalyticsText(combined) }
+  }
+  return { errorName: fallbackName, errorSummary: '' }
+}
+
+/** 对错误消息做稳定归一化，剥离动态 ID/UUID/长数字/行列号，保证同类报错聚合到同一指纹 */
+export function normalizeErrorMessageForFingerprint(raw: string): string {
+  return redactAnalyticsText(raw, MAX_ERROR_SUMMARY_LEN)
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>')
+    .replace(/\b0x[0-9a-f]{4,}\b/gi, '<hex>')
+    .replace(/\b[0-9a-f]{12,}\b/gi, '<hex>')
+    .replace(/:\d+:\d+/g, ':<line>:<col>')
+    .replace(/\b\d{4,}\b/g, '<n>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+}
+
+function fnv1a32(input: string, seed: number): string {
+  let h = seed >>> 0
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h.toString(16).padStart(8, '0')
+}
+
+/**
+ * 计算稳定的无依赖错误指纹（Browser / Node 跨端一致）：
+ * 基于 `errorName + normalizedMessage + normalizedRoute`，用于客户端防风暴限频与后台 Top 10 聚合。
+ */
+export function computeErrorFingerprint(input: {
+  errorName?: string | null
+  message: string
+  path?: string | null
+}): string {
+  const errorName = sanitizeErrorName(input.errorName ?? 'ClientError', 'ClientError')
+  const normalizedMsg = normalizeErrorMessageForFingerprint(input.message || errorName)
+  const route = normalizeAnalyticsPath(input.path ?? '/') ?? '/'
+  const basis = `${errorName}|${route}|${normalizedMsg}`
+  const h1 = fnv1a32(basis, 0x811c9dc5)
+  const h2 = fnv1a32(`${route}|${basis}`, 0x9e3779b1)
+  return `fp_${h1}${h2}`
+}
+
 /** 从安装包文件名或目标路由推断下载目标分类 */
 export function inferDownloadTarget(hrefOrFile: string): DownloadTarget {
   const lower = hrefOrFile.toLowerCase()
@@ -251,6 +389,45 @@ function parseMeta(
     if (sanitized) out.errorSummary = sanitized
   }
 
+  if (src.errorName !== undefined) {
+    if (typeof src.errorName !== 'string' || !SAFE_ERROR_NAME_RE.test(src.errorName.trim())) {
+      return { ok: false, error: '非法的错误类型名 errorName' }
+    }
+    out.errorName = src.errorName.trim()
+  }
+
+  if (src.fingerprint !== undefined) {
+    if (typeof src.fingerprint !== 'string' || !FINGERPRINT_RE.test(src.fingerprint.trim())) {
+      return { ok: false, error: '非法的错误指纹 fingerprint' }
+    }
+    out.fingerprint = src.fingerprint.trim().toLowerCase()
+  }
+
+  if (src.action !== undefined) {
+    if (typeof src.action !== 'string' || !VALID_SEMANTIC_ACTIONS.has(src.action)) {
+      return { ok: false, error: '非法的业务动作 action' }
+    }
+    out.action = src.action as AnalyticsSemanticAction
+  }
+
+  if (src.aiAction !== undefined) {
+    if (typeof src.aiAction !== 'string' || !VALID_AI_ACTIONS.has(src.aiAction)) {
+      return { ok: false, error: '非法的 AI 动作类型 aiAction' }
+    }
+    out.aiAction = src.aiAction as AiActionKey
+  }
+
+  if (src.reasonCode !== undefined) {
+    if (typeof src.reasonCode !== 'string' || !SAFE_REASON_CODE_RE.test(src.reasonCode.trim())) {
+      return { ok: false, error: '非法的原因码 reasonCode' }
+    }
+    const cleanReason = src.reasonCode.trim()
+    if (redactAnalyticsText(cleanReason, 48) !== cleanReason) {
+      return { ok: false, error: '原因码包含敏感字段' }
+    }
+    out.reasonCode = cleanReason
+  }
+
   if (src.source !== undefined) {
     if (typeof src.source !== 'string' || !SAFE_SOURCE_RE.test(src.source.trim())) {
       return { ok: false, error: '非法的来源标记 source' }
@@ -265,7 +442,16 @@ function parseMeta(
   return { ok: true, value: Object.keys(out).length > 0 ? out : undefined }
 }
 
-/** 严格白名单解析单条分析事件（零外部依赖，拒绝非法枚举/畸形字段/敏感信息） */
+function inferStepFromAiAction(aiAction?: AiActionKey): FunnelStep {
+  if (aiAction === 'standardize') return 'standardize'
+  if (aiAction === 'smart_points') return 'smart_points'
+  if (aiAction === 'twin3d') return 'twin3d'
+  if (aiAction === 'quote') return 'quote'
+  if (aiAction === 'upload_detect' || aiAction === 'floorplan_import') return 'upload'
+  return 'ai_step_succeeded'
+}
+
+/** 严格白名单解析单条分析事件（零外部依赖，拒绝非法枚举/畸形字段/敏感信息，向后兼容存储枚举） */
 export function parseAnalyticsEventPayload(
   raw: unknown,
 ): { ok: true; event: ValidatedAnalyticsEvent } | { ok: false; error: string } {
@@ -274,9 +460,10 @@ export function parseAnalyticsEventPayload(
   }
   const obj = raw as Record<string, unknown>
 
-  if (typeof obj.eventType !== 'string' || !VALID_EVENT_TYPES.has(obj.eventType)) {
+  if (typeof obj.eventType !== 'string' || !VALID_INPUT_EVENT_TYPES.has(obj.eventType)) {
     return { ok: false, error: '不支持的 eventType' }
   }
+  const inputEventType = obj.eventType as AnalyticsInputEventType
 
   const normalizedPath = normalizeAnalyticsPath(obj.path)
   if (!normalizedPath) {
@@ -303,47 +490,113 @@ export function parseAnalyticsEventPayload(
   const metaRes = parseMeta(obj.meta)
   if (!metaRes.ok) return metaRes
 
+  // 将宣传期语义事件安全映射到既有的 5 个落库枚举，保证历史数据与 Postgres 枚举 100% 兼容
+  let storageEventType: AnalyticsEventType
+  if (
+    inputEventType === 'funnel_step' ||
+    inputEventType === 'wechat_qr_open' ||
+    inputEventType === 'credits_insufficient' ||
+    inputEventType === 'ai_step_succeeded'
+  ) {
+    storageEventType = 'funnel'
+  } else if (inputEventType === 'ai_step_failed') {
+    storageEventType = 'client_error'
+  } else {
+    storageEventType = inputEventType
+  }
+
   // 按事件类型二次收口 meta 允许字段，避免非相关字段夹带冗余内容
   const rawMeta = metaRes.value
   let scopedMeta: AnalyticsEventMeta | undefined
-  if (rawMeta) {
-    if (obj.eventType === 'download') {
+
+  if (storageEventType === 'download') {
+    if (rawMeta) {
       scopedMeta = {
         ...(rawMeta.target ? { target: rawMeta.target } : {}),
         ...(rawMeta.file ? { file: rawMeta.file } : {}),
         ...(rawMeta.version ? { version: rawMeta.version } : {}),
         ...(rawMeta.source ? { source: rawMeta.source } : {}),
       }
-    } else if (obj.eventType === 'funnel') {
-      scopedMeta = {
-        ...(rawMeta.step ? { step: rawMeta.step } : {}),
-        ...(rawMeta.durationMs !== undefined ? { durationMs: rawMeta.durationMs } : {}),
-        ...(rawMeta.source ? { source: rawMeta.source } : {}),
-      }
-    } else if (obj.eventType === 'client_error') {
-      scopedMeta = {
-        ...(rawMeta.errorSummary ? { errorSummary: rawMeta.errorSummary } : {}),
-        ...(rawMeta.source ? { source: rawMeta.source } : {}),
-      }
     }
-    if (scopedMeta && Object.keys(scopedMeta).length === 0) scopedMeta = undefined
+  } else if (storageEventType === 'funnel') {
+    const inferredStep: FunnelStep | undefined =
+      inputEventType === 'wechat_qr_open'
+        ? 'wechat_qr_open'
+        : inputEventType === 'credits_insufficient'
+          ? 'credits_insufficient'
+          : inputEventType === 'ai_step_succeeded'
+            ? (rawMeta?.step ?? inferStepFromAiAction(rawMeta?.aiAction))
+            : rawMeta?.step
+    const semanticAction: AnalyticsSemanticAction | undefined =
+      inputEventType === 'wechat_qr_open' ||
+      inputEventType === 'credits_insufficient' ||
+      inputEventType === 'ai_step_succeeded' ||
+      inputEventType === 'funnel_step'
+        ? inputEventType
+        : rawMeta?.action
+    scopedMeta = {
+      ...(inferredStep ? { step: inferredStep } : {}),
+      ...(semanticAction ? { action: semanticAction } : {}),
+      ...(rawMeta?.aiAction ? { aiAction: rawMeta.aiAction } : {}),
+      ...(rawMeta?.reasonCode ? { reasonCode: rawMeta.reasonCode } : {}),
+      ...(rawMeta?.durationMs !== undefined ? { durationMs: rawMeta.durationMs } : {}),
+      ...(rawMeta?.source ? { source: rawMeta.source } : {}),
+    }
+  } else if (storageEventType === 'client_error') {
+    const isAiStepFailed =
+      inputEventType === 'ai_step_failed' || rawMeta?.action === 'ai_step_failed'
+    const fallbackSummary =
+      isAiStepFailed && (rawMeta?.aiAction || rawMeta?.reasonCode)
+        ? redactAnalyticsText(
+            `AiStepFailed: ${rawMeta.aiAction ?? 'other'}${rawMeta.reasonCode ? ` (${rawMeta.reasonCode})` : ''}`,
+          )
+        : undefined
+    const errorSummary = rawMeta?.errorSummary ?? fallbackSummary
+    const inferredName =
+      rawMeta?.errorName ??
+      (isAiStepFailed
+        ? 'AiStepFailed'
+        : errorSummary
+          ? extractClientErrorDetail(errorSummary).errorName
+          : undefined)
+    const fingerprint =
+      rawMeta?.fingerprint ??
+      (errorSummary
+        ? computeErrorFingerprint({
+            errorName: inferredName,
+            message: errorSummary,
+            path: normalizedPath,
+          })
+        : undefined)
+    scopedMeta = {
+      ...(errorSummary ? { errorSummary } : {}),
+      ...(inferredName ? { errorName: inferredName } : {}),
+      ...(fingerprint ? { fingerprint } : {}),
+      ...(isAiStepFailed ? { action: 'ai_step_failed' as const } : {}),
+      ...(rawMeta?.aiAction ? { aiAction: rawMeta.aiAction } : {}),
+      ...(rawMeta?.reasonCode ? { reasonCode: rawMeta.reasonCode } : {}),
+      ...(rawMeta?.durationMs !== undefined ? { durationMs: rawMeta.durationMs } : {}),
+      ...(rawMeta?.source ? { source: rawMeta.source } : {}),
+    }
   }
 
+  if (scopedMeta && Object.keys(scopedMeta).length === 0) scopedMeta = undefined
+
   // 事件级约束：download 必须带 target；funnel 必须带 step；client_error 必须带 errorSummary
-  if (obj.eventType === 'download' && !scopedMeta?.target) {
+  if (storageEventType === 'download' && !scopedMeta?.target) {
     return { ok: false, error: 'download 事件缺少 meta.target' }
   }
-  if (obj.eventType === 'funnel' && !scopedMeta?.step) {
+  if (storageEventType === 'funnel' && !scopedMeta?.step) {
     return { ok: false, error: 'funnel 事件缺少 meta.step' }
   }
-  if (obj.eventType === 'client_error' && !scopedMeta?.errorSummary) {
+  if (storageEventType === 'client_error' && !scopedMeta?.errorSummary) {
     return { ok: false, error: 'client_error 事件缺少 meta.errorSummary' }
   }
 
   return {
     ok: true,
     event: {
-      eventType: obj.eventType as AnalyticsEventType,
+      eventType: storageEventType,
       path: normalizedPath,
       platform: rawPlatform as AnalyticsPlatform,
       ...(appVersion ? { appVersion } : {}),
