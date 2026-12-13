@@ -44,9 +44,10 @@ export const planAreaLabelAt = (a: PlanArea): [number, number] =>
 /**
  * 方案图：标准图纸 + 点位（矢量，打印清晰）。
  * - symbol：平台设备图标；
- * - product：产品图（统一规格：白底圆框、类别色描边、图片等比居中），没有产品图时回退到图标。
+ * - product：产品图（统一规格：纯白底圆框 + 白色防撞外晕 + 类别色描边、图片等比居中），
+ *   折线灯带始终保留发光折线轨迹，没有产品图的设备平滑回退到图标。
  * 默认仅显示图标，需要设备类别名称时显式开启 showCodes。
- * 底图、设备图标与产品缩略图共用 SVG 坐标系，受打印高度限制时仍等比对齐。
+ * 底图、设备图标与产品缩略图共用 SVG 坐标系；传入图纸真实尺寸时底图与画板 1:1 对齐，零留白零错位。
  * 图标使用内嵌 SVG DataURL，导出 PDF / PNG 时不会因外链子资源被浏览器拦截而漏图。
  */
 export function PlanFigure({
@@ -77,15 +78,39 @@ export function PlanFigure({
   dim?: number
   className?: string
 }) {
-  const sw = sheetWidth && sheetWidth > 0 ? sheetWidth : SHEET.width
-  const sh = sheetHeight && sheetHeight > 0 ? sheetHeight : SHEET.height
+  const hasExplicitDims =
+    typeof sheetWidth === 'number' &&
+    Number.isFinite(sheetWidth) &&
+    sheetWidth > 0 &&
+    typeof sheetHeight === 'number' &&
+    Number.isFinite(sheetHeight) &&
+    sheetHeight > 0
+  const sw = hasExplicitDims ? sheetWidth : SHEET.width
+  const sh = hasExplicitDims ? sheetHeight : SHEET.height
   const W = Math.round(sw * 2)
   const H = Math.round(sh * 2)
   const scaleFactor = sheetSymbolScaleFactor(mmPerUnit)
   const stripWidthScale = (W / sw) * effectiveStripWidthScale(mmPerUnit)
-  const S = mode === 'product' ? 78 : 64
+  const baseSize = mode === 'product' ? 84 : 64
+  const areaFontSize = Math.max(18, Math.round(26 * Math.pow(scaleFactor, 0.4)))
   const productClipPrefix = useId().replace(/:/g, '')
   const placed = points.filter((p) => p.rx !== null && p.ry !== null)
+  const placedNodes = placed.map((p, index) => {
+    const cx = p.rx! * W
+    const cy = p.ry! * H
+    const color = categoryOfType(p.deviceType)?.color ?? '#525252'
+    const isStrip = p.deviceType === 'light-strip'
+    const isProd = !isStrip && mode === 'product' && Boolean(p.image)
+    const itemS = isProd
+      ? Math.round(baseSize * Math.max(0.65, scaleFactor) * 10) / 10
+      : baseSize * deviceSymbolScale(p.deviceType) * scaleFactor
+    const strokeW = Math.max(3, Math.round(itemS * 0.065 * 10) / 10)
+    const outerR = itemS / 2
+    const innerR = Math.max(10, outerR - strokeW - 3)
+    const clipId = isProd ? `${productClipPrefix}-${index}` : null
+    return { p, cx, cy, color, isStrip, isProd, itemS, strokeW, outerR, innerR, clipId }
+  })
+  const productClips = placedNodes.filter((n) => n.isProd && n.clipId)
   const displayEffects = effects
     ? buildPointDisplayEffects(
         placed
@@ -111,6 +136,15 @@ export function PlanFigure({
         role="img"
         aria-label="点位方案图"
       >
+        {productClips.length > 0 ? (
+          <defs>
+            {productClips.map((n) => (
+              <clipPath key={n.clipId} id={n.clipId!}>
+                <circle cx={n.cx} cy={n.cy} r={n.innerR} />
+              </clipPath>
+            ))}
+          </defs>
+        ) : null}
         {sheetUrl ? (
           <image
             href={sheetUrl}
@@ -119,7 +153,7 @@ export function PlanFigure({
             width={W}
             height={H}
             opacity={dim}
-            preserveAspectRatio="xMidYMid meet"
+            preserveAspectRatio={hasExplicitDims ? 'none' : 'xMidYMid meet'}
           />
         ) : null}
         {effects ? <PointDisplayEffects effects={displayEffects} idPrefix="plan-figure" /> : null}
@@ -140,8 +174,8 @@ export function PlanFigure({
                   />
                   <text
                     x={lx * W + 12}
-                    y={ly * H + 34}
-                    fontSize={26}
+                    y={ly * H + areaFontSize + 8}
+                    fontSize={areaFontSize}
                     fontWeight={600}
                     fill="#475569"
                     stroke="#fff"
@@ -154,73 +188,76 @@ export function PlanFigure({
               )
             })
           : null}
-        {placed.map((p, index) => {
-          const cx = p.rx! * W
-          const cy = p.ry! * H
-          const color = categoryOfType(p.deviceType)?.color ?? '#525252'
-          const isProd = mode === 'product' && Boolean(p.image)
-          const isStrip = !isProd && p.deviceType === 'light-strip'
-          const itemS = isProd
-            ? S * Math.max(0.65, scaleFactor)
-            : S * deviceSymbolScale(p.deviceType) * scaleFactor
-          const typeLabel = deviceTypeOf(p.deviceType)?.name ?? '设备'
-          return (
-            <g key={p.id}>
-              {isStrip ? (
-                <LightStripSvgGroup
-                  pts={resolveNormStripPoints(
-                    { rx: p.rx!, ry: p.ry!, angle: p.angle, stripPath: p.stripPath },
-                    W,
-                    H,
-                  )}
-                  widthScale={stripWidthScale}
-                  lengthMm={p.stripPath ? (p.stripLengthMm ?? null) : null}
-                />
-              ) : isProd ? (
-                <>
-                  <circle cx={cx} cy={cy} r={S / 2} fill="#f1f1f1" stroke={color} strokeWidth={5} />
-                  <defs>
-                    <clipPath id={`${productClipPrefix}-${index}`}>
-                      <circle cx={cx} cy={cy} r={(S - 14) / 2} />
-                    </clipPath>
-                  </defs>
-                  <image
-                    href={p.image!}
-                    x={cx - (S - 14) / 2}
-                    y={cy - (S - 14) / 2}
-                    width={S - 14}
-                    height={S - 14}
-                    preserveAspectRatio="xMidYMid meet"
-                    clipPath={`url(#${productClipPrefix}-${index})`}
+        {placedNodes.map(
+          ({ p, cx, cy, color, isStrip, isProd, itemS, strokeW, outerR, innerR, clipId }) => {
+            const typeLabel = deviceTypeOf(p.deviceType)?.name ?? '设备'
+            return (
+              <g key={p.id}>
+                {isStrip ? (
+                  <LightStripSvgGroup
+                    pts={resolveNormStripPoints(
+                      { rx: p.rx!, ry: p.ry!, angle: p.angle, stripPath: p.stripPath },
+                      W,
+                      H,
+                    )}
+                    widthScale={stripWidthScale}
+                    lengthMm={p.stripPath ? (p.stripLengthMm ?? null) : null}
                   />
-                </>
-              ) : (
-                <image
-                  href={markerSrc(p.deviceType)}
-                  x={cx - itemS / 2}
-                  y={cy - itemS / 2}
-                  width={itemS}
-                  height={itemS}
-                />
-              )}
-              {showCodes && typeLabel ? (
-                <text
-                  x={cx}
-                  y={cy + itemS / 2 + 24}
-                  textAnchor="middle"
-                  fontSize={22}
-                  fontWeight={700}
-                  fill={color}
-                  stroke="#fff"
-                  strokeWidth={6}
-                  paintOrder="stroke"
-                >
-                  {typeLabel}
-                </text>
-              ) : null}
-            </g>
-          )
-        })}
+                ) : isProd ? (
+                  <g data-plan-product-node="true">
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={outerR + strokeW * 0.55}
+                      fill="#ffffff"
+                      fillOpacity={0.92}
+                    />
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={outerR}
+                      fill="#ffffff"
+                      stroke={color}
+                      strokeWidth={strokeW}
+                    />
+                    <image
+                      href={p.image!}
+                      x={cx - innerR}
+                      y={cy - innerR}
+                      width={innerR * 2}
+                      height={innerR * 2}
+                      preserveAspectRatio="xMidYMid meet"
+                      clipPath={`url(#${clipId})`}
+                    />
+                  </g>
+                ) : (
+                  <image
+                    href={markerSrc(p.deviceType)}
+                    x={cx - itemS / 2}
+                    y={cy - itemS / 2}
+                    width={itemS}
+                    height={itemS}
+                  />
+                )}
+                {showCodes && typeLabel ? (
+                  <text
+                    x={cx}
+                    y={cy + itemS / 2 + 24}
+                    textAnchor="middle"
+                    fontSize={22}
+                    fontWeight={700}
+                    fill={color}
+                    stroke="#fff"
+                    strokeWidth={6}
+                    paintOrder="stroke"
+                  >
+                    {typeLabel}
+                  </text>
+                ) : null}
+              </g>
+            )
+          },
+        )}
       </svg>
     </div>
   )

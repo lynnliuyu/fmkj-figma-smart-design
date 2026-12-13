@@ -8,6 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const quoteMocks = vi.hoisted(() => ({
   saveQuote: vi.fn(async () => ({ ok: true, total: 0 })),
+  syncQuoteFromPointMap: vi.fn(async (_quoteId?: string, scope?: string) => ({
+    ok: true as const,
+    quoteId: _quoteId ?? 'q-1',
+    pending: 0,
+    total: 0,
+    scope: scope ?? 'all',
+  })),
   push: vi.fn(),
   refresh: vi.fn(),
   replace: vi.fn(),
@@ -16,7 +23,7 @@ const quoteMocks = vi.hoisted(() => ({
 // 报价台是客户端组件，但会 import Server Actions；测试验证渲染与改单价保存参数。
 vi.mock('../actions', () => ({
   saveQuote: quoteMocks.saveQuote,
-  syncQuoteFromPointMap: vi.fn(async () => ({ ok: true })),
+  syncQuoteFromPointMap: quoteMocks.syncQuoteFromPointMap,
   setQuoteProjectDefault: vi.fn(async () => ({ ok: true })),
 }))
 vi.mock('../../contract/actions', () => ({ createContract: vi.fn(async () => ({ ok: true })) }))
@@ -78,6 +85,8 @@ beforeEach(() => {
   root = createRoot(container)
   window.localStorage.clear()
   quoteMocks.saveQuote.mockClear()
+  quoteMocks.syncQuoteFromPointMap.mockClear()
+  quoteMocks.refresh.mockClear()
 })
 
 afterEach(async () => {
@@ -596,6 +605,419 @@ describe('只保留定价与报价改单价保存（#349）', () => {
     )
     expect(container.querySelector('[data-slot="quote-settlement-total"]')?.textContent).toBe(
       '¥800.00',
+    )
+  })
+})
+
+import {
+  buildAreaElements,
+  buildPointElements,
+  buildSheetElements,
+  compactScene,
+  markerFile,
+} from '@/lib/point-scene'
+
+function makeTestScene({
+  downlightCount = 2,
+  portrait = true,
+}: { downlightCount?: number; portrait?: boolean } = {}) {
+  const sheetEls = buildSheetElements({
+    index: 0,
+    name: portrait ? '二层竖版点位图' : '一层横版点位图',
+    fileId: 'sheet-file-1',
+    sheetId: 'sh-test-1',
+    width: portrait ? 856 : 1200,
+    height: portrait ? 1200 : 800,
+  })
+  sheetEls[0]!.customData = { ...sheetEls[0]!.customData, mmPerUnit: 16 }
+  const sx = sheetEls[0]!.x
+  const sy = sheetEls[0]!.y
+  const areaEls = buildAreaElements({
+    name: '客厅',
+    areaType: 'living',
+    x: sx + 80,
+    y: sy + 80,
+    width: 680,
+    height: 600,
+  })
+  const points = [
+    ...buildPointElements({
+      deviceType: 'switch-2',
+      cx: sx + 180,
+      cy: sy + 200,
+      code: 'K1',
+      productId: 'prod-sw',
+    }),
+    ...Array.from({ length: downlightCount }, (_, i) =>
+      buildPointElements({
+        deviceType: 'downlight',
+        cx: sx + 260 + i * 110,
+        cy: sy + 320,
+        code: `D${i + 1}`,
+        productId: 'prod-dl',
+      }),
+    ).flat(),
+    ...(() => {
+      const strip = buildPointElements({
+        deviceType: 'light-strip',
+        cx: sx + 380,
+        cy: sy + 500,
+        code: 'LD1',
+        productId: 'prod-ls',
+      })
+      strip[0]!.customData = {
+        ...strip[0]!.customData,
+        path: [
+          [sx + 160, sy + 500],
+          [sx + 600, sy + 500],
+        ],
+      }
+      return strip
+    })(),
+  ]
+  return compactScene([...sheetEls, ...areaEls, ...points], {
+    'sheet-file-1': {
+      id: 'sheet-file-1',
+      dataURL: '/demo-plans/gy-1f-light.png',
+      mimeType: 'image/png',
+    },
+    'mk2-switch-2': markerFile('switch-2'),
+    'mk2-downlight': markerFile('downlight'),
+    'mk2-light-strip': markerFile('light-strip'),
+  })
+}
+
+const sceneProducts: ProductOption[] = [
+  product({
+    id: 'prod-sw',
+    name: '领普双开开关',
+    shortName: '领普双开',
+    sku: 'SW-2',
+    price: 169,
+    deviceType: 'switch-2',
+    image: '/api/media/file/sw.png',
+  }),
+  product({
+    id: 'prod-sw-alt',
+    name: '绿米双开开关 B',
+    shortName: '绿米双开 B',
+    sku: 'AQ-SW-2',
+    price: 219,
+    deviceType: 'switch-2',
+    image: '/api/media/file/sw-b.png',
+  }),
+  product({
+    id: 'prod-dl',
+    name: '易来深防眩筒灯',
+    shortName: '易来筒灯',
+    sku: 'DL-1',
+    price: 129,
+    deviceType: 'downlight',
+    image: '/api/media/file/dl.png',
+  }),
+  product({
+    id: 'prod-ls',
+    name: 'COB 线性灯带',
+    shortName: '线性灯带',
+    sku: 'LS-1',
+    price: 220,
+    deviceType: 'light-strip',
+    image: '/api/media/file/ls.png',
+  }),
+]
+
+describe('Issue #564：点位图铺满画布默认产品图、自动同步可选范围、仅按房间展示与附加费默认安装调试费', () => {
+  it('项目报价固定按房间展示、默认产品图点位图占满画布（竖版 1712×2400）、无去点位图看本层/切换条/整单汇总/手动同步按钮', async () => {
+    const scene = makeTestScene({ downlightCount: 2, portrait: true })
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-564-room',
+          title: '云境华府智能报价',
+          status: 'draft',
+          discount: 0,
+          notes: '',
+          items: [
+            {
+              key: 'k-sw',
+              id: 'r-sw',
+              product: 'prod-sw',
+              deviceType: 'switch-2',
+              image: '/api/media/file/sw.png',
+              name: '领普双开开关',
+              shortName: '领普双开',
+              sku: 'SW-2',
+              unit: '个',
+              price: 150, // 手动改过价，不得误触发自动同步
+              quantity: 1,
+            },
+            {
+              key: 'k-dl',
+              id: 'r-dl',
+              product: 'prod-dl',
+              deviceType: 'downlight',
+              image: '/api/media/file/dl.png',
+              name: '易来深防眩筒灯',
+              shortName: '易来筒灯',
+              sku: 'DL-1',
+              unit: '个',
+              price: 129,
+              quantity: 2,
+            },
+            {
+              key: 'k-ls',
+              id: 'r-ls',
+              product: 'prod-ls',
+              deviceType: 'light-strip',
+              image: '/api/media/file/ls.png',
+              name: 'COB 线性灯带',
+              shortName: '线性灯带',
+              sku: 'LS-1',
+              unit: '套',
+              price: 220,
+              quantity: 1,
+            },
+          ],
+          fees: [],
+        }}
+        project={{ id: 'p-564', name: '云境华府', customerName: '林先生' }}
+        projectScene={scene}
+        products={sceneProducts}
+        readOnly={false}
+      />,
+    )
+
+    // 1. 仅按房间展示，无「整单汇总」tab、无「设备图标/产品图/隐藏图纸」切换条、无「去点位图看本层」按钮、无手动「从点位图同步」按钮
+    expect(container.querySelector('[data-slot="quote-floors-view"]')).not.toBeNull()
+    expect(container.textContent).not.toContain('整单汇总')
+    expect(container.textContent).not.toContain('设备图标')
+    expect(container.textContent).not.toContain('隐藏图纸')
+    expect(container.textContent).not.toContain('去点位图看本层')
+    expect(container.textContent).not.toContain('从点位图同步')
+    expect(container.textContent).not.toContain('立即同步')
+
+    // 2. 保留同步范围选择器与自动同步状态提示，且快照一致时 0 次写库
+    const scopeTrigger = container.querySelector('[data-slot="quote-sync-scope-trigger"]')
+    expect(scopeTrigger?.textContent).toContain('同步范围：全部')
+    expect(container.querySelector('[data-slot="quote-auto-sync-status"]')?.textContent).toContain(
+      '已自动同步',
+    )
+    expect(quoteMocks.syncQuoteFromPointMap).not.toHaveBeenCalled()
+
+    // 3. 点位图使用竖版真实 viewBox（1712×2400）、取消 max-h-80 占满画布、默认产品图节点 + 折线灯带完整保留
+    const svg = container.querySelector('svg[aria-label="点位方案图"]') as SVGSVGElement
+    expect(svg).not.toBeNull()
+    expect(svg.getAttribute('viewBox')).toBe('0 0 1712 2400')
+    expect(svg.parentElement?.className).toContain('w-full')
+    expect(svg.parentElement?.className).not.toContain('max-h-80')
+    expect(svg.querySelectorAll('[data-plan-product-node="true"]').length).toBe(3)
+    expect(svg.querySelectorAll('[data-share-light-strip="true"]').length).toBe(1)
+  })
+
+  it('进入报价页检测到点位数量变化时自动静默同步一次（非只读），换过同类型号且无变化或只读时不触发写库', async () => {
+    // 1) 点位图新增了 1 个筒灯（点位图 3 个 vs 报价 2 个）→ 自动触发一次同步
+    const driftedScene = makeTestScene({ downlightCount: 3, portrait: false })
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-564-drift',
+          title: '云境华府智能报价',
+          status: 'draft',
+          discount: 0,
+          notes: '',
+          items: [
+            {
+              key: 'k-sw',
+              id: 'r-sw',
+              product: 'prod-sw-alt', // 手动换过的同类型号 B，保留不误判
+              deviceType: 'switch-2',
+              image: '/api/media/file/sw-b.png',
+              name: '绿米双开开关 B',
+              shortName: '绿米双开 B',
+              sku: 'AQ-SW-2',
+              unit: '个',
+              price: 219,
+              quantity: 1,
+            },
+            {
+              key: 'k-dl',
+              id: 'r-dl',
+              product: 'prod-dl',
+              deviceType: 'downlight',
+              image: '/api/media/file/dl.png',
+              name: '易来深防眩筒灯',
+              shortName: '易来筒灯',
+              sku: 'DL-1',
+              unit: '个',
+              price: 129,
+              quantity: 2, // 落后于点位图的 3 个
+            },
+            {
+              key: 'k-ls',
+              id: 'r-ls',
+              product: 'prod-ls',
+              deviceType: 'light-strip',
+              image: '/api/media/file/ls.png',
+              name: 'COB 线性灯带',
+              shortName: '线性灯带',
+              sku: 'LS-1',
+              unit: '套',
+              price: 220,
+              quantity: 1,
+            },
+          ],
+          fees: [{ key: 'f-1', name: '安装调试费', amount: 1200 }],
+        }}
+        project={{ id: 'p-564', name: '云境华府', customerName: '林先生' }}
+        projectScene={driftedScene}
+        products={sceneProducts}
+        readOnly={false}
+      />,
+    )
+
+    expect(quoteMocks.syncQuoteFromPointMap).toHaveBeenCalledTimes(1)
+    expect(quoteMocks.syncQuoteFromPointMap).toHaveBeenCalledWith('q-564-drift', 'all')
+
+    // 2) 只读报价即使点位图有变动，也绝不自动同步写库
+    quoteMocks.syncQuoteFromPointMap.mockClear()
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-564-readonly',
+          title: '已锁定报价',
+          status: 'accepted',
+          discount: 0,
+          notes: '',
+          items: [
+            {
+              key: 'k-dl',
+              id: 'r-dl',
+              product: 'prod-dl',
+              deviceType: 'downlight',
+              image: '/api/media/file/dl.png',
+              name: '易来深防眩筒灯',
+              shortName: '易来筒灯',
+              sku: 'DL-1',
+              unit: '个',
+              price: 129,
+              quantity: 1,
+            },
+          ],
+          fees: [],
+        }}
+        project={{ id: 'p-564', name: '云境华府', customerName: '林先生' }}
+        projectScene={driftedScene}
+        products={sceneProducts}
+        readOnly
+        lockReason="合同已签订，内容锁定"
+      />,
+    )
+    expect(quoteMocks.syncQuoteFromPointMap).not.toHaveBeenCalled()
+  })
+
+  it('连续点击 2 次附加费用「+ 添加费用」均默认预填「安装调试费」，可改名并精准计入总价与保存', async () => {
+    quoteMocks.saveQuote.mockResolvedValueOnce({ ok: true, total: 2258 })
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-564-fees',
+          title: '附加费默认测试',
+          status: 'draft',
+          discount: 100,
+          notes: '',
+          items: [
+            {
+              key: 'line-1',
+              id: 'row-1',
+              product: 'prod-1',
+              deviceType: 'downlight',
+              image: null,
+              name: LONG_NAME,
+              shortName: SHORT_NAME,
+              sku: 'YL-T3',
+              unit: '个',
+              price: 129,
+              quantity: 2,
+            },
+          ],
+          fees: [],
+        }}
+        project={{ id: 'p-1', name: '示例项目', customerName: '林先生' }}
+        products={[product()]}
+        readOnly={false}
+      />,
+    )
+
+    const addFeeBtn = container.querySelector(
+      '[data-slot="quote-add-fee-button"]',
+    ) as HTMLButtonElement | null
+    expect(addFeeBtn).not.toBeNull()
+
+    await act(async () => {
+      addFeeBtn!.click()
+    })
+    await act(async () => {
+      addFeeBtn!.click()
+    })
+
+    const nameInputs = Array.from(
+      container.querySelectorAll('input[aria-label="费用名称"]'),
+    ) as HTMLInputElement[]
+    expect(nameInputs).toHaveLength(2)
+    expect(nameInputs.map((i) => i.value)).toEqual(['安装调试费', '安装调试费'])
+
+    // 把第 2 项改名为「布线辅材费」，分别填金额 1500 与 600 → 产品 258 + 附加 2100 - 优惠 100 = 2258
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setter?.call(nameInputs[1]!, '布线辅材费')
+      nameInputs[1]!.dispatchEvent(new Event('input', { bubbles: true }))
+      nameInputs[1]!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+    const fee1Amt = container.querySelector(
+      'input[aria-label="安装调试费 金额"]',
+    ) as HTMLInputElement
+    const fee2Amt = container.querySelector(
+      'input[aria-label="布线辅材费 金额"]',
+    ) as HTMLInputElement
+    await act(async () => {
+      fee1Amt.focus()
+      setter?.call(fee1Amt, '1500')
+      fee1Amt.dispatchEvent(new Event('input', { bubbles: true }))
+      fee1Amt.dispatchEvent(new Event('change', { bubbles: true }))
+      fee1Amt.blur()
+      fee2Amt.focus()
+      setter?.call(fee2Amt, '600')
+      fee2Amt.dispatchEvent(new Event('input', { bubbles: true }))
+      fee2Amt.dispatchEvent(new Event('change', { bubbles: true }))
+      fee2Amt.blur()
+    })
+
+    expect(container.querySelector('[data-slot="quote-summary-total"]')?.textContent).toBe(
+      '¥2,258.00',
+    )
+    expect(container.querySelector('[data-slot="quote-settlement-total"]')?.textContent).toBe(
+      '¥2,258.00',
+    )
+
+    const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('保存报价'),
+    ) as HTMLButtonElement
+    await act(async () => {
+      saveBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(quoteMocks.saveQuote).toHaveBeenCalledWith(
+      'q-564-fees',
+      expect.objectContaining({
+        discount: 100,
+        fees: [
+          { name: '安装调试费', amount: 1500 },
+          { name: '布线辅材费', amount: 600 },
+        ],
+      }),
     )
   })
 })
