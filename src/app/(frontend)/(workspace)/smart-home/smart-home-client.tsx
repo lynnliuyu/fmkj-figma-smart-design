@@ -1,10 +1,10 @@
 'use client'
 
 /**
- * 智能家居总览页的客户端交互区。
+ * 智能家居总控页的客户端交互区。
  *
- * 有可用的桌面桥时直连 Home Assistant，按连接状态显示实时视图或设置引导。
- * 无可用的桌面桥时显示桌面客户端入口。
+ * 有可用的桌面桥时直连 Home Assistant，按连接状态显示实时中控或建筑风双栏引导。
+ * 无可用的桌面桥时显示桌面客户端引导。
  *
  * 控制行为：调用 `callService`，pending 时禁用，失败就地提示，成功后重新
  * `getStates()`。不做乐观更新 —— 界面只反映主进程真正读回来的状态。
@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   callHaService,
   detectDesktopHa,
+  isHaControlDomain,
   readHaStates,
   readHaStatus,
   type DesktopHaBridge,
@@ -24,16 +25,18 @@ import {
 } from '@/lib/desktop-ha'
 import type { EntityRow } from '@/plugins/ha-mcp/overview'
 
-import { buildLiveEntityIndex, CONTROL_GROUPS } from './smart-home-helpers'
+import { buildLiveEntityIndex, CONTROL_GROUPS, type CategoryFilter } from './smart-home-helpers'
 import {
   AllDevicesPanel,
   AttentionList,
+  CategoryFilterBar,
   ConnectionBar,
   DesktopErrorView,
   DesktopRequiredView,
   DesktopUnconfiguredView,
   DeviceGroup,
   LoadingView,
+  PinnedQuickStrip,
   ReadingCard,
   SummaryStrip,
 } from './smart-home-sections'
@@ -92,7 +95,7 @@ function usePinnedEntities(baseUrl: string | null) {
   return [pinned, toggle] as const
 }
 
-/** 桌面实时视图：连接条 → 汇总 → 快捷控制 → 环境读数 → 需要处理 → 全部设备。 */
+/** 桌面实时中控视图：状态带 → 4 项 KPI → 常用速控 → 品类芯片与设备磁贴 → 环境读数 → 异常折叠条 → 全部实体表。 */
 function LiveView({
   ha,
   status,
@@ -119,8 +122,32 @@ function LiveView({
   pendingRef.current = pending
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [pinned, togglePin] = usePinnedEntities(status.baseUrl)
+  const [activeCategory, setActiveCategory] = useState<CategoryFilter>('all')
 
   const index = useMemo(() => buildLiveEntityIndex(states), [states])
+
+  // 若当前筛选的品类在刷新后变空，自动回落到「全部」
+  const effectiveCategory: CategoryFilter = useMemo(() => {
+    if (activeCategory === 'all') return 'all'
+    const count = index.grouped.get(activeCategory)?.length ?? 0
+    return count > 0 ? activeCategory : 'all'
+  }, [activeCategory, index.grouped])
+
+  const pinnedEntities = useMemo(() => {
+    if (pinned.size === 0) return []
+    return index.entities
+      .filter((entity) => isHaControlDomain(entity.domain) && pinned.has(entity.entityId))
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
+  }, [index.entities, pinned])
+
+  const visibleGroups = useMemo(
+    () =>
+      CONTROL_GROUPS.filter((group) => {
+        if (effectiveCategory !== 'all' && group.domain !== effectiveCategory) return false
+        return (index.grouped.get(group.domain)?.length ?? 0) > 0
+      }),
+    [effectiveCategory, index.grouped],
+  )
 
   const runAction = useCallback(
     async (entity: EntityRow, service: HaControlService, data?: Record<string, unknown>) => {
@@ -168,8 +195,13 @@ function LiveView({
     [ha, onStates, readStates],
   )
 
+  const handleJumpToAttention = useCallback(() => {
+    const target = document.getElementById('ha-attention-section')
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [])
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 pb-8">
       <ConnectionBar
         status={status}
         updatedAt={updatedAt}
@@ -177,51 +209,89 @@ function LiveView({
         warning={refreshWarning}
         onRefresh={onRefresh}
       />
+
       <SummaryStrip
         controlCount={index.controlCount}
         onCount={index.onCount}
         offlineCount={index.offlineEntities.length}
         sensorCount={index.readings.length}
+        onlineCount={index.onlineCount}
+        totalCount={index.entities.length}
+        onlineRate={index.onlineRate}
+        climateSummary={index.climateSummary}
+        onJumpToAttention={index.offlineEntities.length > 0 ? handleJumpToAttention : undefined}
+      />
+
+      <PinnedQuickStrip
+        entities={pinnedEntities}
+        attributesById={index.attributesById}
+        pending={pending}
+        onTogglePin={togglePin}
+        onAction={(entity, service, data) => void runAction(entity, service, data)}
       />
 
       <section className="flex flex-col gap-4">
-        <h2 className="text-base font-semibold text-foreground">快捷控制</h2>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="text-base font-semibold tracking-tight text-foreground">空间设备控制</h2>
+          <CategoryFilterBar
+            activeCategory={effectiveCategory}
+            onSelectCategory={setActiveCategory}
+            controlCount={index.controlCount}
+            onCount={index.onCount}
+            grouped={index.grouped}
+            domainOnCounts={index.domainOnCounts}
+          />
+        </div>
+
         {index.controlCount === 0 ? (
-          <p className="text-sm text-muted-foreground">还没有读到灯光、开关、窗帘或空调设备。</p>
+          <div className="rounded-2xl bg-card px-5 py-8 text-center text-sm text-muted-foreground ring-1 ring-border">
+            还没有读到灯光、开关、窗帘或空调设备。
+          </div>
         ) : (
-          CONTROL_GROUPS.map((group) => {
-            const groupEntities = index.grouped.get(group.domain) ?? []
-            if (groupEntities.length === 0) return null
-            return (
-              <DeviceGroup
-                key={group.domain}
-                domain={group.domain}
-                label={group.label}
-                entities={groupEntities}
-                attributesById={index.attributesById}
-                pinned={pinned}
-                pending={pending}
-                errors={errors}
-                onTogglePin={togglePin}
-                onAction={(entity, service, data) => void runAction(entity, service, data)}
-              />
-            )
-          })
+          <div className="flex flex-col gap-6">
+            {visibleGroups.map((group) => {
+              const groupEntities = index.grouped.get(group.domain) ?? []
+              return (
+                <DeviceGroup
+                  key={group.domain}
+                  domain={group.domain}
+                  label={group.label}
+                  entities={groupEntities}
+                  attributesById={index.attributesById}
+                  pinned={pinned}
+                  pending={pending}
+                  errors={errors}
+                  onTogglePin={togglePin}
+                  onAction={(entity, service, data) => void runAction(entity, service, data)}
+                />
+              )
+            })}
+          </div>
         )}
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-base font-semibold text-foreground">环境读数</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-semibold tracking-tight text-foreground">环境读数</h2>
+          {index.readings.length > 0 ? (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              共 {index.readings.length} 项传感读数
+            </span>
+          ) : null}
+        </div>
         {index.readings.length === 0 ? (
-          <p className="text-sm text-muted-foreground">没有读到温度或湿度传感器。</p>
+          <div className="rounded-2xl bg-card px-5 py-6 text-sm text-muted-foreground ring-1 ring-border">
+            没有读到温度或湿度传感器。
+          </div>
         ) : (
           <>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {index.readings.slice(0, 8).map((reading) => (
                 <ReadingCard
                   key={reading.entity.entityId}
                   entity={reading.entity}
                   unit={reading.unit}
+                  kind={reading.kind}
                 />
               ))}
             </div>
