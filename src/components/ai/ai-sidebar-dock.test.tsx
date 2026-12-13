@@ -83,6 +83,30 @@ describe('AiSidebarDock 浮层模式', () => {
     })
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it('悬浮气泡卡片模式（floating=true）标记 data-floating 并接入横杠刻度滚动区', async () => {
+    const onClose = vi.fn()
+    await mount(<AiSidebarDock {...baseProps} floating pageContext="/quotes" onClose={onClose} />)
+
+    const rootEl = container.querySelector('[data-slot="ai-sidebar-dock"]')
+    expect(rootEl?.getAttribute('data-floating')).toBe('true')
+
+    const viewport = container.querySelector<HTMLElement>(
+      '[data-slot="ai-messages-scroller"] [data-slot="tick-scroll-viewport"]',
+    )!
+    expect(viewport).toBeTruthy()
+    expect(viewport.className).toContain('tick-scroll-native-hidden')
+
+    Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1200 })
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 420 })
+    await act(async () => {
+      viewport.dispatchEvent(new Event('scroll'))
+    })
+
+    const bar = container.querySelector('[data-slot="tick-scrollbar"]')
+    expect(bar).not.toBeNull()
+    expect(bar?.querySelectorAll('[data-slot="tick-scrollbar-mark"]').length).toBe(18)
+  })
 })
 
 it('对话工具栏不提供模型选择，使用模板发送也固定 Auto', async () => {

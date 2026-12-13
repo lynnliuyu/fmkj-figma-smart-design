@@ -155,38 +155,55 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     })
   }
 
-  it('默认收起右侧 AI 副驾，且不渲染右下角悬浮气泡与「客户端可用」绿标签', async () => {
+  it('默认在右下角渲染 AI 副驾悬浮气泡并精简顶栏重复入口，未展开时不渲染对话卡片（#565）', async () => {
     await renderShell()
-    expect(container.querySelector('[data-slot="ai-floating-bubble"]')).toBeNull()
+    const bubble = container.querySelector<HTMLButtonElement>('[data-slot="ai-floating-bubble"]')!
+    expect(bubble).not.toBeNull()
+    expect(bubble.getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelector('[data-slot="ai-dock-toggle"]')).toBeNull()
+    expect(container.querySelector('[data-slot="ai-split-resizer"]')).toBeNull()
     expect(container.querySelector('[data-slot="ai-dock-panel"]')).toBeNull()
     expect(container.textContent).not.toContain('客户端可用')
     expect(container.querySelector('[data-testid="active-panel"]')?.textContent).toBe('none')
+    expect(container.querySelector('[data-slot="workspace-body"]')?.className).toContain(
+      'tick-scroll-native-hidden',
+    )
   })
 
-  it('通过 Cmd+I 或顶栏按钮打开停靠式 AI 面板，并与右侧详情面板互斥', async () => {
+  it('通过点击悬浮气泡或 Cmd+I 弹出悬浮对话卡片，支持 Escape 收起并与右侧详情面板互斥（#565）', async () => {
     await renderShell()
 
-    const aiButton = container.querySelector<HTMLButtonElement>('[data-slot="ai-dock-toggle"]')!
-    expect(aiButton.getAttribute('aria-expanded')).toBe('false')
+    const bubble = container.querySelector<HTMLButtonElement>('[data-slot="ai-floating-bubble"]')!
+    expect(bubble.getAttribute('aria-expanded')).toBe('false')
 
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', metaKey: true, bubbles: true }))
     })
-    expect(aiButton.getAttribute('aria-expanded')).toBe('true')
-    expect(container.querySelector('[data-slot="ai-dock-panel"]')).not.toBeNull()
+    expect(bubble.getAttribute('aria-expanded')).toBe('true')
+    const panel = container.querySelector<HTMLElement>('[data-slot="ai-dock-panel"]')!
+    expect(panel).not.toBeNull()
+    expect(panel.getAttribute('data-presentation')).toBe('floating-bubble')
+    expect(panel.hasAttribute('hidden')).toBe(false)
     expect(container.querySelector('[data-testid="active-panel"]')?.textContent).toBe('ai')
 
-    // 打开右侧详情面板，AI 面板必须互斥收起
+    // Escape 优雅收回气泡
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(bubble.getAttribute('aria-expanded')).toBe('false')
+    expect(panel.hasAttribute('hidden')).toBe(true)
+
+    // 点击气泡再次展开，再打开右侧详情面板，AI 悬浮卡片必须互斥收起
+    await act(async () => bubble.click())
+    expect(bubble.getAttribute('aria-expanded')).toBe('true')
     const detailBtn = container.querySelector<HTMLButtonElement>('[data-testid="open-detail"]')!
     await act(async () => detailBtn.click())
     expect(container.querySelector('[data-testid="active-panel"]')?.textContent).toBe('detail')
-    expect(aiButton.getAttribute('aria-expanded')).toBe('false')
-    expect(container.querySelector('[data-slot="ai-dock-panel"]')?.hasAttribute('hidden')).toBe(
-      true,
-    )
+    expect(bubble.getAttribute('aria-expanded')).toBe('false')
+    expect(panel.hasAttribute('hidden')).toBe(true)
   })
 
-  it('非模态详情抽屉开启时按 Cmd+I 仍切换到 AI 副驾，阻塞型 aria-modal 弹窗开启时则跳过', async () => {
+  it('非模态详情抽屉开启时保留气泡且 Cmd+I 可切换 AI；阻塞型 aria-modal 弹窗开启时自动隐藏避让气泡并跳过 Cmd+I', async () => {
     await renderShell()
 
     const detailBtn = container.querySelector<HTMLButtonElement>('[data-testid="open-detail"]')!
@@ -200,10 +217,12 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
 
     try {
       await act(async () => {
+        await Promise.resolve()
         window.dispatchEvent(
           new KeyboardEvent('keydown', { key: 'i', metaKey: true, bubbles: true }),
         )
       })
+      expect(container.querySelector('[data-slot="ai-floating-bubble"]')).not.toBeNull()
       expect(container.querySelector('[data-testid="active-panel"]')?.textContent).toBe('ai')
 
       const blockingModal = document.createElement('dialog')
@@ -211,6 +230,16 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
       blockingModal.setAttribute('aria-modal', 'true')
       document.body.append(blockingModal)
       try {
+        await act(async () => {
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        // 阻塞弹窗打开时自动隐藏右下角悬浮气泡并隐藏浮窗
+        expect(container.querySelector('[data-slot="ai-floating-bubble"]')).toBeNull()
+        expect(container.querySelector('[data-slot="ai-dock-panel"]')?.hasAttribute('hidden')).toBe(
+          true,
+        )
+
         await act(async () => {
           window.dispatchEvent(
             new KeyboardEvent('keydown', { key: 'i', metaKey: true, bubbles: true }),
@@ -220,6 +249,11 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
       } finally {
         blockingModal.remove()
       }
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(container.querySelector('[data-slot="ai-floating-bubble"]')).not.toBeNull()
     } finally {
       nonModalDrawer.remove()
     }
@@ -273,94 +307,16 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     ).toBe('true')
   })
 
-  it('展开 AI 副驾时提供可拖拽分屏分隔条并持久化宽度；进入 immersiveFullscreen 时隐藏侧栏与顶栏', async () => {
+  it('进入 immersiveFullscreen 时隐藏侧栏、顶栏与 AI 悬浮气泡；主内容区溢出时显示横杠刻度滚动条（#565）', async () => {
     await renderShell()
 
-    const aiButton = container.querySelector<HTMLButtonElement>('[data-slot="ai-dock-toggle"]')!
-    await act(async () => aiButton.click())
-
-    const resizer = container.querySelector<HTMLDivElement>('[data-slot="ai-split-resizer"]')!
-    expect(resizer).toBeTruthy()
-    expect(resizer.getAttribute('aria-valuemin')).toBe('320')
-    expect(resizer.getAttribute('aria-valuemax')).toBe('560')
-
+    const body = container.querySelector<HTMLElement>('[data-slot="workspace-body"]')!
+    Object.defineProperty(body, 'scrollHeight', { configurable: true, value: 1600 })
+    Object.defineProperty(body, 'clientHeight', { configurable: true, value: 600 })
     await act(async () => {
-      resizer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+      body.dispatchEvent(new Event('scroll'))
     })
-    expect(localStorage.getItem('fmkj:ai-pane-width')).toBe('420')
-
-    // 指针拖拽期间设置 data-split-dragging 屏蔽 iframe 吞鼠，松手或取消后必定还原
-    await act(async () => {
-      resizer.dispatchEvent(
-        new PointerEvent('pointerdown', { button: 0, clientX: 800, bubbles: true }),
-      )
-    })
-    expect(document.documentElement.dataset.splitDragging).toBe('true')
-    expect(resizer.dataset.dragging).toBe('true')
-    await act(async () => {
-      window.dispatchEvent(new PointerEvent('pointercancel'))
-    })
-    expect(document.documentElement.dataset.splitDragging).toBeUndefined()
-    expect(resizer.dataset.dragging).toBe('false')
-
-    // Escape 取消拖拽时同步还原 --ai-pane-width 与 aria-valuenow 到拖拽前宽度（420）
-    const split = container.querySelector<HTMLDivElement>('[data-slot="workspace-split"]')!
-    const panel = container.querySelector<HTMLElement>('[data-slot="ai-dock-panel"]')!
-    vi.spyOn(split, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 0,
-      top: 0,
-      left: 0,
-      right: 1200,
-      bottom: 800,
-      width: 1200,
-      height: 800,
-      toJSON: () => ({}),
-    })
-    const origRaf = window.requestAnimationFrame
-    window.requestAnimationFrame = (cb) => {
-      cb(16)
-      return 1
-    }
-    try {
-      await act(async () => {
-        resizer.dispatchEvent(
-          new PointerEvent('pointerdown', { button: 0, clientX: 780, bubbles: true }),
-        )
-        window.dispatchEvent(new PointerEvent('pointermove', { clientX: 700 }))
-      })
-      expect(resizer.getAttribute('aria-valuenow')).toBe('500')
-      expect(panel.style.getPropertyValue('--ai-pane-width')).toBe('500px')
-
-      await act(async () => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-      })
-      expect(document.documentElement.dataset.splitDragging).toBeUndefined()
-      expect(resizer.dataset.dragging).toBe('false')
-      expect(resizer.getAttribute('aria-valuenow')).toBe('420')
-      expect(panel.style.getPropertyValue('--ai-pane-width')).toBe('420px')
-      expect(localStorage.getItem('fmkj:ai-pane-width')).toBe('420')
-    } finally {
-      window.requestAnimationFrame = origRaf
-    }
-
-    // 组件拖拽中卸载时，同步清理 data-split-dragging 并移除 resizer 的 data-dragging 属性
-    await act(async () => {
-      resizer.dispatchEvent(
-        new PointerEvent('pointerdown', { button: 0, clientX: 780, bubbles: true }),
-      )
-    })
-    expect(document.documentElement.dataset.splitDragging).toBe('true')
-    expect(resizer.dataset.dragging).toBe('true')
-    await act(async () => {
-      root.unmount()
-    })
-    expect(document.documentElement.dataset.splitDragging).toBeUndefined()
-    expect(resizer.hasAttribute('data-dragging')).toBe(false)
-
-    // 重新挂载以继续校验 immersiveFullscreen
-    root = createRoot(container)
-    await renderShell()
+    expect(container.querySelector('[data-slot="tick-scrollbar"]')).not.toBeNull()
 
     const immersiveBtn = container.querySelector<HTMLButtonElement>(
       '[data-testid="enter-immersive"]',
@@ -371,6 +327,8 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     ).toBe('true')
     expect(container.querySelector('[data-slot="openui-sidebar"]')).toBeNull()
     expect(container.querySelector('[data-slot="workspace-topbar"]')).toBeNull()
+    expect(container.querySelector('[data-slot="ai-floating-bubble"]')).toBeNull()
+    expect(container.querySelector('[data-slot="tick-scrollbar"]')).toBeNull()
   })
 
   it('项目页桌面融合顶栏仅展示 3 个核心板块（点位/报价/项目信息）并正确高亮 /point-map，左侧主菜单原样保留', async () => {
@@ -466,7 +424,7 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     }
   })
 
-  it('1100px 视口打开 AI 分栏自动折叠左侧栏防止正文压扁，关闭 AI 后恢复；1440px 保持展开（#528）', async () => {
+  it('紧凑桌面视口（1100px）展开悬浮 AI 气泡卡片不挤压主画布也不强制折叠左侧栏（#565）', async () => {
     const origWidth = window.innerWidth
     try {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1100 })
@@ -475,18 +433,13 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
       const shell = () => container.querySelector('[data-slot="openui-shell"]')
       expect(shell()?.getAttribute('data-sidebar-collapsed')).toBe('false')
 
-      const aiButton = container.querySelector<HTMLButtonElement>('[data-slot="ai-dock-toggle"]')!
-      await act(async () => aiButton.click())
-      expect(shell()?.getAttribute('data-sidebar-collapsed')).toBe('true')
-
-      // 关闭 AI 副驾后恢复自动折叠前的展开状态
-      await act(async () => aiButton.click())
+      const bubble = container.querySelector<HTMLButtonElement>('[data-slot="ai-floating-bubble"]')!
+      await act(async () => bubble.click())
       expect(shell()?.getAttribute('data-sidebar-collapsed')).toBe('false')
-
-      // 1440px 宽屏打开 AI 时不强制折叠侧栏
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
-      await act(async () => aiButton.click())
-      expect(shell()?.getAttribute('data-sidebar-collapsed')).toBe('false')
+      expect(container.querySelector('[data-slot="ai-dock-panel"]')?.hasAttribute('hidden')).toBe(
+        false,
+      )
+      expect(container.querySelector('[data-slot="ai-split-resizer"]')).toBeNull()
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth })
     }
