@@ -72,6 +72,7 @@ const glbCache = new Map<string, Promise<THREE.Group>>();
 const loadedGlbUrlSet = new Set<string>();
 const failedGlbUrlSet = new Set<string>();
 const luxuryDarkSlotCache = new Map<string, THREE.MeshStandardMaterial>();
+const wardrobeFinishes = new Map<string, THREE.MeshStandardMaterial>();
 
 function createConfiguredGlbLoader(): GLTFLoader {
   const loader = new GLTFLoader();
@@ -375,6 +376,29 @@ export function applyGlbMaterialMode(
   let preservedPbrMeshCount = 0;
   let slotAssignedMeshCount = 0;
   const ownedMaterials: THREE.Material[] = [];
+
+  if (mode === 'preserve' && (assetId === 'wardrobe' || assetId === 'wardrobe_l_corner')) {
+    const mirrored = assetId === 'wardrobe_l_corner' && itemParams?.wingSide === 'left';
+    if (mirrored) clone.scale.x *= -1;
+    clone.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const source = child.material;
+      if (source instanceof THREE.MeshStandardMaterial && source.name) {
+        let finish = wardrobeFinishes.get(source.name);
+        if (!finish) {
+          finish = source.clone();
+          finish.userData.glbPreservedMultiMaterial = true;
+          wardrobeFinishes.set(source.name, finish);
+        }
+        child.material = finish;
+      }
+      if (mirrored) child.userData.keepUnmerged = true;
+      child.castShadow = castShadow && !source.transparent;
+      child.receiveShadow = !source.transparent;
+      preservedPbrMeshCount += 1;
+    });
+    return { preservedPbrMeshCount, slotAssignedMeshCount, mode, ownedMaterials };
+  }
 
   if (mode === 'preserve') {
     const bodyColorParam =
@@ -929,6 +953,8 @@ export function resetGlbAdapterForTest(): void {
     mat.dispose();
   }
   luxuryDarkSlotCache.clear();
+  for (const finish of wardrobeFinishes.values()) finish.dispose();
+  wardrobeFinishes.clear();
 }
 
 /** 最后 3 件核心智能家电精模（Issue #411，达成全屋 20/20 全精模） */
@@ -949,7 +975,8 @@ const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.from
   glbSpec('double_vanity', 'ceramic', true, true),
   glbSpec('mirror_cabinet', 'ceramic', false, false),
   glbSpec('wall_boiler', 'ceramic', true, false),
-  ...(['dining_table', 'coffee_table_rect', 'tv_console', 'sideboard', 'entry_cabinet', 'wardrobe', 'wardrobe_l_corner', 'bookshelf', 'kitchen_island', 'outdoor_dining_table'] as const).map((id) => glbSpec(id, 'warm_wood', false, true)),
+  ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
+  ...(['dining_table', 'coffee_table_rect', 'tv_console', 'sideboard', 'entry_cabinet', 'bookshelf', 'kitchen_island', 'outdoor_dining_table'] as const).map((id) => glbSpec(id, 'warm_wood', false, true)),
   ...(['dining_table_round', 'tea_table', 'dressing_table', 'outdoor_armchair', 'outdoor_table_round', 'patio_lounge_chair'] as const).map((id) => glbSpec(id, 'warm_wood', true, true)),
   glbSpec('bar_stool', 'brushed_metal', true, true),
   glbSpec('floor_lamp', 'brushed_metal', true, true),

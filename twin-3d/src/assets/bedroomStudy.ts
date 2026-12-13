@@ -37,9 +37,9 @@ export const BEDROOM_STUDY_ASSETS: AssetDefinition[] = [
   defineAsset('wardrobe', '参数化通顶衣柜', 'Parametric Wardrobe', 'bedroom',
     [[2000, 600, 2400], [800, 450, 1800], [4500, 800, 3000]],
     ['衣柜', '通顶衣柜', '定制衣柜', '衣橱', 'wardrobe', 'closet', 'cabinet'],
-    '建筑化通顶定制衣柜，门板数量随宽度按 500mm 模数自动细分，含内退踢脚线与竖向隐形拉手',
+    '羊绒米灰通顶门板，配香槟金嵌入拉手、烟熏玻璃展示格与内退踢脚',
     (ctx) => buildCabinetFallback(ctx, {
-      bodyRole: 'cabinetWardrobe', front: 'wardrobe', kickH: 90, showcaseOnlyLeds: true,
+      front: 'wardrobe', kickH: 80, showcaseOnlyLeds: true,
       leds: [
         { zone: 'cabinet_under', facing: 'down', yFrac: 0.94, zFrac: 0.45 },
         { zone: 'cabinet_under', facing: 'down', yFrac: 0.52, zFrac: 0.45 },
@@ -50,9 +50,9 @@ export const BEDROOM_STUDY_ASSETS: AssetDefinition[] = [
   defineAsset('wardrobe_l_corner', 'L型转角衣柜', 'L-Corner Wardrobe', 'bedroom',
     [[1400, 1400, 2400], [1000, 1000, 1800], [2800, 2800, 3000]],
     ['转角衣柜', 'L型衣柜', '衣帽间', 'corner wardrobe', 'l-shape closet'],
-    'L型转角嵌入式衣柜，支持通过 params.wingSide 指定左侧或右侧延伸翼',
+    '烟熏玻璃展示格与双翼通顶门板，支持通过 params.wingSide 指定左侧或右侧延伸翼',
     (ctx) => buildCabinetFallback(ctx, {
-      bodyRole: 'cabinetWardrobe', front: 'wardrobe', kickH: 90, lCorner: true, showcaseOnlyLeds: true,
+      front: 'wardrobe', kickH: 80, lCorner: true, showcaseOnlyLeds: true,
       leds: [
         { zone: 'cabinet_under', facing: 'down', yFrac: 0.94, zFrac: 0.25 },
         { zone: 'cabinet_under', facing: 'down', yFrac: 0.52, zFrac: 0.25 },
