@@ -10,6 +10,7 @@ import { type Twin3dShell } from '@/lib/twin3d-payload'
 import {
   buildTwin3dVisionPrompt,
   inspectProjectFloorplan,
+  listProjectTwin3dFloors,
   mapEeveeAreaTypeToTwinRoomType,
   parseAndAlignTwin3dVisionResult,
   Twin3dGenerateError,
@@ -29,6 +30,7 @@ import {
 export {
   buildTwin3dVisionPrompt,
   inspectProjectFloorplan,
+  listProjectTwin3dFloors,
   mapEeveeAreaTypeToTwinRoomType,
   parseAndAlignTwin3dVisionResult,
   Twin3dGenerateError,

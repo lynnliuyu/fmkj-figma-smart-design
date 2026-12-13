@@ -12,7 +12,7 @@ import {
   type ShareLinkState,
 } from '@/lib/project-access'
 import { checkShareUnlocked } from '@/lib/share-unlock'
-import { isValidTwin3dShell } from '@/lib/twin3d-payload'
+import { listTwin3dShells } from '@/lib/twin3d-payload'
 import type { Project } from '@/payload-types'
 
 const MEDIA_FILE_PREFIX = '/api/media/file/'
@@ -285,9 +285,13 @@ export function collectProjectBackdropAllowlist(project: {
     return null
   }
 
-  if (isValidTwin3dShell(project.twin3d) && project.twin3d.backdrop2d?.imageUrl) {
-    const ref = registerUrl(project.twin3d.backdrop2d.imageUrl)
-    if (ref && !primary) primary = ref
+  for (const { sheetId, shell } of listTwin3dShells(project.twin3d)) {
+    if (!shell.backdrop2d?.imageUrl) continue
+    const ref = registerUrl(shell.backdrop2d.imageUrl)
+    if (ref) {
+      if (sheetId) bySheetId.set(sheetId, ref)
+      if (!primary) primary = ref
+    }
   }
 
   const scene = normalizeScene(project.pointMap as Partial<StoredScene> | null | undefined)

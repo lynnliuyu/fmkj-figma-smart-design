@@ -215,6 +215,42 @@ export type Twin3dShell = {
   entityBindings?: Record<string, string>
 }
 
+/**
+ * 多楼层 3D 壳体容器（Issue #529 · D4）：
+ * 复用 `Projects.twin3d` 现有 JSON 列，按 `sheetId` 分别存储各楼层壳体，
+ * 100% 兼容历史单层 `Twin3dShell` JSON（零删表、零 PG 迁移）。
+ */
+export type Twin3dMultiFloorStore = {
+  version: 2
+  defaultSheetId: string | null
+  sheets: Record<string, Twin3dShell>
+}
+
+export type Twin3dStoredValue = Twin3dShell | Twin3dMultiFloorStore
+
+/** 3D 工作台楼层切换器元数据（按 2D 点位图真实图纸顺序排列） */
+export type Twin3dFloorSummary = {
+  sheetId: string
+  name: string
+  floorTag: string
+  hasShell: boolean
+  isDefault: boolean
+  isStandardized: boolean
+  imageUrl: string | null
+  areaCount: number
+  pointCount: number
+  areaNames: string[]
+}
+
+/** 业主分享页公开楼层切换器元数据（仅含已生成 3D 楼层的最小公开字段） */
+export type ShareTwin3dFloorSummary = {
+  sheetId: string
+  name: string
+  floorTag: string
+  areaCount: number
+  pointCount: number
+}
+
 export type EeveeSheetPayload = {
   id: string
   name: string

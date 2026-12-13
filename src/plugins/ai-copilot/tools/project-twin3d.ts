@@ -5,7 +5,7 @@ import {
 import { getPayloadClient } from '@/lib/payload'
 import { generateProjectAutomationScripts } from '@/lib/project-automation-scripts'
 import { generateProjectTwin3d } from '@/lib/twin3d-generate'
-import { isValidTwin3dShell } from '@/lib/twin3d-payload'
+import { hasAnyTwin3dShell } from '@/lib/twin3d-payload'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
 
 import { refreshContextProject, type AiToolHandler } from './context'
@@ -75,13 +75,15 @@ export const projectTwin3dToolHandlers = {
     }
   },
   async generate_twin_3d(args, ctx) {
-    if (!validArgs(args)) return invalidArgs
+    if (!validArgs(args, true)) return invalidArgs
     const projectId = ctx.projectId
     if (!projectId) return noProject
+    const sheetId = typeof args.sheetId === 'string' ? args.sheetId.trim() : undefined
     ctx.notify?.('正在生成项目 3D 空间…')
     const { body } = await generateProjectTwin3d({
       projectId,
       user: ctx.user,
+      sheetId,
       mediaAuthorization: ctx.mcpMediaAuthorization,
     })
     if (!body.ok) return { result: body, summary: body.error }
@@ -89,19 +91,21 @@ export const projectTwin3dToolHandlers = {
     return {
       result: {
         ok: true,
+        sheetId: body.sheetId,
         charged: body.charged,
         balanceAfter: body.balanceAfter,
         roomCount: body.shell.rooms?.length ?? 0,
       },
       summary: '项目 3D 空间已生成',
-      href: `/projects/${encodeURIComponent(projectId)}/twin-3d`,
+      href: `/projects/${encodeURIComponent(projectId)}/twin-3d${body.sheetId ? `?sheetId=${encodeURIComponent(body.sheetId)}` : ''}`,
       hrefLabel: '打开 3D 空间',
     }
   },
   async generate_project_automation_scripts(args, ctx) {
-    if (!validArgs(args)) return invalidArgs
+    if (!validArgs(args, true)) return invalidArgs
     const projectId = ctx.projectId
     if (!projectId) return noProject
+    const sheetId = typeof args.sheetId === 'string' ? args.sheetId.trim() : undefined
     const payload = await getPayloadClient()
     const project = await findUserProject(payload, projectId, ctx.user, {
       name: true,
@@ -111,11 +115,12 @@ export const projectTwin3dToolHandlers = {
       twin3d: true,
     })
     if (!project) return toolError('项目不存在或无权查看', '项目不可用')
-    if (!isValidTwin3dShell(project.twin3d))
+    if (!hasAnyTwin3dShell(project.twin3d))
       return toolError('请先生成当前项目的 3D 空间', '项目尚未配置 3D')
     const twin = await assembleProjectTwinPayload({
       project: { ...project, id: projectId },
       redactForShare: true,
+      sheetId,
     })
     const scripts = twin ? generateProjectAutomationScripts(twin) : []
     return {
