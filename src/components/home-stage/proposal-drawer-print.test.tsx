@@ -22,7 +22,7 @@ function Drawer() {
   )
 }
 
-it('updates the quote and delivery print links from the live selection', async () => {
+it('shows only the active document and keeps its print link in sync', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const container = document.createElement('div')
   const root = createRoot(container)
@@ -31,27 +31,34 @@ it('updates the quote and delivery print links from the live selection', async (
     expect(element, selector).not.toBeNull()
     await act(async () => element!.click())
   }
-  const expectLinks = (eco: string, mode: string, tab: string) => {
-    const quote = `/demo/print/quote?eco=${eco}&mode=${mode}`
-    const proposal = `/demo/print/proposal?eco=${eco}`
-    for (const href of [quote, proposal]) {
-      const selector = `a[href="${href}"][target="_blank"][rel="noopener noreferrer"]`
-      expect(container.querySelectorAll(selector)).toHaveLength(1)
-      expect(container.querySelector(`[data-slot="proposal-tab-${tab}"]`)).not.toBeNull()
-    }
+  const expectDocument = (tab: string, href: string) => {
+    expect(container.querySelectorAll('a')).toHaveLength(1)
+    expect(
+      container.querySelector(`a[href="${href}"][target="_blank"][rel="noopener noreferrer"]`),
+    ).not.toBeNull()
+    expect(container.querySelector(`[data-slot="proposal-tab-${tab}"]`)).not.toBeNull()
+    expect(container.textContent).not.toMatch(/施工交底|质保|三阶段付款|可联动既有家电/)
   }
   try {
     await act(async () => root.render(<Drawer />))
-    expectLinks('mijia', 'owner', 'quote')
-    expect(container.textContent).toContain('FMKJ-Q-DEMO-MJ')
-    expect(container.textContent).toContain('人民币大写 贰万玖仟伍佰叁拾伍元整')
+    expect(container.querySelector('h2')?.textContent).toBe('报价与方案')
+    expect(
+      Array.from(container.querySelectorAll('[role="tab"]'), (tab) => tab.textContent),
+    ).toEqual(['报价', '方案'])
+    expectDocument('quote', '/demo/print/quote?eco=mijia&mode=owner')
+    expect(container.textContent).toContain('¥29,535')
+    await click('[data-proposal-tab="automation"]')
+    expectDocument('automation', '/demo/print/proposal?eco=mijia')
+    expect(container.textContent).not.toContain('¥')
+    expect(container.querySelectorAll('[data-preview-script]')).toHaveLength(6)
+    await click('[data-proposal-tab="quote"]')
     await click('[data-ecosystem-btn="aqara_flagship"]')
+    expectDocument('quote', '/demo/print/quote?eco=aqara&mode=owner')
     await click('[data-quote-mode-btn="integrator"]')
-    expectLinks('aqara', 'integrator', 'quote')
-    expect(container.textContent).toContain('FMKJ-Q-DEMO-AQ')
+    expectDocument('quote', '/demo/print/quote?eco=aqara&mode=integrator')
     expect(container.textContent).not.toMatch(/人民币大写|¥/)
-    await click('[data-proposal-tab="delivery"]')
-    expectLinks('aqara', 'integrator', 'delivery')
+    await click('[data-proposal-tab="automation"]')
+    expectDocument('automation', '/demo/print/proposal?eco=aqara')
   } finally {
     await act(async () => root.unmount())
     vi.unstubAllGlobals()
