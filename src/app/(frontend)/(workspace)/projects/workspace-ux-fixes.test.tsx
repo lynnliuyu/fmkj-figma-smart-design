@@ -64,10 +64,6 @@ vi.mock('@/components/workspace-dialogs', () => ({
   MembershipDialog: () => null,
 }))
 
-vi.mock('@/components/desktop-client-menu', () => ({
-  DesktopClientMenu: () => null,
-}))
-
 vi.mock('@/lib/payload', () => ({
   getPayloadClient: async () => payloadMocks,
 }))
