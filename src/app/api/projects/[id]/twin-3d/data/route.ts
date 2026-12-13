@@ -140,7 +140,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   }
 
   try {
-    const { nextStored } = await persistProjectTwin3dFloor({
+    const { nextStored, resolvedSheetId } = await persistProjectTwin3dFloor({
       payload,
       projectId: id,
       user,
@@ -150,7 +150,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     return jsonNoStore({
       ok: true,
       hasShell: Boolean(nextStored),
-      ...(sheetId ? { sheetId } : {}),
+      ...(resolvedSheetId ? { sheetId: resolvedSheetId } : {}),
       shell: nextShell,
     })
   } catch (error) {

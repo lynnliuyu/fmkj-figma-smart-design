@@ -3,9 +3,11 @@ import type { Payload } from 'payload'
 import { relId } from '@/lib/access'
 import { getCatalog } from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
+import { normalizeScene, sceneSheets, type StoredScene } from '@/lib/point-scene'
 import { withProjectLock } from '@/lib/project-lock'
 import {
   buildEeveeProjectTwinPayload,
+  resolveTwin3dShellForSheet,
   upsertTwin3dFloorShell,
   type EeveeProjectTwinPayload,
   type Twin3dProjectSource,
@@ -18,8 +20,8 @@ import type { User } from '@/payload-types'
 
 /**
  * 在同一 PostgreSQL 行锁事务（`SELECT id FROM projects WHERE id = $1 FOR UPDATE`）内
- * 重读最新 `projects.twin3d` 与 `pointMap`、合并目标楼层并原子写回，彻底杜绝同一项目
- * 并发保存或并发生成/保存不同楼层时的「读-改-写」丢层竞态。
+ * 重读最新 `projects.twin3d` 与 `pointMap`、解析目标楼层（省略 `sheetId` 时取默认/首个有效图纸）
+ * 并原子写回，彻底杜绝同一项目并发丢层竞态及省略 `sheetId` 清空默认楼层时误删整栋的问题。
  */
 export async function persistProjectTwin3dFloor(opts: {
   payload: Payload
@@ -27,7 +29,11 @@ export async function persistProjectTwin3dFloor(opts: {
   user: User
   sheetId?: string | null
   shell: Twin3dShell | null
-}): Promise<{ nextStored: Twin3dStoredValue | null; latestPointMap: unknown }> {
+}): Promise<{
+  nextStored: Twin3dStoredValue | null
+  latestPointMap: unknown
+  resolvedSheetId: string | null
+}> {
   return withProjectLock(opts.payload, opts.projectId, async (req) => {
     const latest = await opts.payload.findByID({
       collection: 'projects',
@@ -41,10 +47,23 @@ export async function persistProjectTwin3dFloor(opts: {
     const latestPointMap = (latest as { pointMap?: unknown }).pointMap
     const latestTwin3d = (latest as { twin3d?: unknown }).twin3d
     const legacySheetId = inspectProjectFloorplan(latestPointMap).sheet?.id ?? null
+    const availableSheetIds = sceneSheets(
+      normalizeScene(latestPointMap as Partial<StoredScene> | null | undefined).elements,
+    ).map((s) => s.id)
+    const explicitSheetId = typeof opts.sheetId === 'string' ? opts.sheetId.trim() : ''
+    const resolvedSheetId =
+      explicitSheetId ||
+      resolveTwin3dShellForSheet(latestTwin3d, {
+        availableSheetIds,
+        primarySheetId: legacySheetId,
+      }).sheetId ||
+      legacySheetId
+
     const nextStored = upsertTwin3dFloorShell(latestTwin3d, {
-      sheetId: opts.sheetId,
+      sheetId: explicitSheetId || null,
       shell: opts.shell,
       legacySheetId,
+      availableSheetIds,
     })
 
     await opts.payload.update({
@@ -57,7 +76,7 @@ export async function persistProjectTwin3dFloor(opts: {
       depth: 0,
     })
 
-    return { nextStored, latestPointMap }
+    return { nextStored, latestPointMap, resolvedSheetId }
   })
 }
 

@@ -524,29 +524,45 @@ export function upsertTwin3dFloorShell(
     sheetId?: string | null
     shell: Twin3dShell | null
     legacySheetId?: string | null
+    availableSheetIds?: readonly string[]
     setAsDefault?: boolean
   },
 ): Twin3dStoredValue | null {
   const targetId = typeof opts.sheetId === 'string' ? opts.sheetId.trim() : ''
   const legacyId = typeof opts.legacySheetId === 'string' ? opts.legacySheetId.trim() : ''
+  const available = opts.availableSheetIds ?? []
 
-  // 未指定 sheetId 的兼容单层覆盖/清空路径
+  // 未指定 sheetId 时：v2 多楼层必须先解析默认/首张有效楼层，仅覆盖或清空该楼层（绝不误删整栋其它楼层）
   if (!targetId) {
-    if (opts.shell === null) return null
     if (isTwin3dMultiFloorStore(existingRaw)) {
+      const validIds: string[] = []
+      for (const [sid, rawShell] of Object.entries(existingRaw.sheets)) {
+        const cleanId = sid.trim()
+        if (!cleanId) continue
+        if (normalizeTwin3dShell(rawShell, { redactForShare: false })) {
+          validIds.push(cleanId)
+        }
+      }
+      const validSet = new Set(validIds)
+      const rawDefault =
+        typeof existingRaw.defaultSheetId === 'string' ? existingRaw.defaultSheetId.trim() : ''
       const effectiveTarget =
-        (typeof existingRaw.defaultSheetId === 'string' && existingRaw.defaultSheetId.trim()) ||
-        legacyId ||
-        Object.keys(existingRaw.sheets)[0]
+        (rawDefault && validSet.has(rawDefault) ? rawDefault : null) ??
+        available.find((sid) => validSet.has(sid)) ??
+        (legacyId && validSet.has(legacyId) ? legacyId : null) ??
+        validIds[0] ??
+        (rawDefault || legacyId || '')
       if (effectiveTarget) {
         return upsertTwin3dFloorShell(existingRaw, {
           sheetId: effectiveTarget,
           shell: opts.shell,
           legacySheetId: legacyId,
+          availableSheetIds: available,
           setAsDefault: opts.setAsDefault,
         })
       }
     }
+    if (opts.shell === null) return null
     return opts.shell
   }
 
@@ -585,6 +601,7 @@ export function upsertTwin3dFloorShell(
     (opts.setAsDefault && nextSheets[targetId] ? targetId : null) ??
     (prevDefault && nextSheets[prevDefault] ? prevDefault : null) ??
     (legacyId && nextSheets[legacyId] ? legacyId : null) ??
+    available.find((sid) => Boolean(nextSheets[sid])) ??
     remainingIds[0]!
 
   return {

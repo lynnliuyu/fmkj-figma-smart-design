@@ -854,4 +854,86 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
       expect(storedAfterGenAndPut.sheets[sheet2Id]?.walls[0]?.id).toBe('2F_MID_W1')
     }
   })
+
+  it('双层项目 PUT { shell: null } 省略 sheetId 时仅清除默认 1F、完整保留 2F，全部清空后才置 null', async () => {
+    const { scene, sheet1Id, sheet2Id } = buildTwoFloorVillaScene()
+    const shell1 = makeShell('1F_CLR', `/api/media/file/${F1_FILE}`, 10000)
+    const shell2 = makeShell('2F_KEEP', `/api/media/file/${F2_FILE}`, 9200)
+
+    // 1. 纯函数层：省略 sheetId 清空默认 1F 仅删 1F 并把 defaultSheetId 切至 2F
+    const initialV2 = {
+      version: 2 as const,
+      defaultSheetId: sheet1Id,
+      sheets: { [sheet1Id]: shell1, [sheet2Id]: shell2 },
+    }
+    const afterClear1 = upsertTwin3dFloorShell(initialV2, {
+      shell: null,
+      legacySheetId: sheet1Id,
+      availableSheetIds: [sheet1Id, sheet2Id],
+    })
+    expect(isTwin3dMultiFloorStore(afterClear1)).toBe(true)
+    if (isTwin3dMultiFloorStore(afterClear1)) {
+      expect(afterClear1.defaultSheetId).toBe(sheet2Id)
+      expect(afterClear1.sheets[sheet1Id]).toBeUndefined()
+      expect(afterClear1.sheets[sheet2Id]?.walls[0]?.id).toBe('2F_KEEP_W1')
+    }
+    expect(
+      upsertTwin3dFloorShell(afterClear1, {
+        shell: null,
+        legacySheetId: sheet1Id,
+        availableSheetIds: [sheet1Id, sheet2Id],
+      }),
+    ).toBeNull()
+
+    // 2. API 层：PUT /twin-3d/data 仅传 { shell: null }（省略 sheetId）
+    mocks.projects.set(PROJ_UUID, {
+      id: PROJ_UUID,
+      name: '双层清空防误删测试别墅',
+      owner: 'user-owner',
+      collaborators: [],
+      pointMap: scene,
+      twin3d: initialV2,
+      defaultProducts: [],
+      finalQuote: null,
+      shareConfig: { enabled: false },
+    })
+
+    const res1 = await putProjectTwin3dData(
+      new Request(`http://127.0.0.1:3000/api/projects/${PROJ_UUID}/twin-3d/data`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shell: null }),
+      }),
+      { params: Promise.resolve({ id: PROJ_UUID }) },
+    )
+    expect(res1.status).toBe(200)
+    const body1 = (await res1.json()) as { ok: boolean; hasShell: boolean; sheetId?: string }
+    expect(body1.ok).toBe(true)
+    expect(body1.hasShell).toBe(true)
+    expect(body1.sheetId).toBe(sheet1Id)
+
+    const dbAfterFirstClear = mocks.projects.get(PROJ_UUID)!.twin3d
+    expect(isTwin3dMultiFloorStore(dbAfterFirstClear)).toBe(true)
+    if (isTwin3dMultiFloorStore(dbAfterFirstClear)) {
+      expect(dbAfterFirstClear.defaultSheetId).toBe(sheet2Id)
+      expect(dbAfterFirstClear.sheets[sheet1Id]).toBeUndefined()
+      expect(dbAfterFirstClear.sheets[sheet2Id]?.walls[0]?.id).toBe('2F_KEEP_W1')
+    }
+
+    // 再清一次剩余默认 2F 后整栋变空，此时才落库 null
+    const res2 = await putProjectTwin3dData(
+      new Request(`http://127.0.0.1:3000/api/projects/${PROJ_UUID}/twin-3d/data`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shell: null }),
+      }),
+      { params: Promise.resolve({ id: PROJ_UUID }) },
+    )
+    expect(res2.status).toBe(200)
+    const body2 = (await res2.json()) as { ok: boolean; hasShell: boolean; sheetId?: string }
+    expect(body2.ok).toBe(true)
+    expect(body2.hasShell).toBe(false)
+    expect(body2.sheetId).toBe(sheet2Id)
+    expect(mocks.projects.get(PROJ_UUID)!.twin3d).toBeNull()
+  })
 })
