@@ -62,6 +62,15 @@
   translate: -50% 0;
 }
 
+/* 右侧竖列弹层：向触发项左侧展开，顶部与触发项对齐，绝不越过视口右边界 */
+.gallery-rail .gallery-picker .gallery-menu {
+  top: -0.375rem;
+  right: calc(100% + 1rem);
+  left: auto;
+  translate: none;
+  animation-name: gallery-float-left;
+}
+
 #gallery-installers {
   --offset: -0.4rem;
   inset: calc(max(env(safe-area-inset-top), 1.25rem) + 2.5rem) var(--edge) auto auto;
@@ -127,6 +136,13 @@
   from {
     opacity: 0;
     transform: translateY(var(--offset, 0.45rem));
+  }
+}
+
+@keyframes gallery-float-left {
+  from {
+    opacity: 0;
+    transform: translateX(0.5rem);
   }
 }
 
@@ -394,14 +410,14 @@
   .gallery-solar-popover {
     width: min(19rem, calc(100vw - 1.5rem));
   }
-  .gallery-picker:first-child .gallery-menu {
-    left: 0;
-    translate: none;
+  /* 手机：右侧时间 / 场景弹层改为向下、右对齐展开，始终保持在视口内 */
+  .gallery-rail .gallery-picker {
+    position: static;
   }
-  .gallery-picker:last-of-type .gallery-menu {
-    left: auto;
+  .gallery-rail .gallery-picker .gallery-menu {
+    top: calc(100% + 0.5rem);
     right: 0;
-    translate: none;
+    animation-name: gallery-float;
   }
   .home-trigger-log {
     left: 1rem;

@@ -57,6 +57,14 @@ export const WEATHER = [
   { id: 'snow', label: '雪', detail: '飘雪冬境 · 室内暖意对比升温', icon: CloudSnow },
 ] as const
 
+export type WeatherOption = (typeof WEATHER)[number]
+
+/** 天气一键循环：晴 → 阴 → 雨 → 雪 → 晴 */
+export function nextWeather(current: WeatherOption): WeatherOption {
+  const index = WEATHER.findIndex((option) => option.id === current.id)
+  return WEATHER[(index + 1) % WEATHER.length]
+}
+
 const sceneIcons = {
   home: House,
   sparkles: Sparkles,
@@ -354,6 +362,35 @@ export function GallerySelect<
   )
 }
 
+/**
+ * 顶栏无框「天气」：点击即按 晴 → 阴 → 雨 → 雪 循环切换，不再弹出下拉菜单。
+ * 纯细线图标 + 文字，无展开箭头。
+ */
+export function WeatherCycleButton({
+  weather,
+  onCycle,
+}: {
+  weather: WeatherOption
+  onCycle: () => void
+}) {
+  const Icon = weather.icon
+  const next = nextWeather(weather)
+  return (
+    <button
+      type="button"
+      className="gallery-weather"
+      data-weather-cycle={weather.id}
+      aria-label={`天气：${weather.label}，点击切换为${next.label}`}
+      title="点击切换天气"
+      onClick={onCycle}
+    >
+      <small aria-hidden>天气</small>
+      <Icon aria-hidden className="size-3.5" strokeWidth={1.5} />
+      <strong aria-hidden>{weather.label}</strong>
+    </button>
+  )
+}
+
 /** 顶栏一线无框「演示」：纯图标 + 文字，播放中以主色与呼吸点提示（#579） */
 export function PlaybackButton({ playing, onToggle }: { playing: boolean; onToggle: () => void }) {
   const Icon = playing ? Pause : Play
@@ -430,8 +467,9 @@ function DownloadLink({ releases }: { releases: DesktopReleaseManifest }) {
 }
 
 /**
- * 方案 B · 顶栏一线无框直显（#579）：左段品牌 + 户型，中段时间 / 天气 / 场景 / 演示，
- * 右段报价与下载。全部为浮于画布之上的纯文字 + 细线图标，零边框、零底板、零实心按钮。
+ * 方案 B · 顶栏一线无框直显（#579）：左段品牌 + 户型，中段天气（点击即切）/ 演示，
+ * 右段报价与下载；时间与场景移至视口右侧无框竖列（GalleryRail）。
+ * 全部为浮于画布之上的纯文字 + 细线图标，零边框、零底板、零实心按钮。
  */
 export function GalleryHeader({
   demo,
@@ -446,7 +484,7 @@ export function GalleryHeader({
   onProposal: () => void
   desktopAllowed: boolean
   desktopReleases: DesktopReleaseManifest
-  /** 顶栏中段：时间 / 天气 / 场景 / 演示 */
+  /** 顶栏中段：天气 / 演示 */
   children?: ReactNode
 }) {
   return (
