@@ -1,6 +1,6 @@
 'use strict'
 
-const { compareVersions, parseUpdateFeed } = require('./lib/urls')
+const { parseUpdateFeed } = require('./lib/urls')
 
 const FIRST_CHECK_DELAY = 3 * 1000
 const CHECK_INTERVAL = 2 * 60 * 60 * 1000
@@ -9,6 +9,10 @@ const NO_CACHE_HEADERS = Object.freeze({
   'Cache-Control': 'no-store, no-cache, must-revalidate',
   Pragma: 'no-cache',
 })
+const SEMVER_RE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
+const NUMERIC_ID_RE = /^(0|[1-9]\d*)$/
+const DIGITS_ONLY_RE = /^\d+$/
 
 function loadElectron() {
   return require('electron')
@@ -32,6 +36,56 @@ function normalizeVersion(version) {
 function formatVersion(version) {
   const text = normalizeVersion(version)
   return text ? `v${text}` : ''
+}
+
+function parseStrictSemver(version) {
+  const text = normalizeVersion(version)
+  if (!text) return null
+  const match = SEMVER_RE.exec(text)
+  if (!match) return null
+  const prerelease = match[4] ? match[4].split('.') : []
+  for (const id of prerelease) {
+    if (DIGITS_ONLY_RE.test(id) && !NUMERIC_ID_RE.test(id)) return null
+  }
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease,
+  }
+}
+
+function compareStrictSemver(a, b) {
+  for (const key of ['major', 'minor', 'patch']) {
+    if (a[key] !== b[key]) return a[key] > b[key] ? 1 : -1
+  }
+  const pa = a.prerelease
+  const pb = b.prerelease
+  if (pa.length === 0 && pb.length === 0) return 0
+  if (pa.length === 0) return 1
+  if (pb.length === 0) return -1
+  const len = Math.max(pa.length, pb.length)
+  for (let i = 0; i < len; i += 1) {
+    if (i >= pa.length) return -1
+    if (i >= pb.length) return 1
+    const ida = pa[i]
+    const idb = pb[i]
+    if (ida === idb) continue
+    const aNum = NUMERIC_ID_RE.test(ida)
+    const bNum = NUMERIC_ID_RE.test(idb)
+    if (aNum && bNum) return Number(ida) > Number(idb) ? 1 : -1
+    if (aNum) return -1
+    if (bNum) return 1
+    return ida > idb ? 1 : -1
+  }
+  return 0
+}
+
+function isNewerRemoteVersion(remoteVersion, currentVersion) {
+  const remote = parseStrictSemver(remoteVersion)
+  const current = parseStrictSemver(currentVersion)
+  if (!remote || !current) return false
+  return compareStrictSemver(remote, current) > 0
 }
 
 function buildFeedUrl(baseUrl, feedFile, timestamp) {
@@ -72,8 +126,8 @@ function createUpdater({
   let downloadingVersion = null
   let downloadingManual = false
   let downloadErrorHandled = false
-  let promptedAvailableVersion = null
-  let promptedErrorVersion = null
+  const promptedAvailableVersions = new Set()
+  const promptedErrorVersions = new Set()
   let activeWindow = null
   let firstCheckTimer = null
   let intervalTimer = null
@@ -154,8 +208,8 @@ function createUpdater({
       downloadingVersion = version
       downloadingManual = manual
       if (!version) return
-      if (!manual && promptedAvailableVersion === version) return
-      promptedAvailableVersion = version
+      if (!manual && promptedAvailableVersions.has(version)) return
+      promptedAvailableVersions.add(version)
       safePrompt(
         message({
           type: 'info',
@@ -207,8 +261,8 @@ function createUpdater({
       downloadingManual = false
       if (!failedVersion) return
       downloadErrorHandled = true
-      if (!wasManualDownload && promptedErrorVersion === failedVersion) return
-      promptedErrorVersion = failedVersion
+      if (!wasManualDownload && promptedErrorVersions.has(failedVersion)) return
+      promptedErrorVersions.add(failedVersion)
       safePrompt(promptDownloadFallback(failedVersion, error))
     })
 
@@ -258,9 +312,10 @@ function createUpdater({
       }
       const feed = await readFeed()
       const remoteVersion = normalizeVersion(feed && feed.version)
-      if (remoteVersion && compareVersions(remoteVersion, app.getVersion()) > 0) {
-        if (isManual || promptedAvailableVersion !== remoteVersion) {
-          promptedAvailableVersion = remoteVersion
+      const parsedRemote = parseStrictSemver(remoteVersion)
+      if (parsedRemote && isNewerRemoteVersion(remoteVersion, app.getVersion())) {
+        if (isManual || !promptedAvailableVersions.has(remoteVersion)) {
+          promptedAvailableVersions.add(remoteVersion)
           const { response } = await message({
             type: 'info',
             title: '发现新版本',
@@ -276,7 +331,7 @@ function createUpdater({
         await message({
           type: 'info',
           title: '检查更新',
-          message: remoteVersion ? '已是最新版本' : '暂未发布新版本',
+          message: parsedRemote ? '已是最新版本' : '暂未发布新版本',
           detail: `当前版本 ${formatVersion(app.getVersion())}`,
           buttons: ['好的'],
         })
@@ -330,4 +385,6 @@ module.exports = {
   createUpdater,
   FIRST_CHECK_DELAY,
   CHECK_INTERVAL,
+  parseStrictSemver,
+  isNewerRemoteVersion,
 }

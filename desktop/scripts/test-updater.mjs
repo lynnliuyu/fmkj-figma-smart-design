@@ -5,7 +5,13 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 
 const require = createRequire(import.meta.url)
-const { createUpdater, FIRST_CHECK_DELAY, CHECK_INTERVAL } = require('../src/updater.js')
+const {
+  createUpdater,
+  FIRST_CHECK_DELAY,
+  CHECK_INTERVAL,
+  parseStrictSemver,
+  isNewerRemoteVersion,
+} = require('../src/updater.js')
 
 function createFakeTimers() {
   let nextId = 1
@@ -470,4 +476,105 @@ test('开发未打包模式（!app.isPackaged）：启动时不自动检查也�
     assert.match(h.dialogs[0].options.message, /发现新版本 v1\.5\.4/)
     assert.deepEqual(h.openedUrls, ['https://fmkj.top/download'])
   }
+})
+
+test('macOS 严格语义化版本校验：预发布升正式/高 RC 正常提示，非法版本号不误报', async () => {
+  assert.equal(parseStrictSemver('1.5.4junk'), null)
+  assert.equal(parseStrictSemver('01.5.4'), null)
+  assert.equal(parseStrictSemver('1.5.4-rc.01'), null)
+  assert.equal(isNewerRemoteVersion('1.5.4', '1.5.4-rc.1'), true)
+  assert.equal(isNewerRemoteVersion('1.5.4-rc.2', '1.5.4-rc.1'), true)
+  assert.equal(isNewerRemoteVersion('1.5.4-rc.10', '1.5.4-rc.2'), true)
+  assert.equal(isNewerRemoteVersion('1.5.4-rc.1', '1.5.4'), false)
+  assert.equal(isNewerRemoteVersion('1.5.4junk', '1.5.3'), false)
+
+  const cases = [
+    { current: '1.5.4-rc.1', remote: '1.5.4', expectedDialogs: 1 },
+    { current: '1.5.4-rc.1', remote: '1.5.4-rc.2', expectedDialogs: 1 },
+    { current: '1.5.4', remote: '1.5.4-rc.1', expectedDialogs: 0 },
+    { current: '1.5.3', remote: '1.5.4junk', expectedDialogs: 0 },
+    { current: '1.5.3', remote: '', expectedDialogs: 0 },
+    { current: '1.5.3', remote: '1.5.3', expectedDialogs: 0 },
+    { current: '1.5.3', remote: '1.5.2', expectedDialogs: 0 },
+  ]
+
+  for (const c of cases) {
+    const h = createHarness({
+      platform: 'darwin',
+      isPackaged: true,
+      version: c.current,
+      dialogResponses: [1],
+      fetchImpl: async () => ({
+        status: 200,
+        ok: true,
+        text: async () => (c.remote ? `version: ${c.remote}\n` : ''),
+      }),
+    })
+    await h.updater.check({ manual: false })
+    assert.equal(
+      h.dialogs.length,
+      c.expectedDialogs,
+      `current=${c.current} remote=${c.remote} 期望弹窗 ${c.expectedDialogs} 次`,
+    )
+  }
+})
+
+test('同次运行版本回退序列 1.5.4 → 1.5.5 → 1.5.4 → 1.5.4：Windows 与 macOS 均对每个版本最多自动提示一次', async () => {
+  // 1. Windows 自动更新与下载失败兜底均按 Set 去重
+  let winRemote = '1.5.4'
+  const autoUpdater = createMockAutoUpdater()
+  autoUpdater.checkForUpdates = async () => {
+    autoUpdater.checkCalls += 1
+    autoUpdater.emit('update-available', { version: winRemote })
+    setTimeout(() => {
+      autoUpdater.emit('error', new Error('ERR_INTERNET_DISCONNECTED'))
+    }, 0)
+    return { isUpdateAvailable: true, updateInfo: { version: winRemote } }
+  }
+  const winH = createHarness({
+    platform: 'win32',
+    isPackaged: true,
+    version: '1.5.3',
+    dialogResponses: [0, 1, 0, 1],
+    autoUpdater,
+  })
+  for (const v of ['1.5.4', '1.5.5', '1.5.4', '1.5.4']) {
+    winRemote = v
+    await winH.updater.check({ manual: false })
+    await flushMicrotasks()
+    await flushMicrotasks()
+  }
+  const winAvailableMsgs = winH.dialogs
+    .map((d) => d.options.message)
+    .filter((m) => m.includes('发现新版本'))
+  const winErrorMsgs = winH.dialogs
+    .map((d) => d.options.message)
+    .filter((m) => m.includes('自动下载失败'))
+  assert.equal(winAvailableMsgs.length, 2)
+  assert.match(winAvailableMsgs[0], /v1\.5\.4/)
+  assert.match(winAvailableMsgs[1], /v1\.5\.5/)
+  assert.equal(winErrorMsgs.length, 2)
+  assert.match(winErrorMsgs[0], /v1\.5\.4/)
+  assert.match(winErrorMsgs[1], /v1\.5\.5/)
+
+  // 2. macOS 清单回退序列 1.5.4 → 1.5.5 → 1.5.4 → 1.5.4 同样每个版本只自动弹一次
+  let macRemote = '1.5.4'
+  const macH = createHarness({
+    platform: 'darwin',
+    isPackaged: true,
+    version: '1.5.3',
+    dialogResponses: [1, 1],
+    fetchImpl: async () => ({
+      status: 200,
+      ok: true,
+      text: async () => `version: ${macRemote}\n`,
+    }),
+  })
+  for (const v of ['1.5.4', '1.5.5', '1.5.4', '1.5.4']) {
+    macRemote = v
+    await macH.updater.check({ manual: false })
+  }
+  assert.equal(macH.dialogs.length, 2)
+  assert.match(macH.dialogs[0].options.message, /v1\.5\.4/)
+  assert.match(macH.dialogs[1].options.message, /v1\.5\.5/)
 })
