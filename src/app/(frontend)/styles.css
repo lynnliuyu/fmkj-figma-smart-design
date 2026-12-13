@@ -1130,11 +1130,21 @@ dialog.command-palette-dialog {
     z-index: 5;
   }
   /* ── #579 方案 B · 顶栏一线无框直显 ──
-   * 左：品牌 + 户型；中：时间 / 天气 / 场景 / 演示；右：报价 / 下载。
+   * 左：品牌 + 户型；中：天气（点击即切）/ 演示；右：报价 / 下载。时间与场景在右侧无框竖列。
    * 零边框、零胶囊底板、零实心按钮：全部是浮于画布之上的纯文字 + 14px 细线图标。
    * 光晕色取当前主题 body 色，昼夜切换时深浅自动翻转，保证任何天光下都可读。 */
-  .gallery-header {
+  .gallery-header,
+  .gallery-rail {
     --halo: color-mix(in srgb, var(--color-background-body) 80%, transparent);
+    font-size: 0.8125rem;
+    color: var(--color-text-primary);
+    white-space: nowrap;
+    text-shadow:
+      0 0 1px var(--halo),
+      0 1px 2px var(--halo),
+      0 0 16px var(--halo);
+  }
+  .gallery-header {
     position: absolute;
     inset: 0 0 auto;
     display: grid;
@@ -1143,28 +1153,21 @@ dialog.command-palette-dialog {
     align-items: center;
     column-gap: clamp(1rem, 2vw, 2rem);
     padding: max(env(safe-area-inset-top), 1.25rem) var(--edge) 2.25rem;
-    white-space: nowrap;
     pointer-events: none;
     z-index: 20;
-    font-size: 0.8125rem;
-    color: var(--color-text-primary);
-    text-shadow:
-      0 0 1px var(--halo),
-      0 1px 2px var(--halo),
-      0 0 16px var(--halo);
     background: linear-gradient(
       color-mix(in srgb, var(--color-background-body) 34%, transparent),
       transparent
     );
   }
-  .gallery-header svg {
+  :is(.gallery-header, .gallery-rail) svg {
     flex-shrink: 0;
     filter: drop-shadow(0 0 4px var(--halo));
   }
   .gallery-header :is(button, a, nav, fieldset) {
     pointer-events: auto;
   }
-  .gallery-header :is(button, a) {
+  :is(.gallery-header, .gallery-rail) :is(button, a) {
     appearance: none;
     margin: 0;
     border: 0;
@@ -1216,6 +1219,7 @@ dialog.command-palette-dialog {
   }
   .gallery-demo,
   .gallery-select,
+  .gallery-weather,
   .gallery-play,
   .gallery-link {
     position: relative;
@@ -1274,20 +1278,24 @@ dialog.command-palette-dialog {
   .gallery-controls:disabled {
     opacity: 0.55;
   }
-  .gallery-select {
+  .gallery-select,
+  .gallery-weather {
     color: var(--color-text-primary);
   }
-  .gallery-select small {
+  .gallery-select small,
+  .gallery-weather small {
     font-size: 0.6875rem;
     letter-spacing: 0.12em;
     color: var(--color-text-secondary);
     opacity: 0.8;
     margin-inline-end: 0.125rem;
   }
-  .gallery-select > svg:first-of-type {
+  .gallery-select > svg:first-of-type,
+  .gallery-weather > svg {
     color: var(--color-icon-accent);
   }
-  .gallery-select strong {
+  .gallery-select strong,
+  .gallery-weather strong {
     font-weight: 500;
     letter-spacing: 0.02em;
   }
@@ -1302,8 +1310,15 @@ dialog.command-palette-dialog {
       rotate 180ms ease,
       opacity 160ms ease;
   }
-  .gallery-select:is(:hover, [aria-expanded='true']) strong {
+  .gallery-select:is(:hover, [aria-expanded='true']) strong,
+  .gallery-weather:hover strong {
     color: var(--color-text-accent);
+  }
+  .gallery-weather > svg {
+    transition: rotate 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .gallery-weather:active > svg {
+    rotate: -18deg;
   }
   .gallery-select:is(:hover, [aria-expanded='true']) > svg:last-of-type {
     opacity: 0.9;
@@ -1378,8 +1393,54 @@ dialog.command-palette-dialog {
   .home-gallery > footer:hover {
     opacity: 1;
   }
-  /* 中屏：品牌 / 户型与报价 / 下载占首行，时间 / 天气 / 场景 / 演示居中落在次行 */
-  @media (max-width: 76rem) {
+  /* ── 右侧无框竖列：时间 / 场景 ──
+   * 右对齐的纯文字 + 细线图标，落在右上至右中的黄金位，远离右下全息单体与备案号。
+   * 弹层向触发项左侧展开，绝不越过视口右边界；打开报价抽屉时平滑隐退。 */
+  .gallery-rail {
+    position: absolute;
+    top: clamp(5.75rem, 22vh, 14rem);
+    right: var(--edge);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.625rem;
+    min-width: 0;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    z-index: 20;
+    transition:
+      top 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 240ms ease,
+      translate 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 0s;
+  }
+  .gallery-rail:disabled {
+    opacity: 0.55;
+  }
+  .gallery-rail .gallery-select {
+    justify-content: flex-end;
+  }
+  /* 展开指示朝左（弹层方向），展开后翻向右侧示意收起 */
+  .gallery-rail .gallery-select > svg:last-of-type {
+    rotate: 90deg;
+  }
+  .gallery-rail .gallery-select[aria-expanded='true'] > svg:last-of-type {
+    rotate: -90deg;
+  }
+  .home-gallery[data-proposal-open='true'] .gallery-rail {
+    opacity: 0;
+    translate: 1.5rem 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 200ms ease,
+      translate 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 260ms;
+  }
+  /* 中屏：品牌 / 户型与报价 / 下载占首行，天气 / 演示居中落在次行 */
+  @media (max-width: 60rem) {
     .gallery-header {
       grid-template-columns: minmax(0, 1fr) auto;
       grid-template-areas:
@@ -1391,7 +1452,7 @@ dialog.command-palette-dialog {
       justify-self: center;
     }
   }
-  /* 手机：顶行品牌 + 报价 / 下载，次行户型，第三行轻量时间 / 天气 / 场景 / 演示纯字条 */
+  /* 手机：顶行品牌 + 报价 / 下载，次行户型，第三行左侧天气 / 演示；时间 / 场景收在同行右侧 */
   @media (max-width: 48rem) {
     .gallery-header {
       grid-template-areas:
@@ -1429,7 +1490,8 @@ dialog.command-palette-dialog {
       justify-self: start;
       gap: 1rem;
     }
-    .gallery-select small {
+    .gallery-select small,
+    .gallery-weather small {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -1437,8 +1499,23 @@ dialog.command-palette-dialog {
       clip-path: inset(50%);
       white-space: nowrap;
     }
+    .gallery-rail {
+      top: calc(max(env(safe-area-inset-top), 0.75rem) + 4rem);
+      right: 1rem;
+      flex-direction: row;
+      align-items: center;
+      gap: 0.875rem;
+      font-size: 0.75rem;
+    }
+    .gallery-rail .gallery-select > svg:last-of-type {
+      rotate: 0deg;
+    }
+    .gallery-rail .gallery-select[aria-expanded='true'] > svg:last-of-type {
+      rotate: 180deg;
+    }
     .gallery-demo,
     .gallery-select,
+    .gallery-weather,
     .gallery-play,
     .gallery-link {
       gap: 0.3125rem;
@@ -1458,8 +1535,13 @@ dialog.command-palette-dialog {
       display: none;
     }
   }
+  @media (min-width: 48.0625rem) and (max-height: 48rem) {
+    .home-gallery[data-showcase-open] .gallery-rail {
+      top: 5.25rem;
+    }
+  }
   @media (max-width: 40rem) {
-    .home-gallery[data-showcase-open] :is(.home-trigger-log, footer) {
+    .home-gallery[data-showcase-open] :is(.home-trigger-log, footer, .gallery-rail) {
       display: none;
     }
   }

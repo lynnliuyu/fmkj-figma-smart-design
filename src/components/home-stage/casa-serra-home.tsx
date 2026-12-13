@@ -21,6 +21,8 @@ import {
   SCENES,
   SolarTimePicker,
   WEATHER,
+  WeatherCycleButton,
+  nextWeather,
 } from './gallery-controls'
 import { ProposalDrawer } from './proposal-drawer'
 import {
@@ -415,6 +417,18 @@ export function CasaSerraHome({
     window.history.replaceState(null, '', url)
   }
 
+  function cycleWeather() {
+    stopPlayback()
+    const next = nextWeather(weather)
+    setWeather(next)
+    pushLog({
+      category: '气候切换',
+      title: `气候切换 · ${next.label}`,
+      detail: next.detail,
+      tone: 'environment',
+    })
+  }
+
   function handlePresetTime(preset: SolarTimePreset) {
     stopPlayback()
     setSolarHour(preset.solarHour)
@@ -479,6 +493,7 @@ export function CasaSerraHome({
         data-weather={weather.id}
         data-standard-scene={scene.sceneId}
         data-auto-playing={playing}
+        data-proposal-open={proposalOpen}
       >
         {!failed && (
           <Twin3dIframeViewport
@@ -542,43 +557,8 @@ export function CasaSerraHome({
           desktopReleases={desktopReleases}
         >
           {!failed && (
-            <fieldset className="gallery-controls" disabled={!ready} aria-label="时间、天气与场景">
-              <SolarTimePicker
-                solarHour={solarHour}
-                onPresetSelect={handlePresetTime}
-                onSolarChange={handleSolarSliderChange}
-                onSolarChangeEnd={handleSolarSliderEnd}
-              />
-              <GallerySelect
-                label="天气"
-                options={WEATHER}
-                value={weather}
-                onSelect={(next) => {
-                  stopPlayback()
-                  setWeather(next)
-                  pushLog({
-                    category: '气候切换',
-                    title: `气候切换 · ${next.label}`,
-                    detail: next.detail,
-                    tone: 'environment',
-                  })
-                }}
-              />
-              <GallerySelect
-                label="场景"
-                options={SCENES}
-                value={scene}
-                onSelect={(next) => {
-                  stopPlayback()
-                  setScene(next)
-                  pushLog({
-                    category: '场景触发',
-                    title: `场景触发 · ${next.label}`,
-                    detail: next.summary,
-                    tone: 'scene',
-                  })
-                }}
-              />
+            <fieldset className="gallery-controls" disabled={!ready} aria-label="天气与演示">
+              <WeatherCycleButton weather={weather} onCycle={cycleWeather} />
               <PlaybackButton
                 playing={playing || Boolean(preview)}
                 onToggle={() => {
@@ -589,6 +569,37 @@ export function CasaSerraHome({
             </fieldset>
           )}
         </GalleryHeader>
+        {!failed && (
+          <fieldset
+            className="gallery-rail"
+            data-slot="gallery-rail"
+            disabled={!ready}
+            aria-label="时间与场景"
+            inert={proposalOpen}
+          >
+            <SolarTimePicker
+              solarHour={solarHour}
+              onPresetSelect={handlePresetTime}
+              onSolarChange={handleSolarSliderChange}
+              onSolarChangeEnd={handleSolarSliderEnd}
+            />
+            <GallerySelect
+              label="场景"
+              options={SCENES}
+              value={scene}
+              onSelect={(next) => {
+                stopPlayback()
+                setScene(next)
+                pushLog({
+                  category: '场景触发',
+                  title: `场景触发 · ${next.label}`,
+                  detail: next.summary,
+                  tone: 'scene',
+                })
+              }}
+            />
+          </fieldset>
+        )}
         {!failed && <TriggerLogFeed entries={triggerLogs} playing={playing || Boolean(preview)} />}
         {!failed && (
           <section className="sr-only" aria-label="空间演示">

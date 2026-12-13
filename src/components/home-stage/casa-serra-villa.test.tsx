@@ -105,6 +105,14 @@ describe('homepage villa example', () => {
   const noPrices = /29,?535|50,?203|参考预算|¥/
 
   function select(label: string, value: string) {
+    if (label === '天气') {
+      // 天气不再是下拉：点击即按 晴 → 阴 → 雨 → 雪 循环，直到抵达目标天气
+      for (let i = 0; i < 4 && container.querySelector('main')?.dataset.weather !== value; i++) {
+        click('[data-weather-cycle]')
+      }
+      expect(container.querySelector('main')?.dataset.weather).toBe(value)
+      return
+    }
     const field = Array.from(container.querySelectorAll<HTMLButtonElement>('.gallery-select')).find(
       (button) => button.querySelector('small')?.textContent === label,
     )!
@@ -112,7 +120,7 @@ describe('homepage villa example', () => {
     click(`[role="listbox"][aria-label="${label}"] [data-value="${value}"]`)
   }
 
-  it('顶栏下拉菜单互斥，键盘选择、取消和点击画布收起', () => {
+  it('右侧时间 / 场景弹层互斥，键盘选择、取消和点击画布收起', () => {
     const { frame } = renderVilla()
     ready(frame)
     const key = (key: string) =>
@@ -120,7 +128,7 @@ describe('homepage villa example', () => {
         document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
       })
     expect(container.querySelector('select')).toBeNull()
-    click('.gallery-select')
+    click('.gallery-rail [data-picker="time"] .gallery-select')
     expect(document.activeElement?.getAttribute('aria-selected')).toBe('true')
     key('ArrowDown')
     key('Enter')
@@ -130,14 +138,51 @@ describe('homepage villa example', () => {
     key('Escape')
     expect(document.activeElement?.getAttribute('aria-expanded')).toBe('false')
     expect(container.querySelector('main')?.dataset.timeOfDay).toBe('dawn')
-    click('.gallery-select')
-    click('.gallery-picker:nth-child(2) button')
+    click('.gallery-rail [data-picker="time"] .gallery-select')
+    click('.gallery-rail .gallery-picker:nth-child(2) button')
     expect(container.querySelectorAll('[role="listbox"]')).toHaveLength(1)
-    expect(container.querySelector('[role="listbox"]')?.getAttribute('aria-label')).toBe('天气')
+    expect(container.querySelector('[role="listbox"]')?.getAttribute('aria-label')).toBe('场景')
     act(() => {
       frame.contentDocument!.dispatchEvent(new PointerEvent('pointerdown'))
     })
     expect(container.querySelector('[role="listbox"]')).toBeNull()
+  })
+
+  it('天气点击即切：晴 → 阴 → 雨 → 雪 → 晴 循环，无下拉、同步引擎与日志', () => {
+    const { frame, postMessage } = renderVilla()
+    ready(frame)
+    const weatherButton = () => container.querySelector<HTMLButtonElement>('[data-weather-cycle]')!
+    expect(weatherButton().closest('header')).not.toBeNull()
+    expect(weatherButton().getAttribute('title')).toBe('点击切换天气')
+    expect(weatherButton().hasAttribute('aria-haspopup')).toBe(false)
+    expect(weatherButton().getAttribute('aria-label')).toBe('天气：晴，点击切换为阴')
+    expect(weatherButton().querySelectorAll('svg')).toHaveLength(1)
+    const labels: string[] = []
+    for (const expected of ['cloudy', 'rain', 'snow', 'clear']) {
+      click('[data-weather-cycle]')
+      expect(container.querySelector('[role="listbox"]')).toBeNull()
+      expect(container.querySelector('main')?.dataset.weather).toBe(expected)
+      expect(weatherButton().dataset.weatherCycle).toBe(expected)
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'eevee:set_theme', weather: expected }),
+        window.location.origin,
+      )
+      labels.push(weatherButton().querySelector('strong')!.textContent!)
+    }
+    expect(labels).toEqual(['阴', '雨', '雪', '晴'])
+    const feed = container.querySelector('[data-slot="trigger-log-feed"]')!
+    expect(feed.textContent).toContain('气候切换 · 晴')
+  })
+
+  it('打开报价抽屉时右侧时间 / 场景竖列隐退且不可交互', () => {
+    const { frame } = renderVilla()
+    ready(frame)
+    const rail = container.querySelector<HTMLFieldSetElement>('[data-slot="gallery-rail"]')!
+    expect(rail.closest('header')).toBeNull()
+    expect(rail.inert).toBe(false)
+    click('[aria-haspopup="dialog"]')
+    expect(container.querySelector('main')?.dataset.proposalOpen).toBe('true')
+    expect(rail.inert).toBe(true)
   })
 
   it.each([{ demo: VILLA }, { plan: VILLA }])('服务端按 %o 选中独栋，绝无平层报价', (query) => {
