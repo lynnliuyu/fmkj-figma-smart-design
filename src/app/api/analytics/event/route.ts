@@ -107,6 +107,23 @@ export async function POST(request: Request): Promise<Response> {
     )
   }
 
+  if (event.eventType === 'client_error' && event.meta?.fingerprint) {
+    const fpRate = consumeRateLimit(
+      `analytics:err:${event.visitorHash}:${event.meta.fingerprint}`,
+      12,
+      60_000,
+    )
+    if (!fpRate.ok) {
+      return Response.json(
+        { ok: false, error: '同指纹错误上报触发防风暴限频' },
+        {
+          status: 429,
+          headers: { ...NO_STORE, 'Retry-After': String(fpRate.retryAfterSeconds) },
+        },
+      )
+    }
+  }
+
   try {
     // 仅由服务端从已校验会话解析 user ID，绝不信任前端传入的 user
     const currentUser = await appAuth.getCurrentUser(false).catch(() => null)

@@ -8,7 +8,12 @@ vi.mock('@/lib/app-auth', () => ({
   appAuth: { getCurrentUser: vi.fn() },
 }))
 
-import { aggregateAdminOverview, type AnalyticsEventDoc } from '@/lib/admin-analytics'
+import {
+  aggregateAdminOverview,
+  parseOverviewRange,
+  rangeStartIso,
+  type AnalyticsEventDoc,
+} from '@/lib/admin-analytics'
 import { requireCmsAdminSession } from '@/lib/admin-analytics-auth'
 import type { CustomerUsageReport } from '@/lib/usage-diagnostics'
 import { sharedConfig } from '@/payload.shared'
@@ -339,6 +344,323 @@ describe('aggregateAdminOverview 运营驾驶舱核心指标聚合', () => {
     expect(zhang?.loginMethod).toBe('邮箱')
     expect(li?.loginMethod).toBe('微信')
     expect(li?.healthStatus).toBe('stuck_zero')
+  })
+
+  it('#604 支持 24h 时间窗、高频报错 Top 10 指纹聚合、8 步宣传漏斗、AI 动作中位/P95 耗时与积分不足拦截', () => {
+    const nowMs = Date.parse('2026-12-14T02:00:00.000Z')
+    const iso = (minsAgo: number) => new Date(nowMs - minsAgo * 60_000).toISOString()
+
+    expect(parseOverviewRange('24h')).toBe('24h')
+    expect(rangeStartIso('24h', nowMs)).toBe(new Date(nowMs - 24 * 3600 * 1000).toISOString())
+
+    const rangeEvents: AnalyticsEventDoc[] = [
+      // 3 个去重访客访问首页
+      {
+        id: 'pv1',
+        eventType: 'pageview',
+        path: '/',
+        platform: 'web',
+        visitorHash: 'v1_11111111111111111111111111111111',
+        createdAt: iso(120),
+      },
+      {
+        id: 'pv2',
+        eventType: 'pageview',
+        path: '/',
+        platform: 'web',
+        visitorHash: 'v1_22222222222222222222222222222222',
+        createdAt: iso(90),
+      },
+      {
+        id: 'pv3',
+        eventType: 'pageview',
+        path: '/download',
+        platform: 'web',
+        visitorHash: 'v1_33333333333333333333333333333333',
+        createdAt: iso(80),
+      },
+      // 微信弹窗 + 桌面下载
+      {
+        id: 'wx1',
+        eventType: 'funnel',
+        path: '/',
+        platform: 'web',
+        visitorHash: 'v1_11111111111111111111111111111111',
+        meta: { step: 'wechat_qr_open', action: 'wechat_qr_open', source: 'home-cta' },
+        createdAt: iso(75),
+      },
+      {
+        id: 'dl1',
+        eventType: 'download',
+        path: '/download',
+        platform: 'web',
+        visitorHash: 'v1_33333333333333333333333333333333',
+        meta: { target: 'mac-arm64', version: '1.5.2' },
+        createdAt: iso(70),
+      },
+      // 积分不足拦截 2 次（2 个会话、1 位登录用户）
+      {
+        id: 'cr1',
+        eventType: 'funnel',
+        path: '/projects/[id]/point-map',
+        platform: 'web',
+        visitorHash: 'v1_11111111111111111111111111111111',
+        user: 'u1',
+        meta: {
+          step: 'credits_insufficient',
+          action: 'credits_insufficient',
+          aiAction: 'smart_points',
+          reasonCode: '402_insufficient',
+        },
+        createdAt: iso(50),
+      },
+      {
+        id: 'cr2',
+        eventType: 'funnel',
+        path: '/projects/[id]/point-map',
+        platform: 'desktop-mac',
+        visitorHash: 'v1_22222222222222222222222222222222',
+        meta: {
+          step: 'credits_insufficient',
+          action: 'credits_insufficient',
+          aiAction: 'standardize',
+          reasonCode: '402_insufficient',
+        },
+        createdAt: iso(45),
+      },
+      // AI 动作成功与耗时样本（用于验证中位与 P95）
+      {
+        id: 'ai-ok-1',
+        eventType: 'funnel',
+        path: '/projects/[id]/3d',
+        platform: 'web',
+        visitorHash: 'v1_11111111111111111111111111111111',
+        user: 'u1',
+        meta: { step: 'twin3d', aiAction: 'twin3d', durationMs: 800 },
+        createdAt: iso(40),
+      },
+      {
+        id: 'ai-ok-2',
+        eventType: 'funnel',
+        path: '/projects/[id]/3d',
+        platform: 'web',
+        visitorHash: 'v1_22222222222222222222222222222222',
+        meta: { step: 'twin3d', aiAction: 'twin3d', durationMs: 1200 },
+        createdAt: iso(35),
+      },
+      {
+        id: 'ai-ok-3',
+        eventType: 'funnel',
+        path: '/projects/[id]/3d',
+        platform: 'desktop-mac',
+        visitorHash: 'v1_33333333333333333333333333333333',
+        meta: { step: 'twin3d', aiAction: 'twin3d', durationMs: 4200 },
+        createdAt: iso(30),
+      },
+      // 同指纹 WebGL 报错 3 次（2 会话、1 注册用户）
+      {
+        id: 'err-w1',
+        eventType: 'client_error',
+        path: '/projects/[id]/3d',
+        platform: 'web',
+        visitorHash: 'v1_11111111111111111111111111111111',
+        user: 'u1',
+        meta: {
+          errorName: 'WebGLContextLost',
+          errorSummary: 'WebGL context lost for boss@fmkj.top ?token=secret77',
+          fingerprint: 'fp_aaaa1111bbbb2222',
+          source: 'webgl-context-lost',
+          aiAction: 'twin3d',
+          reasonCode: 'webgl_context_lost',
+        },
+        createdAt: iso(25),
+      },
+      {
+        id: 'err-w2',
+        eventType: 'client_error',
+        path: '/projects/[id]/3d',
+        platform: 'web',
+        visitorHash: 'v1_11111111111111111111111111111111',
+        user: 'u1',
+        meta: {
+          errorName: 'WebGLContextLost',
+          errorSummary: 'WebGL context lost',
+          fingerprint: 'fp_aaaa1111bbbb2222',
+          source: 'webgl-context-lost',
+          aiAction: 'twin3d',
+          reasonCode: 'webgl_context_lost',
+        },
+        createdAt: iso(20),
+      },
+      {
+        id: 'err-w3',
+        eventType: 'client_error',
+        path: '/projects/[id]/3d',
+        platform: 'desktop-mac',
+        visitorHash: 'v1_22222222222222222222222222222222',
+        meta: {
+          errorName: 'WebGLContextLost',
+          errorSummary: 'WebGL context lost',
+          fingerprint: 'fp_aaaa1111bbbb2222',
+          source: 'webgl-context-lost',
+          aiAction: 'twin3d',
+          reasonCode: 'webgl_context_lost',
+        },
+        createdAt: iso(15),
+      },
+      // 超过 24h 的历史报错（24h 窗口下必须被排除）
+      {
+        id: 'err-old',
+        eventType: 'client_error',
+        path: '/download',
+        platform: 'web',
+        visitorHash: 'v1_99999999999999999999999999999999',
+        meta: {
+          errorName: 'OldError',
+          errorSummary: 'OldError: should not appear in 24h',
+          fingerprint: 'fp_9999888877776666',
+        },
+        createdAt: iso(26 * 60),
+      },
+    ]
+
+    const report: CustomerUsageReport = {
+      generatedAt: iso(0),
+      kpis: {
+        totalCustomers: 1,
+        activeCustomers7d: 1,
+        totalProjects: 1,
+        totalSheets: 1,
+        zeroPointSheets: 0,
+        totalQuotes: 1,
+        totalContracts: 0,
+        totalAiMessages: 5,
+        totalCreditsConsumed: 10,
+        aiErrorCount: 1,
+      },
+      customers: [
+        {
+          userId: 'u1',
+          name: '张工',
+          email: 'zhang@fmkj.top',
+          phone: '13800138000',
+          aiCredits: 0,
+          creditsConsumed: 10,
+          projectCount: 1,
+          sheetCount: 1,
+          pointCount: 12,
+          quoteCount: 1,
+          contractCount: 0,
+          conversationCount: 1,
+          messageCount: 5,
+          lastActiveAt: iso(10),
+        },
+      ],
+      modelStats: [{ model: 'gemini-4-neon', calls: 5, credits: 10, autoRoutedCount: 2 }],
+      toolStats: [],
+      sheetInspections: [],
+      uploadLogs: [
+        {
+          id: 'u1',
+          createdAt: iso(60),
+          fileName: 'villa.png',
+          mediaId: 'm1',
+          url: '/api/media/file/villa.png',
+          method: 'vision-snap',
+          totalPoints: 12,
+          switches: 4,
+          lights: 8,
+          areas: 3,
+          durationMs: 2100,
+        },
+      ],
+      errorLogs: [
+        {
+          id: 'ai-402',
+          createdAt: iso(10),
+          userId: 'u1',
+          userName: '张工',
+          modelId: 'gemini-4-neon',
+          modelName: 'Gemini 4 Neon',
+          projectId: 'p1',
+          promptPreview: '帮我复刻图纸',
+          errorMessage: '402 积分不足，请联系管理员',
+        },
+      ],
+      recentConversations: [],
+    }
+
+    const overview = aggregateAdminOverview({
+      range: '24h',
+      nowMs,
+      recentOnlineEvents: [],
+      rangeEvents,
+      report,
+      users: [{ id: 'u1', email: 'zhang@fmkj.top', createdAt: iso(110), updatedAt: iso(10) }],
+      wechatUserIds: new Set(),
+      projects: [
+        {
+          id: 'p1',
+          name: '示范别墅',
+          ownerId: 'u1',
+          createdAt: iso(100),
+          updatedAt: iso(10),
+          pointCount: 12,
+          hasSheets: true,
+          hasStandardized: true,
+          hasTwin3d: true,
+          hasQuote: true,
+          hasShare: true,
+          zeroPointSheetCount: 0,
+        },
+      ],
+      sheetOwnerById: new Map(),
+    })
+
+    expect(overview.range).toBe('24h')
+    expect(overview.rangeLabel).toBe('今日（24h）')
+    // 高频报错 Top 10：WebGLContextLost 聚合成 3 次 / 2 会话 / 1 用户，且 26h 前的历史错误不在 24h 窗口中
+    expect(overview.errorFingerprints).toHaveLength(2)
+    expect(overview.errorFingerprints[0]?.fingerprint).toBe('fp_aaaa1111bbbb2222')
+    expect(overview.errorFingerprints[0]?.count).toBe(3)
+    expect(overview.errorFingerprints[0]?.affectedSessions).toBe(2)
+    expect(overview.errorFingerprints[0]?.affectedUsers).toBe(1)
+    expect(overview.errorFingerprints[0]?.primaryRoute).toBe('/projects/[id]/3d')
+    expect(overview.errorFingerprints[0]?.triageMarkdown).toContain('fp_aaaa1111bbbb2222')
+    expect(overview.errorFingerprints[0]?.triageMarkdown).not.toContain('boss@fmkj.top')
+    expect(overview.errorFingerprints[0]?.triageMarkdown).not.toContain('secret77')
+
+    // 8 步宣传期漏斗
+    expect(overview.launchFunnel.stages).toHaveLength(8)
+    expect(overview.launchFunnel.stages.map((s) => s.key)).toEqual([
+      'visit',
+      'download_or_wechat',
+      'register',
+      'create_project',
+      'design_2d',
+      'quote',
+      'twin3d',
+      'share',
+    ])
+    expect(overview.launchFunnel.stages[0]?.count).toBe(3)
+    expect(overview.launchFunnel.stages[1]?.count).toBe(2)
+    expect(overview.launchFunnel.wechatQrOpenCount).toBe(1)
+    expect(overview.launchFunnel.downloadsCount).toBe(1)
+
+    // AI 核心动作健康（3D：3 成功 + 3 失败 = 50% 成功率，中位 1200ms，P95 4200ms）
+    const twin3dRow = overview.aiActionHealth.find((r) => r.action === 'twin3d')
+    expect(twin3dRow).toBeDefined()
+    expect(twin3dRow?.total).toBe(6)
+    expect(twin3dRow?.successRatePct).toBe(50)
+    expect(twin3dRow?.medianMs).toBe(1200)
+    expect(twin3dRow?.p95Ms).toBe(4200)
+    expect(twin3dRow?.topReasonCode).toBe('webgl_context_lost')
+
+    // 积分不足拦截（2 条埋点 + 1 条 402 AI 日志 = 3 次）
+    expect(overview.creditsGuard.insufficientCount).toBe(3)
+    expect(overview.creditsGuard.affectedUsers).toBe(1)
+    expect(overview.health.creditsInsufficientCount).toBe(3)
+    expect(overview.health.p953dLoadMs).toBe(4200)
   })
 })
 

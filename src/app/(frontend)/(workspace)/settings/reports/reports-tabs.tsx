@@ -28,6 +28,7 @@ import {
   TableRow,
 } from '@astryxdesign/core/Table'
 import { TextInput } from '@astryxdesign/core/TextInput'
+import type { AdminErrorStreamItem } from '@/lib/admin-analytics'
 import type { CustomerUsageReport } from '@/lib/usage-diagnostics'
 import { cn } from '@/lib/utils'
 
@@ -607,29 +608,74 @@ export function AiTab({
 
 export function ErrorsTab({
   errorLogs,
+  errorStream = [],
   onCopyError,
+  onCopyStreamError,
 }: {
   errorLogs: CustomerUsageReport['errorLogs']
+  errorStream?: AdminErrorStreamItem[]
   onCopyError: (err: CustomerUsageReport['errorLogs'][number]) => void
+  onCopyStreamError?: (item: AdminErrorStreamItem) => void
 }) {
+  const hasStream = errorStream.length > 0
   return (
     <div className="mt-4">
       <SettingsCard
         title={
           <span className="flex items-center gap-2">
             <Activity className="size-4 text-primary" />
-            AI 与接口异常排障中心
+            前端运行时与 AI 异常明细流水
           </span>
         }
-        description="自动捕获 AI 密钥失效（401）、余额不足（402）、网关拦截（403）、限流（429）或超时等异常。点击右侧复制按钮即可将完整排障上下文复制出来定位问题。"
+        description="按时间倒序汇总前端运行时、WebGL 3D 异常及 AI 服务报错（401 / 402 / 403 / 429 / 超时），所有日志已自动脱敏。"
         headerClassName="pb-3"
       >
-        {errorLogs.length === 0 ? (
+        {!hasStream && errorLogs.length === 0 ? (
           <EmptyState
             compact
             title="当前系统运行良好"
-            description="没有捕获到 AI 对话或工具异常记录"
+            description="没有捕获到前端运行时、WebGL 或 AI 对话异常记录"
           />
+        ) : hasStream ? (
+          <div className="space-y-2.5">
+            {errorStream.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-col gap-1.5 rounded-xl border border-destructive/25 bg-destructive/5 p-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant={item.source === 'ai' ? 'warning' : 'error'}
+                      className="px-1.5 py-0 text-xs"
+                      label={item.source === 'ai' ? 'AI 异常' : '前端异常'}
+                    />
+                    <span className="font-semibold text-foreground">{item.title}</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <span>{formatDateTime(item.createdAt)}</span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      onClick={() => onCopyStreamError?.(item)}
+                      icon={<Copy />}
+                      label="复制排查单"
+                    />
+                  </div>
+                </div>
+                <div className="text-foreground">{item.summary}</div>
+                <div className="text-muted-foreground">
+                  触发方：<strong className="text-foreground">{item.actorLabel}</strong>
+                  {item.path ? ` · 路由：${item.path}` : ''}
+                  {item.platform
+                    ? ` · 终端：${item.platform}${item.appVersion ? ` v${item.appVersion}` : ''}`
+                    : ''}
+                  {item.modelName ? ` · 模型：${item.modelName}` : ''}
+                </div>
+              </div>
+            ))}
+          </div>
         ) : (
           <div className="space-y-2.5">
             {errorLogs.map((err) => (

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   analyticsPathLabel,
+  computeErrorFingerprint,
+  extractClientErrorDetail,
   inferDownloadTarget,
   isIgnoredAnalyticsPath,
   isKnownCrawlerUserAgent,
@@ -142,7 +144,7 @@ describe('analytics-schema 白名单与隐私脱敏校验', () => {
     })
     expect(badDownload.ok).toBe(false)
 
-    // client_error 自动脱敏错误摘要
+    // client_error 自动脱敏错误摘要并补齐 errorName 与稳定 fingerprint
     const errRes = parseAnalyticsEventPayload({
       eventType: 'client_error',
       path: '/projects/550e8400-e29b-41d4-a716-446655440000/3d',
@@ -156,6 +158,100 @@ describe('analytics-schema 白名单与隐私脱敏校验', () => {
       expect(errRes.event.path).toBe('/projects/[id]/3d')
       expect(errRes.event.meta?.errorSummary).not.toContain('test@fmkj.top')
       expect(errRes.event.meta?.errorSummary).not.toContain('13900001111')
+      expect(errRes.event.meta?.errorName).toBe('TypeError')
+      expect(errRes.event.meta?.fingerprint).toMatch(/^fp_[a-f0-9]{16}$/)
     }
+  })
+
+  it('#604 宣传期白名单事件兼容落库枚举并自动计算稳定错误指纹', () => {
+    const vid = 'v1_0123456789abcdef0123456789abcdef'
+
+    const wechat = parseAnalyticsEventPayload({
+      eventType: 'wechat_qr_open',
+      path: '/?utm=launch',
+      platform: 'web',
+      visitorHash: vid,
+      meta: { source: 'home-fab' },
+    })
+    expect(wechat.ok).toBe(true)
+    if (wechat.ok) {
+      expect(wechat.event.eventType).toBe('funnel')
+      expect(wechat.event.meta?.step).toBe('wechat_qr_open')
+      expect(wechat.event.meta?.action).toBe('wechat_qr_open')
+    }
+
+    const credits = parseAnalyticsEventPayload({
+      eventType: 'credits_insufficient',
+      path: '/projects/550e8400-e29b-41d4-a716-446655440000/point-map',
+      platform: 'desktop-mac',
+      visitorHash: vid,
+      meta: { aiAction: 'smart_points', reasonCode: '402_insufficient' },
+    })
+    expect(credits.ok).toBe(true)
+    if (credits.ok) {
+      expect(credits.event.eventType).toBe('funnel')
+      expect(credits.event.path).toBe('/projects/[id]/point-map')
+      expect(credits.event.meta?.step).toBe('credits_insufficient')
+      expect(credits.event.meta?.aiAction).toBe('smart_points')
+    }
+
+    const aiFailed = parseAnalyticsEventPayload({
+      eventType: 'ai_step_failed',
+      path: '/projects/550e8400-e29b-41d4-a716-446655440000/3d',
+      platform: 'web',
+      visitorHash: vid,
+      meta: { aiAction: 'twin3d', reasonCode: 'webgl_context_lost', durationMs: 1450 },
+    })
+    expect(aiFailed.ok).toBe(true)
+    if (aiFailed.ok) {
+      expect(aiFailed.event.eventType).toBe('client_error')
+      expect(aiFailed.event.meta?.action).toBe('ai_step_failed')
+      expect(aiFailed.event.meta?.errorName).toBe('AiStepFailed')
+      expect(aiFailed.event.meta?.fingerprint).toMatch(/^fp_[a-f0-9]{16}$/)
+      expect(aiFailed.event.meta?.durationMs).toBe(1450)
+    }
+
+    const funnelStep = parseAnalyticsEventPayload({
+      eventType: 'funnel_step',
+      path: '/express',
+      platform: 'web',
+      visitorHash: vid,
+      meta: { step: 'create_project', source: 'express-wizard' },
+    })
+    expect(funnelStep.ok).toBe(true)
+    if (funnelStep.ok) {
+      expect(funnelStep.event.eventType).toBe('funnel')
+      expect(funnelStep.event.meta?.step).toBe('create_project')
+    }
+
+    // 同类错误（仅动态 UUID / 行列号 / 邮箱不同）必须收敛为同一稳定指纹
+    const fp1 = computeErrorFingerprint({
+      errorName: 'TypeError',
+      message:
+        'TypeError: Cannot read geometry of 550e8400-e29b-41d4-a716-446655440000 at mesh.ts:120:14 for a@b.com',
+      path: '/projects/550e8400-e29b-41d4-a716-446655440000/3d',
+    })
+    const fp2 = computeErrorFingerprint({
+      errorName: 'TypeError',
+      message:
+        'TypeError: Cannot read geometry of 11111111-2222-3333-4444-555555555555 at mesh.ts:88:9 for c@d.com',
+      path: '/projects/11111111-2222-3333-4444-555555555555/3d',
+    })
+    const fpOtherRoute = computeErrorFingerprint({
+      errorName: 'TypeError',
+      message:
+        'TypeError: Cannot read geometry of 11111111-2222-3333-4444-555555555555 at mesh.ts:88:9',
+      path: '/asset-lab',
+    })
+    expect(fp1).toBe(fp2)
+    expect(fp1).not.toBe(fpOtherRoute)
+
+    const detail = extractClientErrorDetail(
+      new TypeError('Failed with Authorization: Bearer secret123'),
+    )
+    expect(detail.errorName).toBe('TypeError')
+    expect(detail.errorSummary).toBe('TypeError: Failed with Authorization: [REDACTED]')
+    expect(detail.errorSummary).not.toContain('secret123')
+    expect(detail.errorSummary).not.toContain('[REDACTED]]')
   })
 })

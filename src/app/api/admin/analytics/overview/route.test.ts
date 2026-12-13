@@ -69,4 +69,39 @@ describe('GET /api/admin/analytics/overview 权限与参数边界', () => {
     expect(json.ok).toBe(true)
     expect(json.data.range).toBe('30d')
   })
+
+  it('#604 支持 range=24h 时间窗并返回宣传期作战诊断完整结构', async () => {
+    mocks.requireCmsAdminSession.mockResolvedValue({
+      ok: true,
+      adminId: 'admin-1',
+      email: 'admin@fmkj.top',
+    })
+    mocks.loadAdminAnalyticsOverview.mockResolvedValue({
+      range: '24h',
+      rangeLabel: '今日（24h）',
+      errorFingerprints: [{ fingerprint: 'fp_aaaa1111bbbb2222', count: 4 }],
+      launchFunnel: { stages: [], overallConversionPct: 25 },
+      aiActionHealth: [{ action: 'twin3d', successRatePct: 92, medianMs: 900, p95Ms: 2400 }],
+      creditsGuard: { insufficientCount: 2, affectedUsers: 1, affectedSessions: 2 },
+    })
+
+    const res = await GET(
+      new Request('http://localhost:3000/api/admin/analytics/overview?range=24h'),
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    expect(mocks.loadAdminAnalyticsOverview).toHaveBeenCalledWith('24h')
+    const json = (await res.json()) as {
+      ok: boolean
+      data: {
+        range: string
+        errorFingerprints: Array<{ fingerprint: string; count: number }>
+        creditsGuard: { insufficientCount: number }
+      }
+    }
+    expect(json.ok).toBe(true)
+    expect(json.data.range).toBe('24h')
+    expect(json.data.errorFingerprints[0]?.fingerprint).toBe('fp_aaaa1111bbbb2222')
+    expect(json.data.creditsGuard.insufficientCount).toBe(2)
+  })
 })
