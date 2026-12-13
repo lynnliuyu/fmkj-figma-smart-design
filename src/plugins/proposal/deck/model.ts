@@ -13,7 +13,7 @@ import {
   type Room,
 } from '@/lib/project-docs'
 import type { AreaInfo, SheetInfo } from '@/lib/point-scene'
-import { quoteTotals } from '@/lib/quotes'
+import { isPendingQuotePrice, quoteTotals } from '@/lib/quotes'
 
 export const pad = (n: number) => String(n).padStart(2, '0')
 export const money = (n: number) =>
@@ -240,6 +240,7 @@ export function buildDeck(d: ProjectDocsData) {
         )
         .slice(0, Math.max(0, Math.floor(item.quantity)))
       for (const p of pts) refOfPoint.set(p.id, ref)
+      const pending = isPendingQuotePrice(item, product)
       items.push({
         ref,
         deviceType,
@@ -249,9 +250,9 @@ export function buildDeck(d: ProjectDocsData) {
         brand: product?.deviceType === deviceType ? (product.brand?.name ?? null) : null,
         unit: item.unit ?? '个',
         count: item.quantity,
-        price: item.price,
-        subtotal: Math.round(item.price * item.quantity * 100) / 100,
-        pending: false,
+        price: pending ? 0 : item.price,
+        subtotal: pending ? 0 : Math.round(item.price * item.quantity * 100) / 100,
+        pending,
         codes: pts.map((p) => p.code),
         rooms: [...new Set(pts.map((p) => roomOfPoint.get(p.id) ?? roomName(p)))],
       })

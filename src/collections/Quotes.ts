@@ -78,8 +78,17 @@ export const Quotes: CollectionConfig = {
         }
         return data
       },
-      // 金额始终由服务端按明细重新计算，不信任客户端提交的合计。
+      // 金额始终由服务端按明细重新计算，不信任客户端提交的合计；填入正价时自动清除 pricePending。
       ({ data, originalDoc }) => {
+        if (Array.isArray(data.items)) {
+          data.items = data.items.map((raw) => {
+            const item = raw as { price?: unknown; pricePending?: unknown }
+            if (item?.pricePending === true && isPositiveQuotePrice(item.price)) {
+              return { ...item, pricePending: false }
+            }
+            return raw
+          })
+        }
         const items = data.items ?? originalDoc?.items ?? []
         const fees = data.fees ?? originalDoc?.fees ?? []
         const discount = data.discount ?? originalDoc?.discount ?? 0
@@ -199,6 +208,13 @@ export const Quotes: CollectionConfig = {
               required: true,
               min: 0,
               defaultValue: 1,
+            },
+            {
+              name: 'pricePending',
+              label: '待报价',
+              type: 'checkbox',
+              defaultValue: false,
+              admin: { description: '显式标记为待报价（不计入总价，区别于 0 元赠品）' },
             },
           ],
         },

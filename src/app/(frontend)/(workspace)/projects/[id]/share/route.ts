@@ -8,7 +8,7 @@ import { withProjectLock } from '@/lib/project-lock'
 import { rejectCrossOrigin } from '@/lib/ai-channels-http'
 import {
   getProjectRole,
-  parseShareConfig,
+  parseInviteConfig,
   presentShareConfig,
   type CollaboratorItem,
   type CollaboratorRole,
@@ -62,6 +62,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   const rawProj = project as unknown as {
     owner?: unknown
     collaborators?: CollaboratorItem[] | null
+    inviteConfig?: unknown
     shareConfig?: unknown
   }
   const role = getProjectRole(
@@ -70,24 +71,35 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   )
   if (!role) return fail(403, '你没有该项目的访问权限')
 
-  const shareConfig = parseShareConfig(rawProj.shareConfig)
+  // 协作者 /join 邀请配置独立存储在 inviteConfig，绝不触碰业主只读 shareConfig / shareToken
+  const hasPersistedInvite =
+    Boolean(rawProj.inviteConfig) &&
+    typeof (rawProj.inviteConfig as { token?: unknown })?.token === 'string' &&
+    (rawProj.inviteConfig as { token: string }).token.trim().length >= 12
+  const inviteConfig = parseInviteConfig(rawProj.inviteConfig, rawProj.shareConfig)
 
-  // 仅当项目管理员（owner）首次打开时将自动生成的 token 持久化到项目中
-  if (
-    role === 'owner' &&
-    (!rawProj.shareConfig ||
-      typeof (rawProj.shareConfig as { token?: unknown })?.token !== 'string')
-  ) {
+  // 仅当项目管理员（owner）首次打开且尚未拆分 inviteConfig 时持久化到 inviteConfig
+  if (role === 'owner' && !hasPersistedInvite) {
     await payload
       .update({
         collection: 'projects',
         id: project.id,
-        data: { shareConfig } as never,
+        data: { inviteConfig } as never,
         overrideAccess: true,
         depth: 0,
       })
       .catch(() => null)
   }
+
+  const presentedInvite =
+    role === 'owner'
+      ? presentShareConfig(inviteConfig)
+      : {
+          enabled: inviteConfig.enabled,
+          role: inviteConfig.role,
+          token: '',
+          hasPassword: Boolean(inviteConfig.passwordHash),
+        }
 
   const ownerObj =
     typeof project.owner === 'object' && project.owner ? (project.owner as User) : null
@@ -99,15 +111,9 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       name: ownerObj?.name ?? '项目创建者',
       email: ownerObj?.email ?? '',
     },
-    shareConfig:
-      role === 'owner'
-        ? presentShareConfig(shareConfig)
-        : {
-            enabled: shareConfig.enabled,
-            role: shareConfig.role,
-            token: '',
-            hasPassword: Boolean(shareConfig.passwordHash),
-          },
+    inviteConfig: presentedInvite,
+    // 保持响应键 shareConfig 向后兼容前端弹窗读取，但对应数据仅来自独立 inviteConfig
+    shareConfig: presentedInvite,
     collaborators: serializeCollaborators(rawProj.collaborators),
   })
 }
@@ -155,7 +161,10 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     }
 
     if (body.action === 'config') {
-      const current = parseShareConfig(project.shareConfig)
+      const current = parseInviteConfig(
+        (project as unknown as { inviteConfig?: unknown }).inviteConfig,
+        project.shareConfig,
+      )
       const nextConfig = {
         ...current,
         enabled: typeof body.enabled === 'boolean' ? body.enabled : current.enabled,
@@ -166,11 +175,12 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
         collection: 'projects',
         id: project.id,
         req,
-        data: { shareConfig: nextConfig } as never,
+        data: { inviteConfig: nextConfig } as never,
         overrideAccess: true,
         depth: 0,
       })
-      return Response.json({ ok: true, shareConfig: presentShareConfig(nextConfig) })
+      const presented = presentShareConfig(nextConfig)
+      return Response.json({ ok: true, inviteConfig: presented, shareConfig: presented })
     }
 
     if (body.action === 'collaborator' && body.userId) {

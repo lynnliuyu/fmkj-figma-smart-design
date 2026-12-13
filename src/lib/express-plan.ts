@@ -404,6 +404,7 @@ export type ExpressQuoteDraftItem = {
   sku: string
   unit: string
   price: number
+  pricePending: boolean
   quantity: number
 }
 
@@ -452,17 +453,22 @@ export function buildExpressQuoteDraft(opts: {
         DEVICE_TYPE_ORDER.indexOf(a.p.deviceType ?? a.row.deviceType) -
         DEVICE_TYPE_ORDER.indexOf(b.p.deviceType ?? b.row.deviceType),
     )
-    .map(({ p, row }) => ({
-      product: p.id,
-      deviceType: p.deviceType ?? row.deviceType,
-      image: p.image?.id ?? null,
-      name: p.name,
-      shortName: p.shortName ?? null,
-      sku: p.sku,
-      unit: p.unit,
-      price: opts.role === 'owner' ? pickOwnerCatalogUnitPrice(p) : 0,
-      quantity: row.count,
-    }))
+    .map(({ p, row }) => {
+      const unitPrice = opts.role === 'owner' ? pickOwnerCatalogUnitPrice(p) : 0
+      const pricePending = opts.role === 'integrator' || !(unitPrice > 0)
+      return {
+        product: p.id,
+        deviceType: p.deviceType ?? row.deviceType,
+        image: p.image?.id ?? null,
+        name: p.name,
+        shortName: p.shortName ?? null,
+        sku: p.sku,
+        unit: p.unit,
+        price: pricePending ? 0 : unitPrice,
+        pricePending,
+        quantity: row.count,
+      }
+    })
 
   const cleanName =
     opts.projectName
@@ -535,6 +541,7 @@ export type SerializableQuoteSource = {
     sku?: string | null
     unit?: string | null
     price?: number | null
+    pricePending?: boolean | null
     quantity?: number | null
   }> | null
 }
@@ -591,12 +598,33 @@ export function serializeExpressQuoteView(opts: {
       }
     }
 
-    const storedPrice =
+    const hasPositiveStoredPrice =
       typeof row.price === 'number' && Number.isFinite(row.price) && row.price > 0
-        ? round2(row.price)
-        : catProduct
-          ? pickOwnerCatalogUnitPrice(catProduct)
-          : 0
+    if (row.pricePending === true && !hasPositiveStoredPrice) {
+      const hasJdLink = Boolean(productId && catProduct?.hasJdLink)
+      return {
+        id: row.id ? String(row.id) : null,
+        productId,
+        deviceType: row.deviceType ?? catProduct?.deviceType ?? null,
+        imageUrl: catProduct?.image?.url ?? null,
+        name: row.name || catProduct?.name || '智能设备',
+        shortName: row.shortName ?? catProduct?.shortName ?? null,
+        sku: row.sku ?? catProduct?.sku ?? '',
+        unit: row.unit ?? catProduct?.unit ?? '个',
+        quantity,
+        unitPrice: null,
+        subtotal: null,
+        priceLabel: '待报价',
+        hasJdLink,
+        jdRedirectPath: hasJdLink && productId ? `/go/p/${productId}` : null,
+      }
+    }
+
+    const storedPrice = hasPositiveStoredPrice
+      ? round2(row.price!)
+      : catProduct
+        ? pickOwnerCatalogUnitPrice(catProduct)
+        : 0
     const subtotal = round2(storedPrice * quantity)
     const hasJdLink = Boolean(productId && catProduct?.hasJdLink)
 
@@ -612,7 +640,7 @@ export function serializeExpressQuoteView(opts: {
       quantity,
       unitPrice: storedPrice,
       subtotal,
-      priceLabel: storedPrice > 0 ? `¥${storedPrice.toLocaleString('zh-CN')}` : '待定',
+      priceLabel: storedPrice > 0 ? `¥${storedPrice.toLocaleString('zh-CN')}` : '待报价',
       hasJdLink,
       jdRedirectPath: hasJdLink && productId ? `/go/p/${productId}` : null,
     }

@@ -48,6 +48,7 @@ export function ProjectAutomationPlayer({
   scripts,
   hasGarage = false,
   readOnly = false,
+  sandbox = false,
   ready,
   setScene,
   setViewMode,
@@ -56,6 +57,7 @@ export function ProjectAutomationPlayer({
   scripts: ProjectAutomationScript[]
   hasGarage?: boolean
   readOnly?: boolean
+  sandbox?: boolean
   ready: boolean
   setScene: (sceneId: Twin3dSceneId) => void
   setViewMode: (viewMode: '2d' | '3d', animate?: boolean, durationSec?: number) => void
@@ -213,6 +215,7 @@ export function ProjectAutomationPlayer({
       data-active-scene={activeSceneId ?? ''}
       data-has-garage={hasGarage ? 'true' : 'false'}
       data-readonly={readOnly ? 'true' : 'false'}
+      data-sandbox={sandbox ? 'true' : 'false'}
       className="shrink-0 border-t border-[#DFC293]/25 bg-[#141311] text-[#F4F1EA]"
     >
       <div
@@ -311,11 +314,19 @@ export function ProjectAutomationPlayer({
               <span>人·车·家</span>
             </span>
           )}
-          {readOnly && (
+          {readOnly ? (
             <span className="inline-flex items-center rounded-full border border-white/14 bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-[#D0C7B5]">
               只读预览
             </span>
-          )}
+          ) : sandbox ? (
+            <span
+              data-slot="project-sandbox-badge"
+              title="纯前端 WebGL 沙盒体验，所有开关与场景操作不写入数据库或实机"
+              className="inline-flex items-center rounded-full border border-[#DFC293]/35 bg-[#DFC293]/12 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-[#F2D9AE]"
+            >
+              沙盒体验
+            </span>
+          ) : null}
           {scripts.length > 0 && (
             <button
               type="button"

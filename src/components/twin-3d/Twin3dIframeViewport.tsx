@@ -72,6 +72,8 @@ export type Twin3dIframeViewportProps = {
   initialTheme?: Twin3dStudioTheme
   interactive?: boolean
   intro?: boolean
+  sharePermission?: 'sandbox' | 'view'
+  readonly?: boolean
   className?: string
   iframeClassName?: string
   hasFooter?: boolean
@@ -109,6 +111,8 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
       initialTheme,
       interactive = false,
       intro,
+      sharePermission,
+      readonly = false,
       className,
       iframeClassName,
       hasFooter = false,
@@ -153,6 +157,8 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
               theme: initialTheme,
               interactive,
               intro,
+              sharePermission,
+              readonly,
               configuredUrl,
             })
           : null,
@@ -165,6 +171,8 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
         initialTheme,
         interactive,
         intro,
+        sharePermission,
+        readonly,
         configuredUrl,
       ],
     )

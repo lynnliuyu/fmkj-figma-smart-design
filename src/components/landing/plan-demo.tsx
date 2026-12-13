@@ -23,6 +23,7 @@ import { Tab, TabList } from '@astryxdesign/core/TabList'
 import { ToggleButton } from '@astryxdesign/core/ToggleButton'
 import { categoryOfType, DEVICE_CATEGORIES } from '@/lib/device-types'
 import type { LandingShowcase, ShowcaseLine, ShowcasePoint } from '@/lib/landing-showcase'
+import { PENDING_QUOTE_PRICE_BADGE } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 
 import { money } from './section'
@@ -33,7 +34,13 @@ const VW = 1200
 const VH = 800
 const ICON = 34
 
-type Row = { type: string; qty: number; line: ShowcaseLine | null; subtotal: number }
+type Row = {
+  type: string
+  qty: number
+  line: ShowcaseLine | null
+  pendingLine: { type: string; name: string; sku: string; unit: string; quantity: number } | null
+  subtotal: number
+}
 
 const catSlug = (type: string) => categoryOfType(type)?.slug ?? 'other'
 const CAT_ORDER = new Map<string, number>(DEVICE_CATEGORIES.map((c, i) => [c.slug, i]))
@@ -66,6 +73,23 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
   const focusType = hoverType ?? pinnedType
 
   const lineOf = useMemo(() => buildLineByType(quote?.lines), [quote?.lines])
+  const pendingLineOf = useMemo(() => {
+    const map = new Map<
+      string,
+      { type: string; name: string; sku: string; unit: string; quantity: number }
+    >()
+    for (const p of quote?.pendingPriceLines ?? []) {
+      if (!map.has(p.type)) map.set(p.type, p)
+    }
+    return map
+  }, [quote?.pendingPriceLines])
+  const allPendingQuote = Boolean(
+    quote &&
+    quote.lines.length === 0 &&
+    (quote.pendingPriceLines?.length ?? 0) > 0 &&
+    quote.fees.length === 0 &&
+    !(quote.discount > 0),
+  )
 
   const categories = useMemo(() => {
     const counts = new Map<string, number>()
@@ -92,11 +116,12 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
     const list: Row[] = [...qty]
       .map(([type, n]) => {
         const line = lineOf.get(type) ?? null
-        return { type, qty: n, line, subtotal: line ? line.price * n : 0 }
+        const pendingLine = !line ? (pendingLineOf.get(type) ?? null) : null
+        return { type, qty: n, line, pendingLine, subtotal: line ? line.price * n : 0 }
       })
       .sort((a, b) => catOrder(a.type) - catOrder(b.type) || b.subtotal - a.subtotal)
     return { rows: list, floorTotal: list.reduce((s, r) => s + r.subtotal, 0) }
-  }, [visible, lineOf])
+  }, [visible, lineOf, pendingLineOf])
 
   if (!sheet) return null
   const vw = sheet.width && sheet.width > 0 ? sheet.width : VW
@@ -121,6 +146,7 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
       return next
     })
   const ticketLine = ticket ? lineOf.get(ticket.type) : undefined
+  const ticketPendingLine = ticket && !ticketLine ? pendingLineOf.get(ticket.type) : undefined
 
   return (
     <div
@@ -169,7 +195,9 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
               className="hidden sm:inline-flex"
               label={quoteStatusBadge.label}
             />
-            <span className="font-semibold tabular-nums">{money(quote.total)}</span>
+            <span className="font-semibold tabular-nums">
+              {allPendingQuote ? PENDING_QUOTE_PRICE_BADGE : money(quote.total)}
+            </span>
           </div>
         ) : null}
       </div>
@@ -333,7 +361,13 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
                 )
               })}
             </svg>
-            {ticket ? <PriceTicket point={ticket} line={ticketLine ?? null} /> : null}
+            {ticket ? (
+              <PriceTicket
+                point={ticket}
+                line={ticketLine ?? null}
+                pendingLine={ticketPendingLine ?? null}
+              />
+            ) : null}
           </div>
         </div>
 
@@ -368,16 +402,18 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
                     <PointMarker type={r.type} className="mt-0.5 size-6 shrink-0" />
                     <span className="min-w-0 flex-1">
                       <span className="line-clamp-2 text-sm leading-snug text-foreground">
-                        {r.line?.name ?? deviceTypeName(r.type)}
+                        {r.line?.name ?? r.pendingLine?.name ?? deviceTypeName(r.type)}
                       </span>
                       <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums">
                         {r.line
                           ? `${r.qty} ${r.line.unit} × ${money(r.line.price)}`
-                          : `${r.qty} 个 · 未选型`}
+                          : r.pendingLine
+                            ? `${r.qty} ${r.pendingLine.unit} · ${PENDING_QUOTE_PRICE_BADGE}`
+                            : `${r.qty} 个 · 未选型`}
                       </span>
                     </span>
                     <span className="shrink-0 pt-0.5 text-right text-sm font-medium tabular-nums">
-                      {r.line ? money(r.subtotal) : '—'}
+                      {r.line ? money(r.subtotal) : r.pendingLine ? PENDING_QUOTE_PRICE_BADGE : '—'}
                     </span>
                   </button>
                 </li>
@@ -391,9 +427,11 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
               {quote ? (
                 <>
                   <div className="mt-2 flex items-baseline justify-between gap-3">
-                    <span className="text-sm font-medium">全屋报价合计</span>
+                    <span className="text-sm font-medium">
+                      {quote.pendingPriceLines?.length ? '已定价合计' : '全屋报价合计'}
+                    </span>
                     <span className="text-2xl font-semibold tracking-tight tabular-nums">
-                      {money(quote.total)}
+                      {allPendingQuote ? PENDING_QUOTE_PRICE_BADGE : money(quote.total)}
                     </span>
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
@@ -412,7 +450,15 @@ export function PlanDemo({ data }: { data: LandingShowcase }) {
 }
 
 /** 价签：设备名称、型号、单价、所在房间 */
-function PriceTicket({ point, line }: { point: ShowcasePoint; line: ShowcaseLine | null }) {
+function PriceTicket({
+  point,
+  line,
+  pendingLine,
+}: {
+  point: ShowcasePoint
+  line: ShowcaseLine | null
+  pendingLine: { name: string; sku: string; unit: string } | null
+}) {
   const below = point.ry < 0.28
   const shift = point.rx < 0.18 ? '0%' : point.rx > 0.82 ? '-100%' : '-50%'
   return (
@@ -429,9 +475,11 @@ function PriceTicket({ point, line }: { point: ShowcasePoint; line: ShowcaseLine
         <PointMarker type={point.type} className="size-8" />
         <div className="min-w-0">
           <p className="text-sm leading-snug font-medium">
-            {line?.name ?? deviceTypeName(point.type)}
+            {line?.name ?? pendingLine?.name ?? deviceTypeName(point.type)}
           </p>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">{line?.sku || '尚未选型'}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+            {line?.sku || pendingLine?.sku || '尚未选型'}
+          </p>
         </div>
       </div>
       <div className="mt-2.5 flex items-baseline justify-between border-t border-border pt-2 text-xs">
@@ -441,7 +489,7 @@ function PriceTicket({ point, line }: { point: ShowcasePoint; line: ShowcaseLine
           {point.stripLengthMm ? ` · ${formatMmMeters(point.stripLengthMm)}` : ''}
         </span>
         <span className="text-base font-semibold tabular-nums">
-          {line ? money(line.price) : '—'}
+          {line ? money(line.price) : pendingLine ? PENDING_QUOTE_PRICE_BADGE : '—'}
           {line ? (
             <span className="text-xs font-normal text-muted-foreground"> / {line.unit}</span>
           ) : null}

@@ -112,7 +112,7 @@ it('queues until the project handshake, sends ordered patches and leaves share m
           }),
         )
       })
-    expect(iframe.src).toContain('perm=view')
+    expect(iframe.src).toContain('perm=sandbox')
     await click('自动化剧本')
     await click('柔光起夜')
     expect(container.querySelector('[data-playback-status="waiting_3d"]')).not.toBeNull()
@@ -175,13 +175,14 @@ it('mounts standard autoplay + 5 whole-house scenes by default on project/share 
     const frameWindow = iframe.contentWindow!
     const post = vi.spyOn(frameWindow, 'postMessage').mockImplementation(() => undefined)
 
-    // Share mode stays strictly read-only with perm=view and mounts standard bar by default
-    expect(iframe.src).toContain('perm=view')
+    // Share mode defaults to pure-frontend perm=sandbox (zero fetch/DB writes) and mounts standard bar by default
+    expect(iframe.src).toContain('perm=sandbox')
+    expect(iframe.src).toContain('share=1')
     expect(container.querySelector('[data-slot="project-standard-scenes-bar"]')).not.toBeNull()
     expect(container.querySelector('[data-slot="project-car-home-badge"]')?.textContent).toContain(
       '人·车·家',
     )
-    expect(container.textContent).toContain('只读预览')
+    expect(container.textContent).toContain('沙盒体验')
     expect(container.querySelectorAll('[data-standard-scene]')).toHaveLength(5)
 
     // Complete handshake
@@ -275,6 +276,35 @@ it('mounts standard autoplay + 5 whole-house scenes by default on project/share 
     await act(async () => root.unmount())
     container.remove()
     vi.useRealTimers()
+    navigation.disableChildFrameNavigation = false
+    delete env.IS_REACT_ACT_ENVIRONMENT
+  }
+})
+
+it('preserves explicit readonly=1 / perm=view compatibility on share host', async () => {
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  const { navigation } = (
+    window as unknown as {
+      happyDOM: { settings: { navigation: { disableChildFrameNavigation: boolean } } }
+    }
+  ).happyDOM.settings
+  navigation.disableChildFrameNavigation = true
+  env.IS_REACT_ACT_ENVIRONMENT = true
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  try {
+    await act(async () =>
+      root.render(<Twin3dIframeHost mode="share" readonly payload={GARAGE_PROJECT_PAYLOAD} />),
+    )
+    const iframe = container.querySelector('iframe')!
+    expect(iframe.src).toContain('share=1')
+    expect(iframe.src).toContain('perm=view')
+    expect(iframe.src).toContain('readonly=1')
+    expect(container.textContent).toContain('只读预览')
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
     navigation.disableChildFrameNavigation = false
     delete env.IS_REACT_ACT_ENVIRONMENT
   }

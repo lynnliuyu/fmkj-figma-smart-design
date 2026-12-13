@@ -27,6 +27,7 @@ import * as migration_20261207_120000_add_product_jd_union_fields from './202612
 import * as migration_20261209_160000_add_product_tb_fields from './20261209_160000_add_product_tb_fields'
 import * as villaDeviceRoomOptions from './20261211_120000_add_villa_device_room_options'
 import * as siteAnalyticsEvents from './20261212_180000_add_site_analytics_events'
+import * as quotePricePendingAndProjectShareIndex from './20261213_103000_quote_price_pending_and_project_share_index'
 
 export const migrations = [
   {
@@ -157,4 +158,8 @@ export const migrations = [
   },
   { ...villaDeviceRoomOptions, name: '20261211_120000_add_villa_device_room_options' },
   { ...siteAnalyticsEvents, name: '20261212_180000_add_site_analytics_events' },
+  {
+    ...quotePricePendingAndProjectShareIndex,
+    name: '20261213_103000_quote_price_pending_and_project_share_index',
+  },
 ]

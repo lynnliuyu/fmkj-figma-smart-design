@@ -22,7 +22,7 @@ import { DEFAULT_PAYMENTS, paymentAmounts, rmbUpper } from '@/lib/contracts'
 import { categoryOfType, DEVICE_CATEGORIES } from '@/lib/device-types'
 import type { LandingShowcase, ShowcaseLine, ShowcaseQuote } from '@/lib/landing-showcase'
 import { quoteShortTitle } from '@/lib/project-name'
-import { yuan } from '@/lib/quotes'
+import { PENDING_QUOTE_PRICE_BADGE, yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 
 import { buildLineByType, deviceTypeName } from './showcase-shared'
@@ -276,6 +276,12 @@ export const QuoteSheet = memo(function QuoteSheet({
   }, [data.sheets, quote.lines, quote.pendingPriceLines])
 
   const feeTotal = quote.fees.reduce((s, f) => s + f.amount, 0)
+  const allPendingQuote =
+    quote.lines.length === 0 &&
+    (quote.pendingPriceLines?.length ?? 0) > 0 &&
+    feeTotal === 0 &&
+    !(quote.discount > 0)
+  const totalDisplay = allPendingQuote ? PENDING_QUOTE_PRICE_BADGE : yuan(quote.total)
   const budgetPayments = useMemo(() => paymentAmounts(quote.total, DEFAULT_PAYMENTS), [quote.total])
   const mobileRows = expanded ? quote.lines.length : 6
   const folded = expanded ? 0 : quote.lines.length - mobileRows
@@ -303,7 +309,7 @@ export const QuoteSheet = memo(function QuoteSheet({
         <div className="mt-6">
           <DocTitle
             style={style}
-            no={yuan(quote.total).replace('.00', '')}
+            no={allPendingQuote ? PENDING_QUOTE_PRICE_BADGE : yuan(quote.total).replace('.00', '')}
             title="报价单"
             subtitle={`${data.project.name} · ${quoteLabel}（${data.sheets.length} 层 · ${data.pointCount} 个点位）`}
             tag="QUOTATION"
@@ -413,11 +419,13 @@ export const QuoteSheet = memo(function QuoteSheet({
                     {quote.pendingPriceLines?.length ? '已定价合计' : '报价合计'}
                   </div>
                   <div className="doc-numeral mt-1 text-[30px] leading-none text-doc-accent">
-                    {yuan(quote.total)}
+                    {totalDisplay}
                   </div>
-                  <div className="mt-2 text-[11.5px] text-doc-muted">
-                    大写：{rmbUpper(quote.total)}
-                  </div>
+                  {allPendingQuote ? null : (
+                    <div className="mt-2 text-[11.5px] text-doc-muted">
+                      大写：{rmbUpper(quote.total)}
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-1 text-left text-[11.5px] sm:text-right">
                   <div>
@@ -695,7 +703,7 @@ export const QuoteSheet = memo(function QuoteSheet({
               <span className="doc-strong">
                 {quote.pendingPriceLines?.length ? '已定价合计' : '合计'}
               </span>
-              <span className="doc-numeral text-xl text-doc-accent">{yuan(quote.total)}</span>
+              <span className="doc-numeral text-xl text-doc-accent">{totalDisplay}</span>
             </div>
           </div>
         ) : null}

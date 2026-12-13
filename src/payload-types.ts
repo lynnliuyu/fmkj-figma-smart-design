@@ -582,6 +582,16 @@ export interface Project {
     | number
     | boolean
     | null;
+  shareToken?: string | null;
+  inviteConfig?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   createdBy?:
     | ({
         relationTo: 'admins';
@@ -662,6 +672,10 @@ export interface Quote {
         unit?: string | null;
         price: number;
         quantity: number;
+        /**
+         * 显式标记为待报价（不计入总价，区别于 0 元赠品）
+         */
+        pricePending?: boolean | null;
         id?: string | null;
       }[]
     | null;
@@ -2081,6 +2095,8 @@ export interface ProjectsSelect<T extends boolean = true> {
       };
   displayProfile?: T;
   shareConfig?: T;
+  shareToken?: T;
+  inviteConfig?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -2106,6 +2122,7 @@ export interface QuotesSelect<T extends boolean = true> {
         unit?: T;
         price?: T;
         quantity?: T;
+        pricePending?: T;
         id?: T;
       };
   fees?:

@@ -61,6 +61,7 @@ const EDITABLE_WHEN_ARCHIVED = new Set([
   'status',
   'archivedAt',
   'pointCount',
+  'shareToken',
   'updatedAt',
   'createdAt',
   'id',
@@ -155,6 +156,21 @@ export const Projects: CollectionConfig = {
         if (data.status === 'archived' && originalDoc?.status !== 'archived')
           data.archivedAt = new Date().toISOString()
         if (data.status !== 'archived') data.archivedAt = null
+        // 业主只读分享凭证顶层索引列与 shareConfig.token 自动保持同步（避免全表扫 limit:1000）
+        const hasShareConfigInData = Object.prototype.hasOwnProperty.call(data, 'shareConfig')
+        const effectiveShareConfig = hasShareConfigInData
+          ? data.shareConfig
+          : originalDoc?.shareConfig
+        if (hasShareConfigInData || (effectiveShareConfig && !originalDoc?.shareToken)) {
+          const rawToken =
+            effectiveShareConfig &&
+            typeof effectiveShareConfig === 'object' &&
+            !Array.isArray(effectiveShareConfig)
+              ? (effectiveShareConfig as { token?: unknown }).token
+              : null
+          const trimmedToken = typeof rawToken === 'string' ? rawToken.trim() : ''
+          data.shareToken = trimmedToken.length >= 12 ? trimmedToken.slice(0, 80) : null
+        }
         return data
       },
     ],
@@ -380,9 +396,35 @@ export const Projects: CollectionConfig = {
       },
     },
     {
-      // 协作分享链接配置：{ enabled: boolean, token: string, role: 'read' | 'edit' }，严禁向普通成员直接返回 token
+      // 业主只读分享链接配置：{ enabled: boolean, token: string, role: 'read', expiresAt?, passwordHash? }，严禁向普通成员直接返回 token
       name: 'shareConfig',
-      label: '协作链接配置',
+      label: '业主分享链接配置',
+      type: 'json',
+      admin: { hidden: true },
+      access: {
+        read: fieldCmsAdminOnly,
+        create: fieldCmsAdminOnly,
+        update: fieldCmsAdminOnly,
+      },
+    },
+    {
+      // 业主分享凭证顶层索引列（与 shareConfig.token 同步），O(1) 直查替代全表扫 limit:1000
+      name: 'shareToken',
+      label: '业主分享凭证索引',
+      type: 'text',
+      index: true,
+      maxLength: 80,
+      admin: { hidden: true },
+      access: {
+        read: fieldCmsAdminOnly,
+        create: fieldCmsAdminOnly,
+        update: fieldCmsAdminOnly,
+      },
+    },
+    {
+      // 协作者 /join 邀请链接配置：{ enabled, token, role, expiresAt?, passwordHash? }，与业主只读 shareConfig 解耦
+      name: 'inviteConfig',
+      label: '协作邀请链接配置',
       type: 'json',
       admin: { hidden: true },
       access: {

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import {
   deletedQuoteProductName,
   PENDING_QUOTE_PRICE,
+  PENDING_QUOTE_PRICE_BADGE,
   PENDING_QUOTE_PRICE_NOTE,
 } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
@@ -34,6 +35,9 @@ export function PendingQuotePrices({
             <span className="min-w-0 flex-1 break-words">
               {line.name || deletedQuoteProductName()}
               {line.sku && line.name !== deletedQuoteProductName(line.sku) ? ` · ${line.sku}` : ''}
+            </span>
+            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+              {PENDING_QUOTE_PRICE_BADGE}
             </span>
             <span className="tabular-nums">
               {line.quantity}

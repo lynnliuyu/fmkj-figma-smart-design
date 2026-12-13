@@ -49,6 +49,7 @@ export function formatCatalogPickerPrice(product: QuoteCatalogProductLike): stri
 }
 
 export const PENDING_QUOTE_PRICE = '待定价'
+export const PENDING_QUOTE_PRICE_BADGE = '待报价'
 export const PENDING_QUOTE_PRICE_NOTE = '待定价设备未计入已定价合计。'
 
 export function deletedQuoteProductName(sku?: string | null) {
@@ -57,12 +58,21 @@ export function deletedQuoteProductName(sku?: string | null) {
 }
 
 export function isPendingQuotePrice(
-  row: { name?: unknown; sku?: unknown; price?: unknown },
+  row: {
+    name?: unknown
+    sku?: unknown
+    price?: unknown
+    pricePending?: unknown
+    pendingPrice?: unknown
+  },
   catalog: boolean | QuoteCatalogProductLike | null | undefined,
   options?: { catalogHasPositivePrice?: boolean },
 ) {
   // 报价行已手工填入有效正价（如 199）→ 正常计入已定价合计
   if (isPositiveQuotePrice(row.price)) return false
+
+  // 显式待报价标记（Express 集成商留白 / 缺价兜底 / 已删除产品缺价 #417）：优先于 price: 0 判断
+  if (row.pricePending === true || row.pendingPrice === true) return true
 
   const hasCatalogProduct = typeof catalog === 'boolean' ? catalog : Boolean(catalog)
   if (hasCatalogProduct) {
@@ -83,13 +93,22 @@ export function isPendingQuotePrice(
   return row.price === 0 && row.name === deletedQuoteProductName(sku)
 }
 
-export type QuoteLine = { price?: number | null; quantity?: number | null }
+export type QuoteLine = {
+  price?: number | null
+  quantity?: number | null
+  pricePending?: boolean | null
+}
 export type QuoteFee = { amount?: number | null }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
 export function quoteTotals(items: QuoteLine[] = [], fees: QuoteFee[] = [], discount = 0) {
-  const productTotal = round2(items.reduce((s, i) => s + (i.price ?? 0) * (i.quantity ?? 0), 0))
+  const productTotal = round2(
+    items.reduce((s, i) => {
+      if (i.pricePending === true) return s
+      return s + (i.price ?? 0) * (i.quantity ?? 0)
+    }, 0),
+  )
   const feeTotal = round2(fees.reduce((s, f) => s + (f.amount ?? 0), 0))
   const discountAmount = Math.max(0, discount || 0) // 负数优惠视为无优惠，不允许变相加价
   const total = round2(Math.max(0, productTotal + feeTotal - discountAmount))
@@ -108,6 +127,7 @@ export type QuoteItemRow = {
   unit?: string | null
   price?: number | null
   quantity?: number | null
+  pricePending?: boolean | null
 }
 
 /**
@@ -123,6 +143,7 @@ export type QuoteItemEdit = {
   unit?: string | null
   price?: number | null
   quantity?: number | null
+  pricePending?: boolean | null
 }
 
 /**
@@ -155,7 +176,15 @@ export function applyQuoteItemEdits(
       if (edit.shortName !== undefined) row.shortName = edit.shortName
       if (edit.sku !== undefined) row.sku = edit.sku
       if (edit.unit !== undefined) row.unit = edit.unit
-      if (edit.price !== undefined) row.price = edit.price
+      if (edit.price !== undefined) {
+        row.price = edit.price
+        if (isPositiveQuotePrice(edit.price) && edit.pricePending === undefined) {
+          row.pricePending = false
+        }
+      }
+      if (edit.pricePending !== undefined) {
+        row.pricePending = isPositiveQuotePrice(row.price) ? false : Boolean(edit.pricePending)
+      }
       if (edit.quantity !== undefined) row.quantity = edit.quantity
       continue
     }
@@ -168,6 +197,9 @@ export function applyQuoteItemEdits(
       unit: edit?.unit ?? null,
       price: edit?.price ?? null,
       quantity: edit?.quantity ?? null,
+      ...(edit?.pricePending !== undefined
+        ? { pricePending: isPositiveQuotePrice(edit?.price) ? false : Boolean(edit.pricePending) }
+        : {}),
     })
   }
 

@@ -352,8 +352,18 @@ describe('twin3d-payload（SSOT 投影、白模边界、origin 与分享脱敏�
     expect(shareSrc).toContain('/twin-3d/index.html?')
     expect(shareSrc).toContain('embed=share')
     expect(shareSrc).toContain('share=1')
-    expect(shareSrc).toContain('perm=view')
+    expect(shareSrc).toContain('perm=sandbox')
     expect(shareSrc).toContain('title=%E6%B9%96%E5%B1%B1%E8%B5%8B%E5%88%AB%E5%A2%85')
+
+    const shareReadonlySrc = buildTwin3dIframeSrc({
+      mode: 'share',
+      hostOrigin: 'http://127.0.0.1:30599',
+      title: '湖山赋别墅',
+      readonly: true,
+    })
+    expect(shareReadonlySrc).toContain('share=1')
+    expect(shareReadonlySrc).toContain('perm=view')
+    expect(shareReadonlySrc).toContain('readonly=1')
 
     const iframeWin = { tag: 'iframe' }
     const otherWin = { tag: 'other' }

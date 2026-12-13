@@ -256,6 +256,8 @@ export function buildTwin3dIframeSrc(opts: {
   theme?: Twin3dStudioTheme
   interactive?: boolean
   intro?: boolean
+  sharePermission?: 'sandbox' | 'view'
+  readonly?: boolean
   configuredUrl?: string | null
 }): string {
   const base = resolveTwin3dEmbedBase(opts.configuredUrl)
@@ -279,7 +281,11 @@ export function buildTwin3dIframeSrc(opts: {
   if (opts.mode === 'share') {
     if (!opts.interactive) {
       params.set('share', '1')
-      params.set('perm', 'view')
+      const perm = opts.readonly ? 'view' : (opts.sharePermission ?? 'sandbox')
+      params.set('perm', perm)
+      if (opts.readonly) {
+        params.set('readonly', '1')
+      }
     }
     if (opts.title?.trim()) {
       params.set('title', opts.title.trim())
@@ -331,6 +337,7 @@ export type Twin3dQuoteItemSource = {
   shortName?: string | null
   sku?: string | null
   price?: number | null
+  pricePending?: boolean | null
   quantity?: number | null
 }
 
@@ -503,12 +510,18 @@ export function buildEeveeProjectTwinPayload(opts: {
         : null
     const productImageUrl = quoteImageUrl ?? catalogProductImageUrl(prod)
 
+    const hasPositiveMatchedPrice =
+      typeof matchedQuoteItem?.price === 'number' &&
+      Number.isFinite(matchedQuoteItem.price) &&
+      matchedQuoteItem.price > 0
     const retailPrice =
-      typeof matchedQuoteItem?.price === 'number' && Number.isFinite(matchedQuoteItem.price)
-        ? matchedQuoteItem.price
-        : prod && typeof prod.price === 'number' && Number.isFinite(prod.price)
-          ? prod.price
-          : null
+      matchedQuoteItem?.pricePending === true && !hasPositiveMatchedPrice
+        ? null
+        : typeof matchedQuoteItem?.price === 'number' && Number.isFinite(matchedQuoteItem.price)
+          ? matchedQuoteItem.price
+          : prod && typeof prod.price === 'number' && Number.isFinite(prod.price)
+            ? prod.price
+            : null
 
     const totalQty = effectiveProductId
       ? (quoteQtyByProductId.get(effectiveProductId) ??
