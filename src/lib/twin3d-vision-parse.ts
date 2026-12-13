@@ -5,6 +5,7 @@ import {
   resolveTwin3dOpeningType,
   resolveTwin3dWallType,
 } from '@/lib/twin3d-assets'
+import { clampParsedFurnitureSize, fitAndClampVisionFurniture } from '@/lib/twin3d-furniture-fit'
 import { furnishEmptyTwin3dRooms, pointInTwin3dPolygon } from '@/lib/twin3d-furnishing-fallback'
 import {
   hasForbiddenShellCommerceData,
@@ -692,7 +693,7 @@ export function parseAndAlignTwin3dVisionResult(
     const label =
       typeof rawLabel === 'string' && rawLabel.trim() ? rawLabel.trim().slice(0, 48) : undefined
     const roomId = resolveRoomRef(f.roomId ?? f.room_id, roomIdRemap, roomIds)
-    const size = parseFurnitureSize(f.size, unitScale)
+    const size = clampParsedFurnitureSize(assetId, parseFurnitureSize(f.size, unitScale))
     stagedFurniture.push({
       item: {
         id,
@@ -712,7 +713,8 @@ export function parseAndAlignTwin3dVisionResult(
     )
     .map(({ item }) => item)
 
-  const furniture = furnishEmptyTwin3dRooms(rooms, walls, openings, visionFurniture)
+  const fittedVisionFurniture = fitAndClampVisionFurniture(rooms, walls, openings, visionFurniture)
+  const furniture = furnishEmptyTwin3dRooms(rooms, walls, openings, fittedVisionFurniture)
   const lightingDesignMode =
     raw.lightingDesignMode === 'main_light' ? 'main_light' : 'no_main_light'
   const acDesignMode =

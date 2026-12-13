@@ -12,6 +12,7 @@ import {
 } from './glbAdapter';
 import { disposeObjectGeometries, mm, type EmbeddedStripZone } from './geometryUtils';
 import { buildNonDestructiveMergedBatch, mergeGroupMeshesByMaterial } from './meshMerge';
+export { enforceIndoorFurnitureSafetyNet } from './furniturePlacementGuard';
 import { enhanceGarageDoubleBayItems } from './garageAutoBay';
 import { disposePoolWaterRigs, updatePoolWaterRigs } from './poolWaterBuilder';
 import {
