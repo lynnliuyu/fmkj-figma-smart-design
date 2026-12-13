@@ -3,9 +3,13 @@ import type { EeveeEmbedMode } from '../eevee/protocol';
 
 export type ShareModePolicy = 'none' | 'sandbox' | 'control' | 'view';
 export type SyncModePolicy = 'optimistic' | 'optimistic_confirmed' | 'authoritative';
+export type HudChromeMode = 'default' | 'frameless';
 
 /** 移动端默认收起全屋智控面板的视口宽度阈值（px） */
 export const MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX = 768;
+
+/** 官网首页（embed=hero）与无框模式（hud=frameless）默认展开面板的桌面宽度阈值（px） */
+export const HERO_PANEL_EXPAND_BREAKPOINT_PX = 1024;
 
 /** 客户端嵌入式视口（embed=design / embed=share 未显式带 ?plan=）的轻量待命占位 ID */
 export const CLIENT_STANDBY_PLAN_ID = '__eevee_client_standby__';
@@ -255,16 +259,75 @@ export function isSandboxZeroWritebackMode(opts: {
   return opts.embedMode === 'share' && opts.shareMode !== 'control' && !hasWs;
 }
 
-/** 判定全屋智控面板是否应默认收起：`design`/`share`/任意分享页及 `<= 768px` 视口默认收起 */
+/** 解析 HUD 外框模式：`?hud=frameless` 隐藏旧版带框顶栏与底栏，仅留无框全屋智控面板与全息特写 */
+export function resolveHudChromeMode(params: URLSearchParams): HudChromeMode {
+  return (params.get('hud') ?? '').trim().toLowerCase() === 'frameless' ? 'frameless' : 'default';
+}
+
+/** 判定 URL 是否显式要求零 UI 控件（`ui=0/false` 或 `controls=0/false`） */
+export function shouldHideAllUiControls(params: URLSearchParams): boolean {
+  const isDisabled = (raw: string | null) => {
+    if (raw === null) return false;
+    const n = raw.trim().toLowerCase();
+    return n === '0' || n === 'false';
+  };
+  return isDisabled(params.get('ui')) || isDisabled(params.get('controls'));
+}
+
+/** 判定是否应渲染新版无框「全屋智控面板」（首页 embed=hero、分享页、工作台与独立页统一启用） */
+export function shouldRenderSmartControlPanel(opts: {
+  embedMode: EeveeEmbedMode;
+  awaitHostProject: boolean;
+  hideAllUi: boolean;
+}): boolean {
+  return !opts.awaitHostProject && !opts.hideAllUi;
+}
+
+/** 判定是否应渲染旧版带框 HudOverlay（embed=hero 或 hud=frameless 下完全不渲染，杜绝双顶栏与带框按钮） */
+export function shouldRenderLegacyHudOverlay(opts: {
+  embedMode: EeveeEmbedMode;
+  hudMode: HudChromeMode;
+  awaitHostProject: boolean;
+  hideAllUi: boolean;
+}): boolean {
+  if (opts.awaitHostProject || opts.hideAllUi) return false;
+  if (opts.embedMode === 'hero' || opts.hudMode === 'frameless') return false;
+  return true;
+}
+
+/** 判定面板在 2D 蓝图态或 2D→3D 升维播片期是否应平滑淡出隐退（绝不遮挡 4K 蓝图与升维动画） */
+export function shouldFadeHideSmartControlPanel(opts: {
+  embedMode: EeveeEmbedMode;
+  hudMode: HudChromeMode;
+  viewDimension: '2d' | '3d';
+  isMorphing: boolean;
+  heroInBlueprintOrMorph: boolean;
+}): boolean {
+  if (opts.isMorphing || opts.heroInBlueprintOrMorph) return true;
+  if ((opts.embedMode === 'hero' || opts.hudMode === 'frameless') && opts.viewDimension === '2d') {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 判定全屋智控面板是否应默认收起：
+ * - `embed=hero` 或 `hud=frameless`：桌面端 `>= 1024px` 默认优雅展开，`< 1024px` 默认收起为单行无框入口；
+ * - 既有 `design`/`share`（非 frameless）及 `<= 768px` 视口保持原收起策略，兼容全部既有单测。
+ */
 export function shouldCollapseSmartPanelByDefault(opts: {
   embedMode: EeveeEmbedMode;
   shareMode: ShareModePolicy;
   viewportWidth?: number;
+  hudMode?: HudChromeMode;
 }): boolean {
+  const w = opts.viewportWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 1440);
+  if (opts.embedMode === 'hero' || opts.hudMode === 'frameless') {
+    return w < HERO_PANEL_EXPAND_BREAKPOINT_PX;
+  }
   if (opts.embedMode === 'design' || opts.embedMode === 'share' || opts.shareMode !== 'none') {
     return true;
   }
-  const w = opts.viewportWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 1440);
   return w <= MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX;
 }
 

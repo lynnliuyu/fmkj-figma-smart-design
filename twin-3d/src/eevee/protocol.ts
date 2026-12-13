@@ -184,10 +184,16 @@ export const eeveeInboundMessageSchema = createSchema<EeveeInboundMessage>(
       solarHour: solarOpt, lightingDesignMode: vOpt(lightModeEnum), acDesignMode: vOpt(acModeEnum),
     }),
     'eevee:set_wifi_coverage': msg('eevee:set_wifi_coverage', { visible: vBool }),
+    'eevee:toggle_wifi': msg('eevee:toggle_wifi', { visible: boolOpt }),
     'eevee:set_theme': msg('eevee:set_theme', { theme: themeEnum, solarHour: solarOpt, weather: vOpt(weatherEnum), translucentMode: boolOpt }),
+    'eevee:set_weather': msg('eevee:set_weather', { weather: weatherEnum }),
+    'eevee:set_solar_hour': msg('eevee:set_solar_hour', { solarHour: vNum({ min: 0, max: 24 }) }),
     'eevee:set_mep_highlight': msg('eevee:set_mep_highlight', { enabled: vBool, showEdges: boolOpt, showAnnotations: boolOpt }),
     'eevee:set_floor_heating_xray': msg('eevee:set_floor_heating_xray', { visible: vBool, turnOnAllZones: boolOpt }),
     'eevee:set_scene': msg('eevee:set_scene', { sceneId: sceneEnum }),
+    'eevee:apply_scene': msg('eevee:apply_scene', { sceneId: sceneEnum }),
+    'eevee:toggle_smart_panel': msg('eevee:toggle_smart_panel', { collapsed: boolOpt }),
+    'eevee:set_hud_mode': msg('eevee:set_hud_mode', { hud: vEnum(['default', 'frameless']) }),
     'eevee:set_hero_progress': msg('eevee:set_hero_progress', { progress: vNum({ min: 0, max: 1 }) }),
     'eevee:set_hero_stage': msg('eevee:set_hero_stage', { stage: heroStageEnum, animateMorph: boolOpt, durationSec: durationOpt }),
     'eevee:command_ack': msg('eevee:command_ack', { requestId: str1, ok: vBool, error: strOpt }),
@@ -209,10 +215,16 @@ export type EeveeInboundMessage = InboundBase & (
   | { kind: 'eevee:request_snapshot'; requestId: string; maxWidth?: number }
   | { kind: 'eevee:set_mood'; theme: StudioTheme; translucentMode?: boolean; weather?: WeatherType; solarHour?: number; lightingDesignMode?: LightingDesignMode; acDesignMode?: AcDesignMode }
   | { kind: 'eevee:set_wifi_coverage'; visible: boolean }
+  | { kind: 'eevee:toggle_wifi'; visible?: boolean }
   | { kind: 'eevee:set_theme'; theme: StudioTheme; solarHour?: number; weather?: WeatherType; translucentMode?: boolean }
+  | { kind: 'eevee:set_weather'; weather: WeatherType }
+  | { kind: 'eevee:set_solar_hour'; solarHour: number }
   | { kind: 'eevee:set_mep_highlight'; enabled: boolean; showEdges?: boolean; showAnnotations?: boolean }
   | { kind: 'eevee:set_floor_heating_xray'; visible: boolean; turnOnAllZones?: boolean }
   | { kind: 'eevee:set_scene'; sceneId: 'home' | 'warm_vibe' | 'soft_glow' | 'cinema' | 'bright' | 'night' | 'away' }
+  | { kind: 'eevee:apply_scene'; sceneId: 'home' | 'warm_vibe' | 'soft_glow' | 'cinema' | 'bright' | 'night' | 'away' }
+  | { kind: 'eevee:toggle_smart_panel'; collapsed?: boolean }
+  | { kind: 'eevee:set_hud_mode'; hud: 'default' | 'frameless' }
   | { kind: 'eevee:set_hero_progress'; progress: number }
   | { kind: 'eevee:set_hero_stage'; stage: HeroShowcaseStage; animateMorph?: boolean; durationSec?: number }
   | { kind: 'eevee:command_ack'; requestId: string; ok: boolean; error?: string }

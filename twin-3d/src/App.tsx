@@ -17,14 +17,21 @@ import type { SelectedSmartDevice } from './smart/smartEffects3D';
 import type { AcMode, SecurityArmMode, SmartHomeState, SmartSceneId } from './smart/smartHomeTypes';
 import { buildItemFocusTargetMm } from './viewer/deviceFocusCamera';
 import {
+  HERO_PANEL_EXPAND_BREAKPOINT_PX,
   isClientStandbyPlanId,
   isSandboxZeroWritebackMode,
   MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX,
   resolveEngineSyncMode,
+  resolveHudChromeMode,
   resolveInitialBootPlan,
   resolveShareViewMode,
   shouldCollapseSmartPanelByDefault,
+  shouldFadeHideSmartControlPanel,
+  shouldHideAllUiControls,
   shouldHideWifiCoverageByDefault,
+  shouldRenderLegacyHudOverlay,
+  shouldRenderSmartControlPanel,
+  type HudChromeMode,
 } from './viewer/client3dBootPolicy';
 import { resolveDeviceShowcaseSnapshot, type DeviceShowcaseSource } from './viewer/deviceShowcaseState';
 import {
@@ -108,6 +115,7 @@ function parseInitialUrlConfig() {
       initialQuality: 'auto' as RenderQualityProfile, initialViewDimension: '3d' as ViewDimensionMode,
       autoPlayMorph: true, syncParam: null as string | null, syncMode: 'optimistic_confirmed' as EngineSyncMode,
       sandboxMode: false, rawSearch: '',
+      hudMode: 'default' as HudChromeMode, hideAllUi: false,
       wsUrl: null as string | null, embed: null as string | null,
       embedMode: 'standalone' as EeveeEmbedMode, originParam: null as string | null, initialAssetLab: false,
     };
@@ -117,6 +125,8 @@ function parseInitialUrlConfig() {
   const embedMode: EeveeEmbedMode = embedRaw && EMBED_MODES.has(embedRaw)
     ? (embedRaw as EeveeEmbedMode) : embedRaw === 'iframe' || embedRaw === 'postmessage' ? 'design' : 'standalone';
   const shareMode: ShareViewMode = resolveShareViewMode(p, embedMode);
+  const hudMode: HudChromeMode = resolveHudChromeMode(p);
+  const hideAllUi = shouldHideAllUiControls(p);
   const initialAssetLab = p.get('mode') === 'asset-lab';
   const bootPlan = resolveInitialBootPlan(p, embedMode, DEMO_FLOOR_PLANS, initialAssetLab);
   const themeParam = p.get('theme');
@@ -148,6 +158,7 @@ function parseInitialUrlConfig() {
     initialViewDimension,
     autoPlayMorph: initialViewDimension === '3d' && p.get('intro') !== '0' && p.get('intro') !== 'false',
     syncParam, syncMode, sandboxMode, rawSearch: window.location.search,
+    hudMode, hideAllUi,
     wsUrl, embed: embedRaw, embedMode, originParam: p.get('origin'), initialAssetLab,
   };
 }
@@ -194,8 +205,16 @@ export const App: React.FC = () => {
     shouldCollapseSmartPanelByDefault({
       embedMode: urlConfig.embedMode,
       shareMode: urlConfig.shareMode,
+      hudMode: urlConfig.hudMode,
     })
   );
+  const [isMorphing, setIsMorphing] = useState(false);
+  const [heroInBlueprintOrMorph, setHeroInBlueprintOrMorph] = useState<boolean>(
+    () => urlConfig.embedMode === 'hero' && urlConfig.initialViewDimension === '2d'
+  );
+  const heroInBlueprintOrMorphRef = useRef(heroInBlueprintOrMorph);
+  heroInBlueprintOrMorphRef.current = heroInBlueprintOrMorph;
+  const lastSmartPanelToggleSeqRef = useRef(0);
   const [viewDimension, setViewDimension] = useState<ViewDimensionMode>(urlConfig.initialViewDimension);
   const [morphSeq, setMorphSeq] = useState(0);
   const [morphDurationSec, setMorphDurationSec] = useState<number | undefined>(undefined);
@@ -216,11 +235,13 @@ export const App: React.FC = () => {
   const [introCurtainVisible, setIntroCurtainVisible] = useState<boolean>(() => urlConfig.awaitHostProject);
   const [introCurtainMounted, setIntroCurtainMounted] = useState<boolean>(() => urlConfig.awaitHostProject);
 
-  // 独立全屏模式立即预取 HUD 与面板分包，避免首帧渲染阻塞又保证交互零等待
+  // 预取面板与（按需）HUD 分包：hero 与 hud=frameless 绝不拉取旧版带框 HudOverlay
   useEffect(() => {
-    if (!urlConfig.initialAssetLab && urlConfig.embedMode !== 'hero' && !urlConfig.awaitHostProject) {
+    if (!urlConfig.initialAssetLab && !urlConfig.awaitHostProject && !urlConfig.hideAllUi) {
       void import('./viewer/SmartControlPanel');
-      void import('./viewer/HudOverlay');
+      if (urlConfig.embedMode !== 'hero' && urlConfig.hudMode !== 'frameless') {
+        void import('./viewer/HudOverlay');
+      }
     }
   }, [urlConfig]);
 
@@ -327,6 +348,11 @@ export const App: React.FC = () => {
   useEffect(() => engine.subscribeHeroProgress((p) => {
     heroProgressRef.current = p;
     if (!heroScrubEnabledRef.current) setHeroScrubEnabled(true);
+    const inBlueprintOrMorph = p < 0.985;
+    if (inBlueprintOrMorph !== heroInBlueprintOrMorphRef.current) {
+      heroInBlueprintOrMorphRef.current = inBlueprintOrMorph;
+      setHeroInBlueprintOrMorph(inBlueprintOrMorph);
+    }
     heroWakeRef.current?.();
   }), [engine]);
 
@@ -391,6 +417,7 @@ export const App: React.FC = () => {
   useEffect(() => { setItemColorOverrides(snapshot.shellItemColorOverrides); }, [snapshot.shellItemColorOverrides]);
 
   const effectiveEmbedMode: EeveeEmbedMode = snapshot.embedModeOverride ?? urlConfig.embedMode;
+  const effectiveHudMode: HudChromeMode = snapshot.hudModeOverride ?? urlConfig.hudMode;
   const effectiveShareMode: ShareViewMode = useMemo(() => {
     if (snapshot.embedModeOverride === null) return urlConfig.shareMode;
     return resolveShareViewMode(new URLSearchParams(urlConfig.rawSearch), effectiveEmbedMode);
@@ -431,23 +458,37 @@ export const App: React.FC = () => {
         shouldCollapseSmartPanelByDefault({
           embedMode: effectiveEmbedMode,
           shareMode: effectiveShareMode,
+          hudMode: effectiveHudMode,
         })
       );
     }
-  }, [engine, effectiveSyncMode, effectiveSandboxMode, effectiveEmbedMode, effectiveShareMode]);
+  }, [engine, effectiveSyncMode, effectiveSandboxMode, effectiveEmbedMode, effectiveShareMode, effectiveHudMode]);
 
-  // 窄屏 <= 768px 自动收起全屋智控面板（用户手动展开/收起后以用户意图为准）
+  // 宿主 postMessage 触发全屋智控面板展开/收起（eevee:toggle_smart_panel）
+  useEffect(() => {
+    const req = snapshot.smartPanelToggleRequest;
+    if (!req || req.seq === lastSmartPanelToggleSeqRef.current) return;
+    lastSmartPanelToggleSeqRef.current = req.seq;
+    userToggledSmartPanelRef.current = true;
+    setSmartCollapsed((prev) => (req.collapsed !== undefined ? req.collapsed : !prev));
+  }, [snapshot.smartPanelToggleRequest]);
+
+  // 窄屏自动收起全屋智控面板（hero/frameless 为 < 1024px，其余为 <= 768px；用户手动操作后尊重用户意图）
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => {
       if (userToggledSmartPanelRef.current) return;
-      if (window.innerWidth <= MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX) {
+      const shouldCollapse =
+        effectiveEmbedMode === 'hero' || effectiveHudMode === 'frameless'
+          ? window.innerWidth < HERO_PANEL_EXPAND_BREAKPOINT_PX
+          : window.innerWidth <= MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX;
+      if (shouldCollapse) {
         setSmartCollapsed(true);
       }
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, []);
+  }, [effectiveEmbedMode, effectiveHudMode]);
 
   const isHeroEmbed = effectiveEmbedMode === 'hero';
   const isAwaitingHostPlan = isClientStandbyPlanId(snapshot.plan.meta.id);
@@ -763,8 +804,27 @@ export const App: React.FC = () => {
     );
   }
 
+  const renderSmartPanel = shouldRenderSmartControlPanel({
+    embedMode: effectiveEmbedMode,
+    awaitHostProject: isAwaitingHostPlan,
+    hideAllUi: urlConfig.hideAllUi,
+  });
+  const renderLegacyHud = shouldRenderLegacyHudOverlay({
+    embedMode: effectiveEmbedMode,
+    hudMode: effectiveHudMode,
+    awaitHostProject: isAwaitingHostPlan,
+    hideAllUi: urlConfig.hideAllUi,
+  });
+  const hideSmartPanelForTransition = shouldFadeHideSmartControlPanel({
+    embedMode: effectiveEmbedMode,
+    hudMode: effectiveHudMode,
+    viewDimension: effectiveViewDimension,
+    isMorphing,
+    heroInBlueprintOrMorph,
+  });
+
   return (
-    <div className={`app-shell theme-${theme} weather-${weather}${effectiveEmbedMode === 'design' ? ' embed-design' : ''}${isHeroEmbed ? ' embed-hero' : ''}`}>
+    <div className={`app-shell theme-${theme} weather-${weather}${effectiveEmbedMode === 'design' ? ' embed-design' : ''}${isHeroEmbed ? ' embed-hero' : ''}${effectiveHudMode === 'frameless' ? ' hud-frameless' : ''}`}>
       <FloorPlanViewport
         compiled={compiled} smartState={smartState} theme={theme} weather={weather} solarHour={solarHour}
         translucentMode={translucentMode} wallMode={wallMode} cameraPreset={cameraPreset} cameraTrigger={cameraRequestSeq}
@@ -779,6 +839,7 @@ export const App: React.FC = () => {
         morphTrigger={morphSeq} morphDurationSec={morphDurationSec} autoPlayMorph={urlConfig.autoPlayMorph}
         embedHero={isHeroEmbed} embedMode={effectiveEmbedMode} standby={isAwaitingHostPlan} warmupBeforeMorph={shouldWarmupClientMorph}
         onIntroCurtainChange={shouldWarmupClientMorph ? handleIntroCurtainChange : undefined}
+        onMorphActiveChange={setIsMorphing}
         heroProgress={isHeroEmbed && heroScrubEnabled ? (snapshot.heroProgress ?? 0) : null}
         heroProgressRef={isHeroEmbed && heroScrubEnabled ? heroProgressRef : undefined}
         onRegisterHeroWake={isHeroEmbed ? handleRegisterHeroWake : undefined}
@@ -797,10 +858,11 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
-      {!isHeroEmbed && !isAwaitingHostPlan && (
+      {renderSmartPanel && (
         <Suspense fallback={null}>
           <SmartControlPanel
-            compiled={compiled} smartState={smartState} activeRoomId={activeRoomId} onSelectRoom={handleSelectRoom}
+            compiled={compiled} smartState={smartState} theme={theme} hidden={hideSmartPanelForTransition}
+            activeRoomId={activeRoomId} onSelectRoom={handleSelectRoom}
             onApplyScene={(sceneId: SmartSceneId) => dispatchIfAllowed({ type: 'scene', sceneId })}
             onChangeLightingDesignMode={handleChangeLightingDesignMode} onChangeAcDesignMode={handleChangeAcDesignMode}
             onToggleLightStrip={handleToggleLightStrip} onChangeLightStrip={handleChangeLightStrip}
@@ -826,6 +888,10 @@ export const App: React.FC = () => {
             quoteContext={quoteContext}
             pendingCount={pendingCount}
           />
+        </Suspense>
+      )}
+      {renderLegacyHud && (
+        <Suspense fallback={null}>
           <HudOverlay
             demos={plans} activeDemoId={activePlan.meta.id} onSelectDemo={handleSelectDemo}
             compiled={compiled} smartState={smartState} theme={theme}
