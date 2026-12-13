@@ -42,6 +42,7 @@ import {
   hasCatalogPositivePrice,
   isEmptyDraftQuote,
   isPositiveQuotePrice,
+  PENDING_QUOTE_PRICE,
   quoteTotals,
   requiresManualQuotePrice,
   yuan,
@@ -192,12 +193,11 @@ export function QuoteEditor({
     () => quoteTotals(pricedItems, quote.fees, quote.discount),
     [pricedItems, quote.fees, quote.discount],
   )
-  const allPendingQuote =
-    pricedItems.length === 0 &&
-    pendingPriceItems.length > 0 &&
-    totals.feeTotal === 0 &&
-    !(quote.discount > 0)
-  const totalDisplay = allPendingQuote ? '待报价' : formatQuoteTotalDisplay(totals.total, quote)
+  const allItemsPending = pricedItems.length === 0 && pendingPriceItems.length > 0
+  const allPendingQuote = allItemsPending && totals.feeTotal === 0 && !(quote.discount > 0)
+  const totalDisplay = allPendingQuote
+    ? PENDING_QUOTE_PRICE
+    : formatQuoteTotalDisplay(totals.total, quote)
 
   const floorGroups = useMemo(
     () => buildQuoteFloorViews(projectScene, projectDefaults, products, pricedItems),
@@ -645,8 +645,18 @@ export function QuoteEditor({
       totalLabel,
       totalDisplay,
       emptyDraft,
+      allItemsPending,
+      pendingCount: pendingPriceItems.length,
     }),
-    [totals, quote.discount, totalLabel, totalDisplay, emptyDraft],
+    [
+      totals,
+      quote.discount,
+      totalLabel,
+      totalDisplay,
+      emptyDraft,
+      allItemsPending,
+      pendingPriceItems.length,
+    ],
   )
   const overviewQuote = useMemo(
     () => ({ id: quote.id, title: quote.title, status: quote.status }),

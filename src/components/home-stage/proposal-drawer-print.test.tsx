@@ -60,6 +60,16 @@ it('shows only the active document and keeps its print link in sync', async () =
     ])
     expectDocument('quote', '/demo/print/quote?eco=mijia&mode=owner')
     expect(container.textContent).toContain('¥29,535')
+    expect(container.querySelector('[data-slot="proposal-wechat-strip"]')?.textContent).toContain(
+      '扫码加微信获取完整方案',
+    )
+    expect(container.querySelector('[data-slot="proposal-wechat-qr-expanded"]')).toBeNull()
+    await click('[data-action="proposal-wechat-toggle"]')
+    expect(
+      container.querySelector('[data-slot="proposal-wechat-qr-expanded"] img')?.getAttribute('src'),
+    ).toBe('/brand/wechat-contact-qr.jpg')
+    await click('[data-action="proposal-wechat-toggle"]')
+    expect(container.querySelector('[data-slot="proposal-wechat-qr-expanded"]')).toBeNull()
     await click('[data-proposal-tab="automation"]')
     expectDocument('automation', '/demo/print/proposal?eco=mijia')
     expect(container.textContent).not.toContain('¥')

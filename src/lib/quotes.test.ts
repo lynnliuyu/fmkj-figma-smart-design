@@ -5,9 +5,11 @@ import {
   formatCatalogPickerPrice,
   formatQuoteTotalDisplay,
   hasCatalogPositivePrice,
+  isAllPendingQuote,
   isEmptyDraftQuote,
   isPendingQuotePrice,
   MANUAL_QUOTE_PRODUCT_TAG,
+  PENDING_QUOTE_PRICE,
   quoteTotals,
   yuan,
   quoteStatusLabel,
@@ -17,7 +19,9 @@ import {
 describe('isPendingQuotePrice', () => {
   it.each([
     ['删除兜底与 SKU', { name: '已删除产品（OLD-1）', sku: 'OLD-1', price: 0 }, false, true],
+    ['删除兜底但 SKU 为空', { name: '已删除产品（OLD-1）', sku: '', price: 0 }, false, true],
     ['删除兜底且关系为空', { name: '已删除产品', price: 0 }, false, true],
+    ['已删除且名称为空白无快照', { name: '   ', price: 0 }, false, true],
     [
       '删除兜底的名称在 200 字截断',
       {
@@ -294,5 +298,38 @@ describe('isEmptyDraftQuote & formatQuoteTotalDisplay (#475 r2/r3)', () => {
     expect(formatQuoteTotalDisplay(partialProjectionZero.total, partialProjectionZero)).toBe(
       '¥0.00',
     )
+  })
+
+  it('#378 全为已删除缺快照/待定价项的报价在列表汇总展示「待定价」，不误导成 ¥0.00，同时保留 0 元赠品', () => {
+    const allDeletedFallback = {
+      status: 'draft',
+      items: [{ product: null, name: '已删除产品（OLD-1）', sku: 'OLD-1', price: 0 }],
+      fees: [],
+      discount: 0,
+      total: 0,
+    }
+    const allExplicitPending = {
+      status: 'draft',
+      items: [{ product: 'p1', name: '待定价开关', price: 0, pricePending: true }],
+      fees: [],
+      discount: 0,
+      total: 0,
+    }
+    const realGift = {
+      status: 'draft',
+      items: [{ product: 'p1', name: '配套 0 元赠品', price: 0, pricePending: false }],
+      fees: [],
+      discount: 0,
+      total: 0,
+    }
+
+    expect(isAllPendingQuote(allDeletedFallback)).toBe(true)
+    expect(formatQuoteTotalDisplay(0, allDeletedFallback)).toBe(PENDING_QUOTE_PRICE)
+
+    expect(isAllPendingQuote(allExplicitPending)).toBe(true)
+    expect(formatQuoteTotalDisplay(0, allExplicitPending)).toBe(PENDING_QUOTE_PRICE)
+
+    expect(isAllPendingQuote(realGift)).toBe(false)
+    expect(formatQuoteTotalDisplay(0, realGift)).toBe('¥0.00')
   })
 })

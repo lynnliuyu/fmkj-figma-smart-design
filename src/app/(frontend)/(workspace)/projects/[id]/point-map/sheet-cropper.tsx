@@ -32,6 +32,33 @@ const HANDLES: { h: Handle; className: string }[] = [
 ]
 const MIN = 60
 
+/** 裁切旋转读数：向左转一次显示「向左旋转 90°」而非反直觉的「已旋转 270°」，实际角度 turns 保持不变。 */
+export function formatCropRotationLabel(turns: QuarterTurns): string {
+  switch (turns) {
+    case 0:
+      return '原方向 0°'
+    case 1:
+      return '向右旋转 90°'
+    case 2:
+      return '已旋转 180°'
+    case 3:
+      return '向左旋转 90°'
+  }
+}
+
+export function formatCropRotationShort(turns: QuarterTurns): string {
+  switch (turns) {
+    case 0:
+      return ''
+    case 1:
+      return '右转 90°'
+    case 2:
+      return '180°'
+    case 3:
+      return '左转 90°'
+  }
+}
+
 /** 「03-一层开关布置图 1F.PM-10.png」→「一层开关布置图」 */
 export function sheetNameFromFile(name: string) {
   const base = name
@@ -284,7 +311,8 @@ export function SheetCropper({
   }
 
   const ratio = crop ? (crop.width / crop.height).toFixed(2) : null
-  const rotationLabel = turns === 0 ? '原方向 0°' : `已旋转 ${turns * 90}°`
+  const rotationLabel = formatCropRotationLabel(turns)
+  const rotationShort = formatCropRotationShort(turns)
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -452,7 +480,7 @@ export function SheetCropper({
               <dt className="text-muted-foreground">当前方向</dt>
               <dd data-slot="crop-current-size" className="tabular-nums">
                 {rotatedCanvas.width} × {rotatedCanvas.height}
-                {turns !== 0 ? `（${turns * 90}°）` : ''}
+                {rotationShort ? `（${rotationShort}）` : ''}
               </dd>
               <dt className="text-muted-foreground">裁切</dt>
               <dd className="tabular-nums">

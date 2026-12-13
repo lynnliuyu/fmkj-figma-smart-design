@@ -142,9 +142,10 @@ describe('首页画廊', () => {
     // 时间 / 场景移至视口右侧无框竖列
     expect(html).not.toMatch(/gallery-console|gallery-hint|gallery-touch-hint/)
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
-    for (const label of ['天气', '点击切换天气', '自动播放', '报价 / 方案', '下载桌面端']) {
+    for (const label of ['天气', '点击切换天气', '自动播放', '报价 / 方案', '微信', '下载桌面端']) {
       expect(header).toContain(label)
     }
+    expect(header).not.toContain('wechat-contact-popover')
     expect(header).not.toMatch(/data-picker="time"|aria-label="场景"|aria-haspopup="listbox"/)
     const rail = html.slice(
       html.indexOf('data-slot="gallery-rail"'),
@@ -187,6 +188,59 @@ describe('首页画廊', () => {
     expect(container.querySelector('a[href="/projects"]')).toBeNull()
     act(() => container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!.click())
     expect(container.querySelector('dialog')?.textContent).toContain('¥29,535')
+    expect(container.querySelector('[data-slot="proposal-wechat-strip"]')?.textContent).toContain(
+      '扫码加微信获取完整方案',
+    )
+  })
+
+  it('顶栏无框「微信」轻弹窗展示二维码、支持 Esc/点外关闭并与报价抽屉互斥 (#600)', () => {
+    act(() =>
+      root.render(<CasaSerraHome desktopAllowed={false} desktopReleases={UNRELEASED_MANIFEST} />),
+    )
+
+    const wechatBtn = container.querySelector<HTMLButtonElement>(
+      '[data-action="wechat-contact-toggle"]',
+    )!
+    expect(wechatBtn).not.toBeNull()
+    expect(wechatBtn.className).toContain('gallery-link')
+    expect(wechatBtn.getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelector('[data-slot="wechat-contact-popover"]')).toBeNull()
+
+    // 点击「微信」弹出轻卡片，展示 /brand/wechat-contact-qr.jpg 与标题副标题
+    act(() => wechatBtn.click())
+    expect(wechatBtn.getAttribute('aria-expanded')).toBe('true')
+    const popover = container.querySelector('[data-slot="wechat-contact-popover"]')
+    expect(popover).not.toBeNull()
+    expect(popover?.textContent).toContain('微信咨询 · 智能玩家-L宇')
+    expect(popover?.textContent).toContain('扫码加微信 · 方案演示 / 定制合作 / 客户端体验')
+    const qrImg = popover?.querySelector('img')
+    expect(qrImg?.getAttribute('src')).toBe('/brand/wechat-contact-qr.jpg')
+
+    // 按 Esc 关闭
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(container.querySelector('[data-slot="wechat-contact-popover"]')).toBeNull()
+    expect(wechatBtn.getAttribute('aria-expanded')).toBe('false')
+
+    // 再次打开后点击外部关闭
+    act(() => wechatBtn.click())
+    expect(container.querySelector('[data-slot="wechat-contact-popover"]')).not.toBeNull()
+    act(() => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    })
+    expect(container.querySelector('[data-slot="wechat-contact-popover"]')).toBeNull()
+
+    // 与报价抽屉互斥：打开微信再点报价 → 关闭微信并展开抽屉；打开抽屉再点微信 → 关闭抽屉并弹出微信
+    act(() => wechatBtn.click())
+    expect(container.querySelector('[data-slot="wechat-contact-popover"]')).not.toBeNull()
+    act(() => container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!.click())
+    expect(container.querySelector('[data-slot="wechat-contact-popover"]')).toBeNull()
+    expect(container.querySelector('[data-slot="proposal-drawer"]')).not.toBeNull()
+
+    act(() => wechatBtn.click())
+    expect(container.querySelector('[data-slot="proposal-drawer"]')).toBeNull()
+    expect(container.querySelector('[data-slot="wechat-contact-popover"]')).not.toBeNull()
   })
 
   it('有安装包时保留 /download 和原生直链，桌面客户端可进工作台', () => {

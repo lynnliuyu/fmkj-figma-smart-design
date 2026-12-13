@@ -155,6 +155,7 @@ export function CasaSerraHome({
   const [playing, setPlaying] = useState(false)
   const [preview, setPreview] = useState<AutomationScriptSpec | null>(null)
   const [proposalOpen, setProposalOpen] = useState(false)
+  const [wechatOpen, setWechatOpen] = useState(false)
   const [activeRailPanel, setActiveRailPanel] = useState<'smart' | 'time' | null>(null)
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d')
   const [ecosystem, setEcosystem] = useState<QuoteEcosystemId>(DEFAULT_QUOTE_ECOSYSTEM_ID)
@@ -193,12 +194,25 @@ export function CasaSerraHome({
 
   const toggleSmartPanel = useCallback(() => {
     stopPlayback()
+    setWechatOpen(false)
     setActiveRailPanel((prev) => {
       const nextOpen = prev !== 'smart'
       engine.current?.setSmartPanelOpen(nextOpen)
       return nextOpen ? 'smart' : null
     })
   }, [stopPlayback])
+
+  const handleWechatOpenChange = useCallback(
+    (next: boolean) => {
+      if (next) {
+        stopPlayback()
+        closeAllRailPanels()
+        setProposalOpen(false)
+      }
+      setWechatOpen(next)
+    },
+    [closeAllRailPanels, stopPlayback],
+  )
 
   useEffect(() => {
     if (!smartPanelOpen) return
@@ -439,6 +453,7 @@ export function CasaSerraHome({
     if (next === demo) return
     stopPlayback()
     closeAllRailPanels()
+    setWechatOpen(false)
     setViewMode('3d')
     setDemo(next)
     if (status !== 'unsupported') setStatus('loading')
@@ -519,6 +534,7 @@ export function CasaSerraHome({
   )
 
   const handleSmartPanelStateChange = useCallback((open: boolean) => {
+    if (open) setWechatOpen(false)
     setActiveRailPanel((prev) => (open ? 'smart' : prev === 'smart' ? null : prev))
   }, [])
 
@@ -544,6 +560,7 @@ export function CasaSerraHome({
         data-standard-scene={scene.sceneId}
         data-auto-playing={playing}
         data-proposal-open={proposalOpen}
+        data-wechat-open={wechatOpen}
         data-smart-panel-open={smartPanelOpen}
         data-view-mode={viewMode}
       >
@@ -606,8 +623,11 @@ export function CasaSerraHome({
           onProposal={() => {
             stopPlayback()
             closeAllRailPanels()
+            setWechatOpen(false)
             setProposalOpen(true)
           }}
+          wechatOpen={wechatOpen}
+          onWechatOpenChange={handleWechatOpenChange}
           desktopAllowed={desktopAllowed}
           desktopReleases={desktopReleases}
         >
@@ -620,6 +640,7 @@ export function CasaSerraHome({
                   if (playing || preview) stopPlayback()
                   else {
                     closeAllRailPanels()
+                    setWechatOpen(false)
                     setPlaying(true)
                   }
                 }}
@@ -642,6 +663,7 @@ export function CasaSerraHome({
                 open={activeRailPanel === 'time'}
                 onOpenChange={(next) => {
                   if (next) {
+                    setWechatOpen(false)
                     if (smartPanelOpen) engine.current?.setSmartPanelOpen(false)
                     setActiveRailPanel('time')
                   } else {

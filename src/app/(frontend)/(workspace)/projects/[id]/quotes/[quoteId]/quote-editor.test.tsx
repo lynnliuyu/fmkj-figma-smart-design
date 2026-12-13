@@ -361,6 +361,57 @@ it.each([0, 345])('将待定价行单列并排除存储单价 %i，保留零元�
     '已定价合计¥129.00',
     '已定价合计¥129.00',
   ])
+  expect(
+    container.querySelector('[data-slot="quote-settlement-pending-note"]')?.textContent,
+  ).toContain('含 1 项待定价设备，未计入已定价合计')
+})
+
+it('#378 全部为已删除产品缺快照行时，概览/结算产品小计与总计均显示「待定价」绝不误导成 ¥0.00', async () => {
+  await mount(
+    <QuoteEditor
+      quote={{
+        id: 'q-all-deleted-pending',
+        title: '历史已删品报价',
+        status: 'draft',
+        discount: 0,
+        notes: '',
+        items: [
+          {
+            key: 'del-1',
+            id: 'row-del-1',
+            product: null,
+            deviceType: 'switch-2',
+            image: null,
+            name: '已删除产品（OLD-99）',
+            shortName: '',
+            sku: 'OLD-99',
+            unit: '个',
+            price: 0,
+            quantity: 2,
+            pendingPrice: true,
+          },
+        ],
+        fees: [],
+      }}
+      project={{ id: 'p-1', name: '示例项目', customerName: '' }}
+      products={[]}
+      readOnly={false}
+    />,
+  )
+
+  expect(container.querySelector('[data-slot="quote-overview-product-total"]')?.textContent).toBe(
+    '待定价',
+  )
+  expect(container.querySelector('[data-slot="quote-settlement-product-total"]')?.textContent).toBe(
+    '待定价',
+  )
+  expect(container.querySelector('[data-slot="quote-summary-total"]')?.textContent).toBe('待定价')
+  expect(container.querySelector('[data-slot="quote-settlement-total"]')?.textContent).toBe(
+    '待定价',
+  )
+  const pendingSection = container.querySelector('section[aria-label="待定价"]')
+  expect(pendingSection?.textContent).toContain('已删除产品（OLD-99）')
+  expect(pendingSection?.textContent).not.toContain('¥0.00')
 })
 
 describe('只保留定价与报价改单价保存（#349）', () => {

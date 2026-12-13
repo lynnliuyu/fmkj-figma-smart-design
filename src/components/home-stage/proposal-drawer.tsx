@@ -13,13 +13,15 @@ import { HStack, VStack } from '@astryxdesign/core/Stack'
 import { Tab, TabList } from '@astryxdesign/core/TabList'
 import { Text } from '@astryxdesign/core/Text'
 import { Theme } from '@astryxdesign/core/theme'
-import { Check, Info, Play, X } from 'lucide-react'
+import { Check, ChevronDown, Info, MessageCircle, Play, X } from 'lucide-react'
+import Image from 'next/image'
 import { useState } from 'react'
 
 import { defaultThemeSlug, themes } from '@/astryx-themes'
 import { TickScrollArea } from '@/components/tick-scrollbar'
 
 import { DemoPrintLinks } from './demo-print-links'
+import { WECHAT_CONTACT_QR_URL, WECHAT_CONTACT_TITLE } from './gallery-controls'
 import {
   AUTOMATION_SCRIPTS,
   QUOTE_ECOSYSTEM_PLANS,
@@ -167,6 +169,7 @@ export function ProposalDrawer({
 }: ProposalDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTabId>('quote')
   const [groupView, setGroupView] = useState<QuoteGroupView>('system')
+  const [wechatExpanded, setWechatExpanded] = useState(false)
   const plan = getQuoteEcosystemPlan(ecosystemId)
 
   return (
@@ -414,37 +417,107 @@ export function ProposalDrawer({
           }
           footer={
             <LayoutFooter hasDivider className="proposal-drawer-footer">
-              <HStack vAlign="center" hAlign="between" gap={4} width="100%">
-                {activeTab === 'quote' ? (
-                  <VStack gap={0.5} data-slot="quote-summary-card" className="tabular-nums">
-                    <HStack vAlign="center" gap={2} wrap="wrap">
-                      <Text type="supporting" color="secondary" weight="medium">
-                        合计
-                      </Text>
-                      <Text type="large" color="accent" weight="semibold" hasTabularNumbers>
-                        {quoteMode === 'integrator'
-                          ? '待定价'
-                          : formatCny(computeEcosystemGrandTotal(plan))}
-                      </Text>
+              <VStack gap={3} width="100%">
+                <HStack vAlign="center" hAlign="between" gap={4} width="100%">
+                  {activeTab === 'quote' ? (
+                    <VStack gap={0.5} data-slot="quote-summary-card" className="tabular-nums">
+                      <HStack vAlign="center" gap={2} wrap="wrap">
+                        <Text type="supporting" color="secondary" weight="medium">
+                          合计
+                        </Text>
+                        <Text type="large" color="accent" weight="semibold" hasTabularNumbers>
+                          {quoteMode === 'integrator'
+                            ? '待定价'
+                            : formatCny(computeEcosystemGrandTotal(plan))}
+                        </Text>
+                      </HStack>
+                      {quoteMode === 'owner' && (
+                        <Text type="supporting" color="secondary" hasTabularNumbers>
+                          设备 {formatCny(computeEcosystemHardwareTotal(plan))} · 服务{' '}
+                          {formatCny(computeEcosystemServiceTotal(plan))}
+                        </Text>
+                      )}
+                    </VStack>
+                  ) : (
+                    <Text type="supporting" color="secondary">
+                      选择场景，立即在 3D 空间演示联动
+                    </Text>
+                  )}
+                  <DemoPrintLinks
+                    ecosystemId={ecosystemId}
+                    mode={quoteMode}
+                    document={activeTab === 'quote' ? 'quote' : 'proposal'}
+                  />
+                </HStack>
+
+                <Divider />
+
+                <section
+                  data-slot="proposal-wechat-strip"
+                  aria-label="微信咨询获取完整方案"
+                  className="proposal-wechat-strip"
+                >
+                  {wechatExpanded && (
+                    <figure
+                      data-slot="proposal-wechat-qr-expanded"
+                      className="proposal-wechat-expanded"
+                    >
+                      <Image
+                        src={WECHAT_CONTACT_QR_URL}
+                        alt={WECHAT_CONTACT_TITLE}
+                        width={888}
+                        height={1131}
+                        unoptimized
+                        className="proposal-wechat-expanded-img"
+                      />
+                    </figure>
+                  )}
+                  <HStack vAlign="center" hAlign="between" gap={3} width="100%">
+                    <HStack vAlign="center" gap={3} className="min-w-0 flex-1">
+                      <span className="proposal-wechat-thumb">
+                        <Image
+                          src={WECHAT_CONTACT_QR_URL}
+                          alt="微信二维码缩略图"
+                          width={888}
+                          height={1131}
+                          unoptimized
+                          className="proposal-wechat-thumb-img"
+                        />
+                      </span>
+                      <VStack gap={0.5} className="min-w-0">
+                        <HStack vAlign="center" gap={1.5}>
+                          <MessageCircle
+                            aria-hidden
+                            className="size-3.5 shrink-0 text-(--color-icon-accent)"
+                            strokeWidth={1.6}
+                          />
+                          <Text type="label" color="primary" weight="medium" className="truncate">
+                            扫码加微信获取完整方案
+                          </Text>
+                        </HStack>
+                        <Text type="supporting" color="secondary" className="truncate">
+                          智能玩家-L宇 · 方案演示 / 定制合作 / 客户端体验
+                        </Text>
+                      </VStack>
                     </HStack>
-                    {quoteMode === 'owner' && (
-                      <Text type="supporting" color="secondary" hasTabularNumbers>
-                        设备 {formatCny(computeEcosystemHardwareTotal(plan))} · 服务{' '}
-                        {formatCny(computeEcosystemServiceTotal(plan))}
-                      </Text>
-                    )}
-                  </VStack>
-                ) : (
-                  <Text type="supporting" color="secondary">
-                    选择场景，立即在 3D 空间演示联动
-                  </Text>
-                )}
-                <DemoPrintLinks
-                  ecosystemId={ecosystemId}
-                  mode={quoteMode}
-                  document={activeTab === 'quote' ? 'quote' : 'proposal'}
-                />
-              </HStack>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      data-action="proposal-wechat-toggle"
+                      aria-expanded={wechatExpanded}
+                      label={wechatExpanded ? '收起码' : '展开扫码'}
+                      endContent={
+                        <ChevronDown
+                          aria-hidden
+                          className={`size-3.5 transition-transform ${wechatExpanded ? 'rotate-180' : ''}`}
+                        />
+                      }
+                      onClick={() => setWechatExpanded((prev) => !prev)}
+                    />
+                  </HStack>
+                </section>
+              </VStack>
             </LayoutFooter>
           }
         />

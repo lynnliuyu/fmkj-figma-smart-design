@@ -18,10 +18,16 @@ import { useEffect, useMemo, useRef } from 'react'
 
 import { defaultThemeSlug, themes } from '@/astryx-themes'
 import { money } from '@/components/landing/section'
+import { PendingQuotePrices } from '@/components/pending-quote-prices'
 import { TickScrollArea } from '@/components/tick-scrollbar'
 import type { CompanyInfo } from '@/lib/cached-data'
 import type { LandingShowcase } from '@/lib/landing-showcase'
-import { PENDING_QUOTE_PRICE_BADGE, PENDING_QUOTE_PRICE_NOTE, yuan } from '@/lib/quotes'
+import {
+  PENDING_QUOTE_PRICE,
+  PENDING_QUOTE_PRICE_BADGE,
+  PENDING_QUOTE_PRICE_NOTE,
+  yuan,
+} from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 
 import { ClientDecisionPanel, type CompareQuote } from './client-decision-panel'
@@ -265,7 +271,9 @@ export function ShareDrawer({
                                 >
                                   {group.allPendingPrice
                                     ? PENDING_QUOTE_PRICE_BADGE
-                                    : yuan(group.subtotal)}
+                                    : group.hasPendingPrice
+                                      ? `${yuan(group.subtotal)} + ${PENDING_QUOTE_PRICE}`
+                                      : yuan(group.subtotal)}
                                 </Text>
                               </HStack>
                               <Divider />
@@ -324,6 +332,22 @@ export function ShareDrawer({
                             </VStack>
                           </Card>
                         ))}
+
+                        {/* 待定价设备单列摘要（#378：已删除产品缺快照或待查价项单列提示，绝不折算 ¥0.00） */}
+                        {hasPendingLines && (
+                          <Card
+                            variant="muted"
+                            padding={4}
+                            data-pdf-block=""
+                            data-slot="share-quote-pending-section"
+                            className="share-quote-card"
+                          >
+                            <PendingQuotePrices
+                              lines={quote.pendingPriceLines ?? []}
+                              className="text-sm"
+                            />
+                          </Card>
+                        )}
 
                         {/* 附加费与优惠 */}
                         {(quote.fees.length > 0 || quote.discount > 0) && (
