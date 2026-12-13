@@ -15,6 +15,10 @@ const mocks = vi.hoisted(() => ({
   catalog: [] as Record<string, unknown>[],
   currentUser: null as Record<string, unknown> | null,
   shareDocs: [] as Record<string, unknown>[],
+  ioDelayMs: 0,
+  txSeq: 0,
+  lockTails: new Map<string, Promise<void>>(),
+  txEvents: [] as Array<{ op: 'find' | 'update'; txId?: string }>,
 }))
 
 vi.mock('next/navigation', () => ({
@@ -47,13 +51,55 @@ vi.mock('@/lib/share-unlock', () => ({
   checkShareUnlocked: vi.fn(async () => true),
 }))
 
+vi.mock('@/lib/project-lock', () => ({
+  withProjectLock: vi.fn(
+    async (
+      _payload: unknown,
+      id: string,
+      run: (req: { transactionID: string }) => Promise<unknown>,
+    ) => {
+      const prev = mocks.lockTails.get(id) ?? Promise.resolve()
+      let release!: () => void
+      const next = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      mocks.lockTails.set(
+        id,
+        prev.then(() => next),
+      )
+      await prev
+      const txId = `tx-529-${++mocks.txSeq}`
+      try {
+        return await run({ transactionID: txId })
+      } finally {
+        release()
+      }
+    },
+  ),
+}))
+
 vi.mock('@/lib/payload', () => ({
   getPayloadClient: vi.fn(async () => ({
-    findByID: vi.fn(async ({ collection, id }: { collection: string; id: string }) => {
-      if (collection === 'users') return { id, aiCredits: mocks.balance }
-      if (collection === 'projects') return mocks.projects.get(String(id)) ?? null
-      return null
-    }),
+    findByID: vi.fn(
+      async ({
+        collection,
+        id,
+        req,
+      }: {
+        collection: string
+        id: string
+        req?: { transactionID?: string }
+      }) => {
+        if (mocks.ioDelayMs > 0) await new Promise((r) => setTimeout(r, mocks.ioDelayMs))
+        if (collection === 'users') return { id, aiCredits: mocks.balance }
+        if (collection === 'projects') {
+          if (req?.transactionID) mocks.txEvents.push({ op: 'find', txId: req.transactionID })
+          const doc = mocks.projects.get(String(id))
+          return doc ? structuredClone(doc) : null
+        }
+        return null
+      },
+    ),
     find: vi.fn(async ({ collection }: { collection: string }) => {
       if (collection === 'projects') return { docs: mocks.shareDocs }
       if (collection === 'quotes') return { docs: mocks.quotes }
@@ -82,15 +128,19 @@ vi.mock('@/lib/payload', () => ({
         collection,
         id,
         data,
+        req,
       }: {
         collection: string
         id: string
         data: Record<string, unknown>
+        req?: { transactionID?: string }
       }) => {
+        if (mocks.ioDelayMs > 0) await new Promise((r) => setTimeout(r, mocks.ioDelayMs))
         if (collection === 'projects') {
+          if (req?.transactionID) mocks.txEvents.push({ op: 'update', txId: req.transactionID })
           const existing = mocks.projects.get(String(id))
           if (!existing) throw new Error('Not Found')
-          const next = { ...existing, ...data }
+          const next = structuredClone({ ...existing, ...data })
           mocks.projects.set(String(id), next)
           return next
         }
@@ -130,7 +180,10 @@ vi.mock('@/components/twin-3d/Twin3dIframeHost', () => ({
 import { WorkspaceChromeProvider } from '@/components/workspace-chrome'
 import { ShareTwin3dTabs } from '@/components/twin-3d/ShareTwin3dTabs'
 import { Twin3dWorkspace } from '@/app/(frontend)/(workspace)/projects/[id]/twin-3d/twin-3d-workspace'
-import { GET as getProjectTwin3dData } from '@/app/api/projects/[id]/twin-3d/data/route'
+import {
+  GET as getProjectTwin3dData,
+  PUT as putProjectTwin3dData,
+} from '@/app/api/projects/[id]/twin-3d/data/route'
 import { GET as getShareTwin3dData } from '@/app/api/share/[token]/twin-3d/data/route'
 import { encodeDoc } from '@/board/packs/smart-home/codec'
 import { createArea, createPoint, createSheet } from '@/board/packs/smart-home/ops'
@@ -288,6 +341,10 @@ beforeEach(() => {
   mocks.contracts = []
   mocks.catalog = []
   mocks.shareDocs = []
+  mocks.ioDelayMs = 0
+  mocks.txSeq = 0
+  mocks.lockTails.clear()
+  mocks.txEvents = []
   mocks.currentUser = { id: 'user-owner', aiCredits: 300 }
   host = document.createElement('div')
   document.body.append(host)
@@ -695,5 +752,106 @@ describe('Issue #529 · D4 多楼层别墅 3D 存储、按 sheetId 生成/读取
     expect(
       host.querySelector('[data-slot="twin3d-iframe-host"]')?.getAttribute('data-point-count'),
     ).toBe('1')
+  })
+
+  it('行锁事务防丢层：同一项目并发 PUT 1F/2F 与并发生成+保存均双双完整落库', async () => {
+    const { scene, sheet1Id, sheet2Id } = buildTwoFloorVillaScene({ standardize2F: true })
+    mocks.projects.set(PROJ_UUID, {
+      id: PROJ_UUID,
+      name: '湖山独栋别墅',
+      status: 'active',
+      owner: 'user-owner',
+      collaborators: [],
+      pointMap: scene,
+      twin3d: {
+        version: 2,
+        defaultSheetId: sheet1Id,
+        sheets: {
+          [sheet1Id]: makeShell('1F', `/api/media/file/${F1_FILE}`, 10000),
+          [sheet2Id]: makeShell('2F', `/api/media/file/${F2_FILE}`, 8600),
+        },
+      },
+    })
+    mocks.ioDelayMs = 12
+
+    // 1. Promise.all 并发 PUT 修改 1F 与 2F 墙体标识（模拟真实并发读-改-写）
+    const shell1Next = makeShell('1F_NEXT', `/api/media/file/${F1_FILE}`, 10200)
+    const shell2Next = makeShell('2F_NEXT', `/api/media/file/${F2_FILE}`, 8800)
+    const [put1, put2] = await Promise.all([
+      putProjectTwin3dData(
+        new Request(`http://127.0.0.1:3000/api/projects/${PROJ_UUID}/twin-3d/data`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sheetId: sheet1Id, shell: shell1Next }),
+        }),
+        { params: Promise.resolve({ id: PROJ_UUID }) },
+      ),
+      putProjectTwin3dData(
+        new Request(`http://127.0.0.1:3000/api/projects/${PROJ_UUID}/twin-3d/data`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sheetId: sheet2Id, shell: shell2Next }),
+        }),
+        { params: Promise.resolve({ id: PROJ_UUID }) },
+      ),
+    ])
+    expect(put1.status).toBe(200)
+    expect(put2.status).toBe(200)
+
+    const storedAfterConcurrentPut = mocks.projects.get(PROJ_UUID)!.twin3d
+    expect(isTwin3dMultiFloorStore(storedAfterConcurrentPut)).toBe(true)
+    if (isTwin3dMultiFloorStore(storedAfterConcurrentPut)) {
+      expect(storedAfterConcurrentPut.sheets[sheet1Id]?.walls[0]?.id).toBe('1F_NEXT_W1')
+      expect(storedAfterConcurrentPut.sheets[sheet2Id]?.walls[0]?.id).toBe('2F_NEXT_W1')
+    }
+    // 验证每次写回均在独立 transactionID 下完成「锁内重读 -> 锁内更新」
+    expect(mocks.txEvents.map((e) => e.op)).toEqual(['find', 'update', 'find', 'update'])
+    expect(mocks.txEvents[0]?.txId).toBe(mocks.txEvents[1]?.txId)
+    expect(mocks.txEvents[2]?.txId).toBe(mocks.txEvents[3]?.txId)
+    expect(mocks.txEvents[0]?.txId).not.toBe(mocks.txEvents[2]?.txId)
+
+    // 2. 并发生成 1F（耗时长）期间同时 PUT 保存 2F 新版本：生成落库时在行锁内重读最新 2F，绝不覆盖
+    let releaseExtract!: () => void
+    const extractGate = new Promise<void>((r) => {
+      releaseExtract = r
+    })
+    const shell1Gen = makeShell('1F_GEN', `/api/media/file/${F1_FILE}`, 10500)
+    const shell2Mid = makeShell('2F_MID', `/api/media/file/${F2_FILE}`, 9100)
+
+    const genPromise = generateProjectTwin3d({
+      projectId: PROJ_UUID,
+      user: { id: 'user-owner', aiCredits: 300 } as never,
+      sheetId: sheet1Id,
+      deps: {
+        loadImage: async () => ({ buffer: ONE_PIXEL_PNG, sourceWidth: 1200, sourceHeight: 800 }),
+        extractShell: async () => {
+          await extractGate
+          return { shell: shell1Gen, modelId: 'gemini-4-neon', durationMs: 120 }
+        },
+      },
+    })
+
+    // 在 1F 视觉识别尚未返回时并发保存 2F
+    const midPutRes = await putProjectTwin3dData(
+      new Request(`http://127.0.0.1:3000/api/projects/${PROJ_UUID}/twin-3d/data`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sheetId: sheet2Id, shell: shell2Mid }),
+      }),
+      { params: Promise.resolve({ id: PROJ_UUID }) },
+    )
+    expect(midPutRes.status).toBe(200)
+
+    // 放行 1F 生成落库
+    releaseExtract()
+    const genRes = await genPromise
+    expect(genRes.status).toBe(200)
+
+    const storedAfterGenAndPut = mocks.projects.get(PROJ_UUID)!.twin3d
+    expect(isTwin3dMultiFloorStore(storedAfterGenAndPut)).toBe(true)
+    if (isTwin3dMultiFloorStore(storedAfterGenAndPut)) {
+      expect(storedAfterGenAndPut.sheets[sheet1Id]?.walls[0]?.id).toBe('1F_GEN_W1')
+      expect(storedAfterGenAndPut.sheets[sheet2Id]?.walls[0]?.id).toBe('2F_MID_W1')
+    }
   })
 })

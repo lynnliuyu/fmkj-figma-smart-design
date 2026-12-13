@@ -10,13 +10,9 @@ import { resolveMediaUrl } from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
 import { getProjectRole, type CollaboratorItem } from '@/lib/project-access'
 import { readableError } from '@/lib/project-guards'
-import {
-  hasForbiddenShellCommerceData,
-  normalizeTwin3dShell,
-  upsertTwin3dFloorShell,
-} from '@/lib/twin3d-payload'
-import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
-import { inspectProjectFloorplan, listProjectTwin3dFloors } from '@/lib/twin3d-vision-core'
+import { hasForbiddenShellCommerceData, normalizeTwin3dShell } from '@/lib/twin3d-payload'
+import { assembleProjectTwinPayload, persistProjectTwin3dFloor } from '@/lib/twin3d-server'
+import { listProjectTwin3dFloors } from '@/lib/twin3d-vision-core'
 import { createDemoTwin3dShell } from '@/plugins/twin-3d'
 
 const MAX_SNAPSHOT_BYTES = 12 * 1024 * 1024
@@ -143,35 +139,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     return failJson(400, '请提供有效的 3D 空间壳或载入模式')
   }
 
-  let nextStored: unknown = nextShell
-  if (sheetId) {
-    const currentDoc = await payload
-      .findByID({
-        collection: 'projects',
-        id,
-        depth: 0,
-        overrideAccess: true,
-        select: { pointMap: true, twin3d: true },
-      })
-      .catch(() => null)
-    const legacySheetId =
-      inspectProjectFloorplan((currentDoc as { pointMap?: unknown } | null)?.pointMap).sheet?.id ??
-      null
-    nextStored = upsertTwin3dFloorShell((currentDoc as { twin3d?: unknown } | null)?.twin3d, {
+  try {
+    const { nextStored } = await persistProjectTwin3dFloor({
+      payload,
+      projectId: id,
+      user,
       sheetId,
       shell: nextShell,
-      legacySheetId,
-    })
-  }
-
-  try {
-    await payload.update({
-      collection: 'projects',
-      id,
-      data: { twin3d: nextStored } as never,
-      user,
-      overrideAccess: false,
-      depth: 0,
     })
     return jsonNoStore({
       ok: true,

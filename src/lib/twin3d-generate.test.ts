@@ -76,30 +76,47 @@ vi.mock('@/plugins/state', () => ({
   getPluginFlags: vi.fn(async () => ({ 'twin-3d': true })),
 }))
 
-vi.mock('@/lib/twin3d-server', () => ({
-  assembleProjectTwinPayload: vi.fn(
-    async ({ project, sheetId }: { project: Record<string, unknown>; sheetId?: string | null }) => {
-      const rawTwin = project.twin3d as
-        | { version?: number; defaultSheetId?: string | null; sheets?: Record<string, unknown> }
-        | null
-        | undefined
-      const resolvedShell =
-        rawTwin?.version === 2 && rawTwin.sheets
-          ? ((sheetId ? rawTwin.sheets[sheetId] : undefined) ??
-            (rawTwin.defaultSheetId ? rawTwin.sheets[rawTwin.defaultSheetId] : undefined) ??
-            Object.values(rawTwin.sheets)[0])
-          : rawTwin
-      return {
-        projectId: String(project.id),
-        projectName: String(project.name || '项目'),
-        sheet: sheetId ? { id: sheetId, name: sheetId, width: 1200, height: 800 } : null,
-        shell: resolvedShell,
-        points: [],
-        areas: [],
-      }
-    },
+vi.mock('@/lib/project-lock', () => ({
+  withProjectLock: vi.fn(
+    async (_payload: unknown, _id: string, run: (req: { transactionID: string }) => unknown) =>
+      run({ transactionID: 'tx-twin3d-lock-1' }),
   ),
 }))
+
+vi.mock('@/lib/twin3d-server', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/twin3d-server')>()
+  return {
+    ...actual,
+    assembleProjectTwinPayload: vi.fn(
+      async ({
+        project,
+        sheetId,
+      }: {
+        project: Record<string, unknown>
+        sheetId?: string | null
+      }) => {
+        const rawTwin = project.twin3d as
+          | { version?: number; defaultSheetId?: string | null; sheets?: Record<string, unknown> }
+          | null
+          | undefined
+        const resolvedShell =
+          rawTwin?.version === 2 && rawTwin.sheets
+            ? ((sheetId ? rawTwin.sheets[sheetId] : undefined) ??
+              (rawTwin.defaultSheetId ? rawTwin.sheets[rawTwin.defaultSheetId] : undefined) ??
+              Object.values(rawTwin.sheets)[0])
+            : rawTwin
+        return {
+          projectId: String(project.id),
+          projectName: String(project.name || '项目'),
+          sheet: sheetId ? { id: sheetId, name: sheetId, width: 1200, height: 800 } : null,
+          shell: resolvedShell,
+          points: [],
+          areas: [],
+        }
+      },
+    ),
+  }
+})
 
 import { encodeDoc } from '@/board/packs/smart-home/codec'
 import { createArea, createPoint, createSheet } from '@/board/packs/smart-home/ops'

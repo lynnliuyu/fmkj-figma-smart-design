@@ -6,13 +6,8 @@ import {
 } from '@/lib/floorplan-backdrop'
 import { getPayloadClient } from '@/lib/payload'
 import { getTwin3dGenerateCost, TWIN_3D_GENERATE_REASON } from '@/lib/twin3d-credits'
-import {
-  upsertTwin3dFloorShell,
-  type EeveeProjectTwinPayload,
-  type Twin3dFloorSummary,
-  type Twin3dShell,
-} from '@/lib/twin3d-payload'
-import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
+import type { EeveeProjectTwinPayload, Twin3dFloorSummary, Twin3dShell } from '@/lib/twin3d-payload'
+import { assembleProjectTwinPayload, persistProjectTwin3dFloor } from '@/lib/twin3d-server'
 import {
   extractTwin3dShellFromFloorplan,
   inspectProjectFloorplan,
@@ -124,7 +119,6 @@ export async function generateProjectTwin3d(opts: {
   }
 
   const requestedSheetId = typeof opts.sheetId === 'string' ? opts.sheetId.trim() : ''
-  const primarySheetId = inspectProjectFloorplan(rawProject.pointMap).sheet?.id ?? null
   const inspected = inspectProjectFloorplan(
     rawProject.pointMap,
     undefined,
@@ -246,21 +240,15 @@ export async function generateProjectTwin3d(opts: {
           backdropImageUrl,
         })
 
-        // 合并写入 v2 多楼层存储结构：完整保留其他楼层与历史 v1 首层壳体
-        const nextStoredTwin3d = upsertTwin3dFloorShell(rawProject.twin3d, {
+        // 在行锁事务内重读最新 projects.twin3d 并合并写入目标楼层，彻底杜绝与并发保存/生成的丢层竞态
+        const { nextStored: nextStoredTwin3d, latestPointMap } = await persistProjectTwin3dFloor({
+          payload,
+          projectId: String(rawProject.id),
+          user: opts.user,
           sheetId: targetSheetId,
           shell: extracted.shell,
-          legacySheetId: primarySheetId,
         })
-
-        await payload.update({
-          collection: 'projects',
-          id: String(rawProject.id),
-          data: { twin3d: nextStoredTwin3d } as never,
-          user: opts.user,
-          overrideAccess: false,
-          depth: 0,
-        })
+        const effectivePointMap = latestPointMap ?? rawProject.pointMap
 
         const twinPayload = await assemblePayload({
           project: {
@@ -268,7 +256,7 @@ export async function generateProjectTwin3d(opts: {
             name: rawProject.name,
             community: rawProject.community,
             platform: rawProject.platform,
-            pointMap: rawProject.pointMap,
+            pointMap: effectivePointMap,
             defaultProducts: rawProject.defaultProducts,
             finalQuote: rawProject.finalQuote,
             twin3d: nextStoredTwin3d,
@@ -279,7 +267,7 @@ export async function generateProjectTwin3d(opts: {
         if (!twinPayload) {
           throw new Twin3dGenerateError('3D 空间载荷组装失败，本次扣除积分已自动退还', 500)
         }
-        const floors = listProjectTwin3dFloors(rawProject.pointMap, nextStoredTwin3d).floors
+        const floors = listProjectTwin3dFloors(effectivePointMap, nextStoredTwin3d).floors
         return { ...extracted, twinPayload, floors }
       },
     )
