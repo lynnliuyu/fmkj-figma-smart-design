@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crosshair, ExternalLink, Power, RotateCcw, X } from 'lucide-react';
+import { Crosshair, ExternalLink, X } from 'lucide-react';
 import type { EeveeCompiledPointMeta } from '../eevee';
+import type { SmartHomeState } from '../smart/smartHomeTypes';
 import { DeviceShowcaseStageController } from './deviceShowcaseController';
-import { ShowcaseAdjustments, type ShowcaseAdjustmentsProps } from './ShowcaseAdjustments';
+import type { DeviceShowcaseSnapshot } from './deviceShowcaseState';
+import type { DirectDeviceControls } from './HudOverlay';
 import type { HoloPalette } from './showcaseHoloPedestal';
 import './deviceShowcase.css';
 
@@ -44,22 +46,25 @@ export function resolveShowcaseHoloPalette(shellClassName: string): HoloPalette 
   return /\btheme-(sunny|mist)\b/.test(shellClassName) ? 'day' : 'night';
 }
 
-export interface DeviceShowcaseModalProps extends ShowcaseAdjustmentsProps {
+export interface DeviceShowcaseModalProps {
+  snapshot: DeviceShowcaseSnapshot;
+  /** 兼容外部调用签名保留（#560 起单体 3D 特写不再展示开关/滑块控制按钮） */
+  smartState?: SmartHomeState;
+  /** 兼容外部调用签名保留 */
+  controls?: Pick<DirectDeviceControls, 'onChangeAc' | 'onChangeLight' | 'onChangeLightStrip'>;
   eeveePoint?: EeveeCompiledPointMeta | null;
   onOpenQuoteItem?: (meta: EeveeCompiledPointMeta) => void;
   onJumpTo2dPoint?: (meta: EeveeCompiledPointMeta) => void;
-  onToggleDevice: () => void;
+  /** 兼容外部调用签名保留 */
+  onToggleDevice?: () => void;
   onClose: () => void;
 }
 
 export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
   snapshot,
-  controls,
-  smartState,
   eeveePoint = null,
   onOpenQuoteItem,
   onJumpTo2dPoint,
-  onToggleDevice,
   onClose,
 }) => {
   const cardRef = useRef<HTMLElement | null>(null);
@@ -197,9 +202,7 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
     }
   };
 
-  const handleReplay = () => {
-    controllerRef.current?.replayFx();
-  };
+  const { productEntry } = snapshot;
 
   return (
     <aside
@@ -258,27 +261,9 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
         <small className="dsm-stage-hint" aria-hidden="true">360° · 拖拽旋转</small>
       </section>
 
-      <footer className="dsm-footer">
-        <section className="dsm-actions">
-          <button
-            type="button"
-            className="dsm-btn-primary"
-            data-action="showcase-toggle"
-            aria-pressed={snapshot.active}
-            disabled={!snapshot.canToggle}
-            onClick={onToggleDevice}
-          >
-            <Power size={15} strokeWidth={1.6} />
-            {snapshot.toggleActionLabelZh}
-          </button>
-          <button type="button" className="dsm-btn-secondary" data-action="showcase-replay" onClick={handleReplay}>
-            <RotateCcw size={14} strokeWidth={1.5} />
-            重播动效
-          </button>
-        </section>
-        <ShowcaseAdjustments snapshot={snapshot} smartState={smartState} controls={controls} />
-        {eeveePoint && (
-          <div className="dsm-eevee-meta" data-slot="showcase-eevee-meta">
+      <footer className="dsm-footer" data-role="showcase-product-footer">
+        {eeveePoint ? (
+          <section className="dsm-eevee-meta" data-slot="showcase-eevee-meta" data-product-mode="eevee">
             <div className="dsm-eevee-product-row">
               {eeveePoint.productImageUrl && thumbFailedUrl !== eeveePoint.productImageUrl && (
                 <img
@@ -291,29 +276,32 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
                 />
               )}
               <div className="dsm-eevee-product-info">
-                {(eeveePoint.brandName || eeveePoint.productModel || eeveePoint.pointCode) && (
-                  <div className="dsm-eevee-spec-row">
-                    {eeveePoint.brandName && (
-                      <span className="dsm-eevee-brand" data-role="showcase-brand">
-                        {eeveePoint.brandName}
-                      </span>
-                    )}
-                    {eeveePoint.productModel && (
-                      <span
-                        className="dsm-eevee-model"
-                        data-role="showcase-model"
-                        title={eeveePoint.productModel}
-                      >
-                        {eeveePoint.productModel}
-                      </span>
-                    )}
-                    {!eeveePoint.productModel && eeveePoint.pointCode && (
+                <div className="dsm-eevee-spec-row">
+                  {eeveePoint.brandName && (
+                    <span className="dsm-eevee-brand" data-role="showcase-brand">
+                      {eeveePoint.brandName}
+                    </span>
+                  )}
+                  {eeveePoint.productModel ? (
+                    <span
+                      className="dsm-eevee-model"
+                      data-role="showcase-model"
+                      title={eeveePoint.productModel}
+                    >
+                      {eeveePoint.productModel}
+                    </span>
+                  ) : eeveePoint.pointCode ? (
+                    <span className="dsm-eevee-model" data-role="showcase-model">
+                      {eeveePoint.pointCode}
+                    </span>
+                  ) : (
+                    !eeveePoint.brandName && (
                       <span className="dsm-eevee-model" data-role="showcase-model">
-                        {eeveePoint.pointCode}
+                        {eeveePoint.categoryName ?? eeveePoint.deviceLabel}
                       </span>
-                    )}
-                  </div>
-                )}
+                    )
+                  )}
+                </div>
                 <div className="dsm-eevee-meta-items">
                   {typeof eeveePoint.unitPrice === 'number' && Number.isFinite(eeveePoint.unitPrice) ? (
                     <span
@@ -354,32 +342,57 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
               </div>
             </div>
             {(onOpenQuoteItem || onJumpTo2dPoint) && (
-              <div className="dsm-eevee-links">
+              <div className="dsm-eevee-links" data-role="showcase-eevee-links">
                 {onOpenQuoteItem && (
                   <button
                     type="button"
-                    className="dsm-eevee-quote-btn"
+                    className="dsm-eevee-link"
                     data-action="showcase-open-quote"
                     onClick={() => onOpenQuoteItem(eeveePoint)}
                   >
-                    <ExternalLink size={13} strokeWidth={1.5} />
+                    <ExternalLink size={12} strokeWidth={1.4} />
                     <span>在报价单中定位</span>
                   </button>
                 )}
                 {onJumpTo2dPoint && (
                   <button
                     type="button"
-                    className="dsm-eevee-quote-btn is-secondary"
+                    className="dsm-eevee-link is-secondary"
                     data-action="showcase-jump-2d-point"
                     onClick={() => onJumpTo2dPoint(eeveePoint)}
                   >
-                    <Crosshair size={13} strokeWidth={1.5} />
+                    <Crosshair size={12} strokeWidth={1.4} />
                     <span>跳转 2D 点位</span>
                   </button>
                 )}
               </div>
             )}
-          </div>
+          </section>
+        ) : (
+          <section className="dsm-product-meta" data-slot="showcase-product-item" data-product-mode="demo">
+            <div className="dsm-product-spec-row">
+              <span className="dsm-product-category" data-role="showcase-product-category">
+                {productEntry.categoryZh}
+              </span>
+              <span
+                className="dsm-product-spec"
+                data-role="showcase-product-spec"
+                title={productEntry.specSummaryZh}
+              >
+                {productEntry.specSummaryZh}
+              </span>
+            </div>
+            {productEntry.specs.length > 0 && (
+              <div className="dsm-product-specs" data-role="showcase-product-specs">
+                {productEntry.specs.map((chip) => (
+                  <span key={`${chip.label}-${chip.value}`} className="dsm-product-pill">
+                    <span>{chip.label}</span>
+                    <strong>{chip.value}</strong>
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
         )}
         <p hidden id="showcase-description" data-role="showcase-desc">
           {snapshot.descriptionZh}

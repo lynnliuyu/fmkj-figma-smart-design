@@ -30,6 +30,24 @@ export interface DeviceShowcaseTogglePlan {
   notification: DeviceShowcaseToggleNotification;
 }
 
+export interface DeviceShowcaseProductSpecChip {
+  label: string;
+  value: string;
+}
+
+export interface DeviceShowcaseProductEntry {
+  /** 品类名称（如「全屋网络」「智能照明」「暖通控制」「人车家」等） */
+  categoryZh: string;
+  /** 产品条目展示名 */
+  nameZh: string;
+  /** 规格型号/设备形态摘要（源自真实规范或样板定义，不含无关商业假品牌） */
+  specSummaryZh: string;
+  /** 实体三维尺寸（W×D×H mm，仅具备有效尺寸时提供） */
+  dimensionsZh?: string;
+  /** 关键硬件规格条目（样板模式下严禁含任何金额或报价文案） */
+  specs: DeviceShowcaseProductSpecChip[];
+}
+
 export interface DeviceShowcaseSnapshot {
   key: string;
   titleZh: string;
@@ -46,6 +64,8 @@ export interface DeviceShowcaseSnapshot {
   canToggle: boolean;
   descriptionZh: string;
   togglePlan: DeviceShowcaseTogglePlan | null;
+  /** 舞台下方展示的当前实际产品条目（无 eeveePoint 样板模式与真实项目统一派生） */
+  productEntry: DeviceShowcaseProductEntry;
   fxMeta?: {
     pm25?: number;
     openPercent?: number;
@@ -111,6 +131,251 @@ const NETWORK_ASSET_IDS = new Set(['wifi_ac_router', 'wifi_ceiling_ap', 'wifi_ap
 
 const acModeZh = (mode?: string): string => (mode === 'heat' ? '制热' : mode === 'fan' ? '送风' : '制冷');
 
+function formatDimensionsMm(sizeMm?: DimensionsMm): string | undefined {
+  if (!sizeMm) return undefined;
+  const w = Math.round(sizeMm.width);
+  const d = Math.round(sizeMm.depth);
+  const h = Math.round(sizeMm.height);
+  if (w <= 0 || d <= 0 || h <= 0) return undefined;
+  return `${w}×${d}×${h} mm`;
+}
+
+function buildProductEntry(params: {
+  assetId: string;
+  titleZh: string;
+  sizeMm?: DimensionsMm;
+  itemParams?: Record<string, number | string | boolean>;
+  fxMeta?: DeviceShowcaseSnapshot['fxMeta'];
+}): DeviceShowcaseProductEntry {
+  const { assetId, titleZh, sizeMm, itemParams, fxMeta } = params;
+  const dimensionsZh = formatDimensionsMm(sizeMm);
+  const covMm = typeof itemParams?.eeveeCoverageRadiusMm === 'number' ? itemParams.eeveeCoverageRadiusMm : undefined;
+  const covLabel = covMm && covMm >= 800 ? `半径 ${(covMm / 1000).toFixed(1)} m` : undefined;
+  const dimChip = (label = '尺寸'): DeviceShowcaseProductSpecChip[] => (dimensionsZh ? [{ label, value: dimensionsZh }] : []);
+
+  const entry = (
+    categoryZh: string,
+    specSummaryZh: string,
+    specs: DeviceShowcaseProductSpecChip[],
+  ): DeviceShowcaseProductEntry => ({
+    categoryZh,
+    nameZh: titleZh,
+    specSummaryZh,
+    ...(dimensionsZh ? { dimensionsZh } : {}),
+    specs: specs.slice(0, 3),
+  });
+
+  switch (assetId) {
+    case 'wifi_ac_router':
+      return entry('全屋网络', '双频 Wi-Fi 6 · AC 一体主路由', [
+        ...(covLabel ? [{ label: '覆盖', value: covLabel }] : []),
+        { label: '协议', value: 'Wi-Fi 6 · 千兆 PoE' },
+        ...dimChip(),
+      ]);
+    case 'wifi_ceiling_ap':
+      return entry('全屋网络', titleZh.includes('Wi-Fi 7') ? '吸顶式 Wi-Fi 7 AP' : '吸顶式双频 Wi-Fi 6 AP', [
+        ...(covLabel ? [{ label: '覆盖', value: covLabel }] : [{ label: '覆盖', value: '吸顶全向漫游' }]),
+        { label: '供电', value: 'PoE 吸顶' },
+        ...dimChip(),
+      ]);
+    case 'wifi_ap_panel':
+      return entry('全屋网络', '86 型入墙面板 AP', [
+        ...(covLabel ? [{ label: '覆盖', value: covLabel }] : []),
+        { label: '安装', value: 'PoE · 86 底盒' },
+        ...dimChip(),
+      ]);
+    case 'smart_gateway':
+      return entry('网关中控', '本地多模智能主机网关', [
+        { label: '协议', value: 'Zigbee 3.0 · Matter' },
+        ...dimChip(),
+      ]);
+    case 'network_panel':
+      return entry('全屋网络', '86 型千兆信息面板', [
+        { label: '接口', value: 'RJ45 千兆网口' },
+        ...dimChip(),
+      ]);
+    case 'smart_panel_10':
+      return entry('网关中控', '10 寸全屋中控触控屏', [
+        { label: '协议', value: 'Zigbee 3.0 · Mesh' },
+        { label: '安装', value: '86 暗装' },
+        ...dimChip(),
+      ]);
+    case 'smart_panel_4':
+    case 'smart_control_panel':
+      return entry('网关中控', assetId === 'smart_panel_4' ? '4 寸墙面智慧中控屏' : '墙面智能中控面板', [
+        { label: '协议', value: 'Zigbee 3.0 · Mesh' },
+        ...dimChip(),
+      ]);
+    case 'switch_single':
+    case 'switch_double':
+    case 'switch_triple':
+    case 'switch_quad': {
+      const gang =
+        assetId === 'switch_single' ? '单开' : assetId === 'switch_double' ? '双开' : assetId === 'switch_triple' ? '三开' : '四开';
+      return entry('智能开关', `86 型零火${gang}情景面板`, [
+        { label: '协议', value: 'Zigbee 3.0' },
+        { label: '回路', value: `${gang}情景联动` },
+        ...dimChip(),
+      ]);
+    }
+    case 'light_strip':
+    case 'light_strip_bar':
+      return entry('智能照明', '暗藏式线性漫反射灯带', [
+        { label: '色温', value: '2700K–5000K' },
+        { label: '调光', value: '0–100% 无极' },
+        ...(fxMeta?.kelvin ? [{ label: '当前', value: `${fxMeta.kelvin}K` }] : dimChip()),
+      ]);
+    case 'spotlight_fixture':
+    case 'downlight_fixture':
+    case 'track_light_bar':
+    case 'ceiling_light':
+    case 'pendant_light':
+    case 'panel_light_fixture':
+    case 'wall_light_fixture': {
+      const fixtureSpec: Record<string, string> = {
+        spotlight_fixture: '无主灯防眩深杯射灯',
+        downlight_fixture: '深杯防眩智能筒灯',
+        track_light_bar: '磁吸轨道线性照明灯',
+        ceiling_light: '智能调光调色吸顶灯',
+        pendant_light: '餐桌线性调光吊灯',
+        panel_light_fixture: '厨卫防潮平板面光源',
+        wall_light_fixture: '上下洗墙氛围壁灯',
+      };
+      return entry('智能照明', fixtureSpec[assetId] ?? '智能调光灯具', [
+        { label: '色温', value: '2700K–6000K' },
+        { label: '显指', value: 'Ra ≥ 95' },
+        ...dimChip(),
+      ]);
+    }
+    case 'ac_wall_indoor':
+    case 'vrf_thermostat':
+      return entry('暖通控制', assetId === 'vrf_thermostat' ? '中央空调智能温控面板' : '变频壁挂式智能空调', [
+        { label: '温控', value: '16–30°C 恒温' },
+        { label: '模式', value: '制冷 / 制热 / 送风' },
+        ...dimChip(),
+      ]);
+    case 'floor_heating':
+      return entry('暖通控制', '分区水地暖智能温控回路', [
+        { label: '采暖', value: '18–28°C 分区恒温' },
+        { label: '控制', value: '温湿度闭环联动' },
+      ]);
+    case 'wall_boiler':
+      return entry('暖通控制', '冷凝式采暖壁挂锅炉', [
+        { label: '系统', value: '水地暖 + 热水联动' },
+        ...dimChip(),
+      ]);
+    case 'air_purifier':
+      return entry('环境电器', '层流 HEPA 智能空气净化器', [
+        { label: '滤效', value: 'H13 HEPA · PM2.5' },
+        { label: '互联', value: 'Wi-Fi / 情景自动' },
+        ...dimChip(),
+      ]);
+    case 'fridge_double':
+      return entry('厨房设备', '变频零度保鲜双门冰箱', [
+        { label: '温区', value: '4°C / -18°C' },
+        ...dimChip(),
+      ]);
+    case 'range_hood':
+      return entry('厨房设备', '智能变频联动抽油烟机', [
+        { label: '联动', value: '烟灶自动启停' },
+        ...dimChip(),
+      ]);
+    case 'washer_dryer':
+      return entry('家政设备', '热泵变频洗烘一体机', [
+        { label: '程序', value: '静音洗烘联动' },
+        ...dimChip(),
+      ]);
+    case 'tv_wall':
+      return entry('影音娱乐', '壁挂 4K 智能影院巨幕', [
+        { label: '联动', value: '影院模式 · 背景溢彩' },
+        ...dimChip(),
+      ]);
+    case 'shower_set':
+      return entry('智能卫浴', '恒温暗装淋浴花洒套装', [
+        { label: '温控', value: '38°C 恒温防烫' },
+        ...dimChip(),
+      ]);
+    case 'toilet_standard':
+      return entry('智能卫浴', '感应起夜夜灯智能马桶', [
+        { label: '温控', value: '座温 36°C · 夜灯' },
+        ...dimChip(),
+      ]);
+    case 'curtain_motor':
+      return entry('窗帘电轨', '静音双轨电动窗帘电机', [
+        { label: '驱动', value: '静音直驱 · 手拉启动' },
+        { label: '行程', value: '0–100% 精准定位' },
+      ]);
+    case 'smart_lock_hardware':
+      return entry('门锁门禁', '全自动生物识别智能门锁', [
+        { label: '识别', value: '人脸 / 指纹 / 密码' },
+        { label: '联动', value: '归家迎宾 · 离家布防' },
+      ]);
+    case 'smart_doorbell':
+      return entry('门锁门禁', '广角可视智能门铃', [
+        { label: '侦测', value: '广角人形 · 远程对讲' },
+        ...dimChip(),
+      ]);
+    case 'smart_camera':
+      return entry('安防监控', '广角 AI 云台安防摄像机', [
+        { label: '视角', value: '84° 广角 · 隐私遮蔽' },
+        { label: '巡检', value: '离家自动布防' },
+      ]);
+    case 'sensor_contact':
+      return entry('环境传感', '无线门窗开合磁传感器', [
+        { label: '协议', value: 'Zigbee 3.0 低功耗' },
+        { label: '联动', value: '开门迎宾 / 安防告警' },
+      ]);
+    case 'sensor_smoke':
+      return entry('环境传感', '光电烟雾报警传感器', [
+        { label: '协议', value: 'Zigbee 3.0' },
+        { label: '守护', value: '24h 声光联动预警' },
+      ]);
+    case 'sensor_water':
+      return entry('环境传感', '贴地水浸漏水传感器', [
+        { label: '协议', value: 'Zigbee 3.0 · IP67' },
+        { label: '守护', value: '溢水即时告警' },
+      ]);
+    case 'sensor_motion':
+      return entry('环境传感', '毫米波人体存在传感器', [
+        { label: '探测', value: '120° · 5 m 存在感应' },
+        { label: '协议', value: 'Zigbee 3.0' },
+      ]);
+    case 'sensor_climate':
+      return entry('环境传感', '高精度温湿度传感器', [
+        { label: '协议', value: 'Zigbee 3.0' },
+        { label: '联动', value: '空调 / 净化器恒定闭环' },
+      ]);
+    case 'ev_charger_wallbox': {
+      const kw = typeof itemParams?.ratedKw === 'number' ? itemParams.ratedKw : fxMeta?.powerKw || 11;
+      return entry('人车家', `${kw}kW 智能壁挂交流充电桩`, [
+        { label: '功率', value: `${kw} kW 交流充能` },
+        { label: '联动', value: '谷电预约 · 车家同步' },
+        ...dimChip(),
+      ]);
+    }
+    case 'car_sedan':
+      return entry('人车家', '纯电四门轿跑 · 车家互联', [
+        ...dimChip(),
+        { label: '互联', value: '远程备车 · 充电联动' },
+      ]);
+    case 'garage_door':
+      return entry('人车家', '电动分段式保温卷帘车库门', [
+        { label: '安全', value: '红外防夹光束' },
+        { label: '联动', value: '车辆入库自动启闭' },
+      ]);
+    case 'smart_speaker':
+      return entry('网关中控', '全屋语音交互智能音箱', [
+        { label: '协议', value: '语音中枢 · 蓝牙 Mesh' },
+        ...dimChip(),
+      ]);
+    default:
+      return entry('智能设备', titleZh, [
+        ...dimChip(),
+        { label: '协议', value: '全屋智能联动' },
+      ]);
+  }
+}
+
 /** 根据手动点击的 3D 设备来源与实时状态解析「设备 3D 特写橱窗」完整快照（纯函数） */
 export function resolveDeviceShowcaseSnapshot(
   source: DeviceShowcaseSource,
@@ -121,15 +386,27 @@ export function resolveDeviceShowcaseSnapshot(
   const canToggleBase = !options?.readOnly;
   const realProductName = options?.eeveePoint?.productName?.trim() || null;
   const snap = (
-    fields: Omit<DeviceShowcaseSnapshot, 'canToggle' | 'fxMode' | 'fxKind'> &
-      Partial<Pick<DeviceShowcaseSnapshot, 'fxMode' | 'fxKind'>>,
-  ): DeviceShowcaseSnapshot => ({
-    fxMode: 'auto',
-    fxKind: 'powered_rig',
-    ...fields,
-    titleZh: realProductName ?? fields.titleZh,
-    canToggle: canToggleBase && fields.togglePlan !== null,
-  });
+    fields: Omit<DeviceShowcaseSnapshot, 'canToggle' | 'fxMode' | 'fxKind' | 'productEntry'> &
+      Partial<Pick<DeviceShowcaseSnapshot, 'fxMode' | 'fxKind' | 'productEntry'>>,
+  ): DeviceShowcaseSnapshot => {
+    const resolvedTitle = realProductName ?? fields.titleZh;
+    return {
+      fxMode: 'auto',
+      fxKind: 'powered_rig',
+      ...fields,
+      titleZh: resolvedTitle,
+      canToggle: canToggleBase && fields.togglePlan !== null,
+      productEntry:
+        fields.productEntry ??
+        buildProductEntry({
+          assetId: fields.assetId,
+          titleZh: resolvedTitle,
+          sizeMm: fields.sizeMm,
+          itemParams: fields.itemParams,
+          fxMeta: fields.fxMeta,
+        }),
+    };
+  };
 
   if (source.source === 'item') {
     const item = compiled.resolvedItems.find((i) => i.spec.id === source.itemId);
@@ -140,7 +417,7 @@ export function resolveDeviceShowcaseSnapshot(
     const fxSpec = item.asset.poweredFx ?? getPoweredFxSpec(aid);
     const defaultAccent = hexNumberToCss(fxSpec?.accentColor ?? 0x38d9ff);
     const key = `item:${item.spec.id}`;
-    const base = { key, roomNameZh, assetId: aid, sizeMm: item.size };
+    const base = { key, roomNameZh, assetId: aid, sizeMm: item.size, itemParams: item.spec.params };
 
     if (aid === 'car_sedan') {
       const vehicle = smartState.vehicles.find((v) => v.itemId === item.spec.id) ?? smartState.vehicles[0];

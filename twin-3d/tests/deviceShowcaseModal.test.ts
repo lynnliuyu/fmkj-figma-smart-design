@@ -1,12 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { DEMO_FLOOR_PLANS } from '../src/demos';
-import { FloorPlanStudioEngine } from '../src/eevee';
+import { FloorPlanStudioEngine, type EeveeCompiledPointMeta } from '../src/eevee';
 import { DeviceShowcaseStageController } from '../src/viewer/deviceShowcaseController';
 import {
   clampShowcaseDragPosition,
+  DeviceShowcaseModal,
   resolveShowcaseHoloPalette,
 } from '../src/viewer/DeviceShowcaseModal';
 import {
@@ -392,5 +395,141 @@ describe('DeviceShowcaseModal state resolution & 3D studio stage lifecycle (#437
     expect(modalSrc).toContain('data-surface="hologram"');
     expect(modalSrc).toContain("e.key === 'Escape'");
     expect(modalSrc).toContain('onDoubleClick={() => setDragPos(null)}');
+
+    // #560: 彻底移除开关/重播动效按钮与滑块控制组件
+    expect(modalSrc).not.toContain('showcase-toggle');
+    expect(modalSrc).not.toContain('showcase-replay');
+    expect(modalSrc).not.toContain('重播动效');
+    expect(modalSrc).not.toContain('ShowcaseAdjustments');
+    expect(modalSrc).not.toContain('dsm-actions');
+
+    const cssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/viewer/deviceShowcase.css'), 'utf8');
+    expect(cssSrc).not.toContain('.dsm-actions');
+    expect(cssSrc).not.toContain('.dsm-adjust');
+    expect(cssSrc).not.toContain('.dsm-btn-primary');
+  });
+
+  it('renders only the actual product item below the hologram stage with zero control buttons in both demo and eeveePoint modes (#560)', () => {
+    const engine110 = new FloorPlanStudioEngine({ initialPlan: REFERENCE_RESIDENCE_PLAN, initialScene: 'home' });
+    const engine180 = new FloorPlanStudioEngine({ initialPlan: VILLA_GARAGE_RESIDENCE_PLAN, initialScene: 'home' });
+    try {
+      const { compiled: compiled110, smartState: state110 } = engine110.getSnapshot();
+      const { compiled: compiled180, smartState: state180 } = engine180.getSnapshot();
+
+      // 1. 官网样板模式（无 eeveePoint）：仅关闭按钮 + 下方真实产品条目，零开关/重播/滑块，零金额泄露，零假品牌
+      const demoTargets = [
+        resolveDeviceShowcaseSnapshot({ source: 'item', itemId: 'mep_dining_wifi_ap' }, compiled110, state110)!,
+        resolveDeviceShowcaseSnapshot({ source: 'item', itemId: 'living_air_purifier' }, compiled110, state110)!,
+        resolveDeviceShowcaseSnapshot({ source: 'item', itemId: 'ev_charger_1' }, compiled180, state180)!,
+      ];
+      for (const snap of demoTargets) {
+        expect(snap.productEntry.categoryZh.length).toBeGreaterThan(0);
+        expect(snap.productEntry.specSummaryZh.length).toBeGreaterThan(0);
+        expect(snap.productEntry.specs.length).toBeGreaterThan(0);
+
+        const html = renderToStaticMarkup(
+          React.createElement(DeviceShowcaseModal, {
+            snapshot: snap,
+            onClose: () => {},
+          })
+        );
+        expect(html).toContain('data-slot="showcase-product-item"');
+        expect(html).toContain('data-product-mode="demo"');
+        expect(html).toContain(snap.productEntry.categoryZh);
+        expect(html).toContain(snap.productEntry.specSummaryZh);
+        // 仅含关闭按钮，无开关/重播/滑块/调节按钮
+        expect(html.match(/<button\b/g)).toHaveLength(1);
+        expect(html).toContain('data-action="showcase-close"');
+        expect(html).not.toContain('showcase-toggle');
+        expect(html).not.toContain('showcase-replay');
+        expect(html).not.toContain('重播动效');
+        expect(html).not.toContain('<input');
+        // 首页零金额泄露 & 零假品牌红线
+        expect(html).not.toContain('¥');
+        expect(html).not.toContain('待报价');
+        expect(html).not.toContain('巴慕达');
+      }
+      // 110㎡ 吸顶 AP 派生真实覆盖半径与 mm 尺寸
+      expect(demoTargets[0].productEntry.specs.some((s) => s.value.includes('5.2 m'))).toBe(true);
+      expect(demoTargets[0].productEntry.specs.some((s) => s.value.includes('mm'))).toBe(true);
+      // 180㎡ 充电桩派生真实 11kW 参数
+      expect(demoTargets[2].productEntry.specSummaryZh).toContain('11kW');
+
+      // 2. 真实项目工作台模式（有 eeveePoint + 定位入口）：展示绑定商品条目 + 极细文字行入口，无操控按钮
+      const pricedPoint: EeveeCompiledPointMeta = {
+        pointId: 'pt_ap_1',
+        pointCode: 'AP-01',
+        deviceType: 'ceiling-ap',
+        deviceLabel: '吸顶 Wi-Fi AP',
+        categoryName: '全屋网络',
+        roomId: 'dining_room',
+        roomName: '餐厅',
+        xMm: 6500,
+        yMm: 5400,
+        itemId: 'mep_dining_wifi_ap',
+        smartKind: 'network',
+        productId: 'prod_ap_01',
+        productName: 'TP-LINK AX5400 吸顶无线 AP',
+        productModel: 'TL-XAP5400GC',
+        brandName: 'TP-LINK',
+        productImageUrl: 'https://cdn.example.com/ap5400.png',
+        unitPrice: 899,
+        quoteId: 'q_1',
+        quoteItemId: 'qi_1',
+        quoteQty: 3,
+      };
+      const eeveeSnap = resolveDeviceShowcaseSnapshot(
+        { source: 'item', itemId: 'mep_dining_wifi_ap' },
+        compiled110,
+        state110,
+        { eeveePoint: pricedPoint }
+      )!;
+      const workbenchHtml = renderToStaticMarkup(
+        React.createElement(DeviceShowcaseModal, {
+          snapshot: eeveeSnap,
+          eeveePoint: pricedPoint,
+          onOpenQuoteItem: () => {},
+          onJumpTo2dPoint: () => {},
+          onClose: () => {},
+        })
+      );
+      expect(workbenchHtml).toContain('data-slot="showcase-eevee-meta"');
+      expect(workbenchHtml).toContain('data-product-mode="eevee"');
+      expect(workbenchHtml).toContain('TP-LINK');
+      expect(workbenchHtml).toContain('TL-XAP5400GC');
+      expect(workbenchHtml).toContain('¥899');
+      expect(workbenchHtml).toContain('3 件');
+      expect(workbenchHtml).toContain('data-action="showcase-open-quote"');
+      expect(workbenchHtml).toContain('data-action="showcase-jump-2d-point"');
+      expect(workbenchHtml).not.toContain('showcase-toggle');
+      expect(workbenchHtml).not.toContain('showcase-replay');
+      expect(workbenchHtml).not.toContain('<input');
+
+      // 3. 业主分享只读模式（有 eeveePoint 但不传定位回调）：展示产品条目（含待报价态），不显示跳转入口
+      const pendingPoint: EeveeCompiledPointMeta = {
+        ...pricedPoint,
+        productModel: null,
+        unitPrice: null,
+        quoteQty: null,
+        stripLengthMm: 4600,
+      };
+      const shareHtml = renderToStaticMarkup(
+        React.createElement(DeviceShowcaseModal, {
+          snapshot: eeveeSnap,
+          eeveePoint: pendingPoint,
+          onClose: () => {},
+        })
+      );
+      expect(shareHtml).toContain('data-slot="showcase-eevee-meta"');
+      expect(shareHtml).toContain('AP-01');
+      expect(shareHtml).toContain('待报价');
+      expect(shareHtml).toContain('4.60 m');
+      expect(shareHtml).not.toContain('data-action="showcase-open-quote"');
+      expect(shareHtml).not.toContain('data-action="showcase-jump-2d-point"');
+      expect(shareHtml.match(/<button\b/g)).toHaveLength(1);
+    } finally {
+      engine110.dispose();
+      engine180.dispose();
+    }
   });
 });
