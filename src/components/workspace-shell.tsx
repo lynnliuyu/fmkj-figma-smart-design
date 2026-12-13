@@ -171,6 +171,19 @@ function WorkspaceShellInner({
     setMobileSidebarOpen(false)
   }, [pathname])
 
+  // 窄屏侧栏抽屉打开时支持 Escape 关闭（阻塞弹窗存在时不抢占）
+  useEffect(() => {
+    if (!mobileSidebarOpen) return
+    function handleDrawerKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.key !== 'Escape') return
+      if (hasOpenBlockingModal()) return
+      event.preventDefault()
+      setMobileSidebarOpen(false)
+    }
+    window.addEventListener('keydown', handleDrawerKeyDown)
+    return () => window.removeEventListener('keydown', handleDrawerKeyDown)
+  }, [mobileSidebarOpen])
+
   // ⌘J / Ctrl+J：浅色 / 深色双主题无缝切换（输入框 / textarea / contentEditable 内不误触）
   useEffect(() => {
     function handleThemeKeyDown(event: KeyboardEvent) {
@@ -268,12 +281,13 @@ function WorkspaceShellInner({
 
         {/* 窄屏（< md）滑动侧栏抽屉 */}
         {!immersiveFullscreen && mobileSidebarOpen ? (
-          <div className="fixed inset-0 z-50 flex md:hidden">
+          <div data-slot="mobile-sidebar-drawer" className="fixed inset-0 z-50 flex md:hidden">
             <button
               type="button"
+              data-slot="mobile-sidebar-backdrop"
               aria-label="关闭侧栏"
               onClick={() => setMobileSidebarOpen(false)}
-              className="fixed inset-0 bg-black/35 backdrop-blur-[2px]"
+              className="absolute inset-0 bg-black/35 backdrop-blur-[2px]"
             />
             <div className="relative z-10 h-full w-[248px] shadow-2xl">
               <AppSidebar
@@ -286,6 +300,7 @@ function WorkspaceShellInner({
                 showOperatorReports={showOperatorReports}
                 forceExpanded
                 onNavigate={() => setMobileSidebarOpen(false)}
+                onClose={() => setMobileSidebarOpen(false)}
               />
             </div>
           </div>
@@ -353,7 +368,7 @@ function WorkspaceShellInner({
                       className="hidden size-3 shrink-0 text-muted-foreground xl:block"
                     />
                     <span
-                      className="inline-flex max-w-44 items-center gap-1.5 rounded-full border border-border bg-[var(--openui-sunk)] px-2.5 py-1 text-[13px] font-semibold tracking-[-0.01em] text-foreground xl:max-w-60"
+                      className="inline-flex max-w-28 items-center gap-1.5 rounded-full border border-border bg-[var(--openui-sunk)] px-2.5 py-1 text-[13px] font-semibold tracking-[-0.01em] text-foreground lg:max-w-44 xl:max-w-60"
                       title={projectChrome.name}
                     >
                       <span
@@ -401,20 +416,20 @@ function WorkspaceShellInner({
                 )}
               </div>
 
-              {/* 居中 ⌘K 命令面板入口（非项目详情页） */}
+              {/* 居中 ⌘K 命令面板入口（非项目详情页：大屏展宽，中/窄屏收敛至右侧紧凑按钮避免挤压页标或侵入 Windows 窗口控制区） */}
               {inProject ? null : (
                 <button
                   type="button"
                   onClick={() => setCmdOpen(true)}
                   aria-label="打开命令面板"
                   data-slot="cmdk-trigger"
-                  className="hidden h-8 w-56 items-center justify-between gap-2 rounded-full border border-border bg-[var(--openui-sunk)] px-3 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:bg-[var(--openui-highlight)] hover:text-foreground sm:flex lg:w-64"
+                  className="hidden h-8 w-52 min-w-0 shrink items-center justify-between gap-2 rounded-full border border-border bg-[var(--openui-sunk)] px-3 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:bg-[var(--openui-highlight)] hover:text-foreground lg:flex xl:w-64"
                 >
-                  <span className="flex items-center gap-1.5 truncate">
+                  <span className="flex min-w-0 items-center gap-1.5 truncate">
                     <Search aria-hidden className="size-3.5 shrink-0" />
-                    <span>搜索项目、产品或操作…</span>
+                    <span className="truncate">搜索项目、产品或操作…</span>
                   </span>
-                  <kbd className="rounded-md bg-[var(--openui-sunk-deep)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-foreground">
+                  <kbd className="shrink-0 rounded-md bg-[var(--openui-sunk-deep)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-foreground">
                     ⌘K
                   </kbd>
                 </button>
@@ -443,7 +458,20 @@ function WorkspaceShellInner({
                       </kbd>
                     </button>
                   </>
-                ) : null}
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setCmdOpen(true)}
+                    aria-label="打开命令面板"
+                    data-slot="cmdk-trigger-compact"
+                    className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-[var(--openui-sunk)] px-2.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:bg-[var(--openui-highlight)] hover:text-foreground lg:hidden"
+                  >
+                    <Search aria-hidden className="size-3.5" />
+                    <kbd className="hidden rounded bg-[var(--openui-sunk-deep)] px-1 py-0.5 font-mono text-[10px] leading-none text-foreground sm:inline">
+                      ⌘K
+                    </kbd>
+                  </button>
+                )}
 
                 <AppearanceMenu />
               </div>
@@ -478,7 +506,7 @@ function WorkspaceShellInner({
                     'flex min-w-0 flex-col',
                     immersiveFullscreen
                       ? 'h-full w-full overflow-hidden p-0'
-                      : 'mx-auto min-h-full w-full max-w-[1360px] gap-6 px-6 py-6 md:px-8 md:py-7',
+                      : 'mx-auto min-h-full w-full max-w-[1360px] gap-6 px-6 pt-6 pb-20 md:px-8 md:pt-7 md:pb-20',
                   )}
                 >
                   {children}

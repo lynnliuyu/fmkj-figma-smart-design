@@ -152,7 +152,7 @@ export function ConnectionBar({
 
   if (error !== undefined) {
     return (
-      <div className="flex flex-col gap-3 rounded-[var(--radius-container)] border border-border bg-card px-4 py-3 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-[var(--radius-container)] border border-border bg-card px-4 py-3 shadow-xs lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 items-start gap-2.5">
           <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-warning" />
           <div className="min-w-0">
@@ -178,7 +178,7 @@ export function ConnectionBar({
   const version = status?.version ?? null
   return (
     <div className="flex flex-col gap-2 rounded-[var(--radius-container)] border border-border bg-card px-4 py-3 shadow-xs">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
           <span
             className={

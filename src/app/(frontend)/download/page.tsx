@@ -299,6 +299,70 @@ export default function DownloadPage() {
             </div>
           </div>
         </section>
+
+        <section
+          id="wechat-contact"
+          aria-labelledby="contact-title"
+          className="border-t border-[#1D1D1F]/10 py-16 sm:py-24"
+        >
+          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+            <ArchitecturalHeading
+              index="04"
+              eyebrow="微信扫码咨询"
+              id="contact-title"
+              title="微信联系 · 智能玩家-L宇"
+              description="安装协助、HomeAssistant 局域网接入、私有化部署或商务合作，欢迎扫码添加微信直接沟通。"
+            />
+            <div
+              data-slot="download-wechat-card"
+              className="mt-10 flex flex-col items-start gap-8 rounded-2xl border border-[#1D1D1F]/14 bg-[#FAF8F4] p-6 sm:flex-row sm:items-center sm:p-8"
+            >
+              <div className="shrink-0 overflow-hidden rounded-2xl border border-[#1D1D1F]/14 bg-white p-3 shadow-xs">
+                <Image
+                  src="/brand/wechat-contact-qr.jpg"
+                  alt="微信扫码咨询 · 智能玩家-L宇"
+                  width={888}
+                  height={1131}
+                  unoptimized
+                  className="h-auto w-44 rounded-lg object-contain sm:w-48"
+                />
+              </div>
+              <div className="min-w-0 flex-1 space-y-4">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[#9E3820]/30 bg-[#9E3820]/8 px-3 py-1 font-mono text-[11px] tracking-wider text-[#9E3820] uppercase">
+                  <span aria-hidden className="size-1.5 rounded-full bg-[#9E3820]" />
+                  WECHAT · 智能玩家-L宇
+                </div>
+                <h3 className="text-xl font-semibold text-[#1D1D1F]">
+                  微信扫码咨询 · 智能玩家-L宇
+                </h3>
+                <ul className="space-y-2.5 text-sm text-[#57534E]">
+                  <li className="flex items-start gap-2.5">
+                    <span
+                      aria-hidden
+                      className="mt-2 size-1.5 shrink-0 rounded-full bg-[#9E3820]"
+                    />
+                    <span>Windows / macOS 安装引导、签名确认与自动更新技术支持。</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span
+                      aria-hidden
+                      className="mt-2 size-1.5 shrink-0 rounded-full bg-[#9E3820]"
+                    />
+                    <span>点位图设计、3D 智控空间展示与 HomeAssistant 本地直连答疑。</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span
+                      aria-hidden
+                      className="mt-2 size-1.5 shrink-0 rounded-full bg-[#9E3820]"
+                    />
+                    <span>集成商团队私有化部署、品牌定制与渠道合作交流。</span>
+                  </li>
+                </ul>
+                <p className="text-xs text-[#57534E]">打开微信扫一扫，即可添加「智能玩家-L宇」</p>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
       <LandingFooter tone="warm-blueprint" />
     </div>

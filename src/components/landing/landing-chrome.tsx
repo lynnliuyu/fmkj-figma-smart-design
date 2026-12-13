@@ -78,7 +78,7 @@ export type LandingSurfaceTone = 'default' | 'warm-blueprint'
  */
 export function LandingFooter({
   qrCodeUrl = '/brand/wechat-contact-qr.jpg',
-  qrCaption = '扫码添加微信',
+  qrCaption = '微信扫码咨询 · 智能玩家-L宇',
   tone = 'default',
 }: {
   qrCodeUrl?: string | null
@@ -173,25 +173,37 @@ export function LandingFooter({
         ))}
 
         {qrCodeUrl ? (
-          <div className="flex flex-col items-start gap-2.5 md:col-span-3 md:items-end">
+          <div
+            data-slot="footer-wechat-qr"
+            className="flex flex-col items-start gap-2.5 md:col-span-3 md:items-end"
+          >
             <div
               className={cn(
-                'overflow-hidden rounded-xl border p-2',
-                isWarm ? 'border-[#1D1D1F]/15 bg-[#FAF8F4]' : 'border-border bg-white shadow-2xs',
+                'overflow-hidden rounded-2xl border p-2.5',
+                isWarm
+                  ? 'border-[#1D1D1F]/15 bg-white shadow-2xs'
+                  : 'border-border bg-white shadow-2xs',
               )}
             >
               <Image
                 src={qrCodeUrl}
-                alt={qrCaption || '微信联系二维码'}
-                width={108}
-                height={108}
+                alt={qrCaption || '微信联系二维码 · 智能玩家-L宇'}
+                width={888}
+                height={1131}
                 unoptimized
-                className="size-24 object-contain"
+                className="h-auto w-28 rounded-lg object-contain sm:w-32"
               />
             </div>
-            <p className={cn('text-xs', isWarm ? 'text-[#57534E]' : 'text-muted-foreground')}>
-              {qrCaption || '扫码添加微信'}
-            </p>
+            <div className="space-y-0.5 md:text-right">
+              <p
+                className={cn('text-xs font-medium', isWarm ? 'text-[#1D1D1F]' : 'text-foreground')}
+              >
+                {qrCaption || '微信扫码咨询 · 智能玩家-L宇'}
+              </p>
+              <p className={cn('text-[11px]', isWarm ? 'text-[#57534E]' : 'text-muted-foreground')}>
+                技术支持 · 方案交流 · 合作咨询
+              </p>
+            </div>
           </div>
         ) : null}
       </div>
