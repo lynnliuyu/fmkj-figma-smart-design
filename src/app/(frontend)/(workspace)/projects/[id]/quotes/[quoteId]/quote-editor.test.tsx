@@ -1020,4 +1020,99 @@ describe('Issue #564：点位图铺满画布默认产品图、自动同步可选
       }),
     )
   })
+
+  it('PR #574 红线回归：点位图未变且报价含普通目录增项（¥155）时，进页不触发自动同步且保留增项总额', async () => {
+    const addonProd = product({
+      id: 'prod-addon-155',
+      name: '小爱音箱 Pro（普通目录增项）',
+      shortName: '小爱音箱 Pro',
+      sku: 'SPK-155',
+      price: 155,
+      deviceType: 'speaker',
+      image: null,
+    })
+    const scene = makeTestScene({ downlightCount: 2, portrait: false })
+    await mount(
+      <QuoteEditor
+        quote={{
+          id: 'q-564-addon',
+          title: '含人工普通目录增项报价',
+          status: 'draft',
+          discount: 0,
+          notes: '',
+          items: [
+            {
+              key: 'k-sw',
+              id: 'r-sw',
+              product: 'prod-sw',
+              deviceType: 'switch-2',
+              image: '/api/media/file/sw.png',
+              name: '领普双开开关',
+              shortName: '领普双开',
+              sku: 'SW-2',
+              unit: '个',
+              price: 200,
+              quantity: 1,
+            },
+            {
+              key: 'k-dl',
+              id: 'r-dl',
+              product: 'prod-dl',
+              deviceType: 'downlight',
+              image: '/api/media/file/dl.png',
+              name: '易来深防眩筒灯',
+              shortName: '易来筒灯',
+              sku: 'DL-1',
+              unit: '个',
+              price: 43.25,
+              quantity: 2,
+            },
+            {
+              key: 'k-ls',
+              id: 'r-ls',
+              product: 'prod-ls',
+              deviceType: 'light-strip',
+              image: '/api/media/file/ls.png',
+              name: 'COB 线性灯带',
+              shortName: '线性灯带',
+              sku: 'LS-1',
+              unit: '套',
+              price: 220,
+              quantity: 1,
+            },
+            {
+              key: 'k-addon',
+              id: 'r-addon',
+              product: 'prod-addon-155',
+              deviceType: 'speaker',
+              image: null,
+              name: '小爱音箱 Pro（普通目录增项）',
+              shortName: '小爱音箱 Pro',
+              sku: 'SPK-155',
+              unit: '个',
+              price: 155,
+              quantity: 1,
+            },
+          ],
+          fees: [],
+        }}
+        project={{ id: 'p-564', name: '云境华府', customerName: '林先生' }}
+        projectScene={scene}
+        products={[...sceneProducts, addonProd]}
+        readOnly={false}
+      />,
+    )
+
+    // 0 次自动同步，保留 ¥155 普通目录增项：200 + 86.50 + 220 + 155 = 661.50
+    expect(quoteMocks.syncQuoteFromPointMap).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('小爱音箱 Pro')
+    expect(container.querySelector('[data-slot="quote-summary-total"]')?.textContent).toBe(
+      '¥661.50',
+    )
+    // 同时 localStorage 已缓存当前改价快照（供后续切范围还原 ¥43.25）
+    const stashed = JSON.parse(
+      window.localStorage.getItem('eevee:quote-scope-overrides:q-564-addon') ?? '[]',
+    ) as { product: string; price: number }[]
+    expect(stashed.find((r) => r.product === 'prod-dl')?.price).toBe(43.25)
+  })
 })

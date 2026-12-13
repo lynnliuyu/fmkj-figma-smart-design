@@ -47,7 +47,12 @@ import {
   yuan,
 } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
-import { saveQuote, setQuoteProjectDefault, syncQuoteFromPointMap } from '../actions'
+import {
+  saveQuote,
+  setQuoteProjectDefault,
+  syncQuoteFromPointMap,
+  type PreservedQuoteRow,
+} from '../actions'
 import {
   buildQuoteCatalogIndex,
   EditableNumber,
@@ -60,7 +65,14 @@ import {
   type ProductOption,
   type QuoteEditorLine as Line,
 } from './quote-items-table'
-import { buildQuoteFloorViews, evaluateQuotePointMapSync } from './quote-plan-helpers'
+import {
+  buildQuoteFloorViews,
+  evaluateQuotePointMapSync,
+  mergePreservedRows,
+  readQuoteOverrideStash,
+  removePreservedRow,
+  writeQuoteOverrideStash,
+} from './quote-plan-helpers'
 import {
   QuoteFloorsView,
   QuoteOverviewCard,
@@ -127,6 +139,23 @@ export function QuoteEditor({
   const [copiedOwnerShare, setCopiedOwnerShare] = useState(false)
   const mountedRef = useRef(true)
   const lastAutoSyncKeyRef = useRef<string | null>(null)
+  const quoteRef = useRef(quote)
+  quoteRef.current = quote
+  const overrideStashRef = useRef<{ quoteId: string; rows: PreservedQuoteRow[] }>({
+    quoteId: initial.id,
+    rows: [],
+  })
+
+  const captureOverrideStash = useCallback((quoteId: string, lines: readonly Line[]) => {
+    const base =
+      overrideStashRef.current.quoteId === quoteId && overrideStashRef.current.rows.length > 0
+        ? overrideStashRef.current.rows
+        : readQuoteOverrideStash(quoteId)
+    const merged = mergePreservedRows(base, lines)
+    overrideStashRef.current = { quoteId, rows: merged }
+    writeQuoteOverrideStash(quoteId, merged)
+    return merged
+  }, [])
 
   useEffect(() => {
     mountedRef.current = true
@@ -139,7 +168,8 @@ export function QuoteEditor({
     setQuote(initial)
     setDirty(false)
     setSelectedKeys(new Set())
-  }, [initial])
+    captureOverrideStash(initial.id, initial.items)
+  }, [initial, captureOverrideStash])
 
   // 单次 O(N) 归并：一次遍历计算已定价行、待定价行、总件数与 key 索引，消除重复扫描
   const { pricedItems, pendingPriceItems, itemKeySet, totalQuantity } = useMemo(() => {
@@ -247,7 +277,19 @@ export function QuoteEditor({
   }, [])
 
   const deleteLine = useCallback((key: string) => {
-    setQuote((q) => ({ ...q, items: q.items.filter((x) => x.key !== key) }))
+    setQuote((q) => {
+      const target = q.items.find((x) => x.key === key)
+      if (target) {
+        const base =
+          overrideStashRef.current.quoteId === q.id && overrideStashRef.current.rows.length > 0
+            ? overrideStashRef.current.rows
+            : readQuoteOverrideStash(q.id)
+        const nextRows = removePreservedRow(base, target)
+        overrideStashRef.current = { quoteId: q.id, rows: nextRows }
+        writeQuoteOverrideStash(q.id, nextRows)
+      }
+      return { ...q, items: q.items.filter((x) => x.key !== key) }
+    })
     setDirty(true)
   }, [])
 
@@ -488,6 +530,7 @@ export function QuoteEditor({
       return false
     }
     setDirty(false)
+    captureOverrideStash(quote.id, quote.items)
     showToast({ body: '报价已保存' })
     router.refresh()
     return true
@@ -553,13 +596,15 @@ export function QuoteEditor({
     }
   }, [ownerShareToken, showToast])
 
-  /** 切换同步范围或由 AI 触发时，从点位图同步最新点位数量到当前报价（保留临时改价、换过的型号、待报价与附加费用） */
+  /** 切换同步范围或由 AI 触发时，从点位图同步最新点位数量到当前报价（保留临时改价、换过的型号、待报价、同范围增项与附加费用） */
   const syncFromPointMap = async (targetScope: PointScope = currentScope) => {
     if (syncing || saving) return
     const runSync = async () => {
       setSyncing(true)
       try {
-        const res = await syncQuoteFromPointMap(quote.id, targetScope)
+        const latest = quoteRef.current
+        const preservedRows = captureOverrideStash(latest.id, latest.items)
+        const res = await syncQuoteFromPointMap(latest.id, targetScope, preservedRows)
         if (!res.ok) {
           showToast({ body: res.error, type: 'error' })
           return

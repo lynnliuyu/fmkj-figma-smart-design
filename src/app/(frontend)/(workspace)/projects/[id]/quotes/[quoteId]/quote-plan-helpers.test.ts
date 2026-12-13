@@ -9,7 +9,11 @@ import {
 } from '@/lib/point-scene'
 
 import type { ProductOption, QuoteEditorLine } from './quote-items-table'
-import { buildQuoteFloorViews, evaluateQuotePointMapSync } from './quote-plan-helpers'
+import {
+  buildQuoteFloorViews,
+  evaluateQuotePointMapSync,
+  mergePreservedRows,
+} from './quote-plan-helpers'
 
 const catalog: ProductOption[] = [
   {
@@ -223,5 +227,56 @@ describe('quote-plan-helpers（#564 点位图增强与自动同步比对）', ()
       scope: 'all',
     })
     expect(countDrifted.needsSync).toBe(true)
+  })
+
+  it('点位图不变但报价含手工加入的普通目录增项（¥155，图纸无点位）时，needsSync=false 绝不触发误删', () => {
+    const addonCatalog: ProductOption[] = [
+      ...catalog,
+      {
+        id: 'prod-addon',
+        name: '普通目录增项音箱',
+        shortName: '音箱增项',
+        sku: 'SPK-155',
+        unit: '台',
+        price: 155,
+        status: 'active',
+        deviceType: 'speaker',
+        brand: null,
+        platforms: ['米家'],
+        image: null,
+      },
+    ]
+    const scene = sceneWithPoints({ downlights: 2 })
+    const res = evaluateQuotePointMapSync({
+      scene,
+      defaults: null,
+      platform: '米家',
+      products: addonCatalog,
+      items: [
+        line({ product: 'prod-sw', deviceType: 'switch-2', quantity: 1, price: 169 }),
+        line({ product: 'prod-dl', deviceType: 'downlight', quantity: 2, price: 129 }),
+        line({ product: 'prod-addon', deviceType: 'speaker', quantity: 1, price: 155 }),
+      ],
+      scope: 'all',
+    })
+    expect(res.hasPoints).toBe(true)
+    expect(res.needsSync).toBe(false)
+  })
+
+  it('mergePreservedRows 在切「不含灯具」后保留灯具改价快照，且同类型换型时淘汰旧快照', () => {
+    const step1 = mergePreservedRows(
+      [],
+      [
+        line({ product: 'prod-sw', deviceType: 'switch-2', quantity: 1, price: 169 }),
+        line({ product: 'prod-dl', deviceType: 'downlight', quantity: 1, price: 43.25 }),
+      ],
+    )
+    // 切到不含灯具后，当前行只剩 switch-2（且换型为 prod-sw-b）→ 保留 downlight ¥43.25，同时用 prod-sw-b 替换旧 prod-sw
+    const step2 = mergePreservedRows(step1, [
+      line({ product: 'prod-sw-b', deviceType: 'switch-2', quantity: 1, price: 129.75 }),
+    ])
+    expect(step2.find((r) => r.deviceType === 'downlight')?.price).toBe(43.25)
+    expect(step2.filter((r) => r.deviceType === 'switch-2')).toHaveLength(1)
+    expect(step2.find((r) => r.deviceType === 'switch-2')?.product).toBe('prod-sw-b')
   })
 })
