@@ -392,7 +392,10 @@ export function applyGlbMaterialMode(
         }
         child.material = finish;
       }
-      if (mirrored) child.userData.keepUnmerged = true;
+      if (mirrored) {
+        child.userData.keepUnmerged = true;
+        child.userData.allowSettledBatch = true;
+      }
       child.castShadow = castShadow && !source.transparent;
       child.receiveShadow = !source.transparent;
       preservedPbrMeshCount += 1;

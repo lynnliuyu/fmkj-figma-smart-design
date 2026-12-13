@@ -37,7 +37,7 @@ describe('Issue #459: High-FPS tiered DPR, shadow bake throttle, and Tesla <200-
     resetGlbAdapterForTest();
   });
 
-  it('configures embedHero desktop with constant 1.5 DPR, mobile with constant 1.25 DPR, and 1024 soft shadow map', () => {
+  it('configures embedHero desktop with constant 1.5 DPR & 2048 crisp shadow map, and mobile with constant 1.25 DPR & 1024 shadow map', () => {
     const heroDesktop = resolveRenderQuality('auto', true, {
       innerWidth: 1440,
       hardwareConcurrency: 8,
@@ -45,8 +45,9 @@ describe('Issue #459: High-FPS tiered DPR, shadow bake throttle, and Tesla <200-
     });
     expect(heroDesktop.interactiveDpr).toBe(1.5);
     expect(heroDesktop.maxDpr).toBe(1.5);
-    expect(heroDesktop.shadowMapSize).toBe(1024);
-    expect(heroDesktop.shadowRadius).toBeGreaterThanOrEqual(2.4);
+    expect(heroDesktop.shadowMapSize).toBe(2048);
+    expect(heroDesktop.shadowRadius).toBeGreaterThanOrEqual(2.0);
+    expect(heroDesktop.idleFps).toBe(0);
 
     const heroMobile = resolveRenderQuality('auto', true, {
       innerWidth: 390,

@@ -1122,12 +1122,12 @@ function buildGarageDoorFixture(opts: {
 
   for (const side of [-1, 1] as const) {
     addBox(g, materials, jambW, visH, casingD, side * (w / 2 - jambW / 2), visH / 2, zCenterMm, 'windowFrame', {
-      castShadow: true, name: `garage_jamb_${opening.id}_${side > 0 ? 'r' : 'l'}`, userData: { ...selectMeta, keepUnmerged: true },
+      castShadow: true, name: `garage_jamb_${opening.id}_${side > 0 ? 'r' : 'l'}`, userData: { ...selectMeta, keepUnmerged: true, allowSettledBatch: true },
     });
   }
   if (!isCutMode || h <= wallVisibleHeight) {
     addBox(g, materials, Math.max(400, w - jambW * 2), headerH, casingD, 0, visH - headerH / 2, zCenterMm, 'windowFrame', {
-      castShadow: true, name: `garage_header_${opening.id}`, userData: { ...selectMeta, keepUnmerged: true },
+      castShadow: true, name: `garage_header_${opening.id}`, userData: { ...selectMeta, keepUnmerged: true, allowSettledBatch: true },
     });
   }
 
@@ -1144,14 +1144,14 @@ function buildGarageDoorFixture(opts: {
   if (!isCutMode) {
     for (const side of [-1, 1] as const) {
       addBox(g, materials, 20, doorClearHMm, 32, side * railX, doorClearHMm / 2, trackBaseZMm, 'windowFrame', {
-        name: `garage_side_rail_${opening.id}_${side > 0 ? 'r' : 'l'}`, userData: { keepUnmerged: true },
+        name: `garage_side_rail_${opening.id}_${side > 0 ? 'r' : 'l'}`, userData: { keepUnmerged: true, allowSettledBatch: true },
       });
     }
 
     const rollerBoxH = 200;
     const rollerBoxD = 180;
     addBox(g, materials, Math.max(400, w - jambW * 2), rollerBoxH, rollerBoxD, 0, doorClearHMm + 14 + rollerBoxH / 2, zCenterMm + inwardSign * (casingD / 2 + rollerBoxD / 2 + 2), 'applianceGunmetal', {
-      castShadow: true, radiusMm: 6, name: `garage_roller_box_${opening.id}`, userData: { ...selectMeta, keepUnmerged: true },
+      castShadow: true, radiusMm: 6, name: `garage_roller_box_${opening.id}`, userData: { ...selectMeta, keepUnmerged: true, allowSettledBatch: true },
     });
 
     const panelW = Math.max(800, w - jambW * 2 - 96);
@@ -1175,6 +1175,8 @@ function buildGarageDoorFixture(opts: {
           addBox(sec, materials, winW, winH, panelD + 4, -(panelW - 320) / 2 + (k + 0.5) * pitch, 12, 0, 'glass', { receiveShadow: false, radiusMm: 2, userData: { ...selectMeta } });
         }
       }
+      mergeGroupMeshesByMaterial(sec);
+      for (const part of sec.children) part.userData = { ...selectMeta };
       sections.push(sec);
       pivot.add(sec);
     }
