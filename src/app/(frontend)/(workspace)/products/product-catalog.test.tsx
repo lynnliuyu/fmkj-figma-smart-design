@@ -87,6 +87,8 @@ import {
   ProductGalleryView,
   ProductListView,
 } from './product-catalog'
+import { PRODUCT_SORTS, compareProductsByPrice, productSortOf } from './product-sort'
+import { SortToggle } from './sort-toggle'
 
 const SAMPLE_PRODUCTS: CatalogProduct[] = [
   {
@@ -180,7 +182,6 @@ describe('ProductCatalog & /catalog jd.com 直达按钮', () => {
       root.render(
         React.createElement(ProductGalleryView, {
           items: SAMPLE_PRODUCTS,
-          showStatus: false,
           onOpen,
         }),
       )
@@ -218,7 +219,6 @@ describe('ProductCatalog & /catalog jd.com 直达按钮', () => {
       root.render(
         React.createElement(ProductListView, {
           items: SAMPLE_PRODUCTS,
-          showStatus: true,
           onOpen,
         }),
       )
@@ -252,7 +252,6 @@ describe('ProductCatalog & /catalog jd.com 直达按钮', () => {
         React.createElement(ProductCatalog, {
           products: SAMPLE_PRODUCTS,
           view: 'gallery',
-          showStatus: false,
           canEdit: false,
         }),
       )
@@ -308,14 +307,12 @@ describe('ProductCatalog & /catalog jd.com 直达按钮', () => {
     const listHtml = renderToStaticMarkup(
       React.createElement(ProductListView, {
         items: SAMPLE_PRODUCTS,
-        showStatus: true,
         onOpen: () => {},
       }),
     )
     const galleryHtml = renderToStaticMarkup(
       React.createElement(ProductGalleryView, {
         items: SAMPLE_PRODUCTS,
-        showStatus: false,
         onOpen: () => {},
       }),
     )
@@ -347,7 +344,6 @@ describe('ProductCatalog 卡片尺寸切换（小 / 中 / 大，默认小卡）�
         React.createElement(ProductCatalog, {
           products: [...SAMPLE_PRODUCTS, PENDING_PRICE_PRODUCT],
           view: 'gallery',
-          showStatus: false,
           canEdit: false,
         }),
       ),
@@ -370,7 +366,6 @@ describe('ProductCatalog 卡片尺寸切换（小 / 中 / 大，默认小卡）�
           React.createElement(ProductCatalog, {
             products: [...SAMPLE_PRODUCTS, PENDING_PRICE_PRODUCT],
             view: 'gallery',
-            showStatus: false,
             canEdit: false,
           }),
         ),
@@ -430,7 +425,6 @@ describe('ProductCatalog 卡片尺寸切换（小 / 中 / 大，默认小卡）�
           React.createElement(ProductCatalog, {
             products: SAMPLE_PRODUCTS,
             view: 'gallery',
-            showStatus: false,
             canEdit: false,
           }),
         ),
@@ -449,7 +443,6 @@ describe('ProductCatalog 卡片尺寸切换（小 / 中 / 大，默认小卡）�
           React.createElement(ProductCatalog, {
             products: [...SAMPLE_PRODUCTS, PENDING_PRICE_PRODUCT],
             view: 'list',
-            showStatus: false,
             canEdit: false,
           }),
         ),
@@ -467,7 +460,6 @@ describe('ProductCatalog 卡片尺寸切换（小 / 中 / 大，默认小卡）�
       root.render(
         React.createElement(ProductGalleryView, {
           items: SAMPLE_PRODUCTS,
-          showStatus: false,
           onOpen: vi.fn(),
           cardSize: 'sm',
         }),
@@ -484,5 +476,106 @@ describe('ProductCatalog 卡片尺寸切换（小 / 中 / 大，默认小卡）�
       expect(title.className).toContain('line-clamp-2')
       expect(title.className).toContain('min-h-[2.75em]')
     }
+  })
+})
+
+describe('产品库极简清理：移除状态徽章且仅保留价格排序 (#570)', () => {
+  const MIXED_STATUS_PRODUCTS: CatalogProduct[] = [
+    ...SAMPLE_PRODUCTS,
+    {
+      ...SAMPLE_PRODUCTS[1]!,
+      id: 'prod-inactive-3',
+      name: '历史面板灯 Pro',
+      sku: 'OLD-PANEL-03',
+      price: 299,
+      status: 'inactive',
+      hasJdLink: true,
+    },
+    {
+      ...SAMPLE_PRODUCTS[1]!,
+      id: 'prod-pending-a',
+      name: '甲待查价控制器',
+      sku: 'PEND-A-04',
+      price: 0,
+      status: 'inactive',
+    },
+    {
+      ...SAMPLE_PRODUCTS[1]!,
+      id: 'prod-pending-b',
+      name: '乙待查价面板',
+      sku: 'PEND-B-05',
+      price: 0,
+      status: 'active',
+    },
+  ]
+
+  it('画廊与列表视图绝不渲染「在售 / 已下架」状态徽章或状态列', () => {
+    const galleryHtml = renderToStaticMarkup(
+      React.createElement(ProductGalleryView, {
+        items: MIXED_STATUS_PRODUCTS,
+        onOpen: () => {},
+      }),
+    )
+    const listHtml = renderToStaticMarkup(
+      React.createElement(ProductListView, {
+        items: MIXED_STATUS_PRODUCTS,
+        onOpen: () => {},
+      }),
+    )
+
+    for (const html of [galleryHtml, listHtml]) {
+      expect(html).toContain('历史面板灯 Pro')
+      expect(html).not.toContain('在售')
+      expect(html).not.toContain('已下架')
+      expect(html).not.toContain('>状态<')
+    }
+  })
+
+  it('SortToggle 仅渲染「价格从低到高」与「价格从高到低」，无默认/名称/最近更新项', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SortToggle, {
+        items: PRODUCT_SORTS.map((it) => ({
+          value: it.value,
+          label: it.label,
+          href: `/products?sort=${it.value}`,
+          active: it.value === 'price-asc',
+        })),
+      }),
+    )
+    expect(html).toContain('价格从低到高')
+    expect(html).toContain('价格从高到低')
+    expect(html).toContain('aria-current="true"')
+    expect(html).not.toContain('按名称排序')
+    expect(html).not.toContain('最近更新')
+    expect(html).not.toContain('默认排序')
+  })
+
+  it('价格排序：默认与历史参数回落 price-asc，升/降序均可把待查价（0/无效价格）稳定排在末尾', () => {
+    expect(productSortOf('')).toBe('price-asc')
+    expect(productSortOf(undefined)).toBe('price-asc')
+    expect(productSortOf('updated')).toBe('price-asc')
+    expect(productSortOf('name')).toBe('price-asc')
+    expect(productSortOf('price-asc')).toBe('price-asc')
+    expect(productSortOf('price-desc')).toBe('price-desc')
+
+    const asc = [...MIXED_STATUS_PRODUCTS].sort((a, b) => compareProductsByPrice(a, b, 'price-asc'))
+    expect(asc.map((p) => p.id)).toEqual([
+      'prod-jd-1', // 199
+      'prod-inactive-3', // 299
+      'prod-no-jd-2', // 599
+      'prod-pending-a', // 0 (zh-CN: 甲 before 乙)
+      'prod-pending-b', // 0
+    ])
+
+    const desc = [...MIXED_STATUS_PRODUCTS].sort((a, b) =>
+      compareProductsByPrice(a, b, 'price-desc'),
+    )
+    expect(desc.map((p) => p.id)).toEqual([
+      'prod-no-jd-2', // 599
+      'prod-inactive-3', // 299
+      'prod-jd-1', // 199
+      'prod-pending-a', // 0 (still stably at tail!)
+      'prod-pending-b', // 0
+    ])
   })
 })

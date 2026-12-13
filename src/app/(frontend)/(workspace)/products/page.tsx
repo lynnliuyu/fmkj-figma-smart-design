@@ -12,7 +12,6 @@ import {
   X,
 } from 'lucide-react'
 
-import { FilterTabs } from '@/components/filter-tabs'
 import { LinkPending } from '@/components/link-pending'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@astryxdesign/core/Button'
@@ -37,28 +36,15 @@ import { isPlatformOperator } from '@/lib/platform-operator'
 
 import { ProductCardSizeToggle } from './product-card-size'
 import { ProductCatalog } from './product-catalog'
+import { PRODUCT_SORTS, compareProductsByPrice, productSortOf } from './product-sort'
 import { SortToggle } from './sort-toggle'
 
 export const metadata = { title: pageTitle('产品库') }
-
-const SORTS = [
-  { value: '', label: '名称' },
-  { value: 'price-asc', label: '价格从低到高' },
-  { value: 'price-desc', label: '价格从高到低' },
-  { value: 'updated', label: '最近更新' },
-] as const
-
-const STATUSES = [
-  { value: '', label: '在售' },
-  { value: 'inactive', label: '下架' },
-  { value: 'all', label: '全部' },
-] as const
 
 type Params = {
   q?: string
   cat?: string
   brand?: string
-  status?: string
   sort?: string
   page?: string
   view?: string
@@ -67,10 +53,10 @@ type Params = {
 }
 
 /**
- * 唯一合法的查询参数集合（issue #297）。
- * 旧书签里的 `type/min/max/img` 等死参数仍然能打开页面，只是不再参与筛选。
+ * 唯一合法的查询参数集合（issue #297 / #570）。
+ * 旧书签里的 `type/min/max/img/status` 等死参数仍然能打开页面，只是不再参与筛选。
  */
-const KEYS = ['q', 'cat', 'brand', 'status', 'sort', 'page', 'view', 'platform', 'missing'] as const
+const KEYS = ['q', 'cat', 'brand', 'sort', 'page', 'view', 'platform', 'missing'] as const
 
 const PAGE_SIZE = 48
 
@@ -92,20 +78,14 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const missing = parseMissing(f.missing)
   const platform = PRODUCT_PLATFORMS.includes(f.platform as never) ? f.platform : ''
   const view = productViewOf(f.view)
+  const sort = productSortOf(f.sort)
+  const normalizedSortParam = f.sort === 'price-asc' || f.sort === 'price-desc' ? f.sort : ''
   const [catalog, brands, isAdmin] = await Promise.all([
     getCatalog(),
     getBrands(),
     isPlatformOperator(user),
   ])
 
-  // 状态之外的条件先算一遍：一边给各筛选项计数，一边得到最终列表。
-  const byStatus = catalog.filter((p) =>
-    f.status === 'all'
-      ? true
-      : f.status === 'inactive'
-        ? p.status === 'inactive'
-        : p.status === 'active',
-  )
   const keyword = f.q.toLowerCase()
   const match = (p: CatalogProduct, skip?: 'cat' | 'brand' | 'platform' | 'missing') =>
     (!keyword ||
@@ -120,23 +100,15 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     (skip === 'platform' || !platform || p.platforms.includes(platform)) &&
     (skip === 'missing' || missing.length === 0 || matchesMissingFilter(p, missing))
 
-  const products = byStatus.filter((p) => match(p))
-  products.sort((a, b) =>
-    f.sort === 'price-asc'
-      ? (a.price || Infinity) - (b.price || Infinity)
-      : f.sort === 'price-desc'
-        ? b.price - a.price
-        : f.sort === 'updated'
-          ? b.updatedAt.localeCompare(a.updatedAt)
-          : Number(b.price > 0) - Number(a.price > 0) || a.name.localeCompare(b.name, 'zh-CN'),
-  )
+  const products = catalog.filter((p) => match(p))
+  products.sort((a, b) => compareProductsByPrice(a, b, sort))
 
   const countBy = (
     skip: 'cat' | 'brand' | 'platform' | 'missing',
     key: (p: CatalogProduct) => string | string[] | null,
   ) => {
     const counts = new Map<string, number>()
-    for (const p of byStatus) {
+    for (const p of catalog) {
       if (!match(p, skip)) continue
       const value = key(p)
       for (const v of Array.isArray(value) ? value : value ? [value] : []) {
@@ -156,7 +128,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const href = (patch: Partial<Record<(typeof KEYS)[number], string>>) => {
     const params = new URLSearchParams()
     for (const k of KEYS) {
-      const v = k in patch ? patch[k]! : k === 'page' ? '' : f[k]
+      const current = k === 'sort' ? normalizedSortParam : k === 'page' ? '' : f[k]
+      const v = k in patch ? patch[k]! : current
       if (v) params.set(k, v)
     }
     const query = params.toString()
@@ -170,15 +143,15 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   }
 
   // 清空只清筛选条件，保留排序与视图（成员切到列表视图不想被重置）
-  const filterParams = ['q', 'cat', 'brand', 'platform', 'missing'].filter((k) => f[k as never])
-  const activeCount = filterParams.length + (f.status ? 1 : 0)
+  const activeCount = ['q', 'cat', 'brand', 'platform', 'missing'].filter(
+    (k) => f[k as never],
+  ).length
   const clearHref = href({
     q: '',
     cat: '',
     brand: '',
     platform: '',
     missing: '',
-    status: '',
   })
 
   const pages = Math.max(1, Math.ceil(products.length / PAGE_SIZE))
@@ -189,23 +162,6 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     const q = n > 1 ? `page=${n}` : ''
     return q ? (h.includes('?') ? `${h}&${q}` : `${h}?${q}`) : h
   }
-
-  const seg = (
-    items: readonly { value: string; label: string }[],
-    current: string,
-    key: 'status',
-    label: string,
-  ) => (
-    <FilterTabs
-      label={label}
-      items={items.map((it) => ({
-        key: it.label,
-        label: it.label,
-        href: href({ [key]: it.value }),
-        active: current === it.value,
-      }))}
-    />
-  )
 
   const chipClass = (active: boolean) =>
     cn(
@@ -222,16 +178,18 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         title="产品库"
         description={
           <>
-            <span className="tabular-nums">{byStatus.length}</span> 个
-            {f.status === 'inactive' ? '下架' : f.status === 'all' ? '' : '在售'}产品 ·{' '}
+            共 <span className="tabular-nums">{catalog.length}</span> 件产品 ·{' '}
             <span className="tabular-nums">{brands.length}</span> 个品牌
           </>
         }
         actions={
           <Form action="/products" className="flex w-full items-center sm:w-auto">
-            {KEYS.filter((k) => !['q', 'page'].includes(k) && f[k]).map((k) => (
-              <input key={k} type="hidden" name={k} value={f[k]} />
-            ))}
+            {KEYS.filter((k) => !['q', 'page'].includes(k))
+              .map((k) => ({ key: k, value: k === 'sort' ? normalizedSortParam : f[k] }))
+              .filter((item) => item.value)
+              .map((item) => (
+                <input key={item.key} type="hidden" name={item.key} value={item.value} />
+              ))}
             <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
               <Search
                 aria-hidden
@@ -249,165 +207,163 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         }
       />
 
-      {/* 顶部收敛筛选区：轻盈紧凑两行排布，搜索/筛选/视图/卡片尺寸一步直达 */}
+      {/* 顶部极简筛选区：生态/品牌筛选、视图/尺寸与价格排序，无冗余状态切换 */}
       <div className="flex flex-col gap-2.5 rounded-2xl border-0 bg-card p-3 shadow-xs ring-1 ring-border sm:p-3.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {seg(STATUSES, f.status, 'status', '销售状态')}
-          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1.5">
-            {activeCount ? (
-              <Button variant="ghost" size="sm" href={clearHref} icon={<X />} label="清除筛选" />
-            ) : null}
-            <details className="relative">
-              <summary
-                className={cn(
-                  chipClass(Boolean(platform)),
-                  'cursor-pointer list-none',
-                  '[&::-webkit-details-marker]:hidden',
-                )}
-              >
-                {platform || '生态'}
-                <ChevronDown className="size-3" aria-hidden />
-              </summary>
-              <div className="liquid-glass absolute right-0 z-30 mt-1.5 flex w-44 flex-col gap-0.5 rounded-2xl border border-glass-border p-1.5 shadow-lg">
-                {platform ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <details className="relative">
+            <summary
+              className={cn(
+                chipClass(Boolean(platform)),
+                'cursor-pointer list-none',
+                '[&::-webkit-details-marker]:hidden',
+              )}
+            >
+              {platform || '生态'}
+              <ChevronDown className="size-3" aria-hidden />
+            </summary>
+            <div className="liquid-glass absolute left-0 z-30 mt-1.5 flex w-44 flex-col gap-0.5 rounded-2xl border border-glass-border p-1.5 shadow-lg">
+              {platform ? (
+                <Link
+                  href={href({ platform: '' })}
+                  prefetch={false}
+                  scroll={false}
+                  className="flex h-8 items-center rounded-[10px] px-2.5 text-xs text-primary hover:bg-foreground/[0.06] dark:hover:bg-white/[0.08]"
+                >
+                  全部生态
+                </Link>
+              ) : null}
+              {PRODUCT_PLATFORMS.map((value) => {
+                const active = platform === value
+                return (
                   <Link
-                    href={href({ platform: '' })}
+                    key={value}
+                    href={href({ platform: active ? '' : value })}
                     prefetch={false}
                     scroll={false}
-                    className="flex h-8 items-center rounded-[10px] px-2.5 text-xs text-primary hover:bg-foreground/[0.06] dark:hover:bg-white/[0.08]"
+                    aria-pressed={active}
+                    className={cn(
+                      'flex h-8 items-center justify-between rounded-[10px] px-2.5 text-xs hover:bg-foreground/[0.06] dark:hover:bg-white/[0.08]',
+                      active ? 'font-medium text-foreground' : 'text-muted-foreground',
+                    )}
                   >
-                    全部生态
+                    <span>{value}</span>
+                    <span className="tabular-nums">{platformCounts.get(value) ?? 0}</span>
                   </Link>
-                ) : null}
-                {PRODUCT_PLATFORMS.map((value) => {
-                  const active = platform === value
+                )
+              })}
+            </div>
+          </details>
+          <details className="relative">
+            <summary
+              className={cn(
+                chipClass(brandSet.size > 0),
+                'cursor-pointer list-none',
+                '[&::-webkit-details-marker]:hidden',
+              )}
+            >
+              品牌
+              {brandSet.size ? <span className="tabular-nums">{brandSet.size}</span> : null}
+              <ChevronDown className="size-3" aria-hidden />
+            </summary>
+            <div className="liquid-glass absolute left-0 z-30 mt-1.5 flex max-h-80 w-64 max-w-[calc(100vw-2.5rem)] flex-col overflow-y-auto rounded-2xl border border-glass-border p-1.5 shadow-lg">
+              {brandSet.size ? (
+                <Link
+                  href={href({ brand: '' })}
+                  prefetch={false}
+                  scroll={false}
+                  className="flex h-8 items-center rounded-md px-2 text-xs text-primary hover:bg-accent"
+                >
+                  清除品牌筛选
+                </Link>
+              ) : null}
+              {visibleBrands.length ? (
+                visibleBrands.map((b) => {
+                  const active = brandSet.has(b.slug)
                   return (
                     <Link
-                      key={value}
-                      href={href({ platform: active ? '' : value })}
+                      key={b.id}
+                      href={toggleBrand(b.slug)}
                       prefetch={false}
                       scroll={false}
                       aria-pressed={active}
                       className={cn(
-                        'flex h-8 items-center justify-between rounded-[10px] px-2.5 text-xs hover:bg-foreground/[0.06] dark:hover:bg-white/[0.08]',
+                        'flex h-8 items-center gap-2 rounded-md px-2 text-xs hover:bg-accent',
                         active ? 'font-medium text-foreground' : 'text-muted-foreground',
                       )}
                     >
-                      <span>{value}</span>
-                      <span className="tabular-nums">{platformCounts.get(value) ?? 0}</span>
-                    </Link>
-                  )
-                })}
-              </div>
-            </details>
-            <details className="relative">
-              <summary
-                className={cn(
-                  chipClass(brandSet.size > 0),
-                  'cursor-pointer list-none',
-                  '[&::-webkit-details-marker]:hidden',
-                )}
-              >
-                品牌
-                {brandSet.size ? <span className="tabular-nums">{brandSet.size}</span> : null}
-                <ChevronDown className="size-3" aria-hidden />
-              </summary>
-              <div className="liquid-glass absolute right-0 z-30 mt-1.5 flex max-h-80 w-64 max-w-[calc(100vw-2.5rem)] flex-col overflow-y-auto rounded-2xl border border-glass-border p-1.5 shadow-lg">
-                {brandSet.size ? (
-                  <Link
-                    href={href({ brand: '' })}
-                    prefetch={false}
-                    scroll={false}
-                    className="flex h-8 items-center rounded-md px-2 text-xs text-primary hover:bg-accent"
-                  >
-                    清除品牌筛选
-                  </Link>
-                ) : null}
-                {visibleBrands.length ? (
-                  visibleBrands.map((b) => {
-                    const active = brandSet.has(b.slug)
-                    return (
-                      <Link
-                        key={b.id}
-                        href={toggleBrand(b.slug)}
-                        prefetch={false}
-                        scroll={false}
-                        aria-pressed={active}
+                      <span
                         className={cn(
-                          'flex h-8 items-center gap-2 rounded-md px-2 text-xs hover:bg-accent',
-                          active ? 'font-medium text-foreground' : 'text-muted-foreground',
+                          'flex size-3.5 shrink-0 items-center justify-center rounded-sm border',
+                          active ? 'border-primary bg-primary' : 'bg-background',
                         )}
                       >
-                        <span
-                          className={cn(
-                            'flex size-3.5 shrink-0 items-center justify-center rounded-sm border',
-                            active ? 'border-primary bg-primary' : 'bg-background',
-                          )}
-                        >
-                          {active ? (
-                            <svg viewBox="0 0 12 12" className="size-2.5 text-primary-foreground">
-                              <path
-                                d="M2 6.5 4.5 9 10 3.5"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.8"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                          ) : null}
-                        </span>
-                        <span className="truncate">{b.name}</span>
-                        <span className="ml-auto tabular-nums">{brandCounts.get(b.slug) ?? 0}</span>
-                      </Link>
-                    )
-                  })
-                ) : (
-                  <span className="px-2 py-1.5 text-xs text-muted-foreground">
-                    当前条件下没有品牌
-                  </span>
-                )}
-              </div>
-            </details>
-            <nav
-              aria-label="视图"
-              className="inline-flex h-8 items-center gap-0.5 rounded-full bg-foreground/[0.06] p-0.5 dark:bg-white/[0.08]"
-            >
-              {VIEW_MODES.map((mode) => {
-                const active = view === mode.value
-                const Icon = mode.value === 'list' ? List : LayoutGrid
-                return (
-                  <Link
-                    key={mode.value}
-                    href={href({ view: mode.value === 'gallery' ? '' : mode.value })}
-                    prefetch={false}
-                    scroll={false}
-                    aria-label={mode.label}
-                    title={mode.label}
-                    aria-current={active ? 'true' : undefined}
-                    className={cn(
-                      'inline-flex size-7 items-center justify-center rounded-full transition-colors',
-                      'focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
-                      active
-                        ? 'bg-background text-foreground shadow-xs dark:bg-white/[0.15] dark:text-white'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    <Icon className="size-4" aria-hidden />
-                  </Link>
-                )
-              })}
-            </nav>
-            <ProductCardSizeToggle view={view} />
-            <SortToggle
-              items={SORTS.map((it) => ({
-                value: it.value,
-                label: it.label,
-                href: href({ sort: it.value }),
-                active: f.sort === it.value,
-              }))}
-            />
-          </div>
+                        {active ? (
+                          <svg viewBox="0 0 12 12" className="size-2.5 text-primary-foreground">
+                            <path
+                              d="M2 6.5 4.5 9 10 3.5"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        ) : null}
+                      </span>
+                      <span className="truncate">{b.name}</span>
+                      <span className="ml-auto tabular-nums">{brandCounts.get(b.slug) ?? 0}</span>
+                    </Link>
+                  )
+                })
+              ) : (
+                <span className="px-2 py-1.5 text-xs text-muted-foreground">
+                  当前条件下没有品牌
+                </span>
+              )}
+            </div>
+          </details>
+          {activeCount ? (
+            <Button variant="ghost" size="sm" href={clearHref} icon={<X />} label="清除筛选" />
+          ) : null}
+          <div className="hidden sm:block sm:flex-1" aria-hidden />
+          <nav
+            aria-label="视图"
+            className="inline-flex h-8 items-center gap-0.5 rounded-full bg-foreground/[0.06] p-0.5 dark:bg-white/[0.08]"
+          >
+            {VIEW_MODES.map((mode) => {
+              const active = view === mode.value
+              const Icon = mode.value === 'list' ? List : LayoutGrid
+              return (
+                <Link
+                  key={mode.value}
+                  href={href({ view: mode.value === 'gallery' ? '' : mode.value })}
+                  prefetch={false}
+                  scroll={false}
+                  aria-label={mode.label}
+                  title={mode.label}
+                  aria-current={active ? 'true' : undefined}
+                  className={cn(
+                    'inline-flex size-7 items-center justify-center rounded-full transition-colors',
+                    'focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none',
+                    active
+                      ? 'bg-background text-foreground shadow-xs dark:bg-white/[0.15] dark:text-white'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <Icon className="size-4" aria-hidden />
+                </Link>
+              )
+            })}
+          </nav>
+          <ProductCardSizeToggle view={view} />
+          <SortToggle
+            items={PRODUCT_SORTS.map((it) => ({
+              value: it.value,
+              label: it.label,
+              href: href({ sort: it.value }),
+              active: sort === it.value,
+            }))}
+          />
         </div>
 
         <div className="min-w-0 border-t border-border/50 pt-2.5">
@@ -424,7 +380,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                   color: null as string | null,
                   href: href({ cat: '' }),
                   active: !f.cat,
-                  count: byStatus.filter((p) => match(p, 'cat')).length,
+                  count: catalog.filter((p) => match(p, 'cat')).length,
                 },
                 ...DEVICE_GROUPS.map(({ category }) => ({
                   key: category.slug,
@@ -498,7 +454,6 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         <ProductCatalog
           products={shown}
           view={view}
-          showStatus={f.status !== ''}
           canEdit={canQuickEditProduct(user)}
           isAdmin={isAdmin}
         />
