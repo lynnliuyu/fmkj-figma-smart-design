@@ -77,13 +77,28 @@ vi.mock('@/plugins/state', () => ({
 }))
 
 vi.mock('@/lib/twin3d-server', () => ({
-  assembleProjectTwinPayload: vi.fn(async ({ project }: { project: Record<string, unknown> }) => ({
-    projectId: String(project.id),
-    projectName: String(project.name || '项目'),
-    shell: project.twin3d,
-    points: [],
-    areas: [],
-  })),
+  assembleProjectTwinPayload: vi.fn(
+    async ({ project, sheetId }: { project: Record<string, unknown>; sheetId?: string | null }) => {
+      const rawTwin = project.twin3d as
+        | { version?: number; defaultSheetId?: string | null; sheets?: Record<string, unknown> }
+        | null
+        | undefined
+      const resolvedShell =
+        rawTwin?.version === 2 && rawTwin.sheets
+          ? ((sheetId ? rawTwin.sheets[sheetId] : undefined) ??
+            (rawTwin.defaultSheetId ? rawTwin.sheets[rawTwin.defaultSheetId] : undefined) ??
+            Object.values(rawTwin.sheets)[0])
+          : rawTwin
+      return {
+        projectId: String(project.id),
+        projectName: String(project.name || '项目'),
+        sheet: sheetId ? { id: sheetId, name: sheetId, width: 1200, height: 800 } : null,
+        shell: resolvedShell,
+        points: [],
+        areas: [],
+      }
+    },
+  ),
 }))
 
 import { encodeDoc } from '@/board/packs/smart-home/codec'

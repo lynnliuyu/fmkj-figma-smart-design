@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -11,7 +10,6 @@ import {
   Camera,
   CheckCircle2,
   Coins,
-  ExternalLink,
   Eye,
   List,
   Loader2,
@@ -21,25 +19,25 @@ import {
   X,
 } from 'lucide-react'
 
-import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Layout, LayoutContent } from '@astryxdesign/core/Layout'
 import { useToast } from '@astryxdesign/core/Toast'
+import { Twin3dFloorSwitcher } from '@/components/twin-3d/Twin3dFloorSwitcher'
 import { Twin3dIframeHost, type Twin3dIframeHandle } from '@/components/twin-3d/Twin3dIframeHost'
 import { WORKBENCH_PAGE_CLASS } from '@/components/page-header'
 import { Twin3dEmptyState } from './twin-3d-empty-state'
+import { Twin3dPointsDrawer } from './twin-3d-points-drawer'
 import { AiTaskProgressCard } from '@/components/ai-task-progress'
 import { ModalErrorAlert } from '../point-map/auth-expired-alert'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
-import { deviceTypeOf } from '@/lib/device-types'
 import {
   FLOORPLAN_NOT_STANDARDIZED_CODE,
   FLOORPLAN_STANDARDIZE_DEFAULT_COST,
   FLOORPLAN_STANDARDIZE_REQUIRED_FOR_3D_ERROR,
 } from '@/lib/floorplan-backdrop'
-import type { EeveeProjectTwinPayload } from '@/lib/twin3d-payload'
+import type { EeveeProjectTwinPayload, Twin3dFloorSummary } from '@/lib/twin3d-payload'
 import { cn } from '@/lib/utils'
 
 export type FloorplanPreviewSummary = {
@@ -60,6 +58,21 @@ type SavedSnapshotInfo = {
   height: number | null
 }
 
+const EMPTY_FLOORS: Twin3dFloorSummary[] = []
+
+function previewFromFloor(floor: Twin3dFloorSummary): FloorplanPreviewSummary {
+  return {
+    hasSheet: true,
+    isStandardized: floor.isStandardized,
+    sheetId: floor.sheetId,
+    sheetName: floor.name,
+    imageUrl: floor.imageUrl,
+    areaCount: floor.areaCount,
+    pointCount: floor.pointCount,
+    areaNames: floor.areaNames,
+  }
+}
+
 export function Twin3dWorkspace({
   projectId,
   projectName,
@@ -68,6 +81,8 @@ export function Twin3dWorkspace({
   pluginEnabled,
   initialPayload,
   sheetPreview,
+  floors = EMPTY_FLOORS,
+  initialSheetId = null,
   generateCost,
   standardizeCost = FLOORPLAN_STANDARDIZE_DEFAULT_COST,
   initialCredits,
@@ -79,6 +94,8 @@ export function Twin3dWorkspace({
   pluginEnabled: boolean
   initialPayload: EeveeProjectTwinPayload | null
   sheetPreview: FloorplanPreviewSummary
+  floors?: Twin3dFloorSummary[]
+  initialSheetId?: string | null
   generateCost: number
   standardizeCost?: number
   initialCredits: number
@@ -90,6 +107,21 @@ export function Twin3dWorkspace({
   const standardizingRef = useRef(false)
   const { setImmersiveFullscreen } = useWorkspaceChrome()
 
+  const resolvedInitSheetId =
+    initialSheetId ??
+    initialPayload?.sheet?.id ??
+    sheetPreview.sheetId ??
+    floors[0]?.sheetId ??
+    null
+  const payloadCacheRef = useRef<Map<string, EeveeProjectTwinPayload>>(
+    initialPayload && resolvedInitSheetId
+      ? new Map([[resolvedInitSheetId, initialPayload]])
+      : new Map(),
+  )
+
+  const [floorList, setFloorList] = useState<Twin3dFloorSummary[]>(floors)
+  const [activeSheetId, setActiveSheetId] = useState<string | null>(resolvedInitSheetId)
+  const [switchingFloor, setSwitchingFloor] = useState(false)
   const [payload, setPayload] = useState<EeveeProjectTwinPayload | null>(initialPayload)
   const [preview, setPreview] = useState<FloorplanPreviewSummary>(sheetPreview)
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null)
@@ -110,8 +142,54 @@ export function Twin3dWorkspace({
   const [lastSnapshot, setLastSnapshot] = useState<SavedSnapshotInfo | null>(null)
 
   useEffect(() => {
-    setPreview(sheetPreview)
-  }, [sheetPreview])
+    setFloorList(floors)
+  }, [floors])
+
+  const handleSelectFloor = async (nextSheetId: string) => {
+    if (nextSheetId === activeSheetId || generating || standardizing || switchingFloor) return
+    const floor = floorList.find((f) => f.sheetId === nextSheetId)
+    setSelectedPointId(null)
+    setLastSnapshot(null)
+    setActiveSheetId(nextSheetId)
+    if (floor) setPreview(previewFromFloor(floor))
+    if (floor && !floor.hasShell) {
+      setPayload(null)
+      return
+    }
+    const cached = payloadCacheRef.current.get(nextSheetId)
+    if (cached) {
+      setPayload(cached)
+      return
+    }
+    setSwitchingFloor(true)
+    try {
+      const res = await fetch(
+        `/api/projects/${projectId}/twin-3d/data?sheetId=${encodeURIComponent(nextSheetId)}`,
+        { cache: 'no-store' },
+      )
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        project?: EeveeProjectTwinPayload | null
+        floors?: Twin3dFloorSummary[]
+        error?: string
+      } | null
+      if (!res.ok || !json?.ok) {
+        showToast({ body: json?.error || '切换楼层 3D 失败，请稍后重试', type: 'error' })
+        return
+      }
+      if (Array.isArray(json.floors)) setFloorList(json.floors)
+      if (json.project) {
+        payloadCacheRef.current.set(nextSheetId, json.project)
+        setPayload(json.project)
+      } else {
+        setPayload(null)
+      }
+    } catch {
+      showToast({ body: '网络异常，切换楼层 3D 失败', type: 'error' })
+    } finally {
+      setSwitchingFloor(false)
+    }
+  }
 
   const isStandardized = Boolean(preview.isStandardized)
   const needsStandardize = preview.hasSheet && !isStandardized
@@ -217,6 +295,15 @@ export function Twin3dWorkspace({
         isStandardized: true,
         imageUrl: nextUrl,
       }))
+      if (preview.sheetId) {
+        setFloorList((prev) =>
+          prev.map((f) =>
+            f.sheetId === preview.sheetId
+              ? { ...f, isStandardized: true, imageUrl: nextUrl ?? f.imageUrl }
+              : f,
+          ),
+        )
+      }
       setStandardizeOpen(false)
       showToast({
         body: `底图规范复刻完成（已扣 ${json.charged ?? standardizeCost} 积分），现在可以直接生成 3D 空间`,
@@ -260,16 +347,18 @@ export function Twin3dWorkspace({
       const res = await fetch(`/api/projects/${projectId}/twin-3d/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify(activeSheetId ? { sheetId: activeSheetId } : {}),
       })
       const json = (await res.json().catch(() => null)) as {
         ok?: boolean
         code?: string
         error?: string
+        sheetId?: string
         charged?: number
         balanceAfter?: number | null
         currentBalance?: number
         project?: EeveeProjectTwinPayload | null
+        floors?: Twin3dFloorSummary[]
       } | null
 
       if (!res.ok || !json?.ok || !json.project) {
@@ -296,6 +385,18 @@ export function Twin3dWorkspace({
         setCredits(json.balanceAfter)
       } else {
         setCredits((prev) => Math.max(0, prev - (json.charged ?? generateCost)))
+      }
+      const generatedSheetId = json.sheetId ?? activeSheetId ?? json.project.sheet?.id ?? null
+      if (generatedSheetId) {
+        payloadCacheRef.current.set(generatedSheetId, json.project)
+        setActiveSheetId(generatedSheetId)
+      }
+      if (Array.isArray(json.floors)) {
+        setFloorList(json.floors)
+      } else if (generatedSheetId) {
+        setFloorList((prev) =>
+          prev.map((f) => (f.sheetId === generatedSheetId ? { ...f, hasShell: true } : f)),
+        )
       }
       setPayload(json.project)
       setSelectedPointId(null)
@@ -327,12 +428,13 @@ export function Twin3dWorkspace({
       if (!snap.ok || !snap.dataUrl) {
         throw new Error(snap.error || '未能捕获 3D 渲染画面')
       }
+      const floorSuffix = floorList.length > 1 && preview.sheetName ? ` · ${preview.sheetName}` : ''
       const res = await fetch(`/api/projects/${projectId}/twin-3d/data`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           dataUrl: snap.dataUrl,
-          label: `${projectName} · 3D 空间渲染图 (${viewMode.toUpperCase()})`,
+          label: `${projectName}${floorSuffix} · 3D 空间渲染图 (${viewMode.toUpperCase()})`,
         }),
       })
       const json = (await res.json().catch(() => null)) as {
@@ -609,6 +711,17 @@ export function Twin3dWorkspace({
         generating={generating}
         onOpenStandardize={openStandardizeConfirm}
         onOpenGenerate={() => openGenerateConfirm('create')}
+        floorSwitcher={
+          <Twin3dFloorSwitcher
+            floors={floorList}
+            activeSheetId={activeSheetId}
+            variant="inline"
+            showStatus
+            loading={switchingFloor}
+            disabled={generating || standardizing}
+            onSelect={(sid) => void handleSelectFloor(sid)}
+          />
+        }
         modals={
           <>
             {generateConfirmModal}
@@ -655,9 +768,9 @@ export function Twin3dWorkspace({
         onViewModeChanged={(vm) => setViewMode(vm)}
       />
 
-      {/* 极简悬浮半透明顶部操作胶囊：左上返回点位图，右上点位/快照/重生成 */}
+      {/* 极简悬浮半透明顶部操作胶囊：左上返回点位图 + 多楼层切换器，右上点位/快照/重生成 */}
       <div className="twin3d-fullscreen-top pointer-events-none fixed inset-x-0 top-0 z-50 flex items-center justify-between gap-3 px-4 pt-3.5">
-        <div className="pointer-events-auto flex items-center gap-2">
+        <div className="pointer-events-auto flex min-w-0 items-center gap-2">
           <Link
             href={`/projects/${projectId}/point-map`}
             data-slot="twin3d-back-point-map"
@@ -666,6 +779,15 @@ export function Twin3dWorkspace({
             <ArrowLeft className="size-3.5" />
             <span>返回点位图</span>
           </Link>
+          <Twin3dFloorSwitcher
+            floors={floorList}
+            activeSheetId={activeSheetId}
+            variant="floating"
+            showStatus
+            loading={switchingFloor}
+            disabled={generating || standardizing}
+            onSelect={(sid) => void handleSelectFloor(sid)}
+          />
         </div>
 
         <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
@@ -743,166 +865,18 @@ export function Twin3dWorkspace({
       ) : null}
 
       {pointsDrawerOpen ? (
-        <aside
-          data-slot="twin3d-points-drawer"
-          data-theme-surface="obsidian-glass"
-          aria-label="项目点位联动浮层"
-          className="fixed top-14 right-4 bottom-20 z-50 flex w-[min(21rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-white/12 bg-neutral-950/82 text-neutral-100 shadow-2xl backdrop-blur-2xl"
-        >
-          <div className="flex items-start justify-between gap-2 border-b border-white/10 px-4 py-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-white">设备点位联动（{points.length}）</p>
-              <p className="mt-0.5 text-xs text-neutral-400">
-                {payload.quoteContext?.isFinalized
-                  ? '已按定稿报价锁定，如需调整请先修改点位图与报价单'
-                  : '与 2D 点位图单源同步 · 点击联动 3D 特写'}
-              </p>
-            </div>
-            <button
-              type="button"
-              data-slot="twin3d-points-drawer-close"
-              aria-label="关闭点位浮层"
-              onClick={() => setPointsDrawerOpen(false)}
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-
-          {selectedPoint ? (
-            <div
-              data-slot="twin3d-selected-product-card"
-              className="border-b border-white/10 bg-white/5 p-3.5 text-xs"
-            >
-              <div className="flex items-start gap-2.5">
-                {selectedPoint.productImageUrl ? (
-                  <Image
-                    src={selectedPoint.productImageUrl}
-                    alt={selectedPoint.productName || selectedPoint.code}
-                    width={48}
-                    height={48}
-                    className="size-12 shrink-0 rounded-lg border border-white/15 bg-white/95 object-cover"
-                  />
-                ) : (
-                  <div className="grid size-12 shrink-0 place-items-center rounded-lg border border-white/12 bg-white/5 text-neutral-400">
-                    <Box className="size-5" />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sky-300 ring-1 ring-sky-400/30">
-                      {selectedPoint.code || '点位'}
-                    </span>
-                    <span className="truncate font-medium text-white">
-                      {deviceTypeOf(selectedPoint.deviceType)?.name ?? '智能设备'}
-                    </span>
-                  </div>
-                  <p className="truncate font-medium text-neutral-100">
-                    {selectedPoint.productName
-                      ? `${selectedPoint.brandName ? `${selectedPoint.brandName} · ` : ''}${selectedPoint.productName}`
-                      : '待在报价单选配型号'}
-                  </p>
-                  {selectedPoint.productModel ? (
-                    <p className="truncate font-mono text-[11px] text-neutral-400">
-                      型号：{selectedPoint.productModel}
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-neutral-400">
-                <span>
-                  {selectedPoint.areaId
-                    ? (areaNameById.get(selectedPoint.areaId) ?? '全屋')
-                    : '全屋'}
-                  {typeof selectedPoint.quoteQty === 'number' && selectedPoint.quoteQty > 0
-                    ? ` · 方案共 ${selectedPoint.quoteQty} 件`
-                    : ''}
-                </span>
-                <span className="font-semibold tabular-nums text-white">
-                  {typeof selectedPoint.unitPrice === 'number'
-                    ? `¥${selectedPoint.unitPrice}`
-                    : '—'}
-                </span>
-              </div>
-
-              <div className="mt-2.5">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-slot="twin3d-jump-to-quote"
-                  className="w-full justify-center border-white/15 bg-white/10 text-white hover:bg-white/15"
-                  href={
-                    (selectedPoint.quoteId ?? payload.quoteContext?.quoteId)
-                      ? `/projects/${projectId}/quotes/${selectedPoint.quoteId ?? payload.quoteContext?.quoteId}`
-                      : `/projects/${projectId}/quotes`
-                  }
-                  icon={<ExternalLink />}
-                  label={
-                    (selectedPoint.quoteId ?? payload.quoteContext?.quoteId)
-                      ? '跳转到报价单对应条目'
-                      : '查看项目报价单'
-                  }
-                />
-              </div>
-            </div>
-          ) : null}
-
-          <div className="min-h-0 flex-1 divide-y divide-white/8 overflow-y-auto p-2">
-            {points.length === 0 ? (
-              <p className="px-3 py-8 text-center text-xs text-neutral-400">
-                2D 点位图暂无已布置设备点位。可先在点位图中布点后再回到此处联动预览。
-              </p>
-            ) : (
-              points.map((pt) => {
-                const selected = selectedPointId === pt.id
-                const typeLabel = deviceTypeOf(pt.deviceType)?.name ?? '智能设备'
-                const areaLabel = pt.areaId ? areaNameById.get(pt.areaId) : null
-                return (
-                  <button
-                    key={pt.id}
-                    type="button"
-                    data-point-id={pt.id}
-                    data-selected={selected ? 'true' : 'false'}
-                    onClick={() => handleSelectPoint(pt.id)}
-                    className={cn(
-                      'flex w-full items-start justify-between gap-2 rounded-lg px-3 py-2.5 text-left transition-colors',
-                      selected ? 'bg-sky-500/15 ring-1 ring-sky-400/50' : 'hover:bg-white/8',
-                    )}
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-neutral-100">
-                          {pt.code || '设备'}
-                        </span>
-                        <span className="truncate text-xs font-medium text-white">{typeLabel}</span>
-                      </div>
-                      <p className="truncate text-xs text-neutral-300">
-                        {pt.productName
-                          ? `${pt.brandName ? `${pt.brandName} · ` : ''}${pt.productName}`
-                          : '待选型'}
-                      </p>
-                      <p className="truncate text-[11px] text-neutral-400">
-                        {[
-                          areaLabel,
-                          pt.productModel ? pt.productModel : null,
-                          typeof pt.quoteQty === 'number' && pt.quoteQty > 0
-                            ? `方案共 ${pt.quoteQty} 件`
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || '全屋点位'}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-xs font-medium tabular-nums text-neutral-100">
-                      {typeof pt.unitPrice === 'number' ? `¥${pt.unitPrice}` : '—'}
-                    </span>
-                  </button>
-                )
-              })
-            )}
-          </div>
-        </aside>
+        <Twin3dPointsDrawer
+          projectId={projectId}
+          floorName={floorList.length > 1 ? (payload.sheet?.name ?? preview.sheetName) : null}
+          isFinalized={Boolean(payload.quoteContext?.isFinalized)}
+          defaultQuoteId={payload.quoteContext?.quoteId}
+          points={points}
+          areaNameById={areaNameById}
+          selectedPointId={selectedPointId}
+          selectedPoint={selectedPoint}
+          onSelectPoint={handleSelectPoint}
+          onClose={() => setPointsDrawerOpen(false)}
+        />
       ) : null}
     </div>
   )

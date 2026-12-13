@@ -15,6 +15,7 @@ import {
 export async function assembleProjectTwinPayload(opts: {
   project: Twin3dProjectSource
   redactForShare: boolean
+  sheetId?: string | null
 }): Promise<EeveeProjectTwinPayload | null> {
   const payload = await getPayloadClient()
   const [catalog, quotesRes, contractsRes] = await Promise.all([
@@ -60,5 +61,6 @@ export async function assembleProjectTwinPayload(opts: {
     quotes: quotesRes.docs as unknown as Twin3dQuoteSource[],
     contractQuoteId,
     redactForShare: opts.redactForShare,
+    sheetId: opts.sheetId,
   })
 }

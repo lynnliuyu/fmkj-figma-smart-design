@@ -10,8 +10,13 @@ import { resolveMediaUrl } from '@/lib/cached-data'
 import { getPayloadClient } from '@/lib/payload'
 import { getProjectRole, type CollaboratorItem } from '@/lib/project-access'
 import { readableError } from '@/lib/project-guards'
-import { hasForbiddenShellCommerceData, normalizeTwin3dShell } from '@/lib/twin3d-payload'
+import {
+  hasForbiddenShellCommerceData,
+  normalizeTwin3dShell,
+  upsertTwin3dFloorShell,
+} from '@/lib/twin3d-payload'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
+import { inspectProjectFloorplan, listProjectTwin3dFloors } from '@/lib/twin3d-vision-core'
 import { createDemoTwin3dShell } from '@/plugins/twin-3d'
 
 const MAX_SNAPSHOT_BYTES = 12 * 1024 * 1024
@@ -21,12 +26,14 @@ const IMAGE_MIME_EXT: Record<string, string> = {
   'image/webp': 'webp',
 }
 
-/** 读取项目 3D 孪生完整载荷（校验登录态与项目读取权限） */
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+/** 读取项目 3D 孪生完整载荷（校验登录态与项目读取权限，支持按 sheetId 精准读取对应楼层） */
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await requireApiUser()
   if (user instanceof Response) return user
 
   const { id } = await params
+  const url = new URL(request.url)
+  const requestedSheetId = url.searchParams.get('sheetId')?.trim() || undefined
   const payload = await getPayloadClient()
   const project = await payload
     .findByID({
@@ -56,19 +63,32 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const role = getProjectRole({ owner: project.owner, collaborators: collabs }, user.id)
   if (!role) return failJson(403, '无权访问该项目')
 
+  const picked = pickTwinProjectFields(project as Parameters<typeof pickTwinProjectFields>[0])
+  const floorMeta = listProjectTwin3dFloors(picked.pointMap, picked.twin3d)
+  const activeSheetId =
+    requestedSheetId ??
+    floorMeta.defaultSheetId ??
+    floorMeta.floors.find((f) => f.hasShell)?.sheetId ??
+    floorMeta.floors[0]?.sheetId ??
+    null
+
   const twinPayload = await assembleProjectTwinPayload({
-    project: pickTwinProjectFields(project as Parameters<typeof pickTwinProjectFields>[0]),
+    project: picked,
     redactForShare: false,
+    sheetId: requestedSheetId,
   })
   return jsonNoStore({
     ok: true,
     hasShell: Boolean(twinPayload),
+    activeSheetId: twinPayload?.sheet?.id ?? activeSheetId,
+    defaultSheetId: floorMeta.defaultSheetId,
+    floors: floorMeta.floors,
     readOnly: project.status === 'archived' || role === 'read',
     project: twinPayload,
   })
 }
 
-/** 写入或载入示范白模壳到 Projects.twin3d（拒绝任何 SKU/价格写入） */
+/** 写入或载入示范白模壳到 Projects.twin3d（支持按 sheetId 合并写入多楼层，拒绝任何 SKU/价格写入） */
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await requireApiUser()
   if (user instanceof Response) return user
@@ -80,6 +100,16 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
   const body = await readJsonObject(request)
   if (!body) return failJson(400, '请求体格式无效')
+
+  const rawSheetId = body.sheetId
+  if (
+    rawSheetId !== undefined &&
+    rawSheetId !== null &&
+    (typeof rawSheetId !== 'string' || rawSheetId.trim().length > 128)
+  ) {
+    return failJson(400, '楼层图纸 sheetId 参数无效')
+  }
+  const sheetId = typeof rawSheetId === 'string' && rawSheetId.trim() ? rawSheetId.trim() : null
 
   let nextShell: ReturnType<typeof normalizeTwin3dShell> | null = null
   if (body.mode === 'demo') {
@@ -113,16 +143,42 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     return failJson(400, '请提供有效的 3D 空间壳或载入模式')
   }
 
+  let nextStored: unknown = nextShell
+  if (sheetId) {
+    const currentDoc = await payload
+      .findByID({
+        collection: 'projects',
+        id,
+        depth: 0,
+        overrideAccess: true,
+        select: { pointMap: true, twin3d: true },
+      })
+      .catch(() => null)
+    const legacySheetId =
+      inspectProjectFloorplan((currentDoc as { pointMap?: unknown } | null)?.pointMap).sheet?.id ??
+      null
+    nextStored = upsertTwin3dFloorShell((currentDoc as { twin3d?: unknown } | null)?.twin3d, {
+      sheetId,
+      shell: nextShell,
+      legacySheetId,
+    })
+  }
+
   try {
     await payload.update({
       collection: 'projects',
       id,
-      data: { twin3d: nextShell } as never,
+      data: { twin3d: nextStored } as never,
       user,
       overrideAccess: false,
       depth: 0,
     })
-    return jsonNoStore({ ok: true, hasShell: Boolean(nextShell), shell: nextShell })
+    return jsonNoStore({
+      ok: true,
+      hasShell: Boolean(nextStored),
+      ...(sheetId ? { sheetId } : {}),
+      shell: nextShell,
+    })
   } catch (error) {
     const status = (error as { status?: number })?.status ?? 500
     return failJson(status, readableError(error, '保存 3D 空间壳失败，请稍后重试'))

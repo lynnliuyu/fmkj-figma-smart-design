@@ -1,3 +1,4 @@
+import { floorTagFromSheetName } from '@/lib/area-analysis'
 import { inferAreaType } from '@/lib/area-types'
 import {
   isSheetBackdropStandardized,
@@ -22,7 +23,8 @@ import {
   TWIN3D_GLB_FURNISHING_IDS,
   TWIN3D_PROCEDURAL_ONLY_FURNITURE_IDS,
 } from '@/lib/twin3d-assets'
-import type { Twin3dRoomSpec } from '@/lib/twin3d-payload'
+import { resolveTwin3dShellForSheet } from '@/lib/twin3d-store'
+import type { Twin3dFloorSummary, Twin3dRoomSpec } from '@/lib/twin3d-types'
 
 export { parseAndAlignTwin3dVisionResult } from '@/lib/twin3d-vision-parse'
 
@@ -132,10 +134,11 @@ export function mapEeveeAreaTypeToTwinRoomType(
 
 const trimStr = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
-/** Inspects `Projects.pointMap` for an uploaded floorplan sheet, normalized areas, and points. */
+/** Inspects `Projects.pointMap` for an uploaded floorplan sheet (optionally targeting `sheetId`), normalized areas, and points. */
 export function inspectProjectFloorplan(
   pointMap: unknown,
   preNorm?: ReturnType<typeof normalizeScene>,
+  sheetId?: string | null,
 ): InspectedFloorplan {
   const rawScene = pointMap as Partial<StoredScene> | null | undefined
   if (!preNorm && (!rawScene || typeof rawScene !== 'object')) {
@@ -155,7 +158,11 @@ export function inspectProjectFloorplan(
   const areas = sceneAreas(scene.elements, sheets)
   const points = scenePoints(scene.elements, sheets, areas)
 
-  const candidate = sheets.find((s) => s.url) ?? sheets[0] ?? null
+  const requestedId = typeof sheetId === 'string' ? sheetId.trim() : ''
+  const primaryCandidate = sheets.find((s) => s.url) ?? sheets[0] ?? null
+  const candidate = requestedId
+    ? (sheets.find((s) => s.id === requestedId) ?? null)
+    : primaryCandidate
   if (
     !candidate ||
     candidate.missing ||
@@ -168,9 +175,9 @@ export function inspectProjectFloorplan(
       isStandardized: false,
       sheet: null,
       areas: [],
-      pointCount: points.length,
-      areaCount: areas.length,
-      areaNames: Array.from(new Set(areas.map((a) => a.name).filter(Boolean))),
+      pointCount: requestedId ? 0 : points.length,
+      areaCount: requestedId ? 0 : areas.length,
+      areaNames: requestedId ? [] : Array.from(new Set(areas.map((a) => a.name).filter(Boolean))),
     }
   }
 
@@ -208,8 +215,13 @@ export function inspectProjectFloorplan(
       ? rawMmPerUnit
       : null
 
-  const sheetAreas: AreaInfo[] = areas.filter((a) => !a.sheetId || a.sheetId === candidate.id)
-  const sheetPoints = points.filter((p) => !p.sheetId || p.sheetId === candidate.id)
+  const isPrimaryCandidate = !primaryCandidate || candidate.id === primaryCandidate.id
+  const sheetAreas: AreaInfo[] = areas.filter(
+    (a) => a.sheetId === candidate.id || (isPrimaryCandidate && !a.sheetId),
+  )
+  const sheetPoints = points.filter(
+    (p) => p.sheetId === candidate.id || (isPrimaryCandidate && !p.sheetId),
+  )
 
   const normAreas: InspectedSheetArea[] = sheetAreas.map((a) => {
     const rx0 = clamp01((a.x - candidate.x) / sheetW)
@@ -264,6 +276,65 @@ export function inspectProjectFloorplan(
     pointCount: sheetPoints.length,
     areaCount: sheetAreas.length,
     areaNames: Array.from(new Set(sheetAreas.map((a) => a.name).filter(Boolean))),
+  }
+}
+
+/**
+ * 列出项目全部真实图纸楼层的 3D 生成状态与摘要（供 3D 工作台与分享页楼层切换器共用）。
+ * - 100% 兼容历史 v1 单层 `twin3d`（自动绑定首张有效图纸）；
+ * - 忽略空占位空白图纸，按 2D 点位图图纸顺序稳定排列。
+ */
+export function listProjectTwin3dFloors(
+  pointMap: unknown,
+  twin3d: unknown,
+): {
+  floors: Twin3dFloorSummary[]
+  defaultSheetId: string | null
+  generatedSheetIds: string[]
+} {
+  const rawScene = pointMap as Partial<StoredScene> | null | undefined
+  if (!rawScene || typeof rawScene !== 'object') {
+    const resolved = resolveTwin3dShellForSheet(twin3d)
+    return {
+      floors: [],
+      defaultSheetId: resolved.defaultSheetId,
+      generatedSheetIds: resolved.generatedSheetIds,
+    }
+  }
+  const scene = normalizeScene(rawScene)
+  const sheets = sceneSheets(scene.elements, scene.files).filter(
+    (s) =>
+      !s.missing && Boolean(s.url) && s.url !== BLANK_SHEET_URL && s.fileId !== BLANK_SHEET_FILE_ID,
+  )
+  const primarySheetId = sheets[0]?.id ?? null
+  const availableSheetIds = sheets.map((s) => s.id)
+  const resolved = resolveTwin3dShellForSheet(twin3d, {
+    availableSheetIds,
+    primarySheetId,
+  })
+  const generatedSet = new Set(resolved.generatedSheetIds)
+
+  const floors: Twin3dFloorSummary[] = sheets.map((s, idx) => {
+    const inspected = inspectProjectFloorplan(pointMap, scene, s.id)
+    const name = inspected.sheet?.name || s.name || `第${idx + 1}层`
+    return {
+      sheetId: s.id,
+      name,
+      floorTag: floorTagFromSheetName(name) || `第${idx + 1}层`,
+      hasShell: generatedSet.has(s.id),
+      isDefault: resolved.defaultSheetId === s.id,
+      isStandardized: inspected.isStandardized,
+      imageUrl: inspected.sheet?.previewImageUrl ?? inspected.sheet?.imageUrl ?? null,
+      areaCount: inspected.areaCount,
+      pointCount: inspected.pointCount,
+      areaNames: inspected.areaNames,
+    }
+  })
+
+  return {
+    floors,
+    defaultSheetId: resolved.defaultSheetId,
+    generatedSheetIds: resolved.generatedSheetIds,
   }
 }
 

@@ -5,14 +5,22 @@ import { getFloorplanStandardizeCost } from '@/lib/floorplan-standardize'
 import { projectDisplayName } from '@/lib/project-name'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
-import { inspectProjectFloorplan } from '@/lib/twin3d-vision-core'
+import { inspectProjectFloorplan, listProjectTwin3dFloors } from '@/lib/twin3d-vision-core'
 import { getPluginFlags } from '@/plugins/state'
 
 import { getProject } from '../project-data'
 import { Twin3dWorkspace, type FloorplanPreviewSummary } from './twin-3d-workspace'
 
-export default async function ProjectTwin3dPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ProjectTwin3dPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams?: Promise<{ sheetId?: string }>
+}) {
   const { id } = await params
+  const sp = (await searchParams) ?? {}
+  const requestedSheetId = typeof sp.sheetId === 'string' ? sp.sheetId.trim() : ''
   const { user, payload, project, archived, readOnly } = await getProject(id)
 
   const [doc, flags, freshUser] = await Promise.all([
@@ -48,11 +56,22 @@ export default async function ProjectTwin3dPage({ params }: { params: Promise<{ 
 
   if (!doc) notFound()
 
-  const inspected = inspectProjectFloorplan(doc.pointMap)
+  const rawTwin3d = (doc as unknown as { twin3d?: unknown }).twin3d ?? null
+  const floorMeta = listProjectTwin3dFloors(doc.pointMap, rawTwin3d)
+  const initialSheetId =
+    (requestedSheetId && floorMeta.floors.some((f) => f.sheetId === requestedSheetId)
+      ? requestedSheetId
+      : null) ??
+    floorMeta.defaultSheetId ??
+    floorMeta.floors.find((f) => f.hasShell)?.sheetId ??
+    floorMeta.floors[0]?.sheetId ??
+    null
+
+  const inspected = inspectProjectFloorplan(doc.pointMap, undefined, initialSheetId ?? undefined)
   const sheetPreview: FloorplanPreviewSummary = {
     hasSheet: inspected.hasSheet,
     isStandardized: inspected.isStandardized,
-    sheetId: inspected.sheet?.id ?? null,
+    sheetId: inspected.sheet?.id ?? initialSheetId,
     sheetName: inspected.sheet?.name ?? null,
     imageUrl: inspected.sheet?.previewImageUrl ?? inspected.sheet?.imageUrl ?? null,
     areaCount: inspected.areaCount,
@@ -70,9 +89,10 @@ export default async function ProjectTwin3dPage({ params }: { params: Promise<{ 
       pointMap: doc.pointMap,
       defaultProducts: doc.defaultProducts,
       finalQuote: doc.finalQuote,
-      twin3d: (doc as unknown as { twin3d?: unknown }).twin3d ?? null,
+      twin3d: rawTwin3d,
     },
     redactForShare: false,
+    sheetId: initialSheetId ?? undefined,
   })
 
   const userCredits = Number(
@@ -88,6 +108,8 @@ export default async function ProjectTwin3dPage({ params }: { params: Promise<{ 
       pluginEnabled={Boolean(flags['twin-3d'])}
       initialPayload={initialPayload}
       sheetPreview={sheetPreview}
+      floors={floorMeta.floors}
+      initialSheetId={initialSheetId}
       generateCost={getTwin3dGenerateCost()}
       standardizeCost={getFloorplanStandardizeCost()}
       initialCredits={userCredits}

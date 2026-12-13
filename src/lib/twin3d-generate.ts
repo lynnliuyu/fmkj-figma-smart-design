@@ -6,11 +6,17 @@ import {
 } from '@/lib/floorplan-backdrop'
 import { getPayloadClient } from '@/lib/payload'
 import { getTwin3dGenerateCost, TWIN_3D_GENERATE_REASON } from '@/lib/twin3d-credits'
-import type { EeveeProjectTwinPayload, Twin3dShell } from '@/lib/twin3d-payload'
+import {
+  upsertTwin3dFloorShell,
+  type EeveeProjectTwinPayload,
+  type Twin3dFloorSummary,
+  type Twin3dShell,
+} from '@/lib/twin3d-payload'
 import { assembleProjectTwinPayload } from '@/lib/twin3d-server'
 import {
   extractTwin3dShellFromFloorplan,
   inspectProjectFloorplan,
+  listProjectTwin3dFloors,
   loadProjectFloorplanImage,
   Twin3dGenerateError,
 } from '@/lib/twin3d-vision'
@@ -37,12 +43,14 @@ export type GenerateTwin3dResponse =
       status: 200
       body: {
         ok: true
+        sheetId?: string
         charged: number
         balanceAfter: number | null
         modelId: string
         durationMs: number
         shell: Twin3dShell
         project: EeveeProjectTwinPayload
+        floors?: Twin3dFloorSummary[]
       }
     }
   | {
@@ -65,6 +73,7 @@ export type GenerateTwin3dResponse =
 export async function generateProjectTwin3d(opts: {
   projectId: string
   user: User
+  sheetId?: string | null
   mediaAuthorization?: string
   deps?: GenerateTwin3dDeps
 }): Promise<GenerateTwin3dResponse> {
@@ -114,14 +123,22 @@ export async function generateProjectTwin3d(opts: {
     }
   }
 
-  const inspected = inspectProjectFloorplan(rawProject.pointMap)
+  const requestedSheetId = typeof opts.sheetId === 'string' ? opts.sheetId.trim() : ''
+  const primarySheetId = inspectProjectFloorplan(rawProject.pointMap).sheet?.id ?? null
+  const inspected = inspectProjectFloorplan(
+    rawProject.pointMap,
+    undefined,
+    requestedSheetId || undefined,
+  )
   if (!inspected.hasSheet || !inspected.sheet) {
     return {
       status: 400,
       body: {
         ok: false,
         code: 'FLOORPLAN_MISSING',
-        error: '项目尚未上传户型图，请先在 2D 点位图上传真实户型图后再生成 3D 空间（本次未扣费）',
+        error: requestedSheetId
+          ? '未找到指定楼层图纸或该图纸尚未上传，请先在 2D 点位图确认后再生成 3D 空间（本次未扣费）'
+          : '项目尚未上传户型图，请先在 2D 点位图上传真实户型图后再生成 3D 空间（本次未扣费）',
       },
     }
   }
@@ -205,12 +222,17 @@ export async function generateProjectTwin3d(opts: {
   let enteredRun = false
 
   try {
+    const targetSheetId = inspected.sheet.id
+    const floorReasonSuffix =
+      inspected.sheet.name && inspected.sheet.name !== '一层平面图'
+        ? ` (${inspected.sheet.name.slice(0, 12)})`
+        : ''
     const { result, balance } = await withPrepaidAi(
       payload,
       {
         user: userId,
         delta: -cost,
-        reason: `${TWIN_3D_GENERATE_REASON} · ${rawProject.name.slice(0, 40)}`,
+        reason: `${TWIN_3D_GENERATE_REASON} · ${rawProject.name.slice(0, 32)}${floorReasonSuffix}`,
       },
       async () => {
         enteredRun = true
@@ -224,10 +246,17 @@ export async function generateProjectTwin3d(opts: {
           backdropImageUrl,
         })
 
+        // 合并写入 v2 多楼层存储结构：完整保留其他楼层与历史 v1 首层壳体
+        const nextStoredTwin3d = upsertTwin3dFloorShell(rawProject.twin3d, {
+          sheetId: targetSheetId,
+          shell: extracted.shell,
+          legacySheetId: primarySheetId,
+        })
+
         await payload.update({
           collection: 'projects',
           id: String(rawProject.id),
-          data: { twin3d: extracted.shell } as never,
+          data: { twin3d: nextStoredTwin3d } as never,
           user: opts.user,
           overrideAccess: false,
           depth: 0,
@@ -242,14 +271,16 @@ export async function generateProjectTwin3d(opts: {
             pointMap: rawProject.pointMap,
             defaultProducts: rawProject.defaultProducts,
             finalQuote: rawProject.finalQuote,
-            twin3d: extracted.shell,
+            twin3d: nextStoredTwin3d,
           },
           redactForShare: false,
+          sheetId: targetSheetId,
         })
         if (!twinPayload) {
           throw new Twin3dGenerateError('3D 空间载荷组装失败，本次扣除积分已自动退还', 500)
         }
-        return { ...extracted, twinPayload }
+        const floors = listProjectTwin3dFloors(rawProject.pointMap, nextStoredTwin3d).floors
+        return { ...extracted, twinPayload, floors }
       },
     )
 
@@ -257,12 +288,14 @@ export async function generateProjectTwin3d(opts: {
       status: 200,
       body: {
         ok: true,
+        sheetId: targetSheetId,
         charged: cost,
         balanceAfter: balance,
         modelId: result.modelId,
         durationMs: result.durationMs,
         shell: result.shell,
         project: result.twinPayload,
+        floors: result.floors,
       },
     }
   } catch (error) {

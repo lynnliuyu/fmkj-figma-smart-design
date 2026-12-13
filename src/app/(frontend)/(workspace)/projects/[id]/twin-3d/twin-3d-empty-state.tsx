@@ -24,6 +24,7 @@ export function Twin3dEmptyState({
   generating,
   onOpenStandardize,
   onOpenGenerate,
+  floorSwitcher,
   modals,
 }: {
   projectId: string
@@ -40,19 +41,23 @@ export function Twin3dEmptyState({
   generating: boolean
   onOpenStandardize: () => void
   onOpenGenerate: () => void
+  floorSwitcher?: React.ReactNode
   modals: React.ReactNode
 }) {
   return (
     <div className={WORKBENCH_PAGE_CLASS}>
       {modals}
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          href={`/projects/${projectId}/point-map`}
-          icon={<ArrowLeft />}
-          label="返回 2D 点位图"
-        />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            href={`/projects/${projectId}/point-map`}
+            icon={<ArrowLeft />}
+            label="返回 2D 点位图"
+          />
+          {floorSwitcher}
+        </div>
         <div className="flex items-center gap-2">
           <Badge
             variant="neutral"

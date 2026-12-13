@@ -42,7 +42,8 @@ import { SharedLinkExpired } from './share-gate'
 import { UnlockForm } from './unlock-form'
 import { isShareUnlocked } from './actions'
 import type { ShareLinkState } from '@/lib/project-access'
-import { isValidTwin3dShell } from '@/lib/twin3d-payload'
+import { hasAnyTwin3dShell, type ShareTwin3dFloorSummary } from '@/lib/twin3d-payload'
+import { listProjectTwin3dFloors } from '@/lib/twin3d-vision-core'
 
 export const metadata: Metadata = {
   title: `方案与报价预览 · ${APP_NAME}`,
@@ -290,7 +291,19 @@ async function loadSharedShowcase(token: string) {
   const preset = showcasePreset(project.proposalTemplate, await loadPublicProposalTemplates())
 
   // 演示链接（/share/demo）只能浏览，不能提交意向
-  const hasTwin3d = isValidTwin3dShell((project as unknown as { twin3d?: unknown }).twin3d)
+  const rawTwin3d = (project as unknown as { twin3d?: unknown }).twin3d
+  const hasTwin3d = hasAnyTwin3dShell(rawTwin3d)
+  const twin3dFloors: ShareTwin3dFloorSummary[] = hasTwin3d
+    ? listProjectTwin3dFloors(project.pointMap, rawTwin3d)
+        .floors.filter((f) => f.hasShell)
+        .map(({ sheetId, name, floorTag, areaCount, pointCount }) => ({
+          sheetId,
+          name,
+          floorTag,
+          areaCount,
+          pointCount,
+        }))
+    : []
   return {
     data,
     company,
@@ -301,6 +314,7 @@ async function loadSharedShowcase(token: string) {
     passwordHash: access.status === 'expired' ? null : access.passwordHash,
     preset,
     hasTwin3d,
+    twin3dFloors,
   }
 }
 
@@ -417,6 +431,7 @@ export default async function ClientSharePage({
                   shareToken={token}
                   shareTitle={data.project.name}
                   readonly={readonly3d}
+                  floors={shared.twin3dFloors}
                   planeSlot={
                     data.sheets.length > 0 ? (
                       <PlanDemo data={data} />
