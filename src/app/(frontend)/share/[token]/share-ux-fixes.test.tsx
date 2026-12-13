@@ -488,7 +488,7 @@ describe('Issue #581 车道 C：ShareImmersiveStage 全无框交互、两栏抽�
     expect(iframeUrl.searchParams.get('perm')).toBe('view')
     expect(iframeUrl.searchParams.get('readonly')).toBe('1')
 
-    const postMessage = vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation(() => {})
+    let postMessage = vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation(() => {})
     emitTwinReady(iframe)
 
     expect(postMessage).toHaveBeenCalledWith(
@@ -574,17 +574,159 @@ describe('Issue #581 车道 C：ShareImmersiveStage 全无框交互、两栏抽�
       ).searchParams.get('sheetId'),
     ).toBe('sh-2')
 
-    // 6. 2D / 3D 无框切换：切 2D 隐藏天气与右侧列并渲染 PlanDemo，再切回 3D
+    // 切层后新 iframe 就绪，继续测右侧三合一纵列（#589 智控 · 时间 · 场景）与协议联动
+    const floor2Iframe = container.querySelector('iframe')!
+    postMessage = vi.spyOn(floor2Iframe.contentWindow!, 'postMessage').mockImplementation(() => {})
+    emitTwinReady(floor2Iframe)
+    const railItems = Array.from(
+      container.querySelectorAll('[data-slot="share-right-controls"] .share-rail-item'),
+    )
+    expect(railItems.map((el) => el.getAttribute('data-picker'))).toEqual([
+      'smart-panel',
+      'time',
+      'scene',
+    ])
+    const smartBtn = container.querySelector<HTMLButtonElement>(
+      '[data-action="toggle-smart-panel"]',
+    )!
+    expect(smartBtn).not.toBeNull()
+    expect(smartBtn.getAttribute('aria-pressed')).toBe('false')
+
+    // 先打开时间浮层，再点智控：互斥关闭时间浮层并发送 set_smart_panel_open + 兼容回退
+    act(() => timeBtn.click())
+    expect(container.querySelector('[data-slot="solar-time-popover"]')).not.toBeNull()
+    postMessage.mockClear()
+    act(() => smartBtn.click())
+    expect(container.querySelector('[data-slot="solar-time-popover"]')).toBeNull()
+    expect(smartBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'eevee:set_smart_panel_open', open: true }),
+      window.location.origin,
+    )
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'eevee:toggle_smart_panel', collapsed: false }),
+      window.location.origin,
+    )
+
+    // 按 Esc 关闭智控并发送 open: false
+    postMessage.mockClear()
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(smartBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'eevee:set_smart_panel_open', open: false }),
+      window.location.origin,
+    )
+
+    // 监听 iframe 回传 eevee:smart_panel_state 同步激活下划线状态；点时间按钮互斥关闭智控
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: window.location.origin,
+          source: floor2Iframe.contentWindow!,
+          data: {
+            protocol: EEVEE_TWIN3D_PROTOCOL_VERSION,
+            kind: 'eevee:smart_panel_state',
+            open: true,
+          },
+        }),
+      )
+    })
+    expect(smartBtn.getAttribute('aria-pressed')).toBe('true')
+    postMessage.mockClear()
+    act(() => timeBtn.click())
+    expect(smartBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'eevee:set_smart_panel_open', open: false }),
+      window.location.origin,
+    )
+
+    // 7. 2D / 3D 无框切换：切 2D 发送 smart open: false 并隐藏天气与右侧列并渲染 PlanDemo，再切回 3D
+    act(() => smartBtn.click())
+    expect(smartBtn.getAttribute('aria-pressed')).toBe('true')
+    postMessage.mockClear()
     const btn2d = container.querySelector<HTMLButtonElement>('[data-view-mode-btn="2d"]')!
     act(() => btn2d.click())
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'eevee:set_smart_panel_open', open: false }),
+      window.location.origin,
+    )
     expect(container.querySelector('[data-slot="share-2d-viewport"]')).not.toBeNull()
     expect(container.querySelector('[data-slot="share-right-controls"]')).toBeNull()
     expect(container.querySelector('[data-action="cycle-weather"]')).toBeNull()
+    expect(container.querySelector('main')?.classList.contains('dark')).toBe(false)
 
     const btn3d = container.querySelector<HTMLButtonElement>('[data-view-mode-btn="3d"]')!
     act(() => btn3d.click())
     expect(container.querySelector('[data-slot="share-3d-viewport"]')).not.toBeNull()
     expect(container.querySelector('[data-slot="share-right-controls"]')).not.toBeNull()
+    expect(container.querySelector('main')?.classList.contains('dark')).toBe(false)
+  })
+
+  it('暗夜模式抽屉「方案」栏同步挂载 .dark class（含对比表与签字区），且打开抽屉互斥关闭智控', async () => {
+    const compareTwo: CompareQuote[] = [
+      ...COMPARE_QUOTES,
+      {
+        id: 'q-2',
+        title: '尊享全屋智控版',
+        total: 4348,
+        productTotal: 4348,
+        feeTotal: 0,
+        discount: 0,
+        isMain: false,
+        lines: COMPARE_QUOTES[0].lines,
+      },
+    ]
+    await act(async () => {
+      root.render(
+        React.createElement(ShareImmersiveStage, {
+          shareToken: 'tok-dark-r2',
+          projectId: 'proj-villa-1',
+          data: makeShowcase(),
+          company: COMPANY,
+          compare: compareTwo,
+          canSubmit: true,
+          hasTwin3d: true,
+          floors: TWO_FLOORS,
+        }),
+      )
+    })
+    await flushMicrotasks()
+
+    const mainEl = container.querySelector('main')!
+    expect(mainEl.dataset.darkStage).toBe('true')
+    expect(mainEl.classList.contains('dark')).toBe(true)
+
+    const iframe = container.querySelector('iframe')!
+    let postMessage = vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation(() => {})
+    emitTwinReady(iframe)
+
+    const smartBtn = container.querySelector<HTMLButtonElement>(
+      '[data-action="toggle-smart-panel"]',
+    )!
+    act(() => smartBtn.click())
+    expect(smartBtn.getAttribute('aria-pressed')).toBe('true')
+
+    postMessage.mockClear()
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-action="open-decision"]')!.click()
+    })
+    expect(smartBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'eevee:set_smart_panel_open', open: false }),
+      window.location.origin,
+    )
+
+    const drawer = document.querySelector('[data-slot="share-proposal-drawer"]')!
+    expect(drawer.classList.contains('dark')).toBe(true)
+    expect(drawer.getAttribute('data-dark-chrome')).toBe('true')
+    expect(drawer.querySelector('[data-slot="share-compare-table"]')).not.toBeNull()
+    expect(drawer.querySelector('[data-slot="share-decision-checklist"]')).not.toBeNull()
+    expect(drawer.querySelector('[data-slot="share-decision-form"]')).not.toBeNull()
+    expect(
+      drawer.querySelector('[data-slot="share-signature-pad"] [data-theme="light"]'),
+    ).not.toBeNull()
   })
 
   it('单楼层绝不渲染楼层切换器；打开右侧两栏抽屉时右侧控制列平滑隐退，且报价/方案两栏完整无冗余选项', async () => {

@@ -48,6 +48,18 @@ const PROTOCOL = EEVEE_TWIN3D_PROTOCOL_VERSION
 const SOLAR_THROTTLE_MS = 48
 const EMPTY_FLOORS: ShareTwin3dFloorSummary[] = []
 
+type ShareSmartPanelInboundMessage =
+  | {
+      protocol: typeof PROTOCOL
+      kind: 'eevee:set_smart_panel_open'
+      open: boolean
+    }
+  | {
+      protocol: typeof PROTOCOL
+      kind: 'eevee:toggle_smart_panel'
+      collapsed?: boolean
+    }
+
 function supportsWebGL(): boolean {
   try {
     const context = document.createElement('canvas').getContext('webgl2')
@@ -104,6 +116,7 @@ export function ShareImmersiveStage({
   const [solarHour, setSolarHour] = useState<number>(DEFAULT_SOLAR_PRESET.solarHour)
   const [weather, setWeather] = useState<ShareWeatherOption>(SHARE_WEATHER_CYCLE[0])
   const [scene, setScene] = useState<ShareSceneOption>(SHARE_SCENES[0])
+  const [smartOpen, setSmartOpen] = useState(false)
 
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerTab, setDrawerTab] = useState<ShareDrawerTab>('quote')
@@ -111,6 +124,7 @@ export function ShareImmersiveStage({
 
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const readyRef = useRef(false)
+  const smartOpenRef = useRef(false)
   const sentInitKeyRef = useRef<string | null>(null)
   const payloadCacheRef = useRef<Map<string, EeveeProjectTwinPayload>>(new Map())
   const lastSolarSendAtRef = useRef(0)
@@ -235,7 +249,7 @@ export function ShareImmersiveStage({
   )
 
   const postToTwin = useCallback(
-    (msg: Twin3dInboundMessage) => {
+    (msg: Twin3dInboundMessage | ShareSmartPanelInboundMessage) => {
       const win = iframeRef.current?.contentWindow
       if (!win || !expectedOrigin) return false
       win.postMessage(msg, expectedOrigin)
@@ -246,6 +260,7 @@ export function ShareImmersiveStage({
 
   const latestRef = useRef({ payload, payloadDigest, solarHour, weather, scene })
   latestRef.current = { payload, payloadDigest, solarHour, weather, scene }
+  smartOpenRef.current = smartOpen
 
   const sendInitOnce = useCallback(
     (opts?: { force?: boolean; allowBeforeReady?: boolean }) => {
@@ -298,10 +313,12 @@ export function ShareImmersiveStage({
     [postToTwin],
   )
 
-  // iframe 地址变更（含楼层切换）时重置就绪标记
+  // iframe 地址变更（含楼层切换）时重置就绪标记与智控面板状态
   useEffect(() => {
     readyRef.current = false
+    smartOpenRef.current = false
     setReady3d(false)
+    setSmartOpen(false)
     sentInitKeyRef.current = null
   }, [iframeSrc])
 
@@ -350,8 +367,18 @@ export function ShareImmersiveStage({
           return
         }
         case 'twin:open_quote_item': {
+          smartOpenRef.current = false
+          setSmartOpen(false)
           setDrawerTab('quote')
           setDrawerOpen(true)
+          return
+        }
+        case 'eevee:smart_panel_state': {
+          const openState = (msg as { open?: unknown }).open
+          if (typeof openState === 'boolean') {
+            smartOpenRef.current = openState
+            setSmartOpen(openState)
+          }
           return
         }
       }
@@ -411,12 +438,57 @@ export function ShareImmersiveStage({
     }
   }
 
+  const closeSmartPanel = useCallback(() => {
+    const wasOpen = smartOpenRef.current
+    smartOpenRef.current = false
+    setSmartOpen(false)
+    if (readyRef.current) {
+      postToTwin({
+        protocol: PROTOCOL,
+        kind: 'eevee:set_smart_panel_open',
+        open: false,
+      })
+      if (wasOpen) {
+        postToTwin({
+          protocol: PROTOCOL,
+          kind: 'eevee:toggle_smart_panel',
+          collapsed: true,
+        })
+      }
+    }
+  }, [postToTwin])
+
+  function handleToggleSmartPanel() {
+    const nextOpen = !smartOpenRef.current
+    smartOpenRef.current = nextOpen
+    setSmartOpen(nextOpen)
+    if (readyRef.current) {
+      postToTwin({
+        protocol: PROTOCOL,
+        kind: 'eevee:set_smart_panel_open',
+        open: nextOpen,
+      })
+      postToTwin({
+        protocol: PROTOCOL,
+        kind: 'eevee:toggle_smart_panel',
+        collapsed: !nextOpen,
+      })
+    }
+  }
+
+  function handleSwitchTo2d() {
+    closeSmartPanel()
+    setViewMode('2d')
+  }
+
   function openQuoteDrawer() {
+    closeSmartPanel()
     setDrawerTab('quote')
     setDrawerOpen(true)
   }
 
   function openDecisionDrawer() {
+    closeSmartPanel()
     setDrawerTab('proposal')
     setDrawerOpen(true)
     setFocusDecisionNonce((n) => n + 1)
@@ -425,7 +497,7 @@ export function ShareImmersiveStage({
   return (
     <Theme theme={themes[defaultThemeSlug]} mode={isDarkChrome ? 'dark' : 'light'}>
       <main
-        className="share-stage"
+        className={isDarkChrome ? 'share-stage dark' : 'share-stage'}
         data-slot="share-immersive-stage"
         data-view-mode={is3dView ? '3d' : '2d'}
         data-dark-stage={isDarkChrome ? 'true' : 'false'}
@@ -448,7 +520,7 @@ export function ShareImmersiveStage({
                     variant="secondary"
                     size="sm"
                     label="切换至 2D 点位图"
-                    onClick={() => setViewMode('2d')}
+                    onClick={handleSwitchTo2d}
                   />
                 )}
               </section>
@@ -567,6 +639,7 @@ export function ShareImmersiveStage({
               className="share-topbar-controls"
               aria-label="天气与视图切换"
               data-slot="share-topbar-controls"
+              data-has-floors={is3dView && floorList.length > 1 ? 'true' : 'false'}
             >
               {is3dView && !webglUnsupported && !fetchError && (
                 <button
@@ -605,7 +678,7 @@ export function ShareImmersiveStage({
                     className="share-tab-btn"
                     data-view-mode-btn="2d"
                     aria-pressed={viewMode === '2d'}
-                    onClick={() => setViewMode('2d')}
+                    onClick={handleSwitchTo2d}
                   >
                     2D
                   </button>
@@ -642,13 +715,16 @@ export function ShareImmersiveStage({
           </section>
         </header>
 
-        {/* 右侧边缘无框控制列（仅 3D 态显示，与官网首页 100% 统一） */}
+        {/* 右侧边缘无框控制列（仅 3D 态显示，与官网首页 #589 智控·时间·场景 三合一纵列对齐） */}
         {is3dView && !webglUnsupported && !fetchError && (
           <ShareRightControls
             disabled={!ready3d}
             hidden={drawerOpen}
             solarHour={solarHour}
             scene={scene}
+            smartOpen={smartOpen}
+            onToggleSmartPanel={handleToggleSmartPanel}
+            onCloseSmartPanel={closeSmartPanel}
             onPresetTime={handlePresetTime}
             onSolarChange={handleSolarSliderChange}
             onSolarChangeEnd={handleSolarSliderEnd}
@@ -677,7 +753,7 @@ export function ShareImmersiveStage({
           projectId={projectId}
           canSubmit={canSubmit}
           focusDecisionNonce={focusDecisionNonce}
-          onSwitchTo2d={has2d ? () => setViewMode('2d') : undefined}
+          onSwitchTo2d={has2d ? handleSwitchTo2d : undefined}
         />
       </main>
     </Theme>

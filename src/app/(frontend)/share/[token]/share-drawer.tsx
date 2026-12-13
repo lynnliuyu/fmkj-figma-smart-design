@@ -22,6 +22,7 @@ import { TickScrollArea } from '@/components/tick-scrollbar'
 import type { CompanyInfo } from '@/lib/cached-data'
 import type { LandingShowcase } from '@/lib/landing-showcase'
 import { PENDING_QUOTE_PRICE_BADGE, PENDING_QUOTE_PRICE_NOTE, yuan } from '@/lib/quotes'
+import { cn } from '@/lib/utils'
 
 import { ClientDecisionPanel, type CompareQuote } from './client-decision-panel'
 import { ShareExportButton } from './share-export-button'
@@ -117,7 +118,8 @@ export function ShareDrawer({
         experimental={{ isFullWidthOnMobile: true }}
         data-slot="share-proposal-drawer"
         data-active-tab={activeTab}
-        className="share-astryx-drawer"
+        data-dark-chrome={isDarkChrome ? 'true' : 'false'}
+        className={cn('share-astryx-drawer', isDarkChrome && 'dark')}
       >
         <Layout
           header={
@@ -170,7 +172,7 @@ export function ShareDrawer({
               data-slot={`share-drawer-tab-${activeTab}`}
               padding={0}
               isScrollable={false}
-              className="share-drawer-body flex flex-col"
+              className={cn('share-drawer-body flex flex-col', isDarkChrome && 'dark')}
             >
               <TickScrollArea
                 viewportRef={viewportRef}

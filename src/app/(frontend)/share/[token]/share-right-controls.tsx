@@ -12,6 +12,7 @@ import {
   House,
   MoonStar,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   type LucideIcon,
 } from 'lucide-react'
@@ -58,6 +59,9 @@ export interface ShareRightControlsProps {
   hidden: boolean
   solarHour: number
   scene: ShareSceneOption
+  smartOpen: boolean
+  onToggleSmartPanel: () => void
+  onCloseSmartPanel: () => void
   onPresetTime: (preset: SolarTimePreset) => void
   onSolarChange: (hour: number) => void
   onSolarChangeEnd: (hour: number) => void
@@ -65,9 +69,9 @@ export interface ShareRightControlsProps {
 }
 
 /**
- * 右侧边缘无框控制列（仅 3D 态显示，与新版官网首页 100% 统一）：
- * - 垂直右对齐「时间（21:18 夜晚 ⌄）」与「场景（归家欢迎 ⌄）」；
- * - 点击向左侧轻盈展开 24h 连续日照轨迹滑块（4 时段快捷项）或场景选择浮层；
+ * 右侧边缘无框控制列（仅 3D 态显示，与新版官网首页 #589 智控·时间·场景 三合一纵列对齐）：
+ * - 垂直右对齐「智控」「时间（21:18 夜晚 ⌄）」与「场景（归家欢迎 ⌄）」；
+ * - 点击「智控」切换 3D 智控面板并互斥收起时间/场景浮层；
  * - 支持 Esc 关闭、点外部或 iframe 关闭，右侧报价抽屉打开时平滑隐退。
  */
 export function ShareRightControls({
@@ -75,6 +79,9 @@ export function ShareRightControls({
   hidden,
   solarHour,
   scene,
+  smartOpen,
+  onToggleSmartPanel,
+  onCloseSmartPanel,
   onPresetTime,
   onSolarChange,
   onSolarChangeEnd,
@@ -82,6 +89,7 @@ export function ShareRightControls({
 }: ShareRightControlsProps) {
   const [openPopover, setOpenPopover] = useState<ActivePopover>(null)
   const railRef = useRef<HTMLFieldSetElement>(null)
+  const smartTriggerRef = useRef<HTMLButtonElement>(null)
   const timeTriggerRef = useRef<HTMLButtonElement>(null)
   const sceneTriggerRef = useRef<HTMLButtonElement>(null)
   const timeListRef = useRef<HTMLUListElement>(null)
@@ -100,10 +108,16 @@ export function ShareRightControls({
     if (hidden) setOpenPopover(null)
   }, [hidden])
 
-  // 点击外部或 iframe、以及全局 Esc 关闭浮层
+  // 智控面板打开时互斥收起时间/场景浮层
   useEffect(() => {
-    if (!openPopover) return
+    if (smartOpen) setOpenPopover(null)
+  }, [smartOpen])
+
+  // 点击外部或 iframe、以及全局 Esc 关闭浮层或智控面板
+  useEffect(() => {
+    if (hidden || (!openPopover && !smartOpen)) return
     const handleOutside = (event: Event) => {
+      if (!openPopover) return
       const path = event.composedPath()
       if (railRef.current && !path.includes(railRef.current)) {
         setOpenPopover(null)
@@ -112,23 +126,31 @@ export function ShareRightControls({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        const target = openPopover === 'time' ? timeTriggerRef.current : sceneTriggerRef.current
+        const target =
+          openPopover === 'time'
+            ? timeTriggerRef.current
+            : openPopover === 'scene'
+              ? sceneTriggerRef.current
+              : smartTriggerRef.current
         setOpenPopover(null)
+        if (smartOpen) onCloseSmartPanel()
         target?.focus()
       }
     }
     const frame = railRef.current?.closest('main')?.querySelector('iframe')?.contentDocument
-    document.addEventListener('pointerdown', handleOutside, true)
-    document.addEventListener('focusin', handleOutside, true)
+    if (openPopover) {
+      document.addEventListener('pointerdown', handleOutside, true)
+      document.addEventListener('focusin', handleOutside, true)
+      frame?.addEventListener('pointerdown', handleOutside, true)
+    }
     document.addEventListener('keydown', handleKeyDown)
-    frame?.addEventListener('pointerdown', handleOutside, true)
     return () => {
       document.removeEventListener('pointerdown', handleOutside, true)
       document.removeEventListener('focusin', handleOutside, true)
       document.removeEventListener('keydown', handleKeyDown)
       frame?.removeEventListener('pointerdown', handleOutside, true)
     }
-  }, [openPopover])
+  }, [hidden, openPopover, smartOpen, onCloseSmartPanel])
 
   useEffect(() => {
     if (openPopover === 'time') {
@@ -148,12 +170,32 @@ export function ShareRightControls({
     <fieldset
       ref={railRef}
       disabled={disabled}
-      aria-label="时间与场景"
+      aria-label="智控、时间与场景"
       aria-hidden={hidden || undefined}
       data-slot="share-right-controls"
       data-hidden={hidden ? 'true' : 'false'}
       className="share-right-rail"
     >
+      {/* 智控（全屋智控面板开关，与 #589 首页右侧三合一纵列对齐） */}
+      <section className="share-rail-item" data-picker="smart-panel">
+        <button
+          ref={smartTriggerRef}
+          type="button"
+          className="share-rail-trigger"
+          data-action="toggle-smart-panel"
+          aria-pressed={smartOpen}
+          aria-label="全屋智控"
+          onClick={() => {
+            setOpenPopover(null)
+            onToggleSmartPanel()
+          }}
+        >
+          <small>全屋</small>
+          <SlidersHorizontal aria-hidden className="size-3.5" strokeWidth={1.5} />
+          <strong>智控</strong>
+        </button>
+      </section>
+
       {/* 时间（24h 连续日照轨迹 + 4 时段快捷项） */}
       <section className="share-rail-item" data-picker="time">
         <button
@@ -163,10 +205,14 @@ export function ShareRightControls({
           aria-haspopup="listbox"
           aria-expanded={openPopover === 'time'}
           aria-controls={openPopover === 'time' ? timeListId : undefined}
-          onClick={() => setOpenPopover((prev) => (prev === 'time' ? null : 'time'))}
+          onClick={() => {
+            onCloseSmartPanel()
+            setOpenPopover((prev) => (prev === 'time' ? null : 'time'))
+          }}
           onKeyDown={(event) => {
             if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
               event.preventDefault()
+              onCloseSmartPanel()
               setOpenPopover('time')
             }
           }}
@@ -280,10 +326,14 @@ export function ShareRightControls({
           aria-haspopup="listbox"
           aria-expanded={openPopover === 'scene'}
           aria-controls={openPopover === 'scene' ? sceneListId : undefined}
-          onClick={() => setOpenPopover((prev) => (prev === 'scene' ? null : 'scene'))}
+          onClick={() => {
+            onCloseSmartPanel()
+            setOpenPopover((prev) => (prev === 'scene' ? null : 'scene'))
+          }}
           onKeyDown={(event) => {
             if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
               event.preventDefault()
+              onCloseSmartPanel()
               setOpenPopover('scene')
             }
           }}
