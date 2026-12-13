@@ -44,9 +44,11 @@ interface SecurityCameraRig extends CameraOptics {
   sectorY: number; podY: number; lastUpdatedYawRad: number; currentPower: number;
 }
 interface SecurityLockRig {
-  id: string; wallId: string; group: THREE.Group; ringMesh: THREE.Mesh; ringMat: THREE.MeshBasicMaterial;
-  outerWaveMesh: THREE.Mesh; outerWaveMat: THREE.MeshBasicMaterial; dotMat: THREE.MeshBasicMaterial;
+  id: string; group: THREE.Group; ringMesh: THREE.Mesh; ringMat: THREE.MeshBasicMaterial;
+  outerWaveMesh: THREE.Mesh; outerWaveMat: THREE.MeshBasicMaterial;
   baseX: number; baseZ: number; floorY: number; currentColor: THREE.Color;
+  /** 0..1 地坪微光环显现包络：反锁待机时平滑归零并隐藏，解锁/布防/告警时优雅淡入 */
+  reveal: number;
 }
 interface SecurityContactRig {
   id: string; wallId: string; group: THREE.Group; barMat: THREE.MeshBasicMaterial;
@@ -125,14 +127,12 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const camPodAccentMat = fxStdMat(0xb8bec6, 0.22, 0.84);
   const camHitGeo = trackGeo(new THREE.BoxGeometry(0.38, 0.38, 0.38));
 
-  const lockBodyGeo = trackGeo(new THREE.BoxGeometry(0.044, 0.25, 0.026));
-  const lockFpRingGeo = trackGeo(new THREE.RingGeometry(0.011, 0.0155, 14));
-  const lockLedSlitGeo = trackGeo(new THREE.BoxGeometry(0.022, 0.005, 0.004));
-  const lockRingGeo = trackGeo(new THREE.RingGeometry(0.115, 0.132, 24));
+  // 门锁实体与点击热区由 wallBuilder 挂在入户门 pivot 上的 smart_lock_body 承担（随门转动），
+  // 这里只保留贴入户门槛内侧地坪的极细解锁/布防/告警微光环（#552 移除原地悬空的黑色锁体与指环）。
+  const lockRingGeo = trackGeo(new THREE.RingGeometry(0.118, 0.1245, 48));
   lockRingGeo.rotateX(-Math.PI / 2);
-  const lockOuterWaveGeo = trackGeo(new THREE.RingGeometry(0.145, 0.16, 24));
+  const lockOuterWaveGeo = trackGeo(new THREE.RingGeometry(0.15, 0.1545, 48));
   lockOuterWaveGeo.rotateX(-Math.PI / 2);
-  const lockHitGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.34, 0.16));
 
   const contactMainGeo = trackGeo(new THREE.BoxGeometry(0.056, 0.016, 0.014));
   const contactMagGeo = trackGeo(new THREE.BoxGeometry(0.024, 0.013, 0.012));
@@ -144,7 +144,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   ];
   const contactPerimeterGeo = trackGeo(mergeGeometries(perimeterParts));
   for (const part of perimeterParts) part.dispose();
-  const contactWarnRingGeo = trackGeo(new THREE.RingGeometry(0.11, 0.14, 18));
+  const contactWarnRingGeo = trackGeo(new THREE.RingGeometry(0.118, 0.1255, 40));
   contactWarnRingGeo.rotateX(-Math.PI / 2);
   const contactHitGeo = trackGeo(new THREE.BoxGeometry(0.22, 0.16, 0.14));
 
@@ -158,7 +158,6 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const hazardHitGeo = trackGeo(new THREE.BoxGeometry(0.36, 0.36, 0.36));
 
   const sensorWhiteMat = fxStdMat(0xefede8, 0.28, 0.06);
-  const lockEscutcheonMat = fxStdMat(0x262930, 0.24, 0.52);
   const sensorDarkVentMat = fxStdMat(0x3b3e45, 0.55, 0.25);
 
   const resolveOpeningPose = (openingId: string) => {
@@ -292,7 +291,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     return rig;
   };
 
-  const ensureLockRig = (lock: SmartLockState, cutWallIds: Set<string>): SecurityLockRig | null => {
+  const ensureLockRig = (lock: SmartLockState): SecurityLockRig | null => {
     const existing = lockRigs.get(lock.id);
     if (existing) return existing;
     const pose = resolveOpeningPose(lock.openingId);
@@ -304,30 +303,21 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     const baseX = mm(pose.ox + pose.wallGeo.tx * latchAlongMm + pose.inwardNormal[0] * outOffMm);
     const baseZ = mm(pose.oy + pose.wallGeo.ty * latchAlongMm + pose.inwardNormal[1] * outOffMm);
     const floorY = mm(pose.floorElevMm);
-    const initialY = floorY + (cutWallIds.has(pose.wall.id) ? 0.5 : 1.04);
 
-    const g = makeSmartGroup(`sec_lock_${lock.id}`, 'lock', lock.id, [baseX, initialY, baseZ], pose.rotationY);
-    const bodyMesh = fxMesh(g, lockBodyGeo, lockEscutcheonMat, 0, undefined, { untrackGeo: true });
-    bodyMesh.castShadow = true;
-    bodyMesh.receiveShadow = true;
-    fxMesh(g, lockFpRingGeo, camPodAccentMat, 0, [0, 0.036, 0.014], { untrackGeo: true });
-    fxMesh(g, lockHitGeo, invisibleHitMat, 0, undefined, { untrackGeo: true }).layers.set(2);
-
-    const ringMat = fxBasicMat(0x059669, 0, { side: THREE.DoubleSide, poly: -3 });
-    const ringMesh = fxMesh(g, lockRingGeo, ringMat, 9, [0, floorY - initialY + 0.036, 0.38], {
+    const g = makeSmartGroup(`sec_lock_${lock.id}`, 'lock', lock.id, [baseX, floorY, baseZ], pose.rotationY);
+    const ringMat = fxBasicMat(0xdde0e5, 0, { side: THREE.DoubleSide, poly: -3 });
+    const ringMesh = fxMesh(g, lockRingGeo, ringMat, 9, [0, 0.014, 0.38], {
       skipRaycast: true, untrackGeo: true, visible: false,
     });
-    const outerWaveMat = fxBasicMat(0x059669, 0, { side: THREE.DoubleSide, poly: -3 });
-    const outerWaveMesh = fxMesh(g, lockOuterWaveGeo, outerWaveMat, 9, [0, floorY - initialY + 0.034, 0.38], {
+    const outerWaveMat = fxBasicMat(0xdde0e5, 0, { side: THREE.DoubleSide, poly: -3 });
+    const outerWaveMesh = fxMesh(g, lockOuterWaveGeo, outerWaveMat, 9, [0, 0.012, 0.38], {
       skipRaycast: true, untrackGeo: true, visible: false,
     });
-    const dotMat = fxBasicMat(lock.locked ? 0xdde0e5 : 0xf59e0b, lock.locked ? 0.62 : 0.92);
-    fxMesh(g, lockLedSlitGeo, dotMat, 8, [0, 0.095, 0.014], { untrackGeo: true });
 
     securityGroup.add(g);
     const rig: SecurityLockRig = {
-      id: lock.id, wallId: pose.wall.id, group: g, ringMesh, ringMat, outerWaveMesh, outerWaveMat, dotMat,
-      baseX, baseZ, floorY, currentColor: new THREE.Color(lock.locked ? 0xdde0e5 : 0xf59e0b),
+      id: lock.id, group: g, ringMesh, ringMat, outerWaveMesh, outerWaveMat,
+      baseX, baseZ, floorY, currentColor: new THREE.Color(lock.locked ? 0xdde0e5 : 0xe0b25c), reveal: 0,
     };
     lockRigs.set(lock.id, rig);
     return rig;
@@ -443,7 +433,6 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const securityStaticMats = new Set<THREE.Material>([
     sensorWhiteMat,
     sensorDarkVentMat,
-    lockEscutcheonMat,
     camPodAccentMat,
   ]);
   const tmpColorA = new THREE.Color();
@@ -457,7 +446,7 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
   const update: SecurityFxSubsystem['update'] = (
     security,
     safeElapsed,
-    isNight,
+    _isNight,
     isSecLightBg,
     cutWallIds,
     cutHeightMm,
@@ -508,46 +497,47 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
     const isAwayArmed = security.armMode === 'away_armed';
     seenLockIds.clear();
     for (const lock of security.locks) {
-      const rig = ensureLockRig(lock, cutWallIds);
+      const rig = ensureLockRig(lock);
       if (!rig) continue;
       seenLockIds.add(lock.id);
       rig.group.visible = true;
-      const targetY = rig.floorY + (cutWallIds.has(rig.wallId) ? 0.5 : 1.04);
-      rig.group.position.set(rig.baseX, targetY, rig.baseZ);
-      const floorLocalY = rig.floorY - targetY + 0.036;
-      rig.ringMesh.position.y = floorLocalY;
-      rig.outerWaveMesh.position.y = floorLocalY - 0.002;
+      rig.group.position.set(rig.baseX, rig.floorY, rig.baseZ);
+      // 克制的门槛地坪微光：反锁待机完全隐藏；解锁琥珀、离家布防冰青、告警柔红，均为慢呼吸 + 极细外扩涟漪
+      let targetHex = 0xdde0e5;
+      let ringOpacity = 0;
+      let ringScale = 1;
+      let waveCycle = -1;
+      let wavePeak = 0;
       if (hasSecurityAlert) {
-        const pulse = 0.5 + 0.5 * Math.sin(safeElapsed * 8.5), wCycle = (safeElapsed * 1.3) % 1;
-        rig.currentColor.lerp(tmpColorA.setHex(0xef4444), lerpFast);
-        rig.ringMesh.visible = rig.outerWaveMesh.visible = true;
-        rig.ringMesh.scale.setScalar(1.08 + 0.22 * pulse); rig.ringMat.opacity = 0.62 + 0.3 * pulse;
-        rig.outerWaveMesh.scale.setScalar(THREE.MathUtils.lerp(0.95, 2.25, wCycle));
-        rig.outerWaveMat.opacity = Math.sin(wCycle * Math.PI) * 0.78;
-        rig.dotMat.opacity = 0.85 + 0.15 * pulse;
+        const pulse = 0.5 + 0.5 * Math.sin(safeElapsed * 3.6);
+        targetHex = isSecLightBg ? 0xdc5a5a : 0xf08a8a;
+        ringScale = 1.0 + 0.06 * pulse; ringOpacity = 0.48 + 0.2 * pulse;
+        waveCycle = (safeElapsed * 0.78) % 1; wavePeak = 0.5;
       } else if (lock.locked && isAwayArmed) {
-        const breathe = 0.5 + 0.5 * Math.sin(safeElapsed * 2.8), wCycle = (safeElapsed * 0.62) % 1;
-        rig.currentColor.lerp(tmpColorA.setHex(isSecLightBg ? 0x059669 : 0x34d399), lerpFast);
-        rig.ringMesh.visible = rig.outerWaveMesh.visible = true;
-        rig.ringMesh.scale.setScalar(1.0 + 0.09 * breathe); rig.ringMat.opacity = 0.48 + 0.22 * breathe;
-        rig.outerWaveMesh.scale.setScalar(THREE.MathUtils.lerp(0.92, 2.2, wCycle));
-        rig.outerWaveMat.opacity = Math.pow(Math.sin(wCycle * Math.PI), 1.3) * (isSecLightBg ? 0.56 : 0.66);
-        rig.dotMat.opacity = 0.94;
-      } else if (lock.locked) {
-        rig.currentColor.lerp(tmpColorA.setHex(0xdde0e5), lerpFast);
-        rig.ringMesh.visible = rig.outerWaveMesh.visible = false;
-        rig.ringMat.opacity = rig.outerWaveMat.opacity = 0;
-        rig.dotMat.opacity = isNight ? 0.62 : 0.45;
+        const breathe = 0.5 + 0.5 * Math.sin(safeElapsed * 1.9);
+        targetHex = isSecLightBg ? 0x3f8f86 : 0x9adfd2;
+        ringScale = 1.0 + 0.04 * breathe; ringOpacity = 0.28 + 0.12 * breathe;
+        waveCycle = (safeElapsed * 0.42) % 1; wavePeak = isSecLightBg ? 0.3 : 0.34;
+      } else if (!lock.locked) {
+        const breathe = 0.5 + 0.5 * Math.sin(safeElapsed * 2.2);
+        targetHex = isSecLightBg ? 0xb98a3c : 0xe6c48a;
+        ringScale = 1.0 + 0.05 * breathe; ringOpacity = 0.36 + 0.14 * breathe;
+      }
+      rig.reveal = THREE.MathUtils.lerp(rig.reveal, ringOpacity > 0 ? 1 : 0, lerpSmooth);
+      if (rig.reveal < 0.004) rig.reveal = 0;
+      if (ringOpacity > 0) rig.currentColor.lerp(tmpColorA.setHex(targetHex), lerpFast);
+      rig.ringMesh.visible = rig.reveal > 0;
+      rig.ringMesh.scale.setScalar(ringScale);
+      rig.ringMat.opacity = ringOpacity * rig.reveal;
+      rig.outerWaveMesh.visible = rig.reveal > 0 && waveCycle >= 0;
+      if (waveCycle >= 0) {
+        rig.outerWaveMesh.scale.setScalar(THREE.MathUtils.lerp(0.96, 2.0, waveCycle));
+        rig.outerWaveMat.opacity = Math.pow(Math.sin(waveCycle * Math.PI), 1.4) * wavePeak * rig.reveal;
       } else {
-        const breathe = 0.5 + 0.5 * Math.sin(safeElapsed * 4.0);
-        rig.currentColor.lerp(tmpColorA.setHex(0xf59e0b), lerpFast);
-        rig.ringMesh.visible = true; rig.outerWaveMesh.visible = false; rig.outerWaveMat.opacity = 0;
-        rig.ringMesh.scale.setScalar(1.0 + 0.12 * breathe); rig.ringMat.opacity = 0.5 + 0.22 * breathe;
-        rig.dotMat.opacity = 0.95;
+        rig.outerWaveMat.opacity = 0;
       }
       rig.ringMat.color.copy(rig.currentColor);
       rig.outerWaveMat.color.copy(rig.currentColor);
-      rig.dotMat.color.copy(rig.currentColor);
     }
     for (const [id, rig] of lockRigs.entries()) if (!seenLockIds.has(id)) rig.group.visible = false;
 
@@ -563,14 +553,15 @@ export function createSecurityFxSubsystem(deps: SecurityFxSubsystemDeps): Securi
         rig.baseZ
       );
       if (contact.open && security.armMode !== 'disarmed') {
-        const pulse = 0.5 + 0.5 * Math.sin(safeElapsed * 7.5 + idx * 0.7), ringCycle = (safeElapsed * 1.1 + idx * 0.23) % 1;
-        rig.currentColor.lerp(tmpColorA.setHex(0xf59e0b).lerp(tmpColorB.setHex(0xef4444), 0.35 + 0.65 * pulse), lerpFast);
-        rig.barMat.color.copy(rig.currentColor); rig.barMat.opacity = 0.85 + 0.15 * pulse;
+        // 布防下门窗开启：柔红琥珀慢呼吸 + 极细地面涟漪（#552 去掉 7.5Hz 硬闪与厚重红环）
+        const pulse = 0.5 + 0.5 * Math.sin(safeElapsed * 3.2 + idx * 0.7), ringCycle = (safeElapsed * 0.7 + idx * 0.23) % 1;
+        rig.currentColor.lerp(tmpColorA.setHex(0xe9a25f).lerp(tmpColorB.setHex(0xf08a8a), 0.35 + 0.65 * pulse), lerpFast);
+        rig.barMat.color.copy(rig.currentColor); rig.barMat.opacity = 0.7 + 0.2 * pulse;
         rig.perimeter.visible = true; rig.perimeterMat.color.copy(rig.currentColor);
-        rig.perimeterMat.opacity = 0.78 + 0.18 * pulse;
+        rig.perimeterMat.opacity = 0.5 + 0.16 * pulse;
         rig.warnRingMesh.visible = true;
-        const sc = THREE.MathUtils.lerp(0.9, 2.2, ringCycle);
-        rig.warnRingMesh.scale.set(sc, 1, sc); rig.warnRingMat.opacity = Math.sin(ringCycle * Math.PI) * 0.82;
+        const sc = THREE.MathUtils.lerp(0.92, 1.9, ringCycle);
+        rig.warnRingMesh.scale.set(sc, 1, sc); rig.warnRingMat.opacity = Math.pow(Math.sin(ringCycle * Math.PI), 1.4) * 0.48;
       } else {
         rig.warnRingMesh.visible = false;
         const guardPulse = 0.86 + 0.14 * Math.sin(safeElapsed * 2.6 + idx * 0.65);

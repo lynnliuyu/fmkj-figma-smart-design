@@ -5,7 +5,6 @@ import {
   buildHoloCornerBracketsGeometry,
   createFootprintContourGlowShaderMaterial,
   createHoloHudRingShaderMaterial,
-  deriveOpticalColors,
   OPTICAL_PALETTES,
 } from './poweredFxShaders';
 
@@ -21,6 +20,24 @@ const NO_RAYCAST = () => {};
 function disableRaycast<T extends THREE.Object3D>(obj: T): T {
   obj.raycast = NO_RAYCAST;
   return obj;
+}
+
+const REFINED_CHAMPAGNE = new THREE.Color(0xd8c39a);
+const REFINED_ICE = new THREE.Color(0xa9d6de);
+const REFINED_WHITE = new THREE.Color(0xffffff);
+const scratchHsl = { h: 0, s: 0, l: 0 };
+
+/**
+ * 交互反馈低饱和色对（#552）：暖色系主题色收敛到克制香槟金，其余收敛到冰青，
+ * 只保留约 4 成原色相区分设备类别，告别高饱和刺眼双环。
+ */
+export function deriveRefinedInteractionColors(accentHex: number): { core: THREE.Color; halo: THREE.Color } {
+  const accent = new THREE.Color(accentHex);
+  accent.getHSL(scratchHsl);
+  const warm = scratchHsl.h > 0.02 && scratchHsl.h < 0.2;
+  const halo = accent.clone().lerp(warm ? REFINED_CHAMPAGNE : REFINED_ICE, 0.6);
+  const core = halo.clone().lerp(REFINED_WHITE, 0.62);
+  return { core, halo };
 }
 
 export function easeOutCubic(t: number): number {
@@ -246,7 +263,7 @@ export function buildModelInteractionLayers(
   const footD = Math.max(0.25 * b.w, b.d);
   const aspect = THREE.MathUtils.clamp(footW / footD, 0.25, 4.2);
   const cornerRadius = aspect > 1.8 || aspect < 0.55 ? 0.16 : 0.28;
-  const specOptical = deriveOpticalColors(accentColor);
+  const specOptical = deriveRefinedInteractionColors(accentColor);
   const pad = Math.min(0.04, Math.max(0.003, Math.min(b.w, b.h, b.d) * 0.09));
 
   const baseY = b.minY === 0 ? 0.003 : b.minY - Math.min(0.012, b.h * 0.045);
@@ -336,17 +353,17 @@ export function buildModelInteractionLayers(
   const selectedAnchorMat = createHoloHudRingShaderMaterial({
     coreColor: specOptical.core.getHex(),
     haloColor: specOptical.halo.getHex(),
-    opacity: 0.88,
-    radius1: 0.76,
-    thickness1: 0.011,
-    radius2: 0.48,
-    thickness2: 0.008,
-    tickCount: 0,
-    tickDuty: 0.34,
-    rotSpeed1: -0.35,
-    rotSpeed2: 1.45,
+    opacity: 0.8,
+    radius1: 0.8,
+    thickness1: 0.0045,
+    radius2: 0.6,
+    thickness2: 0.0034,
+    tickCount: 60,
+    tickDuty: 0.24,
+    rotSpeed1: -0.12,
+    rotSpeed2: 0.42,
     sweepArc: 0,
-    sweepFill: 0.08,
+    sweepFill: 0,
     centerDot: 0,
     expandMode: 0,
     intensity: 0.65,
@@ -365,7 +382,7 @@ export function buildModelInteractionLayers(
   );
   const selectedBracket = makeBrackets(2.1, 0.2, specOptical.core, 0.56, 26, selectedGroup);
 
-  // 3. Click 脉冲图层：柔和反馈脉冲波纹 + 角标瞬闪
+  // 3. Click 脉冲图层：极细双波微涟漪 + 角标柔和淡入淡出
   const pulseGroup = new THREE.Group();
   pulseGroup.name = 'fx_click_pulse_layer';
   pulseGroup.visible = false;
@@ -373,16 +390,16 @@ export function buildModelInteractionLayers(
   const pulseWaveMat = createHoloHudRingShaderMaterial({
     coreColor: specOptical.core.getHex(),
     haloColor: specOptical.halo.getHex(),
-    opacity: 0.98,
-    thickness1: 0.0095,
-    thickness2: 0.007,
+    opacity: 0.72,
+    thickness1: 0.0052,
+    thickness2: 0.0038,
     expandMode: 2,
-    intensity: 1.72,
+    intensity: 1.05,
   });
   pulseWaveMat.polygonOffset = true;
   pulseWaveMat.polygonOffsetFactor = -5;
   pulseWaveMat.polygonOffsetUnits = -5;
-  makeFloorPlane(footprintR * 4.2, footprintR * 4.2, pulseWaveMat, 27, baseY, pulseGroup, 'fx_click_pulse_wave');
+  makeFloorPlane(footprintR * 3.4, footprintR * 3.4, pulseWaveMat, 27, baseY, pulseGroup, 'fx_click_pulse_wave');
 
   const pulseFlash = makeBrackets(2.5, 0.26, 0xffffff, 0, 28, pulseGroup);
 
@@ -398,35 +415,35 @@ export function buildModelInteractionLayers(
     },
     triggerClickVisual(overrideColor) {
       pulseGroup.visible = true;
-      const pal = deriveOpticalColors(overrideColor ?? accentColor);
+      const pal = deriveRefinedInteractionColors(overrideColor ?? accentColor);
       pulseWaveMat.uniforms.uCoreColor.value.copy(pal.core);
       pulseWaveMat.uniforms.uHaloColor.value.copy(pal.halo);
       pulseWaveMat.uniforms.uProgress.value = 0;
-      pulseWaveMat.uniforms.uOpacity.value = 0.98;
+      pulseWaveMat.uniforms.uOpacity.value = 0.72;
       pulseFlash.mat.color.copy(pal.core);
-      pulseFlash.mat.opacity = 0.92;
+      pulseFlash.mat.opacity = 0;
       pulseFlash.segs.scale.setScalar(1.0);
     },
     updateHover(elapsedSec) {
-      const breath = 0.5 + 0.5 * Math.sin(elapsedSec * 2.4);
-      hoverBracket.mat.opacity = 0.29 + 0.13 * breath;
+      const breath = 0.5 + 0.5 * Math.sin(elapsedSec * 1.8);
+      hoverBracket.mat.opacity = 0.2 + 0.1 * breath;
       hoverContourMat.uniforms.uTime.value = elapsedSec;
-      hoverContourMat.uniforms.uOpacity.value = 0.38 + 0.1 * breath;
+      hoverContourMat.uniforms.uOpacity.value = 0.32 + 0.08 * breath;
     },
     updateSelected(elapsedSec) {
-      const breath = 0.5 + 0.5 * Math.sin(elapsedSec * 2.2);
+      const breath = 0.5 + 0.5 * Math.sin(elapsedSec * 1.6);
       selectedContourMat.uniforms.uTime.value = elapsedSec;
-      selectedContourMat.uniforms.uOpacity.value = 0.42 + 0.1 * breath;
+      selectedContourMat.uniforms.uOpacity.value = 0.36 + 0.08 * breath;
       selectedAnchorMat.uniforms.uTime.value = elapsedSec;
-      selectedAnchorMat.uniforms.uOpacity.value = 0.3 + 0.1 * breath;
-      selectedAnchorMesh.scale.setScalar(0.96 + 0.06 * breath);
-      selectedBracket.mat.opacity = 0.23 + 0.13 * breath;
+      selectedAnchorMat.uniforms.uOpacity.value = 0.32 + 0.1 * breath;
+      selectedAnchorMesh.scale.setScalar(0.985 + 0.025 * breath);
+      selectedBracket.mat.opacity = 0.18 + 0.1 * breath;
     },
     updatePulse(progress, elapsedSec) {
       pulseWaveMat.uniforms.uProgress.value = progress;
       pulseWaveMat.uniforms.uTime.value = elapsedSec;
-      pulseFlash.mat.opacity = Math.max(0, Math.pow(1 - progress, 1.8) * 0.92);
-      pulseFlash.segs.scale.setScalar(1 + progress * 0.08);
+      pulseFlash.mat.opacity = 0.4 * THREE.MathUtils.smoothstep(progress, 0, 0.14) * Math.pow(1 - progress, 1.6);
+      pulseFlash.segs.scale.setScalar(1 + easeOutCubic(progress) * 0.05);
     },
     hidePulse() {
       pulseGroup.visible = false;
@@ -515,7 +532,7 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   const unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
   unitPlaneGeo.rotateX(-Math.PI / 2);
 
-  // ---- Hover 层：贴合投影轮廓柔和泛光底框 + 轻量 8 角标 ----
+  // ---- Hover 层：贴合投影轮廓的极淡底框 + 发丝级 8 角标（#552 降亮度、低饱和） ----
   const hoverGroup = new THREE.Group();
   hoverGroup.name = 'scene_hover_highlight';
   hoverGroup.visible = false;
@@ -523,7 +540,7 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   const hoverBracketMat = new THREE.LineBasicMaterial({
     color: OPTICAL_PALETTES.cool.core,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.32,
     depthTest: false,
     blending: THREE.AdditiveBlending,
   });
@@ -534,9 +551,9 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   const hoverContourMat = createFootprintContourGlowShaderMaterial({
     coreColor: OPTICAL_PALETTES.cool.core,
     haloColor: OPTICAL_PALETTES.cool.halo,
-    opacity: 0.78,
+    opacity: 0.5,
     mode: 0,
-    intensity: 1.48,
+    intensity: 0.62,
   });
   const hoverContour = disableRaycast(new THREE.Mesh(unitPlaneGeo, hoverContourMat));
   hoverContour.name = 'scene_hover_contour_glow';
@@ -544,7 +561,7 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   hoverGroup.add(hoverContour);
   root.add(hoverGroup);
 
-  // ---- Selected 层：贴合模型投影包围盒的精雕微光底环 + 锚点聚焦呼吸环（零穿模、零 Z-fighting） ----
+  // ---- Selected 层：极淡投影底环 + 极细建筑全息双层刻度微环（外圈 60 格细刻度慢转、内圈细线轻扫） ----
   const selectedGroup = new THREE.Group();
   selectedGroup.name = 'scene_selected_highlight';
   selectedGroup.visible = false;
@@ -552,9 +569,9 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   const selectedContourMat = createFootprintContourGlowShaderMaterial({
     coreColor: OPTICAL_PALETTES.cool.core,
     haloColor: OPTICAL_PALETTES.cool.halo,
-    opacity: 0.94,
+    opacity: 0.62,
     mode: 1,
-    intensity: 1.66,
+    intensity: 0.66,
   });
   const selectedContour = disableRaycast(new THREE.Mesh(unitPlaneGeo, selectedContourMat));
   selectedContour.name = 'scene_selected_base_ring';
@@ -564,20 +581,20 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   const selectedAnchorMat = createHoloHudRingShaderMaterial({
     coreColor: OPTICAL_PALETTES.cool.core,
     haloColor: OPTICAL_PALETTES.cool.halo,
-    opacity: 0.86,
-    radius1: 0.76,
-    thickness1: 0.011,
-    radius2: 0.48,
-    thickness2: 0.008,
-    tickCount: 8,
-    tickDuty: 0.34,
-    rotSpeed1: -0.35,
-    rotSpeed2: 1.45,
-    sweepArc: 1.55,
-    sweepFill: 0.08,
-    centerDot: 0.045,
+    opacity: 0.72,
+    radius1: 0.8,
+    thickness1: 0.0042,
+    radius2: 0.6,
+    thickness2: 0.0032,
+    tickCount: 60,
+    tickDuty: 0.24,
+    rotSpeed1: -0.12,
+    rotSpeed2: 0.42,
+    sweepArc: 0.9,
+    sweepFill: 0,
+    centerDot: 0.016,
     expandMode: 0,
-    intensity: 1.52,
+    intensity: 1.0,
   });
   selectedAnchorMat.polygonOffset = true;
   selectedAnchorMat.polygonOffsetFactor = -4;
@@ -590,7 +607,7 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
   const selectedBracketMat = new THREE.LineBasicMaterial({
     color: OPTICAL_PALETTES.cool.core,
     transparent: true,
-    opacity: 0.56,
+    opacity: 0.3,
     depthTest: false,
     blending: THREE.AdditiveBlending,
   });
@@ -649,7 +666,7 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
     tmpBox.getCenter(tmpCenter);
     tmpBox.getSize(tmpSize);
 
-    const pal = deriveOpticalColors(accentColor);
+    const pal = deriveRefinedInteractionColors(accentColor);
     hoverOutline.position.copy(tmpCenter);
     hoverOutline.scale.set(
       Math.max(0.12, tmpSize.x + Math.max(0.024, tmpSize.x * 0.05)),
@@ -657,7 +674,7 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
       Math.max(0.12, tmpSize.z + Math.max(0.024, tmpSize.z * 0.05))
     );
     hoverBracketMat.color.copy(pal.core);
-    syncFittedContour(hoverContour, hoverContourMat, tmpCenter, tmpSize, tmpBox.min.y, 0.016, 1.36, pal, 1.46);
+    syncFittedContour(hoverContour, hoverContourMat, tmpCenter, tmpSize, tmpBox.min.y, 0.016, 1.28, pal, 0.62);
     hoverGroup.visible = true;
   };
 
@@ -674,10 +691,10 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
     tmpBox.getCenter(tmpCenter);
     tmpBox.getSize(tmpSize);
 
-    const pal = deriveOpticalColors(accentColor);
-    syncFittedContour(selectedContour, selectedContourMat, tmpCenter, tmpSize, tmpBox.min.y, 0.02, 1.44, pal, 1.66);
+    const pal = deriveRefinedInteractionColors(accentColor);
+    syncFittedContour(selectedContour, selectedContourMat, tmpCenter, tmpSize, tmpBox.min.y, 0.02, 1.34, pal, 0.66);
 
-    selectedAnchorBaseScale = Math.max(0.28, Math.min(Math.min(tmpSize.x, tmpSize.z) * 0.92, 1.35));
+    selectedAnchorBaseScale = Math.max(0.4, Math.min(Math.hypot(tmpSize.x, tmpSize.z) * 1.3, 2.2));
     selectedAnchor.position.set(tmpCenter.x, Math.max(0.024, tmpBox.min.y + 0.024), tmpCenter.z);
     selectedAnchor.scale.set(selectedAnchorBaseScale, 1, selectedAnchorBaseScale);
     selectedAnchorMat.uniforms.uCoreColor.value.copy(pal.core);
@@ -704,31 +721,32 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
     tmpBox.getCenter(tmpCenter);
     tmpBox.getSize(tmpSize);
 
-    const pal = deriveOpticalColors(accentColor);
+    const pal = deriveRefinedInteractionColors(accentColor);
     const pulseGrp = new THREE.Group();
     const baseR = Math.max(0.2, Math.min(1.65, Math.hypot(tmpSize.x, tmpSize.z) * 0.52));
+    // 丝滑微涟漪：极细双波、低强度，扩散半径收窄，告别厚重刺眼的冲击波
     const waveMat = createHoloHudRingShaderMaterial({
       coreColor: pal.core.getHex(),
       haloColor: pal.halo.getHex(),
-      opacity: 0.98,
-      thickness1: 0.0095,
-      thickness2: 0.007,
+      opacity: 0.7,
+      thickness1: 0.0052,
+      thickness2: 0.0038,
       expandMode: 2,
-      intensity: 1.72,
+      intensity: 1.05,
     });
     waveMat.polygonOffset = true;
     waveMat.polygonOffsetFactor = -5;
     waveMat.polygonOffsetUnits = -5;
     const waveMesh = disableRaycast(new THREE.Mesh(unitPlaneGeo, waveMat));
     waveMesh.position.set(tmpCenter.x, Math.max(0.03, tmpBox.min.y + 0.026), tmpCenter.z);
-    waveMesh.scale.set(baseR * 4.2, 1, baseR * 4.2);
+    waveMesh.scale.set(baseR * 3.4, 1, baseR * 3.4);
     waveMesh.renderOrder = 27;
     pulseGrp.add(waveMesh);
 
     const flashMat = new THREE.LineBasicMaterial({
       color: pal.core,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0,
       depthTest: false,
       blending: THREE.AdditiveBlending,
     });
@@ -776,22 +794,22 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
 
     if (hoverGroup.visible && hoveredHost) {
       needsRender = true;
-      const breath = 0.5 + 0.5 * Math.sin(safeElapsed * 2.4);
-      hoverBracketMat.opacity = 0.46 + 0.24 * breath;
+      const breath = 0.5 + 0.5 * Math.sin(safeElapsed * 1.8);
+      hoverBracketMat.opacity = 0.24 + 0.12 * breath;
       hoverContourMat.uniforms.uTime.value = safeElapsed;
-      hoverContourMat.uniforms.uOpacity.value = 0.72 + 0.16 * breath;
+      hoverContourMat.uniforms.uOpacity.value = 0.38 + 0.08 * breath;
     }
 
     if (selectedGroup.visible && selectedHost) {
       needsRender = true;
-      const breath = 0.5 + 0.5 * Math.sin(safeElapsed * 2.2);
+      const breath = 0.5 + 0.5 * Math.sin(safeElapsed * 1.6);
       selectedContourMat.uniforms.uTime.value = safeElapsed;
-      selectedContourMat.uniforms.uOpacity.value = 0.88 + 0.1 * breath;
+      selectedContourMat.uniforms.uOpacity.value = 0.44 + 0.08 * breath;
       selectedAnchorMat.uniforms.uTime.value = safeElapsed;
-      selectedAnchorMat.uniforms.uOpacity.value = 0.78 + 0.18 * breath;
-      const anchorScale = selectedAnchorBaseScale * (0.96 + 0.06 * breath);
+      selectedAnchorMat.uniforms.uOpacity.value = 0.62 + 0.14 * breath;
+      const anchorScale = selectedAnchorBaseScale * (0.985 + 0.025 * breath);
       selectedAnchor.scale.set(anchorScale, 1, anchorScale);
-      selectedBracketMat.opacity = 0.44 + 0.22 * breath;
+      selectedBracketMat.opacity = 0.22 + 0.1 * breath;
     }
 
     for (let i = activePulses.length - 1; i >= 0; i--) {
@@ -806,15 +824,16 @@ export function createSceneInteractionFxOverlay(scene: THREE.Scene): SceneIntera
       needsRender = true;
       p.waveMat.uniforms.uProgress.value = t;
       p.waveMat.uniforms.uTime.value = safeElapsed;
-      p.flashMat.opacity = Math.max(0, Math.pow(1 - t, 1.8) * 0.92);
-      const expand = 1 + t * 0.08;
+      // 角标从 0 柔和淡入再淡出，不再第一帧满亮跳闪
+      p.flashMat.opacity = 0.4 * THREE.MathUtils.smoothstep(t, 0, 0.14) * Math.pow(1 - t, 1.6);
+      const expand = 1 + easeOutCubic(t) * 0.05;
       p.flashBrackets.scale.set(
         p.baseBracketScale.x * expand,
         p.baseBracketScale.y * expand,
         p.baseBracketScale.z * expand
       );
       if (p.bounceTarget) {
-        const bounce = 1 + Math.sin(t * Math.PI * 1.85) * Math.exp(-t * 4.4) * 0.026;
+        const bounce = 1 + Math.sin(t * Math.PI * 1.85) * Math.exp(-t * 4.4) * 0.014;
         p.bounceTarget.scale.set(
           p.origScale.x * bounce,
           p.origScale.y * bounce,
