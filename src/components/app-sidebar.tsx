@@ -13,9 +13,11 @@ import {
   PackageSearch,
   PanelLeft,
   Plus,
+  QrCode,
   RefreshCw,
   Settings,
   Wrench,
+  X,
 } from 'lucide-react'
 
 import { Avatar } from '@astryxdesign/core/Avatar'
@@ -29,6 +31,7 @@ import { BetaBadge } from '@/components/beta-badge'
 import { BrandMark } from '@/components/brand/brand-mark'
 import { useDesktopBridge } from '@/components/desktop-chrome'
 import { WorkspaceNavLink } from '@/components/guarded-link'
+import { WechatContactDialog } from '@/components/wechat-contact-dialog'
 import { MembershipDialog } from '@/components/workspace-dialogs'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
 import { APP_NAME } from '@/lib/brand'
@@ -194,6 +197,7 @@ export function AppSidebar({
   showOperatorReports = false,
   forceExpanded = false,
   onNavigate,
+  onClose,
   className,
 }: {
   user: SidebarUser
@@ -205,6 +209,7 @@ export function AppSidebar({
   showOperatorReports?: boolean
   forceExpanded?: boolean
   onNavigate?: () => void
+  onClose?: () => void
   className?: string
 }) {
   const pathname = usePathname()
@@ -234,6 +239,7 @@ export function AppSidebar({
   const collapsed = forceExpanded ? false : sidebarCollapsed
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [membershipOpen, setMembershipOpen] = useState(false)
+  const [wechatOpen, setWechatOpen] = useState(false)
 
   const activeUrl = useMemo(() => {
     if (
@@ -305,7 +311,20 @@ export function AppSidebar({
                 Eevee
               </span>
             </WorkspaceNavLink>
-            {forceExpanded ? null : (
+            {forceExpanded ? (
+              onClose ? (
+                <button
+                  type="button"
+                  data-slot="sidebar-drawer-close"
+                  onClick={onClose}
+                  aria-label="关闭侧栏"
+                  title="关闭侧栏"
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                >
+                  <X className="size-4" />
+                </button>
+              ) : null
+            ) : (
               <button
                 type="button"
                 data-slot="sidebar-collapse-toggle"
@@ -426,6 +445,7 @@ export function AppSidebar({
           placement="above"
           alignment="start"
           menuWidth={256}
+          menuMaxHeight={460}
           renderTrigger={(props) => (
             <button
               {...props}
@@ -477,6 +497,11 @@ export function AppSidebar({
               }
             />
           ))}
+          <DropdownMenuItem
+            label="微信联系 · 客服交流"
+            icon={QrCode}
+            onClick={() => setWechatOpen(true)}
+          />
           {desktopBridge ? (
             <DropdownMenuItem
               label="检查更新"
@@ -508,6 +533,7 @@ export function AppSidebar({
         onOpenChange={setMembershipOpen}
         credits={ai.credits}
       />
+      <WechatContactDialog open={wechatOpen} onOpenChange={setWechatOpen} />
     </aside>
   )
 }

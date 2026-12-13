@@ -548,6 +548,7 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
       '积分与账单100',
       '公司与报价设置',
       '客户使用报告',
+      '微信联系 · 客服交流',
       '检查更新v1.5.3',
       '退出登录',
     ])
@@ -558,5 +559,61 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
       await Promise.resolve()
     })
     expect(checkForUpdates).toHaveBeenCalledTimes(1)
+  })
+
+  it('点击头像菜单「微信联系 · 客服交流」打开居中二维码弹窗展示「智能玩家-L宇」，且不增加底栏按钮（#598）', async () => {
+    await renderShell()
+
+    const footer = container.querySelector('[data-slot="sidebar-footer"]')!
+    expect(footer.querySelectorAll('button')).toHaveLength(1)
+
+    const wechatItem = Array.from(footer.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+      (el) => el.textContent?.includes('微信联系 · 客服交流'),
+    )!
+    expect(wechatItem).toBeTruthy()
+
+    await act(async () => {
+      wechatItem.click()
+      await Promise.resolve()
+    })
+
+    const dialogBody = document.body.querySelector('[data-slot="wechat-contact-dialog-body"]')
+    expect(dialogBody).not.toBeNull()
+    expect(dialogBody?.textContent).toContain('智能玩家-L宇')
+    const qrImg = dialogBody?.querySelector<HTMLImageElement>('img')
+    expect(qrImg?.getAttribute('src')).toBe('/brand/wechat-contact-qr.jpg')
+  })
+
+  it('窄屏侧栏抽屉带关闭按钮并支持 Escape 关闭，顶栏提供紧凑 ⌘K 入口避免挤压 HomeAssistant 页标（#598）', async () => {
+    currentPathname = '/smart-home'
+    await renderShell()
+
+    expect(container.querySelector('[data-slot="cmdk-trigger"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="cmdk-trigger-compact"]')).not.toBeNull()
+
+    const openDrawerBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="打开侧栏"]',
+    )!
+    expect(openDrawerBtn).not.toBeNull()
+    await act(async () => openDrawerBtn.click())
+
+    const drawer = container.querySelector('[data-slot="mobile-sidebar-drawer"]')
+    expect(drawer).not.toBeNull()
+    const closeBtn = drawer?.querySelector<HTMLButtonElement>('[data-slot="sidebar-drawer-close"]')
+    expect(closeBtn).not.toBeNull()
+
+    // Escape 关闭抽屉
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(container.querySelector('[data-slot="mobile-sidebar-drawer"]')).toBeNull()
+
+    // 再次打开并用抽屉右上角关闭按钮关闭
+    await act(async () => openDrawerBtn.click())
+    const closeBtnAgain = container.querySelector<HTMLButtonElement>(
+      '[data-slot="sidebar-drawer-close"]',
+    )!
+    await act(async () => closeBtnAgain.click())
+    expect(container.querySelector('[data-slot="mobile-sidebar-drawer"]')).toBeNull()
   })
 })

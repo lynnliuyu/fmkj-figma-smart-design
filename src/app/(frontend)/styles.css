@@ -750,11 +750,34 @@ html:has([data-warm-blueprint]) ::selection,
   }
 }
 
+.desktop-topbar [data-slot='page-title'] {
+  flex-shrink: 0;
+  max-width: min(200px, 46vw);
+}
+
+[data-astryx-layer-root],
+.astryx-dropdown-menu {
+  z-index: 60;
+}
+
 [data-desktop-platform='darwin'] .desktop-sidebar {
   padding-top: 38px;
 }
-[data-desktop-platform='darwin'] .openui-shell[data-sidebar-collapsed='true'] .desktop-topbar {
-  padding-inline-start: 28px;
+/* macOS 收起态侧栏需完整包住左上角红绿灯安全区（x: 14..66，总宽 80px），避免红绿灯盖住主画布白卡片左上角与后退按钮 */
+[data-desktop-platform='darwin'] .desktop-sidebar[data-collapsed='true'],
+[data-desktop-platform='darwin'] .openui-sidebar[data-collapsed='true'] {
+  width: 80px;
+  min-width: 80px;
+}
+@media (min-width: 768px) {
+  [data-desktop-platform='darwin'] .openui-shell[data-sidebar-collapsed='true'] .desktop-topbar {
+    padding-inline-start: 16px;
+  }
+}
+@media (max-width: 767px) {
+  [data-desktop-platform='darwin'] .desktop-topbar {
+    padding-inline-start: 84px;
+  }
 }
 [data-desktop-platform='darwin'] .desktop-login-header,
 [data-desktop-platform='darwin'] .desktop-print-toolbar,
@@ -782,11 +805,13 @@ html:has([data-warm-blueprint]) ::selection,
   background: var(--openui-shell-well);
 }
 [data-desktop-platform='win32'] .desktop-topbar [data-slot='cmdk-trigger'],
+[data-desktop-platform='win32'] .desktop-topbar [data-slot='cmdk-trigger-compact'],
 [data-desktop-platform='win32'] .desktop-topbar [data-slot='page-title'] {
   height: 28px;
   padding-block: 0;
 }
 [data-desktop-platform='win32'] .desktop-topbar [data-slot='cmdk-trigger'],
+[data-desktop-platform='win32'] .desktop-topbar [data-slot='cmdk-trigger-compact'],
 [data-desktop-platform='win32'] .desktop-topbar [data-slot='page-title'] {
   background: var(--openui-surface);
 }
@@ -816,6 +841,14 @@ html:has([data-warm-blueprint]) ::selection,
   [data-desktop-platform='win32'] .openui-main-card:not([data-immersive='true']) {
     border-top: 1px solid var(--border);
   }
+}
+/* Windows 窄屏抽屉避让顶部 40px 原生 titleBarOverlay（− □ ×），保持顶栏可拖拽且零遮挡 */
+[data-desktop-platform='win32'] [data-slot='mobile-sidebar-drawer'] {
+  top: 40px;
+  height: calc(100dvh - 40px);
+}
+[data-desktop-platform='win32'] [data-slot='mobile-sidebar-drawer'] .desktop-sidebar {
+  border-top: 1px solid var(--border);
 }
 [data-desktop-platform='win32'] .desktop-login-header,
 [data-desktop-platform='win32'] .desktop-print-toolbar,

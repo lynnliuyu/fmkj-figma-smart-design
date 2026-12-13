@@ -30,6 +30,8 @@ describe('LandingFooter ICP 合规门禁', () => {
       expect(html).toContain('href="https://beian.miit.gov.cn/"')
       expect(html).toContain('HarmonyOS Sans')
       expect(html).toContain('href="/NOTICE"')
+      expect(html).toContain('/brand/wechat-contact-qr.jpg')
+      expect(html).toContain('微信扫码咨询 · 智能玩家-L宇')
     }
   })
 })
