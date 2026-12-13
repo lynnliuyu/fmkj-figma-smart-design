@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { getAssetDefinition } from '../src/assets/registry';
-import { createWhiteModelMaterials } from '../src/core/materials';
+import { createWhiteModelMaterials, getDoorFinishes } from '../src/core/materials';
 import { compileFloorPlan } from '../src/core/sceneCompiler';
 import type { FloorPlanSpec, StudioTheme } from '../src/core/types';
 import { buildArchitecture } from '../src/core/wallBuilder';
@@ -159,9 +159,17 @@ describe('Issue #419: solid door materials, frames, entry-only smart lock & inte
       const wallMat = materials.get('wall') as THREE.MeshPhysicalMaterial;
       const doorEntryMat = materials.get('doorEntry') as THREE.MeshPhysicalMaterial;
       const doorInteriorMat = materials.get('doorInterior') as THREE.MeshStandardMaterial;
+      const grain = doorInteriorMat.map;
+      expect(grain).toBeInstanceOf(THREE.DataTexture);
+      expect(doorInteriorMat.roughnessMap).toBe(grain);
+      expect(doorInteriorMat.bumpMap).toBe(grain);
+      expect(doorEntryMat.clearcoat).toBeGreaterThan(0);
 
       for (const theme of ALL_THEMES) {
         materials.setTheme(theme);
+        expect(doorInteriorMat.map).toBe(grain);
+        expect(doorInteriorMat.color.r).toBeGreaterThan(doorInteriorMat.color.b);
+        expect(doorInteriorMat.color.g).toBeGreaterThan(0.55);
 
         // 入户大门与室内木门颜色互不相同，且均与墙体颜色明确分离
         expect(doorEntryMat.color.getHex()).not.toBe(doorInteriorMat.color.getHex());
@@ -307,17 +315,21 @@ describe('Issue #419: solid door materials, frames, entry-only smart lock & inte
       expect(interiorHasDoorMat).toBe(true);
       expect(hasBulkyLockBlock).toBe(false);
 
-      // 4. 检查推拉门使用 doorInterior 门扇 + 门套，且不带智能锁
       const slidingRoots = findOpeningRoot(arch.group, 'D_TEST_SLIDING');
       const slidingFull = slidingRoots[0];
-      let slidingHasDoorMat = false;
+      const { smokedGlass, bronze } = getDoorFinishes(materials);
+      expect(smokedGlass).not.toBe(materials.get('glass'));
+      expect(smokedGlass.transparent).toBe(true);
+      expect(smokedGlass.opacity).toBeGreaterThan(0);
+      expect(smokedGlass.opacity).toBeLessThan(0.5);
+      const slidingMaterials = new Set<THREE.Material>();
       slidingFull.traverse((obj) => {
-        if (obj instanceof THREE.Mesh && obj.material === doorInteriorMat) {
-          slidingHasDoorMat = true;
-        }
+        if (obj instanceof THREE.Mesh) slidingMaterials.add(obj.material);
         expect(obj.userData.deviceKind).not.toBe('lock');
       });
-      expect(slidingHasDoorMat).toBe(true);
+      expect(slidingMaterials.has(smokedGlass)).toBe(true);
+      expect(slidingMaterials.has(bronze)).toBe(true);
+      expect(slidingMaterials.has(doorInteriorMat)).toBe(false);
       expect(slidingFull.getObjectByName('smart_lock_body')).toBeUndefined();
     } finally {
       materials.dispose();
@@ -527,25 +539,30 @@ describe('Issue #419: solid door materials, frames, entry-only smart lock & inte
       const arch = buildArchitecture(compiled.spec, compiled.standards, compiled.boundsMm, materials);
       arch.group.updateMatrixWorld(true);
 
-      // 禁止对推拉门子部件做跨部件合并：直接从 fullGroup 里找 opening_D_SLIDE 下所有 Mesh 验证互不重叠
       const slideRoot = findOpeningRoot(arch.group, 'D_SLIDE')[0];
       expect(slideRoot).toBeDefined();
 
-      // 检查门扇(doorInterior)与门套(windowFrame)之间无交叉相交区：从门扇沿左右与顶底方向检查无重合体
-      const doorBoxes: THREE.Box3[] = [];
+      const { smokedGlass, bronze, champagne } = getDoorFinishes(materials);
       const frameMeshes: THREE.Mesh[] = [];
       const doorMeshes: THREE.Mesh[] = [];
       slideRoot.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
-        if (obj.material === materials.get('doorInterior')) {
+        if (obj.material === smokedGlass) {
           doorMeshes.push(obj);
-          doorBoxes.push(new THREE.Box3().setFromObject(obj));
-        } else if (obj.material === materials.get('windowFrame')) {
+        } else if (obj.material === materials.get('windowFrame') || obj.material === bronze || obj.material === champagne) {
           frameMeshes.push(obj);
         }
       });
-      expect(doorBoxes.length).toBeGreaterThan(0);
-      expect(frameMeshes.length).toBeGreaterThan(0);
+      expect(doorMeshes.length).toBeGreaterThan(0);
+      expect(frameMeshes.length).toBeGreaterThanOrEqual(3);
+      const tracks = new Set<number>();
+      for (const pane of doorMeshes) {
+        const position = pane.geometry.getAttribute('position');
+        for (let index = 0; index < position.count; index++) {
+          tracks.add(Math.round(1000 * position.getZ(index)));
+        }
+      }
+      expect([...tracks].sort((first, second) => first - second)).toEqual([-20, -12, 12, 20]);
 
       // 射线截面核验 doorMeshes vs frameMeshes（包含左右门套、顶轨、竖挺）零实心重合
       const hits = findRaycastIntersections(doorMeshes, frameMeshes);
