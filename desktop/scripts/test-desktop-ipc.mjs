@@ -80,26 +80,37 @@ test('受信任来源可以调用，动作被转发并透传 event 绑定发送�
   })
 })
 
-test('desktop:navigate 只放行安全站内相对路径，拒绝外链与协议注入', async () => {
+test('desktop:navigate 只放行桌面业务路由白名单与允许查询参数，拒绝敏感路由/外链/协议注入', async () => {
   const { handlers, calls } = harness()
   const event = { trusted: true }
 
   assert.deepEqual(await handlers.get('desktop:navigate')(event, '/smart-home'), { action: 'navigate' })
   assert.deepEqual(calls.at(-1), { name: 'navigate', args: ['/smart-home', event] })
 
-  assert.deepEqual(await handlers.get('desktop:navigate')(event, 'https://evil.com/x'), {
-    ok: false,
-    error: 'INVALID_ROUTE',
-  })
-  assert.deepEqual(await handlers.get('desktop:navigate')(event, '//evil.com/x'), {
-    ok: false,
-    error: 'INVALID_ROUTE',
-  })
-  assert.deepEqual(await handlers.get('desktop:navigate')(event, 'javascript:alert(1)'), {
-    ok: false,
-    error: 'INVALID_ROUTE',
-  })
-  assert.equal(calls.length, 1)
+  // 过滤非白名单查询参数并剥离 fragment
+  assert.deepEqual(
+    await handlers.get('desktop:navigate')(event, '/projects/42?tab=quote&token=leak#secret'),
+    { action: 'navigate' },
+  )
+  assert.deepEqual(calls.at(-1), { name: 'navigate', args: ['/projects/42?tab=quote', event] })
+
+  for (const blocked of [
+    'https://evil.com/x',
+    '//evil.com/x',
+    'javascript:alert(1)',
+    '/admin/collections',
+    '/api/projects',
+    '/auth/logout',
+    '/print/export-file?id=1',
+    '/unknown-route',
+  ]) {
+    assert.deepEqual(
+      await handlers.get('desktop:navigate')(event, blocked),
+      { ok: false, error: 'INVALID_ROUTE' },
+      `未拦截非法路由 ${blocked}`,
+    )
+  }
+  assert.equal(calls.length, 2)
 })
 
 test('不受信任来源一律 FORBIDDEN，动作不会执行', async () => {

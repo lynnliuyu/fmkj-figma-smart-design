@@ -44,10 +44,111 @@ function isSafeExternalUrl(url) {
   }
 }
 
+// 桌面端允许导航与深链指向的业务路由白名单及按路由限定的查询参数白名单（#528 r2 安全收敛）。
+// 明确排除 /api、/auth、/admin、/mp、/print/export-file、/login、/join、/downloads 等敏感或非工作台路径。
+const DESKTOP_ROUTE_RULES = Object.freeze([
+  {
+    pattern: /^\/projects(?:\/[^/?#]+)*\/?$/,
+    queryParams: new Set(['tab', 'sheet', 'quoteId', 'context', 'status', 'q', 'view']),
+  },
+  {
+    pattern: /^\/quotes\/[^/?#]+\/?$/,
+    queryParams: new Set(['tab']),
+  },
+  {
+    pattern: /^\/products(?:\/[^/?#]+)*\/?$/,
+    queryParams: new Set(['q', 'category', 'brand', 'ecosystem', 'page']),
+  },
+  {
+    pattern: /^\/capabilities(?:\/[^/?#]+)*\/?$/,
+    queryParams: new Set(['tab', 'q']),
+  },
+  {
+    pattern: /^\/templates(?:\/[^/?#]+)*\/?$/,
+    queryParams: new Set(['q', 'category']),
+  },
+  {
+    pattern: /^\/membership(?:\/redeem)?\/?$/,
+    queryParams: new Set(),
+  },
+  {
+    pattern: /^\/settings(?:\/(?:company|mcp\/keys|reports))?\/?$/,
+    queryParams: new Set(['tab']),
+  },
+  {
+    pattern: /^\/ai(?:\/(?:chat|conversations(?:\/[^/?#]+)?))?\/?$/,
+    queryParams: new Set(['conversation', 'projectId']),
+  },
+  {
+    pattern: /^\/smart-home\/?$/,
+    queryParams: new Set(),
+  },
+  {
+    pattern: /^\/express(?:\/[^/?#]+)?\/?$/,
+    queryParams: new Set(),
+  },
+  {
+    pattern: /^\/print\/(?:quotes|contracts|projects)\/[^/?#]+(?:\/[^/?#]+)*\/?$/,
+    queryParams: new Set(['template', 'theme', 'layout', 'mode', 'scope', 'sheet', 'quoteId']),
+  },
+])
+
+const SHARE_ROUTE_PATTERN = /^\/share\/[A-Za-z0-9_-]{6,128}\/?$/
+
+function matchDesktopRouteRule(pathname) {
+  if (typeof pathname !== 'string' || !pathname.startsWith('/')) return null
+  for (const rule of DESKTOP_ROUTE_RULES) {
+    if (rule.pattern.test(pathname)) return rule
+  }
+  return null
+}
+
+/** 校验路径是否命中桌面端业务路由白名单。 */
+function isAllowedDesktopRoute(pathname) {
+  return Boolean(matchDesktopRouteRule(pathname))
+}
+
+function filterAllowedQueryParams(searchParams, allowedParams) {
+  if (!allowedParams || allowedParams.size === 0) return ''
+  const filtered = new URLSearchParams()
+  for (const [key, value] of searchParams.entries()) {
+    if (allowedParams.has(key) && value.length <= 200) {
+      filtered.append(key, value)
+    }
+  }
+  const serialized = filtered.toString()
+  return serialized ? `?${serialized}` : ''
+}
+
 /**
- * 深度链接 → 服务器页面地址，结果一定落在当前服务器上（协议名忽略大小写）。
+ * 校验并规范化桌面导航站内路由：
+ * - 必须是单斜杠相对路径且不含控制字符/反斜杠；
+ * - 必须命中桌面端业务路由白名单（拒绝 /admin、/api、/auth、/print/export-file 等）；
+ * - 仅保留该路由白名单内的查询参数，并一律剥离 #fragment。
+ */
+function sanitizeDesktopRoute(input) {
+  if (typeof input !== 'string') return null
+  const trimmed = input.trim()
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//')) return null
+  if (/[\r\n\0\\]/.test(trimmed)) return null
+  let parsed
+  try {
+    parsed = new URL(trimmed, 'https://fmkj.local')
+  } catch {
+    return null
+  }
+  if (parsed.origin !== 'https://fmkj.local') return null
+  const rule = matchDesktopRouteRule(parsed.pathname)
+  if (!rule) return null
+  const query = filterAllowedQueryParams(parsed.searchParams, rule.queryParams)
+  return `${parsed.pathname}${query}`
+}
+
+/**
+ * 深度链接 → 服务器页面地址（协议名忽略大小写）：
+ * 仅放行命中桌面业务路由白名单与允许查询参数的同源页面，剥离 #fragment 与非白名单参数。
  *   fanmeng://open/projects/1  → https://服务器/projects/1
- *   FANMENG://projects/1       → https://服务器/projects/1
+ *   FANMENG://projects/1?tab=quote → https://服务器/projects/1?tab=quote
  */
 function deepLinkToUrl(raw, protocol, serverOrigin) {
   if (typeof raw !== 'string' || !protocol) return null
@@ -60,13 +161,18 @@ function deepLinkToUrl(raw, protocol, serverOrigin) {
   if (link.protocol.toLowerCase() !== `${String(protocol).toLowerCase()}:`) return null
   const host = link.hostname.toLowerCase() === 'open' ? '' : link.hostname
   const segments = `${host}/${link.pathname}`.split('/').filter(Boolean)
+  const rawRoute = `/${segments.join('/')}${link.search}`
+  const safeRoute = sanitizeDesktopRoute(rawRoute)
+  if (!safeRoute) return null
   let target
   try {
-    target = new URL(`/${segments.join('/')}${link.search}${link.hash}`, serverOrigin)
+    target = new URL(safeRoute, serverOrigin)
   } catch {
     return null
   }
-  return isSameOrigin(target.href, serverOrigin) ? target.href : null
+  return isSameOrigin(target.href, serverOrigin) && sanitizeDesktopRoute(`${target.pathname}${target.search}`) === safeRoute
+    ? target.href
+    : null
 }
 
 /** 从进程参数列表中查找深度链接（忽略协议名大小写，如 FANMENG:// 或 fanmeng://）。 */
@@ -77,34 +183,50 @@ function findDeepLinkArg(argv, protocol) {
 }
 
 /**
- * 服务器页面地址 → 客户端深度链接（fanmeng://open/...）。
- * 非同源或无效地址回退到 fanmeng://open/projects。
+ * 服务器页面地址 → 客户端深度链接（fanmeng://open/...）：
+ * 仅保留桌面路由白名单与该路由允许的查询参数，剥离所有无关查询参数与 #fragment；
+ * 非同源或非白名单路由回退到 fanmeng://open/projects。
  */
 function urlToDeepLink(rawUrl, protocol, serverOrigin) {
   const scheme = String(protocol || 'fanmeng').toLowerCase()
   if (!isSameOrigin(rawUrl, serverOrigin)) return `${scheme}://open/projects`
   try {
     const parsed = new URL(rawUrl)
-    const cleanPath = parsed.pathname.replace(/^\/+/, '')
-    return `${scheme}://open/${cleanPath}${parsed.search}${parsed.hash}`
+    const safeRoute = sanitizeDesktopRoute(`${parsed.pathname}${parsed.search}`)
+    if (!safeRoute) return `${scheme}://open/projects`
+    return `${scheme}://open/${safeRoute.replace(/^\/+/, '')}`
   } catch {
     return `${scheme}://open/projects`
   }
 }
 
-/** 校验并规范化站内相对路由（只允许以单个 / 开头、不含换行符的站内路径）。 */
-function normalizeRelativeRoute(input) {
-  if (typeof input !== 'string') return null
-  const trimmed = input.trim()
-  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//')) return null
-  if (/[\r\n\0\\]/.test(trimmed)) return null
+/**
+ * 校验并净化「复制分享链接」输出的同源链接：
+ * - 允许 /share/:token（剥离查询参数与 fragment）；
+ * - 允许桌面业务路由白名单（仅保留允许查询参数，剥离 fragment）；
+ * - 其余敏感/非白名单路径（如 /login、/admin、/auth）安全回退到 /projects。
+ */
+function sanitizeCopyableLink(rawUrl, serverOrigin) {
+  const fallback = new URL('/projects', serverOrigin).href
+  if (!isSameOrigin(rawUrl, serverOrigin)) return fallback
   try {
-    const parsed = new URL(trimmed, 'https://fmkj.local')
-    if (parsed.origin !== 'https://fmkj.local') return null
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`
+    const parsed = new URL(rawUrl)
+    if (SHARE_ROUTE_PATTERN.test(parsed.pathname)) {
+      const shareTarget = new URL(parsed.pathname, serverOrigin)
+      return isSameOrigin(shareTarget.href, serverOrigin) ? shareTarget.href : fallback
+    }
+    const safeRoute = sanitizeDesktopRoute(`${parsed.pathname}${parsed.search}`)
+    if (!safeRoute) return fallback
+    const target = new URL(safeRoute, serverOrigin)
+    return isSameOrigin(target.href, serverOrigin) ? target.href : fallback
   } catch {
-    return null
+    return fallback
   }
+}
+
+/** 校验并规范化站内相对路由（统一走桌面业务路由与查询参数白名单）。 */
+function normalizeRelativeRoute(input) {
+  return sanitizeDesktopRoute(input)
 }
 
 /** 判断页面路径是否允许写入「下次启动恢复页」：排除登录/注册/后台/打印/下载/提示页/业主分享页。 */
@@ -154,6 +276,9 @@ module.exports = {
   normalizeServerUrl,
   isSameOrigin,
   isSafeExternalUrl,
+  isAllowedDesktopRoute,
+  sanitizeDesktopRoute,
+  sanitizeCopyableLink,
   deepLinkToUrl,
   findDeepLinkArg,
   urlToDeepLink,

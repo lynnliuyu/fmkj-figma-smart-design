@@ -65,21 +65,44 @@ check('isSafeExternalUrl', () => {
   assert.ok(!urls.isSafeExternalUrl('javascript:alert(1)'))
 })
 
-check('deepLinkToUrl / findDeepLinkArg / urlToDeepLink / shouldRememberVisitPath', () => {
+check('deepLinkToUrl / findDeepLinkArg / urlToDeepLink / sanitizeCopyableLink / shouldRememberVisitPath', () => {
   const server = 'https://fmkj.top'
   assert.equal(urls.deepLinkToUrl('fanmeng://open/projects/42', 'fanmeng', server), 'https://fmkj.top/projects/42')
   assert.equal(urls.deepLinkToUrl('FANMENG://open/projects/42', 'fanmeng', server), 'https://fmkj.top/projects/42')
-  assert.equal(urls.deepLinkToUrl('FanMeng://projects/42?tab=quote', 'fanmeng', server), 'https://fmkj.top/projects/42?tab=quote')
-  assert.equal(urls.deepLinkToUrl('fanmeng://open//evil.com/x', 'fanmeng', server), 'https://fmkj.top/evil.com/x')
-  assert.ok(urls.deepLinkToUrl('fanmeng://open/../../etc', 'fanmeng', server).startsWith('https://fmkj.top/'))
+  assert.equal(
+    urls.deepLinkToUrl('FanMeng://projects/42?tab=quote&secret=drop#frag', 'fanmeng', server),
+    'https://fmkj.top/projects/42?tab=quote',
+  )
+  // 非桌面路由白名单一律拒绝
+  assert.equal(urls.deepLinkToUrl('fanmeng://open//evil.com/x', 'fanmeng', server), null)
+  assert.equal(urls.deepLinkToUrl('fanmeng://open/../../etc', 'fanmeng', server), null)
+  assert.equal(urls.deepLinkToUrl('fanmeng://open/admin/users', 'fanmeng', server), null)
+  assert.equal(urls.deepLinkToUrl('fanmeng://open/api/projects', 'fanmeng', server), null)
   assert.equal(urls.deepLinkToUrl('https://evil.com/projects', 'fanmeng', server), null)
   assert.equal(urls.deepLinkToUrl('not a url', 'fanmeng', server), null)
 
   assert.equal(urls.findDeepLinkArg(['--foo', 'FANMENG://open/projects/1'], 'fanmeng'), 'FANMENG://open/projects/1')
   assert.equal(urls.findDeepLinkArg(['--foo', 'https://fmkj.top'], 'fanmeng'), null)
 
-  assert.equal(urls.urlToDeepLink('https://fmkj.top/projects/42?tab=quote', 'fanmeng', server), 'fanmeng://open/projects/42?tab=quote')
+  // 复制深链：仅保留白名单路由与白名单参数，剥离 fragment 与敏感参数，非白名单回退 /projects
+  assert.equal(
+    urls.urlToDeepLink('https://fmkj.top/projects/42?tab=quote&token=leak#sec', 'fanmeng', server),
+    'fanmeng://open/projects/42?tab=quote',
+  )
+  assert.equal(urls.urlToDeepLink('https://fmkj.top/admin/users?a=1', 'fanmeng', server), 'fanmeng://open/projects')
   assert.equal(urls.urlToDeepLink('https://evil.com/projects', 'fanmeng', server), 'fanmeng://open/projects')
+
+  // 复制分享链接：允许 /share/:token（去参数去 fragment）与白名单业务路由，拒绝敏感路径
+  assert.equal(
+    urls.sanitizeCopyableLink('https://fmkj.top/share/tok_abc12345?pw=1#x', server),
+    'https://fmkj.top/share/tok_abc12345',
+  )
+  assert.equal(
+    urls.sanitizeCopyableLink('https://fmkj.top/projects/42?tab=quote&secret=1#h', server),
+    'https://fmkj.top/projects/42?tab=quote',
+  )
+  assert.equal(urls.sanitizeCopyableLink('https://fmkj.top/admin/secret', server), 'https://fmkj.top/projects')
+  assert.equal(urls.sanitizeCopyableLink('https://evil.com/share/tok_abc12345', server), 'https://fmkj.top/projects')
 
   assert.equal(urls.shouldRememberVisitPath('/projects/42'), true)
   assert.equal(urls.shouldRememberVisitPath('/download'), false)

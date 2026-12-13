@@ -2,7 +2,6 @@
 
 // 繁梦空间桌面客户端主进程：用原生窗口加载繁梦空间服务器上的工作台。
 
-const fs = require('node:fs')
 const path = require('node:path')
 const { fileURLToPath, pathToFileURL } = require('node:url')
 const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, net, safeStorage, screen, session, shell } = require('electron')
@@ -32,7 +31,12 @@ const {
 } = require('./window-chrome')
 const { isCanvasZoomRoute, matchShortcut } = require('./shortcuts')
 const { registerDesktopIpc } = require('./desktop-ipc')
-const { ensurePdfFileName, writeBatchToDirectory } = require('./export-files')
+const {
+  ensurePdfFileName,
+  isSameTrustedPrintDocument,
+  writeBatchToDirectory,
+  writeFileSafely,
+} = require('./export-files')
 const { attachContextMenu } = require('./context-menu')
 const { setupDownloads } = require('./downloads')
 const { createUpdater } = require('./updater')
@@ -41,8 +45,9 @@ const {
   deepLinkToUrl,
   findDeepLinkArg,
   isSameOrigin,
-  normalizeRelativeRoute,
   normalizeServerUrl,
+  sanitizeCopyableLink,
+  sanitizeDesktopRoute,
   shouldRememberVisitPath,
   urlToDeepLink,
 } = require('./lib/urls')
@@ -553,7 +558,7 @@ function registerIpc() {
       showAbout: (event) => menuContext.showAbout(windowFromEvent(event)),
       openInBrowser: (event) => openExternal(pageUrlFor(windowFromEvent(event))),
       copyLink: (event) => {
-        const url = pageUrlFor(windowFromEvent(event))
+        const url = sanitizeCopyableLink(pageUrlFor(windowFromEvent(event)), config.getServerUrl())
         clipboard.writeText(url)
         return { ok: true, url }
       },
@@ -607,6 +612,17 @@ async function handlePrintToPdf(options, event) {
   if (!sender || sender.isDestroyed() || !win || win.isDestroyed()) {
     return { ok: false, error: '当前窗口不可用' }
   }
+  const initialUrl = topFrameUrl(event)
+  if (!initialUrl || !isSameOrigin(initialUrl, config.getServerUrl())) {
+    return { ok: false, error: '当前页面不支持导出 PDF' }
+  }
+  const senderFrame = event && event.senderFrame
+  const expectedDoc = {
+    url: initialUrl,
+    routingId: senderFrame && typeof senderFrame.routingId === 'number' ? senderFrame.routingId : null,
+    processId: senderFrame && typeof senderFrame.processId === 'number' ? senderFrame.processId : null,
+  }
+
   const fileName = ensurePdfFileName(options && options.fileName, '繁梦空间文档')
   const { canceled, filePath } = await dialog.showSaveDialog(win, {
     title: '保存矢量 PDF',
@@ -614,6 +630,12 @@ async function handlePrintToPdf(options, event) {
     filters: [{ name: 'PDF 文档', extensions: ['pdf'] }],
   })
   if (canceled || !filePath) return { ok: false, canceled: true }
+
+  const trustCtx = { serverOrigin: config.getServerUrl(), isSameOrigin }
+  // 保存对话框返回后、调用 printToPDF 前二次校验仍为发起调用的原受信任同源文档（防 TOCTOU）。
+  if (win.isDestroyed() || !isSameTrustedPrintDocument(sender, expectedDoc, trustCtx)) {
+    return { ok: false, error: '页面已切换，请重新导出 PDF' }
+  }
 
   const pageSize =
     options && typeof options.pageSize === 'string' && ALLOWED_PDF_PAGE_SIZES.has(options.pageSize)
@@ -626,17 +648,24 @@ async function handlePrintToPdf(options, event) {
       landscape: Boolean(options && options.landscape),
       pageSize,
     })
-    fs.writeFileSync(filePath, buffer)
+    // 渲染完成后写入前再次核对窗口文档未切换，并以无符号链接原子提交写盘。
+    if (!isSameTrustedPrintDocument(sender, expectedDoc, trustCtx)) {
+      return { ok: false, error: '页面已切换，已取消写入 PDF' }
+    }
+    const committedPath = writeFileSafely(filePath, buffer)
     if (Notification.isSupported()) {
       const notice = new Notification({
         title: 'PDF 已保存',
-        body: `${path.basename(filePath)}（点击打开所在文件夹）`,
+        body: `${path.basename(committedPath)}（点击打开所在文件夹）`,
       })
-      notice.on('click', () => shell.showItemInFolder(filePath))
+      notice.on('click', () => shell.showItemInFolder(committedPath))
       notice.show()
     }
-    return { ok: true, filePath, size: buffer.length }
-  } catch {
+    return { ok: true, filePath: committedPath, size: buffer.length }
+  } catch (error) {
+    if (error && error.message === 'SYMLINK_NOT_ALLOWED') {
+      return { ok: false, error: '目标路径包含符号链接，已拒绝写入' }
+    }
     return { ok: false, error: '生成矢量 PDF 失败' }
   }
 }
@@ -699,23 +728,35 @@ const menuContext = {
   openSettings: (win = null) => openSettingsWindow(win),
   checkForUpdates: (win = null) => updater.check({ manual: true, window: win }),
   navigate: (pathname, callerWindow = null) => {
-    const route = normalizeRelativeRoute(pathname)
+    const serverOrigin = config.getServerUrl()
+    const route = sanitizeDesktopRoute(pathname)
     if (!route) return { ok: false, error: 'INVALID_ROUTE' }
-    const url = new URL(route, config.getServerUrl()).href
+    let resolved
+    try {
+      resolved = new URL(route, serverOrigin)
+    } catch {
+      return { ok: false, error: 'INVALID_ROUTE' }
+    }
+    // 解析最终地址后二次校验同源与允许路由白名单，杜绝相对路径/编码绕过。
+    const verifiedRoute = sanitizeDesktopRoute(`${resolved.pathname}${resolved.search}`)
+    if (!isSameOrigin(resolved.href, serverOrigin) || !verifiedRoute || verifiedRoute !== route) {
+      return { ok: false, error: 'INVALID_ROUTE' }
+    }
+    const url = resolved.href
     const win = (callerWindow && !callerWindow.isDestroyed() ? callerWindow : null) || focusedAppWindow()
     if (win) {
       const current = win.webContents.getURL()
       // 处于同源工作台 SPA 时优先走 desktop:navigate 事件，尊重前端未保存离开守卫；
       // 离线页或原生 PDF/图片子窗则直接整页加载目标路由。
-      if (isSameOrigin(current, config.getServerUrl()) && !shouldUseNativeTitleBarForChildUrl(current)) {
-        win.webContents.send('desktop:navigate', route)
-        return { ok: true, mode: 'spa', pathname: route }
+      if (isSameOrigin(current, serverOrigin) && !shouldUseNativeTitleBarForChildUrl(current)) {
+        win.webContents.send('desktop:navigate', verifiedRoute)
+        return { ok: true, mode: 'spa', pathname: verifiedRoute }
       }
       win.loadURL(url).catch(() => {})
-      return { ok: true, mode: 'load', pathname: route }
+      return { ok: true, mode: 'load', pathname: verifiedRoute }
     }
     mainWindow = createAppWindow(url)
-    return { ok: true, mode: 'new-window', pathname: route }
+    return { ok: true, mode: 'new-window', pathname: verifiedRoute }
   },
   goBack: (win = null) => {
     const target = win || focusedAppWindow()
@@ -746,7 +787,8 @@ const menuContext = {
   openInBrowser: (win = null) => openExternal(pageUrlFor(win || focusedAppWindow())),
   copyDeepLink: (win = null) =>
     clipboard.writeText(urlToDeepLink(pageUrlFor(win || focusedAppWindow()), PROTOCOL, config.getServerUrl())),
-  copyLink: (win = null) => clipboard.writeText(pageUrlFor(win || focusedAppWindow())),
+  copyLink: (win = null) =>
+    clipboard.writeText(sanitizeCopyableLink(pageUrlFor(win || focusedAppWindow()), config.getServerUrl())),
   openWebsite: () => openExternal(config.getServerUrl()),
   openDownloadPage: () => openExternal(new URL('/download', config.getServerUrl()).href),
   clearCache: async () => {

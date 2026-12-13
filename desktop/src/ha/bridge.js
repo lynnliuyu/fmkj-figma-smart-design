@@ -92,14 +92,20 @@ function createHaBridge({ ipcMain, fromTrusted, fromLocal, tokenStore, clientFac
     guard(fromLocal, async (_event, input) => {
       const value = input && typeof input === 'object' ? input : {}
       const existing = loadConfig()
+      const existingOrigin = existing ? normalizeHaBaseUrl(existing.baseUrl) : null
       const typedUrl = typeof value.baseUrl === 'string' ? value.baseUrl.trim() : ''
-      const baseUrl = typedUrl ? normalizeHaBaseUrl(typedUrl) : existing ? existing.baseUrl : null
+      const baseUrl = typedUrl ? normalizeHaBaseUrl(typedUrl) : existingOrigin
       if (!baseUrl) {
         return { ok: false, connected: false, error: '请输入有效的地址，例如 http://homeassistant.local:8123' }
       }
 
       const typedToken = typeof value.token === 'string' ? value.token.trim() : ''
-      const token = typedToken || (existing ? existing.token : '')
+      const sameSavedOrigin = Boolean(existingOrigin && baseUrl === existingOrigin)
+      // 安全红线：仅严格同源才允许留空复用已保存令牌，切换地址必须重新输入令牌，防止把旧令牌发往新主机。
+      if (!typedToken && existing && !sameSavedOrigin) {
+        return { ok: false, baseUrl, connected: false, error: '更换 Home Assistant 地址后请重新填写长期访问令牌' }
+      }
+      const token = typedToken || (sameSavedOrigin ? existing.token : '')
       if (!token) return { ok: false, baseUrl, connected: false, error: '请填写 Home Assistant 长期访问令牌' }
 
       // 只探测连通性，绝不写入 tokenStore，也不清空已保存配置的 lastEntities。
@@ -125,8 +131,14 @@ function createHaBridge({ ipcMain, fromTrusted, fromLocal, tokenStore, clientFac
       if (!baseUrl) return { ok: false, error: '请输入有效的地址，例如 http://homeassistant.local:8123' }
 
       const existing = loadConfig()
+      const existingOrigin = existing ? normalizeHaBaseUrl(existing.baseUrl) : null
       const typedToken = typeof value.token === 'string' ? value.token.trim() : ''
-      const token = typedToken || (existing ? existing.token : '')
+      const sameSavedOrigin = Boolean(existingOrigin && baseUrl === existingOrigin)
+      // 与 ha:test 保持一致：仅严格同源时允许留空沿用旧令牌，更换地址必须提供新令牌。
+      if (!typedToken && existing && !sameSavedOrigin) {
+        return { ok: false, error: '更换 Home Assistant 地址后请重新填写长期访问令牌' }
+      }
+      const token = typedToken || (sameSavedOrigin ? existing.token : '')
       if (!token) return { ok: false, error: '请填写 Home Assistant 长期访问令牌' }
 
       // basic_text 后端虽然 isEncryptionAvailable() 为 true，但用的是硬编码密钥，

@@ -30,6 +30,7 @@ function harness(options = {}) {
   }
 
   const calls = []
+  const apiCalls = []
   const discoverCalls = []
   const statesResult = options.statesResult || {
     ok: true,
@@ -46,7 +47,10 @@ function harness(options = {}) {
   const apiResult = options.apiResult || { ok: true, data: { version: '2024.10.2' } }
 
   const clientFactory = (config) => ({
-    getApi: async () => apiResult,
+    getApi: async () => {
+      apiCalls.push(config)
+      return apiResult
+    },
     getStates: async () => statesResult,
     callService: async (input) => {
       calls.push({ config, input })
@@ -72,7 +76,7 @@ function harness(options = {}) {
     return handler(event, ...args)
   }
 
-  return { calls, discoverCalls, handlers, invoke, tokenStore }
+  return { apiCalls, calls, discoverCalls, handlers, invoke, tokenStore }
 }
 
 test('configure/status 的返回值都不含令牌', async () => {
@@ -122,10 +126,31 @@ test('来源校验：数据类拒绝非信任来源，设置类拒绝非本地�
   await assert.rejects(async () => h.invoke('ha:discover', { trusted: true, local: false }), /FORBIDDEN/)
 })
 
-test('ha:test：测试新地址/令牌不覆写已保存配置，也不泄露令牌', async () => {
+test('ha:test：测试新地址/令牌不覆写已保存配置；更换地址且令牌留空时严禁把旧令牌发给新地址', async () => {
   const h = harness({ config: { baseUrl: 'http://saved.local:8123', token: TOKEN } })
   await h.invoke('ha:get-states')
 
+  // 1) 更换地址但令牌留空 → 必须拒绝，绝不能把旧 TOKEN 发往新地址
+  const crossOriginLeak = await h.invoke(
+    'ha:test',
+    { local: true },
+    { baseUrl: 'http://attacker.local:8123', token: '' },
+  )
+  assert.equal(crossOriginLeak.ok, false)
+  assert.match(crossOriginLeak.error, /更换.*地址.*令牌/)
+  assert.equal(h.apiCalls.length, 0, '更换地址未填新令牌时不得发起任何探测请求')
+
+  // 2) 同源留空令牌 → 允许复用已保存令牌测试
+  const sameOriginOk = await h.invoke(
+    'ha:test',
+    { local: true },
+    { baseUrl: 'http://saved.local:8123/', token: '' },
+  )
+  assert.equal(sameOriginOk.ok, true)
+  assert.equal(h.apiCalls.length, 1)
+  assert.deepEqual(h.apiCalls[0], { baseUrl: 'http://saved.local:8123', token: TOKEN })
+
+  // 3) 更换地址且提供新令牌 → 使用新令牌探测，且不覆写已保存配置
   const okRes = await h.invoke(
     'ha:test',
     { local: true },
@@ -137,6 +162,7 @@ test('ha:test：测试新地址/令牌不覆写已保存配置，也不泄露令
     connected: true,
     version: '2024.10.2',
   })
+  assert.deepEqual(h.apiCalls[1], { baseUrl: 'http://candidate.local:8123', token: 'candidate-token-xyz' })
   assert.ok(!JSON.stringify(okRes).includes('candidate-token-xyz'))
   assert.ok(!JSON.stringify(okRes).includes(TOKEN))
   // 已保存配置未被覆写，且 lastEntities 未被清空
@@ -176,11 +202,28 @@ test('configure：地址/令牌格式校验、加密不可用、写入失败都�
   assert.equal(failed.ok, false)
 })
 
-test('configure：令牌留空时沿用已保存的令牌，只改地址', async () => {
+test('configure：仅严格同源允许令牌留空复用，更换地址留空令牌必须拒绝', async () => {
   const h = harness({ config: { baseUrl: 'http://old.local:8123', token: TOKEN } })
-  const result = await h.invoke('ha:configure', { local: true }, { baseUrl: 'http://new.local:8123', token: '' })
-  assert.deepEqual(result, { ok: true })
-  assert.deepEqual(h.tokenStore.config, { baseUrl: 'http://new.local:8123', token: TOKEN })
+
+  // 更换地址但令牌留空 → 拒绝，防止把旧令牌静默绑定到新主机
+  const crossOrigin = await h.invoke('ha:configure', { local: true }, { baseUrl: 'http://new.local:8123', token: '' })
+  assert.equal(crossOrigin.ok, false)
+  assert.match(crossOrigin.error, /更换.*地址.*令牌/)
+  assert.deepEqual(h.tokenStore.config, { baseUrl: 'http://old.local:8123', token: TOKEN })
+
+  // 同源留空令牌 → 允许沿用原令牌
+  const sameOrigin = await h.invoke('ha:configure', { local: true }, { baseUrl: 'http://old.local:8123/', token: '' })
+  assert.deepEqual(sameOrigin, { ok: true })
+  assert.deepEqual(h.tokenStore.config, { baseUrl: 'http://old.local:8123', token: TOKEN })
+
+  // 更换地址并提供新令牌 → 允许更新
+  const withNewToken = await h.invoke(
+    'ha:configure',
+    { local: true },
+    { baseUrl: 'http://new.local:8123', token: 'fresh-token-123' },
+  )
+  assert.deepEqual(withNewToken, { ok: true })
+  assert.deepEqual(h.tokenStore.config, { baseUrl: 'http://new.local:8123', token: 'fresh-token-123' })
 })
 
 test('getStates 映射字段，未知字段不在返回值里', async () => {
