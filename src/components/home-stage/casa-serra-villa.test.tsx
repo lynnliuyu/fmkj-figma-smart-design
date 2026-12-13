@@ -81,6 +81,13 @@ describe('homepage villa example', () => {
       })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
     )
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    vi.spyOn(Element.prototype, 'animate').mockReturnValue({
+      cancel() {},
+      finish() {},
+      pause() {},
+      play() {},
+      finished: Promise.resolve(),
+    } as unknown as Animation)
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)

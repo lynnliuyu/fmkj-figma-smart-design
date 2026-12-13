@@ -24,6 +24,13 @@ function Drawer() {
 
 it('shows only the active document and keeps its print link in sync', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.spyOn(Element.prototype, 'animate').mockReturnValue({
+    cancel() {},
+    finish() {},
+    pause() {},
+    play() {},
+    finished: Promise.resolve(),
+  } as unknown as Animation)
   const container = document.createElement('div')
   const root = createRoot(container)
   const click = async (selector: string) => {
@@ -39,12 +46,18 @@ it('shows only the active document and keeps its print link in sync', async () =
     expect(container.querySelector(`[data-slot="proposal-tab-${tab}"]`)).not.toBeNull()
     expect(container.textContent).not.toMatch(/施工交底|质保|三阶段付款|可联动既有家电/)
   }
+  const visibleTabText = (tab: Element) => {
+    const clone = tab.cloneNode(true) as HTMLElement
+    clone.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove())
+    return (clone.textContent ?? '').trim()
+  }
   try {
     await act(async () => root.render(<Drawer />))
     expect(container.querySelector('h2')?.textContent).toBe('报价与方案')
-    expect(
-      Array.from(container.querySelectorAll('[role="tab"]'), (tab) => tab.textContent),
-    ).toEqual(['报价', '方案'])
+    expect(Array.from(container.querySelectorAll('[role="tab"]'), visibleTabText)).toEqual([
+      '报价',
+      '方案',
+    ])
     expectDocument('quote', '/demo/print/quote?eco=mijia&mode=owner')
     expect(container.textContent).toContain('¥29,535')
     await click('[data-proposal-tab="automation"]')
@@ -61,6 +74,7 @@ it('shows only the active document and keeps its print link in sync', async () =
     expectDocument('automation', '/demo/print/proposal?eco=aqara')
   } finally {
     await act(async () => root.unmount())
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   }
 })
