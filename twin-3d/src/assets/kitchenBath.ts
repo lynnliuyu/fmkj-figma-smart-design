@@ -234,18 +234,39 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
 
   defineAsset('bathroom_vanity', '浴室洗手台柜', 'Bathroom Vanity', 'bathroom',
     [[900, 500, 830], [550, 400, 740], [1800, 600, 900]],
-    ['浴室柜', '洗手台', '洗脸盆', '台盆柜', 'vanity', 'bathroom vanity', 'washbasin'],
-    '极简浴室洗手台柜，含金属高脚/悬浮柜体、一体下沉台盆与极简柱状水龙头',
-    (ctx) => buildCabinetFallback(ctx, { bodyRole: 'cabinet', topRole: 'stoneCounter', kickH: 180 }), { clearance: { front: 750 } }),
+    ['浴室柜', '洗手台', '洗脸盆', '台盆柜', 'vanity', 'bathroom vanity', 'washbasin', 'lavabo'],
+    '极简悬浮烟熏橡木浴室洗手台柜，含暗青铜细腿、浅暖岩板台面、下沉白瓷台盆与拉丝金属水龙头',
+    (ctx) => buildCabinetFallback(ctx, { bodyRole: 'cabinet', topRole: 'stoneCounter', kickH: 220 }), { clearance: { front: 750 } }),
 
   defineAsset('mirror_cabinet', '浴室镜柜', 'Bathroom Mirror Cabinet', 'bathroom',
     [[900, 160, 750], [500, 120, 550], [1800, 220, 1000]],
-    ['镜柜', '浴室镜', '化妆镜柜', 'mirror cabinet', 'medicine cabinet'],
-    '浴室收纳镜柜，含主体柜箱、金属质感镜面底层与玻璃前镜面分缝门板',
-    (ctx) => buildCabinetFallback(ctx, {
-      bodyRole: 'glass', kickH: 0,
-      leds: [{ zone: 'cabinet_under', facing: 'down', yFrac: 0.02, zFrac: 0.45 }, { zone: 'cabinet_under', facing: 'up', yFrac: 0.98, zFrac: 0.15 }],
-    }), { mountType: 'wall', pivotY: 'bottom', defaultElevationKey: 'ergonomics.mirrorCabinetBottom', defaultElevationMm: 1320 }),
+    ['镜柜', '浴室镜', '化妆镜柜', 'mirror cabinet', 'medicine cabinet', 'espejo bano'],
+    '轻薄高反光浴室收纳镜柜，含微退暗木柜箱、极细暗青铜金属框、高反光物理银镜双门及上下柔和背光灯带',
+    ({ size: { width: w, depth: d, height: h }, materials, showEdges }) => {
+      const g = new THREE.Group();
+      const hlp = createFallbackHelpers(g, materials, showEdges);
+      const carcassD = Math.max(40, d * 0.74);
+      hlp.box(w - 16, h - 18, carcassD, 0, h * 0.5, carcassD * 0.5, 'woodWalnut', { edges: false, exact: true });
+      hlp.box(w, h, Math.max(10, d * 0.18), 0, h * 0.5, carcassD + Math.max(5, d * 0.09), 'windowFrame', { edges: false, exact: true });
+      const mirrorMat = new THREE.MeshPhysicalMaterial({
+        name: 'Bath_MirrorGlass',
+        color: 0xd8e2ec,
+        metalness: 0.92,
+        roughness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+      });
+      const mirrorMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(mm(Math.max(80, w - 20)), mm(Math.max(80, h - 20)), mm(8)),
+        mirrorMat
+      );
+      mirrorMesh.position.set(0, mm(h * 0.5), mm(d - 4));
+      g.add(mirrorMesh);
+      g.userData.ownedMaterials = [mirrorMat];
+      hlp.led(Math.max(120, w - 70), 0, 12, d * 0.34, 'down', 'cabinet_under');
+      hlp.led(Math.max(120, w - 70), 0, h - 12, d * 0.25, 'up', 'cabinet_under');
+      return g;
+    }, { mountType: 'wall', pivotY: 'bottom', defaultElevationKey: 'ergonomics.mirrorCabinetBottom', defaultElevationMm: 1320 }),
 
   defineAsset('toilet_standard', '坐便器/智能马桶', 'Standard / Smart Toilet', 'bathroom',
     [[400, 680, 740], [340, 560, 420], [480, 780, 850]],
@@ -311,30 +332,76 @@ export const KITCHEN_BATH_ASSETS: AssetDefinition[] = [
 
   defineAsset('bathtub', '独立式蛋形浴缸', 'Freestanding Soaking Bathtub', 'bathroom',
     [[1650, 780, 580], [1200, 680, 480], [2000, 980, 700]],
-    ['浴缸', '独立浴缸', '泡澡缸', '蛋形浴缸', 'bathtub', 'tub', 'soaking tub'],
-    '建筑白模极简蛋形独立式浴缸，含流畅椭圆陶瓷外裙缸体、微收口光滑边缘、内凹缸盆与落地柱式出水龙头',
+    ['浴缸', '独立浴缸', '泡澡缸', '蛋形浴缸', 'bathtub', 'tub', 'soaking tub', 'banera'],
+    '建筑级水平独立式现代椭圆雕塑浴缸，含光滑厚壁陶瓷弧形缸体、真实内凹缸盆、镀铬下水口、清透微光水面及缸沿拉丝金属瀑布龙头',
     ({ size: { width: w, depth: d, height: h }, materials, showEdges }) => {
-      const group = new THREE.Group(), hlp = createFallbackHelpers(group, materials, showEdges);
-      const wallT = clamp(Math.min(w, d) * 0.085, 58, 86), floorT = 92;
-      const innerW = Math.max(400, w - wallT * 2), innerD = Math.max(300, d - wallT * 2), sideH = h - floorT;
-      hlp.box(w, floorT, d, 0, floorT * 0.5, 0, 'sanitaryCeramic', { radiusMm: 8, subtleEdges: true });
-      for (const sz of [-(d * 0.5 - wallT * 0.5), d * 0.5 - wallT * 0.5]) hlp.box(w, sideH, wallT, 0, floorT + sideH * 0.5, sz, 'sanitaryCeramic', { radiusMm: 10, subtleEdges: true });
-      for (const sx of [-(w * 0.5 - wallT * 0.5), w * 0.5 - wallT * 0.5]) hlp.box(wallT, sideH, innerD, sx, floorT + sideH * 0.5, 0, 'sanitaryCeramic', { radiusMm: 10, subtleEdges: true });
-      const waterMat = new THREE.MeshPhysicalMaterial({ color: 0x7dd3fc, roughness: 0.08, metalness: 0.04, clearcoat: 0.95, transparent: true, opacity: 0.34, depthWrite: false });
-      const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(mm(innerW - 12), mm(innerD - 12)), waterMat);
+      const group = new THREE.Group();
+      const hlp = createFallbackHelpers(group, materials, showEdges);
+      const tubH = Math.max(360, h - 52);
+      const wallT = clamp(Math.min(w, d) * 0.085, 56, 82);
+      const floorT = 92;
+      const innerW = Math.max(400, w - wallT * 2);
+      const innerD = Math.max(300, d - wallT * 2);
+      const sideH = tubH - floorT;
+      hlp.box(w * 0.94, floorT, d * 0.94, 0, floorT * 0.5, 0, 'sanitaryCeramic', { radiusMm: 14, subtleEdges: true });
+      for (const sz of [-(d * 0.5 - wallT * 0.5), d * 0.5 - wallT * 0.5]) {
+        hlp.box(w, sideH, wallT, 0, floorT + sideH * 0.5, sz, 'sanitaryCeramic', { radiusMm: 14, subtleEdges: true });
+      }
+      for (const sx of [-(w * 0.5 - wallT * 0.5), w * 0.5 - wallT * 0.5]) {
+        hlp.box(wallT, sideH, innerD, sx, floorT + sideH * 0.5, 0, 'sanitaryCeramic', { radiusMm: 14, subtleEdges: true });
+      }
+      const waterMat = new THREE.MeshPhysicalMaterial({
+        name: 'Bath_Water',
+        color: 0x7ad0df,
+        roughness: 0.08,
+        metalness: 0.04,
+        clearcoat: 0.95,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+      const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(mm(innerW - 14), mm(innerD - 14)), waterMat);
       waterMesh.name = 'bathWaterSurface';
       waterMesh.rotation.x = -Math.PI * 0.5;
-      waterMesh.position.set(0, mm(h - 95), 0);
+      waterMesh.position.set(0, mm(tubH - 85), 0);
       waterMesh.userData.isDynamicPart = true;
       group.add(waterMesh);
       group.userData.ownedMaterials = [waterMat];
-      hlp.box(110, 22, 58, w * 0.5 - wallT * 0.5 - 38, h + 18, 0, 'sanitaryMetal', { edges: false, radiusMm: 4 });
+      hlp.box(125, 18, 52, w * 0.5 - wallT * 0.5 - 32, h - 14, 0, 'sanitaryMetal', { edges: false, radiusMm: 4 });
       return group;
     }, { pivotZ: 'center', clearance: { front: 650, left: 200, right: 200 } }),
 
-  defineAsset('double_vanity', '双盆浴室洗手台', 'Double Bathroom Vanity', 'bathroom',
-    [[1500, 520, 830], [1150, 440, 740], [2400, 620, 900]],
-    ['双盆浴室柜', '双台盆', '双人洗手台', '主卫洗手台', 'double vanity', 'double sink'],
-    '宽幅双人主卫浴室洗手台柜，含双联金属高脚实木吊柜体、一体双下沉陶瓷台盆及双极简龙头',
-    (ctx) => buildCabinetFallback(ctx, { bodyRole: 'cabinet', topRole: 'stoneCounter', kickH: 180 }), { clearance: { front: 750 } }),
+  defineAsset('double_vanity', '双盆浴室洗手台与镜面', 'Double Bathroom Vanity & Mirror', 'bathroom',
+    [[1500, 560, 1850], [1150, 440, 1400], [2400, 650, 2150]],
+    ['双盆浴室柜', '双台盆', '双人洗手台', '主卫洗手台', '浴室镜', 'double vanity', 'double sink', 'lavabo doble'],
+    '宽幅双人主卫悬浮实木岩板洗手台与极薄背光银镜一体套组，含双下沉陶瓷洗脸盆、双拉丝金属龙头及高反光微边框双联浴室镜',
+    ({ size: { width: w, depth: d, height: h }, materials, showEdges }) => {
+      const g = new THREE.Group();
+      const hlp = createFallbackHelpers(g, materials, showEdges);
+      const counterY = Math.min(840, h * 0.46);
+      const cabBot = Math.min(260, counterY * 0.32);
+      const cabH = Math.max(240, counterY - 36 - cabBot);
+      hlp.box(w - 8, cabH, d - 20, 0, cabBot + cabH * 0.5, (d - 20) * 0.5, 'woodWalnut', { edges: false, exact: true });
+      hlp.box(w, 36, d, 0, counterY - 18, d * 0.5, 'stoneCounter', { edges: false, exact: true });
+      const mirrorBot = Math.min(h - 320, counterY + 290);
+      const mirrorH = Math.max(260, h - mirrorBot);
+      const mirrorW = w - 60;
+      hlp.box(mirrorW, mirrorH, 16, 0, mirrorBot + mirrorH * 0.5, 16, 'windowFrame', { edges: false, exact: true });
+      const mirrorMat = new THREE.MeshPhysicalMaterial({
+        name: 'Bath_MirrorGlass',
+        color: 0xd8e2ec,
+        metalness: 0.92,
+        roughness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+      });
+      const pane = new THREE.Mesh(
+        new THREE.BoxGeometry(mm(mirrorW - 24), mm(mirrorH - 24), mm(6)),
+        mirrorMat
+      );
+      pane.position.set(0, mm(mirrorBot + mirrorH * 0.5), mm(25));
+      g.add(pane);
+      g.userData.ownedMaterials = [mirrorMat];
+      return g;
+    }, { clearance: { front: 750 } }),
 ];

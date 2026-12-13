@@ -156,10 +156,12 @@ export const POWERED_ASSET_FX_MAP: Readonly<Record<string, PoweredFxSpec>> = {
   track_light_bar: fxSpec('network_sensor_light', 0xf5c77e, '点击开关磁吸轨道灯', '磁吸轨道线性暖光点亮', '轨道灯关闭', { animated: true }),
   wall_light_fixture: fxSpec('network_sensor_light', 0xf5c77e, '点击开关洗墙壁灯', '上下柔羽化洗墙光晕点亮', '壁灯关闭', { animated: true }),
   light_strip_bar: fxSpec('network_sensor_light', 0xf5c77e, '点击开关暗藏灯带', '智能可调色暗藏氛围灯带点亮', '灯带关闭', { animated: true }),
+  outdoor_garden_light: fxSpec('network_sensor_light', 0xf5c77e, '点击开关户外庭院草坪柱灯', '庭院暖光已点亮 · 2700K 防眩草坪光晕与路径柔洗', '庭院柱灯日间待机', { animated: true }),
   // 13. 特斯拉 Model 3 车家互联座驾
   car_sedan: fxSpec('ev_vehicle', 0x94b8d8, '点击触发迎宾光毯/尾灯扫光与天幕内部预温', '迎宾备车与充能中 · 柔羽化光毯 + 贯穿宝石红尾灯 + 全景天幕内部漫反射', '座驾静默泊停中', { secondaryColor: 0xe6a15c, animated: true, defaultActive: true }),
-  // 14. 智能车库卷帘门
+  // 14. 智能车库卷帘门（单/双车位）
   garage_door: fxSpec('garage_door', 0x22e5a8, '点击升降卷帘门并激活顶部安全光束', '车库门平顺升起 · 顶部导轨安全光束与泊车导引线激活', '车库门严密闭合布防', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
+  garage_door_double: fxSpec('garage_door', 0x22e5a8, '点击升降双车位宽幅卷帘门并激活安全光束', '双车位车库门平顺升起 · 双轨安全光束与宽幅泊车导引线激活', '双车位车库门严密闭合布防', { secondaryColor: 0x38d9ff, animated: true, defaultActive: true }),
   // 15. 11kW 直流/交流智能充电桩
   ev_charger_wallbox: fxSpec('ev_charger', 0x18d69c, '点击启动 11kW 实体悬链充电缆脉冲充能', '11kW 高效充电中 · 哑光黑实缆脉冲光波 + 竖向极简 LED 状态呼吸', '充电桩待机守候', { secondaryColor: 0xf4fffc, animated: true, defaultActive: true }),
   // 16. 泳池水体与水下池底灯

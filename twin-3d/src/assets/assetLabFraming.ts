@@ -87,6 +87,18 @@ const details: Record<string, { target: THREE.Vector3Tuple; offset: THREE.Vector
   shower_set: { target: [0, 0.56, -0.08], offset: [0.95, 0.2, 2.1] },
   pantry_shelving: { target: [0, 1.08, 0.21], offset: [1.38, 0.52, 2.65] },
   entry_steps: { target: [0, 0.34, 0.04], offset: [1.65, 1.08, 2.52] },
+  garage_door_double: { target: [0, 1.15, -0.05], offset: [2.25, 0.78, 5.2] },
+  outdoor_dining_table: { target: [0, 0.38, 0], offset: [1.68, 1.02, 2.3] },
+  outdoor_armchair: { target: [0, 0.4, 0], offset: [0.92, 0.56, 1.28] },
+  patio_umbrella: { target: [0, 1.38, 0], offset: [2.5, 1.45, 3.65] },
+  arch_column: { target: [0, 1.4, 0], offset: [1.45, 0.78, 2.75] },
+  outdoor_garden_light: { target: [0, 0.38, 0], offset: [0.58, 0.44, 0.96] },
+  raised_garden_bed: { target: [0, 0.28, 0], offset: [1.42, 1.08, 2.02] },
+  stepping_stones: { target: [0, 0.04, 0], offset: [1.55, 1.52, 2.25] },
+  bathtub: { target: [0, 0.3, 0], offset: [1.32, 0.96, 1.85] },
+  double_vanity: { target: [0, 0.96, 0.22], offset: [1.25, 0.54, 2.48] },
+  bathroom_vanity: { target: [0, 0.46, 0.22], offset: [0.95, 0.52, 1.45] },
+  mirror_cabinet: { target: [0, 0.38, 0.08], offset: [0.64, 0.24, 1.38] },
 };
 
 export function showcaseFrame(slot: LabShowcaseSlot, aspect: number) {

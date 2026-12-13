@@ -679,7 +679,7 @@ function applyCategoryMaterialTheme(
       const ceramicMat = materials.get('sanitaryCeramic');
       const chromeMat = materials.get('sanitaryMetal');
       walkMeshes((obj, cur) => {
-        if (cur === chromeMat || cur === furnSoftMat) return;
+        if (cur === chromeMat || cur === furnSoftMat || cur.name.startsWith('Bath_') || obj.name === 'bathWaterSurface') return;
         obj.material = accentSrc.has(cur) ? chromeMat : ceramicMat;
       });
     } else if (asset.id === 'floor_lamp') {
@@ -728,7 +728,7 @@ function applyCategoryMaterialTheme(
     const sanitaryCeramicMat = materials.get('sanitaryCeramic');
     const isBathVanity = asset.id === 'bathroom_vanity' || asset.id === 'double_vanity';
     walkMeshes((obj, cur) => {
-      if (cur === glassMat) return;
+      if (cur === glassMat || cur.name.startsWith('Bath_') || cur.name.startsWith('VillaOutdoor_')) return;
       if (isBathVanity && (cur === metalMat || cur === furnSoftMat)) {
         obj.material = cur === metalMat ? sanitaryMetalMat : sanitaryCeramicMat;
         obj.castShadow = true;
