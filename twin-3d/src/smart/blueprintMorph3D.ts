@@ -1403,7 +1403,7 @@ export function createBlueprintMorphController(
     const isDark = theme === 'night';
 
     const isPortrait = aspect < 0.92;
-    const basePlanY = spanM * 3.15;
+    const basePlanY = spanM * (isPortrait ? 3.15 : 3.5);
     const portraitFitY = (spanM * 1.18) / (2 * Math.tan(THREE.MathUtils.degToRad(planFov * 0.5)) * aspect);
     heroPlanTargetVec.set(normCxM, 0, normCzM + (isPortrait ? spanM * 0.05 : 0));
     heroPlanPosVec.set(heroPlanTargetVec.x, isPortrait ? Math.max(basePlanY, portraitFitY) : basePlanY, heroPlanTargetVec.z + spanM * 0.04);

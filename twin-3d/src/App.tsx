@@ -867,6 +867,8 @@ export const App: React.FC = () => {
         <Suspense fallback={null}>
           <DeviceShowcaseModal
             snapshot={showcaseSnapshot}
+            smartState={smartState}
+            controls={deviceControls}
             eeveePoint={selectedEeveePoint}
             onOpenQuoteItem={
               !isReadOnlyShare && effectiveEmbedMode === 'design'

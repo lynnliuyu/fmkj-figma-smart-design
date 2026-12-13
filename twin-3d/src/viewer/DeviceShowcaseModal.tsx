@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crosshair, ExternalLink, GripHorizontal, Power, RotateCcw, X } from 'lucide-react';
+import { Crosshair, ExternalLink, Power, RotateCcw, X } from 'lucide-react';
 import type { EeveeCompiledPointMeta } from '../eevee';
 import { DeviceShowcaseStageController } from './deviceShowcaseController';
-import type { DeviceShowcaseSnapshot } from './deviceShowcaseState';
+import { ShowcaseAdjustments, type ShowcaseAdjustmentsProps } from './ShowcaseAdjustments';
 import './deviceShowcase.css';
 
 export interface ShowcaseDragPosition {
@@ -30,8 +30,7 @@ export function clampShowcaseDragPosition(
   };
 }
 
-export interface DeviceShowcaseModalProps {
-  snapshot: DeviceShowcaseSnapshot;
+export interface DeviceShowcaseModalProps extends ShowcaseAdjustmentsProps {
   eeveePoint?: EeveeCompiledPointMeta | null;
   onOpenQuoteItem?: (meta: EeveeCompiledPointMeta) => void;
   onJumpTo2dPoint?: (meta: EeveeCompiledPointMeta) => void;
@@ -41,6 +40,8 @@ export interface DeviceShowcaseModalProps {
 
 export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
   snapshot,
+  controls,
+  smartState,
   eeveePoint = null,
   onOpenQuoteItem,
   onJumpTo2dPoint,
@@ -167,11 +168,6 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
     controllerRef.current?.replayFx();
   };
 
-  const inlineStyle: React.CSSProperties = {
-    '--dsm-accent': snapshot.accentHex,
-    ...(dragPos ? { left: `${dragPos.x}px`, top: `${dragPos.y}px` } : {}),
-  } as React.CSSProperties;
-
   return (
     <aside
       ref={cardRef}
@@ -179,12 +175,13 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
       role="dialog"
       aria-modal="false"
       aria-label={`${snapshot.roomNameZh} ${snapshot.titleZh} 3D 特写`}
+      aria-describedby="showcase-description"
       data-slot="device-showcase-modal"
       data-surface="liquid-glass"
       data-device-key={snapshot.key}
       data-device-asset={snapshot.assetId}
       data-device-active={snapshot.active ? 'true' : 'false'}
-      style={inlineStyle}
+      style={dragPos ? { left: dragPos.x, top: dragPos.y } : undefined}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
@@ -199,28 +196,18 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
         onPointerCancel={handleHeaderPointerEnd}
         onDoubleClick={() => setDragPos(null)}
       >
-        <div className="dsm-title-block">
-          <div className="dsm-meta-row">
-            <span className="dsm-room-chip" data-role="showcase-room">
-              {snapshot.roomNameZh}
-            </span>
-            <span
-              className={`dsm-status-chip${snapshot.active ? ' is-active' : ''}`}
-              data-role="showcase-status"
-            >
-              <span className="dsm-status-dot" aria-hidden="true" />
-              <span>{snapshot.statusBadgeZh}</span>
-            </span>
-          </div>
-          <div className="dsm-title-row">
-            <span className="dsm-drag-grip" aria-hidden="true">
-              <GripHorizontal size={12} />
-            </span>
-            <h3 className="dsm-title" data-role="showcase-title" title={snapshot.titleZh}>
-              {snapshot.titleZh}
-            </h3>
-          </div>
-        </div>
+        <section className="dsm-title-block">
+          <h3 className="dsm-title" data-role="showcase-title" title={snapshot.titleZh}>
+            {snapshot.titleZh}
+          </h3>
+          <p className="dsm-meta-row">
+            <small data-role="showcase-room">{snapshot.roomNameZh}</small>
+            {eeveePoint?.deviceLabel && !snapshot.titleZh.includes(eeveePoint.deviceLabel) && (
+              <small>{eeveePoint.deviceLabel}</small>
+            )}
+            <small data-role="showcase-status">{snapshot.statusBadgeZh}</small>
+          </p>
+        </section>
         <button
           type="button"
           className="dsm-close-btn"
@@ -229,18 +216,34 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
           aria-label="关闭设备特写窗口"
           title="关闭 (Esc)"
         >
-          <X size={14} />
+          <X size={17} strokeWidth={1.4} />
         </button>
       </header>
 
-      <div className="dsm-stage-wrap" data-role="showcase-stage">
-        <div ref={canvasHostRef} className="dsm-canvas-host" />
-        <div className="dsm-stage-hint" aria-hidden="true">
-          360° 拖拽 · 滚轮缩放
-        </div>
-      </div>
+      <section className="dsm-stage-wrap" data-role="showcase-stage" aria-label="拖拽旋转，滚轮缩放">
+        <section ref={canvasHostRef} className="dsm-canvas-host" />
+        <small className="dsm-stage-hint" aria-hidden="true">360°</small>
+      </section>
 
       <footer className="dsm-footer">
+        <section className="dsm-actions">
+          <button
+            type="button"
+            className="dsm-btn-primary"
+            data-action="showcase-toggle"
+            aria-pressed={snapshot.active}
+            disabled={!snapshot.canToggle}
+            onClick={onToggleDevice}
+          >
+            <Power size={15} strokeWidth={1.6} />
+            {snapshot.toggleActionLabelZh}
+          </button>
+          <button type="button" className="dsm-btn-secondary" data-action="showcase-replay" onClick={handleReplay}>
+            <RotateCcw size={14} strokeWidth={1.5} />
+            重播动效
+          </button>
+        </section>
+        <ShowcaseAdjustments snapshot={snapshot} smartState={smartState} controls={controls} />
         {eeveePoint && (
           <div className="dsm-eevee-meta" data-slot="showcase-eevee-meta">
             <div className="dsm-eevee-product-row">
@@ -294,7 +297,6 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
                       data-role="showcase-price"
                       data-quote-state="pending"
                     >
-                      <span>报价</span>
                       <strong>待报价</strong>
                     </span>
                   )}
@@ -327,7 +329,7 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
                     data-action="showcase-open-quote"
                     onClick={() => onOpenQuoteItem(eeveePoint)}
                   >
-                    <ExternalLink size={10} />
+                    <ExternalLink size={13} strokeWidth={1.5} />
                     <span>在报价单中定位</span>
                   </button>
                 )}
@@ -338,7 +340,7 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
                     data-action="showcase-jump-2d-point"
                     onClick={() => onJumpTo2dPoint(eeveePoint)}
                   >
-                    <Crosshair size={10} />
+                    <Crosshair size={13} strokeWidth={1.5} />
                     <span>跳转 2D 点位</span>
                   </button>
                 )}
@@ -346,28 +348,7 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
             )}
           </div>
         )}
-        <div className="dsm-actions">
-          <button
-            type="button"
-            className={`dsm-btn-primary${snapshot.active ? ' is-active' : ''}`}
-            data-action="showcase-toggle"
-            disabled={!snapshot.canToggle}
-            onClick={onToggleDevice}
-          >
-            <Power size={13} />
-            <span>{snapshot.toggleActionLabelZh}</span>
-          </button>
-          <button
-            type="button"
-            className="dsm-btn-secondary"
-            data-action="showcase-replay"
-            onClick={handleReplay}
-          >
-            <RotateCcw size={13} />
-            <span>重播动效</span>
-          </button>
-        </div>
-        <p className="dsm-desc" data-role="showcase-desc">
+        <p hidden id="showcase-description" data-role="showcase-desc">
           {snapshot.descriptionZh}
         </p>
       </footer>

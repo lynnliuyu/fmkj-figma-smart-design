@@ -53,8 +53,8 @@ describe('homepage villa example', () => {
     act(() => button!.click())
   }
 
-  function renderVilla() {
-    act(() => root.render(<CasaSerraHome {...HOME_PROPS} initialDemo={VILLA} />))
+  function renderVilla(demo: typeof VILLA | typeof RESIDENCE = VILLA) {
+    act(() => root.render(<CasaSerraHome {...HOME_PROPS} initialDemo={demo} />))
     const frame = container.querySelector('iframe')!
     const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
     return { frame, postMessage }
@@ -98,10 +98,40 @@ describe('homepage villa example', () => {
   const noPrices = /29,?535|50,?203|参考预算|¥/
 
   function select(label: string, value: string) {
-    const field = container.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!
-    field.value = value
-    act(() => field.dispatchEvent(new Event('change', { bubbles: true })))
+    const field = Array.from(container.querySelectorAll<HTMLButtonElement>('.gallery-select')).find(
+      (button) => button.querySelector('small')?.textContent === label,
+    )!
+    act(() => field.click())
+    click(`[role="listbox"][aria-label="${label}"] [data-value="${value}"]`)
   }
+
+  it('上拉菜单互斥，键盘选择、取消和点击画布收起', () => {
+    const { frame } = renderVilla()
+    ready(frame)
+    const key = (key: string) =>
+      act(() => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      })
+    expect(container.querySelector('select')).toBeNull()
+    click('.gallery-select')
+    expect(document.activeElement?.getAttribute('aria-selected')).toBe('true')
+    key('ArrowDown')
+    key('Enter')
+    expect(container.querySelector('main')?.dataset.timeOfDay).toBe('dawn')
+    key('ArrowUp')
+    key('ArrowUp')
+    key('Escape')
+    expect(document.activeElement?.getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelector('main')?.dataset.timeOfDay).toBe('dawn')
+    click('.gallery-select')
+    click('.gallery-picker:nth-child(2) button')
+    expect(container.querySelectorAll('[role="listbox"]')).toHaveLength(1)
+    expect(container.querySelector('[role="listbox"]')?.getAttribute('aria-label')).toBe('天气')
+    act(() => {
+      frame.contentDocument!.dispatchEvent(new PointerEvent('pointerdown'))
+    })
+    expect(container.querySelector('[role="listbox"]')).toBeNull()
+  })
 
   it.each([{ demo: VILLA }, { plan: VILLA }])('服务端按 %o 选中独栋，绝无平层报价', (query) => {
     const html = renderToStaticMarkup(
@@ -184,28 +214,98 @@ describe('homepage villa example', () => {
     expect(container.innerHTML).not.toMatch(noPrices)
   })
 
-  it('仅主动开始轮播，暂停或设备操作后不再切换场景', () => {
+  it.each([RESIDENCE, VILLA] as const)(
+    '%s 从俯视升维，抵达 3D 后才轮播，旋转后重播可打断',
+    (demo) => {
+      const { frame, postMessage } = renderVilla(demo)
+      ready(frame, demo)
+      const progress = () =>
+        postMessage.mock.calls
+          .map(([message]) => message)
+          .filter((message) => message.kind === 'eevee:set_hero_progress')
+          .map((message) => message.progress)
+      const scenes = () =>
+        postMessage.mock.calls
+          .map(([message]) => message)
+          .filter((message) => message.kind === 'eevee:set_scene')
+          .map((message) => message.sceneId)
+      act(() => vi.advanceTimersByTime(6000))
+      expect(scenes()).toEqual(['home'])
+      click('[aria-label="自动播放"]')
+      act(() => vi.advanceTimersByTime(950))
+      expect(progress()).toEqual([1, 0])
+      act(() => vi.advanceTimersByTime(1850))
+      expect(progress().at(-1)).toBeCloseTo(0.5, 1)
+      expect(scenes()).toEqual(['home'])
+      act(() => vi.advanceTimersByTime(1900))
+      expect(progress().at(-1)).toBe(1)
+      expect(progress().slice(1)).toEqual(
+        progress()
+          .slice(1)
+          .sort((left, right) => left - right),
+      )
+      expect(scenes()).toEqual(['home', 'bright'])
+      act(() => vi.advanceTimersByTime(4800))
+      expect(scenes()).toEqual(['home', 'bright', 'cinema'])
+      act(() => {
+        for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+          frame.contentDocument!.dispatchEvent(
+            new PointerEvent(type, { clientX: type === 'pointerdown' ? 100 : 260 }),
+          )
+        }
+      })
+      act(() => vi.advanceTimersByTime(6000))
+      expect(scenes()).toHaveLength(3)
+      click('[aria-label="自动播放"]')
+      expect(progress().at(-1)).toBe(0)
+      sendFromFrame(frame, { kind: 'twin:device_toggled', actionText: '设备已开启' })
+      expect(progress().at(-1)).toBe(1)
+      act(() => vi.advanceTimersByTime(6000))
+      expect(scenes()).toHaveLength(3)
+    },
+  )
+
+  it.each(['暂停', '时间', '天气', '场景', '报价', '画布', '样板'])(
+    '升维中途操作%s 后恢复完整 3D 并取消后续帧',
+    (action) => {
+      const { frame, postMessage } = renderVilla()
+      ready(frame)
+      click('[aria-label="自动播放"]')
+      act(() => vi.advanceTimersByTime(2600))
+      if (action === '时间') select(action, 'day')
+      if (action === '天气') select(action, 'rain')
+      if (action === '场景') select(action, 'away')
+      if (action === '报价') click('[aria-haspopup="dialog"]')
+      if (action === '暂停') click('[aria-label="暂停播放"]')
+      if (action === '样板') click(`[data-demo-select="${RESIDENCE}"]`)
+      if (action === '画布')
+        act(() => {
+          frame.contentDocument!.dispatchEvent(new PointerEvent('pointerdown'))
+        })
+      expect(container.querySelector('main')?.dataset.autoPlaying).toBe('false')
+      const progress = () =>
+        postMessage.mock.calls.filter(([message]) => message.kind === 'eevee:set_hero_progress')
+      if (action !== '样板') expect(progress().at(-1)?.[0].progress).toBe(1)
+      const count = progress().length
+      act(() => vi.advanceTimersByTime(10000))
+      expect(progress()).toHaveLength(count)
+      expect(container.querySelector('main')?.dataset.standardScene).toBe(
+        action === '场景' ? 'away' : 'home',
+      )
+    },
+  )
+
+  it('减少动态效果时仅发送起止帧', () => {
     const { frame, postMessage } = renderVilla()
     ready(frame)
-    const scenes = () =>
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList)
+    click('[aria-label="自动播放"]')
+    act(() => vi.advanceTimersByTime(1000))
+    expect(
       postMessage.mock.calls
-        .map(([message]) => message)
-        .filter((message) => message.kind === 'eevee:set_scene')
-        .map((message) => message.sceneId)
-    act(() => vi.advanceTimersByTime(6000))
-    expect(scenes()).toEqual(['home'])
-    click('[aria-label="自动播放"]')
-    act(() => vi.advanceTimersByTime(5000))
-    expect(scenes()).toEqual(['home', 'bright'])
-    act(() => vi.advanceTimersByTime(5000))
-    expect(scenes()).toEqual(['home', 'bright', 'cinema'])
-    click('[aria-label="暂停播放"]')
-    act(() => vi.advanceTimersByTime(6000))
-    expect(scenes()).toHaveLength(3)
-    click('[aria-label="自动播放"]')
-    sendFromFrame(frame, { kind: 'twin:device_toggled', actionText: '设备已开启' })
-    act(() => vi.advanceTimersByTime(6000))
-    expect(scenes()).toHaveLength(3)
+        .filter(([message]) => message.kind === 'eevee:set_hero_progress')
+        .map(([message]) => message.progress),
+    ).toEqual([1, 0, 1])
   })
 
   it('抽屉明确报价来源，双生态、留白与交付保持一致，关闭后不残留金额', () => {
