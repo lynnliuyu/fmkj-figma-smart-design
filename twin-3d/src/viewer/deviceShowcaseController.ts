@@ -39,6 +39,12 @@ import {
   createLaserGuideLineShaderMaterial,
 } from '../smart/vehicleFxShaders';
 import type { DeviceShowcaseSnapshot } from './deviceShowcaseState';
+import {
+  createShowcaseHoloPedestal,
+  HOLO_BASE_RADIUS,
+  type HoloPalette,
+  type ShowcaseHoloPedestal,
+} from './showcaseHoloPedestal';
 
 interface CustomShowcaseFx {
   root: THREE.Group;
@@ -53,6 +59,8 @@ export interface DeviceShowcaseControllerOptions {
   createRenderer?: (canvasHost: HTMLElement) => THREE.WebGLRenderer;
   /** 可选禁用 rAF 自动驱动（供单测手动步进） */
   disableRaf?: boolean;
+  /** 全息基座初始配色：夜间冰青 / 日间暖铜金 */
+  holoPalette?: HoloPalette;
 }
 
 export interface DeviceShowcaseStageStats {
@@ -63,32 +71,7 @@ export interface DeviceShowcaseStageStats {
   autoRotate: boolean;
   disposedModelGeometries: number;
   disposedModelMaterials: number;
-}
-
-function createRadialShadowTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const grad = ctx.createRadialGradient(
-    size * 0.5,
-    size * 0.5,
-    size * 0.08,
-    size * 0.5,
-    size * 0.5,
-    size * 0.48
-  );
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.58)');
-  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.24)');
-  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.needsUpdate = true;
-  return tex;
+  holoPalette: HoloPalette;
 }
 
 function disposeObjectTree(
@@ -721,10 +704,7 @@ export class DeviceShowcaseStageController {
   private readonly stageRoot: THREE.Group;
   private readonly modelHost: THREE.Group;
   private readonly fxHost: THREE.Group;
-  private readonly pedestalRingMat: THREE.MeshBasicMaterial;
-  private readonly stageGeos: THREE.BufferGeometry[] = [];
-  private readonly stageMats: THREE.Material[] = [];
-  private readonly stageTextures: THREE.Texture[] = [];
+  private readonly holo: ShowcaseHoloPedestal;
   private readonly resizeObserver: ResizeObserver | null;
   private readonly keyLight: THREE.DirectionalLight;
 
@@ -765,6 +745,9 @@ export class DeviceShowcaseStageController {
       typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1
     );
     this.renderer.setSize(width, height, false);
+    // #550 真透明舞台：画布零底色，设备与全息基座直接浮在主 3D 画面之上
+    this.renderer.setClearColor(0x000000, 0);
+    this.scene.background = null;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = true;
@@ -805,50 +788,9 @@ export class DeviceShowcaseStageController {
     coolFill.position.set(-2.8, 2.0, 3.2);
     this.scene.add(hemi, keyLight, rimLight, coolFill);
 
-    // 曜石棚拍转盘底座 + 极细香槟金装饰光圈 + 柔和径向接触阴影
-    const pedestalGeo = new THREE.CylinderGeometry(1.12, 1.18, 0.045, 56);
-    const pedestalMat = new THREE.MeshStandardMaterial({
-      color: 0x111216,
-      roughness: 0.74,
-      metalness: 0.14,
-    });
-    const pedestal = new THREE.Mesh(pedestalGeo, pedestalMat);
-    pedestal.position.y = -0.0225;
-    pedestal.receiveShadow = true;
-    this.stageGeos.push(pedestalGeo);
-    this.stageMats.push(pedestalMat);
-    this.scene.add(pedestal);
-
-    const ringGeo = new THREE.TorusGeometry(1.135, 0.0055, 8, 72);
-    ringGeo.rotateX(Math.PI * 0.5);
-    this.pedestalRingMat = new THREE.MeshBasicMaterial({
-      color: 0xdfc293,
-      transparent: true,
-      opacity: 0.42,
-    });
-    const ring = new THREE.Mesh(ringGeo, this.pedestalRingMat);
-    ring.position.y = 0.003;
-    this.stageGeos.push(ringGeo);
-    this.stageMats.push(this.pedestalRingMat);
-    this.scene.add(ring);
-
-    const shadowTex = createRadialShadowTexture();
-    if (shadowTex) {
-      this.stageTextures.push(shadowTex);
-      const shadowGeo = new THREE.PlaneGeometry(1.82, 1.82);
-      shadowGeo.rotateX(-Math.PI * 0.5);
-      const shadowMat = new THREE.MeshBasicMaterial({
-        map: shadowTex,
-        transparent: true,
-        opacity: 0.66,
-        depthWrite: false,
-      });
-      const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-      shadowMesh.position.y = 0.002;
-      this.stageGeos.push(shadowGeo);
-      this.stageMats.push(shadowMat);
-      this.scene.add(shadowMesh);
-    }
+    // #550 建筑全息投影基座（同心刻度环 + 径向底晕 + 微光束 + 扫描环 + 透明接触影）
+    this.holo = createShowcaseHoloPedestal(options.holoPalette ?? 'night');
+    this.scene.add(this.holo.root);
 
     this.stageRoot = new THREE.Group();
     this.stageRoot.name = 'showcase_stage_root';
@@ -982,8 +924,10 @@ export class DeviceShowcaseStageController {
       const camX = isVehicle ? 1.98 : hasTallTopFx ? 1.56 : isWideWall ? 1.28 : 1.52;
       const camY = isVehicle ? 1.08 : hasTallTopFx ? Math.max(1.16, centerY + 0.66) : Math.max(0.95, centerY + 0.56);
       const camZ = isVehicle ? 2.18 : hasTallTopFx ? 2.38 : isWideWall ? 2.28 : 1.94;
-      const targetY = hasTallTopFx ? Math.max(0.56, centerY + 0.14) : Math.max(0.32, centerY);
-      this.camera.position.set(camX, camY, camZ);
+      const targetY = hasTallTopFx ? Math.max(0.5, centerY + 0.06) : Math.max(0.28, centerY - 0.04);
+      // #550 无框全息舞台没有卡片边界可依托，镜头略微推近让设备成为角落视觉主体
+      const dolly = 0.84;
+      this.camera.position.set(camX * dolly, targetY + (camY - targetY) * dolly, camZ * dolly);
       this.controls.target.set(0, targetY, 0);
       this.controls.autoRotate = true;
       this.controls.update();
@@ -1010,7 +954,10 @@ export class DeviceShowcaseStageController {
     this.entranceProgress = 0;
     this.clearActiveDevice();
 
-    this.pedestalRingMat.color.set(snapshot.accentHex);
+    this.holo.setAccent(snapshot.accentHex);
+    this.holo.setActive(snapshot.active);
+    this.holo.setFootprint(snapshot.fxKind === 'ev_vehicle' ? HOLO_BASE_RADIUS * 1.18 : HOLO_BASE_RADIUS);
+    this.holo.scan();
 
     const mountCustomModel = (group: THREE.Group, buildFx: () => CustomShowcaseFx) => {
       this.modelHost.add(group);
@@ -1105,7 +1052,9 @@ export class DeviceShowcaseStageController {
 
   public syncActiveState(snapshot: DeviceShowcaseSnapshot): void {
     if (this.disposed) return;
-    this.pedestalRingMat.color.set(snapshot.accentHex);
+    this.holo.setAccent(snapshot.accentHex);
+    this.holo.setActive(snapshot.active);
+    this.holo.scan();
     if (this.activeRig) {
       this.activeRig.setActive(snapshot.active, { mode: snapshot.fxMode, pm25: snapshot.fxMeta?.pm25 });
       this.activeRig.triggerClickPulse();
@@ -1125,6 +1074,7 @@ export class DeviceShowcaseStageController {
     if (this.activeCustomFx) {
       this.activeCustomFx.replay();
     }
+    this.holo.scan();
     if (this.controls) {
       this.controls.autoRotate = true;
     }
@@ -1144,7 +1094,15 @@ export class DeviceShowcaseStageController {
 
     this.activeRig?.update(dtSec, this.elapsedSec);
     this.activeCustomFx?.update(dtSec, this.elapsedSec);
+    this.holo.update(dtSec, this.elapsedSec);
     this.controls?.update();
+    this.renderOnce();
+  }
+
+  /** 日夜主题切换时同步全息基座配色（不重建设备） */
+  public setHoloPalette(palette: HoloPalette): void {
+    if (this.disposed) return;
+    this.holo.setPalette(palette);
     this.renderOnce();
   }
 
@@ -1162,6 +1120,7 @@ export class DeviceShowcaseStageController {
       autoRotate: this.controls?.autoRotate ?? false,
       disposedModelGeometries: this.disposedModelGeometries,
       disposedModelMaterials: this.disposedModelMaterials,
+      holoPalette: this.holo.getPalette(),
     };
   }
 
@@ -1179,13 +1138,7 @@ export class DeviceShowcaseStageController {
     this.controls?.dispose();
     this.studioEnv?.dispose();
     this.materials.dispose();
-
-    for (const g of this.stageGeos) g.dispose();
-    for (const t of this.stageTextures) t.dispose();
-    for (const m of this.stageMats) m.dispose();
-    this.stageGeos.length = 0;
-    this.stageTextures.length = 0;
-    this.stageMats.length = 0;
+    this.holo.dispose();
 
     this.keyLight.shadow.dispose();
     this.scene.clear();
