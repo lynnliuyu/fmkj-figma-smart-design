@@ -147,7 +147,7 @@ const W = {
   doorLeaf: 2.6, doorArc: 1.6, windowFace: 1.5, glass: 1.7,
   dim: 1.5, dimTick: 1.9,
 };
-const FONT_TITLE = '600 {px}px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif';
+const FONT_TITLE = '600 {px}px "HarmonyOS Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif';
 const FONT_MONO = '500 {px}px "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace';
 const font = (tpl: string, px: number) => tpl.replace('{px}', px.toFixed(1));
 
