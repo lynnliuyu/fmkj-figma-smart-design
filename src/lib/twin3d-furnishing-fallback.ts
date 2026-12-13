@@ -1,4 +1,5 @@
 import type { SupportedTwin3dFurnitureAssetId, Twin3dBedAssetId } from '@/lib/twin3d-assets'
+import { getDefaultFurnitureFootprint, scoreWallBackedPose } from '@/lib/twin3d-furniture-fit'
 import type {
   Twin3dFurnitureSpec,
   Twin3dRoomSpec,
@@ -72,16 +73,6 @@ export function pointInTwin3dPolygon(
     if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside
   }
   return inside
-}
-
-function distanceToSegment([px, py]: Twin3dVec2Mm, [ax, ay]: Twin3dVec2Mm, [bx, by]: Twin3dVec2Mm) {
-  const dx = bx - ax
-  const dy = by - ay
-  const lengthSquared = dx * dx + dy * dy
-  const along = lengthSquared
-    ? Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / lengthSquared))
-    : 0
-  return Math.hypot(px - ax - dx * along, py - ay - dy * along)
 }
 
 export function isFurnitureInTwin3dRoom(item: Twin3dFurnitureSpec, room: Twin3dRoomSpec) {
@@ -268,7 +259,6 @@ export function furnishEmptyTwin3dRooms(
       },
     ]
   })
-  const placed: Array<{ center: Twin3dVec2Mm; radius: number }> = []
   const result = [...furniture]
   const footprints = furniture.flatMap((item) => {
     const { placement } = item
@@ -284,8 +274,8 @@ export function furnishEmptyTwin3dRooms(
         assetId: item.assetId,
         center: placement.position,
         rotationDeg: placement.rotationDeg ?? 0,
-        width: item.size?.width ?? known?.[1] ?? 900,
-        depth: item.size?.depth ?? known?.[2] ?? 900,
+        width: item.size?.width ?? known?.[1] ?? getDefaultFurnitureFootprint(item.assetId).width,
+        depth: item.size?.depth ?? known?.[2] ?? getDefaultFurnitureFootprint(item.assetId).depth,
       },
     ]
   })
@@ -300,7 +290,6 @@ export function furnishEmptyTwin3dRooms(
     let id = baseId
     for (let suffix = 2; usedIds.has(id); suffix += 1) id = `${baseId}_${suffix}`
     usedIds.add(id)
-    placed.push({ center, radius: Math.hypot(width, depth) / 2 })
     footprints.push({ assetId, ...footprint })
     result.push({
       id,
@@ -438,36 +427,89 @@ export function furnishEmptyTwin3dRooms(
       if (candidate) save(room, assetId, candidate, assetId === 'wall_boiler' ? 1400 : undefined)
     }
 
-    const findCircularPlacement = (width: number, depth: number) => {
-      const radius = Math.hypot(width, depth) / 2
-      return candidates.find(
-        (point) =>
-          room.polygon.every(
-            (start, index) =>
-              distanceToSegment(point, start, room.polygon[(index + 1) % room.polygon.length]) >
-              radius + 50,
-          ) &&
-          walls.every(
-            (wall) =>
-              distanceToSegment(point, wall.start, wall.end) >
-              radius + (wall.thickness ?? 240) / 2 + 50,
-          ) &&
-          doors.every(
-            ({ start, end, clearance }) =>
-              distanceToSegment(point, start, end) > radius + clearance,
-          ) &&
-          placed.every(
-            (other) =>
-              Math.hypot(point[0] - other.center[0], point[1] - other.center[1]) >
-              radius + other.radius + 180,
-          ),
-      )
+    const openingSpansForRoom = openings.flatMap((op) => {
+      const wall = wallsById.get(op.wallId)
+      if (!wall) return []
+      const dx = wall.end[0] - wall.start[0]
+      const dy = wall.end[1] - wall.start[1]
+      const len = Math.hypot(dx, dy)
+      if (!len) return []
+      const opW = op.width ?? (op.type.includes('window') ? 1500 : 900)
+      const t0 = Math.max(0, op.offsetAlongWall - opW * 0.5) / len
+      const t1 = Math.min(len, op.offsetAlongWall + opW * 0.5) / len
+      return [
+        {
+          type: op.type,
+          isDoor: !op.type.includes('window'),
+          wallId: op.wallId,
+          start: [wall.start[0] + dx * t0, wall.start[1] + dy * t0] as Twin3dVec2Mm,
+          end: [wall.start[0] + dx * t1, wall.start[1] + dy * t1] as Twin3dVec2Mm,
+        },
+      ]
+    })
+
+    /**
+     * 0°/90°/180°/270° 四向 OBB 靠实墙避门窗摆位求解（替代固定 0° 外接圆），
+     * 窄间自动择优旋转朝向并尽量背靠实墙、避开门洞与已有摆件。
+     */
+    const findObbWallBackedPlacement = (
+      assetId: SupportedTwin3dFurnitureAssetId,
+      width: number,
+      depth: number,
+    ): Footprint | null => {
+      const spec = getDefaultFurnitureFootprint(assetId)
+      const primaryAngles: Array<0 | 90 | 180 | 270> = spanY > spanX + 300 ? [90, 270] : [0, 180]
+      const secondaryAngles: Array<0 | 90 | 180 | 270> = spanY > spanX + 300 ? [0, 180] : [90, 270]
+
+      const searchAngles = (
+        angles: ReadonlyArray<0 | 90 | 180 | 270>,
+        w: number,
+        d: number,
+      ): Footprint | null => {
+        let best: { fp: Footprint; score: number } | null = null
+        for (const rotationDeg of angles) {
+          for (const center of candidates) {
+            const fp: Footprint = { center, rotationDeg, width: w, depth: d }
+            if (!fits(fp, assetId)) continue
+            const score = scoreWallBackedPose(
+              center[0],
+              center[1],
+              w,
+              d,
+              rotationDeg,
+              room.polygon,
+              openingSpansForRoom,
+              Boolean(spec.wallBacked),
+            )
+            if (!best || score > best.score) {
+              best = { fp, score }
+            }
+          }
+        }
+        return best?.fp ?? null
+      }
+
+      const primary = searchAngles(primaryAngles, width, depth)
+      if (primary) return primary
+      const secondary = searchAngles(secondaryAngles, width, depth)
+      if (secondary) return secondary
+
+      // 兜底：若默认尺寸略超小房净空，适度等比收敛 86% 再尝试一次四向 OBB
+      const shrinkW = Math.max(spec.minWidth ?? 400, Math.round(width * 0.86))
+      const shrinkD = Math.max(spec.minDepth ?? 400, Math.round(depth * 0.86))
+      if (shrinkW < width || shrinkD < depth) {
+        return (
+          searchAngles(primaryAngles, shrinkW, shrinkD) ??
+          searchAngles(secondaryAngles, shrinkW, shrinkD)
+        )
+      }
+      return null
     }
 
     for (const [assetId, width, depth] of options) {
-      const center = findCircularPlacement(width, depth)
-      if (center) {
-        save(room, assetId, { center, rotationDeg: 0, width, depth })
+      const placedFp = findObbWallBackedPlacement(assetId, width, depth)
+      if (placedFp) {
+        save(room, assetId, placedFp)
         continue
       }
       // 宽床受限于异形多边形或门洞净空时，平滑回退单人收集精模床，避免空卧室无床
@@ -477,14 +519,9 @@ export function furnishEmptyTwin3dRooms(
         assetId === 'bed_guest_minimal'
       ) {
         const [fallbackId, fallbackW, fallbackD] = BED_FURNISHINGS.bed_single
-        const fallbackCenter = findCircularPlacement(fallbackW, fallbackD)
-        if (fallbackCenter) {
-          save(room, fallbackId, {
-            center: fallbackCenter,
-            rotationDeg: 0,
-            width: fallbackW,
-            depth: fallbackD,
-          })
+        const fallbackFp = findObbWallBackedPlacement(fallbackId, fallbackW, fallbackD)
+        if (fallbackFp) {
+          save(room, fallbackId, fallbackFp)
         }
       }
     }

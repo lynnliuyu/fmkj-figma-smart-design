@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { enforceIndoorFurnitureSafetyNet } from './furniturePlacementGuard';
 import { lookupStandardValue } from './standards';
 import type {
   AssetDefinition,
@@ -373,12 +374,13 @@ export function solvePlacements(
     if (!progress) break;
   }
 
-  // 保持原始顺序输出
-  const resolved: ResolvedItem[] = [];
+  // 保持原始顺序输出，并对非手工样板的室内自由家具施加最终防穿墙安全网（含历史存量项目 JSON）
+  const rawResolved: ResolvedItem[] = [];
   for (const spec of items) {
     const r = resolvedMap.get(spec.id);
-    if (r) resolved.push(r);
+    if (r) rawResolved.push(r);
   }
+  const resolved = enforceIndoorFurnitureSafetyNet(plan, rawResolved, standards);
   return { resolved, missingAssetItems };
 }
 
