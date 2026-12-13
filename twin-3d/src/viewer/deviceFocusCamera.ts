@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { mm } from '../core/geometryUtils';
 import { facingToRotationY, getPolygonCentroid } from '../core/placementSolver';
-import type { CompiledFloorPlan, MountType, ResolvedItem, Vec2Mm } from '../core/types';
+import type { CompiledFloorPlan, MountType, ResolvedItem, RoomSpec, Vec2Mm } from '../core/types';
 import { getLightStripEntityIdForSpec, groupLightStripItems } from '../eevee/polylineStripCompiler';
-import { findNearestWallMountPose, type NearestWallMountPose } from '../smart/roomContourClamp';
+import { findNearestWallMountPose, isPointInPolygon2D, type NearestWallMountPose } from '../smart/roomContourClamp';
 import { clipRayToWallsMm, prepareWallBoxes } from '../smart/visibilityGeometry';
 
 export type { NearestWallMountPose };
@@ -25,6 +25,16 @@ export interface FocusTargetMm {
   wallFocusMode?: WallFocusMode;
   /** 沿选中正面斜角方向到对面/侧方实墙的净空距离 (mm)，防止小房间内穿墙遮挡 */
   wallClearanceMm?: number;
+  /** 非贴墙设备（吊顶灯具/小房间落地设备）朝向房间中心/户型内侧的安全水平观察向量（单位 2D 向量） */
+  inwardDir?: Vec2Mm;
+  /** 沿 inwardDir 到最近实墙（内/外墙）的水平净空距离 (mm) */
+  roomClearanceMm?: number;
+  /** 沿 inwardDir 到最近外墙的水平净空距离 (mm) */
+  exteriorClearanceMm?: number;
+  /** 是否为吸顶/吊顶类高位点位（如吸顶灯、筒灯、射灯、面板灯等） */
+  isCeilingTarget?: boolean;
+  /** 房间墙高 (mm)，用于极小空间兜底校验视线上缘越墙净空 */
+  wallHeightMm?: number;
   /** 多段折线灯带水平最大跨度 (mm)，用于自适应拉远以完整收纳 L/U 型全段 */
   spanMm?: number;
 }
@@ -85,9 +95,169 @@ export function getWallFocusMode(
   return null;
 }
 
+const OUTDOOR_ROOM_TYPES = new Set<RoomSpec['type']>([
+  'terrace',
+  'porch',
+  'balcony',
+  'garage',
+  'pool',
+]);
+
+function normalizeVec2(x: number, z: number): Vec2Mm | null {
+  const len = Math.hypot(x, z);
+  if (len < 1e-4) return null;
+  return [x / len, z / len];
+}
+
+function safeClearanceLimitMm(clearMm: number, preferredPadMm: number, tightPadMm: number, floorMm: number): number {
+  if (!Number.isFinite(clearMm)) return Number.POSITIVE_INFINITY;
+  return Math.max(floorMm, Math.min(clearMm - tightPadMm, Math.max(floorMm + 140, clearMm - preferredPadMm)));
+}
+
+function findContainingRoom(item: ResolvedItem, compiled: CompiledFloorPlan): RoomSpec | undefined {
+  if (item.spec.roomId) {
+    const byId = compiled.spec.rooms.find((r) => r.id === item.spec.roomId);
+    if (byId) return byId;
+  }
+  for (const r of compiled.spec.rooms) {
+    if (r.polygon.length >= 3 && isPointInPolygon2D(item.worldCenterMm.x, item.worldCenterMm.z, r.polygon)) {
+      return r;
+    }
+  }
+  return undefined;
+}
+
 /**
- * 为任意 3D 选中设备构建聚焦目标；对 86 开关 / 中控屏 / 门锁 / 门铃等贴墙设备，
- * 自动解算安装墙室侧法线、优选无遮挡水平侧斜方向与防穿墙安全净空距离。
+ * 为非贴墙点位（吸顶灯/筒灯/射灯等吊顶灯具及小房间落地设备）解算朝向房间中心/户型内侧的安全聚焦方向与净空距离：
+ * - 严格避免将聚焦相机摆到外墙外侧被实墙遮挡；
+ * - 贴外墙小房间优先沿室内开阔对角/内向向量收短机位留在房间净空内，确保灯具本体与选停环清晰无挡墙。
+ */
+function resolveRoomInwardFocus(
+  item: ResolvedItem,
+  compiled: CompiledFloorPlan
+): Pick<FocusTargetMm, 'inwardDir' | 'roomClearanceMm' | 'exteriorClearanceMm' | 'isCeilingTarget' | 'wallHeightMm'> | null {
+  const walls = compiled.spec.walls;
+  const rooms = compiled.spec.rooms;
+  if (walls.length === 0 && rooms.length === 0) return null;
+
+  const ox = item.worldCenterMm.x;
+  const oz = item.worldCenterMm.z;
+  const origin: Vec2Mm = [ox, oz];
+  const room = findContainingRoom(item, compiled);
+  const indoorRooms = rooms.filter((r) => r.polygon.length >= 3 && !OUTDOOR_ROOM_TYPES.has(r.type));
+  const isIndoor = room
+    ? !OUTDOOR_ROOM_TYPES.has(room.type)
+    : indoorRooms.some((r) => isPointInPolygon2D(ox, oz, r.polygon));
+
+  const ceilingHeightMm = compiled.standards.architecture.ceilingHeight ?? 2800;
+  const isCeilingTarget =
+    item.asset.mountType === 'ceiling' ||
+    item.worldCenterMm.y >= Math.max(1900, ceilingHeightMm - 600);
+  const desiredHorizMm = isCeilingTarget ? 1850 : 2120;
+
+  const allWallBoxes = prepareWallBoxes(walls, compiled.standards);
+  const exteriorWalls = walls.filter((w) => w.type === 'exterior');
+  const exteriorWallBoxes = prepareWallBoxes(exteriorWalls, compiled.standards);
+
+  const roomCentroid = room && room.polygon.length >= 3 ? getPolygonCentroid(room.polygon) : undefined;
+  const toRoomCentroid =
+    roomCentroid && Math.hypot(roomCentroid[0] - ox, roomCentroid[1] - oz) > 40
+      ? normalizeVec2(roomCentroid[0] - ox, roomCentroid[1] - oz)
+      : null;
+  const toBuildingCenter =
+    isIndoor && Math.hypot(compiled.boundsMm.centerX - ox, compiled.boundsMm.centerY - oz) > 100
+      ? normalizeVec2(compiled.boundsMm.centerX - ox, compiled.boundsMm.centerY - oz)
+      : null;
+  const rot = item.rotationRad;
+  const defaultDir = normalizeVec2(
+    Math.sin(rot) * 1.95 + Math.cos(rot) * 0.92,
+    Math.cos(rot) * 1.95 - Math.sin(rot) * 0.92
+  );
+
+  const candidates: Vec2Mm[] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (Math.PI * 2 * i) / 16;
+    candidates.push([Math.sin(a), Math.cos(a)]);
+  }
+  if (defaultDir) candidates.push(defaultDir);
+  if (toRoomCentroid) candidates.push(toRoomCentroid);
+  if (toBuildingCenter) candidates.push(toBuildingCenter);
+
+  let best: {
+    dir: Vec2Mm;
+    clearAllMm: number;
+    clearExtMm: number;
+    score: number;
+  } | null = null;
+
+  for (const [dx, dz] of candidates) {
+    const clearAllMm =
+      walls.length > 0
+        ? clipRayToWallsMm(origin, dx, dz, 3600, walls, compiled.standards, allWallBoxes)
+        : 3600;
+    const clearExtMm =
+      exteriorWalls.length > 0
+        ? clipRayToWallsMm(origin, dx, dz, 3600, exteriorWalls, compiled.standards, exteriorWallBoxes)
+        : 3600;
+
+    const safeExtMm = safeClearanceLimitMm(clearExtMm, 280, 160, 180);
+    const safeRoomMm = safeClearanceLimitMm(clearAllMm, 240, 140, 280);
+    const plannedDistMm = Math.min(desiredHorizMm, safeExtMm, safeRoomMm);
+    const probeX = ox + dx * plannedDistMm;
+    const probeZ = oz + dz * plannedDistMm;
+
+    let score = Math.min(clearAllMm, desiredHorizMm + 400) * 1.15;
+
+    // 强硬规避朝向外墙外侧：若沿该方向很快撞上外墙，大幅扣分绝不选用
+    if (clearExtMm < 950) {
+      score -= 4200 - clearExtMm * 2;
+    } else if (clearExtMm < desiredHorizMm + 280) {
+      score -= (desiredHorizMm + 280 - clearExtMm) * 1.6;
+    } else {
+      score += 520;
+    }
+
+    // 房间内净空优先：相机落点留在当前房间多边形或建筑室内轮廓内
+    const inOwnRoom = Boolean(room && room.polygon.length >= 3 && isPointInPolygon2D(probeX, probeZ, room.polygon));
+    if (inOwnRoom) {
+      score += 460;
+    }
+    if (isIndoor && indoorRooms.length > 0) {
+      const inAnyIndoorRoom =
+        inOwnRoom || indoorRooms.some((r) => isPointInPolygon2D(probeX, probeZ, r.polygon));
+      score += inAnyIndoorRoom ? 280 : -2600;
+    }
+
+    // 偏向房间中心与户型内侧的自然俯视向量
+    if (toRoomCentroid) {
+      score += (dx * toRoomCentroid[0] + dz * toRoomCentroid[1]) * 260;
+    }
+    if (toBuildingCenter) {
+      score += (dx * toBuildingCenter[0] + dz * toBuildingCenter[1]) * 240;
+    }
+    if (defaultDir) {
+      score += (dx * defaultDir[0] + dz * defaultDir[1]) * 95;
+    }
+
+    if (!best || score > best.score) {
+      best = { dir: [dx, dz], clearAllMm, clearExtMm, score };
+    }
+  }
+
+  if (!best) return null;
+  return {
+    inwardDir: best.dir,
+    roomClearanceMm: best.clearAllMm,
+    exteriorClearanceMm: best.clearExtMm,
+    isCeilingTarget,
+    wallHeightMm: ceilingHeightMm,
+  };
+}
+
+/**
+ * 为任意 3D 选中设备构建聚焦目标；
+ * - 贴墙设备（86 开关 / 中控屏 / 门锁 / 门铃等）：自动解算安装墙室侧法线、优选无遮挡水平侧斜方向与防穿墙安全净空距离；
+ * - 非贴墙设备（吊顶吸顶灯/筒灯/射灯及小房间落地设备）：自动解算朝向房间中心/户型内侧的安全俯视向量，防止落到外墙外侧被实墙遮挡。
  */
 export function buildItemFocusTargetMm(
   item: ResolvedItem,
@@ -118,7 +288,10 @@ export function buildItemFocusTargetMm(
   };
 
   const wallFocusMode = getWallFocusMode(item.asset.id, item.asset.mountType);
-  if (!wallFocusMode) return base;
+  if (!wallFocusMode) {
+    const inward = resolveRoomInwardFocus(item, compiled);
+    return inward ? { ...base, ...inward } : base;
+  }
 
   const room = item.spec.roomId
     ? compiled.spec.rooms.find((r) => r.id === item.spec.roomId)
@@ -265,6 +438,54 @@ export function computeDeviceFocusPose(focusPointMm: FocusTargetMm): DeviceFocus
       fov: 36,
       durationMs: 1180,
     };
+  }
+
+  if (focusPointMm.closeUp && focusPointMm.inwardDir) {
+    const [rawDx, rawDz] = focusPointMm.inwardDir;
+    const len = Math.hypot(rawDx, rawDz);
+    if (len > 1e-4) {
+      const hx = rawDx / len;
+      const hz = rawDz / len;
+      const isCeiling = Boolean(focusPointMm.isCeilingTarget);
+      const baseHorizM = isCeiling ? 1.85 : 2.12;
+      const roomClearMm =
+        focusPointMm.roomClearanceMm !== undefined && Number.isFinite(focusPointMm.roomClearanceMm)
+          ? focusPointMm.roomClearanceMm
+          : Number.POSITIVE_INFINITY;
+      const extClearMm =
+        focusPointMm.exteriorClearanceMm !== undefined && Number.isFinite(focusPointMm.exteriorClearanceMm)
+          ? focusPointMm.exteriorClearanceMm
+          : Number.POSITIVE_INFINITY;
+
+      const maxSafeExtM = mm(safeClearanceLimitMm(extClearMm, 280, 160, 180));
+      const maxSafeRoomM = mm(safeClearanceLimitMm(roomClearMm, 240, 140, 280));
+      const horizDistM = Math.min(baseHorizM, maxSafeExtM, maxSafeRoomM);
+
+      const compactness = Math.max(
+        0,
+        Math.min(1, (baseHorizM - horizDistM) / Math.max(0.4, baseHorizM - 0.52))
+      );
+      const elevDeg = isCeiling ? 43 + compactness * 13 : 39 + compactness * 12;
+      const elevRad = (elevDeg * Math.PI) / 180;
+      let dy = Math.max(isCeiling ? 0.78 : 0.95, horizDistM * Math.tan(elevRad));
+
+      const roomClearM = mm(roomClearMm);
+      if (Number.isFinite(roomClearM) && roomClearM < horizDistM && roomClearM > 0.08) {
+        const wallH = mm(focusPointMm.wallHeightMm ?? 2800);
+        const minDyForWallTop = (wallH + 0.35 - ty) * (horizDistM / roomClearM);
+        if (minDyForWallTop > dy) {
+          dy = Math.min(minDyForWallTop, 3.2);
+        }
+      }
+
+      const camY = isCeiling ? ty + dy : Math.max(1.78, ty + dy);
+      return {
+        pos: new THREE.Vector3(tx + hx * horizDistM, camY, tz + hz * horizDistM),
+        target,
+        fov: isCeiling && compactness > 0.35 ? 36 : 34,
+        durationMs: 1180,
+      };
+    }
   }
 
   if (focusPointMm.closeUp) {

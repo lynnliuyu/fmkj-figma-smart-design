@@ -85,6 +85,8 @@ const details: Record<string, { target: THREE.Vector3Tuple; offset: THREE.Vector
   spotlight_fixture: { target: [0, 0.66, 0], offset: [1.02, 0.35, 2.69] },
   toilet_standard: { target: [0, 0.44, 0.36], offset: [1.32, 0.72, 1.94] },
   shower_set: { target: [0, 0.56, -0.08], offset: [0.95, 0.2, 2.1] },
+  pantry_shelving: { target: [0, 1.08, 0.21], offset: [1.38, 0.52, 2.65] },
+  entry_steps: { target: [0, 0.34, 0.04], offset: [1.65, 1.08, 2.52] },
 };
 
 export function showcaseFrame(slot: LabShowcaseSlot, aspect: number) {

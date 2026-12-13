@@ -22,7 +22,7 @@ describe('#515 whole-house collection', () => {
   it('partitions the live registry exactly once and searches Chinese names, aliases and identifiers', () => {
     expect(catalogGroups).toHaveLength(6);
     const all = matchingIds('', 'all');
-    expect(all).toHaveLength(109);
+    expect(all).toHaveLength(111);
     expect(new Set(all)).toEqual(new Set(ALL_ASSETS.map((asset) => asset.id)));
     expect(all.filter((id) => GLB_ASSET_OVERRIDES[id])).toHaveLength(55);
     expect(matchingIds('沙发', 'living')).toContain('sofa_3seat');
@@ -32,6 +32,8 @@ describe('#515 whole-house collection', () => {
     expect(matchingIds('沙发', 'bedroom')).toEqual([]);
     expect(matchingIds('充电桩', 'outdoor')).toContain('ev_charger_wallbox');
     expect(matchingIds('泳池', 'outdoor')).toContain('swimming_pool');
+    expect(matchingIds('储藏间', 'kitchen')).toContain('pantry_shelving');
+    expect(matchingIds('入户台阶', 'outdoor')).toContain('entry_steps');
   });
 
   it('builds every non-GLB product with finite physical extents and PBR surfaces', () => {

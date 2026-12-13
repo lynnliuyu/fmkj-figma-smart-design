@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, makeBoxPart, mm } from '../core/geometryUtils';
 import { mergeGroupMeshesByMaterial } from '../core/meshMerge';
 import { buildSwimmingPoolAssembly } from '../core/poolWaterBuilder';
-import type { AssetBuildContext, AssetDefinition } from '../core/types';
+import type { AssetBuildContext, AssetDefinition, WhiteModelMaterials } from '../core/types';
 import { applyGarageDoorOpenFraction, type GarageDoorKinematics } from '../core/wallBuilder';
 import {
   buildPlantFallback,
@@ -11,6 +11,262 @@ import {
   createFallbackHelpers,
   defineAsset,
 } from './parametricPlaceholder';
+
+interface EntryStepsPalette {
+  tread: THREE.MeshStandardMaterial;
+  riser: THREE.MeshStandardMaterial;
+  cheek: THREE.MeshStandardMaterial;
+  bronze: THREE.MeshStandardMaterial;
+  stepLedWarm: THREE.MeshStandardMaterial;
+  stepLedOff: THREE.MeshStandardMaterial;
+  stoneTex: THREE.DataTexture;
+}
+
+const entryStepsPalettes = new WeakMap<WhiteModelMaterials, EntryStepsPalette>();
+
+/** 程序化生成哑光洞石/石灰岩微孔石材肌理 DataTexture（Node/浏览器通用） */
+function createLimestoneGrainTexture(): THREE.DataTexture {
+  const size = 96;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const v = (y / size) * Math.PI * 2;
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const vein = Math.sin(u * 2 + Math.sin(v * 3) * 0.45) * 6 + Math.cos(v * 6 + u) * 4;
+      const pore = ((x * 53 + y * 97) % 29 === 0) ? -14 : (((x * 19 + y * 31) % 7) - 3) * 1.4;
+      const luma = clamp(Math.round(230 + vein + pore), 192, 248);
+      const offset = (y * size + x) * 4;
+      data[offset] = luma;
+      data[offset + 1] = Math.round(luma * 0.99);
+      data[offset + 2] = Math.round(luma * 0.96);
+      data[offset + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.repeat.set(3, 2);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function getEntryStepsPalette(materials: WhiteModelMaterials): EntryStepsPalette {
+  const cached = entryStepsPalettes.get(materials);
+  if (cached) return cached;
+  const stoneTex = createLimestoneGrainTexture();
+  const makeNamed = (
+    name: string,
+    params: THREE.MeshStandardMaterialParameters
+  ): THREE.MeshStandardMaterial => {
+    const mat = new THREE.MeshStandardMaterial(params);
+    mat.name = name;
+    return mat;
+  };
+  const palette: EntryStepsPalette = {
+    tread: makeNamed('EntrySteps_LimestoneTread', {
+      color: 0xd6d0c7,
+      roughness: 0.64,
+      metalness: 0.02,
+      map: stoneTex,
+      bumpMap: stoneTex,
+      bumpScale: 0.0014,
+    }),
+    riser: makeNamed('EntrySteps_ShadowRiser', {
+      color: 0x575652,
+      roughness: 0.78,
+      metalness: 0.04,
+    }),
+    cheek: makeNamed('EntrySteps_CheekWall', {
+      color: 0xbdb7ad,
+      roughness: 0.68,
+      metalness: 0.02,
+      map: stoneTex,
+      bumpMap: stoneTex,
+      bumpScale: 0.001,
+    }),
+    bronze: makeNamed('EntrySteps_BronzeTrim', {
+      color: 0x3c3834,
+      roughness: 0.36,
+      metalness: 0.68,
+    }),
+    stepLedWarm: makeNamed('EntrySteps_StepLedWarm', {
+      color: 0xffe4b8,
+      emissive: 0xffb85c,
+      emissiveIntensity: 1.45,
+      roughness: 0.22,
+      metalness: 0.02,
+    }),
+    stepLedOff: makeNamed('EntrySteps_StepLedOff', {
+      color: 0xc8c4bc,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+      roughness: 0.34,
+      metalness: 0.04,
+    }),
+    stoneTex,
+  };
+  entryStepsPalettes.set(materials, palette);
+  materials.get('stoneCounter').addEventListener('dispose', () => {
+    palette.tread.dispose();
+    palette.riser.dispose();
+    palette.cheek.dispose();
+    palette.bronze.dispose();
+    palette.stepLedWarm.dispose();
+    palette.stepLedOff.dispose();
+    palette.stoneTex.dispose();
+    entryStepsPalettes.delete(materials);
+  });
+  return palette;
+}
+
+/**
+ * 独栋室外入户台阶（`entry_steps`）：
+ * 建筑级雕塑感 4–5 级微倒角石灰岩悬浮踏步 + 深暖灰阴角踢脚基座 + 两侧低矮石材收边挡墙 + 暗青铜防滑嵌条 + 踏步挑檐下极细暗藏暖光灯带；
+ * 严格遵循 `pivotY='bottom'`, `pivotZ='center'`（`x ∈ [-w/2, w/2]`, `y ∈ [0, h]`, `z ∈ [-d/2, d/2]`），贴地零浮空零穿模，共享命名材质合并低 DrawCalls。
+ */
+function buildEntrySteps(ctx: AssetBuildContext): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'entry_steps_root';
+  const { width: w, depth: d, height: h } = ctx.size;
+  const pal = getEntryStepsPalette(ctx.materials);
+  const studio = ctx.params?.assetLabDetail === true;
+  const nightGlow = ctx.params?.nightGlow === false ? false : studio || ctx.params?.nightGlow === true;
+  const hlp = createFallbackHelpers(g, ctx.materials, ctx.showEdges);
+
+  const ledHousingGroup = new THREE.Group();
+  const ledDiffuserGroup = new THREE.Group();
+  const housingHlp = createFallbackHelpers(ledHousingGroup, ctx.materials, false);
+  const diffuserHlp = createFallbackHelpers(ledDiffuserGroup, ctx.materials, false);
+
+  const addStoneBox = (
+    bw: number,
+    bh: number,
+    bd: number,
+    x: number,
+    y: number,
+    z: number,
+    mat: THREE.Material,
+    radiusMm = 0
+  ) => {
+    if (bw < 2 || bh < 2 || bd < 2) return null;
+    const mesh = hlp.box(bw, bh, bd, x, y, z, 'stoneCounter', {
+      edges: false,
+      exact: true,
+      radiusMm: studio || radiusMm >= 3 ? radiusMm : 0,
+    });
+    mesh.material = mat;
+    return mesh;
+  };
+
+  // 1. 台阶级数与建筑比例（默认 720mm 高为 5 级 144mm 舒缓别墅踏步，640mm 为 4 级）
+  const stepCount = clamp(Math.round(h / 155), 3, 6);
+  const stepH = h / stepCount;
+  const treadT = clamp(stepH * 0.3, 34, 46);
+  const toeH = clamp(stepH * 0.19, 22, 30);
+  const cheekW = clamp(w * 0.048, 68, 112);
+  const stairW = Math.max(400, w - cheekW * 2);
+  const topLandingWeight = 1.32;
+  const unitStepD = d / (stepCount - 1 + topLandingWeight);
+  const overhang = clamp(unitStepD * 0.1, 20, 30);
+  const slabCols = stairW >= 1800 ? 3 : stairW >= 1100 ? 2 : 1;
+  const jointGap = 4;
+  const slabW = (stairW - jointGap * (slabCols - 1)) / slabCols;
+
+  // 2. 贴地阴角基座（底面精准落于 y = 0，前侧与外侧微退 22mm 形成悬浮阴影踢脚线）
+  const baseInset = 22;
+  addStoneBox(w - baseInset * 2, toeH, d - baseInset, 0, toeH * 0.5, -baseInset * 0.5, pal.riser);
+
+  // 3. 逐级构筑：高踏面位于 z = -d/2（靠门廊阈值），逐级向 z = +d/2 柔和跌落
+  let zCursor = -d * 0.5;
+  for (let i = 0; i < stepCount; i++) {
+    const runD = i === 0 ? unitStepD * topLandingWeight : unitStepD;
+    const zBack = zCursor;
+    const zFront = i === stepCount - 1 ? d * 0.5 : zCursor + runD;
+    const actualRunD = zFront - zBack;
+    const topY = h - i * stepH;
+    const riserTopY = topY - treadT;
+    const riserBottomY = toeH;
+    const riserH = Math.max(16, riserTopY - riserBottomY);
+
+    // 实心阴角内退踢面与承托石基（前缘内退 overhang，无中空缝隙）
+    const riserFrontZ = zFront - overhang;
+    const riserD = Math.max(40, riserFrontZ - zBack);
+    addStoneBox(stairW + 12, riserH, riserD, 0, riserBottomY + riserH * 0.5, zBack + riserD * 0.5, pal.riser);
+
+    // 顶面微倒角浅石灰岩踏板（宽幅自动留 4mm 建筑对缝）
+    const treadOverlapBack = i === 0 ? 0 : overhang + 6;
+    const treadStartZ = Math.max(-d * 0.5, zBack - treadOverlapBack);
+    const treadFullD = zFront - treadStartZ;
+    for (let c = 0; c < slabCols; c++) {
+      const sx = -stairW * 0.5 + slabW * 0.5 + c * (slabW + jointGap);
+      addStoneBox(slabW, treadT, treadFullD, sx, topY - treadT * 0.5, treadStartZ + treadFullD * 0.5, pal.tread, 4.5);
+    }
+
+    // 踏面前缘极细暗青铜防滑嵌条
+    const stripW = Math.max(120, stairW - 44);
+    addStoneBox(stripW, 2, 7, 0, topY + 0.4, zFront - 34, pal.bronze);
+
+    // 踏步悬挑底沿极细暗藏暖光灯槽（全级合并为 1 壳体 + 1 漫射体，联动场景夜间灯光，45° 俯视角下清晰可见柔和微光）
+    const ledLen = Math.max(160, stairW - 28);
+    const housingZ = zFront - Math.min(10, overhang * 0.36);
+    const housingY = riserTopY - 6;
+    const housingMesh = housingHlp.box(ledLen, 12, 14, 0, housingY, housingZ, 'metal', { edges: false, exact: true });
+    housingMesh.material = pal.bronze;
+    housingMesh.castShadow = housingMesh.receiveShadow = false;
+
+    const diffuserD = 9;
+    const diffuserZ = zFront - diffuserD * 0.5 - 2;
+    const diffuserMesh = diffuserHlp.box(Math.max(120, ledLen - 10), 8.5, diffuserD, 0, riserTopY - 7.5, diffuserZ, 'mep', {
+      edges: false,
+      exact: true,
+    });
+    diffuserMesh.material = nightGlow ? pal.stepLedWarm : pal.stepLedOff;
+    diffuserMesh.castShadow = diffuserMesh.receiveShadow = false;
+
+    // 4. 两侧阶梯式低矮雕塑收边挡墙（侧翼压顶不超总高 h，严控在 [-w/2, w/2] 包络内）
+    const cheekCapT = 26;
+    const cheekTopY = i === 0 ? h : Math.min(h, topY + clamp(stepH * 0.24, 22, 34));
+    const cheekBodyH = Math.max(20, cheekTopY - cheekCapT - toeH);
+    const cheekCenterZ = zBack + actualRunD * 0.5;
+    for (const sx of [-1, 1] as const) {
+      const cx = sx * (w * 0.5 - cheekW * 0.5);
+      addStoneBox(cheekW - 4, cheekBodyH, actualRunD - 1, cx, toeH + cheekBodyH * 0.5, cheekCenterZ, pal.cheek);
+      addStoneBox(cheekW, cheekCapT, actualRunD - 2, cx, cheekTopY - cheekCapT * 0.5, cheekCenterZ, pal.tread, 3.5);
+    }
+
+    zCursor = zFront;
+  }
+
+  // 合并全部踏步灯槽铝壳与漫射条（各为 1 DrawCall，且漫射条绑定至 cabinet_under 夜间智能灯带）
+  mergeGroupMeshesByMaterial(ledHousingGroup);
+  ledHousingGroup.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.name = 'entry_steps_led_housing';
+      obj.castShadow = obj.receiveShadow = false;
+      obj.renderOrder = 3;
+      obj.userData.isEmbeddedLightHousing = true;
+      obj.userData.embeddedStripZone = 'cabinet_under';
+    }
+  });
+  mergeGroupMeshesByMaterial(ledDiffuserGroup);
+  ledDiffuserGroup.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.name = 'entry_steps_led_diffuser';
+      obj.castShadow = obj.receiveShadow = false;
+      obj.renderOrder = 3;
+      obj.userData.isEmbeddedLightStrip = true;
+      obj.userData.embeddedStripZone = 'cabinet_under';
+    }
+  });
+
+  // 合并石材与青铜静态网格（4 共享材质合为 4 DrawCalls）
+  mergeGroupMeshesByMaterial(g);
+  g.add(ledHousingGroup, ledDiffuserGroup);
+  return g;
+}
 
 /** 沿两点在 XZ 平面与 Y 轴上构建一段倾斜栏杆或斜梁 */
 function makeSlopedBeamPart(opts: {
@@ -417,4 +673,10 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
       }
       return g;
     }, { mountType: 'floor', pivotY: 'bottom', pivotZ: 'center', ignoreFloorCollision: true }),
+
+  defineAsset('entry_steps', '独栋室外入户台阶', 'Exterior Villa Entry Steps', 'architectural',
+    [[2200, 1680, 720], [1000, 900, 320], [5600, 3600, 1400]],
+    ['入户台阶', '室外台阶', '玄关踏步', '门廊台阶', '别墅台阶', '室外踏步', '台阶', 'entry steps', 'porch steps', 'exterior steps', 'entrance steps', 'villa steps'],
+    '建筑级雕塑感多级石灰岩室外入户踏步，含 4–5 级微倒角悬浮踏面、柔和阴角内退踢脚、两侧石材收边挡墙、暗青铜防滑嵌条及夜间柔和点亮的踏步暗藏暖光灯带，支持贴地精准落位零穿模零浮空。',
+    buildEntrySteps, { mountType: 'floor', pivotY: 'bottom', pivotZ: 'center', ignoreFloorCollision: true }),
 ];

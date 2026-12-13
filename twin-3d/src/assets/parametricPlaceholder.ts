@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import {
   addEmbeddedLedChannel,
   addFourLegs,
+  clamp,
   makeBoxPart,
   makeCylinderPart,
   mm,
   type EmbeddedStripZone,
 } from '../core/geometryUtils';
+import { mergeGroupMeshesByMaterial } from '../core/meshMerge';
 import type {
   AssetBuildContext,
   AssetCategory,
@@ -556,4 +558,351 @@ export function buildApplianceFallback(
       hlp.box(w * 0.34, h * 0.12, 8, 0, -h * 0.24, d - 4, 'deviceAccent', { edges: false });
       return g;
   }
+}
+
+interface PantryPalette {
+  charcoal: THREE.MeshStandardMaterial;
+  oak: THREE.MeshStandardMaterial;
+  door: THREE.MeshStandardMaterial;
+  bin: THREE.MeshStandardMaterial;
+  jar: THREE.MeshStandardMaterial;
+  brass: THREE.MeshStandardMaterial;
+  oakTex: THREE.DataTexture;
+}
+
+const pantryPalettes = new WeakMap<WhiteModelMaterials, PantryPalette>();
+
+/** 程序化生成暖原木细直纹 DataTexture（无 DOM 依赖，Node/浏览器通用） */
+function createWarmOakGrainTexture(): THREE.DataTexture {
+  const width = 128;
+  const height = 64;
+  const data = new Uint8Array(width * height * 4);
+  for (let row = 0; row < height; row++) {
+    const v = (row / height) * Math.PI * 2;
+    const band = Math.sin(v * 5) * 9 + Math.sin(v * 13 + 0.8) * 5;
+    for (let col = 0; col < width; col++) {
+      const u = (col / width) * Math.PI * 2;
+      const wave = Math.sin(u * 2 + Math.sin(v * 3) * 0.65) * 6 + Math.cos(u * 7 + v * 2) * 3;
+      const fine = ((row * 37 + col * 17) % 11) - 5;
+      const luma = clamp(Math.round(224 + band + wave + fine * 0.65), 188, 250);
+      const offset = (row * width + col) * 4;
+      data[offset] = luma;
+      data[offset + 1] = Math.round(luma * 0.96);
+      data[offset + 2] = Math.round(luma * 0.9);
+      data[offset + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, width, height);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.repeat.set(2, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function getPantryPalette(materials: WhiteModelMaterials): PantryPalette {
+  const cached = pantryPalettes.get(materials);
+  if (cached) return cached;
+  const oakTex = createWarmOakGrainTexture();
+  const makeNamed = (
+    name: string,
+    params: THREE.MeshStandardMaterialParameters
+  ): THREE.MeshStandardMaterial => {
+    const mat = new THREE.MeshStandardMaterial(params);
+    mat.name = name;
+    return mat;
+  };
+  const palette: PantryPalette = {
+    charcoal: makeNamed('Pantry_MatteCharcoal', {
+      color: 0x262a31,
+      roughness: 0.42,
+      metalness: 0.56,
+    }),
+    oak: makeNamed('Pantry_WarmOak', {
+      color: 0xc2a17b,
+      roughness: 0.52,
+      metalness: 0.02,
+      map: oakTex,
+      bumpMap: oakTex,
+      bumpScale: 0.0012,
+    }),
+    door: makeNamed('Pantry_CashmereDoor', {
+      color: 0xdad3c7,
+      roughness: 0.56,
+      metalness: 0.02,
+    }),
+    bin: makeNamed('Pantry_WovenBin', {
+      color: 0x8f877b,
+      roughness: 0.78,
+      metalness: 0.02,
+    }),
+    jar: makeNamed('Pantry_CeramicJar', {
+      color: 0xd2cdc3,
+      roughness: 0.24,
+      metalness: 0.08,
+    }),
+    brass: makeNamed('Pantry_BrassAccent', {
+      color: 0xc4ab84,
+      roughness: 0.3,
+      metalness: 0.76,
+    }),
+    oakTex,
+  };
+  pantryPalettes.set(materials, palette);
+  materials.get('cabinet').addEventListener('dispose', () => {
+    palette.charcoal.dispose();
+    palette.oak.dispose();
+    palette.door.dispose();
+    palette.bin.dispose();
+    palette.jar.dispose();
+    palette.brass.dispose();
+    palette.oakTex.dispose();
+    pantryPalettes.delete(materials);
+  });
+  return palette;
+}
+
+/**
+ * 储藏间置物架 / 家政高柜（`pantry_shelving`）：
+ * 纤细哑光炭黑金属立柱骨架 + 暖原木纹多层搁板与备餐折衣台面 + 顶部/底部封闭羊绒灰家政柜门 + 克制收纳盒/瓶罐轮廓细节；
+ * 严格遵循 `pivotY='bottom'`, `pivotZ='back'`（`x ∈ [-w/2, w/2]`, `y ∈ [0, h]`, `z ∈ [0, d]`），自适应缩放贴墙零穿模，共享命名材质合并低 DrawCalls。
+ */
+export function buildPantryShelving(ctx: AssetBuildContext): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'pantry_shelving_root';
+  const { width: w, depth: d, height: h } = ctx.size;
+  const pal = getPantryPalette(ctx.materials);
+  const studio = ctx.params?.assetLabDetail === true;
+  const hlp = createFallbackHelpers(g, ctx.materials, ctx.showEdges);
+
+  const addBox = (
+    bw: number,
+    bh: number,
+    bd: number,
+    x: number,
+    y: number,
+    z: number,
+    mat: THREE.Material,
+    radiusMm = 0
+  ) => {
+    if (bw < 2 || bh < 2 || bd < 2) return null;
+    const mesh = hlp.box(bw, bh, bd, x, y, z, 'cabinet', {
+      edges: false,
+      exact: true,
+      radiusMm: studio || radiusMm >= 3 ? radiusMm : 0,
+    });
+    mesh.material = mat;
+    return mesh;
+  };
+
+  const addCyl = (
+    rTop: number,
+    rBot: number,
+    ch: number,
+    x: number,
+    y: number,
+    z: number,
+    mat: THREE.Material,
+    segs = studio ? 16 : 10
+  ) => {
+    if (rTop < 1.5 || ch < 2) return null;
+    const mesh = hlp.cyl(rTop, rBot, ch, x, y, z, 'cabinet', {
+      edges: false,
+      exact: true,
+      segs,
+    });
+    mesh.material = mat;
+    return mesh;
+  };
+
+  // 1. 骨架模数与比例分配（minSize 550×280×1400 至 maxSize 2600×650×2700 全区间自适应）
+  const postT = clamp(Math.min(w, d) * 0.036, 20, 26);
+  const bays = w >= 1680 ? 3 : w >= 920 ? 2 : 1;
+  const footH = 12;
+  const toeH = clamp(h * 0.036, 52, 82);
+  const counterT = clamp(h * 0.012, 22, 28);
+  const lowerTopY = clamp(h * 0.31, 440, 740);
+  const upperH = clamp(h * 0.195, 290, 450);
+  const upperBotY = Math.max(lowerTopY + 520, h - upperH);
+  const actualUpperH = Math.max(180, h - upperBotY);
+  const innerTotalW = Math.max(120, w - postT * 2);
+  const baySpan = (w - postT) / bays;
+  const backPanelT = 10;
+  const backPanelZ = 6; // z ∈ [1, 11]，贴墙零负向穿模
+
+  // 2. 落地调平脚垫 + 内退深炭踢脚底座（底面精准落于 y = 0）
+  for (let i = 0; i <= bays; i++) {
+    const px = -w * 0.5 + postT * 0.5 + i * baySpan;
+    for (const pz of [postT * 0.5, d - postT * 0.5]) {
+      addCyl(postT * 0.44, postT * 0.48, footH, px, footH * 0.5, pz, pal.charcoal, 10);
+      addBox(postT, h - footH, postT, px, footH + (h - footH) * 0.5, pz, pal.charcoal, 2);
+    }
+    // 侧面深度拉结横撑（底、台面、顶）
+    const sideTieD = Math.max(20, d - postT * 2);
+    for (const ty of [toeH - 10, lowerTopY - counterT - 8, upperBotY + 10, h - postT * 0.5]) {
+      addBox(postT * 0.72, 16, sideTieD, px, ty, d * 0.5, pal.charcoal);
+    }
+  }
+  const plinthD = Math.max(80, d - 52);
+  addBox(innerTotalW - 8, Math.max(20, toeH - footH), plinthD, 0, footH + (toeH - footH) * 0.5, plinthD * 0.5 + 10, pal.charcoal);
+
+  // 顶部与背部细钢横梁
+  addBox(innerTotalW, postT * 0.78, postT * 0.78, 0, h - postT * 0.39, postT * 0.5, pal.charcoal);
+  addBox(innerTotalW, postT * 0.78, postT * 0.78, 0, h - postT * 0.39, d - postT * 0.5, pal.charcoal);
+
+  // 3. 底部封闭家政地柜（深炭内箱 + 羊绒灰无拉手扣槽平板门板 + 香槟金细执手 + 暖原木操作台面）
+  const lowerCarcassH = Math.max(160, lowerTopY - counterT - toeH);
+  const doorT = 18;
+  const lowerCarcassD = Math.max(120, d - doorT - 12);
+  const shadowGrooveH = 20;
+  addBox(innerTotalW, lowerCarcassH, lowerCarcassD, 0, toeH + lowerCarcassH * 0.5, lowerCarcassD * 0.5 + 4, pal.charcoal);
+
+  const doorCount = w >= 1680 ? 4 : w >= 720 ? 2 : 1;
+  const doorGap = 4;
+  const totalDoorsW = innerTotalW - 6;
+  const singleDoorW = (totalDoorsW - doorGap * (doorCount - 1)) / doorCount;
+  const lowerDoorH = Math.max(120, lowerCarcassH - shadowGrooveH - 4);
+  const doorFrontZ = d - doorT * 0.5 - 3;
+
+  for (let i = 0; i < doorCount; i++) {
+    const dx = -totalDoorsW * 0.5 + singleDoorW * 0.5 + i * (singleDoorW + doorGap);
+    addBox(singleDoorW, lowerDoorH, doorT, dx, toeH + 2 + lowerDoorH * 0.5, doorFrontZ, pal.door, 2.5);
+    // 门板顶部极细香槟金暗装拉手条
+    const pullW = clamp(singleDoorW * 0.32, 70, 145);
+    addBox(pullW, 7, 10, dx, toeH + lowerDoorH - 18, d - 4, pal.brass, 2);
+  }
+  // 底部家政操作台面（微倒角暖原木板）
+  const counterD = Math.max(120, d - 12);
+  addBox(innerTotalW, counterT, counterD, 0, lowerTopY - counterT * 0.5, counterD * 0.5 + 8, pal.oak, 2.5);
+
+  // 4. 顶部封闭吊柜区（羊绒灰双/多门高柜 + 底部暗藏洗架灯槽）
+  const upperCarcassH = Math.max(140, actualUpperH - postT);
+  const upperCarcassD = Math.max(120, d - doorT - 10);
+  const upperCarcassY = upperBotY + upperCarcassH * 0.5;
+  addBox(innerTotalW, upperCarcassH, upperCarcassD, 0, upperCarcassY, upperCarcassD * 0.5 + 4, pal.charcoal);
+  const upperDoorH = Math.max(120, upperCarcassH - 10);
+  for (let i = 0; i < doorCount; i++) {
+    const dx = -totalDoorsW * 0.5 + singleDoorW * 0.5 + i * (singleDoorW + doorGap);
+    addBox(singleDoorW, upperDoorH, doorT, dx, upperBotY + 6 + upperDoorH * 0.5, doorFrontZ, pal.door, 2.5);
+    const pullW = clamp(singleDoorW * 0.28, 60, 130);
+    addBox(pullW, 6, 8, dx, upperBotY + 24, d - 4, pal.brass, 2);
+  }
+  // 吊柜底部极细嵌入洗架暖光灯槽（联动场景 cabinet_under 灯带分区）
+  if (innerTotalW >= 240) {
+    hlp.led(Math.max(160, innerTotalW - 44), 0, upperBotY - 3, Math.min(d - 42, d * 0.45), 'down', 'cabinet_under', {
+      channelWidthMm: 14,
+      channelDepthMm: 8,
+    });
+  }
+
+  // 5. 中段开放式暖原木多层搁板 + 温润木质背板 + 克制收纳盒/瓶罐轮廓细节
+  const openH = Math.max(360, upperBotY - lowerTopY);
+  // 开放区暖木背板（紧贴立柱后侧，z ∈ [1, 11]）
+  addBox(innerTotalW, openH + 10, backPanelT, 0, lowerTopY + openH * 0.5, backPanelZ, pal.oak);
+  // 开放区细密竖向阴影分缝条（在宽架上呈现优雅格栅层次）
+  for (let i = 1; i < bays; i++) {
+    const px = -w * 0.5 + postT * 0.5 + i * baySpan;
+    addBox(postT * 0.72, openH, 14, px, lowerTopY + openH * 0.5, backPanelZ + 6, pal.charcoal);
+  }
+
+  const shelfLevels = openH >= 860 ? 3 : 2;
+  const shelfT = clamp(h * 0.011, 20, 24);
+  const tierPitch = openH / (shelfLevels + 1);
+  const shelfD = Math.max(120, d - postT - 18);
+  const shelfZ = backPanelZ + backPanelT * 0.5 + shelfD * 0.5 + 2;
+
+  const shelfTopYs: number[] = [lowerTopY];
+  for (let s = 1; s <= shelfLevels; s++) {
+    const sy = lowerTopY + s * tierPitch;
+    // 搁板下方炭黑钢托梁
+    addBox(innerTotalW, 14, 14, 0, sy - shelfT * 0.5 - 7, postT * 0.5 + 8, pal.charcoal);
+    addBox(innerTotalW, 14, 14, 0, sy - shelfT * 0.5 - 7, d - postT * 0.5 - 8, pal.charcoal);
+    // 侧面托梁
+    for (let i = 0; i <= bays; i++) {
+      const px = -w * 0.5 + postT * 0.5 + i * baySpan;
+      addBox(postT * 0.65, 14, Math.max(20, d - postT * 2), px, sy - shelfT * 0.5 - 7, d * 0.5, pal.charcoal);
+    }
+    // 暖原木搁板本体
+    addBox(innerTotalW, shelfT, shelfD, 0, sy, shelfZ, pal.oak, 2.5);
+    shelfTopYs.push(sy + shelfT * 0.5);
+  }
+
+  // 克制建筑化收纳细节（严格按每格净宽/净高自适应缩放，绝不穿立柱或顶搁板）
+  const clearTierH = Math.max(140, tierPitch - shelfT - 26);
+  const propD = Math.max(90, Math.min(shelfD - 42, d * 0.68));
+  const propZ = shelfZ + 6;
+
+  const addStorageBin = (cx: number, baseY: number, bw: number, bh: number, bd: number) => {
+    if (bw < 90 || bh < 65 || bd < 80) return;
+    addBox(bw, bh, bd, cx, baseY + bh * 0.5, propZ, pal.bin, 6);
+    // 顶口收边 + 前立面极简暗扣槽
+    addBox(bw - 12, 6, bd - 12, cx, baseY + bh + 2, propZ, pal.oak, 2);
+    addBox(clamp(bw * 0.34, 34, 72), 14, 6, cx, baseY + bh * 0.66, propZ + bd * 0.5 - 1, pal.charcoal, 2);
+  };
+
+  const addCanisterCluster = (cx: number, baseY: number, spanW: number, maxH: number) => {
+    if (spanW < 110 || maxH < 100) return;
+    const rLarge = clamp(Math.min(spanW * 0.14, propD * 0.22), 26, 46);
+    const hLarge = clamp(maxH * 0.64, 110, 210);
+    const rMed = rLarge * 0.82;
+    const hMed = hLarge * 0.74;
+    const rSmall = rLarge * 0.66;
+    const hSmall = hLarge * 0.54;
+    const stepX = Math.min(spanW * 0.29, rLarge * 2.35);
+
+    // 高罐 + 暖木密封盖
+    addCyl(rLarge, rLarge * 0.96, hLarge, cx - stepX * 0.85, baseY + hLarge * 0.5, propZ - 14, pal.jar);
+    addCyl(rLarge * 0.92, rLarge * 0.95, 16, cx - stepX * 0.85, baseY + hLarge + 8, propZ - 14, pal.oak);
+    // 中瓶 + 细瓶颈与香槟金盖
+    addCyl(rMed * 0.92, rMed, hMed * 0.78, cx + stepX * 0.1, baseY + hMed * 0.39, propZ + 12, pal.jar);
+    addCyl(rMed * 0.42, rMed * 0.52, hMed * 0.22, cx + stepX * 0.1, baseY + hMed * 0.89, propZ + 12, pal.brass);
+    // 矮罐 + 暖木盖
+    if (spanW >= 220) {
+      addCyl(rSmall, rSmall, hSmall, cx + stepX * 0.98, baseY + hSmall * 0.5, propZ - 6, pal.jar);
+      addCyl(rSmall * 0.94, rSmall * 0.94, 12, cx + stepX * 0.98, baseY + hSmall + 6, propZ - 6, pal.oak);
+    }
+  };
+
+  const bayInnerW = baySpan - postT - 28;
+  for (let tierIdx = 0; tierIdx < shelfTopYs.length; tierIdx++) {
+    const baseY = shelfTopYs[tierIdx];
+    for (let b = 0; b < bays; b++) {
+      const bayCenterX = -w * 0.5 + postT * 0.5 + (b + 0.5) * baySpan;
+      const pattern = (tierIdx + b) % 3;
+      if (pattern === 0) {
+        // 双联编织/哑光收纳箱
+        const binCount = bayInnerW >= 420 ? 2 : 1;
+        const binGap = 24;
+        const binW = Math.min(280, (bayInnerW - binGap * (binCount - 1)) / binCount);
+        const binH = clamp(clearTierH * 0.56, 110, 185);
+        for (let k = 0; k < binCount; k++) {
+          const bx = binCount === 1 ? bayCenterX : bayCenterX + (k === 0 ? -1 : 1) * (binW * 0.5 + binGap * 0.5);
+          addStorageBin(bx, baseY, binW, binH, propD * 0.9);
+        }
+      } else if (pattern === 1) {
+        // 陶瓷/玻璃储物瓶罐群组
+        addCanisterCluster(bayCenterX, baseY, bayInnerW * 0.86, clearTierH);
+      } else {
+        // 一箱 + 一组高低瓶罐错落呼应
+        if (bayInnerW >= 360) {
+          const binW = Math.min(230, bayInnerW * 0.46);
+          const binH = clamp(clearTierH * 0.48, 95, 165);
+          addStorageBin(bayCenterX - bayInnerW * 0.24, baseY, binW, binH, propD * 0.86);
+          addCanisterCluster(bayCenterX + bayInnerW * 0.23, baseY, bayInnerW * 0.44, clearTierH);
+        } else {
+          addStorageBin(bayCenterX, baseY, Math.min(240, bayInnerW * 0.82), clamp(clearTierH * 0.5, 95, 165), propD * 0.86);
+        }
+      }
+    }
+  }
+
+  // 按共享命名材质静态合批，严控 DrawCalls（保留内嵌灯带节点供 sceneCompiler 动态开关）
+  mergeGroupMeshesByMaterial(g, {
+    keepPredicate: (mesh) =>
+      Boolean(mesh.userData.isEmbeddedLightStrip || mesh.userData.isEmbeddedLightHousing),
+  });
+  return g;
 }
