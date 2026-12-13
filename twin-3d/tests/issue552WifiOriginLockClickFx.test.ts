@@ -70,25 +70,37 @@ describe('#552 origin-centred Wi-Fi waves, ghost-lock removal and refined click 
     }
   });
 
-  it('slows concentric Wi-Fi wave emission to ~1.0s per ring and synchronizes calm hardware LED breathing (#560)', () => {
-    // 1. Exported cadence constants enforce ~1.0s emission interval, sparse ring loop, and slow LED breath
-    expect(WIFI_WAVE_EMIT_PERIOD_SEC).toBeCloseTo(1.0, 3);
-    expect(WIFI_WAVE_CYCLE_SEC / WIFI_WAVE_RING_COUNT).toBeCloseTo(1.0, 3);
-    expect(WIFI_WAVE_CYCLE_SEC).toBeGreaterThanOrEqual(2.5);
-    expect(WIFI_LED_BREATH_PERIOD_SEC).toBeGreaterThanOrEqual(3.5);
-    expect(WIFI_FIELD_BREATH_PERIOD_SEC).toBeGreaterThanOrEqual(5.0);
+  it('slows concentric Wi-Fi wave emission to 2.5s per ring (7.5s cycle) and synchronizes harmonic LED / field breathing', () => {
+    // 1. Exported cadence constants enforce 2.5s emission interval, 7.5s cycle, and harmonic 5.0s LED / 7.5s field breath
+    expect(WIFI_WAVE_EMIT_PERIOD_SEC).toBeCloseTo(2.5, 6);
+    expect(WIFI_WAVE_CYCLE_SEC).toBeCloseTo(7.5, 6);
+    expect(WIFI_WAVE_CYCLE_SEC / WIFI_WAVE_RING_COUNT).toBeCloseTo(2.5, 6);
+    expect(WIFI_LED_BREATH_PERIOD_SEC).toBeCloseTo(5.0, 6);
+    expect(WIFI_LED_BREATH_PERIOD_SEC / WIFI_WAVE_EMIT_PERIOD_SEC).toBeCloseTo(2.0, 6);
+    expect(WIFI_FIELD_BREATH_PERIOD_SEC).toBeCloseTo(7.5, 6);
+    expect(WIFI_FIELD_BREATH_PERIOD_SEC).toBeCloseTo(WIFI_WAVE_CYCLE_SEC, 6);
 
-    // 2. Time-series verification: ring progress wraps cleanly every 1.0s (emitPhase repeats at t + 1.0s)
+    // 2. Time-series verification: ring progress wraps cleanly every 2.5s (emitPhase repeats at t + 2.5s)
     const t0 = sampleWifiWaveCadence(0.25, 0.13);
-    const t1 = sampleWifiWaveCadence(1.25, 0.13);
+    const t1 = sampleWifiWaveCadence(2.75, 0.13);
     expect(t1.emitPhase).toBeCloseTo(t0.emitPhase, 6);
-    // At t = 0.0 (phase = 0), exactly one ring launches at 0.0; at t = 1.0, the next slot launches at 0.0
-    expect(sampleWifiWaveCadence(0.0, 0).ringProgress[0]).toBeCloseTo(0, 6);
-    expect(sampleWifiWaveCadence(1.0, 0).ringProgress[2]).toBeCloseTo(0, 6);
-    expect(sampleWifiWaveCadence(2.0, 0).ringProgress[1]).toBeCloseTo(0, 6);
-    expect(sampleWifiWaveCadence(3.0, 0).ringProgress[0]).toBeCloseTo(0, 6);
+    // Explicit t=0 / t=1.25 / t=2.5 cadence consistency: t=0 and t=2.5 share emitPhase=0, while t=1.25 is exact half-beat (0.5)
+    const at0 = sampleWifiWaveCadence(0.0, 0);
+    const at125 = sampleWifiWaveCadence(1.25, 0);
+    const at250 = sampleWifiWaveCadence(2.5, 0);
+    expect(at0.emitPhase).toBeCloseTo(0, 6);
+    expect(at125.emitPhase).toBeCloseTo(0.5, 6);
+    expect(at250.emitPhase).toBeCloseTo(at0.emitPhase, 6);
+    // At t = 0.0 (phase = 0), slot 0 launches at 0.0; at t = 1.25 each ring advances by 1/6 cycle; at t = 2.5/5.0/7.5 slots launch sequentially
+    expect(at0.ringProgress[0]).toBeCloseTo(0, 6);
+    expect(at125.ringProgress[0]).toBeCloseTo(1 / 6, 6);
+    expect(at125.ringProgress[1]).toBeCloseTo(0.5, 6);
+    expect(at125.ringProgress[2]).toBeCloseTo(5 / 6, 6);
+    expect(at250.ringProgress[2]).toBeCloseTo(0, 6);
+    expect(sampleWifiWaveCadence(5.0, 0).ringProgress[1]).toBeCloseTo(0, 6);
+    expect(sampleWifiWaveCadence(7.5, 0).ringProgress[0]).toBeCloseTo(0, 6);
 
-    // 3. Live shader material & hardware LED opacity cadence on compiled floorplan
+    // 3. Live shader material & hardware LED / field opacity cadence on compiled floorplan
     const fx = createSmartEffectsController(reference);
     const state = deriveSmartHomeState(reference, 'home');
     try {
@@ -96,14 +108,16 @@ describe('#552 origin-centred Wi-Fi waves, ghost-lock removal and refined click 
       const wifiGroup = fx.root.getObjectByName('fx_wifi_coverage')!;
       const firstDisc = meshesOf(wifiGroup.children[0])[0];
       const mat = firstDisc.material as THREE.ShaderMaterial;
-      // Removes the old fast 0.85 Hz competing pulse & 2.3 rad/s breath while retaining #552 origin core
+      // Removes old faster frequencies (0.85 Hz, 2.3 rad/s, 1.0 Hz) while retaining #552 origin core
       expect(mat.fragmentShader).not.toContain('uTime*.85');
       expect(mat.fragmentShader).not.toContain('uTime*2.3');
+      expect(mat.fragmentShader).not.toContain('uTime*1.000000');
       expect(mat.fragmentShader).toContain('exp(-r*r*240.)');
       expect(mat.fragmentShader).toContain(`uTime*${(1 / WIFI_WAVE_CYCLE_SEC).toFixed(6)}`);
       expect(mat.fragmentShader).toContain(`uTime*${(1 / WIFI_WAVE_EMIT_PERIOD_SEC).toFixed(6)}`);
+      expect(mat.fragmentShader).toContain(`uTime*${((Math.PI * 2) / WIFI_LED_BREATH_PERIOD_SEC).toFixed(6)}`);
 
-      // Hardware LED opacity repeats every WIFI_LED_BREATH_PERIOD_SEC (4.0s) rather than fast 2.5 rad/s
+      // Hardware LED opacity repeats every WIFI_LED_BREATH_PERIOD_SEC (5.0s)
       const ledGroup = fx.root.getObjectByName('fx_wifi_hardware_leds')!;
       const ledMesh = meshesOf(ledGroup)[0];
       const ledMat = ledMesh.material as THREE.MeshBasicMaterial;
@@ -115,6 +129,16 @@ describe('#552 origin-centred Wi-Fi waves, ghost-lock removal and refined click 
       const opAtFull = ledMat.opacity;
       expect(Math.abs(opAtHalf - opAt05)).toBeGreaterThan(0.01);
       expect(opAtFull).toBeCloseTo(opAt05, 5);
+
+      // Underlying field veil opacity repeats every WIFI_FIELD_BREATH_PERIOD_SEC (7.5s)
+      fx.update(state, 0.016, 0.5, 'night', new Set(), undefined, true);
+      const fieldAt05 = mat.uniforms.uFieldOpacity.value as number;
+      fx.update(state, 0.016, 0.5 + WIFI_FIELD_BREATH_PERIOD_SEC / 2, 'night', new Set(), undefined, true);
+      const fieldAtHalf = mat.uniforms.uFieldOpacity.value as number;
+      fx.update(state, 0.016, 0.5 + WIFI_FIELD_BREATH_PERIOD_SEC, 'night', new Set(), undefined, true);
+      const fieldAtFull = mat.uniforms.uFieldOpacity.value as number;
+      expect(Math.abs(fieldAtHalf - fieldAt05)).toBeGreaterThan(0.005);
+      expect(fieldAtFull).toBeCloseTo(fieldAt05, 5);
     } finally {
       fx.dispose();
     }

@@ -32,16 +32,16 @@ const signalRanges = {
 /** 面板 AP 主瓣半角：主瓣内满强度，墙后半圆衰减到约 0.4 倍（波纹仍为完整同心圆） */
 export const WIFI_PANEL_HALF_ANGLE = THREE.MathUtils.degToRad(89);
 
-/** 每台 AP / 路由同心圆波纹的发射周期（秒/圈，#560：调慢至约 1.0 秒 1 圈，从容优雅） */
-export const WIFI_WAVE_EMIT_PERIOD_SEC = 1.0;
+/** 每台 AP / 路由同心圆波纹的发射周期（秒/圈，调慢至 2.5 秒 1 圈，从容优雅） */
+export const WIFI_WAVE_EMIT_PERIOD_SEC = 2.5;
 /** 单台 AP 同时循环的同心圆波纹槽位数（配合柔和淡出，画面中常驻仅 1–2 圈，稀朗不急促） */
 export const WIFI_WAVE_RING_COUNT = 3;
-/** 单圈波纹自圆心滑行至覆盖外缘淡出的总行程周期（秒）= 槽位数 × 发射周期 */
+/** 单圈波纹自圆心滑行至覆盖外缘淡出的总行程周期（秒，2.5 × 3 = 7.5 秒平滑滑行淡出）= 槽位数 × 发射周期 */
 export const WIFI_WAVE_CYCLE_SEC = WIFI_WAVE_EMIT_PERIOD_SEC * WIFI_WAVE_RING_COUNT;
-/** 硬件 LED 与原点核的柔和微呼吸周期（秒，为波纹发射周期的整数倍，保持统一从容节律） */
-export const WIFI_LED_BREATH_PERIOD_SEC = 4.0;
-/** 底层覆盖光幕的超慢呼吸周期（秒） */
-export const WIFI_FIELD_BREATH_PERIOD_SEC = 6.0;
+/** 硬件 LED 与原点核的柔和微呼吸周期（秒，为 2.5 秒波纹发射周期的 2 倍整数谐振节律） */
+export const WIFI_LED_BREATH_PERIOD_SEC = 5.0;
+/** 底层覆盖光幕的超慢呼吸周期（秒，与 7.5 秒波纹总行程周期同步谐振） */
+export const WIFI_FIELD_BREATH_PERIOD_SEC = 7.5;
 
 const WIFI_WAVE_CYCLE_HZ = 1 / WIFI_WAVE_CYCLE_SEC;
 const WIFI_WAVE_EMIT_HZ = 1 / WIFI_WAVE_EMIT_PERIOD_SEC;
