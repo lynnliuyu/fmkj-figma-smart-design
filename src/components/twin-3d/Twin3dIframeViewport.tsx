@@ -72,6 +72,8 @@ export type Twin3dIframeViewportProps = {
   initialTheme?: Twin3dStudioTheme
   interactive?: boolean
   intro?: boolean
+  sharePermission?: 'sandbox' | 'view'
+  readonly?: boolean
   className?: string
   iframeClassName?: string
   hasFooter?: boolean
@@ -109,6 +111,8 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
       initialTheme,
       interactive = false,
       intro,
+      sharePermission,
+      readonly = false,
       className,
       iframeClassName,
       hasFooter = false,
@@ -153,6 +157,8 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
               theme: initialTheme,
               interactive,
               intro,
+              sharePermission,
+              readonly,
               configuredUrl,
             })
           : null,
@@ -165,6 +171,8 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
         initialTheme,
         interactive,
         intro,
+        sharePermission,
+        readonly,
         configuredUrl,
       ],
     )
@@ -279,26 +287,42 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
       }
     }, [postToTwin, sendCommands, setScene, setViewMode])
 
-    const sendInitOnce = useCallback(() => {
-      const { props: cur, payloadDigest } = latestRef.current
-      const win = iframeRef.current?.contentWindow
-      if (!readyRef.current || !cur.payload || !payloadDigest || !expectedOrigin || !win)
-        return false
-      const key = `${cur.mode}:${payloadDigest}`
-      if (sentInitKeyRef.current === key) return false
-      sentInitKeyRef.current = key
-      win.postMessage(
-        {
-          protocol: PROTOCOL,
-          kind: 'eevee:init_from_project',
-          project: cur.payload,
-          embedMode: cur.mode,
-          initialViewMode: cur.initialViewMode ?? '3d',
-        } satisfies Twin3dInboundMessage,
-        expectedOrigin,
-      )
-      return true
-    }, [expectedOrigin])
+    const sendInitOnce = useCallback(
+      (opts?: { force?: boolean; allowBeforeReady?: boolean }) => {
+        const { props: cur, payloadDigest } = latestRef.current
+        const win = iframeRef.current?.contentWindow
+        if (
+          (!readyRef.current && !opts?.allowBeforeReady) ||
+          !cur.payload ||
+          !payloadDigest ||
+          !expectedOrigin ||
+          !win
+        )
+          return false
+        const key = `${cur.mode}:${payloadDigest}`
+        if (!opts?.force && sentInitKeyRef.current === key) return false
+        sentInitKeyRef.current = key
+        win.postMessage(
+          {
+            protocol: PROTOCOL,
+            kind: 'eevee:init_from_project',
+            project: cur.payload,
+            embedMode: cur.mode,
+            initialViewMode: cur.initialViewMode ?? '3d',
+          } satisfies Twin3dInboundMessage,
+          expectedOrigin,
+        )
+        return true
+      },
+      [expectedOrigin],
+    )
+
+    useEffect(() => {
+      readyRef.current = false
+      setReady(false)
+      sentInitKeyRef.current = null
+      setReadyProjectKey(null)
+    }, [iframeSrc])
 
     useEffect(() => {
       if (!expectedOrigin) return
@@ -312,13 +336,19 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
 
         switch (msg.kind) {
           case 'twin:ready': {
+            const wasReady = readyRef.current
             readyRef.current = true
             setReady(true)
             cur.onReady?.()
-            const sent = sendInitOnce()
-            if (!sent && cur.payload && msg.planId === `eevee_${cur.payload.projectId}`) {
-              setReadyProjectKey(sentInitKeyRef.current)
+            const expectedPlanId = cur.payload ? `eevee_${cur.payload.projectId}` : null
+            if (expectedPlanId && msg.planId === expectedPlanId) {
+              const key = `${cur.mode}:${latestRef.current.payloadDigest}`
+              sentInitKeyRef.current = key
+              setReadyProjectKey(key)
+              return
             }
+            const awaitingProject = msg.planId === '__eevee_client_standby__'
+            sendInitOnce({ force: !wasReady || awaitingProject })
             return
           }
           case 'twin:point_selected':
@@ -386,6 +416,11 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
           <iframe
             ref={iframeRef}
             src={iframeSrc}
+            onLoad={() => {
+              if (!readyRef.current) {
+                sendInitOnce({ allowBeforeReady: true })
+              }
+            }}
             title={shareTitle ? `${shareTitle} · 3D 空间漫游` : 'Eevee 3D 智控空间'}
             className={cn(
               'block h-[560px] w-full border-0 lg:h-[680px]',

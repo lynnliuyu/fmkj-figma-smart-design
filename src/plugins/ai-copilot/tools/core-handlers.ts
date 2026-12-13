@@ -450,6 +450,7 @@ export const coreToolHandlers: Record<string, AiToolHandler> = {
           sku: r.sku ?? null,
           unit: r.unit ?? null,
           price: r.price ?? null,
+          pricePending: Boolean(r.pricePending),
           quantity: r.quantity ?? null,
         }))
         const merged = applyQuoteItemEdits(storedRows, itemEdits, removeItemIds)

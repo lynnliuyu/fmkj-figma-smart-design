@@ -4,7 +4,12 @@ import { appAuth } from '@/lib/app-auth'
 import { getPayloadClient } from '@/lib/payload'
 import { withProjectLock } from '@/lib/project-lock'
 import { rejectCrossOrigin } from '@/lib/same-origin'
-import { parseShareConfig, shareLinkState, type CollaboratorItem } from '@/lib/project-access'
+import {
+  parseShareConfig,
+  resolveRawInviteConfig,
+  shareLinkState,
+  type CollaboratorItem,
+} from '@/lib/project-access'
 
 const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status })
 
@@ -34,7 +39,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       id,
       depth: 0,
       overrideAccess: true,
-      select: { name: true, owner: true, collaborators: true, shareConfig: true },
+      select: {
+        name: true,
+        owner: true,
+        collaborators: true,
+        inviteConfig: true,
+        shareConfig: true,
+      },
     })
     .catch(() => null)
   if (!project) return fail(404, '项目不存在或已被删除')
@@ -42,9 +53,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const rawProj = project as unknown as {
     owner?: unknown
     collaborators?: CollaboratorItem[] | null
+    inviteConfig?: unknown
     shareConfig?: unknown
   }
-  const state = shareLinkState(rawProj.shareConfig, token, body.sharePassword)
+  const state = shareLinkState(resolveRawInviteConfig(rawProj), token, body.sharePassword)
   if (state.status === 'password-required') return fail(403, '请输入正确的协作访问密码')
   if (state.status === 'expired') return fail(403, '该协作链接已过期')
   if (state.status !== 'ok') return fail(403, '该协作链接已失效或已被项目管理员关闭')
@@ -71,11 +83,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       depth: 0,
       overrideAccess: true,
       req,
-      select: { owner: true, collaborators: true, shareConfig: true },
+      select: { owner: true, collaborators: true, inviteConfig: true, shareConfig: true },
     })
-    if (shareLinkState(latest.shareConfig, token, body.sharePassword).status !== 'ok')
+    const latestInvite = resolveRawInviteConfig(
+      latest as unknown as { inviteConfig?: unknown; shareConfig?: unknown },
+    )
+    if (shareLinkState(latestInvite, token, body.sharePassword).status !== 'ok')
       return fail(403, '该协作链接已变更，请重新打开邀请链接')
-    const shareConfig = parseShareConfig(latest.shareConfig)
+    const shareConfig = parseShareConfig(latestInvite)
     const ownerId = relId(latest.owner)
     if (ownerId && ownerId !== uid) {
       const current = (latest.collaborators ?? []).map((c) => ({ ...c, user: relId(c.user)! }))

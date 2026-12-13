@@ -24,7 +24,13 @@ import type { LandingShowcase, ShowcaseQuote } from '@/lib/landing-showcase'
 import { getPayloadClient } from '@/lib/payload'
 import { normalizeScene, planAreaOf, sceneAreas, scenePoints, sceneSheets } from '@/lib/point-scene'
 import { isDemoProjectName, projectDisplayName, quoteShortTitle } from '@/lib/project-name'
-import { isPendingQuotePrice, PENDING_QUOTE_PRICE_NOTE, quoteTotals } from '@/lib/quotes'
+import {
+  isPendingQuotePrice,
+  PENDING_QUOTE_PRICE_BADGE,
+  PENDING_QUOTE_PRICE_NOTE,
+  quoteTotals,
+} from '@/lib/quotes'
+import { resolveShareProjectAccess, toShareBackdropUrl } from '@/lib/share-link'
 import type { Media, Project } from '@/payload-types'
 import { PLUGIN_DOC_STYLES } from '@/plugins/doc-styles/styles'
 import { loadPublicProposalTemplates } from '@/plugins/proposal/registry'
@@ -35,7 +41,7 @@ import { ShareExportButton } from './share-export-button'
 import { SharedLinkExpired } from './share-gate'
 import { UnlockForm } from './unlock-form'
 import { isShareUnlocked } from './actions'
-import { parseShareConfig, shareLinkState, type ShareLinkState } from '@/lib/project-access'
+import type { ShareLinkState } from '@/lib/project-access'
 import { isValidTwin3dShell } from '@/lib/twin3d-payload'
 
 export const metadata: Metadata = {
@@ -50,57 +56,19 @@ const text = (v: unknown) => (typeof v === 'string' ? v : '')
 async function loadSharedShowcase(token: string) {
   const trimmed = token.trim()
   if (!trimmed || trimmed.length < 4 || trimmed.length > 80) return null
+  const access = await resolveShareProjectAccess<Project>(trimmed, {
+    allowDemo: true,
+    fullDoc: true,
+  })
+  if (access.status === 'invalid') return null
+  const project = access.project
+  const state: ShareLinkState =
+    access.status === 'expired'
+      ? { status: 'expired' }
+      : access.status === 'password-required'
+        ? { status: 'password-required' }
+        : { status: 'ok' }
   const payload = await getPayloadClient()
-
-  let project: Project | null = null
-  // 分享链接的校验状态：demo 链接恒为 ok；正式链接由 shareLinkState 判定。
-  // 显式标注成 ShareLinkState —— 否则 TS 会把类型收窄成初始值的字面量。
-  let state: ShareLinkState = { status: 'ok' }
-  if (trimmed === 'demo') {
-    const demoRes = await payload.find({
-      collection: 'projects',
-      where: { isDemoTemplate: { equals: true } },
-      limit: 1,
-      pagination: false,
-      depth: 0,
-      overrideAccess: true,
-    })
-    project = (demoRes.docs[0] as Project | undefined) ?? null
-  } else {
-    // 只拉取 id 与 shareConfig，避免扫描项目表时把数以百计的 pointMap 大 JSON 全部读进内存
-    const res = await payload.find({
-      collection: 'projects',
-      limit: 1000,
-      pagination: false,
-      depth: 0,
-      overrideAccess: true,
-      select: { shareConfig: true } as never,
-    })
-    // 用 shareLinkState 统一校验：一并检查「链接是否开启 / 凭证是否匹配 / 是否过期」。
-    // 过期的链接不再展示客户方案——2026-11-09 新增有效期能力时一并接上。
-    // 这里放行 password-required 只是为了让页面能渲染「输入密码」那一屏；
-    // 密码是否正确由 resolveShareGate() 再判一次。
-    // 注意：不要在 find 的回调里给 state 赋值——TS 的控制流分析看不到回调内的写入，
-    // 会把 state 的类型收窄成初始值。先算出命中项和状态，再在外面赋值。
-    const candidates = (res.docs as Project[]).map((p) => ({
-      project: p,
-      st: shareLinkState((p as unknown as { shareConfig?: unknown }).shareConfig, trimmed),
-    }))
-    const hit = candidates.find((c) => c.st.status !== 'invalid')
-    state = hit ? hit.st : { status: 'invalid' }
-    const matched = hit?.project
-    if (matched) {
-      project = (await payload
-        .findByID({
-          collection: 'projects',
-          id: matched.id,
-          depth: 0,
-          overrideAccess: true,
-        })
-        .catch(() => null)) as Project | null
-    }
-  }
-  if (!project) return null
 
   const ownerId = relId(project.owner)
   const [company, quotesRes, catalog] = await Promise.all([
@@ -124,31 +92,36 @@ async function loadSharedShowcase(token: string) {
   const points = scenePoints(scene.elements, allSheets, areas)
   const areaName = new Map(areas.map((a) => [a.id, a.name]))
 
-  const sheets = allSheets
-    .filter((s) => s.url)
-    .map((s, i) => ({
-      id: s.id,
-      name: s.name,
-      floor: floorTagFromSheetName(s.name) || `第${i + 1}层`,
-      url: s.url!,
-      width: s.width,
-      height: s.height,
-      ...(s.mmPerUnit ? { mmPerUnit: s.mmPerUnit, scaleSource: s.scaleSource ?? null } : {}),
-      points: points
-        .filter((p) => p.sheetId === s.id && p.rx != null && p.ry != null)
-        .map((p) => ({
-          id: p.id,
-          type: p.deviceType,
-          code: p.code,
-          rx: p.rx!,
-          ry: p.ry!,
-          room: p.areaId ? (areaName.get(p.areaId) ?? null) : null,
-          ...(typeof p.angle === 'number' && Number.isFinite(p.angle) ? { angle: p.angle } : {}),
-          ...(p.stripPath ? { stripPath: p.stripPath } : {}),
-          ...(p.stripLengthMm !== undefined ? { stripLengthMm: p.stripLengthMm } : {}),
-        })),
-      areas: areas.filter((a) => a.sheetId === s.id).map((a) => planAreaOf(a, s)),
-    }))
+  const sheets = allSheets.flatMap((s, i) => {
+    if (!s.url) return []
+    const safeSheetUrl = toShareBackdropUrl(trimmed, s.url, project.id)
+    if (!safeSheetUrl) return []
+    return [
+      {
+        id: s.id,
+        name: s.name,
+        floor: floorTagFromSheetName(s.name) || `第${i + 1}层`,
+        url: safeSheetUrl,
+        width: s.width,
+        height: s.height,
+        ...(s.mmPerUnit ? { mmPerUnit: s.mmPerUnit, scaleSource: s.scaleSource ?? null } : {}),
+        points: points
+          .filter((p) => p.sheetId === s.id && p.rx != null && p.ry != null)
+          .map((p) => ({
+            id: p.id,
+            type: p.deviceType,
+            code: p.code,
+            rx: p.rx!,
+            ry: p.ry!,
+            room: p.areaId ? (areaName.get(p.areaId) ?? null) : null,
+            ...(typeof p.angle === 'number' && Number.isFinite(p.angle) ? { angle: p.angle } : {}),
+            ...(p.stripPath ? { stripPath: p.stripPath } : {}),
+            ...(p.stripLengthMm !== undefined ? { stripLengthMm: p.stripLengthMm } : {}),
+          })),
+        areas: areas.filter((a) => a.sheetId === s.id).map((a) => planAreaOf(a, s)),
+      },
+    ]
+  })
 
   const docs = quotesRes.docs as unknown as Record<string, unknown>[]
   const finalQuoteId = relId((project as { finalQuote?: unknown }).finalQuote)
@@ -317,7 +290,6 @@ async function loadSharedShowcase(token: string) {
   const preset = showcasePreset(project.proposalTemplate, await loadPublicProposalTemplates())
 
   // 演示链接（/share/demo）只能浏览，不能提交意向
-  const shareCfg = parseShareConfig((project as unknown as { shareConfig?: unknown }).shareConfig)
   const hasTwin3d = isValidTwin3dShell((project as unknown as { twin3d?: unknown }).twin3d)
   return {
     data,
@@ -326,15 +298,23 @@ async function loadSharedShowcase(token: string) {
     projectId: String(project.id),
     canSubmit: trimmed !== 'demo',
     state,
-    passwordHash: shareCfg.passwordHash ?? null,
+    passwordHash: access.status === 'expired' ? null : access.passwordHash,
     preset,
     hasTwin3d,
   }
 }
 
-/** 业主免登录只读预览页：展示交互式点位图、横版方案与定稿报价单，支持一键导出方案与报价 PDF。 */
-export default async function ClientSharePage({ params }: { params: Promise<{ token: string }> }) {
+/** 业主免登录分享预览页：展示交互式点位图、3D 沙盒漫游、横版方案与定稿报价单，支持一键导出方案与报价 PDF。 */
+export default async function ClientSharePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>
+  searchParams?: Promise<{ readonly?: string }>
+}) {
   const { token } = await params
+  const sp = (await searchParams) ?? {}
+  const readonly3d = sp.readonly === '1'
   const shared = await loadSharedShowcase(token)
   if (!shared) notFound()
   const { data, company, compare, canSubmit, state, passwordHash, preset, projectId } = shared
@@ -417,7 +397,12 @@ export default async function ClientSharePage({ params }: { params: Promise<{ to
                     {data.quote.pendingPriceLines?.length ? '已定价合计' : '方案报价合计'}
                   </p>
                   <p className="text-3xl font-semibold tracking-tight tabular-nums">
-                    {money(data.quote.total)}
+                    {data.quote.lines.length === 0 &&
+                    (data.quote.pendingPriceLines?.length ?? 0) > 0 &&
+                    data.quote.fees.length === 0 &&
+                    !(data.quote.discount > 0)
+                      ? PENDING_QUOTE_PRICE_BADGE
+                      : money(data.quote.total)}
                   </p>
                   {data.quote.pendingPriceLines?.length ? (
                     <p className="text-xs text-muted-foreground">{PENDING_QUOTE_PRICE_NOTE}</p>
@@ -431,6 +416,7 @@ export default async function ClientSharePage({ params }: { params: Promise<{ to
                 <ShareTwin3dTabs
                   shareToken={token}
                   shareTitle={data.project.name}
+                  readonly={readonly3d}
                   planeSlot={
                     data.sheets.length > 0 ? (
                       <PlanDemo data={data} />

@@ -112,7 +112,7 @@ it('queues until the project handshake, sends ordered patches and leaves share m
           }),
         )
       })
-    expect(iframe.src).toContain('perm=view')
+    expect(iframe.src).toContain('perm=sandbox')
     await click('自动化剧本')
     await click('柔光起夜')
     expect(container.querySelector('[data-playback-status="waiting_3d"]')).not.toBeNull()
@@ -175,13 +175,14 @@ it('mounts standard autoplay + 5 whole-house scenes by default on project/share 
     const frameWindow = iframe.contentWindow!
     const post = vi.spyOn(frameWindow, 'postMessage').mockImplementation(() => undefined)
 
-    // Share mode stays strictly read-only with perm=view and mounts standard bar by default
-    expect(iframe.src).toContain('perm=view')
+    // Share mode defaults to pure-frontend perm=sandbox (zero fetch/DB writes) and mounts standard bar by default
+    expect(iframe.src).toContain('perm=sandbox')
+    expect(iframe.src).toContain('share=1')
     expect(container.querySelector('[data-slot="project-standard-scenes-bar"]')).not.toBeNull()
     expect(container.querySelector('[data-slot="project-car-home-badge"]')?.textContent).toContain(
       '人·车·家',
     )
-    expect(container.textContent).toContain('只读预览')
+    expect(container.textContent).toContain('沙盒体验')
     expect(container.querySelectorAll('[data-standard-scene]')).toHaveLength(5)
 
     // Complete handshake
@@ -275,6 +276,74 @@ it('mounts standard autoplay + 5 whole-house scenes by default on project/share 
     await act(async () => root.unmount())
     container.remove()
     vi.useRealTimers()
+    navigation.disableChildFrameNavigation = false
+    delete env.IS_REACT_ACT_ENVIRONMENT
+  }
+})
+
+it('preserves explicit readonly=1 / perm=view compatibility on share host', async () => {
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  const { navigation } = (
+    window as unknown as {
+      happyDOM: { settings: { navigation: { disableChildFrameNavigation: boolean } } }
+    }
+  ).happyDOM.settings
+  navigation.disableChildFrameNavigation = true
+  env.IS_REACT_ACT_ENVIRONMENT = true
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  try {
+    await act(async () =>
+      root.render(<Twin3dIframeHost mode="share" readonly payload={GARAGE_PROJECT_PAYLOAD} />),
+    )
+    const iframe = container.querySelector('iframe')!
+    expect(iframe.src).toContain('share=1')
+    expect(iframe.src).toContain('perm=view')
+    expect(iframe.src).toContain('readonly=1')
+    expect(container.textContent).toContain('只读预览')
+
+    // Re-handshakes cleanly when iframe emits standby twin:ready even after reload or mode switch
+    const frameWindow = iframe.contentWindow!
+    const post = vi.spyOn(frameWindow, 'postMessage').mockImplementation(() => undefined)
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: window.location.origin,
+          source: frameWindow,
+          data: {
+            protocol: '1.0',
+            kind: 'twin:ready',
+            planId: '__eevee_client_standby__',
+            entityCount: 0,
+          },
+        }),
+      )
+    })
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post.mock.calls[0]?.[0]).toMatchObject({
+      kind: 'eevee:init_from_project',
+      embedMode: 'share',
+    })
+    // Simulating iframe reload sending standby twin:ready again must re-deliver init_from_project
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: window.location.origin,
+          source: frameWindow,
+          data: {
+            protocol: '1.0',
+            kind: 'twin:ready',
+            planId: '__eevee_client_standby__',
+            entityCount: 0,
+          },
+        }),
+      )
+    })
+    expect(post).toHaveBeenCalledTimes(2)
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
     navigation.disableChildFrameNavigation = false
     delete env.IS_REACT_ACT_ENVIRONMENT
   }

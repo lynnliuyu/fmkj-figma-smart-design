@@ -153,7 +153,12 @@ export function QuoteEditor({
     () => quoteTotals(pricedItems, quote.fees, quote.discount),
     [pricedItems, quote.fees, quote.discount],
   )
-  const totalDisplay = formatQuoteTotalDisplay(totals.total, quote)
+  const allPendingQuote =
+    pricedItems.length === 0 &&
+    pendingPriceItems.length > 0 &&
+    totals.feeTotal === 0 &&
+    !(quote.discount > 0)
+  const totalDisplay = allPendingQuote ? '待报价' : formatQuoteTotalDisplay(totals.total, quote)
 
   const floorGroups = useMemo(
     () => buildQuoteFloorGroups(projectScene, projectDefaults, products, pricedItems),
@@ -411,6 +416,7 @@ export function QuoteEditor({
         sku: l.sku,
         unit: l.unit,
         price: l.price,
+        pricePending: Boolean(l.pendingPrice),
         quantity: l.quantity,
       })),
       fees: quote.fees.map(({ key: _k, ...f }) => f),

@@ -65,8 +65,13 @@ export function ProjectShareDialog({
     setLoading(true)
     try {
       const res = await fetch(`/projects/${projectId}/share`)
-      const data = (await res.json().catch(() => null)) as (ShareState & { ok?: boolean }) | null
-      if (res.ok && data?.ok) setState(data)
+      const data = (await res.json().catch(() => null)) as
+        | (ShareState & { ok?: boolean; inviteConfig?: ShareConfig })
+        | null
+      if (res.ok && data?.ok) {
+        const cfg = data.inviteConfig ?? data.shareConfig
+        if (cfg) setState({ ...data, shareConfig: cfg })
+      }
     } finally {
       setLoading(false)
     }
@@ -96,14 +101,16 @@ export function ProjectShareDialog({
       })
       const data = (await res.json().catch(() => null)) as {
         ok?: boolean
+        inviteConfig?: ShareConfig
         shareConfig?: ShareConfig
         error?: string
       } | null
-      if (!res.ok || !data?.ok || !data.shareConfig) {
+      const nextCfg = data?.inviteConfig ?? data?.shareConfig
+      if (!res.ok || !data?.ok || !nextCfg) {
         showToast({ body: data?.error ?? '修改失败', type: 'error' })
         return
       }
-      setState((prev) => (prev ? { ...prev, shareConfig: data.shareConfig! } : prev))
+      setState((prev) => (prev ? { ...prev, shareConfig: nextCfg } : prev))
       if (patch.resetToken) showToast({ body: '已重置协作链接，旧链接已失效' })
       else if (patch.role)
         showToast({

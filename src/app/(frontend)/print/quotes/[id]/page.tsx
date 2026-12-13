@@ -128,7 +128,12 @@ export default async function PrintQuotePage({
     fees,
     discount: quote.discount,
   })
-  const totalDisplay = emptyDraft ? '—' : yuan(pricedTotals.total)
+  const allPendingQuote =
+    items.length === 0 &&
+    pendingPriceItems.length > 0 &&
+    pricedTotals.feeTotal === 0 &&
+    !(quote.discount && quote.discount > 0)
+  const totalDisplay = emptyDraft ? '—' : allPendingQuote ? '待报价' : yuan(pricedTotals.total)
   const imageOf = (i: PrintQuoteItem) => {
     if (i.image && typeof i.image === 'object') {
       const u = resolveMediaUrl(i.image as Media)
@@ -296,7 +301,9 @@ export default async function PrintQuotePage({
                   ? undefined
                   : emptyDraft
                     ? '—'
-                    : yuan(pricedTotals.total).replace('.00', '')
+                    : allPendingQuote
+                      ? '待报价'
+                      : yuan(pricedTotals.total).replace('.00', '')
               }
               title={layout === 'budget' ? '方案预算概览' : '报价单'}
               subtitle={projectLabel ? `${projectLabel} · ${quoteLabel}` : quote.title}
@@ -332,7 +339,7 @@ export default async function PrintQuotePage({
                 ctx={layoutCtx}
                 pricedTotals={pricedTotals}
                 discount={quote.discount ?? 0}
-                emptyDraft={emptyDraft}
+                emptyDraft={emptyDraft || allPendingQuote}
                 totalDisplay={totalDisplay}
                 hasPendingPrices={pendingPriceItems.length > 0}
               />

@@ -17,11 +17,14 @@ export function ShareTwin3dTabs({
   shareTitle,
   planeSlot,
   iframeClassName,
+  readonly = false,
 }: {
   shareToken: string
   shareTitle: string
   planeSlot: ReactNode
   iframeClassName?: string
+  /** 显式兼容 readonly=1 模式；缺省以 perm=sandbox 纯前端 WebGL 沙盒体验模式运行（零写库/零实机指令）。 */
+  readonly?: boolean
 }) {
   const [tab, setTab] = useState<'2d' | '3d'>('2d')
   const [payload, setPayload] = useState<EeveeProjectTwinPayload | null>(null)
@@ -97,12 +100,14 @@ export function ShareTwin3dTabs({
             <div className={`${PLACEHOLDER_CLASS} h-[480px]`}>{error}</div>
           ) : loading || !payload ? (
             <div className={`${PLACEHOLDER_CLASS} h-[560px] lg:h-[640px]`}>
-              正在载入只读 3D 空间漫游…
+              {readonly ? '正在载入只读 3D 空间漫游…' : '正在载入 3D 空间沙盒漫游…'}
             </div>
           ) : (
             <Twin3dIframeHost
               mode="share"
               automation
+              readonly={readonly}
+              sharePermission={readonly ? 'view' : 'sandbox'}
               shareTitle={shareTitle}
               payload={payload}
               iframeClassName={iframeClassName}

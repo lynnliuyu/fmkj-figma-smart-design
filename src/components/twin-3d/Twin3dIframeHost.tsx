@@ -43,7 +43,8 @@ export const Twin3dIframeHost = forwardRef<
                 key={payloadDigest}
                 scripts={scripts}
                 hasGarage={hasGarage}
-                readOnly={mode === 'share'}
+                readOnly={mode === 'share' && Boolean(rest.readonly)}
+                sandbox={mode === 'share' && !rest.readonly && rest.sharePermission !== 'view'}
                 ready={readyProjectKey === `${mode}:${payloadDigest}`}
                 setScene={setScene}
                 setViewMode={setViewMode}

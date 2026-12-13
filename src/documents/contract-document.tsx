@@ -13,7 +13,7 @@ import {
 import type { DocStyle } from '@/documents/types'
 import type { CompanyInfo } from '@/lib/cached-data'
 import { fmtLongDate, paymentAmounts, rmbUpper } from '@/lib/contracts'
-import { yuan } from '@/lib/quotes'
+import { isPendingQuotePrice, PENDING_QUOTE_PRICE_BADGE, quoteTotals, yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 import type { Contract, Project, Quote } from '@/payload-types'
 
@@ -59,6 +59,35 @@ export function ContractDocument({
   const amounts = paymentAmounts(amount, payments)
   const items = quote?.items ?? []
   const fees = quote?.fees ?? []
+  const isItemPending = (item: NonNullable<Quote['items']>[number]) =>
+    isPendingQuotePrice(item, typeof item.product === 'object' ? item.product : false)
+  const pendingCount = items.filter(isItemPending).length
+  const hasPendingItems = pendingCount > 0
+  const pricedTotals = quote
+    ? quoteTotals(
+        items.map((item) => ({
+          price: item.price,
+          quantity: item.quantity,
+          pricePending: isItemPending(item),
+        })),
+        fees,
+        quote.discount ?? 0,
+      )
+    : null
+  const attachmentProductTotal = hasPendingItems
+    ? (pricedTotals?.productTotal ?? 0)
+    : (quote?.productTotal ?? pricedTotals?.productTotal ?? 0)
+  const attachmentFeeTotal = hasPendingItems
+    ? (pricedTotals?.feeTotal ?? 0)
+    : (quote?.feeTotal ?? pricedTotals?.feeTotal ?? 0)
+  const attachmentTotal = hasPendingItems
+    ? (pricedTotals?.total ?? 0)
+    : (quote?.total ?? pricedTotals?.total ?? 0)
+  const allPendingAttachment =
+    hasPendingItems &&
+    pendingCount === items.length &&
+    attachmentFeeTotal === 0 &&
+    !(quote?.discount && quote.discount > 0)
   const differs = quote ? Math.abs((quote.total ?? 0) - amount) > 0.001 : false
   const t = docTable(style)
   const formal = layout === 'formal'
@@ -432,23 +461,34 @@ export function ContractDocument({
                 </tr>
               </thead>
               <tbody>
-                {items.map((item, i) => (
-                  <tr key={item.id ?? i} className={t.row(i)}>
-                    <td className={td('tabular-nums')}>{i + 1}</td>
-                    <td className={td('[overflow-wrap:anywhere]')}>{item.name}</td>
-                    <td className={td('text-doc-muted [overflow-wrap:anywhere]')}>{item.sku}</td>
-                    <td className={td('text-right whitespace-nowrap tabular-nums')}>
-                      {yuan(item.price)}
-                    </td>
-                    <td className={td('text-right whitespace-nowrap tabular-nums')}>
-                      {item.quantity}
-                      {item.unit ? ` ${item.unit}` : ''}
-                    </td>
-                    <td className={td('text-right whitespace-nowrap tabular-nums')}>
-                      {yuan(item.price * item.quantity)}
-                    </td>
-                  </tr>
-                ))}
+                {items.map((item, i) => {
+                  const pending = isItemPending(item)
+                  return (
+                    <tr key={item.id ?? i} className={t.row(i)}>
+                      <td className={td('tabular-nums')}>{i + 1}</td>
+                      <td className={td('[overflow-wrap:anywhere]')}>{item.name}</td>
+                      <td className={td('text-doc-muted [overflow-wrap:anywhere]')}>{item.sku}</td>
+                      <td className={td('text-right whitespace-nowrap tabular-nums')}>
+                        {pending ? (
+                          <span className="text-doc-muted">{PENDING_QUOTE_PRICE_BADGE}</span>
+                        ) : (
+                          yuan(item.price)
+                        )}
+                      </td>
+                      <td className={td('text-right whitespace-nowrap tabular-nums')}>
+                        {item.quantity}
+                        {item.unit ? ` ${item.unit}` : ''}
+                      </td>
+                      <td className={td('text-right whitespace-nowrap tabular-nums')}>
+                        {pending ? (
+                          <span className="text-doc-muted">{PENDING_QUOTE_PRICE_BADGE}</span>
+                        ) : (
+                          yuan(item.price * item.quantity)
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
                 {fees.map((fee, i) => (
                   <tr key={fee.id ?? `fee-${i}`} className={t.row(items.length + i)}>
                     <td className={td('tabular-nums')}>{items.length + i + 1}</td>
@@ -463,8 +503,11 @@ export function ContractDocument({
             <div data-pdf-block className="mt-3 ml-auto w-60 space-y-1 text-[12px]">
               {(
                 [
-                  ['产品小计', yuan(quote.productTotal)],
-                  quote.feeTotal ? ['附加费用', yuan(quote.feeTotal)] : null,
+                  [
+                    '产品小计',
+                    allPendingAttachment ? PENDING_QUOTE_PRICE_BADGE : yuan(attachmentProductTotal),
+                  ],
+                  attachmentFeeTotal ? ['附加费用', yuan(attachmentFeeTotal)] : null,
                   quote.discount ? ['优惠', `-${yuan(quote.discount)}`] : null,
                 ] as ([string, string] | null)[]
               )
@@ -476,9 +519,16 @@ export function ContractDocument({
                   </div>
                 ))}
               <div className="flex items-baseline justify-between border-t border-doc-ink/30 pt-1.5">
-                <span className="doc-strong">报价合计</span>
-                <span className="doc-strong tabular-nums">{yuan(quote.total)}</span>
+                <span className="doc-strong">{hasPendingItems ? '已定价合计' : '报价合计'}</span>
+                <span className="doc-strong tabular-nums">
+                  {allPendingAttachment ? PENDING_QUOTE_PRICE_BADGE : yuan(attachmentTotal)}
+                </span>
               </div>
+              {hasPendingItems ? (
+                <p className="pt-1 text-right text-[11px] text-doc-muted">
+                  含 {pendingCount} 项{PENDING_QUOTE_PRICE_BADGE}设备，未计入已定价合计。
+                </p>
+              ) : null}
             </div>
           </section>
         ) : null}

@@ -12,7 +12,10 @@ import {
 } from '@/lib/client-feedback'
 import { shanghaiDate } from '@/lib/contracts'
 import { getPayloadClient } from '@/lib/payload'
+import { parseShareConfig, shareLinkState } from '@/lib/project-access'
+import { isPositiveQuotePrice } from '@/lib/quotes'
 import { findProjectIdByShareToken } from '@/lib/share-link'
+import { checkShareUnlocked } from '@/lib/share-unlock'
 import type { User } from '@/payload-types'
 
 import { round2, serviceFailure, trimText, updateDocStatus } from './service-helpers'
@@ -43,6 +46,7 @@ type QuoteItemRow = {
   name: string
   sku?: string | null
   price: number
+  pricePending?: boolean | null
   quantity: number
 }
 
@@ -71,10 +75,11 @@ export async function submitClientFeedback(
   if (Object.keys(fieldErrors).length)
     return { ok: false, error: Object.values(fieldErrors)[0]!, fieldErrors }
 
-  const projectId = await findProjectIdByShareToken(token)
+  const trimmedToken = typeof token === 'string' ? token.trim() : ''
+  const projectId = await findProjectIdByShareToken(trimmedToken)
   if (!projectId) return { ok: false, error: '分享链接已失效，请联系设计师获取新链接' }
   const payload = await getPayloadClient()
-  // 业主未登录：服务端以系统身份读取本项目的报价，用于核对方案与重新计算金额
+  // 业主未登录：服务端以系统身份读取本项目的分享安全配置与报价，强校验密码解锁态并重算金额
   const [project, quotesRes] = await Promise.all([
     payload
       .findByID({
@@ -82,7 +87,7 @@ export async function submitClientFeedback(
         id: projectId,
         depth: 0,
         overrideAccess: true,
-        select: { finalQuote: true },
+        select: { finalQuote: true, shareConfig: true },
       })
       .catch(() => null),
     payload.find({
@@ -96,6 +101,23 @@ export async function submitClientFeedback(
     }),
   ])
   if (!project) return { ok: false, error: '项目不存在或已被删除' }
+  const rawShareConfig = (project as unknown as { shareConfig?: unknown }).shareConfig
+  const shareState = shareLinkState(rawShareConfig, trimmedToken)
+  if (shareState.status === 'invalid') {
+    return { ok: false, error: '分享链接已失效，请联系设计师获取新链接' }
+  }
+  if (shareState.status === 'expired') {
+    return { ok: false, error: '分享链接已过期，请联系设计师重新发送' }
+  }
+  if (shareState.status === 'password-required') {
+    const shareCfg = parseShareConfig(rawShareConfig)
+    const unlocked = await checkShareUnlocked(trimmedToken, shareCfg.passwordHash).catch(
+      () => false,
+    )
+    if (!unlocked) {
+      return { ok: false, error: '请先输入访问密码解锁方案后再提交意向' }
+    }
+  }
   const quotes = quotesRes.docs
   const visible = clientVisibleQuoteIds(quotes, mainQuoteId(quotes, relId(project.finalQuote)))
   const quote = quotes.find((q) => String(q.id) === String(input?.quoteId))
@@ -119,7 +141,10 @@ export async function submitClientFeedback(
       name: i.name,
       sku: i.sku ?? null,
       quantity: i.quantity ?? 0,
-      amount: round2((i.price ?? 0) * (i.quantity ?? 0)),
+      amount:
+        i.pricePending === true && !isPositiveQuotePrice(i.price)
+          ? 0
+          : round2((i.price ?? 0) * (i.quantity ?? 0)),
     }))
   const quoteTotal = round2(quote.total ?? 0)
   const intentTotal = Math.max(0, round2(quoteTotal - deferred.reduce((s, d) => s + d.amount, 0)))
@@ -269,6 +294,7 @@ export async function createQuoteFromFeedback(
       sku: i.sku ?? null,
       unit: i.unit ?? null,
       price: i.price,
+      pricePending: Boolean(i.pricePending),
       quantity: i.quantity,
     }))
   const day = shanghaiDate(new Date(fb.createdAt))

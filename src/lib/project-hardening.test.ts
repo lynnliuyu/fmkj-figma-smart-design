@@ -82,12 +82,14 @@ it('协作邀请校验密码与过期时间；有效凭证仍可加入', async (
   expect(mocks.update).toHaveBeenCalledOnce()
 })
 
-it('只有实际协作者可以退出，所有者更新配置时保留安全字段', async () => {
+it('只有实际协作者可以退出，所有者更新协作配置仅写 inviteConfig 且保留安全字段、不覆盖业主 shareConfig', async () => {
   expect((await PUT(request('PUT', { action: 'leave' }), context)).status).toBe(403)
   expect(mocks.update).not.toHaveBeenCalled()
   mocks.user.mockResolvedValue({ ...user, id: 'owner' })
+  const inviteCfg = { ...config, token: 'collab-invite-token-separate' }
+  mocks.findByID.mockResolvedValue({ ...project, inviteConfig: inviteCfg })
   const before = await (await GET(request('GET'), context)).json()
-  expect(before.shareConfig).toMatchObject({ hasPassword: true })
+  expect(before.shareConfig).toMatchObject({ hasPassword: true, token: inviteCfg.token })
   expect(before.shareConfig).not.toHaveProperty('passwordHash')
   const changed = await (
     await PUT(request('PUT', { action: 'config', enabled: false }), context)
@@ -95,8 +97,10 @@ it('只有实际协作者可以退出，所有者更新配置时保留安全字�
   expect(changed.shareConfig).toMatchObject({ hasPassword: true, expiresAt, enabled: false })
   expect(changed.shareConfig).not.toHaveProperty('passwordHash')
   expect(mocks.update).toHaveBeenCalledWith(
-    expect.objectContaining({ data: { shareConfig: { ...config, enabled: false } } }),
+    expect.objectContaining({ data: { inviteConfig: { ...inviteCfg, enabled: false } } }),
   )
+  const updateData = mocks.update.mock.calls.at(-1)?.[0]?.data as Record<string, unknown>
+  expect(updateData).not.toHaveProperty('shareConfig')
 })
 
 it('保存业主链接时省略密码会保留密码，响应只包含状态', async () => {

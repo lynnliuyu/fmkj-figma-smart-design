@@ -17,7 +17,13 @@ import {
   POINT_SCOPES,
   type PointScope,
 } from '@/lib/point-scopes'
-import { isPositiveQuotePrice, QUOTE_STATUSES, requiresManualQuotePrice } from '@/lib/quotes'
+import {
+  hasCatalogPositivePrice,
+  isPendingQuotePrice,
+  isPositiveQuotePrice,
+  QUOTE_STATUSES,
+  requiresManualQuotePrice,
+} from '@/lib/quotes'
 import type { User } from '@/payload-types'
 
 import { deleteDocById, finiteNum, serviceFailure, trimText } from './service-helpers'
@@ -83,17 +89,21 @@ export function summarizePointMapForQuote(
   return { byId, summary, entries }
 }
 
-export const toQuoteItem = (p: CatalogProduct, deviceType: string, quantity: number) => ({
-  product: p.id,
-  deviceType: (p.deviceType ?? deviceType) as never,
-  image: p.image?.id ?? null,
-  name: p.name,
-  shortName: p.shortName ?? null,
-  sku: p.sku,
-  unit: p.unit,
-  price: p.price,
-  quantity,
-})
+export const toQuoteItem = (p: CatalogProduct, deviceType: string, quantity: number) => {
+  const pricePending = !requiresManualQuotePrice(p) && !hasCatalogPositivePrice(p)
+  return {
+    product: p.id,
+    deviceType: (p.deviceType ?? deviceType) as never,
+    image: p.image?.id ?? null,
+    name: p.name,
+    shortName: p.shortName ?? null,
+    sku: p.sku,
+    unit: p.unit,
+    price: pricePending ? 0 : p.price,
+    pricePending,
+    quantity,
+  }
+}
 
 /**
  * 从项目点位图生成草稿报价：点位指定产品 > 项目默认型号；都没有的点位记为待选型，不计入报价。
@@ -243,6 +253,19 @@ export async function syncQuoteWithPointMap(
         typeof keep.price === 'number' && Number.isFinite(keep.price) ? keep.price : null
       const skuTag = typeof keep.sku === 'string' && keep.sku.trim() ? keep.sku.trim() : null
       const missingCatalogName = (skuTag ? `已删除产品（${skuTag}）` : '已删除产品').slice(0, 200)
+      const keepWasPending =
+        (keep as { pricePending?: unknown }).pricePending === true ||
+        isPendingQuotePrice(keep, fallbackProduct)
+      const fallbackPrice =
+        keepPrice ??
+        (fallbackProduct && hasCatalogPositivePrice(fallbackProduct)
+          ? fallbackProduct.price
+          : isSameProduct && hasCatalogPositivePrice(p)
+            ? p.price
+            : null)
+      const pricePending = isPositiveQuotePrice(fallbackPrice)
+        ? false
+        : keepWasPending || fallbackPrice === null
       return {
         ...(keep.id ? { id: keep.id } : {}),
         product: keepProductId ?? null,
@@ -252,7 +275,8 @@ export async function syncQuoteWithPointMap(
         shortName: keepShortName ?? (fallbackProduct?.shortName?.trim() || null),
         sku: keep.sku ?? fallbackProduct?.sku ?? null,
         unit: keep.unit ?? fallbackProduct?.unit ?? null,
-        price: keepPrice ?? fallbackProduct?.price ?? (isSameProduct ? p.price : 0),
+        price: pricePending ? 0 : (fallbackPrice ?? 0),
+        pricePending,
         quantity: row.count,
       }
     }
@@ -289,6 +313,7 @@ export type QuoteInput = {
     sku?: string | null
     unit?: string | null
     price: number
+    pricePending?: boolean | null
     quantity: number
   }[]
   fees: { name: string; amount: number }[]
@@ -370,6 +395,26 @@ export async function saveQuoteInput(
       product && productId !== beforeProduct
         ? trimText(product.shortName ?? '', 24) || null
         : trimText(raw.shortName, 24) || before?.shortName || null
+    // 显式待报价状态：填入正价自动清零；换为无正价目录品自动置 true；正价品手工改 0 且未标待报价时保留为 0 元赠品
+    const swappedProduct = Boolean(product && productId !== beforeProduct)
+    let pricePending = false
+    if (isPositiveQuotePrice(price)) {
+      pricePending = false
+    } else if (swappedProduct && product) {
+      pricePending =
+        (!manualPrice && !hasCatalogPositivePrice(product)) || raw.pricePending === true
+    } else if (product && !manualPrice && !hasCatalogPositivePrice(product)) {
+      pricePending = true
+    } else if (typeof raw.pricePending === 'boolean') {
+      pricePending = raw.pricePending
+    } else if (before) {
+      pricePending =
+        Boolean((before as { pricePending?: unknown }).pricePending) ||
+        isPendingQuotePrice({ name, sku: raw.sku, price }, product)
+    } else {
+      pricePending = isPendingQuotePrice({ name, sku: raw.sku, price }, product)
+    }
+
     items.push({
       ...(rowId ? { id: rowId } : {}),
       product: productId,
@@ -383,6 +428,7 @@ export async function saveQuoteInput(
           : trimText(raw.sku, 100) || null,
       unit: trimText(raw.unit, 10) || null,
       price,
+      pricePending,
       quantity,
     })
   }
