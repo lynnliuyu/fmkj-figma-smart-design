@@ -221,7 +221,10 @@ describe('homepage villa example', () => {
     expect(drawer.querySelector('[data-slot="quote-room-view"]')).not.toBeNull()
     expect(drawer.textContent).toContain('¥50,203')
     click('[data-quote-mode-btn="integrator"]')
-    for (const tab of ['quote', 'automation', 'roughin', 'delivery']) {
+    expect(
+      drawer.querySelector('[data-proposal-tab="roughin"], [data-proposal-tab="delivery"]'),
+    ).toBeNull()
+    for (const tab of ['quote', 'automation']) {
       click(`[data-proposal-tab="${tab}"]`)
       expect(drawer.textContent).not.toMatch(noPrices)
       expect(drawer.querySelector('[data-focus-room]')).toBeNull()
