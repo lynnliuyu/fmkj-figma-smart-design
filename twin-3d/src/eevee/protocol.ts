@@ -193,6 +193,7 @@ export const eeveeInboundMessageSchema = createSchema<EeveeInboundMessage>(
     'eevee:set_scene': msg('eevee:set_scene', { sceneId: sceneEnum }),
     'eevee:apply_scene': msg('eevee:apply_scene', { sceneId: sceneEnum }),
     'eevee:toggle_smart_panel': msg('eevee:toggle_smart_panel', { collapsed: boolOpt }),
+    'eevee:set_smart_panel_open': msg('eevee:set_smart_panel_open', { open: vBool }),
     'eevee:set_hud_mode': msg('eevee:set_hud_mode', { hud: vEnum(['default', 'frameless']) }),
     'eevee:set_hero_progress': msg('eevee:set_hero_progress', { progress: vNum({ min: 0, max: 1 }) }),
     'eevee:set_hero_stage': msg('eevee:set_hero_stage', { stage: heroStageEnum, animateMorph: boolOpt, durationSec: durationOpt }),
@@ -224,6 +225,7 @@ export type EeveeInboundMessage = InboundBase & (
   | { kind: 'eevee:set_scene'; sceneId: 'home' | 'warm_vibe' | 'soft_glow' | 'cinema' | 'bright' | 'night' | 'away' }
   | { kind: 'eevee:apply_scene'; sceneId: 'home' | 'warm_vibe' | 'soft_glow' | 'cinema' | 'bright' | 'night' | 'away' }
   | { kind: 'eevee:toggle_smart_panel'; collapsed?: boolean }
+  | { kind: 'eevee:set_smart_panel_open'; open: boolean }
   | { kind: 'eevee:set_hud_mode'; hud: 'default' | 'frameless' }
   | { kind: 'eevee:set_hero_progress'; progress: number }
   | { kind: 'eevee:set_hero_stage'; stage: HeroShowcaseStage; animateMorph?: boolean; durationSec?: number }
@@ -271,6 +273,7 @@ export type EeveeOutboundMessage = OutboundBase & (
     }
   | { kind: 'twin:open_quote_item'; pointId: string; quoteId?: string | null; quoteItemId?: string | null; productId?: string | null }
   | { kind: 'twin:view_mode_changed'; viewMode: '2d' | '3d' }
+  | { kind: 'eevee:smart_panel_state'; open: boolean }
   | { kind: 'twin:snapshot_ready'; requestId: string; ok: boolean; dataUrl?: string; width?: number; height?: number; error?: string }
   | { kind: 'twin:hero_wheel'; deltaY: number }
   | { kind: 'twin:loading_progress'; percent: number; stage: string; loadedCount: number; totalCount: number; loadedBytes: number; totalBytes: number; done: boolean }

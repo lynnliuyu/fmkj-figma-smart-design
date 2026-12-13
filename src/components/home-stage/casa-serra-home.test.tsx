@@ -151,9 +151,11 @@ describe('首页画廊', () => {
       html.indexOf('</fieldset>', html.indexOf('data-slot="gallery-rail"')),
     )
     expect(html.indexOf('data-slot="gallery-rail"')).toBeGreaterThan(html.indexOf('</header>'))
-    for (const label of ['时间', '场景']) {
+    for (const label of ['智控', '时间', '场景']) {
       expect(rail).toContain(label)
     }
+    expect(rail.indexOf('data-picker="smart"')).toBeLessThan(rail.indexOf('data-picker="time"'))
+    expect(rail.indexOf('data-picker="time"')).toBeLessThan(rail.indexOf('data-picker="scene"'))
     // 顶栏零实心按钮 / 分段胶囊：不再使用 Astryx Button / IconButton / SegmentedControl 盒子
     expect(header).not.toMatch(/astryx-button|astryx-icon-button|astryx-segmented-control/)
     expect(html).toContain(ICP_FILING_NUMBER)

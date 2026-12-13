@@ -1,36 +1,37 @@
 /* ==========================================================================
    Smart Home Digital Twin Control Panel (sh-*)
-   Frameless Architectural Gallery Edition (#581)
-   100% aligned with homepage .gallery-* & .home-trigger-log minimalism:
-   - Zero card boxes, zero solid dark plates, zero nested tiles, zero box-shadows
+   Right-Anchored Ultra-Minimal Frameless Edition (#589)
+   - Anchored on the right side (left half 100% unobstructed)
+   - Zero card boxes, zero solid plates, zero backdrop blur, zero box-shadows
    - Pure floating typography + 1px hairlines + 1.5px active indicator underlines
    - Full 4-theme adaptive contrast (night / sunset dark; sunny / mist light)
    ========================================================================== */
 
 .sh-control-deck {
   --sh-ink: rgba(248, 247, 244, 0.96);
-  --sh-secondary: rgba(232, 236, 240, 0.78);
-  --sh-muted: rgba(214, 221, 230, 0.58);
+  --sh-secondary: rgba(232, 236, 240, 0.8);
+  --sh-muted: rgba(214, 221, 230, 0.6);
   --sh-subtle: rgba(196, 206, 218, 0.42);
   --sh-rule: rgba(255, 255, 255, 0.14);
   --sh-rule-soft: rgba(255, 255, 255, 0.08);
-  --sh-track: rgba(255, 255, 255, 0.2);
+  --sh-track: rgba(255, 255, 255, 0.22);
   --sh-accent: #f3d5a5;
   --sh-cool: #8fdbf8;
   --sh-heat: #fbc07d;
   --sh-safe: #6ee7b7;
   --sh-alert: #fda4af;
-  --sh-halo: rgba(8, 10, 15, 0.84);
+  --sh-halo: rgba(8, 10, 15, 0.86);
   --sh-text-shadow:
     0 0 1px var(--sh-halo),
     0 1px 2px var(--sh-halo),
     0 0 12px var(--sh-halo);
 
   position: fixed;
-  left: 24px;
-  top: 68px;
-  width: 248px;
-  max-height: calc(100vh - 180px);
+  left: auto;
+  right: 24px;
+  top: 112px;
+  width: 256px;
+  max-height: calc(100vh - 188px);
   z-index: 21;
   display: flex;
   flex-direction: column;
@@ -49,22 +50,32 @@
   user-select: none;
   pointer-events: auto;
   opacity: 1;
-  transform: translateY(0);
+  transform: translateX(0);
   transition:
-    opacity 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
     color 200ms ease;
+}
+
+/* 嵌入首页 / 无框分享页：与右侧三合一纵列（智控 / 时间 / 场景）右缘齐平，
+ * 优雅落于纵列下方纯空白画布区（避让顶栏、纵列、3D 主体与底栏备案号），昼夜对比度极致清晰 */
+.embed-hero .sh-control-deck,
+.hud-frameless .sh-control-deck {
+  right: clamp(1rem, 2.75vw, 2.75rem);
+  top: calc(clamp(5.75rem, 22vh, 14rem) + 132px);
+  width: 256px;
+  max-height: min(440px, calc(100vh - clamp(5.75rem, 22vh, 14rem) - 188px));
 }
 
 .sh-control-deck.is-hidden {
   opacity: 0;
   pointer-events: none;
-  transform: translateY(-4px);
+  transform: translateX(8px);
 }
 
 .sh-control-deck.is-collapsed {
   width: auto;
-  max-width: 248px;
+  max-width: 256px;
   max-height: none;
 }
 
@@ -72,56 +83,56 @@
 .sh-control-deck[data-theme='sunset'],
 .theme-sunset .sh-control-deck:not([data-theme='sunny']):not([data-theme='mist']) {
   --sh-ink: rgba(255, 250, 242, 0.96);
-  --sh-secondary: rgba(250, 238, 222, 0.8);
-  --sh-muted: rgba(242, 226, 206, 0.62);
+  --sh-secondary: rgba(250, 238, 222, 0.82);
+  --sh-muted: rgba(242, 226, 206, 0.64);
   --sh-subtle: rgba(235, 215, 192, 0.46);
   --sh-rule: rgba(255, 242, 226, 0.17);
   --sh-rule-soft: rgba(255, 242, 226, 0.09);
   --sh-track: rgba(255, 242, 226, 0.22);
   --sh-accent: #fae0b4;
-  --sh-halo: rgba(28, 17, 19, 0.82);
+  --sh-halo: rgba(28, 17, 19, 0.84);
 }
 
 .sh-control-deck[data-theme='sunny'],
 .sh-control-deck[data-tone='light'],
 .theme-sunny .sh-control-deck:not([data-theme='night']):not([data-theme='sunset']) {
-  --sh-ink: rgba(24, 24, 27, 0.94);
-  --sh-secondary: rgba(24, 24, 27, 0.76);
-  --sh-muted: rgba(24, 24, 27, 0.56);
-  --sh-subtle: rgba(24, 24, 27, 0.4);
-  --sh-rule: rgba(24, 24, 27, 0.16);
-  --sh-rule-soft: rgba(24, 24, 27, 0.09);
-  --sh-track: rgba(24, 24, 27, 0.18);
-  --sh-accent: #9a5b1a;
-  --sh-cool: #0b668c;
-  --sh-heat: #b45309;
-  --sh-safe: #146c43;
+  --sh-ink: rgba(18, 20, 24, 0.96);
+  --sh-secondary: rgba(18, 20, 24, 0.86);
+  --sh-muted: rgba(18, 20, 24, 0.68);
+  --sh-subtle: rgba(18, 20, 24, 0.48);
+  --sh-rule: rgba(18, 20, 24, 0.2);
+  --sh-rule-soft: rgba(18, 20, 24, 0.11);
+  --sh-track: rgba(18, 20, 24, 0.22);
+  --sh-accent: #8c4f12;
+  --sh-cool: #095b7e;
+  --sh-heat: #a64b06;
+  --sh-safe: #11623c;
   --sh-alert: #c81e1e;
-  --sh-halo: rgba(246, 245, 241, 0.92);
+  --sh-halo: rgba(255, 255, 255, 0.94);
   --sh-text-shadow:
-    0 0 1px var(--sh-halo),
-    0 1px 2px var(--sh-halo),
+    0 0 2px var(--sh-halo),
+    0 1px 3px var(--sh-halo),
     0 0 14px var(--sh-halo);
 }
 
 .sh-control-deck[data-theme='mist'],
 .theme-mist .sh-control-deck:not([data-theme='night']):not([data-theme='sunset']) {
-  --sh-ink: rgba(18, 24, 34, 0.94);
-  --sh-secondary: rgba(18, 24, 34, 0.76);
-  --sh-muted: rgba(18, 24, 34, 0.58);
-  --sh-subtle: rgba(18, 24, 34, 0.42);
-  --sh-rule: rgba(18, 24, 34, 0.16);
-  --sh-rule-soft: rgba(18, 24, 34, 0.09);
-  --sh-track: rgba(18, 24, 34, 0.2);
-  --sh-accent: #8f5318;
-  --sh-cool: #0a5f85;
-  --sh-heat: #b45309;
-  --sh-safe: #146c43;
+  --sh-ink: rgba(16, 22, 32, 0.96);
+  --sh-secondary: rgba(16, 22, 32, 0.86);
+  --sh-muted: rgba(16, 22, 32, 0.68);
+  --sh-subtle: rgba(16, 22, 32, 0.48);
+  --sh-rule: rgba(16, 22, 32, 0.2);
+  --sh-rule-soft: rgba(16, 22, 32, 0.11);
+  --sh-track: rgba(16, 22, 32, 0.22);
+  --sh-accent: #874c12;
+  --sh-cool: #0a587c;
+  --sh-heat: #a64b06;
+  --sh-safe: #11623c;
   --sh-alert: #c81e1e;
-  --sh-halo: rgba(232, 238, 246, 0.9);
+  --sh-halo: rgba(240, 244, 250, 0.94);
   --sh-text-shadow:
-    0 0 1px var(--sh-halo),
-    0 1px 2px var(--sh-halo),
+    0 0 2px var(--sh-halo),
+    0 1px 3px var(--sh-halo),
     0 0 14px var(--sh-halo);
 }
 
@@ -156,13 +167,11 @@
   outline-offset: 2px;
 }
 
-/* Read-only mode: keep expand/collapse & tab browsing interactive, lock device mutations */
-.sh-control-deck.is-readonly .sh-scene-strip,
+/* Read-only mode: allow browsing tabs & closing, lock device writes */
 .sh-control-deck.is-readonly .sh-tab-pane .sh-quick-actions,
 .sh-control-deck.is-readonly .sh-tab-pane .sh-inline-seg,
 .sh-control-deck.is-readonly .sh-tab-pane .sh-row,
 .sh-control-deck.is-readonly .sh-tab-pane .sh-finetune,
-.sh-control-deck.is-readonly .sh-tab-pane .sh-drill-btn,
 .sh-control-deck.is-readonly .sh-tab-pane input[type='range'] {
   pointer-events: none;
   opacity: 0.78;
@@ -182,8 +191,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 0 8px;
-  margin-bottom: 8px;
+  padding: 0 0 7px;
+  margin-bottom: 6px;
   border-bottom: 1px solid var(--sh-alert);
   cursor: pointer;
 }
@@ -221,13 +230,13 @@
 }
 
 /* ==========================================================================
-   2. Header (Expanded & Single-Line Frameless Collapsed Entry)
+   2. Right-Edge Collapsed Entry (Standalone Only) & Unified 2-Tab Header
    ========================================================================== */
 
 .sh-collapsed-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   padding: 4px 0;
   font-size: 12.5px;
   font-weight: 500;
@@ -249,7 +258,7 @@
 
 .sh-collapsed-trigger:hover .sh-collapsed-caret {
   color: var(--sh-ink);
-  transform: translateX(2px);
+  transform: translateX(-2px);
 }
 
 .sh-collapsed-alert {
@@ -260,47 +269,28 @@
 
 .sh-deck-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 9px;
+  gap: 10px;
   border-bottom: 1px solid var(--sh-rule);
 }
 
-.sh-deck-title-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.sh-deck-title {
+.sh-domain-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--sh-ink);
-  white-space: nowrap;
+  gap: 14px;
+  min-width: 0;
 }
 
 .sh-header-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
-.sh-header-dot.is-safe {
-  background: var(--sh-safe);
-}
-
-.sh-header-dot.is-disarmed {
-  background: var(--sh-subtle);
-}
-
+.sh-header-dot.is-safe { background: var(--sh-safe); }
+.sh-header-dot.is-disarmed { background: var(--sh-subtle); }
 .sh-header-dot.is-alert {
   background: var(--sh-alert);
   animation: shPulse 1.3s ease-in-out infinite;
@@ -313,77 +303,11 @@
   color: var(--sh-muted);
 }
 
-.sh-tag-text.is-sandbox {
-  color: var(--sh-safe);
-}
-
 .sh-tag-text.is-sync {
   color: var(--sh-accent);
   animation: shPulse 1.1s ease-in-out infinite;
 }
 
-.sh-deck-summary {
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  color: var(--sh-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sh-deck-header-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  padding-top: 1px;
-}
-
-.sh-focus-reset-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  max-width: 72px;
-  font-size: 11px;
-  color: var(--sh-cool);
-  white-space: nowrap;
-}
-
-.sh-focus-reset-btn span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sh-collapse-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 11px;
-  letter-spacing: 0.03em;
-  color: var(--sh-muted);
-  white-space: nowrap;
-  transition: color 160ms ease;
-}
-
-.sh-collapse-btn:hover {
-  color: var(--sh-ink);
-}
-
-/* ==========================================================================
-   3. Quick Scenes Row & 4 Domain Tabs (1.5px Active Underline — Gallery Parity)
-   ========================================================================== */
-
-.sh-scene-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 9px 0 8px;
-  border-bottom: 1px solid var(--sh-rule-soft);
-}
-
-.sh-scene-pill,
 .sh-domain-tab,
 .sh-seg-btn {
   position: relative;
@@ -391,18 +315,16 @@
   align-items: center;
   gap: 4px;
   color: var(--sh-muted);
-  opacity: 0.78;
+  opacity: 0.8;
   transition: color 160ms ease, opacity 160ms ease;
 }
 
-.sh-scene-pill {
-  padding: 2px 0 4px;
-  font-size: 11.5px;
-  font-weight: 400;
-  letter-spacing: 0.03em;
+.sh-domain-tab {
+  padding: 2px 0 8px;
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
 }
 
-.sh-scene-pill::after,
 .sh-domain-tab::after,
 .sh-seg-btn::after {
   content: '';
@@ -420,14 +342,16 @@
     transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.sh-scene-pill:hover,
+.sh-domain-tab::after {
+  bottom: -1px;
+}
+
 .sh-domain-tab:hover,
 .sh-seg-btn:hover {
   color: var(--sh-ink);
   opacity: 1;
 }
 
-.sh-scene-pill.active,
 .sh-domain-tab.active,
 .sh-seg-btn.active {
   color: var(--sh-ink);
@@ -435,75 +359,10 @@
   opacity: 1;
 }
 
-.sh-scene-pill.active::after,
 .sh-domain-tab.active::after,
 .sh-seg-btn.active::after {
   opacity: 1;
   transform: none;
-}
-
-/* Car · Home Frameless Block (Villa / Garage plans) */
-.sh-car-home {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 8px 0 7px;
-  border-bottom: 1px solid var(--sh-rule-soft);
-}
-
-.sh-car-home-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.sh-car-home-title {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--sh-secondary);
-}
-
-.sh-car-home-status {
-  font-size: 10.5px;
-  color: var(--sh-accent);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sh-car-home-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 11px;
-}
-
-.sh-car-home-rejection {
-  font-size: 10.5px;
-  color: var(--sh-alert);
-  line-height: 1.35;
-}
-
-/* 4 Category Tabs */
-.sh-domain-tabs {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 8px;
-  border-bottom: 1px solid var(--sh-rule);
-}
-
-.sh-domain-tab {
-  padding: 2px 0 7px;
-  font-size: 12px;
-  letter-spacing: 0.04em;
-}
-
-.sh-domain-tab::after {
-  bottom: -1px;
 }
 
 .sh-tab-alert-dot {
@@ -514,8 +373,45 @@
   animation: shPulse 1.3s ease-in-out infinite;
 }
 
+.sh-deck-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-bottom: 6px;
+}
+
+.sh-focus-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 70px;
+  font-size: 11px;
+  color: var(--sh-cool);
+  white-space: nowrap;
+}
+
+.sh-focus-reset-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sh-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--sh-muted);
+  white-space: nowrap;
+  transition: color 160ms ease;
+}
+
+.sh-collapse-btn:hover {
+  color: var(--sh-ink);
+}
+
 /* ==========================================================================
-   4. Scrollable Flat Hairline List Container (Hidden Native Scrollbar)
+   3. Scrollable Flat Hairline List (Zero Card Shells)
    ========================================================================== */
 
 .sh-tab-scroll {
@@ -523,12 +419,12 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px 4px 18px 0;
+  padding: 8px 4px 16px 0;
   margin-right: -4px;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%);
 }
 
 .sh-tab-scroll::-webkit-scrollbar {
@@ -551,7 +447,7 @@
 .sh-tab-pane {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
 }
 
 .sh-group {
@@ -559,7 +455,6 @@
   flex-direction: column;
 }
 
-/* Section Headers */
 .sh-section-bar {
   display: flex;
   align-items: center;
@@ -577,18 +472,17 @@
   white-space: nowrap;
 }
 
-.sh-section-meta {
-  font-size: 10.5px;
-  color: var(--sh-subtle);
-  white-space: nowrap;
-}
-
 .sh-quick-actions,
 .sh-inline-seg {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-shrink: 0;
+}
+
+.sh-action-sep {
+  font-size: 10px;
+  color: var(--sh-subtle);
 }
 
 .sh-mini-action {
@@ -598,19 +492,9 @@
   transition: color 150ms ease;
 }
 
-.sh-mini-action:hover {
-  color: var(--sh-ink);
-}
-
-.sh-mini-action.is-active {
-  color: var(--sh-accent);
-  font-weight: 600;
-}
-
-.sh-mini-action.is-active-cool {
-  color: var(--sh-cool);
-  font-weight: 600;
-}
+.sh-mini-action:hover { color: var(--sh-ink); }
+.sh-mini-action.is-active { color: var(--sh-accent); font-weight: 600; }
+.sh-mini-action.is-active-cool { color: var(--sh-cool); font-weight: 600; }
 
 .sh-seg-btn {
   padding: 1px 0 3px;
@@ -618,40 +502,15 @@
   letter-spacing: 0.02em;
 }
 
-/* Inline Design Mode Row (zero card box) */
-.sh-mode-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 0 7px;
-  border-bottom: 1px solid var(--sh-rule-soft);
-}
-
-.sh-mode-label-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.sh-lock-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 10px;
-  color: var(--sh-subtle);
-}
-
 /* ==========================================================================
-   5. Flat Device List Rows (1px Hairline Dividers, Zero Nested Cards)
+   4. Flat Single-Line Device Rows (1px Hairline Dividers)
    ========================================================================== */
 
 .sh-row {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 7px 0;
+  padding: 6.5px 0;
   border-bottom: 1px solid var(--sh-rule-soft);
   cursor: pointer;
   outline: none;
@@ -692,34 +551,13 @@
   flex-shrink: 0;
   background: var(--sh-subtle);
   opacity: 0.45;
-  transition: background 180ms ease, opacity 180ms ease, transform 180ms ease;
+  transition: background 180ms ease, opacity 180ms ease;
 }
 
-.sh-dot.is-warm {
-  background: var(--sh-accent);
-  opacity: 1;
-}
-
-.sh-dot.is-cool {
-  background: var(--sh-cool);
-  opacity: 1;
-}
-
-.sh-dot.is-heat {
-  background: var(--sh-heat);
-  opacity: 1;
-}
-
-.sh-dot.is-safe {
-  background: var(--sh-safe);
-  opacity: 1;
-}
-
-.sh-dot.is-alert {
-  background: var(--sh-alert);
-  opacity: 1;
-  animation: shPulse 1.3s ease-in-out infinite;
-}
+.sh-dot.is-warm { background: var(--sh-accent); opacity: 1; }
+.sh-dot.is-cool { background: var(--sh-cool); opacity: 1; }
+.sh-dot.is-heat { background: var(--sh-heat); opacity: 1; }
+.sh-dot.is-safe { background: var(--sh-safe); opacity: 1; }
 
 .sh-row-name {
   font-size: 12px;
@@ -747,30 +585,11 @@
   transition: color 150ms ease;
 }
 
-.sh-row.is-on .sh-row-reading {
-  color: var(--sh-secondary);
-}
-
-.sh-row-reading.is-accent {
-  color: var(--sh-accent);
-}
-
-.sh-row-reading.is-cool {
-  color: var(--sh-cool);
-}
-
-.sh-row-reading.is-heat {
-  color: var(--sh-heat);
-}
-
-.sh-row-reading.is-safe {
-  color: var(--sh-safe);
-}
-
-.sh-row-reading.is-alert {
-  color: var(--sh-alert);
-  font-weight: 600;
-}
+.sh-row.is-on .sh-row-reading { color: var(--sh-secondary); }
+.sh-row-reading.is-accent { color: var(--sh-accent); }
+.sh-row-reading.is-cool { color: var(--sh-cool); }
+.sh-row-reading.is-heat { color: var(--sh-heat); }
+.sh-row-reading.is-safe { color: var(--sh-safe); }
 
 .sh-micro-icon-btn {
   display: inline-flex;
@@ -779,7 +598,7 @@
   width: 18px;
   height: 18px;
   color: var(--sh-muted);
-  opacity: 0.48;
+  opacity: 0.55;
   transition: opacity 150ms ease, color 150ms ease;
 }
 
@@ -788,17 +607,8 @@
   opacity: 1;
 }
 
-.sh-micro-icon-btn:hover {
-  color: var(--sh-ink);
-}
-
-.sh-micro-icon-btn.is-active {
-  color: var(--sh-accent);
-}
-
-.sh-micro-icon-btn.is-active-cool {
-  color: var(--sh-cool);
-}
+.sh-micro-icon-btn:hover { color: var(--sh-ink); }
+.sh-micro-icon-btn.is-active { color: var(--sh-accent); }
 
 /* Inline Stepper & Sub-controls */
 .sh-row-sub {
@@ -812,7 +622,7 @@
 .sh-stepper {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .sh-step-btn {
@@ -825,9 +635,7 @@
   transition: color 150ms ease;
 }
 
-.sh-step-btn:hover:enabled {
-  color: var(--sh-ink);
-}
+.sh-step-btn:hover:enabled { color: var(--sh-ink); }
 
 .sh-temp-val {
   font-size: 11.5px;
@@ -838,32 +646,15 @@
 }
 
 /* ==========================================================================
-   6. Hairline Range Slider & Light Finetune Strip (Zero Card Box)
+   5. Hairline Dimming Slider & Kelvin Presets
    ========================================================================== */
 
 .sh-finetune {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px 0 8px 12px;
+  padding: 4px 0 8px 12px;
   border-bottom: 1px solid var(--sh-rule-soft);
-}
-
-.sh-finetune-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--sh-muted);
-}
-
-.sh-finetune-name {
-  color: var(--sh-ink);
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .sh-range {
@@ -886,10 +677,6 @@
   margin: 4px 0;
 }
 
-.sh-range.is-cool {
-  --sh-slider-fill: var(--sh-cool);
-}
-
 .sh-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
@@ -902,9 +689,7 @@
   transition: transform 140ms ease;
 }
 
-.sh-range::-webkit-slider-thumb:hover {
-  transform: scale(1.25);
-}
+.sh-range::-webkit-slider-thumb:hover { transform: scale(1.25); }
 
 .sh-range::-moz-range-thumb {
   width: 9px;
@@ -921,222 +706,32 @@
   gap: 12px;
 }
 
-.sh-drill-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 0 2px;
-  font-size: 11px;
-  letter-spacing: 0.03em;
-  color: var(--sh-muted);
-  transition: color 160ms ease;
-}
-
-.sh-drill-btn:hover {
-  color: var(--sh-ink);
-}
-
-.sh-drill-btn.is-clear {
-  color: var(--sh-alert);
-  font-weight: 600;
-}
-
 /* ==========================================================================
-   7. Energy Tab (Frameless Architectural Ledger & Minimal SVG Bars)
-   ========================================================================== */
-
-.sh-energy-hero {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  padding: 4px 0 10px;
-  border-bottom: 1px solid var(--sh-rule);
-}
-
-.sh-metric-col {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sh-metric-col + .sh-metric-col {
-  padding-left: 12px;
-  border-left: 1px solid var(--sh-rule-soft);
-}
-
-.sh-stat-label {
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  color: var(--sh-muted);
-}
-
-.sh-stat-value {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-}
-
-.sh-stat-num {
-  font-size: 20px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: var(--sh-ink);
-}
-
-.sh-stat-num.is-accent {
-  color: var(--sh-accent);
-}
-
-.sh-stat-unit {
-  font-size: 10.5px;
-  color: var(--sh-muted);
-}
-
-.sh-climate-ribbon {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 2px 0 9px;
-  border-bottom: 1px solid var(--sh-rule-soft);
-  font-size: 11px;
-}
-
-.sh-climate-cell {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-}
-
-.sh-climate-k {
-  color: var(--sh-muted);
-  font-size: 10.5px;
-}
-
-.sh-climate-v {
-  color: var(--sh-ink);
-  font-weight: 500;
-}
-
-.sh-climate-v.is-safe {
-  color: var(--sh-safe);
-}
-
-.sh-breakdown-list {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding-top: 7px;
-}
-
-.sh-breakdown-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.sh-breakdown-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 11px;
-}
-
-.sh-breakdown-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--sh-secondary);
-}
-
-.sh-breakdown-val {
-  color: var(--sh-muted);
-  font-size: 10.5px;
-}
-
-.sh-breakdown-track {
-  height: 2px;
-  width: 100%;
-  background: var(--sh-rule-soft);
-  overflow: hidden;
-}
-
-.sh-breakdown-fill {
-  height: 100%;
-  background: var(--sh-accent);
-  transition: width 240ms ease;
-}
-
-.sh-breakdown-fill.is-cool { background: var(--sh-cool); }
-.sh-breakdown-fill.is-heat { background: var(--sh-heat); }
-.sh-breakdown-fill.is-accent { background: var(--sh-accent); }
-.sh-breakdown-fill.is-safe { background: var(--sh-safe); }
-
-.sh-chart-block {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.sh-chart-svg {
-  width: 100%;
-  height: 78px;
-  overflow: visible;
-}
-
-.sh-chart-gridline {
-  stroke: var(--sh-rule-soft);
-  stroke-width: 1;
-}
-
-.sh-chart-bar {
-  fill: var(--sh-muted);
-  opacity: 0.45;
-}
-
-.sh-chart-bar.is-peak {
-  fill: var(--sh-accent);
-  opacity: 0.92;
-}
-
-.sh-chart-peak-val {
-  fill: var(--sh-accent);
-  font-size: 9px;
-  font-weight: 600;
-}
-
-.sh-chart-axis-text {
-  fill: var(--sh-subtle);
-  font-size: 9px;
-}
-
-/* ==========================================================================
-   8. Responsive Breakpoints (Zero Overlap with Homepage Header & Trigger Log)
+   6. Responsive Breakpoints (Mobile <= 768px Right-Aligned Zero Overflow)
    ========================================================================== */
 
 @media (max-width: 1216px) and (min-width: 769px) {
-  .embed-hero .sh-control-deck {
-    top: 94px;
-    max-height: calc(100vh - 200px);
+  .embed-hero .sh-control-deck,
+  .hud-frameless .sh-control-deck {
+    right: clamp(1rem, 2.75vw, 2.75rem);
+    width: 248px;
   }
 }
 
 @media (max-width: 768px) {
-  .sh-control-deck {
-    left: 16px;
-    top: 64px;
-    width: min(240px, calc(100vw - 32px));
-    max-height: calc(100dvh - 180px);
-  }
-  .embed-hero .sh-control-deck {
-    top: 108px;
-    max-height: calc(100dvh - 220px);
+  .sh-control-deck,
+  .embed-hero .sh-control-deck,
+  .hud-frameless .sh-control-deck {
+    left: auto;
+    right: 16px;
+    top: 112px;
+    width: min(256px, calc(100vw - 32px));
+    max-height: calc(100dvh - 196px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sh-control-deck,
-  .sh-scene-pill::after,
   .sh-domain-tab::after,
   .sh-seg-btn::after,
   .sh-header-dot.is-alert,

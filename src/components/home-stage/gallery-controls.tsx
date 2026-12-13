@@ -21,6 +21,7 @@ import {
   Pause,
   Play,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Sun,
   type LucideIcon,
@@ -111,18 +112,54 @@ function useOutsideDismiss(
   }, [open, panelRef, setOpen, triggerRef])
 }
 
+export function SmartControlRailButton({
+  open,
+  onToggle,
+}: {
+  open: boolean
+  onToggle: () => void
+}) {
+  return (
+    <section className="gallery-picker" data-picker="smart">
+      <button
+        type="button"
+        className="gallery-select"
+        data-action="smart-control-toggle"
+        aria-expanded={open}
+        aria-label={open ? '收起智控面板' : '展开智控面板'}
+        onClick={onToggle}
+      >
+        <small>全屋</small>
+        <SlidersHorizontal aria-hidden className="size-3.5" strokeWidth={1.5} />
+        <strong>智控</strong>
+        <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
+      </button>
+    </section>
+  )
+}
+
 export function SolarTimePicker({
   solarHour,
   onPresetSelect,
   onSolarChange,
   onSolarChangeEnd,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   solarHour: number
   onPresetSelect: (preset: SolarTimePreset) => void
   onSolarChange: (hour: number) => void
   onSolarChangeEnd: (hour: number) => void
+  open?: boolean
+  onOpenChange?: (next: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen ?? internalOpen
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(open) : next
+    if (controlledOpen === undefined) setInternalOpen(resolved)
+    onOpenChange?.(resolved)
+  }
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLElement>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -276,16 +313,28 @@ export function GallerySelect<
   Option extends { id: string; label: string; icon: LucideIcon; summary?: string },
 >({
   label,
+  pickerId,
   options,
   value,
   onSelect,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   label: string
+  pickerId?: string
   options: readonly Option[]
   value: Option
   onSelect: (option: Option) => void
+  open?: boolean
+  onOpenChange?: (next: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen ?? internalOpen
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(open) : next
+    if (controlledOpen === undefined) setInternalOpen(resolved)
+    onOpenChange?.(resolved)
+  }
   const trigger = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const listId = useId()
@@ -303,7 +352,7 @@ export function GallerySelect<
   }
 
   return (
-    <section className="gallery-picker">
+    <section className="gallery-picker" data-picker={pickerId}>
       <button
         ref={trigger}
         type="button"

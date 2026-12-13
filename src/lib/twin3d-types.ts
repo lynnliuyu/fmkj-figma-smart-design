@@ -421,6 +421,11 @@ export type Twin3dOutboundMessage =
     }
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:smart_panel_state'
+      open: boolean
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
       kind: 'twin:hero_wheel'
       deltaY: number
     }
@@ -521,6 +526,16 @@ export type Twin3dInboundMessage =
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
       kind: 'eevee:set_hero_progress'
       progress: number
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:set_smart_panel_open'
+      open: boolean
+    }
+  | {
+      protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION
+      kind: 'eevee:toggle_smart_panel'
+      collapsed?: boolean
     }
   | {
       protocol: typeof EEVEE_TWIN3D_PROTOCOL_VERSION

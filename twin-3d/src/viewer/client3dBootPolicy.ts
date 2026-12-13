@@ -310,10 +310,19 @@ export function shouldFadeHideSmartControlPanel(opts: {
   return false;
 }
 
+/** 判定是否隐藏 SmartControlPanel 自带开关按钮（embed=hero / hud=frameless 由宿主右侧纵列统一开关，绝不出现双入口） */
+export function shouldHideOwnSmartPanelTrigger(opts: {
+  embedMode: EeveeEmbedMode;
+  hudMode?: HudChromeMode;
+}): boolean {
+  return opts.embedMode === 'hero' || opts.hudMode === 'frameless';
+}
+
 /**
  * 判定全屋智控面板是否应默认收起：
- * - `embed=hero` 或 `hud=frameless`：桌面端 `>= 1024px` 默认优雅展开，`< 1024px` 默认收起为单行无框入口；
- * - 既有 `design`/`share`（非 frameless）及 `<= 768px` 视口保持原收起策略，兼容全部既有单测。
+ * - `embed=hero` 或 `hud=frameless`：默认收起（由宿主右侧纵列「智控」统一开关，首屏左半屏与 3D 主体 100% 清净）；
+ * - `design`/`share` 及 `<= 768px` 移动端默认收起；
+ * - 独立访问 `/twin-3d/` 桌面端（> 768px）保持展开并贴靠右侧边缘。
  */
 export function shouldCollapseSmartPanelByDefault(opts: {
   embedMode: EeveeEmbedMode;
@@ -322,10 +331,13 @@ export function shouldCollapseSmartPanelByDefault(opts: {
   hudMode?: HudChromeMode;
 }): boolean {
   const w = opts.viewportWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 1440);
-  if (opts.embedMode === 'hero' || opts.hudMode === 'frameless') {
-    return w < HERO_PANEL_EXPAND_BREAKPOINT_PX;
-  }
-  if (opts.embedMode === 'design' || opts.embedMode === 'share' || opts.shareMode !== 'none') {
+  if (
+    opts.embedMode === 'hero' ||
+    opts.hudMode === 'frameless' ||
+    opts.embedMode === 'design' ||
+    opts.embedMode === 'share' ||
+    opts.shareMode !== 'none'
+  ) {
     return true;
   }
   return w <= MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX;

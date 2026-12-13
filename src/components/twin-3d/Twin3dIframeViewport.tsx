@@ -50,6 +50,7 @@ export type Twin3dIframeHandle = {
   ) => void
   setFloorHeatingXray: (visible: boolean, turnOnAllZones?: boolean) => void
   setScene: (sceneId: Twin3dSceneId) => void
+  setSmartPanelOpen: (open: boolean) => void
   setHeroProgress: (progress: number) => void
   setHeroStage: (
     stage: Twin3dHeroStage,
@@ -87,6 +88,7 @@ export type Twin3dIframeViewportProps = {
   onPointSelected?: (msg: Twin3dOutboundPointSelected) => void
   onOpenQuoteItem?: (msg: Twin3dOutboundOpenQuoteItem) => void
   onViewModeChanged?: (viewMode: '2d' | '3d') => void
+  onSmartPanelStateChange?: (open: boolean) => void
   onRoomSelected?: (roomId: string) => void
   onDeviceToggled?: (msg: Twin3dOutboundDeviceToggled) => void
   onHeroWheel?: (deltaY: number) => void
@@ -240,6 +242,7 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
             ...(turnOnAllZones !== undefined ? { turnOnAllZones } : {}),
           }),
         setScene,
+        setSmartPanelOpen: (open) => send({ kind: 'eevee:set_smart_panel_open', open }),
         setHeroProgress: (progress) =>
           send({
             kind: 'eevee:set_hero_progress',
@@ -360,6 +363,9 @@ export const Twin3dIframeViewport = forwardRef<Twin3dIframeHandle, Twin3dIframeV
           case 'twin:view_mode_changed':
             if (msg.viewMode === '2d' || msg.viewMode === '3d')
               cur.onViewModeChanged?.(msg.viewMode)
+            return
+          case 'eevee:smart_panel_state':
+            if (typeof msg.open === 'boolean') cur.onSmartPanelStateChange?.(msg.open)
             return
           case 'twin:room_selected':
             if (typeof msg.roomId === 'string' && msg.roomId.length > 0)
