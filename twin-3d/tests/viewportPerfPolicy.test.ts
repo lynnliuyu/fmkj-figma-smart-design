@@ -350,14 +350,7 @@ describe('Issue #464: Camera FOV zero-alloc LUT, zero batch teardown & shader-in
 
     try {
       let state = deriveSmartHomeState(compiled, 'home');
-      // Ensure at least one camera is active & cruising
-      state = {
-        ...state,
-        security: {
-          ...state.security,
-          cameras: state.security.cameras.map((c) => ({ ...c, on: true })),
-        },
-      };
+      expect(state.security.cameras.every(camera => camera.on)).toBe(true);
       const emptyCut = new Set<string>();
       fx.update(state, 0.016, 0, 'night', emptyCut);
 
@@ -403,13 +396,7 @@ describe('Issue #464: Camera FOV zero-alloc LUT, zero batch teardown & shader-in
         if (frame % 36 === 0) {
           const nextScene = scenes[(frame / 36) % scenes.length];
           state = applySmartScene(state, nextScene, compiled);
-          state = {
-            ...state,
-            security: {
-              ...state.security,
-              cameras: state.security.cameras.map((c) => ({ ...c, on: true })),
-            },
-          };
+          expect(state.security.cameras.every(camera => camera.on)).toBe(true);
         }
         fx.update(state, 1 / 60, frame / 60, 'night', emptyCut);
         expect(countVisiblePointLights()).toBe(baselinePointLights);

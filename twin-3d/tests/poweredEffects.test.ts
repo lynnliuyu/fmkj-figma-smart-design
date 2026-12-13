@@ -470,7 +470,7 @@ describe('Asset-Level Powered Device 5-State FX System (#386 / #415 / #488 Model
       });
       expect(state.appliances.find((a) => a.itemId === 'mep_living_wifi_router')).toMatchObject({
         kind: 'network_node',
-        on: false,
+        on: true,
       });
 
       resFx.update(state, 0.032, 1.0);
@@ -479,7 +479,7 @@ describe('Asset-Level Powered Device 5-State FX System (#386 / #415 / #488 Model
       expect(snap.living_tv_wall?.activeLayerVisible).toBe(true);
       expect(snap.pbath_shower?.activeLayerVisible).toBe(false);
       expect(snap.pbath_toilet?.activeLayerVisible).toBe(false);
-      expect(snap.mep_living_wifi_router?.activeLayerVisible).toBe(false);
+      expect(snap.mep_living_wifi_router?.activeLayerVisible).toBe(true);
 
       // Verify Layer 2 hit proxies exist for shower and router without adding Layer 0 draw calls
       const showerProxy = resFx.root.getObjectByName('hit_proxy_pbath_shower');

@@ -268,15 +268,9 @@ export function shouldCollapseSmartPanelByDefault(opts: {
   return w <= MOBILE_PANEL_COLLAPSE_BREAKPOINT_PX;
 }
 
-/** 判定默认是否关闭 Wi-Fi 波纹杂讯（保留 HUD 一键开关）：hero / design / share 均默认关闭 */
-export function shouldHideWifiCoverageByDefault(opts: {
+export function shouldHideWifiCoverageByDefault(_opts: {
   embedMode: EeveeEmbedMode;
   shareMode: ShareModePolicy;
 }): boolean {
-  return (
-    opts.embedMode === 'hero' ||
-    opts.embedMode === 'design' ||
-    opts.embedMode === 'share' ||
-    opts.shareMode !== 'none'
-  );
+  return false;
 }

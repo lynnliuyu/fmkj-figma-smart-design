@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, mm } from '../core/geometryUtils';
-import { mergeGroupMeshesByMaterial } from '../core/meshMerge';
 import type { CompiledFloorPlan, RoomSpec, StudioTheme, Vec2Mm } from '../core/types';
+import type { SmartApplianceState } from '../smart/smartHomeTypes';
 import { createArcTipFadeTexture, createWifiVeilFieldTexture } from '../smart/fxTextures';
 import { intersectRaySegment2D } from '../smart/visibilityGeometry';
 
@@ -24,12 +24,28 @@ interface WifiWaveArcSlot {
 }
 
 interface WifiCoverageRig {
+  itemId: string;
   group: THREE.Group;
   deviceKind: 'wifi_ac_router' | 'wifi_ceiling_ap' | 'wifi_ap_panel';
   waveArcs: WifiWaveArcSlot[];
   fieldMat: THREE.MeshBasicMaterial | null;
-  hardwareLedMat: THREE.MeshBasicMaterial;
-  hardwareHaloMat: THREE.MeshBasicMaterial | null;
+  hardware: THREE.Group;
+  halo: THREE.Group;
+}
+
+const signalRanges = {
+  wifi_ceiling_ap: { min: 2.2, max: 8, fallback: 3.6 },
+  wifi_ac_router: { min: 2.1, max: 8.2, fallback: 3.45 },
+  wifi_ap_panel: { min: 1.8, max: 6.2, fallback: 2.85 },
+};
+
+export const WIFI_PANEL_HALF_ANGLE = THREE.MathUtils.degToRad(89);
+
+export function wifiRadiusM(item: CompiledFloorPlan['resolvedItems'][number]): number {
+  const limits = signalRanges[item.asset.id as WifiCoverageRig['deviceKind']] ?? signalRanges.wifi_ap_panel;
+  const configured = item.spec.params?.eeveeCoverageRadiusMm;
+  const range = typeof configured === 'number' && configured >= 800 ? mm(configured) : limits.fallback;
+  return clamp(item.spec.params?.eeveePointId ? range : range * 1.3, limits.min, limits.max);
 }
 
 function makeIndexedGeo(
@@ -145,7 +161,7 @@ function buildClippedWifiCoverageFieldGeometry(
       const lz = isFullCircle ? Math.sin(a) : Math.cos(a);
       const rM = computeExteriorRayLimitM(emitterWorldOriginMm, lx * cosR + lz * sinR, -lx * sinR + lz * cosR, maxRadiusM, segments, 95) * radialFrac;
       positions.push(lx * rM, localY, lz * rM);
-      uvs.push(Math.min(1, rM / maxRadiusM), t);
+      uvs.push(radialFrac, t);
     }
   }
   for (let ai = 0; ai < angularSteps; ai++) indices.push(0, 1 + ai, 2 + ai);
@@ -203,7 +219,7 @@ function buildClippedWifiWaveGeometry(
   const isFullCircle = halfAngleRad === null;
   const cosR = Math.cos(rotYRad);
   const sinR = Math.sin(rotYRad);
-  const steps = isFullCircle ? 40 : 22;
+  const steps = isFullCircle ? 72 : 36;
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i <= (isFullCircle ? steps - 1 : steps); i++) {
     const a = isFullCircle ? (i / steps) * Math.PI * 2 : THREE.MathUtils.lerp(-halfAngleRad, halfAngleRad, i / steps);
@@ -213,6 +229,13 @@ function buildClippedWifiWaveGeometry(
     pts.push(new THREE.Vector3(lx * u, 0, lz * u));
   }
   const geo = buildHorizontalWaveRibbonGeometry(pts, (tubeRadiusM * 1.15) / maxRadiusM, isFullCircle);
+  const colors = [];
+  for (let index = 0; index <= steps; index++) {
+    const reach = pts[index % pts.length].length();
+    const alpha = 0.08 + 0.92 * THREE.MathUtils.smoothstep(reach, 0.35, 1);
+    colors.push(1, 1, 1, alpha, 1, 1, 1, alpha);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
   return clampWifiGeometryToBuilding(geo, emitterWorldOriginMm, emitterWorldYM, rotYRad, maxRadiusM, floorYM, ceilYM, segments, 75, !isFullCircle);
 }
 
@@ -220,7 +243,7 @@ export interface WifiCoverageFxSubsystem {
   hardwareLedGroup: THREE.Group;
   hardwareHaloGroup: THREE.Group;
   coverageGroup: THREE.Group;
-  update: (elapsedSec: number, theme: StudioTheme, wifiCoverageVisible: boolean) => void;
+  update: (elapsedSec: number, theme: StudioTheme, wifiCoverageVisible: boolean, appliances: readonly SmartApplianceState[]) => void;
   dispose: () => void;
 }
 
@@ -385,18 +408,16 @@ export function createWifiCoverageFxSubsystem(opts: {
     const hardwareLedMat = sharedWifiLedMats[wifiPhaseIdx];
     const hardwareHaloMat = sharedWifiHaloMats ? sharedWifiHaloMats[wifiPhaseIdx] : null;
     const waveArcs: WifiWaveArcSlot[] = [];
-    const customCoverageMm =
-      typeof item.spec.params?.eeveeCoverageRadiusMm === 'number' && item.spec.params.eeveeCoverageRadiusMm >= 800
-        ? item.spec.params.eeveeCoverageRadiusMm
-        : undefined;
+    const maxRadiusM = wifiRadiusM(item);
 
     const wifiRig: WifiCoverageRig = {
+      itemId: item.spec.id,
       group: wg,
       deviceKind,
       waveArcs,
       fieldMat: null,
-      hardwareLedMat,
-      hardwareHaloMat,
+      hardware: hwGroup,
+      halo: hwHaloGroup,
     };
 
     const scheduleWifiCoverage = (cfg: {
@@ -424,6 +445,7 @@ export function createWifiCoverageFxSubsystem(opts: {
           })
         );
         wifiRig.fieldMat = fieldMat;
+        fieldMat.forceSinglePass = true;
         coverageGroup.add(wg);
         const emitterRoot = new THREE.Group();
         emitterRoot.position.set(cfg.emitterPos[0], cfg.emitterPos[1], cfg.emitterPos[2]);
@@ -447,6 +469,7 @@ export function createWifiCoverageFxSubsystem(opts: {
           const mat = trackWifiMat(
             new THREE.MeshBasicMaterial({
               ...(cfg.useArcTipTex && arcTipFadeTex ? { map: arcTipFadeTex } : {}),
+              vertexColors: true,
               color: 0x38bdf8,
               transparent: true,
               opacity: 0,
@@ -455,6 +478,7 @@ export function createWifiCoverageFxSubsystem(opts: {
               side: THREE.DoubleSide,
             })
           );
+          mat.forceSinglePass = true;
           const mesh = addMesh(emitterRoot, ringGeo, mat, 8);
           waveArcs.push({
             node: mesh,
@@ -469,13 +493,11 @@ export function createWifiCoverageFxSubsystem(opts: {
     };
 
     if (deviceKind === 'wifi_ceiling_ap') {
-      const maxRadiusM = customCoverageMm ? THREE.MathUtils.clamp(customCoverageMm / 1000, 2.2, 6.2) : 3.6;
       const emitY = -hM - 0.006;
       addMesh(hwGroup, ceilingLedRingGeo, hardwareLedMat, 9, [0, -hM - 0.0006, 0]).scale.setScalar(Math.min(wM, dM));
       if (hardwareHaloMat) addMesh(hwHaloGroup, hardwareMicroHaloGeo, hardwareHaloMat, 8, [0, emitY - 0.002, 0]);
       scheduleWifiCoverage({ emitterPos: [0, emitY, 0], emitOriginMm: originMm, emitWorldYM: deviceWorldY + emitY, fieldFloorOffsetM: 0.02, maxRadiusM, minRadiusM: 0.28, fanHalfAngleRad: null, ringThicknessM: 0.024, capDropM: 1.02 });
     } else if (deviceKind === 'wifi_ac_router') {
-      const maxRadiusM = customCoverageMm ? THREE.MathUtils.clamp(customCoverageMm / 1000, 2.1, 6.0) : 3.45;
       const antCenterY = hM * 0.5;
       const antCenterZ = dM * 0.18;
       const emitOriginMm: Vec2Mm = [originMm[0] + Math.sin(item.rotationRad) * antCenterZ * 1000, originMm[1] + Math.cos(item.rotationRad) * antCenterZ * 1000];
@@ -483,12 +505,11 @@ export function createWifiCoverageFxSubsystem(opts: {
       if (hardwareHaloMat) addMesh(hwHaloGroup, hardwareMicroHaloGeo, hardwareHaloMat, 8, [0, -hM * 0.5, dM * 0.5]);
       scheduleWifiCoverage({ emitterPos: [0, antCenterY, antCenterZ], emitOriginMm, emitWorldYM: deviceWorldY + antCenterY, fieldFloorOffsetM: 0.025, maxRadiusM, minRadiusM: 0.24, fanHalfAngleRad: null, ringThicknessM: 0.022 });
     } else {
-      const maxRadiusM = customCoverageMm ? THREE.MathUtils.clamp(customCoverageMm / 1000, 1.8, 4.8) : 2.85;
       const emitZ = dM + 0.008;
       const emitOriginMm: Vec2Mm = [originMm[0] + Math.sin(item.rotationRad) * emitZ * 1000, originMm[1] + Math.cos(item.rotationRad) * emitZ * 1000];
       addMesh(hwGroup, panelLedBarGeo, hardwareLedMat, 9, [0, hM * 0.28, dM * 0.99 + 0.0006]).scale.x = wM;
       if (hardwareHaloMat) addMesh(hwHaloGroup, panelMicroHaloGeo, hardwareHaloMat, 8, [0, 0, dM + 0.005]);
-      scheduleWifiCoverage({ emitterPos: [0, 0, emitZ], emitOriginMm, emitWorldYM: deviceWorldY, fieldFloorOffsetM: 0.015, maxRadiusM, minRadiusM: 0.2, fanHalfAngleRad: THREE.MathUtils.degToRad(70), ringThicknessM: 0.02, useArcTipTex: true });
+      scheduleWifiCoverage({ emitterPos: [0, 0, emitZ], emitOriginMm, emitWorldYM: deviceWorldY, fieldFloorOffsetM: 0.015, maxRadiusM, minRadiusM: 0.2, fanHalfAngleRad: WIFI_PANEL_HALF_ANGLE, ringThicknessM: 0.02, useArcTipTex: true });
     }
 
     hardwareLedGroup.add(hwGroup);
@@ -496,48 +517,50 @@ export function createWifiCoverageFxSubsystem(opts: {
     wifiRigs.push(wifiRig);
   }
 
-  mergeGroupMeshesByMaterial(hardwareLedGroup, { disposeOriginals: false, onCreatedGeometry: trackGeo });
-  mergeGroupMeshesByMaterial(hardwareHaloGroup, { disposeOriginals: false, onCreatedGeometry: trackGeo });
-
-  const update = (elapsedSec: number, theme: StudioTheme, wifiCoverageVisible: boolean) => {
+  const offline = new Set<string>();
+  const update = (elapsedSec: number, theme: StudioTheme, wifiCoverageVisible: boolean, appliances: readonly SmartApplianceState[]) => {
     const isLightBg = theme === 'sunny' || theme === 'mist';
     const showWifiField = wifiCoverageVisible && wifiRigs.length > 0;
     if (showWifiField && !wifiCoverageBuilt) ensureWifiCoverageBuilt();
     else if (!showWifiField && wifiCoverageBuilt) disposeWifiCoverage();
 
-    coverageGroup.visible = showWifiField;
-    hardwareLedGroup.visible = wifiRigs.length > 0;
-    hardwareHaloGroup.visible = showWifiField && wifiRigs.length > 0;
-    if (wifiRigs.length === 0) return;
+    coverageGroup.visible = wifiCoverageVisible;
+    hardwareLedGroup.visible = hardwareHaloGroup.visible = showWifiField;
+    if (!showWifiField) return;
 
-    const primaryHex = isLightBg ? 0x598395 : 0xacd4de;
-    const fieldHex = isLightBg ? 0x719cab : 0x96becb;
-    const peakArcOpacity = isLightBg ? 0.54 : 0.62;
-    const baseFieldOpacity = isLightBg ? 0.15 : 0.2;
+    offline.clear();
+    for (const appliance of appliances) {
+      if (appliance.kind === 'network_node' && !appliance.on) offline.add(appliance.itemId);
+    }
+    const primaryHex = isLightBg ? 0x597e8c : 0xb7d8df;
+    const fieldHex = isLightBg ? 0x85a7ad : 0xa8c6ce;
+    const peakArcOpacity = isLightBg ? 0.44 : 0.49;
+    const baseFieldOpacity = isLightBg ? 0.1 : 0.12;
 
     for (let phaseIdx = 0; phaseIdx < 2; phaseIdx++) {
       const ledPulse = 0.5 + 0.5 * Math.sin(elapsedSec * 2.5 + phaseIdx * 1.65);
       const ledMat = sharedWifiLedMats[phaseIdx];
-      ledMat.color.setHex(showWifiField ? primaryHex : 0xa8c6c9);
-      ledMat.opacity = showWifiField ? 0.92 + 0.08 * ledPulse : (isLightBg ? 0.62 : 0.78) + 0.16 * ledPulse;
-      if (sharedWifiHaloMats && showWifiField) {
+      ledMat.color.setHex(primaryHex);
+      ledMat.opacity = 0.84 + 0.08 * ledPulse;
+      if (sharedWifiHaloMats) {
         const haloMat = sharedWifiHaloMats[phaseIdx];
         haloMat.color.setHex(fieldHex);
         haloMat.opacity = (isLightBg ? 0.11 : 0.15) + 0.04 * ledPulse;
       }
     }
 
-    if (!showWifiField) return;
     for (let wIdx = 0; wIdx < wifiRigs.length; wIdx++) {
       const wr = wifiRigs[wIdx];
+      wr.group.visible = wr.hardware.visible = wr.halo.visible = !offline.has(wr.itemId);
+      if (!wr.group.visible) continue;
       if (wr.fieldMat) {
         wr.fieldMat.color.setHex(fieldHex);
         wr.fieldMat.opacity = baseFieldOpacity * (0.88 + 0.12 * Math.sin(elapsedSec * 1.4 + wIdx * 0.9));
       }
       for (let aIdx = 0; aIdx < wr.waveArcs.length; aIdx++) {
         const arc = wr.waveArcs[aIdx];
-        const cycle = (elapsedSec * 0.34 + arc.phaseOffset + wIdx * 0.17) % 1;
-        const env = Math.pow(Math.sin(cycle * Math.PI), 0.7) * (1 - 0.18 * cycle);
+        const cycle = (elapsedSec * 0.27 + arc.phaseOffset + wIdx * 0.17) % 1;
+        const env = Math.sin(cycle * Math.PI) * (1 - THREE.MathUtils.smoothstep(cycle, 0.68, 1));
         const arcOpacity = env * peakArcOpacity;
         if (wr.deviceKind === 'wifi_ceiling_ap') {
           const phi = THREE.MathUtils.lerp(0.16, 1.04, cycle);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIFI_PANEL_HALF_ANGLE, wifiRadiusM } from '../src/assets/poweredEffectsWifiCoverage';
 import { describe, expect, it } from 'vitest';
 import { ALL_ASSETS, getAssetDefinition } from '../src/assets/registry';
 import { createWhiteModelMaterials } from '../src/core/materials';
@@ -960,7 +961,7 @@ describe('Architectural White-Model 3D Engine', () => {
           });
         }
       }
-      expect(maxObservedReachM).toBeGreaterThan(3.1);
+      expect(maxObservedReachM).toBeGreaterThan(6.5);
       expect(outOfBoundsVertices).toBe(0);
       expect(minVertexY).toBeGreaterThanOrEqual(0.02);
       expect(maxVertexY).toBeLessThanOrEqual(2.8);
@@ -969,26 +970,16 @@ describe('Architectural White-Model 3D Engine', () => {
       const resolvedWifiNodes = compiled.resolvedItems
         .filter((i) => i.asset.id.startsWith('wifi_'))
         .map((i) => {
-          const customMm =
-            typeof i.spec.params?.eeveeCoverageRadiusMm === 'number'
-              ? i.spec.params.eeveeCoverageRadiusMm
-              : undefined;
-          const radiusMm =
-            i.asset.id === 'wifi_ceiling_ap'
-              ? Math.min(6200, Math.max(2200, customMm ?? 3600))
-              : i.asset.id === 'wifi_ac_router'
-                ? Math.min(6000, Math.max(2100, customMm ?? 3450))
-                : Math.min(4800, Math.max(1800, customMm ?? 2850));
           return {
             x: i.xMm,
             y: i.yMm,
-            radiusMm,
+            radiusMm: wifiRadiusM(i) * 1000,
             isPanel: i.asset.id === 'wifi_ap_panel',
             fx: Math.sin(i.rotationRad),
             fy: Math.cos(i.rotationRad),
           };
         });
-      const cos70 = Math.cos(THREE.MathUtils.degToRad(70));
+      const panelLimit = Math.cos(WIFI_PANEL_HALF_ANGLE);
       const isPointCovered = (px: number, py: number): boolean =>
         resolvedWifiNodes.some((n) => {
           const dx = px - n.x;
@@ -997,7 +988,7 @@ describe('Architectural White-Model 3D Engine', () => {
           if (dist > n.radiusMm) return false;
           if (n.isPanel && dist > 1) {
             const dot = (dx * n.fx + dy * n.fy) / dist;
-            if (dot < cos70) return false;
+            if (dot < panelLimit) return false;
           }
           return true;
         });
