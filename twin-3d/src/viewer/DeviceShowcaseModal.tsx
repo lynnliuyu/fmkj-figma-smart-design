@@ -3,6 +3,7 @@ import { Crosshair, ExternalLink, Power, RotateCcw, X } from 'lucide-react';
 import type { EeveeCompiledPointMeta } from '../eevee';
 import { DeviceShowcaseStageController } from './deviceShowcaseController';
 import { ShowcaseAdjustments, type ShowcaseAdjustmentsProps } from './ShowcaseAdjustments';
+import type { HoloPalette } from './showcaseHoloPedestal';
 import './deviceShowcase.css';
 
 export interface ShowcaseDragPosition {
@@ -12,6 +13,7 @@ export interface ShowcaseDragPosition {
 
 /**
  * 将特写浮窗拖拽坐标安全夹紧在视口内（四周留出安全边距，永不拖出屏幕丢失关闭按钮）。
+ * `minTop` 为顶部导航栏限位（#550：禁止拖进顶栏被遮挡），缺省与 `margin` 相同。
  */
 export function clampShowcaseDragPosition(
   x: number,
@@ -20,14 +22,26 @@ export function clampShowcaseDragPosition(
   cardHeight: number,
   viewportWidth: number,
   viewportHeight: number,
-  margin = 10
+  margin = 10,
+  minTop = margin
 ): ShowcaseDragPosition {
   const maxX = Math.max(margin, viewportWidth - cardWidth - margin);
-  const maxY = Math.max(margin, viewportHeight - cardHeight - margin);
+  const maxY = Math.max(minTop, viewportHeight - cardHeight - margin);
   return {
     x: Math.round(Math.min(maxX, Math.max(margin, x))),
-    y: Math.round(Math.min(maxY, Math.max(margin, y))),
+    y: Math.round(Math.min(maxY, Math.max(minTop, y))),
   };
+}
+
+/** 读取 CSS 在当前嵌入形态下声明的顶栏安全距（`--dsm-top-inset`，px）。 */
+function readShowcaseTopInset(el: HTMLElement): number {
+  const value = parseFloat(getComputedStyle(el).getPropertyValue('--dsm-top-inset'));
+  return Number.isFinite(value) ? value : 10;
+}
+
+/** 日间浅底主题（sunny / mist）用暖铜金 + 石墨全息配色，其余用夜间冰青 + 香槟金。 */
+export function resolveShowcaseHoloPalette(shellClassName: string): HoloPalette {
+  return /\btheme-(sunny|mist)\b/.test(shellClassName) ? 'day' : 'night';
 }
 
 export interface DeviceShowcaseModalProps extends ShowcaseAdjustmentsProps {
@@ -59,20 +73,34 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
     offsetY: number;
     cardW: number;
     cardH: number;
+    minTop: number;
   } | null>(null);
 
-  // 挂载单一持久化 3D 棚拍特写画布；仅在关闭窗口卸载时彻底释放 GPU 资源与 WebGL 上下文
+  // 挂载单一持久化 3D 全息特写画布；仅在关闭窗口卸载时彻底释放 GPU 资源与 WebGL 上下文
   useEffect(() => {
     const host = canvasHostRef.current;
     if (!host) return;
-    const ctrl = new DeviceShowcaseStageController(host);
+    const shell = host.closest('.app-shell');
+    const ctrl = new DeviceShowcaseStageController(host, {
+      holoPalette: resolveShowcaseHoloPalette(shell?.className ?? ''),
+    });
     controllerRef.current = ctrl;
     const win = window as unknown as Record<string, unknown>;
     win.__TWIN3D_SHOWCASE__ = {
       getStats: () => ctrl.getStats(),
       replayFx: () => ctrl.replayFx(),
     };
+    // 日夜主题在特写打开期间切换时，同步全息基座配色与浮空文字字影
+    const syncPalette = () => {
+      const next = resolveShowcaseHoloPalette(shell?.className ?? '');
+      ctrl.setHoloPalette(next);
+      cardRef.current?.setAttribute('data-holo-palette', next);
+    };
+    syncPalette();
+    const observer = shell ? new MutationObserver(syncPalette) : null;
+    if (shell) observer?.observe(shell, { attributes: true, attributeFilter: ['class'] });
     return () => {
+      observer?.disconnect();
       delete win.__TWIN3D_SHOWCASE__;
       ctrl.dispose();
       controllerRef.current = null;
@@ -97,10 +125,12 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
         return clampShowcaseDragPosition(
           prev.x,
           prev.y,
-          rect.width || 284,
-          rect.height || 292,
+          rect.width || 300,
+          rect.height || 420,
           window.innerWidth,
-          window.innerHeight
+          window.innerHeight,
+          10,
+          readShowcaseTopInset(cardRef.current)
         );
       });
     };
@@ -135,6 +165,7 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
       offsetY: e.clientY - rect.top,
       cardW: rect.width,
       cardH: rect.height,
+      minTop: readShowcaseTopInset(card),
     };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
@@ -149,7 +180,9 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
       session.cardW,
       session.cardH,
       window.innerWidth,
-      window.innerHeight
+      window.innerHeight,
+      10,
+      session.minTop
     );
     setDragPos(clamped);
   };
@@ -171,13 +204,13 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
   return (
     <aside
       ref={cardRef}
-      className={`dsm-card dsm-liquid-glass${dragPos ? ' is-dragged' : ''}`}
+      className={`dsm-card dsm-hologram${dragPos ? ' is-dragged' : ''}`}
       role="dialog"
       aria-modal="false"
       aria-label={`${snapshot.roomNameZh} ${snapshot.titleZh} 3D 特写`}
       aria-describedby="showcase-description"
       data-slot="device-showcase-modal"
-      data-surface="liquid-glass"
+      data-surface="hologram"
       data-device-key={snapshot.key}
       data-device-asset={snapshot.assetId}
       data-device-active={snapshot.active ? 'true' : 'false'}
@@ -216,13 +249,13 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
           aria-label="关闭设备特写窗口"
           title="关闭 (Esc)"
         >
-          <X size={17} strokeWidth={1.4} />
+          <X size={16} strokeWidth={1.4} />
         </button>
       </header>
 
       <section className="dsm-stage-wrap" data-role="showcase-stage" aria-label="拖拽旋转，滚轮缩放">
         <section ref={canvasHostRef} className="dsm-canvas-host" />
-        <small className="dsm-stage-hint" aria-hidden="true">360°</small>
+        <small className="dsm-stage-hint" aria-hidden="true">360° · 拖拽旋转</small>
       </section>
 
       <footer className="dsm-footer">
