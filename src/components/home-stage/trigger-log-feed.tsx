@@ -1,9 +1,7 @@
 'use client'
 
-import { IconButton } from '@astryxdesign/core/IconButton'
-import { HStack, VStack } from '@astryxdesign/core/Stack'
+import { VStack } from '@astryxdesign/core/Stack'
 import { Text } from '@astryxdesign/core/Text'
-import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import type { TriggerLogEntry } from './trigger-log'
@@ -13,16 +11,20 @@ export interface TriggerLogFeedProps {
   playing: boolean
 }
 
+/** 窄屏只保留最近两行，避免压住 3D 主体 */
+const COMPACT_VISIBLE_LOGS = 2
+
+/**
+ * 左下实时步骤触发日志（#579 无框版）：电影字幕 / 建筑遥测式纯浮字流。
+ * 无容器、无边框、无底色、无阴影卡片；最新一行在底部、带呼吸圆点，越往上越淡。
+ * 整块 `pointer-events: none`，不阻挡 3D 拖拽与缩放。
+ */
 export function TriggerLogFeed({ entries, playing }: TriggerLogFeedProps) {
-  const [collapsed, setCollapsed] = useState(false)
   const [isCompactViewport, setIsCompactViewport] = useState(false)
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 48rem)')
-    const sync = () => {
-      setIsCompactViewport(mq.matches)
-      if (mq.matches) setCollapsed(true)
-    }
+    const sync = () => setIsCompactViewport(mq.matches)
     sync()
     mq.addEventListener?.('change', sync)
     return () => mq.removeEventListener?.('change', sync)
@@ -30,129 +32,75 @@ export function TriggerLogFeed({ entries, playing }: TriggerLogFeedProps) {
 
   if (entries.length === 0) return null
 
-  const latest = entries[entries.length - 1]
-  const visibleEntries = collapsed ? [latest] : entries
+  const visibleEntries = isCompactViewport ? entries.slice(-COMPACT_VISIBLE_LOGS) : entries
 
   return (
     <aside
       aria-label="实时触发日志"
       data-slot="trigger-log-feed"
-      data-collapsed={collapsed ? 'true' : 'false'}
       data-playing={playing ? 'true' : 'false'}
       className="home-trigger-log"
     >
-      <section className="home-trigger-log-shell">
-        <HStack vAlign="center" hAlign="between" gap={2} className="home-trigger-log-header">
-          <HStack vAlign="center" gap={1.5} className="min-w-0 flex-1">
-            <i
-              aria-hidden
-              className="home-trigger-dot"
-              data-tone={playing ? 'blueprint' : latest.tone}
-              data-pulse={playing ? 'true' : 'false'}
-            />
-            {collapsed ? (
-              <HStack vAlign="center" gap={1.5} className="min-w-0 flex-1">
-                <Text
-                  type="code"
-                  size="sm"
-                  color="secondary"
-                  hasTabularNumbers
-                  className="shrink-0 text-[11px]"
-                >
-                  {latest.timestamp}
-                </Text>
+      <p className="sr-only">实时触发 · {playing ? '升维连播中' : '联动就绪'}</p>
+      <VStack
+        as="ol"
+        gap={1}
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions text"
+        className="home-trigger-log-list"
+      >
+        {visibleEntries.map((entry, idx) => {
+          const age = visibleEntries.length - 1 - idx
+          const latest = age === 0
+          return (
+            <li
+              key={entry.id}
+              data-log-entry=""
+              data-tone={entry.tone}
+              data-age={Math.min(age, 3)}
+              className="home-trigger-log-item"
+            >
+              <i
+                aria-hidden
+                className="home-trigger-item-dot"
+                data-tone={playing && latest ? 'blueprint' : entry.tone}
+                data-pulse={latest ? 'true' : 'false'}
+              />
+              <Text
+                type="code"
+                size="sm"
+                color="secondary"
+                hasTabularNumbers
+                className="home-trigger-log-time"
+              >
+                {entry.timestamp}
+              </Text>
+              <Text
+                type="supporting"
+                color="primary"
+                weight={latest ? 'medium' : 'normal'}
+                maxLines={1}
+                hasTruncateTooltip={false}
+                className="home-trigger-log-title"
+              >
+                {entry.title}
+              </Text>
+              {latest && entry.detail && (
                 <Text
                   type="supporting"
-                  color="primary"
+                  color="secondary"
                   maxLines={1}
                   hasTruncateTooltip={false}
-                  className="min-w-0 flex-1 truncate font-medium"
+                  className="home-trigger-log-detail"
                 >
-                  {latest.title}
+                  {entry.detail}
                 </Text>
-              </HStack>
-            ) : (
-              <Text type="supporting" color="secondary" weight="medium" className="tracking-wider">
-                实时触发 · {playing ? '升维连播中' : '联动就绪'}
-              </Text>
-            )}
-          </HStack>
-          <section className="home-trigger-log-toggle">
-            <IconButton
-              variant="ghost"
-              size="sm"
-              label={collapsed ? '展开触发日志' : '收起触发日志'}
-              aria-expanded={!collapsed}
-              icon={
-                collapsed ? (
-                  <ChevronUp className="size-3.5" aria-hidden />
-                ) : (
-                  <ChevronDown className="size-3.5" aria-hidden />
-                )
-              }
-              onClick={() => setCollapsed((prev) => !prev)}
-            />
-          </section>
-        </HStack>
-
-        {!collapsed && (
-          <VStack
-            as="ol"
-            gap={1.5}
-            role="log"
-            aria-live="polite"
-            aria-relevant="additions text"
-            className="home-trigger-log-list"
-          >
-            {visibleEntries.map((entry, idx) => {
-              const age = visibleEntries.length - 1 - idx
-              return (
-                <li
-                  key={entry.id}
-                  data-log-entry=""
-                  data-tone={entry.tone}
-                  data-age={Math.min(age, 3)}
-                  className="home-trigger-log-item"
-                >
-                  <HStack vAlign="center" gap={1.5} className="min-w-0">
-                    <i aria-hidden className="home-trigger-item-dot" data-tone={entry.tone} />
-                    <Text
-                      type="code"
-                      size="sm"
-                      color="secondary"
-                      hasTabularNumbers
-                      className="shrink-0 text-[11px] leading-4"
-                    >
-                      {entry.timestamp}
-                    </Text>
-                    <Text
-                      type="supporting"
-                      color="primary"
-                      weight={age === 0 ? 'medium' : 'normal'}
-                      maxLines={1}
-                      hasTruncateTooltip={false}
-                      className="min-w-0 flex-1 truncate"
-                    >
-                      {entry.title}
-                    </Text>
-                  </HStack>
-                  {entry.detail && (!isCompactViewport || age === 0) && (
-                    <Text
-                      type="supporting"
-                      color="secondary"
-                      maxLines={1}
-                      hasTruncateTooltip={false}
-                      className="home-trigger-log-detail truncate"
-                    >
-                      {entry.detail}
-                    </Text>
-                  )}
-                </li>
-              )
-            })}
-          </VStack>
-        )}
-      </section>
+              )}
+            </li>
+          )
+        })}
+      </VStack>
     </aside>
   )
 }

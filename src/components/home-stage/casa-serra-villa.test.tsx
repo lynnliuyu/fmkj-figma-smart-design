@@ -112,7 +112,7 @@ describe('homepage villa example', () => {
     click(`[role="listbox"][aria-label="${label}"] [data-value="${value}"]`)
   }
 
-  it('上拉菜单互斥，键盘选择、取消和点击画布收起', () => {
+  it('顶栏下拉菜单互斥，键盘选择、取消和点击画布收起', () => {
     const { frame } = renderVilla()
     ready(frame)
     const key = (key: string) =>
