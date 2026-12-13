@@ -16,9 +16,9 @@ import type { Twin3dOutboundDeviceToggled, Twin3dOutboundPointSelected } from '@
 
 import {
   GalleryHeader,
-  GallerySelect,
   PlaybackButton,
   SCENES,
+  SceneRailList,
   SmartControlRailButton,
   SolarTimePicker,
   WEATHER,
@@ -155,7 +155,7 @@ export function CasaSerraHome({
   const [playing, setPlaying] = useState(false)
   const [preview, setPreview] = useState<AutomationScriptSpec | null>(null)
   const [proposalOpen, setProposalOpen] = useState(false)
-  const [activeRailPanel, setActiveRailPanel] = useState<'smart' | 'time' | 'scene' | null>(null)
+  const [activeRailPanel, setActiveRailPanel] = useState<'smart' | 'time' | null>(null)
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d')
   const [ecosystem, setEcosystem] = useState<QuoteEcosystemId>(DEFAULT_QUOTE_ECOSYSTEM_ID)
   const [quoteMode, setQuoteMode] = useState<QuoteViewMode>('owner')
@@ -635,38 +635,30 @@ export function CasaSerraHome({
             aria-label="智控、时间与场景"
             inert={proposalOpen || viewMode === '2d'}
           >
-            <SmartControlRailButton open={smartPanelOpen} onToggle={toggleSmartPanel} />
-            <SolarTimePicker
-              solarHour={solarHour}
-              open={activeRailPanel === 'time'}
-              onOpenChange={(next) => {
-                if (next) {
-                  if (smartPanelOpen) engine.current?.setSmartPanelOpen(false)
-                  setActiveRailPanel('time')
-                } else {
-                  setActiveRailPanel((prev) => (prev === 'time' ? null : prev))
-                }
-              }}
-              onPresetSelect={handlePresetTime}
-              onSolarChange={handleSolarSliderChange}
-              onSolarChangeEnd={handleSolarSliderEnd}
-            />
-            <GallerySelect
-              label="场景"
-              pickerId="scene"
+            <section className="gallery-rail-actions">
+              <SmartControlRailButton open={smartPanelOpen} onToggle={toggleSmartPanel} />
+              <SolarTimePicker
+                solarHour={solarHour}
+                open={activeRailPanel === 'time'}
+                onOpenChange={(next) => {
+                  if (next) {
+                    if (smartPanelOpen) engine.current?.setSmartPanelOpen(false)
+                    setActiveRailPanel('time')
+                  } else {
+                    setActiveRailPanel((prev) => (prev === 'time' ? null : prev))
+                  }
+                }}
+                onPresetSelect={handlePresetTime}
+                onSolarChange={handleSolarSliderChange}
+                onSolarChangeEnd={handleSolarSliderEnd}
+              />
+            </section>
+            <SceneRailList
               options={SCENES}
               value={scene}
-              open={activeRailPanel === 'scene'}
-              onOpenChange={(next) => {
-                if (next) {
-                  if (smartPanelOpen) engine.current?.setSmartPanelOpen(false)
-                  setActiveRailPanel('scene')
-                } else {
-                  setActiveRailPanel((prev) => (prev === 'scene' ? null : prev))
-                }
-              }}
               onSelect={(next) => {
                 stopPlayback()
+                setActiveRailPanel((prev) => (prev === 'time' ? null : prev))
                 setScene(next)
                 pushLog({
                   category: '场景触发',

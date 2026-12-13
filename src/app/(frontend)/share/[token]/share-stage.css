@@ -330,16 +330,16 @@
   text-decoration-color: currentColor;
 }
 
-/* ── 右侧边缘无框控制列（仅 3D 态显示，与新版官网首页一致） ── */
+/* ── 右侧边缘无框控制列（仅 3D 态显示，与新版官网首页 #595 100% 视觉与交互统一） ── */
 .share-right-rail {
   position: absolute;
-  top: 28%;
+  top: clamp(4.25rem, 8.5vh, 6rem);
   right: var(--share-edge);
   z-index: 21;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 1.125rem;
+  gap: 0.5rem;
   margin: 0;
   padding: 0;
   border: 0;
@@ -351,17 +351,30 @@
     0 0 16px var(--share-halo);
   transition:
     opacity 200ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
 }
 
 .share-right-rail[data-hidden='true'] {
   opacity: 0;
   transform: translateX(0.75rem);
+  visibility: hidden;
   pointer-events: none;
+  transition:
+    opacity 200ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 220ms;
 }
 
 .share-right-rail:disabled {
   opacity: 0.52;
+}
+
+.share-rail-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.125rem;
 }
 
 .share-rail-item {
@@ -384,7 +397,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 0.375rem;
-  padding-block: 0.375rem;
+  padding-block: 0.25rem;
   white-space: nowrap;
   position: relative;
   -webkit-tap-highlight-color: transparent;
@@ -419,15 +432,17 @@
   color: var(--color-text-secondary);
 }
 
+/* 展开指示朝左（弹层/智控方向），展开后翻向右侧示意收起，与官网首页完全一致 */
 .share-rail-trigger > svg:last-of-type {
+  rotate: 90deg;
   opacity: 0.55;
   transition:
     rotate 180ms ease,
     opacity 160ms ease;
 }
 
-.share-rail-trigger[aria-expanded='true'] > svg:last-of-type {
-  rotate: 180deg;
+.share-rail-trigger:is([aria-expanded='true'], [aria-pressed='true']) > svg:last-of-type {
+  rotate: -90deg;
   opacity: 0.95;
 }
 
@@ -452,6 +467,114 @@
 .share-rail-trigger:is([aria-expanded='true'], [aria-pressed='true'])::after {
   opacity: 1;
   transform: none;
+}
+
+/* ── 常驻无框 5 套标准全屋场景（#595，与官网首页 .gallery-scenes 100% 视觉与交互统一） ── */
+.share-scenes {
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.share-scenes-rule {
+  display: block;
+  width: 1.5rem;
+  height: 1px;
+  margin-bottom: 0.125rem;
+  background: currentColor;
+  opacity: 0.22;
+}
+
+.share-scenes-heading {
+  font-size: 0.65625rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.16em;
+  color: var(--color-text-secondary);
+  opacity: 0.66;
+}
+
+.share-scene-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.0625rem;
+  min-width: 0;
+}
+
+.share-scene-btn {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-block: 0.21875rem;
+  padding-inline: 0 0.625rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  color: var(--color-text-primary);
+  opacity: 0.6;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 160ms ease,
+    opacity 160ms ease;
+}
+
+.share-stage[data-dark-stage='false'] .share-scene-btn {
+  opacity: 0.72;
+}
+
+.share-scene-btn strong {
+  font-weight: 450;
+}
+
+.share-scene-btn::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 1.5px;
+  height: 0.8125rem;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  opacity: 0;
+  transform: translateY(-50%) scaleY(0.35);
+  transition:
+    opacity 180ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease;
+}
+
+.share-scene-btn:is(:hover, :focus-visible) {
+  color: var(--color-text-primary);
+  opacity: 0.94;
+}
+
+.share-scene-btn:hover::after {
+  opacity: 0.34;
+  transform: translateY(-50%) scaleY(0.7);
+}
+
+.share-scene-btn[aria-pressed='true'] {
+  color: var(--color-text-primary);
+  opacity: 1;
+}
+
+.share-scene-btn[aria-pressed='true'] strong {
+  font-weight: 600;
+}
+
+.share-scene-btn[aria-pressed='true']::after {
+  background: var(--color-accent);
+  opacity: 1;
+  transform: translateY(-50%) scaleY(1);
 }
 
 /* 向左侧轻盈展开的浮层 */
@@ -764,9 +887,26 @@
   }
   .share-right-rail {
     top: 6rem;
+    left: 1rem;
     right: 1rem;
-    gap: 0.625rem;
+    gap: 0.25rem;
     font-size: 0.75rem;
+    pointer-events: none;
+  }
+  .share-rail-actions {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.75rem;
+    pointer-events: auto;
+  }
+  .share-rail-trigger {
+    padding-block: 0.375rem;
+  }
+  .share-rail-trigger > svg:last-of-type {
+    rotate: 0deg;
+  }
+  .share-rail-trigger:is([aria-expanded='true'], [aria-pressed='true']) > svg:last-of-type {
+    rotate: 180deg;
   }
   .share-rail-trigger small {
     position: absolute;
@@ -775,6 +915,62 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+  .share-scenes {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    pointer-events: auto;
+    transition: opacity 180ms ease;
+  }
+  .share-stage[data-smart-panel-open='true'] .share-scenes {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .share-scenes-rule {
+    display: none;
+  }
+  .share-scenes-heading {
+    flex-shrink: 0;
+    font-size: 0.625rem;
+    letter-spacing: 0.1em;
+    opacity: 0.58;
+  }
+  .share-scene-list {
+    flex: 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .share-scene-list::-webkit-scrollbar {
+    display: none;
+  }
+  .share-scene-btn {
+    flex-shrink: 0;
+    padding-block: 0.3125rem;
+    padding-inline: 0;
+    font-size: 0.75rem;
+  }
+  .share-scene-btn::after {
+    top: auto;
+    right: 0;
+    bottom: 0.0625rem;
+    left: 0;
+    width: auto;
+    height: 1.5px;
+    transform: scaleX(0.4);
+  }
+  .share-scene-btn:hover::after {
+    transform: scaleX(0.7);
+  }
+  .share-scene-btn[aria-pressed='true']::after {
+    transform: none;
   }
   .share-rail-popover {
     position: fixed;
@@ -916,8 +1112,9 @@
   }
   .share-right-rail {
     top: 7.5rem;
+    left: 0.875rem;
     right: 0.875rem;
-    gap: 0.625rem;
+    gap: 0.25rem;
   }
   .share-rail-popover {
     top: 10.25rem;
@@ -925,6 +1122,12 @@
   }
   .share-viewport-2d {
     padding-top: calc(env(safe-area-inset-top) + 7.5rem);
+  }
+}
+
+@media (max-width: 30rem) {
+  .share-right-rail [data-picker='time'] .share-rail-trigger em {
+    display: none;
   }
 }
 

@@ -505,6 +505,7 @@ export function ShareImmersiveStage({
         data-solar-hour={formatSolarHour(solarHour)}
         data-weather={weather.id}
         data-standard-scene={scene.sceneId}
+        data-smart-panel-open={smartOpen ? 'true' : 'false'}
       >
         {/* 主舞台内容区：有 3D 默认全屏无框 3D 空间，否则或切到 2D 时全屏清爽展示交互式 2D 点位图 */}
         {is3dView ? (
