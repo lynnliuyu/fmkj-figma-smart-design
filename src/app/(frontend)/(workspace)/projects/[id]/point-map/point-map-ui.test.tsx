@@ -982,13 +982,19 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
         />,
       )
 
-      // 1. 触发规范复刻并保持请求挂起 → 展示实时读秒与 3 段步骤
+      // 1. 触发规范复刻并保持请求挂起 → 展示真实 60–120 秒预期、3 段步骤安抚与实时读秒
       const stdBtn = container.querySelector<HTMLButtonElement>(
         '[data-slot="point-map-standardize-button"]',
       )!
       await click(stdBtn)
-      const confirmStdBtn = document.body.querySelector<HTMLButtonElement>(
-        'dialog[open] [data-slot="point-map-confirm-standardize"]',
+      const openDialog = document.body.querySelector('dialog[open]')!
+      expect(openDialog.textContent).toContain('约 60–120 秒')
+      expect(openDialog.textContent).not.toContain('约 20 秒')
+      expect(
+        openDialog.querySelector('[data-slot="point-map-standardize-steps-preview"]')?.textContent,
+      ).toContain('识别墙体门窗 → 重绘矢量底图 → 校对空间标注')
+      const confirmStdBtn = openDialog.querySelector<HTMLButtonElement>(
+        '[data-slot="point-map-confirm-standardize"]',
       )!
       await act(async () => {
         confirmStdBtn.click()
@@ -998,6 +1004,8 @@ describe('PointMapEditor 工具栏整合、显示范围修复与报价无缝跳�
       const stdStatus = document.body.querySelector('[data-slot="point-map-standardize-status"]')!
       expect(stdStatus).not.toBeNull()
       expect(stdStatus.textContent).toContain('已耗时 0 秒')
+      expect(stdStatus.textContent).toContain('约 60–120 秒')
+      expect(stdStatus.textContent).toContain('识别墙体门窗 → 重绘矢量底图 → 校对空间标注')
       expect(stdStatus.textContent).toContain('1/3')
       expect(stdStatus.textContent).toContain('2/3')
       expect(stdStatus.textContent).toContain('3/3')

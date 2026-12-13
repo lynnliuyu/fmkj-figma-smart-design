@@ -20,6 +20,7 @@ import {
 import { DEVICE_TYPE_ORDER, deviceTypeLabel } from '@/lib/device-types'
 import {
   hasCatalogPositivePrice,
+  isPendingQuotePrice,
   isPositiveQuotePrice,
   requiresManualQuotePrice,
   yuan,
@@ -404,9 +405,12 @@ export const QuoteSummaryItemsView = memo(function QuoteSummaryItemsView({
 }) {
   const { manualPriceIds, pendingCatalogIds, catalogPriceOf } = catalog
   const handlePriceBlur = (line: QuoteEditorLine, value: number) => {
-    // 待查价目录商品若把已填单价清空/归零，失焦后退回「待定价」，绝不按 ¥0.00 计入报价；
+    // 待查价目录商品或已删除产品缺快照行若把已填单价清空/归零，失焦后退回「待定价」，绝不按 ¥0.00 计入报价；
     // 目录原本有正价的商品手工改 0 仍保留为真实 ¥0.00 赠品。
-    if (line.product && pendingCatalogIds.has(line.product) && !isPositiveQuotePrice(value)) {
+    if (
+      (line.product && pendingCatalogIds.has(line.product) && !isPositiveQuotePrice(value)) ||
+      (!line.product && isPendingQuotePrice({ ...line, price: value }, false))
+    ) {
       onUpdateLine(line.key, { price: 0, pendingPrice: true })
     }
   }

@@ -803,11 +803,16 @@ describe('Issue #581 车道 C：ShareImmersiveStage 全无框交互、两栏抽�
     expect(drawer).not.toBeNull()
     expect(drawer?.querySelector('[data-slot="tick-scroll-area"]')).not.toBeNull()
 
-    // 栏 1「报价」：全部待报价绝不算成 ¥0，显示 PENDING_QUOTE_PRICE_BADGE 与 NOTE，含导出按钮，无风格/版式选项
+    // 栏 1「报价」：全部待报价绝不算成 ¥0，显示 PENDING_QUOTE_PRICE_BADGE 与 NOTE，且单列待定价区，含导出按钮，无风格/版式选项
     const totalEl = drawer?.querySelector('[data-slot="share-quote-grand-total"]')
     expect(totalEl?.textContent).toContain(PENDING_QUOTE_PRICE_BADGE)
     expect(totalEl?.textContent).not.toContain('¥0')
     expect(drawer?.textContent).toContain(PENDING_QUOTE_PRICE_NOTE)
+    const pendingCard = drawer?.querySelector('[data-slot="share-quote-pending-section"]')
+    expect(pendingCard).not.toBeNull()
+    expect(pendingCard?.textContent).toContain('待定价 · 1 项')
+    expect(pendingCard?.textContent).toContain('领普墙壁开关 双开')
+    expect(pendingCard?.textContent).not.toContain('¥0.00')
     expect(drawer?.textContent).toContain('导出 / 打印')
     expect(drawer?.textContent).not.toContain('报价版式')
     expect(drawer?.textContent).not.toContain('视觉风格')

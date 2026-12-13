@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const stableToast = vi.hoisted(() => vi.fn())
 vi.mock('@astryxdesign/core/Toast', () => ({ useToast: () => stableToast }))
 
-import { SheetCropper } from './sheet-cropper'
+import { formatCropRotationLabel, formatCropRotationShort, SheetCropper } from './sheet-cropper'
 
 let container: HTMLDivElement
 let root: Root
@@ -79,7 +79,18 @@ afterEach(async () => {
 })
 
 describe('SheetCropper 逆时针 / 顺时针 90° 旋转交互', () => {
-  it('点击向左转 / 向右转 90° 及快捷键实时互换宽高并更新角度指示', async () => {
+  it('formatCropRotationLabel / Short 提供直觉方向读数，绝不显示反直觉的「已旋转 270°」', () => {
+    expect(formatCropRotationLabel(0)).toBe('原方向 0°')
+    expect(formatCropRotationLabel(1)).toBe('向右旋转 90°')
+    expect(formatCropRotationLabel(2)).toBe('已旋转 180°')
+    expect(formatCropRotationLabel(3)).toBe('向左旋转 90°')
+    expect(formatCropRotationShort(0)).toBe('')
+    expect(formatCropRotationShort(1)).toBe('右转 90°')
+    expect(formatCropRotationShort(2)).toBe('180°')
+    expect(formatCropRotationShort(3)).toBe('左转 90°')
+  })
+
+  it('点击向左转 / 向右转 90° 及快捷键实时互换宽高并更新直觉方向读数', async () => {
     const file = new File(['dummy'], '小红书歪拍户型图.png', { type: 'image/png' })
     const onCancel = vi.fn()
     const onConfirm = vi.fn(async () => {})
@@ -102,22 +113,33 @@ describe('SheetCropper 逆时针 / 顺时针 90° 旋转交互', () => {
     await act(async () => {
       cwBtn.click()
     })
-    expect(angle()).toBe('已旋转 90°')
-    expect(size()).toContain('1200 × 800')
+    expect(angle()).toBe('向右旋转 90°')
+    expect(size()).toContain('1200 × 800（右转 90°）')
 
-    // 点击「向左转 90°」：回到 0°（800×1200）
+    // 再点「向右转 90°」：180°（800×1200）
+    await act(async () => {
+      cwBtn.click()
+    })
+    expect(angle()).toBe('已旋转 180°')
+    expect(size()).toContain('800 × 1200（180°）')
+
+    // 连续点两次「向左转 90°」：回到 0°（800×1200）
     const ccwBtn = container.querySelector('[data-slot="crop-rotate-ccw"]') as HTMLButtonElement
+    await act(async () => {
+      ccwBtn.click()
+    })
     await act(async () => {
       ccwBtn.click()
     })
     expect(angle()).toBe('原方向 0°')
     expect(size()).toContain('800 × 1200')
 
-    // 快捷键 '[' 逆时针 90° → 270°（1200×800）
+    // 快捷键 '[' 逆时针 90° → 显示直觉「向左旋转 90°」（而非「已旋转 270°」），尺寸仍正确互换为 1200×800
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: '[' }))
     })
-    expect(angle()).toBe('已旋转 270°')
-    expect(size()).toContain('1200 × 800')
+    expect(angle()).toBe('向左旋转 90°')
+    expect(angle()).not.toContain('270°')
+    expect(size()).toContain('1200 × 800（左转 90°）')
   })
 })

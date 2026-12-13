@@ -33,7 +33,7 @@ import { PointMarker } from '@/components/point-marker'
 import { ProductThumb } from '@/components/product-thumb'
 import { contractStatusLabel } from '@/lib/contracts'
 import type { QuoteFloorView } from './quote-plan-helpers'
-import { isPositiveQuotePrice, QUOTE_STATUSES, yuan } from '@/lib/quotes'
+import { isPositiveQuotePrice, PENDING_QUOTE_PRICE, QUOTE_STATUSES, yuan } from '@/lib/quotes'
 import { cn } from '@/lib/utils'
 import {
   EditableNumber,
@@ -52,6 +52,8 @@ export type QuoteSummaryMeta = {
   totalLabel: string
   totalDisplay: string
   emptyDraft: boolean
+  allItemsPending?: boolean
+  pendingCount?: number
 }
 
 const CARD_SHELL_CLASS =
@@ -98,7 +100,14 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
   }
 }) {
   const { id: quoteId, title, status } = quote
-  const { totals, discount, totalLabel, totalDisplay, emptyDraft } = summary
+  const {
+    totals,
+    discount,
+    totalLabel,
+    totalDisplay,
+    emptyDraft,
+    allItemsPending = false,
+  } = summary
   const { dirty, saving, syncing, readOnly } = statusFlags
   const {
     onTitleChange,
@@ -270,8 +279,11 @@ export const QuoteOverviewCard = memo(function QuoteOverviewCard({
           </div>
           <div className="px-4 py-3 sm:px-5">
             <div className="text-xs font-medium text-muted-foreground">设备产品小计</div>
-            <div className="mt-1 text-lg font-semibold text-foreground tabular-nums">
-              {emptyDraft ? '—' : yuan(totals.productTotal)}
+            <div
+              data-slot="quote-overview-product-total"
+              className="mt-1 text-lg font-semibold text-foreground tabular-nums"
+            >
+              {emptyDraft ? '—' : allItemsPending ? PENDING_QUOTE_PRICE : yuan(totals.productTotal)}
             </div>
           </div>
           <div className="px-4 py-3 sm:px-5">
@@ -554,7 +566,15 @@ export const QuoteSettlementPanels = memo(function QuoteSettlementPanels({
   onNotesChange: (notes: string) => void
   onRoundDownTotal: (unit: 100 | 1000) => void
 }) {
-  const { totals, discount, totalLabel, totalDisplay, emptyDraft } = summary
+  const {
+    totals,
+    discount,
+    totalLabel,
+    totalDisplay,
+    emptyDraft,
+    allItemsPending = false,
+    pendingCount = 0,
+  } = summary
   const gross = totals.productTotal + totals.feeTotal
 
   return (
@@ -647,7 +667,13 @@ export const QuoteSettlementPanels = memo(function QuoteSettlementPanels({
           <div className="space-y-2 px-5 pt-1.5 pb-5 text-sm">
             <div className="flex justify-between">
               <span className="text-muted-foreground">产品小计</span>
-              <span className="tabular-nums">{emptyDraft ? '—' : yuan(totals.productTotal)}</span>
+              <span data-slot="quote-settlement-product-total" className="tabular-nums">
+                {emptyDraft
+                  ? '—'
+                  : allItemsPending
+                    ? PENDING_QUOTE_PRICE
+                    : yuan(totals.productTotal)}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">附加费用</span>
@@ -669,6 +695,14 @@ export const QuoteSettlementPanels = memo(function QuoteSettlementPanels({
                 {totalDisplay}
               </span>
             </div>
+            {pendingCount > 0 ? (
+              <p
+                data-slot="quote-settlement-pending-note"
+                className="text-right text-xs text-muted-foreground"
+              >
+                含 {pendingCount} 项{PENDING_QUOTE_PRICE}设备，未计入已定价合计
+              </p>
+            ) : null}
           </div>
         </AstryxCard>
       </div>

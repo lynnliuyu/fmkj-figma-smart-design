@@ -528,7 +528,12 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                     <strong className="font-medium">积分与退款保障：</strong>
                     本次将从账户扣除{' '}
                     <strong className="text-primary">{standardizeCost} 积分</strong>
-                    ，预计耗时约 45–120 秒；若生成超时或失败，积分将自动全额退还。
+                    ，常规及大平层预计耗时约 60–120 秒（简单小户型约 45–120
+                    秒）；若生成超时或失败，积分将自动全额退还。
+                  </p>
+                  <p data-slot="point-map-standardize-steps-preview">
+                    <strong className="font-medium">分步处理流程：</strong>
+                    识别墙体门窗 → 重绘矢量底图 → 校对空间标注，期间请保持页面开启。
                   </p>
                   <p>
                     <strong className="font-medium">锁墙复刻标准：</strong>
@@ -547,6 +552,7 @@ export const PointMapDialogs = memo(function PointMapDialogs({
                   task="standardize"
                   active={standardizing}
                   dataSlot="point-map-standardize-status"
+                  detailNote="常规户型预计耗时约 60–120 秒：识别墙体门窗 → 重绘矢量底图 → 校对空间标注，异常或超时自动全额退还积分"
                   className="rounded-lg px-3 py-2.5"
                 />
 

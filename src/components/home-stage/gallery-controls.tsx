@@ -17,6 +17,7 @@ import {
   CloudSnow,
   Film,
   House,
+  MessageCircle,
   MoonStar,
   Pause,
   Play,
@@ -24,7 +25,9 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  X,
 } from 'lucide-react'
+import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
@@ -457,15 +460,118 @@ function DownloadLink({ releases }: { releases: DesktopReleaseManifest }) {
   )
 }
 
+export const WECHAT_CONTACT_QR_URL = '/brand/wechat-contact-qr.jpg'
+export const WECHAT_CONTACT_TITLE = '微信咨询 · 智能玩家-L宇'
+export const WECHAT_CONTACT_SUBTITLE = '扫码加微信 · 方案演示 / 定制合作 / 客户端体验'
+
+/**
+ * 顶栏右侧无框「微信」入口与轻弹窗（#600）：
+ * 默认态与「报价 / 方案」「下载桌面端」共用 `.gallery-link`（零底框、零边框、昼夜光晕自适应），
+ * 点击展开磨砂轻卡片，支持点外部 / 点 3D iframe / 按 Esc 关闭，且与报价抽屉、时间浮层、智控互斥。
+ */
+export function WechatContactPopover({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (next: boolean) => void
+}) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const popoverId = useId()
+
+  useOutsideDismiss(open, onOpenChange, trigger, panel)
+
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onOpenChange(false)
+        trigger.current?.focus()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [open, onOpenChange])
+
+  function close() {
+    onOpenChange(false)
+    trigger.current?.focus()
+  }
+
+  return (
+    <section className="gallery-wechat-picker" data-picker="wechat">
+      <button
+        ref={trigger}
+        type="button"
+        className="gallery-link gallery-wechat-trigger"
+        data-action="wechat-contact-toggle"
+        aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
+        aria-label="微信咨询"
+        title={WECHAT_CONTACT_TITLE}
+        onClick={() => onOpenChange(!open)}
+      >
+        <MessageCircle aria-hidden className="size-3.5" strokeWidth={1.5} />
+        微信
+      </button>
+
+      {open && (
+        <section
+          ref={panel}
+          id={popoverId}
+          role="dialog"
+          aria-label={WECHAT_CONTACT_TITLE}
+          data-slot="wechat-contact-popover"
+          className="gallery-menu gallery-wechat-popover"
+        >
+          <header className="gallery-wechat-head">
+            <VStack gap={0.5} className="min-w-0 flex-1">
+              <Text type="label" weight="semibold" color="primary">
+                {WECHAT_CONTACT_TITLE}
+              </Text>
+              <Text type="supporting" color="secondary">
+                {WECHAT_CONTACT_SUBTITLE}
+              </Text>
+            </VStack>
+            <button
+              type="button"
+              className="gallery-wechat-close"
+              aria-label="关闭微信二维码"
+              onClick={close}
+            >
+              <X aria-hidden className="size-3.5" strokeWidth={1.75} />
+            </button>
+          </header>
+          <figure className="gallery-wechat-qr-frame">
+            <Image
+              src={WECHAT_CONTACT_QR_URL}
+              alt={WECHAT_CONTACT_TITLE}
+              width={888}
+              height={1131}
+              priority
+              unoptimized
+              className="gallery-wechat-qr-img"
+            />
+          </figure>
+        </section>
+      )}
+    </section>
+  )
+}
+
 /**
  * 方案 B · 顶栏一线无框直显（#579）：左段品牌 + 户型，中段天气（点击即切）/ 演示，
- * 右段报价与下载；时间与场景移至视口右侧无框竖列（GalleryRail）。
+ * 右段报价、微信轻弹窗与下载；时间与场景移至视口右侧无框竖列（GalleryRail）。
  * 全部为浮于画布之上的纯文字 + 细线图标，零边框、零底板、零实心按钮。
  */
 export function GalleryHeader({
   demo,
   onDemo,
   onProposal,
+  wechatOpen = false,
+  onWechatOpenChange,
   desktopAllowed,
   desktopReleases,
   children,
@@ -473,6 +579,8 @@ export function GalleryHeader({
   demo: HomeDemoId
   onDemo: (demo: HomeDemoId) => void
   onProposal: () => void
+  wechatOpen?: boolean
+  onWechatOpenChange?: (next: boolean) => void
   desktopAllowed: boolean
   desktopReleases: DesktopReleaseManifest
   /** 顶栏中段：天气 / 演示 */
@@ -511,6 +619,9 @@ export function GalleryHeader({
           报价 / 方案
           <ArrowUpRight aria-hidden className="size-3.5" strokeWidth={1.5} />
         </button>
+        {onWechatOpenChange && (
+          <WechatContactPopover open={wechatOpen} onOpenChange={onWechatOpenChange} />
+        )}
         {desktopAllowed ? (
           <Link href="/projects" className="gallery-link" data-tone="accent">
             进入工作台

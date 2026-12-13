@@ -301,6 +301,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                 placement="below"
                 alignment="start"
                 menuWidth="14.4rem"
+                menuMaxHeight={Math.min(520, Math.max(360, 264 + snap.sheets.length * 40))}
                 renderTrigger={(triggerProps) => (
                   <Tooltip content="楼层图纸" placement="below" focusTrigger="never">
                     <Button

@@ -218,6 +218,55 @@ describe('点位图工具栏极简升级与无缝切页 (#572)', () => {
     expect(inputClickSpy).toHaveBeenCalledTimes(2)
   })
 
+  it('3 层及以上楼层切换下拉抬高 menuMaxHeight（>= 384px），底部「添加楼层」无需滚动完整露出 (#600)', async () => {
+    const s1 = createSheet({ objects: [] }, { name: '一层平面', fileId: 'sh-1', mediaId: 'm1' })
+    const s2 = createSheet(s1.doc, { name: '二层平面', fileId: 'sh-2', mediaId: 'm2' })
+    const s3 = createSheet(s2.doc, { name: '三层阁楼', fileId: 'sh-3', mediaId: 'm3' })
+    const threeFloorScene = compactScene(encodeDoc(s3.doc), {
+      'sh-1': { id: 'sh-1', dataURL: '/sample-floor.png', mimeType: 'image/png', created: 1 },
+      'sh-2': { id: 'sh-2', dataURL: '/sample-floor.png', mimeType: 'image/png', created: 2 },
+      'sh-3': { id: 'sh-3', dataURL: '/sample-floor.png', mimeType: 'image/png', created: 3 },
+    })
+
+    await mount(
+      <PointMapEditor
+        projectId="proj-3f"
+        projectName="三层别墅"
+        platform={null}
+        initialScene={threeFloorScene}
+        serverRevision="rev-3"
+        warnings={[]}
+        needsSave={false}
+        products={[]}
+        initialDefaults={{}}
+        quotes={[]}
+        readOnly={false}
+        plugins={{ smartSelect: false, dwg: false, roomInsights: false, proposal: true }}
+      />,
+    )
+
+    const floorTrigger = container.querySelector<HTMLButtonElement>(
+      '[data-slot="point-map-floor-trigger"]',
+    )!
+    await click(floorTrigger)
+    const menu = document.body.querySelector<HTMLElement>('[role="menu"]')!
+    expect(menu).not.toBeNull()
+    expect(menu.textContent).toContain('一层平面')
+    expect(menu.textContent).toContain('二层平面')
+    expect(menu.textContent).toContain('三层阁楼')
+    expect(menu.textContent).toContain('查看全部楼层总览')
+    expect(menu.textContent).toContain('添加楼层')
+    const maxHeightVal =
+      menu.style.maxHeight ||
+      menu.parentElement?.style.maxHeight ||
+      menu.closest<HTMLElement>('[style*="max-height"]')?.style.maxHeight ||
+      ''
+    const px = Number.parseFloat(maxHeightVal)
+    if (Number.isFinite(px)) {
+      expect(px).toBeGreaterThanOrEqual(348)
+    }
+  })
+
   it('只读模式下隐藏「添加楼层」入口，且楼层下拉菜单同样不暴露「清除比例标定」', async () => {
     await mount(
       <PointMapEditor

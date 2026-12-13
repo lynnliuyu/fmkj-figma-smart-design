@@ -89,8 +89,12 @@ export function isPendingQuotePrice(
   }
 
   if (typeof row.price !== 'number' || !Number.isFinite(row.price) || row.price < 0) return true
+  if (row.price !== 0) return false
+  const name = typeof row.name === 'string' ? row.name.trim() : ''
+  if (!name) return true
   const sku = typeof row.sku === 'string' ? row.sku : undefined
-  return row.price === 0 && row.name === deletedQuoteProductName(sku)
+  if (name === deletedQuoteProductName(sku)) return true
+  return /^已删除产品（.+）$/.test(name)
 }
 
 export type QuoteLine = {
@@ -244,10 +248,50 @@ export function isEmptyDraftQuote(quote: EmptyDraftQuoteLike): boolean {
   return !hasItems && !hasFees
 }
 
-/** 报价总额统一展示：空白草稿显示 `—`，否则按人民币格式输出。 */
+function isExplicitPendingQuoteListItem(item: unknown): boolean {
+  if (!item || typeof item !== 'object') return false
+  const row = item as {
+    product?: unknown
+    name?: unknown
+    sku?: unknown
+    price?: unknown
+    pricePending?: unknown
+    pendingPrice?: unknown
+  }
+  if (isPositiveQuotePrice(row.price)) return false
+  if (row.pricePending === true || row.pendingPrice === true) return true
+  if (row.product) return false
+  if (typeof row.price === 'number' && row.price === 0 && typeof row.name === 'string') {
+    const trimmed = row.name.trim()
+    return trimmed === '已删除产品' || /^已删除产品（.+）$/.test(trimmed)
+  }
+  return false
+}
+
+/**
+ * 判断一份报价是否全部由待定价/已删除缺快照项组成且无其他已定价费用：
+ * 这类报价在列表与汇总处应展示「待定价」，绝不误导展示成 ¥0.00（正常 0 元赠品仍正常展示 ¥0.00）。
+ */
+export function isAllPendingQuote(quote: EmptyDraftQuoteLike): boolean {
+  if (
+    isPositiveQuotePrice(quote.total) ||
+    isPositiveQuotePrice(quote.productTotal) ||
+    isPositiveQuotePrice(quote.feeTotal) ||
+    isPositiveQuotePrice(quote.discount)
+  ) {
+    return false
+  }
+  if (!quote.items?.length) return false
+  if ((quote.fees?.length ?? 0) > 0) return false
+  return quote.items.every(isExplicitPendingQuoteListItem)
+}
+
+/** 报价总额统一展示：空白草稿显示 `—`，全待定价显示「待定价」，否则按人民币格式输出。 */
 export function formatQuoteTotalDisplay(
   total: number | null | undefined,
   quote: EmptyDraftQuoteLike,
 ): string {
-  return isEmptyDraftQuote(quote) ? '—' : yuan(total)
+  if (isEmptyDraftQuote(quote)) return '—'
+  if (isAllPendingQuote(quote)) return PENDING_QUOTE_PRICE
+  return yuan(total)
 }
