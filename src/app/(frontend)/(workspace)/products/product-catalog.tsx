@@ -4,8 +4,6 @@ import Image from 'next/image'
 import { useEffect, useState } from 'react'
 import { ImageIcon } from 'lucide-react'
 
-import { Badge } from '@astryxdesign/core/Badge'
-
 import { DeviceSymbol } from '@/components/device-symbol'
 import { JdLinkButton } from '@/components/jd-link-button'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
@@ -30,14 +28,11 @@ import { ProductDetailDrawer } from './product-detail-drawer'
 export function ProductCatalog({
   products,
   view,
-  showStatus,
   canEdit,
   isAdmin = false,
 }: {
   products: CatalogProduct[]
   view: ProductView
-  /** 只有在「全部 / 下架」时才有必要显示状态徽章；默认「在售」不重复这一列。 */
-  showStatus: boolean
   /** 成员（启用中）才显示快捷编辑。服务端仍会再校验一次。 */
   canEdit: boolean
   /** 仅系统管理员可见扩展操作区；普通成员绝不渲染。 */
@@ -77,14 +72,9 @@ export function ProductCatalog({
   return (
     <>
       {view === 'list' ? (
-        <ProductListView items={items} showStatus={showStatus} onOpen={openDetail} />
+        <ProductListView items={items} onOpen={openDetail} />
       ) : (
-        <ProductGalleryView
-          items={items}
-          showStatus={showStatus}
-          onOpen={openDetail}
-          cardSize={cardSize}
-        />
+        <ProductGalleryView items={items} onOpen={openDetail} cardSize={cardSize} />
       )}
       <ProductDetailDrawer
         product={selected}
@@ -195,13 +185,11 @@ function ProductCardThumb({
   cardSize,
   categoryColor,
   typeLabel,
-  showStatus,
 }: {
   product: CatalogProduct
   cardSize: ProductCardSize
   categoryColor?: string
   typeLabel: string
-  showStatus: boolean
 }) {
   const isCompact = cardSize === 'sm'
   const isLarge = cardSize === 'lg'
@@ -259,23 +247,16 @@ function ProductCardThumb({
           </span>
         </span>
       )}
-      {showStatus ? (
-        <span className={cn('absolute', isCompact ? 'top-1.5 left-1.5' : 'top-2 left-2')}>
-          <Badge variant="neutral" label={product.status === 'inactive' ? '已下架' : '在售'} />
-        </span>
-      ) : null}
     </span>
   )
 }
 
 export function ProductGalleryView({
   items,
-  showStatus,
   onOpen,
   cardSize = DEFAULT_PRODUCT_CARD_SIZE,
 }: {
   items: CatalogProduct[]
-  showStatus: boolean
   onOpen: (id: string) => void
   cardSize?: ProductCardSize
 }) {
@@ -314,7 +295,6 @@ export function ProductGalleryView({
                   cardSize={cardSize}
                   categoryColor={category?.color}
                   typeLabel={type?.name ?? '智能设备'}
-                  showStatus={showStatus}
                 />
 
                 <span
@@ -415,17 +395,14 @@ const rowClass = 'flex w-full min-w-0 items-center gap-3 px-4 py-2.5 text-left s
 const colPlatform = 'hidden w-32 shrink-0 md:block'
 const colDevice = 'hidden w-28 shrink-0 lg:block'
 const colBrand = 'hidden w-24 shrink-0 xl:block'
-const colStatus = 'w-20 shrink-0'
 const colPrice = 'w-20 shrink-0 text-right sm:w-32'
 const colJd = 'flex w-16 shrink-0 justify-end sm:w-18'
 
 export function ProductListView({
   items,
-  showStatus,
   onOpen,
 }: {
   items: CatalogProduct[]
-  showStatus: boolean
   onOpen: (id: string) => void
 }) {
   return (
@@ -442,7 +419,6 @@ export function ProductListView({
         <span className={colPlatform}>适用生态</span>
         <span className={colDevice}>设备类型</span>
         <span className={colBrand}>品牌</span>
-        {showStatus ? <span className={colStatus}>状态</span> : null}
         <span className={colPrice}>售价</span>
         <span className={colJd} />
       </div>
@@ -505,12 +481,6 @@ export function ProductListView({
                 <span className={cn(colBrand, 'truncate text-xs text-muted-foreground')}>
                   {p.brand?.name ?? '—'}
                 </span>
-
-                {showStatus ? (
-                  <span className={colStatus}>
-                    <Badge variant="neutral" label={p.status === 'inactive' ? '已下架' : '在售'} />
-                  </span>
-                ) : null}
 
                 <span className={colPrice}>
                   <PriceLine product={p} />

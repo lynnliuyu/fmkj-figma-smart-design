@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation'
 import { useTransition, useState } from 'react'
 import { ExternalLink, ImageIcon, PackageSearch } from 'lucide-react'
 
-import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer'
 import { Layout, LayoutContent } from '@astryxdesign/core/Layout'
@@ -156,26 +155,23 @@ function ProductDetail({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        {product.status === 'inactive' ? (
-          <Badge variant="neutral" label="已下架" />
-        ) : (
-          <Badge variant="success" label="在售" />
-        )}
-        {type ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-            <span className="size-3">
-              <DeviceSymbol type={product.deviceType} />
+      {type || category ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {type ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+              <span className="size-3">
+                <DeviceSymbol type={product.deviceType} />
+              </span>
+              {type.name}
             </span>
-            {type.name}
-          </span>
-        ) : null}
-        {category ? (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-            {category.name}
-          </span>
-        ) : null}
-      </div>
+          ) : null}
+          {category ? (
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+              {category.name}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <dl className="flex flex-col gap-1 rounded-lg border bg-subtle/30 p-3">
         <MetaRow label="品牌">{product.brand?.name ?? '—'}</MetaRow>
