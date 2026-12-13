@@ -543,14 +543,36 @@ describe('Issue #581 车道 C：ShareImmersiveStage 全无框交互、两栏抽�
       window.location.origin,
     )
 
-    // 场景选择浮层
-    const sceneBtn = container.querySelector<HTMLButtonElement>('[data-picker="scene"] button')!
-    act(() => sceneBtn.click())
-    const scenePopover = container.querySelector('[data-slot="scene-popover"]')
-    expect(scenePopover?.querySelectorAll('[role="option"]')).toHaveLength(5)
+    // 场景取消折叠（#595）：5 套标准场景直接常驻展示，点击即切 3D 场景并顺手收起时间浮层
+    expect(container.querySelector('[data-slot="scene-popover"]')).toBeNull()
+    expect(container.querySelector('[data-picker="scene"] [aria-haspopup="listbox"]')).toBeNull()
+    const shareSceneBtns = container.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="share-right-controls"] [data-slot="scene-list"] button',
+    )
+    expect(shareSceneBtns).toHaveLength(5)
+    expect(Array.from(shareSceneBtns, (btn) => btn.textContent?.trim())).toEqual([
+      '归家欢迎',
+      '亲友会客',
+      '家庭影院',
+      '柔和起夜',
+      '离家布防',
+    ])
+    expect(shareSceneBtns[0].getAttribute('aria-pressed')).toBe('true')
+
+    // 打开时间浮层后直接点场景「家庭影院」：顺手收起时间浮层并切场景
+    act(() => timeBtn.click())
+    expect(container.querySelector('[data-slot="solar-time-popover"]')).not.toBeNull()
     act(() => {
-      scenePopover!.querySelector<HTMLElement>('[data-value="cinema"]')!.click()
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="scene-list"] [data-value="cinema"]')!
+        .click()
     })
+    expect(container.querySelector('[data-slot="solar-time-popover"]')).toBeNull()
+    expect(
+      container
+        .querySelector('[data-slot="scene-list"] [data-value="cinema"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('true')
     expect(postMessage).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'eevee:set_scene', sceneId: 'cinema' }),
       window.location.origin,
@@ -770,10 +792,12 @@ describe('Issue #581 车道 C：ShareImmersiveStage 全无框交互、两栏抽�
     const openBtn = container.querySelector<HTMLButtonElement>('[data-action="open-drawer"]')!
     act(() => openBtn.click())
 
-    // 右侧控制列平滑隐退
-    expect(
-      container.querySelector('[data-slot="share-right-controls"]')?.getAttribute('data-hidden'),
-    ).toBe('true')
+    // 右侧控制列平滑隐退并置 inert
+    const shareRail = container.querySelector<HTMLFieldSetElement>(
+      '[data-slot="share-right-controls"]',
+    )
+    expect(shareRail?.getAttribute('data-hidden')).toBe('true')
+    expect(shareRail?.inert).toBe(true)
 
     const drawer = document.querySelector('[data-slot="share-proposal-drawer"]')
     expect(drawer).not.toBeNull()

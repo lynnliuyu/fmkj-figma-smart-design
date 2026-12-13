@@ -24,7 +24,6 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
-  type LucideIcon,
 } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
@@ -309,104 +308,47 @@ export function SolarTimePicker({
   )
 }
 
-export function GallerySelect<
-  Option extends { id: string; label: string; icon: LucideIcon; summary?: string },
->({
-  label,
-  pickerId,
+export type SceneOption = (typeof SCENES)[number]
+
+/**
+ * 右侧常驻无框「场景」列表（#595）：取消折叠与下拉浮层，直接纵排展示全部标准全屋场景。
+ * 桌面端右对齐呼应上方「智控 / 时间」，以 1.5px 极细竖向指示线标示激活项；
+ * 窄屏端自适应为一行紧凑无框横条（可横向平滑滚动且隐藏滚动条，零溢出）。
+ */
+export function SceneRailList({
   options,
   value,
   onSelect,
-  open: controlledOpen,
-  onOpenChange,
 }: {
-  label: string
-  pickerId?: string
-  options: readonly Option[]
-  value: Option
-  onSelect: (option: Option) => void
-  open?: boolean
-  onOpenChange?: (next: boolean) => void
+  options: readonly SceneOption[]
+  value: SceneOption
+  onSelect: (option: SceneOption) => void
 }) {
-  const [internalOpen, setInternalOpen] = useState(false)
-  const open = controlledOpen ?? internalOpen
-  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
-    const resolved = typeof next === 'function' ? next(open) : next
-    if (controlledOpen === undefined) setInternalOpen(resolved)
-    onOpenChange?.(resolved)
-  }
-  const trigger = useRef<HTMLButtonElement>(null)
-  const list = useRef<HTMLUListElement>(null)
-  const listId = useId()
-
-  useOutsideDismiss(open, setOpen, trigger, list)
-
-  useEffect(() => {
-    if (!open) return
-    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
-  }, [open])
-
-  function close() {
-    setOpen(false)
-    trigger.current?.focus()
-  }
-
   return (
-    <section className="gallery-picker" data-picker={pickerId}>
-      <button
-        ref={trigger}
-        type="button"
-        className="gallery-select"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        onClick={() => setOpen((prev) => !prev)}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-            event.preventDefault()
-            setOpen(true)
-          }
-        }}
-      >
-        <small>{label}</small>
-        <value.icon aria-hidden className="size-3.5" strokeWidth={1.5} />
-        <strong>{value.label}</strong>
-        <ChevronDown aria-hidden className="size-3" strokeWidth={1.5} />
-      </button>
-      {open && (
-        <ul ref={list} id={listId} className="gallery-menu" role="listbox" aria-label={label}>
-          {options.map((option, index) => (
-            <li
-              role="option"
-              tabIndex={-1}
+    <section className="gallery-scenes" data-picker="scene" data-slot="scene-rail">
+      <i aria-hidden className="gallery-scenes-rule" />
+      <small className="gallery-scenes-heading" aria-hidden="true">
+        场景
+      </small>
+      <nav aria-label="全屋场景" className="gallery-scene-list" data-slot="scene-list">
+        {options.map((option) => {
+          const active = option.id === value.id
+          return (
+            <button
               key={option.id}
+              type="button"
+              className="gallery-scene-btn"
               data-value={option.id}
-              aria-selected={option.id === value.id}
-              onClick={() => {
-                close()
-                onSelect(option)
-              }}
-              onKeyDown={(event) => {
-                const { key } = event
-                if (key === 'Escape') close()
-                else if (key === 'Enter' || key === ' ') event.currentTarget.click()
-                else if (key === 'ArrowUp' || key === 'ArrowDown') {
-                  const step = key === 'ArrowUp' ? -1 : 1
-                  const next = (index + step + options.length) % options.length
-                  list.current?.querySelectorAll<HTMLElement>('[role="option"]')[next]?.focus()
-                } else return
-                event.preventDefault()
-              }}
+              data-scene-id={option.sceneId}
+              aria-pressed={active}
+              title={option.summary}
+              onClick={() => onSelect(option)}
             >
-              <option.icon aria-hidden size={16} strokeWidth={1.6} />
-              <Text type="label" color="inherit">
-                {option.label}
-              </Text>
-              {option.id === value.id && <Check aria-hidden size={14} strokeWidth={2} />}
-            </li>
-          ))}
-        </ul>
-      )}
+              <strong>{option.label}</strong>
+            </button>
+          )
+        })}
+      </nav>
     </section>
   )
 }
