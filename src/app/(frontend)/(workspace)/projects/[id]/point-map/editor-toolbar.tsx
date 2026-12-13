@@ -5,10 +5,8 @@ import {
   Check,
   ChevronDown,
   Download,
-  Eraser,
   FileJson,
   FilePlus2,
-  FileText,
   FileUp,
   ImageDown,
   ImagePlus,
@@ -23,7 +21,6 @@ import {
   Plus,
   Presentation,
   Redo2,
-  RefreshCw,
   Ruler,
   Sparkles,
   Trash2,
@@ -39,13 +36,10 @@ import { Kbd } from '@astryxdesign/core/Kbd'
 import { Tooltip } from '@astryxdesign/core/Tooltip'
 import type { useBoardHistory } from '@/board/core/history'
 import type { BoardTool, SheetObj, SymbolTemplate, ViewSettings } from '@/board/core/types'
-import { updateSheet } from '@/board/packs/smart-home/ops'
 import type { SheetBackdropMeta, SheetBackdropMode } from '@/lib/floorplan-backdrop'
 import { inPointScope, POINT_SCOPES, type PointScope } from '@/lib/point-scopes'
-import { quoteShortTitle } from '@/lib/project-name'
 import { cn } from '@/lib/utils'
 import { BOARD_TOOLS, BoardViewPopover } from './board-toolbar'
-import { yuan } from './editor-panels'
 import { smartHomePack as pack } from '@/board/packs/smart-home'
 import type { Dispatch, SetStateAction, RefObject } from 'react'
 import type { PointInfo } from '@/lib/point-scene'
@@ -82,6 +76,101 @@ function ToolbarIconButton({
   )
 }
 
+/** 上传户型图 / 添加楼层按钮（含可选 CAD 导入下拉） */
+function SheetUploadButton({
+  mode,
+  cropFile,
+  fileInput,
+  uploadMenuEnabled,
+  converting,
+  dwgEnabled,
+  dwgInput,
+}: {
+  mode: 'add-floor' | 'first-sheet'
+  cropFile: File | null
+  fileInput: RefObject<HTMLInputElement | null>
+  uploadMenuEnabled: boolean
+  converting: boolean
+  dwgEnabled: boolean
+  dwgInput: RefObject<HTMLInputElement | null>
+}) {
+  const isFirst = mode === 'first-sheet'
+  const variant = isFirst ? 'primary' : 'secondary'
+  return (
+    <div
+      data-slot={isFirst ? 'point-map-upload-first-sheet' : 'point-map-add-floor'}
+      className="flex shrink-0 items-center"
+    >
+      <Tooltip
+        placement="below"
+        focusTrigger="never"
+        content={isFirst ? '上传 PNG / JPG 户型图，自动裁切' : '上传户型图，新增一个楼层'}
+      >
+        <Button
+          variant={variant}
+          size="sm"
+          isDisabled={!!cropFile}
+          onClick={() => fileInput.current?.click()}
+          label={isFirst ? '上传户型图' : '添加楼层'}
+          className={cn(
+            'h-8 whitespace-nowrap',
+            !isFirst && 'gap-1 px-2 text-xs',
+            uploadMenuEnabled && 'rounded-r-none',
+          )}
+          icon={<ImagePlus className={isFirst ? undefined : 'size-3.5'} />}
+        />
+      </Tooltip>
+      {uploadMenuEnabled ? (
+        <DropdownMenu
+          placement="below"
+          alignment={isFirst ? 'end' : 'start'}
+          renderTrigger={(triggerProps) => (
+            <IconButton
+              {...triggerProps}
+              variant={variant}
+              isDisabled={converting || !!cropFile}
+              isLoading={converting}
+              label="更多图纸导入方式"
+              className={cn(
+                'h-8 w-7 rounded-l-none',
+                isFirst ? 'border-l-primary-foreground/20' : '-ml-px',
+              )}
+              icon={<ChevronDown />}
+              size="sm"
+            />
+          )}
+          items={[
+            {
+              id: 'image',
+              label: (
+                <span className="flex items-center gap-2">
+                  <ImagePlus className="size-4" />
+                  上传图片户型图（PNG / JPG）
+                </span>
+              ),
+              onClick: () => fileInput.current?.click(),
+            },
+            ...(dwgEnabled
+              ? [
+                  {
+                    id: 'dwg',
+                    label: (
+                      <span className="flex items-center gap-2">
+                        <FileUp className="size-4" />
+                        导入 CAD 图纸（.dwg）
+                      </span>
+                    ),
+                    onClick: () => dwgInput.current?.click(),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      ) : null}
+    </div>
+  )
+}
+
 type Props = {
   snap: BoardSnapshot
   activeSheet: SheetObj | null
@@ -91,7 +180,6 @@ type Props = {
   fitSheet: (sheetId: string | null, animate?: boolean) => void
   readOnly: boolean
   setRenaming: Dispatch<SetStateAction<{ id: string; name: string } | null>>
-  commit: ReturnType<typeof useBoardHistory>['commit']
   setConfirmDelete: Dispatch<SetStateAction<string | null>>
   activeSheetIsBlank: boolean
   activeBackdrop: SheetBackdropMeta | null
@@ -131,13 +219,9 @@ type Props = {
   dwgInput: RefObject<HTMLInputElement | null>
   activeQuote: ProjectQuoteSummary | null
   dirty: boolean
-  projectName: string
   saving: boolean
-  openingQuote: boolean
   syncingQuote: boolean
-  openQuote: (quoteId: string) => Promise<void>
   syncQuote: (quoteId: string | null) => Promise<unknown>
-  quotes: ProjectQuoteSummary[]
   save: (automatic?: boolean) => Promise<boolean>
 }
 
@@ -150,7 +234,6 @@ export const PointMapToolbar = memo(function PointMapToolbar({
   fitSheet,
   readOnly,
   setRenaming,
-  commit,
   setConfirmDelete,
   activeSheetIsBlank,
   activeBackdrop,
@@ -190,13 +273,9 @@ export const PointMapToolbar = memo(function PointMapToolbar({
   dwgInput,
   activeQuote,
   dirty,
-  projectName,
   saving,
-  openingQuote,
   syncingQuote,
-  openQuote,
   syncQuote,
-  quotes,
   save,
 }: Props) {
   return (
@@ -215,7 +294,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
           data-slot="point-map-canvas-tools"
           className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {/* 楼层切换：切换 / 总览 / 当前图纸的重命名、清除标定、删除都在这一个菜单里；添加图纸用右侧「添加楼层 / 上传户型图」 */}
+          {/* 楼层切换：切换 / 总览 / 当前图纸的重命名与删除及底部「+ 添加楼层」都在这一个菜单里，紧邻放置「添加楼层」按钮 */}
           {snap.sheets.length ? (
             <>
               <DropdownMenu
@@ -226,6 +305,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                   <Tooltip content="楼层图纸" placement="below" focusTrigger="never">
                     <Button
                       {...triggerProps}
+                      data-slot="point-map-floor-trigger"
                       variant="ghost"
                       className="h-8 max-w-44 shrink-0 gap-1.5 px-2 text-xs font-medium aria-expanded:bg-muted"
                       label={activeSheet?.name ?? '全部楼层'}
@@ -316,26 +396,6 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                           onClick: () =>
                             setRenaming({ id: activeSheet.sheetId, name: activeSheet.name }),
                         },
-                        ...(activeSheet.mmPerUnit
-                          ? [
-                              {
-                                id: 'clear-calib',
-                                label: (
-                                  <span className="flex items-center gap-2">
-                                    <Eraser className="size-4" />
-                                    清除比例标定
-                                  </span>
-                                ),
-                                onClick: () =>
-                                  commit((d) =>
-                                    updateSheet(d, activeSheet.sheetId, {
-                                      mmPerUnit: null,
-                                      scaleSource: null,
-                                    }),
-                                  ),
-                              },
-                            ]
-                          : []),
                         {
                           id: 'delete',
                           variant: 'destructive',
@@ -350,9 +410,34 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                       ],
                     })
                   }
+                  if (!readOnly) {
+                    items.push({ type: 'divider' })
+                    items.push({
+                      id: 'add-floor',
+                      isDisabled: !!cropFile,
+                      label: (
+                        <span className="flex items-center gap-2">
+                          <Plus className="size-4" />
+                          添加楼层
+                        </span>
+                      ),
+                      onClick: () => fileInput.current?.click(),
+                    })
+                  }
                   return items
                 })()}
               />
+              {!readOnly ? (
+                <SheetUploadButton
+                  mode="add-floor"
+                  cropFile={cropFile}
+                  fileInput={fileInput}
+                  uploadMenuEnabled={uploadMenuEnabled}
+                  converting={converting}
+                  dwgEnabled={dwgEnabled}
+                  dwgInput={dwgInput}
+                />
+              ) : null}
               {!readOnly && activeSheet && !activeSheetIsBlank ? (
                 <div className="flex shrink-0 items-center gap-1">
                   {activeBackdrop?.standardizedImageUrl ? (
@@ -662,7 +747,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
           </ToolbarIconButton>
         </div>
 
-        {/* 右侧流程动作组：添加楼层/上传 · 报价无缝切换/同步 · 保存（与移动端放置面板开关） */}
+        {/* 右侧流程动作组：空画布首次上传引导 · 首次生成报价 · 保存 · 3D 空间（与移动端放置面板开关） */}
         {readOnly ? (
           <div
             data-slot="point-map-workflow-actions"
@@ -697,165 +782,19 @@ export const PointMapToolbar = memo(function PointMapToolbar({
             >
               <MapPinPlus />
             </ToolbarIconButton>
-            <div className="flex shrink-0 items-center">
-              <Tooltip
-                placement="below"
-                focusTrigger="never"
-                content={
-                  snap.sheets.length
-                    ? '上传户型图，新增一个楼层'
-                    : '上传 PNG / JPG 户型图，自动裁切'
-                }
-              >
-                <Button
-                  variant={!snap.sheets.length ? 'primary' : 'secondary'}
-                  size="sm"
-                  isDisabled={!!cropFile}
-                  onClick={() => fileInput.current?.click()}
-                  label={snap.sheets.length ? '添加楼层' : '上传户型图'}
-                  className={cn('h-8 whitespace-nowrap', uploadMenuEnabled && 'rounded-r-none')}
-                  icon={<ImagePlus />}
-                />
-              </Tooltip>
-              {uploadMenuEnabled ? (
-                <DropdownMenu
-                  placement="below"
-                  alignment="end"
-                  renderTrigger={(triggerProps) => (
-                    <IconButton
-                      {...triggerProps}
-                      variant={!snap.sheets.length ? 'primary' : 'secondary'}
-                      isDisabled={converting || !!cropFile}
-                      isLoading={converting}
-                      label="更多图纸导入方式"
-                      className={cn(
-                        'h-8 w-7 rounded-l-none',
-                        !snap.sheets.length ? 'border-l-primary-foreground/20' : '-ml-px',
-                      )}
-                      icon={<ChevronDown />}
-                      size="sm"
-                    />
-                  )}
-                  items={[
-                    {
-                      id: 'image',
-                      label: (
-                        <span className="flex items-center gap-2">
-                          <ImagePlus className="size-4" />
-                          上传图片户型图（PNG / JPG）
-                        </span>
-                      ),
-                      onClick: () => fileInput.current?.click(),
-                    },
-                    ...(dwgEnabled
-                      ? [
-                          {
-                            id: 'dwg',
-                            label: (
-                              <span className="flex items-center gap-2">
-                                <FileUp className="size-4" />
-                                导入 CAD 图纸（.dwg）
-                              </span>
-                            ),
-                            onClick: () => dwgInput.current?.click(),
-                          },
-                        ]
-                      : []),
-                  ]}
-                />
-              ) : null}
-            </div>
+            {!snap.sheets.length ? (
+              <SheetUploadButton
+                mode="first-sheet"
+                cropFile={cropFile}
+                fileInput={fileInput}
+                uploadMenuEnabled={uploadMenuEnabled}
+                converting={converting}
+                dwgEnabled={dwgEnabled}
+                dwgInput={dwgInput}
+              />
+            ) : null}
 
-            {activeQuote ? (
-              <div className="flex shrink-0 items-center">
-                <Tooltip
-                  placement="below"
-                  focusTrigger="never"
-                  content={
-                    dirty
-                      ? `自动保存点位图并打开「${quoteShortTitle(activeQuote.title, projectName)}」`
-                      : `打开「${quoteShortTitle(activeQuote.title, projectName)}」`
-                  }
-                >
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="h-8 gap-1.5 rounded-r-none px-2.5 text-xs whitespace-nowrap"
-                    isDisabled={saving || openingQuote || syncingQuote}
-                    isLoading={openingQuote}
-                    onClick={() => void openQuote(activeQuote.id)}
-                    icon={<FileText className="size-3.5" />}
-                    label="打开报价"
-                  />
-                </Tooltip>
-                <DropdownMenu
-                  placement="below"
-                  alignment="end"
-                  menuWidth="17rem"
-                  renderTrigger={(triggerProps) => (
-                    <IconButton
-                      {...triggerProps}
-                      variant="secondary"
-                      size="sm"
-                      isDisabled={saving || openingQuote || syncingQuote}
-                      isLoading={syncingQuote}
-                      label="更多报价操作"
-                      className="-ml-px h-8 w-7 rounded-l-none"
-                      icon={<ChevronDown />}
-                    />
-                  )}
-                  items={[
-                    {
-                      id: 'sync-active',
-                      icon: <RefreshCw className="size-4" />,
-                      label: `同步点位并打开「${quoteShortTitle(activeQuote.title, projectName)}」`,
-                      description: scopedPoints.length
-                        ? `按当前「${POINT_SCOPES.find((s) => s.value === scope)?.label ?? '全部'}」范围更新数量（${yuan(activeQuote.total)}）`
-                        : '当前显示范围内暂无点位可同步',
-                      isDisabled: !scopedPoints.length,
-                      onClick: () => void syncQuote(activeQuote.id),
-                    },
-                    { type: 'divider' },
-                    {
-                      type: 'section',
-                      id: 'switch-quote',
-                      title: `切换项目报价（${quotes.length} 份）`,
-                      items: quotes.map((quote) => ({
-                        id: quote.id,
-                        label: (
-                          <span
-                            className={cn(
-                              'flex min-w-0 items-center gap-1.5 truncate',
-                              quote.id === activeQuote.id && 'font-semibold text-primary',
-                            )}
-                          >
-                            {quote.id === activeQuote.id ? (
-                              <Check className="size-3.5 shrink-0 text-primary" />
-                            ) : null}
-                            <span className="truncate">
-                              {quoteShortTitle(quote.title, projectName)}
-                            </span>
-                          </span>
-                        ),
-                        endContent: (
-                          <span className="ml-2 text-xs text-muted-foreground tabular-nums">
-                            {yuan(quote.total)}
-                          </span>
-                        ),
-                        onClick: () => void openQuote(quote.id),
-                      })),
-                    },
-                    { type: 'divider' },
-                    {
-                      id: 'new-quote',
-                      icon: <FilePlus2 className="size-4" />,
-                      label: `新建报价（按${POINT_SCOPES.find((s) => s.value === scope)?.label ?? '全部'}点位）`,
-                      onClick: () => void syncQuote(null),
-                    },
-                  ]}
-                />
-              </div>
-            ) : (
+            {!activeQuote ? (
               <Tooltip
                 placement="below"
                 focusTrigger="never"
@@ -865,14 +804,14 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                   variant="secondary"
                   size="sm"
                   className="h-8 shrink-0 gap-1.5 px-2.5 text-xs whitespace-nowrap"
-                  isDisabled={saving || openingQuote || syncingQuote}
+                  isDisabled={saving || syncingQuote}
                   isLoading={syncingQuote}
                   onClick={() => void syncQuote(null)}
                   icon={<FilePlus2 className="size-3.5" />}
                   label="生成报价"
                 />
               </Tooltip>
-            )}
+            ) : null}
 
             <Button
               variant={dirty ? 'secondary' : 'ghost'}
@@ -901,7 +840,7 @@ export const PointMapToolbar = memo(function PointMapToolbar({
                   variant="secondary"
                   size="sm"
                   className="h-8 shrink-0 gap-1.5 px-2.5 text-xs whitespace-nowrap"
-                  isDisabled={saving || openingQuote || syncingQuote}
+                  isDisabled={saving || syncingQuote}
                   onClick={() => void openLinkedPage(`/projects/${projectId}/twin-3d`)}
                   icon={<BoxIcon className="size-3.5" />}
                   label="3D 空间"

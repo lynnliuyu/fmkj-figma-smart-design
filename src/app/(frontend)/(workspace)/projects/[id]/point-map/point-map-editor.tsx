@@ -629,7 +629,6 @@ function PointMapEditorInner({
         fitSheet={vp.fitSheet}
         readOnly={readOnly}
         setRenaming={setRenaming}
-        commit={commit}
         setConfirmDelete={setConfirmDelete}
         activeSheetIsBlank={session.activeSheetIsBlank}
         activeBackdrop={session.activeBackdrop}
@@ -669,13 +668,9 @@ function PointMapEditorInner({
         dwgInput={dwgInput}
         activeQuote={activeQuote}
         dirty={session.dirty}
-        projectName={projectName}
         saving={session.saving}
-        openingQuote={session.openingQuote}
         syncingQuote={session.syncingQuote}
-        openQuote={session.openQuote}
         syncQuote={session.syncQuote}
-        quotes={quotes}
         save={session.save}
       />
 
