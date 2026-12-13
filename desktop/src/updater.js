@@ -1,26 +1,82 @@
 'use strict'
 
-const { app, dialog, net } = require('electron')
 const { compareVersions, parseUpdateFeed } = require('./lib/urls')
-const { openExternal: defaultOpenExternal } = require('./security')
 
-const FIRST_CHECK_DELAY = 20 * 1000
-const CHECK_INTERVAL = 6 * 60 * 60 * 1000
+const FIRST_CHECK_DELAY = 3 * 1000
+const CHECK_INTERVAL = 2 * 60 * 60 * 1000
+const FEED_TIMEOUT_MS = 15 * 1000
+const NO_CACHE_HEADERS = Object.freeze({
+  'Cache-Control': 'no-store, no-cache, must-revalidate',
+  Pragma: 'no-cache',
+})
+
+function loadElectron() {
+  return require('electron')
+}
+
+function loadSecurityOpenExternal() {
+  return require('./security').openExternal
+}
+
+function loadElectronUpdater() {
+  return require('electron-updater').autoUpdater
+}
+
+function normalizeVersion(version) {
+  const text = String(version ?? '')
+    .trim()
+    .replace(/^v/i, '')
+  return text || null
+}
+
+function formatVersion(version) {
+  const text = normalizeVersion(version)
+  return text ? `v${text}` : ''
+}
+
+function buildFeedUrl(baseUrl, feedFile, timestamp) {
+  const cleanBase = String(baseUrl || '').replace(/\/+$/, '')
+  const url = new URL(`${cleanBase}/${feedFile}`)
+  url.searchParams.set('noCache', Number(timestamp).toString(32))
+  return url.href
+}
 
 /**
  * 更新策略：
- * - Windows 安装版：electron-updater 后台下载，下载完提示重启安装。
- * - macOS：未使用 Apple 开发者证书签名时系统不允许自动替换应用，
- *   所以只检查版本并引导到下载页（签名后可改为自动安装）。
+ * - Windows 打包版：重启 3 秒后自动检查（运行期每 2 小时复检），发现新版本立即提示并后台下载，
+ *   同步更新任务栏进度条，下载完立即提示重启安装；下载遇阻时提供下载页兜底。
+ * - macOS 打包版：未使用 Apple 开发者证书签名时系统不允许自动替换应用，
+ *   每次重启 3 秒内无缓存检查 latest-mac.yml，发现新版本立即提示前往下载页。
+ * - 开发未打包模式：启动不自动弹窗，菜单手动「检查更新」仍全链路可用。
  * 更新文件来自「服务器地址 + /downloads/desktop」。
  */
-function createUpdater({ getFeedUrl, getDownloadPageUrl, getWindow, openExternal = defaultOpenExternal }) {
-  const autoInstall = process.platform === 'win32' && app.isPackaged
+function createUpdater({
+  getFeedUrl,
+  getDownloadPageUrl,
+  getWindow,
+  openExternal,
+  electron,
+  loadAutoUpdater = loadElectronUpdater,
+  platform = process.platform,
+  timers = globalThis,
+  now = () => Date.now(),
+  logger = console,
+}) {
+  const { app, dialog, net } = electron || loadElectron()
+  const openExternalLink = openExternal || loadSecurityOpenExternal()
+  const autoInstall = platform === 'win32' && Boolean(app.isPackaged)
   let autoUpdater = null
   let checking = false
   let manual = false
   let downloadedVersion = null
+  let downloadingVersion = null
+  let downloadingManual = false
+  let downloadErrorHandled = false
+  let promptedAvailableVersion = null
+  let promptedErrorVersion = null
   let activeWindow = null
+  let firstCheckTimer = null
+  let intervalTimer = null
 
   function targetWindow() {
     if (activeWindow && !activeWindow.isDestroyed()) return activeWindow
@@ -30,12 +86,18 @@ function createUpdater({ getFeedUrl, getDownloadPageUrl, getWindow, openExternal
 
   function message(options) {
     const win = targetWindow()
-    return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)
+    return Promise.resolve(win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options))
+  }
+
+  function safePrompt(promise) {
+    return Promise.resolve(promise).catch((error) => {
+      logger.warn('[updater]', friendlyError(error))
+    })
   }
 
   function setProgress(value) {
     const win = targetWindow()
-    if (win) win.setProgressBar(value)
+    if (win && typeof win.setProgressBar === 'function') win.setProgressBar(value)
   }
 
   function friendlyError(error) {
@@ -49,51 +111,118 @@ function createUpdater({ getFeedUrl, getDownloadPageUrl, getWindow, openExternal
     const { response } = await message({
       type: 'info',
       title: '更新已就绪',
-      message: `新版本 ${version} 已下载完成`,
-      detail: '重启客户端即可完成安装。请先保存正在编辑的内容。',
+      message: `新版本 ${formatVersion(version)} 已下载完成，立即重启完成更新`,
+      detail: '请先保存正在编辑的内容。选择「稍后」将在下次退出客户端时自动安装更新。',
       buttons: ['立即重启', '稍后'],
       defaultId: 0,
       cancelId: 1,
     })
-    if (response === 0) setImmediate(() => autoUpdater.quitAndInstall())
+    if (response === 0) {
+      const scheduleImmediate = timers.setImmediate || setImmediate
+      scheduleImmediate(() => autoUpdater.quitAndInstall())
+    }
+  }
+
+  async function promptDownloadFallback(version, error) {
+    const { response } = await message({
+      type: 'warning',
+      title: '自动更新下载遇阻',
+      message: `新版本 ${formatVersion(version)} 自动下载失败`,
+      detail: `${friendlyError(error)} 可前往下载页手动下载安装包完成更新。`,
+      buttons: ['前往下载页', '稍后'],
+      defaultId: 0,
+      cancelId: 1,
+    })
+    if (response === 0) openExternalLink(getDownloadPageUrl())
   }
 
   function getAutoUpdater() {
     if (autoUpdater) return autoUpdater
-    autoUpdater = require('electron-updater').autoUpdater
+    autoUpdater = loadAutoUpdater()
     autoUpdater.autoDownload = true
     autoUpdater.autoInstallOnAppQuit = true
-    autoUpdater.logger = { info() {}, debug() {}, warn: console.warn, error: console.error }
+    autoUpdater.requestHeaders = { ...NO_CACHE_HEADERS }
+    autoUpdater.logger = {
+      info() {},
+      debug() {},
+      warn: (...args) => logger.warn(...args),
+      error: (...args) => logger.error(...args),
+    }
+
     autoUpdater.on('update-available', (info) => {
-      if (!manual) return
-      message({
-        type: 'info',
-        title: '发现新版本',
-        message: `发现新版本 ${info.version}`,
-        detail: '正在后台下载，完成后会提示你重启安装。',
-        buttons: ['好的'],
-      })
+      const version = normalizeVersion(info && info.version)
+      downloadingVersion = version
+      downloadingManual = manual
+      if (!version) return
+      if (!manual && promptedAvailableVersion === version) return
+      promptedAvailableVersion = version
+      safePrompt(
+        message({
+          type: 'info',
+          title: '发现新版本',
+          message: `发现新版本 ${formatVersion(version)}，正在后台自动下载更新，完成后将提示重启安装`,
+          detail: `当前版本 ${formatVersion(app.getVersion())}。你可以继续使用，任务栏会同步显示下载进度。`,
+          buttons: ['我知道了'],
+        }),
+      )
     })
+
     autoUpdater.on('update-not-available', () => {
+      downloadingVersion = null
+      downloadingManual = false
       if (!manual) return
-      message({ type: 'info', title: '检查更新', message: '已是最新版本', detail: `当前版本 ${app.getVersion()}`, buttons: ['好的'] })
+      safePrompt(
+        message({
+          type: 'info',
+          title: '检查更新',
+          message: '已是最新版本',
+          detail: `当前版本 ${formatVersion(app.getVersion())}`,
+          buttons: ['好的'],
+        }),
+      )
     })
-    autoUpdater.on('download-progress', (progress) => setProgress(Math.max(0, Math.min(1, progress.percent / 100))))
+
+    autoUpdater.on('download-progress', (progress) => {
+      const percent = Number(progress && progress.percent)
+      if (!Number.isFinite(percent)) return
+      setProgress(Math.max(0, Math.min(1, percent / 100)))
+    })
+
     autoUpdater.on('update-downloaded', (info) => {
       setProgress(-1)
-      downloadedVersion = info.version
-      promptRestart(info.version)
+      const version = normalizeVersion(info && info.version) || downloadingVersion
+      downloadingVersion = null
+      downloadingManual = false
+      if (!version) return
+      downloadedVersion = version
+      safePrompt(promptRestart(version))
     })
+
     autoUpdater.on('error', (error) => {
       setProgress(-1)
-      console.warn('[updater]', friendlyError(error))
+      logger.warn('[updater]', friendlyError(error))
+      const failedVersion = downloadingVersion
+      const wasManualDownload = downloadingManual
+      downloadingVersion = null
+      downloadingManual = false
+      if (!failedVersion) return
+      downloadErrorHandled = true
+      if (!wasManualDownload && promptedErrorVersion === failedVersion) return
+      promptedErrorVersion = failedVersion
+      safePrompt(promptDownloadFallback(failedVersion, error))
     })
+
     return autoUpdater
   }
 
   async function readFeed() {
-    const feedFile = process.platform === 'darwin' ? 'latest-mac.yml' : 'latest.yml'
-    const response = await net.fetch(`${getFeedUrl()}/${feedFile}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) })
+    const feedFile = platform === 'darwin' ? 'latest-mac.yml' : 'latest.yml'
+    const feedUrl = buildFeedUrl(getFeedUrl(), feedFile, now())
+    const response = await net.fetch(feedUrl, {
+      cache: 'no-store',
+      headers: { ...NO_CACHE_HEADERS },
+      signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
+    })
     if (response.status === 404) return { version: null }
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     return parseUpdateFeed(await response.text())
@@ -103,45 +232,67 @@ function createUpdater({ getFeedUrl, getDownloadPageUrl, getWindow, openExternal
     activeWindow = callerWindow && !callerWindow.isDestroyed() ? callerWindow : null
     if (downloadedVersion && autoUpdater) {
       if (isManual) await promptRestart(downloadedVersion)
+      activeWindow = null
       return
     }
     if (checking) {
-      if (isManual) message({ type: 'info', title: '检查更新', message: '正在检查更新，请稍候', buttons: ['好的'] })
+      if (isManual) {
+        await message({ type: 'info', title: '检查更新', message: '正在检查更新，请稍候', buttons: ['好的'] })
+      }
+      activeWindow = null
       return
     }
     checking = true
     manual = isManual
+    downloadErrorHandled = false
     try {
       if (autoInstall) {
         const updater = getAutoUpdater()
+        updater.requestHeaders = { ...NO_CACHE_HEADERS }
         updater.setFeedURL({ provider: 'generic', url: getFeedUrl() })
-        await updater.checkForUpdates()
+        const result = await updater.checkForUpdates()
+        if (result && result.downloadPromise && typeof result.downloadPromise.catch === 'function') {
+          result.downloadPromise.catch(() => {})
+        }
         return
       }
       const feed = await readFeed()
-      if (feed.version && compareVersions(feed.version, app.getVersion()) > 0) {
-        const { response } = await message({
-          type: 'info',
-          title: '发现新版本',
-          message: `${app.name} ${feed.version} 已发布`,
-          detail: `当前版本 ${app.getVersion()}。前往下载页获取新安装包，覆盖安装后登录状态和设置都会保留。`,
-          buttons: ['前往下载', '稍后'],
-          defaultId: 0,
-          cancelId: 1,
-        })
-        if (response === 0) openExternal(getDownloadPageUrl())
+      const remoteVersion = normalizeVersion(feed && feed.version)
+      if (remoteVersion && compareVersions(remoteVersion, app.getVersion()) > 0) {
+        if (isManual || promptedAvailableVersion !== remoteVersion) {
+          promptedAvailableVersion = remoteVersion
+          const { response } = await message({
+            type: 'info',
+            title: '发现新版本',
+            message: `发现新版本 ${formatVersion(remoteVersion)}，前往下载更新`,
+            detail: `当前版本 ${formatVersion(app.getVersion())}。前往下载页获取新安装包，覆盖安装后登录状态和设置都会保留。`,
+            buttons: ['前往下载页', '稍后'],
+            defaultId: 0,
+            cancelId: 1,
+          })
+          if (response === 0) openExternalLink(getDownloadPageUrl())
+        }
       } else if (isManual) {
-        message({
+        await message({
           type: 'info',
           title: '检查更新',
-          message: feed.version ? '已是最新版本' : '暂未发布新版本',
-          detail: `当前版本 ${app.getVersion()}`,
+          message: remoteVersion ? '已是最新版本' : '暂未发布新版本',
+          detail: `当前版本 ${formatVersion(app.getVersion())}`,
           buttons: ['好的'],
         })
       }
     } catch (error) {
-      if (isManual) message({ type: 'warning', title: '检查更新失败', message: '暂时无法检查更新', detail: friendlyError(error), buttons: ['好的'] })
-      else console.warn('[updater]', friendlyError(error))
+      if (isManual && !downloadErrorHandled) {
+        await message({
+          type: 'warning',
+          title: '检查更新失败',
+          message: '暂时无法检查更新',
+          detail: friendlyError(error),
+          buttons: ['好的'],
+        })
+      } else if (!downloadErrorHandled) {
+        logger.warn('[updater]', friendlyError(error))
+      }
     } finally {
       checking = false
       manual = false
@@ -149,13 +300,34 @@ function createUpdater({ getFeedUrl, getDownloadPageUrl, getWindow, openExternal
     }
   }
 
-  function start() {
-    if (!app.isPackaged) return // 开发模式不自动检查，菜单里仍可手动检查
-    setTimeout(() => check(), FIRST_CHECK_DELAY)
-    setInterval(() => check(), CHECK_INTERVAL)
+  function stop() {
+    if (firstCheckTimer != null) {
+      timers.clearTimeout(firstCheckTimer)
+      firstCheckTimer = null
+    }
+    if (intervalTimer != null) {
+      timers.clearInterval(intervalTimer)
+      intervalTimer = null
+    }
   }
 
-  return { check, start }
+  function start() {
+    if (!app.isPackaged) return // 开发模式不自动检查，菜单里仍可手动检查
+    stop()
+    firstCheckTimer = timers.setTimeout(() => {
+      firstCheckTimer = null
+      void check()
+    }, FIRST_CHECK_DELAY)
+    intervalTimer = timers.setInterval(() => {
+      void check()
+    }, CHECK_INTERVAL)
+  }
+
+  return { check, start, stop }
 }
 
-module.exports = { createUpdater }
+module.exports = {
+  createUpdater,
+  FIRST_CHECK_DELAY,
+  CHECK_INTERVAL,
+}
