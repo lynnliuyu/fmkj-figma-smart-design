@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { clamp, makeBoxPart, mm } from '../core/geometryUtils';
 import { mergeGroupMeshesByMaterial } from '../core/meshMerge';
-import { buildSwimmingPoolAssembly } from '../core/poolWaterBuilder';
 import type { AssetBuildContext, AssetDefinition, WhiteModelMaterials } from '../core/types';
-import { applyGarageDoorOpenFraction, type GarageDoorKinematics } from '../core/wallBuilder';
 import {
   buildPlantFallback,
   buildSofaFallback,
@@ -11,6 +9,19 @@ import {
   createFallbackHelpers,
   defineAsset,
 } from './parametricPlaceholder';
+import {
+  buildOutdoorArmchair,
+  buildOutdoorDiningTable,
+  buildSectionalGarageDoor,
+  buildSwimmingPoolAsset,
+} from './villaOutdoorBuilders';
+import {
+  buildArchColumn,
+  buildOutdoorGardenLight,
+  buildPatioUmbrella,
+  buildRaisedGardenBed,
+  buildSteppingStones,
+} from './villaCourtyardBuilders';
 
 interface EntryStepsPalette {
   tread: THREE.MeshStandardMaterial;
@@ -421,17 +432,17 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
     { pivotZ: 'center', clearance: { front: 500, left: 400, right: 400 } }),
 
   defineAsset('outdoor_dining_table', '户外防腐木餐桌', 'Outdoor Teak Dining Table', 'balcony',
-    [[2000, 960, 750], [1400, 800, 700], [2800, 1200, 800]],
-    ['户外餐桌', '露台餐桌', '庭院餐桌', '防腐木餐桌', '餐桌', '桌子', 'outdoor dining table'],
-    '户外 6 人防腐柚木条纹桌面与哑光深炭铝脚长餐桌，自带排水拼缝与纤薄围裙骨架。',
-    (ctx) => buildTableFallback(ctx, { pivotZ: 'center', shape: 'rect', topRole: 'woodWalnut', legRole: 'metal' }),
+    [[2100, 980, 750], [1400, 800, 700], [3000, 1250, 820]],
+    ['户外餐桌', '户外大餐桌', '露台餐桌', '庭院餐桌', '防腐木餐桌', '柚木餐桌', '岩板餐桌', '餐桌', '桌子', 'outdoor dining table', 'patio dining table', 'teak dining table', 'mesa exterior', 'mesa comedor exterior'],
+    '户外 6–8 人长方形防腐柚木与中轴青石岩板拼配大餐桌，带哑光深炭铝框围裙、排水拼缝与四支建筑外倾金属桌腿。',
+    buildOutdoorDiningTable,
     { pivotZ: 'center', clearance: { front: 750, back: 750, left: 650, right: 650 } }),
 
-  defineAsset('outdoor_armchair', '户外休闲扶手椅', 'Outdoor Lounge Armchair', 'balcony',
-    [[760, 760, 760], [620, 620, 660], [960, 960, 880]],
-    ['户外椅', '户外扶手椅', '露台休闲椅', '椅子', 'outdoor armchair', 'patio chair'],
-    '现代别墅露台编藤弧背休闲扶手椅，含实木高脚框架、半包格栅弧背与饱满防水软垫。',
-    (ctx) => buildSofaFallback(ctx, { pivotZ: 'center', style: 'armchair', fabricRole: 'sofaFabric', legRole: 'woodWalnut' }),
+  defineAsset('outdoor_armchair', '户外编藤扶手餐椅', 'Outdoor Woven Armchair', 'balcony',
+    [[720, 720, 780], [580, 580, 660], [960, 960, 900]],
+    ['户外椅', '户外扶手椅', '户外餐椅', '编藤扶手椅', '编藤椅', '露台休闲椅', '露台餐椅', '椅子', 'outdoor armchair', 'outdoor dining chair', 'patio armchair', 'patio chair', 'sillon exterior', 'silla exterior'],
+    '现代别墅露台哑光铝架与环抱式编藤扶手餐椅，含防腐柚木扶手嵌条、细密编藤竖向栅格靠背与防水饱满软垫。',
+    buildOutdoorArmchair,
     { pivotZ: 'center', clearance: { front: 500 } }),
 
   defineAsset('car_sedan', '新能源智能轿跑', 'Smart Electric Fastback Coupe', 'architectural',
@@ -497,182 +508,53 @@ export const OUTDOOR_ARCH_ASSETS: AssetDefinition[] = [
 
   defineAsset('garage_door', '智能车库卷帘门', 'Smart Sectional Roller Garage Door', 'architectural',
     [[3200, 280, 2200], [2200, 200, 1800], [6000, 420, 2800]],
-    ['车库门', '卷帘门', '智能车库门', '电动卷帘门', '车库卷帘门', 'garage door', 'roller door'],
+    ['车库门', '卷帘门', '智能车库门', '电动卷帘门', '车库卷帘门', 'garage door', 'roller door', 'puerta garaje'],
     '现代暗装门头收卷盒电动卷帘车库门，含深炭阳极门框、暗装门头收卷箱、6 段带加强肋与顶部磨砂采光窗的静音卷帘门叶，支持 0–100% 垂直顺滑升降与顶部安全光束联动。',
-    ({ size: { width: w, depth: d, height: h }, materials, showEdges }) => {
-      const g = new THREE.Group();
-      g.name = 'garage_door_asset_root';
-      const edges = showEdges !== false;
-      const hlp = createFallbackHelpers(g, materials, edges);
-      const jambW = 54;
-      const headerH = 60;
-      const casingD = clamp(d * 0.46, 96, 185);
-      const doorClearHMm = Math.max(1200, h - headerH - 22);
-      const sectionCount = 6;
-      const sectionPitchMm = (doorClearHMm - 14) / sectionCount;
-      const panelVisualH = Math.max(120, sectionPitchMm - 4);
-      const panelD = 26;
-      const railX = Math.max(240, w * 0.5 - jambW - 14);
-      const trackBaseZMm = -(casingD * 0.5 + panelD * 0.5 + 10);
-      const rollerBoxH = 68;
-      const rollerBoxD = d - casingD - 2;
+    (ctx) => buildSectionalGarageDoor(ctx, { doubleBay: false }),
+    { mountType: 'opening', pivotY: 'bottom', pivotZ: 'center', ignoreFloorCollision: true }),
 
-      // 外框立柱、顶梁、侧导轨与暗装收卷盒
-      for (const side of [-1, 1] as const) {
-        hlp.box(jambW, h, casingD, side * (w * 0.5 - jambW * 0.5), h * 0.5, 0, 'windowFrame', { exact: true });
-        hlp.box(22, doorClearHMm, 38, side * railX, doorClearHMm * 0.5, trackBaseZMm, 'metal', { radiusMm: 3, exact: true });
-        hlp.box(38, doorClearHMm, 6, side * (railX - 10), doorClearHMm * 0.5, trackBaseZMm + 19, 'applianceGunmetal', { edges: false });
-        hlp.box(7, doorClearHMm, 9, side * (railX - 23), doorClearHMm * 0.5, trackBaseZMm + 23, 'metal', { edges: false });
-        for (const y of [155, h - 135]) {
-          hlp.box(40, 54, 44, side * w * 0.472, y, casingD * 0.5 - 20, 'applianceGunmetal', { radiusMm: 5, edges: false });
-          hlp.cyl(9, 9, 9, side * w * 0.472, y, casingD * 0.5, 'deviceAccent', { rotX: Math.PI / 2, edges: false });
-        }
-      }
-      hlp.box(Math.max(400, w - jambW * 2), headerH, casingD, 0, h - headerH * 0.5, 0, 'windowFrame', { exact: true });
-      hlp.box(
-        Math.max(400, w - jambW * 2),
-        rollerBoxH,
-        rollerBoxD,
-        0,
-        doorClearHMm + 14 + rollerBoxH * 0.5,
-        -(casingD * 0.5 + rollerBoxD * 0.5 + 2),
-        'applianceGunmetal',
-        { radiusMm: 6, exact: true }
-      );
-
-      // 6 段可垂直顺滑收卷入盒的卷帘门叶（顶段带采光磨砂条窗）
-      const panelW = Math.max(800, 2 * (railX - 12));
-      const pivot = new THREE.Group();
-      pivot.name = 'garage_door_asset_pivot';
-      const sections: THREE.Group[] = [];
-      for (let i = 0; i < sectionCount; i++) {
-        const sec = new THREE.Group();
-        sec.name = `garage_asset_section_${i}`;
-        const sh = createFallbackHelpers(sec, materials, edges);
-        // A folded sheet with narrow shadow reveals, carried by its section pivot.
-        sh.box(panelW, panelVisualH, panelD - 8, 0, 0, 0, 'windowFrame', { radiusMm: 3, edges: false, exact: true });
-        const ribCount = i === sectionCount - 1 ? 1 : 3;
-        const pitch = panelVisualH / ribCount;
-        for (let k = 0; k < ribCount; k++) {
-          const y = (k - (ribCount - 1) * 0.5) * pitch;
-          sh.box(panelW - 6, pitch - 5, panelD, 0, y, 0, 'fridgeBody', { radiusMm: 5, edges: false, exact: true });
-        }
-        if (!i) sh.box(panelW, 12, panelD + 3, 0, -panelVisualH * 0.5 + 6, 0, 'deviceAccent', { edges: false });
-        if (i === sectionCount - 1) {
-          const winCount = w >= 4200 ? 4 : 2;
-          const winW = Math.min(620, (panelW - 360) / winCount - 60);
-          const winH = Math.min(105, panelVisualH * 0.36);
-          const pitch = (panelW - 260) / winCount;
-          for (let k = 0; k < winCount; k++) {
-            const x = -(panelW - 260) * 0.5 + (k + 0.5) * pitch;
-            sh.box(winW + 20, winH + 20, panelD + 2, x, 10, 0, 'windowFrame', { edges: false, radiusMm: 8, exact: true });
-            sh.box(winW, winH, panelD + 4, x, 10, 0, 'glass', { edges: false, radiusMm: 5, exact: true });
-          }
-        }
-        mergeGroupMeshesByMaterial(sec);
-        for (const child of sec.children) child.userData.isDynamicPart = true;
-        sections.push(sec);
-        pivot.add(sec);
-      }
-
-      const kinematics: GarageDoorKinematics = {
-        inwardSign: -1,
-        inwardNormal2D: [0, -1],
-        openingCenterMm: [0, 0],
-        trackBaseZM: mm(trackBaseZMm),
-        doorClearHeightM: mm(doorClearHMm),
-        sectionHeightM: mm(sectionPitchMm),
-        panelVisualHeightM: mm(panelVisualH),
-        doorwayClearWidthM: mm(w),
-        doorwayClearHeightM: mm(h),
-        doorwayVolumeInwardM: mm(Math.abs(trackBaseZMm) + panelD * 0.5),
-        doorwayVolumeOutwardM: mm(casingD * 0.5),
-        sectionCount,
-        travelM: mm(doorClearHMm + 180),
-      };
-      pivot.userData = {
-        openingPivot: true,
-        openingKind: 'garage_door',
-        openFraction: 0,
-        garageKinematics: kinematics,
-        garageSections: sections,
-      };
-      applyGarageDoorOpenFraction(pivot, 0);
-      g.add(pivot);
-      g.userData.garagePivot = pivot;
-      g.userData.garageSections = sections;
-      g.userData.garageKinematics = kinematics;
-      return g;
-    }, { mountType: 'opening', pivotY: 'bottom', pivotZ: 'center', ignoreFloorCollision: true }),
+  defineAsset('garage_door_double', '双车位宽幅电动卷帘车库门', 'Double-Bay Sectional Roller Garage Door', 'architectural',
+    [[5000, 280, 2300], [3800, 200, 1900], [6800, 420, 2900]],
+    ['双车库门', '双车位车库门', '宽幅车库门', '电动卷帘车库门', '智能双车库门', '车库门', '卷帘门', 'double garage door', 'two-car garage door', 'wide garage door', 'sectional garage door', 'puerta garaje doble', 'porton doble'],
+    '独栋双车位宽幅（~5000mm）分段式现代电动卷帘车库门，居中对称双车位建筑比例、4–6 扇顶段磨砂采光条窗、暗装门头收卷箱与完整垂直升降运动学兼容。',
+    (ctx) => buildSectionalGarageDoor(ctx, { doubleBay: true }),
+    { mountType: 'opening', pivotY: 'bottom', pivotZ: 'center', ignoreFloorCollision: true }),
 
   defineAsset('swimming_pool', '泳池水体与池底灯', 'Smart Architectural Swimming Pool', 'balcony',
-    [[4200, 2600, 180], [2200, 1600, 120], [9000, 5200, 320]],
-    ['泳池', '游泳池', '泳池水体', '水下灯', '池底灯', '景观泳池', 'pool', 'swimming pool', 'piscina'],
-    '度假别墅级下沉式 3D 泳池水体与智能池底灯系统，含浅色石材压顶池沿、湛蓝焦散马赛克池床、浅石三级入水台阶与 clearcoat 清漆反光微涟漪水面。',
-    ({ size: { width: w, depth: d, height: h }, materials }) => {
-      const g = new THREE.Group();
-      g.name = 'swimming_pool_asset_root';
-      const hw = w * 0.5;
-      const hd = d * 0.5;
-      const poolRig = buildSwimmingPoolAssembly({
-        id: 'asset_pool',
-        name: '智能景观泳池',
-        type: 'pool',
-        polygon: [
-          [-hw, -hd],
-          [hw, -hd],
-          [hw, hd],
-          [-hw, hd],
-        ],
-        // Assembly: 55 mm foundation + 40 mm upstand. Allow 30 mm for coping.
-        floorElevationMm: h - 125,
-      });
-      if (poolRig) {
-        poolRig.group.position.y = 0.055;
-        g.add(poolRig.group);
-        const tiles = new THREE.Group();
-        const hlp = createFallbackHelpers(tiles, materials, false);
-        const rim = clamp(Math.round(Math.min(w, d) * 0.1), 110, 240);
-        // Independent eased limestone slabs meet at a true 4 mm open joint.
-        for (const side of [-1, 1]) {
-          const nx = Math.max(3, Math.round(w / 590));
-          const nz = Math.max(2, Math.round((d - 2 * rim) / 590));
-          const pitchX = w / nx, pitchZ = (d - 2 * rim) / nz;
-          for (let i = 0; i < nx; i++) {
-            hlp.box(pitchX - 4, 30, rim, -hw + (i + 0.5) * pitchX, h - 15, side * (hd - rim * 0.5), 'stoneCounter', { radiusMm: 4 });
-          }
-          for (let i = 0; i < nz; i++) {
-            hlp.box(rim, 30, pitchZ - 4, side * (hw - rim * 0.5), h - 15, -hd + rim + (i + 0.5) * pitchZ, 'stoneCounter', { radiusMm: 4 });
-          }
-        }
-        const steps = poolRig.group.children.find(child => child.userData.poolPart === 'entry_steps');
-        if (steps) {
-          const bounds = new THREE.Box3().setFromObject(steps);
-          const runX = w >= d;
-          const tread = (runX ? bounds.max.x - bounds.min.x : bounds.max.z - bounds.min.z) * 1000 / 3;
-          const width = (runX ? bounds.max.z - bounds.min.z : bounds.max.x - bounds.min.x) * 1000;
-          const sx = bounds.min.x * 1000, sz = bounds.min.z * 1000;
-          for (let i = 0; i < 3; i++) {
-            const top = h - 70 + [25, 5, -14][i];
-            const offset = (i + 0.5) * tread;
-            hlp.box(runX ? tread - 5 : width, 8, runX ? width : tread - 5, sx + (runX ? offset : width / 2),
-              top + 3, sz + (runX ? width / 2 : offset), 'stoneCounter', { radiusMm: 3 });
-          }
-        }
-        mergeGroupMeshesByMaterial(tiles);
-        tiles.name = 'pool_limestone_coping_and_treads';
-        g.add(tiles);
-        poolRig.copingMat.color.setHex(0x736f67);
-        poolRig.waterMat.color.setHex(0x56adba);
-        poolRig.waterMat.opacity = 0.48;
-        poolRig.basinFloorMat.color.setHex(0x7cc6c8);
-        poolRig.basinWallMat.color.setHex(0x3d949d);
-        g.userData.poolWaterRig = poolRig;
-        g.userData.ownedMaterials = poolRig.ownedMaterials;
-        g.userData.ownedTextures = poolRig.ownedTextures;
-      }
-      return g;
-    }, { mountType: 'floor', pivotY: 'bottom', pivotZ: 'center', ignoreFloorCollision: true }),
+    [[4200, 2600, 180], [2200, 1600, 120], [12000, 6500, 400]],
+    ['泳池', '游泳池', '现代泳池', '后院泳池', '泳池水体', '水下灯', '池底灯', '景观泳池', 'pool', 'swimming pool', 'backyard pool', 'piscina', 'alberca'],
+    '度假别墅级现代矩形 3D 泳池，含浅灰石灰岩微倒角池沿与池畔压顶、清澈蓝绿微光清漆水面、焦散马赛克池床、三级入水踏步与夜景水下内檐柔和漫反射灯带，任意宽高比例缩放不变形。',
+    buildSwimmingPoolAsset, { mountType: 'floor', pivotY: 'bottom', pivotZ: 'center', ignoreFloorCollision: true }),
+
+  defineAsset('patio_umbrella', '悬臂户外遮阳太阳伞', 'Cantilever Patio Sun Umbrella', 'balcony',
+    [[3000, 3000, 2650], [2000, 2000, 2100], [4200, 4200, 3200]],
+    ['遮阳伞', '太阳伞', '户外遮阳伞', '泳池遮阳伞', '露台遮阳伞', '悬臂伞', '罗马伞', '庭院伞', 'patio umbrella', 'cantilever umbrella', 'sun umbrella', 'pool umbrella', 'parasol', 'sombrilla'],
+    '度假泳池与露台悬臂式大遮阳太阳伞，含四分体青石配重底座、侧置哑光深炭铝立柱与悬臂斜梁、八角双层透气建筑伞冠及内侧放射伞骨（不阻碍下方桌椅摆放）。',
+    buildPatioUmbrella, { mountType: 'floor', pivotY: 'bottom', pivotZ: 'center', ignoreFloorCollision: true }),
+
+  defineAsset('arch_column', '现代建筑支撑方柱', 'Architectural Structural Column', 'architectural',
+    [[420, 420, 2800], [240, 240, 1800], [900, 900, 4500]],
+    ['建筑方柱', '支撑方柱', '结构柱', '露台柱', '石材柱', '清水混凝土柱', '立柱', '方柱', '柱子', 'arch column', 'architectural column', 'structural column', 'pillar', 'square column', 'columna', 'pilar'],
+    '现代独栋露台实心石材与清水混凝土建筑支撑方柱，含双层石灰岩柱础、暗青铜上下阴角收边槽、分节微倒角清水混凝土柱身及承托柱头。',
+    buildArchColumn, { mountType: 'floor', pivotY: 'bottom', pivotZ: 'center' }),
+
+  defineAsset('outdoor_garden_light', '户外防雨庭院草坪柱灯', 'Weatherproof Garden Bollard Light', 'balcony',
+    [[180, 180, 720], [120, 120, 380], [320, 320, 1400]],
+    ['庭院灯', '草坪灯', '草坪柱灯', '户外柱灯', '防雨庭院灯', '景观灯', '花园灯', '步道灯', 'garden light', 'outdoor garden light', 'bollard light', 'lawn lamp', 'pathway light', 'farola jardin', 'baliza exterior'],
+    'IP65 户外防雨建筑庭院草坪柱灯，含青石基垫、哑光深炭铝柱身、四棱防眩遮光栅栏与磨砂暖光漫射芯（日间克制、夜景柔和暖光微晕）。',
+    buildOutdoorGardenLight, { mountType: 'floor', pivotY: 'bottom', pivotZ: 'center' }),
+
+  defineAsset('raised_garden_bed', '庭院木石菜园种植箱', 'Raised Timber & Stone Garden Bed', 'balcony',
+    [[1800, 900, 560], [900, 500, 320], [4200, 1800, 900]],
+    ['种植箱', '菜园种植箱', '花池', '庭院花池', '庭院菜园', '木石花箱', '抬高花床', '花箱', 'raised garden bed', 'planter box', 'garden bed', 'vegetable bed', 'jardinera', 'huerto elevado'],
+    '现代庭院菜园与花池木石组合种植箱，含石灰岩基座与四角石柱、水平防腐柚木条板围壁、宽边压顶、深色种植土床及柔和低模多层次绿植。',
+    buildRaisedGardenBed, { mountType: 'floor', pivotY: 'bottom', pivotZ: 'center' }),
+
+  defineAsset('stepping_stones', '庭院石板汀步组', 'Courtyard Stepping Stones', 'balcony',
+    [[2400, 900, 60], [1000, 450, 30], [6000, 2200, 120]],
+    ['汀步', '石板汀步', '汀步石', '庭院汀步', '景观石板', '步道石板', '石板路', '踏步石', 'stepping stones', 'garden pavers', 'stone path', 'walkway stones', 'piedras paso', 'losas jardin'],
+    '庭院景观石板汀步组，含贴地砾石阴影垫底与错落交替排布的微倒角青石/浅石灰岩步道汀步石板，贴地零漂浮零穿模。',
+    buildSteppingStones, { mountType: 'floor', pivotY: 'bottom', pivotZ: 'center', ignoreFloorCollision: true }),
 
   defineAsset('entry_steps', '独栋室外入户台阶', 'Exterior Villa Entry Steps', 'architectural',
     [[2200, 1680, 720], [1000, 900, 320], [5600, 3600, 1400]],

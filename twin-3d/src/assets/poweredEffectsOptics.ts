@@ -343,6 +343,33 @@ export function buildOpticalFx(id: string, parent: THREE.Group, b: ModelLocalBou
     pan.position.set(0, b.centerY + b.h * 0.08, b.maxZ - 0.006);
     parent.add(pan);
     add('fx_camera_fov_sheet', cameraFan(), makeOpticalMaterial('camera_fov_scan', scan), [0, 0, 0], pan);
+  } else if (id === 'outdoor_garden_light') {
+    const headY = b.maxY - b.h * 0.16;
+    const lanternHalo = makeOpticalMaterial(
+      'soft_volumetric_cone',
+      `
+      float r=length(p);
+      float glow=.76*exp(-3.4*r*r)*(1.-smoothstep(.65,1.,r));
+      emit(sqrt(uColorA),glow);
+    `
+    );
+    const lanternR = Math.max(b.w, b.d) * 1.45;
+    add('fx_garden_lantern_glow_x', plane(lanternR, b.h * 0.34), lanternHalo, [0, headY, b.centerZ]);
+    add('fx_garden_lantern_glow_z', plane(lanternR, b.h * 0.34), lanternHalo.clone(), [0, headY, b.centerZ]).rotation.y =
+      Math.PI / 2;
+    const groundWash = makeOpticalMaterial(
+      'soft_volumetric_cone',
+      `
+      float d=dot(p,p);
+      emit(sqrt(uColorA),.48*exp(-3.6*d)*(1.-smoothstep(.68,1.,d)));
+    `
+    );
+    const poolDia = Math.max(0.95, b.h * 1.55);
+    add('fx_garden_ground_pool', plane(poolDia, poolDia), groundWash, [
+      0,
+      b.minY + 0.004,
+      b.centerZ,
+    ]).rotation.x = -Math.PI / 2;
   } else if (isLight) {
     const wall = id === 'wall_light_fixture',
       track = id === 'track_light_bar',

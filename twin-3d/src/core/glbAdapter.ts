@@ -73,6 +73,13 @@ const loadedGlbUrlSet = new Set<string>();
 const failedGlbUrlSet = new Set<string>();
 const luxuryDarkSlotCache = new Map<string, THREE.MeshStandardMaterial>();
 const wardrobeFinishes = new Map<string, THREE.MeshStandardMaterial>();
+const sanitaryFinishes = new Map<string, THREE.Material>();
+const SANITARY_PRESERVE_IDS = new Set([
+  'bathtub',
+  'double_vanity',
+  'bathroom_vanity',
+  'mirror_cabinet',
+]);
 
 function createConfiguredGlbLoader(): GLTFLoader {
   const loader = new GLTFLoader();
@@ -376,6 +383,66 @@ export function applyGlbMaterialMode(
   let preservedPbrMeshCount = 0;
   let slotAssignedMeshCount = 0;
   const ownedMaterials: THREE.Material[] = [];
+
+  if (mode === 'preserve' && assetId && SANITARY_PRESERVE_IDS.has(assetId)) {
+    clone.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const source = child.material;
+      if (source instanceof THREE.MeshStandardMaterial && source.name) {
+        let finish = sanitaryFinishes.get(source.name);
+        if (!finish) {
+          if (source.name === 'Bath_MirrorGlass') {
+            finish = new THREE.MeshPhysicalMaterial({
+              name: source.name,
+              color: 0xdce6f0,
+              emissive: 0x58697a,
+              emissiveIntensity: 0.36,
+              metalness: 0.62,
+              roughness: 0.08,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.04,
+              envMapIntensity: 1.85,
+            });
+          } else if (source.name === 'Bath_Water') {
+            finish = new THREE.MeshPhysicalMaterial({
+              name: source.name,
+              color: 0x7ad0df,
+              roughness: 0.06,
+              metalness: 0.04,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.04,
+              envMapIntensity: 1.35,
+              transparent: true,
+              opacity: 0.44,
+              depthWrite: false,
+            });
+          } else if (source.name === 'Bath_Ceramic') {
+            finish = new THREE.MeshPhysicalMaterial({
+              name: source.name,
+              color: 0xf3f0ea,
+              roughness: 0.18,
+              metalness: 0.02,
+              clearcoat: 0.72,
+              clearcoatRoughness: 0.12,
+              envMapIntensity: 0.68,
+            });
+          } else {
+            finish = source.clone();
+          }
+          finish.userData.glbPreservedMultiMaterial = true;
+          sanitaryFinishes.set(source.name, finish);
+        }
+        child.material = finish;
+      }
+      const isTransparentOrGlow =
+        source instanceof THREE.MeshStandardMaterial &&
+        (source.transparent || source.name === 'Bath_Water' || source.name === 'Bath_WarmLed');
+      child.castShadow = castShadow && !isTransparentOrGlow;
+      child.receiveShadow = !isTransparentOrGlow;
+      preservedPbrMeshCount += 1;
+    });
+    return { preservedPbrMeshCount, slotAssignedMeshCount, mode, ownedMaterials };
+  }
 
   if (mode === 'preserve' && (assetId === 'wardrobe' || assetId === 'wardrobe_l_corner')) {
     const mirrored = assetId === 'wardrobe_l_corner' && itemParams?.wingSide === 'left';
@@ -958,6 +1025,8 @@ export function resetGlbAdapterForTest(): void {
   luxuryDarkSlotCache.clear();
   for (const finish of wardrobeFinishes.values()) finish.dispose();
   wardrobeFinishes.clear();
+  for (const finish of sanitaryFinishes.values()) finish.dispose();
+  sanitaryFinishes.clear();
 }
 
 /** 最后 3 件核心智能家电精模（Issue #411，达成全屋 20/20 全精模） */
@@ -974,9 +1043,10 @@ const DRACO_35_PACK_GLB_OVERRIDES: Record<string, GlbAssetMapping> = Object.from
   glbSpec('smart_camera', 'brushed_metal', true, false),
   ...(['bed_master_king', 'bed_guest_minimal', 'bed_single', 'sofa_3seat', 'sofa_l_shape'] as const).map((id) => glbSpec(id, 'fabric_sofa', false, true)),
   ...(['bed_bench', 'shoe_bench'] as const).map((id) => glbSpec(id, 'fabric_sofa', true, true)),
-  ...(['bathtub', 'bathroom_vanity'] as const).map((id) => glbSpec(id, 'ceramic', false, true)),
-  glbSpec('double_vanity', 'ceramic', true, true),
-  glbSpec('mirror_cabinet', 'ceramic', false, false),
+  ...(['bathtub', 'bathroom_vanity', 'double_vanity'] as const).map((id) =>
+    glbSpec(id, 'ceramic', false, true, { materialMode: 'preserve' })
+  ),
+  glbSpec('mirror_cabinet', 'ceramic', false, false, { materialMode: 'preserve' }),
   glbSpec('wall_boiler', 'ceramic', true, false),
   ...(['wardrobe', 'wardrobe_l_corner'] as const).map((id) => glbSpec(id, undefined, false, true, { materialMode: 'preserve' })),
   ...(['dining_table', 'coffee_table_rect', 'tv_console', 'sideboard', 'entry_cabinet', 'bookshelf', 'kitchen_island', 'outdoor_dining_table'] as const).map((id) => glbSpec(id, 'warm_wood', false, true)),

@@ -50,7 +50,7 @@ function collectRenderableMaterials(root: THREE.Object3D): THREE.Material[] {
 describe('Asset-Level Powered Device 5-State FX System (#386 / #415 / #488 Model-Centric FX)', () => {
   it('binds poweredFx metadata across all 16 powered device categories with zero orphan references and zero ordinary sockets', () => {
     expect(POWERED_FX_CATEGORIES).toHaveLength(16);
-    expect(Object.keys(POWERED_ASSET_FX_MAP)).toHaveLength(47);
+    expect(Object.keys(POWERED_ASSET_FX_MAP)).toHaveLength(49);
 
     // Every mapped asset ID must exist in ALL_ASSETS and carry attached poweredFx metadata
     for (const [assetId, expectedSpec] of Object.entries(POWERED_ASSET_FX_MAP)) {
