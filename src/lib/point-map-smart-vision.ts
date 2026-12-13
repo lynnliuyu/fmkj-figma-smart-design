@@ -1,6 +1,7 @@
 import sharp from 'sharp'
 
 import { decodeScene, encodeDoc } from '@/board/packs/smart-home/codec'
+import { parseAreaM2Hint } from '@/board/core/scale'
 import type { BoardDoc, SheetObj } from '@/board/core/types'
 import { sheetsOf } from '@/board/core/ops'
 import {
@@ -410,6 +411,8 @@ export async function runVisionSmartPointsForSheet(opts: {
           existingAreas,
           annotationMode,
           filterDeviceType: opts.filterDeviceType,
+          projectAreaM2: parseAreaM2Hint(`${opts.projectName} ${opts.sheet.name}`),
+          contentBounds,
         })
         budget.assertRemaining()
         console.info('[point-map-smart-vision] ok', {

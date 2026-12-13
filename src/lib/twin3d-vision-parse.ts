@@ -1,12 +1,17 @@
+import type { ScaleSource } from '@/board/core/scale'
 import { SHEET } from '@/lib/sheet-spec'
 import { getTwin3dGenerateCost } from '@/lib/twin3d-credits'
 import {
+  normalizeFurnitureAssetId,
   resolveTwin3dFurnitureAssetId,
   resolveTwin3dOpeningType,
   resolveTwin3dWallType,
 } from '@/lib/twin3d-assets'
 import { clampParsedFurnitureSize, fitAndClampVisionFurniture } from '@/lib/twin3d-furniture-fit'
 import { furnishEmptyTwin3dRooms, pointInTwin3dPolygon } from '@/lib/twin3d-furnishing-fallback'
+import { calibrateTwin3dGeometryByPhysicalAnchors } from '@/lib/twin3d-scale-guard'
+
+export { normalizeFurnitureAssetId }
 import {
   hasForbiddenShellCommerceData,
   normalizeTwin3dShell,
@@ -134,6 +139,13 @@ const OUTDOOR_CLUTTER_EXEMPT_ASSETS = new Set<string>([
   'outdoor_table_round',
   'patio_lounge_chair',
   'entry_steps',
+  'swimming_pool',
+  'garage_door_double',
+  'patio_umbrella',
+  'arch_column',
+  'outdoor_garden_light',
+  'raised_garden_bed',
+  'stepping_stones',
 ])
 
 function detectUnitScale(raw: Record<string, unknown>, rawWalls: unknown[]): number {
@@ -506,6 +518,7 @@ export function parseAndAlignTwin3dVisionResult(
     sourceWidth: number
     sourceHeight: number
     areas: InspectedSheetArea[]
+    scaleSource?: ScaleSource | null
   },
 ): Twin3dShell {
   const refundText = () => `本次扣除的 ${getTwin3dGenerateCost()} 积分已全额退还`
@@ -798,7 +811,12 @@ export function parseAndAlignTwin3dVisionResult(
       const [px, py] = placement.position
       const insideAnyRoom = rooms.some((r) => pointInTwin3dPolygon(px, py, r.polygon))
       if (!insideAnyRoom) {
-        const margin = OUTDOOR_CLUTTER_EXEMPT_ASSETS.has(assetId) ? 3500 : 1200
+        const margin =
+          assetId === 'swimming_pool'
+            ? 8500
+            : OUTDOOR_CLUTTER_EXEMPT_ASSETS.has(assetId)
+              ? 4500
+              : 1200
         if (
           px < roomBounds.minX - margin ||
           px > roomBounds.maxX + margin ||
@@ -829,8 +847,32 @@ export function parseAndAlignTwin3dVisionResult(
     )
     .map(({ item }) => item)
 
-  const fittedVisionFurniture = fitAndClampVisionFurniture(rooms, walls, openings, visionFurniture)
-  const furniture = furnishEmptyTwin3dRooms(rooms, walls, openings, fittedVisionFurniture)
+  // 物理常识尺度兜底自检（仅非手动标定生效）：若 3D 房间/车库/门洞被异常缩水，先等比放大回真实人类尺度再贴合家具
+  const calibrated = calibrateTwin3dGeometryByPhysicalAnchors({
+    walls,
+    openings,
+    rooms,
+    furniture: visionFurniture,
+    backdrop2d,
+    scaleSource: ctx.scaleSource ?? null,
+  })
+  const finalWalls = calibrated.walls
+  const finalOpenings = calibrated.openings
+  const finalRooms = calibrated.rooms
+  const finalBackdrop2d = calibrated.backdrop2d
+
+  const fittedVisionFurniture = fitAndClampVisionFurniture(
+    finalRooms,
+    finalWalls,
+    finalOpenings,
+    calibrated.furniture,
+  )
+  const furniture = furnishEmptyTwin3dRooms(
+    finalRooms,
+    finalWalls,
+    finalOpenings,
+    fittedVisionFurniture,
+  )
   const lightingDesignMode =
     raw.lightingDesignMode === 'main_light' ? 'main_light' : 'no_main_light'
   const acDesignMode =
@@ -839,10 +881,10 @@ export function parseAndAlignTwin3dVisionResult(
       : undefined
 
   const candidate: Twin3dShell = {
-    backdrop2d,
-    walls,
-    openings,
-    rooms,
+    backdrop2d: finalBackdrop2d,
+    walls: finalWalls,
+    openings: finalOpenings,
+    rooms: finalRooms,
     ...(furniture.length > 0 ? { furniture } : {}),
     lightingDesignMode,
     ...(acDesignMode ? { acDesignMode } : {}),

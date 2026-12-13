@@ -98,7 +98,14 @@ export function buildQuoteFloorGroups(
   const pickItem = (productId: string | null, deviceType: string): QuoteLineRef | undefined => {
     const prodCandidates = productId ? (byProduct.get(productId) ?? []) : []
     const typeCandidates = byType.get(deviceType) ?? []
-    const all = [...prodCandidates, ...typeCandidates.filter((x) => !prodCandidates.includes(x))]
+    const compatCandidates = deviceType === 'ceiling-ap' ? (byType.get('ap-node') ?? []) : []
+    const seen = new Set<QuoteLineRef>()
+    const all: QuoteLineRef[] = []
+    for (const item of [...prodCandidates, ...typeCandidates, ...compatCandidates]) {
+      if (seen.has(item)) continue
+      seen.add(item)
+      all.push(item)
+    }
     return all.find((x) => (remainingQty.get(x) ?? 0) > 0)
   }
 

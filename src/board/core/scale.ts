@@ -83,12 +83,370 @@ export type AutoSheetScale = {
   estimatedWidthMm: number
   estimatedHeightMm: number
   basis: string
+  /** 是否触发了建筑本体物理常识锚点校正 */
+  physicsAdjusted?: boolean
+  /** 物理锚点校正放大倍数（未触发时为 1） */
+  physicsMultiplier?: number
+}
+
+export type ScaleRoomAnchor = {
+  name?: string | null
+  areaType?: string | null
+  /** 归一化坐标 0..1 多边形顶点 */
+  poly?: ReadonlyArray<readonly [number, number]>
+  /** 归一化包围盒 [minX, minY, maxX, maxY] */
+  bbox?: readonly [number, number, number, number]
+  /** 可选：该房间内已识别车辆数（>=2 明确判定双车库） */
+  carCount?: number
+}
+
+export type PhysicalRoomMeasure = {
+  name?: string | null
+  areaType?: string | null
+  widthMm: number
+  heightMm: number
+  areaMm2: number
+  carCount?: number
+}
+
+export type PhysicalScaleCorrection = {
+  triggered: boolean
+  multiplier: number
+  reasons: string[]
+  anchorsChecked: number
+  triggeredCount: number
+}
+
+const OUTDOOR_SCALE_AREA_TYPES = new Set([
+  'terrace',
+  'porch',
+  'balcony',
+  'pool',
+  'courtyard',
+  'garden',
+  'yard',
+  'lawn',
+  'driveway',
+])
+const OUTDOOR_SCALE_NAME_RE =
+  /泳池|游泳池|草坪|花园|庭院|车道|露台|门廊|阳台|后院|前院|pool|lawn|garden|yard|courtyard|driveway|terrace|porch|balcony/i
+const INDOOR_OVERRIDE_NAME_RE =
+  /车库|客厅|餐厅|主卧|次卧|卧室|厨房|卫生间|主卫|公卫|客卫|书房|洗衣|储藏|玄关|garage/i
+const GARAGE_NAME_RE = /车库|garage|parqueo|garaje|cochera|гараж/i
+const DOUBLE_GARAGE_NAME_RE = /双车|两车|2车|双位|双门|double|two[- ]?car|2[- ]?car/i
+const MASTER_BED_NAME_RE = /主卧|主套|套房|\bmaster\b|(?:главн|хозяйск)\p{L}*\s+спальн/iu
+const HALF_BATH_NAME_RE = /半卫|客厕|公厕|powder|half[- ]?bath/i
+
+/** 判断空间是否属于室外/庭院/泳池/露台区域（不计入室内建筑本体面积与室内门房锚点）。 */
+export function isOutdoorScaleRoom(room: {
+  name?: string | null
+  areaType?: string | null
+}): boolean {
+  const areaType = (room.areaType ?? '').trim().toLowerCase()
+  const name = (room.name ?? '').trim()
+  if (OUTDOOR_SCALE_AREA_TYPES.has(areaType)) return true
+  if (areaType === 'garage') return false
+  if (name && OUTDOOR_SCALE_NAME_RE.test(name) && !INDOOR_OVERRIDE_NAME_RE.test(name)) return true
+  return false
+}
+
+function isGarageScaleRoom(room: { name?: string | null; areaType?: string | null }): boolean {
+  const areaType = (room.areaType ?? '').trim().toLowerCase()
+  if (areaType === 'garage') return true
+  return Boolean(room.name && GARAGE_NAME_RE.test(room.name))
+}
+
+function isDoubleGarageMeasure(room: PhysicalRoomMeasure, indoorCount: number): boolean {
+  if (!isGarageScaleRoom(room)) return false
+  if ((room.carCount ?? 0) >= 2) return true
+  if (room.name && DOUBLE_GARAGE_NAME_RE.test(room.name)) return true
+  const shortSide = Math.min(room.widthMm, room.heightMm)
+  const longSide = Math.max(room.widthMm, room.heightMm)
+  if (longSide <= 0) return false
+  // 双车库平面通常接近方正/宽矩形（短边/长边 >= 0.62），而单车库偏窄长（~3m×5.5m ≈ 0.55）
+  return shortSide / longSide >= 0.62 && indoorCount >= 8
+}
+
+function median(values: number[]): number {
+  if (!values.length) return 1
+  const sorted = values.slice().sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
+}
+
+function normPolyArea(poly: ReadonlyArray<readonly [number, number]>): number {
+  if (poly.length < 3) return 0
+  let sum = 0
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, y1] = poly[i]!
+    const [x2, y2] = poly[(i + 1) % poly.length]!
+    sum += x1 * y2 - x2 * y1
+  }
+  return Math.abs(sum) / 2
+}
+
+function measureScaleRoomAnchor(
+  room: ScaleRoomAnchor,
+  sw: number,
+  sh: number,
+): { widthUnits: number; heightUnits: number; areaUnits2: number } | null {
+  if (room.poly && room.poly.length >= 3) {
+    let minX = Infinity
+    let maxX = -Infinity
+    let minY = Infinity
+    let maxY = -Infinity
+    for (const [x, y] of room.poly) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+    }
+    if (!Number.isFinite(minX) || maxX <= minX || maxY <= minY) return null
+    const widthUnits = (maxX - minX) * sw
+    const heightUnits = (maxY - minY) * sh
+    const areaUnits2 = normPolyArea(room.poly) * sw * sh
+    if (areaUnits2 <= 0) return null
+    return { widthUnits, heightUnits, areaUnits2 }
+  }
+  if (room.bbox && room.bbox.length === 4) {
+    const [x0, y0, x1, y1] = room.bbox
+    if (![x0, y0, x1, y1].every(Number.isFinite) || x1 <= x0 || y1 <= y0) return null
+    const widthUnits = (x1 - x0) * sw
+    const heightUnits = (y1 - y0) * sh
+    return { widthUnits, heightUnits, areaUnits2: widthUnits * heightUnits }
+  }
+  return null
 }
 
 /**
- * 综合 AI 图面估算尺寸（mm）、项目面积线索与房间规模，推算带物理护栏的初始 `mmPerUnit`。
+ * 建筑本体物理常识锚点校正器（仅用于 `scaleSource === 'auto'`，绝不覆盖用户手动标定）：
+ *
+ * 按人类居住建筑不可违背的物理尺度下限联合核验：
+ * - 双车库：进深 >= 5.5m、宽 >= 5.4m（实测双车位基准 ~5.8–6.0m）；单车库：进深 >= 5.2m、宽 >= 2.9m；
+ * - 主卧：短边 >= 3.0m、面积 >= 11㎡；常规次卧/儿童房：短边 >= 2.4m；
+ * - 完整卫生间：中位短边 >= 1.4m；室内门洞：750–950mm；
+ * - 多房独栋（>= 9 间室内空间）：室内总面积不得低于人类基本房均面积下限。
+ *
+ * 仅当至少 2 项独立物理锚点同时明显低于下限（或存在极端严重压缩 >= 1.35×）时才触发等比放大，
+ * 保证常规 90–130㎡ 公寓与小户型 0 误伤。
+ */
+export function computePhysicalScaleCorrection(opts: {
+  rooms: ReadonlyArray<PhysicalRoomMeasure>
+  interiorDoorWidthsMm?: ReadonlyArray<number>
+  doubleGarageDoorWidthsMm?: ReadonlyArray<number>
+}): PhysicalScaleCorrection {
+  const indoorRooms = opts.rooms.filter(
+    (r) =>
+      !isOutdoorScaleRoom(r) &&
+      Number.isFinite(r.widthMm) &&
+      Number.isFinite(r.heightMm) &&
+      Number.isFinite(r.areaMm2) &&
+      r.widthMm > 10 &&
+      r.heightMm > 10 &&
+      r.areaMm2 > 100,
+  )
+
+  type AnchorSignal = {
+    label: string
+    floorMult: number
+    refMult: number
+    severe: boolean
+    critical: boolean
+  }
+
+  const triggered: AnchorSignal[] = []
+  let anchorsChecked = 0
+
+  // 1. 车库锚点（双车库 / 单车库）
+  for (const room of indoorRooms) {
+    if (!isGarageScaleRoom(room)) continue
+    anchorsChecked++
+    const shortSide = Math.min(room.widthMm, room.heightMm)
+    const longSide = Math.max(room.widthMm, room.heightMm)
+    if (isDoubleGarageMeasure(room, indoorRooms.length)) {
+      if (shortSide < 5200 || longSide < 5400) {
+        const floorMult = Math.max(5500 / shortSide, 5500 / longSide)
+        const refMult = Math.max(5850 / shortSide, 6000 / longSide)
+        triggered.push({
+          label: '双车库尺度',
+          floorMult,
+          refMult,
+          severe: shortSide < 4800 || longSide < 4800,
+          critical: true,
+        })
+      }
+    } else if (longSide < 4800 || shortSide < 2700) {
+      const floorMult = Math.max(5200 / longSide, 2900 / shortSide)
+      const refMult = Math.max(5500 / longSide, 3200 / shortSide)
+      triggered.push({
+        label: '单车库尺度',
+        floorMult,
+        refMult,
+        severe: longSide < 4300 || shortSide < 2400,
+        critical: true,
+      })
+    }
+  }
+
+  // 2. 主卧锚点（短边 >= 3.0m，面积 >= 11㎡）
+  const masterBeds = indoorRooms.filter((r) => {
+    const at = (r.areaType ?? '').trim().toLowerCase()
+    const nm = (r.name ?? '').trim()
+    return at === 'master_bedroom' || (at === 'bedroom' && MASTER_BED_NAME_RE.test(nm))
+  })
+  if (masterBeds.length > 0) {
+    anchorsChecked++
+    const primary = masterBeds.slice().sort((a, b) => b.areaMm2 - a.areaMm2)[0]!
+    const shortSide = Math.min(primary.widthMm, primary.heightMm)
+    const areaM2 = primary.areaMm2 / 1_000_000
+    if (shortSide < 2750 || areaM2 < 9.5) {
+      const floorMult = Math.max(3000 / shortSide, Math.sqrt(11 / Math.max(0.2, areaM2)))
+      const refMult = Math.max(3500 / shortSide, Math.sqrt(15 / Math.max(0.2, areaM2)))
+      triggered.push({
+        label: '主卧尺度',
+        floorMult,
+        refMult,
+        severe: shortSide < 2550 || areaM2 < 7.5,
+        critical: true,
+      })
+    }
+  }
+
+  // 3. 常规卧室聚合锚点（中位短边 >= 2.4m）
+  const regularBeds = indoorRooms.filter((r) => {
+    const at = (r.areaType ?? '').trim().toLowerCase()
+    const nm = (r.name ?? '').trim()
+    if (at === 'master_bedroom') return false
+    if (at === 'bedroom' && MASTER_BED_NAME_RE.test(nm)) return false
+    return at === 'bedroom' || at === 'kids'
+  })
+  if (regularBeds.length > 0) {
+    anchorsChecked++
+    const medShort = median(regularBeds.map((r) => Math.min(r.widthMm, r.heightMm)))
+    if (medShort < 2200) {
+      triggered.push({
+        label: '卧室短边',
+        floorMult: 2400 / medShort,
+        refMult: 2800 / medShort,
+        severe: medShort < 1950,
+        critical: false,
+      })
+    }
+  }
+
+  // 4. 完整卫生间聚合锚点（中位短边 >= 1.4m，忽略显式半卫）
+  const fullBaths = indoorRooms.filter((r) => {
+    const at = (r.areaType ?? '').trim().toLowerCase()
+    const nm = (r.name ?? '').trim()
+    return at === 'bathroom' && !HALF_BATH_NAME_RE.test(nm)
+  })
+  if (fullBaths.length > 0) {
+    anchorsChecked++
+    const medShort = median(fullBaths.map((r) => Math.min(r.widthMm, r.heightMm)))
+    if (medShort < 1250) {
+      triggered.push({
+        label: '卫生间短边',
+        floorMult: 1400 / medShort,
+        refMult: 1600 / medShort,
+        severe: medShort < 1050,
+        critical: false,
+      })
+    }
+  }
+
+  // 5. 室内门洞锚点（750–950mm）
+  const validDoors = (opts.interiorDoorWidthsMm ?? []).filter((w) => Number.isFinite(w) && w > 120)
+  if (validDoors.length >= 2) {
+    anchorsChecked++
+    const medDoor = median(validDoors)
+    if (medDoor < 680) {
+      triggered.push({
+        label: '室内门洞',
+        floorMult: 750 / medDoor,
+        refMult: 850 / medDoor,
+        severe: medDoor < 600,
+        critical: false,
+      })
+    }
+  }
+
+  // 6. 双车库门洞宽度锚点（4800–5800mm）
+  const validGarageDoors = (opts.doubleGarageDoorWidthsMm ?? []).filter(
+    (w) => Number.isFinite(w) && w > 1200,
+  )
+  if (validGarageDoors.length > 0) {
+    anchorsChecked++
+    const maxDoor = Math.max(...validGarageDoors)
+    if (maxDoor < 4400) {
+      triggered.push({
+        label: '双车库门洞',
+        floorMult: 4800 / maxDoor,
+        refMult: 5200 / maxDoor,
+        severe: maxDoor < 3900,
+        critical: true,
+      })
+    }
+  }
+
+  // 7. 多房独栋/别墅总室内面积合理下限（>= 9 间室内房间）
+  const totalIndoorM2 = indoorRooms.reduce((sum, r) => sum + r.areaMm2, 0) / 1_000_000
+  if (indoorRooms.length >= 9 && totalIndoorM2 > 0) {
+    anchorsChecked++
+    const avgPerRoom = totalIndoorM2 / indoorRooms.length
+    if (avgPerRoom < 9.5) {
+      const minExpectedM2 = indoorRooms.length * 12.2
+      const refExpectedM2 = indoorRooms.length * 14.5
+      triggered.push({
+        label: `${indoorRooms.length}房室内总面积`,
+        floorMult: Math.sqrt(minExpectedM2 / totalIndoorM2),
+        refMult: Math.sqrt(refExpectedM2 / totalIndoorM2),
+        severe: avgPerRoom < 7.5,
+        critical: true,
+      })
+    }
+  }
+
+  const severeCount = triggered.filter((s) => s.severe).length
+  const maxFloorMult = triggered.reduce((m, s) => Math.max(m, s.floorMult), 1)
+  const shouldTrigger = triggered.length >= 2 || (severeCount >= 1 && maxFloorMult >= 1.35)
+  if (!shouldTrigger) {
+    return {
+      triggered: false,
+      multiplier: 1,
+      reasons: [],
+      anchorsChecked,
+      triggeredCount: triggered.length,
+    }
+  }
+
+  const refMedian = median(triggered.map((s) => s.refMult))
+  const criticalFloor = triggered
+    .filter((s) => s.critical)
+    .reduce((m, s) => Math.max(m, s.floorMult), 1)
+  let multiplier = Math.max(refMedian, criticalFloor)
+  // 合理上限：防止单一畸形极小房间把总面积吹爆
+  if (indoorRooms.length >= 3 && totalIndoorM2 > 0) {
+    const maxSaneAreaM2 = Math.max(380, indoorRooms.length * 26)
+    const maxByArea = Math.sqrt(maxSaneAreaM2 / totalIndoorM2)
+    multiplier = Math.min(multiplier, Math.max(criticalFloor, maxByArea))
+  }
+  multiplier = Math.round(clamp(multiplier, 1.05, 3.2) * 1000) / 1000
+
+  return {
+    triggered: true,
+    multiplier,
+    reasons: triggered.map((s) => s.label),
+    anchorsChecked,
+    triggeredCount: triggered.length,
+  }
+}
+
+/**
+ * 综合 AI 图面估算尺寸（mm）、项目面积线索、建筑本体房间集合与物理常识锚点，推算带护栏的初始 `mmPerUnit`。
  * - 严格钳制在户型最大跨度 5m–65m 与 mmPerUnit ∈ [4.5, 65] 内；
- * - 若 AI 尺寸与项目面积显著冲突，则向物理合理区间收敛，防止大平层被当成 14m 小户型。
+ * - 带大片草坪/泳池/车道的图纸不再拿整张画布外框按普通公寓硬除，而是按室内建筑本体房间及物理锚点校正；
+ * - 仅用于 `scaleSource === 'auto'`，100% 尊重用户手动标定 `scaleSource === 'manual'`。
  */
 export function computeAutoSheetScale(opts: {
   sheetWidth: number
@@ -99,6 +457,7 @@ export function computeAutoSheetScale(opts: {
   estimatedAreaM2?: number | null
   projectAreaM2?: number | null
   roomsCount?: number
+  rooms?: ReadonlyArray<ScaleRoomAnchor>
   basis?: string | null
 }): AutoSheetScale | null {
   const sw = opts.sheetWidth > 0 ? opts.sheetWidth : SHEET.width
@@ -115,6 +474,33 @@ export function computeAutoSheetScale(opts: {
   const contentW = Math.max(80, sw * (bx1 - bx0))
   const contentH = Math.max(80, sh * (by1 - by0))
   const longContent = Math.max(contentW, contentH)
+
+  // 提取室内建筑本体房间几何（剔除草坪/泳池/车道/露台等室外留白）
+  const measuredRooms: Array<{
+    anchor: ScaleRoomAnchor
+    widthUnits: number
+    heightUnits: number
+    areaUnits2: number
+    outdoor: boolean
+  }> = []
+  for (const room of opts.rooms ?? []) {
+    const m = measureScaleRoomAnchor(room, sw, sh)
+    if (!m) continue
+    measuredRooms.push({
+      anchor: room,
+      ...m,
+      outdoor: isOutdoorScaleRoom(room),
+    })
+  }
+  const indoorMeasured = measuredRooms.filter((r) => !r.outdoor)
+  const indoorAreaUnits2 = indoorMeasured.reduce((sum, r) => sum + r.areaUnits2, 0)
+  // 建筑室内房间净面积之和 ≈ 建筑面积的 85%（墙体约占 15%），即毛建筑面积 ≈ 室内面积之和 × 1.15
+  const grossBuildingUnits2 = indoorAreaUnits2 > 0 ? indoorAreaUnits2 * 1.15 : 0
+  const canvasAreaUnits2 = contentW * contentH
+  const hasLargeExteriorYard =
+    indoorMeasured.length >= 2 &&
+    grossBuildingUnits2 > 0 &&
+    grossBuildingUnits2 < canvasAreaUnits2 * 0.72
 
   const validDim = (v: number | null | undefined) =>
     typeof v === 'number' &&
@@ -150,8 +536,9 @@ export function computeAutoSheetScale(opts: {
       ? opts.estimatedAreaM2!
       : null
 
-  // 住宅外框含公摊/异形凹口/电梯井，外接框面积约为建筑面积的 ~1.22 倍
-  const mmFromArea = areaM2 ? Math.sqrt((areaM2 * 1_000_000 * 1.22) / (contentW * contentH)) : null
+  // 带大片庭院/泳池留白时按室内建筑本体面积反推，不再用含大草坪的整张画布硬除
+  const effectiveAreaDenom = hasLargeExteriorYard ? grossBuildingUnits2 : canvasAreaUnits2 / 1.22
+  const mmFromArea = areaM2 ? Math.sqrt((areaM2 * 1_000_000) / effectiveAreaDenom) : null
 
   let rawMm: number | null = null
   let basis = opts.basis?.trim() || ''
@@ -172,14 +559,44 @@ export function computeAutoSheetScale(opts: {
   } else if (mmFromArea !== null) {
     rawMm = mmFromArea
     if (!basis) basis = `按户型面积约 ${Math.round(areaM2!)}㎡ 估算`
-  } else if (typeof opts.roomsCount === 'number' && opts.roomsCount >= 3) {
-    // 兜底：无图面尺寸也无面积时，按识别房间数量保守估算（避免 25+ 房豪宅被当成 14m 小户）
-    const heuristicArea = clamp(opts.roomsCount * 16.5, 65, 560)
-    rawMm = Math.sqrt((heuristicArea * 1_000_000 * 1.22) / (contentW * contentH))
-    basis = `按 ${opts.roomsCount} 个功能空间保守估算`
+  } else {
+    const effectiveRoomsCount =
+      indoorMeasured.length >= 3
+        ? indoorMeasured.length
+        : typeof opts.roomsCount === 'number'
+          ? opts.roomsCount
+          : 0
+    if (effectiveRoomsCount >= 3) {
+      // 兜底：无图面尺寸也无面积时，按室内功能空间数与建筑本体占图面积保守估算
+      const heuristicArea = clamp(effectiveRoomsCount * 16.5, 65, 560)
+      rawMm = Math.sqrt((heuristicArea * 1_000_000) / effectiveAreaDenom)
+      basis = `按 ${effectiveRoomsCount} 个功能空间保守估算`
+    }
   }
 
   if (rawMm === null || !Number.isFinite(rawMm) || rawMm <= 0) return null
+
+  // 建筑本体物理常识锚点自校验：若当前估算使双车库/主卧/卧室/卫生间/多房总面积同时明显缩水，按稳健中位数等比放大
+  let physicsAdjusted = false
+  let physicsMultiplier = 1
+  if (measuredRooms.length > 0) {
+    const correction = computePhysicalScaleCorrection({
+      rooms: measuredRooms.map((r) => ({
+        name: r.anchor.name,
+        areaType: r.anchor.areaType,
+        widthMm: r.widthUnits * rawMm!,
+        heightMm: r.heightUnits * rawMm!,
+        areaMm2: r.areaUnits2 * rawMm! * rawMm!,
+        carCount: r.anchor.carCount,
+      })),
+    })
+    if (correction.triggered && correction.multiplier > 1.02) {
+      rawMm = rawMm * correction.multiplier
+      physicsAdjusted = true
+      physicsMultiplier = correction.multiplier
+      basis = `物理锚点校正(${correction.reasons.slice(0, 2).join('/')})`
+    }
+  }
 
   const minBySpan = AUTO_SCALE_BOUNDS.minSpanMm / longContent
   const maxBySpan = AUTO_SCALE_BOUNDS.maxSpanMm / longContent
@@ -196,6 +613,7 @@ export function computeAutoSheetScale(opts: {
     estimatedWidthMm: Math.round(contentW * mmPerUnit),
     estimatedHeightMm: Math.round(contentH * mmPerUnit),
     basis: basis.slice(0, 48),
+    ...(physicsAdjusted ? { physicsAdjusted: true, physicsMultiplier } : {}),
   }
 }
 

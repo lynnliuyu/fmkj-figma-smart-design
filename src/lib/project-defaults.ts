@@ -3,6 +3,7 @@ import { isDeviceType } from '@/lib/device-types'
 import { getPayloadClient } from '@/lib/payload'
 import { parseDefaults, type ProjectDefaults } from '@/lib/point-map-items'
 import { readableError } from '@/lib/project-guards'
+import { isCompatibleDeviceType } from '@/plugins/smart-select/auto-select'
 import type { User } from '@/payload-types'
 
 export type SetDefaultResult =
@@ -26,7 +27,7 @@ export async function setProjectDefault(
     const product = (await getCatalog()).find((p) => p.id === productId)
     if (!product || product.status !== 'active')
       return { ok: false, error: '该产品不存在或已下架', status: 400 }
-    if (product.deviceType !== deviceType)
+    if (!isCompatibleDeviceType(product.deviceType, deviceType))
       return { ok: false, error: '产品的设备类型与所选类型不一致', status: 400 }
   }
   const payload = await getPayloadClient()
