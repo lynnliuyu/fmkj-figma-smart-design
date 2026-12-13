@@ -68,12 +68,14 @@ export function ClientDecisionPanel({
   companyName,
   defaultName,
   canSubmit,
+  compact = false,
 }: {
   shareToken: string
   quotes: CompareQuote[]
   companyName: string
   defaultName: string
   canSubmit: boolean
+  compact?: boolean
 }) {
   const initial = quotes.find((q) => q.isMain) ?? quotes[0]
   const [selectedId, setSelectedId] = useState(initial?.id ?? '')
@@ -163,21 +165,41 @@ export function ClientDecisionPanel({
   return (
     <section
       id="decide"
+      data-slot="share-decision-panel"
       aria-labelledby="decide-title"
-      className="px-4 pt-20 sm:px-6 sm:pt-28 lg:px-8"
+      className={
+        compact ? 'pt-2 text-foreground' : 'px-4 pt-20 text-foreground sm:px-6 sm:pt-28 lg:px-8'
+      }
     >
-      <div className="mx-auto max-w-6xl">
-        <SectionHeader
-          id="decide-title"
-          title={
-            quotes.length > 1
-              ? `${quotes.length} 套方案，选出最适合您家的那一套`
-              : '确认您的意向方案'
-          }
-        >
-          {quotes.length > 1 ? '对比各方案的配置差异与差价，' : ''}
-          把暂时不需要的设备标记为「暂缓」，签名后提交给设计师。这是购买意向，不是正式合同，设计师会据此为您调整方案。
-        </SectionHeader>
+      <div className={compact ? 'w-full' : 'mx-auto max-w-6xl'}>
+        {compact ? (
+          <div className="space-y-1.5">
+            <h3
+              id="decide-title"
+              className="text-base font-semibold tracking-tight text-foreground"
+            >
+              {quotes.length > 1
+                ? `${quotes.length} 套方案，选出最适合您家的那一套`
+                : '确认您的意向方案'}
+            </h3>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {quotes.length > 1 ? '对比各方案的配置差异与差价，' : ''}
+              把暂时不需要的设备标记为「暂缓」，签名后提交给设计师。这是购买意向，不是正式合同，设计师会据此为您调整方案。
+            </p>
+          </div>
+        ) : (
+          <SectionHeader
+            id="decide-title"
+            title={
+              quotes.length > 1
+                ? `${quotes.length} 套方案，选出最适合您家的那一套`
+                : '确认您的意向方案'
+            }
+          >
+            {quotes.length > 1 ? '对比各方案的配置差异与差价，' : ''}
+            把暂时不需要的设备标记为「暂缓」，签名后提交给设计师。这是购买意向，不是正式合同，设计师会据此为您调整方案。
+          </SectionHeader>
+        )}
 
         {quotes.length > 1 ? (
           <>
@@ -185,9 +207,9 @@ export function ClientDecisionPanel({
               role="group"
               aria-label="选择方案"
               className={cn(
-                'mt-10 grid gap-3',
-                quotes.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2',
-                quotes.length === 4 && 'lg:grid-cols-4',
+                compact ? 'mt-4 grid gap-3 sm:grid-cols-2' : 'mt-10 grid gap-3',
+                !compact && (quotes.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'),
+                !compact && quotes.length === 4 && 'lg:grid-cols-4',
               )}
             >
               {quotes.map((q) => {
@@ -203,10 +225,10 @@ export function ClientDecisionPanel({
                   >
                     <span className="block min-w-0 text-left">
                       <span className="flex items-start justify-between gap-2">
-                        <span className="text-sm font-medium">{q.title}</span>
+                        <span className="text-sm font-medium text-foreground">{q.title}</span>
                         {q.isMain ? <Badge variant="neutral" label="设计师推荐" /> : null}
                       </span>
-                      <span className="mt-4 block text-2xl font-semibold tracking-tight tabular-nums">
+                      <span className="mt-4 block text-2xl font-semibold tracking-tight text-foreground tabular-nums">
                         {money(q.total)}
                       </span>
                       <span className="mt-1 block text-xs text-muted-foreground">
@@ -223,17 +245,22 @@ export function ClientDecisionPanel({
               })}
             </div>
 
-            <div className="mt-6 overflow-x-auto rounded-2xl border bg-card">
+            <div
+              data-slot="share-compare-table"
+              className="mt-6 overflow-x-auto rounded-2xl border border-border bg-card text-card-foreground"
+            >
               <div className="min-w-[34rem]">
                 <Table aria-label="各方案按设备类别的数量与金额对比">
                   <TableHeader>
                     <TableRow isHeaderRow>
-                      <TableHeaderCell className="px-5 py-3 text-left">设备类别</TableHeaderCell>
+                      <TableHeaderCell className="px-5 py-3 text-left text-card-foreground">
+                        设备类别
+                      </TableHeaderCell>
                       {quotes.map((q) => (
                         <TableHeaderCell
                           key={q.id}
                           className={cn(
-                            'px-4 py-3 text-right',
+                            'px-4 py-3 text-right text-card-foreground',
                             q.id === selected.id && 'bg-muted/60 text-foreground',
                           )}
                         >
@@ -248,7 +275,10 @@ export function ClientDecisionPanel({
                         new Set(c.cells.map((x) => `${x.qty}:${Math.round(x.amount)}`)).size > 1
                       return (
                         <TableRow key={c.key}>
-                          <TableCell scope="row" className="px-5 py-2.5 text-left font-normal">
+                          <TableCell
+                            scope="row"
+                            className="px-5 py-2.5 text-left font-normal text-card-foreground"
+                          >
                             {c.name}
                             {differs ? (
                               <span className="ml-1.5 text-xs text-warning">有差异</span>
@@ -258,7 +288,7 @@ export function ClientDecisionPanel({
                             <TableCell
                               key={quotes[i].id}
                               className={cn(
-                                'px-4 py-2.5 text-right tabular-nums',
+                                'px-4 py-2.5 text-right text-card-foreground tabular-nums',
                                 quotes[i].id === selected.id && 'bg-muted/60',
                                 !cell.qty && 'text-muted-foreground',
                               )}
@@ -282,25 +312,28 @@ export function ClientDecisionPanel({
                     })}
                     {comparisonHasPendingPrices ? (
                       <TableRow>
-                        <TableCell scope="row" className="px-5 py-3 text-left">
+                        <TableCell scope="row" className="px-5 py-3 text-left text-card-foreground">
                           {PENDING_QUOTE_PRICE}
                         </TableCell>
                         {quotes.map((q) => (
-                          <TableCell key={q.id} className="px-4 py-3 text-right">
+                          <TableCell
+                            key={q.id}
+                            className="px-4 py-3 text-right text-card-foreground tabular-nums"
+                          >
                             {q.lines.filter((line) => line.pendingPrice).length || '—'}
                           </TableCell>
                         ))}
                       </TableRow>
                     ) : null}
-                    <TableRow className="bg-muted/30 font-medium">
-                      <TableCell scope="row" className="px-5 py-3 text-left">
+                    <TableRow className="bg-muted/30 font-medium text-card-foreground">
+                      <TableCell scope="row" className="px-5 py-3 text-left text-card-foreground">
                         {comparisonHasPendingPrices ? '已定价合计' : '合计（含服务费与优惠）'}
                       </TableCell>
                       {quotes.map((q) => (
                         <TableCell
                           key={q.id}
                           className={cn(
-                            'px-4 py-3 text-right tabular-nums',
+                            'px-4 py-3 text-right text-card-foreground tabular-nums',
                             q.id === selected.id && 'bg-muted/60',
                           )}
                         >
@@ -315,15 +348,24 @@ export function ClientDecisionPanel({
           </>
         ) : null}
 
-        <div className="mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
-          <div className="overflow-hidden rounded-2xl border bg-card">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5">
-              <span className="font-medium">{selected.title} · 设备清单</span>
+        <div
+          className={
+            compact
+              ? 'mt-5 grid items-start gap-4'
+              : 'mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]'
+          }
+        >
+          <div
+            data-slot="share-decision-checklist"
+            className="overflow-hidden rounded-2xl border border-border bg-card text-card-foreground"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+              <span className="font-medium text-card-foreground">{selected.title} · 设备清单</span>
               <span className="text-xs text-muted-foreground">
                 {done ? '已提交' : '取消勾选 = 暂缓这项设备'}
               </span>
             </div>
-            <ul className="max-h-[32rem] divide-y overflow-y-auto">
+            <ul className="max-h-[32rem] divide-y divide-border overflow-y-auto">
               {selectedLines.map((l) => {
                 const off = deferredSet.has(l.itemId)
                 return (
@@ -353,7 +395,7 @@ export function ClientDecisionPanel({
                       <span className="min-w-0 flex-1">
                         <span
                           className={cn(
-                            'block truncate text-sm',
+                            'block truncate text-sm text-card-foreground',
                             off && 'text-muted-foreground line-through',
                           )}
                         >
@@ -368,7 +410,7 @@ export function ClientDecisionPanel({
                       {off ? <Badge variant="warning" label={'暂缓'} /> : null}
                       <span
                         className={cn(
-                          'w-20 text-right text-sm tabular-nums',
+                          'w-20 text-right text-sm text-card-foreground tabular-nums',
                           off && 'text-muted-foreground line-through',
                         )}
                       >
@@ -380,7 +422,7 @@ export function ClientDecisionPanel({
                         href={`/go/p/${l.productId}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="shrink-0 text-xs font-medium text-primary hover:underline"
+                        className="shrink-0 text-xs font-medium text-(--color-text-accent) hover:underline"
                       >
                         去京东查看
                       </a>
@@ -390,12 +432,12 @@ export function ClientDecisionPanel({
               })}
             </ul>
             {pendingPriceLines.length ? (
-              <p className="border-t px-5 py-3 text-xs text-muted-foreground">
+              <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
                 {PENDING_QUOTE_PRICE_NOTE}
               </p>
             ) : null}
             {selected.feeTotal || selected.discount ? (
-              <div className="space-y-1 border-t bg-muted/30 px-5 py-3 text-xs text-muted-foreground">
+              <div className="space-y-1 border-t border-border bg-muted/30 px-5 py-3 text-xs text-muted-foreground">
                 {selected.feeTotal ? (
                   <p className="flex justify-between">
                     <span>安装调试等服务费</span>
@@ -413,15 +455,23 @@ export function ClientDecisionPanel({
           </div>
 
           {done ? (
-            <div className="rounded-2xl border bg-card p-6 lg:sticky lg:top-24">
+            <div
+              data-slot="share-decision-done"
+              className={cn(
+                'rounded-2xl border border-border bg-card p-6 text-card-foreground',
+                !compact && 'lg:sticky lg:top-24',
+              )}
+            >
               <CheckCircle2 className="size-8 text-success" />
-              <h3 className="mt-3 text-lg font-semibold">已提交给 {companyName}</h3>
+              <h3 className="mt-3 text-lg font-semibold text-card-foreground">
+                已提交给 {companyName}
+              </h3>
               <p className="mt-1 text-sm text-muted-foreground">
                 {done.decision === 'confirm'
                   ? '感谢确认！设计师会尽快与您联系，安排后续签约与施工。'
                   : '已收到您的调整意见，设计师会据此修改方案后再发给您。'}
               </p>
-              <dl className="mt-5 space-y-2 rounded-xl bg-muted/50 p-4 text-sm">
+              <dl className="mt-5 space-y-2 rounded-xl bg-muted/50 p-4 text-sm text-card-foreground">
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted-foreground">意向方案</dt>
                   <dd className="text-right font-medium">{done.title}</dd>
@@ -440,11 +490,15 @@ export function ClientDecisionPanel({
             <form
               onSubmit={submit}
               noValidate
-              className="rounded-2xl border bg-card p-5 lg:sticky lg:top-24"
+              data-slot="share-decision-form"
+              className={cn(
+                'rounded-2xl border border-border bg-card p-5 text-card-foreground',
+                !compact && 'lg:sticky lg:top-24',
+              )}
             >
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-sm text-muted-foreground">意向合计</span>
-                <span className="text-3xl font-semibold tracking-tight tabular-nums">
+                <span className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">
                   {money(intentTotal)}
                 </span>
               </div>

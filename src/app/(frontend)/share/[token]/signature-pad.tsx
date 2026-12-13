@@ -89,7 +89,7 @@ export function SignaturePad({
   }
 
   return (
-    <div className={cn('relative', className)}>
+    <div data-slot="share-signature-pad" className={cn('share-signature-pad relative', className)}>
       <canvas
         ref={canvasRef}
         aria-label="手写签名区域"
@@ -103,20 +103,21 @@ export function SignaturePad({
         onPointerCancel={up}
       />
       {empty ? (
-        <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-muted-foreground/70">
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-[#545864]">
           请在此处手写签名
         </span>
       ) : null}
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="absolute top-1.5 right-1.5"
-        onClick={clear}
-        isDisabled={empty}
-        icon={<Eraser />}
-        label="重签"
-      />
+      <span data-theme="light" className="absolute top-1.5 right-1.5">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={clear}
+          isDisabled={empty}
+          icon={<Eraser />}
+          label="重签"
+        />
+      </span>
     </div>
   )
 }
