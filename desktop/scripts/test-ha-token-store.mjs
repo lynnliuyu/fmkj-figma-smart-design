@@ -103,3 +103,19 @@ test('clear 删除文件并清空内存缓存', () => {
     store.clear() // 重复清除不抛错
   })
 })
+
+test('临时密钥环不可用或解密失败时不永久缓存失败态，恢复后可重新读取', () => {
+  withStore(({ dir, store, safeStorage }) => {
+    store.save({ baseUrl: 'http://ha.local:8123', token: TOKEN })
+
+    // 模拟冷启动时密钥环尚未解锁：首次 load 返回 null
+    const freshSafeStorage = mockSafeStorage()
+    freshSafeStorage.state.available = false
+    const fresh = createTokenStore({ userDataPath: dir, safeStorage: freshSafeStorage })
+    assert.equal(fresh.load(), null)
+
+    // 解锁后再次 load 必须成功读出已保存配置，不得被永久缓存为 null
+    freshSafeStorage.state.available = true
+    assert.deepEqual(fresh.load(), { baseUrl: 'http://ha.local:8123', token: TOKEN })
+  })
+})

@@ -460,4 +460,30 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
       menuHost.remove()
     }
   })
+
+  it('1100px 视口打开 AI 分栏自动折叠左侧栏防止正文压扁，关闭 AI 后恢复；1440px 保持展开（#528）', async () => {
+    const origWidth = window.innerWidth
+    try {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1100 })
+      await renderShell()
+
+      const shell = () => container.querySelector('[data-slot="openui-shell"]')
+      expect(shell()?.getAttribute('data-sidebar-collapsed')).toBe('false')
+
+      const aiButton = container.querySelector<HTMLButtonElement>('[data-slot="ai-dock-toggle"]')!
+      await act(async () => aiButton.click())
+      expect(shell()?.getAttribute('data-sidebar-collapsed')).toBe('true')
+
+      // 关闭 AI 副驾后恢复自动折叠前的展开状态
+      await act(async () => aiButton.click())
+      expect(shell()?.getAttribute('data-sidebar-collapsed')).toBe('false')
+
+      // 1440px 宽屏打开 AI 时不强制折叠侧栏
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+      await act(async () => aiButton.click())
+      expect(shell()?.getAttribute('data-sidebar-collapsed')).toBe('false')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth })
+    }
+  })
 })

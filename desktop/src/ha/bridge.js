@@ -8,9 +8,17 @@
 const { createHaClient, normalizeHaBaseUrl } = require('./client')
 const { discover: defaultDiscover } = require('./discovery')
 
-// 提案 §3：第一期只放行这四类设备、六个服务。
-const ALLOWED_DOMAINS = new Set(['light', 'switch', 'cover', 'climate'])
-const ALLOWED_SERVICES = new Set(['turn_on', 'turn_off', 'toggle', 'set_cover_position', 'set_temperature', 'set_hvac_mode'])
+// 提案 §3 + D7 安全加锁：按设备域一对一限制允许调用的服务白名单，
+// 拒绝跨类伪造（如 domain='light' 调 set_temperature 或 entityId='climate.ac_1'）。
+// 注：cover 同时兼容前端已有的 turn_on/turn_off 及 HA 标准 open_cover/close_cover/stop_cover/set_cover_position。
+const ALLOWED_SERVICES_BY_DOMAIN = Object.freeze({
+  light: new Set(['turn_on', 'turn_off', 'toggle']),
+  switch: new Set(['turn_on', 'turn_off', 'toggle']),
+  cover: new Set(['open_cover', 'close_cover', 'stop_cover', 'set_cover_position', 'turn_on', 'turn_off', 'toggle']),
+  climate: new Set(['turn_on', 'turn_off', 'set_temperature', 'set_hvac_mode']),
+})
+const ALLOWED_DOMAINS = new Set(Object.keys(ALLOWED_SERVICES_BY_DOMAIN))
+const ALLOWED_SERVICES = new Set(Object.values(ALLOWED_SERVICES_BY_DOMAIN).flatMap((services) => [...services]))
 
 function sanitizeData(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return {}
@@ -80,6 +88,42 @@ function createHaBridge({ ipcMain, fromTrusted, fromLocal, tokenStore, clientFac
   )
 
   ipcMain.handle(
+    'ha:test',
+    guard(fromLocal, async (_event, input) => {
+      const value = input && typeof input === 'object' ? input : {}
+      const existing = loadConfig()
+      const existingOrigin = existing ? normalizeHaBaseUrl(existing.baseUrl) : null
+      const typedUrl = typeof value.baseUrl === 'string' ? value.baseUrl.trim() : ''
+      const baseUrl = typedUrl ? normalizeHaBaseUrl(typedUrl) : existingOrigin
+      if (!baseUrl) {
+        return { ok: false, connected: false, error: '请输入有效的地址，例如 http://homeassistant.local:8123' }
+      }
+
+      const typedToken = typeof value.token === 'string' ? value.token.trim() : ''
+      const sameSavedOrigin = Boolean(existingOrigin && baseUrl === existingOrigin)
+      // 安全红线：仅严格同源才允许留空复用已保存令牌，切换地址必须重新输入令牌，防止把旧令牌发往新主机。
+      if (!typedToken && existing && !sameSavedOrigin) {
+        return { ok: false, baseUrl, connected: false, error: '更换 Home Assistant 地址后请重新填写长期访问令牌' }
+      }
+      const token = typedToken || (sameSavedOrigin ? existing.token : '')
+      if (!token) return { ok: false, baseUrl, connected: false, error: '请填写 Home Assistant 长期访问令牌' }
+
+      // 只探测连通性，绝不写入 tokenStore，也不清空已保存配置的 lastEntities。
+      const result = await clientFactory({ baseUrl, token }).getApi()
+      if (!result || !result.ok) {
+        return { ok: false, baseUrl, connected: false, error: (result && result.error) || '无法连接到 Home Assistant' }
+      }
+      const version = result.data && result.data.version
+      return {
+        ok: true,
+        baseUrl,
+        connected: true,
+        ...(version ? { version: String(version) } : {}),
+      }
+    }),
+  )
+
+  ipcMain.handle(
     'ha:configure',
     guard(fromLocal, async (_event, input) => {
       const value = input && typeof input === 'object' ? input : {}
@@ -87,8 +131,14 @@ function createHaBridge({ ipcMain, fromTrusted, fromLocal, tokenStore, clientFac
       if (!baseUrl) return { ok: false, error: '请输入有效的地址，例如 http://homeassistant.local:8123' }
 
       const existing = loadConfig()
+      const existingOrigin = existing ? normalizeHaBaseUrl(existing.baseUrl) : null
       const typedToken = typeof value.token === 'string' ? value.token.trim() : ''
-      const token = typedToken || (existing ? existing.token : '')
+      const sameSavedOrigin = Boolean(existingOrigin && baseUrl === existingOrigin)
+      // 与 ha:test 保持一致：仅严格同源时允许留空沿用旧令牌，更换地址必须提供新令牌。
+      if (!typedToken && existing && !sameSavedOrigin) {
+        return { ok: false, error: '更换 Home Assistant 地址后请重新填写长期访问令牌' }
+      }
+      const token = typedToken || (sameSavedOrigin ? existing.token : '')
       if (!token) return { ok: false, error: '请填写 Home Assistant 长期访问令牌' }
 
       // basic_text 后端虽然 isEncryptionAvailable() 为 true，但用的是硬编码密钥，
@@ -162,11 +212,19 @@ function createHaBridge({ ipcMain, fromTrusted, fromLocal, tokenStore, clientFac
       const service = typeof value.service === 'string' ? value.service : ''
       const entityId = typeof value.entityId === 'string' ? value.entityId : ''
 
-      if (!ALLOWED_DOMAINS.has(domain) || !ALLOWED_SERVICES.has(service)) {
+      const allowedServices =
+        ALLOWED_DOMAINS.has(domain) && Object.prototype.hasOwnProperty.call(ALLOWED_SERVICES_BY_DOMAIN, domain)
+          ? ALLOWED_SERVICES_BY_DOMAIN[domain]
+          : null
+      if (!allowedServices || !allowedServices.has(service)) {
         return { ok: false, error: '该服务不在允许范围内' }
       }
+      // 强制校验实体前缀与调用域一致，杜绝 domain='light' 控制 climate.ac_1 等跨类伪造。
+      if (!entityId || !entityId.startsWith(`${domain}.`)) {
+        return { ok: false, error: '实体与目标设备域不匹配' }
+      }
       // 必须先成功拉过一次状态，且实体必须出现在那份结果里。
-      if (!entityId || !lastEntities.has(entityId)) {
+      if (!lastEntities.has(entityId)) {
         return { ok: false, error: '该实体不在最近一次读取的实体列表中' }
       }
 
@@ -179,7 +237,7 @@ function createHaBridge({ ipcMain, fromTrusted, fromLocal, tokenStore, clientFac
     }),
   )
 
-  return { channels: ['ha:status', 'ha:discover', 'ha:configure', 'ha:clear', 'ha:get-states', 'ha:call-service'] }
+  return { channels: ['ha:status', 'ha:discover', 'ha:test', 'ha:configure', 'ha:clear', 'ha:get-states', 'ha:call-service'] }
 }
 
-module.exports = { ALLOWED_DOMAINS, ALLOWED_SERVICES, createHaBridge }
+module.exports = { ALLOWED_DOMAINS, ALLOWED_SERVICES, ALLOWED_SERVICES_BY_DOMAIN, createHaBridge }

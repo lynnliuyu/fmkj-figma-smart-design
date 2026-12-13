@@ -11,6 +11,37 @@ export type DesktopTheme = 'light' | 'dark'
 /** 需要做顶栏安全边距的平台；其它平台按普通浏览器处理。 */
 export type DesktopPlatform = 'win32' | 'darwin' | 'linux'
 
+export type DesktopPrintToPdfOptions = {
+  fileName?: string
+  landscape?: boolean
+  pageSize?: 'A3' | 'A4' | 'A5' | 'Legal' | 'Letter' | 'Tabloid'
+  printBackground?: boolean
+}
+
+export type DesktopPrintToPdfResult = {
+  ok?: boolean
+  canceled?: boolean
+  filePath?: string
+  size?: number
+  error?: string
+}
+
+export type DesktopBatchFileInput = {
+  name: string
+  dataUrl?: string
+  base64?: string
+  bytes?: Uint8Array
+}
+
+export type DesktopSaveBatchResult = {
+  ok?: boolean
+  canceled?: boolean
+  directory?: string
+  count?: number
+  files?: string[]
+  error?: string
+}
+
 export type DesktopBridge = {
   isDesktop: true
   version: string
@@ -25,6 +56,14 @@ export type DesktopBridge = {
   showAbout: () => Promise<unknown>
   openInBrowser: () => Promise<unknown>
   copyLink: () => Promise<unknown>
+  copyDeepLink?: () => Promise<unknown>
+  navigate?: (pathname: string) => Promise<unknown>
+  onNavigate?: (handler: (pathname: string) => void) => () => void
+  printToPdf?: (options?: DesktopPrintToPdfOptions) => Promise<DesktopPrintToPdfResult>
+  saveBatchDirectory?: (payload: {
+    title?: string
+    files: DesktopBatchFileInput[]
+  }) => Promise<DesktopSaveBatchResult>
 }
 
 const REQUIRED_METHODS = [
@@ -47,6 +86,7 @@ export function desktopPlatformOf(value: unknown): DesktopPlatform | null {
 /**
  * 校验并返回桌面桥；不满足本版本的完整面就返回 null。
  * 严格是有意的：旧版客户端没有这些方法时，网页按普通浏览器渲染，不会点出空动作。
+ * #528 新增的可选原生能力按函数存在性透出，保证旧版桌面端平滑兼容。
  */
 export function readDesktopBridge(value: unknown): DesktopBridge | null {
   if (!value || typeof value !== 'object') return null
@@ -70,5 +110,20 @@ export function readDesktopBridge(value: unknown): DesktopBridge | null {
     showAbout: bridge.showAbout as DesktopBridge['showAbout'],
     openInBrowser: bridge.openInBrowser as DesktopBridge['openInBrowser'],
     copyLink: bridge.copyLink as DesktopBridge['copyLink'],
+    ...(typeof bridge.copyDeepLink === 'function'
+      ? { copyDeepLink: bridge.copyDeepLink as DesktopBridge['copyDeepLink'] }
+      : {}),
+    ...(typeof bridge.navigate === 'function'
+      ? { navigate: bridge.navigate as DesktopBridge['navigate'] }
+      : {}),
+    ...(typeof bridge.onNavigate === 'function'
+      ? { onNavigate: bridge.onNavigate as DesktopBridge['onNavigate'] }
+      : {}),
+    ...(typeof bridge.printToPdf === 'function'
+      ? { printToPdf: bridge.printToPdf as DesktopBridge['printToPdf'] }
+      : {}),
+    ...(typeof bridge.saveBatchDirectory === 'function'
+      ? { saveBatchDirectory: bridge.saveBatchDirectory as DesktopBridge['saveBatchDirectory'] }
+      : {}),
   }
 }

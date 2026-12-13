@@ -39,11 +39,24 @@ describe('desktopPlatformOf', () => {
 })
 
 describe('readDesktopBridge', () => {
-  it('完整桥通过校验', () => {
-    const bridge = readDesktopBridge(fullBridge())
+  it('完整桥通过校验并按存在性透出 #528 可选原生能力', () => {
+    const bridge = readDesktopBridge(
+      fullBridge({
+        copyDeepLink: noop,
+        navigate: noop,
+        onNavigate: () => noop,
+        printToPdf: noop,
+        saveBatchDirectory: noop,
+      }),
+    )
     expect(bridge?.platform).toBe('win32')
     expect(bridge?.version).toBe('1.3.0')
     expect(typeof bridge?.setTheme).toBe('function')
+    expect(typeof bridge?.copyDeepLink).toBe('function')
+    expect(typeof bridge?.navigate).toBe('function')
+    expect(typeof bridge?.onNavigate).toBe('function')
+    expect(typeof bridge?.printToPdf).toBe('function')
+    expect(typeof bridge?.saveBatchDirectory).toBe('function')
   })
 
   it('缺版本号时给空串，不影响菜单渲染', () => {

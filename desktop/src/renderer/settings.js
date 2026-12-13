@@ -223,23 +223,20 @@
       }
     })
 
+    // 测试连接只探测当前输入的地址与令牌（留空令牌沿用已保存令牌），绝不覆写已保存配置。
     $('ha-test').addEventListener('click', async () => {
       setHaBusy(true)
-      setHaStatus('正在连接…（令牌有误时 Home Assistant 约 10 秒才返回）')
+      setHaStatus('正在测试连接…（令牌有误时 Home Assistant 约 10 秒才返回）')
       try {
-        const current = await ha.status()
-        const edited =
-          !current ||
-          !current.configured ||
-          haUrl.value.trim() !== (current.baseUrl || '') ||
-          haToken.value.trim() !== ''
-        // 有未保存的输入就先保存再测（令牌留空时沿用已保存的令牌）。
-        if (edited) {
-          const result = await saveConfig()
-          if (!result.ok) {
-            setHaStatus(result.error || '保存失败，请重试', 'error')
-            return
+        if (typeof ha.test === 'function') {
+          const result = await ha.test({ baseUrl: haUrl.value, token: haToken.value })
+          if (result && result.ok) {
+            const version = result.version ? ` · Home Assistant ${result.version}` : ''
+            setHaStatus(`测试连接成功：${result.baseUrl}${version}（尚未保存，点击「保存并测试」生效）`, 'ok')
+          } else {
+            setHaStatus((result && result.error) || '测试连接失败，请检查地址和令牌', 'error')
           }
+          return
         }
         await refreshStatus()
       } catch {

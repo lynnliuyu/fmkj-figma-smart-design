@@ -753,7 +753,9 @@ html:has([data-warm-blueprint]) ::selection,
 [data-desktop-platform='darwin'] .openui-shell[data-sidebar-collapsed='true'] .desktop-topbar {
   padding-inline-start: 28px;
 }
-[data-desktop-platform='darwin'] .desktop-login-header {
+[data-desktop-platform='darwin'] .desktop-login-header,
+[data-desktop-platform='darwin'] .desktop-print-toolbar,
+[data-desktop-platform='darwin'] .desktop-download-header {
   padding-inline-start: 78px;
 }
 /* Windows 桌面端一体式 40px 顶栏（#509）：
@@ -813,7 +815,9 @@ html:has([data-warm-blueprint]) ::selection,
     border-top: 1px solid var(--border);
   }
 }
-[data-desktop-platform='win32'] .desktop-login-header {
+[data-desktop-platform='win32'] .desktop-login-header,
+[data-desktop-platform='win32'] .desktop-print-toolbar,
+[data-desktop-platform='win32'] .desktop-download-header {
   padding-inline-end: 138px;
 }
 [data-desktop-platform='win32'] dialog.product-detail-drawer {

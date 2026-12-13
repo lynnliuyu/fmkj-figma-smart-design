@@ -21,6 +21,8 @@ const TYPE_PTR = 12
 const TYPE_TXT = 16
 const TYPE_AAAA = 28
 const TYPE_SRV = 33
+// RFC 6762 §5.4：查询源端口为临时端口时置 QU 位（0x8001），提示响应方单播回复。
+const QCLASS_IN_QU = 0x8001
 
 const SERVICE_SUFFIX = SERVICE_NAME.toLowerCase()
 
@@ -46,13 +48,16 @@ function encodeName(name) {
   return Buffer.concat(parts)
 }
 
-/** 构造一个 PTR 查询报文。 */
+/** 构造一个 PTR 查询报文（QCLASS=0x8001，请求单播回复）。 */
 function buildQuery(name = SERVICE_NAME, id = 0) {
   const header = Buffer.alloc(12)
   header.writeUInt16BE(id & 0xffff, 0)
   header.writeUInt16BE(0x0000, 2) // 标准查询
   header.writeUInt16BE(1, 4) // QDCOUNT
-  const question = Buffer.concat([encodeName(name), Buffer.from([0, TYPE_PTR, 0, 1])])
+  const question = Buffer.concat([
+    encodeName(name),
+    Buffer.from([0, TYPE_PTR, (QCLASS_IN_QU >> 8) & 0xff, QCLASS_IN_QU & 0xff]),
+  ])
   return Buffer.concat([header, question])
 }
 
@@ -370,6 +375,7 @@ module.exports = {
   DEFAULT_TIMEOUT_MS,
   MDNS_ADDRESS,
   MDNS_PORT,
+  QCLASS_IN_QU,
   SERVICE_NAME,
   buildQuery,
   discover,

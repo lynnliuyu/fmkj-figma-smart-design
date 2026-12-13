@@ -35,24 +35,26 @@
   document.title = `${title} · Eevee`
 
   let retrying = false
-  const retry = () => {
-    if (retrying || !desktop) return
-    retrying = true
-    $('retry').disabled = true
-    $('retry').textContent = '正在连接…'
-    $('countdown').textContent = ''
-    desktop.retry().catch(() => {
-      retrying = false
-      $('retry').disabled = false
-      $('retry').textContent = '重新连接'
-    })
+  let retryGuardTimer = null
+  let countdownTimer = null
+
+  const clearTimers = () => {
+    if (retryGuardTimer) {
+      clearTimeout(retryGuardTimer)
+      retryGuardTimer = null
+    }
+    if (countdownTimer) {
+      clearTimeout(countdownTimer)
+      countdownTimer = null
+    }
   }
 
-  $('retry').addEventListener('click', retry)
-  $('settings').addEventListener('click', () => desktop && desktop.openSettings())
-  window.addEventListener('online', retry)
-
-  if (autoRetry) {
+  const startCountdown = () => {
+    if (!autoRetry || retrying) return
+    if (countdownTimer) {
+      clearTimeout(countdownTimer)
+      countdownTimer = null
+    }
     let left = retryIn
     const tick = () => {
       if (retrying) return
@@ -62,8 +64,45 @@
       }
       $('countdown').textContent = `${left} 秒后自动重试`
       left -= 1
-      setTimeout(tick, 1000)
+      countdownTimer = setTimeout(tick, 1000)
     }
     tick()
   }
+
+  const resetRetry = (hint = '') => {
+    clearTimers()
+    retrying = false
+    $('retry').disabled = false
+    $('retry').textContent = '重新连接'
+    if (hint) $('countdown').textContent = hint
+    startCountdown()
+  }
+
+  const retry = () => {
+    if (retrying || !desktop) return
+    clearTimers()
+    retrying = true
+    $('retry').disabled = true
+    $('retry').textContent = '正在连接…'
+    $('countdown').textContent = ''
+    // 兜底超时：若目标页加载被取消或静默卡住而未触发跳转，自动解锁按钮避免永久卡死。
+    retryGuardTimer = setTimeout(() => {
+      if (retrying) resetRetry('连接超时，请再次尝试')
+    }, 15000)
+    Promise.resolve(desktop.retry())
+      .then((result) => {
+        if (result && result.ok === false) {
+          resetRetry('连接失败，请稍后重试')
+        }
+      })
+      .catch(() => {
+        resetRetry('连接失败，请稍后重试')
+      })
+  }
+
+  $('retry').addEventListener('click', retry)
+  $('settings').addEventListener('click', () => desktop && desktop.openSettings())
+  window.addEventListener('online', retry)
+
+  startCountdown()
 })()

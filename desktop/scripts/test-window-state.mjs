@@ -21,7 +21,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
   return origLoad.call(this, request, parent, isMain)
 }
 
-const { defaultWindowBounds } = require('../src/window-state.js')
+const { defaultWindowBounds, resolveWindowBounds } = require('../src/window-state.js')
 Module._load = origLoad
 
 test('2560×1440 大屏取上限 1680×1040 并居中', () => {
@@ -50,4 +50,25 @@ test('极小屏 1100×720 时夹紧至屏幕工作区不溢出', () => {
   assert.equal(b.height, 720)
   assert.equal(b.x, 0)
   assert.equal(b.y, 0)
+})
+
+test('多显示器：按所属副屏 workArea 约束，不被较小主屏截断，并夹紧越界坐标', () => {
+  const primary = { workArea: { x: 0, y: 25, width: 1440, height: 875 } }
+  const secondary = { workArea: { x: 1440, y: 0, width: 2560, height: 1400 } }
+  const displays = [primary, secondary]
+
+  // 副屏上 1800×1100 窗口必须按副屏 workArea 保留尺寸，不被主屏 1440×875 截断
+  const onSecondary = resolveWindowBounds({ x: 1600, y: 100, width: 1800, height: 1100 }, displays, primary)
+  assert.deepEqual(onSecondary.bounds, { x: 1600, y: 100, width: 1800, height: 1100 })
+
+  // 副屏右/下越界时夹紧到副屏 workArea 内
+  const clampedSecondary = resolveWindowBounds({ x: 3500, y: 900, width: 1200, height: 800 }, displays, primary)
+  assert.deepEqual(clampedSecondary.bounds, { x: 1440 + 2560 - 1200, y: 1400 - 800, width: 1200, height: 800 })
+
+  // 拔掉副屏后回退到主屏 workArea 并居中
+  const unplugged = resolveWindowBounds({ x: 1600, y: 100, width: 1800, height: 1100 }, [primary], primary)
+  assert.equal(unplugged.bounds.width, 1440)
+  assert.equal(unplugged.bounds.height, 875)
+  assert.equal(unplugged.bounds.x, 0)
+  assert.equal(unplugged.bounds.y, 25)
 })

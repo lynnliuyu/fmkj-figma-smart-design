@@ -11,6 +11,7 @@
 //   - open-external 只走已有的 openExternal（内置协议白名单），不在这里放开新能力。
 
 const { normalizeTheme } = require('./window-chrome')
+const { normalizeRelativeRoute } = require('./lib/urls')
 
 function registerDesktopIpc({ ipcMain, fromTrusted, actions } = {}) {
   if (!ipcMain || typeof ipcMain.handle !== 'function') throw new Error('IPC_MAIN_REQUIRED')
@@ -22,19 +23,36 @@ function registerDesktopIpc({ ipcMain, fromTrusted, actions } = {}) {
     return handler(event, ...args)
   }
 
-  ipcMain.handle('desktop:check-updates', guard(() => actions.checkForUpdates()))
-  ipcMain.handle('desktop:open-settings', guard(() => actions.openSettings()))
-  ipcMain.handle('desktop:open-external', guard((_event, url) => actions.openExternal(String(url))))
+  ipcMain.handle('desktop:check-updates', guard((event) => actions.checkForUpdates(event)))
+  ipcMain.handle('desktop:open-settings', guard((event) => actions.openSettings(event)))
+  ipcMain.handle('desktop:open-external', guard((event, url) => actions.openExternal(String(url), event)))
   ipcMain.handle('desktop:retry', guard((event) => actions.retry(event)))
   ipcMain.handle(
     'desktop:set-theme',
-    guard((_event, theme, source) => actions.setTheme(normalizeTheme(theme), normalizeTheme(source) || 'system')),
+    guard((event, theme, source) => actions.setTheme(normalizeTheme(theme), normalizeTheme(source) || 'system', event)),
   )
-  ipcMain.handle('desktop:new-window', guard(() => actions.newWindow()))
-  ipcMain.handle('desktop:clear-cache', guard(() => actions.clearCache()))
-  ipcMain.handle('desktop:show-about', guard(() => actions.showAbout()))
-  ipcMain.handle('desktop:open-in-browser', guard(() => actions.openInBrowser()))
-  ipcMain.handle('desktop:copy-link', guard(() => actions.copyLink()))
+  ipcMain.handle('desktop:new-window', guard((event) => actions.newWindow(event)))
+  ipcMain.handle('desktop:clear-cache', guard((event) => actions.clearCache(event)))
+  ipcMain.handle('desktop:show-about', guard((event) => actions.showAbout(event)))
+  ipcMain.handle('desktop:open-in-browser', guard((event) => actions.openInBrowser(event)))
+  ipcMain.handle('desktop:copy-link', guard((event) => actions.copyLink(event)))
+  ipcMain.handle('desktop:copy-deep-link', guard((event) => actions.copyDeepLink(event)))
+  ipcMain.handle(
+    'desktop:navigate',
+    guard((event, pathname) => {
+      const route = normalizeRelativeRoute(pathname)
+      if (!route) return { ok: false, error: 'INVALID_ROUTE' }
+      return actions.navigate(route, event)
+    }),
+  )
+  ipcMain.handle(
+    'desktop:print-to-pdf',
+    guard((event, options) => actions.printToPdf(options && typeof options === 'object' ? options : {}, event)),
+  )
+  ipcMain.handle(
+    'desktop:save-batch-directory',
+    guard((event, payload) => actions.saveBatchDirectory(payload && typeof payload === 'object' ? payload : {}, event)),
+  )
 }
 
 module.exports = { registerDesktopIpc }

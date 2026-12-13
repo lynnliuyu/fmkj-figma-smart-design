@@ -20,8 +20,9 @@ function createTokenStore({ userDataPath, safeStorage, fileName = FILE_NAME } = 
   if (!safeStorage) throw new Error('SAFE_STORAGE_REQUIRED')
 
   const filePath = path.join(userDataPath, fileName)
-  // undefined = 尚未读过；null = 已确认没有可用配置
-  let cached
+  // 只缓存成功加载的配置；加载失败（例如密钥环临时未解锁/读取异常）绝不永久缓存，
+  // 避免恢复后整次进程生命周期内一直返回 null。
+  let cached = null
 
   function isEncryptionAvailable() {
     try {
@@ -50,25 +51,22 @@ function createTokenStore({ userDataPath, safeStorage, fileName = FILE_NAME } = 
     return isEncryptionAvailable() && storageBackend() !== 'basic_text'
   }
 
-  /** 只在主进程内部读取；文件缺失、损坏或无法解密时返回 null。 */
+  /** 只在主进程内部读取；文件缺失、损坏或无法解密时返回 null（不永久缓存失败态）。 */
   function load() {
-    if (cached !== undefined) return cached
+    if (cached) return cached
     try {
       if (!fs.existsSync(filePath) || !isEncryptionAvailable()) {
-        cached = null
         return null
       }
       const encrypted = fs.readFileSync(filePath)
       const decrypted = safeStorage.decryptString(encrypted)
       const parsed = JSON.parse(decrypted)
       if (!parsed || typeof parsed.baseUrl !== 'string' || typeof parsed.token !== 'string' || !parsed.token) {
-        cached = null
         return null
       }
       cached = { baseUrl: parsed.baseUrl, token: parsed.token }
       return cached
     } catch {
-      cached = null
       return null
     }
   }

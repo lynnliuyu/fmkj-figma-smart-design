@@ -66,7 +66,7 @@ test('encodeName / buildQuery：生成合法的 DNS 查询', () => {
   assert.equal(query.readUInt16BE(0), 42)
   assert.equal(query.readUInt16BE(4), 1) // QDCOUNT
   assert.equal(query.readUInt16BE(query.length - 4), 12) // PTR
-  assert.equal(query.readUInt16BE(query.length - 2), 1) // IN
+  assert.equal(query.readUInt16BE(query.length - 2), 0x8001) // IN + QU (RFC 6762 单播响应位)
 })
 
 test('parseDnsMessage：解出压缩实例名、SRV、TXT、A', () => {
