@@ -7,12 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const setThemeMock = vi.fn()
+const routerPushMock = vi.fn()
 let currentResolvedTheme: 'light' | 'dark' = 'light'
 let currentPathname = '/projects'
 
 vi.mock('next/navigation', () => ({
   usePathname: () => currentPathname,
-  useRouter: () => ({ push: vi.fn(), back: vi.fn(), forward: vi.fn() }),
+  useRouter: () => ({ push: routerPushMock, back: vi.fn(), forward: vi.fn() }),
 }))
 
 vi.mock('next-themes', () => ({
@@ -35,6 +36,7 @@ vi.mock('next/dynamic', () => ({
     ),
 }))
 
+import { registerLeaveGuard } from '@/lib/leave-guard'
 import { AppearanceMenuItems } from './appearance-menu'
 import { WorkspaceShell } from './workspace-shell'
 import { useWorkspaceChrome } from './workspace-chrome'
@@ -100,9 +102,11 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
 
   beforeEach(() => {
     setThemeMock.mockReset()
+    routerPushMock.mockReset()
     currentResolvedTheme = 'light'
     currentPathname = '/projects'
     localStorage.clear()
+    delete (window as unknown as { fanmengDesktop?: unknown }).fanmengDesktop
     if (!globalThis.ResizeObserver) {
       globalThis.ResizeObserver = class ResizeObserver {
         observe() {}
@@ -122,9 +126,10 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     await act(async () => root.unmount())
     container.remove()
     delete document.documentElement.dataset.splitDragging
+    delete (window as unknown as { fanmengDesktop?: unknown }).fanmengDesktop
   })
 
-  async function renderShell() {
+  async function renderShell(options?: { showOperatorReports?: boolean }) {
     await act(async () => {
       root.render(
         <WorkspaceShell
@@ -142,7 +147,7 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
             },
           ]}
           aiSession={{ plugins: [], projects: [], credits: 100, configured: true, userId: 'u1' }}
-          showOperatorReports={false}
+          showOperatorReports={options?.showOperatorReports ?? false}
         >
           <MutexProbe />
         </WorkspaceShell>,
@@ -485,5 +490,120 @@ describe('WorkspaceShell (OpenUI 桌面工作台外壳)', () => {
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth })
     }
+  })
+
+  it('侧边栏底部仅保留唯一头像入口，网页端头像菜单不含检查更新与废弃桌面项，公司与报价设置走离开守卫与当前标记（#563）', async () => {
+    currentPathname = '/settings'
+    await renderShell({ showOperatorReports: false })
+
+    const footer = container.querySelector('[data-slot="sidebar-footer"]')!
+    expect(footer).not.toBeNull()
+    const footerButtons = footer.querySelectorAll('button')
+    expect(footerButtons).toHaveLength(1)
+    expect(footerButtons[0]?.getAttribute('data-slot')).toBe('sidebar-account-trigger')
+    expect(footerButtons[0]?.getAttribute('aria-label')).toBe('账户：测试工程师')
+    expect(container.querySelector('[data-testid="desktop-client-menu"]')).toBeNull()
+    expect(
+      container.querySelector('[data-slot="openui-sidebar"] button[aria-label="设置"]'),
+    ).toBeNull()
+
+    // 头像菜单在纯网页端不包含「检查更新」与已删除的桌面工具项，普通成员不含「客户使用报告」
+    const sidebarText = container.querySelector('[data-slot="openui-sidebar"]')?.textContent ?? ''
+    expect(sidebarText).toContain('测试工程师')
+    expect(sidebarText).toContain('test@fmkj.local')
+    expect(sidebarText).toContain('积分与账单')
+    expect(sidebarText).toContain('公司与报价设置')
+    expect(sidebarText).toContain('当前')
+    expect(sidebarText).toContain('退出登录')
+    expect(sidebarText).not.toContain('客户使用报告')
+    expect(sidebarText).not.toContain('检查更新')
+    for (const removed of [
+      '服务器设置',
+      '新建窗口',
+      '清除缓存',
+      '复制客户端深链',
+      '复制分享链接',
+      '关于 Eevee',
+    ]) {
+      expect(sidebarText).not.toContain(removed)
+    }
+
+    // 离开守卫拦截时不跳转；守卫放行后经 router.push 跳转 /settings
+    let allowLeave = false
+    const unregister = registerLeaveGuard(() => allowLeave)
+    try {
+      const settingsItem = Array.from(
+        footer.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ).find((el) => el.textContent?.includes('公司与报价设置'))!
+      expect(settingsItem).toBeTruthy()
+      await act(async () => {
+        settingsItem.click()
+        await Promise.resolve()
+      })
+      expect(routerPushMock).not.toHaveBeenCalled()
+
+      allowLeave = true
+      await act(async () => {
+        settingsItem.click()
+        await Promise.resolve()
+      })
+      expect(routerPushMock).toHaveBeenCalledWith('/settings')
+    } finally {
+      unregister()
+    }
+
+    // 折叠侧栏态底部仍仅剩 1 个头像按钮（隐藏用户名）
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[data-slot="sidebar-collapse-toggle"]',
+    )!
+    await act(async () => toggle.click())
+    const collapsedButtons = container.querySelectorAll('[data-slot="sidebar-footer"] button')
+    expect(collapsedButtons).toHaveLength(1)
+    expect(collapsedButtons[0]?.textContent).not.toContain('测试工程师')
+  })
+
+  it('桌面端存在 fanmengDesktop 桥时仍仅保留唯一头像入口，菜单显示管理员报告与带版本号的检查更新（#563）', async () => {
+    const checkForUpdates = vi.fn().mockResolvedValue({ ok: true })
+    ;(window as unknown as { fanmengDesktop?: unknown }).fanmengDesktop = {
+      isDesktop: true,
+      version: '1.5.3',
+      platform: 'darwin',
+      checkForUpdates,
+      openSettings: vi.fn().mockResolvedValue({ ok: true }),
+      openExternal: vi.fn().mockResolvedValue({ ok: true }),
+      retry: vi.fn().mockResolvedValue({ ok: true }),
+      setTheme: vi.fn().mockResolvedValue({ ok: true }),
+      newWindow: vi.fn().mockResolvedValue({ ok: true }),
+      clearCache: vi.fn().mockResolvedValue({ ok: true }),
+      showAbout: vi.fn().mockResolvedValue({ ok: true }),
+      openInBrowser: vi.fn().mockResolvedValue({ ok: true }),
+      copyLink: vi.fn().mockResolvedValue({ ok: true }),
+    }
+
+    await renderShell({ showOperatorReports: true })
+
+    const footer = container.querySelector('[data-slot="sidebar-footer"]')!
+    expect(footer.querySelectorAll('button')).toHaveLength(1)
+    expect(container.querySelector('[data-testid="desktop-client-menu"]')).toBeNull()
+    expect(
+      container.querySelector('[data-slot="openui-sidebar"] button[aria-label="设置"]'),
+    ).toBeNull()
+
+    const items = Array.from(footer.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    const labels = items.map((el) => el.textContent?.replace(/\s+/g, ' ').trim())
+    expect(labels).toEqual([
+      '积分与账单100',
+      '公司与报价设置',
+      '客户使用报告',
+      '检查更新v1.5.3',
+      '退出登录',
+    ])
+
+    const updateItem = items.find((el) => el.textContent?.includes('检查更新'))!
+    await act(async () => {
+      updateItem.click()
+      await Promise.resolve()
+    })
+    expect(checkForUpdates).toHaveBeenCalledTimes(1)
   })
 })

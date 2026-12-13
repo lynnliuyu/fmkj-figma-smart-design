@@ -13,6 +13,7 @@ import {
   PackageSearch,
   PanelLeft,
   Plus,
+  RefreshCw,
   Settings,
   Wrench,
 } from 'lucide-react'
@@ -26,7 +27,7 @@ import {
 import type { AiProjectContext } from '@/components/ai/ai-elements'
 import { BetaBadge } from '@/components/beta-badge'
 import { BrandMark } from '@/components/brand/brand-mark'
-import { DesktopClientMenu } from '@/components/desktop-client-menu'
+import { useDesktopBridge } from '@/components/desktop-chrome'
 import { WorkspaceNavLink } from '@/components/guarded-link'
 import { MembershipDialog } from '@/components/workspace-dialogs'
 import { useWorkspaceChrome } from '@/components/workspace-chrome'
@@ -91,7 +92,7 @@ const toolNav: readonly SidebarNavEntry[] = [
   { icon: Wrench, label: '实用小工具', url: '/capabilities/tools' },
 ]
 
-/** 低频入口不占侧栏：收在左下角齿轮的「设置」菜单里 */
+/** 低频入口不占侧栏：统一收进左下角「头像」菜单里 */
 const settingsNav: readonly SidebarNavEntry[] = [
   { icon: Settings, label: '公司与报价设置', url: '/settings' },
   { icon: Activity, label: '客户使用报告', url: '/settings/reports' },
@@ -208,6 +209,7 @@ export function AppSidebar({
 }) {
   const pathname = usePathname()
   const navigate = useGuardedNavigate(onNavigate)
+  const desktopBridge = useDesktopBridge()
 
   const enabledCapabilities = useMemo(
     () =>
@@ -246,7 +248,6 @@ export function AppSidebar({
   const visibleSettingsNav = settingsNav.filter(
     (item) => showOperatorReports || item.url !== '/settings/reports',
   )
-  const inSettings = visibleSettingsNav.some((item) => isActive(item.url))
   const recentProjects = useMemo(() => projects.slice(0, 5), [projects])
 
   async function handleLogout() {
@@ -416,95 +417,90 @@ export function AppSidebar({
         ) : null}
       </nav>
 
-      {/* 底部：账户 / 桌面客户端菜单 / 设置（主题切换统一归口至顶栏右侧 AppearanceMenu） */}
-      <div className="mt-auto flex shrink-0 flex-col gap-1.5 border-t border-border pt-2.5">
-        <div className={cn('flex items-center gap-1', collapsed && 'flex-col')}>
-          <DropdownMenu
-            placement="above"
-            alignment="start"
-            menuWidth={256}
-            renderTrigger={(props) => (
-              <button
-                {...props}
-                type="button"
-                aria-label={`账户：${user.name}`}
-                className={cn(
-                  'flex min-w-0 flex-1 items-center gap-2 rounded-[10px] px-1.5 py-1.5 text-left transition-colors',
-                  'hover:bg-[var(--openui-highlight)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
-                  collapsed && 'w-9 flex-none justify-center px-1',
-                )}
-              >
-                <Avatar name={user.name} size={24} className="text-xs font-semibold" />
-                {collapsed ? null : (
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
-                    {user.name}
-                  </span>
-                )}
-              </button>
-            )}
-          >
-            <div className="flex items-center gap-2.5 p-2">
-              <Avatar name={user.name} size={36} className="text-sm font-semibold" />
-              <span className="grid min-w-0 flex-1 gap-0.5 leading-tight">
-                <span className="truncate text-sm font-semibold">{user.name}</span>
-                <span className="truncate text-xs text-muted-foreground">{user.email}</span>
-              </span>
-            </div>
-            <DropdownMenuDivider />
-            <DropdownMenuItem
-              label="积分与账单"
-              icon={Crown}
-              endContent={
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {ai.credits.toLocaleString('zh-CN')}
+      {/* 底部：唯一「头像」入口（账户 / 积分 / 设置 / 桌面检查更新统一收口；主题切换归口至顶栏右侧 AppearanceMenu） */}
+      <div
+        data-slot="sidebar-footer"
+        className="mt-auto flex shrink-0 flex-col border-t border-border pt-2.5"
+      >
+        <DropdownMenu
+          placement="above"
+          alignment="start"
+          menuWidth={256}
+          renderTrigger={(props) => (
+            <button
+              {...props}
+              type="button"
+              data-slot="sidebar-account-trigger"
+              aria-label={`账户：${user.name}`}
+              title={collapsed ? user.name : undefined}
+              className={cn(
+                'flex min-w-0 items-center gap-2 rounded-[10px] text-left transition-colors',
+                'hover:bg-[var(--openui-highlight)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
+                collapsed ? 'mx-auto size-9 justify-center p-0' : 'w-full px-1.5 py-1.5',
+              )}
+            >
+              <Avatar name={user.name} size={24} className="text-xs font-semibold" />
+              {collapsed ? null : (
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+                  {user.name}
                 </span>
-              }
-              onClick={() => setMembershipOpen(true)}
-            />
-            <DropdownMenuDivider />
+              )}
+            </button>
+          )}
+        >
+          <div className="flex items-center gap-2.5 p-2">
+            <Avatar name={user.name} size={36} className="text-sm font-semibold" />
+            <span className="grid min-w-0 flex-1 gap-0.5 leading-tight">
+              <span className="truncate text-sm font-semibold">{user.name}</span>
+              <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+            </span>
+          </div>
+          <DropdownMenuDivider />
+          <DropdownMenuItem
+            label="积分与账单"
+            icon={Crown}
+            endContent={
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {ai.credits.toLocaleString('zh-CN')}
+              </span>
+            }
+            onClick={() => setMembershipOpen(true)}
+          />
+          {visibleSettingsNav.map(({ icon: Icon, label, url }) => (
             <DropdownMenuItem
-              label={isLoggingOut ? '退出中' : '退出登录'}
-              icon={LogOut}
-              isDisabled={isLoggingOut}
-              onClick={() => void handleLogout()}
+              key={url}
+              label={label}
+              icon={Icon}
+              onClick={() => navigate(url)}
+              endContent={
+                isActive(url) ? <span className="text-xs text-muted-foreground">当前</span> : null
+              }
             />
-          </DropdownMenu>
-
-          <DesktopClientMenu />
-
-          <DropdownMenu
-            placement="above"
-            alignment="end"
-            menuWidth={208}
-            renderTrigger={(props) => (
-              <button
-                {...props}
-                type="button"
-                aria-label="设置"
-                data-active={inSettings || undefined}
-                className={cn(
-                  'flex size-8 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors',
-                  'hover:bg-[var(--openui-highlight)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
-                  'data-active:bg-[var(--openui-surface)] data-active:text-foreground data-active:shadow-2xs',
-                )}
-              >
-                <Settings className="size-4" />
-              </button>
-            )}
-          >
-            {visibleSettingsNav.map(({ icon: Icon, label, url }) => (
-              <DropdownMenuItem
-                key={url}
-                label={label}
-                icon={Icon}
-                onClick={() => navigate(url)}
-                endContent={
-                  isActive(url) ? <span className="text-xs text-muted-foreground">当前</span> : null
-                }
-              />
-            ))}
-          </DropdownMenu>
-        </div>
+          ))}
+          {desktopBridge ? (
+            <DropdownMenuItem
+              label="检查更新"
+              icon={RefreshCw}
+              endContent={
+                desktopBridge.version ? (
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    v{desktopBridge.version}
+                  </span>
+                ) : null
+              }
+              onClick={() => {
+                void desktopBridge.checkForUpdates().catch(() => {})
+              }}
+            />
+          ) : null}
+          <DropdownMenuDivider />
+          <DropdownMenuItem
+            label={isLoggingOut ? '退出中' : '退出登录'}
+            icon={LogOut}
+            isDisabled={isLoggingOut}
+            onClick={() => void handleLogout()}
+          />
+        </DropdownMenu>
       </div>
 
       <MembershipDialog
