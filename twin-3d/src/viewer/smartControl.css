@@ -80,6 +80,7 @@
 }
 
 .sh-readonly-chip,
+.sh-sandbox-chip,
 .sh-sync-chip {
   margin-left: 5px;
   padding: 1.5px 6px;
@@ -93,6 +94,12 @@
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.2);
   color: rgba(255, 255, 255, 0.85);
+}
+
+.sh-sandbox-chip {
+  background: rgba(52, 211, 153, 0.16);
+  border: 1px solid rgba(110, 231, 183, 0.36);
+  color: #a7f3d0;
 }
 
 .sh-sync-chip {
@@ -1564,4 +1571,28 @@
   color: #fecaca;
   font-size: 10.5px;
   line-height: 1.4;
+}
+
+/* Mobile <= 768px: 默认收起为超轻量化左上胶囊，保障 3D 画布可见面积 >= 80% */
+@media (max-width: 768px) {
+  .sh-control-deck {
+    left: 10px;
+    top: 52px;
+    width: min(300px, calc(100vw - 20px));
+    max-height: calc(100vh - 114px);
+    padding: 12px;
+    border-radius: 20px;
+  }
+
+  .sh-control-deck.is-collapsed {
+    width: auto;
+    min-width: 0;
+    max-width: calc(100vw - 20px);
+    padding: 5px 7px 5px 11px;
+    border-radius: 999px;
+  }
+
+  .sh-control-deck.is-collapsed .sh-deck-summary {
+    display: none;
+  }
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ExternalLink, GripHorizontal, Power, RotateCcw, X } from 'lucide-react';
+import { Crosshair, ExternalLink, GripHorizontal, Power, RotateCcw, X } from 'lucide-react';
 import type { EeveeCompiledPointMeta } from '../eevee';
 import { DeviceShowcaseStageController } from './deviceShowcaseController';
 import type { DeviceShowcaseSnapshot } from './deviceShowcaseState';
@@ -34,6 +34,7 @@ export interface DeviceShowcaseModalProps {
   snapshot: DeviceShowcaseSnapshot;
   eeveePoint?: EeveeCompiledPointMeta | null;
   onOpenQuoteItem?: (meta: EeveeCompiledPointMeta) => void;
+  onJumpTo2dPoint?: (meta: EeveeCompiledPointMeta) => void;
   onToggleDevice: () => void;
   onClose: () => void;
 }
@@ -42,6 +43,7 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
   snapshot,
   eeveePoint = null,
   onOpenQuoteItem,
+  onJumpTo2dPoint,
   onToggleDevice,
   onClose,
 }) => {
@@ -49,6 +51,7 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<DeviceShowcaseStageController | null>(null);
   const [dragPos, setDragPos] = useState<ShowcaseDragPosition | null>(null);
+  const [thumbFailedUrl, setThumbFailedUrl] = useState<string | null>(null);
   const dragSessionRef = useRef<{
     pointerId: number;
     offsetX: number;
@@ -238,57 +241,111 @@ export const DeviceShowcaseModal: React.FC<DeviceShowcaseModalProps> = ({
       </div>
 
       <footer className="dsm-footer">
-        {eeveePoint &&
-          (eeveePoint.stripLengthMm ||
-            eeveePoint.unitPrice !== undefined ||
-            eeveePoint.productModel ||
-            (eeveePoint.quoteId && onOpenQuoteItem)) && (
-            <div className="dsm-eevee-meta" data-slot="showcase-eevee-meta">
-              <div className="dsm-eevee-meta-items">
-                {typeof eeveePoint.stripLengthMm === 'number' && eeveePoint.stripLengthMm > 0 && (
-                  <span className="dsm-eevee-pill">
-                    <span>总长</span>
-                    <strong>
-                      {(eeveePoint.stripLengthMm / 1000).toFixed(2)} m
-                      {eeveePoint.itemIds && eeveePoint.itemIds.length > 1
-                        ? ` · ${eeveePoint.itemIds.length}段`
-                        : ''}
-                    </strong>
-                  </span>
+        {eeveePoint && (
+          <div className="dsm-eevee-meta" data-slot="showcase-eevee-meta">
+            <div className="dsm-eevee-product-row">
+              {eeveePoint.productImageUrl && thumbFailedUrl !== eeveePoint.productImageUrl && (
+                <img
+                  className="dsm-eevee-thumb"
+                  data-role="showcase-product-thumb"
+                  src={eeveePoint.productImageUrl}
+                  alt={eeveePoint.productName ?? eeveePoint.deviceLabel}
+                  loading="lazy"
+                  onError={() => setThumbFailedUrl(eeveePoint.productImageUrl ?? null)}
+                />
+              )}
+              <div className="dsm-eevee-product-info">
+                {(eeveePoint.brandName || eeveePoint.productModel || eeveePoint.pointCode) && (
+                  <div className="dsm-eevee-spec-row">
+                    {eeveePoint.brandName && (
+                      <span className="dsm-eevee-brand" data-role="showcase-brand">
+                        {eeveePoint.brandName}
+                      </span>
+                    )}
+                    {eeveePoint.productModel && (
+                      <span
+                        className="dsm-eevee-model"
+                        data-role="showcase-model"
+                        title={eeveePoint.productModel}
+                      >
+                        {eeveePoint.productModel}
+                      </span>
+                    )}
+                    {!eeveePoint.productModel && eeveePoint.pointCode && (
+                      <span className="dsm-eevee-model" data-role="showcase-model">
+                        {eeveePoint.pointCode}
+                      </span>
+                    )}
+                  </div>
                 )}
-                {typeof eeveePoint.unitPrice === 'number' && (
-                  <span className="dsm-eevee-pill">
-                    <span>报价</span>
-                    <strong>
-                      ¥{eeveePoint.unitPrice.toLocaleString('zh-CN')}
-                      {typeof eeveePoint.quoteQty === 'number' && eeveePoint.quoteQty > 0
-                        ? ` × ${eeveePoint.quoteQty}`
-                        : ''}
-                    </strong>
-                  </span>
-                )}
-                {!eeveePoint.stripLengthMm &&
-                  eeveePoint.unitPrice === undefined &&
-                  eeveePoint.productModel && (
-                    <span className="dsm-eevee-pill">
-                      <span>型号</span>
-                      <strong>{eeveePoint.productModel}</strong>
+                <div className="dsm-eevee-meta-items">
+                  {typeof eeveePoint.unitPrice === 'number' && Number.isFinite(eeveePoint.unitPrice) ? (
+                    <span
+                      className="dsm-eevee-pill"
+                      data-role="showcase-price"
+                      data-quote-state="priced"
+                    >
+                      <span>单价</span>
+                      <strong>¥{eeveePoint.unitPrice.toLocaleString('zh-CN')}</strong>
+                    </span>
+                  ) : (
+                    <span
+                      className="dsm-eevee-pill is-pending"
+                      data-role="showcase-price"
+                      data-quote-state="pending"
+                    >
+                      <span>报价</span>
+                      <strong>待报价</strong>
                     </span>
                   )}
+                  {typeof eeveePoint.quoteQty === 'number' && eeveePoint.quoteQty > 0 && (
+                    <span className="dsm-eevee-pill" data-role="showcase-qty">
+                      <span>方案</span>
+                      <strong>{eeveePoint.quoteQty} 件</strong>
+                    </span>
+                  )}
+                  {typeof eeveePoint.stripLengthMm === 'number' && eeveePoint.stripLengthMm > 0 && (
+                    <span className="dsm-eevee-pill">
+                      <span>总长</span>
+                      <strong>
+                        {(eeveePoint.stripLengthMm / 1000).toFixed(2)} m
+                        {eeveePoint.itemIds && eeveePoint.itemIds.length > 1
+                          ? ` · ${eeveePoint.itemIds.length}段`
+                          : ''}
+                      </strong>
+                    </span>
+                  )}
+                </div>
               </div>
-              {eeveePoint.quoteId && onOpenQuoteItem && (
-                <button
-                  type="button"
-                  className="dsm-eevee-quote-btn"
-                  data-action="showcase-open-quote"
-                  onClick={() => onOpenQuoteItem(eeveePoint)}
-                >
-                  <span>报价</span>
-                  <ExternalLink size={10} />
-                </button>
-              )}
             </div>
-          )}
+            {(onOpenQuoteItem || onJumpTo2dPoint) && (
+              <div className="dsm-eevee-links">
+                {onOpenQuoteItem && (
+                  <button
+                    type="button"
+                    className="dsm-eevee-quote-btn"
+                    data-action="showcase-open-quote"
+                    onClick={() => onOpenQuoteItem(eeveePoint)}
+                  >
+                    <ExternalLink size={10} />
+                    <span>在报价单中定位</span>
+                  </button>
+                )}
+                {onJumpTo2dPoint && (
+                  <button
+                    type="button"
+                    className="dsm-eevee-quote-btn is-secondary"
+                    data-action="showcase-jump-2d-point"
+                    onClick={() => onJumpTo2dPoint(eeveePoint)}
+                  >
+                    <Crosshair size={10} />
+                    <span>跳转 2D 点位</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         <div className="dsm-actions">
           <button
             type="button"

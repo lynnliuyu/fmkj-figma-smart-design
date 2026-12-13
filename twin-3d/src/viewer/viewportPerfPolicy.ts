@@ -16,6 +16,8 @@ export interface QualityEnvHint {
   innerWidth?: number;
   hardwareConcurrency?: number;
   coarsePointer?: boolean;
+  /** 嵌入模式：桌面 design/share 对齐首页高定画质（2048 阴影、maxDpr 2.0、idleFps 0 静止零功耗） */
+  embedMode?: 'standalone' | 'design' | 'share' | 'live' | 'hero';
 }
 
 export const HERO_SHADOW_THROTTLE_MS = 50; // <= 20 Hz 连续演进/日照阴影烘焙节流间隔
@@ -66,6 +68,30 @@ export function resolveRenderQuality(
       interactiveDpr: 1.5,
       shadowMapSize: 1024,
       shadowRadius: 2.6,
+      idleFps: 0,
+      overlaySkipFrames: 1,
+    };
+  }
+
+  // Issue #527: 客户端设计工作台（design）与业主分享沙盒（share）对齐高定画质 + 静止零功耗 + 单一恒定基线 DPR
+  if (profile === 'auto' && (envHint?.embedMode === 'design' || envHint?.embedMode === 'share')) {
+    if (effective === 'lite') {
+      return {
+        tier: 'balanced',
+        maxDpr: 1.5,
+        interactiveDpr: 1.5,
+        shadowMapSize: 1024,
+        shadowRadius: 2.2,
+        idleFps: 0,
+        overlaySkipFrames: 1,
+      };
+    }
+    return {
+      tier: 'high',
+      maxDpr: 2.0,
+      interactiveDpr: 2.0,
+      shadowMapSize: 2048,
+      shadowRadius: 2.0,
       idleFps: 0,
       overlaySkipFrames: 1,
     };

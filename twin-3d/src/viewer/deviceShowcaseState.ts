@@ -1,5 +1,6 @@
 import { getPoweredFxSpec } from '../assets/poweredEffects';
 import type { CompiledFloorPlan, DimensionsMm } from '../core/types';
+import type { EeveeCompiledPointMeta } from '../eevee';
 import { findLightStripStateForItem, getCanonicalLightStripItemId } from '../eevee/polylineStripCompiler';
 import type { EeveeDeviceCommand } from '../smart/eeveeBridge';
 import type { SelectedSmartDevice } from '../smart/smartEffects3D';
@@ -60,12 +61,15 @@ const hexNumberToCss = (hex: number): string => `#${hex.toString(16).padStart(6,
 const findRoomName = (compiled: CompiledFloorPlan, roomId?: string): string =>
   (roomId ? compiled.spec.rooms.find((r) => r.id === roomId)?.name : undefined) ?? '全屋空间';
 
-function normalizeApplianceLabel(assetId: string, rawLabel: string | undefined, fallbackNameZh: string): string {
-  if (rawLabel?.trim()) {
-    const trimmed = rawLabel.trim();
-    return assetId === 'air_purifier' && trimmed.includes('空气净化器') && !trimmed.includes('巴慕达') ? '巴慕达空气净化器' : trimmed;
-  }
-  return assetId === 'air_purifier' ? '巴慕达空气净化器' : fallbackNameZh;
+function normalizeApplianceLabel(
+  _assetId: string,
+  rawLabel: string | undefined,
+  fallbackNameZh: string,
+  realProductName?: string | null,
+): string {
+  if (realProductName?.trim()) return realProductName.trim();
+  if (rawLabel?.trim()) return rawLabel.trim();
+  return fallbackNameZh;
 }
 
 const makeTogglePlan = (
@@ -112,9 +116,10 @@ export function resolveDeviceShowcaseSnapshot(
   source: DeviceShowcaseSource,
   compiled: CompiledFloorPlan,
   smartState: SmartHomeState,
-  options?: { readOnly?: boolean },
+  options?: { readOnly?: boolean; eeveePoint?: EeveeCompiledPointMeta | null },
 ): DeviceShowcaseSnapshot | null {
   const canToggleBase = !options?.readOnly;
+  const realProductName = options?.eeveePoint?.productName?.trim() || null;
   const snap = (
     fields: Omit<DeviceShowcaseSnapshot, 'canToggle' | 'fxMode' | 'fxKind'> &
       Partial<Pick<DeviceShowcaseSnapshot, 'fxMode' | 'fxKind'>>,
@@ -122,6 +127,7 @@ export function resolveDeviceShowcaseSnapshot(
     fxMode: 'auto',
     fxKind: 'powered_rig',
     ...fields,
+    titleZh: realProductName ?? fields.titleZh,
     canToggle: canToggleBase && fields.togglePlan !== null,
   });
 
@@ -254,7 +260,7 @@ export function resolveDeviceShowcaseSnapshot(
     const appMeta = APPLIANCE_UI_META[aid];
     if (matchedApp || appMeta || NETWORK_ASSET_IDS.has(aid)) {
       const active = matchedApp ? matchedApp.on : Boolean(fxSpec?.defaultActive);
-      const titleZh = normalizeApplianceLabel(aid, matchedApp?.name ?? item.spec.label, item.asset.nameZh);
+      const titleZh = normalizeApplianceLabel(aid, matchedApp?.name ?? item.spec.label, item.asset.nameZh, realProductName);
       const isNetwork = NETWORK_ASSET_IDS.has(aid);
       const nextOn = !active;
       const nextMode = aid === 'fridge_double' || isNetwork ? (nextOn ? 'boost' : 'quiet') : undefined;

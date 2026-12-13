@@ -184,6 +184,8 @@ export interface FloorPlanViewportProps {
     capturer: ((maxWidth?: number) => SnapshotCaptureResult | null) | null
   ) => void;
   embedHero?: boolean;
+  /** 当前嵌入模式（用于 design/share 对齐首页高定画质与 idleFps=0 静止零功耗） */
+  embedMode?: 'standalone' | 'design' | 'share' | 'live' | 'hero';
   heroProgress?: number | null;
   heroProgressRef?: React.MutableRefObject<number | null>;
   onRegisterHeroWake?: (wakeFn: (() => void) | null) => void;
@@ -206,7 +208,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   selectedSmartDevice = null, itemColorOverrides, focusPointMm, onSelectItem,
   onSelectSmartDevice, onSelectRoom, viewDimension = '3d', onViewDimensionChange,
   morphTrigger = 0, morphDurationSec, autoPlayMorph = true, onRegisterExportPng,
-  onRegisterCaptureSnapshot, embedHero = false, heroProgress = null, heroProgressRef,
+  onRegisterCaptureSnapshot, embedHero = false, embedMode = 'standalone', heroProgress = null, heroProgressRef,
   onRegisterHeroWake, onRegisterDirectorCamera, onHeroWheel,
   standby = false, warmupBeforeMorph = false, onIntroCurtainChange,
   onGarageDoorPhysicalOpenChange, onVehicleDoorwayStatusesChange,
@@ -316,7 +318,9 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   const heroFreeExploreRef = useRef(false);
   const heroExternalProgressRef = useRef(heroProgressRef);
   heroExternalProgressRef.current = heroProgressRef;
-  const qualityCfgRef = useRef<ResolvedQualityConfig>(resolveRenderQuality(qualityProfile, embedHero));
+  const qualityCfgRef = useRef<ResolvedQualityConfig>(
+    resolveRenderQuality(qualityProfile, embedHero, { embedMode })
+  );
   const envRTRef = useRef<THREE.WebGLRenderTarget | null>(null);
   const isSoftwareRendererRef = useRef(false);
   const activeDprRef = useRef(1);
@@ -1365,7 +1369,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
   }, [viewportActive]);
 
   useEffect(() => {
-    const nextQ = resolveRenderQuality(qualityProfile, embedHero);
+    const nextQ = resolveRenderQuality(qualityProfile, embedHero, { embedMode });
     qualityCfgRef.current = nextQ;
     const renderer = rendererRef.current, keyLight = keyLightRef.current;
     if (renderer) {
@@ -1385,7 +1389,7 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
       }
     }
     markNeedsRender(900);
-  }, [qualityProfile, embedHero, markNeedsRender, markShadowsDirty]);
+  }, [qualityProfile, embedHero, embedMode, markNeedsRender, markShadowsDirty]);
 
   useEffect(() => {
     const controls = controlsRef.current;
@@ -1502,7 +1506,10 @@ export const FloorPlanViewport: React.FC<FloorPlanViewportProps> = ({
     });
     const maxAnisotropy = Math.min(16, rendererRef.current?.capabilities.getMaxAnisotropy() ?? 16);
     const blueprintMorph = createBlueprintMorphController(compiled, {
-      paperStyle: isHero ? 'apple' : 'warm', maxAnisotropy, onPhotoLoaded: () => markNeedsRender(120),
+      paperStyle: isHero ? 'apple' : 'warm',
+      maxAnisotropy,
+      planLeftOffsetRatio: 0,
+      onPhotoLoaded: () => markNeedsRender(120),
     });
     scene.add(blueprintMorph.root);
     blueprintMorphRef.current = blueprintMorph;

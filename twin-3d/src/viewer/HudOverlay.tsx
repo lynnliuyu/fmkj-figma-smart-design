@@ -29,7 +29,7 @@ import type { RenderQualityProfile } from './FloorPlanViewport';
 
 const ShareLinkModal = lazy(() => import('./ShareLinkModal').then((m) => ({ default: m.ShareLinkModal })));
 
-export type ShareViewMode = 'none' | 'control' | 'view';
+export type ShareViewMode = 'none' | 'sandbox' | 'control' | 'view';
 
 export interface DirectDeviceControls {
   onToggleLight: (lightId: string) => void;
@@ -326,7 +326,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
         {meta.roomName && <div className="ctrl-status-row"><span>所属区域</span><strong>{meta.roomName}</strong></div>}
         {typeof meta.stripLengthMm === 'number' && meta.stripLengthMm > 0 && <div className="ctrl-status-row"><span>灯带总长</span><strong>{(meta.stripLengthMm / 1000).toFixed(2)} m</strong></div>}
-        {typeof meta.unitPrice === 'number' && <div className="ctrl-status-row"><span>报价单价</span><strong className="accent-text">¥{meta.unitPrice.toLocaleString('zh-CN')}</strong></div>}
+        {typeof meta.unitPrice === 'number' ? (
+          <div className="ctrl-status-row"><span>报价单价</span><strong className="accent-text">¥{meta.unitPrice.toLocaleString('zh-CN')}</strong></div>
+        ) : (
+          <div className="ctrl-status-row"><span>报价单价</span><strong>待报价</strong></div>
+        )}
         {typeof meta.quoteQty === 'number' && meta.quoteQty > 0 && <div className="ctrl-status-row"><span>报价数量</span><strong>共 {meta.quoteQty} 件</strong></div>}
         {!isShareView && isDesignEmbed && meta.quoteId && onOpenQuoteItem && (
           <button type="button" className="ctrl-primary-btn" data-slot="twin3d-open-quote-item" onClick={() => onOpenQuoteItem(meta)}>定位报价单对应项</button>
@@ -345,6 +349,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <strong>EEVEE</strong>
               <span className="eevee-sub">{isShareView ? (shareTitle || compiled.spec.meta.name) : '3D 智控空间'}</span>
               {shareMode === 'view' && <span className="share-readonly-badge" title="当前分享链接为只读查看权限"><Lock size={11} /> 只读</span>}
+              {shareMode === 'sandbox' && <span className="share-sandbox-badge" data-slot="twin3d-sandbox-badge" title="纯前端 3D 沙盒试玩：可自由操控全屋灯光/窗帘/场景，零写入实机与方案"><Sparkles size={11} /> 沙盒体验</span>}
               {pendingCount > 0 && <span className="sync-pending-badge" title="已触发动效，等待 Home Assistant 确认回执">同步中…</span>}
             </div>
 

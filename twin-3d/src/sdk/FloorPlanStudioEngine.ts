@@ -71,6 +71,8 @@ export interface StudioEngineSnapshot {
   viewportActive: boolean;
   connectionName: string;
   syncMode: EngineSyncMode;
+  /** 纯前端 WebGL 沙盒模式（允许自由控制 3D 设备与场景，严格零回写 `twin:device_intent`） */
+  sandboxMode: boolean;
   pendingEntityIds: string[];
   pendingCount: number;
   lastCommandNotice: CommandNotice | null;
@@ -119,8 +121,11 @@ export interface StudioEngineOptions {
   initialWeather?: WeatherType;
   initialSolarHour?: number;
   initialTranslucent?: boolean;
+  initialWifiCoverageVisible?: boolean;
   initialShowAnnotations?: boolean;
   syncMode?: EngineSyncMode;
+  /** 纯前端 3D 沙盒零回写模式（Issue #527 · D3） */
+  sandboxMode?: boolean;
   /** optimistic_confirmed 模式下等待回执的超时毫秒数（默认 5000ms） */
   ackTimeoutMs?: number;
   bindings?: Record<string, string>;
@@ -241,6 +246,7 @@ export class FloorPlanStudioEngine {
   private cinemaCameraRequestSeq = 0;
   private viewportActive = true;
   private syncMode: EngineSyncMode;
+  private sandboxMode = false;
   private ackTimeoutMs: number;
   private readonly bindings: EntityBindingRegistry;
   private transport: EeveeTransportAdapter | null = null;
@@ -279,10 +285,14 @@ export class FloorPlanStudioEngine {
     this.weather = options.initialWeather ?? 'clear';
     this.solarHour = options.initialSolarHour ?? defaultSolarHourForTheme(this.theme);
     this.translucentMode = options.initialTranslucent ?? true;
+    if (options.initialWifiCoverageVisible !== undefined) {
+      this.wifiCoverageVisible = options.initialWifiCoverageVisible;
+    }
     if (options.initialShowAnnotations !== undefined) {
       this.showAnnotations = options.initialShowAnnotations;
     }
     this.syncMode = options.syncMode ?? 'optimistic';
+    this.sandboxMode = Boolean(options.sandboxMode);
     this.ackTimeoutMs = Math.max(200, options.ackTimeoutMs ?? DEFAULT_ACK_TIMEOUT_MS);
     this.bindings = new EntityBindingRegistry(options.bindings);
 
@@ -324,6 +334,7 @@ export class FloorPlanStudioEngine {
       viewportActive: this.viewportActive,
       connectionName: this.transport?.name ?? 'local-standalone',
       syncMode: this.syncMode,
+      sandboxMode: this.sandboxMode,
       pendingEntityIds,
       pendingCount: this.pendingIntents.size,
       lastCommandNotice: this.lastCommandNotice,
@@ -444,7 +455,36 @@ export class FloorPlanStudioEngine {
   }
 
   private emitOutbound(msg: EeveeOutboundMessage): void {
+    // Issue #527 · D3 沙盒零回写防线：严禁向父窗口或网关透出任何实机写指令
+    if (this.sandboxMode && msg.kind === 'twin:device_intent') {
+      return;
+    }
     this.transport?.send(msg);
+  }
+
+  /** 动态切换同步模式（如宿主下发 embedMode 切换时同步生效，切入 optimistic 立即清理未决超时计时器） */
+  setSyncMode(mode: EngineSyncMode): void {
+    if (this.syncMode === mode) return;
+    this.syncMode = mode;
+    if (mode === 'optimistic') {
+      this.clearAllPending();
+    }
+    this.notify();
+  }
+
+  /** 动态切换纯前端 3D 沙盒零回写模式（Issue #527 · D3） */
+  setSandboxMode(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (this.sandboxMode === next) return;
+    this.sandboxMode = next;
+    if (next) {
+      this.clearAllPending();
+    }
+    this.notify();
+  }
+
+  isSandboxMode(): boolean {
+    return this.sandboxMode;
   }
   private applyCmd(cmd: EeveeDeviceCommand): void {
     this.smartState = applyEeveeCommand(this.smartState, cmd, this.compiled);
@@ -907,6 +947,13 @@ export class FloorPlanStudioEngine {
         externalEntityId: outbound.externalEntityId,
       });
 
+    if (this.sandboxMode) {
+      const gated = this.applyCommandThroughSafetyGate(this.smartState, normalized);
+      this.smartState = gated.state;
+      this.notify();
+      return gated.rejected ? '' : requestId;
+    }
+
     if (this.syncMode === 'optimistic' || this.syncMode === 'optimistic_confirmed') {
       const isConfirmed = this.syncMode === 'optimistic_confirmed';
       const entityKey = isConfirmed ? getCommandEntityKey(normalized) : '';
@@ -1257,6 +1304,29 @@ export class FloorPlanStudioEngine {
     } else if (itemId === null) {
       this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:point_selected', pointId: null });
     }
+  }
+  notifyPointSelected(meta: EeveeCompiledPointMeta): void {
+    this.emitOutbound({
+      protocol: EEVEE_PROTOCOL_VERSION,
+      kind: 'twin:point_selected',
+      pointId: meta.pointId,
+      pointCode: meta.pointCode,
+      deviceType: meta.deviceType,
+      deviceLabel: meta.deviceLabel,
+      categoryName: meta.categoryName ?? null,
+      productId: meta.productId ?? null,
+      productName: meta.productName ?? null,
+      productModel: meta.productModel ?? null,
+      brandName: meta.brandName ?? null,
+      productImageUrl: meta.productImageUrl ?? null,
+      unitPrice: meta.unitPrice ?? null,
+      quoteId: meta.quoteId ?? null,
+      quoteItemId: meta.quoteItemId ?? null,
+      quoteQty: meta.quoteQty ?? null,
+      itemId: meta.itemId ?? null,
+      roomId: meta.roomId,
+      roomName: meta.roomName ?? null,
+    });
   }
   notifyOpenQuoteItem(meta: EeveeCompiledPointMeta): void {
     this.emitOutbound({ protocol: EEVEE_PROTOCOL_VERSION, kind: 'twin:open_quote_item', pointId: meta.pointId, quoteId: meta.quoteId ?? null, quoteItemId: meta.quoteItemId ?? null, productId: meta.productId ?? null });

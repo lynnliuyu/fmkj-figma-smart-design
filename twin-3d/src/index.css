@@ -739,6 +739,7 @@ html, body, #root {
 }
 
 .share-readonly-badge,
+.share-sandbox-badge,
 .sync-pending-badge {
   display: inline-flex;
   align-items: center;
@@ -748,12 +749,19 @@ html, body, #root {
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 .share-readonly-badge {
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.18);
   color: rgba(255, 255, 255, 0.86);
+}
+
+.share-sandbox-badge {
+  background: rgba(52, 211, 153, 0.16);
+  border: 1px solid rgba(110, 231, 183, 0.38);
+  color: #a7f3d0;
 }
 
 .sync-pending-badge {
@@ -952,8 +960,55 @@ html, body, #root {
 
 .share-open-link { text-decoration: none; }
 
+@media (max-width: 768px) {
+  .top-minimal-bar:not(.is-design-embed) {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .top-minimal-bar.is-design-embed {
+    bottom: 10px;
+    max-width: calc(100vw - 20px);
+    width: calc(100vw - 20px);
+  }
+  .top-left-cluster {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 56%;
+    flex-wrap: nowrap;
+  }
+  .eevee-brand {
+    padding: 0 10px;
+    height: 34px;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .eevee-sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 104px;
+  }
+  .top-right-cluster {
+    flex: 1;
+    min-width: 0;
+    margin-left: 0;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 5px;
+  }
+  .top-right-cluster::-webkit-scrollbar { display: none; }
+  .top-right-cluster .glass-pill { height: 34px; flex-shrink: 0; }
+}
+
 @media (max-width: 640px) {
-  .cinema-camera-dock { bottom: 12px; max-width: calc(100vw - 24px); overflow-x: auto; }
+  .weather-switcher { display: none; }
+  .cinema-camera-dock { bottom: 12px; max-width: calc(100vw - 20px); overflow-x: auto; }
   .cinema-cam-btn { padding: 0 9px; font-size: 11px; }
   .share-perm-grid, .share-row-2 { grid-template-columns: 1fr; }
 }

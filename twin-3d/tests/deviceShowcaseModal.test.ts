@@ -65,7 +65,8 @@ describe('DeviceShowcaseModal state resolution & 3D studio stage lifecycle (#437
       smartState
     );
     expect(purifierSnap).not.toBeNull();
-    expect(purifierSnap!.titleZh).toBe('巴慕达空气净化器');
+    expect(purifierSnap!.titleZh).toBe('客厅智能空气净化器');
+    expect(purifierSnap!.titleZh).not.toContain('巴慕达');
     expect(purifierSnap!.roomNameZh).toContain('客');
     expect(purifierSnap!.assetId).toBe('air_purifier');
     expect(purifierSnap!.fxKind).toBe('powered_rig');

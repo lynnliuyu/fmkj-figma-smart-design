@@ -27,7 +27,7 @@ const HERO_ISO_FOV_DEG = 32;
 export const HERO_ISO_DESKTOP_MAX_HALF_X = 0.91;
 export const HERO_ISO_DESKTOP_MAX_HALF_Y = 0.92;
 
-const heroIsoPoseCache = new WeakMap<CompiledFloorPlan, Map<number, HeroIsoPose>>();
+const heroIsoPoseCache = new WeakMap<CompiledFloorPlan, Map<string, HeroIsoPose>>();
 
 /** 收集单件设备或多段折线灯带同 eeveePointId 全部可见段的 3D 容器，供 #488 微光底环与脉冲同步覆盖整条灯带 */
 export function collectItemHostTargets(
@@ -133,12 +133,17 @@ export function projectPointToViewport(
 /** 官网首页 embedHero 默认全景相机纯函数（animate 与 cameraPreset === 'iso' 共用唯一真源）。 */
 export function computeHeroIsoPose(
   compiled: CompiledFloorPlan,
-  rawViewportAspect: number
+  rawViewportAspect: number,
+  options?: { centerOffsetX?: number }
 ): HeroIsoPose {
   const viewportAspect = Math.max(0.38, Number.isFinite(rawViewportAspect) ? rawViewportAspect : 1.6);
-  const aspectBucket = Math.round(viewportAspect * 1000);
+  const centerOffsetX =
+    typeof options?.centerOffsetX === 'number' && Number.isFinite(options.centerOffsetX)
+      ? Math.max(-0.25, Math.min(0.25, options.centerOffsetX))
+      : 0;
+  const cacheKey = `${Math.round(viewportAspect * 1000)}:${Math.round(centerOffsetX * 1000)}`;
   let byAspect = heroIsoPoseCache.get(compiled);
-  const cached = byAspect?.get(aspectBucket);
+  const cached = byAspect?.get(cacheKey);
   if (cached) return cached;
 
   const cx = mm(compiled.boundsMm.centerX);
@@ -154,7 +159,8 @@ export function computeHeroIsoPose(
   const up = new THREE.Vector3().crossVectors(right, forward).normalize();
   const samplePts = collectHeroSilhouettePoints(compiled);
 
-  const desiredCenterX = isWideDesktop ? 0 : isPortrait ? 0 : -0.012;
+  // Issue #527: 自适应居中构图 —— 面板收起态严格水平居中（desiredCenterX = 0），绝不向左硬偏
+  const desiredCenterX = centerOffsetX;
   const maxHalfX = isWideDesktop ? HERO_ISO_DESKTOP_MAX_HALF_X : isPortrait ? 0.95 : 0.78;
   const desiredCenterY = isPortrait ? 0.095 : 0.008;
   const maxHalfY = isPortrait ? 0.68 : HERO_ISO_DESKTOP_MAX_HALF_Y;
@@ -209,7 +215,7 @@ export function computeHeroIsoPose(
     heroIsoPoseCache.set(compiled, byAspect);
   }
   if (byAspect.size > 32) byAspect.clear();
-  byAspect.set(aspectBucket, pose);
+  byAspect.set(cacheKey, pose);
   return pose;
 }
 

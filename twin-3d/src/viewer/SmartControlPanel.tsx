@@ -50,6 +50,7 @@ export interface SmartControlPanelProps {
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
   readOnly?: boolean;
+  sandboxMode?: boolean;
   quoteContext?: EeveeQuoteContext | null;
   pendingCount?: number;
 }
@@ -315,7 +316,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
   onToggleFloorHeatingPipeVisible, onToggleTv, onSetArmMode, onToggleLock, onToggleContact,
   onToggleCamera, onTogglePresence, onToggleHazardAlert, onClearAlert, onChangeGarageDoor,
   onToggleEvCharger, onVehicleArrive, onVehicleDepart, onVehiclePrecondition,
-  collapsed, onToggleCollapsed, readOnly = false, quoteContext = null, pendingCount = 0,
+  collapsed, onToggleCollapsed, readOnly = false, sandboxMode = false, quoteContext = null, pendingCount = 0,
 }) => {
   const designModesLocked = Boolean(readOnly || quoteContext?.lockDesignModes);
   const designStageHint = quoteContext?.isFinalized
@@ -420,7 +421,13 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
   const ch0 = smartState.evChargers[0];
 
   return (
-    <aside className={`sh-control-deck ${isCollapsed ? 'is-collapsed' : ''} ${activeAlert ? 'has-alert' : ''} ${readOnly ? 'is-readonly' : ''}`} aria-label="全屋智控面板">
+    <aside
+      className={`sh-control-deck ${isCollapsed ? 'is-collapsed' : ''} ${activeAlert ? 'has-alert' : ''} ${readOnly ? 'is-readonly' : ''} ${sandboxMode ? 'is-sandbox' : ''}`}
+      data-slot="smart-control-deck"
+      data-collapsed={isCollapsed ? 'true' : 'false'}
+      data-sandbox={sandboxMode ? 'true' : 'false'}
+      aria-label="全屋智控面板"
+    >
       {!isCollapsed && activeAlert && (
         <div className="sh-alert-banner" role="alert" onClick={() => onSelectRoom(activeAlert.roomId)} title="点击定位告警所在房间">
           <div className="sh-alert-main">
@@ -437,6 +444,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
             <span className={`sh-header-dot ${activeAlert ? 'is-alert' : armMode === 'disarmed' ? 'is-disarmed' : 'is-safe'}`} />
             <span>全屋智控</span>
             {readOnly && <span className="sh-readonly-chip">只读</span>}
+            {!readOnly && sandboxMode && <span className="sh-sandbox-chip" title="纯前端 3D 沙盒试玩 · 零回写">沙盒</span>}
             {!readOnly && pendingCount > 0 && <span className="sh-sync-chip">确认中</span>}
           </div>
           <div
@@ -458,6 +466,7 @@ export const SmartControlPanel: React.FC<SmartControlPanelProps> = ({
           <button
             type="button"
             className="sh-collapse-btn"
+            data-action="smart-panel-toggle"
             onClick={handleToggleCollapse}
             aria-expanded={!isCollapsed}
             aria-label={isCollapsed ? '展开全屋智控面板' : '收起全屋智控面板'}
