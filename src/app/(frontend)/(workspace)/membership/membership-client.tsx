@@ -21,6 +21,7 @@ import {
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useToast } from '@astryxdesign/core/Toast'
 import type { CreditTaskId, UserCreditTaskStatus } from '@/lib/credit-tasks'
+import { classifyLaunchBonusReason, WELCOME_BONUS_TASK_ID } from '@/lib/credit-tasks-constants'
 import { cn } from '@/lib/utils'
 
 import { claimTaskCredit } from './actions'
@@ -288,30 +289,42 @@ export function MembershipClient({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {initial.ledger.map((row) => (
-                      <TableRow key={row.id}>
-                        <TableCell className="max-w-none pl-6">
-                          <span className="font-medium">{row.reason}</span>
-                          {row.model ? (
-                            <span className="ml-2 text-xs text-muted-foreground">{row.model}</span>
-                          ) : null}
-                        </TableCell>
-                        <TableCell
-                          className={cn(
-                            'max-w-none text-right font-medium tabular-nums',
-                            row.delta > 0 ? 'text-success' : 'text-foreground',
-                          )}
-                        >
-                          {row.delta > 0 ? `+${row.delta}` : row.delta}
-                        </TableCell>
-                        <TableCell className="max-w-none text-right text-muted-foreground tabular-nums">
-                          {row.balanceAfter}
-                        </TableCell>
-                        <TableCell className="max-w-none pr-6 text-right text-xs text-muted-foreground tabular-nums">
-                          {formatMembershipDateTime(row.createdAt)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {initial.ledger.map((row) => {
+                      const bonusKind = classifyLaunchBonusReason(row.reason)
+                      return (
+                        <TableRow key={row.id}>
+                          <TableCell className="max-w-none pl-6">
+                            <span className="font-medium">{row.reason}</span>
+                            {bonusKind ? (
+                              <span className="ml-2 inline-flex items-center rounded-md bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary">
+                                {bonusKind === WELCOME_BONUS_TASK_ID ? '欢迎礼' : '上线回馈'}
+                              </span>
+                            ) : null}
+                            {row.model ? (
+                              <span className="ml-2 text-xs text-muted-foreground">
+                                {row.model}
+                              </span>
+                            ) : null}
+                          </TableCell>
+                          <TableCell
+                            className={cn(
+                              'max-w-none text-right font-medium tabular-nums',
+                              row.delta > 0 ? 'text-success' : 'text-foreground',
+                            )}
+                          >
+                            {row.delta > 0
+                              ? `+${formatMembershipCredits(row.delta)}`
+                              : formatMembershipCredits(row.delta)}
+                          </TableCell>
+                          <TableCell className="max-w-none text-right text-muted-foreground tabular-nums">
+                            {formatMembershipCredits(row.balanceAfter)}
+                          </TableCell>
+                          <TableCell className="max-w-none pr-6 text-right text-xs text-muted-foreground tabular-nums">
+                            {formatMembershipDateTime(row.createdAt)}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                 </Table>
               </LayoutContent>

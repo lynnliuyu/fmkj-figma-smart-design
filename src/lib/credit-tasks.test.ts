@@ -12,13 +12,45 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ getPayloadClient: vi.fn(), lockRow: vi.fn() }))
 
 vi.mock('@/lib/payload', () => ({ getPayloadClient: mocks.getPayloadClient }))
-vi.mock('@/lib/pg-row-lock', () => ({ lockRow: mocks.lockRow }))
+vi.mock('@/lib/pg-row-lock', () => ({
+  lockRow: mocks.lockRow,
+  withPostgresTransaction: async (
+    payload: {
+      db?: {
+        beginTransaction?: () => Promise<string>
+        commitTransaction?: (id: string) => Promise<void>
+        rollbackTransaction?: (id: string) => Promise<void>
+      }
+    },
+    run: (req: { transactionID: string }) => Promise<unknown>,
+  ) => {
+    const txId = (await payload.db?.beginTransaction?.()) ?? 'tx-test'
+    try {
+      const res = await run({ transactionID: txId })
+      await payload.db?.commitTransaction?.(txId)
+      return res
+    } catch (error) {
+      await payload.db?.rollbackTransaction?.(txId).catch(() => undefined)
+      throw error
+    }
+  },
+}))
 
 import {
+  classifyLaunchBonusReason,
   CREDIT_TASKS,
+  grantLaunchBonusIfEligible,
+  grantLaunchExistingBonusIfEligible,
   grantTaskCreditIfEligible,
+  grantWelcomeBonusIfEligible,
   isRealUserEmail,
+  LAUNCH_EXISTING_BONUS_CREDITS,
+  LAUNCH_EXISTING_BONUS_LEDGER_REASON,
+  launchExistingBonusIdempotencyKey,
   loadAndSyncUserCreditTasks,
+  WELCOME_BONUS_CREDITS,
+  WELCOME_BONUS_LEDGER_REASON,
+  welcomeBonusIdempotencyKey,
 } from './credit-tasks'
 import { redeemCodeForUser } from './services/membership-service'
 
@@ -193,6 +225,116 @@ describe('grantTaskCreditIfEligible：每项任务终生只发一次', () => {
     ])
     expect([a.granted, b.granted].filter(Boolean)).toHaveLength(1)
     expect(create).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('grantLaunchBonusIfEligible：新老用户全通道 +100 赠送积分（原子锁 + 互斥幂等）', () => {
+  it('分值与文案钉死为 100 积分且生成规范幂等键', () => {
+    expect(WELCOME_BONUS_CREDITS).toBe(100)
+    expect(LAUNCH_EXISTING_BONUS_CREDITS).toBe(100)
+    expect(WELCOME_BONUS_LEDGER_REASON).toBe('新用户注册赠送 +100 积分')
+    expect(LAUNCH_EXISTING_BONUS_LEDGER_REASON).toBe('宣传上线回馈 · 赠送 +100 积分')
+    expect(welcomeBonusIdempotencyKey('u-42')).toBe('task:welcome_bonus_100:u-42')
+    expect(launchExistingBonusIdempotencyKey('u-42')).toBe('promo:launch_20261214_bonus_100:u-42')
+    expect(classifyLaunchBonusReason('新用户注册赠送 +100 积分')).toBe('welcome_bonus_100')
+    expect(classifyLaunchBonusReason('宣传上线回馈 · 赠送 +100 积分')).toBe(
+      'launch_existing_bonus_100',
+    )
+    expect(classifyLaunchBonusReason('任务奖励 · 绑定电子邮箱')).toBeNull()
+  })
+
+  it('在 Postgres 事务内先锁 users 行，再查重入账 +100，并拒绝停用账号', async () => {
+    const ledger: Array<{ user: string; delta: number; reason: string }> = []
+    const beginTransaction = vi.fn(async () => 'tx-100')
+    const commitTransaction = vi.fn(async () => undefined)
+    const rollbackTransaction = vi.fn(async () => undefined)
+    const create = vi.fn(async ({ data }: WriteArgs) => {
+      ledger.push({ user: data.user, delta: data.delta, reason: data.reason })
+      return {}
+    })
+    const find = vi.fn(
+      async ({ where }: { where?: { and?: Array<{ user?: { equals: string } }> } }) => {
+        const uid = where?.and?.find((c) => c.user?.equals)?.user?.equals
+        return { docs: ledger.filter((row) => row.user === uid) }
+      },
+    )
+
+    mocks.lockRow.mockResolvedValueOnce([{ id: 'u-active', status: 'active' }])
+    mocks.getPayloadClient.mockResolvedValue({
+      find,
+      create,
+      db: { beginTransaction, commitTransaction, rollbackTransaction },
+    })
+
+    const ok = await grantWelcomeBonusIfEligible('u-active')
+    expect(ok).toEqual({
+      granted: true,
+      credits: 100,
+      reason: '新用户注册赠送 +100 积分',
+      idempotencyKey: 'task:welcome_bonus_100:u-active',
+    })
+    expect(mocks.lockRow).toHaveBeenCalledTimes(1)
+    expect(beginTransaction).toHaveBeenCalledTimes(1)
+    expect(commitTransaction).toHaveBeenCalledWith('tx-100')
+    expect(rollbackTransaction).not.toHaveBeenCalled()
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collection: 'ai-credit-ledger',
+        data: { user: 'u-active', delta: 100, reason: '新用户注册赠送 +100 积分' },
+        req: { transactionID: 'tx-100' },
+      }),
+    )
+
+    // 停用账号拒绝发放且不写流水
+    mocks.lockRow.mockResolvedValueOnce([{ id: 'u-disabled', status: 'disabled' }])
+    const disabledRes = await grantLaunchExistingBonusIfEligible('u-disabled')
+    expect(disabledRes.granted).toBe(false)
+    expect(disabledRes.credits).toBe(0)
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+
+  it('新用户欢迎礼与老用户回馈严格互斥，并发重入绝不双发 200', async () => {
+    const ledger: Array<{ user: string; delta: number; reason: string }> = []
+    const create = vi.fn(async ({ data }: WriteArgs) => {
+      ledger.push({ user: data.user, delta: data.delta, reason: data.reason })
+      return {}
+    })
+    const find = vi.fn(
+      async ({ where }: { where?: { and?: Array<{ user?: { equals: string } }> } }) => {
+        const uid = where?.and?.find((c) => c.user?.equals)?.user?.equals
+        return { docs: ledger.filter((row) => row.user === uid) }
+      },
+    )
+    mocks.lockRow.mockResolvedValue([{ id: 'u-race', status: 'active' }])
+    mocks.getPayloadClient.mockResolvedValue({
+      find,
+      create,
+      db: {
+        beginTransaction: vi.fn(async () => 'tx-race'),
+        commitTransaction: vi.fn(async () => undefined),
+        rollbackTransaction: vi.fn(async () => undefined),
+      },
+    })
+
+    const results = await Promise.all([
+      grantWelcomeBonusIfEligible('u-race'),
+      grantWelcomeBonusIfEligible('u-race'),
+      grantLaunchExistingBonusIfEligible('u-race'),
+    ])
+    expect(results.filter((r) => r.granted)).toHaveLength(1)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(ledger).toHaveLength(1)
+    expect(ledger[0]!.delta).toBe(100)
+
+    // 反向互斥：先领过老用户回馈后，再调用新用户欢迎礼也必须跳过
+    mocks.lockRow.mockResolvedValue([{ id: 'u-old', status: 'active' }])
+    const oldRes = await grantLaunchBonusIfEligible('u-old', 'launch_existing_bonus_100')
+    const dupWelcome = await grantWelcomeBonusIfEligible('u-old')
+    expect(oldRes.granted).toBe(true)
+    expect(oldRes.reason).toBe('宣传上线回馈 · 赠送 +100 积分')
+    expect(dupWelcome.granted).toBe(false)
+    expect(dupWelcome.alreadyClaimedKind).toBe('launch_existing_bonus_100')
+    expect(ledger.filter((r) => r.user === 'u-old')).toHaveLength(1)
   })
 })
 

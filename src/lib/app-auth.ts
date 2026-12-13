@@ -4,7 +4,11 @@ import { cache } from 'react'
 import type { PayloadRequest } from 'payload'
 
 import { getPayloadClient } from '@/lib/payload'
-import { grantTaskCreditIfEligible, isRealUserEmail } from '@/lib/credit-tasks'
+import {
+  grantTaskCreditIfEligible,
+  grantWelcomeBonusIfEligible,
+  isRealUserEmail,
+} from '@/lib/credit-tasks'
 import { resolveUserFromToken, revokeToken, TokenRevocationError } from '@/lib/mp/auth'
 import { isDirectResponseCookiesActive } from '@/lib/mp/response-cookies'
 import { withPostgresTransaction } from '@/lib/pg-row-lock'
@@ -607,6 +611,9 @@ export function createAppAuth(appUserCollection: 'users') {
         overrideAccess: true,
         depth: 0,
       })) as User
+
+      // 新用户全通道欢迎礼 +100 积分（幂等防并发双发，与存量老用户回馈互斥）
+      await grantWelcomeBonusIfEligible(String(created.id)).catch(() => null)
 
       // 真实邮箱注册自动发放「绑定电子邮箱」+10 积分奖励
       if (isRealUserEmail(email)) {

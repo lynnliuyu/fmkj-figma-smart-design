@@ -119,4 +119,62 @@ describe('MembershipClient 水合一致性与格式化 (#584)', () => {
     expect(recoverableErrors).toEqual([])
     expect(errorSpy).not.toHaveBeenCalled()
   })
+
+  it('新用户欢迎礼 +100 与存量老用户上线回馈 +100 流水在 SSR/水合下清晰可读且 0 React #418', async () => {
+    const props = {
+      initial: {
+        aiCredits: 110,
+        upgradeHint: '兑换码充值即刻到账',
+        ledger: [
+          {
+            id: 'row-bind',
+            delta: 10,
+            balanceAfter: 110,
+            reason: '任务奖励 · 绑定电子邮箱',
+            model: null,
+            createdAt: '2026-12-14T01:05:00.000Z',
+          },
+          {
+            id: 'row-welcome',
+            delta: 100,
+            balanceAfter: 100,
+            reason: '新用户注册赠送 +100 积分',
+            model: null,
+            createdAt: '2026-12-14T01:05:00.000Z',
+          },
+          {
+            id: 'row-existing',
+            delta: 100,
+            balanceAfter: 200,
+            reason: '宣传上线回馈 · 赠送 +100 积分',
+            model: null,
+            createdAt: '2026-12-14T02:00:00.000Z',
+          },
+        ],
+        creditTasks: [],
+      },
+    }
+
+    const ssrHtml = renderToString(<MembershipClient {...props} />)
+    expect(ssrHtml).toContain('新用户注册赠送 +100 积分')
+    expect(ssrHtml).toContain('欢迎礼')
+    expect(ssrHtml).toContain('宣传上线回馈 · 赠送 +100 积分')
+    expect(ssrHtml).toContain('上线回馈')
+    expect(ssrHtml).toContain('+100')
+
+    container.innerHTML = ssrHtml
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const recoverableErrors: unknown[] = []
+
+    await act(async () => {
+      root = hydrateRoot(container, <MembershipClient {...props} />, {
+        onRecoverableError: (err) => recoverableErrors.push(err),
+      })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(recoverableErrors).toEqual([])
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
 })
