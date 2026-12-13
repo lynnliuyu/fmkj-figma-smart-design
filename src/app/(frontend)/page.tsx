@@ -3,7 +3,6 @@ import type { Metadata } from 'next'
 import { CasaSerraHome } from '@/components/home-stage/casa-serra-home'
 import { resolveHomeDemo } from '@/components/home-stage/villa-stage-data'
 import { APP_NAME, COMPANY_NAME } from '@/lib/brand'
-import { getCompanyInfo } from '@/lib/cached-data'
 import { getDesktopReleases } from '@/lib/desktop-releases'
 import type { DesktopReleaseManifest } from '@/lib/desktop-release-shared'
 import { siteUrl } from '@/lib/site-url'
@@ -47,14 +46,11 @@ type HomePageProps = {
 }
 
 export default async function HomePage({ searchParams }: HomePageProps) {
-  const [company, desktopReleases, desktopAllowed] = await Promise.all([
-    getCompanyInfo().catch(() => null),
+  const [desktopReleases, desktopAllowed] = await Promise.all([
     getDesktopReleases().catch(() => EMPTY_MANIFEST),
     canRequestAccessWorkspace(),
   ])
 
-  const wechatQrUrl = company?.qrCode?.url ?? '/brand/wechat-contact-qr.jpg'
-  const wechatQrCaption = company?.qrCaption ?? '扫码添加微信'
   const canonicalUrl = siteUrl()
 
   const jsonLd = {
@@ -95,10 +91,10 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           },
           {
             '@type': 'Question',
-            name: '无需登录可以直接体验 3D 空间或试出自己的方案吗？',
+            name: '无需登录可以直接体验 3D 空间吗？',
             acceptedAnswer: {
               '@type': 'Answer',
-              text: '可以。点击「进入示例项目（3D 空间）」即可免登录直接 360° 漫游真实 3D 示范户型；点击「开始创建我的项目」即可在网页端上传自己的平面图极速出方案；重度团队与设计师也可下载专业版桌面端工作台。',
+              text: '可以。在首页切换平层和独栋样板，选择时间、天气与智能场景，点击设备查看单体 3D 模型。打开「报价 / 方案」可查看和打印平层示例方案。',
             },
           },
         ],
@@ -117,8 +113,6 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         initialDemo={resolveHomeDemo(await searchParams)}
         desktopAllowed={desktopAllowed}
         desktopReleases={desktopReleases}
-        wechatQrUrl={wechatQrUrl}
-        wechatQrCaption={wechatQrCaption}
       />
     </>
   )
