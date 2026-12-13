@@ -1,12 +1,34 @@
 import { isHaControlDomain, type HaControlDomain, type HaEntityState } from '@/lib/desktop-ha'
 import { assembleOverview, type EntityRow, type SmartHomeOverview } from '@/plugins/ha-mcp/overview'
 
-export const CONTROL_GROUPS: ReadonlyArray<{ domain: HaControlDomain; label: string }> = [
-  { domain: 'light', label: '灯' },
-  { domain: 'switch', label: '开关' },
-  { domain: 'cover', label: '窗帘' },
-  { domain: 'climate', label: '空调' },
+export const CONTROL_GROUPS: ReadonlyArray<{
+  domain: HaControlDomain
+  label: string
+  shortLabel: string
+}> = [
+  { domain: 'light', label: '照明', shortLabel: '照明' },
+  { domain: 'climate', label: '空调新风', shortLabel: '空调新风' },
+  { domain: 'cover', label: '窗帘', shortLabel: '窗帘' },
+  { domain: 'switch', label: '开关插座', shortLabel: '开关插座' },
 ]
+
+export type CategoryFilter = 'all' | HaControlDomain
+
+export type ReadingKind = 'temperature' | 'humidity' | 'pm25' | 'illuminance'
+
+export type SensorReading = {
+  entity: EntityRow
+  unit: string
+  kind: ReadingKind
+}
+
+export type ClimateSummary = {
+  avgTemperature: number | null
+  avgHumidity: number | null
+  temperatureCount: number
+  humidityCount: number
+  formatted: string
+}
 
 const HVAC_MODE_LABELS: Record<string, string> = {
   off: '关闭',
@@ -26,6 +48,20 @@ const COVER_STATE_LABELS: Record<string, string> = {
   closing: '正在关闭',
 }
 
+const DOMAIN_LABELS: Record<string, string> = {
+  light: '照明',
+  switch: '开关',
+  cover: '窗帘',
+  climate: '空调',
+  sensor: '传感器',
+  binary_sensor: '二元传感',
+  lock: '门锁',
+  media_player: '媒体',
+  fan: '风扇',
+  scene: '场景',
+  automation: '自动化',
+}
+
 const OFFLINE_STATES = new Set(['unavailable', 'unknown'])
 
 /** 实体类型域的展示白名单：从已有实体里挑出现的域。 */
@@ -33,6 +69,10 @@ export function domainOptions(entities: SmartHomeOverview['entities']): string[]
   return [...new Set(entities.map((e) => e.domain))].sort((a, b) =>
     a.localeCompare(b, 'zh-Hans-CN'),
   )
+}
+
+export function domainLabel(domain: string): string {
+  return DOMAIN_LABELS[domain] ?? domain
 }
 
 export function stringAttr(attributes: Record<string, unknown>, key: string): string | null {
@@ -82,6 +122,20 @@ export function roundTemperature(value: number): number {
   return Math.round(value * 10) / 10
 }
 
+/** HA 灯光 brightness（0–255）转直观百分比（0–100）。缺失时返回 null。 */
+export function brightnessPercent(attributes: Record<string, unknown>): number | null {
+  const raw = numberAttr(attributes, 'brightness')
+  if (raw === null) return null
+  const clamped = Math.max(0, Math.min(255, raw))
+  return Math.round((clamped / 255) * 100)
+}
+
+/** 百分比（1–100）转 HA brightness 字节值（1–255）。 */
+export function percentToBrightnessByte(percent: number): number {
+  const clamped = Math.max(5, Math.min(100, Math.round(percent)))
+  return Math.max(1, Math.min(255, Math.round((clamped / 100) * 255)))
+}
+
 export function hvacModeLabel(mode: string): string {
   return HVAC_MODE_LABELS[mode] ?? mode
 }
@@ -104,6 +158,14 @@ export function stateLabel(entity: EntityRow): string {
 
 /** 空调卡显示当前温度与设定温度；HA 的 `temperature` 是设定值，不是实测值。 */
 export function deviceStatus(entity: EntityRow, attributes: Record<string, unknown>): string {
+  if (entity.domain === 'light' && entity.state === 'on') {
+    const pct = brightnessPercent(attributes)
+    return pct !== null ? `开 · 亮度 ${pct}%` : '开'
+  }
+  if (entity.domain === 'cover') {
+    const position = numberAttr(attributes, 'current_position')
+    return position !== null ? `${stateLabel(entity)} · 位置 ${position}%` : stateLabel(entity)
+  }
   if (entity.domain !== 'climate') return stateLabel(entity)
   const currentTemperature = numberAttr(attributes, 'current_temperature')
   const targetTemperature = numberAttr(attributes, 'temperature')
@@ -123,26 +185,72 @@ export function isOnEntity(entity: EntityRow): boolean {
 }
 
 /**
- * 环境读数：sensor 里的温度 / 湿度。
- * 有 device_class 时只认 temperature / humidity（battery 等一律排除）；
- * device_class 缺失才用单位兜底，并显式排除电池实体。
+ * 环境读数分类：认 temperature / humidity / pm25 / illuminance。
+ * 有 device_class 时按白名单判定（battery 等一律排除）；
+ * device_class 缺失时仅用温度/湿度单位兜底，并显式排除电池实体。
  */
-export function readingUnit(entityId: string, attributes: Record<string, unknown>): string | null {
+export function readingMeta(
+  entityId: string,
+  attributes: Record<string, unknown>,
+): { unit: string; kind: ReadingKind } | null {
   const deviceClass = stringAttr(attributes, 'device_class')
   const unit = stringAttr(attributes, 'unit_of_measurement')
 
   if (deviceClass) {
-    if (deviceClass === 'temperature') return unit ?? '°C'
-    if (deviceClass === 'humidity') return unit ?? '%'
+    if (deviceClass === 'temperature') return { unit: unit ?? '°C', kind: 'temperature' }
+    if (deviceClass === 'humidity') return { unit: unit ?? '%', kind: 'humidity' }
+    if (deviceClass === 'pm25') return { unit: unit ?? 'µg/m³', kind: 'pm25' }
+    if (deviceClass === 'illuminance') return { unit: unit ?? 'lx', kind: 'illuminance' }
     return null
   }
 
-  if (unit === '°C' || unit === '℃') return unit
+  if (unit === '°C' || unit === '℃') return { unit, kind: 'temperature' }
   if (unit === '%') {
     if (entityId.toLowerCase().includes('battery')) return null
-    return unit
+    return { unit, kind: 'humidity' }
   }
   return null
+}
+
+/** 兼容既有导出签名：返回读数单位或 null。 */
+export function readingUnit(entityId: string, attributes: Record<string, unknown>): string | null {
+  return readingMeta(entityId, attributes)?.unit ?? null
+}
+
+/** 从真实温湿度传感器计算实时均值；无有效数值时展示 `—`。 */
+export function computeClimateSummary(readings: readonly SensorReading[]): ClimateSummary {
+  let tempSum = 0
+  let tempCount = 0
+  let humSum = 0
+  let humCount = 0
+
+  for (const reading of readings) {
+    if (isOfflineState(reading.entity.state)) continue
+    const val = Number(reading.entity.state)
+    if (!Number.isFinite(val)) continue
+    if (reading.kind === 'temperature') {
+      tempSum += val
+      tempCount += 1
+    } else if (reading.kind === 'humidity') {
+      humSum += val
+      humCount += 1
+    }
+  }
+
+  const avgTemperature = tempCount > 0 ? roundTemperature(tempSum / tempCount) : null
+  const avgHumidity = humCount > 0 ? Math.round(humSum / humCount) : null
+
+  const parts: string[] = []
+  if (avgTemperature !== null) parts.push(`${avgTemperature.toFixed(1)}°C`)
+  if (avgHumidity !== null) parts.push(`${avgHumidity}%`)
+
+  return {
+    avgTemperature,
+    avgHumidity,
+    temperatureCount: tempCount,
+    humidityCount: humCount,
+    formatted: parts.length > 0 ? parts.join(' · ') : '—',
+  }
 }
 
 export function formatClock(timestamp: number): string {
@@ -169,13 +277,17 @@ export type LiveEntityIndex = {
   attributesById: ReadonlyMap<string, Record<string, unknown>>
   controlCount: number
   onCount: number
+  onlineCount: number
+  onlineRate: number | null
   grouped: ReadonlyMap<HaControlDomain, EntityRow[]>
-  readings: { entity: EntityRow; unit: string }[]
+  domainOnCounts: ReadonlyMap<HaControlDomain, number>
+  readings: SensorReading[]
+  climateSummary: ClimateSummary
   offlineEntities: EntityRow[]
 }
 
 /**
- * 单次遍历 states 完成实体索引、可控分组、环境读数、离线列表与开启计数，
+ * 单次遍历 states 完成实体索引、可控分组、环境读数、气候均值、在线率、离线列表与开启计数，
  * 避免在父子组件里重复多次 filter 全量实体数组。
  */
 export function buildLiveEntityIndex(states: HaEntityState[]): LiveEntityIndex {
@@ -184,9 +296,13 @@ export function buildLiveEntityIndex(states: HaEntityState[]): LiveEntityIndex {
   for (const state of states) attributesById.set(state.entityId, state.attributes)
 
   const grouped = new Map<HaControlDomain, EntityRow[]>()
-  for (const group of CONTROL_GROUPS) grouped.set(group.domain, [])
+  const domainOnCounts = new Map<HaControlDomain, number>()
+  for (const group of CONTROL_GROUPS) {
+    grouped.set(group.domain, [])
+    domainOnCounts.set(group.domain, 0)
+  }
 
-  const readings: { entity: EntityRow; unit: string }[] = []
+  const readings: SensorReading[] = []
   const offlineEntities: EntityRow[] = []
   let controlCount = 0
   let onCount = 0
@@ -195,13 +311,33 @@ export function buildLiveEntityIndex(states: HaEntityState[]): LiveEntityIndex {
     if (isOfflineState(entity.state)) offlineEntities.push(entity)
     if (isHaControlDomain(entity.domain)) {
       controlCount += 1
-      if (isOnEntity(entity)) onCount += 1
+      if (isOnEntity(entity)) {
+        onCount += 1
+        domainOnCounts.set(entity.domain, (domainOnCounts.get(entity.domain) ?? 0) + 1)
+      }
       grouped.get(entity.domain)?.push(entity)
     } else if (entity.domain === 'sensor') {
-      const unit = readingUnit(entity.entityId, attributesById.get(entity.entityId) ?? {})
-      if (unit) readings.push({ entity, unit })
+      const meta = readingMeta(entity.entityId, attributesById.get(entity.entityId) ?? {})
+      if (meta) readings.push({ entity, unit: meta.unit, kind: meta.kind })
     }
   }
 
-  return { entities, attributesById, controlCount, onCount, grouped, readings, offlineEntities }
+  const totalCount = entities.length
+  const onlineCount = Math.max(0, totalCount - offlineEntities.length)
+  const onlineRate = totalCount > 0 ? Math.round((onlineCount / totalCount) * 100) : null
+  const climateSummary = computeClimateSummary(readings)
+
+  return {
+    entities,
+    attributesById,
+    controlCount,
+    onCount,
+    onlineCount,
+    onlineRate,
+    grouped,
+    domainOnCounts,
+    readings,
+    climateSummary,
+    offlineEntities,
+  }
 }

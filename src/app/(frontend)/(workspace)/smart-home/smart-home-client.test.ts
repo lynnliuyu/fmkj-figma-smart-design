@@ -814,3 +814,217 @@ describe('SmartHomeClient 桌面桥分支', () => {
     expect(window.localStorage.getItem('fmkj:ha:pins:http://other.local:8123')).toBeNull()
   })
 })
+
+describe('SmartHomeClient 旗舰重构交互与 KPI (#599)', () => {
+  it('4 项 KPI 正确计算环境温湿度均值与在线健康率，无温湿度时显示 —', async () => {
+    const tempA = state('sensor.living_t', '24.8', {
+      friendly_name: '客厅温度',
+      device_class: 'temperature',
+      unit_of_measurement: '°C',
+    })
+    const tempB = state('sensor.bed_t', '24.4', {
+      friendly_name: '卧室温度',
+      device_class: 'temperature',
+      unit_of_measurement: '°C',
+    })
+    const humA = state('sensor.living_h', '52', {
+      friendly_name: '客厅湿度',
+      device_class: 'humidity',
+      unit_of_measurement: '%',
+    })
+    const humB = state('sensor.bed_h', '54', {
+      friendly_name: '卧室湿度',
+      device_class: 'humidity',
+      unit_of_measurement: '%',
+    })
+
+    installBridge({
+      status: async () => configuredStatus,
+      getStates: async () => [livingLight, offlineLight, tempA, tempB, humA, humB],
+    })
+
+    await render()
+
+    const climateKpi = container.querySelector('[data-testid="ha-stat-sensors"]')
+    expect(climateKpi?.textContent).toContain('24.6°C · 53%')
+
+    const healthKpi = container.querySelector('[data-testid="ha-stat-health"]')
+    // 6 个实体里 5 个在线 → 83%
+    expect(healthKpi?.textContent).toContain('83%')
+    expect(healthKpi?.textContent).toContain('5/6 在线')
+
+    // 存在离线设备时提供一键跳转按钮
+    expect(container.querySelector('[data-testid="ha-jump-attention"]')).not.toBeNull()
+  })
+
+  it('无温湿度传感器时环境气候 KPI 显示 —，且零离线时展示运行平稳', async () => {
+    installBridge({
+      status: async () => configuredStatus,
+      getStates: async () => [livingLight],
+    })
+
+    await render()
+
+    const climateKpi = container.querySelector('[data-testid="ha-stat-sensors"]')
+    expect(climateKpi?.textContent).toContain('—')
+    const offlineKpi = container.querySelector('[data-testid="ha-stat-offline"]')
+    expect(offlineKpi?.textContent).toContain('运行平稳')
+    expect(container.querySelector('[data-testid="ha-jump-attention"]')).toBeNull()
+  })
+
+  it('灯光带 brightness 时显示百分比并支持调光步进（严格读回，无乐观更新）', async () => {
+    const dimLight = state('light.living_dim', 'on', {
+      friendly_name: '客厅无主灯',
+      area_name: '客厅',
+      brightness: 204, // 80%
+    })
+    const dimmedLight = state('light.living_dim', 'on', {
+      friendly_name: '客厅无主灯',
+      area_name: '客厅',
+      brightness: 166, // 65%
+    })
+    const getStates = vi
+      .fn<() => Promise<HaEntityState[]>>()
+      .mockResolvedValueOnce([dimLight])
+      .mockResolvedValueOnce([dimmedLight])
+
+    const { ha } = installBridge({
+      status: async () => configuredStatus,
+      getStates,
+    })
+
+    await render()
+
+    const card = () => container.querySelector('[data-testid="ha-device-light.living_dim"]')
+    expect(card()?.textContent).toContain('80%')
+
+    await click('ha-control-light.living_dim-brightness-down')
+
+    expect(ha.callService).toHaveBeenCalledWith({
+      domain: 'light',
+      service: 'turn_on',
+      entityId: 'light.living_dim',
+      data: { brightness: 166 },
+    })
+    expect(ha.getStates).toHaveBeenCalledTimes(2)
+    expect(card()?.textContent).toContain('65%')
+  })
+
+  it('点击灯磁贴上半区也可一键切换开关', async () => {
+    const { ha } = installBridge({
+      status: async () => configuredStatus,
+      getStates: vi.fn(async () => [livingLight]),
+    })
+
+    await render()
+    await click('ha-tile-hit-light.living_room')
+
+    expect(ha.callService).toHaveBeenCalledWith({
+      domain: 'light',
+      service: 'turn_off',
+      entityId: 'light.living_room',
+    })
+  })
+
+  it('品类分段芯片可一键筛选品类并显示实时开启计数', async () => {
+    const offLight = state('light.dining', 'off', { friendly_name: '餐厅灯' })
+    const ac = state('climate.living_ac', 'cool', {
+      friendly_name: '客厅空调',
+      current_temperature: 25,
+      temperature: 23,
+    })
+    const fanSwitch = state('switch.fresh_air', 'on', { friendly_name: '新风开关' })
+
+    installBridge({
+      status: async () => configuredStatus,
+      getStates: async () => [livingLight, offLight, ac, fanSwitch],
+    })
+
+    await render()
+
+    const lightChip = container.querySelector('[data-testid="ha-filter-light"]')
+    expect(lightChip?.textContent).toContain('照明')
+    expect(lightChip?.textContent).toContain('1/2')
+
+    await click('ha-filter-climate')
+    expect(container.querySelector('[data-testid="ha-device-climate.living_ac"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="ha-device-light.living_room"]')).toBeNull()
+    expect(container.querySelector('[data-testid="ha-device-switch.fresh_air"]')).toBeNull()
+
+    await click('ha-filter-all')
+    expect(container.querySelector('[data-testid="ha-device-light.living_room"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="ha-device-switch.fresh_air"]')).not.toBeNull()
+  })
+
+  it('星标置顶后在顶部独立渲染「常用速控」横排，可取消置顶', async () => {
+    installBridge({
+      status: async () => configuredStatus,
+      getStates: async () => [livingLight],
+    })
+
+    await render()
+    expect(container.querySelector('[data-testid="ha-pinned-section"]')).toBeNull()
+
+    await click('ha-pin-light.living_room')
+    expect(container.querySelector('[data-testid="ha-pinned-section"]')).not.toBeNull()
+    expect(
+      container.querySelector('[data-testid="ha-pinned-card-light.living_room"]'),
+    ).not.toBeNull()
+    // 常用速控不重复占用 ha-device-* 计数
+    expect(testIds('ha-device-')).toHaveLength(1)
+
+    await click('ha-pinned-unpin-light.living_room')
+    expect(container.querySelector('[data-testid="ha-pinned-section"]')).toBeNull()
+  })
+
+  it('空调磁贴电源按钮调用 turn_off / turn_on', async () => {
+    const ac = state('climate.master_ac', 'cool', {
+      friendly_name: '主卧空调',
+      current_temperature: 24,
+      temperature: 23,
+    })
+    const { ha } = installBridge({
+      status: async () => configuredStatus,
+      getStates: async () => [ac],
+    })
+
+    await render()
+    await click('ha-control-climate.master_ac-power')
+
+    expect(ha.callService).toHaveBeenCalledWith({
+      domain: 'climate',
+      service: 'turn_off',
+      entityId: 'climate.master_ac',
+    })
+  })
+
+  it('桌面未配置与无桥引导态提供 3 步指引与明确示意角标，不伪造真实设备', async () => {
+    installBridge({
+      status: async () => ({ configured: false, baseUrl: null, connected: false }),
+    })
+
+    await render()
+
+    expect(container.textContent).toContain('打开客户端设置')
+    expect(container.textContent).toContain('填入局域网地址与长效令牌')
+    expect(container.textContent).toContain('自动同步全屋实时设备')
+    expect(container.textContent).toContain('示意 · 接入后自动呈现真实设备')
+    expect(testIds('ha-device-')).toHaveLength(0)
+  })
+
+  it('异常列表支持折叠与展开', async () => {
+    installBridge({
+      status: async () => configuredStatus,
+      getStates: async () => [livingLight, offlineLight],
+    })
+
+    await render()
+    expect(container.querySelector('[data-testid="ha-attention-light.broken"]')).not.toBeNull()
+
+    await click('ha-toggle-attention')
+    expect(container.querySelector('[data-testid="ha-attention-light.broken"]')).toBeNull()
+
+    await click('ha-toggle-attention')
+    expect(container.querySelector('[data-testid="ha-attention-light.broken"]')).not.toBeNull()
+  })
+})
