@@ -1,3 +1,6 @@
+'use client'
+
+import { Button } from '@astryxdesign/core/Button'
 import { Printer } from 'lucide-react'
 
 import { demoPrintLinks } from '@/lib/demo-print-docs'
@@ -15,14 +18,14 @@ export function DemoPrintLinks({
 }) {
   const links = demoPrintLinks(ecosystemId, mode)
   return (
-    <a
+    <Button
+      variant="primary"
+      size="md"
       href={links[document]}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex min-h-10 shrink-0 items-center gap-2 text-sm text-(--accent) hover:underline"
-    >
-      <Printer aria-hidden className="size-4" />
-      {document === 'quote' ? '打印报价单' : '打印方案书'}
-    </a>
+      icon={<Printer aria-hidden className="size-4" />}
+      label={document === 'quote' ? '打印报价单' : '打印方案书'}
+    />
   )
 }

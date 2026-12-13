@@ -1,3 +1,14 @@
+'use client'
+
+import { Badge } from '@astryxdesign/core/Badge'
+import { Button } from '@astryxdesign/core/Button'
+import { Divider } from '@astryxdesign/core/Divider'
+import { Heading } from '@astryxdesign/core/Heading'
+import { IconButton } from '@astryxdesign/core/IconButton'
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
+import { Slider } from '@astryxdesign/core/Slider'
+import { HStack, VStack } from '@astryxdesign/core/Stack'
+import { Text } from '@astryxdesign/core/Text'
 import {
   ArrowDownToLine,
   ArrowUpRight,
@@ -9,15 +20,12 @@ import {
   CloudSnow,
   Film,
   House,
-  Moon,
   MoonStar,
   Pause,
   Play,
   ShieldCheck,
   Sparkles,
   Sun,
-  Sunrise,
-  Sunset,
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -30,20 +38,25 @@ import {
 } from '@/lib/desktop-release-shared'
 import { STANDARD_TWIN3D_SCENES } from '@/lib/twin3d-standard-scenes'
 
+import {
+  SOLAR_MAX_HOUR,
+  SOLAR_MIN_HOUR,
+  SOLAR_STEP,
+  TIMES,
+  formatSolarHour,
+  isDarkSolarTheme,
+  resolveSolarPeriod,
+  type SolarTimePreset,
+} from './solar-time'
 import { HOME_DEMOS, type HomeDemoId } from './villa-stage-data'
 
-export const TIMES = [
-  { id: 'day', label: '日间', icon: Sun, theme: 'sunny', solarHour: 11.2 },
-  { id: 'sunset', label: '黄昏', icon: Sunset, theme: 'sunset', solarHour: 17.6 },
-  { id: 'night', label: '夜晚', icon: Moon, theme: 'night', solarHour: 21.3 },
-  { id: 'dawn', label: '晨曦', icon: Sunrise, theme: 'sunny', solarHour: 6.4 },
-] as const
+export { TIMES }
 
 export const WEATHER = [
-  { id: 'clear', label: '晴', icon: Sun },
-  { id: 'cloudy', label: '阴', icon: Cloud },
-  { id: 'rain', label: '雨', icon: CloudRain },
-  { id: 'snow', label: '雪', icon: CloudSnow },
+  { id: 'clear', label: '晴', detail: '澄澈天光 · 物理日影清晰投射', icon: Sun },
+  { id: 'cloudy', label: '阴', detail: '柔光漫射 · 建筑质感柔和舒展', icon: Cloud },
+  { id: 'rain', label: '雨', detail: '雨幕微光 · 室外湿度与天光联动', icon: CloudRain },
+  { id: 'snow', label: '雪', detail: '飘雪冬境 · 室内暖意对比升温', icon: CloudSnow },
 ] as const
 
 const sceneIcons = {
@@ -53,12 +66,208 @@ const sceneIcons = {
   moon: MoonStar,
   shield: ShieldCheck,
 }
+
 export const SCENES = STANDARD_TWIN3D_SCENES.map((scene) => ({
   ...scene,
   icon: sceneIcons[scene.iconKey],
 }))
 
-export function GallerySelect<Option extends { id: string; label: string; icon: LucideIcon }>({
+const SOLAR_MARKS = [
+  { value: 6, label: '06:00' },
+  { value: 12, label: '12:00' },
+  { value: 18, label: '18:00' },
+  { value: 23.5, label: '23:30' },
+]
+
+function useOutsideDismiss(
+  open: boolean,
+  setOpen: (next: boolean) => void,
+  triggerRef: React.RefObject<HTMLElement | null>,
+  panelRef: React.RefObject<HTMLElement | null>,
+) {
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: Event) => {
+      const path = event.composedPath()
+      if (!path.includes(triggerRef.current!) && !path.includes(panelRef.current!)) {
+        setOpen(false)
+      }
+    }
+    const frame = triggerRef.current?.closest('main')?.querySelector('iframe')?.contentDocument
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('focusin', outside, true)
+    frame?.addEventListener('pointerdown', outside, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('focusin', outside, true)
+      frame?.removeEventListener('pointerdown', outside, true)
+    }
+  }, [open, panelRef, setOpen, triggerRef])
+}
+
+export function SolarTimePicker({
+  solarHour,
+  onPresetSelect,
+  onSolarChange,
+  onSolarChangeEnd,
+}: {
+  solarHour: number
+  onPresetSelect: (preset: SolarTimePreset) => void
+  onSolarChange: (hour: number) => void
+  onSolarChangeEnd: (hour: number) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  const listId = useId()
+  const period = resolveSolarPeriod(solarHour)
+  const isDark = isDarkSolarTheme(period.theme)
+  const timeText = formatSolarHour(solarHour)
+  const PeriodIcon = period.icon
+
+  useOutsideDismiss(open, setOpen, trigger, panel)
+
+  useEffect(() => {
+    if (!open) return
+    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
+  }, [open])
+
+  function close() {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+
+  return (
+    <section className="gallery-picker" data-picker="time">
+      <button
+        ref={trigger}
+        type="button"
+        className="gallery-select"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            event.preventDefault()
+            setOpen(true)
+          }
+        }}
+      >
+        <PeriodIcon aria-hidden className="size-4.5" strokeWidth={1.6} />
+        <small>时间</small>
+        <strong className="tabular-nums">
+          {period.label} · {timeText}
+        </strong>
+        <ChevronDown aria-hidden className="size-3.5 opacity-60" />
+      </button>
+
+      {open && (
+        <section
+          ref={panel}
+          data-slot="solar-time-popover"
+          className="gallery-menu gallery-solar-popover"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              close()
+            }
+          }}
+        >
+          <VStack gap={3} padding={1.5}>
+            <HStack vAlign="center" hAlign="between" gap={2}>
+              <VStack gap={0.5}>
+                <Text type="supporting" color="secondary" weight="medium">
+                  24h 日照轨迹
+                </Text>
+                <Text type="large" weight="semibold" hasTabularNumbers>
+                  {timeText}
+                </Text>
+              </VStack>
+              <Badge variant={isDark ? 'blue' : 'orange'} label={period.label} />
+            </HStack>
+
+            <VStack gap={1.5}>
+              <i aria-hidden className="gallery-solar-spectrum" />
+              <Slider
+                label="日照时间"
+                isLabelHidden
+                value={solarHour}
+                min={SOLAR_MIN_HOUR}
+                max={SOLAR_MAX_HOUR}
+                step={SOLAR_STEP}
+                formatValue={formatSolarHour}
+                valueDisplay="none"
+                marks={SOLAR_MARKS}
+                onChange={(val: number) => {
+                  onSolarChange(val)
+                }}
+                onChangeEnd={(val: number) => {
+                  onSolarChangeEnd(val)
+                }}
+              />
+            </VStack>
+          </VStack>
+
+          <Divider />
+
+          <ul
+            ref={list}
+            id={listId}
+            className="gallery-solar-presets"
+            role="listbox"
+            aria-label="时间"
+          >
+            {TIMES.map((option, index) => (
+              <li
+                role="option"
+                tabIndex={-1}
+                key={option.id}
+                data-value={option.id}
+                aria-selected={option.id === period.id}
+                onClick={() => {
+                  close()
+                  onPresetSelect(option)
+                }}
+                onKeyDown={(event) => {
+                  const { key } = event
+                  if (key === 'Escape') close()
+                  else if (key === 'Enter' || key === ' ') event.currentTarget.click()
+                  else if (key === 'ArrowUp' || key === 'ArrowDown') {
+                    const step = key === 'ArrowUp' ? -1 : 1
+                    const next = (index + step + TIMES.length) % TIMES.length
+                    list.current?.querySelectorAll<HTMLElement>('[role="option"]')[next]?.focus()
+                  } else return
+                  event.preventDefault()
+                }}
+              >
+                <option.icon aria-hidden size={16} strokeWidth={1.6} />
+                <Text type="label" color="inherit">
+                  {option.label}
+                </Text>
+                <Text
+                  type="code"
+                  size="sm"
+                  color="secondary"
+                  hasTabularNumbers
+                  className="ms-auto text-[11px]"
+                >
+                  {formatSolarHour(option.solarHour)}
+                </Text>
+                {option.id === period.id && <Check aria-hidden size={14} strokeWidth={2} />}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </section>
+  )
+}
+
+export function GallerySelect<
+  Option extends { id: string; label: string; icon: LucideIcon; summary?: string },
+>({
   label,
   options,
   value,
@@ -74,22 +283,11 @@ export function GallerySelect<Option extends { id: string; label: string; icon: 
   const list = useRef<HTMLUListElement>(null)
   const listId = useId()
 
+  useOutsideDismiss(open, setOpen, trigger, list)
+
   useEffect(() => {
     if (!open) return
     list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
-    const outside = (event: Event) => {
-      const path = event.composedPath()
-      if (!path.includes(trigger.current!) && !path.includes(list.current!)) setOpen(false)
-    }
-    const frame = trigger.current?.closest('main')?.querySelector('iframe')?.contentDocument
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('focusin', outside, true)
-    frame?.addEventListener('pointerdown', outside, true)
-    return () => {
-      document.removeEventListener('pointerdown', outside, true)
-      document.removeEventListener('focusin', outside, true)
-      frame?.removeEventListener('pointerdown', outside, true)
-    }
   }, [open])
 
   function close() {
@@ -106,7 +304,7 @@ export function GallerySelect<Option extends { id: string; label: string; icon: 
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        onClick={() => setOpen(!open)}
+        onClick={() => setOpen((prev) => !prev)}
         onKeyDown={(event) => {
           if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
             event.preventDefault()
@@ -114,7 +312,7 @@ export function GallerySelect<Option extends { id: string; label: string; icon: 
           }
         }}
       >
-        <value.icon aria-hidden className="size-5" strokeWidth={1.5} />
+        <value.icon aria-hidden className="size-4.5" strokeWidth={1.6} />
         <small>{label}</small>
         <strong>{value.label}</strong>
         <ChevronDown aria-hidden className="size-3.5 opacity-60" />
@@ -144,9 +342,11 @@ export function GallerySelect<Option extends { id: string; label: string; icon: 
                 event.preventDefault()
               }}
             >
-              <option.icon aria-hidden size={17} strokeWidth={1.5} />
-              {option.label}
-              {option.id === value.id && <Check aria-hidden size={15} strokeWidth={1.6} />}
+              <option.icon aria-hidden size={16} strokeWidth={1.6} />
+              <Text type="label" color="inherit">
+                {option.label}
+              </Text>
+              {option.id === value.id && <Check aria-hidden size={14} strokeWidth={2} />}
             </li>
           ))}
         </ul>
@@ -159,16 +359,16 @@ export function PlaybackButton({ playing, onToggle }: { playing: boolean; onTogg
   const Icon = playing ? Pause : Play
   const label = playing ? '暂停播放' : '自动播放'
   return (
-    <button
-      type="button"
-      className="gallery-play"
-      aria-label={label}
-      title={label}
+    <IconButton
+      variant="primary"
+      size="md"
+      label={label}
+      tooltip={label}
       aria-pressed={playing}
+      className="gallery-play"
+      icon={<Icon className="size-4" fill="currentColor" aria-hidden />}
       onClick={onToggle}
-    >
-      <Icon className="size-4" fill="currentColor" aria-hidden />
-    </button>
+    />
   )
 }
 
@@ -183,16 +383,30 @@ function DownloadLink({ releases }: { releases: DesktopReleaseManifest }) {
     { asset: pickDesktopAsset(releases.mac, 'x64', true), target: 'mac-x64', name: 'Mac · Intel' },
   ].filter(({ asset }) => asset)
   return (
-    <section id="desktop" aria-label="桌面客户端" className="gallery-download">
-      <a href="/download">
-        <ArrowDownToLine className="size-4" aria-hidden />
-        下载桌面端
-      </a>
+    <section id="desktop" aria-label="桌面客户端" className="gallery-download-group">
+      <Button
+        variant="primary"
+        size="md"
+        label="下载桌面端"
+        icon={<ArrowDownToLine className="size-4" aria-hidden />}
+        href="/download"
+        className="gallery-download-btn"
+      />
       {platforms.length > 0 && (
         <>
-          <button type="button" aria-label="选择安装包" popoverTarget="gallery-installers">
-            <ChevronDown className="size-4" aria-hidden />
-          </button>
+          <IconButton
+            variant="primary"
+            size="md"
+            label="选择安装包"
+            icon={<ChevronDown className="size-4" aria-hidden />}
+            onClick={() => {
+              const el = document.getElementById('gallery-installers') as
+                | (HTMLElement & { togglePopover?: () => void })
+                | null
+              el?.togglePopover?.()
+            }}
+            className="gallery-download-caret"
+          />
           <nav
             id="gallery-installers"
             className="gallery-menu"
@@ -227,38 +441,50 @@ export function GalleryHeader({
 }) {
   return (
     <header className="gallery-header">
-      <h1 className="flex items-center gap-2 text-base font-semibold tracking-widest sm:text-xl">
-        <Box aria-hidden className="size-6" strokeWidth={1.4} />
-        {APP_NAME}
-      </h1>
+      <HStack vAlign="center" gap={2} className="gallery-brand">
+        <i aria-hidden className="gallery-brand-mark">
+          <Box className="size-4.5" strokeWidth={1.7} />
+        </i>
+        <Heading level={1} weight="semibold" className="gallery-brand-title">
+          {APP_NAME}
+        </Heading>
+      </HStack>
+
       <nav aria-label="切换样板" className="gallery-demos">
-        {HOME_DEMOS.map(({ id, label }) => (
-          <button
-            type="button"
-            key={id}
-            data-demo-select={id}
-            aria-pressed={demo === id}
-            onClick={() => onDemo(id)}
-          >
-            {label}
-          </button>
-        ))}
+        <SegmentedControl
+          label="切换样板"
+          size="sm"
+          value={demo}
+          onChange={(next) => onDemo(next as HomeDemoId)}
+        >
+          {HOME_DEMOS.map(({ id, label }) => (
+            <SegmentedControlItem key={id} value={id} label={label} data-demo-select={id} />
+          ))}
+        </SegmentedControl>
       </nav>
-      <button
-        type="button"
-        className="gallery-proposal"
-        aria-haspopup="dialog"
-        onClick={onProposal}
-      >
-        报价 / 方案 <ArrowUpRight aria-hidden className="size-4" />
-      </button>
-      {desktopAllowed ? (
-        <a className="gallery-download" href="/projects">
-          进入工作台
-        </a>
-      ) : (
-        <DownloadLink releases={desktopReleases} />
-      )}
+
+      <HStack vAlign="center" gap={2} className="gallery-header-actions">
+        <Button
+          variant="secondary"
+          size="md"
+          label="报价 / 方案"
+          endContent={<ArrowUpRight aria-hidden className="size-4" />}
+          aria-haspopup="dialog"
+          className="gallery-proposal-btn"
+          onClick={onProposal}
+        />
+        {desktopAllowed ? (
+          <Button
+            variant="primary"
+            size="md"
+            label="进入工作台"
+            href="/projects"
+            className="gallery-download-btn"
+          />
+        ) : (
+          <DownloadLink releases={desktopReleases} />
+        )}
+      </HStack>
     </header>
   )
 }

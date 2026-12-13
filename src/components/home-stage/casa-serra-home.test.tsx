@@ -113,6 +113,13 @@ describe('首页画廊', () => {
     document.body.append(container)
     root = createRoot(container)
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    vi.spyOn(Element.prototype, 'animate').mockReturnValue({
+      cancel() {},
+      finish() {},
+      pause() {},
+      play() {},
+      finished: Promise.resolve(),
+    } as unknown as Animation)
   })
 
   afterEach(() => {

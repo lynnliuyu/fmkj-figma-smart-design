@@ -1,7 +1,22 @@
 'use client'
 
-import { Play, X } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { Badge } from '@astryxdesign/core/Badge'
+import { Button } from '@astryxdesign/core/Button'
+import { Card } from '@astryxdesign/core/Card'
+import { Divider } from '@astryxdesign/core/Divider'
+import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer'
+import { Heading } from '@astryxdesign/core/Heading'
+import { IconButton } from '@astryxdesign/core/IconButton'
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout'
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
+import { HStack, VStack } from '@astryxdesign/core/Stack'
+import { Tab, TabList } from '@astryxdesign/core/TabList'
+import { Text } from '@astryxdesign/core/Text'
+import { Theme } from '@astryxdesign/core/theme'
+import { Check, Info, Play, X } from 'lucide-react'
+import { useState } from 'react'
+
+import { defaultThemeSlug, themes } from '@/astryx-themes'
 
 import { DemoPrintLinks } from './demo-print-links'
 import {
@@ -21,10 +36,7 @@ import {
   type QuoteViewMode,
 } from './stage-data'
 
-const tabs = [
-  ['quote', '报价'],
-  ['automation', '方案'],
-] as const
+type DrawerTabId = 'quote' | 'automation'
 
 export interface ProposalDrawerProps {
   isDarkChrome: boolean
@@ -58,44 +70,87 @@ function QuoteDetails({
         }))
 
   return (
-    <section data-slot={`quote-${groupView}-view`} className="space-y-7 tabular-nums">
+    <VStack as="section" gap={5} data-slot={`quote-${groupView}-view`} className="tabular-nums">
       {groups.map((group) => (
-        <section key={group.name}>
-          <h3 className="flex justify-between border-b border-(--hairline) pb-3 font-medium text-(--accent)">
-            {group.name}
-            <strong className="font-medium">{price(group.subtotal)}</strong>
-          </h3>
-          <ul className="divide-y divide-(--hairline)">
-            {group.rows.map((row) => (
-              <li key={row.itemId} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 py-4">
-                <p className="font-medium">
-                  {row.brand} · {row.productName}
-                </p>
-                <p className="text-right">{price(row.qty * row.referenceUnitPrice)}</p>
-                {row.note && (
-                  <p className="col-span-full text-xs leading-relaxed text-(--quiet)">{row.note}</p>
-                )}
-                <p className="col-span-full text-xs text-(--quiet)">
-                  {price(row.referenceUnitPrice)} × {row.qty} {row.unit}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <Card key={group.name} variant="default" padding={4} className="proposal-group-card">
+          <VStack gap={3}>
+            <HStack vAlign="center" hAlign="between" gap={3}>
+              <HStack vAlign="center" gap={2} className="min-w-0">
+                <Heading level={4} weight="semibold">
+                  {group.name}
+                </Heading>
+                <Badge variant="neutral" label={`${group.rows.length} 项`} />
+              </HStack>
+              <Text type="label" color="accent" weight="semibold" hasTabularNumbers>
+                {price(group.subtotal)}
+              </Text>
+            </HStack>
+            <Divider />
+            <ul className="proposal-line-list">
+              {group.rows.map((row) => (
+                <li key={row.itemId} className="proposal-line-item">
+                  <HStack vAlign="start" hAlign="between" gap={3}>
+                    <VStack gap={1} className="min-w-0 flex-1">
+                      <Text type="label" color="primary" weight="medium">
+                        {row.brand} · {row.productName}
+                      </Text>
+                      {row.note && (
+                        <Text type="supporting" color="secondary">
+                          {row.note}
+                        </Text>
+                      )}
+                      <Text type="supporting" color="disabled" hasTabularNumbers>
+                        {price(row.referenceUnitPrice)} × {row.qty} {row.unit}
+                      </Text>
+                    </VStack>
+                    <Text
+                      type="label"
+                      color="primary"
+                      weight="semibold"
+                      hasTabularNumbers
+                      className="shrink-0 text-right"
+                    >
+                      {price(row.qty * row.referenceUnitPrice)}
+                    </Text>
+                  </HStack>
+                </li>
+              ))}
+            </ul>
+          </VStack>
+        </Card>
       ))}
-      <section data-slot="quote-services-section">
-        <h3 className="flex justify-between border-b border-(--hairline) pb-3 font-medium text-(--accent)">
-          安装与服务费
-          <strong className="font-medium">{price(computeEcosystemServiceTotal(plan))}</strong>
-        </h3>
-        {plan.services.map((service) => (
-          <p key={service.id} className="flex justify-between gap-3 py-3">
-            {service.id.endsWith('-design') ? '点位深化设计' : '设备安装、组网与联调'}
-            <strong className="font-normal">{price(service.referencePrice)}</strong>
-          </p>
-        ))}
-      </section>
-    </section>
+
+      <Card
+        variant="muted"
+        padding={4}
+        data-slot="quote-services-section"
+        className="proposal-group-card"
+      >
+        <VStack gap={3}>
+          <HStack vAlign="center" hAlign="between" gap={3}>
+            <Heading level={4} weight="semibold">
+              安装与服务费
+            </Heading>
+            <Text type="label" color="accent" weight="semibold" hasTabularNumbers>
+              {price(computeEcosystemServiceTotal(plan))}
+            </Text>
+          </HStack>
+          <Divider />
+          <VStack gap={2}>
+            {plan.services.map((service) => (
+              <HStack key={service.id} vAlign="center" hAlign="between" gap={3}>
+                <Text type="body" color="primary">
+                  {service.id.endsWith('-design') ? '点位深化设计' : '设备安装、组网与联调'}
+                </Text>
+                <Text type="label" color="primary" weight="medium" hasTabularNumbers>
+                  {price(service.referencePrice)}
+                </Text>
+              </HStack>
+            ))}
+          </VStack>
+        </VStack>
+      </Card>
+    </VStack>
   )
 }
 
@@ -109,213 +164,283 @@ export function ProposalDrawer({
   onClose,
   onPreviewAutomationScript,
 }: ProposalDrawerProps) {
-  const openDialog = useCallback((dialog: HTMLDialogElement | null) => {
-    if (!dialog) return
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
-  const [activeTab, setActiveTab] = useState<(typeof tabs)[number][0]>('quote')
+  const [activeTab, setActiveTab] = useState<DrawerTabId>('quote')
   const [groupView, setGroupView] = useState<QuoteGroupView>('system')
   const plan = getQuoteEcosystemPlan(ecosystemId)
-  const choice =
-    'min-h-10 text-xs text-(--quiet) hover:text-(--ink) aria-pressed:font-semibold aria-pressed:text-(--accent) sm:text-sm'
 
   return (
-    <dialog
-      ref={openDialog}
-      onCancel={onClose}
-      aria-modal="true"
-      aria-labelledby="proposal-drawer-title"
-      data-slot="proposal-drawer"
-      data-ecosystem={plan.id}
-      data-quote-mode={quoteMode}
-      data-quote-view={groupView}
-      data-active-tab={activeTab}
-      className={`fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none items-end justify-end border-0 bg-transparent p-0 text-(--ink) open:flex ${isDarkChrome ? 'scheme-dark' : 'scheme-light'}`}
-    >
-      <section
-        data-slot="proposal-drawer-backdrop"
-        onClick={onClose}
-        className="fixed inset-0 bg-black/30"
-        aria-hidden="true"
-      />
-      <section
-        data-slot="proposal-drawer-panel"
-        className="relative flex h-11/12 w-full flex-col border-t border-(--hairline) bg-(--paper) text-sm lg:h-full lg:max-w-2xl lg:border-t-0 lg:border-l"
+    <Theme theme={themes[defaultThemeSlug]} mode={isDarkChrome ? 'dark' : 'light'}>
+      <Drawer
+        isOpen
+        onOpenChange={(open) => {
+          if (!open) onClose()
+        }}
+        label="报价与方案"
+        side="end"
+        width={640}
+        padding={0}
+        experimental={{ isFullWidthOnMobile: true }}
+        data-slot="proposal-drawer"
+        data-ecosystem={plan.id}
+        data-quote-mode={quoteMode}
+        data-quote-view={groupView}
+        data-active-tab={activeTab}
+        className="proposal-astryx-drawer"
       >
-        <header className="shrink-0 px-5 pt-4 sm:px-10 sm:pt-7">
-          <section className="flex items-center justify-between">
-            <h2
-              id="proposal-drawer-title"
-              className="text-xl font-medium tracking-wide sm:text-2xl"
-            >
-              报价与方案
-            </h2>
-            <button
-              type="button"
-              aria-label="关闭方案抽屉"
-              onClick={onClose}
-              className="grid size-11 place-items-center hover:text-(--accent)"
-            >
-              <X className="size-5" />
-            </button>
-          </section>
-          {referenceSample && (
-            <p className="mt-2 text-xs leading-relaxed text-(--quiet)">
-              此处报价与打印仅适用于 110㎡ 平层样板。演示联动时将切换至平层。
-            </p>
-          )}
-          <nav role="tablist" aria-label="报价与方案" className="mt-3 grid grid-cols-2 sm:mt-6">
-            {tabs.map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                id={`proposal-${id}`}
-                aria-controls="proposal-content"
-                aria-selected={activeTab === id}
-                data-proposal-tab={id}
-                onClick={() => setActiveTab(id)}
-                onKeyDown={(event) => {
-                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-                  event.preventDefault()
-                  const first = event.key === 'Home' || (event.key !== 'End' && id === 'automation')
-                  const next = first ? 'quote' : 'automation'
-                  setActiveTab(next)
-                  document.getElementById(`proposal-${next}`)?.focus()
-                }}
-                tabIndex={activeTab === id ? 0 : -1}
-                className="min-h-12 border-b border-(--hairline) text-base tracking-widest text-(--quiet) aria-selected:border-(--accent) aria-selected:text-(--accent)"
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-        </header>
-        <section
-          key={activeTab}
-          id="proposal-content"
-          role="tabpanel"
-          aria-labelledby={`proposal-${activeTab}`}
-          data-slot={`proposal-tab-${activeTab}`}
-          className="flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-10 sm:py-7"
-        >
-          {activeTab === 'quote' ? (
-            <>
-              <section
-                role="group"
-                aria-label="全屋智能品牌生态切换"
-                className="grid grid-cols-2 gap-3"
-              >
-                {QUOTE_ECOSYSTEM_PLANS.map((eco) => (
-                  <button
-                    key={eco.id}
-                    type="button"
-                    data-ecosystem-btn={eco.id}
-                    aria-pressed={eco.id === ecosystemId}
-                    onClick={() => onEcosystemChange(eco.id)}
-                    className="min-h-12 rounded-lg border border-(--hairline) text-(--quiet) aria-pressed:border-(--accent) aria-pressed:bg-(--accent)/5 aria-pressed:text-(--accent)"
-                  >
-                    {eco.id === 'aqara_flagship' ? 'Aqara 专业版' : eco.shortName}
-                  </button>
-                ))}
+        <Layout
+          header={
+            <VStack gap={0} className="proposal-drawer-head">
+              <section className="proposal-drawer-header-bar">
+                <DrawerHeader
+                  title="报价与方案"
+                  subtitle={
+                    referenceSample
+                      ? '110㎡ 平层实景参考报价与自动化方案'
+                      : '110㎡ 改善三居 · 10 间功能区单源明细'
+                  }
+                  endContent={
+                    <IconButton
+                      variant="ghost"
+                      size="sm"
+                      label="关闭方案抽屉"
+                      icon={<X className="size-4" aria-hidden />}
+                      onClick={onClose}
+                    />
+                  }
+                />
               </section>
-              <section className="my-4 flex flex-wrap justify-between gap-x-3 sm:my-6">
-                <section role="group" aria-label="报价汇总视角切换" className="flex gap-3 sm:gap-5">
-                  {(
-                    [
-                      ['system', '按系统'],
-                      ['room', '按房间'],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      data-quote-view-btn={value}
-                      aria-pressed={groupView === value}
-                      onClick={() => setGroupView(value)}
-                      className={choice}
-                    >
-                      {label}
-                    </button>
-                  ))}
+              {referenceSample && (
+                <section className="proposal-reference-notice">
+                  <HStack vAlign="start" gap={2}>
+                    <Info
+                      aria-hidden
+                      className="mt-0.5 size-4 shrink-0 text-(--color-icon-accent)"
+                    />
+                    <Text type="supporting" color="secondary">
+                      此处报价与打印仅适用于 110㎡ 平层样板。演示联动时将切换至平层。
+                    </Text>
+                  </HStack>
                 </section>
-                <section role="group" aria-label="报价角色切换" className="flex gap-3 sm:gap-5">
-                  {(
-                    [
-                      ['owner', '业主报价'],
-                      ['integrator', '集成商留白报价'],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      data-quote-mode-btn={value}
-                      aria-pressed={quoteMode === value}
-                      onClick={() => onQuoteModeChange(value)}
-                      className={choice}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </section>
-              </section>
-              <QuoteDetails ecosystemId={ecosystemId} quoteMode={quoteMode} groupView={groupView} />
-            </>
-          ) : (
-            <ul className="divide-y divide-(--hairline)">
-              {AUTOMATION_SCRIPTS.map((script) => (
-                <li key={script.id} data-automation-card={script.id} className="py-5 first:pt-0">
-                  <button
-                    type="button"
-                    data-preview-script={script.id}
-                    onClick={() => onPreviewAutomationScript(script)}
-                    className="flex min-h-11 w-full items-center gap-3 text-left hover:text-(--accent)"
-                  >
-                    <small className="text-xs text-(--accent) tabular-nums">{script.code}</small>
-                    <strong className="flex-1 text-base font-medium">{script.title}</strong>
-                    <Play aria-hidden className="size-4 text-(--accent)" />
-                    <small className="text-xs text-(--accent)">3D 演示</small>
-                  </button>
-                  <p className="my-2 text-sm leading-relaxed">{script.trigger}</p>
-                  <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-(--quiet)">
-                    {script.actions.map((action) => (
-                      <li key={action}>{action}</li>
-                    ))}
-                  </ol>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-(--hairline) px-5 py-4 sm:px-10 sm:py-6">
-          {activeTab === 'quote' ? (
-            <section data-slot="quote-summary-card" className="tabular-nums">
-              <p className="flex flex-wrap items-baseline gap-2">
-                合计
-                <strong className="text-xl font-medium text-(--accent) sm:text-2xl">
-                  {quoteMode === 'integrator'
-                    ? '待定价'
-                    : formatCny(computeEcosystemGrandTotal(plan))}
-                </strong>
-              </p>
-              {quoteMode === 'owner' && (
-                <p className="mt-1 text-xs text-(--quiet)">
-                  设备 {formatCny(computeEcosystemHardwareTotal(plan))} · 服务{' '}
-                  {formatCny(computeEcosystemServiceTotal(plan))}
-                </p>
               )}
-            </section>
-          ) : (
-            <p className="text-xs text-(--quiet)">选择场景，在 3D 中演示</p>
-          )}
-          <DemoPrintLinks
-            ecosystemId={ecosystemId}
-            mode={quoteMode}
-            document={activeTab === 'quote' ? 'quote' : 'proposal'}
-          />
-        </footer>
-      </section>
-    </dialog>
+              <section className="proposal-drawer-tabs">
+                <TabList
+                  role="tablist"
+                  aria-label="报价与方案"
+                  value={activeTab}
+                  onChange={(next) => setActiveTab(next as DrawerTabId)}
+                  layout="fill"
+                  hasDivider
+                >
+                  <Tab
+                    value="quote"
+                    label="报价"
+                    panelId="proposal-content"
+                    data-proposal-tab="quote"
+                  />
+                  <Tab
+                    value="automation"
+                    label="方案"
+                    panelId="proposal-content"
+                    data-proposal-tab="automation"
+                  />
+                </TabList>
+              </section>
+            </VStack>
+          }
+          content={
+            <LayoutContent
+              key={activeTab}
+              id="proposal-content"
+              role="tabpanel"
+              data-slot={`proposal-tab-${activeTab}`}
+              padding={6}
+              className="proposal-drawer-body"
+            >
+              {activeTab === 'quote' ? (
+                <VStack gap={5}>
+                  <section
+                    role="group"
+                    aria-label="全屋智能品牌生态切换"
+                    className="proposal-eco-grid"
+                  >
+                    {QUOTE_ECOSYSTEM_PLANS.map((eco) => {
+                      const active = eco.id === ecosystemId
+                      const displayTitle =
+                        eco.id === 'aqara_flagship' ? 'Aqara 专业版' : eco.shortName
+                      const displayNote =
+                        eco.id === 'aqara_flagship'
+                          ? '旗舰无线 · 工程级稳定响应'
+                          : '高性价比 · 全屋实用优选'
+                      return (
+                        <button
+                          key={eco.id}
+                          type="button"
+                          data-ecosystem-btn={eco.id}
+                          aria-pressed={active}
+                          onClick={() => onEcosystemChange(eco.id)}
+                          className="proposal-eco-card"
+                        >
+                          <HStack vAlign="center" hAlign="between" gap={2} width="100%">
+                            <Text
+                              type="label"
+                              weight="semibold"
+                              color={active ? 'accent' : 'primary'}
+                            >
+                              {displayTitle}
+                            </Text>
+                            {active && (
+                              <i aria-hidden className="proposal-eco-check">
+                                <Check className="size-3.5" strokeWidth={2.2} />
+                              </i>
+                            )}
+                          </HStack>
+                          <Text type="supporting" color="secondary" className="text-left">
+                            {displayNote}
+                          </Text>
+                        </button>
+                      )
+                    })}
+                  </section>
+
+                  <HStack
+                    vAlign="center"
+                    hAlign="between"
+                    gap={3}
+                    wrap="wrap"
+                    className="proposal-filter-bar"
+                  >
+                    <SegmentedControl
+                      label="报价汇总视角切换"
+                      size="sm"
+                      value={groupView}
+                      onChange={(next) => setGroupView(next as QuoteGroupView)}
+                    >
+                      <SegmentedControlItem
+                        value="system"
+                        label="按系统"
+                        data-quote-view-btn="system"
+                      />
+                      <SegmentedControlItem
+                        value="room"
+                        label="按房间"
+                        data-quote-view-btn="room"
+                      />
+                    </SegmentedControl>
+
+                    <SegmentedControl
+                      label="报价角色切换"
+                      size="sm"
+                      value={quoteMode}
+                      onChange={(next) => onQuoteModeChange(next as QuoteViewMode)}
+                    >
+                      <SegmentedControlItem
+                        value="owner"
+                        label="业主报价"
+                        data-quote-mode-btn="owner"
+                      />
+                      <SegmentedControlItem
+                        value="integrator"
+                        label="集成商留白报价"
+                        data-quote-mode-btn="integrator"
+                      />
+                    </SegmentedControl>
+                  </HStack>
+
+                  <QuoteDetails
+                    ecosystemId={ecosystemId}
+                    quoteMode={quoteMode}
+                    groupView={groupView}
+                  />
+                </VStack>
+              ) : (
+                <VStack as="ul" gap={3} className="proposal-script-list">
+                  {AUTOMATION_SCRIPTS.map((script) => (
+                    <li key={script.id} data-automation-card={script.id}>
+                      <Card variant="default" padding={4} className="proposal-script-card">
+                        <VStack gap={3}>
+                          <HStack vAlign="center" hAlign="between" gap={3}>
+                            <HStack vAlign="center" gap={2} className="min-w-0 flex-1">
+                              <Badge variant="blue" label={script.code} />
+                              <Heading level={4} weight="semibold" className="truncate">
+                                {script.title}
+                              </Heading>
+                            </HStack>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              label="3D 演示"
+                              icon={<Play className="size-3.5" aria-hidden />}
+                              data-preview-script={script.id}
+                              onClick={() => onPreviewAutomationScript(script)}
+                            />
+                          </HStack>
+                          <Text type="body" color="primary">
+                            {script.trigger}
+                          </Text>
+                          <Divider />
+                          <ol className="proposal-script-steps">
+                            {script.actions.map((action, idx) => (
+                              <li key={action} className="proposal-script-step">
+                                <Text
+                                  type="code"
+                                  size="sm"
+                                  color="accent"
+                                  hasTabularNumbers
+                                  className="shrink-0 text-[11px]"
+                                >
+                                  0{idx + 1}
+                                </Text>
+                                <Text type="supporting" color="secondary">
+                                  {action}
+                                </Text>
+                              </li>
+                            ))}
+                          </ol>
+                        </VStack>
+                      </Card>
+                    </li>
+                  ))}
+                </VStack>
+              )}
+            </LayoutContent>
+          }
+          footer={
+            <LayoutFooter hasDivider className="proposal-drawer-footer">
+              <HStack vAlign="center" hAlign="between" gap={4} width="100%">
+                {activeTab === 'quote' ? (
+                  <VStack gap={0.5} data-slot="quote-summary-card" className="tabular-nums">
+                    <HStack vAlign="center" gap={2} wrap="wrap">
+                      <Text type="supporting" color="secondary" weight="medium">
+                        合计
+                      </Text>
+                      <Text type="large" color="accent" weight="semibold" hasTabularNumbers>
+                        {quoteMode === 'integrator'
+                          ? '待定价'
+                          : formatCny(computeEcosystemGrandTotal(plan))}
+                      </Text>
+                    </HStack>
+                    {quoteMode === 'owner' && (
+                      <Text type="supporting" color="secondary" hasTabularNumbers>
+                        设备 {formatCny(computeEcosystemHardwareTotal(plan))} · 服务{' '}
+                        {formatCny(computeEcosystemServiceTotal(plan))}
+                      </Text>
+                    )}
+                  </VStack>
+                ) : (
+                  <Text type="supporting" color="secondary">
+                    选择场景，立即在 3D 空间演示联动
+                  </Text>
+                )}
+                <DemoPrintLinks
+                  ecosystemId={ecosystemId}
+                  mode={quoteMode}
+                  document={activeTab === 'quote' ? 'quote' : 'proposal'}
+                />
+              </HStack>
+            </LayoutFooter>
+          }
+        />
+      </Drawer>
+    </Theme>
   )
 }
